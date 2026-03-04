@@ -9,19 +9,19 @@ public sealed class Camera : ShaderNode
 {
 	[Output( typeof( Vector3 ) ), Title( "Position" )]
 	[Hide]
-	public static NodeResult.Func WorldPosition => ( GraphCompiler compiler ) => new( 3, compiler.CameraPosition );
+	public static NodeResult.Func WorldPosition => ( GraphCompiler compiler ) => new( NodeResultType.Vector3, compiler.CameraPosition );
 
 	[Output( typeof( Vector3 ) )]
 	[Hide]
-	public static NodeResult.Func Direction => ( GraphCompiler compiler ) => compiler.Input( 3, compiler.CameraDirection, "The camera's direction" );
+	public static NodeResult.Func Direction => ( GraphCompiler compiler ) => compiler.Input( NodeResultType.Vector3, compiler.CameraDirection, "The camera's direction" );
 
 	[Output( typeof( float ) )]
 	[Hide]
-	public static NodeResult.Func NearPlane => ( GraphCompiler compiler ) => compiler.Input( 1, compiler.NearPlane, "The near plane" );
+	public static NodeResult.Func NearPlane => ( GraphCompiler compiler ) => compiler.Input( NodeResultType.Float, compiler.NearPlane, "The near plane" );
 
 	[Output( typeof( float ) )]
 	[Hide]
-	public static NodeResult.Func FarPlane => ( GraphCompiler compiler ) => compiler.Input( 1, compiler.FarPlane, "The far plane" );
+	public static NodeResult.Func FarPlane => ( GraphCompiler compiler ) => compiler.Input( NodeResultType.Float, compiler.FarPlane, "The far plane" );
 }
 
 /// <summary>
@@ -38,7 +38,7 @@ public sealed class Depth : ShaderNode
 	{
 		var result = UV.IsValid() ? compiler.Result( UV ).Cast( 2 ) : compiler.ScreenPosition is { } p ? $"{p}.xy" : null;
 
-		return compiler.Input( 1, result is null ? null : compiler.Depth( result ), "The depth" );
+		return compiler.Input( NodeResultType.Float, result is null ? null : compiler.Depth( result ), "The depth" );
 	};
 }
 
@@ -56,6 +56,6 @@ public sealed class LinearDepth : ShaderNode
 	{
 		var result = UV.IsValid() ? compiler.Result( UV ).Cast( 2 ) : compiler.ScreenPosition is { } p ? $"{p}.xy" : null;
 
-		return compiler.Input( 1, result is null ? null : compiler.LinearDepth( result ), "The linear depth" );
+		return compiler.Input( NodeResultType.Float, result is null ? null : compiler.LinearDepth( result ), "The linear depth" );
 	};
 }

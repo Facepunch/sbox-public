@@ -9,7 +9,7 @@ public sealed class WorldNormal : ShaderNode
 {
 	[Output( typeof( Vector3 ) )]
 	[Hide]
-	public static NodeResult.Func Result => ( GraphCompiler compiler ) => new( 3, compiler.WorldNormal, compiler.IsNotPreview );
+	public static NodeResult.Func Result => ( GraphCompiler compiler ) => new( NodeResultType.Vector3, compiler.WorldNormal, compiler.IsNotPreview );
 }
 
 /// <summary>
@@ -20,11 +20,11 @@ public sealed class WorldTangent : ShaderNode
 {
 	[Output( typeof( Vector3 ) )]
 	[Hide]
-	public static NodeResult.Func U => ( GraphCompiler compiler ) => new( 3, compiler.WorldTangentU, compiler.IsNotPreview );
+	public static NodeResult.Func U => ( GraphCompiler compiler ) => new( NodeResultType.Vector3, compiler.WorldTangentU, compiler.IsNotPreview );
 
 	[Output( typeof( Vector3 ) )]
 	[Hide]
-	public static NodeResult.Func V => ( GraphCompiler compiler ) => new( 3, compiler.WorldTangentV, compiler.IsNotPreview );
+	public static NodeResult.Func V => ( GraphCompiler compiler ) => new( NodeResultType.Vector3, compiler.WorldTangentV, compiler.IsNotPreview );
 }
 
 /// <summary>
@@ -37,7 +37,7 @@ public sealed class IsFrontFace : ShaderNode
 	[Hide]
 	public NodeResult.Func Result => ( GraphCompiler compiler ) =>
 	{
-		return new NodeResult( 1, compiler.IsPs ? $"( {compiler.FrontFace} ? 1.0 : 0.0 )" : "0", compiler.IsNotPreview );
+		return new NodeResult( NodeResultType.Float, compiler.IsPs ? $"( {compiler.FrontFace} ? 1.0 : 0.0 )" : "0", compiler.IsNotPreview );
 	};
 }
 
@@ -50,7 +50,7 @@ public sealed class ObjectSpaceNormal : ShaderNode
 {
 	[Output( typeof( Vector3 ) )]
 	[Hide]
-	public static NodeResult.Func Result => ( GraphCompiler compiler ) => new( 3, compiler.ObjectNormal, compiler.IsNotPreview );
+	public static NodeResult.Func Result => ( GraphCompiler compiler ) => new( NodeResultType.Vector3 compiler.ObjectNormal, compiler.IsNotPreview );
 }
 
 /// <summary>
@@ -64,19 +64,19 @@ public sealed class ScreenPosition : ShaderNode
 
 	[Output( typeof( Vector3 ) )]
 	[Hide]
-	public static NodeResult.Func XYZ => ( GraphCompiler compiler ) => compiler.Input( 3, compiler.ScreenPosition is { } p ? $"{p}.xyz" : null, "Screen Position" );
+	public static NodeResult.Func XYZ => ( GraphCompiler compiler ) => compiler.Input( NodeResultType.Vector3, compiler.ScreenPosition is { } p ? $"{p}.xyz" : null, "Screen Position" );
 
 	[Output( typeof( Vector2 ) )]
 	[Hide]
-	public static NodeResult.Func XY => ( GraphCompiler compiler ) => compiler.Input( 2, compiler.ScreenPosition is { } p ? $"{p}.xy" : null, "Screen Position" );
+	public static NodeResult.Func XY => ( GraphCompiler compiler ) => compiler.Input( NodeResultType.Vector2, compiler.ScreenPosition is { } p ? $"{p}.xy" : null, "Screen Position" );
 
 	[Output( typeof( float ) )]
 	[Hide]
-	public static NodeResult.Func Z => ( GraphCompiler compiler ) => compiler.Input( 1, compiler.ScreenPosition is { } p ? $"{p}.z" : null, "Screen Position" );
+	public static NodeResult.Func Z => ( GraphCompiler compiler ) => compiler.Input( NodeResultType.Float, compiler.ScreenPosition is { } p ? $"{p}.z" : null, "Screen Position" );
 
 	[Output( typeof( float ) )]
 	[Hide]
-	public static NodeResult.Func W => ( GraphCompiler compiler ) => compiler.Input( 1, compiler.ScreenPosition is { } p ? $"{p}.w" : null, "Screen Position" );
+	public static NodeResult.Func W => ( GraphCompiler compiler ) => compiler.Input( NodeResultType.Float, compiler.ScreenPosition is { } p ? $"{p}.w" : null, "Screen Position" );
 }
 
 /// <summary>
@@ -87,8 +87,7 @@ public sealed class ScreenCoordinate : ShaderNode
 {
 	[Output( typeof( Vector2 ) )]
 	[Hide]
-	public static NodeResult.Func Result => ( GraphCompiler compiler ) =>
-		compiler.Input( 2, compiler.ScreenPosition is { } p ? compiler.ViewportUv( $"{p}.xy" ) : null, "Screen Coordinate" );
+	public static NodeResult.Func Result => ( GraphCompiler compiler ) => compiler.Input( NodeResultType.Vector2, compiler.ScreenPosition is { } p ? compiler.ViewportUv( $"{p}.xy" ) : null, "Screen Coordinate" );
 }
 
 /// <summary>
@@ -99,8 +98,7 @@ public sealed class WorldPosition : ShaderNode
 {
 	[Output( typeof( Vector3 ) )]
 	[Hide]
-	public static NodeResult.Func Result => ( GraphCompiler compiler ) =>
-		new( 3, compiler.WorldPosition );
+	public static NodeResult.Func Result => ( GraphCompiler compiler ) => new( NodeResultType.Vector3, compiler.WorldPosition );
 }
 
 /// <summary>
@@ -111,7 +109,7 @@ public sealed class ObjectPosition : ShaderNode
 {
 	[Output( typeof( Vector3 ) )]
 	[Hide]
-	public static NodeResult.Func Result => ( GraphCompiler compiler ) => new( 3, compiler.ObjectPosition );
+	public static NodeResult.Func Result => ( GraphCompiler compiler ) => new( NodeResultType.Vector3, compiler.ObjectPosition );
 }
 
 /// <summary>
@@ -122,8 +120,7 @@ public sealed class ViewDirection : ShaderNode
 {
 	[Output( typeof( Vector3 ) )]
 	[Hide]
-	public static NodeResult.Func Result => ( GraphCompiler compiler ) =>
-		new( 3, compiler.PositionToCamera( compiler.WorldPosition ) );
+	public static NodeResult.Func Result => ( GraphCompiler compiler ) => new( NodeResultType.Vector3, compiler.PositionToCamera( compiler.WorldPosition ) );
 }
 
 /// <summary>
@@ -134,11 +131,11 @@ public sealed class VertexColor : ShaderNode
 {
 	[Output( typeof( Vector3 ) )]
 	[Hide]
-	public static NodeResult.Func RGB => ( GraphCompiler compiler ) => new( 3, $"{compiler.VertexColor}.rgb" );
+	public static NodeResult.Func RGB => ( GraphCompiler compiler ) => new( NodeResultType.Vector3, $"{compiler.VertexColor}.rgb" );
 
 	[Output( typeof( float ) )]
 	[Hide]
-	public static NodeResult.Func Alpha => ( GraphCompiler compiler ) => new( 1, $"{compiler.VertexColor}.a" );
+	public static NodeResult.Func Alpha => ( GraphCompiler compiler ) => new( NodeResultType.Float, $"{compiler.VertexColor}.a" );
 }
 
 /// <summary>
@@ -148,5 +145,5 @@ public sealed class VertexColor : ShaderNode
 public sealed class Tint : ShaderNode
 {
 	[Hide, Output( typeof( Color ) )]
-	public static NodeResult.Func RGBA => ( GraphCompiler compiler ) => new( 4, compiler.Tint );
+	public static NodeResult.Func RGBA => ( GraphCompiler compiler ) => new( NodeResultType.Vector4, compiler.Tint );
 }

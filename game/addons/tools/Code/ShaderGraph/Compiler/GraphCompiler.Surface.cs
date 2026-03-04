@@ -215,11 +215,12 @@ public sealed partial class GraphCompiler
 	/// A node output from an input expression, or an error naming what isn't there when it's null (an input a surface's vertex
 	/// stage doesn't have).
 	/// </summary>
-	public NodeResult Input( int components, string code, string what, bool constant = false )
+	public NodeResult Input( ResultType resultType, string code, string what, bool constant = false )
 	{
 		if ( code is null )
 			return NodeResult.Error( $"{what} isn't available in a surface's vertex stage (Position Offset)" );
-		return new NodeResult( components, code, constant );
+
+		return new NodeResult( resultType, code, constant );
 	}
 
 	private static string Number( float value ) => value.ToString( "R", CultureInfo.InvariantCulture );
