@@ -163,6 +163,24 @@ public static partial class SceneExtensions
 			system2d.Enabled = enabled;
 	}
 
+	// Editor scenes never run the component's enable callback.
+	public static void RebuildEditorPhysics( this ModelPhysics physics )
+	{
+		if ( !physics.IsValid() )
+			return;
+
+		physics.OnModelReloaded();
+	}
+
+	// Editor scenes don't run component updates, so a simulating preview calls this every frame.
+	public static void UpdateEditorPhysicsBones( this ModelPhysics physics )
+	{
+		if ( !physics.IsValid() )
+			return;
+
+		physics.PositionRendererBonesFromPhysics();
+	}
+
 	public static void SetTargetTransform( this Rigidbody body, Transform? tx )
 	{
 		body.TargetTransform = tx;
