@@ -1,0 +1,87 @@
+// ModelDoc tools styles, scoped under .modeldoc
+
+.modeldoc
+{
+	.modeldoc-morphs, .modeldoc-compiled, .modeldoc-tool-page
+	{
+		flex-direction: column;
+		flex-grow: 1;
+		min-height: 0;
+		padding: 6px;
+		gap: 6px;
+	}
+
+	.modeldoc-tool-bar
+	{
+		flex-shrink: 0;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.modeldoc-tool-scroll
+	{
+		flex-grow: 1;
+		min-height: 0;
+		flex-direction: column;
+		overflow: scroll;
+	}
+
+	.modeldoc-tool-text { white-space: pre-wrap; }
+	.modeldoc-tool-empty { white-space: normal; color: $text-muted; padding: 4px; }
+
+	.modeldoc-morphs .morph-grid
+	{
+		flex-direction: row;
+		flex-wrap: wrap;
+		align-content: flex-start;
+		column-gap: 16px;
+		row-gap: 2px;
+		padding: 4px;
+	}
+
+	.morph-row
+	{
+		flex-grow: 1;
+		flex-basis: 320px;
+		max-width: 480px;
+		align-items: center;
+		gap: 8px;
+		height: $control-height;
+
+		.morph-name { width: 120px; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: $text-muted; }
+	}
+
+	.modeldoc-compiled { flex-direction: row; }
+
+	.compiled-summary
+	{
+		flex-direction: column;
+		flex-shrink: 0;
+		width: 340px;
+		padding: 2px 10px 2px 4px;
+		gap: 1px;
+		border-right: 1px solid $line;
+		overflow-y: scroll;
+
+		.summary-row { gap: 6px; }
+		.summary-key { width: 56px; flex-shrink: 0; color: $text-faint; }
+		.summary-value { flex-grow: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	}
+
+	.compiled-main { flex-direction: column; flex-grow: 1; min-width: 0; gap: 6px; }
+
+	.modeldoc-compiled .tree-row
+	{
+		.tree-label { flex-grow: 0; flex-shrink: 0; }
+		.tree-icon { width: 16px; height: 16px; margin-right: 6px; background-size: contain; background-repeat: no-repeat; background-position: center; }
+		.tree-content { flex-grow: 1; min-width: 0; justify-content: flex-start; }
+		.detail { margin-left: 8px; color: $text-faint; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+		&.dim .tree-label { color: $text-muted; }
+	}
+
+	.bone-merge-list { flex-direction: column; flex-shrink: 0; gap: 2px; }
+	.bone-merge-row { align-items: center; gap: 4px; }
+
+	.tree-row.unmapped .tree-label { color: $danger; }
+}
