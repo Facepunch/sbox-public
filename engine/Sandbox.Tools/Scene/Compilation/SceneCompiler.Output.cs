@@ -149,7 +149,7 @@ internal static partial class SceneCompiler
 
 		try
 		{
-			if ( !IResourceCompilerSystem.GenerateResourceFileForced( sourcePath, jsonText ) )
+			if ( !IResourceCompilerSystem.GenerateResourceFileForced( sourcePath, jsonText, forceChildren: false ) )
 				throw new InvalidOperationException( $"Could not write compiled scene '{asset.Path}'." );
 
 			var outputPath = asset.GetCompiledFile( true );
