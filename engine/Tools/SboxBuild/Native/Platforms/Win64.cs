@@ -72,7 +72,7 @@ public sealed class Win64 : NativePlatform
 	/// The editors, which an incremental Retail build rebuilds on their own because their incremental
 	/// builds have come out corrupt. A clean build has nothing stale to rebuild, so it skips them.
 	/// </summary>
-	private static readonly string[] Tools = ["hammer", "modeldoc_editor", "animgraph_editor"];
+	private static readonly string[] Tools = ["hammer", "modeldoc_service", "animgraph_editor"];
 
 	private string ToolsSolution => $"buildbot_tools_{Name}";
 

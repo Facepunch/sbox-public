@@ -1,5 +1,5 @@
 ident "modeldoc"
-nativedll tools/modeldoc_editor.dll
+nativedll tools/modeldoc_service.dll
 inherit "engine.def"
 inherit "tools.def"
 skipall "tools.def"
@@ -12,11 +12,11 @@ exceptions	"Sandbox.Interop.BindingException"
 namespace "Managed.SourceModelDoc"
 
 // Paths are relative to the def file
-cpp "../../src/tools/modeldoc_editor/interop.modeldoc.cpp"
-hpp "../../src/tools/modeldoc_editor/interop.modeldoc.h"
+cpp "../../src/tools/modeldoc_service/interop.modeldocservice.cpp"
+hpp "../../src/tools/modeldoc_service/interop.modeldocservice.h"
 cs	"../Sandbox.Tools/Interop.ModelDoc.cs"
 
-pch "modeldoc_editor_pch.h"
+pch "modeldoc_service_pch.h"
 
 include "tier3"
 include "common/*"

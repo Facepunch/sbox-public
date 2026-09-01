@@ -1,6 +1,4 @@
-﻿
-#include "modeldoc_editor_app.h"
-#include "modeldoc_editor_session.h"
+
 #include "modeldoc_lib/modeldoc_rendermeshfile.h"
 #include "modeldoc_lib/modeldoc_physicsfile.h"
 #include "modeldoc_lib/modeldoc_skeletonfile.h"
@@ -18,37 +16,23 @@
 #include "modeldoc_lib/modeldoc_morphcontrol.h"
 #include "modeldoc_utils/imodeldocutils.h"
 #include "modeldoc_utils/imodeldocloaderutils.h"
+#include "modeldoc_lib/modeldoc_mesh.h"
+#include "modeldoc_lib/modeldoc_root.h"
+#include "modeldoc_lib/skeleton_utils.h"
+#include "modellib/skeletonpose.h"
+#include "meshutils/modelmeshutils.h"
+#include "modeldoc_service_source.h"
 #include "tier0/fmtstr.h"
-#include "QtCore/qstringlist.h"
-
-native class CModelDocEditorApp as NativeModelDoc.CModelDocEditorApp
-{
-	void RefreshGameData();
-
-	inline string GetSessionModel()
-	{
-		CModelDocEditorSession *pSession = self->GetActiveModelDocEditorSession();
-		IAsset *pAsset = pSession ? pSession->GetModelAsset() : nullptr;
-		return pAsset ? pAsset->GetAssetRelativePath_Transient() : nullptr;
-	}
-}
-
-managed static class Editor.ModelEditor.ModelDoc
-{
-	void Init( CModelDocEditorApp app );
-	void OnToolsMenu( QMenu menu );
-}
 
 native static class NativeEngine.ModelDoc
 {
-	inline QStringList GetMorphChannels( string pFilename, out int pSuccess )
+	inline void GetMorphChannels( string pFilename, CUtlVectorString names, out int pSuccess )
 	{
-		QStringList names;
 		*pSuccess = 0;
 		if ( !IsModelDocLibInitialized() || !g_pModelDocUtils )
 		{
 			Warning( "Cannot read morph channels: ModelDoc is not initialized.\n" );
-			return names;
+			return;
 		}
 
 		CModelDocErrorList errors;
@@ -61,7 +45,7 @@ native static class NativeEngine.ModelDoc
 		if ( !data.IsValid() || !data.GetDocument() )
 		{
 			Warning( "Cannot read morph channels from '%s'.\n", pFilename );
-			return names;
+			return;
 		}
 
 		if ( const CModelDocMorphControlList *pControls = data.GetDocument()->FindSingletonNode< CModelDocMorphControlList >() )
@@ -69,21 +53,19 @@ native static class NativeEngine.ModelDoc
 			CUtlVector< const CModelDocMorphControl * > controls;
 			pControls->GetChildren( &controls, MDGN_RECURSE_FULL, MDGN_FLAG_DEFAULT );
 			for ( const CModelDocMorphControl *pControl : controls )
-				names.append( QString::fromUtf8( pControl->GetName() ) );
+				names->AddToTail( pControl->GetName() );
 		}
 
 		*pSuccess = 1;
-		return names;
 	}
 
-	inline QStringList GetAnimationTakes( string pFilename, int nTake, out int nFrameCount )
+	inline void GetAnimationTakes( string pFilename, int nTake, CUtlVectorString names, out int nFrameCount )
 	{
-		QStringList names;
 		*nFrameCount = 0;
 		if ( !IsModelDocLibInitialized() || !g_pModelDocUtils )
 		{
 			Warning( "Cannot read animation takes: ModelDoc is not initialized.\n" );
-			return names;
+			return;
 		}
 
 		IModelDocLoaderUtils *pLoaderUtils = g_pModelDocUtils->LoaderUtils();
@@ -93,7 +75,7 @@ native static class NativeEngine.ModelDoc
 		if ( CModelDocAnimFile::GetSourceAnims( &animations, pLoaderUtils, hData, &errors ) )
 		{
 			for ( const CModelDocAnim *pAnimation : animations )
-				names.append( QString::fromUtf8( pAnimation->GetName() ) );
+				names->AddToTail( pAnimation->GetName() );
 
 			if ( animations.IsValidIndex( nTake ) )
 				*nFrameCount = animations[nTake]->GetFrameCount();
@@ -104,8 +86,185 @@ native static class NativeEngine.ModelDoc
 		errors.GetAllErrorsAndWarningsAsString( &errorText );
 		if ( !errorText.IsEmpty() )
 			Warning( "Animation takes for '%s': %s\n", pFilename, errorText.Get() );
+	}
 
-		return names;
+	inline void GetSourceMeshNames( string pFilename, CUtlVectorString names )
+	{
+		CModelDocLoaderUtilsDataHandle meshData;
+		const CModelDoc *pFileDoc = LoadSourceMeshDocument( meshData, pFilename );
+		if ( !pFileDoc )
+			return;
+
+		CUtlVector< const CModelDocMesh * > meshNodes;
+		pFileDoc->GetRootNode()->GetChildren( &meshNodes, MDGN_RECURSE_FULL, MDGN_FLAG_DEFAULT );
+
+		for ( const CModelDocMesh *pMesh : meshNodes )
+		{
+			names->AddToTail( pMesh->GetName() );
+		}
+	}
+
+	inline void GetSourceSkeleton( string pFilename, CUtlVectorString boneNames, CUtlVectorString parentNames, CUtlVectorVector positions, CUtlVectorVector angles )
+	{
+		CModelDocLoaderUtilsDataHandle meshData;
+		const CModelDoc *pFileDoc = LoadSourceMeshDocument( meshData, pFilename );
+		if ( !pFileDoc )
+			return;
+
+		CSkeletonPose skeletonPose;
+		ExtractBindPoseFromModelDoc( pFileDoc, &skeletonPose );
+
+		for ( int i = 0; i < skeletonPose.NumBones(); ++i )
+		{
+			CTransform localTransform;
+			if ( !skeletonPose.GetBoneRelativeTransform( i, &localTransform ) )
+				continue;
+
+			boneNames->AddToTail( skeletonPose.GetBoneName( i ) );
+			parentNames->AddToTail( skeletonPose.GetBoneParentName( i ) ? skeletonPose.GetBoneParentName( i ) : "" );
+			positions->AddToTail( localTransform.GetOrigin() );
+
+			QAngle boneAngles = localTransform.ToQAngle();
+			angles->AddToTail( Vector( boneAngles.x, boneAngles.y, boneAngles.z ) );
+		}
+	}
+
+	// Bones arrive as ';' separated names and parent indices.
+	inline void GetSkeletonMapping( string pBoneNames, string pBoneParents, CUtlVectorString chainIds, CUtlVectorString elementIds, CUtlVectorString resolvedBones, CUtlVectorString parentElementIds )
+	{
+		CUtlVector< CUtlString > boneNames;
+		V_SplitString( pBoneNames, ";", boneNames );
+
+		CUtlVector< CUtlString > boneParents;
+		V_SplitString( pBoneParents, ";", boneParents );
+
+		CSkeletonInfo skeleton;
+		for ( int i = 0; i < boneNames.Count(); ++i )
+		{
+			const int nParent = i < boneParents.Count() ? V_atoi( boneParents[i].Get() ) : -1;
+			skeleton.AppendBone( boneNames[i].Get(), nParent );
+		}
+
+		CSkeletonMapping mapping;
+		CUtlString error;
+		if ( !mapping.Init( "biped", &error ) )
+			return;
+
+		mapping.AttachToSkeleton( &skeleton );
+
+		CUtlVector< const CSkeletonMapping::CChain * > chainStack;
+		CUtlVector< CUtlString > parentStack;
+		chainStack.AddToTail( mapping.GetRootChain() );
+		parentStack.AddToTail( CUtlString( "" ) );
+
+		while ( chainStack.Count() > 0 )
+		{
+			const CSkeletonMapping::CChain *pChain = chainStack.Tail();
+			CUtlString parentElement = parentStack.Tail();
+			chainStack.RemoveMultipleFromTail( 1 );
+			parentStack.RemoveMultipleFromTail( 1 );
+
+			if ( !pChain )
+				continue;
+
+			for ( int i = 0; i < pChain->m_Elements.Count(); ++i )
+			{
+				const CSkeletonMapping::CElement *pElement = pChain->m_Elements[i];
+				if ( !pElement )
+					continue;
+
+				chainIds->AddToTail( pChain->m_ChainID );
+				elementIds->AddToTail( pElement->m_ElementID );
+				resolvedBones->AddToTail( pElement->m_ResolvedBone );
+				parentElementIds->AddToTail( parentElement );
+				parentElement = pElement->m_ElementID;
+			}
+
+			for ( int i = 0; i < pChain->m_ChildChains.Count(); ++i )
+			{
+				chainStack.AddToTail( pChain->m_ChildChains[i] );
+				parentStack.AddToTail( parentElement );
+			}
+		}
+	}
+
+	// An empty mesh name takes every mesh in the file.
+	inline void GetSourceMeshGeometry( string pFilename, string pMeshName, CUtlVectorVector positions, CUtlVectorUInt32 indices )
+	{
+		CModelDocLoaderUtilsDataHandle meshData;
+		const CModelDoc *pFileDoc = LoadSourceMeshDocument( meshData, pFilename );
+		if ( !pFileDoc )
+			return;
+
+		CUtlVector< const CModelDocMesh * > meshNodes;
+		pFileDoc->GetRootNode()->GetChildren( &meshNodes, MDGN_RECURSE_FULL, MDGN_FLAG_DEFAULT );
+
+		const bool bAllMeshes = V_isempty( pMeshName );
+
+		for ( const CModelDocMesh *pMeshNode : meshNodes )
+		{
+			if ( !bAllMeshes && V_stricmp_fast( pMeshNode->GetName(), pMeshName ) != 0 )
+				continue;
+
+			const CModelMesh *pMesh = pMeshNode->GetMesh();
+			if ( !pMesh )
+				continue;
+
+			CUtlVector< Vector > meshPositions;
+			CUtlVector< uint32 > meshIndices;
+			if ( !CModelMeshUtils::GetTriangles( pMesh, &meshPositions, &meshIndices ) )
+				continue;
+
+			const uint32 nBaseVertex = (uint32)positions->Count();
+
+			for ( const Vector &vPosition : meshPositions )
+				positions->AddToTail( vPosition );
+
+			for ( uint32 nIndex : meshIndices )
+				indices->AddToTail( nBaseVertex + nIndex );
+		}
+	}
+
+	inline void GetSourceMeshStreams( string pFilename, CUtlVectorString names )
+	{
+		CModelDocLoaderUtilsDataHandle meshData;
+		const CModelDoc *pFileDoc = LoadSourceMeshDocument( meshData, pFilename );
+		if ( !pFileDoc )
+			return;
+
+		CUtlVector< const CModelDocMesh * > meshNodes;
+		pFileDoc->GetRootNode()->GetChildren( &meshNodes, MDGN_RECURSE_FULL, MDGN_FLAG_DEFAULT );
+
+		for ( const CModelDocMesh *pMeshNode : meshNodes )
+		{
+			const CModelMesh *pMesh = pMeshNode->GetMesh();
+			if ( !pMesh )
+				continue;
+
+			CUtlVector< CModelStreamReader > streams;
+			pMesh->VertexStreamSet().GetAllStreams( &streams );
+			pMesh->FaceVertexStreamSet().GetAllStreams( &streams );
+
+			for ( const CModelStreamReader &stream : streams )
+			{
+				const char *pName = stream.GetName();
+				if ( V_isempty( pName ) )
+					continue;
+
+				bool bSeen = false;
+				FOR_EACH_VEC( *names, i )
+				{
+					if ( V_stricmp_fast( (*names)[i], pName ) == 0 )
+					{
+						bSeen = true;
+						break;
+					}
+				}
+
+				if ( !bSeen )
+					names->AddToTail( pName );
+			}
+		}
 	}
 
 	inline bool CreateModelFromMeshFile( string pVmdlFileFullPath, string meshRelativePath, string material )

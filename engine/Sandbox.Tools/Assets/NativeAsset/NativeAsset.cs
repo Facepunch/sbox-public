@@ -137,7 +137,7 @@ internal class NativeAsset : Asset
 		{
 			return;
 		}
-		if ( AssetType == AssetType.Model && !EngineTools.EnsureAvailable( "modeldoc_editor" ) )
+		if ( AssetType == AssetType.Model && !EngineTools.EnsureAvailable( "modeldoc_service" ) )
 		{
 			return;
 		}

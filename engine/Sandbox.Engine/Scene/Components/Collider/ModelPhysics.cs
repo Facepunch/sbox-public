@@ -196,7 +196,7 @@ public sealed partial class ModelPhysics : Component, IScenePhysicsEvents, IHasM
 	/// <summary>
 	/// Apply body transforms to renderer bones.
 	/// </summary>
-	private void PositionRendererBonesFromPhysics()
+	internal void PositionRendererBonesFromPhysics()
 	{
 		var rootBody = GetComponentInChildren<Rigidbody>( true, true );
 
