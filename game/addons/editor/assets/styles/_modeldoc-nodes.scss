@@ -1,0 +1,164 @@
+// ModelDoc nodes styles, scoped under .modeldoc
+.modeldoc
+{
+	.hidden { display: none; }
+	.grow { flex-grow: 1; min-width: 0; }
+	.muted { color: $text-muted; white-space: normal; }
+	.section-title { margin-top: 4px; color: $text-muted; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+
+	.modeldoc-row { flex-direction: row; align-items: center; gap: 4px; flex-shrink: 0; }
+	.modeldoc-row > .textentry { flex-grow: 1; min-width: 0; }
+	.modeldoc-row.buttons { flex-wrap: wrap; }
+	.flatbutton { flex-shrink: 0; }
+
+	// Outliner
+	.modeldoc-outliner { flex-direction: column; width: 100%; height: 100%; padding: 4px; gap: 4px; }
+	.modeldoc-outliner .outliner-tree { background-color: $ground; border-radius: 6px; padding: 2px; }
+	.outliner-bar { gap: 2px; }
+	.outliner-tree { flex-grow: 1; min-height: 0; }
+	.outliner-tree .tree-icon { width: 16px; height: 16px; margin-right: 6px; flex-shrink: 0; background-size: contain; background-repeat: no-repeat; background-position: center; }
+	.outliner-tree .tree-content { flex-shrink: 1; min-width: 0; }
+	.outliner-tree .node-detail { margin-left: 8px; color: rgba( $text, 0.45 ); white-space: nowrap; overflow: hidden; pointer-events: none; }
+	.outliner-tree .tree-row.unnamed .tree-label { color: rgba( $text, 0.6 ); }
+	.outliner-tree .tree-row.disabled-node { opacity: 0.4; }
+	.outliner-tree .tree-row.prefab-content { opacity: 0.55; }
+
+	// Node editor
+	.modeldoc-node-editor { flex-direction: column; width: 100%; height: 100%; }
+	.modeldoc-node-header { flex-direction: row; align-items: center; flex-shrink: 0; gap: 6px; padding: 8px 8px 4px 8px; }
+	.modeldoc-node-header > .textentry, .modeldoc-node-header > .node-title { flex-grow: 1; min-width: 0; }
+	.modeldoc-node-header > .node-title { font-weight: 600; white-space: nowrap; overflow: hidden; }
+	.modeldoc-node-header > .node-type { flex-shrink: 0; color: rgba( $text-muted, 0.8 ); }
+	.node-canvas { flex-direction: column; flex-grow: 1; min-height: 0; padding: 8px; gap: 8px; overflow-y: scroll; }
+	.node-canvas > * { flex-shrink: 0; }
+	.node-canvas ControlSheet > .body { overflow: visible; }
+
+	// Matches ControlSheetRow, which the sheet's own rows use.
+	.modeldoc-properties { flex-direction: column; gap: 6px; }
+	.property-row { flex-direction: row; flex-shrink: 0; font-size: 12px; }
+	.property-row > .left { width: 150px; flex-shrink: 0; min-height: $control-height; padding: 0 6px; align-items: center; }
+	.property-row > .left > .title { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+	.property-row > .right { flex-direction: column; flex-grow: 1; flex-basis: 0; min-width: 0; gap: 3px; justify-content: center; }
+	.property-row > .right > .muted { min-height: $control-height; align-items: center; color: $text-faint; }
+
+	.modeldoc-foldout { flex-direction: column; }
+	.modeldoc-foldout > .foldout-header { flex-direction: row; align-items: center; gap: 4px; height: $control-height; cursor: pointer; color: $text-muted; }
+	.modeldoc-foldout > .foldout-header:hover { color: $text; }
+	.modeldoc-foldout > .foldout-header > .foldout-arrow { font-size: 16px; }
+	.modeldoc-foldout.open > .foldout-header > .foldout-arrow { transform: rotate( 90deg ); }
+	.modeldoc-foldout > .foldout-body { display: none; flex-direction: column; gap: 4px; padding-top: 4px; }
+	.modeldoc-foldout.open > .foldout-body { display: flex; }
+
+	.modeldoc-raw-kv3 { flex-direction: column; gap: 4px; }
+	.modeldoc-raw-kv3 > .kv3-text { min-height: 160px; font-family: "Roboto Mono"; font-size: 12px; align-items: flex-start; }
+	.modeldoc-raw-kv3 > .kv3-status { white-space: normal; }
+	.modeldoc-raw-kv3 > .kv3-status.valid { color: $positive; }
+	.modeldoc-raw-kv3 > .kv3-status.invalid { color: $danger; }
+
+	.modeldoc-hand-pose { flex-direction: column; gap: 4px; }
+	.hand-pose-row > .hand-pose-label { width: 150px; flex-shrink: 0; }
+
+	// Property controls
+	.modeldoc-choice, .modeldoc-presets { flex-direction: row; align-items: center; flex-grow: 1; min-width: 0; gap: 2px; }
+	.modeldoc-presets > NumberEntry { flex-grow: 1; min-width: 0; }
+	.modeldoc-presets > .preset-button
+	{
+		flex-shrink: 0;
+		align-items: center;
+		height: 24px;
+		padding: 0 2px 0 8px;
+		border-radius: 6px;
+		color: $text-muted;
+		cursor: pointer;
+
+		&:hover { background-color: $control-hover; color: $text; }
+		> iconpanel { font-size: 18px; }
+	}
+	.choice-dropdown
+	{
+		flex-direction: row;
+		align-items: center;
+		flex-grow: 1;
+		min-width: 40px;
+		height: $control-height;
+		padding: 0 4px 0 8px;
+		background-color: $raised;
+		border: 1px solid transparent;
+		border-radius: 3px;
+		cursor: pointer;
+	}
+	.choice-dropdown:hover { background-color: $raised-hover; }
+	.choice-dropdown > .choice-text { flex-grow: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.choice-dropdown > .choice-text.empty { color: $text-faint; }
+	.choice-dropdown > .choice-arrow { flex-shrink: 0; font-size: 17px; color: $text-muted; }
+
+	.modeldoc-checklist
+	{
+		flex-direction: column;
+		flex-grow: 1;
+		gap: 6px;
+
+		> .textentry { flex-shrink: 0; }
+		> .checklist-header { align-items: center; gap: 6px; }
+		.checklist-prefix { color: $text-faint; }
+		.checklist-link { color: $text-muted; cursor: pointer; padding: 0 2px; &:hover { color: $accent; } }
+		> .checklist-chips { flex-wrap: wrap; gap: 4px; }
+
+		.chip
+		{
+			align-items: center;
+			gap: 3px;
+			height: 24px;
+			padding: 0 9px 0 6px;
+			border-radius: 12px;
+			background-color: $control;
+			color: $text-muted;
+			cursor: pointer;
+			transition: background-color 0.1s ease-out, color 0.1s ease-out;
+
+			&:hover { background-color: $control-hover; color: $text; }
+			> .chip-icon { font-size: 14px; color: $text-faint; }
+
+			&.checked { background-color: rgba( $accent, 0.22 ); color: $text; }
+			&.checked:hover { background-color: rgba( $accent, 0.32 ); }
+			&.checked > .chip-icon { color: $accent-hover; }
+			&.missing > .chip-label { color: $danger; }
+		}
+	}
+
+	.modeldoc-remaps { flex-direction: column; flex-grow: 1; gap: 2px; }
+	.remap-row > .remap-arrow { flex-shrink: 0; color: rgba( $text, 0.5 ); }
+}
+
+// Problems, in a popup of their own, so not under .modeldoc
+.modeldoc-diagnostics
+{
+	flex-direction: column;
+	width: 560px;
+	max-height: 420px;
+	padding: 4px;
+	gap: 6px;
+
+	> .diagnostics-bar { flex-shrink: 0; align-items: center; gap: 4px; min-height: 26px; }
+	.diagnostics-title { flex-grow: 1; color: $text-muted; padding-left: 4px; }
+	> .diagnostics-list { flex-direction: column; flex-shrink: 1; min-height: 0; overflow-y: scroll; }
+	.muted { color: $text-muted; padding: 4px; white-space: normal; }
+}
+
+.diagnostic
+{
+	flex-shrink: 0;
+	align-items: center;
+	gap: 8px;
+	padding: 3px 6px;
+	border-radius: 4px;
+	cursor: pointer;
+
+	&:hover { background-color: $raised-hover; }
+	> .severity { flex-shrink: 0; font-size: 15px; color: $text-faint; }
+	> .message { flex-shrink: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	> .path { flex-shrink: 2; min-width: 0; margin-left: auto; color: $text-faint; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	&.warning > .severity { color: #e6b84d; }
+	&.error > .severity { color: $danger; }
+	&.info > .message { color: $text-muted; }
+}

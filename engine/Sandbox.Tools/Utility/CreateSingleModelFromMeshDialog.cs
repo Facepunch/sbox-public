@@ -235,7 +235,7 @@ public class CreateSingleModelFromMeshDialog : Widget
 		if ( string.IsNullOrWhiteSpace( outputPath ) )
 			return;
 
-		if ( !g_pToolFramework2.InitEngineTool( "modeldoc_editor" ) )
+		if ( !EditorUtility.EnsureModelDocService() )
 			return;
 
 		var document = CModelDoc.Create();

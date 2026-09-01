@@ -1,0 +1,60 @@
+// ModelDoc preview and its viewport menus, which are not scoped under .modeldoc
+
+.modeldoc-preview
+{
+	flex-direction: column;
+	flex-grow: 1;
+	min-height: 0;
+	background-color: $ground;
+
+	> .modeldoc-preview-toolbar
+	{
+		flex-shrink: 0;
+		flex-wrap: wrap;
+		overflow-x: hidden;
+		align-items: center;
+		padding: 2px 4px;
+		gap: 2px;
+		border-bottom: 1px solid $line;
+
+		> .button { padding: 0 4px; }
+		> .dropdown { flex-grow: 0; min-width: 0; height: 24px; padding: 0 28px 0 8px; }
+		> .modeldoc-lods { width: 100px; }
+		> .modeldoc-material-groups { width: 140px; margin-left: 4px; }
+	}
+
+	> .modeldoc-view
+	{
+		flex-grow: 1;
+		min-height: 0;
+	}
+}
+
+.modeldoc-menu-heading
+{
+	color: $text-muted;
+	padding: 6px 10px 2px 10px;
+	font-size: 11px;
+}
+
+.modeldoc-menu-colour
+{
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 4px 10px;
+
+	> .title { color: $text-muted; }
+	> ColorControl { flex-grow: 0; width: 130px; height: 24px; }
+}
+
+.modeldoc-menu-slider
+{
+	flex-direction: column;
+	padding: 4px 10px;
+	gap: 2px;
+	min-width: 220px;
+
+	> .title { color: $text-muted; }
+}

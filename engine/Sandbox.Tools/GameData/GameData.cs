@@ -50,6 +50,54 @@ public static partial class GameData
 		}
 	}
 
+	public static IReadOnlyList<MapClass> ModelDataClasses
+	{
+		get
+		{
+			var count = NativeGameData.IsValid ? NativeGameData.GetClassCount() : 0;
+
+			// Managed classes first: they keep the metadata and property types that the native round trip drops.
+			var classes = InternalEntityClasses
+				.Where( x => x.ClassType == GameDataClassType.ModelGameData )
+				.ToList();
+
+			for ( int i = 0; i < count; i++ )
+			{
+				var gdclass = NativeGameData.GetClass( i );
+
+				if ( gdclass.GetClassType() != GameDataClassType.ModelGameData )
+					continue;
+
+				if ( classes.Any( x => x.Name == gdclass.GetName() ) )
+					continue;
+
+				var mapClass = new MapClass( gdclass.GetName() )
+				{
+					Description = gdclass.GetDescription(),
+					ClassType = GameDataClassType.ModelGameData
+				};
+
+				var variables = gdclass.GetVariableCount();
+				for ( int v = 0; v < variables; v++ )
+				{
+					var gdvar = gdclass.GetVariableAt( v );
+
+					mapClass.Variables.Add( new MapClassVariable
+					{
+						Name = gdvar.GetName(),
+						LongName = gdvar.GetLongName(),
+						Description = gdvar.GetDescription(),
+						GroupName = gdvar.GetGroupName()
+					} );
+				}
+
+				classes.Add( mapClass );
+			}
+
+			return classes;
+		}
+	}
+
 	/// <summary>
 	/// All loaded sbox.game packages for this session to load entities for tools from.
 	/// </summary>
