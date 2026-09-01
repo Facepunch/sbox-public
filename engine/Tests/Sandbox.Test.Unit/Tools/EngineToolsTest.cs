@@ -7,7 +7,7 @@ public class EngineToolsTest
 	[TestMethod]
 	public void UnavailableNativeEditorRemainsListed()
 	{
-		const string library = "modeldoc_editor";
+		const string library = "hammer";
 
 		try
 		{
