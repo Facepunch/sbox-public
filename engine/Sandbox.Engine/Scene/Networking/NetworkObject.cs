@@ -1028,7 +1028,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		// The host can update synced properties on an object controlled by another peer.
 		if ( hasControl )
 		{
-			ReadTransform( snapshot );
+			ReadTransform( source, snapshot );
 
 			if ( snapshot.TryGetValue<bool>( SnapshotEnabledSlot, out var enabled ) )
 			{

@@ -2,6 +2,7 @@ using Sandbox.Compression;
 using Sandbox.Network;
 using System.Buffers.Binary;
 using System.IO;
+using NetworkLog = Sandbox.Diagnostics.DevTools.NetworkLog;
 
 namespace Sandbox;
 
@@ -28,9 +29,9 @@ public abstract partial class Connection
 	/// Encode a message into a wire-ready packet, applying LZ4 when beneficial, into a pooled <see cref="NetPacket"/>
 	/// the caller releases. Wire format: <c>[FlagRaw][data]</c> or <c>[FlagCompressed][origLen:4][lz4data]</c>.
 	/// </summary>
-	internal static NetPacket EncodePacket( ReadOnlySpan<byte> src, bool count = true )
+	internal static NetPacket EncodePacket( ReadOnlySpan<byte> src, bool count = true, Connection peer = null )
 	{
-		if ( count ) RecordSent( src );
+		if ( count ) RecordSent( src, peer );
 
 		const int header = 1 + sizeof( int );
 		var compress = src.Length > MinimumCompressionByteCount;
@@ -57,14 +58,39 @@ public abstract partial class Connection
 		return packet;
 	}
 
-	/// <inheritdoc cref="EncodePacket(ReadOnlySpan{byte}, bool)"/>
+	/// <inheritdoc cref="EncodePacket(ReadOnlySpan{byte}, bool, Connection)"/>
 	internal static NetPacket EncodePacket( ByteStream stream ) => EncodePacket( stream.ToSpan() );
 
 	// Once per message however many peers get it. RPCs are counted by method, relays by what they carry
-	internal static void RecordSent( ReadOnlySpan<byte> message )
+	internal static void RecordSent( ReadOnlySpan<byte> message, Connection peer = null, Guid targetId = default )
 	{
-		if ( Profiler.RecordsNetwork && message.Length > 0 && (InternalMessageType)message[0] is not (InternalMessageType.Rpc or InternalMessageType.Multicast) )
-			Profiler.RecordNetwork( Profiler.NetworkKind.Message, Networking.GetMessageCategory( message ), message.Length, true );
+		if ( message.IsEmpty || (InternalMessageType)message[0] is InternalMessageType.Rpc or InternalMessageType.Multicast )
+			return;
+
+		var packed = (InternalMessageType)message[0] is InternalMessageType.Packed or InternalMessageType.Request or InternalMessageType.Response;
+		var collect = packed && NetworkDebugSystem.Collects;
+		var name = ProfileSent( message, collect );
+		if ( collect )
+			NetworkDebugSystem.TrackPackedMessage( name, message.Length, outbound: true, peer, targetId );
+	}
+
+	// Detached snapshots are encoded on a worker. Only the pre-resolved peer label can be read there.
+	internal static void RecordSentSnapshot( ReadOnlySpan<byte> message, string peer )
+	{
+		var name = ProfileSent( message, peer is not null );
+		if ( peer is not null )
+			NetworkLog.PreparedSnapshot( name, message.Length, peer );
+	}
+
+	static string ProfileSent( ReadOnlySpan<byte> message, bool needsName )
+	{
+		var recording = Profiler.RecordsNetwork;
+		if ( !recording && !needsName ) return null;
+
+		var name = Networking.GetMessageCategory( message );
+		if ( recording )
+			Profiler.RecordNetwork( Profiler.NetworkKind.Message, name, message.Length, true );
+		return name;
 	}
 
 	/// <summary>

@@ -1,4 +1,6 @@
 using Sandbox.Network;
+using NetworkLog = Sandbox.Diagnostics.DevTools.NetworkLog;
+using TransformParts = Sandbox.Diagnostics.DevTools.NetworkLog.TransformParts;
 
 namespace Sandbox;
 
@@ -134,11 +136,13 @@ internal sealed partial class NetworkObject
 		var transform = CaptureTransform( sendTime, fixedTime );
 		var flags = LocalSnapshotState.Flags;
 		Span<byte> encoded = stackalloc byte[Math.Max( SnapshotWire.MaxPositionSize, SnapshotWire.MaxRotationSize )];
+		var parts = TransformParts.None;
 
 		if ( (flags & NetworkFlags.NoPositionSync) == 0 )
 		{
 			var length = SnapshotWire.WritePosition( encoded, transform.Position, PositionScale() );
-			LocalSnapshotState.AddEncoded( _snapshotCache, SnapshotPositionSlot, encoded[..length], LocalSnapshotState.HashFlags.All );
+			if ( LocalSnapshotState.AddEncoded( _snapshotCache, SnapshotPositionSlot, encoded[..length], LocalSnapshotState.HashFlags.All ) )
+				parts |= TransformParts.Position;
 		}
 		else
 		{
@@ -148,7 +152,8 @@ internal sealed partial class NetworkObject
 		if ( (flags & NetworkFlags.NoRotationSync) == 0 )
 		{
 			var length = SnapshotWire.WriteRotation( encoded, transform.Rotation );
-			LocalSnapshotState.AddEncoded( _snapshotCache, SnapshotRotationSlot, encoded[..length], LocalSnapshotState.HashFlags.All );
+			if ( LocalSnapshotState.AddEncoded( _snapshotCache, SnapshotRotationSlot, encoded[..length], LocalSnapshotState.HashFlags.All ) )
+				parts |= TransformParts.Rotation;
 		}
 		else
 		{
@@ -156,46 +161,68 @@ internal sealed partial class NetworkObject
 		}
 
 		if ( (flags & NetworkFlags.NoScaleSync) == 0 )
-			LocalSnapshotState.AddCached( _snapshotCache, SnapshotScaleSlot, transform.Scale, LocalSnapshotState.HashFlags.All );
+		{
+			if ( LocalSnapshotState.AddCached( _snapshotCache, SnapshotScaleSlot, transform.Scale, LocalSnapshotState.HashFlags.All ) )
+				parts |= TransformParts.Scale;
+		}
 		else
 			LocalSnapshotState.Remove( SnapshotScaleSlot );
+
+		if ( parts != TransformParts.None && NetworkLog.LogsTransforms )
+		{
+			NetworkLog.TransformUpdate( GameObject, transform, parts, TransformBytes( LocalSnapshotState.Lookup, parts, static e => e.Value.Length ), outbound: true, peer: null );
+		}
 
 		LocalSnapshotState.AddCached( _snapshotCache, SnapshotInterpolationSlot, _clearInterpolationFlag );
 		_clearInterpolationFlag = false;
 	}
 
-	void ReadTransform( DeltaSnapshot snapshot )
+	void ReadTransform( Connection source, DeltaSnapshot snapshot )
 	{
 		snapshot.TryGetValue<bool>( SnapshotInterpolationSlot, out var clearInterpolation );
 
-		var didTransformChange = false;
+		var parts = TransformParts.None;
 		var transform = GameObject.Transform.TargetLocal;
 
 		if ( snapshot.TryGetBytes( SnapshotPositionSlot, out var position ) )
 		{
-			didTransformChange = true;
+			parts |= TransformParts.Position;
 			transform.Position = SnapshotWire.ReadPosition( position );
 		}
 
 		if ( snapshot.TryGetBytes( SnapshotRotationSlot, out var rotation ) )
 		{
-			didTransformChange = true;
+			parts |= TransformParts.Rotation;
 			transform.Rotation = SnapshotWire.ReadRotation( rotation );
 		}
 
 		if ( snapshot.TryGetValue<Vector3>( SnapshotScaleSlot, out var scale ) )
 		{
-			didTransformChange = true;
+			parts |= TransformParts.Scale;
 			transform.Scale = scale;
 		}
 
-		if ( didTransformChange )
+		if ( parts != TransformParts.None )
 		{
 			GameObject.Transform.FromNetwork( transform, clearInterpolation, snapshot.TransformTime );
+
+			if ( NetworkLog.LogsTransforms )
+			{
+				NetworkLog.TransformUpdate( GameObject, transform, parts, TransformBytes( snapshot.Lookup, parts, static e => e.Value.Length ), outbound: false, source );
+			}
 		}
 		else if ( clearInterpolation )
 		{
 			GameObject.Transform.ClearLocalInterpolation();
 		}
+	}
+
+	static int TransformBytes<T>( Dictionary<int, T> slots, TransformParts parts, Func<T, int> size )
+	{
+		var bytes = 0;
+		if ( (parts & TransformParts.Position) != 0 ) bytes += size( slots[SnapshotPositionSlot] );
+		if ( (parts & TransformParts.Rotation) != 0 ) bytes += size( slots[SnapshotRotationSlot] );
+		if ( (parts & TransformParts.Scale) != 0 ) bytes += size( slots[SnapshotScaleSlot] );
+		return bytes;
 	}
 }

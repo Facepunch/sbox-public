@@ -32,9 +32,7 @@ public abstract partial class Connection
 			try
 			{
 				cancellation.ThrowIfCancellationRequested();
-				var packets = capture.Encode( serializer, envelope, flags );
-				if ( logAs is not null ) Diagnostics.DevTools.NetworkLog.Message( Diagnostics.DevTools.NetworkLog.Kind.Snapshot, "SceneSnapshot", packets[0].Length, true, logAs );
-				return packets;
+				return capture.Encode( serializer, envelope, flags, logAs );
 			}
 			finally
 			{

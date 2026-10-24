@@ -565,6 +565,8 @@ internal partial class NetworkSystem
 
 			var name = obj.GetType().Name;
 			Profiler.RecordNetwork( Profiler.NetworkKind.Message, name, msg.Data.Length, false );
+			if ( NetworkDebugSystem.Collects )
+				NetworkDebugSystem.TrackPackedMessage( name, msg.Data.Length, outbound: false, msg.Source );
 
 			if ( IgnoresWhileLeaving( obj ) )
 				return;
