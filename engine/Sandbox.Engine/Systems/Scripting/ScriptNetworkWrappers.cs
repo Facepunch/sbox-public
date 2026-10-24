@@ -194,6 +194,16 @@ internal static class ScriptNetworkWrappers
 				writers[i]( library, ref stream, in values[i] );
 			}
 		}
+
+		public object[] Values()
+		{
+			var boxed = new object[values.Length];
+			for ( int i = 0; i < boxed.Length; i++ )
+			{
+				boxed[i] = values[i].ToObject();
+			}
+			return boxed;
+		}
 	}
 
 	private sealed class ScriptRpc

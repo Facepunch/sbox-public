@@ -109,7 +109,8 @@ internal sealed partial class NetworkObject
 			Typed = NetworkTable.TypedAccess.Create( instance, propertyAndAttribute.Property ),
 			NeedsQuery = isQuery,
 			FromHost = isHostSync,
-			DebugName = propertyAndAttribute.DebugName
+			DebugName = propertyAndAttribute.DebugName,
+			Owner = instance
 		};
 
 		dataTable.Register( identity, entry );

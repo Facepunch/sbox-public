@@ -67,14 +67,16 @@ internal sealed class SnapshotCapture
 		Snapshot.BlobSources = blobs.Sources.Count == 0 ? scene.Sources : scene.Sources.Union( blobs.Sources ).ToList();
 	}
 
-	internal byte[][] Encode<T>( BytePack serializer, Func<SnapshotMsg, T> envelope, NetFlags flags )
+	internal byte[][] Encode<T>( BytePack serializer, Func<SnapshotMsg, T> envelope, NetFlags flags, string peer = null )
 	{
 		var stream = ByteStream.Create( 1024 );
 		try
 		{
 			stream.Write( InternalMessageType.Packed );
 			serializer.SerializeTo( ref stream, envelope( Materialize() ) );
-			var encoded = Connection.EncodeSnapshot( stream.ToSpan(), ReadBaseline?.Invoke() );
+			var message = stream.ToSpan();
+			Connection.RecordSentSnapshot( message, peer );
+			var encoded = Connection.EncodeSnapshot( message, ReadBaseline?.Invoke(), count: false );
 			if ( (flags & NetFlags.Reliable) == 0 || encoded.Length <= Connection.MaxChunkSize )
 				return [encoded];
 
