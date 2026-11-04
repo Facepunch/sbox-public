@@ -63,8 +63,6 @@ internal class UploadBuildArtifacts
 		"**/*.ma",
 		"**/*.max",
 		"**/*.lxo",
-		"**/*.vmdl",
-		"**/*.vmat",
 
 		// Code objects / project files / intermediates
 		"**/obj/**",
@@ -304,6 +302,14 @@ internal class UploadBuildArtifacts
 		{
 			// Entry paths stay relative to the repo root so extracting yields a game/ folder.
 			var entry = ToForwardSlash( Path.GetRelativePath( repoRoot, absolutePath ) );
+			var extension = Path.GetExtension( absolutePath );
+
+			// Project templates need their source files. Shipped models and materials use compiled assets.
+			if ( !entry.StartsWith( "game/templates/", StringComparison.OrdinalIgnoreCase ) &&
+				(extension.Equals( ".vmdl", StringComparison.OrdinalIgnoreCase ) ||
+				extension.Equals( ".vmat", StringComparison.OrdinalIgnoreCase )) )
+				continue;
+
 			files.Add( (entry, absolutePath) );
 		}
 
