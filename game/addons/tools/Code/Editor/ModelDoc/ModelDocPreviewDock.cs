@@ -53,7 +53,7 @@ internal sealed partial class ModelDocPreview : Panel
 
 		_view = AddChild( new ModelDocSceneView( this ) );
 		_view.RenderScene = _scene;
-		_view.GizmoInstance = _gizmo;
+		EditorUtility.ConfigureScenePreview( _view, _gizmo );
 
 		EnsureTonemapping();
 		ApplyDebugMode();
@@ -341,7 +341,7 @@ internal sealed partial class ModelDocPreview : Panel
 		input.Modifiers = e.KeyboardModifiers;
 		input.IsHovered = true;
 		input.LeftMouse = pressed;
-		_gizmo.QueuePointerEvent( input );
+		EditorUtility.QueueGizmoPointerEvent( _gizmo, input );
 	}
 
 	private KeyboardModifiers _modifiers;
@@ -377,6 +377,18 @@ internal sealed partial class ModelDocPreview : Panel
 		}
 
 		_distance = (_distance * extent / target).Clamp( 8, 10000 );
+	}
+
+	internal void CancelViewInput()
+	{
+		EditorUtility.CancelGizmoPointerInput( _gizmo );
+		_leftDown = _rightDown = false;
+		_orbiting = _zooming = _panning = _rotatingModel = false;
+		_mouseDelta = 0;
+		_modifiers = default;
+		_heldKeys.Clear();
+		ReleasePhysicsGrab();
+		_view.SetMouseCapture( false );
 	}
 
 	internal void OnViewMouseDown( MousePanelEvent e )
@@ -607,7 +619,6 @@ internal sealed class ModelDocSceneView : ScenePanel
 	{
 		_preview = preview;
 		AddClass( "modeldoc-view" );
-		TickScene = false;
 		AcceptsFocus = true;
 		CanDragScroll = false;
 		Style.PointerEvents = PointerEvents.All;
@@ -628,7 +639,7 @@ internal sealed class ModelDocSceneView : ScenePanel
 
 	protected override void OnMouseMove( MousePanelEvent e ) => _preview.OnViewMouseMove( e );
 
-	protected override void OnBlur( PanelEvent e ) => GizmoInstance?.CancelPointerInput();
+	protected override void OnBlur( PanelEvent e ) => _preview.CancelViewInput();
 
 	public override void OnMouseWheel( Vector2 value ) => _preview.OnViewMouseWheel( value );
 }

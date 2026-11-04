@@ -2,6 +2,17 @@ namespace Editor;
 
 public static partial class EditorUtility
 {
+	/// <summary>Render a scene ticked by the editor with its own gizmos.</summary>
+	public static void ConfigureScenePreview( Sandbox.UI.ScenePanel panel, Gizmo.Instance gizmos )
+	{
+		panel.TickScene = false;
+		panel.GizmoInstance = gizmos;
+	}
+
+	public static void QueueGizmoPointerEvent( Gizmo.Instance gizmos, Gizmo.Inputs input ) => gizmos.QueuePointerEvent( input );
+
+	public static void CancelGizmoPointerInput( Gizmo.Instance gizmos ) => gizmos.CancelPointerInput();
+
 	// -1 restores automatic LOD selection.
 	public static void SetLodOverride( SceneObject sceneObject, int lod )
 	{

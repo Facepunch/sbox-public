@@ -18,14 +18,12 @@ public static partial class EditorUtility
 
 	internal static bool EnsureModelDocService() => g_pToolFramework2.InitEngineTool( "modeldoc_service" );
 
-	// Frees the list.
-	internal static List<string> TakeStrings( CUtlVectorString list )
+	internal static List<string> ReadStrings( CUtlVectorString list )
 	{
 		var strings = new List<string>( list.Count() );
 		for ( var index = 0; index < list.Count(); index++ )
 			strings.Add( list.Element( index ) );
 
-		list.DeleteThis();
 		return strings;
 	}
 
@@ -35,8 +33,15 @@ public static partial class EditorUtility
 			return [];
 
 		var list = CUtlVectorString.Create( 4, 4 );
-		NativeEngine.ModelDoc.GetSourceMeshNames( filename, list );
-		return TakeStrings( list ).Where( x => !string.IsNullOrWhiteSpace( x ) ).ToList();
+		try
+		{
+			NativeEngine.ModelDoc.GetSourceMeshNames( filename, list );
+			return ReadStrings( list ).Where( x => !string.IsNullOrWhiteSpace( x ) ).ToList();
+		}
+		finally
+		{
+			list.DeleteThis();
+		}
 	}
 
 	public static IReadOnlyList<string> GetSourceMeshStreams( string filename )
@@ -45,8 +50,15 @@ public static partial class EditorUtility
 			return [];
 
 		var list = CUtlVectorString.Create( 8, 8 );
-		NativeEngine.ModelDoc.GetSourceMeshStreams( filename, list );
-		return TakeStrings( list ).Where( x => !string.IsNullOrWhiteSpace( x ) ).ToList();
+		try
+		{
+			NativeEngine.ModelDoc.GetSourceMeshStreams( filename, list );
+			return ReadStrings( list ).Where( x => !string.IsNullOrWhiteSpace( x ) ).ToList();
+		}
+		finally
+		{
+			list.DeleteThis();
+		}
 	}
 
 	public static IReadOnlyList<SourceBone> GetSourceSkeleton( string filename )
@@ -54,24 +66,36 @@ public static partial class EditorUtility
 		if ( string.IsNullOrWhiteSpace( filename ) || !EnsureModelDocService() )
 			return [];
 
-		var boneNames = CUtlVectorString.Create( 4, 4 );
-		var parentNames = CUtlVectorString.Create( 4, 4 );
-		var positions = CUtlVectorVector.Create( 4, 4 );
-		var angles = CUtlVectorVector.Create( 4, 4 );
-		NativeEngine.ModelDoc.GetSourceSkeleton( filename, boneNames, parentNames, positions, angles );
-
-		var names = TakeStrings( boneNames );
-		var parents = TakeStrings( parentNames );
-		var bones = new List<SourceBone>( names.Count );
-		for ( var index = 0; index < names.Count; index++ )
+		CUtlVectorString boneNames = default;
+		CUtlVectorString parentNames = default;
+		CUtlVectorVector positions = default;
+		CUtlVectorVector angles = default;
+		try
 		{
-			var angle = angles.Element( index );
-			bones.Add( new SourceBone( names[index], parents[index], positions.Element( index ), new Angles( angle.x, angle.y, angle.z ) ) );
-		}
+			boneNames = CUtlVectorString.Create( 4, 4 );
+			parentNames = CUtlVectorString.Create( 4, 4 );
+			positions = CUtlVectorVector.Create( 4, 4 );
+			angles = CUtlVectorVector.Create( 4, 4 );
+			NativeEngine.ModelDoc.GetSourceSkeleton( filename, boneNames, parentNames, positions, angles );
 
-		positions.DeleteThis();
-		angles.DeleteThis();
-		return bones;
+			var names = ReadStrings( boneNames );
+			var parents = ReadStrings( parentNames );
+			var bones = new List<SourceBone>( names.Count );
+			for ( var index = 0; index < names.Count; index++ )
+			{
+				var angle = angles.Element( index );
+				bones.Add( new SourceBone( names[index], parents[index], positions.Element( index ), new Angles( angle.x, angle.y, angle.z ) ) );
+			}
+
+			return bones;
+		}
+		finally
+		{
+			if ( !angles.IsNull ) angles.DeleteThis();
+			if ( !positions.IsNull ) positions.DeleteThis();
+			if ( !parentNames.IsNull ) parentNames.DeleteThis();
+			if ( !boneNames.IsNull ) boneNames.DeleteThis();
+		}
 	}
 
 	public record struct SourceMeshGeometry( Vector3[] Positions, uint[] Indices )
@@ -85,20 +109,28 @@ public static partial class EditorUtility
 		if ( string.IsNullOrWhiteSpace( filename ) || !EnsureModelDocService() )
 			return new SourceMeshGeometry( [], [] );
 
-		var positions = CUtlVectorVector.Create( 64, 64 );
-		var indices = CUtlVectorUInt32.Create( 64, 64 );
-		NativeEngine.ModelDoc.GetSourceMeshGeometry( filename, meshName ?? "", positions, indices );
+		CUtlVectorVector positions = default;
+		CUtlVectorUInt32 indices = default;
+		try
+		{
+			positions = CUtlVectorVector.Create( 64, 64 );
+			indices = CUtlVectorUInt32.Create( 64, 64 );
+			NativeEngine.ModelDoc.GetSourceMeshGeometry( filename, meshName ?? "", positions, indices );
 
-		var vertices = new Vector3[positions.Count()];
-		for ( var index = 0; index < vertices.Length; index++ )
-			vertices[index] = positions.Element( index );
+			var vertices = new Vector3[positions.Count()];
+			for ( var index = 0; index < vertices.Length; index++ )
+				vertices[index] = positions.Element( index );
 
-		var triangles = new uint[indices.Count()];
-		for ( var index = 0; index < triangles.Length; index++ )
-			triangles[index] = indices.Element( index );
+			var triangles = new uint[indices.Count()];
+			for ( var index = 0; index < triangles.Length; index++ )
+				triangles[index] = indices.Element( index );
 
-		positions.DeleteThis();
-		indices.DeleteThis();
-		return new SourceMeshGeometry( vertices, triangles );
+			return new SourceMeshGeometry( vertices, triangles );
+		}
+		finally
+		{
+			if ( !indices.IsNull ) indices.DeleteThis();
+			if ( !positions.IsNull ) positions.DeleteThis();
+		}
 	}
 }

@@ -8,6 +8,16 @@
 	background-color: $ground;
 	color: $text;
 
+	scrollbar
+	{
+		// Keep the bar pickable while faded out.
+		opacity: 0.01;
+		transition: opacity 0.3s ease-out;
+	}
+
+	:hover > scrollbar, scrollbar.visible { opacity: 0.6; transition: opacity 0.1s ease-out; }
+	scrollbar:hover, scrollbar.dragging { opacity: 1; }
+
 	> PanelWindowTitleBar, > .statusbar { flex-shrink: 0; }
 	> .dockhost { flex-grow: 1; min-height: 0; }
 	.status-field { min-width: 220px; color: $text-muted; }

@@ -27,13 +27,12 @@ public sealed class ScrollBar : Panel
 		{
 			position: absolute;
 			pointer-events: all;
-			opacity: 0.01; // Not 0: a panel at zero opacity is neither laid out nor picked
-			transition: opacity 0.3s ease-out;
+			opacity: 0.5;
+			transition: opacity 0.15s ease-out;
 			cursor: default;
 		}
 
-		scrollbar.visible { opacity: 0.6; transition: opacity 0.1s ease-out; }
-		scrollbar:hover, scrollbar.dragging { opacity: 1; }
+		scrollbar.visible, scrollbar:hover, scrollbar.dragging { opacity: 1; }
 
 		scrollbar > .thumb
 		{
@@ -173,7 +172,7 @@ public sealed class ScrollBar : Panel
 
 		UpdateThumb( owner );
 
-		SetClass( "visible", _dragging || owner.HasHovered || owner.IsDragScrolling || owner.ScrollVelocity != 0 );
+		SetClass( "visible", _dragging || owner.IsDragScrolling || owner.ScrollVelocity != 0 );
 		SetClass( "dragging", _dragging );
 	}
 

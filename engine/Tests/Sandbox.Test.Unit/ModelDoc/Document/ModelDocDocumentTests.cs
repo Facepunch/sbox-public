@@ -216,6 +216,34 @@ public class ModelDocDocumentTests
 	}
 
 	[TestMethod]
+	public void ExportPreservesTheOpenDocumentAndRejectsItsSourcePath()
+	{
+		var directory = Directory.CreateTempSubdirectory( "sbox-modeldoc-" );
+		var source = Path.Combine( directory.FullName, "source.vmdl" );
+		var copy = Path.Combine( directory.FullName, "copy.vmdl" );
+		try
+		{
+			var document = ModelDocDocument.Parse( EmptyDocument );
+			document.Save( source );
+			document.ExecuteEdit( "Rename", doc => doc.RootNode.SetMember( "note", new Kv3StringValue( "edited" ) ) );
+			document.Export( copy );
+
+			Assert.AreEqual( document.Serialize(), File.ReadAllText( copy ) );
+			Assert.AreEqual( source, document.SourcePath );
+			Assert.IsTrue( document.HasUnsavedEdits );
+			Assert.IsTrue( document.CanUndo );
+			Assert.ThrowsException<InvalidOperationException>( () => document.Export( source ) );
+			Assert.IsTrue( document.SourceMatchesDisk() );
+		}
+		finally
+		{
+			File.Delete( copy );
+			File.Delete( source );
+			directory.Delete();
+		}
+	}
+
+	[TestMethod]
 	public void SavingAStalePrefabKeepsTheNewerFileAndLocalUndoHistory()
 	{
 		var directory = Directory.CreateTempSubdirectory( "sbox-modeldoc-" );

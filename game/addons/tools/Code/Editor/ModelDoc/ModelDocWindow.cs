@@ -28,6 +28,9 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 		("skeleton-map", "Skeleton Map", "share", true, x => x._skeletonMap),
 	];
 
+	// Most recently focused model first, including focus in its floating docks.
+	private static readonly List<ModelDocWindow> s_modelWindows = new();
+
 	private readonly PanelWindow _window;
 	private readonly ModelDocPresenter _presenter = new();
 	private readonly ModelDocPrefabs _prefabs = new();
@@ -99,8 +102,25 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 		CreateDocks();
 		CreateStatusBar();
 
+		TrackWindow( window );
 		_window.OnCloseRequested = CanClose;
 		EditorEvent.Register( this );
+	}
+
+	private void TrackWindow( PanelWindow window )
+	{
+		window.OnActivated += ActivateModel;
+		window.OnDeactivated += _preview.CancelViewInput;
+	}
+
+	private void ActivateModel()
+	{
+		if ( _asset?.AssetType != AssetType.Model )
+			return;
+
+		s_modelWindows.Remove( this );
+		s_modelWindows.Insert( 0, this );
+		Editor.ModelEditor.ModelDoc.ModelAsset = _asset;
 	}
 
 	protected override void OnDrop( PanelEvent e )
@@ -143,8 +163,7 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 
 		_asset = asset;
 		var isModel = asset.AssetType == AssetType.Model;
-		if ( isModel )
-			Editor.ModelEditor.ModelDoc.ModelAsset = asset;
+		ActivateModel();
 
 		var sourcePath = asset.GetSourceFile( true );
 		_preview.SetModel( isModel ? asset.LoadResource<Model>() : null );
@@ -406,6 +425,7 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 		root.AddClass( "editor-window modeldoc" );
 		root.AddClass( ModelDocDialog.HostClass );
 		_floatingRoots.Add( root );
+		TrackWindow( PanelWindow.FromPanel( root ) );
 
 		// A floated dock no longer bubbles keys through this window
 		var host = root.Children.OfType<DockHost>().Single();
@@ -668,7 +688,17 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 
 		try
 		{
-			File.WriteAllText( path, document.Serialize() );
+			if ( !IsValid || document != _presenter.Document )
+				return;
+
+			_presenter.FinishContinuousEdit();
+			if ( !_presenter.CanSave )
+			{
+				SetStatus( "Export is disabled while ModelDoc diagnostics contain errors." );
+				return;
+			}
+
+			document.Export( path );
 			SetStatus( $"Exported to '{path}'." );
 		}
 		catch ( Exception e )
@@ -880,8 +910,7 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 		{
 			SetStatus( force ? "Forced managed model compile completed." : "Managed model compile completed." );
 			_asset ??= AssetSystem.FindByPath( sourcePath ) ?? AssetSystem.RegisterFile( sourcePath );
-			if ( _asset is not null )
-				Editor.ModelEditor.ModelDoc.ModelAsset = _asset;
+			ActivateModel();
 			_preview.SetModel( _asset?.LoadResource<Model>() ?? Model.Load( modelPath ) );
 		}
 		else
@@ -1150,8 +1179,8 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 		if ( _editorKey is not null && IAssetEditor.OpenSingleEditors.GetValueOrDefault( _editorKey ) == this )
 			IAssetEditor.OpenSingleEditors.Remove( _editorKey );
 
-		if ( Editor.ModelEditor.ModelDoc.ModelAsset == _asset )
-			Editor.ModelEditor.ModelDoc.ModelAsset = null;
+		if ( s_modelWindows.Remove( this ) )
+			Editor.ModelEditor.ModelDoc.ModelAsset = s_modelWindows.FirstOrDefault()?._asset;
 
 		base.OnDeleted();
 	}

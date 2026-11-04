@@ -70,12 +70,12 @@ namespace Sandbox.UI
 		/// When false, the panel renders <see cref="RenderScene"/> without ticking it, for an owner that ticks it,
 		/// such as an editor scene.
 		/// </summary>
-		public bool TickScene { get; set; } = true;
+		internal bool TickScene { get; set; } = true;
 
 		/// <summary>
 		/// Gizmos drawn into this instance render with the scene.
 		/// </summary>
-		public Gizmo.Instance GizmoInstance { get; set; }
+		internal Gizmo.Instance GizmoInstance { get; set; }
 
 		public ScenePanel()
 		{

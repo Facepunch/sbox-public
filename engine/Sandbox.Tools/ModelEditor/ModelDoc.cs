@@ -16,12 +16,19 @@ public static partial class ModelDoc
 			throw new InvalidOperationException( "Cannot read morph channels: ModelDoc could not be initialized." );
 
 		var list = NativeEngine.CUtlVectorString.Create( 4, 4 );
-		NativeEngine.ModelDoc.GetMorphChannels( filename, list, out var success );
-		var channels = EditorUtility.TakeStrings( list );
-		if ( success == 0 )
-			throw new InvalidOperationException( $"Cannot read morph channels from '{filename}'. See the console for details." );
+		try
+		{
+			NativeEngine.ModelDoc.GetMorphChannels( filename, list, out var success );
+			var channels = EditorUtility.ReadStrings( list );
+			if ( success == 0 )
+				throw new InvalidOperationException( $"Cannot read morph channels from '{filename}'. See the console for details." );
 
-		return channels;
+			return channels;
+		}
+		finally
+		{
+			list.DeleteThis();
+		}
 	}
 
 	public static List<string> GetMorphChannels( string filename, Sandbox.Animation.Skeleton skeleton )
@@ -52,7 +59,14 @@ public static partial class ModelDoc
 			throw new InvalidOperationException( "Cannot read animation takes: ModelDoc could not be initialized." );
 
 		var list = NativeEngine.CUtlVectorString.Create( 4, 4 );
-		NativeEngine.ModelDoc.GetAnimationTakes( filename, take, list, out frameCount );
-		return EditorUtility.TakeStrings( list );
+		try
+		{
+			NativeEngine.ModelDoc.GetAnimationTakes( filename, take, list, out frameCount );
+			return EditorUtility.ReadStrings( list );
+		}
+		finally
+		{
+			list.DeleteThis();
+		}
 	}
 }

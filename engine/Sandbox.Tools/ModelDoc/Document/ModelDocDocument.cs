@@ -163,13 +163,23 @@ public sealed class ModelDocDocument
 	}
 
 	// Writes to a temporary file in the destination directory, then replaces the target.
-	public void Save( string path )
+	public void Save( string path ) => WriteSource( path, export: false );
+
+	/// <summary>Write a separate copy without changing the open source or its saved baseline.</summary>
+	public void Export( string path ) => WriteSource( path, export: true );
+
+	private void WriteSource( string path, bool export )
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace( path );
 		if ( _activeTransaction is not null )
 			throw new InvalidOperationException( "Cannot save during an active ModelDoc edit transaction." );
 
 		var fullPath = Path.GetFullPath( path );
+		var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+		var sameSource = string.Equals( fullPath, SourcePath, pathComparison );
+		if ( export && sameSource )
+			throw new InvalidOperationException( "Use Save to update the open source file." );
+
 		var directory = Path.GetDirectoryName( fullPath );
 		if ( string.IsNullOrEmpty( directory ) || !Directory.Exists( directory ) )
 			throw new DirectoryNotFoundException( $"The ModelDoc save directory '{directory}' does not exist." );
@@ -181,8 +191,7 @@ public sealed class ModelDocDocument
 		{
 			File.WriteAllText( temporaryPath, text, new UTF8Encoding( encoderShouldEmitUTF8Identifier: false ) );
 
-			var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-			if ( string.Equals( fullPath, SourcePath, pathComparison ) )
+			if ( sameSource )
 				EnsureSourceUnchanged();
 
 			if ( File.Exists( fullPath ) )
@@ -195,6 +204,9 @@ public sealed class ModelDocDocument
 			if ( File.Exists( temporaryPath ) )
 				File.Delete( temporaryPath );
 		}
+
+		if ( export )
+			return;
 
 		SourcePath = fullPath;
 		_savedSourceText = text;

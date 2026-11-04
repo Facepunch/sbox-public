@@ -26,7 +26,7 @@ public static partial class Gizmo
 		/// <summary>
 		/// Queue a left button press or release with the input at that moment, so clicks shorter than a frame still register.
 		/// </summary>
-		public void QueuePointerEvent( Inputs input )
+		internal void QueuePointerEvent( Inputs input )
 		{
 			usesPointerEvents = true;
 			pointerEvents.Enqueue( input );
@@ -35,7 +35,7 @@ public static partial class Gizmo
 		/// <summary>
 		/// Drop queued pointer events and any press in progress, such as when the view loses focus.
 		/// </summary>
-		public void CancelPointerInput()
+		internal void CancelPointerInput()
 		{
 			pointerEvents.Clear();
 			ClearPress();

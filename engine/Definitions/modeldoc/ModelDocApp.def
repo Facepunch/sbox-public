@@ -20,6 +20,8 @@
 #include "modeldoc_lib/modeldoc_root.h"
 #include "modeldoc_lib/skeleton_utils.h"
 #include "modellib/skeletonpose.h"
+#include "modellib/model.h"
+#include "./sbox/resourcehandles.h"
 #include "meshutils/modelmeshutils.h"
 #include "modeldoc_service_source.h"
 #include "tier0/fmtstr.h"
@@ -129,20 +131,16 @@ native static class NativeEngine.ModelDoc
 		}
 	}
 
-	// Bones arrive as ';' separated names and parent indices.
-	inline void GetSkeletonMapping( string pBoneNames, string pBoneParents, CUtlVectorString chainIds, CUtlVectorString elementIds, CUtlVectorString resolvedBones, CUtlVectorString parentElementIds )
+	inline void GetSkeletonMapping( IModel model, CUtlVectorString chainIds, CUtlVectorString elementIds, CUtlVectorString resolvedBones, CUtlVectorString parentElementIds )
 	{
-		CUtlVector< CUtlString > boneNames;
-		V_SplitString( pBoneNames, ";", boneNames );
-
-		CUtlVector< CUtlString > boneParents;
-		V_SplitString( pBoneParents, ";", boneParents );
+		const CModel *pModel = model;
+		if ( !pModel )
+			return;
 
 		CSkeletonInfo skeleton;
-		for ( int i = 0; i < boneNames.Count(); ++i )
+		for ( int i = 0; i < pModel->NumBones(); ++i )
 		{
-			const int nParent = i < boneParents.Count() ? V_atoi( boneParents[i].Get() ) : -1;
-			skeleton.AppendBone( boneNames[i].Get(), nParent );
+			skeleton.AppendBone( pModel->boneName( i ), pModel->boneParent( i ) );
 		}
 
 		CSkeletonMapping mapping;
