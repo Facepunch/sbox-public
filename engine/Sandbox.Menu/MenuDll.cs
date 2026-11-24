@@ -83,7 +83,7 @@ internal sealed partial class MenuDll : IMenuDll
 		// Give the GAM an early init, because we might want to load an assembly before
 		// it's actually initialized properly
 		//
-		Loader = new PackageLoader( "Menu", GetType().Assembly );
+		Loader = new PackageLoader( "Menu", GetType().Assembly ) { MenuMode = true };
 		Loader.HotloadWatch( Game.GameAssembly ); // Sandbox.Game is per instance
 		Loader.OnAfterHotload = () =>
 		{

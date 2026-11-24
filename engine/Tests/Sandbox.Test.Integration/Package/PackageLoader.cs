@@ -174,6 +174,56 @@ public partial class PackageLoaderTest
 		Assert.AreEqual( 0, PackageManager.MountedFileSystem.FileCount );
 	}
 
+	[TestMethod]
+	public async Task MenuAddonStaysOutOfOtherLoaders()
+	{
+		var root = System.IO.Path.Combine( Environment.CurrentDirectory, "core", $"test_addons_{Guid.NewGuid():N}" );
+
+		try
+		{
+			System.IO.Directory.CreateDirectory( System.IO.Path.Combine( root, "Code" ) );
+			System.IO.File.WriteAllText( System.IO.Path.Combine( root, "Code", "MenuOnly.cs" ), "public class MenuOnly { }" );
+			System.IO.File.WriteAllText( System.IO.Path.Combine( root, ".sbproj" ), System.Text.Json.JsonSerializer.Serialize( new Sandbox.DataModel.ProjectConfig
+			{
+				Title = "Menu Loader Test",
+				Org = "local",
+				Ident = "menuloadertest",
+				Type = "menu",
+				Schema = 1
+			} ) );
+
+			var project = Project.AddFromFile( System.IO.Path.Combine( root, ".sbproj" ) );
+			await CompileProjects();
+
+			var gameLoader = new Sandbox.PackageLoader( "Game", GetType().Assembly );
+			var gameEnroller = gameLoader.CreateEnroller( "game" );
+			var enrolled = 0;
+			gameEnroller.OnAssemblyAdded = _ => enrolled++;
+
+			gameEnroller.LoadPackage( project.Package.FullIdent );
+			Assert.AreEqual( 0, enrolled, "A game loader took the menu addon" );
+
+			gameEnroller.Dispose();
+			gameLoader.Dispose();
+
+			var menuLoader = new Sandbox.PackageLoader( "Menu", GetType().Assembly ) { MenuMode = true };
+			var menuEnroller = menuLoader.CreateEnroller( "menu" );
+			menuEnroller.OnAssemblyAdded = _ => enrolled++;
+
+			menuEnroller.LoadPackage( project.Package.FullIdent );
+			Assert.AreEqual( 1, enrolled );
+
+			menuEnroller.Dispose();
+			menuLoader.Dispose();
+		}
+		finally
+		{
+			PackageManager.UnmountAll();
+			Project.Clear();
+			System.IO.Directory.Delete( root, true );
+		}
+	}
+
 	//
 	// Game (runtime)
 	//   <- addon (runtime)

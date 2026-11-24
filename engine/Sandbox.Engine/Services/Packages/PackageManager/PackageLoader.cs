@@ -28,6 +28,8 @@ internal sealed partial class PackageLoader : IDisposable
 	/// </summary>
 	public bool ToolsMode { get; set; }
 
+	public bool MenuMode { get; set; }
+
 
 	Logger log { get; } = new Logger( "PackageLoader" );
 	HashSet<PackageManager.ActivePackage> loadedPackages = new();
@@ -308,6 +310,13 @@ internal sealed partial class PackageLoader : IDisposable
 			var packages = string.Join( " - \n", PackageManager.ActivePackages.Select( x => x.Package.FullIdent ) );
 
 			throw new System.Exception( $"LoadPackage: Couldn't find active package '{ident}' ({exactName}:exactName)\n{packages}" );
+		}
+
+		// The menu and tool addons skip the access check, so only the loaders made for them take them
+		if ( ap.Package is LocalPackage { IsBuiltIn: true } && !ToolsMode && !MenuMode )
+		{
+			log.Warning( $"LoadPackage: '{ident}' is a built-in addon, it doesn't load here" );
+			return;
 		}
 
 		loadedPackages.RemoveWhere( x => x.FileSystem is null );
