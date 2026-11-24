@@ -250,4 +250,41 @@ public class CompiledModelBoundsTests
 		AssertRejected( Load( "missing_embedded_mesh", modelData: _twoMeshModelData ) );
 		AssertRejected( Load( "extra_embedded_mesh", meshEntries: 2 ) );
 	}
+
+	static byte[] MeshBuffers( bool indexBuffer, int elementCount, int elementSize, int dataSize )
+	{
+		var bytes = new byte[_meshBuffers.Length + Math.Min( dataSize, 64 )];
+		_meshBuffers.CopyTo( bytes, 0 );
+
+		var array = indexBuffer ? 8 : 0;
+		var entry = array + BitConverter.ToInt32( bytes, array );
+		BitConverter.TryWriteBytes( bytes.AsSpan( entry ), elementCount );
+		BitConverter.TryWriteBytes( bytes.AsSpan( entry + 4 ), elementSize );
+		BitConverter.TryWriteBytes( bytes.AsSpan( entry + 16 ), _meshBuffers.Length - (entry + 16) );
+		BitConverter.TryWriteBytes( bytes.AsSpan( entry + 20 ), dataSize );
+		return bytes;
+	}
+
+	[TestMethod]
+	public void WellFormedMeshBufferLoads()
+	{
+		var model = Load( "mesh_buffer", buffers: MeshBuffers( true, 3, 4, 12 ) );
+
+		Assert.IsNotNull( model );
+		Assert.IsFalse( model.IsError );
+	}
+
+	[TestMethod]
+	[DataRow( true, 3, 4, 1, DisplayName = "Index data that does not decode" )]
+	[DataRow( true, 3, 1, 3, DisplayName = "Index size other than 2 or 4" )]
+	[DataRow( true, 4, 4, 1, DisplayName = "Encoded index count that is not whole triangles" )]
+	[DataRow( false, 1, 1024, 1, DisplayName = "Encoded vertex size above the decoder limit" )]
+	[DataRow( false, 1, 6, 1, DisplayName = "Encoded vertex size that is not a multiple of 4" )]
+	[DataRow( true, 0x40000000, 4, 1, DisplayName = "Size that overflows 32 bits" )]
+	[DataRow( true, -1, 4, 1, DisplayName = "Negative element count" )]
+	[DataRow( true, 3, 4, 0x10000, DisplayName = "Data past the end of the block" )]
+	public void MalformedMeshBufferIsRejected( bool indexBuffer, int elementCount, int elementSize, int dataSize )
+	{
+		AssertRejected( Load( $"mesh_buffer_{indexBuffer}_{elementCount}_{elementSize}_{dataSize}", buffers: MeshBuffers( indexBuffer, elementCount, elementSize, dataSize ) ) );
+	}
 }
