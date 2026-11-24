@@ -38,6 +38,10 @@ internal static partial class Rules
 		"-System.Runtime.CompilerServices.ModuleInitializerAttribute*",
 		"-System.Runtime.CompilerServices.InterceptsLocationAttribute*",
 		"-System.Runtime.CompilerServices.AsyncMethodBuilderAttribute*",
+
+		// These copy into arrays rented from the shared ArrayPool with ICollection<T>.CopyTo, the generator sends them to SafeLinqExtensions
+		"-System.Linq.Enumerable.Concat<TSource>(*",
+		"-System.Linq.Enumerable.SelectMany<TSource,TResult>( System.Collections.Generic.IEnumerable`1<TSource>, System.Func`2<TSource,System.Collections.Generic.IEnumerable`1<TResult>> )",
 	];
 
 	// The framework passes overrides on these the arrays it rents from the shared ArrayPool

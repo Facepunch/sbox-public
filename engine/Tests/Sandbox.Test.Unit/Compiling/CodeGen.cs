@@ -548,6 +548,46 @@ namespace CompilingTests
 			Assert.AreEqual( asSourceGenerator, stripped.Contains( "StringWriter(" ), "Every StringWriter reference should be rewritten in addon mode only" );
 		}
 
+		[DataTestMethod]
+		[DataRow( false )]
+		[DataRow( true )]
+		public void LinqPooledCopiesAreRedirectedForAddons( bool asSourceGenerator )
+		{
+			const string Source = """
+	using System.Collections.Generic;
+	using System.Linq;
+
+	public static class LinqConsumer
+	{
+		public static byte[] Build( IEnumerable<byte[]> chunks, List<byte> tail )
+		{
+			var flat = chunks.SelectMany( x => x ).Concat( tail );
+			var indexed = chunks.SelectMany( ( x, i ) => x );
+			return Enumerable.Concat( flat, indexed )?.Concat<byte>( tail ).ToArray();
+		}
+	}
+	""";
+
+			var compiler = BuildString(
+				Source,
+				assemblyName: "linq_test",
+				asSourceGenerator: asSourceGenerator,
+				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator,
+				additionalReferences: [MetadataReference.CreateFromFile( typeof( Enumerable ).Assembly.Location )] );
+
+			var rewritten = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath ).GetText().ToString();
+
+			if ( asSourceGenerator )
+			{
+				Assert.IsFalse( rewritten.Contains( "Safe" ), "Engine generators leave LINQ alone" );
+				return;
+			}
+
+			Assert.IsTrue( rewritten.Contains( "chunks.SafeSelectMany( x => x ).SafeConcat( tail )" ), rewritten );
+			Assert.IsTrue( rewritten.Contains( "chunks.SelectMany( ( x, i ) => x )" ), "Only the single selector overload is redirected" );
+			Assert.IsTrue( rewritten.Contains( "global::SafeLinqExtensions.SafeConcat( flat, indexed )?.SafeConcat<byte>( tail )" ), rewritten );
+		}
+
 		[TestMethod]
 		public void StringBuilderUnaffectedForEngineGenerators()
 		{

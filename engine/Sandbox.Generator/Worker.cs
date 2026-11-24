@@ -247,7 +247,20 @@ namespace Sandbox.Generator
 			if ( rewritten is not null )
 				return rewritten;
 
+			rewritten = LinqRedirect.VisitName( node, node, this );
+			if ( rewritten is not null )
+				return rewritten;
+
 			return base.VisitIdentifierName( node );
+		}
+
+		public override SyntaxNode VisitGenericName( GenericNameSyntax node )
+		{
+			var visited = base.VisitGenericName( node );
+			if ( visited is not GenericNameSyntax generic )
+				return visited;
+
+			return LinqRedirect.VisitName( node, generic, this ) ?? visited;
 		}
 
 		public override SyntaxNode VisitQualifiedName( QualifiedNameSyntax node )
@@ -269,7 +282,8 @@ namespace Sandbox.Generator
 				return visited;
 			}
 
-			var rewritten = ArrayPoolSharedRedirect.VisitMemberAccess( node, visited, this );
+			var rewritten = ArrayPoolSharedRedirect.VisitMemberAccess( node, visited, this )
+				?? LinqRedirect.VisitMemberAccess( node, visited, this );
 			return rewritten ?? visited;
 		}
 
