@@ -296,4 +296,18 @@ public class CompiledModelBoundsTests
 
 		AssertRejected( Load( "flex_rule_index", morph: morph ) );
 	}
+
+	[TestMethod]
+	[DataRow( "FLEX_OP_COMBO", 0 )]
+	[DataRow( "FLEX_OP_COMBO", -8 )]
+	[DataRow( "FLEX_OP_DOMINATE", 0 )]
+	[DataRow( "FLEX_OP_DOMINATE", -8 )]
+	[DataRow( "FLEX_OP_DOMINATE", int.MaxValue )]
+	public void FlexRuleWithBadOperandCountIsRejected( string op, int count )
+	{
+		var morph = MorphData();
+		morph["m_FlexRules"][0]["m_FlexOps"].AsArray().Add( new JsonObject { ["m_OpCode"] = op, ["m_Data"] = count } );
+
+		AssertRejected( Load( $"flex_rule_{op}_{count}", morph: morph ) );
+	}
 }
