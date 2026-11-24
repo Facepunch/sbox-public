@@ -214,4 +214,13 @@ public class CompiledModelBoundsTests
 
 		AssertRejected( Load( "vertex_buffer_count", mesh ) );
 	}
+
+	[TestMethod]
+	public void AttachmentWithTooManyInfluencesIsRejected()
+	{
+		var mesh = MeshData();
+		mesh["m_attachments"].AsArray().Add( Attachment( 4 ) );
+
+		AssertRejected( Load( "attachment_influences", mesh ) );
+	}
 }
