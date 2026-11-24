@@ -390,4 +390,54 @@ public class CompiledMapBoundsTests
 	{
 		Assert.IsFalse( Load( World( 0, child ) ) );
 	}
+
+	[TestMethod]
+	public void MaterialOverrideForUnknownSceneObjectIsDropped()
+	{
+		var node = Node( BoxObject() );
+		node["m_materialOverrides"] = new JsonArray( new JsonObject
+		{
+			["m_nSceneObjectIndex"] = 0x7FFFFFF0,
+			["m_pMaterial"] = "materials/a.vmat"
+		} );
+
+		Assert.IsTrue( Load( World(), node, nodeReferences: [BoxModel, "materials/a.vmat"] ) );
+		Assert.AreEqual( 1, SceneObjects );
+	}
+
+	[TestMethod]
+	public void MaterialOverridesForUnknownDrawCallsAreDropped()
+	{
+		var overrides = new JsonArray();
+		for ( var i = 1; i <= 256; i++ ) overrides.Add( new JsonObject { ["m_nDrawCallIndex"] = i, ["m_pMaterial"] = "materials/a.vmat" } );
+
+		var node = Node( BoxObject() );
+		node["m_materialOverrides"] = overrides;
+
+		Assert.IsTrue( Load( World(), node, nodeReferences: [BoxModel, "materials/a.vmat"] ) );
+		Assert.AreEqual( 1, SceneObjects );
+	}
+
+	[TestMethod]
+	public void StreamOverrideForUnknownSceneObjectIsDropped()
+	{
+		var node = Node( BoxObject() );
+		node["m_extraVertexStreamOverrides"] = new JsonArray( new JsonObject { ["m_nSceneObjectIndex"] = 0x7FFFFFF0 } );
+
+		Assert.IsTrue( Load( World(), node, nodeReferences: [BoxModel] ) );
+		Assert.AreEqual( 1, SceneObjects );
+	}
+
+	[TestMethod]
+	public void StreamOverrideForUnknownBufferIsDropped()
+	{
+		var node = Node( BoxObject() );
+		node["m_extraVertexStreamOverrides"] = new JsonArray( new JsonObject
+		{
+			["m_extraBufferBinding"] = new JsonObject { ["m_hBuffer"] = 0x7FFFFFF0 }
+		} );
+
+		Assert.IsTrue( Load( World(), node, nodeReferences: [BoxModel] ) );
+		Assert.AreEqual( 1, SceneObjects );
+	}
 }
