@@ -11,9 +11,12 @@ internal static partial class SteamNetwork
 	{
 		private uint AuthTicketHandle { get; set; }
 
+		// Only ever who we dialed. If the server could pick this it could replay our ticket elsewhere.
+		internal virtual ulong AuthTicketTarget => 0;
+
 		internal override bool OnReceiveServerInfo( ref UserInfo userInfo, ServerInfo info )
 		{
-			AuthTicketHandle = Services.Auth.GetAuthTicket( 0, out var authTicket );
+			AuthTicketHandle = Services.Auth.GetAuthTicket( AuthTicketTarget, out var authTicket );
 
 			if ( authTicket != null && authTicket.Length != 0 )
 			{
@@ -47,6 +50,8 @@ internal static partial class SteamNetwork
 		public override bool IsHost => true;
 
 		private ulong ConnectedSteamId { get; set; }
+
+		internal override ulong AuthTicketTarget => ConnectedSteamId;
 
 		public IdConnection( ulong steamId, int virtualPort )
 		{
