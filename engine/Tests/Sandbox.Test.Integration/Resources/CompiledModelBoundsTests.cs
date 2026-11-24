@@ -20,6 +20,7 @@ public class CompiledModelBoundsTests
 	static string _directory;
 	static byte[] _meshBuffers;
 	static byte[] _modelData;
+	static byte[] _twoMeshModelData;
 
 	[ClassInitialize]
 	public static void ClassInitialize( TestContext context )
@@ -28,6 +29,20 @@ public class CompiledModelBoundsTests
 		_directory = Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "core", _folder );
 		Directory.CreateDirectory( _directory );
 
+		var model = Model.Builder.AddMesh( Triangle() ).Create();
+
+		using var buffers = MeshGlue.SerializeMeshBuffers( model.native, 0 );
+		_meshBuffers = buffers.ToArray();
+
+		using var data = MeshGlue.SerializeModelData( model.native );
+		_modelData = data.ToArray();
+
+		using var twoMeshData = MeshGlue.SerializeModelData( Model.Builder.AddMesh( Triangle() ).AddMesh( Triangle() ).Create().native );
+		_twoMeshModelData = twoMeshData.ToArray();
+	}
+
+	static Mesh Triangle()
+	{
 		var mesh = new Mesh( Material.Load( MaterialPath ) );
 		mesh.CreateVertexBuffer( 3, new Vertex[]
 		{
@@ -37,14 +52,7 @@ public class CompiledModelBoundsTests
 		} );
 		mesh.CreateIndexBuffer( 3, new[] { 0, 1, 2 } );
 		mesh.Bounds = new BBox( Vector3.Zero, new Vector3( 32, 32, 0 ) );
-
-		var model = Model.Builder.AddMesh( mesh ).Create();
-
-		using var buffers = MeshGlue.SerializeMeshBuffers( model.native, 0 );
-		_meshBuffers = buffers.ToArray();
-
-		using var data = MeshGlue.SerializeModelData( model.native );
-		_modelData = data.ToArray();
+		return mesh;
 	}
 
 	[ClassCleanup]
@@ -234,5 +242,12 @@ public class CompiledModelBoundsTests
 		var vertexBuffer = MeshData();
 		DrawCall( vertexBuffer )["m_vertexBuffers"][0]["m_hBuffer"] = 0x7fff00000000;
 		AssertRejected( Load( "vertex_buffer_binding", vertexBuffer ) );
+	}
+
+	[TestMethod]
+	public void EmbeddedMeshCountMustMatchMeshSlots()
+	{
+		AssertRejected( Load( "missing_embedded_mesh", modelData: _twoMeshModelData ) );
+		AssertRejected( Load( "extra_embedded_mesh", meshEntries: 2 ) );
 	}
 }
