@@ -13,8 +13,24 @@ partial class PhysicsWorld3d
 	[EditorBrowsable( EditorBrowsableState.Never )]
 	public override SceneWorld DebugSceneWorld
 	{
-		get => native.GetDebugScene();
-		set => native.SetDebugScene( value );
+		get => _debugSceneWorld.IsValid() ? _debugSceneWorld : null;
+		set
+		{
+			_debugSceneWorld = value.IsValid() ? value : null;
+			native.SetDebugScene( _debugSceneWorld );
+		}
+	}
+
+	SceneWorld _debugSceneWorld;
+
+	// Native keeps a raw pointer to the scene world and to the debug objects it made in it
+	internal static void OnSceneWorldDestroyed( SceneWorld sceneWorld )
+	{
+		foreach ( var world in All )
+		{
+			if ( world is PhysicsWorld3d world3d && world3d._debugSceneWorld == sceneWorld && world3d.IsValid )
+				world3d.DebugSceneWorld = null;
+		}
 	}
 
 	/// <summary>

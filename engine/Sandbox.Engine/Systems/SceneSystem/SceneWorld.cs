@@ -144,6 +144,7 @@ public sealed partial class SceneWorld : IHandle
 		InternalSceneMaps.Clear();
 
 		Rendering.ManagedSceneRendering.Forget( this );
+		PhysicsWorld3d.OnSceneWorldDestroyed( this );
 		CSceneSystem.DestroyWorld( this );
 		native = IntPtr.Zero;
 		ActivePVS = default;
@@ -160,6 +161,7 @@ public sealed partial class SceneWorld : IHandle
 	internal void OnNativeDestroy()
 	{
 		Rendering.ManagedSceneRendering.Forget( this );
+		PhysicsWorld3d.OnSceneWorldDestroyed( this );
 		native = IntPtr.Zero;
 		ActivePVS = default;
 		All.Remove( this );
