@@ -25,6 +25,9 @@ internal static partial class Rules
 
 		"System.Private.CoreLib/System.Math*",
 		"System.Private.CoreLib/System.Globalization*",
+		// The ambient culture formats and loads resources for the engine and the menu too
+		"!System.Private.CoreLib/System.Globalization.CultureInfo.set_Current*",
+		"!System.Private.CoreLib/System.Globalization.CultureInfo.set_DefaultThreadCurrent*",
 
 		"System.Linq/*",
 

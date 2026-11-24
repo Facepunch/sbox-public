@@ -27,7 +27,7 @@ public sealed class ContentWorkerAppSystem : ToolAppSystem
 		SyncContext.Init();
 
 		// Compilers write numbers into outputs, on the threads jobs run on too
-		var culture = CultureInfo.CreateSpecificCulture( "en-US" );
+		var culture = CultureInfo.ReadOnly( CultureInfo.CreateSpecificCulture( "en-US" ) );
 		CultureInfo.DefaultThreadCurrentCulture = culture;
 		CultureInfo.DefaultThreadCurrentUICulture = culture;
 		Thread.CurrentThread.CurrentCulture = culture;

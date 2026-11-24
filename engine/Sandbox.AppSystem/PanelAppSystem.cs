@@ -102,7 +102,7 @@ public class PanelAppSystem : AppSystem
 		// so an app that boots its own way rather than through PreInit has to say so too
 		if ( CultureInfo.CurrentCulture.Name != "en-US" )
 		{
-			var culture = CultureInfo.CreateSpecificCulture( "en-US" );
+			var culture = CultureInfo.ReadOnly( CultureInfo.CreateSpecificCulture( "en-US" ) );
 
 			// Default* covers the thread pool as well, so work that ran off the main thread comes
 			// back with numbers the rest of the engine can read

@@ -45,4 +45,23 @@ public class ProcessWideHookTest
 	{
 		AssertAllowed( source );
 	}
+
+	[DataTestMethod]
+	[DataRow( "CurrentCulture" )]
+	[DataRow( "CurrentUICulture" )]
+	[DataRow( "DefaultThreadCurrentCulture" )]
+	[DataRow( "DefaultThreadCurrentUICulture" )]
+	public void AmbientCulture_Cannot_Be_Replaced( string property )
+	{
+		AssertDenied( $"using System.Globalization; public static class P {{ public static void M( CultureInfo culture ) {{ CultureInfo.{property} = culture; }} }}", $"set_{property}" );
+	}
+
+	[DataTestMethod]
+	[DataRow( "public static class P { public static string M( float x ) => x.ToString( System.Globalization.CultureInfo.InvariantCulture ); }" )]
+	[DataRow( "public static class P { public static string M() => System.Globalization.CultureInfo.CurrentCulture.Name; }" )]
+	[DataRow( "public static class P { public static string M( System.DateTime x ) { var culture = new System.Globalization.CultureInfo( \"en-GB\" ); culture.NumberFormat = new System.Globalization.NumberFormatInfo(); return x.ToString( \"d\", culture ); } }" )]
+	public void Culture_Is_Allowed( string source )
+	{
+		AssertAllowed( source );
+	}
 }
