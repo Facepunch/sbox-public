@@ -64,4 +64,21 @@ public class ProcessWideHookTest
 	{
 		AssertAllowed( source );
 	}
+
+	[DataTestMethod]
+	[DataRow( "public static class P { public static void M() => System.Text.Encoding.RegisterProvider( null ); }", "RegisterProvider" )]
+	[DataRow( "public sealed class P : System.Text.EncodingProvider { public override System.Text.Encoding GetEncoding( int codepage ) => null; public override System.Text.Encoding GetEncoding( string name ) => null; }", "System.Text.EncodingProvider" )]
+	public void EncodingProvider_Is_Rejected( string source, string expected )
+	{
+		AssertDenied( source, expected );
+	}
+
+	[DataTestMethod]
+	[DataRow( "public static class P { public static string M( byte[] bytes ) => System.Text.Encoding.UTF8.GetString( bytes ); }" )]
+	[DataRow( "public static class P { public static byte[] M( string text ) => System.Text.Encoding.GetEncoding( \"utf-16\" ).GetBytes( text ); }" )]
+	[DataRow( "public static class P { public static string M( int x ) => new System.Text.StringBuilder().Append( x ).ToString(); }" )]
+	public void Encoding_Is_Allowed( string source )
+	{
+		AssertAllowed( source );
+	}
 }

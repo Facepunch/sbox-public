@@ -96,11 +96,11 @@ internal class CachingHandler : DelegatingHandler
 
 		var cacheKey = request.RequestUri.ToString();
 
-		if ( _cache.TryGetValue( cacheKey, out string cachedContent ) )
+		if ( _cache.TryGetValue( cacheKey, out byte[] cachedContent ) )
 		{
 			return new HttpResponseMessage( System.Net.HttpStatusCode.OK )
 			{
-				Content = new StringContent( cachedContent )
+				Content = new ByteArrayContent( cachedContent )
 			};
 		}
 
@@ -110,12 +110,13 @@ internal class CachingHandler : DelegatingHandler
 			// Not 202 Accepted and the like - those mean ask again, and the cached copy would come back as a 200
 			if ( response.StatusCode == System.Net.HttpStatusCode.OK )
 			{
-				var content = await response.Content.ReadAsStringAsync();
+				// Kept as bytes, decoding to a string goes through the process-wide encoding providers
+				var content = await response.Content.ReadAsByteArrayAsync();
 				_cache.Set( cacheKey, content, TimeSpan.FromMinutes( 1 ) );
 
 				return new HttpResponseMessage( System.Net.HttpStatusCode.OK )
 				{
-					Content = new StringContent( content )
+					Content = new ByteArrayContent( content )
 				};
 			}
 

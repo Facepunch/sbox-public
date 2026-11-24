@@ -93,6 +93,9 @@ internal static partial class Rules
 		"System.Private.CoreLib/System.IO.SeekOrigin",
 
 		"System.Private.CoreLib/System.Text.*",
+		// A registered provider decodes text for the whole process from then on
+		"!System.Private.CoreLib/System.Text.Encoding.RegisterProvider(*",
+		"!System.Private.CoreLib/System.Text.EncodingProvider*",
 		"System.Text.RegularExpressions/System.Text.RegularExpressions.*",
 
 		"System.Private.CoreLib/System.Buffers.ArrayPool*",
