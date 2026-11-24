@@ -8,6 +8,7 @@ public class CompiledTextureBoundsTests
 {
 	const int FormatRgba8888 = 4;
 	const int ExtraSheet = 2;
+	const int ExtraMipSizes = 4;
 
 	static string scratchName;
 	static string scratchPath;
@@ -206,5 +207,87 @@ public class CompiledTextureBoundsTests
 		var texture = Load( file );
 
 		Assert.IsTrue( Rejected( texture ) );
+	}
+
+	static void RequireGraphics()
+	{
+		if ( Environment.GetEnvironmentVariable( "SBOX_TEST_GRAPHICS" ) != "1" )
+			Assert.Inconclusive( "Set SBOX_TEST_GRAPHICS=1 to decode and read back texture bits." );
+	}
+
+	// Texture bits are hooked up asynchronously, readback fails until they are
+	static Color32[] ReadPixels( Texture texture, int size, int mip )
+	{
+		var pixels = new Color32[size * size];
+		for ( var attempt = 0; ; attempt++ )
+		{
+			try
+			{
+				texture.GetPixels( (0, 0, size, size), 0, mip, pixels.AsSpan(), ImageFormat.RGBA8888 );
+				return pixels;
+			}
+			catch ( Exception ) when ( attempt < 200 )
+			{
+				NativeEngine.g_pResourceSystem.UpdateSimple();
+				System.Threading.Thread.Sleep( 10 );
+			}
+		}
+	}
+
+	static byte[] MipSizes( params int[] sizes )
+	{
+		var data = new MemoryStream();
+		using var w = new BinaryWriter( data );
+		w.Write( 1 );
+		w.Write( 8 );
+		w.Write( sizes.Length );
+		foreach ( var size in sizes ) w.Write( size );
+		return data.ToArray();
+	}
+
+	// An LZ4 block that inflates to length copies of value
+	static byte[] Lz4Run( byte value, int length )
+	{
+		var rest = length - 6 - 19;
+		return [0x1F, value, 1, 0, .. Enumerable.Repeat( (byte)255, rest / 255 ), (byte)(rest % 255), 0x50, .. Enumerable.Repeat( value, 5 )];
+	}
+
+	// 16x16 with 5 mips, the three smallest stored plain
+	static Texture LoadCompressedMips( byte[] mip1, byte[] mip0 )
+	{
+		byte[] bits = [.. Enumerable.Repeat( (byte)0x11, 4 + 16 + 64 ), .. mip1, .. mip0];
+		return Load( Compile( FormatRgba8888, 16, 16, 5, 0, bits, (ExtraMipSizes, MipSizes( mip0.Length, mip1.Length, 64, 16, 4 )) ) );
+	}
+
+	[TestMethod]
+	public void MipSizeCountMustMatchTheMipCount()
+	{
+		var texture = Load( Compile( FormatRgba8888, 16, 16, 5, 0, new byte[1364], (ExtraMipSizes, MipSizes( 100, 100 )) ) );
+
+		Assert.IsTrue( Rejected( texture ) );
+	}
+
+	[TestMethod]
+	public void CompressedMipsDecode()
+	{
+		RequireGraphics();
+		var texture = LoadCompressedMips( Lz4Run( 0xAA, 256 ), Lz4Run( 0x55, 1024 ) );
+
+		Assert.IsFalse( Rejected( texture ) );
+		Assert.IsTrue( ReadPixels( texture, 16, 0 ).All( p => p.r == 0x55 ) );
+		Assert.IsTrue( ReadPixels( texture, 8, 1 ).All( p => p.r == 0xAA ) );
+		Assert.IsTrue( ReadPixels( texture, 4, 2 ).All( p => p.r == 0x11 ) );
+	}
+
+	[TestMethod]
+	public void CompressedMipCannotInflateIntoTheNextMip()
+	{
+		RequireGraphics();
+
+		// Mip 1 inflates to 512 bytes more than it holds and mip 0 to 512 less, so the total still fits the texture
+		var texture = LoadCompressedMips( Lz4Run( 0xAA, 256 + 512 ), Lz4Run( 0x55, 1024 - 512 ) );
+
+		Assert.IsFalse( Rejected( texture ) );
+		Assert.IsFalse( ReadPixels( texture, 16, 0 ).Any( p => p.r == 0xAA ) );
 	}
 }
