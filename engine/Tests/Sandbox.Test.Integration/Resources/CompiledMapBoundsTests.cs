@@ -73,8 +73,7 @@ public class CompiledMapBoundsTests
 		try
 		{
 			FlagResourceReferences( kv );
-			using var buffer = kv.Save();
-			return buffer.ToArray();
+			return kv.Save();
 		}
 		finally
 		{
@@ -439,5 +438,11 @@ public class CompiledMapBoundsTests
 
 		Assert.IsTrue( Load( World(), node, nodeReferences: [BoxModel] ) );
 		Assert.AreEqual( 1, SceneObjects );
+	}
+
+	[TestMethod]
+	public void MoreLightmapsThanTheBakedLightingHoldsLoads()
+	{
+		Assert.IsTrue( Load( World( 4096 ) ) );
 	}
 }
