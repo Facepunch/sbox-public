@@ -83,6 +83,80 @@ public class NonSwappedTest : HotloadFixtureTestBase
 		}
 	}
 
+	/// <summary>
+	/// State declared by a non-swapped base type moves to the replacement. Something hotload can't see into may still
+	/// hold the old instance, and it must not be left as a second owner.
+	/// </summary>
+	[TestMethod]
+	public async Task NonSwappedBaseStateMoves()
+	{
+		using var fixture = await CreateFixtureAsync(
+			"""
+			public class NonSwappedBaseStateMoves : HotloadTests.NonSwappedOwner, IHotloadTestFixture
+			{
+				public int Own;
+			}
+			""" );
+
+		var resource = new object();
+		var oldInstance = (NonSwappedOwner)fixture.OldInstance;
+
+		oldInstance.Handle = 42;
+		oldInstance.Resource = resource;
+		SetField( oldInstance, "Own", 7 );
+
+		await fixture.HotloadAsync();
+
+		var newInstance = (NonSwappedOwner)fixture.Instance;
+
+		Assert.AreNotSame( oldInstance, newInstance );
+		Assert.AreEqual( 42, newInstance.Handle );
+		Assert.AreSame( resource, newInstance.Resource );
+		Assert.AreEqual( 7, GetField( newInstance, "Own" ) );
+
+		Assert.AreEqual( 0, oldInstance.Handle );
+		Assert.IsNull( oldInstance.Resource );
+	}
+
+	private static class GenericOwnerRoots
+	{
+		public static object Owner;
+	}
+
+	[TestMethod]
+	public async Task NonSwappedGenericStateMoves()
+	{
+		using var fixture = await CreateFixtureAsync(
+			"""
+			public class NonSwappedGenericStateMoves : IHotloadTestFixture;
+			""" );
+
+		try
+		{
+			var oldType = typeof( NonSwappedOwner<> ).MakeGenericType( fixture.OldInstance.GetType() );
+			var oldInstance = Activator.CreateInstance( oldType );
+
+			SetField( oldInstance, "Handle", 42 );
+			SetField( oldInstance, "Value", fixture.OldInstance );
+			GenericOwnerRoots.Owner = oldInstance;
+
+			await fixture.HotloadAsync( configure: x => WatchStatics( x, typeof( GenericOwnerRoots ) ) );
+
+			var newInstance = GenericOwnerRoots.Owner;
+
+			Assert.AreNotSame( oldInstance, newInstance );
+			Assert.AreEqual( 42, GetField( newInstance, "Handle" ) );
+			Assert.AreSame( fixture.Instance, GetField( newInstance, "Value" ) );
+
+			Assert.AreEqual( 0, GetField( oldInstance, "Handle" ) );
+			Assert.IsNull( GetField( oldInstance, "Value" ) );
+		}
+		finally
+		{
+			GenericOwnerRoots.Owner = null;
+		}
+	}
+
 	private static class StaticEventRoots
 	{
 		public static event Action ExampleEvent;
