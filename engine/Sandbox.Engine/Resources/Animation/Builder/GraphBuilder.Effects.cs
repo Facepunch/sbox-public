@@ -65,7 +65,7 @@ public sealed partial class GraphBuilder
 		Require( pitch, NodeKind.Float );
 		Require( yaw, NodeKind.Float );
 		Optional( settings.Weight, NodeKind.Float );
-		var bones = settings.Bones.ToArray();
+		var bones = settings.Bones.Snapshot();
 		if ( string.IsNullOrWhiteSpace( settings.ReferenceBone ) || bones.Length is < 1 or > 255 )
 			throw new ArgumentException( "Look At requires a reference bone and between 1 and 255 chain bones.", nameof( settings ) );
 		var previousWeight = 1f;

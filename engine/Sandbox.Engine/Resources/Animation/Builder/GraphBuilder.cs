@@ -513,3 +513,17 @@ public sealed partial class GraphBuilder
 		}
 	}
 }
+
+static class GraphBuilderInputs
+{
+	// Enumerable.ToArray passes its result to the source's CopyTo, which could keep it and rewrite it after validation
+	internal static T[] Snapshot<T>( this IEnumerable<T> source )
+	{
+		ArgumentNullException.ThrowIfNull( source );
+
+		var list = new List<T>();
+		foreach ( var item in source )
+			list.Add( item );
+		return list.ToArray();
+	}
+}

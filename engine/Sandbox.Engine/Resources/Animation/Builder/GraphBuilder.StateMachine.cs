@@ -211,9 +211,9 @@ public sealed partial class GraphBuilder
 		{
 			if ( !isOffState )
 				builder.RequirePose( child );
-			var entry = entryEvents?.ToArray() ?? [];
-			var exit = exitEvents?.ToArray() ?? [];
-			var fully = fullyInStateEvents?.ToArray() ?? [];
+			var entry = entryEvents?.Snapshot() ?? [];
+			var exit = exitEvents?.Snapshot() ?? [];
+			var fully = fullyInStateEvents?.Snapshot() ?? [];
 			var state = builder.AddNode( NodeKind.Pose, native =>
 			{
 				var definition = NativeEngine.GraphStateNode.Add( native );
