@@ -518,7 +518,13 @@ sealed class AccessWalker : CSharpSyntaxWalker
 			return;
 
 		var inherited = type.BaseType?.AllInterfaces ?? [];
-		foreach ( var member in type.AllInterfaces.Except( inherited, SymbolEqualityComparer.Default ).OfType<INamedTypeSymbol>().SelectMany( i => i.GetMembers() ) )
+		var added = type.AllInterfaces.Except( inherited, SymbolEqualityComparer.Default ).OfType<INamedTypeSymbol>().ToArray();
+
+		// The base list is checked where it's written, but an allowed interface can inherit one that isn't
+		foreach ( var implied in added.Except( type.Interfaces, SymbolEqualityComparer.Default ).OfType<INamedTypeSymbol>() )
+			CheckType( node, implied );
+
+		foreach ( var member in added.SelectMany( i => i.GetMembers() ) )
 		{
 			switch ( type.FindImplementationForInterfaceMember( member ) )
 			{
