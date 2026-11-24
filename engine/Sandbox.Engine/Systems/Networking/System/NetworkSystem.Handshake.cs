@@ -325,6 +325,9 @@ internal partial class NetworkSystem
 		GameSystem?.OnConnected( source );
 
 		source.SendMessage( output );
+
+		// Now, so everyone knows them before anything they send is passed on
+		SendTableUpdates();
 	}
 
 	async Task On_Handshake_Welcome( Welcome msg, Connection source, Guid msgId )

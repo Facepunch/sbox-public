@@ -276,7 +276,11 @@ internal partial class NetworkSystem
 
 		if ( forUs )
 		{
-			var senderConnection = Connection.Find( senderId ) ?? source;
+			// Never as whoever passed it on: that's the host, and an unknown sender isn't
+			var senderConnection = senderId == source.Id ? source : Connection.Find( senderId );
+			if ( senderConnection is null )
+				return;
+
 			DispatchNested( message, senderConnection, depth );
 		}
 	}
