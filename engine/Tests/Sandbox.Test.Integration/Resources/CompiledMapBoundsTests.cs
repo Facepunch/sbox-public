@@ -380,4 +380,14 @@ public class CompiledMapBoundsTests
 		Assert.IsTrue( Load( World(), node, nodeReferences: [BoxModel] ) );
 		Assert.AreEqual( 1, SceneObjects );
 	}
+
+	[TestMethod]
+	[DataRow( 1 )]
+	[DataRow( -1 )]
+	[DataRow( 0 )]
+	[DataRow( int.MaxValue )]
+	public void WorldNodeChildOutsideTheTreeIsRejected( int child )
+	{
+		Assert.IsFalse( Load( World( 0, child ) ) );
+	}
 }
