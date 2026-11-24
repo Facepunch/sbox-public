@@ -255,9 +255,34 @@ public partial class RenderAttributes
 		attributes.SetVector2DValue( k, value );
 	}
 
+	// Native reads these out of the pointer table as engine objects, and buffers go in the same table
+	static readonly string[] EnginePointerNames =
+	[
+		"IVolumetricFog", "ITonemapSystem", "VolumetricFog", "tonemapSystem", "volumeFogRenderer0",
+		"outputColor", "outputDepth", "vrRefractColor", "vrDepthResolve"
+	];
+
+	static readonly StringToken[] EnginePointers = Array.ConvertAll( EnginePointerNames, x => new StringToken( x ) );
+	static readonly bool[] WarnedEnginePointers = new bool[EnginePointerNames.Length];
+
+	static bool IsEnginePointer( in StringToken k )
+	{
+		var i = Array.IndexOf( EnginePointers, k );
+		if ( i < 0 ) return false;
+
+		if ( !WarnedEnginePointers[i] )
+		{
+			WarnedEnginePointers[i] = true;
+			Log.Warning( $"GpuBuffer attribute \"{EnginePointerNames[i]}\" is reserved by the engine and won't be bound" );
+		}
+
+		return true;
+	}
+
 	public void Set( in StringToken k, in GpuBuffer value )
 	{
 		if ( !attributes.IsValid ) return;
+		if ( IsEnginePointer( k ) ) return;
 		attributes.SetBufferValue( k, SetUsedBuffer( k, value ) );
 	}
 
@@ -265,6 +290,7 @@ public partial class RenderAttributes
 	internal void SetUntracked( in StringToken k, GpuBuffer value )
 	{
 		if ( !attributes.IsValid ) return;
+		if ( IsEnginePointer( k ) ) return;
 		attributes.SetBufferValue( k, value?.native ?? default );
 	}
 
