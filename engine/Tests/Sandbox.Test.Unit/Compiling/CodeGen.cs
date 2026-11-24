@@ -515,6 +515,39 @@ namespace CompilingTests
 			return processedTree.GetText().ToString();
 		}
 
+		[DataTestMethod]
+		[DataRow( false )]
+		[DataRow( true )]
+		public void StringWriterIsRedirectedForAddons( bool asSourceGenerator )
+		{
+			const string Source = """
+	using System.IO;
+
+	public static class StringWriterConsumer
+	{
+		public static string Build()
+		{
+			StringWriter writer = new StringWriter();
+			System.IO.StringWriter other = new System.IO.StringWriter( writer.GetStringBuilder() );
+			other.Write( "Hello" );
+			return writer.ToString();
+		}
+	}
+	""";
+
+			var compiler = BuildString(
+				Source,
+				assemblyName: "stringwriter_test",
+				asSourceGenerator: asSourceGenerator,
+				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator );
+
+			var rewritten = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath ).GetText().ToString();
+			var stripped = rewritten.Replace( "global::Sandbox.Internal.SafeStringWriter", "" );
+
+			Assert.AreEqual( !asSourceGenerator, rewritten.Contains( "global::Sandbox.Internal.SafeStringWriter" ) );
+			Assert.AreEqual( asSourceGenerator, stripped.Contains( "StringWriter(" ), "Every StringWriter reference should be rewritten in addon mode only" );
+		}
+
 		[TestMethod]
 		public void StringBuilderUnaffectedForEngineGenerators()
 		{

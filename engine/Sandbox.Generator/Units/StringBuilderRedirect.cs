@@ -8,23 +8,29 @@ namespace Sandbox.Generator;
 static class StringBuilderRedirect
 {
 	// global::Sandbox.Internal.SafeStringBuilder
-	private static readonly NameSyntax s_safeStringBuilderName = SyntaxFactory.QualifiedName(
+	private static readonly NameSyntax s_safeStringBuilderName = SafeName( "SafeStringBuilder" );
+
+	// global::Sandbox.Internal.SafeStringWriter
+	private static readonly NameSyntax s_safeStringWriterName = SafeName( "SafeStringWriter" );
+
+	private static NameSyntax SafeName( string name ) => SyntaxFactory.QualifiedName(
 		SyntaxFactory.QualifiedName(
 			SyntaxFactory.AliasQualifiedName(
 				SyntaxFactory.IdentifierName( SyntaxFactory.Token( SyntaxKind.GlobalKeyword ) ),
 				SyntaxFactory.IdentifierName( "Sandbox" ) ),
 			SyntaxFactory.IdentifierName( "Internal" ) ),
-		SyntaxFactory.IdentifierName( "SafeStringBuilder" ) );
+		SyntaxFactory.IdentifierName( name ) );
 
 	/// <summary>
 	/// Called from <see cref="Worker.VisitIdentifierName"/>. Redirects a bare <c>StringBuilder</c>
 	/// identifier that resolves to <c>System.Text.StringBuilder</c> to
-	/// <c>global::Sandbox.Internal.SafeStringBuilder</c>.
+	/// <c>global::Sandbox.Internal.SafeStringBuilder</c>, and <c>System.IO.StringWriter</c>
+	/// to <c>global::Sandbox.Internal.SafeStringWriter</c>.
 	/// </summary>
 	internal static SyntaxNode VisitIdentifierName( IdentifierNameSyntax node, Worker worker )
 	{
 		// Fast syntactic pre-check before touching the semantic model.
-		if ( !node.Identifier.ValueText.Equals( "StringBuilder", StringComparison.Ordinal ) )
+		if ( !IsRedirectedName( node.Identifier.ValueText ) )
 			return null;
 
 		if ( !worker.CorelibPolyfillsEnabled )
@@ -38,21 +44,18 @@ static class StringBuilderRedirect
 		if ( worker.Model?.GetSymbolInfo( node ).Symbol is not INamedTypeSymbol typeSymbol )
 			return null;
 
-		if ( !IsStringBuilderType( typeSymbol ) )
-			return null;
-
-		return s_safeStringBuilderName.WithTriviaFrom( node );
+		return SafeNameFor( typeSymbol )?.WithTriviaFrom( node );
 	}
 
 	/// <summary>
 	/// Called from <see cref="Worker.VisitQualifiedName"/>. Redirects a fully-qualified
-	/// <c>System.Text.StringBuilder</c> (or any qualified form resolving to it) to
-	/// <c>global::Sandbox.Internal.SafeStringBuilder</c>.
+	/// <c>System.Text.StringBuilder</c> or <c>System.IO.StringWriter</c> (or any qualified form
+	/// resolving to them) to their safe wrappers.
 	/// </summary>
 	internal static SyntaxNode VisitQualifiedName( QualifiedNameSyntax node, Worker worker )
 	{
-		// Fast check: rightmost identifier must be "StringBuilder".
-		if ( !node.Right.Identifier.ValueText.Equals( "StringBuilder", StringComparison.Ordinal ) )
+		// Fast check: rightmost identifier must be a redirected name.
+		if ( !IsRedirectedName( node.Right.Identifier.ValueText ) )
 			return null;
 
 		if ( !worker.CorelibPolyfillsEnabled )
@@ -61,13 +64,16 @@ static class StringBuilderRedirect
 		if ( worker.Model?.GetSymbolInfo( node ).Symbol is not INamedTypeSymbol typeSymbol )
 			return null;
 
-		if ( !IsStringBuilderType( typeSymbol ) )
-			return null;
-
-		return s_safeStringBuilderName.WithTriviaFrom( node );
+		return SafeNameFor( typeSymbol )?.WithTriviaFrom( node );
 	}
 
-	private static bool IsStringBuilderType( INamedTypeSymbol type ) =>
-		type.Name == "StringBuilder" &&
-		type.ContainingNamespace?.ToDisplayString() == "System.Text";
+	private static bool IsRedirectedName( string name ) =>
+		name.Equals( "StringBuilder", StringComparison.Ordinal ) || name.Equals( "StringWriter", StringComparison.Ordinal );
+
+	private static NameSyntax SafeNameFor( INamedTypeSymbol type ) => (type.Name, type.ContainingNamespace?.ToDisplayString()) switch
+	{
+		( "StringBuilder", "System.Text" ) => s_safeStringBuilderName,
+		( "StringWriter", "System.IO" ) => s_safeStringWriterName,
+		_ => null,
+	};
 }
