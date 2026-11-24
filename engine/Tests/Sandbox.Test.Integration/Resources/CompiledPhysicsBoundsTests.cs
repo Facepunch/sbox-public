@@ -1,8 +1,10 @@
 using NativeEngine;
 using Sandbox.Resources;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 
 namespace ResourceTests;
@@ -142,16 +144,19 @@ public class CompiledPhysicsBoundsTests
 		};
 	}
 
+	static JsonObject HullOf( JsonObject physics ) => physics["m_parts"][0]["m_rnShape"]["m_hulls"][0]["m_Hull"].AsObject();
+	static JsonObject MeshOf( JsonObject physics ) => physics["m_parts"][0]["m_rnShape"]["m_meshes"][0]["m_Mesh"].AsObject();
+
 	static PhysicsGroupDescription Load( string name, JsonObject physics )
 	{
 		var kv = EngineGlue.JsonToKeyValues3( physics.ToJsonString() );
 
 		try
 		{
-			using var buffer = kv.Save();
+			var buffer = kv.Save();
 
 			var resource = new ResourceWriter { ResourceVersion = 1 };
-			resource.SetDataBlock( buffer.ToArray() );
+			resource.SetDataBlock( buffer );
 			File.WriteAllBytes( Path.Combine( _directory, $"{name}.vphys_c" ), resource.ToArray() );
 		}
 		finally
@@ -196,6 +201,117 @@ public class CompiledPhysicsBoundsTests
 		{
 			world.Delete();
 		}
+	}
+
+	[TestMethod]
+	public void EngineWrittenPhysicsLoads()
+	{
+		const int size = 24;
+
+		var vertices = new Vector3[size * size];
+		for ( var i = 0; i < vertices.Length; i++ )
+			vertices[i] = new Vector3( i % size * 16, i / size * 16, (i * 7 % 5) * 4 );
+
+		var indices = new List<uint>();
+		for ( var y = 0; y < size - 1; y++ )
+		{
+			for ( var x = 0; x < size - 1; x++ )
+			{
+				var i = (uint)(y * size + x);
+				indices.AddRange( [i, i + 1, i + size + 1, i, i + size + 1, i + size] );
+			}
+		}
+
+		var mesh = new PhysicsBodyBuilder().SetBoneName( "mesh" ).AddMesh( vertices, CollectionsMarshal.AsSpan( indices ), [] );
+		var hull = new PhysicsBodyBuilder().SetBoneName( "hull" ).AddHull( vertices.AsSpan( 0, 48 ) ).AddBox( new Vector3( 8 ) );
+
+		File.WriteAllBytes( Path.Combine( _directory, "engine_written.vphys_c" ), VPhysWriter.Write( [mesh, hull] ) );
+		var physics = PhysicsGroupDescription.Load( $"{_folder}/engine_written.vphys" );
+
+		Assert.IsNotNull( physics );
+		Assert.IsTrue( physics.IsValid );
+		Assert.AreEqual( 2, physics.Parts.Count );
+		Assert.AreEqual( indices.Count, physics.Parts[0].Meshes.Single().GetIndices().Length );
+		Assert.AreEqual( 2, physics.Parts[1].Hulls.Count );
+	}
+
+	[TestMethod]
+	[DataRow( "m_nOrigin", DisplayName = "Edge origin past the vertices" )]
+	[DataRow( "m_nNext", DisplayName = "Next edge past the edges" )]
+	[DataRow( "m_nTwin", DisplayName = "Twin edge past the edges" )]
+	[DataRow( "m_nFace", DisplayName = "Edge face past the faces" )]
+	public void HullEdgeOutOfRangeIsRejected( string member )
+	{
+		var physics = Physics( Part( hull: Hull() ) );
+
+		// 13 stays inside the allocation the unchecked origin write lands in
+		HullOf( physics )["m_Edges"][11][member] = 13;
+
+		AssertRejected( Load( $"hull_edge_{member}", physics ) );
+	}
+
+	[TestMethod]
+	public void HullFaceEdgeOutOfRangeIsRejected()
+	{
+		var physics = Physics( Part( hull: Hull() ) );
+		HullOf( physics )["m_Faces"][3]["m_nEdge"] = 12;
+
+		AssertRejected( Load( "hull_face_edge", physics ) );
+	}
+
+	[TestMethod]
+	public void HullWithFewerPlanesThanFacesIsRejected()
+	{
+		var physics = Physics( Part( hull: Hull() ) );
+		HullOf( physics )["m_Planes"].AsArray().RemoveAt( 3 );
+
+		AssertRejected( Load( "hull_planes", physics ) );
+	}
+
+	[TestMethod]
+	[DataRow( 4, DisplayName = "Index past the vertices" )]
+	[DataRow( -1, DisplayName = "Negative index" )]
+	[DataRow( int.MaxValue, DisplayName = "Huge index" )]
+	public void MeshTriangleIndexOutOfRangeIsRejected( int index )
+	{
+		var physics = Physics( Part( mesh: Mesh() ) );
+		MeshOf( physics )["m_Triangles"][1]["m_nIndex"][2] = index;
+
+		AssertRejected( Load( $"mesh_index_{index}", physics ) );
+	}
+
+	[TestMethod]
+	[DataRow( 0, Leaf | 1, 2u, DisplayName = "Leaf triangles past the triangle array" )]
+	[DataRow( 0, Leaf | 0x3fffffffu, 0u, DisplayName = "Leaf triangle count that overflows" )]
+	[DataRow( 2, Leaf | 1, 0xffffffffu, DisplayName = "Leaf triangle offset that overflows" )]
+	[DataRow( 0, 3u, 0u, DisplayName = "Child past the node array" )]
+	[DataRow( 0, 0u, 0u, DisplayName = "Node that is its own child" )]
+	[DataRow( 0, 1u, 0u, DisplayName = "Both children are the same node" )]
+	public void MeshNodeOutOfRangeIsRejected( int node, uint children, uint triangleOffset )
+	{
+		var physics = Physics( Part( mesh: Mesh() ) );
+		MeshOf( physics )["m_Nodes"][node] = Node( children, triangleOffset );
+
+		AssertRejected( Load( $"mesh_node_{node}_{children}_{triangleOffset}", physics ) );
+	}
+
+	[TestMethod]
+	public void MeshTreeDeeperThanTheTraversalStackIsRejected()
+	{
+		const int depth = 300;
+
+		var nodes = new JsonArray();
+		for ( var i = 0; i < depth; i++ )
+		{
+			nodes.Add( Node( 2, 0 ) );
+			nodes.Add( Node( Leaf | 1, 0 ) );
+		}
+		nodes.Add( Node( Leaf | 1, 1 ) );
+
+		var physics = Physics( Part( mesh: Mesh() ) );
+		MeshOf( physics )["m_Nodes"] = nodes;
+
+		AssertRejected( Load( "mesh_tree_depth", physics ) );
 	}
 
 	[TestMethod]
