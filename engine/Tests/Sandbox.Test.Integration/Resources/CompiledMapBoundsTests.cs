@@ -14,6 +14,7 @@ public class CompiledMapBoundsTests
 {
 	const uint VisibilityBlock = 0x53565856; // 'VXVS'
 	const int LightmapVersion = 8;
+	const int PrecomputedVisMembers = 0x4000;
 	const string BoxModel = "model.vmdl";
 
 	string _assetsPath;
@@ -356,5 +357,27 @@ public class CompiledMapBoundsTests
 	{
 		var visibility = Visibility( out var payload, regionCluster: 5000 );
 		Assert.IsFalse( LoadVisibility( visibility, payload ) );
+	}
+
+	[TestMethod]
+	public void UnsortedClusterMembershipLoads()
+	{
+		var members = new JsonArray();
+		for ( var i = 0; i < 255; i++ ) members.Add( i % 2 * 32 );
+
+		var node = Node();
+		node["m_visClusterMembership"] = members;
+		node["m_aggregateSceneObjects"] = new JsonArray( new JsonObject
+		{
+			["m_renderableModel"] = BoxModel,
+			["m_aggregateMeshes"] = new JsonArray( new JsonObject
+			{
+				["m_nVisClusterMemberCount"] = 255,
+				["m_objectFlags"] = PrecomputedVisMembers
+			} )
+		} );
+
+		Assert.IsTrue( Load( World(), node, nodeReferences: [BoxModel] ) );
+		Assert.AreEqual( 1, SceneObjects );
 	}
 }
