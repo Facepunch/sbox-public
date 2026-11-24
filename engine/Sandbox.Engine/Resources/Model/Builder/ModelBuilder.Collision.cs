@@ -208,8 +208,10 @@ namespace Sandbox
 			}
 
 			// Validate indices are in range, creating collision mesh is expensive anyway so no harm in being safe.
+			// Check a copy, the caller can still write to the span
 			int numVertices = vertices.Length;
-			foreach ( var i in indices )
+			var indexArray = indices.ToArray();
+			foreach ( var i in indexArray )
 			{
 				if ( i < 0 || i >= numVertices )
 					throw new ArgumentOutOfRangeException( nameof( indices ), $"Tried to access out of range vertex {i}, range is 0-{numVertices - 1}" );
@@ -229,7 +231,7 @@ namespace Sandbox
 			} );
 
 			this.vertices.AddRange( vertices );
-			this.indices.AddRange( indices );
+			this.indices.AddRange( indexArray );
 
 			if ( materials.Length != 0 )
 				triangleMaterials.AddRange( materials );
@@ -264,9 +266,10 @@ namespace Sandbox
 			if ( indices.Length < 3 )
 				return this;
 
-			// Validate indices are in range
+			// Validate indices are in range, on a copy since the caller can still write to the span
 			int numVertices = vertices.Length;
-			foreach ( var i in indices )
+			var indexArray = indices.ToArray();
+			foreach ( var i in indexArray )
 			{
 				if ( i < 0 || i >= numVertices )
 					throw new ArgumentOutOfRangeException( nameof( indices ), $"Tried to access out of range vertex {i}, range is 0-{numVertices - 1}" );
@@ -275,7 +278,7 @@ namespace Sandbox
 			var vertexOffset = traceVertices.Count;
 			traceVertices.AddRange( vertices );
 
-			foreach ( var index in indices )
+			foreach ( var index in indexArray )
 			{
 				traceIndices.Add( vertexOffset + index );
 			}

@@ -236,13 +236,15 @@ public sealed class PhysicsBodyBuilder
 		if ( materials.Length > 0 && materials.Length != triangleCount )
 			throw new ArgumentException( "Materials array length must match triangle count, or be empty.", nameof( materials ) );
 
-		for ( int i = 0; i < indices.Length; i++ )
+		// Check the copy, the caller can still write to the span
+		var indexArray = indices.ToArray();
+		for ( int i = 0; i < indexArray.Length; i++ )
 		{
-			if ( indices[i] >= (uint)vertices.Length )
-				throw new ArgumentOutOfRangeException( nameof( indices ), $"Index {indices[i]} is out of range for {vertices.Length} vertices." );
+			if ( indexArray[i] >= (uint)vertices.Length )
+				throw new ArgumentOutOfRangeException( nameof( indices ), $"Index {indexArray[i]} is out of range for {vertices.Length} vertices." );
 		}
 
-		Meshes.Add( new MeshShape { Vertices = vertices.ToArray(), Indices = indices.ToArray(), Materials = materials.ToArray() } );
+		Meshes.Add( new MeshShape { Vertices = vertices.ToArray(), Indices = indexArray, Materials = materials.ToArray() } );
 		return this;
 	}
 }
