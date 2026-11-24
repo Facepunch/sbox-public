@@ -32,6 +32,19 @@ internal sealed class BackendAuthenticationHandler : DelegatingHandler
 		if ( request.RequestUri.AbsolutePath.Contains( "/account/login/", StringComparison.OrdinalIgnoreCase ) )
 			return await base.SendAsync( request, cancellationToken );
 
+		try
+		{
+			return await SendWithSession( request, cancellationToken );
+		}
+		finally
+		{
+			// The request outlives the send in response.RequestMessage and Refit's ApiException, which game code can catch.
+			ClearHeaders( request );
+		}
+	}
+
+	private async Task<HttpResponseMessage> SendWithSession( HttpRequestMessage request, CancellationToken cancellationToken )
+	{
 		var session = getSession();
 		SetHeaders( request, session );
 
@@ -72,10 +85,15 @@ internal sealed class BackendAuthenticationHandler : DelegatingHandler
 
 	private static void SetHeaders( HttpRequestMessage request, BackendSession session )
 	{
-		request.Headers.Remove( "Authorization" );
-		request.Headers.Remove( "X-User-Id" );
+		ClearHeaders( request );
 		if ( string.IsNullOrEmpty( session.Token ) ) return;
 		request.Headers.Add( "Authorization", $"session {session.Token}" );
 		request.Headers.Add( "X-User-Id", session.UserId.ToString( System.Globalization.CultureInfo.InvariantCulture ) );
+	}
+
+	private static void ClearHeaders( HttpRequestMessage request )
+	{
+		request.Headers.Remove( "Authorization" );
+		request.Headers.Remove( "X-User-Id" );
 	}
 }
