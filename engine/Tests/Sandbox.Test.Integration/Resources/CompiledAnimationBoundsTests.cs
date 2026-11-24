@@ -148,4 +148,57 @@ public class CompiledAnimationBoundsTests
 		Assert.IsFalse( clip.TryGetFloatChannel( 0, "weights", "left", out var value ) );
 		Assert.AreEqual( 0f, value );
 	}
+
+	[TestMethod]
+	[DataRow( "track_offset_past_frame", DisplayName = "Track read offset past the frame" )]
+	[DataRow( "track_offset_negative", DisplayName = "Negative track read offset" )]
+	[DataRow( "frame_offset_past_data", DisplayName = "Frame offset past the pose data" )]
+	[DataRow( "frame_longer_than_data", DisplayName = "Frame longer than the pose data" )]
+	[DataRow( "float_offsets_short", DisplayName = "Float channel offsets for fewer frames" )]
+	[DataRow( "float_offset_past_data", DisplayName = "Float channel offset past its data" )]
+	public void ClipReadOffsetOutsideItsDataIsRejected( string name )
+	{
+		var data = ClipData( TwoBoneSkeleton( name ) );
+
+		switch ( name )
+		{
+			case "track_offset_past_frame":
+				data["m_trackCompressionSettings"][1]["m_nTrackReadOffset"] = 4096;
+				break;
+			case "track_offset_negative":
+				data["m_trackCompressionSettings"][1]["m_nTrackReadOffset"] = -4096;
+				break;
+			case "frame_offset_past_data":
+				data["m_compressedPoseOffsets"] = new JsonArray( 0, 4096 );
+				break;
+			case "frame_longer_than_data":
+				data["m_compressedPoseData"] = new JsonArray( 10, 20, 30, 40 );
+				break;
+			case "float_offsets_short":
+				data["m_floatChannelData"] = new JsonArray( FloatChannels( 1, offsets: 1 ) );
+				break;
+			case "float_offset_past_data":
+				var channels = FloatChannels( 1 );
+				channels["m_channelSettings"][0]["m_bIsStatic"] = false;
+				channels["m_compressedData"] = new JsonArray( 1, 2 );
+				channels["m_compressedOffsets"] = new JsonArray( 0, 4096 );
+				data["m_floatChannelData"] = new JsonArray( channels );
+				break;
+		}
+
+		AssertRejected( Clip.Load( Write( $"{name}.anim", data ) ) );
+	}
+
+	[TestMethod]
+	public void ClipWithFewerTracksThanBonesIsNotBound()
+	{
+		var data = ClipData( TwoBoneSkeleton( "short" ) );
+		data["m_trackCompressionSettings"] = new JsonArray( StaticTrack( 7 ) );
+		data["m_compressedPoseData"] = new JsonArray( 0 );
+		data["m_compressedPoseOffsets"] = new JsonArray( 0, 0 );
+
+		var clip = Clip.Load( Write( "short.anim", data ) );
+
+		Assert.IsTrue( clip is null || !clip.IsBound );
+	}
 }
