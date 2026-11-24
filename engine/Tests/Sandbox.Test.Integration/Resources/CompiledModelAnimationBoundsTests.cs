@@ -294,4 +294,17 @@ public class CompiledModelAnimationBoundsTests
 
 		AssertNoAnimation( Load( $"decode_key_{name}", group: Group( channels, elements ) ) );
 	}
+
+	[TestMethod]
+	[DataRow( "Position", FieldVector4D, DisplayName = "Position channel that is not vectors" )]
+	[DataRow( "Angle", FieldVector4D, DisplayName = "Angle channel that is not quaternions" )]
+	[DataRow( "Scale", FieldInt, DisplayName = "Scale channel that is not floats" )]
+	[DataRow( "Scale", 99, DisplayName = "Channel of a type that cannot be animated" )]
+	public void GroupWithMistypedBoneChannelIsIgnored( string variable, int type )
+	{
+		// The replacement types are no smaller than the real ones, so the unchecked writes stay inside the tables
+		var channels = Channels().Select( x => x.Variable == variable ? x with { Type = type } : x ).ToArray();
+
+		AssertNoAnimation( Load( $"channel_type_{variable}_{type}", group: Group( channels ) ) );
+	}
 }
