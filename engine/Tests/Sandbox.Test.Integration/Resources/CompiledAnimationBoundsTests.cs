@@ -117,4 +117,35 @@ public class CompiledAnimationBoundsTests
 	{
 		AssertRejected( Skeleton.Load( Write( $"parents_{string.Join( "_", parents )}.skel", SkeletonData( parents ) ) ) );
 	}
+
+	[TestMethod]
+	public void WellFormedClipSamples()
+	{
+		var data = ClipData( TwoBoneSkeleton( "sampled" ) );
+		data["m_floatChannelData"] = new JsonArray( FloatChannels( 1 ) );
+
+		var clip = Clip.Load( Write( "sampled.anim", data ) );
+
+		Assert.IsNotNull( clip );
+		Assert.IsTrue( clip.IsBound );
+		Assert.AreEqual( 7f, clip.GetLocalTransform( 0, 0 ).Position.x );
+		Assert.AreEqual( new Vector3( 10, 20, 30 ), clip.GetLocalTransform( 0, 1 ).Position );
+		Assert.AreEqual( new Vector3( 40, 50, 60 ), clip.GetLocalTransform( 1, 1 ).Position );
+		Assert.IsTrue( clip.TryGetFloatChannel( 0, "weights", "left", out var value ) );
+		Assert.AreEqual( 5f, value );
+	}
+
+	[TestMethod]
+	public void FloatChannelDataWiderThanItsSetIsIgnored()
+	{
+		// The set's value buffer rounds up to four floats, so four channels stay inside it without the check
+		var data = ClipData( TwoBoneSkeleton( "wide" ) );
+		data["m_floatChannelData"] = new JsonArray( FloatChannels( 4 ) );
+
+		var clip = Clip.Load( Write( "wide.anim", data ) );
+
+		Assert.IsNotNull( clip );
+		Assert.IsFalse( clip.TryGetFloatChannel( 0, "weights", "left", out var value ) );
+		Assert.AreEqual( 0f, value );
+	}
 }
