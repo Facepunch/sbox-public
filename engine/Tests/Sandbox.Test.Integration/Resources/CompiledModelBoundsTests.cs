@@ -287,4 +287,13 @@ public class CompiledModelBoundsTests
 	{
 		AssertRejected( Load( $"mesh_buffer_{indexBuffer}_{elementCount}_{elementSize}_{dataSize}", buffers: MeshBuffers( indexBuffer, elementCount, elementSize, dataSize ) ) );
 	}
+
+	[TestMethod]
+	public void FlexRuleForMissingFlexIsRejected()
+	{
+		var morph = MorphData();
+		morph["m_FlexRules"][0]["m_nFlex"] = 1;
+
+		AssertRejected( Load( "flex_rule_index", morph: morph ) );
+	}
 }
