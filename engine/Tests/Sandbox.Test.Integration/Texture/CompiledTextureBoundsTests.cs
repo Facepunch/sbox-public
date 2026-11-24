@@ -7,7 +7,11 @@ namespace TextureTests;
 public class CompiledTextureBoundsTests
 {
 	const int FormatRgba8888 = 4;
+	const int FormatPngRgba8888 = 16;
+	const int FormatPngDxt5 = 18;
+	const int FlagYCoCgDxt5 = 0x100;
 	const int ExtraSheet = 2;
+	const int ExtraMetadata = 3;
 	const int ExtraMipSizes = 4;
 
 	static string scratchName;
@@ -289,5 +293,48 @@ public class CompiledTextureBoundsTests
 
 		Assert.IsFalse( Rejected( texture ) );
 		Assert.IsFalse( ReadPixels( texture, 16, 0 ).Any( p => p.r == 0xAA ) );
+	}
+
+	static byte[] Metadata( int displayWidth, int displayHeight )
+	{
+		var data = new byte[128];
+		BitConverter.TryWriteBytes( data.AsSpan( 2 ), (ushort)displayWidth );
+		BitConverter.TryWriteBytes( data.AsSpan( 4 ), (ushort)displayHeight );
+		return data;
+	}
+
+	static byte[] Png( int width, int height, Color color )
+	{
+		using var bitmap = new Bitmap( width, height );
+		bitmap.Clear( color );
+		return bitmap.ToPng();
+	}
+
+	[TestMethod]
+	public void DisplayRectStaysInsideTheTexture()
+	{
+		var texture = Load( Compile( FormatPngDxt5, 4, 4, 1, FlagYCoCgDxt5, [], (ExtraMetadata, Metadata( 2048, 4 )) ) );
+
+		Assert.IsFalse( Rejected( texture ) );
+		Assert.AreEqual( 4, texture.Width );
+		Assert.IsTrue( texture.Desc.m_nDisplayRectWidth <= texture.Width );
+	}
+
+	[TestMethod]
+	public void YCoCgConversionNeedsADxt5Texture()
+	{
+		var texture = Load( Compile( FormatPngRgba8888, 4, 4, 1, FlagYCoCgDxt5, [] ) );
+
+		Assert.IsTrue( Rejected( texture ) );
+	}
+
+	[TestMethod]
+	public void DisplayRectInsideTheTextureLoads()
+	{
+		var texture = Load( Compile( FormatPngDxt5, 8, 8, 1, FlagYCoCgDxt5, Png( 6, 6, Color.Red ), (ExtraMetadata, Metadata( 6, 6 )) ) );
+
+		Assert.IsFalse( Rejected( texture ) );
+		Assert.AreEqual( 8, texture.Width );
+		Assert.AreEqual( 6, texture.Desc.m_nDisplayRectWidth );
 	}
 }
