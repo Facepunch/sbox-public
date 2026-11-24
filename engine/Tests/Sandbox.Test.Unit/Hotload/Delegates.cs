@@ -1100,6 +1100,80 @@ public class DelegateTest : HotloadFixtureTestBase
 		Assert.IsTrue( result.Warnings.Any( x => x.Path?.ToString().Contains( "LambdaParameterTypeChanged" ) ?? false ) );
 	}
 
+	[TestMethod]
+	public async Task ScopedRefParameterRemoved()
+	{
+		var result = await HotloadFixtureAsync(
+			"""
+			using System;
+
+			public struct Big { public long Value; }
+			public delegate Span<Big> Grab( scoped ref Big value );
+
+			public class ScopedRefParameterRemoved : IHotloadTestFixture
+			{
+				public Grab Field;
+
+			-	public static Span<Big> Impl( scoped ref Big value ) => default;
+			+	public static Span<Big> Impl( ref Big value ) => default;
+
+				void IHotloadTestFixture.Test()
+				{
+			-		Field = Impl;
+			-
+					Assert.IsNotNull( Field );
+			+
+			+		Assert.ThrowsException<NotImplementedException>( () =>
+			+		{
+			+			var big = new Big();
+			+			Field( ref big );
+			+		} );
+				}
+			}
+			""" );
+
+		Assert.AreEqual( 1, result.Warnings.Count() );
+	}
+
+	[TestMethod]
+	public async Task ScopedRefLambdaRebound()
+	{
+		var result = await HotloadFixtureAsync(
+			"""
+			using System;
+
+			public struct Big { public long Value; }
+			public delegate Span<Big> Grab( scoped ref Big value );
+			public delegate Span<Big> Keep( ref Big value );
+
+			public class ScopedRefLambdaRebound : IHotloadTestFixture
+			{
+				public Delegate Field;
+
+				public void Assign()
+				{
+			-		Field = (Grab)( ( scoped ref Big value ) => default );
+			+		Field = (Keep)( ( ref Big value ) => default );
+				}
+
+				void IHotloadTestFixture.Test()
+				{
+			-		Assign();
+			-
+					Assert.IsNotNull( Field );
+			+
+			+		Assert.ThrowsException<NotImplementedException>( () =>
+			+		{
+			+			var big = new Big();
+			+			((Grab)Field)( ref big );
+			+		} );
+				}
+			}
+			""" );
+
+		Assert.AreEqual( 1, result.Warnings.Count() );
+	}
+
 	/// <summary>
 	/// Tests a multicast delegate combining a field initializer lambda and a static method group.
 	/// </summary>

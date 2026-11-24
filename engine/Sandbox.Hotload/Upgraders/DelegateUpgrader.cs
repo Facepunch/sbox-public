@@ -337,6 +337,8 @@ namespace Sandbox.Upgraders
 
 			try
 			{
+				DelegateSignature.Validate( newDelegType, newMethod );
+
 				// The CLR checks the receiver and signature for both open and closed delegates.
 				return bindOpen ? newMethod.CreateDelegate( newDelegType ) : newMethod.CreateDelegate( newDelegType, newTarget );
 			}
