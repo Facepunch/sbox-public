@@ -148,7 +148,7 @@ public class CompiledModelAnimationBoundsTests
 
 	static Segment[] Segments() => [new( 0, ArmPositions() ), new( 1, ArmAngles() )];
 
-	static string Animation( Segment[] segments, string segmentIndices = "0, 1", int frames = 3, int framesPerBlock = 0 ) => $$"""
+	static string Animation( Segment[] segments, string segmentIndices = "0, 1", int frames = 3, int framesPerBlock = 0, string extraAnimation = "" ) => $$"""
 		{
 			m_name = "test"
 			m_animArray =
@@ -164,13 +164,14 @@ public class CompiledModelAnimationBoundsTests
 						m_frameblockArray = [ { m_nStartFrame = 0 m_nEndFrame = 2 m_segmentIndexArray = [ {{segmentIndices}} ] }, ]
 					}
 				},
+				{{extraAnimation}}
 			]
 			m_decoderArray =
 			[
 				{ m_szName = "CCompressedFullVector3" m_nVersion = 0 m_nType = 3 },
 				{ m_szName = "CCompressedFullQuaternion" m_nVersion = 0 m_nType = 4 },
 			]
-			m_nMaxUniqueFrameIndex = 6
+			m_nMaxUniqueFrameIndex = {{segments.Length * 3}}
 			m_segmentArray =
 			[
 				{{string.Join( "\n", segments.Select( ( x, i ) => $$"""
@@ -306,5 +307,82 @@ public class CompiledModelAnimationBoundsTests
 		var channels = Channels().Select( x => x.Variable == variable ? x with { Type = type } : x ).ToArray();
 
 		AssertNoAnimation( Load( $"channel_type_{variable}_{type}", group: Group( channels ) ) );
+	}
+
+	[TestMethod]
+	[DataRow( "count", DisplayName = "More elements than the decode buffer holds" )]
+	[DataRow( "header", DisplayName = "Container shorter than its header" )]
+	[DataRow( "elements", DisplayName = "Container shorter than its element list" )]
+	[DataRow( "decoder", DisplayName = "Decoder outside the decoder table" )]
+	[DataRow( "decoder_type", DisplayName = "Decoder of another type than the channel" )]
+	[DataRow( "channel", DisplayName = "Channel outside the decode key" )]
+	[DataRow( "foreign_element", DisplayName = "Element that belongs to another channel" )]
+	[DataRow( "segment_index", DisplayName = "Frame block naming a missing segment" )]
+	[DataRow( "frame_block", DisplayName = "More frames than there are frame blocks for" )]
+	public void AnimationWithSegmentDecodingCannotTrustIsIgnored( string name )
+	{
+		var segments = Segments();
+		var segmentIndices = "0, 1";
+		var frames = 3;
+		var framesPerBlock = 0;
+
+		switch ( name )
+		{
+			case "count":
+				segments[0] = segments[0] with { Container = ArmPositions( count: 11, elements: Enumerable.Repeat( (ushort)3, 11 ).ToArray() ) };
+				break;
+			case "header":
+				segments[0] = segments[0] with { Container = "00 00 03 00" };
+				break;
+			case "elements":
+				segments[0] = segments[0] with { Container = "00 00 03 00 40 00 0A 00 03 00" };
+				break;
+			case "decoder":
+				segments[0] = segments[0] with { Container = ArmPositions( decoder: 9 ) };
+				break;
+			case "decoder_type":
+				segments[0] = segments[0] with { Container = ArmPositions( decoder: 1 ) };
+				break;
+			case "channel":
+				segments[0] = segments[0] with { Channel = 9 };
+				break;
+			case "foreign_element":
+				segments[0] = segments[0] with { Container = ArmPositions( elements: [4] ) };
+				break;
+			case "segment_index":
+				segmentIndices = "0, 7";
+				break;
+			case "frame_block":
+				frames = 50;
+				framesPerBlock = 10;
+				break;
+		}
+
+		AssertNoAnimation( Load( $"segment_{name}", animation: Animation( segments, segmentIndices, frames, framesPerBlock ) ) );
+	}
+
+	[TestMethod]
+	public void BadSegmentOnlyDropsTheAnimationsUsingIt()
+	{
+		Segment[] segments = [.. Segments(), new( 0, ArmPositions( elements: [4] ) )];
+		var broken = """
+			{
+				m_name = "broken"
+				fps = 30.0
+				m_pData =
+				{
+					m_fileName = ""
+					m_nFrames = 3
+					m_nFramesPerBlock = 0
+					m_frameblockArray = [ { m_nStartFrame = 0 m_nEndFrame = 2 m_segmentIndexArray = [ 2, 1 ] }, ]
+				}
+			},
+			""";
+
+		var model = Load( "segment_partial", animation: Animation( segments, extraAnimation: broken ) );
+
+		Assert.IsNotNull( model );
+		Assert.AreEqual( 1, model.AnimationCount );
+		Assert.AreEqual( "wave", model.GetAnimationName( 0 ) );
 	}
 }
