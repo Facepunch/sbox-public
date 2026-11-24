@@ -126,7 +126,8 @@ public abstract partial class Light : Component, IColorProvider, ExecuteInEditor
 					break;
 			}
 
-			light.SetBakeLightIndex( BakeLightIndex );
+			// Map data isn't range checked, and the native light mapping only holds indices up to 254
+			light.SetBakeLightIndex( BakeLightIndex is < -1 or > 254 ? -1 : BakeLightIndex );
 			light.SetBakeLightIndexScale( BakeLightIndexScale );
 			light.SetUsesIndexedBakedLighting( BakedLightIndexing );
 			light.SetFogContributionStength( FogContributionStrength );
