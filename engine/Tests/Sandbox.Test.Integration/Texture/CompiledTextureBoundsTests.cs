@@ -337,4 +337,47 @@ public class CompiledTextureBoundsTests
 		Assert.AreEqual( 8, texture.Width );
 		Assert.AreEqual( 6, texture.Desc.m_nDisplayRectWidth );
 	}
+
+	static byte[] Tga( int width, int height, Color32 color )
+	{
+		var data = new MemoryStream();
+		using var w = new BinaryWriter( data );
+		w.Write( (byte)0 );
+		w.Write( (byte)0 );
+		w.Write( (byte)2 );
+		w.Write( new byte[9] );
+		w.Write( (ushort)width );
+		w.Write( (ushort)height );
+		w.Write( (byte)32 );
+		w.Write( (byte)0x20 );
+		for ( var i = 0; i < width * height; i++ )
+		{
+			w.Write( color.r );
+			w.Write( color.g );
+			w.Write( color.b );
+			w.Write( color.a );
+		}
+
+		return data.ToArray();
+	}
+
+	[TestMethod]
+	public void PngTextureDecodes()
+	{
+		RequireGraphics();
+		var texture = Load( Compile( FormatPngRgba8888, 4, 4, 1, 0, Png( 4, 4, new Color32( 10, 20, 30 ) ) ) );
+
+		Assert.IsFalse( Rejected( texture ) );
+		Assert.IsTrue( ReadPixels( texture, 4, 0 ).All( p => p.r == 10 && p.g == 20 && p.b == 30 ) );
+	}
+
+	[TestMethod]
+	public void PngTextureOnlyDecodesPng()
+	{
+		RequireGraphics();
+		var texture = Load( Compile( FormatPngRgba8888, 4, 4, 1, 0, Tga( 4, 4, new Color32( 10, 20, 30 ) ) ) );
+
+		// What can't be decoded is filled with magenta
+		Assert.IsTrue( ReadPixels( texture, 4, 0 ).All( p => p.r == 255 && p.g == 0 && p.b == 255 ) );
+	}
 }
