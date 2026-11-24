@@ -1,0 +1,120 @@
+using Sandbox.Animation;
+using Sandbox.Resources;
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json.Nodes;
+
+namespace ResourceTests;
+
+[TestClass]
+public class CompiledAnimationBoundsTests
+{
+	static string _folder;
+	static string _directory;
+
+	[ClassInitialize]
+	public static void ClassInitialize( TestContext context )
+	{
+		_folder = $"compiled_animation_{Guid.NewGuid():N}";
+		_directory = Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "core", _folder );
+		Directory.CreateDirectory( _directory );
+	}
+
+	[ClassCleanup]
+	public static void ClassCleanup()
+	{
+		Directory.Delete( _directory, true );
+	}
+
+	static string Write( string name, JsonObject data, ushort version = 0 )
+	{
+		var writer = new ResourceWriter { ResourceVersion = version };
+		writer.SetDataBlock( AnimationResourceGuidTests.CompileData( data ) );
+		File.WriteAllBytes( Path.Combine( _directory, $"{name}_c" ), writer.ToArray() );
+		return $"{_folder}/{name}";
+	}
+
+	static JsonObject SkeletonData( params int[] parents ) => new()
+	{
+		["m_boneIDs"] = new JsonArray( parents.Select( ( _, i ) => (JsonNode)$"bone{i}" ).ToArray() ),
+		["m_parentIndices"] = new JsonArray( parents.Select( x => (JsonNode)x ).ToArray() ),
+		["m_parentSpaceReferencePose"] = new JsonArray( parents.Select( _ => JsonNode.Parse( "[0,0,0,1,0,0,0,1]" ) ).ToArray() )
+	};
+
+	static JsonObject Range( float start, float length ) => new() { ["m_flRangeStart"] = start, ["m_flRangeLength"] = length };
+
+	static JsonObject StaticTrack( float x ) => new()
+	{
+		["m_bIsRotationStatic"] = true,
+		["m_bIsTranslationStatic"] = true,
+		["m_bIsScaleStatic"] = true,
+		["m_translationRangeX"] = Range( x, 0.1f ),
+		["m_scaleRange"] = Range( 1, 0.1f )
+	};
+
+	static JsonObject MovingTrack( int readOffset ) => new()
+	{
+		["m_bIsRotationStatic"] = true,
+		["m_bIsTranslationStatic"] = false,
+		["m_bIsScaleStatic"] = true,
+		["m_translationRangeX"] = Range( 0, 65535 ),
+		["m_translationRangeY"] = Range( 0, 65535 ),
+		["m_translationRangeZ"] = Range( 0, 65535 ),
+		["m_scaleRange"] = Range( 1, 0.1f ),
+		["m_nTrackReadOffset"] = readOffset
+	};
+
+	// Two frames, a static root and one bone whose translation is three samples a frame
+	static JsonObject ClipData( string skeleton ) => new()
+	{
+		["m_skeleton"] = skeleton,
+		["m_nNumFrames"] = 2,
+		["m_flDuration"] = 1,
+		["m_compressedPoseData"] = new JsonArray( 10, 20, 30, 40, 50, 60 ),
+		["m_compressedPoseOffsets"] = new JsonArray( 0, 3 ),
+		["m_rootMotion"] = JsonNode.Parse( """{"m_nNumFrames":2,"m_transforms":[[0,0,0,1,0,0,0,1]]}""" ),
+		["m_trackCompressionSettings"] = new JsonArray( StaticTrack( 7 ), MovingTrack( 0 ) )
+	};
+
+	static JsonObject FloatChannels( int channels, int offsets = 2 ) => new()
+	{
+		["m_setID"] = "weights",
+		["m_channelSettings"] = new JsonArray( Enumerable.Range( 0, channels ).Select( _ => (JsonNode)new JsonObject { ["m_range"] = Range( 5, 0.1f ), ["m_bIsStatic"] = true } ).ToArray() ),
+		["m_compressedData"] = new JsonArray(),
+		["m_compressedOffsets"] = new JsonArray( Enumerable.Range( 0, offsets ).Select( _ => (JsonNode)0 ).ToArray() )
+	};
+
+	static string TwoBoneSkeleton( string name )
+	{
+		var skeleton = SkeletonData( -1, 0 );
+		skeleton["m_floatChannelSets"] = JsonNode.Parse( """[ { "m_ID": "weights", "m_channelIDs": [ "left" ] } ]""" );
+		return Write( $"{name}.skel", skeleton );
+	}
+
+	static void AssertRejected( Resource resource )
+	{
+		Assert.IsTrue( resource is null || resource.IsError );
+	}
+
+	[TestMethod]
+	public void WellFormedSkeletonLoads()
+	{
+		var skeleton = Skeleton.Load( Write( "chain.skel", SkeletonData( -1, 0, 1, 1 ) ) );
+
+		Assert.IsNotNull( skeleton );
+		Assert.IsFalse( skeleton.IsError );
+		Assert.AreEqual( 4, skeleton.BoneCount );
+	}
+
+	[TestMethod]
+	[DataRow( new[] { -1, 7 }, DisplayName = "Parent past the last bone" )]
+	[DataRow( new[] { -1, 2, 1 }, DisplayName = "Parent after its child" )]
+	[DataRow( new[] { -1, 1 }, DisplayName = "Bone that is its own parent" )]
+	[DataRow( new[] { -1, -2 }, DisplayName = "Negative parent other than none" )]
+	[DataRow( new[] { 0, 0 }, DisplayName = "First bone with a parent" )]
+	public void SkeletonParentOutsideEarlierBonesIsRejected( int[] parents )
+	{
+		AssertRejected( Skeleton.Load( Write( $"parents_{string.Join( "_", parents )}.skel", SkeletonData( parents ) ) ) );
+	}
+}
