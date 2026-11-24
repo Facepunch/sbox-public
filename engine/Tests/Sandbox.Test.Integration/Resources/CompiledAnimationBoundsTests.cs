@@ -201,4 +201,167 @@ public class CompiledAnimationBoundsTests
 
 		Assert.IsTrue( clip is null || !clip.IsBound );
 	}
+
+	static JsonObject Node( string type, string fields = "{}" )
+	{
+		var node = JsonNode.Parse( fields ).AsObject();
+		node["_class"] = type;
+		return node;
+	}
+
+	// 0 passthrough (root), 1 reference pose, 2 float, 3 bool, 4 and, 5 selector, 6 layers, 7 state, 8 state machine, 9 blend 2d
+	static JsonArray GraphNodes() => new(
+		Node( "CPassthroughNode", """{ "m_childNodeIdx": 1 }""" ),
+		Node( "CReferencePoseNode" ),
+		Node( "CConstFloatNode", """{ "m_value": 1 }""" ),
+		Node( "CConstBoolNode", """{ "m_value": true }""" ),
+		Node( "CAndNode", """{ "m_conditionNodeIndices": [ 3 ] }""" ),
+		Node( "CSelectorNode", """{ "m_optionNodeIndices": [ 1 ], "m_conditionNodeIndices": [ 4 ] }""" ),
+		Node( "CLayerBlendNode", """
+			{
+				"m_baseNodeIdx": 1,
+				"m_layerDefinitions": [ { "m_inputNodeIdx": 1, "m_weightValueNodeIdx": 2, "m_boneMaskValueNodeIdx": -1, "m_rootMotionWeightValueNodeIdx": -1 } ]
+			}
+			""" ),
+		Node( "CStateNode", """{ "m_childNodeIdx": 1 }""" ),
+		Node( "CStateMachineNode", """
+			{
+				"m_stateDefinition": [ { "m_stateNodeIdx": 7, "m_entryConditionNodeIdx": -1, "m_transitionDefinition": [] } ],
+				"m_defaultStateIndex": 0
+			}
+			""" ),
+		Node( "CBlend2DNode", """
+			{
+				"m_sourceNodeIndices": [ 1, 1, 1 ],
+				"m_inputParameterNodeIdx0": 2,
+				"m_inputParameterNodeIdx1": 2,
+				"m_values": [ [ 0, 0 ], [ 1, 0 ], [ 0, 1 ] ],
+				"m_indices": [ 0, 1, 2 ],
+				"m_hullIndices": [ 0, 1, 2, 0 ]
+			}
+			""" ) );
+
+	static Graph LoadGraph( string name, JsonArray nodes, JsonObject definition = null )
+	{
+		definition ??= new JsonObject();
+		definition["m_rootNodeIdx"] = 0;
+		definition["m_nodeDefinitions"] = nodes;
+
+		var data = new JsonObject
+		{
+			["m_skeleton"] = Write( $"{name}.skel", SkeletonData( -1 ) ),
+			["m_graphDefinition"] = definition
+		};
+
+		return Graph.Load( Write( $"{name}.ag", data, version: 1 ) );
+	}
+
+	[TestMethod]
+	public void WellFormedGraphLoadsAndRuns()
+	{
+		var graph = LoadGraph( "well_formed", GraphNodes() );
+
+		Assert.IsNotNull( graph );
+		Assert.IsFalse( graph.IsError );
+
+		var mesh = new Mesh( Material.Load( "materials/default/white.vmat" ) );
+		mesh.CreateVertexBuffer( 3, new Vertex[]
+		{
+			new() { Position = new Vector3( 0, 0, 0 ), Normal = Vector3.Up },
+			new() { Position = new Vector3( 32, 0, 0 ), Normal = Vector3.Up },
+			new() { Position = new Vector3( 0, 32, 0 ), Normal = Vector3.Up }
+		} );
+		mesh.CreateIndexBuffer( 3, new[] { 0, 1, 2 } );
+		mesh.Bounds = new BBox( Vector3.Zero, new Vector3( 32, 32, 0 ) );
+
+		var model = Model.Builder.AddMesh( mesh ).AddBone( "bone0", Vector3.Zero, Rotation.Identity ).Create();
+		var world = new SceneWorld();
+		try
+		{
+			var actor = new SceneModel( world, model, Transform.Zero ) { UseAnimGraph = true };
+			actor.Animation.Graph = graph;
+
+			for ( var i = 0; i < 4; i++ )
+				actor.Update( 0.125f );
+
+			Assert.IsTrue( actor.Animation.IsValid );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	[TestMethod]
+	[DataRow( "edge_past_the_nodes", DisplayName = "Edge to an index past the nodes" )]
+	[DataRow( "edge_negative", DisplayName = "Edge to a negative index" )]
+	[DataRow( "pose_edge_to_value", DisplayName = "Pose edge to a value node" )]
+	[DataRow( "bool_edge_to_float", DisplayName = "Bool edge to a float node" )]
+	[DataRow( "clip_edge_to_pose", DisplayName = "Clip edge to a pose node that is not a clip" )]
+	[DataRow( "velocity_blend_source", DisplayName = "Velocity blend source that is not a clip" )]
+	[DataRow( "velocity_scale_child", DisplayName = "Velocity based speed scale child that is not a clip" )]
+	[DataRow( "lookup_past_the_nodes", DisplayName = "Run time lookup of an index past the nodes" )]
+	[DataRow( "lookup_wrong_type", DisplayName = "Run time lookup of a node of another type" )]
+	[DataRow( "layer_weight_wrong_type", DisplayName = "Layer weight that is not a float node" )]
+	[DataRow( "selector_tables", DisplayName = "Selector with fewer conditions than options" )]
+	[DataRow( "blend_space_index", DisplayName = "Blend space triangle naming a missing source" )]
+	[DataRow( "default_state", DisplayName = "State machine default state past its states" )]
+	[DataRow( "external_graph_slot", DisplayName = "External graph slot on a node that is not a referenced graph" )]
+	[DataRow( "external_pose_slot", DisplayName = "External pose slot on a node that is not an external pose" )]
+	public void GraphEdgeToMissingOrMistypedNodeIsRejected( string name )
+	{
+		var nodes = GraphNodes();
+		var definition = new JsonObject();
+
+		switch ( name )
+		{
+			case "edge_past_the_nodes":
+				nodes[0]["m_childNodeIdx"] = 40;
+				break;
+			case "edge_negative":
+				nodes[0]["m_childNodeIdx"] = -7;
+				break;
+			case "pose_edge_to_value":
+				nodes[0]["m_childNodeIdx"] = 2;
+				break;
+			case "bool_edge_to_float":
+				nodes[5]["m_conditionNodeIndices"] = new JsonArray( 2 );
+				break;
+			case "clip_edge_to_pose":
+				nodes.Add( Node( "CClipSelectorNode", """{ "m_optionNodeIndices": [ 1 ], "m_conditionNodeIndices": [ 4 ] }""" ) );
+				break;
+			case "velocity_blend_source":
+				nodes.Add( Node( "CVelocityBlendNode", """{ "m_sourceNodeIndices": [ 1, 1 ], "m_parameterValueNodeIdx": 2 }""" ) );
+				break;
+			case "velocity_scale_child":
+				nodes.Add( Node( "CVelocityBasedSpeedScaleNode", """{ "m_childNodeIdx": 1, "m_inputValueNodeIdx": 2, "m_defaultInputValue": 1 }""" ) );
+				break;
+			case "lookup_past_the_nodes":
+				nodes[4]["m_conditionNodeIndices"] = new JsonArray( 40 );
+				break;
+			case "lookup_wrong_type":
+				nodes[4]["m_conditionNodeIndices"] = new JsonArray( 2 );
+				break;
+			case "layer_weight_wrong_type":
+				nodes[6]["m_layerDefinitions"][0]["m_weightValueNodeIdx"] = 3;
+				break;
+			case "selector_tables":
+				nodes[5]["m_conditionNodeIndices"] = new JsonArray();
+				break;
+			case "blend_space_index":
+				nodes[9]["m_indices"] = new JsonArray( 0, 1, 9 );
+				break;
+			case "default_state":
+				nodes[8]["m_defaultStateIndex"] = 3;
+				break;
+			case "external_graph_slot":
+				definition["m_externalGraphSlots"] = JsonNode.Parse( """[ { "m_nodeIdx": 1, "m_slotID": "slot" } ]""" );
+				break;
+			case "external_pose_slot":
+				definition["m_externalPoseSlots"] = JsonNode.Parse( """[ { "m_nodeIdx": 1, "m_slotID": "slot" } ]""" );
+				break;
+		}
+
+		AssertRejected( LoadGraph( name, nodes, definition ) );
+	}
 }
