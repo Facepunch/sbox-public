@@ -1,4 +1,8 @@
-﻿using System;
+﻿using Sandbox.Engine;
+using Sandbox.Modals;
+using Sandbox.UI;
+using System;
+using System.Collections.Generic;
 
 namespace AddonTests
 {
@@ -40,6 +44,59 @@ namespace AddonTests
 				var menu = Project.All.FirstOrDefault( x => x.Config.Ident == "menu" );
 				Assert.IsNotNull( menu, "Menu project wasn't loaded" );
 				Assert.AreEqual( 1, menu.AssemblyFileSystem.FindFile( "/", "*.dll", true ).Count() );
+			}
+		}
+
+		// IValid re-implemented explicitly, which the IValid.IsValid() extension would dispatch to
+		sealed class ValidProbePanel : Panel, IValid
+		{
+			public List<GlobalContext> ValidContexts { get; } = new();
+
+			bool IValid.IsValid
+			{
+				get
+				{
+					ValidContexts.Add( GlobalContext.Current );
+					return true;
+				}
+			}
+		}
+
+		[TestMethod]
+		public async Task FriendsListDoesNotRunItsAnchorsCode()
+		{
+			await Project.InitializeBuiltIn();
+			await Project.CompileAsync();
+
+			var loader = new PackageLoader( "MenuContextTest", GetType().Assembly ) { MenuMode = true };
+			var enroller = loader.CreateEnroller( "menu" );
+			var root = new RootPanel();
+
+			try
+			{
+				enroller.LoadPackage( "local.menu" );
+
+				var modalType = enroller.GetLoadedAssemblies()
+					.Select( x => x.Assembly.GetType( "MenuProject.Modals.FriendsListModal" ) )
+					.Single( x => x is not null );
+
+				var anchor = new ValidProbePanel { Parent = root };
+
+				using ( GlobalContext.MenuScope() )
+				{
+					var modal = (Panel)Activator.CreateInstance( modalType, new FriendsListModalOptions { Anchor = new() { Panel = anchor } } );
+					modal.Tick();
+					modal.Delete( true );
+				}
+
+				Assert.IsFalse( anchor.ValidContexts.Contains( GlobalContext.Menu ), "The menu ran a game panel's IValid" );
+			}
+			finally
+			{
+				root.Delete( true );
+				enroller.Dispose();
+				loader.Dispose();
+				PackageManager.UnmountAll();
 			}
 		}
 	}
