@@ -671,10 +671,16 @@ public partial class Texture
 		g_pRenderDevice.ReleaseRenderContext( context );
 	}
 
+	// Its own class, so warning doesn't run Texture's static constructor
+	static class Unconvertible
+	{
+		internal static readonly System.Collections.Concurrent.ConcurrentDictionary<(ImageFormat, ImageFormat), bool> Warned = new();
+	}
+
 	/// <summary>
 	/// Converts image data from one format to another and writes to an existing buffer.
 	/// </summary>
-	private static unsafe void ConvertImageDataTo(
+	internal static unsafe void ConvertImageDataTo(
 		ReadOnlySpan<byte> srcData,
 		ImageFormat srcFormat,
 		Span<byte> dstBuffer,
@@ -688,11 +694,17 @@ public partial class Texture
 		fixed ( byte* srcPtr = srcData )
 		fixed ( byte* dstPtr = dstBuffer )
 		{
-			ImageLoader.ConvertImageFormat(
+			if ( !ImageLoader.ConvertImageFormat(
 				(IntPtr)srcPtr, srcFormat,
 				(IntPtr)dstPtr, dstFormat,
 				width, height,
-				0, width * GetImageFormatSize( dstFormat ) );
+				0, width * GetImageFormatSize( dstFormat ) ) )
+			{
+				// Blank rather than throw, so the readback callback still runs
+				dstBuffer.Clear();
+				if ( Unconvertible.Warned.TryAdd( (srcFormat, dstFormat), true ) )
+					Log.Warning( $"Can't convert texture readback from {srcFormat} to {dstFormat}" );
+			}
 		}
 	}
 }
