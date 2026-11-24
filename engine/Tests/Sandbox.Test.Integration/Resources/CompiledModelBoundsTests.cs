@@ -14,7 +14,7 @@ public class CompiledModelBoundsTests
 	const uint MRPH = 0x4850524D;
 	const uint CTRL = 0x4C525443;
 
-	const string MaterialPath = "materials/default/white.vmat";
+	internal const string MaterialPath = "materials/default/white.vmat";
 
 	static string _folder;
 	static string _directory;
@@ -31,17 +31,14 @@ public class CompiledModelBoundsTests
 
 		var model = Model.Builder.AddMesh( Triangle() ).Create();
 
-		using var buffers = MeshGlue.SerializeMeshBuffers( model.native, 0 );
-		_meshBuffers = buffers.ToArray();
+		_meshBuffers = MeshGlue.SerializeMeshBuffers( model.native, 0 );
 
-		using var data = MeshGlue.SerializeModelData( model.native );
-		_modelData = data.ToArray();
+		_modelData = MeshGlue.SerializeModelData( model.native );
 
-		using var twoMeshData = MeshGlue.SerializeModelData( Model.Builder.AddMesh( Triangle() ).AddMesh( Triangle() ).Create().native );
-		_twoMeshModelData = twoMeshData.ToArray();
+		_twoMeshModelData = MeshGlue.SerializeModelData( Model.Builder.AddMesh( Triangle() ).AddMesh( Triangle() ).Create().native );
 	}
 
-	static Mesh Triangle()
+	internal static Mesh Triangle()
 	{
 		var mesh = new Mesh( Material.Load( MaterialPath ) );
 		mesh.CreateVertexBuffer( 3, new Vertex[]
@@ -61,7 +58,7 @@ public class CompiledModelBoundsTests
 		Directory.Delete( _directory, true );
 	}
 
-	static JsonObject MeshData() => JsonNode.Parse( $$"""
+	internal static JsonObject MeshData() => JsonNode.Parse( $$"""
 		{
 			"_class": "CRenderMesh",
 			"m_sceneObjects":
@@ -135,7 +132,7 @@ public class CompiledModelBoundsTests
 		}
 		""" ).AsObject();
 
-	static byte[] Block( JsonNode json )
+	internal static byte[] Block( JsonNode json )
 	{
 		var kv = EngineGlue.JsonToKeyValues3( json.ToJsonString() );
 
@@ -150,8 +147,7 @@ public class CompiledModelBoundsTests
 					drawCalls.GetArrayElement( j ).FindMember( "m_material" ).SetValueResourceString( MaterialPath );
 			}
 
-			using var buffer = kv.Save();
-			return buffer.ToArray();
+			return kv.Save();
 		}
 		finally
 		{
