@@ -98,6 +98,45 @@ public class CodeAccessSignatureTest
 			""", "ModuleInitializerAttribute" );
 	}
 
+	// The runtime reads these by name to make same-named delegates in two assemblies cast to each other
+	[DataTestMethod]
+	[DataRow( "TypeIdentifierAttribute" )]
+	[DataRow( "ComEventInterfaceAttribute" )]
+	[DataRow( "ImportedFromTypeLibAttribute" )]
+	[DataRow( "PrimaryInteropAssemblyAttribute" )]
+	public void SelfDefined_TypeEquivalenceAttribute_IsDenied( string name )
+	{
+		AssertDenied( $$"""
+			namespace System.Runtime.InteropServices
+			{
+				public sealed class {{name}} : System.Attribute { }
+			}
+			""", name );
+	}
+
+	[TestMethod]
+	public void SelfDefined_TypeIdentifier_Applied_IsDenied()
+	{
+		var result = CodeAccessGate.Verify( """
+			namespace System.Runtime.InteropServices
+			{
+				public sealed class TypeIdentifierAttribute : System.Attribute
+				{
+					public TypeIdentifierAttribute( string scope, string identifier ) { }
+				}
+			}
+
+			namespace Shared
+			{
+				[System.Runtime.InteropServices.TypeIdentifier( "scope", "Shared.Pick" )]
+				public delegate ref int Pick( ref int value );
+			}
+			""" );
+
+		Assert.IsFalse( result.EmitFailed, result.ToString() );
+		Assert.AreEqual( 2, result.Denied.Count( x => x.Contains( "TypeIdentifierAttribute" ) ), result.ToString() );
+	}
+
 	[TestMethod]
 	public void InParameter_OfDeniedType_IsDenied()
 	{

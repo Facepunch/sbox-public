@@ -39,6 +39,11 @@ internal static partial class Rules
 		"-System.Runtime.CompilerServices.InterceptsLocationAttribute*",
 		"-System.Runtime.CompilerServices.AsyncMethodBuilderAttribute*",
 
+		// Type equivalence: the runtime casts between same-named types of two assemblies that carry these.
+		"-System.Runtime.InteropServices.TypeIdentifierAttribute*",
+		"-System.Runtime.InteropServices.ComEventInterfaceAttribute*",
+		"-System.Runtime.InteropServices.ImportedFromTypeLibAttribute*",
+		"-System.Runtime.InteropServices.PrimaryInteropAssemblyAttribute*",
 		// These copy into arrays rented from the shared ArrayPool with ICollection<T>.CopyTo, the generator sends them to SafeLinqExtensions
 		"-System.Linq.Enumerable.Concat<TSource>(*",
 		"-System.Linq.Enumerable.SelectMany<TSource,TResult>( System.Collections.Generic.IEnumerable`1<TSource>, System.Func`2<TSource,System.Collections.Generic.IEnumerable`1<TResult>> )",
