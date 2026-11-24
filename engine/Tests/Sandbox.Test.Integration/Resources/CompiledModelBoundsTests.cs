@@ -223,4 +223,16 @@ public class CompiledModelBoundsTests
 
 		AssertRejected( Load( "attachment_influences", mesh ) );
 	}
+
+	[TestMethod]
+	public void DrawCallNamingMissingBufferIsRejected()
+	{
+		var indexBuffer = MeshData();
+		DrawCall( indexBuffer )["m_indexBuffer"]["m_hBuffer"] = 7;
+		AssertRejected( Load( "index_buffer_binding", indexBuffer ) );
+
+		var vertexBuffer = MeshData();
+		DrawCall( vertexBuffer )["m_vertexBuffers"][0]["m_hBuffer"] = 0x7fff00000000;
+		AssertRejected( Load( "vertex_buffer_binding", vertexBuffer ) );
+	}
 }
