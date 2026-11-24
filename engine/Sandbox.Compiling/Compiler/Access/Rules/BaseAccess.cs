@@ -307,6 +307,8 @@ internal static partial class Rules
 
 		"System.Private.CoreLib/System.Net.WebUtility*",
 		"System.Private.Uri/System.Uri*",
+		// A registered parser is called for every Uri the process parses from then on
+		"!System.Private.Uri/System.UriParser.Register(*",
 
 		"System.Threading.Channels/System.Threading.Channels.*",
 		"System.ComponentModel.Primitives/System.ComponentModel.*",
