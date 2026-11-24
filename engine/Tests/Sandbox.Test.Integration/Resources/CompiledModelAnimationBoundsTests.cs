@@ -41,11 +41,9 @@ public class CompiledModelAnimationBoundsTests
 			.AddBone( "arm", new Vector3( 8, 0, 0 ), Rotation.Identity, "root" )
 			.Create();
 
-		using var buffers = MeshGlue.SerializeMeshBuffers( model.native, 0 );
-		_meshBuffers = buffers.ToArray();
+		_meshBuffers = MeshGlue.SerializeMeshBuffers( model.native, 0 );
 
-		using var meshData = MeshGlue.SerializeMeshData( model.native, 0 );
-		_meshData = meshData.ToArray();
+		_meshData = MeshGlue.SerializeMeshData( model.native, 0 );
 
 		// The engine's writer leaves the skeleton out of the model block
 		_modelData = CompiledModelBoundsTests.Block( JsonNode.Parse( """
@@ -193,8 +191,7 @@ public class CompiledModelAnimationBoundsTests
 
 		try
 		{
-			using var buffer = kv.Save();
-			return buffer.ToArray();
+			return kv.Save();
 		}
 		finally
 		{
@@ -384,5 +381,81 @@ public class CompiledModelAnimationBoundsTests
 		Assert.IsNotNull( model );
 		Assert.AreEqual( 1, model.AnimationCount );
 		Assert.AreEqual( "wave", model.GetAnimationName( 0 ) );
+	}
+
+	record Layer( int Command, int Destination, int Source );
+
+	const int CommandSlerp = 3;
+	const int CommandSequence = 10;
+
+	// Plays wave into a scratch result, then blends that into the sequence's own result
+	static Layer[] Layers() => [new( CommandSequence, 1, 0 ), new( CommandSlerp, 0, 1 )];
+
+	static string Sequences( Layer[] layers, bool boneMasks = true ) => $$"""
+		{
+			m_sName = "test"
+			m_nFlags = 0
+			m_localSequenceNameArray = [ "wave" ]
+			m_localCmdSeqDescArray =
+			[
+				{
+					m_sName = "blended"
+					m_nFrameRangeSequence = 0
+					m_nFrameCount = 3
+					m_flFPS = 30.0
+					m_nSubCycles = 1
+					m_numLocalResults = 1
+					m_cmdLayerArray =
+					[
+						{{string.Join( "\n", layers.Select( x => $$"""
+							{ m_cmd = {{x.Command}} m_nLocalReference = 0 m_nLocalBonemask = 0 m_nDstResult = {{x.Destination}} m_nSrcResult = {{x.Source}} m_bSpline = false m_flVar1 = 0.0 m_flVar2 = 0.0 m_nLineNumber = 0 },
+							""" ) )}}
+					]
+				},
+			]
+			m_localBoneMaskArray = [ {{(boneMasks ? """{ m_sName = "default" m_nLocalBoneArray = [ 0 ] m_flBoneWeightArray = [ 1.0 ] m_flDefaultMorphCtrlWeight = 1.0 },""" : "")}} ]
+			m_localBoneNameArray = [ "root", "arm" ]
+		}
+		""";
+
+	[TestMethod]
+	[DataRow( true, DisplayName = "With a bone mask" )]
+	[DataRow( false, DisplayName = "Naming a bone mask its group doesn't have" )]
+	public void CommandSequenceLoadsAndPlays( bool boneMasks )
+	{
+		var model = Load( $"command_sequence_{boneMasks}", sequences: Sequences( Layers(), boneMasks ) );
+
+		Assert.IsNotNull( model );
+		Assert.IsTrue( model.SequenceNames.Contains( "blended" ) );
+
+		var world = new SceneWorld();
+		try
+		{
+			var actor = new SceneModel( world, model, Transform.Zero ) { UseAnimGraph = false };
+			actor.CurrentSequence.Name = "blended";
+			actor.CurrentSequence.TimeNormalized = 1;
+			actor.Update( 0 );
+
+			Assert.AreEqual( 8f, actor.GetBoneWorldTransform( "arm" ).Position.y, 0.01f );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	[TestMethod]
+	[DataRow( 9, 0, DisplayName = "Destination past the scratch results" )]
+	[DataRow( 0, 9, DisplayName = "Source past the scratch results" )]
+	[DataRow( 32767, 0, DisplayName = "Destination far past the scratch results" )]
+	[DataRow( 0, -3, DisplayName = "Negative source" )]
+	public void CommandSequenceNamingMissingResultIsIgnored( int destination, int source )
+	{
+		var layers = Layers();
+		layers[1] = layers[1] with { Destination = destination, Source = source };
+
+		var model = Load( $"command_sequence_{destination}_{source}", sequences: Sequences( layers ) );
+
+		Assert.IsTrue( model is null || model.IsError || !model.SequenceNames.Contains( "blended" ) );
 	}
 }
