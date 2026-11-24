@@ -111,6 +111,14 @@ internal static partial class PackageManager
 		internal void Activate( PackageLoadOptions options )
 		{
 			var replaced = ActivePackages.Where( x => string.Equals( x.Package.FullIdent, Package.FullIdent, StringComparison.OrdinalIgnoreCase ) ).ToArray();
+
+			// Code is compiled against the first package with an assembly's name and bound to the last one loaded, so a name has one owner
+			if ( Package is not LocalPackage && FindAssemblyNameOwner( replaced ) is { } owner )
+			{
+				DisposeFileSystems();
+				throw new InvalidDataException( $"'{Package.FullIdent}' has an assembly with the same name as one in '{owner.Package.FullIdent}'" );
+			}
+
 			foreach ( var previous in replaced )
 			{
 				Tags.UnionWith( previous.Tags );
@@ -125,6 +133,26 @@ internal static partial class PackageManager
 			foreach ( var tag in Tags.ToArray() )
 				OnPackageInstalledToContext?.Invoke( this, tag );
 		}
+
+		ActivePackage FindAssemblyNameOwner( ActivePackage[] replaced )
+		{
+			var names = AssemblyNames( AssemblyFileSystem ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+			if ( names.Count == 0 )
+				return null;
+
+			return ActivePackages.Except( replaced ).FirstOrDefault( x => AssemblyNames( x.AssemblyFileSystem ).Any( names.Contains ) );
+		}
+
+		bool IsOwnedByAnotherPackage( string assemblyName ) => ActivePackages.Any( x =>
+			!string.Equals( x.Package.FullIdent, Package.FullIdent, StringComparison.OrdinalIgnoreCase )
+			&& AssemblyNames( x.AssemblyFileSystem ).Contains( $"{assemblyName}.dll", StringComparer.OrdinalIgnoreCase ) );
+
+		internal bool CarriesAnOwnedAssembly( BaseFileSystem dlls ) =>
+			AssemblyNames( dlls ).Any( x => IsOwnedByAnotherPackage( System.IO.Path.GetFileNameWithoutExtension( x ) ) );
+
+		// Projects keep their assemblies under /.bin, so look anywhere like Lookup does
+		static IEnumerable<string> AssemblyNames( BaseFileSystem assemblies ) =>
+			assemblies?.FindFile( "/", "*.dll", true ).Select( x => System.IO.Path.GetFileName( x ) ) ?? [];
 
 		public void AddContextTag( string tag )
 		{
@@ -216,6 +244,10 @@ internal static partial class PackageManager
 
 				if ( dllFs is null && !hasArchives )
 					throw new System.Exception( $"Couldn't get the code for '{Package.FullIdent}': {error}" );
+
+				// Backend dlls under a name another package owns would bind to its copy, so compile the archives against that instead
+				if ( dllFs is not null && hasArchives && CarriesAnOwnedAssembly( dllFs ) )
+					dllFs = null;
 			}
 			else if ( !HasCodeArchives() && HasManifestDlls() )
 			{
@@ -422,6 +454,11 @@ internal static partial class PackageManager
 						throw new System.Exception( "Couldn't load code archive - error opening" );
 					// Deserialize to a code archive
 					var archive = new CodeArchive( bytes );
+
+					// Another mounted package owns this assembly, so the rest compiles against that copy through Lookup
+					if ( IsOwnedByAnotherPackage( $"package.{archive.CompilerName}" ) )
+						continue;
+
 					// Create a compiler for it
 					var compiler = group.GetOrCreateCompiler( archive.CompilerName );
 					compiler.UpdateFromArchive( archive );
@@ -429,6 +466,9 @@ internal static partial class PackageManager
 					await Task.Yield();
 				}
 			}
+
+			if ( !group.Compilers.Any() )
+				return true;
 
 			// Compile that bad boy
 			using ( analytic.ScopeTimer( "Compile" ) )
