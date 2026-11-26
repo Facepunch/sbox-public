@@ -13,6 +13,9 @@ static class StringBuilderRedirect
 	// global::Sandbox.Internal.SafeStringWriter
 	private static readonly NameSyntax s_safeStringWriterName = SafeName( "SafeStringWriter" );
 
+	// global::Sandbox.Internal.SafeStream
+	private static readonly NameSyntax s_safeStreamName = SafeName( "SafeStream" );
+
 	private static NameSyntax SafeName( string name ) => SyntaxFactory.QualifiedName(
 		SyntaxFactory.QualifiedName(
 			SyntaxFactory.AliasQualifiedName(
@@ -24,13 +27,14 @@ static class StringBuilderRedirect
 	/// <summary>
 	/// Called from <see cref="Worker.VisitIdentifierName"/>. Redirects a bare <c>StringBuilder</c>
 	/// identifier that resolves to <c>System.Text.StringBuilder</c> to
-	/// <c>global::Sandbox.Internal.SafeStringBuilder</c>, and <c>System.IO.StringWriter</c>
-	/// to <c>global::Sandbox.Internal.SafeStringWriter</c>.
+	/// <c>global::Sandbox.Internal.SafeStringBuilder</c>, <c>System.IO.StringWriter</c>
+	/// to <c>global::Sandbox.Internal.SafeStringWriter</c>, and <c>System.IO.Stream</c> named
+	/// as a base class to <c>global::Sandbox.Internal.SafeStream</c>.
 	/// </summary>
 	internal static SyntaxNode VisitIdentifierName( IdentifierNameSyntax node, Worker worker )
 	{
 		// Fast syntactic pre-check before touching the semantic model.
-		if ( !IsRedirectedName( node.Identifier.ValueText ) )
+		if ( !IsRedirectedName( node.Identifier.ValueText, node ) )
 			return null;
 
 		if ( !worker.CorelibPolyfillsEnabled )
@@ -44,7 +48,7 @@ static class StringBuilderRedirect
 		if ( worker.Model?.GetSymbolInfo( node ).Symbol is not INamedTypeSymbol typeSymbol )
 			return null;
 
-		return SafeNameFor( typeSymbol )?.WithTriviaFrom( node );
+		return SafeNameFor( typeSymbol, node )?.WithTriviaFrom( node );
 	}
 
 	/// <summary>
@@ -55,7 +59,7 @@ static class StringBuilderRedirect
 	internal static SyntaxNode VisitQualifiedName( QualifiedNameSyntax node, Worker worker )
 	{
 		// Fast check: rightmost identifier must be a redirected name.
-		if ( !IsRedirectedName( node.Right.Identifier.ValueText ) )
+		if ( !IsRedirectedName( node.Right.Identifier.ValueText, node ) )
 			return null;
 
 		if ( !worker.CorelibPolyfillsEnabled )
@@ -64,16 +68,21 @@ static class StringBuilderRedirect
 		if ( worker.Model?.GetSymbolInfo( node ).Symbol is not INamedTypeSymbol typeSymbol )
 			return null;
 
-		return SafeNameFor( typeSymbol )?.WithTriviaFrom( node );
+		return SafeNameFor( typeSymbol, node )?.WithTriviaFrom( node );
 	}
 
-	private static bool IsRedirectedName( string name ) =>
-		name.Equals( "StringBuilder", StringComparison.Ordinal ) || name.Equals( "StringWriter", StringComparison.Ordinal );
+	// Stream only as a base class: fields, parameters and constraints keep the real one
+	private static bool IsBaseType( SyntaxNode node ) => node.Parent is BaseTypeSyntax;
 
-	private static NameSyntax SafeNameFor( INamedTypeSymbol type ) => (type.Name, type.ContainingNamespace?.ToDisplayString()) switch
+	private static bool IsRedirectedName( string name, SyntaxNode node ) =>
+		name.Equals( "StringBuilder", StringComparison.Ordinal ) || name.Equals( "StringWriter", StringComparison.Ordinal )
+		|| IsBaseType( node ); // any base name, an alias can name Stream
+
+	private static NameSyntax SafeNameFor( INamedTypeSymbol type, SyntaxNode node ) => (type.Name, type.ContainingNamespace?.ToDisplayString()) switch
 	{
-		( "StringBuilder", "System.Text" ) => s_safeStringBuilderName,
-		( "StringWriter", "System.IO" ) => s_safeStringWriterName,
+		("StringBuilder", "System.Text" ) => s_safeStringBuilderName,
+		("StringWriter", "System.IO" ) => s_safeStringWriterName,
+		("Stream", "System.IO" ) when IsBaseType( node ) => s_safeStreamName,
 		_ => null,
 	};
 }

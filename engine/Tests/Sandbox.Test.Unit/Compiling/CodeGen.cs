@@ -551,6 +551,39 @@ namespace CompilingTests
 		[DataTestMethod]
 		[DataRow( false )]
 		[DataRow( true )]
+		public void StreamBaseIsRedirectedForAddons( bool asSourceGenerator )
+		{
+			const string Source = """
+	using System.IO;
+
+	public abstract class Direct : Stream { }
+	public abstract class Qualified : System.IO.Stream, System.IDisposable { }
+	public abstract class Derived : MemoryStream { }
+
+	public class StreamConsumer<T> where T : Stream
+	{
+		public Stream Field;
+		public System.IO.Stream Run( Stream stream ) => (Stream)stream ?? Stream.Null;
+	}
+	""";
+
+			var compiler = BuildString(
+				Source,
+				assemblyName: "stream_test",
+				asSourceGenerator: asSourceGenerator,
+				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator );
+
+			var rewritten = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath ).GetText().ToString();
+
+			Assert.AreEqual( asSourceGenerator, rewritten.Contains( "Direct : Stream" ) );
+			Assert.AreEqual( !asSourceGenerator, rewritten.Contains( "Direct : global::Sandbox.Internal.SafeStream" ) );
+			Assert.AreEqual( !asSourceGenerator, rewritten.Contains( "Qualified : global::Sandbox.Internal.SafeStream, System.IDisposable" ) );
+			Assert.AreEqual( asSourceGenerator ? 0 : 2, rewritten.Split( "SafeStream" ).Length - 1, "Only a Stream base class should be rewritten" );
+		}
+
+		[DataTestMethod]
+		[DataRow( false )]
+		[DataRow( true )]
 		public void LinqPooledCopiesAreRedirectedForAddons( bool asSourceGenerator )
 		{
 			const string Source = """

@@ -61,13 +61,44 @@ public class FrameworkBufferEscapeTest
 	}
 
 	// A Stream the generator didn't rewrite to SafeStream has to override the abstract array overloads
-	[TestMethod]
-	public void RawStreamSubclass_Is_Rejected()
+	[DataTestMethod]
+	[DataRow( "public class P : System.IO.Stream { " + StreamMembers + " }", false )]
+	public void StreamSubclass_ThatIsNotRewritten_Is_Rejected( string source, bool runGenerator )
 	{
-		var result = Verify( "public class P : System.IO.Stream { " + StreamMembers + " }", runGenerator: false );
+		var result = Verify( source, runGenerator );
 
 		Assert.IsTrue( result.Denied.Any( x => x.Contains( "System.IO.Stream.Read( System.Byte[], System.Int32, System.Int32 ) as an override" ) ), $"Expected the Read override to be refused: {result}" );
 		Assert.IsTrue( result.Denied.Any( x => x.Contains( "System.IO.Stream.Write( System.Byte[], System.Int32, System.Int32 ) as an override" ) ), $"Expected the Write override to be refused: {result}" );
+	}
+
+	const string StreamBufferOverrides = """
+		public override int Read( System.Span<byte> buffer ) => base.Read( buffer );
+		public override void Write( System.ReadOnlySpan<byte> buffer ) => base.Write( buffer );
+		public override System.Threading.Tasks.Task<int> ReadAsync( byte[] buffer, int offset, int count, System.Threading.CancellationToken token ) => base.ReadAsync( buffer, offset, count, token );
+		public override System.Threading.Tasks.ValueTask<int> ReadAsync( System.Memory<byte> buffer, System.Threading.CancellationToken token = default ) => base.ReadAsync( buffer, token );
+		public override System.Threading.Tasks.Task WriteAsync( byte[] buffer, int offset, int count, System.Threading.CancellationToken token ) => base.WriteAsync( buffer, offset, count, token );
+		public override System.Threading.Tasks.ValueTask WriteAsync( System.ReadOnlyMemory<byte> buffer, System.Threading.CancellationToken token = default ) => base.WriteAsync( buffer, token );
+		public override void CopyTo( System.IO.Stream destination, int bufferSize ) => base.CopyTo( destination, bufferSize );
+		public override System.Threading.Tasks.Task CopyToAsync( System.IO.Stream destination, int bufferSize, System.Threading.CancellationToken token ) => base.CopyToAsync( destination, bufferSize, token );
+		public override int ReadByte() => base.ReadByte();
+		public override void WriteByte( byte value ) => base.WriteByte( value );
+		protected override void Dispose( bool disposing ) => base.Dispose( disposing );
+		""";
+
+	// The generator sends a Stream base to SafeStream, whose slots only ever get arrays from the game pool
+	[DataTestMethod]
+	[DataRow( "public class P : System.IO.Stream { " + StreamMembers + " }" )]
+	[DataRow( "using System.IO; public class P : Stream, System.IDisposable { " + StreamMembers + " }" )]
+	[DataRow( "using Aliased = System.IO.Stream; public class P : Aliased { " + StreamMembers + " }" )]
+	[DataRow( "public class P : global::System.IO.Stream { " + StreamMembers + " }" )]
+	[DataRow( "public class P : System.IO.Stream { " + StreamMembers + StreamBufferOverrides + " }" )]
+	[DataRow( "public abstract class A : System.IO.Stream { } public class P : A { " + StreamMembers + StreamBufferOverrides + " }" )]
+	[DataRow( "public class P : System.IO.Stream { " + StreamMembers + " public static void M( System.IO.Stream s ) { var p = new P(); p.CopyTo( s ); s.CopyTo( p ); System.IO.Stream back = p; back.Write( new byte[1], 0, 1 ); } }" )]
+	public void StreamSubclass_Is_Allowed( string source )
+	{
+		var result = Verify( source );
+
+		Assert.AreEqual( 0, result.Denied.Count, $"A rewritten Stream subclass must pass: {result}" );
 	}
 
 	// Overrides every listed overload, so an entry that stopped naming a real virtual method fails here
