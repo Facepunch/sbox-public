@@ -14,7 +14,7 @@ public sealed partial class SnapGrid
 	[ConVar( "sandbox.snapgrid.nofade", ConVarFlags.Cheat )]
 	private static bool NoFade { get; set; } = false;
 
-	public SnapGrid( float cellSize = 4f, float maskRadius = 64f, float gridSize = 48f )
+	public SnapGrid( float cellSize = 8f, float maskRadius = 64f, float gridSize = 48f )
 	{
 		CellSize = cellSize;
 		MaskRadius = maskRadius;
@@ -206,6 +206,7 @@ public sealed partial class SnapGrid
 		if ( meshSurface && !planarSurface && !roundSurface ) SelectConnectedSurface( aimWorldPos );
 
 		var halfExtents = _cachedHalfExtents;
+		if ( meshSurface ) halfExtents -= new Vector2( 0.05f, 0.05f );
 
 		// Scale down cell size so at least one cell fits within the object's face.
 		var cellSize = CellSize;
@@ -220,8 +221,8 @@ public sealed partial class SnapGrid
 		var spacing = new Vector2( cellSize, cellSize );
 		if ( !isWorld && !roundSurface )
 		{
-			spacing.x = halfExtents.x * 2f / Math.Max( 1, (int)MathF.Round( halfExtents.x * 2f / cellSize ) );
-			spacing.y = halfExtents.y * 2f / Math.Max( 1, (int)MathF.Round( halfExtents.y * 2f / cellSize ) );
+			spacing.x = halfExtents.x * 2f / (2 * Math.Max( 1, (int)MathF.Round( halfExtents.x / cellSize ) ));
+			spacing.y = halfExtents.y * 2f / (2 * Math.Max( 1, (int)MathF.Round( halfExtents.y / cellSize ) ));
 		}
 		// Compute the nearest snap line
 		var (_, _, snapPos) = ComputeSnap( gridOrigin, _cachedRight, _cachedUp, cellSize, aimWorldPos );
@@ -251,6 +252,15 @@ public sealed partial class SnapGrid
 			gridOrigin += planeOffset;
 		}
 		var boundsOrigin = isWorld ? _worldPatchCenter : _cachedOrigin;
+		if ( !isWorld )
+		{
+			// Center marker
+			var overlay = Game.ActiveScene.DebugOverlay;
+			var armX = MathF.Min( halfExtents.x, MaskRadius * 0.3f );
+			var armY = MathF.Min( halfExtents.y, MaskRadius * 0.3f );
+			overlay.Line( boundsOrigin - _cachedRight * armX, boundsOrigin + _cachedRight * armX, Color.White.WithAlpha( 0.35f ), overlay: true );
+			overlay.Line( boundsOrigin - _cachedUp * armY, boundsOrigin + _cachedUp * armY, Color.White.WithAlpha( 0.35f ), overlay: true );
+		}
 		if ( meshSurface ) _sceneObj.WriteSurface( _surfaceVertices );
 		else _sceneObj.Write( boundsOrigin, _cachedRight, _cachedUp, halfExtents );
 		_sceneObj.Attributes.Set( "MeshSurface", meshSurface ? 1f : 0f );
