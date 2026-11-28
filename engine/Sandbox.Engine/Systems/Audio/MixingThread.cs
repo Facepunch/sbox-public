@@ -16,26 +16,21 @@ static class MixingThread
 	static readonly ProfileScope _mixVoices = new( "Audio.Mix" );
 	static readonly ProfileScope _finishVoices = new( "Audio.FinishVoices" );
 
-	// Set to 1 by main after publishing; atomically read-and-cleared by mix thread.
-	// int (not volatile) — all accesses go through Interlocked which provides full memory barriers.
-	static int _freshSnapFlag;
-
 	// PackageLoader acquires this during hotload to pause mixing.
 	static readonly Lock _lockObject = new Lock();
 	internal static Lock LockObject => _lockObject;
 
 	// Triple-buffer rotation: main writes → ready hand-off → mix reads.
-	// Each slot is always owned by exactly one of: _writableSnap, _readySnap, _activeMixSnap.
-	static readonly VoiceFrameSnapshot _snap0 = new();
-	static readonly VoiceFrameSnapshot _snap1 = new();
-	static readonly VoiceFrameSnapshot _snap2 = new();
+	// The ready slot and its publication bit move together in one exchange.
+	const int FreshSnapshot = 1 << 2;
+	static readonly VoiceFrameSnapshot[] _snapshots = [new(), new(), new()];
 
-	static VoiceFrameSnapshot _writableSnap = _snap2;
-	static VoiceFrameSnapshot _readySnap = _snap1;
-	static VoiceFrameSnapshot _activeMixSnap = _snap0;
+	static int _writableSlot = 2;
+	static int _readySlot = 1;
+	static int _activeMixSlot;
 
 	// _completedSnapshot: decoupled from the rotation so writebacks survive when mix outruns main.
-	static VoiceFrameSnapshot _completedSnapshot = _snap0;
+	static VoiceFrameSnapshot _completedSnapshot = _snapshots[0];
 
 	// Disposals are staged on the main thread then flushed after the new snapshot is published,
 	// ensuring the mix thread never encounters a disposed object mid-mix.
@@ -66,13 +61,10 @@ static class MixingThread
 
 		lock ( _lockObject )
 		{
-			_snap0.Reset();
-			_snap1.Reset();
-			_snap2.Reset();
-			_writableSnap = _snap2;
-			_readySnap = _snap1;
-			_activeMixSnap = _snap0;
-			_freshSnapFlag = 0;
+			foreach ( var snapshot in _snapshots ) snapshot.Reset();
+			_writableSlot = 2;
+			_readySlot = 1;
+			_activeMixSlot = 0;
 
 			while ( _samplerDisposalQueue.TryDequeue( out var s ) ) s.Dispose();
 			while ( _acousticModelDisposalQueue.TryDequeue( out var s ) ) s.Dispose();
@@ -142,9 +134,8 @@ static class MixingThread
 	internal static void UpdateGlobals()
 	{
 		ApplyWritebacks();
-		BuildSnapshot( _writableSnap );
-		_writableSnap = Interlocked.Exchange( ref _readySnap, _writableSnap );
-		Interlocked.Exchange( ref _freshSnapFlag, 1 );
+		BuildSnapshot( _snapshots[_writableSlot] );
+		_writableSlot = Interlocked.Exchange( ref _readySlot, _writableSlot | FreshSnapshot ) & ~FreshSnapshot;
 
 		FlushPendingDisposals();
 	}
@@ -226,13 +217,10 @@ static class MixingThread
 			lock ( _lockObject )
 			{
 				// Reuse the current snapshot until main publishes a new one.
-				if ( Interlocked.Exchange( ref _freshSnapFlag, 0 ) != 0 )
-				{
-					_activeMixSnap.ResetForPool();
-					_activeMixSnap = Interlocked.Exchange( ref _readySnap, _activeMixSnap );
-				}
+				if ( (Volatile.Read( ref _readySlot ) & FreshSnapshot) != 0 )
+					_activeMixSlot = Interlocked.Exchange( ref _readySlot, _activeMixSlot ) & ~FreshSnapshot;
 
-				Mix( _activeMixSnap );
+				Mix( _snapshots[_activeMixSlot] );
 			}
 		}
 		catch ( Exception e )
