@@ -255,6 +255,7 @@ public sealed partial class FourWheelVehicle
 		public readonly int[] Wheel = new int[WheelCount];
 		public readonly int[] Steer = new int[WheelCount];
 		public readonly int[] Spin = new int[WheelCount];
+		[SkipHotload] private Vector3[] _axles;
 		public int SteeringWheel;
 		public int GasPedal, BrakePedal, ClutchPedal;
 
@@ -308,7 +309,20 @@ public sealed partial class FourWheelVehicle
 		/// </summary>
 		public Vector3 Axle( int wheel )
 		{
-			var rotation = Rest[Spin[wheel]].Rotation;
+			// A hotloaded rig keeps its bind pose and can rebuild this derived data on demand.
+			if ( _axles is null )
+			{
+				var axles = new Vector3[WheelCount];
+				for ( int i = 0; i < axles.Length; i++ )
+					axles[i] = FindAxle( Rest[Spin[i]].Rotation );
+				_axles = axles;
+			}
+
+			return _axles[wheel];
+		}
+
+		private static Vector3 FindAxle( Rotation rotation )
+		{
 			var axle = new[] { rotation.Forward, rotation.Left, rotation.Up }.MaxBy( a => MathF.Abs( a.y ) );
 			return axle.y < 0 ? -axle : axle;
 		}
