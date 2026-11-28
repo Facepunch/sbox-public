@@ -34,13 +34,23 @@ public sealed class FireDamage : Component
 
 	void InflictDamage()
 	{
-		var damageInfo = new DamageInfo();
-		damageInfo.Position = WorldPosition;
-		damageInfo.Origin = WorldPosition;
-		damageInfo.Tags.Add( "fire" );
-		damageInfo.Tags.Add( "burn" );
-		damageInfo.Damage = DamagePerSecond * _damageInterval;
+		DamageInfo damageInfo = null;
+		GameObject.Root.RunEvent<IDamageable>( target =>
+		{
+			if ( damageInfo is null )
+			{
+				var position = WorldPosition;
+				damageInfo = new DamageInfo
+				{
+					Position = position,
+					Origin = position,
+					Damage = DamagePerSecond * _damageInterval
+				};
+				damageInfo.Tags.Add( "fire" );
+				damageInfo.Tags.Add( "burn" );
+			}
 
-		GameObject.Root.RunEvent<IDamageable>( x => x.OnDamage( damageInfo ) );
+			target.OnDamage( damageInfo );
+		} );
 	}
 }
