@@ -32,10 +32,17 @@ public partial class Package
 	internal void RememberForOffline()
 	{
 		using var cpu = CpuRememberForOffline.Start();
-		if ( this is not RemotePackage { Dto: { } dto } )
-			return;
+		if ( this is RemotePackage { Dto: { } dto } )
+			ServiceCache.WriteDisk( OfflineCacheKey( FullIdent ), dto );
+	}
 
-		ServiceCache.WriteDisk( OfflineCacheKey( FullIdent ), dto );
+	internal Task RememberForOfflineAsync()
+	{
+		using var cpu = CpuRememberForOffline.Start();
+		if ( this is not RemotePackage { Dto: { } dto } )
+			return Task.CompletedTask;
+
+		return ServiceCache.WriteDiskAsync( OfflineCacheKey( FullIdent ), dto );
 	}
 
 	static string OfflineCacheKey( string packageIdent ) => $"package.{packageIdent}";
