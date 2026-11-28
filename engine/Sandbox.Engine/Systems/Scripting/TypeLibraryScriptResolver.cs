@@ -100,13 +100,9 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 			return exact;
 		}
 
-		// Aliases belong to mutable descriptions, not immutable CLR names. Read them live so metadata
-		// refreshes and changes to an alias array cannot leave stale names in the index.
-		var registered = catalog.Where( type => incomingAssemblyNames.Count == 0
-			|| !incomingAssemblyNames.Contains( type.TargetType.Assembly.GetName().Name ) );
-		if ( registered.FirstOrDefault( type => type.IsNamed( name ) ) is { } alias )
+		if ( names.FindCatalogName( name ) is { } alias )
 		{
-			return alias.TargetType;
+			return alias;
 		}
 
 		// Match the addon compiler's redirect only while the safe wrapper is registered.
@@ -122,8 +118,7 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 		for ( var separator = name.LastIndexOf( '.' ); separator > 0; separator = name.LastIndexOf( '.', separator - 1 ) )
 		{
 			var outerName = name[..separator];
-			var owner = names.Find( outerName )
-				?? registered.FirstOrDefault( type => type.IsNamed( outerName ) )?.TargetType;
+			var owner = names.Find( outerName ) ?? names.FindCatalogName( outerName );
 			if ( owner is null )
 			{
 				continue;

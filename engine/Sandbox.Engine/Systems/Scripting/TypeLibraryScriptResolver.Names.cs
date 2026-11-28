@@ -17,10 +17,10 @@ internal sealed partial class TypeLibraryScriptResolver
 			return typeNames;
 		}
 
-		var types = incomingTypes.Concat( catalog
-			.Where( type => incomingAssemblyNames.Count == 0 || !incomingAssemblyNames.Contains( type.TargetType.Assembly.GetName().Name ) )
-			.Select( type => type.TargetType ) ).ToArray();
-		var replacement = new TypeNameIndex( types );
+		var registered = incomingAssemblyNames.Count == 0 ? catalog : catalog
+			.Where( type => !incomingAssemblyNames.Contains( type.TargetType.Assembly.GetName().Name ) ).ToArray();
+		var types = incomingTypes.Concat( registered.Select( type => type.TargetType ) ).ToArray();
+		var replacement = new TypeNameIndex( types, registered );
 		indexedCatalog = catalog;
 		typeNames = replacement;
 		return replacement;
@@ -34,8 +34,10 @@ internal sealed partial class TypeLibraryScriptResolver
 	{
 		private readonly Dictionary<string, Type> names;
 		private readonly Dictionary<(Type Owner, string Name), Type> nested;
+		private readonly Dictionary<string, (Type Type, int Order)> catalogNames;
+		private readonly List<(TypeDescription Description, int Order)> catalogAliases = new();
 
-		internal TypeNameIndex( Type[] types )
+		internal TypeNameIndex( Type[] types, IReadOnlyList<TypeDescription> registered )
 		{
 			int qualifiedAliases = 0;
 			int publicNested = 0;
@@ -72,9 +74,38 @@ internal sealed partial class TypeLibraryScriptResolver
 			{
 				names.TryAdd( type.Name, type );
 			}
+
+			catalogNames = new( registered.Count * 2, StringComparer.OrdinalIgnoreCase );
+			var order = 0;
+			foreach ( var description in registered )
+			{
+				var entry = (description.TargetType, order);
+				catalogNames.TryAdd( description.FullName, entry );
+				catalogNames.TryAdd( description.Name, entry );
+				catalogNames.TryAdd( description.ClassName, entry );
+				if ( description.Aliases.Length > 0 )
+					catalogAliases.Add( (description, order) );
+				order++;
+			}
 		}
 
 		internal Type Find( string name ) => names.GetValueOrDefault( name );
 		internal Type FindNested( Type owner, string name ) => nested.GetValueOrDefault( (owner, name) );
+
+		internal Type FindCatalogName( string name )
+		{
+			var match = catalogNames.GetValueOrDefault( name );
+			// Alias values can be edited in place. Read them live in the original catalog order.
+			foreach ( var (description, order) in catalogAliases )
+			{
+				if ( match.Type is not null && order >= match.Order ) break;
+				foreach ( var alias in description.Aliases )
+				{
+					if ( string.Equals( name, alias, StringComparison.OrdinalIgnoreCase ) )
+						return description.TargetType;
+				}
+			}
+			return match.Type;
+		}
 	}
 }
