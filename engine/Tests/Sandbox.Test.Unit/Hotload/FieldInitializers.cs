@@ -1132,4 +1132,69 @@ public class FieldInitializerTest : HotloadFixtureTestBase
 			""",
 			warningsAsErrors: true );
 	}
+
+	[TestMethod]
+	public async Task InitializerCallsReturnTypeOverload()
+	{
+		await HotloadFixtureAsync(
+			"""
+			public class First { }
+			public class Second { }
+
+			public class Source
+			{
+				public static implicit operator First( Source source ) => new First();
+				public static implicit operator Second( Source source ) => new Second();
+			}
+
+			public class InitializerCallsReturnTypeOverload : IHotloadTestFixture
+			{
+				public static string NameOf( First value ) => value.GetType().Name;
+				public static string NameOf( Second value ) => value.GetType().Name;
+
+			+	public string AddedFirst = NameOf( (First)new Source() );
+			+	public string AddedSecond = NameOf( (Second)new Source() );
+			+
+			+	void IHotloadTestFixture.Test()
+			+	{
+			+		Assert.AreEqual( "First", AddedFirst );
+			+		Assert.AreEqual( "Second", AddedSecond );
+			+	}
+			}
+			""" );
+	}
+
+	[TestMethod]
+	public async Task InitializerLocalsKeepTheirSlots()
+	{
+		await HotloadFixtureAsync(
+			"""
+			public class First { }
+			public class Second { }
+
+			public class InitializerLocalsKeepTheirSlots : IHotloadTestFixture
+			{
+				public static First Source = new First();
+
+				public static bool Make( out Second a, out Second b )
+				{
+					a = new Second();
+					b = new Second();
+					return true;
+				}
+
+				public static string NameOf( bool matched, bool made, First first, Second second )
+				{
+					return $"{first.GetType().Name} {second.GetType().Name}";
+				}
+
+			+	public string Added = NameOf( Source is var first, Make( out var second, out _ ), first, second );
+			+
+			+	void IHotloadTestFixture.Test()
+			+	{
+			+		Assert.AreEqual( "First Second", Added );
+			+	}
+			}
+			""" );
+	}
 }
