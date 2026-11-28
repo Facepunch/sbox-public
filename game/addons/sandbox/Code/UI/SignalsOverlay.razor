@@ -299,6 +299,8 @@
 		var viewport = camera.IsValid() ? camera.ScreenRect.Size : Vector2.Zero;
 		var scale = Panel.ScaleFromScreen;
 		var panelViewport = viewport * scale;
+		var connectorViewport = Vector2.Max( viewport, Screen.Size ) * scale;
+		var connectorOutset = MaxConnectorAmplitude + ConnectorDotPaintOutset + 3f * scale;
 		if ( _sinceGeometryRefresh > 0.2f ) RefreshGeometry();
 
 		foreach ( var connector in Connectors )
@@ -309,6 +311,13 @@
 			var start = camera.PointToScreenPixels( GetWorldCenter( connector.Source ), out var startBehind );
 			var end = camera.PointToScreenPixels( GetWorldCenter( connector.Target ), out var endBehind );
 			if ( startBehind || endBehind ) continue;
+
+			// Endpoint clipping can only shorten the line. Include the wave and its painted glow.
+			if ( MathF.Max( start.x, end.x ) * scale < -connectorOutset
+				|| MathF.Max( start.y, end.y ) * scale < -connectorOutset
+				|| MathF.Min( start.x, end.x ) * scale > connectorViewport.x + connectorOutset
+				|| MathF.Min( start.y, end.y ) * scale > connectorViewport.y + connectorOutset )
+				continue;
 
 			var startCenter = start;
 			var endCenter = end;
@@ -574,6 +583,9 @@
 	// The line endpoints already sit on the bounds edges; just breathe a little off them.
 	private const float ConnectorGap = 10f;
 	private const float ConnectorAnimationDuration = 4f;
+	private const float MaxConnectorAmplitude = 34f;
+	// Half the dot width plus the maximum 8px blur's painted extent, at the pulse's peak scale.
+	private const float ConnectorDotPaintOutset = (2.5f + 8f * 1.5f) * 1.16f;
 
 	private static int ConnectorDotCount( Connector connector )
 	{
@@ -589,7 +601,7 @@
 		return ConnectorPoint( connector, t );
 	}
 
-	private static float ConnectorAmplitude( Connector connector ) => MathF.Min( 34f, connector.Layout.Length * 0.09f );
+	private static float ConnectorAmplitude( Connector connector ) => MathF.Min( MaxConnectorAmplitude, connector.Layout.Length * 0.09f );
 	private static int ConnectorWaveCount( Connector connector ) => ((int)(connector.Layout.Length / 180f)).Clamp( 1, 3 );
 
 	private static Vector2 ConnectorPoint( Connector connector, float t )
