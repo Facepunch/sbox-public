@@ -522,16 +522,16 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 
 	public void CreateExplosion()
 	{
-		if ( Model?.Data.Explosive == false )
+		if ( Model?.Data is not { Explosive: true } data )
 			return;
 
-		var radius = Model.Data.ExplosionRadius;
+		var radius = data.ExplosionRadius;
 		if ( radius <= 0 ) radius = 256;
 
-		var damage = Model.Data.ExplosionDamage;
+		var damage = data.ExplosionDamage;
 		if ( damage <= 0 ) damage = 80;
 
-		var force = Model.Data.ExplosionForce;
+		var force = data.ExplosionForce;
 		if ( force <= 0 ) force = 1;
 
 		CreateScorchDecal();
