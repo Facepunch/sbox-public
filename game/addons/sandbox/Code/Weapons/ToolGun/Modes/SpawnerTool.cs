@@ -23,6 +23,7 @@ public sealed class SpawnerTool : ToolMode
 	/// The local spawner, built from <see cref="SpawnerData"/>.
 	/// </summary>
 	public ISpawner Spawner { get; private set; }
+	private string _appliedSpawnerData;
 
 	private Material _previewMaterial;
 	private Material _previewMaterialInvalid;
@@ -78,7 +79,8 @@ public sealed class SpawnerTool : ToolMode
 	public void SetSpawner( ISpawner payload )
 	{
 		Spawner = payload;
-		SpawnerData = SerializeSpawner( payload );
+		_appliedSpawnerData = SerializeSpawner( payload );
+		SpawnerData = _appliedSpawnerData;
 	}
 
 	/// <summary>
@@ -98,7 +100,13 @@ public sealed class SpawnerTool : ToolMode
 	/// </summary>
 	private void OnPayloadDataChanged()
 	{
-		Spawner = DeserializeSpawner( SpawnerData );
+		var data = SpawnerData;
+		// The host already has the payload it assigned. Received values still need a local spawner.
+		if ( data is null || data != _appliedSpawnerData )
+		{
+			Spawner = DeserializeSpawner( data );
+			_appliedSpawnerData = data;
+		}
 
 		if ( Player?.IsLocalPlayer == true && Spawner is not PropSpawner { FullIdent: not null } )
 			CloudLoadTracker.Track( Spawner?.Loading );
