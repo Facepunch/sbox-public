@@ -604,8 +604,6 @@ public partial class Physgun : Local.IPlayerEvents
 
 		var go = _state.GameObject;
 		go.Root.RunEvent<IPhysgunEvent>( x => x.OnPhysgunPickup() );
-		foreach ( var npc in go.Root.GetComponentsInChildren<Sandbox.Npcs.BaseNpc>() )
-			npc.StartCarry( GameObject );
 
 		if ( _state.IsValid() ) Unfreeze( _state.Body );
 	}
@@ -700,7 +698,13 @@ public partial class Physgun : Local.IPlayerEvents
 		// If we just launched, don't add a joint until state has let go.
 		if ( _launched ) return;
 
-		_held = _state.GameObject;
+		if ( _held != _state.GameObject )
+		{
+			_held = _state.GameObject;
+			foreach ( var npc in _held.Root.GetComponentsInChildren<Sandbox.Npcs.BaseNpc>() )
+				npc.StartCarry( GameObject );
+		}
+
 		DamageBlame.Blame( _held, Owner );
 		_hold.Hold( _state.Body, _state.EndPoint );
 		_hold.Move( GetHoldTarget() );
