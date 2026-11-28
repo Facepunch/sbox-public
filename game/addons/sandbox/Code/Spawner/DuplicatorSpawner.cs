@@ -122,7 +122,8 @@ public sealed class DuplicatorSpawner : ISpawner
 			name = entry.GetMeta<string>( "name" );
 		}
 
-		Dupe = Sandbox.Json.Deserialize<DuplicationData>( json );
+		var storedDupe = await GameTask.RunInThreadAsync( () => Sandbox.Json.Deserialize<StoredDuplication>( json ) );
+		Dupe = storedDupe?.Resolve();
 		Json = json;
 		DisplayName = LocalizedText.Literal( name ) ?? "#spawner.duplication";
 
@@ -149,6 +150,21 @@ public sealed class DuplicatorSpawner : ISpawner
 		var dupe = Sandbox.Json.Deserialize<DuplicationData>( payload.Json );
 		return new DuplicatorSpawner( dupe, payload.Json, icon: payload.Icon );
 	}
+
+	// Keep model references as data until the load resumes on the main thread.
+	private sealed record StoredDuplication( JsonArray Objects, BBox Bounds, List<StoredPreviewModel> PreviewModels, List<string> Packages )
+	{
+		public DuplicationData Resolve() => new()
+		{
+			Objects = Objects,
+			Bounds = Bounds,
+			PreviewModels = PreviewModels?.ConvertAll( static preview =>
+				new DuplicationData.PreviewModel( Sandbox.Json.FromNode<Model>( preview.Model ), preview.Transform, preview.Bones, preview.Bounds, preview.Builder ) ),
+			Packages = Packages
+		};
+	}
+
+	private record struct StoredPreviewModel( JsonNode Model, Transform Transform, Transform[] Bones, BBox Bounds, BuilderRecipe Builder = null );
 
 	private record DupeInfo( string Icon, string Json );
 
