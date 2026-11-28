@@ -83,7 +83,7 @@ public partial class GameObject
 		using ( CpuCloneProperties.Start() )
 		{
 			clone.PostClone( context );
-			clone.Scene.CopyInstanceLinks( this, context.OriginalIdToCloneId );
+			clone.Scene.CopyInstanceLinks( this, context );
 		}
 
 		// Legacy support for restoring prefab vars

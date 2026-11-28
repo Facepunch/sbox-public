@@ -298,9 +298,10 @@ public partial class Scene
 	}
 
 	/// <summary>Keeps duplicates linked, with independent definitions when copying across scenes.</summary>
-	internal void CopyInstanceLinks( GameObject original, IReadOnlyDictionary<Guid, Guid> clonedIds )
+	internal void CopyInstanceLinks( GameObject original, CloneContext context )
 	{
 		if ( !IsEditor || !original.Scene.IsEditor || original.Scene.InstanceState.Instances.IsEmpty ) return;
+		var clonedIds = context.OriginalIdToCloneId;
 		var source = original.Scene.ExportInstanceState( clonedIds.Keys );
 		if ( source.Instances.IsEmpty ) return;
 		if ( original.Scene != this )
