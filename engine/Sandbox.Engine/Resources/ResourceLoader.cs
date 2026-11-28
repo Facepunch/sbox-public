@@ -157,19 +157,27 @@ internal static class ResourceLoader
 	/// Scripts publish together and execute in path order before other source assets; ordinary resource loads only read their source.
 	/// </summary>
 	private static void LoadUncompiledResources( BaseFileSystem fileSystem, IEnumerable<string> files,
-		IReadOnlyDictionary<string, AssetTypeAttribute> types, CancellationToken cancellationToken = default,
+		Dictionary<string, AssetTypeAttribute> types, CancellationToken cancellationToken = default,
 		Func<string, bool> includeExtension = null, bool reloadExisting = false )
 	{
-		var scripts = new Dictionary<string, string>( StringComparer.Ordinal );
-		var remaining = new List<(AssetTypeAttribute Type, string Path)>();
-		foreach ( var path in files.OrderBy( path => path.EndsWith( ".csx", StringComparison.OrdinalIgnoreCase ) ? 0 : 1 )
-			.ThenBy( path => path, StringComparer.OrdinalIgnoreCase ) )
+		var sourceFiles = new List<(AssetTypeAttribute Type, string Path)>();
+		var extensions = types.GetAlternateLookup<ReadOnlySpan<char>>();
+		foreach ( var path in files )
 		{
 			cancellationToken.ThrowIfCancellationRequested();
-			var extension = System.IO.Path.GetExtension( path );
-			if ( !types.TryGetValue( extension, out var type ) || !type.IsUncompiled )
+			var extension = System.IO.Path.GetExtension( path.AsSpan() );
+			if ( !extensions.TryGetValue( extension, out var type ) || !type.IsUncompiled )
 				continue;
-			if ( includeExtension is not null && !includeExtension( extension ) )
+			sourceFiles.Add( (type, path) );
+		}
+
+		var scripts = new Dictionary<string, string>( StringComparer.Ordinal );
+		var remaining = new List<(AssetTypeAttribute Type, string Path)>();
+		foreach ( var (type, path) in sourceFiles.OrderBy( file => file.Path.EndsWith( ".csx", StringComparison.OrdinalIgnoreCase ) ? 0 : 1 )
+			.ThenBy( file => file.Path, StringComparer.OrdinalIgnoreCase ) )
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			if ( includeExtension is not null && !includeExtension( System.IO.Path.GetExtension( path ) ) )
 				continue;
 
 			if ( type.TargetType == typeof( ScriptResource ) )
