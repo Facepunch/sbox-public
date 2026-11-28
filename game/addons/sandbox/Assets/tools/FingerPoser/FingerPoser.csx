@@ -6,11 +6,12 @@ using Sandbox.UI;
 [Title( "#tool.fingerposer.name" ), Icon( "🖐️" ), ClassName( "fingerposer" ), Group( "#tool.group.posing" )]
 public sealed class FingerPoser : ToolMode, ICustomSettingsSheet
 {
-	static readonly string[] FingerNames = new string[] { "thumb", "index", "middle", "ring", "pinky" };
-	static readonly Vector4 Curl = new Vector4( 58, 76, 45, 0 );
-	static readonly Vector4 TuckedThumb = new Vector4( 32, 30, 20, 8 );
-	static readonly Vector4[] Horns = new[] { TuckedThumb, Vector4.Zero.WithW( -8 ), Curl, Curl, Vector4.Zero.WithW( 12 ) };
-	static readonly Vector4[] FourFingerHorns = new[] { TuckedThumb, Horns[1], Curl, Horns[4], Vector4.Zero };
+	// These values come from the current script and have no runtime state to migrate.
+	[SkipHotload] static readonly string[] FingerNames = new string[] { "thumb", "index", "middle", "ring", "pinky" };
+	[SkipHotload] static readonly Vector4 Curl = new Vector4( 58, 76, 45, 0 );
+	[SkipHotload] static readonly Vector4 TuckedThumb = new Vector4( 32, 30, 20, 8 );
+	[SkipHotload] static readonly Vector4[] Horns = new[] { TuckedThumb, Vector4.Zero.WithW( -8 ), Curl, Curl, Vector4.Zero.WithW( 12 ) };
+	[SkipHotload] static readonly Vector4[] FourFingerHorns = new[] { TuckedThumb, Horns[1], Curl, Horns[4], Vector4.Zero };
 
 	// XYZ bend the three joints. W spreads the finger sideways at the knukle.
 	Vector4[] _pose = new Vector4[5];
