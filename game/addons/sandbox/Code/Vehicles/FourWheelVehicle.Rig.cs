@@ -152,7 +152,11 @@ public sealed partial class FourWheelVehicle
 		_visualTravelReady = HasSuspensionState;
 
 		if ( rig.SteeringWheel >= 0 )
-			rig.Move( rig.SteeringWheel, Vector3.Zero, Rotation.FromAxis( SteeringWheelAxis, -_steerPose * SteeringWheelAngle ) );
+		{
+			var axis = SteeringWheelAxis.Normal;
+			if ( axis.LengthSquared > 0f )
+				rig.Move( rig.SteeringWheel, Vector3.Zero, Rotation.FromAxis( axis, -_steerPose * SteeringWheelAngle ) );
+		}
 
 		UpdatePedals();
 		PushPedal( rig, rig.GasPedal, _gasPedal );
