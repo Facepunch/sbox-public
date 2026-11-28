@@ -49,7 +49,8 @@ public sealed class BuilderAlignment
 	{
 		var aim = plane.ToWorld( raw );
 		Collect( scene, aim );
-		FindLines( camera, plane, raw, aim );
+		var projection = new ScreenProjection( camera );
+		var aimScreen = FindLines( projection, plane, raw, aim );
 
 		_lastLines.Clear();
 		if ( _lines.Count == 0 ) return snapped;
@@ -62,7 +63,7 @@ public sealed class BuilderAlignment
 			if ( MathF.Abs( Cross( first.Direction, line.Direction ) ) <= ParallelSine ) continue;
 
 			var crossing = Intersect( first, line );
-			if ( ScreenDistance( camera, aim, plane.ToWorld( crossing ) ) >= PointRelease ) continue;
+			if ( !projection.TryProject( plane.ToWorld( crossing ), out var crossingScreen ) || aimScreen.Distance( crossingScreen ) >= PointRelease ) continue;
 
 			second = line;
 			result = crossing;
@@ -79,7 +80,8 @@ public sealed class BuilderAlignment
 		height = 0;
 		Collect( scene, center );
 
-		var crosshair = camera.ScreenRect.Size * 0.5f;
+		var projection = new ScreenProjection( camera );
+		var crosshair = projection.Size * 0.5f;
 		Source? best = null;
 		Source? kept = null;
 		var bestPixels = HeightAcquire;
@@ -88,7 +90,7 @@ public sealed class BuilderAlignment
 		{
 			var candidate = Vector3.Dot( source.Position - center, normal );
 			if ( MathF.Abs( candidate ) < BuilderShapeKey.MinSize || MathF.Abs( candidate ) > BuilderShapeKey.MaxSize ) continue;
-			if ( !TryScreen( camera, source.Position, out var screen ) ) continue;
+			if ( !projection.TryProject( source.Position, out var screen ) ) continue;
 
 			var pixels = screen.Distance( crosshair );
 			if ( source.Id == _lastHeight && pixels < HeightRelease ) kept = source;
@@ -137,7 +139,8 @@ public sealed class BuilderAlignment
 	{
 		var aim = plane.ToWorld( raw );
 		Collect( scene, aim );
-		FindLines( camera, plane, raw, aim );
+		var projection = new ScreenProjection( camera );
+		var aimScreen = FindLines( projection, plane, raw, aim );
 
 		_lastLines.Clear();
 		foreach ( var line in _lines )
@@ -149,7 +152,7 @@ public sealed class BuilderAlignment
 			if ( distance <= MinRayDistance ) continue;
 
 			var crossing = origin + direction * distance;
-			if ( ScreenDistance( camera, aim, plane.ToWorld( crossing ) ) >= PointRelease ) continue;
+			if ( !projection.TryProject( plane.ToWorld( crossing ), out var crossingScreen ) || aimScreen.Distance( crossingScreen ) >= PointRelease ) continue;
 
 			AddGuides( plane, line, crossing );
 			return crossing;
@@ -160,14 +163,14 @@ public sealed class BuilderAlignment
 
 	static Vector3 Axis( Rotation rotation, int axis ) => axis == 0 ? rotation.Forward : axis == 1 ? rotation.Right : rotation.Up;
 
-	void FindLines( CameraComponent camera, in BuilderPlane plane, Vector2 raw, Vector3 aim )
+	Vector2 FindLines( in ScreenProjection projection, in BuilderPlane plane, Vector2 raw, Vector3 aim )
 	{
 		_lines.Clear();
-		if ( !TryScreen( camera, aim, out var aimScreen ) ) return;
+		if ( !projection.TryProject( aim, out var aimScreen ) ) return default;
 
 		foreach ( var source in _sources )
 		{
-			if ( !TryScreen( camera, source.Position, out _ ) ) continue;
+			if ( !projection.TryProject( source.Position, out _ ) ) continue;
 
 			var origin = plane.ToPlane( source.Position );
 			for ( int axis = 0; axis < 3; axis++ )
@@ -182,7 +185,7 @@ public sealed class BuilderAlignment
 				var kept = _lastLines.Contains( id );
 				var limit = kept ? PointRelease : PointAcquire;
 
-				if ( !TryScreen( camera, plane.ToWorld( closest ), out var closestScreen ) ) continue;
+				if ( !projection.TryProject( plane.ToWorld( closest ), out var closestScreen ) ) continue;
 
 				var pixels = closestScreen.Distance( aimScreen );
 				if ( pixels >= limit ) continue;
@@ -192,6 +195,7 @@ public sealed class BuilderAlignment
 		}
 
 		_lines.Sort( ( a, b ) => a.Score.CompareTo( b.Score ) );
+		return aimScreen;
 	}
 
 	void AddGuides( in BuilderPlane plane, Line line, Vector2 result )
@@ -211,20 +215,30 @@ public sealed class BuilderAlignment
 
 	static float Cross( Vector2 a, Vector2 b ) => a.x * b.y - a.y * b.x;
 
-	static float ScreenDistance( CameraComponent camera, Vector3 a, Vector3 b )
+	readonly struct ScreenProjection
 	{
-		if ( !TryScreen( camera, a, out var sa ) || !TryScreen( camera, b, out var sb ) ) return float.MaxValue;
-		return sa.Distance( sb );
-	}
+		readonly CameraComponent _camera;
+		readonly Vector3 _position;
+		readonly Vector3 _forward;
+		public readonly Vector2 Size;
 
-	static bool TryScreen( CameraComponent camera, Vector3 point, out Vector2 screen )
-	{
-		screen = default;
-		if ( Vector3.Dot( point - camera.WorldPosition, camera.WorldRotation.Forward ) <= 0 ) return false;
+		public ScreenProjection( CameraComponent camera )
+		{
+			_camera = camera;
+			var world = camera.WorldTransform;
+			_position = world.Position;
+			_forward = world.Rotation.Forward;
+			Size = camera.ScreenRect.Size;
+		}
 
-		screen = camera.PointToScreenPixels( point );
-		var size = camera.ScreenRect.Size;
-		return screen.x > 0 && screen.y > 0 && screen.x < size.x && screen.y < size.y;
+		public bool TryProject( Vector3 point, out Vector2 screen )
+		{
+			screen = default;
+			if ( Vector3.Dot( point - _position, _forward ) <= 0 ) return false;
+
+			screen = _camera.PointToScreenNormal( point ) * Size;
+			return screen.x > 0 && screen.y > 0 && screen.x < Size.x && screen.y < Size.y;
+		}
 	}
 
 	void Collect( Scene scene, Vector3 center )
