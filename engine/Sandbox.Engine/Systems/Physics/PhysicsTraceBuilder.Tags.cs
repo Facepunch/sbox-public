@@ -211,11 +211,14 @@
 		{
 			var t = this;
 			var maxHitResult = asTrigger ? CollisionRules.Result.Trigger : CollisionRules.Result.Collide;
+			var collisionRules = targetWorld.CollisionRules;
+			var tagDefaults = collisionRules.RuntimeTagDefaults;
 			StringToken tagToken = tag;
+			var tagDefault = tagDefaults.GetValueOrDefault( tagToken );
 
-			foreach ( var other in targetWorld.CollisionRules.RuntimeTags )
+			foreach ( var (other, otherDefault) in tagDefaults )
 			{
-				var result = targetWorld.CollisionRules.GetCollisionRule( other, tagToken );
+				var result = collisionRules.GetCollisionRule( other, tagToken, otherDefault, tagDefault );
 				t = result <= maxHitResult ? t.WithOptionalTag( other ) : t.WithoutTag( other );
 			}
 
