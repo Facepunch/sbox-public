@@ -587,7 +587,19 @@ internal class DeltaSnapshotSystem
 		WriteClusterCounts( ref writer, end, objectCount );
 		writer.Position = position;
 
-		var encoded = Connection.EncodePacket( writer.ToSpan()[..end] );
+		var message = writer.ToSpan()[..end];
+		NetPacket encoded = null;
+		if ( _shared.Count != 0 )
+		{
+			var match = FindSharedMessage( message, XxHash3.HashToUInt64( message ) );
+			if ( match >= 0 ) encoded = _shared[match].Encoded;
+		}
+
+		if ( encoded is null )
+			encoded = Connection.EncodePacket( message );
+		else
+			encoded.AddReference();
+
 		var length = encoded.Length;
 		_rawPerEncoded = end / (float)length;
 
@@ -1290,16 +1302,23 @@ internal class DeltaSnapshotSystem
 	private readonly List<SharedMessage> _shared = new();
 	private readonly Stack<List<Connection>> _targetLists = new();
 
-	ref SharedMessage Share( ReadOnlySpan<byte> message )
+	int FindSharedMessage( ReadOnlySpan<byte> message, ulong hash )
 	{
-		var hash = XxHash3.HashToUInt64( message );
 		var shared = CollectionsMarshal.AsSpan( _shared );
-
 		for ( var i = 0; i < shared.Length; i++ )
 		{
 			if ( shared[i].Hash == hash && message.SequenceEqual( shared[i].Bytes.AsSpan( 0, shared[i].Length ) ) )
-				return ref shared[i];
+				return i;
 		}
+		return -1;
+	}
+
+	ref SharedMessage Share( ReadOnlySpan<byte> message )
+	{
+		var hash = XxHash3.HashToUInt64( message );
+		var match = FindSharedMessage( message, hash );
+		if ( match >= 0 )
+			return ref CollectionsMarshal.AsSpan( _shared )[match];
 
 		var copy = global::System.Buffers.ArrayPool<byte>.Shared.Rent( message.Length );
 		message.CopyTo( copy );
