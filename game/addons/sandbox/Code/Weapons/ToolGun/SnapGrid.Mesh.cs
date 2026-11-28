@@ -45,13 +45,14 @@ public sealed partial class SnapGrid
 		var vertices = CollectionsMarshal.AsSpan( _collisionVertices );
 		var indices = CollectionsMarshal.AsSpan( _collisionIndices );
 		var triangleCount = indices.Length / 3;
+		var bodyTransform = body.Transform;
 		for ( var i = 0; i < triangleCount; i++ )
 		{
 			var ia = indices[i * 3]; var ib = indices[i * 3 + 1]; var ic = indices[i * 3 + 2];
 			if ( ia >= vertices.Length || ib >= vertices.Length || ic >= vertices.Length ) continue;
-			var a = body.Transform.PointToWorld( vertices[(int)ia] );
-			var b = body.Transform.PointToWorld( vertices[(int)ib] );
-			var c = body.Transform.PointToWorld( vertices[(int)ic] );
+			var a = bodyTransform.PointToWorld( vertices[(int)ia] );
+			var b = bodyTransform.PointToWorld( vertices[(int)ib] );
+			var c = bodyTransform.PointToWorld( vertices[(int)ic] );
 			var cross = Vector3.Cross( b - a, c - a );
 			if ( cross.LengthSquared < 0.000001f ) continue;
 			var n = cross.Normal;
