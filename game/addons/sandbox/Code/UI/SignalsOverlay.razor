@@ -4,21 +4,9 @@
 @namespace Sandbox
 
 <root>
+	<div class="wire-layer" @ref="_wireLayer"></div>
 	@if ( HasContent )
 	{
-		@foreach ( var connector in Connectors )
-		{
-			if ( !connector.Layout.Visible ) continue;
-			<div @key=@($"{connector.Source.Id}:{connector.Target.Id}") class="connector">
-				@{ var dotCount = ConnectorDotCount( connector ); }
-				@for ( var i = 0; i < dotCount; i++ )
-				{
-					var position = ConnectorDotPosition( connector, dotCount, i );
-					<div class="dot" style="left: @(position.x)px; top: @(position.y)px; animation-delay: @(ConnectorDotDelay( connector, dotCount, i ))s;"></div>
-				}
-			</div>
-		}
-
 		@foreach ( var entry in Entries )
 		{
 			if ( !entry.Layout.Visible ) continue;
@@ -121,12 +109,23 @@
 		public bool Visible { get; set; }
 	}
 
+	private sealed class ConnectorView( Panel root )
+	{
+		internal Panel Root { get; } = root;
+		internal List<Panel> Dots { get; } = new();
+		internal Vector2 Start { get; set; }
+		internal Vector2 End { get; set; }
+	}
+
 	private readonly record struct Geometry( Vector3 Center, Vector3[] Bounds );
 
 	private const float CollectRadius = 4096f;
 
 	private readonly List<Entry> Entries = new();
 	private readonly List<Connector> Connectors = new();
+	private readonly List<ConnectorView> _connectorViews = new();
+	private Panel _wireLayer;
+	private Panel _currentWireLayer;
 	private readonly List<Connector> _collectedConnectors = new();
 	private readonly Dictionary<GameObject, Geometry> _geometry = new();
 	private RealTimeSince _sinceGeometryRefresh = 1f;
@@ -174,8 +173,6 @@
 		// There won't be an update to project empty content, so clear the existing tree now.
 		if ( !HasContent )
 			StateHasChanged();
-		else
-			UpdateLayout();
 	}
 
 	private bool HasContent => Entries.Count > 0 || Connectors.Count > 0;
@@ -185,6 +182,7 @@
 		base.OnUpdate();
 		UpdateContent();
 		UpdateLayout();
+		UpdateConnectorViews();
 	}
 
 	private void UpdateContent()
@@ -378,8 +376,7 @@
 			entry.Layout.Visible = true;
 		}
 
-		// The Razor tree only includes projected entries. Rebuild only when their visible
-		// pixel layout changed, rather than recreating the dotted line every update.
+		// The hover card only needs a rebuild when its visible pixel layout changes.
 		var layoutHash = BuildLayoutHash();
 		if ( _hasLayoutHash && _layoutHash == layoutHash ) return;
 
@@ -405,16 +402,68 @@
 			hash.Add( entry.Layout.CardShiftLeft );
 		}
 
-		foreach ( var connector in Connectors )
+		return hash.ToHashCode();
+	}
+
+	private void UpdateConnectorViews()
+	{
+		if ( _wireLayer is not { IsValid: true } ) return;
+		if ( _currentWireLayer != _wireLayer )
 		{
-			hash.Add( connector.Layout.Visible );
-			hash.Add( (int)MathF.Round( connector.Layout.Start.x ) );
-			hash.Add( (int)MathF.Round( connector.Layout.Start.y ) );
-			hash.Add( (int)MathF.Round( connector.Layout.End.x ) );
-			hash.Add( (int)MathF.Round( connector.Layout.End.y ) );
+			foreach ( var view in _connectorViews )
+			{
+				if ( view.Root.IsValid ) view.Root.Delete( true );
+			}
+			_connectorViews.Clear();
+			_currentWireLayer = _wireLayer;
 		}
 
-		return hash.ToHashCode();
+		var visible = 0;
+		foreach ( var connector in Connectors )
+		{
+			if ( !connector.Layout.Visible ) continue;
+			var count = ConnectorDotCount( connector );
+			if ( count == 0 ) continue;
+
+			var view = visible < _connectorViews.Count ? _connectorViews[visible] : null;
+			if ( view is null || !view.Root.IsValid || view.Root.ChildrenCount != view.Dots.Count )
+			{
+				if ( view?.Root.IsValid == true ) view.Root.Delete( true );
+				view = new ConnectorView( _wireLayer.AddChild<Panel>( "connector" ) );
+				if ( visible == _connectorViews.Count ) _connectorViews.Add( view );
+				else _connectorViews[visible] = view;
+			}
+			visible++;
+			var dots = view.Dots;
+			var countChanged = dots.Count != count;
+			if ( !countChanged && view.Start == connector.Layout.Start && view.End == connector.Layout.End ) continue;
+
+			while ( dots.Count < count )
+				dots.Add( view.Root.AddChild<Panel>( "dot" ) );
+			while ( dots.Count > count )
+			{
+				dots[^1].Delete( true );
+				dots.RemoveAt( dots.Count - 1 );
+			}
+
+			for ( var i = 0; i < count; i++ )
+			{
+				var position = ConnectorDotPosition( connector, count, i );
+				var style = dots[i].Style;
+				style.Left = position.x;
+				style.Top = position.y;
+				if ( countChanged )
+					style.AnimationDelay = ConnectorAnimationDuration * i / count;
+			}
+			view.Start = connector.Layout.Start;
+			view.End = connector.Layout.End;
+		}
+
+		while ( _connectorViews.Count > visible )
+		{
+			_connectorViews[^1].Root.Delete( true );
+			_connectorViews.RemoveAt( _connectorViews.Count - 1 );
+		}
 	}
 
 	private void RefreshGeometry()
@@ -552,11 +601,6 @@
 		var normal = new Vector2( -direction.y, direction.x );
 		var wave = MathF.Sin( t * ConnectorWaveCount( connector ) * MathF.PI * 2f );
 		return start + line * t + normal * wave * ConnectorAmplitude( connector );
-	}
-
-	private static float ConnectorDotDelay( Connector connector, int count, int index )
-	{
-		return count <= 1 ? 0f : ConnectorAnimationDuration * index / count;
 	}
 
 	protected override int BuildHash() => _revision;

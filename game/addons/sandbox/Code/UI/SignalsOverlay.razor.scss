@@ -14,7 +14,7 @@ SignalsOverlay
 	color: $menu-color;
 	z-index: 100;
 
-	.connector
+	.wire-layer, .connector
 	{
 		position: absolute;
 		left: 0;
@@ -22,7 +22,10 @@ SignalsOverlay
 		right: 0;
 		bottom: 0;
 		z-index: 0;
+	}
 
+	.connector
+	{
 		.dot
 		{
 			position: absolute;
