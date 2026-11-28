@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 
 /// <summary>
 /// Payload for spawning a duplicator contraption.
@@ -26,6 +27,35 @@ public sealed class DuplicatorSpawner : ISpawner
 	public BuilderDupe.Contents BuilderBlocks => _builderBlocks ??= ReadObjects( BuilderDupe.Read );
 	private BuilderDupe.Contents _builderBlocks;
 	private (BuilderShapeKey Key, BBox Bounds)?[] _previewBlocks;
+	private ObjectInspection _inspection;
+
+	internal IDisposable InspectSerializedObjects()
+	{
+		if ( Json is null || _inspection is not null ) return null;
+
+		var inspection = new ObjectInspection( this );
+		return Interlocked.CompareExchange( ref _inspection, inspection, null ) is null ? inspection : null;
+	}
+
+	private sealed class ObjectInspection : IDisposable
+	{
+		private readonly DuplicatorSpawner _owner;
+		private JsonDocument _document;
+		public int ThreadId { get; }
+		public JsonElement Objects => GetObjectArray( _document ??= JsonDocument.Parse( _owner.Json ) );
+
+		public ObjectInspection( DuplicatorSpawner owner )
+		{
+			_owner = owner;
+			ThreadId = Environment.CurrentManagedThreadId;
+		}
+
+		public void Dispose()
+		{
+			if ( Interlocked.CompareExchange( ref _owner._inspection, null, this ) == this )
+				_document?.Dispose();
+		}
+	}
 
 	/// <summary>
 	/// Read the dupe's objects from its JSON text. Reading <see cref="Dupe"/> itself would create a node for every value
@@ -33,9 +63,15 @@ public sealed class DuplicatorSpawner : ISpawner
 	/// </summary>
 	public T ReadObjects<T>( Func<JsonElement, T> read )
 	{
+		if ( _inspection is { } inspection && inspection.ThreadId == Environment.CurrentManagedThreadId )
+			return read( inspection.Objects );
+
 		using var document = JsonDocument.Parse( Json ?? Sandbox.Json.Serialize( Dupe ) );
-		return read( document.RootElement.TryGetProperty( nameof( DuplicationData.Objects ), out var objects ) ? objects : default );
+		return read( GetObjectArray( document ) );
 	}
+
+	private static JsonElement GetObjectArray( JsonDocument document )
+		=> document.RootElement.TryGetProperty( nameof( DuplicationData.Objects ), out var objects ) ? objects : default;
 
 	public DuplicatorSpawner( DuplicationData dupe, string json, string name = null, string icon = null )
 	{

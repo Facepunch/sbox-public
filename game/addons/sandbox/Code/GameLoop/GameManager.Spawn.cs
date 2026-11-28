@@ -93,7 +93,11 @@ public sealed partial class GameManager
 			Player = player.IsValid() ? player.Network.Owner : null
 		};
 
-		scene.RunEvent<Global.ISpawnEvents>( x => x.OnSpawn( spawnData ) );
+		// The synchronous permission and limit checks read the same saved object data.
+		using ( (spawner as DuplicatorSpawner)?.InspectSerializedObjects() )
+		{
+			scene.RunEvent<Global.ISpawnEvents>( x => x.OnSpawn( spawnData ) );
+		}
 
 		if ( spawnData.Cancelled || !player.IsValid() )
 			return false;
