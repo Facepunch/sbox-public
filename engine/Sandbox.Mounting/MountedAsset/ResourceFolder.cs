@@ -76,14 +76,17 @@ public class ResourceFolder
 	/// <summary>
 	/// Get or create a child directory by name
 	/// </summary>
-	private ResourceFolder GetOrCreateChild( string name )
+	private ResourceFolder GetOrCreateChild( ReadOnlySpan<char> name )
 	{
-		var existing = Folders.FirstOrDefault( f => f.Name.Equals( name, StringComparison.OrdinalIgnoreCase ) );
-		if ( existing != null )
-			return existing;
+		foreach ( var folder in Folders )
+		{
+			if ( name.Equals( folder.Name, StringComparison.OrdinalIgnoreCase ) )
+				return folder;
+		}
 
-		var childPath = IsRoot ? name : $"{Path}/{name}";
-		var child = new ResourceFolder( name, childPath, this );
+		var childName = name.ToString();
+		var childPath = IsRoot ? childName : $"{Path}/{childName}";
+		var child = new ResourceFolder( childName, childPath, this );
 		Folders.Add( child );
 		return child;
 	}
@@ -93,31 +96,27 @@ public class ResourceFolder
 	/// </summary>
 	internal void AddResource( ResourceLoader resource )
 	{
-		// Extract the path after "mount://mountname/"
-		var path = resource.Path;
-		var mountPrefix = "mount://";
-
-		if ( !path.StartsWith( mountPrefix ) )
+		const string mountPrefix = "mount://";
+		var path = resource.Path.AsSpan();
+		if ( !path.StartsWith( mountPrefix, StringComparison.Ordinal ) )
 			return;
 
-		// Remove mount prefix and mount name
-		var afterMount = path.Substring( mountPrefix.Length );
+		var afterMount = path[mountPrefix.Length..];
 		var firstSlash = afterMount.IndexOf( '/' );
 		if ( firstSlash == -1 )
 			return;
 
-		var relativePath = afterMount.Substring( firstSlash + 1 );
-
-		// Split into directory parts and filename
-		var parts = relativePath.Split( '/', StringSplitOptions.RemoveEmptyEntries );
-		if ( parts.Length == 0 )
+		var relativePath = afterMount[(firstSlash + 1)..].Trim( '/' );
+		if ( relativePath.IsEmpty )
 			return;
 
-		// Navigate/create directory structure
 		var currentDir = this;
-		for ( int i = 0; i < parts.Length - 1; i++ )
+		while ( relativePath.IndexOf( '/' ) is var separator and >= 0 )
 		{
-			currentDir = currentDir.GetOrCreateChild( parts[i] );
+			var name = relativePath[..separator];
+			if ( !name.IsEmpty )
+				currentDir = currentDir.GetOrCreateChild( name );
+			relativePath = relativePath[(separator + 1)..];
 		}
 
 		// Add the file to the final directory
