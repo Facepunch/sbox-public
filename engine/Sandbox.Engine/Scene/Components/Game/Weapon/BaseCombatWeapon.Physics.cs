@@ -98,7 +98,7 @@ public partial class BaseCombatWeapon
 
 		if ( held && Networking.IsHost )
 		{
-			WorldInterpolation = Network.Interpolation;
+			WorldInterpolation = GameObject.LocalNetwork.Interpolation;
 			List<Guid> disabled = null;
 			if ( body is { Enabled: false } )
 				(disabled ??= []).Add( body.Id );
@@ -120,7 +120,7 @@ public partial class BaseCombatWeapon
 		if ( held && body is not null )
 			body.Enabled = false;
 
-		Network.Interpolation = !held && WorldInterpolation;
+		GameObject.LocalNetwork.Interpolation = !held && WorldInterpolation;
 	}
 
 	bool WasEnabled( Component component ) => DisabledWorldPhysics is null || Array.IndexOf( DisabledWorldPhysics, component.Id ) < 0;

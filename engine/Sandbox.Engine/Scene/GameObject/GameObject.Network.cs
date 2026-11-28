@@ -593,11 +593,12 @@ public partial class GameObject
 			if ( root is not null && root != this )
 				return root.Network;
 
-			__networkAccess ??= new( this );
-			return __networkAccess;
+			return LocalNetwork;
 
 		}
 	}
+
+	internal NetworkAccessor LocalNetwork => __networkAccess ??= new( this );
 
 	public NetworkAccessor RootNetwork
 	{
