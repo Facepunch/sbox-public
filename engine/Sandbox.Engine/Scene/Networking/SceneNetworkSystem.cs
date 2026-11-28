@@ -1,4 +1,4 @@
-﻿using Sandbox.Engine;
+using Sandbox.Engine;
 using Sandbox.Network;
 using Sandbox.Utility;
 using System.IO;
@@ -158,61 +158,72 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private void SendNetworkSpawnBatch()
 	{
-		// Late joiners get the current scene snapshot, not these transient spawn messages.
-		if ( BatchSpawnList.Count == 0 || !HasBroadcastRecipients() )
-		{
-			BatchSpawnList.Clear();
-			return;
-		}
+		if ( BatchSpawnList.Count == 0 ) return;
 
-		// If we only have one, just send a normal message.
-		if ( BatchSpawnList.Count == 1 )
+		// Detach the pending list before serialization runs callbacks that can spawn objects.
+		var batch = BatchSpawnList;
+		BatchSpawnList = ObjectPool<List<NetworkObject>>.Get();
+		try
 		{
-			var networkObject = BatchSpawnList.FirstOrDefault();
+			batch.RemoveAll( static networkObject => !networkObject.PreparePendingCreate() );
 
-			if ( !(networkObject.GameObject?.IsDestroyed ?? true) )
+			// Late joiners receive only the current snapshot.
+			if ( batch.Count == 0 || !HasBroadcastRecipients() ) return;
+
+			if ( batch.Count == 1 )
 			{
-				Broadcast( networkObject.GetCreateMessage() );
-
+				var networkObject = batch[0];
+				var create = networkObject.GetCreateMessage();
+				if ( !networkObject.PreparePendingCreate() ) return;
+				Broadcast( create );
 				foreach ( var recipient in GetFilteredConnections() )
-				{
 					networkObject.MarkCreateMessageSent( recipient );
-				}
+				return;
 			}
 
-			BatchSpawnList.Clear();
-			return;
-		}
-
-		var msg = new ObjectCreateBatchMsg();
-		var list = new List<ObjectCreateMsg>();
-
-		foreach ( var networkObject in BatchSpawnList )
-		{
-			if ( networkObject.GameObject?.IsDestroyed ?? true )
-				continue;
-
-			list.Add( networkObject.GetCreateMessage() );
-		}
-
-		msg.CreateMsgs = list.ToArray();
-
-		Broadcast( msg );
-
-		var recipients = GetFilteredConnections().ToList();
-
-		foreach ( var networkObject in BatchSpawnList )
-		{
-			if ( networkObject.GameObject?.IsDestroyed ?? true )
-				continue;
-
-			foreach ( var recipient in recipients )
+			var creates = new ObjectCreateMsg[batch.Count];
+			var createCount = 0;
+			for ( var i = 0; i < batch.Count; i++ )
 			{
-				networkObject.MarkCreateMessageSent( recipient );
+				var networkObject = batch[i];
+				if ( !networkObject.PreparePendingCreate() ) continue;
+				creates[createCount] = networkObject.GetCreateMessage();
+				batch[createCount++] = networkObject;
+			}
+
+			// A later callback can also invalidate an object already serialized above.
+			var sendCount = 0;
+			for ( var i = 0; i < createCount; i++ )
+			{
+				var networkObject = batch[i];
+				if ( !networkObject.PreparePendingCreate() ) continue;
+				creates[sendCount] = creates[i];
+				batch[sendCount++] = networkObject;
+			}
+
+			if ( sendCount == 0 ) return;
+			if ( sendCount == 1 )
+			{
+				Broadcast( creates[0] );
+			}
+			else
+			{
+				Array.Resize( ref creates, sendCount );
+				Broadcast( new ObjectCreateBatchMsg { CreateMsgs = creates } );
+			}
+
+			var recipients = GetFilteredConnections().ToList();
+			for ( var i = 0; i < sendCount; i++ )
+			{
+				foreach ( var recipient in recipients )
+					batch[i].MarkCreateMessageSent( recipient );
 			}
 		}
-
-		BatchSpawnList.Clear();
+		finally
+		{
+			batch.Clear();
+			ObjectPool<List<NetworkObject>>.Return( batch );
+		}
 	}
 
 	/// <summary>
@@ -224,7 +235,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	internal void NetworkSpawnBroadcast( NetworkObject networkObject )
 	{
 		// We're not supposed to send spawn messages right now.
-		if ( IsSuppressingSpawnMessages || !HasBroadcastRecipients() )
+		if ( IsSuppressingSpawnMessages )
 			return;
 
 		if ( IsBatchNetworkSpawning )
@@ -233,7 +244,10 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			return;
 		}
 
-		Broadcast( networkObject.GetCreateMessage() );
+		if ( !HasBroadcastRecipients() || !networkObject.CanSerializeCreate() ) return;
+		var create = networkObject.GetCreateMessage();
+		if ( !networkObject.CanSerializeCreate() ) return;
+		Broadcast( create );
 
 		foreach ( var recipient in GetFilteredConnections() )
 		{

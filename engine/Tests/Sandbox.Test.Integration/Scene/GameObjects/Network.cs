@@ -1369,6 +1369,93 @@ public class NetworkTest
 		}
 	}
 
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void FlaggedPendingSpawnKeepsItsMode( bool hasRecipient )
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeHost();
+		peers.Client.State = hasRecipient ? Connection.ChannelState.Connected : Connection.ChannelState.MountVPKs;
+		Assert.AreEqual( hasRecipient, SceneNetworkSystem.Instance.HasBroadcastRecipients() );
+
+		var go = new GameObject( "Temporarily local" );
+		using ( scene.BatchGroup() )
+		{
+			Assert.IsTrue( go.NetworkSpawn() );
+			go.Flags |= GameObjectFlags.NotNetworked;
+		}
+
+		var creates = new List<object>();
+		scene.SerializeNetworkObjects( peers.Client, creates );
+		Assert.IsFalse( creates.OfType<ObjectCreateMsg>().Any( x => x.Guid == go.Id ) );
+		Assert.AreEqual( NetworkMode.Snapshot, go.NetworkMode );
+		Assert.IsFalse( go.Network.Active );
+		Assert.IsFalse( go.NetworkSpawn() );
+
+		go.Flags &= ~GameObjectFlags.NotNetworked;
+		Assert.IsTrue( go.NetworkSpawn() );
+		scene.SerializeNetworkObjects( peers.Client, creates );
+		Assert.IsTrue( creates.OfType<ObjectCreateMsg>().Any( x => x.Guid == go.Id ) );
+	}
+
+	[TestMethod]
+	public void FlaggedParentOmitsItsPendingNetworkChild()
+	{
+		using var peers = new ClientAndHost( TypeLibrary );
+		var senderScene = new Scene();
+		var receiverScene = new Scene();
+		Guid parentId, childId, survivorId;
+		using ( senderScene.Push() )
+		{
+			peers.BecomeHost();
+			var parent = new GameObject( "Temporarily local parent" ) { WorldPosition = new Vector3( 100, 200, 300 ) };
+			var child = new GameObject( parent, true, "Network child" ) { LocalPosition = new Vector3( 10, 20, 30 ), NetworkMode = NetworkMode.Object };
+			var survivor = new GameObject( "Unrelated network object" );
+			using ( senderScene.BatchGroup() )
+			{
+				Assert.IsTrue( parent.NetworkSpawn() );
+				Assert.IsTrue( survivor.NetworkSpawn() );
+				parent.Flags |= GameObjectFlags.NotNetworked;
+			}
+			parentId = parent.Id;
+			childId = child.Id;
+			survivorId = survivor.Id;
+		}
+
+		using ( receiverScene.Push() )
+		{
+			peers.BecomeClient();
+			peers.ProcessMessages();
+			Assert.IsTrue( receiverScene.Directory.FindByGuid( survivorId ).IsValid() );
+			Assert.IsFalse( receiverScene.Directory.FindByGuid( parentId ).IsValid() );
+			Assert.IsFalse( receiverScene.Directory.FindByGuid( childId ).IsValid() );
+		}
+	}
+
+	[TestMethod]
+	public void InitialSnapshotOmitsAnExistingNetworkRootFlaggedLocal()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeHost();
+		var go = new GameObject( "Network root" );
+		Assert.IsTrue( go.NetworkSpawn() );
+		go.Flags |= GameObjectFlags.NotNetworked;
+
+		var creates = new List<object>();
+		scene.SerializeNetworkObjects( peers.Client, creates );
+		Assert.IsFalse( creates.OfType<ObjectCreateMsg>().Any( x => x.Guid == go.Id ) );
+		Assert.IsTrue( go.Network.Active );
+
+		go.Flags &= ~GameObjectFlags.NotNetworked;
+		scene.SerializeNetworkObjects( peers.Client, creates );
+		Assert.IsTrue( creates.OfType<ObjectCreateMsg>().Any( x => x.Guid == go.Id ) );
+	}
+
 	/// <summary>
 	/// Refreshing a single descendant sends an ObjectRefreshDescendantMsg, which deserializes the same way.
 	/// </summary>

@@ -112,9 +112,12 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		MarkDirty();
 	}
 
-	internal NetworkObject( GameObject source )
+	internal NetworkMode ModeBeforeSpawn { get; }
+
+	internal NetworkObject( GameObject source, NetworkMode modeBeforeSpawn = NetworkMode.Object )
 	{
 		GameObject = source;
+		ModeBeforeSpawn = modeBeforeSpawn;
 	}
 
 	/// <summary>
@@ -752,7 +755,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	/// <param name="target"></param>
 	internal void EnsureCreateMessageSent( Connection target )
 	{
-		if ( GameObject?.IsDestroyed ?? true )
+		if ( !CanSerializeCreate() )
 			return;
 
 		if ( !Networking.IsHost )
@@ -886,6 +889,28 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 
 	private static readonly GameObject.SerializeOptions _createSerializeOptions = new() { SingleNetworkObject = true, SkipNulls = true };
 	private static readonly GameObject.SerializeOptions _handoffSerializeOptions = new() { SingleNetworkObject = true, SkipNulls = true, IncludeLocalObjects = true };
+
+	internal bool CanSerializeCreate( bool includeLocalObjects = false )
+	{
+		if ( GameObject is not { IsDestroyed: false } gameObject || gameObject._net != this )
+			return false;
+
+		// A client cannot place a child relative to a parent that stays local.
+		var options = includeLocalObjects ? _handoffSerializeOptions : _createSerializeOptions;
+		return !gameObject.HasFlagOrParent( GameObjectFlags.NotNetworked ) && options.ShouldSave( gameObject );
+	}
+
+	internal bool PreparePendingCreate()
+	{
+		if ( GameObject is not { IsDestroyed: false } gameObject || gameObject._net != this )
+			return false;
+
+		if ( CanSerializeCreate() )
+			return true;
+
+		gameObject.CancelPendingNetworkSpawn( this );
+		return false;
+	}
 
 	internal ObjectCreateMsg GetCreateMessage( bool includeLocalObjects = false, SnapshotCapture capture = null )
 	{

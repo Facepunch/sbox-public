@@ -164,6 +164,9 @@ public partial class GameObject
 		if ( _net is not null )
 			return false;
 
+		if ( HasFlagOrParent( GameObjectFlags.NotNetworked ) )
+			return false;
+
 		var connection = Connection.Local;
 
 		if ( !connection.CanSpawnObjects )
@@ -176,6 +179,7 @@ public partial class GameObject
 		// them all in a singular message to keep any references
 		using ( SceneNetworkSystem.Instance?.NetworkSpawnBatch() )
 		{
+			var previousMode = NetworkMode;
 			NetworkMode = NetworkMode.Object;
 
 			if ( options.OwnerTransfer.HasValue )
@@ -191,7 +195,7 @@ public partial class GameObject
 				NetworkFlags = options.Flags.Value;
 
 			// Give us a network object
-			_net = new NetworkObject( this );
+			_net = new NetworkObject( this, previousMode );
 
 			// Tell all children that we're the network root
 			UpdateNetworkRoot();
@@ -200,7 +204,7 @@ public partial class GameObject
 			_net.InitializeForConnection( options.Owner, options.StartEnabled );
 		}
 
-		return true;
+		return _net is not null;
 	}
 
 	/// <summary>
@@ -254,6 +258,18 @@ public partial class GameObject
 	}
 
 	internal bool IsNetworkCulled { get; set; }
+
+	/// <summary>
+	/// A pending create was excluded from the batch, so peers have no network object to detach.
+	/// </summary>
+	internal void CancelPendingNetworkSpawn( NetworkObject pending )
+	{
+		if ( _net != pending ) return;
+
+		ClearNetworking();
+		NetworkMode = pending.ModeBeforeSpawn;
+		UpdateNetworkRoot();
+	}
 
 	void ClearNetworking()
 	{

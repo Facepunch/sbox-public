@@ -286,7 +286,7 @@ public partial class Scene : GameObject
 
 		foreach ( var target in networkedObjects )
 		{
-			if ( target.GameObject?.IsDestroyed ?? true )
+			if ( !target.CanSerializeCreate( includeLocalObjects ) )
 				continue;
 
 			// Filter on the root's real visibility, not ShouldTransmit which is stale for a fresh join.
@@ -308,7 +308,7 @@ public partial class Scene : GameObject
 		var current = target;
 		while ( current is not null )
 		{
-			if ( current.GameObject?.IsDestroyed ?? true )
+			if ( !current.CanSerializeCreate( includeLocalObjects ) )
 				break;
 
 			if ( !included.Add( current ) )
