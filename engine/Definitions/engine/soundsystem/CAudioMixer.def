@@ -51,7 +51,25 @@ native class CAudioMixer
 	[nogc]
 	void EnableLooping( bool bEnable );
 
-	void ReadToBuffer( float pitch, CAudioMixDeviceBuffers buffers );
+	inline bool TrySample( float pitch, CAudioMixDeviceBuffers buffers, cref out int samplePosition )
+	{
+		*__samplePosition = 0;
+		if ( self->IsReadyToMix() && self->ShouldContinueMixing() )
+		{
+			auto *source = self->GetSource();
+			const int channelCount = source ? source->ChannelCount() : 1;
+			if ( channelCount != buffers->m_nChannelCount ) return false;
+			self->ReadToBuffer( pitch, buffers );
+		}
+		else
+		{
+			for ( int i = 0; i < buffers->m_nChannelCount; ++i )
+				buffers->m_outputBuffers[i].Silence();
+		}
+
+		*__samplePosition = self->GetSamplePosition();
+		return true;
+	}
 }
 
 native struct audio_source_indexstate_t;

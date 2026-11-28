@@ -300,11 +300,11 @@ public partial class SoundHandle : IValid, IDisposable
 		int pending = System.Threading.Interlocked.Exchange( ref _pendingSeekSample, -1 );
 		if ( pending >= 0 ) s.SamplePosition = pending;
 
-		s.Sample( pitch );
+		var samplePosition = s.Sample( pitch );
 
 		if ( System.Threading.Volatile.Read( ref _pendingSeekSample ) < 0 )
 		{
-			System.Threading.Volatile.Write( ref _lastSamplePosition, s.SamplePosition );
+			System.Threading.Volatile.Write( ref _lastSamplePosition, samplePosition );
 		}
 	}
 

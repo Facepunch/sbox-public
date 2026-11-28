@@ -55,20 +55,13 @@ internal class AudioSampler : IDisposable
 	}
 
 	/// <summary>
-	/// Read samples to our internal buffer and advance the index. 
+	/// Read samples to our internal buffer and return the advanced sample position.
 	/// Pitch should be default 1.
 	/// </summary>
-	public void Sample( float pitch )
+	public int Sample( float pitch )
 	{
-		if ( !IsReadyToMix || !ShouldContinueMixing )
-		{
-			buffer.Silence();
-			return;
-		}
-
-		Assert.AreEqual( ChannelCount, _native.GetChannelCount() );
-
-		_native.ReadToBuffer( pitch, buffer._native );
+		Assert.True( _native.TrySample( pitch, buffer._native, out var position ), "Audio sampler channel count changed" );
+		return position;
 	}
 
 	/// <summary>
