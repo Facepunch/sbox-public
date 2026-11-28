@@ -129,6 +129,11 @@ internal sealed class CloneContext
 	public readonly Dictionary<object, object> OriginalToClone;
 
 	private Dictionary<Guid, Guid> _originalIdToCloneId;
+	private Action<Component> _postCloneComponent;
+	private Action<GameObject> _postCloneChild;
+
+	public Action<Component> PostCloneComponent => _postCloneComponent ??= CloneComponentProperties;
+	public Action<GameObject> PostCloneChild => _postCloneChild ??= CloneChildProperties;
 
 	public GameObject Root { get; }
 	public bool IsCloningPrefab => Root is PrefabScene;
@@ -137,6 +142,16 @@ internal sealed class CloneContext
 	{
 		OriginalToClone = originalToClone;
 		Root = root;
+	}
+
+	private void CloneComponentProperties( Component component ) => component.PostClone( this );
+
+	private void CloneChildProperties( GameObject child )
+	{
+		if ( child.IsDestroyed )
+			throw new InvalidOperationException( "Cloned GameObject was destroyed before cloning was completed" );
+
+		child.PostClone( this );
 	}
 
 	/// <summary>

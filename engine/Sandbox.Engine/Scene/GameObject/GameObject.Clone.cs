@@ -184,7 +184,7 @@ public partial class GameObject
 	/// <summary>
 	/// Runs after this clone has been created by a cloned GameObject.
 	/// </summary>
-	private void PostClone( CloneContext context )
+	internal void PostClone( CloneContext context )
 	{
 		// This can happen if setting a component property creates gameobjects.
 		// But it really shouldn't, so we print a warning.
@@ -201,19 +201,13 @@ public partial class GameObject
 		{
 			// Action graph delegates deserialized by the JSON fallback bind to this GameObject, push once for all components.
 			using var targetScope = ActionGraph.PushTarget( InputDefinition.Target( typeof( GameObject ), this ) );
-			Components.ForEach( "PostClone", true, c => c.PostClone( context ) );
+			Components.ForEach( "PostClone", true, context.PostCloneComponent );
 		}
 
 		if ( Children.Count > 0 )
 		{
 			// Need to do numeric iteration because the collection can change (e.g. PropComponent adds a several new components)
-			ForEachChild( "PostClone", true, c =>
-			{
-				// should never happen
-				if ( c.IsDestroyed )
-					throw new InvalidOperationException( "Cloned GameObject was destroyed before cloning was completed" );
-				c.PostClone( context );
-			} );
+			ForEachChild( "PostClone", true, context.PostCloneChild );
 		}
 
 		// Kill temp ref
