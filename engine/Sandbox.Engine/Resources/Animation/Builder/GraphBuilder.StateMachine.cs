@@ -87,8 +87,11 @@ public sealed partial class GraphBuilder
 				var state = states.Add();
 				state.m_stateNodeIdx = (short)Resolve( stateMachine.States[i] );
 				state.m_entryConditionNodeIdx = (short)ResolveOptional( stateMachine.StateEntryConditions[i] );
+				if ( stateMachine.StateTransitions[i] is not { } routes )
+					continue;
+
 				var transitions = state.GetTransitionDefinition();
-				foreach ( var transition in stateMachine.Transitions.Where( t => t.From == i ) )
+				foreach ( var transition in routes )
 				{
 					var route = transitions.Add();
 					route.m_targetStateIdx = (short)transition.To;
@@ -134,7 +137,8 @@ public sealed partial class GraphBuilder
 		internal int DefaultStateIndex;
 		internal readonly List<Node> States = new();
 		internal readonly List<Node> StateEntryConditions = new();
-		internal readonly List<(int From, int To, Node TransitionNode, Node Condition, bool CanBeForced)> Transitions = new();
+		internal readonly List<List<TransitionRoute>> StateTransitions = new();
+		internal readonly record struct TransitionRoute( int To, Node TransitionNode, Node Condition, bool CanBeForced );
 		private readonly Dictionary<Node, State> transitionTargets = new();
 		private readonly GraphBuilder builder;
 		internal StateMachineBuilder( GraphBuilder builder )
@@ -247,9 +251,7 @@ public sealed partial class GraphBuilder
 
 				return definition;
 			} );
-			States.Add( state );
-			StateEntryConditions.Add( default );
-			return new State( this, builder, state, States.Count - 1 );
+			return RegisterState( state );
 		}
 
 		public State AddState( Node child, StateSettings settings )
@@ -332,8 +334,14 @@ public sealed partial class GraphBuilder
 
 				return definition;
 			} );
+			return RegisterState( state );
+		}
+
+		private State RegisterState( Node state )
+		{
 			States.Add( state );
 			StateEntryConditions.Add( default );
+			StateTransitions.Add( null );
 			return new State( this, builder, state, States.Count - 1 );
 		}
 
@@ -427,7 +435,8 @@ public sealed partial class GraphBuilder
 			if ( ReferenceEquals( from, to ) )
 				throw new ArgumentException( "A transition must connect different states.", nameof( to ) );
 			builder.Require( settings.Condition, NodeKind.Bool );
-			Transitions.Add( (from.Index, to.Index, transition, settings.Condition, settings.CanBeForced) );
+			var routes = StateTransitions[from.Index] ??= new();
+			routes.Add( new( to.Index, transition, settings.Condition, settings.CanBeForced ) );
 		}
 
 		/// <summary>
