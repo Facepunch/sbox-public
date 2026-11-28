@@ -52,35 +52,6 @@ static class AssetDownloadCache
 	}
 
 	/// <summary>
-	/// Try to mount the downloaded file with this path and crc. If it doesn't exist, return false
-	/// </summary>
-	public static bool IsFileDownloaded( string relativePath, ulong crc, out bool isCoreContent )
-	{
-		isCoreContent = false;
-		relativePath = relativePath.NormalizeFilename( true ).Trim( '/', '\\' );
-
-		// Don't download core content
-		if ( EngineFileSystem.CoreContent.FileExists( relativePath ) )
-		{
-			if ( EngineFileSystem.CoreContent.GetCrc( relativePath ) == crc )
-			{
-				isCoreContent = true;
-				return true;
-			}
-		}
-
-		var cachePath = CreateCacheFilename( relativePath, crc );
-		var absPath = System.IO.Path.Combine( cacheFolder, cachePath );
-
-		if ( !System.IO.File.Exists( absPath ) )
-		{
-			return false;
-		}
-
-		return true;
-	}
-
-	/// <summary>
 	/// Makes sure the directory exists, and returns the relative path to this file
 	/// </summary>
 	public static string CreateCacheFilename( string filePath, ulong crc )
@@ -145,13 +116,18 @@ static class AssetDownloadCache
 	/// </summary>
 	internal static string ResolveCached( string path, ulong crc, bool includeHostFiles = false )
 	{
-		if ( IsFileDownloaded( path, crc, out var wasCoreContent ) )
-			return wasCoreContent ? CoreContent : GetAbsolutePath( path, crc );
+		path = path.NormalizeFilename( false ).Trim( '/', '\\' );
+		if ( EngineFileSystem.CoreContent.FileExists( path ) && EngineFileSystem.CoreContent.GetCrc( path ) == crc )
+			return CoreContent;
+
+		var cachedFile = GetAbsolutePath( path, crc );
+		if ( System.IO.File.Exists( cachedFile ) )
+			return cachedFile;
 
 		if ( !includeHostFiles )
 			return null;
 
-		var hostFile = GetAbsolutePath( path.NormalizeFilename( true ).Trim( '/', '\\' ), crc, fromHost: true );
+		var hostFile = GetAbsolutePath( path, crc, fromHost: true );
 		return System.IO.File.Exists( hostFile ) ? hostFile : null;
 	}
 
