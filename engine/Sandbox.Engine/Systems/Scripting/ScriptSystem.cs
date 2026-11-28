@@ -103,7 +103,8 @@ public sealed partial class ScriptSystem
 			DeclarationAttributesKey = declaration => DeclarationAttributesKey( declaration ),
 			FieldInitializerAttribute = typeof( Upgraders.InitializedByAttribute ).GetConstructor( [typeof( string )] ),
 			ValidateTypes = ValidateTypes,
-			AssemblyChanged = ReplaceAssembly
+			AssemblyChanged = ReplaceAssembly,
+			TypesAdded = AddTypes
 		} );
 	}
 

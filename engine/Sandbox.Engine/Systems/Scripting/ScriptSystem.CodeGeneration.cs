@@ -19,11 +19,21 @@ public sealed partial class ScriptSystem
 		internal Script.ScriptError Error { get; } = error;
 	}
 
+	// Roslyn keeps what it has read of an assembly on the reference: make one per assembly, not one per edit.
+	[SkipHotload] private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<System.Reflection.Assembly, MetadataReference> References = new();
+
+	private static unsafe MetadataReference GetReference( System.Reflection.Assembly assembly ) => References.GetValue( assembly, static assembly =>
+	{
+		// The metadata lives as long as the assembly, and so does this entry.
+		if ( !assembly.TryGetRawMetadata( out var pointer, out var length ) ) return null;
+		return Microsoft.CodeAnalysis.AssemblyMetadata.Create( ModuleMetadata.CreateFromMetadata( (IntPtr)pointer, length ) ).GetReference();
+	} );
+
 	/// <summary>
 	/// Generates networking declarations with the addon compiler, retaining script statements and file ownership.
 	/// Ordinary scripts keep their existing Breen compilation path.
 	/// </summary>
-	private unsafe Dictionary<string, string> GenerateFiles( Dictionary<string, string> sources )
+	private Dictionary<string, string> GenerateFiles( Dictionary<string, string> sources )
 	{
 		var options = new CSharpParseOptions( LanguageVersion.CSharp14, kind: SourceCodeKind.Script );
 		var roots = sources.ToDictionary( pair => pair.Key,
@@ -41,7 +51,6 @@ public sealed partial class ScriptSystem
 			Defines = [],
 			GlobalUsings = ["System", "System.Collections.Generic", "System.Linq", "System.Threading.Tasks", "Sandbox"]
 		};
-		var metadata = new List<Microsoft.CodeAnalysis.AssemblyMetadata>();
 		var assemblies = _context.TypeLibrary.GetTypes().Select( type => type.TargetType.Assembly )
 			.Where( assembly => !assembly.IsDynamic && assembly != typeof( object ).Assembly
 				&& !FrameworkReferences.All.ContainsKey( assembly.GetName().Name + ".dll" ) ).Distinct().ToArray();
@@ -50,21 +59,7 @@ public sealed partial class ScriptSystem
 			foreach ( var reference in FrameworkReferences.All.Values ) generator.AddReference( reference );
 			foreach ( var assembly in assemblies )
 			{
-				if ( !assembly.TryGetRawMetadata( out var pointer, out var length ) ) continue;
-
-				ModuleMetadata module = null;
-				try
-				{
-					module = ModuleMetadata.CreateFromMetadata( (IntPtr)pointer, length );
-					var item = Microsoft.CodeAnalysis.AssemblyMetadata.Create( module );
-					metadata.Add( item );
-					module = null; // AssemblyMetadata owns and disposes the module.
-					generator.AddReference( item.GetReference() );
-				}
-				finally
-				{
-					module?.Dispose();
-				}
+				if ( GetReference( assembly ) is { } reference ) generator.AddReference( reference );
 			}
 
 			var inputPaths = generatedPaths.ToHashSet( StringComparer.OrdinalIgnoreCase );
@@ -134,7 +129,6 @@ public sealed partial class ScriptSystem
 		}
 		finally
 		{
-			foreach ( var item in metadata ) item.Dispose();
 			GC.KeepAlive( assemblies );
 		}
 	}

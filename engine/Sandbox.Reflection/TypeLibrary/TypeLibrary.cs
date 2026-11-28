@@ -102,17 +102,23 @@ public partial class TypeLibrary
 	{
 		if ( incoming == null ) throw new System.ArgumentNullException( nameof( incoming ) );
 
+		log.Trace( $"Registering {incoming} (dynamic:{isDynamic})" );
+		AddTypes( incoming.GetTypes(), isDynamic );
+	}
+
+	/// <summary>
+	/// Add types to the library. For an assembly that gains types after it was added, such as the script
+	/// assembly when more scripts load, pass only the new ones: the types already here are left as they are.
+	/// </summary>
+	internal void AddTypes( IEnumerable<Type> incoming, bool isDynamic )
+	{
 		var types = incoming
-						.GetTypes()
 						.Where( x => !x.IsAssignableTo( typeof( Delegate ) ) )
 						.Where( x => isDynamic || ShouldExposeType( x ) )
 						.ToArray();
 
 		PostAddCallbacks = new ConcurrentQueue<Action>();
 
-		log.Trace( $"Registering {incoming} (dynamic:{isDynamic}) ({types.Count()} Types)" );
-
-		var added = new ConcurrentBag<Action>();
 		try
 		{
 			System.Threading.Tasks.Parallel.ForEach( types, t => AddType( t, isDynamic ) );

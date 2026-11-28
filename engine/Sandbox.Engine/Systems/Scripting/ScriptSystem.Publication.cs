@@ -125,6 +125,20 @@ public sealed partial class ScriptSystem
 	}
 
 	/// <summary>
+	/// Registers types that more scripts added to the current assembly. Nothing was replaced, so there is
+	/// nothing to migrate: the types that were already there are the same types.
+	/// </summary>
+	private void AddTypes( IReadOnlyList<Type> types )
+	{
+		foreach ( var library in _libraries )
+		{
+			library.AddTypes( types, true );
+		}
+		// Names that resolved to nothing a moment ago now resolve to these types.
+		Module.InvalidateAssemblyBindings();
+	}
+
+	/// <summary>
 	/// Replaces the real CLR assembly through ordinary hotload before executing startup code.
 	/// TypeLibrary discovers members and attributes through its existing assembly registration path.
 	/// </summary>
