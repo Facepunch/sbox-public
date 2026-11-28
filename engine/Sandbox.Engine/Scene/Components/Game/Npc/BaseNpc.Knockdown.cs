@@ -42,7 +42,14 @@ public partial class BaseNpc : IScenePhysicsEvents
 
 	internal enum KnockdownStates { None, Down, GettingUp }
 
-	[Sync( SyncFlags.FromHost ), Expose] internal KnockdownStates KnockdownState { get; private set; }
+	[Sync( SyncFlags.FromHost )] private int NetworkKnockdownState { get; set; }
+
+	[Expose]
+	internal KnockdownStates KnockdownState
+	{
+		get => (KnockdownStates)NetworkKnockdownState;
+		private set => NetworkKnockdownState = (int)value;
+	}
 
 	private ModelPhysics _knockdownPhysics;
 	private Rigidbody _pelvis;
