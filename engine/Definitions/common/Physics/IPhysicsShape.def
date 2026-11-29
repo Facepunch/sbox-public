@@ -10,6 +10,11 @@ native class CQueryResult as NativeEngine.CQueryResult
 
 	int Count();
 	IPhysicsShape Element( int i );
+	inline IPhysicsBody BodyAt( int i )
+	{
+		const IPhysicsShape *pShape = self->Element( i );
+		return pShape ? pShape->GetBody() : nullptr;
+	}
 	void RemoveAll();
 }
 

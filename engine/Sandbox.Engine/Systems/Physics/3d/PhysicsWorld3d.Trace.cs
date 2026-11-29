@@ -197,11 +197,7 @@ partial class PhysicsWorld3d
 
 		for ( int i = 0; i < count; ++i )
 		{
-			var shape = results.Element( i );
-			if ( !shape.IsValid() )
-				continue;
-
-			var body = shape.Body;
+			var body = results.BodyAt( i )?.Owner;
 			if ( !body.IsValid() )
 				continue;
 
