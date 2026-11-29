@@ -183,22 +183,30 @@ public sealed class ClipBuilder
 		var builder = NativeEngine.AnimationClipBuilder.Create( Skeleton.native );
 		try
 		{
-			var frame = new Transform[Skeleton.BoneCount + Skeleton.BoneOffset];
-			if ( Skeleton.BoneOffset > 0 )
-				frame[0] = IsAdditive ? Transform.Zero.WithScale( 0f ) : Transform.Zero;
+			var boneOffset = Skeleton.BoneOffset;
+			var hasFrames = rootMotion.Count > 0;
+			var storedFrames = CollectionsMarshal.AsSpan( transforms );
+			var uploadBuffer = !hasFrames || boneOffset > 0 ? new Transform[Skeleton.BoneCount + boneOffset] : null;
+			if ( boneOffset > 0 )
+				uploadBuffer[0] = IsAdditive ? Transform.Zero.WithScale( 0f ) : Transform.Zero;
 
-			if ( rootMotion.Count == 0 )
+			if ( !hasFrames )
 			{
 				foreach ( var bone in Skeleton.Bones )
-					frame[bone.Index + Skeleton.BoneOffset] = IsAdditive ? Transform.Zero.WithScale( 0f ) : bone.LocalTransform;
+					uploadBuffer[bone.Index + boneOffset] = IsAdditive ? Transform.Zero.WithScale( 0f ) : bone.LocalTransform;
 			}
 			for ( var i = 0; i < FrameCount; ++i )
 			{
-				if ( rootMotion.Count > 0 )
-					CollectionsMarshal.AsSpan( transforms ).Slice( i * boneCount, boneCount ).CopyTo( frame.AsSpan( Skeleton.BoneOffset ) );
+				var frame = uploadBuffer.AsSpan();
+				if ( hasFrames )
+				{
+					var boneTransforms = storedFrames.Slice( i * boneCount, boneCount );
+					if ( boneOffset == 0 ) frame = boneTransforms;
+					else boneTransforms.CopyTo( frame[boneOffset..] );
+				}
 				fixed ( Transform* data = frame )
 				{
-					if ( !builder.AddFrame( (IntPtr)data, frame.Length, rootMotion.Count > 0 ? rootMotion[i] : Transform.Zero ) )
+					if ( !builder.AddFrame( (IntPtr)data, frame.Length, hasFrames ? rootMotion[i] : Transform.Zero ) )
 						throw new InvalidOperationException( $"Failed to add frame {i} to animation clip '{name}'." );
 				}
 			}
