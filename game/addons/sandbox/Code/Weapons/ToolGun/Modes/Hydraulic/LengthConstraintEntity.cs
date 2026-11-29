@@ -206,9 +206,6 @@ public sealed class LengthConstraintEntity : Component, IPlayerControllable
 
 		if ( !Joint.IsValid() ) return;
 
-		var line = Joint.Body.WorldPosition - Joint.GameObject.WorldPosition;
-		var line_rot = Rotation.LookAt( line, WorldRotation.Up );
-
 		var renderer = GetComponent<SkinnedModelRenderer>();
 
 		if ( Animated )
@@ -232,8 +229,9 @@ public sealed class LengthConstraintEntity : Component, IPlayerControllable
 		}
 
 
-		Joint.MinLength = MinLength + (Length * (MaxLength - MinLength));
-		Joint.MaxLength = MinLength + (Length * (MaxLength - MinLength));
+		var jointLength = MinLength + (Length * (MaxLength - MinLength));
+		Joint.MinLength = jointLength;
+		Joint.MaxLength = jointLength;
 
 		if ( GetComponent<CapsuleCollider>() is CapsuleCollider capsule )
 		{
@@ -246,28 +244,31 @@ public sealed class LengthConstraintEntity : Component, IPlayerControllable
 				capsule.Tags.Set( "trigger", true );
 			}
 
-			capsule.Start = capsule.WorldTransform.PointToLocal( Joint.GameObject.WorldPosition );
-			capsule.End = capsule.WorldTransform.PointToLocal( Joint.Body.WorldPosition );
+			var capsuleTransform = capsule.WorldTransform;
+			capsule.Start = capsuleTransform.PointToLocal( Joint.GameObject.WorldPosition );
+			capsule.End = capsuleTransform.PointToLocal( Joint.Body.WorldPosition );
 		}
 
 		if ( renderer.IsValid() )
 		{
 			renderer.CreateBoneObjects = true;
 
-			var len = line.Length - MinLength;
-
 			var a = Joint.GameObject.WorldPosition;
-			var b = a + line.Normal * MinLength * 0.5f;
-			var c = b + line.Normal * len;
-			var d = c + line.Normal * MinLength * 0.5f;
+			var line = Joint.Body.WorldPosition - a;
+			var lineRotation = Rotation.LookAt( line, WorldRotation.Up );
+			var direction = line.Normal;
+			var len = line.Length - MinLength;
+			var b = a + direction * MinLength * 0.5f;
+			var c = b + direction * len;
+			var d = c + direction * MinLength * 0.5f;
 
-			renderer.GetBoneObject( 0 )?.WorldTransform = new Transform( a, line_rot );
+			renderer.GetBoneObject( 0 )?.WorldTransform = new Transform( a, lineRotation );
 			renderer.GetBoneObject( 0 )?.Flags |= GameObjectFlags.ProceduralBone;
-			renderer.GetBoneObject( 1 )?.WorldTransform = new Transform( b, line_rot ); ;
+			renderer.GetBoneObject( 1 )?.WorldTransform = new Transform( b, lineRotation );
 			renderer.GetBoneObject( 1 )?.Flags |= GameObjectFlags.ProceduralBone;
-			renderer.GetBoneObject( 2 )?.WorldTransform = new Transform( c, line_rot ); ;
+			renderer.GetBoneObject( 2 )?.WorldTransform = new Transform( c, lineRotation );
 			renderer.GetBoneObject( 2 )?.Flags |= GameObjectFlags.ProceduralBone;
-			renderer.GetBoneObject( 3 )?.WorldTransform = new Transform( d, line_rot ); ;
+			renderer.GetBoneObject( 3 )?.WorldTransform = new Transform( d, lineRotation );
 			renderer.GetBoneObject( 3 )?.Flags |= GameObjectFlags.ProceduralBone;
 		}
 
