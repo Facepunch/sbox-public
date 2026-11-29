@@ -3,6 +3,7 @@ namespace Sandbox.Npcs;
 /// <summary>
 /// Console variables that control NPC AI globally.
 /// </summary>
+[Expose]
 public static class NpcConVars
 {
 	/// <summary>
