@@ -51,9 +51,9 @@ public sealed partial class ScriptSystem
 			Defines = [],
 			GlobalUsings = ["System", "System.Collections.Generic", "System.Linq", "System.Threading.Tasks", "Sandbox"]
 		};
-		var assemblies = _context.TypeLibrary.GetTypes().Select( type => type.TargetType.Assembly )
+		var assemblies = _context.TypeLibrary.GetTypes().Select( type => type.TargetType.Assembly ).Distinct()
 			.Where( assembly => !assembly.IsDynamic && assembly != typeof( object ).Assembly
-				&& !FrameworkReferences.All.ContainsKey( assembly.GetName().Name + ".dll" ) ).Distinct().ToArray();
+				&& !FrameworkReferences.All.ContainsKey( assembly.GetName().Name + ".dll" ) ).ToArray();
 		try
 		{
 			foreach ( var reference in FrameworkReferences.All.Values ) generator.AddReference( reference );
