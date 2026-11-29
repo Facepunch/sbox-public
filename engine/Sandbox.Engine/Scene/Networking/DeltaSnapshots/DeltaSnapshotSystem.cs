@@ -139,6 +139,9 @@ internal class DeltaSnapshotSystem
 		/// By <see cref="LocalSnapshotState.NetIndex"/>.
 		/// </summary>
 		public ObjectState[] Objects = new ObjectState[64];
+		private const int MaxReusableObjectStates = 64;
+		private const int MaxReusableEntryCapacity = 16;
+		private readonly Stack<ObjectState> _reusableObjectStates = new();
 
 		public ConnectionData( Connection connection )
 		{
@@ -274,13 +277,26 @@ internal class DeltaSnapshotSystem
 			if ( index >= Objects.Length )
 				Array.Resize( ref Objects, Math.Max( index + 1, Objects.Length * 2 ) );
 
-			var state = Objects[index] ??= new ObjectState();
+			var state = Objects[index] ??= _reusableObjectStates.TryPop( out var recycled ) ? recycled : new ObjectState();
 
 			if ( state.Local != local || state.ClearGeneration != local.ClearGeneration )
 				state.Reset( local );
 
 			state.EnsureSize( local.IndexCount );
 			return state;
+		}
+
+		internal void ReleaseObjectState( int index, bool canReuse )
+		{
+			if ( index >= Objects.Length || Objects[index] is not { } state )
+				return;
+
+			Objects[index] = null;
+			if ( !canReuse || state.Acked.Length > MaxReusableEntryCapacity || _reusableObjectStates.Count >= MaxReusableObjectStates )
+				return;
+
+			state.Local = null;
+			_reusableObjectStates.Push( state );
 		}
 
 		/// <summary>
@@ -316,6 +332,7 @@ internal class DeltaSnapshotSystem
 			SentSnapshots.Clear();
 			SentClusters.Clear();
 			Array.Clear( Objects );
+			_reusableObjectStates.Clear();
 		}
 
 		/// <summary>
@@ -488,11 +505,10 @@ internal class DeltaSnapshotSystem
 		if ( index < 0 || index >= _netObjects.Count || _netObjects[index] != local )
 			return;
 
-		foreach ( var c in Connections.Values )
-		{
-			if ( index < c.Objects.Length )
-				c.Objects[index] = null;
-		}
+		// A cluster being encoded may still hold a reference to the released state.
+		var canReuse = _clusterObjects.Count == 0;
+		foreach ( var connection in Connections.Values )
+			connection.ReleaseObjectState( index, canReuse );
 
 		_netObjects[index] = null;
 		_freeNetIndices.Push( index );
