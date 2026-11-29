@@ -232,7 +232,10 @@ public sealed partial class Dresser
 			if ( c.ReplacesBody )
 				continue;
 
-			var modelPath = c.GetModel( set.Select( x => x.Clothing ).Except( new[] { c } ), tags );
+			var otherGarments = c.ConditionalModels is { Count: > 0 }
+				? set.Select( entry => entry.Clothing ).Except( new[] { c } )
+				: Enumerable.Empty<Clothing>();
+			var modelPath = c.GetModel( otherGarments, tags );
 
 #pragma warning disable CS0618 // Legacy skin items replace materials instead of adding a garment.
 			if ( string.IsNullOrEmpty( modelPath ) || !string.IsNullOrEmpty( c.SkinMaterial ) )
