@@ -279,6 +279,7 @@ public sealed partial class ScriptSystem
 		Module.Dispose();
 		UnregisterAssembly();
 		_libraries.Clear();
+		_parsedFiles.Clear();
 		_disposed = true;
 		_runtime.ClearCaches();
 	}

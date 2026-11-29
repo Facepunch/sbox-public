@@ -9,7 +9,11 @@ namespace Sandbox;
 public sealed partial class ScriptSystem
 {
 	private Dictionary<string, string> _compiledFiles = new( StringComparer.Ordinal );
+	[SkipHotload] private Dictionary<string, ParsedScriptSource> _parsedFiles = new( StringComparer.Ordinal );
 	private bool _publishingGeneratedFiles;
+	private static readonly CSharpParseOptions ScriptParseOptions = new( LanguageVersion.CSharp14, kind: SourceCodeKind.Script );
+
+	private sealed record ParsedScriptSource( string Source, CompilationUnitSyntax Root, bool HasNetworkingAttributes );
 
 	/// <summary>
 	/// Carries a preparation failure without losing its original source location.
@@ -30,17 +34,37 @@ public sealed partial class ScriptSystem
 	} );
 
 	/// <summary>
+	/// Retains only the current input set. Tree parsing and attribute detection depend on the authored path and text.
+	/// </summary>
+	private Dictionary<string, ParsedScriptSource> ParseScriptFiles( Dictionary<string, string> sources )
+	{
+		var parsed = new Dictionary<string, ParsedScriptSource>( sources.Count, StringComparer.Ordinal );
+		foreach ( var (path, source) in sources )
+		{
+			if ( _parsedFiles.TryGetValue( path, out var previous ) && previous.Source == source )
+			{
+				parsed.Add( path, previous );
+				continue;
+			}
+
+			var root = (CompilationUnitSyntax)CSharpSyntaxTree.ParseText( source, ScriptParseOptions, path ).GetRoot();
+			bool hasNetworkingAttributes = root.DescendantNodes().OfType<AttributeSyntax>().Any( attribute =>
+				TypeLibraryScriptResolver.IsNetworkingAttributeName(
+					string.Concat( attribute.Name.DescendantTokens().Select( token => token.ValueText ) ) ) );
+			parsed.Add( path, new( source, root, hasNetworkingAttributes ) );
+		}
+
+		return _parsedFiles = parsed;
+	}
+
+	/// <summary>
 	/// Generates networking declarations with the addon compiler, retaining script statements and file ownership.
 	/// Ordinary scripts keep their existing Breen compilation path.
 	/// </summary>
 	private Dictionary<string, string> GenerateFiles( Dictionary<string, string> sources )
 	{
-		var options = new CSharpParseOptions( LanguageVersion.CSharp14, kind: SourceCodeKind.Script );
-		var roots = sources.ToDictionary( pair => pair.Key,
-			pair => (CompilationUnitSyntax)CSharpSyntaxTree.ParseText( pair.Value, options, pair.Key ).GetRoot(), StringComparer.Ordinal );
-		var generatedPaths = roots.Where( pair => pair.Value.DescendantNodes().OfType<AttributeSyntax>()
-			.Any( attribute => TypeLibraryScriptResolver.IsNetworkingAttributeName(
-				string.Concat( attribute.Name.DescendantTokens().Select( token => token.ValueText ) ) ) ) )
+		var parsedFiles = ParseScriptFiles( sources );
+		var generatedPaths = parsedFiles.Where( pair => pair.Value.HasNetworkingAttributes )
 			.Select( pair => pair.Key ).ToHashSet( StringComparer.Ordinal );
 		if ( generatedPaths.Count == 0 ) return sources;
 
@@ -64,8 +88,9 @@ public sealed partial class ScriptSystem
 
 			var inputPaths = generatedPaths.ToHashSet( StringComparer.OrdinalIgnoreCase );
 			var companionIndex = 0;
-			foreach ( var (path, root) in roots.OrderBy( pair => pair.Key, StringComparer.Ordinal ) )
+			foreach ( var (path, parsed) in parsedFiles.OrderBy( pair => pair.Key, StringComparer.Ordinal ) )
 			{
+				var root = parsed.Root;
 				if ( !root.Members.Any( IsTypeDeclaration ) ) continue;
 				var inputPath = path;
 				var declarations = MaskMembers( root, member => !IsTypeDeclaration( member ) );
@@ -91,9 +116,10 @@ public sealed partial class ScriptSystem
 				var path = location.Path ?? "";
 				var start = location.StartLinePosition;
 				var offset = 0;
-				if ( roots.TryGetValue( path, out var root ) && start.Line < root.SyntaxTree.GetText().Lines.Count )
+				if ( parsedFiles.TryGetValue( path, out var parsed ) )
 				{
-					offset = root.SyntaxTree.GetText().Lines.GetPosition( start );
+					var lines = parsed.Root.SyntaxTree.GetText().Lines;
+					if ( start.Line < lines.Count ) offset = lines.GetPosition( start );
 				}
 
 				throw new FilePreparationException( new Script.ScriptError( "SCR_CODEGEN", string.Join( "\n", errors.Select( error => error.ToString() ) ),
@@ -116,7 +142,7 @@ public sealed partial class ScriptSystem
 					// Append only startup and global functions, not a second copy of the source's padding.
 					// Imports and preprocessor definitions already occur in the generated declarations.
 					var text = new System.Text.StringBuilder( file.Text );
-					foreach ( var member in roots[file.SourcePath].Members.Where( member => !IsTypeDeclaration( member ) ) )
+					foreach ( var member in parsedFiles[file.SourcePath].Root.Members.Where( member => !IsTypeDeclaration( member ) ) )
 					{
 						var location = member.GetLocation().GetMappedLineSpan();
 						text.Append( $"\n#line {location.StartLinePosition.Line + 1} {SymbolDisplay.FormatLiteral( location.Path, true )}\n" );
