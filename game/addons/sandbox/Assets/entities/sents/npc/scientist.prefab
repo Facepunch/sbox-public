@@ -415,7 +415,7 @@
           "Roll": true
         },
         "MassCenterOverride": "0,0,0",
-        "MassOverride": 100,
+        "MassOverride": 90,
         "MinImpactDamageSpeed": 500,
         "MotionEnabled": false,
         "OnComponentDestroy": null,

@@ -59,7 +59,7 @@
         },
         "BodyCollisionTags": "playercontroller",
         "BodyHeight": 72,
-        "BodyMass": 100,
+        "BodyMass": 90,
         "BodyRadius": 16,
         "BrakePower": 1.25,
         "CameraCollisionIgnore": "",
