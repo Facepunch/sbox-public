@@ -321,6 +321,16 @@ internal sealed class MemberCloner
 	// Expression trees can't assign readonly fields, reflection can.
 	private static FieldInfo ReadOnlyField( MemberDescription member ) => member is FieldDescription { IsInitOnly: true } field ? field.FieldInfo : null;
 
+	private static readonly MethodInfo BindValueCopyFactory = typeof( MemberCloner ).GetMethod( nameof( BindValueCopy ),
+		BindingFlags.NonPublic | BindingFlags.Static );
+
+	private static Action<object, object> BindValueCopy<TObject, TValue>( MethodInfo read, MethodInfo write ) where TObject : class
+	{
+		var get = read.CreateDelegate<Func<TObject, TValue>>();
+		var set = write.CreateDelegate<Action<TObject, TValue>>();
+		return ( source, target ) => set( (TObject)target, get( (TObject)source ) );
+	}
+
 	private static Action<object, object> BuildCopy( MemberDescription member )
 	{
 		if ( !member.IsRuntimeMember )
@@ -332,6 +342,16 @@ internal sealed class MemberCloner
 
 		if ( ReadOnlyField( member ) is { } readOnlyField )
 			return ( source, target ) => readOnlyField.SetValue( target, readOnlyField.GetValue( source ) );
+
+		if ( member is PropertyDescription { IsIndexer: false } description
+			&& description.PropertyInfo is { DeclaringType.IsValueType: false } property
+			&& property.GetMethod is { IsStatic: false } read && read.DeclaringType == property.DeclaringType
+			&& property.SetMethod is { IsStatic: false } write && write.DeclaringType == property.DeclaringType
+			&& !property.PropertyType.IsByRefLike )
+		{
+			return BindValueCopyFactory.MakeGenericMethod( property.DeclaringType, property.PropertyType )
+				.CreateDelegate<Func<MethodInfo, MethodInfo, Action<object, object>>>()( read, write );
+		}
 
 		var source = Expression.Parameter( typeof( object ), "source" );
 		var target = Expression.Parameter( typeof( object ), "target" );
