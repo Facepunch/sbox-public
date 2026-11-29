@@ -87,6 +87,32 @@ public class SoundDataWavTest
 	}
 
 	[TestMethod]
+	[DataRow( 5, 4 )]
+	[DataRow( 3, 3 )]
+	public void AdpcmReadsOnlyFramesPresentInTheData( int fact, int frames )
+	{
+		byte[] format = [
+			2, 0, 1, 0, 0x11, 0x2b, 0, 0, 0x22, 0x56, 0, 0, 8, 0, 4, 0,
+			8, 0, 4, 0, 1, 0, 0, 1, 0, 0
+		];
+		// Predictor zero, delta 16, samples 200 and 100, two zero nibbles.
+		byte[] block = [0, 16, 0, 200, 0, 100, 0, 0];
+		var body = new List<byte>();
+		foreach ( var (name, payload) in new[] { ("fmt ", format), ("fact", BitConverter.GetBytes( fact )), ("data", block) } )
+		{
+			body.AddRange( Encoding.ASCII.GetBytes( name ) );
+			body.AddRange( BitConverter.GetBytes( payload.Length ) );
+			body.AddRange( payload );
+		}
+
+		var decoded = SoundData.FromWav( Riff( body ) );
+		short[] expected = [100, 200, 200, 200];
+		var actual = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>( decoded.PCMData.AsSpan() );
+		Assert.AreEqual( (uint)frames, decoded.SampleCount );
+		CollectionAssert.AreEqual( expected.AsSpan( 0, frames ).ToArray(), actual.ToArray() );
+	}
+
+	[TestMethod]
 	public void ChannelExtractionPreservesFramesRateAndLoop()
 	{
 		var wav = Wav( 16, cuePoint: 1, markLength: 2 );
