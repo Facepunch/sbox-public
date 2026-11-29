@@ -466,22 +466,26 @@ public class VerletRope : Component, Component.ExecuteInEditor
 
 				var segment = p2.Position - p1.Position;
 				var segmentLength = MathF.Sqrt( segment.LengthSquared );
-				var stretch = segmentLength - this.targetSegmentLength;
-				var direction = segment / segmentLength;
-				var stretchStiffness = stretch * direction * Stiffness;
+				// Coincident points have no stretch direction. Bending is solved separately.
+				if ( segmentLength > 0f )
+				{
+					var stretch = segmentLength - this.targetSegmentLength;
+					var direction = segment / segmentLength;
+					var stretchStiffness = stretch * direction * Stiffness;
 
-				if ( p1.IsAttached )
-				{
-					p2.Position -= stretchStiffness;
-				}
-				else if ( p2.IsAttached )
-				{
-					p1.Position += stretchStiffness;
-				}
-				else
-				{
-					p1.Position += stretchStiffness * 0.5f;
-					p2.Position -= stretchStiffness * 0.5f;
+					if ( p1.IsAttached )
+					{
+						p2.Position -= stretchStiffness;
+					}
+					else if ( p2.IsAttached )
+					{
+						p1.Position += stretchStiffness;
+					}
+					else
+					{
+						p1.Position += stretchStiffness * 0.5f;
+						p2.Position -= stretchStiffness * 0.5f;
+					}
 				}
 
 				// Bending constraints for points two segments apart
