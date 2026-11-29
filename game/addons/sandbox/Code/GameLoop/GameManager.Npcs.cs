@@ -86,8 +86,9 @@ public sealed partial class GameManager : Component.IDamageable.IEvents
 	/// </summary>
 	static void SetUpNpcCorpse( BaseNpc npc, GameObject ragdoll, DamageInfo damage )
 	{
-		var velocity = RagdollPush.GetVelocity( damage, npc.GameObject, 500, 1500, out var propMass );
-		RagdollPush.Apply( ragdoll.GetComponent<ModelPhysics>(), velocity, damage.Origin, propMass );
+		var physics = ragdoll.GetComponent<ModelPhysics>();
+		// The host applies NPC corpse motion once, before the physics state is replicated.
+		RagdollPush.FromDamage( damage, npc.GameObject, 500, 1500 ).ApplyTo( physics );
 
 		ragdoll.Tags.Add( "removable" );
 

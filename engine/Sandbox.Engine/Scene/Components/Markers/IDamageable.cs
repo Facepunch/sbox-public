@@ -9,6 +9,10 @@ public abstract partial class Component
 	{
 		void OnDamage( in DamageInfo damage );
 
+		/// <summary>Called on the host for each weapon trace. Adjust the hit before it is accumulated,
+		/// or return true to handle its damage immediately.</summary>
+		bool OnTraceAttack( in DamageInfo hit ) => false;
+
 		/// <summary>
 		/// Current health, for others to read and restore. Set it to heal. To hurt, deal damage through
 		/// <see cref="OnDamage"/> instead: setting this raises no damage events. Clamping, and what happens at

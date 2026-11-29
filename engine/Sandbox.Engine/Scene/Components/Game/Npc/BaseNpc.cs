@@ -469,22 +469,53 @@ public partial class BaseNpc : Component, Component.IDamageable, BaseCombatWeapo
 
 		_dead = true;
 		_createRagdoll = dying.CreateRagdoll;
+		_pendingDeath = new IDamageable.DeathEvent { Victim = GameObject, DamageInfo = damage, Instigator = attacker };
+		try
+		{
+			if ( BeginDeathSequence( _pendingDeath ) ) return;
+		}
+		catch ( Exception exception )
+		{
+			Log.Error( exception, $"Exception in BeginDeathSequence on {this}" );
+		}
+		FinishDeath();
+	}
+
+	// Keep the accepted hit and kill credit until the NPC finishes its death sequence.
+	private IDamageable.DeathEvent _pendingDeath;
+
+	/// <summary>Return true to animate an accepted death. Call FinishDeath when the sequence ends.</summary>
+	protected virtual bool BeginDeathSequence( IDamageable.DeathEvent death ) => false;
+
+	/// <summary>Completes the accepted death once, preserving the lethal hit and its instigator.</summary>
+	protected void FinishDeath()
+	{
+		if ( !Networking.IsHost || IsGone || _pendingDeath is not { } pending ) return;
+		_pendingDeath = null;
 
 		try
 		{
 			Speech?.Stop();
-			OnDeath( new IDamageable.DeathEvent { Victim = GameObject, DamageInfo = damage, Instigator = attacker } );
+			OnDeath( pending );
 		}
 		catch ( Exception exception )
 		{
 			Log.Error( exception, $"Exception in OnDeath on {this}" );
 		}
 
-		var death = new IDamageable.DeathEvent { Victim = GameObject, DamageInfo = damage, Instigator = attacker, Ragdoll = _ragdoll };
+		var death = new IDamageable.DeathEvent { Victim = GameObject, DamageInfo = pending.DamageInfo, Instigator = pending.Instigator, Ragdoll = _ragdoll };
 		Scene?.RunEvent<IDamageable.IEvents>( x => x.OnDied( death ) );
 
-		if ( IsValid )
-			GameObject.Destroy();
+		if ( !IsValid ) return;
+
+		// Destruction is deferred. Retire the old hull before the corpse's first physics step.
+		if ( _ragdoll.IsValid() )
+		{
+			foreach ( var collider in GetComponentsInChildren<Collider>() )
+				collider.Enabled = false;
+		}
+
+		GameObject.Destroy();
 	}
 
 	/// <summary>

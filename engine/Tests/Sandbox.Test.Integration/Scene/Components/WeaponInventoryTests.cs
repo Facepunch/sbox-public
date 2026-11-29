@@ -1095,8 +1095,7 @@ public class BaseWeaponShootingTest
 	}
 
 	/// <summary>
-	/// A volley fires one trace per pellet and every pellet that hits deals its own
-	/// damage.
+	/// A volley traces each pellet and combines consecutive hits on the same target.
 	/// </summary>
 	[TestMethod]
 	public void ShootBulletsFiresEveryPellet()
@@ -1111,8 +1110,8 @@ public class BaseWeaponShootingTest
 
 		Assert.AreEqual( 8, pellets.Length );
 		Assert.IsTrue( pellets.All( p => p.Hit ), "a huge target catches every pellet of a tight volley" );
-		Assert.AreEqual( 8, counter.Events, "every pellet deals its own damage" );
-		Assert.AreEqual( 5f, counter.LastAmount, 0.01f );
+		Assert.AreEqual( 1, counter.Events, "consecutive pellets deal their damage together" );
+		Assert.AreEqual( 40f, counter.LastAmount, 0.01f );
 	}
 
 	/// <summary>
@@ -1141,8 +1140,8 @@ public class BaseWeaponShootingTest
 
 		weapon.PrimaryAttack();
 
-		Assert.AreEqual( 4, counter.Events, "the attack fires the configured pellet count" );
-		Assert.AreEqual( 12f, counter.LastAmount, 0.01f );
+		Assert.AreEqual( 1, counter.Events, "the volley hits one target" );
+		Assert.AreEqual( 48f, counter.LastAmount, 0.01f );
 		Assert.AreEqual( -1, weapon.Clip1, "an unheld weapon spends nothing" );
 	}
 

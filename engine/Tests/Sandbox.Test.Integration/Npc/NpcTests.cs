@@ -19,6 +19,9 @@ public static class NpcTestKit
 		public GameObject HurtBy;
 		public GameObject KilledBy;
 		public int RagdollCalls;
+		public bool DeferDeath;
+		protected override bool BeginDeathSequence( Component.IDamageable.DeathEvent death ) => DeferDeath;
+		public void EndDeathSequence() => FinishDeath();
 		public Action<Component.IDamageable.DamageEvent> Shaping;
 		public Action<Component.IDamageable.DamageEvent> Hurting;
 		public Action<Component.IDamageable.DeathEvent> Dying;
@@ -151,6 +154,31 @@ public class NpcDamageTests
 		NpcTestKit.Hurt( npc, 1 );
 		Assert.AreEqual( 1, npc.Log.Times( "die" ) );
 		Assert.IsNotNull( listener.Died );
+	}
+
+	[TestMethod]
+	public void DeferredDeathFinishesOnceWithOriginalDamageAndInstigator()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var (npc, listener) = NpcTestKit.Spawn( scene );
+		var instigator = scene.CreateObject();
+		var lethal = new DamageInfo( 500, scene.CreateObject(), null ) { Impulse = Vector3.Up * 900 };
+		npc.DeferDeath = true;
+		listener.Damaging = e => e.Instigator = instigator;
+
+		((Component.IDamageable)npc).OnDamage( lethal );
+		Assert.AreEqual( 0f, npc.Health );
+		Assert.IsNull( listener.Died );
+		Assert.IsFalse( npc.GameObject.IsDestroyed );
+		NpcTestKit.Hurt( npc, 20 );
+		npc.EndDeathSequence();
+		npc.EndDeathSequence();
+
+		Assert.AreEqual( 1, npc.Log.Times( "hurt" ) );
+		Assert.AreEqual( 1, npc.Log.Times( "died" ) );
+		Assert.AreSame( lethal, listener.Died.DamageInfo );
+		Assert.AreSame( instigator, listener.Died.Instigator );
 	}
 
 	[TestMethod]

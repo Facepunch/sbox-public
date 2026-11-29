@@ -418,6 +418,13 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 	[Sync]
 	public GameObject LastAttacker { get; set; }
 
+	bool Component.IDamageable.OnTraceAttack( in DamageInfo hit )
+	{
+		if ( IsProxy ) return false;
+		OnDamage( hit );
+		return true;
+	}
+
 	public void OnDamage( in DamageInfo damage )
 	{
 		LastAttacker = damage.Attacker;
@@ -501,6 +508,9 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 	public void Kill( DamageInfo damage = null )
 	{
 		OnBreak( damage );
+		// Destroy is deferred. Clear the broken prop from subsequent traces this frame.
+		foreach ( var collider in GetComponentsInChildren<Collider>() )
+			collider.Enabled = false;
 		GameObject.Destroy();
 	}
 
