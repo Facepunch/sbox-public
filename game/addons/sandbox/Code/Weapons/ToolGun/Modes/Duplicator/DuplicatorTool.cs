@@ -275,7 +275,7 @@ public sealed partial class DuplicatorTool : ToolMode
 	{
 		if ( !Rpc.Caller.IsHost && Rpc.Caller != Network.Owner ) return;
 
-		if ( spawner is null )
+		if ( spawner is not { } currentSpawner )
 			return;
 
 		var player = Player.FindForConnection( Rpc.Caller );
@@ -283,17 +283,20 @@ public sealed partial class DuplicatorTool : ToolMode
 
 		var spawnData = new Global.ISpawnEvents.SpawnData
 		{
-			Spawner = spawner,
+			Spawner = currentSpawner,
 			Transform = dest,
 			Player = player.Network.Owner
 		};
 
-		Scene.RunEvent<Global.ISpawnEvents>( x => x.OnSpawn( spawnData ) );
+		using ( currentSpawner.InspectSerializedObjects() )
+		{
+			Scene.RunEvent<Global.ISpawnEvents>( x => x.OnSpawn( spawnData ) );
+		}
 
 		if ( spawnData.Cancelled )
 			return;
 
-		var objects = await spawner.Spawn( dest, player );
+		var objects = await currentSpawner.Spawn( dest, player );
 
 		if ( objects is { Count: > 0 } )
 		{
@@ -303,7 +306,7 @@ public sealed partial class DuplicatorTool : ToolMode
 
 			Scene.RunEvent<Global.ISpawnEvents>( x => x.OnPostSpawn( new Global.ISpawnEvents.PostSpawnData
 			{
-				Spawner = spawner,
+				Spawner = currentSpawner,
 				Transform = dest,
 				Player = player.Network.Owner,
 				Objects = objects
