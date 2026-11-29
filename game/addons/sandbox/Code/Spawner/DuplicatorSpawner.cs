@@ -158,10 +158,40 @@ public sealed class DuplicatorSpawner : ISpawner
 		{
 			Objects = Objects,
 			Bounds = Bounds,
-			PreviewModels = PreviewModels?.ConvertAll( static preview =>
-				new DuplicationData.PreviewModel( Sandbox.Json.FromNode<Model>( preview.Model ), preview.Transform, preview.Bones, preview.Bounds, preview.Builder ) ),
+			PreviewModels = ResolvePreviewModels(),
 			Packages = Packages
 		};
+
+		private List<DuplicationData.PreviewModel> ResolvePreviewModels()
+		{
+			if ( PreviewModels is null )
+				return null;
+
+			Dictionary<string, Model> modelsByPath = null;
+			var previews = new List<DuplicationData.PreviewModel>( PreviewModels.Count );
+			foreach ( var preview in PreviewModels )
+			{
+				Model model;
+				if ( preview.Model is JsonValue value && value.TryGetValue<string>( out var path ) && path is not null )
+				{
+					modelsByPath ??= new( StringComparer.Ordinal );
+					if ( !modelsByPath.TryGetValue( path, out model ) )
+					{
+						model = Sandbox.Json.FromNode<Model>( preview.Model );
+						if ( model is { IsError: false } )
+							modelsByPath.Add( path, model );
+					}
+				}
+				else
+				{
+					model = Sandbox.Json.FromNode<Model>( preview.Model );
+				}
+
+				previews.Add( new( model, preview.Transform, preview.Bones, preview.Bounds, preview.Builder ) );
+			}
+
+			return previews;
+		}
 	}
 
 	private record struct StoredPreviewModel( JsonNode Model, Transform Transform, Transform[] Bones, BBox Bounds, BuilderRecipe Builder = null );
