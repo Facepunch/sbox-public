@@ -1,4 +1,4 @@
-﻿using Sandbox.UI;
+using Sandbox.UI;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -180,7 +180,8 @@ public sealed partial class DuplicatorTool : ToolMode
 
 		var tempDupe = DuplicationData.CreateFromObjects( builder.Objects, selectionAngle );
 
-		CopiedJson = Json.Serialize( tempDupe );
+		var json = Json.Serialize( tempDupe );
+		PublishLocalCopy( tempDupe, json );
 
 		PlayerData.For( Rpc.Caller )?.AddStat( "tool.duplicator.copy" );
 	}
@@ -193,17 +194,35 @@ public sealed partial class DuplicatorTool : ToolMode
 		if ( spawner is not null && string.Equals( _parsedJson, CopiedJson, StringComparison.Ordinal ) )
 			return;
 
-		_parsedJson = CopiedJson;
-		spawner = null;
+		ResetCopy( CopiedJson );
+		if ( !string.IsNullOrWhiteSpace( CopiedJson ) )
+			SetCopy( DuplicatorSpawner.FromJson( CopiedJson ) );
+	}
 
+	private void PublishLocalCopy( DuplicationData dupe, string json )
+	{
+		// The host just built this snapshot. The synced JSON is still needed by clients and storage.
+		if ( spawner is null || !string.Equals( _parsedJson, json, StringComparison.Ordinal ) )
+		{
+			ResetCopy( json );
+			SetCopy( new DuplicatorSpawner( dupe, json ) );
+		}
+
+		CopiedJson = json;
+	}
+
+	private void ResetCopy( string json )
+	{
+		_parsedJson = json;
+		spawner = null;
 		_rotationOffset = Rotation.Identity;
 		_spinRotation = Rotation.Identity;
 		_snapRotation = Rotation.Identity;
+	}
 
-		if ( string.IsNullOrWhiteSpace( CopiedJson ) )
-			return;
-
-		spawner = DuplicatorSpawner.FromJson( CopiedJson );
+	private void SetCopy( DuplicatorSpawner value )
+	{
+		spawner = value;
 		if ( Player?.IsLocalPlayer == true ) CloudLoadTracker.Track( spawner.Loading );
 	}
 
