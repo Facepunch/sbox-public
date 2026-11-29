@@ -165,6 +165,8 @@ public partial class Physgun : ScreenWeapon
 			if ( !_grabEffect.IsValid() )
 			{
 				_grabEffect = GrabEffectPrefab.Clone( endTx );
+				if ( _grabEffect.IsValid() && _grabEffect.GetComponent<PhysgunGrabSpark>()?.Spark is { } spark )
+					GameObject.Clone( spark, new CloneConfig { Transform = endTx, StartEnabled = true } );
 			}
 
 			if ( _grabEffect.IsValid() )
@@ -490,4 +492,9 @@ public partial class Physgun : ScreenWeapon
 		so.Attributes.Set( "Band2", new Vector4( 0.48f, 0.28f, 0f, 0f ) );
 		so.Attributes.Set( "Band3", new Vector4( 0.52f, 0.32f, 0f, 0f ) );
 	}
+}
+
+internal sealed class PhysgunGrabSpark : Component
+{
+	[Property] public PrefabFile Spark { get; set; }
 }
