@@ -276,6 +276,12 @@ public abstract partial class Component : BytePack.ISerializer
 					prop.SetValue( this, value );
 				}
 			}
+			else if ( prop.Name == nameof( ModelRenderer.BodyGroups )
+				&& prop.MemberInfo.DeclaringType == typeof( ModelRenderer )
+				&& ModelRenderer.IsRoundedBodyGroupMask( node ) )
+			{
+				prop.SetValue( this, ulong.MaxValue );
+			}
 			else
 			{
 				prop.SetValue( this, Json.FromNode( node, prop.PropertyType ) );

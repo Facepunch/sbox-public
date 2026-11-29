@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using static Sandbox.Component;
 
 namespace Sandbox;
@@ -81,6 +82,14 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 
 			Update();
 		}
+	}
+
+	internal static bool IsRoundedBodyGroupMask( JsonNode node )
+	{
+		// Old JSON writers rounded the maximum mask when they stored it as a double.
+		return node is JsonValue mask
+			&& ((mask.TryGetValue<decimal>( out var number ) && number == 18446744073709552000m)
+				|| (mask.TryGetValue<string>( out var text ) && text == "18446744073709552000"));
 	}
 
 	public bool HasBodyGroups => Model?.Parts.All.Sum( x => x.Choices.Count ) > 1;

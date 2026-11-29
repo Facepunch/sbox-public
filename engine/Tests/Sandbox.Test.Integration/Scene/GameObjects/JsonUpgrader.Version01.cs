@@ -35,6 +35,37 @@ public class JsonUpgrader01Test
 		Game.TypeLibrary = _oldTypeLibrary;
 	}
 
+	[TestMethod]
+	[DataRow( typeof( ModelRenderer ), 0, "18446744073709552000" )]
+	[DataRow( typeof( SkinnedModelRenderer ), 1, "\"18446744073709552000\"" )]
+	[DataRow( typeof( DerivedModelRenderer ), 0, "18446744073709552000" )]
+	[DataRow( typeof( DerivedModelRenderer ), 1, "\"18446744073709552000\"" )]
+	public void DeserializeLegacyBodyGroupsAcrossRendererTypes( Type rendererType, int version, string mask )
+	{
+		Game.TypeLibrary = SharedTypeLibrary.EngineAndTests;
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		try
+		{
+			var renderer = (ModelRenderer)scene.CreateObject().Components.Create( rendererType, false );
+			renderer.BodyGroups = 1;
+			var legacy = Json.ParseToJsonObject( $$"""{"__enabled":false,"__version":{{version}},"BodyGroups":{{mask}}}""" );
+			renderer.DeserializeImmediately( legacy );
+			Assert.AreEqual( ulong.MaxValue, renderer.BodyGroups );
+
+			var valid = Json.ParseToJsonObject( """{"__enabled":false,"BodyGroups":18446744073709551614}""" );
+			renderer.DeserializeImmediately( valid );
+			Assert.AreEqual( ulong.MaxValue - 1, renderer.BodyGroups );
+			Assert.AreEqual( ulong.MaxValue - 1, renderer.Serialize()[nameof( ModelRenderer.BodyGroups )].GetValue<ulong>() );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	public sealed class DerivedModelRenderer : ModelRenderer { }
 
 	/// <summary>
 	/// https://github.com/Facepunch/sbox/issues/2086
