@@ -363,8 +363,7 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 	{
 		Paint.DrawText( item.Rect.Shrink( 32, 0, 0, 0 ), directory.Name, TextFlag.LeftCenter | TextFlag.SingleLine );
 
-		var metadata = DirectoryEntry.GetMetadata( directory.DirectoryInfo.FullName );
-		Paint.SetPen( metadata.Color );
+		Paint.SetPen( directory.Metadata.Color );
 		Paint.DrawIcon( item.Rect.Shrink( 4, 3 ), "folder", 18, TextFlag.LeftCenter );
 	}
 
@@ -711,6 +710,14 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 	}
 
 
+	[Event( "folder.metadata.changed" )]
+	void OnFolderMetadataChanged( string directory )
+	{
+		var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+		if ( Browser?.CurrentLocation is DiskLocation location && string.Equals( Directory.GetParent( directory )?.FullName, location.Path, comparison ) )
+			Refresh();
+	}
+
 	[Event( "assetsystem.newfolder" )]
 	void Refresh()
 	{
@@ -760,7 +767,6 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 					if ( Browser.CurrentLocation.Path == directory ) continue;
 					// Move Directory
 					EditorUtility.RenameDirectory( file, destinationFile );
-					DirectoryEntry.RenameMetadata( file, destinationFile );
 				}
 				else
 				{

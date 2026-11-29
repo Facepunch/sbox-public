@@ -16,13 +16,13 @@ internal class CodeWriter
 			_ = Builder.Append( new string( '\t', Indent ) );
 		}
 
-		_ = Builder.Append( line );
+		_ = Builder.Append( line?.Replace( "(  )", "()" ) );
 	}
 
 	public void WriteLine( string line = "" )
 	{
 		_ = Builder.Append( new string( '\t', Indent ) );
-		_ = Builder.AppendLine( line );
+		_ = Builder.AppendLine( line?.Replace( "(  )", "()" ) );
 	}
 
 	public void WriteLines( string text )

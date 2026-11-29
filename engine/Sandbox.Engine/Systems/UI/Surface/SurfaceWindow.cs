@@ -1083,6 +1083,23 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	}
 
 	/// <summary>
+	/// Update the progress bar on this window's taskbar button.
+	/// </summary>
+	/// <param name="state">How to display progress. Use <see cref="TaskbarProgressState.None"/> to clear it.</param>
+	/// <param name="value">Fraction complete from 0 to 1, used for normal, paused and error states.</param>
+	public void SetTaskbarProgress( TaskbarProgressState state, float value = 0 )
+	{
+		if ( Handle == IntPtr.Zero ) return;
+
+		if ( !Sdl.SetWindowProgressState( Handle, state ) ) return;
+
+		if ( state is TaskbarProgressState.Normal or TaskbarProgressState.Paused or TaskbarProgressState.Error )
+		{
+			Sdl.SetWindowProgressValue( Handle, value );
+		}
+	}
+
+	/// <summary>
 	/// A small icon over the corner of the window's taskbar button - a badge for a count, a
 	/// status. 16 pixels square is what the taskbar shows. Null clears it. The description is
 	/// what a screen reader says for it.

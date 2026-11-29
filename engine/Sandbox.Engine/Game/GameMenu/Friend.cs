@@ -36,7 +36,18 @@ public partial struct Friend : IEquatable<Friend>
 	/// </summary>
 	public readonly string Name => Sandbox.Preferences.StreamerMode
 		? Sandbox.Utility.Steam.GetAnonymousName( Id )
-		: (!SteamFriends.IsInstalled ? null : _nameCache.GetOrCreate( Id, SteamNative.Friends.GetFriendPersonaName ));
+		: (!SteamFriends.IsInstalled ? null : _nameCache.GetOrCreate( Id, ReadPersonaName ));
+
+	static string ReadPersonaName( ulong id )
+	{
+		var name = SteamNative.Friends.GetFriendPersonaName( id );
+		if ( string.IsNullOrEmpty( name ) || name == "[unknown]" )
+			SteamFriends.RequestUserInformation( id );
+
+		return name;
+	}
+
+	internal static event Action<ulong> NameChanged;
 
 	/// <summary>
 	/// The nickname you've set for this friend, otherwise returns their Steam display name
@@ -155,7 +166,10 @@ public partial struct Friend : IEquatable<Friend>
 	internal static void InvalidateCache( ulong id, PersonaChange changeFlags )
 	{
 		if ( changeFlags.Contains( PersonaChange.Name ) || changeFlags.Contains( PersonaChange.NameFirstSet ) )
+		{
 			_nameCache.Remove( id );
+			NameChanged?.Invoke( id );
+		}
 
 		if ( changeFlags.Contains( PersonaChange.Nickname ) )
 			_nicknameCache.Remove( id );

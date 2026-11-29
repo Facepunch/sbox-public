@@ -77,10 +77,10 @@
                                      Thumbnail=@((scene as IThumbnailProvider)?.Thumbnail)
                                      OnSelect=@( () => Pick( scene.Path ) ) />
                         }
-                        else if ( item is WorkshopItemDetails map )
+                        else if ( item is Storage.QueryItem map )
                         {
-                            <MapTile class="@(IsSelected( MenuUtility.LaunchMapOf( map ) ) ? "selected" : "")" Title=@map.Title Thumb=@map.Thumb
-                                     Tooltip=@(map.OwnerName is { } owner ? $"By {owner}" : null) OnSelect=@( () => Pick( MenuUtility.LaunchMapOf( map ) ) )
+                            <MapTile class="@(IsSelected( MenuUtility.LaunchMapOf( map ) ) ? "selected" : "")" Title=@map.Title Thumb=@map.Thumbnail
+                                     WorkshopMap=@map OnSelect=@( () => Pick( MenuUtility.LaunchMapOf( map ) ) )
                                      OnView=@( () => PlatformRoot.Instance?.ShowWorkshopItem( map ) ) />
                         }
                     </Item>
@@ -182,7 +182,8 @@
     static string MapTitle( ResourceLoader scene ) => (scene as ITitleProvider)?.Title is { Length: > 0 } title ? title : null;
 
     List<object> found = new();
-    WorkshopItemSearch pages;
+    Storage.Query activeQuery;
+    Storage.QueryResult page;
     bool loading;
 
     VirtualGrid Grid;
@@ -242,7 +243,14 @@
     /// </summary>
     void Find()
     {
-        pages = source is Workshop or Subscribed ? MenuUtility.SearchWorkshopMaps( search, sort, source == Subscribed ) : null;
+        activeQuery = source is Workshop or Subscribed ? new Storage.Query
+        {
+            SearchText = search,
+            SortOrder = sort,
+            SubscribedOnly = source == Subscribed,
+            TagsRequired = { "map" }
+        } : null;
+        page = null;
         found = source == Subscribed
             ? [.. localMaps.Where( map => map.Title.Contains( search, StringComparison.OrdinalIgnoreCase ) )]
             : [];
@@ -250,21 +258,23 @@
 
         if ( Grid.IsValid() ) Grid.ScrollOffset = Vector2.Zero;
 
-        if ( pages is not null ) _ = More();
+        if ( activeQuery is not null ) _ = More();
     }
 
     async Task More()
     {
-        if ( loading || pages is not { HasMore: true } asking ) return;
+        var asking = activeQuery;
+        if ( loading || asking is null || page?.HasMoreResults() == false ) return;
         loading = true;
 
-        var maps = await asking.NextAsync();
-        if ( asking != pages ) return;
+        var next = await (page is null ? asking.Run() : page.GetNextResults());
+        if ( asking != activeQuery || !IsValid ) return;
+        page = next;
 
-        var shown = found.OfType<WorkshopItemDetails>().Select( x => x.Id ).ToHashSet();
+        var shown = found.OfType<Storage.QueryItem>().Select( x => x.Id ).ToHashSet();
         shown.UnionWith( found.OfType<Package>().Select( x => x.WorkshopId ) );
 
-        foreach ( var map in maps )
+        foreach ( var map in next.Items )
         {
             if ( map.Id == 0 || !shown.Add( map.Id ) ) continue;
 
@@ -303,7 +313,7 @@
         base.Tick();
 
         // Searched for once the typing stops for a moment - a mounted game's straight away
-        if ( typed is not null && (pages is null || sinceTyped > 0.4f) )
+        if ( typed is not null && (activeQuery is null || sinceTyped > 0.4f) )
         {
             var changed = typed != search;
             search = typed;

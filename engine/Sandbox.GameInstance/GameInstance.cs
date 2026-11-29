@@ -342,10 +342,10 @@ internal class GameInstance : IGameInstance
 		if ( flags.Contains( GameLoadingFlags.Host ) && Package.TypeName == "game" && Package.Info.AllowsAddons )
 		{
 			LoadingScreen.Title = "Loading Workshop Addons";
-			Workshop.Item[] addons = [];
+			Storage.QueryItem[] addons = [];
 			try
 			{
-				addons = await Workshop.GetEnabledAddonsAsync( Application.GameIdent, token );
+				addons = await WorkshopAddons.GetEnabledAddonsAsync( Application.GameIdent, token );
 			}
 			catch ( Exception e ) when ( e is not OperationCanceledException )
 			{
@@ -354,7 +354,7 @@ internal class GameInstance : IGameInstance
 
 			foreach ( var addon in addons )
 			{
-				await GameInstanceDll.Current.WorkshopItems.LoadAsync( addon.Id, Workshop.ItemType.Addon, token );
+				await GameInstanceDll.Current.WorkshopItems.LoadAsync( addon.Id, "addon", token );
 			}
 		}
 

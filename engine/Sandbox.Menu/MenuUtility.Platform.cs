@@ -58,85 +58,17 @@ public static partial class MenuUtility
 	{
 		if ( id == 0 ) return null;
 
-		// As current as loading it checks for updates with, so Steam answers that check from its cache
-		var item = await Workshop.FetchAsync( id, default, Workshop.UpdateCheckCacheAge );
+		// Ask Steam for game details at most a minute old.
+		var item = await Sandbox.Storage.GetItemAsync( id, maxCacheAge: 60 );
 		if ( item?.PackageIdent is not { } ident ) return null;
 
 		return await Package.FetchAsync( ident, false );
 	}
 
 	/// <summary>
-	/// The first couple of dozen games on the Workshop in <paramref name="sort"/>'s order.
-	/// </summary>
-	public static async Task<WorkshopItemDetails[]> FindWorkshopGamesAsync( Sandbox.Storage.SortOrder sort )
-	{
-		const int count = 24;
-
-		var found = new List<WorkshopItemDetails>();
-		var pages = SearchWorkshopGames( sort: sort );
-
-		while ( found.Count < count && pages.HasMore )
-			found.AddRange( await pages.NextAsync() );
-
-		return found.Take( count ).ToArray();
-	}
-
-	/// <summary>
-	/// Games on the Workshop, a page at a time - for a list that loads more as it's
-	/// scrolled. With <paramref name="mine"/>, just what you've published - friends only and private too. With
-	/// <paramref name="subscribed"/>, just the ones you're subscribed to.
-	/// </summary>
-	public static WorkshopItemSearch SearchWorkshopGames( string search = null, Sandbox.Storage.SortOrder? sort = null, IEnumerable<string> tags = null, bool mine = false, bool subscribed = false )
-	{
-		var query = new Workshop.Query( search ).WithType( Workshop.ItemType.Game );
-
-		if ( mine )
-			query.WithAuthor( Game.SteamId );
-
-		if ( subscribed )
-			query.WithSubscribed();
-
-		foreach ( var tag in tags ?? [] )
-			query.WithTag( tag );
-
-		if ( sort is { } order )
-			query.WithSort( WorkshopSort( order ) );
-
-		return new WorkshopItemSearch( query );
-	}
-
-	static Workshop.SortOrder WorkshopSort( Sandbox.Storage.SortOrder sort ) => sort switch
-	{
-		Sandbox.Storage.SortOrder.RankedByTrend => Workshop.SortOrder.Trending,
-		Sandbox.Storage.SortOrder.RankedByPublicationDate => Workshop.SortOrder.Newest,
-		Sandbox.Storage.SortOrder.RankedByLastUpdatedDate => Workshop.SortOrder.Updated,
-		Sandbox.Storage.SortOrder.RankedByVotesUp => Workshop.SortOrder.Votes,
-		Sandbox.Storage.SortOrder.RankedByTotalUniqueSubscriptions => Workshop.SortOrder.Subscriptions,
-		Sandbox.Storage.SortOrder.RankedByTotalPlaytime => Workshop.SortOrder.Playtime,
-		_ => Workshop.SortOrder.Popular
-	};
-
-	/// <summary>
-	/// Maps on the Workshop, a page at a time - for a list that loads more as it's scrolled. With
-	/// <paramref name="subscribed"/>, just the ones you're subscribed to.
-	/// </summary>
-	public static WorkshopItemSearch SearchWorkshopMaps( string search = null, Sandbox.Storage.SortOrder? sort = null, bool subscribed = false )
-	{
-		var query = new Workshop.Query( search ).WithType( Workshop.ItemType.Map );
-
-		if ( subscribed )
-			query.WithSubscribed();
-
-		if ( sort is { } order )
-			query.WithSort( WorkshopSort( order ) );
-
-		return new WorkshopItemSearch( query );
-	}
-
-	/// <summary>
 	/// The Workshop item ID the map chooser passes to <see cref="LaunchArguments.Map"/>. Null for a missing item.
 	/// </summary>
-	public static string LaunchMapOf( WorkshopItemDetails map ) => map is { Id: > 0 } ? map.Id.ToString() : null;
+	public static string LaunchMapOf( Sandbox.Storage.QueryItem map ) => map is { Id: > 0 } ? map.Id.ToString() : null;
 
 	/// <summary>
 	/// Swaps a map's package ident for the Workshop item ID it's published as. Anything else comes back as it is.
@@ -176,65 +108,47 @@ public static partial class MenuUtility
 	/// <summary>
 	/// The tags a game can be found by - what it is, as its publisher picked
 	/// </summary>
-	public static IReadOnlyList<string> WorkshopGameTags => Workshop.GameTags;
+	public static IReadOnlyList<string> WorkshopGameTags => Sandbox.Storage.GameTags;
 
 	/// <summary>
 	/// The tags a game can be found by - how it's played, from its player settings
 	/// </summary>
-	public static IReadOnlyList<string> WorkshopPlayerTags => Workshop.PlayerTags;
+	public static IReadOnlyList<string> WorkshopPlayerTags { get; } = ["Singleplayer", "Multiplayer", "Co-op", "Versus"];
 
 	/// <summary>
 	/// The games sbox.game features, in its order, as the Workshop has them
 	/// </summary>
-	[Obsolete( "The Featured menu page has been retired. Use SearchWorkshopGames to browse games." )]
-	public static async Task<WorkshopItemDetails[]> FindFeaturedWorkshopGamesAsync( int count = 24 )
+	[Obsolete( "The Featured menu page has been retired. Use Storage.Query to browse games." )]
+	public static async Task<Sandbox.Storage.QueryItem[]> FindFeaturedWorkshopGamesAsync( int count = 24 )
 	{
 		var featured = await Package.FindAsync( "type:game in:facepunch.featured-games", count );
 		var ids = await Task.WhenAll( (featured?.Packages ?? []).Select( GetWorkshopIdAsync ) );
 
-		return await DetailsOfItemsAsync( await FetchWorkshopItemsInOrderAsync( ids.Where( x => x != 0 ).Distinct().ToArray() ) );
+		return await FetchWorkshopItemsInOrderAsync( ids.Where( x => x != 0 ).Distinct().ToArray() );
 	}
 
 	/// <summary>
 	/// Your Workshop games - the ones in <paramref name="recent"/> first, in that order, then everything else installed
 	/// here.
 	/// </summary>
-	public static async Task<WorkshopItemDetails[]> FindYourWorkshopGamesAsync( IReadOnlyCollection<ulong> recent )
+	public static async Task<Sandbox.Storage.QueryItem[]> FindYourWorkshopGamesAsync( IReadOnlyCollection<ulong> recent )
 	{
 		var played = await FetchWorkshopItemsInOrderAsync( recent );
-		var installed = await new Workshop.Query().WithType( Workshop.ItemType.Game ).WithInstalled().RunAsync();
+		var installed = await new Sandbox.Storage.Query { InstalledOnly = true, TagsRequired = { "game" } }.Run();
 
-		return await DetailsOfItemsAsync( played.Concat( installed?.Items ?? [] ) );
-	}
-
-	/// <summary>
-	/// The games you've favourited on the Workshop.
-	/// </summary>
-	public static async Task<WorkshopItemDetails[]> FindFavouriteWorkshopGamesAsync()
-	{
-		var favourites = await new Workshop.Query().WithType( Workshop.ItemType.Game ).WithFavourited().RunAsync();
-		return await DetailsOfItemsAsync( favourites?.Items ?? [] );
+		return played.Concat( installed.Items ).DistinctBy( item => item.Id ).ToArray();
 	}
 
 	/// <summary>
 	/// These items from the Workshop, in this order - leaving out any it hasn't got
 	/// </summary>
-	static async Task<Workshop.Item[]> FetchWorkshopItemsInOrderAsync( IReadOnlyCollection<ulong> ids )
+	static async Task<Sandbox.Storage.QueryItem[]> FetchWorkshopItemsInOrderAsync( IReadOnlyCollection<ulong> ids )
 	{
 		if ( ids.Count == 0 ) return [];
 
-		var found = (await Workshop.FetchAsync( ids, default )).ToDictionary( x => x.Id );
+		var result = await Sandbox.Storage.QueryFilesAsync( ids, default );
+		var found = result.Items.ToDictionary( x => x.Id );
 		return ids.Select( found.GetValueOrDefault ).Where( x => x is not null ).ToArray();
 	}
 
-	/// <summary>
-	/// The details of Workshop items, once each, with their creators' names requested from Steam.
-	/// </summary>
-	internal static async Task<WorkshopItemDetails[]> DetailsOfItemsAsync( IEnumerable<Workshop.Item> items )
-	{
-		var uniqueItems = items.Where( x => x is not null ).DistinctBy( x => x.Id ).ToArray();
-
-		await RequestOwnerNamesAsync( uniqueItems );
-		return uniqueItems.Select( WorkshopItemDetails.From ).ToArray();
-	}
 }

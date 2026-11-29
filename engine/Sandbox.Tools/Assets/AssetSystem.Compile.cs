@@ -227,7 +227,7 @@ public static partial class AssetSystem
 
 		jsonString = await context.ScanJsonAsync( jsonString );
 
-		context.Data.Write( jsonString );
+		context.Data.WriteUtf8( jsonString );
 
 		// Write binary blob data to BLOB block if companion file exists, and compile again once one does
 		var blobPath = context.AbsolutePath + "_d";

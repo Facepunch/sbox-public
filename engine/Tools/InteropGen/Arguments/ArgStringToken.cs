@@ -3,7 +3,6 @@
 //
 // Note: Only supporting passing string to native right now
 //
-[TypeName( "stringtoken" )]
 public class ArgStringToken : Arg
 {
 	public override string ManagedType => "Sandbox.StringToken";

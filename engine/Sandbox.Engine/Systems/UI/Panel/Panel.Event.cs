@@ -235,11 +235,6 @@ public partial class Panel
 			}
 		}
 
-		if ( e is PasteEvent paste )
-		{
-			OnPaste( paste.ClipboardValue );
-		}
-
 		if ( e is MousePanelEvent mpe )
 		{
 			if ( e.Is( "onclick" ) ) OnClick( mpe );
@@ -295,10 +290,21 @@ public partial class Panel
 			}
 		}
 
+		if ( e.Propagate && e is PasteEvent paste )
+		{
+			OnPaste( paste );
+		}
+
 		if ( !e.Propagate ) return;
 
 		Parent?.DispatchEventImmediate( e );
 	}
+
+	/// <summary>
+	/// Handles a clipboard paste after local event listeners run. Call
+	/// <see cref="PanelEvent.StopPropagation"/> to consume it.
+	/// </summary>
+	protected virtual void OnPaste( PasteEvent e ) { }
 
 	/// <summary>
 	/// Called when the player releases their left mouse button (Mouse 1) while hovering this panel.

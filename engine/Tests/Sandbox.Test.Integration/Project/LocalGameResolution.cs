@@ -374,7 +374,7 @@ public class LocalGameResolutionTest
 			var table = game.Dll.ServerPackages.StringTable;
 			var ready = new ServerPackages.PackageInfo { ResourcesReady = true };
 			table.Set( localGame, liveUpdate ? default : ready );
-			game.Dll.WorkshopItems.StringTable.Set( mapId.ToString(), new WorkshopItems.ItemInfo { Id = mapId, Type = Workshop.ItemType.Map, ResourcesReady = true } );
+			game.Dll.WorkshopItems.StringTable.Set( mapId.ToString(), new WorkshopItems.ItemInfo { Id = mapId, TypeName = "map", ResourcesReady = true } );
 
 			// With a live update the registered game keeps the join waiting until the host marks it ready.
 			var join = liveUpdate ? game.Dll.LoadNetworkTables( system ) : null;

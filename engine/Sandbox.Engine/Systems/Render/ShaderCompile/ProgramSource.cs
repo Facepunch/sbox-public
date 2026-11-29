@@ -205,12 +205,11 @@ class ProgramSource
 		return true;
 	}
 
+	/// <summary>
+	/// Serialize this program with the bytecode collected from its compiled combinations.
+	/// </summary>
 	public byte[] BuildCompiledShader( Shader vfx )
 	{
-		// Step 1. Copy all our compiled shaders into a CVfxByteCodeManager
-		using var buffer = CUtlBuffer.Create();
-		vfx.native.WriteProgramToBuffer( ProgramType, builder, buffer );
-
-		return buffer.ToArray();
+		return vfx.native.SerializeProgram( ProgramType, builder );
 	}
 }

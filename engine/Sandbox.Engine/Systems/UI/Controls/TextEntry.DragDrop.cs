@@ -96,7 +96,7 @@ public partial class TextEntry
 		var elements = StringInfo.ParseCombiningCharacters( before );
 		var offset = letter < elements.Length ? elements[letter] : before.Length;
 		Label.SetCaretPosition( letter );
-		OnPaste( drop.Text );
+		InsertText( drop.Text );
 		if ( Text != before.Insert( offset, drop.Text ) ) drop.Action = DropAction.Copy;
 	}
 

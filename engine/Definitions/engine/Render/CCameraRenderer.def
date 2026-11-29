@@ -1,7 +1,7 @@
 ﻿
 #include "camerarenderer.h"
 
-native enum SceneViewFlags_t is NativeEngine.SceneViewFlags;
+native enum SceneViewFlags_t as NativeEngine.SceneViewFlags;
 
 native class CCameraRenderer
 {

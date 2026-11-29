@@ -42,7 +42,7 @@ internal class TerrainMaterialCompiler : ResourceCompiler
 			childContext.Compile();
 		}
 
-		Context.Data.Write( jsonString );
+		Context.Data.WriteUtf8( jsonString );
 		return Task.FromResult( true );
 
 		/*

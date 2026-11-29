@@ -56,8 +56,7 @@ public class AnimationResourceGuidTests
 		var kv = NativeEngine.EngineGlue.JsonToKeyValues3( data.ToJsonString() );
 		try
 		{
-			using var buffer = kv.Save();
-			return buffer.ToArray();
+			return kv.Save();
 		}
 		finally
 		{

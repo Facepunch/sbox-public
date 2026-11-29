@@ -541,13 +541,10 @@ public partial class ResourceSystem
 	/// <summary>
 	/// Read compiled resource as JSON from the provided buffer.
 	/// </summary>
-	internal unsafe string ReadCompiledResourceJson( Span<byte> data )
+	internal string ReadCompiledResourceJson( ReadOnlySpan<byte> data )
 	{
-		fixed ( byte* ptr = data )
-		{
-			return EngineGlue.ReadCompiledResourceFileJson( (IntPtr)ptr, data.Length )
-				?? throw new InvalidDataException( "Compiled resource has invalid JSON data or an invalid container." );
-		}
+		return EngineGlue.ReadCompiledResourceFileJson( data )
+			?? throw new InvalidDataException( "Compiled resource has invalid JSON data or an invalid container." );
 	}
 
 	/// <summary>

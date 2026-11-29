@@ -58,8 +58,8 @@ internal sealed class VPhysWriter
 
 	void WriteDATABlock()
 	{
-		using var buffer = MeshGlue.SerializePhysicsDataFromAggregate( _native );
-		if ( buffer.IsNull || buffer.TellMaxPut() <= 0 ) return;
-		_resource.SetDataBlock( buffer.ToArray() );
+		var bytes = MeshGlue.SerializePhysicsDataFromAggregate( _native );
+		if ( bytes is not { Length: > 0 } ) return;
+		_resource.SetDataBlock( bytes );
 	}
 }

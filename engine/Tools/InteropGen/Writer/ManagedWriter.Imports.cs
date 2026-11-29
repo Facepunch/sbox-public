@@ -194,7 +194,7 @@ internal partial class ManagedWriter
 	{
 		string st = (c.Accessor || c.Static || f.Static) ? "static " : read_only;
 
-		IEnumerable<string> managedArgs = f.Parameters.Where( x => x.IsRealArgument ).Select( x => $"{x.ManagedType} {x.Name}" );
+		IEnumerable<string> managedArgs = f.Parameters.Select( x => $"{x.ManagedType} {x.Name}" );
 
 		// String-marshalling wrappers have a fat body (stackalloc + try/finally) - forcing those
 		// into every call site just bloats the code, so only force-inline the slim ones.
@@ -227,7 +227,7 @@ internal partial class ManagedWriter
 				Write( $"if ( {InternalNative}.{f.MangledName} == null ) Sandbox.Interop.ThrowNullFunctionPointer();" );
 			}
 
-			IEnumerable<string> nativeArgs = c.SelfArg( false, f.Static ).Concat( f.Parameters ).Where( x => x.IsRealArgument ).Select( x => x.ToInterop( Side.Managed ) );
+			IEnumerable<string> nativeArgs = c.SelfArg( false, f.Static ).Concat( f.Parameters ).Select( x => x.ToInterop( Side.Managed ) );
 			string args = $"{string.Join( ", ", nativeArgs )}";
 
 			string call = $"{InternalNative}.{f.MangledName}( {args} )";
@@ -299,7 +299,7 @@ internal partial class ManagedWriter
 				}
 
 				string call = $"{InternalNative}.Set__{f.MangledName}( {args}{f.Return.ToInterop( Side.Managed )} );";
-				call = f.Return.WrapFunctionCall( call, Side.Managed ).Replace( "returnvalue", "value" );
+				call = f.Return.WrapFunctionCall( call, Side.Managed );
 				Write( call );
 
 			}
@@ -331,7 +331,7 @@ internal partial class ManagedWriter
 
 			foreach ( Function f in c.Functions )
 			{
-				IEnumerable<string> managedArgs = c.SelfArg( false, f.Static ).Concat( f.Parameters ).Where( x => x.IsRealArgument ).Select( x => $"{x.DelegateType( Side.Managed, Dir.Outgoing )}" ).Concat( new[] { f.Return.DelegateType( Side.Managed, Dir.Incoming ) } );
+				IEnumerable<string> managedArgs = c.SelfArg( false, f.Static ).Concat( f.Parameters ).Select( x => $"{x.DelegateType( Side.Managed, Dir.Outgoing )}" ).Concat( new[] { f.Return.DelegateType( Side.Managed, Dir.Incoming ) } );
 				string managedArgss = $"{string.Join( ", ", managedArgs )}";
 
 				string nogc = "";

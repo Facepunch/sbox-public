@@ -98,7 +98,7 @@ public partial class Package
 	async Task<bool> PrefetchWorkshopFiles( CancellationToken token, PackageLoadOptions options )
 	{
 		var manifest = string.Equals( TypeName, "game", StringComparison.OrdinalIgnoreCase ) ? Revision.DownloadManifestAsync( token ) : Task.CompletedTask;
-		var folder = await Workshop.InstallContentAsync( WorkshopId, Title, options.Loading, token, prefetch: true, ident: FullIdent );
+		var folder = await Storage.InstallContentAsync( WorkshopId, Title, options.Loading, token, prefetch: true, ident: FullIdent );
 		await manifest;
 		if ( folder is null ) return false;
 		UseWorkshopMeta( folder );

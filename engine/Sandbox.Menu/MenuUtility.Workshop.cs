@@ -5,42 +5,11 @@ namespace Sandbox;
 public static partial class MenuUtility
 {
 	/// <summary>
-	/// Are we subscribed to this package's workshop item? Always false for packages that aren't on the workshop.
-	/// Works with the partial packages search results give us, as long as we've seen the full one or it's installed.
-	/// </summary>
-	public static bool IsSubscribed( Package package ) => IsSubscribed( package?.WorkshopFilesId ?? 0 );
-
-	/// <summary>
-	/// Are we subscribed to this Workshop item?
-	/// </summary>
-	public static bool IsSubscribed( ulong workshopId ) => workshopId != 0 && Workshop.IsSubscribed( workshopId );
-
-	/// <summary>
-	/// Is this Workshop item downloaded on this machine - subscribed to or not?
-	/// </summary>
-	public static bool IsInstalled( ulong workshopId ) => workshopId != 0 && Workshop.GetState( workshopId ).IsInstalled;
-
-	/// <summary>
-	/// Is this Workshop item downloaded here, but older than the Workshop's? By when <paramref name="item"/> says it was
-	/// last updated as well as Steam's own say - Steam often doesn't know there's a newer one. Playing it updates it.
-	/// Asks Steam, so not every frame.
-	/// </summary>
-	public static bool NeedsUpdate( WorkshopItemDetails item )
-	{
-		if ( item is null || item.Id == 0 ) return false;
-
-		var state = Workshop.GetState( item.Id );
-		if ( !state.IsInstalled ) return false;
-
-		return state.NeedsUpdate || item.Updated.ToUnixTimeSeconds() > Workshop.GetInstalledVersion( item.Id );
-	}
-
-	/// <summary>
 	/// Subscribe to this Workshop item, so Steam keeps it installed and up to date
 	/// </summary>
 	public static void Subscribe( ulong workshopId )
 	{
-		if ( workshopId != 0 ) Workshop.Subscribe( workshopId );
+		Sandbox.Storage.Subscribe( workshopId );
 	}
 
 	/// <summary>
@@ -48,7 +17,7 @@ public static partial class MenuUtility
 	/// </summary>
 	public static void Unsubscribe( ulong workshopId )
 	{
-		if ( workshopId != 0 ) Workshop.Unsubscribe( workshopId );
+		Sandbox.Storage.Unsubscribe( workshopId );
 	}
 
 	/// <summary>
@@ -64,21 +33,21 @@ public static partial class MenuUtility
 		// So it can be played offline before it's ever been played
 		full.RememberForOffline();
 
-		Workshop.Subscribe( full.WorkshopId );
+		Sandbox.Storage.Subscribe( full.WorkshopId );
 		return true;
 	}
 
 	/// <summary>
 	/// Install this package's workshop item and take its meta from it - a game's settings are the ones it ships
-	/// with, not the backend's. <paramref name="progress"/> is told how it's coming down, if it needs to.
+	/// with, not the backend's. <paramref name="progress"/> is told the fraction downloaded as the install progresses.
 	/// False if it isn't on the workshop, or couldn't be installed.
 	/// </summary>
-	public static async Task<bool> InstallWorkshopItemAsync( Package package, Action<WorkshopDownload> progress = null, CancellationToken token = default )
+	public static async Task<bool> InstallWorkshopItemAsync( Package package, Action<float> progress = null, CancellationToken token = default )
 	{
 		if ( package is not { InstallsFromWorkshop: true } ) return false;
 
-		var folder = await Workshop.InstallAsync( package.WorkshopId,
-			progress is null ? null : x => progress( new WorkshopDownload( package.WorkshopId, package.Title, package.Thumb, x.Downloaded, x.Total ) ), token );
+		var (folder, _) = await Sandbox.Storage.InstallAsync( package.WorkshopId,
+			progress is null ? null : item => progress( item.DownloadFraction ), token );
 		if ( folder is null ) return false;
 
 		package.UseWorkshopMeta( folder );
@@ -93,7 +62,7 @@ public static partial class MenuUtility
 		var id = await GetWorkshopIdAsync( package );
 		if ( id == 0 ) return false;
 
-		Workshop.Unsubscribe( id );
+		Sandbox.Storage.Unsubscribe( id );
 		return true;
 	}
 
@@ -106,78 +75,47 @@ public static partial class MenuUtility
 		var id = await GetWorkshopIdAsync( package );
 		if ( id == 0 ) return false;
 
-		if ( !Sandbox.SteamApi.SteamFriends.OpenWebOverlay( Workshop.GetUrl( id ) ) )
+		if ( !Sandbox.SteamApi.SteamFriends.OpenWebOverlay( Sandbox.Storage.GetWorkshopUrl( id ) ) )
 			OpenUrl( $"steam://url/CommunityFilePage/{id}" );
 
 		return true;
 	}
 
 	/// <summary>
-	/// What the Steam Workshop says about this item - its page, votes and who made it. Null if there isn't one, or
-	/// Steam couldn't be asked.
-	/// </summary>
-	public static async Task<WorkshopItemDetails> FetchWorkshopItemAsync( ulong id )
-	{
-		if ( id == 0 ) return null;
-
-		var item = await Workshop.FetchAsync( id );
-		if ( item is null ) return null;
-
-		await RequestOwnerNamesAsync( [item] );
-		return WorkshopItemDetails.From( item );
-	}
-
-	/// <summary>
-	/// Steam only knows the names of people it's come across lately. Ask it about these items' owners, and give it a
-	/// couple of seconds to answer, so their details can say who made them.
-	/// </summary>
-	internal static async Task RequestOwnerNamesAsync( IEnumerable<Workshop.Item> items )
-	{
-		var owners = items.Where( x => x?.Owner is not null ).Select( x => (ulong)x.Owner.Id.Value ).Distinct().ToArray();
-
-		RealTimeSince waiting = 0;
-		while ( owners.Count( x => Sandbox.SteamApi.SteamFriends.RequestUserInformation( x ) ) > 0 && waiting < 2 )
-			await Task.Delay( 50 );
-	}
-
-	/// <summary>
 	/// A page of this workshop item's change notes, from 1 - newest first, <see cref="ChangeNotesPerPage"/> to a page.
 	/// Null if they couldn't be got.
 	/// </summary>
-	public static async Task<WorkshopChangeNotes> FetchWorkshopChangeNotesAsync( ulong id, int page = 1 )
-	{
-		var notes = await Workshop.GetChangeNotesAsync( id, page );
-		return notes is null ? null : new WorkshopChangeNotes( notes.Notes.Select( x => new WorkshopChangeNote( x.Time, x.Text ) ).ToArray(), notes.Total );
-	}
+	public static Task<WorkshopChangeNotes> FetchWorkshopChangeNotesAsync( ulong id, int page = 1 )
+		=> Sandbox.Storage.GetChangeNotesAsync( id, page );
 
 	/// <summary>
 	/// How many change notes come in a page from <see cref="FetchWorkshopChangeNotesAsync"/>
 	/// </summary>
-	public const int ChangeNotesPerPage = Workshop.ChangeNotesPerPage;
+	public const int ChangeNotesPerPage = 10;
 
 	/// <summary>
 	/// How we've voted on this workshop item - true for up, false for down, null if we haven't, or Steam couldn't be asked
 	/// </summary>
-	public static async Task<bool?> GetWorkshopVoteAsync( ulong id )
+	public static Task<bool?> GetWorkshopVoteAsync( ulong id )
 	{
-		return id == 0 ? null : await Workshop.GetVoteAsync( id );
+		return Sandbox.Storage.GetVoteAsync( id );
 	}
 
 	/// <summary>
 	/// Vote this workshop item up or down, on Steam. There's no taking a vote back, only changing it. False if Steam
 	/// didn't take it.
 	/// </summary>
-	public static async Task<bool> VoteOnWorkshopAsync( ulong id, bool up )
+	public static Task<bool> VoteOnWorkshopAsync( ulong id, bool up )
 	{
-		return id != 0 && await Workshop.VoteAsync( id, up );
+		return Sandbox.Storage.SetVoteAsync( id, up );
 	}
 
 	/// <summary>
 	/// Add this workshop item to our favourites on Steam, or take it off. False if Steam didn't take it.
 	/// </summary>
-	public static async Task<bool> FavouriteOnWorkshopAsync( ulong id, bool favourite )
+	public static Task<bool> FavouriteOnWorkshopAsync( ulong id, bool favourite )
 	{
-		return id != 0 && await Workshop.FavouriteAsync( id, favourite );
+		return Sandbox.Storage.SetFavouriteAsync( id, favourite );
 	}
 
 	/// <summary>
@@ -186,17 +124,19 @@ public static partial class MenuUtility
 	/// </summary>
 	public static async Task<WorkshopStorageItem[]> GetWorkshopStorageAsync()
 	{
-		var installed = await new Workshop.Query().WithInstalled().RunAsync();
+		var installed = await new Sandbox.Storage.Query { InstalledOnly = true }.Run();
 
-		return (installed?.Items ?? [])
-			.Select( item => new WorkshopStorageItem( WorkshopItemDetails.From( item ), KindOf( item ),
-				(long)(Sandbox.Services.Ugc.GetItem( item.Id )?.SizeOnDisk ?? 0), Workshop.IsSubscribed( item.Id ) ) )
+		var items = installed?.Items ?? [];
+
+		return items
+			.Select( item => new WorkshopStorageItem( item, KindOf( item ),
+				(long)(Sandbox.Storage.GetInstallInfo( item.Id )?.SizeOnDisk ?? 0), Sandbox.Storage.IsSubscribed( item.Id ) ) )
 			.Where( x => x.Size > 0 )
 			.OrderByDescending( x => x.Size )
 			.ToArray();
 	}
 
-	static string KindOf( Workshop.Item item )
+	static string KindOf( Sandbox.Storage.QueryItem item )
 	{
 		if ( item.Tags.Contains( "game", StringComparer.OrdinalIgnoreCase ) ) return "Game";
 		if ( item.Tags.Contains( "map", StringComparer.OrdinalIgnoreCase ) ) return "Map";
@@ -209,17 +149,8 @@ public static partial class MenuUtility
 	/// </summary>
 	public static void RemoveWorkshopDownload( WorkshopStorageItem item )
 	{
-		if ( item.Subscribed ) Workshop.Unsubscribe( item.Item.Id );
-		else Workshop.RemoveDownloaded( item.Item.Id );
-	}
-
-	/// <summary>
-	/// Everything we've favourited on the Workshop - games, maps, anything - by its id
-	/// </summary>
-	public static async Task<HashSet<ulong>> FindWorkshopFavouriteIdsAsync()
-	{
-		var favourites = await new Workshop.Query().WithFavourited().RunAsync();
-		return (favourites?.Items ?? []).Select( x => x.Id ).ToHashSet();
+		if ( item.Subscribed ) Sandbox.Storage.Unsubscribe( item.Item.Id );
+		else Sandbox.Storage.RemoveDownloaded( item.Item.Id );
 	}
 
 	/// <summary>
@@ -235,50 +166,12 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
-	/// Did we download this package's workshop item to play, rather than subscribe to it? Those can be removed.
-	/// </summary>
-	public static bool IsDownloadedOnly( Package package )
-	{
-		var id = package?.WorkshopFilesId ?? 0;
-		return id != 0 && Workshop.IsDownloadedOnly( id );
-	}
-
-	/// <summary>
 	/// Let Steam delete a package's workshop item we downloaded to play. It does in its own time.
 	/// </summary>
 	public static void RemoveDownloaded( Package package )
 	{
 		var id = package?.WorkshopFilesId ?? 0;
-		if ( id != 0 ) Workshop.RemoveDownloaded( id );
-	}
-
-	/// <summary>
-	/// The packages of the workshop items on this machine - just the ones subscribed to with
-	/// <paramref name="subscribedOnly"/>, otherwise every one downloaded - of these package types (any, if none), with
-	/// <paramref name="search"/> in their title. Works offline.
-	/// </summary>
-	public static async Task<Package[]> FindWorkshopPackagesAsync( string search, bool subscribedOnly, IEnumerable<string> packageTypes )
-	{
-		var typeNames = packageTypes?.ToArray() ?? [];
-		var types = typeNames.Select( x => Enum.TryParse<Workshop.ItemType>( x, true, out var type ) ? type : (Workshop.ItemType?)null ).OfType<Workshop.ItemType>().ToArray();
-
-		// Asked for types that aren't on the workshop - there's none of them here
-		if ( typeNames.Length > 0 && types.Length == 0 )
-			return [];
-
-		var query = new Workshop.Query( search );
-
-		foreach ( var type in types )
-			query.WithType( type );
-
-		var result = await (subscribedOnly ? query.WithSubscribed() : query.WithInstalled()).RunAsync();
-
-		var packages = await Task.WhenAll( result.Items
-			.Select( x => x.PackageIdent )
-			.Where( x => x is not null )
-			.Select( x => Package.FetchAsync( x, true ) ) );
-
-		return packages.Where( x => x is not null ).ToArray();
+		if ( id != 0 ) Sandbox.Storage.RemoveDownloaded( id );
 	}
 
 	/// <summary>
@@ -325,17 +218,22 @@ public static partial class MenuUtility
 	/// Only what Steam's actually sending. This asks Steam about each one, so poll it every so often rather
 	/// than every frame.
 	/// </summary>
-	public static WorkshopDownload[] GetWorkshopDownloads() => Workshop.GetDownloads();
+	public static (ulong Id, string Title, string Thumb, long Downloaded, long Total)[] GetWorkshopDownloads()
+	{
+		return Sandbox.Storage.GetDownloads().Select( x => (x.Id, x.Title, x.Thumb, x.Downloaded, x.Total) ).ToArray();
+	}
 
 	/// <summary>
-	/// Be told when a download ends - finished, or failed with <see cref="WorkshopDownload.Error"/> saying why.
+	/// Be told when a download ends - finished, or failed with an error message and help text.
 	/// Ones that never got going end too, so only take it as finishing something you saw come down. Dispose
 	/// what this returns to stop.
 	/// </summary>
-	public static IDisposable OnWorkshopDownloadEnded( Action<WorkshopDownload> ended )
+	public static IDisposable OnWorkshopDownloadEnded( Action<(ulong Id, string Title, string Thumb, string Error, string ErrorHelp)> ended )
 	{
-		Workshop.DownloadEnded += ended;
-		return new Sandbox.Utility.DisposeAction( () => Workshop.DownloadEnded -= ended );
+		void OnEnded( WorkshopDownload item ) => ended?.Invoke( (item.Id, item.Title, item.Thumb, item.Error, item.ErrorHelp) );
+
+		Sandbox.Storage.DownloadEnded += OnEnded;
+		return new Sandbox.Utility.DisposeAction( () => Sandbox.Storage.DownloadEnded -= OnEnded );
 	}
 }
 
@@ -346,4 +244,4 @@ public static partial class MenuUtility
 /// <param name="Kind">Game, Map or Addon</param>
 /// <param name="Size">How much room it takes on disk, in bytes</param>
 /// <param name="Subscribed">Subscribed to, rather than downloaded just to play</param>
-public sealed record WorkshopStorageItem( WorkshopItemDetails Item, string Kind, long Size, bool Subscribed );
+public sealed record WorkshopStorageItem( Sandbox.Storage.QueryItem Item, string Kind, long Size, bool Subscribed );

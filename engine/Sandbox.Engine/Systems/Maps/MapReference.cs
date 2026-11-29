@@ -60,7 +60,7 @@ internal sealed class MapReference
 		var map = new MapReference( text );
 		if ( map.lookupIdent is { } ident )
 		{
-			var id = await (lookup ?? Workshop.LookupAsync)( ident );
+			var id = await (lookup ?? Storage.LookupAsync)( ident );
 			if ( id != 0 ) return new MapReference( id.ToString() );
 		}
 		else if ( map.WorkshopId == 0 && map.LocalProject is { WorkshopId: > 0 } project )
@@ -154,7 +154,7 @@ internal sealed class MapReference
 		if ( LocalProject is { } project ) return (project.Title, project.ThumbWide, null);
 		if ( WorkshopId != 0 )
 		{
-			var item = await Workshop.FetchAsync( WorkshopId );
+			var item = await Storage.GetItemAsync( WorkshopId );
 			return (item?.Title, item?.Thumbnail, null);
 		}
 

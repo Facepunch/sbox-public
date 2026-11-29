@@ -10,12 +10,13 @@ public class Variable
 {
 	public bool Static { get; private set; }
 	public string Name { get; set; }
+	internal string Location { get; set; }
 	public Arg Return { get; set; }
 	public string MangledName { get; set; }
 
 	internal static Variable Parse( string line )
 	{
-		Match m = Regex.Match( line, @"^[\s+]?(static)?[\s+]?(.+?)\s+([a-zA-Z0-9_]+?);", RegexOptions.IgnoreCase );
+		Match m = Regex.Match( line.Split( "//", 2 )[0].Trim(), @"^(?:(static)\s+)?(.+?)\s+(\w+);$", RegexOptions.IgnoreCase );
 		if ( !m.Success )
 		{
 			return null;
@@ -25,7 +26,7 @@ public class Variable
 		{
 			Static = m.Groups[1].Success,
 			Name = m.Groups[3].Value.Trim(),
-			Return = Arg.Parse( m.Groups[2].Value + " returnvalue" )
+			Return = Arg.Parse( m.Groups[2].Value, ArgRole.Field )
 		};
 	}
 

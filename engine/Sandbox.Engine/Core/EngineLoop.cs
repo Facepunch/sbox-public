@@ -301,9 +301,6 @@ internal static class EngineLoop
 		//
 		VRSystem.FrameEnd();
 
-		// Free strings allocated by interop.
-		Interop.Free();
-
 		//
 		// Run threaded stuff that needed to
 		// happen on the main thread

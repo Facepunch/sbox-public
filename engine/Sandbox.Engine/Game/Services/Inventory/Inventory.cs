@@ -44,8 +44,7 @@ public static partial class Inventory
 		var items = ReadItems( result ).Select( x => new Item( x.ItemId, x.DefinitionId ) ).ToList();
 
 		// This can run on the thread pool, so swap in a whole list rather than editing the one being read
-		using var proof = result.Serialize();
-		CurrentBlob = proof.IsNull ? [] : proof.ToArray();
+		CurrentBlob = result.Serialize() ?? [];
 		_items = items;
 		HasLoaded = true;
 

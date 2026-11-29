@@ -27,9 +27,20 @@ public class Checkbox : Panel
 	public Panel CheckMark { get; protected set; }
 
 	/// <summary>
-	/// Use <see cref="Checked"/>.
+	/// The check state, or null when the selection has mixed values.
 	/// </summary>
-	private bool isChecked = false;
+	public bool? CheckState { get; private set; } = false;
+
+	/// <summary>
+	/// Displays a bound check state without raising change events.
+	/// </summary>
+	public void SetCheckStateWithoutNotify( bool? state )
+	{
+		if ( CheckState == state ) return;
+
+		CheckState = state;
+		UpdateState();
+	}
 
 	/// <summary>
 	/// Returns true if this checkbox is checked.
@@ -37,13 +48,13 @@ public class Checkbox : Panel
 	[Parameter]
 	public bool Checked
 	{
-		get => isChecked;
+		get => CheckState == true;
 		set
 		{
-			if ( isChecked == value )
+			if ( CheckState == value )
 				return;
 
-			isChecked = value;
+			CheckState = value;
 			OnValueChanged();
 		}
 	}
@@ -141,6 +152,11 @@ public class Checkbox : Panel
 	protected virtual void UpdateState()
 	{
 		SetClass( "checked", Checked );
+		SetClass( "mixed", CheckState is null );
+		if ( CheckMark is IconPanel icon )
+		{
+			icon.Text = CheckState is null ? "remove" : "check";
+		}
 	}
 
 	protected override void OnClick( MousePanelEvent e )

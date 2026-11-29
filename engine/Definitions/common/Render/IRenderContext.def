@@ -3,19 +3,19 @@ native enum RenderTextureDimension_t as NativeEngine.RenderTextureDimension
 native enum RenderShaderType_t as NativeEngine.RenderShaderType
 native enum RenderColorSpace_t as NativeEngine.RenderColorSpace
 
-native enum RsFilter_t is Sandbox.Rendering.FilterMode;
-native enum RsTextureAddressMode_t is Sandbox.Rendering.TextureAddressMode;
-native enum RsComparison_t is NativeEngine.ComparisonMode;
+native enum RsFilter_t as Sandbox.Rendering.FilterMode;
+native enum RsTextureAddressMode_t as Sandbox.Rendering.TextureAddressMode;
+native enum RsComparison_t as NativeEngine.ComparisonMode;
 
-native enum RenderBarrierAccessFlags_t is NativeEngine.RenderBarrierAccessFlags_t;
-native enum RenderBarrierPipelineStageFlags_t is NativeEngine.RenderBarrierPipelineStageFlags_t;
+native enum RenderBarrierAccessFlags_t as NativeEngine.RenderBarrierAccessFlags_t;
+native enum RenderBarrierPipelineStageFlags_t as NativeEngine.RenderBarrierPipelineStageFlags_t;
 
 native pointer VertexBufferHandle_t as NativeEngine.VertexBufferHandle_t
 native pointer IndexBufferHandle_t as NativeEngine.IndexBufferHandle_t
 native pointer RenderShaderHandle_t as NativeEngine.RenderShaderHandle_t
 native pointer RenderSemaphoreHandle_t as NativeEngine.RenderSemaphoreHandle_t
 
-native enum RenderImageLayout_t is NativeEngine.RenderImageLayout_t;
+native enum RenderImageLayout_t as NativeEngine.RenderImageLayout_t;
 
 native class IReadTexturePixelsCallback as NativeEngine.IReadTexturePixelsCallback
 {

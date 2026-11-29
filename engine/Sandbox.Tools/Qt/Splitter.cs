@@ -62,8 +62,15 @@ namespace Editor
 			set => _splitter.setHandleWidth( value );
 		}
 
-		public string SaveState() => _splitter.saveState();
-		public void RestoreState( string state ) => _splitter.restoreState( state );
+		/// <summary>
+		/// Save the splitter layout as Base64 for <see cref="RestoreState"/>.
+		/// </summary>
+		public string SaveState() => Convert.ToBase64String( _splitter.saveState() ?? [] );
+
+		/// <summary>
+		/// Restore a layout previously captured by <see cref="SaveState"/>.
+		/// </summary>
+		public void RestoreState( string state ) => _splitter.restoreState( DecodeLayoutState( state ) );
 
 		public void SetStretch( int cell, int stretch )
 		{

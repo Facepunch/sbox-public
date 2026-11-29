@@ -1,6 +1,6 @@
 
 
-native struct RenderViewport_t is NativeEngine.RenderViewport
+native struct RenderViewport_t as NativeEngine.RenderViewport
 delegate SboxProceduralLayerCallback;
 
 native class ISceneView as NativeEngine.ISceneView

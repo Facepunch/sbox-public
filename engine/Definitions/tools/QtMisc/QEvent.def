@@ -43,7 +43,7 @@ native class QContextMenuEvent : QInputEvent
 
 native class QKeyEvent : QInputEvent
 {
-	QString text();
+	string text();
 	bool isAutoRepeat();
 	int count();
 	int key();

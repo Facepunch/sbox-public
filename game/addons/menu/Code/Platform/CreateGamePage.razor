@@ -196,7 +196,7 @@
             MapTile.Style.BackgroundImage = Setup?.MapThumb;
     }
 
-    WorkshopDownload? download;
+    (string Title, float Fraction)? download;
     bool busy;
 
     int request;
@@ -259,10 +259,10 @@
             if ( !IsValid || mine != request ) return;
             if ( full is null ) throw new InvalidOperationException( Language.GetPhrase( "menu.games.couldn_t_load_game_settings_cancel_and_try_again" ) );
 
-            await MenuUtility.InstallWorkshopItemAsync( full, x =>
+            await MenuUtility.InstallWorkshopItemAsync( full, fraction =>
             {
                 if ( !IsValid || mine != request ) return;
-                download = x;
+                download = (full.Title, fraction);
                 StateHasChanged();
             }, token );
 

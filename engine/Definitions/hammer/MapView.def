@@ -83,7 +83,7 @@ native class CMapView as NativeHammer.CMapView
 	}
 }
 
-native struct HitInfo_t is NativeHammer.HitInfo_t
+native struct HitInfo_t as NativeHammer.HitInfo_t
 
 managed static class Editor.MapEditor.MapViewRender
 {

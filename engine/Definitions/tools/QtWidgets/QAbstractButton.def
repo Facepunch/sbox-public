@@ -1,7 +1,7 @@
 ﻿native class QAbstractButton as Native.QAbstractButton : QWidget
 {
 	void setText(QString text);
-    QString text();
+    string text();
 
     void setIcon(QIcon icon);
 	inline void setIconFromPixmap( QPixmap icon )
@@ -26,7 +26,7 @@
     void setDown(bool b);
     bool isDown();
 
-    void setIconSize(const QSize size);
+    void setIconSize(QSize size);
     void animateClick(int msec);
     void click();
     void toggle();

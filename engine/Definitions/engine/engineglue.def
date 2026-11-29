@@ -17,7 +17,7 @@ native static class EngineGlue as NativeEngine.EngineGlue
 
 	ulong ApproximateProcessMemoryUsage();
 
-	string ReadCompiledResourceFileJson( void* data, int nDataSize );
+	string ReadCompiledResourceFileJson( byte[] data );
 
 	inline void* ReadCompiledResourceFileBlock( string blockName, CastTo[ResourceFileHeader_t*] void* pHeader, int nDataSize, cref out int nSize )
 	{

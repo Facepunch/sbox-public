@@ -33,9 +33,20 @@ native class FloatBitMap_t
 	bool WritePFM( string pFilename );
 	bool WriteEXR( string pFilename, int nExrCompressionTypeType );
 
-	bool LoadFromInMemoryTGA( void* pBuffer, int nSize );
-	bool LoadFromInMemoryPSD( void* pBuffer, int nSize );
-	bool LoadFromInMemoryTIF( void* pBuffer, int nSize );
+	inline bool LoadFromInMemoryTGA( byte[] data )
+	{
+		return self->LoadFromInMemoryTGA( data.data, data.byteLength );
+	}
+
+	inline bool LoadFromInMemoryPSD( byte[] data )
+	{
+		return self->LoadFromInMemoryPSD( data.data, data.byteLength );
+	}
+
+	inline bool LoadFromInMemoryTIF( byte[] data )
+	{
+		return self->LoadFromInMemoryTIF( data.data, data.byteLength );
+	}
 
 	float Pixel( int x, int y, int z, int comp );
 	float PixelWrapped( int x, int y, int z, int comp );

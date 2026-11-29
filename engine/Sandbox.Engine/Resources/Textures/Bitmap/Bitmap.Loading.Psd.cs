@@ -9,7 +9,7 @@ public partial class Bitmap
 	/// </summary>
 	/// <param name="data">Byte array containing the PSD file data.</param>
 	/// <returns>A Bitmap instance if successful, or null if the data is not valid PSD.</returns>
-	public unsafe static Bitmap CreateFromPsdBytes( byte[] data )
+	public static Bitmap CreateFromPsdBytes( byte[] data )
 	{
 		if ( !IsPsd( data ) )
 			return default;
@@ -18,17 +18,14 @@ public partial class Bitmap
 
 		try
 		{
-			fixed ( byte* ptr = data )
-			{
-				var success = fbm.LoadFromInMemoryPSD( (IntPtr)ptr, data.Length );
-				if ( !success ) return null;
+			if ( !fbm.LoadFromInMemoryPSD( data ) )
+				return null;
 
-				var bitmap = new SKBitmap( fbm.Width(), fbm.Height(), SKColorType.Rgba8888, SKAlphaType.Unpremul );
+			var bitmap = new SKBitmap( fbm.Width(), fbm.Height(), SKColorType.Rgba8888, SKAlphaType.Unpremul );
 
-				fbm.WriteToBuffer( bitmap.GetPixels(), bitmap.ByteCount, ImageFormat.RGBA8888, false, false, 0 );
+			fbm.WriteToBuffer( bitmap.GetPixels(), bitmap.ByteCount, ImageFormat.RGBA8888, false, false, 0 );
 
-				return new Bitmap( bitmap );
-			}
+			return new Bitmap( bitmap );
 		}
 		finally
 		{

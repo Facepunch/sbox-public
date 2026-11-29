@@ -10,8 +10,7 @@ namespace Editor.CodeEditors;
 /// <summary>
 /// A project's CSX files, edited in a panel window with persistent document tabs.
 /// </summary>
-[StyleSheet.Inline( "script-editor", Styles )]
-public sealed partial class ScriptEditor : Panel
+public sealed class ScriptEditor : Panel
 {
 	readonly PanelWindow window;
 	readonly string projectRoot;
@@ -55,7 +54,8 @@ public sealed partial class ScriptEditor : Panel
 	{
 		this.window = window;
 		this.projectRoot = projectRoot;
-		AddClass( "script-editor" );
+		StyleSheet.Load( "/styles/scripteditor.scss" );
+		AddClass( "editor-window script-editor" );
 
 		var menu = AddChild( new Sandbox.UI.MenuBar() );
 		var fileMenu = menu.AddMenu( "File" );

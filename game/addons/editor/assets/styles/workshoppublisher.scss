@@ -1,0 +1,329 @@
+@import "editor.scss";
+
+.workshop-publisher
+{
+	flex-direction: column;
+
+	.body, .files, .file-tree
+	{
+		flex-direction: column;
+		flex: 1;
+		min-height: 0;
+	}
+
+	.body
+	{
+		padding: 20px 16px 20px 24px;
+		gap: 18px;
+		overflow-y: auto;
+		scrollbar-width: thin;
+		scrollbar-gutter: stable;
+	}
+
+	.field-row, .target-fields, .identity-fields
+	{
+		flex-direction: column;
+		gap: 6px;
+		min-width: 0;
+		flex-shrink: 0;
+	}
+
+	.field-label, .file-count
+	{
+		font-weight: 600;
+	}
+
+	.identity, .item-context
+	{
+		gap: 20px;
+		flex-shrink: 0;
+	}
+
+	.identity
+	{
+		align-items: flex-start;
+	}
+
+	.identity-fields, .item-context > .field-row
+	{
+		flex: 1;
+	}
+
+	.item-context
+	{
+		padding-bottom: 16px;
+		border-bottom: 1px solid $line;
+
+		.field-row > .label, .item-details
+		{
+			white-space: normal;
+		}
+
+		.target-fields > .flatbutton
+		{
+			align-self: flex-start;
+		}
+	}
+
+	.icon-picker
+	{
+		width: 108px;
+		height: 108px;
+		flex-direction: column;
+		flex-shrink: 0;
+		background-size: cover;
+		background-position: center;
+
+		&.drop-target
+		{
+			outline: 2px solid $accent;
+		}
+
+		&.has-preview
+		{
+			justify-content: flex-end;
+
+			> .icon
+			{
+				display: none;
+			}
+
+			.button-label
+			{
+				background-color: rgba( black, 0.8 );
+				color: white;
+				padding: 3px 6px;
+			}
+		}
+	}
+
+	.item-picker > .icon
+	{
+		width: 20px;
+		height: 20px;
+		flex-shrink: 0;
+		background-size: cover;
+		background-position: center;
+	}
+
+	.field-row .dropdown
+	{
+		min-height: 35px;
+	}
+
+	.description-field, .notes-row
+	{
+		flex-grow: 1;
+
+		.textentry
+		{
+			flex-grow: 1;
+			height: auto;
+			min-height: 85px;
+		}
+	}
+
+	.addon-type-choices
+	{
+		flex-wrap: wrap;
+		align-self: flex-start;
+	}
+
+	.tab.disabled, .addon-type-choices .disabled, .dropdown.disabled
+	{
+		opacity: 0.5;
+		pointer-events: none;
+	}
+
+	.files
+	{
+		padding: 0 20px 14px;
+	}
+
+	.file-summary, .tree-heading, .footer
+	{
+		align-items: center;
+		flex-shrink: 0;
+		gap: 8px;
+	}
+
+	.file-summary
+	{
+		height: 60px;
+
+		.file-count
+		{
+			font-size: 19px;
+		}
+
+		.flatbutton
+		{
+			margin-left: auto;
+		}
+	}
+
+	.tree-heading
+	{
+		height: 27px;
+		padding: 0 12px;
+		justify-content: space-between;
+		background-color: $raised;
+	}
+
+	.file-tree
+	{
+		overflow-y: auto;
+
+		.branch
+		{
+			flex-grow: 1;
+		}
+	}
+
+	.branch, .file
+	{
+		height: 27px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: flex-start;
+		padding: 0 12px 0 6px;
+		gap: 6px;
+
+		&:hover
+		{
+			background-color: $raised-hover;
+		}
+
+		.arrow
+		{
+			width: 14px;
+		}
+
+		.row-name
+		{
+			flex: 1;
+			min-width: 0;
+			white-space: nowrap;
+			text-overflow: ellipsis;
+		}
+
+		.length, .compiled, .branch-count
+		{
+			flex-shrink: 0;
+			color: $text-muted;
+		}
+	}
+
+	.file
+	{
+		padding-left: 26px;
+	}
+
+	.branch-children, .input-drawer
+	{
+		flex-direction: column;
+		flex-shrink: 0;
+	}
+
+	.branch-children
+	{
+		margin-left: 12px;
+		border-left: 1px solid $line;
+	}
+
+	.input-drawer
+	{
+		margin-top: 9px;
+
+		> .branch-children
+		{
+			max-height: 145px;
+			overflow-y: auto;
+		}
+
+		.input-owner
+		{
+			padding: 4px 12px;
+			white-space: normal;
+			flex-shrink: 0;
+		}
+	}
+
+	.message, .file-loading
+	{
+		padding: 10px 12px;
+		flex-shrink: 0;
+		white-space: normal;
+	}
+
+	.message
+	{
+		background-color: $raised;
+	}
+
+	.footer
+	{
+		padding: 12px 20px;
+		border-top: 1px solid $line;
+	}
+
+	.status
+	{
+		flex: 1;
+	}
+}
+
+// The dropdown opens in its own window.
+.publisher-menu
+{
+	max-height: 320px;
+	overflow-y: auto;
+
+	> .row
+	{
+		justify-content: flex-start;
+
+		.button-right-column
+		{
+			min-width: 0;
+			flex-grow: 1;
+		}
+
+		.button-label
+		{
+			white-space: nowrap;
+			text-overflow: ellipsis;
+		}
+
+		&.active, &:focus
+		{
+			background-color: $raised-hover;
+		}
+
+		&.selected::after
+		{
+			content: "check";
+			font-family: Material Symbols Outlined;
+			color: $accent-hover;
+		}
+	}
+
+	&.workshop-item-menu > .row
+	{
+		height: 40px;
+
+		> .icon
+		{
+			width: 32px;
+			height: 32px;
+			background-size: cover;
+			background-position: center;
+		}
+
+		&:first-child
+		{
+			color: $accent-hover;
+			border-bottom: 1px solid $line;
+		}
+	}
+}

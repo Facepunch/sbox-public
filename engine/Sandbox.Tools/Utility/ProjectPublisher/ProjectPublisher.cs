@@ -170,7 +170,7 @@ public partial class ProjectPublisher
 	ProjectPublisher( Project project )
 	{
 		Project = project;
-		Manifest = new PackageManifest();
+		Manifest = new PackageManifest { WorkshopOnly = IsWorkshopOnly };
 
 		//
 		// Copy stored metadata over
@@ -679,7 +679,7 @@ public partial class ProjectPublisher
 		}
 	}
 
-	void PromptLegalAgreement( ulong id )
+	internal static void PromptLegalAgreement( ulong id )
 	{
 		var popup = new PopupDialogWidget( "paid" );
 
@@ -695,7 +695,7 @@ public partial class ProjectPublisher
 		{
 			Clicked = () =>
 			{
-				EditorUtility.OpenFolder( $"https://steamcommunity.com/sharedfiles/filedetails/?id={id}" );
+				EditorUtility.OpenFolder( Storage.GetWorkshopUrl( id ) );
 				popup.Destroy();
 			}
 		} );

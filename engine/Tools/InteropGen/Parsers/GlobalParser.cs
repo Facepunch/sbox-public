@@ -11,7 +11,7 @@ namespace Facepunch.InteropGen.Parsers;
 /// native/managed class, struct, enum and pointer declarations, pushing a <see cref="ClassParser"/>
 /// for each class body.
 /// </summary>
-internal class GlobalParser : BaseParser
+internal class GlobalParser( InteropPipeline pipeline ) : BaseParser
 {
 	private static readonly Regex TypeRegex = new( @"^(static)?[\s+]?(class|accessor) [\s+]?(.+)", RegexOptions.IgnoreCase );
 	private static readonly Regex StructRegex = new( @"^(struct|enum|pointer) [\s+]?(.+)", RegexOptions.IgnoreCase );
@@ -78,7 +78,7 @@ internal class GlobalParser : BaseParser
 	/// </summary>
 	private void LoadInto( List<Definition> list, string str )
 	{
-		Definition d = InteropPipeline.Build( definition.Root + "/" + str );
+		Definition d = pipeline.Build( Path.Combine( definition.Root.FullName, str ) );
 		list.Add( d );
 	}
 

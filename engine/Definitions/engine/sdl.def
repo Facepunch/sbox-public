@@ -1,31 +1,32 @@
 #include "SDL3/SDL.h"
 #include "sbox/sdl_extensions.h"
 
-native enum SDL_WindowFlags is NativeEngine.Sdl.WindowFlags;
-native enum SDL_SystemCursor is NativeEngine.Sdl.SystemCursor;
-native enum SDL_FlashOperation is NativeEngine.Sdl.FlashOperation;
-native enum SDL_InitFlags is NativeEngine.Sdl.InitFlags;
+native enum SDL_WindowFlags as NativeEngine.Sdl.WindowFlags;
+native enum SDL_SystemCursor as NativeEngine.Sdl.SystemCursor;
+native enum SDL_FlashOperation as NativeEngine.Sdl.FlashOperation;
+native enum SDL_ProgressState as Sandbox.UI.TaskbarProgressState;
+native enum SDL_InitFlags as NativeEngine.Sdl.InitFlags;
 
-native enum SDL_GamepadType is NativeEngine.Sdl.GamepadType;
-native enum SDL_SensorType is NativeEngine.Sdl.SensorType;
+native enum SDL_GamepadType as NativeEngine.Sdl.GamepadType;
+native enum SDL_SensorType as NativeEngine.Sdl.SensorType;
 
-native struct SDL_DisplayMode is NativeEngine.Sdl.DisplayMode;
-native struct SDL_Rect is NativeEngine.Sdl.Rect;
-native struct SDL_Point is NativeEngine.Sdl.Point;
-native struct SDL_Event is NativeEngine.Sdl.Event;
-native struct SDL_CommonEvent is NativeEngine.Sdl.CommonEvent;
-native struct SDL_KeyboardEvent is NativeEngine.Sdl.KeyboardEvent;
-native struct SDL_TextInputEvent is NativeEngine.Sdl.TextInputEvent;
-native struct SDL_TextEditingEvent is NativeEngine.Sdl.TextEditingEvent;
-native struct SDL_MouseMotionEvent is NativeEngine.Sdl.MouseMotionEvent;
-native struct SDL_MouseButtonEvent is NativeEngine.Sdl.MouseButtonEvent;
-native struct SDL_MouseWheelEvent is NativeEngine.Sdl.MouseWheelEvent;
-native struct SDL_DropEvent is NativeEngine.Sdl.DropEvent;
-native struct SDL_GamepadDeviceEvent is NativeEngine.Sdl.GamepadDeviceEvent;
-native struct SDL_GamepadButtonEvent is NativeEngine.Sdl.GamepadButtonEvent;
-native struct SDL_GamepadAxisEvent is NativeEngine.Sdl.GamepadAxisEvent;
-native struct SDL_ExternalDropCallbacks is NativeEngine.Sdl.ExternalDropCallbacks;
-native struct SDL_DialogFileFilter is NativeEngine.Sdl.DialogFileFilter;
+native struct SDL_DisplayMode as NativeEngine.Sdl.DisplayMode;
+native struct SDL_Rect as NativeEngine.Sdl.Rect;
+native struct SDL_Point as NativeEngine.Sdl.Point;
+native struct SDL_Event as NativeEngine.Sdl.Event;
+native struct SDL_CommonEvent as NativeEngine.Sdl.CommonEvent;
+native struct SDL_KeyboardEvent as NativeEngine.Sdl.KeyboardEvent;
+native struct SDL_TextInputEvent as NativeEngine.Sdl.TextInputEvent;
+native struct SDL_TextEditingEvent as NativeEngine.Sdl.TextEditingEvent;
+native struct SDL_MouseMotionEvent as NativeEngine.Sdl.MouseMotionEvent;
+native struct SDL_MouseButtonEvent as NativeEngine.Sdl.MouseButtonEvent;
+native struct SDL_MouseWheelEvent as NativeEngine.Sdl.MouseWheelEvent;
+native struct SDL_DropEvent as NativeEngine.Sdl.DropEvent;
+native struct SDL_GamepadDeviceEvent as NativeEngine.Sdl.GamepadDeviceEvent;
+native struct SDL_GamepadButtonEvent as NativeEngine.Sdl.GamepadButtonEvent;
+native struct SDL_GamepadAxisEvent as NativeEngine.Sdl.GamepadAxisEvent;
+native struct SDL_ExternalDropCallbacks as NativeEngine.Sdl.ExternalDropCallbacks;
+native struct SDL_DialogFileFilter as NativeEngine.Sdl.DialogFileFilter;
 
 // SDL exports global functions with this prefix.
 [NativePrefix:SDL_]
@@ -34,8 +35,25 @@ native static class globalSdl as NativeEngine.Sdl
 	// Timing and clipboard
 	void DelayPrecise( ulong ns );
 	bool HasClipboardText();
+	bool HasClipboardData( string mimeType );
+	inline bool SetClipboardBytes( string mimeType, byte[] data )
+	{
+		return SDL_SetClipboardBytes( mimeType, data.data, data.byteLength );
+	}
+
+	inline void* GetClipboardData( string mimeType, out ulong length )
+	{
+		size_t size = 0;
+		auto data = SDL_GetClipboardData( mimeType, &size );
+		*length = size;
+		return data;
+	}
 	bool SetClipboardText( string text );
-	IntPtr GetClipboardText();
+	inline string GetClipboardText()
+	{
+		std::unique_ptr<char, decltype(&SDL_free)> text( SDL_GetClipboardText(), SDL_free );
+		return text.get();
+	}
 	inline void Free( CastTo[void*] IntPtr mem )
 	{
 		SDL_free( mem );
@@ -91,6 +109,8 @@ native static class globalSdl as NativeEngine.Sdl
 	bool SetWindowParent( CastTo[SDL_Window*] IntPtr window, CastTo[SDL_Window*] IntPtr parent );
 	bool SetWindowModal( CastTo[SDL_Window*] IntPtr window, bool modal );
 	bool FlashWindow( CastTo[SDL_Window*] IntPtr window, SDL_FlashOperation operation );
+	bool SetWindowProgressState( CastTo[SDL_Window*] IntPtr window, SDL_ProgressState state );
+	bool SetWindowProgressValue( CastTo[SDL_Window*] IntPtr window, float value );
 	bool SetWindowSize( CastTo[SDL_Window*] IntPtr window, int width, int height );
 	bool GetWindowSizeInPixels( CastTo[SDL_Window*] IntPtr window, out int width, out int height );
 	SDL_WindowFlags GetWindowFlags( CastTo[SDL_Window*] IntPtr window );

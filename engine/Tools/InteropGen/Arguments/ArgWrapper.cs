@@ -16,8 +16,6 @@ public class ArgWrapper : Arg
 
 	public override bool IsVoid => Base.IsVoid;
 
-	public override bool IsRealArgument => Base.IsRealArgument;
-
 	public override bool WrapsManagedCall => Base.WrapsManagedCall;
 
 	public override string DelegateType( Side side, Dir dir )

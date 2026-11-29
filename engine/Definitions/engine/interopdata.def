@@ -1,0 +1,11 @@
+#include "sbox/interopdata.h"
+
+native struct InteropBytes as Sandbox.InteropData;
+
+[NativePrefix:MemAlloc_]
+native static class globalInteropMemory as NativeEngine.InteropMemory
+{
+	static void Free( void* data );
+
+	static void* Alloc( ulong size );
+}

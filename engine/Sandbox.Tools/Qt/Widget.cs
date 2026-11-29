@@ -940,7 +940,7 @@ namespace Editor
 		/// Serialize position and size of this widget to a string, which can then be passed to <see cref="RestoreGeometry"/>.
 		/// </summary>
 		/// <returns></returns>
-		public string SaveGeometry() => _widget.saveGeometry();
+		public string SaveGeometry() => Convert.ToBase64String( _widget.saveGeometry() ?? [] );
 
 		/// <summary>
 		/// Restore position and size previously stored via <see cref="SaveGeometry"/>.
@@ -949,10 +949,26 @@ namespace Editor
 		/// <param name="state"></param>
 		public bool RestoreGeometry( string state )
 		{
-			if ( string.IsNullOrWhiteSpace( state ) )
-				return false;
+			var bytes = DecodeLayoutState( state );
+			return bytes.Length > 0 && _widget.restoreGeometry( bytes );
+		}
 
-			return _widget.restoreGeometry( state );
+		/// <summary>
+		/// Decode a persisted Qt layout or geometry. Missing or malformed state restores as empty.
+		/// </summary>
+		private protected static byte[] DecodeLayoutState( string state )
+		{
+			if ( string.IsNullOrEmpty( state ) )
+				return [];
+
+			try
+			{
+				return Convert.FromBase64String( state );
+			}
+			catch ( FormatException )
+			{
+				return [];
+			}
 		}
 
 		/// <summary>

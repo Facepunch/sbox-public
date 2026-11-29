@@ -3,15 +3,15 @@ native class QMimeData : QObject
 {
 	static QMimeData Create(); [new]
 
-    QString text();
+    string text();
     void setText(QString text);
 
-    QString html();
+    string html();
     void setHtml(QString html);
 
 	void clear();
 
-    inline QString url()
+    inline string url()
     {
         if ( !self->hasUrls() )
             return QString();

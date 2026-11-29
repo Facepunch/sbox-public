@@ -490,6 +490,9 @@ public partial class PanelWindow : IDisposable
 	/// </summary>
 	public void StopFlashing() => Core.StopFlashing();
 
+	/// <inheritdoc cref="SurfaceWindow.SetTaskbarProgress"/>
+	public void SetTaskbarProgress( TaskbarProgressState state, float value = 0 ) => Core.SetTaskbarProgress( state, value );
+
 	/// <summary>
 	/// A small icon over the corner of the window's taskbar button - a badge for a count, a
 	/// status. 16 pixels square is what the taskbar shows. Null clears it. The description is

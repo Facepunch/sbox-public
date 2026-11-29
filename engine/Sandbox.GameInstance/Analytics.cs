@@ -37,9 +37,9 @@ internal static class Analytics
 
 		// Steam counts the workshop items' playtime from what the backend's told - games and maps alike
 		if ( ready && !Application.IsEditor && !Application.IsDedicatedServer )
-			Workshop.SetPlaying( Application.GamePackage?.WorkshopId ?? 0, Application.Map?.WorkshopId ?? 0 );
+			Storage.SetPlaying( Application.GamePackage?.WorkshopId ?? 0, Application.Map?.WorkshopId ?? 0 );
 		else
-			Workshop.SetPlaying();
+			Storage.SetPlaying();
 
 		if ( gameChanged ) timeUntilNextUpdate = 0;
 		else if ( mapChanged ) timeUntilNextUpdate = 1.0f;

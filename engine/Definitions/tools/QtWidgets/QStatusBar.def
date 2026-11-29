@@ -1,7 +1,7 @@
 ﻿
 native class QStatusBar as Native.QStatusBar : QWidget
 {
-	QString currentMessage();
+	string currentMessage();
 	void showMessage( QString text, int timeout );
 	void clearMessage();
 

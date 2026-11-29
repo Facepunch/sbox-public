@@ -372,7 +372,7 @@ public class Console : Panel
 			popup.AddOption( "Paste", "content_paste", () =>
 			{
 				Input.Focus();
-				Input.OnPaste( paste );
+				Input.InsertText( paste );
 			} );
 		}
 	}

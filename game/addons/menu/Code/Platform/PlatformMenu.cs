@@ -79,7 +79,7 @@ public static class PlatformMenu
 	/// What the Workshop says about the game the platform's on - its name, art, votes, owner. Null for a local
 	/// project, or until it's fetched.
 	/// </summary>
-	public static WorkshopItemDetails Details { get; private set; }
+	public static Storage.QueryItem Details { get; private set; }
 
 	/// <summary>
 	/// On a game - by its Workshop id, or a local project
@@ -92,7 +92,7 @@ public static class PlatformMenu
 
 	public static string Title => CurrentId != 0 ? Details?.Title : Current?.Title;
 
-	public static string Art => CurrentId != 0 ? Details?.Images.FirstOrDefault() ?? Details?.Thumb : Current?.Screenshots?.FirstOrDefault()?.Url ?? Current?.ThumbWide ?? Current?.Thumb;
+	public static string Art => CurrentId != 0 ? Details?.Images.FirstOrDefault() ?? Details?.Thumbnail : Current?.Screenshots?.FirstOrDefault()?.Url ?? Current?.ThumbWide ?? Current?.Thumb;
 
 	public static string LaunchMode => (CurrentId != 0 ? Details?.GetMeta( "LaunchMode", "default" ) : Current?.Info.LaunchMode) ?? "default";
 
@@ -184,11 +184,11 @@ public static class PlatformMenu
 	/// Off this machine - unsubscribed, or a download that was only to play let go; Steam deletes it once the game's
 	/// closed. Not the one you're on.
 	/// </summary>
-	public static void DeleteDownload( WorkshopItemDetails item )
+	public static void DeleteDownload( Storage.QueryItem item )
 	{
 		if ( item is null || !CanRemoveFromLibrary( item.Id ) ) return;
 
-		MenuUtility.RemoveWorkshopDownload( new WorkshopStorageItem( item, "Game", 0, MenuUtility.IsSubscribed( item.Id ) ) );
+		MenuUtility.RemoveWorkshopDownload( new WorkshopStorageItem( item, "Game", 0, Storage.IsSubscribed( item.Id ) ) );
 		Downloaded.Remove( item.Id );
 	}
 
@@ -333,7 +333,8 @@ public static class PlatformMenu
 		CurrentId = id;
 		Remember( id );
 
-		var details = await MenuUtility.FetchWorkshopItemAsync( id );
+		var page = await new Storage.Query { FileIds = [id] }.Run();
+		var details = page.Items.FirstOrDefault();
 		if ( CurrentId == id ) Details = details;
 	}
 
@@ -360,7 +361,10 @@ public static class PlatformMenu
 
 	static async Task RefreshFavouriteIdsAsync()
 	{
-		FavouriteIds = await MenuUtility.FindWorkshopFavouriteIdsAsync();
+		var result = await new Storage.Query { FavouritedOnly = true }.RunAll();
+		if ( result.Failed ) return;
+
+		FavouriteIds = result.Items.Select( item => item.Id ).ToHashSet();
 	}
 
 	public static bool IsFavourite( ulong id ) => id != 0 && FavouriteIds.Contains( id );
@@ -496,7 +500,8 @@ public static class PlatformMenu
 
 		Remember( id );
 
-		var details = await MenuUtility.FetchWorkshopItemAsync( id );
+		var page = await new Storage.Query { FileIds = [id] }.Run();
+		var details = page.Items.FirstOrDefault();
 		if ( CurrentId != id ) return;
 
 		// Workshop selections still use the installed game's presentation and launch settings.
@@ -582,7 +587,7 @@ public static class PlatformMenu
 	/// </summary>
 	static async Task DownloadAsync( Package package )
 	{
-		if ( package is not { InstallsFromWorkshop: true } || MenuUtility.IsInstalled( package.WorkshopId ) ) return;
+		if ( package is not { InstallsFromWorkshop: true } || Storage.IsInstalled( package.WorkshopId ) ) return;
 
 		if ( !await MenuUtility.InstallWorkshopItemAsync( package ) )
 			Log.Warning( $"Couldn't download {package.FullIdent}" );
@@ -594,8 +599,10 @@ public static class PlatformMenu
 	/// </summary>
 	static readonly Dictionary<ulong, (Task<WorkshopChangeNotes> Task, RealTimeSince Fetched)> changeNotes = new();
 
-	internal static Task<WorkshopChangeNotes> FetchChangeNotesAsync( ulong id )
+	internal static Task<WorkshopChangeNotes> FetchChangeNotesAsync( ulong id, int page = 1 )
 	{
+		if ( page > 1 ) return MenuUtility.FetchWorkshopChangeNotesAsync( id, page );
+
 		// Still coming, or read - not one that couldn't be
 		if ( changeNotes.TryGetValue( id, out var kept ) && kept.Fetched < 600 && (!kept.Task.IsCompleted || kept.Task is { IsCompletedSuccessfully: true, Result: not null }) )
 			return kept.Task;
@@ -679,7 +686,13 @@ public static class PlatformMenu
 	/// The games you've favourited on the Workshop - under your recent ones, when there are any. Asked for again every time
 	/// your games are opened, as they're favourited on Steam, out of sight.
 	/// </summary>
-	public static GameRow Favourites { get; } = new( "Favourites", "star", MenuUtility.FindFavouriteWorkshopGamesAsync );
+	public static GameRow Favourites { get; } = new( "Favourites", "star", async () =>
+	{
+		var page = await new Storage.Query { FavouritedOnly = true, TagsRequired = { "game" } }.RunAll();
+		if ( page.Failed ) return null;
+
+		return page.Items.ToArray();
+	} );
 
 	/// <summary>
 	/// Every Workshop game downloaded here - under your favourites, for the ones the library's first row hasn't room for,
@@ -687,13 +700,13 @@ public static class PlatformMenu
 	/// </summary>
 	public static GameRow Downloaded { get; } = new( "Downloaded", "download_done", () => FindGames( [], false ) );
 
-	static Task<WorkshopItemDetails[]> FindYourGames() => FindGames( Recent, true );
+	static Task<Storage.QueryItem[]> FindYourGames() => FindGames( Recent, true );
 
 	/// <summary>
 	/// The Workshop games - <paramref name="recent"/> first, then everything installed, or with <paramref name="onlyRecent"/>
 	/// just them - less those that are a local game already
 	/// </summary>
-	static async Task<WorkshopItemDetails[]> FindGames( List<ulong> recent, bool onlyRecent )
+	static async Task<Storage.QueryItem[]> FindGames( List<ulong> recent, bool onlyRecent )
 	{
 		LocalGames = MenuUtility.FindInstalledGames();
 

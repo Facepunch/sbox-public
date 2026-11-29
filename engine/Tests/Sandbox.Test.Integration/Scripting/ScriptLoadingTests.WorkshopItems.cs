@@ -62,9 +62,9 @@ public partial class ScriptLoadingTests
 			context.FileMount = mounted;
 			AsyncPump.RunSynchronously( async () =>
 			{
-				Assert.IsNotNull( await items.LoadAsync( 4321, Workshop.ItemType.Map ) );
+				Assert.IsNotNull( await items.LoadAsync( 4321, "map" ) );
 				Assert.IsNotNull( items.Get( 4321 ) );
-				Assert.AreEqual( Workshop.ItemType.Map, items.StringTable.Entries["4321"].Read<WorkshopItems.ItemInfo>().Type );
+				Assert.AreEqual( "map", items.StringTable.Entries["4321"].Read<WorkshopItems.ItemInfo>().TypeName );
 				items.RemoveRequirement( 4321 );
 				Assert.AreEqual( 0, items.StringTable.Entries.Count );
 			} );
@@ -104,7 +104,7 @@ public partial class ScriptLoadingTests
 			WorkshopItems.Current = items;
 			context.FileMount = mounted;
 			WorkshopFileSystem content = null;
-			AsyncPump.RunSynchronously( async () => content = await items.LoadAsync( 4322, Workshop.ItemType.Map ) );
+			AsyncPump.RunSynchronously( async () => content = await items.LoadAsync( 4322, "map" ) );
 
 			Assert.AreEqual( hasSteamMetadata, content is not null );
 			if ( hasSteamMetadata )
@@ -179,12 +179,12 @@ public partial class ScriptLoadingTests
 			{
 				if ( host )
 				{
-					Assert.IsNotNull( await addons.LoadAsync( 1234, Workshop.ItemType.Addon ) );
-					Assert.IsNotNull( await addons.LoadAsync( 1234, Workshop.ItemType.Addon ) );
+					Assert.IsNotNull( await addons.LoadAsync( 1234, "addon" ) );
+					Assert.IsNotNull( await addons.LoadAsync( 1234, "addon" ) );
 				}
 				else
 				{
-					addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, Type = Workshop.ItemType.Addon } );
+					addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, TypeName = "addon" } );
 					Assert.IsTrue( await addons.InstallAllAsync() );
 					Assert.IsTrue( addons.HasPending );
 					await addons.LoadResourcesAsync();
@@ -196,7 +196,7 @@ public partial class ScriptLoadingTests
 					}
 					else
 					{
-						addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, Type = Workshop.ItemType.Addon, ResourcesReady = true } );
+						addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, TypeName = "addon", ResourcesReady = true } );
 						await addons.LoadResourcesAsync();
 					}
 					Assert.IsTrue( await addons.InstallAllAsync() );
@@ -250,14 +250,14 @@ public partial class ScriptLoadingTests
 		{
 			AsyncPump.RunSynchronously( async () =>
 			{
-				Assert.IsNull( await addons.LoadAsync( 1234, Workshop.ItemType.Addon ) );
+				Assert.IsNull( await addons.LoadAsync( 1234, "addon" ) );
 				Assert.AreEqual( 0, addons.StringTable.Entries.Count );
 
-				addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, Type = Workshop.ItemType.Addon, ResourcesReady = true } );
+				addons.StringTable.Set( "1234", new WorkshopItems.ItemInfo { Id = 1234, TypeName = "addon", ResourcesReady = true } );
 				Assert.IsFalse( await addons.InstallAllAsync() );
 				Assert.IsTrue( addons.HasFailures );
 
-				var loading = pending.LoadAsync( 5678, Workshop.ItemType.Addon );
+				var loading = pending.LoadAsync( 5678, "addon" );
 				Assert.IsTrue( pending.HasPending );
 				pending.Clear();
 				try

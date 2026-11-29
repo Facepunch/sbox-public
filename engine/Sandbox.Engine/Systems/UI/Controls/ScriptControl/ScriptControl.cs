@@ -180,7 +180,7 @@ public partial class ScriptControl : Panel
 	/// <summary>
 	/// Insert text at the selection as one undoable edit.
 	/// </summary>
-	public void InsertText( string text ) => Entry.OnPaste( text ?? "" );
+	public void InsertText( string text ) => Entry.InsertText( text ?? "" );
 
 	public override void Tick()
 	{
@@ -228,9 +228,8 @@ public partial class ScriptControl : Panel
 
 	internal void Replace( int start, int length, string text, int? caret = null )
 	{
-		// TextEntry currently exposes undoable replacement through its paste operation.
 		Select( start, length );
-		Entry.OnPaste( text );
+		Entry.InsertText( text );
 		if ( caret.HasValue )
 		{
 			Select( caret.Value, 0 );

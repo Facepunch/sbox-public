@@ -73,7 +73,7 @@
 	Package GamePackage;
 	GamePageLoad map;
 
-	string MapThumb => map?.WorkshopItem?.Thumb ?? map?.Local?.Thumb;
+	string MapThumb => map?.WorkshopItem?.Thumbnail ?? map?.Local?.Thumb;
 	string MapTitle => map?.WorkshopItem?.Title ?? map?.Local?.Title;
 
 	string BannerImage => GamePackage?.ThumbWide ?? GamePackage?.Thumb;

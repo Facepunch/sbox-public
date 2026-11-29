@@ -140,7 +140,7 @@ internal partial class ManagedWriter : BaseWriter
 		foreach ( Function f in imports )
 		{
 			Class c = f.Class;
-			IEnumerable<string> managedArgs = c.SelfArg( false, f.Static ).Concat( f.Parameters ).Concat( new[] { f.Return } ).Where( x => x.IsRealArgument ).Select( x => $"{x.DelegateType( Side.Managed, Dir.Incoming )}" );
+			IEnumerable<string> managedArgs = c.SelfArg( false, f.Static ).Concat( f.Parameters ).Concat( new[] { f.Return } ).Select( x => $"{x.DelegateType( Side.Managed, Dir.Incoming )}" );
 			string managedArgss = $"{string.Join( ", ", managedArgs )}";
 
 			WriteLine( $"(IntPtr) (delegate* unmanaged<{managedArgss}>) &Exports.{f.MangledName}," );
@@ -207,7 +207,7 @@ internal partial class ManagedWriter : BaseWriter
 				case NativeSlotKind.Function:
 					{
 						Function f = slot.Function;
-						IEnumerable<string> managedArgs = slot.Class.SelfArg( false, f.Static ).Concat( f.Parameters ).Where( x => x.IsRealArgument ).Select( x => $"{x.DelegateType( Side.Managed, Dir.Outgoing )}" ).Concat( new[] { f.Return.DelegateType( Side.Managed, Dir.Incoming ) } );
+						IEnumerable<string> managedArgs = slot.Class.SelfArg( false, f.Static ).Concat( f.Parameters ).Select( x => $"{x.DelegateType( Side.Managed, Dir.Outgoing )}" ).Concat( new[] { f.Return.DelegateType( Side.Managed, Dir.Incoming ) } );
 						string managedArgss = $"{string.Join( ", ", managedArgs )}";
 						string nogc = f.IsNoGC ? "[SuppressGCTransition]" : "";
 

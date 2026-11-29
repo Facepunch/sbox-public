@@ -342,7 +342,7 @@ public static partial class Game
 			if ( itemId <= 0 )
 				return;
 
-			OpenSteamPage( Workshop.GetUrl( (ulong)itemId ), steamOverlay );
+			OpenSteamPage( Storage.GetWorkshopUrl( (ulong)itemId ), steamOverlay );
 		}
 
 		internal static void OpenSteamPage( string url, bool steamOverlay )

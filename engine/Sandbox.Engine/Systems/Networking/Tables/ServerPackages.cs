@@ -284,9 +284,9 @@ internal class ServerPackages
 	/// The workshop items the server has a different version of than we've installed, like Garry's Mod's map check. We
 	/// can't join with those - one of us has an older version, and the workshop only has the latest.
 	/// </summary>
-	internal List<Workshop.Item> GetMismatchedWorkshopItems()
+	internal List<Storage.QueryItem> GetMismatchedWorkshopItems()
 	{
-		var mismatched = new List<Workshop.Item>();
+		var mismatched = new List<Storage.QueryItem>();
 
 		foreach ( var entry in ClientRequirements )
 		{
@@ -295,10 +295,10 @@ internal class ServerPackages
 
 			// Each package's entry is the version of its workshop item the server has
 			var server = entry.Read<PackageInfo>().WorkshopVersion;
-			var ours = Workshop.GetInstalledVersion( package.WorkshopId );
+			var ours = Storage.GetInstalledVersion( package.WorkshopId );
 
 			if ( server != 0 && ours != 0 && server != ours )
-				mismatched.Add( new Workshop.Item { Id = package.WorkshopId, Title = package.Title } );
+				mismatched.Add( new Storage.QueryItem { Id = package.WorkshopId, Title = package.Title } );
 		}
 
 		return mismatched;
@@ -387,7 +387,7 @@ internal class ServerPackages
 			// Which version of its workshop item we've got, so clients can tell if theirs is the same
 			if ( owner is not null )
 			{
-				var version = dl.activePackage.Package is { InstallsFromWorkshop: true } package ? Workshop.GetInstalledVersion( package.WorkshopId ) : 0;
+				var version = dl.activePackage.Package is { InstallsFromWorkshop: true } package ? Storage.GetInstalledVersion( package.WorkshopId ) : 0;
 				owner.SetPackageReady( packageIdent, version );
 			}
 

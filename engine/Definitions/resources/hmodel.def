@@ -50,9 +50,9 @@ native class CModel as NativeEngine.IModel
 
 	inline string GetBodyPartMeshName( int nPart, int nMesh )
 	{
-		static thread_local CBufferString str;
+		CBufferString str;
 		self->GetBodyPartMeshName( nPart, nMesh, &str );
-		return str.String();
+		return str;
 	}
 
 	int GetNumMaterialGroups();
@@ -120,7 +120,8 @@ native class CModel as NativeEngine.IModel
 	inline string GetMeshName( int iMesh )
 	{
 		const CRenderMesh *pMesh = self->GetMeshData( iMesh );
-		if ( !pMesh ) return "";
+		if ( !pMesh )
+			return "";
 		return pMesh->GetName();
 	}
 
@@ -163,7 +164,7 @@ native class CModel as NativeEngine.IModel
 	inline IMaterial GetDrawCallMaterial( int iMesh, int iDrawCall )
 	{
 		const CRenderMesh *pMesh = self->GetMeshData( iMesh );
-		if ( !pMesh ) return nullptr;
+		if ( !pMesh ) return {};
 
 		HMaterial result;
 		int flatIndex = 0;
@@ -263,8 +264,6 @@ native class CModel as NativeEngine.IModel
 	CHitBoxSet GetHitboxSetByIndex( int nIndex, int nMesh );
 	int	GetBoneIndexForHitbox( CHitBox pHitBox );
 	int GetHitboxSetCount( int nMesh );
-	//void GetHitboxSetsForMeshGroupMask( CHitboxSetList &hitBoxSets, MeshGroupMask_t nActiveMask, CUtlStringToken hitboxSetName = CUtlStringToken() ) const;
-	//void GetHitboxesForMeshGroupMask( CHitboxList &hitBoxes, MeshGroupMask_t nActiveMask, CUtlStringToken hitboxSetName = CUtlStringToken() ) const;
 	//int GetBoneIndexForHitbox( const HitBoxAndMesh_t &hitBox ) const;
 
 	bool HasSkinnedMeshes();
@@ -288,11 +287,11 @@ native class CModel as NativeEngine.IModel
 
 native class CAttachment
 {
-	CUtlString m_name;
+	string m_name;
 	byte m_nInfluences;
 	bool m_bIgnoreRotation;
 
-	inline CUtlString GetInfluenceName( int index )
+	inline string GetInfluenceName( int index )
 	{
 		return self->m_influenceNames[index];
 	}
@@ -310,8 +309,8 @@ native class CAttachment
 
 native class CHitBoxSet
 {
-	CUtlString m_name;
-	CUtlString m_SourceFilename;
+	string m_name;
+	string m_SourceFilename;
 	int numhitboxes();
 	CHitBox pHitbox( int nIndex );
 }
@@ -320,9 +319,9 @@ native class CHitBox
 {
 	Vector3		m_vMinBounds;
 	Vector3		m_vMaxBounds;
-	CUtlString	m_name;
-	CUtlString	m_sSurfaceProperty;
-	CUtlString	m_sBoneName;
+	string	m_name;
+	string	m_sSurfaceProperty;
+	string	m_sBoneName;
 	float		m_flShapeRadius; 
 	uint		m_nBoneNameHash;
 	Color		m_cRenderColor;

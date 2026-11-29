@@ -1,0 +1,249 @@
+@import "editor.scss";
+
+.asset-workshop
+{
+	flex-direction: column;
+
+	.catalog-browser, .catalog-main, .navigation, .pack-grid, .detail-body, .description-scroll, .treeview
+	{
+		flex: 1;
+		min-height: 0;
+		min-width: 0;
+	}
+
+	.catalog-main, .navigation, .orders, .detail-body, .detail-summary, .detail-heading,
+	.detail-footer, .description-reader, .description-scroll, .install-location
+	{
+		flex-direction: column;
+	}
+
+	.navigation, .description-scroll
+	{
+		overflow-y: auto;
+	}
+
+	.search-bar, .detail-body, .install-summary, .install-activity, .header, .footer, .review-hint
+	{
+		padding: 12px 16px;
+	}
+
+	.search-bar .textentry, .install-location, .notice-text
+	{
+		flex: 1;
+		min-width: 0;
+	}
+
+	.catalog-feedback
+	{
+		align-items: center;
+		gap: 8px;
+	}
+
+	.pack-grid
+	{
+		margin: 0 16px 12px;
+		gap: 10px;
+		overflow-y: scroll;
+	}
+
+	.pack-card
+	{
+		.open-pack
+		{
+			width: 100%;
+			height: 100%;
+			padding: 6px;
+			gap: 3px;
+			flex-direction: column;
+			align-items: stretch;
+			text-transform: none;
+			letter-spacing: 0;
+		}
+
+		.pack-image
+		{
+			width: 100%;
+			flex: 1;
+			min-height: 0;
+			object-fit: cover;
+		}
+
+		.placeholder-image
+		{
+			align-items: center;
+			justify-content: center;
+			font-size: 40px;
+		}
+
+		.card-actions
+		{
+			position: absolute;
+			top: 8px;
+			right: 8px;
+			gap: 3px;
+			display: none;
+		}
+
+		&:hover .card-actions, &:focus-within .card-actions
+		{
+			display: flex;
+		}
+	}
+
+	.card-title, .author, .fact-value, .pack-title
+	{
+		min-width: 0;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.muted, .author, .catalog-status
+	{
+		opacity: 0.72;
+	}
+
+	.byline, .metric, .fact, .row, .header, .footer, .detail-actions
+	{
+		align-items: center;
+		gap: 6px;
+	}
+
+	.pack-details
+	{
+		flex: 1;
+		min-height: 0;
+	}
+
+	.detail-summary
+	{
+		padding: 12px 16px;
+		gap: 8px;
+		overflow: hidden;
+		border-radius: 8px;
+		flex-shrink: 0;
+
+		.header-art, .header-shade, .header-placeholder
+		{
+			position: absolute;
+			top: 0;
+			right: 0;
+			height: 100%;
+			pointer-events: none;
+		}
+
+		.header-art
+		{
+			width: 52%;
+			background-size: cover;
+			background-position: center;
+			mask-image: linear-gradient(90deg, black, white 70%);
+			mask-mode: luminance;
+		}
+
+		.header-shade
+		{
+			width: 100%;
+		}
+
+		.header-placeholder
+		{
+			width: 36%;
+			align-items: center;
+			justify-content: center;
+			font-size: 56px;
+			opacity: 0.2;
+		}
+	}
+
+	.detail-nav
+	{
+		justify-content: space-between;
+	}
+
+	.pack-title
+	{
+		max-width: 72%;
+		font-size: 28px;
+		font-weight: 600;
+	}
+
+	.detail-body, .detail-footer, .description-reader
+	{
+		gap: 8px;
+	}
+
+	.description-reader
+	{
+		flex: 1;
+		min-height: 0;
+	}
+
+	.description, .notice-text, .warning, .activity-label, .destination-path, .path
+	{
+		white-space: normal;
+	}
+
+	.description
+	{
+		flex-shrink: 0;
+	}
+
+	.community, .facts, .detail-actions
+	{
+		flex-wrap: wrap;
+		column-gap: 12px;
+		row-gap: 4px;
+	}
+
+	.detail-actions .primarybutton
+	{
+		margin-left: auto;
+	}
+
+	&.installer
+	{
+		height: auto;
+		align-self: flex-start;
+		flex-shrink: 0;
+	}
+
+	.header .title, .install-summary .title
+	{
+		font-size: 16px;
+		font-weight: 600;
+		white-space: normal;
+	}
+
+	.install-summary, .install-activity
+	{
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.trust-notice
+	{
+		margin: 0 16px 12px;
+		gap: 8px;
+	}
+
+	.warning, .notice-icon
+	{
+		color: $danger;
+	}
+
+	.footer
+	{
+		justify-content: flex-end;
+		flex-shrink: 0;
+	}
+
+	&.review-content .status
+	{
+		flex: 1;
+	}
+
+	.treeview
+	{
+		margin: 0 12px;
+	}
+}

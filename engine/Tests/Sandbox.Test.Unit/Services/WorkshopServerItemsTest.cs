@@ -9,9 +9,9 @@ namespace ServicesTests;
 [TestClass]
 public class WorkshopServerItemsTest
 {
-	static Workshop.Item Item( ulong id ) => new() { Id = id, Title = $"Item {id}" };
+	static Storage.QueryItem Item( ulong id ) => new() { Id = id, Title = $"Item {id}" };
 
-	static Workshop.Item Collection( ulong id, params ulong[] children ) => new()
+	static Storage.QueryItem Collection( ulong id, params ulong[] children ) => new()
 	{
 		Id = id,
 		Title = $"Collection {id}",
@@ -19,7 +19,7 @@ public class WorkshopServerItemsTest
 		Children = children
 	};
 
-	static System.Func<IReadOnlyCollection<ulong>, Task<Workshop.Item[]>> Fetcher( params Workshop.Item[] items )
+	static System.Func<IReadOnlyCollection<ulong>, Task<Storage.QueryItem[]>> Fetcher( params Storage.QueryItem[] items )
 	{
 		var all = items.ToDictionary( x => x.Id );
 		return ids => Task.FromResult( ids.Where( all.ContainsKey ).Select( x => all[x] ).ToArray() );
@@ -38,7 +38,7 @@ public class WorkshopServerItemsTest
 			]
 			""";
 
-		CollectionAssert.AreEqual( new ulong[] { 111, 222, 333 }, Workshop.ParseServerItems( text ) );
+		CollectionAssert.AreEqual( new ulong[] { 111, 222, 333 }, WorkshopServerItems.ParseServerItems( text ) );
 	}
 
 	[TestMethod]
@@ -49,7 +49,7 @@ public class WorkshopServerItemsTest
 			Collection( 2, 20, 10, 1 ), // repeats an item, and links back to its parent
 			Item( 10 ), Item( 11 ), Item( 20 ), Item( 30 ) );
 
-		var items = await Workshop.ExpandCollectionsAsync( [1, 30, 10, 99], fetch );
+		var items = await WorkshopServerItems.ExpandCollectionsAsync( [1, 30, 10, 99], fetch );
 
 		CollectionAssert.AreEqual( new ulong[] { 10, 20, 11, 30 }, items.Select( x => x.Id ).ToArray() );
 	}

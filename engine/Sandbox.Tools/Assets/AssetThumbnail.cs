@@ -1,5 +1,6 @@
 ﻿using Native;
 using System;
+using System.IO;
 
 namespace Editor;
 
@@ -65,19 +66,40 @@ static class AssetThumbnail
 	}
 
 	static List<Asset> RenderQueue = new();
-	static List<Asset> RenderingList = new();
+	static Asset rendering;
+	static readonly Dictionary<Asset, TaskCompletionSource<string>> requestedFiles = new();
+
+	/// <summary>
+	/// Gets the cached PNG or waits for the editor's render queue to create it.
+	/// A file-list preview can check the cache without scheduling a render.
+	/// </summary>
+	internal static Task<string> GetThumbnailFileAsync( Asset asset, bool generateIfMissing )
+	{
+		var path = GetThumbnailFile( asset, false );
+		if ( File.Exists( path ) ) return Task.FromResult( path );
+		if ( !generateIfMissing ) return Task.FromResult<string>( null );
+
+		if ( !requestedFiles.TryGetValue( asset, out var request ) )
+		{
+			request = new( TaskCreationOptions.RunContinuationsAsynchronously );
+			requestedFiles.Add( asset, request );
+			QueueThumbBuild( asset );
+		}
+
+		return request.Task;
+	}
 
 	internal static void DequeueThumbBuild( Asset asset )
 	{
-		if ( RenderingList.Contains( asset ) )
-			return; // too late!
+		// Scrolling an asset out of view can cancel a browser request, but a publisher still needs its file.
+		if ( asset == rendering || requestedFiles.ContainsKey( asset ) ) return;
 
 		RenderQueue.RemoveAll( x => x == asset );
 	}
 
 	internal static void QueueThumbBuild( Asset asset, bool add = true )
 	{
-		if ( RenderingList.Contains( asset ) )
+		if ( asset == rendering )
 			return;
 
 		if ( RenderQueue.RemoveAll( x => x == asset ) == 0 && !add )
@@ -88,16 +110,11 @@ static class AssetThumbnail
 
 	internal static void Frame()
 	{
-		for ( int i = 0; i < RenderQueue.Count && RenderingList.Count < 1; i++ )
-		{
-			var asset = RenderQueue[i];
-			RenderingList.Add( asset );
-			RenderQueue.RemoveAt( i );
+		if ( rendering is not null || RenderQueue.Count == 0 ) return;
 
-			_ = RenderThumbnailAsync( asset );
-
-			i--;
-		}
+		rendering = RenderQueue[0];
+		RenderQueue.RemoveAt( 0 );
+		_ = RenderThumbnailAsync( rendering );
 	}
 
 	static async Task RenderThumbnailAsync( Asset asset )
@@ -110,6 +127,7 @@ static class AssetThumbnail
 		//
 		await Task.Yield();
 
+		string savedPath = null;
 		try
 		{
 			using ( EditorUtility.DisableTextureStreaming() )
@@ -118,7 +136,7 @@ static class AssetThumbnail
 			}
 
 			var pix = await RenderAssetThumb( asset );
-			if ( pix != null )
+			if ( pix != null && pix != asset.AssetType?.Icon256 )
 			{
 				asset.CachedThumbnail = pix;
 
@@ -129,7 +147,14 @@ static class AssetThumbnail
 
 				var fullPath = GetThumbnailFile( asset, true );
 
-				await Task.Run( () => pix.SavePng( fullPath ) );
+				// Publish and preview readers should only see a complete PNG.
+				await Task.Run( () =>
+				{
+					var temporary = fullPath + ".tmp";
+					if ( !pix.SavePng( temporary ) ) throw new IOException( $"Couldn't save thumbnail {fullPath}" );
+					File.Move( temporary, fullPath, overwrite: true );
+				} );
+				savedPath = fullPath;
 
 				EditorEvent.RunInterface<AssetSystem.IEventListener>( x => x.OnAssetThumbGenerated( asset ) );
 			}
@@ -140,8 +165,13 @@ static class AssetThumbnail
 		}
 		finally
 		{
+			rendering = null;
+			if ( requestedFiles.Remove( asset, out var request ) )
+			{
+				request.SetResult( savedPath );
+			}
+
 			asset.Uncache();
-			RenderingList.Remove( asset );
 		}
 	}
 

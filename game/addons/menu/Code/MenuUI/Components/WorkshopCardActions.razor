@@ -22,7 +22,7 @@
 
         <div class="action open" tooltip="#menu.workshop.open_page"><icon>open_in_new</icon></div>
 
-        @if ( !Subscribed && MenuUtility.IsDownloadedOnly( Package ) )
+        @if ( !Subscribed && Storage.IsDownloadedOnly( WorkshopId ) )
         {
             <div class="action remove" tooltip="#menu.workshop.remove_download_tooltip"><icon>delete</icon></div>
         }
@@ -41,7 +41,9 @@
     bool OnWorkshop;
     Package checkedPackage;
 
-    bool Subscribed => MenuUtility.IsSubscribed( Package );
+    ulong WorkshopId => MenuUtility.KnownWorkshopId( Package );
+
+    bool Subscribed => Storage.IsSubscribed( WorkshopId );
 
     string SubscribeTooltip() => Subscribed ? "#menu.workshop.unsubscribe_tooltip" : "#menu.workshop.subscribe_tooltip";
 
@@ -107,5 +109,5 @@
         return false;
     }
 
-    protected override int BuildHash() => System.HashCode.Combine( Package, Subscribed, Busy, OnWorkshop, MenuUtility.IsDownloadedOnly( Package ) );
+    protected override int BuildHash() => System.HashCode.Combine( Package, Subscribed, Busy, OnWorkshop, Storage.IsDownloadedOnly( WorkshopId ) );
 }

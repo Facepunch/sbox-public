@@ -5,7 +5,7 @@ native enum ELayerEnum as Sandbox.SceneLayerType
 
 native pointer HSceneViewRenderTarget as Sandbox.Rendering.SceneViewRenderTargetHandle
 
-native enum SceneLayerMSAAMode_t is NativeEngine.SceneLayerMSAAMode_t
+native enum SceneLayerMSAAMode_t as NativeEngine.SceneLayerMSAAMode_t
 
 native class ISceneLayer as NativeEngine.ISceneLayer
 {
@@ -15,8 +15,8 @@ native class ISceneLayer as NativeEngine.ISceneLayer
     void AddObjectFlagsExcludedMask( ESceneObjectFlags nExcludedFlags );
     void RemoveObjectFlagsRequiredMask( ESceneObjectFlags nRequiredFlags );
     void RemoveObjectFlagsExcludedMask( ESceneObjectFlags nExcludedFlags );
-    ESceneObjectFlags GetObjectFlagsRequiredMask() const;
-    ESceneObjectFlags GetObjectFlagsExcludedMask() const;
+    ESceneObjectFlags GetObjectFlagsRequiredMask();
+    ESceneObjectFlags GetObjectFlagsExcludedMask();
 
     string GetDebugName();
 

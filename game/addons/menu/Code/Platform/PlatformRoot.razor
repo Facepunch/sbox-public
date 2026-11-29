@@ -511,7 +511,7 @@
     /// <summary>
     /// Opens the details page for a Steam Workshop item.
     /// </summary>
-    public void ShowWorkshopItem( WorkshopItemDetails item )
+    public void ShowWorkshopItem( Storage.QueryItem item )
     {
         if ( item is null ) return;
 
@@ -621,7 +621,7 @@
     /// <summary>
     /// A game picked by its Workshop item - switched to without waiting on its package
     /// </summary>
-    public void Picked( WorkshopItemDetails item )
+    public void Picked( Storage.QueryItem item )
     {
         if ( item is null ) return;
 

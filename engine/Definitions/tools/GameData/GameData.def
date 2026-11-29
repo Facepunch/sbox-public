@@ -15,7 +15,7 @@ native class CGameData as Native.CGameData
 
     void AddClass( CGameDataClass gdClass, string helpContext );
     void RemoveClass( int index );
-    int GetClassCount() const;
+    int GetClassCount();
     CGameDataClass GetClass( int nIndex );
     CGameDataClass ClassForName( string className, out int index );
 

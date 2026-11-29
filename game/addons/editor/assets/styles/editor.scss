@@ -4,6 +4,25 @@
 // panel; add "style-light" next to it for the light theme.
 @import "_palette.scss";
 
+// Editor progress bars supply the fill width as the operation advances.
+.editor-window .progress
+{
+	height: 8px;
+	border-radius: 4px;
+	background-color: $raised;
+	overflow: hidden;
+
+	.progress-fill
+	{
+		background-color: $accent;
+	}
+}
+
+.editor-window.style-light .progress
+{
+	background-color: $l-raised;
+}
+
 // Graph axes share editor styling across all graph controls.
 .editor-window .graphaxis, .os-popup .graphaxis
 {
@@ -599,7 +618,7 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 .status-left, .status-right { gap: 6px; }
 .statusbar .status-separator { width: 1px; height: 12px; margin: 0 6px; background-color: $line; }
 .statusbar .icon, .statusbar iconpanel { font-size: 14px; }
-.statusbar .button
+.statusbar .button:not( .primarybutton )
 {
 	padding: 2px 6px;
 	gap: 5px;
@@ -613,7 +632,11 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 }
 .style-light .statusbar { background-color: $l-raised; color: $l-text-muted; }
 .style-light .statusbar .status-separator { background-color: $l-line; }
-.style-light .statusbar .button:hover { background-color: $l-raised-hover; color: $l-text; }
+.style-light .statusbar .button:not( .primarybutton ):hover
+{
+	background-color: $l-raised-hover;
+	color: $l-text;
+}
 
 // Tabs share their chrome with docking. The controls only supply layout and input.
 .tabbar

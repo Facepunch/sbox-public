@@ -738,7 +738,7 @@ public abstract class BaseTreeView : Panel
 				return true;
 
 			case "space":
-				ToggleRow( CursorRow );
+				OnRowSpace( CursorRow );
 				return true;
 
 			case "enter":
@@ -758,6 +758,8 @@ public abstract class BaseTreeView : Panel
 		GetContentRect( out _, out _, out _, out var viewportHeight );
 		return Math.Max( 1, (int)(viewportHeight / RowHeight) - 1 );
 	}
+
+	internal virtual void OnRowSpace( int row ) => ToggleRow( row );
 
 	/// <summary>
 	/// Left closes an open row, otherwise climbs to its parent.

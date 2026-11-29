@@ -97,11 +97,9 @@ static class WorkshopUtils
 	/// Upload a folder as the content of a workshop item, creating one if <paramref name="itemId"/>
 	/// is 0. Returns the item id, or 0 if it failed.
 	/// </summary>
-	internal static async Task<ulong> Upload( ulong itemId, string contentFolder, bool microtransaction, Action<Services.Ugc.UgcPublisher> configure, string changeNote = "" )
+	internal static async Task<ulong> Upload( ulong itemId, string contentFolder, bool microtransaction, Action<Storage.Publisher> configure, string changeNote = "" )
 	{
-		var item = itemId > 0 ? Services.Ugc.OpenItem( itemId )
-			: microtransaction ? await Services.Ugc.CreateMtxItem()
-			: await Services.Ugc.CreateCommunityItem();
+		var item = await Storage.OpenPublisherAsync( itemId, microtransaction );
 
 		if ( item is null )
 		{

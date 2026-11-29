@@ -143,11 +143,8 @@ internal struct OutgoingSteamMessage
 	/// <summary>
 	/// Copies the packet into a Steam-owned message for sending.
 	/// </summary>
-	internal unsafe nint AllocateMessage()
+	internal nint AllocateMessage()
 	{
-		fixed ( byte* data = Packet.Buffer )
-		{
-			return SteamNative.NetworkingUtils.AllocateMessage( Connection, data, Packet.Length, Flags );
-		}
+		return SteamNative.NetworkingUtils.AllocateMessage( Connection, Packet.Span, Flags );
 	}
 }

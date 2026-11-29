@@ -1,7 +1,7 @@
 ﻿
 #include "scenesystem/ivolumetricfog.h"
 
-native struct SceneVolumetricFogParameters2_t is NativeEngine.SceneVolumetricFogParameters;
+native struct SceneVolumetricFogParameters2_t as NativeEngine.SceneVolumetricFogParameters;
 
 native class IVolumetricFog
 {

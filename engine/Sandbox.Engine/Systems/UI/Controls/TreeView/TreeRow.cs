@@ -24,6 +24,11 @@ public class TreeRow : Panel
 	public IconPanel Expander { get; }
 
 	/// <summary>
+	/// The leading checkbox when the tree binds check states. Available in the row binding callback.
+	/// </summary>
+	public Checkbox Checkbox { get; internal set; }
+
+	/// <summary>
 	/// An optional icon before the label.
 	/// </summary>
 	public IconPanel Icon { get; }
@@ -228,6 +233,7 @@ public class TreeRow : Panel
 	{
 		if ( RowIndex < 0 || Tree is null ) return;
 		if ( e.Target == Expander || IsOnContent( e ) ) return;
+		if ( Checkbox is not null && e.Target.IsAncestor( Checkbox ) ) return;
 
 		Tree.RowDoubleClicked( RowIndex );
 		e.StopPropagation();

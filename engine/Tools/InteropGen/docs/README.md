@@ -45,7 +45,7 @@ The pipeline (`Pipeline/InteropPipeline.cs`) turns a def file into a resolved `D
    every unknown type name into a concrete `Arg`
 3. **Sort** - structs and classes are ordered by name so output is deterministic
 4. **Mangle** - `Mangler` gives every function/variable a unique C-safe export name
-5. **Hash** - the def text is hashed; both sides verify it at runtime so a stale binary fails fast
+5. **Hash** - both sides check a fingerprint of the def text, ordered export and callback signatures, and struct size table.
 
 ## Invariants - read before changing anything
 

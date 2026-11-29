@@ -272,9 +272,9 @@ public partial class Panel
 	}
 
 	/// <summary>
-	/// Called when the user presses CTRL+V while this panel has input focus.
+	/// Forwards a direct text paste to the parent panel.
 	/// </summary>
-	/// <param name="text"></param>
+	[Obsolete( "Override OnPaste(PasteEvent) to handle clipboard events, or call TextEntry.InsertText to insert text." )]
 	public virtual void OnPaste( string text )
 	{
 		Parent?.OnPaste( text );

@@ -1,7 +1,7 @@
 
 include "sbox/glue_aggregate.h"
 
-native struct SboxAggregateFragment_t is Sandbox.AggregateFragment
+native struct SboxAggregateFragment_t as Sandbox.AggregateFragment
 
 native static class AggregateGlue as NativeEngine.AggregateGlue
 {

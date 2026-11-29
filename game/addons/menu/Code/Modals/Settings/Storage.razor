@@ -91,7 +91,7 @@
 							{
 								<tr class="@(Selected.Contains( entry.Item.Id ) ? "selected" : "")" onclick=@(() => ClickItem( entry ))>
 									@* Its picture, a tick box over it on hover - and always while anything's ticked *@
-									<td><div class="workshop-thumb" style="@MenuHelpers.BackgroundImage( entry.Item.Thumb )" onclick=@(( PanelEvent e ) => { e.StopPropagation(); ToggleSelected( entry ); })><div class="workshop-tick"><i>check</i></div></div></td>
+									<td><div class="workshop-thumb" style="@MenuHelpers.BackgroundImage( entry.Item.Thumbnail )" onclick=@(( PanelEvent e ) => { e.StopPropagation(); ToggleSelected( entry ); })><div class="workshop-tick"><i>check</i></div></div></td>
 									<td class="storage-type-name workshop-name">@entry.Item.Title</td>
 									<td class="storage-type-size">@FormatSize( entry.Size )</td>
 									<td>
@@ -382,7 +382,7 @@
 	{
 		if ( entry.Item.KeyValues.GetValueOrDefault( "package" ) is not { Length: > 0 } ident )
 		{
-			MenuUtility.OpenUrl( entry.Item.Url );
+			MenuUtility.OpenUrl( entry.Item.WorkshopUrl );
 			return;
 		}
 

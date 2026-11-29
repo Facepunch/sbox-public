@@ -111,7 +111,7 @@ internal static class MapScenes
 		if ( ServerPackages.Current is not null ) return;
 
 		// A panel app has no Steam workshop, so maps published there (Construct) come from what a game installed
-		Workshop.InstallFallback = InstalledWorkshopItem;
+		Storage.InstallFallback = InstalledWorkshopItem;
 
 		if ( EngineFileSystem.DownloadedFiles is null ) EngineFileSystem.InitializeDownloadsFolder();
 		EngineFileSystem.DownloadedFiles.CreateDirectory( "/assets" );

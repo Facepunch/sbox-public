@@ -113,9 +113,9 @@ public class BarkMaterialUpgraderTests
 			data.FindMember( "m_textureParams" ).GetArrayElement( 0 ).FindMember( "m_pValue" )
 				.SetValueResourceString( "materials/trees/bark_color.vtex" );
 			var preservedFields = new[] { "m_textureParams", "m_stringAttributes", "m_floatAttributes" };
-			var preservedData = preservedFields.Select( name => Save( data.FindMember( name ) ) ).ToArray();
+			var preservedData = preservedFields.Select( name => data.FindMember( name ).Save() ).ToArray();
 			var numericArrays = new[] { "m_intParams", "m_floatParams", "m_vectorParams" };
-			var unrelatedParameters = numericArrays.Select( name => Save( data.FindMember( name ).GetArrayElement( 0 ) ) ).ToArray();
+			var unrelatedParameters = numericArrays.Select( name => data.FindMember( name ).GetArrayElement( 0 ).Save() ).ToArray();
 
 			Sandbox.Internal.CompiledAssetUpgrader.UpgradeCompiled( "materials/trees/bark.VMAT_C", data );
 
@@ -138,13 +138,13 @@ public class BarkMaterialUpgraderTests
 			}
 
 			for ( var i = 0; i < preservedFields.Length; i++ )
-				CollectionAssert.AreEqual( preservedData[i], Save( data.FindMember( preservedFields[i] ) ), preservedFields[i] );
+				CollectionAssert.AreEqual( preservedData[i], data.FindMember( preservedFields[i] ).Save(), preservedFields[i] );
 			for ( var i = 0; i < numericArrays.Length; i++ )
-				CollectionAssert.AreEqual( unrelatedParameters[i], Save( data.FindMember( numericArrays[i] ).GetArrayElement( 0 ) ), numericArrays[i] );
+				CollectionAssert.AreEqual( unrelatedParameters[i], data.FindMember( numericArrays[i] ).GetArrayElement( 0 ).Save(), numericArrays[i] );
 
-			var upgraded = Save( data );
+			var upgraded = data.Save();
 			Sandbox.Internal.CompiledAssetUpgrader.UpgradeCompiled( "materials/trees/bark.VMAT_C", data );
-			CollectionAssert.AreEqual( upgraded, Save( data ) );
+			CollectionAssert.AreEqual( upgraded, data.Save() );
 		}
 		finally
 		{
@@ -161,9 +161,9 @@ public class BarkMaterialUpgraderTests
 		try
 		{
 			data.SetMemberString( "m_shaderName", shader );
-			var original = Save( data );
+			var original = data.Save();
 			Sandbox.Internal.CompiledAssetUpgrader.UpgradeCompiled( path, data );
-			CollectionAssert.AreEqual( original, Save( data ) );
+			CollectionAssert.AreEqual( original, data.Save() );
 		}
 		finally
 		{
@@ -189,9 +189,9 @@ public class BarkMaterialUpgraderTests
 		var data = EngineGlue.JsonToKeyValues3( source.ToJsonString() );
 		try
 		{
-			var original = Save( data );
+			var original = data.Save();
 			Sandbox.Internal.CompiledAssetUpgrader.UpgradeCompiled( "materials/test.vmat", data );
-			CollectionAssert.AreEqual( original, Save( data ) );
+			CollectionAssert.AreEqual( original, data.Save() );
 		}
 		finally
 		{
@@ -265,11 +265,5 @@ public class BarkMaterialUpgraderTests
 		{
 			data.SetMemberInt( "version", data.GetMemberInt( "version", 0 ) * 10 + 2 );
 		}
-	}
-
-	static byte[] Save( KeyValues3 data )
-	{
-		using var buffer = data.Save();
-		return buffer.ToArray();
 	}
 }

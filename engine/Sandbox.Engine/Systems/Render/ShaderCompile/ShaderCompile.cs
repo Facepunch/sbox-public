@@ -136,7 +136,7 @@ public static class ShaderCompile
 			return new Results { Success = true, Skipped = true };
 
 		var results = await CompileShader( shader, compileOptions, token );
-		if ( results.CompiledShader is null || results.Success == false )
+		if ( !results.Success )
 			return results;
 
 		token.ThrowIfCancellationRequested();
@@ -241,7 +241,7 @@ public static class ShaderCompile
 			: compiledFilePath;
 
 		result.CompiledShader = CompileResourceFile( sourceName, bytes );
-		result.Success = true;
+		result.Success = result.CompiledShader is not null;
 
 		return result;
 	}
@@ -287,7 +287,7 @@ public static class ShaderCompile
 
 		// convert to a resource file
 		result.CompiledShader = CompileResourceFile( s.AbsolutePath, bytes );
-		result.Success = true;
+		result.Success = result.CompiledShader is not null;
 
 		// done
 		return result;
@@ -304,8 +304,7 @@ public static class ShaderCompile
 
 		fixed ( byte* dataPtr = data )
 		{
-			using CUtlBuffer buffer = IResourceCompilerSystem.GenerateResourceBytes( filename, (IntPtr)dataPtr, data.Length );
-			return buffer.ToArray();
+			return IResourceCompilerSystem.GenerateResourceBytes( filename, (IntPtr)dataPtr, data.Length );
 		}
 	}
 

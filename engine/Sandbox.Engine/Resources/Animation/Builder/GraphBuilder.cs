@@ -361,10 +361,10 @@ public sealed partial class GraphBuilder
 		var native = BuildNative( root );
 		try
 		{
-			using var buffer = native.Compile( root.Index, model ?? "", variation );
-			if ( buffer.IsNull )
+			var bytes = native.Compile( root.Index, model ?? "", variation );
+			if ( bytes is null )
 				throw new InvalidOperationException( native.GetErrorString() );
-			return buffer.ToArray();
+			return bytes;
 		}
 		finally
 		{

@@ -76,9 +76,8 @@ namespace Sandbox.SteamApi
 
 		static Lobby[] ReadLobbyList( ulong call )
 		{
-			using var result = SteamNative.Matchmaking.GetLobbyListResult( call );
-			var ids = result.AsSpan<ulong>();
-			if ( ids.IsEmpty ) return [];
+			var ids = SteamNative.Matchmaking.GetLobbyListResult( call );
+			if ( ids is not { Length: > 0 } ) return [];
 
 			var lobbies = new Lobby[ids.Length];
 			for ( int i = 0; i < ids.Length; ++i )

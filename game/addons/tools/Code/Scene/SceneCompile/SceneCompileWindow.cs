@@ -11,8 +11,7 @@ namespace Editor;
 /// <summary>
 /// Selects and runs scene compile jobs and displays the session's live output.
 /// </summary>
-[StyleSheet.Inline( "scene-compile", Styles )]
-internal sealed partial class SceneCompileWindow : Panel
+internal sealed class SceneCompileWindow : Panel
 {
 	readonly SceneCompileSession session = SceneCompileSession.Current;
 	readonly PanelWindow window;
@@ -58,7 +57,8 @@ internal sealed partial class SceneCompileWindow : Panel
 	SceneCompileWindow( PanelWindow window )
 	{
 		this.window = window;
-		AddClass( "scene-compile" );
+		StyleSheet.Load( "/styles/scenecompile.scss" );
+		AddClass( "editor-window scene-compile" );
 		tabs = AddChild<Sandbox.UI.TabPanel>();
 		var body = new Panel();
 		compileTab = tabs.AddTab( "Compile", body );
@@ -81,7 +81,7 @@ internal sealed partial class SceneCompileWindow : Panel
 		size = Number( options, "Target chunk size",
 			"Large meshes are split into chunks of roughly this size in world units. Smaller chunks help when only part of a mesh is visible. Whole triangles stay intact. Default: 2048.",
 			() => session.MaxChunkSize, v => session.MaxChunkSize = v );
-		reset = options.AddChild( new PanelButton( "Reset defaults", session.ResetSettings ) );
+		reset = options.AddChild( new PanelButton( "Reset defaults", null, "flatbutton", session.ResetSettings ) );
 
 		results = new SceneCompileResults();
 		results.AddClass( "diagnostics" );
@@ -93,8 +93,7 @@ internal sealed partial class SceneCompileWindow : Panel
 		clear.Tooltip = "Clear bake references and delete the entire scene data folder and compiled runtime scene.";
 		clean = status.AddRight( new PanelButton( "Clean compile", "restart_alt", () => Run( cleanCompile: true ) ) );
 		clean.Tooltip = "Delete the entire scene data folder and compiled runtime scene, then rebuild all stages.";
-		compile = status.AddRight( new PanelButton( "Compile", "hardware", () => Run( cleanCompile: false ) ) );
-		compile.AddClass( "primary" );
+		compile = status.AddRight( new PanelButton( "Compile", "hardware", "primarybutton", () => Run( cleanCompile: false ) ) );
 
 		session.Changed += Refresh;
 		Refresh();
@@ -199,12 +198,12 @@ internal sealed partial class SceneCompileWindow : Panel
 					Refresh();
 				};
 
-				row.AddChild( new PanelButton( null, "play_arrow", () => RunStage( group ) )
+				row.AddChild( new PanelButton( null, "play_arrow", "iconbutton", () => RunStage( group ) )
 				{
 					Tooltip = $"Run {group}",
 					Disabled = !session.CanCompile || count == 0
 				} );
-				row.AddChild( new PanelButton( null, "delete", () => ClearStage( group ) )
+				row.AddChild( new PanelButton( null, "delete", "iconbutton", () => ClearStage( group ) )
 				{
 					Tooltip = $"Clear {group}",
 					Disabled = !session.CanCompile || !session.ClearableGroups.Contains( group )

@@ -4,7 +4,10 @@ namespace Sandbox;
 
 public partial class Bitmap
 {
-	public unsafe static Bitmap CreateFromTgaBytes( byte[] data )
+	/// <summary>
+	/// Decodes a bitmap from TGA file data.
+	/// </summary>
+	public static Bitmap CreateFromTgaBytes( byte[] data )
 	{
 		if ( !IsTga( data ) || !IsTgaPayloadValid( data ) )
 			return default;
@@ -13,17 +16,14 @@ public partial class Bitmap
 
 		try
 		{
-			fixed ( byte* ptr = data )
-			{
-				var success = fbm.LoadFromInMemoryTGA( (IntPtr)ptr, data.Length );
-				if ( !success ) return null;
+			if ( !fbm.LoadFromInMemoryTGA( data ) )
+				return null;
 
-				var bitmap = new SKBitmap( fbm.Width(), fbm.Height(), SKColorType.Rgba8888, SKAlphaType.Unpremul );
+			var bitmap = new SKBitmap( fbm.Width(), fbm.Height(), SKColorType.Rgba8888, SKAlphaType.Unpremul );
 
-				fbm.WriteToBuffer( bitmap.GetPixels(), bitmap.ByteCount, ImageFormat.RGBA8888, false, false, 0 );
+			fbm.WriteToBuffer( bitmap.GetPixels(), bitmap.ByteCount, ImageFormat.RGBA8888, false, false, 0 );
 
-				return new Bitmap( bitmap );
-			}
+			return new Bitmap( bitmap );
 		}
 		finally
 		{

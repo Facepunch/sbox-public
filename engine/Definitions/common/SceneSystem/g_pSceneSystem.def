@@ -4,8 +4,8 @@ native enum SceneSystemRenderTargetSize_t as NativeEngine.SceneSystemRenderTarge
 native enum SceneSystemWellKnownMaterialObjectID_t as NativeEngine.SceneSystemWellKnownMaterialObjectID;
 native enum SceneSystemWellKnownTextureObjectID_t as NativeEngine.SceneSystemWellKnownTextureObjectID;
 
-native struct SceneVolumetricFogVolume_t is NativeEngine.SceneVolumetricFogVolume;
-native struct SceneSystemTimestampEventData_t is NativeEngine.GpuTimestampEventData;
+native struct SceneVolumetricFogVolume_t as NativeEngine.SceneVolumetricFogVolume;
+native struct SceneSystemTimestampEventData_t as NativeEngine.GpuTimestampEventData;
 
 native enum SceneSystemGPUProfilerMode_t as NativeEngine.SceneSystemGPUProfilerMode;
 

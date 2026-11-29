@@ -44,9 +44,10 @@ public partial class Package
 
 		if ( InstallsFromWorkshop )
 		{
-			var state = Workshop.GetState( WorkshopId );
-			if ( state.IsInstalled && !state.NeedsUpdate ) return 0;
-			return state.Total > 0 ? state.Total - state.Downloaded : -1;
+			var item = Storage.GetInstallInfo( WorkshopId );
+			if ( item is not null && !item.NeedsDownload() ) return 0;
+
+			return item is { BytesTotal: > 0 } ? (long)item.BytesTotal - (long)item.BytesDownloaded : -1;
 		}
 
 		await rev.DownloadManifestAsync( token );

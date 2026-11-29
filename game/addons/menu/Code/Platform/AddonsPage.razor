@@ -43,7 +43,7 @@
         <div class="body">
             @if ( error is not null )
             {
-                <div class="empty error"><i>error</i><label>@error</label><div class="button" onclick=@Search>Retry</div></div>
+                <div class="empty error"><i>error</i><label>@error</label><div class="button" onclick=@( () => { _ = More(); } )>Retry</div></div>
             }
             else if ( loading && found.Count == 0 )
             {
@@ -57,7 +57,7 @@
             {
                 <VirtualGrid @ref="grid" class="grid" Items=@found ItemSize=@(new Vector2( 140, 174 )) OnLastCell=@( () => { _ = More(); } )>
                     <Item Context="item">
-                        @if ( item is WorkshopItemDetails addon )
+                        @if ( item is Storage.QueryItem addon )
                         {
                             <AddonCard Item=@addon GameIdent=@loadedFor OnChanged=@Changed />
                         }
@@ -95,8 +95,9 @@
     string error;
     bool loading;
     RealTimeSince sinceTyped;
-    List<WorkshopItemDetails> found = new();
-    WorkshopItemSearch pages;
+    List<Storage.QueryItem> found = new();
+    Storage.Query activeQuery;
+    Storage.QueryResult page;
     VirtualGrid grid;
     Panel rail;
 
@@ -144,7 +145,25 @@
         if ( string.IsNullOrEmpty( loadedFor ) ) return;
 
         query = typed;
-        pages = MenuUtility.SearchWorkshopAddons( loadedFor, query, source, addonType );
+        activeQuery = new Storage.Query
+        {
+            TagsRequired = { "addon", $"target_ident:{loadedFor}" },
+            SearchText = query,
+            SubscribedOnly = source == "subscribed",
+            InstalledOnly = source == "downloaded",
+            FavouritedOnly = source == "favourites",
+            Author = source == "mine" ? Game.SteamId : default
+        };
+        if ( !string.IsNullOrEmpty( addonType ) ) activeQuery.TagsRequired.Add( addonType );
+
+        switch ( source )
+        {
+            case "trending": activeQuery.SortOrder = Storage.SortOrder.RankedByTrend; break;
+            case "rated": activeQuery.SortOrder = Storage.SortOrder.RankedByVotesUp; break;
+            case "newest": activeQuery.SortOrder = Storage.SortOrder.RankedByPublicationDate; break;
+            case "followed": activeQuery.SortOrder = Storage.SortOrder.CreatedByFollowedUsersRankedByPublicationDate; break;
+        }
+        page = null;
         found = new();
         error = null;
         loading = false;
@@ -154,26 +173,35 @@
 
     async Task More()
     {
-        if ( loading || pages is not { HasMore: true } search ) return;
+        var search = activeQuery;
+        if ( loading || search is null || page?.HasMoreResults() == false ) return;
         loading = true;
+        error = null;
 
         try
         {
-            var items = await search.NextAsync();
-            if ( search != pages || !IsValid ) return;
+            var next = await (page is null ? search.Run() : page.GetNextResults());
+            if ( search != activeQuery || !IsValid ) return;
+            if ( next.Failed )
+            {
+                error = "Couldn't load addons. Please try again.";
+                return;
+            }
+
+            page = next;
 
             var ids = found.Select( x => x.Id ).ToHashSet();
-            found.AddRange( items.Where( x => ids.Add( x.Id ) ) );
+            found.AddRange( next.Items.Where( x => ids.Add( x.Id ) ) );
         }
         catch ( Exception e )
         {
-            if ( search != pages || !IsValid ) return;
+            if ( search != activeQuery || !IsValid ) return;
             Log.Warning( e, "Couldn't load Workshop addons" );
             error = "Couldn't load addons. Please try again.";
         }
         finally
         {
-            if ( search == pages && IsValid )
+            if ( search == activeQuery && IsValid )
             {
                 loading = false;
                 StateHasChanged();
@@ -185,7 +213,7 @@
     {
         if ( source == "subscribed" )
         {
-            found.RemoveAll( x => !MenuUtility.IsSubscribed( x.Id ) );
+            found.RemoveAll( x => !Storage.IsSubscribed( x.Id ) );
         }
 
         StateHasChanged();

@@ -1,6 +1,7 @@
 ﻿using Sandbox.UI;
 using Sandbox.Utility;
 using System;
+using System.Runtime.InteropServices;
 
 namespace Editor
 {
@@ -180,47 +181,50 @@ namespace Editor
 			DrawRect( new Rect( position - scale * 0.5f, scale ) );
 		}
 
-		static List<Vector3> pointBuffer = new();
-
-		public unsafe static void DrawPolygon( IEnumerable<Vector2> points )
+		private static ReadOnlySpan<Vector2> AsPointSpan( IEnumerable<Vector2> points )
 		{
-			pointBuffer.Clear();
-			pointBuffer.AddRange( points.Select( x => (Vector3)x ) );
-
-			var a = pointBuffer.ToArray();
-			fixed ( Vector3* ptr = a )
+			return points switch
 			{
-				Current.DrawPoly( ptr, points.Count() );
-			}
+				Vector2[] array => array,
+				List<Vector2> list => CollectionsMarshal.AsSpan( list ),
+				_ => points.ToArray()
+			};
 		}
 
-		public unsafe static void DrawLine( IEnumerable<Vector2> points )
-		{
-			pointBuffer.Clear();
-			pointBuffer.AddRange( points.Select( x => (Vector3)x ) );
+		/// <inheritdoc cref="DrawPolygon(ReadOnlySpan{Vector2})"/>
+		public static void DrawPolygon( IEnumerable<Vector2> points ) => DrawPolygon( AsPointSpan( points ) );
 
-			var a = pointBuffer.ToArray();
-			fixed ( Vector3* ptr = a )
-			{
-				Current.DrawPolyLine( ptr, points.Count() );
-			}
+		/// <summary>
+		/// Draw a closed polygon through the supplied points.
+		/// </summary>
+		public static void DrawPolygon( ReadOnlySpan<Vector2> points )
+		{
+			Current.drawPolygon( points );
 		}
 
-		public unsafe static void DrawPoints( IEnumerable<Vector2> points )
-		{
-			pointBuffer.Clear();
-			pointBuffer.AddRange( points.Select( x => (Vector3)x ) );
+		/// <inheritdoc cref="DrawPolygon(ReadOnlySpan{Vector2})"/>
+		public static void DrawPolygon( params Vector2[] points ) => DrawPolygon( AsPointSpan( points ) );
 
-			var a = pointBuffer.ToArray();
-			fixed ( Vector3* ptr = a )
-			{
-				Current.DrawPoints( ptr, points.Count() );
-			}
+		/// <inheritdoc cref="DrawLine(ReadOnlySpan{Vector2})"/>
+		public static void DrawLine( IEnumerable<Vector2> points ) => DrawLine( AsPointSpan( points ) );
+
+		/// <summary>
+		/// Draw connected line segments through the supplied points.
+		/// </summary>
+		public static void DrawLine( ReadOnlySpan<Vector2> points )
+		{
+			Current.drawPolyline( points );
 		}
 
-		public static void DrawPolygon( params Vector2[] points )
+		/// <inheritdoc cref="DrawPoints(ReadOnlySpan{Vector2})"/>
+		public static void DrawPoints( IEnumerable<Vector2> points ) => DrawPoints( AsPointSpan( points ) );
+
+		/// <summary>
+		/// Draw each supplied point.
+		/// </summary>
+		public static void DrawPoints( ReadOnlySpan<Vector2> points )
 		{
-			DrawPolygon( points.AsEnumerable() );
+			Current.drawPoints( points );
 		}
 
 		public static void DrawArrow( Vector2 p1, Vector2 p2, float width )

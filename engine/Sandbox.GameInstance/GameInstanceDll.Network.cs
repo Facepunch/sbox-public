@@ -403,7 +403,7 @@ internal partial class GameInstanceDll
 		var mismatched = ServerPackages.GetMismatchedWorkshopItems();
 		if ( mismatched.Count > 0 )
 		{
-			Disconnect( Workshop.GetVersionMismatchMessage( mismatched.Select( item => item.Title ?? $"Workshop item {item.Id}" ) ) );
+			Disconnect( Sandbox.WorkshopItems.GetVersionMismatchMessage( mismatched.Select( item => item.Title ?? $"Workshop item {item.Id}" ) ) );
 			return false;
 		}
 

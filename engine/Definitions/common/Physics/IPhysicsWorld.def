@@ -1,14 +1,14 @@
 
 #include "physics/iphysicsbody.h"
 
-native enum JointMotion_t is Sandbox.JointMotion;
-native enum PhysicsBodyType_t is Sandbox.PhysicsBodyType;
-native enum PhysicsJointType_t is Sandbox.PhysicsJointType;
-native enum PhysicsShapeType_t is Sandbox.PhysicsShapeType;
-native enum PhysicsSimulation_t is Sandbox.PhysicsSimulationMode;
-native enum PhysicsMotionType_t is Sandbox.PhysicsMotionType;
-native struct PhysicsBodySettings_t is Sandbox.PhysicsBodySettings;
-native struct PhysicsShapeSettings_t is Sandbox.PhysicsShapeSettings;
+native enum JointMotion_t as Sandbox.JointMotion;
+native enum PhysicsBodyType_t as Sandbox.PhysicsBodyType;
+native enum PhysicsJointType_t as Sandbox.PhysicsJointType;
+native enum PhysicsShapeType_t as Sandbox.PhysicsShapeType;
+native enum PhysicsSimulation_t as Sandbox.PhysicsSimulationMode;
+native enum PhysicsMotionType_t as Sandbox.PhysicsMotionType;
+native struct PhysicsBodySettings_t as Sandbox.PhysicsBodySettings;
+native struct PhysicsShapeSettings_t as Sandbox.PhysicsShapeSettings;
 
 delegate ProcessIntersectionsDelegate_t;
 delegate DebugDrawDelegate_t;

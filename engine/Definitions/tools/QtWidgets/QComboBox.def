@@ -1,5 +1,5 @@
 ﻿
-native enum QComboBox::InsertPolicy is Editor.ComboBox.InsertMode
+native enum QComboBox::InsertPolicy as Editor.ComboBox.InsertMode
 
 native class QComboBox as Native.QComboBox : QWidget
 {
@@ -28,18 +28,18 @@ native class QComboBox as Native.QComboBox : QWidget
     void setEditable(bool editable);
 
     void setLineEdit(QLineEdit edit);
-    QLineEdit lineEdit() const;
+    QLineEdit lineEdit();
 
      int modelColumn();
     void setModelColumn(int visibleColumn);
 
     int currentIndex();
-    QString currentText();
+    string currentText();
 
-    QString itemText(int index);
+    string itemText(int index);
 
      void addItem(QString text );
-     void addItem(QIcon icon, const QString text );
+     void addItem(QIcon icon, QString text );
 
      void removeItem(int index);
 

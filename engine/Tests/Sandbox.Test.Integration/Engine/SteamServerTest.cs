@@ -1,4 +1,5 @@
 using Sandbox.Network;
+using System;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
@@ -25,6 +26,40 @@ public class SteamServerTest
 	sealed class LoopbackListener : SteamNetwork.Socket
 	{
 		internal LoopbackListener( int port ) => InitHandle( SteamNative.NetworkingSockets.CreateListenSocketIP( port ) );
+	}
+
+	/// <summary>
+	/// Steam must copy only the used portion of a pooled packet before the buffer can be reused.
+	/// </summary>
+	[TestMethod]
+	public unsafe void AllocateMessageCopiesOnlyThePayload()
+	{
+		SteamNative.GameServer.Initialize( 0, SharedQueryPort, "1.0.0.0" );
+		var packet = NetPacket.Rent( 32 );
+		nint message = 0;
+
+		try
+		{
+			byte[] payload = [1, 0, 255];
+			payload.CopyTo( packet.Buffer, 0 );
+			packet.SetLength( payload.Length );
+
+			message = new OutgoingSteamMessage { Packet = packet }.AllocateMessage();
+			Assert.AreNotEqual( nint.Zero, message );
+			packet.Buffer.AsSpan().Clear();
+
+			var data = SteamNative.NetworkingMessages.GetMessageData( message, out var size, out _, out _ );
+			Assert.AreEqual( payload.Length, size );
+			Assert.IsTrue( new ReadOnlySpan<byte>( (void*)data, size ).SequenceEqual( payload ) );
+		}
+		finally
+		{
+			if ( message != 0 )
+				SteamNative.NetworkingMessages.ReleaseMessages( (nint)(&message), 1 );
+
+			packet.Release();
+			SteamNative.GameServer.Shutdown();
+		}
 	}
 
 	/// <summary>

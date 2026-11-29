@@ -110,10 +110,21 @@ public class AddonPublishingTests
 		project.Config.Org = null;
 		project.Config.Ident = null;
 		var publisher = await ProjectPublisher.FromProject( project );
+		Assert.IsFalse( publisher.Manifest.IsPreview );
+		Assert.IsTrue( publisher.Manifest.Assets.Count > 0 );
+		Assert.IsTrue( publisher.Manifest.Assets.All( file => file.Hash is null ) );
 		await publisher.PrePublish();
 
 		Assert.IsTrue( ProjectPublisher.PublishesOnlyToWorkshop( project ) );
-		Assert.AreEqual( 2, publisher.WorkshopFileCount );
+		Assert.AreEqual( 3, publisher.WorkshopFileCount );
+		var stageDirectory = Path.Combine( directory, "stage" );
+		await publisher.WorkshopFiles.StageAsync( stageDirectory, default );
+		foreach ( var file in publisher.WorkshopFiles.Files )
+		{
+			Assert.AreEqual( file.Size, new FileInfo( Path.Combine( stageDirectory, file.Name ) ).Length );
+		}
+		CollectionAssert.AreEquivalent( new[] { "metadata.json", "settings.json", "scripts/toy.csx" },
+			Directory.GetFiles( stageDirectory, "*", SearchOption.AllDirectories ).Select( x => Path.GetRelativePath( stageDirectory, x ).Replace( '\\', '/' ) ).ToArray() );
 		Assert.AreEqual( 0, publisher.Manifest.Assets.Count );
 
 		var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -122,10 +133,41 @@ public class AddonPublishingTests
 		var metadata = (string)typeof( ProjectPublisher ).GetField( "WorkshopMetadata", flags ).GetValue( publisher );
 		Assert.IsNull( System.Text.Json.Nodes.JsonNode.Parse( metadata )["PackageIdent"] );
 
-		// Retrying an uploaded item must finish without posting the empty backend manifest.
-		var stage = typeof( ProjectPublisher ).GetField( "workshopStage", flags );
-		stage.SetValue( publisher, Enum.Parse( stage.FieldType, "Done" ) );
-		await publisher.Publish();
+		var previous = Editor.FileSystem.ProjectTemporary;
+		var temp = new LocalFileSystem( Directory.CreateDirectory( Path.Combine( directory, ".sbox" ) ).FullName );
+		Editor.FileSystem.ProjectTemporary = temp;
+		try
+		{
+			string uploaded = null;
+			publisher.WorkshopSubmit = ( id, content, _, _, note ) =>
+			{
+				Assert.IsNull( uploaded, "Retry resubmitted the Workshop item" );
+				uploaded = content;
+				Assert.AreEqual( 0UL, id );
+				Assert.AreEqual( "Summary\n\nDetails", note );
+				var received = Directory.GetFiles( content, "*", SearchOption.AllDirectories );
+				Assert.AreEqual( publisher.WorkshopFileCount, received.Length );
+				foreach ( var entry in publisher.WorkshopFiles.Files )
+				{
+					CollectionAssert.AreEqual( File.ReadAllBytes( Path.Combine( stageDirectory, entry.Name ) ),
+						File.ReadAllBytes( Path.Combine( content, entry.Name ) ) );
+				}
+
+				return Task.FromResult( 123UL );
+			};
+
+			publisher.SetChangeDetails( "Summary", "Details" );
+			await publisher.Publish();
+			Assert.IsNotNull( uploaded );
+			Assert.IsFalse( Directory.Exists( uploaded ) );
+			Assert.AreEqual( 123UL, await ProjectPublisher.GetWorkshopItemIdAsync( project ) );
+			await publisher.Publish();
+		}
+		finally
+		{
+			Editor.FileSystem.ProjectTemporary = previous;
+			temp.Dispose();
+		}
 	}
 
 	/// <summary>

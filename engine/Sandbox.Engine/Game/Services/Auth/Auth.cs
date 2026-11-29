@@ -67,8 +67,7 @@ public static class Auth
 	/// <returns></returns>
 	internal static uint GetAuthTicket( ulong targetSteamId, out byte[] ticket )
 	{
-		using var buffer = SteamNative.Auth.GetTicket( targetSteamId, out var handle );
-		ticket = buffer.IsNull ? [] : buffer.ToArray();
+		ticket = SteamNative.Auth.GetTicket( targetSteamId, out var handle ) ?? [];
 		return handle;
 	}
 

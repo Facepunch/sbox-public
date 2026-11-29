@@ -21,6 +21,9 @@ public class TreeView<T> : BaseTreeView
 	IEqualityComparer<T> _comparer = EqualityComparer<T>.Default;
 	HashSet<T> _open = new();
 	HashSet<T> _selection = new();
+	HashSet<T> _checked = new();
+	HashSet<T> _mixed = new();
+	bool _showCheckboxes;
 
 	/// <summary>
 	/// The top level items. Pass a list or array and additions and removals are picked up automatically.
@@ -69,6 +72,28 @@ public class TreeView<T> : BaseTreeView
 	/// </summary>
 	[Parameter]
 	public Func<T, string> GetTooltip { get; set; }
+
+	/// <summary>
+	/// Shows a checkbox on each row. Hiding the boxes preserves their state.
+	/// </summary>
+	[Parameter]
+	public bool ShowCheckboxes
+	{
+		get => _showCheckboxes;
+		set
+		{
+			if ( _showCheckboxes == value ) return;
+
+			_showCheckboxes = value;
+			RebindRows();
+		}
+	}
+
+	/// <summary>
+	/// Called after the user checks or unchecks an item. Clicking a mixed checkbox checks it.
+	/// </summary>
+	[Parameter]
+	public Action<T, bool> OnCheckChanged { get; set; }
 
 	/// <summary>
 	/// Whether F2 can rename an item. Optional - without it any item can when <see cref="OnRename"/> is set.
@@ -134,7 +159,7 @@ public class TreeView<T> : BaseTreeView
 	public Action<T, T> OnItemDropped { get; set; }
 
 	/// <summary>
-	/// How items are compared for open and selected state. Set before adding anything.
+	/// How items are compared for open, selected and checked state. Set before adding anything.
 	/// </summary>
 	public IEqualityComparer<T> Comparer
 	{
@@ -147,6 +172,10 @@ public class TreeView<T> : BaseTreeView
 			_comparer = value;
 			_open = new HashSet<T>( _open, value );
 			_selection = new HashSet<T>( _selection, value );
+			_checked = new HashSet<T>( _checked, value );
+			_mixed = new HashSet<T>( _mixed, value );
+			_mixed.ExceptWith( _checked );
+			NeedsRebuild = true;
 		}
 	}
 
@@ -159,6 +188,36 @@ public class TreeView<T> : BaseTreeView
 	/// The items that are open.
 	/// </summary>
 	public IReadOnlyCollection<T> OpenItems => _open;
+
+	/// <summary>
+	/// The fully checked items, including those inside collapsed branches.
+	/// </summary>
+	public IReadOnlySet<T> CheckedItems => _checked;
+
+	/// <summary>
+	/// Returns the stored state of an item, or null when it is mixed.
+	/// </summary>
+	public bool? IsChecked( T item ) => _mixed.Contains( item ) ? null : _checked.Contains( item );
+
+	/// <summary>
+	/// Sets an item's checkbox state. Pass null for mixed. Only user edits raise <see cref="OnCheckChanged"/>.
+	/// </summary>
+	public void SetChecked( T item, bool? value )
+	{
+		var changed = value == true ? _checked.Add( item ) : _checked.Remove( item );
+		var mixedChanged = value is null ? _mixed.Add( item ) : _mixed.Remove( item );
+		if ( changed || mixedChanged ) RebindRows();
+	}
+
+	/// <summary>
+	/// Clears checked and mixed states, including those for items outside the current view.
+	/// </summary>
+	public void ClearChecks()
+	{
+		_checked.Clear();
+		_mixed.Clear();
+		RebindRows();
+	}
 
 	/// <summary>
 	/// The item under the keyboard cursor, or default.
@@ -441,6 +500,7 @@ public class TreeView<T> : BaseTreeView
 	protected override void BindRow( int row, TreeRow panel )
 	{
 		var item = _rowItems[row];
+		BindCheckbox( panel, item );
 
 		if ( OnRow is not null )
 		{
@@ -461,6 +521,53 @@ public class TreeView<T> : BaseTreeView
 			var tooltip = GetTooltip( item );
 			if ( panel.Tooltip != tooltip ) panel.Tooltip = tooltip;
 		}
+	}
+
+	void BindCheckbox( TreeRow panel, T item )
+	{
+		if ( !ShowCheckboxes )
+		{
+			panel.Checkbox?.Delete( true );
+			panel.Checkbox = null;
+			return;
+		}
+
+		panel.Checkbox ??= CreateCheckbox( panel );
+
+		panel.Checkbox.SetCheckStateWithoutNotify( IsChecked( item ) );
+	}
+
+	Checkbox CreateCheckbox( TreeRow panel )
+	{
+		var checkbox = panel.AddChild<Checkbox>();
+		checkbox.AddClass( "tree-checkbox" );
+		checkbox.MoveAfterSibling( panel.Expander );
+		checkbox.AcceptsFocus = false;
+		checkbox.ValueChanged = value => ChangeCheck( panel.RowIndex, value );
+		return checkbox;
+	}
+
+	void ChangeCheck( int row, bool value )
+	{
+		if ( row < 0 || row >= _rowItems.Count ) return;
+
+		var item = _rowItems[row];
+		SetChecked( item, value );
+		OnCheckChanged?.Invoke( item, value );
+	}
+
+	internal override void OnRowSpace( int row )
+	{
+		if ( !ShowCheckboxes )
+		{
+			base.OnRowSpace( row );
+			return;
+		}
+
+		// A focused control inside a row handles its own Space press.
+		if ( UISystem?.CurrentFocus is { } focused && focused != this && focused.IsAncestor( this ) ) return;
+
+		if ( row >= 0 ) ChangeCheck( row, !_checked.Contains( _rowItems[row] ) );
 	}
 
 	protected override bool IsRowSelected( int row ) => _selection.Contains( _rowItems[row] );

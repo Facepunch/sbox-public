@@ -28,8 +28,6 @@ internal static class FileWriter
 
 	private static void WriteIfChanged( string filename, string text )
 	{
-		text = text.Replace( "(  )", "()" ); // pet peeve
-
 		// Don't rewrite a file that's already up to date
 		if ( File.Exists( filename ) && File.ReadAllText( filename ) == text )
 		{

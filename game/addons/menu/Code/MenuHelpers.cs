@@ -74,7 +74,9 @@ public static class MenuHelpers
 		// its workshop item's only asked about for a party.
 		if ( !fitChecked && MenuProject.PlayerModes.PartySize > 1 )
 		{
-			var workshop = await MenuUtility.FetchWorkshopItemAsync( MenuUtility.KnownWorkshopId( package ) );
+			var id = MenuUtility.KnownWorkshopId( package );
+			var page = id == 0 ? null : await new Storage.Query { FileIds = [id] }.Run();
+			var workshop = page?.Items.FirstOrDefault();
 			if ( !ConfirmPartyFit( package, () => PlayGame( package, map, via, source, fitChecked: true, openSetup ), workshop ) )
 				return;
 		}
@@ -176,7 +178,7 @@ public static class MenuHelpers
 	/// with Play anyway (which runs <paramref name="playAnyway"/>) and Return, and gives false. Its
 	/// <paramref name="workshop"/> item says how it's played, for one on the workshop.
 	/// </summary>
-	public static bool ConfirmPartyFit( Package package, Action playAnyway, WorkshopItemDetails workshop = null )
+	public static bool ConfirmPartyFit( Package package, Action playAnyway, Storage.QueryItem workshop = null )
 	{
 		var size = MenuProject.PlayerModes.PartySize;
 		var modes = MenuProject.PlayerModes.For( package, workshop );
@@ -395,7 +397,7 @@ public static class MenuHelpers
 	/// <summary>
 	/// One of ours - published by Facepunch's account, so marked verified wherever its maker's shown
 	/// </summary>
-	public static bool IsVerified( WorkshopItemDetails item ) => item?.OwnerId == VerifiedOwner;
+	public static bool IsVerified( Storage.QueryItem item ) => item?.OwnerId == VerifiedOwner;
 
 	/// <summary>
 	/// A drop's waiting in <paramref name="state"/> - one to open, or this week's earned and not over yet. The rail's

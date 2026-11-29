@@ -570,11 +570,9 @@ public partial class AssetList
 				if ( string.Compare( oldPath, newPath, true ) == 0 )
 				{
 					EditorUtility.RenameDirectory( oldPath, newPath + "_temp" );
-					DirectoryEntry.RenameMetadata( oldPath, newPath + "_temp" );
 					oldPath = newPath + "_temp";
 				}
 				EditorUtility.RenameDirectory( oldPath, newPath );
-				DirectoryEntry.RenameMetadata( oldPath, newPath );
 			} );
 	}
 

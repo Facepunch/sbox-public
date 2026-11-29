@@ -423,6 +423,38 @@ public class SceneLoadSaveTest : SceneTest
 	}
 
 	/// <summary>
+	/// A compiled DATA block can include its UTF-8 terminator. The input slice supplies the container bounds.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void ReadCompiledJsonFromSlice( bool terminated )
+	{
+		const string json = "{\"title\":\"café\"}";
+		var writer = new ResourceWriter();
+		writer.SetDataBlock( Encoding.UTF8.GetBytes( terminated ? json + '\0' : json ) );
+
+		var compiled = writer.ToArray();
+		var padded = new byte[compiled.Length + 8];
+		compiled.CopyTo( padded, 4 );
+
+		Assert.AreEqual( json, Game.Resources.ReadCompiledResourceJson( padded.AsSpan( 4, compiled.Length ) ) );
+		Assert.ThrowsException<InvalidDataException>( () => Game.Resources.ReadCompiledResourceJson( padded.AsSpan( 4, compiled.Length - 1 ) ) );
+	}
+
+	/// <summary>
+	/// A null inside a counted JSON block cannot hide trailing data.
+	/// </summary>
+	[TestMethod]
+	public void RejectsEmbeddedNullInCompiledJson()
+	{
+		var writer = new ResourceWriter();
+		writer.SetDataBlock( "{}\0junk"u8.ToArray() );
+
+		Assert.ThrowsException<InvalidDataException>( () => Game.Resources.ReadCompiledResourceJson( writer.ToArray() ) );
+	}
+
+	/// <summary>
 	/// CreateSceneFile captures the scene - id, objects, component data and scene
 	/// properties like WantsSystemScene - and loading that file restores all of it.
 	/// </summary>

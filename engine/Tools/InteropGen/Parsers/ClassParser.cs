@@ -31,29 +31,23 @@ internal class ClassParser : BaseParser
 			return;
 		}
 
-		Function inline_func = Function.ParseInline( line );
-		if ( inline_func != null )
-		{
-			inline_func.Class = Class;
-			inline_func.TakeAttributes( Attributes );
-			Class.Functions.Add( inline_func );
-
-			subParser.Push( new BodyParser( definition, inline_func ) );
-			return;
-		}
-
 		Function func = Function.Parse( line );
 		if ( func != null )
 		{
 			func.Class = Class;
+			func.Location = Location;
 			func.TakeAttributes( Attributes );
 			Class.Functions.Add( func );
+
+			if ( func.Inline )
+				subParser.Push( new BodyParser( definition, func ) );
 			return;
 		}
 
 		Variable var = Variable.Parse( line );
 		if ( var != null )
 		{
+			var.Location = Location;
 			var.TakeAttributes( Attributes );
 			Class.Variables.Add( var );
 			return;

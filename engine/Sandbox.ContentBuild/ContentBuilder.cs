@@ -198,6 +198,10 @@ public static class ContentBuilder
 	{
 		public RootState Root;
 		public string Source, Output, Name;
+		/// <summary>
+		/// A previously shared output that must be rebuilt in this node's asset root.
+		/// </summary>
+		public string RelocatingOutput;
 		public AssetKind Kind;
 		public AssetRecord Record;
 		public HashSet<Node> Prerequisites = [];
@@ -250,6 +254,40 @@ public static class ContentBuilder
 		/// The child sources in the inventory, by source: no file is there.
 		/// </summary>
 		public readonly Dictionary<string, ChildSource> Declared = new( StringComparer.OrdinalIgnoreCase );
+
+		const string TransientPrefix = "transient:";
+
+		/// <summary>
+		/// Sources that will publish to each formerly shared transient path in this root.
+		/// </summary>
+		public Dictionary<string, List<string>> RelocatingOwners;
+
+		/// <summary>
+		/// Group old shared outputs and their existing local co-owners by the destination they will publish to.
+		/// </summary>
+		public void IndexRelocatingOutputs()
+		{
+			var records = Store.All.Values.Where( x => Inventory.ContainsKey( x.Source ) );
+			var moving = records.SelectMany( x => x.Outputs.Keys )
+				.Where( key => key.StartsWith( TransientPrefix, StringComparison.OrdinalIgnoreCase ) )
+				.Select( LocalKey ).Distinct( StringComparer.OrdinalIgnoreCase );
+			RelocatingOwners = moving.ToDictionary( key => key, _ => new List<string>(), StringComparer.OrdinalIgnoreCase );
+			if ( RelocatingOwners.Count == 0 ) return;
+
+			foreach ( var record in records )
+			{
+				foreach ( var key in record.Outputs.Keys )
+				{
+					if ( RelocatingOwners.TryGetValue( LocalKey( key ), out var owners ) )
+						owners.Add( record.Source );
+				}
+			}
+		}
+
+		/// <summary>
+		/// The output key after a transient becomes local to its root.
+		/// </summary>
+		public static string LocalKey( string key ) => key.StartsWith( TransientPrefix, StringComparison.OrdinalIgnoreCase ) ? key[TransientPrefix.Length..] : key;
 
 		public string Relative( string path ) => Path.GetRelativePath( Directory, path ).Replace( '\\', '/' );
 
@@ -441,6 +479,9 @@ public static class ContentBuilder
 					}
 				}
 				Phase( $"inventory (records {recordsTime.TotalSeconds:F1}s, types {typesTime.TotalSeconds:F1}s, scan {scanTime.TotalSeconds:F1}s, deleted {deletedTime.TotalSeconds:F1}s)" );
+
+				foreach ( var root in roots.Where( x => x.Def.PublishTransientsWithAssets ) )
+					root.IndexRelocatingOutputs();
 
 				var planTimings = await Plan();
 				Phase( $"describe and adopt (fp {planTimings.Fp.TotalSeconds:F1}s, own {planTimings.Own.TotalSeconds:F1}s, desc {planTimings.Desc.TotalSeconds:F1}s, adopt {planTimings.Adopt.TotalSeconds:F1}s)" );
@@ -689,6 +730,24 @@ public static class ContentBuilder
 		}
 
 		/// <summary>
+		/// Rebuild all owners of a relocated output in staging. Readers keep the last published file until a compile succeeds.
+		/// </summary>
+		void PlanRelocation( Node node )
+		{
+			var owners = node.Root.RelocatingOwners;
+			if ( owners is not { Count: > 0 } || node.Record is null ) return;
+
+			foreach ( var key in node.Record.Outputs.Keys )
+			{
+				var local = RootState.LocalKey( key );
+				if ( !owners.Remove( local, out var sources ) ) continue;
+
+				foreach ( var source in sources )
+					Add( node.Root, source ).RelocatingOutput = local;
+			}
+		}
+
+		/// <summary>
 		/// Finds what every node reads: from a fresh description if its own inputs changed, otherwise from
 		/// its record. Producers found are added and planned too, so a selection pulls in what it needs.
 		/// </summary>
@@ -702,6 +761,9 @@ public static class ContentBuilder
 				if ( pending.Count == 0 ) return (fpTime, ownTime, descTime, adoptTime);
 
 				sw.Restart();
+				foreach ( var node in pending )
+					PlanRelocation( node );
+
 				LoadFingerprints( pending );
 				fpTime += sw.Elapsed;
 
@@ -766,7 +828,7 @@ public static class ContentBuilder
 			if ( request.Force ) return;
 
 			var rebuilt = await CheckAll( pending.Where( x => x.State == State.Waiting && x.Record is not null ).ToList(), OutputRebuilt );
-			var candidates = pending.Where( x => x.State == State.Waiting && (x.Record is null || (rebuilt[x] && RebuiltOutside( x ))) && File.Exists( x.Root.Resolve( x.Output ) ) && (x.Kind != AssetKind.Described || described.ContainsKey( x ) || x.Record is not null) ).ToList();
+			var candidates = pending.Where( x => x.State == State.Waiting && x.RelocatingOutput is null && (x.Record is null || (rebuilt[x] && RebuiltOutside( x ))) && File.Exists( x.Root.Resolve( x.Output ) ) && (x.Kind != AssetKind.Described || described.ContainsKey( x ) || x.Record is not null) ).ToList();
 			var results = await RunJobs( candidates, node => Compile( Job( node, JobMode.Adopt ) ) );
 
 			var adopted = new List<Node>();
@@ -856,6 +918,8 @@ public static class ContentBuilder
 		{
 			if ( node.Own is { } own && own.Record == node.Record && own.Settled == settled ) return (own.Reason, own.InputRestamp);
 			var reason = SelfDirty( node, out var inputRestamp ) ?? Shadowed( node ) ?? LostGenerated( node );
+			if ( node.RelocatingOutput is not null && node.Committed == 0 )
+				reason = $"rebuilding {node.RelocatingOutput} in the asset root";
 			if ( reason is not null ) inputRestamp = null;
 			node.Own = (node.Record, settled, reason, inputRestamp);
 			return (reason, inputRestamp);
@@ -1444,10 +1508,6 @@ public static class ContentBuilder
 			List<(string Key, FileStamp Stamp)> restamp = null;
 			foreach ( var (key, stamp) in node.Record.Outputs )
 			{
-				// A shared output from an older build must be compiled and recorded in its owning root.
-				if ( node.Root.Def.PublishTransientsWithAssets && key.StartsWith( "transient:", StringComparison.OrdinalIgnoreCase ) )
-					return ($"{key} now belongs in the asset root", null);
-
 				// An output in a root this build doesn't mount can't be checked or rebuilt here
 				if ( node.Root.Resolve( key ) is not { } path ) continue;
 

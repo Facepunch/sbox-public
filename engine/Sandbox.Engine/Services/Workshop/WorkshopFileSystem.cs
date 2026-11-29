@@ -47,8 +47,8 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 	/// </summary>
 	internal static Task<WorkshopFileSystem> OpenAsync( ulong id, string title, CancellationToken token, ILoadingInterface loading = null, string ident = null )
 	{
-		return OpenAsync( id, title, () => Workshop.InstallContentAsync( id, title, loading, token, ident: ident ),
-			async () => (await Workshop.FetchAsync( id, token ))?.Metadata, token );
+		return OpenAsync( id, title, () => Storage.InstallContentAsync( id, title, loading, token, ident: ident ),
+			async () => (await Storage.GetItemAsync( id, token ))?.Metadata, token );
 	}
 
 	/// <summary>
@@ -83,7 +83,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 			var metadata = WorkshopItemMetaData.Read( folder ) ?? WorkshopItemMetaData.FromItemMetadata( await itemMetadata() );
 			token.ThrowIfCancellationRequested();
 
-			var item = new MountedItem { Id = id, Metadata = metadata, Version = Workshop.GetInstalledVersion( id ), Files = new PackageFileSystem() };
+			var item = new MountedItem { Id = id, Metadata = metadata, Version = Storage.GetInstalledVersion( id ), Files = new PackageFileSystem() };
 			var redirect = item.Files.Redirect;
 			lock ( mounted ) mounted.Add( id, item );
 
@@ -106,7 +106,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 			{
 				lock ( mounted ) mounted.Remove( id );
 				item.Files.Dispose();
-				Services.Ugc.OnPackagesUnmounted();
+				Storage.OnPackagesUnmounted();
 				throw;
 			}
 		}
@@ -145,6 +145,6 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 
 		released.Files.Dispose();
 		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
-		Services.Ugc.OnPackagesUnmounted();
+		Storage.OnPackagesUnmounted();
 	}
 }

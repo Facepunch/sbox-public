@@ -1,7 +1,7 @@
 
 #include "scenesystem/sceneanimatableobject.h"
 
-native struct SceneDeformationVolumeData_t is Sandbox.SceneDeformationVolumeData;
+native struct SceneDeformationVolumeData_t as Sandbox.SceneDeformationVolumeData;
 
 delegate SboxAnimationEventCallback;
 delegate SboxAnimTagEventCallback;
@@ -150,7 +150,7 @@ native class CSceneAnimatableObject as NativeEngine.CSceneAnimatableObject : CSc
 
 native class IAnimParameterInstance as NativeEngine.IAnimParameterInstance
 {
-	CUtlString GetName();
+	string GetName();
 	NativeEngine.AnimVariant GetValue();
 	NativeEngine.AnimParamType GetParameterType();
 

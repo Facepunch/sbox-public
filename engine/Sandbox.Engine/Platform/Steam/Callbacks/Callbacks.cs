@@ -60,24 +60,29 @@ internal static class Callbacks
 
 	internal static void InventoryPricesUpdated( string catalog ) => Inventory.LoadPrices( catalog );
 
+	static bool AcceptsWorkshopNotification( uint appId, bool server )
+	{
+		return appId == Application.AppId && server == Application.IsDedicatedServer;
+	}
+
 	internal static void ItemInstalled( uint appId, ulong fileId, bool server )
 	{
-		if ( Ugc.AcceptsSteamNotifications( appId, server ) )
-			Ugc.OnItemInstalled( fileId );
+		if ( AcceptsWorkshopNotification( appId, server ) )
+			Storage.OnItemInstalled( fileId );
 	}
 
 	internal static void ItemDownloadFinished( uint appId, ulong fileId, Result result, bool server )
 	{
-		if ( Ugc.AcceptsSteamNotifications( appId, server ) )
-			Ugc.OnDownloadResult( fileId, result );
+		if ( AcceptsWorkshopNotification( appId, server ) )
+			Storage.OnDownloadResult( fileId, result );
 	}
 
-	internal static void WorkshopQueryCompleted( ulong requestId, string json ) => Workshop.OnQueryCompleted( requestId, json );
+	internal static void WorkshopQueryCompleted( ulong requestId, string json ) => Storage.OnQueryCompleted( requestId, json );
 
 	internal static void WorkshopSubscriptionsChanged( uint appId )
 	{
-		if ( Ugc.AcceptsSteamNotifications( appId, server: false ) )
-			Ugc.OnSubscriptionsChanged();
+		if ( AcceptsWorkshopNotification( appId, server: false ) )
+			Storage.OnSubscriptionsChanged();
 	}
 
 	internal static void BrowserNeedsPaint( uint browser, IntPtr pixels, uint width, uint height )

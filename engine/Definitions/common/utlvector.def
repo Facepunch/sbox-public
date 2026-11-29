@@ -9,7 +9,7 @@ native class CUtlVector<CUtlString> as NativeEngine.CUtlVectorString
 
 	int Count();
 	void SetCount( int count );
-	CUtlString Element( int i );
+	string Element( int i );
 }
 
 native class CUtlVector<Vector> as NativeEngine.CUtlVectorVector

@@ -604,6 +604,12 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 	{
 		var menu = new ContextMenu( this );
 
+		if ( this is LocalAssetBrowser )
+		{
+			menu.AddOption( "Asset Workshop", "workspaces", () => AssetWorkshop.Open() );
+			menu.AddSeparator();
+		}
+
 		{
 			var o = menu.AddOption( new Option( this, "Show Bullshit Files" ) );
 			o.StatusTip = "Show All Files, even those that are useless for us to see and will make a big mess of the UI.";

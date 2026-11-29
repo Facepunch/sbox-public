@@ -132,7 +132,7 @@
                                 {
                                     <div class="kv-row">
                                         <label class="k">Size</label>
-                                        <label class="v">@MenuHelpers.FormatSize( sized.Size )</label>
+                                        <label class="v">@MenuHelpers.FormatSize( (long)sized.Size )</label>
                                     </div>
                                 }
                             </div>
@@ -312,7 +312,7 @@
     Package StatsPackage;
     string summary;
     string previewIdent;
-    WorkshopItemDetails WorkshopItem => load?.WorkshopItem;
+    Storage.QueryItem WorkshopItem => load?.WorkshopItem;
     Package Local => Kind == "map" || load?.Local?.WorkshopId == 0 ? load?.Local : null;
     ulong WorkshopId => WorkshopItem?.Id ?? 0;
 
@@ -359,7 +359,7 @@
 
     string Title => WorkshopItem?.Title ?? Local?.Title ?? "";
 
-    string Thumb => WorkshopItem?.Thumb ?? Local?.Thumb;
+    string Thumb => WorkshopItem?.Thumbnail ?? Local?.Thumb;
 
     /// <summary>
     /// Its name a step smaller when it's long, so more of it fits on its one line - never smaller than that, cut short
@@ -492,9 +492,9 @@
         }
     }
 
-    bool Subscribed => MenuUtility.IsSubscribed( WorkshopId );
+    bool Subscribed => Storage.IsSubscribed( WorkshopId );
 
-    bool Downloaded => load?.Local is not null || MenuUtility.IsInstalled( WorkshopId );
+    bool Downloaded => load?.Local is not null || Storage.IsInstalled( WorkshopId );
 
     bool HasAchievements;
 
@@ -614,6 +614,12 @@
     {
         base.OnDeleted();
         if ( previewIdent is not null ) Discovery.PreviewClosed( "page", previewIdent );
+    }
+
+    [Event( "friend.change" )]
+    void OnFriendChanged( Friend friend )
+    {
+        if ( WorkshopItem?.Owner?.Id.ValueUnsigned == friend.Id ) StateHasChanged();
     }
 
     protected override int ShownHash() => HashCode.Combine( StatsPackage, Local, WorkshopItem, PageLoading, WorkshopId, IsCurrent, HashCode.Combine( PlatformMenu.CanSwitch, Subscribed, Favourited, Page, LatestChange, Downloaded, HasAchievements, HashCode.Combine( tagsOpen, measuringTags, tagsShown ) ) );

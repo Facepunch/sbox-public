@@ -158,11 +158,7 @@ public static partial class MenuUtility
 	{
 		if ( !NativeEngine.Sdl.HasClipboardText() ) return null;
 
-		var ptr = NativeEngine.Sdl.GetClipboardText();
-		var text = System.Runtime.InteropServices.Marshal.PtrToStringUTF8( ptr );
-		NativeEngine.Sdl.Free( ptr );
-
-		return text;
+		return NativeEngine.Sdl.GetClipboardText();
 	}
 
 	/// <summary>
@@ -551,7 +547,7 @@ public record struct LinkedService( string Service, string Id, string Name, stri
 
 public class StoragePublish
 {
-	Ugc.UgcPublisher item;
+	Storage.Publisher item;
 
 	public ulong ItemId => item?.ItemId ?? 0;
 
@@ -573,20 +569,14 @@ public class StoragePublish
 	{
 		var preview = Thumbnail?.ToPng();
 		var extension = "png";
-		if ( preview?.Length >= Workshop.MaxPreviewBytes )
+		if ( preview?.Length >= Storage.MaxPreviewBytes )
 		{
-			preview = Workshop.EncodePreviewJpeg( Thumbnail ) ?? throw new InvalidOperationException( "Workshop preview exceeds Steam's 1 MiB limit." );
+			preview = Storage.EncodePreviewJpeg( Thumbnail ) ?? throw new InvalidOperationException( "Workshop preview exceeds Steam's 1 MiB limit." );
 			extension = "jpg";
 		}
 
-		if ( PublishedFileId != 0 )
-		{
-			item = Sandbox.Services.Ugc.OpenItem( PublishedFileId );
-		}
-		else
-		{
-			item = await Sandbox.Services.Ugc.CreateCommunityItem();
-		}
+		item = await Storage.OpenPublisherAsync( PublishedFileId )
+			?? throw new InvalidOperationException( "Couldn't create the Workshop item." );
 
 		string _imagePath = null;
 		string _dataPath = null;

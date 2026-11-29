@@ -1,0 +1,217 @@
+using Sandbox.SteamApi;
+using System.Threading;
+
+namespace Sandbox;
+
+public static partial class Storage
+{
+	/// <summary>
+	/// Whether the current Steam account subscribes to this Workshop item.
+	/// </summary>
+	public static bool IsSubscribed( ulong workshopId ) => workshopId != 0 && subscribed.Contains( workshopId );
+
+	/// <summary>
+	/// Whether this Workshop item is installed on this machine.
+	/// </summary>
+	public static bool IsInstalled( ulong workshopId ) => workshopId != 0 && GetInstallInfo( workshopId ) is { IsInstalled: true };
+
+	/// <summary>
+	/// Whether this Workshop item was downloaded locally without a subscription.
+	/// </summary>
+	public static bool IsDownloadedOnly( ulong workshopId ) => workshopId != 0 && installed.Contains( workshopId ) && !subscribed.Contains( workshopId );
+
+	/// <summary>
+	/// Checks Steam's update flag and the installed version against the item's last update time.
+	/// Returns false when the item is missing or has no local installation.
+	/// </summary>
+	public static bool NeedsUpdate( QueryItem item )
+	{
+		if ( item is null || item.Id == 0 ) return false;
+
+		return GetInstallInfo( item.Id ) is { IsInstalled: true } info && info.NeedsDownload( item );
+	}
+
+	/// <summary>
+	/// Steam's EItemState
+	/// </summary>
+	[Flags]
+	internal enum ItemState : uint
+	{
+		None = 0,
+		Subscribed = 1,
+		LegacyItem = 2,
+		Installed = 4,
+		NeedsUpdate = 8,
+		Downloading = 16,
+		DownloadPending = 32,
+	}
+
+	/// <summary>
+	/// What Steam knows about a workshop item on this machine
+	/// </summary>
+	internal sealed class InstallInfo
+	{
+		/// <summary>
+		/// Steam Workshop ID of the item.
+		/// </summary>
+		public ulong PublishedFileId { get; set; }
+
+		/// <summary>
+		/// Item state flags reported by Steam.
+		/// </summary>
+		public ItemState State { get; set; }
+
+		/// <summary>
+		/// Local path to the installed files.
+		/// </summary>
+		public string InstallFolder { get; set; }
+
+		/// <summary>
+		/// Bytes occupied by the installation.
+		/// </summary>
+		public ulong SizeOnDisk { get; set; }
+
+		/// <summary>
+		/// When the installed copy was last updated on the workshop, in unix seconds
+		/// </summary>
+		public long Timestamp { get; set; }
+
+		/// <summary>
+		/// Bytes Steam has received for the active download.
+		/// </summary>
+		public ulong BytesDownloaded { get; set; }
+
+		/// <summary>
+		/// Total bytes expected for the active download.
+		/// </summary>
+		public ulong BytesTotal { get; set; }
+
+		/// <summary>
+		/// Fraction of the download received, or zero while the total size is unknown.
+		/// </summary>
+		internal float DownloadFraction => BytesTotal > 0 ? (float)((double)BytesDownloaded / BytesTotal) : 0f;
+
+		internal bool IsInstalled => State.HasFlag( ItemState.Installed ) && !string.IsNullOrEmpty( InstallFolder );
+		internal bool IsDownloading => (State & (ItemState.Downloading | ItemState.DownloadPending)) != 0;
+
+		/// <summary>
+		/// Steam can miss an update flag. When Workshop details are available, also compare the timestamps.
+		/// </summary>
+		internal bool NeedsDownload( QueryItem latest = null )
+		{
+			return !IsInstalled || State.HasFlag( ItemState.NeedsUpdate )
+				|| (latest is not null && latest.Updated.ToUnixTimeSeconds() > Timestamp);
+		}
+	}
+
+	/// <summary>
+	/// How long a download can go without moving before we give up on it
+	/// </summary>
+	const double StallTimeout = 60.0;
+
+	/// <summary>
+	/// How long after we ask for a download we wait for Steam to start on it
+	/// </summary>
+	const double StartGrace = 15.0;
+
+	/// <summary>
+	/// How old an answer Steam can give when checking an installed item is the latest. A load asks twice in a few
+	/// seconds, prefetching then installing, and each fresh query took a third of a second.
+	/// </summary>
+	const int OutdatedCheckAge = 30;
+
+	/// <summary>
+	/// Get what Steam knows about this item, without downloading anything. Null if there's no Steam.
+	/// </summary>
+	internal static InstallInfo GetInstallInfo( ulong id )
+	{
+		var json = SteamNative.Workshop.GetItemJson( id );
+		if ( string.IsNullOrEmpty( json ) ) return null;
+
+		return Json.Deserialize<InstallInfo>( json );
+	}
+
+	/// <summary>
+	/// Resolves a local installation when Steam has no usable folder. SceneLab uses the game's Steam libraries.
+	/// </summary>
+	internal static Func<ulong, string> InstallFallback { get; set; }
+
+	/// <summary>
+	/// Timestamp of the installed item in Unix seconds, or zero if there is no installation.
+	/// </summary>
+	internal static long GetInstalledVersion( ulong id ) => GetInstallInfo( id ) is { IsInstalled: true } item ? item.Timestamp : 0;
+
+	/// <summary>
+	/// Returns the installed folder and Steam's download outcome. A failed update may leave a usable older copy.
+	/// </summary>
+	internal static async Task<(string Folder, string Error)> InstallAsync( ulong id, Action<InstallInfo> progress = null, CancellationToken token = default )
+	{
+		// A dedicated server downloads through the game server, which might not be up yet
+		if ( Application.IsDedicatedServer )
+			await Sandbox.Network.DedicatedServer.LogOnToSteamAsync();
+
+		var item = GetInstallInfo( id );
+
+		// Offline, use the local copy. Steam would leave a download pending indefinitely.
+		if ( item is null || !IsSteamOnline() )
+			return (item is { IsInstalled: true } ? item.InstallFolder : InstallFallback?.Invoke( id ), null);
+
+		// Being asked for it again, so it's not to be thrown away
+		removed.Remove( id );
+
+		// In use - what's mounted is what we've got, Steam rewriting files we're using breaks things
+		if ( item.IsInstalled && WorkshopFileSystem.IsInUse( id ) )
+			return (item.InstallFolder, null);
+
+		Failure? failure = null;
+		if ( requested.ContainsKey( id ) || await NeedsDownloadAsync( item, token ) )
+		{
+			var completion = RequestDownload( id );
+			var lastBytes = item.BytesDownloaded;
+			var lastMoved = RealTime.NowDouble;
+			var asked = RealTime.NowDouble;
+
+			while ( !completion.IsCompleted )
+			{
+				await Task.Delay( 50, token );
+				if ( completion.IsCompleted ) break;
+
+				item = GetInstallInfo( id );
+				if ( item is not null ) progress?.Invoke( item );
+
+				if ( item is not null && item.BytesDownloaded != lastBytes )
+				{
+					lastBytes = item.BytesDownloaded;
+					lastMoved = RealTime.NowDouble;
+				}
+				else if ( RealTime.NowDouble - lastMoved > StallTimeout ||
+					(item is { IsDownloading: false } && item.NeedsDownload() && RealTime.NowDouble - asked >= StartGrace) )
+				{
+					FailDownload( id, Stalled );
+				}
+			}
+
+			failure = await completion;
+			item = GetInstallInfo( id );
+		}
+
+		var folder = item is { IsInstalled: true } ? item.InstallFolder : null;
+		if ( folder is not null ) MarkInstalled( id );
+
+		return (folder ?? InstallFallback?.Invoke( id ), failure is { } reason ? $"{reason.Message}: {reason.Help}" : null);
+	}
+
+	/// <summary>
+	/// Consults Workshop details only when Steam considers the installed copy current.
+	/// </summary>
+	static async Task<bool> NeedsDownloadAsync( InstallInfo info, CancellationToken token )
+	{
+		if ( info.IsDownloading || info.NeedsDownload() ) return true;
+
+		var latest = await GetItemAsync( info.PublishedFileId, token, OutdatedCheckAge );
+		return info.NeedsDownload( latest );
+	}
+
+	// Dedicated servers log on through the game server and have no Steam user.
+	static bool IsSteamOnline() => !SteamNative.User.IsAvailable() || SteamNative.User.IsLoggedOn();
+}

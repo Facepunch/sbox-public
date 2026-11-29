@@ -108,41 +108,31 @@ class ShaderSource
 			if ( !vfx.HasProgram( nProgramType ) )
 				continue;
 
+			byte[] data;
 
-			using var programbody = ByteStream.Create( 1024 );
-
-			//
-			// Features really should not be a fucking program. They really fucked this format.
-			//
+			// The feature program stores metadata and has no compiled bytecode.
 			if ( nProgramType == ShaderProgramType.VFX_PROGRAM_FEATURE )
 			{
-				using var buffer = CUtlBuffer.Create();
-				vfx.native.WriteProgramToBuffer( nProgramType, default, buffer );
-
-				var data = buffer.ToArray();
-				programbody.Write( data );
+				data = vfx.native.SerializeProgram( nProgramType, default );
 			}
 			else
 			{
-				// a normal program
 				var program = Programs.FirstOrDefault( x => x.ProgramType == nProgramType );
 				if ( program is null )
 				{
 					throw new System.Exception( $"Program {nProgramType} not found. It really should have been found. We have a mismatch somewhere." );
 				}
 
-				var data = program.BuildCompiledShader( vfx );
-				programbody.Write( data );
+				data = program.BuildCompiledShader( vfx );
 			}
 
-			body.Write( programbody );
+			if ( data is null )
+				throw new InvalidOperationException( $"Failed to serialize shader program {nProgramType}." );
 
-			//Console.WriteLine( $"{nProgramType} was {programbody.Length}" );
-
+			body.Write( data );
 			programHeaders[(int)nProgramType].m_nOffset = offset;
-			programHeaders[(int)nProgramType].m_nSize = (uint)programbody.Length;
-
-			offset += (uint)programbody.Length;
+			programHeaders[(int)nProgramType].m_nSize = (uint)data.Length;
+			offset += (uint)data.Length;
 		}
 
 		using ByteStream index = ByteStream.Create( 32 );

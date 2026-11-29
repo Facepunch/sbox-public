@@ -92,15 +92,10 @@
     readonly HashSet<ulong> seen = new();
     readonly HashSet<ulong> finished = new();
 
-    WorkshopDownload? lastDone;
+    (string Title, string Thumb)? lastDone;
     RealTimeSince sinceDone;
 
-    readonly List<(WorkshopDownload Download, RealTimeSince Age)> failures = new();
-
-    /// <summary>
-    /// What's coming down, as of the last time we asked
-    /// </summary>
-    WorkshopDownload[] active = Array.Empty<WorkshopDownload>();
+    readonly List<(ulong Id, Row Row, RealTimeSince Age)> failures = new();
 
     /// <summary>
     /// How fast it's all coming down - from how much more of it there is each time we ask, eased so the time
@@ -133,12 +128,13 @@
     /// <summary>
     /// A download's ended - a failure gets its own row; the last one we saw coming down shows done
     /// </summary>
-    void OnEnded( WorkshopDownload ended )
+    void OnEnded( (ulong Id, string Title, string Thumb, string Error, string ErrorHelp) ended )
     {
         if ( ended.Error is not null )
         {
-            failures.RemoveAll( x => x.Download.Id == ended.Id );
-            failures.Add( (ended, 0) );
+            failures.RemoveAll( x => x.Id == ended.Id );
+            var row = new Row( ended.Id.ToString(), "failed", ended.Title, ended.Error, ended.ErrorHelp, ended.Thumb, 0 );
+            failures.Add( (ended.Id, row, 0) );
             seen.Remove( ended.Id );
             return;
         }
@@ -147,7 +143,7 @@
         if ( !seen.Contains( ended.Id ) || !finished.Add( ended.Id ) )
             return;
 
-        lastDone = ended;
+        lastDone = (ended.Title, ended.Thumb);
         sinceDone = 0;
     }
 
@@ -178,10 +174,10 @@
         if ( elapsed < 0.25 ) return;
         sincePoll = 0;
 
-        active = MenuUtility.GetWorkshopDownloads();
+        var active = MenuUtility.GetWorkshopDownloads();
         seen.UnionWith( active.Select( x => x.Id ) );
 
-        failures.RemoveAll( x => x.Age > FailedTime || active.Any( a => a.Id == x.Download.Id ) );
+        failures.RemoveAll( x => x.Age > FailedTime || active.Any( a => a.Id == x.Id ) );
 
         // Gone quiet - the next lot counts from scratch
         if ( active.Length == 0 && sinceDone > DoneTime )
@@ -202,9 +198,9 @@
         mbps = speed > 0 ? (mbps <= 0 ? speed : MathX.Lerp( mbps, speed, 0.2 )) : sinceProgress > StallTime ? 0 : mbps * 0.8;
         if ( active.Length == 0 ) mbps = 0;
 
-        Rows = failures.Select( x => new Row( x.Download.Id.ToString(), "failed", x.Download.Title, x.Download.Error, x.Download.ErrorHelp, x.Download.Thumb, 0 ) ).ToList();
+        Rows = failures.Select( x => x.Row ).ToList();
 
-        if ( MainRow() is { } main )
+        if ( MainRow( active ) is { } main )
             Rows.Add( main );
 
         var hash = new HashCode();
@@ -219,7 +215,7 @@
     /// <summary>
     /// The one row for everything coming down - the bar's for what's coming down now, the words for the lot
     /// </summary>
-    Row? MainRow()
+    Row? MainRow( (ulong Id, string Title, string Thumb, long Downloaded, long Total)[] active )
     {
         if ( active.Length == 0 )
         {
@@ -241,11 +237,11 @@
 
         var queue = seen.Count > 1 ? $"{Language.GetPhrase( "menu.workshop.download_queue", new() { ["current"] = finished.Count + 1, ["total"] = seen.Count } )} · " : "";
 
-        ringTarget = current.Fraction;
+        ringTarget = current.Total > 0 ? (double)current.Downloaded / current.Total : 0;
 
         var left = active.Sum( x => x.Total - x.Downloaded );
         var amount = seen.Count > 1 ? LoadingOverlay.Size( left )
-            : Language.GetPhrase( "menu.workshop.download_progress", new() { ["percent"] = $"{current.Fraction * 100:0}", ["size"] = LoadingOverlay.Size( current.Total ) } );
+            : Language.GetPhrase( "menu.workshop.download_progress", new() { ["percent"] = $"{ringTarget * 100:0}", ["size"] = LoadingOverlay.Size( current.Total ) } );
         var detail = Eta( left ) is { } eta ? $"{queue}{amount} · {Language.GetPhrase( "menu.workshop.time_left", new() { ["time"] = eta } )}" : $"{queue}{amount}";
 
         return new Row( MainKey, "downloading", current.Title, detail, null, current.Thumb, active.Length - 1 );

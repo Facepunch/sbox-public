@@ -1,4 +1,4 @@
-native enum LightSourceShape_t is NativeEngine.LightSourceShape_t;
+native enum LightSourceShape_t as NativeEngine.LightSourceShape_t;
 
 [Handle:Sandbox.SceneLight]
 native class CSceneLightObject as NativeEngine.CSceneLightObject : CSceneObject

@@ -38,18 +38,27 @@ public partial class ProjectPublisher
 		PublishOptions publishingOptions;
 		string mapGameRoot;
 		IProgress progress;
-		readonly HashSet<string> previewFileNames = new( StringComparer.OrdinalIgnoreCase );
+
+		/// <summary>
+		/// Steam takes files by path. Only backend uploads need per-file checksums.
+		/// </summary>
+		internal bool WorkshopOnly { get; init; }
+
+		bool NeedsHashes => !IsPreview && !WorkshopOnly;
+		bool collectingWorkshopFiles;
+		bool IndexFileNames => IsPreview || collectingWorkshopFiles;
+		readonly HashSet<string> collectedFileNames = new( StringComparer.OrdinalIgnoreCase );
 
 		bool ContainsPublishedFile( string path )
 		{
-			if ( !IsPreview ) return Assets.Any( x => string.Equals( x.Name, path, StringComparison.OrdinalIgnoreCase ) );
+			if ( !IndexFileNames ) return Assets.Any( x => string.Equals( x.Name, path, StringComparison.OrdinalIgnoreCase ) );
 			// Publisher customization can add/remove entries through the public manifest list.
-			if ( previewFileNames.Count != Assets.Count )
+			if ( collectedFileNames.Count != Assets.Count )
 			{
-				previewFileNames.Clear();
-				previewFileNames.UnionWith( Assets.Select( x => ReviewPath( x.Name ) ) );
+				collectedFileNames.Clear();
+				collectedFileNames.UnionWith( Assets.Select( x => ReviewPath( x.Name ) ) );
 			}
-			return previewFileNames.Contains( ReviewPath( path ) );
+			return collectedFileNames.Contains( ReviewPath( path ) );
 		}
 
 		public ProjectFile FindAsset( string relativePath )
@@ -65,7 +74,7 @@ public partial class ProjectPublisher
 		{
 			Assets.Clear();
 			mapGameRoot = null;
-			previewFileNames.Clear();
+			collectedFileNames.Clear();
 			SceneWarnings.Clear();
 			ExcludedAssets.Clear();
 			ExcludedAssetSizes.Clear();
@@ -144,7 +153,16 @@ public partial class ProjectPublisher
 			//
 			{
 				progress?.SetProgressMessage( "Collecting assets" );
-				await CollectAssets( project, cancel );
+				// Callers can edit the public Assets list after preparation. Index it only while collecting.
+				collectingWorkshopFiles = WorkshopOnly;
+				try
+				{
+					await CollectAssets( project, cancel );
+				}
+				finally
+				{
+					collectingWorkshopFiles = false;
+				}
 			}
 
 			this.progress = null;
@@ -346,7 +364,7 @@ public partial class ProjectPublisher
 				progress?.SetProgressMessage( $"Adding Asset {i:n0} of {AddedAssets.Count:n0} - {a.RelativePath}" );
 
 
-				tasks.Add( AddAsset( a ) );
+				tasks.Add( AddAsset( a, cancel ) );
 
 				while ( tasks.Count > 8 )
 				{
@@ -359,7 +377,7 @@ public partial class ProjectPublisher
 			await Task.WhenAll( tasks.ToArray() );
 		}
 
-		async Task<bool> AddAsset( Asset asset )
+		async Task<bool> AddAsset( Asset asset, CancellationToken cancel = default )
 		{
 			if ( mapGameRoot is null ? !CanPublishFile( asset ) : IsShippedMapContent( mapGameRoot, asset.AbsolutePath ) )
 				return false;
@@ -405,13 +423,13 @@ public partial class ProjectPublisher
 				await AddFile( abs, rel );
 
 				// Should we add the thumbnail?
-				await TryAddThumbnail( asset );
+				await TryAddThumbnail( asset, cancel );
 			}
 
 			return true;
 		}
 
-		async Task TryAddThumbnail( Asset asset )
+		async Task TryAddThumbnail( Asset asset, CancellationToken cancel )
 		{
 			if ( asset.AssetType == null ) return;
 
@@ -433,20 +451,11 @@ public partial class ProjectPublisher
 			if ( ContainsPublishedFile( thumbName ) )
 				return;
 
-			if ( IsPreview )
+			var thumbnail = await AssetThumbnail.GetThumbnailFileAsync( asset, generateIfMissing: !IsPreview ).WaitAsync( cancel );
+			if ( thumbnail is not null )
 			{
-				// Cached PNG metadata is enough for preview; do not render or re-encode images per refresh.
-				var cached = AssetThumbnail.GetThumbnailFile( asset, false );
-				if ( File.Exists( cached ) ) await AddFile( cached, thumbName );
-				return;
+				await AddFile( thumbnail, thumbName );
 			}
-
-			var thumb = asset.GetAssetThumb( true );
-
-			if ( thumb is null ) return;
-
-			var png = thumb.GetPng();
-			await AddFile( png, thumbName );
 		}
 
 		internal static bool IsShippedMapContent( string gameRoot, string absolutePath )
@@ -477,17 +486,19 @@ public partial class ProjectPublisher
 			if ( ContainsPublishedFile( relativePath ) )
 				return;
 
-			var e = await ReadPublishFile( absPath, relativePath, IsPreview );
+			var e = await ReadPublishFile( absPath, relativePath, !NeedsHashes );
 
 			if ( ContainsPublishedFile( relativePath ) )
 				return;
 
 
 			Assets.Add( e );
-			if ( IsPreview ) previewFileNames.Add( ReviewPath( e.Name ) );
+			if ( IndexFileNames ) collectedFileNames.Add( ReviewPath( e.Name ) );
 		}
 
-		/// <summary>Preview needs metadata only; reading and hashing payloads is reserved for upload.</summary>
+		/// <summary>
+		/// Reads the file length and optionally its backend upload checksum.
+		/// </summary>
 		internal static async Task<ProjectFile> ReadPublishFile( string absolutePath, string relativePath, bool previewOnly )
 		{
 			var info = new FileInfo( absolutePath );
@@ -533,7 +544,7 @@ public partial class ProjectPublisher
 
 		async Task YieldPreview( CancellationToken cancel = default )
 		{
-			if ( !IsPreview || previewSlice.ElapsedMilliseconds < 4 ) return;
+			if ( NeedsHashes || previewSlice.ElapsedMilliseconds < (IsPreview ? 4 : 8) ) return;
 			await Task.Delay( 1, cancel );
 			previewSlice.Restart();
 		}
@@ -629,8 +640,8 @@ public partial class ProjectPublisher
 				Contents = contents
 			};
 
-			// Preview rows do not need a hash for generated content either.
-			if ( !IsPreview ) await Task.Run( async () =>
+			// Steam receives these bytes directly, including generated thumbnails.
+			if ( NeedsHashes ) await Task.Run( async () =>
 			{
 				using ( var stream = new MemoryStream( contents ) )
 				{
@@ -642,7 +653,7 @@ public partial class ProjectPublisher
 				return;
 
 			Assets.Add( e );
-			if ( IsPreview ) previewFileNames.Add( ReviewPath( e.Name ) );
+			if ( IndexFileNames ) collectedFileNames.Add( ReviewPath( e.Name ) );
 		}
 
 		/// <summary>

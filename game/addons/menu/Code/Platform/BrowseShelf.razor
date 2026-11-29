@@ -84,7 +84,7 @@
             @* Only the cards in view are made - the next page's asked for as the end comes into view *@
             <VirtualGrid @ref="Grid" class="grid" Items=@Found ItemSize=@CellSize OnLastCell=@( () => { _ = More(); } )>
                 <Item Context="item">
-                    @if ( item is WorkshopItemDetails game )
+                    @if ( item is Storage.QueryItem game )
                     {
                         <GameCard Item=@game OnPickedItem=@Pressed />
                     }
@@ -108,7 +108,7 @@
     /// </summary>
     public string SortBy { get; set; }
 
-    void Pressed( WorkshopItemDetails item ) => PlatformRoot.Instance?.ShowWorkshopItem( item );
+    void Pressed( Storage.QueryItem item ) => PlatformRoot.Instance?.ShowWorkshopItem( item );
 
     /// <summary>
     /// One of the list to pick from - an order for everything on the Workshop, or just your own or the ones you're
@@ -146,9 +146,10 @@
     /// </summary>
     bool Subscribed;
 
-    List<WorkshopItemDetails> Found = new();
+    List<Storage.QueryItem> Found = new();
 
-    WorkshopItemSearch pages;
+    Storage.Query activeQuery;
+    Storage.QueryResult page;
     bool loading;
 
     VirtualGrid Grid;
@@ -182,7 +183,17 @@
 
     void Search()
     {
-        pages = MenuUtility.SearchWorkshopGames( Query, Sort, Tags.ToArray(), Mine, Subscribed );
+        activeQuery = new Storage.Query
+        {
+            SearchText = Query,
+            Author = Mine ? Game.SteamId : default,
+            SubscribedOnly = Subscribed,
+            TagsRequired = { "game" }
+        };
+        // "Mine" is its own order. Keep the previous ranking for when the user switches back.
+        if ( !Mine ) activeQuery.SortOrder = Sort ?? Storage.SortOrder.RankedByTextSearch;
+        activeQuery.TagsRequired.UnionWith( Tags );
+        page = null;
         Found = new();
         loading = false;
 
@@ -193,16 +204,16 @@
 
     async Task More()
     {
-        if ( loading || pages is not { HasMore: true } search ) return;
+        var search = activeQuery;
+        if ( loading || search is null || page?.HasMoreResults() == false ) return;
         loading = true;
 
-        var games = await search.NextAsync();
-
-        // Searched again in the meantime
-        if ( search != pages ) return;
+        var next = await (page is null ? search.Run() : page.GetNextResults());
+        if ( search != activeQuery || !IsValid ) return;
+        page = next;
 
         var shown = Found.Select( x => x.Id ).ToHashSet();
-        Found.AddRange( games.Where( x => shown.Add( x.Id ) ) );
+        Found.AddRange( next.Items.Where( x => shown.Add( x.Id ) ) );
         loading = false;
 
         StateHasChanged();

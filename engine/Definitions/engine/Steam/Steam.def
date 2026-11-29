@@ -1,11 +1,5 @@
 #include "sbox/steam/steamapi.h"
 
-native class Steam.Buffer as SteamNative.Buffer
-{
-	void Dispose(); [delete]
-	byte[] GetData( out int size );
-}
-
 [small]
 native struct HSteamListenSocket as Sandbox.Network.HSteamListenSocket;
 
@@ -80,8 +74,8 @@ native static class Steam.Apps as SteamNative.Apps
 	static bool IsInstalled( int appId );
 	static bool IsDlcInstalled( int appId );
 	static bool IsOwned( int appId );
-	static std::string GetCommandLine();
-	static std::string GetAppInstallDir( int appId );
+	static string GetCommandLine();
+	static string GetAppInstallDir( int appId );
 }
 
 native static class Steam.Friends as SteamNative.Friends
@@ -90,7 +84,7 @@ native static class Steam.Friends as SteamNative.Friends
 	static string GetAnimatedAvatarUrlResult( ulong call );
 	static ulong RequestEquippedProfileItems( ulong steamId );
 	static string GetPersonaName();
-	static SteamNative.Buffer GetFriendIds();
+	static ulong[] GetFriendIds();
 	static Sandbox.SteamApi.Relationship GetFriendRelationship( ulong steamId );
 	static Sandbox.SteamApi.FriendState GetFriendPersonaState( ulong steamId );
 	static string GetFriendPersonaName( ulong steamId );
@@ -127,7 +121,7 @@ native static class Steam.GameServer as SteamNative.GameServer
 	static void LogOff();
 	static void ConfigureDedicatedServer( string description );
 	static bool IsLoggedOn();
-	static std::string GetPublicIP();
+	static string GetPublicIP();
 	static void Initialize( int gamePort, int queryPort, string serverVersion );
 	static ulong GetSteamId();
 	static void Shutdown();
@@ -141,14 +135,14 @@ native static class Steam.Utils as SteamNative.Utils
 	static bool GetImageRGBA( int image, void* pixels, int size );
 	static EResult GetCallStatus( ulong call );
 	static bool InitFilterText();
-	static std::string FilterText( Sandbox.SteamApi.TextFilteringContext context, ulong steamId, string text );
+	static string FilterText( Sandbox.SteamApi.TextFilteringContext context, ulong steamId, string text );
 }
 
 native static class Steam.Matchmaking as SteamNative.Matchmaking
 {
 	static ulong GetLobbyCreatedResult( ulong call );
 	static bool GetLobbyEnterResult( ulong call, out ulong lobbyId, out uint response );
-	static SteamNative.Buffer GetLobbyListResult( ulong call );
+	static ulong[] GetLobbyListResult( ulong call );
 	static bool IsAvailable();
 	static ulong RequestLobbyList( int minSlots, int maxResults, string stringFilters );
 	static ulong CreateLobby( Sandbox.SteamApi.LobbyType type, int maxMembers );
@@ -156,10 +150,10 @@ native static class Steam.Matchmaking as SteamNative.Matchmaking
 	static void LeaveLobby( ulong lobbyId );
 	static bool InviteUserToLobby( ulong lobbyId, ulong invitee );
 	static int GetNumLobbyMembers( ulong lobbyId );
-	static SteamNative.Buffer GetLobbyMemberIds( ulong lobbyId );
+	static ulong[] GetLobbyMemberIds( ulong lobbyId );
 	static string GetLobbyData( ulong lobbyId, string key );
 	static bool SetLobbyData( ulong lobbyId, string key, string data );
-	static std::string GetLobbyMetadata( ulong lobbyId );
+	static string GetLobbyMetadata( ulong lobbyId );
 	static bool DeleteLobbyData( ulong lobbyId, string key );
 	static bool RequestLobbyData( ulong lobbyId );
 	static string GetLobbyMemberData( ulong lobbyId, ulong user, string key );
@@ -198,7 +192,7 @@ native static class Steam.HtmlSurface as SteamNative.HtmlSurface
 native static class Steam.RemoteStorage as SteamNative.RemoteStorage
 {
 	static ulong DownloadPreview( ulong handle );
-	static SteamNative.Buffer ReadDownloadedPreviewResult( ulong call, ulong expectedFile, int maxBytes );
+	static byte[] ReadDownloadedPreviewResult( ulong call, ulong expectedFile, int maxBytes );
 }
 
 native static class Steam.Networking.Messages as SteamNative.NetworkingMessages
@@ -221,8 +215,8 @@ native static class Steam.Networking.Sockets as SteamNative.NetworkingSockets
 	static HSteamListenSocket CreateListenSocketP2PFakeIP();
 	static void BeginAsyncRequestFakeIP();
 	static void CloseListenSocket( HSteamListenSocket socket );
-	static std::string GetListenSocketAddress( HSteamListenSocket socket );
-	static std::string GetIdentity();
+	static string GetListenSocketAddress( HSteamListenSocket socket );
+	static string GetIdentity();
 	static HSteamNetPollGroup CreatePollGroup();
 	static void DestroyPollGroup( HSteamNetPollGroup group );
 	static void SetConnectionPollGroup( HSteamNetConnection connection, HSteamNetPollGroup group );
@@ -242,10 +236,10 @@ native static class Steam.Networking.Utils as SteamNative.NetworkingUtils
 {
 	static void SetDebugOutputEnabled( bool enabled );
 	static ESteamNetworkingAvailability GetRelayNetworkStatus( out string detail );
-	static void* AllocateMessage( HSteamNetConnection connection, byte[] data, int size, Steam::Networking::SendFlags flags );
+	static void* AllocateMessage( HSteamNetConnection connection, byte[] payload, Steam::Networking::SendFlags flags );
 
 	static bool SetSimulatedNetworkConditions( int latencyMs, int lossPercent );
-	static std::string GetLocalPingLocationString();
+	static string GetLocalPingLocationString();
 	static int EstimatePingFromLocationString( string locationString );
 }
 
@@ -253,7 +247,7 @@ native static class Steam.Auth as SteamNative.Auth
 {
 	static bool RequestWebTicket();
 	static void CancelWebTicket();
-	static SteamNative.Buffer GetTicket( ulong targetSteamId, out uint handle );
+	static byte[] GetTicket( ulong targetSteamId, out uint handle );
 	static EBeginAuthSessionResult BeginSession( ulong steamId, void* ticket, int length );
 	static void EndSession( ulong steamId );
 	static void CancelTicket( uint ticket );
@@ -273,7 +267,7 @@ native class Steam.Inventory.Result as SteamNative.InventoryResult
 
 	Sandbox.Services.InventoryItem[] GetItemData( out int count );
 
-	SteamNative.Buffer Serialize();
+	byte[] Serialize();
 }
 
 native static class Steam.Inventory as SteamNative.Inventory
@@ -281,12 +275,12 @@ native static class Steam.Inventory as SteamNative.Inventory
 	// getting an inventory contents
 	SteamNative.InventoryResult GetAllItems();
 
-	std::string GetDefinitionProperties( int definitionId );
+	string GetDefinitionProperties( int definitionId );
 
 	ulong StartPurchase( int[] definitions, int count );
 	bool GetPurchaseResult( ulong call );
 
-	SteamNative.InventoryResult Deserialize( byte[] buffer, uint bufferSize );
+	SteamNative.InventoryResult Deserialize( byte[] blob );
 }
 
 native static class Steam.Screenshots as SteamNative.Screenshots
@@ -328,10 +322,10 @@ native static class Steam.Workshop as SteamNative.Workshop
 	static ulong SetFavourite( ulong fileId, bool favourite );
 	static EResult GetFavouriteUpdateResult( ulong call );
 
-	static std::string GetSubscribedJson();
-	static std::string GetDownloadedJson();
+	static string GetSubscribedJson();
+	static string GetDownloadedJson();
 	static bool MarkDownloadedItemAsUnused( ulong fileid );
-	static std::string GetItemJson( ulong fileid );
+	static string GetItemJson( ulong fileid );
 	static bool DownloadItem( ulong fileid, bool highPriority );
 	static void SubscribeItem( ulong fileid );
 	static void UnsubscribeItem( ulong fileid );

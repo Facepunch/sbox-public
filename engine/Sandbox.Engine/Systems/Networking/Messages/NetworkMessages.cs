@@ -64,7 +64,7 @@ struct ServerInfo
 	public ulong GameWorkshopId { get; set; }
 
 	/// <summary>
-	/// Which version of the game's workshop item the host has (<see cref="Workshop.GetInstalledVersion"/>), or 0 if
+	/// Which version of the game's workshop item the host has (<see cref="Storage.GetInstalledVersion"/>), or 0 if
 	/// it isn't installed from the workshop. Clients with a different one can't join.
 	/// </summary>
 	public long GameWorkshopVersion { get; set; }

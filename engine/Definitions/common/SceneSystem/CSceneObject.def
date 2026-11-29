@@ -3,8 +3,8 @@
 #include "scenesystem/sceneobject.h"
 #include "meshsystem/meshinstance.h"
 
-native enum ESceneObjectFlags is Sandbox.Rendering.SceneObjectFlags;
-native enum ESceneObjectTypeFlags is NativeEngine.ESceneObjectTypeFlags;
+native enum ESceneObjectFlags as Sandbox.Rendering.SceneObjectFlags;
+native enum ESceneObjectTypeFlags as NativeEngine.ESceneObjectTypeFlags;
 
 [Handle:Sandbox.SceneObject]
 native class CSceneObject as NativeEngine.CSceneObject

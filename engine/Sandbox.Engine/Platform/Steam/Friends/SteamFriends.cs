@@ -22,8 +22,7 @@ namespace Sandbox.SteamApi
 		{
 			if ( !SteamClient.IsValid ) return [];
 
-			using var friends = SteamNative.Friends.GetFriendIds();
-			return friends.AsSpan<ulong>().ToArray();
+			return SteamNative.Friends.GetFriendIds() ?? [];
 		}
 
 		/// <summary>

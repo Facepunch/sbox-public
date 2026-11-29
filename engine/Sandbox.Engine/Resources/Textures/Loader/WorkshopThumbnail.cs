@@ -32,7 +32,7 @@ internal static class WorkshopThumbnail
 	{
 		try
 		{
-			var item = await Workshop.FetchAsync( workshopItemId );
+			var item = await Storage.GetItemAsync( workshopItemId );
 			if ( item is null || item.PreviewHandle is 0 or ulong.MaxValue ) return null;
 
 			var previewFileHandle = item.PreviewHandle;
@@ -96,9 +96,7 @@ internal static class WorkshopThumbnail
 
 		var call = SteamNative.RemoteStorage.DownloadPreview( previewFileHandle );
 
-		using var buffer = await SteamCalls.GetResultAsync( call,
-			handle => SteamNative.RemoteStorage.ReadDownloadedPreviewResult( handle, previewFileHandle, Workshop.MaxPreviewBytes ) );
-
-		return buffer.IsNull ? null : buffer.ToArray();
+		return await SteamCalls.GetResultAsync( call,
+			handle => SteamNative.RemoteStorage.ReadDownloadedPreviewResult( handle, previewFileHandle, Storage.MaxPreviewBytes ) );
 	}
 }

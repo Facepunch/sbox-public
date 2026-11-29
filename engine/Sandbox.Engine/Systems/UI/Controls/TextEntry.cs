@@ -270,9 +270,28 @@ public partial class TextEntry : BaseControl
 	/// </summary>
 	WhiteSpace LabelWhiteSpace => _multiline ? WhiteSpace.PreWrap : WhiteSpace.Pre;
 
-	public override void OnPaste( string text )
+	/// <inheritdoc/>
+	protected override void OnPaste( PasteEvent e )
+	{
+		if ( !CanEdit || string.IsNullOrEmpty( e.ClipboardValue ) ) return;
+
+		InsertText( e.ClipboardValue );
+		e.StopPropagation();
+	}
+
+	/// <summary>
+	/// Inserts text at the caret, replacing the selection.
+	/// </summary>
+	[Obsolete( "Call InsertText to insert text, or override OnPaste(PasteEvent) to handle clipboard events." )]
+	public override void OnPaste( string text ) => InsertText( text );
+
+	/// <summary>
+	/// Inserts text at the caret, replacing the selection. Read-only and disabled entries ignore the call.
+	/// </summary>
+	public virtual void InsertText( string text )
 	{
 		if ( !CanEdit ) return;
+
 		SetImePreview( "" );
 		var start = Label.HasSelection() ? Math.Min( Label.SelectionStart, Label.SelectionEnd ) : CaretPosition;
 		var end = Label.HasSelection() ? Math.Max( Label.SelectionStart, Label.SelectionEnd ) : start;

@@ -134,7 +134,7 @@
     /// <summary>
     /// Supplies gallery previews and cover art for a published Workshop item.
     /// </summary>
-    [Parameter] public WorkshopItemDetails Workshop { get; set; }
+    [Parameter] public Storage.QueryItem Workshop { get; set; }
 
     /// <summary>
     /// Its Steam Workshop item's YouTube videos, by their YouTube ids - ahead of <see cref="Images"/>, like a package's videos
@@ -231,7 +231,7 @@
     /// <summary>
     /// The game's own art, blurred behind a notice.
     /// </summary>
-    string Art => Workshop?.Thumb ?? Package?.ThumbWide ?? Package?.Thumb;
+    string Art => Workshop?.Thumbnail ?? Package?.ThumbWide ?? Package?.Thumb;
 
     /// <summary>
     /// Videos first, then the stills - the order the strip shows them in, and what's up first. The

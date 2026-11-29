@@ -1,5 +1,4 @@
 ﻿
-
 native class IResourceCompilerContext
 {
 	void SetExtension( string name );
@@ -43,9 +42,9 @@ native class IResourceCompilerContext
 		return self->RegisterAdditionalBlock(  blockId, data, count );
 	}
 
-	inline CUtlBuffer GetOverrideData( bool trackChanges )
+	inline byte[] GetOverrideData( bool trackChanges )
 	{
-		return self->RequestBufferArg( "___OverrideInputData___", trackChanges ? INPUT_DEPENDENCY_NORMAL : INPUT_DEPENDENCY_SUPPRESS );
+		return InteropBytes::BorrowBuffer( self->RequestBufferArg( "___OverrideInputData___", trackChanges ? INPUT_DEPENDENCY_NORMAL : INPUT_DEPENDENCY_SUPPRESS ) );
 	}
 
 	CResourceStream Data();

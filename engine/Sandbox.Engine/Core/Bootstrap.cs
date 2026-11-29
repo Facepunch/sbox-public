@@ -372,7 +372,14 @@ internal static class Bootstrap
 			if ( !Application.IsStandalone )
 			{
 				// Know what's subscribed before the menu or a game asks for a package
-				Services.Ugc.InitializeSubscriptions();
+				if ( Application.IsDedicatedServer )
+				{
+					SyncContext.RunBlocking( WorkshopServerItems.InitializeAsync() );
+				}
+				else
+				{
+					Storage.InitializeSubscriptions();
+				}
 			}
 
 			GameWindow.Current?.UpdateStartupProgress( 0.31f, "Loading the menu" );

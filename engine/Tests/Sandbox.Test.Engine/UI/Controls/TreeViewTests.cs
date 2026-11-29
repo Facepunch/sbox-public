@@ -629,6 +629,103 @@ public class TreeViewTests
 		tree.OnButtonEvent( new ButtonEvent( button, true, 0, modifiers ) );
 	}
 
+	/// <summary>
+	/// Check state follows the tree's item comparer across filters and replacement instances.
+	/// </summary>
+	[TestMethod]
+	public void CheckStateSurvivesFiltering()
+	{
+		var root = CreateRoot();
+		var tree = new TreeView<string> { Parent = root, ShowCheckboxes = true, Comparer = System.StringComparer.OrdinalIgnoreCase };
+		tree.Roots = ["a", "b"];
+		tree.SetChecked( "A", true );
+		tree.SetChecked( "B", null );
+		tree.Roots = ["other"];
+		root.Layout();
+		root.Layout();
+
+		Assert.AreEqual( true, tree.IsChecked( "a" ) );
+		Assert.IsNull( tree.IsChecked( "b" ) );
+		Assert.AreEqual( false, tree.IsChecked( "other" ) );
+		Assert.IsTrue( tree.CheckedItems.SetEquals( ["a"] ) );
+
+		tree.ClearChecks();
+		Assert.AreEqual( false, tree.IsChecked( "b" ) );
+	}
+
+	/// <summary>
+	/// Recycled rows reflect the tree's stored state. Mouse and keyboard edits update
+	/// the item before notifying the caller.
+	/// </summary>
+	[TestMethod]
+	public void CheckboxesFollowReboundItems()
+	{
+		var root = CreateRoot();
+		var data = MakeTree( 2, 1, 0 );
+		var tree = CreateTree( root, data );
+		root.Layout();
+		root.Layout();
+		Assert.IsNull( tree.GetRowPanel( 1 ).Checkbox );
+
+		tree.ShowCheckboxes = true;
+		tree.SetChecked( data[1], null );
+		root.Layout();
+
+		var checkbox = tree.GetRowPanel( 1 ).Checkbox;
+		Assert.IsNull( checkbox.CheckState );
+		var changes = 0;
+		checkbox.AddEventListener( "onchange", () => changes++ );
+		Assert.IsTrue( checkbox.HasClass( "mixed" ) );
+		tree.SelectRow( 1 );
+		Press( tree, "space" );
+		root.Layout();
+		Assert.IsTrue( tree.CheckedItems.Contains( data[1] ) );
+		Assert.IsTrue( checkbox.Checked );
+		Assert.IsFalse( checkbox.HasClass( "mixed" ) );
+		Assert.IsFalse( tree.IsOpen( data[1] ) );
+
+		tree.Open( data[0] );
+		root.Layout();
+		var child = data[0].Children[0];
+		Assert.AreSame( checkbox, tree.GetRowPanel( 1 ).Checkbox );
+		Assert.AreEqual( false, checkbox.CheckState );
+		checkbox.RunPendingEvents();
+		Assert.AreEqual( 0, changes );
+		Assert.IsFalse( checkbox.HasClass( "mixed" ) );
+		Assert.IsFalse( checkbox.Checked );
+
+		var notifications = 0;
+		tree.OnCheckChanged = ( item, value ) =>
+		{
+			Assert.AreSame( child, item );
+			Assert.AreEqual( value, tree.CheckedItems.Contains( item ) );
+			notifications++;
+		};
+		checkbox.DispatchEventImmediate( new MousePanelEvent( "onclick", checkbox, "mouseleft" ) );
+		root.Layout();
+		Assert.IsTrue( tree.CheckedItems.Contains( child ) );
+		Assert.IsFalse( tree.IsSelected( child ) );
+		checkbox.DispatchEventImmediate( new MousePanelEvent( "onclick", checkbox, "mouseleft" ) );
+		root.Layout();
+		Assert.IsFalse( tree.CheckedItems.Contains( child ) );
+		Assert.IsTrue( tree.CheckedItems.Contains( data[1] ) );
+
+		tree.SetChecked( child, true );
+		tree.Close( data[0] );
+		tree.ShowCheckboxes = false;
+		root.Layout();
+		Assert.IsNull( tree.GetRowPanel( 0 ).Checkbox );
+		Assert.AreEqual( 2, tree.CheckedItems.Count );
+
+		tree.ClearChecks();
+		tree.ShowCheckboxes = true;
+		tree.Open( data[0] );
+		root.Layout();
+		Assert.IsFalse( tree.GetRowPanel( 1 ).Checkbox.Checked );
+		Assert.AreEqual( 0, tree.CheckedItems.Count );
+		Assert.AreEqual( 2, notifications );
+	}
+
 	[TestMethod]
 	public void DoubleClickOpensClosedBranchesBeforeActivation()
 	{

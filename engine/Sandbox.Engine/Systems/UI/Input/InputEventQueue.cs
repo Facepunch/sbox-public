@@ -248,18 +248,8 @@ class InputEventQueue
 
 		if ( button == ButtonCode.KEY_V )
 		{
-			if ( NativeEngine.Sdl.HasClipboardText() )
-			{
-				var ptr = NativeEngine.Sdl.GetClipboardText();
-				var text = System.Runtime.InteropServices.Marshal.PtrToStringUTF8( ptr );
-				NativeEngine.Sdl.Free( ptr );
-
-				if ( !string.IsNullOrEmpty( text ) )
-				{
-					QueueInputEvent( new PasteEvent( text ) );
-				}
-			}
-
+			var text = Sdl.HasClipboardText() ? Sdl.GetClipboardText() : null;
+			QueueInputEvent( new PasteEvent( text ) );
 			return true;
 		}
 

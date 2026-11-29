@@ -86,8 +86,7 @@ internal struct Lobby
 
 	internal ulong[] GetMemberIds()
 	{
-		using var members = SteamNative.Matchmaking.GetLobbyMemberIds( Id );
-		return members.AsSpan<ulong>().ToArray();
+		return SteamNative.Matchmaking.GetLobbyMemberIds( Id ) ?? [];
 	}
 
 	public bool SetOwner( ulong owner )

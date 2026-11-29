@@ -1,20 +1,20 @@
 ﻿
 #include "rendersystem/sheet.h"
 
-native struct TextureCreationConfig_t is NativeEngine.TextureCreationConfig_t;
-native struct CTextureDesc is NativeEngine.CTextureDesc;
-native enum RenderDeviceAPI_t is NativeEngine.RenderDeviceAPI_t;
+native struct TextureCreationConfig_t as NativeEngine.TextureCreationConfig_t;
+native struct CTextureDesc as NativeEngine.CTextureDesc;
+native enum RenderDeviceAPI_t as NativeEngine.RenderDeviceAPI_t;
 native pointer SwapChainHandle_t;
-native pointer RenderBufferHandle_t is NativeEngine.RenderBufferHandle_t;
-native pointer RenderInputLayout_t is NativeEngine.RenderInputLayout_t;
-native struct BufferDesc_t is NativeEngine.BufferDesc;
-native enum RenderBufferType_t is NativeEngine.RenderBufferType;
-native enum RenderBufferFlags_t is NativeEngine.RenderBufferFlags;
-native enum DeviceSpecificInfo_t is NativeEngine.DeviceSpecificInfo_t;
-native struct VulkanDeviceSpecificTexture_t is NativeEngine.VulkanDeviceSpecificTexture_t;
+native pointer RenderBufferHandle_t as NativeEngine.RenderBufferHandle_t;
+native pointer RenderInputLayout_t as NativeEngine.RenderInputLayout_t;
+native struct BufferDesc_t as NativeEngine.BufferDesc;
+native enum RenderBufferType_t as NativeEngine.RenderBufferType;
+native enum RenderBufferFlags_t as NativeEngine.RenderBufferFlags;
+native enum DeviceSpecificInfo_t as NativeEngine.DeviceSpecificInfo_t;
+native struct VulkanDeviceSpecificTexture_t as NativeEngine.VulkanDeviceSpecificTexture_t;
 native struct RenderDeviceInfo_t;
 native pointer SamplerStateHandle_t;
-native struct CSamplerStateDesc is NativeEngine.CSamplerStateDesc;
+native struct CSamplerStateDesc as NativeEngine.CSamplerStateDesc;
 
 native accessor g_pRenderDevice
 {
@@ -61,10 +61,9 @@ native accessor g_pRenderDevice
 
 	inline string GetGpuStatsSummary()
 	{
-		static thread_local CBufferString str;
-		str.RemoveAll();
+		CBufferString str;
 		g_pRenderDevice->AppendStatsSummaryString( &str );
-		return str.String();
+		return str;
 	}
 
 	// Pack the GPU allocator's blocks now and release the ones that empty, over the next frames
@@ -75,10 +74,9 @@ native accessor g_pRenderDevice
 
 	inline string GetGpuMemoryMap()
 	{
-		static thread_local CBufferString str;
-		str.RemoveAll();
+		CBufferString str;
 		g_pRenderDevice->AppendGPUMemoryMap( &str );
-		return str.String();
+		return str;
 	}
 
 	inline void GetTexturePoolStats( out ulong pPoolUsedBytesOut, out ulong pPoolLimitBytesOut, out ulong pNonEvictableBytesOut )

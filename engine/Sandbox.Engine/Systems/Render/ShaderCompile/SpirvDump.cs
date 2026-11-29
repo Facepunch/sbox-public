@@ -33,7 +33,7 @@ static class SpirvDump
 
 		foreach ( var combo in combos.OrderBy( x => x.StaticCombo ).ThenBy( x => x.DynamicCombo ) )
 		{
-			var spirv = GetSpirv( combo.GetResult().GetCompiledShader().ToArray() );
+			var spirv = GetSpirv( combo.GetResult().GetCompiledShader() );
 
 			// No entry point for this stage, or a program like PS_RENDER_STATE that has no bytecode
 			if ( spirv is null )

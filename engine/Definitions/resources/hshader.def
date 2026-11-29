@@ -2,8 +2,8 @@
 #include "vfx/ivfx_dll.h"
 #include "vfx/vfx_bytecode_manager.h"
 
-native enum VfxCompileTarget_t is NativeEngine.VfxCompileTarget_t;
-native enum VfxProgram_t is Sandbox.ShaderProgramType;
+native enum VfxCompileTarget_t as NativeEngine.VfxCompileTarget_t;
+native enum VfxProgram_t as Sandbox.ShaderProgramType;
 
 native class CVfxProgramData as NativeEngine.CVfxProgramData
 {
@@ -50,12 +50,19 @@ native class CVfx as NativeEngine.CVfx
 		return new CVfxComboIterator( self, program );
 	}
 
-	CUtlBuffer Serialize();
 	bool HasShaderProgram( ShaderProgramType programType );
 
 	bool InitializeWrite();
 	bool FinalizeCompile();
-	bool WriteProgramToBuffer( ShaderProgramType programType, CVfxByteCodeManager byteCodeManager, CUtlBuffer outBuffer );
+	inline byte[] SerializeProgram( ShaderProgramType programType, CVfxByteCodeManager byteCodeManager )
+	{
+		CUtlBuffer buffer;
+		if ( !self->WriteProgramToBuffer( programType, byteCodeManager, &buffer ) )
+			return {};
+
+		return InteropBytes::TakeBuffer( buffer );
+	}
+
 	bool WriteCombo( ShaderProgramType programType, ulong staticId, ulong dynamicId, VfxCompiledShaderInfo_t shaderInfo );
 
 	string GetPropertiesJson();
@@ -64,8 +71,7 @@ native class CVfx as NativeEngine.CVfx
 	// Same mixed-radix decode as CVfxVulkan::CompileShaderAndGetVariables.
 	inline string DescribeCombo( ShaderProgramType program, ulong staticCombo, ulong dynamicCombo )
 	{
-		static thread_local CUtlString result;
-		result.Clear();
+		CBufferString result;
 		const CVfxProgramData &data = self->m_programArray[(int)program];
 		const CUtlVector< CVfxCombo > *arrays[] = { &data.m_staticComboArray, &data.m_dynamicComboArray };
 		uint64 ids[] = { staticCombo, dynamicCombo };
@@ -81,7 +87,7 @@ native class CVfx as NativeEngine.CVfx
 				result += CFmtStr( "%s=%u", combo.m_szName, value ).Get();
 			}
 		}
-		return result.Get();
+		return result;
 	}
 
 	// Query editor visibility for a material feature selection. Uses the same
@@ -135,20 +141,16 @@ native static class ShaderTools
 			return "";
 		}
 
-		return shaderFileBuf.Base();
+		return static_cast<const char *>( shaderFileBuf.Base() );
 	}
 
 	inline static string MaskShaderSource( string sourcecode, ShaderProgramType program, bool bIsForCrc )
 	{
 		CUtlBuffer shaderFileBuf;
-		shaderFileBuf.Put( sourcecode, V_strlen(sourcecode) );
-
-		if ( !VfxMaskUnusedParts( ( char * )shaderFileBuf.Base(), program, bIsForCrc ) )
-		{
-			return shaderFileBuf.Base();
-		}
-
-		return shaderFileBuf.Base();
+		shaderFileBuf.PutString( sourcecode );
+		auto text = static_cast<char *>( shaderFileBuf.Base() );
+		VfxMaskUnusedParts( text, program, bIsForCrc );
+		return text;
 	}
 
 	inline static void BeginIncludeCache( bool batch )
@@ -206,12 +208,12 @@ native class VfxCompiledShaderInfo_t
 	}
 
 	// The CVfxShaderFileVulkan blob this combo writes into the .shader_c: version, SPIR-V size, SPIR-V, reflection.
-	inline CUtlBuffer GetCompiledShader()
+	inline byte[] GetCompiledShader()
 	{
-		return &self->compiledShader;
+		return InteropBytes::BorrowBuffer( &self->compiledShader );
 	}
 
-	CUtlString compilerOutput;
+	string compilerOutput;
 	bool compileFailed;
 }
 

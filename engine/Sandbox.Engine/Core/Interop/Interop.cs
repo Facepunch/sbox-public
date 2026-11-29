@@ -1,5 +1,4 @@
-﻿using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -8,24 +7,6 @@ namespace Sandbox;
 internal unsafe static partial class Interop
 {
 	private static Logger log = Logging.GetLogger();
-
-	// Native can call back into managed (and thus allocate temporary return strings)
-	// from non-main threads, while Free() drains this at frame end on the main thread,
-	// so this has to be a concurrent collection.
-	[SkipHotload] static ConcurrentQueue<PassBackString> FrameAllocatedStrings = new();
-
-	public static int Free()
-	{
-		int i = 0;
-
-		while ( FrameAllocatedStrings.TryDequeue( out var entry ) )
-		{
-			entry.Free();
-			i++;
-		}
-
-		return i;
-	}
 
 	const int maxNativeString = 1024 * 1024 * 64; // a 64mb string sounds sensible!
 
@@ -52,7 +33,7 @@ internal unsafe static partial class Interop
 	}
 
 	/// <summary>
-	/// Convert a native utf pointer to a string
+	/// Decode a null-terminated UTF-8 string.
 	/// </summary>
 	public static string GetString( IntPtr pointer )
 	{
@@ -61,21 +42,17 @@ internal unsafe static partial class Interop
 
 		// Uses the runtime's vectorized strlen to find the null terminator
 		var span = MemoryMarshal.CreateReadOnlySpanFromNullTerminated( (byte*)pointer );
-
 		if ( span.Length >= maxNativeString )
 		{
 			Log.Warning( "Really long, or really invalid string detected" );
 			return null;
 		}
 
-		if ( span.IsEmpty )
-			return string.Empty;
-
 		return Encoding.UTF8.GetString( span );
 	}
 
 	/// <summary>
-	/// Convert a native utf pointer to a string
+	/// Decode exactly the supplied number of UTF-8 bytes, including embedded null characters.
 	/// </summary>
 	public static string GetString( IntPtr pointer, int byteLen )
 	{
@@ -226,50 +203,6 @@ internal unsafe static partial class Interop
 		return string.IsNullOrEmpty( dir )
 			? platformName
 			: System.IO.Path.Combine( dir, platformName );
-	}
-
-	/// <summary>
-	/// used to pass a string back to native
-	/// </summary>
-	public unsafe struct PassBackString
-	{
-		public IntPtr Pointer;
-
-		public PassBackString( string str )
-		{
-			if ( str is null )
-				return;
-
-			uint nb = (uint)Encoding.UTF8.GetByteCount( str );
-			byte* mem = (byte*)NativeMemory.Alloc( nb + 1 );
-
-			fixed ( char* src = str )
-			{
-				Encoding.UTF8.GetBytes( src, str.Length, mem, (int)nb );
-			}
-
-			mem[nb] = 0;
-			Pointer = (IntPtr)mem;
-		}
-
-		public void Free()
-		{
-			NativeMemory.Free( (void*)Pointer );
-			Pointer = default;
-		}
-	}
-
-	/// <summary>
-	/// This is called when native calls a managed function and it returns a string. In this case
-	/// we can't free the string immediately, so we store it in a list and free it at the end of the frame.
-	/// This has potential to crash, if we free the string before the thread uses it but this would be super 
-	/// rare and the other option is to never return strings like this.
-	/// </summary>
-	internal static IntPtr GetTemporaryStringPointerForNative( string str )
-	{
-		var f = new PassBackString( str );
-		FrameAllocatedStrings.Enqueue( f );
-		return f.Pointer;
 	}
 }
 

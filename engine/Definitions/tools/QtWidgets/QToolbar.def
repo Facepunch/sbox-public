@@ -1,5 +1,5 @@
-﻿native enum Qt::ToolBarArea is Editor.ToolbarPosition;
-native enum Qt::ToolButtonStyle is Editor.ToolButtonStyle;
+﻿native enum Qt::ToolBarArea as Editor.ToolbarPosition;
+native enum Qt::ToolButtonStyle as Editor.ToolButtonStyle;
 
 native class QToolBar as Native.QToolBar : QWidget
 {

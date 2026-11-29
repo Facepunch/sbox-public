@@ -59,7 +59,7 @@
 
     [Parameter] public Action<Package> OnPicked { get; set; }
 
-    [Parameter] public Action<WorkshopItemDetails> OnPickedItem { get; set; }
+    [Parameter] public Action<Storage.QueryItem> OnPickedItem { get; set; }
 
     /// <summary>
     /// Games not to show - they're on a row above already
@@ -71,7 +71,7 @@
     /// </summary>
     [Parameter] public int MaxRows { get; set; }
 
-    IEnumerable<WorkshopItemDetails> Games
+    IEnumerable<Storage.QueryItem> Games
     {
         get
         {
@@ -91,14 +91,14 @@
     // cell closes up so the ones after it slide over, rather than them all jumping
     //
 
-    record struct Leaving( int Index, WorkshopItemDetails Item, RealTimeSince Since );
+    record struct Leaving( int Index, Storage.QueryItem Item, RealTimeSince Since );
 
     readonly List<Leaving> leaving = new();
 
     /// <summary>
     /// What the row showed last time it was looked at - what's gone from it since is leaving
     /// </summary>
-    WorkshopItemDetails[] lastGames;
+    Storage.QueryItem[] lastGames;
 
     /// <summary>
     /// How long one that's leaving stays - its card fading, then its cell closing (GameShelf.razor.scss)
@@ -108,7 +108,7 @@
     /// <summary>
     /// The games, with the ones leaving back where they were
     /// </summary>
-    IEnumerable<(WorkshopItemDetails Item, bool Leaving)> WithLeaving
+    IEnumerable<(Storage.QueryItem Item, bool Leaving)> WithLeaving
     {
         get
         {

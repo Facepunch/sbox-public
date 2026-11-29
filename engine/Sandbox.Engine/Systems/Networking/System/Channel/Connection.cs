@@ -668,7 +668,7 @@ public abstract partial class Connection : BytePack.ISerializer
 
 	private async Task ProcessInventoryBlobAsync( byte[] blob )
 	{
-		using var result = DeserializeInventory( blob );
+		using var result = SteamNative.Inventory.Deserialize( blob );
 		if ( result.IsNull )
 		{
 			Log.Warning( $"Connection {Name}: inventory blob deserialization failed" );
@@ -689,14 +689,6 @@ public abstract partial class Connection : BytePack.ISerializer
 		}
 
 		_verifiedInventoryItems = Services.Inventory.ReadItems( result ).Select( x => x.DefinitionId ).ToHashSet();
-	}
-
-	static unsafe SteamNative.InventoryResult DeserializeInventory( byte[] blob )
-	{
-		fixed ( byte* ptr = blob )
-		{
-			return SteamNative.Inventory.Deserialize( ptr, (uint)blob.Length );
-		}
 	}
 
 	/// <summary>

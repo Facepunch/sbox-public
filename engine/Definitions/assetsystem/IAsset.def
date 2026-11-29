@@ -85,8 +85,8 @@ native class IAsset
 		return this->GetType()->GetIndex();
 	}
 
-	virtual void CacheAsset( bool bIsBlocking );
-	virtual void UncacheAsset();
+	void CacheAsset( bool bIsBlocking );
+	void UncacheAsset();
 
 	inline bool HasSourceFile()
 	{

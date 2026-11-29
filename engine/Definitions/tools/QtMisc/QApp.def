@@ -34,7 +34,7 @@ native accessor qApp as Native.QApp
 		qApp->clipboard()->setText( text );
 	}
 
-	inline qstring GetClipboardText()
+	inline string GetClipboardText()
 	{
 		return qApp->clipboard()->text();
 	}

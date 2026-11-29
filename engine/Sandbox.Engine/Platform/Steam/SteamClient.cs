@@ -42,7 +42,7 @@
 			WebSurface.Shutdown();
 			Friend.ClearCache();
 			Services.Auth.CancelWebTicket();
-			Services.Ugc.ClientShutdown();
+			Storage.ClientShutdown();
 		}
 
 
