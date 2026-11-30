@@ -689,12 +689,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		try
 		{
 			await DoLoadGamePackageAsync( ident, flags, token );
-
-			if ( token.IsCancellationRequested )
-			{
-				launch.End( "cancel" );
-				return false;
-			}
+			token.ThrowIfCancellationRequested();
 
 			// Hosts finish when the startup scene has loaded, clients when the server lets them in
 			launch.Stage( flags.Contains( GameLoadingFlags.Host ) ? "scene" : "join" );
@@ -713,8 +708,12 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 			launch.End( cancelled ? "cancel" : "fail", message );
 
-			ResetEnvironment();
+			// A new package load waits for this one, but a replacement connection can already be joining.
+			var joiningReplacement = cancelled && flags.Contains( GameLoadingFlags.Host ) && Networking.IsJoining;
+			if ( cancelled ) LeaveGame( disconnect: !flags.Contains( GameLoadingFlags.Remote ) && !joiningReplacement );
+			if ( joiningReplacement ) return false;
 
+			ResetEnvironment();
 			if ( !cancelled )
 			{
 				using ( IMenuDll.Current?.PushScope() )
@@ -780,7 +779,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			// Let the loading screen and the game's art come in before the main thread starts blocking
 			if ( !Application.IsEditor )
 			{
-				if ( await Package.FetchAsync( ident, false ) is { TypeName: "game" } package && !ct.IsCancellationRequested )
+				if ( await Package.FetchAsync( ident, false ).WaitAsync( ct ) is { TypeName: "game" } package && !ct.IsCancellationRequested )
 				{
 					LoadingScreen.Media = package.LoadingScreen.MediaUrl;
 					LoadingScreen.Package = package;
@@ -835,6 +834,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			await Task.Yield();
 			GC.Collect( GC.MaxGeneration, GCCollectionMode.Optimized, false, false );
 			await Task.Yield();
+			ct.ThrowIfCancellationRequested();
 
 			if ( Package.TryParseIdentParts( ident, out var parsed ) )
 			{
@@ -876,6 +876,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 				// The scene loads synchronously, so the title shown until it returns is whatever the last frame drew
 				LoadingScreen.Title = "Loading Scene";
 				await Task.Yield();
+				ct.ThrowIfCancellationRequested();
 
 				if ( !gameInstance.OpenStartupScene() )
 				{

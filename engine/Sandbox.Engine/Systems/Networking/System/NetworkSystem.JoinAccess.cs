@@ -119,6 +119,9 @@ internal partial class NetworkSystem
 	/// </summary>
 	void InviteParty()
 	{
+		if ( IGameInstance.Current?.IsSoloLaunch == true )
+			return;
+
 		if ( PartyRoom.Current is not { } party || !party.Owner.IsMe )
 			return;
 

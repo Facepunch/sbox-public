@@ -15,6 +15,8 @@ public interface IGameInstance
 	/// </summary>
 	internal bool IsOnMenu { get; }
 
+	internal bool IsSoloLaunch { get; }
+
 	/// <summary>
 	/// Back to its menu scene, out of any session. False if it can't be - its code is a server's, or it has no menu
 	/// scene.

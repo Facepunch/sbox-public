@@ -88,6 +88,8 @@ public static class MenuHelpers
 		if ( package.Info.IsVrOnly && !Application.IsVR )
 			return;
 
+		var solo = IsSoloPartyLaunch( package );
+
 		// QuickPlay: try to join an existing lobby first - not for a game played on your own, whatever its launch mode
 		if ( package.Info.IsQuickPlay && !IsSingleplayer( package ) )
 		{
@@ -131,14 +133,7 @@ public static class MenuHelpers
 
 		if ( PartyRoom.Current is { } currentParty ) LaunchArguments.ServerName = currentParty.Name;
 
-		if ( !string.IsNullOrWhiteSpace( map ) )
-		{
-			MenuUtility.OpenGameWithMap( package.FullIdent, map );
-		}
-		else
-		{
-			MenuUtility.OpenGame( package.FullIdent, true );
-		}
+		await MenuUtility.OpenGameAsync( package.FullIdent, map, null, solo, token );
 	}
 
 	internal static Task StartConfiguredGame( Package package, CreateGameResults settings ) =>
@@ -158,16 +153,7 @@ public static class MenuHelpers
 
 		// A party's copy of the setup leaves the password out - it's in the leader's own
 		LaunchArguments.Password = settings.Password ?? GameSetup.GetInitialSettings( package ).Password;
-		LaunchArguments.Map = null;
-
-		if ( !string.IsNullOrEmpty( settings.Map ) )
-		{
-			MenuUtility.OpenGameWithMap( package.FullIdent, settings.Map, settings.GameSettings ?? new() );
-		}
-		else
-		{
-			MenuUtility.OpenGame( package.FullIdent, true, settings.GameSettings ?? new() );
-		}
+		await MenuUtility.OpenGameAsync( package.FullIdent, settings.Map, settings.GameSettings ?? new(), IsSoloPartyLaunch( package ), token );
 	}
 
 	/// <summary>
@@ -178,17 +164,20 @@ public static class MenuHelpers
 	public static bool ConfirmPartyFit( Package package, Action playAnyway, Storage.QueryItem workshop = null )
 	{
 		var size = MenuProject.PlayerModes.PartySize;
-		var modes = MenuProject.PlayerModes.For( package, workshop );
-		var (fit, why) = modes.FitFor( size );
-		if ( fit != MenuProject.PlayerModes.FitKind.Poor ) return true;
+		if ( size <= 1 ) return true;
 
-		var solo = !modes.Multiplayer;
+		var solo = IsSoloPartyLaunch( package );
+		var modes = MenuProject.PlayerModes.For( package, workshop );
+		if ( !solo && modes is { Solo: true, Multiplayer: false } ) modes = MenuProject.PlayerModes.For( package );
+		var (fit, why) = modes.FitFor( size );
+		if ( !solo && fit != MenuProject.PlayerModes.FitKind.Poor ) return true;
+
 		var tooSmall = modes.RecommendedMin > size && (modes.MaxPlayers <= 0 || size <= modes.MaxPlayers);
 
 		ModalSystem.Instance?.Open( new MenuProject.Modals.QuestionModal
 		{
 			Color = Color.Parse( "#f5a623" ) ?? Color.Orange,
-			Title = solo ? why : tooSmall ? "#menu.games.your_party_is_too_small" : "#menu.games.your_party_is_too_big",
+			Title = solo ? "#menu.games.this_game_is_singleplayer" : tooSmall ? "#menu.games.your_party_is_too_small" : "#menu.games.your_party_is_too_big",
 			Message = solo ? "#menu.games.you_can_play_solo_and_stay_in_the_party" : why,
 			ConfirmText = solo ? "#menu.games.play_solo" : "#menu.games.play_anyway",
 			ConfirmIcon = "play_arrow",
@@ -234,8 +223,12 @@ public static class MenuHelpers
 	/// count says.
 	/// </summary>
 	public static bool IsSingleplayer( Package package )
+		=> package.Info.MaxPlayers <= 1 || IsSoloPartyLaunch( package );
+
+	static bool IsSoloPartyLaunch( Package package )
 	{
-		if ( package.Info.MaxPlayers <= 1 ) return true;
+		// One-player metadata opts the launch out of party follow.
+		if ( package.GetMeta( "MaxPlayers", 0 ) == 1 ) return true;
 
 		var modes = MenuProject.PlayerModes.For( package );
 		return modes.Solo && !modes.Multiplayer;

@@ -11,12 +11,27 @@ public static partial class MenuUtility
 	/// For example, we might join a lobby instead of loading the game, or we might open the launcher.
 	/// </summary>
 	public static void OpenGame( string ident, bool allowLaunchOverride = true, Dictionary<string, string> gameSettings = null )
+		=> _ = OpenGameInternalAsync( ident, allowLaunchOverride, gameSettings, default, default );
+
+	/// <summary>
+	/// Open a game and keep the caller's launch active until loading completes.
+	/// </summary>
+	public static Task OpenGameAsync( string ident, string map, Dictionary<string, string> gameSettings, bool solo, CancellationToken token )
+	{
+		token.ThrowIfCancellationRequested();
+		LaunchArguments.Map = string.IsNullOrWhiteSpace( map ) ? null : map;
+		return OpenGameInternalAsync( ident, LaunchArguments.Map is null, gameSettings,
+			solo ? GameLoadingFlags.Solo : default, token );
+	}
+
+	static Task OpenGameInternalAsync( string ident, bool allowLaunchOverride, Dictionary<string, string> gameSettings,
+		GameLoadingFlags flags, CancellationToken token )
 	{
 		CloseAllModals();
 		Api.Activity.GameRequested( new( "menu", ident ), replace: false );
 
 		if ( gameSettings is not null ) LaunchArguments.SetTrustedGameSettings( gameSettings );
-		_ = LoadAsync( ident, allowLaunchOverride );
+		return LoadAsync( ident, allowLaunchOverride, flags, token );
 	}
 
 	/// <summary>
@@ -90,6 +105,7 @@ public static partial class MenuUtility
 		try
 		{
 			await launch( cancellation.Token );
+			cancellation.Token.ThrowIfCancellationRequested();
 		}
 		catch ( OperationCanceledException ) when ( cancellation.IsCancellationRequested )
 		{
