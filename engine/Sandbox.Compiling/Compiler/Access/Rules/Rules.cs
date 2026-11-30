@@ -55,6 +55,11 @@ internal static partial class Rules
 		"System.Text.Encoding",
 		"System.Text.Encoder",
 		"System.Text.Decoder",
+		// Their buffers hold raw pointers into the caller's destination, which a re-entrant override can move
+		"System.Text.DecoderFallback",
+		"System.Text.DecoderFallbackBuffer",
+		"System.Text.EncoderFallback",
+		"System.Text.EncoderFallbackBuffer",
 		"System.Security.Cryptography.HashAlgorithm",
 	];
 

@@ -38,6 +38,10 @@ public class FrameworkBufferEscapeTest
 	[DataRow( "public class P : System.Text.Decoder { public override int GetCharCount( byte[] bytes, int index, int count ) => 0; public override int GetChars( byte[] bytes, int byteIndex, int byteCount, char[] chars, int charIndex ) => 0; }", "System.Text.Decoder" )]
 	[DataRow( "public class P : System.Security.Cryptography.HashAlgorithm { protected override void HashCore( byte[] array, int ibStart, int cbSize ) { } protected override byte[] HashFinal() => null; public override void Initialize() { } }", "System.Security.Cryptography.HashAlgorithm" )]
 	[DataRow( "public class P : System.Security.Cryptography.SHA256 { protected override void HashCore( byte[] array, int ibStart, int cbSize ) { } protected override byte[] HashFinal() => null; public override void Initialize() { } }", "System.Security.Cryptography.HashAlgorithm" )]
+	[DataRow( "public class P : System.Text.DecoderFallback { public override int MaxCharCount => 1; public override System.Text.DecoderFallbackBuffer CreateFallbackBuffer() => null; }", "System.Text.DecoderFallback" )]
+	[DataRow( "public class P : System.Text.DecoderFallbackBuffer { public override int Remaining => 0; public override bool Fallback( byte[] bytesUnknown, int index ) => false; public override char GetNextChar() => default; public override bool MovePrevious() => false; }", "System.Text.DecoderFallbackBuffer" )]
+	[DataRow( "public class P : System.Text.EncoderFallback { public override int MaxCharCount => 1; public override System.Text.EncoderFallbackBuffer CreateFallbackBuffer() => null; }", "System.Text.EncoderFallback" )]
+	[DataRow( "public class P : System.Text.EncoderFallbackBuffer { public override int Remaining => 0; public override bool Fallback( char charUnknown, int index ) => false; public override bool Fallback( char high, char low, int index ) => false; public override char GetNextChar() => default; public override bool MovePrevious() => false; }", "System.Text.EncoderFallbackBuffer" )]
 	public void DerivingABufferPassingBase_Is_Rejected( string source, string expected )
 	{
 		var result = Verify( source );

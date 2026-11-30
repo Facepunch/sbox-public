@@ -76,6 +76,7 @@ public class ProcessWideHookTest
 	[DataTestMethod]
 	[DataRow( "public static class P { public static string M( byte[] bytes ) => System.Text.Encoding.UTF8.GetString( bytes ); }" )]
 	[DataRow( "public static class P { public static byte[] M( string text ) => System.Text.Encoding.GetEncoding( \"utf-16\" ).GetBytes( text ); }" )]
+	[DataRow( "public static class P { public static string M( byte[] bytes ) => System.Text.Encoding.GetEncoding( \"utf-16\", System.Text.EncoderFallback.ReplacementFallback, new System.Text.DecoderReplacementFallback( \"?\" ) ).GetString( bytes ); }" )]
 	public void Encoding_Is_Allowed( string source )
 	{
 		AssertAllowed( source );
