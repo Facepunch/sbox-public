@@ -62,7 +62,8 @@ public static partial class Http
 		IPAddress[] addresses;
 
 		// Through a proxy we connect to the proxy, not the host we checked
-		if ( !string.Equals( endpoint.Host, uri.IdnHost, StringComparison.OrdinalIgnoreCase ) )
+		if ( !string.Equals( endpoint.Host, uri.IdnHost, StringComparison.OrdinalIgnoreCase )
+			|| IsProxyTunnel( context.InitialRequestMessage, HttpClient.DefaultProxy ) )
 		{
 			addresses = await Dns.GetHostAddressesAsync( endpoint.Host, ct );
 		}
@@ -88,6 +89,30 @@ public static partial class Http
 			socket.Dispose();
 			throw;
 		}
+	}
+
+	/// <summary>
+	/// For https through a proxy, SocketsHttpHandler first sends a CONNECT whose RequestUri is the
+	/// proxy itself and whose Host header is the destination. Only treat it as a tunnel when it targets
+	/// the proxy the system picked for that destination, which game code can't change.
+	/// </summary>
+	internal static bool IsProxyTunnel( HttpRequestMessage request, IWebProxy proxy )
+	{
+		if ( proxy is null || request.Method != HttpMethod.Connect ) return false;
+		if ( request.RequestUri is not { } proxyUri || request.Headers.Host is not { } destination ) return false;
+
+		// The tunnel carries both https and ws upgrades, and the system can pick a proxy per scheme
+		foreach ( var scheme in new[] { "https", "http" } )
+		{
+			if ( !Uri.TryCreate( $"{scheme}://{destination}", UriKind.Absolute, out var target ) ) continue;
+			if ( proxy.IsBypassed( target ) ) continue;
+
+			var picked = proxy.GetProxy( target );
+			if ( picked is not null && Uri.Compare( picked, proxyUri, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase ) == 0 )
+				return true;
+		}
+
+		return false;
 	}
 
 	/// <summary>
