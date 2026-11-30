@@ -35,7 +35,8 @@ public partial class ProjectPublisher
 			{
 				await YieldPreview( cancel );
 				// Compile before reading references so edited or newly created assets have an up-to-date graph.
-				await asset.CompileIfNeededAsync();
+				if ( !IsShippedContent( shippedContentRoot, asset.AbsolutePath ) )
+					await asset.CompileIfNeededAsync();
 				return asset.GetReferences( false );
 			}, cancel );
 

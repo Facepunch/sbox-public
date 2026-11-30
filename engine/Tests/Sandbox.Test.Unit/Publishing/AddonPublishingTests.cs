@@ -176,16 +176,55 @@ public class AddonPublishingTests
 	}
 
 	/// <summary>
-	/// Only files physically inside the shipped content roots are omitted from a map.
+	/// The shipped roots match the engine's runtime content mounts.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "core/materials/stone.vmat_c", true )]
+	[DataRow( "addons/citizen/Assets/materials/stone.vmat_c", true )]
 	[DataRow( "addons/content/Assets/materials/stone.vmat_c", true )]
+	[DataRow( "addons/content/Code/example.csx", false )]
 	[DataRow( "addons/content_pack/Assets/materials/stone.vmat_c", false )]
 	[DataRow( "addons/mymap/Assets/core/materials/stone.vmat_c", false )]
-	public void MapSkipsShippedContent( string path, bool shipped )
+	public void RecognizesShippedContentRoots( string path, bool shipped )
 	{
-		Assert.AreEqual( shipped, ProjectPublisher.PackageManifest.IsShippedMapContent( directory, Path.Combine( directory, path ) ) );
+		Assert.AreEqual( shipped, ProjectPublisher.PackageManifest.IsShippedContent( directory, Path.Combine( directory, path ) ) );
 	}
 
+	[TestMethod]
+	[DataRow( "map" )]
+	[DataRow( "addon" )]
+	[DataRow( "game" )]
+	public void WorkshopOmitsCopiesAndKeepsOverrides( string type )
+	{
+		var gameRoot = Path.Combine( directory, "sbox" );
+		Directory.CreateDirectory( Path.Combine( gameRoot, "core" ) );
+		var citizen = Directory.CreateDirectory( Path.Combine( gameRoot, "addons", "citizen", "Assets" ) );
+		Directory.CreateDirectory( Path.Combine( gameRoot, "addons", "content", "Assets" ) );
+		File.WriteAllText( Path.Combine( citizen.FullName, "shared.json" ), "{}" );
+		File.WriteAllText( Path.Combine( citizen.FullName, "override.json" ), "{}" );
+		File.WriteAllText( Path.Combine( directory, "Assets", "shared.json" ), "{}" );
+		File.WriteAllText( Path.Combine( directory, "Assets", "override.json" ), "[]" );
+		File.WriteAllText( Path.Combine( directory, "Assets", "renamed.json" ), "{}" );
+		project.Config.Type = type;
+		project.Config.SetMeta( "StartupScene", "" );
+
+		EngineFileSystem.Initialize( gameRoot );
+		try
+		{
+			var publisher = Sandbox.Tasks.AsyncPump.RunSynchronously( () => ProjectPublisher.FromProject( project ) );
+			var preview = new ProjectPublisher.PackageManifest();
+			Sandbox.Tasks.AsyncPump.RunSynchronously( () => preview.BuildFromAssets( project, previewOnly: true ) );
+			Assert.AreEqual( 0, publisher.Manifest.Errors.Count );
+			Assert.AreEqual( 0, preview.Errors.Count );
+			CollectionAssert.AreEquivalent( publisher.Files.Select( x => x.Name ).ToArray(), preview.Assets.Select( x => x.Name ).ToArray() );
+			Assert.IsNull( publisher.Manifest.FindAsset( "shared.json" ) );
+			Assert.IsFalse( preview.ExcludedAssets.Contains( "shared.json" ) );
+			Assert.IsNotNull( publisher.Manifest.FindAsset( "override.json" ) );
+			Assert.IsNotNull( publisher.Manifest.FindAsset( "renamed.json" ) );
+		}
+		finally
+		{
+			EngineFileSystem.Shutdown();
+		}
+	}
 }

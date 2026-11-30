@@ -40,6 +40,8 @@ public partial class ProjectPublisher
 				cancel.ThrowIfCancellationRequested();
 				await YieldPreview( cancel );
 				var paths = AssetPaths( asset ).Where( x => !string.IsNullOrWhiteSpace( x ) ).Select( NormalizePublishPath ).Distinct().ToArray();
+				var providedByBaseContent = shippedContentRoot is not null
+					&& (IsProvidedByBaseContent( asset.AbsolutePath ) || IsProvidedByBaseContent( asset.GetCompiledFile( true ) ));
 				foreach ( var path in paths ) assetSources.Add( path );
 				availablePaths.UnionWith( paths );
 				if ( paths.Any( included.Contains ) )
@@ -53,7 +55,8 @@ public partial class ProjectPublisher
 						foreach ( var path in publishedPaths ) IncludedExclusionReasons[path.TrimStart( '/' )] = $"{rule.Text} overridden: {reason}";
 					}
 				}
-				if ( !localCandidates.Contains( asset ) || !CanPublishFile( asset ) || paths.Any( included.Contains ) ) continue;
+				if ( providedByBaseContent ) includedPaths.UnionWith( paths );
+				if ( !localCandidates.Contains( asset ) || !CanCollectAsset( asset ) || paths.Any( included.Contains ) || providedByBaseContent ) continue;
 				var key = asset.Path.TrimStart( '/' );
 				excluded[key] = paths;
 				if ( rules.LastMatch( paths ) is { Exclude: true } exclusion ) ExcludedByRules[key] = exclusion.Text;
@@ -72,7 +75,7 @@ public partial class ProjectPublisher
 						cancel.ThrowIfCancellationRequested();
 						var path = NormalizePublishPath( Path.GetRelativePath( root, file ) );
 						availablePaths.Add( path );
-						if ( !ResourceFileAllowed( path ) || included.Contains( path ) || assetSources.Contains( path ) ) continue;
+						if ( !ResourceFileAllowed( path ) || included.Contains( path ) || assetSources.Contains( path ) || IsProvidedByBaseContent( file ) ) continue;
 						excluded[path.TrimStart( '/' )] = [path];
 						if ( rules.LastMatch( path ) is { Exclude: true } exclusion ) ExcludedByRules[path.TrimStart( '/' )] = exclusion.Text;
 						if ( IsPreview ) ExcludedAssetSizes[path.TrimStart( '/' )] = ReadReviewFileSize( file );
@@ -97,7 +100,7 @@ public partial class ProjectPublisher
 			}
 
 			ExcludedAssets.AddRange( excluded.Keys.Order( StringComparer.OrdinalIgnoreCase ) );
-			SceneWarnings.AddRange( FindSceneWarnings( GetConfiguredScenePaths( project.Config ), included, ExcludedAssets.Where( x => !ExcludedByRules.ContainsKey( x ) ),
+			SceneWarnings.AddRange( FindSceneWarnings( GetConfiguredScenePaths( project.Config ), includedPaths, ExcludedAssets.Where( x => !ExcludedByRules.ContainsKey( x ) ),
 				path => AssetSystem.FindByPath( path ) is not null || FileSystem.Mounted.FileExists( path ) ) );
 			if ( IsPreview )
 			{

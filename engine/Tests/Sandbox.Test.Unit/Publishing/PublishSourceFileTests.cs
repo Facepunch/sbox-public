@@ -156,6 +156,56 @@ public class PublishSourceFileTests
 		}
 	}
 
+	[TestMethod]
+	public void WorkshopKeepsCustomDependenciesOfShippedAssetsAndStandaloneBundlesBoth()
+	{
+		var directory = Directory.CreateTempSubdirectory();
+		var gameRoot = directory.CreateSubdirectory( "sbox" );
+		gameRoot.CreateSubdirectory( "core" );
+		gameRoot.CreateSubdirectory( "addons/content/Assets" );
+		var citizen = gameRoot.CreateSubdirectory( "addons/citizen/Assets" );
+		var projectRoot = directory.CreateSubdirectory( "project" );
+		var assets = projectRoot.CreateSubdirectory( "Assets" );
+		var scene = new PublishAsset( assets.FullName, "test.scene", "test.scene_c" );
+		var shipped = new PublishAsset( citizen.FullName, "shipped.vmdl", "shipped.vmdl_c" );
+		var custom = new PublishAsset( assets.FullName, "custom.vmat", "custom.vmat_c" );
+		scene.References.Add( shipped );
+		shipped.References.Add( custom );
+		var registered = (IDictionary<ulong, Asset>)typeof( AssetSystem ).GetField( "allAssets", BindingFlags.Static | BindingFlags.NonPublic ).GetValue( null );
+		var byPath = (ConcurrentDictionary<string, Asset>)typeof( AssetSystem ).GetField( "assetsByPath", BindingFlags.Static | BindingFlags.NonPublic ).GetValue( null );
+		var project = new Project( projectRoot )
+		{
+			Config = new Sandbox.DataModel.ProjectConfig { Type = "game", PublishUsedAssetsOnly = true }
+		};
+		project.Config.SetMeta( "StartupScene", scene.RelativePath );
+		EngineFileSystem.Initialize( gameRoot.FullName );
+		try
+		{
+			registered.Add( scene.AssetId, scene );
+			registered.Add( custom.AssetId, custom );
+			Assert.IsTrue( byPath.TryAdd( scene.Path, scene ) );
+			File.WriteAllText( shipped.AbsoluteCompiledPath, "compiled" );
+
+			var publisher = Sandbox.Tasks.AsyncPump.RunSynchronously( () => ProjectPublisher.FromProject( project ) );
+			Assert.AreEqual( 0, publisher.Manifest.Errors.Count );
+			CollectionAssert.AreEquivalent( new[] { "test.scene_c", "custom.vmat_c" }, publisher.Files.Select( x => x.Name ).ToArray() );
+
+			var exporter = Sandbox.Tasks.AsyncPump.RunSynchronously( () => StandaloneExporter.FromConfig( new ExportConfig { Project = project } ) );
+			Assert.AreEqual( 0, exporter.PackageManifest.Errors.Count );
+			CollectionAssert.AreEquivalent( new[] { "test.scene_c", "custom.vmat_c", "shipped.vmdl_c" },
+				exporter.PackageManifest.Assets.Select( x => x.Name ).ToArray() );
+		}
+		finally
+		{
+			registered.Remove( scene.AssetId );
+			registered.Remove( custom.AssetId );
+			byPath.TryRemove( new KeyValuePair<string, Asset>( scene.Path, scene ) );
+			EngineFileSystem.Shutdown();
+			project.Dispose();
+			directory.Delete( recursive: true );
+		}
+	}
+
 	// Use the managed asset implementation; only compilation and paths need disk-backed substitutes.
 	sealed class PublishAsset : MountAsset
 	{

@@ -26,7 +26,7 @@ public partial class StandaloneExporter
 	StandaloneExporter( ExportConfig config )
 	{
 		StandaloneManifest = new StandaloneManifest();
-		PackageManifest = new PackageManifest();
+		PackageManifest = new PackageManifest { IncludeShippedContent = true };
 		_exportConfig = config;
 	}
 
