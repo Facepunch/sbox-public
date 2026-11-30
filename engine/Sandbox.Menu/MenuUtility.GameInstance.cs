@@ -85,7 +85,7 @@ public static partial class MenuUtility
 	static bool _isJoiningLobby;
 	static CancellationTokenSource _gameLaunch;
 	static PartyRoom _launchParty;
-	static int _launchOwnerRevision;
+	static int? _launchOwnerRevision;
 
 	/// <summary>
 	/// A menu launch, join or load is already in progress.
@@ -107,7 +107,7 @@ public static partial class MenuUtility
 		using var cancellation = new CancellationTokenSource();
 		_gameLaunch = cancellation;
 		_launchParty = PartyRoom.Current;
-		_launchOwnerRevision = _launchParty?.OwnerRevision ?? 0;
+		_launchOwnerRevision = _launchParty?.Owner.IsMe == true ? _launchParty.OwnerRevision : null;
 
 		try
 		{
@@ -134,7 +134,13 @@ public static partial class MenuUtility
 	internal static void CheckGameLaunchAuthority()
 	{
 		if ( _gameLaunch is not { IsCancellationRequested: false } launch ) return;
-		if ( _launchParty != PartyRoom.Current || (_launchParty?.OwnerRevision ?? 0) != _launchOwnerRevision )
+		var party = PartyRoom.Current;
+
+		// A member's direct join only changes authority if that member becomes the leader.
+		var authorityChanged = _launchOwnerRevision is { } revision
+			? party?.OwnerRevision != revision
+			: party?.Owner.IsMe == true;
+		if ( _launchParty != party || authorityChanged )
 			launch.Cancel();
 	}
 
