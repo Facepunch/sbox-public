@@ -184,8 +184,11 @@ public partial class PartyRoom : ILobby
 		// Still connecting until the host will let the party in, or they'd race our invites and be kicked from a private game
 		var connecting = Networking.IsConnecting || !(Networking.System?.IsReadyForParty ?? true);
 
-		return DetermineJoinState( IGameInstance.Current?.IsLoading ?? LoadingScreen.IsVisible,
-			connecting, GetGameAddress(), Application.GamePackage is not null && Application.GamePackage is not LocalPackage );
+		// Only wait for a future lobby if the game hasn't declared a one-player limit.
+		var expectsLobby = Application.GamePackage is { } package && package.GetMeta( "MaxPlayers", 0 ) != 1
+			&& (package is not LocalPackage || !Game.IsOnMenu && Game.IsPlaying);
+		return DetermineJoinState( IGameInstance.Current?.IsLoading == true || LoadingScreen.IsVisible,
+			connecting, GetGameAddress(), expectsLobby );
 	}
 
 	internal static OwnerJoinState DetermineJoinState( bool loading, bool connecting, string address, bool hasGame )

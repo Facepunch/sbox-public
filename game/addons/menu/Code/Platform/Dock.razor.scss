@@ -309,7 +309,7 @@ Dock
 		// The dock's buttons' height, its faces as far in from its sides as from its top and bottom. Clipped, as it
 		// slides out from nothing - the leader's crown is kept inside it
 		height: 30px;
-		max-width: 260px;
+		max-width: 310px;
 		align-items: center;
 		gap: 3px;
 		padding: 0 4px;
@@ -344,6 +344,17 @@ Dock
 			cursor: pointer;
 			@include platform-sounds;
 
+		}
+
+		.join-status
+		{
+			max-width: 124px;
+			margin: 0 4px;
+			font-size: 12px;
+			white-space: nowrap;
+			text-overflow: ellipsis;
+			overflow: hidden;
+			pointer-events: none;
 		}
 
 		// You, while a party's still being set up - as big as its members will be

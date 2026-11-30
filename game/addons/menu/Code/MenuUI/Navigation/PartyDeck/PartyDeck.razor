@@ -184,14 +184,14 @@
 
 			// Ours is done - if the leader's still loading, show theirs instead
 			PartyRoom.JoinStage.WaitingForHost when PartyView.HostDownloadProgress is { } host =>
-				new JoinStatus( "hourglass_top", $"Waiting for {leader}", $"{leader} is still loading {game}", host.Fraction, true, false ),
+				new JoinStatus( "hourglass_top", "#menu.party.leader_is_loading", $"Still loading {game}", host.Fraction, true, false ),
 
 			// The leader's in, but there's no lobby to follow them into yet - not a problem, we'll go
 			// as soon as there is
 			PartyRoom.JoinStage.WaitingForHost when PartyView.LeaderState == PartyRoom.OwnerJoinState.Unavailable =>
-				new JoinStatus( "schedule", $"Waiting for {leader}", "#menu.party.you_ll_join_once_a_lobby_has_been_made", null, true, false ),
+				new JoinStatus( "schedule", "#menu.party.waiting_for_lobby", "#menu.party.you_ll_join_once_a_lobby_has_been_made", null, true, false ),
 
-			PartyRoom.JoinStage.WaitingForHost => new JoinStatus( "hourglass_top", $"Waiting for {leader}", $"Ready to join {game}", null, true, false ),
+			PartyRoom.JoinStage.WaitingForHost => new JoinStatus( "hourglass_top", "#menu.party.waiting_for_leader", $"Ready to join {game}", null, true, false ),
 
 			PartyRoom.JoinStage.Connecting => new JoinStatus( "login", $"Joining {leader}", $"Loading into {game}", download?.Fraction, true, false ),
 
@@ -199,7 +199,7 @@
 			PartyRoom.JoinStage.Cancelled => new JoinStatus( "block", "#menu.party.stopped_joining", $"You're still in {leader}'s party", null, false, true, false ),
 			// Not a failure - the leader's in a game with nothing to join yet, and we'll follow them in
 			// as soon as they open a lobby
-			PartyRoom.JoinStage.Unavailable => new JoinStatus( "schedule", $"Waiting for {leader}", "#menu.party.you_ll_join_once_a_lobby_has_been_made", null, false, false ),
+			PartyRoom.JoinStage.Unavailable => new JoinStatus( "schedule", "#menu.party.waiting_for_lobby", "#menu.party.you_ll_join_once_a_lobby_has_been_made", null, false, false ),
 
 			_ => null
 		};

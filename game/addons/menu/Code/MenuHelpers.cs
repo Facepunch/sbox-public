@@ -172,7 +172,7 @@ public static class MenuHelpers
 
 	/// <summary>
 	/// Whether your party's what the game's made for - true to go straight on. If it isn't, pops up why,
-	/// with Play anyway (which runs <paramref name="playAnyway"/>) and Return, and gives false. Its
+	/// with a choice to continue (which runs <paramref name="playAnyway"/>) or return, and gives false. Its
 	/// <paramref name="workshop"/> item says how it's played, for one on the workshop.
 	/// </summary>
 	public static bool ConfirmPartyFit( Package package, Action playAnyway, Storage.QueryItem workshop = null )
@@ -182,15 +182,15 @@ public static class MenuHelpers
 		var (fit, why) = modes.FitFor( size );
 		if ( fit != MenuProject.PlayerModes.FitKind.Poor ) return true;
 
-		// Short of what it's made for, or past it - singleplayer, a full lobby, more than it's for
-		var tooSmall = modes.Multiplayer && modes.RecommendedMin > size && (modes.MaxPlayers <= 0 || size <= modes.MaxPlayers);
+		var solo = !modes.Multiplayer;
+		var tooSmall = modes.RecommendedMin > size && (modes.MaxPlayers <= 0 || size <= modes.MaxPlayers);
 
 		ModalSystem.Instance?.Open( new MenuProject.Modals.QuestionModal
 		{
 			Color = Color.Parse( "#f5a623" ) ?? Color.Orange,
-			Title = tooSmall ? "#menu.games.your_party_is_too_small" : "#menu.games.your_party_is_too_big",
-			Message = why,
-			ConfirmText = "#menu.games.play_anyway",
+			Title = solo ? why : tooSmall ? "#menu.games.your_party_is_too_small" : "#menu.games.your_party_is_too_big",
+			Message = solo ? "#menu.games.you_can_play_solo_and_stay_in_the_party" : why,
+			ConfirmText = solo ? "#menu.games.play_solo" : "#menu.games.play_anyway",
 			ConfirmIcon = "play_arrow",
 			CancelText = "#menu.games.return",
 			OnConfirm = playAnyway

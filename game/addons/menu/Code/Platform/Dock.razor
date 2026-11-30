@@ -49,7 +49,7 @@
 			@if ( InParty )
 			{
 			<div class="party @(PartyUp ? "open" : "") @(PartyDeck.Activity() ?? "")" @ref="PartyButton">
-				<div class="faces" onclick=@PressParty tooltip="Your party">
+				<div class="faces" onclick=@PressParty tooltip="@(Joining?.Detail ?? "Your party")">
 					@* Still being set up - just you so far *@
 					@if ( !PartyView.Exists )
 					{
@@ -69,6 +69,10 @@
 					@if ( MoreSeats > 0 )
 					{
 						<div class="more"><label>@($"+{MoreSeats}")</label></div>
+					}
+					@if ( Joining is { } status )
+					{
+						<label class="join-status">@status.Title</label>
 					}
 				</div>
 			</div>
@@ -462,5 +466,5 @@
 
     protected override int BuildHash() => HashCode.Combine( InstalledGames, Shelf, PlatformMenu.CanSwitch, Root?.SettingsPage is not null, HashCode.Combine( PartyView.Exists, PartyDeck.Drafting, onlineCount, Root?.FriendsOpen == true ), PartyDeck.ShownOnPlatform,
         MenuHelpers.HashOf( ShownMembers, static x => (x.Id, PartyView.StatusOf( x )) ), HashCode.Combine( MenuHelpers.HashOf( ShownInvites, static x => x.Id ),
-        Joining?.Icon, Joining?.ShowGame, PartyArt, PartyDeck.Activity(), Drop, Root?.RewardsOpen == true, LibraryOpen ) );
+        Joining?.Title, Joining?.Detail, PartyArt, PartyDeck.Activity(), Drop, Root?.RewardsOpen == true, LibraryOpen ) );
 }
