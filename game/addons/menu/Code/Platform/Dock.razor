@@ -12,10 +12,23 @@
 <root>
 	<div class="inner">
 		<div class="left">
-			<div class="pill library @(LibraryOpen ? "open" : "")" onclick=@SwitchGame tooltip="@(InstalledGames == 1 ? "1 game installed" : $"{InstalledGames} games installed")">
-				<i>sports_esports</i>
-				<label>Library</label>
-				<label class="count">@InstalledGames</label>
+			<div class="pill library @(LibraryOpen ? "open" : "")">
+				<div class="go" onclick=@SwitchGame tooltip="@(InstalledGames == 1 ? "1 game installed" : $"{InstalledGames} games installed")">
+					<i>sports_esports</i>
+					<label>Library</label>
+					<label class="count">@InstalledGames</label>
+				</div>
+				@if ( LibraryPage is { } library )
+				{
+					<div class="find" onclick=@( () => LibrarySearchEntry?.Focus() )>
+						<i>search</i>
+						<TextEntry @ref="LibrarySearchEntry" Placeholder="#menu.games.search_library" Value=@library.Search OnTextEdited=@library.Find />
+						@if ( library.Search.Length > 0 )
+						{
+							<div class="clear" onclick=@ClearLibrarySearch tooltip="#menu.games.clear_library_search"><i>close</i></div>
+						}
+					</div>
+				}
 			</div>
 
 			@* Straight into Browse, with a search field out of its end that's ready to type in *@
@@ -144,6 +157,17 @@
     string Shelf => Root?.Shelf;
 
     bool LibraryOpen => Shelf == PlatformShelf.YourGames;
+
+    GameRowsShelf LibraryPage => Root?.ShelfPage as GameRowsShelf;
+    TextEntry LibrarySearchEntry;
+
+    void ClearLibrarySearch()
+    {
+        LibraryPage?.Find( "" );
+        if ( !LibrarySearchEntry.IsValid() ) return;
+        LibrarySearchEntry.Text = "";
+        LibrarySearchEntry.Focus();
+    }
 
     bool DiscoverOpen => Shelf == PlatformShelf.Browse;
 
@@ -466,5 +490,5 @@
 
     protected override int BuildHash() => HashCode.Combine( InstalledGames, Shelf, PlatformMenu.CanSwitch, Root?.SettingsPage is not null, HashCode.Combine( PartyView.Exists, PartyDeck.Drafting, onlineCount, Root?.FriendsOpen == true ), PartyDeck.ShownOnPlatform,
         MenuHelpers.HashOf( ShownMembers, static x => (x.Id, PartyView.StatusOf( x )) ), HashCode.Combine( MenuHelpers.HashOf( ShownInvites, static x => x.Id ),
-        Joining?.Title, Joining?.Detail, PartyArt, PartyDeck.Activity(), Drop, Root?.RewardsOpen == true, LibraryOpen ) );
+        Joining?.Title, Joining?.Detail, PartyArt, PartyDeck.Activity(), Drop, Root?.RewardsOpen == true, LibraryPage?.Search ) );
 }

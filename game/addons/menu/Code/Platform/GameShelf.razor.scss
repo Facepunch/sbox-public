@@ -62,10 +62,6 @@ GameShelf
 		}
 	}
 
-	.empty
-	{
-		@include platform-shelf-empty;
-	}
 }
 
 @keyframes shelf-breathe

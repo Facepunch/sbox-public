@@ -17,19 +17,15 @@
     </div>
 
     <div class="cards" @ref="Cards">
-        @if ( Row?.Games is null && Local is not { Count: > 0 } )
+        @if ( Items is null && Local is not { Count: > 0 } )
         {
             @* Cards' shapes, as many as it'll show (a row of them for one showing all) *@
-            @for ( var i = 0; i < Columns * Math.Max( 1, MaxRows ); i++ )
+            @for ( var i = 0; i < Columns; i++ )
             {
                 <div class="cell" style="@CellStyle">
                     <div class="skeleton"><div class="art"></div><div class="bone stars"></div><div class="bone"></div><div class="bone by"></div></div>
                 </div>
             }
-        }
-        else if ( !IsYours && !Games.Any() )
-        {
-            <div class="empty"><i>search_off</i><label>Nothing found</label></div>
         }
         else
         {
@@ -55,36 +51,15 @@
 
     bool IsYours => Row == PlatformMenu.YourGames;
 
-    IReadOnlyList<Package> Local => IsYours ? PlatformMenu.LocalGames : null;
+    [Parameter] public IReadOnlyList<Package> Local { get; set; }
+
+    [Parameter] public Storage.QueryItem[] Items { get; set; }
+
+    [Parameter] public string Search { get; set; }
 
     [Parameter] public Action<Package> OnPicked { get; set; }
 
     [Parameter] public Action<Storage.QueryItem> OnPickedItem { get; set; }
-
-    /// <summary>
-    /// Games not to show - they're on a row above already
-    /// </summary>
-    [Parameter] public HashSet<ulong> Skip { get; set; }
-
-    /// <summary>
-    /// Only this many rows tall - as many games as fill them. 0 for all of them.
-    /// </summary>
-    [Parameter] public int MaxRows { get; set; }
-
-    IEnumerable<Storage.QueryItem> Games
-    {
-        get
-        {
-            var games = (Row?.Games ?? []).Where( x => Skip is null || !Skip.Contains( x.Id ) );
-            // Local games are on the row too
-            return MaxRows > 0 ? games.Take( Math.Max( 0, Columns * MaxRows - (Local?.Count ?? 0) ) ) : games;
-        }
-    }
-
-    /// <summary>
-    /// The games it's showing - those on the rows under it leave them out
-    /// </summary>
-    public IEnumerable<ulong> ShownIds => Row?.Games is null ? [] : Games.Select( x => x.Id );
 
     //
     // Leaving - a game taken off the row (removed from your games, unfavourited) fades out where it was, then its
@@ -99,6 +74,7 @@
     /// What the row showed last time it was looked at - what's gone from it since is leaving
     /// </summary>
     Storage.QueryItem[] lastGames;
+    string lastSearch;
 
     /// <summary>
     /// How long one that's leaving stays - its card fading, then its cell closing (GameShelf.razor.scss)
@@ -112,7 +88,7 @@
     {
         get
         {
-            var list = Games.Select( x => (x, false) ).ToList();
+            var list = (Items ?? []).Select( x => (x, false) ).ToList();
             foreach ( var gone in leaving.OrderBy( x => x.Index ) )
                 list.Insert( Math.Min( gone.Index, list.Count ), (gone.Item, true) );
 
@@ -123,19 +99,24 @@
     void TickLeaving()
     {
         var changed = leaving.RemoveAll( x => x.Since > LeaveTime ) > 0;
-
-        // Only once it's got games - not while they're being fetched again
-        if ( Row?.Games is not { } all )
+        if ( Search != lastSearch )
         {
+            lastSearch = Search;
             lastGames = null;
+            leaving.Clear();
+            changed = true;
+        }
+
+        // Only compare the cards when the contents of the row have changed.
+        var shown = Items ?? [];
+        if ( shown == lastGames )
+        {
             if ( changed ) StateHasChanged();
             return;
         }
 
-        var shown = Games.ToArray();
-
         // Gone from the row altogether - not just pushed off the end of it
-        if ( lastGames is not null )
+        if ( lastGames is not null && Row?.Games is { } all )
         {
             for ( var i = 0; i < lastGames.Length; i++ )
             {
@@ -201,23 +182,6 @@
 
     public float HeaderHeight => Header.IsValid() ? Header.Box.Rect.Height * ScaleFromScreen : 34;
 
-    GameRow fetchedRow;
-
-    protected override void OnParametersSet()
-    {
-        if ( fetchedRow == Row || Row is null ) return;
-        fetchedRow = Row;
-
-        // What's been fetched already shows straight away - then again, if it's getting old
-        _ = Refresh( Row );
-    }
-
-    async Task Refresh( GameRow row )
-    {
-        await row.RefreshAsync();
-        StateHasChanged();
-    }
-
     public override void Tick()
     {
         base.Tick();
@@ -240,5 +204,5 @@
         StateHasChanged();
     }
 
-    protected override int BuildHash() => HashCode.Combine( Row, Row?.Games, Skip?.Count, Local, HashCode.Combine( CardSize, Columns, MaxRows, leaving.Count ) );
+    protected override int BuildHash() => HashCode.Combine( Row, Items, Local, Search, CardSize, Columns, leaving.Count );
 }

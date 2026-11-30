@@ -130,8 +130,12 @@
         Navigate( url );
         ForgetGames();
 
-        if ( Body.IsValid() )
-            Body.ScrollOffset = Vector2.Zero;
+        ScrollToTop();
+    }
+
+    internal void ScrollToTop()
+    {
+        if ( Body.IsValid() ) Body.ScrollTo( Vector2.Zero );
     }
 
     /// <summary>
