@@ -127,7 +127,6 @@ internal class GridLayout
 		panel.Style.Top = r.Top;
 		panel.Style.Width = r.Width;
 		panel.Style.Height = r.Height;
-		panel.Style.Dirty();
 	}
 
 	/// <summary>
