@@ -16,6 +16,8 @@ internal static partial class Rules
 		"System.Private.CoreLib/System.IAsyncDisposable*",
 
 		"System.Private.CoreLib/System.Collections.*",
+		// CopyTo writes through a pointer bounded by the length, which only this setter changes after construction
+		"!System.Private.CoreLib/System.Collections.BitArray.set_Length*",
 		"System.Collections/System.Collections.*",
 		"System.Collections.Immutable/System.Collections.Immutable.*",
 		"System.Collections.Immutable/System.Collections.Frozen.*",
