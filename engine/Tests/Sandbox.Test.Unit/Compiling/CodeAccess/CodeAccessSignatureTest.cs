@@ -137,6 +137,34 @@ public class CodeAccessSignatureTest
 		Assert.AreEqual( 2, result.Denied.Count( x => x.Contains( "TypeIdentifierAttribute" ) ), result.ToString() );
 	}
 
+	// The runtime turns these into layout and marshalling flags by name, whichever assembly declares them
+	[DataTestMethod]
+	[DataRow( "System.Runtime.InteropServices", "StructLayoutAttribute" )]
+	[DataRow( "System.Runtime.InteropServices", "FieldOffsetAttribute" )]
+	[DataRow( "System.Runtime.InteropServices", "MarshalAsAttribute" )]
+	[DataRow( "System.Runtime.InteropServices", "DllImportAttribute" )]
+	[DataRow( "System.Runtime.CompilerServices", "MethodImplAttribute" )]
+	[DataRow( "System.Runtime.CompilerServices", "IsByRefLikeAttribute" )]
+	[DataRow( "System", "SerializableAttribute" )]
+	public void SelfDefined_PseudoAttribute_IsDenied( string ns, string name )
+	{
+		AssertDenied( $$"""
+			namespace {{ns}}
+			{
+				public sealed class {{name}} : System.Attribute { }
+			}
+			""", name );
+	}
+
+	[TestMethod]
+	public void RealStructLayout_Sequential_IsAllowed()
+	{
+		AssertAllowed( """
+			[System.Runtime.InteropServices.StructLayout( System.Runtime.InteropServices.LayoutKind.Sequential )]
+			public struct Packed { public int A; }
+			""" );
+	}
+
 	[TestMethod]
 	public void InParameter_OfDeniedType_IsDenied()
 	{

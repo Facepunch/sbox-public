@@ -88,7 +88,7 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 		// Networking attributes must use the same C# names as code generation.
 		// A catalog alias could otherwise attach the attribute without generating its wrapper.
 		var type = ResolveCatalogType( name );
-		return IsNetworkingAttribute( type ) ? null : type;
+		return IsNetworkingAttribute( type ) || IsHardBlocked( type ) ? null : type;
 	}
 
 	private Type ResolveCatalogType( string name )
@@ -402,4 +402,7 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 	static bool IsBlockingWait( MemberInfo member ) => member is MethodInfo method
 		&& method.DeclaringType == typeof( TaskSource )
 		&& method.Name is nameof( TaskSource.WaitAll ) or nameof( TaskSource.WaitAny );
+
+	// A catalog type carrying a hard-blocked name must not reach a script, whichever assembly declared it
+	internal static bool IsHardBlocked( Type type ) => type?.FullName is { } name && AccessRules.Instance.IsBlocked( name );
 }

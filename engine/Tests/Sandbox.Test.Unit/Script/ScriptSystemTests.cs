@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Reflection.Emit;
 using Sandbox.Engine;
 using Sandbox.Internal;
 
@@ -128,6 +129,60 @@ public class ScriptSystemTests
 		Assert.IsNull( script.LastError, script.LastError?.ToString() );
 		Assert.IsNotNull( attribute );
 		Assert.AreEqual( expected, attribute.GetType() );
+	}
+
+	/// <summary>
+	/// Breen refuses the game's lookalike layout attributes, so no explicit layout is ever emitted.
+	/// </summary>
+	[TestMethod]
+	public void ScriptUsingLookalikeLayoutAttributesDoesNotCompile()
+	{
+		UseOwnLibrary();
+		context.TypeLibrary.AddAssembly( DefineLookalikeAttributes(), true );
+
+		var script = context.Scripting.CreateScript( """
+			[System.Runtime.InteropServices.StructLayout( 2 )]
+			struct Overlap
+			{
+				[System.Runtime.InteropServices.FieldOffset( 0 )] public object Held;
+				[System.Runtime.InteropServices.FieldOffset( 0 )] public string Shadow;
+			}
+			return 0;
+			""" );
+
+		Assert.IsFalse( script.Compile() );
+		StringAssert.Contains( script.LastError?.Message, "changes runtime metadata" );
+
+		var control = context.Scripting.CreateScript( """
+			[ReservedNameProbe.Plain]
+			struct Fine
+			{
+				public int Value;
+			}
+			return 0;
+			""" );
+
+		Assert.IsTrue( control.Compile(), control.LastError?.Message );
+	}
+
+	static readonly string[] LookalikeAttributeNames = ["System.Runtime.InteropServices.StructLayoutAttribute", "System.Runtime.InteropServices.FieldOffsetAttribute"];
+
+	// Game code is registered whole, so these stand in for attributes a game assembly declares under the runtime's names
+	static Assembly DefineLookalikeAttributes()
+	{
+		var module = AssemblyBuilder.DefineDynamicAssembly( new AssemblyName( "ReservedNameProbe" ), AssemblyBuilderAccess.Run ).DefineDynamicModule( "ReservedNameProbe" );
+		foreach ( var name in LookalikeAttributeNames )
+		{
+			var type = module.DefineType( name, TypeAttributes.Public | TypeAttributes.Sealed, typeof( Attribute ) );
+			var constructor = type.DefineConstructor( MethodAttributes.Public, CallingConventions.Standard, [typeof( int )] );
+			var il = constructor.GetILGenerator();
+			il.Emit( OpCodes.Ldarg_0 );
+			il.Emit( OpCodes.Call, typeof( Attribute ).GetConstructor( BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes ) );
+			il.Emit( OpCodes.Ret );
+			type.CreateType();
+		}
+		module.DefineType( "ReservedNameProbe.Plain", TypeAttributes.Public | TypeAttributes.Sealed, typeof( Attribute ) ).CreateType();
+		return module.Assembly;
 	}
 
 	/// <summary>

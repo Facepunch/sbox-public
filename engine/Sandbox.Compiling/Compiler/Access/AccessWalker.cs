@@ -52,7 +52,7 @@ sealed class AccessWalker : CSharpSyntaxWalker
 		if ( node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax && _model.GetDeclaredSymbol( node ) is INamedTypeSymbol declared )
 		{
 			var declaredName = SymbolSignature.Type( declared );
-			if ( _rules.IsBlocked( declaredName ) )
+			if ( _rules.IsBlocked( declaredName ) || Rules.ReservedTypeNames.Contains( declaredName ) )
 				Report( node, declaredName );
 		}
 
