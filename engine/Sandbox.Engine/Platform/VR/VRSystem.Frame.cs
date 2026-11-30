@@ -136,11 +136,134 @@ internal static partial class VRSystem
 		}
 	}
 
+	// Each eye's swap chain, and the engine target it renders into before the copy; made on the render thread with the
+	// session's first frame drawn
+	static XrSwapchain[] swapchains;
+	static Texture[] eyeTargets;
+	static bool warnedInBlock;
+	static bool eyesFailed;
+
+	/// <summary>An eye's render target, the size and channel order of its swap chain's images. Null before the swap chains are made.</summary>
+	internal static Texture EyeTarget( VREye eye ) => eyeTargets?[eye == VREye.Right ? 1 : 0];
+
+	/// <summary>
+	/// On the render thread, in a frame <see cref="BeginFrame"/> began: make the swap chains and eye targets the first time.
+	/// False if they can't be made, and the frame ends with no layer.
+	/// </summary>
+	internal static bool PrepareEyes()
+	{
+		if ( eyeTargets is not null ) return true;
+		if ( Session is null || eyesFailed ) return false;
+
+		var device = ((BorealisVulkanRenderBackend)RenderBackend.Default).Device;
+		XrSwapchain leftChain = null, rightChain = null;
+		try
+		{
+#pragma warning disable CA2000 // Kept in swapchains, disposed with the session (DestroyFrameResources)
+			leftChain = new XrSwapchain( Runtime.Api, Session.Handle, device, Session.EyeSize, "OpenXR left eye" );
+			rightChain = new XrSwapchain( Runtime.Api, Session.Handle, device, Session.EyeSize, "OpenXR right eye" );
+#pragma warning restore CA2000
+			swapchains = [leftChain, rightChain];
+			leftChain = rightChain = null;
+		}
+		catch ( XrException e )
+		{
+			Log.Warning( $"Can't make the eyes' swap chains: {e.Message}" );
+			eyesFailed = true;
+			return false;
+		}
+		finally
+		{
+			// Only a pair that wasn't kept
+			leftChain?.Dispose();
+			rightChain?.Dispose();
+		}
+
+		var size = Session.EyeSize;
+		eyeTargets =
+		[
+			Texture.CreateRenderTarget().WithSize( size.x, size.y ).WithFormat( swapchains[0].EyeFormat ).Create( "VR left eye" ),
+			Texture.CreateRenderTarget().WithSize( size.x, size.y ).WithFormat( swapchains[1].EyeFormat ).Create( "VR right eye" ),
+		];
+
+		return true;
+	}
+
+	/// <summary>
+	/// On the render thread, once both <see cref="EyeTarget"/>s are drawn: copy them into the swap chains' images, submit
+	/// that, give the images back and fill the projection layer's <paramref name="views"/> with the poses the eyes drew
+	/// from. False when nothing could be submitted: the frame then ends with no layer.
+	/// </summary>
+	internal static unsafe bool SubmitEyes( in StereoFrame frame, XrCompositionLayerProjectionView* views )
+	{
+		if ( swapchains is null || eyeTargets is null ) return false;
+
+		// The copy has to reach the GPU before the images go back to the runtime: it can't be left in a block still recording
+		if ( Graphics.IsActive )
+		{
+			if ( !warnedInBlock ) Log.Warning( "A VR camera rendered inside a render block: its eyes can't be submitted" );
+			warnedInBlock = true;
+			return false;
+		}
+
+		var backend = (BorealisVulkanRenderBackend)RenderBackend.Default;
+		var device = backend.Device;
+
+		Borealis.Vulkan.TextureHandle left, right;
+		using ( device.LockGraphicsQueue() )
+		{
+			if ( !swapchains[0].Acquire( out left ) ) return false;
+			if ( !swapchains[1].Acquire( out right ) )
+			{
+				swapchains[0].Release();
+				return false;
+			}
+		}
+
+		try
+		{
+			using ( Graphics.Scope.CreateOn( backend ) )
+			{
+				backend.CopyToXrImage( eyeTargets[0], left );
+				backend.CopyToXrImage( eyeTargets[1], right );
+			}
+
+			device.Flush();
+		}
+		finally
+		{
+			using ( device.LockGraphicsQueue() )
+			{
+				swapchains[0].Release();
+				swapchains[1].Release();
+			}
+		}
+
+		views[0] = new XrCompositionLayerProjectionView { type = XrStructureType.CompositionLayerProjectionView, pose = frame.Views.Left.Pose, fov = frame.Views.Left.Fov, subImage = swapchains[0].SubImage };
+		views[1] = new XrCompositionLayerProjectionView { type = XrStructureType.CompositionLayerProjectionView, pose = frame.Views.Right.Pose, fov = frame.Views.Right.Fov, subImage = swapchains[1].SubImage };
+		return true;
+	}
+
 	/// <summary>The swap chains and eye targets the session's frames drew with, let go with the session.</summary>
 	static void DestroyFrameResources()
 	{
 		mainViews = default;
 		renderViews = default;
+		eyesFailed = false;
 		Interlocked.Exchange( ref lastDisplayTime, 0 );
+
+		if ( swapchains is not null )
+		{
+			// Nothing on the GPU may still read or write the images
+			((BorealisVulkanRenderBackend)RenderBackend.Default).Device.WaitIdle();
+			foreach ( var swapchain in swapchains ) swapchain.Dispose();
+			swapchains = null;
+		}
+
+		if ( eyeTargets is not null )
+		{
+			foreach ( var target in eyeTargets ) target.Dispose();
+			eyeTargets = null;
+		}
 	}
 }

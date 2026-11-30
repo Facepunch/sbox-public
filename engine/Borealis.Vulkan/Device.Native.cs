@@ -44,6 +44,15 @@ public sealed unsafe partial class Device
 		public void Dispose() => System.Threading.Monitor.Exit( handle );
 	}
 
+	/// <summary>
+	/// An image something else made on this device (an OpenXR runtime's swap chain image) as a texture, as a swap chain's
+	/// images are: the device makes its views, the owner keeps the image. Its layout is the caller's to track.
+	/// </summary>
+	public TextureHandle AddExternalImage( ulong image, in TextureInfo info ) => AddExternalTexture( image, info, ResolveFormat( info.Format ) );
+
+	/// <summary>Forget an image <see cref="AddExternalImage"/> added, once the GPU is done with it.</summary>
+	public void RemoveExternalImage( TextureHandle texture ) => RemoveExternalTexture( texture );
+
 	/// <summary>A texture's Vulkan image, default view and format, for <see cref="Native"/>'s users.</summary>
 	public NativeTexture NativeOf( TextureHandle texture )
 	{
