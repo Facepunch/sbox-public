@@ -368,7 +368,7 @@ public static partial class MenuUtility
 			CloseAllModals();
 			Api.Activity.GameRequested( new( "server" ) );
 			await Networking.TryConnectSteamId( lobbyId, 30, token );
-		} );
+		}, requirePartyLeader: false );
 	}
 
 	/// <summary>

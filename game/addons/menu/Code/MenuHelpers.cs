@@ -42,8 +42,7 @@ public static class MenuHelpers
 	public static void OpenAvatarEditor() => MenuProject.Platform.PlatformRoot.Instance?.OpenShelf( MenuProject.Platform.PlatformShelf.Avatar );
 
 	/// <summary>
-	/// Do we have authority to start or join games.
-	/// If we're in a party, only the party owner can start or join games.
+	/// Whether the player can start a game or join a server on behalf of the party.
 	/// </summary>
 	public static bool HasAuthority => PartyRoom.Current?.Owner.IsMe ?? true;
 

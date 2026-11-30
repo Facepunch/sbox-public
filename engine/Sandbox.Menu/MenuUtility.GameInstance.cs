@@ -88,14 +88,21 @@ public static partial class MenuUtility
 	static int _launchOwnerRevision;
 
 	/// <summary>
-	/// Run a menu launch once, through any setup and lobby search. Cancel it if the
-	/// player backs out or the party that authorized the launch changes.
+	/// A menu launch, join or load is already in progress.
 	/// </summary>
-	public static async Task RunGameLaunch( Func<CancellationToken, Task> launch )
+	public static bool IsGameLaunchInProgress => _gameLaunch is not null || IsJoining || LoadingScreen.IsVisible;
+
+	/// <summary>
+	/// Run a menu launch once, through any setup and lobby search. Cancel it if the
+	/// player backs out or their party changes.
+	/// </summary>
+	public static Task RunGameLaunch( Func<CancellationToken, Task> launch ) => RunGameLaunch( launch, requirePartyLeader: true );
+
+	static async Task RunGameLaunch( Func<CancellationToken, Task> launch, bool requirePartyLeader )
 	{
 		ThreadSafe.AssertIsMainThread();
-		if ( _gameLaunch is not null || IsJoining || LoadingScreen.IsVisible ) return;
-		if ( PartyRoom.Current?.Owner.IsMe == false ) return;
+		if ( IsGameLaunchInProgress ) return;
+		if ( requirePartyLeader && PartyRoom.Current?.Owner.IsMe == false ) return;
 
 		using var cancellation = new CancellationTokenSource();
 		_gameLaunch = cancellation;

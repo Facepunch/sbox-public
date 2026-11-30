@@ -188,6 +188,7 @@
     "menu.games.last_updated": "Last Updated",
     "menu.games.latest_news": "Latest news",
     "menu.games.latest_update": "Latest update",
+    "menu.games.launch_in_progress": "A game is already starting or joining.",
     "menu.games.launch_map": "Launch Map",
     "menu.games.like": "Like",
     "menu.games.liked": "Liked",

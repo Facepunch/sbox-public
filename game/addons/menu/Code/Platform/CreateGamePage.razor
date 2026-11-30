@@ -212,7 +212,8 @@
     /// <summary>
     /// Handed back rather than started, nobody's held back from it
     /// </summary>
-    string WhyNot => Pages?.OnSetUp is not null ? null : PlatformMenu.WhyCantStart( Setup?.Package );
+    string WhyNot => Pages?.OnSetUp is not null ? null
+        : PlatformMenu.WhyCantStart( Setup?.Package ) ?? (MenuUtility.IsGameLaunchInProgress ? "#menu.games.launch_in_progress" : null);
 
     bool CanStart => Setup is not null && !busy && WhyNot is null;
 
@@ -308,7 +309,6 @@
         }
         catch ( Exception e )
         {
-            LoadingScreen.IsVisible = false;
             if ( IsValid ) Error = e.Message;
         }
         finally
