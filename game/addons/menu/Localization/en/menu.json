@@ -737,6 +737,8 @@
     "menu.party.invite_a_friend": "Invite a friend",
     "menu.party.invited_you_to_their_party": "invited you to their party",
     "menu.party.join_party": "Join party",
+    "menu.party.invite_open_menu": "Open the s&box menu to respond",
+    "menu.party.invite_open_menu_shortcut": "Press {key} to open the s&box menu",
     "menu.party.join_their_party": "Join their party",
     "menu.party.join_this_party": "Join this party",
     "menu.party.joining_leaves_your_party": "Joining leaves your party",

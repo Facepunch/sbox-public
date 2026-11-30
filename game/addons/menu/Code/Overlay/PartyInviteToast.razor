@@ -62,6 +62,11 @@
             {
                 <label class="note">#menu.party.joining_leaves_your_party</label>
             }
+
+            @if ( ShowMenuHint )
+            {
+                <label class="menu-hint">@MenuHint</label>
+            }
         </div>
 
         <div class="actions">
@@ -112,6 +117,14 @@
     /// "invited you to their party", or to someone else's when they're not the one leading it.
     /// </summary>
     string LineText => Party is { } party && party.Owner != From.Id ? $"invited you to {party.Title}" : "#menu.party.invited_you_to_their_party";
+
+    bool ShowMenuHint => Game.InGame && !LoadingScreen.IsVisible
+        && ModalSystem.Instance?.HasModalsOpen() == false
+        && MenuSystem.Instance?.ForceCursorVisible != true;
+
+    string MenuHint => MenuCommands.GetPauseMenuShortcut() is { } key
+        ? Language.GetPhrase( "menu.party.invite_open_menu_shortcut", new() { ["key"] = key } )
+        : "#menu.party.invite_open_menu";
 
     /// <summary>
     /// Pop one up - lower middle of the screen, where questions go. Queued behind anything already
@@ -400,5 +413,10 @@
     /// </summary>
     static int Queued => Area?.QueuedCount ?? 0;
 
-    protected override int BuildHash() => HashCode.Combine( From.Id, PartyView.Exists, Party?.Size, Queued, _leaving, _released, Continuing, _accepted );
+    protected override int BuildHash()
+    {
+        var showMenuHint = ShowMenuHint;
+        var menuHintHash = HashCode.Combine( showMenuHint, showMenuHint ? MenuCommands.GetPauseMenuShortcut() : null );
+        return HashCode.Combine( From.Id, PartyView.Exists, Party?.Size, Queued, _leaving, _released, Continuing, HashCode.Combine( _accepted, menuHintHash ) );
+    }
 }
