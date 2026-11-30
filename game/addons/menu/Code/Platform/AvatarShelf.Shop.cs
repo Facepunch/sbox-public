@@ -7,12 +7,13 @@ namespace MenuProject.Platform;
 /// </summary>
 partial class AvatarShelf
 {
-	record Section( string Title, string Icon, List<Clothing> Items, bool Shop, bool Wide );
+	record Section( string Title, string Icon, List<Clothing> Items, bool Shop, bool Wide, bool Market );
 
 	/// <summary>
 	/// What the panel lists. On the Shop tab, what's only here for a while (the soonest to go first), then the rest of
 	/// it - searched, what's in the shop by that name, then what's yours that isn't. On Inventory, what you've bought.
-	/// A slot picked, what's in the shop for it, then all yours for it.
+	/// A slot picked, what's in the shop for it, then all yours for it. Searched or a slot picked, what's gone from the
+	/// shop but is on the Steam Community Market after those.
 	/// </summary>
 	List<Section> Sections
 	{
@@ -20,10 +21,10 @@ partial class AvatarShelf
 		{
 			var sections = new List<Section>();
 
-			void Add( string title, string icon, IEnumerable<Clothing> items, bool shop, bool wide = false )
+			void Add( string title, string icon, IEnumerable<Clothing> items, bool shop, bool wide = false, bool market = false )
 			{
 				var list = items.ToList();
-				if ( list.Count > 0 ) sections.Add( new( title, icon, list, shop, wide ) );
+				if ( list.Count > 0 ) sections.Add( new( title, icon, list, shop, wide, market ) );
 			}
 
 			// The Workshop's its own grid (WorkshopItems)
@@ -37,6 +38,7 @@ partial class AvatarShelf
 			{
 				Add( "In the shop", "storefront", AvatarCatalog.All.Where( x => AvatarCatalog.InShop( x ) && Matches( x ) ).OrderBy( AvatarCatalog.IsOwned ).ThenBy( x => x.Title ), true );
 				Add( "Yours", "checkroom", AvatarCatalog.All.Where( x => AvatarCatalog.IsOwned( x ) && !AvatarCatalog.InShop( x ) && Matches( x ) ).OrderBy( x => x.Title ), false );
+				Add( "For sale by other users", "sell", AvatarCatalog.Market.Where( Matches ).OrderBy( x => x.Title ), false, market: true );
 			}
 			else if ( Category is null )
 			{
@@ -49,21 +51,33 @@ partial class AvatarShelf
 			{
 				Add( "In the shop", "storefront", Shown.Where( x => !AvatarCatalog.IsOwned( x ) && Matches( x ) ), true );
 				Add( "Yours", "checkroom", Shown.Where( x => AvatarCatalog.IsOwned( x ) && Matches( x ) ), false );
+				Add( "For sale by other users", "sell", InSlot( AvatarCatalog.Market ).Where( Matches ), false, market: true );
 			}
 
 			return sections;
 		}
 	}
 
-	IEnumerable<Clothing> Shown
-	{
-		get
-		{
-			AvatarClothingCategory.SubCategory[] kinds = Kind is not null ? [Kind] : Category?.SubCategories ?? [];
-			var categories = kinds.SelectMany( x => x.Categories ?? [] ).ToHashSet();
+	IEnumerable<Clothing> Shown => InSlot( AvatarCatalog.All );
 
-			return AvatarCatalog.All.Where( x => categories.Contains( x.Category ) ).OrderBy( x => x.Title );
-		}
+	/// <summary>
+	/// Those of <paramref name="items"/> for the slot picked (and its kind, if one is)
+	/// </summary>
+	IEnumerable<Clothing> InSlot( IEnumerable<Clothing> items )
+	{
+		AvatarClothingCategory.SubCategory[] kinds = Kind is not null ? [Kind] : Category?.SubCategories ?? [];
+		var categories = kinds.SelectMany( x => x.Categories ?? [] ).ToHashSet();
+
+		return items.Where( x => categories.Contains( x.Category ) ).OrderBy( x => x.Title );
+	}
+
+	/// <summary>
+	/// Its listing on the Steam Community Market, in the Steam overlay
+	/// </summary>
+	static void OpenOnMarket( Clothing item )
+	{
+		if ( !MenuUtility.Inventory.OpenMarketPage( AvatarCatalog.Definition( item ) ) )
+			Log.Warning( $"{item.Title} isn't on the Steam Community Market" );
 	}
 
 	/// <summary>

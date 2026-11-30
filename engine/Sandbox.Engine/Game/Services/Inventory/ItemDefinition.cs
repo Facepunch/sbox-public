@@ -24,6 +24,23 @@ public static partial class Inventory
 		public DateTime? SellEnd { get { LoadProperties(); return field; } private set; }
 
 		/// <summary>
+		/// Can it be bought and sold on the Steam Community Market
+		/// </summary>
+		public bool Marketable { get { LoadProperties(); return field; } private set; }
+
+		/// <summary>
+		/// What the Steam Community Market lists it as - its name unless it's been given another
+		/// </summary>
+		public string MarketHashName { get { LoadProperties(); return field; } private set; }
+
+		/// <summary>
+		/// Its listing on the Steam Community Market, or null if it isn't marketable
+		/// </summary>
+		public string MarketUrl => Marketable && !string.IsNullOrEmpty( MarketHashName )
+			? $"https://steamcommunity.com/market/listings/{Application.AppId}/{Uri.EscapeDataString( MarketHashName )}"
+			: null;
+
+		/// <summary>
 		/// If we're for sale, this is our price
 		/// </summary>
 		public CurrencyValue Price => _prices.GetPrice( DefinitionId, basePrice: false );
@@ -68,6 +85,8 @@ public static partial class Inventory
 			StoreHidden = props.GetValueOrDefault( "store_hidden" ).ToBool();
 			Asset = props.GetValueOrDefault( "asset" );
 			Rarity = props.GetValueOrDefault( "rarity" );
+			Marketable = props.GetValueOrDefault( "marketable" ).ToBool();
+			MarketHashName = props.GetValueOrDefault( "market_hash_name" ) is { Length: > 0 } hashName ? hashName : props.GetValueOrDefault( "name" );
 
 			if ( props.GetValueOrDefault( "sell_start" ) is string sellStartStr && int.TryParse( sellStartStr, out var sellStartInt ) )
 			{

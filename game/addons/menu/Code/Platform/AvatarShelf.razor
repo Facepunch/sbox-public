@@ -276,7 +276,14 @@
                             <div class="grid @(section.Wide ? "wide" : "")">
                                 @foreach ( var item in section.Items )
                                 {
-                                    @if ( section.Shop )
+                                    @if ( section.Market )
+                                    {
+                                        <div class="item market @(Replacing.Contains( item ) ? "replaced" : "")" tooltip="@item.Title - find it on the Steam Market"
+                                             onclick=@( () => OpenOnMarket( item ) ) onmouseover=@( () => Hover( item ) ) onmouseout=@( () => Unhover( item ) )>
+                                            <div class="icon" style="background-image: url( @AvatarCatalog.IconOf( item ) );"></div>
+                                        </div>
+                                    }
+                                    else if ( section.Shop )
                                     {
                                         var definition = AvatarCatalog.Definition( item );
                                         var owned = AvatarCatalog.OwnedCount( item );

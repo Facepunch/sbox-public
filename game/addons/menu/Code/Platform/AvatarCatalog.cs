@@ -17,14 +17,21 @@ public static class AvatarCatalog
 	/// </summary>
 	static int madeWith = -1;
 
-	public static IEnumerable<Clothing> All
+	public static IEnumerable<Clothing> All => Made.Where( x => IsOwned( x ) || IsForSale( x ) );
+
+	/// <summary>
+	/// What's gone from the shop and isn't yours, but is bought and sold on the Steam Community Market
+	/// </summary>
+	public static IEnumerable<Clothing> Market => Made.Where( OnMarket );
+
+	static List<Clothing> Made
 	{
 		get
 		{
 			if ( all is null || madeWith != Inventory.Definitions.Count )
 				Make();
 
-			return all.Where( x => IsOwned( x ) || IsForSale( x ) );
+			return all;
 		}
 	}
 
@@ -48,7 +55,8 @@ public static class AvatarCatalog
 			if ( all.Any( x => x.SteamItemDefinitionId == item.Id ) )
 				continue;
 
-			if ( item.StoreHidden && !Inventory.HasItem( item.Id ) )
+			// Hidden from the shop, but kept if it can be found on the market
+			if ( item.StoreHidden && !Inventory.HasItem( item.Id ) && !item.Marketable )
 				continue;
 
 			var clothing = new Clothing
@@ -76,6 +84,12 @@ public static class AvatarCatalog
 		var now = DateTime.UtcNow;
 		return (item.SellStart is null || item.SellStart <= now) && (item.SellEnd is null || item.SellEnd > now);
 	}
+
+	/// <summary>
+	/// Not yours and not for sale, but on the Steam Community Market
+	/// </summary>
+	public static bool OnMarket( Clothing clothing ) =>
+		!IsOwned( clothing ) && !IsForSale( clothing ) && Definition( clothing )?.Marketable == true;
 
 	/// <summary>
 	/// In the shop - yours already or not: more can be bought
