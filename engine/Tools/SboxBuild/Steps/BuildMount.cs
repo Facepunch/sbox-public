@@ -4,7 +4,7 @@ using static Facepunch.Constants;
 namespace Facepunch.Steps;
 
 /// <summary>
-/// Precompiles a mount addon .sbproj so the client can load it straight from a DLL.
+/// Precompiles a mount project .sbproj so the client can load it straight from a DLL.
 /// Each output folder holds the compiled assembly, the project's <c>Mounts</c> folder, and its <c>Assets</c> folder with compiled assets.
 /// </summary>
 internal class BuildMount

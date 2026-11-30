@@ -84,6 +84,12 @@ partial class PublishWizard : BaseWizard
 	/// </summary>
 	public static void Open( Project project, ResourcePublishContext publishContext = default )
 	{
+		if ( !ProjectPublisher.CanPublish( project ) )
+		{
+			EditorUtility.DisplayDialog( "Can't Publish", "Mount projects ship with the game and can't be published." );
+			return;
+		}
+
 		if ( ProjectPublisher.PublishesOnlyToWorkshop( project ) )
 		{
 			WorkshopPublisher.Open( project );

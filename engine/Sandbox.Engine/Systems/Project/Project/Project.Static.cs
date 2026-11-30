@@ -71,7 +71,7 @@ public partial class Project
 	}
 
 	/// <summary>
-	/// Game and addon compilers reference every library, and those references are only added when the
+	/// Game, addon and mount compilers reference every library, and those references are only added when the
 	/// compiler is created. Call this after a library is added while projects are open so their compilers
 	/// are remade with it. Projects whose library references haven't changed are left alone.
 	/// </summary>
@@ -79,7 +79,7 @@ public partial class Project
 	{
 		foreach ( var project in All )
 		{
-			if ( project.Config.Type is "game" or "addon" )
+			if ( project.Config.Type is "game" or "addon" or "mount" )
 				project.UpdateCompiler();
 		}
 	}

@@ -225,7 +225,7 @@ public partial class Project
 		{
 			// update editor compiler if we're running in the editor
 
-			if ( Config.Type is "game" or "menu" or "library" or "addon" )
+			if ( Config.Type is "game" or "menu" or "library" or "addon" or "mount" )
 			{
 				UpdateEditorCompiler();
 			}
@@ -328,7 +328,7 @@ public partial class Project
 
 	IEnumerable<Package> PackageReferences()
 	{
-		if ( Config.Type is "game" or "addon" )
+		if ( Config.Type is "game" or "addon" or "mount" )
 		{
 			foreach ( var library in Project.Libraries.Where( x => x.HasCodePath() ) )
 			{
@@ -342,7 +342,7 @@ public partial class Project
 	/// </summary>
 	IEnumerable<Package> EditorPackageReferences()
 	{
-		if ( Config.Type is "game" or "addon" )
+		if ( Config.Type is "game" or "addon" or "mount" )
 		{
 			foreach ( var library in Project.Libraries.Where( x => x.HasEditorPath() ) )
 			{

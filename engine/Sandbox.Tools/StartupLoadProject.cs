@@ -170,7 +170,7 @@ static class StartupLoadProject
 		//
 		// Load the dlls etc from our parent package
 		//
-		if ( project.Config.Type == "addon" && !string.IsNullOrWhiteSpace( parentPackage ) )
+		if ( project.Config.Type is ("addon" or "mount") && !string.IsNullOrWhiteSpace( parentPackage ) )
 		{
 			Step( $"Loading parent package ({parentPackage})" );
 			using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: ParentPackage" ) )
@@ -226,7 +226,7 @@ static class StartupLoadProject
 			await EditorUtility.Projects.WaitForCompiles();
 		}
 
-		if ( project.Config.Type == "addon" && !string.IsNullOrWhiteSpace( parentPackage ) )
+		if ( project.Config.Type is ("addon" or "mount") && !string.IsNullOrWhiteSpace( parentPackage ) )
 		{
 			Step( "Loading addon" );
 			using var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Load Addon" );

@@ -23,6 +23,7 @@ internal class LoadedAssembly
 	public bool IsAddon => typeName == "addon";
 	public bool IsLibrary => typeName == "library";
 	public bool IsTool => typeName == "tool";
+	public bool IsMount => typeName == "mount";
 
 	/// <summary>
 	/// If not null, this is an assembly that was created by Fast Hotload
@@ -34,7 +35,7 @@ internal class LoadedAssembly
 		get
 		{
 			if ( IsTool ) return true;
-			if ( Name.EndsWith( ".editor" ) && (IsGame || IsLibrary || IsAddon) ) return true;
+			if ( Name.EndsWith( ".editor" ) && (IsGame || IsLibrary || IsAddon || IsMount) ) return true;
 
 			return false;
 		}

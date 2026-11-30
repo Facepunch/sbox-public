@@ -11,7 +11,7 @@ public static partial class Directory
 
 	/// <summary>
 	/// Mount assemblies whose exposed types are available without a game package dependency.
-	/// <see cref="Game.InitTypeLibrary"/> adds them back on rebuild, including addon mounts loaded by the editor.
+	/// <see cref="Game.InitTypeLibrary"/> adds them back on rebuild, including mount projects loaded by the editor.
 	/// </summary>
 	static readonly List<Assembly> _typeAssemblies = new();
 	static readonly HashSet<Assembly> _standaloneAssemblies = new();
@@ -60,9 +60,9 @@ public static partial class Directory
 					continue;
 
 				var project = Project.AddFromFile( projPath );
-				if ( project.Config.Type != "addon" )
+				if ( project.Config.Type != "mount" )
 				{
-					Log.Info( $"Mount {project.Config.Title} is not an addon, skipping." );
+					Log.Info( $"Mount {project.Config.Title} is not a mount project, skipping." );
 					Project.Remove( project );
 					continue;
 				}
@@ -77,7 +77,7 @@ public static partial class Directory
 			}
 			catch ( System.Exception e )
 			{
-				Log.Warning( e, $"Exception when loading mount addon: {projPath}" );
+				Log.Warning( e, $"Exception when loading mount project: {projPath}" );
 			}
 		}
 
@@ -99,7 +99,7 @@ public static partial class Directory
 			}
 			catch ( System.Exception e )
 			{
-				Log.Warning( e, $"Exception when loading mount addon: {project.ConfigFilePath}" );
+				Log.Warning( e, $"Exception when loading mount project: {project.ConfigFilePath}" );
 			}
 		}
 	}
@@ -562,8 +562,8 @@ public static partial class Directory
 
 	internal static void AddAssembly( Assembly assembly, BaseFileSystem projectFileSystem = null, bool exposeMountTypes = false )
 	{
-		// The editor loads global mount addons through its package enroller, but a game with no dependency
-		// on that addon never enrolls it. Its mounted prefabs still need the mount's exposed components.
+		// The editor loads mount projects through its package enroller, but a game with no dependency
+		// on that mount never enrolls it. Its mounted prefabs still need the mount's exposed components.
 		if ( exposeMountTypes && assembly.GetTypes().Any( x => !x.IsAbstract && typeof( BaseGameMount ).IsAssignableFrom( x ) ) )
 			AddTypeAssembly( assembly, registerConsoleMembers: false );
 

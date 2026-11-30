@@ -45,7 +45,7 @@ internal sealed class LocalPackage : Package
 
 	internal override IEnumerable<string> EnumerateInstallDependencies()
 	{
-		if ( Project.Config.Type is "game" or "addon" )
+		if ( Project.Config.Type is "game" or "addon" or "mount" )
 		{
 			foreach ( var library in Project.Libraries.Where( x => x.HasCodePath() || x.HasEditorPath() ) )
 			{

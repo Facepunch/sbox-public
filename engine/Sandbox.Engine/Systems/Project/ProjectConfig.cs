@@ -34,7 +34,8 @@ public class ProjectConfig
 	public string Title { get; set; }
 
 	/// <summary>
-	/// The project type can be game, map, menu, tool, library, addon or content.
+	/// The project type can be game, map, menu, tool, library, addon, mount or content. Addons are content only; mounts
+	/// are local code that registers game mounts.
 	/// Menus load automatically on clients and in editor contexts; tools load only in editor contexts.
 	/// </summary>
 	[Display( GroupName = "Setup", Order = -90, Name = "Addon Type", Description = "Don't change this for christ's sake" )]
