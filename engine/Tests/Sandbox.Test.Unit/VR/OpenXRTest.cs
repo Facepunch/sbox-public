@@ -1,0 +1,177 @@
+using Sandbox.VR;
+using Sandbox.VR.OpenXR;
+using System;
+using System.Linq;
+
+namespace VRTests;
+
+[TestClass]
+public class OpenXRTest
+{
+	const string Actions = """
+		{ "action_sets": [ { "name": "default", "localized_name": "Default", "controllers": [ "touch.json", "knuckles.json", "missing.json" ] } ] }
+		""";
+
+	const string Touch = """
+		{
+		  "profile": "/interaction_profiles/oculus/touch_controller",
+		  "actions": [
+		    { "name": "trigger", "localized_name": "Trigger", "type": "float", "path": "/input/trigger/value" },
+		    { "name": "button_a", "localized_name": "Button A", "type": "boolean", "paths": { "/user/hand/right": "/input/a/click", "/user/hand/left": "/input/x/click" } },
+		    { "name": "vibration", "type": "vibration", "path": "/output/haptic" }
+		  ]
+		}
+		""";
+
+	// valve_knuckles.json gives one "paths" as a string
+	const string Knuckles = """
+		{
+		  "profile": "/interaction_profiles/valve/index_controller",
+		  "actions": [
+		    { "name": "trigger", "type": "float", "path": "/input/trigger/value" },
+		    { "name": "button_b", "type": "boolean", "paths": "/input/b/click" },
+		    { "name": "aim_pose", "type": "pose", "path": "/input/aim/pose" }
+		  ]
+		}
+		""";
+
+	static XrActionManifest Parse( out int warnings )
+	{
+		var count = 0;
+		var manifest = XrActionManifest.Parse( Actions, file => file switch
+		{
+			"touch.json" => Touch,
+			"knuckles.json" => Knuckles,
+			_ => null
+		}, _ => count++ );
+
+		warnings = count;
+		return manifest;
+	}
+
+	[TestMethod]
+	public void ManifestActionsAreMergedAcrossProfiles()
+	{
+		var manifest = Parse( out var warnings );
+
+		Assert.AreEqual( "default", manifest.SetName );
+		Assert.AreEqual( 1, warnings, "only the missing controller file warns" );
+		CollectionAssert.AreEqual( new[] { "trigger", "button_a", "vibration", "button_b", "aim_pose" }, manifest.Actions.Select( a => a.Name ).ToArray() );
+		Assert.AreEqual( XrActionType.VibrationOutput, manifest.Actions.First( a => a.Name == "vibration" ).Type );
+		Assert.AreEqual( 2, manifest.Profiles.Count );
+	}
+
+	[TestMethod]
+	public void PathBindsBothHandsAndPathsBindEachHand()
+	{
+		var touch = Parse( out _ ).Profiles[0];
+
+		CollectionAssert.Contains( touch.Bindings, new XrActionManifest.Binding( "trigger", "/user/hand/left/input/trigger/value" ) );
+		CollectionAssert.Contains( touch.Bindings, new XrActionManifest.Binding( "trigger", "/user/hand/right/input/trigger/value" ) );
+		CollectionAssert.Contains( touch.Bindings, new XrActionManifest.Binding( "button_a", "/user/hand/right/input/a/click" ) );
+		CollectionAssert.Contains( touch.Bindings, new XrActionManifest.Binding( "button_a", "/user/hand/left/input/x/click" ) );
+		Assert.AreEqual( 6, touch.Bindings.Count );
+	}
+
+	[TestMethod]
+	public void PathsAsAStringIsReadAsPath()
+	{
+		var knuckles = Parse( out _ ).Profiles[1];
+
+		CollectionAssert.Contains( knuckles.Bindings, new XrActionManifest.Binding( "button_b", "/user/hand/left/input/b/click" ) );
+		CollectionAssert.Contains( knuckles.Bindings, new XrActionManifest.Binding( "button_b", "/user/hand/right/input/b/click" ) );
+	}
+
+	[TestMethod]
+	public void ShippedManifestParses()
+	{
+		var folder = System.IO.Path.Combine( FindGameFolder(), "core", "cfg", "fpxr" );
+		var warnings = new System.Collections.Generic.List<string>();
+		var manifest = XrActionManifest.Parse( System.IO.File.ReadAllText( System.IO.Path.Combine( folder, "actions.json" ) ),
+			file => System.IO.File.ReadAllText( System.IO.Path.Combine( folder, file ) ), warnings.Add );
+
+		Assert.AreEqual( 0, warnings.Count, string.Join( "\n", warnings ) );
+		foreach ( var name in new[] { "grip", "trigger", "joystick", "button_a", "button_b", "joystick_button", "hand_pose", "aim_pose", "vibration" } )
+			Assert.IsTrue( manifest.Actions.Any( a => a.Name == name ), name );
+	}
+
+	static string FindGameFolder()
+	{
+		var dir = new System.IO.DirectoryInfo( AppContext.BaseDirectory );
+		while ( dir is not null && !System.IO.Directory.Exists( System.IO.Path.Combine( dir.FullName, "game", "core", "cfg" ) ) ) dir = dir.Parent;
+		Assert.IsNotNull( dir, "repository root" );
+		return System.IO.Path.Combine( dir.FullName, "game" );
+	}
+
+	[TestMethod]
+	public void SymmetricProjectionMatchesTangents()
+	{
+		var fov = new XrFovf { angleLeft = -MathF.PI / 4, angleRight = MathF.PI / 4, angleUp = MathF.PI / 4, angleDown = -MathF.PI / 4 };
+		var m = VRSystem.GetProjectionMatrix( fov, 1, 1000 )._numerics;
+
+		Assert.AreEqual( 1f, m.M11, 1e-5f );
+		Assert.AreEqual( 1f, m.M22, 1e-5f );
+		Assert.AreEqual( 0f, m.M13, 1e-5f, "no off-axis shift" );
+		Assert.AreEqual( 90f, VRSystem.HorizontalFieldOfView( fov ), 1e-3f );
+	}
+
+	[TestMethod]
+	public void AsymmetricProjectionShiftsTheCentre()
+	{
+		// An eye seeing further outwards than inwards, as a headset's do
+		var fov = new XrFovf { angleLeft = -0.9f, angleRight = 0.7f, angleUp = 0.8f, angleDown = -0.8f };
+		var m = VRSystem.GetProjectionMatrix( fov, 1, 1000 )._numerics;
+
+		var tanL = MathF.Tan( -0.9f );
+		var tanR = MathF.Tan( 0.7f );
+		Assert.AreEqual( (tanR + tanL) / (tanR - tanL), m.M13, 1e-5f );
+		Assert.IsTrue( m.M13 < 0 );
+	}
+
+	[TestMethod]
+	public void EyesAreOneIpdApart()
+	{
+		// OpenXR tracking space: y up, -z forward, metres. Eyes 64mm apart, 1.7m up
+		var left = new XrPosef { orientation = new XrQuaternionf { w = 1 }, position = new XrVector3f { x = -0.032f, y = 1.7f } };
+		var right = new XrPosef { orientation = new XrQuaternionf { w = 1 }, position = new XrVector3f { x = 0.032f, y = 1.7f } };
+
+		var leftEye = VRSystem.ToTrackedPose( left ).GetTransform();
+		var rightEye = VRSystem.ToTrackedPose( right ).GetTransform();
+		var head = VRSystem.HeadFromEyes( leftEye, rightEye );
+
+		var camera = new Transform( new Vector3( 100, 200, 64 ), Rotation.FromYaw( 90 ) );
+		var l = VRSystem.EyeTransform( camera, head, leftEye, 1.0f );
+		var r = VRSystem.EyeTransform( camera, head, rightEye, 1.0f );
+
+		var ipd = 0.064f.MeterToInch();
+		Assert.AreEqual( ipd, l.Position.Distance( r.Position ), 1e-3f );
+		Assert.AreEqual( camera.Position.x, ((l.Position + r.Position) / 2).x, 1e-3f );
+
+		// Facing +y (yaw 90), the left eye is towards -x
+		Assert.IsTrue( l.Position.x < r.Position.x );
+
+		// Half the world scale doubles the eyes' separation
+		var big = VRSystem.EyeTransform( camera, head, leftEye, 0.5f ).Position.Distance( VRSystem.EyeTransform( camera, head, rightEye, 0.5f ).Position );
+		Assert.AreEqual( ipd * 2, big, 1e-3f );
+	}
+
+	[TestMethod]
+	public void SymmetricEyeProjectionIsBorealisPerspective()
+	{
+		// Borealis's own perspective for the same field of view, near and far, on a square viewport
+		var view = new Borealis.RenderView { FieldOfView = 90, ZNear = 4, ZFar = 5000, Viewport = new Rect( 0, 0, 1000, 1000 ) };
+		view.Update();
+
+		var fov = new XrFovf { angleLeft = -MathF.PI / 4, angleRight = MathF.PI / 4, angleUp = MathF.PI / 4, angleDown = -MathF.PI / 4 };
+		var eye = Borealis.RenderView.FromEngineProjection( VRSystem.GetProjectionMatrix( fov, 4, 5000 ) )._numerics;
+		var expected = view.ViewToProjection._numerics;
+
+		Assert.AreEqual( expected.M11, eye.M11, 1e-4f );
+		Assert.AreEqual( expected.M22, eye.M22, 1e-4f );
+		Assert.AreEqual( expected.M33, eye.M33, 1e-6f, "depth scale" );
+		Assert.AreEqual( expected.M34, eye.M34, 1e-6f, "w from view depth" );
+		Assert.AreEqual( expected.M43, eye.M43, 1e-3f, "depth offset" );
+		Assert.AreEqual( 0f, eye.M31, 1e-6f );
+		Assert.AreEqual( 0f, eye.M32, 1e-6f );
+	}
+}

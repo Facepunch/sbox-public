@@ -70,6 +70,36 @@
 		</Reference>
 	</ItemGroup>
 
+	<!-- The Khronos OpenXR loader VR loads at run time. Borealis's native binaries no longer ship it, so this takes the
+	     1.1.43 that master's did from the artifact store, by its hash, for the platform building. Offline it warns: VR is
+	     just off. There's none for Linux on arm64 -->
+	<PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+		<OpenXRLoaderHash>f75ccaf72a206c2f2511185bfa322de54e15b5330e297b9703f2c7303e254d59</OpenXRLoaderHash>
+		<OpenXRLoaderPath>../../game/bin/win64/openxr_loader.dll</OpenXRLoaderPath>
+	</PropertyGroup>
+	<PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Linux')) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64'">
+		<OpenXRLoaderHash>1e09218def8fa22d658a1df6b7f1afeeec80f4cdf2312f7d9de5f4070195a2ee</OpenXRLoaderHash>
+		<OpenXRLoaderPath>../../game/bin/linuxsteamrt64/libopenxr_loader.so</OpenXRLoaderPath>
+	</PropertyGroup>
+	<PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+		<OpenXRLoaderHash>0110e71920c587d72ff74a6e9ac7bc436a0b8e75cf9c1277af074313562d10d4</OpenXRLoaderHash>
+		<OpenXRLoaderPath>../../game/bin/osxarm64/libopenxr_loader.dylib</OpenXRLoaderPath>
+	</PropertyGroup>
+
+	<Target Name="FetchOpenXRLoader" AfterTargets="Build" Condition="'$(OpenXRLoaderHash)' != ''">
+		<GetFileHash Files="$(OpenXRLoaderPath)" Algorithm="SHA256" Condition="Exists('$(OpenXRLoaderPath)')">
+			<Output TaskParameter="Hash" PropertyName="OpenXRLoaderCurrentHash" />
+		</GetFileHash>
+		<PropertyGroup>
+			<OpenXRLoaderDownload>$(IntermediateOutputPath)openxr/$([System.IO.Path]::GetFileName('$(OpenXRLoaderPath)'))</OpenXRLoaderDownload>
+			<OpenXRLoaderNeeded Condition="'$(OpenXRLoaderCurrentHash)' != '$(OpenXRLoaderHash)'">true</OpenXRLoaderNeeded>
+		</PropertyGroup>
+		<Delete Files="$(OpenXRLoaderDownload)" Condition="'$(OpenXRLoaderNeeded)' == 'true'" />
+		<DownloadFile SourceUrl="https://artifacts.sbox.game/artifacts/$(OpenXRLoaderHash)" DestinationFolder="$([System.IO.Path]::GetDirectoryName('$(OpenXRLoaderDownload)'))" DestinationFileName="$([System.IO.Path]::GetFileName('$(OpenXRLoaderPath)'))" Retries="2" Condition="'$(OpenXRLoaderNeeded)' == 'true'" ContinueOnError="WarnAndContinue" />
+		<VerifyFileHash File="$(OpenXRLoaderDownload)" Hash="$(OpenXRLoaderHash)" Algorithm="SHA256" Condition="'$(OpenXRLoaderNeeded)' == 'true' And Exists('$(OpenXRLoaderDownload)')" />
+		<Copy SourceFiles="$(OpenXRLoaderDownload)" DestinationFolder="$([System.IO.Path]::GetDirectoryName('$(OpenXRLoaderPath)'))" Condition="'$(OpenXRLoaderNeeded)' == 'true' And Exists('$(OpenXRLoaderDownload)')" />
+	</Target>
+
 	<Target Name="_ResolveCopyLocalNuGetPkgXmls" AfterTargets="ResolveReferences">
 		<ItemGroup>
 			<!-- Copy XML / PDB files from all Facepunch.* PackageReferences to output dir -->
