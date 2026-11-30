@@ -17,6 +17,12 @@ FEATURES
 
 COMMON
 {
+	// A world panel is blended over the scene and writes no depth, so the screen-space ambient occlusion and contact shadows
+	// built from the opaque depth would show whatever is behind it on top of it.
+	#if ( D_WORLDPANEL )
+		#define S_TRANSLUCENT 1
+	#endif
+
 	#include "system.fxc"
 	#include "common.fxc"
 	#include "vr_common.fxc"
