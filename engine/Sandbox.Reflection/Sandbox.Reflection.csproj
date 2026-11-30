@@ -21,7 +21,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-		<PackageReference Include="Facepunch.ActionGraphs" Version="1.9.27" />
+		<PackageReference Include="Facepunch.ActionGraphs" Version="1.9.28" />
   </ItemGroup>
 
   <ItemGroup>
