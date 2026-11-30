@@ -1,9 +1,9 @@
 ﻿using Sandbox;
 using Sandbox.DataModel;
-using Sandbox.Diagnostics;
 using Sandbox.Modals;
 using MenuProject.Platform;
 using MenuProject.MenuUI.Front;
+using System.Threading;
 using MenuPanel = MenuProject.UI.MenuPanel;
 
 public static class MenuHelpers
@@ -61,21 +61,24 @@ public static class MenuHelpers
 	/// <paramref name="openSetup"/>, where that's somewhere else (the platform menu's own page).
 	/// </para>
 	/// </summary>
-	public static async void PlayGame( Package package, string map = null, string via = null, Panel source = null, bool fitChecked = false, Action<Package> openSetup = null )
+	public static void PlayGame( Package package, string map = null, string via = null, Panel source = null, bool fitChecked = false, Action<Package> openSetup = null )
 	{
-		Assert.True( HasAuthority, "You do not have authority to start a game, only the party owner can do that." );
+		_ = MenuUtility.RunGameLaunch( token => PlayGameAsync( package, map, via, source, fitChecked, openSetup, token ) );
+	}
 
+	static async Task PlayGameAsync( Package package, string map, string via, Panel source, bool fitChecked, Action<Package> openSetup, CancellationToken token )
+	{
 		// List results (hover cards, shelves) come without the package's meta - LaunchMode, MaxPlayers,
 		// GameSettings - so get the full package before deciding how to launch it
 		if ( package.IsRemote )
-			package = await Package.FetchAsync( package.FullIdent, false ) ?? package;
+			package = await Package.FetchAsync( package.FullIdent, false ).WaitAsync( token ) ?? package;
 
 		// Your party isn't what it's made for - say so, and only go on if you want to. On your own it always is, so
 		// its workshop item's only asked about for a party.
 		if ( !fitChecked && MenuProject.PlayerModes.PartySize > 1 )
 		{
 			var id = MenuUtility.KnownWorkshopId( package );
-			var page = id == 0 ? null : await new Storage.Query { FileIds = [id] }.Run();
+			var page = id == 0 ? null : await new Storage.Query { FileIds = [id] }.Run( token );
 			var workshop = page?.Items.FirstOrDefault();
 			if ( !ConfirmPartyFit( package, () => PlayGame( package, map, via, source, fitChecked: true, openSetup ), workshop ) )
 				return;
@@ -92,9 +95,9 @@ public static class MenuHelpers
 			ReportPlay( package, via, source );
 			via = null;
 
-			await PrepareForLoad( "#menu.games.finding_game", "#menu.games.please_wait_while_we_find_a_game_for_you_to_join" );
+			await PrepareForLoad( "#menu.games.finding_game", "#menu.games.please_wait_while_we_find_a_game_for_you_to_join", token );
 
-			if ( await MenuUtility.TryJoinLobby( package.FullIdent ) )
+			if ( await MenuUtility.TryJoinLobby( package.FullIdent, token ) )
 				return;
 
 			Log.Info( $"Couldn't join a lobby - making a game" );
@@ -122,7 +125,7 @@ public static class MenuHelpers
 		// Direct launch
 		ReportPlay( package, via, source );
 
-		await PrepareForLoad();
+		await PrepareForLoad( token: token );
 
 		map ??= package.Info.DefaultMap;
 
@@ -138,21 +141,15 @@ public static class MenuHelpers
 		}
 	}
 
-	internal static async Task StartConfiguredGame( Package package, CreateGameResults settings )
-	{
-		if ( !HasAuthority ) return;
+	internal static Task StartConfiguredGame( Package package, CreateGameResults settings ) =>
+		MenuUtility.RunGameLaunch( token => StartConfiguredGameAsync( package, settings, token ) );
 
-		await PrepareForLoad();
+	static async Task StartConfiguredGameAsync( Package package, CreateGameResults settings, CancellationToken token )
+	{
+		await PrepareForLoad( token: token );
 
 		// Room for the whole party, whoever's in it by now - as far as the game goes
 		var serverSlots = GameSetup.ClampServerSlots( package, Math.Max( settings.MaxPlayers, MenuProject.PlayerModes.PartySize ) );
-
-		// No longer leading the party - it's the new leader's to start
-		if ( !HasAuthority )
-		{
-			LoadingScreen.IsVisible = false;
-			return;
-		}
 
 		LaunchArguments.MaxPlayers = serverSlots;
 
@@ -219,7 +216,7 @@ public static class MenuHelpers
 	/// for a while, and anything still animating when it does (a modal halfway through closing)
 	/// freezes on screen until it lets go.
 	/// </summary>
-	public static async Task PrepareForLoad( string title = "#menu.common.loading_dots", string subtitle = "" )
+	public static async Task PrepareForLoad( string title = "#menu.common.loading_dots", string subtitle = "", CancellationToken token = default )
 	{
 		MenuUtility.CloseAllModals();
 
@@ -227,7 +224,8 @@ public static class MenuHelpers
 		LoadingScreen.Title = title;
 		LoadingScreen.Subtitle = subtitle;
 
-		await Task.Delay( LoadWarmUpMilliseconds );
+		await Task.Delay( LoadWarmUpMilliseconds, token );
+		token.ThrowIfCancellationRequested();
 	}
 
 	/// <summary>

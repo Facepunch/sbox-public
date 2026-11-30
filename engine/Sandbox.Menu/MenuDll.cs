@@ -329,6 +329,7 @@ internal sealed partial class MenuDll : IMenuDll
 			Log.Error( e, "Error in PackageLoader tick" );
 		}
 
+		MenuUtility.CheckGameLaunchAuthority();
 		MenuUtility.Tick?.Invoke();
 
 		// Run any pending queue'd mainthread tasks here

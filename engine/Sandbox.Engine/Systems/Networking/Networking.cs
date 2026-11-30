@@ -923,12 +923,18 @@ public static partial class Networking
 			try
 			{
 				await Task.Delay( 100, token );
+				token.ThrowIfCancellationRequested();
 			}
 			catch ( OperationCanceledException ) when ( system?.FailureReason is not null )
 			{
 				// Reporting a real failure also tears down/cancels the connection. Preserve
 				// that reason instead of mistaking the resulting cancellation for a user cancel.
 				return false;
+			}
+			catch ( OperationCanceledException ) when ( token.IsCancellationRequested )
+			{
+				if ( system is not null && ReferenceEquals( System, system ) ) Disconnect( handoffHost: false );
+				throw;
 			}
 
 			if ( system is null || !ReferenceEquals( System, system ) || system.IsDisconnected || system.FailureReason is not null )
@@ -941,14 +947,16 @@ public static partial class Networking
 		return false;
 	}
 
-	public static async Task<bool> TryConnectSteamId( SteamId steamId, int retries = 30 )
+	public static Task<bool> TryConnectSteamId( SteamId steamId, int retries = 30 ) => TryConnectSteamId( steamId, retries, default );
+
+	internal static async Task<bool> TryConnectSteamId( SteamId steamId, int retries, CancellationToken token )
 	{
 		var request = Api.Activity.PendingRequest;
 		var result = ConnectResult.Interrupted;
 		using var joining = JoinScope();
 		try
 		{
-			result = await TryConnectSteamIdInternal( steamId, retries );
+			result = await TryConnectSteamIdInternal( steamId, retries, token );
 		}
 		finally
 		{

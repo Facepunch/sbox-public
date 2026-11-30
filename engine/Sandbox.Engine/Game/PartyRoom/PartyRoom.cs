@@ -368,6 +368,8 @@ public partial class PartyRoom : ILobby
 	/// </summary>
 	public Friend Owner { get; private set; }
 
+	internal int OwnerRevision { get; private set; }
+
 	/// <summary>
 	/// Find open parties with space for another member.
 	/// </summary>
@@ -469,7 +471,10 @@ public partial class PartyRoom : ILobby
 
 	void UpdateLobbyData()
 	{
-		Owner = steamLobby.Owner;
+		var owner = steamLobby.Owner;
+		if ( Owner == owner ) return;
+		Owner = owner;
+		OwnerRevision++;
 	}
 
 

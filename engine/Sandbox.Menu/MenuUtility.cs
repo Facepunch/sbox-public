@@ -296,6 +296,7 @@ public static partial class MenuUtility
 	/// </summary>
 	public static void CancelLoading()
 	{
+		_gameLaunch?.Cancel();
 		Api.Activity.CancelRequest( Api.Activity.PendingRequest );
 		IGameInstanceDll.Current.Disconnect();
 	}
@@ -362,9 +363,12 @@ public static partial class MenuUtility
 	/// </summary>
 	public static void Connect( ulong lobbyId )
 	{
-		CloseAllModals();
-		Api.Activity.GameRequested( new( "server" ) );
-		Networking.Connect( lobbyId );
+		_ = RunGameLaunch( async token =>
+		{
+			CloseAllModals();
+			Api.Activity.GameRequested( new( "server" ) );
+			await Networking.TryConnectSteamId( lobbyId, 30, token );
+		} );
 	}
 
 	/// <summary>
