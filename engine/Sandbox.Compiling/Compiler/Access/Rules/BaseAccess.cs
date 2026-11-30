@@ -38,6 +38,7 @@ internal static partial class Rules
 		"System.Private.CoreLib/System.Comparison*",
 		"System.Private.CoreLib/System.IO.BinaryWriter*",
 		"System.Private.CoreLib/System.IO.BinaryReader*",
+		"!System.Private.CoreLib/System.IO.BinaryReader..ctor*", // packages create SafeBinaryReader
 		"System.Private.CoreLib/System.Activator.CreateInstance<T>()",
 		"System.Private.CoreLib/System.Guid*",
 		"System.Private.CoreLib/System.IO.MemoryStream*",
@@ -99,6 +100,15 @@ internal static partial class Rules
 		"!System.Private.CoreLib/System.Text.Encoding.RegisterProvider(*",
 		"!System.Private.CoreLib/System.Text.EncodingProvider*",
 		"!System.Private.CoreLib/System.Text.StringBuilder*", // not thread safe, packages get SafeStringBuilder
+		// Calls racing on one codec share its fallback buffer, packages get locked ones from SafeEncoding
+		"!System.Private.CoreLib/System.Text.*Encoding.GetDecoder(*",
+		"!System.Private.CoreLib/System.Text.*Encoding.GetEncoder(*",
+		// The locked wrappers can't forward these, and their own fallback buffer isn't the one the codec uses
+		"!System.Private.CoreLib/System.Text.Decoder.set_Fallback*",
+		"!System.Private.CoreLib/System.Text.Encoder.set_Fallback*",
+		"!System.Private.CoreLib/System.Text.Decoder.get_FallbackBuffer*",
+		"!System.Private.CoreLib/System.Text.Encoder.get_FallbackBuffer*",
+		"!System.Private.CoreLib/System.Text.Encoding.CreateTranscodingStream(*", // its async reads and writes run its codecs unlocked
 		"System.Text.RegularExpressions/System.Text.RegularExpressions.*",
 
 		"System.Private.CoreLib/System.Buffers.ArrayPool*",
@@ -347,11 +357,13 @@ internal static partial class Rules
 		"System.Private.CoreLib/System.FormattableString*",
 
 		"System.Private.CoreLib/System.IO.StreamReader",
-		"System.Private.CoreLib/System.IO.StreamReader..ctor( System.IO.Stream*", // explicitly not the string constructor
 		"System.Private.CoreLib/System.IO.StreamReader.Close()",
 		"System.Private.CoreLib/System.IO.StreamReader.Peek*",
 		"System.Private.CoreLib/System.IO.StreamReader.Read*",
 		"System.Private.CoreLib/System.IO.StreamReader.get_*",
+		// Packages create SafeStreamReader, and EndOfStream fills the buffer outside its lock
+		"!System.Private.CoreLib/System.IO.StreamReader..ctor*",
+		"!System.Private.CoreLib/System.IO.StreamReader.get_EndOfStream*",
 
 		"System.Private.CoreLib/System.IO.TextReader*",
 
@@ -394,6 +406,7 @@ internal static partial class Rules
 		"System.Net.Http/System.Net.Http.Headers.HttpResponseHeaders*",
 		"System.Net.Http.Json/System.Net.Http.Json.JsonContent*",
 		"System.Net.Http.Json/System.Net.Http.Json.HttpContentJsonExtensions.*",
+		"!System.Net.Http.Json/System.Net.Http.Json.HttpContentJsonExtensions.ReadFromJsonAsAsyncEnumerable*", // non UTF-8 content is decoded by a transcoding stream the enumerator drives
 		"System.Net.Primitives/System.Net.HttpStatusCode",
 
 		"System.Collections.Concurrent/System.Collections.Concurrent.ConcurrentBag*",

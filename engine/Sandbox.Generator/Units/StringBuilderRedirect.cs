@@ -16,7 +16,10 @@ static class StringBuilderRedirect
 	// global::Sandbox.Internal.SafeStream
 	private static readonly NameSyntax s_safeStreamName = SafeName( "SafeStream" );
 
-	private static NameSyntax SafeName( string name ) => SyntaxFactory.QualifiedName(
+	internal static readonly NameSyntax s_safeStreamReaderName = SafeName( "SafeStreamReader" );
+	internal static readonly NameSyntax s_safeBinaryReaderName = SafeName( "SafeBinaryReader" );
+
+	internal static NameSyntax SafeName( string name ) => SyntaxFactory.QualifiedName(
 		SyntaxFactory.QualifiedName(
 			SyntaxFactory.AliasQualifiedName(
 				SyntaxFactory.IdentifierName( SyntaxFactory.Token( SyntaxKind.GlobalKeyword ) ),
@@ -74,6 +77,7 @@ static class StringBuilderRedirect
 	// Stream only as a base class: fields, parameters and constraints keep the real one
 	private static bool IsBaseType( SyntaxNode node ) => node.Parent is BaseTypeSyntax;
 
+
 	private static bool IsRedirectedName( string name, SyntaxNode node ) =>
 		name.Equals( "StringBuilder", StringComparison.Ordinal ) || name.Equals( "StringWriter", StringComparison.Ordinal )
 		|| IsBaseType( node ); // any base name, an alias can name Stream
@@ -83,6 +87,9 @@ static class StringBuilderRedirect
 		("StringBuilder", "System.Text" ) => s_safeStringBuilderName,
 		("StringWriter", "System.IO" ) => s_safeStringWriterName,
 		("Stream", "System.IO" ) when IsBaseType( node ) => s_safeStreamName,
+		// The safe readers derive from the real ones, so only base classes and creations (ReaderRedirect) need the safe name
+		("StreamReader", "System.IO" ) when IsBaseType( node ) => s_safeStreamReaderName,
+		("BinaryReader", "System.IO" ) when IsBaseType( node ) => s_safeBinaryReaderName,
 		_ => null,
 	};
 }

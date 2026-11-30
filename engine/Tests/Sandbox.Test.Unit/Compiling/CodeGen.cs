@@ -584,6 +584,75 @@ namespace CompilingTests
 		[DataTestMethod]
 		[DataRow( false )]
 		[DataRow( true )]
+		public void ReadersAndDecodersAreRedirectedForAddons( bool asSourceGenerator )
+		{
+			const string Source = """
+	using System;
+	using System.IO;
+	using System.Text;
+	using Reader = System.IO.StreamReader;
+
+	public class OwnReader : StreamReader
+	{
+		public OwnReader( Stream s ) : base( s ) { }
+		public bool AtEnd => EndOfStream;
+		public bool BaseAtEnd => base.EndOfStream;
+	}
+
+	public class Holder { public StreamReader Reader; public Encoding Encoding; }
+
+	public static class ReaderConsumer
+	{
+		public static string Run( Stream stream, Encoding maybe, Holder holder )
+		{
+			StreamReader reader = new StreamReader( stream );
+			StreamReader implicitReader = new( stream, Encoding.Unicode );
+			var aliased = new Reader( stream );
+			var binary = new System.IO.BinaryReader( stream, Encoding.UTF8 );
+			Decoder decoder = Encoding.Unicode.GetDecoder();
+			Encoder encoder = new UTF32Encoding().GetEncoder();
+			Decoder maybeDecoder = maybe?.GetDecoder();
+			Decoder chainedDecoder = holder?.Encoding.GetDecoder();
+			Func<Decoder> factory = maybe.GetDecoder;
+			bool? maybeEnd = holder.Reader?.EndOfStream;
+			bool? chainedEnd = holder?.Reader.EndOfStream;
+			var name = nameof( reader.EndOfStream );
+			return reader.EndOfStream ? name : reader.ReadLine();
+		}
+	}
+	""";
+
+			var compiler = BuildString(
+				Source,
+				assemblyName: "reader_test",
+				asSourceGenerator: asSourceGenerator,
+				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator );
+
+			var rewritten = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath ).GetText().ToString();
+			var addon = !asSourceGenerator;
+
+			Assert.AreEqual( addon, rewritten.Contains( "OwnReader : global::Sandbox.Internal.SafeStreamReader" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "new global::Sandbox.Internal.SafeStreamReader( stream )" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "new global::Sandbox.Internal.SafeStreamReader( stream, Encoding.Unicode )" ), "A target-typed new must create the safe reader too" );
+			Assert.AreEqual( addon, !rewritten.Contains( "new Reader( stream )" ), "An aliased creation must be rewritten" );
+			Assert.AreEqual( addon, rewritten.Contains( "new global::Sandbox.Internal.SafeBinaryReader( stream, Encoding.UTF8 )" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "Encoding.Unicode.SafeGetDecoder()" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "new UTF32Encoding().SafeGetEncoder()" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "maybe?.SafeGetDecoder()" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "holder?.Encoding.SafeGetDecoder()" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "factory = maybe.SafeGetDecoder;" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "holder.Reader?.SafeIsAtEnd()" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "holder?.Reader.SafeIsAtEnd()" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "AtEnd => global::Sandbox.Internal.SafeStreamReader.IsAtEnd(this)" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "BaseAtEnd => global::Sandbox.Internal.SafeStreamReader.IsAtEnd(this)" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "return reader.SafeIsAtEnd() ?" ) );
+			Assert.IsTrue( rewritten.Contains( "nameof( reader.EndOfStream )" ), "nameof keeps its operand" );
+			Assert.IsTrue( rewritten.Contains( "StreamReader reader =" ), "Declared types keep the real reader" );
+		}
+
+		[DataTestMethod]
+		[DataRow( false )]
+		[DataRow( true )]
 		public void LinqPooledCopiesAreRedirectedForAddons( bool asSourceGenerator )
 		{
 			const string Source = """
