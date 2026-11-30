@@ -119,27 +119,7 @@ public sealed class SubtitlesGameObjectSystem : GameObjectSystem<SubtitlesGameOb
 
 		duration = MathF.Max( duration, 0.5f );
 
-		var parts = text.Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
-		var words = new List<SubtitleTrack.Word>( parts.Length );
-
-		// Each word gets a slice of the duration proportional to its length,
-		// so long words take longer to say
-		var totalWeight = 0;
-		foreach ( var part in parts )
-			totalWeight += part.Length;
-
-		var weight = 0;
-
-		foreach ( var part in parts )
-		{
-			var start = duration * weight / totalWeight;
-			weight += part.Length;
-			var end = duration * weight / totalWeight;
-
-			words.Add( new SubtitleTrack.Word { Text = part, StartTime = start, EndTime = end } );
-		}
-
-		_injected.Add( new InjectedLine { Track = new SubtitleTrack( words ), StartedAt = RealTime.Now } );
+		_injected.Add( new InjectedLine { Track = SubtitleTrack.FromText( text, duration ), StartedAt = RealTime.Now } );
 	}
 
 	/// <summary>
@@ -170,8 +150,11 @@ public sealed class SubtitlesGameObjectSystem : GameObjectSystem<SubtitlesGameOb
 			// cheapest test and the strongest filter. The scene test costs a
 			// weak reference resolve.
 			var track = handle.Subtitles;
-			if ( track is null )
+			if ( track is null || track.Words.Count == 0 )
+			{
+				ForgetRecent( handle );
 				continue;
+			}
 
 			// Only sounds playing in our scene. A sound with no scene is nobody's,
 			// so better captioned here than not at all.
@@ -273,9 +256,6 @@ public sealed class SubtitlesGameObjectSystem : GameObjectSystem<SubtitlesGameOb
 
 		foreach ( var handle in handles )
 		{
-			if ( handle.SoundFile is null )
-				continue;
-
 			var track = handle.Subtitles;
 			var handleScene = handle.Scene;
 			var sceneNote = handleScene is null ? "no scene" : handleScene == scene ? "active scene" : $"OTHER scene ({handleScene.Name})";

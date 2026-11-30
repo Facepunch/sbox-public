@@ -10,10 +10,13 @@ public partial class SoundHandle
 	public SoundFile SoundFile { get; internal set; }
 
 	/// <summary>
-	/// The subtitle track of the sound being played, or null if it doesn't have
-	/// one. Sample <see cref="SubtitleTrack.WordIndexAt"/> at <see cref="Time"/>
-	/// while the sound plays to show the words as they're spoken, karaoke style -
-	/// or let <see cref="SubtitlesGameObjectSystem"/> do it for you.
+	/// Subtitles for this playback, including streams, timed from the sound's start.
+	/// Set on the main thread; null restores the file's track, an empty track hides subtitles.
+	/// Sample <see cref="SubtitleTrack.WordIndexAt"/> at <see cref="Time"/> to show the words as they're spoken, karaoke style
 	/// </summary>
-	public SubtitleTrack Subtitles => SoundFile?.Subtitles;
+	public SubtitleTrack Subtitles
+	{
+		get => field ?? SoundFile?.Subtitles;
+		set;
+	}
 }

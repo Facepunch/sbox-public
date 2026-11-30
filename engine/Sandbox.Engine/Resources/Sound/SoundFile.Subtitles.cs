@@ -10,13 +10,11 @@ public partial class SoundFile
 	internal const string SubtitleBlockName = "SUBT";
 
 	/// <summary>
-	/// The subtitle track for this sound, or null if it doesn't have one. Authored
-	/// in the sound editor's timeline as individual words, so you can show them
-	/// word by word as the sound plays. Read from the compiled file when the sound
-	/// resource loads - check <see cref="IsValidForPlayback"/> to tell "no track"
-	/// apart from "not loaded yet".
+	/// Shared subtitle track, or null. Set by using the sound editor's timeline
+	/// or on the main thread for runtime or mounted sounds.
+	/// Use <see cref="SoundHandle.Subtitles"/> for per-playback changes.
 	/// </summary>
-	public SubtitleTrack Subtitles { get; private set; }
+	public SubtitleTrack Subtitles { get; set; }
 
 	/// <summary>
 	/// Read the subtitle track out of the sound's compiled file data. Called when
