@@ -158,6 +158,8 @@ internal static class EngineLoop
 		{
 			if ( Application.IsBenchmark ) return new( -1, "benchmark" );
 			if ( Application.IsHeadless ) return new( 60, "headless" );
+			// The headset paces frames itself (xrWaitFrame)
+			if ( VRSystem.IsPaced ) return new( -1, "vr" );
 
 			if ( GameSurface.Current is { } surface )
 			{
@@ -449,6 +451,7 @@ internal static class EngineLoop
 
 		// The sync point: the game's changes since the last frame are written into the worlds every view of this one draws
 		Rendering.RenderSync.Run();
+		VRSystem.SyncForRender();
 
 		// Flush envmaps in their own view scope before we do any view rendering
 		Scene.RenderAllEnvmaps();

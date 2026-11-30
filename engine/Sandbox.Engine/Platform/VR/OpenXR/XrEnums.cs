@@ -63,6 +63,7 @@ internal enum XrResult
 
 internal enum XrStructureType
 {
+	ExtensionProperties = 2,
 	InstanceCreateInfo = 3,
 	SystemGetInfo = 4,
 	SystemProperties = 5,

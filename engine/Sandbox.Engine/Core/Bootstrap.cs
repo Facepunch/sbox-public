@@ -168,6 +168,8 @@ internal static class Bootstrap
 
 			initializeWindow?.Invoke();
 			InitServices();
+			// Before the device: the OpenXR runtime picks its GPU and the Vulkan extensions it needs
+			VRSystem.PreInit();
 			Graphics.Initialize( Graphics.ProcessDraws );
 			GameWindow.Current?.UpdateStartupProgress( 0.16f, "Loading the engine" );
 

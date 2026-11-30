@@ -22,6 +22,28 @@ public sealed unsafe partial class Device
 	/// <summary>The Vulkan loader's <c>vkGetInstanceProcAddr</c>, before any device is made (null without a loader).</summary>
 	public static nint LoaderProcAddr => Bindings.VkLoader.TryLoad() ? Bindings.VkLoader.InstanceProcAddr : 0;
 
+	/// <summary>
+	/// Holds the graphics queue (family <see cref="NativeDevice.GraphicsFamily"/>, index 0) until disposed, for a library that
+	/// submits to it itself: an OpenXR runtime does in <c>xrEndFrame</c> and its swap chain image calls, and Vulkan wants
+	/// that synchronised with the device's own submissions and presents.
+	/// </summary>
+	public QueueLock LockGraphicsQueue() => new( graphicsQueue.HandleLock );
+
+	/// <summary>A queue held by <see cref="LockGraphicsQueue"/>, released when disposed, on the thread that took it.</summary>
+	public readonly ref struct QueueLock
+	{
+		readonly object handle;
+
+		internal QueueLock( object handle )
+		{
+			this.handle = handle;
+			System.Threading.Monitor.Enter( handle );
+		}
+
+		/// <summary>Lets the queue go.</summary>
+		public void Dispose() => System.Threading.Monitor.Exit( handle );
+	}
+
 	/// <summary>A texture's Vulkan image, default view and format, for <see cref="Native"/>'s users.</summary>
 	public NativeTexture NativeOf( TextureHandle texture )
 	{

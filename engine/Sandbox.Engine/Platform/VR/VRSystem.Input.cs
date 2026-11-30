@@ -88,4 +88,6 @@ internal static partial class VRSystem
 	internal static float GetFingerCurl( InputSource source, FingerValue finger ) => 0.0f;
 
 	internal static bool HandTrackingSupported() => false;
+
+	static void OnInteractionProfileChanged() { }
 }

@@ -160,6 +160,12 @@ public sealed class DeviceOptions
 	/// <summary>Part of the adapter's name to prefer, or null for the first discrete GPU.</summary>
 	public string PreferredAdapter { get; init; }
 
+	/// <summary>
+	/// Given the <c>VkInstance</c>, the <c>VkPhysicalDevice</c> the device must use, or 0 to choose as usual: an OpenXR runtime
+	/// drives one GPU, the one its headset is on (<c>xrGetVulkanGraphicsDeviceKHR</c>). Null to choose as usual.
+	/// </summary>
+	public Func<nint, nint> RequiredAdapter { get; init; }
+
 	/// <summary>Whether swap chains will be made: enables the surface extensions. Offscreen devices can leave it off.</summary>
 	public bool Presentation { get; init; } = true;
 
