@@ -22,7 +22,7 @@ internal sealed class SimGameInstance : IGameInstanceDll
 
 	public TypeLibrary TypeLibrary => _typeLibrary;
 
-	public Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct ) => Task.FromResult( true );
+	public Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct, bool solo = false ) => Task.FromResult( true );
 	public Task<bool> LoadNetworkTables( NetworkSystem system ) => Task.FromResult( true );
 	public GameNetworkSystem CreateGameNetworking( NetworkSystem system ) => SimPeer.Current?.SceneSystem;
 	public Task<GameNetworkSystem> CreateGameNetworkingAsync( NetworkSystem system ) => Task.FromResult<GameNetworkSystem>( SimPeer.Current?.SceneSystem );

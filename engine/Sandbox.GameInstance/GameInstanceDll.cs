@@ -643,11 +643,13 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		_loadGameCts = null;
 	}
 
+	public bool IsSoloLaunch => gameInstance?.IsSoloLaunch == true;
+
 	/// <summary>
 	/// Loads the game asynchronously. Only one game loads at a time: any load still in
 	/// flight is cancelled, and this one waits for it to finish tearing down before it starts.
 	/// </summary>
-	public async Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct )
+	public async Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct, bool solo = false )
 	{
 		ThreadSafe.AssertIsMainThread();
 
@@ -656,14 +658,14 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		CancelLoad();
 		_loadGameCts = CancellationTokenSource.CreateLinkedTokenSource( ct );
 
-		_loadGameTask = LoadGamePackageInternalAsync( previous, ident, flags, _loadGameCts.Token );
+		_loadGameTask = LoadGamePackageInternalAsync( previous, ident, flags, solo, _loadGameCts.Token );
 		return await _loadGameTask;
 	}
 
 	/// <summary>
 	/// Waits for any previous load to finish tearing down, then runs the load and handles its failure.
 	/// </summary>
-	private async Task<bool> LoadGamePackageInternalAsync( Task previous, string ident, GameLoadingFlags flags, CancellationToken token )
+	private async Task<bool> LoadGamePackageInternalAsync( Task previous, string ident, GameLoadingFlags flags, bool solo, CancellationToken token )
 	{
 		if ( previous is { IsCompleted: false } )
 		{
@@ -688,7 +690,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 		try
 		{
-			await DoLoadGamePackageAsync( ident, flags, token );
+			await DoLoadGamePackageAsync( ident, flags, solo, token );
 			token.ThrowIfCancellationRequested();
 
 			// Hosts finish when the startup scene has loaded, clients when the server lets them in
@@ -737,7 +739,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		return false;
 	}
 
-	private async Task DoLoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct )
+	private async Task DoLoadGamePackageAsync( string ident, GameLoadingFlags flags, bool solo, CancellationToken ct )
 	{
 		//
 		// We might not need to reload if this is the same package.
@@ -796,11 +798,11 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		{
 			if ( Application.IsStandalone )
 			{
-				newInstance = new StandaloneGameInstance( ident, flags );
+				newInstance = new StandaloneGameInstance( ident, flags, solo );
 			}
 			else
 			{
-				newInstance = new GameInstance( ident, flags );
+				newInstance = new GameInstance( ident, flags, solo );
 			}
 
 			using var _ = GlobalContext.GameScope();

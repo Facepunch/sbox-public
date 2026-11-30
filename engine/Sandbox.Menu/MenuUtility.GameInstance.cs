@@ -11,7 +11,7 @@ public static partial class MenuUtility
 	/// For example, we might join a lobby instead of loading the game, or we might open the launcher.
 	/// </summary>
 	public static void OpenGame( string ident, bool allowLaunchOverride = true, Dictionary<string, string> gameSettings = null )
-		=> _ = OpenGameInternalAsync( ident, allowLaunchOverride, gameSettings, default, default );
+		=> _ = OpenGameInternalAsync( ident, allowLaunchOverride, gameSettings, solo: false, default );
 
 	/// <summary>
 	/// Open a game and keep the caller's launch active until loading completes.
@@ -20,18 +20,17 @@ public static partial class MenuUtility
 	{
 		token.ThrowIfCancellationRequested();
 		LaunchArguments.Map = string.IsNullOrWhiteSpace( map ) ? null : map;
-		return OpenGameInternalAsync( ident, LaunchArguments.Map is null, gameSettings,
-			solo ? GameLoadingFlags.Solo : default, token );
+		return OpenGameInternalAsync( ident, LaunchArguments.Map is null, gameSettings, solo, token );
 	}
 
 	static Task OpenGameInternalAsync( string ident, bool allowLaunchOverride, Dictionary<string, string> gameSettings,
-		GameLoadingFlags flags, CancellationToken token )
+		bool solo, CancellationToken token )
 	{
 		CloseAllModals();
 		Api.Activity.GameRequested( new( "menu", ident ), replace: false );
 
 		if ( gameSettings is not null ) LaunchArguments.SetTrustedGameSettings( gameSettings );
-		return LoadAsync( ident, allowLaunchOverride, flags, token );
+		return LoadAsync( ident, allowLaunchOverride, ct: token, solo: solo );
 	}
 
 	/// <summary>
@@ -69,7 +68,7 @@ public static partial class MenuUtility
 		return true;
 	}
 
-	static async Task LoadAsync( string ident, bool allowLaunchOverride, GameLoadingFlags extraFlags = default, CancellationToken ct = default )
+	static async Task LoadAsync( string ident, bool allowLaunchOverride, GameLoadingFlags extraFlags = default, CancellationToken ct = default, bool solo = false )
 	{
 		ThreadSafe.AssertIsMainThread();
 		LoadingScreen.IsVisible = true;
@@ -79,7 +78,7 @@ public static partial class MenuUtility
 		var flags = GameLoadingFlags.Host | GameLoadingFlags.Reload | extraFlags;
 		if ( Application.IsEditor ) flags |= GameLoadingFlags.Developer; // todo - is the package we're loading a local package
 
-		await IGameInstanceDll.Current.LoadGamePackageAsync( ident, flags, ct );
+		await IGameInstanceDll.Current.LoadGamePackageAsync( ident, flags, ct, solo );
 	}
 
 	static bool _isJoiningLobby;

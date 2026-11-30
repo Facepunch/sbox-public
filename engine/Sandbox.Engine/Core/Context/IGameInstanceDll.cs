@@ -30,7 +30,8 @@ internal unsafe interface IGameInstanceDll
 	//
 	// Game Menu Shit
 	//
-	public Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct );
+	public Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct, bool solo = false );
+	public bool IsSoloLaunch => false;
 
 	//
 	// Scene
@@ -99,10 +100,5 @@ public enum GameLoadingFlags
 	/// Open the game on its <c>MenuScene</c>, if it has one, rather than its startup scene. It starts when it changes
 	/// scene.
 	/// </summary>
-	Menu = 16,
-
-	/// <summary>
-	/// Load the game without having the party follow into it.
-	/// </summary>
-	Solo = 32
+	Menu = 16
 }

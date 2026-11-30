@@ -161,7 +161,7 @@ public partial class PartyRoom : ILobby
 			Log.Info( $"Party invite to {steamid} sent" );
 
 			// They'll follow us into the game we're in, private or not
-			if ( IGameInstance.Current?.IsSoloLaunch != true ) Networking.AllowJoin( steamid );
+			if ( IGameInstanceDll.Current?.IsSoloLaunch != true ) Networking.AllowJoin( steamid );
 		}
 		else
 		{
@@ -181,7 +181,7 @@ public partial class PartyRoom : ILobby
 	/// </summary>
 	OwnerJoinState DetermineJoinState()
 	{
-		if ( IGameInstance.Current is { IsSoloLaunch: true, IsLoading: false } && !LoadingScreen.IsVisible )
+		if ( IGameInstanceDll.Current?.IsSoloLaunch == true && IGameInstance.Current is { IsLoading: false } && !LoadingScreen.IsVisible )
 			return OwnerJoinState.None;
 
 		// Still connecting until the host will let the party in, or they'd race our invites and be kicked from a private game

@@ -37,7 +37,7 @@ internal class GameInstance : IGameInstance
 
 	public bool IsLoading => !_loadingFinished;
 
-	bool IGameInstance.IsSoloLaunch => flags.Contains( GameLoadingFlags.Solo );
+	internal bool IsSoloLaunch { get; }
 
 	/// <summary>
 	/// Access to the filesystem for this game. This is either going to be inside the package or the project folder.
@@ -62,10 +62,11 @@ internal class GameInstance : IGameInstance
 
 	protected GameLoadingFlags flags;
 
-	public GameInstance( string ident, GameLoadingFlags flags )
+	public GameInstance( string ident, GameLoadingFlags flags, bool solo = false )
 	{
 		Ident = ident;
 		this.flags = flags;
+		IsSoloLaunch = solo;
 	}
 
 	/// <summary>

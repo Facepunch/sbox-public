@@ -5,7 +5,7 @@
 /// </summary>
 internal partial class StandaloneGameInstance : GameInstance
 {
-	public StandaloneGameInstance( string ident, GameLoadingFlags flags ) : base( ident, flags )
+	public StandaloneGameInstance( string ident, GameLoadingFlags flags, bool solo ) : base( ident, flags, solo )
 	{
 		this.flags = flags;
 	}
