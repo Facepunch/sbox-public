@@ -71,7 +71,7 @@
         if ( fromDock ) trail.Clear();
         else if ( IsOpen && CurrentUrl is not null && !PlatformShelf.IsDetail( CurrentUrl ) ) trail.Add( CurrentUrl );
 
-        Go( url );
+        Go( url, slideIn: true );
         (CurrentPanel as ShelfPage)?.OnShelfShown();
     }
 
@@ -85,7 +85,7 @@
         var url = trail[^1];
         trail.RemoveAt( trail.Count - 1 );
 
-        Go( url );
+        Go( url, slideIn: false );
         return true;
     }
 
@@ -114,14 +114,13 @@
             item.Panel.Parent = Content;
     }
 
-    void Go( string url )
+    void Go( string url, bool slideIn )
     {
         UseContent();
 
-        // Another page while one's up - it comes up out of the dock again, as from nothing, rather than being swapped
-        // in place
+        // Opening a new page starts the slide again. Back reveals the previous page in place.
         var path = url.Split( '?' )[0];
-        if ( rise > 0 && path != CurrentUrl )
+        if ( slideIn && rise > 0 && path != CurrentUrl )
         {
             rise = 0;
             settled = false;

@@ -30,7 +30,7 @@
         <GameFront @ref="Front" Paused=@Paused OnResume=@Resume />
     }
 
-    @* Clicking it - empty space round a shelf or settings - puts it away. Not over a switch, which crossfades. *@
+    @* Clicking the empty space around a shelf or settings dismisses it. The backdrop is inactive during a switch. *@
     <div class="blur @(Covered && !PlatformMenu.IsSwitching ? "on" : "")" onclick=@ClickedAway></div>
 
     @* Up for a switch - a dim if it's taking a while, all the way over a game's own scene going, and a spinner only while
@@ -287,18 +287,7 @@
 
             if ( Shelves.CurrentPanel is AvatarShelf avatar && avatar.BackOut() ) return;
 
-            if ( Shelves.Back() ) return;
-
-            // Opened from settings - back to them
-            if ( backToSettings is { } category )
-            {
-                // Let go first - putting the page away would forget where in settings it came from
-                backToSettings = null;
-                ToggleSettings( category );
-                return;
-            }
-
-            Shelves.Close();
+            BackFromShelf();
             return;
         }
 
@@ -369,7 +358,22 @@
     void ClickedAway()
     {
         if ( SettingsPage is not null ) CloseSettings();
+        else if ( PlatformShelf.IsDetail( Shelf ) ) BackFromShelf();
         else if ( Shelf is not null ) Shelves.Close();
+    }
+
+    void BackFromShelf()
+    {
+        if ( Shelves.Back() ) return;
+
+        if ( backToSettings is { } category )
+        {
+            backToSettings = null;
+            ToggleSettings( category );
+            return;
+        }
+
+        Shelves.Close();
     }
 
     public static bool CanDressUp => PlatformMenu.CanSwitch;
