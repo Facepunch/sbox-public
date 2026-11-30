@@ -377,6 +377,7 @@ internal static class HotloadExtensions
 		public void AddDefaultUpgraders()
 		{
 			hotload.AddUpgraders( typeof( TypeLibrary ).Assembly );
+			hotload.AddUpgrader<ScriptValueUpgrader>();
 		}
 
 		/// <summary>
