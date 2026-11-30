@@ -352,6 +352,8 @@ public class AppSystem
 		WindowInput.Shutdown();
 		SdlGamepads.Shutdown();
 
+		AsyncResourceLoader.Shutdown();
+
 		// No task continuation runs from here on: one left queued (a menu's Workshop query, say) would run in a later
 		// wait on this thread, the runtime's own at exit included, after the native dlls are unloaded
 		Tasks.SyncContext.Shutdown();

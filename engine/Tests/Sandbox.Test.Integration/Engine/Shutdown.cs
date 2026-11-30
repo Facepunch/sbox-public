@@ -29,7 +29,14 @@ public class ShutdownTest
 	[TestMethod]
 	public void ShutdownAndReinit()
 	{
+		using var manifest = AsyncResourceLoader.Load( "textures/particles/spark_white.vtex" );
+		Assert.IsNotNull( manifest );
+
 		TestInit.TestAppSystem.Shutdown();
 		Reinit();
+
+		// A caller can still hold a loader across an engine restart.
+		manifest.Dispose();
+		NativeEngine.g_pResourceSystem.UpdateSimple();
 	}
 }

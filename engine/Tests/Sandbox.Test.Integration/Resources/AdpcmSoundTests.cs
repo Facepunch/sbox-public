@@ -26,10 +26,18 @@ public class AdpcmSoundTests
 		Directory.CreateDirectory( scratchPath );
 	}
 
+	// Release manifests in the engine run that created them. Class cleanup runs at the end of the assembly,
+	// after a test may have restarted the engine and freed them.
+	[TestCleanup]
+	public void DestroyManifests()
+	{
+		foreach ( var manifest in manifests ) g_pResourceSystem.DestroyResourceManifest( manifest );
+		manifests.Clear();
+	}
+
 	[ClassCleanup]
 	public static void DeleteScratch()
 	{
-		foreach ( var manifest in manifests ) g_pResourceSystem.DestroyResourceManifest( manifest );
 		Directory.Delete( scratchPath, true );
 	}
 
