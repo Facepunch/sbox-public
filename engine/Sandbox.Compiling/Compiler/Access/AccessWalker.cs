@@ -23,6 +23,7 @@ sealed class AccessWalker : CSharpSyntaxWalker
 	public List<Diagnostic> Diagnostics { get; } = [];
 
 	public static readonly DiagnosticDescriptor Rule = new( "SB500", "Prohibited API", "Prohibited API '{0}' used", "Sandbox.Compiling", DiagnosticSeverity.Error, true );
+	public static readonly DiagnosticDescriptor BaseClassRule = new( "SB500", "Prohibited base class", "'{0}' can't be used as a base class by game code", "Sandbox.Compiling", DiagnosticSeverity.Error, true );
 
 	readonly SemanticModel _model;
 	readonly AccessRules _rules;
@@ -192,13 +193,32 @@ sealed class AccessWalker : CSharpSyntaxWalker
 
 		for ( var current = type; current is not null; current = current.BaseType )
 		{
-			var name = SymbolSignature.Type( current );
-			if ( !Gated( current ) || !Rules.NoDerive.Contains( name ) )
+			if ( !IsFramework( current ) || IsDerivableFramework( current ) )
 				continue;
 
-			Report( node, name + " as a base class" );
+			Report( node, SymbolSignature.Type( current ), BaseClassRule );
 			return;
 		}
+	}
+
+	static bool IsFramework( ISymbol symbol ) => symbol.ContainingAssembly?.Name is { } name
+		&& (name == "System" || name.StartsWith( "System.", System.StringComparison.Ordinal ) || name == "mscorlib" || name == "netstandard");
+
+	static bool IsDerivableFramework( ITypeSymbol type )
+	{
+		if ( Rules.DerivableFrameworkTypes.Contains( SymbolSignature.Type( type ) ) )
+			return true;
+
+		if ( type.ContainingNamespace is { } ns && Rules.DerivableFrameworkNamespaces.Contains( ns.ToDisplayString() ) )
+			return true;
+
+		for ( var current = type; current is not null; current = current.BaseType )
+		{
+			if ( Rules.DerivableFrameworkFamilies.Contains( SymbolSignature.Type( current ) ) )
+				return true;
+		}
+
+		return false;
 	}
 
 	public override void VisitVariableDeclaration( VariableDeclarationSyntax node )
@@ -979,7 +999,7 @@ sealed class AccessWalker : CSharpSyntaxWalker
 		return _model.GetConstantValue( expr ) is { HasValue: true, Value: System.IConvertible value } && value.ToInt64( null ) == 2;
 	}
 
-	void Report( SyntaxNode node, string name )
+	void Report( SyntaxNode node, string name, DiagnosticDescriptor rule = null )
 	{
 		_reportAttempts++;
 
@@ -987,6 +1007,6 @@ sealed class AccessWalker : CSharpSyntaxWalker
 		if ( !_seen.Add( (line, name) ) )
 			return;
 
-		Diagnostics.Add( Diagnostic.Create( Rule, node.GetLocation(), name ) );
+		Diagnostics.Add( Diagnostic.Create( rule ?? Rule, node.GetLocation(), name ) );
 	}
 }
