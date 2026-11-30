@@ -319,10 +319,10 @@ public partial class PartyRoom : ILobby
 
 	internal static async Task<bool> Join( Lobby lobby )
 	{
-		Current?.Leave();
-
 		if ( Application.IsEditor )
 			return false;
+
+		if ( Current?.Id.ValueUnsigned == lobby.Id ) return true;
 
 		var result = await lobby.Join();
 		if ( result != RoomEnter.Success )
@@ -344,6 +344,8 @@ public partial class PartyRoom : ILobby
 			return false;
 		}
 
+		// Steam can keep our current lobby active while it tries the new one.
+		if ( Current?.Id.ValueUnsigned == lobby.Id ) return true;
 		Current?.Leave();
 		Current = new PartyRoom( lobby );
 
