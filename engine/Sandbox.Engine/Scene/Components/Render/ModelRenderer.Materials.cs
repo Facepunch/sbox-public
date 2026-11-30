@@ -140,6 +140,7 @@ public partial class ModelRenderer : MaterialAccessor.ITarget
 	{
 		MaterialOverrideVersion++;
 		if ( !_sceneObject.IsValid() ) return;
+		if ( (uint)index >= (uint)((MaterialAccessor.ITarget)this).GetMaterialCount() ) return;
 
 		_sceneObject.native.SetMaterialOverrideByIndex( index, material?.native ?? default );
 		_sceneObject.NotifyChanged( Rendering.SceneObjectChange.Material );
