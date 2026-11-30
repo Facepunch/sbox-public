@@ -268,7 +268,8 @@ partial class Compiler
 		}
 
 		List<SyntaxTree> modifiedSyntaxTrees;
-		if ( incrementalState.HasState && !sourceUpgraded )
+		// An archive update can change what an unchanged file binds to, so its rewrites must run on every file again
+		if ( incrementalState.HasState && !sourceUpgraded && _currentArchive is null )
 		{
 			compiler = incrementalState.Compilation
 							.WithAssemblyName( AssemblyName )

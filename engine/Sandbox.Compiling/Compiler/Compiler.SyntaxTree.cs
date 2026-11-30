@@ -248,13 +248,6 @@ partial class Compiler
 			if ( ReferenceEquals( prevInput, newTree ) )
 				continue;
 
-			if ( _currentArchive is not null )
-			{
-				// special case for networked archives, where syntax trees are always different instances
-				if ( prevInput.GetText().ContentEquals( newTree.GetText() ) )
-					continue;
-			}
-
 			compilation = compilation.ReplaceSyntaxTree( compiledTree, newTree );
 			modifiedSyntaxTrees.Add( newTree );
 		}

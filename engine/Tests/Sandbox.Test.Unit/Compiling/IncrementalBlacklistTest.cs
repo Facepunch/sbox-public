@@ -93,6 +93,35 @@ public class IncrementalBlacklistTest
 		AssertBlacklisted( await BuildArchive( group, compiler, ("Shadow.cs", ShadowEdited), ("User.cs", User) ) );
 	}
 
+	const string BuilderShadow = "namespace Shadowed { public class StringBuilder { public StringBuilder Append( string s ) => this; } }";
+
+	const string BuilderUser = """
+		using System.Text;
+
+		namespace Shadowed
+		{
+			public static class BuilderUser
+			{
+				public static object Make() => new StringBuilder().Append( "x" );
+			}
+		}
+		""";
+
+	// The unchanged file now binds to the real StringBuilder, so the generator must rewrite it again
+	[TestMethod]
+	public async Task Removing_Shadow_Rewrites_Unchanged_File()
+	{
+		using var group = new CompileGroup( "IncrementalBlacklist" );
+		using var compiler = group.GetOrCreateCompiler( $"incremental_blacklist_{Guid.NewGuid():N}" );
+
+		var first = await BuildArchive( group, compiler, ("Shadow.cs", BuilderShadow), ("BuilderUser.cs", BuilderUser) );
+		Assert.IsTrue( first.Successful, string.Join( "\n", first.Diagnostics ) );
+
+		var second = await BuildArchive( group, compiler, ("BuilderUser.cs", BuilderUser) );
+		Assert.IsTrue( second.Successful, string.Join( "\n", second.Diagnostics ) );
+		Assert.IsTrue( System.Text.Encoding.UTF8.GetString( second.AssemblyData ).Contains( "SafeStringBuilder" ), "The rebound StringBuilder was not redirected" );
+	}
+
 	[TestMethod]
 	public async Task Removing_File_Keeps_Legitimate_Code_Compiling()
 	{
