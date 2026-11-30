@@ -9,5 +9,5 @@
 	"F_CULL_LARGER_THAN_BOX"		"0"
 	"g_flAlphaTestReference"		"0.300000"
 	"g_flUniformPointSize"		"16.000000"
-	"TextureColor"		"materials/editor/procspawn_constraint_target_facing_player.psd"
+	"TextureColor"		"materials/editor/procspawn_constraint_target_facing_player.png"
 }

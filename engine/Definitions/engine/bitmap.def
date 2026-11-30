@@ -11,8 +11,6 @@ native class FloatBitMap_t
 
 	bool LoadFromFile( string filename, FBMGammaType_t gamma );
 	bool LoadFromPFM( string pFilename ); 
-	bool LoadFromPSD( string pFilename, FBMGammaType_t ldrFileGammaType );
-	bool LoadFromTIF( string pFilename, FBMGammaType_t ldrFileGammaType );
 	bool LoadFromPNG( string pFilename, FBMGammaType_t ldrFileGammaType );
 	bool LoadFromJPG( string pFilename, FBMGammaType_t ldrFileGammaType );
 	bool LoadFromEXR( string pFilename );
@@ -33,19 +31,19 @@ native class FloatBitMap_t
 	bool WritePFM( string pFilename );
 	bool WriteEXR( string pFilename, int nExrCompressionTypeType );
 
+	inline bool LoadFromInMemoryEXR( byte[] data )
+	{
+		return self->LoadFromInMemoryEXR( data.data, data.byteLength );
+	}
+
+	inline bool LoadFromInMemoryPFM( byte[] data )
+	{
+		return self->LoadFromInMemoryPFM( data.data, data.byteLength );
+	}
+
 	inline bool LoadFromInMemoryTGA( byte[] data )
 	{
 		return self->LoadFromInMemoryTGA( data.data, data.byteLength );
-	}
-
-	inline bool LoadFromInMemoryPSD( byte[] data )
-	{
-		return self->LoadFromInMemoryPSD( data.data, data.byteLength );
-	}
-
-	inline bool LoadFromInMemoryTIF( byte[] data )
-	{
-		return self->LoadFromInMemoryTIF( data.data, data.byteLength );
 	}
 
 	float Pixel( int x, int y, int z, int comp );

@@ -9,6 +9,10 @@ public class LocalAssetBrowser : AssetBrowser
 	{
 	}
 
+	internal LocalAssetBrowser( Widget parent, List<AssetType> assetTypeFilters, bool hideTextureSourceImages ) : base( parent, assetTypeFilters, hideTextureSourceImages )
+	{
+	}
+
 	public override void AddPin( string folderPath )
 	{
 		if ( AssetLocations is LocalAssetLocations local )

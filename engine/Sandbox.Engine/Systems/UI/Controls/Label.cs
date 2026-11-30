@@ -478,15 +478,14 @@ namespace Sandbox.UI
 
 			_textRect.Size = _textBlock.BlockSize;
 
-			// Scrolling measures against the visible size, so a resize puts the caret back on screen.
-			// After the text rect is placed, because the caret rect comes from it.
+			// A resize can move the caret out of view even when it hasn't moved in the text.
 			if ( _scrolledSize != Box.RectInner.Size )
 			{
 				_scrolledSize = Box.RectInner.Size;
-				ScrollToCaret();
+				_caretIntoView = 3;
 			}
 
-			ScrollParentToCaret();
+			FinishCaretScroll();
 		}
 
 		public override void OnDraw( Painter painter )

@@ -7,5 +7,5 @@
 	"F_EDITOR_MATERIAL"		"1"
 	"g_flAlphaTestReference"		"0.300000"
 	"g_flUniformPointSize"		"16.000000"
-	"TextureColor"		"materials/editor/ai_attached_item_manager.psd"
+	"TextureColor"		"materials/editor/ai_attached_item_manager.png"
 }

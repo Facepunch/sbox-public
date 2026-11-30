@@ -11,7 +11,7 @@
 	"TextureGlossiness"		"[0.501961 0.501961 0.000000 0.000000]"
 	"TextureNormal"		"[0.501961 0.501961 1.000000 0.000000]"
 	"g_flOpacityScale"		"1.000000"
-	"TextureTranslucency"		"materials/tools/static_overlay_trans.psd"
+	"TextureTranslucency"		"materials/tools/static_overlay_trans.png"
 	"Attributes"
 	{
 		"tools.toolsmaterial"		"1"

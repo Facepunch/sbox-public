@@ -14,6 +14,7 @@ internal class GridLayout
 
 	private Vector2 _cellSize;
 	private int _columns;
+	internal int Columns => _columns;
 	private int _updateHash;
 
 	/// <summary>

@@ -138,8 +138,16 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 
 	}
 
-	public AssetBrowser( Widget parent, List<AssetType> assetTypeFilters ) : base( parent )
+	readonly bool hideTextureSourceImages;
+
+	public AssetBrowser( Widget parent, List<AssetType> assetTypeFilters ) : this( parent, assetTypeFilters, false )
 	{
+	}
+
+	internal AssetBrowser( Widget parent, List<AssetType> assetTypeFilters, bool hideTextureSourceImages ) : base( parent )
+	{
+		this.hideTextureSourceImages = hideTextureSourceImages;
+
 		MinimumSize = new( 100, 100 );
 
 		Layout = Layout.Row();
@@ -291,12 +299,15 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 	private void RefreshCookies()
 	{
 		SettingsCookie = GetCookieKey();
+		ViewModeCookie = $"{SettingsCookie}.ViewMode";
 		History.StateCookie = SettingsCookie;
 
 		GlobalSettingsCookie = "AssetBrowser.Global";
 
 		if ( History.Count > 0 )
 		{
+			// Restore the location without saving over the view we are about to load.
+			SuppressSaveSettings = true;
 			NavigateTo( History.Current, false );
 		}
 
@@ -426,7 +437,7 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 	private async Task<bool> UpdateAssetListAsync( bool recursive, CancellationToken token )
 	{
 		List<object> items = new List<object>();
-		var tagCounts = new Dictionary<string, int>();
+		var tags = new HashSet<string>();
 
 		// Read the controls here. Only file enumeration and filtering run on the worker.
 		var location = CurrentLocation;
@@ -521,34 +532,59 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 
 				items.Add( new AssetEntry( file, asset ) );
 
-				if ( asset != null )
-				{
-					foreach ( var tag in asset.Tags )
-					{
-						tagCounts[tag] = tagCounts.GetValueOrDefault( tag ) + 1;
-					}
-				}
+				if ( !hideTextureSourceImages && asset is not null )
+					tags.UnionWith( asset.Tags );
 			}
 		} );
 
 		if ( token.IsCancellationRequested || !IsValid )
 			return false;
 
+		if ( hideTextureSourceImages )
+		{
+			HideTextureSourceImages( items );
+			foreach ( var entry in items.OfType<AssetEntry>() )
+			{
+				if ( entry.Asset is not null )
+					tags.UnionWith( entry.Asset.Tags );
+			}
+		}
+
 		AssetList.SetItems( items );
 		SortAssetList( lastSortColumn, lastSortAscending );
 
 		Chips.ClearButKeepActive();
 
-		foreach ( var tagPair in tagCounts )
+		foreach ( var tagName in tags )
 		{
 			if ( token.IsCancellationRequested )
 				return false;
 
-			var tag = FindTag( tagPair.Key );
+			var tag = FindTag( tagName );
 			Chips.AddOption( tag );
 		}
 
 		return true;
+	}
+
+	private static void HideTextureSourceImages( List<object> items )
+	{
+		var entries = items.OfType<AssetEntry>();
+		if ( !entries.Any( x => x.AssetType == AssetType.ImageFile ) )
+			return;
+
+		// Only hide the source when its texture is also in the current results.
+		var sourceImages = new HashSet<Asset>();
+		foreach ( var entry in entries.Where( x => x.AssetType == AssetType.Texture ) )
+		{
+			foreach ( var input in entry.Asset.GetCompileInputs() )
+			{
+				if ( input?.AssetType == AssetType.ImageFile )
+					sourceImages.Add( input );
+			}
+		}
+
+		items.RemoveAll( item => item is AssetEntry entry && sourceImages.Contains( entry.Asset ) );
 	}
 
 	private void SortAssetList( string sortBy, bool ascending )
@@ -673,6 +709,15 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 		menu.OpenAt( source.BottomLeft, false );
 	}
 
+	internal void UseThumbnailDefault()
+	{
+		// Remember the user's choice separately from ordinary pickers for the same asset types.
+		ViewModeCookie = $"{SettingsCookie}.Thumbnails.ViewMode";
+		var initialView = AssetList.ViewMode == AssetListViewMode.List ? AssetListViewMode.MediumIcons : AssetList.ViewMode;
+		ViewModeType = (AssetListViewMode)ProjectCookie.Get( ViewModeCookie, (int)initialView );
+	}
+
+	string ViewModeCookie { get; set; }
 	string SettingsCookie { get; set; }
 	string GlobalSettingsCookie { get; set; }
 	bool SuppressSaveSettings { get; set; }
@@ -687,7 +732,7 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 
 		SuppressSaveSettings = true;
 
-		ViewModeType = (AssetListViewMode)ProjectCookie.Get( $"{SettingsCookie}.ViewMode", (int)AssetList.ViewMode );
+		ViewModeType = (AssetListViewMode)ProjectCookie.Get( ViewModeCookie, (int)AssetList.ViewMode );
 		ShowJunkFiles = ProjectCookie.Get( $"{SettingsCookie}.ShowJunkFiles", ShowJunkFiles );
 		HideNonAssets = ProjectCookie.Get( $"{SettingsCookie}.HideNonAssets", HideNonAssets );
 		ShowRecursiveFiles = ProjectCookie.Get( $"{SettingsCookie}.ShowRecursiveFiles", ShowRecursiveFiles );
@@ -723,7 +768,7 @@ public partial class AssetBrowser : Widget, IBrowser, AssetSystem.IEventListener
 		if ( SuppressSaveSettings )
 			return;
 
-		ProjectCookie.Set( $"{SettingsCookie}.ViewMode", (int)AssetList.ViewMode );
+		ProjectCookie.Set( ViewModeCookie, (int)AssetList.ViewMode );
 		ProjectCookie.Set( $"{SettingsCookie}.ShowJunkFiles", ShowJunkFiles );
 		ProjectCookie.Set( $"{SettingsCookie}.HideNonAssets", HideNonAssets );
 		ProjectCookie.Set( $"{SettingsCookie}.ShowRecursiveFiles", ShowRecursiveFiles );

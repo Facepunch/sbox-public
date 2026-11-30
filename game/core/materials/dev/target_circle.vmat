@@ -5,7 +5,7 @@
 	"g_vTexCoordOffset"		"[0.000 0.000]"
 	"g_vTexCoordScale"		"[1.000 1.000]"
 	"g_vTexCoordScrollSpeed"		"[0.000 0.000]"
-	"TextureColor"		"materials/dev/target_circle_color.psd"
+	"TextureColor"		"materials/dev/target_circle_color.png"
 	"g_flCubeMapScalar"		"1.000000"
 	"TextureRoughness"		"materials/default/default_rough.tga"
 	"TextureNormal"		"materials/default/default_normal.tga"

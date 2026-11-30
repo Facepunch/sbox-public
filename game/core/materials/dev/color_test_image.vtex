@@ -6,7 +6,7 @@
 		"CDmeInputTexture"
 		{
 			"m_name" "string" "0"
-			"m_fileName" "string" "./color_test_image.psd"
+			"m_fileName" "string" "./color_test_image.png"
 			"m_colorSpace" "string" "srgb"
 			"m_typeString" "string" "2D"
 			"m_imageProcessorArray" "element_array" 

@@ -1,5 +1,7 @@
 {
     "spawnmenu.tab.spawn": "Spawn",
+    "spawnmenu.rerender_icon": "Re-render Icon",
+    "spawnmenu.rerender_icon_failed": "Couldn't re-render this icon.",
     "spawnmenu.tab.props": "Props",
     "spawnmenu.tab.entity": "Entities",
     "spawnmenu.tab.npcs": "NPCs",

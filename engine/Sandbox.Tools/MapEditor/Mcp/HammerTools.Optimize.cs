@@ -604,7 +604,7 @@ internal static partial class HammerTools
 		".prefab" => "Prefab",
 		".vpcf" => "Particle System",
 		".vsnd" or ".sound" => "Sound",
-		".vtex" or ".png" or ".jpg" or ".tga" or ".psd" => "Texture",
+		".vtex" or ".png" or ".jpg" or ".tga" => "Texture",
 		".vmap" => "Map",
 		var extension => extension.TrimStart( '.' )
 	};

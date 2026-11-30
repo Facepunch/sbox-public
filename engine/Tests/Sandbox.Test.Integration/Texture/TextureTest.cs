@@ -1,4 +1,7 @@
 using System;
+using System.IO;
+using Sandbox.Engine;
+using Sandbox.Resources;
 using Sandbox.UI;
 
 namespace TextureTests;
@@ -6,6 +9,75 @@ namespace TextureTests;
 [TestClass]
 public class TextureTest
 {
+	/// <summary>
+	/// Runtime uploads and generated textures both decode images stored only in memory.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "exr", 16, 12 )]
+	[DataRow( "pfm", 2, 1 )]
+	public void HdrImagesLoadFromMemoryFileSystem( string extension, int width, int height )
+	{
+		var files = FileSystem.CreateMemoryFileSystem();
+		var path = $"memory-image.{extension}";
+		byte[] bytes = extension == "exr"
+			? File.ReadAllBytes( Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "core/dev/env_cubemap_black.exr" ) )
+			: [.. "PF\n2 1\n-1.0\n"u8, .. BitConverter.GetBytes( 1f ), .. new byte[20]];
+		var context = GlobalContext.Current;
+		var previous = context.FileMount;
+		try
+		{
+			files.WriteAllBytes( path, bytes );
+			if ( Graphics.IsAvailable )
+			{
+				using var texture = Texture.LoadFromFileSystem( path, files );
+				Assert.IsNotNull( texture );
+				Assert.AreEqual( (width, height), (texture.Width, texture.Height) );
+			}
+
+			context.FileMount = files;
+			var generator = new ImageFileGenerator { FilePath = path };
+			using var bitmap = generator.CreateImage( ResourceGenerator.Options.Default, default ).AsTask().GetAwaiter().GetResult();
+			Assert.AreEqual( (width, height), (bitmap.Width, bitmap.Height) );
+			Assert.AreEqual( extension == "pfm" ? Color.Red : Color.Black, bitmap.GetPixel( 0, 0 ) );
+		}
+		finally
+		{
+			context.FileMount = previous;
+			files.Dispose();
+		}
+	}
+
+	/// <summary>
+	/// A cached PFM belongs to the filesystem its bytes came from.
+	/// </summary>
+	[TestMethod]
+	public void HdrTextureCacheRespectsFileSystem()
+	{
+		if ( !Graphics.IsAvailable )
+			Assert.Inconclusive( "Set SBOX_TEST_GRAPHICS=1 to load runtime textures." );
+
+		const string path = "shared.pfm";
+		var first = FileSystem.CreateMemoryFileSystem();
+		var second = FileSystem.CreateMemoryFileSystem();
+		try
+		{
+			first.WriteAllBytes( path, [.. "Pf\n1 1\n-1.0\n"u8, .. new byte[4]] );
+			second.WriteAllBytes( path, [.. "Pf\n2 1\n-1.0\n"u8, .. new byte[8]] );
+			using var one = Texture.LoadFromFileSystem( path, first );
+			using var two = Texture.LoadFromFileSystem( path, second );
+			Assert.IsNotNull( one );
+			Assert.IsNotNull( two );
+			Assert.AreEqual( 1, one.Width );
+			Assert.AreEqual( 2, two.Width );
+			Assert.AreSame( one, Texture.LoadFromFileSystem( path, first ) );
+		}
+		finally
+		{
+			first.Dispose();
+			second.Dispose();
+		}
+	}
+
 	[TestMethod]
 	public void ArrayMipDataKeepsEverySlice()
 	{

@@ -6,5 +6,5 @@
 	"F_WORLD_SPACE_SIZE"		"1"
 	"g_flAlphaTestReference"		"0.500000"
 	"g_flUniformPointSize"		"10.000000"
-	"TextureColor"		"materials/editor/logic_achievement.psd"
+	"TextureColor"		"materials/editor/logic_achievement.png"
 }

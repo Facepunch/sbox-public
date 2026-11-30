@@ -9,11 +9,12 @@ internal static class Image
 	{
 		".png",
 		".jpg",
+		".jpeg",
 		".gif",
 		".webp",
 		".tga",
-		".psd",
-		".tif",
+		".exr",
+		".pfm",
 		".ies",
 	};
 
@@ -78,7 +79,7 @@ internal static class Image
 		}
 	}
 
-	internal static unsafe Texture Load( BaseFileSystem filesystem, string filename )
+	private static unsafe Texture LoadNativeFile( BaseFileSystem filesystem, string filename )
 	{
 		if ( !filesystem.FileExists( filename ) )
 			return null;
@@ -151,9 +152,15 @@ internal static class Image
 			Texture tex = default;
 
 			var extension = System.IO.Path.GetExtension( filename );
-			if ( extension == ".tga" || extension == ".psd" || extension == ".tif" )
+			if ( extension is ".exr" or ".pfm" )
 			{
-				tex = Load( filesystem, filename );
+				using var bitmap = Bitmap.CreateFromHdrBytes( filesystem.ReadAllBytes( filename ), extension );
+				return bitmap?.ToTexture();
+			}
+
+			if ( extension == ".tga" )
+			{
+				tex = LoadNativeFile( filesystem, filename );
 			}
 			else if ( extension == ".ies" )
 			{

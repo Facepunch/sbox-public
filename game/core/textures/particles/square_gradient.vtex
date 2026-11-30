@@ -2,7 +2,7 @@
   "Images": null,
   "Sequences": [
     {
-      "Source": "textures/particles/square_gradient.psd",
+      "Source": "textures/particles/square_gradient.png",
       "IsLooping": false,
       "FlipBook": false,
       "Columns": 0,

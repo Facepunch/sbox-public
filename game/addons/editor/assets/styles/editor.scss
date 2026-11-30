@@ -371,6 +371,9 @@
 .textentry.readonly { background-color: $surface; border-color: $line; }
 .textentry.readonly:focus { border-color: $line; }
 .textentry iconpanel { font-size: 14px; color: $text-faint; }
+.textentry.has-icon { padding-right: 32px; }
+.textentry.has-icon > iconpanel { position: absolute; right: 10px; padding-right: 0; }
+.textentry.has-icon > .content-label { min-width: 0; max-width: 100%; overflow: hidden; }
 .textentry .content-label { color: $text; align-self: center; }
 .textentry .content-label.placeholder { color: $text-faint; }
 

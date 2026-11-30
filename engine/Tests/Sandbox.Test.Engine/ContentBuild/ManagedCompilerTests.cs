@@ -183,9 +183,11 @@ public class ManagedCompilerTests
 				pattern.SetPixel( x, y, new Color32( (byte)(x * 36), (byte)(y * 36), 128, (byte)((x + y) * 18) ) );
 		Directory.CreateDirectory( Path.GetDirectoryName( fx.Path( "textures/pattern.png" ) ) );
 		File.WriteAllBytes( fx.Path( "textures/pattern.png" ), pattern.ToPng() );
+		fx.Write( "textures/cookie.svg", """<svg xmlns="http://www.w3.org/2000/svg" width="12" height="6"><rect width="12" height="6" fill="red"/></svg>""" );
 		var text = Sandbox.Json.Serialize( new TextRendering.Scope( "A", Color.White, 14 ) );
 		fx.Write( "graphs/g.fxg", $$"""
 			{
+				"Cookie": { "$compiler": "texture", "$source": "imagefile", "data": { "FilePath": "textures/cookie.svg" } },
 				"Photo": { "$compiler": "texture", "$source": "imagefile", "data": { "FilePath": "textures/pattern.png" } },
 				"Ramp": { "$compiler": "texture", "$source": "gradientlinear", "data": { "Size": "8,8", "Angle": 30 } },
 				"Letter": { "$compiler": "texture", "$source": "text", "data": { "Size": "15,15", "TextScope": {{text}} } },
@@ -201,6 +203,11 @@ public class ManagedCompilerTests
 		(int Width, int Height, int Mips, byte[] Data) Output( string generator, int width ) =>
 			Directory.GetFiles( Path.Combine( generated, generator ), "*.vtex_c" ).Select( x => Texture( File.ReadAllBytes( x ) ) ).Single( x => x.Width == width );
 		var image = Output( "imagefile", 8 );
+		var cookie = Output( "imagefile", 12 );
+		Assert.AreEqual( (12, 6, 1), (cookie.Width, cookie.Height, cookie.Mips) );
+		using var cookiePixels = Bitmap.CreateFromBytes( cookie.Data );
+		Assert.AreEqual( new Color32( 255, 0, 0, 255 ), cookiePixels.GetPixels32()[0] );
+
 		var gradient = Output( "gradientlinear", 8 );
 		var letter = Output( "text", 15 );
 

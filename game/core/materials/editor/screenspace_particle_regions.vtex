@@ -6,7 +6,7 @@
 		"CDmeInputTexture"
 		{
 			"m_name" "string" "SheetTexture"
-			"m_fileName" "string" "materials/editor/screenspace_particle_regions.psd"
+			"m_fileName" "string" "materials/editor/screenspace_particle_regions.png"
 			"m_colorSpace" "string" "linear"
 			"m_typeString" "string" "2D"
 			"m_imageProcessorArray" "element_array" 

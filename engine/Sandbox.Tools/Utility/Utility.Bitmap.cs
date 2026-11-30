@@ -15,7 +15,7 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Load a float bitmap. This is usually a png, tga, exr, psd
+	/// Load a float bitmap. Common formats include PNG, TGA and EXR.
 	/// </summary>
 	public static FloatBitmap LoadBitmap( string filename )
 	{

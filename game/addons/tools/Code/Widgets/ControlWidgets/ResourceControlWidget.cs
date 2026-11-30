@@ -1,4 +1,6 @@
-﻿namespace Editor;
+﻿using Sandbox.Resources;
+
+namespace Editor;
 
 [CustomEditor( typeof( Resource ) )]
 public class ResourceControlWidget : ControlWidget
@@ -6,6 +8,7 @@ public class ResourceControlWidget : ControlWidget
 	AssetType AssetType;
 
 	IconButton PreviewButton;
+	readonly AssetPickerEdit pickerEdit = new();
 
 	public override bool IsControlButton => !IsControlDisabled;
 	public override bool SupportsMultiEdit => true;
@@ -51,7 +54,7 @@ public class ResourceControlWidget : ControlWidget
 	protected override void PaintControl()
 	{
 		var resource = SerializedProperty.GetValue<Resource>( null );
-		var asset = resource != null ? AssetSystem.FindByPath( resource.ResourcePath ) : null;
+		var asset = FindSourceAsset( resource );
 
 		var rect = new Rect( 0, Size );
 
@@ -152,7 +155,7 @@ public class ResourceControlWidget : ControlWidget
 		var m = new ContextMenu();
 
 		var resource = SerializedProperty.GetValue<Resource>( null );
-		var asset = (resource != null) ? AssetSystem.FindByPath( resource.ResourcePath ) : null;
+		var asset = FindSourceAsset( resource );
 
 		m.AddOption( "Open in Editor", "edit", () => asset?.OpenInEditor() ).Enabled = asset != null && !asset.IsProcedural;
 		m.AddOption( "Find in Asset Browser", "search", () => LocalAssetBrowser.OpenTo( asset, true ) ).Enabled = asset is not null;
@@ -173,77 +176,78 @@ public class ResourceControlWidget : ControlWidget
 		if ( ReadOnly ) return;
 
 		var resource = SerializedProperty.GetValue<Resource>( null );
-		var asset = resource != null ? AssetSystem.FindByPath( resource.ResourcePath ) : null;
+		var asset = FindSourceAsset( resource );
 
 		var assetType = AssetType.FromType( resource.IsValid() ? resource.GetType() : SerializedProperty.PropertyType );
 
-		PropertyStartEdit();
-
 		var picker = AssetPicker.Create( null, assetType, new AssetPicker.PickerOptions()
 		{
-			EnableMultiselect = IsInList
+			EnableMultiselect = IsInList,
+			HideTextureSourceImages = AssetType == AssetType.Texture,
+			AdditionalTypes = AssetType == AssetType.Texture ? [AssetType.ImageFile] : null
 		} );
 		picker.Title = $"Select {SerializedProperty.DisplayName}";
-		picker.OnAssetHighlighted = ( o ) => UpdateFromAsset( o.FirstOrDefault() );
-		picker.OnAssetPicked = ( o ) =>
-		{
-			UpdateFromAssets( o );
-			PropertyFinishEdit();
-		};
+		pickerEdit.Bind<Resource>( picker, SerializedProperty, ( assets, version ) => UpdateFromAssets( assets, version, fromPicker: true ) );
 		picker.Show();
 
 		picker.SetSelection( asset );
 
-		if ( SerializedProperty.TryGetAttribute<AssetHintAttribute>( out var hint ) )
-		{
-			picker.SetSearchText( hint.Pattern );
-		}
+		picker.ApplyHint( SerializedProperty );
 	}
 
-	private void UpdateFromAsset( Asset asset )
+	static Asset FindSourceAsset( Resource resource )
 	{
-		if ( asset is null ) return;
-		if ( !CanAssignAssetType( asset ) ) return;
+		if ( resource is null ) return null;
 
-		Resource resource;
-		if ( SerializedProperty.PropertyType.IsInterface )
-		{
-			// For interface types, use the asset directly since we've already verified
-			// it implements our interface in CanAssignAssetType
-			resource = asset.LoadResource<GameResource>();
-		}
-		else
-		{
-			resource = asset.LoadResource( SerializedProperty.PropertyType );
-		}
+		var path = resource.ResourcePath;
+		if ( resource.EmbeddedResource is { ResourceGenerator: "imagefile" } image )
+			path = (string)image.Data?[nameof( ImageFileGenerator.FilePath )];
 
-		SerializedProperty.Parent?.NoteStartEdit( SerializedProperty );
-		SerializedProperty.SetValue( resource );
-		SerializedProperty.Parent?.NoteFinishEdit( SerializedProperty );
+		return AssetSystem.FindByPath( path );
 	}
 
-	private void UpdateFromAssets( Asset[] assets )
+	async Task<bool> UpdateFromAssets( Asset[] assets, int version, bool fromPicker = false )
 	{
-		if ( assets.Length == 0 ) return;
+		var resources = new List<Resource>( assets.Length );
 
-		if ( CanAssignAssetType( assets[0] ) )
+		foreach ( var asset in assets )
 		{
-			var resource = assets[0].LoadResource( SerializedProperty.PropertyType );
-			SerializedProperty.SetValue( resource );
-		}
+			if ( !CanAssignAssetType( asset ) ) continue;
 
-		if ( !IsValid ) return;
-
-		if ( IsInList )
-		{
-			var list = Parent.Parent as ListControlWidget;
-			for ( int i = 1; i < assets.Length; i++ )
+			if ( AssetType == AssetType.Texture && asset.AssetType == AssetType.ImageFile )
 			{
-				if ( !CanAssignAssetType( assets[i] ) ) continue;
-				var newResource = assets[i].LoadResource( SerializedProperty.PropertyType );
-				list?.Collection.Add( newResource );
+				try
+				{
+					var generator = new ImageFileGenerator { FilePath = asset.RelativePath };
+					var texture = await generator.CreateAsync( ResourceGenerator.Options.Default, default );
+					if ( !texture.IsValid() || texture == Texture.Invalid ) return false;
+					resources.Add( texture );
+				}
+				catch ( Exception ex )
+				{
+					Log.Warning( ex, $"Could not load image '{asset.RelativePath}'." );
+					return false;
+				}
 			}
+			else
+			{
+				var type = SerializedProperty.PropertyType.IsInterface ? typeof( GameResource ) : SerializedProperty.PropertyType;
+				resources.Add( asset.LoadResource( type ) );
+			}
+
+			// Loading an image can finish after the user has picked something else.
+			if ( version != pickerEdit.Version || !IsValid ) return false;
 		}
+
+		if ( resources.Count == 0 ) return false;
+
+		var list = IsInList ? Parent.Parent as ListControlWidget : null;
+		if ( !fromPicker ) SerializedProperty.Parent?.NoteStartEdit( SerializedProperty );
+		SerializedProperty.SetValue( resources[0] );
+		for ( int i = 1; i < resources.Count; i++ )
+			list?.Collection.Add( resources[i] );
+		if ( !fromPicker ) SerializedProperty.Parent?.NoteFinishEdit( SerializedProperty );
+		return true;
 	}
 
 	public override void OnDragHover( DragEvent ev )
@@ -270,9 +274,7 @@ public class ResourceControlWidget : ControlWidget
 	{
 		if ( ev.Data.Url?.Scheme == "https" )
 		{
-			PropertyStartEdit();
-			_ = DroppedUrl( ev.Data.Text );
-			PropertyFinishEdit();
+			_ = DroppedUrl( ev.Data.Text, pickerEdit.NextVersion() );
 			ev.Action = DropAction.Link;
 			return;
 		}
@@ -285,9 +287,7 @@ public class ResourceControlWidget : ControlWidget
 		if ( !CanAssignAssetType( asset ) )
 			return;
 
-		PropertyStartEdit();
-		UpdateFromAsset( asset );
-		PropertyFinishEdit();
+		_ = UpdateFromAssets( [asset], pickerEdit.NextVersion() );
 		ev.Action = DropAction.Link;
 	}
 
@@ -297,6 +297,8 @@ public class ResourceControlWidget : ControlWidget
 		{
 			return false;
 		}
+
+		if ( AssetType == AssetType.Texture && asset.AssetType == AssetType.ImageFile ) return true;
 
 		if ( AssetType == null )
 		{
@@ -339,7 +341,7 @@ public class ResourceControlWidget : ControlWidget
 		return true;
 	}
 
-	async Task DroppedUrl( string identUrl )
+	async Task DroppedUrl( string identUrl, int version )
 	{
 		Asset asset;
 		try
@@ -352,16 +354,14 @@ public class ResourceControlWidget : ControlWidget
 			return;
 		}
 
-		if ( !CanAssignAssetType( asset ) )
-			return;
-
-		UpdateFromAsset( asset );
+		if ( version == pickerEdit.Version && IsValid )
+			await UpdateFromAssets( [asset], version );
 	}
 
 	protected override void OnDragStart()
 	{
 		var resource = SerializedProperty.GetValue<Resource>( null );
-		var asset = resource != null ? AssetSystem.FindByPath( resource.ResourcePath ) : null;
+		var asset = FindSourceAsset( resource );
 
 		if ( asset == null )
 			return;
@@ -376,21 +376,22 @@ public class ResourceControlWidget : ControlWidget
 		var resource = SerializedProperty.GetValue<Resource>( null );
 		if ( resource == null ) return;
 
-		var asset = AssetSystem.FindByPath( resource.ResourcePath );
+		var asset = FindSourceAsset( resource );
 		if ( asset == null ) return;
 
-		EditorUtility.Clipboard.Copy( asset.Path );
+		EditorUtility.Clipboard.Copy( asset.AssetType == AssetType.ImageFile ? asset.RelativePath : asset.Path );
 	}
 
 	void Paste()
 	{
 		var path = EditorUtility.Clipboard.Paste();
 		var asset = AssetSystem.FindByPath( path );
-		UpdateFromAsset( asset );
+		_ = UpdateFromAssets( [asset], pickerEdit.NextVersion() );
 	}
 
 	void Clear()
 	{
+		pickerEdit.NextVersion();
 		SerializedProperty.Parent.NoteStartEdit( SerializedProperty );
 		SerializedProperty.SetValue( (Resource)null );
 		SerializedProperty.Parent.NoteFinishEdit( SerializedProperty );

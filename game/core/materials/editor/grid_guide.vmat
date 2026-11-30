@@ -10,7 +10,7 @@
 	"g_vTexCoordOffset"		"[0.000 0.000]"
 	"g_vTexCoordScale"		"[1.000 1.000]"
 	"g_vTexCoordScrollSpeed"		"[0.000 0.000]"
-	"TextureColor"		"materials/editor/grid_guide.psd"
+	"TextureColor"		"materials/editor/grid_guide.png"
 	"g_bFogEnabled"		"1"
 	"g_flDirectionalLightmapStrength"		"1.000000"
 	"g_flMetalness"		"0.000000"

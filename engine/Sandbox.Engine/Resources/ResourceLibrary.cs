@@ -932,6 +932,23 @@ public static class ResourceLibrary
 		return resource.RenderThumbnail( new() { Width = width, Height = height } );
 	}
 
+	/// <summary>
+	/// Re-render a resource or package thumbnail, update its shared thumb: texture and save it to the local thumbnail cache.
+	/// </summary>
+	public static async Task<bool> RebuildThumbnailAsync( string path )
+	{
+		if ( string.IsNullOrWhiteSpace( path ) ) return false;
+		path = Resource.FixPath( path );
+
+		var ct = GlobalContext.Current.CancellationTokenSource?.Token ?? default;
+		var resource = TextureLoader.ThumbLoader.IsPackage( path ) ? await Cloud.Load<Resource>( path ) : await LoadAsync<Resource>( path );
+		var texture = Texture.Find( $"thumb:{path}" );
+		if ( texture is { IsLoaded: false } )
+			texture = await Texture.LoadAsync( $"thumb:{path}" );
+
+		return !ct.IsCancellationRequested && TextureLoader.ThumbLoader.Render( resource, texture, new ThumbnailCache( path ), rebuild: true );
+	}
+
 	public interface IEventListener
 	{
 		/// <summary>

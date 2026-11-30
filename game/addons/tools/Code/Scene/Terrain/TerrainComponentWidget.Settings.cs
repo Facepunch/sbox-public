@@ -224,7 +224,7 @@ partial class TerrainComponentWidget : ComponentEditorWidget
 		var fd = new FileDialog( null ) { Title = "Import Splatmap(s) from image file(s)..." };
 		fd.SetFindExistingFiles();
 		fd.SetModeOpen();
-		fd.SetNameFilter( "Image File (*.png *.tga *.jpg *.psd)" );
+		fd.SetNameFilter( "Image File (*.png *.tga *.jpg)" );
 
 		if ( !fd.Execute() )
 			return;

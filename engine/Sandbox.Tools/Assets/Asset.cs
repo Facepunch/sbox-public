@@ -257,6 +257,11 @@ public abstract partial class Asset
 	public abstract List<Asset> GetReferences( bool deep );
 
 	/// <summary>
+	/// Returns the assets read directly by the compiler, such as the source images of a texture.
+	/// </summary>
+	public virtual List<Asset> GetCompileInputs() => [];
+
+	/// <summary>
 	/// Returns assets that depend/use this asset.
 	/// </summary>
 	/// <param name="deep">Whether to recurse. For example, will also include maps that are using models which use this material asset, as opposed to returning just the models.</param>

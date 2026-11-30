@@ -6,5 +6,5 @@
 	"F_WORLD_SPACE_SIZE"		"1"
 	"g_flAlphaTestReference"		"0.300000"
 	"g_flUniformPointSize"		"16.000000"
-	"TextureColor"		"materials/editor/procspawn_constraint_target_near_entity.psd"
+	"TextureColor"		"materials/editor/procspawn_constraint_target_near_entity.png"
 }

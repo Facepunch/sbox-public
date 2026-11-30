@@ -9,5 +9,5 @@
 	"g_vNormalTexCoordScale"		"[1.000 1.000]"
 	"TextureNormal"		"materials/default/default_normal.tga"
 	"g_flAlphaTestReference"		"0.500000"
-	"TextureTranslucency"		"models/vr/autochap_hand.psd"
+	"TextureTranslucency"		"models/vr/autochap_hand.png"
 }

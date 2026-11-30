@@ -84,7 +84,13 @@ public partial class CanvasPanel : Panel
 	}
 
 	Vector2 _panMouse;
+	string _panButton;
 	Vector2? _zoomSpan;
+
+	/// <summary>
+	/// Mouse buttons that can start a pan. The middle button pans by default.
+	/// </summary>
+	protected virtual bool IsPanButton( string button ) => button == "mousemiddle";
 
 	public CanvasPanel()
 	{
@@ -173,7 +179,7 @@ public partial class CanvasPanel : Panel
 			e.StopPropagation();
 			return;
 		}
-		if ( e.Button != "mousemiddle" || IsBoxSelecting || !CanNavigate || !Viewport.IsInside( MousePosition ) )
+		if ( !IsPanButton( e.Button ) || IsPanning || IsBoxSelecting || !CanNavigate || !Viewport.IsInside( MousePosition ) )
 		{
 			base.OnMouseDown( e );
 			return;
@@ -181,6 +187,7 @@ public partial class CanvasPanel : Panel
 		e.StopPropagation();
 		Focus();
 		IsPanning = true;
+		_panButton = e.Button;
 		_panMouse = MousePosition;
 	}
 	protected override void OnMouseMove( MousePanelEvent e )
@@ -209,7 +216,7 @@ public partial class CanvasPanel : Panel
 			e.StopPropagation();
 			return;
 		}
-		if ( !IsPanning || e.Button != "mousemiddle" )
+		if ( !IsPanning || e.Button != _panButton )
 		{
 			base.OnMouseUp( e );
 			return;

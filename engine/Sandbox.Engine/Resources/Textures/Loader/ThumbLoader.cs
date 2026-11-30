@@ -1,3 +1,4 @@
+using Sandbox.Engine;
 using Sandbox.Mounting;
 using System.Threading;
 
@@ -24,7 +25,7 @@ internal static class ThumbLoader
 
 			placeholder.IsLoaded = false;
 
-			_ = LoadIntoTexture( filename, placeholder );
+			_ = LoadIntoTexture( filename, placeholder, GlobalContext.Current.CancellationTokenSource?.Token ?? default );
 
 			return placeholder;
 		}
@@ -39,11 +40,18 @@ internal static class ThumbLoader
 	{
 		try
 		{
-			var filename = url[(url.IndexOf( ':' ) + 1)..];
+			var filename = Resource.FixPath( url["thumb:".Length..] );
 
-			// One day we'll support things like ?width=512 and ?mode=wide ?mode=tall
-
+			var cache = new ThumbnailCache( filename );
+			using var local = await Task.Run( cache.LoadLooseBitmap, ct );
 			if ( ct.IsCancellationRequested ) return;
+
+			if ( local is not null )
+			{
+				using var texture = local.ToTexture();
+				placeholder.CopyFrom( texture );
+				return;
+			}
 
 			//
 			// if it's from a mount then get it from the mount system
@@ -78,6 +86,9 @@ internal static class ThumbLoader
 				var t = MountUtility.GetPreviewTexture( loader );
 				if ( !t.IsValid() ) return;
 
+				while ( !t.IsLoaded )
+					await Task.Delay( 10, ct );
+
 				placeholder.CopyFrom( t );
 				return;
 			}
@@ -85,12 +96,9 @@ internal static class ThumbLoader
 			//
 			// if it looks like a package, try to load the thumb from there
 			//
-			var compiledPath = filename.EndsWith( "_c" ) ? filename : $"{filename}_c";
-			if ( filename.Count( x => x == '/' || x == '\\' ) == 0 && filename.Count( '.' ) == 1
-				&& !(compiledPath.EndsWith( ".vmdl_c", StringComparison.OrdinalIgnoreCase ) && FileSystem.Mounted.FileExists( compiledPath ))
-				&& Package.TryParseIdentParts( filename, out var ident ) )
+			if ( IsPackage( filename ) )
 			{
-				var packageInfo = await Package.FetchAsync( $"{ident.org}.{ident.package}", true );
+				var packageInfo = await Package.FetchAsync( filename, true );
 				if ( packageInfo == null || ct.IsCancellationRequested ) return;
 
 				var thumb = await ImageUrl.LoadFromUrl( packageInfo.Thumb, ct );
@@ -107,7 +115,7 @@ internal static class ThumbLoader
 
 			if ( ct.IsCancellationRequested ) return;
 
-			var imagePath = $"{compiledPath}.t.png";
+			var imagePath = $"{filename}_c.t.png";
 			if ( FileSystem.Mounted.FileExists( imagePath ) )
 			{
 				using var bitmap = Bitmap.CreateFromBytes( await FileSystem.Mounted.ReadAllBytesAsync( imagePath ) );
@@ -118,8 +126,7 @@ internal static class ThumbLoader
 				return;
 			}
 
-			var cache = new ThumbnailCache( filename );
-			using var cached = await Task.Run( cache.LoadBitmap, ct );
+			using var cached = await Task.Run( cache.LoadBakedBitmap, ct );
 			if ( ct.IsCancellationRequested ) return;
 
 			if ( cached is not null )
@@ -129,17 +136,37 @@ internal static class ThumbLoader
 				return;
 			}
 
-			using var rendered = await ResourceLibrary.GetThumbnail( filename, 512, 512 );
-			if ( rendered is null || ct.IsCancellationRequested ) return;
-
-			using var thumbnail = rendered.Resize( 256, 256 );
-			using var generated = thumbnail.ToTexture();
-			placeholder.CopyFrom( generated );
-			cache.Save( thumbnail );
+			var resource = await ResourceLibrary.LoadAsync<Resource>( filename );
+			if ( !ct.IsCancellationRequested )
+				Render( resource, placeholder, cache );
 		}
 		finally
 		{
 			placeholder.IsLoaded = true;
 		}
+	}
+
+	internal static bool Render( Resource resource, Texture target, ThumbnailCache cache, bool rebuild = false )
+	{
+		if ( !resource.IsValid() ) return false;
+
+		using var rendered = resource.RenderThumbnail( new() { Width = 512, Height = 512, IsRuntime = true, IsRebuild = rebuild } );
+		if ( rendered is null ) return false;
+
+		using var thumbnail = rendered.Resize( 256, 256 );
+		if ( target.IsValid() )
+		{
+			using var generated = thumbnail.ToTexture();
+			target.CopyFrom( generated );
+		}
+
+		cache.Save( thumbnail );
+		return true;
+	}
+
+	internal static bool IsPackage( string path )
+	{
+		if ( path.Contains( '/' ) || path.Contains( '\\' ) || path.Count( c => c == '.' ) != 1 ) return false;
+		return !FileSystem.Mounted.FileExists( $"{path}_c" ) && Package.TryParseIdentParts( path, out _ );
 	}
 }

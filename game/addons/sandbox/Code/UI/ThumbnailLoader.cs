@@ -130,8 +130,13 @@ public static class ThumbnailLoader
 
 		try
 		{
-			var entity = MountedEntity( path );
-			texture = entity is null ? await Texture.LoadAsync( path ) : await entity.LoadMountedIconAsync();
+			if ( path.StartsWith( "thumb:", StringComparison.OrdinalIgnoreCase ) && path.EndsWith( ".sent", StringComparison.OrdinalIgnoreCase )
+				&& ResourceLibrary.Get<ScriptedEntity>( path[6..] )?.RequiredMount is { Length: > 0 } mount )
+			{
+				await Sandbox.Mounting.Directory.Mount( mount );
+			}
+
+			texture = await Texture.LoadAsync( path );
 		}
 		catch ( Exception e )
 		{
@@ -144,19 +149,6 @@ public static class ThumbnailLoader
 			Loaded[path] = texture;
 		else
 			Failed.Add( path );
-	}
-
-	/// <summary>
-	/// The entity a <c>thumb:</c> path is for when its art comes from a mounted game. Its prefab has nothing to render
-	/// until the mount loads it, so the entity makes its icon from the mount instead.
-	/// </summary>
-	static ScriptedEntity MountedEntity( string path )
-	{
-		if ( !path.StartsWith( "thumb:", StringComparison.OrdinalIgnoreCase ) || !path.EndsWith( ".sent", StringComparison.OrdinalIgnoreCase ) )
-			return null;
-
-		var entity = ResourceLibrary.Get<ScriptedEntity>( path[6..] );
-		return string.IsNullOrEmpty( entity?.RequiredMount ) ? null : entity;
 	}
 
 }

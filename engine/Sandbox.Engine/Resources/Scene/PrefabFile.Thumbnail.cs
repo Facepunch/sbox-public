@@ -53,9 +53,21 @@ public partial class PrefabFile
 	/// </summary>
 	public override Bitmap RenderThumbnail( ThumbnailOptions options )
 	{
+		if ( !options.IsRuntime || !Mounting.MountUtility.IsMountPath( ResourcePath ) || GetMetadata( "PreviewModel" ) is not { Length: > 0 } path )
+			return RenderThumbnail( options, null );
+
+		var model = Model.Load( path );
+		return model.IsValid() && !model.IsError ? RenderThumbnail( options, model ) : null;
+	}
+
+	/// <summary>
+	/// Render the prefab with a model supplied at spawn time in its empty model renderer.
+	/// </summary>
+	public Bitmap RenderThumbnail( ThumbnailOptions options, Model previewModel )
+	{
 		if ( RootObject is null ) return null;
 
-		return RenderThumbnail( options, ThumbnailCamera.Find( GetScene() ), null );
+		return RenderThumbnail( options, ThumbnailCamera.Find( GetScene() ), previewModel );
 	}
 
 	private Bitmap RenderThumbnail( ThumbnailOptions options, ThumbnailCamera camera, Model previewModel )

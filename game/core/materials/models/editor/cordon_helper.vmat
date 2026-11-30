@@ -6,7 +6,7 @@
 	"g_vColorTint"		"[1.000000 1.000000 1.000000 0.000000]"
 	"g_vTexCoordOffset"		"[0.000 0.000]"
 	"g_vTexCoordScale"		"[1.000 1.000]"
-	"TextureColor"		"materials/models/editor/cordon_helper.psd"
+	"TextureColor"		"materials/models/editor/cordon_helper.png"
 	"g_vGlossinessRange"		"[0.000 1.000]"
 	"TextureGlossiness"		"materials/default/default_gloss.tga"
 	"g_flBumpStrength"		"1.000000"
@@ -14,5 +14,5 @@
 	"TextureNormal"		"materials/default/default_normal.tga"
 	"g_flSelfIllumScale"		"1.000000"
 	"g_vSelfIllumTint"		"[1.000000 1.000000 1.000000 0.000000]"
-	"TextureSelfIllumMask"		"materials/models/editor/cordon_helper.psd"
+	"TextureSelfIllumMask"		"materials/models/editor/cordon_helper.png"
 }

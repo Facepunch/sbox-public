@@ -12,6 +12,12 @@ public partial class TagPicker
 			this.option = option;
 
 			MinimumWidth = Theme.RowHeight;
+			if ( option.PixmapIcon is null && option.Icon is null )
+			{
+				Paint.SetDefaultFont( 8 );
+				MinimumWidth = MathF.Max( Theme.RowHeight, Paint.MeasureText( option.Title ).x + 8 );
+			}
+
 			MinimumHeight = Theme.RowHeight;
 			Cursor = CursorShape.Finger;
 			ToolTip = option.Title;
@@ -49,8 +55,9 @@ public partial class TagPicker
 			}
 			else
 			{
-				Paint.SetPen( option.Color.WithAlpha( alpha ) );
-				Paint.DrawText( r, option.Title, TextFlag.LeftCenter );
+				Paint.SetDefaultFont( 8 );
+				Paint.SetPen( option.Color.a > 0 ? option.Color.WithAlpha( alpha ) : Theme.TextControl );
+				Paint.DrawText( r, option.Title, TextFlag.Center );
 			}
 		}
 

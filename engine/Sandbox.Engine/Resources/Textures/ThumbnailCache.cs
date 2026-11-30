@@ -65,7 +65,7 @@ internal sealed class ThumbnailCache
 	/// </summary>
 	internal Bitmap LoadBitmap() => LoadLooseBitmap() ?? LoadBakedBitmap();
 
-	Bitmap LoadBakedBitmap()
+	internal Bitmap LoadBakedBitmap()
 	{
 		var bakedKey = GetBakedKeyForPath( bakedModelPath );
 		if ( bakedKey is null || !BakeCache.TryGet( bakedKey, out var baked ) ) return null;
@@ -81,7 +81,7 @@ internal sealed class ThumbnailCache
 		}
 	}
 
-	Bitmap LoadLooseBitmap()
+	internal Bitmap LoadLooseBitmap()
 	{
 		try
 		{

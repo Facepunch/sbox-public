@@ -2,7 +2,7 @@
   "Images": null,
   "Sequences": [
     {
-      "Source": "textures/lightcookies/caustic_a/caustic_a.tga",
+      "Source": "textures/lightcookies/caustic_a.tga",
       "IsLooping": true,
       "FlipBook": true,
       "Columns": 4,

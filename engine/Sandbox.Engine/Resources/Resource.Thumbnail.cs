@@ -13,6 +13,16 @@ public partial class Resource
 
 	public record struct ThumbnailOptions
 	{
+		/// <summary>
+		/// The thumbnail is for local display and can include art from installed mounts.
+		/// </summary>
+		public bool IsRuntime { get; internal set; }
+
+		/// <summary>
+		/// The caller requested a fresh render from the asset.
+		/// </summary>
+		public bool IsRebuild { get; internal set; }
+
 		public int Width { get; set; }
 		public int Height { get; set; }
 	}

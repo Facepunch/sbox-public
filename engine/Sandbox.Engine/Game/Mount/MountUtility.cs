@@ -108,6 +108,9 @@ public static class MountUtility
 
 	internal static void FlushCache()
 	{
+		foreach ( var job in _jobs )
+			job.Texture.IsLoaded = true;
+
 		_jobs.Clear();
 		_activeJobs.Clear();
 		_cache.Clear();
@@ -248,6 +251,7 @@ class RenderJob
 		using var bitmap = new Bitmap( 256, 256 );
 		bitmap.Clear( Color.Transparent );
 		Texture = bitmap.ToTexture( true );
+		Texture.IsLoaded = false;
 	}
 
 	public void Start()
@@ -257,10 +261,17 @@ class RenderJob
 
 	public async Task Run()
 	{
-		using var icon = await Model.RenderSpawnIconAsync( Path );
-		if ( icon is null ) return;
+		try
+		{
+			using var icon = await Model.RenderSpawnIconAsync( Path );
+			if ( icon is null ) return;
 
-		Texture.Update( icon );
-		_cache.Save( icon );
+			Texture.Update( icon );
+			_cache.Save( icon );
+		}
+		finally
+		{
+			Texture.IsLoaded = true;
+		}
 	}
 }
