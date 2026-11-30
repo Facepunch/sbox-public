@@ -157,6 +157,7 @@ internal static partial class VRSystem
 		Log.Info( $"Session state: {SessionState}" );
 		Log.Info( $"Tracking space: {Session?.SpaceType}" );
 		Log.Info( $"Hand tracking: {(Runtime.SupportsHandTracking ? "supported" : "not supported")}" );
+		Log.Info( $"Controllers: {Actions?.Profiles[0] ?? "none"} (left), {Actions?.Profiles[1] ?? "none"} (right)" );
 
 		Log.Info( $"------------------------------------------------------------------------------------------------------------------------" );
 
@@ -279,6 +280,7 @@ internal static partial class VRSystem
 		}
 
 		EyeRenderTargetSize = new Vector2( Session.EyeSize.x, Session.EyeSize.y );
+		AttachActions();
 
 		Log.Trace( $"Eye render target dims: {EyeRenderTargetSize}" );
 		Log.Trace( $"Tracking space: {Session.SpaceType}" );
@@ -296,6 +298,7 @@ internal static partial class VRSystem
 		{
 			Session.RequestExit();
 			DestroyFrameResources();
+			Actions?.Detach();
 			Session.Dispose();
 			Session = null;
 		}
@@ -319,6 +322,7 @@ internal static partial class VRSystem
 			return;
 
 		RefreshRate = Session.RefreshRate();
+		SyncActions();
 		LocateForFrame();
 	}
 
@@ -414,6 +418,8 @@ internal static partial class VRSystem
 
 		State = States.Inactive;
 		HasHeadset = false;
+		Actions?.Dispose();
+		Actions = null;
 		Runtime?.Dispose();
 		Runtime = null;
 		VRInput.Current = null;

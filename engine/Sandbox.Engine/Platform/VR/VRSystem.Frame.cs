@@ -31,11 +31,10 @@ internal static partial class VRSystem
 	/// </summary>
 	static void LocateForFrame()
 	{
-		var last = Interlocked.Read( ref lastDisplayTime );
-		var period = Interlocked.Read( ref displayPeriod );
-		if ( last == 0 ) return;
+		var time = PoseTime;
+		if ( time == 0 ) return;
 
-		if ( !Session.LocateViews( last + period * 2, out var left, out var right ) )
+		if ( !Session.LocateViews( time, out var left, out var right ) )
 		{
 			mainViews.Valid = false;
 			return;
