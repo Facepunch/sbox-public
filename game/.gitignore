@@ -17,6 +17,15 @@
 obj
 launchSettings.json
 
+# Cloud builds publish runtime files alongside asset outputs.
+/core/**/*.*_d
+/core/**/*.navdata
+/core/**/*.csx
+/addons/*/Assets/**/*.*_d
+/addons/*/Assets/**/*.navdata
+/addons/*/Assets/**/*.csx
+!/addons/sandbox/Assets/postprocess/**/*.csx
+
 # Runtime files
 /.source2
 /config/**/*.json

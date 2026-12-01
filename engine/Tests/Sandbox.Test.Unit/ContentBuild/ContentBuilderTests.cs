@@ -1038,6 +1038,130 @@ public class ContentBuilderTests
 	}
 
 	[TestMethod]
+	public void CloudFilesArePublishedPerRootAndPrunedWhenNoLongerReferenced()
+	{
+		using var fx = new Fixture();
+		var cloud = Directory.CreateDirectory( Path.Combine( fx.Dir, "cloud" ) ).FullName;
+		var other = Directory.CreateDirectory( Path.Combine( fx.Dir, "addon" ) ).FullName;
+		var otherCloud = Directory.CreateDirectory( Path.Combine( fx.Dir, "addon-cloud" ) ).FullName;
+		var newer = Path.Combine( cloud, "downloaded.vmat_c" );
+		File.WriteAllText( newer, "downloaded material" );
+		File.Copy( newer, Path.Combine( fx.Root, "downloaded.vmat_c" ) ); // unpacked output without a build record
+		File.WriteAllText( Path.Combine( otherCloud, "model.vmdl_c" ), "downloaded model" );
+		File.WriteAllText( Path.Combine( otherCloud, "local.vmat_c" ), "downloaded duplicate" );
+		File.WriteAllText( Path.Combine( otherCloud, "picture.png" ), "source input" );
+		File.WriteAllText( Path.Combine( otherCloud, "runtime.csx" ), "runtime script" );
+		File.WriteAllText( Path.Combine( otherCloud, "editor-only.vmdl_c" ), "authoring input" );
+		File.WriteAllText( Path.Combine( other, "editor-consumer.vmdl" ), "reads *editor-only.vmdl" );
+		fx.Write( "local.vmat", "authored material" );
+		fx.Write( "consumer.vmdl", "reads *downloaded.vmat" );
+
+		var firstRoot = new ContentRoot( "unit", fx.Root, fx.State ) { CloudAssetsDirectory = cloud };
+		var secondRoot = new ContentRoot( "addon", other, Path.Combine( fx.Dir, "addon-state" ) ) { CloudAssetsDirectory = otherCloud };
+		WriteCloudManifest( firstRoot, "downloaded.vmat_c" );
+		WriteCloudManifest( secondRoot, "model.vmdl_c", "local.vmat_c", "runtime.csx" );
+		var request = new BuildRequest
+		{
+			Roots = [firstRoot, secondRoot],
+			ReadOnlyMounts = [("cloud", cloud), ("addon-cloud", otherCloud)],
+		};
+
+		var first = ContentBuilder.Build( request, fx.Compiler );
+		Assert.IsTrue( first.Success, first.Log.ToString() );
+		StringAssert.Contains( fx.Read( "consumer.vmdl_c" ), "downloaded material" );
+		Assert.AreEqual( "downloaded model", File.ReadAllText( Path.Combine( other, "model.vmdl_c" ) ) );
+		Assert.IsFalse( File.Exists( Path.Combine( other, "picture.png" ) ) );
+		Assert.AreEqual( "downloaded duplicate", File.ReadAllText( Path.Combine( other, "local.vmat_c" ) ) );
+		Assert.AreEqual( "runtime script", File.ReadAllText( Path.Combine( other, "runtime.csx" ) ) );
+		Assert.IsFalse( File.Exists( Path.Combine( other, "editor-only.vmdl_c" ) ) );
+		StringAssert.Contains( File.ReadAllText( Path.Combine( other, "editor-consumer.vmdl_c" ) ), "authoring input" );
+		AssertJobs( ContentBuilder.Build( request, fx.Compiler ) );
+
+		File.WriteAllText( newer, "new downloaded material" );
+		File.Delete( Path.Combine( otherCloud, "model.vmdl_c" ) );
+		WriteCloudManifest( secondRoot, "local.vmat_c" );
+		var update = ContentBuilder.Build( request, fx.Compiler );
+		Assert.IsTrue( update.Success, update.Log.ToString() );
+		Assert.AreEqual( "new downloaded material", fx.Read( "downloaded.vmat_c" ), string.Join( "\n", update.Warnings ) );
+		AssertJobs( update, "unit:consumer.vmdl" );
+		StringAssert.Contains( fx.Read( "consumer.vmdl_c" ), "new downloaded material" );
+		Assert.IsFalse( File.Exists( Path.Combine( other, "model.vmdl_c" ) ) );
+		Assert.IsFalse( File.Exists( Path.Combine( other, "runtime.csx" ) ) );
+		Assert.IsTrue( fx.Exists( "local.vmat_c" ) );
+
+		static void WriteCloudManifest( ContentRoot root, params string[] files )
+		{
+			Directory.CreateDirectory( root.StateDirectory );
+			File.WriteAllText( root.CloudRuntimeManifest, JsonSerializer.Serialize( files ) );
+		}
+	}
+
+	[TestMethod]
+	public void CloudPublicationReusesBothFileStampsAndStillPicksUpChanges()
+	{
+		using var fx = new Fixture();
+		var cloud = Directory.CreateDirectory( Path.Combine( fx.State, "cloud" ) ).FullName;
+		var root = new ContentRoot( "unit", fx.Root, fx.State ) { CloudAssetsDirectory = cloud };
+		var request = new BuildRequest { Roots = [root] };
+		const string relative = "downloaded.vmdl_c";
+		var source = Path.Combine( cloud, relative );
+		var target = Path.Combine( fx.Root, relative );
+		File.WriteAllText( source, "v001" );
+		File.Copy( source, target );
+		var sourceTime = File.GetLastWriteTimeUtc( source );
+		File.SetLastWriteTimeUtc( target, sourceTime.AddMinutes( -1 ) );
+		File.WriteAllText( root.CloudRuntimeManifest, JsonSerializer.Serialize( new[] { relative } ) );
+
+		BuildReport Build()
+		{
+			var report = ContentBuilder.Build( request, fx.Compiler );
+			Assert.IsTrue( report.Success, report.Error ?? report.Log.ToString() );
+			return report;
+		}
+
+		Build();
+		using ( File.Open( source, FileMode.Open, FileAccess.Read, FileShare.None ) )
+		using ( File.Open( target, FileMode.Open, FileAccess.Read, FileShare.None ) )
+			Build(); // An attempt to hash either unchanged copy would fail.
+
+		File.WriteAllText( source, "v002" );
+		File.SetLastWriteTimeUtc( source, sourceTime.AddMinutes( 1 ) );
+		Build();
+		Assert.AreEqual( "v002", File.ReadAllText( target ) );
+
+		var targetTime = File.GetLastWriteTimeUtc( target );
+		File.WriteAllText( target, "mine" );
+		File.SetLastWriteTimeUtc( target, targetTime );
+		File.WriteAllText( source, "v003" );
+		File.SetLastWriteTimeUtc( source, sourceTime.AddMinutes( 2 ) );
+		var conflict = Build();
+		Assert.AreEqual( "mine", File.ReadAllText( target ) );
+		Assert.AreEqual( 1, conflict.Warnings.Count );
+	}
+
+	[TestMethod]
+	public void TargetedBuildToleratesAnUnpreparedOrIncompleteCacheInAnotherRoot()
+	{
+		using var fx = new Fixture();
+		fx.Write( "local.vmat", "authored material" );
+		var root = new ContentRoot( "unit", fx.Root, fx.State );
+		var other = new ContentRoot( "addon", Directory.CreateDirectory( Path.Combine( fx.Dir, "addon" ) ).FullName, Path.Combine( fx.Dir, "addon-state" ) )
+		{
+			CloudAssetsDirectory = Path.Combine( fx.Dir, "addon-state", "cloud" )
+		};
+		var request = new BuildRequest { Roots = [root, other], Select = [fx.Root] };
+
+		var report = ContentBuilder.Build( request, fx.Compiler );
+		Assert.IsTrue( report.Success, report.Error ?? report.Log.ToString() );
+		Assert.IsTrue( fx.Exists( "local.vmat_c" ) );
+
+		File.WriteAllText( other.CloudRuntimeManifest, """["missing.vmdl_c"]""" );
+		var warm = ContentBuilder.Build( request, fx.Compiler );
+		Assert.IsTrue( warm.Success, warm.Error ?? warm.Log.ToString() );
+		Assert.AreEqual( 1, warm.Warnings.Count );
+	}
+
+	[TestMethod]
 	public void FallbackNeverShadowsARootsOwnOutput()
 	{
 		// The menu ships compiled copies of cloud assets: a project that builds the same paths reads its own

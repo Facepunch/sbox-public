@@ -14,6 +14,22 @@ public sealed record ContentRoot( string Mod, string Path, string StateDirectory
 	/// Publish staged transient files in this root with the resource that generated them.
 	/// </summary>
 	public bool PublishTransientsWithAssets { get; init; }
+
+	/// <summary>
+	/// Authored assets shipped as shared engine content alongside local projects.
+	/// </summary>
+	public bool SharedRuntimeAssets { get; init; }
+
+	/// <summary>
+	/// Downloaded cloud dependencies of this root, prepared before the content graph is built.
+	/// </summary>
+	public string CloudAssetsDirectory { get; init; }
+
+	/// <summary>
+	/// The relative files from the cloud mount to publish for use at runtime.
+	/// </summary>
+	[System.Text.Json.Serialization.JsonIgnore]
+	public string CloudRuntimeManifest => System.IO.Path.Combine( StateDirectory, "cloud-runtime.json" );
 }
 
 /// <param name="Finished">Compiles finished.</param>
@@ -37,6 +53,16 @@ public sealed class BuildRequest
 	public IReadOnlyList<(string Mod, string Path)> ReadOnlyMounts { get; init; } = [];
 
 	/// <summary>
+	/// Prepare the roots' cloud mounts while their build locks are held, before any compiler reads them.
+	/// </summary>
+	public Func<CancellationToken, Task<bool>> PrepareCloudAssets { get; init; }
+
+	/// <summary>
+	/// Whether to publish a root's cloud files. The editor skips roots whose cloud refresh failed.
+	/// </summary>
+	public Func<ContentRoot, bool> CanPublishCloudAssets { get; init; }
+
+	/// <summary>
 	/// Other writable roots a compile may write into, by mod name: the editor's transient folder ("transient"),
 	/// where game resources put the textures they generate. Files there are named after their recipe and
 	/// shared by every root's assets that make them, so they are recorded by mod (a missing one rebuilds its
@@ -46,15 +72,15 @@ public sealed class BuildRequest
 	public IReadOnlyDictionary<string, string> OutputRoots { get; init; } = new Dictionary<string, string>();
 
 	/// <summary>
-	/// Where else a file of an output root may already be, as the editor mounts it after that root (the engine's
-	/// shipped transients): a recorded or adopted file found there is present. Nothing is written or deleted there.
+	/// Where else a file of an output root may already be. A recorded or adopted file found there is present.
+	/// Nothing is written or deleted there.
 	/// </summary>
 	public IReadOnlyDictionary<string, string> OutputFallbacks { get; init; } = new Dictionary<string, string>();
 
 	/// <summary>
 	/// What a compile mounts, by mod name, each shadowing the ones before: each output root after its fallback,
-	/// so what is written there wins over what was shipped, then the roots. The editor mounts transients last,
-	/// so a root's own outputs win over a same-named file there (the menu's shipped cloud assets).
+	/// so what is written there wins over its fallback, then the read-only mounts and the roots. Root outputs
+	/// win over same-named files in the other mounts.
 	/// </summary>
 	public IReadOnlyList<(string Mod, string Path)> Mounts =>
 	[
@@ -141,6 +167,7 @@ public sealed class BuildReport
 	public List<string> Blocked { get; } = [];
 	public List<string> Unsupported { get; } = [];
 	public List<string> Removed { get; } = [];
+	public List<string> Warnings { get; } = [];
 
 	/// <summary>
 	/// Compiles that read another asset's output their description didn't list, so they ran before it
@@ -416,6 +443,16 @@ public static class ContentBuilder
 					}
 				}
 
+				if ( request.PrepareCloudAssets is { } prepare )
+				{
+					if ( !await prepare( token ) )
+					{
+						report.Error = "Could not prepare cloud assets";
+						return report;
+					}
+					Phase( "cloud assets" );
+				}
+
 				var deleted = new Dictionary<RootState, List<AssetRecord>>();
 				TimeSpan recordsTime = default, typesTime = default, scanTime = default, deletedTime = default;
 				void Load()
@@ -446,6 +483,9 @@ public static class ContentBuilder
 				if ( asynchronous ) await Task.Run( Load );
 				else Load();
 
+				var cloudAuthored = roots.Where( x => x.Def.CloudAssetsDirectory is not null || x.Def.SharedRuntimeAssets )
+					.ToDictionary( x => x, x => x.SourceOf.Keys.ToHashSet( StringComparer.OrdinalIgnoreCase ) );
+
 				// A source whose output a later root also builds is hidden (sounds/x.wav under sounds/x.mp3 too):
 				// the compiler and the runtime only ever find the later one. It isn't built, and what it built
 				// before is left alone.
@@ -465,6 +505,9 @@ public static class ContentBuilder
 				if ( token.IsCancellationRequested ) { report.Cancelled = true; return report; }
 				foreach ( var (root, records) in deleted ) RemoveDeletedSources( root, records );
 				RemoveDeferredOutputs();
+				if ( report.Error is not null ) return report;
+
+				PublishCloudAssets( cloudAuthored );
 				if ( report.Error is not null ) return report;
 
 				foreach ( var selected in request.Select ?? roots.Select( x => x.Def.Path ).ToList() ) Select( selected );
@@ -521,9 +564,41 @@ public static class ContentBuilder
 				Phase( $"compile and publish (sched {schedTime.TotalSeconds:F1}s, save {saveSw.Elapsed.TotalSeconds:F1}s)" );
 				return report;
 			}
+			catch ( OperationCanceledException ) when ( token.IsCancellationRequested )
+			{
+				report.Cancelled = true;
+				return report;
+			}
 			finally
 			{
 				foreach ( var held in locks ) held.Dispose();
+			}
+		}
+
+		void PublishCloudAssets( Dictionary<RootState, HashSet<string>> cloudAuthored )
+		{
+			foreach ( var (root, authored) in cloudAuthored )
+				authored.UnionWith( root.Store.All.Values.SelectMany( record => record.Outputs.Keys ) );
+
+			var shared = cloudAuthored.Where( x => x.Key.Def.SharedRuntimeAssets ).SelectMany( x => x.Value )
+				.ToHashSet( StringComparer.OrdinalIgnoreCase );
+			// Assets available only through another build root might be absent when this one ships.
+			foreach ( var (root, authored) in cloudAuthored )
+			{
+				if ( root.Def.CloudAssetsDirectory is null || request.CanPublishCloudAssets?.Invoke( root.Def ) == false ) continue;
+				authored.UnionWith( shared );
+				try { Changed( CloudAssetOutputs.Publish( root.Def, root.Resolve, authored, report.Warnings ) ); }
+				catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException or PublishFailedException )
+				{
+					var message = $"Could not publish cloud assets in {root.Def.Path}: {e.Message}";
+					if ( request.Select is { } selection && !selection.Any( path => ContentRoots.IntersectsSelection( root.Def, path ) ) )
+					{
+						report.Warnings.Add( message );
+						continue;
+					}
+					report.Error = message;
+					return;
+				}
 			}
 		}
 

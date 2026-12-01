@@ -1,4 +1,6 @@
 using Microsoft.Extensions.FileSystemGlobbing;
+using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using static Facepunch.Constants;
@@ -388,9 +390,9 @@ internal class SyncPublicRepo( bool dryRun = false )
 		}
 
 		var binaries = files.Count;
-		files.UnionWith( GetCompiledAssetFiles( repositoryRoot ) );
+		files.UnionWith( GetRuntimeAssetFiles( repositoryRoot ) );
 
-		Log.Info( $"Found {files.Count} build artifact(s) ({binaries} binaries, {files.Count - binaries} compiled assets)" );
+		Log.Info( $"Found {files.Count} build artifact(s) ({binaries} binaries, {files.Count - binaries} runtime assets)" );
 
 		var candidates = files
 			.Select( path => (RepoPath: ToForwardSlash( Path.GetRelativePath( repositoryRoot, path ) ), AbsolutePath: path) )
@@ -399,7 +401,7 @@ internal class SyncPublicRepo( bool dryRun = false )
 		return HashArtifacts( candidates );
 	}
 
-	private static IReadOnlyCollection<string> GetCompiledAssetFiles( string repositoryRoot )
+	private static IReadOnlyCollection<string> GetRuntimeAssetFiles( string repositoryRoot )
 	{
 		var gameRoot = Path.Combine( repositoryRoot, "game" );
 		if ( !Directory.Exists( gameRoot ) )
@@ -418,7 +420,8 @@ internal class SyncPublicRepo( bool dryRun = false )
 			"templates"
 		};
 
-		var compiledAssets = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		var runtimeAssets = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		var tracked = GetTrackedGamePaths( repositoryRoot );
 		foreach ( var directory in searchRoots )
 		{
 			var fullPath = Path.Combine( gameRoot, directory );
@@ -427,13 +430,38 @@ internal class SyncPublicRepo( bool dryRun = false )
 				continue;
 			}
 
-			foreach ( var path in Directory.EnumerateFiles( fullPath, "*.*_c", SearchOption.AllDirectories ) )
+			foreach ( var path in Directory.EnumerateFiles( fullPath, "*", SearchOption.AllDirectories ) )
 			{
-				compiledAssets.Add( Path.GetFullPath( path ) );
+				if ( !Sandbox.ContentBuild.ContentRoots.IsRuntimeFile( path ) ) continue;
+				var relative = Path.GetRelativePath( fullPath, path );
+				var segments = relative.Split( Path.DirectorySeparatorChar );
+				if ( segments.Contains( ".sbox", StringComparer.OrdinalIgnoreCase ) ) continue;
+				// Preserve the compiled artifact selection. Tracked scripts and sidecars come from Git or the LFS pass.
+				var inAssetRoot = directory == "core" || (directory == "addons" && segments.Length >= 3 && segments[1].Equals( "Assets", StringComparison.OrdinalIgnoreCase ));
+				if ( path.EndsWith( "_c", StringComparison.OrdinalIgnoreCase )
+					|| (inAssetRoot && !tracked.Contains( ToForwardSlash( Path.GetRelativePath( repositoryRoot, path ) ) )) )
+					runtimeAssets.Add( Path.GetFullPath( path ) );
 			}
 		}
 
-		return compiledAssets;
+		return runtimeAssets;
+	}
+
+	private static HashSet<string> GetTrackedGamePaths( string repositoryRoot )
+	{
+		var info = new ProcessStartInfo( "git", "ls-files --cached -z -- game" )
+		{
+			WorkingDirectory = repositoryRoot,
+			UseShellExecute = false,
+			RedirectStandardOutput = true,
+			StandardOutputEncoding = Encoding.UTF8,
+			CreateNoWindow = true
+		};
+		using var git = Process.Start( info ) ?? throw new InvalidOperationException( "Could not list tracked game files" );
+		var paths = git.StandardOutput.ReadToEnd();
+		git.WaitForExit();
+		if ( git.ExitCode != 0 ) throw new InvalidOperationException( $"Could not list tracked game files (git exited with {git.ExitCode})" );
+		return paths.Split( '\0', StringSplitOptions.RemoveEmptyEntries ).ToHashSet( StringComparer.OrdinalIgnoreCase );
 	}
 
 	/// <summary>

@@ -7,11 +7,36 @@ namespace Sandbox.ContentBuild;
 public static class ContentRoots
 {
 	/// <summary>
-	/// Engine content roots under game/, in mount order.
+	/// A compiled resource, its streamed data, or a supported uncompiled runtime asset.
+	/// </summary>
+	public static bool IsRuntimeFile( string path ) => path.EndsWith( "_c", StringComparison.OrdinalIgnoreCase )
+		|| path.EndsWith( "_d", StringComparison.OrdinalIgnoreCase )
+		|| Path.GetExtension( path ).ToLowerInvariant() is ".csx" or ".navdata";
+
+	/// <summary>
+	/// A selection covers a content root or a source path within it.
+	/// </summary>
+	public static bool IntersectsSelection( ContentRoot root, string selection )
+	{
+		var folder = Path.TrimEndingDirectorySeparator( Path.GetFullPath( root.Path ) );
+		var selected = Path.TrimEndingDirectorySeparator( Path.GetFullPath( selection ) );
+		return string.Equals( folder, selected, StringComparison.OrdinalIgnoreCase )
+			|| selected.StartsWith( WithSeparator( folder ), StringComparison.OrdinalIgnoreCase )
+			|| folder.StartsWith( WithSeparator( selected ), StringComparison.OrdinalIgnoreCase );
+
+		static string WithSeparator( string path ) => Path.EndsInDirectorySeparator( path ) ? path : path + Path.DirectorySeparatorChar;
+	}
+
+	/// <summary>
+	/// Engine content roots under game/, in mount order. Their generated assets ship with the owning root.
 	/// </summary>
 	public static ContentRoot[] Engine( string gameDirectory ) =>
 		[.. new[] { ("core", "core"), ("citizen", "addons/citizen/Assets"), ("content", "addons/content/Assets"), ("menu", "addons/menu/Assets") }
-			.Select( x => new ContentRoot( x.Item1, Path.GetFullPath( Path.Combine( gameDirectory, x.Item2 ) ), Path.Combine( gameDirectory, ".source2", "contentbuild", x.Item1 ) ) )];
+			.Select( x => new ContentRoot( x.Item1, Path.GetFullPath( Path.Combine( gameDirectory, x.Item2 ) ), Path.Combine( gameDirectory, ".source2", "contentbuild", x.Item1 ) )
+			{
+				PublishTransientsWithAssets = true,
+				SharedRuntimeAssets = x.Item1 != "menu",
+			} )];
 
 	/// <summary>
 	/// The engine roots followed by projects (libraries, then the open project), each mounted after the ones before.

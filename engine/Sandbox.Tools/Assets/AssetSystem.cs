@@ -292,7 +292,7 @@ public static partial class AssetSystem
 		if ( EditorContentBuild.IsBuilding ) return;
 
 		// Only delete orphans from the current project's transient folder.
-		// Engine-shipped transients (e.g. addons/menu/Transients/) are shared
+		// Engine-shipped generated assets are shared
 		// across all projects and must not be deleted.
 		var transientRoot = FileSystem.Transient?.GetFullPath( "/" )?.NormalizeFilename( false );
 

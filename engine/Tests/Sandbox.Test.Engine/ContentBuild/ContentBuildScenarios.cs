@@ -1253,7 +1253,7 @@ public class ManagedContentBuild : ContentBuildScenarios
 	[TestMethod, TestCategory( "Slow" )]
 	public void PreparedShippedRootIsAdoptedUnchanged()
 	{
-		// Its outputs name its mod (a scene's shared generated textures), so the copy keeps it
+		// Its compiled outputs name its mod, so the copy keeps it
 		using var fx = new ContentFixture( "menu" );
 		var shipped = Path.Combine( ContentFixture.Engine, "addons", "menu", "Assets" );
 		foreach ( var file in Directory.EnumerateFiles( shipped, "*", SearchOption.AllDirectories ) )
@@ -1264,33 +1264,17 @@ public class ManagedContentBuild : ContentBuildScenarios
 			File.SetLastWriteTimeUtc( fx.Path( rel ), File.GetLastWriteTimeUtc( file ) );
 		}
 
-		// With the textures its scenes generated, which the content build put in the menu's transient folder
-		var shippedTransients = Path.Combine( ContentFixture.Engine, "addons", "menu", "Transients" );
-		foreach ( var file in Directory.Exists( shippedTransients ) ? Directory.EnumerateFiles( shippedTransients, "*", SearchOption.AllDirectories ) : [] )
-		{
-			var copy = Path.Combine( fx.Parent, "transient", Path.GetRelativePath( shippedTransients, file ) );
-			Directory.CreateDirectory( Path.GetDirectoryName( copy ) );
-			File.Copy( file, copy );
-			File.SetLastWriteTimeUtc( copy, File.GetLastWriteTimeUtc( file ) );
-		}
-
 		// Preparing: the current compilers bring what the repository has up to date
-		AssertSucceeded( fx.Build( Builder ) );
-		var transient = Path.Combine( fx.Parent, "transient" );
-		Dictionary<string, string> Transients() => Directory.Exists( transient )
-			? Directory.EnumerateFiles( transient, "*", SearchOption.AllDirectories ).ToDictionary( x => x, x => Convert.ToHexString( System.Security.Cryptography.SHA1.HashData( File.ReadAllBytes( x ) ) ) )
-			: [];
-		var transients = Transients();
+		var options = new BuildOptions { PublishTransientsWithAssets = true };
+		AssertSucceeded( fx.Build( Builder, options ) );
 
 		// Adopting: the same outputs, with no records
 		Builder.Clean( fx );
-		var run = fx.Build( Builder );
+		var run = fx.Build( Builder, options );
 
 		AssertSucceeded( run );
 		Assert.AreEqual( 0, run.Written.Length + run.Changed.Length + run.Removed.Length, $"Adoption rewrote outputs:\n{run}\n{run.Result.Log}" );
-		CollectionAssert.AreEquivalent( transients.ToList(), Transients().ToList(), "Adoption rewrote generated textures" );
-
-		Assert.AreEqual( 0, fx.Build( Builder ).Result.Jobs.Count );
+		Assert.AreEqual( 0, fx.Build( Builder, options ).Result.Jobs.Count );
 	}
 }
 

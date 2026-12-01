@@ -37,7 +37,7 @@ public sealed class ManagedBuilder : IContentBuilder
 	{
 		var request = new BuildRequest
 		{
-			Roots = [new ContentRoot( fixture.Mod, fixture.Root, State( fixture ) )],
+			Roots = [new ContentRoot( fixture.Mod, fixture.Root, State( fixture ) ) { PublishTransientsWithAssets = options.PublishTransientsWithAssets }],
 
 			// Where game resources generate their textures, as SboxBuild's builds and the editor's have one
 			OutputRoots = new Dictionary<string, string> { ["transient"] = Path.Combine( fixture.Parent, "transient" ) },

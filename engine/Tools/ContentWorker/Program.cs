@@ -10,6 +10,8 @@ namespace Facepunch.ContentWorker;
 ///   contentworker [-compilers folder] -searchpaths ... -compile file
 /// or the editor's built-in projects compiled once for a build's workers:
 ///   contentworker -compileprojects folder [-project game.sbproj] [-addonroots roots.json]
+/// or cloud assets prepared for those roots before starting the compilers:
+///   contentworker -fetchcloud roots.json [selected path]
 /// </summary>
 class Program
 {
@@ -19,7 +21,10 @@ class Program
 	[STAThread]
 	public static int Main( string[] args )
 	{
-		var i = Array.IndexOf( args, "-compileprojects" );
+		var i = Array.IndexOf( args, "-fetchcloud" );
+		if ( i >= 0 ) return ContentWorkerAppSystem.FetchCloudAssets( args[i + 1], i + 2 < args.Length ? args[i + 2] : null ) ? 0 : 1;
+
+		i = Array.IndexOf( args, "-compileprojects" );
 		if ( i >= 0 )
 		{
 			var projectIndex = Array.IndexOf( args, "-project" );

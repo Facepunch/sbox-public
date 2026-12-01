@@ -83,6 +83,8 @@ public static class FileSystem
 		Content.CreateAndMount( EngineFileSystem.Root, "/addons/citizen/Assets/" );
 		Content.CreateAndMount( EngineFileSystem.Root, "/addons/content/Assets/" );
 		Content.Mount( Cloud );
+		foreach ( var path in EditorContentBuild.BuildCloudPaths( Project.Current ) )
+			Content.Mount( new LocalFileSystem( path ) );
 
 		foreach ( var addon in Project.All.Where( x => x.Active ) )
 		{

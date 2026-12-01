@@ -80,6 +80,25 @@ public sealed class ContentWorkerAppSystem : ToolAppSystem
 	public bool Compile( string path ) => Editor.ContentCompilerHost.Compile( path );
 
 	/// <summary>
+	/// Prepares the cloud assets for a build's roots before starting their compiler workers.
+	/// </summary>
+	public static bool FetchCloudAssets( string rootsFile, string selection )
+	{
+		try
+		{
+			using var app = new ToolAppSystem();
+			var roots = JsonSerializer.Deserialize<ContentRoot[]>( File.ReadAllText( rootsFile ) );
+			SyncContext.RunBlocking( Editor.ContentCloudAssets.Fetch( roots, selection ) );
+			return true;
+		}
+		catch ( Exception e )
+		{
+			Console.Error.WriteLine( e );
+			return false;
+		}
+	}
+
+	/// <summary>
 	/// Compiles the built-in projects and an optional project into a folder for workers to load.
 	/// When a roots file is requested, activates every installed addon and writes its content roots for SboxBuild.
 	/// </summary>

@@ -22,6 +22,12 @@ public sealed class AssetRecord
 	public Dictionary<string, FileStamp> Outputs { get; set; } = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
+	/// Verified source files in a cloud publication record. These records use the separate JSON-only store.
+	/// </summary>
+	[JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingNull )]
+	public Dictionary<string, FileStamp> CloudSources { get; set; }
+
+	/// <summary>
 	/// Source files checked for changes before reusing these outputs.
 	/// </summary>
 	[JsonRequired]
@@ -232,6 +238,7 @@ sealed class RecordStore
 			throw new JsonException( $"Missing dependencies or outputs in content build record: {file}" );
 
 		if ( record.Outputs.Any( x => string.IsNullOrWhiteSpace( x.Key ) || x.Key.Contains( '\0' ) || string.IsNullOrEmpty( x.Value?.Hash ) )
+			|| record.CloudSources?.Any( x => !ValidPath( x.Key ) || string.IsNullOrEmpty( x.Value?.Hash ) ) == true
 			|| record.Inputs.Any( x => !ValidPath( x?.Path ) )
 			|| record.Special.Any( x => x?.Compiler is null || x.Name is null )
 			|| record.Prerequisites.Any( x => !ValidPath( x?.File ) || string.IsNullOrEmpty( x.Hash ) || x.Output?.Contains( '\0' ) == true ) )
@@ -691,10 +698,15 @@ sealed class RecordStore
 
 static class Hashing
 {
-	public static FileStamp Stamp( string path )
+	public static FileStamp Stamp( string path ) => Stamp( new FileInfo( path ) );
+
+	public static FileStamp Stamp( FileInfo file, FileStamp previous = null )
 	{
-		var file = new FileInfo( path );
-		return new FileStamp( file.Length, file.LastWriteTimeUtc.Ticks, File( path ) );
+		var size = file.Length;
+		var time = file.LastWriteTimeUtc.Ticks;
+		return previous is not null && previous.Size == size && previous.Time == time
+			? previous
+			: new FileStamp( size, time, File( file.FullName ) );
 	}
 
 	public static string File( string path )

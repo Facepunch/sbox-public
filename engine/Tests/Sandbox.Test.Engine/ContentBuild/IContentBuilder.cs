@@ -35,6 +35,11 @@ public sealed record BuildOptions
 	public bool Force { get; init; }
 
 	/// <summary>
+	/// Publish generated textures in the source's own asset root, as the command-line build does.
+	/// </summary>
+	public bool PublishTransientsWithAssets { get; init; }
+
+	/// <summary>
 	/// Global compile settings, as resourcecompiler arguments (e.g. -maxcompiledtextureres 4).
 	/// </summary>
 	public IReadOnlyList<string> CompilerArgs { get; init; } = [];
