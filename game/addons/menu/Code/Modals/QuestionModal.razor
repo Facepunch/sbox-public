@@ -23,14 +23,15 @@
             {
                 <TextEntry @ref=_entry class="entry" Value:bind=@Entry onsubmit=@Confirm />
             }
+        </div>
 
-            <div class="buttons">
-                @if ( !string.IsNullOrEmpty( CancelText ) )
-                {
-                    <Button class="cancel" Text="@CancelText" onclick=@( () => CloseModal( false ) ) />
-                }
-                <Button class="confirm" Icon="@ConfirmIcon" Text="@ConfirmText" style="background-color: @Color.Rgba;" onclick=@Confirm />
-            </div>
+        @* Under the body, not in it - a long message scrolls, they stay put *@
+        <div class="buttons">
+            @if ( !string.IsNullOrEmpty( CancelText ) )
+            {
+                <Button class="cancel" Text="@CancelText" onclick=@( () => CloseModal( false ) ) />
+            }
+            <Button class="confirm" Icon="@ConfirmIcon" Text="@ConfirmText" style="background-color: @Color.Rgba;" onclick=@Confirm />
         </div>
     </div>
 </root>

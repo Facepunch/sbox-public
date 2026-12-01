@@ -303,6 +303,24 @@ public class ModalSystem : IModalSystem
 	}
 
 	/// <summary>
+	/// A long text to read, such as a license - a notice that's wider, its text scrolling in a fixed width face.
+	/// </summary>
+	public void TextNotice( string title, string text )
+	{
+		var modal = new QuestionModal
+		{
+			Title = title,
+			Message = text,
+			ConfirmText = "#menu.common.ok",
+			CancelText = null
+		};
+
+		modal.AddClass( "text" );
+
+		Push( modal );
+	}
+
+	/// <summary>
 	/// A server we're joining wants its password (sv_password). Null if they'd rather not join.
 	/// </summary>
 	public Task<string> ServerPassword( string serverName )

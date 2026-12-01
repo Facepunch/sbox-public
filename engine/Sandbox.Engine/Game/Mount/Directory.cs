@@ -283,6 +283,18 @@ public static partial class Directory
 	}
 
 	/// <summary>
+	/// The third-party notices a mount ships with, read from the <c>ThirdPartyNotices.txt</c> at the root of its folder.
+	/// Null if it has none.
+	/// </summary>
+	public static string GetThirdPartyNotices( BaseGameMount mount )
+	{
+		var fs = mount?.ProjectFileSystem;
+		if ( fs is null || !fs.FileExists( "ThirdPartyNotices.txt" ) ) return null;
+
+		return fs.ReadAllText( "ThirdPartyNotices.txt" );
+	}
+
+	/// <summary>
 	/// Get metadata for a resource
 	/// </summary>
 	public static MountResourceInfo? GetMetadata( string filename )

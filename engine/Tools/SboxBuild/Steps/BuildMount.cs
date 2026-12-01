@@ -12,6 +12,9 @@ internal class BuildMount
 	/// <summary>Folders copied from the project to the output, and the files of them that aren't (sources of compiled ones).</summary>
 	static readonly (string folderName, string pattern)[] CopiedFolders = [("Assets", "*_c"), ("Mounts", "*_c")];
 
+	/// <summary>Files copied from the project root to the output root.</summary>
+	static readonly string[] CopiedFiles = ["ThirdPartyNotices.txt"];
+
 	readonly string[] projects;
 	readonly string outputRoot;
 
@@ -109,6 +112,14 @@ internal class BuildMount
 			if ( source is null ) continue;
 
 			CopyDirectory( source, Path.Combine( outputDir, folder ), pattern );
+		}
+
+		foreach ( var file in CopiedFiles )
+		{
+			var source = FindFile( projectDir, file );
+			if ( source is null ) continue;
+
+			File.Copy( source, Path.Combine( outputDir, file ), true );
 		}
 
 		Log.Info( $"Mount '{name}' -> {outputDir}" );
@@ -267,6 +278,18 @@ internal class BuildMount
 		{
 			if ( string.Equals( Path.GetFileName( dir ), name, StringComparison.OrdinalIgnoreCase ) )
 				return dir;
+		}
+
+		return null;
+	}
+
+	/// <summary>Project files are found regardless of case, like folders are.</summary>
+	static string FindFile( string projectDir, string name )
+	{
+		foreach ( var file in Directory.EnumerateFiles( projectDir ) )
+		{
+			if ( string.Equals( Path.GetFileName( file ), name, StringComparison.OrdinalIgnoreCase ) )
+				return file;
 		}
 
 		return null;

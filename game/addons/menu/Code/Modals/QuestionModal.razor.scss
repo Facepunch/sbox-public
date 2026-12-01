@@ -53,11 +53,11 @@ QuestionModal
 			transform: translateY( 60px );
 		}
 
-		// As far in as the bar's tile and tools are
+		// Room round the message, past the bar's tile and tools
 		> .body
 		{
 			flex-grow: 0;
-			padding: 6px 8px 8px 8px;
+			padding: 8px 16px 0 16px;
 			overflow: visible;
 		}
 	}
@@ -79,6 +79,33 @@ QuestionModal
 		word-break: break-all;
 	}
 
+	// A long text to read (TextNotice) - wider, recessed as the fields are, scrolling in a fixed width face
+	&.text .window
+	{
+		width: 760px;
+	}
+
+	// A label can't scroll its own text, so the body does - the buttons are under it, staying put
+	&.text .window > .body
+	{
+		max-height: 70vh;
+		overflow-y: scroll;
+		scrollbar-width: thin;
+		scrollbar-color: $platform-faint transparent;
+	}
+
+	// Its own height, all of it - the body scrolls, it doesn't squash the text
+	&.text .message
+	{
+		flex-shrink: 0;
+		padding: 12px 14px;
+		border-radius: $platform-radius;
+		background-color: rgba( 8, 9, 12, 0.6 );
+		font-family: monospace;
+		font-size: 12px;
+		white-space: pre-wrap;
+	}
+
 	// What's typed in, for a question that wants an answer
 	.entry
 	{
@@ -88,14 +115,16 @@ QuestionModal
 		margin-top: 8px;
 	}
 
-	// At the end, as wide as their words - the one that does it last
+	// At the end, under the body, as wide as their words - the one that does it last. As far in as the body is.
+	// Their padding, not the body's, is the space under the message, so it stays when the body scrolls.
 	.buttons
 	{
+		flex-shrink: 0;
 		width: 100%;
 		flex-direction: row;
 		justify-content: flex-end;
 		gap: 8px;
-		margin-top: 14px;
+		padding: 18px 16px 16px 16px;
 	}
 
 	.buttons .button

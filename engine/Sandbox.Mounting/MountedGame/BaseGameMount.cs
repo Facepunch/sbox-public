@@ -110,6 +110,11 @@ public abstract class BaseGameMount
 	/// </summary>
 	internal BaseFileSystem ThumbsFileSystem { get; private set; }
 
+	/// <summary>
+	/// The folder or project this mount was loaded from. Null if it didn't come from one.
+	/// </summary>
+	internal BaseFileSystem ProjectFileSystem { get; private set; }
+
 	public BaseGameMount()
 	{
 		Log = new Logger( Ident );
@@ -121,6 +126,8 @@ public abstract class BaseGameMount
 	internal void Register( BaseFileSystem projectFileSystem )
 	{
 		if ( projectFileSystem is null ) return;
+
+		ProjectFileSystem = projectFileSystem;
 
 		var thumbsFolder = $"Mounts/{Ident}/thumbs/";
 		projectFileSystem.CreateDirectory( thumbsFolder );
@@ -134,6 +141,7 @@ public abstract class BaseGameMount
 	{
 		ThumbsFileSystem?.Dispose();
 		ThumbsFileSystem = null;
+		ProjectFileSystem = null;
 	}
 
 	internal void InitializeInternal( MountHost system )
