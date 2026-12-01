@@ -116,11 +116,6 @@
     "tool.hint.motortool.finish": "Finish",
     "tool.hint.motortool.remove": "Remove",
 
-    "tool.hint.wire.stage0": "Functionally wire objects together using inputs and outputs",
-    "tool.hint.wire.stage1": "Select the second object to link",
-    "tool.hint.wire.source": "Select source",
-    "tool.hint.wire.finish": "Finish",
-    "tool.hint.wire.remove": "Unlink",
 
     "tool.hint.hoverballtool.description": "Attaches a hoverball that holds objects at a set height",
     "tool.hint.hoverballtool.place": "Place",
@@ -138,10 +133,9 @@
     "tool.name.nocollide": "No Collide",
     "tool.name.select": "Select",
     "tool.select.selection_title": "Select · {count} selected",
-    "tool.hint.select.description": "Edit selected objects in the spawn menu’s Tools tab",
+    "tool.hint.select.description": "Select a pip to edit its controls or drag a wire from an output to an input",
     "tool.hint.select.inspect": "Select object",
     "tool.hint.select.add": "Add to selection",
-    "tool.name.wire": "Wire",
     "tool.name.remover": "Remover",
     "tool.name.colour": "Colour",
     "tool.name.material": "Material",

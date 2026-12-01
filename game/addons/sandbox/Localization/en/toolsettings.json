@@ -70,6 +70,7 @@
     "tool.setting.down": "Down",
     "tool.setting.hoverballentity.down.description": "While held, lowers the hover target.",
     "tool.setting.toggle": "Toggle",
+    "tool.setting.toggle_mode": "Toggle Mode",
     "tool.setting.hoverballentity.toggle.description": "Toggles the hoverball on or off.",
     "tool.setting.enable_sound": "Activation Sound",
     "tool.setting.disable_sound": "Deactivation Sound",
@@ -140,8 +141,6 @@
     "tool.button.toggle": "Toggle Button",
     "tool.button.press": "Press Button",
     "tool.duplicator.installing": "Installing {name}..",
-    "tool.wire.signal_input": "Signal input on {component}.",
-    "tool.wire.signal_output": "Signal output on {component}.",
     "weapon.name.camera": "Camera",
     "weapon.name.crowbar": "Crowbar",
     "weapon.name.physgun": "Physics Gun"

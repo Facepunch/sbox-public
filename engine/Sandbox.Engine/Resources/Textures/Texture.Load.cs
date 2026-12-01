@@ -203,9 +203,10 @@ public partial class Texture
 				: null;
 		}
 
-		//
-		// Svg Loader
-		//
+		// A thumbnail request may end in an image extension such as .svg or .png.
+		if ( TextureLoader.ThumbLoader.IsAppropriate( filepath ) )
+			return TextureLoader.ThumbLoader.Load( filepath );
+
 		if ( TextureLoader.SvgLoader.IsAppropriate( filepath ) )
 		{
 			return TextureLoader.SvgLoader.Load( filesystem, filepath, warnOnMissing );
@@ -233,15 +234,6 @@ public partial class Texture
 		if ( TextureLoader.ImageDataUri.IsAppropriate( filepath ) )
 		{
 			return TextureLoader.ImageDataUri.Load( filepath, warnOnMissing );
-		}
-
-		//
-		// Thumb loader - before the image loader, which goes by extension and would take a
-		// thumb: of a .png for a file path
-		//
-		if ( TextureLoader.ThumbLoader.IsAppropriate( filepath ) )
-		{
-			return TextureLoader.ThumbLoader.Load( filepath );
 		}
 
 		//

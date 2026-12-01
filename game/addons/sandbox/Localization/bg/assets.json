@@ -66,7 +66,7 @@
     "asset.scientist.title": "Учен",
     "asset.scientist.description": "Това е шибан учен",
     "asset.tv.title": "Телевизор",
-    "asset.tv.description": "Екран, който показва картина от свързана камера. Свържете камера с инструмента за проводници.",
+    "asset.tv.description": "Екран, който показва картина от свързана камера.",
     "asset.thruster.basic.description": "Обикновен всекидневен тласкач",
     "asset.beer_cask.title": "Дървена бъчва за бира",
     "asset.beer_keg.title": "Кег за бира",

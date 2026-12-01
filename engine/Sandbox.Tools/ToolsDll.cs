@@ -35,6 +35,25 @@ internal class ToolsDll : IToolsDll
 	/// <inheritdoc />
 	public bool IsApplicationActive => Native.QApp.IsApplicationActive();
 
+	async Task<Bitmap> IToolsDll.LoadTextureThumbnailAsync( string path, System.Threading.CancellationToken token )
+	{
+		var asset = AssetSystem.FindByPath( path );
+		if ( asset is null || (asset.AssetType != AssetType.ImageFile && asset.AssetType != AssetType.Texture) ) return null;
+
+		var thumbnail = await AssetThumbnail.GetThumbnailFileAsync( asset, generateIfMissing: true ).WaitAsync( token );
+		if ( thumbnail is null ) return null;
+
+		try
+		{
+			return await Task.Run( () => Bitmap.CreateFromBytes( System.IO.File.ReadAllBytes( thumbnail ) ), token );
+		}
+		catch ( System.IO.FileNotFoundException )
+		{
+			// The Asset Browser can invalidate a thumbnail while we're opening it.
+			return null;
+		}
+	}
+
 	public void Bootstrap()
 	{
 		EditorEvent.Init();

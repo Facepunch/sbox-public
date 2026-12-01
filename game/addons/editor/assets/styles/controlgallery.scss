@@ -23,7 +23,7 @@
 .gallery-window .sidebar .navitem .icon { font-size: 17px; margin-right: 8px; color: $text-faint; }
 .gallery-window .gallery-categories .navitem { font-weight: 600; }
 .gallery-window .sidebar .navitem:hover { color: $text; background-color: $raised; }
-.gallery-window .sidebar .navitem.active { color: $text; background-color: rgba( $accent, 0.14 ); }
+.gallery-window .sidebar .navitem.active { color: $text; background-color: $selection; }
 .gallery-window .sidebar .navitem.active .icon { color: $accent; }
 .gallery-window .sidebar .navitem:focus { box-shadow: inset 0 0 0 1px rgba( $accent, 0.5 ); }
 .style-light .sidebar { border-color: $l-line; }
@@ -146,7 +146,7 @@
 .gallery-page .sw-surface { background-color: $surface; }
 .gallery-page .sw-raised { background-color: $raised; }
 .gallery-page .sw-line { background-color: $line; }
-.gallery-page .sw-accent { background-color: $accent; color: #ffffff; }
+.gallery-page .sw-accent { background-color: $accent; color: $on-accent; }
 .gallery-page .sw-positive { background-color: $positive; color: #ffffff; }
 .gallery-page .sw-danger { background-color: $danger; color: #ffffff; }
 
@@ -184,10 +184,8 @@
 .gallery-page .menu-target { width: 260px; height: 90px; align-items: center; justify-content: center; border-radius: 8px; border: 1px dashed $line; color: $text-muted; pointer-events: all; }
 .gallery-page .row > .menubar { margin-bottom: 6px; }
 .gallery-page .menubar.busy { gap: 6px; }
-.gallery-page .menubar.busy > .iconbutton { width: 26px; height: 26px; }
-.gallery-page .menubar.busy > .bar-search { width: 180px; min-width: 0; height: 26px; }
+.gallery-page .menubar.busy > .bar-search { width: 180px; min-width: 0; }
 .menulist .menu-widget { margin: 2px 6px; min-width: 0; width: auto; }
-.menulist .menu-widget.textentry { height: 26px; }
 .gallery-page .tooltip-edge { justify-content: flex-end; }
 .gallery-page .textentry { min-width: 240px; }
 .gallery-page VectorControl .textentry { min-width: 0; width: auto; }
@@ -514,7 +512,7 @@ $wb-orange: #ff8800;
 .gallery-page .calculator-key:hover { background-color: rgba( $accent, 0.25 ); }
 .gallery-page .calculator-key:active { background-color: rgba( $accent, 0.5 ); }
 .gallery-page .calculator-key.operator { color: $accent; }
-.gallery-page .calculator-key.equals { background-color: $accent; color: white; }
+.gallery-page .calculator-key.equals { background-color: $accent; color: $on-accent; }
 .gallery-page .calculator-history { width: 360px; max-width: 100%; flex-direction: column; }
 .gallery-page .calculator-history-items { flex-direction: column; gap: 8px; margin-bottom: 16px; }
 .gallery-page .calculator-history-items .button { justify-content: flex-start; }
@@ -523,7 +521,7 @@ $wb-orange: #ff8800;
 .style-light .calculator-key:hover { background-color: rgba( $accent, 0.25 ); }
 .style-light .calculator-key:active { background-color: rgba( $accent, 0.5 ); }
 .style-light .calculator-key.operator { color: $accent; }
-.style-light .calculator-key.equals { background-color: $accent; color: white; }
+.style-light .calculator-key.equals { background-color: $accent; color: $on-accent; }
 .style-light .calculator-display { color: $l-text; }
 .style-light .calculator-display.error { color: $danger; }
 .style-light .calculator-expression { color: $l-text-muted; }

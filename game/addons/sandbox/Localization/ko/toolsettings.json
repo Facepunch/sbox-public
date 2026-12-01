@@ -98,8 +98,6 @@
     "tool.button.toggle": "버튼 전환",
     "tool.button.press": "버튼 누르기",
     "tool.duplicator.installing": "{name} 설치 중..",
-    "tool.wire.signal_input": "{component}의 신호 입력.",
-    "tool.wire.signal_output": "{component}의 신호 출력.",
     "weapon.name.camera": "카메라",
     "weapon.name.crowbar": "쇠지렛대",
     "weapon.name.physgun": "물리 총"

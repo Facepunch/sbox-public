@@ -23,17 +23,17 @@
 
     @{
         var mode = CurrentMode;
-        var hasToolSettings = mode is not null and not SelectTool && HasSettings( mode );
+        var hasToolSettings = !ShowInspector && mode is not null && HasSettings( mode );
     }
-    <UISettingsPane class="@(mode is DuplicatorTool ? "dupe-inspector" : null)" Title=@GetTitle() Revision=@BuildHash() PresetMode=@(hasToolSettings ? mode : null)>
+    <UISettingsPane class="@(!ShowInspector && mode is DuplicatorTool ? "dupe-inspector" : null)" Title=@GetTitle() Revision=@BuildHash() PresetMode=@(hasToolSettings ? mode : null)>
         <HeaderActions>
-            @if ( mode is DuplicatorTool duplicator )
+            @if ( !ShowInspector && mode is DuplicatorTool duplicator )
             {
                 <UIButton Icon="save" Text="#spawnmenu.dupes.save_button" Disabled=@(!CanSaveDupe( duplicator )) @onclick=@(() => SaveDupe( duplicator )) />
             }
         </HeaderActions>
         <Body>
-        @if ( mode is SelectTool )
+        @if ( ShowInspector )
         {
             <GameObjectInspector />
         }
@@ -64,11 +64,13 @@
 @code
 {
     [SkipHotload]
-    static readonly Type[] ToolbarTools = [typeof( SelectTool ), typeof( WireTool ), typeof( DuplicatorTool ), typeof( RemoverTool )];
+    static readonly Type[] ToolbarTools = [typeof( SelectTool ), typeof( DuplicatorTool ), typeof( RemoverTool )];
 
     ToolMode CurrentMode => Player.FindLocalPlayer()?.GetWeapon<Toolgun>()?.GetCurrentMode();
 
-    int SelectionCount => CurrentMode is SelectTool ? Scene.Get<SpawnMenuHost>()?.SelectedObjects.Count ?? 0 : 0;
+    bool ShowInspector => CurrentMode is SelectTool || (InspectCursor.IsOpen && Scene.Get<SpawnMenuHost>()?.InspectingSelection == true);
+
+    int SelectionCount => ShowInspector ? Scene.Get<SpawnMenuHost>()?.SelectedObjects.Count ?? 0 : 0;
 
     DupesLocal LocalDupes;
 
@@ -85,7 +87,7 @@
     protected override int BuildHash()
     {
         var mode = CurrentMode;
-        return HashCode.Combine( mode, CanSaveDupe( mode ), SelectionCount, Game.Language.SelectedCode );
+        return HashCode.Combine( mode, CanSaveDupe( mode ), ShowInspector, SelectionCount, Game.Language.SelectedCode );
     }
 
     /// <summary>
@@ -114,6 +116,8 @@
         if ( SelectionCount > 1 )
             return Game.Language.GetPhrase( "tool.select.selection_title", new() { { "count", SelectionCount } } );
 
+        if ( ShowInspector ) return Game.Language.GetPhrase( "tool.name.select" );
+
         return CurrentMode?.Name ?? Game.Language.GetPhrase( "spawnmenu.tools.none_selected" );
     }
 
@@ -131,6 +135,7 @@
         var inventory = localPlayer.GetComponent<PlayerInventory>();
         if ( !inventory.IsValid() ) return;
 
+        Scene.Get<SpawnMenuHost>().InspectingSelection = false;
         inventory.SetToolMode( t.ClassName );
     }
 

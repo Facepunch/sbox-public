@@ -66,7 +66,7 @@
     "asset.scientist.title": "Tudós",
     "asset.scientist.description": "Ez egy kibaszott tudós",
     "asset.tv.title": "Tévé",
-    "asset.tv.description": "Kapcsolt kamera képét megjelenítő képernyő. Kösd össze kamerával a Vezetékezés eszközzel.",
+    "asset.tv.description": "Kapcsolt kamera képét megjelenítő képernyő.",
     "asset.thruster.basic.description": "Egy szokványos, hétköznapi hajtómű",
     "asset.beer_cask.title": "Fa söröshordó",
     "asset.beer_keg.title": "Söröshordó",

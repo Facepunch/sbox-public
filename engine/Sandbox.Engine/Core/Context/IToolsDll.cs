@@ -49,6 +49,11 @@ internal unsafe interface IToolsDll
 	public object InspectedObject { get; set; }
 
 	/// <summary>
+	/// Gets the editor's thumbnail for a source image or authored texture, queuing a render if needed.
+	/// </summary>
+	Task<Bitmap> LoadTextureThumbnailAsync( string path, System.Threading.CancellationToken token );
+
+	/// <summary>
 	/// Is the game view visible, or is it in a tab in the background?
 	/// </summary>
 	public bool IsGameViewVisible { get; }

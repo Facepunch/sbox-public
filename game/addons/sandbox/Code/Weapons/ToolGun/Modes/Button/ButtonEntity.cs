@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 /// <summary>
 /// Determines whether the button is active only briefly when pressed, or alternates
 /// between on and off for each press.
@@ -10,7 +12,11 @@ public enum ButtonMode
 	Toggle
 }
 
+/// <summary>
+/// A pressable button that sends its state to connected devices.
+/// </summary>
 [Alias( "button" ), Title( "#tool.name.button" )]
+[Pip( PipCategory.Control ), Icon( "touch_app" )]
 public sealed class ButtonEntity : Component, Component.IPressable
 {
 	[Property, Sync, Hide, SignalOutput( Default = true ), Title( "#tool.signal.pressed" )]
@@ -18,6 +24,16 @@ public sealed class ButtonEntity : Component, Component.IPressable
 
 	[Property, Sync, ClientEditable, Group( "#tool.setting.group.behavior" ), Title( "#tool.setting.mode" ), Order( 0 )]
 	public ButtonMode Mode { get; set; } = ButtonMode.Hold;
+
+	/// <summary>
+	/// Whether each press switches the button between on and off.
+	/// </summary>
+	[Pip.Toggle, Hide, JsonIgnore, Title( "#tool.setting.toggle_mode" )]
+	public bool ToggleMode
+	{
+		get => Mode == ButtonMode.Toggle;
+		set => Mode = value ? ButtonMode.Toggle : ButtonMode.Hold;
+	}
 
 	[Property, Group( "Visual" )]
 	public GameObject Cap { get; set; }

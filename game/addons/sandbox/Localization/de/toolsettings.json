@@ -98,8 +98,6 @@
     "tool.button.toggle": "Knopf umschalten",
     "tool.button.press": "Knopf drücken",
     "tool.duplicator.installing": "{name} wird installiert..",
-    "tool.wire.signal_input": "Signaleingang an {component}.",
-    "tool.wire.signal_output": "Signalausgang an {component}.",
     "weapon.name.camera": "Kamera",
     "weapon.name.crowbar": "Brecheisen",
     "weapon.name.physgun": "Physikkanone"

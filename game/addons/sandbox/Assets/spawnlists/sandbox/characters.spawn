@@ -65,6 +65,11 @@
     },
     {
       "Kind": "Item",
+      "Title": "Skeleton",
+      "Prefab": "entities/characters/skeleton.prefab"
+    },
+    {
+      "Kind": "Item",
       "Title": "Chef",
       "Prefab": "entities/characters/chef.prefab"
     },

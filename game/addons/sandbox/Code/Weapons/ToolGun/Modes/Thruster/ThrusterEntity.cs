@@ -1,5 +1,9 @@
+/// <summary>
+/// Applies thrust in response to player controls or wire inputs.
+/// </summary>
 [Alias( "thruster" )]
 [Title( "#tool.entity.thrusterentity" )]
+[Pip( PipCategory.Motion ), Icon( "rocket_launch" )]
 public sealed class ThrusterEntity : Component, IPlayerControllable
 {
 	[Property, Range( 0, 1 )]

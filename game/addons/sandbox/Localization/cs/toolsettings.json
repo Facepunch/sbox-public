@@ -98,8 +98,6 @@
     "tool.button.toggle": "Přepnout tlačítko",
     "tool.button.press": "Stisknout tlačítko",
     "tool.duplicator.installing": "Instalace {name}..",
-    "tool.wire.signal_input": "Signálový vstup na {component}.",
-    "tool.wire.signal_output": "Signálový výstup na {component}.",
     "weapon.name.camera": "Kamera",
     "weapon.name.crowbar": "Páčidlo",
     "weapon.name.physgun": "Fyzikální zbraň"

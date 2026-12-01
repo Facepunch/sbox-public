@@ -66,7 +66,7 @@
     "asset.scientist.title": "عالِم",
     "asset.scientist.description": "إنه عالِم، اللعنة",
     "asset.tv.title": "تلفاز",
-    "asset.tv.description": "شاشة تعرض بث كاميرا مرتبطة. اربط كاميرا بها باستخدام أداة التوصيل.",
+    "asset.tv.description": "شاشة تعرض بث كاميرا مرتبطة.",
     "asset.thruster.basic.description": "دافع عادي للاستخدام اليومي",
     "asset.beer_cask.title": "برميل بيرة خشبي",
     "asset.beer_keg.title": "برميل بيرة",

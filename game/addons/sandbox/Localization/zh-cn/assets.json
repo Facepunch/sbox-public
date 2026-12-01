@@ -66,7 +66,7 @@
     "asset.scientist.title": "科学家",
     "asset.scientist.description": "这他妈是个科学家",
     "asset.tv.title": "电视",
-    "asset.tv.description": "显示已连接摄像机画面的屏幕。使用连线工具将摄像机连接到它。",
+    "asset.tv.description": "显示已连接摄像机画面的屏幕。",
     "asset.thruster.basic.description": "普通的日用推进器",
     "asset.beer_cask.title": "啤酒桶",
     "asset.beer_keg.title": "金属啤酒桶",

@@ -41,7 +41,7 @@ public sealed class SignalOutputAttribute : Attribute
 
 /// <summary>
 /// A component with wireable ports can give itself a more specific name than its type's title, so several of the same
-/// thing on one contraption can be told apart in the wire tool.
+/// thing on one contraption can be told apart when wiring them.
 /// Return null to use the type's title.
 /// </summary>
 public interface ISignalDisplayName
@@ -200,7 +200,6 @@ internal abstract class SignalPortDescription
 	public string Id { get; }
 	public string Title { get; }
 	public string ComponentTitle { get; }
-	public string Description { get; }
 	public string Icon => string.IsNullOrWhiteSpace( _icon ) ? Kind : _icon;
 	public bool IsDefault { get; }
 	public int Order { get; }
@@ -219,7 +218,6 @@ internal abstract class SignalPortDescription
 		Id = port.Id;
 		Title = port.Title;
 		ComponentTitle = SignalSystem.GetComponentTitle( component );
-		Description = port.Description;
 		_icon = port.Icon;
 		IsDefault = port.IsDefault;
 		Order = port.Order;
@@ -256,7 +254,7 @@ internal sealed class SignalInputDescription : SignalPortDescription
 /// <summary>
 /// One input or output declared on a component type.
 /// </summary>
-internal readonly record struct SignalPort( string Id, string Title, string Description, string Icon, bool IsDefault, int Order )
+internal readonly record struct SignalPort( string Id, string Title, string Icon, bool IsDefault, int Order )
 {
 	/// <summary>
 	/// Outputs: the property holding the SignalOutput.
@@ -357,6 +355,43 @@ internal sealed class SignalSystem : GameObjectSystem<SignalSystem>, IContextMen
 	/// </summary>
 	internal readonly record struct WireInfo( Component Source, string OutputId, Component Target, string InputId );
 
+	/// <summary>
+	/// Collects the destinations of one output, counting a wire once even when both ends store it.
+	/// </summary>
+	internal static void GetOutgoingWires( SignalOutputDescription output, List<WireInfo> wires )
+	{
+		wires.Clear();
+		var source = output.Component;
+		void Add( Component target, string id )
+		{
+			if ( !target.IsValid() || !TryFindInput( target, id, out var input ) ) return;
+			var wire = new WireInfo( source, output.Id, target, input.Id );
+			if ( !wires.Contains( wire ) ) wires.Add( wire );
+		}
+
+		if ( output.Port?.Connections is { } connections )
+		{
+			foreach ( var connection in connections )
+			{
+				if ( connection is not null ) Add( connection.Target, connection.Input );
+			}
+		}
+
+		foreach ( var link in source.GameObject.Root.GetComponentsInChildren<ManualLink>( true ) )
+		{
+			if ( link.SignalSource == source && string.Equals( link.SignalOutputId, output.Id, StringComparison.OrdinalIgnoreCase ) )
+				Add( link.SignalTarget, link.SignalInputId );
+		}
+
+		// A component reference between welded objects can exist without a stamped link.
+		if ( output.ComponentType is null ) return;
+		foreach ( var input in GetContraptionInputs( source.GameObject ) )
+		{
+			if ( input.ComponentType is not null && IsConnected( output, input ) )
+				Add( input.Component, input.Id );
+		}
+	}
+
 	private static void AddContextUnlinks( IContextMenuEvent.Event e, GameObject target )
 	{
 		var wires = GetWires( target ).ToArray();
@@ -427,28 +462,25 @@ internal sealed class SignalSystem : GameObjectSystem<SignalSystem>, IContextMen
 			if ( link.HasWire ) Add( link.SignalSource, link.SignalOutputId, link.SignalTarget, link.SignalInputId );
 		}
 
-		// Signal connections out of this object, and into it from the rest of the contraption
-		foreach ( var output in GetContraptionOutputs( root ) )
+		// Signal outputs store their destinations, while component inputs store their source.
+		foreach ( var component in GetContraptionComponents( root ) )
 		{
-			if ( output.Port?.Connections is not { } connections ) continue;
-			var fromHere = output.Component.GameObject.Root == root;
-
-			foreach ( var connection in connections )
+			var onRoot = component.GameObject.Root == root;
+			foreach ( var output in GetOutputs( component ) )
 			{
-				if ( connection?.Target.IsValid() != true ) continue;
-				if ( !fromHere && connection.Target.GameObject.Root != root ) continue;
-
-				Add( output.Component, output.Id, connection.Target, connection.Input );
+				if ( output.Port?.Connections is not { } connections ) continue;
+				foreach ( var connection in connections )
+				{
+					if ( connection?.Target.IsValid() != true ) continue;
+					if ( onRoot || connection.Target.GameObject.Root == root )
+						Add( component, output.Id, connection.Target, connection.Input );
+				}
 			}
-		}
 
-		// Component references held by inputs on this object
-		foreach ( var component in root.GetComponentsInChildren<Component>( true ) )
-		{
 			foreach ( var input in GetInputs( component ) )
 			{
 				if ( input.ComponentType is null ) continue;
-				if ( input.Binding.Property?.GetValue( component ) is Component source && source.IsValid() )
+				if ( input.Binding.Property?.GetValue( component ) is Component source && source.IsValid() && (onRoot || source.GameObject.Root == root) )
 					Add( source, ComponentOutputId, component, input.Id );
 			}
 		}
@@ -464,9 +496,42 @@ internal sealed class SignalSystem : GameObjectSystem<SignalSystem>, IContextMen
 		UnlinkRpc( wire.Source, wire.OutputId, wire.Target, wire.InputId );
 	}
 
+	/// <summary>
+	/// Clears one socket, including wires whose other end is outside the player's view.
+	/// </summary>
+	[Rpc.Host]
+	internal static void ClearPort( Component component, string portId, bool isOutput )
+	{
+		if ( !component.IsValid() || !component.GameObject.HasAccess( Rpc.Caller ) ) return;
+
+		if ( isOutput )
+		{
+			var output = GetOutputs( component ).FirstOrDefault( x => string.Equals( x.Id, portId, StringComparison.OrdinalIgnoreCase ) );
+			if ( output is null ) return;
+
+			var wires = new List<WireInfo>();
+			GetOutgoingWires( output, wires );
+			foreach ( var wire in wires ) UnlinkOnHost( wire );
+		}
+		else
+		{
+			foreach ( var wire in GetWires( component.GameObject ) )
+			{
+				if ( wire.Target == component && string.Equals( wire.InputId, portId, StringComparison.OrdinalIgnoreCase ) )
+					UnlinkOnHost( wire );
+			}
+		}
+	}
+
 	[Rpc.Host]
 	private static void UnlinkRpc( Component source, string outputId, Component target, string inputId )
 	{
+		UnlinkOnHost( new WireInfo( source, outputId, target, inputId ) );
+	}
+
+	private static void UnlinkOnHost( WireInfo wire )
+	{
+		var (source, outputId, target, inputId) = wire;
 		if ( !source.IsValid() || !target.IsValid() ) return;
 		if ( !source.GameObject.HasAccess( Rpc.Caller ) || !target.GameObject.HasAccess( Rpc.Caller ) ) return;
 		if ( !TryFindOutput( source, outputId, out var output ) || !TryFindInput( target, inputId, out var input ) ) return;
@@ -549,44 +614,6 @@ internal sealed class SignalSystem : GameObjectSystem<SignalSystem>, IContextMen
 			yield return new SignalInputDescription( component, port );
 	}
 
-	/// <summary>
-	/// Every output under this object's root. Unsorted — UI that lists ports uses <see cref="GetPorts"/>.
-	/// </summary>
-	public static IEnumerable<SignalOutputDescription> GetOutputs( GameObject gameObject )
-	{
-		if ( !gameObject.IsValid() ) return [];
-
-		return gameObject.Root.GetComponentsInChildren<Component>( true )
-			.Where( component => component.Enabled && HasPorts( component ) )
-			.SelectMany( GetOutputs );
-	}
-
-	/// <summary>
-	/// Outputs with wires on enabled components under this object's root, added to <paramref name="results"/>.
-	/// For overlays that refresh often: unlike <see cref="GetOutputs(GameObject)"/> it allocates nothing per component.
-	/// </summary>
-	public static void GetWiredOutputs( GameObject gameObject, List<(Component Component, SignalOutput Output)> results )
-	{
-		if ( gameObject.IsValid() ) CollectWiredOutputs( gameObject.Root, results );
-	}
-
-	private static void CollectWiredOutputs( GameObject gameObject, List<(Component Component, SignalOutput Output)> results )
-	{
-		foreach ( var component in gameObject.Components.GetAll() )
-		{
-			if ( !component.IsValid() || !component.Enabled || GetTypePorts( component ) is not { } ports ) continue;
-
-			foreach ( var port in ports.Outputs )
-			{
-				if ( port.Property?.GetValue( component ) is SignalOutput { Connections.Count: > 0 } output )
-					results.Add( (component, output) );
-			}
-		}
-
-		foreach ( var child in gameObject.Children )
-			CollectWiredOutputs( child, results );
-	}
-
 	public static IEnumerable<SignalPortDescription> GetPorts( GameObject gameObject )
 	{
 		if ( !gameObject.IsValid() ) return [];
@@ -658,12 +685,6 @@ internal sealed class SignalSystem : GameObjectSystem<SignalSystem>, IContextMen
 		SetConnectionRpc( output.Component, output.Id, input.Component, input.Id, connected );
 	}
 
-	public static void SetConnected( SignalPortDescription first, SignalPortDescription second, bool connected )
-	{
-		if ( TryResolve( first, second, out var output, out var input ) )
-			SetConnected( output, input, connected );
-	}
-
 	/// <summary>
 	/// Create a logical object link and connect the selected signal ports in one host operation.
 	/// </summary>
@@ -718,7 +739,7 @@ internal sealed class SignalSystem : GameObjectSystem<SignalSystem>, IContextMen
 		if ( player.IsValid() )
 		{
 			var undo = player.Undo.Create();
-			undo.Name = "Link";
+			undo.Name = "#tool.undo.link";
 			undo.Add( links[0] );
 		}
 	}
@@ -750,7 +771,7 @@ internal sealed class SignalSystem : GameObjectSystem<SignalSystem>, IContextMen
 
 	/// <summary>
 	/// Record the wire on the ManualLink pair that carries it, so destroying the link
-	/// (undo, the wire tool's unlink) also disconnects the wire. Wires between objects
+	/// also disconnects the wire. Wires between objects
 	/// joined some other way (welds, same root) have no pair — that's fine.
 	/// </summary>
 	private static void StampWire( Component source, string outputId, Component target, string inputId )
@@ -1127,7 +1148,6 @@ internal sealed class SignalSystem : GameObjectSystem<SignalSystem>, IContextMen
 		return new SignalPort(
 			ComponentOutputId,
 			attribute.Name ?? type.Title ?? type.Name,
-			type.Description,
 			type.Icon,
 			attribute.Default,
 			-1 )
@@ -1146,7 +1166,6 @@ internal sealed class SignalSystem : GameObjectSystem<SignalSystem>, IContextMen
 		port = new SignalPort(
 			property.Name,
 			attribute.Name ?? property.Title ?? property.Name,
-			property.Description,
 			property.Icon,
 			attribute.Default,
 			property.Order )
@@ -1165,11 +1184,9 @@ internal sealed class SignalSystem : GameObjectSystem<SignalSystem>, IContextMen
 
 		var id = attribute.Id ?? method.Name;
 		var declaredPort = type.Properties.FirstOrDefault( property => string.Equals( property.Name, id, StringComparison.OrdinalIgnoreCase ) );
-		var description = !string.IsNullOrWhiteSpace( method.Description ) ? method.Description : declaredPort?.Description;
 		port = new SignalPort(
 			id,
 			attribute.Name ?? declaredPort?.Title ?? id,
-			description,
 			method.Icon ?? declaredPort?.Icon,
 			attribute.Default,
 			method.Order )
@@ -1190,7 +1207,6 @@ internal sealed class SignalSystem : GameObjectSystem<SignalSystem>, IContextMen
 		port = new SignalPort(
 			id,
 			attribute.Name ?? property.Title ?? id,
-			property.Description,
 			property.Icon,
 			attribute.Default,
 			property.Order )

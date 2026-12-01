@@ -36,6 +36,9 @@ class ControlSheetRow : Widget
 
 	public static ControlWidget CreateEditor( SerializedProperty property )
 	{
+		if ( property.PropertyType == typeof( Texture ) )
+			return new ResourceControlWidget( property );
+
 		if ( property.PropertyType.IsAssignableTo( typeof( Resource ) ) )
 		{
 			return new ResourceWrapperControlWidget( property );

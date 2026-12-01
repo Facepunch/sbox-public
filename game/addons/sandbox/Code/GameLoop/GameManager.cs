@@ -344,11 +344,7 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 	[Rpc.Host]
 	internal static void ChangeProperty( Component c, string propertyName, object value )
 	{
-		if ( !c.IsValid() ) return;
-		if ( !c.GameObject.HasAccess( Rpc.Caller ) ) return;
-
-		// Players are never edited this way, not even by themselves (health, godmode)
-		if ( !Rpc.Caller.IsHost && c.GameObject.FindPlayer().IsValid() ) return;
+		if ( !CanEditComponent( c, Rpc.Caller ) ) return;
 
 		var tl = TypeLibrary.GetType( c.GetType() );
 		if ( tl is null ) return;
@@ -365,6 +361,26 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 		// c.GameObject.Network.Refresh( c );
 
 		c.GameObject.Network?.Refresh();
+	}
+
+	static bool CanEditComponent( Component component, Connection caller )
+	{
+		return component.IsValid() && component.GameObject.HasAccess( caller )
+			&& (caller.IsHost || !component.GameObject.FindPlayer().IsValid());
+	}
+
+	[Rpc.Host]
+	internal static void TogglePipProperty( Component component, string propertyName )
+	{
+		if ( !CanEditComponent( component, Rpc.Caller ) || !component.Active ) return;
+		if ( !ToolMode.AllowsSelection( component.GameObject, Rpc.Caller ) ) return;
+
+		var property = TypeLibrary.GetType( component.GetType() )?.GetProperty( propertyName );
+		if ( !Pip.ToggleAttribute.Supports( property ) ) return;
+
+		// Flip the host's current value so two players can each toggle it once.
+		property.SetValue( component, !(bool)property.GetValue( component ) );
+		component.GameObject.Network?.Refresh();
 	}
 
 	[Rpc.Host]

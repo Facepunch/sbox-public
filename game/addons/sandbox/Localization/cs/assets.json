@@ -66,7 +66,7 @@
     "asset.scientist.title": "Vědec",
     "asset.scientist.description": "Je to zasranej vědec",
     "asset.tv.title": "TV",
-    "asset.tv.description": "Obrazovka zobrazující obraz připojené kamery. Připojte kameru nástrojem Zapojení.",
+    "asset.tv.description": "Obrazovka zobrazující obraz připojené kamery.",
     "asset.thruster.basic.description": "Obyčejná každodenní tryska",
     "asset.beer_cask.title": "Pivní sud ze dřeva",
     "asset.beer_keg.title": "Pivní keg",

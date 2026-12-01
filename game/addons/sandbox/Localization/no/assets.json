@@ -66,7 +66,7 @@
     "asset.scientist.title": "Forsker",
     "asset.scientist.description": "Det er faen meg en forsker",
     "asset.tv.title": "TV",
-    "asset.tv.description": "En skjerm som viser bildet fra et tilkoblet kamera. Koble et kamera med ledningsverktøyet.",
+    "asset.tv.description": "En skjerm som viser bildet fra et tilkoblet kamera.",
     "asset.thruster.basic.description": "En helt vanlig rakettmotor",
     "asset.beer_cask.title": "Øltønne",
     "asset.beer_keg.title": "Ølfat",

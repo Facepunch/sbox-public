@@ -66,7 +66,7 @@
     "asset.scientist.title": "Científico",
     "asset.scientist.description": "Es un puto científico",
     "asset.tv.title": "TV",
-    "asset.tv.description": "Una pantalla que muestra la imagen de una cámara enlazada. Enlaza una cámara con la herramienta Cable.",
+    "asset.tv.description": "Una pantalla que muestra la imagen de una cámara enlazada.",
     "asset.thruster.basic.description": "Un propulsor normal y corriente",
     "asset.beer_cask.title": "Barrica de cerveza",
     "asset.beer_keg.title": "Barril de cerveza",

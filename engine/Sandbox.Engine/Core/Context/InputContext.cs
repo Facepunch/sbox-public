@@ -231,6 +231,8 @@ internal sealed class InputContext
 
 		if ( MouseState == InputState.Game || MouseCapture )
 		{
+			if ( MouseCapture && Panel.MouseCapture is { } captured && captured.UISystem == TargetUISystem )
+				TargetUISystem.InputEventQueue.MouseMoved( delta );
 			OnMouseMotion?.Invoke( delta );
 			return;
 		}

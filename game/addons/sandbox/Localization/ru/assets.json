@@ -66,7 +66,7 @@
     "asset.scientist.title": "Учёный",
     "asset.scientist.description": "Это сраный учёный",
     "asset.tv.title": "ТВ",
-    "asset.tv.description": "Экран с изображением связанной камеры. Подключите камеру инструментом «Провода».",
+    "asset.tv.description": "Экран с изображением связанной камеры.",
     "asset.thruster.basic.description": "Обычный повседневный двигатель",
     "asset.beer_cask.title": "Деревянная пивная бочка",
     "asset.beer_keg.title": "Пивной кег",

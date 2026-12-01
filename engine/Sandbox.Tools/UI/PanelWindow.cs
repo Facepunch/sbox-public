@@ -399,6 +399,7 @@ public partial class PanelWindow : IDisposable
 	public PanelWindow( string title, Vector2 size, Vector2? position, bool borderless, bool vsync )
 	{
 		Core = new Hooks( this, title, size, position, borderless, vsync );
+		Core.ControlCookies = Sandbox.Internal.GlobalToolsNamespace.EditorCookie;
 		Core.Facade = this;
 	}
 

@@ -1,5 +1,6 @@
 {
     "hint.openspawnmenu": "Hold {input:SpawnMenu} to open the Spawn menu",
+    "hint.editselection": "Open the context menu ({input:InspectMenu}) to edit your selection",
     "hint.openinspectmenu": "Hold {input:InspectMenu} to open the Inspect menu",
     "hint.openpausemenu": "Press ESC to open the Pause menu and check your controls"
 }

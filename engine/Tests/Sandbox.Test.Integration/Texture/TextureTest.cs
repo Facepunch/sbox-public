@@ -10,6 +10,58 @@ namespace TextureTests;
 public class TextureTest
 {
 	/// <summary>
+	/// Replacing the preview texture preserves pan and zoom when the dimensions match.
+	/// </summary>
+	[TestMethod]
+	public void TexturePreviewRetainsViewForSameSizeTextures()
+	{
+		if ( !Graphics.IsAvailable )
+			Assert.Inconclusive( "Set SBOX_TEST_GRAPHICS=1 to create preview textures." );
+
+		using var first = Texture.Create( 32, 32 ).Finish();
+		using var replacement = Texture.Create( 32, 32 ).Finish();
+		using var resized = Texture.Create( 64, 32 ).Finish();
+		var preview = new TexturePreview( first );
+		try
+		{
+			var canvas = preview.Descendants.OfType<CanvasPanel>().Single();
+			canvas.Box.Rect = new Rect( 0, 0, 128, 128 );
+			preview.Zoom = 3;
+			canvas.Pan( new Vector2( 12, 6 ) );
+			var bounds = (canvas.ViewMin, canvas.ViewMax);
+
+			preview.Texture = replacement;
+			Assert.AreSame( replacement, preview.Texture );
+			Assert.AreEqual( 3f, preview.Zoom );
+			Assert.AreEqual( bounds, (canvas.ViewMin, canvas.ViewMax) );
+
+			preview.Texture = resized;
+			Assert.AreEqual( 0f, preview.Zoom );
+			Assert.AreEqual( (Vector2.Zero, resized.Size), (canvas.ViewMin, canvas.ViewMax) );
+		}
+		finally
+		{
+			preview.Delete( true );
+		}
+	}
+
+	/// <summary>
+	/// A generated color remains usable after the generator releases its temporary bitmap.
+	/// </summary>
+	[TestMethod]
+	public void ColorGeneratorReturnsLiveTexture()
+	{
+		if ( !Graphics.IsAvailable )
+			Assert.Inconclusive( "Set SBOX_TEST_GRAPHICS=1 to generate a texture." );
+
+		var generator = new ColorTextureGenerator { Color = Color.Blue };
+		using var texture = generator.Create( ResourceGenerator.Options.Default );
+		Assert.IsTrue( texture.IsValid() );
+		Assert.AreEqual( (1, 1), (texture.Width, texture.Height) );
+		Assert.AreEqual( "color", texture.EmbeddedResource?.ResourceGenerator );
+	}
+
+	/// <summary>
 	/// Runtime uploads and generated textures both decode images stored only in memory.
 	/// </summary>
 	[TestMethod]

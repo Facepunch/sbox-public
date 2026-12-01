@@ -66,7 +66,7 @@
     "asset.scientist.title": "Bilim İnsanı",
     "asset.scientist.description": "Lanet bir bilim insanı işte",
     "asset.tv.title": "TV",
-    "asset.tv.description": "Bağlı kameranın görüntüsünü gösteren ekran. Kablo aracıyla bir kamera bağlayın.",
+    "asset.tv.description": "Bağlı kameranın görüntüsünü gösteren ekran.",
     "asset.thruster.basic.description": "Sıradan bir günlük itici",
     "asset.beer_cask.title": "Ahşap Bira Fıçısı",
     "asset.beer_keg.title": "Bira Fıçısı",

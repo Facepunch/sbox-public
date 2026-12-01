@@ -98,8 +98,6 @@
     "tool.button.toggle": "Knop omschakelen",
     "tool.button.press": "Knop indrukken",
     "tool.duplicator.installing": "{name} installeren..",
-    "tool.wire.signal_input": "Signaalingang op {component}.",
-    "tool.wire.signal_output": "Signaaluitgang op {component}.",
     "weapon.name.camera": "Camera",
     "weapon.name.crowbar": "Koevoet",
     "weapon.name.physgun": "Fysicapistool"

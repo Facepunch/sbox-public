@@ -10,8 +10,8 @@ namespace Sandbox.UI;
 public sealed class FileBrowser : Panel
 {
 	const string Styles = """
-		.filebrowser { flex-grow: 1; min-height: 0; min-width: 0; }
-		.filebrowser > .splitcontainer { min-width: 0; min-height: 0; }
+		.filebrowser { flex-direction: column; flex-grow: 1; min-height: 0; min-width: 0; }
+		.filebrowser > .splitcontainer { flex: 1; min-width: 0; min-height: 0; }
 		.filebrowser > .splitcontainer > .split-left, .filebrowser > .splitcontainer > .split-right { flex-direction: column; min-width: 0; overflow: hidden; }
 		.filebrowser .foldertree { flex-grow: 1; }
 		.filebrowser .filenavigation { margin-bottom: 5px; }
@@ -85,11 +85,12 @@ public sealed class FileBrowser : Panel
 	public FileBrowser()
 	{
 		AddClass( "filebrowser" );
+		Navigation = AddChild<FileNavigationBar>();
+
 		var split = AddChild<SplitContainer>();
 		split.UpdateSplitFraction( 0.26f );
 		Tree = split.Left.AddChild<FolderTree>();
 		Tree.AddClass( "foldertree" );
-		Navigation = split.Right.AddChild<FileNavigationBar>();
 		Grid = split.Right.AddChild<FileGrid>();
 
 		Tree.OnFolderSelected = folder => Navigation.Navigate( Tree.Roots.IndexOf( Tree.SelectedSource ), folder );

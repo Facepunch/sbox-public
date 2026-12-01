@@ -20,27 +20,6 @@
     public override void Tick()
     {
         UpdateCursor();
-        UpdateHoverOutline();
-    }
-
-    protected override void OnVisibilityChanged()
-    {
-        UpdateHoverOutline();
-    }
-
-    void UpdateHoverOutline()
-    {
-        var host = Ancestors.OfType<ContextMenuHost>().FirstOrDefault();
-        if ( host is null ) return;
-
-        if ( !IsVisible || !InspectCursor.IsOpen || InspectCursor.ActiveSelectTool is null )
-        {
-            host.HoveredOutline.Hide();
-            return;
-        }
-
-        // Something already selected keeps its selection outline when hovered
-        host.HoveredOutline.Show( Selected.Contains( hovered ) ? null : hovered, HighlightStyle.Hovered );
     }
 
     GameObject hovered;
@@ -52,13 +31,13 @@
 
     void UpdateCursor()
     {
-        if ( !InspectCursor.IsOpen || InspectCursor.ActiveSelectTool is not { } select )
+        if ( !InspectCursor.IsOpen )
         {
             hovered = null;
             return;
         }
 
-        UpdateHovered( GetSelectableRoot( select.TraceSelect().GameObject ) );
+        UpdateHovered( Scene.Get<SpawnMenuHost>()?.HoveredPip );
     }
 
     internal static GameObject GetSelectableRoot( GameObject hit )

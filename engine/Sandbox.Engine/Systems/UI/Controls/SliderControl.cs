@@ -379,9 +379,7 @@ public class SliderControl : BaseControl
 	TextEntry TextEntryPanel { get; set; }
 
 	Label _prefixChip;
-	bool _scrubbing;
 	float _scrubValue;
-	float _scrubLastX;
 
 	public SliderControl()
 	{
@@ -418,6 +416,7 @@ public class SliderControl : BaseControl
 
 	public override void Rebuild()
 	{
+		SetMouseCapture( false );
 		CommitPending();
 		_applyOnRelease = Property?.HasAttribute<ApplyOnReleaseAttribute>() == true;
 		UpdateTrackGradient();
@@ -478,7 +477,7 @@ public class SliderControl : BaseControl
 	{
 		base.Tick();
 
-		if ( !HasActive && !TextEntryPanel.HasFocus )
+		if ( !HasMouseCapture && !HasActive && !TextEntryPanel.HasFocus )
 			CommitPending();
 
 		// the bound property can change underneath us
@@ -599,9 +598,10 @@ public class SliderControl : BaseControl
 	{
 		base.OnMouseMove( e );
 
-		if ( _scrubbing )
+		if ( HasMouseCapture )
 		{
-			Scrub( e );
+			Scrub( e.MouseDelta.x * ScaleFromScreen );
+			e.StopPropagation();
 			return;
 		}
 
@@ -621,11 +621,12 @@ public class SliderControl : BaseControl
 		TextEntryPanel?.Blur();
 		e.StopPropagation();
 
+		if ( HasMouseCapture ) return;
+
 		if ( e.Button == "mouseleft" && _prefixChip.IsValid() && _prefixChip.Box.Rect.IsInside( ScreenMousePosition ) )
 		{
-			_scrubbing = true;
 			_scrubValue = Value;
-			_scrubLastX = ScreenMousePosition.x;
+			SetMouseCapture( true );
 			return;
 		}
 
@@ -635,7 +636,15 @@ public class SliderControl : BaseControl
 	protected override void OnMouseUp( MousePanelEvent e )
 	{
 		base.OnMouseUp( e );
-		_scrubbing = false;
+
+		if ( HasMouseCapture )
+		{
+			e.StopPropagation();
+			if ( e.MouseButton != MouseButtons.Left ) return;
+
+			SetMouseCapture( false );
+		}
+
 		if ( !TextEntryPanel.HasFocus ) CommitPending();
 	}
 
@@ -643,17 +652,15 @@ public class SliderControl : BaseControl
 	/// Dragging the chip moves the value relative to where it was - the whole range over a
 	/// thousand pixels, ten times finer with the right button held too, like NumberEntry.
 	/// </summary>
-	void Scrub( MousePanelEvent e )
+	void Scrub( float moved )
 	{
-		var x = ScreenMousePosition.x;
+		if ( moved == 0 ) return;
+
 		var step = (Max - Min) / 1000.0f;
-		if ( e.MouseButton == MouseButtons.Right ) step *= 0.1f;
+		if ( UISystem.Input.RightMouseDown ) step *= 0.1f;
 
-		_scrubValue = (_scrubValue + (x - _scrubLastX) / ScaleToScreen * step).Clamp( Min, Max );
-		_scrubLastX = x;
-
+		_scrubValue = (_scrubValue + moved * step).Clamp( Min, Max );
 		SetFromInput( Step > 0 ? _scrubValue.SnapToGrid( Step ) : _scrubValue );
-		e.StopPropagation();
 	}
 
 	protected override void OnMiddleClick( MousePanelEvent e )

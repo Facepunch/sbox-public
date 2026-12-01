@@ -66,7 +66,7 @@
     "asset.scientist.title": "Scienziato",
     "asset.scientist.description": "È uno scienziato, cazzo",
     "asset.tv.title": "TV",
-    "asset.tv.description": "Uno schermo che mostra le immagini di una telecamera collegata. Collega una telecamera con lo strumento Cavo.",
+    "asset.tv.description": "Uno schermo che mostra le immagini di una telecamera collegata.",
     "asset.thruster.basic.description": "Un normale propulsore",
     "asset.beer_cask.title": "Botte di birra",
     "asset.beer_keg.title": "Fusto di birra",

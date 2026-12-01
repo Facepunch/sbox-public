@@ -5,6 +5,14 @@ public partial class StickyPopup : Widget
 	public static readonly HashSet<StickyPopup> All = new();
 	public Widget Owner { get; init; }
 
+	readonly List<PanelWindow> childWindows = new();
+
+	internal void AddChildWindow( PanelWindow window )
+	{
+		childWindows.Add( window );
+		FindParentPopup( Owner )?.AddChildWindow( window );
+	}
+
 	public StickyPopup( Widget parent = null ) : base( parent )
 	{
 		MouseTracking = true;
@@ -206,10 +214,18 @@ public partial class StickyPopup : Widget
 			Destroy();
 			return;
 		}
-		// If the application isn't in focus, destroy the popup
-		if ( !Application.FocusWidget.IsValid() )
+		// A child editor uses its own window. Keep its property controls alive until it closes.
+		var childClosed = childWindows.RemoveAll( window => !window.IsOpen ) > 0;
+		if ( !Application.FocusWidget.IsValid() && childWindows.Count == 0 )
 		{
-			Destroy();
+			if ( childClosed )
+			{
+				Focus();
+			}
+			else
+			{
+				Destroy();
+			}
 			return;
 		}
 

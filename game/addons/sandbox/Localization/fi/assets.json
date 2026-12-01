@@ -66,7 +66,7 @@
     "asset.scientist.title": "Tutkija",
     "asset.scientist.description": "Se on saatana tutkija",
     "asset.tv.title": "TV",
-    "asset.tv.description": "Näyttää yhdistetyn kameran kuvan. Yhdistä kamera tähän johdotustyökalulla.",
+    "asset.tv.description": "Näyttää yhdistetyn kameran kuvan.",
     "asset.thruster.basic.description": "Aivan tavallinen työntömoottori",
     "asset.beer_cask.title": "Oluttynnyri",
     "asset.beer_keg.title": "Olutsäiliö",

@@ -14,6 +14,37 @@ public class TextEntryTests
 {
 	bool previousRenderText;
 
+	/// <summary>
+	/// Rebinding a text area to a plain string restores single-line editing and the normal row layout.
+	/// </summary>
+	[TestMethod]
+	public void TextAreaPropertyBinding()
+	{
+		var value = "";
+		var textArea = Game.TypeLibrary.CreateProperty<string>( "Description", () => value, v => value = v, [new TextAreaAttribute()] );
+		var title = Game.TypeLibrary.CreateProperty<string>( "Title", () => value, v => value = v );
+
+		var control = BaseControl.CreateFor( textArea );
+		try
+		{
+			Assert.AreEqual( typeof( TextEntry ), control.GetType() );
+			var entry = (TextEntry)control;
+			Assert.IsTrue( entry.Multiline );
+			Assert.IsTrue( entry.IsWideMode );
+
+			entry.InsertText( "first\nsecond" );
+			Assert.AreEqual( "first\nsecond", value );
+
+			entry.Property = title;
+			Assert.IsFalse( entry.Multiline );
+			Assert.IsFalse( entry.IsWideMode );
+		}
+		finally
+		{
+			control.Delete( true );
+		}
+	}
+
 	[TestInitialize]
 	public void DisableTextTextures()
 	{

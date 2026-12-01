@@ -2,6 +2,7 @@
 /// A player-controlled spotlight.
 /// </summary>
 [Title( "#entity.name.spotlightentity" )]
+[Pip( PipCategory.Device ), Icon( "flashlight_on" )]
 public sealed class SpotLightEntity : Component, IPlayerControllable
 {
 	/// <summary>

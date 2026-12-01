@@ -95,15 +95,13 @@ public class ClothingScene
 		// Removing the Dresser's default underwear must also restore the limbs it hid.
 		// Skin portraits still preserve their selected skin's bodygroup choices.
 		Body.BodyGroups = (clothing.ReplacesBody ? clothing.BodyGroupMask : null) ?? Body.Model.Parts.DefaultMask;
-		foreach ( var (name, value) in container.GetBodyGroups( new[] { clothing }, Body.Model ) )
-		{
-			if ( value == 0 && !wantsGreySkin ) continue;
-
-			Body.SetBodyGroup( name, value );
-		}
-
 		if ( wantsGreySkin )
 		{
+			foreach ( var (name, value) in container.GetBodyGroups( new[] { clothing }, Body.Model ) )
+			{
+				Body.SetBodyGroup( name, value );
+			}
+
 			var greySkin = Material.Load( "models/citizen/skin/citizen_skin_grey.vmat" );
 
 			// The base mannequin also contains untagged materials, such as the mouth.

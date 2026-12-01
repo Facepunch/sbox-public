@@ -1,0 +1,135 @@
+.gradient-control
+{
+	flex: 1;
+	height: 32px;
+	min-width: 0;
+	padding: 3px;
+	border-radius: 5px;
+	border: 1px solid #474c54;
+	pointer-events: all;
+	cursor: pointer;
+
+	&:hover, &:focus { border-color: #74aaff; }
+}
+
+.gradient-swatch
+{
+	flex: 1;
+	min-width: 0;
+	border-radius: 3px;
+	overflow: hidden;
+	pointer-events: none;
+	background-repeat: repeat;
+
+	> .ramp-fill { flex: 1; background-size: 100% 100%; background-repeat: clamp; pointer-events: none; }
+}
+
+.gradient-popup
+{
+	width: 504px;
+	flex-direction: column;
+	padding: 0;
+	background-color: #202228;
+	border: 1px solid #383b43;
+	border-radius: 7px;
+	color: #e7e9ee;
+	font-family: Roboto;
+	font-size: 12px;
+
+	.stop-editor
+	{
+		flex-direction: row;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		gap: 10px;
+		padding: 12px;
+	}
+
+	.gradient-track
+	{
+		order: -1;
+		width: 100%;
+		flex-direction: column;
+	}
+
+	.gradient-track > .gradient-swatch { flex: none; height: 80px; border-radius: 3px; }
+	.stop-lane { position: relative; height: 28px; align-items: center; pointer-events: all; cursor: crosshair; }
+
+	.stop
+	{
+		position: absolute;
+		width: 18px;
+		height: 28px;
+		margin-left: -9px;
+		align-items: center;
+		justify-content: center;
+		pointer-events: all;
+		cursor: ew-resize;
+
+		> .chip { width: 12px; height: 19.2px; border: 1px solid #101116; pointer-events: none; }
+		&.selected { z-index: 1; }
+		&.selected > .chip { border-color: white; }
+	}
+
+	.color-lane .chip { position: absolute; top: 0; border-shape: polygon( 50% 0%, 100% 3.2px, 100% 100%, 0% 100%, 0% 3.2px ); }
+	.opacity-lane .chip { position: absolute; bottom: 0; border-shape: polygon( 0% 0%, 100% 0%, 100% 16px, 50% 100%, 0% 16px ); }
+
+	.gradient-toolbar, .stop-field { flex-direction: column; align-items: stretch; gap: 4px; }
+	.gradient-toolbar { flex: 0 0 150px; }
+	.caption { font-size: 11px; font-weight: 500; color: #bcc1cb; }
+	.fields { flex: 1; min-width: 0; align-items: flex-end; gap: 6px; }
+	.stop-field { flex: 1; min-width: 0; }
+
+	.gradient-toolbar .buttongroup, .stop-field > .slidercontrol, .stop-field > .colorcontrol
+	{
+		width: 100%;
+		min-width: 0;
+		height: 28px;
+		border: 1px solid #353941;
+		border-radius: 4px;
+		background-color: #16181c;
+	}
+
+	.gradient-toolbar .buttongroup { overflow: hidden; }
+	.gradient-toolbar .buttongroup > .button
+	{
+		flex: 1;
+		height: 100%;
+		padding: 0;
+		align-items: center;
+		justify-content: center;
+		color: #bcc1cb;
+		cursor: pointer;
+	}
+	.gradient-toolbar .buttongroup > .button:hover { background-color: #30333b; }
+	.gradient-toolbar .buttongroup > .button.active { background-color: #3c4350; color: white; }
+	.stop-field > .colorcontrol { padding: 3px; gap: 2px; }
+	.stop-field .colorswatch { width: 22px; border-radius: 2px; }
+	.stop-field .colortextentry { height: 22px; padding: 0 4px; border: 0; background-color: transparent; }
+	.stop-field .textentry:focus { border-color: #528eff; }
+
+	.stop-action
+	{
+		width: 25px;
+		height: 28px;
+		padding: 0;
+		border: 0;
+		border-radius: 4px;
+		align-items: center;
+		justify-content: center;
+		background-color: #30333b;
+		color: #dbe0e8;
+	}
+	.stop-action:hover { background-color: #404550; color: white; }
+	.stop-action .icon { font-size: 16px; }
+
+	.preset-library { flex-direction: column; gap: 5px; padding: 8px 12px 12px; border-top: 1px solid #34373e; background-color: #1b1d22; }
+	.preset-header { align-items: center; justify-content: space-between; }
+	.save-preset { width: 22px; height: 22px; align-items: center; justify-content: center; padding: 0; color: #b0b6c1; border-radius: 3px; cursor: pointer; }
+	.save-preset .icon { font-size: 16px; }
+	.save-preset:hover { color: white; background-color: #30333b; }
+	.presets { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; max-height: 88px; overflow-y: auto; }
+	.preset { height: 22px; min-width: 0; border: 1px solid #40444e; border-radius: 4px; cursor: pointer; pointer-events: all; }
+	.preset > .gradient-swatch { border-radius: 3px; }
+	.preset:hover { border-color: #87adff; }
+}

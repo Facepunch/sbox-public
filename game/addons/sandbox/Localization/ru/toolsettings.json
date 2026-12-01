@@ -98,8 +98,6 @@
     "tool.button.toggle": "Переключить кнопку",
     "tool.button.press": "Нажать кнопку",
     "tool.duplicator.installing": "Установка {name}..",
-    "tool.wire.signal_input": "Сигнальный вход у {component}.",
-    "tool.wire.signal_output": "Сигнальный выход у {component}.",
     "weapon.name.camera": "Камера",
     "weapon.name.crowbar": "Монтировка",
     "weapon.name.physgun": "Физическая пушка"

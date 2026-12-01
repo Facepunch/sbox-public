@@ -98,8 +98,6 @@
     "tool.button.toggle": "Comută butonul",
     "tool.button.press": "Apasă butonul",
     "tool.duplicator.installing": "Se instalează {name}..",
-    "tool.wire.signal_input": "Intrare de semnal pe {component}.",
-    "tool.wire.signal_output": "Ieșire de semnal pe {component}.",
     "weapon.name.camera": "Cameră",
     "weapon.name.crowbar": "Rangă",
     "weapon.name.physgun": "Pistol fizic"

@@ -66,7 +66,7 @@
     "asset.scientist.title": "科学者",
     "asset.scientist.description": "科学者に決まってんだろ",
     "asset.tv.title": "テレビ",
-    "asset.tv.description": "接続したカメラの映像を表示する画面。配線ツールでカメラを接続してください。",
+    "asset.tv.description": "接続したカメラの映像を表示する画面。",
     "asset.thruster.basic.description": "ごく普通のスラスター",
     "asset.beer_cask.title": "ビール樽",
     "asset.beer_keg.title": "ビールケグ",

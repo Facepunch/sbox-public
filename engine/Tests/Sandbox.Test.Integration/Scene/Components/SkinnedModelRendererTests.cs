@@ -12,6 +12,40 @@ public class SkinnedRendererTest
 	private static Model HumanModel => Model.Load( "models/citizen_human/human.vmdl" );
 
 	/// <summary>
+	/// Moving a one-frame model preview moves its bones too, including when the overlay reuses the model.
+	/// </summary>
+	[TestMethod]
+	public void MovingOverlayModelMovesItsBones()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		try
+		{
+			var start = new Transform( new Vector3( 16, 32, 64 ) );
+			var end = new Transform( new Vector3( 80, 24, 96 ), Rotation.FromYaw( 90 ) );
+
+			scene.DebugOverlay.Model( HumanModel, transform: start );
+			var preview = scene.SceneWorld.SceneObjects.OfType<SceneModel>().Single();
+			var bone = start.PointToLocal( preview.GetBoneWorldTransform( 1 ).Position );
+
+			scene.GameTick();
+			scene.DebugOverlay.Model( HumanModel, transform: end );
+
+			var moved = scene.SceneWorld.SceneObjects.OfType<SceneModel>().Single( x => x.RenderingEnabled );
+			Assert.AreSame( preview, moved );
+			Assert.AreEqual( 0f, moved.GetBoneWorldTransform( 1 ).Position.Distance( end.PointToWorld( bone ) ), 0.01f );
+
+			scene.GameTick();
+			Assert.IsFalse( moved.IsValid() && moved.RenderingEnabled );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
 	/// Creates a GameObject with a SkinnedModelRenderer using the human model - the
 	/// standard setup used by the tests in this class. The component is created disabled,
 	/// given the model, then enabled so the SceneModel spawns with the human straight away.

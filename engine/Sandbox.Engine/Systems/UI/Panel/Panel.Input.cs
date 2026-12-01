@@ -462,8 +462,7 @@ public partial class Panel
 
 	/// <summary>
 	/// Captures the mouse cursor while active. The cursor will be hidden and will be stuck in place.
-	/// <para>You will want to use <see cref="Mouse.Delta"/> in
-	/// <see cref="Panel.Tick"/> while <see cref="HasMouseCapture"/> to read mouse movements.</para>
+	/// <para>Read <see cref="MousePanelEvent.MouseDelta"/> in <see cref="OnMouseMove"/> for movement while captured.</para>
 	/// <para>You can call this from <see cref="OnButtonEvent"/> for mouse clicks.</para>
 	/// </summary>
 	/// <param name="b">Whether to enable or disable the capture.</param>

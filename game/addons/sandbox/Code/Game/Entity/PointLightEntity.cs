@@ -2,6 +2,7 @@
 /// A player-controlled point light.
 /// </summary>
 [Title( "#entity.name.pointlightentity" )]
+[Pip( PipCategory.Device ), Icon( "lightbulb" )]
 public sealed class PointLightEntity : Component, IPlayerControllable, Global.IControlEvents
 {
 	/// <summary>

@@ -56,6 +56,46 @@ public class PanelDirectDrawingTest
 		}
 	}
 
+	/// <summary>
+	/// A transparent texture reveals the checkerboard inside its edges as the preview is zoomed and panned.
+	/// </summary>
+	[TestMethod]
+	public void TexturePreviewCheckerboardFollowsImageBounds()
+	{
+		var system = new UISystem();
+		var root = new RootPanel( system ) { PanelBounds = Bounds };
+		using var texture = Texture.Create( 32, 16 ).WithData( new byte[32 * 16 * 4] ).Finish();
+		try
+		{
+			var preview = root.AddChild( new TexturePreview( texture ) );
+			preview.Style.Set( "width: 64px; height: 64px;" );
+			foreach ( var label in preview.Children.OfType<Label>() )
+				label.Style.Display = DisplayMode.None;
+
+			root.Layout();
+			using var fit = Render( root );
+			var outside = fit.GetPixel( 4, 4 );
+			Assert.AreEqual( 1f, outside.a );
+			Assert.AreEqual( outside, fit.GetPixel( 12, 4 ) );
+			Assert.IsTrue( fit.GetPixel( 4, 20 ).r > outside.r );
+			Assert.AreNotEqual( fit.GetPixel( 4, 20 ), fit.GetPixel( 12, 20 ) );
+
+			preview.Zoom = 1;
+			var canvas = preview.Descendants.OfType<CanvasPanel>().Single();
+			canvas.Pan( new Vector2( 8, 8 ) );
+			root.Layout();
+			using var moved = Render( root );
+			Assert.AreEqual( outside, moved.GetPixel( 20, 36 ) );
+			Assert.AreEqual( fit.GetPixel( 4, 20 ), moved.GetPixel( 28, 36 ) );
+			Assert.AreEqual( fit.GetPixel( 12, 20 ), moved.GetPixel( 36, 36 ) );
+			Assert.AreEqual( outside, moved.GetPixel( 60, 36 ) );
+		}
+		finally
+		{
+			system.Clear();
+		}
+	}
+
 	[TestMethod]
 	public void ManualPathOpacityMatchesPreparedOpacity()
 	{

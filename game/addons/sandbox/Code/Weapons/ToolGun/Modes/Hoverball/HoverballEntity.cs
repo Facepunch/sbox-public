@@ -1,5 +1,9 @@
+/// <summary>
+/// Maintains a target height that players can adjust.
+/// </summary>
 [Alias( "hoverball" )]
 [Title( "#tool.entity.hoverballentity" )]
+[Pip( PipCategory.Motion ), Icon( "orbit" )]
 public sealed class HoverballEntity : Component, IPlayerControllable
 {
 	/// <summary>

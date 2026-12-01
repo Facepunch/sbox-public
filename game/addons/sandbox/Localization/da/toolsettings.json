@@ -98,8 +98,6 @@
     "tool.button.toggle": "Skift knap",
     "tool.button.press": "Tryk på knap",
     "tool.duplicator.installing": "Installerer {name}..",
-    "tool.wire.signal_input": "Signalindgang på {component}.",
-    "tool.wire.signal_output": "Signaludgang på {component}.",
     "weapon.name.camera": "Kamera",
     "weapon.name.crowbar": "Koben",
     "weapon.name.physgun": "Fysikpistol"

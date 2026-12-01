@@ -106,6 +106,10 @@ internal class PanelInput
 
 	internal virtual void Tick( IReadOnlyList<RootPanel> panels, bool mouseIsActive )
 	{
+		// Deliver pinned movement to its owner before a button release ends the drag.
+		if ( Panel.MouseCapture is { } captured && captured.UISystem.Input == this )
+			captured.UISystem.InputEventQueue.DispatchMouseMove( captured );
+
 		bool hoveredAny = false;
 
 		// When we're ticking inputs, let's emulate the mouse if we're using a gamepad
@@ -147,6 +151,7 @@ internal class PanelInput
 	}
 
 	HashSet<ButtonCode> mousebuttons = new HashSet<ButtonCode>();
+	internal bool RightMouseDown => mousebuttons.Contains( ButtonCode.MouseRight );
 	Vector2 mouseWheelValue { get; set; }
 
 	/// <summary>
@@ -220,7 +225,7 @@ internal class PanelInput
 		d.MousePos = Mouse.Position;
 		d.Mouse0 = leftMouseDown;
 		d.Mouse1 = mousebuttons.Contains( ButtonCode.MouseMiddle );
-		d.Mouse2 = mousebuttons.Contains( ButtonCode.MouseRight );
+		d.Mouse2 = RightMouseDown;
 		d.Mouse3 = mousebuttons.Contains( ButtonCode.MouseBack );
 		d.Mouse4 = mousebuttons.Contains( ButtonCode.MouseForward );
 		d.MouseWheel = mouseWheel;

@@ -99,7 +99,7 @@ internal class WorldPanelInput : PanelInput
 
 	internal override bool UpdateMouse( RootPanel root, InputData data )
 	{
-		MouseMovement += LastMousePosition - data.MousePos;
+		MouseMovement += data.MousePos - LastMousePosition;
 		LastMousePosition = data.MousePos;
 
 		var leftMousePressed = !MouseStates[0].Pressed && data.Mouse0;
@@ -142,7 +142,7 @@ internal class WorldPanelInput : PanelInput
 			var moveRecv = Hovered;
 			if ( Active != null ) moveRecv = Active;
 
-			moveRecv?.CreateEvent( new MousePanelEvent( "onmousemove", moveRecv, "none" ) );
+			moveRecv?.CreateEvent( new MousePanelEvent( "onmousemove", moveRecv, "none" ) { MouseDelta = MouseMovement } );
 			MouseMovement = 0;
 		}
 	}

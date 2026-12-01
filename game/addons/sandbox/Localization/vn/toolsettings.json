@@ -98,8 +98,6 @@
     "tool.button.toggle": "Bật/tắt nút",
     "tool.button.press": "Nhấn nút",
     "tool.duplicator.installing": "Đang cài {name}..",
-    "tool.wire.signal_input": "Đầu vào tín hiệu trên {component}.",
-    "tool.wire.signal_output": "Đầu ra tín hiệu trên {component}.",
     "weapon.name.camera": "Máy ảnh",
     "weapon.name.crowbar": "Xà beng",
     "weapon.name.physgun": "Súng vật lý"

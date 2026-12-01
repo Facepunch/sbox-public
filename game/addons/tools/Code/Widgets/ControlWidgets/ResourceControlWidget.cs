@@ -8,6 +8,7 @@ public class ResourceControlWidget : ControlWidget
 	AssetType AssetType;
 
 	IconButton PreviewButton;
+	readonly TextureWidget generatedPreview;
 	readonly AssetPickerEdit pickerEdit = new();
 
 	public override bool IsControlButton => !IsControlDisabled;
@@ -24,6 +25,11 @@ public class ResourceControlWidget : ControlWidget
 		MouseTracking = true;
 		AcceptDrops = true;
 		IsDraggable = true;
+
+		if ( property.PropertyType == typeof( Texture ) )
+		{
+			generatedPreview = new TextureWidget { Parent = this, TransparentForMouseEvents = true, Visible = false };
+		}
 
 		if ( AssetType == AssetType.SoundFile )
 		{
@@ -43,6 +49,12 @@ public class ResourceControlWidget : ControlWidget
 	protected override void DoLayout()
 	{
 		base.DoLayout();
+
+		if ( generatedPreview.IsValid() )
+		{
+			generatedPreview.FixedSize = Height - 4;
+			generatedPreview.Position = new Vector2( 2, 2 );
+		}
 
 		if ( PreviewButton.IsValid() )
 		{
@@ -73,6 +85,12 @@ public class ResourceControlWidget : ControlWidget
 		Pixmap icon = AssetType?.Icon64;
 		var alpha = IsControlDisabled ? 0.6f : 1f;
 
+		if ( generatedPreview.IsValid() )
+		{
+			generatedPreview.Texture = resource is Texture { IsValid: true, IsError: false, EmbeddedResource: not null } texture && !SerializedProperty.IsMultipleDifferentValues ? texture : null;
+			generatedPreview.Visible = generatedPreview.Texture is not null;
+		}
+
 		if ( SerializedProperty.IsMultipleDifferentValues )
 		{
 			var textRect = rect.Shrink( 0, 3 );
@@ -87,6 +105,12 @@ public class ResourceControlWidget : ControlWidget
 			Paint.Draw( iconRect, asset.GetAssetThumb( true ), alpha );
 
 			DrawContent( rect, asset.Name, asset.RelativePath );
+		}
+		else if ( resource is Texture { EmbeddedResource: { } embedded } && EditorTypeLibrary.GetType<ResourceGenerator<Texture>>( embedded.ResourceGenerator ) is { } generator )
+		{
+			Paint.SetPen( Theme.Text.WithAlpha( alpha ) );
+			Paint.DrawIcon( iconRect, generator.Icon, 16 );
+			DrawContent( rect, generator.Title );
 		}
 		else if ( resource is not null )
 		{
@@ -122,9 +146,10 @@ public class ResourceControlWidget : ControlWidget
 		}
 	}
 
-	private void DrawContent( Rect rect, string title, string path )
+	private void DrawContent( Rect rect, string title, string path = null )
 	{
-		bool multiline = Height > 32;
+		bool hasPath = !string.IsNullOrWhiteSpace( path );
+		bool multiline = hasPath && Height > 32;
 		Rect textRect = rect.Shrink( 0, 6 );
 		var alpha = IsControlDisabled ? 0.6f : 1f;
 
@@ -135,7 +160,8 @@ public class ResourceControlWidget : ControlWidget
 
 		Paint.SetPen( Theme.Text.WithAlpha( 0.9f * alpha ) * Tint );
 		Paint.SetHeadingFont( 8, 450 );
-		var t = Paint.DrawText( textRect, title, multiline ? TextFlag.LeftCenter : TextFlag.LeftCenter );
+		var t = Paint.DrawText( textRect, title, TextFlag.LeftCenter );
+		if ( !hasPath ) return;
 
 		if ( multiline )
 		{
@@ -175,6 +201,13 @@ public class ResourceControlWidget : ControlWidget
 
 		if ( ReadOnly ) return;
 
+		if ( SerializedProperty.PropertyType == typeof( Texture ) )
+		{
+			pickerEdit.NextVersion();
+			TexturePickerWindow.Open( this, SerializedProperty );
+			return;
+		}
+
 		var resource = SerializedProperty.GetValue<Resource>( null );
 		var asset = FindSourceAsset( resource );
 
@@ -182,9 +215,7 @@ public class ResourceControlWidget : ControlWidget
 
 		var picker = AssetPicker.Create( null, assetType, new AssetPicker.PickerOptions()
 		{
-			EnableMultiselect = IsInList,
-			HideTextureSourceImages = AssetType == AssetType.Texture,
-			AdditionalTypes = AssetType == AssetType.Texture ? [AssetType.ImageFile] : null
+			EnableMultiselect = IsInList
 		} );
 		picker.Title = $"Select {SerializedProperty.DisplayName}";
 		pickerEdit.Bind<Resource>( picker, SerializedProperty, ( assets, version ) => UpdateFromAssets( assets, version, fromPicker: true ) );
@@ -203,7 +234,7 @@ public class ResourceControlWidget : ControlWidget
 		if ( resource.EmbeddedResource is { ResourceGenerator: "imagefile" } image )
 			path = (string)image.Data?[nameof( ImageFileGenerator.FilePath )];
 
-		return AssetSystem.FindByPath( path );
+		return string.IsNullOrEmpty( path ) ? null : AssetSystem.FindByPath( path );
 	}
 
 	async Task<bool> UpdateFromAssets( Asset[] assets, int version, bool fromPicker = false )

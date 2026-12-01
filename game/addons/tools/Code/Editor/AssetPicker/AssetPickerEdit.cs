@@ -10,21 +10,25 @@ internal sealed class AssetPickerEdit
 	// An older image load must finish without applying its result over a newer selection.
 	internal int NextVersion() => ++Version;
 
-	internal void Bind<T>( AssetPicker picker, SerializedProperty property, Func<Asset[], int, Task<bool>> apply )
+	internal static Action CaptureOriginalValues<T>( SerializedProperty property )
 	{
 		var originals = property.MultipleProperties.Select( p => (Property: p, Value: p.GetValue<T>()) ).ToArray();
-		var version = NextVersion();
-		var finished = false;
-		property.Parent?.NoteStartEdit( property );
-
-		void RestorePreview()
+		return () =>
 		{
 			foreach ( var (original, value) in originals )
 			{
 				if ( original.IsValid && !EqualityComparer<T>.Default.Equals( original.GetValue<T>(), value ) )
 					original.SetValue( value );
 			}
-		}
+		};
+	}
+
+	internal void Bind<T>( AssetPicker picker, SerializedProperty property, Func<Asset[], int, Task<bool>> apply )
+	{
+		var restorePreview = CaptureOriginalValues<T>( property );
+		var version = NextVersion();
+		var finished = false;
+		property.Parent?.NoteStartEdit( property );
 
 		picker.OnAssetHighlighted = assets =>
 		{
@@ -48,7 +52,7 @@ internal sealed class AssetPickerEdit
 			finally
 			{
 				if ( !applied && version == Version )
-					RestorePreview();
+					restorePreview();
 
 				property.Parent?.NoteFinishEdit( property );
 			}
@@ -62,7 +66,7 @@ internal sealed class AssetPickerEdit
 			if ( version == Version )
 			{
 				NextVersion();
-				RestorePreview();
+				restorePreview();
 			}
 
 			property.Parent?.NoteFinishEdit( property );

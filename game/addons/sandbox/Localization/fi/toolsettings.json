@@ -98,8 +98,6 @@
     "tool.button.toggle": "Vaihda painikkeen tilaa",
     "tool.button.press": "Paina painiketta",
     "tool.duplicator.installing": "Asennetaan {name}..",
-    "tool.wire.signal_input": "Signaalitulo komponentissa {component}.",
-    "tool.wire.signal_output": "Signaalilähtö komponentissa {component}.",
     "weapon.name.camera": "Kamera",
     "weapon.name.crowbar": "Sorkkarauta",
     "weapon.name.physgun": "Fysiikka-ase"

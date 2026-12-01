@@ -1,5 +1,8 @@
-/// <summary>Standalone camera view controls and physics. CameraFeed provides the shared video output.</summary>
+/// <summary>
+/// Standalone camera view controls and physics. CameraFeed provides the shared video output.
+/// </summary>
 [Title( "#entity.name.camera" ), Icon( "videocam" )]
+[Pip( PipCategory.Device )]
 public sealed partial class CameraEntity : Component, ICameraModifier, IPhysgunEvent, ICarryEvent
 {
 	[Property, ClientEditable, Title( "#tool.setting.camera_key" ), Description( "#tool.setting.camera_key.description" ), Group( "#tool.setting.group.inputs" )]

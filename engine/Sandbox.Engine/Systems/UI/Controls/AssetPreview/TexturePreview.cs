@@ -13,11 +13,11 @@ public sealed class TexturePreview : Panel
 	const string Styles = """
 		.texturepreview { flex-direction: column; min-width: 0; min-height: 0; }
 		.texturepreview .preview-name { flex-shrink: 0; padding: 5px 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-		.texturepreview .preview-stage { flex-grow: 1; min-height: 0; overflow: hidden; pointer-events: all; }
+		.texturepreview .preview-stage { flex-grow: 1; min-height: 0; overflow: hidden; pointer-events: all; background-color: #101113; }
 		.texturepreview .preview-stage.has-texture { cursor: grab; }
 		.texturepreview .preview-stage.has-texture:active { cursor: grabbing; }
 		.texturepreview .preview-stage .canvas-viewport, .texturepreview .preview-stage .canvas-content, .texturepreview image { pointer-events: none; }
-		.texturepreview image { position: absolute; left: 0; top: 0; object-fit: contain; background-repeat: no-repeat; background-position: center; }
+		.texturepreview image { position: absolute; left: 0; top: 0; object-fit: contain; background-repeat: clamp; background-position: center; }
 		.texturepreview .preview-size { flex-shrink: 0; font-size: 12px; opacity: 0.7; }
 		""";
 
@@ -28,7 +28,7 @@ public sealed class TexturePreview : Panel
 	Vector2 lastSize;
 
 	/// <summary>
-	/// Texture displayed by the preview. Changing textures fits the new image.
+	/// Texture displayed by the preview. Replacing it with an image of the same size preserves zoom and pan.
 	/// </summary>
 	public Texture Texture
 	{
@@ -37,7 +37,7 @@ public sealed class TexturePreview : Panel
 		{
 			if ( image.Texture == value ) return;
 			image.Texture = value;
-			UpdateSize();
+			if ( lastSize != CurrentSize ) UpdateSize();
 		}
 	}
 
@@ -72,10 +72,6 @@ public sealed class TexturePreview : Panel
 		title = Add.Label( "Preview", "preview-name" );
 		canvas = AddChild( new PreviewCanvas() );
 		canvas.AddClass( "preview-stage" );
-		canvas.Style.BackgroundImage = ColorPickerTextures.Checkerboard;
-		canvas.Style.BackgroundSizeX = ColorPickerTextures.CheckerSize;
-		canvas.Style.BackgroundSizeY = ColorPickerTextures.CheckerSize;
-		canvas.Style.BackgroundRepeat = BackgroundRepeat.Repeat;
 		image = canvas.Content.AddChild<Image>();
 		dimensions = Add.Label( "", "preview-size" );
 		UpdateSize();
@@ -119,6 +115,21 @@ public sealed class TexturePreview : Panel
 		Vector2 ViewportSize => Box.Rect.Size * ScaleFromScreen;
 		protected override bool CanNavigate => imageSize.x > 0 && imageSize.y > 0;
 		protected override bool IsPanButton( string button ) => button is "mouseleft" or "mousemiddle";
+
+		/// <summary>
+		/// Draws the transparency grid behind the image, with squares that stay the same size as you zoom.
+		/// </summary>
+		public override void OnDraw( Painter painter )
+		{
+			if ( !CanNavigate || ColorPickerTextures.Checkerboard is not { } checkerboard ) return;
+
+			var bounds = Rect.FromPoints( CanvasToScreen( Vector2.Zero ), CanvasToScreen( imageSize ) );
+			var tileSize = ColorPickerTextures.CheckerSize * ScaleToScreen;
+			using var scope = painter.Scope();
+			painter.Fill = Fill.Image( checkerboard, ComputedStyle?.BackgroundTint, tileSize, tileSize, repeat: BackgroundRepeat.Repeat );
+			painter.Stroke = Stroke.None;
+			painter.Rect( bounds );
+		}
 
 		internal void SetImageSize( Vector2 size )
 		{

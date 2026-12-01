@@ -40,6 +40,21 @@ public class GalleryTarget
 	public bool Enabled { get; set; } = true;
 	public Color Colour { get; set; } = Color.Orange;
 
+	/// <summary>
+	/// A three-colour gradient with an empty opacity lane.
+	/// </summary>
+	public Gradient ColourRamp { get; set; } = Gradient.FromColors( "#3548aa", "#ed748b", "#ffd66b" );
+
+	/// <summary>
+	/// A single colour that becomes more opaque in steps.
+	/// </summary>
+	public Gradient OpacityRamp { get; set; } = new()
+	{
+		Colors = [new( 0, "#479ee8" )],
+		Alphas = [new( 0, 0.2f ), new( 0.33f, 0.5f ), new( 0.67f, 1 )],
+		Blending = Gradient.BlendMode.Stepped
+	};
+
 	// The picker reads these to leave out alpha and HDR brightness
 	[ColorUsage( hasAlpha: false )]
 	public Color Opaque { get; set; } = Color.Orange;

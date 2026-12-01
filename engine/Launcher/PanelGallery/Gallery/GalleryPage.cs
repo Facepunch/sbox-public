@@ -28,6 +28,7 @@ public record GalleryPageInfo( string Title, string Icon, Func<Panel> Create, st
 		new( "Checkbox", "check_box", () => new CheckboxPage(), "Controls/Input" ),
 		new( "Focus", "keyboard_tab", () => new FocusPage(), "System" ),
 		new( "Colour", "palette", () => new ColorControlsPage(), "Controls/Input" ),
+		new( "Gradient Picker", "gradient", () => new GradientPickerPage(), "Controls/Input" ),
 		new( "Canvas Panel", "pan_tool", () => new CanvasPanelPage(), "Controls/Display" ),
 		new( "Graph Panel", "show_chart", () => new GraphPanelPage(), "Controls/Display" ),
 		new( "Curve Editor", "timeline", () => new CurveEditorPage(), "Controls/Input" ),

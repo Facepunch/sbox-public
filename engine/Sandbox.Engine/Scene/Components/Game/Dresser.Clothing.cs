@@ -282,10 +282,8 @@ public sealed partial class Dresser
 		//
 		// Set body groups
 		//
-		foreach ( var (name, value) in outfit.GetBodyGroups( set.Where( x => !x.Clothing.ReplacesBody ).Select( x => x.Clothing ), body.Model ) )
+		foreach ( var (name, value) in outfit.GetBodyGroups( set.Where( x => !x.Clothing.ReplacesBody ).Select( x => x.Clothing ), body.Model, hiddenOnly: true ) )
 		{
-			if ( value == 0 ) continue;
-
 			body.SetBodyGroup( name, value );
 		}
 

@@ -66,7 +66,7 @@
     "asset.scientist.title": "Wissenschaftler",
     "asset.scientist.description": "Das ist ein verdammter Wissenschaftler",
     "asset.tv.title": "Fernseher",
-    "asset.tv.description": "Ein Bildschirm mit dem Bild einer verbundenen Kamera. Verbinde eine Kamera mit dem Kabelwerkzeug.",
+    "asset.tv.description": "Ein Bildschirm mit dem Bild einer verbundenen Kamera.",
     "asset.thruster.basic.description": "Ein ganz gewöhnliches Triebwerk",
     "asset.beer_cask.title": "Bierfass",
     "asset.beer_keg.title": "Bierfass aus Metall",

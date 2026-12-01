@@ -115,6 +115,15 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	internal virtual IPanelWindow ParentWindow => null;
 
 	/// <summary>
+	/// Preference storage supplied by the application hosting this window. Popups inherit it.
+	/// </summary>
+	internal CookieContainer ControlCookies
+	{
+		get => field ?? (ParentWindow as SurfaceWindow)?.ControlCookies;
+		set;
+	}
+
+	/// <summary>
 	/// The UI running in this window. Engine machinery - tool code wants <see cref="Root"/>.
 	/// </summary>
 	internal UISurface Surface { get; private set; }

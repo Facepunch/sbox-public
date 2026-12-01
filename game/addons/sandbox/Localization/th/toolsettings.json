@@ -98,8 +98,6 @@
     "tool.button.toggle": "สลับปุ่ม",
     "tool.button.press": "กดปุ่ม",
     "tool.duplicator.installing": "กำลังติดตั้ง {name}..",
-    "tool.wire.signal_input": "อินพุตสัญญาณบน {component}",
-    "tool.wire.signal_output": "เอาต์พุตสัญญาณบน {component}",
     "weapon.name.camera": "กล้อง",
     "weapon.name.crowbar": "ชะแลง",
     "weapon.name.physgun": "ปืนฟิสิกส์"

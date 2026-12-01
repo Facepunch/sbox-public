@@ -43,10 +43,10 @@
     {
         base.Tick();
 
-        if ( Grid.IsValid() )
+        if ( Grid.IsValid() && Grid.ComputedStyle is { } style )
         {
             var width = Grid.Box.RectInner.Width * Grid.ScaleFromScreen;
-            var gap = Grid.ComputedStyle.ColumnGap?.Value ?? 0;
+            var gap = style.ColumnGap?.Value ?? 0;
             var side = MathF.Max( 1, MathF.Floor( (width - 2 * gap) / 3 ) );
             Grid.ItemSize = new Vector2( side, side );
         }

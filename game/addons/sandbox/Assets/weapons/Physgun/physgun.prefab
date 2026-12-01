@@ -317,7 +317,7 @@
             "__guid": "f3f80109-6fa0-4a11-a63e-0664044ed0b6",
             "__enabled": true,
             "Flags": 0,
-            "Additive": true,
+            "Additive": false,
             "AutoCalculateNormals": true,
             "CastShadows": false,
             "Color": {
@@ -335,7 +335,7 @@
               "alpha": []
             },
             "CylinderSegments": 12,
-            "DepthFeather": 4,
+            "DepthFeather": 0,
             "EndCap": "None",
             "Face": "Camera",
             "FogStrength": 1,
@@ -346,7 +346,7 @@
             "OnComponentFixedUpdate": null,
             "OnComponentStart": null,
             "OnComponentUpdate": null,
-            "Opaque": false,
+            "Opaque": true,
             "Points": [],
             "RenderOptions": {
               "GameLayer": true,

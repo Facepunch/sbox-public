@@ -98,8 +98,6 @@
     "tool.button.toggle": "Превключване на бутона",
     "tool.button.press": "Натискане на бутона",
     "tool.duplicator.installing": "Инсталиране на {name}..",
-    "tool.wire.signal_input": "Сигнален вход на {component}.",
-    "tool.wire.signal_output": "Сигнален изход на {component}.",
     "weapon.name.camera": "Камера",
     "weapon.name.crowbar": "Лост",
     "weapon.name.physgun": "Физически пистолет"

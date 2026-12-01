@@ -1,8 +1,9 @@
 /// <summary>
 /// A TV screen entity that displays a linked CameraFeed, regardless of what produces it.
-/// Use the Wire tool to wire a Camera's video feed to this TV's display input.
+/// Drag a camera pip's video output to this TV's display input.
 /// </summary>
 [Title( "#entity.name.television" )]
+[Pip( PipCategory.Device ), Icon( "tv" )]
 public sealed class TVEntity : Component
 {
 	[Property]

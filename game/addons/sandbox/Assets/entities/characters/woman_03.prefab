@@ -20,10 +20,10 @@
         "__guid": "5868d19a-c634-422f-8d35-e55a7ef4f109",
         "__enabled": true,
         "Flags": 0,
-        "BodyGroups": 299552,
+        "BodyGroups": 4792832,
         "Health": 0,
         "IsStatic": false,
-        "MaterialGroup": "female_skin_dark",
+        "MaterialGroup": "female_body_03",
         "Model": {
           "Id": "318496b2-dea3-4b17-af27-b0657ee2ab94",
           "Path": "models/citizen_human/human.vmdl"
@@ -50,14 +50,14 @@
           "Parameters": {}
         },
         "AnimationGraph": null,
-        "BodyGroups": 299552,
+        "BodyGroups": 4792832,
         "BoneMergeTarget": null,
         "CreateAttachments": false,
         "CreateBoneObjects": false,
         "DeformationMode": "Normal",
         "LodOverride": null,
         "LowDetailAnimation": false,
-        "MaterialGroup": "female_skin_dark",
+        "MaterialGroup": "female_body_03",
         "MaterialOverride": null,
         "Materials": null,
         "Model": {

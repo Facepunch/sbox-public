@@ -19,24 +19,41 @@ public sealed class SelectTool : ToolMode
 		RegisterAction( ToolInput.Primary, () => "#tool.hint.select.inspect", Inspect );
 	}
 
+	internal Vector2? CrosshairPosition { get; private set; }
+
+	/// <summary>
+	/// Draws the crosshair over the pips and tracks its position for third-person aiming.
+	/// </summary>
+	public override void DrawHud( Painter painter, Vector2 crosshair )
+	{
+		CrosshairPosition = crosshair;
+
+		if ( SpawnMenuHost.IsOpen )
+		{
+			base.DrawHud( painter, crosshair );
+			return;
+		}
+
+		using var overlay = Scene.Camera.BeginOverlay();
+		base.DrawHud( overlay, crosshair );
+	}
+
 	void Inspect()
 	{
 		if ( SpawnMenuHost.IsOpen && !InspectCursor.IsOpen ) return;
 
-		var target = Inspector.GetSelectableRoot( TraceSelect().GameObject );
-		Scene.Get<SpawnMenuHost>()?.SelectObject( target );
-	}
+		var host = Scene.Get<SpawnMenuHost>();
+		if ( host is null ) return;
 
-	/// <summary>
-	/// Right-clicking with Select in the context menu opens the target's object actions.
-	/// </summary>
-	public override void OnControl()
-	{
-		base.OnControl();
-
-		if ( Input.Pressed( "attack2" ) && InspectCursor.IsOpen && SpawnMenuHost.GetActiveMode() is ContextMenuHost menu )
+		if ( host.HoveredOption is { } option )
 		{
-			menu.Inspector?.OpenContextMenu( Inspector.GetSelectableRoot( TraceSelect().GameObject ) );
+			// The open context menu handles its own mouse clicks.
+			if ( !InspectCursor.IsOpen ) option.Activate();
+			return;
 		}
+
+		var pip = host.HoveredPip;
+		if ( pip.IsValid() && !AllowsSelection( pip, Player.Network.Owner ) ) return;
+		host.SelectObject( pip );
 	}
 }

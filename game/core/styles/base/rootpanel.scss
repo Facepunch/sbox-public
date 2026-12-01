@@ -56,6 +56,21 @@ IconPanel, i
 		overflow-y: scroll;
 	}
 
+	&.property-textarea
+	{
+		width: 100%;
+		min-width: 0;
+		height: 148px;
+		white-space: pre-wrap;
+		overflow-y: auto;
+
+		> .content-label
+		{
+			align-self: flex-start;
+			width: 100%;
+		}
+	}
+
 	.content-label,
 	.placeholder
 	{

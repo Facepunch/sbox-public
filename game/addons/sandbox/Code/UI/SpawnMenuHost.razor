@@ -74,10 +74,46 @@
     readonly HashSet<GameObject> _selectedObjects = new();
     internal IReadOnlyCollection<GameObject> SelectedObjects => _selectedObjects;
     HighlightOutline _selectionOutline;
+    HighlightOutline _hoverOutline;
+    internal HighlightOutline HoverOutline => _hoverOutline ??= ObjectHighlight.Create( GameObject );
+    bool _offeredEditHint;
+
+    PipOverlay _pipOverlay;
+    internal GameObject HoveredPip => _pipOverlay?.HoveredTarget;
+    internal PipOption HoveredOption => _pipOverlay?.HoveredOption;
+    internal bool InspectingSelection { get; set; }
+
+    protected override void OnPreRender()
+    {
+        base.OnPreRender();
+
+        // The player camera finishes moving after OnUpdate. Project and pick pips with this frame's view.
+        var context = IsOpen ? GetActiveMode() as ContextMenuHost : null;
+        if ( (context is null && (IsOpen || InspectCursor.ActiveSelectTool is null)) || !Panel.IsValid() || !Scene.Camera.IsValid() )
+        {
+            _hoverOutline.Hide();
+            _pipOverlay?.Delete( true );
+            _pipOverlay = null;
+            return;
+        }
+
+        _pipOverlay ??= new PipOverlay( this );
+        _pipOverlay.Parent = context?.Inspector ?? Panel;
+        _pipOverlay.UpdatePips( context );
+
+        var hovered = HoveredPip;
+        if ( !hovered.IsValid() || _selectedObjects.Contains( hovered ) )
+        {
+            _hoverOutline.Hide();
+            return;
+        }
+
+        HoverOutline.Show( hovered, HighlightStyle.Hovered );
+    }
 
     void UpdateSelectionOutline()
     {
-        if ( _selectedObjects.Count == 0 || InspectCursor.ActiveSelectTool is null )
+        if ( _selectedObjects.Count == 0 || (InspectCursor.ActiveSelectTool is null && !InspectCursor.IsOpen) )
         {
             _selectionOutline.Hide();
             return;
@@ -89,6 +125,10 @@
 
     protected override void OnDisabled()
     {
+        _pipOverlay?.Delete( true );
+        _pipOverlay = null;
+        _hoverOutline?.Destroy();
+        _hoverOutline = null;
         _selectionOutline?.Destroy();
         _selectionOutline = null;
         base.OnDisabled();
@@ -99,8 +139,20 @@
         if ( !Input.Down( "run" ) || !target.IsValid() )
             _selectedObjects.Clear();
 
-        if ( target.IsValid() )
-            _selectedObjects.Add( target );
+        if ( !target.IsValid() ) return;
+
+        _selectedObjects.Add( target );
+        InspectingSelection = true;
+
+        if ( !IsOpen && !_offeredEditHint && Hints.ShowHints )
+        {
+            _offeredEditHint = true;
+            Hints.Current.Cancel( "openinspectmenu" );
+            Hints.Current.Queue( "editselection", "edit", 0 );
+        }
+
+        if ( ToolsMenu?.TabBar.Tabs.FirstOrDefault( tab => tab.UserData is ToolsTab ) is { } toolsTab )
+            ToolsMenu.TabBar.SelectTab( toolsTab );
     }
 
     bool IsPinned => stickOpen || toggledKey is not null;
@@ -151,6 +203,7 @@
             // closed
             if (!state)
             {
+                InspectingSelection = false;
                 SetClass( "switching-modes", false );
                 Popup.CloseAll();
             }
@@ -165,6 +218,7 @@
                 if (Input.Pressed("inspectmenu"))
                 {
                     Hints.Current.Cancel("openinspectmenu");
+                    Hints.Current.Cancel( "editselection" );
                     SwitchMode("ContextMenuHost", false);
                 }
 

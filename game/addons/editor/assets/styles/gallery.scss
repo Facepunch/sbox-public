@@ -126,7 +126,7 @@ EditorWindow, .titlebar, .titlebar .subtitle, .menubar, .toolbar, .toolbar-separ
 	margin-left: 7px;
 	margin-right: 8px;
 	border-radius: 7px;
-	background-image: linear-gradient( 145deg, $cyan 0%, $indigo 60% );
+	background-color: $brand-blue;
 	box-shadow: none;
 	color: #fff;
 	align-items: center;
@@ -175,7 +175,7 @@ EditorWindow, .titlebar, .titlebar .subtitle, .menubar, .toolbar, .toolbar-separ
 	height: 18px;
 	margin-right: 6px;
 	border-radius: 4px;
-	background-image: linear-gradient( 145deg, $cyan 0%, $indigo 60% );
+	background-color: $brand-blue;
 	color: #fff;
 	align-items: center;
 	justify-content: center;
@@ -230,7 +230,7 @@ EditorWindow, .titlebar, .titlebar .subtitle, .menubar, .toolbar, .toolbar-separ
 }
 
 .menubar > .menu.active { background-color: $raised; color: $bright; }
-.menubar > .menu.open { background-color: $indigo; color: #fff; }
+.menubar > .menu.open { background-color: $indigo; color: $on-accent; }
 
 .menulist
 {
@@ -254,8 +254,8 @@ EditorWindow, .titlebar, .titlebar .subtitle, .menubar, .toolbar, .toolbar-separ
 
 .menulist .menu.active, .menulist .menu.open
 {
-	background-image: linear-gradient( 90deg, $indigo 0%, rgba( $accent, 0.55 ) 100% );
-	color: #fff;
+	background-color: $selection;
+	color: $text;
 	padding-left: 8px;
 }
 
@@ -301,8 +301,8 @@ EditorWindow, .titlebar, .titlebar .subtitle, .menubar, .toolbar, .toolbar-separ
 
 .dropdown .row:hover
 {
-	background-image: linear-gradient( 90deg, $indigo 0%, rgba( $accent, 0.55 ) 100% );
-	color: #fff;
+	background-color: $selection;
+	color: $text;
 	padding-left: 14px;
 }
 
@@ -342,7 +342,7 @@ EditorWindow, .titlebar, .titlebar .subtitle, .menubar, .toolbar, .toolbar-separ
 .iconbutton.active
 {
 	background-color: $indigo;
-	color: #fff;
+	color: $on-accent;
 	box-shadow: none;
 }
 
@@ -528,7 +528,7 @@ EditorWindow, .titlebar, .titlebar .subtitle, .menubar, .toolbar, .toolbar-separ
 	transition: all 0.15s ease-out;
 }
 
-.viewport .chip:hover { background-color: rgba( $accent, 0.9 ); color: #fff; transform: translateY( -1px ); }
+.viewport .chip:hover { background-color: rgba( $accent, 0.9 ); color: $on-accent; transform: translateY( -1px ); }
 .viewport .chip .icon { font-size: 13px; margin-right: 5px; }
 .viewport .chip.live .dot
 {
@@ -566,8 +566,8 @@ EditorWindow, .titlebar, .titlebar .subtitle, .menubar, .toolbar, .toolbar-separ
 .treerow:hover { background-color: $raised; }
 .treerow.selected
 {
-	background-image: linear-gradient( 90deg, $indigo 0%, rgba( $accent, 0.35 ) 100% );
-	color: #fff;
+	background-color: $selection;
+	color: $text;
 }
 
 .treerow .arrow { width: 16px; font-size: 14px; color: $dim; transition: transform 0.15s ease-out, color 0.15s ease-out; }
@@ -614,8 +614,8 @@ EditorWindow, .titlebar, .titlebar .subtitle, .menubar, .toolbar, .toolbar-separ
 .tablerow:hover { background-color: $raised; }
 .tablerow.selected
 {
-	background-image: linear-gradient( 90deg, $indigo 0%, rgba( $accent, 0.3 ) 100% );
-	color: #fff;
+	background-color: $selection;
+	color: $text;
 }
 
 .cell { padding: 0px 12px; overflow: hidden; white-space: nowrap; }
@@ -1094,7 +1094,7 @@ EditorWindow, .titlebar, .titlebar .subtitle, .menubar, .toolbar, .toolbar-separ
 .checkbox:hover { border-color: $edge-hover; }
 .checkbox .icon { font-size: 12px; color: transparent; transition: color 0.12s ease-out; }
 .checkbox.on { background-color: $indigo; border-color: $indigo; }
-.checkbox.on .icon { color: #fff; }
+.checkbox.on .icon { color: $on-accent; }
 
 .field
 {
@@ -1244,7 +1244,7 @@ EditorWindow, .titlebar, .titlebar .subtitle, .menubar, .toolbar, .toolbar-separ
 	transition: margin-left 0.2s ease-out, background-color 0.2s ease-out;
 }
 
-.toggle.on .nub { margin-left: 16px; background-color: #fff; }
+.toggle.on .nub { margin-left: 16px; background-color: $on-accent; }
 .toggle:hover .nub { background-color: $nub-hover; }
 
 .swatch
@@ -1362,7 +1362,7 @@ $lime: $l-positive;
 $amber: #b57a20;
 $rose: $danger;
 $accent-text: $accent;
-$on-accent-dim: rgba( white, 0.85 );
+$on-accent-dim: rgba( $on-accent, 0.85 );
 $hover-wash: rgba( black, 0.04 );
 $shadow-soft: rgba( black, 0.10 );
 $shadow-heavy: rgba( black, 0.16 );
@@ -1373,10 +1373,10 @@ $nub-hover: $l-surface;
 EditorWindow.editor-light-mode, .mock-editor-surface.editor-light-mode { background-color: $window; color: $text; border: 1px solid $edge; }
 .editor-light-mode .assets .bar .count { color: $faint; }
 .editor-light-mode .titlebar { background-image: linear-gradient( 180deg, $bar-b 0%, $bar-a 100% ); border-bottom: 1px solid $line; }
-.editor-light-mode .titlebar .brand { background-image: linear-gradient( 145deg, $cyan 0%, $indigo 60% ); }
+.editor-light-mode .titlebar .brand { background-color: $brand-blue; }
 .editor-light-mode .titlebar .title { color: $dim; }
 .editor-light-mode .titlebar .project:hover { background-color: $hover-wash; }
-.editor-light-mode .titlebar .project .chip { background-image: linear-gradient( 145deg, $cyan 0%, $indigo 60% ); }
+.editor-light-mode .titlebar .project .chip { background-color: $brand-blue; }
 .editor-light-mode .titlebar .project .name { color: $text; }
 .editor-light-mode .titlebar .windowbutton { color: $dim; }
 .editor-light-mode .titlebar .windowbutton:hover { background-color: $hover-wash; color: $bright; }
@@ -1385,12 +1385,12 @@ EditorWindow.editor-light-mode, .mock-editor-surface.editor-light-mode { backgro
 .editor-light-mode .menubar > .menu.active { background-color: $raised; color: $bright; }
 .editor-light-mode .menubar > .menu.open { background-color: $indigo; }
 .editor-light-mode .menulist { color: $text; background-color: $popup; border: 1px solid $edge; box-shadow: 0px 18px 44px $shadow-heavy; }
-.editor-light-mode .menulist .menu.active, .editor-light-mode .menulist .menu.open { background-image: linear-gradient( 90deg, $indigo 0%, rgba( $accent, 0.55 ) 100% ); }
+.editor-light-mode .menulist .menu.active, .editor-light-mode .menulist .menu.open { background-image: linear-gradient( 90deg, $indigo 0%, rgba( $accent, 0.55 ) 100% ); color: $on-accent; }
 .editor-light-mode .menulist .menu > .shortcut { color: $dim; }
 .editor-light-mode .menulist .menu.active > .shortcut { color: $on-accent-dim; }
 .editor-light-mode .menulist .menu.separator { background-color: $line; }
 .editor-light-mode .dropdown { color: $text; background-color: $popup; border: 1px solid $edge; box-shadow: 0px 18px 44px $shadow-heavy; }
-.editor-light-mode .dropdown .row:hover { background-image: linear-gradient( 90deg, $indigo 0%, rgba( $accent, 0.55 ) 100% ); }
+.editor-light-mode .dropdown .row:hover { background-image: linear-gradient( 90deg, $indigo 0%, rgba( $accent, 0.55 ) 100% ); color: $on-accent; }
 .editor-light-mode .dropdown .row .shortcut { color: $dim; }
 .editor-light-mode .dropdown .row:hover .shortcut { color: $on-accent-dim; }
 .editor-light-mode .dropdown .separator { background-color: $line; }
@@ -1423,10 +1423,11 @@ EditorWindow.editor-light-mode, .mock-editor-surface.editor-light-mode { backgro
 .editor-light-mode .viewport .chip.live .dot { background-color: $lime; }
 .editor-light-mode .treerow { color: $text; }
 .editor-light-mode .treerow:hover { background-color: $raised; }
-.editor-light-mode .treerow.selected { background-image: linear-gradient( 90deg, $indigo 0%, rgba( $accent, 0.35 ) 100% ); }
+.editor-light-mode .treerow.selected { background-image: linear-gradient( 90deg, $indigo 0%, rgba( $accent, 0.35 ) 100% ); color: $on-accent; }
 .editor-light-mode .treerow .arrow { color: $dim; }
 .editor-light-mode .treerow .arrow:hover { color: $bright; }
 .editor-light-mode .treerow .kind { color: $faint; }
+.editor-light-mode .treerow.selected .kind, .editor-light-mode .tablerow.selected .cell { color: $on-accent; }
 .editor-light-mode .treerow:hover .kind { color: $cyan; }
 .editor-light-mode .treerow .eye { color: $faint; }
 .editor-light-mode .treerow .eye:hover { color: $amber; }
@@ -1434,7 +1435,7 @@ EditorWindow.editor-light-mode, .mock-editor-surface.editor-light-mode { backgro
 .editor-light-mode .tablehead { background-color: $raised; border-bottom: 1px solid $line; color: $dim; }
 .editor-light-mode .tablerow { border-bottom: 1px solid $line-soft; color: $text; }
 .editor-light-mode .tablerow:hover { background-color: $raised; }
-.editor-light-mode .tablerow.selected { background-image: linear-gradient( 90deg, $indigo 0%, rgba( $accent, 0.3 ) 100% ); }
+.editor-light-mode .tablerow.selected { background-image: linear-gradient( 90deg, $indigo 0%, rgba( $accent, 0.3 ) 100% ); color: $on-accent; }
 .editor-light-mode .cell.c-icon { color: $faint; }
 .editor-light-mode .cell.c-type { color: $dim; }
 .editor-light-mode .cell.c-tris { color: $dim; }

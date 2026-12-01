@@ -136,6 +136,18 @@ internal static class ThumbLoader
 				return;
 			}
 
+			if ( IToolsDll.Current is { } tools )
+			{
+				using var thumbnail = await tools.LoadTextureThumbnailAsync( filename, ct );
+				if ( ct.IsCancellationRequested ) return;
+				if ( thumbnail is not null )
+				{
+					using var texture = thumbnail.ToTexture();
+					placeholder.CopyFrom( texture );
+					return;
+				}
+			}
+
 			var resource = await ResourceLibrary.LoadAsync<Resource>( filename );
 			if ( !ct.IsCancellationRequested )
 				Render( resource, placeholder, cache );
@@ -167,6 +179,6 @@ internal static class ThumbLoader
 	internal static bool IsPackage( string path )
 	{
 		if ( path.Contains( '/' ) || path.Contains( '\\' ) || path.Count( c => c == '.' ) != 1 ) return false;
-		return !FileSystem.Mounted.FileExists( $"{path}_c" ) && Package.TryParseIdentParts( path, out _ );
+		return !FileSystem.Mounted.FileExists( path ) && !FileSystem.Mounted.FileExists( $"{path}_c" ) && Package.TryParseIdentParts( path, out _ );
 	}
 }

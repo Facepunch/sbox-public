@@ -66,7 +66,7 @@
     "asset.scientist.title": "Cientista",
     "asset.scientist.description": "É um cientista, caralho",
     "asset.tv.title": "TV",
-    "asset.tv.description": "Uma tela que mostra a imagem de uma câmera conectada. Conecte uma câmera com a ferramenta Fio.",
+    "asset.tv.description": "Uma tela que mostra a imagem de uma câmera conectada.",
     "asset.thruster.basic.description": "Um propulsor normal do dia a dia",
     "asset.beer_cask.title": "Barril de cerveja",
     "asset.beer_keg.title": "Barril metálico de cerveja",

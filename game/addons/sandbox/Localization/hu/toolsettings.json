@@ -98,8 +98,6 @@
     "tool.button.toggle": "Gomb átváltása",
     "tool.button.press": "Gomb megnyomása",
     "tool.duplicator.installing": "{name} telepítése..",
-    "tool.wire.signal_input": "Jelbemenet ezen: {component}.",
-    "tool.wire.signal_output": "Jelkimenet ezen: {component}.",
     "weapon.name.camera": "Kamera",
     "weapon.name.crowbar": "Feszítővas",
     "weapon.name.physgun": "Fizikai fegyver"

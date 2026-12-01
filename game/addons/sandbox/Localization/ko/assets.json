@@ -66,7 +66,7 @@
     "asset.scientist.title": "과학자",
     "asset.scientist.description": "빌어먹을 과학자잖아",
     "asset.tv.title": "TV",
-    "asset.tv.description": "연결된 카메라 영상을 표시하는 화면입니다. 배선 도구로 카메라를 연결하세요.",
+    "asset.tv.description": "연결된 카메라 영상을 표시하는 화면입니다.",
     "asset.thruster.basic.description": "아주 평범한 추진기",
     "asset.beer_cask.title": "맥주통",
     "asset.beer_keg.title": "맥주 케그",

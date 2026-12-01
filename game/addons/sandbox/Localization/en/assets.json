@@ -69,7 +69,7 @@
     "asset.scientist.title": "Scientist",
     "asset.scientist.description": "It's a fucking scientist",
     "asset.tv.title": "TV",
-    "asset.tv.description": "A screen that displays a linked camera's feed. Link a Camera to this with the Wire tool.",
+    "asset.tv.description": "A screen that displays a linked camera's feed. Drag a camera pip's video output to the TV's display input.",
     "asset.buggy.title": "Buggy",
     "asset.buggy.description": "Get in and drive. F for the headlights, hold F for the light bar.",
     "asset.thruster.basic.description": "A normal everyday thruster",

@@ -22,6 +22,25 @@ public partial class TextEntry : BaseControl
 	public override bool SupportsMultiEdit => true;
 
 	/// <summary>
+	/// Give text area properties the full width of the property sheet.
+	/// </summary>
+	public override bool IsWideMode => HasClass( "property-textarea" );
+
+	/// <summary>
+	/// Apply the multiline settings when this entry is bound to a text area property.
+	/// </summary>
+	public override void Rebuild()
+	{
+		base.Rebuild();
+
+		var isTextArea = Property?.HasAttribute<TextAreaAttribute>() == true;
+		if ( isTextArea == HasClass( "property-textarea" ) ) return;
+
+		Multiline = isTextArea;
+		SetClass( "property-textarea", isTextArea );
+	}
+
+	/// <summary>
 	/// Called when the text of this text entry is changed.
 	/// </summary>
 	[Parameter] public Action<string> OnTextEdited { get; set; }

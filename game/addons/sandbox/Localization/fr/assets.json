@@ -66,7 +66,7 @@
     "asset.scientist.title": "Scientifique",
     "asset.scientist.description": "C'est un putain de scientifique",
     "asset.tv.title": "Télévision",
-    "asset.tv.description": "Un écran affichant l'image d'une caméra reliée. Reliez une caméra avec l'outil Câble.",
+    "asset.tv.description": "Un écran affichant l'image d'une caméra reliée.",
     "asset.thruster.basic.description": "Un propulseur ordinaire",
     "asset.beer_cask.title": "Tonneau de bière",
     "asset.beer_keg.title": "Fût de bière",

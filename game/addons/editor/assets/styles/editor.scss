@@ -4,6 +4,10 @@
 // panel; add "style-light" next to it for the light theme.
 @import "_palette.scss";
 
+// A single-line field and its gap make a 28px row.
+$control-height: 24px;
+$control-gap: 4px;
+
 // Editor progress bars supply the fill width as the operation advances.
 .editor-window .progress
 {
@@ -53,17 +57,17 @@
 	.curve-inspector-title { color: $text-muted; font-size: 11px; font-weight: 600; margin-bottom: 4px; }
 	.curve-key-field { gap: 4px; }
 	.curve-key-field > .label { color: $text-muted; font-size: 11px; }
-	.curve-key-field > .textentry { width: 100%; min-width: 0px; flex-grow: 0; height: 28px; padding: 4px 8px; background-color: $raised; border: 1px solid transparent; border-radius: 3px; }
+	.curve-key-field > .textentry { width: 100%; min-width: 0px; flex-grow: 0; padding: 0 8px; background-color: $raised; border: 1px solid transparent; border-radius: 3px; }
 	.curve-key-field > .textentry:focus { border-color: $accent; }
-	.curve-inspector > .button { width: 100%; height: 28px; padding: 0px 10px; background-color: $raised; border-radius: 3px; }
+	.curve-inspector > .button { width: 100%; padding: 0px 10px; background-color: $raised; border-radius: 3px; }
 	.curve-inspector > .button:hover { background-color: $raised-hover; }
 	.curve-inspector > .curve-tangent-mode { justify-content: space-between; }
 	.curve-inspector > .toolbar-separator { margin: 0px; }
 	.curve-presets { padding: 6px 10px; align-items: center; gap: 4px; flex-wrap: wrap; }
-	.curve-preset { width: 54px; height: 30px; padding: 0px; background-color: $raised; color: #79c9a0; border-radius: 2px; }
+	.curve-preset { width: 54px; height: $control-height; padding: 0px; background-color: $raised; color: #79c9a0; border-radius: 2px; }
 	.curve-preset:hover, .curve-preset:focus { background-color: $raised-hover; color: #79c9a0; }
 }
-.editor-window .curvecontrol { width: 100%; min-width: 0; height: 32px; background-color: $raised; border: 1px solid transparent; border-radius: 4px; color: #79c9a0; }
+.editor-window .curvecontrol { width: 100%; min-width: 0; height: $control-height; background-color: $raised; border: 1px solid transparent; border-radius: 4px; color: #79c9a0; }
 .editor-window .curvecontrol:hover { background-color: $raised-hover; }
 .editor-window .curvecontrol:focus { border-color: $accent; }
 .editor-window .curve-editor-popup, .os-popup .curve-editor-popup { padding: 6px; background-color: $surface; border: 1px solid $line; border-radius: 4px; }
@@ -102,6 +106,7 @@
 //
 .titlebar
 {
+	background-color: $chrome;
 	flex-shrink: 0;
 	height: 40px;
 	flex-direction: row;
@@ -140,7 +145,7 @@
 	flex-shrink: 0;
 	flex-direction: column;
 	padding: 16px 10px 14px 10px;
-	background-color: rgba( $surface, 0.45 );
+	background-color: $sidebar;
 	border-right: 1px solid $line;
 }
 
@@ -167,7 +172,7 @@
 	width: 34px;
 	height: 34px;
 	border-radius: 9px;
-	background-color: $accent;
+	background-color: $brand-blue;
 	align-items: center;
 	justify-content: center;
 	color: #fff;
@@ -188,7 +193,6 @@
 
 .navitem
 {
-	// The active marker is absolute inside here, so this is the box it measures against
 	position: relative;
 	flex-shrink: 0;
 	flex-direction: row;
@@ -216,35 +220,13 @@
 .navitem:active { background-color: $raised-hover; }
 .navitem:hover .icon { transform: translateX( 2px ); }
 
-// The active page: blue accent bar, blue-tinted surface - straight from the theme doc
-@keyframes barin
-{
-	from { height: 0px; opacity: 0; }
-	to { height: 18px; opacity: 1; }
-}
-
 .navitem.active
 {
 	color: $text;
-	background-color: rgba( $accent, 0.14 );
+	background-color: $selection;
 }
 
 .navitem.active .icon { color: $accent; }
-
-.navitem.active .bar
-{
-	position: absolute;
-	left: 0px;
-	top: 10px;
-	width: 3px;
-	height: 18px;
-	border-radius: 2px;
-	background-color: $accent;
-	animation-name: barin;
-	animation-duration: 0.2s;
-	animation-timing-function: ease-out;
-	animation-fill-mode: both;
-}
 
 //
 // Micro-labels - the uppercase letterspaced section headers
@@ -270,10 +252,12 @@
 //
 // Buttons
 //
+.button { height: $control-height; }
+
 .iconbutton
 {
-	width: 34px;
-	height: 34px;
+	width: $control-height;
+	height: $control-height;
 	flex-shrink: 0;
 	align-items: center;
 	justify-content: center;
@@ -295,11 +279,11 @@
 	flex-shrink: 0;
 	flex-direction: row;
 	align-items: center;
-	height: 34px;
+	height: $control-height;
 	padding: 0 14px;
 	border-radius: 8px;
 	background-color: $accent;
-	color: #fff;
+	color: $on-accent;
 	font-weight: 600;
 	transition: background-color 0.12s ease-out;
 
@@ -317,7 +301,7 @@
 
 .flatbutton
 {
-	height: 34px;
+	height: $control-height;
 	padding: 0 16px;
 	flex-direction: row;
 	align-items: center;
@@ -352,7 +336,7 @@
 //
 .textentry
 {
-	height: 34px;
+	height: $control-height;
 	padding: 0 11px;
 	flex-direction: row;
 	align-items: center;
@@ -383,9 +367,86 @@ NumberEntry > .content-label
 	min-width: 0;
 }
 
-// A property slider is one box like an entry, with its chip, track and value inside
-ControlSheetRow > .right .slidercontrol.property { height: 34px; background-color: $raised; border: 1px solid $raised; }
-.style-light ControlSheetRow > .right .slidercontrol.property { background-color: $l-raised; border-color: $l-raised; }
+ControlSheet .controlgroup > .body { gap: $control-gap; }
+ControlSheetRow { font-size: 12px; }
+
+ControlSheet ControlSheetRow > .left
+{
+	min-height: $control-height;
+	padding: 0 6px;
+	> .title { font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+}
+
+// The same fields appear in forms, property sheets and popup windows.
+.editor-window, .os-popup
+{
+	.gradient-control, .curvecontrol, .colorcontrol, AssetPathControl { height: $control-height; }
+	EnumControl > .dropdown, .dropdown-control > .dropdown, EnumControl > .buttongroup { min-height: $control-height; }
+
+	.gradient-control
+	{
+		padding: 0;
+		border: 0;
+		border-radius: 8px;
+		overflow: hidden;
+
+		&:focus { outline: 2px solid $accent; }
+	}
+
+	.dropdown-control > .dropdown, EnumControl > .dropdown, .colorcontrol, .slidercontrol.property
+	{
+		background-color: $raised;
+		border: 1px solid $raised;
+	}
+
+	.colorcontrol
+	{
+		border-radius: 8px;
+		gap: 4px;
+		> .colortextentry { height: 100%; padding: 0 4px; background-color: transparent; border: 0px; }
+	}
+
+	.dropdown-control > .dropdown:hover, EnumControl > .dropdown:hover { background-color: $raised-hover; }
+	.dropdown-control > .dropdown:focus, EnumControl > .dropdown:focus, .colorcontrol:focus-within { border-color: $accent; }
+
+	.slidercontrol > .inner > .track
+	{
+		height: 2px;
+		background-color: $track;
+		> .track-active { background-color: $accent; }
+
+		> .thumb
+		{
+			width: 8px;
+			height: 8px;
+			background-color: $text;
+		}
+	}
+	.slidercontrol:hover > .inner > .track > .thumb { box-shadow: 0 1px 4px #000a, 0 0 0 4px rgba( $accent, 0.25 ); }
+	.slidercontrol:active > .inner > .track > .thumb { box-shadow: 0 1px 4px #000a, 0 0 0 6px rgba( $accent, 0.38 ); }
+
+	.slidercontrol.property
+	{
+		height: $control-height;
+		min-height: $control-height;
+		> .entry, > .entry > NumberEntry { height: 100%; }
+	}
+
+	// With the 1px field border, each chip sits 3px from the left, top and bottom.
+	NumberEntry.prefixed, .slidercontrol.property { padding-left: 2px; }
+	NumberEntry.prefixed > .prefix-label, .slidercontrol.property > .prefix-chip
+	{
+		height: 18px;
+		margin-left: 0;
+	}
+}
+
+.style-light
+{
+	.dropdown-control > .dropdown, EnumControl > .dropdown, .colorcontrol, .slidercontrol.property { background-color: $l-raised; border-color: $l-raised; }
+	.dropdown-control > .dropdown:hover, EnumControl > .dropdown:hover { background-color: $l-raised-hover; }
+	.dropdown-control > .dropdown:focus, EnumControl > .dropdown:focus, .colorcontrol:focus-within { border-color: $accent; }
+}
 
 // Property sheet group headers: small uppercase titles with room above them, a nested group's
 // in quieter mixed case
@@ -412,6 +473,7 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 // A multiline entry scrolls like a textarea: the label grows to its text and the entry scrolls it
 .textentry.is-multiline { scrollbar-width: thin; }
 .textentry.is-multiline .content-label { align-self: flex-start; width: 100%; }
+.textentry.property-textarea { width: 100%; min-width: 0; height: 148px; overflow-y: auto; }
 
 // A button's text styling mustn't leak into its icon - uppercasing a ligature name stops
 // the glyph resolving
@@ -422,8 +484,10 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 //
 .buttongroup
 {
+	height: $control-height;
 	flex-direction: row;
-	flex-shrink: 0;
+	flex-shrink: 1;
+	min-width: 0;
 	border-radius: 8px;
 	overflow: hidden;
 	border: 1px solid $line;
@@ -434,20 +498,47 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 .buttongroup .button
 {
 	flex-direction: row;
+	flex-shrink: 1;
+	min-width: 0;
+	overflow: hidden;
 	align-items: center;
 	justify-content: center;
-	height: 32px;
+	height: 100%;
 	padding: 0 14px;
 	color: $text-muted;
-	font-size: 12px;
+	font-size: 11px;
 	font-weight: 600;
 	cursor: pointer;
 	transition: background-color 0.12s ease-out, color 0.12s ease-out;
 }
 
 .buttongroup .button:hover { background-color: $raised-hover; color: $text; }
-.buttongroup .button.active { background-color: $accent; color: #ffffff; }
+.buttongroup .button.active { background-color: $accent; color: $on-accent; }
 .buttongroup .button .icon { font-size: 15px; }
+.buttongroup .button-right-column { flex-shrink: 1; min-width: 0; }
+.buttongroup .button-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+EnumControl { min-width: 0; }
+EnumControl > .buttongroup
+{
+	align-self: center;
+	height: auto;
+	padding: 2px;
+	gap: 2px;
+
+	> .button
+	{
+		flex: 1 1 auto;
+		height: auto;
+		padding: 0 4px;
+		gap: 3px;
+		border-radius: 5px;
+		font-weight: 500;
+	}
+
+	> .button .button-text { white-space: normal; text-align: center; line-height: 14px; }
+	> .button > .icon { color: inherit; font-size: 13px; flex-shrink: 0; }
+}
 
 //
 // Form - a column of titled rows, which is what most property editors are
@@ -472,7 +563,7 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 {
 	flex-direction: row;
 	align-items: center;
-	margin-bottom: 6px;
+	margin-bottom: $control-gap;
 	flex-shrink: 0;
 }
 
@@ -496,12 +587,12 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 //
 // Checkbox
 //
-.checkbox { flex-direction: row; align-items: center; cursor: pointer; color: $text-muted; padding: 4px 0; }
+.checkbox { flex-direction: row; align-items: center; cursor: pointer; color: $text-muted; height: $control-height; }
 .checkbox:hover { color: $text; }
 
 // The glyph hides by matching the box color - the text renderer doesn't do alpha
 .checkbox .checkmark { width: 20px; height: 20px; border-radius: 4px; border: 1px solid $line; background-color: $raised; font-size: 14px; padding-top: 2px; text-align: center; color: $raised; margin-right: 10px; }
-.checkbox.checked .checkmark { background-color: $accent; border-color: $accent; color: #ffffff; }
+.checkbox.checked .checkmark { background-color: $accent; border-color: $accent; color: $on-accent; }
 .checkbox:focus .checkmark { border-color: $accent; }
 .checkbox.checked:focus .checkmark { border-color: #ffffff; }
 
@@ -515,7 +606,8 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 	flex-shrink: 0;
 	flex-direction: row;
 	align-items: center;
-	padding: 8px;
+	height: $control-height;
+	padding: 0 8px;
 	border-radius: 8px;
 	pointer-events: all;
 	cursor: pointer;
@@ -524,11 +616,11 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 
 .switchcontrol:hover { background-color: $raised; }
 
-.switchcontrol .switch-frame { background-color: $line; }
+.switchcontrol .switch-frame { background-color: $track; }
 .switchcontrol.active .switch-frame { background-color: $accent; }
 
 .switchcontrol .switch-inner { background-color: $text-muted; }
-.switchcontrol.active .switch-inner { background-color: #fff; }
+.switchcontrol.active .switch-inner { background-color: $on-accent; }
 
 .switchcontrol .switch-label { color: $text-muted; }
 .switchcontrol:hover .switch-label { color: $text; }
@@ -590,8 +682,8 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 	transition: background-color 0.1s ease-out;
 }
 
-.dropdown .row:hover { background-color: $accent; color: #fff; }
-.dropdown .row:active { background-color: $accent-active; color: #fff; }
+.dropdown .row:hover { background-color: $accent; color: $on-accent; }
+.dropdown .row:active { background-color: $accent-active; color: $on-accent; }
 .dropdown .row .icon { font-size: 14px; margin-right: 8px; }
 .dropdown .separator { height: 1px; margin: 5px 4px; background-color: $line; }
 
@@ -721,9 +813,10 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 .toolbar > .button
 {
 	gap: 6px;
-	min-width: 30px;
-	min-height: 30px;
-	padding: 5px 8px;
+	min-width: $control-height;
+	height: $control-height;
+	min-height: $control-height;
+	padding: 0 8px;
 	margin: 0;
 	border: 1px solid transparent;
 	border-radius: 4px;
@@ -772,6 +865,7 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 .style-light .toolbar > .button.active { background-color: rgba( $accent, 0.13 ); color: $accent-active; }
 .style-light .toolbar > .toolbar-separator { background-color: $l-line; }
 
+.style-light .titlebar { background-color: transparent; }
 .style-light .titlebar .windowbutton { color: $l-text-muted; }
 .style-light .titlebar .windowbutton:hover { background-color: $l-raised; color: $l-text; }
 
@@ -780,7 +874,7 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 
 .style-light .navitem { color: $l-text-muted; }
 .style-light .navitem:hover { color: $l-text; background-color: $l-raised; }
-.style-light .navitem.active { color: $l-text; }
+.style-light .navitem.active { color: $l-text; background-color: rgba( $accent, 0.14 ); }
 .style-light .navitem .external { color: $l-text-faint; }
 
 .style-light .sectionlabel .text { color: $l-text-faint; }
@@ -808,7 +902,7 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 .style-light .buttongroup { background-color: $l-raised; border-color: $l-line; }
 .style-light .buttongroup .button { color: $l-text-muted; }
 .style-light .buttongroup .button:hover { background-color: $l-raised-hover; color: $l-text; }
-.style-light .buttongroup .button.active { background-color: $accent; color: #ffffff; }
+.style-light .buttongroup .button.active { background-color: $accent; color: $on-accent; }
 
 .style-light .form .field-header { color: $l-text-faint; }
 .style-light .field > .label { color: $l-text-muted; }
@@ -816,13 +910,13 @@ ControlSheetRow > .right .slidercontrol.property { height: 34px; background-colo
 .style-light .checkbox { color: $l-text-muted; }
 .style-light .checkbox:hover { color: $l-text; }
 .style-light .checkbox .checkmark { background-color: $l-raised; border-color: $l-line; color: $l-raised; }
-.style-light .checkbox.checked .checkmark { background-color: $accent; border-color: $accent; color: #fff; }
+.style-light .checkbox.checked .checkmark { background-color: $accent; border-color: $accent; color: $on-accent; }
 
 .style-light .switchcontrol:hover { background-color: $l-raised; }
 .style-light .switchcontrol .switch-frame { background-color: $l-line; }
 .style-light .switchcontrol.active .switch-frame { background-color: $accent; }
 .style-light .switchcontrol .switch-inner { background-color: $l-text-muted; }
-.style-light .switchcontrol.active .switch-inner { background-color: #fff; }
+.style-light .switchcontrol.active .switch-inner { background-color: $on-accent; }
 .style-light .switchcontrol .switch-label { color: $l-text-muted; }
 .style-light .switchcontrol:hover .switch-label { color: $l-text; }
 
@@ -870,4 +964,4 @@ $dock-light-text: $l-text;
 $dock-light-muted: $l-text-muted;
 @import "_docktheme.scss";
 
-.editor-window .canvas-selection-box { border: 1px solid #3278ed; background-color: rgba(50,120,237,0.12); border-radius: 0px; }
+.editor-window .canvas-selection-box { border: 1px solid $accent; background-color: rgba( $accent, 0.12 ); border-radius: 0px; }

@@ -19,7 +19,6 @@ public class ColorTextureGenerator : TextureGenerator
 	{
 		using var bitmap = new Bitmap( 1, 1, Color.IsHdr );
 		bitmap.Clear( Color );
-		using var texture = bitmap.ToTexture();
-		return ValueTask.FromResult( texture );
+		return ValueTask.FromResult( bitmap.ToTexture() );
 	}
 }
