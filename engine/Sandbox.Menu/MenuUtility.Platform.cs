@@ -27,7 +27,7 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
-	/// Games registered in the shared project list, including projects from addon paths.
+	/// Games available in the menu selector from the shared project list.
 	/// </summary>
 	public static Package[] FindInstalledGames() => FindInstalledProjects( "game" );
 
@@ -42,7 +42,7 @@ public static partial class MenuUtility
 	public static Package[] FindInstalledMaps() => FindInstalledProjects( "map" );
 
 	static Package[] FindInstalledProjects( string type ) => Project.All
-		.Where( x => x.Config.Type == type && !x.Broken )
+		.Where( x => x.Config.Type == type && !x.Broken && (type != "game" || !x.Config.GetMetaOrDefault( "HideFromGameSelector", false )) )
 		.OrderBy( x => x.Config.Title, StringComparer.OrdinalIgnoreCase )
 		.Select( x => x.Package ).ToArray();
 

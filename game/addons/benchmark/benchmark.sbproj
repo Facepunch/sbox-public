@@ -16,6 +16,7 @@
     "EnableMcpCommunication": true
   },
   "Metadata": {
+    "HideFromGameSelector": true,
     "MaxPlayers": 1,
     "MinPlayers": 1,
     "TickRate": 50,
