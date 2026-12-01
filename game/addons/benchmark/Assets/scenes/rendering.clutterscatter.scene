@@ -155,7 +155,7 @@
           "CameraSpeed": 1,
           "Density": 32,
           "Duration": 10,
-          "Model": "models/props/rock_scatter/rock_scatter_01.vmdl",
+          "Model": "models/sbox/street/trash_pile_b/trash_pile_b_1.vmdl",
           "OnComponentDestroy": null,
           "OnComponentDisabled": null,
           "OnComponentEnabled": null,
