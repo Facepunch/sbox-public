@@ -1286,6 +1286,29 @@ internal sealed class BackendMaterial : GpuMaterial, IStreamDependent
 	}
 
 	long alphaTest;
+
+	/// <summary>
+	/// Whether its GPU-driven draws dither a LOD cross-fade: an opaque material whose pixel shader clips and whose shader says
+	/// it clips the fade itself, <c>BoolAttribute( DithersLodFade, true )</c> (its embedded GPU-driven form hands it
+	/// <c>s_BorealisLodFade</c>, see EmbeddedGpuDriven). Worked out once per load, as <see cref="IsAlphaTest"/>.
+	/// </summary>
+	public override bool DithersLodFade
+	{
+		get
+		{
+			if ( !IsAlphaTest || IsTranslucent ) return false;
+			var known = Volatile.Read( ref dithersLodFade );
+			if ( (known & 3) == 0 || (int)(known >> 2) != loads )
+			{
+				known = ((long)loads << 2) | (Attribute( "DithersLodFade", false ) ? 2L : 1L);
+				Volatile.Write( ref dithersLodFade, known );
+			}
+
+			return (known & 3) == 2;
+		}
+	}
+
+	long dithersLodFade;
 	public override bool ReadsFrameBuffer => false;
 
 	/// <summary>
