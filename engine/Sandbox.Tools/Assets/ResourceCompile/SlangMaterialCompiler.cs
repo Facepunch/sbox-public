@@ -75,6 +75,16 @@ internal class SlangMaterialCompiler : ResourceCompiler
 		var compiled = MaterialCompile.Compile( material, relative, shader, inputs, file => roots.Exists( r => File.Exists( Path.Combine( r, file ) ) ), file => ImageSize( file, roots ) );
 
 		foreach ( var prerequisite in compiled.Prerequisites ) Context.AddCompiledReference( prerequisite );
+
+		// In a build job each generated texture is a source of its own, built once before every material declaring it and
+		// again only when what it's made from changes: a shader edit recompiles the material's data, not its textures
+		var root = roots[0];
+		var inBuildJob = ContentCompilerHost.InBuildJob;
+		if ( inBuildJob )
+		{
+			foreach ( var texture in compiled.Generated ) ContentCompilerHost.DeclareChildSource( Path.Combine( root, texture.Path ), Encoding.UTF8.GetBytes( texture.Definition ) );
+		}
+
 		if ( Context.Describing ) return true;
 
 		// A compiled texture the material names must be in the game tree by now (built first, as a prerequisite), as the
@@ -88,11 +98,9 @@ internal class SlangMaterialCompiler : ResourceCompiler
 			return true;
 		}
 
-		// Every generated texture, even after one fails: a build that didn't know this material's generated textures learns
-		// them all from one compile
-		var root = roots[0];
+		// Outside a build job, every generated texture, even after one fails: a compile of the material makes them all
 		var texturesCompiled = true;
-		foreach ( var texture in compiled.Generated )
+		foreach ( var texture in inBuildJob ? [] : compiled.Generated )
 		{
 			var child = Context.CreateChild( Path.Combine( root, texture.Path ) );
 			child.SetInputData( texture.Definition );
