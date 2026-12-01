@@ -481,7 +481,7 @@ public struct Rotation : System.IEquatable<Rotation>, IParsable<Rotation>, IInte
 	/// <summary>
 	/// Smoothly move towards the target rotation
 	/// </summary>
-	[ActionGraphNode( "rotation.smoothdamp" ), Pure, Group( "Math/Geometry/Rotation" )]
+	[Pure, Group( "Math/Geometry/Rotation" )]
 	public static Rotation SmoothDamp( Rotation current, in Rotation target, ref Vector3 velocity, float smoothTime, float deltaTime )
 	{
 		// If smoothing time is zero, directly jump to target (independent of timestep)
