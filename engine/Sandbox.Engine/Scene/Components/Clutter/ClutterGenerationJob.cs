@@ -212,7 +212,9 @@ class ClutterGenerationJob
 							instance.Entry.Model.ResourcePath,
 							instance.Transform.Position,
 							instance.Transform.Rotation,
-							instance.Transform.Scale.x
+							instance.Transform.Scale.x,
+							instance.Entry.CastShadows,
+							instance.Entry.EnablePhysics
 						);
 					}
 

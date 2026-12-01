@@ -405,7 +405,7 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 		}
 		else if ( entry.Model != null )
 		{
-			Storage.AddInstance( entry.Model.ResourcePath, pos, rot, scale );
+			Storage.AddInstance( entry.Model.ResourcePath, pos, rot, scale, entry.CastShadows, entry.EnablePhysics );
 			_dirty = true;
 		}
 	}
