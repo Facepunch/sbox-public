@@ -711,7 +711,7 @@ public static partial class Directory
 }
 
 
-class SteamIntegration : ISteamIntegration
+partial class SteamIntegration : ISteamIntegration
 {
 	public BaseFileSystem GetFileSystem( long appid )
 	{
