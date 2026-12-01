@@ -1,0 +1,38 @@
+@using Sandbox;
+@using Sandbox.UI;
+@inherits PanelComponent
+
+<root class="root">
+	@{
+		var scene = Scene.GetAllComponents<TextScriptDrawScene>().FirstOrDefault();
+	}
+
+	@if ( scene is null )
+	{
+		<div class="header">No TextScriptDrawScene in this scene.</div>
+	}
+	else
+	{
+		<div class="header">@scene.Header</div>
+		<div class="script">
+			@foreach ( var line in scene.VisibleLines )
+			{
+				<label class="line">@line</label>
+			}
+		</div>
+	}
+</root>
+
+@code
+{
+	// Rebuild every time the scene pages forward so each frame is a new string, which
+	// forces the text rasterizer to bake fresh textures instead of hitting the cache.
+	protected override int BuildHash()
+	{
+		var scene = Scene.GetAllComponents<TextScriptDrawScene>().FirstOrDefault();
+		if ( scene is null )
+			return 0;
+
+		return System.HashCode.Combine( scene.LineOffset, scene.IsLoaded, scene.LineCount );
+	}
+}

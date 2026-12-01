@@ -1,0 +1,97 @@
+{
+  "RootObject": {
+    "__guid": "b74cbb5d-f2f7-4d3e-86ff-e98234b834b7",
+    "__version": 2,
+    "Flags": 0,
+    "Name": "sound_emitter_moving",
+    "Position": "0,0,0",
+    "Rotation": "0,0,0,1",
+    "Scale": "1,1,1",
+    "Tags": "",
+    "Enabled": true,
+    "NetworkMode": 2,
+    "NetworkFlags": 0,
+    "NetworkOrphaned": 0,
+    "NetworkTransmit": true,
+    "OwnerTransfer": 1,
+    "Components": [
+      {
+        "__type": "ProceduralMove",
+        "__guid": "aa06d7e9-fbfe-497b-b972-e650c7ba4207",
+        "__enabled": true,
+        "Flags": 0,
+        "MoveVector": "300,300,300",
+        "OnComponentDestroy": null,
+        "OnComponentDisabled": null,
+        "OnComponentEnabled": null,
+        "OnComponentFixedUpdate": null,
+        "OnComponentStart": null,
+        "OnComponentUpdate": null,
+        "RandomizeMovement": true,
+        "RotationSpeed": "0,0,0",
+        "Speed": 20
+      },
+      {
+        "__type": "ProceduralMove",
+        "__guid": "4558ba38-79fb-44cd-84b5-c9f2e5a5c79b",
+        "__enabled": true,
+        "Flags": 0,
+        "MoveVector": "100,100,100",
+        "OnComponentDestroy": null,
+        "OnComponentDisabled": null,
+        "OnComponentEnabled": null,
+        "OnComponentFixedUpdate": null,
+        "OnComponentStart": null,
+        "OnComponentUpdate": null,
+        "RandomizeMovement": true,
+        "RotationSpeed": "0,0,0",
+        "Speed": 1
+      }
+    ],
+    "Children": [
+      {
+        "__guid": "e2a9382b-bf8d-4be0-8888-6a9ce0c0fd93",
+        "__version": 2,
+        "__Prefab": "prefabs/sound_emitter_static.prefab",
+        "__PrefabInstancePatch": {
+          "AddedObjects": [],
+          "RemovedObjects": [],
+          "PropertyOverrides": [],
+          "MovedObjects": []
+        },
+        "__PrefabIdToInstanceId": {
+          "b74cbb5d-f2f7-4d3e-86ff-e98234b834b7": "e2a9382b-bf8d-4be0-8888-6a9ce0c0fd93",
+          "39496051-ed9c-48a3-a006-00c51f9010da": "1d508e72-f624-47f2-b7a2-faa7585cba1a",
+          "89d0a4e3-e58f-4982-8b04-521b6b9b49a1": "c2630def-cfcf-4235-ac66-ee86cc168fb7"
+        }
+      }
+    ],
+    "__properties": {
+      "NetworkInterpolation": true,
+      "TimeScale": 1,
+      "WantsSystemScene": true,
+      "Metadata": {},
+      "NavMesh": {
+        "Enabled": false,
+        "IncludeStaticBodies": true,
+        "IncludeKeyframedBodies": true,
+        "EditorAutoUpdate": true,
+        "AgentHeight": 64,
+        "AgentRadius": 16,
+        "AgentStepSize": 18,
+        "AgentMaxSlope": 40,
+        "ExcludedBodies": "",
+        "IncludedBodies": ""
+      },
+      "GameObjectSystems": []
+    },
+    "__variables": []
+  },
+  "ResourceVersion": 2,
+  "ShowInMenu": false,
+  "MenuPath": null,
+  "MenuIcon": null,
+  "DontBreakAsTemplate": false,
+  "__references": [],
+  "__version": 2
+}

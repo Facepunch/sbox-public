@@ -161,6 +161,8 @@ internal class UploadBuildArtifacts
 
 		// addons raw assets
 		"addons/**/*.tga",
+		"addons/benchmark/**/*.meta",
+		"addons/benchmark/**/*.obj",
 		"addons/content/**/*.png",
 		"addons/content/**/*.meta",
 		"addons/citizen/Assets/models/**/*_color.png",

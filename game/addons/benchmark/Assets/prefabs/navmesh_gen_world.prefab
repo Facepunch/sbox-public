@@ -1,0 +1,1585 @@
+{
+  "RootObject": {
+    "__guid": "58a7183c-0d01-4b3a-abfa-c02c411c707c",
+    "Flags": 0,
+    "Name": "navmesh_gen_world",
+    "Scale": "0.6399052,0.6399052,0.6399052",
+    "Enabled": true,
+    "Children": [
+      {
+        "__guid": "07c27621-6e12-4b22-8884-c6cb61af8028",
+        "Flags": 0,
+        "Name": "rock_cliff_b (7)",
+        "Position": "-31828.25,6647.806,-1468.778",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "80d3fce7-ec69-4976-ace9-1e57940728cb",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_b.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "53b5d11e-1c9a-40ca-9f92-e8225459f791",
+        "Flags": 0,
+        "Name": "rock_cliff_b (10)",
+        "Position": "-21150.95,8171.079,-1206.061",
+        "Scale": "0.4688194,0.4688194,0.4688194",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "8774a951-924f-4621-8135-6bf41976df8b",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_b.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "28b0443e-28d2-414a-83f8-993d59058a87",
+        "Flags": 0,
+        "Name": "rock_cliff_b (9)",
+        "Position": "-23979.78,10420.5,-1468.778",
+        "Scale": "0.4688194,0.4688194,0.4688194",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "7de2d7b1-3353-4ffc-b843-070f6fce0c0f",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_b.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "8b43c2d0-336f-4e9e-87f7-4337ad0cd249",
+        "Flags": 0,
+        "Name": "rock_cliff_b (6)",
+        "Position": "-28252.88,8405.135,-1468.778",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "5effa68a-ffbc-4ac0-beca-bd160dd8d07c",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_b.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "1487e9c3-8568-4ed0-a866-97e637ef0fc5",
+        "Flags": 0,
+        "Name": "rock_cliff_b (5)",
+        "Position": "-30404.78,8082.199,-1468.778",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "12981d78-3206-4def-9fb0-c96b943e6d4a",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_b.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "073747c7-adfb-4a92-867c-23196cf63107",
+        "Flags": 0,
+        "Name": "rock_cliff_b (4)",
+        "Position": "-31022.13,6409.818,-1468.778",
+        "Rotation": "0,0.000000009546056,-0.4999999,0.8660254",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "af4c5d45-1ce5-4c11-94ce-ab1374a5440e",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_b.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "15e67ee5-5a71-4bc8-b1a5-6540dfc5c116",
+        "Flags": 0,
+        "Name": "rock_cliff_b (12)",
+        "Position": "8147.117,506.0264,-22.58081",
+        "Rotation": "0,0.000000009546056,-0.4999999,0.8660254",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "066f04a2-9e81-4b71-95fb-b42da321c4fe",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_b.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "2a4fcb90-8d2a-423e-8997-769bec846427",
+        "Flags": 0,
+        "Name": "rock_cliff_b (11)",
+        "Position": "-17468.12,-14282.94,-187.7628",
+        "Rotation": "0,0.000000009546056,-0.4999999,0.8660254",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "cee2e751-4255-48d1-ba13-e35c699abc93",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_b.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "e2e9a8f9-fb91-4bb2-ad5a-d0d73c51689d",
+        "Flags": 0,
+        "Name": "rock_cliff_b (3)",
+        "Position": "-20721.9,15369.77,-1907.821",
+        "Rotation": "0,0.000000009546056,-0.4999999,0.8660254",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "380b5332-4def-4dd4-b1ff-f88f609096c6",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_b.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "fabb491e-e70b-4047-a4ca-ebab9274845b",
+        "Flags": 0,
+        "Name": "rock_cliff_b (2)",
+        "Position": "-25950.5,-2405.573,-641.2481",
+        "Rotation": "0,0.000000009546056,-0.4999999,0.8660254",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "7435279a-0a12-4201-ad44-a07b77ec90c6",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_b.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "3dc4f50d-aefb-4873-acc9-8e90d7d7e038",
+        "Flags": 0,
+        "Name": "rock_cliff_b (1)",
+        "Position": "-8280.715,23577.46,-2118.751",
+        "Rotation": "0,0.000000009546056,-0.4999999,0.8660254",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "fc272ee2-a512-4081-9ea1-93aad3b1481c",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_b.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "48548be1-5757-4fde-89b6-7df6cc41e916",
+        "Flags": 0,
+        "Name": "rock_cliff_b",
+        "Position": "-8430.264,18797.08,-2118.751",
+        "Rotation": "0.000000001862645,0.000000008381903,-0.7933533,0.6087615",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "9cda48b5-d09f-45a9-be2a-0921b0ef0283",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_b.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "a0273d76-5da0-40fe-af21-d57859054f21",
+        "Flags": 0,
+        "Name": "concrete_barrier",
+        "Position": "-1761.623,10103.28,-1118.617",
+        "Rotation": "0.004486835,0.02542642,-0.9797521,0.1985429",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "0efa3d57-1572-4651-ab77-1aad31447ad0",
+            "BodyGroups": 18446744073709551615,
+            "Health": 2000,
+            "IsStatic": true,
+            "Model": "models/sbox/street/concrete_barrier/concrete_barrier.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "2a41cf78-454a-4597-98a1-4d8823ca9dff",
+        "Flags": 0,
+        "Name": "concrete_barrier (1)",
+        "Position": "-30.26367,10695.62,-1038.858",
+        "Rotation": "-0.002930487,0.002449878,-0.7500687,0.6613488",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "5b39d6bf-550b-4a6e-9cdd-7a2d7e222f4a",
+            "BodyGroups": 18446744073709551615,
+            "Health": 2000,
+            "IsStatic": true,
+            "Model": "models/sbox/street/concrete_barrier/concrete_barrier.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "a110c963-c760-4a1a-86c5-8a8bd6d588b3",
+        "Flags": 0,
+        "Name": "concrete_barrier",
+        "Position": "-1019.873,10700.01,-1055.601",
+        "Rotation": "-0.002930487,0.002449878,-0.7500687,0.6613488",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "dd3a2ff6-b352-44eb-8586-9ac4df1ba46b",
+            "BodyGroups": 18446744073709551615,
+            "Health": 2000,
+            "IsStatic": true,
+            "Model": "models/sbox/street/concrete_barrier/concrete_barrier.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "703df36e-49f3-4ceb-a638-e9afa10589b9",
+        "Flags": 0,
+        "Name": "concrete_barrier",
+        "Position": "-1413.684,12148.84,-1079.688",
+        "Rotation": "0.04128576,0.02646149,-0.8158175,0.5762266",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "9a093bf2-cc6b-46af-8936-3584bdcd158c",
+            "BodyGroups": 18446744073709551615,
+            "Health": 2000,
+            "IsStatic": true,
+            "Model": "models/sbox/street/concrete_barrier/concrete_barrier.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "18605f0d-8664-4f3d-8992-c4850eaf1e86",
+        "Flags": 0,
+        "Name": "concrete_barrier",
+        "Position": "-2460.453,9948.896,-1188.528",
+        "Rotation": "0.0223551,0.0275667,-0.9793735,0.1989167",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "cec214d6-bd1e-483f-8b95-35c6701231b6",
+            "BodyGroups": 18446744073709551615,
+            "Health": 2000,
+            "IsStatic": false,
+            "Model": "models/sbox/street/concrete_barrier/concrete_barrier.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "a45717b7-b23e-4e92-8793-f0ffc3dc79ef",
+        "Flags": 0,
+        "Name": "concrete_barrier",
+        "Position": "-1317.475,11175.32,-1136.625",
+        "Rotation": "0.00006374158,0.008993573,-0.7173567,0.6966481",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "d8f5a295-5dee-4ecd-90cd-f120adc95025",
+            "BodyGroups": 18446744073709551615,
+            "Health": 2000,
+            "IsStatic": true,
+            "Model": "models/sbox/street/concrete_barrier/concrete_barrier.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "d6e7c498-9165-44c3-862d-ae2e034347fb",
+        "Flags": 0,
+        "Name": "tree_oak_big_a",
+        "Position": "2332.062,-2848.4,3980.85",
+        "Rotation": "-0.002930487,0.002449878,-0.7500687,0.6613488",
+        "Scale": "10.82287,10.82287,10.82287",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "fb1c9549-e506-4028-848c-43f12b238ec4",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_big_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "132d7606-e4a6-4111-ac82-690502e2b7d4",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (9)",
+        "Position": "-4636.555,8887.059,-1420.453",
+        "Rotation": "0.001219744,0.02981268,0.7478837,-0.6631591",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "05fb1d99-45bc-4a7f-842a-328166436a95",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "50f680a3-14f1-4b1f-8402-eb2d3669aa47",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (6)",
+        "Position": "-4594.293,12323.54,-1262.066",
+        "Rotation": "0.02439451,0.01718112,-0.07083668,-0.9970416",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "8ac9af97-e5d0-4cc8-9abc-efb2d6dc9eaf",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "b23adf97-aa30-490d-8bf1-d00ed9b41ddc",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (26)",
+        "Position": "-6848.104,16540.67,-1486.398",
+        "Rotation": "0.02439452,0.01718111,-0.07083671,-0.9970418",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "44b520d4-3051-49b9-b62a-020610b70312",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "e115ff0f-df8e-49ed-b5cd-e3e05228a272",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (16)",
+        "Position": "-6932.965,15393.55,-1436.501",
+        "Rotation": "0.02439452,0.01718111,-0.07083671,-0.9970418",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "ea12a378-982b-46d8-ae5e-4c50cf68af6c",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "f3f218c7-d813-4804-abb8-cf5b0f1d2384",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (13)",
+        "Position": "-3236.043,15212.72,-1288.446",
+        "Rotation": "0.005100644,0.0293984,0.6549257,-0.7551042",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "f82ec2d9-cc15-4cec-ae2e-c2ab149219e6",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "48e894aa-8da0-47ff-b150-72bdf2c55b31",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (3)",
+        "Position": "-3236.555,12439.12,-1160.066",
+        "Rotation": "0.02439451,0.01718112,-0.07083668,-0.9970416",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "795c2276-0e02-4a00-b997-1bb6bbe85bde",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "da4d7e43-061a-4ff6-84e1-07298e4edb55",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (15)",
+        "Position": "-5775.754,15329.73,-1440.25",
+        "Rotation": "0.02439452,0.01718111,-0.07083671,-0.9970418",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "faa573f0-dd58-4459-814b-4b662c9d4431",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "61ccdf0f-292d-4311-9792-d179994b07bb",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (12)",
+        "Position": "-3299.584,14057.71,-1237.379",
+        "Rotation": "0.005100644,0.0293984,0.6549257,-0.7551042",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "503a5bd3-3de4-4e42-8ec5-fbf10c3f05a2",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "6ff3e690-f9d9-49b0-9460-00e1962a5af2",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (2)",
+        "Position": "-2081.244,12377.62,-1113.569",
+        "Rotation": "0.02439451,0.01718112,-0.07083668,-0.9970416",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "e442c6e4-f889-4d2e-8088-70eb25974b0c",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "703e2406-53e2-4893-9f40-09a21c70a29a",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (10)",
+        "Position": "-3627.504,10333.42,-1239.666",
+        "Rotation": "0.01911649,0.02290945,0.1896305,-0.9814023",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "10a5e83b-5c51-402f-a24c-e24fd39f6220",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "c38ac100-438e-4b39-81e2-4ed39930e10a",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (7)",
+        "Position": "-6246.123,12933.79,-1296.679",
+        "Rotation": "0.02981267,-0.001219746,-0.663159,-0.7478837",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "d39ee16b-9895-4621-ae49-8d518b8c72cc",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "83223ff1-a8b4-434b-a162-cb293bc8d970",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (4)",
+        "Position": "-4886.273,13046.79,-1250.53",
+        "Rotation": "0.02981267,-0.001219746,-0.663159,-0.7478837",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "612654ae-00f0-4d0f-98ba-db38adf8bb08",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "3b0b57bd-ceb4-4eaf-a3aa-ea92682058c3",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (1)",
+        "Position": "-3730.965,12985.29,-1204.032",
+        "Rotation": "0.02981267,-0.001219746,-0.663159,-0.7478837",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "141b22a2-0317-488a-afff-6819b6fefc8d",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "cac08149-7e21-4695-b03b-1650f6093ca6",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (11)",
+        "Position": "-5376.174,10378.94,-1145.537",
+        "Rotation": "0.02981267,-0.001219723,-0.6631589,-0.7478838",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "beaec7e3-c7d3-48f1-b076-6a56379a8bd6",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "fe2d9976-09f5-42bd-b8e1-80d49042a4eb",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (8)",
+        "Position": "-5834.805,11241.31,-1202.787",
+        "Rotation": "0.01718111,-0.02439451,-0.9970416,0.07083648",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "907e30b9-2d45-47cc-b0dc-c5a3e2f2f777",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "06200f39-2f13-404e-a6e5-026fdbfe5f3d",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (30)",
+        "Position": "-13858.83,11336.25,-498.6151",
+        "Rotation": "0.01718111,-0.0243945,-0.9970416,0.07083648",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "5ce161d3-36b9-442c-a2b1-4df9916dd46a",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "5fc0acf0-ebd9-4a86-a0a4-23ed1f98a8d0",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (29)",
+        "Position": "-8271.754,15895.99,-1532.192",
+        "Rotation": "0.01718111,-0.0243945,-0.9970416,0.07083648",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "8928743c-a954-4120-9841-6aebde4b6bec",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "58839cc0-919b-44b0-b93e-40db924d1581",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (28)",
+        "Position": "-7645.674,12847.87,-1367.431",
+        "Rotation": "0.01718111,-0.0243945,-0.9970416,0.07083648",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "210da8f2-6135-4f70-8b63-31a2cb201ef4",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "4b0519f6-5566-4d52-a215-28709c38ee29",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (27)",
+        "Position": "-8849.434,13034.5,-1421.551",
+        "Rotation": "0.01718111,-0.0243945,-0.9970416,0.07083648",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "b45436e6-aa41-4c84-945c-e979e9961d66",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "7e448be9-83c8-40d8-85d9-9c18b8c09d00",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (17)",
+        "Position": "-8170.555,14307.72,-1454.842",
+        "Rotation": "0.01718111,-0.0243945,-0.9970416,0.07083648",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "2eff5855-3b33-410d-bc30-d84e1a0acee7",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "e348866c-7aa3-4b06-9d1d-d67629017624",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (25)",
+        "Position": "-5550.404,18543.31,-1583.61",
+        "Rotation": "0.02911251,0.006537911,-0.4469959,-0.8940384",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "ccb9b417-6598-4e95-8b11-859c20fc3597",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "b43097a6-38c3-43dc-b2a7-42c10f187710",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (24)",
+        "Position": "-4477.824,18085.31,-1521.882",
+        "Rotation": "0.02911251,0.006537911,-0.4469959,-0.8940384",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "057af9a0-7526-4848-b921-01e77c376cd6",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "4dc8a54d-740c-4291-960e-cfd984f6163c",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (22)",
+        "Position": "-4126.373,17925.76,-1501.216",
+        "Rotation": "0.02911251,0.006537911,-0.4469959,-0.8940384",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "3de01110-b3fa-409c-af15-dba66d229d9e",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "0805d492-41a1-4850-aaa1-0afc4e8738d0",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (21)",
+        "Position": "-4593.654,17838.25,-1514.82",
+        "Rotation": "0.02911251,0.006537911,-0.4469959,-0.8940384",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "cdf641e0-055b-45a2-a406-0b77144153e1",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "c484b0e4-116e-4476-99a8-ff539c57ddf2",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (20)",
+        "Position": "-4274.074,17534.36,-1488.677",
+        "Rotation": "0.02911251,0.006537911,-0.4469959,-0.8940384",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "28756a8c-70fa-4e88-b156-d6a5f306518b",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "526c7aad-da44-41bf-be76-19e666d6c332",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (19)",
+        "Position": "-4702.363,17485.56,-1502.601",
+        "Rotation": "0.02911251,0.006537911,-0.4469959,-0.8940384",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "a4ec8e01-ff28-41a1-aee2-f430184506ae",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "f6248648-a9e7-4231-a2c4-b6710a707a75",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (18)",
+        "Position": "-5233.385,17256.56,-1512.064",
+        "Rotation": "0.02911251,0.006537911,-0.4469959,-0.8940384",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "67646f9a-5d90-494a-83c8-3c04aa41c492",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "abd0c0b4-7705-47ea-b23d-2077a80f0b05",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (14)",
+        "Position": "-4319.094,16448.79,-1386.588",
+        "Rotation": "0.0293984,-0.005100632,-0.7551039,-0.6549258",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "6ad3d619-16c4-4ddd-8387-de4a847720ff",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "5fbe5fe4-2633-419b-a23c-a862beb3347b",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a (5)",
+        "Position": "-4474.965,11354.3,-1156.638",
+        "Rotation": "0.01718111,-0.02439451,-0.9970416,0.07083648",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "9cf371a6-c1e5-47dc-8eb5-610ea24a52ea",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "691074b3-83ff-4b9b-85f6-54657ad9fb09",
+        "Flags": 0,
+        "Name": "tree_oak_medium_a",
+        "Position": "-3316.484,11288.93,-1193.94",
+        "Rotation": "0.01718111,-0.02439451,-0.9970416,0.07083648",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "f9792f1a-9c85-4044-85b9-ea5341fa8ec3",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_medium_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "55ccfacd-e491-4683-8cbe-6b056cc9692d",
+        "Flags": 0,
+        "Name": "tree_oak_small_a (4)",
+        "Position": "-5595.814,14528.91,-1453.779",
+        "Rotation": "0.0132552,-0.01412114,-0.3001763,0.9536871",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "65c2bfbc-eae2-4c9e-9f24-533c9f23045d",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_small_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "71104019-8156-496b-ab64-01b79104b125",
+        "Flags": 0,
+        "Name": "tree_oak_small_a (3)",
+        "Position": "-7423.824,11522.48,-1337.325",
+        "Rotation": "0.019358,-0.0006123092,-0.8866153,0.4621021",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "fa260a4c-0191-42be-b15c-c62ed894ac22",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_small_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "776d9ebe-397c-4bf4-95d9-e43add434758",
+        "Flags": 0,
+        "Name": "tree_oak_small_a (2)",
+        "Position": "-4064.363,14617.48,-1343.373",
+        "Rotation": "0.01765014,-0.007973688,-0.6422871,0.7662196",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "16033d04-8a13-40cf-a69c-b7a597bf0abf",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_small_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "59c25483-7879-40d8-81f2-2b9a2cff8183",
+        "Flags": 0,
+        "Name": "tree_oak_small_a (1)",
+        "Position": "-2528.564,13594.73,-1094.471",
+        "Rotation": "0.019358,-0.0006123092,-0.8866153,0.4621021",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "ee5d9757-6d5f-4d58-91b6-2ed632991c7f",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_small_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "811d3258-84b4-44d8-bbf2-8fd9b2f0a929",
+        "Flags": 0,
+        "Name": "tree_oak_small_a",
+        "Position": "-1816.684,10882.14,-1179.966",
+        "Rotation": "0.019358,-0.0006123092,-0.8866153,0.4621021",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "3c8e9ce6-d40b-4345-8638-d445b79df224",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/sbox_props/trees/oak/tree_oak_small_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "041cd5fe-88a8-4a8a-ab3f-e7ebec6f701e",
+        "Flags": 0,
+        "Name": "rock_cliff_a (4)",
+        "Position": "11893.71,-13155.6,81.52319",
+        "Rotation": "-0.02697916,0.03121387,0.4595929,0.887171",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "b2018c7e-ee14-43b2-872d-ee389420b6f5",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "b5c54672-9e47-44bf-b222-a1fc693d07b4",
+        "Flags": 0,
+        "Name": "rock_cliff_a (14)",
+        "Position": "-6978.504,13696.79,-1576.884",
+        "Rotation": "-0.002402208,0.0411875,0.9046949,0.4240577",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "50bad098-f7ee-4e0f-94e4-8f1c914fd74d",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "7d989db6-2b70-4da7-b8d5-1995838b9aa9",
+        "Flags": 0,
+        "Name": "rock_cliff_a (13)",
+        "Position": "-5841.623,13617.56,-1553.332",
+        "Rotation": "-0.03082258,0.02742535,0.3398619,0.93957",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "2f61d871-b4c5-4ff2-acc5-7c982b51e768",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "3adfba21-6257-46fc-8c41-b66ebf321e91",
+        "Flags": 0,
+        "Name": "rock_cliff_a (8)",
+        "Position": "8163.297,9936.406,-1232.48",
+        "Rotation": "-0.03082258,0.02742535,0.3398619,0.93957",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "9724e6b4-1552-414e-8840-36dc25e7ce7e",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "1f66d451-b9ac-453b-8b19-2d35fa9fe398",
+        "Flags": 0,
+        "Name": "rock_cliff_a (7)",
+        "Position": "8043.336,9831.201,-1331.429",
+        "Rotation": "-0.03082258,0.02742535,0.3398619,0.93957",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "190859a2-8e67-43c0-a29f-ca09b3dc9afc",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "0038fa59-d799-4ed0-87db-511fc7eda9ac",
+        "Flags": 0,
+        "Name": "rock_cliff_a (6)",
+        "Position": "8284.387,9985.262,-1350.662",
+        "Rotation": "-0.03082258,0.02742535,0.3398619,0.93957",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "af8302d5-9351-4879-a0ac-671650e22ae6",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "6234e29b-51fb-4274-a3e5-26b8581f6b78",
+        "Flags": 0,
+        "Name": "rock_cliff_a (12)",
+        "Position": "2865.285,15104.48,-1577.626",
+        "Rotation": "-0.03897158,0.01354242,-0.04556647,0.9981092",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "1c8a73f6-5197-4089-ac65-9e6ff6f32caa",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "f4d4db3d-4c11-451c-af66-617d28ae9454",
+        "Flags": 0,
+        "Name": "rock_cliff_a (11)",
+        "Position": "2707.066,14767.71,-1546.899",
+        "Rotation": "-0.02697917,0.03121387,0.4595928,0.8871711",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "26bb7b8e-f8ca-4c6f-8069-4a698c22d148",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "639d4e25-70e5-4928-b9ee-4e585a261e68",
+        "Flags": 0,
+        "Name": "rock_cliff_a (5)",
+        "Position": "7884.875,9558.164,-1305.591",
+        "Rotation": "-0.01298047,0.03916233,0.764114,0.6437606",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "5ada3671-04be-472b-b66f-10827ab0c480",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "4c6b747b-5e0f-47f2-af16-4f9aec2fc516",
+        "Flags": 0,
+        "Name": "rock_cliff_a (3)",
+        "Position": "3406.816,5737.461,-1432.043",
+        "Rotation": "-0.02697916,0.03121387,0.4595929,0.887171",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "03ed070f-0e13-4b18-bbe3-65324651a865",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "a8c30c44-1f72-4572-8f6b-c650250ce710",
+        "Flags": 0,
+        "Name": "rock_cliff_a (2)",
+        "Position": "17025.51,-7231.424,-187.0088",
+        "Rotation": "-0.02697916,0.03121387,0.4595929,0.887171",
+        "Scale": "1.562731,1.562731,1.562731",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "c4e169be-1623-4ef2-b4d4-00c6a564585f",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "91c6e199-78c3-4f6b-ab38-8c340fc45300",
+        "Flags": 0,
+        "Name": "rock_cliff_a (10)",
+        "Position": "1965.727,27971.54,-4287.949",
+        "Rotation": "-0.01298046,0.03916233,0.7641141,0.6437605",
+        "Scale": "20.43062,20.43062,20.43062",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "0f232ad4-0285-44ee-919e-41498c367bfe",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "db58dedc-f64e-4b16-b70c-3d783ed109a7",
+        "Flags": 0,
+        "Name": "rock_cliff_a (9)",
+        "Position": "9437.516,15858.98,-5308.193",
+        "Rotation": "-0.01298046,0.03916233,0.7641141,0.6437605",
+        "Scale": "20.43062,20.43062,20.43062",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "a530cf03-059a-49e4-b440-5c8cab427dba",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "25d2a7a9-915e-4506-af3e-236efe07a9a4",
+        "Flags": 0,
+        "Name": "rock_cliff_a (16)",
+        "Position": "23747.44,-18076.04,-4579.393",
+        "Rotation": "0.02742535,0.03082258,0.93957,-0.3398619",
+        "Scale": "22.95914,22.95914,22.95914",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "afe8b65d-343a-4daa-be4f-addd9aa4e514",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "2764a5a1-a95c-4c78-b9bc-5a8ea94bd5ab",
+        "Flags": 0,
+        "Name": "rock_cliff_a (15)",
+        "Position": "32902.93,-10360.44,-3155.57",
+        "Rotation": "0.02742535,0.03082258,0.93957,-0.3398619",
+        "Scale": "22.95914,22.95914,22.95914",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "76b52d00-bd4f-4dbd-84dd-2aad4bff5277",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "8f23ce12-c7f1-40fe-bb19-c3de72dfe9ca",
+        "Flags": 0,
+        "Name": "rock_cliff_a (1)",
+        "Position": "16205.82,2838.608,-5366.59",
+        "Rotation": "-0.01298046,0.03916233,0.7641141,0.6437605",
+        "Scale": "22.95914,22.95914,22.95914",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "030752ed-5c6f-497a-a329-2ef2e22772d8",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "30228aa9-a1eb-49ec-8f62-13477efd10fe",
+        "Flags": 0,
+        "Name": "rock_cliff_a",
+        "Position": "-3083.108,-1018.95,-4057.722",
+        "Rotation": "-0.02697916,0.03121387,0.4595929,0.8871709",
+        "Scale": "33.79821,33.79821,33.79821",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "77e9f818-241d-47fe-b871-e7743b04f4e2",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_a.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      },
+      {
+        "__guid": "fb05e829-1a81-4f7c-bbbc-4c29b86b577a",
+        "Flags": 0,
+        "Name": "gigantic_tundra_terrain_vi3hcjw_high",
+        "Position": "1991.816,1641.198,-1896.266",
+        "Rotation": "-0.01293554,-0.02456879,-0.9749012,0.2209001",
+        "Scale": "0.7813657,0.7813657,1.250185",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.ModelRenderer",
+            "__guid": "5dec66be-b48b-4c71-bc6a-5492dcf8d2c7",
+            "BodyGroups": 18446744073709551615,
+            "CreateAttachments": false,
+            "Model": "models/gigantic_tundra_terrain_vi3hcjw_high.vmdl",
+            "RenderOptions": {
+              "GameLayer": true,
+              "OverlayLayer": false,
+              "BloomLayer": false,
+              "AfterUILayer": false
+            },
+            "RenderType": "On",
+            "Tint": "1,1,1,1"
+          },
+          {
+            "__type": "Sandbox.ModelCollider",
+            "__guid": "3f64ebcd-e881-4a39-a669-a7c3d0553094",
+            "IsTrigger": false,
+            "Model": "models/gigantic_tundra_terrain_vi3hcjw_high.vmdl",
+            "Static": false,
+            "SurfaceVelocity": "0,0,0"
+          }
+        ]
+      },
+      {
+        "__guid": "ea707024-8f73-4943-9bf2-c1a1cea99b37",
+        "Flags": 0,
+        "Name": "rock_cliff_b (8)",
+        "Position": "-30598.36,7294.172,-1468.779",
+        "Rotation": "0.000000007450581,0.000000001862645,0.258819,0.9659258",
+        "Enabled": true,
+        "Components": [
+          {
+            "__type": "Sandbox.Prop",
+            "__guid": "e368f5bc-8519-4517-a362-f37078b7b329",
+            "BodyGroups": 18446744073709551615,
+            "Health": 0,
+            "IsStatic": true,
+            "Model": "models/rust_nature/rocks/rock_cliff_b.vmdl",
+            "StartAsleep": false,
+            "Tint": "1,1,1,1"
+          }
+        ]
+      }
+    ],
+    "__variables": [],
+    "__properties": {
+      "FixedUpdateFrequency": 50,
+      "MaxFixedUpdates": 5,
+      "NetworkFrequency": 30,
+      "NetworkInterpolation": true,
+      "PhysicsSubSteps": 1,
+      "ThreadedAnimation": true,
+      "TimeScale": 1,
+      "UseFixedUpdate": true,
+      "Metadata": {},
+      "NavMesh": {
+        "Enabled": false,
+        "IncludeStaticBodies": true,
+        "IncludeKeyframedBodies": true,
+        "EditorAutoUpdate": true,
+        "AgentHeight": 64,
+        "AgentRadius": 16,
+        "AgentStepSize": 18,
+        "AgentMaxSlope": 40,
+        "ExcludedBodies": "",
+        "IncludedBodies": ""
+      }
+    }
+  },
+  "ShowInMenu": false,
+  "MenuPath": null,
+  "MenuIcon": null,
+  "DontBreakAsTemplate": false,
+  "ResourceVersion": 1,
+  "__references": [
+    "facepunch.tree_oak_big_a#117390",
+    "facepunch.tree_oak_medium_a#33692",
+    "facepunch.tree_oak_small_a#33693",
+    "rust.rock_cliff_a#25118",
+    "rust.rock_cliff_b#25120"
+  ],
+  "HasUnsavedChanges": false,
+  "__version": 1
+}
