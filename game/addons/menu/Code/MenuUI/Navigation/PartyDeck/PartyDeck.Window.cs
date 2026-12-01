@@ -40,7 +40,9 @@ public partial class PartyDeck : Panel
 		Instance = this;
 	}
 
-	bool InParty => !LoadingView.IsVisible && (Draft is not null || PartyView.Exists && ShownOnPlatform);
+	static bool PlatformVisible => Platform.PlatformRoot.Instance?.Visible == true;
+
+	bool InParty => PlatformVisible && !LoadingView.IsVisible && (Draft is not null || PartyView.Exists && ShownOnPlatform);
 
 	/// <summary>
 	/// Brought up from the platform menu's dock - its party button toggles it
@@ -54,23 +56,28 @@ public partial class PartyDeck : Panel
 
 	void UpdateWindow()
 	{
-		if ( windowVisible && !InParty )
-			sizedHeight = 0;
-		windowVisible = InParty;
+		// The window lives on the overlay, so it can outlast the dock which opened it.
+		if ( !PlatformVisible && (ShownOnPlatform || Draft is { Creating: false }) )
+			PutAwayOnPlatform();
 
-		Current = InParty ? this : null;
+		var show = InParty;
+		if ( windowVisible && !show )
+			sizedHeight = 0;
+		windowVisible = show;
+
+		Current = show ? this : null;
 		// Kept up while there's a window at all - on its way out it fades rather than vanishing, and the frame between the
 		// party going and the window starting to go mustn't blink it off and back on
 		var hasWindow = Children.Any( x => x is FloatingWindow );
-		Style.Display = InParty || hasWindow ? DisplayMode.Flex : DisplayMode.None;
+		Style.Display = show || hasWindow ? DisplayMode.Flex : DisplayMode.None;
 
 		// Unseen till it's pinned over the dock, then fades up into place - not a frame of it wherever it was before
-		if ( Window.IsValid() && !InParty )
+		if ( Window.IsValid() && !show )
 			Window.SetClass( "pinned", false );
 
 		EaseHeight();
 
-		if ( InParty && Window.IsValid() && !Window.IsMinimized && !Window.IsAnimating )
+		if ( show && Window.IsValid() && !Window.IsMinimized && !Window.IsAnimating )
 		{
 			PinOverDock();
 		}
