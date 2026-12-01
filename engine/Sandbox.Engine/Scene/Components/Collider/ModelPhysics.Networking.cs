@@ -98,9 +98,7 @@ partial class ModelPhysics
 	/// </summary>
 	void MoveProxyBodies()
 	{
-		var transforms = BodyTransforms.Entries;
-
-		foreach ( var (bodyIndex, transform) in transforms )
+		foreach ( var (bodyIndex, transform) in BodyTransforms )
 		{
 			if ( bodyIndex < 0 || bodyIndex >= Bodies.Count )
 				continue;
@@ -125,9 +123,7 @@ partial class ModelPhysics
 		if ( !IsProxy )
 			return;
 
-		var transforms = BodyTransforms.Entries;
-
-		foreach ( var (bodyIndex, transform) in transforms )
+		foreach ( var (bodyIndex, transform) in BodyTransforms )
 		{
 			if ( bodyIndex < 0 || bodyIndex >= Bodies.Count )
 				continue;

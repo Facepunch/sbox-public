@@ -29,6 +29,11 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 	public IReadOnlyDictionary<int, T> Entries => Table;
 
 	/// <summary>
+	/// Enumerate the entries without boxing the dictionary enumerator.
+	/// </summary>
+	public Dictionary<int, T>.Enumerator GetEnumerator() => Table.GetEnumerator();
+
+	/// <summary>
 	/// Clear the network table.
 	/// </summary>
 	public void Clear()
