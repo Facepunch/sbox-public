@@ -1,6 +1,4 @@
-﻿using System.Collections.Generic;
-
-namespace Sandbox.Mounting;
+﻿namespace Sandbox.Mounting;
 
 [Expose]
 public ref struct InitializeContext
@@ -55,18 +53,6 @@ public ref struct InitializeContext
 		if ( system.IsDedicatedServer ) return ServerInstallPath is not null;
 
 		return system.Steam?.IsDlcInstalled( appid ) ?? false;
-	}
-
-	/// <summary>
-	/// Read-only files of locally installed Workshop items for this mount's Steam app, keyed by published file ID.
-	/// Returns an empty collection when no items are available. Does not download or subscribe to items.
-	/// </summary>
-	public IReadOnlyDictionary<ulong, BaseFileSystem> GetInstalledWorkshopItems()
-	{
-		if ( mount.SteamAppId is long appId && appId is > 0 and <= uint.MaxValue && IsAppInstalled( appId ) && system.Steam is { } steam )
-			return steam.GetInstalledWorkshopItems( appId, system.IsDedicatedServer ? ServerInstallPath : null );
-
-		return System.Collections.ObjectModel.ReadOnlyDictionary<ulong, BaseFileSystem>.Empty;
 	}
 
 	/// <summary>

@@ -1,6 +1,4 @@
-using System.Collections.Generic;
-
-namespace Sandbox.Mounting;
+﻿namespace Sandbox.Mounting;
 
 internal interface ISteamIntegration
 {
@@ -13,6 +11,4 @@ internal interface ISteamIntegration
 	/// Mounts get this instead of a raw path so they never touch the disk directly.
 	/// </summary>
 	public BaseFileSystem GetFileSystem( long appid );
-
-	public IReadOnlyDictionary<ulong, BaseFileSystem> GetInstalledWorkshopItems( long appId, string installPath );
 }
