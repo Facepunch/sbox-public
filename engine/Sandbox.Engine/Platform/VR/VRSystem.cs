@@ -196,26 +196,24 @@ internal static partial class VRSystem
 			ShutDownLostRuntime();
 
 		if ( !IsActive )
+		{
+			// Events still come while VR is off in the editor: the instance can be lost, the session move on
+			if ( Runtime is not null ) PollEvents();
 			return;
+		}
+
+		// The session lives as long as VR is on, through the editor's play and stop: making it again flips the runtime to
+		// its own home for seconds. Frames go on empty while nothing plays
+		CreateSession();
+		Update();
 
 		if ( Game.IsPlaying || Game.IsMainMenuVisible )
 		{
-			OnPlay();
-
-			Update();
-
 			// TODO: More than just controllers.. e.g. trackers
 			// Not sure how easy this is to do nor how many people actually use them right now
 			// since the biggest platform (by far) is Quest, which doesn't support trackers
-			var leftHandDevice = new TrackedDevice( Facepunch.XR.InputSource.LeftHand );
-			var rightHandDevice = new TrackedDevice( Facepunch.XR.InputSource.RightHand );
-
-			VRInput.Current ??= new VRInput( leftHandDevice, rightHandDevice );
+			VRInput.Current ??= new VRInput( new TrackedDevice( Facepunch.XR.InputSource.LeftHand ), new TrackedDevice( Facepunch.XR.InputSource.RightHand ) );
 			VRInput.Current.Update();
-		}
-		else
-		{
-			OnStop();
 		}
 	}
 
@@ -237,20 +235,8 @@ internal static partial class VRSystem
 			return;
 
 		State = States.Standby;
-		OnStop();
-	}
-
-	internal static void OnPlay()
-	{
-		Reset();
-		CreateSession();
-	}
-
-	internal static void OnStop()
-	{
 		DestroySession();
 		sessionFailed = false;
-		Reset();
 	}
 
 	internal static SessionState SessionState => Session?.State ?? SessionState.Unknown;
@@ -280,6 +266,7 @@ internal static partial class VRSystem
 		}
 
 		EyeRenderTargetSize = new Vector2( Session.EyeSize.x, Session.EyeSize.y );
+		Reset();
 		AttachActions();
 
 		Log.Trace( $"Eye render target dims: {EyeRenderTargetSize}" );
@@ -313,10 +300,7 @@ internal static partial class VRSystem
 		if ( Runtime is null )
 			return;
 
-		while ( Runtime.PollEvent( out var e ) )
-		{
-			HandleEvent( e );
-		}
+		PollEvents();
 
 		if ( Session is null )
 			return;
@@ -324,6 +308,14 @@ internal static partial class VRSystem
 		RefreshRate = Session.RefreshRate();
 		SyncActions();
 		LocateForFrame();
+	}
+
+	static void PollEvents()
+	{
+		while ( Runtime is not null && Runtime.PollEvent( out var e ) )
+		{
+			HandleEvent( e );
+		}
 	}
 
 	static unsafe void HandleEvent( in XrEventDataBuffer e )
@@ -374,6 +366,23 @@ internal static partial class VRSystem
 				case XrStructureType.EventDataInteractionProfileChanged:
 					OnInteractionProfileChanged();
 					break;
+
+				case XrStructureType.EventDataReferenceSpaceChangePending:
+					{
+						// The player recentred, or the play area changed: poses jump, so nothing carries over from before
+						var changed = (XrEventDataReferenceSpaceChangePending*)p;
+						Log.Trace( $"Tracking space {changed->referenceSpaceType} changes" );
+						OnTrackingSpaceChanged();
+						break;
+					}
+
+				case XrStructureType.EventDataDisplayRefreshRateChangedFB:
+					{
+						var changed = (XrEventDataDisplayRefreshRateChangedFB*)p;
+						RefreshRate = changed->toDisplayRefreshRate;
+						Log.Trace( $"Refresh rate changed to {RefreshRate}Hz" );
+						break;
+					}
 			}
 		}
 	}

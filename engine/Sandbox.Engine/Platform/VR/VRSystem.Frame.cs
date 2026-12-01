@@ -1,5 +1,4 @@
 using Sandbox.VR.OpenXR;
-using System.Threading;
 
 namespace Sandbox.VR;
 
@@ -13,45 +12,126 @@ internal static partial class VRSystem
 		public EyeView Right;
 	}
 
-	// The display time of the last frame the render thread waited for, and the runtime's frame period, for the main
-	// thread's guess at when the frame it's starting will show
-	static long lastDisplayTime;
-	static long displayPeriod;
-
 	/// <summary>The eyes the main thread located this frame: the head the game sees.</summary>
 	static FrameViews mainViews;
 
-	/// <summary>The eyes of the frame the render thread draws, taken from the main thread at the render sync.</summary>
-	static FrameViews renderViews;
+	enum FramePhase
+	{
+		/// <summary>No frame: nothing to begin or end.</summary>
+		None,
+
+		/// <summary><c>xrWaitFrame</c> returned it; it isn't begun yet.</summary>
+		Waited,
+
+		/// <summary>Begun at the render sync; the render thread ends it, with the eyes' layer or none.</summary>
+		Begun,
+
+		/// <summary>Ended: what a second stereo camera in the frame finds.</summary>
+		Ended,
+	}
 
 	/// <summary>
-	/// Locate the eyes for the frame the main thread starts, at the time it should show: the render thread draws it while
-	/// the main thread runs the next one, a frame period or two from the last frame waited for. The compositor gets the
-	/// poses the frame drew with, and reprojects to where the head really is when it shows.
+	/// One of the runtime's frames. OpenXR wants each frame waited, begun and ended once, in that order, and the next one
+	/// begun only after this one ended.
+	/// </summary>
+	struct XrFrame
+	{
+		public FramePhase Phase;
+		public XrFrameState State;
+		public FrameViews Views;
+	}
+
+	/// <summary>The frame the main thread waited for this engine frame (<see cref="WaitFrame"/>), until the render sync begins it.</summary>
+	static XrFrame waitedFrame;
+
+	/// <summary>The frame begun at the render sync, which the render thread ends.</summary>
+	static XrFrame renderFrame;
+
+	/// <summary>When the frame the main thread runs shows: what the eyes, the head, the hands and the actions are located for.</summary>
+	static long PoseTime;
+
+	static bool warnedTwoCameras;
+
+	/// <summary>
+	/// At the top of the engine's frame, before input: wait for the runtime's next frame. Its display time is exactly when
+	/// what this frame simulates shows, so poses are located for it; it also paces the engine to the headset. A frame
+	/// waited before and never drawn (no render sync ran: a minimised window) is begun and ended empty first, since the
+	/// next wait doesn't return until it's begun.
+	/// </summary>
+	internal static void WaitFrame()
+	{
+		if ( !IsActive || Session is not { IsRunning: true } || sessionLost ) return;
+
+		if ( waitedFrame.Phase == FramePhase.Waited )
+		{
+			// The render thread may still be ending the frame before it
+			BorealisVulkanRenderBackend.JoinRenderThread();
+			EndRenderFrameEmpty();
+			if ( BeginWaitedFrame() ) EndRenderFrameEmpty();
+		}
+
+		if ( !Session.WaitFrame( out var state ) ) return;
+
+		waitedFrame = new XrFrame { Phase = FramePhase.Waited, State = state };
+		PoseTime = state.predictedDisplayTime;
+	}
+
+	/// <summary>
+	/// Locate the eyes for the frame the main thread runs. When tracking is lost the last eyes are kept, so the headset
+	/// shows the scene as it was rather than nothing. The compositor gets the poses the frame drew with, and reprojects to
+	/// where the head really is when it shows.
 	/// </summary>
 	static void LocateForFrame()
 	{
-		var time = PoseTime;
-		if ( time == 0 ) return;
-
-		if ( !Session.LocateViews( time, out var left, out var right ) )
-		{
-			mainViews.Valid = false;
-			return;
-		}
+		if ( PoseTime == 0 ) return;
+		if ( !Session.LocateViews( PoseTime, out var left, out var right ) ) return;
 
 		mainViews = new FrameViews { Valid = true, Left = left, Right = right };
 		UpdateIPD();
 	}
 
+	/// <summary>The runtime recentred or changed the play area: last frame's eyes mean nothing in the new space.</summary>
+	static void OnTrackingSpaceChanged()
+	{
+		mainViews = default;
+	}
+
 	/// <summary>
-	/// At the render sync, on the main thread with the render thread joined: the frame about to be drawn takes the eyes the
-	/// game saw this frame.
+	/// At the render sync, on the main thread with the render thread joined: end the frame the last drawing left open (no
+	/// stereo camera drew it), then begin the one waited for this frame, with the eyes the game saw, for the render thread.
 	/// </summary>
 	internal static void SyncForRender()
 	{
-		renderViews = IsActive ? mainViews : default;
+		if ( Session is null ) return;
+
+		EndRenderFrameEmpty();
+		if ( waitedFrame.Phase == FramePhase.Waited ) BeginWaitedFrame();
 	}
+
+	/// <summary>Begin the waited frame as the render thread's. False when the runtime refused it: it's then dropped.</summary>
+	static bool BeginWaitedFrame()
+	{
+		var frame = waitedFrame;
+		waitedFrame = default;
+		frame.Views = mainViews;
+
+		bool begun;
+		lock ( SessionLock )
+		{
+			// Some runtimes submit to the graphics queue here
+			using ( GraphicsDevice.LockGraphicsQueue() )
+				begun = Session is not null && Session.BeginFrame();
+		}
+
+		frame.Phase = begun ? FramePhase.Begun : FramePhase.None;
+		renderFrame = frame;
+		return begun;
+	}
+
+	/// <summary>End the render thread's frame with no layer, if it's still open. Main thread, render thread joined.</summary>
+	static unsafe void EndRenderFrameEmpty() => EndRenderFrame( null );
+
+	static Borealis.Vulkan.Device GraphicsDevice => ((BorealisVulkanRenderBackend)RenderBackend.Default).Device;
 
 	internal static Transform GetHeadTransform()
 	{
@@ -65,73 +145,40 @@ internal static partial class VRSystem
 	}
 
 	/// <summary>
-	/// A frame of the session on the render thread, from <see cref="BeginFrame"/> to <see cref="EndFrame"/>, both on the
-	/// same thread: the session can't be destroyed in between.
+	/// On the render thread, for a stereo camera: the eyes of the frame begun for this drawing, if the runtime shows it and
+	/// no camera drew it yet. False otherwise, and the camera renders as usual; the frame then ends empty at the next sync.
 	/// </summary>
-	internal struct StereoFrame
+	internal static bool TakeStereoFrame( out FrameViews views )
 	{
-		public XrFrameState State;
-		public FrameViews Views;
-		public bool Begun;
+		views = renderFrame.Views;
 
-		/// <summary>Whether the frame wants its eyes drawn: false while the runtime doesn't show it (another app has focus).</summary>
-		public readonly bool ShouldRender => Begun && State.shouldRender != 0 && Views.Valid;
+		if ( renderFrame.Phase == FramePhase.Ended )
+		{
+			// One projection layer a frame: a second camera targeting the headset shows on the desktop only
+			if ( !warnedTwoCameras ) Log.Warning( "More than one camera targets the headset: only the first one is shown in it" );
+			warnedTwoCameras = true;
+			return false;
+		}
+
+		return renderFrame.Phase == FramePhase.Begun && renderFrame.State.shouldRender != 0 && views.Valid;
 	}
 
 	/// <summary>
-	/// On the render thread: wait for the runtime's next frame and begin it. False, with nothing to end, when there's no
-	/// running session; otherwise <see cref="EndFrame"/> must follow, even if nothing was drawn.
+	/// End the frame begun for this drawing, with <paramref name="views"/> as its projection layer, or none. On the render
+	/// thread after a stereo camera drew, or on the main thread with the render thread joined.
 	/// </summary>
-	internal static bool BeginFrame( out StereoFrame frame )
+	internal static unsafe void EndRenderFrame( XrCompositionLayerProjectionView* views )
 	{
-		frame = default;
-		if ( !IsActive || Session is null || sessionLost ) return false;
+		if ( renderFrame.Phase != FramePhase.Begun ) return;
+		renderFrame.Phase = FramePhase.Ended;
 
-		Monitor.Enter( SessionLock );
-		try
+		lock ( SessionLock )
 		{
-			if ( Session is null || !Session.IsRunning || !Session.WaitFrame( out frame.State ) )
-			{
-				Monitor.Exit( SessionLock );
-				return false;
-			}
-
-			Interlocked.Exchange( ref lastDisplayTime, frame.State.predictedDisplayTime );
-			Interlocked.Exchange( ref displayPeriod, frame.State.predictedDisplayPeriod );
-
-			frame.Begun = Session.BeginFrame();
-
-			// The first frames, before the main thread had a display time to locate for: the eyes are located now
-			frame.Views = renderViews;
-			if ( !frame.Views.Valid && Session.LocateViews( frame.State.predictedDisplayTime, out var left, out var right ) )
-				frame.Views = new FrameViews { Valid = true, Left = left, Right = right };
-
-			return true;
-		}
-		catch
-		{
-			Monitor.Exit( SessionLock );
-			throw;
-		}
-	}
-
-	/// <summary>Ends a frame <see cref="BeginFrame"/> began, with <paramref name="views"/> as its layer or none.</summary>
-	internal static unsafe void EndFrame( in StereoFrame frame, XrCompositionLayerProjectionView* views )
-	{
-		try
-		{
-			if ( !frame.Begun || Session is null ) return;
+			if ( Session is null ) return;
 
 			// The runtime submits to the graphics queue in xrEndFrame
-			var device = ((BorealisVulkanRenderBackend)RenderBackend.Default).Device;
-			using ( device.LockGraphicsQueue() )
-			{
-				Session.EndFrame( frame.State.predictedDisplayTime, frame.ShouldRender ? views : null );
-			}
-		}
-		finally
-		{
-			Monitor.Exit( SessionLock );
+			using ( GraphicsDevice.LockGraphicsQueue() )
+				Session.EndFrame( renderFrame.State.predictedDisplayTime, renderFrame.State.shouldRender != 0 ? views : null );
 		}
 	}
 
@@ -146,15 +193,15 @@ internal static partial class VRSystem
 	internal static Texture EyeTarget( VREye eye ) => eyeTargets?[eye == VREye.Right ? 1 : 0];
 
 	/// <summary>
-	/// On the render thread, in a frame <see cref="BeginFrame"/> began: make the swap chains and eye targets the first time.
-	/// False if they can't be made, and the frame ends with no layer.
+	/// On the render thread, in a frame begun for it: make the swap chains and eye targets the first time. False if they
+	/// can't be made, and the frame ends with no layer.
 	/// </summary>
 	internal static bool PrepareEyes()
 	{
 		if ( eyeTargets is not null ) return true;
 		if ( Session is null || eyesFailed ) return false;
 
-		var device = ((BorealisVulkanRenderBackend)RenderBackend.Default).Device;
+		var device = GraphicsDevice;
 		XrSwapchain leftChain = null, rightChain = null;
 		try
 		{
@@ -193,7 +240,7 @@ internal static partial class VRSystem
 	/// that, give the images back and fill the projection layer's <paramref name="views"/> with the poses the eyes drew
 	/// from. False when nothing could be submitted: the frame then ends with no layer.
 	/// </summary>
-	internal static unsafe bool SubmitEyes( in StereoFrame frame, XrCompositionLayerProjectionView* views )
+	internal static unsafe bool SubmitEyes( in FrameViews eyes, XrCompositionLayerProjectionView* views )
 	{
 		if ( swapchains is null || eyeTargets is null ) return false;
 
@@ -238,8 +285,8 @@ internal static partial class VRSystem
 			}
 		}
 
-		views[0] = new XrCompositionLayerProjectionView { type = XrStructureType.CompositionLayerProjectionView, pose = frame.Views.Left.Pose, fov = frame.Views.Left.Fov, subImage = swapchains[0].SubImage };
-		views[1] = new XrCompositionLayerProjectionView { type = XrStructureType.CompositionLayerProjectionView, pose = frame.Views.Right.Pose, fov = frame.Views.Right.Fov, subImage = swapchains[1].SubImage };
+		views[0] = new XrCompositionLayerProjectionView { type = XrStructureType.CompositionLayerProjectionView, pose = eyes.Left.Pose, fov = eyes.Left.Fov, subImage = swapchains[0].SubImage };
+		views[1] = new XrCompositionLayerProjectionView { type = XrStructureType.CompositionLayerProjectionView, pose = eyes.Right.Pose, fov = eyes.Right.Fov, subImage = swapchains[1].SubImage };
 		return true;
 	}
 
@@ -247,14 +294,15 @@ internal static partial class VRSystem
 	static void DestroyFrameResources()
 	{
 		mainViews = default;
-		renderViews = default;
+		waitedFrame = default;
+		renderFrame = default;
+		PoseTime = 0;
 		eyesFailed = false;
-		Interlocked.Exchange( ref lastDisplayTime, 0 );
 
 		if ( swapchains is not null )
 		{
 			// Nothing on the GPU may still read or write the images
-			((BorealisVulkanRenderBackend)RenderBackend.Default).Device.WaitIdle();
+			GraphicsDevice.WaitIdle();
 			foreach ( var swapchain in swapchains ) swapchain.Dispose();
 			swapchains = null;
 		}

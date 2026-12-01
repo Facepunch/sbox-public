@@ -25,27 +25,27 @@ internal sealed partial class SceneBridge
 	{
 		if ( camera.TargetEye == StereoTargetEye.None || !camera.WantsStereoSubmit || !VRSystem.IsActive ) return false;
 		if ( Gpu is null || !camera.World.IsValid() ) return false;
-		if ( !VRSystem.BeginFrame( out var frame ) ) return false;
+
+		// A frame the runtime doesn't show (not visible yet, another app in front) ends empty at the next sync; the camera
+		// draws as usual
+		if ( !VRSystem.TakeStereoFrame( out var eyes ) || !VRSystem.PrepareEyes() ) return false;
 
 		var views = stackalloc XrCompositionLayerProjectionView[2];
 		var submitted = false;
 		try
 		{
-			// A frame the runtime doesn't show (not visible yet, another app in front) still ends; the camera draws as usual
-			if ( !frame.ShouldRender || !VRSystem.PrepareEyes() ) return false;
-
 			var left = VRSystem.EyeTarget( VREye.Left );
 			var right = VRSystem.EyeTarget( VREye.Right );
-			RenderEye( camera, setup, frame.Views, VREye.Left, left );
-			RenderEye( camera, setup, frame.Views, VREye.Right, right );
+			RenderEye( camera, setup, eyes, VREye.Left, left );
+			RenderEye( camera, setup, eyes, VREye.Right, right );
 
-			submitted = VRSystem.SubmitEyes( frame, views );
+			submitted = VRSystem.SubmitEyes( eyes, views );
 
 			if ( BorealisVulkanWindow.Drawing is { } window ) Mirror( window, camera, size, left );
 		}
 		finally
 		{
-			VRSystem.EndFrame( frame, submitted ? views : null );
+			VRSystem.EndRenderFrame( submitted ? views : null );
 		}
 
 		return true;

@@ -239,16 +239,6 @@ internal static partial class VRSystem
 		}
 	}
 
-	/// <summary>The time the main thread locates poses for: the frame it starts, as its eyes were located.</summary>
-	static long PoseTime
-	{
-		get
-		{
-			var last = System.Threading.Interlocked.Read( ref lastDisplayTime );
-			return last == 0 ? 0 : last + System.Threading.Interlocked.Read( ref displayPeriod ) * 2;
-		}
-	}
-
 	internal static void TriggerHapticVibration( float duration, float frequency, float amplitude, InputSource source )
 	{
 		Actions?.Vibrate( HapticActionString, HandOf( source ), duration, frequency, amplitude );
