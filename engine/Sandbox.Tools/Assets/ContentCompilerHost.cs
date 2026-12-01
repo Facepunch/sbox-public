@@ -455,6 +455,15 @@ internal static class ContentCompilerHost
 		=> CurrentJob?.Special.Enqueue( Sandbox.ContentBuild.BuildReportParser.SpecialLine( new Sandbox.ContentBuild.SpecialDependency( compiler, data, name, fingerprint ), covers ) );
 
 	/// <summary>
+	/// Declares a child the build job this thread compiles for would make from <paramref name="bytes"/> (a material's
+	/// generated texture) rather than compiling it: the build compiles it once as a source of its own
+	/// (<see cref="Sandbox.ContentBuild.ChildSource"/>), before the job's compile, which reads the built one. Written beside the
+	/// job's report (<see cref="Sandbox.ContentBuild.BuildReportParser.SpecialPath"/>). Nothing outside a build job.
+	/// </summary>
+	internal static void DeclareChildSource( string path, byte[] bytes )
+		=> CurrentJob?.Special.Enqueue( Sandbox.ContentBuild.BuildReportParser.SourceLine( new Sandbox.ContentBuild.ChildSource( System.IO.Path.GetFullPath( path ), (uint)System.IO.Hashing.XxHash3.HashToUInt64( bytes ), bytes ) ) );
+
+	/// <summary>
 	/// The jobs running, by name (their staging).
 	/// </summary>
 	static readonly ConcurrentDictionary<string, BuildJob> jobs = new();

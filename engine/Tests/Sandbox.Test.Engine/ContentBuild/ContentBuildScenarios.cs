@@ -194,6 +194,9 @@ public abstract class ContentBuildScenarios
 
 		AssertSucceeded( run );
 		AssertWroteExactly( run, "materials/a.vmat_c" );
+
+		// Its generated texture is made from what it was before, so it isn't compiled again
+		CollectionAssert.AreEqual( new[] { "materials/a.vmat" }, run.Result.Jobs.ToArray(), $"Compiled more than the material: {run}" );
 	} );
 
 	[TestMethod]
@@ -226,7 +229,9 @@ public abstract class ContentBuildScenarios
 		var run = Build( fx );
 
 		AssertSucceeded( run );
-		AssertWrote( run, "materials/a.vmat_c", fx.Child( "materials/a_color.tga" ) );
+		// The texture is made again; the material compiles against it, its own bytes the same
+		AssertWrote( run, fx.Child( "materials/a_color.tga" ) );
+		CollectionAssert.Contains( run.Result.Jobs.ToArray(), "materials/a.vmat", $"Material not compiled again: {run}" );
 	} );
 
 	[TestMethod]
