@@ -12,7 +12,7 @@
 	<ItemGroup>
 		<!-- Managed-only package compiler. Referencing Sandbox.Compiling pulls in Sandbox.Generator (the source
 		     generator that bakes RPC / serialization identities) transitively, so this tool always compiles with
-		     the exact toolchain of the build it ships inside. Mirrors MenuBuild's setup. -->
+		     the exact toolchain of the build it ships inside. Mirrors ProjectBuild's setup. -->
 		<ProjectReference Include="..\..\Sandbox.Compiling\Sandbox.Compiling.csproj" />
 	</ItemGroup>
 

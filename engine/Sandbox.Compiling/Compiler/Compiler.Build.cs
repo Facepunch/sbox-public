@@ -2,6 +2,8 @@
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
 using System.Collections.Immutable;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Threading;
 
 namespace Sandbox;
@@ -9,6 +11,7 @@ namespace Sandbox;
 partial class Compiler
 {
 	CodeArchive _currentArchive;
+	internal Func<CodeArchive, IReadOnlyList<PortableExecutableReference>, byte[]> LoadCachedAssembly { get; set; }
 
 	/// <summary>
 	/// Task completed at the end of <see cref="BuildAsync"/>, for other compilers to await if
@@ -81,9 +84,7 @@ partial class Compiler
 
 		var output = new CompilerOutput( this );
 
-		Interlocked.Increment( ref compileCounter );
-
-		output.Version = Version.Parse( $"0.0.{compileCounter}.0" );
+		output.Version = new Version( 0, 0, Interlocked.Increment( ref compileCounter ), 0 );
 
 		try
 		{
@@ -94,6 +95,9 @@ partial class Compiler
 			// Build a list of references, waiting for other compilers to finish if needed
 
 			var refs = await BuildReferencesAsync( archive );
+
+			if ( LoadCachedAssembly is not null && Output is null && await Task.Run( () => TryUseCachedAssembly( output, refs ) ) )
+				return;
 
 			// Actually compile, again on a worker thread since it's expensive
 
@@ -111,6 +115,52 @@ partial class Compiler
 			_compileTcs.SetResult( output );
 
 			log.Trace( "Build Finished" );
+		}
+	}
+
+	bool TryUseCachedAssembly( CompilerOutput output, IReadOnlyList<PortableExecutableReference> references )
+	{
+		// The archive identifies package references by name. Their binaries can change independently.
+		if ( output.Archive.References.Any( x => x.StartsWith( "package.", StringComparison.OrdinalIgnoreCase ) ) ||
+			LoadCachedAssembly( output.Archive, references ) is not { } bytes )
+			return false;
+
+		try
+		{
+			using var stream = new System.IO.MemoryStream( bytes );
+			using var reader = new PEReader( stream );
+			if ( !reader.HasMetadata )
+				return false;
+
+			var metadata = reader.GetMetadataReader();
+			if ( !metadata.IsAssembly )
+				return false;
+
+			var assembly = metadata.GetAssemblyDefinition();
+			if ( !string.Equals( metadata.GetString( assembly.Name ), AssemblyName, StringComparison.Ordinal ) )
+				return false;
+
+			MetadataReference = output.MetadataReference = Microsoft.CodeAnalysis.MetadataReference.CreateFromImage( bytes );
+			output.Version = assembly.Version;
+
+			// The cache was stamped in a different process. Keep later hotload versions above it.
+			int currentVersion;
+			do
+			{
+				currentVersion = Volatile.Read( ref compileCounter );
+			}
+			while ( currentVersion < output.Version.Build &&
+				Interlocked.CompareExchange( ref compileCounter, output.Version.Build, currentVersion ) != currentVersion );
+
+			output.AssemblyData = bytes;
+			output.Successful = true;
+			_recentMetadataReferences.Add( output.Version, MetadataReference );
+			log.Trace( $"Using cached assembly for {Name}" );
+			return true;
+		}
+		catch ( BadImageFormatException )
+		{
+			return false;
 		}
 	}
 

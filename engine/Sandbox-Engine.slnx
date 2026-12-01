@@ -11,7 +11,7 @@
     <Project Path="Sandbox.Generator/Sandbox.Generator.csproj" />
     <Project Path="Tools/CodeGen/CodeGen.csproj" />
     <Project Path="Tools/ContentWorker/ContentWorker.csproj" />
-    <Project Path="Tools/MenuBuild/MenuBuild.csproj" />
+    <Project Path="Tools/ProjectBuild/ProjectBuild.csproj" />
     <Project Path="Tools/PackageBuild/PackageBuild.csproj" />
     <Project Path="Tools/ShaderCompiler/ShaderCompiler.csproj" />
   </Folder>

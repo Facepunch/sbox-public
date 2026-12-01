@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using System.IO;
 using System.Text.Json.Serialization;
 
@@ -32,10 +33,15 @@ public partial class Project
 	int CompilerHash => HashCode.Combine( Active, Current == this, Json.SerializeAsObject( Config.GetCompileSettings() ).ToJsonString(), Config.IsStandaloneOnly, Config.Org, Config.Ident, Config.Type, string.Join( ";", PackageReferences().Concat( EditorPackageReferences() ).Select( x => x.FullIdent ) ) );
 
 	/// <summary>
-	/// Set by tools that override compile settings (such as MenuBuild forcing Release mode)
+	/// Set by tools that override compile settings (such as ProjectBuild forcing Release mode)
 	/// so they neither load nor overwrite the editor's cached assemblies.
 	/// </summary>
 	internal static bool DisableAssemblyCache { get; set; }
+
+	/// <summary>
+	/// Set by tools that only build runtime code.
+	/// </summary>
+	internal static bool SkipEditorCompilation { get; set; }
 
 	/// <summary>
 	/// Whether to save/load compiled assemblies to disk.
@@ -86,7 +92,7 @@ public partial class Project
 		foreach ( var project in projects ) project.compileFingerprint = project.CacheFingerprint( engineCode );
 	}
 
-	static void WriteCacheFile( string path, Action<string> write )
+	internal static void WriteCacheFile( string path, Action<string> write )
 	{
 		var tmp = $"{path}.{Environment.ProcessId}.tmp";
 		write( tmp );
@@ -95,7 +101,7 @@ public partial class Project
 
 	private void UpdateCompiler()
 	{
-		// Menu can be precompiled, load that and don't bother making a compiler if so
+		// Use shipped assemblies when present.
 		if ( Active && LoadPrecompiled() )
 			return;
 
@@ -113,6 +119,8 @@ public partial class Project
 		if ( HasCodePath() )
 		{
 			var compilerSettings = Config.GetCompileSettings();
+			if ( IsRetailGameClient && Config.Type is ("game" or "menu" or "library" or "addon" or "mount") )
+				compilerSettings.ReleaseMode = Compiler.ReleaseMode.Release;
 
 			if ( Config.Type == "tool" )
 			{
@@ -157,6 +165,8 @@ public partial class Project
 			Log.Trace( $"Create Compiler `{compilerName}`" );
 
 			Compiler = CompileGroup.CreateCompiler( compilerName, codePath, compilerSettings );
+			if ( UseBundledGameCache )
+				Compiler.LoadCachedAssembly = LoadCachedGameAssembly;
 
 			Compiler.GeneratedCode.AppendLine( $"global using Microsoft.AspNetCore.Components;" );
 			Compiler.GeneratedCode.AppendLine( $"global using Microsoft.AspNetCore.Components.Rendering;" );
@@ -359,7 +369,7 @@ public partial class Project
 		EditorCompiler?.Dispose();
 		EditorCompiler = null;
 
-		if ( !Active )
+		if ( !Active || SkipEditorCompilation )
 			return;
 
 		// Current isn't assigned during startup yet. Only compile menu editor code when that project is open.
@@ -505,12 +515,12 @@ public partial class Project
 	}
 
 	/// <summary>
-	/// Loads precompiled assemblies that might exist (menu) as long as we're not in editor or headless or anything
+	/// Loads the project's shipped code in the game client.
 	/// </summary>
 	private bool LoadPrecompiled()
 	{
-		// Don't use precompiled in editor or any sort of headless
-		if ( Application.IsEditor || Application.IsUnitTest || Application.IsHeadless )
+		// The retail client validates bundled game caches against the local source.
+		if ( Application.IsEditor || Application.IsUnitTest || Application.IsHeadless || UseBundledGameCache )
 			return false;
 
 		var assemblyPath = Path.Combine( GetRootPath(), ".bin" );
@@ -520,7 +530,7 @@ public partial class Project
 		}
 
 		var assemblies = Directory.EnumerateFiles( assemblyPath, "*.dll" );
-		if ( assemblies.Count() == 0 )
+		if ( !assemblies.Any() )
 		{
 			return false;
 		}
@@ -532,5 +542,70 @@ public partial class Project
 		}
 
 		return true;
+	}
+
+	static bool IsRetailGameClient => Application.IsRetail && !Application.IsEditor && !Application.IsUnitTest &&
+		!Application.IsHeadless && !Application.IsStandalone;
+
+	bool UseBundledGameCache => IsRetailGameClient && IsBundledGame();
+
+	internal bool IsBundledGame()
+	{
+		if ( Config.Type != "game" || Config.Org != "facepunch" || Config.Ident is not ("sandbox" or "benchmark") )
+			return false;
+
+		var path = EngineFileSystem.Root.GetFullPath( $"addons/{Config.Ident}/{Config.Ident}.sbproj" );
+		var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+		return string.Equals( ConfigFilePath, NormalizeConfigFilePath( path ), comparison );
+	}
+
+	internal async Task<string> GetBuiltGameAssemblyCachePathAsync( string binPath, byte[] archive )
+	{
+		var references = await Compiler.BuildReferencesAsync( Compiler.Output.Archive );
+		return GetGameAssemblyCachePath( binPath, archive, references );
+	}
+
+	static string GetGameAssemblyCachePath( string binPath, byte[] archive, IReadOnlyList<PortableExecutableReference> references )
+	{
+		var toolchain = new[]
+		{
+			typeof( Project ).Module.ModuleVersionId,
+			typeof( Compiler ).Module.ModuleVersionId,
+			typeof( Sandbox.Generator.Processor ).Module.ModuleVersionId,
+			typeof( Sandbox.Razor.RazorProcessor ).Module.ModuleVersionId,
+			typeof( Microsoft.CodeAnalysis.Compilation ).Module.ModuleVersionId,
+			typeof( Microsoft.CodeAnalysis.CSharp.CSharpCompilation ).Module.ModuleVersionId
+		};
+		var modules = references.SelectMany( x => ((Microsoft.CodeAnalysis.AssemblyMetadata)x.GetMetadata()).GetModules() );
+		var versions = toolchain.Concat( modules.Select( x => x.GetModuleVersionId() ) ).Order();
+		var compilerKey = Sandbox.Utility.Crc64.FromString( string.Join( '|', versions ) );
+		var crc = Sandbox.Utility.Crc64.FromBytes( archive );
+		return Path.Combine( binPath, $"{compilerKey:x16}-{crc:x16}" );
+	}
+
+	byte[] LoadCachedGameAssembly( CodeArchive archive, IReadOnlyList<PortableExecutableReference> references )
+	{
+		var binPath = Path.Combine( GetRootPath(), ".bin" );
+		if ( !Directory.Exists( binPath ) )
+			return null;
+
+		var bytes = archive.Serialize();
+		var directory = GetGameAssemblyCachePath( binPath, bytes, references );
+		var assemblyPath = Path.Combine( directory, $"package.{archive.CompilerName}.dll" );
+		var archivePath = Path.ChangeExtension( assemblyPath, ".cll" );
+		if ( !File.Exists( assemblyPath ) || !File.Exists( archivePath ) )
+			return null;
+
+		try
+		{
+			return bytes.AsSpan().SequenceEqual( File.ReadAllBytes( archivePath ) )
+				? File.ReadAllBytes( assemblyPath )
+				: null;
+		}
+		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+		{
+			Log.Trace( $"Could not read the cached assembly for {Config.FullIdent}: {e.Message}" );
+			return null;
+		}
 	}
 }
