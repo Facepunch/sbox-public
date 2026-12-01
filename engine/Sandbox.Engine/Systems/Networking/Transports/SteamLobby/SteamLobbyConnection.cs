@@ -1,4 +1,5 @@
 using NativeEngine;
+using System.Threading;
 
 namespace Sandbox.Network;
 
@@ -10,7 +11,8 @@ internal unsafe class SteamLobbyConnection : Connection, IValid
 	private readonly SteamLobbySocket Lobby;
 	internal Sandbox.SteamApi.Result? LastSendError { get; set; }
 	internal SteamSessionStatus? SessionFailure { get; set; }
-	bool _disposed;
+	internal volatile bool ClosedWithLobby;
+	volatile bool _disposed;
 	public Friend Friend { get; private set; }
 	public bool IsValid => !_disposed;
 
@@ -29,15 +31,18 @@ internal unsafe class SteamLobbyConnection : Connection, IValid
 
 	private RealTimeUntil timeUntilFetchStats;
 	private ConnectionStats cachedStats;
+	private volatile bool statsWanted;
 
 	public override ConnectionStats Stats
 	{
 		get
 		{
+			statsWanted = true;
+
 			if ( !timeUntilFetchStats )
 				return cachedStats;
 
-			cachedStats = SteamNative.NetworkingMessages.GetConnectionStats( Friend.Id ).ForConnection( DisplayName );
+			lock ( sessionLock ) cachedStats = sessionStats.ForConnection( DisplayName );
 
 			timeUntilFetchStats = 0.5f;
 			return cachedStats;
@@ -55,18 +60,47 @@ internal unsafe class SteamLobbyConnection : Connection, IValid
 
 	internal override void InternalClose( int closeCode, string closeReason )
 	{
-		lock ( Networking.NetworkThreadLock )
-		{
-			if ( _disposed ) return;
-			_disposed = true;
-
-			SteamNative.NetworkingMessages.CloseChannelWithUser( Friend.Id, Lobby.NetworkChannel );
-		}
+		if ( _disposed ) return;
+		_disposed = true;
+		Lobby.CloseChannel( this );
 	}
 
 	internal void UpdateFromInfo( ConnectionInfo info )
 	{
 		Id = info.ConnectionId;
+	}
+
+	readonly Lock sessionLock = new();
+	SteamSessionStatus sessionStatus;
+	SteamConnectionStats sessionStats;
+	int sessionVersion;
+
+	internal SteamSessionStatus SessionStatus
+	{
+		get { lock ( sessionLock ) return sessionStatus; }
+	}
+
+	internal void PollSession( bool readStatus )
+	{
+		if ( _disposed ) return;
+
+		if ( statsWanted )
+		{
+			statsWanted = false;
+			var stats = SteamNative.NetworkingMessages.GetConnectionStats( Friend.Id );
+			lock ( sessionLock ) sessionStats = stats;
+		}
+
+		if ( !readStatus ) return;
+
+		int version;
+		lock ( sessionLock ) version = sessionVersion;
+
+		var status = SteamSessionStatus.Read( Friend.Id );
+		lock ( sessionLock )
+		{
+			if ( version == sessionVersion ) sessionStatus = status;
+		}
 	}
 
 	/// <summary>
@@ -75,6 +109,11 @@ internal unsafe class SteamLobbyConnection : Connection, IValid
 	internal void OnSessionFailed( SteamSessionStatus failure )
 	{
 		SessionFailure = failure;
+		lock ( sessionLock )
+		{
+			sessionStatus = failure;
+			sessionVersion++;
+		}
 		CloseDirectRoute();
 	}
 
@@ -90,7 +129,7 @@ internal unsafe class SteamLobbyConnection : Connection, IValid
 		if ( _disposed || parent.IsHost )
 			return;
 
-		var state = SteamSessionStatus.Read( Friend.Id ).State;
+		var state = SessionStatus.State;
 
 		if ( state == Sandbox.SteamApi.ConnectionState.Connected )
 		{

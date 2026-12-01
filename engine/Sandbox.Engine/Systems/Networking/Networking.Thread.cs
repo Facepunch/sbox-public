@@ -5,23 +5,27 @@ namespace Sandbox;
 public static partial class Networking
 {
 	private static bool _isClosing;
+	private static Thread _thread;
 
 	internal static void StartThread()
 	{
 		_isClosing = false;
 
-		var thread = new Thread( RunThread )
+		_thread = new Thread( RunThread )
 		{
 			Name = "Networking (managed)",
-			Priority = ThreadPriority.AboveNormal
+			Priority = ThreadPriority.AboveNormal,
+			IsBackground = true
 		};
 
-		thread.Start();
+		_thread.Start();
 	}
 
 	internal static void StopThread()
 	{
 		_isClosing = true;
+		_thread?.Join( 500 );
+		_thread = null;
 	}
 
 	internal static Lock NetworkThreadLock = new Lock();
@@ -42,8 +46,12 @@ public static partial class Networking
 					}
 				}
 
+				Network.SteamLobbySocket.ProcessLobbyMessagesInThread();
+
 				Thread.Sleep( 1 );
 			}
+
+			Network.SteamLobbySocket.ProcessLobbyMessagesInThread();
 		}
 		catch ( System.Exception e )
 		{

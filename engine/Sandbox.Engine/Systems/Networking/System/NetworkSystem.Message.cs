@@ -105,7 +105,8 @@ internal partial class NetworkSystem
 	{
 		foreach ( var socket in Sockets )
 		{
-			socket?.ProcessMessagesInThread();
+			if ( socket is not SteamLobbySocket )
+				socket?.ProcessMessagesInThread();
 		}
 
 		if ( Connection is null )
