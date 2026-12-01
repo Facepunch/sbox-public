@@ -54,8 +54,15 @@ public record TrackedObject
 	{
 		_trackedDevice.Update();
 
-		// Calculate velocities
-		if ( _previousTransform.IsValid )
+		// The runtime's velocities, turned from the play space into the world as the anchor turns the poses
+		if ( _trackedDevice.HasVelocity )
+		{
+			var anchor = Input.VR.Anchor;
+			Velocity = anchor.Rotation * _trackedDevice.Velocity * anchor.UniformScale;
+			AngularVelocity = VRSystem.ToAnglesPerSecond( anchor.Rotation * _trackedDevice.AngularVelocityAxis );
+		}
+		// Otherwise the difference since the last frame, when there was time between them
+		else if ( _previousTransform.IsValid && Time.Delta > 0 )
 		{
 			var delta = Transform.Position - _previousTransform.Position;
 			Velocity = delta / Time.Delta;

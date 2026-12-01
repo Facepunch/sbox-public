@@ -268,7 +268,7 @@ internal static partial class VRSystem
 		return new InputFloatActionState { isActive = state.isActive != 0, value = state.currentState, changedThisFrame = state.changedSinceLastSync != 0 };
 	}
 
-	public static InputPoseActionState GetPoseActionState( PoseAction action, InputSource inputSource )
+	public static unsafe InputPoseActionState GetPoseActionState( PoseAction action, InputSource inputSource )
 	{
 		if ( Actions is null || !Actions.GetPose( PoseActionStrings[(int)action], HandOf( inputSource ), PoseTime, out var pose ) )
 			return default;
@@ -277,15 +277,68 @@ internal static partial class VRSystem
 	}
 
 	/// <summary>
+	/// A pose action's pose and how fast it moves, in the play space: inches a second, and the rotation's axis scaled by
+	/// its rate in degrees a second. The velocities are zero where the runtime doesn't give them;
+	/// <paramref name="hasVelocity"/> is true when it gives both.
+	/// </summary>
+	internal static unsafe InputPoseActionState GetPoseActionState( PoseAction action, InputSource inputSource, out Vector3 velocity, out Vector3 angularVelocity, out bool hasVelocity )
+	{
+		velocity = angularVelocity = Vector3.Zero;
+		hasVelocity = false;
+
+		var motion = new XrSpaceVelocity();
+		if ( Actions is null || !Actions.GetPose( PoseActionStrings[(int)action], HandOf( inputSource ), PoseTime, out var pose, &motion ) )
+			return default;
+
+		if ( (motion.velocityFlags & XrConst.SpaceVelocityLinearValid) != 0 ) velocity = ToEngineVector( motion.linearVelocity ) * 1f.MeterToInch();
+		if ( (motion.velocityFlags & XrConst.SpaceVelocityAngularValid) != 0 ) angularVelocity = ToEngineVector( motion.angularVelocity ) * (180f / MathF.PI);
+
+		const ulong bothValid = XrConst.SpaceVelocityLinearValid | XrConst.SpaceVelocityAngularValid;
+		hasVelocity = (motion.velocityFlags & bothValid) == bothValid;
+
+		return new InputPoseActionState { isActive = true, pose = ToTrackedPose( pose ) };
+	}
+
+	/// <summary>
+	/// A vector from OpenXR's axes (y up, -z forward, x right) to the engine's (z up, x forward, y left), as
+	/// <see cref="TrackedDevicePose.GetTransform"/> turns positions. It's a rotation, so angular velocities turn the same way.
+	/// </summary>
+	internal static Vector3 ToEngineVector( in XrVector3f v ) => new( -v.z, -v.x, v.y );
+
+	/// <summary>An angular velocity, as an axis scaled by degrees a second, in the <see cref="Angles"/> per second games read.</summary>
+	internal static Angles ToAnglesPerSecond( Vector3 angularVelocity )
+	{
+		var rate = angularVelocity.Length;
+		if ( rate < 1e-4f ) return Angles.Zero;
+
+		// The rotation over a short step, as the finite difference fpxr's games got measured it
+		const float step = 0.001f;
+		return Rotation.FromAxis( angularVelocity / rate, rate * step ).Angles() / step;
+	}
+
+	/// <summary>
 	/// A hand's 26 joints in the play space: tracked freely (<see cref="MotionRange.Hand"/>), or wrapped around the controller
 	/// it holds (<see cref="MotionRange.Controller"/>). Fully tracked when no controller is held, as with hand tracking.
 	/// </summary>
+	// Each hand's joints for each motion range, located once a frame: finger curls read them five times over
+	static readonly (long Time, InputPoseHandState State)[] handCache = new (long, InputPoseHandState)[4];
+
 	internal static InputPoseHandState GetHandPoseState( InputSource source, MotionRange motionRange )
 	{
 		var hand = HandOf( source );
 		if ( Actions is null || hand < 0 )
 			return default;
 
+		ref var cached = ref handCache[hand * 2 + (motionRange == MotionRange.Controller ? 1 : 0)];
+		if ( cached.Time == PoseTime && PoseTime != 0 )
+			return cached.State;
+
+		cached = (PoseTime, LocateHandPose( hand, motionRange ));
+		return cached.State;
+	}
+
+	static InputPoseHandState LocateHandPose( int hand, MotionRange motionRange )
+	{
 		Span<XrHandJointLocationEXT> joints = stackalloc XrHandJointLocationEXT[XrConst.HandJointCount];
 		var range = motionRange == MotionRange.Controller ? XrHandJointsMotionRangeEXT.ConformingToController : XrHandJointsMotionRangeEXT.Unobstructed;
 		if ( !Actions.LocateHand( hand, range, PoseTime, joints ) )

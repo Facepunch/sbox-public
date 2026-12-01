@@ -252,6 +252,16 @@ internal unsafe struct XrSpaceLocation
 }
 
 [StructLayout( LayoutKind.Sequential )]
+internal unsafe struct XrSpaceVelocity
+{
+	public XrStructureType type;
+	public void* next;
+	public ulong velocityFlags;
+	public XrVector3f linearVelocity;
+	public XrVector3f angularVelocity;
+}
+
+[StructLayout( LayoutKind.Sequential )]
 internal unsafe struct XrSwapchainCreateInfo
 {
 	public XrStructureType type;

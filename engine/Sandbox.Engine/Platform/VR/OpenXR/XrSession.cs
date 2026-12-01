@@ -12,8 +12,8 @@ internal sealed unsafe class XrSession : IDisposable
 	public ulong Handle { get; private set; }
 
 	/// <summary>
-	/// The space poses are in: the play area's (<c>STAGE</c>, origin on the floor), or the headset's starting point where the
-	/// runtime has no play area (<c>LOCAL</c>).
+	/// The space poses are in: the play area's (<c>STAGE</c>, origin on the floor), else the floor under the headset's
+	/// starting point (<c>LOCAL_FLOOR</c>), else that starting point itself (<c>LOCAL</c>), with the floor wherever the head was.
 	/// </summary>
 	public ulong Space { get; private set; }
 	public XrReferenceSpaceType SpaceType { get; private set; }
@@ -82,6 +82,7 @@ internal sealed unsafe class XrSession : IDisposable
 		for ( var i = 0; i < count; i++ )
 		{
 			if ( types[i] == XrReferenceSpaceType.Stage ) type = XrReferenceSpaceType.Stage;
+			else if ( types[i] == XrReferenceSpaceType.LocalFloor && runtime.SupportsLocalFloor && type != XrReferenceSpaceType.Stage ) type = XrReferenceSpaceType.LocalFloor;
 		}
 
 		return (CreateReferenceSpace( type ), type);
@@ -197,13 +198,17 @@ internal sealed unsafe class XrSession : IDisposable
 		return true;
 	}
 
-	/// <summary>Where <paramref name="space"/> is in <see cref="Space"/> at <paramref name="time"/>, if it's tracked.</summary>
-	public bool Locate( ulong space, long time, out XrPosef pose )
+	/// <summary>
+	/// Where <paramref name="space"/> is in <see cref="Space"/> at <paramref name="time"/>, if it's tracked, and how fast it
+	/// moves into <paramref name="velocity"/> when given.
+	/// </summary>
+	public bool Locate( ulong space, long time, out XrPosef pose, XrSpaceVelocity* velocity = null )
 	{
 		pose = XrPosef.Identity;
 		if ( space == 0 || time == 0 ) return false;
 
-		var location = new XrSpaceLocation { type = XrStructureType.SpaceLocation };
+		if ( velocity is not null ) *velocity = new XrSpaceVelocity { type = XrStructureType.SpaceVelocity };
+		var location = new XrSpaceLocation { type = XrStructureType.SpaceLocation, next = velocity };
 		if ( !Api.xrLocateSpace( space, Space, time, &location ).Succeeded() ) return false;
 
 		const ulong valid = XrConst.SpaceLocationOrientationValid | XrConst.SpaceLocationPositionValid;

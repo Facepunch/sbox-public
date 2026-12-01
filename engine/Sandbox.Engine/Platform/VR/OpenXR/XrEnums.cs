@@ -140,6 +140,7 @@ internal enum XrReferenceSpaceType
 	View = 1,
 	Local = 2,
 	Stage = 3,
+	LocalFloor = 1000426000,
 }
 
 internal enum XrActionType
@@ -199,6 +200,8 @@ internal static class XrConst
 
 	public const ulong SpaceLocationOrientationValid = 0x1;
 	public const ulong SpaceLocationPositionValid = 0x2;
+	public const ulong SpaceVelocityLinearValid = 0x1;
+	public const ulong SpaceVelocityAngularValid = 0x2;
 	public const ulong ViewStateOrientationValid = 0x1;
 	public const ulong ViewStatePositionValid = 0x2;
 

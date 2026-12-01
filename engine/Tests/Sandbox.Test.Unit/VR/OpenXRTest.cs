@@ -191,4 +191,28 @@ public class OpenXRTest
 		Assert.AreEqual( 0f, eye.M31, 1e-6f );
 		Assert.AreEqual( 0f, eye.M32, 1e-6f );
 	}
+
+	[TestMethod]
+	public void VelocitiesTurnLikePositions()
+	{
+		// Forward in OpenXR is -z; the engine's is +x. Up is y there, z here
+		var forward = VRSystem.ToEngineVector( new XrVector3f { z = -1 } );
+		var up = VRSystem.ToEngineVector( new XrVector3f { y = 1 } );
+		var right = VRSystem.ToEngineVector( new XrVector3f { x = 1 } );
+
+		Assert.AreEqual( new Vector3( 1, 0, 0 ), forward );
+		Assert.AreEqual( new Vector3( 0, 0, 1 ), up );
+		Assert.AreEqual( new Vector3( 0, -1, 0 ), right );
+
+		// A position moved by a velocity lands where GetTransform puts the moved pose
+		var pose = new Facepunch.XR.TrackedDevicePose { posx = 0.1f, posy = 1.5f, posz = -0.3f, rotw = 1 };
+		var moved = pose with { posx = 0.1f + 0.2f, posz = -0.3f - 0.4f };
+		var delta = moved.GetTransform().Position - pose.GetTransform().Position;
+		var velocity = VRSystem.ToEngineVector( new XrVector3f { x = 0.2f, z = -0.4f } ) * 1f.MeterToInch();
+		Assert.AreEqual( 0f, delta.Distance( velocity ), 1e-3f );
+
+		// A turn about the up axis reads as yaw, and nothing reads as a turn when still
+		Assert.AreEqual( 90f, VRSystem.ToAnglesPerSecond( new Vector3( 0, 0, 90 ) ).yaw, 0.1f );
+		Assert.AreEqual( Angles.Zero, VRSystem.ToAnglesPerSecond( Vector3.Zero ) );
+	}
 }

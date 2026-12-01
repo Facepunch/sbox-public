@@ -204,8 +204,8 @@ internal sealed unsafe class XrActions : IDisposable
 		return state;
 	}
 
-	/// <summary>A pose action's pose at <paramref name="time"/>, if it's bound and tracked.</summary>
-	public bool GetPose( string name, int hand, long time, out XrPosef pose )
+	/// <summary>A pose action's pose at <paramref name="time"/>, if it's bound and tracked, and its velocity when asked.</summary>
+	public bool GetPose( string name, int hand, long time, out XrPosef pose, XrSpaceVelocity* velocity = null )
 	{
 		pose = XrPosef.Identity;
 		if ( !Get( name, XrActionType.PoseInput, hand, out var info ) ) return false;
@@ -213,7 +213,7 @@ internal sealed unsafe class XrActions : IDisposable
 		var state = new XrActionStatePose { type = XrStructureType.ActionStatePose };
 		if ( !Api.xrGetActionStatePose( session.Handle, &info, &state ).Succeeded() || state.isActive == 0 ) return false;
 
-		return poseSpaces.TryGetValue( name, out var spaces ) && session.Locate( spaces[hand], time, out pose );
+		return poseSpaces.TryGetValue( name, out var spaces ) && session.Locate( spaces[hand], time, out pose, velocity );
 	}
 
 	/// <summary>Vibrate a hand's controller; a zero duration stops it, as fpxr's did.</summary>

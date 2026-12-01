@@ -13,6 +13,7 @@ internal sealed unsafe class XrRuntime : IDisposable
 	const string HandTracking = "XR_EXT_hand_tracking";
 	const string HandJointsMotionRange = "XR_EXT_hand_joints_motion_range";
 	const string DisplayRefreshRate = "XR_FB_display_refresh_rate";
+	const string LocalFloor = "XR_EXT_local_floor";
 
 	public XrInstanceApi Api { get; }
 	public ulong Instance => Api.Instance;
@@ -22,6 +23,7 @@ internal sealed unsafe class XrRuntime : IDisposable
 	public bool SupportsHandTracking { get; }
 	public bool SupportsMotionRange => enabled.Contains( HandJointsMotionRange );
 	public bool SupportsRefreshRate => enabled.Contains( DisplayRefreshRate );
+	public bool SupportsLocalFloor => enabled.Contains( LocalFloor );
 
 	/// <summary>The Vulkan versions the runtime was tested with (<c>XrGraphicsRequirementsVulkanKHR</c>).</summary>
 	public (ulong Min, ulong Max) VulkanVersions { get; }
@@ -85,7 +87,7 @@ internal sealed unsafe class XrRuntime : IDisposable
 		}
 
 		var enabled = new HashSet<string> { VulkanEnable };
-		foreach ( var optional in new[] { HandTracking, HandJointsMotionRange, DisplayRefreshRate } )
+		foreach ( var optional in new[] { HandTracking, HandJointsMotionRange, DisplayRefreshRate, LocalFloor } )
 		{
 			if ( available.Contains( optional ) ) enabled.Add( optional );
 		}
