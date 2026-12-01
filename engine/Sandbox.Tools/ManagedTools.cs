@@ -32,7 +32,6 @@ internal static class ManagedTools
 		//
 		{
 			Sandbox.SteamApi.SteamClient.Init();
-			AccountLoginTask = AccountInformation.Update();
 		}
 
 		InitFilesystem();
@@ -89,7 +88,10 @@ internal static class ManagedTools
 		Log.Info( "Compiling Tools" );
 		RunFrame();
 
-		while ( AccountLoginTask is not null && !AccountLoginTask.IsCompleted )
+		// start log in now we start firing Steam callbacks
+		AccountLoginTask = AccountInformation.Update();
+
+		while ( !AccountLoginTask.IsCompleted )
 		{
 			// The normal engine frame hasn't started pumping the login ticket callback yet.
 			SteamNative.Runtime.RunCallbacks();

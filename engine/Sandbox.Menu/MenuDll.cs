@@ -47,7 +47,6 @@ internal sealed partial class MenuDll : IMenuDll
 		if ( !Application.IsEditor )
 		{
 			SteamClient.Init();
-			AccountUpdateTask = AccountInformation.Update();
 		}
 
 		//
@@ -135,6 +134,10 @@ internal sealed partial class MenuDll : IMenuDll
 		Game.Cookies = new CookieContainer( "menu" );
 		steamCallbacksReady = true;
 
+		// start log in now we start firing Steam callbacks
+		if ( !Application.IsEditor )
+			AccountUpdateTask = AccountInformation.Update();
+
 		// start listening to backend messages
 		Sandbox.Services.Messaging.OnMessage += OnMessageFromBackend;
 
@@ -160,7 +163,7 @@ internal sealed partial class MenuDll : IMenuDll
 				await LoadResourcesAsync();
 		}
 
-		// The account request has been in flight since Bootstrap, so loading resources hides most of its latency.
+		// The account request has been in flight since the start of Initialize, so loading resources hides most of its latency.
 		if ( AccountUpdateTask is not null )
 		{
 			using var tx = Sandbox.Engine.Bootstrap.StartupTiming?.ScopeTimer( "Menu - Account Update Task" );
