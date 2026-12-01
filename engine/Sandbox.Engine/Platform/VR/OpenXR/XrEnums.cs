@@ -117,6 +117,7 @@ internal enum XrStructureType
 	HandJointsLocateInfoEXT = 1000051002,
 	HandJointLocationsEXT = 1000051003,
 	HandJointsMotionRangeInfoEXT = 1000080000,
+	CompositionLayerDepthInfoKHR = 1000010000,
 	EventDataDisplayRefreshRateChangedFB = 1000101000,
 }
 
@@ -206,6 +207,7 @@ internal static class XrConst
 	public const ulong ViewStatePositionValid = 0x2;
 
 	public const ulong SwapchainUsageColorAttachment = 0x1;
+	public const ulong SwapchainUsageDepthStencilAttachment = 0x2;
 	public const ulong SwapchainUsageTransferDst = 0x10;
 	public const ulong SwapchainUsageSampled = 0x20;
 

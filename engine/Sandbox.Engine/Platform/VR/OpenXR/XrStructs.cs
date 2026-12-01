@@ -387,6 +387,19 @@ internal unsafe struct XrCompositionLayerProjectionView
 	public XrSwapchainSubImage subImage;
 }
 
+/// <summary>An eye's depth, chained to its projection view (<c>XR_KHR_composition_layer_depth</c>).</summary>
+[StructLayout( LayoutKind.Sequential )]
+internal unsafe struct XrCompositionLayerDepthInfoKHR
+{
+	public XrStructureType type;
+	public void* next;
+	public XrSwapchainSubImage subImage;
+	public float minDepth;
+	public float maxDepth;
+	public float nearZ;
+	public float farZ;
+}
+
 [StructLayout( LayoutKind.Sequential )]
 internal unsafe struct XrCompositionLayerProjection
 {

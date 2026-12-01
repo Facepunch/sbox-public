@@ -241,4 +241,48 @@ public class OpenXRTest
 		Assert.AreEqual( 0.82f, both.angleUp );
 		Assert.AreEqual( -0.85f, both.angleDown );
 	}
+
+	[TestMethod]
+	public void EyeDepthReadsAsReverseZInMetres()
+	{
+		// 4 and 4000 inches, at twice the world scale: half as far in the room
+		var info = VRSystem.DepthInfo( default, 4, 4000, 2 );
+
+		Assert.AreEqual( XrStructureType.CompositionLayerDepthInfoKHR, info.type );
+		Assert.AreEqual( VRSystem.SceneMinDepth, info.minDepth );
+		Assert.AreEqual( 1.0f, info.maxDepth );
+		Assert.AreEqual( 2000f.InchToMeter(), info.nearZ, 1e-4f, "the far plane is at the low end of the range" );
+		Assert.AreEqual( 2f.InchToMeter(), info.farZ, 1e-6f, "the near plane is at depth 1" );
+
+		// Read as OpenXR reads depth, a Borealis reverse-Z value lands back at its distance
+		const float near = 4, far = 4000, distance = 120;
+		var reversed = near * (far - distance) / (distance * (far - near));
+		var stored = VRSystem.SceneMinDepth + reversed * (1 - VRSystem.SceneMinDepth);
+		var t = (stored - info.minDepth) / (info.maxDepth - info.minDepth);
+		var read = info.nearZ * info.farZ / (info.farZ + t * (info.nearZ - info.farZ));
+		Assert.AreEqual( (distance / 2).InchToMeter(), read, 1e-3f );
+	}
+
+	[TestMethod]
+	public void EyeUpscalingIsItsOwn()
+	{
+		var (upscaling, scale) = (VRSystem.Upscaling, VRSystem.UpscalingScale);
+		try
+		{
+			VRSystem.Upscaling = 0;
+			Assert.IsNull( VRSystem.EyeUpscaling );
+
+			VRSystem.Upscaling = 2;
+			VRSystem.UpscalingScale = 0.1f;
+			Assert.AreEqual( (BorealisVulkanUpscaler.Mode.Fsr1, 0.33f, 0.25f), VRSystem.EyeUpscaling );
+
+			VRSystem.Upscaling = 9;
+			VRSystem.UpscalingScale = 0.5f;
+			Assert.AreEqual( (BorealisVulkanUpscaler.Mode.Dlss, 0.5f, 0.0f), VRSystem.EyeUpscaling );
+		}
+		finally
+		{
+			(VRSystem.Upscaling, VRSystem.UpscalingScale) = (upscaling, scale);
+		}
+	}
 }

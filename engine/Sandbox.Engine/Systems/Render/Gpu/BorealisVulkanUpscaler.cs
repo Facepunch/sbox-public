@@ -129,13 +129,14 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 
 	/// <summary>
 	/// Selects render size and jitter before scene rendering. Without temporal history, FSR3 and DLSS fall back to FSR1
-	/// below native resolution and turn off at native resolution.
+	/// below native resolution and turn off at native resolution. <paramref name="asked"/> replaces the player's settings
+	/// for a view with its own (a headset's eyes).
 	/// </summary>
-	public bool Begin( Vector2Int display, bool allowed, bool debugReactiveMask = false, bool temporalAllowed = true )
+	public bool Begin( Vector2Int display, bool allowed, bool debugReactiveMask = false, bool temporalAllowed = true, (Mode Mode, float Scale, float Sharpness)? asked = null )
 	{
 		this.debugReactiveMask = debugReactiveMask;
-		var (mode, scale) = allowed ? Settings() : (Mode.Off, 1.0f);
-		sharpness = allowed ? settingsSharpness : 0;
+		var (mode, scale) = !allowed ? (Mode.Off, 1.0f) : asked is { } own ? (own.Mode, own.Scale) : Settings();
+		sharpness = !allowed ? 0 : asked?.Sharpness ?? settingsSharpness;
 		if ( !temporalAllowed && mode is Mode.Fsr3 or Mode.Dlss )
 		{
 			mode = scale < 1.0f ? Mode.Fsr1 : Mode.Off;

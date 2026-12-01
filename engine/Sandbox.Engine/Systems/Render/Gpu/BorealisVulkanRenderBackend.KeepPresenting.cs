@@ -59,6 +59,11 @@ internal sealed partial class BorealisVulkanRenderBackend
 			var waited = System.Diagnostics.Stopwatch.GetElapsedTime( keepStarted );
 			if ( waited < KeepPresentingAfter ) return KeepPresentingAfter - waited;
 
+			// A headset's frames go on at its own rate, paced by the runtime; the window still presents about every KeepPresentingEvery
+			var headset = Sandbox.VR.VRSystem.KeepFramesIdle();
+			if ( headset && System.Diagnostics.Stopwatch.GetElapsedTime( keepPresentedAt ) < KeepPresentingEvery ) return TimeSpan.Zero;
+			keepPresentedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+
 			var doing = BorealisVulkanFrameThread.Doing;
 			BorealisVulkanFrameThread.Doing = "presenting the last frame again";
 			try
@@ -83,9 +88,11 @@ internal sealed partial class BorealisVulkanRenderBackend
 				BorealisVulkanFrameThread.Doing = doing;
 			}
 
-			return KeepPresentingEvery;
+			return headset ? TimeSpan.Zero : KeepPresentingEvery;
 		}
 	}
+
+	long keepPresentedAt;
 
 	bool warnedPresentAgain;
 }

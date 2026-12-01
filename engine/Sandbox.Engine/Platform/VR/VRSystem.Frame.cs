@@ -52,6 +52,15 @@ internal static partial class VRSystem
 
 	static bool warnedTwoCameras;
 
+	// The frame thread runs empty frames while the main thread is stuck (KeepFramesIdle). The main thread holds waitLock
+	// over what it does with frames and the session's state, the render thread holds renderLock while a stereo camera
+	// draws; the frame thread only ever tries them, so neither waits on it for more than a display period
+	static readonly object waitLock = new();
+	static readonly object renderLock = new();
+
+	/// <summary>Held by the render thread while a stereo camera draws into the frame begun for it.</summary>
+	internal static object RenderFrameLock => renderLock;
+
 	/// <summary>
 	/// At the top of the engine's frame, before input: wait for the runtime's next frame. Its display time is exactly when
 	/// what this frame simulates shows, so poses are located for it; it also paces the engine to the headset. A frame
@@ -62,18 +71,67 @@ internal static partial class VRSystem
 	{
 		if ( !IsActive || Session is not { IsRunning: true } || sessionLost ) return;
 
-		if ( waitedFrame.Phase == FramePhase.Waited )
+		lock ( waitLock )
 		{
-			// The render thread may still be ending the frame before it
-			BorealisVulkanRenderBackend.JoinRenderThread();
-			EndRenderFrameEmpty();
-			if ( BeginWaitedFrame() ) EndRenderFrameEmpty();
+			if ( waitedFrame.Phase == FramePhase.Waited )
+			{
+				// The render thread may still be ending the frame before it
+				BorealisVulkanRenderBackend.JoinRenderThread();
+				lock ( renderLock )
+				{
+					EndRenderFrameEmpty();
+					if ( BeginWaitedFrame() ) EndRenderFrameEmpty();
+				}
+			}
+
+			if ( Session is not { IsRunning: true } || !Session.WaitFrame( out var state ) ) return;
+
+			waitedFrame = new XrFrame { Phase = FramePhase.Waited, State = state };
+			PoseTime = state.predictedDisplayTime;
 		}
+	}
 
-		if ( !Session.WaitFrame( out var state ) ) return;
+	/// <summary>
+	/// On the frame thread, while the main thread is stuck past a frame it handed over (a load) and the window presents its
+	/// last output again: end the frame left open, begin and end the one the main thread waited for, and run one more frame,
+	/// all empty, so the headset keeps its own view going rather than freezing or showing the runtime's. The main thread
+	/// then finds no frame at its next sync and draws that frame to the desktop only. True when a frame was waited here:
+	/// the runtime paced this call, and it can come again at once.
+	/// </summary>
+	internal static bool KeepFramesIdle()
+	{
+		if ( !IsPaced || sessionLost ) return false;
+		if ( !System.Threading.Monitor.TryEnter( waitLock ) ) return false;
+		try
+		{
+			if ( !System.Threading.Monitor.TryEnter( renderLock ) ) return false;
+			try
+			{
+				if ( Session is not { IsRunning: true } ) return false;
 
-		waitedFrame = new XrFrame { Phase = FramePhase.Waited, State = state };
-		PoseTime = state.predictedDisplayTime;
+				EndRenderFrameEmpty();
+				if ( waitedFrame.Phase == FramePhase.Waited && BeginWaitedFrame() ) EndRenderFrameEmpty();
+
+				var waited = Session.WaitFrame( out var state );
+				if ( waited )
+				{
+					waitedFrame = new XrFrame { Phase = FramePhase.Waited, State = state };
+					if ( BeginWaitedFrame() ) EndRenderFrameEmpty();
+				}
+
+				// Ended here, not by a camera: a stereo camera drawing next mustn't take it for a second camera's frame
+				renderFrame = default;
+				return waited;
+			}
+			finally
+			{
+				System.Threading.Monitor.Exit( renderLock );
+			}
+		}
+		finally
+		{
+			System.Threading.Monitor.Exit( waitLock );
+		}
 	}
 
 	/// <summary>
@@ -94,6 +152,7 @@ internal static partial class VRSystem
 	static void OnTrackingSpaceChanged()
 	{
 		mainViews = default;
+		ForgetLastLayer();
 	}
 
 	/// <summary>
@@ -104,8 +163,12 @@ internal static partial class VRSystem
 	{
 		if ( Session is null ) return;
 
-		EndRenderFrameEmpty();
-		if ( waitedFrame.Phase == FramePhase.Waited ) BeginWaitedFrame();
+		lock ( waitLock )
+			lock ( renderLock )
+			{
+				EndRenderFrameEmpty();
+				if ( waitedFrame.Phase == FramePhase.Waited ) BeginWaitedFrame();
+			}
 	}
 
 	/// <summary>Begin the waited frame as the render thread's. False when the runtime refused it: it's then dropped.</summary>
@@ -191,10 +254,65 @@ internal static partial class VRSystem
 		{
 			if ( Session is null ) return;
 
+			var again = stackalloc XrCompositionLayerProjectionView[2];
+			var againDepths = stackalloc XrCompositionLayerDepthInfoKHR[2];
+			if ( views is not null ) KeepLastLayer( views );
+			else if ( lastLayer.Valid ) views = LastLayer( again, againDepths );
+
 			// The runtime submits to the graphics queue in xrEndFrame
 			using ( GraphicsDevice.LockGraphicsQueue() )
 				Session.EndFrame( renderFrame.State.predictedDisplayTime, renderFrame.State.shouldRender != 0 ? views : null );
 		}
+	}
+
+	/// <summary>The last projection layer submitted, with its depth if it had any.</summary>
+	struct SubmittedLayer
+	{
+		public bool Valid;
+		public bool HasDepth;
+		public XrCompositionLayerProjectionView Left, Right;
+		public XrCompositionLayerDepthInfoKHR LeftDepth, RightDepth;
+	}
+
+	// Under SessionLock
+	static SubmittedLayer lastLayer;
+
+	static unsafe void KeepLastLayer( XrCompositionLayerProjectionView* views )
+	{
+		lastLayer = new SubmittedLayer { Valid = true, HasDepth = views[0].next is not null, Left = views[0], Right = views[1] };
+		if ( !lastLayer.HasDepth ) return;
+
+		lastLayer.LeftDepth = *(XrCompositionLayerDepthInfoKHR*)views[0].next;
+		lastLayer.RightDepth = *(XrCompositionLayerDepthInfoKHR*)views[1].next;
+	}
+
+	/// <summary>
+	/// A frame nothing drew (the main thread is stuck, or no stereo camera drew it) shows the last eyes again, at the poses
+	/// they drew from: the layer names each swap chain's last released image, and the compositor reprojects it to the
+	/// head. With no layer at all the headset would flash black.
+	/// </summary>
+	static unsafe XrCompositionLayerProjectionView* LastLayer( XrCompositionLayerProjectionView* views, XrCompositionLayerDepthInfoKHR* depths )
+	{
+		views[0] = lastLayer.Left;
+		views[1] = lastLayer.Right;
+		views[0].next = null;
+		views[1].next = null;
+
+		if ( lastLayer.HasDepth )
+		{
+			depths[0] = lastLayer.LeftDepth;
+			depths[1] = lastLayer.RightDepth;
+			views[0].next = &depths[0];
+			views[1].next = &depths[1];
+		}
+
+		return views;
+	}
+
+	/// <summary>Forget the last layer: its swap chains are going, or its poses are in a space that changed.</summary>
+	static void ForgetLastLayer()
+	{
+		lock ( SessionLock ) lastLayer = default;
 	}
 
 	// Each eye's swap chain, and the engine target it renders into before the copy; made on the render thread with the
@@ -204,8 +322,15 @@ internal static partial class VRSystem
 	static bool warnedInBlock;
 	static bool eyesFailed;
 
+	// Each eye's depth swap chain and the target its depth is written into, where the runtime takes depth; made with the eyes
+	static XrSwapchain[] depthChains;
+	static Texture[] depthTargets;
+
 	/// <summary>An eye's render target, the size and channel order of its swap chain's images. Null before the swap chains are made.</summary>
 	internal static Texture EyeTarget( VREye eye ) => eyeTargets?[eye == VREye.Right ? 1 : 0];
+
+	/// <summary>Where an eye's depth goes for the compositor, or null when it takes none (<see cref="SubmitDepth"/>).</summary>
+	internal static Texture EyeDepthTarget( VREye eye ) => SubmitDepth ? depthTargets?[eye == VREye.Right ? 1 : 0] : null;
 
 	/// <summary>
 	/// On the render thread, in a frame begun for it: make the swap chains and eye targets the first time. False if they
@@ -247,15 +372,51 @@ internal static partial class VRSystem
 			Texture.CreateRenderTarget().WithSize( size.x, size.y ).WithFormat( swapchains[1].EyeFormat ).Create( "VR right eye" ),
 		];
 
+		PrepareDepth( device, size );
 		return true;
+	}
+
+	/// <summary>The depth swap chains, where the runtime takes depth. Without them the eyes go with colour alone.</summary>
+	static void PrepareDepth( Borealis.Vulkan.Device device, Vector2Int size )
+	{
+		if ( !Runtime.SupportsDepthLayer ) return;
+
+		XrSwapchain left = null, right = null;
+		try
+		{
+#pragma warning disable CA2000 // Kept in depthChains, disposed with the eyes (DestroyEyes)
+			left = new XrSwapchain( Runtime.Api, Session.Handle, device, size, "OpenXR left eye depth", depth: true );
+			right = new XrSwapchain( Runtime.Api, Session.Handle, device, size, "OpenXR right eye depth", depth: true );
+#pragma warning restore CA2000
+			depthChains = [left, right];
+			left = right = null;
+		}
+		catch ( XrException e )
+		{
+			Log.Warning( $"Can't make the eyes' depth swap chains, the eyes go without depth: {e.Message}" );
+			return;
+		}
+		finally
+		{
+			left?.Dispose();
+			right?.Dispose();
+		}
+
+		depthTargets =
+		[
+			Texture.CreateRenderTarget().WithSize( size.x, size.y ).WithFormat( ImageFormat.D32 ).Create( "VR left eye depth" ),
+			Texture.CreateRenderTarget().WithSize( size.x, size.y ).WithFormat( ImageFormat.D32 ).Create( "VR right eye depth" ),
+		];
 	}
 
 	/// <summary>
 	/// On the render thread, once both <see cref="EyeTarget"/>s are drawn: copy them into the swap chains' images, submit
 	/// that, give the images back and fill the projection layer's <paramref name="views"/> with the poses the eyes drew
-	/// from. False when nothing could be submitted: the frame then ends with no layer.
+	/// from. The <see cref="EyeDepthTarget"/>s, if any, go the same way, described by <paramref name="depths"/> chained to
+	/// the views for <paramref name="zNear"/> and <paramref name="zFar"/> in world units. False when nothing could be
+	/// submitted: the frame then ends with no layer.
 	/// </summary>
-	internal static unsafe bool SubmitEyes( in FrameViews eyes, XrCompositionLayerProjectionView* views )
+	internal static unsafe bool SubmitEyes( in FrameViews eyes, XrCompositionLayerProjectionView* views, XrCompositionLayerDepthInfoKHR* depths, float zNear, float zFar )
 	{
 		if ( swapchains is null || eyeTargets is null ) return false;
 
@@ -270,23 +431,23 @@ internal static partial class VRSystem
 		var backend = (BorealisVulkanRenderBackend)RenderBackend.Default;
 		var device = backend.Device;
 
-		Borealis.Vulkan.TextureHandle left, right;
-		using ( device.LockGraphicsQueue() )
-		{
-			if ( !swapchains[0].Acquire( out left ) ) return false;
-			if ( !swapchains[1].Acquire( out right ) )
-			{
-				swapchains[0].Release();
-				return false;
-			}
-		}
-
+		var withDepth = depthChains is not null && depthTargets is not null && SubmitDepth;
+		var count = withDepth ? 4 : 2;
+		Span<Borealis.Vulkan.TextureHandle> images = stackalloc Borealis.Vulkan.TextureHandle[count];
+		var acquired = 0;
 		try
 		{
+			using ( device.LockGraphicsQueue() )
+			{
+				for ( ; acquired < count; acquired++ )
+				{
+					if ( !ChainAt( acquired ).Acquire( out images[acquired] ) ) return false;
+				}
+			}
+
 			using ( Graphics.Scope.CreateOn( backend ) )
 			{
-				backend.CopyToXrImage( eyeTargets[0], left );
-				backend.CopyToXrImage( eyeTargets[1], right );
+				for ( var i = 0; i < count; i++ ) backend.CopyToXrImage( i < 2 ? eyeTargets[i] : depthTargets[i - 2], images[i], depth: i >= 2 );
 			}
 
 			device.Flush();
@@ -295,14 +456,48 @@ internal static partial class VRSystem
 		{
 			using ( device.LockGraphicsQueue() )
 			{
-				swapchains[0].Release();
-				swapchains[1].Release();
+				for ( var i = 0; i < acquired; i++ ) ChainAt( i ).Release();
 			}
 		}
 
 		views[0] = new XrCompositionLayerProjectionView { type = XrStructureType.CompositionLayerProjectionView, pose = eyes.Left.Pose, fov = eyes.Left.Fov, subImage = swapchains[0].SubImage };
 		views[1] = new XrCompositionLayerProjectionView { type = XrStructureType.CompositionLayerProjectionView, pose = eyes.Right.Pose, fov = eyes.Right.Fov, subImage = swapchains[1].SubImage };
+
+		if ( withDepth )
+		{
+			for ( var i = 0; i < 2; i++ )
+			{
+				depths[i] = DepthInfo( depthChains[i].SubImage, zNear, zFar, WorldScale );
+				views[i].next = &depths[i];
+			}
+		}
+
 		return true;
+	}
+
+	/// <summary>The colour swap chains, then the depth ones.</summary>
+	static XrSwapchain ChainAt( int i ) => i < 2 ? swapchains[i] : depthChains[i - 2];
+
+	/// <summary>Borealis's <c>RenderSystem.MainWorldMinZ</c>: the depth the scene's far plane draws at, the 3D skybox below it.</summary>
+	internal const float SceneMinDepth = 0.02f;
+
+	/// <summary>
+	/// What an eye's depth means to the compositor. Borealis draws reverse-Z, the scene from depth 1 at the near plane down
+	/// to <see cref="SceneMinDepth"/> at the far one; OpenXR takes a reversed range as a near distance greater than the far
+	/// one. Distances in metres, from world units at <paramref name="worldScale"/>.
+	/// </summary>
+	internal static XrCompositionLayerDepthInfoKHR DepthInfo( XrSwapchainSubImage image, float zNear, float zFar, float worldScale )
+	{
+		var toMetres = 1f.InchToMeter() / worldScale;
+		return new XrCompositionLayerDepthInfoKHR
+		{
+			type = XrStructureType.CompositionLayerDepthInfoKHR,
+			subImage = image,
+			minDepth = SceneMinDepth,
+			maxDepth = 1.0f,
+			nearZ = zFar * toMetres,
+			farZ = zNear * toMetres,
+		};
 	}
 
 	/// <summary>
@@ -336,6 +531,7 @@ internal static partial class VRSystem
 	static void DestroyEyes()
 	{
 		eyesFailed = false;
+		ForgetLastLayer();
 
 		if ( swapchains is not null )
 		{
@@ -345,10 +541,23 @@ internal static partial class VRSystem
 			swapchains = null;
 		}
 
+		if ( depthChains is not null )
+		{
+			GraphicsDevice.WaitIdle();
+			foreach ( var swapchain in depthChains ) swapchain.Dispose();
+			depthChains = null;
+		}
+
 		if ( eyeTargets is not null )
 		{
 			foreach ( var target in eyeTargets ) target.Dispose();
 			eyeTargets = null;
+		}
+
+		if ( depthTargets is not null )
+		{
+			foreach ( var target in depthTargets ) target.Dispose();
+			depthTargets = null;
 		}
 	}
 }

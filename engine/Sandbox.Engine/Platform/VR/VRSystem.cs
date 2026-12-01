@@ -282,14 +282,15 @@ internal static partial class VRSystem
 		// The render thread may be drawing into the session's images
 		BorealisVulkanRenderBackend.JoinRenderThread();
 
-		lock ( SessionLock )
-		{
-			Session.RequestExit();
-			DestroyFrameResources();
-			Actions?.Detach();
-			Session.Dispose();
-			Session = null;
-		}
+		lock ( waitLock )
+			lock ( SessionLock )
+			{
+				Session.RequestExit();
+				DestroyFrameResources();
+				Actions?.Detach();
+				Session.Dispose();
+				Session = null;
+			}
 
 		lock ( reportedFailures ) reportedFailures.Clear();
 
@@ -335,18 +336,19 @@ internal static partial class VRSystem
 							break;
 
 						bool keep;
-						lock ( SessionLock )
-						{
-							try
+						lock ( waitLock )
+							lock ( SessionLock )
 							{
-								keep = Session.OnStateChanged( changed->state );
+								try
+								{
+									keep = Session.OnStateChanged( changed->state );
+								}
+								catch ( XrException ex )
+								{
+									Log.Warning( ex.Message );
+									keep = true;
+								}
 							}
-							catch ( XrException ex )
-							{
-								Log.Warning( ex.Message );
-								keep = true;
-							}
-						}
 
 						if ( Session.IsRunning ) PaceToHeadset();
 						else ResumeDesktopPacing();
