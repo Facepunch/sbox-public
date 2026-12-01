@@ -227,6 +227,30 @@ internal sealed unsafe class XrSession : IDisposable
 		return Api.xrGetDisplayRefreshRateFB( Handle, &rate ).Succeeded() ? rate : 0;
 	}
 
+	/// <summary>The refresh rates the display can run at, where the runtime says; empty otherwise.</summary>
+	public float[] RefreshRates()
+	{
+		if ( !runtime.SupportsRefreshRate || Api.xrEnumerateDisplayRefreshRatesFB == null ) return [];
+
+		uint count = 0;
+		if ( !Api.xrEnumerateDisplayRefreshRatesFB( Handle, 0, &count, null ).Succeeded() || count == 0 ) return [];
+
+		var rates = new float[count];
+		fixed ( float* p = rates )
+		{
+			if ( !Api.xrEnumerateDisplayRefreshRatesFB( Handle, count, &count, p ).Succeeded() ) return [];
+		}
+
+		return rates;
+	}
+
+	/// <summary>Ask the display to run at <paramref name="rate"/>, one of <see cref="RefreshRates"/>. It answers with an event.</summary>
+	public bool RequestRefreshRate( float rate )
+	{
+		if ( !runtime.SupportsRefreshRate || Api.xrRequestDisplayRefreshRateFB == null ) return false;
+		return Report( Api.xrRequestDisplayRefreshRateFB( Handle, rate ), "xrRequestDisplayRefreshRateFB" );
+	}
+
 	/// <summary>Asks the runtime to end the session; it answers with STOPPING then EXITING.</summary>
 	public void RequestExit()
 	{

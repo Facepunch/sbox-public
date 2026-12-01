@@ -164,6 +164,21 @@ internal static partial class VRSystem
 	}
 
 	/// <summary>
+	/// On the render thread, just before the eyes draw: the eyes located again for the frame's display time, later than
+	/// the main thread located them. The camera stays where the game put the head; each eye moves by how far it moved since,
+	/// and the frame submits these poses. The game's eyes when that's off or tracking is lost.
+	/// </summary>
+	internal static FrameViews LatchViews( in FrameViews game )
+	{
+		if ( !LateLatch || renderFrame.Phase != FramePhase.Begun ) return game;
+
+		var session = Session;
+		if ( session is null || !session.LocateViews( renderFrame.State.predictedDisplayTime, out var left, out var right ) ) return game;
+
+		return new FrameViews { Valid = true, Left = left, Right = right };
+	}
+
+	/// <summary>
 	/// End the frame begun for this drawing, with <paramref name="views"/> as its projection layer, or none. On the render
 	/// thread after a stereo camera drew, or on the main thread with the render thread joined.
 	/// </summary>
@@ -314,6 +329,7 @@ internal static partial class VRSystem
 		waitedFrame = default;
 		renderFrame = default;
 		PoseTime = 0;
+		requestedRate = 0;
 		DestroyEyes();
 	}
 

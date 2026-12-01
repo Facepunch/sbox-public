@@ -307,6 +307,7 @@ internal static partial class VRSystem
 			return;
 
 		RefreshRate = Session.RefreshRate();
+		ApplyRefreshRate();
 		SyncActions();
 		LocateForFrame();
 	}

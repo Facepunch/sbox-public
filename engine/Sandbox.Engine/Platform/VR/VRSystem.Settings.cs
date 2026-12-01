@@ -17,6 +17,33 @@ internal static partial class VRSystem
 	[ConVar( "vr_reflection_scale", ConVarFlags.Saved | ConVarFlags.Protected, Help = "Planar reflections' resolution in VR, as a fraction of an eye's, from 0.25 to 1" )]
 	public static float ReflectionScale { get; set; } = 1.0f;
 
+	/// <summary>The display's refresh rate to ask for, where the runtime lets the app choose; 0 leaves the runtime's.</summary>
+	[ConVar( "vr_refresh_rate", ConVarFlags.Saved | ConVarFlags.Protected, Help = "The headset's refresh rate in Hz, where the runtime lets the game choose it; 0 for the runtime's own" )]
+	public static float RequestedRefreshRate { get; set; } = 0;
+
+	/// <summary>Locate the eyes again on the render thread just before they draw, closer to when the frame shows.</summary>
+	[ConVar( "vr_late_latch", ConVarFlags.Saved | ConVarFlags.Protected, Help = "Locate the eyes again just before they render in VR, for less latency" )]
+	public static bool LateLatch { get; set; } = true;
+
+	static float requestedRate;
+
+	/// <summary>Ask for <see cref="RequestedRefreshRate"/> once it changed, picking the closest rate the display has.</summary>
+	static void ApplyRefreshRate()
+	{
+		if ( Session is not { IsRunning: true } || RequestedRefreshRate <= 0 || RequestedRefreshRate == requestedRate ) return;
+		requestedRate = RequestedRefreshRate;
+
+		var rates = Session.RefreshRates();
+		if ( rates.Length == 0 )
+		{
+			Log.Info( "The runtime doesn't let games pick the refresh rate" );
+			return;
+		}
+
+		var closest = rates.MinBy( r => MathF.Abs( r - RequestedRefreshRate ) );
+		if ( Session.RequestRefreshRate( closest ) ) Log.Info( $"Asked for {closest}Hz ({string.Join( ", ", rates )} available)" );
+	}
+
 	/// <summary>The sample count <see cref="Msaa"/> asks for, as a count the device takes.</summary>
 	internal static int EyeSamples => Msaa switch
 	{

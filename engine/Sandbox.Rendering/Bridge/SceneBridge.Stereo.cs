@@ -67,7 +67,10 @@ internal sealed partial class SceneBridge
 
 		// A frame the runtime doesn't show (not visible yet, another app in front) ends empty at the next sync; the camera
 		// draws as usual
-		if ( !VRSystem.TakeStereoFrame( out var eyes ) || !VRSystem.PrepareEyes() ) return false;
+		if ( !VRSystem.TakeStereoFrame( out var game ) || !VRSystem.PrepareEyes() ) return false;
+
+		// The eyes as late as can be; the head the game placed the camera at stays the game's
+		var eyes = VRSystem.LatchViews( game );
 
 		var views = stackalloc XrCompositionLayerProjectionView[2];
 		var submitted = false;
@@ -79,9 +82,9 @@ internal sealed partial class SceneBridge
 			BeginStereo( camera, setup, eyes, left.Size );
 			try
 			{
-				RenderEye( camera, setup, eyes, VREye.Left, left );
+				RenderEye( camera, setup, game, eyes, VREye.Left, left );
 				stereoState.SharedExposure = stereoState.MeteredExposure;
-				RenderEye( camera, setup, eyes, VREye.Right, right );
+				RenderEye( camera, setup, game, eyes, VREye.Right, right );
 			}
 			finally
 			{
@@ -151,10 +154,14 @@ internal sealed partial class SceneBridge
 		return stereoHeadView;
 	}
 
-	void RenderEye( SceneCamera camera, in ViewSetup setup, in VRSystem.FrameViews views, VREye eye, Texture target )
+	/// <summary>
+	/// One eye: the camera is the head as the game saw it (<paramref name="game"/>), and the eye goes where it is now
+	/// (<paramref name="eyes"/>) relative to that head.
+	/// </summary>
+	void RenderEye( SceneCamera camera, in ViewSetup setup, in VRSystem.FrameViews game, in VRSystem.FrameViews eyes, VREye eye, Texture target )
 	{
-		var view = eye == VREye.Left ? views.Left : views.Right;
-		var head = VRSystem.HeadFromEyes( views.Left.Transform, views.Right.Transform );
+		var view = eye == VREye.Left ? eyes.Left : eyes.Right;
+		var head = VRSystem.HeadFromEyes( game.Left.Transform, game.Right.Transform );
 		var zNear = setup.ZNear ?? camera.ZNear;
 		var zFar = setup.ZFar ?? camera.ZFar;
 

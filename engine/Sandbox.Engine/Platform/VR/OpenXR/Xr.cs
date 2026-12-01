@@ -165,6 +165,8 @@ internal sealed unsafe class XrInstanceApi
 
 	// XR_FB_display_refresh_rate
 	public readonly delegate* unmanaged< ulong, float*, XrResult > xrGetDisplayRefreshRateFB;
+	public readonly delegate* unmanaged< ulong, uint, uint*, float*, XrResult > xrEnumerateDisplayRefreshRatesFB;
+	public readonly delegate* unmanaged< ulong, float, XrResult > xrRequestDisplayRefreshRateFB;
 
 	public XrInstanceApi( ulong instance )
 	{
@@ -229,6 +231,8 @@ internal sealed unsafe class XrInstanceApi
 		xrLocateHandJointsEXT = (delegate* unmanaged< ulong, XrHandJointsLocateInfoEXT*, XrHandJointLocationsEXT*, XrResult >)Xr.GetProc( instance, "xrLocateHandJointsEXT" );
 
 		xrGetDisplayRefreshRateFB = (delegate* unmanaged< ulong, float*, XrResult >)Xr.GetProc( instance, "xrGetDisplayRefreshRateFB" );
+		xrEnumerateDisplayRefreshRatesFB = (delegate* unmanaged< ulong, uint, uint*, float*, XrResult >)Xr.GetProc( instance, "xrEnumerateDisplayRefreshRatesFB" );
+		xrRequestDisplayRefreshRateFB = (delegate* unmanaged< ulong, float, XrResult >)Xr.GetProc( instance, "xrRequestDisplayRefreshRateFB" );
 	}
 
 	public ulong StringToPath( string path )
