@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NativeEngine;
+using Sandbox.Animation;
 
 namespace SceneTests.Components;
 
@@ -57,6 +58,45 @@ public class SkinnedRendererTest
 		smr.Model = HumanModel;
 		smr.Enabled = true;
 		return smr;
+	}
+
+	[TestMethod]
+	public void ExternalPoseFollowsItsOwnParentParameters()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var skeleton = Skeleton.Load( "models/citizen_human/animgraphs/human.skel" );
+			var frame = skeleton.Bones.Select( bone => bone.LocalTransform ).ToArray();
+			var hand = skeleton.Bones.First( bone => bone.Name == "hand_R" ).Index;
+			frame[hand] = frame[hand].WithPosition( frame[hand].Position + Vector3.Up * 20 );
+			var clip = new ClipBuilder { Skeleton = skeleton }.AddFrame( frame ).AddFrame( frame ).Create();
+			var child = Graph.Builder.WithSkeleton( skeleton );
+			var weight = child.FloatParameter( "weight", 0, 1 );
+			var pose = child.Create( child.Blend( child.ReferencePose(), child.Pose( clip, new GraphBuilder.PoseSettings() ), weight ) );
+			var parent = Graph.Builder.WithSkeleton( skeleton );
+			parent.FloatParameter( "weight", 0, 1 );
+			var graph = parent.Create( parent.ExternalGraphSlot( "pose", parent.ReferencePose() ) );
+			var first = CreateHumanRenderer( scene, out _ );
+			var second = CreateHumanRenderer( scene, out _ );
+			first.Animation.Graph = second.Animation.Graph = graph;
+			first.Animation.ExternalGraphs.Connect( "pose", pose );
+			second.Animation.ExternalGraphs.Connect( "pose", pose );
+			Assert.IsTrue( first.Animation.Parameters.TrySet( "weight", 1f ) );
+			scene.GameTick();
+			Assert.IsTrue( first.TryGetBoneTransform( "hand_R", out var moved ) );
+			Assert.IsTrue( second.TryGetBoneTransform( "hand_R", out var rest ) );
+			Assert.AreEqual( 20f, moved.Position.Distance( rest.Position ), 0.1f );
+			first.Animation.ExternalGraphs.Disconnect( "pose" );
+			scene.GameTick();
+			Assert.IsTrue( first.TryGetBoneTransform( "hand_R", out var fallback ) );
+			Assert.AreEqual( 0f, fallback.Position.Distance( rest.Position ), 0.1f );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
 	}
 
 	/// <summary>
