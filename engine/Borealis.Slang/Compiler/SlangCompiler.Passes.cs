@@ -311,57 +311,81 @@ internal static class PassCache
 {
 	const int Format = 3;
 	static readonly Dictionary<string, (DateTime Time, long Length, string Hash, long CheckedAt, int Generation)> fileHashes = new( StringComparer.OrdinalIgnoreCase );
+	// Files a thread is looking at again: the rest take the last look meanwhile, where every compile worker and the render
+	// thread asked the file system for the same includes at once, each look taking up to 30 ms under load. Locked with
+	// fileHashes; internal for the tests, which stand in for a thread looking.
+	internal static readonly HashSet<string> Looking = new( StringComparer.OrdinalIgnoreCase );
 	static int generation;
 
 	/// <summary>
 	/// A file's hash, read again only when its time or length changed; null when it's gone. Its time is looked at again at
-	/// most every <see cref="PassModule.IncludeCheckMs"/>, and at once after <see cref="Recheck"/>: each stage a variant loads checks
-	/// every file its compile read, and a map's first frame asked the file system thousands of times. Without
-	/// <paramref name="trustRecentLook"/>, its time is looked at now whatever the last look.
+	/// most every <see cref="PassModule.IncludeCheckMs"/>, by one thread at a time (the others take the last look meanwhile),
+	/// and at once by every thread after <see cref="Recheck"/>: each stage a variant loads checks every file its compile read,
+	/// and a map's first frame asked the file system thousands of times. Without <paramref name="trustRecentLook"/>, its time
+	/// is looked at now whatever the last look.
 	/// </summary>
 	internal static string FileHash( string path, bool trustRecentLook = true )
 	{
 		var now = Environment.TickCount64;
+		var claimed = false;
 		lock ( fileHashes )
 		{
-			if ( trustRecentLook && fileHashes.TryGetValue( path, out var known ) && KeepLooks && known.Generation == generation && now - known.CheckedAt < PassModule.IncludeCheckMs ) return known.Hash;
+			if ( trustRecentLook && KeepLooks && fileHashes.TryGetValue( path, out var known ) && known.Generation == generation )
+			{
+				if ( now - known.CheckedAt < PassModule.IncludeCheckMs ) return known.Hash;
+				if ( !Looking.Add( path ) ) return known.Hash;
+				claimed = true;
+			}
 		}
 
-		System.Threading.Interlocked.Increment( ref Looks );
-		var info = new FileInfo( path );
-		if ( !info.Exists )
+		try
 		{
-			// A legacy include from the set native embeds, where its folder doesn't ship: the same while the process runs
-			lock ( fileHashes )
+			System.Threading.Interlocked.Increment( ref Looks );
+			var info = new FileInfo( path );
+			if ( !info.Exists )
 			{
-				if ( fileHashes.TryGetValue( path, out var kept ) && kept.Length < 0 )
+				// A legacy include from the set native embeds, where its folder doesn't ship: the same while the process runs
+				lock ( fileHashes )
 				{
-					fileHashes[path] = kept with { CheckedAt = now, Generation = generation };
-					return kept.Hash;
+					if ( fileHashes.TryGetValue( path, out var kept ) && kept.Length < 0 )
+					{
+						fileHashes[path] = kept with { CheckedAt = now, Generation = generation };
+						return kept.Hash;
+					}
+
+					fileHashes.Remove( path );
 				}
 
-				fileHashes.Remove( path );
+				if ( LegacyShaders.EmbeddedText( path ) is not { } embedded ) return null;
+				var embeddedHash = CompileCache.Hash( embedded );
+				lock ( fileHashes ) fileHashes[path] = (default, -1, embeddedHash, now, generation);
+				return embeddedHash;
 			}
 
-			if ( LegacyShaders.EmbeddedText( path ) is not { } embedded ) return null;
-			var embeddedHash = CompileCache.Hash( embedded );
-			lock ( fileHashes ) fileHashes[path] = (default, -1, embeddedHash, now, generation);
-			return embeddedHash;
-		}
-
-		lock ( fileHashes )
-		{
-			if ( fileHashes.TryGetValue( path, out var known ) && known.Time == info.LastWriteTimeUtc && known.Length == info.Length )
+			lock ( fileHashes )
 			{
-				fileHashes[path] = known with { CheckedAt = now, Generation = generation };
-				return known.Hash;
+				if ( fileHashes.TryGetValue( path, out var known ) && known.Time == info.LastWriteTimeUtc && known.Length == info.Length )
+				{
+					fileHashes[path] = known with { CheckedAt = now, Generation = generation };
+					return known.Hash;
+				}
+			}
+
+			var hash = CompileCache.Hash( File.ReadAllText( path ) );
+			lock ( fileHashes ) fileHashes[path] = (info.LastWriteTimeUtc, info.Length, hash, now, generation);
+			return hash;
+		}
+		finally
+		{
+			if ( claimed )
+			{
+				lock ( fileHashes ) Looking.Remove( path );
 			}
 		}
-
-		var hash = CompileCache.Hash( File.ReadAllText( path ) );
-		lock ( fileHashes ) fileHashes[path] = (info.LastWriteTimeUtc, info.Length, hash, now, generation);
-		return hash;
 	}
+
+	/// <summary>The lock <see cref="Looking"/> is read and written under, for the tests.</summary>
+	internal static object LookingGate => fileHashes;
 
 	/// <summary>Whether <see cref="FileHash"/> trusts its last look for a while (on); off asks each time, for comparisons.</summary>
 	internal static bool KeepLooks { get; set; } = true;
