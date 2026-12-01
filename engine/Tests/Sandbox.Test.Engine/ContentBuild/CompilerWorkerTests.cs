@@ -111,6 +111,20 @@ public class CompilerWorkerTests
 		fx.Write( material, Sources.Material( shader, ["TextureColor", image] ) );
 	}
 
+	[TestMethod]
+	public void NativeCompileWritesPastWindowsMaxPath()
+	{
+		using var fx = new ContentFixture();
+		var state = Path.Combine( fx.Parent, new string( 'a', 110 ), new string( 'b', 110 ) );
+		var root = Root( fx ) with { StateDirectory = state };
+		Sources.WriteTga( fx, "textures/input.tga", 4, 4 );
+		fx.Write( "textures/output.vtex", Sources.Texture( "textures/input.tga" ) );
+
+		Build( fx, root );
+
+		Assert.IsTrue( fx.Exists( "textures/output.vtex_c" ) );
+	}
+
 	[TestMethod, TestCategory( "Slow" )]
 	public void MixedJobsInOneWorkerMatchFreshProcesses()
 	{
