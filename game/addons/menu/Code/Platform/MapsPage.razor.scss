@@ -6,6 +6,49 @@ MapsPage
 {
 	@include platform-side;
 
+	.side
+	{
+		min-height: 0;
+
+		> .rail
+		{
+			flex-shrink: 0;
+		}
+	}
+
+	.mount-header
+	{
+		flex-shrink: 0;
+		margin-top: 16px;
+
+		PanelHead
+		{
+			flex-grow: 1;
+			padding: 0;
+		}
+
+		.mount-heading
+		{
+			font-size: 16px;
+			font-weight: 700;
+		}
+	}
+
+	.side > .mount-list
+	{
+		min-height: 0;
+		flex-shrink: 1;
+		overflow-y: scroll;
+		scrollbar-width: 4px;
+	}
+
+	.no-mounts
+	{
+		padding: 8px 12px;
+		font-size: 14px;
+		color: $platform-muted;
+	}
+
 	// A well in the panel for the maps - darker, with room round them
 	.maps
 	{

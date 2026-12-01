@@ -24,14 +24,30 @@
         <label class="heading">Maps</label>
 
         <div class="rail">
-            @foreach ( var item in Sources )
-            {
-                <div class="tab @(item.Key == source ? "on" : "")" onclick=@( () => Show( item.Key ) )>
-                    <i>@item.Icon</i>
-                    <label>@item.Title</label>
-                </div>
-            }
+            @SourceTab( Workshop, "Workshop", "public" )
+            @SourceTab( Subscribed, "Subscribed", "check_circle" )
         </div>
+
+        @{ var mounts = MountSources.ToArray(); }
+        @if ( mounts.Length > 0 )
+        {
+            <div class="mount-header" onclick=@( ( PanelEvent e ) => e.StopPropagation() )>
+                <PanelHead Search="Search mounts" OnSearch=@FilterMounts>
+                    <Heading><label class="mount-heading">Mounts</label></Heading>
+                </PanelHead>
+            </div>
+            <div class="rail mount-list" @ref="MountList" onclick=@( ( PanelEvent e ) => e.StopPropagation() )>
+                @{ var matches = MatchingMounts( mounts ); }
+                @foreach ( var item in matches )
+                {
+                    @SourceTab( item.Key, item.Title, "sports_esports" )
+                }
+                @if ( matches.Length == 0 )
+                {
+                    <label class="no-mounts">No matching mounts</label>
+                }
+            </div>
+        }
     </div>
 
     <div class="panel">
@@ -118,17 +134,26 @@
     /// </summary>
     readonly Package[] localMaps = MenuUtility.FindInstalledMaps().Where( x => x.WorkshopId != 0 ).ToArray();
 
-    record Source( string Key, string Title, string Icon );
+    RenderFragment SourceTab( string key, string title, string icon ) =>
+        @<div @key=@key class="tab @(source == key ? "on" : "")" tooltip=@title onclick=@( () => Show( key ) )>
+            <i>@icon</i><label>@title</label>
+        </div>;
+
+    record Source( string Key, string Title );
+
+    Source[] MatchingMounts( Source[] mounts )
+    {
+        var query = mountSearch.Trim();
+        return query.Length == 0 ? mounts : mounts.Where( x => x.Title.Contains( query, StringComparison.OrdinalIgnoreCase ) ).ToArray();
+    }
 
     /// <summary>
     /// Sources with maps available to pick.
     /// </summary>
-    static IEnumerable<Source> Sources => MountDirectory.GetAll()
+    static IEnumerable<Source> MountSources => MountDirectory.GetAll()
         .Where( x => x.Mounted && MountMaps( x.Ident ).Any() )
         .OrderBy( x => x.Title )
-        .Select( x => new Source( x.Ident, x.Title, "sports_esports" ) )
-        .Prepend( new( Subscribed, "Subscribed", "check_circle" ) )
-        .Prepend( new( Workshop, "Workshop", "public" ) );
+        .Select( x => new Source( x.Ident, x.Title ) );
 
     /// <summary>
     /// A mounted game's maps that can be picked - not its developer only ones
@@ -187,6 +212,14 @@
     bool loading;
 
     VirtualGrid Grid;
+    Panel MountList;
+    string mountSearch = "";
+
+    void FilterMounts( string text )
+    {
+        mountSearch = text ?? "";
+        if ( MountList.IsValid() ) MountList.ScrollOffset = Vector2.Zero;
+    }
 
     string typed;
     RealTimeSince sinceTyped;
@@ -325,5 +358,5 @@
         gridFade.Apply( Grid );
     }
 
-    protected override int BuildHash() => HashCode.Combine( source, sort, search, found, found.Count, loading, Selected, MountDirectory.GetAll().Count( x => x.Mounted ) );
+    protected override int BuildHash() => HashCode.Combine( source, sort, HashCode.Combine( search, mountSearch ), found, found.Count, loading, Selected, MountDirectory.GetAll().Count( x => x.Mounted ) );
 }
