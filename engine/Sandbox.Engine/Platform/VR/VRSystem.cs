@@ -205,6 +205,7 @@ internal static partial class VRSystem
 		// The session lives as long as VR is on, through the editor's play and stop: making it again flips the runtime to
 		// its own home for seconds. Frames go on empty while nothing plays
 		CreateSession();
+		ResizeEyes();
 		Update();
 
 		if ( Game.IsPlaying || Game.IsMainMenuVisible )
@@ -265,7 +266,7 @@ internal static partial class VRSystem
 			}
 		}
 
-		EyeRenderTargetSize = new Vector2( Session.EyeSize.x, Session.EyeSize.y );
+		EyeRenderTargetSize = new Vector2( EyeSize.x, EyeSize.y );
 		Reset();
 		AttachActions();
 

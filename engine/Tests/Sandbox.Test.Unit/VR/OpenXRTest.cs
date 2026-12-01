@@ -215,4 +215,30 @@ public class OpenXRTest
 		Assert.AreEqual( 90f, VRSystem.ToAnglesPerSecond( new Vector3( 0, 0, 90 ) ).yaw, 0.1f );
 		Assert.AreEqual( Angles.Zero, VRSystem.ToAnglesPerSecond( Vector3.Zero ) );
 	}
+
+	[TestMethod]
+	public void EyeSizeFollowsTheRenderScale()
+	{
+		var recommended = new Vector2Int( 2000, 2200 );
+		var max = new Vector2Int( 3000, 3000 );
+
+		Assert.AreEqual( recommended, VRSystem.EyeSizeFor( recommended, max, 1.0f ) );
+		Assert.AreEqual( new Vector2Int( 1000, 1100 ), VRSystem.EyeSizeFor( recommended, max, 0.5f ) );
+		Assert.AreEqual( new Vector2Int( 1000, 1100 ), VRSystem.EyeSizeFor( recommended, max, 0.1f ), "below 0.5 is 0.5" );
+		Assert.AreEqual( new Vector2Int( 3000, 3000 ), VRSystem.EyeSizeFor( recommended, max, 2.0f ), "no bigger than the runtime allows" );
+		Assert.AreEqual( new Vector2Int( 4000, 4400 ), VRSystem.EyeSizeFor( recommended, default, 2.0f ), "no limit when the runtime gives none" );
+	}
+
+	[TestMethod]
+	public void BothEyesSeeTheUnionOfTheirFields()
+	{
+		var left = new XrFovf { angleLeft = -0.9f, angleRight = 0.7f, angleUp = 0.8f, angleDown = -0.85f };
+		var right = new XrFovf { angleLeft = -0.7f, angleRight = 0.9f, angleUp = 0.82f, angleDown = -0.8f };
+		var both = VRSystem.UnionFov( left, right );
+
+		Assert.AreEqual( -0.9f, both.angleLeft );
+		Assert.AreEqual( 0.9f, both.angleRight );
+		Assert.AreEqual( 0.82f, both.angleUp );
+		Assert.AreEqual( -0.85f, both.angleDown );
+	}
 }

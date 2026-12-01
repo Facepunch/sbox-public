@@ -186,7 +186,7 @@ internal sealed partial class SceneBridge
 	/// stages that draw into the output. A non-float texture is written encoded, as Source 2 writes one: through its sRGB view,
 	/// keeping the frame's alpha (a scene panel's transparent background), or by the copy, opaque, for a format with none.
 	/// </summary>
-	bool RenderIntoTexture( BorealisVulkanRenderBackend backend, SceneCamera camera, Texture target, Vector2 size, in ViewSetup setup, out ViewData viewData, object destination = null )
+	bool RenderIntoTexture( BorealisVulkanRenderBackend backend, SceneCamera camera, Texture target, Vector2 size, in ViewSetup setup, out ViewData viewData, object destination = null, int? samples = null )
 	{
 		using var rendererAllocations = Borealis.RendererAllocations.Measure();
 		viewData = default;
@@ -195,7 +195,7 @@ internal sealed partial class SceneBridge
 		var draw = setup;
 		// The final copy flips color; the scene and its stages draw in unflipped camera coordinates.
 		draw.FlipX = draw.FlipY = false;
-		var frame = RenderScene( backend, camera, size, BorealisVulkanFrame.TextureRenderSamples, draw, out var state, destination: destination ?? target, fullTarget: true, leads: true );
+		var frame = RenderScene( backend, camera, size, samples ?? BorealisVulkanFrame.TextureRenderSamples, draw, out var state, destination: destination ?? target, fullTarget: true, leads: true );
 		try
 		{
 			copyMaterial ??= Material.FromShader( "shaders/passes/frame/copytexture.shader" );
@@ -422,7 +422,10 @@ internal sealed partial class SceneBridge
 		gpuView.DisplayViewport = upscaling ? displayViewport : null;
 
 		// A texture camera drawn before the frame's window camera draws the sun's cascades for that one, which takes them
-		state.View.CascadesFor = leads ? LeadView( camera, state.View, render ) : null;
+		// A headset's eyes share the head's cascades, and measure view-dependent shading from it
+		var vr = StereoOf( camera, setup );
+		state.View.CascadesFor = vr is not null ? StereoLeadView( camera, state.View, render ) : leads ? LeadView( camera, state.View, render ) : null;
+		state.View.MiddleEye = vr?.Head.Position;
 
 		// A temporal upscaler's sub-pixel offset this frame, which the view's projection takes, and its reactive mask's
 		// overlays drawn depth only; neither otherwise
@@ -442,10 +445,13 @@ internal sealed partial class SceneBridge
 		gpuView.LightingSubWorlds = state.View.SubWorlds;
 
 		// Histogram and queries belong to the destination's view, not the camera's settings object.
-		var exposure = camera.Tonemap.Enabled ? state.Exposure ??= backend.CreateExposure() : null;
+		// A headset's second eye takes the first one's exposure, so both eyes show the same brightness
+		var sharedExposure = vr?.SharedExposure;
+		var exposure = sharedExposure is null && camera.Tonemap.Enabled ? state.Exposure ??= backend.CreateExposure() : null;
 		exposure?.SetSettings( BorealisVulkanRenderBackend.Settings( camera.Tonemap.Settings ) );
 		exposure?.FrameUpdate( RealTime.NowDouble );
-		state.View.ToneMapScalar = exposure?.Scale ?? 1.0f;
+		state.View.ToneMapScalar = sharedExposure?.Scale ?? exposure?.Scale ?? 1.0f;
+		if ( vr is not null ) vr.MeteredExposure = exposure;
 
 		// The frame's bucket is picked now, as native picks it when its pipeline adds the frame's AutoExposure layer
 		var exposureBucket = exposure?.Reserve() ?? -1;
@@ -725,7 +731,7 @@ internal sealed partial class SceneBridge
 		var aspect = viewport.Height > 0 ? viewport.Width / viewport.Height : 1;
 		var frustum = state.PlanarFrustum ??= new PlanarFrustum();
 		frustum.Of( view );
-		if ( !PlanarReflections.Plan( camera, eye, view.FieldOfView, aspect, view.ZNear, view.ZFar, viewport.Size, new Visibility( frustum ), out var planned ) )
+		if ( !PlanarReflections.Plan( camera, eye, view.FieldOfView, aspect, view.ZNear, view.ZFar, viewport.Size * (StereoOf( camera, setup )?.ReflectionScale ?? 1), new Visibility( frustum ), out var planned ) )
 			return;
 
 		var reflection = CommandList.ReflectionView( eye, view.FieldOfView, aspect, view.ZNear, view.ZFar, planned.Plane, planned.Setup );

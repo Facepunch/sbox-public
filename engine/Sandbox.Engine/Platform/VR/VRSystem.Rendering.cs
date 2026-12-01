@@ -50,6 +50,17 @@ internal static partial class VRSystem
 		return CreateProjection( MathF.Tan( fov.angleLeft ), MathF.Tan( fov.angleRight ), MathF.Tan( fov.angleUp ), MathF.Tan( fov.angleDown ), znear, zfar ).Transpose();
 	}
 
+	/// <summary>
+	/// What both eyes see together, from the head: the outer edge of each side. Shadow cascades fit to it serve both eyes.
+	/// </summary>
+	internal static XrFovf UnionFov( in XrFovf left, in XrFovf right ) => new()
+	{
+		angleLeft = MathF.Min( left.angleLeft, right.angleLeft ),
+		angleRight = MathF.Max( left.angleRight, right.angleRight ),
+		angleUp = MathF.Max( left.angleUp, right.angleUp ),
+		angleDown = MathF.Min( left.angleDown, right.angleDown ),
+	};
+
 	/// <summary>The horizontal field of view in degrees, which the renderer still measures screen sizes with.</summary>
 	internal static float HorizontalFieldOfView( in XrFovf fov ) => (fov.angleRight - fov.angleLeft).RadianToDegree();
 

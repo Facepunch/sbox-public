@@ -202,12 +202,13 @@ internal static partial class VRSystem
 		if ( Session is null || eyesFailed ) return false;
 
 		var device = GraphicsDevice;
+		var size = EyeSize;
 		XrSwapchain leftChain = null, rightChain = null;
 		try
 		{
 #pragma warning disable CA2000 // Kept in swapchains, disposed with the session (DestroyFrameResources)
-			leftChain = new XrSwapchain( Runtime.Api, Session.Handle, device, Session.EyeSize, "OpenXR left eye" );
-			rightChain = new XrSwapchain( Runtime.Api, Session.Handle, device, Session.EyeSize, "OpenXR right eye" );
+			leftChain = new XrSwapchain( Runtime.Api, Session.Handle, device, size, "OpenXR left eye" );
+			rightChain = new XrSwapchain( Runtime.Api, Session.Handle, device, size, "OpenXR right eye" );
 #pragma warning restore CA2000
 			swapchains = [leftChain, rightChain];
 			leftChain = rightChain = null;
@@ -225,7 +226,6 @@ internal static partial class VRSystem
 			rightChain?.Dispose();
 		}
 
-		var size = Session.EyeSize;
 		eyeTargets =
 		[
 			Texture.CreateRenderTarget().WithSize( size.x, size.y ).WithFormat( swapchains[0].EyeFormat ).Create( "VR left eye" ),
@@ -290,6 +290,23 @@ internal static partial class VRSystem
 		return true;
 	}
 
+	/// <summary>
+	/// On the main thread: the eyes are made again at their new size when <see cref="RenderScale"/> changed. They're let
+	/// go here, with the render thread joined; the next stereo camera makes them.
+	/// </summary>
+	static void ResizeEyes()
+	{
+		if ( eyeTargets is null ) return;
+
+		var size = EyeSize;
+		if ( eyeTargets[0].Width == size.x && eyeTargets[0].Height == size.y ) return;
+
+		BorealisVulkanRenderBackend.JoinRenderThread();
+		DestroyEyes();
+		EyeRenderTargetSize = new Vector2( size.x, size.y );
+		Log.Trace( $"Eye render target dims: {EyeRenderTargetSize}" );
+	}
+
 	/// <summary>The swap chains and eye targets the session's frames drew with, let go with the session.</summary>
 	static void DestroyFrameResources()
 	{
@@ -297,6 +314,11 @@ internal static partial class VRSystem
 		waitedFrame = default;
 		renderFrame = default;
 		PoseTime = 0;
+		DestroyEyes();
+	}
+
+	static void DestroyEyes()
+	{
 		eyesFailed = false;
 
 		if ( swapchains is not null )
