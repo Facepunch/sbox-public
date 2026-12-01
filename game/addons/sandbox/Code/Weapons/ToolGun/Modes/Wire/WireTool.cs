@@ -151,9 +151,10 @@ public sealed class WireTool : BaseConstraintToolMode
 			_hoverEntryPorts = _hoveredPorts;
 			_hoverEntryIndex = _selectedPortIndex;
 
+			var headerIcon = Game.TypeLibrary.GetType( SelectedPort.Component.GetType() )?.Icon ?? "widgets";
 			var options = _hoveredPorts.Select( port => new SignalsOverlay.Option( port.Title )
 			{
-				Icon = port.Icon,
+				Icon = port.Icon == headerIcon ? port.Kind : port.Icon,
 				// which object it's on - a contraption can have several of the same thing, all with the same port names
 				Subtitle = port.ComponentTitle,
 				Description = string.IsNullOrWhiteSpace( port.Description )
@@ -161,7 +162,7 @@ public sealed class WireTool : BaseConstraintToolMode
 					: port.Description
 			} ).ToArray();
 
-			_hoverEntry = new SignalsOverlay.Entry( _hoveredRoot, SelectedPort.Icon )
+			_hoverEntry = new SignalsOverlay.Entry( _hoveredRoot, headerIcon )
 			{
 				Card = new SignalsOverlay.Card( SelectedPort.ComponentTitle )
 				{

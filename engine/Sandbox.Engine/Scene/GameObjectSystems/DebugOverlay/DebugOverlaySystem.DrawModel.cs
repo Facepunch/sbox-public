@@ -13,6 +13,7 @@ public partial class DebugOverlaySystem
 		// Single frame models without bones are reused by the next frame's draws instead of recreated
 		var pooled = duration <= 0 && localBoneTransforms == null && model is not null;
 		var so = pooled ? TakePooledModel( model ) : null;
+		var refreshPose = so is not null && model.BoneCount > 0 && so.Transform != transform;
 		if ( so is not null )
 		{
 			so.RenderingEnabled = true;
@@ -23,6 +24,8 @@ public partial class DebugOverlaySystem
 		so.ColorTint = color;
 		so.RenderLayer = overlay ? SceneRenderLayer.OverlayWithoutDepth : SceneRenderLayer.Default;
 		so.Transform = transform;
+		if ( refreshPose )
+			so.Update( 0 ); // Rebuild the cached world-space bones at the new preview transform.
 
 		if ( localBoneTransforms != null )
 		{

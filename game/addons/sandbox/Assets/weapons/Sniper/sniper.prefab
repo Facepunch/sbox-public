@@ -20,6 +20,7 @@
         "__guid": "a1b2c3d4-1112-4aaa-b112-111111111112",
         "__enabled": true,
         "Flags": 0,
+        "AimOffset": "0,0,-1.26",
         "AttackSound": {
           "Id": "f60e6579-98f3-407d-95ea-ad2abe20d922",
           "Path": "weapons/sniper/sounds/m700_shot.sound"

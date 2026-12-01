@@ -19,6 +19,11 @@ public interface IToolActionEvents : ISceneEvent<IToolActionEvents>
 		public ToolMode Tool { get; init; }
 
 		/// <summary>
+		/// Whether the tool is applying settings to an existing entity.
+		/// </summary>
+		public bool UpdatingExisting { get; init; }
+
+		/// <summary>
 		/// Which input triggered this action.
 		/// </summary>
 		public ToolInput Input { get; init; }

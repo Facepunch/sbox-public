@@ -33,6 +33,9 @@
     "tool.hint.thrustertool.toggle_axis": "Toggle axis",
 
     "tool.hint.buttontool.description": "Places a button that drives linked inputs",
+    "tool.hint.copy_settings": "Copy settings",
+    "tool.hint.update_settings": "Apply settings",
+    "tool.hint.place_another": "Place another",
     "tool.hint.buttontool.place": "Place",
     "tool.hint.buttontool.place_no_weld": "Place (no weld)",
 

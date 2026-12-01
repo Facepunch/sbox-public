@@ -100,7 +100,7 @@ public partial class ViewModel : Sandbox.BaseWeaponModel
 	/// This mutates the real camera view, not the viewmodel - the viewmodel itself is placed
 	/// separately from the pre-bone snapshot, see <see cref="Place"/>.
 	/// </summary>
-	public void UpdateCameraBone( ref CameraView view )
+	public void UpdateCameraBone( ref CameraView view, float motionScale = 1f )
 	{
 		if ( !Renderer.IsValid() ) return;
 
@@ -110,7 +110,7 @@ public partial class ViewModel : Sandbox.BaseWeaponModel
 
 		if ( Renderer.TryGetBoneTransformLocal( "camera", out var bone ) )
 		{
-			var scale = 0.5f;
+			var scale = 0.5f * motionScale;
 			view.Position += view.Rotation * bone.Position * scale;
 			view.Rotation *= bone.Rotation * scale;
 		}

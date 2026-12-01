@@ -135,7 +135,7 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 		new( () => MaxWheels, "#limit.wheels", x => x.Has<WheelEntity>(), tool => tool is WheelTool ),
 		new( () => MaxCameras, "#limit.cameras", x => x.Has<CameraEntity>(), tool => tool is CameraTool ),
 		new( () => MaxDynamite, "#limit.dynamite", x => x.Has<DynamiteEntity>() ),
-		new( () => MaxLights, "#limit.lights", x => x.Has<PointLightEntity>() || x.Has<SpotLightEntity>(), tool => tool is LightTool { PlacingNew: true } ),
+		new( () => MaxLights, "#limit.lights", x => x.Has<PointLightEntity>() || x.Has<SpotLightEntity>(), tool => tool is LightTool ),
 		new( () => MaxNpcs, "#limit.npcs", x => x.Has<BaseNpc>() ),
 		new( () => MaxVehicles, "#limit.vehicles", x => x.Has<FourWheelVehicle>() ),
 	];
@@ -310,7 +310,7 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 
 	void IToolActionEvents.OnToolAction( IToolActionEvents.ActionData e )
 	{
-		if ( e.Input == ToolInput.Reload ) return;
+		if ( e.UpdatingExisting || e.Input == ToolInput.Reload ) return;
 		if ( e.Player is null ) return;
 
 		// a tool action places one more of whatever each limit it's listed against counts

@@ -5,7 +5,7 @@ public sealed class ThrusterEntity : Component, IPlayerControllable
 	[Property, Range( 0, 1 )]
 	public GameObject OnEffect { get; set; }
 
-	[Property, ClientEditable, Range( 0, 1 ), Title( "#tool.setting.power" ), Group( "#tool.setting.group.behavior" ), Order( 0 )]
+	[Property, ClientEditable, Range( 0, 4 ), Title( "#tool.setting.power" ), Group( "#tool.setting.group.behavior" ), Order( 0 )]
 	public float Power { get; set; } = 0.5f;
 
 	[Property, ClientEditable, Title( "#tool.setting.invert" ), Group( "#tool.setting.group.behavior" ), Order( 0 )]

@@ -5,10 +5,9 @@ using Sandbox.UI;
 [Icon( "radio_button_checked" )]
 [ClassName( "buttontool" )]
 [Group( "#tool.group.building" )]
-public sealed class ButtonTool : ToolMode
+public sealed class ButtonTool : EntityPlacementTool<ButtonEntity>
 {
 	public override bool UseSnapGrid => true;
-	public override IEnumerable<string> TraceIgnoreTags => IgnoreConstraintTags;
 
 	[Property, ResourceSelect( Extension = "btndef", AllowPackages = true ), Title( "#tool.name.button" )]
 	public string Definition { get; set; } = "entities/button/basic.btndef";
@@ -22,8 +21,8 @@ public sealed class ButtonTool : ToolMode
 	protected override void OnStart()
 	{
 		base.OnStart();
-		RegisterAction( ToolInput.Primary, () => "#tool.hint.buttontool.place", OnPlace );
-		RegisterAction( ToolInput.Secondary, () => "#tool.hint.buttontool.place_no_weld", OnPlaceNoWeld );
+		RegisterPlacementAction( ToolInput.Primary, "#tool.hint.buttontool.place", OnPlace );
+		RegisterPlacementAction( ToolInput.Secondary, "#tool.hint.buttontool.place_no_weld", OnPlaceNoWeld );
 	}
 
 	void OnPlace() => Place( noWeld: false );
@@ -38,7 +37,7 @@ public sealed class ButtonTool : ToolMode
 		if ( definition?.Prefab is null ) return;
 
 		var transform = GetPlacementTransform( select );
-		Spawn( select, definition.Prefab, transform, noWeld, WriteConfiguration<ButtonEntity>() );
+		Spawn( select, definition.Prefab, transform, noWeld, WriteConfiguration<ButtonEntity>(), Input.Down( "run" ) );
 		ShootEffects( select );
 	}
 
@@ -48,13 +47,13 @@ public sealed class ButtonTool : ToolMode
 		return new Transform( surface.Position, surface.Rotation );
 	}
 
-	public override void OnControl()
+	protected override void CopyPlacementSettings( ButtonEntity entity )
 	{
-		base.OnControl();
+		Definition = FindDefinition<ButtonDefinition>( entity, x => x.Prefab, checkModel: true ) ?? Definition;
+	}
 
-		var select = TraceSelect();
-		if ( !select.IsValid() ) return;
-
+	protected override void DrawPlacementPreview( SelectionPoint select )
+	{
 		var definition = ResourceLibrary.Get<ButtonDefinition>( Definition );
 		if ( definition?.Prefab?.GetScene() is not Scene scene ) return;
 
@@ -62,10 +61,16 @@ public sealed class ButtonTool : ToolMode
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	public void Spawn( SelectionPoint point, PrefabFile buttonPrefab, Transform transform, bool noWeld, string configuration )
+	public void Spawn( SelectionPoint point, PrefabFile buttonPrefab, Transform transform, bool noWeld, string configuration, bool forceNew = false )
 	{
-		if ( !CanTarget( point ) ) return;
-		if ( !FireToolAction( noWeld ? ToolInput.Secondary : ToolInput.Primary ) ) return;
+		var input = noWeld ? ToolInput.Secondary : ToolInput.Primary;
+		if ( !ShouldPlace( point, forceNew, input, existing =>
+		{
+			ApplyConfiguration( existing, configuration );
+			var renderer = existing.GetComponentInChildren<ModelRenderer>();
+			var model = buttonPrefab?.GetScene()?.GetComponentInChildren<ModelRenderer>()?.Model;
+			if ( renderer.IsValid() && model is not null ) renderer.Model = model;
+		} ) ) return;
 
 		if ( buttonPrefab?.GetScene() is not Scene scene ) return;
 
@@ -80,7 +85,7 @@ public sealed class ButtonTool : ToolMode
 		{
 			var joint = button.AddComponent<FixedJoint>();
 			joint.Attachment = Joint.AttachmentMode.LocalFrames;
-			joint.LocalFrame2 = point.GameObject.WorldTransform.WithScale( 1 ).ToLocal( transform );
+			joint.LocalFrame2 = point.GetWeldFrame( transform );
 			joint.LocalFrame1 = new Transform();
 			joint.AngularFrequency = 0;
 			joint.LinearFrequency = 0;
@@ -99,6 +104,6 @@ public sealed class ButtonTool : ToolMode
 
 		CheckContraptionStats( point.GameObject );
 
-		FirePostToolAction( noWeld ? ToolInput.Secondary : ToolInput.Primary );
+		FirePostToolAction( input );
 	}
 }

@@ -121,8 +121,7 @@ ShelfPanel
 
 		.library-empty
 		{
-			@include platform-shelf-header;
-			justify-content: center;
+			@include platform-shelf-empty;
 		}
 	}
 }

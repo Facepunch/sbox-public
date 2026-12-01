@@ -9,19 +9,19 @@ public sealed class SeatSignals : Component, Global.IControlEvents
 	/// <summary>
 	/// Pulses once when someone sits in this seat.
 	/// </summary>
-	[Property, Sync, Hide, SignalOutput( Default = true ), Title( "#signal.seat.entered" )]
+	[Property, Sync, Hide, SignalOutput( Default = true ), Title( "#signal.seat.entered" ), Icon( "login" )]
 	public SignalOutput Entered { get; set; } = new();
 
 	/// <summary>
 	/// Pulses once when they get out.
 	/// </summary>
-	[Property, Sync, Hide, SignalOutput, Title( "#signal.seat.exited" )]
+	[Property, Sync, Hide, SignalOutput, Title( "#signal.seat.exited" ), Icon( "logout" )]
 	public SignalOutput Exited { get; set; } = new();
 
 	/// <summary>
 	/// On for as long as someone is sitting here.
 	/// </summary>
-	[Property, Sync, Hide, SignalOutput, Title( "#signal.seat.occupied" )]
+	[Property, Sync, Hide, SignalOutput, Title( "#signal.seat.occupied" ), Icon( "airline_seat_recline_normal" )]
 	public SignalOutput Occupied { get; set; } = new();
 
 	private BaseChair _chair;

@@ -52,6 +52,18 @@
 		}
 
 		/// <summary>
+		/// Converts a placement transform to the hit body's local frame for a weld.
+		/// Terrain heightfields have their own rotated and offset physics frame.
+		/// </summary>
+		public Transform GetWeldFrame( Transform placement )
+		{
+			var collider = GameObject.GetComponent<Collider>();
+			var body = collider?.Rigidbody?.PhysicsBody ?? collider?.KeyframeBody;
+			var frame = body?.Transform ?? GameObject.WorldTransform.WithScale( 1 );
+			return frame.ToLocal( placement );
+		}
+
+		/// <summary>
 		/// Returns true if this object is a part of the static map
 		/// </summary>
 		public bool IsWorld => IsWorldObject( GameObject );
@@ -78,7 +90,7 @@
 		if ( TraceHitboxes )
 			trace = trace.UseHitboxes();
 
-		var tr = trace.Run();
+		var tr = RunSelectionTrace( trace );
 
 		var sp = new SelectionPoint
 		{
@@ -96,6 +108,8 @@
 
 		return sp;
 	}
+
+	protected virtual SceneTraceResult RunSelectionTrace( SceneTrace trace ) => trace.Run();
 
 	/// <summary>
 	/// Get a SelectionPoint along the tool's aim ray.

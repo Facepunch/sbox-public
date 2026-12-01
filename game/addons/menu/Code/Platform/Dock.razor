@@ -22,7 +22,7 @@
 				{
 					<div class="find" onclick=@( () => LibrarySearchEntry?.Focus() )>
 						<i>search</i>
-						<TextEntry @ref="LibrarySearchEntry" Placeholder="#menu.games.search_library" Value=@library.Search OnTextEdited=@library.Find />
+						<TextEntry @ref="LibrarySearchEntry" Placeholder="@SearchPlaceholder" Value=@library.Search OnTextEdited=@library.Find />
 						@if ( library.Search.Length > 0 )
 						{
 							<div class="clear" onclick=@ClearLibrarySearch tooltip="#menu.games.clear_library_search"><i>close</i></div>
@@ -39,9 +39,9 @@
 				</div>
 				@if ( DiscoverOpen )
 				{
-					<div class="find" @ref="FindBox" onclick=@( () => SearchEntry?.Focus() )>
+					<div class="find" onclick=@( () => SearchEntry?.Focus() )>
 						<i>search</i>
-						<TextEntry @ref="SearchEntry" Placeholder="Search" OnTextEdited=@Typed onsubmit=@Submit />
+						<TextEntry @ref="SearchEntry" Placeholder="@SearchPlaceholder" OnTextEdited=@Typed onsubmit=@Submit />
 					</div>
 				}
 			</div>
@@ -175,7 +175,11 @@
     /// Your games - in a game too, where picking one leaves it for that one (PlatformRoot.Picked): the way out, there
     /// even when the game puts its own pause screen in front of everything
     /// </summary>
-    void SwitchGame() => Root?.ToggleShelf( PlatformShelf.YourGames );
+    void SwitchGame()
+    {
+        if ( !LibraryOpen ) RequestSearchFocus( PlatformShelf.YourGames );
+        Root?.ToggleShelf( PlatformShelf.YourGames );
+    }
 
     Panel PartyButton;
 
@@ -346,6 +350,7 @@
         if ( !PartyView.Exists && !PartyDeck.Drafting ) PartyDeck.ShownOnPlatform = false;
 
         CountFriends();
+        UpdateSearchFocus();
         UpdateSearch();
     }
 
@@ -361,18 +366,36 @@
 
         // Straight to the search, ready to type in
         root.Browse( null );
-        focusSearch = true;
+        RequestSearchFocus( PlatformShelf.Browse );
+    }
+
+    const string SearchPlaceholder = "#menu.common.search";
+    TextEntry SearchEntry;
+    string shelfToFocus;
+    RealTimeSince sinceFocusAsked;
+
+    void RequestSearchFocus( string shelf )
+    {
+        shelfToFocus = shelf;
         sinceFocusAsked = 0;
     }
 
-    /// <summary>
-    /// The search field's to be typed in as soon as it's there - it isn't till Browse is up
-    /// </summary>
-    bool focusSearch;
-    RealTimeSince sinceFocusAsked;
+    void UpdateSearchFocus()
+    {
+        if ( shelfToFocus is null ) return;
+        if ( Shelf != shelfToFocus )
+        {
+            shelfToFocus = null;
+            return;
+        }
 
-    TextEntry SearchEntry;
-    Panel FindBox;
+        var entry = LibraryOpen ? LibrarySearchEntry : SearchEntry;
+        if ( !entry.IsValid() ) return;
+
+        // The entry can lose focus while its opening animation is still laying it out.
+        if ( !entry.HasFocus ) entry.Focus();
+        if ( sinceFocusAsked > 0.4f ) shelfToFocus = null;
+    }
 
     string typed;
     RealTimeSince sinceTyped;
@@ -414,24 +437,11 @@
     void UpdateSearch()
     {
         // Put away with something typed and not searched for yet - forgotten, not searched for the next time it's up
-        if ( !SearchEntry.IsValid() )
+        if ( !DiscoverOpen || !SearchEntry.IsValid() )
         {
             typed = null;
-
-            // Not left wanting focus for the next time, if Browse never came up
-            if ( !DiscoverOpen ) focusSearch = false;
             return;
         }
-
-        // It doesn't keep focus while it's still nothing wide and unseen, sliding out - given it again till it's out
-        if ( focusSearch )
-        {
-            if ( !SearchEntry.HasFocus ) SearchEntry.Focus();
-            if ( sinceFocusAsked > 0.4f ) focusSearch = false;
-        }
-
-        // As wide as it'll be typed in from the start when it's about to be, so it comes out to there in one go
-        FindBox?.SetClass( "typing", SearchEntry.HasFocus || focusSearch );
 
         if ( typed is not null && sinceTyped > 0.4f )
         {

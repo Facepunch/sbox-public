@@ -16,6 +16,8 @@ public sealed class MountPrefabSpawner : ISpawner
 	public PrefabFile PrefabFile { get; private set; }
 	public string Path { get; }
 
+	EntitySpawner.EntityPreview _preview;
+
 	public MountPrefabSpawner( string path )
 	{
 		Path = path;
@@ -43,9 +45,9 @@ public sealed class MountPrefabSpawner : ISpawner
 
 		// Its renderers stay empty until the mount loads their models, the preview model gives the size
 		var scene = SceneUtility.GetPrefabScene( PrefabFile );
-		Bounds = scene.GetLocalBounds();
-		if ( PrefabFile.GetMetadata( "PreviewModel" ) is { Length: > 0 } preview && await Model.LoadAsync( preview ) is { IsError: false } model )
-			Bounds = EntitySpawner.MountedBounds( scene, model );
+		var model = PrefabFile.GetMetadata( "PreviewModel" ) is { Length: > 0 } preview ? await Model.LoadAsync( preview ) : null;
+		_preview = new EntitySpawner.EntityPreview( scene, model is { IsError: false } ? model : null );
+		Bounds = _preview.Bounds;
 
 		return true;
 	}
@@ -53,7 +55,7 @@ public sealed class MountPrefabSpawner : ISpawner
 	public void DrawPreview( Transform transform, Material overrideMaterial )
 	{
 		if ( !IsReady ) return;
-		EntitySpawner.DrawBounds( Bounds, transform, overrideMaterial );
+		_preview?.Draw( transform, overrideMaterial );
 	}
 
 	public Task<List<GameObject>> Spawn( Transform transform, Player player ) => Task.FromResult( EntitySpawner.SpawnPrefab( PrefabFile, Bounds, transform, player ) );

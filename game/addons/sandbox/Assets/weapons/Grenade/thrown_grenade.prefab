@@ -37,7 +37,7 @@
         "OnTriggerExit": null,
         "RollingResistance": null,
         "Static": false,
-        "Surface": "surface/bouncy_metal.surface",
+        "Surface": "weapons/grenade/grenade.surface",
         "SurfaceVelocity": "0,0,0"
       },
       {
@@ -47,7 +47,7 @@
         "Flags": 0,
         "AngularDamping": 0,
         "EnableImpactDamage": true,
-        "EnhancedCcd": false,
+        "EnhancedCcd": true,
         "Gravity": true,
         "GravityScale": 1,
         "ImpactDamage": 0,
@@ -61,7 +61,7 @@
           "Roll": false
         },
         "MassCenterOverride": "0,0,0",
-        "MassOverride": 0,
+        "MassOverride": 1,
         "MinImpactDamageSpeed": 500,
         "MotionEnabled": true,
         "OnComponentDestroy": null,

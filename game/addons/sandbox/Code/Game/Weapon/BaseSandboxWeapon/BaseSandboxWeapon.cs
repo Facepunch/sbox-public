@@ -209,13 +209,15 @@ public partial class BaseSandboxWeapon : Sandbox.BaseCombatWeapon, IKillIcon, IP
 	/// </summary>
 	protected virtual Vector3 ViewModelOffset => Vector3.Zero;
 
+	protected virtual float CameraBoneScale => 1f;
+
 	protected override void ModifyCamera( CameraComponent camera, ref CameraView view )
 	{
 		base.ModifyCamera( camera, ref view );
 
 		_viewModelView = view;
 
-		ViewModel?.GetComponentInChildren<ViewModel>()?.UpdateCameraBone( ref view );
+		ViewModel?.GetComponentInChildren<ViewModel>()?.UpdateCameraBone( ref view, CameraBoneScale );
 	}
 
 	protected override void PlaceViewModel( CameraComponent camera, in CameraView view )

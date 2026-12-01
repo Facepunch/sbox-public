@@ -2,9 +2,10 @@ using Sandbox.UI;
 
 /// <summary>Places the existing bulb light, either rope-mounted or as a loose physics object.</summary>
 [Hide, Title( "#tool.name.light" ), Icon( "lightbulb" ), ClassName( "lighttool" ), Group( "#tool.group.building" )]
-public sealed class LightTool : ToolMode
+public sealed class LightTool : EntityPlacementTool<PointLightEntity>
 {
 	public const string LightPrefab = "entities/sents/lights/bulblight.prefab";
+	protected override bool IgnoreOtherConstraints => false;
 	public override bool UseSnapGrid => true;
 
 	[Property, Title( "#tool.setting.light_input" ), Description( "#tool.setting.light_input.description" ), Group( "#tool.setting.group.inputs" ), Order( 0 )]
@@ -13,22 +14,22 @@ public sealed class LightTool : ToolMode
 	[Property, Title( "#tool.setting.light_toggle" ), Description( "#tool.setting.light_toggle.description" ), Group( "#tool.setting.group.inputs" ), Order( 0 )]
 	public bool ToggleMode { get; set; } = true;
 
-	[Property, Range( 0, 512 ), Title( "#tool.setting.light_rope_length" ), Group( "#tool.setting.group.behavior" ), Order( 1 )]
+	[Property, Range( 0, 512 ), Step( 1 ), Title( "#tool.setting.light_rope_length" ), Group( "#tool.setting.group.behavior" ), Order( 1 )]
 	public float RopeLength { get; set; } = 64f;
 
 	[Property, Title( "#tool.setting.tint" ), Description( "#entity.description.color" ), Group( "#entity.group.light" ), Order( 2 )]
 	public Color Color { get; set; } = Color.White;
 
-	[Property, Range( 0, 50 ), Title( "#entity.property.brightness" ), Description( "#entity.description.brightness" ), Group( "#entity.group.light" ), Order( 2 )]
+	[Property, Range( 0, 50 ), Step( 0.1f ), Title( "#entity.property.brightness" ), Description( "#entity.description.brightness" ), Group( "#entity.group.light" ), Order( 2 )]
 	public float Brightness { get; set; } = 1f;
 
-	[Property, Range( 0, 1000 ), Title( "#entity.property.radius" ), Description( "#entity.description.radius" ), Group( "#entity.group.light" ), Order( 2 )]
+	[Property, Range( 0, 1000 ), Step( 1 ), Title( "#entity.property.radius" ), Description( "#entity.description.radius" ), Group( "#entity.group.light" ), Order( 2 )]
 	public float Radius { get; set; } = 512f;
 
-	[Property, Range( 0, 16 ), Title( "#entity.property.attenuation" ), Description( "#entity.description.attenuation" ), Group( "#entity.group.light" ), Order( 2 )]
+	[Property, Range( 0, 16 ), Step( 0.1f ), Title( "#entity.property.attenuation" ), Description( "#entity.description.attenuation" ), Group( "#entity.group.light" ), Order( 2 )]
 	public float Attenuation { get; set; } = 2.4f;
 
-	[Property, Range( 1000, 12000 ), Title( "#entity.property.temperature" ), Description( "#entity.description.temperature" ), Group( "#entity.group.light" ), Order( 2 )]
+	[Property, Range( 1000, 12000 ), Step( 1 ), Title( "#entity.property.temperature" ), Description( "#entity.description.temperature" ), Group( "#entity.group.light" ), Order( 2 )]
 	[SliderGradient( "#ff4400", "#ff890e", "#ffb270", "#ffdabf", "#ffffff", "#cadbff", "#bfd4ff",
 		Positions = new float[] { 0, 1000f / 11000, 2000f / 11000, 3500f / 11000, 0.5f, 9000f / 11000, 1 } )]
 	public float Temperature { get; set; } = 6500f;
@@ -36,32 +37,47 @@ public sealed class LightTool : ToolMode
 	[Property, Title( "#entity.property.shadows" ), Description( "#entity.description.shadows" ), Group( "#entity.group.light" ), Order( 2 )]
 	public bool Shadows { get; set; }
 
-	bool _updatingExisting;
+	[Property, Title( "#entity.property.on" ), Description( "#entity.description.on" ), Group( "#entity.group.light" )]
+	public bool On { get; set; } = true;
 
-	/// <summary>
-	/// On the host while an action is checked: whether it places another light, rather than updating the one aimed at.
-	/// </summary>
-	public bool PlacingNew { get; private set; }
+	[Property, Title( "#entity.property.turnon" ), Description( "#entity.description.turnon" ), Group( "#entity.group.state" )]
+	public ClientInput TurnOn { get; set; }
+
+	[Property, Title( "#entity.property.turnoff" ), Description( "#entity.description.turnoff" ), Group( "#entity.group.state" )]
+	public ClientInput TurnOff { get; set; }
+
+	[Property, Title( "#entity.property.animated" ), Description( "#entity.description.animated" ), ToggleGroup( "Animated", Label = "#entity.group.animation" )]
+	public bool Animated { get; set; }
+
+	[Property, Title( "#entity.property.animationpattern" ), Description( "#entity.description.animationpattern" ), ToggleGroup( "Animated", Label = "#entity.group.animation" )]
+	public LightAnimationPattern AnimationPattern { get; set; } = LightAnimationPattern.Flicker;
+
+	[Property, Title( "#entity.property.animationspeed" ), Description( "#entity.description.animationspeed" ), Range( 0, 10 ), ToggleGroup( "Animated", Label = "#entity.group.animation" )]
+	public float AnimationSpeed { get; set; } = 1;
+
+	[Property, Title( "#entity.property.animationoffset" ), Description( "#entity.description.animationoffset" ), Range( 0, 5 ), ToggleGroup( "Animated", Label = "#entity.group.animation" )]
+	public float AnimationOffset { get; set; }
+
+	[Property, Title( "#entity.property.castshadows" ), Description( "#entity.description.castshadows" ), Group( "#entity.group.rendering" )]
+	public ModelRenderer.ShadowRenderType CastShadows { get; set; } = ModelRenderer.ShadowRenderType.On;
+
 	public override string Description => "#tool.hint.light.description";
 	public static float ClampLength( float length ) => float.IsFinite( length ) ? length.Clamp( 0f, 512f ) : 64f;
 
 	protected override void OnStart()
 	{
 		base.OnStart();
-		RegisterAction( ToolInput.Primary, () => _updatingExisting ? "#tool.hint.light.update" : "#tool.hint.light.place_rope", () => Place( true ) );
-		RegisterAction( ToolInput.Secondary, () => "#tool.hint.light.place_free", () => Place( false ) );
+		RegisterPlacementAction( ToolInput.Primary, "#tool.hint.light.place_rope", () => Place( true ) );
+		RegisterPlacementAction( ToolInput.Secondary, "#tool.hint.light.place_free", () => Place( false ) );
 	}
 
 	void Place( bool withRope )
 	{
 		var point = TraceSelect();
 		if ( !point.IsValid() ) return;
-		PlaceOrUpdate( point, withRope, RopeLength, WriteConfiguration<PointLightEntity>(), withRope && Input.Down( "run" ) );
+		PlaceOrUpdate( point, withRope, RopeLength, WriteConfiguration<PointLightEntity>(), Input.Down( "run" ) );
 		ShootEffects( point );
 	}
-
-	static PointLightEntity FindLight( SelectionPoint point ) =>
-		point.IsValid() ? point.GameObject.GetComponentInParent<PointLightEntity>( true ) : null;
 
 	static Transform PlacementTransform( SelectionPoint point, bool withRope, float length )
 	{
@@ -72,20 +88,14 @@ public sealed class LightTool : ToolMode
 		return new Transform( surface.Position + surface.Forward * (withRope ? MathF.Max( ClampLength( length ), 2f ) : 2f), rotation );
 	}
 
-	public override void OnControl()
+	protected override void CopyPlacementSettings( PointLightEntity entity )
 	{
-		base.OnControl();
-		var point = TraceSelect();
-		var existing = FindLight( point );
-		_updatingExisting = existing.IsValid() && !Input.Down( "run" );
-		if ( !point.IsValid() ) return;
+		if ( entity.GetComponent<LightToolRope>()?.Joint is { } joint )
+			RopeLength = joint.MaxLength;
+	}
 
-		if ( _updatingExisting )
-		{
-			DebugOverlay.Sphere( new Sphere( existing.WorldPosition, 9f ), Color.Cyan.WithAlpha( 0.7f ) );
-			return;
-		}
-
+	protected override void DrawPlacementPreview( SelectionPoint point )
+	{
 		var prefab = ResourceLibrary.Get<PrefabFile>( LightPrefab );
 		if ( prefab?.GetScene() is not Scene scene ) return;
 		var tx = PlacementTransform( point, true, RopeLength );
@@ -96,23 +106,14 @@ public sealed class LightTool : ToolMode
 	[Rpc.Host( NetFlags.OwnerOnly )]
 	public void PlaceOrUpdate( SelectionPoint point, bool withRope, float length, string configuration, bool forceNew = false )
 	{
-		if ( !CanTarget( point ) ) return;
 		if ( !point.IsValid() || !Player.IsValid() ) return;
 		var input = withRope ? ToolInput.Primary : ToolInput.Secondary;
 
-		// known before the action is checked, so the light limit doesn't block updating one you already have
-		var existing = withRope && !forceNew ? FindLight( point ) : null;
-		PlacingNew = !existing.IsValid();
-		if ( !FireToolAction( input ) ) return;
-		if ( existing.IsValid() )
+		if ( !ShouldPlace( point, forceNew, input, existing =>
 		{
-			if ( existing.IsProxy ) return;
 			ApplyConfiguration( existing, configuration );
 			existing.GetComponent<LightToolRope>()?.SetLength( length );
-			existing.GameObject.Network.Refresh();
-			FirePostToolAction( input );
-			return;
-		}
+		} ) ) return;
 
 		var prefab = ResourceLibrary.Get<PrefabFile>( LightPrefab );
 		if ( prefab?.GetScene() is not Scene scene ) return;

@@ -211,7 +211,7 @@
 
 	protected static bool CanTarget( SelectionPoint point ) => CanTarget( point.GameObject );
 
-	protected bool FireToolAction( ToolInput input )
+	protected bool FireToolAction( ToolInput input, bool updatingExisting = false )
 	{
 		_createdObjects.Clear();
 
@@ -219,6 +219,7 @@
 		{
 			Tool = this,
 			Input = input,
+			UpdatingExisting = updatingExisting,
 			Player = Player?.Network.Owner
 		};
 

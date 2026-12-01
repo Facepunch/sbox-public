@@ -191,7 +191,7 @@ Dock
 		.find
 		{
 			flex-shrink: 0;
-			width: 180px;
+			width: 280px;
 			height: 24px;
 			// 10 from the button's name, 3 in from its end - as far as from its top and bottom
 			margin: 0 3px 0 -2px;
@@ -243,14 +243,12 @@ Dock
 			}
 
 			// Focused
-			&.typing
+			&:focus-within
 			{
-				width: 280px;
 				box-shadow: 0 0 0 1.5px #cfe0ff;
 			}
 
-			// From nothing and back to nothing - no width, and none of the room round it or in it. After .typing, which
-			// it's usually closed from and would otherwise hold it at its full width.
+			// From nothing and back to nothing - no width, and none of the room round it or in it.
 			&:intro, &:outro
 			{
 				width: 0;

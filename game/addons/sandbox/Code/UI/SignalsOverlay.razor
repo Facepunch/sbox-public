@@ -4,50 +4,43 @@
 @namespace Sandbox
 
 <root>
-	<div class="wire-layer" @ref="_wireLayer"></div>
+	<WireConnectorLayer class="wire-layer" Connectors="@Connectors" />
 	@if ( HasContent )
 	{
 		@foreach ( var entry in Entries )
 		{
-			if ( !entry.Layout.Visible ) continue;
-			<div class="@EntryClass( entry )" style="left: @(entry.Layout.ScreenPosition.x)px; top: @(entry.Layout.ScreenPosition.y)px;">
-				@if ( entry.Card is { } card )
-				{
-					<div class="card-anchor" style="left: @(entry.Layout.CardOffset.x)px; top: @(entry.Layout.CardOffset.y)px;">
-						<div class="card-stack">
-							<div class="heading">
-								<i>@entry.Icon</i>
-								<label class="title">@card.Title</label>
-							</div>
-
-						<div class="card">
-							@if ( card.Options.Count > 0 )
+			if ( !entry.Layout.Visible || entry.Card is not { } card ) continue;
+			var selected = SelectedOption( card );
+			<div class="card-stack" @ref="_cardStack" style="left: @(entry.Layout.ScreenPosition.x)px; top: @(entry.Layout.ScreenPosition.y)px; width: @(entry.Layout.Width)px;">
+				<div class="tabbar">
+					<i>@entry.Icon</i>
+					<label class="title">@card.Title</label>
+				</div>
+				<div class="card">
+					@if ( card.Options.Count > 0 )
+					{
+						<div class="option-list">
+							@foreach ( var option in VisibleOptions( card ) )
 							{
-								<div class="option-list">
-									@foreach ( var option in VisibleOptions( card ) )
-									{
-										<div class="option @(option == SelectedOption( card ) ? "active" : "")">
-											<i>@option.Icon</i>
-										<div class="option-labels">
-											<label class="option-title">@option.Title</label>
-											@if ( !string.IsNullOrWhiteSpace( option.Subtitle ) )
-											{
-												<label class="option-subtitle">@option.Subtitle</label>
-											}
-											@if ( option == SelectedOption( card ) && !string.IsNullOrWhiteSpace( option.Description ) )
-											{
-												<label class="description option-description">@option.Description</label>
-											}
-										</div>
+								<div class="option @(option == selected ? "active" : "")">
+									<i>@option.Icon</i>
+									<div class="option-labels">
+										<label class="option-title">@option.Title</label>
+										@if ( !string.IsNullOrWhiteSpace( option.Subtitle ) && option.Subtitle != card.Title )
+										{
+											<label class="option-subtitle">@option.Subtitle</label>
+										}
 									</div>
-								}
-							</div>
+								</div>
 							}
 						</div>
-						</div>
-					</div>
-			}
-		</div>
+					}
+				</div>
+				@if ( !string.IsNullOrWhiteSpace( selected?.Description ) )
+				{
+					<label class="option-description">@selected.Description</label>
+				}
+			</div>
 		}
 	}
 </root>
@@ -94,40 +87,24 @@
 	internal sealed class Projection
 	{
 		public Vector2 ScreenPosition { get; set; }
-		public Vector2 CardOffset { get; set; }
+		public float Width { get; set; }
 		public bool Visible { get; set; }
-		public bool CardBelow { get; set; }
-		public bool CardShiftRight { get; set; }
-		public bool CardShiftLeft { get; set; }
 	}
 
 	internal sealed class ConnectorProjection
 	{
-		public Vector2 Start { get; set; }
-		public Vector2 End { get; set; }
-		public float Length { get; set; }
+		public Vector2[] Points { get; } = new Vector2[17];
+		public float[] Distances { get; } = new float[17];
 		public bool Visible { get; set; }
 	}
 
-	private sealed class ConnectorView( Panel root )
-	{
-		internal Panel Root { get; } = root;
-		internal List<Panel> Dots { get; } = new();
-		internal Vector2 Start { get; set; }
-		internal Vector2 End { get; set; }
-	}
-
-	private readonly record struct Geometry( Vector3 Center, Vector3[] Bounds );
-
-	private const float CollectRadius = 4096f;
+	private const float WireRange = 1024f;
 
 	private readonly List<Entry> Entries = new();
 	private readonly List<Connector> Connectors = new();
-	private readonly List<ConnectorView> _connectorViews = new();
-	private Panel _wireLayer;
-	private Panel _currentWireLayer;
+	private Panel _cardStack;
 	private readonly List<Connector> _collectedConnectors = new();
-	private readonly Dictionary<GameObject, Geometry> _geometry = new();
+	private readonly Dictionary<GameObject, BBox> _geometry = new();
 	private RealTimeSince _sinceGeometryRefresh = 1f;
 	private RealTimeSince _sinceShowRequested = 999f;
 	private RealTimeSince _sinceCollect = 999f;
@@ -182,7 +159,6 @@
 		base.OnUpdate();
 		UpdateContent();
 		UpdateLayout();
-		UpdateConnectorViews();
 	}
 
 	private void UpdateContent()
@@ -228,7 +204,8 @@
 		var camera = Scene?.Camera;
 		if ( !camera.IsValid() ) return;
 
-		foreach ( var root in FindPhysicsRoots( Scene, new Sphere( camera.WorldPosition, CollectRadius ) ) )
+		var nearby = FindPhysicsRoots( Scene, new Sphere( camera.WorldPosition, WireRange ) ).ToHashSet();
+		foreach ( var root in nearby )
 		{
 			if ( root.Tags.Has( "world" ) || root.Tags.Has( "player" ) ) continue;
 
@@ -246,12 +223,11 @@
 
 			foreach ( var link in root.GetComponentsInChildren<ManualLink>() )
 			{
-				if ( !link.HasWire || !link.IsComponentWire ) continue;
 				if ( !link.SignalSource.IsValid() || !link.SignalTarget.IsValid() ) continue;
 
-				// Each pair is stamped on both ends; draw once, from the source side.
+				// Read the target's stamp when the source is outside the search area.
 				var sourceRoot = link.SignalSource.GameObject.Root;
-				if ( sourceRoot != root ) continue;
+				if ( nearby.Contains( sourceRoot ) && (root != sourceRoot || !link.IsComponentWire) ) continue;
 
 				connectors.Add( new Connector( sourceRoot, link.SignalTarget.GameObject.Root ) );
 			}
@@ -296,50 +272,14 @@
 		if ( !HasContent ) return;
 
 		var camera = Scene.Camera;
-		var viewport = camera.IsValid() ? camera.ScreenRect.Size : Vector2.Zero;
 		var scale = Panel.ScaleFromScreen;
-		var panelViewport = viewport * scale;
-		var connectorViewport = Vector2.Max( viewport, Screen.Size ) * scale;
-		var connectorOutset = MaxConnectorAmplitude + ConnectorDotPaintOutset + 3f * scale;
+		var panelViewport = Panel.Box.Rect.Size * scale;
 		if ( _sinceGeometryRefresh > 0.2f ) RefreshGeometry();
 
 		foreach ( var connector in Connectors )
 		{
-			connector.Layout.Visible = false;
-			if ( !camera.IsValid() || !connector.Source.IsValid() || !connector.Target.IsValid() ) continue;
-
-			var start = camera.PointToScreenPixels( GetWorldCenter( connector.Source ), out var startBehind );
-			var end = camera.PointToScreenPixels( GetWorldCenter( connector.Target ), out var endBehind );
-			if ( startBehind || endBehind ) continue;
-
-			// Endpoint clipping can only shorten the line. Include the wave and its painted glow.
-			if ( MathF.Max( start.x, end.x ) * scale < -connectorOutset
-				|| MathF.Max( start.y, end.y ) * scale < -connectorOutset
-				|| MathF.Min( start.x, end.x ) * scale > connectorViewport.x + connectorOutset
-				|| MathF.Min( start.y, end.y ) * scale > connectorViewport.y + connectorOutset )
-				continue;
-
-			var startCenter = start;
-			var endCenter = end;
-
-			// Lines run between the objects' projected bounds edges, not their centers.
-			if ( TryGetScreenBounds( camera, connector.Source, out var sourceBounds ) )
-				start = ClipToBounds( sourceBounds, start, end );
-			if ( TryGetScreenBounds( camera, connector.Target, out var targetBounds ) )
-				end = ClipToBounds( targetBounds, end, start );
-
-			start *= scale;
-			end *= scale;
-			var line = end - start;
-			var centerLine = (endCenter - startCenter) * scale;
-
-			// Overlapping bounds leave nothing to draw across — the clipped ends cross over.
-			if ( line.Length < 12f || line.x * centerLine.x + line.y * centerLine.y <= 0f ) continue;
-
-			connector.Layout.Start = start;
-			connector.Layout.End = end;
-			connector.Layout.Length = line.Length;
-			connector.Layout.Visible = true;
+			connector.Layout.Visible = camera.IsValid() && connector.Source.IsValid() && connector.Target.IsValid()
+				&& ProjectWire( camera, connector );
 		}
 
 		foreach ( var entry in Entries )
@@ -349,39 +289,22 @@
 			if ( !camera.IsValid() ) continue;
 			if ( !entry.Target.IsValid() ) continue;
 
-			var geometry = GetGeometry( entry.Target );
-			var worldPosition = entry.Target.WorldTransform.PointToWorld( geometry.Center );
-			var pixels = camera.PointToScreenPixels( worldPosition, out var behind );
-			if ( behind || !camera.ScreenRect.IsInside( pixels ) )
-				continue;
+			if ( panelViewport.x <= 0 || panelViewport.y <= 0 ) continue;
+			var aim = InspectCursor.IsOpen
+				? (Mouse.Position - Panel.Box.Rect.Position) * scale
+				: panelViewport * 0.5f;
 
-			var cardPixels = pixels;
-			if ( entry.Card is not null )
-			{
-				var min = new Vector2( float.MaxValue );
-				var max = new Vector2( float.MinValue );
-				var projected = false;
+			const float margin = 12f;
+			const float gap = 96f;
+			var width = MathF.Min( 340f, MathF.Max( 0f, panelViewport.x - 2 * margin ) );
+			var height = _cardStack is { IsValid: true } ? _cardStack.Box.Rect.Height * scale : 0f;
+			var left = aim.x + gap;
+			if ( left + width > panelViewport.x - margin ) left = aim.x - gap - width;
 
-				foreach ( var localCorner in geometry.Bounds )
-				{
-					var corner = entry.Target.WorldTransform.PointToWorld( localCorner );
-					var screenCorner = camera.PointToScreenPixels( corner, out var cornerBehind );
-					if ( cornerBehind ) continue;
-
-					min = Vector2.Min( min, screenCorner );
-					max = Vector2.Max( max, screenCorner );
-					projected = true;
-				}
-
-				if ( projected )
-					cardPixels = new Vector2( (min.x + max.x) * 0.5f, min.y );
-			}
-
-			entry.Layout.ScreenPosition = pixels * scale;
-			entry.Layout.CardOffset = (cardPixels - pixels) * scale;
-			entry.Layout.CardBelow = cardPixels.y < (entry.Card?.Options.Count > 0 ? 290f : 180f);
-			entry.Layout.CardShiftRight = cardPixels.x * scale < 180f;
-			entry.Layout.CardShiftLeft = cardPixels.x * scale > panelViewport.x - 180f;
+			entry.Layout.Width = width;
+			entry.Layout.ScreenPosition = new Vector2(
+				left.Clamp( margin, MathF.Max( margin, panelViewport.x - width - margin ) ),
+				(aim.y - height * 0.5f).Clamp( margin, MathF.Max( margin, panelViewport.y - height - margin ) ) );
 			entry.Layout.Visible = true;
 		}
 
@@ -404,75 +327,10 @@
 			hash.Add( entry.Layout.Visible );
 			hash.Add( (int)MathF.Round( entry.Layout.ScreenPosition.x ) );
 			hash.Add( (int)MathF.Round( entry.Layout.ScreenPosition.y ) );
-			hash.Add( (int)MathF.Round( entry.Layout.CardOffset.x ) );
-			hash.Add( (int)MathF.Round( entry.Layout.CardOffset.y ) );
-			hash.Add( entry.Layout.CardBelow );
-			hash.Add( entry.Layout.CardShiftRight );
-			hash.Add( entry.Layout.CardShiftLeft );
+			hash.Add( entry.Layout.Width );
 		}
 
 		return hash.ToHashCode();
-	}
-
-	private void UpdateConnectorViews()
-	{
-		if ( _wireLayer is not { IsValid: true } ) return;
-		if ( _currentWireLayer != _wireLayer )
-		{
-			foreach ( var view in _connectorViews )
-			{
-				if ( view.Root.IsValid ) view.Root.Delete( true );
-			}
-			_connectorViews.Clear();
-			_currentWireLayer = _wireLayer;
-		}
-
-		var visible = 0;
-		foreach ( var connector in Connectors )
-		{
-			if ( !connector.Layout.Visible ) continue;
-			var count = ConnectorDotCount( connector );
-			if ( count == 0 ) continue;
-
-			var view = visible < _connectorViews.Count ? _connectorViews[visible] : null;
-			if ( view is null || !view.Root.IsValid || view.Root.ChildrenCount != view.Dots.Count )
-			{
-				if ( view?.Root.IsValid == true ) view.Root.Delete( true );
-				view = new ConnectorView( _wireLayer.AddChild<Panel>( "connector" ) );
-				if ( visible == _connectorViews.Count ) _connectorViews.Add( view );
-				else _connectorViews[visible] = view;
-			}
-			visible++;
-			var dots = view.Dots;
-			var countChanged = dots.Count != count;
-			if ( !countChanged && view.Start == connector.Layout.Start && view.End == connector.Layout.End ) continue;
-
-			while ( dots.Count < count )
-				dots.Add( view.Root.AddChild<Panel>( "dot" ) );
-			while ( dots.Count > count )
-			{
-				dots[^1].Delete( true );
-				dots.RemoveAt( dots.Count - 1 );
-			}
-
-			for ( var i = 0; i < count; i++ )
-			{
-				var position = ConnectorDotPosition( connector, count, i );
-				var style = dots[i].Style;
-				style.Left = position.x;
-				style.Top = position.y;
-				if ( countChanged )
-					style.AnimationDelay = ConnectorAnimationDuration * i / count;
-			}
-			view.Start = connector.Layout.Start;
-			view.End = connector.Layout.End;
-		}
-
-		while ( _connectorViews.Count > visible )
-		{
-			_connectorViews[^1].Root.Delete( true );
-			_connectorViews.RemoveAt( _connectorViews.Count - 1 );
-		}
 	}
 
 	private void RefreshGeometry()
@@ -492,78 +350,79 @@
 			_geometry[target] = BuildGeometry( target );
 	}
 
-/// <summary>
-	/// The screen-space box around the object's projected bounds corners, in pixels.
-	/// False when any corner is behind the camera — the box would be meaningless.
-	/// </summary>
-	private bool TryGetScreenBounds( CameraComponent camera, GameObject target, out Rect bounds )
+	private bool ProjectWire( CameraComponent camera, Connector connector )
 	{
-		bounds = default;
+		var source = connector.Source.WorldTransform;
+		var target = connector.Target.WorldTransform;
+		var sourceBounds = GetGeometry( connector.Source );
+		var targetBounds = GetGeometry( connector.Target );
+		var sourceCenter = source.PointToWorld( sourceBounds.Center );
+		var targetCenter = target.PointToWorld( targetBounds.Center );
+		var cameraPosition = camera.WorldPosition;
+		if ( sourceCenter.DistanceSquared( cameraPosition ) > WireRange * WireRange
+			&& targetCenter.DistanceSquared( cameraPosition ) > WireRange * WireRange ) return false;
+		var start = source.PointToWorld( FacingEdge( sourceBounds, source.PointToLocal( targetCenter ) ) );
+		var end = target.PointToWorld( FacingEdge( targetBounds, target.PointToLocal( sourceCenter ) ) );
+		var line = end - start;
+		if ( line.Length < 0.01f || Vector3.Dot( line, targetCenter - sourceCenter ) <= 0 ) return false;
 
-		var geometry = GetGeometry( target );
-		var min = new Vector2( float.MaxValue );
-		var max = new Vector2( float.MinValue );
-
-		foreach ( var localCorner in geometry.Bounds )
+		var direction = line.Normal;
+		var gap = MathF.Min( 2f, line.Length * 0.2f );
+		start += direction * gap;
+		end -= direction * gap;
+		line = end - start;
+		var bend = (Vector3.Up - direction * direction.z) * MathF.Min( 32f, line.Length * 0.14f );
+		var points = connector.Layout.Points;
+		var origin = camera.ScreenRect.Position - Panel.Box.Rect.Position;
+		var previous = start;
+		var distance = 0f;
+		for ( int i = 0; i < points.Length; i++ )
 		{
-			var corner = target.WorldTransform.PointToWorld( localCorner );
-			var screenCorner = camera.PointToScreenPixels( corner, out var behind );
+			float t = i / (points.Length - 1f);
+			// Cubic Bezier with opposing world-up offsets on the two control points.
+			var world = start + line * t + bend * (3f * t * (1f - t) * (1f - 2f * t));
+			points[i] = camera.PointToScreenPixels( world, out var behind ) + origin;
 			if ( behind ) return false;
-
-			min = Vector2.Min( min, screenCorner );
-			max = Vector2.Max( max, screenCorner );
+			distance += world.Distance( previous );
+			connector.Layout.Distances[i] = distance;
+			previous = world;
 		}
 
-		bounds = new Rect( min, max - min );
 		return true;
 	}
 
-	/// <summary>
-	/// Slide a point sitting inside the box along the line towards the outside point,
-	/// stopping at the box edge.
-	/// </summary>
-	private static Vector2 ClipToBounds( Rect bounds, Vector2 inside, Vector2 outside )
+	private static Vector3 FacingEdge( BBox bounds, Vector3 towards )
 	{
-		var direction = outside - inside;
-		var t = 1f;
-
-		if ( MathF.Abs( direction.x ) > 0.0001f )
-			t = MathF.Min( t, ((direction.x > 0f ? bounds.Right : bounds.Left) - inside.x) / direction.x );
-
-		if ( MathF.Abs( direction.y ) > 0.0001f )
-			t = MathF.Min( t, ((direction.y > 0f ? bounds.Bottom : bounds.Top) - inside.y) / direction.y );
-
-		return inside + direction * t.Clamp( 0f, 1f );
-	}
-
-	private Vector3 GetWorldCenter( GameObject target )
-	{
-		return target.WorldTransform.PointToWorld( GetGeometry( target ).Center );
-	}
-
-	private Geometry GetGeometry( GameObject target )
-	{
-		if ( !_geometry.TryGetValue( target, out var geometry ) )
+		var delta = towards - bounds.Center;
+		var half = bounds.Size * 0.5f;
+		float t = 1f;
+		for ( int axis = 0; axis < 3; axis++ )
 		{
-			geometry = BuildGeometry( target );
-			_geometry[target] = geometry;
+			if ( MathF.Abs( delta[axis] ) > 0.0001f )
+				t = MathF.Min( t, half[axis] / MathF.Abs( delta[axis] ) );
 		}
-
-		return geometry;
+		return bounds.Center + delta * t;
 	}
 
-	private static Geometry BuildGeometry( GameObject target )
+	private BBox GetGeometry( GameObject target )
 	{
-		var bounds = target.GetBounds();
-		var transform = target.WorldTransform;
-		var corners = bounds.Corners.Select( corner => transform.PointToLocal( corner ) ).ToArray();
+		if ( !_geometry.TryGetValue( target, out var bounds ) )
+			_geometry[target] = bounds = BuildGeometry( target );
 
-		return new Geometry( transform.PointToLocal( bounds.Center ), corners );
+		return bounds;
 	}
 
-	private static string EntryClass( Entry entry )
+	private static BBox BuildGeometry( GameObject target )
 	{
-		return $"world-entry{(entry.Layout.CardBelow ? " card-below" : "")}{(entry.Layout.CardShiftRight ? " card-shift-right" : "")}{(entry.Layout.CardShiftLeft ? " card-shift-left" : "")}";
+		BBox? bounds = null;
+		foreach ( var part in target.GetComponentsInChildren<Component.IHasBounds>() )
+		{
+			if ( part is not Component component || !component.Active ) continue;
+			var local = part.LocalBounds.Transform( target.WorldTransform.ToLocal( component.WorldTransform ) );
+			if ( !local.Size.IsFinite ) continue;
+			bounds = bounds.HasValue ? bounds.Value.AddBBox( local ) : local;
+		}
+		return bounds ?? new BBox( Vector3.Zero, Vector3.Zero );
 	}
 
 	private static Option SelectedOption( Card card )
@@ -578,41 +437,6 @@
 		var selected = card.SelectedOption.Clamp( 0, count - 1 );
 		var first = (selected - 1).Clamp( 0, Math.Max( 0, count - 3 ) );
 		return card.Options.Skip( first ).Take( 3 );
-	}
-
-	// The line endpoints already sit on the bounds edges; just breathe a little off them.
-	private const float ConnectorGap = 10f;
-	private const float ConnectorAnimationDuration = 4f;
-	private const float MaxConnectorAmplitude = 34f;
-	// Half the dot width plus the maximum 8px blur's painted extent, at the pulse's peak scale.
-	private const float ConnectorDotPaintOutset = (2.5f + 8f * 1.5f) * 1.16f;
-
-	private static int ConnectorDotCount( Connector connector )
-	{
-		var usableLength = connector.Layout.Length + ConnectorAmplitude( connector ) * ConnectorWaveCount( connector ) - ConnectorGap * 2f;
-		return usableLength <= 0f ? 0 : ((int)(usableLength / 14f) + 1).Clamp( 1, 64 );
-	}
-
-	private static Vector2 ConnectorDotPosition( Connector connector, int count, int index )
-	{
-		var inset = (ConnectorGap / connector.Layout.Length).Clamp( 0f, 0.45f );
-		var progress = count <= 1 ? 0.5f : index / (count - 1f);
-		var t = inset + (1f - inset * 2f) * progress;
-		return ConnectorPoint( connector, t );
-	}
-
-	private static float ConnectorAmplitude( Connector connector ) => MathF.Min( MaxConnectorAmplitude, connector.Layout.Length * 0.09f );
-	private static int ConnectorWaveCount( Connector connector ) => ((int)(connector.Layout.Length / 180f)).Clamp( 1, 3 );
-
-	private static Vector2 ConnectorPoint( Connector connector, float t )
-	{
-		var start = connector.Layout.Start;
-		var end = connector.Layout.End;
-		var line = end - start;
-		var direction = line / connector.Layout.Length;
-		var normal = new Vector2( -direction.y, direction.x );
-		var wave = MathF.Sin( t * ConnectorWaveCount( connector ) * MathF.PI * 2f );
-		return start + line * t + normal * wave * ConnectorAmplitude( connector );
 	}
 
 	protected override int BuildHash() => _revision;

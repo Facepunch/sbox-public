@@ -36,9 +36,9 @@
         "__enabled": true,
         "Flags": 0,
         "CastShadows": false,
-        "DistancePerSecond": 9000,
-        "EnableLight": true,
-        "EndCap": "Rounded",
+        "DistancePerSecond": 5000,
+        "EnableLight": false,
+        "EndCap": "None",
         "EndPoint": {
           "LocalPosition": "0,0,0",
           "LocalRotation": "0,0,0,0",
@@ -46,7 +46,7 @@
           "IsAnchored": false,
           "Position": "0,0,0"
         },
-        "Length": 400,
+        "Length": 96,
         "LightColor": {
           "blend": "Linear",
           "color": [
@@ -86,11 +86,23 @@
           "color": [
             {
               "t": 0,
-              "c": "8,6.2,3.4,1"
+              "c": "2.00, 1.72, 1.22, 0.00"
+            },
+            {
+              "t": 0.1,
+              "c": "2.00, 1.72, 1.22, 0.80"
+            },
+            {
+              "t": 0.2,
+              "c": "2.00, 1.72, 1.22, 0.90"
+            },
+            {
+              "t": 0.7,
+              "c": "2.00, 1.72, 1.22, 0.60"
             },
             {
               "t": 1,
-              "c": "2,1.2,0.4,0"
+              "c": "2.00, 1.72, 1.22, 0.00"
             }
           ],
           "alpha": []
@@ -98,20 +110,34 @@
         "LineWidth": [
           {
             "x": 0,
-            "y": 1,
-            "in": 0,
-            "out": 0,
+            "y": 0,
+            "mode": "Linear"
+          },
+          {
+            "x": 0.1,
+            "y": 0.65,
+            "mode": "Linear"
+          },
+          {
+            "x": 0.2,
+            "y": 0.7,
+            "mode": "Linear"
+          },
+          {
+            "x": 0.7,
+            "y": 0.48,
             "mode": "Linear"
           },
           {
             "x": 1,
             "y": 0,
-            "in": 0,
-            "out": 0,
             "mode": "Linear"
           }
         ],
-        "Material": null,
+        "Material": {
+          "Id": "90590353-450b-4323-93a2-5db06a4abfc7",
+          "Path": "materials/effects/bullet_tracer.vmat"
+        },
         "OnComponentDestroy": null,
         "OnComponentDisabled": null,
         "OnComponentEnabled": null,
@@ -125,8 +151,8 @@
           "BloomLayer": false,
           "AfterUILayer": false
         },
-        "StartCap": "Rounded",
-        "StartDistance": 200
+        "StartCap": "None",
+        "StartDistance": 96
       }
     ],
     "Children": [],

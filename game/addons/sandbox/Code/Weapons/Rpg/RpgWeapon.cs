@@ -1,4 +1,4 @@
-﻿using Sandbox.Utility;
+using Sandbox.Utility;
 
 [Title( "Ashford R-7" )]
 public sealed class RpgWeapon : BaseSandboxWeapon
@@ -10,7 +10,7 @@ public sealed class RpgWeapon : BaseSandboxWeapon
 	}
 
 	[Property] public GameObject ProjectilePrefab { get; set; }
-	[Property] public float ProjectileSpeed { get; set; } = 1024f;
+	[Property] public float ProjectileSpeed { get; set; } = 1500f;
 
 	/// <summary>
 	/// When enabled, fired rockets will continuously track toward the player's crosshair.
@@ -25,8 +25,11 @@ public sealed class RpgWeapon : BaseSandboxWeapon
 
 	[Sync( SyncFlags.FromHost )] RpgProjectile Projectile { get; set; }
 
-	private bool _hasFired;
-	private bool _waitingForReload;
+	const float LaserRange = 56755.84f;
+	Ray? _laserRay;
+
+	public override bool CanPrimaryAttack() => !Projectile.IsValid() && base.CanPrimaryAttack();
+	public override bool CanReload() => !Projectile.IsValid() && base.CanReload();
 
 	/// <summary>
 	/// Whether a live rocket is currently being guided toward the crosshair.
@@ -42,53 +45,20 @@ public sealed class RpgWeapon : BaseSandboxWeapon
 		if ( Input.Pressed( "attack2" ) )
 			ToggleTrackedAim();
 
-		// Auto-reload after firing
-		if ( _hasFired && Input.Released( "attack1" ) )
-		{
-			_hasFired = false;
-
-			if ( IsGuiding )
-				_waitingForReload = true;
-			else if ( CanReload() )
-				Reload();
-		}
-
 		if ( IsGuiding )
-		{
-			var target = GetAimTarget();
-			Projectile.UpdateWithTarget( target, ProjectileSpeed );
-		}
-		else if ( _waitingForReload )
-		{
-			_waitingForReload = false;
-			if ( CanReload() )
-				Reload();
-		}
-	}
-
-	/// <summary>
-	/// Standalone / seat control — uses SecondaryInput to toggle tracking.
-	/// </summary>
-	protected override void OnPrimaryDown()
-	{
-		base.OnPrimaryDown();
-		UpdateGuidance();
+			UpdateLaser( AimRay );
 	}
 
 	protected override void OnSecondaryPressed() => ToggleTrackedAim();
 
-	protected override void OnSecondaryDown()
-	{
-		UpdateGuidance();
-	}
+	// Held weapons use their owner's camera ray, including third person. The host
+	// already controls standalone and seated weapons.
 
-	private void UpdateGuidance()
+	[Rpc.Host]
+	void UpdateLaser( Ray ray )
 	{
-		if ( IsGuiding )
-		{
-			var target = GetAimTarget();
-			Projectile.UpdateWithTarget( target, ProjectileSpeed );
-		}
+		if ( !Rpc.Caller.IsHost && Rpc.Caller != Network.Owner ) return;
+		_laserRay = ray;
 	}
 
 	[Rpc.Host]
@@ -99,18 +69,47 @@ public sealed class RpgWeapon : BaseSandboxWeapon
 		IsTrackedAim = !IsTrackedAim;
 	}
 
-	/// <summary>
-	/// Traces from AimRay and returns the world-space point the player is looking at.
-	/// </summary>
-	private Vector3 GetAimTarget()
+	internal Vector3? MissileTarget( Vector3 missile )
 	{
-		var ray = AimRay;
-		var tr = Scene.Trace.Ray( ray, 16384f )
+		if ( !IsGuiding || IsReloading || (Inventory.IsValid() && !IsActive) ) return null;
+
+		var ray = HasOwner ? _laserRay ?? AimRay : AimRay;
+		var trace = Scene.Trace.Ray( ray, LaserRange )
 			.IgnoreGameObjectHierarchy( AimIgnoreRoot )
-			.WithoutTags( "trigger", "projectile" )
+			.WithoutTags( "trigger", "projectile", "source1_window" )
 			.Run();
 
-		return tr.Hit ? tr.HitPosition : ray.Position + ray.Forward * 16384f;
+		if ( missile.DistanceSquared( trace.EndPosition ) >= LaserRange * LaserRange ) return null;
+		var target = trace.Hit ? trace.EndPosition - trace.Normal * 10 : trace.EndPosition;
+		if ( trace.GameObject.IsValid() && trace.GameObject.GetComponentInParent<IDamageable>() is not null ) return target;
+
+		var root = AimIgnoreRoot;
+		var controller = root.GetComponent<PlayerController>();
+		var start = controller.IsValid() ? controller.WorldPosition + Vector3.Up * controller.CurrentHeight * 0.5f : root.GetBounds().Center;
+		var beam = target - start;
+		var offset = missile - start;
+		if ( offset.LengthSquared >= beam.LengthSquared && missile.DistanceSquared( target ) > 512 * 512 ) return target;
+
+		var direction = beam.Normal;
+		return start + direction * (offset.Dot( direction ) + 256);
+	}
+
+	public override Transform GetMuzzleTransform()
+	{
+		var model = WeaponModel;
+		if ( model.IsValid() )
+		{
+			// Read the animated barrel from the renderer in its final viewmodel transform.
+			if ( model is ViewModel && model.Renderer?.GetAttachment( "muzzle", false ) is { } localMuzzle )
+				return model.Renderer.WorldTransform.ToWorld( localMuzzle );
+
+			if ( model.MuzzleGameObject.IsValid() ) return model.GetMuzzleTransform();
+			// Standalone launchers create their barrel attachment from the model at runtime.
+			if ( model.Renderer?.GetAttachmentObject( "muzzle" ) is { } muzzle )
+				return (muzzle.Children.FirstOrDefault( x => x.Name == "muzzle_end" ) ?? muzzle).WorldTransform;
+		}
+
+		return WorldTransform;
 	}
 
 	public override void PrimaryAttack()
@@ -129,48 +128,41 @@ public sealed class RpgWeapon : BaseSandboxWeapon
 		ShootEffects();
 
 		var ray = AimRay;
-		var muzzlePos = GetMuzzleTransform().Position;
-		var spawnPos = muzzlePos + ray.Forward * 64f;
-
+		var muzzle = GetMuzzleTransform();
+		var spawnPos = muzzle.Position;
 		if ( HasOwner )
 		{
-			spawnPos = CheckThrowPosition( Owner, muzzlePos, spawnPos );
-
-			if ( KickView() )
-				_hasFired = true;
+			spawnPos = CheckMuzzlePosition( Owner, spawnPos );
+			KickView();
 		}
 
 		// The attack runs once on the owner - CreateProjectile is a host RPC, so the rocket spawns
 		// exactly once, on the host.
-		CreateProjectile( spawnPos, ray.Forward, ProjectileSpeed );
+		CreateProjectile( spawnPos, muzzle.Rotation.Forward, ray.Forward );
 	}
 
-	/// <summary>
-	/// Muzzle flash + launch sound. Plays for the shooter (predicted) and, via the host relay, everyone else.
-	/// </summary>
-
-	private Vector3 CheckThrowPosition( Player player, Vector3 eyePosition, Vector3 grenadePosition )
+	// A first-person barrel can extend through nearby cover.
+	private Vector3 CheckMuzzlePosition( Player player, Vector3 muzzle )
 	{
-		var tr = Scene.Trace.Box( BBox.FromPositionAndSize( Vector3.Zero, 8.0f ), eyePosition, grenadePosition )
+		var trace = Scene.Trace.Box( BBox.FromPositionAndSize( Vector3.Zero, 8f ), player.EyeTransform.Position, muzzle )
 			.WithoutTags( "trigger", "ragdoll", "player", "effect" )
 			.IgnoreGameObjectHierarchy( player.GameObject )
 			.Run();
 
-		if ( tr.Hit )
-			return tr.EndPosition;
-
-		return grenadePosition;
+		return trace.Hit ? trace.EndPosition : muzzle;
 	}
 
 	/// <summary>
 	/// Creates the projectile with the host's permission
 	/// </summary>
 	[Rpc.Host]
-	void CreateProjectile( Vector3 start, Vector3 direction, float speed )
+	void CreateProjectile( Vector3 start, Vector3 barrelDirection, Vector3 aimDirection )
 	{
 		if ( !Rpc.Caller.IsHost && Rpc.Caller != Network.Owner ) return;
 
-		var go = ProjectilePrefab?.Clone( start );
+		if ( Projectile.IsValid() || !ProjectilePrefab.IsValid() ) return;
+		_laserRay = null;
+		var go = ProjectilePrefab.Clone( start );
 
 		var projectile = go.GetComponent<RpgProjectile>();
 		Assert.True( projectile.IsValid(), "RpgProjectile not on projectile prefab" );
@@ -180,10 +172,17 @@ public sealed class RpgWeapon : BaseSandboxWeapon
 		else if ( ControlContext.Player.IsValid() )
 			projectile.Instigator = ControlContext.Player;
 
-		go.NetworkSpawn();
-
+		go.AddComponent<PhysicsFilter>().Body = AimIgnoreRoot;
 		Projectile = projectile;
-		projectile.UpdateDirection( direction, speed );
+		projectile.Launch( this, barrelDirection, aimDirection );
+		go.NetworkSpawn();
+	}
+
+	internal void OnRocketDestroyed( RpgProjectile rocket )
+	{
+		if ( Projectile != rocket ) return;
+		Projectile = null;
+		if ( IsActive && AutoReload && CanReload() ) Reload();
 	}
 
 	/// <summary>

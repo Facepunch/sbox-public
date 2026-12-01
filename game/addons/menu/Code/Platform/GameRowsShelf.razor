@@ -38,15 +38,15 @@
     @if ( !showRecents && !showFavourites && !showDownloaded )
     {
         <div class="library-empty" style="min-height: @(EmptyHeight)px">
-            <i class="icon">search_off</i>
-            <label>#menu.games.no_library_search_results</label>
+            <i>search_off</i>
+            <label>#menu.games.nothing_found</label>
         </div>
     }
 </root>
 
 @code
 {
-    const int EmptyHeight = 72;
+    const int EmptyHeight = 160;
     GameShelf RecentShelf;
 
     public string Search { get; private set; } = "";

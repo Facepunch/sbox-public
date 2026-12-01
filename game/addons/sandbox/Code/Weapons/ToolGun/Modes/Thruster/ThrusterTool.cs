@@ -5,15 +5,20 @@
 [Icon( "rocket_launch" )]
 [ClassName( "thrustertool" )]
 [Group( "#tool.group.building" )]
-public sealed class ThrusterTool : ToolMode
+public sealed class ThrusterTool : EntityPlacementTool<ThrusterEntity>
 {
 	public override bool UseSnapGrid => true;
-	public override IEnumerable<string> TraceIgnoreTags => IgnoreConstraintTags;
 
 	[Property, ResourceSelect( Extension = "tdef", AllowPackages = true ), Title( "#tool.name.thruster" )]
+	[Change( nameof( LoadThrusterDefaults ) )]
 	public string Definition { get; set; } = "entities/thruster/basic.tdef";
 
-	// the same settings as ThrusterEntity, put on the placed thruster. Power and Invert are left to each thruster's prefab
+	[Property, Range( 0, 4 ), Title( "#tool.setting.power" ), Group( "#tool.setting.group.behavior" ), Order( 0 )]
+	public float Power { get; set; } = 0.5f;
+
+	[Property, Title( "#tool.setting.invert" ), Group( "#tool.setting.group.behavior" ), Order( 0 )]
+	public bool Invert { get; set; } = false;
+
 	[Property, Title( "#tool.setting.hide_effects" ), Group( "#tool.setting.group.behavior" ), Order( 0 )]
 	public bool HideEffects { get; set; } = false;
 
@@ -30,12 +35,24 @@ public sealed class ThrusterTool : ToolMode
 
 	Vector3 _axis = Vector3.Up;
 
+	void LoadThrusterDefaults()
+	{
+		if ( string.IsNullOrEmpty( Definition ) ) return;
+
+		var prefab = ResourceLibrary.Get<ThrusterDefinition>( Definition )?.Prefab;
+		var thruster = prefab?.GetScene()?.GetComponentInChildren<ThrusterEntity>( true );
+		if ( !thruster.IsValid() ) return;
+
+		Power = thruster.Power;
+		Invert = thruster.Invert;
+	}
+
 	protected override void OnStart()
 	{
 		base.OnStart();
 
-		RegisterAction( ToolInput.Primary, () => "#tool.hint.thrustertool.place", OnPlace );
-		RegisterAction( ToolInput.Secondary, () => "#tool.hint.thrustertool.place_no_weld", OnPlaceNoWeld );
+		RegisterPlacementAction( ToolInput.Primary, "#tool.hint.thrustertool.place", OnPlace );
+		RegisterPlacementAction( ToolInput.Secondary, "#tool.hint.thrustertool.place_no_weld", OnPlaceNoWeld );
 		RegisterAction( ToolInput.Reload, () => "#tool.hint.thrustertool.toggle_axis", OnToggleAxis );
 	}
 
@@ -53,7 +70,7 @@ public sealed class ThrusterTool : ToolMode
 		if ( thrusterDef == null ) return;
 
 		var placementTrans = GetPlacementTransform( select );
-		Spawn( select, thrusterDef.Prefab, placementTrans, false, WriteConfiguration<ThrusterEntity>() );
+		Spawn( select, thrusterDef.Prefab, placementTrans, false, WriteConfiguration<ThrusterEntity>(), Input.Down( "run" ) );
 		ShootEffects( select );
 	}
 
@@ -66,7 +83,7 @@ public sealed class ThrusterTool : ToolMode
 		if ( thrusterDef == null ) return;
 
 		var placementTrans = GetPlacementTransform( select );
-		Spawn( select, thrusterDef.Prefab, placementTrans, true, WriteConfiguration<ThrusterEntity>() );
+		Spawn( select, thrusterDef.Prefab, placementTrans, true, WriteConfiguration<ThrusterEntity>(), Input.Down( "run" ) );
 		ShootEffects( select );
 	}
 
@@ -80,13 +97,13 @@ public sealed class ThrusterTool : ToolMode
 		return placementTrans;
 	}
 
-	public override void OnControl()
+	protected override void CopyPlacementSettings( ThrusterEntity entity )
 	{
-		base.OnControl();
+		Definition = FindDefinition<ThrusterDefinition>( entity, x => x.Prefab ) ?? Definition;
+	}
 
-		var select = TraceSelect();
-		if ( !select.IsValid() ) return;
-
+	protected override void DrawPlacementPreview( SelectionPoint select )
+	{
 		var thrusterDef = ResourceLibrary.Get<ThrusterDefinition>( Definition );
 		if ( thrusterDef == null ) return;
 
@@ -96,10 +113,10 @@ public sealed class ThrusterTool : ToolMode
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	public void Spawn( SelectionPoint point, PrefabFile thrusterPrefab, Transform tx, bool noWeld, string configuration )
+	public void Spawn( SelectionPoint point, PrefabFile thrusterPrefab, Transform tx, bool noWeld, string configuration, bool forceNew = false )
 	{
-		if ( !CanTarget( point ) ) return;
-		if ( !FireToolAction( noWeld ? ToolInput.Secondary : ToolInput.Primary ) ) return;
+		var input = noWeld ? ToolInput.Secondary : ToolInput.Primary;
+		if ( !ShouldPlace( point, forceNew, input, existing => ApplyConfiguration( existing, configuration ) ) ) return;
 
 		if ( thrusterPrefab == null )
 			return;
@@ -117,7 +134,7 @@ public sealed class ThrusterTool : ToolMode
 			// attach it
 			var joint = thruster.AddComponent<FixedJoint>();
 			joint.Attachment = Joint.AttachmentMode.LocalFrames;
-			joint.LocalFrame2 = point.GameObject.WorldTransform.WithScale( 1 ).ToLocal( tx );
+			joint.LocalFrame2 = point.GetWeldFrame( tx );
 			joint.LocalFrame1 = new Transform();
 			joint.AngularFrequency = 0;
 			joint.LinearFrequency = 0;
@@ -141,7 +158,7 @@ public sealed class ThrusterTool : ToolMode
 
 		CheckContraptionStats( point.GameObject );
 
-		FirePostToolAction( noWeld ? ToolInput.Secondary : ToolInput.Primary );
+		FirePostToolAction( input );
 	}
 
 }

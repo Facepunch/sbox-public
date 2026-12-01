@@ -1,6 +1,5 @@
 /// <summary>
-/// Shared video output for physical cameras and camera weapons. Owns the render target
-/// and render demand; producers only supply the lens view and TVs consume this component.
+/// Send this camera's view to a TV.
 /// </summary>
 [Title( "#entity.name.camera_feed" ), Icon( "videocam" ), SignalOutput( Default = true )]
 public sealed class CameraFeed : Component, Global.ISaveEvents
@@ -21,13 +20,17 @@ public sealed class CameraFeed : Component, Global.ISaveEvents
 	}
 
 	public Transform ViewTransform => Camera.IsValid() ? Camera.WorldTransform : WorldTransform;
-	/// <summary>The authored lens mount, unaffected by temporary held/tracking view overrides.</summary>
+	/// <summary>
+	/// The authored lens mount, unaffected by temporary held/tracking view overrides.
+	/// </summary>
 	public Transform PhysicalViewTransform => _overridingView && Camera.IsValid()
 		? (Camera.GameObject.Parent?.WorldTransform ?? global::Transform.Zero).ToWorld( _localView )
 		: ViewTransform;
 	public Texture RenderTexture => Active ? _renderTexture : null;
 
-	/// <summary>A visible TV requests frames. Multiple TVs can share a feed without disabling each other.</summary>
+	/// <summary>
+	/// A visible TV requests frames. Multiple TVs can share a feed without disabling each other.
+	/// </summary>
 	public Texture RequestFrame()
 	{
 		if ( !Active || !Camera.IsValid() ) return null;
@@ -59,7 +62,9 @@ public sealed class CameraFeed : Component, Global.ISaveEvents
 		if ( Camera.IsValid() && _renderTexture.IsValid() ) Camera.RenderTarget = _renderTexture;
 	}
 
-	/// <summary>Use the lens's physical transform, restoring it after a held-camera override.</summary>
+	/// <summary>
+	/// Use the lens's physical transform, restoring it after a held-camera override.
+	/// </summary>
 	public void UseLensView( float fov )
 	{
 		if ( !Camera.IsValid() ) return;
