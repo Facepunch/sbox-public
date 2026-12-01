@@ -23,6 +23,7 @@ public static class PlatformMenu
 		IsSwitching = false;
 		IsCovering = false;
 		LocalGames = [];
+		lastBackdrops.Clear();
 	}
 
 	/// <summary>
@@ -93,6 +94,12 @@ public static class PlatformMenu
 	public static string Title => CurrentId != 0 ? Details?.Title : Current?.Title;
 
 	public static string Art => CurrentId != 0 ? Details?.Images.FirstOrDefault() ?? Details?.Thumbnail : Current?.Screenshots?.FirstOrDefault()?.Url ?? Current?.ThumbWide ?? Current?.Thumb;
+
+	static readonly Dictionary<string, string> lastBackdrops = new( StringComparer.OrdinalIgnoreCase );
+
+	public static string BackdropArt => Current is { IsRemote: false } && lastBackdrops.TryGetValue( Current.FullIdent, out var backdrop )
+		? backdrop
+		: Art;
 
 	public static string LaunchMode => (CurrentId != 0 ? Details?.GetMeta( "LaunchMode", "default" ) : Current?.Info.LaunchMode) ?? "default";
 
@@ -554,6 +561,7 @@ public static class PlatformMenu
 	/// </summary>
 	static async Task ShowFront()
 	{
+		PickBackdrop();
 		var art = PreloadArtAsync();
 
 		if ( Game.InGame )
@@ -563,6 +571,24 @@ public static class PlatformMenu
 		}
 
 		await art;
+	}
+
+	static void PickBackdrop()
+	{
+		if ( Current is not { IsRemote: false } package ) return;
+
+		var backgrounds = MenuUtility.GetMenuBackgrounds( package );
+		var ident = package.FullIdent;
+		if ( backgrounds.Count == 0 )
+		{
+			lastBackdrops.Remove( ident );
+			return;
+		}
+
+		if ( backgrounds.Count > 1 && lastBackdrops.TryGetValue( ident, out var previous ) )
+			backgrounds = backgrounds.Where( background => background != previous ).ToArray();
+
+		lastBackdrops[ident] = backgrounds[Random.Shared.Next( backgrounds.Count )];
 	}
 
 	/// <summary>
@@ -623,7 +649,7 @@ public static class PlatformMenu
 	/// </summary>
 	static async Task PreloadArtAsync()
 	{
-		var loads = new[] { Art }
+		var loads = new[] { BackdropArt, Art }
 			.Where( x => !string.IsNullOrWhiteSpace( x ) )
 			.Distinct()
 			.Select( x => Texture.LoadAsync( x, false ) )

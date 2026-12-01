@@ -32,6 +32,11 @@ public static partial class MenuUtility
 	public static Package[] FindInstalledGames() => FindInstalledProjects( "game" );
 
 	/// <summary>
+	/// Project artwork for a local game's default menu.
+	/// </summary>
+	public static IReadOnlyList<string> GetMenuBackgrounds( Package package ) => (package as LocalPackage)?.MenuBackgrounds ?? [];
+
+	/// <summary>
 	/// Map packages available to the chooser from registered local projects.
 	/// </summary>
 	public static Package[] FindInstalledMaps() => FindInstalledProjects( "map" );

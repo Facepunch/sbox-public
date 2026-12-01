@@ -26,6 +26,8 @@ internal sealed class LocalPackage : Package
 	public Compiler Compiler => Project.Compiler;
 	public Compiler EditorCompiler => Project.EditorCompiler;
 
+	internal IReadOnlyList<string> MenuBackgrounds { get; private set; }
+
 	/// <summary>
 	/// Create the local package and read its presentation from the project.
 	/// </summary>
@@ -79,12 +81,19 @@ internal sealed class LocalPackage : Package
 		ThumbWide = PresentationImage( "presentation/thumb-wide.png" ) ?? Thumb;
 		ThumbTall = PresentationImage( "presentation/thumb-tall.png" ) ?? Thumb;
 		VideoThumb = null;
-		Screenshots = (files?.FindFile( "presentation/screenshots" ) ?? [])
-			.Where( x => System.IO.Path.GetExtension( x ).ToLowerInvariant() is ".png" or ".jpg" or ".gif" or ".webp" or ".svg" )
-			.Order( StringComparer.OrdinalIgnoreCase )
-			.Select( x => PresentationImage( $"presentation/screenshots/{x}" ) )
+		Screenshots = ReadPresentationImages( "presentation/screenshots" )
 			.Select( x => new Screenshot { Url = x, Thumb = x } )
 			.ToArray();
+		MenuBackgrounds = ReadPresentationImages( "presentation/backgrounds" ).ToArray();
+	}
+
+	IEnumerable<string> ReadPresentationImages( string folder )
+	{
+		return (Project.FileSystem?.FindFile( folder ) ?? [])
+			.Where( x => System.IO.Path.GetExtension( x ).ToLowerInvariant() is ".png" or ".jpg" or ".gif" or ".webp" or ".svg" )
+			.Order( StringComparer.OrdinalIgnoreCase )
+			.Select( x => PresentationImage( $"{folder}/{x}" ) )
+			.Where( x => x is not null );
 	}
 
 	/// <summary>

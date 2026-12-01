@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+/presentation/backgrounds/*.webp filter=lfs diff=lfs merge=lfs -text
