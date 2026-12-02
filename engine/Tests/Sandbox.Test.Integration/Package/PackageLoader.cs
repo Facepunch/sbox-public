@@ -419,4 +419,71 @@ public partial class PackageLoaderTest
 		Assert.AreEqual( 1, Array.IndexOf( sorted, package1 ) );
 		Assert.AreEqual( 2, Array.IndexOf( sorted, package2 ) );
 	}
+
+	/// <summary>
+	/// Enrolls assemblies compiled after <see cref="Sandbox.PackageLoader.Enroller.LoadPackage"/>.
+	/// </summary>
+	[TestMethod]
+	public async Task LoadPackageEnrollsAssembliesCompiledAfterLoad()
+	{
+		var binDir = "unittest/addons/spacewars/.bin";
+		if ( System.IO.Directory.Exists( binDir ) )
+			System.IO.Directory.Delete( binDir, true );
+
+		var (library, packageLoader, enroller) = Preamble();
+
+		var project = Project.AddFromFile( "unittest/addons/spacewars" );
+		await Project.SyncWithPackageManager();
+
+		enroller.LoadPackage( project.Package.FullIdent );
+		Assert.AreEqual( 0, library.Types.Count, "Library has no classes before compilation" );
+
+		var compileSuccess = await Project.CompileAsync();
+		Assert.IsTrue( compileSuccess, "Project should compile" );
+
+		packageLoader.QueueCompiledAssemblies( Project.CompileGroup.BuildResult.Output );
+		packageLoader.Tick();
+
+		Assert.AreNotEqual( 0, library.Types.Count, "Library has classes after compilation and Tick" );
+		Assert.IsNotNull( library.GetType( "SpaceWarsGameManager" ), "Found game class" );
+
+		enroller.Dispose();
+		packageLoader.Dispose();
+
+		PackageManager.UnmountAll();
+		Assert.AreEqual( 0, PackageManager.MountedFileSystem.FileCount );
+	}
+
+	/// <summary>
+	/// Skips late-compiled assemblies when <c>enrollAssemblies</c> is false.
+	/// </summary>
+	[TestMethod]
+	public async Task LoadPackageWithoutEnrollSkipsAssembliesCompiledAfterLoad()
+	{
+		var binDir = "unittest/addons/spacewars/.bin";
+		if ( System.IO.Directory.Exists( binDir ) )
+			System.IO.Directory.Delete( binDir, true );
+
+		var (library, packageLoader, enroller) = Preamble();
+
+		var project = Project.AddFromFile( "unittest/addons/spacewars" );
+		await Project.SyncWithPackageManager();
+
+		enroller.LoadPackage( project.Package.FullIdent, enrollAssemblies: false );
+		Assert.AreEqual( 0, library.Types.Count );
+
+		var compileSuccess = await Project.CompileAsync();
+		Assert.IsTrue( compileSuccess, "Project should compile" );
+
+		packageLoader.QueueCompiledAssemblies( Project.CompileGroup.BuildResult.Output );
+		packageLoader.Tick();
+
+		Assert.AreEqual( 0, library.Types.Count, "Enroller with enrollAssemblies: false should not enroll compiled assemblies" );
+
+		enroller.Dispose();
+		packageLoader.Dispose();
+
+		PackageManager.UnmountAll();
+		Assert.AreEqual( 0, PackageManager.MountedFileSystem.FileCount );
+	}
 }
