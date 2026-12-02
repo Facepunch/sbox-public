@@ -268,7 +268,7 @@ public sealed class SessionRenderer
 		var exposureStart = 0.5f - exposureFraction * 0.5f;
 		var exposureEnd = 0.5f + exposureFraction * 0.5f;
 
-		var accumulate = new ComputeShader( "moviemaker_accumulate_cs" );
+		var accumulate = new ComputeShader( "shaders/moviemaker/moviemaker_accumulate_cs.shader" );
 
 		if ( subFrameCount > 1 )
 		{
@@ -279,7 +279,7 @@ public sealed class SessionRenderer
 			accumulate.Attributes.Set( "InvFrames", 1f / (subFrameCount * multisampleCount) );
 		}
 
-		var alphaDivide = new ComputeShader( "moviemaker_alphadivide_cs" );
+		var alphaDivide = new ComputeShader( "shaders/moviemaker/moviemaker_alphadivide_cs.shader" );
 
 		alphaDivide.Attributes.Set( "Accumulated", accumulatedTex );
 
