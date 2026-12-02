@@ -71,6 +71,20 @@ public class StyleSheet
 		Panel.ForgetPackageInlineStyleSheets();
 	}
 
+	/// <summary>
+	/// At shutdown: every context's sheets go, with the images their styles hold.
+	/// </summary>
+	internal static void ReleaseAll()
+	{
+		lock ( AllLoaded )
+		{
+			foreach ( var sheet in AllLoaded ) sheet?.Release();
+			AllLoaded.Clear();
+		}
+
+		Panel.ForgetPackageInlineStyleSheets();
+	}
+
 	public List<StyleBlock> Nodes { get; set; } = new List<StyleBlock>();
 
 	// Rules bucketed by the class their subject needs, so a panel only tests rules for its own classes

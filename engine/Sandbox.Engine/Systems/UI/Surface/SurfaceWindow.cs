@@ -87,6 +87,10 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 
 	internal SdlWindow Window { get; set; }
 	SceneCamera _camera;
+
+	// The swap chain and target the window presents on Borealis.Gpu
+	// and the camera drawing into it (which then only holds the background settings)
+	BorealisGpuWindow _borealis;
 	SceneWorld _world;
 
 	/// <summary>
@@ -548,7 +552,6 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 		_applyingFullscreen = true;
 		try
 		{
-			Window.Flush();
 			var desktop = Fullscreen && ExclusiveFullscreen ? SdlDisplay.GetDesktopMode( SdlDisplay.ForWindow( Handle ) ) : default;
 			if ( Window.SetFullscreen( Fullscreen, desktop.Width, desktop.Height, desktop.RefreshRate ) ) return true;
 			_fullscreenPending = true;
@@ -825,7 +828,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	/// </summary>
 	internal void CreateRenderer( string name, bool vsync )
 	{
-		Window.CreateSwapChain( name, SwapChainMultisample, vsync );
+		if ( RenderBackend.Default is BorealisGpuRenderBackend borealis ) _borealis = new BorealisGpuWindow( borealis, Window.Handle, vsync );
 
 		_world = new SceneWorld();
 
@@ -892,6 +895,9 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 
 		var window = Window;
 		Window = null;
+		var borealis = _borealis;
+		_borealis = null;
+		borealis?.ReleaseTarget();
 
 		if ( window is null )
 			return;
@@ -900,6 +906,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 		// which needs the window it presented to still there
 		EngineLoop.DisposeAtFrameEnd( new Sandbox.Utility.DisposeAction( () =>
 		{
+			borealis?.Dispose();
 			PanelWindowInput.DetachWindow( window.Handle );
 			window.Dispose();
 		} ) );
@@ -1004,26 +1011,14 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 
 	/// <summary>
 	/// The icon in the title bar and on the taskbar button. The OS scales it, so 32 or 64 pixels
-	/// square is plenty; it's copied, so the bitmap can go afterwards.
+	/// square is plenty; it's copied, so the bitmap can go afterwards. Does nothing on macOS: windows
+	/// there have no icon and SDL would replace the app's Dock icon, which <see cref="SdlWindow"/> sets.
 	/// </summary>
 	public void SetIcon( Bitmap icon )
 	{
-		if ( Handle == IntPtr.Zero || icon is null ) return;
+		if ( icon is null || OperatingSystem.IsMacOS() ) return;
 
-		var pixels = icon.GetPixels32();
-
-		unsafe
-		{
-			fixed ( Color32* p = pixels )
-			{
-				// SDL_PIXELFORMAT_RGBA32 is byte-ordered RGBA on either endian.
-				var format = Sdl.PixelFormatRgba32;
-				var surface = Sdl.CreateSurfaceFrom( icon.Width, icon.Height, format, (IntPtr)p, icon.Width * 4 );
-				if ( surface == IntPtr.Zero ) return;
-				try { Sdl.SetWindowIcon( Handle, surface ); }
-				finally { Sdl.DestroySurface( surface ); }
-			}
-		}
+		Window?.SetIcon( icon );
 	}
 
 	/// <summary>
