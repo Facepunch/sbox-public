@@ -85,6 +85,41 @@ public class AudioTest
 	}
 
 	/// <summary>
+	/// Counts its removals: <see cref="AudioProcessor.OnDestroy"/> runs once the mix is done with it.
+	/// </summary>
+	class RemovalProbe : AudioProcessor
+	{
+		public int Destroyed;
+
+		protected override void ProcessSingleChannel( AudioChannel channel, Span<float> input ) { }
+
+		protected override void OnDestroy() => Destroyed++;
+	}
+
+	/// <summary>
+	/// With no output device nothing mixes, so a removed processor waited in the mix's removal queue for good, and with it
+	/// whatever owned it (a closed game's whole assembly context). Once nothing has mixed for a while, the main thread
+	/// disposes it.
+	/// </summary>
+	[TestMethod]
+	public void RemovedProcessorsAreDisposedWhenNothingMixes()
+	{
+		Mixer.ResetToDefault();
+
+		// A mix first, so the idle time counts from now
+		MixingThread.MixOneBuffer();
+		var now = System.Diagnostics.Stopwatch.GetTimestamp();
+		MixingThread.DrainWhenNotMixing( now );
+
+		var probe = new RemovalProbe();
+		Mixer.Master.AddProcessor( probe );
+		Mixer.Master.RemoveProcessor( probe );
+
+		MixingThread.DrainWhenNotMixing( now + (long)(MixingThread.IdleSeconds * 2 * System.Diagnostics.Stopwatch.Frequency) );
+		Assert.AreEqual( 1, probe.Destroyed );
+	}
+
+	/// <summary>
 	/// Built in memory rather than loaded from disk, so the mix graph tests don't have to wait
 	/// on an async resource load to produce a sampler.
 	/// </summary>

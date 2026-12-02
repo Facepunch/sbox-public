@@ -1,5 +1,3 @@
-using System;
-
 namespace SceneTests;
 
 /// <summary>
@@ -9,27 +7,40 @@ namespace SceneTests;
 public class SceneSkyTests
 {
 	/// <summary>
-	/// Skies created through native interop must expose their material and subsequent native changes.
+	/// A sky's settings are kept in managed code: it starts with its material and native's defaults, and changes stay managed.
 	/// </summary>
 	[TestMethod]
-	public void MaterialTracksNativeCreationAndChanges()
+	public void SettingsAreManaged()
 	{
 		var world = new SceneWorld();
 		try
 		{
 			var material = Material.Load( "materials/skybox/skybox_day_01.vmat" );
-			var sky = NativeEngine.CSceneSystem.CreateSkyBox( material.native, world );
-			Assert.AreSame( material, sky.Material );
+			var sky = new SceneSkyBox( world, material );
+			Assert.AreSame( material, sky.Material, "a sky starts with its material" );
+			Assert.AreEqual( SceneSkyBox.FogType.Distance, sky.FogParams.FogType, "and native's defaults" );
+			Assert.AreEqual( -25.0f, sky.FogParams.FogMinStart );
 
 			var replacement = material.CreateCopy();
-			var nativeSky = (NativeEngine.CSceneSkyBoxObject)sky.native;
-			nativeSky.SetMaterial( replacement.native );
+			var fog = new SceneSkyBox.FogParamInfo { FogType = SceneSkyBox.FogType.Angular, FogMinStart = 1, FogMinEnd = 2, FogMaxStart = 3, FogMaxEnd = 4 };
+
+			sky.SkyMaterial = replacement;
+			sky.SkyTint = Color.Red;
+			sky.FogParams = fog;
 			Assert.AreSame( replacement, sky.Material );
-			nativeSky.SetMaterial( default );
-			Assert.IsNull( sky.Material );
+			Assert.AreEqual( Color.Red, sky.SkyTint );
+			Assert.AreEqual( fog, sky.FogParams );
 
 			sky.SkyMaterial = material;
+			sky.SkyTint = Color.Blue;
+			sky.FogParams = default;
 			Assert.AreSame( material, sky.Material );
+			Assert.AreEqual( Color.Blue, sky.SkyTint );
+			Assert.AreEqual( default, sky.FogParams );
+
+			sky.SkyMaterial = null;
+			Assert.IsNull( sky.Material );
+			sky.SkyMaterial = material;
 			sky.Delete();
 			Assert.IsNull( sky.Material );
 		}
@@ -51,7 +62,7 @@ public class SceneSkyTests
 			var material = Material.Load( "materials/skybox/skybox_day_01.vmat" );
 			var first = new SceneSkyBox( world, material );
 			var middle = new SceneSkyBox( world, material );
-			var last = NativeEngine.CSceneSystem.CreateSkyBox( material.native, world );
+			var last = new SceneSkyBox( world, material );
 			first.Tags.Add( "first" );
 			last.Tags.Add( "last" );
 			using var camera = new SceneCamera();
@@ -111,10 +122,10 @@ public class SceneSkyTests
 			for ( int i = 0; i < 10; i++ )
 				world.GetSky( camera.RenderTags, camera.ExcludeTags );
 
-			var before = GC.GetAllocatedBytesForCurrentThread();
+			var before = System.GC.GetAllocatedBytesForCurrentThread();
 			for ( int i = 0; i < 10; i++ )
 				world.GetSky( camera.RenderTags, camera.ExcludeTags );
-			var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+			var allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
 
 			Assert.AreEqual( 0L, allocated );
 		}
@@ -125,10 +136,10 @@ public class SceneSkyTests
 	}
 
 	/// <summary>
-	/// The renderer refreshes sky selection for each camera, including native material changes without notifications.
+	/// Sky filtering belongs to each view and never changes the world's unfiltered default.
 	/// </summary>
 	[TestMethod]
-	public void MirrorRefreshesSkyForEachView()
+	public void WorldRefreshesSkyForEachView()
 	{
 		var world = new SceneWorld();
 		try
@@ -138,32 +149,32 @@ public class SceneSkyTests
 			var last = new SceneSkyBox( world, material ) { SkyTint = Color.Blue };
 			last.Tags.Add( "last" );
 			using var camera = new SceneCamera { World = world };
-			var mirrorType = typeof( Sandbox.SceneRenderer.RenderWorld ).Assembly.GetType( "Sandbox.SceneRenderer.Bridge.SceneMirror", true );
-			using var mirror = (IDisposable)Activator.CreateInstance( mirrorType, [world] );
-			var renderWorld = (Sandbox.SceneRenderer.RenderWorld)mirrorType.GetProperty( "World" ).GetValue( mirror );
-			var sync = mirrorType.GetMethod( "Sync" );
+			using var render = new Sandbox.Rendering.Bridge.WorldRender( world );
+			var view = new Borealis.RenderView();
+			var otherView = new Borealis.RenderView();
+			using var otherCamera = new SceneCamera { World = world };
+			render.Prepare();
 
-			sync.Invoke( mirror, [camera, false] );
-			Assert.AreEqual( Color.Blue, renderWorld.Lighting.SkyTint );
+			render.FillViewLighting( view, camera, default );
+			Assert.AreEqual( Color.Blue, view.SkyTint );
 			camera.ExcludeTags.Add( "last" );
-			sync.Invoke( mirror, [camera, false] );
-			Assert.AreEqual( Color.Red, renderWorld.Lighting.SkyTint );
-			sync.Invoke( mirror, [camera, true] );
-			Assert.AreEqual( Color.Blue, renderWorld.Lighting.SkyTint );
+			render.FillViewLighting( view, camera, default );
+			Assert.AreEqual( Color.Red, view.SkyTint );
+			render.FillViewLighting( otherView, otherCamera, default );
+			Assert.AreEqual( Color.Blue, otherView.SkyTint );
+			Assert.AreEqual( Color.Blue, render.World.Lighting.SkyTint, "Applying the camera filter does not change the world default." );
 
-			var replacement = material.CreateCopy();
-			var nativeSky = (NativeEngine.CSceneSkyBoxObject)last.native;
-			nativeSky.SetMaterial( replacement.native );
 			camera.ExcludeTags.RemoveAll();
-			sync.Invoke( mirror, [camera, false] );
-			Assert.AreSame( replacement, renderWorld.Lighting.SkyMaterial );
-			nativeSky.SetMaterial( default );
-			sync.Invoke( mirror, [camera, false] );
-			Assert.IsNull( renderWorld.Lighting.SkyMaterial, "A null material on the newest sky must not reveal an older sky" );
+			last.SkyMaterial = null;
+			render.Prepare();
+			render.FillViewLighting( view, camera, default );
+			Assert.IsNull( view.SkyMaterial, "A null material on the newest sky must not reveal an older sky" );
 			first.RenderingEnabled = false;
 			last.RenderingEnabled = false;
-			sync.Invoke( mirror, [camera, false] );
-			Assert.IsNull( renderWorld.Lighting.SkyMaterial );
+			render.Prepare();
+			render.FillViewLighting( view, camera, default );
+			Assert.IsNull( view.SkyMaterial );
+			Assert.IsNull( render.World.Lighting.SkyMaterial );
 		}
 		finally
 		{
@@ -187,30 +198,24 @@ public class SceneSkyTests
 		{
 			ConVarSystem.SetInt( "r_3d_skybox", 1, true );
 			first = new SceneSkybox3D( world, firstWorld );
-			first.Update();
 			Assert.AreSame( first, world.GetRenderingSkybox() );
 			last = new SceneSkybox3D( world, lastWorld );
-			last.Update();
 			Assert.AreSame( last, world.GetRenderingSkybox(), "An empty child world still replaces its parent" );
 
 			ConVarSystem.SetInt( "r_3d_skybox", 0, true );
 			Assert.IsNull( world.GetRenderingSkybox() );
 			ConVarSystem.SetInt( "r_3d_skybox", 1, true );
 			last.Scale = 0;
-			last.Update();
 			Assert.IsNull( world.GetRenderingSkybox() );
 			last.Scale = -1;
-			last.Update();
 			Assert.IsNull( world.GetRenderingSkybox() );
 			last.Scale = 16;
-			last.Update();
 			Assert.AreSame( last, world.GetRenderingSkybox() );
 
 			first.Delete();
 			first = null;
 			Assert.IsNull( world.GetRenderingSkybox(), "Removing an older link also clears native's active child" );
 			first = new SceneSkybox3D( world, firstWorld );
-			first.Update();
 			Assert.AreSame( first, world.GetRenderingSkybox() );
 			first.Delete();
 			first = null;

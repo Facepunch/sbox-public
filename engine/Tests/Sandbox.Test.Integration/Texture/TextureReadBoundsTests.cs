@@ -70,7 +70,7 @@ public class TextureReadBoundsTests
 	public void GetPixelsAcceptsValidSubRect()
 	{
 		if ( Environment.GetEnvironmentVariable( "SBOX_TEST_GRAPHICS" ) != "1" )
-			Assert.Inconclusive( "Set SBOX_TEST_GRAPHICS=1 to read back GPU pixels." );
+			Missing.Gpu( "Set SBOX_TEST_GRAPHICS=1 to read back GPU pixels." );
 
 		using var texture = Texture.Create( 4, 4 ).Finish();
 		var buffer = new Color32[16];

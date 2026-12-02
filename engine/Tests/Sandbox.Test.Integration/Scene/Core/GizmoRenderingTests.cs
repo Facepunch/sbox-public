@@ -219,7 +219,7 @@ public class GizmoRenderingTests
 	[TestMethod]
 	public void RetainedBuffersOnlyUploadChangedVertices()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 		var world = new SceneWorld();
 		var batch = new VertexSceneObject( world )
 		{

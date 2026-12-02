@@ -13,7 +13,7 @@ public class LightModulatorRenderPreparationTests
 	public void InfinitePlaneAndWorldSizedUVs()
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var scene = Scene.CreateEditorScene();
 		using var scope = scene.Push();
@@ -77,7 +77,7 @@ public class LightModulatorRenderPreparationTests
 	public void EffectControlsPackAndRetainSettings()
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var scene = Scene.CreateEditorScene();
 		using var scope = scene.Push();
@@ -141,7 +141,7 @@ public class LightModulatorRenderPreparationTests
 	public void SmallRotationRefreshesCandidates()
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var scene = Scene.CreateEditorScene();
 		using var scope = scene.Push();
@@ -175,7 +175,7 @@ public class LightModulatorRenderPreparationTests
 	public void AppearanceChangesReuseCandidates()
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var scene = Scene.CreateEditorScene();
 		using var scope = scene.Push();
@@ -287,7 +287,7 @@ public class LightModulatorRenderPreparationTests
 	public void PrepareUntickedSceneAndImmediateChanges()
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var scene = Scene.CreateEditorScene();
 		using var scope = scene.Push();
@@ -359,7 +359,7 @@ public class LightModulatorRenderPreparationTests
 	public void CachedDataTracksExternalChanges()
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var scene = Scene.CreateEditorScene();
 		using var scope = scene.Push();

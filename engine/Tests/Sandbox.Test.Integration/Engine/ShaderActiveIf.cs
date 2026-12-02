@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using NativeEngine;
 using System.Collections.Generic;
 using Sandbox.Diagnostics;
@@ -8,30 +9,34 @@ namespace EngineTests;
 [TestClass]
 public class ShaderActiveIfTest
 {
+	/// <summary>
+	/// The material editor shows a texture input only in the feature states that use it. A shader with a compiled .shader_c
+	/// answers through its CVfx; one only a Slang module describes (skin's .shader is gone) through the module's
+	/// MATERIAL_INPUTS block, as the editor reads it (MaterialEditorDescription): complex's is standard's (ShaderAliases).
+	/// </summary>
 	[TestMethod]
-	[DataRow( "complex", "F_USE_BENT_NORMALS", "TextureBentNormal" )]
+	[DataRow( "complex", "F_DETAIL_TEXTURE", "TextureDetailMask" )]
 	[DataRow( "complex", "F_TRANSMISSIVE_BACKFACE_NDOTL", "TextureTransmissiveColor" )]
 	[DataRow( "skin", "F_USE_BENT_NORMALS", "TextureBentNormal" )]
 	[DataRow( "skin", "F_AGE_TEXTURE", "TextureAgeColor" )]
 	[DataRow( "skin", "F_AGE_TEXTURE", "TextureAgeNormal" )]
 	public void EditorUsesMaterialFeatureValues( string name, string feature, string input )
 	{
-		var shader = new Shader();
-		try
-		{
-			Assert.IsTrue( shader.LoadCompiledForRecompile( System.IO.Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), $"core/shaders/{name}.shader" ) ) );
-			Assert.IsFalse( shader.native.IsUiVariableActive( input, feature, 0 ), "Inactive texture input was visible." );
-			Assert.IsTrue( shader.native.IsUiVariableActive( input, feature, 1 ), "Active texture input was hidden." );
-			Assert.IsTrue( shader.native.IsUiVariableActive( "TextureColor", feature, 0 ), "Unconditional texture disappeared." );
-			Assert.IsFalse( shader.native.IsUiVariableActive( input, feature, 0 ), "Toggling the feature did not hide the input again." );
-		}
-		finally { shader.Destroy(); }
+		var shaders = System.IO.Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "core", "shaders" );
+		var module = Sandbox.ShaderCompiler.PassModule.Read( System.IO.Path.Combine( shaders, $"{Borealis.Source2.Shaders.ShaderAliases.Resolve( name )}.shader" ), [shaders] );
+		bool active( string variable, string f, int value ) => Sandbox.ShaderCompiler.MaterialEditorDescription.Describe( module, new Dictionary<string, int> { [f] = value } )
+			.Split( '\n' ).Any( l => l.StartsWith( $"variable\t{variable}\t", StringComparison.Ordinal ) );
+
+		Assert.IsFalse( active( input, feature, 0 ), "Inactive texture input was visible." );
+		Assert.IsTrue( active( input, feature, 1 ), "Active texture input was hidden." );
+		Assert.IsTrue( active( "TextureColor", feature, 0 ), "Unconditional texture disappeared." );
+		Assert.IsFalse( active( input, feature, 0 ), "Toggling the feature did not hide the input again." );
 	}
 
 	[TestMethod]
 	public void MissingOptionalTexturesUseFallbacks()
 	{
-		if ( Environment.GetEnvironmentVariable( "SBOX_TEST_GRAPHICS" ) != "1" ) Assert.Inconclusive( "Requires Vulkan." );
+		if ( Environment.GetEnvironmentVariable( "SBOX_TEST_GRAPHICS" ) != "1" ) Missing.Gpu( "Requires Vulkan." );
 		var assets = System.IO.Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "addons/citizen/Assets" );
 		FullFileSystem.AddProjectPath( "activeif-citizen", Project.NativeSearchPath( assets ) );
 		g_pResourceSystem.InvalidateDatabase();
@@ -64,7 +69,7 @@ public class ShaderActiveIfTest
 				try
 				{
 					Assert.IsTrue( material.IsValid );
-					Assert.AreEqual( $"shaders/{name}.shader", material.Shader.native.GetFilename() );
+					Assert.AreEqual( $"shaders/{name}.shader", material.Shader.ResourcePath );
 					Assert.IsFalse( material.native.HasParam( "g_tBentNormal" ), "Fixture must omit optional textures." );
 					material.SetFeature( "F_USE_BENT_NORMALS", 0 );
 					if ( name == "skin" ) material.SetFeature( "F_AGE_TEXTURE", 0 );
@@ -105,7 +110,7 @@ public class ShaderActiveIfTest
 				Assert.IsNotNull( supplied );
 				active.SetFeature( "F_AGE_TEXTURE", 0 );
 				active.SetFeature( "F_AGE_TEXTURE", 1 );
-				Assert.AreEqual( supplied.native, active.GetTexture( "g_tAgeColor" )?.native, "Feature toggle discarded the supplied texture." );
+				Assert.AreSame( supplied, active.GetTexture( "g_tAgeColor" ), "Feature toggle discarded the supplied texture." );
 			}
 			finally { active.Destroy(); }
 		}
@@ -127,8 +132,7 @@ public class ShaderActiveIfTest
 				EngineGlobal.SourceEnginePanelAppFrame();
 				scene.GameTick( 0 );
 				camera.RenderToTexture( target );
-				g_pRenderDevice.Present( IntPtr.Zero );
-				g_pRenderDevice.ForceFlushGPU( IntPtr.Zero );
+				Graphics.FlushGPU();
 				EngineLoop.DrainFrameEndDisposables();
 				RenderTarget.EndOfFrame();
 				EngineLoop.RunAsyncTasks();

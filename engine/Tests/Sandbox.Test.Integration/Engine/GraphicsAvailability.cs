@@ -8,16 +8,15 @@ public class GraphicsAvailabilityTest
 	[TestMethod]
 	public void AvailabilityMatchesInitializedRenderer()
 	{
-		Assert.AreEqual(
-			g_pRenderDevice.GetRenderDeviceAPI() != NativeEngine.RenderDeviceAPI_t.RENDER_DEVICE_API_EMPTY,
-			Graphics.IsAvailable );
+		// Borealis.Gpu drawing over Source 2's empty device
+		Assert.AreEqual( RenderBackend.Default is BorealisGpuRenderBackend, Graphics.IsAvailable );
 	}
 
 	[TestMethod]
 	public void EmptyRendererBuildsPanelSnapshotWithoutGpuBuffers()
 	{
-		if ( g_pRenderDevice.GetRenderDeviceAPI() != NativeEngine.RenderDeviceAPI_t.RENDER_DEVICE_API_EMPTY )
-			Assert.Inconclusive( "Requires the empty renderer." );
+		if ( Graphics.IsAvailable )
+			Assert.Inconclusive( "Requires the empty renderer with nothing drawing." );
 
 		var root = new RootPanel { RenderedManually = true, PanelBounds = new Rect( 0, 0, 64, 64 ) };
 		try

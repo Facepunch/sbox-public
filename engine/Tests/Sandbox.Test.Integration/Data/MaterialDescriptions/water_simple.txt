@@ -1,0 +1,62 @@
+# The material editor description of water_simple.shader's vfx compile (.../sbox-native-master/game/core/shaders/water_simple.shader_c) in each feature state
+# MaterialEditorDescriptionTests checks, taken with SBOX_UPDATE_MATERIAL_DESCRIPTIONS. The no-features state (==) is whole; the others
+# list the variables and attributes they add (+) to it or drop (-) from it.
+==
+feature	F_DO_NOT_CAST_SHADOWS	min=0	max=1	group=Rendering	strings=	hidden=0	newdefault=-1
+feature	F_RENDER_BACKFACES	min=0	max=1	group=Rendering	strings=	hidden=0	newdefault=-1
+feature	F_MORPH_SUPPORTED	min=0	max=1	group=Animation	strings=	hidden=0	newdefault=-1
+feature	F_TEXTURE_FILTERING	min=0	max=4	group=Texture Filtering	strings=Anisotropic|Bilinear|Trilinear|Point Sample|Nearest Neighbour	hidden=0	newdefault=-1
+feature	F_ADDITIVE_BLEND	min=0	max=1	group=Blending	strings=	hidden=0	newdefault=-1
+variable	BigWaveScale	type=float	register=3	source=0	ui=Slider	group=Wave	step=0	fdefault=100 0 0 0	fmin=0 0 0 0	fmax=256 1 1 1	idefault=100 0 0 0	imin=0 0 0 0	imax=256 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	BigWaveSize	type=float	register=3	source=0	ui=Slider	group=Wave	step=0	fdefault=0.5 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	BigWaveTime	type=float	register=3	source=0	ui=Slider	group=Wave	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=10 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=10 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	NormalScale	type=float	register=3	source=0	ui=Slider	group=Tweaks	step=0	fdefault=0.5 0 0 0	fmin=0 0 0 0	fmax=2 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=2 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	Refraction	type=float	register=3	source=0	ui=Slider	group=Water	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	RefractionNormalScale	type=float	register=3	source=0	ui=Slider	group=Refraction	step=0	fdefault=0.5 0 0 0	fmin=0.01 0 0 0	fmax=1 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	TextureAmbientOcclusion	type=sampler2D	register=7	source=0	ui=Texture	group=Material,10/50	step=0	fdefault=1 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=ao	file=	colorspace=0	bits=8	processor=
+variable	TextureBlendMask	type=sampler2D	register=7	source=0	ui=Texture	group=Material,10/60	step=0	fdefault=1 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=blend	file=	colorspace=0	bits=8	processor=
+variable	TextureColor	type=sampler2D	register=7	source=0	ui=Texture	group=Material,10/10	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=color	file=	colorspace=1	bits=8	processor=
+variable	TextureMetalness	type=sampler2D	register=7	source=0	ui=Texture	group=Material,10/40	step=0	fdefault=1 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=metal	file=	colorspace=0	bits=8	processor=
+variable	TextureNormal	type=sampler2D	register=7	source=0	ui=Texture	group=Material,10/20	step=0	fdefault=0.5 0.5 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=normal	file=	colorspace=0	bits=8	processor=NormalizeNormals
+variable	TextureRoughness	type=sampler2D	register=7	source=0	ui=Texture	group=Material,10/30	step=0	fdefault=0.5 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=rough	file=	colorspace=0	bits=8	processor=
+variable	TextureTintMask	type=sampler2D	register=7	source=0	ui=Texture	group=Material,10/70	step=0	fdefault=1 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=tint	file=	colorspace=0	bits=8	processor=
+variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Material,10/70	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
+variable	Translucency	type=float	register=3	source=0	ui=Slider	group=Refraction	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_bFogEnabled	type=bool	register=1	source=0	ui=CheckBox	group=Fog,300	step=0	fdefault=1 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_fAmbientOcclusion	type=float	register=3	source=0	ui=Slider	group=Tweaks	step=0	fdefault=0.5 0 0 0	fmin=0.01 0 0 0	fmax=1 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_fMetalness	type=float	register=3	source=0	ui=Slider	group=Tweaks	step=0	fdefault=0.85 0 0 0	fmin=0.01 0 0 0	fmax=1 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_fRoughness	type=float	register=3	source=0	ui=Slider	group=Tweaks	step=0	fdefault=0.02 0 0 0	fmin=0.01 0 0 0	fmax=1 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_flTintColor	type=float3	register=3	source=0	ui=Color	group=Material,10/90	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
+attribute	SupportsMappingDimensions	type=bool	value=1 0 0 0
+attribute	NeedsLightProbe	type=bool	value=1 0 0 0
+attribute	ShadowFastPath	type=bool	value=1 0 0 0
+== F_DO_NOT_CAST_SHADOWS=1
+== F_RENDER_BACKFACES=1
+== F_MORPH_SUPPORTED=1
+== F_TEXTURE_FILTERING=1
+== F_TEXTURE_FILTERING=2
+== F_TEXTURE_FILTERING=3
+== F_TEXTURE_FILTERING=4
+== F_ADDITIVE_BLEND=1
+== F_DO_NOT_CAST_SHADOWS=1 F_RENDER_BACKFACES=1
+== F_DO_NOT_CAST_SHADOWS=1 F_MORPH_SUPPORTED=1
+== F_DO_NOT_CAST_SHADOWS=1 F_TEXTURE_FILTERING=1
+== F_DO_NOT_CAST_SHADOWS=1 F_TEXTURE_FILTERING=2
+== F_DO_NOT_CAST_SHADOWS=1 F_TEXTURE_FILTERING=3
+== F_DO_NOT_CAST_SHADOWS=1 F_TEXTURE_FILTERING=4
+== F_DO_NOT_CAST_SHADOWS=1 F_ADDITIVE_BLEND=1
+== F_RENDER_BACKFACES=1 F_MORPH_SUPPORTED=1
+== F_RENDER_BACKFACES=1 F_TEXTURE_FILTERING=1
+== F_RENDER_BACKFACES=1 F_TEXTURE_FILTERING=2
+== F_RENDER_BACKFACES=1 F_TEXTURE_FILTERING=3
+== F_RENDER_BACKFACES=1 F_TEXTURE_FILTERING=4
+== F_RENDER_BACKFACES=1 F_ADDITIVE_BLEND=1
+== F_MORPH_SUPPORTED=1 F_TEXTURE_FILTERING=1
+== F_MORPH_SUPPORTED=1 F_TEXTURE_FILTERING=2
+== F_MORPH_SUPPORTED=1 F_TEXTURE_FILTERING=3
+== F_MORPH_SUPPORTED=1 F_TEXTURE_FILTERING=4
+== F_MORPH_SUPPORTED=1 F_ADDITIVE_BLEND=1
+== F_TEXTURE_FILTERING=1 F_ADDITIVE_BLEND=1
+== F_TEXTURE_FILTERING=2 F_ADDITIVE_BLEND=1
+== F_TEXTURE_FILTERING=3 F_ADDITIVE_BLEND=1
+== F_TEXTURE_FILTERING=4 F_ADDITIVE_BLEND=1

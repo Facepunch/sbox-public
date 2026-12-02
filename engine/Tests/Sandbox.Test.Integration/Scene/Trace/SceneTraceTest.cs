@@ -179,6 +179,28 @@ public class SceneTraceTest
 	}
 
 	/// <summary>
+	/// RunAll reuses a scratch list of physics hits on each thread. It keeps none of them after the trace: a hit's body
+	/// holds its collider's game object, so a scratch list left full kept its scene alive after the scene was destroyed.
+	/// </summary>
+	[TestMethod]
+	public void RunAllKeepsNoHitsAfterTheTrace()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		CreateBox( scene, new Vector3( 100, 0, 0 ) );
+		CreateBox( scene, new Vector3( 200, 0, 0 ) );
+
+		Assert.AreEqual( 2, scene.Trace.Ray( Vector3.Zero, new Vector3( 300, 0, 0 ) ).RunAll().Count() );
+
+		var scratch = typeof( Scene ).GetField( "_physicsTraceScratch", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static );
+		Assert.IsNotNull( scratch, "the scratch list is where the trace keeps it" );
+		var list = (System.Collections.ICollection)scratch.GetValue( null );
+		Assert.IsNotNull( list, "the trace used the scratch list on this thread" );
+		Assert.AreEqual( 0, list.Count, "no physics hits kept after the trace" );
+	}
+
+	/// <summary>
 	/// A sphere trace should stop a radius short of where the equivalent ray would hit.
 	/// </summary>
 	[TestMethod]

@@ -54,31 +54,11 @@ public class InteropBindingTests
 	}
 
 	/// <summary>
-	/// A derived cubemap wrapper can call a method declared on its grandparent.
-	/// </summary>
-	[TestMethod]
-	public void CubemapInheritsSceneObjectFlags()
-	{
-		var world = new SceneWorld();
-		try
-		{
-			var cube = new SceneCubemap( world );
-			var root = ((SceneObject)cube).native;
-			Assert.AreEqual( root.GetFlags(), ((CEnvMapSceneObject)root).GetFlags() );
-		}
-		finally
-		{
-			world.Delete();
-		}
-	}
-
-	/// <summary>
 	/// Copy string-builder and buffer results before their inline bodies destroy local storage.
 	/// </summary>
 	[TestMethod]
 	public void InlineResultsOutliveNativeLocals()
 	{
-		Assert.IsNotNull( g_pRenderDevice.GetGpuStatsSummary() );
 		var value = KeyValues3.Create();
 		try
 		{

@@ -39,7 +39,7 @@ public class WaterUnderwaterTests
 	public void UnderwaterFogIsSelectedPerCamera( bool editor )
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var scene = editor ? Scene.CreateEditorScene() : new Scene();
 		using var scope = scene.Push();

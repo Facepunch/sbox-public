@@ -750,6 +750,44 @@ public partial class LightComponentTest
 	}
 
 	/// <summary>
+	/// A probe made in code is Box, as every probe was drawn before projection was honoured (Shader Graph's preview makes one
+	/// and leaves it). A probe saved before that (component version 1) loads as Box whatever it said, however it was spelt,
+	/// through the component's upgrader, and its scene object is Box too.
+	/// </summary>
+	[TestMethod]
+	public void EnvmapProbeProjectionStaysBoxForExistingContent()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var made = scene.CreateObject().Components.Create<EnvmapProbe>();
+		Assert.AreEqual( SceneCubemap.ProjectionMode.Box, made.Projection, "a probe made in code" );
+
+		foreach ( var saved in new System.Text.Json.Nodes.JsonNode[] { "Sphere", "sphere", "0", 0 } )
+		{
+			var go = scene.CreateObject();
+			var probe = go.Components.Create<EnvmapProbe>();
+			probe.Projection = SceneCubemap.ProjectionMode.Sphere;
+			var json = Json.ParseToJsonObject( go.Serialize().ToJsonString() );
+			go.Destroy();
+			scene.ProcessDeletes();
+
+			var component = json["Components"].AsArray().Select( c => c.AsObject() ).Single( c => ((string)c["__type"]).EndsWith( "EnvmapProbe" ) );
+			component["__version"] = 1;
+			component["Projection"] = saved.DeepClone();
+			SceneUtility.MakeIdGuidsUnique( json );
+
+			var clone = new GameObject( false );
+			clone.Deserialize( json );
+			clone.Enabled = true;
+			var loaded = clone.Components.Get<EnvmapProbe>();
+			Assert.AreEqual( SceneCubemap.ProjectionMode.Box, loaded.Projection, $"saved as {saved.ToJsonString()}" );
+			clone.Destroy();
+			scene.ProcessDeletes();
+		}
+	}
+
+	/// <summary>
 	/// An EnvmapProbe configured while disabled keeps all its state through a serialize/
 	/// deserialize round trip - including the disabled component state - and can then be
 	/// enabled safely with a CustomTexture mode and no texture assigned.
@@ -1134,7 +1172,7 @@ public partial class LightComponentTest
 		light.LegacyData = new Light.LegacyLightData { DirectLight = directLight };
 		light.Enabled = true;
 
-		return (int)FindSceneObjectFor<ScenePointLight>( scene, light ).lightNative.GetLightFlags();
+		return (int)FindSceneObjectFor<ScenePointLight>( scene, light ).Description.Flags;
 	}
 
 	/// <summary>

@@ -1,0 +1,206 @@
+﻿using Sandbox.Tasks;
+using System.Threading;
+
+namespace EngineTests;
+
+/// <summary>
+/// <see cref="BorealisGpuRenderBackend.RevealWhenDrawn(Scene, Func{bool})"/>: the loading screen a game scene's load leaves up
+/// on Borealis.Gpu until the game's first frames after it have drawn behind it.
+/// </summary>
+[TestClass]
+[DoNotParallelize]
+public class RevealWhenDrawnTests
+{
+	bool screenBefore;
+	Scene scene;
+
+	[TestInitialize]
+	public void TestInitialize()
+	{
+		SyncContext.Init();
+		SyncContext.Reset();
+		screenBefore = LoadingScreen.IsVisible;
+		scene = new Scene();
+		LoadingScreen.IsVisible = true;
+	}
+
+	[TestCleanup]
+	public void TestCleanup()
+	{
+		LoadingScreen.IsVisible = screenBefore;
+		scene.Destroy();
+	}
+
+	void NextFrame( bool draw = true )
+	{
+		if ( draw ) BorealisGpuRenderBackend.MarkRevealRendered( scene );
+		Application.FrameCount++;
+		FrameStartWaiters.Complete();
+		for ( int i = 0; i < 3; i++ ) SyncContext.MainThread.ProcessQueue();
+	}
+
+	/// <summary>
+	/// The screen stays while the frames after the load still make models, shaders or pipelines, then goes at the start of
+	/// the second frame with nothing made: one drawn with all of it, so the first frame shown makes nothing. Before, it went
+	/// with the load, before the player had spawned: the first frames shown drew the player's view, viewmodel and HUD for
+	/// the first time and made what they asked for on the render thread (150-230 ms a frame warm, 2-4.8 s with an empty
+	/// pipeline cache on Flatgrass and Construct).
+	/// </summary>
+	[TestMethod]
+	public void StaysUntilTheFramesAfterTheLoadDrawWithNothingToMake()
+	{
+		var making = true;
+		var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => making );
+		for ( int i = 0; i < 6; i++ ) NextFrame();
+		Assert.IsTrue( LoadingScreen.IsVisible, "up while its frames make what they draw" );
+
+		making = false;
+		NextFrame();
+		Assert.IsTrue( LoadingScreen.IsVisible, "up for a frame drawn with everything made" );
+
+		NextFrame();
+		Assert.IsFalse( LoadingScreen.IsVisible, "gone at the next frame's start" );
+		Assert.IsTrue( reveal.IsCompletedSuccessfully );
+	}
+
+	/// <summary>
+	/// The frames still make something (<see cref="BorealisGpuRenderBackend.StillMaking"/>) while models load, stages
+	/// compile or textures stream, or while a draw was skipped since the last ask (the device's frames with skipped draws
+	/// moved); a pipeline pending that no frame drew with doesn't hold them. Before, every pending pipeline did: an envmap
+	/// capture's, which no frame shown draws with, held a cold Flatgrass load's screen for its whole 3 s limit.
+	/// </summary>
+	[TestMethod]
+	public void FramesStillMakeWhileTheySkipDraws()
+	{
+		long seen = -1;
+		Assert.IsTrue( BorealisGpuRenderBackend.StillMaking( false, false, false, 5, ref seen ), "not known the first time" );
+		Assert.IsFalse( BorealisGpuRenderBackend.StillMaking( false, false, false, 5, ref seen ), "no draw skipped since" );
+		Assert.IsTrue( BorealisGpuRenderBackend.StillMaking( false, false, false, 6, ref seen ), "a frame skipped a draw since" );
+		Assert.IsFalse( BorealisGpuRenderBackend.StillMaking( false, false, false, 6, ref seen ) );
+		Assert.IsTrue( BorealisGpuRenderBackend.StillMaking( true, false, false, 6, ref seen ), "models loading" );
+		Assert.IsTrue( BorealisGpuRenderBackend.StillMaking( false, true, false, 6, ref seen ), "stages compiling" );
+		Assert.IsTrue( BorealisGpuRenderBackend.StillMaking( false, false, true, 6, ref seen ), "textures streaming" );
+	}
+
+	/// <summary>
+	/// It stays while the scene's envmap probes wait for their first capture, then goes as it would have: captured after the
+	/// screen went, Construct's probes drew faces from places nothing had drawn from yet, and what draws them grew to it in the
+	/// first seconds of play (25-40 MiB allocated in the 5 s after the screen went, 2 MiB with them captured behind it).
+	/// </summary>
+	[TestMethod]
+	public void StaysWhileEnvmapsWaitForTheirFirstCapture()
+	{
+		// Off by default: a load isn't held for the probes
+		var limit = BorealisGpuRenderBackend.RevealCaptureSeconds;
+		BorealisGpuRenderBackend.RevealCaptureSeconds = 6;
+		try
+		{
+			var capturing = true;
+			var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => false, () => capturing );
+			for ( int i = 0; i < 6; i++ ) NextFrame();
+			Assert.IsTrue( LoadingScreen.IsVisible, "up while probes wait for a capture" );
+
+			capturing = false;
+			NextFrame();
+			Assert.IsTrue( LoadingScreen.IsVisible, "up for a frame drawn with every probe captured" );
+
+			NextFrame();
+			Assert.IsFalse( LoadingScreen.IsVisible, "gone at the next frame's start" );
+			Assert.IsTrue( reveal.IsCompletedSuccessfully );
+		}
+		finally
+		{
+			BorealisGpuRenderBackend.RevealCaptureSeconds = limit;
+		}
+	}
+
+	/// <summary>Probes that never finish don't hold it past <see cref="BorealisGpuRenderBackend.RevealCaptureSeconds"/>.</summary>
+	[TestMethod]
+	public void EnvmapsHoldItNoLongerThanTheirLimit()
+	{
+		var limit = BorealisGpuRenderBackend.RevealCaptureSeconds;
+		BorealisGpuRenderBackend.RevealCaptureSeconds = 0;
+		try
+		{
+			var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => false, () => true );
+			var frames = 0;
+			while ( LoadingScreen.IsVisible && frames < 20 ) { NextFrame(); frames++; }
+			Assert.IsFalse( LoadingScreen.IsVisible );
+			Assert.IsTrue( reveal.IsCompletedSuccessfully );
+			Assert.AreEqual( System.Math.Max( BorealisGpuRenderBackend.RevealFrames, 2 ), frames, "the frames it waited, the probes not counted" );
+		}
+		finally
+		{
+			BorealisGpuRenderBackend.RevealCaptureSeconds = limit;
+		}
+	}
+
+	/// <summary>With nothing to make it stays for <see cref="BorealisGpuRenderBackend.RevealFrames"/> frames, at least two.</summary>
+	[TestMethod]
+	public void StaysForTheGamesFirstFramesWithNothingToMake()
+	{
+		var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => false );
+		var frames = 0;
+		while ( LoadingScreen.IsVisible && frames < 20 ) { NextFrame(); frames++; }
+		Assert.IsFalse( LoadingScreen.IsVisible );
+		Assert.IsTrue( reveal.IsCompletedSuccessfully );
+		Assert.AreEqual( System.Math.Max( BorealisGpuRenderBackend.RevealFrames, 2 ), frames, "the frames it waited" );
+	}
+
+	[TestMethod]
+	public void AFrameWithoutTheGameDrawDoesNotCount()
+	{
+		var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => false );
+		for ( int i = 0; i < 5; i++ ) NextFrame( draw: false );
+		Assert.IsTrue( LoadingScreen.IsVisible );
+		Assert.IsFalse( reveal.IsCompleted );
+
+		for ( int i = 0; i < System.Math.Max( BorealisGpuRenderBackend.RevealFrames, 2 ); i++ ) NextFrame();
+		Assert.IsTrue( reveal.IsCompletedSuccessfully );
+		Assert.IsFalse( LoadingScreen.IsVisible );
+	}
+
+	/// <summary>
+	/// Behind the screen the loaded scene's frames draw as the frames after it will (<c>Game.ExtractRender</c>, on the render
+	/// thread), not as a load does: the render thread's first frame of the game, 60-110 ms on Construct, was the first shown.
+	/// Any other scene behind a loading screen still draws as a load.
+	/// </summary>
+	[TestMethod]
+	public void TheLoadedScenesFramesDrawAsShownWhileItWaits()
+	{
+		Assert.IsTrue( Game.DrawsLoading( scene ), "a load before the wait" );
+		var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => true );
+		NextFrame();
+		Assert.IsTrue( LoadingScreen.IsVisible );
+		Assert.IsFalse( Game.DrawsLoading( scene ), "drawn as shown behind the screen" );
+
+		var other = new Scene();
+		try
+		{
+			Assert.IsTrue( Game.DrawsLoading( other ), "another scene behind the screen is a load" );
+		}
+		finally
+		{
+			other.Destroy();
+		}
+
+		LoadingScreen.IsVisible = false;
+		LoadingScreen.IsVisible = true;
+		NextFrame();
+		Assert.IsTrue( reveal.IsCompletedSuccessfully );
+		Assert.IsNull( BorealisGpuRenderBackend.Revealing, "nothing waits once something else has the screen" );
+		Assert.IsTrue( Game.DrawsLoading( scene ), "a load again" );
+	}
+
+	/// <summary>Something else showing or hiding the screen meanwhile (a network join) has it: the wait leaves it alone.</summary>
+	[TestMethod]
+	public void LeavesTheScreenToWhatElseShowsOrHidesIt()
+	{
+		var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => false );
+		LoadingScreen.IsVisible = false;
+		LoadingScreen.IsVisible = true;
+		for ( int i = 0; i < 6; i++ ) NextFrame();
+		Assert.IsTrue( reveal.IsCompletedSuccessfully );
+		Assert.IsTrue( LoadingScreen.IsVisible, "shown again by something else, so not hidden by the wait" );
+	}
+}
