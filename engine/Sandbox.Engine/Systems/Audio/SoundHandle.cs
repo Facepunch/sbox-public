@@ -29,7 +29,7 @@ public partial class SoundHandle : IValid, IDisposable
 	/// <summary>
 	/// RealTime that this sound was created
 	/// </summary>
-	internal float _CreatedTime;
+	internal readonly float _CreatedTime;
 
 	/// <summary>
 	/// An empty, do nothing sound, that we can return to avoid NREs

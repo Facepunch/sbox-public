@@ -42,7 +42,9 @@ static class MixingThread
 	static readonly List<DirectSoundModel> _pendingAcousticModelDisposals = new();
 	static readonly List<BinauralEffect> _pendingBinauralDisposals = new();
 
-	static readonly List<SoundHandle> _buildVoiceList = new();
+	static List<SoundHandle> _buildVoiceList = new();
+	static List<SoundHandle> _previousVoiceOrder = new();
+	static readonly List<SoundHandle> _sortedVoiceList = new();
 	static readonly Dictionary<Mixer, int> _voicesPerMixer = new( ReferenceEqualityComparer.Instance );
 
 	static void FlushPendingDisposals()
@@ -62,6 +64,9 @@ static class MixingThread
 		lock ( _lockObject )
 		{
 			foreach ( var snapshot in _snapshots ) snapshot.Reset();
+			_buildVoiceList.Clear();
+			_previousVoiceOrder.Clear();
+			_sortedVoiceList.Clear();
 			_writableSlot = 2;
 			_readySlot = 1;
 			_activeMixSlot = 0;
@@ -177,8 +182,15 @@ static class MixingThread
 		}
 		CollectionsMarshal.SetCount( _buildVoiceList, write );
 
-		// Sort newest-first to match Mixer.MixVoices' priority order.
-		_buildVoiceList.Sort( static ( a, b ) => b._CreatedTime.CompareTo( a._CreatedTime ) );
+		// Reuse the newest-first order when the same voices arrive in the same order.
+		// Sort again whenever the input order changes so equal timestamps keep the existing priority.
+		if ( !CollectionsMarshal.AsSpan( _buildVoiceList ).SequenceEqual( CollectionsMarshal.AsSpan( _previousVoiceOrder ), ReferenceEqualityComparer.Instance ) )
+		{
+			(_buildVoiceList, _previousVoiceOrder) = (_previousVoiceOrder, _buildVoiceList);
+			_sortedVoiceList.Clear();
+			_sortedVoiceList.AddRange( _previousVoiceOrder );
+			_sortedVoiceList.Sort( static ( a, b ) => b._CreatedTime.CompareTo( a._CreatedTime ) );
+		}
 
 		CollectionsMarshal.SetCount( snapshot.Voices, write );
 		var voices = CollectionsMarshal.AsSpan( snapshot.Voices );
@@ -186,7 +198,7 @@ static class MixingThread
 		_voicesPerMixer.Clear();
 		for ( var i = 0; i < write; i++ )
 		{
-			var handle = _buildVoiceList[i];
+			var handle = _sortedVoiceList[i];
 			var mixer = handle.GetEffectiveMixer();
 			var rank = mixer is null ? int.MaxValue : _voicesPerMixer.GetValueOrDefault( mixer );
 			if ( mixer is not null ) _voicesPerMixer[mixer] = rank + 1;
