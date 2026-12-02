@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using NativeEngine;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 
 namespace EngineTests;
 

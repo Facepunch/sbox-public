@@ -1,7 +1,7 @@
 using Borealis.Backend;
 using Borealis.Source2;
-using Sandbox.ShaderCompiler;
-using Sandbox.ShaderCompiler.Slang;
+using Borealis.Slang;
+using Borealis.Slang.Native;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -314,7 +314,7 @@ public class SlangWorkerTests
 			SlangApi.MaxSessions = max;
 		}
 
-		static string Fields( Sandbox.ShaderCompiler.MaterialLayout layout ) => layout is null ? "none" : string.Join( ",", layout.Fields.Select( f => $"{f.Name}:{f.Kind}" ) );
+		static string Fields( Borealis.Slang.MaterialLayout layout ) => layout is null ? "none" : string.Join( ",", layout.Fields.Select( f => $"{f.Name}:{f.Kind}" ) );
 	}
 
 	/// <summary>

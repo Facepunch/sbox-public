@@ -143,7 +143,7 @@ internal sealed partial class BackendContext
 		public bool SurfacePositionsOnly;
 
 		/// <summary>A surface bucket's materials' resolved render state (<see cref="SurfaceMaterial.RenderState"/>).</summary>
-		public Sandbox.ShaderCompiler.SurfaceRenderState SurfaceState;
+		public Borealis.Slang.SurfaceRenderState SurfaceState;
 
 		/// <summary>A surface bucket's materials' feature values, which its pipelines are specialised for; null for none.</summary>
 		public SurfaceFeatures SurfaceFeatures;

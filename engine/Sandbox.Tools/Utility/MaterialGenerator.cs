@@ -77,20 +77,20 @@ internal static class MaterialGenerator
 	}
 
 	/// <summary>
-	/// The suffix map of a module's texture inputs (<see cref="Sandbox.ShaderCompiler.MaterialInputs"/>), in its default
+	/// The suffix map of a module's texture inputs (<see cref="Borealis.Slang.MaterialInputs"/>), in its default
 	/// feature state and with each feature on, so inputs only a feature uses (a metalness texture) are matched too.
 	/// </summary>
-	static Dictionary<string, string> ModuleSuffixMap( Sandbox.ShaderCompiler.PassModule module )
+	static Dictionary<string, string> ModuleSuffixMap( Borealis.Slang.PassModule module )
 	{
 		var states = new List<Dictionary<string, int>> { new() };
-		var featureLines = Sandbox.ShaderCompiler.MaterialInputs.Read( module, states[0] ).FeatureLines;
+		var featureLines = Borealis.Slang.MaterialInputs.Read( module, states[0] ).FeatureLines;
 		foreach ( System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches( featureLines, @"Feature\(\s*(F_\w+)\s*,\s*\d+\s*\.\.\s*(\d+)" ) )
 			states.Add( new() { [m.Groups[1].Value] = int.Parse( m.Groups[2].Value ) } );
 
 		var map = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var state in states )
 		{
-			foreach ( var input in Sandbox.ShaderCompiler.MaterialInputs.Read( module, state ).Inputs.Values )
+			foreach ( var input in Borealis.Slang.MaterialInputs.Read( module, state ).Inputs.Values )
 			{
 				if ( string.IsNullOrWhiteSpace( input.FileEnding ) ) continue;
 				if ( !map.TryGetValue( input.FileEnding, out var known ) || input.Name.Length < known.Length || (input.Name.Length == known.Length && string.Compare( input.Name, known, StringComparison.OrdinalIgnoreCase ) < 0) )

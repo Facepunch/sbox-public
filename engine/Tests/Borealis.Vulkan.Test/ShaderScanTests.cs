@@ -1,5 +1,5 @@
 using Borealis.Backend;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.IO;
 
 namespace BorealisVulkanTests;

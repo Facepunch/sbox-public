@@ -3,12 +3,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 
 namespace Sandbox.Generator;
 
 /// <summary>
-/// Game code's typed class for a Slang surface: written from the surface's description (<c>Sandbox.ShaderCompiler</c>'s
+/// Game code's typed class for a Slang surface: written from the surface's description (<c>Borealis.Slang</c>'s
 /// <c>MaterialClassWriter.Describe</c>, the reflection the engine's own typed classes come from), which the engine puts in
 /// the code archive as <c>.surface</c> files beside the code. The class has the struct's name and a property per field
 /// with the field's name, as the engine's classes do, and sets each value on a <c>Sandbox.Material</c> by the name

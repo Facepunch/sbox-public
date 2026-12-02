@@ -1,7 +1,7 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;

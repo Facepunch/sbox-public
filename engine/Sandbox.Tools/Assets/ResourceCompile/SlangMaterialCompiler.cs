@@ -1,7 +1,7 @@
 using Borealis.Source2.Shaders;
 using NativeEngine;
 using Sandbox.Resources;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System;
 using System.Collections.Concurrent;
 using System.Globalization;

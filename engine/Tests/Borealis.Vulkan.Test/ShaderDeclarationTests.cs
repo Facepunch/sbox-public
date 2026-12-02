@@ -1,6 +1,6 @@
 using Borealis.Backend;
 using Borealis.Source2;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.IO;
 
 namespace BorealisVulkanTests;
@@ -164,7 +164,7 @@ public class ShaderDeclarationTests
 		if ( core is not null ) author.Check( Path.Combine( core, "shaders", "made_up.shader" ) );
 		Assert.ThrowsException<ShaderCompileException>( () => author.Check( Path.Combine( Path.GetTempPath(), "made_up.shader" ) ) );
 
-		var converted = ShaderDeclaration.Parse( "// s.shader as a surface, converted by Sandbox.ShaderCompiler's ShaderConverter; the .shader stays.\n"
+		var converted = ShaderDeclaration.Parse( "// s.shader as a surface, converted by Borealis.Slang's ShaderConverter; the .shader stays.\n"
 			+ $"import sbox.surface.v1;\npublic struct S : ISurface\n{{\n{body}}}\n" );
 		Assert.AreEqual( 0, converted.Problems.Count, string.Join( "\n", converted.Problems ) );
 		var graph = ShaderDeclaration.Parse( "// S: a surface ShaderGraph generated from its graph. Edit the graph, not this file: saving the graph writes it again.\n"
@@ -336,7 +336,7 @@ public class ShaderDeclarationTests
 	public void HooksAreKeptWithTheCompiledShader()
 	{
 		var instance = SlangCompiler.InstanceFile( new SurfaceShape( "m", "T" ) { Hooks = SurfaceHooks.Light | SurfaceHooks.ShadowOpacity } );
-		var shader = new CompiledShader { Name = "T", Tier = ShaderTier.Surface, Material = Sandbox.ShaderCompiler.MaterialLayout.Create( "T", [] ), Passes = new Dictionary<string, CompiledPass>(), Generated = instance, Hooks = SurfaceHooks.Light | SurfaceHooks.ShadowOpacity };
+		var shader = new CompiledShader { Name = "T", Tier = ShaderTier.Surface, Material = Borealis.Slang.MaterialLayout.Create( "T", [] ), Passes = new Dictionary<string, CompiledPass>(), Generated = instance, Hooks = SurfaceHooks.Light | SurfaceHooks.ShadowOpacity };
 
 		byte[] Written( bool hooks )
 		{
@@ -498,7 +498,7 @@ public class ShaderDeclarationTests
 		Assert.AreEqual( "Inferred( NeedsLightProbe ); AttributeExpression( VertexPaintUI2Layer, Extra == 1 ); AttributeExpression( VertexPaintUI3Layer, Extra == 2 ); Attribute( VertexPaintUIPickColor ); Inferred( ShadowFastPath )", Struct( painted ) );
 		StringAssert.Contains( string.Join( "\n", Parse( "[VertexPaint( Extra )]", "\tint Extra;\n" + evaluate ).Problems ), "[VertexPaint( Extra )] takes a bool, or an int whose [Range( 0, n )]" );
 
-		var converted = ShaderDeclaration.Parse( "// rock.shader, converted by Sandbox.ShaderCompiler's ShaderConverter\n" + Surface );
+		var converted = ShaderDeclaration.Parse( "// rock.shader, converted by Borealis.Slang's ShaderConverter\n" + Surface );
 		Assert.IsFalse( converted.Material.Attributes.Any( a => a.Name == "Inferred" ), "a converted module's declarations stay as written" );
 	}
 }

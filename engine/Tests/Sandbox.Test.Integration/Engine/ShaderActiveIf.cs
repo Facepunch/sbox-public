@@ -23,8 +23,8 @@ public class ShaderActiveIfTest
 	public void EditorUsesMaterialFeatureValues( string name, string feature, string input )
 	{
 		var shaders = System.IO.Path.Combine( Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "core", "shaders" );
-		var module = Sandbox.ShaderCompiler.PassModule.Read( System.IO.Path.Combine( shaders, $"{Borealis.Source2.Shaders.ShaderAliases.Resolve( name )}.shader" ), [shaders] );
-		bool active( string variable, string f, int value ) => Sandbox.ShaderCompiler.MaterialEditorDescription.Describe( module, new Dictionary<string, int> { [f] = value } )
+		var module = Borealis.Slang.PassModule.Read( System.IO.Path.Combine( shaders, $"{Borealis.Source2.Shaders.ShaderAliases.Resolve( name )}.shader" ), [shaders] );
+		bool active( string variable, string f, int value ) => Borealis.Slang.MaterialEditorDescription.Describe( module, new Dictionary<string, int> { [f] = value } )
 			.Split( '\n' ).Any( l => l.StartsWith( $"variable\t{variable}\t", StringComparison.Ordinal ) );
 
 		Assert.IsFalse( active( input, feature, 0 ), "Inactive texture input was visible." );

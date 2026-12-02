@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 
 namespace Borealis.Backend;
 

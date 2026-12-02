@@ -1,7 +1,7 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
@@ -256,7 +256,7 @@ public sealed partial class SurfaceShaders : IDisposable
 	public static HashSet<string> NotConvertedByDefault { get; } = new( (Environment.GetEnvironmentVariable( "BOREALIS_SHADER_ROUTE" ) ?? "").Split( ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries ), StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
-	/// Specialise pipelines for each material's features (<see cref="Sandbox.ShaderCompiler.MaterialLayout.Features"/>), built in the background
+	/// Specialise pipelines for each material's features (<see cref="Borealis.Slang.MaterialLayout.Features"/>), built in the background
 	/// while the unspecialised pipeline draws: the default. Read by each device as it's made (<see cref="SpecializeFeatures"/>).
 	/// </summary>
 	public static bool SpecializeByDefault { get; set; } = true;
@@ -1234,8 +1234,8 @@ internal sealed class SurfaceProgram : IDisposable
 			if ( !features.TryGetValue( key, out found ) )
 			{
 				var constants = new SpecializationConstant[values.Length + 1];
-				constants[0] = new SpecializationConstant( Sandbox.ShaderCompiler.MaterialLayout.SpecializedId, 1 );
-				for ( int i = 0; i < values.Length; i++ ) constants[i + 1] = new SpecializationConstant( (uint)(Sandbox.ShaderCompiler.MaterialLayout.FirstFeatureId + i), (uint)values[i] );
+				constants[0] = new SpecializationConstant( Borealis.Slang.MaterialLayout.SpecializedId, 1 );
+				for ( int i = 0; i < values.Length; i++ ) constants[i + 1] = new SpecializationConstant( (uint)(Borealis.Slang.MaterialLayout.FirstFeatureId + i), (uint)values[i] );
 				features[key] = found = new SurfaceFeatures( key, constants );
 			}
 		}
@@ -1256,8 +1256,8 @@ internal sealed class SurfaceProgram : IDisposable
 		{
 			if ( features.TryGetValue( key, out var found ) ) return found;
 			var constants = new SpecializationConstant[values.Length + 1];
-			constants[0] = new SpecializationConstant( Sandbox.ShaderCompiler.MaterialLayout.SpecializedId, 1 );
-			for ( int i = 0; i < values.Length; i++ ) constants[i + 1] = new SpecializationConstant( (uint)(Sandbox.ShaderCompiler.MaterialLayout.FirstFeatureId + i), (uint)values[i] );
+			constants[0] = new SpecializationConstant( Borealis.Slang.MaterialLayout.SpecializedId, 1 );
+			for ( int i = 0; i < values.Length; i++ ) constants[i + 1] = new SpecializationConstant( (uint)(Borealis.Slang.MaterialLayout.FirstFeatureId + i), (uint)values[i] );
 			return features[key] = new SurfaceFeatures( key, constants );
 		}
 	}

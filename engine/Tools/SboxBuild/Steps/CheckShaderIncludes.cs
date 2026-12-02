@@ -43,9 +43,9 @@ internal static partial class CheckShaderIncludes
 		var problems = new SortedSet<string>( StringComparer.Ordinal );
 		reached = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
 		checkedCount = 0;
-		// A .shader is a Slang source too when its content says so (Sandbox.ShaderCompiler.ShaderFormat), not only a VFX one
+		// A .shader is a Slang source too when its content says so (Borealis.Slang.ShaderFormat), not only a VFX one
 		foreach ( var source in shipped.Where( f => f.EndsWith( ".slang", StringComparison.OrdinalIgnoreCase ) || f.EndsWith( ".slangh", StringComparison.OrdinalIgnoreCase )
-			|| (f.EndsWith( ".shader", StringComparison.OrdinalIgnoreCase ) && Sandbox.ShaderCompiler.ShaderFormat.IsSlangSourceFile( Path.Combine( gameRoot, f ) )) ).Order( StringComparer.Ordinal ) )
+			|| (f.EndsWith( ".shader", StringComparison.OrdinalIgnoreCase ) && Borealis.Slang.ShaderFormat.IsSlangSourceFile( Path.Combine( gameRoot, f ) )) ).Order( StringComparer.Ordinal ) )
 		{
 			checkedCount++;
 			var walk = new Walk( gameRoot, shipped, source, problems, reached );
@@ -69,8 +69,8 @@ internal static partial class CheckShaderIncludes
 		return new string( buffer, 0, read ).Contains( "Valve Corporation", StringComparison.Ordinal );
 	}
 
-	/// <summary>The legacy include set (Sandbox.ShaderCompiler.LegacyShaders), game-relative.</summary>
-	const string LegacyRoot = "core/shaders/" + Sandbox.ShaderCompiler.LegacyShaders.Folder;
+	/// <summary>The legacy include set (Borealis.Slang.LegacyShaders), game-relative.</summary>
+	const string LegacyRoot = "core/shaders/" + Borealis.Slang.LegacyShaders.Folder;
 
 	static string Relative( string root, string path ) => Path.GetRelativePath( root, path ).Replace( '\\', '/' );
 
@@ -139,7 +139,7 @@ internal static partial class CheckShaderIncludes
 				if ( !directive.Success )
 				{
 					if ( Live() is not false && Import().Match( line ) is { Success: true } import )
-						Include( file, i, Sandbox.ShaderCompiler.PassSyntax.ImportHeader( import.Groups[1].Value ) ?? import.Groups[1].Value.Replace( '.', '/' ) + ".slang" );
+						Include( file, i, Borealis.Slang.PassSyntax.ImportHeader( import.Groups[1].Value ) ?? import.Groups[1].Value.Replace( '.', '/' ) + ".slang" );
 					continue;
 				}
 
@@ -199,8 +199,8 @@ internal static partial class CheckShaderIncludes
 
 		void Include( string from, int line, string name )
 		{
-			// A Slang compile includes our header in place of one it replaces (Sandbox.ShaderCompiler.SlangHeaders)
-			if ( Sandbox.ShaderCompiler.SlangHeaders.Replaced.TryGetValue( name, out var ours ) ) name = ours;
+			// A Slang compile includes our header in place of one it replaces (Borealis.Slang.SlangHeaders)
+			if ( Borealis.Slang.SlangHeaders.Replaced.TryGetValue( name, out var ours ) ) name = ours;
 			var target = Resolve( from, name );
 			if ( target is null )
 			{

@@ -33,7 +33,7 @@
     <ProjectReference Include="..\Borealis.Vulkan\Borealis.Vulkan.csproj" Private="false" />
     <ProjectReference Include="..\Borealis.Source2\Borealis.Source2.csproj" Private="false" />
     <ProjectReference Include="..\Sandbox.System\Sandbox.System.csproj" Private="false" />
-    <ProjectReference Include="..\Sandbox.ShaderCompiler\Sandbox.ShaderCompiler.csproj" Private="false" />
+    <ProjectReference Include="..\Borealis.Slang\Borealis.Slang.csproj" Private="false" />
   </ItemGroup>
 
 </Project>

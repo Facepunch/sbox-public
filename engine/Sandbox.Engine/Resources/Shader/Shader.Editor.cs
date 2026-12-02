@@ -13,7 +13,7 @@ public partial class Shader
 			var schema = new ShaderSchema { Variables = [], Combos = [] };
 
 			// A Slang compile describes its material inputs in its module (MaterialInputs), not here: an empty schema, as before
-			if ( ReadCompiled() is not { } data || Sandbox.ShaderCompiler.ShaderFormat.IsSlangCompiled( data ) ) return schema;
+			if ( ReadCompiled() is not { } data || Borealis.Slang.ShaderFormat.IsSlangCompiled( data ) ) return schema;
 
 			var features = Borealis.Source2.Shaders.ShaderFile.Read( data, ResourcePath ).Features;
 			if ( features is null ) return schema;

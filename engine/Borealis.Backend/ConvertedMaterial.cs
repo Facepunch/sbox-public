@@ -1,6 +1,6 @@
 using Borealis.Source2.Materials;
 using Borealis.Source2.Shaders;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -15,7 +15,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 {
 	static readonly string[] Prefixes = ["g_t", "g_fl", "g_f", "g_v", "g_n", "g_b", ""];
 
-	ConvertedMaterial( string shader, Sandbox.ShaderCompiler.MaterialLayout layout ) : base( shader, layout.Size, Described( layout ).Hash, Described( layout ).States )
+	ConvertedMaterial( string shader, Borealis.Slang.MaterialLayout layout ) : base( shader, layout.Size, Described( layout ).Hash, Described( layout ).States )
 	{
 		this.layout = layout;
 
@@ -28,7 +28,7 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 		}
 	}
 
-	readonly Sandbox.ShaderCompiler.MaterialLayout layout;
+	readonly Borealis.Slang.MaterialLayout layout;
 	readonly bool[] stateWords;
 
 	private protected override bool AffectsState( int offset ) => offset < 0 || offset / 4 >= stateWords.Length || stateWords[offset / 4];
@@ -207,10 +207,10 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 	}
 
 	/// <summary>All materials using a compiled layout share its hash and render-state fields.</summary>
-	static (uint Hash, SurfaceStateLayout States) Described( Sandbox.ShaderCompiler.MaterialLayout layout ) =>
+	static (uint Hash, SurfaceStateLayout States) Described( Borealis.Slang.MaterialLayout layout ) =>
 		described.GetValue( layout, static l => new Tuple<uint, SurfaceStateLayout>( MaterialClassWriter.Hash( l ), l.States() ) ).ToValueTuple();
 
-	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Sandbox.ShaderCompiler.MaterialLayout, Tuple<uint, SurfaceStateLayout>> described = new();
+	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Borealis.Slang.MaterialLayout, Tuple<uint, SurfaceStateLayout>> described = new();
 
 	Dictionary<string, bool> moduleAttributes;
 

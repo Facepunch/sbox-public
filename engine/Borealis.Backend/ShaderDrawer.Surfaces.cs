@@ -1,6 +1,6 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.Runtime.CompilerServices;
 
 namespace Borealis.Backend;

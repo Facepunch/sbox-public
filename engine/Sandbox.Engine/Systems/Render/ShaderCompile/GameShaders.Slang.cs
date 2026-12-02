@@ -1,7 +1,7 @@
 using System.IO;
 using System.Threading;
 using Borealis.Backend;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 
 namespace Sandbox.Engine.Shaders;
 

@@ -4,7 +4,7 @@ using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2;
 using Borealis.Source2.Shaders;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -163,7 +163,7 @@ internal static class PackageShaders
 			row.Surface = $"compiles ({compiled.Passes.Count} passes)";
 			row.SurfacePath = surfacePath;
 		}
-		catch ( Sandbox.ShaderCompiler.ShaderCompileException e )
+		catch ( Borealis.Slang.ShaderCompileException e )
 		{
 			row.Surface = "fails: " + FirstError( e.Errors );
 			File.WriteAllText( Path.ChangeExtension( surfacePath, ".errors.txt" ), e.Errors );

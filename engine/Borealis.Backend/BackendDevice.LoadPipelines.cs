@@ -262,15 +262,15 @@ public sealed partial class BackendDevice
 
 	/// <summary>
 	/// The values a module's stand-ins are made ahead with: every combination of the dynamic combos its generic forms still key
-	/// by (<see cref="Sandbox.ShaderCompiler.PassModule.Generic"/>) when there are at most four, else only their first values.
+	/// by (<see cref="Borealis.Slang.PassModule.Generic"/>) when there are at most four, else only their first values.
 	/// </summary>
-	static List<(string Name, int Value)[]> KeyedCombos( Sandbox.ShaderCompiler.PassModule module )
+	static List<(string Name, int Value)[]> KeyedCombos( Borealis.Slang.PassModule module )
 	{
 		List<(string Name, int Value)[]> first = [[]];
 		if ( module is null ) return first;
-		var kinds = new[] { Sandbox.ShaderCompiler.StageKind.Vertex, Sandbox.ShaderCompiler.StageKind.Pixel };
+		var kinds = new[] { Borealis.Slang.StageKind.Vertex, Borealis.Slang.StageKind.Pixel };
 		var runtime = kinds.SelectMany( k => module.Generic( k )?.Runtime ?? [] ).ToHashSet( StringComparer.Ordinal );
-		var keyed = kinds.SelectMany( module.Combos ).Where( c => !c.Static && c.Name != Sandbox.ShaderCompiler.PassModule.GpuDrivenCombo && !runtime.Contains( c.Name ) )
+		var keyed = kinds.SelectMany( module.Combos ).Where( c => !c.Static && c.Name != Borealis.Slang.PassModule.GpuDrivenCombo && !runtime.Contains( c.Name ) )
 			.DistinctBy( c => c.Name ).ToList();
 		if ( keyed.Count == 0 || keyed.Aggregate( 1L, ( n, c ) => n * (c.Max - c.Min + 1) ) > 4 ) return first;
 

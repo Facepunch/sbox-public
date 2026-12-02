@@ -1,0 +1,299 @@
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Borealis.Slang.Native;
+
+/// <summary>
+/// Runs one Slang request per job on a thread that owns its session. Jobs never wait on other jobs in the queue.
+/// Idle workers retire after <see cref="IdleTimeout"/>, keeping one thread and session available.
+/// </summary>
+internal static class SlangWorkers
+{
+	static readonly List<(Action Job, Action Cancel, CompilePriority Priority)> queue = new();
+	static readonly List<Thread> live = new();
+	static int threads, waiting, running;
+	static bool yields = true, closed;
+
+	static SlangWorkers() => AppDomain.CurrentDomain.ProcessExit += ( _, _ ) => Close( ExitWait );
+
+	/// <summary>How long an exiting process waits for the compiles still running (<see cref="Close"/>).</summary>
+	static readonly TimeSpan ExitWait = TimeSpan.FromSeconds( 30 );
+
+	/// <summary>
+	/// Run urgent jobs below normal priority by default so frame work can run first. During loading the host can raise
+	/// urgent jobs to normal priority. Background jobs stay below normal until promoted. Linux workers keep their nice value.
+	/// </summary>
+	internal static bool Yield
+	{
+		get
+		{
+			lock ( queue ) return yields;
+		}
+		set
+		{
+			lock ( queue )
+			{
+				if ( yields == value ) return;
+				yields = value;
+				foreach ( var thread in live ) thread.Priority = runningJobs.TryGetValue( thread, out var job ) ? PriorityFor( job ) : Priority;
+			}
+		}
+	}
+
+	static ThreadPriority Priority => yields ? ThreadPriority.BelowNormal : ThreadPriority.Normal;
+
+	/// <summary>A thread's priority while it runs a job of <paramref name="job"/>'s: below normal for a background one, else <see cref="Priority"/>. Under the queue's lock.</summary>
+	static ThreadPriority PriorityFor( CompilePriority job ) => job is { Urgent: false } ? ThreadPriority.BelowNormal : Priority;
+
+	// The priority of the job each compile thread is running, by thread (null: urgent). Under the queue's lock
+	static readonly Dictionary<Thread, CompilePriority> runningJobs = new();
+
+	/// <summary>
+	/// <paramref name="priority"/> became urgent (<see cref="CompilePriority.Urgent"/>): a thread running one of its jobs as a
+	/// background one is raised to <see cref="Priority"/>. Its jobs still queued already go first.
+	/// </summary>
+	internal static void Raised( CompilePriority priority )
+	{
+		lock ( queue )
+		{
+			foreach ( var (thread, job) in runningJobs )
+			{
+				if ( ReferenceEquals( job, priority ) ) thread.Priority = Priority;
+			}
+		}
+	}
+
+	/// <summary>Whether this is a compile thread: only these make, use and destroy Slang sessions (<see cref="SlangApi.Rent"/>).</summary>
+	[ThreadStatic] static bool compileThread;
+
+	/// <summary>Whether the calling thread is a compile thread.</summary>
+	internal static bool OnCompileThread => compileThread;
+
+	/// <summary>
+	/// How long a compile thread waits for a job before it ends (all but the last). Set, it applies to the threads already
+	/// waiting too: they wait again from then for the new time.
+	/// </summary>
+	internal static TimeSpan IdleTimeout
+	{
+		get
+		{
+			lock ( queue ) return idleTimeout;
+		}
+		set
+		{
+			lock ( queue )
+			{
+				idleTimeout = value;
+				Monitor.PulseAll( queue );
+			}
+		}
+	}
+
+	static TimeSpan idleTimeout = TimeSpan.FromSeconds( 30 );
+
+	/// <summary>Compile threads alive now, for tests.</summary>
+	internal static int Threads
+	{
+		get
+		{
+			lock ( queue ) return threads;
+		}
+	}
+
+	/// <summary>Whether a compile is queued or running.</summary>
+	internal static bool Busy
+	{
+		get
+		{
+			lock ( queue ) return queue.Count > 0 || running > 0;
+		}
+	}
+
+	/// <summary>Run <paramref name="job"/> on a compile thread, in the order <paramref name="priority"/> (null: urgent) puts it.</summary>
+	public static Task<T> Run<T>( Func<T> job, CompilePriority priority )
+	{
+		var done = new TaskCompletionSource<T>( TaskCreationOptions.RunContinuationsAsynchronously );
+		Enqueue( () =>
+		{
+			try
+			{
+				done.SetResult( job() );
+			}
+			catch ( Exception e )
+			{
+				done.SetException( e );
+			}
+		}, () => done.TrySetCanceled(), priority );
+		return done.Task;
+	}
+
+	static void Enqueue( Action job, Action cancel, CompilePriority priority )
+	{
+		Thread start = null;
+		lock ( queue )
+		{
+			if ( closed )
+			{
+				cancel();
+				return;
+			}
+
+			queue.Add( (job, cancel, priority) );
+			if ( waiting > 0 ) Monitor.Pulse( queue );
+
+			if ( queue.Count > waiting && threads < SlangApi.MaxSessions )
+			{
+				threads++;
+				start = new Thread( Work ) { IsBackground = true, Priority = Priority, Name = "Slang compile" };
+				live.Add( start );
+			}
+		}
+
+		start?.Start();
+	}
+
+	static void Work()
+	{
+		compileThread = true;
+		LowerPriorityOnLinux();
+
+		while ( true )
+		{
+			Action job;
+			lock ( queue )
+			{
+				while ( queue.Count == 0 || closed )
+				{
+					// Keep the session alive during process shutdown.
+					if ( closed )
+					{
+						Monitor.Wait( queue );
+						continue;
+					}
+
+					waiting++;
+					var woken = Monitor.Wait( queue, idleTimeout );
+					waiting--;
+					if ( woken || queue.Count > 0 || closed ) continue;
+
+					// Slang requires the thread that created the session to destroy it.
+					if ( threads > 1 && SlangApi.DestroyOwn( keep: 1 ) )
+					{
+						threads--;
+						live.Remove( Thread.CurrentThread );
+						return;
+					}
+				}
+
+				var next = Next( queue );
+				job = queue[next].Job;
+				var priority = queue[next].Priority;
+				queue.RemoveAt( next );
+				running++;
+				runningJobs[Thread.CurrentThread] = priority;
+				var wanted = PriorityFor( priority );
+				if ( Thread.CurrentThread.Priority != wanted ) Thread.CurrentThread.Priority = wanted;
+			}
+
+			try
+			{
+				job();
+			}
+			finally
+			{
+				lock ( queue )
+				{
+					running--;
+					runningJobs.Remove( Thread.CurrentThread );
+					if ( closed ) Monitor.PulseAll( queue );
+				}
+			}
+		}
+	}
+
+	/// <summary>
+	/// Which of the jobs queued (at least one) a thread takes next: the oldest urgent one, else the oldest background one that
+	/// leads (<see cref="CompilePriority.Leads"/>), else the oldest.
+	/// </summary>
+	internal static int Next( IReadOnlyList<(Action Job, Action Cancel, CompilePriority Priority)> jobs )
+	{
+		var leading = -1;
+		for ( int i = 0; i < jobs.Count; i++ )
+		{
+			if ( jobs[i].Priority is not { } priority || priority.Urgent ) return i;
+			if ( leading < 0 && priority.Leads ) leading = i;
+		}
+
+		return Math.Max( leading, 0 );
+	}
+
+	/// <summary>
+	/// Cancel queued and future jobs. Return true if running jobs finish within <paramref name="wait"/>.
+	/// On Unix, process exit can destroy Slang's globals while worker threads still run.
+	/// </summary>
+	internal static bool Close( TimeSpan wait )
+	{
+		List<Action> cancelled;
+		var finished = true;
+		lock ( queue )
+		{
+			closed = true;
+			cancelled = queue.Select( q => q.Cancel ).ToList();
+			queue.Clear();
+			Monitor.PulseAll( queue );
+
+			var until = DateTime.UtcNow + wait;
+			while ( running > 0 )
+			{
+				var left = until - DateTime.UtcNow;
+				if ( left <= TimeSpan.Zero || !Monitor.Wait( queue, left ) && running > 0 )
+				{
+					finished = false;
+					break;
+				}
+			}
+		}
+
+		foreach ( var cancel in cancelled ) cancel();
+		return finished;
+	}
+
+	/// <summary>Jobs running now, for tests.</summary>
+	internal static int Running
+	{
+		get
+		{
+			lock ( queue ) return running;
+		}
+	}
+
+	/// <summary>Take jobs again after <see cref="Close"/>, for tests.</summary>
+	internal static void Reopen()
+	{
+		lock ( queue )
+		{
+			closed = false;
+			Monitor.PulseAll( queue );
+		}
+	}
+
+	/// <summary>
+	/// On Linux, .NET's BelowNormal priority leaves the nice value unchanged. Lower this worker's CPU share directly.
+	/// </summary>
+	static void LowerPriorityOnLinux()
+	{
+		if ( !OperatingSystem.IsLinux() ) return;
+
+		try
+		{
+			// PRIO_PROCESS with who = 0: the calling thread
+			setpriority( 0, 0, 10 );
+		}
+		catch ( Exception e ) when ( e is DllNotFoundException or EntryPointNotFoundException )
+		{
+		}
+	}
+
+	[System.Runtime.InteropServices.DllImport( "libc", EntryPoint = "setpriority" )]
+	static extern int setpriority( int which, int who, int prio );
+}

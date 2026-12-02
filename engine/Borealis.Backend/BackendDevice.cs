@@ -945,7 +945,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		Shaders = new ShaderLibrary( gpu, Content );
 		Passes = new PassModules( this );
 		Shaders.Modules = Passes;
-		Shaders.IsSlangCompiled = Sandbox.ShaderCompiler.ShaderFormat.IsSlangCompiledFile;
+		Shaders.IsSlangCompiled = Borealis.Slang.ShaderFormat.IsSlangCompiledFile;
 		SlangPasses = SlangPassesByDefault;
 		Defaults = new ShaderDefaults( gpu );
 
@@ -970,15 +970,15 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	/// </summary>
 	internal static void CheckRecords( ContentFiles content )
 	{
-		var core = content.Roots.FirstOrDefault( r => File.Exists( Path.Combine( r, "shaders", Sandbox.ShaderCompiler.RecordDefinitions.File ) ) );
+		var core = content.Roots.FirstOrDefault( r => File.Exists( Path.Combine( r, "shaders", Borealis.Slang.RecordDefinitions.File ) ) );
 		if ( core is null ) return;
 
 		var shaders = Path.Combine( core, "shaders" );
-		var definitions = Sandbox.ShaderCompiler.RecordDefinitions.HashOf( File.ReadAllText( Path.Combine( shaders, Sandbox.ShaderCompiler.RecordDefinitions.File ) ) );
-		var header = Path.Combine( shaders, Sandbox.ShaderCompiler.RecordWriter.HlslFile );
+		var definitions = Borealis.Slang.RecordDefinitions.HashOf( File.ReadAllText( Path.Combine( shaders, Borealis.Slang.RecordDefinitions.File ) ) );
+		var header = Path.Combine( shaders, Borealis.Slang.RecordWriter.HlslFile );
 		string problem = null;
-		if ( definitions != RecordDefinitionsHash.Value ) problem = $"{Sandbox.ShaderCompiler.RecordDefinitions.File} (hash {definitions}) isn't what this build's record structs were generated from ({RecordDefinitionsHash.Value})";
-		else if ( !File.Exists( header ) || !File.ReadAllText( header ).Contains( $"Definitions hash {definitions}.", StringComparison.Ordinal ) ) problem = $"{Sandbox.ShaderCompiler.RecordWriter.HlslFile} wasn't generated from {Sandbox.ShaderCompiler.RecordDefinitions.File}";
+		if ( definitions != RecordDefinitionsHash.Value ) problem = $"{Borealis.Slang.RecordDefinitions.File} (hash {definitions}) isn't what this build's record structs were generated from ({RecordDefinitionsHash.Value})";
+		else if ( !File.Exists( header ) || !File.ReadAllText( header ).Contains( $"Definitions hash {definitions}.", StringComparison.Ordinal ) ) problem = $"{Borealis.Slang.RecordWriter.HlslFile} wasn't generated from {Borealis.Slang.RecordDefinitions.File}";
 		if ( problem is not null ) throw new InvalidOperationException( $"Borealis records: {problem}. Run ShaderCompiler -records in the game folder (build-shaders does), then build managed." );
 	}
 
@@ -3142,7 +3142,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			var kept = new List<SpecializationConstant>();
 			foreach ( var c in constants ?? [] )
 			{
-				if ( !Array.Exists( switches, s => s.Id == c.Id + Sandbox.ShaderCompiler.CompiledStage.BakedSwitchOffset ) ) kept.Add( c );
+				if ( !Array.Exists( switches, s => s.Id == c.Id + Borealis.Slang.CompiledStage.BakedSwitchOffset ) ) kept.Add( c );
 			}
 
 			kept.AddRange( switches );

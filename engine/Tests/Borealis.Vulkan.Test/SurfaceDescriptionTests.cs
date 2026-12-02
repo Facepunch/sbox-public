@@ -1,4 +1,4 @@
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 
 namespace BorealisVulkanTests;
 
@@ -17,7 +17,7 @@ public class SurfaceDescriptionTests
 	[TestMethod]
 	public void DescriptionsReadAsTheyAreWritten()
 	{
-		var layout = Sandbox.ShaderCompiler.MaterialLayout.Create( "Rock", [
+		var layout = Borealis.Slang.MaterialLayout.Create( "Rock", [
 			new MaterialField( "Tint", MaterialFieldKind.Float, 3, 0, [1, 0.5f, 0.25f], "Color\tTab", null, null, false ),
 			new MaterialField( "Roughness", MaterialFieldKind.Float, 1, 0, [0.5f], "Rough", 0, 2, false ),
 			new MaterialField( "Color", MaterialFieldKind.Texture2D, 1, 0, null, "Color", null, null, true ),

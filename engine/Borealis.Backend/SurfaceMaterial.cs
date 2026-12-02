@@ -1,4 +1,4 @@
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.Buffers.Binary;
 using System.Threading;
 
@@ -135,7 +135,7 @@ public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent
 	/// <summary>
 	/// Returns the current feature values and their key for pipeline specialization. Zero denotes an empty feature set.
 	/// </summary>
-	internal (ulong Key, int[] Values) Features( IReadOnlyList<Sandbox.ShaderCompiler.MaterialField> features )
+	internal (ulong Key, int[] Values) Features( IReadOnlyList<Borealis.Slang.MaterialField> features )
 	{
 		if ( features.Count == 0 ) return (0, null);
 		var v = StateVersion;

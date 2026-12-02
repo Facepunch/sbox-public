@@ -228,7 +228,7 @@ public class EmbeddedSourceTests : GpuTest
 			Assert.AreSame( module, backend.Passes.ModuleOf( drawn ), "one module for both reads of the file" );
 
 			var (kind, values) = PassModules.FirstStages( module, mountedShader, true ).First();
-			var priority = Sandbox.ShaderCompiler.CompilePriority.Background();
+			var priority = Borealis.Slang.CompilePriority.Background();
 			var queued = backend.Passes.Start( module, kind, values, asked: false, priority: priority );
 			Assert.IsNotNull( queued );
 			var asked = backend.Passes.Start( module, kind, new Dictionary<string, int>( values ) );
@@ -251,14 +251,14 @@ public class EmbeddedSourceTests : GpuTest
 	public void EmbeddedModuleReadsTheContentsHeaders()
 	{
 		var folder = Folder();
-		var roots = Sandbox.ShaderCompiler.SlangCompiler.ContentRoots;
+		var roots = Borealis.Slang.SlangCompiler.ContentRoots;
 		try
 		{
 			Directory.CreateDirectory( Path.Combine( folder, "shaders", "packagelib" ) );
 			File.WriteAllText( Path.Combine( folder, "shaders", "packagelib", "test_combo.hlsl" ), "DynamicCombo( D_PACKAGE_TEST, 0..1, Sys( ALL ) );\n" );
 			Directory.CreateDirectory( Path.Combine( folder, "environmentsystems", "shaders" ) );
 			File.WriteAllText( Path.Combine( folder, "environmentsystems", "shaders", "tonemap_exempt.hlsl" ), "float4 MarkTonemapExempt( float4 c, float e ) { return c; }\n" );
-			Sandbox.ShaderCompiler.SlangCompiler.ContentRoots = [folder];
+			Borealis.Slang.SlangCompiler.ContentRoots = [folder];
 
 			using var backend = Backend( folder, out var current );
 			backend.Passes.UseOffline = false;
@@ -271,19 +271,19 @@ public class EmbeddedSourceTests : GpuTest
 			var shader = backend.Shaders.Load( "shaders/package_vignette.shader" );
 			var module = backend.Passes.ModuleOf( shader );
 			Assert.IsNotNull( module );
-			Assert.IsTrue( module.Combos( Sandbox.ShaderCompiler.StageKind.Pixel ).Any( c => c.Name == "D_PACKAGE_TEST" ), string.Join( ", ", module.Combos( Sandbox.ShaderCompiler.StageKind.Pixel ).Select( c => c.Name ) ) );
+			Assert.IsTrue( module.Combos( Borealis.Slang.StageKind.Pixel ).Any( c => c.Name == "D_PACKAGE_TEST" ), string.Join( ", ", module.Combos( Borealis.Slang.StageKind.Pixel ).Select( c => c.Name ) ) );
 			Assert.IsFalse( module.Text.Contains( "sbox/standins/", StringComparison.Ordinal ), "the package's own header, not the stand-in" );
 		}
 		finally
 		{
-			Sandbox.ShaderCompiler.SlangCompiler.ContentRoots = roots;
+			Borealis.Slang.SlangCompiler.ContentRoots = roots;
 			Directory.Delete( folder, true );
 		}
 	}
 
 	/// <summary>
 	/// A file with no embedded source (an older compiler's) and one whose source block is damaged both draw a stand-in, but
-	/// are told apart: the damaged one's report says so (<see cref="Sandbox.ShaderCompiler.ConversionReport.SourceProblem"/>)
+	/// are told apart: the damaged one's report says so (<see cref="Borealis.Slang.ConversionReport.SourceProblem"/>)
 	/// and it's told once as an error; the missing one is the stand-in's ordinary note.
 	/// </summary>
 	[TestMethod]
@@ -307,10 +307,10 @@ public class EmbeddedSourceTests : GpuTest
 			StringAssert.Contains( damaged.EmbeddedSourceProblem, "damaged" );
 
 			var missingReport = backend.Passes.ReportOf( backend.Shaders.Load( "shaders/package_nosource.shader" ) );
-			Assert.AreEqual( Sandbox.ShaderCompiler.ConversionSource.StandIn, missingReport.Source );
+			Assert.AreEqual( Borealis.Slang.ConversionSource.StandIn, missingReport.Source );
 			Assert.IsNull( missingReport.SourceProblem );
 			var damagedReport = backend.Passes.ReportOf( backend.Shaders.Load( "shaders/package_damaged.shader" ) );
-			Assert.AreEqual( Sandbox.ShaderCompiler.ConversionSource.StandIn, damagedReport.Source );
+			Assert.AreEqual( Borealis.Slang.ConversionSource.StandIn, damagedReport.Source );
 			StringAssert.Contains( damagedReport.SourceProblem, "damaged" );
 
 			Assert.AreEqual( 1, errors.Count( e => e.Contains( "package_damaged", StringComparison.Ordinal ) && e.Contains( "damaged", StringComparison.Ordinal ) ), string.Join( "\n", errors ) );
@@ -343,7 +343,7 @@ public class EmbeddedSourceTests : GpuTest
 
 			var core = ShaderFileTests.Files.Roots.First( r => File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) );
 			var shaders = Path.Combine( core, "shaders" );
-			var compiler = new Sandbox.ShaderCompiler.SlangCompiler( EngineFolders.NativeIn( Path.GetDirectoryName( core ) ), [shaders, folder] ) { CacheFolder = Path.Combine( folder, "corpus" ), UseOffline = false };
+			var compiler = new Borealis.Slang.SlangCompiler( EngineFolders.NativeIn( Path.GetDirectoryName( core ) ), [shaders, folder] ) { CacheFolder = Path.Combine( folder, "corpus" ), UseOffline = false };
 			var modules = Path.Combine( folder, "modules" );
 			Directory.CreateDirectory( modules );
 			ShaderCorpus.Result Package( string name ) => ShaderCorpus.Package( compiler, $"package/test/{name}.shader_c", Path.Combine( folder, "shaders", $"{name}.shader_c" ), shaders, folder, modules );
@@ -381,7 +381,7 @@ public class EmbeddedSourceTests : GpuTest
 			var (kind, values) = PassModules.FirstStages( module, shader, true ).First();
 
 			var before = backend.Passes.CompilesStarted;
-			var tasks = new System.Threading.Tasks.Task<Sandbox.ShaderCompiler.CompiledPassStage>[16];
+			var tasks = new System.Threading.Tasks.Task<Borealis.Slang.CompiledPassStage>[16];
 			using var go = new ManualResetEventSlim();
 			var threads = Enumerable.Range( 0, tasks.Length ).Select( i => new Thread( () =>
 			{
@@ -506,7 +506,7 @@ public class EmbeddedSourceTests : GpuTest
 			File.WriteAllBytes( Path.Combine( folder, "shaders", "a", "same.shader_c" ), Outdated( current, null ) );
 			File.WriteAllBytes( Path.Combine( folder, "shaders", "b", "same.shader_c" ), OutdatedBlock( current, Encoding.UTF8.GetBytes( "not json" ) ) );
 
-			Sandbox.ShaderCompiler.ConversionReport Report( string sub ) => backend.Passes.ReportOf( backend.Shaders.Load( $"shaders/{sub}/same.shader" ) );
+			Borealis.Slang.ConversionReport Report( string sub ) => backend.Passes.ReportOf( backend.Shaders.Load( $"shaders/{sub}/same.shader" ) );
 			var (missing, damaged) = damagedFirst ? (Report( "b" ) is var d ? (Report( "a" ), d) : default) : (Report( "a" ), Report( "b" ));
 			Assert.IsNull( missing.SourceProblem );
 			StringAssert.Contains( damaged.SourceProblem, "damaged" );
@@ -530,9 +530,9 @@ public class EmbeddedSourceTests : GpuTest
 		var compiled = ShaderFile.Read( ShaderFileTests.Files.Read( Rock ), Rock );
 		var features = (compiled.Features?.StaticCombos ?? []).Select( c => (c.Name, c.Min, c.Max) );
 
-		var direct = Sandbox.ShaderCompiler.ShaderConverter.Convert( text, "surface_test_rock" );
-		var shader = Sandbox.ShaderCompiler.ShaderConverter.ReconstructEmbedded( Embedded( text ), features );
-		var embedded = Sandbox.ShaderCompiler.ShaderConverter.Convert( shader, "surface_test_rock" );
+		var direct = Borealis.Slang.ShaderConverter.Convert( text, "surface_test_rock" );
+		var shader = Borealis.Slang.ShaderConverter.ReconstructEmbedded( Embedded( text ), features );
+		var embedded = Borealis.Slang.ShaderConverter.Convert( shader, "surface_test_rock" );
 		Assert.IsNotNull( direct.Source, string.Join( "; ", direct.Notes ) );
 		Assert.AreEqual( Normalized( direct.Source ), Normalized( embedded.Source ) );
 
@@ -628,10 +628,10 @@ public class EmbeddedSourceTests : GpuTest
 			using ( Backend( folder, out var current ) ) Write( folder, Outdated( current, Embedded( File.ReadAllText( Source() ) ) ) );
 
 			var core = ShaderFileTests.Files.Roots.First( r => File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) );
-			var offline = new Sandbox.ShaderCompiler.SlangCompiler( EngineFolders.NativeIn( Path.GetDirectoryName( core ) ), [Path.Combine( core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "offline" ), UseOffline = false, ValidateUniformity = checkUniformity };
+			var offline = new Borealis.Slang.SlangCompiler( EngineFolders.NativeIn( Path.GetDirectoryName( core ) ), [Path.Combine( core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "offline" ), UseOffline = false, ValidateUniformity = checkUniformity };
 			var log = new List<string>();
 			var result = PassModules.CompileEmbeddedOfflineAsync( Path.Combine( folder, "shaders", "package_vignette.shader_c" ), Path.Combine( folder, "embedded" ), offline, log.Add ).GetAwaiter().GetResult();
-			Assert.AreEqual( Sandbox.ShaderCompiler.OfflineResult.Compiled, result, string.Join( "\n", log ) );
+			Assert.AreEqual( Borealis.Slang.OfflineResult.Compiled, result, string.Join( "\n", log ) );
 
 			using var backend = Backend( folder, out _ );
 			backend.Passes.CacheFolder = Path.Combine( folder, "passes2" );
@@ -899,7 +899,7 @@ public class EmbeddedSourceTests : GpuTest
 		var game = Path.GetDirectoryName( Fixtures.Core );
 		var scope = Path.Combine( game, "addons", "content", "Assets", "weapons", "usp", "materials", "glass_scope.shader" );
 		if ( !File.Exists( scope ) || !File.Exists( scope + "_c" ) ) { Missing.Content( "glass_scope isn't compiled" ); return; }
-		if ( Sandbox.ShaderCompiler.ShaderFormat.IsSlangCompiledFile( scope + "_c" ) ) { Missing.Content( "glass_scope is a Slang shader: no vfx compile to read" ); return; }
+		if ( Borealis.Slang.ShaderFormat.IsSlangCompiledFile( scope + "_c" ) ) { Missing.Content( "glass_scope is a Slang shader: no vfx compile to read" ); return; }
 		var folder = Folder();
 		try
 		{
@@ -945,7 +945,7 @@ public class EmbeddedSourceTests : GpuTest
 		}
 	}
 
-	static string Refusal( ShaderFile shader ) => Sandbox.ShaderCompiler.PassConverter.RefuseEmbedded( shader.EmbeddedSource ) ?? "no module";
+	static string Refusal( ShaderFile shader ) => Borealis.Slang.PassConverter.RefuseEmbedded( shader.EmbeddedSource ) ?? "no module";
 
 	static string Folder()
 	{

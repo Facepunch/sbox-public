@@ -45,7 +45,7 @@ public class MaterialServiceTests : GpuTest
 		var rockRoot = backend.Content.Roots.FirstOrDefault( r => File.Exists( Path.Combine( r, "shaders", "surface_test_rock.shader_c" ) ) ) ?? throw Missing.ContentError( "surface_test_rock isn't compiled" );
 		var scope = Path.GetFullPath( Path.Combine( Fixtures.Core, "..", "addons", "content", "Assets", "weapons", "usp", "materials", "glass_scope.shader_c" ) );
 		if ( !File.Exists( scope ) ) Missing.Content( "glass_scope isn't compiled" );
-		if ( Sandbox.ShaderCompiler.ShaderFormat.IsSlangCompiledFile( scope ) ) Missing.Content( "glass_scope is a Slang shader: no vfx compile to read" );
+		if ( Borealis.Slang.ShaderFormat.IsSlangCompiledFile( scope ) ) Missing.Content( "glass_scope is a Slang shader: no vfx compile to read" );
 		using var glass = new BackendMaterial( "glass_scope", ShaderFile.Load( scope ), null, null );
 		Assert.IsTrue( glass.IsTranslucent );
 

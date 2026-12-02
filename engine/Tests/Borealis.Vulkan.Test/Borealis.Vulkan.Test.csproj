@@ -16,7 +16,7 @@
 		<ProjectReference Include="..\..\Borealis.Source2\Borealis.Source2.csproj" />
 		<ProjectReference Include="..\..\Borealis\Borealis.csproj" />
 		<ProjectReference Include="..\..\Sandbox.System\Sandbox.System.csproj" />
-		<ProjectReference Include="..\..\Sandbox.ShaderCompiler\Sandbox.ShaderCompiler.csproj" />
+		<ProjectReference Include="..\..\Borealis.Slang\Borealis.Slang.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

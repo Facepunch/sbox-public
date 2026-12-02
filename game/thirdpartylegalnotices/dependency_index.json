@@ -392,7 +392,7 @@
 			"Name": "Slang",
 			"Comment": "Shading language & compiler; compiles our HLSL shaders to SPIR-V.",
 			"UsedBy": [
-				"Sandbox.ShaderCompiler"
+				"Borealis.Slang"
 			],
 			"License": "Apache-2.0-with-LLVM-Exception",
 			"ProjectUrl": "https://github.com/shader-slang/slang",

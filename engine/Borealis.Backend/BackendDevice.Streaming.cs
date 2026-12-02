@@ -275,7 +275,7 @@ public sealed partial class BackendDevice
 			Gpu.HoldRelocation = value;
 			Gpu.BuildersYield = !value;
 			Gpu.HoldOptimisedLinks = value;
-			Sandbox.ShaderCompiler.Slang.SlangWorkers.Yield = !value;
+			Borealis.Slang.Native.SlangWorkers.Yield = !value;
 		}
 	}
 

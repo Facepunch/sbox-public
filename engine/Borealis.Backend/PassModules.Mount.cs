@@ -3,7 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Borealis.Source2.Materials;
 using Borealis.Source2.Shaders;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 
 namespace Borealis.Backend;
 

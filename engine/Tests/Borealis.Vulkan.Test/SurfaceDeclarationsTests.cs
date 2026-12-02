@@ -1,6 +1,6 @@
 using Borealis.Source2;
 using Borealis.Source2.Shaders;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.Globalization;
 using System.IO;
 using System.Text;

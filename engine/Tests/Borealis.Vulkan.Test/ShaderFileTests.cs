@@ -463,7 +463,7 @@ public class ShaderDrawTests : GpuTest
 			Assert.IsTrue( plain.ModuleOnly, "described by its module, not the compile beside it" );
 
 			System.IO.File.WriteAllText( System.IO.Path.Combine( shaders, "sbox", "pass.slangh" ), "// the engine's pass header\n" );
-			Assert.IsTrue( Sandbox.ShaderCompiler.ShaderFormat.IsEngineContent( folder ) );
+			Assert.IsTrue( Borealis.Slang.ShaderFormat.IsEngineContent( folder ) );
 			var engine = backend.Shaders.Load( "shaders/vfx_module_b.shader" );
 			Assert.IsNotNull( engine );
 			Assert.IsTrue( engine.ModuleOnly, "the engine's content too" );

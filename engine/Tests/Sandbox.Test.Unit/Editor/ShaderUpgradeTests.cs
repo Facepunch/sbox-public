@@ -124,7 +124,7 @@ public class ShaderUpgradeTests
 			StringAssert.Contains( result.Notes[0], "geometry stage (GS) is dropped" );
 			StringAssert.Contains( result.Message, "1 note" );
 			var module = File.ReadAllText( shader );
-			StringAssert.Contains( module, Sandbox.ShaderCompiler.PassConverter.NotePrefix + result.Notes[0], "the note stays in the module" );
+			StringAssert.Contains( module, Borealis.Slang.PassConverter.NotePrefix + result.Notes[0], "the note stays in the module" );
 			Assert.IsFalse( module.Contains( "MainGs" ), "the geometry stage's code is gone" );
 			Assert.AreEqual( WithGeometryStage, File.ReadAllText( ShaderUpgrade.LegacyPath( shader ) ) );
 		}

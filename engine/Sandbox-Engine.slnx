@@ -61,7 +61,7 @@
     <Project Path="Borealis.Vulkan/Borealis.Vulkan.csproj" />
     <Project Path="Borealis.Sdl/Borealis.Sdl.csproj" />
     <Project Path="Borealis.Source2/Borealis.Source2.csproj" />
-    <Project Path="Sandbox.ShaderCompiler/Sandbox.ShaderCompiler.csproj" />
+    <Project Path="Borealis.Slang/Borealis.Slang.csproj" />
     <Project Path="Sandbox.Rendering/Sandbox.Rendering.csproj" />
     <Project Path="Sandbox.Tools/Sandbox.Tools.csproj" />
   </Folder>

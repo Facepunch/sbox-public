@@ -1,7 +1,7 @@
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 
 namespace Borealis.Backend;
 

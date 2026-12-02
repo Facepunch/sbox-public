@@ -26,7 +26,7 @@ internal static class RenderTestsPullRequest
 		"engine/Sandbox.Engine/Scene/Components/PostProcessing/", "engine/Sandbox.Engine/Scene/Components/Render/",
 		"engine/Sandbox.Engine/Scene/Components/Terrain/", "engine/Sandbox.Engine/Scene/Components/Water/",
 		"game/core/shaders/", "game/core/materials/", "game/core/textures/",
-		"engine/Launcher/BorealisLab/", "engine/Launcher/LabShared/", "engine/Tests/GoldenTruth/", "engine/Tests/ShaderCorpus/", "engine/Sandbox.ShaderCompiler/",
+		"engine/Launcher/BorealisLab/", "engine/Launcher/LabShared/", "engine/Tests/GoldenTruth/", "engine/Tests/ShaderCorpus/", "engine/Borealis.Slang/",
 		"engine/Tools/SboxBuild/Steps/BorealisRenderTests", "engine/Tools/SboxBuild/Steps/RenderTestsPullRequest",
 	];
 

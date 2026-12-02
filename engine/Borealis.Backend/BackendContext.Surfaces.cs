@@ -1,7 +1,7 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 
@@ -312,7 +312,7 @@ internal sealed partial class BackendContext
 	/// reads it when SPIR-V is unavailable.
 	/// </summary>
 	internal static bool ReadsSkybox( CompiledStage stage ) => stage is not null && readsSkybox.GetValue( stage,
-		static s => new StrongBox<bool>( s.Spirv is not { Length: > 0 } spirv || global::Sandbox.ShaderCompiler.Spirv.SpecializationIds( spirv ).Contains( (int)SkyboxId ) ) ).Value;
+		static s => new StrongBox<bool>( s.Spirv is not { Length: > 0 } spirv || global::Borealis.Slang.Spirv.SpecializationIds( spirv ).Contains( (int)SkyboxId ) ) ).Value;
 
 	/// <summary>Whether either of a pass's stages declares <see cref="SkyboxId"/> (<see cref="ReadsSkybox(CompiledStage)"/>).</summary>
 	internal static bool ReadsSkybox( CompiledPass pass ) => pass is not null && (ReadsSkybox( pass.Vertex ) || ReadsSkybox( pass.Pixel ));

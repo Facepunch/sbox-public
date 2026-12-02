@@ -7,13 +7,13 @@ using Borealis.Source2.Materials;
 using Borealis.Source2.Shaders;
 using Sandbox;
 using Sandbox.BorealisLab.Surfaces;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.IO;
 
 namespace BorealisVulkanTests;
 
 /// <summary>
-/// The Slang material tier: Sandbox.ShaderCompiler's source rewrites and reflection, and new-tier materials drawn on
+/// The Slang material tier: Borealis.Slang's source rewrites and reflection, and new-tier materials drawn on
 /// Borealis.Vulkan against the same material written as today's .shader. See docs/reference/borealis-slang-materials.md.
 /// </summary>
 [TestClass]
@@ -812,7 +812,7 @@ public class SurfaceTests : GpuTest
 	{
 		var bin = EngineFolders.NativeIn( Path.GetDirectoryName( Core ) );
 		var identity = CompileCache.Identity( bin );
-		StringAssert.Contains( identity, $":slang {Sandbox.ShaderCompiler.Slang.SlangApi.BuildTag( bin )}:" );
+		StringAssert.Contains( identity, $":slang {Borealis.Slang.Native.SlangApi.BuildTag( bin )}:" );
 		StringAssert.Matches( identity, new System.Text.RegularExpressions.Regex( @":slang \d+\.\d+" ) );
 		foreach ( var library in Directory.EnumerateFiles( bin ).Where( f => Path.GetFileName( f ).Contains( "slang", StringComparison.OrdinalIgnoreCase ) || Path.GetFileName( f ).Contains( "spirv_optimizer", StringComparison.OrdinalIgnoreCase ) ) )
 		{
@@ -2874,7 +2874,7 @@ public class SurfaceTests : GpuTest
 		using var backend = new BackendDevice( Device );
 		var scope = Core is { } core ? Path.GetFullPath( Path.Combine( core, "..", "addons", "content", "Assets", "weapons", "usp", "materials", "glass_scope.shader_c" ) ) : null;
 		if ( scope is null || !File.Exists( scope ) ) Missing.Content( "glass_scope isn't compiled" );
-		if ( Sandbox.ShaderCompiler.ShaderFormat.IsSlangCompiledFile( scope ) ) Missing.Content( "glass_scope is a Slang shader: no vfx compile to read" );
+		if ( Borealis.Slang.ShaderFormat.IsSlangCompiledFile( scope ) ) Missing.Content( "glass_scope is a Slang shader: no vfx compile to read" );
 		var file = Borealis.Source2.Shaders.ShaderFile.Load( scope );
 		List<SamplerInfo> Samplers( int filtering )
 		{
@@ -3578,9 +3578,9 @@ public class SurfaceTests : GpuTest
 
 			// The generated class carries the state and types a blend-mode field as one
 			var source = MaterialClassWriter.Write( compiled, "Test" );
-			StringAssert.Contains( source, "RenderStates = new( new global::Sandbox.ShaderCompiler.SurfaceRenderDefaults( global::Sandbox.ShaderCompiler.SurfaceBlend.Opaque, false, true, 250.0f, 0.5f, false, false )" );
+			StringAssert.Contains( source, "RenderStates = new( new global::Borealis.Slang.SurfaceRenderDefaults( global::Borealis.Slang.SurfaceBlend.Opaque, false, true, 250.0f, 0.5f, false, false )" );
 			StringAssert.Contains( source, ", RenderStates )" );
-			StringAssert.Contains( source, "public global::Sandbox.ShaderCompiler.SurfaceBlend Blending {" );
+			StringAssert.Contains( source, "public global::Borealis.Slang.SurfaceBlend Blending {" );
 
 			// A material resolves its state from its record, and a blended one is translucent
 			using var backend = new BackendDevice( Device );

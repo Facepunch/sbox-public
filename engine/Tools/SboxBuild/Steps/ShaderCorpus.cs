@@ -19,7 +19,7 @@ internal class ShaderCorpus( string[] corpus, bool update, bool pullRequest, boo
 	/// <summary>What can change whether a shader compiles: the library, the compiler, Slang and the corpus's own files.</summary>
 	static readonly string[] CompilerPaths =
 	[
-		"game/core/shaders/", "engine/Sandbox.ShaderCompiler/", "engine/Borealis.Backend/ShaderCorpus.cs", "engine/Borealis.Backend/OfflineShaders.cs",
+		"game/core/shaders/", "engine/Borealis.Slang/", "engine/Borealis.Backend/ShaderCorpus.cs", "engine/Borealis.Backend/OfflineShaders.cs",
 		"engine/Launcher/BorealisLab/Surfaces/", "engine/Tests/ShaderCorpus/", "engine/Tools/SboxBuild/Steps/ShaderCorpus.cs",
 		"src/thirdparty/slang/", "game/bin/win64/slang", "game/bin/linuxsteamrt64/libslang",
 	];

@@ -1,7 +1,7 @@
 using Borealis.Backend;
 using Borealis.Source2;
 using Borealis.Source2.Shaders;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.IO;
 
 namespace BorealisVulkanTests;
@@ -498,14 +498,14 @@ public class EmbeddedCompatibilityTests
 			""";
 		var substituted = EmbeddedCompatibility.Apply( pixel );
 		Assert.IsTrue( substituted.Contains( "#include \"sbox/standins/tonemap_exempt.slangh\"", StringComparison.Ordinal ), substituted );
-		var notes = Sandbox.ShaderCompiler.PassConverter.Notes( substituted ).ToList();
+		var notes = Borealis.Slang.PassConverter.Notes( substituted ).ToList();
 		Assert.AreEqual( 1, notes.Count, substituted );
 		StringAssert.Contains( notes[0], "environmentsystems/shaders/tonemap_exempt.hlsl isn't there" );
 
 		var own = EmbeddedCompatibility.Apply( pixel, include => include == "environmentsystems/shaders/tonemap_exempt.hlsl" );
 		Assert.IsTrue( own.Contains( "#include \"environmentsystems/shaders/tonemap_exempt.hlsl\"", StringComparison.Ordinal ), own );
 		Assert.IsFalse( own.Contains( "sbox/standins/", StringComparison.Ordinal ), own );
-		Assert.AreEqual( 0, Sandbox.ShaderCompiler.PassConverter.Notes( own ).Count() );
+		Assert.AreEqual( 0, Borealis.Slang.PassConverter.Notes( own ).Count() );
 	}
 
 	/// <summary>

@@ -1,7 +1,7 @@
 using Borealis.Backend;
 using Borealis.Source2;
 using Borealis.Source2.Shaders;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.IO;
 using System.Text.RegularExpressions;
 

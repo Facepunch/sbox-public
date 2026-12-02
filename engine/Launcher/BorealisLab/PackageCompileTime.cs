@@ -4,7 +4,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Borealis.Source2;
 using Borealis.Source2.Shaders;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 
 namespace Sandbox.BorealisLab;
 

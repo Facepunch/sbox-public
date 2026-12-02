@@ -1,6 +1,6 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.Globalization;
 using System.IO;
 using System.Linq;

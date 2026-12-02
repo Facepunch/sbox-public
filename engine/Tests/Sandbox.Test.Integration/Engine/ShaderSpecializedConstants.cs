@@ -102,7 +102,7 @@ public class ShaderSpecializedConstantsTest
 		var output = string.Join( "\n", result.Programs.SelectMany( p => p.Output ?? [] ) );
 		Assert.IsTrue( result.Success, output );
 		Assert.IsTrue( result.Programs.All( p => p.Success ), output );
-		Assert.IsTrue( Sandbox.ShaderCompiler.ShaderFormat.IsSlangCompiledFile( path + "_c" ), path + "_c" );
+		Assert.IsTrue( Borealis.Slang.ShaderFormat.IsSlangCompiledFile( path + "_c" ), path + "_c" );
 		return folder;
 	}
 

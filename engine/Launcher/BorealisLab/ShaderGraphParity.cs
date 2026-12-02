@@ -2,7 +2,7 @@ using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.IO;
 using System.Text.RegularExpressions;
 using GpuDevice = Borealis.Vulkan.Device;

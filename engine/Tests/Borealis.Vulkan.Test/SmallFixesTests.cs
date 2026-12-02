@@ -1,8 +1,8 @@
 using Borealis.Backend;
 using Borealis.Source2;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.IO;
-using MaterialLayout = Sandbox.ShaderCompiler.MaterialLayout;
+using MaterialLayout = Borealis.Slang.MaterialLayout;
 
 namespace BorealisVulkanTests;
 

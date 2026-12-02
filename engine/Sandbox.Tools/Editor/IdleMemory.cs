@@ -1,6 +1,6 @@
 using System;
 using Editor.MapEditor;
-using Sandbox.ShaderCompiler.Slang;
+using Borealis.Slang.Native;
 
 namespace Editor;
 

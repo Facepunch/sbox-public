@@ -53,7 +53,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 	/// content.
 	/// </summary>
 	static bool IsModuleFile( string name, string full ) =>
-		!name.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) || Sandbox.ShaderCompiler.ShaderFormat.IsSlangCompiledFile( full );
+		!name.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) || Borealis.Slang.ShaderFormat.IsSlangCompiledFile( full );
 
 	/// <summary>Cache version for mount changes and replacements of the game or menu file system.</summary>
 	internal static long MountsVersion() => ((long)BaseFileSystem.MountChanges << 32)

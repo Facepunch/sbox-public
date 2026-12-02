@@ -1,6 +1,6 @@
 using System.IO;
 using System.Linq;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 
 namespace Borealis.Backend;
 

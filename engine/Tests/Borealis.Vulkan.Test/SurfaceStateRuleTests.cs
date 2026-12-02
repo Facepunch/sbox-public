@@ -1,4 +1,4 @@
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 
 namespace BorealisVulkanTests;
 

@@ -1,5 +1,5 @@
 using Sandbox.Engine.Shaders;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using Sandbox.Tasks;
 using System.IO;
 

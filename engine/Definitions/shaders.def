@@ -1,7 +1,7 @@
 // Shader sources that don't ship as files, packed into native by ShaderProc (SboxBuild's shader packing step).
 // Every file under shaderdir, by its path relative to it; paths are relative to the engine folder.
 
-// The legacy include set old .shader code compiles against (Sandbox.ShaderCompiler's LegacyShaders), read from engine2
+// The legacy include set old .shader code compiles against (Borealis.Slang's LegacyShaders), read from engine2
 // (EngineGlue::GetLegacyShaderSource) where the folder isn't there
 shaderdir "../game/core/shaders/legacy/"
 

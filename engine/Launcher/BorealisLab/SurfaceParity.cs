@@ -3,7 +3,7 @@ using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
 using Sandbox.BorealisLab.Surfaces;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.IO;
 using System.Text.RegularExpressions;
 using GpuDevice = Borealis.Vulkan.Device;
@@ -14,7 +14,7 @@ namespace Sandbox.BorealisLab;
 /// <c>-surface-parity folder [-validation] [-frames N] [-tolerance N] [-surface-classes]</c>: the Slang material tier's
 /// forms against each other, on a Borealis.Vulkan device of its own with nothing of the engine started. The same material is
 /// drawn as a surface (<c>Surfaces/rock.shader</c>), as a raw module (<c>Surfaces/rock_raw.shader</c>), with a vertex stage
-/// of its own and shading itself, each compiled by Sandbox.ShaderCompiler and set from C# through its generated class.
+/// of its own and shading itself, each compiled by Borealis.Slang and set from C# through its generated class.
 /// Each picture is compared with the surface's; the run writes <c>surface.png</c>, <c>raw.png</c> and the others with a
 /// diff of each, and exits 1 when a mean difference is over <c>-tolerance</c> (default 0.5, in 8-bit steps) or validation
 /// reported errors. Where foliage and blendable still have a <c>.shader</c>, their surfaces are compared with it too.

@@ -1,4 +1,4 @@
-﻿using Sandbox.ShaderCompiler;
+﻿using Borealis.Slang;
 using System;
 using System.IO;
 
@@ -234,7 +234,7 @@ public static partial class ShaderUpgrade
 			await Compiler( folders ).CompileSurfaceAsync( path );
 			return null;
 		}
-		catch ( Sandbox.ShaderCompiler.ShaderCompileException e )
+		catch ( Borealis.Slang.ShaderCompileException e )
 		{
 			return e.Errors;
 		}
@@ -275,7 +275,7 @@ public static partial class ShaderUpgrade
 					{
 						task.GetAwaiter().GetResult();
 					}
-					catch ( Sandbox.ShaderCompiler.ShaderCompileException e )
+					catch ( Borealis.Slang.ShaderCompileException e )
 					{
 						first ??= $"{stage} stage{(values.Count == 0 ? "" : $" with {string.Join( ' ', values.Select( v => $"{v.Key}={v.Value}" ) )}")}: {e.Errors}";
 					}
@@ -286,7 +286,7 @@ public static partial class ShaderUpgrade
 
 			return first;
 		}
-		catch ( Sandbox.ShaderCompiler.ShaderCompileException e )
+		catch ( Borealis.Slang.ShaderCompileException e )
 		{
 			return e.Errors;
 		}

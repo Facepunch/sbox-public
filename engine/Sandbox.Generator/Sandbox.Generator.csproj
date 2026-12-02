@@ -13,8 +13,8 @@
 
 	<ItemGroup>
 		<!-- The material field types the engine's typed classes use too, so game code's types a field the same, and the surface description format, read as the engine writes it -->
-		<Compile Include="..\Sandbox.ShaderCompiler\SurfaceFieldTypes.cs" Link="SurfaceFieldTypes.cs" />
-		<Compile Include="..\Sandbox.ShaderCompiler\SurfaceDescription.cs" Link="SurfaceDescription.cs" />
+		<Compile Include="..\Borealis.Slang\SurfaceFieldTypes.cs" Link="SurfaceFieldTypes.cs" />
+		<Compile Include="..\Borealis.Slang\SurfaceDescription.cs" Link="SurfaceDescription.cs" />
 	</ItemGroup>
 
 	<ItemGroup>

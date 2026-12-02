@@ -77,7 +77,7 @@ public static class ShaderCompile
 	/// <summary>
 	/// Compile a shader from a filename ("/folder/file.shader"): every <c>.shader</c> compiles with Slang into its SLGC
 	/// <c>.shader_c</c> beside it (<see cref="Borealis.Backend.OfflineShaders.CompileGameShaderAsync"/>), a VFX one as the module
-	/// it converts to (<see cref="Sandbox.ShaderCompiler.ShaderFormat.ModuleText"/>; one the converter refuses fails with the
+	/// it converts to (<see cref="Borealis.Slang.ShaderFormat.ModuleText"/>; one the converter refuses fails with the
 	/// reason). Skipped when its compile is current. A <c>.slang</c> module or <c>.slangh</c> header compiles only through the
 	/// shaders that use it: nothing is written.
 	/// </summary>
@@ -95,13 +95,13 @@ public static class ShaderCompile
 		} );
 		token.ThrowIfCancellationRequested();
 
-		program.Success = outcome is not Sandbox.ShaderCompiler.OfflineResult.Failed;
-		var output = Sandbox.ShaderCompiler.SlangOutput.PathOf( absoluteFilePath );
+		program.Success = outcome is not Borealis.Slang.OfflineResult.Failed;
+		var output = Borealis.Slang.SlangOutput.PathOf( absoluteFilePath );
 		return new Results
 		{
 			Success = program.Success,
-			Skipped = outcome is Sandbox.ShaderCompiler.OfflineResult.UpToDate or Sandbox.ShaderCompiler.OfflineResult.Skipped,
-			CompiledShader = outcome is Sandbox.ShaderCompiler.OfflineResult.Compiled && System.IO.File.Exists( output ) ? await System.IO.File.ReadAllBytesAsync( output, token ) : null,
+			Skipped = outcome is Borealis.Slang.OfflineResult.UpToDate or Borealis.Slang.OfflineResult.Skipped,
+			CompiledShader = outcome is Borealis.Slang.OfflineResult.Compiled && System.IO.File.Exists( output ) ? await System.IO.File.ReadAllBytesAsync( output, token ) : null,
 			Programs = [program],
 			Slang = true,
 		};

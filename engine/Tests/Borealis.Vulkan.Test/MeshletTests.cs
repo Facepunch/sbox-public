@@ -1,7 +1,7 @@
 using Borealis.Backend;
 using Borealis.Backend.Meshlets;
 using Borealis.Source2;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 using System.IO;
 using V3 = System.Numerics.Vector3;
 

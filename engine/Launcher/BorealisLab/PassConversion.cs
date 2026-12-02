@@ -1,6 +1,6 @@
 using System.IO;
 using Borealis.Source2;
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 
 namespace Sandbox.BorealisLab;
 
@@ -100,7 +100,7 @@ internal static class PassConversion
 					compiler.CompilePass( module, stage, values );
 					compiled++;
 				}
-				catch ( Sandbox.ShaderCompiler.ShaderCompileException e )
+				catch ( Borealis.Slang.ShaderCompileException e )
 				{
 					return $"  {stage} {string.Join( ' ', values.Select( v => $"{v.Key}={v.Value}" ) )}:\n{e.Errors}";
 				}

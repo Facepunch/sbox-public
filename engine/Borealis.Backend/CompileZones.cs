@@ -1,8 +1,8 @@
-using Sandbox.ShaderCompiler;
+using Borealis.Slang;
 
 namespace Borealis.Backend;
 
-/// <summary>Sandbox.ShaderCompiler's compile phases as Borealis's profiler zones (<see cref="Zones.Slang"/>), set once.</summary>
+/// <summary>Borealis.Slang's compile phases as Borealis's profiler zones (<see cref="Zones.Slang"/>), set once.</summary>
 internal static class CompileZones
 {
 	static int installed;
