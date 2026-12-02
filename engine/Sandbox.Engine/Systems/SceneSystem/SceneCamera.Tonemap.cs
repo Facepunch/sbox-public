@@ -10,27 +10,7 @@ public partial class SceneCamera
 
 internal class TonemapSystem
 {
-	private readonly SceneCamera Camera;
-	private ITonemapSystem System;
-	private SceneTonemapParameters_t Parameters = new SceneTonemapParameters_t();
-
-	internal TonemapSystem( SceneCamera camera )
-	{
-		Camera = camera;
-		System = Camera.ToneMapping?.GetNative() ?? default;
-
-		if ( System.IsValid )
-		{
-			SceneTonemapParameters_t defaultParams = new SceneTonemapParameters_t();
-			System.SetTonemapParameters( ref defaultParams );
-		}
-	}
-
-	internal void SetTonemapParameters( SceneTonemapParameters_t parameters )
-	{
-		Parameters = parameters;
-		Update();
-	}
+	SceneTonemapParameters_t Parameters = new();
 
 	/// <summary>
 	/// Enable or disable exposure.
@@ -46,7 +26,6 @@ internal class TonemapSystem
 		set
 		{
 			Parameters.m_flRate = value;
-			Update();
 		}
 	}
 
@@ -59,7 +38,6 @@ internal class TonemapSystem
 		set
 		{
 			Parameters.m_flAccelerateExposureDown = value;
-			Update();
 		}
 	}
 
@@ -72,7 +50,6 @@ internal class TonemapSystem
 		set
 		{
 			Parameters.m_flAutoExposureMin = value;
-			Update();
 		}
 	}
 
@@ -85,7 +62,6 @@ internal class TonemapSystem
 		set
 		{
 			Parameters.m_flAutoExposureMax = value;
-			Update();
 		}
 	}
 
@@ -98,7 +74,6 @@ internal class TonemapSystem
 		set
 		{
 			Parameters.m_flExposureCompensationScalar = MathF.Pow( 2.0f, value );
-			Update();
 		}
 	}
 
@@ -111,7 +86,6 @@ internal class TonemapSystem
 		set
 		{
 			Parameters.m_flTonemapPercentTarget = value;
-			Update();
 		}
 	}
 
@@ -124,7 +98,6 @@ internal class TonemapSystem
 		set
 		{
 			Parameters.m_flTonemapPercentBrightPixels = value;
-			Update();
 		}
 	}
 
@@ -137,15 +110,8 @@ internal class TonemapSystem
 		set
 		{
 			Parameters.m_flTonemapMinAvgLum = value;
-			Update();
 		}
 	}
 
-	private void Update()
-	{
-		if ( System.IsValid )
-		{
-			System.SetTonemapParameters( ref Parameters );
-		}
-	}
+	internal ref readonly SceneTonemapParameters_t Settings => ref Parameters;
 }

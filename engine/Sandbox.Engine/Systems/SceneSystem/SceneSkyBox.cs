@@ -1,4 +1,3 @@
-using NativeEngine;
 using System;
 
 namespace Sandbox;
@@ -8,8 +7,6 @@ namespace Sandbox;
 /// </summary>
 public class SceneSkyBox : SceneObject
 {
-	CSceneSkyBoxObject skyboxNative;
-
 	public enum FogType
 	{
 		None,
@@ -32,40 +29,45 @@ public class SceneSkyBox : SceneObject
 		public Vector3 LightDirection;
 	}
 
+	Material material;
+	Vector3 skyTint;
+	FogParamInfo fogParams;
+
 	internal SceneSkyBox() { }
-	internal SceneSkyBox( HandleCreationData _ ) { }
 	public SceneSkyBox( SceneWorld world, Material skyMaterial )
 	{
 		Assert.NotNull( skyMaterial );
 		Assert.IsValid( world );
 
-		using ( var h = IHandle.MakeNextHandle( this ) )
-		{
-			CSceneSystem.CreateSkyBox( skyMaterial.native, world );
-		}
+		material = skyMaterial;
+		skyTint = Vector3.One;
+
+		// Native's defaults (CSceneSkyBoxObject)
+		fogParams = new FogParamInfo { FogType = FogType.Distance, FogMinStart = -25, FogMinEnd = -35, FogMaxStart = 25, FogMaxEnd = 35 };
+
+		MakeManaged( world, null, SceneCustomObject.ManagedFlags );
+		KeepFixedBounds( false );
+		AddToSkies();
+
+		ChangeFlags( Rendering.SceneObjectFlags.None, ~InternalFlags );
 	}
 
-	internal override void OnNativeInit( CSceneObject ptr )
+	void AddToSkies()
 	{
-		base.OnNativeInit( ptr );
-
-		skyboxNative = (CSceneSkyBoxObject)ptr;
-
 		lock ( World.Skies )
 		{
 			World.Skies.Add( this );
 		}
 	}
 
-	internal override void OnNativeDestroy()
+	internal override void Destroyed()
 	{
 		lock ( World.Skies )
 		{
 			World.Skies.Remove( this );
 		}
 
-		skyboxNative = default;
-		base.OnNativeDestroy();
+		base.Destroyed();
 	}
 
 	/// <summary>
@@ -75,23 +77,27 @@ public class SceneSkyBox : SceneObject
 	{
 		set
 		{
-			skyboxNative.SetMaterial( value?.native ?? default );
+			material = value;
 			NotifyChanged( Rendering.SceneObjectChange.Settings );
 		}
 	}
 
 	/// <summary>
-	/// The actual native sky material, including skies created by native tools without a managed constructor.
+	/// The sky material.
 	/// </summary>
-	internal Material Material => this.IsValid() ? Sandbox.Material.FromNative( skyboxNative.GetMaterial() ) : null;
+	internal Material Material => !this.IsValid() ? null : material;
 
 	/// <summary>
 	/// Skybox color tint.
 	/// </summary>
 	public Color SkyTint
 	{
-		get => skyboxNative.GetSkyTint();
-		set { skyboxNative.SetSkyTint( value ); NotifyChanged( Rendering.SceneObjectChange.Settings ); }
+		get => skyTint;
+		set
+		{
+			skyTint = value;
+			NotifyChanged( Rendering.SceneObjectChange.Settings );
+		}
 	}
 
 	/// <summary>
@@ -99,19 +105,10 @@ public class SceneSkyBox : SceneObject
 	/// </summary>
 	public FogParamInfo FogParams
 	{
-		get => new()
-		{
-			FogType = (FogType)skyboxNative.GetFogType(),
-			FogMinStart = skyboxNative.GetFogMinStart(),
-			FogMinEnd = skyboxNative.GetFogMinEnd(),
-			FogMaxStart = skyboxNative.GetFogMaxStart(),
-			FogMaxEnd = skyboxNative.GetFogMaxEnd()
-		};
-
+		get => fogParams;
 		set
 		{
-			skyboxNative.SetFogType( (int)value.FogType );
-			skyboxNative.SetAngularFogParams( value.FogMinStart, value.FogMinEnd, value.FogMaxStart, value.FogMaxEnd );
+			fogParams = value;
 			NotifyChanged( Rendering.SceneObjectChange.Settings );
 		}
 	}
