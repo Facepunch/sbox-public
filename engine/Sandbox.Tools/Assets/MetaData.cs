@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using System;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Editor
@@ -21,18 +22,21 @@ namespace Editor
 		}
 
 		/// <summary>
-		/// The last parsed contents of the file, along with the file state it was read from.
+		/// The file's contents as UTF-8 (null when it's missing or isn't valid json), along with the file state it was read from.
 		/// Immutable so it can be swapped atomically when assets update in parallel.
 		/// </summary>
-		sealed record Snapshot( bool Exists, System.DateTime WriteTimeUtc, long Length, JsonElement? Root );
+		sealed record Snapshot( bool Exists, System.DateTime WriteTimeUtc, long Length, byte[] Json );
 
 		Snapshot _snapshot;
 
+		static readonly JsonDocumentOptions DocumentOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
+
 		/// <summary>
-		/// Returns the parsed root of the file. The parse is cached and only redone when the
-		/// file's write time or length changes, since assets read their meta many times.
+		/// Returns the file's contents. They're kept and only read again when the file's write time or length changes, since
+		/// assets read their meta many times. Only the text is kept: the editor holds a meta for every asset (tens of
+		/// thousands), and a parsed document for each held hundreds of MB. Reads parse it again, a few microseconds.
 		/// </summary>
-		JsonElement? Read()
+		byte[] Read()
 		{
 			var info = new System.IO.FileInfo( FilePath );
 			var exists = info.Exists;
@@ -41,7 +45,7 @@ namespace Editor
 
 			var snapshot = _snapshot;
 			if ( snapshot is not null && snapshot.Exists == exists && snapshot.WriteTimeUtc == writeTime && snapshot.Length == length )
-				return snapshot.Root;
+				return snapshot.Json;
 
 			if ( !exists )
 			{
@@ -51,17 +55,17 @@ namespace Editor
 
 			try
 			{
-				var json = System.IO.File.ReadAllText( FilePath );
+				// Through text, which drops a byte order mark and reads other encodings
+				var json = System.Text.Encoding.UTF8.GetBytes( System.IO.File.ReadAllText( FilePath ) );
 
-				using var document = JsonDocument.Parse( json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip } );
-				var root = document.RootElement.Clone();
+				// Parsed once here so bad json warns once until the file changes
+				using ( JsonDocument.Parse( json, DocumentOptions ) ) { }
 
-				_snapshot = new Snapshot( true, writeTime, length, root );
-				return root;
+				_snapshot = new Snapshot( true, writeTime, length, json );
+				return json;
 			}
 			catch ( JsonException e )
 			{
-				// Cache bad json too, so we only warn once until the file changes
 				_snapshot = new Snapshot( true, writeTime, length, null );
 
 				Log.Warning( e, $"Couldn't parse '{FilePath}' ({e.Message})" );
@@ -74,31 +78,58 @@ namespace Editor
 			}
 		}
 
+		/// <summary>
+		/// Parses the file, or null when it's missing or isn't valid json. The caller disposes it: documents rent pooled buffers.
+		/// </summary>
+		JsonDocument Parse()
+		{
+			var json = Read();
+			return json is null ? null : JsonDocument.Parse( json, DocumentOptions );
+		}
+
+		/// <summary>
+		/// The value of a top level key in a parsed document, if the root is an object that has it.
+		/// </summary>
+		static bool TryGetValue( JsonDocument document, string keyName, out JsonElement value )
+		{
+			value = default;
+			return document is not null && document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty( keyName, out value );
+		}
+
 		JsonObject StartWrite()
 		{
 			var o = new JsonNodeOptions { PropertyNameCaseInsensitive = true };
 
-			var e = Read();
-			if ( e is null || e.Value.ValueKind == JsonValueKind.Null )
+			var json = Read();
+			if ( json is null )
 				return new JsonObject( o );
 
-			return JsonObject.Create( e.Value, o );
+			// JsonNode.Parse copies what it needs, unlike JsonObject.Create, which would keep a disposed document. A root that
+			// isn't an object throws, as it always has, rather than being written over
+			return JsonNode.Parse( json, o, DocumentOptions )?.AsObject() ?? new JsonObject( o );
 		}
 
 		void Save( JsonObject obj )
 		{
+			// Unchanged contents aren't written: a write changes the file's time, which native fingerprints take as
+			// the .meta changing, and that recompiles what depends on it
+			var bytes = Serialize( obj );
+			try
+			{
+				if ( System.IO.File.Exists( FilePath ) && System.IO.File.ReadAllBytes( FilePath ).AsSpan().SequenceEqual( bytes ) )
+					return;
+			}
+			catch ( System.IO.IOException )
+			{
+				// Written below, which retries
+			}
+
 			const int retries = 10;
 			for ( var i = 0; i < retries; i++ )
 			{
 				try
 				{
-					using ( var stream = System.IO.File.Open( FilePath, System.IO.FileMode.Create ) )
-					{
-						using ( Utf8JsonWriter writer = new Utf8JsonWriter( stream, new JsonWriterOptions { Indented = true, SkipValidation = true } ) )
-						{
-							obj.WriteTo( writer );
-						}
-					}
+					System.IO.File.WriteAllBytes( FilePath, bytes );
 
 					_snapshot = null;
 					return;
@@ -118,20 +149,24 @@ namespace Editor
 			}
 		}
 
+		static byte[] Serialize( JsonObject obj )
+		{
+			using var stream = new System.IO.MemoryStream();
+			using ( var writer = new Utf8JsonWriter( stream, new JsonWriterOptions { Indented = true, SkipValidation = true } ) )
+			{
+				obj.WriteTo( writer );
+			}
+			return stream.ToArray();
+		}
+
 		public JsonElement? GetElement( string keyName )
 		{
-			var root = Read();
-
-			if ( root == null )
+			using var document = Parse();
+			if ( !TryGetValue( document, keyName, out var value ) )
 				return null;
 
-			if ( root.Value.ValueKind != JsonValueKind.Object )
-				return null;
-
-			if ( !root.Value.TryGetProperty( keyName, out var value ) )
-				return null;
-
-			return value;
+			// A copy of just this value, which outlives the document
+			return value.Clone();
 		}
 
 		public T Get<T>( string keyName, T defaultValue = default( T ) )
@@ -140,10 +175,10 @@ namespace Editor
 			{
 				// Handle errors from Read() as well but only for reading.
 				// If we do it for StartSave, we risk losing data..
-				var e = GetElement( keyName );
-				if ( e == null ) return defaultValue;
+				using var document = Parse();
+				if ( !TryGetValue( document, keyName, out var e ) ) return defaultValue;
 
-				return e.Value.Deserialize<T>( JsonSerializerOptions.Default ) ?? defaultValue;
+				return e.Deserialize<T>( JsonSerializerOptions.Default ) ?? defaultValue;
 			}
 			catch ( System.Exception e )
 			{
@@ -160,7 +195,8 @@ namespace Editor
 			{
 				// Handle errors from Read() as well but only for reading.
 				// If we do it for StartSave, we risk losing data..
-				if ( GetElement( keyName ) is { } e && e.Deserialize<T>( JsonSerializerOptions.Default ) is T result )
+				using var document = Parse();
+				if ( TryGetValue( document, keyName, out var e ) && e.Deserialize<T>( JsonSerializerOptions.Default ) is T result )
 				{
 					value = result;
 					return true;

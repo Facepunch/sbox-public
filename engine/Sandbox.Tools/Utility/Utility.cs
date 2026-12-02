@@ -583,23 +583,11 @@ public static partial class EditorUtility
 		return new VideoWriter( path, config );
 	}
 
-	static bool disabledStreaming = false;
-
 	/// <summary>
-	/// Force textures to load fully when loading a model etc..
+	/// Force textures to load fully when loading a model etc.. The drawing device loads every texture whole, so there's
+	/// nothing to turn off (Source 2's empty device streams nothing).
 	/// </summary>
-	public static IDisposable DisableTextureStreaming()
-	{
-		bool prev = disabledStreaming;
-		disabledStreaming = true;
-		g_pRenderDevice.SetForcePreloadStreamingData( true );
-
-		return new DisposeAction( () =>
-		{
-			disabledStreaming = prev;
-			g_pRenderDevice.SetForcePreloadStreamingData( prev );
-		} );
-	}
+	public static IDisposable DisableTextureStreaming() => new DisposeAction( () => { } );
 
 	/// <summary>
 	/// Quit the whole engine
@@ -619,9 +607,9 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Used for shadergraph
+	/// Used for shadergraph. Always true: Borealis.Gpu draws on Vulkan.
 	/// </summary>
-	public static bool IsVulkan => g_pRenderDevice.GetRenderDeviceAPI() == NativeEngine.RenderDeviceAPI_t.RENDER_DEVICE_API_VULKAN;
+	public static bool IsVulkan => true;
 
 	/// <summary>
 	/// True if we're currently recording a video (using the video command, or F6)
@@ -966,10 +954,22 @@ public static partial class EditorUtility
 
 		var path = FileSystem.Content.GetFullPath( localPath );
 
+		ShaderUpgrade.WarnIfLegacy( path, localPath );
 		var result = await ShaderCompile.Compile( path, localPath, options, token );
+
+		// A Slang .shader compiles with the project's Slang, into its SLGC .shader_c: never handed over as vfx's
+		if ( result.Slang )
+		{
+			GameSlangShaders.Changed( localPath );
+			return result;
+		}
 
 		if ( result.Success )
 		{
+			// A device of its own (Borealis.Gpu) keeps what it loaded until it's given the new file
+			if ( RenderBackend.TakesCompiledShaders && (result.CompiledShader ?? (File.Exists( path + "_c" ) ? await File.ReadAllBytesAsync( path + "_c", token ) : null)) is { } compiled )
+				RenderBackend.ShaderCompiledEverywhere( localPath, compiled );
+
 			ConsoleSystem.Run( $"mat_reloadshaders {localPath}" );
 		}
 

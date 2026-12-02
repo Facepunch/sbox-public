@@ -103,17 +103,18 @@ public abstract partial class Asset
 	{
 		get
 		{
-			if ( AbsolutePath.Contains( "/.sbox/transient/" ) ) return true;
-			if ( !IsTrivialChild || !AbsolutePath.Contains( "/textures/generated/", StringComparison.OrdinalIgnoreCase ) ) return false;
+			if ( AbsolutePath is not { } path ) return false;
+			if ( path.Contains( "/.sbox/transient/" ) ) return true;
+			if ( !IsTrivialChild || !path.Contains( "/textures/generated/", StringComparison.OrdinalIgnoreCase ) ) return false;
 			var menu = EngineFileSystem.Root?.GetFullPath( "/addons/menu/Assets/textures/generated" )?.NormalizeFilename( false, false );
-			return menu is not null && AbsolutePath.StartsWith( menu + "/", StringComparison.OrdinalIgnoreCase );
+			return menu is not null && path.StartsWith( menu + "/", StringComparison.OrdinalIgnoreCase );
 		}
 	}
 
 	/// <summary>
 	/// This asset is from the cloud, it's in the cloud folder
 	/// </summary>
-	public virtual bool IsCloud => AbsolutePath.Contains( "/.sbox/cloud/" );
+	public virtual bool IsCloud => AbsolutePath?.Contains( "/.sbox/cloud/" ) == true;
 
 	/// <summary>
 	/// The asset was generated from another asset compile and has no source asset of its own. For example model break gibs .vmdl, .vtex files for materials, etc.

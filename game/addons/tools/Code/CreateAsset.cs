@@ -80,7 +80,9 @@ public static class CreateAsset
 			entries.Add( new Entry { Name = "Map", Icon = "hardware", Default = "default.vmap", Category = "World" } );
 
 			entries.Add( new Entry { Name = "Standard Material Shader", Icon = "brush", Default = "material.shader", Category = "Shader" } );
-			entries.Add( new Entry { Name = "Unlit Shader", Icon = "brush", Default = "unlit.shader", Category = "Shader" } );
+			entries.Add( new Entry { Name = "Unlit Material Shader", Icon = "brush", Default = "unlit.shader", Category = "Shader" } );
+			entries.Add( new Entry { Name = "Graphics Pass Shader", Icon = "brush", Default = "graphics_pass.shader", Category = "Shader" } );
+			entries.Add( new Entry { Name = "Post Process Shader", Icon = "brush", Default = "post_process.shader", Category = "Shader" } );
 			entries.Add( new Entry { Name = "Compute Shader", Icon = "brush", Default = "compute.shader", Category = "Shader" } );
 			entries.Add( new Entry { Name = "Shader Graph", Icon = "account_tree", Default = "default.shdrgrph", Category = "Shader" } );
 			entries.Add( new Entry { Name = "Shader Graph Function", Icon = "account_tree", Default = "subgraph.shdrfunc", Category = "Shader" } );
@@ -142,6 +144,23 @@ public static class CreateAsset
 		return destName;
 	}
 
+	/// <summary>A Slang shader's file name as a module name: letters, digits and underscores, not starting with a digit.</summary>
+	static string SlangFileName( string fileName )
+	{
+		var stem = Path.GetFileNameWithoutExtension( fileName );
+		var clean = new string( stem.Select( c => char.IsLetterOrDigit( c ) || c == '_' ? c : '_' ).ToArray() );
+		if ( clean.Length == 0 || char.IsDigit( clean[0] ) ) clean = "_" + clean;
+		return clean + Path.GetExtension( fileName );
+	}
+
+	/// <summary>A struct name from a file's: <c>new_material_shader</c> is <c>NewMaterialShader</c>.</summary>
+	static string PascalName( string stem )
+	{
+		var name = string.Concat( stem.Split( '_', StringSplitOptions.RemoveEmptyEntries ).Select( p => char.ToUpperInvariant( p[0] ) + p[1..] ) );
+		if ( name.Length == 0 || char.IsDigit( name[0] ) ) name = "Surface" + name;
+		return name is "Material" or "Surface" ? name + "Shader" : name;
+	}
+
 	static void OpenCreateAssetFlyout( string resourceType, string defaultName, string extension, Action<string> onCreate )
 	{
 		AssetList.OpenCreateFlyout( resourceType, defaultName, extension,
@@ -167,12 +186,19 @@ public static class CreateAsset
 		OpenCreateAssetFlyout( name, defaultName, extension,
 			destName =>
 			{
+				// A Slang shader is named by its file, like an identifier, and a surface's struct after it
+				if ( extension == ".shader" )
+					destName = SlangFileName( destName );
+
 				var destPath = Path.Combine( folder.FullName, destName );
 
 				if ( File.Exists( destPath ) )
 					return;
 
-				File.Copy( sourceFile, destPath );
+				if ( extension == ".shader" )
+					File.WriteAllText( destPath, File.ReadAllText( sourceFile ).Replace( "NewMaterial", PascalName( Path.GetFileNameWithoutExtension( destPath ) ) ) );
+				else
+					File.Copy( sourceFile, destPath );
 				var asset = AssetSystem.RegisterFile( destPath );
 				MainAssetBrowser.Instance?.Local.OnAssetCreated( asset, destPath );
 			} );
