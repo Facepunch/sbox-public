@@ -1,36 +1,24 @@
-HEADER
-{
-	DevShader = true;
-	Description = "A";
-}
+// cs_terrain_sculpt: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// HEADER: DevShader = true;
+// HEADER: Description = "A";
 
-MODES
-{
-	Default();
-}
+#include "sbox/pass.slangh"
 
-FEATURES
-{
-}
+Mode( Default );
 
-COMMON
-{
-	#include "system.fxc" // This should always be the first include in COMMON
-}
+#include "sbox/system.slangh" // Keep first in COMMON.
 
-CS
-{
-    #include "common.fxc"
-    #include "procedural.hlsl"
+#include "sbox/view.slangh"
+#include "sbox/procedural.slangh"
     
-    #include "terrain/TerrainSplatFormat.hlsl"
+#include "sbox/terrain/splat_format.slangh"
 
     DynamicCombo( D_SCULPT_MODE, 0..4, Sys( ALL ) );
-        #define MODE_RAISE_LOWER    0
-        #define MODE_FLATTEN        1
-        #define MODE_SMOOTH         2
-        #define MODE_HOLE           3
-        #define MODE_NOISE          4
+#define MODE_RAISE_LOWER    0
+#define MODE_FLATTEN        1
+#define MODE_SMOOTH         2
+#define MODE_HOLE           3
+#define MODE_NOISE          4
 
     RWTexture2D<float> Heightmap < Attribute( "Heightmap" ); >;
     RWTexture2D<float> ControlMap < Attribute( "ControlMap" ); >;
@@ -61,7 +49,7 @@ CS
     }
 
 	[numthreads( 16, 16, 1 )]
-	void MainCs( uint nGroupIndex : SV_GroupIndex, uint3 vThreadId : SV_DispatchThreadID )
+	[shader( "compute" )] void MainCs( uint nGroupIndex : SV_GroupIndex, uint3 vThreadId : SV_DispatchThreadID )
 	{
         float w, h;
         Heightmap.GetDimensions( w, h );
@@ -86,12 +74,10 @@ CS
             float brush = Brush.SampleLevel( g_sBilinearBorder, brushUV, 0 ) * BrushSettings[0].Strength;
             float height = Heightmap.Load( texel ).x;
 
-            // Follow the stroke plane across the brush footprint, the gradient is zero for a world aligned flatten
+            // A zero gradient gives the whole brush a constant target height in terrain-local space.
             float2 texelDelta = float2( texel ) - float2( w, h ) * BrushSettings[0].UV;
             float targetHeight = saturate( BrushSettings[0].FlattenHeight + dot( texelDelta, BrushSettings[0].PlaneGradient ) );
 
-            // TODO: I think we're gonna need the delta of the last hit UV, so we can flatten everything
-            // between those two points, oherwise there'll be gaps
             Heightmap[texel] = lerp( height, targetHeight, brush );
         }
         if ( D_SCULPT_MODE == MODE_SMOOTH )
@@ -99,7 +85,6 @@ CS
             float brush = Brush.SampleLevel( g_sBilinearBorder, brushUV, 0 ) * BrushSettings[0].Strength;
             if ( brush <= 0.0f ) return;
             
-            // Sample surroundings (3x3)
             float sum = 0.0f;
             int sampleCount = 0;
             
@@ -131,7 +116,6 @@ CS
             
             if ( setHole || clearHole )
             {
-                // Decode compact format, modify hole bit, encode
                 float rawPixel = ControlMap.Load( texel );
                 CompactTerrainMaterial material = CompactTerrainMaterial::DecodeFromFloat( rawPixel );
                 material.IsHole = setHole;
@@ -147,11 +131,10 @@ CS
             float noise = FuzzyNoise( float2( texel ) );
             float noiseStrength = 0.00005f;
             
-            // Remap noise from [0,1] to [-1,1] for both additive and subtractive
             noise = (noise * 2.0f - 1.0f);
             
             float height = Heightmap.Load( texel ).x;
             Heightmap[texel] = height + noise * noiseStrength * BrushSettings[0].Strength * brush;
         }
     }
-}
+
