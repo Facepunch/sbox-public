@@ -331,6 +331,7 @@ public sealed class DecalTool : ToolMode
 		decal.AttenuationAngle *= attenuation.Clamp( 0f, 1f );
 		decal.Rotation = rotation;
 
+		Ownable.Set( go, Player.Network.Owner );
 		go.NetworkSpawn();
 		Track( go );
 

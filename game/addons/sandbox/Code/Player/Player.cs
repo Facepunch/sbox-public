@@ -596,6 +596,10 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 			if ( !impactBody.IsValid() || !impactBody.MotionEnabled )
 				return;
 
+			// Whatever our physgun holds or pulls in can't hurt us, a ragdoll would hit us with every limb
+			if ( GetComponent<PlayerInventory>()?.GetWeapon<Physgun>() is { } physgun && physgun.IsGrabbing( dmg.Attacker.Root ) )
+				return;
+
 			// Was this fall damage? If so, we can bail out here
 			if ( Controller.Velocity.Dot( Vector3.Down ) > 10 )
 				return;

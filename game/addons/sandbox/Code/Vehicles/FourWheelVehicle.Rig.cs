@@ -142,9 +142,7 @@ public sealed partial class FourWheelVehicle
 				rig.Move( rig.Wheel[i], Vector3.Down * travel, steer );
 			}
 
-			// roll, unless the wheels are locked
-			if ( !WheelsLocked )
-				_spin[i] = (_spin[i] + (Speed / (axle.WheelRadius * VehicleScale)).RadianToDegree() * Time.Delta) % 360f;
+			_spin[i] = (_spin[i] + WheelAngularVelocity[i].RadianToDegree() * Time.Delta) % 360f;
 
 			rig.Move( rig.Spin[i], Vector3.Zero, Rotation.FromAxis( rig.Axle( i ), _spin[i] ) );
 		}

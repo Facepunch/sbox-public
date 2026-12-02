@@ -122,8 +122,9 @@ public sealed partial class FourWheelVehicle
 
 	private void UpdateDriverControls( DriverInput input, float frameTime )
 	{
-		// which way we're going, if we're really going anywhere
-		var carSign = _state.Speed >= SpeedThrottleAsBrake * HandlingSpeedScale ? 1.0f : _state.Speed <= -SpeedThrottleAsBrake * HandlingSpeedScale ? -1.0f : 0.0f;
+		// On the ground the opposite pedal brakes the car. In the air it applies opposing drive torque.
+		var driveSpeed = _wheels.Any( w => w.InContact ) ? _state.Speed : 0f;
+		var carSign = driveSpeed >= SpeedThrottleAsBrake * HandlingSpeedScale ? 1.0f : driveSpeed <= -SpeedThrottleAsBrake * HandlingSpeedScale ? -1.0f : 0.0f;
 		var carSpeed = MathF.Abs( InsToMph( _state.Speed ) ) / HandlingSpeedScale;
 
 		var forward = input.Forward > 0.0f;

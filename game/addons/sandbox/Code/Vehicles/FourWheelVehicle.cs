@@ -109,6 +109,7 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 	/// </summary>
 	public int SpeedMph => (int)MathF.Abs( InsToMph( Speed ) );
 
+	[Sync( SyncFlags.FromHost )] public Vector4 WheelAngularVelocity { get; private set; }
 	[Sync( SyncFlags.FromHost )] public Vector4 SuspensionTravel { get; private set; }
 	[Sync( SyncFlags.FromHost )] public bool HasSuspensionState { get; private set; }
 
@@ -198,8 +199,8 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 		// no driving with the engine off
 		if ( !_carSystemReady || !IsEngineOn ) return;
 
-		// upside down, the wheels can't drive (including boost)
-		var overturned = IsOverturned();
+		// An overturned car on the ground can't drive. In flight the wheels can still spin.
+		var overturned = IsOverturned() && _wheels.Any( w => w.InContact );
 
 		// keys are all the way, a gamepad's triggers and stick anything between
 		UpdateDriverControls( new DriverInput
@@ -276,6 +277,7 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 	/// </summary>
 	private void PublishState()
 	{
+		WheelAngularVelocity = new Vector4( _wheels[0].AngularVelocity, _wheels[1].AngularVelocity, _wheels[2].AngularVelocity, _wheels[3].AngularVelocity );
 		SuspensionTravel = new Vector4(
 			_wheels[0].GroundDistance - _wheels[0].Radius,
 			_wheels[1].GroundDistance - _wheels[1].Radius,

@@ -352,6 +352,48 @@ public partial class PlayerControllerTest
 		Assert.AreEqual( 100f, pc.Headroom, 1f, "open sky above - the probe reports its full length" );
 	}
 
+	public sealed class LandingListener : Component, PlayerController.IEvents
+	{
+		public int Landings;
+		public Vector3 ImpactVelocity;
+
+		void PlayerController.IEvents.OnLanded( float distance, Vector3 impactVelocity )
+		{
+			Landings++;
+			ImpactVelocity = impactVelocity;
+		}
+	}
+
+	/// <summary>
+	/// The ground stops the body in the step it lands, so OnLanded has to report the velocity
+	/// from before the impact - fall damage reads it.
+	/// </summary>
+	[TestMethod]
+	public void LandingAfterFallReportsPreImpactVelocity()
+	{
+		// Arrange
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		CreateFloor( scene );
+		const float height = 400f;
+		var pc = CreatePlayer( scene, new Vector3( 0, 0, height ) );
+		var listener = pc.GameObject.Components.Create<LandingListener>();
+		var gravity = -scene.PhysicsWorld.Gravity.z;
+		var expectedSpeed = MathF.Sqrt( 2f * gravity * height );
+
+		// Act
+		for ( int i = 0; i < 300 && listener.Landings == 0; i++ )
+		{
+			scene.GameTick();
+		}
+
+		// Assert
+		Assert.AreEqual( 1, listener.Landings, "the fall should have ended in one landing" );
+		Assert.AreEqual( expectedSpeed, -listener.ImpactVelocity.z, expectedSpeed * 0.05f,
+			"OnLanded reports the speed from just before the impact, not after the ground stopped the body" );
+	}
+
 	/// <summary>
 	/// WishVelocity drives the body across the floor through the walk mode, and
 	/// clearing it engages the brakes - the velocity bleeds off quickly.

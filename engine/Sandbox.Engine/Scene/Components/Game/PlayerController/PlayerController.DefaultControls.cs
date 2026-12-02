@@ -105,6 +105,7 @@ public sealed partial class PlayerController : Component
 	bool _wasFalling = false;
 	float fallDistance = 0;
 	Vector3 prevPosition;
+	Vector3 _fallVelocity;
 
 	void UpdateFalling()
 	{
@@ -126,11 +127,16 @@ public sealed partial class PlayerController : Component
 			}
 		}
 
+		// The ground stops the body in the step we land, so keep the velocity from the last airborne step.
+		if ( !IsOnGround )
+			_fallVelocity = Velocity;
+
 		if ( IsOnGround )
 		{
 			if ( _wasFalling && fallDistance > 1.0f )
 			{
-				IEvents.PostToGameObject( GameObject, x => x.OnLanded( fallDistance, Velocity ) );
+				var impactVelocity = _fallVelocity;
+				IEvents.PostToGameObject( GameObject, x => x.OnLanded( fallDistance, impactVelocity ) );
 
 				// play land sounds
 				if ( EnableFootstepSounds )

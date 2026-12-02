@@ -934,10 +934,17 @@ public partial class Physgun : Local.IPlayerEvents
 		_hold.Release();
 		DamageBlame.Blame( body.GameObject, Owner );
 
+		_launched = true;
+
+		// We only hold a ragdoll's root, launch every body or the rest just drags it back.
+		if ( GetRagdoll( body ) is { } ragdoll )
+		{
+			RagdollPush.Apply( ragdoll, force, Vector3.Zero );
+			return;
+		}
+
 		var mass = body.Mass;
 		body.ApplyImpulse( force.Normal * (mass * force.Length) );
 		body.PhysicsBody?.ApplyAngularImpulse( Vector3.Random * (mass * force.Length) );
-
-		_launched = true;
 	}
 }

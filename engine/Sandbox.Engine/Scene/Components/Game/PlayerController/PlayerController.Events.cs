@@ -24,7 +24,8 @@ public sealed partial class PlayerController : Component
 		void OnJumped() { }
 
 		/// <summary>
-		/// The player has landed on the ground, after falling this distance.
+		/// The player has landed on the ground, after falling this distance. The impact velocity is from just before
+		/// they hit, not after the ground stopped them.
 		/// </summary>
 		void OnLanded( float distance, Vector3 impactVelocity ) { }
 
