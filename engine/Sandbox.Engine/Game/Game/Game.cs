@@ -261,7 +261,9 @@ public static partial class Game
 	[ConCmd( "screenshot_highres", Help = "Take a high resolution screenshot you specify the width and height" )]
 	public static void TakeHighResScreenshot( int width, int height )
 	{
-		ScreenshotService.TakeHighResScreenshot( Application.GetActiveScene(), width, height );
+		// The editor has no game scene outside play mode - capture the scene being edited instead.
+		var scene = Application.GetActiveScene() ?? (Application.IsEditor ? Application.Editor?.Scene : null);
+		ScreenshotService.TakeHighResScreenshot( scene, width, height );
 	}
 
 	/// <summary>
