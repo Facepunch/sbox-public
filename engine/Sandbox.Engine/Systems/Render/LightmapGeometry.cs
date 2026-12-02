@@ -189,6 +189,9 @@ internal static class LightmapGeometry
 			mesh.CreateIndexBuffer( draw.Indices.Length, draw.Indices.AsSpan() );
 			mesh.Bounds = BBox.FromPoints( draw.Vertices.Select( x => x.Position ) );
 			builder.AddMesh( mesh );
+
+			// Render mesh traces only hit a built model's trace mesh, and the editor picks objects with them
+			builder.AddTraceMesh( draw.Vertices.Select( x => x.Position ).ToArray(), draw.Indices );
 		}
 
 		return builder.Create();
