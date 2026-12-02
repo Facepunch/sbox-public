@@ -214,16 +214,13 @@ public partial class RenderSettings
 	/// <summary>
 	/// Returns whether the given <see cref="UpscalerMode"/> is usable on the current graphics
 	/// device. Off / FSR1 / FSR3 are always available; Stretch is legacy and not selectable.
-	/// DLSS requires NVIDIA hardware with NGX support and is queried from the native render device.
+	/// DLSS requires an NVIDIA GPU, as Borealis.Gpu's device and its upscaler library answer.
 	/// </summary>
 	public static bool IsUpscalerModeSupported( UpscalerMode mode )
 	{
-		// UpscalerType from src/public/rendersystem/iupscaler.h: NONE=0, AMD_FSR3=2, NVIDIA_DLSS=3.
-		const int UPSCALER_NVIDIA_DLSS = 3;
-
 		return mode switch
 		{
-			UpscalerMode.DLSS => NativeEngine.RenderDeviceManager.IsUpscalerSupported( UPSCALER_NVIDIA_DLSS ),
+			UpscalerMode.DLSS => RenderBackend.Default is BorealisGpuRenderBackend borealis && Borealis.Backend.Upscalers.TemporalUpscaler.Supports( borealis.Device, Borealis.Backend.Upscalers.TemporalUpscalerKind.Dlss ),
 			UpscalerMode.Stretch => false,
 			_ => true,
 		};

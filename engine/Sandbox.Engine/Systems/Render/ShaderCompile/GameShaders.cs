@@ -1,5 +1,6 @@
 ﻿using System.IO;
 using System.Threading;
+using Sandbox.ShaderCompiler;
 
 namespace Sandbox.Engine.Shaders;
 
@@ -8,17 +9,16 @@ namespace Sandbox.Engine.Shaders;
 /// <see cref="Shader.CompileFileAsync(BaseFileSystem, string, CancellationToken)"/>.
 ///
 /// The source is copied, with the game's own includes expanded, into a cache folder game code can't write to, and
-/// compiled there. Games can write their Data folder, so a .shader_c compiled next to the source could be swapped for
-/// anything before it loads. A named shader is symlinked onto GAME under <c>compiled/</c>, so it never shadows a
-/// packaged or core shader, and the links go when the game closes. An anonymous one is read back into memory and its
-/// files deleted straight away.
+/// compiled there with Slang (<see cref="CompileSlang"/>). Games can write their Data folder, so a .shader_c compiled next to
+/// the source could be swapped for anything before it loads. A VFX <c>.shader</c> is made into a standalone module first
+/// (<see cref="PassConverter.ConvertStandalone"/>): there's no other compiler for it. The shaders are linked onto GAME under
+/// <c>compiled/</c>, so they never shadow a packaged or core shader, and the links go when the game closes.
 /// </summary>
-internal static class GameShaders
+internal static partial class GameShaders
 {
 	const string ResourcePrefix = "compiled/";
 
 	static readonly SemaphoreSlim gate = new( 1, 1 );
-	static readonly HashSet<string> links = new( StringComparer.OrdinalIgnoreCase );
 	static CancellationTokenSource session = new();
 	static bool clearedCache;
 	static int anonymousCount;
@@ -62,6 +62,7 @@ internal static class GameShaders
 
 		var relativePath = path.Replace( '\\', '/' ).TrimStart( '/' );
 
+		// A .slang is a module other Slang imports, never compiled on its own
 		if ( !relativePath.EndsWith( ".shader", StringComparison.OrdinalIgnoreCase ) )
 			throw new ArgumentException( $"{path} isn't a .shader file", nameof( path ) );
 
@@ -71,87 +72,54 @@ internal static class GameShaders
 		if ( !fileSystem.FileExists( relativePath ) )
 			throw new FileNotFoundException( $"Couldn't find {path}", path );
 
-		var resourceName = (ResourcePrefix + relativePath).ToLowerInvariant();
-		var cachePath = Path.Combine( CacheFolder, resourceName );
+		// A .shader written in Slang compiles with Slang, with the Slang files beside it for its imports; a VFX one as the
+		// standalone module it makes, its own includes expanded into it
+		var text = fileSystem.ReadAllText( relativePath );
+		if ( IsSlang( text ) )
+			return await CompileSlang( relativePath, text, SlangSiblings( fileSystem, relativePath ), token );
 
-		var loadable = await Gated( token, async cancel =>
-		{
-			var result = await CompileInCache( fileSystem, relativePath, path, cachePath, cancel );
-
-			// No renderer, no shaders: Shader.Load gives null for every shader on a dedicated server
-			if ( !Graphics.IsAvailable )
-				return false;
-
-			if ( links.Add( resourceName ) )
-			{
-				NativeEngine.FullFileSystem.AddSymLink( resourceName + "_c", "GAME", cachePath + "_c" );
-			}
-			else if ( !result.Skipped )
-			{
-				// Not ConsoleSystem.Run, game code can't run native commands
-				ConVarSystem.RunSingle( $"mat_reloadshaders \"{resourceName}\"" );
-			}
-
-			return true;
-		} );
-
-		return loadable ? Shader.Load( resourceName ) : null;
+		return await CompileSlang( relativePath, Converted( fileSystem, relativePath, path ), [], token );
 	}
 
 	/// <summary>
-	/// A shader nothing can find by name, like an anonymous texture or material. It lives in memory, and goes when
-	/// nothing references it.
+	/// A shader nothing else asks for by name, like an anonymous texture or material: compiled under an anonymous name of
+	/// its own, which nothing else uses (a module's name is an identifier).
 	/// </summary>
 	internal static async Task<Shader> CompileAnonymous( string source, CancellationToken token )
 	{
 		ThreadSafe.AssertIsMainThread();
 		ArgumentNullException.ThrowIfNull( source );
 
-		var relativePath = $"anonymous/{Interlocked.Increment( ref anonymousCount )}.shader";
-		var resourceName = ResourcePrefix + relativePath;
-		var cachePath = Path.Combine( CacheFolder, resourceName );
-		var fileSystem = SourceFileSystem( relativePath, source );
+		if ( IsSlang( source ) )
+			return await CompileSlang( $"anonymous/slang_{Interlocked.Increment( ref anonymousCount )}.shader", source, [], token );
 
-		byte[] compiled;
+		var relativePath = $"anonymous/{Interlocked.Increment( ref anonymousCount )}.shader";
+		var fileSystem = SourceFileSystem( relativePath, source );
 
 		try
 		{
-			compiled = await Gated( token, async cancel =>
-			{
-				try
-				{
-					var result = await CompileInCache( fileSystem, relativePath, relativePath, cachePath, cancel );
-					return result.CompiledShader ?? await File.ReadAllBytesAsync( cachePath + "_c", cancel );
-				}
-				finally
-				{
-					File.Delete( cachePath );
-					File.Delete( cachePath + "_c" );
-				}
-			} );
+			return await CompileSlang( relativePath, Converted( fileSystem, relativePath, relativePath ), [], token );
 		}
 		finally
 		{
 			fileSystem.Dispose();
 		}
-
-		if ( !Graphics.IsAvailable )
-			return null;
-
-		var shader = Shader.FromNative( CreateNative( resourceName, compiled ), resourceName );
-		if ( shader is null )
-			throw new ShaderCompileException( relativePath, ["Compiled, but the shader didn't load"] );
-
-		shader.IsAnonymous = true;
-		return shader;
 	}
 
-	static unsafe NativeEngine.CVfx CreateNative( string name, byte[] compiled )
+	/// <summary>
+	/// The standalone module a VFX <c>.shader</c> makes (<see cref="PassConverter.ConvertStandalone"/>), with the game's own
+	/// includes expanded into it (the compile reads only the engine's). Throws <see cref="ShaderCompileException"/> naming
+	/// <paramref name="displayPath"/>, with the converter's reason, for one it doesn't convert.
+	/// </summary>
+	static string Converted( BaseFileSystem fileSystem, string relativePath, string displayPath )
 	{
-		fixed ( byte* data = compiled )
-		{
-			return NativeEngine.CVfx.CreateAnonymous( name, (IntPtr)data, compiled.Length );
-		}
+		var preprocessor = new ShaderPreprocessor( new ShaderPreprocessorOptions { ExpandIncludes = true, IgnoreCoreIncludes = true, FileSystem = fileSystem } );
+		var text = preprocessor.Preprocess( fileSystem.ReadAllText( relativePath ), relativePath, relativePath, addHeader: false );
+
+		if ( PassConverter.Refuse( text ) is { } why )
+			throw new ShaderCompileException( displayPath, [$"This VFX shader can't be compiled: {why}"] );
+
+		return PassConverter.ConvertStandalone( text, Path.GetFileNameWithoutExtension( relativePath ) );
 	}
 
 	static BaseFileSystem SourceFileSystem( string path, string source )
@@ -192,48 +160,6 @@ internal static class GameShaders
 	}
 
 	/// <summary>
-	/// Compile to <paramref name="cachePath"/>_c, throwing <see cref="ShaderCompileException"/> naming <paramref name="displayPath"/>
-	/// </summary>
-	static async Task<ShaderCompile.Results> CompileInCache( BaseFileSystem fileSystem, string relativePath, string displayPath, string cachePath, CancellationToken token )
-	{
-		// The native side only reads includes from GAME, which doesn't have the game's Data folder
-		var preprocessor = new ShaderPreprocessor( new ShaderPreprocessorOptions { ExpandIncludes = true, IgnoreCoreIncludes = true, FileSystem = fileSystem } );
-		var source = preprocessor.Preprocess( fileSystem.ReadAllText( relativePath ), cachePath, relativePath, addHeader: false );
-
-		Directory.CreateDirectory( Path.GetDirectoryName( cachePath ) );
-		await File.WriteAllTextAsync( cachePath, source, token );
-
-		// Leave the game half the cores
-		var options = new ShaderCompileOptions { MaxThreads = Math.Max( 1, ShaderCompile.ComboThreads( default ) / 2 ) };
-		ShaderCompile.Results result;
-
-		try
-		{
-			// Errors name the game's path, not the cache's
-			result = await ShaderCompile.Compile( cachePath, relativePath, options, token );
-		}
-		catch ( Exception e ) when ( e is not OperationCanceledException )
-		{
-			// Source the compiler couldn't make sense of, like a program declared twice, or no vfx_vulkan.dll
-			var reason = e is TypeInitializationException { InnerException: { } inner } ? inner : e;
-			throw new ShaderCompileException( displayPath, [reason.Message] );
-		}
-
-		if ( !result.Success )
-		{
-			var errors = result.Programs.Where( x => !x.Success ).SelectMany( x => x.Output ?? [] ).ToList();
-
-			// Failed before any program compiled, the reason is in the log
-			if ( errors.Count == 0 )
-				errors.Add( $"Couldn't read {displayPath}, check its blocks and includes. Includes are relative .hlsl, .fxc or .h files, without .." );
-
-			throw new ShaderCompileException( displayPath, errors );
-		}
-
-		return result;
-	}
-
-	/// <summary>
 	/// The game closed: stop its compiles and take its shaders off GAME
 	/// </summary>
 	internal static void Shutdown()
@@ -242,12 +168,7 @@ internal static class GameShaders
 		session.Dispose();
 		session = new();
 
-		foreach ( var link in links )
-		{
-			NativeEngine.FullFileSystem.RemoveSymLink( link + "_c", "GAME" );
-		}
-
-		links.Clear();
+		RemoveSlangLinks();
 
 		if ( clearedCache )
 			DeleteCache();

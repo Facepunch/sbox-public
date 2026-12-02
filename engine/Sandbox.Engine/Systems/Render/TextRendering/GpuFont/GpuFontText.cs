@@ -7,7 +7,7 @@ namespace Sandbox;
 
 /// <summary>
 /// Turns a laid-out RichTextKit block into UI box instances that draw text straight from the glyph outlines
-/// (modes 4 and 5 of ui_cssbox_batched.shader, evaluated by ui/text.hlsl). The walk follows the order Skia
+/// (modes 4 and 5 of ui_cssbox_batched.shader, evaluated by sbox/ui/text.slangh). The walk follows the order Skia
 /// painted in: run backgrounds and effects first, then selection, fills and decoration lines. The UI batches
 /// these like any other box, so text draws live every frame; <see cref="Render"/> composites the same
 /// instances into a texture for the consumers that need one.
@@ -16,9 +16,9 @@ internal static class GpuFontText
 {
 	const int ModeGlyph = 4;
 	const int ModeLine = 5;
-	internal const int FlagAliased = 1; // TEXT_ALIASED in ui/text.hlsl
+	internal const int FlagAliased = 1; // TEXT_ALIASED in sbox/ui/text.slangh
 	const int FlagGradient = 2;
-	const int TileSize = 16; // TEXT_TILE_SIZE in ui/text.hlsl
+	const int TileSize = 16; // TEXT_TILE_SIZE in sbox/ui/text.slangh
 
 	internal record struct Options
 	{
@@ -59,6 +59,7 @@ internal static class GpuFontText
 	/// </summary>
 	public static void Build( Topten.RichTextKit.TextBlock block, Vector2 origin, in Options options, List<GPUBoxInstance> instances )
 	{
+		using var perfScope = Performance.Scope( "GpuFontText.Build" );
 		var b = new Builder
 		{
 			Instances = instances,
@@ -407,7 +408,7 @@ internal static class GpuFontText
 	internal static void PreloadShader()
 	{
 		if ( _shader is not null ) return;
-		lock ( _lock ) _shader ??= new ComputeShader( "text_gpufont_cs" );
+		lock ( _lock ) _shader ??= new ComputeShader( "shaders/passes/frame/text_gpufont_cs.shader" );
 	}
 
 	/// <summary>Where a block's instances landed in a frame's buffers and the pixel area they cover, for the shader compositing it.</summary>
@@ -415,7 +416,7 @@ internal static class GpuFontText
 
 	/// <summary>
 	/// Put a block's instances in this frame's buffers, binned into 16px tiles over a width by height pixel area, for
-	/// a shader that composites the whole block per pixel with ui/text.hlsl. A block that doesn't change keeps its
+	/// a shader that composites the whole block per pixel with sbox/ui/text.slangh. A block that doesn't change keeps its
 	/// list and only pays for the append.
 	/// </summary>
 	public static Placement Upload( List<GPUBoxInstance> instances, int width, int height )
@@ -425,6 +426,39 @@ internal static class GpuFontText
 			var slot = AcquireSlot();
 			var placement = new Placement( slot.Frame, slot.Instances.Count, slot.Tiles.Count, (width + TileSize - 1) / TileSize, width, height );
 			BinTiles( CollectionsMarshal.AsSpan( instances ), slot.Tiles, placement.TilesX, (height + TileSize - 1) / TileSize );
+			slot.Instances.AddRange( instances );
+			return placement;
+		}
+	}
+
+	/// <summary>
+	/// A block's instances binned into tiles over a width by height pixel area, once: what <see cref="Upload(List{GPUBoxInstance}, List{uint}, int, int)"/>
+	/// appends each frame instead of binning them again.
+	/// </summary>
+	public static List<uint> Bin( List<GPUBoxInstance> instances, int width, int height )
+	{
+		var tiles = new List<uint>();
+		BinTiles( CollectionsMarshal.AsSpan( instances ), tiles, (width + TileSize - 1) / TileSize, (height + TileSize - 1) / TileSize );
+		return tiles;
+	}
+
+	/// <summary>
+	/// <see cref="Upload(List{GPUBoxInstance}, int, int)"/> for a block binned once by <see cref="Bin"/>: its tiles are copied
+	/// into this frame's buffer, their offsets moved to where they land.
+	/// </summary>
+	public static Placement Upload( List<GPUBoxInstance> instances, List<uint> binned, int width, int height )
+	{
+		lock ( _lock )
+		{
+			var slot = AcquireSlot();
+			var start = slot.Tiles.Count;
+			var placement = new Placement( slot.Frame, slot.Instances.Count, start, (width + TileSize - 1) / TileSize, width, height );
+			slot.Tiles.AddRange( binned );
+
+			// The first tile count + 1 entries are offsets into the buffer; the rest are the block's own instance indices
+			var offsets = CollectionsMarshal.AsSpan( slot.Tiles ).Slice( start, placement.TilesX * ((height + TileSize - 1) / TileSize) + 1 );
+			for ( int i = 0; i < offsets.Length; i++ ) offsets[i] += (uint)start;
+
 			slot.Instances.AddRange( instances );
 			return placement;
 		}
@@ -473,6 +507,9 @@ internal static class GpuFontText
 	public static Texture Render( Topten.RichTextKit.TextBlock block, Vector2 origin, int width, int height, bool hdr, int mips, in Options options, Texture reuse = null )
 	{
 		using var perfScope = Performance.Scope( "GpuFontText.Render" );
+
+		// The dispatches below wait for the render thread's frame when it's drawing, and its text takes this lock: wait first
+		if ( ThreadSafe.IsMainThread && !ThreadSafe.IsRenderThread ) Graphics.Backend.FinishDrawing();
 
 		lock ( _lock )
 		{
@@ -535,10 +572,24 @@ internal static class GpuFontText
 	static void BinTiles( ReadOnlySpan<GPUBoxInstance> instances, List<uint> tiles, int tilesX, int tilesY )
 	{
 		int tileCount = tilesX * tilesY;
-		int start = tiles.Count;
-
-		Span<int> counts = tileCount <= 4096 ? stackalloc int[tileCount] : new int[tileCount];
+		int[] rented = tileCount > 4096 ? System.Buffers.ArrayPool<int>.Shared.Rent( tileCount ) : null;
+		Span<int> counts = rented is null ? stackalloc int[tileCount] : rented.AsSpan( 0, tileCount );
 		counts.Clear();
+
+		try
+		{
+			BinTiles( instances, tiles, tilesX, tilesY, counts );
+		}
+		finally
+		{
+			if ( rented is not null ) System.Buffers.ArrayPool<int>.Shared.Return( rented );
+		}
+	}
+
+	static void BinTiles( ReadOnlySpan<GPUBoxInstance> instances, List<uint> tiles, int tilesX, int tilesY, Span<int> counts )
+	{
+		int tileCount = tilesX * tilesY;
+		int start = tiles.Count;
 
 		for ( int i = 0; i < instances.Length; i++ )
 		{

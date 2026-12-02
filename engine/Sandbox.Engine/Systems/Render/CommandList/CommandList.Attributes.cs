@@ -11,14 +11,14 @@ public sealed partial class CommandList
 	/// <summary>Starts a private attribute set for one draw, inheriting the caller's attributes at playback.</summary>
 	internal unsafe AttributeAccess BeginDrawAttributes()
 	{
-		drawAttributes ??= new();
 		drawAttributeAccess ??= new( this, () => drawAttributes );
 		static void Execute( ref Entry entry, CommandList list )
 		{
-			list.drawAttributes.Clear( false );
-			Graphics.Attributes.MergeTo( list.drawAttributes );
+			var draw = list.drawAttributes ??= RenderAttributes.CreateManaged();
+			draw.Clear( false );
+			Graphics.Attributes.MergeTo( draw );
 		}
-		AddEntry( &Execute, default );
+		AddEntry( &Execute, default, StageInputs.None );
 		return drawAttributeAccess;
 	}
 
@@ -30,13 +30,13 @@ public sealed partial class CommandList
 				(Material)entry.Object1, new Color( entry.Data2.x, entry.Data2.y, entry.Data2.z, entry.Data2.w ),
 				((AttributeAccess)entry.Object2)._get() );
 		}
-		AddEntry( &Execute, new Entry
+		AddMaterialEntry( &Execute, new Entry
 		{
 			Data1 = new Vector4( rect.Left, rect.Top, rect.Width, rect.Height ),
 			Data2 = new Vector4( color.r, color.g, color.b, color.a ),
 			Object1 = material,
 			Object2 = attributes
-		} );
+		}, material );
 	}
 
 	internal unsafe void DrawIndexedInstanced( GpuBuffer indices, Material material, int count, AttributeAccess attributes )
@@ -46,7 +46,7 @@ public sealed partial class CommandList
 			Graphics.DrawIndexedInstanced( (GpuBuffer)entry.Object1, (Material)entry.Object2, entry.Count,
 				((AttributeAccess)entry.Object3)._get() );
 		}
-		AddEntry( &Execute, new Entry { Object1 = indices, Object2 = material, Object3 = attributes, Count = count } );
+		AddDrawEntry( &Execute, new Entry { Object1 = indices, Object2 = material, Object3 = attributes, Count = count }, material );
 	}
 
 	public unsafe partial class AttributeAccess
@@ -74,7 +74,7 @@ public sealed partial class CommandList
 				var attrAccess = (AttributeAccess)entry.Object1;
 				attrAccess.attributes.Clear();
 			}
-			list.AddEntry( &Execute, new Entry { Object1 = this } );
+			list.AddEntry( &Execute, new Entry { Object1 = this }, StageInputs.None );
 		}
 
 		public void Set( StringToken token, float f )
@@ -84,7 +84,7 @@ public sealed partial class CommandList
 				var attrAccess = (AttributeAccess)entry.Object4;
 				attrAccess.attributes.Set( entry.Token, entry.Data1.x );
 			}
-			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( f, 0, 0, 0 ) } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( f, 0, 0, 0 ) }, StageInputs.None );
 		}
 
 		public void Set( StringToken token, double f ) => Set( token, (float)f );
@@ -96,7 +96,7 @@ public sealed partial class CommandList
 				var attrAccess = (AttributeAccess)entry.Object4;
 				attrAccess.attributes.Set( entry.Token, new Vector2( entry.Data1.x, entry.Data1.y ) );
 			}
-			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( vector2.x, vector2.y, 0, 0 ) } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( vector2.x, vector2.y, 0, 0 ) }, StageInputs.None );
 		}
 
 		public void Set( StringToken token, Vector3 vector3 )
@@ -106,7 +106,7 @@ public sealed partial class CommandList
 				var attrAccess = (AttributeAccess)entry.Object4;
 				attrAccess.attributes.Set( entry.Token, new Vector3( entry.Data1.x, entry.Data1.y, entry.Data1.z ) );
 			}
-			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( vector3.x, vector3.y, vector3.z, 0 ) } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( vector3.x, vector3.y, vector3.z, 0 ) }, StageInputs.None );
 		}
 
 		public void Set( StringToken token, Vector4 vector4 )
@@ -116,7 +116,7 @@ public sealed partial class CommandList
 				var attrAccess = (AttributeAccess)entry.Object4;
 				attrAccess.attributes.Set( entry.Token, entry.Data1 );
 			}
-			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = vector4 } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = vector4 }, StageInputs.None );
 		}
 
 		public void Set( StringToken token, int i )
@@ -124,9 +124,9 @@ public sealed partial class CommandList
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
 				var attrAccess = (AttributeAccess)entry.Object4;
-				attrAccess.attributes.Set( entry.Token, (int)entry.Data1.x );
+				attrAccess.attributes.Set( entry.Token, entry.Count );
 			}
-			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( i, 0, 0, 0 ) } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Count = i }, StageInputs.None );
 		}
 
 		public void Set( StringToken token, bool b )
@@ -136,7 +136,7 @@ public sealed partial class CommandList
 				var attrAccess = (AttributeAccess)entry.Object4;
 				attrAccess.attributes.Set( entry.Token, (int)entry.Data1.x != 0 );
 			}
-			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( b ? 1 : 0, 0, 0, 0 ) } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( b ? 1 : 0, 0, 0, 0 ) }, StageInputs.None );
 		}
 
 		public void Set( StringToken token, Matrix matrix )
@@ -148,7 +148,7 @@ public sealed partial class CommandList
 			}
 			var e = new Entry { Token = token, Object4 = this };
 			Unsafe.As<Vector4, Matrix>( ref e.Data1 ) = matrix;
-			list.AddEntry( &Execute, e );
+			list.AddEntry( &Execute, e, StageInputs.None );
 		}
 
 		public void Set( StringToken token, GpuBuffer buffer )
@@ -158,7 +158,7 @@ public sealed partial class CommandList
 				var attrAccess = (AttributeAccess)entry.Object4;
 				attrAccess.attributes.Set( entry.Token, (GpuBuffer)entry.Object2 );
 			}
-			list.AddEntry( &Execute, new Entry { Token = token, Object2 = buffer, Object4 = this } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object2 = buffer, Object4 = this }, StageInputs.None );
 		}
 
 		public void Set( StringToken token, Texture texture, int mip = -1 )
@@ -166,9 +166,25 @@ public sealed partial class CommandList
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
 				var attrAccess = (AttributeAccess)entry.Object4;
-				attrAccess.attributes.Set( entry.Token, (Texture)entry.Object2, (int)entry.Data1.x );
+				attrAccess.attributes.Set( entry.Token, (Texture)entry.Object2, entry.Count );
 			}
-			list.AddEntry( &Execute, new Entry { Token = token, Object2 = texture, Object4 = this, Data1 = new Vector4( mip, 0, 0, 0 ) } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object2 = texture, Object4 = this, Count = mip }, StageInputs.None );
+		}
+
+		/// <summary>
+		/// Set a texture's bindless index to this int attribute, looked up as the list plays back, where the renderer draws,
+		/// and stamp its use at playback.
+		/// </summary>
+		internal void SetIndex( StringToken token, Texture texture )
+		{
+			static void Execute( ref Entry entry, CommandList commandList )
+			{
+				var texture = (Texture)entry.Object2;
+				texture.MarkUsed();
+				var attrAccess = (AttributeAccess)entry.Object4;
+				attrAccess.attributes.Set( entry.Token, texture.Index );
+			}
+			list.AddEntry( &Execute, new Entry { Token = token, Object2 = texture, Object4 = this }, StageInputs.None );
 		}
 
 		public void Set( StringToken token, SamplerState samplerState )
@@ -178,7 +194,7 @@ public sealed partial class CommandList
 				var attrAccess = (AttributeAccess)entry.Object4;
 				attrAccess.attributes.Set( entry.Token, (SamplerState)entry.Object2 );
 			}
-			list.AddEntry( &Execute, new Entry { Token = token, Object2 = samplerState, Object4 = this } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object2 = samplerState, Object4 = this }, StageInputs.None );
 		}
 
 		public void SetCombo( StringToken token, int value )
@@ -186,31 +202,16 @@ public sealed partial class CommandList
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
 				var attrAccess = (AttributeAccess)entry.Object4;
-				attrAccess.attributes.SetCombo( entry.Token, (int)entry.Data1.x );
+				attrAccess.attributes.SetCombo( entry.Token, entry.Count );
 			}
-			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( value, 0, 0, 0 ) } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Count = value }, StageInputs.None );
 		}
 
 		public void SetCombo( StringToken token, bool value )
-		{
-			static void Execute( ref Entry entry, CommandList commandList )
-			{
-				var attrAccess = (AttributeAccess)entry.Object4;
-				attrAccess.attributes.SetCombo( entry.Token, (int)entry.Data1.x != 0 );
-			}
-			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( value ? 1 : 0, 0, 0, 0 ) } );
-		}
+			=> SetCombo( token, value ? 1 : 0 );
 
 		public void SetCombo<T>( StringToken token, T t ) where T : unmanaged, Enum
 		{
-			static void Execute( ref Entry entry, CommandList commandList )
-			{
-				var attrAccess = (AttributeAccess)entry.Object4;
-				attrAccess.attributes.SetCombo( entry.Token, (int)entry.Data1.x );
-			}
-			// Store the enum as its integer value in Data1.x to avoid boxing into Object2.
-			// SetCombo(int) and SetComboEnum<T> both ultimately call SetComboValue(byte),
-			// so the GPU behaviour is identical.
 			var intValue = Unsafe.SizeOf<T>() switch
 			{
 				1 => Unsafe.As<T, byte>( ref t ),
@@ -218,7 +219,7 @@ public sealed partial class CommandList
 				8 => (int)Unsafe.As<T, long>( ref t ),
 				_ => Unsafe.As<T, int>( ref t )
 			};
-			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Data1 = new Vector4( intValue, 0, 0, 0 ) } );
+			SetCombo( token, intValue );
 		}
 
 		public void SetData<T>( StringToken token, T data ) where T : unmanaged
@@ -228,7 +229,7 @@ public sealed partial class CommandList
 				var attrAccess = (AttributeAccess)entry.Object4;
 				attrAccess.attributes.SetData( entry.Token, commandList.ReadPayload<T>( entry ) );
 			}
-			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this }, data );
+			list.AddEntry( &Execute, new Entry { Token = token, Object4 = this }, data, StageInputs.None );
 		}
 
 		/// <summary>
@@ -239,30 +240,15 @@ public sealed partial class CommandList
 			switch ( value )
 			{
 				case RenderValue.ColorTarget:
-					{
-						static void Execute( ref Entry entry, CommandList commandList )
-						{
-							var attrAccess = (AttributeAccess)entry.Object4;
-
-							var handle = Graphics.GetColorTarget( out var owned );
-							attrAccess.attributes.Set( entry.Token, handle );
-							if ( owned && !handle.IsNull ) handle.DestroyStrongHandle();
-						}
-						list.AddEntry( &Execute, new Entry { Token = token, Object4 = this } );
-					}
-					break;
-
 				case RenderValue.DepthTarget:
 					{
 						static void Execute( ref Entry entry, CommandList commandList )
 						{
 							var attrAccess = (AttributeAccess)entry.Object4;
-
-							var handle = Graphics.GetDepthTarget( out var owned );
-							attrAccess.attributes.Set( entry.Token, handle );
-							if ( owned && !handle.IsNull ) handle.DestroyStrongHandle();
+							var texture = (RenderValue)entry.Count == RenderValue.ColorTarget ? Graphics.BoundColorTexture : Graphics.BoundDepthTexture;
+							attrAccess.attributes.Set( entry.Token, texture );
 						}
-						list.AddEntry( &Execute, new Entry { Token = token, Object4 = this } );
+						list.AddEntry( &Execute, new Entry { Token = token, Object4 = this, Count = (int)value }, value == RenderValue.ColorTarget ? StageInputs.Color : StageInputs.Depth );
 					}
 					break;
 
@@ -273,7 +259,7 @@ public sealed partial class CommandList
 							var attrAccess = (AttributeAccess)entry.Object4;
 							attrAccess.attributes.SetCombo( entry.Token, Graphics.IdealMsaaLevel != MultisampleAmount.MultisampleNone ? 1 : 0 );
 						}
-						list.AddEntry( &Execute, new Entry { Token = token, Object4 = this } );
+						list.AddEntry( &Execute, new Entry { Token = token, Object4 = this }, StageInputs.None );
 					}
 					break;
 			}
@@ -294,10 +280,10 @@ public sealed partial class CommandList
 
 				// GetTemporary caps the mips a small target asks for, so a mip past the last one binds the last one
 				var attrAccess = (AttributeAccess)entry.Object4;
-				attrAccess.attributes.Set( entry.Token, target.ColorTarget, Math.Min( (int)entry.Data1.x, target.ColorTarget.Mips - 1 ) );
+				attrAccess.attributes.Set( entry.Token, target.ColorTarget, Math.Min( entry.Count, target.ColorTarget.Mips - 1 ) );
 			}
 
-			list.AddEntry( &Execute, new Entry { Token = token, Object5 = buffer.Name, Object4 = this, Data1 = new Vector4( mip, 0, 0, 0 ) } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object5 = buffer.Name, Object4 = this, Count = mip }, StageInputs.None );
 		}
 
 		/// <summary>
@@ -314,10 +300,10 @@ public sealed partial class CommandList
 				}
 
 				var attrAccess = (AttributeAccess)entry.Object4;
-				attrAccess.attributes.Set( entry.Token, target.DepthTarget, (int)entry.Data1.x );
+				attrAccess.attributes.Set( entry.Token, target.DepthTarget, entry.Count );
 			}
 
-			list.AddEntry( &Execute, new Entry { Token = token, Object5 = buffer.Name, Object4 = this, Data1 = new Vector4( mip, 0, 0, 0 ) } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object5 = buffer.Name, Object4 = this, Count = mip }, StageInputs.None );
 		}
 
 		/// <summary>
@@ -337,7 +323,7 @@ public sealed partial class CommandList
 				attrAccess.attributes.Set( entry.Token, target.ColorTarget.Index );
 			}
 
-			list.AddEntry( &Execute, new Entry { Token = token, Object5 = buffer.Name, Object4 = this } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object5 = buffer.Name, Object4 = this }, StageInputs.None );
 		}
 
 		/// <summary>
@@ -347,20 +333,32 @@ public sealed partial class CommandList
 		{
 			static void Execute( ref Entry entry, CommandList commandList )
 			{
-				if ( commandList.state.GetRenderTarget( (string)entry.Object5 ) is not { } target )
+				if ( commandList.GetDimension( (string)entry.Object5, entry.Count, entry.Ints.X != 0 ) is not { } dimension )
 				{
 					Log.Warning( $"[{commandList.DebugName ?? "CommandList"}] Unknown rt: {(string)entry.Object5}" );
 					return;
 				}
 
-				var s = target.ColorTarget.Size;
-
 				var attrAccess = (AttributeAccess)entry.Object4;
-				if ( (int)entry.Data1.x != 0 ) attrAccess.attributes.Set( entry.Token, new Vector2( 1.0f / s.x, 1.0f / s.y ) );
-				else attrAccess.attributes.Set( entry.Token, s );
+				var s = new Vector2( dimension.x, dimension.y );
+				attrAccess.attributes.Set( entry.Token, entry.Ints.Y != 0 ? new Vector2( 1.0f / s.x, 1.0f / s.y ) : s );
 			}
 
-			list.AddEntry( &Execute, new Entry { Token = token, Object5 = size.Name, Object4 = this, Data1 = new Vector4( inverse ? 1 : 0, 0, 0, 0 ) } );
+			list.AddEntry( &Execute, new Entry { Token = token, Object5 = size.Name, Object4 = this, Count = size.Divisor, Ints = (size.IsViewport ? 1 : 0, inverse ? 1 : 0, 0, 0) }, StageInputs.None );
+		}
+
+		/// <summary>Set the allocated color mip's exact dimensions as a shader int2.</summary>
+		internal void SetMipSize( StringToken token, RenderTargetHandle.ColorTextureRef texture, int mip )
+		{
+			static void Execute( ref Entry entry, CommandList commandList )
+			{
+				if ( commandList.GetRenderTarget( (string)entry.Object5 )?.ColorTarget is not { } color ) return;
+				int mip = Math.Clamp( entry.Count, 0, color.Mips - 1 );
+				((AttributeAccess)entry.Object4).attributes.Set( entry.Token,
+					new Vector2Int( Math.Max( color.Width >> mip, 1 ), Math.Max( color.Height >> mip, 1 ) ) );
+			}
+
+			list.AddEntry( &Execute, new Entry { Token = token, Object5 = texture.Name, Object4 = this, Count = mip }, StageInputs.None );
 		}
 
 		/// <summary>
@@ -395,8 +393,8 @@ public sealed partial class CommandList
 
 			lock ( list._lock )
 			{
-				entry = list._entries.Count;
-				list.AddEntry( &Execute, new Entry { Object5 = token, Object2 = this, Data1 = new Vector4( (int)downsampleMethod, maxMips, engineOwned ? 1 : 0, 0 ) } );
+				list.AddEntry( &Execute, new Entry { Object5 = token, Object2 = this, Data1 = new Vector4( (int)downsampleMethod, maxMips, engineOwned ? 1 : 0, 0 ) }, StageInputs.Color );
+				entry = list._recorded.Entries.Count - 1;
 			}
 
 			return new RenderTargetHandle { Name = token };
@@ -410,7 +408,8 @@ public sealed partial class CommandList
 		{
 			lock ( list._lock )
 			{
-				ref var grab = ref CollectionsMarshal.AsSpan( list._entries )[entry];
+				list.Writing();
+				ref var grab = ref CollectionsMarshal.AsSpan( list._recorded.Entries )[entry];
 				grab.Data1.y = Math.Max( grab.Data1.y, mips );
 			}
 		}
@@ -428,7 +427,7 @@ public sealed partial class CommandList
 				attrAccess._renderTargets[(string)entry.Object5] = temp;
 			}
 
-			list.AddEntry( &Execute, new Entry { Object5 = token, Object2 = this } );
+			list.AddEntry( &Execute, new Entry { Object5 = token, Object2 = this }, StageInputs.Depth );
 
 			return new RenderTargetHandle { Name = token };
 		}
@@ -438,6 +437,10 @@ public sealed partial class CommandList
 		/// </summary>
 		public RenderTarget GetRenderTarget( string name )
 		{
+			// The render thread's replay writes and reads these without the lock: the main thread may hold it while it waits
+			// for the render thread, and leaves them to the replay meanwhile (ClearRenderTargets)
+			if ( ThreadSafe.IsRenderThread ) return _renderTargets.TryGetValue( name, out var played ) ? played : null;
+
 			// Serialize against execute-thread writes / Reset clears, which hold the CommandList's _lock.
 			lock ( list._lock )
 			{
@@ -449,14 +452,15 @@ public sealed partial class CommandList
 
 		internal void ClearRenderTargets()
 		{
-			// Caller (Reset) already holds the CommandList's _lock.
+			// Caller (Reset) already holds the CommandList's _lock. While a frame handed over may replay the list on the render
+			// thread, the grabs it records are its own: the next replay's grabs replace them
+			if ( RenderSync.Overlapping ) return;
 			_renderTargets.Clear();
 		}
 	}
 
 	/// <summary>
-	/// These are the attributes for the current view. Setting a variable here will let you pass it down to
-	/// other places in the render pipeline.
+	/// Legacy alias for <see cref="Attributes"/>. Both write to the currently executing render block.
 	/// </summary>
 	[Obsolete( "Global/frame attributes are deprecated. Use a local Attributes set or pipeline texture slots instead." )]
 	public AttributeAccess GlobalAttributes => Attributes;
@@ -494,7 +498,7 @@ public enum RenderValue
 /// Bindless texture slots within each view's pipeline texture range. AO/SSR producers publish
 /// into their view's range; consumers use its PipelineTextureOffset to read the same slots.
 /// New ranges start at index 0 ("none"), so skipped producers cannot inherit another view's results.
-/// Values must match the <c>PipelineTextureSlot</c> enum in common/classes/Bindless.hlsl and fit
+/// Values must match the <c>PipelineTextureSlot</c> enum in sbox/classes/bindless.slangh and fit
 /// CSceneSystem's per-view stride.
 /// </summary>
 internal enum PipelineTextureSlot

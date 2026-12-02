@@ -8,8 +8,8 @@ namespace Sandbox;
 
 public sealed partial class BakedLightmap : ISceneCompile
 {
-	// GPULight, lightbinner_standard.h
-	const int GpuLightSize = 156;
+	// BinnedLight (sbox/classes/binned_light.slangh), as the light binner uploads it
+	static int GpuLightSize => System.Runtime.CompilerServices.Unsafe.SizeOf<Borealis.Features.LightBinnerFeature.GpuLight>();
 
 	// How far from a triangle a bilinear tap on it reaches. Charts are padded by more
 	const float Reach = 1.42f;
@@ -475,7 +475,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 		// A luxel holds four lights, the sun one of them. Past that two share a channel and only the stronger shows
 		var crowded = lights.Length > 0 ? PackLights( lights, lightBuffer, bakeLightBuffer ) : 0;
 
-		var shader = new ComputeShader( "lightmap_bake_cs" );
+		var shader = new ComputeShader( "shaders/passes/lighting/lightmap_bake_cs.shader" );
 		var attributes = shader.Attributes;
 		bvh.Bind( attributes );
 		attributes.Set( "Luxels", luxelBuffer );
@@ -687,14 +687,13 @@ public sealed partial class BakedLightmap : ISceneCompile
 	/// Upload the lights as the renderer packs them, with the lightmap channel each one writes to. Returns how many
 	/// had to share a channel with a light they overlap.
 	/// </summary>
-	static unsafe int PackLights( Light[] lights, GpuBuffer lightBuffer, GpuBuffer<BakeLight> bakeLightBuffer )
+	static int PackLights( Light[] lights, GpuBuffer lightBuffer, GpuBuffer<BakeLight> bakeLightBuffer )
 	{
-		var packed = new byte[lights.Length * GpuLightSize];
+		var packed = new Borealis.Features.LightBinnerFeature.GpuLight[lights.Length];
 		var bakeLights = new BakeLight[lights.Length];
 		var channels = new int[lights.Length];
 		var crowded = 0;
 
-		fixed ( byte* data = packed )
 		{
 			for ( int i = 0; i < lights.Length; i++ )
 			{
@@ -712,12 +711,13 @@ public sealed partial class BakedLightmap : ISceneCompile
 				var colour = lights[i].SceneObject.LightColor;
 				var fog = lights[i].FogMode == Light.FogInfluence.Disabled ? Vector3.Zero : new Vector3( colour.r, colour.g, colour.b ) * lights[i].FogStrength / (4 * MathF.PI);
 
-				RenderTools.PackSceneLight( lights[i].SceneObject, (IntPtr)(data + i * GpuLightSize), IntPtr.Zero );
+				// As the light binner packs it, so the bake reads what the renderer lights with
+				LightPacking.Pack( lights[i].SceneObject, out packed[i], out _, out _ );
 				bakeLights[i] = new BakeLight { ToSun = -lights[i].WorldRotation.Forward, Channel = (uint)channels[i], Fog = fog, SunSize = MaxSunSize * (1.0f - Math.Clamp( lights[i].ShadowHardness, 0.0f, 1.0f )), NoShadows = lights[i].Shadows ? 0u : 1u };
 			}
 		}
 
-		lightBuffer.SetData<byte>( packed );
+		lightBuffer.SetData<byte>( MemoryMarshal.AsBytes( packed.AsSpan() ) );
 		bakeLightBuffer.SetData( bakeLights.AsSpan() );
 		return crowded;
 	}
@@ -742,9 +742,6 @@ public sealed partial class BakedLightmap : ISceneCompile
 		{
 			colour = (Average( material.FirstTexture ) ?? colour) * Tint( material, "g_flTintColor" ) * Tint( material, "g_vColorTint" );
 
-			// Self illum as the shaders tell a light simulator of it, at its mask's average colour. Sample the mask where a ray hits if a small glowing part matters
-			if ( Average( Texture.FromNative( material.native.GetTextureAttributeOrDefault( "LightSim_SelfIllumMaskTexture" ) ) ) is { } mask )
-				emission = mask * colour * Tint( material, "g_vSelfIllumTint" ) * material.Flags.GetFloat( "LightSim_SelfIllumScale", 1 ) * MathF.Pow( 2, material.GetVector4( "g_flSelfIllumBrightness" ).x );
 		}
 		catch ( Exception e )
 		{
@@ -767,7 +764,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 	{
 		if ( !texture.IsValid() || texture.IsError ) return null;
 
-		var smallest = texture.GetPixels( g_pRenderDevice.GetTextureDesc( texture.native ).m_nNumMipLevels - 1 );
+		var smallest = texture.GetPixels( texture.Mips - 1 );
 		if ( smallest is not { Length: > 0 } ) return null;
 
 		return new Vector3( Linear( smallest.Average( x => x.r ) ), Linear( smallest.Average( x => x.g ) ), Linear( smallest.Average( x => x.b ) ) );

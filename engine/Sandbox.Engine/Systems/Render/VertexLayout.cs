@@ -12,22 +12,20 @@ namespace Sandbox;
 [Expose]
 public static class VertexLayout
 {
-	static readonly ConcurrentDictionary<Type, NativeEngine.VertexLayout> entries = new();
+	static readonly ConcurrentDictionary<Type, Borealis.Source2.Models.VertexField[]> fields = new();
 
-	internal static NativeEngine.VertexLayout Get<T>() where T : unmanaged
+	/// <summary>
+	/// A vertex struct's fields as its layout names them (semantic, index, format, offset), without Source 2's render
+	/// device: what a mesh's vertex buffer keeps to read its bytes back.
+	/// </summary>
+	internal static Borealis.Source2.Models.VertexField[] FieldsOf( Type t )
 	{
-		return Get( typeof( T ) );
+		return fields.GetOrAdd( t, Describe );
 	}
 
-	internal static NativeEngine.VertexLayout Get( Type t )
+	private static Borealis.Source2.Models.VertexField[] Describe( Type t )
 	{
-		return entries.GetOrAdd( t, Create );
-	}
-
-	private static NativeEngine.VertexLayout Create( Type t )
-	{
-		var layout = NativeEngine.VertexLayout.Create( t.Name, Marshal.SizeOf( t ) );
-
+		var described = new List<Borealis.Source2.Models.VertexField>();
 		List<string> slots = new();
 
 		int offset = 0;
@@ -84,33 +82,25 @@ public static class VertexLayout
 
 			//Log.Info( $"{t.FullName} {attr.Semantic} {index}" );
 
-			layout.Add( attr.Semantic, index, (uint)format, offset );
+			described.Add( new Borealis.Source2.Models.VertexField( attr.Semantic, index, (Borealis.Source2.Models.ColorFormat)format, offset, 0, false, 0 ) );
 
 			slots.Add( str );
 			offset += size;
 		}
 
-		layout.Build();
-
-		return layout;
+		return [.. described];
 	}
 
 
 
 	/// <summary>
-	/// Drop every cached layout so the next <see cref="Get(Type)"/> rebuilds it. Called on hotload,
+	/// Drop every cached layout so the next <see cref="FieldsOf(Type)"/> describes it again. Called on hotload,
 	/// where a vertex struct's byte layout can change while its <see cref="Type"/> identity is preserved.
 	/// </summary>
 	internal static void FreeAll()
 	{
-		foreach ( var key in entries.Keys )
-		{
-			if ( entries.TryRemove( key, out var value ) )
-			{
-				value.Free();
-				value.Destroy();
-			}
-		}
+		BorealisGpuRenderBackend.ForgetVertexLayouts();
+		fields.Clear();
 	}
 
 	[EditorBrowsable( EditorBrowsableState.Never )]
