@@ -124,7 +124,10 @@ internal partial class NetworkSystem
 		if ( host is null )
 			return;
 
-		Connection.Local.State = Connection.ChannelState.Unconnected;
+		// Invalidate outstanding work immediately. The next ServerInfo supplies a new ID.
+		var local = Connection.Local;
+		local.HandshakeId = Guid.Empty;
+		local.State = Connection.ChannelState.Unconnected;
 		host.SendMessage( new RestartHandshakeMsg() );
 	}
 

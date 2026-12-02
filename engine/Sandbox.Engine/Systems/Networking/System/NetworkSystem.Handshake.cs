@@ -10,6 +10,14 @@ namespace Sandbox.Network;
 /// </summary>
 internal partial class NetworkSystem
 {
+	/// <summary>
+	/// Checks the identity of a client handshake independently of its current protocol stage.
+	/// </summary>
+	internal bool IsCurrentClientHandshake( Connection host, Connection local, Guid? handshakeId ) =>
+		Networking.System == this && !IsDisconnecting && !IsDisconnected
+		&& ReferenceEquals( HostConnection, host ) && ReferenceEquals( Connection.Local, local )
+		&& local?.HandshakeId == handshakeId;
+
 	void InstallHandshakeMessages()
 	{
 		AddHandler<ServerInfo>( On_Handshake_ServerInfo );
@@ -348,8 +356,8 @@ internal partial class NetworkSystem
 
 		log.Trace( "Welcome!" );
 
-		bool IsWaitingForTables() => Networking.System == this && ReferenceEquals( HostConnection, source ) && !IsDisconnecting && !IsDisconnected
-			&& ReferenceEquals( Connection.Local, local ) && local.HandshakeId == msg.HandshakeId && local.State == Connection.ChannelState.Welcome;
+		bool IsWaitingForTables() => IsCurrentClientHandshake( source, local, msg.HandshakeId )
+			&& local.State == Connection.ChannelState.Welcome;
 
 		var map = Mounting.MountUtility.IsMountPath( Networking.MapName ) ? Networking.MapName : local.ServerLaunchMap;
 		if ( Mounting.MountUtility.TryParse( map, out string ident ) )
@@ -500,37 +508,41 @@ internal partial class NetworkSystem
 		if ( !source.IsHost || !IsCurrentHost() )
 			return;
 
-		if ( Connection.Local is null )
+		var local = Connection.Local;
+		if ( local is null )
 			throw new UnauthorizedAccessException();
 
-		if ( msg.HandshakeId != Connection.Local.HandshakeId )
+		var handshakeId = msg.HandshakeId;
+		if ( handshakeId != local.HandshakeId )
 			return;
 
-		if ( Connection.Local.State != Connection.ChannelState.MountVPKs )
+		if ( local.State != Connection.ChannelState.MountVPKs )
 			throw new UnauthorizedAccessException();
 
-		Connection.Local.State = Connection.ChannelState.Snapshot;
+		local.State = Connection.ChannelState.Snapshot;
+
+		// Scene loading can outlive a disconnect, a host change or a restarted handshake.
+		bool IsCurrentSnapshot() => IsCurrentClientHandshake( source, local, handshakeId )
+			&& local.State == Connection.ChannelState.Snapshot;
 
 		LoadingScreen.Title = "Loading Snapshot";
 		Log.Trace( $"[{this}] Got a snapshot" );
 
-		// Scene loading can outlive a disconnect, a host change or a restarted handshake.
-		bool IsCurrent() => IsCurrentHost()
-			&& Connection.Local is { State: Connection.ChannelState.Snapshot } local
-			&& local.HandshakeId == msg.HandshakeId;
+		if ( !IsCurrentSnapshot() )
+			return;
 
 		//
 		// Spawn the scene, which could also lead to calling OnStart, OnEnable on components
 		// which might create new network instances. So from this point we should be considered
 		// live in the game.
 		//
-		if ( GameSystem is not null )
+		if ( GameSystem is { } gameSystem )
 		{
 			try
 			{
-				await GameSystem.SetSnapshotAsync( msg.Snapshot, IsCurrent );
+				await gameSystem.LoadInitialSnapshotAsync( msg.Snapshot, IsCurrentSnapshot );
 			}
-			catch ( OperationCanceledException ) when ( !IsCurrent() )
+			catch ( OperationCanceledException ) when ( !IsCurrentSnapshot() )
 			{
 				return;
 			}
@@ -538,7 +550,7 @@ internal partial class NetworkSystem
 			{
 				Log.Error( e );
 
-				if ( IsCurrent() )
+				if ( IsCurrentSnapshot() )
 				{
 					IGameInstanceDll.Current.Disconnect( "Error Deserializing Snapshot" );
 				}
@@ -547,14 +559,14 @@ internal partial class NetworkSystem
 			}
 		}
 
-		if ( !IsCurrent() )
+		if ( !IsCurrentSnapshot() )
 			return;
 
 		Log.Trace( $"[{this}] Finished loading snapshot" );
 
 		var output = new ClientReady
 		{
-			HandshakeId = msg.HandshakeId
+			HandshakeId = handshakeId
 		};
 
 		source.SendMessage( output );

@@ -16,7 +16,7 @@ public partial class Scene : GameObject
 	/// <summary>
 	/// Begin loading this scene and running its startup callbacks.
 	/// </summary>
-	public void StartLoading() => StartLoading( null );
+	public void StartLoading() => StartLoading( static () => true );
 
 	internal Task StartLoading( Func<bool> isCurrent ) => _loadingMainTask ??= WaitForLoading( isCurrent );
 
@@ -51,10 +51,10 @@ public partial class Scene : GameObject
 	/// <summary>
 	/// Wait for scene loading to finish
 	/// </summary>
-	internal async Task WaitForLoading( Func<bool> isCurrent = null )
-	{
-		bool IsStale() => isCurrent?.Invoke() == false;
+	internal Task WaitForLoading() => WaitForLoading( static () => true );
 
+	private async Task WaitForLoading( Func<bool> isCurrent )
+	{
 		if ( _loadingMainTask is not null )
 		{
 			await _loadingMainTask;
@@ -69,7 +69,7 @@ public partial class Scene : GameObject
 			// wait one frame for all the tasks to build up
 			await Task.Yield();
 
-			if ( IsStale() )
+			if ( !isCurrent() )
 				return;
 
 			// wait for all the loading tasks to finish
@@ -78,7 +78,7 @@ public partial class Scene : GameObject
 				LoadingScreen.UpdateLoadingTasks( _loadingTasks );
 				await Task.WhenAny( _loadingTasks.Select( x => x.Task ) );
 
-				if ( IsStale() )
+				if ( !isCurrent() )
 					return;
 
 				_loadingTasks.RemoveAll( x => x.IsCompleted );
@@ -106,13 +106,13 @@ public partial class Scene : GameObject
 			{
 				await navMesh;
 
-				if ( IsStale() )
+				if ( !IsValid || !isCurrent() )
 					return;
 
 				LoadingScreen.Subtitle = "Loading Finished..";
 			}
 
-			if ( !IsValid ) return;
+			if ( !IsValid || !isCurrent() ) return;
 
 			//
 			// Some people are locking up forever. Need more info.
@@ -127,31 +127,31 @@ public partial class Scene : GameObject
 			// While the loading screen is still up, give back the free space the load left in the managed heap
 			if ( this is not PrefabScene ) await ClosedGameMemory.CompactAfterLoad( this, contentLoaded: true );
 
-			if ( !IsValid ) return;
+			if ( !IsValid || !isCurrent() ) return;
 
 			// Finish where the game ticks next, so its first tick and render are in the frame the loading screen goes in
 			if ( this is not PrefabScene ) await BorealisVulkanRenderBackend.BeforeLoadFinishes();
 
-			if ( !IsValid ) return;
+			if ( !IsValid || !isCurrent() ) return;
 
 			using ( Push() )
 			{
 				// tell the game instance we finished loading
 				instance?.OnLoadingFinished();
 
-				if ( IsStale() )
+				if ( !isCurrent() )
 					return;
 
 				// shoot events
 				RunEvent<ISceneLoadingEvents>( x => x.AfterLoad( this ) );
 
-				if ( IsStale() )
+				if ( !isCurrent() )
 					return;
 
 				// Run pending startups
 				RunPendingStarts();
 
-				if ( IsStale() )
+				if ( !isCurrent() )
 					return;
 
 				// Pipelines the load made go to disk: the drawing device's
@@ -170,7 +170,7 @@ public partial class Scene : GameObject
 		{
 			_loadingMainTask = default;
 
-			if ( !IsStale() )
+			if ( isCurrent() )
 			{
 				if ( reveal ) _ = BorealisVulkanRenderBackend.RevealWhenDrawn( this );
 				else LoadingScreen.IsVisible = false;

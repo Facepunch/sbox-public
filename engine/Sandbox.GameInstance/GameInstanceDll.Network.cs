@@ -333,9 +333,9 @@ internal partial class GameInstanceDll
 		var local = Connection.Local;
 		var handshake = local?.HandshakeId;
 		var launchToken = _loadGameCts?.Token ?? default;
-		bool IsCurrentHandshake() => !launchToken.IsCancellationRequested && !system.IsDisconnecting && !system.IsDisconnected
-			&& Networking.System == system && ReferenceEquals( system.HostConnection, host )
-			&& ReferenceEquals( Connection.Local, local ) && local?.HandshakeId == handshake;
+		var initialNetworkFiles = NetworkedLargeFiles.Files;
+		bool IsCurrentHandshake() => !launchToken.IsCancellationRequested
+			&& system.IsCurrentClientHandshake( host, local, handshake );
 
 		NetworkCompileGroup = new CompileGroup( "server" );
 
@@ -373,7 +373,9 @@ internal partial class GameInstanceDll
 		UpdateConfigFromNetworkTable();
 
 		var scripting = Game.Scripting;
-		bool IsCurrentJoin() => IsCurrentHandshake() && !scripting.IsDisposed;
+		// Reset replaces the filesystem even if the connection itself has not changed yet.
+		bool IsCurrentJoin() => IsCurrentHandshake() && !scripting.IsDisposed
+			&& ReferenceEquals( NetworkedLargeFiles.Files, initialNetworkFiles );
 
 		using var preparationCancellation = CancellationTokenSource.CreateLinkedTokenSource( launchToken );
 		var prepareScripts = scripting.PrepareNetworkFilesAsync( preparationCancellation.Token );
@@ -403,20 +405,28 @@ internal partial class GameInstanceDll
 		}
 
 		if ( !IsCurrentJoin() ) return false;
-		// Drain the queue after preparation. Table updates can add files while it runs.
+		// New requirements can arrive while a different download is pending.
 		if ( string.IsNullOrWhiteSpace( LoadingScreen.Title ) )
 			LoadingScreen.Title = "Loading..";
-		await NetworkedLargeFiles.RunDownloadQueue( system, default );
-
-
-		// Requirements can arrive during downloads or script preparation. Their entry callbacks start installation;
-		// wait for both ends to finish before applying the latest script snapshot without another yield.
-		while ( ServerPackages.ClientRequirements.Any( entry =>
-			!entry.Read<ServerPackages.PackageInfo>().ResourcesReady || ServerPackages.Get( entry.Name )?.IsDownloading == true ) || WorkshopItems.HasPending )
+		try
 		{
-			if ( !IsCurrentJoin() ) return false;
+			while ( NetworkedLargeFiles.HasPendingDownloads || ServerPackages.HasPendingClientRequirements || WorkshopItems.HasPending )
+			{
+				if ( !IsCurrentJoin() ) return false;
 
-			await Task.Delay( 20 );
+				if ( NetworkedLargeFiles.HasPendingDownloads )
+				{
+					await NetworkedLargeFiles.RunDownloadQueue( system, launchToken );
+				}
+				else
+				{
+					await Task.Delay( 20, launchToken );
+				}
+			}
+		}
+		catch ( OperationCanceledException ) when ( !IsCurrentJoin() )
+		{
+			return false;
 		}
 
 		if ( !IsCurrentJoin() ) return false;

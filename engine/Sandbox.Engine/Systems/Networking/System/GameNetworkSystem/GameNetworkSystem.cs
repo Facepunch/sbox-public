@@ -70,7 +70,7 @@ public abstract partial class GameNetworkSystem : IDisposable
 	/// </summary>
 	public virtual Task SetSnapshotAsync( SnapshotMsg data ) => Task.CompletedTask;
 
-	internal virtual Task SetSnapshotAsync( SnapshotMsg data, Func<bool> isCurrent ) => SetSnapshotAsync( data );
+	internal virtual Task LoadInitialSnapshotAsync( SnapshotMsg data, Func<bool> isCurrent ) => SetSnapshotAsync( data );
 
 	public virtual Task MountVPKs( Connection source, MountedVPKsResponse msg ) => Task.CompletedTask;
 

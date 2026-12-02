@@ -20,6 +20,9 @@ internal class ServerPackages
 	/// </summary>
 	internal IEnumerable<StringTable.Entry> ClientRequirements => StringTable.Entries.Values.Where( IsRequiredOnClient );
 
+	internal bool HasPendingClientRequirements => ClientRequirements.Any( entry =>
+		!entry.Read<PackageInfo>().ResourcesReady || Get( entry.Name )?.IsDownloading == true );
+
 	static bool IsRequiredOnClient( StringTable.Entry entry )
 	{
 		return !entry.Name.StartsWith( "local.", StringComparison.OrdinalIgnoreCase ) || Project.FindByIdent( entry.Name ) is not null;

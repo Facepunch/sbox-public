@@ -34,7 +34,9 @@ public class SnapshotHandshakeTests
 			try
 			{
 				Assert.AreEqual( InternalMessageType.Packed, reader.Read<InternalMessageType>() );
-				Ready.Add( System.TypeLibrary.FromBytes<ClientReady>( ref reader ).HandshakeId );
+				var message = System.TypeLibrary.FromBytes<object>( ref reader );
+				if ( message is RestartHandshakeMsg ) return;
+				Ready.Add( ((ClientReady)message).HandshakeId );
 			}
 			finally
 			{
@@ -100,7 +102,8 @@ public class SnapshotHandshakeTests
 					system.SetHostConnection( new HostConnection() );
 					break;
 				case "restart requested":
-					Connection.Local.State = Connection.ChannelState.Unconnected;
+					system.RestartHandshake();
+					Assert.IsFalse( system.IsCurrentClientHandshake( host, Connection.Local, handshake ) );
 					break;
 				case "new handshake":
 					Connection.Local = new LocalConnection( Guid.NewGuid() ) { HandshakeId = Guid.NewGuid(), State = Connection.ChannelState.Snapshot };

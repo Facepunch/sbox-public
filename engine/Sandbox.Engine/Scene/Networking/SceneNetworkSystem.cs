@@ -645,13 +645,18 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	/// <summary>
 	/// We have received a snapshot of the world.
 	/// </summary>
-	public override Task SetSnapshotAsync( SnapshotMsg msg ) => SetSnapshotAsync( msg, null );
+	public override Task SetSnapshotAsync( SnapshotMsg msg ) => ApplySnapshotAsync( msg, static () => true );
 
-	internal override async Task SetSnapshotAsync( SnapshotMsg msg, Func<bool> isCurrent )
+	internal override Task LoadInitialSnapshotAsync( SnapshotMsg msg, Func<bool> isCurrent ) => ApplySnapshotAsync( msg, isCurrent );
+
+	private async Task ApplySnapshotAsync( SnapshotMsg msg, Func<bool> isCurrent )
 	{
-		bool IsStale() => isCurrent?.Invoke() == false;
-
 		ThreadSafe.AssertIsMainThread();
+
+		if ( !isCurrent() )
+			return;
+
+		var snapshotVPKs = MountedVPKs;
 
 		// Nothing we destroy here is news to anyone
 		using ( SuppressDestroyMessages() )
@@ -663,12 +668,13 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 				Game.ActiveScene = null;
 		}
 
-		if ( IsStale() )
+		if ( !isCurrent() )
 			return;
 
 		var scene = Game.ActiveScene = new();
 		using var snapshotScope = scene.LoadingSnapshotScope();
-		var loading = scene.StartLoading( isCurrent );
+		// Start waiting before deserialization registers the scene's loading tasks.
+		var sceneReady = scene.StartLoading( isCurrent );
 
 		Time.Now = (float)msg.Time;
 		Time.NowDouble = msg.Time;
@@ -706,36 +712,40 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			}
 		}
 
-		if ( !IsStale() )
+		if ( isCurrent() )
 			ReadGameObjectSystems( scene, msg );
 
-		MountedVPKs?.Dispose();
-		MountedVPKs = null;
+		// Deserialization can re-enter networking and supply a new set of preloaded maps.
+		if ( ReferenceEquals( MountedVPKs, snapshotVPKs ) )
+		{
+			MountedVPKs = null;
+			snapshotVPKs?.Dispose();
+		}
 
-		if ( !IsStale() )
+		if ( isCurrent() )
 			LoadingScreen.Title = null;
 
-		await loading;
+		await sceneReady;
 
-		if ( IsStale() )
+		if ( !isCurrent() )
 			return;
 
 		ReapplyCreateTables( createdNetworkObjects );
 
-		if ( IsStale() )
+		if ( !isCurrent() )
 			return;
 
 		if ( scene.IsValid() )
 		{
 			scene.Signal( GameObjectSystem.Stage.SceneLoaded );
 
-			if ( IsStale() )
+			if ( !isCurrent() )
 				return;
 
 			scene.RunEvent<ISceneStartup>( x => x.OnClientInitialize() );
 		}
 
-		if ( !IsStale() )
+		if ( isCurrent() )
 			Game.IsPlaying = true;
 	}
 

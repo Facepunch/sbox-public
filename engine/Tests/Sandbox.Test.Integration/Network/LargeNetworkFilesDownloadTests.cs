@@ -149,6 +149,85 @@ public class LargeNetworkFilesDownloadTests
 		Assert.ThrowsException<TaskCanceledException>( () => RunDownloadQueue() );
 	}
 
+	[TestMethod]
+	public void DownloadQueueDrainsLateAndReplacedAdvertisements()
+	{
+		var names = Advertise( count: 3, size: 4096 );
+		var changed = names[0];
+		var removed = names[1];
+		string late = null;
+		host.BeforeResponse = file =>
+		{
+			if ( file != changed || late is not null ) return;
+			var replacement = hostFiles.ReadAllBytes( changed ).ToArray();
+			replacement[0] ^= 0xFF;
+			hostFiles.WriteAllBytes( changed, replacement );
+			Assert.IsTrue( downloads.AddFile( hostFiles, changed ) );
+			downloads.StringTable.OnChangeOrAdd( downloads.StringTable.Entries[changed] );
+			downloads.StringTable.OnRemoved( downloads.StringTable.Remove( removed ) );
+			late = Advertise( count: 1, size: 512, prefix: "late" ).Single();
+		};
+
+		RunDownloadQueue();
+
+		Assert.AreEqual( 2, host.Requests.Count( file => file == changed ) );
+		Assert.AreEqual( 1, host.Requests.Count( file => file == names[2] ) );
+		Assert.AreEqual( 1, host.Requests.Count( file => file == late ) );
+		CollectionAssert.AreEqual( hostFiles.ReadAllBytes( changed ).ToArray(), downloads.Files.ReadAllBytes( changed ).ToArray() );
+		CollectionAssert.AreEqual( hostFiles.ReadAllBytes( late ).ToArray(), downloads.Files.ReadAllBytes( late ).ToArray() );
+		Assert.IsFalse( downloads.Files.FileExists( removed ) );
+		Assert.IsFalse( downloads.HasPendingDownloads );
+	}
+
+	[TestMethod]
+	public void DownloadQueueResetDiscardsOldReply() => AssertSupersededReply( reset: true );
+
+	[TestMethod]
+	public void DownloadQueueHostReplacementDiscardsOldReply() => AssertSupersededReply( reset: false );
+
+	void AssertSupersededReply( bool reset )
+	{
+		var path = Advertise( count: 1, size: 4096 ).Single();
+		var replacement = new FakeHost { System = system, Files = hostFiles };
+		host.BeforeResponse = _ =>
+		{
+			if ( reset ) downloads.Reset();
+			else system.SetHostConnection( replacement );
+		};
+
+		Assert.ThrowsException<TaskCanceledException>( RunDownloadQueue );
+		Assert.IsFalse( downloads.Files.FileExists( path ) );
+
+		system.SetHostConnection( replacement );
+		var bytes = hostFiles.ReadAllBytes( path ).ToArray();
+		bytes[0] ^= 0xFF;
+		hostFiles.WriteAllBytes( path, bytes );
+		Assert.IsTrue( downloads.AddFile( hostFiles, path ) );
+		downloads.Refresh();
+		RunDownloadQueue();
+
+		CollectionAssert.AreEqual( bytes, downloads.Files.ReadAllBytes( path ).ToArray() );
+		CollectionAssert.AreEqual( new[] { path }, replacement.Requests.ToArray() );
+	}
+
+	[TestMethod]
+	public void DownloadQueueReplacesAndRemovesMappedRevision()
+	{
+		var path = Advertise( count: 1, size: 4096 ).Single();
+		RunDownloadQueue();
+		var bytes = hostFiles.ReadAllBytes( path ).ToArray();
+		bytes[0] ^= 0xFF;
+		hostFiles.WriteAllBytes( path, bytes );
+		Assert.IsTrue( downloads.AddFile( hostFiles, path ) );
+		downloads.StringTable.OnChangeOrAdd( downloads.StringTable.Entries[path] );
+		Assert.IsFalse( downloads.Files.FileExists( path ) );
+
+		RunDownloadQueue();
+		CollectionAssert.AreEqual( bytes, downloads.Files.ReadAllBytes( path ).ToArray() );
+		downloads.StringTable.OnRemoved( downloads.StringTable.Remove( path ) );
+		Assert.IsFalse( downloads.Files.FileExists( path ) );
+	}
+
 	/// <summary>
 	/// Put files on the host and tell the client about them, the way the host's string table would.
 	/// </summary>
@@ -191,6 +270,7 @@ public class LargeNetworkFilesDownloadTests
 		internal Func<string, bool> Corrupt;
 		internal bool DropResponses;
 		internal Action<string> OnRequest;
+		internal Action<string> BeforeResponse;
 
 		internal readonly List<string> Requests = new();
 		internal int InFlight;
@@ -233,6 +313,7 @@ public class LargeNetworkFilesDownloadTests
 			var data = Files.ReadAllBytes( file ).ToArray();
 			if ( Corrupt?.Invoke( file ) == true ) data[0] ^= 0xFF;
 
+			BeforeResponse?.Invoke( file );
 			OnResponse( requestId, data );
 		}
 

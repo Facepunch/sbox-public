@@ -30,6 +30,7 @@ internal class LargeNetworkFiles
 	public void Reset()
 	{
 		StringTable.Reset();
+		downloadQueue.Clear();
 
 		Files?.Dispose();
 		RedirectFileSystem = AssetDownloadCache.CreateRedirectFileSystem();
@@ -91,7 +92,7 @@ internal class LargeNetworkFiles
 		StringTable.Remove( normalizedFileName );
 	}
 
-	string NormalizeFileName( string fileName )
+	static string NormalizeFileName( string fileName )
 	{
 		return BaseFileSystem.NormalizeFilename( fileName ).TrimStart( '/' );
 	}
@@ -103,7 +104,9 @@ internal class LargeNetworkFiles
 
 	void OnTableEntryRemoved( StringTable.Entry entry )
 	{
-
+		if ( !AssetDownloadCache.IsLegalDownload( entry.Name ) ) return;
+		downloadQueue.Remove( entry.Name );
+		RedirectFileSystem?.RemoveRedirect( entry.Name );
 	}
 
 	void OnTableSnapshot()
@@ -118,6 +121,16 @@ internal class LargeNetworkFiles
 
 	void AddFileToFileSystem( string fileName, LargeFileInfo contents )
 	{
+		if ( !AssetDownloadCache.IsLegalDownload( fileName ) ) return;
+		downloadQueue.Remove( fileName );
+		if ( RedirectFileSystem?.Files.ContainsKey( fileName.NormalizeFilename( true ) ) == true )
+		{
+			if ( Files.FileExists( fileName ) && Files.FileSize( fileName ) == contents.Size && Files.GetCrc( fileName ) == contents.CRC )
+				return;
+
+			RedirectFileSystem.RemoveRedirect( fileName );
+		}
+
 		// Can we find this file somewhere, or do we need to download it?
 
 		if ( EngineFileSystem.Mounted.FileExists( fileName ) )
@@ -137,8 +150,6 @@ internal class LargeNetworkFiles
 			}
 		}
 
-		if ( !AssetDownloadCache.IsLegalDownload( fileName ) )
-			return;
 
 		if ( AssetDownloadCache.TryMount( RedirectFileSystem, fileName, contents.CRC, includeHostFiles: true ) )
 			return;
@@ -159,15 +170,36 @@ internal class LargeNetworkFiles
 	/// <summary>
 	/// A file we've asked the host for and are still waiting on.
 	/// </summary>
-	record Download( long Size, Task Task );
+	readonly record struct PendingDownload( long ReservedBytes, Task Completion );
+
+	internal bool HasPendingDownloads => RedirectFileSystem is not null && downloadQueue.Count > 0;
+
+	private sealed record DownloadOwner( NetworkSystem System, Connection Host, Connection Local, Guid? Handshake, RedirectFileSystem Files )
+	{
+		internal bool IsCurrent( RedirectFileSystem destination ) =>
+			Host is not null && System.IsCurrentClientHandshake( Host, Local, Handshake )
+			&& ReferenceEquals( Files, destination );
+
+		internal void Check( RedirectFileSystem destination, CancellationToken token )
+		{
+			token.ThrowIfCancellationRequested();
+			if ( !IsCurrent( destination ) ) throw new TaskCanceledException( "File download was superseded" );
+		}
+	}
 
 	public async Task RunDownloadQueue( NetworkSystem system, CancellationToken token )
 	{
-		if ( RedirectFileSystem is null )
-			return;
+		var local = Connection.Local;
+		var owner = new DownloadOwner( system, system.HostConnection, local, local?.HandshakeId, RedirectFileSystem );
+		while ( HasPendingDownloads )
+		{
+			owner.Check( RedirectFileSystem, token );
+			await DownloadBatch( owner, token );
+		}
+	}
 
-		Assert.NotNull( system.HostConnection );
-
+	private async Task DownloadBatch( DownloadOwner owner, CancellationToken token )
+	{
 		var files = downloadQueue.ToArray();
 		downloadQueue.Clear();
 
@@ -176,12 +208,8 @@ internal class LargeNetworkFiles
 
 		var total = files.Length;
 		var completed = 0;
-		var active = new List<Download>();
-
-		if ( total > 0 )
-		{
-			LoadingScreen.Title = $"Downloading Files (0/{total})";
-		}
+		var active = new List<PendingDownload>();
+		LoadingScreen.Title = $"Downloading Files (0/{total})";
 
 		using var cts = CancellationTokenSource.CreateLinkedTokenSource( token );
 		try
@@ -200,25 +228,25 @@ internal class LargeNetworkFiles
 
 				while ( !HasRoomFor( active, info.Size ) )
 				{
-					completed += await WaitForDownloads( active, system, cts.Token );
+					completed += await WaitForDownloads( active, owner, cts.Token );
 					LoadingScreen.Title = $"Downloading Files ({completed}/{total})";
 				}
 
 				LoadingScreen.Subtitle = file;
 
-				active.Add( new Download( info.Size, DownloadFile( file, system, cts.Token ) ) );
+				active.Add( new( info.Size, DownloadFile( file, info, owner, cts.Token ) ) );
 			}
 
 			while ( active.Count > 0 )
 			{
-				completed += await WaitForDownloads( active, system, cts.Token );
+				completed += await WaitForDownloads( active, owner, cts.Token );
 				LoadingScreen.Title = $"Downloading Files ({completed}/{total})";
 			}
 		}
 		finally
 		{
 			cts.Cancel();
-			LoadingScreen.Subtitle = null;
+			if ( !token.IsCancellationRequested && owner.IsCurrent( RedirectFileSystem ) ) LoadingScreen.Subtitle = null;
 		}
 
 		Log.Info( $"Download Complete ({total} files total) ({sw.Elapsed.TotalSeconds:0.00}s)" );
@@ -227,39 +255,33 @@ internal class LargeNetworkFiles
 	/// <summary>
 	/// Whether another request fits in the window. A file bigger than the whole window still goes, on its own.
 	/// </summary>
-	static bool HasRoomFor( List<Download> active, long size )
+	static bool HasRoomFor( List<PendingDownload> active, long size )
 	{
 		if ( active.Count == 0 ) return true;
-		if ( active.Count >= MaxRequests ) return false;
-		if ( size > MaxRequestedBytes ) return false;
+		if ( active.Count >= MaxRequests || size > MaxRequestedBytes ) return false;
 
-		return active.Sum( x => x.Size ) <= MaxRequestedBytes - size;
+		return active.Sum( x => x.ReservedBytes ) <= MaxRequestedBytes - size;
 	}
 
 	/// <summary>
 	/// Wait for the host to answer something, and take the finished downloads off the list.
 	/// </summary>
-	static async Task<int> WaitForDownloads( List<Download> active, NetworkSystem system, CancellationToken token )
+	async Task<int> WaitForDownloads( List<PendingDownload> active, DownloadOwner owner, CancellationToken token )
 	{
 		// Wake up now and then, no answers are coming if we lost the host
 		using ( var delayCts = CancellationTokenSource.CreateLinkedTokenSource( token ) )
 		{
-			await Task.WhenAny( active.Select( x => x.Task ).Append( Task.Delay( 1000, delayCts.Token ) ) );
+			await Task.WhenAny( active.Select( x => x.Completion ).Append( Task.Delay( 1000, delayCts.Token ) ) );
 			delayCts.Cancel();
 		}
 
-		token.ThrowIfCancellationRequested();
+		owner.Check( RedirectFileSystem, token );
 
-		if ( system.IsDisconnected )
-		{
-			throw new TaskCanceledException( "Disconnected while downloading files" );
-		}
-
-		var completed = active.Where( x => x.Task.IsCompleted ).ToArray();
-		active.RemoveAll( x => x.Task.IsCompleted );
+		var completed = active.Where( x => x.Completion.IsCompleted ).ToArray();
+		active.RemoveAll( x => x.Completion.IsCompleted );
 
 		// All of them at once, so one failing doesn't leave the others' errors unobserved
-		await Task.WhenAll( completed.Select( x => x.Task ) );
+		await Task.WhenAll( completed.Select( x => x.Completion ) );
 
 		return completed.Length;
 	}
@@ -267,7 +289,7 @@ internal class LargeNetworkFiles
 	/// <summary>
 	/// Ask the host for a file and store it. Asks again if what arrives isn't the file it advertised.
 	/// </summary>
-	async Task DownloadFile( string file, NetworkSystem system, CancellationToken token )
+	async Task DownloadFile( string file, LargeFileInfo info, DownloadOwner owner, CancellationToken token )
 	{
 		if ( AssetDownloadCache.DebugNetworkFiles )
 		{
@@ -283,28 +305,13 @@ internal class LargeNetworkFiles
 				Log.Info( $"Retrying download of {file} ({attempt}/{MaxAttempts})" );
 			}
 
-			token.ThrowIfCancellationRequested();
+			owner.Check( RedirectFileSystem, token );
+			// A changed advertisement queues the new revision with its own byte reservation.
+			if ( !IsStillAdvertised( file, info ) ) return;
+			response = await owner.Host.SendRequest( new RequestFile { filename = file } ).WaitAsync( token );
 
-			var host = system.HostConnection;
-			if ( system.IsDisconnected || host is null )
-			{
-				throw new TaskCanceledException( "Disconnected while downloading files" );
-			}
-
-			// The host can change a file and advertise it again while we're asking, it sends what it has now
-			if ( !StringTable.Entries.TryGetValue( file, out var entry ) )
-				return;
-
-			var info = entry.Read<LargeFileInfo>();
-
-			response = await host.SendRequest( new RequestFile { filename = file } );
-
-			token.ThrowIfCancellationRequested();
-
-			if ( system.IsDisconnected )
-			{
-				throw new TaskCanceledException( "Disconnected while downloading files" );
-			}
+			owner.Check( RedirectFileSystem, token );
+			if ( !IsStillAdvertised( file, info ) || owner.Files.FileExists( file.NormalizeFilename( true ) ) ) return;
 
 			if ( response is not byte[] data || !IsAdvertisedFile( data, info ) )
 				continue;
@@ -312,7 +319,8 @@ internal class LargeNetworkFiles
 			var fn = AssetDownloadCache.StoreFile( file, info.CRC, data, fromHost: true );
 			if ( fn is not null )
 			{
-				RedirectFileSystem.AddAbsFile( file, fn );
+				owner.Files.AddAbsFile( file, fn );
+				downloadQueue.Remove( file );
 			}
 
 			return;
@@ -320,6 +328,9 @@ internal class LargeNetworkFiles
 
 		Log.Warning( $"Failed to download file {file}! (response: {response})" );
 	}
+
+	bool IsStillAdvertised( string file, LargeFileInfo info ) =>
+		StringTable.Entries.TryGetValue( file, out var entry ) && entry.Read<LargeFileInfo>() == info;
 
 	static bool IsAdvertisedFile( byte[] data, LargeFileInfo info )
 	{

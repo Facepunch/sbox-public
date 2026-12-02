@@ -55,6 +55,13 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 		NativeEngine.FullFileSystem.AddSymLink( localPath[1..], "GAME", absoluteTargetFile );
 	}
 
+	internal void RemoveRedirect( string localPath )
+	{
+		localPath = localPath.NormalizeFilename( true );
+		if ( Files.Remove( localPath ) )
+			NativeEngine.FullFileSystem.RemoveSymLink( localPath[1..], "GAME" );
+	}
+
 	/// <summary>
 	/// Point a file we already have at another target, like an outdated shader at its recompiled copy. Native keeps a
 	/// link's first target while anything else references it, so do it before anything loads the file.
