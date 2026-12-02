@@ -1,33 +1,8 @@
-shaderdir "../game/core/shaders/"
+// Shader sources that don't ship as files, packed into native by ShaderProc (SboxBuild's shader packing step).
+// Every file under shaderdir, by its path relative to it; paths are relative to the engine folder.
 
-output "../src/common/vfx/interop.shaders.h"
+// The legacy include set old .shader code compiles against (Sandbox.ShaderCompiler's LegacyShaders), read from engine2
+// (EngineGlue::GetLegacyShaderSource) where the folder isn't there
+shaderdir "../game/core/shaders/legacy/"
 
-whitelist "ambient_cube.fxc"
-whitelist "baked_lighting_constants.fxc"
-whitelist "bindlessfastpath.fxc"
-whitelist "common/pixel_blend.hlsl"
-whitelist "common/pixel.config.hlsl"
-whitelist "common/pixel.hlsl"
-whitelist "encoded_normals.fxc"
-whitelist "instancing.fxc"
-whitelist "light_probe_volume.fxc"
-whitelist "lighting_model.fxc"
-whitelist "math_general.fxc"
-whitelist "morph.fxc"
-whitelist "msaa_offsets.fxc"
-whitelist "pcss.fxc"
-whitelist "reflection.fxc"
-whitelist "sbox_lighting.fxc"
-whitelist "sfm_lighting_nocombos.fxc"
-whitelist "sky.fxc"
-whitelist "sun_shadowing.fxc"
-whitelist "texture_blending.fxc"
-whitelist "transform_buffer.fxc"
-whitelist "turbo.fxc"
-whitelist "volumetric_fog.fxc"
-whitelist "vs_decompress.fxc"
-whitelist "sheet_sampling.fxc"
-whitelist "octohedral_encoding.fxc"
-whitelist "ffd.fxc"
-
-document "vr_lighting.fxc"
+output "../src/engine2/sbox/interop.shaders.h"

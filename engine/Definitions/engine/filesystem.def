@@ -8,6 +8,8 @@ native accessor g_pFullFileSystem as NativeEngine.FullFileSystem
 	void AddSymLink( string pPath, string pathID, string realPath );
 	void RemoveSymLink( string pPath, string pathID );
 
+	bool FileExists( string pFileName, string pathID );
+
 	void ResetProjectPaths( bool includeCloudAssets );
 	void AddProjectPath( string ident, string fullPath );
 	void AddCloudPath( string ident, string fullPath );

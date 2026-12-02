@@ -1,8 +1,13 @@
-
 native static class ErrorReports as NativeErrorReporter
 {
 	void Init();
 	void SetTag( string key, string value );
+	void SetFingerprint( string part1, string part2, string part3 );
 	void Breadcrumb( bool action, string category, string description );
+	void UpdateGpu( string device, ulong videoMemory, string driver, string rendersystem );
+	void CaptureEvent( string category, string message );
+	void Flush( int timeoutMs );
+	void* GraphicsCrashContext();
+	void* PipelineLayoutCreates();
 	void Shutdown();
 }

@@ -14,6 +14,8 @@ native static class EngineGlue as NativeEngine.EngineGlue
 	void AddPrefixedSearchPath( string path, string groupid, bool head, string prefix );
 	void MarkPathIDByRequestOnly( string groupid, bool requestOnly );
 	bool RemoveSearchPath( string path, string groupid );
+	bool MountWorldVPK( string pWorldName, string pVpkPath );
+	bool UnmountWorldVPK( string pWorldName );
 
 	ulong ApproximateProcessMemoryUsage();
 
@@ -35,4 +37,7 @@ native static class EngineGlue as NativeEngine.EngineGlue
 	string ReadCompiledResourceFileJsonFromFilesystem( string filename );
 
 	void SetEngineLoggingVerbose( bool verbose );
+
+	// The legacy shader include set's file named name (common.fxc, common/pixel.hlsl), embedded instead of shipped; null if none
+	string GetLegacyShaderSource( string name );
 }
