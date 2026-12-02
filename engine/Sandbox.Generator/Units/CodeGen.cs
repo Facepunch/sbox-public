@@ -479,7 +479,12 @@ namespace Sandbox.Generator
 				// Get the current getter body - this allows get wrappers to chain
 				var directGetterBody = GetDirectGetterBody( existingGetter );
 				ExpressionSyntax defaultValueExpression;
-				if ( !master.Processor.CachePropertyDelegates && directGetterBody is ExpressionSyntax directValue and not ThrowExpressionSyntax )
+				if ( directGetterBody is FieldExpressionSyntax backingField )
+				{
+					// The wrapper receives the value, so an automatic getter can read its field directly.
+					defaultValueExpression = PostfixUnaryExpression( SyntaxKind.SuppressNullableWarningExpression, backingField );
+				}
+				else if ( !master.Processor.CachePropertyDelegates && directGetterBody is ExpressionSyntax directValue and not ThrowExpressionSyntax )
 				{
 					// Most expressions can go straight into the initializer. A throw needs to stay in the getter body.
 					defaultValueExpression = directValue;

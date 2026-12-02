@@ -311,8 +311,11 @@ namespace CompilingTests
 			var tree = compiler.SyntaxTrees.First();
 			System.Console.WriteLine( tree.GetText().ToString() );
 
-			Assert.IsTrue( tree.GetText().ToString().Contains( "return (bool)WrapGet.OnWrapGetStatic(new global::Sandbox.WrappedPropertyGet<bool> { Value = (__StaticProperty_WrapGet__CachedGetter" ), "Generated code should wrap static property get accessor" );
-			Assert.IsTrue( tree.GetText().ToString().Contains( "return (bool)OnWrapGet(new global::Sandbox.WrappedPropertyGet<bool> { Value = (__InstanceProperty_WrapGet" ), "Generated code should wrap instance property get accessor" );
+			var source = tree.GetText().ToString();
+			StringAssert.Contains( source, "return (bool)WrapGet.OnWrapGetStatic(new global::Sandbox.WrappedPropertyGet<bool> { Value = field" );
+			StringAssert.Contains( source, "return (bool)OnWrapGet(new global::Sandbox.WrappedPropertyGet<bool> { Value = field" );
+			Assert.IsFalse( source.Contains( "__StaticProperty_WrapGet__CachedGetter" ) );
+			Assert.IsFalse( source.Contains( "__InstanceProperty_WrapGet__CachedGetter" ) );
 			Assert.IsTrue( tree.GetText().ToString().Contains( "return (bool)OnWrapGet(new global::Sandbox.WrappedPropertyGet<bool> { Value = (__ComplexGetter_WrapGet__CachedGetter" ), "Generated code should wrap complex getter with inline lambda" );
 		}
 
