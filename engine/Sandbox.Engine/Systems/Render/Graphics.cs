@@ -68,7 +68,7 @@ public static partial class Graphics
 			// once, unless -wait-for-shaders (draws wait for each, as tests and captures do)
 			Borealis.Backend.SurfaceShaders.CompileInBackgroundByDefault = !Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" );
 			CameraComponent.DrawsWaitForPipelines = Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" );
-			_borealisGpu = BorealisGpuStartup.Create( () => BorealisGpuRenderBackend.Create( validation, m => Log.Info( $"Borealis.Gpu: {m.Severity} {m.Text}" ), presentation: true, frames: true, markers: markers, pipelineCacheFolder: pipelineCache, gpuAssisted: gpuAssisted, syncValidation: syncValidation, gpuAssistedDescriptors: gpuAssistedDescriptors, passMarkers: passMarkers, gpuDiagnostics: gpuDiagnostics, crashDumpFolder: EngineFileSystem.Root.GetFullPath( "/" ) ), b =>
+			_borealisGpu = BorealisGpuStartup.Create( () => BorealisGpuRenderBackend.Create( validation, LogDeviceMessage, presentation: true, frames: true, markers: markers, pipelineCacheFolder: pipelineCache, gpuAssisted: gpuAssisted, syncValidation: syncValidation, gpuAssistedDescriptors: gpuAssistedDescriptors, passMarkers: passMarkers, gpuDiagnostics: gpuDiagnostics, crashDumpFolder: EngineFileSystem.Root.GetFullPath( "/" ) ), b =>
 			{
 				// With -wait-for-shaders a draw also waits for its pipeline instead of being skipped while workers make it, and a draw
 				// redrawn every frame for its shader variant rather than having it made on a worker, so the first frame a test or
@@ -112,6 +112,18 @@ public static partial class Graphics
 
 	// The process's Borealis.Gpu device; null in a process that doesn't draw
 	static BorealisGpuRenderBackend _borealisGpu;
+
+	// A device message at its own severity
+	static void LogDeviceMessage( Borealis.Gpu.DeviceMessage m )
+	{
+		switch ( m.Severity )
+		{
+			case Borealis.Gpu.MessageSeverity.Error: Log.Error( $"Borealis.Gpu: {m.Text}" ); break;
+			case Borealis.Gpu.MessageSeverity.Warning: Log.Warning( $"Borealis.Gpu: {m.Text}" ); break;
+			case Borealis.Gpu.MessageSeverity.Info: Log.Info( $"Borealis.Gpu: {m.Text}" ); break;
+			default: Log.Trace( $"Borealis.Gpu: {m.Text}" ); break;
+		}
+	}
 
 	/// <summary>The compiled content the process's Borealis.Gpu device reads, or null without one.</summary>
 	internal static Borealis.Source2.ContentFiles BorealisGpuContent => _borealisGpu?.Services.Content;

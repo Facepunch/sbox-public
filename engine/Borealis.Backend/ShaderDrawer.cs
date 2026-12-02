@@ -1041,7 +1041,6 @@ public sealed partial class ShaderDrawer : IDisposable
 		}
 
 		makingVariants.Clear();
-		variantSkips.Clear();
 		waitedVariants.Clear();
 		retiredStandIns.RemoveAll( t => t.IsCompleted );
 		retiredStandIns.AddRange( standIns.Values.Where( t => !t.IsCompleted ) );
@@ -1192,7 +1191,6 @@ public sealed partial class ShaderDrawer : IDisposable
 	readonly Dictionary<(ShaderFile, string, string, FeatureKey, ulong), Task<(ShaderVariant Variant, bool Pending, List<string> Asked)>> makingVariants = new();
 
 	// Track the frame, timestamp and skipped draws for the completion diagnostic.
-	readonly Dictionary<(ShaderFile, string, string, FeatureKey, ulong), (long Started, long Frame, int Skipped, long[] Began)> variantSkips = new();
 	readonly HashSet<(ShaderFile, string, string, FeatureKey, ulong)> waitedVariants = new();
 
 	/// <summary>Variants a worker is still making for draws redrawn every frame, for tests.</summary>
@@ -1209,10 +1207,8 @@ public sealed partial class ShaderDrawer : IDisposable
 		{
 			var inputs = attributes.VariantInputs();
 			var library = shaders;
-			var began = new long[2];
 			makingVariants[key] = Task.Run( () =>
 			{
-				began[0] = System.Diagnostics.Stopwatch.GetTimestamp();
 				MakingAsideGate?.Wait();
 				List<string> asked = null;
 				var made = library.Variant( shader, mode, features?.Values ?? [], inputs.GetCombo, name =>
@@ -1220,29 +1216,19 @@ public sealed partial class ShaderDrawer : IDisposable
 					(asked ??= new()).Add( name );
 					return inputs.Get( name ) is float[] { Length: > 0 } f ? (int)f[0] : null;
 				}, false, out var pending );
-				began[1] = System.Diagnostics.Stopwatch.GetTimestamp();
 				return (made, pending, asked);
 			} );
-			variantSkips[key] = (System.Diagnostics.Stopwatch.GetTimestamp(), (long)gpu.FrameNumber, 1, began);
 			pendingVariant = true;
 			return true;
 		}
 
 		if ( !making.IsCompleted )
 		{
-			if ( variantSkips.TryGetValue( key, out var skips ) ) variantSkips[key] = skips with { Skipped = skips.Skipped + 1 };
 			pendingVariant = true;
 			return true;
 		}
 
 		makingVariants.Remove( key );
-		if ( variantSkips.Remove( key, out var skipped ) )
-		{
-			var ms = System.Diagnostics.Stopwatch.GetElapsedTime( skipped.Started ).TotalMilliseconds;
-			var wait = (skipped.Began[0] - skipped.Started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-			var work = (skipped.Began[1] - skipped.Began[0]) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-			gpu.SayDrawsSkipped( $"{shader.Name} {mode}", $"variant (queued {wait:F0} ms, made in {work:F0} ms)", skipped.Skipped, (long)gpu.FrameNumber - skipped.Frame + 1, ms );
-		}
 		if ( !making.IsCompletedSuccessfully || making.Result.Pending )
 		{
 			// A failed worker build is retried on the recording thread so the caller receives the exception.
@@ -1280,9 +1266,6 @@ public sealed partial class ShaderDrawer : IDisposable
 
 	/// <summary>Draws drawn with a stand-in (<see cref="StandIns"/>).</summary>
 	public long StandInDraws { get; private set; }
-
-	// Shaders and modes said to draw with a stand-in, once each, with what they stood in for (true: a variant)
-	readonly HashSet<(ShaderFile, string, bool)> standInsSaid = new();
 
 	/// <summary>
 	/// The stand-in for the variant a draw of <paramref name="shader"/> with these attributes asks for, or null while it's being
@@ -1346,10 +1329,7 @@ public sealed partial class ShaderDrawer : IDisposable
 		var info = GraphicsInfo( standIn, color, depth, samples, layout, topology, null, ids, stencil );
 		if ( !gpu.LinksAtOnce( info ) ) return default;
 		info.Name = $"{info.Name} stand-in";
-		var started = System.Diagnostics.Stopwatch.GetTimestamp();
 		using ( Zones.PipelineCreate.Start() ) made = gpu.CreateGraphicsPipeline( info );
-		var ms = System.Diagnostics.Stopwatch.GetElapsedTime( started ).TotalMilliseconds;
-		if ( ms > SlowStandInLinkMs ) gpu.SayStandInLinked( info.Name, ms );
 		pipelines[key] = made;
 		return made;
 	}
@@ -1366,17 +1346,8 @@ public sealed partial class ShaderDrawer : IDisposable
 		var stencil = depth.HasStencil() ? OverlayStencil : OverlayStencil.None;
 		if ( (color == Format.Unknown ? ToolsPass.None : ToolsViewStage.ReadyPass( shaders, ToolsPass )) != ToolsPass.None ) return null;
 		if ( !StandInPipeline( standIn, color, depth, samples, layout, topology, stencil ).IsValid ) return null;
-		SayStandIn( shader, mode, variant: true );
-		return standIn;
-	}
-
-	// A stand-in's link on the drawing thread longer than this is said (Borealis.Gpu.StandIn)
-	const double SlowStandInLinkMs = 4;
-
-	void SayStandIn( ShaderFile shader, string mode, bool variant )
-	{
 		StandInDraws++;
-		if ( standInsSaid.Add( (shader, mode, variant) ) ) gpu.SayStandIn( $"{shader.Name} {mode}", variant ? "variant" : "pipeline" );
+		return standIn;
 	}
 
 	/// <summary>
@@ -1588,19 +1559,17 @@ public sealed partial class ShaderDrawer : IDisposable
 		var pipeline = objects ? materialObject.Pipeline : Pipeline( variant, color, depth, samples, layout, topology, null, tools, ids, redrawn, stencil );
 		if ( redrawn && !gpu.IsReady( pipeline ) )
 		{
-			// Its stand-in while a builder makes it, when that links at once; else skipped, said by name once it's made
+			// Its stand-in while a builder makes it, when that links at once; else skipped
 			mode ??= shader?.Modes[0].Name;
 			if ( StandIns && shader is not null && tools == ToolsPass.None && StandIn( shader, attributes, mode ) is { Vertex.Bytecode: not null } stand && !ReferenceEquals( stand, variant )
 				&& stand.Expansion.Equals( variant.Expansion ) && StandInPipeline( stand, color, depth, samples, layout, topology, stencil ) is { IsValid: true } standInPipeline )
 			{
-				SayStandIn( shader, mode, variant: false );
+				StandInDraws++;
 				list.SetPipeline( standInPipeline );
 				SetViewport( list, viewport );
 				Bind( list, stand, attributes, viewport );
 				return Finish( stand );
 			}
-
-			gpu.NameSkippedDraws( pipeline );
 		}
 
 		if ( objects )

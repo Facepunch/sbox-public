@@ -201,13 +201,13 @@ internal sealed partial class BorealisGpuRenderBackend : RenderBackend, IDisposa
 			var ms = System.Diagnostics.Stopwatch.GetElapsedTime( started[depth] ).TotalMilliseconds;
 			if ( !ThreadSafe.IsRenderThread )
 			{
-				if ( ms > SlowWorkerCompileMs ) Log.Warning( $"{System.Threading.Thread.CurrentThread.Name} took {ms:F1} ms making a pipeline or shader module while recording: at {new System.Diagnostics.StackTrace( 2, false )}" );
+				if ( ms > SlowWorkerCompileMs ) Log.Warning( $"{System.Threading.Thread.CurrentThread.Name} took {ms:F1} ms making a pipeline or shader module while recording{FirstStack( ref saidSlowWorkerCompile )}" );
 				return;
 			}
 
 			System.Threading.Interlocked.Increment( ref renderThreadCompiles );
 			RenderThreadCompileTiming.AddMillisecondsFromAnyThread( ms );
-			if ( ms > SlowRenderThreadCompileMs ) Log.Warning( $"The render thread waited {ms:F1} ms making a pipeline or shader module, which it should never make: at {new System.Diagnostics.StackTrace( 2, false )}" );
+			if ( ms > SlowRenderThreadCompileMs ) Log.Warning( $"The render thread waited {ms:F1} ms making a pipeline or shader module, which it should never make{FirstStack( ref saidSlowRenderThreadCompile )}" );
 		}
 	}
 
@@ -217,6 +217,10 @@ internal sealed partial class BorealisGpuRenderBackend : RenderBackend, IDisposa
 	internal static long RenderThreadCompiles => System.Threading.Interlocked.Read( ref renderThreadCompiles );
 
 	const double SlowRenderThreadCompileMs = 20;
+	static int saidSlowWorkerCompile, saidSlowRenderThreadCompile;
+
+	// The caller's stack the first time a slow make is logged, nothing after
+	static string FirstStack( ref int said ) => System.Threading.Interlocked.Exchange( ref said, 1 ) == 0 ? $": at {new System.Diagnostics.StackTrace( 3, false )}" : "";
 	const double SlowWorkerCompileMs = 50;
 
 	// The job dispatcher's threads, which record a frame's segments (not the pipeline builders, which compile on purpose)
@@ -1229,9 +1233,6 @@ internal sealed partial class BorealisGpuRenderBackend : RenderBackend, IDisposa
 		var map = System.IO.Path.GetFileNameWithoutExtension( vpk );
 		services.ReadMapLightmapsAhead( $"maps/{map}" );
 		if ( System.IO.File.Exists( sky ) ) services.ReadMapLightmapsAhead( $"maps/{map}_sky" );
-
-		// The process's video memory as the map's world is made (both devices: Source 2 still loads the map's lightmaps)
-		if ( added ) Log.Info( $"Borealis.Gpu memory at {System.IO.Path.GetFileName( vpk )}: {gpu.DescribeMemory()}{(services.DescribeStreaming() is { } streaming ? $"; {streaming}" : "")}" );
 	}
 
 	void AddPackage( string vpk )

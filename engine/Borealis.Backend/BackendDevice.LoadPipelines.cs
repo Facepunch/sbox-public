@@ -75,8 +75,6 @@ public sealed partial class BackendDevice
 	Task loadPipelines;
 	volatile bool stopLoadPipelines;
 
-	readonly List<string> loadPipelineResults = new();
-
 	/// <summary>
 	/// Queue common pipelines at load start. The loading screen polls <see cref="CompilingShaders"/> while workers prepare
 	/// variants and pipelines.
@@ -88,11 +86,9 @@ public sealed partial class BackendDevice
 		var library = Shaders;
 		var gpu = Gpu;
 		var objects = MaterialCache;
-		var info = Passes.Info;
 		var gpuDriven = GpuDriven;
 		loadPipelines = Task.Run( () =>
 		{
-			loadPipelineResults.Clear();
 			if ( cull is not null ) Queue( gpu, library, cull, [], null, objectsWithConstants: objects );
 			if ( library.Load( CubeFilterShader ) is { } filter )
 			{
@@ -106,11 +102,8 @@ public sealed partial class BackendDevice
 
 			foreach ( var (path, combos, color, layout) in objectDraws )
 			{
-				if ( !stopLoadPipelines && library.Load( path ) is { } shader ) QueueParts( gpu, library, shader, combos, color, layout, objects, loadPipelineResults );
+				if ( !stopLoadPipelines && library.Load( path ) is { } shader ) QueueParts( gpu, library, shader, combos, color, layout, objects );
 			}
-
-			info?.Invoke( $"Borealis.Gpu: a load queued {loadPipelineResults.Count} pipelines ahead: {string.Join( "; ", loadPipelineResults )}" );
-			loadPipelineResults.Clear();
 		} );
 	}
 
@@ -147,18 +140,15 @@ public sealed partial class BackendDevice
 		var library = Shaders;
 		var gpu = Gpu;
 		var objects = MaterialCache;
-		var info = Passes.Info;
 		var passes = Passes;
 		startupPipelines = Task.Run( () =>
 		{
 			foreach ( var (path, combos, color, layout) in startupDraws )
 			{
-				if ( !stopLoadPipelines && library.Load( path ) is { } shader ) QueueParts( gpu, library, shader, combos, color, layout, objects, null );
+				if ( !stopLoadPipelines && library.Load( path ) is { } shader ) QueueParts( gpu, library, shader, combos, color, layout, objects );
 			}
 
 			if ( !ShaderDrawer.StandIns ) return;
-			var started = System.Diagnostics.Stopwatch.GetTimestamp();
-			var made = new List<string>();
 			foreach ( var path in standInShaders )
 			{
 				if ( stopLoadPipelines || library.Load( path ) is not { } shader ) continue;
@@ -181,7 +171,6 @@ public sealed partial class BackendDevice
 						ShaderVariant own;
 						using ( PassModules.WaitHere() ) own = library.Variant( shader, mode.Name, [], static _ => null, static _ => null, false, out _ );
 						if ( standIns == 0 ) ShaderDrawer.QueueStandInParts( gpu, own );
-						made.Add( $"{System.IO.Path.GetFileNameWithoutExtension( shader.Name )} {mode.Name} ({(standIns == 0 ? "own" : $"{standIns}")})" );
 					}
 
 					library.MadeAhead( shader );
@@ -189,11 +178,8 @@ public sealed partial class BackendDevice
 				catch ( Exception e ) when ( e is not OutOfMemoryException )
 				{
 					// Its draws make theirs where they're drawn, which reports what's wrong
-					made.Add( $"{System.IO.Path.GetFileNameWithoutExtension( shader.Name )}: {e.GetType().Name} {e.Message}" );
 				}
 			}
-
-			info?.Invoke( $"Borealis.Gpu: made {made.Count} stand-ins ahead in {System.Diagnostics.Stopwatch.GetElapsedTime( started ).TotalMilliseconds:F0} ms: {string.Join( "; ", made )}" );
 		} );
 	}
 
@@ -227,14 +213,12 @@ public sealed partial class BackendDevice
 				// A compiling module may return a temporary program variant.
 				if ( !pending && variant?.Compute?.Bytecode is null )
 				{
-					loadPipelineResults.Add( $"{System.IO.Path.GetFileNameWithoutExtension( shader.Name )}: no compute variant" );
 					return;
 				}
 				if ( !pending )
 				{
 					if ( objectsWithConstants is not null && System.Linq.Enumerable.Any( variant.Resources, r => r.Kind == ShaderResourceKind.MaterialConstants ) ) objects = objectsWithConstants;
-					var queued = gpu.QueueComputePipeline( ShaderDrawer.ComputeInfo( variant, objects?.LayoutOf( variant, immediate: true ).Sets ) );
-					loadPipelineResults.Add( $"{System.IO.Path.GetFileNameWithoutExtension( shader.Name )} {string.Join( ' ', combos.Select( c => $"{c.Name}={c.Value}" ) )}{(objects is null ? "" : " (object)")}{(queued ? "" : " (not queued)")}" );
+					gpu.QueueComputePipeline( ShaderDrawer.ComputeInfo( variant, objects?.LayoutOf( variant, immediate: true ).Sets ) );
 					return;
 				}
 
@@ -243,12 +227,12 @@ public sealed partial class BackendDevice
 		}
 		catch ( Exception e ) when ( e is not OutOfMemoryException )
 		{
-			loadPipelineResults.Add( $"{System.IO.Path.GetFileNameWithoutExtension( shader.Name )}: {e.GetType().Name} {e.Message}" );
+			// The dispatch reports what's wrong
 		}
 	}
 
 	// Match the draw's material-object layout so its pipeline can reuse the warmed parts.
-	void QueueParts( Device gpu, ShaderLibrary library, ShaderFile shader, (string Name, int Value)[] combos, Format color, VertexStreamLayout layout, MaterialObjectCache objects, List<string> results )
+	void QueueParts( Device gpu, ShaderLibrary library, ShaderFile shader, (string Name, int Value)[] combos, Format color, VertexStreamLayout layout, MaterialObjectCache objects )
 	{
 		try
 		{
@@ -257,14 +241,12 @@ public sealed partial class BackendDevice
 				var variant = library.Variant( shader, shader.Modes[0].Name, [], name => Combo( combos, name ), static _ => null, false, out var pending );
 				if ( !pending && variant?.Vertex?.Bytecode is null )
 				{
-					results?.Add( $"{System.IO.Path.GetFileNameWithoutExtension( shader.Name )}: no graphics variant" );
 					return;
 				}
 				if ( !pending )
 				{
 					var info = ShaderDrawer.GraphicsInfo( variant, color, Format.Unknown, 1, layout, PrimitiveTopology.TriangleList, objects.LayoutOf( variant, immediate: true ).Sets, false, OverlayStencil.None );
 					gpu.WarmGraphicsPipeline( info );
-					results?.Add( $"{System.IO.Path.GetFileNameWithoutExtension( shader.Name )} {string.Join( ' ', combos.Select( c => $"{c.Name}={c.Value}" ) )} (ahead)" );
 					return;
 				}
 
@@ -273,7 +255,7 @@ public sealed partial class BackendDevice
 		}
 		catch ( Exception e ) when ( e is not OutOfMemoryException )
 		{
-			results?.Add( $"{System.IO.Path.GetFileNameWithoutExtension( shader.Name )}: {e.GetType().Name} {e.Message}" );
+			// The draw reports what's wrong
 		}
 	}
 

@@ -378,13 +378,11 @@ public sealed partial class BackendDevice
 
 		// Its buffers and textures written with the frame's next submission, not each waited for
 		// What it uploads is the models' share's (every write here is deferred, so counted as they are)
-		var started = Stopwatch.GetTimestamp();
 		var deferred = Gpu.DeferredUploadBytes;
 		using ( Zones.ModelMake.Start() )
 		using ( Gpu.DeferUploads() )
 			made = BackendModel.Create( this, file, meshGroups );
 		Uploads.Charge( UploadUse.Models, Gpu.DeferredUploadBytes - deferred );
-		SlowModelMake( path, started );
 		streamedModels[(path, meshGroups)] = made;
 
 		// Grow the scratch set during loading to avoid resizing it in the first sweep after loading.
@@ -767,7 +765,6 @@ public sealed partial class BackendDevice
 		}
 
 		if ( !read.IsCompletedSuccessfully || read.Result is not { } file ) return null;
-		var started = Stopwatch.GetTimestamp();
 		var deferred = Gpu.DeferredUploadBytes;
 		try
 		{
@@ -778,18 +775,7 @@ public sealed partial class BackendDevice
 		finally
 		{
 			Uploads.Charge( UploadUse.Models, Gpu.DeferredUploadBytes - deferred );
-			SlowModelMake( file.Name, started );
 		}
-	}
-
-	/// <summary>A model taking longer than this to make (on the thread that asked) is logged.</summary>
-	internal const double SlowModelMakeMs = 50;
-
-	/// <summary>Report a model creation that exceeded <see cref="SlowModelMakeMs"/> with its call stack.</summary>
-	void SlowModelMake( string name, long started )
-	{
-		var ms = Stopwatch.GetElapsedTime( started ).TotalMilliseconds;
-		if ( ms > SlowModelMakeMs ) Warn?.Invoke( $"Borealis.Gpu: making model {name} took {ms:F1} ms on {System.Threading.Thread.CurrentThread.Name ?? "a thread"}: at {new StackTrace( 2, false )}" );
 	}
 
 	/// <summary>

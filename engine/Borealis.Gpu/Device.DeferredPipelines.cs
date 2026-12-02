@@ -79,68 +79,7 @@ public sealed unsafe partial class Device
 		var frame = (long)FrameNumber;
 		if ( Pipelines.IsAlive( pipeline.Index, pipeline.Generation ) ) Volatile.Write( ref Pipelines.Get( pipeline.Index, pipeline.Generation ).LastSkipped, frame + 1 );
 		if ( Interlocked.Exchange( ref lastSkipFrame, frame ) != frame ) Interlocked.Increment( ref framesWithSkips );
-		if ( Volatile.Read( ref namedSkips ) == 0 ) return;
-		lock ( skippedByPipeline )
-		{
-			if ( skippedByPipeline.TryGetValue( pipeline, out var skipped ) )
-				skippedByPipeline[pipeline] = (skipped.Draws + 1, skipped.Draws == 0 ? frame : skipped.FirstFrame);
-		}
 	}
-
-	// Pipelines whose skipped draws are said by name once made (NameSkippedDraws): draws skipped and the frame of the first
-	readonly Dictionary<PipelineHandle, (int Draws, long FirstFrame)> skippedByPipeline = new();
-	int namedSkips;
-
-	/// <summary>
-	/// Report skipped draws and frames under <c>Borealis.Gpu.DrawsSkipped</c> when this pipeline becomes ready. Has no
-	/// effect on ready pipelines.
-	/// </summary>
-	public void NameSkippedDraws( PipelineHandle pipeline )
-	{
-		if ( IsReady( pipeline ) ) return;
-		lock ( skippedByPipeline )
-		{
-			if ( !skippedByPipeline.TryAdd( pipeline, (0, 0) ) ) return;
-			if ( IsReady( pipeline ) ) skippedByPipeline.Remove( pipeline );
-			namedSkips = skippedByPipeline.Count;
-		}
-	}
-
-	void SaySkipped( PipelineHandle handle, string name, double ms, double made )
-	{
-		(int Draws, long FirstFrame) skipped;
-		lock ( skippedByPipeline )
-		{
-			if ( !skippedByPipeline.Remove( handle, out skipped ) ) return;
-			namedSkips = skippedByPipeline.Count;
-		}
-
-		if ( skipped.Draws == 0 ) return;
-		message?.Invoke( new DeviceMessage( MessageSeverity.Info, "Borealis.Gpu.DrawsSkipped",
-			$"{name}: {skipped.Draws} draws skipped over {(long)FrameNumber - skipped.FirstFrame + 1} frames while a worker made its pipeline (queued {ms - made:F0} ms, made in {made:F0} ms) ({ms:F0} ms)" ) );
-	}
-
-	/// <summary>
-	/// Say that <paramref name="draws"/> draws of <paramref name="name"/> were skipped over <paramref name="frames"/> frames while
-	/// something other than its pipeline was made (<paramref name="what"/>: its shader variant), as <see cref="NameSkippedDraws"/>
-	/// says for a pipeline (<c>Borealis.Gpu.DrawsSkipped</c>).
-	/// </summary>
-	public void SayDrawsSkipped( string name, string what, int draws, long frames, double ms )
-	{
-		if ( draws == 0 ) return;
-		message?.Invoke( new DeviceMessage( MessageSeverity.Info, "Borealis.Gpu.DrawsSkipped", $"{name}: {draws} draws skipped over {frames} frames while a worker made its {what} ({ms:F0} ms)" ) );
-	}
-
-	/// <summary>
-	/// Say, once per shader and reason, that <paramref name="name"/>'s draws are drawn with its stand-in while its
-	/// <paramref name="what"/> (its variant, or its pipeline) is made, rather than skipped (<c>Borealis.Gpu.StandIn</c>).
-	/// </summary>
-	public void SayStandIn( string name, string what ) =>
-		message?.Invoke( new DeviceMessage( MessageSeverity.Info, "Borealis.Gpu.StandIn", $"{name}: drawn with its stand-in while its {what} is made, from frame {FrameNumber}" ) );
-
-	/// <summary>Say that a stand-in's pipeline (<see cref="LinksAtOnce"/>) took <paramref name="ms"/> to link where it was drawn (<c>Borealis.Gpu.StandIn</c>).</summary>
-	public void SayStandInLinked( string name, double ms ) =>
-		message?.Invoke( new DeviceMessage( MessageSeverity.Info, "Borealis.Gpu.StandIn", $"{name}: linked in {ms:F1} ms where it was drawn" ) );
 
 	/// <summary>Whether the parts a pipeline links are all made, so linking it is quick.</summary>
 	bool PartsReady( in GraphicsPipelineInfo info, ulong layout )
@@ -950,14 +889,7 @@ public sealed unsafe partial class Device
 	bool MakeDeferred( PipelineHandle handle, in GraphicsPipelineInfo info, ulong layout, ulong frame, long requested, bool counted = true )
 	{
 		if ( !Pipelines.IsAlive( handle.Index, handle.Generation ) )
-		{
-			lock ( skippedByPipeline )
-			{
-				if ( skippedByPipeline.Remove( handle ) ) namedSkips = skippedByPipeline.Count;
-			}
-
 			return false;
-		}
 
 		// Its owner destroyed a shader before the pipeline: it can never be made (said once, by name, in PipelineFailed)
 		foreach ( var shader in (ReadOnlySpan<ShaderHandle>)[info.VertexShader, info.FragmentShader, info.MeshShader, info.TaskShader] )
@@ -991,13 +923,10 @@ public sealed unsafe partial class Device
 		{
 			Interlocked.Add( ref aheadTicks, System.Diagnostics.Stopwatch.GetTimestamp() - started );
 			if ( alive && parts is not null && !optimised ) QueueOptimise( handle, parts, layout );
-			var aheadMs = (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-			SaySkipped( handle, info.Name, aheadMs, aheadMs );
 			return false;
 		}
 
 		var took = System.Diagnostics.Stopwatch.GetTimestamp() - requested;
-		SaySkipped( handle, info.Name, took * 1000.0 / System.Diagnostics.Stopwatch.Frequency, (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency );
 		Interlocked.Add( ref deferredTicks, took );
 		Interlocked.Add( ref deferredFrames, (long)(FrameNumber - frame) );
 		long max;

@@ -164,7 +164,7 @@ internal static class Bootstrap
 			// module, before any material loads; and the engine's shaders that moved into a folder by role, under their old names
 			foreach ( var (name, standsFor) in Borealis.Source2.Shaders.ShaderAliases.Names ) NativeEngine.MaterialSystem2.SetShaderAlias( name, standsFor );
 			foreach ( var (name, now) in Borealis.Source2.Shaders.ShaderAliases.Moved ) NativeEngine.MaterialSystem2.SetShaderAlias( name, now );
-			Borealis.Source2.Shaders.ShaderAliases.Warn = message => Log.Warning( message );
+			Borealis.Source2.Shaders.ShaderAliases.Warn = message => Log.Info( message );
 
 			initializeWindow?.Invoke();
 			InitServices();
