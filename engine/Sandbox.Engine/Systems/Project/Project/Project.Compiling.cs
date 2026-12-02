@@ -522,12 +522,12 @@ public partial class Project
 	}
 
 	/// <summary>
-	/// Loads the project's shipped code in the game client.
+	/// Loads the project's shipped code in the retail game client.
 	/// </summary>
 	private bool LoadPrecompiled()
 	{
-		// The retail client validates bundled game caches against the local source.
-		if ( Application.IsEditor || Application.IsUnitTest || Application.IsHeadless || UseBundledGameCache )
+		// Only load precompiled .bin assemblies in Retail; Developer builds compile with live hotload.
+		if ( !Application.IsRetail || Application.IsEditor || Application.IsUnitTest || Application.IsHeadless || UseBundledGameCache )
 			return false;
 
 		var assemblyPath = Path.Combine( GetRootPath(), ".bin" );
