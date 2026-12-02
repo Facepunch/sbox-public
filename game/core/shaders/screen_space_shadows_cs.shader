@@ -76,6 +76,7 @@ CS
 		p.UseEarlyOut = true;
 		p.FarDepthValue = 0; // reverse-Z
 		p.NearDepthValue = 1;
+		p.BilinearSamplingOffsetMode = true;
 
 		p.DepthTexture = g_tSssDepth;
 		p.OutputTexture = g_outShadow;
