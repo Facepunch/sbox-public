@@ -121,27 +121,46 @@ internal static class CloneHelpers
 /// <summary>
 /// Shared state of one GameObject.Clone call.
 /// </summary>
-internal sealed class CloneContext
+internal sealed class CloneContext : IDisposable
 {
+	// Large clones should release their maps when the operation finishes.
+	private const int MaxRetainedMapCapacity = 2048;
+
 	/// <summary>
 	/// A mapping of original objects to their clones, used for all reference types.
 	/// </summary>
-	public readonly Dictionary<object, object> OriginalToClone;
+	public readonly Dictionary<object, object> OriginalToClone = new();
 
 	private Dictionary<Guid, Guid> _originalIdToCloneId;
+	private bool _originalIdsMapped;
 	private Action<Component> _postCloneComponent;
 	private Action<GameObject> _postCloneChild;
 
 	public Action<Component> PostCloneComponent => _postCloneComponent ??= CloneComponentProperties;
 	public Action<GameObject> PostCloneChild => _postCloneChild ??= CloneChildProperties;
 
-	public GameObject Root { get; }
+	public GameObject Root { get; private set; }
 	public bool IsCloningPrefab => Root is PrefabScene;
 
-	public CloneContext( Dictionary<object, object> originalToClone, GameObject root = null )
+	public static CloneContext Rent( GameObject original )
 	{
-		OriginalToClone = originalToClone;
-		Root = root;
+		var context = ObjectPool<CloneContext>.Get();
+		context.OriginalToClone.EnsureCapacity( original.Children.Count * 4 + original.Components.Count );
+		context.Root = original;
+		return context;
+	}
+
+	public void Dispose()
+	{
+		if ( OriginalToClone.EnsureCapacity( 0 ) > MaxRetainedMapCapacity ||
+			_originalIdToCloneId?.EnsureCapacity( 0 ) > MaxRetainedMapCapacity )
+			return;
+
+		OriginalToClone.Clear();
+		_originalIdToCloneId?.Clear();
+		_originalIdsMapped = false;
+		Root = null;
+		ObjectPool<CloneContext>.Return( this );
 	}
 
 	private void CloneComponentProperties( Component component ) => component.PostClone( this );
@@ -162,10 +181,11 @@ internal sealed class CloneContext
 	{
 		get
 		{
-			if ( _originalIdToCloneId is not null )
+			if ( _originalIdsMapped )
 				return _originalIdToCloneId;
 
-			var map = new Dictionary<Guid, Guid>( OriginalToClone.Count );
+			var map = _originalIdToCloneId ??= new();
+			map.EnsureCapacity( OriginalToClone.Count );
 			foreach ( var (original, cloned) in OriginalToClone )
 			{
 				if ( original is GameObject go )
@@ -174,7 +194,7 @@ internal sealed class CloneContext
 					map[comp.Id] = ((Component)cloned).Id;
 			}
 
-			_originalIdToCloneId = map;
+			_originalIdsMapped = true;
 			return map;
 		}
 	}

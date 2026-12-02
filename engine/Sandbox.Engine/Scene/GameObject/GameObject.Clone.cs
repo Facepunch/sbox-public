@@ -31,10 +31,10 @@ public partial class GameObject
 			WriteCacheReferences: true
 		) );
 
+		using var context = CloneContext.Rent( this );
 		using var batchGroup = CallbackBatch.Isolated();
 
 		// Create the entire hierarchy before copying properties, so references can resolve to clones.
-		var context = new CloneContext( new( Children.Count * 4 + Components.Count ), this );
 		var clone = new GameObject( false );
 
 		// TODO, this is here for legacy support yeet at some point
