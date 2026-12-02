@@ -5,6 +5,7 @@ public partial class Physgun : ScreenWeapon
 	[Property] public LineRenderer BeamRenderer { get; set; }
 	[Property] public GameObject EndPointEffectPrefab { get; set; }
 	[Property] public GameObject GrabEffectPrefab { get; set; }
+	[Property] public GameObject PuntEffectPrefab { get; set; }
 
 	// ShootInput and SecondaryInput come from BaseSandboxWeapon's seat control.
 	/// <summary>
@@ -58,8 +59,8 @@ public partial class Physgun : ScreenWeapon
 	/// <summary>
 	/// The physgun's colours when the holder hasn't picked any, what an empty <see cref="GamePreferences.PhysgunColor"/> stands for
 	/// </summary>
-	public static readonly Color DefaultBeamColor = new( 0.48f, 0.88f, 1f );
-	public static readonly Color DefaultPullColor = new( 1f, 0.8f, 0f );
+	public static Color DefaultBeamColor => new( 0.48f, 0.88f, 1f );
+	public static Color DefaultPullColor => new( 1f, 0.549f, 0f );
 
 	/// <summary>
 	/// The holder's colour for the beam, its effects, the glow and the outline - the only place they get their colour from
@@ -307,6 +308,36 @@ public partial class Physgun : ScreenWeapon
 			_grabEffect.Destroy();
 			_grabEffect = null;
 		}
+	}
+
+	/// <summary>
+	/// Where the beam leaves the physgun.
+	/// </summary>
+	internal Vector3 BeamOrigin => (HasOwner ? GetMuzzleTransform() : CurrentAimTransform).Position;
+
+	/// <summary>
+	/// How far a gravity punt kicks the holder's view up, in degrees.
+	/// </summary>
+	static float PuntViewPunch => 4.0f;
+
+	/// <summary>
+	/// A gravity punt flashes bolts from the muzzle that follow what it launched and kicks the holder's view.
+	/// </summary>
+	void PlayPuntEffect( GameObject target, Vector3 localOffset )
+	{
+		if ( HasOwner && Owner.IsLocalPlayer && !Owner.Controller.ThirdPerson )
+		{
+			ViewModel?.RunEvent<ViewModel>( x => x.OnAttack() );
+			Scene.Camera?.AddPunch( new Angles( -PuntViewPunch, Random.Shared.Float( -2f, 2f ), 0 ), PunchFrequency, PunchDuration );
+		}
+
+		if ( Application.IsDedicatedServer || !GamePreferences.PhysgunBeams || !PuntEffectPrefab.IsValid() || !target.IsValid() ) return;
+
+		var effect = PuntEffectPrefab.Clone( new Transform( BeamOrigin ) );
+		if ( !effect.IsValid() ) return;
+
+		PhysgunEffectColor.Apply( effect, PullColor );
+		effect.GetComponent<PhysgunPuntEffect>()?.Begin( this, target, localOffset );
 	}
 
 	private const int GraphSamples = 128;

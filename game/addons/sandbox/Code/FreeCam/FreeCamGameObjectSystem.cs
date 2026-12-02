@@ -15,6 +15,18 @@ internal sealed class FreeCamGameObjectSystem : GameObjectSystem<FreeCamGameObje
 	float smoothFov = 80;
 
 	GameObject _ui;
+	bool _changedTimeScale;
+
+	/// <summary>
+	/// Slows or pauses the game for the free camera. Only when playing alone, never with other players around.
+	/// </summary>
+	public void SetTimeScale( float timeScale )
+	{
+		if ( !Networking.IsHost || Connection.All.Count > 1 ) return;
+
+		Scene.TimeScale = timeScale;
+		_changedTimeScale = true;
+	}
 
 	public FreeCamGameObjectSystem( Scene scene ) : base( scene )
 	{
@@ -59,7 +71,10 @@ internal sealed class FreeCamGameObjectSystem : GameObjectSystem<FreeCamGameObje
 			_ui.Enabled = false;
 		}
 
-		Scene.TimeScale = 1;
+		// only put back what we changed
+		if ( _changedTimeScale && Networking.IsHost ) Scene.TimeScale = 1;
+		_changedTimeScale = false;
+
 		Scene.Camera.RenderExcludeTags.Remove( "firstperson" );
 		Scene.Camera.RenderExcludeTags.Remove( "ui" );
 	}

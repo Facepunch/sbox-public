@@ -57,10 +57,7 @@
         {
             field = value;
 
-            if (!Networking.IsHost)
-                return;
-
-            Scene.TimeScale = value;
+            Scene.Get<FreeCamGameObjectSystem>()?.SetTimeScale( value );
         }
     }
 

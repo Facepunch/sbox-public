@@ -1,0 +1,373 @@
+{
+  "RootObject": {
+    "__guid": "fda954fb-5f52-4fe3-b242-a130f1a7be1d",
+    "__version": 2,
+    "Flags": 0,
+    "Name": "punt",
+    "Position": "0,0,0",
+    "Rotation": "0,0,0,1",
+    "Scale": "1,1,1",
+    "Tags": "",
+    "Enabled": true,
+    "NetworkMode": 2,
+    "NetworkFlags": 0,
+    "NetworkOrphaned": 0,
+    "NetworkTransmit": true,
+    "OwnerTransfer": 1,
+    "Components": [
+      {
+        "__type": "PhysgunPuntEffect",
+        "__guid": "3c82a847-30c1-4695-b8db-aa2da34d133e",
+        "__enabled": true,
+        "Flags": 0,
+        "Jitter": 0.06,
+        "Lifetime": 0.2,
+        "MaxLength": 320,
+        "PointCount": 8
+      },
+      {
+        "__type": "TemporaryEffect",
+        "__guid": "e18098a3-5a57-4938-a774-79e867d968fd",
+        "__enabled": true,
+        "Flags": 0,
+        "BecomeOrphan": false,
+        "DestroyAfterSeconds": 1,
+        "OnComponentDestroy": null,
+        "OnComponentDisabled": null,
+        "OnComponentEnabled": null,
+        "OnComponentFixedUpdate": null,
+        "OnComponentStart": null,
+        "OnComponentUpdate": null,
+        "WaitForChildEffects": true
+      }
+    ],
+    "Children": [
+      {
+        "__guid": "2c32e2e8-defd-491f-9023-94b8a2169520",
+        "__version": 2,
+        "Flags": 0,
+        "Name": "Bolt",
+        "Position": "0,0,0",
+        "Rotation": "0,0,0,1",
+        "Scale": "1,1,1",
+        "Tags": "",
+        "Enabled": true,
+        "NetworkMode": 2,
+        "NetworkFlags": 0,
+        "NetworkOrphaned": 0,
+        "NetworkTransmit": true,
+        "OwnerTransfer": 1,
+        "Components": [
+          {
+            "__type": "Sandbox.LineRenderer",
+            "__guid": "e88036ae-da73-416f-a941-8b188d6804e8",
+            "__enabled": true,
+            "Flags": 0,
+            "Additive": false,
+            "AutoCalculateNormals": true,
+            "CastShadows": false,
+            "Color": {
+              "blend": "Linear",
+              "color": [
+                {
+                  "t": 0,
+                  "c": "1.93488,3.51814,4,1"
+                },
+                {
+                  "t": 1,
+                  "c": "1.93,3.52,4,1"
+                }
+              ],
+              "alpha": []
+            },
+            "CylinderSegments": 12,
+            "DepthFeather": 0,
+            "EndCap": "None",
+            "Face": "Camera",
+            "FogStrength": 1,
+            "Lighting": false,
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "Opaque": true,
+            "Points": [],
+            "RenderOptions": {
+              "GameLayer": true,
+              "OverlayLayer": false,
+              "BloomLayer": false,
+              "AfterUILayer": false
+            },
+            "SplineBias": 0,
+            "SplineContinuity": 0,
+            "SplineInterpolation": 1,
+            "SplineTension": 0,
+            "StartCap": "None",
+            "Texturing": {
+              "Texture": {
+                "$compiler": "texture",
+                "$source": "random",
+                "data": {
+                  "Seed": 0,
+                  "Size": "8,8",
+                  "Gradient": {
+                    "blend": "Linear",
+                    "color": [
+                      {
+                        "t": 0,
+                        "c": "0,0,0,1"
+                      },
+                      {
+                        "t": 1,
+                        "c": "1,1,1,1"
+                      }
+                    ],
+                    "alpha": null
+                  },
+                  "ConvertHeightToNormals": false,
+                  "NormalScale": 1,
+                  "CacheToDisk": true
+                },
+                "compiled": "textures/generated/random/de57f30dc50aa163.vtex"
+              },
+              "Material": {
+                "Id": "8c9d3bed-bd77-4d4e-921d-093f0664857a",
+                "Path": "weapons/physgun/physgun_beam.vmat"
+              },
+              "WorldSpace": true,
+              "UnitsPerTexture": 2048,
+              "Scale": 1,
+              "Offset": 0,
+              "Scroll": -1,
+              "FilterMode": "Anisotropic",
+              "TextureAddressMode": "Wrap",
+              "Clamp": false
+            },
+            "UseVectorPoints": true,
+            "VectorPoints": [],
+            "Width": {
+              "rangey": "0,6",
+              "frames": [
+                {
+                  "x": 0,
+                  "y": 1,
+                  "in": 0,
+                  "out": 0,
+                  "mode": "Mirrored"
+                },
+                {
+                  "x": 1,
+                  "y": 1,
+                  "in": 0,
+                  "out": 0,
+                  "mode": "Mirrored"
+                }
+              ]
+            },
+            "Wireframe": false
+          }
+        ],
+        "Children": []
+      },
+      {
+        "__guid": "04f5b17e-9292-4cdc-be8b-8481622d8103",
+        "__version": 2,
+        "Flags": 0,
+        "Name": "Bolt (1)",
+        "Position": "0,0,0",
+        "Rotation": "0,0,0,1",
+        "Scale": "1,1,1",
+        "Tags": "",
+        "Enabled": true,
+        "NetworkMode": 2,
+        "NetworkFlags": 0,
+        "NetworkOrphaned": 0,
+        "NetworkTransmit": true,
+        "OwnerTransfer": 1,
+        "Components": [
+          {
+            "__type": "Sandbox.LineRenderer",
+            "__guid": "a079af83-b119-4c07-b61c-274d4b11736b",
+            "__enabled": true,
+            "Flags": 0,
+            "Additive": false,
+            "AutoCalculateNormals": true,
+            "CastShadows": false,
+            "Color": {
+              "blend": "Linear",
+              "color": [
+                {
+                  "t": 0,
+                  "c": "1.93488,3.51814,4,1"
+                },
+                {
+                  "t": 1,
+                  "c": "1.93,3.52,4,1"
+                }
+              ],
+              "alpha": []
+            },
+            "CylinderSegments": 12,
+            "DepthFeather": 0,
+            "EndCap": "None",
+            "Face": "Camera",
+            "FogStrength": 1,
+            "Lighting": false,
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "Opaque": true,
+            "Points": [],
+            "RenderOptions": {
+              "GameLayer": true,
+              "OverlayLayer": false,
+              "BloomLayer": false,
+              "AfterUILayer": false
+            },
+            "SplineBias": 0,
+            "SplineContinuity": 0,
+            "SplineInterpolation": 1,
+            "SplineTension": 0,
+            "StartCap": "None",
+            "Texturing": {
+              "Texture": {
+                "$compiler": "texture",
+                "$source": "random",
+                "data": {
+                  "Seed": 0,
+                  "Size": "8,8",
+                  "Gradient": {
+                    "blend": "Linear",
+                    "color": [
+                      {
+                        "t": 0,
+                        "c": "0,0,0,1"
+                      },
+                      {
+                        "t": 1,
+                        "c": "1,1,1,1"
+                      }
+                    ],
+                    "alpha": null
+                  },
+                  "ConvertHeightToNormals": false,
+                  "NormalScale": 1,
+                  "CacheToDisk": true
+                },
+                "compiled": "textures/generated/random/de57f30dc50aa163.vtex"
+              },
+              "Material": {
+                "Id": "8c9d3bed-bd77-4d4e-921d-093f0664857a",
+                "Path": "weapons/physgun/physgun_beam.vmat"
+              },
+              "WorldSpace": true,
+              "UnitsPerTexture": 2048,
+              "Scale": 1,
+              "Offset": 0,
+              "Scroll": -1,
+              "FilterMode": "Anisotropic",
+              "TextureAddressMode": "Wrap",
+              "Clamp": false
+            },
+            "UseVectorPoints": true,
+            "VectorPoints": [],
+            "Width": {
+              "rangey": "0,6",
+              "frames": [
+                {
+                  "x": 0,
+                  "y": 1,
+                  "in": 0,
+                  "out": 0,
+                  "mode": "Mirrored"
+                },
+                {
+                  "x": 1,
+                  "y": 1,
+                  "in": 0,
+                  "out": 0,
+                  "mode": "Mirrored"
+                }
+              ]
+            },
+            "Wireframe": false
+          }
+        ],
+        "Children": []
+      },
+      {
+        "__guid": "5b402aea-f9c6-4fd1-be44-b8e9f1fa1164",
+        "__version": 2,
+        "Flags": 0,
+        "Name": "Point Light",
+        "Position": "0,0,0",
+        "Rotation": "0,0,0,1",
+        "Scale": "1,1,1",
+        "Tags": "light_point,light",
+        "Enabled": true,
+        "NetworkMode": 2,
+        "NetworkFlags": 0,
+        "NetworkOrphaned": 0,
+        "NetworkTransmit": true,
+        "OwnerTransfer": 1,
+        "Components": [
+          {
+            "__type": "Sandbox.PointLight",
+            "__guid": "bc2a714f-fb3b-492c-afd6-a7a51507cd2f",
+            "__enabled": true,
+            "Flags": 0,
+            "Attenuation": 5.7279234,
+            "Contribution": "Diffuse, Specular, Transmissive",
+            "FogMode": "Enabled",
+            "FogStrength": 1,
+            "LightColor": "1.93488,3.51814,4,1",
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "Radius": 256,
+            "ShadowBias": 0,
+            "ShadowHardness": 0,
+            "Shadows": false
+          }
+        ],
+        "Children": []
+      }
+    ],
+    "__properties": {
+      "NetworkInterpolation": true,
+      "TimeScale": 1,
+      "WantsSystemScene": true,
+      "Metadata": {},
+      "NavMesh": {
+        "Enabled": false,
+        "IncludeStaticBodies": true,
+        "IncludeKeyframedBodies": true,
+        "EditorAutoUpdate": false,
+        "AgentHeight": 64,
+        "AgentRadius": 16,
+        "AgentStepSize": 18,
+        "AgentMaxSlope": 40,
+        "ExcludedBodies": "",
+        "IncludedBodies": "",
+        "DeferGeneration": false,
+        "CustomBounds": false
+      }
+    },
+    "__variables": []
+  },
+  "ResourceVersion": 2,
+  "ShowInMenu": false,
+  "MenuPath": null,
+  "MenuIcon": null,
+  "DontBreakAsTemplate": false,
+  "__references": [],
+  "__version": 2
+}

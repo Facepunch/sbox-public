@@ -57,7 +57,7 @@ public sealed partial class WorkshopPublisher
 		error = null;
 		displayedContent = null;
 		files.DeleteChildren( true );
-		var loadingLabel = files.Add.Label( "Preparing file list…", "file-loading" );
+		var loadingLabel = files.Add.Label( "Preparing file listâ€¦", "file-loading" );
 		UpdateControls();
 
 		try

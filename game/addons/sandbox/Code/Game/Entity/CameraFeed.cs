@@ -35,7 +35,7 @@ public sealed class CameraFeed : Component, Global.ISaveEvents
 	{
 		if ( !Active || !Camera.IsValid() ) return null;
 		if ( !_renderTexture.IsValid() )
-			_renderTexture = Texture.CreateRenderTarget().WithSize( 512, 512 ).Create();
+			_renderTexture = Texture.CreateRenderTarget().WithSize( 512, 512 ).WithInitialColor( Color.Black ).Create();
 		_lastRequested = 0;
 		Camera.RenderTarget = _renderTexture;
 		Camera.Enabled = true;

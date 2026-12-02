@@ -63,7 +63,8 @@ public sealed class ManualLink : Component
 	{
 		SignalSystem.DisconnectWire( this );
 
-		if ( Body.IsValid() )
+		// only the host takes the other end with it, a client just sees both go
+		if ( !IsProxy && Body.IsValid() )
 			Body.Destroy();
 
 		base.OnDestroy();
@@ -71,6 +72,9 @@ public sealed class ManualLink : Component
 
 	protected override void OnUpdate()
 	{
+		// On a client the other end can arrive after us, so a missing one doesn't mean the link is dead there.
+		if ( IsProxy ) return;
+
 		if ( !Body.IsValid() )
 			DestroyGameObject();
 	}

@@ -99,9 +99,10 @@ public partial class Physgun : Local.IPlayerEvents
 	}
 
 	[Rpc.Broadcast]
-	void PlayGravityLaunchSound()
+	void PlayGravityLaunch( GameObject target, Vector3 localOffset )
 	{
 		GameObject.PlaySound( GravityLaunchSound );
+		PlayPuntEffect( target, localOffset );
 	}
 
 	[Rpc.Broadcast]
@@ -357,7 +358,7 @@ public partial class Physgun : Local.IPlayerEvents
 				{
 					var force = player.EyeTransform.Rotation.Forward * LaunchForce;
 					Launch( _state.Body, force );
-					PlayGravityLaunchSound();
+					PlayGravityLaunch( _state.GameObject, _state.LocalOffset );
 
 					_state = default;
 					_isSpinning = false;
@@ -455,7 +456,7 @@ public partial class Physgun : Local.IPlayerEvents
 
 		var force = AimTransform.Rotation.Forward * LaunchForce;
 		Launch( _state.Body, force );
-		PlayGravityLaunchSound();
+		PlayGravityLaunch( _state.GameObject, _state.LocalOffset );
 		_state = default;
 		_preventReselect = true;
 	}

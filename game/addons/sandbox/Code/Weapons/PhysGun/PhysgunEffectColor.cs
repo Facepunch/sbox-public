@@ -1,11 +1,12 @@
 /// <summary>
-/// Colours a physgun effect (the beam end and the grab ball) in exactly the holder's colour. The prefab's own colours only
+/// Colours a physgun effect (the beam end, the grab ball and the punt flash) in exactly the holder's colour. The prefab's own colours only
 /// say how bright each part is: particle gradients are turned grey and glowing materials neutral, so nothing else tints them.
 /// Remembers what the prefab set up, so it can be applied again when the colour changes.
 /// </summary>
 public sealed class PhysgunEffectColor : Component
 {
 	readonly Dictionary<Component, Color> _original = new();
+	readonly Dictionary<LineRenderer, Gradient> _originalLines = new();
 	readonly HashSet<Component> _neutral = new();
 
 	// a copy of each glowing material with its self-illum tint taken out, shared by every effect
@@ -31,6 +32,14 @@ public sealed class PhysgunEffectColor : Component
 
 		foreach ( var light in GetComponentsInChildren<PointLight>( true ) )
 			light.LightColor = Physgun.Tint( Original( light, light.LightColor ), color );
+
+		foreach ( var line in GetComponentsInChildren<LineRenderer>( true ) )
+		{
+			if ( !_originalLines.TryGetValue( line, out var gradient ) )
+				_originalLines[line] = gradient = line.Color;
+
+			line.Color = gradient.WithFrames( [.. gradient.Colors.Select( x => new Gradient.ColorFrame( x.Time, Physgun.Tint( x.Value, color ) ) )] );
+		}
 
 		foreach ( var model in GetComponentsInChildren<ModelRenderer>( true ) )
 		{

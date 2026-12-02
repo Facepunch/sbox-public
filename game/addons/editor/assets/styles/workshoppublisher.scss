@@ -4,6 +4,29 @@
 {
 	flex-direction: column;
 
+	// buttons here read as written, like the upload button
+	.flatbutton
+	{
+		font-size: 12px;
+		letter-spacing: 0;
+		text-transform: none;
+	}
+
+	.tabbar
+	{
+		flex-shrink: 0;
+		padding: 8px 24px 0 24px;
+		gap: 4px;
+		border-bottom: 1px solid $line;
+
+		> .tab
+		{
+			height: 28px;
+			padding: 0 14px;
+			align-items: center;
+		}
+	}
+
 	.body, .files, .file-tree
 	{
 		flex-direction: column;
@@ -41,12 +64,25 @@
 
 	.identity
 	{
-		align-items: flex-start;
+		align-items: stretch;
 	}
 
 	.identity-fields, .item-context > .field-row
 	{
 		flex: 1;
+	}
+
+	// rows of fields, each row keeps its label close
+	.identity-fields
+	{
+		gap: 14px;
+		// the last field ends level with the preview image
+		justify-content: space-between;
+
+		.textentry
+		{
+			height: 35px;
+		}
 	}
 
 	.item-context
@@ -57,6 +93,12 @@
 		.field-row > .label, .item-details
 		{
 			white-space: normal;
+		}
+
+		.item-details
+		{
+			margin-top: 8px;
+			color: $text-muted;
 		}
 
 		.target-fields > .flatbutton
@@ -71,8 +113,32 @@
 		height: 108px;
 		flex-direction: column;
 		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		padding: 8px;
+		gap: 6px;
 		background-size: cover;
 		background-position: center;
+
+		> .icon
+		{
+			margin: 0;
+			font-size: 26px;
+			color: $text-muted;
+		}
+
+		.button-right-column
+		{
+			align-items: center;
+		}
+
+		.button-label
+		{
+			font-size: 10px;
+			letter-spacing: 0;
+			white-space: nowrap;
+			text-align: center;
+		}
 
 		&.drop-target
 		{
@@ -137,7 +203,7 @@
 
 	.files
 	{
-		padding: 0 20px 14px;
+		padding: 0 24px 14px;
 	}
 
 	.file-summary, .tree-heading, .footer
@@ -261,9 +327,19 @@
 		background-color: $raised;
 	}
 
+	// fills the empty tab while the file list is built
+	.file-loading
+	{
+		flex-grow: 1;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		color: $text-muted;
+	}
+
 	.footer
 	{
-		padding: 12px 20px;
+		padding: 12px 24px;
 		border-top: 1px solid $line;
 	}
 
@@ -287,10 +363,12 @@
 		{
 			min-width: 0;
 			flex-grow: 1;
+			align-items: flex-start;
 		}
 
 		.button-label
 		{
+			text-align: left;
 			white-space: nowrap;
 			text-overflow: ellipsis;
 		}
@@ -316,6 +394,10 @@
 		{
 			width: 32px;
 			height: 32px;
+			// a glyph sits in the middle of the box a thumbnail fills
+			font-size: 18px;
+			text-align: center;
+			align-items: center;
 			background-size: cover;
 			background-position: center;
 		}
@@ -323,7 +405,7 @@
 		&:first-child
 		{
 			color: $accent-hover;
-			border-bottom: 1px solid $line;
+			margin-bottom: 4px;
 		}
 	}
 }

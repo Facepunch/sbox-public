@@ -60,11 +60,13 @@ public partial class ProjectPublisher
 		p.SetMetaFromAsset( asset );
 		await p.Manifest.BuildFrom( asset );
 
-		// include thumbnail!
-		var thumb = await asset.RenderThumb();
+		// include thumbnail! The cached one if there is one - rendering a scene's loads the whole scene, which
+		// stalls the editor for as long as that takes.
+		var thumbFile = AssetThumbnail.GetThumbnailFile( asset, false );
+		var thumb = System.IO.File.Exists( thumbFile ) ? await System.IO.File.ReadAllBytesAsync( thumbFile ) : (await asset.RenderThumb())?.GetPng();
 		if ( thumb is not null )
 		{
-			await p.AddFile( thumb.GetPng(), $"/{p.TargetPackageIdent}/thumb.png" );
+			await p.AddFile( thumb, $"/{p.TargetPackageIdent}/thumb.png" );
 		}
 
 		if ( IsWorkshopAsset( asset ) )

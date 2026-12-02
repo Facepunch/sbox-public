@@ -245,6 +245,9 @@ public sealed partial class WorkshopPublisher : Panel
 			Popup.AddClass( "dropdown publisher-menu" );
 			Popup.SetClass( "workshop-item-menu", HasClass( "item-picker" ) );
 
+			// A popup in its own window sizes to its contents, keep it as wide as the dropdown.
+			Popup.Style.Width = Box.Rect.Width * ScaleFromScreen;
+
 			for ( var i = 0; i < Options.Count; i++ )
 			{
 				var option = Popup.GetChild( i );
@@ -317,7 +320,8 @@ public sealed partial class WorkshopPublisher : Panel
 			itemInfo = itemId == 0 ? null : await ProjectPublisher.GetWorkshopItemInfoAsync( itemId ).WaitAsync( lifetime.Token );
 			visibility.Value = itemInfo?.Visibility ?? Storage.Visibility.Unlisted;
 			visibilityChosen = false;
-			itemDetails.Text = itemId == 0 ? "New Workshop item"
+			// the picker already says it's a new item
+			itemDetails.Text = itemId == 0 ? ""
 				: itemInfo?.Title is not null ? $"Updated {itemInfo.Updated.Humanize()} · {itemInfo.Subscriptions:n0} subscribers"
 				: $"Workshop item {itemId}";
 			EnsureSelectedItem();
@@ -371,7 +375,9 @@ public sealed partial class WorkshopPublisher : Panel
 
 	void ChooseIcon()
 	{
-		var dialog = new FileDialog( null ) { Title = "Choose Workshop preview image", Directory = project.GetRootPath() };
+		// an asset's project has no folder of its own
+		var directory = (project.RootDirectory ?? Project.Current.RootDirectory).FullName;
+		var dialog = new FileDialog( null ) { Title = "Choose Workshop preview image", Directory = directory };
 		dialog.SetFindFile();
 		dialog.SetModeOpen();
 		dialog.SetNameFilter( $"Image ({string.Join( " ", PreviewExtensions.Select( ext => $"*{ext}" ) )})" );
@@ -485,6 +491,7 @@ public sealed partial class WorkshopPublisher : Panel
 	{
 		var locked = loading || uploading || published;
 		items.Disabled = locked;
+		itemDetails.Style.Display = string.IsNullOrEmpty( itemDetails.Text ) ? DisplayMode.None : DisplayMode.Flex;
 		if ( description is not null ) description.Disabled = locked;
 		if ( asNew is not null )
 		{
