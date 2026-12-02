@@ -399,7 +399,7 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 		if ( Scene.IsEditor && !CanUpdateInEditor() )
 			SceneModel.UpdateToBindPose( ReadBonesFromGameObjects );
 		else
-			SceneModel.Update( Time.Delta, ReadBonesFromGameObjects );
+			SceneModel.Update( Time.Delta, this, static renderer => renderer.ReadBonesFromGameObjects() );
 	}
 
 	/// <summary>
@@ -538,7 +538,7 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 				}
 				else
 				{
-					SceneModel.Update( Time.Delta, ReadBonesFromGameObjects );
+					SceneModel.Update( Time.Delta, this, static renderer => renderer.ReadBonesFromGameObjects() );
 				}
 			}
 		}

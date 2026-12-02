@@ -15,9 +15,12 @@ public sealed partial class SceneModel
 	/// Update this animation. Delta is the time you want to advance, usually RealTime.Delta
 	/// </summary>
 	internal void Update( float delta, Action updateBones )
+		=> Update( delta, updateBones, static callback => callback() );
+
+	internal void Update<TState>( float delta, TState state, Action<TState> updateBones )
 	{
 		animNative.Update( delta );
-		updateBones.Invoke();
+		updateBones.Invoke( state );
 		FinishBoneUpdate();
 	}
 
