@@ -15,22 +15,12 @@ partial class MovieClip
 
 	internal ImmutableArray<Package> ResolvePrimaryPackages()
 	{
-		var packages = new HashSet<Package>();
+		var nodes = Tracks.OfType<ICompiledPropertyTrack>()
+			.SelectMany( x => x.Blocks.OfType<ICompiledConstantBlock>() )
+			.Select( x => x.Serialized )
+			.OfType<JsonNode>();
 
-		foreach ( var track in Tracks.OfType<ICompiledPropertyTrack>() )
-		{
-			foreach ( var block in track.Blocks.OfType<ICompiledConstantBlock>() )
-			{
-				if ( block.Serialized is not { } node ) continue;
-
-				foreach ( var package in Cloud.ResolvePrimaryAssetsFromJson( node ) )
-				{
-					packages.Add( package );
-				}
-			}
-		}
-
-		return [.. packages];
+		return [.. Cloud.ResolveAssetPackagesFromJson( nodes, Cloud.ResolveAssetPackage )];
 	}
 }
 
