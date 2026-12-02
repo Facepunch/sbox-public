@@ -105,7 +105,7 @@ internal sealed partial class PackageLoader : IDisposable
 
 
 
-	private void LoadPendingChanges()
+	private bool LoadPendingChanges()
 	{
 		log.Trace( "Loading Pending Changes" );
 
@@ -113,7 +113,7 @@ internal sealed partial class PackageLoader : IDisposable
 		this.changedPackageDlls.Clear();
 
 		if ( !allChangedDlls.Any() )
-			return;
+			return false;
 
 		// Entries without a package come from a stream (e.g. assemblies sent by a server)
 		// and were already swapped in by AddAssembly when they arrived.
@@ -153,6 +153,7 @@ internal sealed partial class PackageLoader : IDisposable
 		// batch by assembly references fixes that; package order is kept wherever assemblies don't depend on each other.
 		var batch = new List<(PackageManager.ActivePackage ap, string filename)>();
 		var orderer = new AssemblyOrderer();
+		var hasNewAssemblies = false;
 
 		foreach ( var e in Package.SortByReferences( changedPackageDlls, x => x.ap.Package ) )
 		{
@@ -171,6 +172,9 @@ internal sealed partial class PackageLoader : IDisposable
 			var result = LoadAssemblyFromPackage( e.ap, e.filename, bytes, skipUnchanged: true );
 			if ( result is not null )
 				changedPackages.Add( e.ap );
+
+			if ( result is { IsFirstVersion: true } )
+				hasNewAssemblies = true;
 
 			if ( result is not null && !result.FastHotload )
 			{
@@ -197,8 +201,11 @@ internal sealed partial class PackageLoader : IDisposable
 
 		foreach ( var package in Package.SortByReferences( dependentPackages, x => x.Package ) )
 		{
-			LoadAllAssembliesFromPackage( package );
+			if ( LoadAllAssembliesFromPackage( package ) )
+				hasNewAssemblies = true;
 		}
+
+		return hasNewAssemblies;
 	}
 
 	/// <summary>
@@ -400,7 +407,7 @@ internal sealed partial class PackageLoader : IDisposable
 		log.Trace( $"LoadPackage {ident} took {sw.Elapsed.TotalSeconds:0.00}s" );
 	}
 
-	private void LoadAllAssembliesFromPackage( PackageManager.ActivePackage package )
+	private bool LoadAllAssembliesFromPackage( PackageManager.ActivePackage package )
 	{
 		ArgumentNullException.ThrowIfNull( package );
 
@@ -416,13 +423,19 @@ internal sealed partial class PackageLoader : IDisposable
 			ordered.Add( assemblyName, package.AssemblyFileSystem.ReadAllBytes( assemblyName ).ToArray() );
 		}
 
+		var hasNewAssemblies = false;
 		foreach ( var (assemblyName, bytes) in ordered.GetDependencyOrdered() )
 		{
 			var result = LoadAssemblyFromPackage( package, assemblyName, bytes );
 
 			if ( result?.Assembly == null )
 				throw new System.Exception( $"Error loading {assemblyName}" );
+
+			if ( result.IsFirstVersion )
+				hasNewAssemblies = true;
 		}
+
+		return hasNewAssemblies;
 	}
 
 	LoadedAssembly AddAssembly( Package package, string assemblyName, byte[] dllBytes, byte[] codeArchive )
@@ -775,8 +788,28 @@ internal sealed partial class PackageLoader : IDisposable
 
 		if ( HoldHotload?.Invoke() == true ) return;
 
-		LoadPendingChanges();
+		var hasNewAssemblies = LoadPendingChanges();
 		SwapIncoming();
+
+		if ( hasNewAssemblies )
+		{
+			EnrollNewAssemblies();
+		}
+	}
+
+	private void EnrollNewAssemblies()
+	{
+		foreach ( var enroller in Enrollers.ToArray() )
+		{
+			try
+			{
+				enroller.EnrollLoadedPackages();
+			}
+			catch ( Exception e )
+			{
+				Log.Warning( e, $"Error when enrolling new assemblies for {enroller.Name}" );
+			}
+		}
 	}
 
 	// Separate from Tick so its closure isn't allocated on every frame
