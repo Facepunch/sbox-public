@@ -444,6 +444,22 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
+	/// Ask the leader of a friend's party if you can join.
+	/// </summary>
+	public static bool RequestJoinParty( ulong partyId, ulong ownerSteamId )
+	{
+		return PartyRoom.RequestJoin( partyId, ownerSteamId );
+	}
+
+	/// <summary>
+	/// Whether we currently have an unanswered request to join this party.
+	/// </summary>
+	public static bool IsPartyJoinRequestPending( ulong partyId )
+	{
+		return PartyRoom.IsJoinRequestPending( partyId );
+	}
+
+	/// <summary>
 	/// The party members shared by this friend, including people outside our friends list.
 	/// Older clients may not share a roster. Requests missing Steam names as they are encountered.
 	/// </summary>

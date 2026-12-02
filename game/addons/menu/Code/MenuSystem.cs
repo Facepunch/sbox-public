@@ -175,6 +175,11 @@ public partial class MenuSystem : IMenuSystem
 		PartyInviteToast.Show( from, accept, decline );
 	}
 
+	public void OnPartyJoinRequest( Friend from, Action accept, Action decline )
+	{
+		PartyInviteToast.ShowJoinRequest( from, accept, decline );
+	}
+
 	public bool ForceCursorVisible => DeveloperMode.Open || ChatOverlay.IsOpen;
 
 

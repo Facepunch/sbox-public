@@ -197,6 +197,12 @@ internal static class LobbyManager
 		if ( ActiveLobbies.Contains( lobbyid ) || !_invites.TryReceive( lobbyid, RealTime.Now ) )
 			return;
 
+		if ( PartyRoom.TryConsumePendingJoinRequest( lobbyid ) )
+		{
+			_ = PartyRoom.Join( new Sandbox.SteamApi.Lobby( lobbyid ) );
+			return;
+		}
+
 		var friend = new Friend( memberid );
 		var lobby = new Sandbox.SteamApi.Lobby( lobbyid );
 

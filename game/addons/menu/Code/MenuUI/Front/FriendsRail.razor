@@ -99,6 +99,17 @@
                         {
                             <div class="action join" tooltip="#menu.common.join" onmousedown=@( ( e ) => Join( e, host ) )><icon>play_arrow</icon></div>
                         }
+                        else if ( CanRequestJoinParty( party ) )
+                        {
+                            @if ( MenuUtility.IsPartyJoinRequestPending( party.PartyId ) )
+                            {
+                                <div class="invite pending" tooltip="Join request sent" onmousedown=@( ( e ) => e.StopPropagation() )><icon>hourglass_top</icon></div>
+                            }
+                            else
+                            {
+                                <div class="invite" tooltip="Request to join party" onmousedown=@( ( e ) => RequestJoinParty( e, party ) )><icon>group_add</icon></div>
+                            }
+                        }
                     </div>
                 }
                 else if ( item is FriendItem friendItem )
@@ -156,14 +167,15 @@
     /// <summary>
     /// A party one or more of our friends are in, grouped by their shared party_id.
     /// </summary>
-    record PartyGroup( string Title, int Size, int Max, List<FriendRow> Members, string Game, FriendRow Joinable, bool IsMine )
+    record PartyGroup( ulong PartyId, ulong OwnerId, string Title, int Size, int Max, List<FriendRow> Members, string Game, FriendRow Joinable, bool IsMine )
     {
         // By who's in it, not which list they're in - so a refresh that changes nothing leaves the card alone
         public virtual bool Equals( PartyGroup other ) => other is not null
+            && PartyId == other.PartyId && OwnerId == other.OwnerId
             && Title == other.Title && Size == other.Size && Max == other.Max && Game == other.Game
             && Joinable == other.Joinable && IsMine == other.IsMine && Members.SequenceEqual( other.Members );
 
-        public override int GetHashCode() => HashCode.Combine( Title, Size, Max, Game, IsMine, Members.Count );
+        public override int GetHashCode() => HashCode.Combine( PartyId, OwnerId, Title, Size, Max, Game, IsMine, Members.Count );
     }
 
     /// <summary>
@@ -350,7 +362,7 @@
 
         // Cells on screen show some things that aren't in their items - who's got an invite pending,
         // who matched the search - so re-render them when those change
-        var cellHash = HashCode.Combine( PartyInvites.Hash, Search );
+        var cellHash = HashCode.Combine( PartyInvites.Hash, Search, _requestVersion );
         if ( cellHash != _cellHash )
         {
             _cellHash = cellHash;
@@ -362,6 +374,7 @@
     }
 
     int _cellHash;
+    int _requestVersion;
 
     [Event( "friend.change" )]
     void OnFriendChanged( Friend friend )
@@ -524,6 +537,9 @@
             var isMine = group.Id == myParty;
             var host = rows.FirstOrDefault( x => x.Joinable );
 
+            var ownerId = RailPresence.Get( first, "party_owner" ).ToULong( 0 );
+            ulong.TryParse( group.Id, out var partyId );
+
             if ( isMine )
             {
                 // Our own party - we're in the lobby, so we know everyone in it, friend or not
@@ -532,7 +548,6 @@
             else
             {
                 // A friend shares their whole roster, so non-friends get faces and profile cards too.
-                var ownerId = RailPresence.Get( first, "party_owner" ).ToULong( 0 );
                 var roster = members.SelectMany( RailPresence.MembersOf ).Select( x => x.Id );
                 rows = FriendPartyGrouping.MemberIds( members.Select( x => x.Id ), roster, ownerId )
                     .Select( x => ToRow( new Friend( x ) ) ).ToList();
@@ -541,6 +556,8 @@
             size = Math.Max( size, rows.Count );
 
             parties.Add( new PartyGroup(
+                PartyId: partyId,
+                OwnerId: ownerId,
                 Title: isMine ? "#menu.home.your_party" : PartyTitle( first ),
                 Size: size,
                 Max: RailPresence.Get( first, "party_max" ).ToInt( PartyDeck.MAX_MEMBERS ),
@@ -689,6 +706,28 @@
 
         // Makes the party if there isn't one, and doesn't bother anyone real while it's mocked
         _ = PartyInvites.Invite( row.Id );
+    }
+
+    static bool CanRequestJoinParty( PartyGroup party )
+    {
+        return !party.IsMine
+            && party.Joinable is null
+            && party.PartyId != 0
+            && party.OwnerId != 0
+            && party.Size < party.Max
+            && new Friend( party.OwnerId ).IsFriend;
+    }
+
+    void RequestJoinParty( PanelEvent e, PartyGroup party )
+    {
+        e.StopPropagation();
+        if ( !CanRequestJoinParty( party ) || MenuUtility.IsPartyJoinRequestPending( party.PartyId ) ) return;
+
+        Sound.Play( "ui.button.press" );
+        if ( MenuUtility.RequestJoinParty( party.PartyId, party.OwnerId ) )
+        {
+            _requestVersion++;
+        }
     }
 
     void Join( PanelEvent e, FriendRow row )

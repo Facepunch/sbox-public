@@ -428,7 +428,8 @@ FriendsRail
 		}
 	}
 
-	.friend:hover .invite
+	.friend:hover .invite,
+	.party .invite
 	{
 		opacity: 1;
 	}

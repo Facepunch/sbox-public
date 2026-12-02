@@ -124,6 +124,10 @@ public partial class PartyRoom : ILobby
 	{
 		_join?.Dispose();
 		_join = null;
+		_joinRequests.Clear();
+
+		if ( _pendingJoinRequest.PartyId == Id.ValueUnsigned )
+			ClearPendingJoinRequest();
 
 		RemoveVoiceSpeakers();
 
@@ -223,6 +227,7 @@ public partial class PartyRoom : ILobby
 	internal void Tick()
 	{
 		TickVoice();
+		TickJoinRequests();
 
 		if ( timeSinceUpdate < 0.5f ) return;
 		timeSinceUpdate = 0;
@@ -362,6 +367,7 @@ public partial class PartyRoom : ILobby
 
 		// Steam can keep our current lobby active while it tries the new one.
 		if ( Current?.Id.ValueUnsigned == lobby.Id ) return true;
+		ClearPendingJoinRequest();
 		Current?.Leave();
 		Current = new PartyRoom( lobby );
 
@@ -405,8 +411,8 @@ public partial class PartyRoom : ILobby
 
 	ulong ILobby.Id => steamLobby.Id;
 
-	// Party voice is sent member to member
-	bool ILobby.AcceptsSessionFrom( ulong steamId ) => steamLobby.GetMemberIds().Contains( steamId );
+	// Party voice is sent member to member; friends may also open a short-lived session to ask to join.
+	bool ILobby.AcceptsSessionFrom( ulong steamId ) => steamLobby.GetMemberIds().Contains( steamId ) || CanAcceptJoinRequestFrom( steamId );
 
 	IEnumerable<ulong> ILobby.GetSessionMembers() => steamLobby.GetMemberIds().Where( id => id != SteamClient.SteamId.ValueUnsigned );
 

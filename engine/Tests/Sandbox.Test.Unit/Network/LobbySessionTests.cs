@@ -211,4 +211,56 @@ public class LobbySessionTests
 		// Assert
 		CollectionAssert.AreEqual( new[] { Member }, accepted );
 	}
+
+	[TestMethod]
+	public void PartyJoinRequestFilter_AllowsUnblockedFriendWhenOwnerAndOpen()
+	{
+		var filter = new PartyJoinRequestFilter();
+
+		Assert.IsTrue( filter.TryReceive( Member, isOwner: true, memberCount: 1, maxMembers: 4, isMember: false, isFriend: true, isBlocked: false, now: 10f ) );
+	}
+
+	[TestMethod]
+	public void PartyJoinRequestFilter_RejectsNonFriendBlockedNonOwnerFullAndMember()
+	{
+		var filter = new PartyJoinRequestFilter();
+
+		Assert.IsFalse( filter.CanAccept( Stranger, isOwner: true, memberCount: 1, maxMembers: 4, isMember: false, isFriend: false, isBlocked: false, now: 10f ) );
+		Assert.IsFalse( filter.CanAccept( Stranger, isOwner: true, memberCount: 1, maxMembers: 4, isMember: false, isFriend: true, isBlocked: true, now: 10f ) );
+		Assert.IsFalse( filter.CanAccept( Member, isOwner: false, memberCount: 1, maxMembers: 4, isMember: false, isFriend: true, isBlocked: false, now: 10f ) );
+		Assert.IsFalse( filter.CanAccept( Member, isOwner: true, memberCount: 4, maxMembers: 4, isMember: false, isFriend: true, isBlocked: false, now: 10f ) );
+		Assert.IsFalse( filter.CanAccept( Member, isOwner: true, memberCount: 2, maxMembers: 4, isMember: true, isFriend: true, isBlocked: false, now: 10f ) );
+	}
+
+	[TestMethod]
+	public void PartyJoinRequestFilter_EnforcesCooldownAndDeclined()
+	{
+		var filter = new PartyJoinRequestFilter();
+
+		Assert.IsTrue( filter.TryReceive( Member, isOwner: true, memberCount: 1, maxMembers: 4, isMember: false, isFriend: true, isBlocked: false, now: 10f ) );
+		Assert.IsFalse( filter.CanAccept( Member, isOwner: true, memberCount: 1, maxMembers: 4, isMember: false, isFriend: true, isBlocked: false, now: 15f ) );
+		Assert.IsTrue( filter.CanAccept( Member, isOwner: true, memberCount: 1, maxMembers: 4, isMember: false, isFriend: true, isBlocked: false, now: 10f + PartyJoinRequestFilter.CooldownSeconds ) );
+
+		filter.MarkDeclined( Member );
+		Assert.IsFalse( filter.CanAccept( Member, isOwner: true, memberCount: 1, maxMembers: 4, isMember: false, isFriend: true, isBlocked: false, now: 100f ) );
+	}
+
+	[TestMethod]
+	public void PartyRoom_TryConsumePendingJoinRequest_MatchesAndConsumesOnce()
+	{
+		try
+		{
+			PartyRoom.SetPendingJoinRequestForTest( LobbyId, Member, expiresAt: 50f );
+
+			Assert.IsFalse( PartyRoom.TryConsumePendingJoinRequest( LobbyId + 1, now: 20f ) );
+			Assert.IsFalse( PartyRoom.TryConsumePendingJoinRequest( LobbyId, now: 60f ) );
+			Assert.IsTrue( PartyRoom.IsJoinRequestPending( LobbyId, now: 20f ) );
+			Assert.IsTrue( PartyRoom.TryConsumePendingJoinRequest( LobbyId, now: 20f ) );
+			Assert.IsFalse( PartyRoom.TryConsumePendingJoinRequest( LobbyId, now: 20f ) );
+		}
+		finally
+		{
+			PartyRoom.ClearPendingJoinRequest();
+		}
+	}
 }
