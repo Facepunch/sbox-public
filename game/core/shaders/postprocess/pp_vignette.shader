@@ -1,23 +1,13 @@
-HEADER
-{
-    Description = "Vignette shader";
-    DevShader = true;
-}
+// pp_vignette: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// HEADER: Description = "Vignette shader";
+// HEADER: DevShader = true;
 
-MODES
-{
-    Default();
-    Forward();
-}
+#include "sbox/pass.slangh"
 
-FEATURES
-{
-}
+Mode( Default );
+Mode( Forward );
 
-COMMON
-{
-    #include "postprocess/shared.hlsl"
-}
+#include "sbox/post/shared.slangh"
 
 struct VertexInput
 {
@@ -29,68 +19,54 @@ struct PixelInput
 {
     float2 vTexCoord : TEXCOORD0;
 
-	// VS only
-	#if ( PROGRAM == VFX_PROGRAM_VS )
-		float4 vPositionPs		: SV_Position;
-	#endif
-
-	// PS only
-	#if ( ( PROGRAM == VFX_PROGRAM_PS ) )
-		float4 vPositionSs		: SV_Position;
-	#endif
+	float4 vPositionPs : SV_Position;
+	property float4 vPositionSs { get { return vPositionPs; } }
 };
 
-VS
+[shader( "vertex" )] PixelInput MainVs( VertexInput i )
 {
-    PixelInput MainVs( VertexInput i )
-    {
-        PixelInput o;
-        
-        o.vPositionPs = float4(i.vPositionOs.xy, 0.0f, 1.0f);
-        o.vTexCoord = i.vTexCoord;
-        return o;
-    }
+    PixelInput o;
+    
+    o.vPositionPs = float4(i.vPositionOs.xy, 0.0f, 1.0f);
+    o.vTexCoord = i.vTexCoord;
+    return o;
 }
 
-PS
+
+#include "sbox/post/common.slangh"
+#include "sbox/post/functions.slangh"
+#include "sbox/procedural.slangh"
+
+RenderState( BlendEnable, true );
+RenderState( SrcBlend, ZERO );
+RenderState( DstBlend, SRC_COLOR );
+RenderState( BlendOp, ADD );
+
+float4 VignetteColor     < Attribute("color");     Default4(0.0f, 0.0f, 0.0f, 1.0f); >;
+float  VignetteIntensity < Attribute("intensity"); Default(1.0f); >;
+float  VignetteFeather   < Attribute("smoothness");   Default(1.0f); >;
+float  VignetteRoundness < Attribute("roundness"); Default(1.0f); >;
+float2 VignetteCenter    < Attribute("center");    Default2(0.5f, 0.5f); >;
+
+float ComputeVignetteAmount( float2 uv )
 {
-    #include "postprocess/common.hlsl"
-    #include "postprocess/functions.hlsl"
-    #include "procedural.hlsl"
+    float2 offset = abs(uv - VignetteCenter);
 
-    RenderState( BlendEnable, true );
-    RenderState( SrcBlend, ZERO );
-    RenderState( DstBlend, SRC_COLOR );
-    RenderState( BlendOp, ADD );
+    float2 aspect = float2(g_vRenderTargetSize.x / g_vRenderTargetSize.y, 1.0);
+    offset *= lerp(float2(1.0, 1.0), aspect, VignetteRoundness);
 
-    float4 VignetteColor     < Attribute("color");     Default4(0.0f, 0.0f, 0.0f, 1.0f); >;
-    float  VignetteIntensity < Attribute("intensity"); Default(1.0f); >;
-    float  VignetteFeather   < Attribute("smoothness");   Default(1.0f); >;
-    float  VignetteRoundness < Attribute("roundness"); Default(1.0f); >;
-    float2 VignetteCenter    < Attribute("center");    Default2(0.5f, 0.5f); >;
+    float dist = length(offset) * (0.5 + VignetteIntensity);
 
-    float ComputeVignetteAmount( float2 uv )
-    {
-        float2 offset = abs(uv - VignetteCenter);
+    float vignette = smoothstep(0.0, 1.0, pow(saturate(dist), lerp(1.0, 6.0, 1.0 - VignetteFeather)));
 
-        // Apply roundness/aspect correction
-        float2 aspect = float2(g_vRenderTargetSize.x / g_vRenderTargetSize.y, 1.0);
-        offset *= lerp(float2(1.0, 1.0), aspect, VignetteRoundness);
-
-        // Scale radius by intensity
-        float dist = length(offset) * (0.5 + VignetteIntensity);
-
-        // Falloff using smooth feathering
-        float vignette = smoothstep(0.0, 1.0, pow(saturate(dist), lerp(1.0, 6.0, 1.0 - VignetteFeather)));
-
-        return vignette;
-    }
-
-    float4 MainPs( PixelInput i ) : SV_Target0
-    {
-        float2 uv = i.vPositionSs.xy / g_vRenderTargetSize;
-        float vignette = ComputeVignetteAmount(uv);
-
-        return lerp(1.0f, VignetteColor, vignette * VignetteColor.a);
-    }
+    return vignette;
 }
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
+{
+    float2 uv = i.vPositionSs.xy / g_vRenderTargetSize;
+    float vignette = ComputeVignetteAmount(uv);
+
+    return lerp(1.0f, VignetteColor, vignette * VignetteColor.a);
+}
+
