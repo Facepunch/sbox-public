@@ -1,253 +1,146 @@
-//=========================================================================================================================
-// Optional
-//=========================================================================================================================
-HEADER
+// glass_scope: the USP's sight glass, a surface. glass.shader's refraction (the frame-buffer copy along the refracted ray,
+// blurred by roughness and grazing angle, mixed into the emission by the environment reflection's share) with an
+// iridescent tint, and the sight's dot: three layers of the RedDot texture read along the view ray at three depths behind
+// the glass, so the dot holds still against the target as the weapon moves. F_RENDER_SIGHTS_ONLY draws the dot alone,
+// unlit and alpha-blended, over whatever's behind (no frame-buffer copy). Draws in the translucent layer and writes depth
+// as the .shader did; its shadows are its depth mode's dithered opacity (IShadowSurface).
+import sbox.surface.v1;
+
+[DepthWrite, Translucent, Features( FeatureSet.Common ), VertexLayout( VertexLayout.Common ), ShaderFlag( "translucent" ),
+	ShaderFlagOf( "bWantsFBCopyTexture", "SightsOnly == 0" )]
+public struct GlassScope : ISurface
 {
-    Description = "Glass Shader";
-    Version = 3;
-}
+	// The engine's, bound by attribute as the .shader's are
+	[Engine( EngineResource.FrameBufferCopy )] Texture2D ScopeFrameBufferCopy;
+	[Engine( EngineResource.BrdfLookup )] Texture2D ScopeBrdfLookup;
+	[Sampler( Filter.Trilinear, Address.Mirror )] SamplerState ScopeTrilinearMirror;
+	[Sampler( Filter.Trilinear, Address.Clamp )] SamplerState ScopeTrilinearClamp;
+	[Sampler( Filter.Anisotropic, Address.Wrap )] SamplerState ScopeSightFiltering;
 
-//=========================================================================================================================
-// Optional
-//=========================================================================================================================
-FEATURES
-{
-    #include "common/features.hlsl"
-    Feature( F_RENDER_SIGHTS_ONLY, 0..1, "Glass");
-}
+	[Group( "Glass" ), Feature, ParameterKey( "RenderSightsOnly" ), Blend( BlendMode.Alpha )] bool SightsOnly;
 
-//=========================================================================================================================
-// Optional
-//=========================================================================================================================
-MODES
-{
-    Forward();                                               // Indicates this shader will be used for main rendering
-    ToolsShadingComplexity("tools_shading_complexity.shader"); // Shows how expensive drawing is in debug view
-    Depth( S_MODE_DEPTH );
-}
+	// The common inputs: colour with translucency, normal with tint mask, roughness/metalness/occlusion/blend
+	[Group( "Material", 10 ), Srgb, Opacity, TextureAttribute( "RepresentativeTexture" )] Texture2D Color;
+	[Group( "Material", 10 )] Texture2D Normal;
+	[Group( "Material", 10 )] Rma Rma;
+	[Group( "Material", 10, 90 ), Color] float3 TintColor = float3( 1, 1, 1 );
 
-//=========================================================================================================================
-COMMON
-{
-    #include "common/shared.hlsl"
-}
+	// Blur and refraction
+	[Group( "Glass", 10, 10 ), Range( 0, 1 )] float BlurAmount = 0;
+	[Group( "Glass", 10, 20 ), Range( 1, 1.1 )] float RefractionStrength = 1.005;
+	[Group( "Glass", 10, 30 ), Range( 0, 1000 )] float Iridescence = 600;
+	[Group( "Glass", 10, 30 ), Range( 0, 10 )] float IridescenceScale = 1;
+	[Group( "Glass", 10, 40 ), Color] float3 SightLightColor = float3( 1, 1, 1 );
+	[Group( "Glass", 10, 50 ), Range( 0, 20 )] float SightDistanceScale = 1;
+	[Group( "Fog", 300 )] bool FogEnabled = true;
 
-//=========================================================================================================================
+	// The sight dot: a layer per channel, each read at its own depth behind the glass
+	[Input( Inputs.RedDot, "Sight Dot", 10, 10 ), InputKey( Inputs.RedDot, "RedDot" ), InputSpace( Inputs.RedDot, ColorSpace.Srgb ), Suffix( Inputs.RedDot, "_color" ), InputDefault( Inputs.RedDot, 0.0, 0.0, 0.0 ), Input( Inputs.RedDot2, "Sight Dot", 10, 10 ), InputKey( Inputs.RedDot2, "RedDot2" ), InputSpace( Inputs.RedDot2, ColorSpace.Srgb ), Suffix( Inputs.RedDot2, "_color" ), InputDefault( Inputs.RedDot2, 0.0, 0.0, 0.0 ),
+		Input( Inputs.RedDot3, "Sight Dot", 10, 10 ), InputKey( Inputs.RedDot3, "RedDot3" ), InputSpace( Inputs.RedDot3, ColorSpace.Srgb ), Suffix( Inputs.RedDot3, "_color" ), InputDefault( Inputs.RedDot3, 0.0, 0.0, 0.0 ), Pack( TextureFormat.BC7 ), Channel( Mask.R, Inputs.RedDot, ColorSpace.Linear ), Channel( Mask.G, Inputs.RedDot2, ColorSpace.Linear ), Channel( Mask.B, Inputs.RedDot3, ColorSpace.Linear )] Texture2D RedDot;
 
-struct VertexInput
-{
-    #include "common/vertexinput.hlsl"
-};
+	/// sbox/brdf.slangh's CalcBRDFReflectionFactor: the environment's reflected share from the BRDF lookup.
+	static float3 ReflectionFactor( float nDotV, float roughness, float3 specular )
+	{
+		float2 terms = ScopeBrdfLookup.SampleLevel( ScopeTrilinearClamp, float2( nDotV, roughness ), 0.0 ).rg;
+		terms *= terms;
+		return specular * terms.x + terms.y;
+	}
 
-//=========================================================================================================================
+	/// A thin film's colour at the view's angle, k its thickness in nanometres.
+	static float3 GetIridescence( float3 cameraDir, float3 normal, float k )
+	{
+		const float3 c1 = float3( 3.54585104, 2.93225262, 2.41593945 );
+		const float3 x1 = float3( 0.69549072, 0.49228336, 0.27699880 );
+		const float3 y1 = float3( 0.02312639, 0.15225084, 0.52607955 );
 
-struct PixelInput
-{
-    #include "common/pixelinput.hlsl"
-};
+		const float3 c2 = float3( 3.90307140, 3.21182957, 3.96587128 );
+		const float3 x2 = float3( 0.11748627, 0.86755042, 0.66077860 );
+		const float3 y2 = float3( 0.84897130, 0.88445281, 0.73949448 );
 
-//=========================================================================================================================
+		float3 color = 0;
+		float nDotV = dot( normal, cameraDir );
 
-VS
-{
-    #include "common/vertex.hlsl"
-    //
-    // Main
-    //
-    PixelInput MainVs(VertexInput i)
-    {
-        PixelInput o = ProcessVertex(i);
-        // Add your vertex manipulation functions here
-        return FinalizeVertex(o);
-    }
-}
+		[unroll]
+		for ( int n = 1; n <= 8; n++ )
+		{
+			float wavelength = abs( nDotV ) * k / float( n );
+			float x = saturate( ( wavelength - 400.0f ) / 300.0f );
 
-//=========================================================================================================================
+			float3 col1 = saturate( 1 - ( c1 * ( x - x1 ) ) * ( c1 * ( x - x1 ) ) - y1 );
+			float3 col2 = saturate( 1 - ( c2 * ( x - x2 ) ) * ( c2 * ( x - x2 ) ) - y2 );
 
-PS
-{
-    StaticCombo( S_RENDER_SIGHTS_ONLY, F_RENDER_SIGHTS_ONLY, Sys(ALL) );
-    DynamicCombo( D_MULTIVIEW_INSTANCING, 0..1, Sys(PC) );
+			color += col1 + col2;
+		}
 
-    // Transparency
-    #if (S_RENDER_SIGHTS_ONLY)
-        RenderState(BlendEnable, true);
-        RenderState(SrcBlend, SRC_ALPHA);
-        RenderState(DstBlend, INV_SRC_ALPHA);
-    #endif
+		return color;
+	}
 
-    // Attributes ------------------------------------------------------------------------------------------
+	public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
+	{
+		o = SurfaceOutput.FromCommonInputs( i, Color, Normal, Rma, TintColor );
+		o.Metalness = 0; // Glass is always non-metallic
 
-    // Hate this
-    #define DEPTH_STATE_ALREADY_SET 1
-    #define BLEND_MODE_ALREADY_SET 1
-    #define S_TRANSLUCENT 1
+		float3 ray = normalize( i.PositionFromOrigin );
+		float nDotV = saturate( dot( -o.Normal, ray ) );
+		float3 environment = ReflectionFactor( nDotV, o.Roughness, 0.04 );
 
-    #include "common/utils/Material.CommonInputs.hlsl"
-    #include "common/pixel.hlsl"
-    #include "common/classes/Depth.hlsl"
+		// Where the refracted ray meets the scene behind, on screen
+		float3 behind = i.ScenePosition - i.Camera;
+		float distanceVs = distance( i.PositionFromOrigin, behind );
+		float3 refracted = i.PositionFromOrigin + refract( ray, o.Normal, 1.0 / RefractionStrength ) * distanceVs;
+		float4 projected = mul( i.WorldToProjection, float4( refracted, 0 ) );
+		float2 screen = projected.xy / projected.w * 0.5 + 0.5;
+		screen.y = 1.0 - screen.y;
 
-    BoolAttribute(bWantsFBCopyTexture, !F_RENDER_SIGHTS_ONLY );
-    
-    Texture2D g_tFrameBufferCopyTexture < Attribute("FrameBufferCopyTexture");   SrgbRead( false ); >;    
+		float3 albedoTint = o.Albedo + GetIridescence( ray, o.Normal, Iridescence ) * IridescenceScale * o.Albedo;
 
-    //
-    // Blur and Refraction Settings
-    //
-    float g_flBlurAmount < Default(0.0f); Range(0.0f, 1.0f); UiGroup("Glass,10/10"); > ;
-    float g_flRefractionStrength < Default(1.005); Range(1.0, 1.1); UiGroup("Glass,10/20"); > ;
-    float g_flIridescence < Default(600.0); Range(0.0f, 1000.0); UiGroup("Glass,10/30"); > ;
-    float g_flIridescenceScale < Default(1.0); Range(0.0f, 10.0); UiGroup("Glass,10/30"); > ;
+		// Colour and blur: isotropic, by roughness and the grazing angle, through the copy's mips
+		float amount = BlurAmount * o.Roughness * ( 1.0 - ( 1.0 / distanceVs ) );
+		amount /= nDotV;
+		float4 refraction = SightsOnly ? 0 : ScopeFrameBufferCopy.SampleLevel( ScopeTrilinearMirror, screen * i.FrameBufferUvScale, sqrt( amount ) * 7 );
 
-    float3 g_vSightLightColor <  UiType( Color ); Default3(1.0, 1.0, 1.0); UiGroup("Glass,10/40"); > ;
-    float g_flSightDistanceScale < Default(1.0); Range(0.0, 20.0); UiGroup("Glass,10/50"); > ;
+		o.Emission = lerp( refraction.xyz, 0.0f, environment );
+		o.Emission *= albedoTint;
+		o.Albedo = 0;
 
-    //
-    // Overlay layer
-    //
-    CreateInputTexture2D(RedDot, Srgb, 8, "", "_color", "Sight Dot,10/10", Default3(0.0, 0.0, 0.0));
-    CreateInputTexture2D(RedDot2, Srgb, 8, "", "_color", "Sight Dot,10/10", Default3(0.0, 0.0, 0.0));
-    CreateInputTexture2D(RedDot3, Srgb, 8, "", "_color", "Sight Dot,10/10", Default3(0.0, 0.0, 0.0));
-    CreateTexture2DWithoutSampler(g_tRedDot) < Channel(R, Box(RedDot), Linear); Channel(G, Box(RedDot2), Linear); Channel(B, Box(RedDot3), Linear); OutputFormat(BC7); SrgbRead(false); > ;
-    SamplerState g_sSampler0 < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+		// Sight dot: each layer offset along the view ray's projection on the glass's tangents
+		float3 lightColor = SightLightColor * 20.0f;
+		float projectA = -SightDistanceScale / dot( ray, o.Normal );
+		float2 along = float2( dot( ray, i.TangentU ), dot( ray, i.TangentV ) );
+		float lod = sqrt( amount ) * 7;
+		float dot1 = RedDot.SampleLevel( ScopeSightFiltering, saturate( i.Uv + ( projectA * 0.5 ) * along ), lod ).r;
+		dot1 += RedDot.SampleLevel( ScopeSightFiltering, saturate( i.Uv + ( projectA * 1.1 ) * along ), lod ).g;
+		dot1 += RedDot.SampleLevel( ScopeSightFiltering, saturate( i.Uv + ( projectA * 1.2 ) * along ), lod ).b;
+		float4 dotColor = float4( dot1 * lightColor * albedoTint, dot1 );
+		o.Emission = lerp( o.Emission, dotColor.rgb, dotColor.a );
 
-    float3 GetIridescence(float3 vCameraDirWs, float3 vNormalWs, float k) 
-    {
-        const float3 c1 = float3(3.54585104, 2.93225262, 2.41593945);
-        const float3 x1 = float3(0.69549072, 0.49228336, 0.27699880);
-        const float3 y1 = float3(0.02312639, 0.15225084, 0.52607955);
+		// The dot alone: unlit, its colour and coverage handed to Composite as they are
+		if ( SightsOnly )
+		{
+			o.Unlit = true;
+			o.Emission = dotColor.rgb;
+			o.Opacity = dotColor.a;
+		}
 
-        const float3 c2 = float3(3.90307140, 3.21182957, 3.96587128);
-        const float3 x2 = float3(0.11748627, 0.86755042, 0.66077860);
-        const float3 y2 = float3(0.84897130, 0.88445281, 0.73949448);
+	}
 
-        float3 color = 0;
-        float NDotV = dot(vNormalWs, vCameraDirWs);
+	// The dot alone replaces the lit colour, as the .shader returned it
+	public float4 Composite( float4 shaded, SurfaceOutput m, SurfaceInput i )
+	{
+		if ( SightsOnly ) return float4( m.Emission, m.Opacity );
+		return shaded;
+	}
 
-        [unroll]
-        for (int n = 1; n <= 8; n++) {
-            float wavelength = abs( NDotV ) * k / float(n);
-            float x = saturate( ( wavelength - 400.0f ) / 300.0f );
-
-            float3 col1 = saturate(1 - (c1 * (x - x1)) * (c1 * (x - x1)) - y1);
-            float3 col2 = saturate(1 - (c2 * (x - x2)) * (c2 * (x - x2)) - y2);
-
-            color += col1 + col2;
-        }
-
-        return color;
-    }
-
-    //
-    // Main
-    //
-    float4 MainPs(PixelInput i)  : SV_Target0
-    {
-        Material m = Material::From(i);
-
-        // Shadows
-        #if S_MODE_DEPTH
-        {
-            float flOpacity = CalcBRDFReflectionFactor(dot(-i.vNormalWs.xyz, g_vCameraDirWs.xyz), m.Roughness, 0.04).x;
-
-            flOpacity = pow(flOpacity, 1.0f / 2.0f);
-            flOpacity = lerp(flOpacity, 0.75f, sqrt(m.Roughness));       // Glossiness
-            flOpacity = lerp(flOpacity, 1.0 - dot(-i.vNormalWs.xyz, g_vCameraDirWs.xyz), ( g_flRefractionStrength - 1.0f ) * 5.0f );       // Refraction
-            flOpacity = lerp(1.0f, flOpacity + 0.04f, length(m.Albedo)); // Albedo absorption
-
-            OpaqueFadeDepth(flOpacity, i.vPositionSs.xy);
-
-            return 1;
-        }
-        #endif
-
-        m.Metalness = 0; // Glass is always non-metallic
-
-        float3 vViewRayWs = normalize(i.vPositionWithOffsetWs.xyz);
-        float flNDotV = saturate(dot(-m.Normal, vViewRayWs));
-        float3 vEnvBRDF = CalcBRDFReflectionFactor(flNDotV, m.Roughness, 0.04);
-
-        float4 vDotColor;
-
-        {
-            float4 vRefractionColor = 0;
-
-            float flDepthPs = 1.0f - Depth::GetNormalized( i.vPositionSs.xy );
-            float3 vRefractionWs = RecoverWorldPosFromProjectedDepthAndRay(flDepthPs, normalize(i.vPositionWithOffsetWs.xyz)) - g_vCameraPositionWs;
-            float flDistanceVs = distance(i.vPositionWithOffsetWs.xyz, vRefractionWs);
-
-            float3 vRefractRayWs = refract(vViewRayWs, m.Normal, 1.0 / g_flRefractionStrength);
-            float3 vRefractWorldPosWs = i.vPositionWithOffsetWs.xyz + vRefractRayWs * flDistanceVs;
-
-            float4 vPositionPs = Position4WsToPs( float4(vRefractWorldPosWs, 0));
-
-            float2 vPositionSs = vPositionPs.xy / vPositionPs.w;
-            vPositionSs = vPositionSs * 0.5 + 0.5;
-
-            vPositionSs.y = 1.0 - vPositionSs.y;
-
-            float flAmount;
-            float3 vAlbedoTint = m.Albedo;
-            vAlbedoTint += GetIridescence( vViewRayWs, m.Normal, g_flIridescence ) * g_flIridescenceScale * m.Albedo;
-
-            //
-            // Color and blur
-            //
-            {
-                flAmount = g_flBlurAmount * m.Roughness * (1.0 - (1.0 / flDistanceVs));
-
-                // Isotropic blur based on grazing angle
-                flAmount /= flNDotV;
-
-                const int nNumMips = 7;
-
-                float2 vUV = float2(vPositionSs) * g_vFrameBufferCopyInvSizeAndUvScale.zw;
-
-                vRefractionColor = g_tFrameBufferCopyTexture.SampleLevel( g_sTrilinearMirror, vUV, sqrt(flAmount) * nNumMips );
-            }
-
-            // Blend
-            {
-                m.Emission = lerp(vRefractionColor.xyz, 0.0f, vEnvBRDF);
-                m.Emission *= vAlbedoTint;
-                m.Albedo = 0;            
-            }
-
-            // Sight dot
-            {
-                float3 vRedDotColor = g_vSightLightColor * 20.0f;
-
-                float3 vCameraToPosition = i.vPositionWithOffsetWs;
-                float3 vCameraDir = normalize( vCameraToPosition );
-
-                float flProjectDirOntoNormal = 1.0f / dot( vCameraDir, m.Normal );
-                float flProjectA =  -g_flSightDistanceScale * flProjectDirOntoNormal ;
-
-                float flProjectDirOntoTangentU = dot( vCameraDir, i.vTangentUWs ) ;
-                float flProjectDirOntoTangentV = dot( vCameraDir, i.vTangentVWs ) ;
-
-                float2 vRedDotUV = saturate( i.vTextureCoords.xy + ( flProjectA * 0.5 ) * float2( flProjectDirOntoTangentU, flProjectDirOntoTangentV ) );
-                float2 vRedDotUV2 = saturate( i.vTextureCoords.xy + ( flProjectA * 1.1 ) * float2( flProjectDirOntoTangentU, flProjectDirOntoTangentV ) );
-                float2 vRedDotUV3 = saturate( i.vTextureCoords.xy + ( flProjectA * 1.2 ) * float2( flProjectDirOntoTangentU, flProjectDirOntoTangentV ) );
-                
-                float flRedDot = Tex2DLevelS(g_tRedDot, g_sSampler0, vRedDotUV, sqrt(flAmount) * 7 ).r;
-                flRedDot += Tex2DLevelS(g_tRedDot, g_sSampler0, vRedDotUV2, sqrt(flAmount) * 7 ).g;
-                flRedDot += Tex2DLevelS(g_tRedDot, g_sSampler0, vRedDotUV3, sqrt(flAmount) * 7 ).b;
-
-                vDotColor = float4( flRedDot * vRedDotColor * vAlbedoTint, flRedDot );
-                m.Emission = lerp(m.Emission, vDotColor.rgb, vDotColor.a );
-            }
-
-            #if S_MODE_TOOLS_VIS
-                m.Albedo = m.Emission;
-                m.Emission = 0;
-            #endif
-        }
-
-        #if S_RENDER_SIGHTS_ONLY
-            return vDotColor;
-        #endif
-
-        return ShadingModelStandard::Shade(i, m);
-    }
+	// Depth and shadows, as the .shader's depth mode: the environment reflection at the view's angle (the geometric
+	// normal's), made more opaque by roughness, refraction and albedo
+	public float ShadowOpacity( SurfaceInput i )
+	{
+		SurfaceOutput m = SurfaceOutput.FromCommonInputs( i, Color, Normal, Rma, TintColor );
+		float facing = dot( -i.Normal, i.CameraDirection );
+		float opacity = ReflectionFactor( facing, m.Roughness, 0.04 ).x;
+		opacity = pow( opacity, 1.0f / 2.0f );
+		opacity = lerp( opacity, 0.75f, sqrt( m.Roughness ) );
+		opacity = lerp( opacity, 1.0 - facing, ( RefractionStrength - 1.0f ) * 5.0f );
+		return lerp( 1.0f, opacity + 0.04f, length( m.Albedo ) );
+	}
 }
