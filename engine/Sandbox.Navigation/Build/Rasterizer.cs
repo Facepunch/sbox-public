@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Nav.Build;
 
@@ -330,6 +331,7 @@ internal static class Rasterizer
 	}
 
 	// Splits a convex polygon at y = offset. A vertex on the line goes to both sides.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	public static void DivideY( Span<Vector3> source, int count, Span<Vector3> below, out int belowCount, Span<Vector3> above, out int aboveCount, float offset )
 	{
 		int nb = 0, na = 0;

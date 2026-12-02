@@ -1,4 +1,5 @@
 using System.Runtime.Intrinsics;
+using System.Runtime.CompilerServices;
 
 namespace Nav.Build;
 
@@ -29,6 +30,7 @@ internal sealed class CompactField
 	public static int Connection( uint con, int direction ) => (int)(con >> (direction * 6)) & 63;
 
 	// True when the 16 values from at on all equal value.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	public static bool All( ushort[] values, int at, int value )
 	{
 		var block = values.AsSpan( at, BlockSize );
@@ -36,6 +38,7 @@ internal sealed class CompactField
 		return block.IndexOfAnyExcept( (ushort)value ) < 0;
 	}
 
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	public static bool All( byte[] values, int at, int value )
 	{
 		var block = values.AsSpan( at, BlockSize );
@@ -56,6 +59,7 @@ internal sealed class CompactField
 
 	// values[i] = table[values[i]] for a stretch of spans, a block at a time where they all hold the same value.
 	// Values from limit on are left alone.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	public static void Map( ushort[] values, int from, int to, ushort[] table, int limit )
 	{
 		int i = from;
@@ -103,6 +107,7 @@ internal sealed class OpenBlocks
 	public int PerRow;
 
 	// True when each of the 16 spans from first on connects to all four neighbours, as span 0 of each.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	static bool Connected( uint[] con, int first )
 	{
 		var block = con.AsSpan( first, CompactField.BlockSize );

@@ -38,7 +38,7 @@ public class AppSystem
 		}
 
 		// check core count, ram, os?
-		// rendersystemvulkan ends up checking gpu, driver, vram later on
+		// Borealis.Gpu checks the GPU, driver and VRAM when it makes its device
 
 	}
 
@@ -62,13 +62,13 @@ public class AppSystem
 	}
 
 	/// <summary>
-	/// Native's rendering pipeline gets its layers from Sandbox.SceneRenderer, which also renders cameras when
-	/// <c>r_managed_scene</c> is on. It references the engine, so it's registered with it here.
+	/// Sandbox.Rendering renders cameras through Borealis on the process's Borealis.Gpu device. It references the engine, so
+	/// it's registered with it here.
 	/// </summary>
 	protected static void InstallRenderers()
 	{
 		Application.IsShuttingDown = false;
-		SceneRenderer.EngineHooks.Install();
+		Rendering.EngineHooks.Install();
 	}
 
 	void SetupEnvironment()
@@ -190,6 +190,9 @@ public class AppSystem
 
 	public virtual void Shutdown()
 	{
+		// The render thread finishes the last frame handed to it and stops before anything it draws with is let go of
+		gameWindow?.StopRenderThread();
+
 		Sandbox.Diagnostics.Profiler.Shutdown();
 		startupWindow?.Dispose();
 		startupWindow = null;
@@ -255,7 +258,10 @@ public class AppSystem
 		PackageManager.UnmountAll();
 
 		// Release all cached stylesheets — their Styles hold Lazy<Texture> refs
-		UI.StyleSheet.ResetStyleSheets();
+		UI.StyleSheet.ReleaseAll();
+
+		// The particle lighting's unlit texture lives as long as the process; the sweep below would only drop its reference
+		ParticleLightingSystem.Shutdown();
 
 		// Prevent static constructors triggered during the teardown sweep below from loading new resources
 		Application.IsShuttingDown = true;
@@ -298,12 +304,8 @@ public class AppSystem
 		TextRendering.Shutdown();
 		NativeResourceCache.ClearCache();
 
-		// Renderpipeline may hold onto native resources, clear them out
-		RenderPipeline.Shutdown();
-		ShadowMapperCallbacks.Shutdown();
-
-		// So may the managed scene renderer, if r_managed_scene loaded it
-		Rendering.ManagedSceneRendering.Shutdown();
+		// Borealis holds GPU resources on its Borealis.Gpu device
+		Rendering.SceneRenderer.Shutdown();
 
 		// Destroy all cached render targets immediately — must happen before
 		// GlobalContext.Shutdown() so ResourceSystem is still alive for Unregister calls.
@@ -325,6 +327,10 @@ public class AppSystem
 		// will run during shutdown so these would otherwise leak.
 		EngineLoop.DrainFrameEndDisposables();
 		MainThread.RunQueues();
+
+		// No more frames: the game window's frame target goes now, not after the leak check with the window
+		gameWindow?.ReleaseFrameTarget();
+		Graphics.ReleaseFrameState();
 
 		// Run GC and finalizers to clear any resources held by managed
 		GC.Collect();
@@ -402,8 +408,11 @@ public class AppSystem
 		Bootstrap.StartStartupClock();
 		InstallRenderers();
 
-		commandLine ??= System.Environment.CommandLine;
+		commandLine ??= Utility.CommandLine.CommandLineString ?? System.Environment.CommandLine;
 		commandLine = commandLine.Replace( ".dll", ".exe" ); // uck
+
+		// Sound reads wave data from memory-mapped files instead of a 256 MiB arena native commits up front (S_Init)
+		commandLine += " -memory_map_sound";
 
 		_appSystem = CMaterialSystem2AppSystemDict.Create( createInfo.ToMaterialSystem2AppSystemDictCreateInfo() );
 
@@ -472,7 +481,6 @@ public class AppSystem
 		}
 
 		Bootstrap.BeginResourceScan();
-		gameWindow?.InitializeRendering();
 		gameWindow?.UpdateStartupProgress( 0.22f, "Loading shaders" );
 		Bootstrap.Init();
 		gameWindow?.UpdateStartupProgress( 0.4f, Application.IsStandalone ? "Loading the game" : "Building the menu" );

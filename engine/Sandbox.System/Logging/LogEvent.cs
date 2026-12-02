@@ -76,7 +76,8 @@ namespace Sandbox
 		/// <summary>
 		/// A copy for sinks that keep events around: reference-type arguments are held through
 		/// <see cref="WeakReference"/>, so a stored event never keeps a logged object - and whatever it
-		/// references, like a closed scene - alive. Read them back with <see cref="GetArgument"/>.
+		/// references, like a closed scene - alive. A value of a game's own value type is kept as its text: boxed, it would keep
+		/// the game's assembly, its statics and its last scene alive. Read them back with <see cref="GetArgument"/>.
 		/// </summary>
 		internal readonly LogEvent WithWeakArguments()
 		{
@@ -87,12 +88,26 @@ namespace Sandbox
 			for ( int i = 0; i < arguments.Length; i++ )
 			{
 				var argument = arguments[i];
-				weak[i] = argument is null || argument is string || argument.GetType().IsValueType ? argument : new WeakReference( argument );
+				weak[i] = argument is null || argument is string ? argument
+					: argument.GetType() is { IsValueType: true } type ? (type.Assembly.IsCollectible ? Text( argument ) : argument)
+					: new WeakReference( argument );
 			}
 
 			var copy = this;
 			copy.Arguments = weak;
 			return copy;
+		}
+
+		static string Text( object value )
+		{
+			try
+			{
+				return value.ToString();
+			}
+			catch ( Exception )
+			{
+				return value.GetType().Name;
+			}
 		}
 
 		/// <summary>

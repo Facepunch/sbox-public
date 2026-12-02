@@ -50,6 +50,22 @@ internal static class ReflectionUtility
 		return true;
 	}
 
+	/// <summary>
+	/// Empty System.Text.Json's type metadata caches in every serializer options instance, as hotload does. Each options
+	/// instance keeps what it worked out about every type it has serialized, keyed by the type: a game type serialized
+	/// through the engine's long-lived options keeps that game's assembly context, its statics and its last scene alive after
+	/// it closes. They fill again as they're used. True if they were emptied.
+	/// </summary>
+	public static bool ForgetSerializerTypes()
+	{
+		var handler = typeof( System.Text.Json.JsonSerializerOptions ).Assembly.GetType( "System.Text.Json.JsonSerializerOptionsUpdateHandler" );
+		var clear = handler?.GetMethod( "ClearCache", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof( Type[] )] );
+		if ( clear is null ) return false;
+
+		clear.Invoke( null, [null] );
+		return true;
+	}
+
 	/// <summary>The methods in the runtime's static instantiation cache, for <see cref="ForgetCollectibleMethodInstantiations"/> and tests.</summary>
 	internal static IEnumerable<MethodInfo> MethodInstantiations( FieldInfo field = null )
 	{
@@ -115,11 +131,11 @@ internal static class ReflectionUtility
 
 				try
 				{
-					// Direct match — null the field itself
+					// Direct match — null the field itself. A Lazy<T> of one holds its value as strongly.
 					Type matchedTarget = null;
 					foreach ( var targetType in targetTypes )
 					{
-						if ( targetType.IsAssignableFrom( field.FieldType ) )
+						if ( targetType.IsAssignableFrom( field.FieldType ) || IsLazyOf( field.FieldType, targetType ) )
 						{
 							matchedTarget = targetType;
 							break;
@@ -168,6 +184,9 @@ internal static class ReflectionUtility
 			}
 		}
 	}
+
+	static bool IsLazyOf( Type type, Type targetType ) =>
+		type.IsGenericType && type.GetGenericTypeDefinition() == typeof( Lazy<> ) && targetType.IsAssignableFrom( type.GetGenericArguments()[0] );
 
 	/// <summary>
 	/// Cheap static-type filter run before <see cref="FieldInfo.GetValue"/> so unrelated static fields

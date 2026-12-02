@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Nav.Build;
 
 // Walks the outline of every region, simplifies it and joins the holes of a region to its outline.
@@ -48,6 +50,7 @@ internal sealed class ContourBuilder
 
 	// Runs on the regions RegionBuilder.Build left in the field, with the same open blocks and border.
 	// Vertices come out in cells from the corner of the field without its border.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	public bool Build( CompactField field, OpenBlocks open, int border, float maxError, int maxEdgeLength, out string? error )
 	{
 		int w = field.Width;
@@ -136,6 +139,7 @@ internal sealed class ContourBuilder
 		return Count == 0 || MergeHoles( field.RegionCount, out error );
 	}
 
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	void FlagColumns( CompactField field, int from, int to )
 	{
 		var index = field.Index;
@@ -296,6 +300,7 @@ internal sealed class ContourBuilder
 
 	// The highest floor of the up to four spans that meet at the corner ahead and to the right of the
 	// direction, and whether the corner sits on the border between two tiles and can be dropped later.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	static int CornerHeight( CompactField field, int column, int i, int direction, out bool borderVertex )
 	{
 		var index = field.Index;

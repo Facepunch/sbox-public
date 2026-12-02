@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Nav.Build;
 
 // Layer regions: every row is swept into runs, runs join the region below them when they match it
@@ -31,6 +33,7 @@ internal sealed class RegionBuilder
 
 	// Regions for the field without its border, which is only read: it stands for whatever continues in
 	// the next tile. open are the open blocks of the field for the same border.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	public bool Build( CompactField field, OpenBlocks open, int border, int minRegionCells, out string? error )
 	{
 		int w = field.Width, h = field.Height;
@@ -145,6 +148,7 @@ internal sealed class RegionBuilder
 		return true;
 	}
 
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	bool SweepColumns( CompactField field, int from, int to )
 	{
 		int w = field.Width;
@@ -194,6 +198,7 @@ internal sealed class RegionBuilder
 
 	// SweepColumns over an open block, whose spans have their western neighbour just before them and their southern
 	// one at the same place in the row before.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	bool SweepOpenColumns( CompactField field, int column )
 	{
 		var area = field.Area;
@@ -243,6 +248,7 @@ internal sealed class RegionBuilder
 		return true;
 	}
 
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	void Sample( int run, int below, int count )
 	{
 		if ( runNeighbour[run] == 0 || runNeighbour[run] == below )
@@ -282,6 +288,7 @@ internal sealed class RegionBuilder
 	}
 
 	// Size, area, border contact, neighbours and overlaps of every region, from one pass over the spans.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	void Collect( CompactField field, OpenBlocks open, int border, int regionCount )
 	{
 		int w = field.Width;
@@ -380,6 +387,7 @@ internal sealed class RegionBuilder
 		}
 	}
 
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	void Neighbour( int r, int other, int regionCount )
 	{
 		if ( other == r ) return;
