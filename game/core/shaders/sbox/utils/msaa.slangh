@@ -1,0 +1,43 @@
+#ifndef MSAA_UTILS_HLSL
+#define MSAA_UTILS_HLSL
+
+#include "sbox/classes/depth.slangh"
+struct MSAAUtils
+{
+    // A full-resolution gather uses lane offsets x=(0,1), y=(1,1), z=(1,0), w=(0,0).
+    static float2 GetGatherUv( float4 vPositionSs )
+    {
+        return ( vPositionSs.xy ) * g_vInvViewportSize.xy;
+    }
+
+    // At a pixel centre, lane w holds the current texel. Choose the lane closest in depth to the sample.
+    static int GetSampleIndex( float4 vPositionSs, float2 uv )
+    {
+        float4 depthDiffs = abs( vPositionSs.z - g_tDepthChain.GatherRed( g_sBilinearClamp, uv ) );
+
+        // Branchless argmin: pairwise tournament, index assembled as bit0 + 2*bit1
+        float2 sel  = step( depthDiffs.yw, depthDiffs.xz ); // winner within pairs (x,y) and (z,w)
+        float2 best = min( depthDiffs.xz, depthDiffs.yw );
+        float  pair = step( best.y, best.x );
+
+        return (int)dot( float2( lerp( sel.x, sel.y, pair ), pair ), float2( 1, 2 ) );
+    }
+
+    // Samples a full-resolution single-channel texture, matching depth at MSAA edges.
+    static float SampleRed( Texture2D tTex, float4 vPositionSs )
+    {
+        float2 uv = GetGatherUv( vPositionSs );
+
+        if ( g_nMSAASampleCount == 1 )
+            return tTex.SampleLevel( g_sPointClamp, uv, 0 ).r;
+
+        // When the four mask values agree, lane selection has no effect and the depth gather can be skipped.
+        float4 values = tTex.GatherRed( g_sBilinearClamp, uv );
+        [branch]
+        if ( all( values.xzw == values.yyy ) )
+            return values.y;
+        return values[ GetSampleIndex( vPositionSs, uv ) ];
+    }
+};
+
+#endif // MSAA_UTILS_HLSL

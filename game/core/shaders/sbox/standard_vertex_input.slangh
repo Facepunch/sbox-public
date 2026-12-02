@@ -1,0 +1,7 @@
+#include "sbox/vertex_input.slangh"
+
+#if ( D_BAKED_LIGHTING_FROM_LIGHTMAP )
+	float2 vLightmapUV : TEXCOORD3 < Semantic( LightmapUV ); >;
+#endif
+
+#define SHARED_STANDARD_VS_INPUT_DEFINED

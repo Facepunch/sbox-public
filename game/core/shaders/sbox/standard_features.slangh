@@ -1,0 +1,11 @@
+#include "sbox/features.slangh"
+
+Feature( F_ALPHA_TEST, 0..1, "Translucent" );
+Feature( F_TRANSLUCENT, 0..1, "Translucent" );
+Feature( F_ADDITIVE_BLEND, 0..1, "Translucent" );
+
+FeatureRule( Allow1( F_ALPHA_TEST, F_TRANSLUCENT ), "Translucent and Alpha Test are not compatible" );
+FeatureRule( Requires1( F_ADDITIVE_BLEND, F_TRANSLUCENT ), "Requires translucency" );
+FeatureRule( Allow1( F_TRANSLUCENT, F_DO_NOT_CAST_SHADOWS ), "Translucent and Do Not Cast Shadows are not compatible" );
+
+Feature( F_TINT_MASK, 0..1, "Color" );

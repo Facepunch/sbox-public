@@ -1,0 +1,55 @@
+// PassModule reads combo, feature and render-state declarations from source, including headers
+// (docs/reference/borealis-pass-modules.md).
+// PROGRAM selects vertex (1), pixel (2), compute (6), task (9) or mesh (10).
+#ifndef SBOX_PASS_SLANGH
+#define SBOX_PASS_SLANGH
+
+#include "sbox/system.slangh"
+
+// PassModule reads these declarations before compilation. Empty macros allow the same state in multiple conditional branches.
+#undef RenderState
+#define RenderState( ... )
+#undef BoolAttribute
+#define BoolAttribute( ... )
+#undef FloatAttribute
+#define FloatAttribute( ... )
+#undef Float3Attribute
+#define Float3Attribute( ... )
+
+// What system.fxc doesn't declare: a FEATURES block's lines and the rarer attributes
+#ifndef Feature
+#define Feature( ... )
+#endif
+#ifndef ComboRule
+#define ComboRule( ... )
+#endif
+#ifndef IntAttribute
+#define IntAttribute( ... )
+#endif
+#ifndef StringAttribute
+#define StringAttribute( ... )
+#endif
+#ifndef Float2Attribute
+#define Float2Attribute( ... )
+#endif
+#ifndef Float4Attribute
+#define Float4Attribute( ... )
+#endif
+
+// A vertex stage that makes each primitive's geometry itself, where a .shader had a geometry stage:
+// ExpandPrimitives( POINTS | LINES | TRIANGLES | VERTICES, vertices, TRIANGLE_STRIP | LINE_LIST ). The draw runs that
+// many vertices (SV_VertexID) for each point, line, triangle or vertex it's given, with the primitive's vertices as
+// per-instance inputs: a line's second end and a triangle's second and third corners at their semantics' index plus 4
+// and plus 8. Read by the compiler with the vertex stage's combos, as RenderState is with the pixel stage's
+#define ExpandPrimitives( ... )
+
+// A standalone module describes the shader itself, with no .shader_c read for it on Borealis.Gpu (one beside it is only Source
+// 2's renderer's): Mode( Name [, S_MODE_X] [, "fallback.shader"] ); for each mode, in order. See docs/reference/borealis-standalone-modules.md
+#define Mode( ... )
+
+// Engine-internal, for the engine's own modules alone: where the condition holds for the stage's combos, GPU-driven buckets
+// use a separate variant (BOREALIS_GPU_DRIVEN) that fetches vertices by SV_VulkanVertexID. Any other module naming it
+// doesn't compile: the engine generates its GPU-driven form (PassModule.GeneratesGpuDriven).
+#define GpuDrivenVariant( ... )
+
+#endif
