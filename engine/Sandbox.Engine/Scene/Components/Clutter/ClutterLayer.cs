@@ -226,7 +226,12 @@ class ClutterLayer
 				AddModelInstance( WorldToTile( instance.Position ), new ClutterInstance
 				{
 					Transform = new Transform( instance.Position, instance.Rotation, instance.Scale ),
-					Entry = new ClutterEntry { Model = model }
+					Entry = new ClutterEntry
+					{
+						Model = model,
+						CastShadows = !instance.ShadowsDisabled,
+						EnablePhysics = !instance.PhysicsDisabled
+					}
 				} );
 			}
 		}

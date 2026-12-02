@@ -11,9 +11,13 @@ public sealed partial class ClutterGridSystem
 	/// </summary>
 	public sealed class ClutterStorage : BlobData, IBlobReferences
 	{
-		public override int Version => 1;
+		public override int Version => 2;
 
-		public record struct Instance( Vector3 Position, Rotation Rotation, float Scale = 1f );
+		public record struct Instance( Vector3 Position, Rotation Rotation, float Scale = 1f )
+		{
+			internal bool ShadowsDisabled { get; init; }
+			internal bool PhysicsDisabled { get; init; }
+		}
 
 		private Dictionary<string, List<Instance>> _instances = [];
 
@@ -95,6 +99,11 @@ public sealed partial class ClutterGridSystem
 		/// </summary>
 		public void AddInstance( string modelPath, Vector3 position, Rotation rotation, float scale = 1f )
 		{
+			AddInstance( modelPath, position, rotation, scale, castShadows: true, enablePhysics: true );
+		}
+
+		internal void AddInstance( string modelPath, Vector3 position, Rotation rotation, float scale, bool castShadows, bool enablePhysics )
+		{
 			if ( string.IsNullOrEmpty( modelPath ) ) return;
 
 			if ( !_instances.TryGetValue( modelPath, out var list ) )
@@ -103,7 +112,7 @@ public sealed partial class ClutterGridSystem
 				_instances[modelPath] = list;
 			}
 
-			list.Add( new Instance( position, rotation, scale ) );
+			list.Add( new Instance( position, rotation, scale ) { ShadowsDisabled = !castShadows, PhysicsDisabled = !enablePhysics } );
 		}
 
 		/// <summary>
@@ -179,6 +188,8 @@ public sealed partial class ClutterGridSystem
 					writer.Stream.Write( instance.Position );
 					writer.Stream.Write( instance.Rotation );
 					writer.Stream.Write( instance.Scale );
+					writer.Stream.Write( instance.ShadowsDisabled );
+					writer.Stream.Write( instance.PhysicsDisabled );
 				}
 			}
 		}
@@ -189,6 +200,8 @@ public sealed partial class ClutterGridSystem
 		public override void Deserialize( ref Reader reader )
 		{
 			_instances.Clear();
+
+			var hasInstanceFlags = reader.DataVersion >= 2;
 
 			// Read model count
 			var modelCount = reader.Stream.Read<int>();
@@ -210,7 +223,10 @@ public sealed partial class ClutterGridSystem
 					var rotation = reader.Stream.Read<Rotation>();
 					var scale = reader.Stream.Read<float>();
 
-					instances.Add( new Instance( position, rotation, scale ) );
+					var shadowsDisabled = hasInstanceFlags && reader.Stream.Read<bool>();
+					var physicsDisabled = hasInstanceFlags && reader.Stream.Read<bool>();
+
+					instances.Add( new Instance( position, rotation, scale ) { ShadowsDisabled = shadowsDisabled, PhysicsDisabled = physicsDisabled } );
 				}
 
 				if ( !string.IsNullOrEmpty( modelPath ) && instances.Count > 0 )
