@@ -265,9 +265,8 @@ static class MixingThread
 	}
 
 	/// <summary>
-	/// Decode one buffer of audio from every active sampler. One after another: a buffer's worth of decoding is a few
-	/// microseconds a voice, less than handing it out to other threads costs, and the mix doesn't wait on threads the
-	/// game is busy with.
+	/// Advance each sampler and fill the buffers used by the mix. This runs on the mix thread
+	/// so it can keep sampling while game workers are busy.
 	/// </summary>
 	static void SampleVoices( VoiceFrameSnapshot snapshot )
 	{
@@ -276,7 +275,7 @@ static class MixingThread
 		foreach ( var v in CollectionsMarshal.AsSpan( snapshot.Voices ) )
 		{
 			if ( v.Sampler is null ) continue;
-			v.Handle.SampleWithSeek( v.Sampler, v.Pitch );
+			v.Handle.SampleWithSeek( v.Sampler, v.Pitch, v.SourceCount != 0 );
 		}
 	}
 

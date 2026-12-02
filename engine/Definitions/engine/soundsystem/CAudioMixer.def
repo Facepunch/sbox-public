@@ -1,4 +1,6 @@
 
+include "../soundsystem/lowlevel/mix.h"
+
 native class CAudioMixer
 {
 	[nogc]
@@ -51,7 +53,7 @@ native class CAudioMixer
 	[nogc]
 	void EnableLooping( bool bEnable );
 
-	inline bool TrySample( float pitch, CAudioMixDeviceBuffers buffers, cref out int samplePosition )
+	inline bool TrySample( float pitch, CAudioMixDeviceBuffers buffers, bool mixSamples, cref out int samplePosition )
 	{
 		*__samplePosition = 0;
 		if ( self->IsReadyToMix() && self->ShouldContinueMixing() )
@@ -59,7 +61,26 @@ native class CAudioMixer
 			auto *source = self->GetSource();
 			const int channelCount = source ? source->ChannelCount() : 1;
 			if ( channelCount != buffers->m_nChannelCount ) return false;
-			self->ReadToBuffer( pitch, buffers );
+			if ( mixSamples )
+			{
+				self->ReadToBuffer( pitch, buffers );
+			}
+			else
+			{
+				const auto *mixerData = self->GetMixerData();
+				if ( mixerData->m_nChannels == channelCount )
+				{
+					audio_source_input_t input{};
+					mixerData->CreateSourceInputForChannel( &input, 0 );
+					auto index = mixerData->m_indexState;
+					AdvanceSource( input, pitch, &index );
+					self->UpdateMixerState( index );
+				}
+				else
+				{
+					Warning( "ReadToBuffer: Channel Counts don't match!\n" );
+				}
+			}
 		}
 		else
 		{

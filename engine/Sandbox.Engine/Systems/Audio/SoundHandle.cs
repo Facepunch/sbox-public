@@ -295,12 +295,12 @@ public partial class SoundHandle : IValid, IDisposable
 	}
 
 	/// <summary>Mix-thread: apply any pending seek, sample, then publish the position back to the main thread.</summary>
-	internal void SampleWithSeek( AudioSampler s, float pitch )
+	internal void SampleWithSeek( AudioSampler s, float pitch, bool mixSamples )
 	{
 		int pending = System.Threading.Interlocked.Exchange( ref _pendingSeekSample, -1 );
 		if ( pending >= 0 ) s.SamplePosition = pending;
 
-		var samplePosition = s.Sample( pitch );
+		var samplePosition = s.Sample( pitch, mixSamples );
 
 		if ( System.Threading.Volatile.Read( ref _pendingSeekSample ) < 0 )
 		{
