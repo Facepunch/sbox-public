@@ -340,7 +340,12 @@ public partial class GameObject : IJsonConvert, IComponentLister, BytePack.ISeri
 		//
 		// Let components react to this
 		//
-		Components.ForEach( "OnParentChanged", false, c => c.OnParentChangedInternal( oldParent, parent ) );
+		if ( Components.Count > 0 )
+		{
+			var previousParent = oldParent;
+			var newParent = parent;
+			Components.ForEach( "OnParentChanged", false, c => c.OnParentChangedInternal( previousParent, newParent ) );
+		}
 
 		// We should tell our children and they should tell their children, propogate it down
 		// as like a OnHierarchyChanged or something
