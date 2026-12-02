@@ -71,6 +71,7 @@ partial class ObjectSelection
 					CreateButton( "Bake Scale", "meshtools/object_selection_buttons/bake_scale.png", null, BakeScale, _meshes.Length > 0, grid );
 					CreateButton( "Convert To Mesh", "meshtools/object_selection_buttons/convert_to_mesh.png", "mesh.convert-model-to-mesh", ConvertModelsToMeshes, _modelRenderers.Length > 0, grid );
 					CreateButton( "Save To Model", "meshtools/object_selection_buttons/save_to_model.png", null, SaveToModel, _meshes.Length > 0, grid );
+					CreateButton( "Export Selected Meshes…", "file_upload", null, () => MeshExportDialog.Show( _meshes ), _meshes.Length > 0, grid );
 
 					grid.AddStretchCell();
 

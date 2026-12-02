@@ -60,6 +60,8 @@ registers.
 `get_selection`, `set_selection`, `spawn_model`, `spawn_models`, `scene_trace`, `undo`, `redo`,
 `get_editor_camera`, `set_editor_camera`, `editor_camera_screenshot`, `camera_screenshot`.
 
+`export_meshes` writes editable meshes to an absolute OBJ, FBX or DMX path. Pass game object IDs from `scene_tree`, or omit `ids` to export the editor selection. Existing files require `overwrite: true`.
+
 **`scenefile`** — scene tabs. `open_scene`, `switch_scene`, `save_scene`, `close_scene`.
 
 **`component`** — `get_component_type`: every inspector property of a component type, with types

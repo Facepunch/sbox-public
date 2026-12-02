@@ -291,6 +291,19 @@
 			]
 		},
 		{
+			"Name": "ufbx-write",
+			"Comment": "FBX export library.",
+			"UsedBy": [
+				"toolframework2"
+			],
+			"License": "MIT",
+			"ProjectUrl": "https://github.com/ufbx/ufbx-write",
+			"Linkage": "static",
+			"Copyright": [
+				"2026 Samuli Raivio"
+			]
+		},
+		{
 			"Name": "VHACD",
 			"Comment": "Volumetric Hierarchical Approximate Convex Decomposition.",
 			"UsedBy": [
