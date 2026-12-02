@@ -735,22 +735,37 @@ internal class DeltaSnapshotSystem
 			_clusterObjects[i] = _clusterObjects[i] with { FirstEntry = _clusterObjects[i].FirstEntry - used };
 	}
 
-	void WriteObject( ref ByteStream writer, LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
+	// Keep the field order and sizes identical to the individual reads in the packet decoder.
+	[StructLayout( LayoutKind.Sequential, Pack = 1 )]
+	readonly struct ClusterObjectHeader( ushort version, uint snapshotId, Guid objectId, ushort entryCount )
 	{
-		writer.Write( local.Version );
-		writer.Write( local.SnapshotId );
-		writer.Write( local.ObjectId );
-		WriteEntries( ref writer, entries );
+		public readonly ushort Version = version;
+		public readonly uint SnapshotId = snapshotId;
+		public readonly Guid ObjectId = objectId;
+		public readonly ushort EntryCount = entryCount;
 	}
 
-	static void WriteEntries( ref ByteStream writer, List<LocalSnapshotState.Entry> entries )
+	[StructLayout( LayoutKind.Sequential, Pack = 1 )]
+	readonly struct SnapshotEntryHeader( int slot, int length )
 	{
-		writer.Write( (ushort)entries.Count );
+		public readonly int Slot = slot;
+		public readonly int Length = length;
+	}
 
+	void WriteObject( ref ByteStream writer, LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
+	{
+		writer.Write( new ClusterObjectHeader( local.Version, local.SnapshotId, local.ObjectId, (ushort)entries.Count ) );
+		WriteEntryData( ref writer, entries );
+	}
+
+	static void WriteEntryData( ref ByteStream writer, List<LocalSnapshotState.Entry> entries )
+	{
 		foreach ( var entry in entries )
 		{
-			writer.Write( entry.Slot );
-			writer.WriteArray( entry.Value );
+			var value = entry.Value;
+			writer.Write( new SnapshotEntryHeader( entry.Slot, value?.Length ?? -1 ) );
+			if ( value is { Length: > 0 } )
+				writer.Write( value );
 		}
 	}
 
@@ -1466,7 +1481,8 @@ internal class DeltaSnapshotSystem
 		writer.Write( local.Version );
 		writer.Write( local.SnapshotId );
 		writer.Write( SendTime );
-		WriteEntries( ref writer, entries );
+		writer.Write( (ushort)entries.Count );
+		WriteEntryData( ref writer, entries );
 
 		return writer;
 	}
