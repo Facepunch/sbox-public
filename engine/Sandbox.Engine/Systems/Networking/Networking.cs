@@ -319,7 +319,7 @@ public static partial class Networking
 
 	internal static void Bootstrap()
 	{
-		if ( SteamNative.NetworkingSockets.Initialize( ConnectionTimeout ) )
+		if ( SteamNative.NetworkingSockets.Initialize( ConnectionTimeout, Application.IsDedicatedServer ) )
 		{
 			Log.Info( "Bootstrap Networking..." );
 			_appliedNetworkConditions = null;

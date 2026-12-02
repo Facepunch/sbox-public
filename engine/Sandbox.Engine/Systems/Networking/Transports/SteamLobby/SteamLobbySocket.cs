@@ -25,6 +25,11 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 
 	ulong Id => SteamLobby.Id;
 
+	// Asks Steam, not Connections, which lags behind a member who has only just joined
+	bool ILobby.AcceptsSessionFrom( ulong steamId ) => !_disposed && SteamLobby.GetMemberIds().Contains( steamId );
+
+	IEnumerable<ulong> ILobby.GetSessionMembers() => _disposed ? [] : SteamLobby.GetMemberIds().Where( id => id != SteamClient.SteamId.ValueUnsigned );
+
 	NetworkSystem System;
 	volatile bool _disposed;
 

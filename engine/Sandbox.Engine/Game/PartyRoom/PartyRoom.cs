@@ -132,6 +132,16 @@ public partial class PartyRoom : ILobby
 			Event.EventSystem.RunInterface<IEventListener>( x => x.OnLeftParty( Current ) );
 		}
 
+		if ( SteamNative.NetworkingMessages.IsAvailable() )
+		{
+			var localId = SteamClient.SteamId.ValueUnsigned;
+			foreach ( var memberId in steamLobby.GetMemberIds() )
+			{
+				if ( memberId != 0 && memberId != localId )
+					SteamNative.NetworkingMessages.CloseChannelWithUser( memberId, NetworkChannel );
+			}
+		}
+
 		steamLobby.Leave();
 		steamLobby = default;
 
@@ -395,6 +405,11 @@ public partial class PartyRoom : ILobby
 
 	ulong ILobby.Id => steamLobby.Id;
 
+	// Party voice is sent member to member
+	bool ILobby.AcceptsSessionFrom( ulong steamId ) => steamLobby.GetMemberIds().Contains( steamId );
+
+	IEnumerable<ulong> ILobby.GetSessionMembers() => steamLobby.GetMemberIds().Where( id => id != SteamClient.SteamId.ValueUnsigned );
+
 	/// <summary>
 	/// What package is this party's owner playing?
 	/// </summary>
@@ -456,6 +471,11 @@ public partial class PartyRoom : ILobby
 	void ILobby.OnMemberLeave( Friend friend )
 	{
 		Log.Info( $"Party member leave {friend}" );
+		if ( SteamNative.NetworkingMessages.IsAvailable() )
+		{
+			SteamNative.NetworkingMessages.CloseChannelWithUser( friend.Id, NetworkChannel );
+		}
+
 		OnLeave?.Invoke( friend );
 
 		using ( GlobalContext.MenuScope() )

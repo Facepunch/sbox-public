@@ -65,6 +65,7 @@ managed static class Sandbox.SteamApi.Callbacks
 	static void SocketDisconnected( HSteamListenSocket socket, HSteamNetConnection connection );
 	static bool ShouldAcceptConnection( HSteamListenSocket socket, HSteamNetConnection connection );
 	static void Disconnected( HSteamNetConnection connection, int reasonCode, string reasonString );
+	static bool ShouldAcceptSession( ulong steamId );
 	static void MessagingSessionAccepted( ulong steamId );
 	static void MessagingSessionFailed( ulong steamId, ESteamNetworkingConnectionState state, int reasonCode, string reason );
 }
@@ -201,6 +202,7 @@ native static class Steam.Networking.Messages as SteamNative.NetworkingMessages
 	static ESteamNetworkingConnectionState GetSessionStatus( ulong steamId, out int reason, out string detail );
 	static EResult SendMessageToUser( ulong steamId, void* data, int dataSize, Steam::Networking::SendFlags flags, int channel );
 	static int ReceiveMessagesOnChannel( int channel, void* messages, int maxMessages );
+	static bool AcceptSessionWithUser( ulong steamId );
 	static bool CloseChannelWithUser( ulong steamId, int channel );
 	[nogc]
 	static void* GetMessageData( void* message, out int size, out HSteamNetConnection connection, out ulong steamId );
@@ -229,7 +231,7 @@ native static class Steam.Networking.Sockets as SteamNative.NetworkingSockets
 
 	static bool IsAvailable();
 	static Steam::Networking::ConnectionStats GetConnectionStats( HSteamNetConnection handle );
-	static bool Initialize( int timeoutSeconds );
+	static bool Initialize( int timeoutSeconds, bool dedicatedServer );
 }
 
 native static class Steam.Networking.Utils as SteamNative.NetworkingUtils

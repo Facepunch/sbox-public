@@ -13,6 +13,16 @@ interface ILobby
 	void OnMemberUpdated( Friend friend );
 	void OnLobbyUpdated();
 	void OnMemberMessage( Friend friend, ByteStream stream ) { }
+
+	/// <summary>
+	/// Whether this lobby talks to this member over Steam messaging sessions. Lobbies that only chat don't.
+	/// </summary>
+	bool AcceptsSessionFrom( ulong steamId ) => false;
+
+	/// <summary>
+	/// Current members of this lobby that may already have a pending Steam messaging session when we join.
+	/// </summary>
+	IEnumerable<ulong> GetSessionMembers() => [];
 }
 
 
@@ -30,9 +40,16 @@ internal static class LobbyManager
 
 	static List<WeakReference<ILobby>> _lobbies = new();
 
+	internal static Action<ulong> AcceptSession { get; set; } = static steamId => SteamNative.NetworkingMessages.AcceptSessionWithUser( steamId );
+
 	internal static void Register( ILobby lobby )
 	{
 		_lobbies.Add( new WeakReference<ILobby>( lobby ) );
+
+		if ( ActiveLobbies.Contains( lobby.Id ) )
+		{
+			AcceptPendingSessions( lobby );
+		}
 	}
 
 	internal static void Unregister( ILobby lobby )
@@ -98,6 +115,11 @@ internal static class LobbyManager
 	internal static void OnEntered( ulong lobbyid )
 	{
 		ActiveLobbies.Add( lobbyid );
+
+		foreach ( var lobby in EnumerateLobbies( lobbyid ) )
+		{
+			AcceptPendingSessions( lobby );
+		}
 	}
 
 	/// <summary>
@@ -125,10 +147,42 @@ internal static class LobbyManager
 
 	internal static void OnMemberEntered( ulong lobbyid, ulong memberid )
 	{
+		// Their first message can get here before Steam tells us they joined, so take a session we ignored
+		if ( memberid != 0 && ShouldAcceptSession( memberid ) )
+		{
+			AcceptSession( memberid );
+		}
+
 		foreach ( var lobby in EnumerateLobbies( lobbyid ) )
 		{
 			lobby.OnMemberEnter( new Friend( memberid ) );
 		}
+	}
+
+	static void AcceptPendingSessions( ILobby lobby )
+	{
+		foreach ( var memberId in lobby.GetSessionMembers() )
+		{
+			if ( memberId != 0 && lobby.AcceptsSessionFrom( memberId ) )
+			{
+				AcceptSession( memberId );
+			}
+		}
+	}
+
+	/// <summary>
+	/// Anyone can ask for a Steam messaging session with us. Only take them from members of a lobby we're
+	/// in that uses them, so nobody else can send us anything.
+	/// </summary>
+	internal static bool ShouldAcceptSession( ulong steamId )
+	{
+		foreach ( var reference in _lobbies )
+		{
+			if ( !reference.TryGetTarget( out var lobby ) ) continue;
+			if ( ActiveLobbies.Contains( lobby.Id ) && lobby.AcceptsSessionFrom( steamId ) ) return true;
+		}
+
+		return false;
 	}
 
 	static readonly LobbyInviteFilter _invites = new();

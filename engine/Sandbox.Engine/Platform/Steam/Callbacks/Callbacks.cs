@@ -147,6 +147,8 @@ internal static class Callbacks
 
 	internal static void Disconnected( HSteamNetConnection connection, int reasonCode, string reasonString ) => SteamNetwork.OnDisconnection( connection, reasonCode, reasonString );
 
+	internal static bool ShouldAcceptSession( ulong steamId ) => LobbyManager.ShouldAcceptSession( steamId );
+
 	internal static void MessagingSessionAccepted( ulong steamId ) => SteamNetwork.OnSessionAccepted( steamId );
 
 	internal static void MessagingSessionFailed( ulong steamId, ConnectionState state, int reasonCode, string reason )
