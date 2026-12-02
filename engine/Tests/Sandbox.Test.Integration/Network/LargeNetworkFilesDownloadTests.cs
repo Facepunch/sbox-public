@@ -16,6 +16,7 @@ public class LargeNetworkFilesDownloadTests
 	static readonly System.Reflection.FieldInfo CacheFolder = typeof( AssetDownloadCache ).GetField( "cacheFolder", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic );
 
 	NetworkSystem previousSystem;
+	Connection previousLocal;
 	string previousCacheFolder;
 	MemoryFileSystem hostFiles;
 	LargeNetworkFiles downloads;
@@ -30,6 +31,7 @@ public class LargeNetworkFilesDownloadTests
 	public void Initialize()
 	{
 		previousSystem = Networking.System;
+		previousLocal = Connection.Local;
 		previousCacheFolder = (string)CacheFolder.GetValue( null );
 
 		hostFiles = new MemoryFileSystem();
@@ -42,6 +44,7 @@ public class LargeNetworkFilesDownloadTests
 		host = new FakeHost { System = system, Files = hostFiles };
 		system.SetHostConnection( host );
 		Networking.System = system;
+		Connection.Local = new LocalConnection( Guid.NewGuid() ) { State = Connection.ChannelState.Welcome };
 
 		downloads = new LargeNetworkFiles( "LargeFiles" );
 		downloads.Reset();
@@ -51,6 +54,7 @@ public class LargeNetworkFilesDownloadTests
 	public void Cleanup()
 	{
 		Networking.System = previousSystem;
+		Connection.Local = previousLocal;
 		downloads.Files?.Dispose();
 		hostFiles.Dispose();
 
@@ -226,6 +230,22 @@ public class LargeNetworkFilesDownloadTests
 		CollectionAssert.AreEqual( bytes, downloads.Files.ReadAllBytes( path ).ToArray() );
 		downloads.StringTable.OnRemoved( downloads.StringTable.Remove( path ) );
 		Assert.IsFalse( downloads.Files.FileExists( path ) );
+	}
+
+	[TestMethod]
+	public void LiveFileUpdateKeepsTheCurrentCopyWhenTheReplacementIsMissing()
+	{
+		var path = Advertise( count: 1, size: 4096 ).Single();
+		RunDownloadQueue();
+		var original = downloads.Files.ReadAllBytes( path ).ToArray();
+		var replacement = original.ToArray();
+		replacement[0] ^= 0xFF;
+		hostFiles.WriteAllBytes( path, replacement );
+
+		Connection.Local.State = Connection.ChannelState.Connected;
+		Assert.IsTrue( downloads.AddFile( hostFiles, path ) );
+		downloads.StringTable.OnChangeOrAdd( downloads.StringTable.Entries[path] );
+		CollectionAssert.AreEqual( original, downloads.Files.ReadAllBytes( path ).ToArray() );
 	}
 
 	/// <summary>

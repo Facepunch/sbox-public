@@ -20,7 +20,7 @@ public class BaseFileSystem
 	private protected static readonly System.Threading.Lock MountLock = new();
 
 	/// <summary>
-	/// Keep the mount graph and redirect targets stable while preparing the host's network file tables.
+	/// Keep the mount graph and redirect targets stable while preparing and checking the initial network file tables.
 	/// Workers only resolve and read files. They must not acquire this scope or dispatch work to the caller.
 	/// </summary>
 	internal static System.Threading.Lock.Scope KeepMountsStable() => MountLock.EnterScope();

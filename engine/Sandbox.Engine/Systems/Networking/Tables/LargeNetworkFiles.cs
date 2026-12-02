@@ -1,6 +1,8 @@
 ﻿using Sandbox.Internal;
 using Sandbox.Network;
+using Sandbox.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace Sandbox;
@@ -117,14 +119,67 @@ internal class LargeNetworkFiles
 		RedirectFileSystem?.RemoveRedirect( entry.Name );
 	}
 
+	static readonly ProfileScope CpuReadInitialFiles = new( "Join.CheckInitialLargeFiles" );
+	static readonly ProfileScope CpuParallelInitialFiles = new( "Join.ParallelInitialLargeFiles" );
+
 	void OnTableSnapshot()
 	{
 		Log.Info( "Checking for network files.." );
 		var sw = System.Diagnostics.Stopwatch.StartNew();
 
-		Refresh();
+		using ( CpuReadInitialFiles.Start() )
+		{
+			if ( !TryRefreshInitialFiles() )
+				Refresh();
+		}
 
 		Log.Info( $"..done in {sw.Elapsed.TotalSeconds:0.00}s" );
+	}
+
+	readonly record struct AdvertisedFile( string Name, LargeFileInfo Info );
+	readonly record struct LocalCopy( bool MatchesMounted, string CachePath );
+
+	bool TryRefreshInitialFiles()
+	{
+		if ( Application.IsEditor || StringTable.Entries.Count <= 1 ) return false;
+
+		using var mounts = BaseFileSystem.KeepMountsStable();
+		if ( RedirectFileSystem?.Files.Count != 0 || downloadQueue.Count != 0 ) return false;
+
+		var files = new AdvertisedFile[StringTable.Entries.Count];
+		var names = new HashSet<string>( files.Length, StringComparer.OrdinalIgnoreCase );
+		var entrySize = Marshal.SizeOf<LargeFileInfo>();
+		var index = 0;
+		foreach ( var entry in StringTable.Entries.Values )
+		{
+			if ( entry.Data?.Length != entrySize || !AssetDownloadCache.IsLegalDownload( entry.Name ) ) return false;
+
+			// Aliases can affect the result of later entries after an earlier redirect is installed.
+			if ( !Zio.UPath.TryParse( entry.Name.NormalizeFilename( true ), out var key ) || !names.Add( key.FullName ) ) return false;
+			files[index++] = new( entry.Name, entry.Read<LargeFileInfo>() );
+		}
+
+		var mounted = EngineFileSystem.Mounted;
+		var copies = new LocalCopy[files.Length];
+		try
+		{
+			using var parallel = CpuParallelInitialFiles.Start();
+			JobDispatcher.For( files.Length, (mounted, files, copies), static ( input, i ) =>
+				input.copies[i] = FindLocalCopy( input.mounted, input.files[i].Name, input.files[i].Info ), itemsPerBatch: 1, maxDegreeOfParallelism: 8 );
+		}
+		catch ( IOException )
+		{
+			// Nothing was published. Let the serial path handle the current files.
+			return false;
+		}
+
+		for ( var i = 0; i < files.Length; i++ )
+		{
+			var file = files[i];
+			downloadQueue.Remove( file.Name );
+			ApplyLocalCopy( file.Name, file.Info, copies[i] );
+		}
+		return true;
 	}
 
 	void AddFileToFileSystem( string fileName, LargeFileInfo contents )
@@ -136,36 +191,48 @@ internal class LargeNetworkFiles
 			if ( Files.FileExists( fileName ) && Files.FileSize( fileName ) == contents.Size && Files.GetCrc( fileName ) == contents.CRC )
 				return;
 
+			// The initial join drains missing files. In play, keep serving the current copy until a replacement is available.
+			if ( Connection.Local?.State == Connection.ChannelState.Connected )
+			{
+				var replacement = FindLocalCopy( EngineFileSystem.Mounted, fileName, contents );
+				if ( !replacement.MatchesMounted && replacement.CachePath is null ) return;
+
+				RedirectFileSystem.RemoveRedirect( fileName );
+				ApplyLocalCopy( fileName, contents, replacement );
+				return;
+			}
+
 			RedirectFileSystem.RemoveRedirect( fileName );
 		}
 
-		// Can we find this file somewhere, or do we need to download it?
+		ApplyLocalCopy( fileName, contents, FindLocalCopy( EngineFileSystem.Mounted, fileName, contents ) );
+	}
 
-		if ( EngineFileSystem.Mounted.FileExists( fileName ) )
+	static LocalCopy FindLocalCopy( BaseFileSystem mounted, string fileName, LargeFileInfo contents )
+	{
+		if ( mounted.FileExists( fileName ) && mounted.FileSize( fileName ) == contents.Size && mounted.GetCrc( fileName ) == contents.CRC )
+			return new( true, null );
+
+		return new( false, AssetDownloadCache.ResolveCached( fileName, contents.CRC, includeHostFiles: true ) );
+	}
+
+	void ApplyLocalCopy( string fileName, LargeFileInfo contents, LocalCopy local )
+	{
+		if ( local.MatchesMounted )
 		{
-			var size = EngineFileSystem.Mounted.FileSize( fileName );
-			if ( size == contents.Size )
-			{
-				var crc = EngineFileSystem.Mounted.GetCrc( fileName );
-				if ( crc == contents.CRC )
-				{
-					if ( AssetDownloadCache.DebugNetworkFiles )
-					{
-						Log.Info( $"Skipping downloading {fileName} - we already have it" );
-					}
-					return;
-				}
-			}
+			if ( AssetDownloadCache.DebugNetworkFiles )
+				Log.Info( $"Skipping downloading {fileName} - we already have it" );
+			return;
 		}
 
-
-		if ( AssetDownloadCache.TryMount( RedirectFileSystem, fileName, contents.CRC, includeHostFiles: true ) )
+		if ( local.CachePath is { } path )
+		{
+			AssetDownloadCache.Mount( RedirectFileSystem, fileName, path );
 			return;
+		}
 
 		if ( AssetDownloadCache.DebugNetworkFiles )
-		{
 			Log.Info( $"Queued Network File: {fileName} / {contents.Size} / {contents.CRC}" );
-		}
 		downloadQueue.Add( fileName );
 	}
 
