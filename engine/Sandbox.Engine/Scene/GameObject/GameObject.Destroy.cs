@@ -126,6 +126,9 @@ public partial class GameObject : IValid
 		Assert.False( this is Scene, "Don't call DestroyImmediate on a scene." );
 		ThreadSafe.AssertIsMainThread();
 
+		if ( _destroyed && Scene is null )
+			return;
+
 		Term();
 	}
 
