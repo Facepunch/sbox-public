@@ -19,16 +19,21 @@ public class DedicatedServerAppSystem : AppSystem
 	Sandbox.Diagnostics.Logger Log = new Diagnostics.Logger( "Console" );
 
 	DedicatedServerConsole console;
+	StdinConsole stdinConsole;
 
 	public override void Init()
 	{
 		// Redirecting console output (docker/wine/etc..) won't support this overlay, so don't bother with it
-		if ( !Console.IsOutputRedirected )
+		if ( !Console.IsOutputRedirected && !Console.IsInputRedirected )
 		{
 			Console.Clear();
 
 			console = new DedicatedServerConsole();
 			console?.Update();
+		}
+		else
+		{
+			stdinConsole = new StdinConsole();
 		}
 
 		Log.Info( $"Welcome to the s&box Dedicated server ({Application.Version})" );
@@ -63,6 +68,7 @@ public class DedicatedServerAppSystem : AppSystem
 	protected override bool RunFrame()
 	{
 		console?.Update();
+		stdinConsole?.Update();
 
 		return base.RunFrame();
 	}
