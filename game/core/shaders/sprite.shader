@@ -1,24 +1,14 @@
-HEADER
-{
-	DevShader = true;
-	Description = "Sprite Shader for S&box";
-}
+// sprite: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// HEADER: DevShader = true;
+// HEADER: Description = "Sprite Shader for S&box";
 
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+#include "sbox/pass.slangh"
 
-MODES
-{
-	Forward();
-	Depth();
-}
+Mode( Forward );
+Mode( Depth );
+#include "sbox/common_features.slangh"
 
-COMMON
-{
-	#include "common/shared.hlsl"
-}
+#include "sbox/shared.slangh"
 
 struct VS_INPUT
 {
@@ -35,69 +25,66 @@ struct PS_INPUT
 	float sheetBlend : TEXCOORD4;
 };
 
-VS
+float4 g_SheetData < Attribute( "BaseTextureSheet" ); >;
+
+[shader( "vertex" )] PS_INPUT MainVs( const VS_INPUT v )
 {
-	float4 g_SheetData < Attribute( "BaseTextureSheet" ); >;
+	PixelInput i;
+	i.vPositionPs = Position3WsToPs( v.pos );
+	i.tint = v.tint;
 
-	PS_INPUT MainVs( const VS_INPUT v )
-	{
-		PixelInput i;
-		i.vPositionPs = Position3WsToPs( v.pos );
-		i.tint = v.tint;
+	Sheet::Blended( g_SheetData, v.uv.z, v.uv.w, v.uv.xy, i.sheetUv.xy, i.sheetUv.zw, i.sheetBlend );
 
-		Sheet::Blended( g_SheetData, v.uv.z, v.uv.w, v.uv.xy, i.sheetUv.xy, i.sheetUv.zw, i.sheetBlend );
-
-		return i;
-	}
+	return i;
 }
 
-PS
-{
-	#define CUSTOM_MATERIAL_INPUTS 1
-	#include "common/pixel.hlsl"
 
+#define CUSTOM_MATERIAL_INPUTS 1
+#include "sbox/pixel.slangh"
+
+
+Texture2D g_ColorTexture < Attribute( "BaseTexture" ); SrgbRead( true ); >;
+
+RenderState( CullMode, NONE );
+RenderState( DepthWriteEnable, true );
+
+#if ( D_BLEND == 1 ) 
+	RenderState( BlendEnable, true );
+	RenderState( SrcBlend, SRC_ALPHA );
+	RenderState( DstBlend, ONE );
+	RenderState( DepthWriteEnable, false );
+#else 
+	RenderState( BlendEnable, true );
+	RenderState( SrcBlend, SRC_ALPHA );
+	RenderState( DstBlend, INV_SRC_ALPHA );
+	RenderState( BlendOp, ADD );
+	RenderState( SrcBlendAlpha, ONE );
+	RenderState( DstBlendAlpha, INV_SRC_ALPHA );
+	RenderState( BlendOpAlpha, ADD );
+#endif
+
+#if S_MODE_DEPTH == 0
+	RenderState( DepthWriteEnable, false );
+#endif
+
+#if D_OPAQUE == 1
+	RenderState( DepthWriteEnable, true );
+	RenderState( BlendEnable, false );
+#endif
+
+[shader( "pixel" )] float4 MainPs( PS_INPUT i ) : SV_Target0
+{
 	DynamicCombo( D_BLEND, 0..1, Sys( ALL ) );
 	DynamicCombo( D_OPAQUE, 0..1, Sys( ALL ) );
 
-	Texture2D g_ColorTexture < Attribute( "BaseTexture" ); SrgbRead( true ); >;
+	float4 col = g_ColorTexture.Sample( g_sBilinearClamp, i.sheetUv.xy );
 
-	RenderState( CullMode, NONE );
-	RenderState( DepthWriteEnable, true );
-
-	#if ( D_BLEND == 1 ) 
-		RenderState( BlendEnable, true );
-		RenderState( SrcBlend, SRC_ALPHA );
-		RenderState( DstBlend, ONE );
-		RenderState( DepthWriteEnable, false );
-	#else 
-		RenderState( BlendEnable, true );
-		RenderState( SrcBlend, SRC_ALPHA );
-		RenderState( DstBlend, INV_SRC_ALPHA );
-		RenderState( BlendOp, ADD );
-		RenderState( SrcBlendAlpha, ONE );
-		RenderState( DstBlendAlpha, INV_SRC_ALPHA );
-		RenderState( BlendOpAlpha, ADD );
-	#endif
-
-	#if S_MODE_DEPTH == 0
-		RenderState( DepthWriteEnable, false );
-	#endif
-
-	#if D_OPAQUE == 1
-		RenderState( DepthWriteEnable, true );
-		RenderState( BlendEnable, false );
-	#endif
-
-	float4 MainPs( PS_INPUT i ) : SV_Target0
+	if ( i.sheetBlend > 0 )
 	{
-		float4 col = g_ColorTexture.Sample( g_sBilinearClamp, i.sheetUv.xy );
-
-		if ( i.sheetBlend > 0 )
-		{
-			float4 col2 = g_ColorTexture.Sample( g_sBilinearClamp, i.sheetUv.zw );
-			col = lerp( col, col2, i.sheetBlend );
-		}
-
-		return col * i.tint;
+		float4 col2 = g_ColorTexture.Sample( g_sBilinearClamp, i.sheetUv.zw );
+		col = lerp( col, col2, i.sheetBlend );
 	}
+
+	return col * i.tint;
 }
+

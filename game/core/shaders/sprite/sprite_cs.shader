@@ -1,26 +1,13 @@
-HEADER
-{
-	DevShader = true;
-	Description = "Compute vertices for sprite rendering";
-}
+// sprite_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// HEADER: DevShader = true;
+// HEADER: Description = "Compute vertices for sprite rendering";
 
-MODES
-{
-	Default();
-}
+#include "sbox/pass.slangh"
 
-FEATURES
-{
-}
+Mode( Default );
 
-COMMON
-{
-	#include "common/shared.hlsl"
-}
+#include "sbox/shared.slangh"
 
-CS
-{
-	// Helper function to unpack RGBA8 uint to float4
 	float4 UnpackColor(uint packedColor)
 	{
 		float4 color;
@@ -31,7 +18,6 @@ CS
 		return color;
 	}
 
-	// Helper function to pack float4 to RGBA8 uint
 	uint PackColor(float4 color)
 	{
 		uint r = (uint)(color.r * 255.0f);
@@ -71,81 +57,25 @@ CS
 	StructuredBuffer<SpriteData> SpriteBuffer < Attribute( "Sprites" ); >;
 	RWStructuredBuffer<SpriteData> SpriteBufferOut < Attribute( "SpriteBufferOut" ); >;
 
-	// Sorting related
 	RWStructuredBuffer<float> DistanceBuffer < Attribute( "DistanceBuffer" ); >;
 	float3 CameraPosition < Attribute ("CameraPosition"); >;
 
 	int SpriteCount < Attribute( "SpriteCount"); >;
 	RWStructuredBuffer<int> AtomicCounter < Attribute( "AtomicCounter" ); >;
 
-	// Motion blur
 	float4 g_MotionBlur < Attribute( "g_MotionBlur" ); >;
 	
-	float4x4 SetScale(float4x4 matrix, float3 newScale)
-	{
-		// Remove old scale by normalizing each basis vector (column)
-		float4x4 newMatrix = matrix;
-		newMatrix[0].xyz = normalize(matrix[0].xyz) * newScale.x;
-		newMatrix[1].xyz = normalize(matrix[1].xyz) * newScale.y;
-		newMatrix[2].xyz = matrix[2].xyz * newScale.z;
-		return newMatrix;
-	}
-
-	float3 ExtractScale(float4x4 m)
-	{
-		float3 scale;
-		scale.x = length(m[0].xyz); // X axis basis vector
-		scale.y = length(m[1].xyz); // Y axis basis vector
-		scale.z = length(m[2].xyz); // Z axis basis vector
-		return scale;
-	}
-
-	float4x4 CreateRotationMatrix(float3 eulerRad)
-	{
-		float cx = cos(eulerRad.x);
-		float sx = sin(eulerRad.x);
-		float cy = cos(eulerRad.y);
-		float sy = sin(eulerRad.y);
-		float cz = cos(eulerRad.z);
-		float sz = sin(eulerRad.z);
-
-		float4x4 rotX = float4x4(
-			1, 0, 0, 0,
-			0, cx, -sx, 0,
-			0, sx, cx, 0,
-			0, 0, 0, 1
-		);
-
-		float4x4 rotY = float4x4(
-			cy, 0, sy, 0,
-			0, 1, 0, 0,
-			-sy, 0, cy, 0,
-			0, 0, 0, 1
-		);
-
-		float4x4 rotZ = float4x4(
-			cz, -sz, 0, 0,
-			sz, cz, 0, 0,
-			0, 0, 1, 0,
-			0, 0, 0, 1
-		);
-
-		return mul(mul(rotZ, rotY), rotX);
-	}
-
-	#define FLT_MAX 3.402823466e+38f
+#define FLT_MAX 3.402823466e+38f
 
 	groupshared int groupWriteSize[64];
     groupshared int groupWriteOffset[64];
     groupshared int groupBaseOffset;
 
-	// Perspective: squared Euclidean distance.
-	// Orthographic: depth along the view axis only
+	// Sort perspective sprites by squared distance and orthographic sprites by view-axis depth.
 	float CalculateDistance(float3 worldPosition)
 	{
 		float3 delta = (worldPosition - CameraPosition);
 
-		// Check if orthographic
 		if ( g_matViewToProjection[3].w != 0.0f )
 		{
 			return dot( delta, g_vCameraDirWs.xyz );
@@ -155,17 +85,23 @@ CS
 	}
 
 	[numthreads( 64, 1, 1 ) ]
-	void MainCs( uint2 dispatchId : SV_DispatchThreadID, uint3 GTid : SV_GroupThreadID )
+	[shader( "compute" )] void MainCs( uint2 dispatchId : SV_DispatchThreadID, uint3 GTid : SV_GroupThreadID )
 	{
 		uint i = dispatchId.x; 
 
 		bool isValid = i < SpriteCount;
 
-		SpriteData sprite = SpriteBuffer[i];
+		// The last group can be partial. The device does not guarantee robust buffer access.
+		uint spriteCapacity, distanceCapacity, outCapacity, stride;
+		SpriteBuffer.GetDimensions( spriteCapacity, stride );
+		DistanceBuffer.GetDimensions( distanceCapacity, stride );
+		SpriteBufferOut.GetDimensions( outCapacity, stride );
+
+		SpriteData sprite = (SpriteData)0;
+		if ( i < spriteCapacity ) sprite = SpriteBuffer[i];
 		float3 cameraAxis = g_vCameraDirWs;
 		float3 cameraUp = g_vCameraUpDirWs;
 
-		// Transfer sprite to out buffer
 		if(isValid)
 		{
 			if ( sprite.RotationOffset > -1 )
@@ -176,11 +112,10 @@ CS
 				sprite.Rotation.z += ToDegrees * atan2( ss.x, ss.y ) + sprite.RotationOffset;
 			}
 
-
-			DistanceBuffer[i] = CalculateDistance(sprite.Position);
-			SpriteBufferOut[i] = sprite;
+			if ( i < distanceCapacity ) DistanceBuffer[i] = CalculateDistance(sprite.Position);
+			if ( i < outCapacity ) SpriteBufferOut[i] = sprite;
 		}
-		else
+		else if ( i < distanceCapacity )
 		{
 			DistanceBuffer[i] = FLT_MAX;
 		}
@@ -203,7 +138,6 @@ CS
 
 		GroupMemoryBarrierWithGroupSync();
 		
-		// Calculate prefix sum for group offsets
 		if (GTid.x == 0)
 		{
 			groupWriteOffset[0] = 0;
@@ -213,7 +147,7 @@ CS
 				groupWriteOffset[j] = groupWriteOffset[j - 1] + groupWriteSize[j - 1];
 			}
 			
-			// Single atomic add per group instead of per thread
+			// Reserve output space once per group.
 			int totalGroupSize = groupWriteOffset[63] + groupWriteSize[63];
 			InterlockedAdd(AtomicCounter[0], totalGroupSize, groupBaseOffset);
 		}
@@ -247,7 +181,7 @@ CS
 
 				// Leading trail
 				SpriteData b = sprite;
-				b.TintColor = PackColor(tintColor); // Pack the modified color back
+				b.TintColor = PackColor(tintColor);
 
 				float3 spritePosition = b.Position;
 				if ( leading > 1 )
@@ -256,25 +190,22 @@ CS
 					pos += moveStep;
 
 					b.Position = pos;
-					// We fill distance buffer for sorting
-					DistanceBuffer[writeLocation] = CalculateDistance(b.Position);
-					SpriteBufferOut[writeLocation] = b;
+					if ( writeLocation < distanceCapacity ) DistanceBuffer[writeLocation] = CalculateDistance(b.Position);
+					if ( writeLocation < outCapacity ) SpriteBufferOut[writeLocation] = b;
 
 					index++;
 				}
 
-				// Move motionBlur sprite
 				spritePosition -= moveStep;
 				b.Position = spritePosition;
 
-				// Fil distance buffer for sorting
 				writeLocation = writeOffset + index;
-				DistanceBuffer[writeLocation] = CalculateDistance(b.Position);
+				if ( writeLocation < distanceCapacity ) DistanceBuffer[writeLocation] = CalculateDistance(b.Position);
 
-				SpriteBufferOut[writeLocation] = b;
+				if ( writeLocation < outCapacity ) SpriteBufferOut[writeLocation] = b;
 
 				index++;
 			}
 		}
 	}
-}
+
