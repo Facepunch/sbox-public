@@ -20,6 +20,33 @@ internal static class NativeGolden
 	/// <summary>The value for <paramref name="section"/>: recorded from native once, given by managed code now.</summary>
 	public static string Native( SceneObject so, string section, Func<string> managed ) => managed();
 
+	// The recorded human's name in the values, and where its copy loads from
+	const string RecordedHumanName = "models/citizen_human/human.vmdl";
+	const string HumanPath = "models/native_goldens/human.vmdl";
+
+	/// <summary>
+	/// The human the values were recorded with. The citizen's <c>human.vmdl</c> has changed since (more heads, body groups and
+	/// material groups), so its compiled file from then is kept in <c>Data/NativeGoldens</c> and loaded from there, under a
+	/// path of its own so the citizen's current one stays as it is for everything else.
+	/// </summary>
+	public static Model Human
+	{
+		get
+		{
+			if ( !humanMounted )
+			{
+				NativeEngine.EngineGlue.AddSearchPath( Path.Combine( AppContext.BaseDirectory, "Data", "NativeGoldens" ), "GAME", false );
+				humanMounted = true;
+			}
+
+			var model = Model.Load( HumanPath );
+			Assert.IsFalse( model.IsError, $"{HumanPath} loads" );
+			return model;
+		}
+	}
+
+	static bool humanMounted;
+
 	static Dictionary<string, string> expected;
 
 	static Dictionary<string, string> Load()
@@ -158,7 +185,8 @@ internal static class NativeGolden
 		text.Append( $"; lod={Read( so, "lod", () => so.LodOverride.ToString( CultureInfo.InvariantCulture ) )}" );
 		text.Append( $"; groups={Read( so, "groups", () => so.MeshGroupMask.ToString( "X" ) )}" );
 		text.Append( $"; batchable={Read( so, "batchable", () => so.Batchable.ToString() )}" );
-		text.Append( $"; model={so.Model?.Name?.ToLowerInvariant() ?? "null"}" );
+		var model = so.Model?.Name?.ToLowerInvariant() ?? "null";
+		text.Append( $"; model={(model == HumanPath ? RecordedHumanName : model)}" );
 		text.Append( $"; bounds={B( so.WorldBounds )}" );
 		text.Append( $"; transform={T( so.Transform )}" );
 		text.Append( $"; tags={Read( so, "tags", () => string.Join( ",", so.TagTokens ) )}" );

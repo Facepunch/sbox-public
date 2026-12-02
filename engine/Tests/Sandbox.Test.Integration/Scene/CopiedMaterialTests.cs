@@ -14,7 +14,7 @@ public class CopiedMaterialTests
 		using var sceneScope = scene.Push();
 
 		var renderer = scene.CreateObject().Components.Create<ModelRenderer>();
-		renderer.Model = Model.Load( "models/citizen_human/human.vmdl" );
+		renderer.Model = NativeGolden.Human;
 		renderer.Materials.SetOverride( 0, Material.Load( "materials/dev/debug_ghost_translucent.vmat" ) );
 
 		var copy = new SceneModel( scene.SceneWorld, renderer.Model, Transform.Zero );

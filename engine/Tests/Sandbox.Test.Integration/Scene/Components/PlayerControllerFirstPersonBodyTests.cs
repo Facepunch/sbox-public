@@ -5,7 +5,7 @@ namespace SceneTests.Components;
 
 public partial class PlayerControllerTest
 {
-	const string FirstPersonHumanModel = "models/citizen_human/citizen_human_male.vmdl";
+	const string FirstPersonHumanModel = "models/citizen_human/human.vmdl";
 	const string FirstPersonShoesModel = "models/citizen_clothes/shoes/football_shoes/models/football_shoes_m_human.vmdl";
 
 	/// <summary>

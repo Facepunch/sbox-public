@@ -47,7 +47,7 @@ public class SceneObjectDrawTests
 		var world = new SceneWorld();
 		try
 		{
-			var human = Model.Load( "models/citizen_human/human.vmdl" );
+			var human = NativeGolden.Human;
 			var white = Material.Load( "materials/default/white.vmat" );
 			var glass = Material.Load( "materials/dev/debug_ghost_translucent.vmat" );
 
@@ -165,7 +165,7 @@ public class SceneObjectDrawTests
 		var world = new SceneWorld();
 		try
 		{
-			var human = Model.Load( "models/citizen_human/human.vmdl" );
+			var human = NativeGolden.Human;
 			var white = Material.Load( "materials/default/white.vmat" );
 			var glass = Material.Load( "materials/dev/debug_ghost_translucent.vmat" );
 
@@ -205,7 +205,7 @@ public class SceneObjectDrawTests
 		var world = new SceneWorld();
 		try
 		{
-			var human = Model.Load( "models/citizen_human/human.vmdl" );
+			var human = NativeGolden.Human;
 			Assert.IsTrue( human.Parts.Count > 0, "the model has body parts" );
 			var managed = new SceneModel( world, human, Transform.Zero );
 

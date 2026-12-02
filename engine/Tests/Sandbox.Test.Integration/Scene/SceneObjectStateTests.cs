@@ -15,8 +15,8 @@ public class SceneObjectStateTests
 	static readonly (string Name, Func<SceneWorld, SceneObject> Make)[] Kinds =
 	[
 		("box", w => new SceneObject( w, Model.Load( "models/dev/box.vmdl" ), new Transform( new Vector3( 10, 20, 30 ) ) )),
-		("human object", w => new SceneObject( w, Model.Load( "models/citizen_human/human.vmdl" ) )),
-		("human model", w => new SceneModel( w, Model.Load( "models/citizen_human/human.vmdl" ), new Transform( new Vector3( 5, 0, 0 ) ) )),
+		("human object", w => new SceneObject( w, NativeGolden.Human )),
+		("human model", w => new SceneModel( w, NativeGolden.Human, new Transform( new Vector3( 5, 0, 0 ) ) )),
 		("custom", w => new SceneCustomObject( w )),
 		("dynamic", w => new SceneDynamicObject( w )),
 		("line", w => new SceneLineObject( w )),
