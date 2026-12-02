@@ -317,6 +317,36 @@ public class GpuDrivenGlobalsTests
 		StringAssert.Contains( error.Errors, "g_mTestPacked" );
 	}
 
+	// A package pixel program whose material values follow a comment holding a ';' and a graph export's annotation line
+	const string CommentedConstantsPixelProgram = """
+		#include "system.fxc"
+		#include "common/shared.hlsl"
+		struct PixelInput
+		{
+			#include "common/pixelinput.hlsl"
+		};
+		#include "common/pixel.hlsl"
+		Texture2D g_tTestMoss < Attribute( "TestMoss" ); >;
+		// The value the motion fades by. 0 = off; set it to rely on the distance alone
+		float g_flTestThreshold < Default( 0.0 ); Range( 0.0, 2000.0 ); >;
+		TextureAttribute( RepresentativeTexture, g_tTestMoss )
+		float g_flTestScale < Default1( 500 ); Range1( 0, 2000 ); >;
+		float4 MainPs( PixelInput i ) : SV_Target0 { return float4( g_flTestThreshold, g_flTestScale, 0, 1 ); }
+		""";
+
+	/// <summary>
+	/// A material value declared after a line comment holding a ';', or after a graph export's <c>TextureAttribute( ... )</c>
+	/// line (no ';'), still starts a statement: the form loads it from the record. Before, neither was rewritten, so the form
+	/// read them from $Globals and the draws stayed classic.
+	/// </summary>
+	[TestMethod]
+	public void ValuesAfterACommentSemicolonOrAnAnnotationLineHaveAGpuDrivenForm()
+	{
+		var (compiler, shaders) = Compiler();
+		var module = Converted( shaders, "embedded_commented_constants_test", PlainVertexProgram, CommentedConstantsPixelProgram );
+		Assert.IsNotNull( compiler.CompilePass( module, StageKind.Pixel, GpuDrivenValues( module, StageKind.Pixel, 1 ) ).Stage.Spirv, "the form compiles" );
+	}
+
 	// A package pixel program reading material constant arrays, a member after them
 	const string ArrayConstantsPixelProgram = """
 		#include "system.fxc"
