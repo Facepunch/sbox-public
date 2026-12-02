@@ -10,7 +10,7 @@ internal class LargeNetworkFiles
 	public BaseFileSystem Files { get; private set; }
 	public StringTable StringTable { get; init; }
 
-	record struct LargeFileInfo( long Size, ulong CRC );
+	internal readonly record struct LargeFileInfo( long Size, ulong CRC );
 
 	RedirectFileSystem RedirectFileSystem { get; set; }
 
@@ -53,6 +53,13 @@ internal class LargeNetworkFiles
 	/// </summary>
 	public bool AddFile( BaseFileSystem mounted, string fileName )
 	{
+		if ( ReadFile( mounted, fileName ) is not { } info ) return false;
+		AddFile( fileName, info );
+		return true;
+	}
+
+	internal static LargeFileInfo? ReadFile( BaseFileSystem mounted, string fileName )
+	{
 		Stream stream;
 		try
 		{
@@ -60,27 +67,28 @@ internal class LargeNetworkFiles
 		}
 		catch ( FileNotFoundException )
 		{
-			return false;
+			return null;
 		}
 		catch ( DirectoryNotFoundException )
 		{
-			return false;
+			return null;
 		}
 
 		// Redirect filesystems can return null for an unmapped path.
-		if ( stream is null ) return false;
+		if ( stream is null ) return null;
 		using ( stream )
 		{
 			var size = stream.Length;
-			var crc = Sandbox.Utility.Crc64.FromStream( stream );
-			var normalizedFileName = NormalizeFileName( fileName );
-			StringTable.Set( normalizedFileName, new LargeFileInfo( size, crc ) );
-
-			if ( AssetDownloadCache.DebugNetworkFiles )
-				Log.Info( $"Adding LARGE File {fileName} ({size.FormatBytes()})" );
+			return new LargeFileInfo( size, Sandbox.Utility.Crc64.FromStream( stream ) );
 		}
+	}
 
-		return true;
+	internal void AddFile( string fileName, LargeFileInfo info )
+	{
+		StringTable.Set( NormalizeFileName( fileName ), info );
+
+		if ( AssetDownloadCache.DebugNetworkFiles )
+			Log.Info( $"Adding LARGE File {fileName} ({info.Size.FormatBytes()})" );
 	}
 
 	/// <summary>

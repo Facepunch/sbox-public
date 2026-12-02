@@ -1,4 +1,5 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using Zio;
 
@@ -9,7 +10,9 @@ namespace Sandbox.Internal;
 /// </summary>
 class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 {
-	public Dictionary<UPath, UPath> Files { get; } = new Dictionary<UPath, UPath>( UPathComparer.OrdinalIgnoreCase );
+	// MountLock serializes updates with file-check batches. Lookups can also run outside those batches.
+	readonly ConcurrentDictionary<UPath, UPath> files = new( UPathComparer.OrdinalIgnoreCase );
+	public IReadOnlyDictionary<UPath, UPath> Files => files;
 
 	public static RedirectFileSystem Create( string rootPath )
 	{
@@ -25,8 +28,10 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 	{
 		if ( disposing )
 		{
+			using var mounts = BaseFileSystem.KeepMountsStable();
+
 			// Free our reference to any symlinks
-			foreach ( var (local, target) in Files )
+			foreach ( var (local, target) in files )
 			{
 				NativeEngine.FullFileSystem.RemoveSymLink( local.FullName[1..], "GAME" );
 			}
@@ -49,7 +54,8 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 
 		//	Log.Info( $"[{localPath}] => [{absoluteTargetFile}]" );
 
-		Files[localPath] = ConvertPathFromInternal( absoluteTargetFile );
+		using var mounts = BaseFileSystem.KeepMountsStable();
+		files[localPath] = ConvertPathFromInternal( absoluteTargetFile );
 
 		// The engine wants a local path with no initial slash (which we normalize to), and an absolute path to map it to
 		NativeEngine.FullFileSystem.AddSymLink( localPath[1..], "GAME", absoluteTargetFile );
@@ -58,7 +64,8 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 	internal void RemoveRedirect( string localPath )
 	{
 		localPath = localPath.NormalizeFilename( true );
-		if ( Files.Remove( localPath ) )
+		using var mounts = BaseFileSystem.KeepMountsStable();
+		if ( files.TryRemove( localPath, out _ ) )
 			NativeEngine.FullFileSystem.RemoveSymLink( localPath[1..], "GAME" );
 	}
 
@@ -69,7 +76,8 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 	public void Repoint( string localPath, string absoluteTargetFile )
 	{
 		localPath = localPath.NormalizeFilename( true );
-		if ( !Files.ContainsKey( localPath ) ) return;
+		using var mounts = BaseFileSystem.KeepMountsStable();
+		if ( !files.ContainsKey( localPath ) ) return;
 
 		NativeEngine.FullFileSystem.RemoveSymLink( localPath[1..], "GAME" );
 		AddAbsFile( localPath, absoluteTargetFile );

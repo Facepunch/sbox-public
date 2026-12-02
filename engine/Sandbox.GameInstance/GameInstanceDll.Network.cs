@@ -1,5 +1,6 @@
 ﻿using Sandbox.Network;
 using Sandbox.Tasks;
+using Sandbox.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -97,9 +98,7 @@ internal partial class GameInstanceDll
 
 		if ( Networking.IsHost )
 		{
-			AddFilesToNetwork( NetworkedConfigFiles, EngineFileSystem.ProjectSettings, [".config"] );
-			AddFilesToNetwork( NetworkedLangFiles, Game.Language.FileSystem, [".json"] );
-			BuildNetworkedFiles();
+			PublishHostFileTables();
 		}
 		else if ( !DidLoadNetworkedResources )
 		{
@@ -127,9 +126,7 @@ internal partial class GameInstanceDll
 
 		if ( Networking.IsHost )
 		{
-			AddFilesToNetwork( NetworkedConfigFiles, EngineFileSystem.ProjectSettings, [".config"] );
-			AddFilesToNetwork( NetworkedLangFiles, Game.Language.FileSystem, [".json"] );
-			BuildNetworkedFiles();
+			PublishHostFileTables();
 		}
 		else if ( !DidLoadNetworkedResources )
 		{
@@ -168,27 +165,22 @@ internal partial class GameInstanceDll
 		Game.Language.Refresh();
 	}
 
-	void AddFilesToNetwork( SmallNetworkFiles target, BaseFileSystem fs, HashSet<string> validExtensions )
+	void PublishHostFileTables()
 	{
-		var files = fs.FindFile( "/", "*", true );
+		AddFilesToNetwork( NetworkedConfigFiles, EngineFileSystem.ProjectSettings, ".config" );
+		AddFilesToNetwork( NetworkedLangFiles, Game.Language.FileSystem, ".json" );
+		BuildNetworkedFiles();
+	}
 
-		foreach ( var fileName in files )
-		{
-			var extension = Path.GetExtension( fileName );
-			if ( !validExtensions.Contains( extension ) )
-				continue;
-
-			var text = fs.ReadAllBytes( fileName );
-			target.AddFile( fs, fileName, text.ToArray() );
-		}
-
+	void AddFilesToNetwork( SmallNetworkFiles target, BaseFileSystem fs, string extension )
+	{
+		// Start watching before reading, so changes during the batch still reach the live table.
 		var watcher = fs.Watch();
 		watcher.OnChanges += w =>
 		{
 			foreach ( var fileName in w.Changes )
 			{
-				var extension = Path.GetExtension( fileName );
-				if ( !validExtensions.Contains( extension ) )
+				if ( Path.GetExtension( fileName ) != extension )
 					continue;
 
 				if ( fs.FileExists( fileName ) )
@@ -204,6 +196,31 @@ internal partial class GameInstanceDll
 		};
 
 		FileWatchers.Add( watcher );
+
+		using var mounts = BaseFileSystem.KeepMountsStable();
+
+		string[] files;
+		using ( CpuListHostSettings.Start() )
+		{
+			files = fs.FindFile( "/", "*", true ).Where( file => Path.GetExtension( file ) == extension ).ToArray();
+		}
+
+		using ( CpuPrepareHostSettings.Start() )
+		{
+			if ( Application.IsEditor || files.Length <= 1 )
+			{
+				foreach ( var file in files )
+					target.AddFile( fs, file, fs.ReadAllBytes( file ).ToArray() );
+				return;
+			}
+
+			var contents = new byte[files.Length][];
+			JobDispatcher.For( files.Length, (fs, files, contents), static ( input, i ) =>
+				input.contents[i] = input.fs.ReadAllBytes( input.files[i] ).ToArray(), itemsPerBatch: 1, maxDegreeOfParallelism: HostFileReadParallelism );
+
+			for ( var i = 0; i < files.Length; i++ )
+				target.AddFile( fs, files[i], contents[i] );
+		}
 	}
 
 	/// <summary>
@@ -534,31 +551,37 @@ internal partial class GameInstanceDll
 		return _interestingExtensions.Any( x => filename.EndsWith( x ) );
 	}
 
-	void UpdateNetworkFile( BaseFileSystem fs, string filename )
+	string GetNetworkFileName( string filename )
 	{
 		// ignore code junk
 		if ( filename.Contains( "\\code\\obj\\", System.StringComparison.OrdinalIgnoreCase ) )
-			return;
+			return null;
 
-		if ( filename.EndsWith( "vmap" ) ) filename = Path.ChangeExtension( filename, ".vpk" );
-		else if ( !ShouldNetworkFile( filename ) )
-		{
-			return;
-		}
-
-		AddNetworkFile( fs, EngineFileSystem.Mounted, filename, NetworkedSmallFiles, NetworkedLargeFiles );
+		if ( filename.EndsWith( "vmap" ) ) return Path.ChangeExtension( filename, ".vpk" );
+		return ShouldNetworkFile( filename ) ? filename : null;
 	}
+
+	void UpdateNetworkFile( BaseFileSystem fs, string filename )
+	{
+		if ( GetNetworkFileName( filename ) is { } name )
+			AddNetworkFile( fs, EngineFileSystem.Mounted, name, NetworkedSmallFiles, NetworkedLargeFiles );
+	}
+
+	readonly record struct PreparedNetworkFile( string Name, byte[] Contents, LargeNetworkFiles.LargeFileInfo? Large );
 
 	internal static void AddNetworkFile( BaseFileSystem source, BaseFileSystem mounted, string filename,
 		SmallNetworkFiles smallFiles, LargeNetworkFiles largeFiles )
+	{
+		PublishNetworkFile( source, ReadNetworkFile( source, mounted, filename ), smallFiles, largeFiles );
+	}
+
+	static PreparedNetworkFile ReadNetworkFile( BaseFileSystem source, BaseFileSystem mounted, string filename )
 	{
 		// Native formats always go large. Only check that the candidate exists in the source;
 		// its size and checksum must come from the mount that actually serves client requests.
 		if ( ShouldUseLargeDownload( filename, 0 ) )
 		{
-			if ( !source.FileExists( filename ) ) return;
-			AddLargeFile();
-			return;
+			return source.FileExists( filename ) ? ReadLargeFile() : default;
 		}
 
 		Stream stream;
@@ -568,14 +591,14 @@ internal partial class GameInstanceDll
 		}
 		catch ( FileNotFoundException )
 		{
-			return;
+			return default;
 		}
 		catch ( DirectoryNotFoundException )
 		{
-			return;
+			return default;
 		}
 
-		if ( stream is null ) return;
+		if ( stream is null ) return default;
 		using ( stream )
 		{
 			var size = stream.Length;
@@ -583,22 +606,40 @@ internal partial class GameInstanceDll
 			{
 				var bytes = new byte[size];
 				stream.ReadExactly( bytes );
-				smallFiles.AddFile( filename, bytes );
-
-				if ( AssetDownloadCache.DebugNetworkFiles )
-					Log.Info( $"Adding Small File {filename} ({size.FormatBytes()})" );
-				return;
+				return new( filename, bytes, null );
 			}
 		}
 
-		AddLargeFile();
+		return ReadLargeFile();
 
-		void AddLargeFile()
+		PreparedNetworkFile ReadLargeFile() => new( filename, null, LargeNetworkFiles.ReadFile( mounted, filename ) );
+	}
+
+	static void PublishNetworkFile( BaseFileSystem source, PreparedNetworkFile file, SmallNetworkFiles smallFiles, LargeNetworkFiles largeFiles )
+	{
+		if ( file.Name is null ) return;
+
+		if ( file.Contents is { } bytes )
 		{
-			if ( !largeFiles.AddFile( mounted, filename ) )
-				Log.Warning( $"File '{filename}' ('{source.GetFullPath( filename )}') doesn't exist - skipping" );
+			smallFiles.AddFile( file.Name, bytes );
+			if ( AssetDownloadCache.DebugNetworkFiles )
+				Log.Info( $"Adding Small File {file.Name} ({bytes.LongLength.FormatBytes()})" );
+		}
+		else if ( file.Large is { } info )
+		{
+			largeFiles.AddFile( file.Name, info );
+		}
+		else
+		{
+			Log.Warning( $"File '{file.Name}' ('{source.GetFullPath( file.Name )}') doesn't exist - skipping" );
 		}
 	}
+
+	static readonly ProfileScope CpuListHostSettings = new( "HostFiles.ListSettings" );
+	static readonly ProfileScope CpuPrepareHostSettings = new( "HostFiles.ReadAndPublishSettings" );
+	static readonly ProfileScope CpuListHostContent = new( "HostFiles.ListContent" );
+	static readonly ProfileScope CpuPrepareHostContent = new( "HostFiles.ReadAndPublishContent" );
+	const int HostFileReadParallelism = 8;
 
 	/// <summary>
 	/// Go through our mounted files and make them available to joining clients for download
@@ -644,13 +685,6 @@ internal partial class GameInstanceDll
 
 		NetworkedFileSystem = fs;
 
-		var files = fs.FindFile( "/", "*", true );
-
-		foreach ( var file in files )
-		{
-			UpdateNetworkFile( fs, file );
-		}
-
 		var watcher = fs.Watch();
 		watcher.OnChanges += w =>
 		{
@@ -661,14 +695,42 @@ internal partial class GameInstanceDll
 		};
 
 		FileWatchers.Add( watcher );
-
+		PublishHostContentFiles( fs );
 		NetworkTransientGeneratedFiles( project );
 
-		// library transients can't be networked - large files resolve through EngineFileSystem.Mounted,
-		// and only the main project's .sbox/transient is ever mounted there
+		// Library transients can't be networked: large files resolve through EngineFileSystem.Mounted.
 
 		if ( AssetDownloadCache.DebugNetworkFiles )
 			Log.Info( $"..done in {sw.Elapsed.TotalSeconds:0.00}s" );
+	}
+
+	void PublishHostContentFiles( BaseFileSystem fs )
+	{
+		// Workers resolve the source and the mounted download winner as they read. Keep both
+		// mount graphs and redirect targets stable from enumeration through publication.
+		using var mounts = BaseFileSystem.KeepMountsStable();
+		string[] files;
+		using ( CpuListHostContent.Start() )
+		{
+			files = fs.FindFile( "/", "*", true ).Select( GetNetworkFileName ).Where( name => name is not null ).ToArray();
+		}
+
+		using ( CpuPrepareHostContent.Start() )
+		{
+			var mounted = EngineFileSystem.Mounted;
+			if ( Application.IsEditor || files.Length <= 1 )
+			{
+				foreach ( var file in files )
+					AddNetworkFile( fs, mounted, file, NetworkedSmallFiles, NetworkedLargeFiles );
+				return;
+			}
+			var contents = new PreparedNetworkFile[files.Length];
+			JobDispatcher.For( files.Length, (fs, mounted, files, contents), static ( input, i ) =>
+				input.contents[i] = ReadNetworkFile( input.fs, input.mounted, input.files[i] ), itemsPerBatch: 1, maxDegreeOfParallelism: HostFileReadParallelism );
+
+			foreach ( var file in contents )
+				PublishNetworkFile( fs, file, NetworkedSmallFiles, NetworkedLargeFiles );
+		}
 	}
 
 	/// <summary>

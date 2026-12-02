@@ -19,6 +19,12 @@ public class BaseFileSystem
 
 	private protected static readonly System.Threading.Lock MountLock = new();
 
+	/// <summary>
+	/// Keep the mount graph and redirect targets stable while preparing the host's network file tables.
+	/// Workers only resolve and read files. They must not acquire this scope or dispatch work to the caller.
+	/// </summary>
+	internal static System.Threading.Lock.Scope KeepMountsStable() => MountLock.EnterScope();
+
 	// A nested aggregate can keep a parent's Zio backend alive. Key by backend so we can still unmount from it.
 	private ConditionalWeakTable<Zio.FileSystems.AggregateFileSystem, BaseFileSystem> mountedIn;
 
