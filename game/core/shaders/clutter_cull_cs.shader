@@ -1,7 +1,7 @@
 HEADER
 {
 	DevShader = true;
-	Description = "Clutter GPU frustum culling";
+	Description = "Clutter GPU frustum and occlusion culling";
 }
 
 MODES
@@ -22,6 +22,12 @@ COMMON
 
 CS
 {
+	#include "common/utils/occlusion.hlsl"
+
+	// The phase of the view's occlusion cull the layer draws, as occlusion_cull_cs has them: 1 the early prepass, 2 the late
+	// prepass, 3 the forward pass. 0 only frustum culls, as shadows do
+	DynamicCombo( D_OCCLUSION_PHASE, 0..3, Sys( ALL ) );
+
 	StructuredBuffer<TransformBufferData_t> AllInstances < Attribute( "AllInstances" ); >;
 	StructuredBuffer<float4> AllInstanceSpheres < Attribute( "AllInstanceSpheres" ); >;
 	int InstanceCount < Attribute( "InstanceCount" ); >;
@@ -47,6 +53,23 @@ CS
 	// Plain float4x4: attribute matrices are stored raw and read column-major, so the CPU uploads
 	// the transpose and we consume it as mul( M, pos ). A row_major qualifier here breaks the planes.
 	float4x4 ClutterWorldToProjection < Attribute( "ClutterWorldToProjection" ); >;
+
+	// The view's occlusion depth: this frame's and last frame's, which NativeOcclusionCull binds on the view
+	Texture2D<float2> OcclusionDepthChain < Attribute( "OcclusionDepthChain" ); SrgbRead( false ); >;
+	float4 OcclusionViewport < Attribute( "OcclusionViewport" ); >;
+	float2 OcclusionDepthRange < Attribute( "OcclusionDepthRange" ); >;
+	float4x4 OcclusionWorldToProjection < Attribute( "OcclusionWorldToProjection" ); >;
+
+	Texture2D<float2> OcclusionPreviousChain < Attribute( "OcclusionPreviousChain" ); SrgbRead( false ); >;
+	float4 OcclusionPreviousViewport < Attribute( "OcclusionPreviousViewport" ); >;
+	float2 OcclusionPreviousDepthRange < Attribute( "OcclusionPreviousDepthRange" ); >;
+	float4x4 OcclusionPreviousWorldToProjection < Attribute( "OcclusionPreviousWorldToProjection" ); >;
+
+	// r_occlusion_early 2: everything misses the early cull, so the late prepass draws all that's visible
+	int OcclusionRejectEarly < Attribute( "OcclusionRejectEarly" ); >;
+
+	// Most chain texels a side the test reads, as the scene's occlusion cull tests an instance
+	#define OCCLUSION_GRID 2
 
 	// Bounding-sphere frustum test - cheaper and slightly looser than an 8-corner OBB test.
 	bool SphereInFrustum( float3 center, float radius )
@@ -84,6 +107,36 @@ CS
 				return false;
 		}
 		return true;
+	}
+
+	// Tested as the box around the sphere, so an instance's result doesn't depend on how it's turned
+	bool HiddenLastFrame( float3 center, float radius )
+	{
+		// The mip count is zero without last frame's depth
+		if ( OcclusionPreviousViewport.z == 0 )
+			return false;
+
+		return OcclusionRejectEarly != 0 || Occluded( OcclusionPreviousChain, OcclusionPreviousViewport, OcclusionPreviousDepthRange, OcclusionPreviousWorldToProjection, center, radius.xxx, OCCLUSION_GRID );
+	}
+
+	bool HiddenNow( float3 center, float radius )
+	{
+		return Occluded( OcclusionDepthChain, OcclusionViewport, OcclusionDepthRange, OcclusionWorldToProjection, center, radius.xxx, OCCLUSION_GRID );
+	}
+
+	// The late prepass draws only what the early one culled, so both have to agree on last frame's result: they test the
+	// same depth, and the test is precise
+	bool OcclusionCulled( float3 center, float radius )
+	{
+		#if D_OCCLUSION_PHASE == 1
+			return HiddenLastFrame( center, radius );
+		#elif D_OCCLUSION_PHASE == 2
+			return !HiddenLastFrame( center, radius ) || HiddenNow( center, radius );
+		#elif D_OCCLUSION_PHASE == 3
+			return HiddenNow( center, radius );
+		#else
+			return false;
+		#endif
 	}
 
 	// Matches the native LOD metric: screen coverage of a 0.5-radius sphere, then walk switch distances.
@@ -132,7 +185,7 @@ CS
 		if ( sphere.w < 0.0 ) // Free tile slot.
 			return;
 
-		if ( !SphereInFrustum( sphere.xyz, sphere.w ) )
+		if ( !SphereInFrustum( sphere.xyz, sphere.w ) || OcclusionCulled( sphere.xyz, sphere.w ) )
 			return;
 
 		// Only the full transform is fetched once an instance survives.

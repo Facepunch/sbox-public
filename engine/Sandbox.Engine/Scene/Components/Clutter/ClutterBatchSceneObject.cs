@@ -6,7 +6,7 @@ using Sandbox.Rendering;
 namespace Sandbox.Clutter;
 
 /// <summary>
-/// Batched clutter, GPU frustum-culled per view and drawn indirect through each model's material.
+/// Batched clutter, GPU frustum- and occlusion-culled per view and drawn indirect through each model's material.
 /// </summary>
 internal class ClutterBatchSceneObject : SceneCustomObject
 {
@@ -14,6 +14,28 @@ internal class ClutterBatchSceneObject : SceneCustomObject
 
 	[ConVar( "clutter_cull_frustum_scale", ConVarFlags.Cheat )]
 	internal static float CullFrustumScale { get; set; } = 1.0f;
+
+	[ConVar( "clutter_cull_occlusion", ConVarFlags.Cheat, Help = "Occlusion cull clutter in views that occlusion cull (r_occlusion_culling)" )]
+	internal static bool CullOcclusion { get; set; } = true;
+
+	/// <summary>
+	/// The phase of the view's occlusion cull a layer draws, as <c>occlusion_cull_cs</c> has them: <c>D_OCCLUSION_PHASE</c>
+	/// in <c>clutter_cull_cs</c>.
+	/// </summary>
+	private enum OcclusionPhase
+	{
+		/// <summary>Not occlusion culled, as shadows aren't: frustum only.</summary>
+		None,
+
+		/// <summary>The early depth prepass: what last frame's depth doesn't hide.</summary>
+		Early,
+
+		/// <summary>The late depth prepass: what the early one culled that this frame's depth doesn't hide.</summary>
+		Late,
+
+		/// <summary>The forward pass: what this frame's depth doesn't hide.</summary>
+		Final,
+	}
 
 	private const int MaxLods = 4; // dont think we need more than that
 	private const uint EmptySphereBits = 0xBF800000; // -1.0f radius marks an unused slot.
@@ -360,6 +382,7 @@ internal class ClutterBatchSceneObject : SceneCustomObject
 			return;
 
 		// Per-view inputs, read by the cull dispatch during replay.
+		Graphics.Attributes.SetCombo( "D_OCCLUSION_PHASE", (int)LayerOcclusionPhase() );
 		Graphics.Attributes.Set( "ClutterFrustumScale", CullFrustumScale );
 		Graphics.Attributes.Set( "ClutterLodCameraPos", Lod.CameraPos );
 		Graphics.Attributes.Set( "ClutterLodTanHalfFov", Lod.TanHalfFov );
@@ -368,6 +391,27 @@ internal class ClutterBatchSceneObject : SceneCustomObject
 		Graphics.Attributes.Set( "ClutterWorldToProjection", Graphics.ViewFrustum.GetReverseZViewProjTranspose() );
 
 		_commandList.ExecuteOnRenderThread();
+	}
+
+	internal override bool DrawsLateOcclusionPrepass => CullOcclusion;
+
+	/// <summary>
+	/// The phase of the view's occlusion cull the layer being drawn belongs to, from the flags its pipeline marks it with.
+	/// </summary>
+	private static OcclusionPhase LayerOcclusionPhase()
+	{
+		var layer = Graphics.SceneLayer;
+		if ( !CullOcclusion || layer.IsNull )
+			return OcclusionPhase.None;
+
+		var flags = layer.m_nLayerFlags;
+		if ( flags.HasFlag( LayerFlags.OcclusionCulledEarly ) )
+			return OcclusionPhase.Early;
+
+		if ( flags.HasFlag( LayerFlags.OcclusionCulledLate ) )
+			return OcclusionPhase.Late;
+
+		return flags.HasFlag( LayerFlags.OcclusionCulled ) ? OcclusionPhase.Final : OcclusionPhase.None;
 	}
 
 	private void DisposeBuffers()

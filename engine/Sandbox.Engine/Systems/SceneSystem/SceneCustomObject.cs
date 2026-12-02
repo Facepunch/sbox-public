@@ -70,6 +70,12 @@ public class SceneCustomObject : SceneObject
 	{
 		RenderOverride?.Invoke( this );
 	}
+
+	/// <summary>
+	/// Whether it culls itself against the view's occlusion depth, and so draws in the late depth prepass what the early one
+	/// culled. Otherwise the early prepass already drew it, and it skips the late one.
+	/// </summary>
+	internal virtual bool DrawsLateOcclusionPrepass => false;
 }
 
 internal static class SceneCustomObjectRender
@@ -77,6 +83,9 @@ internal static class SceneCustomObjectRender
 	internal static void RenderObject( ManagedRenderSetup_t setup, SceneCustomObject obj )
 	{
 		if ( obj is null )
+			return;
+
+		if ( setup.sceneLayer.m_nLayerFlags.HasFlag( Rendering.LayerFlags.OcclusionCulledLate ) && !obj.DrawsLateOcclusionPrepass )
 			return;
 
 		using ( new Graphics.Scope( in setup ) )

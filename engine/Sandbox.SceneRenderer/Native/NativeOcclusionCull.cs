@@ -48,6 +48,9 @@ internal sealed class NativeOcclusionCull : IDisposable
 	OcclusionDepth previous;
 	bool frozen;
 
+	// The view's attributes, which its layers inherit. Holds the depth chains it's given until the next view
+	readonly RenderAttributes viewAttributes = new( default( CRenderAttributes ) );
+
 	public NativeOcclusionCull()
 	{
 		early = new Pass( "Occlusion Cull (Early)", () => Cull( earlyPass: true ) );
@@ -97,6 +100,11 @@ internal sealed class NativeOcclusionCull : IDisposable
 
 		var depthRange = new Vector2( viewport.MinZ, viewport.MaxZ );
 		current = history?.LateDepth( viewport.Rect, depthRange, worldToProjection ) ?? OcclusionDepth.Quarter( null, viewport.Rect, depthRange, worldToProjection );
+
+		// For objects that cull themselves (clutter) to test against in the layers this cull marks
+		viewAttributes.Set( view.GetRenderAttributesPtr() );
+		OcclusionDepth.Bind( viewAttributes, current, previous );
+		viewAttributes.Set( "OcclusionRejectEarly", rejectEarly ? 1 : 0 );
 
 		view.SetOcclusionCull( instances.native, runs.native, args.native, culledIds.native, stats.native, dispatchArgs.native, capacity, RenderPipeline.AggregateMode );
 	}
@@ -218,6 +226,9 @@ internal sealed class NativeOcclusionCull : IDisposable
 		stats?.Dispose();
 		stats = null;
 		dispatchArgs = null;
+
+		// Releases its handles on the last view's chains
+		viewAttributes.Set( default( CRenderAttributes ) );
 	}
 
 	// The capacity-sized buffers. The render device frees them once the GPU is done with them
