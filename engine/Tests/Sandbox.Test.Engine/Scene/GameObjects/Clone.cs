@@ -91,6 +91,29 @@ public class CloneTest : SceneTest
 		Assert.IsNull( clone.GetComponent<ComponentWithOnStartOnAwake>() );
 	}
 
+	[TestMethod]
+	public void CloneCopiesRenderOptionsIntoTargetInstance()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var original = scene.CreateObject();
+		var renderer = original.AddComponent<CloneOptionsRenderer>();
+		renderer.RenderOptions.Game = false;
+		renderer.RenderOptions.Overlay = true;
+		renderer.RenderOptions.Bloom = true;
+		renderer.RenderOptions.AfterUI = true;
+
+		var copy = original.Clone().GetComponent<CloneOptionsRenderer>();
+		Assert.AreNotSame( renderer.RenderOptions, copy.RenderOptions );
+		Assert.AreEqual( renderer.RenderOptions, copy.RenderOptions );
+		Assert.AreEqual( 4, copy.OptionChanges );
+
+		copy.RenderOptions.Overlay = false;
+		Assert.AreEqual( 5, copy.OptionChanges );
+		Assert.AreEqual( 4, renderer.OptionChanges );
+		Assert.IsTrue( renderer.RenderOptions.Overlay );
+	}
+
 	/// <summary>
 	/// When cloning something, you're meant to be able to start it as disabled.
 	/// </summary>
@@ -414,6 +437,13 @@ public struct ValueTypeWithValueTypeProperty
 public struct ValueTypeWithCollectionProperty
 {
 	public List<int> Collection;
+}
+
+public class CloneOptionsRenderer : Renderer
+{
+	public int OptionChanges { get; private set; }
+
+	protected override void OnRenderOptionsChanged() => OptionChanges++;
 }
 
 public class ComponentWithOnStartOnAwake : Component

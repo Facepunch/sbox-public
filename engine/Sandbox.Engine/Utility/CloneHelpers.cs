@@ -277,6 +277,13 @@ internal sealed class MemberCloner
 		if ( _set is null && targetValue is not IJsonPopulator )
 			return;
 
+		// Renderers keep the target's options instance so its change callback stays attached.
+		if ( _set is null && _type == typeof( RenderOptions ) && value.GetType() == _type && targetValue.GetType() == _type )
+		{
+			((RenderOptions)targetValue).CopyFrom( (RenderOptions)value );
+			return;
+		}
+
 		var clonedJson = Json.ToNode( value, _type );
 		CloneHelpers.UpdateClonedIdsInJson( clonedJson, context.OriginalIdToCloneId );
 
