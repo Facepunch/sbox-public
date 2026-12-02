@@ -12,6 +12,7 @@ public partial class PartyDeck
 	string SettingsError;
 	string settingsPartyId;
 	PartyDraft Draft;
+	PartyDraft _silentDraft;
 
 	/// <summary>
 	/// When the party being set up was made - what's in the window fades up into place for a moment after (.just-made)
@@ -43,6 +44,35 @@ public partial class PartyDeck
 	async Task<bool> BeginCreate( bool isPublic, PartyDraft initialDraft = null, bool createImmediately = false )
 	{
 		if ( PartyRoom.Current is not null ) return true;
+
+		if ( createImmediately && Draft is null )
+		{
+			var silent = _silentDraft ??= initialDraft ?? new PartyDraft { IsPublic = isPublic };
+			try
+			{
+				await silent.Create();
+			}
+			catch ( Exception e )
+			{
+				Log.Warning( $"Failed to create party: {e.Message}" );
+				return false;
+			}
+			finally
+			{
+				if ( _silentDraft == silent ) _silentDraft = null;
+			}
+
+			var silentCreated = await silent.Completion.Task;
+			if ( silentCreated )
+			{
+				settingsPartyId = MenuUI.Front.RailPresence.PartyId;
+				sinceMade = 0;
+				if ( IsValid ) StateHasChanged();
+			}
+
+			return silentCreated;
+		}
+
 		Draft ??= initialDraft ?? new PartyDraft { IsPublic = isPublic };
 		var draft = Draft;
 		SettingsOpen = true;

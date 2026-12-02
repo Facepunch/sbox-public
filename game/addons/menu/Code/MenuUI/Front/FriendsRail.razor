@@ -60,36 +60,31 @@
                         {
                             <div class="game-art" style="background-image: url( @partyArt );"></div>
                         }
-                        <div class="party-main">
-                            @* What it is up top - whose, how big, what they're doing - so however many are in it, none of that moves *@
-                            <div class="party-info">
-                                @* Whose it is and what they're up to, in one line - "howie's party · Sandbox · Joinable" *@
-                                <div class="party-title">
-                                    <label class="party-name">@party.Title</label>
-                                    <label class="sep">·</label>
-                                    <label class="game">@party.Game</label>
-                                    @if ( party.Joinable is not null )
-                                    {
-                                        <label class="sep">·</label>
-                                        <label class="state">#menu.friends.joinable</label>
-                                    }
-                                </div>
-                            </div>
+                        @* Who's in it on the left, overlapping - matching a friend row's 42px height *@
+                        @{
+                            var faces = PartyFaces( party );
+                            var more = party.Size - faces.Count;
+                        }
 
-                            @* Who's in it underneath - as many faces as fit, then how many more *@
-                            @{
-                                var faces = PartyFaces( party );
-                                var more = party.Size - faces.Count;
+                        <div class="party-avatars">
+                            @foreach ( var member in faces )
+                            {
+                                <div class="avatar @(Searching && IsSearchMatch( member ) ? "match" : "")" tooltip="@member.Name" style="background-image: url( avatar:@member.Id )" onmousedown=@( ( e ) => ShowPopup( e, member ) ) />
                             }
+                            @if ( more > 0 )
+                            {
+                                <label class="more" tooltip="@MoreTooltip( party, faces )">+@more</label>
+                            }
+                        </div>
 
-                            <div class="party-avatars">
-                                @foreach ( var member in faces )
+                        <div class="party-info">
+                            <label class="party-name">@party.Title</label>
+                            <div class="party-status">
+                                <label class="game">@party.Game</label>
+                                @if ( party.Joinable is not null )
                                 {
-                                    <div class="avatar @(Searching && IsSearchMatch( member ) ? "match" : "")" tooltip="@member.Name" style="background-image: url( avatar:@member.Id )" onmousedown=@( ( e ) => ShowPopup( e, member ) ) />
-                                }
-                                @if ( more > 0 )
-                                {
-                                    <label class="more" tooltip="@MoreTooltip( party, faces )">+@more</label>
+                                    <label class="sep">·</label>
+                                    <label class="state">#menu.friends.joinable</label>
                                 }
                             </div>
                         </div>
@@ -179,9 +174,9 @@
     }
 
     /// <summary>
-    /// Most faces a party card shows before the rest become "+N" - what fits across the rail.
+    /// Most faces a party card shows before the rest become "+N" - compact overlapping stack.
     /// </summary>
-    const int MaxPartyFaces = 8;
+    const int MaxPartyFaces = 4;
 
     /// <summary>
     /// The friends to show faces for - whoever you searched for first, so they're never the ones cut off.
@@ -230,7 +225,7 @@
     /// stylesheet to match.
     /// </summary>
     const float HeadHeight = 36f;
-    const float PartyHeight = 76f;
+    const float PartyHeight = FriendHeight;
     const float FriendHeight = 42f;
 
     static float BaseHeight( object item ) => item switch
