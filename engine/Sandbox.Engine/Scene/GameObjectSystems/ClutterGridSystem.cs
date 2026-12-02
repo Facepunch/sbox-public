@@ -14,15 +14,25 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 	private const int MAX_JOBS_PER_FRAME = 8;
 	private const int MAX_PENDING_JOBS = 100;
 
+	/// <summary>
+	/// Clutter only has collision within this distance of the camera. 0 keeps collision everywhere.
+	/// Every clutter instance in range keeps its own physics body, so a larger radius (or 0) increases RAM usage.
+	/// </summary>
+	[Property]
+	public float PhysicsRadius { get; set; } = 4096f;
+
 	private readonly List<ClutterGenerationJob> _pendingJobs = [];
 	private readonly HashSet<ClutterTile> _pendingTiles = [];
 	private readonly HashSet<Terrain> _subscribedTerrains = [];
+	private readonly HashSet<MapInstance> _subscribedMaps = [];
 	private Vector3 _lastCameraPosition;
+	private BBox? _sceneBounds;
 
 	// Reused by the update path so an idle scene doesn't allocate.
 	private readonly List<ClutterComponent> _activeInfinite = [];
 	private readonly List<ClutterComponent> _componentsToRemove = [];
 	private readonly List<Terrain> _sceneTerrains = [];
+	private readonly List<MapInstance> _sceneMaps = [];
 	private readonly HashSet<ClutterLayer> _layersToRebuild = [];
 
 	/// <summary>
@@ -62,6 +72,14 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 			if ( terrain.IsValid() ) terrain.OnTerrainModified -= OnTerrainModified;
 		_subscribedTerrains.Clear();
 
+		foreach ( var map in _subscribedMaps )
+		{
+			if ( !map.IsValid() ) continue;
+			map.OnMapLoaded -= InvalidateSceneBounds;
+			map.OnMapUnloaded -= InvalidateSceneBounds;
+		}
+		_subscribedMaps.Clear();
+
 		_painted?.ClearAllTiles();
 		_painted = null;
 
@@ -80,10 +98,7 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 		if ( camera is not null )
 		{
 			_lastCameraPosition = camera.WorldPosition;
-
-			PublishLodParameters( camera );
-
-			SubscribeToTerrains();
+			SubscribeToWorldGeometry();
 			UpdateInfiniteLayers( _lastCameraPosition );
 			ProcessJobs();
 		}
@@ -101,34 +116,30 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 			if ( component.IsValid() && !component.Infinite )
 				layer.RebuildIfDirty();
 		}
+
+		// Collision follows the camera. Without one (dedicated server) every tile keeps its bodies.
+		Vector3? collisionCenter = camera is null ? null : _lastCameraPosition;
+		_painted?.UpdateCollision( collisionCenter, PhysicsRadius );
+		foreach ( var layer in _componentToLayer.Values )
+			layer.UpdateCollision( collisionCenter, PhysicsRadius );
 	}
 
 	private void RestorePaintedLayer()
 	{
+		InvalidateSceneBounds();
 		RebuildPaintedLayer();
 		_dirty = false;
 	}
 
 	/// <summary>
-	/// Pushes the active camera's LOD parameters to the clutter scene objects for GPU LOD selection.
+	/// The scene's bounds, the vertical span of clutter ground traces. Walking the scene for them takes milliseconds on
+	/// a big map, once per tile, so they're kept until a terrain or map appears, changes or leaves.
 	/// </summary>
-	private static void PublishLodParameters( CameraComponent camera )
-	{
-		var sceneCamera = camera.SceneCamera;
+	internal BBox SceneBounds => _sceneBounds ??= Scene.GetBounds();
 
-		ClutterBatchSceneObject.Lod = new ClutterBatchSceneObject.LodParams
-		{
-			CameraPos = camera.WorldPosition,
-			TanHalfFov = MathF.Tan( camera.FieldOfView.DegreeToRadian() * 0.5f ),
-			ViewportWidth = sceneCamera is not null ? sceneCamera.Size.x : 1920f,
-			// Before SceneCamera is created, use its initial square aspect rather than perspective coverage.
-			OrthoWidth = camera.Orthographic
-				? camera.OrthographicHeight * (sceneCamera is not null ? sceneCamera.Size.x / MathF.Max( sceneCamera.Size.y, 1f ) : 1f)
-				: 0f,
-		};
-	}
+	internal void InvalidateSceneBounds() => _sceneBounds = null;
 
-	private void SubscribeToTerrains()
+	private void SubscribeToWorldGeometry()
 	{
 		_sceneTerrains.Clear();
 		Scene.GetAll( _sceneTerrains );
@@ -138,10 +149,29 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 			if ( _subscribedTerrains.Add( terrain ) )
 			{
 				terrain.OnTerrainModified += OnTerrainModified;
+				InvalidateSceneBounds();
 			}
 		}
 
-		_subscribedTerrains.RemoveWhere( t => !t.IsValid() );
+		if ( _subscribedTerrains.RemoveWhere( t => !t.IsValid() ) > 0 )
+			InvalidateSceneBounds();
+
+		// Maps load lazily, after the scene
+		_sceneMaps.Clear();
+		Scene.GetAll( _sceneMaps );
+
+		foreach ( var map in _sceneMaps )
+		{
+			if ( _subscribedMaps.Add( map ) )
+			{
+				map.OnMapLoaded += InvalidateSceneBounds;
+				map.OnMapUnloaded += InvalidateSceneBounds;
+				InvalidateSceneBounds();
+			}
+		}
+
+		if ( _subscribedMaps.RemoveWhere( m => !m.IsValid() ) > 0 )
+			InvalidateSceneBounds();
 	}
 
 	private void UpdateActiveComponents( List<ClutterComponent> components, Vector3 cameraPosition )
@@ -261,6 +291,9 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 
 	private void OnTerrainModified( Terrain.SyncFlags flags, RectInt region )
 	{
+		// Sculpting moves the terrain's height, which ground traces span
+		InvalidateSceneBounds();
+
 		var bounds = TerrainRegionToWorldBounds( _subscribedTerrains.First(), region );
 		InvalidateTilesInBounds( bounds );
 	}
@@ -357,7 +390,7 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 			// Execute if still valid and not populated
 			if ( job.Parent.IsValid() && job.Tile?.IsPopulated != true )
 			{
-				job.Execute();
+				job.Execute( SceneBounds );
 				processed++;
 
 				if ( job.Layer != null )
@@ -405,7 +438,7 @@ public sealed partial class ClutterGridSystem : GameObjectSystem
 		}
 		else if ( entry.Model != null )
 		{
-			Storage.AddInstance( entry.Model.ResourcePath, pos, rot, scale );
+			Storage.AddInstance( entry.Model.ResourcePath, pos, rot, scale, entry.EnablePhysics );
 			_dirty = true;
 		}
 	}

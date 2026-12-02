@@ -1,5 +1,6 @@
 using NativeEngine;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using static Sandbox.Component;
 
 namespace Sandbox;
@@ -110,37 +111,6 @@ public abstract partial class Light : Component, IColorProvider, ExecuteInEditor
 		public float? QuadraticAttenuation;
 		public float? FallOff;
 		public Texture Cookie;
-
-		public readonly void ApplyTo( CSceneLightObject light )
-		{
-			// The lightbinner gates realtime shadow maps for baked lights on MIXED_SHADOWS, so only
-			// Stationary may set it - Baked gets its shadows from the lightmap.
-			switch ( DirectLight )
-			{
-				case 3: // HAMMER_DIRECT_LIGHT_STATIONARY
-					light.SetLightFlags( light.GetLightFlags() | 16 ); // LIGHTTYPE_FLAGS_MIXED_SHADOWS
-					light.SetLightFlags( light.GetLightFlags() | 32 ); // LIGHTTYPE_FLAGS_BAKED
-					break;
-				case 1: // HAMMER_DIRECT_LIGHT_BAKED
-					light.SetLightFlags( light.GetLightFlags() | 32 ); // LIGHTTYPE_FLAGS_BAKED
-					break;
-			}
-
-			// Map data isn't range checked, and the native light mapping only holds indices up to 254
-			light.SetBakeLightIndex( BakeLightIndex is < -1 or > 254 ? -1 : BakeLightIndex );
-			light.SetBakeLightIndexScale( BakeLightIndexScale );
-			light.SetUsesIndexedBakedLighting( BakedLightIndexing );
-			light.SetFogContributionStength( FogContributionStrength );
-			light.SetRenderDiffuse( RenderDiffuse );
-			light.SetRenderSpecular( RenderSpecular );
-			light.SetFogLightingMode( FogLighting );
-
-			if ( ConstantAttenuation is { } constant ) light.SetConstantAttn( constant );
-			if ( LinearAttenuation is { } linear ) light.SetLinearAttn( linear );
-			if ( QuadraticAttenuation is { } quadratic ) light.SetQuadraticAttn( quadratic );
-			if ( FallOff is { } fallOff ) light.SetFallOff( fallOff );
-			if ( Cookie is not null ) light.SetLightCookie( Cookie.native );
-		}
 	}
 
 	/// <summary>
@@ -231,7 +201,7 @@ public abstract partial class Light : Component, IColorProvider, ExecuteInEditor
 	}
 
 	/// <summary>
-	/// Approximate a blackbody tint using the same RGB fit as ColorGrading.shader,
+	/// Approximate a blackbody tint using the same RGB fit as colour grading (pp_uber.shader),
 	/// converted from sRGB to linear for multiplication with the light's energy.
 	/// </summary>
 	static Color TemperatureColor( float kelvin )
@@ -335,6 +305,13 @@ public abstract partial class Light : Component, IColorProvider, ExecuteInEditor
 				_sceneObject.ShadowBias = value;
 		}
 	} = 0.0f;
+
+	/// <summary>
+	/// What this light's shadow comes to now, for the inspector: its shadow map's size, or why it has none, and for a
+	/// directional light whether it's the primary sun and why.
+	/// </summary>
+	[Property, ReadOnly, JsonIgnore, Group( "Shadows", Order = 2 ), Order( 10 ), Title( "Status" )]
+	public string ShadowStatus => _sceneObject.IsValid() ? _sceneObject.ShadowStatus : "Not in a scene";
 
 	/// <summary>
 	/// Controls the hardness of shadow edges.
@@ -447,7 +424,7 @@ public abstract partial class Light : Component, IColorProvider, ExecuteInEditor
 
 			// Advanced map settings not covered by properties - overrides native state set above.
 			if ( LegacyData is { } legacy )
-				legacy.ApplyTo( _sceneObject.lightNative );
+				_sceneObject.ApplyLegacy( legacy );
 
 			if ( BakeLightIndex >= 0 )
 				UpdateBakedLightIndex();

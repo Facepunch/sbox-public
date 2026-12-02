@@ -10,6 +10,9 @@ namespace Sandbox;
 [Icon( "grain" )]
 public sealed class BlitOverlay : BasePostProcess<BlitOverlay>
 {
+	/// <summary>Its shaders read the frame's colour, not the view's normals.</summary>
+	internal override StageInputs? DeclaredInputs => StageInputs.Color;
+
 	[Range( 0, 1 )]
 	[Property] public float Blend { get; set; } = 0.1f;
 
