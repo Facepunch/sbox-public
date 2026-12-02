@@ -90,15 +90,15 @@ public sealed partial class ScriptSystem
 	/// Resource scans explicitly restart the supplied files, including unchanged source, while ordinary edits
 	/// preserve unchanged file state. Both paths publish one coherent declaration generation.
 	/// </summary>
-	private FileLoadResult LoadFiles( IReadOnlyDictionary<string, string> files, IReadOnlySet<string> restart )
+	private FileLoadResult LoadFiles( IReadOnlyDictionary<string, string> files, IReadOnlySet<string> restart, PreparedNetworkScripts prepared = null )
 	{
-		var result = ApplyFiles( files, restart );
+		var result = ApplyFiles( files, restart, prepared );
 		// A rejected edit on a fresh module can leave the accepted files waiting to be restored.
 		_restoreOnTick = Module.IsFaulted || (_compiledFiles is null && _namedFiles.Count > 0);
 		return result;
 	}
 
-	private FileLoadResult ApplyFiles( IReadOnlyDictionary<string, string> files, IReadOnlySet<string> restart )
+	private FileLoadResult ApplyFiles( IReadOnlyDictionary<string, string> files, IReadOnlySet<string> restart, PreparedNetworkScripts prepared = null )
 	{
 		CheckContextAccess();
 		ArgumentNullException.ThrowIfNull( files );
@@ -117,15 +117,19 @@ public sealed partial class ScriptSystem
 			RecoverFaultedModule();
 			revision = Module.Revision;
 			var previousFiles = _compiledFiles ?? [];
-			var compiled = _compiledFiles is not null && snapshot.Count == _namedFiles.Count && snapshot.All( pair => _namedFiles.TryGetValue( pair.Key, out var previous ) && previous == pair.Value )
-				? _compiledFiles : GenerateFiles( snapshot );
+			var compiled = prepared?.Generated;
+			if ( compiled is null )
+			{
+				compiled = _compiledFiles is not null && snapshot.Count == _namedFiles.Count && snapshot.All( pair => _namedFiles.TryGetValue( pair.Key, out var previous ) && previous == pair.Value )
+					? _compiledFiles : GenerateFiles( snapshot );
+			}
 			var changes = new List<Breen.ScriptFileChange>();
 			var changedPaths = new List<string>();
 			foreach ( var (path, source) in compiled.OrderBy( x => x.Key, StringComparer.Ordinal ) )
 			{
 				var exists = previousFiles.TryGetValue( path, out var previous );
 				if ( exists && previous == source && restart?.Contains( path ) != true ) continue;
-				var document = Breen.ScriptDocument.Parse( source, path );
+				var document = prepared is null ? Breen.ScriptDocument.Parse( source, path ) : prepared.Documents[path];
 				changes.Add( exists ? Breen.ScriptFileChange.Replace( document ) : Breen.ScriptFileChange.Add( document ) );
 				if ( snapshot.TryGetValue( path, out var authored ) && (!exists || !_namedFiles.TryGetValue( path, out var oldSource )
 					|| authored != oldSource || restart?.Contains( path ) == true) )

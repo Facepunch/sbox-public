@@ -348,6 +348,9 @@ internal partial class NetworkSystem
 
 		log.Trace( "Welcome!" );
 
+		bool IsWaitingForTables() => Networking.System == this && ReferenceEquals( HostConnection, source ) && !IsDisconnecting && !IsDisconnected
+			&& ReferenceEquals( Connection.Local, local ) && local.HandshakeId == msg.HandshakeId && local.State == Connection.ChannelState.Welcome;
+
 		var map = Mounting.MountUtility.IsMountPath( Networking.MapName ) ? Networking.MapName : local.ServerLaunchMap;
 		if ( Mounting.MountUtility.TryParse( map, out string ident ) )
 		{
@@ -364,8 +367,11 @@ internal partial class NetworkSystem
 			await Mounting.Directory.Mount( ident );
 		}
 
+		if ( !IsWaitingForTables() || IGameInstanceDll.Current is not { } instance ) return;
 		LoadingScreen.Title = "Loading Network Tables";
-		if ( !await IGameInstanceDll.Current?.LoadNetworkTables( this ) )
+		var tablesLoaded = await instance.LoadNetworkTables( this );
+		if ( !IsWaitingForTables() ) return;
+		if ( !tablesLoaded )
 		{
 			// code archive compile failed or something
 			Networking.Disconnect();
@@ -374,6 +380,7 @@ internal partial class NetworkSystem
 
 		LoadingScreen.Title = "Init Game System";
 		await InitializeGameSystemAsync();
+		if ( !IsWaitingForTables() ) return;
 
 		// Mounted scenes can build physics from game resources and create assets referenced by the snapshot.
 		if ( ident is not null && SceneFile.Load( map ) is null )

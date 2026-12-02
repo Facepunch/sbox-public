@@ -3,6 +3,7 @@ using Sandbox.Tasks;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 
 namespace Sandbox;
 
@@ -19,7 +20,7 @@ internal partial class GameInstanceDll
 	/// <summary>
 	/// Live script updates can execute once the initial assemblies, packages and script snapshot are ready.
 	/// </summary>
-	private bool NetworkScriptsReady;
+	private bool _initialNetworkScriptsPublished;
 
 	internal readonly ServerPackages ServerPackages = new();
 	internal readonly WorkshopItems WorkshopItems = new();
@@ -62,7 +63,7 @@ internal partial class GameInstanceDll
 	public void OnBecameHost()
 	{
 		Game.Scripting.InitializeNetworking( ScriptTable, isClient: false );
-		NetworkScriptsReady = false;
+		_initialNetworkScriptsPublished = false;
 		// Downloads continue in the background; joining clients wait for their readiness updates.
 		_ = ServerPackages.OnBecameHost();
 		_ = WorkshopItems.OnBecameHost();
@@ -223,7 +224,7 @@ internal partial class GameInstanceDll
 		system.InstallTable( ServerPackages.StringTable );
 		ServerPackages.StringTable.OnChangeOrAdd = entry =>
 		{
-			if ( NetworkScriptsReady && entry.Read<ServerPackages.PackageInfo>().ResourcesReady )
+			if ( _initialNetworkScriptsPublished && entry.Read<ServerPackages.PackageInfo>().ResourcesReady )
 			{
 				// The host sent script declarations before marking these resources ready.
 				SyncContext.RunBlocking( ServerPackages.ClientInstallPackage( entry ) );
@@ -236,7 +237,7 @@ internal partial class GameInstanceDll
 		system.InstallTable( WorkshopItems.StringTable );
 		WorkshopItems.StringTable.OnChangeOrAdd = entry =>
 		{
-			if ( NetworkScriptsReady && entry.Read<WorkshopItems.ItemInfo>().ResourcesReady )
+			if ( _initialNetworkScriptsPublished && entry.Read<WorkshopItems.ItemInfo>().ResourcesReady )
 			{
 				SyncContext.RunBlocking( WorkshopItems.InstallAsync( entry, loadResources: true ) );
 			}
@@ -249,13 +250,14 @@ internal partial class GameInstanceDll
 		system.InstallTable( ScriptTable );
 		ScriptTable.PostNetworkUpdate = () =>
 		{
-			if ( NetworkScriptsReady )
+			if ( _initialNetworkScriptsPublished )
 			{
 				// As with code archives, later scene messages must wait for the declarations they use.
 				// Package downloads can still finish through the async and Steam callbacks pumped here.
 				SyncContext.RunBlocking( ServerPackages.WaitForDownloads() );
 				SyncContext.RunBlocking( WorkshopItems.WaitForDownloadsAsync() );
-				LoadNetworkScripts();
+				var result = Game.Scripting.LoadNetworkFiles();
+				if ( !result.Success ) DisconnectForScriptErrors( result );
 			}
 		};
 		system.InstallTable( NetworkedSmallFiles.StringTable );
@@ -323,17 +325,27 @@ internal partial class GameInstanceDll
 	}
 
 	/// <summary>
-	/// Loads assemblies and assets before executing the initial script snapshot on a joining client.
+	/// Loads the host's assemblies, scripts and resources before the initial scene snapshot.
 	/// </summary>
 	public async Task<bool> LoadNetworkTables( NetworkSystem system )
 	{
+		var host = system.HostConnection;
+		var local = Connection.Local;
+		var handshake = local?.HandshakeId;
+		var launchToken = _loadGameCts?.Token ?? default;
+		bool IsCurrentHandshake() => !launchToken.IsCancellationRequested && !system.IsDisconnecting && !system.IsDisconnected
+			&& Networking.System == system && ReferenceEquals( system.HostConnection, host )
+			&& ReferenceEquals( Connection.Local, local ) && local?.HandshakeId == handshake;
+
 		NetworkCompileGroup = new CompileGroup( "server" );
 
-		// Don't hotload while we're downloading stuff!
-		using var pauseAsmLoadScope = PauseLoadingAssemblies();
+		// Prevent Tick from loading assemblies while the join does its own enrollment.
+		using var pauseAssemblyLoading = PauseLoadingAssemblies();
 
 		var loaded = AssemblyEnroller?.GetLoadedAssemblies() ?? [];
-		if ( !await CodeArchiveTable.ResolveAsync( system.HostConnection, loaded, _loadGameCts?.Token ?? default ) )
+		var archivesResolved = await CodeArchiveTable.ResolveAsync( host, loaded, launchToken );
+		if ( !IsCurrentHandshake() ) return false;
+		if ( !archivesResolved )
 		{
 			Disconnect( "Failed to download code archive." );
 			return false;
@@ -349,7 +361,9 @@ internal partial class GameInstanceDll
 
 		// We might have loaded new assemblies, here's a safe time to
 		// hotload before we start downloading again.
-		if ( !FinishLoadingCodeArchives() )
+		var codeReady = FinishLoadingCodeArchives();
+		if ( !IsCurrentHandshake() ) return false;
+		if ( !codeReady )
 		{
 			Disconnect( "Failed to compile code archives. Check log for details." );
 			return false;
@@ -358,34 +372,54 @@ internal partial class GameInstanceDll
 		// Load configs from network tables
 		UpdateConfigFromNetworkTable();
 
-		if ( !await ServerPackages.InstallAll() )
+		var scripting = Game.Scripting;
+		bool IsCurrentJoin() => IsCurrentHandshake() && !scripting.IsDisposed;
+
+		using var preparationCancellation = CancellationTokenSource.CreateLinkedTokenSource( launchToken );
+		var prepareScripts = scripting.PrepareNetworkFilesAsync( preparationCancellation.Token );
+		ScriptSystem.PreparedNetworkScripts scriptPreparation;
+		try
 		{
-			Disconnect( "Failed to download or load a required server package. Check the log for details." );
-			return false;
+			var packagesInstalled = await ServerPackages.InstallAll();
+			if ( !IsCurrentJoin() ) return false;
+			if ( !packagesInstalled )
+			{
+				Disconnect( "Failed to download or load a required server package. Check the log for details." );
+				return false;
+			}
+			var workshopInstalled = await WorkshopItems.InstallAllAsync();
+			if ( !IsCurrentJoin() ) return false;
+			if ( !workshopInstalled )
+			{
+				Disconnect( "Failed to download or load a required Workshop item. Check the log for details." );
+				return false;
+			}
+
+			scriptPreparation = await prepareScripts;
+		}
+		finally
+		{
+			preparationCancellation.Cancel();
 		}
 
-		if ( !await WorkshopItems.InstallAllAsync() )
-		{
-			Disconnect( "Failed to download or load a required Workshop item. Check the log for details." );
-			return false;
-		}
-
-		// Prevent a blank title between the last package install and the download queue start.
+		if ( !IsCurrentJoin() ) return false;
+		// Drain the queue after preparation. Table updates can add files while it runs.
 		if ( string.IsNullOrWhiteSpace( LoadingScreen.Title ) )
 			LoadingScreen.Title = "Loading..";
-
 		await NetworkedLargeFiles.RunDownloadQueue( system, default );
 
-		// Requirements can arrive during either download above. Their entry callbacks start installation;
+
+		// Requirements can arrive during downloads or script preparation. Their entry callbacks start installation;
 		// wait for both ends to finish before applying the latest script snapshot without another yield.
 		while ( ServerPackages.ClientRequirements.Any( entry =>
 			!entry.Read<ServerPackages.PackageInfo>().ResourcesReady || ServerPackages.Get( entry.Name )?.IsDownloading == true ) || WorkshopItems.HasPending )
 		{
-			if ( system.IsDisconnected )
-				return false;
+			if ( !IsCurrentJoin() ) return false;
 
 			await Task.Delay( 20 );
 		}
+
+		if ( !IsCurrentJoin() ) return false;
 
 		if ( ServerPackages.ClientRequirements.Any( entry => ServerPackages.Get( entry.Name )?.IsMounted != true ) )
 		{
@@ -414,35 +448,35 @@ internal partial class GameInstanceDll
 		}
 
 		MountNetworkedFiles();
-		NetworkScriptsReady = LoadNetworkScripts();
-		if ( NetworkScriptsReady )
+		if ( !IsCurrentJoin() ) return false;
+		// Reuse preparation only if the mounted script sources and references still match.
+		var scriptLoad = scripting.LoadNetworkFiles( scriptPreparation );
+		if ( !IsCurrentJoin() ) return false;
+
+		_initialNetworkScriptsPublished = scriptLoad.Success;
+		if ( !scriptLoad.Success )
 		{
-			await ServerPackages.LoadResources();
-			await WorkshopItems.LoadResourcesAsync();
+			DisconnectForScriptErrors( scriptLoad );
+			return false;
 		}
 
-		return NetworkScriptsReady;
+		await ServerPackages.LoadResources();
+		if ( !IsCurrentJoin() ) return false;
+		await WorkshopItems.LoadResourcesAsync();
+		return IsCurrentJoin() && _initialNetworkScriptsPublished;
 	}
 
 	/// <summary>
-	/// Publishes scripts synchronously before scene messages can reference their types.
 	/// A client that cannot load the host's script set cannot safely continue deserializing its scene.
 	/// </summary>
-	private bool LoadNetworkScripts()
+	private void DisconnectForScriptErrors( ScriptSystem.FileLoadResult result )
 	{
-		var result = Game.Scripting.LoadNetworkFiles();
-		if ( result.Success )
-		{
-			return true;
-		}
-
 		foreach ( var diagnostic in result.Diagnostics )
 		{
 			Log.Warning( $"{diagnostic.FilePath}: {diagnostic}" );
 		}
 
 		Disconnect( "Failed to load server scripts. Check log for details." );
-		return false;
 	}
 
 	static string[] _interestingExtensions = new[] { "_c", ".scss", ".ttf" };

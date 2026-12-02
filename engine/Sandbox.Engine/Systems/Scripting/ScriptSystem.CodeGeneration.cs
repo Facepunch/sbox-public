@@ -2,7 +2,9 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
+using System.Reflection;
 using System.Reflection.Metadata;
+using System.Threading;
 
 namespace Sandbox;
 
@@ -36,26 +38,33 @@ public sealed partial class ScriptSystem
 	/// <summary>
 	/// Retains only the current input set. Tree parsing and attribute detection depend on the authored path and text.
 	/// </summary>
-	private Dictionary<string, ParsedScriptSource> ParseScriptFiles( Dictionary<string, string> sources )
+	private static Dictionary<string, ParsedScriptSource> ParseScriptFiles( Dictionary<string, string> sources,
+		Dictionary<string, ParsedScriptSource> previousFiles, CancellationToken token = default )
 	{
 		var parsed = new Dictionary<string, ParsedScriptSource>( sources.Count, StringComparer.Ordinal );
 		foreach ( var (path, source) in sources )
 		{
-			if ( _parsedFiles.TryGetValue( path, out var previous ) && previous.Source == source )
+			token.ThrowIfCancellationRequested();
+			if ( previousFiles is not null && previousFiles.TryGetValue( path, out var previous ) && previous.Source == source )
 			{
 				parsed.Add( path, previous );
 				continue;
 			}
 
-			var root = (CompilationUnitSyntax)CSharpSyntaxTree.ParseText( source, ScriptParseOptions, path ).GetRoot();
+			var root = (CompilationUnitSyntax)CSharpSyntaxTree.ParseText( source, ScriptParseOptions, path, cancellationToken: token ).GetRoot( token );
 			bool hasNetworkingAttributes = root.DescendantNodes().OfType<AttributeSyntax>().Any( attribute =>
 				TypeLibraryScriptResolver.IsNetworkingAttributeName(
 					string.Concat( attribute.Name.DescendantTokens().Select( token => token.ValueText ) ) ) );
 			parsed.Add( path, new( source, root, hasNetworkingAttributes ) );
 		}
 
-		return _parsedFiles = parsed;
+		return parsed;
 	}
+
+	private Assembly[] GetScriptReferenceAssemblies() => _context.TypeLibrary.GetTypes()
+		.Select( type => type.TargetType.Assembly ).Distinct()
+		.Where( assembly => !assembly.IsDynamic && assembly != typeof( object ).Assembly
+			&& !FrameworkReferences.All.ContainsKey( assembly.GetName().Name + ".dll" ) ).ToArray();
 
 	/// <summary>
 	/// Generates networking declarations with the addon compiler, retaining script statements and file ownership.
@@ -63,7 +72,14 @@ public sealed partial class ScriptSystem
 	/// </summary>
 	private Dictionary<string, string> GenerateFiles( Dictionary<string, string> sources )
 	{
-		var parsedFiles = ParseScriptFiles( sources );
+		_parsedFiles = ParseScriptFiles( sources, _parsedFiles );
+		if ( !_parsedFiles.Values.Any( file => file.HasNetworkingAttributes ) ) return sources;
+		return GenerateFilesAsync( sources, _parsedFiles, GetScriptReferenceAssemblies(), default ).GetAwaiter().GetResult();
+	}
+
+	private static async Task<Dictionary<string, string>> GenerateFilesAsync( Dictionary<string, string> sources,
+		Dictionary<string, ParsedScriptSource> parsedFiles, Assembly[] assemblies, CancellationToken token )
+	{
 		var generatedPaths = parsedFiles.Where( pair => pair.Value.HasNetworkingAttributes )
 			.Select( pair => pair.Key ).ToHashSet( StringComparer.Ordinal );
 		if ( generatedPaths.Count == 0 ) return sources;
@@ -75,9 +91,6 @@ public sealed partial class ScriptSystem
 			Defines = [],
 			GlobalUsings = ["System", "System.Collections.Generic", "System.Linq", "System.Threading.Tasks", "Sandbox"]
 		};
-		var assemblies = _context.TypeLibrary.GetTypes().Select( type => type.TargetType.Assembly ).Distinct()
-			.Where( assembly => !assembly.IsDynamic && assembly != typeof( object ).Assembly
-				&& !FrameworkReferences.All.ContainsKey( assembly.GetName().Name + ".dll" ) ).ToArray();
 		try
 		{
 			foreach ( var reference in FrameworkReferences.All.Values ) generator.AddReference( reference );
@@ -90,6 +103,7 @@ public sealed partial class ScriptSystem
 			var companionIndex = 0;
 			foreach ( var (path, parsed) in parsedFiles.OrderBy( pair => pair.Key, StringComparer.Ordinal ) )
 			{
+				token.ThrowIfCancellationRequested();
 				var root = parsed.Root;
 				if ( !root.Members.Any( IsTypeDeclaration ) ) continue;
 				var inputPath = path;
@@ -107,7 +121,7 @@ public sealed partial class ScriptSystem
 
 				generator.AddFile( inputPath, declarations );
 			}
-			var generated = generator.GenerateAsync().GetAwaiter().GetResult();
+			var generated = await generator.GenerateAsync( token ).ConfigureAwait( false );
 			if ( !generated.Success )
 			{
 				var errors = generated.Diagnostics.Where( error => error.Severity == DiagnosticSeverity.Error ).ToArray();

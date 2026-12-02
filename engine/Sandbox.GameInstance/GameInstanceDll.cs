@@ -193,7 +193,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 		CodeArchiveTable.Reset();
 		ScriptTable.Reset();
-		NetworkScriptsReady = false;
+		_initialNetworkScriptsPublished = false;
 		DidLoadNetworkedResources = false;
 		NetworkedSmallFiles.Reset();
 		NetworkedConfigFiles.Reset();

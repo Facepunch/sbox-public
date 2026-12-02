@@ -1,4 +1,6 @@
 using Sandbox.Network;
+using System.Reflection;
+using System.Threading;
 
 namespace Sandbox;
 
@@ -12,6 +14,7 @@ public sealed partial class ScriptSystem
 	/// Whether named scripts are supplied by the host instead of local resource scans.
 	/// </summary>
 	internal bool ReceivesNetworkFiles { get; private set; }
+	internal bool IsDisposed => _disposed;
 
 	/// <summary>
 	/// Rejects local declaration edits while the host owns this context's script sources.
@@ -93,7 +96,88 @@ public sealed partial class ScriptSystem
 	/// Applies the complete received file set as one declaration batch, including additions and removals.
 	/// Unchanged scripts retain their state and do not execute their startup statements again.
 	/// </summary>
-	internal FileLoadResult LoadNetworkFiles()
+	internal FileLoadResult LoadNetworkFiles() => LoadNetworkFiles( null );
+
+	internal sealed record PreparedNetworkScripts( Dictionary<string, string> Sources, Assembly[] References,
+		Dictionary<string, string> Generated, Dictionary<string, Breen.ScriptDocument> Documents );
+
+	/// <summary>
+	/// Copies the host's source table and the enrolled references on the owner thread. The worker
+	/// generates and parses source using these inputs without touching the live module.
+	/// </summary>
+	internal Task<PreparedNetworkScripts> PrepareNetworkFilesAsync( CancellationToken token )
+	{
+		try
+		{
+			var sources = ReadNetworkSources();
+			if ( sources.Count == 0 ) return Task.FromResult<PreparedNetworkScripts>( null );
+			var references = GetScriptReferenceAssemblies();
+			using var flow = ExecutionContext.SuppressFlow();
+			return Task.Run( () => PrepareNetworkFilesAsync( sources, references, token ) );
+		}
+		catch ( Exception exception ) when ( exception is not OutOfMemoryException )
+		{
+			// Publication still reads current inputs and reports ordinary diagnostics on the owner thread.
+			return Task.FromResult<PreparedNetworkScripts>( null );
+		}
+	}
+
+	private static async Task<PreparedNetworkScripts> PrepareNetworkFilesAsync( Dictionary<string, string> sources, Assembly[] references, CancellationToken token )
+	{
+		try
+		{
+			token.ThrowIfCancellationRequested();
+			var parsed = ParseScriptFiles( sources, null, token );
+			var generated = await GenerateFilesAsync( sources, parsed, references, token ).ConfigureAwait( false );
+			var files = generated.ToArray();
+			var documents = new Breen.ScriptDocument[files.Length];
+			JobDispatcher.For( files.Length, (files, documents, token), static ( input, i ) =>
+			{
+				input.token.ThrowIfCancellationRequested();
+				var (path, source) = input.files[i];
+				input.documents[i] = Breen.ScriptDocument.Parse( source, path );
+			}, itemsPerBatch: 1 );
+			return new( sources, references, generated, files.Select( (file, i) => (file.Key, Document: documents[i]) )
+				.ToDictionary( file => file.Key, file => file.Document, StringComparer.Ordinal ) );
+		}
+		catch ( Exception exception ) when ( exception is not OutOfMemoryException )
+		{
+			// Use the normal owner-thread path to report diagnostics in source order.
+			return null;
+		}
+	}
+
+	private static readonly ProfileScope CpuPublishPreparedScripts = new( "ScriptLoad.PublishPreparedNetworkFiles" );
+
+	internal FileLoadResult LoadNetworkFiles( PreparedNetworkScripts prepared )
+	{
+		var sources = ReadNetworkSources();
+		// A table update or new assembly during downloads invalidates speculative generation.
+		if ( prepared is null || sources.Count != prepared.Sources.Count
+			|| !sources.All( file => prepared.Sources.TryGetValue( file.Key, out var text ) && text == file.Value )
+			|| !HasCurrentReferences( prepared ) )
+		{
+			return LoadFiles( sources, null );
+		}
+
+		using var cpu = CpuPublishPreparedScripts.Start();
+		return LoadFiles( sources, null, prepared );
+	}
+
+	private bool HasCurrentReferences( PreparedNetworkScripts prepared )
+	{
+		if ( prepared.Sources == prepared.Generated ) return true;
+		try
+		{
+			return prepared.References.SequenceEqual( GetScriptReferenceAssemblies() );
+		}
+		catch ( Exception exception ) when ( exception is not OutOfMemoryException )
+		{
+			return false;
+		}
+	}
+
+	private Dictionary<string, string> ReadNetworkSources()
 	{
 		CheckContextAccess();
 		if ( !ReceivesNetworkFiles || _networkTable is null )
@@ -101,10 +185,8 @@ public sealed partial class ScriptSystem
 			throw new InvalidOperationException( "Script networking has not been initialized as a client." );
 		}
 
-		var sources = _networkTable.Entries.Values
+		return _networkTable.Entries.Values
 			.Where( entry => IsSharedFile( entry.Name ) )
 			.ToDictionary( entry => entry.Name, entry => entry.ReadAsString(), StringComparer.Ordinal );
-
-		return LoadFiles( sources, null );
 	}
 }
