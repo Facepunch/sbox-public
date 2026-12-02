@@ -1,4 +1,5 @@
 ﻿using NativeEngine;
+using Sandbox.Diagnostics;
 using Sandbox.Engine;
 using System.Collections.Concurrent;
 using System.IO;
@@ -651,6 +652,8 @@ public partial class ResourceSystem
 		return LoadGameResource( attr, file, fs, deferPostload, sourcePackage ) as T;
 	}
 
+	static readonly ProfileScope CpuReadCompiledResourceBytes = new( "GameResource.ReadCompiledBytes" );
+
 	/// <summary>
 	/// Loads a Gameresource from disk. Doesn't look at cache. Registers the resource if successful.
 	/// Pass <c>knownToExist</c> for files that came from a directory listing, to skip checking they exist.
@@ -668,6 +671,7 @@ public partial class ResourceSystem
 		{
 			if ( knownToExist || fs.FileExists( file ) )
 			{
+				using var read = CpuReadCompiledResourceBytes.Start();
 				data = fs.ReadAllBytes( file );
 			}
 
