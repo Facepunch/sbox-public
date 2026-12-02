@@ -1129,6 +1129,7 @@ namespace Topten.RichTextKit
 
 		// Use the shared Bidi algo instance
 		Bidi _bidi = Bidi.Instance.Value;
+		readonly List<BidiRun> _bidiRuns = new();
 
 		/// <summary>
 		/// Split into runs based on directionality and style switch points
@@ -1208,7 +1209,8 @@ namespace Topten.RichTextKit
 				}
 
 				// Get the list of directional runs
-				var bidiRuns = BidiRun.CoalescLevels( resolvedLevels ).ToList();
+				var bidiRuns = _bidiRuns;
+				BidiRun.CoalesceLevels( resolvedLevels, bidiRuns );
 
 				// Split...
 				var pos = 0;
@@ -1468,7 +1470,7 @@ namespace Topten.RichTextKit
 
 		List<UnshapedRun> _unshapedRuns = new List<UnshapedRun>();
 
-		class UnshapedRun
+		struct UnshapedRun
 		{
 			public StyleRun styleRun;
 			public int start;
@@ -1479,7 +1481,7 @@ namespace Topten.RichTextKit
 			public SKTypeface asFallbackFor;
 
 			// Check if this unshaped run can be shaped with the next one
-			public bool CanShapeWith( UnshapedRun next )
+			public readonly bool CanShapeWith( in UnshapedRun next )
 			{
 				return typeface == next.typeface &&
 					   style.FontSize == next.style.FontSize &&
