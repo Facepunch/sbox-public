@@ -254,6 +254,8 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 			}
 		}
 
+		StatusBar.Corner = new AssetCompileStatus( StatusBar );
+
 		EditorWindow = this;
 	}
 

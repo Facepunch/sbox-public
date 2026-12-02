@@ -405,6 +405,8 @@ static class StartupLoadProject
 			StepProgress( (float)i / gr.Length );
 
 			var result = await ShaderCompile.Compile( sourcePath, asset.RelativePath, options, default );
+			if ( !result.Success ) ShaderCompiles.Failed( sourcePath, result );
+
 			if ( result.Success && !result.Skipped )
 			{
 				// Resident shaders may still have combo offsets from before the compiled file was rewritten.

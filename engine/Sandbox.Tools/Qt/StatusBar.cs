@@ -45,6 +45,27 @@ namespace Editor
 		public void AddWidgetRight( Widget w, int stretch = 0 )
 		{
 			_statusbar.addPermanentWidget( w._widget, stretch );
+			if ( !corner.IsValid() || corner == w ) return;
+
+			// Back after it, so it stays in the corner; removing it hid it
+			_statusbar.removeWidget( corner._widget );
+			_statusbar.addPermanentWidget( corner._widget, 0 );
+			corner.Visible = true;
+		}
+
+		Widget corner;
+
+		/// <summary>
+		/// A widget kept at the far right, after the ones added later.
+		/// </summary>
+		internal Widget Corner
+		{
+			get => corner;
+			set
+			{
+				corner = value;
+				_statusbar.addPermanentWidget( value._widget, 0 );
+			}
 		}
 
 		public void ShowMessage( string text, float seconds = 5.0f )

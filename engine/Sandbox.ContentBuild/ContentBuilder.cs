@@ -35,8 +35,10 @@ public sealed record ContentRoot( string Mod, string Path, string StateDirectory
 /// <param name="Finished">Compiles finished.</param>
 /// <param name="Total">Compiles known so far, finished, running or to come. Sources are checked as what they read settles, so it grows when a compile changes what others read.</param>
 /// <param name="Compiling">Mount names of the roots compiling.</param>
-/// <param name="Compiled">The source whose compile just finished, if one did.</param>
-public readonly record struct BuildProgress( int Finished, int Total, IReadOnlyList<string> Compiling, string Compiled );
+/// <param name="Compiled">The source whose compile just finished, if one did, unless it runs again or was cancelled.</param>
+/// <param name="Running">The sources compiling now.</param>
+/// <param name="Error">Why <paramref name="Compiled"/> failed or was blocked; null if it built.</param>
+public readonly record struct BuildProgress( int Finished, int Total, IReadOnlyList<string> Compiling, string Compiled, IReadOnlyList<string> Running, string Error );
 
 public sealed class BuildRequest
 {
@@ -168,6 +170,12 @@ public sealed class BuildReport
 	public List<string> Unsupported { get; } = [];
 	public List<string> Removed { get; } = [];
 	public List<string> Warnings { get; } = [];
+
+	/// <summary>
+	/// Why each source in <see cref="Failed"/> or <see cref="Blocked"/> is there: what went wrong, then what its
+	/// compile logged if one failed.
+	/// </summary>
+	public Dictionary<string, string> Errors { get; } = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
 	/// Compiles that read another asset's output their description didn't list, so they ran before it
@@ -624,8 +632,10 @@ public static class ContentBuilder
 					foreach ( var (source, damagedRecord) in root.Store.OwnersBlockingCleanup() )
 					{
 						var name = Name( root, source );
+						var error = $"cleanup is blocked by damaged record {damagedRecord}. Rebuild the source with its compiler and root visible, or restore its last known-good record.";
 						if ( !report.Failed.Contains( name ) ) report.Failed.Add( name );
-						report.Log.AppendLine( $"{name}: cleanup is blocked by damaged record {damagedRecord}. Rebuild the source with its compiler and root visible, or restore its last known-good record." );
+						report.Errors[name] = error;
+						report.Log.AppendLine( $"{name}: {error}" );
 						cleanupBlocked = true;
 					}
 				}
@@ -687,8 +697,10 @@ public static class ContentBuilder
 
 				if ( root.SourceOf.TryGetValue( output, out var other ) )
 				{
+					var error = $"{Name( root, source )} and {other} both compile to {output}";
 					report.Failed.AddRange( [Name( root, source ), Name( root, other )] );
-					report.Log.AppendLine( $"{Name( root, source )} and {other} both compile to {output}" );
+					report.Errors[Name( root, source )] = report.Errors[Name( root, other )] = error;
+					report.Log.AppendLine( error );
 					root.Inventory.Remove( other );
 					continue;
 				}
@@ -719,7 +731,11 @@ public static class ContentBuilder
 				}
 			}
 
-			if ( !found && !Directory.Exists( full ) ) report.Failed.Add( path );
+			if ( !found && !Directory.Exists( full ) )
+			{
+				report.Failed.Add( path );
+				report.Errors[path] = "not a source in any root";
+			}
 		}
 
 		Node Add( RootState root, string source )
@@ -1103,6 +1119,7 @@ public static class ContentBuilder
 			catch ( PublishFailedException e )
 			{
 				report.Failed.Add( Name( root, record.Source ) );
+				report.Errors[Name( root, record.Source )] = e.Message;
 				report.Log.AppendLine( $"{Name( root, record.Source )}: {e.Message}" );
 			}
 		}
@@ -1163,14 +1180,18 @@ public static class ContentBuilder
 			{
 				if ( request.CompileProgress is null ) return;
 
-				var activeRoots = running.Values.Select( x => x.Node.Root.Def.Mod );
-				if ( starting is not null ) activeRoots = activeRoots.Append( starting.Root.Def.Mod );
+				var active = running.Values.Select( x => x.Node );
+				if ( starting is not null ) active = active.Append( starting );
+
+				// One that runs again (its description missed a read), or that a cancel stopped, hasn't finished
+				if ( compiled is { Final: false } || report.Cancelled ) compiled = null;
 
 				// A source still waiting on what it reads compiles once that settles if it has no record, one with a record only if that changed
 				var started = report.Jobs.Count + (starting is null ? 0 : 1);
 				var total = started + queue.Count + nodes.Values.Count( x => x.State == State.Waiting && x.Record is null );
-				var names = activeRoots.Distinct( StringComparer.OrdinalIgnoreCase ).Order( StringComparer.OrdinalIgnoreCase );
-				request.CompileProgress( new BuildProgress( report.Jobs.Count - running.Count, total, [.. names], compiled?.Name ) );
+				var names = active.Select( x => x.Root.Def.Mod ).Distinct( StringComparer.OrdinalIgnoreCase ).Order( StringComparer.OrdinalIgnoreCase );
+				var error = compiled?.State is State.Failed or State.Blocked ? report.Errors.GetValueOrDefault( compiled.Name, "" ) : null;
+				request.CompileProgress( new BuildProgress( report.Jobs.Count - running.Count, total, [.. names], compiled?.Name, [.. active.Select( x => x.Name )], error ) );
 			}
 
 			while ( true )
@@ -1396,6 +1417,7 @@ public static class ContentBuilder
 		{
 			node.State = State.Failed;
 			report.Failed.Add( node.Name );
+			report.Errors[node.Name] = $"{error}\n{log}".TrimEnd();
 			report.Log.AppendLine( $"{node.Name}: {error}\n{log}" );
 		}
 
@@ -1403,6 +1425,7 @@ public static class ContentBuilder
 		{
 			node.State = State.Blocked;
 			report.Blocked.Add( node.Name );
+			report.Errors[node.Name] = error;
 			report.Log.AppendLine( $"{node.Name}: {error}" );
 		}
 

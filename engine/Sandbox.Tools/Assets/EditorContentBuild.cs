@@ -244,7 +244,7 @@ internal static class EditorContentBuild
 					IToolsDll.Current?.Spin();
 				}
 				: null,
-				CompileProgress = startup ? progress => EditorSplashScreen.SetMessage( progress.Compiled is { } source ? $"Compiled {source} ({progress.Finished}/{progress.Total})" : $"Compiling assets ({progress.Finished}/{progress.Total})" ) : null,
+				CompileProgress = startup ? progress => EditorSplashScreen.SetMessage( progress.Compiled is { } source ? $"Compiled {source} ({progress.Finished}/{progress.Total})" : $"Compiling assets ({progress.Finished}/{progress.Total})" ) : progress => AssetCompiles.Track( progress, roots ),
 			};
 
 			var report = await ContentBuilder.BuildAsync( request, Compiler( request.Mounts ), cancellation.Token );
@@ -258,6 +258,7 @@ internal static class EditorContentBuild
 				return;
 			}
 
+			AssetCompiles.Settle( report, roots );
 			Publish( report, epoch );
 			if ( generation == codeGeneration )
 			{
@@ -273,6 +274,8 @@ internal static class EditorContentBuild
 		}
 		finally
 		{
+			AssetCompiles.Ended();
+
 			cancellation.Dispose();
 			cancellation = null;
 			IAssetSystem.SuspendOnDemandCompiles( false );
