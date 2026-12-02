@@ -28,9 +28,9 @@ public static class ObjectHighlight
 	static Material _material;
 
 	/// <summary>
-	/// The opacity-aware highlight material every sandbox outline draws with.
+	/// The highlight material every sandbox outline draws with.
 	/// </summary>
-	public static Material Material => _material ??= Material.FromShader( "shaders/postprocess/sandbox_highlight.shader" );
+	public static Material Material => _material ??= Material.FromShader( "shaders/postprocess/objecthighlight/objecthighlight.shader" );
 
 	/// <summary>
 	/// Add a hidden outline to <paramref name="host"/>, to point at things later with <see cref="Show(HighlightOutline, GameObject, HighlightStyle)"/>.

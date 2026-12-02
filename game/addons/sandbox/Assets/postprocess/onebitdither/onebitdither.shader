@@ -1,62 +1,29 @@
-HEADER
-{
-	Description = "1-Bit Dither";
-}
+// The 1-Bit Dither post effect: the scene in two colours through a 4x4 ordered dither, in cells of PixelSize.
+// HEADER: Description = "1-Bit Dither";
 
-MODES
-{
-	Default();
-	Forward();
-}
+import sbox.post.v1;
 
-COMMON
+static const int bayer[16] =
 {
-	#include "postprocess/shared.hlsl"
-}
-
-struct VertexInput
-{
-	float3 position : POSITION < Semantic( PosXyz ); >;
+	 0,  8,  2, 10,
+	12,  4, 14,  6,
+	 3, 11,  1,  9,
+	15,  7, 13,  5
 };
 
-struct PixelInput
+public struct OneBitDither : IPostProcess
 {
-	float4 position : SV_Position;
-};
+	[Attribute( "ColorBuffer" ), Srgb] Texture2D SceneColor;
+	int PixelSize = 2;
+	float Threshold = 0.5;
+	float DitherAmount = 1;
+	float4 Ink = float4( 0, 0, 0, 1 );
+	float4 Paper = 1;
 
-VS
-{
-	PixelInput MainVs( VertexInput input )
-	{
-		PixelInput output;
-		output.position = float4( input.position.xy, 0, 1 );
-		return output;
-	}
-}
-
-PS
-{
-	#include "postprocess/common.hlsl"
-
-	Texture2D SceneColor < Attribute( "ColorBuffer" ); SrgbRead( true ); >;
-	int PixelSize < Attribute( "PixelSize" ); Default( 2 ); >;
-	float Threshold < Attribute( "Threshold" ); Default( 0.5 ); >;
-	float DitherAmount < Attribute( "DitherAmount" ); Default( 1 ); >;
-	float4 Ink < Attribute( "Ink" ); Default4( 0, 0, 0, 1 ); >;
-	float4 Paper < Attribute( "Paper" ); Default4( 1, 1, 1, 1 ); >;
-
-	static const int bayer[16] =
-	{
-		 0,  8,  2, 10,
-		12,  4, 14,  6,
-		 3, 11,  1,  9,
-		15,  7, 13,  5
-	};
-
-	float4 MainPs( PixelInput input ) : SV_Target0
+	public float4 Shade( PostInput i )
 	{
 		float scale = max( 1, PixelSize );
-		uint2 cell = (uint2)floor( (input.position.xy - g_vViewportOffset.xy) / scale );
+		uint2 cell = (uint2)floor( (i.Position.xy - g_vViewportOffset.xy) / scale );
 		float2 center = min( (cell + 0.5) * scale, g_vViewportSize.xy - 0.5 );
 		float4 scene = SceneColor.SampleLevel( g_sPointClamp, center * g_vInvViewportSize.xy, 0 );
 

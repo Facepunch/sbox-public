@@ -1,62 +1,19 @@
-HEADER
-{
-	Description = "Comic Print";
-}
+// The Comic Print post effect: rotated halftone plates per ink over a flat underprint.
+// HEADER: Description = "Comic Print";
 
-MODES
-{
-	Default();
-	Forward();
-}
+import sbox.post.v1;
 
-COMMON
+public struct ComicPrint : IPostProcess
 {
-	#include "postprocess/shared.hlsl"
-}
+	[Attribute( "ColorBuffer" ), Srgb] Texture2D SceneColor;
+	float DotSpacing = 5;
+	float InkShift = 1;
+	float Strength = 1;
 
-struct VertexInput
-{
-	float3 position : POSITION < Semantic( PosXyz ); >;
-};
-
-struct PixelInput
-{
-	float4 position : SV_Position;
-};
-
-VS
-{
-	PixelInput MainVs( VertexInput input )
+	public float4 Shade( PostInput i )
 	{
-		PixelInput output;
-		output.position = float4( input.position.xy, 0, 1 );
-		return output;
-	}
-}
-
-PS
-{
-	#include "postprocess/common.hlsl"
-
-	Texture2D SceneColor < Attribute( "ColorBuffer" ); SrgbRead( true ); >;
-	float DotSpacing < Attribute( "DotSpacing" ); Default( 5 ); >;
-	float InkShift < Attribute( "InkShift" ); Default( 1 ); >;
-	float Strength < Attribute( "Strength" ); Default( 1 ); >;
-
-	// A rotated halftone screen per plate. The threshold expands dots until they meet in solid ink.
-	float Ink( float2 pixel, float2 axis, float coverage )
-	{
-		float2 grid = float2( dot( pixel, axis ), dot( pixel, float2( -axis.y, axis.x ) ) );
-		float2 wave = cos( grid * ( 6.283185 / max( DotSpacing, 2.0 ) ) );
-		float threshold = 0.5 + 0.25 * (wave.x + wave.y);
-		float aa = max( 0.5 * fwidth( threshold ), 0.001 );
-		return smoothstep( threshold - aa, threshold + aa, lerp( -aa, 1.0 + aa, coverage ) );
-	}
-
-	float4 MainPs( PixelInput input ) : SV_Target0
-	{
-		float2 uv = CalculateViewportUv( input.position.xy );
-		float2 pixel = input.position.xy;
+		float2 uv = CalculateViewportUv( i.Position.xy );
+		float2 pixel = i.Position.xy;
 		float2 offset = float2( InkShift, 0 ) / g_vRenderTargetSize.xy;
 		float4 original = SceneColor.Sample( g_sTrilinearClamp, uv );
 
@@ -83,4 +40,14 @@ PS
 		float3 print = lerp( underprint, paper, 0.42 );
 		return float4( lerp( original.rgb, print, saturate( Strength ) ), original.a );
 	}
+}
+
+// A rotated halftone screen per plate. The threshold expands dots until they meet in solid ink.
+float Ink( float2 pixel, float2 axis, float coverage )
+{
+	float2 grid = float2( dot( pixel, axis ), dot( pixel, float2( -axis.y, axis.x ) ) );
+	float2 wave = cos( grid * ( 6.283185 / max( DotSpacing, 2.0 ) ) );
+	float threshold = 0.5 + 0.25 * (wave.x + wave.y);
+	float aa = max( 0.5 * fwidth( threshold ), 0.001 );
+	return smoothstep( threshold - aa, threshold + aa, lerp( -aa, 1.0 + aa, coverage ) );
 }
