@@ -12,7 +12,7 @@ namespace Sandbox;
 [Category( "Effects" )]
 [Icon( "shower" )]
 [EditorHandle( "materials/gizmo/particles.png" )]
-public sealed partial class ParticleEffect : Component, Component.ExecuteInEditor, Component.ITemporaryEffect, Component.ITintable
+public partial class ParticleEffect : Component, Component.ExecuteInEditor, Component.ITemporaryEffect, Component.ITintable
 {
 	/// <summary>
 	/// The maximum number of particles that can exist in this effect at once.
@@ -33,7 +33,7 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 	public float TimeScale { get; set; } = 1.0f;
 
 	/// <summary>
-	/// How many seconds to pre-warm this effect by when creating.
+	/// Seconds of input time to simulate on creation. Each step uses the usual time scale and simulation delta.
 	/// </summary>
 	[Property, Range( 0, 1 )]
 	public float PreWarm { get; set; } = 0.0f;
@@ -724,7 +724,7 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 			p.Sequence = (int)SequenceId.Evaluate( p, 1051 );
 		}
 
-		if ( delta >= 1.0f )
+		if ( p.IsDead || delta >= 1.0f )
 		{
 			p.IsDead = true;
 
@@ -806,11 +806,14 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 		}
 	}
 
+	/// <summary>Adjusts a simulation step after time scaling, before emission and particle updates.</summary>
+	protected virtual float GetSimulationDelta( float delta ) => delta;
+
 	internal void PreStep( float timeDelta )
 	{
 		_maxDistance = 15;
 		_maxSize = 1;
-		_timeDelta = Paused ? 0.0f : timeDelta * TimeScale;
+		_timeDelta = Paused ? 0.0f : GetSimulationDelta( timeDelta * TimeScale );
 		_worldTx = WorldTransform;
 
 		if ( ForceSpace == SimulationSpace.Local )
