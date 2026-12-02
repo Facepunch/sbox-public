@@ -47,10 +47,13 @@ public class BlendModification() : PerTrackModification<BlendOptions>( BlendOpti
 		// Reference tracks with no properties of their own can still be referenced by a property, like
 		// SkinnedModelRenderer.BoneMergeTarget, so make sure they're in the project
 
-		foreach ( var referenceTrack in clip.Tracks.OfType<ICompiledReferenceTrack>() )
+		RecordCreatedTracks( () =>
 		{
-			EditMode.Project.GetOrAddTrack( referenceTrack );
-		}
+			foreach ( var referenceTrack in clip.Tracks.OfType<ICompiledReferenceTrack>() )
+			{
+				EditMode.Project.GetOrAddTrack( referenceTrack );
+			}
+		} );
 
 		SetFromTracks( clip.Tracks.OfType<ICompiledPropertyTrack>(), timeRange, offset, isAdditive );
 	}
@@ -63,10 +66,13 @@ public class BlendModification() : PerTrackModification<BlendOptions>( BlendOpti
 
 		// Ensure tracks are created
 
-		foreach ( var srcTrack in tracksCopy )
+		RecordCreatedTracks( () =>
 		{
-			project.GetOrAddTrack( srcTrack );
-		}
+			foreach ( var srcTrack in tracksCopy )
+			{
+				project.GetOrAddTrack( srcTrack );
+			}
+		} );
 
 		// Update track list if new tracks were added
 

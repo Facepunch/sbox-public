@@ -20,13 +20,40 @@ public sealed partial class ProjectSequenceTrack( MovieProject project, Guid id,
 
 	public override int Order => -0x2000_0000;
 
-	public override bool IsEmpty => _blocks.Count == 0;
+	public override bool IsEmpty => _blocks.Count == 0 && PendingBlock is null;
 	public override IEnumerable<MovieResource> References => _blocks.Select( x => x.Resource ).Distinct();
 
-	public MovieTimeRange TimeRange => _blocks
+	public MovieTimeRange TimeRange => PendingBlock is { } pending
+		? MovieTime.Max( SavedTimeRange.End, pending.TimeRange.End )
+		: SavedTimeRange;
+
+	/// <summary>
+	/// Time range of the blocks that are saved, without <see cref="PendingBlock"/>.
+	/// </summary>
+	public MovieTimeRange SavedTimeRange => _blocks
 		.Select( x => x.TimeRange.End )
 		.DefaultIfEmpty()
 		.Max();
+
+	/// <summary>
+	/// Placeholder for a movie that's still being imported into this track. Not saved with the project.
+	/// </summary>
+	public PendingSequenceBlock? PendingBlock
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+
+			field = value;
+			Project.InvalidateDuration();
+		}
+	}
+
+	/// <summary>
+	/// True if this track only exists to show <see cref="PendingBlock"/>, so shouldn't be saved.
+	/// </summary>
+	public bool IsPlaceholder => _blocks.Count == 0 && PendingBlock is not null;
 
 	public IReadOnlyList<ProjectSequenceBlock> Blocks => _blocks;
 
@@ -114,7 +141,7 @@ public sealed partial class ProjectSequenceTrack( MovieProject project, Guid id,
 		}
 	}
 
-	IReadOnlyList<ITrackBlock> IProjectBlockTrack.Blocks => Blocks;
+	IReadOnlyList<ITrackBlock> IProjectBlockTrack.Blocks => PendingBlock is { } pending ? [.. Blocks, pending] : Blocks;
 }
 
 public sealed class ProjectSequenceBlock

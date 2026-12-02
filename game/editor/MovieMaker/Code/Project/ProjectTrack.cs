@@ -178,6 +178,11 @@ public interface IProjectBlockTrack : IProjectTrack
 {
 	MovieTimeRange TimeRange { get; }
 	IReadOnlyList<ITrackBlock> Blocks { get; }
+
+	/// <summary>
+	/// Time range of the blocks that are saved with the project, without placeholders like movies still being imported.
+	/// </summary>
+	MovieTimeRange SavedTimeRange => TimeRange;
 }
 
 public partial interface IProjectPropertyTrack : IPropertyTrack, IProjectBlockTrack

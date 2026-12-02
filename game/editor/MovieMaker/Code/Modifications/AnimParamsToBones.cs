@@ -9,7 +9,7 @@ namespace Editor.MovieMaker;
 
 [MovieModification( "AnimGraph Parameters to Bones",
 	Description = "Bake AnimGraph-controlled animation to raw bone track data.",
-	Group = "Animation",
+	Group = "Skinned Model Renderer",
 	Icon = "personal_injury" )]
 public class AnimParamsToBones : BlendModification
 {

@@ -32,6 +32,16 @@ public sealed partial class MovieProject : IMovieClip, IMovieProject
 	public int SampleRate { get; set; } = DefaultSampleRate;
 
 	/// <summary>
+	/// Icon to show in the sequence block when this movie is imported into another.
+	/// </summary>
+	public string? Icon { get; set; } = "movie";
+
+	/// <summary>
+	/// Background colour to use for the sequence block when this movie is imported into another.
+	/// </summary>
+	public Color Color { get; set; } = Theme.Primary;
+
+	/// <summary>
 	/// When exporting video, which config to use.
 	/// </summary>
 	public VideoExportConfig? ExportConfig { get; set; }
@@ -42,6 +52,14 @@ public sealed partial class MovieProject : IMovieClip, IMovieProject
 
 	public MovieTime Duration => _duration ??= _trackList.OfType<IProjectBlockTrack>()
 		.Select( x => x.TimeRange.End )
+		.DefaultIfEmpty()
+		.Max();
+
+	/// <summary>
+	/// <see cref="Duration"/> without placeholders for movies still being imported, which aren't saved.
+	/// </summary>
+	private MovieTime SavedDuration => Tracks.OfType<IProjectBlockTrack>()
+		.Select( x => x.SavedTimeRange.End )
 		.DefaultIfEmpty()
 		.Max();
 

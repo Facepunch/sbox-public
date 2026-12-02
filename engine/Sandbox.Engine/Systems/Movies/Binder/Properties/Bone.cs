@@ -17,6 +17,11 @@ public sealed class BoneAccessor
 	private readonly SkinnedModelRenderer _renderer;
 
 	/// <summary>
+	/// True if <see cref="ApplyOverrides"/> overrode the scene model's bones, so they need clearing when no movie controls them.
+	/// </summary>
+	private bool _hasAppliedOverrides;
+
+	/// <summary>
 	/// Renderer this accessor was created for.
 	/// </summary>
 	public SkinnedModelRenderer Renderer => _renderer;
@@ -65,8 +70,22 @@ public sealed class BoneAccessor
 	{
 		if ( _renderer.Model is not { } model ) return;
 		if ( _renderer.SceneModel is not { } sceneModel ) return;
-		if ( _parentSpaceOverrides.Count == 0 ) return;
 
+		if ( _parentSpaceOverrides.Count == 0 )
+		{
+			// No longer controlled by a movie: stop overriding the bones we did last
+			// update, or the model stays stuck in that pose instead of animating
+
+			if ( _hasAppliedOverrides )
+			{
+				_hasAppliedOverrides = false;
+				_renderer.ClearPhysicsBones();
+			}
+
+			return;
+		}
+
+		_hasAppliedOverrides = true;
 		_renderer.ClearPhysicsBones();
 
 		// TODO: I'm assuming parent bones are always listed before child bones

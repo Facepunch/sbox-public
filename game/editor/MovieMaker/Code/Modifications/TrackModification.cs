@@ -78,7 +78,8 @@ public sealed class MovieModificationAttribute( string title ) : Attribute
 	public int Order { get; init; }
 }
 
-public record ModificationSnapshot( Type Type, IModificationOptions Options, ImmutableDictionary<Guid, ITrackModification>? Tracks = null );
+public record ModificationSnapshot( Type Type, IModificationOptions Options, ImmutableDictionary<Guid, ITrackModification>? Tracks = null,
+	ImmutableHashSet<Guid>? CreatedTracks = null );
 
 /// <summary>
 /// Describes an edit being made to one or more tracks in a movie.
@@ -93,6 +94,11 @@ public interface IMovieModification
 	bool HasChanges { get; }
 	MovieTimeRange? SourceTimeRange { get; }
 
+	/// <summary>
+	/// Ids of tracks this modification added to the project. Cancelling the modification removes any that are still empty.
+	/// </summary>
+	IReadOnlyCollection<Guid> CreatedTracks => [];
+
 	bool CanStart( TrackListView trackList, TimeSelection selection );
 
 	/// <summary>
@@ -106,7 +112,7 @@ public interface IMovieModification
 	void AddControls( ToolBarGroup group );
 
 	/// <summary>
-	/// Called when this modification's toolbar button was pressed.
+	/// Called when this modification's context menu action was pressed.
 	/// </summary>
 	void Start( TrackListView trackList, TimeSelection selection );
 
@@ -170,6 +176,10 @@ public abstract class PerTrackModification<T>( T defaultOptions, bool autoCreate
 
 	public bool HasChanges => TrackPreviews.Values.Any( x => x.Modification is not null );
 
+	private readonly HashSet<Guid> _createdTracks = new();
+
+	public IReadOnlyCollection<Guid> CreatedTracks => _createdTracks;
+
 	public virtual MovieTimeRange? SourceTimeRange => null;
 
 	public virtual bool CanStart( TrackListView trackList, TimeSelection selection ) =>
@@ -187,6 +197,31 @@ public abstract class PerTrackModification<T>( T defaultOptions, bool autoCreate
 	public virtual void AddControls( ToolBarGroup group ) { }
 
 	public virtual void Start( TrackListView trackList, TimeSelection selection ) { }
+
+	/// <summary>
+	/// Calls <paramref name="func"/>, remembering any tracks it adds to the project in <see cref="CreatedTracks"/>.
+	/// </summary>
+	protected TResult RecordCreatedTracks<TResult>( Func<TResult> func )
+	{
+		var project = EditMode.Project;
+		var existing = project.Tracks.ToHashSet();
+
+		var result = func();
+
+		foreach ( var track in project.Tracks )
+		{
+			if ( !existing.Contains( track ) ) _createdTracks.Add( track.Id );
+		}
+
+		return result;
+	}
+
+	/// <inheritdoc cref="RecordCreatedTracks{TResult}"/>
+	protected void RecordCreatedTracks( Action action ) => RecordCreatedTracks( () =>
+	{
+		action();
+		return true;
+	} );
 
 	protected ITrackModificationPreview? GetTrackModificationPreview( IProjectPropertyTrack track )
 	{
@@ -278,13 +313,19 @@ public abstract class PerTrackModification<T>( T defaultOptions, bool autoCreate
 			.Where( x => x.Value.Modification is not null )
 			.ToImmutableDictionary(
 				x => x.Key.Id,
-				x => x.Value.Modification! ) );
+				x => x.Value.Modification! ),
+		[.. _createdTracks] );
+
+	void IMovieModification.Restore( ModificationSnapshot snapshot ) => Restore( snapshot, EditMode.Project );
 
 	public void Restore( ModificationSnapshot snapshot, MovieProject project )
 	{
 		Options = (T)snapshot.Options;
 
 		ClearPreview();
+
+		_createdTracks.Clear();
+		_createdTracks.UnionWith( snapshot.CreatedTracks ?? [] );
 
 		if ( snapshot.Tracks is not { } tracks ) return;
 

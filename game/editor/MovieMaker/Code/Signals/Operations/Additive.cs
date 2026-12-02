@@ -21,7 +21,9 @@ partial record PropertySignal<T>
 	[return: NotNullIfNotNull( nameof( a ) )]
 	public static PropertySignal<T> operator +( PropertySignal<T> a, PropertySignal<T> b )
 	{
-		if ( Transformer.GetDefault<T>() is null ) return a;
+		// Can't add values of this type, so the signal on top replaces the one below it
+
+		if ( Transformer.GetDefault<T>() is null ) return b;
 		if ( a.IsIdentity ) return b;
 		if ( b.IsIdentity ) return a;
 

@@ -144,7 +144,7 @@ public abstract partial class EditMode
 	internal void MouseWheel( WheelEvent e ) => OnMouseWheel( e );
 	protected virtual void OnMouseWheel( WheelEvent e ) { }
 
-	public record ContextMenuEvent( Vector2 ScenePosition, MovieTime Time, TimelineTrack? TimelineTrack, Menu Menu, Label TitleLabel )
+	public record ContextMenuEvent( Vector2 ScenePosition, MovieTime Time, TrackView? TrackView, Menu Menu, Label TitleLabel )
 	{
 		public string Title
 		{
@@ -185,9 +185,22 @@ public abstract partial class EditMode
 
 	internal void Delete()
 	{
+		// Deleting placeholders for movies being imported cancels the import, nothing to undo
+
+		var pendingBlocks = Timeline.SelectedItems
+			.OfType<PendingSequenceBlockItem>()
+			.ToImmutableArray();
+
+		foreach ( var blockItem in pendingBlocks )
+		{
+			Session.CancelImport( blockItem.Block );
+		}
+
 		var sequenceBlocks = Timeline.SelectedItems
 			.OfType<SequenceBlockItem>()
 			.ToImmutableArray();
+
+		if ( pendingBlocks.Length > 0 && sequenceBlocks.Length == 0 ) return;
 
 		if ( sequenceBlocks.Length > 0 )
 		{

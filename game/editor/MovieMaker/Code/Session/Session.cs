@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Editor.MovieMaker;
@@ -184,8 +185,12 @@ public sealed partial class Session
 		Player = player;
 		Context = context;
 
+		var resourceChanged = !ReferenceEquals( Player.Resource, Root.Resource );
+
 		Player.Resource = Root.Resource;
 		Player.Clip = Root.Project;
+
+		Player.Scene.Editor.HasUnsavedChanges |= resourceChanged;
 
 		if ( context is { TimeRange: var range } )
 		{
@@ -559,93 +564,14 @@ public sealed partial class Session
 
 		if ( track.Blocks.Count == 1 )
 		{
+			// New track: creates any missing targets
+
 			TrackList.Update();
 		}
-		else
-		{
-			TrackList.Find( track )?.MarkValueChanged();
-		}
-	}
 
-	private void ImportMovieFromCapture( string fullPath, MovieTime time = default )
-	{
-		var dstPath = Path.Combine( "movies", "captures", Path.GetFileName( fullPath ) );
+		// Apply the movie, so targets aren't left where they were created
 
-		if ( ResourceLibrary.TryGet( dstPath, out MovieResource existing ) )
-		{
-			ImportMovie( existing, time );
-			return;
-		}
-
-		Task.Run( async () =>
-		{
-			var movie = await ImportMovieFromCaptureAsync( fullPath, dstPath );
-
-			if ( movie is null ) return;
-
-			await MainThread.Wait();
-
-			ImportMovie( movie, time );
-		} );
-	}
-
-	private static async Task<MovieResource?> ImportMovieFromCaptureAsync( string srcPath, string dstPath )
-	{
-		try
-		{
-			var assetPath = Path.Combine( Sandbox.Project.Current.GetAssetsPath(), dstPath );
-			var assetDir = Path.GetDirectoryName( assetPath )!;
-
-			Directory.CreateDirectory( assetDir );
-
-			var json = await File.ReadAllTextAsync( srcPath );
-			var node = Json.ParseToJsonObject( json );
-
-			// Don't bother if the movie is empty
-
-			if ( node[nameof( MovieResource.Compiled )] is null ) return null;
-
-			// Need to install cloud assets referenced by the movie
-
-			if ( node["__references"]?.Deserialize<string[]>() is { Length: > 0 } references )
-			{
-				Log.Info( $"Installing {references.Length} cloud references used by movie." );
-
-				await MainThread.Wait();
-				await Task.WhenAll( references.Select( Cloud.Load ) );
-			}
-
-			// Copy the .movie to Assets/ and register it
-
-			await File.WriteAllTextAsync( assetPath, json );
-			await MainThread.Wait();
-
-			var asset = AssetSystem.RegisterFile( assetPath );
-			if ( asset is null )
-			{
-				Log.Warning( $"Failed to register movie asset at '{assetPath}'." );
-				return null;
-			}
-
-			await asset.CompileIfNeededAsync();
-			await MainThread.Wait();
-
-			var resource = asset.LoadResource<MovieResource>();
-			if ( resource is null )
-			{
-				Log.Warning( $"Failed to load MovieResource from asset '{assetPath}'." );
-				return null;
-			}
-
-			await resource.WaitForLoadAsync();
-
-			return resource;
-		}
-		catch ( Exception ex )
-		{
-			Log.Warning( ex, "Exception when attempting to import a movie." );
-			return null;
-		}
+		TrackList.Find( track )?.MarkValueChanged();
 	}
 
 	private readonly record struct ImportMenuItem( string Path, Action Action );

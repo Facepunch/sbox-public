@@ -276,19 +276,19 @@ public sealed partial class KeyframeEditMode : EditMode
 		if ( Clipboard is { } clipboard )
 		{
 			e.Menu.AddHeading( "Clipboard" );
-			e.Menu.AddOption( "Paste Keyframes", "content_paste", () => Paste( clipboard, e.Time - clipboard.Time, e.TimelineTrack?.View ) );
+			e.Menu.AddOption( "Paste Keyframes", "content_paste", () => Paste( clipboard, e.Time - clipboard.Time, e.TrackView ) );
 		}
 
-		if ( e.TimelineTrack is { } timelineTrack )
+		if ( e.TrackView is { } trackView )
 		{
-			e.Menu.AddHeading( timelineTrack.View.Track.Name );
-			e.Menu.AddOption( "Create Keyframe", "key", () => CreateKeyframe( timelineTrack, e.Time ) );
+			e.Menu.AddHeading( trackView.Track.Name );
+			e.Menu.AddOption( "Create Keyframe", "key", () => CreateKeyframe( trackView, e.Time ) );
 		}
 	}
 
-	private void CreateKeyframe( TimelineTrack parentTimelineTrack, MovieTime time, KeyframeConnection connection = default )
+	private void CreateKeyframe( TrackView trackView, MovieTime time, KeyframeConnection connection = default )
 	{
-		var writeableViews = GetWritableDescendantTrackViews( parentTimelineTrack.View ).ToImmutableArray();
+		var writeableViews = GetWritableDescendantTrackViews( trackView ).ToImmutableArray();
 
 		if ( writeableViews.Length == 0 ) return;
 

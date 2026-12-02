@@ -73,6 +73,30 @@ public static class TrackExtensions
 #pragma warning restore CS0618
 	}
 
+	/// <summary>
+	/// Finds the <see cref="SkinnedModelRenderer"/> track for <paramref name="trackView"/>: the track itself or an
+	/// ancestor, or the renderer component of a <see cref="GameObject"/> track.
+	/// </summary>
+	public static (TrackView TrackView, ProjectReferenceTrack<SkinnedModelRenderer> Track, SkinnedModelRenderer? BoundRenderer)? GetSkinnedModelRendererTrack( this TrackView? trackView )
+	{
+		while ( true )
+		{
+			if ( trackView?.Track is ProjectReferenceTrack<GameObject> )
+			{
+				trackView = trackView.Children.FirstOrDefault( x => x.Track is IReferenceTrack<SkinnedModelRenderer> );
+			}
+
+			if ( trackView is null ) return null;
+
+			if ( trackView is { Track: ProjectReferenceTrack<SkinnedModelRenderer> track, Target: ITrackReference<SkinnedModelRenderer> reference } )
+			{
+				return reference.IsBound ? (trackView, track, reference.Value) : (trackView, track, null);
+			}
+
+			trackView = trackView.Parent;
+		}
+	}
+
 	public static IReadOnlyList<ICompiledPropertyTrack> BakeAnimation( this SkinnedModelRenderer renderer, MovieTimeRange timeRange, BakeAnimationsOptions? options = null )
 	{
 		options ??= new BakeAnimationsOptions();

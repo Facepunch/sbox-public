@@ -27,7 +27,13 @@ public class MovieMakerDock : Widget
 			return false;
 		}
 
-		return base.OnClose();
+		if ( !base.OnClose() ) return false;
+
+		// Closing the editor, stop importing any movies into it
+
+		_editor?.CancelAllImports();
+
+		return true;
 	}
 
 	[EditorEvent.Hotload]

@@ -395,6 +395,8 @@ file static class PlayerControllerExtensions
 
 	public static void MovieEditorFixedUpdate( this PlayerController controller )
 	{
+		if ( controller.Mode is null ) return;
+
 		IScenePhysicsEvents physicsEvents = controller;
 
 		physicsEvents.PrePhysicsStep();

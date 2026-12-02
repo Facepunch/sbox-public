@@ -1,5 +1,4 @@
-﻿using Sandbox;
-using Sandbox.MovieMaker;
+﻿using Sandbox.MovieMaker;
 using System.Linq;
 
 namespace Editor.MovieMaker;
@@ -167,6 +166,31 @@ partial class MotionEditMode
 				Paint.SetPen( Color.White.WithAlpha( t * t * t * t ) );
 				Paint.DrawIcon( LocalRect.Grow( 32f, 0f ), icon, 32f );
 			}
+		}
+
+		protected override void OnShowContextMenu( ContextMenuEvent ev )
+		{
+			if ( TimeRange.IsEmpty ) return;
+
+			var session = EditMode.Session;
+
+			ev.Menu.AddOption( "Save As Sequence..", "theaters", () =>
+			{
+				var trackViews = session.TrackList.EditablePropertyTracks.ToArray();
+				var timeRange = TimeRange;
+
+				session.Editor.SaveAsDialog( "Save As Sequence..",
+					() => session.CreateSequence( trackViews, timeRange ),
+					result =>
+					{
+						using var historyScope = session.History.Push( "Create Sequence" );
+
+						session.Delete( trackViews, timeRange, false, true );
+						session.GetOrCreateTrack( result.Resource ).AddBlock( result.StartTime, result.Resource );
+						session.TrackList.Update();
+					} );
+			} );
+
 		}
 	}
 
@@ -348,6 +372,19 @@ partial class MotionEditMode
 			Paint.SetPen( color.WithAlpha( 0.5f ), 0.5f );
 			PaintExtensions.PaintMirroredCurve( t => interpolation.Apply( t ), LocalRect, ScrubBar.Height, Kind == FadeKind.FadeOut );
 		}
+
+		protected override void OnShowContextMenu( ContextMenuEvent ev )
+		{
+			var interpMenu = ev.Menu.AddMenu( $"{Kind.ToString().ToTitleCase()} Interpolation", "blur_linear" );
+
+			foreach ( var mode in Enum.GetValues<InterpolationMode>() )
+			{
+				var option = interpMenu.AddOption( mode.ToString().ToTitleCase(), action: () => Interpolation = mode );
+
+				option.Checkable = true;
+				option.Checked = Interpolation == mode;
+			}
+		}
 	}
 
 	/// <summary>
@@ -432,13 +469,18 @@ partial class MotionEditMode
 
 			_dragTime = time;
 
-			// If it's ambiguous which handle we are, pick a side
-			// based on which direction we're dragged
+			if ( (Application.KeyboardModifiers & KeyboardModifiers.Shift) != 0 )
+			{
+				// Hold Shift to split overlapping handles
 
-			if ( delta.IsNegative ) _maxIndex = _minIndex;
-			if ( delta.IsPositive ) _minIndex = _maxIndex;
+				// If it's ambiguous which handle we are, pick a side
+				// based on which direction we're dragged
 
-			EditMode.TimeSelection = SetTime( original, _minIndex, time );
+				if ( delta.IsNegative ) _maxIndex = _minIndex;
+				if ( delta.IsPositive ) _minIndex = _maxIndex;
+			}
+
+			EditMode.TimeSelection = UpdateTimes( original, _minIndex, _maxIndex, time );
 		}
 
 		protected override void OnEndDrag()
@@ -456,14 +498,17 @@ partial class MotionEditMode
 			> Index.TotalEnd => MovieTime.MaxValue
 		};
 
-		private static TimeSelection SetTime( TimeSelection value, Index index, MovieTime time ) => index switch
+		private static TimeSelection UpdateTimes( TimeSelection value, Index minIndex, Index maxIndex, MovieTime time )
 		{
-			Index.TotalStart => value.WithTimes( totalStart: time ),
-			Index.PeakStart => value.WithTimes( peakStart: time ),
-			Index.PeakEnd => value.WithTimes( peakEnd: time ),
-			Index.TotalEnd => value.WithTimes( totalEnd: time ),
-			_ => value
-		};
+			MovieTime?[] parts = [null, null, null, null];
+
+			for ( var i = minIndex; i <= maxIndex; i++ )
+			{
+				parts[(int)i] = time;
+			}
+
+			return value.WithTimes( parts );
+		}
 
 		public override void UpdatePosition( TimeSelection value, Rect viewRect )
 		{

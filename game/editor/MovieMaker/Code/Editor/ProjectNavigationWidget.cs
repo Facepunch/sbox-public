@@ -1,8 +1,7 @@
 ﻿
 using System.IO;
-using Sandbox.Diagnostics;
+using Editor.MovieMaker.BlockDisplays;
 using Sandbox.MovieMaker;
-using Sandbox.UI;
 
 namespace Editor.MovieMaker;
 
@@ -51,25 +50,39 @@ public sealed class ProjectNavigationWidget : Widget
 		}
 	}
 
+	protected override void OnContextMenu( ContextMenuEvent e )
+	{
+		var menu = new ContextMenu( this );
+
+		menu.TryAddValueEdit( "Icon", () => Session.Project.Icon, value =>
+		{
+			Session.Project.Icon = value;
+			Session.ClipModified();
+			Update();
+		}, [new IconNameAttribute()] );
+		menu.TryAddValueEdit( "Color", () => Session.Project.Color, value =>
+		{
+			Session.Project.Color = value;
+			Session.ClipModified();
+			Update();
+		} );
+
+		menu.OpenAtCursor();
+	}
+
 	protected override void OnPaint()
 	{
 		Paint.Antialiasing = false;
 
-		var color = IsActive ? Theme.SurfaceLightBackground : Paint.HasMouseOver ? Theme.SelectedBackground : Theme.SurfaceBackground;
+		var color = SequenceBlockItem.GetBackgroundColor( Session.Project.Color, isSelected: IsActive, isHovered: IsUnderMouse );
 
 		PaintExtensions.PaintFilmStrip( new Rect( 0f, 1f, LocalRect.Width, 30f ), color );
 
 		Paint.ClearBrush();
-		Paint.SetPen( Theme.TextControl.Darken( IsActive ? 0f : Paint.HasMouseOver ? 0.1f : 0.25f ) );
+		Paint.SetPen( color.ReadableTextColor() );
 
-		Paint.DrawText( LocalRect.Shrink( 12f, 4f ), Session.Title );
+		var textRect = LocalRect.Shrink( 16f, 4f );
 
-		if ( Session.Context is { } context )
-		{
-			Paint.SetPen( Paint.Pen.WithAlpha( 0.8f ) );
-			Paint.SetFont( null, 7f );
-			Paint.DrawText( LocalRect.Shrink( 4f, 4f ), context.TimeRange.Start.ToString(), TextFlag.LeftCenter );
-			Paint.DrawText( LocalRect.Shrink( 4f, 4f ), context.TimeRange.End.ToString(), TextFlag.RightCenter );
-		}
+		SequenceBlockItem.TryDrawText( ref textRect, Session.Title, icon: Session.Project.Icon );
 	}
 }

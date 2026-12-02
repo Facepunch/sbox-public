@@ -158,6 +158,11 @@ internal static class PaintExtensions
 
 		return baseColor + diff;
 	}
+
+	public static Color ReadableTextColor( this Color background )
+	{
+		return background.Luminance > 0.5f ? Color.Black : Theme.TextControl;
+	}
 }
 
 public sealed class SmoothDeltaFloat

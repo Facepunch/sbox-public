@@ -174,6 +174,14 @@ partial class Session
 	{
 		Project.Restore( snapshot.Project );
 
+		// Snapshots don't include placeholders for movies still being imported, so put them back
+
+		RestorePendingImports();
+
+		// Edit modes can restore previews of pending changes, which need views for restored tracks
+
+		TrackList.Update();
+
 		if ( snapshot.EditMode is { } editMode && SetEditMode( editMode.Type ) && editMode.Data is { } data )
 		{
 			EditMode?.Restore( data );
@@ -186,8 +194,6 @@ partial class Session
 			snapshot.Properties.PixelsPerSecond ?? timeline.PixelsPerSecond );
 
 		FrameRate = snapshot.Properties.FrameRate;
-
-		TrackList.Update();
 
 		if ( snapshot.Properties.SelectedTracks is { } selected )
 		{

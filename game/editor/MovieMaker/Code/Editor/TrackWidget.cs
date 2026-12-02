@@ -207,7 +207,7 @@ public partial class TrackWidget : Widget
 
 	protected override void OnDoubleClick( MouseEvent e )
 	{
-		View.InspectProperty();
+		View.InspectProperty( frame: true );
 
 		e.Accepted = true;
 	}
@@ -286,6 +286,8 @@ public partial class TrackWidget : Widget
 
 	public void ShowContextMenu()
 	{
+		View.TrackList.LastSelected = View;
+
 		_menu = new Menu( this );
 
 		var trackViews = View.TrackList.SelectedTracks.ToArray();
@@ -417,6 +419,50 @@ public partial class TrackWidget : Widget
 					Session.TrackList.Update();
 				} );
 		} );
+
+		var timeSelection = (Session.EditMode as MotionEditMode)?.TimeSelection ?? new TimeSelection( (MovieTime.Zero, Session.Duration), InterpolationMode.Linear );
+
+		AddCustomModifications( menu, timeSelection );
+	}
+
+	private void AddCustomModifications( Menu menu, TimeSelection selection )
+	{
+		var modificationTypes = EditorTypeLibrary
+			.GetTypesWithAttribute<MovieModificationAttribute>()
+			.OrderBy( x => x.Attribute.Order )
+			.GroupBy( x => x.Attribute.Group );
+
+		foreach ( var group in modificationTypes )
+		{
+			var firstInGroup = true;
+
+			foreach ( var (type, attribute) in group )
+			{
+				if ( type.IsAbstract || type.IsGenericType ) continue;
+
+				var dummy = (IMovieModification)Activator.CreateInstance( type.TargetType )!;
+				var canStart = dummy.CanStart( Session.TrackList, selection );
+
+				if ( !canStart ) continue;
+
+				if ( firstInGroup && group.Key is { } heading )
+				{
+					firstInGroup = false;
+
+					menu.AddHeading( heading );
+				}
+
+				menu.AddOption( attribute.Title, attribute.Icon,
+					() =>
+					{
+						Session.SetEditMode<MotionEditMode>();
+
+						var modification = (Session.EditMode as MotionEditMode)?.SetModification( type.TargetType, selection );
+
+						modification?.Start( Session.TrackList, selection );
+					} );
+			}
+		}
 	}
 
 	private bool? GetAggregateLockState( IEnumerable<TrackView> trackViews )

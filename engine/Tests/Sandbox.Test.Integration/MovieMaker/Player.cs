@@ -311,4 +311,42 @@ public sealed class PlayerTest : SceneTestBase
 
 		Assert.AreEqual( player.CreatedTargetsRoot, child.Parent );
 	}
+
+	/// <summary>
+	/// Once no bone track writes to a renderer, its bones must stop being overridden,
+	/// so its animation graph can animate them again.
+	/// </summary>
+	[TestMethod]
+	public void ClearBoneOverridesOutsideBlocks()
+	{
+		var renderer = new GameObject( "Body" ).AddComponent<SkinnedModelRenderer>();
+		renderer.Model = Model.Load( "models/citizen_human/human.vmdl" );
+
+		var bone = renderer.Model.Bones.AllBones.Skip( 1 ).First();
+
+		var clip = MovieClip.FromTracks( MovieClip.RootGameObject( "Body" )
+			.Component<SkinnedModelRenderer>()
+			.Property<BoneAccessor?>( "Bones" )
+			.Property<Transform>( bone.Name )
+			.WithConstant( (0d, 1d), new Transform( Vector3.Up * 10f ) ) );
+
+		var player = CreateMoviePlayer();
+		var bones = Game.ActiveScene.GetSystem<MovieBoneAnimatorSystem>();
+
+		player.Clip = clip;
+
+		// Inside the block: bones are overridden
+
+		player.Position = 0.5;
+		bones.UpdateBones();
+
+		Assert.IsTrue( renderer.SceneModel.HasBoneOverrides() );
+
+		// Outside the block: bones go back to being animated
+
+		player.Position = 2d;
+		bones.UpdateBones();
+
+		Assert.IsFalse( renderer.SceneModel.HasBoneOverrides() );
+	}
 }

@@ -1,4 +1,5 @@
-﻿using Sandbox.MovieMaker;
+﻿using Sandbox.Diagnostics;
+using Sandbox.MovieMaker;
 
 namespace Editor.MovieMaker;
 
@@ -67,6 +68,13 @@ public readonly record struct TimeSelection( MovieTimeRange PeakTimeRange, TimeS
 			PeakTimeRange,
 			FadeIn with { Duration = MovieTime.Max( MovieTime.Zero, FadeIn.Duration + delta ) },
 			FadeOut with { Duration = MovieTime.Max( MovieTime.Zero, FadeOut.Duration + delta ) } );
+	}
+
+	public TimeSelection WithTimes( IReadOnlyList<MovieTime?> times )
+	{
+		if ( times.Count != 4 ) throw new ArgumentException( "Expected exactly 4 items.", nameof( times ) );
+
+		return WithTimes( times[0], times[1], times[2], times[3] );
 	}
 
 	public TimeSelection WithTimes( MovieTime? totalStart = null, MovieTime? peakStart = null, MovieTime? peakEnd = null, MovieTime? totalEnd = null )
