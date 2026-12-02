@@ -102,12 +102,12 @@ public static partial class PerformanceStats
 		PerformanceStats.FrameTime = frameTimer.Elapsed.TotalSeconds;
 		frameTimer.Restart();
 
-		// On Borealis.Gpu Source 2's device draws nothing: the game window times its frames itself
-		if ( RenderBackend.Default is BorealisGpuRenderBackend { GpuBusyMs: { } busy } borealisGpu )
+		// On Borealis.Vulkan Source 2's device draws nothing: the game window times its frames itself
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend { GpuBusyMs: { } busy } borealisVulkan )
 		{
 			// The GPU's busy time in a recent frame, every window's and block's work added up, as native's
 			GpuFrametime = (float)busy;
-			GpuFrameNumber = (uint)borealisGpu.GpuBusyFrame;
+			GpuFrameNumber = (uint)borealisVulkan.GpuBusyFrame;
 		}
 
 		var allocatedBytes = AppDomain.CurrentDomain.MonitoringTotalAllocatedMemorySize;

@@ -145,7 +145,7 @@ public static class Application
 		IsJoinLocal = CommandLine.HasSwitch( "-joinlocal" );
 
 		// The game window's render thread takes a core of its own: the job workers leave it one
-		if ( !dedicated && !testMode && !headless && !toolsMode && BorealisGpuFrameThread.Draws ) JobDispatcher.Workers.ReserveForRenderThread();
+		if ( !dedicated && !testMode && !headless && !toolsMode && BorealisVulkanFrameThread.Draws ) JobDispatcher.Workers.ReserveForRenderThread();
 
 		// The editor compiles shaders on at most EditorCompileThreads Slang sessions, before its first compile
 		if ( toolsMode ) Sandbox.ShaderCompiler.SlangCompiler.CompileThreads = Math.Min( Sandbox.ShaderCompiler.SlangCompiler.CompileThreads, EditorCompileThreads );

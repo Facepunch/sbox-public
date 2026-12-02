@@ -8,15 +8,15 @@ namespace Sandbox.Rendering;
 internal sealed class SboxRenderHost : RenderHost
 {
 	/// <summary>
-	/// The process's Borealis.Gpu device: its renderer services, which the engine's drawing on that
+	/// The process's Borealis.Vulkan device: its renderer services, which the engine's drawing on that
 	/// device shares. Null in a process drawing on Source 2's, where nothing renders through Borealis.
 	/// </summary>
-	public override GpuDevice Device => RenderBackend.Default is BorealisGpuRenderBackend backend ? backend.Services : null;
+	public override GpuDevice Device => RenderBackend.Default is BorealisVulkanRenderBackend backend ? backend.Services : null;
 
 	// Async compute where the device has a compute queue (BackendDevice.SupportsAsyncCompute) and r_managed_async_compute is on;
-	// with r_managed_async_compute_adaptive, while the GPU limits the frame rate (BorealisGpuRenderBackend.GpuBound)
+	// with r_managed_async_compute_adaptive, while the GPU limits the frame rate (BorealisVulkanRenderBackend.GpuBound)
 	public override bool AsyncCompute => ManagedSceneRendering.AsyncCompute && Device is { SupportsAsyncCompute: true }
-		&& (!ManagedSceneRendering.AsyncComputeAdaptive || RenderBackend.Default is not BorealisGpuRenderBackend { GpuBound: false });
+		&& (!ManagedSceneRendering.AsyncComputeAdaptive || RenderBackend.Default is not BorealisVulkanRenderBackend { GpuBound: false });
 
 	public override ulong FrameCount => Application.FrameCount;
 

@@ -3,8 +3,9 @@ using System.IO;
 using System.Text.RegularExpressions;
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
-using GpuDevice = Borealis.Gpu.Device;
+using GpuDevice = Borealis.Vulkan.Device;
 
 namespace Sandbox.BorealisLab;
 
@@ -52,7 +53,7 @@ internal static partial class PackageLoadTime
 		{
 			ApplicationName = "Borealis Lab package load time",
 			Presentation = false,
-			Message = m => { if ( m.Severity == MessageSeverity.Error ) Console.WriteLine( $"Borealis.Gpu: {m.Severity} {m.Text}" ); },
+			Message = m => { if ( m.Severity == MessageSeverity.Error ) Console.WriteLine( $"Borealis.Vulkan: {m.Severity} {m.Text}" ); },
 		} );
 
 		// A folder of this run's own: nothing given is deleted

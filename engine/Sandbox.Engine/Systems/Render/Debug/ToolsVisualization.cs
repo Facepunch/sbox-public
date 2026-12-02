@@ -41,7 +41,7 @@ internal static partial class DebugOverlay
 
 			var at = Borealis.IdsViewLayer.LastAt;
 			if ( at == 0 || Environment.TickCount64 - at > 1000 )
-				return "No visibility ids: this view isn't drawn on Borealis.Gpu's GPU-driven path";
+				return "No visibility ids: this view isn't drawn on Borealis.Vulkan's GPU-driven path";
 
 			return Borealis.IdsViewLayer.LastResult switch
 			{

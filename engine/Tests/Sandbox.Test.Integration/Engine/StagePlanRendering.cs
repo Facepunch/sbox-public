@@ -5,7 +5,7 @@ using Sandbox.Rendering;
 namespace EngineTests;
 
 /// <summary>
-/// A view's stage plan on a multisampled frame (a texture camera rendered with four samples, <see cref="BorealisGpuFrame.TextureRenderSamples"/>):
+/// A view's stage plan on a multisampled frame (a texture camera rendered with four samples, <see cref="BorealisVulkanFrame.TextureRenderSamples"/>):
 /// the frame's resolved depth is bound for the stages that read it, and only for them. They draw at BeforePostProcess, a stage
 /// of the frame's block; AfterTransparent and AfterViewmodel draw inside the scene, where its depth is always bound.
 /// </summary>
@@ -21,7 +21,7 @@ public class StagePlanRenderingTests
 		public readonly CameraComponent Camera;
 		public readonly Texture Target = Texture.CreateRenderTarget().WithSize( Size, Size ).WithFormat( ImageFormat.RGBA8888 ).Create( "stage plan msaa" );
 		readonly IDisposable scope;
-		readonly int samples = BorealisGpuFrame.TextureRenderSamples;
+		readonly int samples = BorealisVulkanFrame.TextureRenderSamples;
 
 		// The plan the last render ran, as its output's last stage saw it
 		public StageStep[] Plan;
@@ -29,7 +29,7 @@ public class StagePlanRenderingTests
 		public World()
 		{
 			scope = Scene.Push();
-			BorealisGpuFrame.TextureRenderSamples = 4;
+			BorealisVulkanFrame.TextureRenderSamples = 4;
 			Camera = Scene.CreateObject().Components.Create<CameraComponent>();
 			Camera.BackgroundColor = Color.Black;
 			Camera.ClearFlags = ClearFlags.All;
@@ -82,7 +82,7 @@ public class StagePlanRenderingTests
 
 		public void Dispose()
 		{
-			BorealisGpuFrame.TextureRenderSamples = samples;
+			BorealisVulkanFrame.TextureRenderSamples = samples;
 			Scene.Destroy();
 			Target.Dispose();
 			scope.Dispose();
@@ -107,11 +107,11 @@ public class StagePlanRenderingTests
 		list.DrawRenderer( hidden );
 		world.Camera.AddCommandList( list, Stage.BeforePostProcess );
 
-		var binds = BorealisGpuFrame.FrameDepthBinds;
+		var binds = BorealisVulkanFrame.FrameDepthBinds;
 		var pixel = default( Color32 );
 		for ( var i = 0; i < 5; i++ ) pixel = world.Render();
 		Assert.IsTrue( pixel.r > pixel.g + 20, $"the wall, not the box behind it: {pixel.r},{pixel.g},{pixel.b}" );
-		Assert.IsTrue( BorealisGpuFrame.FrameDepthBinds > binds, "the frame bound its resolved depth" );
+		Assert.IsTrue( BorealisVulkanFrame.FrameDepthBinds > binds, "the frame bound its resolved depth" );
 		Assert.IsTrue( (world.Step( Stage.BeforePostProcess ).Inputs & StageInputs.Depth) != 0 );
 	}
 
@@ -131,15 +131,15 @@ public class StagePlanRenderingTests
 		list.DrawQuad( new Rect( 0, 0, 1, 1 ), material, Color.White );
 		world.Camera.AddCommandList( list, Stage.BeforePostProcess );
 
-		var late = BorealisGpuFrame.LateDepthBinds;
+		var late = BorealisVulkanFrame.LateDepthBinds;
 		world.Render();
 		Assert.AreEqual( StageInputs.None, world.Step( Stage.BeforePostProcess ).Inputs & StageInputs.Depth, "the stale prediction left depth out" );
-		Assert.AreEqual( late + 1, BorealisGpuFrame.LateDepthBinds, "the draw bound the frame's depth itself" );
+		Assert.AreEqual( late + 1, BorealisVulkanFrame.LateDepthBinds, "the draw bound the frame's depth itself" );
 
 		// It drew with depth: the next plan binds it up front
 		world.Render();
 		Assert.AreNotEqual( StageInputs.None, world.Step( Stage.BeforePostProcess ).Inputs & StageInputs.Depth );
-		Assert.AreEqual( late + 1, BorealisGpuFrame.LateDepthBinds );
+		Assert.AreEqual( late + 1, BorealisVulkanFrame.LateDepthBinds );
 	}
 
 	/// <summary>
@@ -156,15 +156,15 @@ public class StagePlanRenderingTests
 		list.DrawRenderer( wall );
 		world.Camera.AddCommandList( list, Stage.BeforePostProcess );
 
-		var binds = BorealisGpuFrame.FrameDepthBinds;
+		var binds = BorealisVulkanFrame.FrameDepthBinds;
 		world.Render( postProcess: false );
 		Assert.IsFalse( world.Step( Stage.BeforePostProcess ).Draws, "the view skips it" );
 		Assert.AreEqual( StageInputs.None, world.Step( Stage.BeforePostProcess ).Inputs );
-		Assert.AreEqual( binds, BorealisGpuFrame.FrameDepthBinds, "no depth resolved for a list that doesn't run" );
+		Assert.AreEqual( binds, BorealisVulkanFrame.FrameDepthBinds, "no depth resolved for a list that doesn't run" );
 
 		world.Render( postProcess: true );
 		Assert.IsTrue( world.Step( Stage.BeforePostProcess ).Draws );
-		Assert.IsTrue( BorealisGpuFrame.FrameDepthBinds > binds );
+		Assert.IsTrue( BorealisVulkanFrame.FrameDepthBinds > binds );
 	}
 
 	/// <summary>

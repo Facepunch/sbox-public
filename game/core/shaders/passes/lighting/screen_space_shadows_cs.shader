@@ -1,4 +1,4 @@
-// screen_space_shadows_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// screen_space_shadows_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // Screen Space Shadows (wavefront contact shadows)
 //
 // Port of Bend Studio's screen-space shadow technique (SIGGRAPH 2023, Sony Interactive Entertainment).

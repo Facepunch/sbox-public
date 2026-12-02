@@ -1,4 +1,4 @@
-using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Compression;
 using Borealis.Source2.Resources;
 using System.Buffers.Binary;
@@ -35,7 +35,7 @@ public sealed class TextureFile
 	/// <summary><c>VTEX_Format_t</c>.</summary>
 	public int SourceFormat { get; private init; }
 
-	/// <summary>The Borealis.Gpu format, or <see cref="Format.Unknown"/> for ones it has no form of (JPEG, ETC).</summary>
+	/// <summary>The Borealis.Vulkan format, or <see cref="Format.Unknown"/> for ones it has no form of (JPEG, ETC).</summary>
 	public Format Format { get; private init; }
 
 	/// <summary>Its shape.</summary>
@@ -580,7 +580,7 @@ public sealed class TextureFile
 	/// </summary>
 	public TextureHandle CreateEmpty( Device gpu, string name )
 	{
-		if ( Format == Format.Unknown ) throw new NotSupportedException( $"{name}: VTEX format {SourceFormat} has no Borealis.Gpu form" );
+		if ( Format == Format.Unknown ) throw new NotSupportedException( $"{name}: VTEX format {SourceFormat} has no Borealis.Vulkan form" );
 
 		return gpu.CreateTexture( new TextureInfo
 		{

@@ -38,7 +38,7 @@ native class CMapView as NativeHammer.CMapView
 
 	void UpdateManagedGizmoState( bool isHoveredOverSomething, float distanceFromCamera );
 
-	// The tool HUD's objects as managed code draws them on Borealis.Gpu (ToolHudManagedItem_t, ToolSceneViews.HudItem)
+	// The tool HUD's objects as managed code draws them on Borealis.Vulkan (ToolHudManagedItem_t, ToolSceneViews.HudItem)
 	int GetManagedHudItems( void* pItems, int nMaxItems, int nWidth, int nHeight );
 
 	// The view's draw mode, ViewDrawMode_t, as its pane's menu sets it
@@ -128,7 +128,7 @@ managed static class Editor.MapEditor.MapViewRender
 {
 	bool TraceManagedGizmos( CMapView mapView, Vector2 vecPoint2D, ref asref NativeHammer.HitInfo_t hitInfo );
 
-	// Draw the view's frame on Borealis.Gpu (unless -hammer-native): request is a ToolSceneManagedRender_t
+	// Draw the view's frame on Borealis.Vulkan (unless -hammer-native): request is a ToolSceneManagedRender_t
 	void RenderManaged( CMapView mapView, void* request );
 	// The native window a view presented in from managed code is going, or Source 2 is about to draw in it
 	void ReleaseManaged( void* window );

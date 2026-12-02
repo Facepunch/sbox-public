@@ -1,4 +1,4 @@
-// water_simple: a surface, the whole shader for Borealis.Gpu (docs/reference/borealis-slang-materials.md).
+// water_simple: a surface, the whole shader for Borealis.Vulkan (docs/reference/borealis-slang-materials.md).
 import sbox.surface.v1;
 
 [AttributeExpression( "DoNotCastShadows", "F_DO_NOT_CAST_SHADOWS" ), ShaderFlag( "SupportsMappingDimensions" ), AttributeExpression( "renderbackfaces", "F_RENDER_BACKFACES" )]

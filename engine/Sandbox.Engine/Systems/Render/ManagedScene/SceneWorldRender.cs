@@ -37,7 +37,7 @@ internal interface ISceneWorldRender
 	Borealis.RenderWorld World { get; }
 
 	/// <summary>
-	/// Whether the world draws on a Borealis.Gpu device.
+	/// Whether the world draws on a Borealis.Vulkan device.
 	/// </summary>
 	bool OnDevice { get; }
 

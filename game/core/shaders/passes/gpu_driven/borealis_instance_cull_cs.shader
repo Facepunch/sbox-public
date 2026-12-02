@@ -1,4 +1,4 @@
-// borealis_instance_cull_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// borealis_instance_cull_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: DevShader = true;
 // HEADER: Description = "Borealis: culls a Graphics.DrawModelInstanced draw's instances against its view";
 

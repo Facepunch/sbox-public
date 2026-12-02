@@ -5,7 +5,7 @@ using Sandbox.Diagnostics;
 namespace BorealisTests;
 
 /// <summary>
-/// The dev tools' GPU passes on Borealis.Gpu: its timed lists at the top, each pass under the list or pass it ran inside,
+/// The dev tools' GPU passes on Borealis.Vulkan: its timed lists at the top, each pass under the list or pass it ran inside,
 /// and a name repeated in a frame (each view's prepass) kept apart by its occurrence.
 /// </summary>
 [TestClass]

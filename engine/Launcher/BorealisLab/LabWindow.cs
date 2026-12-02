@@ -7,7 +7,7 @@ using PanelWindow = Editor.PanelWindow;
 namespace Sandbox.BorealisLab;
 
 /// <summary>
-/// Borealis Lab's window: a panel app on the engine's own Borealis.Gpu device, the lab presets listed beside the preset's
+/// Borealis Lab's window: a panel app on the engine's own Borealis.Vulkan device, the lab presets listed beside the preset's
 /// view. The view renders with a <see cref="RenderSystem"/> on the device's renderer services and shows through an engine
 /// texture borrowing its target.
 /// </summary>
@@ -32,8 +32,8 @@ internal sealed class LabWindowApp( LabPreset preset, int width, int height, boo
 
 	protected override void OnInitialized()
 	{
-		if ( RenderBackend.Default is not BorealisGpuRenderBackend borealis )
-			throw new InvalidOperationException( "Borealis Lab's window needs the engine on Borealis.Gpu" );
+		if ( RenderBackend.Default is not BorealisVulkanRenderBackend borealis )
+			throw new InvalidOperationException( "Borealis Lab's window needs the engine on Borealis.Vulkan" );
 
 		window = new PanelWindow( $"Borealis Lab: {preset.Name}", new Vector2( width, height ), null, false, !Args.Has( "-novsync" ) )
 		{
@@ -175,17 +175,17 @@ internal sealed class LabWindowPanel : Panel
 }
 
 /// <summary>
-/// A lab preset rendered on the engine's Borealis.Gpu device, through its renderer services with a host of its own, into
+/// A lab preset rendered on the engine's Borealis.Vulkan device, through its renderer services with a host of its own, into
 /// a target an engine texture borrows for the UI. A fresh world, renderer and target for each preset.
 /// </summary>
 internal sealed class LabView
 {
-	readonly BorealisGpuRenderBackend borealis;
+	readonly BorealisVulkanRenderBackend borealis;
 	readonly BackendDevice device;
 	readonly BackendRenderHost host;
 	readonly BackendLabContent content;
 	readonly Action<string> setTitle;
-	readonly BorealisGpuTitle title = new();
+	readonly BorealisVulkanTitle title = new();
 
 	LabWorld lab;
 	RenderView view;
@@ -215,7 +215,7 @@ internal sealed class LabView
 	int cuts;
 	System.IO.StreamWriter frameLog;
 
-	public LabView( BorealisGpuRenderBackend borealis, LabPreset preset, Action<string> setTitle )
+	public LabView( BorealisVulkanRenderBackend borealis, LabPreset preset, Action<string> setTitle )
 	{
 		this.borealis = borealis;
 		this.setTitle = setTitle;

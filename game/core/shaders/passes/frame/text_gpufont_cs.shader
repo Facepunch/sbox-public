@@ -1,4 +1,4 @@
-// text_gpufont_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// text_gpufont_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // GpuFontText.cs dispatches this pass for bitmap text, scene text scopes and background-clip text masks.
 // HEADER: DevShader = true;
 // HEADER: Description = "GPU text rasterization from glyph outlines";

@@ -1,4 +1,4 @@
-using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Compression;
 using Borealis.Source2.Resources;
 using Borealis.Source2.Shaders;
@@ -570,24 +570,24 @@ public readonly record struct VertexField( string Semantic, int SemanticIndex, C
 		_ => null,
 	};
 
-	/// <summary>The Borealis.Gpu vertex format it's read as, or null for a format there isn't one for.</summary>
+	/// <summary>The Borealis.Vulkan vertex format it's read as, or null for a format there isn't one for.</summary>
 	public VertexFormat? VertexFormat => Format switch
 	{
-		ColorFormat.R32_FLOAT => Gpu.VertexFormat.Float,
-		ColorFormat.R32G32_FLOAT => Gpu.VertexFormat.Float2,
-		ColorFormat.R32G32B32_FLOAT => Gpu.VertexFormat.Float3,
-		ColorFormat.R32G32B32A32_FLOAT => Gpu.VertexFormat.Float4,
-		ColorFormat.R16G16_FLOAT => Gpu.VertexFormat.Half2,
-		ColorFormat.R16G16B16A16_FLOAT => Gpu.VertexFormat.Half4,
-		ColorFormat.R8G8B8A8_UNORM => Gpu.VertexFormat.UByte4Norm,
-		ColorFormat.R8G8B8A8_SNORM => Gpu.VertexFormat.Byte4Norm,
-		ColorFormat.R8G8B8A8_UINT => Gpu.VertexFormat.UByte4,
-		ColorFormat.R10G10B10A2_UNORM => Gpu.VertexFormat.UInt1010102Norm,
-		ColorFormat.R16G16_UNORM => Gpu.VertexFormat.UShort2Norm,
-		ColorFormat.R32_UINT => Gpu.VertexFormat.UInt,
-		ColorFormat.R32G32_UINT => Gpu.VertexFormat.UInt2,
-		ColorFormat.R32G32B32_UINT => Gpu.VertexFormat.UInt3,
-		ColorFormat.R32G32B32A32_UINT => Gpu.VertexFormat.UInt4,
+		ColorFormat.R32_FLOAT => Vulkan.VertexFormat.Float,
+		ColorFormat.R32G32_FLOAT => Vulkan.VertexFormat.Float2,
+		ColorFormat.R32G32B32_FLOAT => Vulkan.VertexFormat.Float3,
+		ColorFormat.R32G32B32A32_FLOAT => Vulkan.VertexFormat.Float4,
+		ColorFormat.R16G16_FLOAT => Vulkan.VertexFormat.Half2,
+		ColorFormat.R16G16B16A16_FLOAT => Vulkan.VertexFormat.Half4,
+		ColorFormat.R8G8B8A8_UNORM => Vulkan.VertexFormat.UByte4Norm,
+		ColorFormat.R8G8B8A8_SNORM => Vulkan.VertexFormat.Byte4Norm,
+		ColorFormat.R8G8B8A8_UINT => Vulkan.VertexFormat.UByte4,
+		ColorFormat.R10G10B10A2_UNORM => Vulkan.VertexFormat.UInt1010102Norm,
+		ColorFormat.R16G16_UNORM => Vulkan.VertexFormat.UShort2Norm,
+		ColorFormat.R32_UINT => Vulkan.VertexFormat.UInt,
+		ColorFormat.R32G32_UINT => Vulkan.VertexFormat.UInt2,
+		ColorFormat.R32G32B32_UINT => Vulkan.VertexFormat.UInt3,
+		ColorFormat.R32G32B32A32_UINT => Vulkan.VertexFormat.UInt4,
 		_ => null,
 	};
 

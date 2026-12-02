@@ -59,7 +59,7 @@ public class PerObjectStateTests
 	[TestMethod]
 	public void VariantKeepsTheDrawsMaterialWhenTheStateHasNone()
 	{
-		// On a Borealis.Gpu device a material made in code has no file to load: the draw keeps the model's
+		// On a Borealis.Vulkan device a material made in code has no file to load: the draw keeps the model's
 		using var model = new HeadlessMaterial( "model", "shaders/complex.shader" );
 		var mesh = new RenderMesh( new HeadlessMesh( "box" ), UnitBox, [[new RenderMesh.Draw( 0, 0, 0, 36, 24, 0, model )]] );
 

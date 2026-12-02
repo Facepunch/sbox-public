@@ -542,7 +542,7 @@ internal static class GameDrawExtract
 		var shadow = layer == SceneLayerType.Shadow;
 		var hash = shadow ? 0 : drawingView;
 		var instance = shadow ? 0 : drawingInstance;
-		var face = shadow ? -1 : drawingFace >= 0 ? drawingFace : Graphics.CurrentView is BorealisGpuView gpu ? gpu.CubeFace : -1;
+		var face = shadow ? -1 : drawingFace >= 0 ? drawingFace : Graphics.CurrentView is BorealisVulkanView gpu ? gpu.CubeFace : -1;
 		Slot exact = null, unclaimed = null;
 		foreach ( var slot in slots.List )
 		{
@@ -632,7 +632,7 @@ internal static class GameDrawExtract
 			facts.Orthographic = frustum.IsOrthographic();
 		}
 
-		if ( Graphics.CurrentView is not BorealisGpuView gpu ) return;
+		if ( Graphics.CurrentView is not BorealisVulkanView gpu ) return;
 
 		Graphics.IFrameView frameView = gpu;
 		facts.PostProcessEnabled = gpu.PostProcessEnabled;

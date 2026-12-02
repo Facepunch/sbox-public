@@ -203,7 +203,7 @@ internal static class LightmapGeometry
 
 	static bool ShaderReadsLightmaps( string shader )
 	{
-		// Borealis.Gpu draws the core shaders as surfaces, which have lightmapped passes but no combo for it
+		// Borealis.Vulkan draws the core shaders as surfaces, which have lightmapped passes but no combo for it
 		if ( Borealis.Backend.SurfaceShaders.ReadsLightmaps( shader ) ) return true;
 
 		// Any other: the combo by name in the compiled shader's bytes

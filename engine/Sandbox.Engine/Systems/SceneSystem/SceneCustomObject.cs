@@ -89,7 +89,7 @@ public class SceneCustomObject : SceneObject
 	internal const Rendering.SceneObjectFlags ManagedFlags = Rendering.SceneObjectFlags.IsTranslucent;
 
 	/// <summary>
-	/// What its drawing sets on the graphics attributes in a Borealis.Gpu run of custom objects (<c>BorealisGpuCustomDraw</c>):
+	/// What its drawing sets on the graphics attributes in a Borealis.Vulkan run of custom objects (<c>BorealisVulkanCustomDraw</c>):
 	/// a set of its own, filled again each time it draws.
 	/// </summary>
 	internal RenderAttributes RunAttributes;
@@ -101,7 +101,7 @@ public class SceneCustomObject : SceneObject
 	internal virtual bool PreparesRunDraw => false;
 
 	/// <summary>
-	/// In a Borealis.Gpu run of custom objects (<c>BorealisGpuCustomDraw.DrawRun</c>), called for each object of the run before
+	/// In a Borealis.Vulkan run of custom objects (<c>BorealisVulkanCustomDraw.DrawRun</c>), called for each object of the run before
 	/// any of them draws: the work that writes what its draw reads (a line's vertices, text's glyph instances), whose copies and
 	/// dispatches end the render pass they're recorded in. Done for the whole run first, the pass ends once for the run rather than
 	/// once an object. Its next draw doesn't do it again. What it sets on the graphics attributes goes in <see cref="PrepareAttributes"/>.
@@ -134,7 +134,7 @@ public class SceneCustomObject : SceneObject
 		}
 		catch ( System.Exception e )
 		{
-			if ( BorealisGpuErrors.ShouldLog( e ) ) Log.Error( e );
+			if ( BorealisVulkanErrors.ShouldLog( e ) ) Log.Error( e );
 		}
 	}
 

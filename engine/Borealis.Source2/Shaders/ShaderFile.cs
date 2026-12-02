@@ -12,7 +12,7 @@ public sealed class ShaderOutdatedException( string message ) : IOException( mes
 /// <summary>
 /// A compiled s&amp;box shader (<c>.shader_c</c>): its modes, features and programs, read the way
 /// <c>CVfx::CreateFromResourceFile</c> reads them. Static combos are decompressed on demand
-/// (<see cref="ShaderProgram.LoadCombo"/>). See docs/reference/borealis-gpu.md.
+/// (<see cref="ShaderProgram.LoadCombo"/>). See docs/reference/borealis-vulkan.md.
 /// </summary>
 public sealed class ShaderFile
 {

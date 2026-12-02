@@ -4,7 +4,7 @@ using Borealis.Source2.Shaders;
 namespace BorealisTests;
 
 /// <summary>
-/// The shaders Borealis.Gpu's renderer keeps by the path materials name them with (<see cref="ShadersByPath"/>), as a
+/// The shaders Borealis.Vulkan's renderer keeps by the path materials name them with (<see cref="ShadersByPath"/>), as a
 /// material resolves its shader before and after its file is dropped into a folder: a path not found is forgotten once a
 /// shader file is written or a mount changes, and a material that kept the miss resolves again; one found in a root is kept,
 /// one found where a mount may change it is looked for again.
@@ -12,7 +12,7 @@ namespace BorealisTests;
 [TestClass]
 public class ShadersByPathTests
 {
-	/// <summary>A material's shader as BorealisGpuRenderBackend.ShaderOf resolves it: by version, then by path, then loaded.</summary>
+	/// <summary>A material's shader as BorealisVulkanRenderBackend.ShaderOf resolves it: by version, then by path, then loaded.</summary>
 	sealed class Material
 	{
 		public ShaderFile Shader;

@@ -1,7 +1,7 @@
 // ToolsViews keeps each draw's vertex stage. This pixel stage fits its pipeline layout because it needs only system
 // inputs and no resources.
 // ToolsPass selects wireframe (1), overdraw (2), quad overdraw (3) or shader IDs (4) through specialization constants.
-// A standalone module: Borealis.Gpu draws it from here alone. See docs/reference/borealis.md (Debug views).
+// A standalone module: Borealis.Vulkan draws it from here alone. See docs/reference/borealis.md (Debug views).
 #include "sbox/pass.slangh"
 
 Mode( Default );

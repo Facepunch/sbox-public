@@ -18,7 +18,7 @@ public sealed partial class BackendDevice
 	readonly ConcurrentDictionary<string, (MaterialFile File, long ReadAt)> readMaterials = new( StringComparer.OrdinalIgnoreCase );
 
 	// A texture read ahead and any image and upload buffer made for it on the worker, under loadedTextures' lock.
-	readonly Dictionary<string, (TextureFile File, Borealis.Gpu.TextureHandle Image, Borealis.Gpu.BufferHandle Staged, long ReadAt)> readTextures = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, (TextureFile File, Borealis.Vulkan.TextureHandle Image, Borealis.Vulkan.BufferHandle Staged, long ReadAt)> readTextures = new( StringComparer.OrdinalIgnoreCase );
 
 	long readAheadBytes;
 
@@ -48,7 +48,7 @@ public sealed partial class BackendDevice
 
 	// A texture read ahead joins readTextures (sign 1) or leaves it (-1), under loadedTextures' lock: its pooled mips (the image
 	// and staging its worker made are held in the upload budget from before they're made until they're used or destroyed)
-	void CountAhead( in (TextureFile File, Borealis.Gpu.TextureHandle Image, Borealis.Gpu.BufferHandle Staged, long ReadAt) ahead, int sign )
+	void CountAhead( in (TextureFile File, Borealis.Vulkan.TextureHandle Image, Borealis.Vulkan.BufferHandle Staged, long ReadAt) ahead, int sign )
 	{
 		if ( ahead.File is not { } file ) return;
 		var bytes = readAheadBytes + sign * file.HeldBytes;
@@ -182,7 +182,7 @@ public sealed partial class BackendDevice
 
 	TextureStreamer MakeStreamer()
 	{
-		Interlocked.CompareExchange( ref streamer, new TextureStreamer( this ) { Loading = loading, CopyResidentMips = !HasSwitch( "-borealisgpu-nomipcopy" ) }, null );
+		Interlocked.CompareExchange( ref streamer, new TextureStreamer( this ) { Loading = loading, CopyResidentMips = !HasSwitch( "-borealisvulkan-nomipcopy" ) }, null );
 		return streamer;
 	}
 
@@ -636,7 +636,7 @@ public sealed partial class BackendDevice
 
 			if ( warnings is not null )
 			{
-				foreach ( var name in warnings ) Warn?.Invoke( $"Borealis.Gpu: {name} is still drawn after the last world holding it let it go; kept until nothing draws it" );
+				foreach ( var name in warnings ) Warn?.Invoke( $"Borealis.Vulkan: {name} is still drawn after the last world holding it let it go; kept until nothing draws it" );
 				warnings.Clear();
 			}
 
@@ -1048,7 +1048,7 @@ public sealed partial class BackendDevice
 
 		WaitForReadAheadRoom();
 		using var zone = Zones.TextureRead.Start();
-		(TextureFile File, Borealis.Gpu.TextureHandle Image, Borealis.Gpu.BufferHandle Staged, long ReadAt) ahead = default;
+		(TextureFile File, Borealis.Vulkan.TextureHandle Image, Borealis.Vulkan.BufferHandle Staged, long ReadAt) ahead = default;
 		try
 		{
 			// A streamed texture's tail, unless it doesn't stream; its mips pooled until Load has written them
@@ -1062,7 +1062,7 @@ public sealed partial class BackendDevice
 
 			if ( ahead.File is not { } texture ) return;
 			var bytes = TextureStreamer.Bytes( texture, 0 );
-			if ( ImageAheadBytes > 0 && texture.TopMip == 0 && texture.Format != Borealis.Gpu.Format.Unknown && bytes >= ImageAheadBytes )
+			if ( ImageAheadBytes > 0 && texture.TopMip == 0 && texture.Format != Borealis.Vulkan.Format.Unknown && bytes >= ImageAheadBytes )
 			{
 				// Each made only with room for it among what workers hold (UploadBudget.TryHold); without, made by the frame
 				if ( Uploads.TryHold( 0, bytes ) )
@@ -1071,7 +1071,7 @@ public sealed partial class BackendDevice
 					Uploads.Hold( 0, (ahead.Image.IsValid ? Gpu.MemorySizeOf( ahead.Image ) : 0) - bytes );
 				}
 
-				if ( ahead.Image.IsValid && StageAheadBytes > 0 && bytes >= StageAheadBytes && texture.Dimension != Borealis.Gpu.TextureDimension.Texture3D && Uploads.TryHold( texture.StagedBytes, 0 ) )
+				if ( ahead.Image.IsValid && StageAheadBytes > 0 && bytes >= StageAheadBytes && texture.Dimension != Borealis.Vulkan.TextureDimension.Texture3D && Uploads.TryHold( texture.StagedBytes, 0 ) )
 				{
 					try
 					{
@@ -1110,38 +1110,38 @@ public sealed partial class BackendDevice
 		}
 	}
 
-	Borealis.Gpu.TextureHandle CreateAhead( TextureFile texture, string path )
+	Borealis.Vulkan.TextureHandle CreateAhead( TextureFile texture, string path )
 	{
 		try
 		{
 			return texture.CreateEmpty( Gpu, path );
 		}
-		catch ( Borealis.Gpu.GpuException )
+		catch ( Borealis.Vulkan.GpuException )
 		{
 			return default;
 		}
 	}
 
 	/// <summary>An upload buffer holding <paramref name="texture"/>'s mips (<see cref="StageAheadBytes"/>), or none when there's no memory for one.</summary>
-	Borealis.Gpu.BufferHandle Stage( TextureFile texture )
+	Borealis.Vulkan.BufferHandle Stage( TextureFile texture )
 	{
-		Borealis.Gpu.BufferHandle staged = default;
+		Borealis.Vulkan.BufferHandle staged = default;
 		try
 		{
-			staged = Gpu.CreateBuffer( new Borealis.Gpu.BufferInfo { Size = texture.StagedBytes, Usage = Borealis.Gpu.BufferUsage.CopySource, Memory = Borealis.Gpu.MemoryLocation.Upload, Name = "Staged texture" } );
+			staged = Gpu.CreateBuffer( new Borealis.Vulkan.BufferInfo { Size = texture.StagedBytes, Usage = Borealis.Vulkan.BufferUsage.CopySource, Memory = Borealis.Vulkan.MemoryLocation.Upload, Name = "Staged texture" } );
 			texture.Stage( Gpu, staged );
 			return staged;
 		}
 		catch ( Exception e )
 		{
 			if ( staged.IsValid ) Gpu.Destroy( staged );
-			if ( e is not Borealis.Gpu.GpuException ) throw;
+			if ( e is not Borealis.Vulkan.GpuException ) throw;
 			// Written where it's made instead
 			return default;
 		}
 	}
 
-	void ReleaseAhead( (TextureFile File, Borealis.Gpu.TextureHandle Image, Borealis.Gpu.BufferHandle Staged, long ReadAt) ahead )
+	void ReleaseAhead( (TextureFile File, Borealis.Vulkan.TextureHandle Image, Borealis.Vulkan.BufferHandle Staged, long ReadAt) ahead )
 	{
 		if ( ahead.Image.IsValid )
 		{

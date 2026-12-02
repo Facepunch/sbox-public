@@ -1,4 +1,4 @@
-// reactive_mask_debug: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// reactive_mask_debug: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: DevShader = true;
 // HEADER: Description = "Visualize FSR3 reactive mask as red overlay";
 

@@ -1,4 +1,4 @@
-// postprocess_standard_dof: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// postprocess_standard_dof: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: Description = "Depth of Field";
 // HEADER: DevShader = true;
 

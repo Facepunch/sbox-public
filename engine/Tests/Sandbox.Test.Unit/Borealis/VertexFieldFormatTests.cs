@@ -1,10 +1,11 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Models;
 
 namespace BorealisTests;
 
 /// <summary>
-/// Vertex fields a compiled mesh lays out as Borealis.Gpu reads them: a run-time mesh's packed integers (Rubble's voxels,
+/// Vertex fields a compiled mesh lays out as Borealis.Vulkan reads them: a run-time mesh's packed integers (Rubble's voxels,
 /// one <c>uint3</c> at TEXCOORD10) included.
 /// </summary>
 [TestClass]

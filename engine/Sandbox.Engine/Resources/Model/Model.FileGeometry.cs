@@ -6,17 +6,17 @@ namespace Sandbox;
 
 public partial class Model
 {
-	// A file model's compiled geometry, read once, for its vertex and index reads on Borealis.Gpu
+	// A file model's compiled geometry, read once, for its vertex and index reads on Borealis.Vulkan
 	static readonly ConditionalWeakTable<Model, ModelFile> fileGeometry = new();
 
 	/// <summary>
-	/// On Borealis.Gpu Source 2's render system is the empty one: a file model's buffers are only
-	/// descriptions there, with nothing to read back. Its geometry comes from its compiled file instead, as Borealis.Gpu
+	/// On Borealis.Vulkan Source 2's render system is the empty one: a file model's buffers are only
+	/// descriptions there, with nothing to read back. Its geometry comes from its compiled file instead, as Borealis.Vulkan
 	/// draws it. Null with Source 2's device, for a model made in code (its buffers keep their contents) or one with no file.
 	/// </summary>
 	ModelFile FileGeometry()
 	{
-		if ( IsProcedural || Graphics.BorealisGpuContent is not { } content ) return null;
+		if ( IsProcedural || Graphics.BorealisVulkanContent is not { } content ) return null;
 		var path = ResourcePath;
 		if ( string.IsNullOrEmpty( path ) ) return null;
 		if ( fileGeometry.TryGetValue( this, out var known ) ) return known;

@@ -16,7 +16,7 @@ public static partial class PassConverter
 
 	/// <summary>
 	/// Why a shader isn't converted, or null when it is: only one with no pixel or compute stage. A geometry or tessellation
-	/// stage is dropped with a note (<see cref="Notes"/>), as Borealis.Gpu draws none: the vertex stage's output goes to the
+	/// stage is dropped with a note (<see cref="Notes"/>), as Borealis.Vulkan draws none: the vertex stage's output goes to the
 	/// pixel stage.
 	/// </summary>
 	public static string Refuse( string shader )
@@ -44,9 +44,9 @@ public static partial class PassConverter
 	/// <summary>The note for a dropped geometry or tessellation program.</summary>
 	static string DroppedNote( string program ) => NotePrefix + program switch
 	{
-		"GS" => "the geometry stage (GS) is dropped: Borealis.Gpu draws the vertex stage's primitives as they are",
-		"HS" => "the hull stage (HS) is dropped: Borealis.Gpu draws without tessellation",
-		_ => "the domain stage (DS) is dropped: Borealis.Gpu draws without tessellation",
+		"GS" => "the geometry stage (GS) is dropped: Borealis.Vulkan draws the vertex stage's primitives as they are",
+		"HS" => "the hull stage (HS) is dropped: Borealis.Vulkan draws without tessellation",
+		_ => "the domain stage (DS) is dropped: Borealis.Vulkan draws without tessellation",
 	} + "\n";
 
 	/// <summary>The pass module for <paramref name="shader"/>'s text, named <paramref name="name"/> in its comments.</summary>
@@ -55,7 +55,7 @@ public static partial class PassConverter
 		var blocks = Blocks( shader );
 		var text = new StringBuilder();
 		var included = false;
-		text.Append( "// " ).Append( name ).Append( ".shader as a pass module: Borealis.Gpu draws this; the .shader stays for the other routes\n" );
+		text.Append( "// " ).Append( name ).Append( ".shader as a pass module: Borealis.Vulkan draws this; the .shader stays for the other routes\n" );
 		text.Append( "// and as the fallback (docs/reference/borealis-slang-materials.md, \"Pass modules\").\n" );
 
 		foreach ( var block in blocks )
@@ -142,7 +142,7 @@ public static partial class PassConverter
 		if ( at < 0 ) throw new FormatException( $"{name}: no #include \"sbox/pass.slangh\"" );
 		text = text.Insert( at + include.Length, "\n" + string.Join( "\n", modes ) + "\n" );
 
-		text = ConverterNote().Replace( text, $"// {name}: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).\n" );
+		text = ConverterNote().Replace( text, $"// {name}: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).\n" );
 		text = Regex.Replace( text, @"\n{3,}", "\n\n" );
 		return crlf ? text.Replace( "\n", "\r\n" ) : text;
 	}
@@ -158,7 +158,7 @@ public static partial class PassConverter
 	private static partial Regex StandaloneModeLine();
 
 	// Convert's first two lines
-	[GeneratedRegex( @"^// \S+\.shader as a pass module: Borealis\.Gpu draws this; the \.shader stays for the other routes\n// and as the fallback \([^\n]*\n" )]
+	[GeneratedRegex( @"^// \S+\.shader as a pass module: Borealis\.(?:Gpu|Vulkan) draws this; the \.shader stays for the other routes\n// and as the fallback \([^\n]*\n" )]
 	private static partial Regex ConverterNote();
 
 	/// <summary>

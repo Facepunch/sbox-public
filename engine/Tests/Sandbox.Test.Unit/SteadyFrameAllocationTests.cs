@@ -11,7 +11,7 @@ namespace SystemTest;
 /// <summary>
 /// What the game does every frame outside the renderer allocates nothing once warm (owner, 2026-11-17: zero managed
 /// allocation per steady frame): each of these allocated every frame on Construct before. The renderer's own frames are held
-/// to the same by <c>RendererAllocationTests</c> and Borealis.Gpu.Test's <c>AllocationTests</c>.
+/// to the same by <c>RendererAllocationTests</c> and Borealis.Vulkan.Test's <c>AllocationTests</c>.
 /// </summary>
 [TestClass]
 [DoNotParallelize]
@@ -106,7 +106,7 @@ public class SteadyFrameAllocationTests
 	[TestCategory( Allocations.Category )]
 	public void TitleStatsAllocateNothing()
 	{
-		var title = new BorealisGpuTitle();
+		var title = new BorealisVulkanTitle();
 		var updates = 0;
 		Action<StringBuilder> set = text =>
 		{
@@ -219,7 +219,7 @@ public class SteadyFrameAllocationTests
 	public void FrameStatsGpuSummaryIsMadeWhenRead()
 	{
 		var stats = new FrameStats();
-		Assert.AreEqual( "", stats.GpuStatsSummary, "no Borealis.Gpu device here" );
+		Assert.AreEqual( "", stats.GpuStatsSummary, "no Borealis.Vulkan device here" );
 		stats.GpuStatsSummary = "set";
 		Assert.AreEqual( "set", stats.GpuStatsSummary );
 	}

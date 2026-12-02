@@ -162,7 +162,7 @@ namespace Editor
 			if ( texture is null || !texture.IsValid )
 				return null;
 
-			// Its first mip and slice, read back from Borealis.Gpu
+			// Its first mip and slice, read back from Borealis.Vulkan
 			var (width, height) = texture.ReadSize( 0 );
 			var outputFormat = withAlpha ? ImageFormat.BGRA8888 : ImageFormat.BGR888;
 			var targetMemoryRequired = NativeEngine.ImageLoader.GetMemRequired( width, height, 1, 1, outputFormat );

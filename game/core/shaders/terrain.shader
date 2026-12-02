@@ -1,4 +1,4 @@
-// terrain: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// terrain: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: Description = "Terrain";
 // HEADER: DevShader = true;
 // HEADER: DebugInfo = false;

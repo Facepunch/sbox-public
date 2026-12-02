@@ -118,7 +118,7 @@ public class ShaderSpecializedConstantsTest
 		NativeEngine.FullFileSystem.AddProjectPath( "specialized-constants-test", Project.NativeSearchPath( folder ) );
 		NativeEngine.g_pResourceSystem.InvalidateDatabase();
 
-		// As the engine gives a shader compiled while running to Borealis.Gpu, whose roots don't hold this folder
+		// As the engine gives a shader compiled while running to Borealis.Vulkan, whose roots don't hold this folder
 		RenderBackend.ShaderCompiledEverywhere( "shaders/specialized_constants_test.shader", File.ReadAllBytes( Path.Combine( folder, "shaders", "specialized_constants_test.shader_c" ) ) );
 		var material = Material.Create( "specialized_constants_test", "shaders/specialized_constants_test.shader" );
 		try

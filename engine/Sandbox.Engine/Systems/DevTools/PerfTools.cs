@@ -58,7 +58,7 @@ internal static partial class PerfTools
 			},
 			DrawCalls = f.Managed.Renders > 0 ? f.Managed.TotalDraws : f.DrawCalls,
 			Triangles = f.Managed.Renders > 0 ? f.Managed.Triangles : f.TrianglesRendered,
-			ShaderCompiles = RenderBackend.Default is BorealisGpuRenderBackend ? Borealis.Backend.RuntimeShaderCompiles.Summary() : null,
+			ShaderCompiles = RenderBackend.Default is BorealisVulkanRenderBackend ? Borealis.Backend.RuntimeShaderCompiles.Summary() : null,
 		};
 	}
 
@@ -231,10 +231,10 @@ internal static partial class PerfTools
 	internal static object Vram( [Description( "How many allocations to name in each list: for each nearly empty block, the dedicated ones, and the largest overall. Default 8, max 50." )] int limit = 8 )
 	{
 		limit = Math.Clamp( limit, 1, 50 );
-		if ( Graphics.BorealisGpuDevice is { } borealis ) return BorealisVram( borealis, limit );
+		if ( Graphics.BorealisVulkanDevice is { } borealis ) return BorealisVram( borealis, limit );
 
 		var map = GpuMemoryMap.Capture();
-		if ( map is null ) return new { Available = false, Reason = "No GPU allocator to read: a headless run, or a process without Borealis.Gpu" };
+		if ( map is null ) return new { Available = false, Reason = "No GPU allocator to read: a headless run, or a process without Borealis.Vulkan" };
 
 		return new
 		{
@@ -265,7 +265,7 @@ internal static partial class PerfTools
 		};
 	}
 
-	static object BorealisVram( Borealis.Gpu.Device device, int limit )
+	static object BorealisVram( Borealis.Vulkan.Device device, int limit )
 	{
 		var (textures, buffers) = device.ListResources();
 		var (usage, budget) = device.DeviceLocalMemory();
@@ -280,7 +280,7 @@ internal static partial class PerfTools
 		return new
 		{
 			Available = true,
-			Renderer = "Borealis.Gpu",
+			Renderer = "Borealis.Vulkan",
 			DriverUsageMiB = MiB( usage ),
 			DriverBudgetMiB = MiB( budget ),
 			Memory = device.DescribeMemory(),

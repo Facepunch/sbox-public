@@ -136,10 +136,10 @@ public static partial class Game
 	/// <summary>
 	/// Whether a frame draws <paramref name="scene"/> as a load does (its main camera and envmaps, on the main thread): while it
 	/// loads, a loading screen shows or it connects. Not once it has loaded and the screen stays only while its first frames
-	/// draw behind it (<see cref="BorealisGpuRenderBackend.Revealing"/>): those draw as the frames after it will.
+	/// draw behind it (<see cref="BorealisVulkanRenderBackend.Revealing"/>): those draw as the frames after it will.
 	/// </summary>
 	internal static bool DrawsLoading( Scene scene ) => scene.IsLoading || Networking.IsConnecting
-		|| (LoadingScreen.IsVisible && BorealisGpuRenderBackend.Revealing != scene);
+		|| (LoadingScreen.IsVisible && BorealisVulkanRenderBackend.Revealing != scene);
 
 	internal static void Shutdown()
 	{

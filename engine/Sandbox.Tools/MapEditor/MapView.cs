@@ -23,7 +23,7 @@ public partial class MapView : IHandle
 
 	ToolSceneViews.HudSource hudSource;
 
-	/// <summary>The view's tool HUD for Borealis.Gpu (<c>CMapView::GetManagedHudItems</c>).</summary>
+	/// <summary>The view's tool HUD for Borealis.Vulkan (<c>CMapView::GetManagedHudItems</c>).</summary>
 	internal unsafe ToolSceneViews.HudSource HudSource => hudSource ??= ( items, maxItems, width, height ) => native.IsValid ? native.GetManagedHudItems( (IntPtr)items, maxItems, width, height ) : 0;
 
 	//
@@ -382,7 +382,7 @@ public partial class MapView : IHandle
 internal static class MapViewRender
 {
 	/// <summary>
-	/// Draw a view, 3D or 2D, on Borealis.Gpu (<c>CMapView::RenderManaged</c>): Hammer's worlds come in
+	/// Draw a view, 3D or 2D, on Borealis.Vulkan (<c>CMapView::RenderManaged</c>): Hammer's worlds come in
 	/// the request (a <c>ToolSceneManagedRender_t</c>, drawn as a native tool view is), the map scene and gizmos from here.
 	/// </summary>
 	internal static void RenderManaged( MapView view, IntPtr request )

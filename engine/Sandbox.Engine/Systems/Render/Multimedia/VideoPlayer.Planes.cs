@@ -3,7 +3,7 @@ using Sandbox.Rendering;
 namespace Sandbox;
 
 /// <summary>
-/// Video on Borealis.Gpu: the decoder hands each frame's planes to managed code on the CPU, and they're converted to RGB on
+/// Video on Borealis.Vulkan: the decoder hands each frame's planes to managed code on the CPU, and they're converted to RGB on
 /// the device by <c>yuv_resolve_cs</c>.
 /// </summary>
 public sealed partial class VideoPlayer
@@ -16,10 +16,10 @@ public sealed partial class VideoPlayer
 	Vector2Int frameSize;
 
 	/// <summary>
-	/// Whether the decoder hands its frames over on the CPU (<see cref="OnPlanesInternal"/>): on Borealis.Gpu. Without it (a
+	/// Whether the decoder hands its frames over on the CPU (<see cref="OnPlanesInternal"/>): on Borealis.Vulkan. Without it (a
 	/// server, a headless run) a video's frames are dropped, and an RGBA (WebP) frame goes to <see cref="OnTextureData"/> alone.
 	/// </summary>
-	internal bool WantsPlanes() => RenderBackend.Default is BorealisGpuRenderBackend;
+	internal bool WantsPlanes() => RenderBackend.Default is BorealisVulkanRenderBackend;
 
 	/// <summary>
 	/// A decoded frame's planes, valid for this call: Y, U and V (U and V at half size) with alpha when the video has it, or
@@ -29,7 +29,7 @@ public sealed partial class VideoPlayer
 	/// </summary>
 	internal void OnPlanesInternal( IntPtr y, IntPtr u, IntPtr v, IntPtr alpha, int width, int height, int strideY, int strideU, int strideV, int strideAlpha, bool fullRange, bool bt709 )
 	{
-		if ( width < 1 || height < 1 || y == IntPtr.Zero || RenderBackend.Default is not BorealisGpuRenderBackend backend ) return;
+		if ( width < 1 || height < 1 || y == IntPtr.Zero || RenderBackend.Default is not BorealisVulkanRenderBackend backend ) return;
 
 		var rgba = u == IntPtr.Zero || v == IntPtr.Zero;
 		MakeFrame( width, height );
@@ -109,7 +109,7 @@ public sealed partial class VideoPlayer
 	}
 
 	/// <summary>A plane into its texture on the device, its rows packed when the decoder's stride is wider.</summary>
-	unsafe void Upload( BorealisGpuRenderBackend backend, ref Texture texture, ImageFormat format, IntPtr data, int width, int height, int stride, int bytesPerPixel )
+	unsafe void Upload( BorealisVulkanRenderBackend backend, ref Texture texture, ImageFormat format, IntPtr data, int width, int height, int stride, int bytesPerPixel )
 	{
 		if ( width < 1 || height < 1 ) return;
 		if ( texture is null || texture.Width != width || texture.Height != height )

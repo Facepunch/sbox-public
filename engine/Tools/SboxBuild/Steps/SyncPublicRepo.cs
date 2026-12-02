@@ -124,9 +124,12 @@ internal class SyncPublicRepo( bool dryRun = false, string publicBranch = SyncPu
 		"game/core/shaders/generic.shader",
 		"game/core/shaders/simple.shader",
 
-		// The Borealis.Gpu tests' copies of private shader sources deleted from core
+		// The Borealis.Vulkan tests' copies of private shader sources deleted from core, at their path before and after
+		// Borealis.Gpu became Borealis.Vulkan
 		"engine/Tests/Borealis.Gpu.Test/Content/vfx/sky.shader",
-		"engine/Tests/Borealis.Gpu.Test/Content/vfx/unlit.shader"
+		"engine/Tests/Borealis.Gpu.Test/Content/vfx/unlit.shader",
+		"engine/Tests/Borealis.Vulkan.Test/Content/vfx/sky.shader",
+		"engine/Tests/Borealis.Vulkan.Test/Content/vfx/unlit.shader"
 	};
 
 	/// <summary>

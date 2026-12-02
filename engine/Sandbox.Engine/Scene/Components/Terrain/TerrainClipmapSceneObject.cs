@@ -1,4 +1,4 @@
-using GpuDevice = Borealis.Gpu.Device;
+using GpuDevice = Borealis.Vulkan.Device;
 using Sandbox.Rendering;
 using static Sandbox.TerrainClipmap;
 
@@ -206,7 +206,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 
 		// Built-in terrain shaders skip vertex displacement in shadow passes. Other shaders may move vertices
 		// outside the meshlet bounds, so their shadow passes must keep the whole layout.
-		if ( shadow && Graphics.Backend is BorealisGpuRenderBackend backend && UnitsPerTexel > 0
+		if ( shadow && Graphics.Backend is BorealisVulkanRenderBackend backend && UnitsPerTexel > 0
 			&& _material is { anonymousShader: null } material
 			&& (material.ShaderNameFromCode ?? material.ShaderName) is "shaders/terrain.shader" or "shaders/terrain_surface.shader" )
 		{

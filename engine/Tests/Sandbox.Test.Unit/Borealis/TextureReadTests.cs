@@ -15,7 +15,7 @@ public class TextureReadTests
 	[DataRow( 64, 128, 0 )]
 	public void AStreamedImageIsMipsShort( int texture, int image, int shortBy )
 	{
-		Assert.AreEqual( shortBy, Sandbox.BorealisGpuRenderBackend.MipsShort( texture, image ) );
+		Assert.AreEqual( shortBy, Sandbox.BorealisVulkanRenderBackend.MipsShort( texture, image ) );
 	}
 
 	[TestMethod]

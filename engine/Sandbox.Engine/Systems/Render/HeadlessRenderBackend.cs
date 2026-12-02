@@ -1,10 +1,11 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2;
 using Borealis.Source2.Materials;
 using NativeEngine;
 using Sandbox.Rendering;
 using System.Runtime.CompilerServices;
-using GpuFormat = Borealis.Gpu.Format;
+using GpuFormat = Borealis.Vulkan.Format;
 using RenderViewport = NativeEngine.RenderViewport;
 
 namespace Sandbox;
@@ -60,10 +61,10 @@ internal sealed class HeadlessRenderBackend : RenderBackend
 		if ( CompiledFile( texture ) is { } file )
 		{
 			if ( mip < 0 || mip >= file.Mips || mip < file.TopMip || slice < 0 ) return false;
-			if ( BorealisGpuRenderBackend.ImageFormatOf( file.Format ) is not { } stored ) return false;
+			if ( BorealisVulkanRenderBackend.ImageFormatOf( file.Format ) is not { } stored ) return false;
 
 			int width = Math.Max( file.Width >> mip, 1 ), height = Math.Max( file.Height >> mip, 1 );
-			var depth = file.Dimension == Borealis.Gpu.TextureDimension.Texture3D ? Math.Max( file.Depth >> mip, 1 ) : 1;
+			var depth = file.Dimension == Borealis.Vulkan.TextureDimension.Texture3D ? Math.Max( file.Depth >> mip, 1 ) : 1;
 			if ( slice >= file.Slices * depth ) return false;
 
 			var sliceBytes = file.Format.RowPitch( width ) * file.Format.Rows( height );
@@ -114,7 +115,7 @@ internal sealed class HeadlessRenderBackend : RenderBackend
 
 	static string MountedFile( string path )
 	{
-		if ( BorealisGpuRenderBackend.MountedFile( path ) is { } found ) return found;
+		if ( BorealisVulkanRenderBackend.MountedFile( path ) is { } found ) return found;
 		if ( Sandbox.Engine.GlobalContext.Current?.FileMount is not { } mount ) return null;
 
 		try

@@ -5,7 +5,7 @@ namespace Sandbox;
 public static partial class Graphics
 {
 	/// <summary>
-	/// The frame a render block draws into: a frame Borealis draws on Borealis.Gpu (<c>BorealisGpuView</c>).
+	/// The frame a render block draws into: a frame Borealis draws on Borealis.Vulkan (<c>BorealisVulkanView</c>).
 	/// <see cref="Graphics"/>, command lists, post processing and UI ask it what the camera's view is. A standalone block
 	/// (<see cref="Scope.Create"/>) has none.
 	/// </summary>

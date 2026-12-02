@@ -1,4 +1,4 @@
-// borealis_shadow_cache_copy: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// borealis_shadow_cache_copy: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: DevShader = true;
 // HEADER: Description = "Borealis shadows: a cached shadow map's depth into a map, unwrapped by the cache's offset, as an exact copy.";
 

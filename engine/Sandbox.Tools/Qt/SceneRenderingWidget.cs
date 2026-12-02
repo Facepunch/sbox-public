@@ -13,14 +13,14 @@ public class SceneRenderingWidget : Frame
 	bool renderingStopped;
 	bool renderFailed;
 
-	// The widget presents on Borealis.Gpu, a swap chain on its native window (docs/reference/borealis-gpu-path.md, the editor)
-	BorealisGpuWindow borealis;
+	// The widget presents on Borealis.Vulkan, a swap chain on its native window (docs/reference/borealis-vulkan-path.md, the editor)
+	BorealisVulkanWindow borealis;
 
 	// Qt changed the widget's native window id since the last frame (FollowNativeWindow)
 	bool winIdChanged;
 
-	/// <summary>The texture the widget's last frame on Borealis.Gpu was drawn into, as it was presented.</summary>
-	internal Texture BorealisGpuTarget => borealis?.Target;
+	/// <summary>The texture the widget's last frame on Borealis.Vulkan was drawn into, as it was presented.</summary>
+	internal Texture BorealisVulkanTarget => borealis?.Target;
 
 	/// <summary>
 	/// The active scene that we're rendering
@@ -115,7 +115,7 @@ public class SceneRenderingWidget : Frame
 		// swap chain, the Qt paint path serves no purpose and can be suppressed entirely.
 		OnPaintOverride = () => true;
 
-		borealis = BorealisGpuWindow.FromNativeWindow( (BorealisGpuRenderBackend)RenderBackend.Default, _widget.winId(), Size * DpiScale, vsync: false );
+		borealis = BorealisVulkanWindow.FromNativeWindow( (BorealisVulkanRenderBackend)RenderBackend.Default, _widget.winId(), Size * DpiScale, vsync: false );
 		if ( borealis is not null ) borealis.Samples = SampleCount( RenderSettings.Instance.AntiAliasQuality.ToEngine() );
 		RenderSettings.Instance.OnVideoSettingsChanged += HandleVideoChanged;
 
@@ -158,7 +158,7 @@ public class SceneRenderingWidget : Frame
 
 		var samples = borealis?.Samples ?? SampleCount( RenderSettings.Instance.AntiAliasQuality.ToEngine() );
 		DisposeWindow();
-		borealis = BorealisGpuWindow.MoveToNativeWindow( (BorealisGpuRenderBackend)RenderBackend.Default, window, Size * DpiScale );
+		borealis = BorealisVulkanWindow.MoveToNativeWindow( (BorealisVulkanRenderBackend)RenderBackend.Default, window, Size * DpiScale );
 		if ( borealis is not null ) borealis.Samples = samples;
 		return borealis is not null;
 	}
@@ -190,7 +190,7 @@ public class SceneRenderingWidget : Frame
 	void DisposeWindow()
 	{
 		if ( borealis is null ) return;
-		BorealisGpuRenderBackend.JoinRenderThread();
+		BorealisVulkanRenderBackend.JoinRenderThread();
 		borealis.PresentAhead();
 		borealis.Dispose();
 		borealis = null;
@@ -313,15 +313,15 @@ public class SceneRenderingWidget : Frame
 		if ( !Scene.IsValid() ) return;
 		if ( !Visible ) return;
 
-		if ( FollowNativeWindow() ) RenderOnBorealisGpu();
+		if ( FollowNativeWindow() ) RenderOnBorealisVulkan();
 	}
 
 	/// <summary>
-	/// A frame on Borealis.Gpu, as the game window draws one: the camera (or the scene's) draws into the widget's target
-	/// (<see cref="BorealisGpuWindow.Drawing"/>), then the play widget's overlay, in the block that copies it into the
+	/// A frame on Borealis.Vulkan, as the game window draws one: the camera (or the scene's) draws into the widget's target
+	/// (<see cref="BorealisVulkanWindow.Drawing"/>), then the play widget's overlay, in the block that copies it into the
 	/// acquired image, which is presented straight after. A widget with no pixels draws nothing.
 	/// </summary>
-	void RenderOnBorealisGpu()
+	void RenderOnBorealisVulkan()
 	{
 		using var _ = FrameTiming.Scope();
 		if ( !borealis.Update( Size * DpiScale ) ) return;
@@ -333,7 +333,7 @@ public class SceneRenderingWidget : Frame
 				using ( GizmoInstance.PushScope() )
 				{
 					PreFrame();
-					DrawFrameOnBorealisGpu();
+					DrawFrameOnBorealisVulkan();
 				}
 
 				return;
@@ -345,7 +345,7 @@ public class SceneRenderingWidget : Frame
 			Gizmo.Active = GizmoInstance;
 			try
 			{
-				DrawFrameOnBorealisGpu();
+				DrawFrameOnBorealisVulkan();
 			}
 			finally
 			{
@@ -354,7 +354,7 @@ public class SceneRenderingWidget : Frame
 		}
 	}
 
-	void DrawFrameOnBorealisGpu()
+	void DrawFrameOnBorealisVulkan()
 	{
 		var play = GameMode.IsPlayWidget( this );
 		if ( play && DrawsGame() )
@@ -402,7 +402,7 @@ public class SceneRenderingWidget : Frame
 	internal static void PreFrameAhead()
 	{
 		preFramedAhead = null;
-		if ( !Sandbox.Rendering.RenderSync.DeferWrites || !BorealisGpuFrameThread.Draws || RenderBackend.Default is not BorealisGpuRenderBackend ) return;
+		if ( !Sandbox.Rendering.RenderSync.DeferWrites || !BorealisVulkanFrameThread.Draws || RenderBackend.Default is not BorealisVulkanRenderBackend ) return;
 		if ( GameMode.PlayWidget is not null && Game.IsPlaying ) return;
 		if ( SceneViewToHandOver() is not { borealis: not null } widget ) return;
 
@@ -432,7 +432,7 @@ public class SceneRenderingWidget : Frame
 	/// </summary>
 	bool DrawSceneView()
 	{
-		if ( !Camera.IsValid() || RenderBackend.Default is not BorealisGpuRenderBackend backend ) return false;
+		if ( !Camera.IsValid() || RenderBackend.Default is not BorealisVulkanRenderBackend backend ) return false;
 		if ( Sandbox.Engine.GameWindow.DrawsHereAnyway() is not null ) return false;
 
 		PrepareSceneCamera();
@@ -475,13 +475,13 @@ public class SceneRenderingWidget : Frame
 	/// editor's (not ejected), with no load showing.
 	/// </summary>
 	bool DrawsGame() => !Camera.IsValid() && Game.IsPlaying && !Scene.IsLoading && !LoadingScreen.IsVisible && !Networking.IsConnecting
-		&& RenderBackend.Default is BorealisGpuRenderBackend;
+		&& RenderBackend.Default is BorealisVulkanRenderBackend;
 
 	// What the game view's frame draws, prepared by the extract: its scene's cameras in order, the window and the size they draw
 	// at. The render thread reads them until the next frame's extract, which joins it first
 	readonly List<CameraComponent> drawnCameras = new();
 	Scene drawnScene;
-	BorealisGpuWindow drawnWindow;
+	BorealisVulkanWindow drawnWindow;
 	Vector2 drawnSize;
 	bool drawsGame;
 	Action drawFrame;
@@ -498,7 +498,7 @@ public class SceneRenderingWidget : Frame
 	void DrawGameView()
 	{
 		PrepareSceneCamera();
-		var backend = (BorealisGpuRenderBackend)RenderBackend.Default;
+		var backend = (BorealisVulkanRenderBackend)RenderBackend.Default;
 		var here = Sandbox.Engine.GameWindow.DrawsHereAnyway();
 
 		drawnScene = Scene;
@@ -551,9 +551,9 @@ public class SceneRenderingWidget : Frame
 		{
 			DrawGame();
 		}
-		catch ( Exception e ) when ( !(e is Borealis.Gpu.GpuException { IsDeviceLost: true }) )
+		catch ( Exception e ) when ( !(e is Borealis.Vulkan.GpuException { IsDeviceLost: true }) )
 		{
-			if ( BorealisGpuErrors.ShouldLog( e ) ) Log.Warning( e, $"The render thread's frame of the game view threw: {e.Message}" );
+			if ( BorealisVulkanErrors.ShouldLog( e ) ) Log.Warning( e, $"The render thread's frame of the game view threw: {e.Message}" );
 		}
 
 		drawnWindow.PresentFrame();
@@ -573,10 +573,10 @@ public class SceneRenderingWidget : Frame
 		}
 	}
 
-	// Where a widget's frame on Borealis.Gpu goes, in the dev tools' timings
-	static readonly Sandbox.Diagnostics.PerformanceStats.Timings FrameTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Gpu widget" );
+	// Where a widget's frame on Borealis.Vulkan goes, in the dev tools' timings
+	static readonly Sandbox.Diagnostics.PerformanceStats.Timings FrameTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan widget" );
 
-	/// <summary>Samples per pixel the widget's scenes render with on Borealis.Gpu: the setting, as the device allows it.</summary>
+	/// <summary>Samples per pixel the widget's scenes render with on Borealis.Vulkan: the setting, as the device allows it.</summary>
 	static int SampleCount( NativeEngine.RenderMultisampleType multisample ) => Graphics.RenderMultiSampleToNum( Graphics.BestMultisampleType( multisample ) );
 
 	private void UpdateGizmoInputs( ref Gizmo.Inputs input, SceneCamera camera, bool hasMouseFocus )
@@ -649,7 +649,7 @@ public class SceneRenderingWidget : Frame
 	internal static void RenderAll()
 	{
 		var play = GameMode.PlayWidget;
-		var renderThread = BorealisGpuFrameThread.Draws && RenderBackend.Default is BorealisGpuRenderBackend;
+		var renderThread = BorealisVulkanFrameThread.Draws && RenderBackend.Default is BorealisVulkanRenderBackend;
 		var playing = play is not null && Game.IsPlaying;
 
 		// While no game plays in a play widget, the editor's scene view goes to the render thread instead

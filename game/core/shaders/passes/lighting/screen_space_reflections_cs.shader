@@ -1,4 +1,4 @@
-// screen_space_reflections_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// screen_space_reflections_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // The trace reads the previous opaque pass's normals (common/classes/ForwardNormals.hlsl).
 // HEADER: DevShader = true;
 // HEADER: Description = "Cone-traced screen space reflections";

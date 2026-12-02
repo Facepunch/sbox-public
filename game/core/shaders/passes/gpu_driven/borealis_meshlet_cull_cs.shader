@@ -1,4 +1,4 @@
-﻿// borealis_meshlet_cull_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md). Its
+﻿// borealis_meshlet_cull_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md). Its
 // reflection is what the backend's constants struct is checked against.
 // HEADER: DevShader = true;
 // HEADER: Description = "Borealis meshlet culling: a group per fragment a depth prepass listed tests its meshlets against the view and draws those that can reach a sample from compacted indices.";

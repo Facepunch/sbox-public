@@ -74,7 +74,7 @@ internal static class IdleMemory
 	/// </summary>
 	static async Task CollectAsync()
 	{
-		BorealisGpuRenderBackend.Breadcrumb( "background collection while the editor is idle, seconds:", (long)IdleSeconds );
+		BorealisVulkanRenderBackend.Breadcrumb( "background collection while the editor is idle, seconds:", (long)IdleSeconds );
 		GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: false );
 		await Task.Delay( TimeSpan.FromSeconds( ClosedGameMemory.StepSeconds ) );
 		if ( !ranThisStretch || Busy ) return;

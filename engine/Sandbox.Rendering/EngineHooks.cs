@@ -19,22 +19,22 @@ internal static class EngineHooks
 
 		// What the engine reads for a realtime probe's cube is the capture Borealis draws it into, on the same device, and for a
 		// render target a child view drew last (a mirror's DrawReflection), what that view drew
-		BorealisGpuRenderBackend.RenderedInto ??= MirrorContent.RenderedInto;
+		BorealisVulkanRenderBackend.RenderedInto ??= MirrorContent.RenderedInto;
 
 		// And that capture goes when the engine texture is disposed, not only once it's collected: a map's probes' cubes are
 		// disposed as their components go but stayed referenced, so each map loaded left its cubes behind
-		BorealisGpuRenderBackend.Released ??= ( backend, texture ) =>
+		BorealisVulkanRenderBackend.Released ??= ( backend, texture ) =>
 		{
 			if ( MirrorContent.Gpu == backend.Services ) MirrorContent.ReleaseCapture( texture );
 		};
 
 		// The engine's own drawing of a material whose shader is a surface alone draws the material the scene draws it with
-		BorealisGpuRenderBackend.SceneMaterial ??= ( backend, material ) => MirrorContent.Gpu == backend.Services ? MirrorContent.Material( material ) : null;
+		BorealisVulkanRenderBackend.SceneMaterial ??= ( backend, material ) => MirrorContent.Gpu == backend.Services ? MirrorContent.Material( material ) : null;
 
 		// Game code's model draws that go GPU-driven read their attributes as the scene's objects do
-		BorealisGpuRenderBackend.ObjectParametersOf ??= ( backend, attributes ) => MirrorContent.Gpu == backend.Services ? MirrorContent.ObjectParameters( attributes ) : null;
+		BorealisVulkanRenderBackend.ObjectParametersOf ??= ( backend, attributes ) => MirrorContent.Gpu == backend.Services ? MirrorContent.ObjectParameters( attributes ) : null;
 
 		// And a model made in code from the mesh the scene draws it from, in the GPU-driven pages, not a copy read back
-		BorealisGpuRenderBackend.RuntimeMeshOf ??= ( backend, model ) => MirrorContent.Gpu == backend.Services ? (MirrorContent.Mesh( model, out var pending ), pending) : null;
+		BorealisVulkanRenderBackend.RuntimeMeshOf ??= ( backend, model ) => MirrorContent.Gpu == backend.Services ? (MirrorContent.Mesh( model, out var pending ), pending) : null;
 	}
 }

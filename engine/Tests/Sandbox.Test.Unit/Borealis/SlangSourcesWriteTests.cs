@@ -7,7 +7,7 @@ namespace BorealisTests;
 /// <summary>
 /// A game's Slang compile (<c>Shader.CompileAsync</c>) writes its source and the files beside it only where they changed
 /// (<see cref="Sandbox.Engine.Shaders.GameShaders.WriteSlangSources"/>), and says so: a second compile of the same text writes
-/// nothing, so it doesn't tell Borealis.Gpu's devices a shader file was written (they'd look again for every shader they
+/// nothing, so it doesn't tell Borealis.Vulkan's devices a shader file was written (they'd look again for every shader they
 /// didn't find).
 /// </summary>
 [TestClass]

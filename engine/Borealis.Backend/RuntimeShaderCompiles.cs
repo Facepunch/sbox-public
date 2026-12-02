@@ -43,7 +43,7 @@ public static class RuntimeShaderCompiles
 
 	/// <summary>The log line for one compile.</summary>
 	public static string Line( RuntimeCompile compile ) =>
-		$"Borealis.Gpu: run-time shader compile: {compile.What} ({Describe( compile.Cause )}) in {compile.Milliseconds:F0} ms{(compile.Failed ? ", failed" : "")}";
+		$"Borealis.Vulkan: run-time shader compile: {compile.What} ({Describe( compile.Cause )}) in {compile.Milliseconds:F0} ms{(compile.Failed ? ", failed" : "")}";
 
 	/// <summary>Compiles so far with <paramref name="cause"/>, and their wall time.</summary>
 	public static (int Count, double Milliseconds) Of( RuntimeCompileCause cause )

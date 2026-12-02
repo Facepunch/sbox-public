@@ -1,6 +1,6 @@
 // A material written as a surface: colour, normal map, roughness-metalness-occlusion, the job of simple.shader.
 // Compiled by Sandbox.ShaderCompiler into the engine's forward, depth and alpha-tested depth passes; the same material as
-// a .shader is engine/Tests/Borealis.Gpu.Test/Content/shaders/surface_test_rock.shader (the tests'), and as a raw module
+// a .shader is engine/Tests/Borealis.Vulkan.Test/Content/shaders/surface_test_rock.shader (the tests'), and as a raw module
 // rock_raw.shader.
 import sbox.surface.v1;
 

@@ -8,8 +8,8 @@ public class GraphicsAvailabilityTest
 	[TestMethod]
 	public void AvailabilityMatchesInitializedRenderer()
 	{
-		// Borealis.Gpu drawing over Source 2's empty device
-		Assert.AreEqual( RenderBackend.Default is BorealisGpuRenderBackend, Graphics.IsAvailable );
+		// Borealis.Vulkan drawing over Source 2's empty device
+		Assert.AreEqual( RenderBackend.Default is BorealisVulkanRenderBackend, Graphics.IsAvailable );
 	}
 
 	[TestMethod]

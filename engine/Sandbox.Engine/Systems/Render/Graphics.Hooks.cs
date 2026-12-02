@@ -8,7 +8,7 @@ public static partial class Graphics
 {
 	/// <summary>
 	/// The platform overlay, over the window's cameras: the menu's UI, the debug overlay, frame capture and the dev tools
-	/// dock, drawn in a Borealis.Gpu game window's last block.
+	/// dock, drawn in a Borealis.Vulkan game window's last block.
 	/// </summary>
 	internal static void RenderOverlay()
 	{

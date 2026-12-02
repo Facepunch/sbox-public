@@ -1,12 +1,13 @@
 using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
-using GpuDevice = Borealis.Gpu.Device;
+using Borealis.Vulkan;
+using GpuDevice = Borealis.Vulkan.Device;
 
 namespace Sandbox.BorealisLab;
 
 /// <summary>
-/// Lab presets (<see cref="LabPresets"/>) through Borealis on a Borealis.Gpu device of its own, with content Borealis.Source2
+/// Lab presets (<see cref="LabPresets"/>) through Borealis on a Borealis.Vulkan device of its own, with content Borealis.Source2
 /// reads (<see cref="BackendLabContent"/>): one in a window, or captures of one or more into a texture, each read back and
 /// saved, and with <c>-golden-truth</c> checked against Borealis's approved images. The engine is up beside it for posing
 /// and for models made in code.
@@ -39,7 +40,7 @@ internal static class PresetRun
 
 	/// <summary>
 	/// The first preset in a 1920x1080 window (<see cref="LabWindowApp"/>), with the others a click away. Its own boot: the
-	/// engine's panel app, drawing on its Borealis.Gpu device.
+	/// engine's panel app, drawing on its Borealis.Vulkan device.
 	/// </summary>
 	public static int Window( (string Name, LabPreset Preset) first, bool scenes )
 	{
@@ -90,7 +91,7 @@ internal static class PresetRun
 		Borealis.Shadows.SettledCasters.Seconds = float.PositiveInfinity;
 		Borealis.Shadows.SettledCasters.RestlessSeconds = float.PositiveInfinity;
 		if ( validation ) GoldenTruthRun.ValidationLayer();
-		backend.Phase( $"Borealis.Gpu device ({gpu.Adapter.Name})" );
+		backend.Phase( $"Borealis.Vulkan device ({gpu.Adapter.Name})" );
 		var previousHost = RenderHost.Current;
 		RenderHost.Current = new BackendRenderHost( device );
 		using var content = new BackendLabContent( device );
@@ -151,12 +152,12 @@ internal static class PresetRun
 	}
 
 	/// <summary>
-	/// A Borealis.Gpu device's messages: warnings and errors to the log, and validation's to the golden truth check.
+	/// A Borealis.Vulkan device's messages: warnings and errors to the log, and validation's to the golden truth check.
 	/// </summary>
 	static void Message( DeviceMessage m )
 	{
 		if ( m.Severity < MessageSeverity.Warning ) return;
-		var text = $"Borealis.Gpu: {m.Severity} {m.Id}: {m.Text}";
+		var text = $"Borealis.Vulkan: {m.Severity} {m.Id}: {m.Text}";
 		Log.Warning( text );
 		if ( m.Severity == MessageSeverity.Error || m.Text.Contains( "Validation", StringComparison.OrdinalIgnoreCase ) ) GoldenTruthRun.Validation( text );
 	}

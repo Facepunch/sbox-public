@@ -1,4 +1,4 @@
-using Borealis.Gpu;
+using Borealis.Vulkan;
 using System.Buffers.Binary;
 using System.IO;
 using System.Text;
@@ -208,7 +208,7 @@ public sealed class SpirvReflection
 					type = BindingType.Sampler;
 					break;
 				default:
-					throw new InvalidDataException( $"SPIR-V binding {descriptorSet}.{binding} of a type Borealis.Gpu can't bind (op {elementOp})" );
+					throw new InvalidDataException( $"SPIR-V binding {descriptorSet}.{binding} of a type Borealis.Vulkan can't bind (op {elementOp})" );
 			}
 
 			if ( storage != StorageUniformConstant && storage != StorageUniform && storage != StorageBuffer ) continue;

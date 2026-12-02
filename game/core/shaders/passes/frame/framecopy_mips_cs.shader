@@ -1,4 +1,4 @@
-// framecopy_mips_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// framecopy_mips_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: DevShader = true;
 // HEADER: Description = "The frame buffer copy's mips: downsample_cs's gaussian blur, a 16x16 tile a group";
 // Match downsample_cs method 1 with a nine-tap Gaussian in sRGB over bilinear samples of the preceding mip.

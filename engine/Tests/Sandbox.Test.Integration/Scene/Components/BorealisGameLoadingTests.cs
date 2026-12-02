@@ -3,7 +3,7 @@
 namespace SceneTests.Components;
 
 /// <summary>
-/// When Borealis counts the game's scene as loading (<see cref="BorealisGpuRenderBackend.GameLoading"/>): loading budgets,
+/// When Borealis counts the game's scene as loading (<see cref="BorealisVulkanRenderBackend.GameLoading"/>): loading budgets,
 /// loading the scene ahead and native's envmap order apply only then.
 /// </summary>
 [TestClass]
@@ -30,10 +30,10 @@ public class BorealisGameLoadingTests
 			Assert.IsTrue( IGameInstance.Current.IsLoading, "nothing finished the game's load" );
 			Assert.IsFalse( scene.IsLoading );
 
-			Assert.IsFalse( BorealisGpuRenderBackend.GameLoading( scene ), "a scene on screen isn't loading" );
+			Assert.IsFalse( BorealisVulkanRenderBackend.GameLoading( scene ), "a scene on screen isn't loading" );
 
 			LoadingScreen.IsVisible = true;
-			Assert.IsTrue( BorealisGpuRenderBackend.GameLoading( scene ), "behind the loading screen it is" );
+			Assert.IsTrue( BorealisVulkanRenderBackend.GameLoading( scene ), "behind the loading screen it is" );
 		}
 		finally
 		{

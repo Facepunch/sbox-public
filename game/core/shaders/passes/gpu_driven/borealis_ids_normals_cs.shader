@@ -1,4 +1,4 @@
-// borealis_ids_normals_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md). It
+// borealis_ids_normals_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md). It
 // draws only with -ids-normals or for a frame that reads object motion (docs/reference/borealis-gpu-driven.md, "Normals from the
 // ids", "Object motion from the ids").
 // HEADER: DevShader = true;

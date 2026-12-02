@@ -50,7 +50,7 @@ internal class BuildShaders( bool seed = false )
 	/// <summary>
 	/// Borealis's Slang shaders compiled offline (<c>name.shader_c</c> beside each Slang <c>.shader</c>): every surface and pass module,
 	/// so a fresh build or install runs no Slang in game (docs/reference/borealis-slang-materials.md). Only those whose inputs
-	/// changed compile. A failure only warns: Borealis.Gpu compiles what's missing in game.
+	/// changed compile. A failure only warns: Borealis.Vulkan compiles what's missing in game.
 	/// </summary>
 	void CompileSlang( string shaderCompilerPath, string gameDir )
 	{
@@ -62,6 +62,6 @@ internal class BuildShaders( bool seed = false )
 			if ( e.Data.StartsWith( "Slang offline:", StringComparison.Ordinal ) ) GitHubActions.Note( e.Data );
 		} );
 
-		if ( !success ) Log.Warning( "Some Slang shaders didn't compile offline; Borealis.Gpu compiles those in game." );
+		if ( !success ) Log.Warning( "Some Slang shaders didn't compile offline; Borealis.Vulkan compiles those in game." );
 	}
 }

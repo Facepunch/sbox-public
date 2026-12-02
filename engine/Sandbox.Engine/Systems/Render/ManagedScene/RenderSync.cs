@@ -18,8 +18,8 @@ internal static class RenderSync
 	/// <summary>
 	/// Whether scene objects' changes, deletes included, wait for their world's next frame preparation (the sync point) instead
 	/// of being written into their render objects as they're made: each changed object is written there once, with every change
-	/// since the last frame, and render objects are written nowhere else. On in the game window on Borealis.Gpu unless it runs
-	/// serially (<see cref="BorealisGpuFrameThread.Enabled"/>).
+	/// since the last frame, and render objects are written nowhere else. On in the game window on Borealis.Vulkan unless it runs
+	/// serially (<see cref="BorealisVulkanFrameThread.Enabled"/>).
 	/// </summary>
 	internal static bool DeferWrites { get; set; }
 
@@ -132,7 +132,7 @@ internal static class RenderSync
 	internal static void DeferForRenderThread( bool on )
 	{
 		if ( deferringForRenderThread == on ) return;
-		BorealisGpuRenderBackend.JoinRenderThread();
+		BorealisVulkanRenderBackend.JoinRenderThread();
 		if ( on )
 		{
 			deferredBefore = DeferWrites;
@@ -267,7 +267,7 @@ internal static class RenderSync
 			var assembly = type.Assembly.GetName().Name ?? "";
 			var name = $"{type.FullName}.{method.Name}";
 			if ( !assembly.StartsWith( "Sandbox.Engine" ) && !assembly.StartsWith( "Sandbox.Rendering" ) && !assembly.StartsWith( "Borealis" ) && !assembly.StartsWith( "System." ) ) return name;
-			if ( engine is null && !type.FullName.StartsWith( "Sandbox.Rendering.RenderSync" ) && !type.Name.StartsWith( "BorealisGpu" ) && !type.Name.StartsWith( "SceneBridge" ) ) engine = name;
+			if ( engine is null && !type.FullName.StartsWith( "Sandbox.Rendering.RenderSync" ) && !type.Name.StartsWith( "BorealisVulkan" ) && !type.Name.StartsWith( "SceneBridge" ) ) engine = name;
 		}
 
 		return engine ?? "unknown";

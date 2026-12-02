@@ -20,7 +20,7 @@ public partial class Model
 	static readonly Lazy<ContentFiles> mountedContent = new( () =>
 	{
 		var files = ContentFiles.FindGame();
-		files.Resolve = BorealisGpuRenderBackend.MountedFile;
+		files.Resolve = BorealisVulkanRenderBackend.MountedFile;
 		return files;
 	} );
 
@@ -117,12 +117,12 @@ public partial class Model
 	}
 
 	/// <summary>
-	/// A file model's compiled file, as <see cref="SceneMap"/> reads a map's models: Borealis.Gpu's cached one, else from the
+	/// A file model's compiled file, as <see cref="SceneMap"/> reads a map's models: Borealis.Vulkan's cached one, else from the
 	/// game's and the mounted files. Pure managed, so safe on worker threads.
 	/// </summary>
 	static ModelFile ReadTraceFile( string path )
 	{
-		if ( RenderBackend.Default is BorealisGpuRenderBackend gpu ) return gpu.Services.ReadModel( path ).GetAwaiter().GetResult();
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend gpu ) return gpu.Services.ReadModel( path ).GetAwaiter().GetResult();
 		var content = mountedContent.Value;
 		return content.TryRead( path ) is { } data ? ModelFile.Read( data, content.TryRead ) : null;
 	}

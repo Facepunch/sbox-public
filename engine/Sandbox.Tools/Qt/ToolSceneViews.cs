@@ -7,11 +7,11 @@ namespace Editor;
 
 /// <summary>
 /// The native tools' scene views (toolscene: ModelDoc, the material editor's preview, the animgraph editor's preview, asset
-/// previews and native thumbnails) drawn on Borealis.Gpu. A native view hands its frame over
+/// previews and native thumbnails) drawn on Borealis.Vulkan. A native view hands its frame over
 /// (<c>CToolScene::RenderManaged</c>, <see cref="Request"/>): its worlds, camera and size, and the native window to present
 /// in or the pixels to read back into. Native made those worlds and their objects, and every one has a managed twin, so
 /// the views draw them as any other world. Native changes them behind managed code's back, so their objects report
-/// their changes before each frame (<see cref="Poll"/>). docs/reference/borealis-gpu-path.md, the editor.
+/// their changes before each frame (<see cref="Poll"/>). docs/reference/borealis-vulkan-path.md, the editor.
 /// </summary>
 internal static partial class ToolSceneViews
 {
@@ -203,7 +203,7 @@ internal static partial class ToolSceneViews
 	/// </summary>
 	sealed class View
 	{
-		public BorealisGpuWindow Window;
+		public BorealisVulkanWindow Window;
 		public SceneCamera Camera;
 		public ToolLights Lights = new();
 		public ToolOverlays Overlays;
@@ -255,7 +255,7 @@ internal static partial class ToolSceneViews
 		if ( requestPointer == IntPtr.Zero ) return;
 		ref var request = ref *(Request*)requestPointer;
 		if ( request.RequestVersion != Request.Version ) return;
-		if ( RenderBackend.Default is not BorealisGpuRenderBackend gpu ) return;
+		if ( RenderBackend.Default is not BorealisVulkanRenderBackend gpu ) return;
 		if ( request.Width < 1 || request.Height < 1 ) return;
 		if ( request.WorldCount < 1 && (request.DrawFlags & Flags.Raytraced) == 0 ) return;
 
@@ -266,7 +266,7 @@ internal static partial class ToolSceneViews
 		}
 		catch ( Exception e )
 		{
-			Log.Warning( e, $"Tool scene view on Borealis.Gpu: {e.Message}" );
+			Log.Warning( e, $"Tool scene view on Borealis.Vulkan: {e.Message}" );
 		}
 	}
 
@@ -276,7 +276,7 @@ internal static partial class ToolSceneViews
 	/// <summary>Live views asked for while another was being drawn, and left undrawn (<see cref="RenderLive"/>), for checks.</summary>
 	internal static int NestedSkipped { get; private set; }
 
-	static void RenderLive( BorealisGpuRenderBackend gpu, ref Request request, IReadOnlyList<SceneWorld> managedWorlds, HudSource hud )
+	static void RenderLive( BorealisVulkanRenderBackend gpu, ref Request request, IReadOnlyList<SceneWorld> managedWorlds, HudSource hud )
 	{
 		// A view asked for inside another frame's block waits for its own frame: drawing it would nest blocks
 		if ( Graphics.IsActive )
@@ -307,11 +307,11 @@ internal static partial class ToolSceneViews
 		}
 	}
 
-	static void DrawLive( BorealisGpuRenderBackend gpu, ref Request request, IReadOnlyList<SceneWorld> managedWorlds, HudSource hud )
+	static void DrawLive( BorealisVulkanRenderBackend gpu, ref Request request, IReadOnlyList<SceneWorld> managedWorlds, HudSource hud )
 	{
 		if ( !views.TryGetValue( request.Window, out var view ) )
 		{
-			var window = BorealisGpuWindow.FromNativeWindow( gpu, request.Window, new Vector2( request.Width, request.Height ), vsync: false );
+			var window = BorealisVulkanWindow.FromNativeWindow( gpu, request.Window, new Vector2( request.Width, request.Height ), vsync: false );
 			if ( window is null ) return;
 
 			window.Samples = Graphics.RenderMultiSampleToNum( Graphics.BestMultisampleType( RenderSettings.Instance.AntiAliasQuality.ToEngine() ) );

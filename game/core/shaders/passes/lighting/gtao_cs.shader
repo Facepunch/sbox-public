@@ -1,4 +1,4 @@
-// gtao_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// gtao_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 
 #include "sbox/pass.slangh"
 
@@ -16,7 +16,7 @@ Mode( Forward );
     // AoToFullRes selects the source pixels for the normal cache and mip-zero depth.
     // DenoiseSpatial reads both at AO coordinates.
 
-    // With normals from the visibility ids (Borealis.Gpu, -ids-normals): the normal of each pixel's triangle, found from the
+    // With normals from the visibility ids (Borealis.Vulkan, -ids-normals): the normal of each pixel's triangle, found from the
     // prepass's ids, with w 1 where the pixel has one (docs/reference/borealis-gpu-driven.md, "Normals from the ids")
     Texture2D<float4>   g_tIdsNormals   < Attribute("BorealisIdsNormals"); SrgbRead( false ); >;
     int                 g_nIdsNormals   < Attribute("BorealisIdsNormalsOn"); Default(0); >;

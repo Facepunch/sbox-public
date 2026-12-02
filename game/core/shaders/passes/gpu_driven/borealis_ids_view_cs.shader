@@ -1,4 +1,4 @@
-// borealis_ids_view_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md). It
+// borealis_ids_view_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md). It
 // draws the visibility ids views (docs/reference/borealis.md, "Visibility ids views").
 // HEADER: DevShader = true;
 // HEADER: Description = "Borealis visibility ids view: each pixel's visibility id as a colour by its triangle, instance or draw.";

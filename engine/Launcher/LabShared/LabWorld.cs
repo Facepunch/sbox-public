@@ -4,7 +4,7 @@ namespace Sandbox.Lab;
 
 /// <summary>
 /// Where a <see cref="LabWorld"/> gets its meshes, materials and textures, so the world building needs nothing but
-/// Borealis. BorealisLab's <c>BackendLabContent</c> reads them on a Borealis.Gpu device.
+/// Borealis. BorealisLab's <c>BackendLabContent</c> reads them on a Borealis.Vulkan device.
 /// </summary>
 internal interface ILabContent
 {

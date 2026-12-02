@@ -317,7 +317,7 @@ internal sealed partial class WorldRender
 	// The world's objects, looked through after a reload
 	readonly List<SceneObject> reloadCheck = new();
 
-	// Models loading asynchronously on Borealis.Gpu (MirrorContent.Mesh), and those whose files are now read
+	// Models loading asynchronously on Borealis.Vulkan (MirrorContent.Mesh), and those whose files are now read
 	readonly HashSet<Model> loading = new();
 	readonly HashSet<Model> loaded = new();
 
@@ -379,7 +379,7 @@ internal sealed partial class WorldRender
 	readonly List<string> readyTextures = new();
 
 	/// <summary>
-	/// A texture an object draws with; on Borealis.Gpu loading asynchronously, null while it loads, and the object is applied
+	/// A texture an object draws with; on Borealis.Vulkan loading asynchronously, null while it loads, and the object is applied
 	/// with <paramref name="change"/> again once it's read. Held by the world (<see cref="WorldRender.WorldTexture"/>), not
 	/// kept for good: an envmap of the sky's cube kept the sky after its map was unloaded.
 	/// </summary>

@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using System.Threading;
 
 namespace Borealis.Backend;

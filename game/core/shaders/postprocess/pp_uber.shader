@@ -1,4 +1,4 @@
-// pp_uber: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// pp_uber: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // PostProcessLayers packs consecutive effects into one draw (docs/reference/borealis-uber-post.md). UberEffects is
 // uniform across that draw.
 // HEADER: Description = "Uber post";
@@ -51,7 +51,7 @@ struct PixelInput
 #define UBER_OUTPUT         512
 #define UBER_ENCODE         1024
 
-// Borealis.Gpu keys standalone pipelines by dynamic combos, so the effect mask is a draw constant.
+// Borealis.Vulkan keys standalone pipelines by dynamic combos, so the effect mask is a draw constant.
 int UberEffects < Attribute( "UberEffects" ); Default( 0 ); >;
 
 // Colour grading's method (0 none, 1 temperature, 2 LUT) and per-channel colour space (0 none, 1 RGB, 2 HSV): method + 4 * space

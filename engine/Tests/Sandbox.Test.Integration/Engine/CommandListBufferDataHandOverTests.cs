@@ -16,7 +16,7 @@ public class CommandListBufferDataHandOverTests
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 
 		var previous = RenderBackend.Default;
 		var overlapping = RenderSync.Overlapping;
@@ -62,7 +62,7 @@ public class CommandListBufferDataHandOverTests
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 		var previous = RenderBackend.Default;
 		RenderBackend.SetDefault( borealis );
 		try

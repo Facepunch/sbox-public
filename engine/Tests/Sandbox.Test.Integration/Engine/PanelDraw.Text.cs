@@ -134,7 +134,7 @@ public partial class PanelDrawTextTest : PainterTestBase
 	}
 
 	/// <summary>
-	/// A frame for texture usage: Source 2's device counts its resource system's frames, Borealis.Gpu the engine's.
+	/// A frame for texture usage: Source 2's device counts its resource system's frames, Borealis.Vulkan the engine's.
 	/// </summary>
 	static void NextFrame()
 	{

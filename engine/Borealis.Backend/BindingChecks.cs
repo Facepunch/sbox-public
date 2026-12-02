@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -26,7 +27,7 @@ public sealed class BindingChecks
 	public Action<string> Report { get; set; } = DefaultReport;
 
 	/// <summary>Default diagnostic sink for newly created binding checks.</summary>
-	public static Action<string> DefaultReport { get; set; } = message => Console.Error.WriteLine( $"Borealis.Gpu: {message}" );
+	public static Action<string> DefaultReport { get; set; } = message => Console.Error.WriteLine( $"Borealis.Vulkan: {message}" );
 
 	internal BindingChecks( Device gpu ) => this.gpu = gpu;
 

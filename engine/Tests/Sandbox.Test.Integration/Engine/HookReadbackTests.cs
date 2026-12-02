@@ -45,7 +45,7 @@ public class HookReadbackTests
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 		var previous = RenderBackend.Default;
 		RenderBackend.SetDefault( borealis );
 		using var buffer = new GpuBuffer<uint>( 4 );
@@ -110,8 +110,8 @@ public class HookReadbackTests
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
-		using var first = BorealisGpuRenderBackend.Create( validation: true );
-		using var second = BorealisGpuRenderBackend.Create( validation: true );
+		using var first = BorealisVulkanRenderBackend.Create( validation: true );
+		using var second = BorealisVulkanRenderBackend.Create( validation: true );
 		var previous = RenderBackend.Default;
 		RenderBackend.SetDefault( first );
 		try
@@ -132,7 +132,7 @@ public class HookReadbackTests
 		}
 	}
 
-	static void WaitFor( BorealisGpuRenderBackend borealis, ManualResetEventSlim done )
+	static void WaitFor( BorealisVulkanRenderBackend borealis, ManualResetEventSlim done )
 	{
 		for ( int i = 0; i < 200 && !done.IsSet; i++ )
 		{

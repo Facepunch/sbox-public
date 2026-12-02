@@ -675,7 +675,7 @@ public sealed unsafe partial class CommandList
 			}
 			catch ( System.Exception e )
 			{
-				if ( BorealisGpuErrors.ShouldLog( e ) ) Log.Warning( e, $"Error when executing CommandList {_debugName}" );
+				if ( BorealisVulkanErrors.ShouldLog( e ) ) Log.Warning( e, $"Error when executing CommandList {_debugName}" );
 			}
 			finally
 			{
@@ -1217,8 +1217,8 @@ public sealed unsafe partial class CommandList
 				return;
 			}
 
-			// Borealis.Gpu's table is its backend's, written in the block's list; a headless process has none
-			if ( Graphics.Backend is BorealisGpuRenderBackend gpu )
+			// Borealis.Vulkan's table is its backend's, written in the block's list; a headless process has none
+			if ( Graphics.Backend is BorealisVulkanRenderBackend gpu )
 			{
 				gpu.ResourceBarrierTransition( target.ColorTarget, ResourceState.PixelShaderResource, -1 );
 				gpu.SetPipelineTexture( entry.Count, target.ColorTarget );

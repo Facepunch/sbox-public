@@ -43,7 +43,7 @@ public partial class SceneLight
 		{
 			Rendering.LightPacking.Pack( this, out var packed, out var flags, out var bakeIndex );
 
-			// The binner sets the cookie's index on Borealis.Gpu from the texture
+			// The binner sets the cookie's index on Borealis.Vulkan from the texture
 			if ( render.OnDevice && (packed.Flags & LightBinnerFeature.LightCookieEnabled) != 0 )
 			{
 				packed.Flags &= ~LightBinnerFeature.LightCookieEnabled;

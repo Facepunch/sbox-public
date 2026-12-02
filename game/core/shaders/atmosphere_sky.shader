@@ -1,4 +1,4 @@
-// atmosphere_sky: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// atmosphere_sky: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: DevShader = true;
 // HEADER: Description = "Dynamic Sky Shader";
 // HEADER: Version = 1;

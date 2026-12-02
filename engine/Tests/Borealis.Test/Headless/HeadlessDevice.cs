@@ -77,7 +77,7 @@ internal sealed class HeadlessDevice : GpuDevice
 
 	public override GpuTexture Black { get; } = Placeholder( "black" );
 
-	/// <summary>The missing texture's view index, 0 by default; Borealis.Gpu's is a real slot.</summary>
+	/// <summary>The missing texture's view index, 0 by default; Borealis.Vulkan's is a real slot.</summary>
 	public int MissingIndex { get; set; }
 
 	public override int MissingTextureViewIndex( bool srgb ) => MissingIndex;

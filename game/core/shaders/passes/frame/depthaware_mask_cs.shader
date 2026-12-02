@@ -1,4 +1,4 @@
-// depthaware_mask_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// depthaware_mask_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: DevShader = true;
 // HEADER: Description = "Compute Shader for depth-aware masking with temporal reprojection";
 

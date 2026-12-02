@@ -14,9 +14,9 @@ internal static class ScreenCaptureUtility
 	/// </summary>
 	internal static void CaptureFrame()
 	{
-		// A Borealis.Gpu window's frame: recorded from the bound target before the border is drawn; screenshots come from
-		// the finished frame (BorealisGpuWindow.EndFrame)
-		if ( Graphics.Backend is BorealisGpuRenderBackend gpu && ScreenRecorder.IsRecording() && BorealisGpuWindow.Drawing?.Target is { } frame )
+		// A Borealis.Vulkan window's frame: recorded from the bound target before the border is drawn; screenshots come from
+		// the finished frame (BorealisVulkanWindow.EndFrame)
+		if ( Graphics.Backend is BorealisVulkanRenderBackend gpu && ScreenRecorder.IsRecording() && BorealisVulkanWindow.Drawing?.Target is { } frame )
 			ScreenRecorder.RecordVideoFrame( gpu, frame );
 	}
 

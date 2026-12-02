@@ -1,8 +1,8 @@
 namespace Sandbox.Rendering.Bridge;
 
 /// <summary>
-/// A camera's stages inside Borealis's frame on a Borealis.Gpu device: the scene hooks through <c>AfterViewmodel</c>
-/// and screen-space reflections, drawn into the frame's own list at their point of it (<see cref="BorealisGpuFrame.RunStage"/>).
+/// A camera's stages inside Borealis's frame on a Borealis.Vulkan device: the scene hooks through <c>AfterViewmodel</c>
+/// and screen-space reflections, drawn into the frame's own list at their point of it (<see cref="BorealisVulkanFrame.RunStage"/>).
 /// The remaining hooks run over the finished frame and output in <see cref="SceneBridge"/>.
 /// </summary>
 internal sealed class GpuCameraStages : IRenderStages, IDisposable
@@ -14,10 +14,10 @@ internal sealed class GpuCameraStages : IRenderStages, IDisposable
 	public RenderSystem System { get; set; }
 
 	/// <summary>The frame's handover to the engine's drawing.</summary>
-	public BorealisGpuFrame Frame { get; set; }
+	public BorealisVulkanFrame Frame { get; set; }
 
 	/// <summary>What the stages' drawing asks about the frame.</summary>
-	public BorealisGpuView View { get; set; }
+	public BorealisVulkanView View { get; set; }
 
 	/// <summary>Run a stage of the camera's, logging what throws.</summary>
 	public Action<SceneCamera, Stage> Run { get; set; }
@@ -127,7 +127,7 @@ internal sealed class GpuCameraStages : IRenderStages, IDisposable
 		}
 		catch ( Exception e )
 		{
-			if ( !earlyFailed ) Log.Warning( e, $"Borealis.Gpu: {Camera?.Name}'s early {earlyStage} effects: {e.Message}" );
+			if ( !earlyFailed ) Log.Warning( e, $"Borealis.Vulkan: {Camera?.Name}'s early {earlyStage} effects: {e.Message}" );
 			earlyFailed = true;
 		}
 	}
@@ -158,8 +158,8 @@ internal sealed class GpuCameraStages : IRenderStages, IDisposable
 		// The trace stage doesn't bind colour. Read the actual opaque target's format before using history, not
 		// the default format of the depth-only block or the format of the final output.
 		var (color, _) = Borealis.Backend.BackendDevice.Unwrap( frame.Output.Target.Color );
-		var backend = (BorealisGpuRenderBackend)Graphics.Backend;
-		var format = BorealisGpuRenderBackend.ImageFormatOf( backend.Device.InfoOf( color ).Format );
+		var backend = (BorealisVulkanRenderBackend)Graphics.Backend;
+		var format = BorealisVulkanRenderBackend.ImageFormatOf( backend.Device.InfoOf( color ).Format );
 		reflections.Trace( frame.View.Position, frame.View.Rotation, frame.World, format );
 	}
 

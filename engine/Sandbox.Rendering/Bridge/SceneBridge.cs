@@ -4,7 +4,7 @@ using Sandbox.Rendering;
 namespace Sandbox.Rendering.Bridge;
 
 /// <summary>
-/// Borealis behind the engine's scene renderer seam (<see cref="ISceneRenderer"/>) in a process drawing on Borealis.Gpu:
+/// Borealis behind the engine's scene renderer seam (<see cref="ISceneRenderer"/>) in a process drawing on Borealis.Vulkan:
 /// one world renderer per scene world and a render system per camera view. Registered at startup
 /// (<see cref="EngineHooks"/>). A camera's frame on the device is in <c>SceneBridge.Gpu.cs</c>.
 /// </summary>
@@ -113,11 +113,11 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		/// (<see cref="RenderInto"/>).
 		/// </summary>
 		public ViewTarget GpuTarget;
-		public BorealisGpuFrame GpuFrame;
+		public BorealisVulkanFrame GpuFrame;
 		public GpuCameraStages GpuStages;
 
-		/// <summary>The camera's upscaler on Borealis.Gpu, made the first time its frame can upscale.</summary>
-		public BorealisGpuUpscaler GpuUpscaler;
+		/// <summary>The camera's upscaler on Borealis.Vulkan, made the first time its frame can upscale.</summary>
+		public BorealisVulkanUpscaler GpuUpscaler;
 		public Borealis.Backend.AutoExposure Exposure;
 
 		/// <summary>
@@ -348,9 +348,9 @@ internal sealed partial class SceneBridge : ISceneRenderer
 			render.Dispose();
 		renders.Clear();
 
-		// What every view's custom objects and stages draw with on Borealis.Gpu
-		BorealisGpuCustomDraw.Shutdown();
-		BorealisGpuFrame.ReleaseViewTextures();
+		// What every view's custom objects and stages draw with on Borealis.Vulkan
+		BorealisVulkanCustomDraw.Shutdown();
+		BorealisVulkanFrame.ReleaseViewTextures();
 
 		// The shadow caches every view shares, which keep the last views, lights and worlds that drew them
 		Borealis.Shadows.ShadowMapper.ResetCache();
@@ -366,8 +366,8 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		// a frame's drawing uses is made here. The native material is immutable; each draw has its own attributes.
 		copyMaterial ??= Material.FromShader( "shaders/passes/frame/copytexture.shader" );
 		uberMaterial ??= Material.FromShader( "shaders/postprocess/pp_uber.shader" );
-		BorealisGpuFrame.WarmUp();
-		BorealisGpuUpscaler.WarmUp();
+		BorealisVulkanFrame.WarmUp();
+		BorealisVulkanUpscaler.WarmUp();
 		RenderSystem.WarmUp();
 	}
 
@@ -483,7 +483,7 @@ internal sealed partial class SceneBridge : ISceneRenderer
 			else return;
 		}
 
-		if ( !WarmTarget( out var size, out var samples ) || BorealisGpuRenderBackend.ShownCamera( scene ) is not { } camera ) return;
+		if ( !WarmTarget( out var size, out var samples ) || BorealisVulkanRenderBackend.ShownCamera( scene ) is not { } camera ) return;
 
 		warmFrame = Application.FrameCount + WarmEveryFrames;
 		render.UnseenRenders++;
@@ -500,7 +500,7 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		finally
 		{
 			warming = false;
-			BorealisGpuRenderBackend.MarkUnseenRendered( scene );
+			BorealisVulkanRenderBackend.MarkUnseenRendered( scene );
 		}
 	}
 
@@ -543,10 +543,10 @@ internal sealed partial class SceneBridge : ISceneRenderer
 	bool warming;
 
 	/// <summary>
-	/// Whether the game is loading (<see cref="BorealisGpuRenderBackend.GameLoading"/>). Its scene's camera draws over the
+	/// Whether the game is loading (<see cref="BorealisVulkanRenderBackend.GameLoading"/>). Its scene's camera draws over the
 	/// loading screen then (<c>Game.Render</c>), which doesn't count as showing the scene.
 	/// </summary>
-	static bool GameLoading( Scene scene ) => BorealisGpuRenderBackend.GameLoading( scene );
+	static bool GameLoading( Scene scene ) => BorealisVulkanRenderBackend.GameLoading( scene );
 
 	WorldRender RenderFor( SceneWorld world )
 	{
@@ -663,7 +663,7 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		// component and the scene's render attributes set (Rust Legacy lights its models by its time of day there)
 		state.View.CameraAttributes = MirrorContent.CameraParameters( camera.Attributes, ref state.GpuCameraParameters, ref state.GpuCameraVersion );
 
-		// The same attributes as the engine holds them, which custom objects drawn in the view read (BorealisGpuCustomDraw)
+		// The same attributes as the engine holds them, which custom objects drawn in the view read (BorealisVulkanCustomDraw)
 		state.View.HostView = camera.Attributes;
 		state.View.HostViewHash = setup.ViewHash;
 		// A capture is its destination's (two captures with one hash into different targets are different views); a cube
@@ -1010,15 +1010,15 @@ internal sealed partial class SceneBridge : ISceneRenderer
 			return;
 		}
 
-		// A game window on Borealis.Gpu: the camera draws into the window's frame. Nothing draws into a Source 2 swap chain
-		if ( swapChain.self == default && BorealisGpuWindow.Drawing is { } window )
+		// A game window on Borealis.Vulkan: the camera draws into the window's frame. Nothing draws into a Source 2 swap chain
+		if ( swapChain.self == default && BorealisVulkanWindow.Drawing is { } window )
 			RenderInto( window, camera, size, setup );
 	}
 
 	/// <summary>
-	/// The process's Borealis.Gpu device, or null in a process drawing on Source 2's, where nothing renders through Borealis.
+	/// The process's Borealis.Vulkan device, or null in a process drawing on Source 2's, where nothing renders through Borealis.
 	/// </summary>
-	static BorealisGpuRenderBackend Gpu => RenderBackend.Default as BorealisGpuRenderBackend;
+	static BorealisVulkanRenderBackend Gpu => RenderBackend.Default as BorealisVulkanRenderBackend;
 
 	/// <summary>
 	/// A texture render can draw on the device between blocks, as a child of the scene recording, or in a standalone

@@ -1,16 +1,16 @@
 namespace Sandbox.Rendering;
 
 /// <summary>
-/// Borealis's switches and its frame counters. A process drawing on Borealis.Gpu renders every scene
+/// Borealis's switches and its frame counters. A process drawing on Borealis.Vulkan renders every scene
 /// through Borealis (<see cref="SceneRenderer"/>); any other renders none.
 /// See docs/reference/borealis.md, <i>The GameObject bridge</i>, and docs/reference/borealis-render-paths.md.
 /// </summary>
 internal static partial class ManagedSceneRendering
 {
 	/// <summary>
-	/// Whether Borealis renders this process's scenes: it draws on a Borealis.Gpu device.
+	/// Whether Borealis renders this process's scenes: it draws on a Borealis.Vulkan device.
 	/// </summary>
-	public static bool Enabled => RenderBackend.Default is BorealisGpuRenderBackend;
+	public static bool Enabled => RenderBackend.Default is BorealisVulkanRenderBackend;
 
 	[ConVar( "r_managed_occlusion", Help = "Skip opaque meshes hidden by the depth prepass in the managed scene renderer" )]
 	public static bool Occlusion { get; set; }
@@ -33,10 +33,10 @@ internal static partial class ManagedSceneRendering
 	[ConVar( "r_shadow_meshlets", Help = "Cull meshlets in GPU-driven shadow views too, so their depth buckets draw only the meshlets inside the view: a win where casters are big meshes reaching out of the cascade (a forest), a loss where the meshlet pass costs more than the triangles it saves" )]
 	public static bool ShadowMeshlets
 	{
-		get => (RenderBackend.Default as BorealisGpuRenderBackend)?.Services.ShadowMeshlets ?? false;
+		get => (RenderBackend.Default as BorealisVulkanRenderBackend)?.Services.ShadowMeshlets ?? false;
 		set
 		{
-			if ( RenderBackend.Default is BorealisGpuRenderBackend backend ) backend.Services.ShadowMeshlets = value;
+			if ( RenderBackend.Default is BorealisVulkanRenderBackend backend ) backend.Services.ShadowMeshlets = value;
 		}
 	}
 

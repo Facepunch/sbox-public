@@ -4,7 +4,7 @@ using System.Threading;
 namespace EngineTests;
 
 /// <summary>
-/// The game window's render thread on Borealis.Gpu under failure (docs/reference/borealis-render-thread.md): a hidden SDL window
+/// The game window's render thread on Borealis.Vulkan under failure (docs/reference/borealis-render-thread.md): a hidden SDL window
 /// with a swap chain, frames handed to the render thread, and the main thread's join of them when the frame's drawing is
 /// slow, throws, or the window presents its last frame again meanwhile.
 /// </summary>
@@ -15,14 +15,14 @@ public class RenderThreadFailureTests
 	/// <summary>A backend that follows frames and presents, with a hidden window on it at 320x240.</summary>
 	sealed class Harness : IDisposable
 	{
-		public BorealisGpuRenderBackend Backend;
-		public BorealisGpuWindow Window;
+		public BorealisVulkanRenderBackend Backend;
+		public BorealisVulkanWindow Window;
 		global::Borealis.Sdl.SdlWindow sdl;
 
 		public static Harness Create()
 		{
 			TestGraphics.Require();
-			if ( !BorealisGpuFrameThread.Draws ) Assert.Inconclusive( "The render thread is off in this process" );
+			if ( !BorealisVulkanFrameThread.Draws ) Assert.Inconclusive( "The render thread is off in this process" );
 			if ( !global::Borealis.Sdl.Sdl.TryInit( out var error ) ) Assert.Inconclusive( error );
 			ThreadSafe.MarkMainThread();
 
@@ -30,8 +30,8 @@ public class RenderThreadFailureTests
 			try
 			{
 				harness.sdl = new global::Borealis.Sdl.SdlWindow( new global::Borealis.Sdl.SdlWindowOptions { Title = "Borealis render thread test", Width = 320, Height = 240, Hidden = true } );
-				harness.Backend = BorealisGpuRenderBackend.Create( validation: true, presentation: true, frames: true );
-				harness.Window = new BorealisGpuWindow( harness.Backend, harness.sdl.Handle, vsync: false );
+				harness.Backend = BorealisVulkanRenderBackend.Create( validation: true, presentation: true, frames: true );
+				harness.Window = new BorealisVulkanWindow( harness.Backend, harness.sdl.Handle, vsync: false );
 				Assert.IsTrue( harness.Window.Update( new Vector2( 320, 240 ) ), "the window has a size" );
 				return harness;
 			}
@@ -135,8 +135,8 @@ public class RenderThreadFailureTests
 		Assert.IsTrue( harness.Window.Present( Color.Black, true, static () => { } ), "a frame was presented" );
 		var output = backend.TextureOf( harness.Window.Target );
 
-		global::Borealis.Gpu.CommandList recording = null;
-		BorealisGpuWindow.RecordingPresentAgainForTests = list =>
+		global::Borealis.Vulkan.CommandList recording = null;
+		BorealisVulkanWindow.RecordingPresentAgainForTests = list =>
 		{
 			recording = list;
 			throw new InvalidOperationException( "the copy failed" );
@@ -148,7 +148,7 @@ public class RenderThreadFailureTests
 		}
 		finally
 		{
-			BorealisGpuWindow.RecordingPresentAgainForTests = null;
+			BorealisVulkanWindow.RecordingPresentAgainForTests = null;
 		}
 
 		Assert.IsNotNull( recording, "the list was recorded" );
@@ -170,11 +170,11 @@ public class RenderThreadFailureTests
 	{
 		using var harness = Harness.Create();
 		var backend = harness.Backend;
-		var keepAfter = BorealisGpuRenderBackend.KeepPresentingAfter;
-		var keepEvery = BorealisGpuRenderBackend.KeepPresentingEvery;
-		if ( !BorealisGpuRenderBackend.KeepPresenting ) Assert.Inconclusive( "Keep presenting is off in this process" );
-		BorealisGpuRenderBackend.KeepPresentingAfter = TimeSpan.FromMilliseconds( 10 );
-		BorealisGpuRenderBackend.KeepPresentingEvery = TimeSpan.FromMilliseconds( 10 );
+		var keepAfter = BorealisVulkanRenderBackend.KeepPresentingAfter;
+		var keepEvery = BorealisVulkanRenderBackend.KeepPresentingEvery;
+		if ( !BorealisVulkanRenderBackend.KeepPresenting ) Assert.Inconclusive( "Keep presenting is off in this process" );
+		BorealisVulkanRenderBackend.KeepPresentingAfter = TimeSpan.FromMilliseconds( 10 );
+		BorealisVulkanRenderBackend.KeepPresentingEvery = TimeSpan.FromMilliseconds( 10 );
 		try
 		{
 			// A frame drawn into the target, so there's an output to present again
@@ -193,8 +193,8 @@ public class RenderThreadFailureTests
 		}
 		finally
 		{
-			BorealisGpuRenderBackend.KeepPresentingAfter = keepAfter;
-			BorealisGpuRenderBackend.KeepPresentingEvery = keepEvery;
+			BorealisVulkanRenderBackend.KeepPresentingAfter = keepAfter;
+			BorealisVulkanRenderBackend.KeepPresentingEvery = keepEvery;
 		}
 
 		Assert.AreEqual( 0, backend.ValidationErrors );

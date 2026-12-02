@@ -1,6 +1,7 @@
 using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2;
 using Borealis.Source2.Shaders;
 using Sandbox.ShaderCompiler;
@@ -8,17 +9,17 @@ using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using GpuDevice = Borealis.Gpu.Device;
+using GpuDevice = Borealis.Vulkan.Device;
 
 namespace Sandbox.BorealisLab;
 
 /// <summary>
 /// <c>-package-shaders folder -package-roots "a;b" [-package-draw] [-package-filter name]</c>: every package <c>.shader_c</c>
-/// under the roots (workshop items, the download cache) read as Borealis.Gpu reads an outdated one, then sorted: what its
+/// under the roots (workshop items, the download cache) read as Borealis.Vulkan reads an outdated one, then sorted: what its
 /// embedded source is (geometry or tessellation stage, compute, a pixel stage), whether the pass module made from it compiles
 /// (today's route; unchecked as the device compiles it, <c>-package-validate</c> for Slang's uniformity check) and how long
 /// that took, and whether <see cref="ShaderConverter"/> makes a surface of it (<see cref="ShaderConverter.ReconstructEmbedded"/>)
-/// that compiles. <c>-package-draw</c> also draws each surface that compiles beside its <c>.shader_c</c> on a Borealis.Gpu
+/// that compiles. <c>-package-draw</c> also draws each surface that compiles beside its <c>.shader_c</c> on a Borealis.Vulkan
 /// device, with the rope's textures in every texture. <c>-package-list file</c> takes only the files it names (one path a
 /// line), <c>-package-skip-today</c> leaves the module compile out, <c>-package-skip-surfaces</c> the surface conversion;
 /// <c>-package-threads n</c> surveys n files at once (the cores by default); <c>-package-attributes "variable=x,y,z,w;..."</c> sets
@@ -182,7 +183,7 @@ internal static class PackageShaders
 			ApplicationName = "Borealis Lab package shaders",
 			Validation = Args.Has( "-validation" ),
 			Presentation = false,
-			Message = m => { if ( m.Severity == MessageSeverity.Error ) Console.WriteLine( $"Borealis.Gpu: {m.Severity} {m.Text}" ); },
+			Message = m => { if ( m.Severity == MessageSeverity.Error ) Console.WriteLine( $"Borealis.Vulkan: {m.Severity} {m.Text}" ); },
 		} );
 
 		var previous = RenderHost.Current;
@@ -269,7 +270,7 @@ internal static class PackageShaders
 			ApplicationName = "Borealis Lab package shader modules",
 			Validation = Args.Has( "-validation" ),
 			Presentation = false,
-			Message = m => { if ( m.Severity == MessageSeverity.Error ) Console.WriteLine( $"Borealis.Gpu: {m.Severity} {m.Text}" ); },
+			Message = m => { if ( m.Severity == MessageSeverity.Error ) Console.WriteLine( $"Borealis.Vulkan: {m.Severity} {m.Text}" ); },
 		} );
 
 		var attributes = new List<(string, float[])>();

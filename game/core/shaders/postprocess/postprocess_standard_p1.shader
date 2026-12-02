@@ -1,4 +1,4 @@
-// postprocess_standard_p1: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// postprocess_standard_p1: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: Description = "Standard post processing shader, Pass 1";
 // HEADER: DevShader = true;
 

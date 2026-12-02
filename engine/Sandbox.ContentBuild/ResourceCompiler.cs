@@ -9,7 +9,7 @@ namespace Sandbox.ContentBuild;
 /// the same however its compilers are written. A job's build report makes the compiler skip associate compiles and
 /// report what it read. Workers have no render device (Source 2's empty render system): native compiles and the texture
 /// generators work on the CPU, and a compiled texture a generator copies is read back on the CPU from its file. A project's
-/// compiler that renders draws nothing in a worker: only the editor's own compiles draw, on its Borealis.Gpu device.
+/// compiler that renders draws nothing in a worker: only the editor's own compiles draw, on its Borealis.Vulkan device.
 /// </summary>
 /// <param name="executable">contentworker.</param>
 /// <param name="types">The engine's native compilers (assettypes.txt).</param>

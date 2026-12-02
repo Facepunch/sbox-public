@@ -1,14 +1,15 @@
 ﻿using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Sdl;
 using Borealis.Source2;
 using Borealis.Source2.Shaders;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
-using Capture = BorealisGpuSample.Capture;
-using GpuDevice = Borealis.Gpu.Device;
+using Capture = BorealisVulkanSample.Capture;
+using GpuDevice = Borealis.Vulkan.Device;
 
 namespace Sandbox.BorealisLab.Maps;
 
@@ -196,8 +197,8 @@ internal static class MapRealRun
 		var censusFolder = Args.String( "-drawcensus" );
 		var censusReport = new StringBuilder();
 
-		// The window's title shows the frames' stats live, as the game window's does on Borealis.Gpu
-		var title = new BorealisGpuTitle();
+		// The window's title shows the frames' stats live, as the game window's does on Borealis.Vulkan
+		var title = new BorealisVulkanTitle();
 		var titleName = $"Borealis Lab: {options.Ident}";
 		Action<string> setTitle = text => window.Title = text;
 

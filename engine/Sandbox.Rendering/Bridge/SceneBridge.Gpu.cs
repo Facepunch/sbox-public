@@ -3,7 +3,7 @@ using Sandbox.Rendering;
 namespace Sandbox.Rendering.Bridge;
 
 /// <summary>
-/// A camera's frame on Borealis.Gpu: into a game window, an engine texture, or as a child of another.
+/// A camera's frame on Borealis.Vulkan: into a game window, an engine texture, or as a child of another.
 /// </summary>
 internal sealed partial class SceneBridge
 {
@@ -16,16 +16,16 @@ internal sealed partial class SceneBridge
 	static readonly StringToken UberEffectsName = new( "UberEffects" );
 	static readonly StringToken UberSource = new( "ColorBuffer" );
 
-	// Where a camera's frame in a Borealis.Gpu window goes, in the dev tools' timings
-	static readonly Sandbox.Diagnostics.PerformanceStats.Timings PrepareTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Gpu camera prepare" );
-	static readonly Sandbox.Diagnostics.PerformanceStats.Timings SceneTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Gpu camera scene" );
-	static readonly Sandbox.Diagnostics.PerformanceStats.Timings PostTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Gpu camera post" );
-	static readonly Sandbox.Diagnostics.PerformanceStats.Timings OutputTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Gpu camera output" );
+	// Where a camera's frame in a Borealis.Vulkan window goes, in the dev tools' timings
+	static readonly Sandbox.Diagnostics.PerformanceStats.Timings PrepareTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan camera prepare" );
+	static readonly Sandbox.Diagnostics.PerformanceStats.Timings SceneTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan camera scene" );
+	static readonly Sandbox.Diagnostics.PerformanceStats.Timings PostTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan camera post" );
+	static readonly Sandbox.Diagnostics.PerformanceStats.Timings OutputTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan camera output" );
 
 	// The editor can have two frames recording. Their targets and mutable stage scratch must not overlap.
 	sealed class OutputScratch : IDisposable
 	{
-		public BorealisGpuView View;
+		public BorealisVulkanView View;
 		public RenderView UIOnlyView;
 		public RenderAttributes CopyAttributes;
 		public RenderAttributes UberAttributes;
@@ -34,7 +34,7 @@ internal sealed partial class SceneBridge
 		public StagePlan FramelessPlan;
 		public Texture BitmapTarget;
 		public Texture LentTexture;
-		public (SceneCamera Camera, BorealisGpuFrame Frame, bool Ui, RenderView Overlay) WindowOutput;
+		public (SceneCamera Camera, BorealisVulkanFrame Frame, bool Ui, RenderView Overlay) WindowOutput;
 		public readonly HashSet<(int, Stage)> StageFailures = new();
 
 		public void ClearRouting()
@@ -55,7 +55,7 @@ internal sealed partial class SceneBridge
 	OutputScratch mainOutput, renderOutput;
 	Material copyMaterial, uberMaterial;
 	OutputScratch Output => ThreadSafe.IsRenderThread ? renderOutput ??= new() : mainOutput ??= new();
-	BorealisGpuView gpuView => Output.View;
+	BorealisVulkanView gpuView => Output.View;
 
 	// A target per output texture (a window's swap chain images, a scene panel's texture), made once, going with the texture
 	readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture, RenderTarget> outputTargets = new();
@@ -71,15 +71,15 @@ internal sealed partial class SceneBridge
 	/// <summary>
 	/// Render a camera into the frame <paramref name="window"/> is drawing, as a swap chain render does on Source 2's device:
 	/// <list type="number">
-	/// <item>its scene, by Borealis on the Borealis.Gpu device, into a float target of its own (with no stages inside it yet);</item>
-	/// <item>that frame handed to the engine's drawing (<see cref="BorealisGpuFrame"/>), where the stages after the scene and
+	/// <item>its scene, by Borealis on the Borealis.Vulkan device, into a float target of its own (with no stages inside it yet);</item>
+	/// <item>that frame handed to the engine's drawing (<see cref="BorealisVulkanFrame"/>), where the stages after the scene and
 	/// post processing run, auto exposure counts its bucket, and tonemapping;</item>
 	/// <item>the frame copied into the camera's part of the window, encoded as an sRGB swap chain stores it;</item>
 	/// <item>the stages that draw into the output: after post processing, the UI, after the UI.</item>
 	/// </list>
 	/// A camera without a scene (UI only) clears its part of the window instead.
 	/// </summary>
-	void RenderInto( BorealisGpuWindow window, SceneCamera camera, Vector2? size, in ViewSetup setup )
+	void RenderInto( BorealisVulkanWindow window, SceneCamera camera, Vector2? size, in ViewSetup setup )
 	{
 		using var rendererAllocations = Borealis.RendererAllocations.Measure();
 		var renderSize = size ?? window.Size;
@@ -91,10 +91,10 @@ internal sealed partial class SceneBridge
 		window.CameraPosition = camera.Position;
 		var viewport = PixelViewport( camera, renderSize );
 		if ( viewport.Width < 1 || viewport.Height < 1 ) return;
-		var backend = (BorealisGpuRenderBackend)RenderBackend.Default;
+		var backend = (BorealisVulkanRenderBackend)RenderBackend.Default;
 
 		// The main view outside the tools upscales as the player's settings ask, as native's does
-		BorealisGpuFrame frame = null;
+		BorealisVulkanFrame frame = null;
 		RenderView overlay = null;
 		if ( !camera.UIOnly && camera.World.IsValid() )
 		{
@@ -143,9 +143,9 @@ internal sealed partial class SceneBridge
 	internal static bool PartOfWindow( Rect viewport, Vector2 window )
 		=> viewport.Left != 0 || viewport.Top != 0 || viewport.Width != window.x || viewport.Height != window.y;
 
-	void PrepareStageView( BorealisGpuRenderBackend backend, SceneCamera camera, in ViewSetup setup, RenderView view )
+	void PrepareStageView( BorealisVulkanRenderBackend backend, SceneCamera camera, in ViewSetup setup, RenderView view )
 	{
-		Output.View ??= new BorealisGpuView( backend );
+		Output.View ??= new BorealisVulkanView( backend );
 		gpuView.Viewport = view.Viewport;
 		gpuView.SrgbWrite = false;
 		gpuView.PostProcessEnabled = setup.EnablePostprocessing ?? camera.EnablePostProcessing;
@@ -167,7 +167,7 @@ internal sealed partial class SceneBridge
 	/// The scene of a camera as <see cref="RenderInto"/> renders it for the window, without drawing it anywhere: what its first
 	/// frame makes (resident lists, child views, pipelines, targets, texture sizes asked for) is made now.
 	/// </summary>
-	void RenderUnseen( BorealisGpuRenderBackend backend, SceneCamera camera, Vector2 size, int samples, in ViewSetup setup )
+	void RenderUnseen( BorealisVulkanRenderBackend backend, SceneCamera camera, Vector2 size, int samples, in ViewSetup setup )
 	{
 		if ( size.x < 1 || size.y < 1 || camera.UIOnly || !camera.World.IsValid() ) return;
 
@@ -181,12 +181,12 @@ internal sealed partial class SceneBridge
 	}
 
 	/// <summary>
-	/// Render a camera into an engine texture on Borealis.Gpu (a scene panel's), as native's texture render: its scene and stages
+	/// Render a camera into an engine texture on Borealis.Vulkan (a scene panel's), as native's texture render: its scene and stages
 	/// as into a window, without multisampling, then the frame copied into the texture (mirrored as the setup asks) and the
 	/// stages that draw into the output. A non-float texture is written encoded, as Source 2 writes one: through its sRGB view,
 	/// keeping the frame's alpha (a scene panel's transparent background), or by the copy, opaque, for a format with none.
 	/// </summary>
-	bool RenderIntoTexture( BorealisGpuRenderBackend backend, SceneCamera camera, Texture target, Vector2 size, in ViewSetup setup, out ViewData viewData, object destination = null )
+	bool RenderIntoTexture( BorealisVulkanRenderBackend backend, SceneCamera camera, Texture target, Vector2 size, in ViewSetup setup, out ViewData viewData, object destination = null )
 	{
 		using var rendererAllocations = Borealis.RendererAllocations.Measure();
 		viewData = default;
@@ -195,7 +195,7 @@ internal sealed partial class SceneBridge
 		var draw = setup;
 		// The final copy flips color; the scene and its stages draw in unflipped camera coordinates.
 		draw.FlipX = draw.FlipY = false;
-		var frame = RenderScene( backend, camera, size, BorealisGpuFrame.TextureRenderSamples, draw, out var state, destination: destination ?? target, fullTarget: true, leads: true );
+		var frame = RenderScene( backend, camera, size, BorealisVulkanFrame.TextureRenderSamples, draw, out var state, destination: destination ?? target, fullTarget: true, leads: true );
 		try
 		{
 			copyMaterial ??= Material.FromShader( "shaders/passes/frame/copytexture.shader" );
@@ -204,7 +204,7 @@ internal sealed partial class SceneBridge
 			// Source 2 writes a non-float texture encoded: through its sRGB view, or for a format with none (a game's RGBA32323232
 			// scene target, RUN IT AGAIN's) as the output copy encodes it
 			var encoded = !Source2Formats.From( target.ImageFormat ).IsFloat();
-			var encode = encoded && !BorealisGpuRenderBackend.HasSrgbView( target.ImageFormat );
+			var encode = encoded && !BorealisVulkanRenderBackend.HasSrgbView( target.ImageFormat );
 			gpuView.SrgbWrite = encoded && !encode;
 			using var _ = OutputTiming.Scope();
 			using ( Graphics.Scope.CreateOnView( backend, gpuView ) )
@@ -229,7 +229,7 @@ internal sealed partial class SceneBridge
 	/// is for an 8-bit target, bound through a linear view: the copy and the UI write gamma-encoded output into it, so the UI
 	/// blends in gamma space like a browser.
 	/// </summary>
-	void DrawOutput( SceneCamera camera, BorealisGpuFrame frame, bool ui, bool encode, bool flipX, bool flipY, RenderView overlay )
+	void DrawOutput( SceneCamera camera, BorealisVulkanFrame frame, bool ui, bool encode, bool flipX, bool flipY, RenderView overlay )
 	{
 		var plan = PlanOutput( camera, frame, ui, encode, flipX, flipY, overlay );
 
@@ -273,7 +273,7 @@ internal sealed partial class SceneBridge
 	/// the output's size and filling it), nothing is drawn between them (early UI), and the camera's frame is all of the
 	/// output (not blended over the cameras before it). A camera with no frame (UI only) gets a plan of its own.
 	/// </summary>
-	StagePlan PlanOutput( SceneCamera camera, BorealisGpuFrame frame, bool ui, bool encode, bool flipX, bool flipY, RenderView overlay )
+	StagePlan PlanOutput( SceneCamera camera, BorealisVulkanFrame frame, bool ui, bool encode, bool flipX, bool flipY, RenderView overlay )
 	{
 		var plan = frame?.Plan;
 		if ( plan is null )
@@ -300,7 +300,7 @@ internal sealed partial class SceneBridge
 			setup.CopyFits = uberMaterial is not null && !flipX && !flipY && viewport.Left == 0 && viewport.Top == 0
 				&& viewport.Width == targetSize.x && viewport.Height == targetSize.y
 				&& color.Width == (int)targetSize.x && color.Height == (int)targetSize.y;
-			setup.Overlays = overlay is not null && BorealisGpuCustomDraw.HasOverlays( overlay, out setup.OverlaysWithDepth );
+			setup.Overlays = overlay is not null && BorealisVulkanCustomDraw.HasOverlays( overlay, out setup.OverlaysWithDepth );
 		}
 
 		plan.ResolveOutput( setup, camera );
@@ -327,10 +327,10 @@ internal sealed partial class SceneBridge
 		ManagedFramePlan.AttachStages( view, camera.Name, plan.Snapshot() );
 	}
 
-	void DrawOutputStages( SceneCamera camera, BorealisGpuFrame frame, StagePlan plan, bool encode, bool flipX, bool flipY, RenderView overlay )
+	void DrawOutputStages( SceneCamera camera, BorealisVulkanFrame frame, StagePlan plan, bool encode, bool flipX, bool flipY, RenderView overlay )
 	{
 		// The view's lookup tables, as the scene's blocks have them: film grain reads the blue noise
-		BorealisGpuFrame.SetViewTextures( Graphics.Attributes );
+		BorealisVulkanFrame.SetViewTextures( Graphics.Attributes );
 
 		if ( frame is not null )
 		{
@@ -389,20 +389,20 @@ internal sealed partial class SceneBridge
 	}
 
 	/// <summary>
-	/// The camera's scene rendered by Borealis on the Borealis.Gpu device, then its stages after the scene and its post processing
+	/// The camera's scene rendered by Borealis on the Borealis.Vulkan device, then its stages after the scene and its post processing
 	/// over that frame. Null if it couldn't render. With <paramref name="samples"/> over one the scene is multisampled, as the
 	/// game's anti-aliasing setting asks, and the stages get its resolved colour. With <paramref name="upscale"/> the player's
-	/// upscaler runs (<see cref="BorealisGpuUpscaler"/>): the scene and the stages up to the viewmodel's at the render size, the
+	/// upscaler runs (<see cref="BorealisVulkanUpscaler"/>): the scene and the stages up to the viewmodel's at the render size, the
 	/// rest at <paramref name="size"/>. A scene shown in a window (<paramref name="inWindow"/>) gives the dev tools its frame plan
 	/// and the debug views their report.
 	/// </summary>
-	BorealisGpuFrame RenderScene( BorealisGpuRenderBackend backend, SceneCamera camera, Vector2 size, int samples, in ViewSetup setup, out CameraState state, bool upscale = false, bool inWindow = false, object destination = null, bool fullTarget = false, bool leads = false )
+	BorealisVulkanFrame RenderScene( BorealisVulkanRenderBackend backend, SceneCamera camera, Vector2 size, int samples, in ViewSetup setup, out CameraState state, bool upscale = false, bool inWindow = false, object destination = null, bool fullTarget = false, bool leads = false )
 	{
 		// The view's viewport at the display size: the stages inside the scene's frame move it to theirs
 		var display = new Vector2Int( (int)size.x, (int)size.y );
 		var displayViewport = PixelViewport( camera, size, fullTarget );
 		state = destination is null ? StateFor( camera, setup.ViewHash ) : CaptureStateFor( camera, setup.ViewHash, destination, null, directCapture: false );
-		var upscaler = upscale ? state.GpuUpscaler ??= new BorealisGpuUpscaler( backend ) : null;
+		var upscaler = upscale ? state.GpuUpscaler ??= new BorealisVulkanUpscaler( backend ) : null;
 		var upscaling = upscaler?.Begin( display, allowed: true, debugReactiveMask: ToolsVisModeOf( camera ) == (int)SceneCameraDebugMode.ReactiveMask, temporalAllowed: !camera.DisableAntiAliasing ) ?? false;
 		upscaler?.Track( setup.Transform?.Position ?? camera.Position, setup.Transform?.Rotation ?? camera.Rotation, camera.World );
 		if ( camera.DisableAntiAliasing ) samples = 1;
@@ -410,7 +410,7 @@ internal sealed partial class SceneBridge
 		{
 			size = upscaler.RenderSize;
 			if ( upscaler.SingleSampled ) samples = 1;
-			BorealisGpuUpscaler.Prepare();
+			BorealisVulkanUpscaler.Prepare();
 		}
 
 		WorldRender render;
@@ -443,7 +443,7 @@ internal sealed partial class SceneBridge
 
 		// Histogram and queries belong to the destination's view, not the camera's settings object.
 		var exposure = camera.Tonemap.Enabled ? state.Exposure ??= backend.CreateExposure() : null;
-		exposure?.SetSettings( BorealisGpuRenderBackend.Settings( camera.Tonemap.Settings ) );
+		exposure?.SetSettings( BorealisVulkanRenderBackend.Settings( camera.Tonemap.Settings ) );
 		exposure?.FrameUpdate( RealTime.NowDouble );
 		state.View.ToneMapScalar = exposure?.Scale ?? 1.0f;
 
@@ -458,12 +458,12 @@ internal sealed partial class SceneBridge
 		if ( state.GpuTarget is null || state.GpuTarget.Size != targetSize || state.GpuTarget.Samples != samples )
 		{
 			state.GpuTarget?.Dispose();
-			state.GpuTarget = ViewTarget.Create( targetSize, samples, TextureFormat.RGBA16161616F, state.System.DepthFormat, "Borealis.Gpu camera" );
+			state.GpuTarget = ViewTarget.Create( targetSize, samples, TextureFormat.RGBA16161616F, state.System.DepthFormat, "Borealis.Vulkan camera" );
 		}
 
 		// The stages before the scene is finished draw inside its frame. Ambient occlusion runs early on the async compute queue
 		// when the frame overlaps compute (GpuCameraStages.RenderEarlyPostProcess), which its stage then skips; else in its stage
-		var frame = state.GpuFrame ??= new BorealisGpuFrame( backend );
+		var frame = state.GpuFrame ??= new BorealisVulkanFrame( backend );
 		var stages = state.GpuStages ??= new GpuCameraStages { Run = RunStage };
 		stages.Camera = camera;
 		stages.System = state.System;
@@ -477,7 +477,7 @@ internal sealed partial class SceneBridge
 		stages.Plan = plan;
 
 		// Dynamic objects its overlay layers reach wait for the output (DrawOverlays)
-		BorealisGpuCustomDraw.ForgetOverlays( state.View );
+		BorealisVulkanCustomDraw.ForgetOverlays( state.View );
 
 		var scenePlan = camera.StagePlan;
 		camera.StagePlan = plan;
@@ -603,14 +603,14 @@ internal sealed partial class SceneBridge
 	{
 		var (lead, size) = SceneRenderer.Lead;
 		if ( lead is null || lead == camera || lead.World != camera.World || view.Reflection || lead.UIOnly || lead.Ortho ) return null;
-		if ( BorealisGpuWindow.Drawing is not { } window ) return null;
+		if ( BorealisVulkanWindow.Drawing is not { } window ) return null;
 
 		var renderSize = size ?? window.Size;
 		if ( renderSize.x < 1 || renderSize.y < 1 ) return null;
 
 		// At the upscaler's render size when it upscales the camera, as it did last frame
 		var setup = lead.MainView;
-		if ( !Application.IsEditor && !lead.ToolsView && views.TryGetValue( new ViewKey( lead._cameraId, setup.ViewHash ), out var states ) && states.Main?.GpuUpscaler is { } upscaler && upscaler.Active != BorealisGpuUpscaler.Mode.Off )
+		if ( !Application.IsEditor && !lead.ToolsView && views.TryGetValue( new ViewKey( lead._cameraId, setup.ViewHash ), out var states ) && states.Main?.GpuUpscaler is { } upscaler && upscaler.Active != BorealisVulkanUpscaler.Mode.Off )
 		{
 			if ( upscaler.IsTemporal || upscaler.DisplaySize != new Vector2Int( (int)renderSize.x, (int)renderSize.y ) ) return null;
 			renderSize = upscaler.RenderSize;
@@ -630,7 +630,7 @@ internal sealed partial class SceneBridge
 	/// The frame upscaled into the display size's <paramref name="displayViewport"/>, in its block: the constants after it are
 	/// the frame's at the display size with the projection unjittered.
 	/// </summary>
-	void Upscale( BorealisGpuUpscaler upscaler, BorealisGpuFrame frame, RenderView view, Rect displayViewport )
+	void Upscale( BorealisVulkanUpscaler upscaler, BorealisVulkanFrame frame, RenderView view, Rect displayViewport )
 	{
 		var constants = System.Runtime.InteropServices.MemoryMarshal.Read<Borealis.Gpu.ViewConstants>( frame.Constants );
 		var display = upscaler.DisplaySize;
@@ -675,7 +675,7 @@ internal sealed partial class SceneBridge
 			|| drawn.Color.Format != renderFormat || drawn.Depth.Format != depthFormat )
 		{
 			state.GpuTarget?.Dispose();
-			drawn = state.GpuTarget = ViewTarget.Create( size, samples, renderFormat, depthFormat, "Borealis.Gpu capture" );
+			drawn = state.GpuTarget = ViewTarget.Create( size, samples, renderFormat, depthFormat, "Borealis.Vulkan capture" );
 		}
 
 		GpuTexture color;
@@ -687,7 +687,7 @@ internal sealed partial class SceneBridge
 				if ( state.GpuOutput is not { } resolved || resolved.Size != size || resolved.Format != format )
 				{
 					state.GpuOutput?.Dispose();
-					state.GpuOutput = resolved = RenderHost.Current.Device.CreateTexture( TextureDesc.Target( size.x, size.y, format ), "Borealis.Gpu capture color" );
+					state.GpuOutput = resolved = RenderHost.Current.Device.CreateTexture( TextureDesc.Target( size.x, size.y, format ), "Borealis.Vulkan capture color" );
 				}
 				color = resolved;
 				state.System.Render( render.World, state.View, color, samples, null, intermediate: drawn );
@@ -750,9 +750,9 @@ internal sealed partial class SceneBridge
 	/// The dynamic objects the scene's overlay layers reached (gizmos, debug overlays), after post processing as native draws
 	/// its overlay layers: those depth tested against the frame's depth, single-sampled for the output.
 	/// </summary>
-	void DrawOverlays( BorealisGpuFrame frame, RenderView view )
+	void DrawOverlays( BorealisVulkanFrame frame, RenderView view )
 	{
-		if ( !BorealisGpuCustomDraw.HasOverlays( view, out var withDepth ) ) return;
+		if ( !BorealisVulkanCustomDraw.HasOverlays( view, out var withDepth ) ) return;
 
 		Texture depth = null;
 		if ( withDepth && frame.Multisampled )
@@ -767,7 +767,7 @@ internal sealed partial class SceneBridge
 		var timed = Gpu?.BeginTimed( "Output overlays" ) ?? default;
 		try
 		{
-			BorealisGpuCustomDraw.DrawOverlays( view, gpuView, depth );
+			BorealisVulkanCustomDraw.DrawOverlays( view, gpuView, depth );
 		}
 		finally
 		{
@@ -782,7 +782,7 @@ internal sealed partial class SceneBridge
 	/// draw of those effects from the frame (<c>pp_uber</c>'s output mode), and their own passes are skipped: the tonemap's
 	/// copy and draw of the HDR frame, the run's of the output.
 	/// </summary>
-	void CopyFrame( SceneCamera camera, BorealisGpuFrame frame, StagePlan plan, bool encode, bool flipX, bool flipY )
+	void CopyFrame( SceneCamera camera, BorealisVulkanFrame frame, StagePlan plan, bool encode, bool flipX, bool flipY )
 	{
 		var output = Output;
 
@@ -802,14 +802,14 @@ internal sealed partial class SceneBridge
 			uberAttributes.Set( FlipXName, flipX );
 			uberAttributes.Set( FlipYName, flipY );
 			uberAttributes.SetCombo( OverName, over );
-			BorealisGpuFrame.SetViewTextures( uberAttributes );
+			BorealisVulkanFrame.SetViewTextures( uberAttributes );
 			var uberTimed = Gpu?.BeginTimed( "Output uber post" ) ?? default;
 			Graphics.Blit( uberMaterial, uberAttributes );
 			Gpu?.EndTimed( uberTimed );
 			return;
 		}
 
-		// A frame of one colour (BorealisGpuFrame.Uniform) copied plainly over the whole output: the output is cleared to what the
+		// A frame of one colour (BorealisVulkanFrame.Uniform) copied plainly over the whole output: the output is cleared to what the
 		// copy would write, the colour as the float frame stores it, encoded as the copy encodes it. Blended over what's there,
 		// only an opaque one, which replaces it exactly
 		if ( frame.Uniform is { } uniform && !gpuView.SrgbWrite && FillsOutput() && (over == 0 || (float)(Half)uniform.a >= 1.0f) )
@@ -867,7 +867,7 @@ internal sealed partial class SceneBridge
 		}
 		catch ( Exception e )
 		{
-			if ( Output.StageFailures.Add( (camera._cameraId, stage) ) ) Log.Warning( e, $"Borealis.Gpu: {camera.Name}'s {stage} stage: {e.Message}" );
+			if ( Output.StageFailures.Add( (camera._cameraId, stage) ) ) Log.Warning( e, $"Borealis.Vulkan: {camera.Name}'s {stage} stage: {e.Message}" );
 		}
 		finally
 		{
@@ -875,7 +875,7 @@ internal sealed partial class SceneBridge
 		}
 	}
 
-	/// <summary>A stage's pass timer scope (<see cref="BorealisGpuRenderBackend.BeginTimed"/>): named once, not per frame.</summary>
+	/// <summary>A stage's pass timer scope (<see cref="BorealisVulkanRenderBackend.BeginTimed"/>): named once, not per frame.</summary>
 	static string StageScopeName( Stage stage ) => stage switch
 	{
 		Stage.AfterDepthPrepass => "Stage AfterDepthPrepass",

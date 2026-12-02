@@ -3,7 +3,7 @@ using Borealis.Backend;
 namespace Sandbox.Rendering.Bridge;
 
 /// <summary>
-/// Cube captures on Borealis.Gpu: environment map probes, realtime and baked.
+/// Cube captures on Borealis.Vulkan: environment map probes, realtime and baked.
 /// </summary>
 internal sealed partial class SceneBridge
 {
@@ -37,7 +37,7 @@ internal sealed partial class SceneBridge
 	internal static int CaptureSamples( int size, int windowSamples, bool hooked ) => hooked || windowSamples <= 1 || (long)size * size * windowSamples > MaxMultisampledFaceSamples ? 1 : windowSamples;
 
 	/// <summary>
-	/// A cube capture (an envmap probe) on the Borealis.Gpu device, as native's six face views
+	/// A cube capture (an envmap probe) on the Borealis.Vulkan device, as native's six face views
 	/// (<c>CCameraRenderer::RenderToCubeTexture</c>): mip 0 cleared to red, then six 90-degree faces of the camera's view, each
 	/// a Borealis frame of its own (<see cref="RenderView.Capture"/>, exposure 1, no stages) copied into its slice as it
 	/// finishes, so later faces see the earlier ones; then <c>CubemapRendering</c>'s filter at the quality it was made with.
@@ -91,16 +91,16 @@ internal sealed partial class SceneBridge
 			return;
 		}
 
-		// While a loaded scene waits behind its screen for these (BorealisGpuRenderBackend.Revealing), captures run back to back:
+		// While a loaded scene waits behind its screen for these (BorealisVulkanRenderBackend.Revealing), captures run back to back:
 		// their faces record on workers, as spread faces do once the screen has gone
-		var parallel = !hooked && BorealisGpuRenderBackend.Revealing is not null;
+		var parallel = !hooked && BorealisVulkanRenderBackend.Revealing is not null;
 		capture.Render( target, ( i, faceTarget ) => RenderCaptureFace( device, camera, view, size, i, faceTarget, parallel ), quality,
 			hooked ? ( i, faceTarget ) => RunCaptureFaceStages( camera, i, faceTarget ) : null );
 	}
 
 	// The engine's drawing on a capture face, for a camera's stages (RunCaptureFaceStages)
-	BorealisGpuFrame captureFrame;
-	BorealisGpuView captureView;
+	BorealisVulkanFrame captureFrame;
+	BorealisVulkanView captureView;
 
 	/// <summary>
 	/// A capture camera's stages on face <paramref name="i"/>, once it's in the cube's slice: its after-transparent stage in a
@@ -110,10 +110,10 @@ internal sealed partial class SceneBridge
 	/// </summary>
 	void RunCaptureFaceStages( SceneCamera camera, int i, ViewTarget faceTarget )
 	{
-		if ( RenderBackend.Default is not BorealisGpuRenderBackend backend || captureFaces[i] is not { } state ) return;
+		if ( RenderBackend.Default is not BorealisVulkanRenderBackend backend || captureFaces[i] is not { } state ) return;
 
-		var frame = captureFrame ??= new BorealisGpuFrame( backend );
-		var view = captureView ??= new BorealisGpuView( backend );
+		var frame = captureFrame ??= new BorealisVulkanFrame( backend );
+		var view = captureView ??= new BorealisVulkanView( backend );
 		frame.Adopt( faceTarget, state.System.Frame.Constants );
 		var face = state.View;
 		view.Viewport = face.Viewport;
@@ -242,13 +242,13 @@ internal sealed partial class SceneBridge
 		{
 			ContinueSpreadCapture( budget );
 		}
-		catch ( Exception e ) when ( e is not Borealis.Gpu.GpuException { IsDeviceLost: true } )
+		catch ( Exception e ) when ( e is not Borealis.Vulkan.GpuException { IsDeviceLost: true } )
 		{
 			if ( spread is not null ) EndSpreadCapture();
 			if ( !warnedDrawnCapture )
 			{
 				warnedDrawnCapture = true;
-				Log.Warning( e, $"Borealis.Gpu: an envmap capture's face threw in the frame's drawing, so the capture was dropped: {e.Message}" );
+				Log.Warning( e, $"Borealis.Vulkan: an envmap capture's face threw in the frame's drawing, so the capture was dropped: {e.Message}" );
 			}
 		}
 

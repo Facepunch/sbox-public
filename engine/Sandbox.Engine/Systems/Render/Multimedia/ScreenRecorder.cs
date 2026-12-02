@@ -72,11 +72,11 @@ internal static class ScreenRecorder
 	}
 
 	/// <summary>
-	/// Captures a video frame from a Borealis.Gpu window's frame (RGBA8), read back from the device without waiting: recorded
+	/// Captures a video frame from a Borealis.Vulkan window's frame (RGBA8), read back from the device without waiting: recorded
 	/// at this point of the block being recorded (before the recording border is drawn), handed back on a worker once the
 	/// GPU has done it. Frames before the next one's due time aren't read at all.
 	/// </summary>
-	internal static void RecordVideoFrame( BorealisGpuRenderBackend backend, Texture frame )
+	internal static void RecordVideoFrame( BorealisVulkanRenderBackend backend, Texture frame )
 	{
 		if ( !_isRecording || frame is null ) return;
 		if ( _videoWriter == null && !StartWriter( frame.Width, frame.Height ) ) return;

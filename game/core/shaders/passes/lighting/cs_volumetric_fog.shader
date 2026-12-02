@@ -1,4 +1,4 @@
-// cs_volumetric_fog: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// cs_volumetric_fog: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // Copyright (c) Valve Corporation, All rights reserved. ======================================================================================================
 // HEADER: DevShader = true;
 // HEADER: CompileTargets = ( IS_SM_50 );

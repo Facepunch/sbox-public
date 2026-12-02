@@ -55,7 +55,7 @@ internal sealed class RenderFrame
 	/// <summary>
 	/// Ambient and fog source, scaled into skybox space when needed.
 	/// </summary>
-	public Gpu.ViewEnvironment.ViewSpace Space { get; internal set; }
+	public ViewEnvironment.ViewSpace Space { get; internal set; }
 
 	/// <summary>
 	/// Whether this frame draws a skybox into its parent's target.

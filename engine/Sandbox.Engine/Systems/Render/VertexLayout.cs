@@ -99,7 +99,7 @@ public static class VertexLayout
 	/// </summary>
 	internal static void FreeAll()
 	{
-		BorealisGpuRenderBackend.ForgetVertexLayouts();
+		BorealisVulkanRenderBackend.ForgetVertexLayouts();
 		fields.Clear();
 	}
 

@@ -141,7 +141,7 @@ public class SceneDynamicObject : SceneObject
 
 		// Its material is known before it draws (gizmos, the debug overlay): whether it needs a stencil, so the view's depth has
 		// one before the frame records. Other custom objects pick their materials as they draw
-		if ( RenderBackend.Default is BorealisGpuRenderBackend gpu ) custom.NeedsStencil = gpu.NeedsStencil( ManagedMaterial );
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend gpu ) custom.NeedsStencil = gpu.NeedsStencil( ManagedMaterial );
 		WriteCustom( custom, change );
 	}
 

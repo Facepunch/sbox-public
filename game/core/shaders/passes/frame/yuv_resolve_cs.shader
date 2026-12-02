@@ -1,4 +1,4 @@
-// yuv_resolve_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// yuv_resolve_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: DevShader = true;
 // HEADER: Description = "YUV 4:2:0 to RGB compute resolve. Writes directly to a UAV, avoiding a render pass.";
 

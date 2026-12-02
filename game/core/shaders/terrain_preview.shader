@@ -1,4 +1,4 @@
-// terrain_preview: a surface, the whole shader for Borealis.Gpu (docs/reference/borealis-slang-materials.md).
+// terrain_preview: a surface, the whole shader for Borealis.Vulkan (docs/reference/borealis-slang-materials.md).
 import sbox.surface.v1;
 
 public struct TerrainPreview : ISurface

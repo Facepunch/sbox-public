@@ -5,7 +5,7 @@ namespace SceneTests;
 
 /// <summary>
 /// Maps, aggregates and skies with no native world renderer, aggregate or sky behind them: a map loads from its compiled
-/// world in a process with no Borealis.Gpu device (a server, these tests), traces hit it, and a scene-compiled aggregate
+/// world in a process with no Borealis.Vulkan device (a server, these tests), traces hit it, and a scene-compiled aggregate
 /// and a sky managed code makes keep what they draw in managed code.
 /// </summary>
 [TestClass]
@@ -18,7 +18,7 @@ public class MapLoadingTests
 	public void MapLoadsWithoutADevice()
 	{
 		// SBOX_TEST_GRAPHICS gives the process a device, and this is about loading without one
-		if ( RenderBackend.Default is BorealisGpuRenderBackend ) Assert.Inconclusive( "Headless runs only: the process draws on Borealis.Gpu" );
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend ) Assert.Inconclusive( "Headless runs only: the process draws on Borealis.Vulkan" );
 
 		var world = new SceneWorld();
 		try
@@ -208,7 +208,7 @@ public class MapLoadingTests
 	public void AggregateOfARunTimeModelKeepsItsBaseVertices()
 	{
 		TestGraphics.Require();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 		var host = Borealis.RenderHost.Current;
 		Borealis.RenderHost.Current = new DeviceHost( borealis.Services );
 		var world = new SceneWorld();

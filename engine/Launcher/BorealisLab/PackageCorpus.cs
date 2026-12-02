@@ -1,11 +1,12 @@
 using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2;
 using Borealis.Source2.Shaders;
 using System.IO;
 using System.Net.Http;
-using GpuDevice = Borealis.Gpu.Device;
+using GpuDevice = Borealis.Vulkan.Device;
 
 namespace Sandbox.BorealisLab;
 
@@ -142,7 +143,7 @@ internal static class PackageCorpus
 			Message = m =>
 			{
 				if ( m.Severity != MessageSeverity.Error && !m.Text.Contains( "Validation", StringComparison.OrdinalIgnoreCase ) ) return;
-				Console.WriteLine( $"Borealis.Gpu: {m.Severity} {m.Text}" );
+				Console.WriteLine( $"Borealis.Vulkan: {m.Severity} {m.Text}" );
 				if ( GoldenTruthRun.Enabled ) GoldenTruthRun.Validation( m.Text );
 			},
 		} );
@@ -175,7 +176,7 @@ internal static class PackageCorpus
 					var picture = Path.Combine( folder, $"{entry.Id}.png" );
 					var rgba = new byte[pixels.Length * 4];
 					for ( int i = 0; i < pixels.Length; i++ ) (rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3]) = (pixels[i].r, pixels[i].g, pixels[i].b, (byte)255);
-					File.WriteAllBytes( picture, BorealisGpuSample.Capture.Png( rgba, width, height ) );
+					File.WriteAllBytes( picture, BorealisVulkanSample.Capture.Png( rgba, width, height ) );
 
 					if ( GoldenTruthRun.Enabled )
 					{

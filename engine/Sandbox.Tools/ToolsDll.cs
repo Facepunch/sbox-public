@@ -72,8 +72,8 @@ internal class ToolsDll : IToolsDll
 
 		EditorShortcuts.RegisterShortcuts();
 
-		// A lost Borealis.Gpu device saves copies of unsaved scenes before the editor exits
-		BorealisGpuDeviceLost.SaveRecoveryCopies = SceneRecovery.SaveCopies;
+		// A lost Borealis.Vulkan device saves copies of unsaved scenes before the editor exits
+		BorealisVulkanDeviceLost.SaveRecoveryCopies = SceneRecovery.SaveCopies;
 	}
 
 	/// <summary>

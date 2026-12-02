@@ -86,7 +86,7 @@ public partial class Shader
 
 		try
 		{
-			if ( Graphics.BorealisGpuContent?.TryRead( ResourcePath ) is { } data ) return data;
+			if ( Graphics.BorealisVulkanContent?.TryRead( ResourcePath ) is { } data ) return data;
 
 			var fs = FileSystem.Mounted;
 			var file = ResourcePath + "_c";

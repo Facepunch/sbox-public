@@ -33,8 +33,8 @@ internal sealed class Cmaa2Renderer : IDisposable
 		{
 			if ( IsAvailable ) return;
 
-			// Its shaders are Slang modules, which only Borealis.Gpu draws: none on Source 2's device
-			if ( RenderBackend.Default is not BorealisGpuRenderBackend ) return;
+			// Its shaders are Slang modules, which only Borealis.Vulkan draws: none on Source 2's device
+			if ( RenderBackend.Default is not BorealisVulkanRenderBackend ) return;
 
 			var compute = new ComputeShader( ComputeShaderPath );
 			ValidateShaderPath( compute.ComputeMaterial, ComputeShaderPath );
@@ -58,7 +58,7 @@ internal sealed class Cmaa2Renderer : IDisposable
 	}
 
 	/// <summary>
-	/// The material names the shader: Borealis.Gpu draws it from that name's module, which Source 2's material system has no
+	/// The material names the shader: Borealis.Vulkan draws it from that name's module, which Source 2's material system has no
 	/// shader for (its native material has none), so the check is by name.
 	/// </summary>
 	private static void ValidateShaderPath( Material material, string expectedPath )
@@ -76,7 +76,7 @@ internal sealed class Cmaa2Renderer : IDisposable
 	{
 		static ReadOnlySpan<char> ComparisonPath( string path )
 		{
-			var canonical = BorealisGpuRenderBackend.ShaderPath( path );
+			var canonical = BorealisVulkanRenderBackend.ShaderPath( path );
 			return canonical.StartsWith( "shaders/", StringComparison.OrdinalIgnoreCase ) ? canonical.AsSpan( 8 ) : canonical.AsSpan();
 		}
 

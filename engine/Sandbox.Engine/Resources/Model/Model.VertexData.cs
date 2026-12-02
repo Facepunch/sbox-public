@@ -31,7 +31,7 @@ public partial class Model
 	{
 		if ( BuilderMeshes is { } built ) return BuilderVertices( built );
 
-		// On Borealis.Gpu Source 2's buffers hold nothing to read back: the compiled file's geometry
+		// On Borealis.Vulkan Source 2's buffers hold nothing to read back: the compiled file's geometry
 		if ( FileGeometry() is { } file ) return ModelFileGeometry.Vertices( file );
 
 		int numVertices = MeshGlue.GetModelNumVertices( native );

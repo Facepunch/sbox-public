@@ -6,7 +6,7 @@ namespace EngineTests;
 
 /// <summary>
 /// The editor's shader upgrade (<see cref="ShaderUpgrade.UpgradeAsync"/>) with its real compile: VFX shaders the engine's
-/// tests draw (Borealis.Gpu.Test's fixtures) upgrade to a standalone module that compiles, a geometry stage is dropped with a
+/// tests draw (Borealis.Vulkan.Test's fixtures) upgrade to a standalone module that compiles, a geometry stage is dropped with a
 /// note, and one whose Slang doesn't compile is left as it was.
 /// </summary>
 [TestClass]

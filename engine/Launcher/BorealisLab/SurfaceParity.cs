@@ -1,17 +1,18 @@
 using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Sandbox.BorealisLab.Surfaces;
 using Sandbox.ShaderCompiler;
 using System.IO;
 using System.Text.RegularExpressions;
-using GpuDevice = Borealis.Gpu.Device;
+using GpuDevice = Borealis.Vulkan.Device;
 
 namespace Sandbox.BorealisLab;
 
 /// <summary>
 /// <c>-surface-parity folder [-validation] [-frames N] [-tolerance N] [-surface-classes]</c>: the Slang material tier's
-/// forms against each other, on a Borealis.Gpu device of its own with nothing of the engine started. The same material is
+/// forms against each other, on a Borealis.Vulkan device of its own with nothing of the engine started. The same material is
 /// drawn as a surface (<c>Surfaces/rock.shader</c>), as a raw module (<c>Surfaces/rock_raw.shader</c>), with a vertex stage
 /// of its own and shading itself, each compiled by Sandbox.ShaderCompiler and set from C# through its generated class.
 /// Each picture is compared with the surface's; the run writes <c>surface.png</c>, <c>raw.png</c> and the others with a
@@ -55,7 +56,7 @@ internal static class SurfaceParity
 			Message = m =>
 			{
 				if ( m.Severity == MessageSeverity.Error ) lock ( errors ) errors.Add( m.Text );
-				Console.WriteLine( $"Borealis.Gpu: {m.Severity} {m.Text}" );
+				Console.WriteLine( $"Borealis.Vulkan: {m.Severity} {m.Text}" );
 			},
 		} );
 
@@ -280,7 +281,7 @@ internal static class SurfaceParity
 
 		// Surfaces aren't in GPU-driven buckets yet: with it on (the default; -no-gpudriven turns it off) they draw the CPU-driven way
 		lines.Add( $"GPU-driven {(device.GpuDriven ? "on" : "off")}: {device.GpuDrivenReport}" );
-		lines.Add( $"Surface parity: {(failed == 0 ? "pass" : $"{failed} failed")} ({folder}); Borealis.Gpu validation errors {gpu.ValidationErrors}" );
+		lines.Add( $"Surface parity: {(failed == 0 ? "pass" : $"{failed} failed")} ({folder}); Borealis.Vulkan validation errors {gpu.ValidationErrors}" );
 		foreach ( var line in lines ) Console.WriteLine( line );
 		File.WriteAllLines( Path.Combine( folder, "results.txt" ), lines );
 		return failed == 0 && gpu.ValidationErrors == 0 ? 0 : 1;
@@ -337,7 +338,7 @@ internal static class SurfaceParity
 	/// <c>-convert-ground materials/c.vmat</c> draws the ground with that material, under the sun alone and seen from above,
 	/// so a translucent material's shadows show.
 	/// </summary>
-	static void ConvertMaterials( Borealis.Gpu.Device gpu, string spec, string folder, List<string> lines )
+	static void ConvertMaterials( Borealis.Vulkan.Device gpu, string spec, string folder, List<string> lines )
 	{
 		var shader = spec.Split( ':', 2 )[0];
 		var output = Path.Combine( folder, "materials" );
@@ -627,7 +628,7 @@ internal static class SurfaceParity
 			rgba[i * 4 + 3] = 255;
 		}
 
-		File.WriteAllBytes( path, BorealisGpuSample.Capture.Png( rgba, Width, Height ) );
+		File.WriteAllBytes( path, BorealisVulkanSample.Capture.Png( rgba, Width, Height ) );
 	}
 
 	/// <summary>A box centred on its origin, counter-clockwise from outside; uvs per face 0..1, or its size times <paramref name="uvScale"/>.</summary>

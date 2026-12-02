@@ -4,7 +4,7 @@ global using System.Collections.Generic;
 
 using System.Runtime.CompilerServices;
 
-[assembly: InternalsVisibleTo( "Borealis.Gpu.Test" )]
+[assembly: InternalsVisibleTo( "Borealis.Vulkan.Test" )]
 [assembly: InternalsVisibleTo( "borealislab" )]
 [assembly: InternalsVisibleTo( "Sandbox.Engine" )]
 [assembly: InternalsVisibleTo( "Sandbox.Rendering" )]

@@ -14,7 +14,7 @@ public partial class Texture
 	/// <summary>The material and parameter a texture with no path of its own came from (<see cref="Material.GetTexture"/>).</summary>
 	internal readonly record struct MaterialOrigin( string Material, string Parameter );
 
-	/// <summary>Where textures read from materials came from, for the Borealis.Gpu device, which reads them by path.</summary>
+	/// <summary>Where textures read from materials came from, for the Borealis.Vulkan device, which reads them by path.</summary>
 	internal static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture, object> MaterialOrigins = new();
 
 	/// <summary>Textures something native handed over (a material's), by the resource name they have there.</summary>
@@ -57,7 +57,7 @@ public partial class Texture
 
 	/// <summary>
 	/// A native material's first texture, knowing the compiled file it was loaded from by that file's path, as
-	/// <see cref="Load(string, bool)"/> would: a device that reads textures by path (Borealis.Gpu) can read it.
+	/// <see cref="Load(string, bool)"/> would: a device that reads textures by path (Borealis.Vulkan) can read it.
 	/// </summary>
 	internal static Texture FromMaterialFirst( IMaterial material )
 	{

@@ -10,7 +10,7 @@ namespace Sandbox.Engine.Shaders;
 /// raw module or a pass module), or the standalone module a VFX <c>.shader</c> makes. It's written into the cache folder as
 /// <c>compiled/name.shader</c> and compiled offline there into its SLGC
 /// <c>name.shader_c</c>, as the editor compiles a project's (<see cref="OfflineShaders"/>), so a compile error throws here,
-/// and Borealis.Gpu, which finds it under that name, reads the compile instead of compiling it again. Its materials name
+/// and Borealis.Vulkan, which finds it under that name, reads the compile instead of compiling it again. Its materials name
 /// it <c>compiled/name.shader</c>.
 /// </summary>
 internal static partial class GameShaders
@@ -31,7 +31,7 @@ internal static partial class GameShaders
 		slangLinks.Clear();
 	}
 
-	/// <summary>The folder the cache's Slang shaders are found in by name (<c>compiled/name.shader</c>), for Borealis.Gpu's content.</summary>
+	/// <summary>The folder the cache's Slang shaders are found in by name (<c>compiled/name.shader</c>), for Borealis.Vulkan's content.</summary>
 	internal static string SlangFolder => CacheFolder;
 
 	/// <summary>
@@ -65,7 +65,7 @@ internal static partial class GameShaders
 				throw new ShaderCompileException( relativePath, [e.Message] );
 			}
 
-			// Nothing watches this folder: what was looked for in it and not found (Borealis.Gpu's shaders) looks again, when a
+			// Nothing watches this folder: what was looked for in it and not found (Borealis.Vulkan's shaders) looks again, when a
 			// source was written or the compile wrote its output (a failed one writes what did compile); an up-to-date compile
 			// of the same text writes nothing, and nothing looks again
 			if ( wrote || result is OfflineResult.Compiled or OfflineResult.Failed ) BaseFileSystem.Wrote( slangPath + "_c" );

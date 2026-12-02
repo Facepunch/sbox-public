@@ -6,15 +6,15 @@ using System.Runtime.InteropServices;
 namespace Sandbox.Rendering.Bridge;
 
 /// <summary>
-/// An engine resource as what a world draws with on the Borealis.Gpu device Borealis renders on
+/// An engine resource as what a world draws with on the Borealis.Vulkan device Borealis renders on
 /// (<see cref="RenderHost.Device"/>): the compiled file Borealis.Source2 reads by the resource's path.
 /// What was made at run time (procedural models, materials and textures made in code) and attributes have no file: models
 /// made at run time are read back from Source 2 (see <see cref="RuntimeMesh"/>), attributes come from their managed copy
-/// (<see cref="ObjectParameters"/>), and the rest are null. Without a Borealis.Gpu device everything is null.
+/// (<see cref="ObjectParameters"/>), and the rest are null. Without a Borealis.Vulkan device everything is null.
 /// </summary>
 internal static class MirrorContent
 {
-	/// <summary>The Borealis.Gpu device Borealis renders on, or null in a process drawing on Source 2's.</summary>
+	/// <summary>The Borealis.Vulkan device Borealis renders on, or null in a process drawing on Source 2's.</summary>
 	public static BackendDevice Gpu => RenderHost.Current?.Device as BackendDevice;
 
 	/// <summary>A model's mesh, every mesh group in it (an object's draws hide those it doesn't draw).</summary>
@@ -376,7 +376,7 @@ internal static class MirrorContent
 		}
 	}
 
-	/// <summary>Values set in code as shader variables: vectors, and textures Borealis.Gpu has.</summary>
+	/// <summary>Values set in code as shader variables: vectors, and textures Borealis.Vulkan has.</summary>
 	static (Dictionary<string, float[]> Values, Dictionary<string, GpuTexture> Textures) Lower( IReadOnlyDictionary<string, object> set )
 	{
 		var values = new Dictionary<string, float[]>( StringComparer.OrdinalIgnoreCase );
@@ -451,7 +451,7 @@ internal static class MirrorContent
 
 		// A render target (a screen a game draws into) or any texture made in code (a voxel atlas array a game fills layer by
 		// layer) is the engine's copy on the device: its path is only its name
-		var engine = RenderBackend.Default as BorealisGpuRenderBackend;
+		var engine = RenderBackend.Default as BorealisVulkanRenderBackend;
 		if ( engine is not null && texture.IsValid && (texture.IsRenderTarget || texture.MadeAtRunTime) ) return engine.BorealisViewOf( texture );
 
 		var path = texture.ResourcePath;
@@ -551,10 +551,10 @@ internal static class MirrorContent
 	}
 
 	/// <summary>
-	/// The Borealis.Gpu cube that cube captures of <paramref name="texture"/> (an engine cube made at run time, a realtime
+	/// The Borealis.Vulkan cube that cube captures of <paramref name="texture"/> (an engine cube made at run time, a realtime
 	/// probe's) draw into, and that what reads the engine texture reads: made the first time either asks, as the engine made
 	/// it (size, format, mips), black until captured, and made again if the engine texture's shape changes. Null without a
-	/// device, or for a texture that isn't a square cube in a format Borealis.Gpu has. An RGBA16F cube a probe reflects
+	/// device, or for a texture that isn't a square cube in a format Borealis.Vulkan has. An RGBA16F cube a probe reflects
 	/// (<see cref="CaptureForProbe"/>, before its first capture) is made in <see cref="CubeCapture.CompactFormat"/>; others (a
 	/// bake's, which is read back and saved; one a game's compute writes) in the engine's format.
 	/// </summary>
@@ -612,10 +612,10 @@ internal static class MirrorContent
 
 	/// <summary>
 	/// What the engine's drawing on <paramref name="backend"/> reads for <paramref name="texture"/> when Borealis renders into
-	/// it on the same device (<c>BorealisGpuRenderBackend.RenderedInto</c>): a realtime probe's cube's capture
+	/// it on the same device (<c>BorealisVulkanRenderBackend.RenderedInto</c>): a realtime probe's cube's capture
 	/// (<see cref="CaptureCube"/>), or what a view drew for a render target (<see cref="ViewCapture"/>). Null otherwise.
 	/// </summary>
-	public static GpuTexture RenderedInto( BorealisGpuRenderBackend backend, Texture texture )
+	public static GpuTexture RenderedInto( BorealisVulkanRenderBackend backend, Texture texture )
 	{
 		if ( Gpu is null || Gpu != backend.Services ) return null;
 		return IsCaptureCube( texture ) ? CaptureCube( texture ) : ViewCapture( texture );
@@ -623,7 +623,7 @@ internal static class MirrorContent
 
 	/// <summary>
 	/// What a view drew for <paramref name="texture"/> (<see cref="SetCapture"/>), for the engine's own draws to read in its place
-	/// (<c>BorealisGpuRenderBackend.RenderedInto</c>): only when it has the engine texture's shape.
+	/// (<c>BorealisVulkanRenderBackend.RenderedInto</c>): only when it has the engine texture's shape.
 	/// </summary>
 	public static GpuTexture ViewCapture( Texture texture )
 	{
@@ -705,12 +705,12 @@ internal static class MirrorContent
 	}
 
 	/// <summary>
-	/// An engine buffer as draws bind it: the engine's copy on the device (<see cref="BorealisGpuRenderBackend.BufferOf"/>,
+	/// An engine buffer as draws bind it: the engine's copy on the device (<see cref="BorealisVulkanRenderBackend.BufferOf"/>,
 	/// which keeps it while the engine's buffer lives), borrowed, so the wrapper never frees it.
 	/// </summary>
 	public static Borealis.GpuBuffer Buffer( Sandbox.GpuBuffer buffer )
 	{
-		if ( Gpu is not { } gpu || RenderBackend.Default is not BorealisGpuRenderBackend engine || buffer is not { IsValid: true } ) return null;
+		if ( Gpu is not { } gpu || RenderBackend.Default is not BorealisVulkanRenderBackend engine || buffer is not { IsValid: true } ) return null;
 
 		var handle = engine.BufferOf( buffer );
 		if ( borrowedBuffers.TryGetValue( buffer, out var known ) && BackendDevice.Binds( known, handle ) ) return known;
@@ -735,7 +735,7 @@ internal static class MirrorContent
 	{
 		if ( Gpu is not { } gpu || attributes?.ManagedValues is not { } shadow ) return null;
 
-		var backings = (Application.FrameCount, Sandbox.Texture.ViewDraws, (RenderBackend.Default as BorealisGpuRenderBackend)?.BackingsVersion ?? 0);
+		var backings = (Application.FrameCount, Sandbox.Texture.ViewDraws, (RenderBackend.Default as BorealisVulkanRenderBackend)?.BackingsVersion ?? 0);
 		var converted = convertedAttributes.GetOrCreateValue( shadow );
 		var shape = 0UL;
 		if ( converted.Parameters is not null && converted.Version == shadow.Version )

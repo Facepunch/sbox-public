@@ -100,7 +100,7 @@ public partial class Scene : GameObject
 			}
 
 			// The models and textures the renderer still loads in the background for what's loaded
-			if ( this is not PrefabScene ) await BorealisGpuRenderBackend.WaitForContent( this );
+			if ( this is not PrefabScene ) await BorealisVulkanRenderBackend.WaitForContent( this );
 
 			if ( navMesh is not null )
 			{
@@ -130,7 +130,7 @@ public partial class Scene : GameObject
 			if ( !IsValid ) return;
 
 			// Finish where the game ticks next, so its first tick and render are in the frame the loading screen goes in
-			if ( this is not PrefabScene ) await BorealisGpuRenderBackend.BeforeLoadFinishes();
+			if ( this is not PrefabScene ) await BorealisVulkanRenderBackend.BeforeLoadFinishes();
 
 			if ( !IsValid ) return;
 
@@ -155,7 +155,7 @@ public partial class Scene : GameObject
 					return;
 
 				// Pipelines the load made go to disk: the drawing device's
-				if ( WantsSystemScene && this is not PrefabScene && !Application.IsUnitTest && RenderBackend.Default is BorealisGpuRenderBackend borealis )
+				if ( WantsSystemScene && this is not PrefabScene && !Application.IsUnitTest && RenderBackend.Default is BorealisVulkanRenderBackend borealis )
 					borealis.FlushPipelineCache();
 
 				// Tell networking we've finished loading, lets players join
@@ -163,8 +163,8 @@ public partial class Scene : GameObject
 				SceneNetworkSystem.OnLoadedScene( sceneInformation?.Title );
 			}
 
-			// On Borealis.Gpu the screen stays up while the game's first frames draw behind it, the spawned player's view among them
-			reveal = this is not PrefabScene && WantsSystemScene && BorealisGpuRenderBackend.HoldsReveal;
+			// On Borealis.Vulkan the screen stays up while the game's first frames draw behind it, the spawned player's view among them
+			reveal = this is not PrefabScene && WantsSystemScene && BorealisVulkanRenderBackend.HoldsReveal;
 		}
 		finally
 		{
@@ -172,7 +172,7 @@ public partial class Scene : GameObject
 
 			if ( !IsStale() )
 			{
-				if ( reveal ) _ = BorealisGpuRenderBackend.RevealWhenDrawn( this );
+				if ( reveal ) _ = BorealisVulkanRenderBackend.RevealWhenDrawn( this );
 				else LoadingScreen.IsVisible = false;
 			}
 		}

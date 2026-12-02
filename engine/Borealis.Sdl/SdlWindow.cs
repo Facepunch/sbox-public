@@ -64,7 +64,7 @@ public readonly record struct SdlNativeWindow( SdlNativeWindow.Kinds Kind, nint 
 
 /// <summary>
 /// A window through SDL3: its size in pixels and window units, fullscreen, minimised state, and Vulkan surfaces for
-/// Borealis.Gpu (<c>SurfaceSource.Custom( window.CreateVulkanSurface )</c>). Its events come from <see cref="Sdl.PollEvent"/>,
+/// Borealis.Vulkan (<c>SurfaceSource.Custom( window.CreateVulkanSurface )</c>). Its events come from <see cref="Sdl.PollEvent"/>,
 /// which also keeps <see cref="CloseRequested"/> and <see cref="Resized"/> current. Belongs to the thread that made it.
 /// </summary>
 public sealed unsafe class SdlWindow : IDisposable
@@ -458,7 +458,7 @@ public sealed unsafe class SdlWindow : IDisposable
 
 	/// <summary>
 	/// Make a Vulkan surface (<c>VkSurfaceKHR</c>) for it on a <c>VkInstance</c> that has <see cref="Sdl.VulkanInstanceExtensions"/>
-	/// enabled. The caller owns the surface and destroys it with <c>vkDestroySurfaceKHR</c>; Borealis.Gpu's swap chain does.
+	/// enabled. The caller owns the surface and destroys it with <c>vkDestroySurfaceKHR</c>; Borealis.Vulkan's swap chain does.
 	/// Fits <c>SurfaceSource.Custom</c> as it is.
 	/// </summary>
 	public ulong CreateVulkanSurface( nint vkInstance )

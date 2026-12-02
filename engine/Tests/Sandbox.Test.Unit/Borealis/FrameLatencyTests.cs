@@ -4,7 +4,7 @@ using Sandbox;
 namespace BorealisTests;
 
 /// <summary>
-/// The deadline latency mode's sleep (<see cref="BorealisGpuFrameLatency.PlannedSleep"/>): predicted from the frames the
+/// The deadline latency mode's sleep (<see cref="BorealisVulkanFrameLatency.PlannedSleep"/>): predicted from the frames the
 /// GPU finished, but not from the slow frames behind a loading screen, which once made the first frames shown after a load
 /// sleep for 60-150 ms each.
 /// </summary>
@@ -16,14 +16,14 @@ public class FrameLatencyTests
 	static long At( double ms ) => Start + (long)(ms * Stopwatch.Frequency / 1000);
 
 	[TestInitialize]
-	public void Reset() => BorealisGpuFrameLatency.ResetForTests();
+	public void Reset() => BorealisVulkanFrameLatency.ResetForTests();
 
 	/// <summary>A frame handed over at <paramref name="ms"/> that the render thread drew in <paramref name="drawMs"/>.</summary>
 	static void HandOver( ulong frame, double drawMs )
 	{
-		BorealisGpuFrameLatency.InputSampled( frame );
-		BorealisGpuFrameLatency.HandedOver( frame );
-		BorealisGpuFrameLatency.Drawn( frame, drawMs );
+		BorealisVulkanFrameLatency.InputSampled( frame );
+		BorealisVulkanFrameLatency.HandedOver( frame );
+		BorealisVulkanFrameLatency.Drawn( frame, drawMs );
 	}
 
 	[TestMethod]
@@ -34,8 +34,8 @@ public class FrameLatencyTests
 		for ( ulong f = 1; f <= 40; f++ )
 		{
 			HandOver( f, 5 );
-			if ( f > 2 ) BorealisGpuFrameLatency.GpuFinished( f - 2, At( (f - 2) * 10 + 25 ) );
-			sleep = BorealisGpuFrameLatency.PlannedSleep( f, At( f * 10 ), loading: false );
+			if ( f > 2 ) BorealisVulkanFrameLatency.GpuFinished( f - 2, At( (f - 2) * 10 + 25 ) );
+			sleep = BorealisVulkanFrameLatency.PlannedSleep( f, At( f * 10 ), loading: false );
 		}
 
 		Assert.IsTrue( sleep > 0 && sleep <= 10, $"slept {sleep:F1} ms" );
@@ -49,12 +49,12 @@ public class FrameLatencyTests
 		for ( ulong f = 1; f <= 20; f++ )
 		{
 			HandOver( f, 5 );
-			BorealisGpuFrameLatency.GpuFinished( f, At( f * 140 + 15 ) );
+			BorealisVulkanFrameLatency.GpuFinished( f, At( f * 140 + 15 ) );
 		}
 
 		// Then a quick frame: the GPU finishes it 12 ms after it's handed over, whatever the last periods were
 		HandOver( 21, 5 );
-		var sleep = BorealisGpuFrameLatency.PlannedSleep( 21, At( 20 * 140 + 25 ), loading: false, gpuBusyMs: 12 );
+		var sleep = BorealisVulkanFrameLatency.PlannedSleep( 21, At( 20 * 140 + 25 ), loading: false, gpuBusyMs: 12 );
 		Assert.IsTrue( sleep <= 12, $"slept {sleep:F1} ms" );
 	}
 
@@ -65,19 +65,19 @@ public class FrameLatencyTests
 		for ( ulong f = 1; f <= 20; f++ )
 		{
 			HandOver( f, 150 );
-			if ( f > 1 ) BorealisGpuFrameLatency.GpuFinished( f - 1, At( (f - 1) * 200 + 150 ) );
-			Assert.AreEqual( 0, BorealisGpuFrameLatency.PlannedSleep( f, At( f * 200 ), loading: true ), "slept behind the screen" );
+			if ( f > 1 ) BorealisVulkanFrameLatency.GpuFinished( f - 1, At( (f - 1) * 200 + 150 ) );
+			Assert.AreEqual( 0, BorealisVulkanFrameLatency.PlannedSleep( f, At( f * 200 ), loading: true ), "slept behind the screen" );
 		}
 
 		// Then it goes: 10 ms frames, finished 8 ms after each was handed over
-		BorealisGpuFrameLatency.GpuFinished( 20, At( 20 * 200 + 150 ) );
+		BorealisVulkanFrameLatency.GpuFinished( 20, At( 20 * 200 + 150 ) );
 		for ( ulong f = 21; f <= 60; f++ )
 		{
 			HandOver( f, 5 );
 			var now = 4000 + (f - 20) * 10.0;
-			var sleep = BorealisGpuFrameLatency.PlannedSleep( f, At( now ), loading: false );
+			var sleep = BorealisVulkanFrameLatency.PlannedSleep( f, At( now ), loading: false );
 			Assert.IsTrue( sleep <= 10, $"frame {f} after the screen slept {sleep:F1} ms" );
-			BorealisGpuFrameLatency.GpuFinished( f, At( now + 8 ) );
+			BorealisVulkanFrameLatency.GpuFinished( f, At( now + 8 ) );
 		}
 	}
 
@@ -88,7 +88,7 @@ public class FrameLatencyTests
 	[TestMethod]
 	public void WatcherCountWakesOncePerPresent()
 	{
-		var count = new BorealisGpuFrameLatency.WakeCount();
+		var count = new BorealisVulkanFrameLatency.WakeCount();
 		count.Release();
 		count.Release();
 		count.Wait();

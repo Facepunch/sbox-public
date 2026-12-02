@@ -80,7 +80,7 @@ internal sealed record GpuFrameTimeline( string FrameId, int DroppedEvents, GpuF
 			return null;
 		}
 
-		// Borealis.Gpu's passes of the last read frame, nested as the profiler's rows are
+		// Borealis.Vulkan's passes of the last read frame, nested as the profiler's rows are
 		var scopes = GpuProfilerStats.Scopes;
 		var rows = GpuProfilerStats.Rows;
 		if ( scopes.Length == 0 || scopes.Length != rows.Length )

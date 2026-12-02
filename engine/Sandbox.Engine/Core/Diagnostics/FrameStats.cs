@@ -163,7 +163,7 @@ public struct FrameStats
 	/// </summary>
 	public string GpuStatsSummary
 	{
-		get => field ?? (RenderBackend.Default is BorealisGpuRenderBackend borealis ? borealis.DescribeResources() : "");
+		get => field ?? (RenderBackend.Default is BorealisVulkanRenderBackend borealis ? borealis.DescribeResources() : "");
 		set;
 	}
 

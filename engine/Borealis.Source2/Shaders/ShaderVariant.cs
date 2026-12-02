@@ -1,4 +1,4 @@
-using Borealis.Gpu;
+using Borealis.Vulkan;
 using System.IO;
 
 namespace Borealis.Source2.Shaders;
@@ -6,7 +6,7 @@ namespace Borealis.Source2.Shaders;
 /// <summary>
 /// One drawable variant of a shader: a mode, a material's feature values and dynamic combo values, resolved into what a
 /// pipeline and its bindings need. Shader modules and binding layouts are made through a <see cref="ShaderLibrary"/>,
-/// which owns them. See docs/reference/borealis-gpu.md.
+/// which owns them. See docs/reference/borealis-vulkan.md.
 /// </summary>
 public sealed class ShaderVariant
 {
@@ -109,7 +109,7 @@ public sealed class ShaderVariant
 				if ( binding.Set == ShaderAbi.ViewSet ) UsesViewSet = true;
 				if ( binding.Set >= ShaderAbi.BindlessSet ) continue;
 				if ( binding.Dimension is SpirvImageDimension.Buffer or SpirvImageDimension.SubpassData )
-					throw new InvalidDataException( $"{shader.Name}: binding {binding.Set}.{binding.Binding} is a texel buffer or input attachment, which Borealis.Gpu doesn't bind" );
+					throw new InvalidDataException( $"{shader.Name}: binding {binding.Set}.{binding.Binding} is a texel buffer or input attachment, which Borealis.Vulkan doesn't bind" );
 
 				var existing = resources.FindIndex( r => r.Set == binding.Set && r.Binding == binding.Binding );
 				if ( existing >= 0 )
@@ -839,7 +839,7 @@ public enum VertexSemantic
 }
 
 /// <summary>
-/// A pixel shader's render state as Borealis.Gpu takes it: the dynamic combo's fixed state, or the defaults with the
+/// A pixel shader's render state as Borealis.Vulkan takes it: the dynamic combo's fixed state, or the defaults with the
 /// render-state variables' literals applied. Variables whose value is an expression keep the default.
 /// </summary>
 public sealed class ShaderPipelineState
@@ -1032,7 +1032,7 @@ public sealed class ShaderPipelineState
 		};
 	}
 
-	/// <summary><c>RsBlendMode_t</c> to Borealis.Gpu; dual-source and blend-factor modes aren't there and become one.</summary>
+	/// <summary><c>RsBlendMode_t</c> to Borealis.Vulkan; dual-source and blend-factor modes aren't there and become one.</summary>
 	static BlendFactor Factor( byte mode ) => mode switch
 	{
 		0 => BlendFactor.Zero,

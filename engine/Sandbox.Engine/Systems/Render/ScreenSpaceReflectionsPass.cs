@@ -63,7 +63,7 @@ internal sealed class ScreenSpaceReflectionsPass : IDisposable
 	Texture historyColor;
 	ImageFormat? historyFormat;
 	bool hasHistory;
-	BorealisGpuUpscaler.CutDetector cuts;
+	BorealisVulkanUpscaler.CutDetector cuts;
 
 	/// <summary>
 	/// Trace this view's reflections into the reflections pipeline texture. Needs the depth-normals G-buffer and the Hi-Z

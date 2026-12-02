@@ -1,4 +1,5 @@
 ﻿using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
@@ -2465,9 +2466,9 @@ internal sealed partial class BackendContext
 		// Zero owner depth suppresses object motion for pixels that no prepass call claims.
 		if ( visibility.OwnerFrame == frame )
 		{
-			r.List.Barrier( Borealis.Gpu.TextureBarrier.Transition( visibility.OwnerDepth, ImageLayout.Undefined, ImageLayout.CopyDestination, PipelineStage.ComputeShader, MemoryAccess.None, PipelineStage.Transfer, MemoryAccess.TransferWrite ) );
+			r.List.Barrier( Borealis.Vulkan.TextureBarrier.Transition( visibility.OwnerDepth, ImageLayout.Undefined, ImageLayout.CopyDestination, PipelineStage.ComputeShader, MemoryAccess.None, PipelineStage.Transfer, MemoryAccess.TransferWrite ) );
 			r.List.ClearTexture( visibility.OwnerDepth );
-			r.List.Barrier( Borealis.Gpu.TextureBarrier.Transition( visibility.OwnerDepth, ImageLayout.CopyDestination, ImageLayout.General, PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite | MemoryAccess.ShaderRead ) );
+			r.List.Barrier( Borealis.Vulkan.TextureBarrier.Transition( visibility.OwnerDepth, ImageLayout.CopyDestination, ImageLayout.General, PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite | MemoryAccess.ShaderRead ) );
 		}
 		// Only the view's compute, index and mesh-shader accesses can overlap reuse of its buffers.
 		var meshStages = device.Gpu.Capabilities.MeshShaders ? PipelineStage.TaskShader | PipelineStage.MeshShader : 0;
@@ -2545,9 +2546,9 @@ internal sealed partial class BackendContext
 		// Clear once per frame so later resolves and tools views can read IDs from every call.
 		if ( visibility.Whole && visibility.IdsReady )
 		{
-			r.List.Barrier( Borealis.Gpu.TextureBarrier.Transition( visibility.Ids, ImageLayout.Undefined, ImageLayout.CopyDestination, PipelineStage.AllCommands, MemoryAccess.None, PipelineStage.Transfer, MemoryAccess.TransferWrite ) );
+			r.List.Barrier( Borealis.Vulkan.TextureBarrier.Transition( visibility.Ids, ImageLayout.Undefined, ImageLayout.CopyDestination, PipelineStage.AllCommands, MemoryAccess.None, PipelineStage.Transfer, MemoryAccess.TransferWrite ) );
 			r.List.ClearTexture( visibility.Ids );
-			r.List.Barrier( Borealis.Gpu.TextureBarrier.Transition( visibility.Ids, ImageLayout.CopyDestination, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.ColorTargetOutput | PipelineStage.ComputeShader, MemoryAccess.ColorTargetRead | MemoryAccess.ColorTargetWrite | MemoryAccess.ShaderRead ) );
+			r.List.Barrier( Borealis.Vulkan.TextureBarrier.Transition( visibility.Ids, ImageLayout.CopyDestination, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferWrite, PipelineStage.ColorTargetOutput | PipelineStage.ComputeShader, MemoryAccess.ColorTargetRead | MemoryAccess.ColorTargetWrite | MemoryAccess.ShaderRead ) );
 			if ( visibility.IdsCalls.IsValid )
 			{
 				r.List.FillBuffer( visibility.IdsCalls, 0 );
@@ -2660,8 +2661,8 @@ internal sealed partial class BackendContext
 			// The count target for the count, the colour target for the rest (cleared before its first mode)
 			var texture = mode == 0 ? figure.Count : figure.Colour;
 			var clear = first && mode <= 1 || first && mode == 3;
-			if ( clear ) r.List.Barrier( Borealis.Gpu.TextureBarrier.Transition( texture, ImageLayout.Undefined, ImageLayout.ColorTarget, PipelineStage.AllCommands, MemoryAccess.None, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite ) );
-			else r.List.Barrier( Borealis.Gpu.TextureBarrier.Transition( texture, ImageLayout.ColorTarget, ImageLayout.ColorTarget, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite | MemoryAccess.ColorTargetRead ) );
+			if ( clear ) r.List.Barrier( Borealis.Vulkan.TextureBarrier.Transition( texture, ImageLayout.Undefined, ImageLayout.ColorTarget, PipelineStage.AllCommands, MemoryAccess.None, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite ) );
+			else r.List.Barrier( Borealis.Vulkan.TextureBarrier.Transition( texture, ImageLayout.ColorTarget, ImageLayout.ColorTarget, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite | MemoryAccess.ColorTargetRead ) );
 			OrderStores( r.Depth, ImageLayout.DepthTarget );
 			r.List.BeginRendering(
 				[new ColorTarget { Texture = texture, Load = clear ? LoadOp.Clear : LoadOp.Load, Store = StoreOp.Store, ClearColor = mode == 0 ? default : new System.Numerics.Vector4( 0.02f, 0.025f, 0.035f, 1 ) }],
@@ -2812,8 +2813,8 @@ internal sealed partial class BackendContext
 		// normals resolve.
 		var loadIds = !clearIds || visibility.Whole;
 		var idsBefore = !clearIds ? ImageLayout.ColorTarget : visibility.Whole ? ImageLayout.ShaderRead : ImageLayout.Undefined;
-		r.List.Barrier( Borealis.Gpu.TextureBarrier.Transition( visibility.Ids, idsBefore, ImageLayout.ColorTarget, PipelineStage.ColorTargetOutput | PipelineStage.ComputeShader, MemoryAccess.ColorTargetWrite, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite | MemoryAccess.ColorTargetRead ) );
-		r.List.Barrier( Borealis.Gpu.TextureBarrier.Transition( visibility.Scratch, ImageLayout.Undefined, ImageLayout.ColorTarget, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite ) );
+		r.List.Barrier( Borealis.Vulkan.TextureBarrier.Transition( visibility.Ids, idsBefore, ImageLayout.ColorTarget, PipelineStage.ColorTargetOutput | PipelineStage.ComputeShader, MemoryAccess.ColorTargetWrite, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite | MemoryAccess.ColorTargetRead ) );
+		r.List.Barrier( Borealis.Vulkan.TextureBarrier.Transition( visibility.Scratch, ImageLayout.Undefined, ImageLayout.ColorTarget, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite ) );
 		// A pending depth/stencil clear belongs to the first raster scope (a Hi-Z built before it no longer holds: HiZBuiltFor).
 		// The ids targets have the depth target's size.
 		if ( clearDepth ) System.Threading.Interlocked.Increment( ref depthTexture.DepthClears );
@@ -2972,7 +2973,7 @@ internal sealed partial class BackendContext
 	{
 		var r = recording;
 		var timer = device.PassTimer;
-		r.List.Barrier( Borealis.Gpu.TextureBarrier.Transition( visibility.Ids, ImageLayout.ColorTarget, ImageLayout.ShaderRead, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderRead ) );
+		r.List.Barrier( Borealis.Vulkan.TextureBarrier.Transition( visibility.Ids, ImageLayout.ColorTarget, ImageLayout.ShaderRead, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderRead ) );
 		var markConstants = this.markConstants ??= new byte[Marshal.SizeOf<GpuDrivenMarkConstants>()];
 		var frameBits = device.GpuDrivenTables.FrameVisibilityBits;
 

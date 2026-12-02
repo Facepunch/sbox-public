@@ -71,22 +71,22 @@ internal static class GoldenTruthRun
 	}
 
 	/// <summary>
-	/// The adapter's name, e.g. <c>llvmpipe (LLVM 21.1.0, 256 bits)</c>: the Borealis.Gpu device's (<see cref="Adapter"/>).
+	/// The adapter's name, e.g. <c>llvmpipe (LLVM 21.1.0, 256 bits)</c>: the Borealis.Vulkan device's (<see cref="Adapter"/>).
 	/// </summary>
 	static string Gpu => Adapter;
 
 	/// <summary>
-	/// The adapter of the Borealis.Gpu device the captures render on, or null before one is made.
+	/// The adapter of the Borealis.Vulkan device the captures render on, or null before one is made.
 	/// </summary>
 	public static string Adapter { get; set; }
 
 	/// <summary>
-	/// A Borealis.Gpu device has its validation layer on: a run that validated nothing mustn't pass as one that found nothing.
+	/// A Borealis.Vulkan device has its validation layer on: a run that validated nothing mustn't pass as one that found nothing.
 	/// </summary>
 	public static void ValidationLayer() => validationLayer = true;
 
 	/// <summary>
-	/// A validation message from a Borealis.Gpu device, which the next check answers for.
+	/// A validation message from a Borealis.Vulkan device, which the next check answers for.
 	/// </summary>
 	public static void Validation( string message )
 	{

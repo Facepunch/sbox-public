@@ -3,7 +3,7 @@ namespace Sandbox.Rendering;
 public sealed unsafe partial class CommandList
 {
 	/// <summary>
-	/// Marks a section of this command list for graphics debuggers (a RenderDoc label on Borealis.Gpu, whose passes its own
+	/// Marks a section of this command list for graphics debuggers (a RenderDoc label on Borealis.Vulkan, whose passes its own
 	/// pass timer times). Bound with a <c>using</c> block, which is what decides where the section ends.
 	/// </summary>
 	public ProfilingScope ProfileScope( ProfilingSampler sampler )
@@ -39,17 +39,17 @@ public sealed unsafe partial class CommandList
 	}
 
 	/// <summary>
-	/// A scope open during this execution: the Borealis.Gpu list a debug label was begun on, for graphics debuggers, and its
+	/// A scope open during this execution: the Borealis.Vulkan list a debug label was begun on, for graphics debuggers, and its
 	/// GPU timer scope while GPU passes are shown (-1 when there's none).
 	/// </summary>
 	internal struct OpenScope
 	{
-		public Borealis.Gpu.CommandList Label;
+		public Borealis.Vulkan.CommandList Label;
 		public int Timer;
 	}
 
 	/// <summary>
-	/// Time every scope with Borealis.Gpu's pass timer whatever the dev tools show (<c>-time-profile-scopes</c>): what a probe
+	/// Time every scope with Borealis.Vulkan's pass timer whatever the dev tools show (<c>-time-profile-scopes</c>): what a probe
 	/// reading the passes needs to split an effect's work.
 	/// </summary>
 	internal static bool TimeScopes = Sandbox.Utility.CommandLine.HasSwitch( "-time-profile-scopes" );
@@ -59,8 +59,8 @@ public sealed unsafe partial class CommandList
 	/// </summary>
 	internal static OpenScope OpenScopeFor( ProfilingSampler sampler )
 	{
-		// On Borealis.Gpu a debug label around the scope (its passes are timed by Borealis's own pass timer)
-		if ( Graphics.Backend is BorealisGpuRenderBackend { Context.List: { } list } backend )
+		// On Borealis.Vulkan a debug label around the scope (its passes are timed by Borealis's own pass timer)
+		if ( Graphics.Backend is BorealisVulkanRenderBackend { Context.List: { } list } backend )
 		{
 			list.BeginLabel( sampler.Name );
 
@@ -90,7 +90,7 @@ public sealed unsafe partial class CommandList
 	static void CloseScope( OpenScope open )
 	{
 		// Ended on the list it began on, while that's still the one recording (a block that ended took its labels with it)
-		if ( open.Label is not null && Graphics.Backend is BorealisGpuRenderBackend { Context.List: { } list } backend && list == open.Label )
+		if ( open.Label is not null && Graphics.Backend is BorealisVulkanRenderBackend { Context.List: { } list } backend && list == open.Label )
 		{
 			if ( open.Timer >= 0 ) backend.ScopeTimer?.End( list, open.Timer );
 			list.EndLabel();

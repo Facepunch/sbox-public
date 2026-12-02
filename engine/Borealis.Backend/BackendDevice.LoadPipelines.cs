@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
 using System.Linq;
 using System.Threading;

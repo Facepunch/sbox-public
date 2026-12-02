@@ -5,18 +5,18 @@ using System.Runtime.InteropServices;
 namespace EngineTests;
 
 /// <summary>
-/// Painting into textures and command lists. Tests that paint a texture run on Source 2's device and again on a Borealis.Gpu
-/// device (<c>borealis: true</c>), through the engine's <see cref="BorealisGpuRenderBackend"/>, and check the same pixels.
+/// Painting into textures and command lists. Tests that paint a texture run on Source 2's device and again on a Borealis.Vulkan
+/// device (<c>borealis: true</c>), through the engine's <see cref="BorealisVulkanRenderBackend"/>, and check the same pixels.
 /// </summary>
 [TestClass]
 public class PainterDestinationsTest
 {
 	static readonly Rect Bounds = new( 0, 0, 64, 64 );
 
-	static BorealisGpuRenderBackend borealisBackend;
+	static BorealisVulkanRenderBackend borealisBackend;
 
-	/// <summary>The device a test paints on: Source 2's, or one Borealis.Gpu device the class shares.</summary>
-	static RenderBackend Backend( bool borealis ) => borealis ? borealisBackend ??= BorealisGpuRenderBackend.Create() : RenderBackend.Default;
+	/// <summary>The device a test paints on: Source 2's, or one Borealis.Vulkan device the class shares.</summary>
+	static RenderBackend Backend( bool borealis ) => borealis ? borealisBackend ??= BorealisVulkanRenderBackend.Create() : RenderBackend.Default;
 
 	[ClassCleanup]
 	public static void Cleanup()

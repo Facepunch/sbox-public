@@ -17,7 +17,7 @@ internal enum StageInputs : byte
 
 	/// <summary>
 	/// The frame's depth bound with one sample: draws that test or write it, depth grabs, <see cref="RenderValue.DepthTarget"/>.
-	/// A multisampled frame resolves it for this (<c>BorealisGpuFrame.ResolvedDepth</c>). <c>Depth::Get</c> reads the view's
+	/// A multisampled frame resolves it for this (<c>BorealisVulkanFrame.ResolvedDepth</c>). <c>Depth::Get</c> reads the view's
 	/// depth chain instead, which every frame has.
 	/// </summary>
 	Depth = 2,
@@ -437,7 +437,7 @@ internal static class MaterialSunShadows
 
 	static readonly ConditionalWeakTable<Material, Seen> seen = new();
 
-	/// <summary>The render backend's answer for a material (Borealis.Gpu's reads its shader file); none without one.</summary>
+	/// <summary>The render backend's answer for a material (Borealis.Vulkan's reads its shader file); none without one.</summary>
 	internal static Func<Material, bool> Resolve { get; set; }
 
 	/// <summary><see cref="StageInputs.SunShadows"/> if <paramref name="material"/>'s shader declares it, else none.</summary>
@@ -457,7 +457,7 @@ internal static class MaterialSunShadows
 }
 
 /// <summary>
-/// Whether a material's draws test or write depth, as its draws have shown on Borealis.Gpu (<see cref="Observe"/>): what a
+/// Whether a material's draws test or write depth, as its draws have shown on Borealis.Vulkan (<see cref="Observe"/>): what a
 /// recorded blit reads (<see cref="CommandList.Inputs"/>). Until one has drawn, or after its shader changes, it's taken as
 /// using depth.
 /// </summary>

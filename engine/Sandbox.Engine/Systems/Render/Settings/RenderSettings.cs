@@ -214,13 +214,13 @@ public partial class RenderSettings
 	/// <summary>
 	/// Returns whether the given <see cref="UpscalerMode"/> is usable on the current graphics
 	/// device. Off / FSR1 / FSR3 are always available; Stretch is legacy and not selectable.
-	/// DLSS requires an NVIDIA GPU, as Borealis.Gpu's device and its upscaler library answer.
+	/// DLSS requires an NVIDIA GPU, as Borealis.Vulkan's device and its upscaler library answer.
 	/// </summary>
 	public static bool IsUpscalerModeSupported( UpscalerMode mode )
 	{
 		return mode switch
 		{
-			UpscalerMode.DLSS => RenderBackend.Default is BorealisGpuRenderBackend borealis && Borealis.Backend.Upscalers.TemporalUpscaler.Supports( borealis.Device, Borealis.Backend.Upscalers.TemporalUpscalerKind.Dlss ),
+			UpscalerMode.DLSS => RenderBackend.Default is BorealisVulkanRenderBackend borealis && Borealis.Backend.Upscalers.TemporalUpscaler.Supports( borealis.Device, Borealis.Backend.Upscalers.TemporalUpscalerKind.Dlss ),
 			UpscalerMode.Stretch => false,
 			_ => true,
 		};

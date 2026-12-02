@@ -7,6 +7,7 @@ global using Borealis;
 global using Borealis.Culling;
 global using Borealis.Features;
 global using Borealis.Gpu;
+global using Borealis.Vulkan;
 
 // Borealis's Source 2 backend, in the engine (Systems/Render/Borealis/)
 global using Borealis.Gpu.Source2;

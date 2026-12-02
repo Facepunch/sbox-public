@@ -5,7 +5,7 @@ using Borealis.Source2.Models;
 namespace Sandbox.BorealisLab;
 
 /// <summary>
-/// A <see cref="Lab.LabWorld"/>'s content on a Borealis.Gpu device: compiled models, materials and textures read by
+/// A <see cref="Lab.LabWorld"/>'s content on a Borealis.Vulkan device: compiled models, materials and textures read by
 /// Borealis.Source2 through <see cref="BackendDevice"/>. Models made in code (<see cref="Lab.LodTestModel"/>) are saved by the
 /// engine and read back, and skinned objects are posed by a native <see cref="SceneModel"/>: both take the engine, which
 /// Borealis Lab starts beside the device. What that device can't draw yet stays out: the 2D sky (its material is null; the
@@ -66,7 +66,7 @@ internal sealed class BackendLabContent( BackendDevice device ) : Lab.ILabConten
 			device.Gpu.WriteTexture( handle, face, 0, f );
 		}
 
-		((BackendTexture)skyCube).Layout = Borealis.Gpu.ImageLayout.ShaderRead;
+		((BackendTexture)skyCube).Layout = Borealis.Vulkan.ImageLayout.ShaderRead;
 		return skyCube;
 	}
 

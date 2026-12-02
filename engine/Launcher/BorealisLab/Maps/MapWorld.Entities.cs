@@ -1,6 +1,7 @@
 using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2;
 using Borealis.Source2.World;
 using NumericsVector3 = System.Numerics.Vector3;

@@ -1,7 +1,7 @@
 namespace Sandbox.Rendering.Bridge;
 
 /// <summary>
-/// A scene model's morphs on a Borealis.Gpu device: its flex controllers' weights as native morphs it with them (its
+/// A scene model's morphs on a Borealis.Vulkan device: its flex controllers' weights as native morphs it with them (its
 /// animation, then the overrides), read once a frame into <see cref="Borealis.Backend.BackendMorphs"/>, which runs the
 /// model's flex rules itself.
 /// </summary>

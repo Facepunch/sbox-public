@@ -1,7 +1,7 @@
 namespace Sandbox.Rendering.Bridge;
 
 /// <summary>
-/// Renders to bitmaps on Borealis.Gpu: thumbnails, icons, map previews, game code's
+/// Renders to bitmaps on Borealis.Vulkan: thumbnails, icons, map previews, game code's
 /// <c>SceneUtility.RenderGameObjectToBitmap</c>.
 /// </summary>
 internal sealed partial class SceneBridge
@@ -27,7 +27,7 @@ internal sealed partial class SceneBridge
 		if ( bitmapTarget is null || bitmapTarget.Width != size.x || bitmapTarget.Height != size.y )
 		{
 			bitmapTarget?.Dispose();
-			output.BitmapTarget = bitmapTarget = Texture.CreateRenderTarget().WithSize( size.x, size.y ).WithFormat( ImageFormat.RGBA8888 ).Create( "Borealis.Gpu bitmap" );
+			output.BitmapTarget = bitmapTarget = Texture.CreateRenderTarget().WithSize( size.x, size.y ).WithFormat( ImageFormat.RGBA8888 ).Create( "Borealis.Vulkan bitmap" );
 		}
 
 		// A bitmap is never flipped (native's RenderPixels clears the flips)
@@ -38,7 +38,7 @@ internal sealed partial class SceneBridge
 		// Native loads what it draws before it renders, and so does this render: what a bitmap shows is usually new to the device
 		var device = MirrorContent.Gpu;
 		var async = device?.AsyncModels ?? false;
-		if ( device is not null && !BorealisGpuRenderBackend.KeepAsyncModelsForTest ) device.AsyncModels = false;
+		if ( device is not null && !BorealisVulkanRenderBackend.KeepAsyncModelsForTest ) device.AsyncModels = false;
 		try
 		{
 			if ( Graphics.IsActive )

@@ -20,7 +20,7 @@ public class SortComputeTests
 	public void OneGroupSortsAsTheStepsDo( int count )
 	{
 		TestGraphics.Require();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 		var previous = RenderBackend.Default;
 		RenderBackend.SetDefault( borealis );
 		var skips = borealis.Device.SkipDrawsUntilReady;
@@ -49,7 +49,7 @@ public class SortComputeTests
 		}
 	}
 
-	static uint[] Sort( BorealisGpuRenderBackend borealis, float[] distances, bool local )
+	static uint[] Sort( BorealisVulkanRenderBackend borealis, float[] distances, bool local )
 	{
 		var count = distances.Length;
 		var identity = new uint[count];
@@ -91,8 +91,8 @@ public class SortComputeTests
 		using var color = borealis.Services.CreateTexture( TextureDesc.Target( size, size, TextureFormat.RGBA16161616F ), "sort colour" );
 		using var depth = borealis.Services.CreateTexture( TextureDesc.Target( size, size, TextureFormat.D32FS8 ), "sort depth" );
 		using var target = new ViewTarget( color, depth, null );
-		using var frame = new BorealisGpuFrame( borealis );
-		using var view = new BorealisGpuView( borealis ) { Viewport = new Rect( 0, 0, size, size ) };
+		using var frame = new BorealisVulkanFrame( borealis );
+		using var view = new BorealisVulkanView( borealis ) { Viewport = new Rect( 0, 0, size, size ) };
 		frame.Adopt( target, new GpuViewConstants { ViewportMaxZ = 1.0f } );
 
 		using ( frame.Begin( view ) )

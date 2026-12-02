@@ -1,9 +1,10 @@
 using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2;
 using Borealis.Source2.Models;
-using GpuDevice = Borealis.Gpu.Device;
+using GpuDevice = Borealis.Vulkan.Device;
 
 namespace Sandbox.BorealisLab;
 
@@ -11,7 +12,7 @@ namespace Sandbox.BorealisLab;
 /// <c>-model-parity folder [-model path [-distance d] [-aim a]] [-mesh-groups mask] [-validation]</c>: checks s&amp;box models
 /// read by <see cref="ModelFile"/> against the engine's own model loading - vertex, triangle and draw counts, LOD count and
 /// switch distances, bounds and draw materials as <c>Model.MeshInfo</c> reports them, each draw's vertices, and bones and
-/// their bind pose - and renders each on a Borealis.Gpu device of its own under a sun, posed and morphed as the case says,
+/// their bind pose - and renders each on a Borealis.Vulkan device of its own under a sun, posed and morphed as the case says,
 /// into <c>borealis.png</c> in a folder of its own. The run exits 1 when the reader differs from the engine or validation
 /// reported errors.
 /// <para>
@@ -84,9 +85,9 @@ internal static class ModelParity
 
 		folder = System.IO.Path.GetFullPath( folder );
 
-		using var gpu = GpuDevice.Create( new DeviceOptions { ApplicationName = "Borealis Lab model parity", Validation = Args.Has( "-validation" ), Presentation = false, Message = m => Log.Info( $"Borealis.Gpu: {m.Severity} {m.Text}" ) } );
+		using var gpu = GpuDevice.Create( new DeviceOptions { ApplicationName = "Borealis Lab model parity", Validation = Args.Has( "-validation" ), Presentation = false, Message = m => Log.Info( $"Borealis.Vulkan: {m.Severity} {m.Text}" ) } );
 		using var device = new BackendDevice( gpu );
-		backend.Phase( $"Borealis.Gpu device ({gpu.Adapter.Name})" );
+		backend.Phase( $"Borealis.Vulkan device ({gpu.Adapter.Name})" );
 		device.Surfaces.Error = m => Log.Warning( $"Surface: {m}" );
 
 		var failed = 0;
@@ -102,7 +103,7 @@ internal static class ModelParity
 
 		gpu.WaitIdle();
 
-		var summary = $"Model parity: {cases.Length - failed} of {cases.Length} cases read as the engine loads them ({folder}); Borealis.Gpu validation errors {gpu.ValidationErrors}";
+		var summary = $"Model parity: {cases.Length - failed} of {cases.Length} cases read as the engine loads them ({folder}); Borealis.Vulkan validation errors {gpu.ValidationErrors}";
 		Log.Info( summary );
 		Console.WriteLine( summary );
 		return failed == 0 && gpu.ValidationErrors == 0 ? 0 : 1;
@@ -166,7 +167,7 @@ internal static class ModelParity
 			return new Shot( world, view );
 		}
 
-		// Borealis.Gpu: the model read by Borealis.Source2
+		// Borealis.Vulkan: the model read by Borealis.Source2
 		var previous = RenderHost.Current;
 		RenderHost.Current = new BackendRenderHost( device );
 		Color32[] borealis;
@@ -181,7 +182,7 @@ internal static class ModelParity
 			RenderHost.Current = previous;
 		}
 
-		backend.Phase( $"{test.Name}: Borealis.Gpu" );
+		backend.Phase( $"{test.Name}: Borealis.Vulkan" );
 
 		System.IO.Directory.CreateDirectory( folder );
 		Source2Backend.SavePng( borealis, Width, Height, System.IO.Path.Combine( folder, "borealis.png" ) );
@@ -393,7 +394,7 @@ internal static class ModelParity
 			errors.Add( $"mesh {mesh} draw {draw} of {engineIndices.Length} indices: {positions} positions, {uvs} uvs, {normals} normals, {tangents} tangents differ (first engine tangent {engine[engineIndices[0]].Tangent})" );
 	}
 
-	/// <summary>A Borealis.Gpu target's colour as 8-bit sRGB, encoded as a window's final blit encodes a float frame.</summary>
+	/// <summary>A Borealis.Vulkan target's colour as 8-bit sRGB, encoded as a window's final blit encodes a float frame.</summary>
 	internal static Color32[] ReadBack( BackendDevice device, ViewTarget target, int width = Width, int height = Height )
 	{
 		var gpu = device.Gpu;
@@ -402,7 +403,7 @@ internal static class ModelParity
 		var bytes = width * height * 8;
 		var buffer = gpu.CreateBuffer( new BufferInfo { Size = bytes, Memory = MemoryLocation.Readback, Name = "Model parity readback" } );
 		var list = gpu.BeginCommandList( QueueType.Graphics, "Model parity readback" );
-		list.Barrier( Borealis.Gpu.TextureBarrier.Transition( texture, layout, ImageLayout.CopySource, PipelineStage.AllCommands, MemoryAccess.MemoryWrite, PipelineStage.Transfer, MemoryAccess.TransferRead ) );
+		list.Barrier( Borealis.Vulkan.TextureBarrier.Transition( texture, layout, ImageLayout.CopySource, PipelineStage.AllCommands, MemoryAccess.MemoryWrite, PipelineStage.Transfer, MemoryAccess.TransferRead ) );
 		list.CopyTextureToBuffer( texture, 0, 0, buffer );
 		list.Barrier( new BufferBarrier { Buffer = buffer, SourceStage = PipelineStage.Transfer, SourceAccess = MemoryAccess.TransferWrite, DestinationStage = PipelineStage.Host, DestinationAccess = MemoryAccess.HostRead } );
 		gpu.Wait( gpu.Submit( list ) );

@@ -4,7 +4,7 @@ namespace Sandbox.Rendering;
 
 /// <summary>
 /// How a scene camera's view is rendered: Borealis (Sandbox.Rendering's bridge, registered at startup), or nothing in a
-/// process without a Borealis.Gpu device. Every path that renders a scene ends in one of <see cref="SceneCamera"/>'s entry
+/// process without a Borealis.Vulkan device. Every path that renders a scene ends in one of <see cref="SceneCamera"/>'s entry
 /// points, which forward here, so the process's renderer takes them all. See docs/reference/borealis-render-paths.md.
 /// </summary>
 internal interface ISceneRenderer
@@ -104,23 +104,23 @@ internal readonly record struct ActiveSceneView( SceneCamera Camera, Transform T
 	float ZFar, Vector2 Size, bool Orthographic, Matrix? Projection, bool Capture );
 
 /// <summary>
-/// Which <see cref="ISceneRenderer"/> renders scenes: Borealis in a process drawing on Borealis.Gpu,
+/// Which <see cref="ISceneRenderer"/> renders scenes: Borealis in a process drawing on Borealis.Vulkan,
 /// <see cref="None"/> in any other (a server, a headless test, a content worker), which renders nothing.
 /// </summary>
 internal static class SceneRenderer
 {
 	/// <summary>
-	/// What renders in a process without a Borealis.Gpu device: nothing.
+	/// What renders in a process without a Borealis.Vulkan device: nothing.
 	/// </summary>
 	public static ISceneRenderer None { get; } = new NoSceneRenderer();
 
 	/// <summary>
-	/// Borealis, through the GameObject bridge, on Borealis.Gpu. Set by Sandbox.Rendering when the app system installs it.
+	/// Borealis, through the GameObject bridge, on Borealis.Vulkan. Set by Sandbox.Rendering when the app system installs it.
 	/// </summary>
 	public static ISceneRenderer Borealis { get; set; }
 
 	/// <summary>
-	/// What renders this frame: Borealis on a Borealis.Gpu device when it's installed, <see cref="None"/> otherwise.
+	/// What renders this frame: Borealis on a Borealis.Vulkan device when it's installed, <see cref="None"/> otherwise.
 	/// </summary>
 	public static ISceneRenderer Current { get; private set; } = None;
 
@@ -176,7 +176,7 @@ internal static class SceneRenderer
 	static readonly List<SceneWorld> forgottenWorlds = new();
 
 	// The main thread, while the render thread draws a frame handed to it
-	static bool WhileDrawing => !ThreadSafe.IsRenderThread && BorealisGpuRenderBackend.DrawingOnRenderThread;
+	static bool WhileDrawing => !ThreadSafe.IsRenderThread && BorealisVulkanRenderBackend.DrawingOnRenderThread;
 
 	/// <summary>
 	/// The render thread has drawn the frame handed to it (the main thread joined it): the cameras and worlds that went while

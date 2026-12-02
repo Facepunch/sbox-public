@@ -155,7 +155,7 @@ internal static class ManagedTools
 
 	internal static void NativeHook( string name, IntPtr arg0, IntPtr arg1, IntPtr arg2 )
 	{
-		// Native tool views on Borealis.Gpu, every frame: no reflection
+		// Native tool views on Borealis.Vulkan, every frame: no reflection
 		switch ( name )
 		{
 			case "RenderToolScene":

@@ -5,7 +5,7 @@ namespace Editor;
 
 /// <summary>
 /// Native tools reading a texture's pixels (<c>ToolsReadTexturePixels</c>: the material editor's compiled texture widget):
-/// on Borealis.Gpu its device holds the texture, so it's read from there by the texture's resource name.
+/// on Borealis.Vulkan its device holds the texture, so it's read from there by the texture's resource name.
 /// </summary>
 internal static unsafe class ToolTexturePixels
 {
@@ -22,13 +22,13 @@ internal static unsafe class ToolTexturePixels
 
 	/// <summary>
 	/// Read the mip of the size asked for as BGRA8 into the request's pixels, and mark it handled; left clear (Source 2
-	/// reads it) without Borealis.Gpu, or for a texture it can't find.
+	/// reads it) without Borealis.Vulkan, or for a texture it can't find.
 	/// </summary>
 	internal static void Read( IntPtr requestPointer )
 	{
 		if ( requestPointer == IntPtr.Zero ) return;
 		ref var request = ref *(Request*)requestPointer;
-		if ( RenderBackend.Default is not BorealisGpuRenderBackend ) return;
+		if ( RenderBackend.Default is not BorealisVulkanRenderBackend ) return;
 		if ( request.Pixels == null || request.Width < 1 || request.Height < 1 || request.ResourceName == IntPtr.Zero ) return;
 
 		var name = Marshal.PtrToStringUTF8( request.ResourceName );
@@ -52,7 +52,7 @@ internal static unsafe class ToolTexturePixels
 		}
 		catch ( Exception e )
 		{
-			Log.Warning( e, $"Reading {name}'s pixels on Borealis.Gpu: {e.Message}" );
+			Log.Warning( e, $"Reading {name}'s pixels on Borealis.Vulkan: {e.Message}" );
 		}
 	}
 }

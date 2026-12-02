@@ -24,7 +24,7 @@ internal sealed class BridgeCustomObject : CustomObject
 		// Queue overlays for the camera output after post processing.
 		if ( !view.IsShadow && (layer.Runs & (MeshRuns.OverlayWithDepth | MeshRuns.OverlayWithoutDepth)) != 0 )
 		{
-			BorealisGpuCustomDraw.DeferOverlay( context, view.View, (layer.Runs & MeshRuns.OverlayWithDepth) != 0, Source );
+			BorealisVulkanCustomDraw.DeferOverlay( context, view.View, (layer.Runs & MeshRuns.OverlayWithDepth) != 0, Source );
 			return;
 		}
 
@@ -36,7 +36,7 @@ internal sealed class BridgeCustomObject : CustomObject
 		}
 
 		if ( layerType is not (SceneLayerType.Opaque or SceneLayerType.Translucent) ) return;
-		BorealisGpuCustomDraw.Draw( context, layerType, view.View, render ??= Source.RenderInternal, cameraAttributes: CameraAttributes( view ), lightingWorld: view.World, subWorlds: view.View.SubWorlds );
+		BorealisVulkanCustomDraw.Draw( context, layerType, view.View, render ??= Source.RenderInternal, cameraAttributes: CameraAttributes( view ), lightingWorld: view.World, subWorlds: view.View.SubWorlds );
 	}
 
 	/// <summary>Draws a run in one borrowed block. Overlays are deferred individually to camera output.</summary>
@@ -53,12 +53,12 @@ internal sealed class BridgeCustomObject : CustomObject
 		if ( layer.Depth || view.IsShadow )
 		{
 			var shadow = layer.LayerType == MeshLayerType.Shadow;
-			BorealisGpuCustomDraw.DrawRun( context, run, layerType, view.View, layer.ShaderMode, shadow ? view.DepthBias : 0, shadow ? view.SlopeScaledDepthBias : 0, CameraAttributes( view ) );
+			BorealisVulkanCustomDraw.DrawRun( context, run, layerType, view.View, layer.ShaderMode, shadow ? view.DepthBias : 0, shadow ? view.SlopeScaledDepthBias : 0, CameraAttributes( view ) );
 			return;
 		}
 
 		if ( layerType is not (SceneLayerType.Opaque or SceneLayerType.Translucent) ) return;
-		BorealisGpuCustomDraw.DrawRun( context, run, layerType, view.View, cameraAttributes: CameraAttributes( view ), lightingWorld: view.World, subWorlds: view.View.SubWorlds );
+		BorealisVulkanCustomDraw.DrawRun( context, run, layerType, view.View, cameraAttributes: CameraAttributes( view ), lightingWorld: view.World, subWorlds: view.View.SubWorlds );
 	}
 
 	/// <summary>
@@ -74,6 +74,6 @@ internal sealed class BridgeCustomObject : CustomObject
 	internal static void DrawDepthOnGpu( GpuContext context, ViewPass view, MeshLayer layer, Action draw )
 	{
 		var shadow = layer.LayerType == MeshLayerType.Shadow;
-		BorealisGpuCustomDraw.Draw( context, (SceneLayerType)layer.LayerType, view.View, draw, layer.ShaderMode, shadow ? view.DepthBias : 0, shadow ? view.SlopeScaledDepthBias : 0, CameraAttributes( view ) );
+		BorealisVulkanCustomDraw.Draw( context, (SceneLayerType)layer.LayerType, view.View, draw, layer.ShaderMode, shadow ? view.DepthBias : 0, shadow ? view.SlopeScaledDepthBias : 0, CameraAttributes( view ) );
 	}
 }

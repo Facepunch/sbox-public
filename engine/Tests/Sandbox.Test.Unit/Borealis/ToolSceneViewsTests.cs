@@ -6,7 +6,7 @@ namespace BorealisTests;
 
 /// <summary>
 /// The hand-over from a native tool scene view (<c>ToolSceneManagedRender_t</c>, src/public/toolscene/toolscene.h) to
-/// <see cref="ToolSceneViews"/>, which draws it on Borealis.Gpu.
+/// <see cref="ToolSceneViews"/>, which draws it on Borealis.Vulkan.
 /// </summary>
 [TestClass]
 public class ToolSceneViewsTests

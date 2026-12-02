@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2;
 using Borealis.Source2.Materials;
 using Borealis.Source2.Models;
@@ -9,7 +10,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using GpuDevice = Borealis.Gpu.Device;
+using GpuDevice = Borealis.Vulkan.Device;
 using Matrix4x4 = System.Numerics.Matrix4x4;
 using V2 = System.Numerics.Vector2;
 using V3 = System.Numerics.Vector3;
@@ -133,7 +134,7 @@ internal sealed class MapObject
 }
 
 /// <summary>
-/// A compiled map read with Borealis.Source2 and uploaded to a Borealis.Gpu device: its world node's scene objects and
+/// A compiled map read with Borealis.Source2 and uploaded to a Borealis.Vulkan device: its world node's scene objects and
 /// aggregates, their models' geometry in one vertex and one index buffer, and their materials' colour textures.
 /// Entities (props placed as entities, lights), the 3D skybox, lightmaps and probes aren't read.
 /// </summary>

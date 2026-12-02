@@ -1,4 +1,4 @@
-// fsr1_rcas: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// fsr1_rcas: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: DevShader = true;
 // HEADER: Description = "FSR1 RCAS sharpening pass";
 

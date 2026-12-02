@@ -82,7 +82,7 @@ public partial class Texture : Resource, IDisposable
 
 	/// <summary>
 	/// What the texture was made with, until the device that draws it has made its copy from it: a process whose only device is
-	/// Borealis.Gpu's (<see cref="RenderBackend.IsOnlyDevice"/>) lets the pixels go then, and what reads them back
+	/// Borealis.Vulkan's (<see cref="RenderBackend.IsOnlyDevice"/>) lets the pixels go then, and what reads them back
 	/// (<see cref="GetPixels(int)"/> and the rest) reads that copy. Kept where another device might still make its own copy from them,
 	/// and where nothing draws (<see cref="HeadlessRenderBackend"/> reads them back): the pixel data, or the colour it was cleared to.
 	/// Null once the texture has been changed since.
@@ -106,7 +106,7 @@ public partial class Texture : Resource, IDisposable
 
 	/// <summary>
 	/// A view Borealis rendered into a texture of its own drew this render target last (a command list's
-	/// <c>DrawReflection</c> or <c>DrawView</c> on Borealis.Gpu): what reads it through the engine reads that texture, until the
+	/// <c>DrawReflection</c> or <c>DrawView</c> on Borealis.Vulkan): what reads it through the engine reads that texture, until the
 	/// engine writes the target itself.
 	/// </summary>
 	internal bool DrawnByView

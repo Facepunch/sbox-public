@@ -1,4 +1,4 @@
-// PerViewConstantBuffer_t is bound by name. Its layout must match the engine's view constants and Borealis.Gpu's
+// PerViewConstantBuffer_t is bound by name. Its layout must match the engine's view constants and Borealis.Vulkan's
 // ViewConstants.
 #ifndef COMMON_FXC
 #define COMMON_FXC

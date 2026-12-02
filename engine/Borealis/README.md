@@ -3,8 +3,8 @@
 s&box's C# scene renderer. Everything the game, editor and panel apps draw goes through it.
 
 Borealis owns render objects, visibility, lighting and frame recording. It draws through a device its host supplies
-(`GpuDevice`, `GpuContext`); in s&box that is [Borealis.Backend](../Borealis.Backend/) on Borealis.Gpu, our Vulkan
-backend. It knows nothing about GameObjects, cameras or native scene views: [Sandbox.Rendering](../Sandbox.Rendering/README.md)
+(`GpuDevice`, `GpuContext`); in s&box that is [Borealis.Backend](../Borealis.Backend/) on
+[Borealis.Vulkan](../Borealis.Vulkan/). It knows nothing about GameObjects, cameras or native scene views: [Sandbox.Rendering](../Sandbox.Rendering/README.md)
 mirrors scenes into it. Keep engine and tool integration in that bridge.
 
 Dedicated servers, headless apps and content workers draw nothing.
@@ -17,13 +17,13 @@ Dedicated servers, headless apps and content workers draw nothing.
 | [World/Objects](World/Objects/) | Meshes, lights, envmaps, decals and their `RenderMesh` data. |
 | [World/Environment](World/Environment/) | Scene lighting, light probe volumes, fog settings, 3D skybox. |
 | [Culling](Culling/) | Spatial tree, frustum and screen-size culling. |
-| [Pipeline](Pipeline/) | Views, frames, targets, collection, preparation, recording. |
+| [Pipeline](Pipeline/) | Views, frames, targets, collection, preparation, recording, view environment, shared passes. |
 | [Pipeline/Features](Pipeline/Features/) | `RenderFeature`s: meshes, aggregates, clustered light/probe/decal binning. |
 | [Pipeline/Layers](Pipeline/Layers/) | Render passes and their resource dependencies. |
-| [Pipeline/Shadows](Pipeline/Shadows/) | Shadow views, culled and prepared like the main view. |
-| [Pipeline/Fog](Pipeline/Fog/) | Volumetric fog. |
+| [Pipeline/Shadows](Pipeline/Shadows/) | Shadow views, culled and prepared like the main view; contact shadows. |
+| [Pipeline/Fog](Pipeline/Fog/) | Volumetric fog and the fog constants. |
 | [Shadows](Shadows/) | `ShadowMapper`: shadow allocation, caching, time slicing. |
-| [Gpu](Gpu/) | `GpuDevice`/`GpuContext`, uploads, transform buffers, shared passes. |
+| [Gpu](Gpu/) | The device contract (`GpuDevice`, `GpuContext`, resources), uploads, transform buffers. |
 | [Diagnostics](Diagnostics/) | Stats, debug views, profiler zones. |
 
 Public types are in `Borealis`; internals also use `.Features`, `.Culling`, `.Shadows` and `.Gpu`
@@ -64,13 +64,13 @@ From the repo root. Close BorealisLab first; it locks `game/bin/managed`.
 ```powershell
 dotnet run --project engine/Tools/SboxBuild/SboxBuild.csproj -- build --skip-native
 dotnet test -c Release --no-build engine/Tests/Borealis.Test
-dotnet test -c Release engine/Tests/Borealis.Gpu.Test
+dotnet test -c Release engine/Tests/Borealis.Vulkan.Test
 dotnet run --project engine/Tools/SboxBuild/SboxBuild.csproj -- borealis-render-tests
 ```
 
 - **Borealis.Test** – headless device that records what frames submit. Tests that prepare frames use
   `[DoNotParallelize]` (`ShadowMapper` and `Application.FrameCount` are static).
-- **Borealis.Gpu.Test** – real Vulkan, fresh device per test, validation checked at shutdown. Tests that install a
+- **Borealis.Vulkan.Test** – real Vulkan, fresh device per test, validation checked at shutdown. Tests that install a
   render host or prepare frames derive from `RenderGpuTest` and run serially.
 - **Render tests** – BorealisLab captures the lab presets on Lavapipe and compares them with
   [GoldenTruth/Borealis](../Tests/GoldenTruth/Borealis/). `-golden-truth-update` approves new images.
@@ -88,7 +88,7 @@ bin/managed/borealislab.exe -construct -real
 ```
 
 The first opens a 1920x1080 window with every lab preset listed and a VSync switch; Left/Right step presets. The
-second times Construct's frames on Borealis.Gpu (`-map ident` for another map). Warm up before measuring. Add a preset to `LabPresets` for each new
+second times Construct's frames on Borealis.Vulkan (`-map ident` for another map). Warm up before measuring. Add a preset to `LabPresets` for each new
 feature.
 
 ## Debugging

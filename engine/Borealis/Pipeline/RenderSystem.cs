@@ -144,7 +144,7 @@ public sealed partial class RenderSystem : IDisposable
 	public static void WarmUp()
 	{
 		SharedPasses.WarmUp();
-		Gpu.ContactShadows.WarmUp();
+		Borealis.Shadows.ContactShadows.WarmUp();
 		OutputFlipLayer.WarmUp();
 		Borealis.Shadows.ShadowSystem.WarmUp();
 	}

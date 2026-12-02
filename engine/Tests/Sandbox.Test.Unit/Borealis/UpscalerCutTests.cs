@@ -1,7 +1,7 @@
 namespace BorealisTests;
 
 /// <summary>
-/// A temporal upscaler's camera cuts on Borealis.Gpu (<see cref="BorealisGpuUpscaler.CutDetector"/>): a teleport, a sharp
+/// A temporal upscaler's camera cuts on Borealis.Vulkan (<see cref="BorealisVulkanUpscaler.CutDetector"/>): a teleport, a sharp
 /// turn, another world or a gap in the frames resets its history; ordinary movement doesn't.
 /// </summary>
 [TestClass]
@@ -10,7 +10,7 @@ public class UpscalerCutTests
 	[TestMethod]
 	public void CutsAreTeleportsTurnsWorldChangesAndGaps()
 	{
-		var cuts = new BorealisGpuUpscaler.CutDetector();
+		var cuts = new BorealisVulkanUpscaler.CutDetector();
 		var world = new object();
 		var start = new Vector3( 100, 200, 64 );
 		var facing = Rotation.FromYaw( 90 );

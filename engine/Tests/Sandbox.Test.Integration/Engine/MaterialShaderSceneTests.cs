@@ -1,7 +1,7 @@
 namespace EngineTests;
 
 /// <summary>
-/// A material's shader set in code (<see cref="Material.Shader"/>) is the shader the scene draws it with on Borealis.Gpu
+/// A material's shader set in code (<see cref="Material.Shader"/>) is the shader the scene draws it with on Borealis.Vulkan
 /// (<c>MirrorContent.Material</c>): a copy of a file's material switched to glass is glass, with nothing else set on it, and
 /// switched back it's opaque again.
 /// </summary>
@@ -13,7 +13,7 @@ public class MaterialShaderSceneTests
 	public void ACopySwitchedToGlassIsGlassInTheScene()
 	{
 		TestGraphics.Require();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 
 		var host = Borealis.RenderHost.Current;
 		Borealis.RenderHost.Current = new DeviceHost( borealis.Services );

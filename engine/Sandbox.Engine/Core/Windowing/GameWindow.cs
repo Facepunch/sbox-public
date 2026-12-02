@@ -21,11 +21,11 @@ internal sealed partial class GameWindow : IDisposable
 	bool attached;
 	VideoMode startupVideoMode;
 
-	// The window's swap chain on Borealis.Gpu (docs/reference/borealis-gpu-path.md)
-	BorealisGpuWindow borealis;
+	// The window's swap chain on Borealis.Vulkan (docs/reference/borealis-vulkan-path.md)
+	BorealisVulkanWindow borealis;
 
-	/// <summary>The window's swap chain on Borealis.Gpu; null in a process that doesn't draw.</summary>
-	internal BorealisGpuWindow Borealis => borealis;
+	/// <summary>The window's swap chain on Borealis.Vulkan; null in a process that doesn't draw.</summary>
+	internal BorealisVulkanWindow Borealis => borealis;
 
 	internal IntPtr Handle => window.Handle;
 
@@ -84,20 +84,20 @@ internal sealed partial class GameWindow : IDisposable
 
 	void AttachSwapChain( VideoMode mode )
 	{
-		if ( RenderBackend.Default is BorealisGpuRenderBackend device )
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend device )
 		{
-			borealis = new BorealisGpuWindow( device, window.Handle, mode.VSync ) { Samples = SampleCount( mode.Multisample ) };
+			borealis = new BorealisVulkanWindow( device, window.Handle, mode.VSync ) { Samples = SampleCount( mode.Multisample ) };
 
 			// Scene changes are written at the sync point, unless the game runs serially
 			// and a frame's drawing runs on the render thread while the main thread records the next one
-			if ( BorealisGpuFrameThread.Enabled )
+			if ( BorealisVulkanFrameThread.Enabled )
 			{
 				Rendering.RenderSync.DeferWrites = true;
-				Rendering.RenderSync.Overlapping = BorealisGpuFrameThread.Draws;
+				Rendering.RenderSync.Overlapping = BorealisVulkanFrameThread.Draws;
 			}
 		}
 
-		// Without Borealis.Gpu nothing draws into the window
+		// Without Borealis.Vulkan nothing draws into the window
 		GameWindowNative.Attach( window.Handle, default );
 		attached = true;
 		WarnIfFailed( Sdl.StartTextInput( window.Handle ) );
@@ -194,7 +194,7 @@ internal sealed partial class GameWindow : IDisposable
 
 		if ( !ApplyWindowMode( video.Window ) ) return;
 
-		// A Borealis.Gpu swap chain follows the window's size every frame (Render); only vsync is a mode of its own
+		// A Borealis.Vulkan swap chain follows the window's size every frame (Render); only vsync is a mode of its own
 		if ( borealis is not null )
 		{
 			borealis.SetVSync( video.VSync );
@@ -203,7 +203,7 @@ internal sealed partial class GameWindow : IDisposable
 		if ( pendingMode == video ) pendingMode = null;
 	}
 
-	/// <summary>Samples per pixel a game window's scenes render with on Borealis.Gpu: the setting, as the device allows it.</summary>
+	/// <summary>Samples per pixel a game window's scenes render with on Borealis.Vulkan: the setting, as the device allows it.</summary>
 	static int SampleCount( RenderMultisampleType multisample ) => Graphics.RenderMultiSampleToNum( Graphics.BestMultisampleType( multisample ) );
 
 	bool ApplyWindowMode( WindowMode requested )

@@ -10,7 +10,7 @@ internal sealed partial class GameWindow
 
 	/// <summary>
 	/// The frame gate: native's loop calls it after the frame's rendering has finished, and renders the next frame only if
-	/// it returns true. On Borealis.Gpu it presents the frame <see cref="Render"/> drew; without it there's nothing to present.
+	/// it returns true. On Borealis.Vulkan it presents the frame <see cref="Render"/> drew; without it there's nothing to present.
 	/// </summary>
 	internal static bool Present()
 	{
@@ -25,7 +25,7 @@ internal sealed partial class GameWindow
 				game.presented = game.borealis.PresentFrame();
 				if ( game.presented ) game.PresentedForLatency();
 			}
-			game.UpdateBorealisGpuTitle();
+			game.UpdateBorealisVulkanTitle();
 		}
 
 		return true;
@@ -35,11 +35,11 @@ internal sealed partial class GameWindow
 	// device frame itself
 	bool handedOver;
 
-	// Whether this engine frame presented on Borealis.Gpu, so the next one's device frame starts ahead (HandOverFrame)
+	// Whether this engine frame presented on Borealis.Vulkan, so the next one's device frame starts ahead (HandOverFrame)
 	bool presented;
 
 	/// <summary>
-	/// At the end of the native frame, once mode changes are applied: when this frame presented on Borealis.Gpu, hand the
+	/// At the end of the native frame, once mode changes are applied: when this frame presented on Borealis.Vulkan, hand the
 	/// next frame's device frame start and the window's next acquire to the frame thread, so the wait for the GPU and the
 	/// swap chain is off the main thread while it ends this frame and runs the next one's game code.
 	/// </summary>
@@ -57,7 +57,7 @@ internal sealed partial class GameWindow
 
 		if ( !presented ) return;
 		presented = false;
-		if ( RenderBackend.Default is BorealisGpuRenderBackend backend ) backend.HandOverFrame( borealis );
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend backend ) backend.HandOverFrame( borealis );
 	}
 
 	/// <summary>
@@ -66,7 +66,7 @@ internal sealed partial class GameWindow
 	/// </summary>
 	internal void JoinRenderThread()
 	{
-		if ( borealis is not null ) BorealisGpuRenderBackend.JoinRenderThread();
+		if ( borealis is not null ) BorealisVulkanRenderBackend.JoinRenderThread();
 	}
 
 	/// <summary>
@@ -75,21 +75,21 @@ internal sealed partial class GameWindow
 	/// </summary>
 	internal void StopRenderThread()
 	{
-		if ( borealis is null || RenderBackend.Default is not BorealisGpuRenderBackend backend ) return;
+		if ( borealis is null || RenderBackend.Default is not BorealisVulkanRenderBackend backend ) return;
 		backend.StopFrameThread();
 		backend.WriteStagedNow();
 		borealis.PresentAhead();
 	}
 
 	/// <summary>Whether the render thread is drawing a frame handed to it: what the frame's end disposes of waits for it.</summary>
-	internal bool DrawingOnRenderThread => borealis is not null && BorealisGpuRenderBackend.DrawingOnRenderThread;
+	internal bool DrawingOnRenderThread => borealis is not null && BorealisVulkanRenderBackend.DrawingOnRenderThread;
 
 	internal void Render()
 	{
 		try
 		{
-			// Without a Borealis.Gpu device there's nothing to draw on
-			if ( borealis is not null ) RenderOnBorealisGpu();
+			// Without a Borealis.Vulkan device there's nothing to draw on
+			if ( borealis is not null ) RenderOnBorealisVulkan();
 		}
 		finally
 		{
@@ -99,11 +99,11 @@ internal sealed partial class GameWindow
 	}
 
 	/// <summary>
-	/// A frame on Borealis.Gpu: the game's and the menu's cameras draw into the window's target (<see cref="BorealisGpuWindow.Drawing"/>),
+	/// A frame on Borealis.Vulkan: the game's and the menu's cameras draw into the window's target (<see cref="BorealisVulkanWindow.Drawing"/>),
 	/// then the overlay, in the block that copies it into the acquired image. Scene panels render into their textures first,
 	/// in blocks of their own. A minimised window draws nothing.
 	/// </summary>
-	void RenderOnBorealisGpu()
+	void RenderOnBorealisVulkan()
 	{
 		using var _ = WindowFrameTiming.Scope();
 		if ( !borealis.Update( window.PixelSize ) ) return;
@@ -133,17 +133,17 @@ internal sealed partial class GameWindow
 			drawnScene = null;
 			drawnCameras.Clear();
 			extractThrew = true;
-			if ( BorealisGpuErrors.ShouldLog( e ) ) Log.Warning( e, $"Preparing the frame's cameras threw, so the game isn't drawn this frame: {e.Message}" );
+			if ( BorealisVulkanErrors.ShouldLog( e ) ) Log.Warning( e, $"Preparing the frame's cameras threw, so the game isn't drawn this frame: {e.Message}" );
 		}
 
 		// The drawing on the render thread, which presents it, unless this frame draws here (InlineReason)
 		var inline = InlineReason();
 		LastInlineReason = inline;
-		if ( inline is null && RenderBackend.Default is BorealisGpuRenderBackend backend && backend.HandOverRenderFrame( borealis, drawFrame ??= DrawFrame ) )
+		if ( inline is null && RenderBackend.Default is BorealisVulkanRenderBackend backend && backend.HandOverRenderFrame( borealis, drawFrame ??= DrawFrame ) )
 		{
 			handedOver = true;
 			HandedOverFrame = Application.FrameCount;
-			BorealisGpuFrameLatency.HandedOver( Application.FrameCount );
+			BorealisVulkanFrameLatency.HandedOver( Application.FrameCount );
 			return;
 		}
 
@@ -165,7 +165,7 @@ internal sealed partial class GameWindow
 	// The window's frame was presented: the GPU's last work for it is watched for its input-to-GPU latency
 	void PresentedForLatency()
 	{
-		if ( RenderBackend.Default is BorealisGpuRenderBackend backend ) BorealisGpuFrameLatency.Presented( backend.Device, Application.FrameCount, backend.Device.LastFlushed( global::Borealis.Gpu.QueueType.Graphics ) );
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend backend ) BorealisVulkanFrameLatency.Presented( backend.Device, Application.FrameCount, backend.Device.LastFlushed( global::Borealis.Vulkan.QueueType.Graphics ) );
 	}
 
 	// What the frame draws, prepared by the extract: the game's scene and its cameras in order (null with nothing extracted:
@@ -196,8 +196,8 @@ internal sealed partial class GameWindow
 	// Why this frame draws on the main thread whatever the game draws in it, or null (known before the extract)
 	internal static string DrawsHereAnyway()
 	{
-		if ( !BorealisGpuFrameThread.Enabled ) return "serial";
-		if ( !BorealisGpuFrameThread.Draws ) return "off";
+		if ( !BorealisVulkanFrameThread.Enabled ) return "serial";
+		if ( !BorealisVulkanFrameThread.Draws ) return "off";
 		if ( ScreenRecorder.IsRecording() ) return "recording";
 		return null;
 	}
@@ -219,22 +219,22 @@ internal sealed partial class GameWindow
 		{
 			DrawWindow();
 		}
-		catch ( Exception e ) when ( !(e is Borealis.Gpu.GpuException { IsDeviceLost: true }) )
+		catch ( Exception e ) when ( !(e is Borealis.Vulkan.GpuException { IsDeviceLost: true }) )
 		{
-			if ( BorealisGpuErrors.ShouldLog( e ) ) Log.Warning( e, $"The render thread's frame threw: {e.Message}" );
+			if ( BorealisVulkanErrors.ShouldLog( e ) ) Log.Warning( e, $"The render thread's frame threw: {e.Message}" );
 		}
 
-		BorealisGpuFrameLatency.Drawn( Application.FrameCount, System.Diagnostics.Stopwatch.GetElapsedTime( drawStart ).TotalMilliseconds );
+		BorealisVulkanFrameLatency.Drawn( Application.FrameCount, System.Diagnostics.Stopwatch.GetElapsedTime( drawStart ).TotalMilliseconds );
 		if ( borealis.PresentFrame() ) PresentedForLatency();
 	}
 
 	void DrawWindow()
 	{
 		// Envmap cube faces the frame's output left for its drawing, before anything draws into the window
-		BorealisGpuFrameThread.Doing = "envmap captures";
+		BorealisVulkanFrameThread.Doing = "envmap captures";
 		Rendering.SceneRenderer.Current.DrawCaptures();
 
-		BorealisGpuFrameThread.Doing = "the window's begin";
+		BorealisVulkanFrameThread.Doing = "the window's begin";
 		using ( WindowBeginTiming.Scope() )
 		{
 			if ( !borealis.BeginFrame( Color.Black ) ) return;
@@ -242,41 +242,41 @@ internal sealed partial class GameWindow
 
 		try
 		{
-			BorealisGpuFrameThread.Doing = "the game's cameras";
+			BorealisVulkanFrameThread.Doing = "the game's cameras";
 			using ( gameRender.Start() )
 			{
 				if ( drawnScene is not null )
 				{
 					drawnScene.DrawRender( drawnCameras, default, null );
-					if ( drawnCameras.Count > 0 ) BorealisGpuRenderBackend.MarkRevealRendered( drawnScene );
+					if ( drawnCameras.Count > 0 ) BorealisVulkanRenderBackend.MarkRevealRendered( drawnScene );
 				}
 				else if ( !extractThrew ) IGameInstanceDll.Current?.OnRender( default );
 			}
 		}
 		finally
 		{
-			BorealisGpuFrameThread.Doing = "the overlay";
+			BorealisVulkanFrameThread.Doing = "the overlay";
 			using ( WindowOverlayTiming.Scope() )
 				borealis.EndFrame( Graphics.RenderOverlay );
-			BorealisGpuFrameThread.Doing = "the present";
+			BorealisVulkanFrameThread.Doing = "the present";
 		}
 	}
 
-	BorealisGpuTitle borealisTitle;
+	BorealisVulkanTitle borealisTitle;
 
-	// Live stats in the title on Borealis.Gpu: the game's name, else the map's, else the window's own
-	void UpdateBorealisGpuTitle()
+	// Live stats in the title on Borealis.Vulkan: the game's name, else the map's, else the window's own
+	void UpdateBorealisVulkanTitle()
 	{
-		if ( RenderBackend.Default is not BorealisGpuRenderBackend backend ) return;
-		borealisTitle ??= new BorealisGpuTitle();
+		if ( RenderBackend.Default is not BorealisVulkanRenderBackend backend ) return;
+		borealisTitle ??= new BorealisVulkanTitle();
 		borealisTitle.Frame( borealis, backend, Application.GamePackage?.Title ?? backend.LastMap ?? title, setTitle ??= window.SetTitle );
 	}
 
 	Action<System.Text.StringBuilder> setTitle;
 
-	// Where a Borealis.Gpu window's frame goes, in the dev tools' timings
-	static readonly Sandbox.Diagnostics.PerformanceStats.Timings WindowFrameTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Gpu window" );
-	static readonly Sandbox.Diagnostics.PerformanceStats.Timings WindowBeginTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Gpu window begin" );
-	static readonly Sandbox.Diagnostics.PerformanceStats.Timings WindowOverlayTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Gpu window overlay" );
-	static readonly Sandbox.Diagnostics.PerformanceStats.Timings WindowPresentTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Gpu window present" );
+	// Where a Borealis.Vulkan window's frame goes, in the dev tools' timings
+	static readonly Sandbox.Diagnostics.PerformanceStats.Timings WindowFrameTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan window" );
+	static readonly Sandbox.Diagnostics.PerformanceStats.Timings WindowBeginTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan window begin" );
+	static readonly Sandbox.Diagnostics.PerformanceStats.Timings WindowOverlayTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan window overlay" );
+	static readonly Sandbox.Diagnostics.PerformanceStats.Timings WindowPresentTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis.Vulkan window present" );
 }

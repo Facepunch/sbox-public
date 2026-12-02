@@ -88,9 +88,9 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	internal SdlWindow Window { get; set; }
 	SceneCamera _camera;
 
-	// The swap chain and target the window presents on Borealis.Gpu
+	// The swap chain and target the window presents on Borealis.Vulkan
 	// and the camera drawing into it (which then only holds the background settings)
-	BorealisGpuWindow _borealis;
+	BorealisVulkanWindow _borealis;
 	SceneWorld _world;
 
 	/// <summary>
@@ -839,7 +839,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	/// </summary>
 	internal void CreateRenderer( string name, bool vsync )
 	{
-		if ( RenderBackend.Default is BorealisGpuRenderBackend borealis ) _borealis = new BorealisGpuWindow( borealis, Window.Handle, vsync );
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend borealis ) _borealis = new BorealisVulkanWindow( borealis, Window.Handle, vsync );
 
 		_world = new SceneWorld();
 

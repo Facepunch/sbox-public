@@ -1,4 +1,4 @@
-// framecopy_tail_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// framecopy_tail_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: DevShader = true;
 // HEADER: Description = "The frame buffer copy's last mips, 32x32 and smaller, in one group";
 // Each mip uses framecopy_mips_cs's sRGB Gaussian filter. Keep intermediate levels in shared half precision to match

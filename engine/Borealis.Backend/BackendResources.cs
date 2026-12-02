@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Materials;
 using Borealis.Source2.Shaders;
 using System.Linq;
@@ -8,7 +9,7 @@ using System.Threading;
 namespace Borealis.Backend;
 
 /// <summary>
-/// A Borealis texture that's a <see cref="Borealis.Gpu"/> texture. It remembers the layout its last recorded use left it
+/// A Borealis texture that's a <see cref="Borealis.Vulkan"/> texture. It remembers the layout its last recorded use left it
 /// in, so Borealis's barriers, which name only where a texture is going, become full transitions.
 /// </summary>
 internal sealed class BackendTexture : GpuTexture
@@ -151,7 +152,7 @@ internal interface ITextureLease : IDisposable
 }
 
 /// <summary>
-/// A <see cref="GpuBuffer"/>'s device side: a <see cref="Borealis.Gpu"/> buffer in video memory. A borrowed one
+/// A <see cref="GpuBuffer"/>'s device side: a <see cref="Borealis.Vulkan"/> buffer in video memory. A borrowed one
 /// (<paramref name="owned"/> false) is someone else's buffer, which disposing leaves alone.
 /// </summary>
 internal sealed class BackendBuffer( BackendDevice device, BufferHandle handle, long size, string name, bool owned = true ) : IDisposable

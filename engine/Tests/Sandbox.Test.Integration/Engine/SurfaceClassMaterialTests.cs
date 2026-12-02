@@ -34,7 +34,7 @@ public class SurfaceClassMaterialTests
 
 	static Task<Type> StandardType() => Task.FromResult( standard ??= Compile( Standard, "Standard" ) );
 
-	/// <summary>The material the scene draws for <paramref name="material"/> on Borealis.Gpu: standard's surface.</summary>
+	/// <summary>The material the scene draws for <paramref name="material"/> on Borealis.Vulkan: standard's surface.</summary>
 	static Borealis.Backend.ConvertedMaterial Drawn( Material material ) =>
 		Sandbox.Rendering.Bridge.MirrorContent.Material( material ) as Borealis.Backend.ConvertedMaterial ?? throw new AssertFailedException( "the scene draws it as standard's surface" );
 
@@ -106,14 +106,14 @@ public class SurfaceClassMaterialTests
 
 	/// <summary>
 	/// A texture set to null goes back to the material's own: both objects on the material, and the material the scene
-	/// draws on Borealis.Gpu, have the file's texture again, not the one code set.
+	/// draws on Borealis.Vulkan, have the file's texture again, not the one code set.
 	/// </summary>
 	[TestMethod]
 	public async Task ATextureSetToNullGoesBackToTheMaterialsOwn()
 	{
 		TestGraphics.Require();
 		var type = await StandardType();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 		var host = Borealis.RenderHost.Current;
 		Borealis.RenderHost.Current = new DeviceHost( borealis.Services );
 		try
@@ -155,7 +155,7 @@ public class SurfaceClassMaterialTests
 	{
 		TestGraphics.Require();
 		var type = await StandardType();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 		var host = Borealis.RenderHost.Current;
 		Borealis.RenderHost.Current = new DeviceHost( borealis.Services );
 		try
@@ -225,7 +225,7 @@ public class SurfaceClassMaterialTests
 	{
 		TestGraphics.Require();
 		var type = await StandardType();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 		var host = Borealis.RenderHost.Current;
 		Borealis.RenderHost.Current = new DeviceHost( borealis.Services );
 		try
@@ -275,7 +275,7 @@ public class SurfaceClassMaterialTests
 	{
 		TestGraphics.Require();
 		var type = await StandardType();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 		var host = Borealis.RenderHost.Current;
 		Borealis.RenderHost.Current = new DeviceHost( borealis.Services );
 		try

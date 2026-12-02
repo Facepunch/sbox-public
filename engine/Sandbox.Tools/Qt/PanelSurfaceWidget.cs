@@ -35,7 +35,7 @@ internal class PanelSurfaceWidget : Frame
 	/// </summary>
 	public Action OnPreFrame { get; set; }
 
-	BorealisGpuWindow _borealis;
+	BorealisVulkanWindow _borealis;
 	bool _winIdChanged;
 	RealTimeSince _sinceFrame;
 	bool _mouseInside;
@@ -57,8 +57,8 @@ internal class PanelSurfaceWidget : Frame
 		Surface = new UISurface();
 		Surface.OnCursorChanged = name => Cursor = CursorFor( name );
 
-		// The widget presents on Borealis.Gpu, as a panel window does
-		_borealis = BorealisGpuWindow.FromNativeWindow( (BorealisGpuRenderBackend)RenderBackend.Default, _widget.winId(), Size * DpiScale, vsync: false );
+		// The widget presents on Borealis.Vulkan, as a panel window does
+		_borealis = BorealisVulkanWindow.FromNativeWindow( (BorealisVulkanRenderBackend)RenderBackend.Default, _widget.winId(), Size * DpiScale, vsync: false );
 		All.Add( this );
 	}
 
@@ -91,7 +91,7 @@ internal class PanelSurfaceWidget : Frame
 
 		_borealis?.Dispose();
 		_borealis = null;
-		_borealis = BorealisGpuWindow.MoveToNativeWindow( (BorealisGpuRenderBackend)RenderBackend.Default, window, Size * DpiScale );
+		_borealis = BorealisVulkanWindow.MoveToNativeWindow( (BorealisVulkanRenderBackend)RenderBackend.Default, window, Size * DpiScale );
 		return _borealis is not null;
 	}
 
@@ -173,7 +173,7 @@ internal class PanelSurfaceWidget : Frame
 		// Scene panels queue their render while simulating; fill them in before drawing
 		ScenePanel.RenderPending();
 
-		// The whole frame on Borealis.Gpu, as a panel window's
+		// The whole frame on Borealis.Vulkan, as a panel window's
 		if ( !_borealis.Update( size ) ) return;
 		_borealis.Present( BackgroundColor, true, Surface.Render );
 		_renderFailed = false;

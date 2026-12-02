@@ -97,7 +97,7 @@ internal static unsafe class LabTracy
 }
 
 /// <summary>
-/// The lab's Borealis.Gpu host: with <c>-tracy</c>, Borealis's profiler zones go into Tracy (<see cref="LabTracy"/>).
+/// The lab's Borealis.Vulkan host: with <c>-tracy</c>, Borealis's profiler zones go into Tracy (<see cref="LabTracy"/>).
 /// </summary>
 internal sealed class LabBackendRenderHost( Borealis.Backend.BackendDevice device ) : Borealis.Backend.BackendRenderHost( device )
 {

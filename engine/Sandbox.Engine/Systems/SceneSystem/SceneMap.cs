@@ -53,7 +53,7 @@ public sealed partial class SceneMap : IValid
 	string fullVpkPath;
 
 	/// <summary>
-	/// The map's world geometry, read from its compiled world by Borealis.Source2: Borealis.Gpu draws it, and traces hit it.
+	/// The map's world geometry, read from its compiled world by Borealis.Source2: Borealis.Vulkan draws it, and traces hit it.
 	/// </summary>
 	internal MapGeometry Geometry { get; private set; }
 
@@ -63,7 +63,7 @@ public sealed partial class SceneMap : IValid
 	// The name the map's VPK was mounted under for native resources, while the map holds it
 	string mountedVpk;
 
-	// The map's VPK, opened to read its world in a process without a Borealis.Gpu device (whose content keeps its own)
+	// The map's VPK, opened to read its world in a process without a Borealis.Vulkan device (whose content keeps its own)
 	VpkFile package;
 
 	/// <summary>
@@ -144,7 +144,7 @@ public sealed partial class SceneMap : IValid
 
 	/// <summary>
 	/// Load the map: its VPK mounted for the resources loaded by path (its entities' models, materials and probe textures),
-	/// its world and its default entity lump read by Borealis.Source2. With a Borealis.Gpu device the map's content is
+	/// its world and its default entity lump read by Borealis.Source2. With a Borealis.Vulkan device the map's content is
 	/// added to the device's and Borealis's view of the scene world draws <see cref="Geometry"/>; without one (a server,
 	/// tests) the world is read from the map's VPK, for its entities, bounds and traces.
 	/// </summary>
@@ -190,7 +190,7 @@ public sealed partial class SceneMap : IValid
 
 		ContentFiles content;
 		Func<string, ModelFile> readModel;
-		if ( RenderBackend.Default is BorealisGpuRenderBackend gpu )
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend gpu )
 		{
 			using ( CpuAddContent.Start() ) gpu.AddMapContent( fullVpk );
 			content = gpu.Services.Content;
@@ -200,7 +200,7 @@ public sealed partial class SceneMap : IValid
 		{
 			// The map's package folder (<package>/maps/<map>.vpk) and VPK, then wherever the process has mounted files
 			var root = System.IO.Path.GetDirectoryName( System.IO.Path.GetDirectoryName( fullVpk ) );
-			var files = new ContentFiles( root ) { Resolve = BorealisGpuRenderBackend.MountedFile };
+			var files = new ContentFiles( root ) { Resolve = BorealisVulkanRenderBackend.MountedFile };
 			package = VpkFile.Open( fullVpk );
 			files.AddPackage( package );
 			content = files;

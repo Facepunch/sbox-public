@@ -1,19 +1,20 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using GpuCullMode = Borealis.Gpu.CullMode;
-using GpuDevice = Borealis.Gpu.Device;
-using GpuVertexAttribute = Borealis.Gpu.VertexAttribute;
+using GpuCullMode = Borealis.Vulkan.CullMode;
+using GpuDevice = Borealis.Vulkan.Device;
+using GpuVertexAttribute = Borealis.Vulkan.VertexAttribute;
 using Matrix4x4 = System.Numerics.Matrix4x4;
-using TextureBarrier = Borealis.Gpu.TextureBarrier;
+using TextureBarrier = Borealis.Vulkan.TextureBarrier;
 using V3 = System.Numerics.Vector3;
 using V4 = System.Numerics.Vector4;
 
 namespace Sandbox.BorealisLab.Maps;
 
-/// <summary>How a frame's draws are issued to Borealis.Gpu.</summary>
+/// <summary>How a frame's draws are issued to Borealis.Vulkan.</summary>
 internal enum IssueMode
 {
 	/// <summary>Each draw uploads its constants and writes and binds a descriptor set of its own, and binds its buffers.</summary>
@@ -55,7 +56,7 @@ internal struct FrameTimes
 internal readonly record struct MapView( string Name, V3 Position, V3 LookAt, float FieldOfView = 80, float ZNear = 5, float ZFar = 30000 );
 
 /// <summary>
-/// Draws a <see cref="MapContent"/> on Borealis.Gpu with its own simple shader (<c>Shaders/map.hlsl</c>): sun shadow
+/// Draws a <see cref="MapContent"/> on Borealis.Vulkan with its own simple shader (<c>Shaders/map.hlsl</c>): sun shadow
 /// cascades (depth only), a depth prepass, forward opaque and alpha tested, then translucent, into a multisampled HDR
 /// target that's resolved and copied into the window. Everything is frustum culled and size culled per object or
 /// aggregate draw, opaque draws are sorted by pipeline then material, translucent ones back to front.

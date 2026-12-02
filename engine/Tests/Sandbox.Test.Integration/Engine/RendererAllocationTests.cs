@@ -7,7 +7,7 @@ using System.Collections.Generic;
 namespace EngineTests;
 
 /// <summary>
-/// The renderer allocates no managed memory once a scene is steady (owner, 2026-11-17): a camera's frames on Borealis.Gpu,
+/// The renderer allocates no managed memory once a scene is steady (owner, 2026-11-17): a camera's frames on Borealis.Vulkan,
 /// on the main thread and the recording workers, counted by <see cref="Borealis.RendererAllocations"/> as the dev tools'
 /// per-frame renderer allocations are. Runs with <c>SBOX_TEST_GRAPHICS=1</c>, and in the allocation tests' category, which
 /// SboxBuild runs with tiered compilation off: code still at tier 0 allocates boxes and closures that optimised code keeps on

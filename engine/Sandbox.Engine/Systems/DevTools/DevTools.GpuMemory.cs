@@ -102,15 +102,15 @@ internal sealed class GpuMemoryMap
 	public double CapturedAt;
 
 	/// <summary>
-	/// Null where there's no allocator to ask: a headless run, or a process without Borealis.Gpu.
+	/// Null where there's no allocator to ask: a headless run, or a process without Borealis.Vulkan.
 	/// </summary>
 	public static GpuMemoryMap Capture()
 	{
-		if ( RenderBackend.Default is not BorealisGpuRenderBackend { Device: { } device } ) return null;
+		if ( RenderBackend.Default is not BorealisVulkanRenderBackend { Device: { } device } ) return null;
 
 		var map = new GpuMemoryMap { CapturedAt = RealTime.Now };
 
-		Span<Borealis.Gpu.MemoryHeapBudget> heaps = stackalloc Borealis.Gpu.MemoryHeapBudget[16];
+		Span<Borealis.Vulkan.MemoryHeapBudget> heaps = stackalloc Borealis.Vulkan.MemoryHeapBudget[16];
 		var count = Math.Min( device.GetMemoryHeaps( heaps ), heaps.Length );
 		var hostVisible = new List<string>();
 		foreach ( var heap in heaps[..count] )

@@ -4,8 +4,8 @@ namespace Sandbox.BorealisLab;
 
 /// <summary>
 /// Borealis Lab: Borealis rendering a lab preset's <see cref="RenderWorld"/>. Shows it in a window, a panel app on the
-/// engine's Borealis.Gpu device with every preset listed beside it (<see cref="LabWindowApp"/>), or renders presets into a
-/// texture on a Borealis.Gpu device of its own, with the engine up beside it only for posing and models made in code, reads
+/// engine's Borealis.Vulkan device with every preset listed beside it (<see cref="LabWindowApp"/>), or renders presets into a
+/// texture on a Borealis.Vulkan device of its own, with the engine up beside it only for posing and models made in code, reads
 /// them back, saves them and exits (<see cref="PresetRun"/>).
 ///
 /// Arguments:
@@ -23,8 +23,8 @@ namespace Sandbox.BorealisLab;
 /// <item><c>-novsync</c> - don't wait for the display.</item>
 /// <item><c>-scene-modules</c> - also start the native modules SceneLab starts (world renderer, animation, physics, sound).
 /// Presets with posed skinned models start them anyway; the window lists those as unavailable without them.</item>
-/// <item><c>-model-parity folder</c> - check s&amp;box models read by Borealis.Source2 against the engine's loading, render each on a Borealis.Gpu device and exit (<see cref="ModelParity"/>).</item>
-/// <item><c>-surface-parity folder</c> - draw one material as a .shader, a Slang surface and a raw Slang module on a Borealis.Gpu device, compare and exit (<see cref="SurfaceParity"/>).</item>
+/// <item><c>-model-parity folder</c> - check s&amp;box models read by Borealis.Source2 against the engine's loading, render each on a Borealis.Vulkan device and exit (<see cref="ModelParity"/>).</item>
+/// <item><c>-surface-parity folder</c> - draw one material as a .shader, a Slang surface and a raw Slang module on a Borealis.Vulkan device, compare and exit (<see cref="SurfaceParity"/>).</item>
 /// <item><c>-shadergraph-parity cases</c> - draw ShaderGraph's VFX output and its surface for each case and compare (<see cref="ShaderGraphParity"/>).</item>
 /// <item><c>-convert-passes a,b|all</c> - write a pass module beside each named non-material shader and compile it (<see cref="PassConversion"/>).</item>
 /// <item><c>-package-shaders folder -package-roots "a;b"</c> - sort package shaders by what the converter makes of them (<see cref="PackageShaders"/>).</item>
@@ -33,10 +33,10 @@ namespace Sandbox.BorealisLab;
 /// <item><c>-package-precompile "a;b" -package-precompile-out folder</c> - compile package shaders' embedded modules offline, every combination, uniformity checked (<c>-package-precompile-unchecked</c>: not), for a device's borealisembedded folder (<see cref="PackagePrecompile"/>).</item>
 /// <item><c>-package-load "a;b" [-package-load-embedded folder] [-package-load-check]</c> - time a package's shaders from mount to first draw, cold and warm, with an offline compile folder or none (<see cref="PackageLoadTime"/>).</item>
 /// <item><c>-convert-local folder -local-roots "a;b"</c> - make each local VFX .shader a standalone module and compile it (<see cref="LocalShaders"/>).</item>
-/// <item><c>-crowd</c> - SceneLab's Crowd Near, animated, on a Borealis.Gpu device in a window, timed (<see cref="CrowdRun"/>).</item>
+/// <item><c>-crowd</c> - SceneLab's Crowd Near, animated, on a Borealis.Vulkan device in a window, timed (<see cref="CrowdRun"/>).</item>
 /// <item><c>-cook-meshlets out</c> - copy a compiled map package with the meshlets the resource compiler cooks added to its meshes (<see cref="Maps.MeshletCook"/>).</item>
 /// <item><c>-error-census ident,...</c> - what of each map doesn't draw as its content says: fallen-back materials, shaders that don't load or compile, error draws (<see cref="Maps.ErrorCensus"/>).</item>
-/// <item><c>-map ident</c>, <c>-construct</c> - read a compiled map with Borealis.Source2 and time drawing it on a Borealis.Gpu device, with no Source 2 device (<see cref="Maps.MapRun"/>).</item>
+/// <item><c>-map ident</c>, <c>-construct</c> - read a compiled map with Borealis.Source2 and time drawing it on a Borealis.Vulkan device, with no Source 2 device (<see cref="Maps.MapRun"/>).</item>
 /// </list>
 /// Startup and frame times go to the log, and a summary to the console.
 /// </summary>
@@ -50,16 +50,16 @@ internal static class BorealisLabApp
 		// Maps' materials, shaders and draws that don't draw as their content says, on a device with no window
 		if ( Maps.ErrorCensus.Requested ) return Maps.ErrorCensus.Run();
 
-		// A map on a Borealis.Gpu device of its own: nothing of the engine starts
+		// A map on a Borealis.Vulkan device of its own: nothing of the engine starts
 		if ( Maps.MapRun.Requested ) return Maps.MapRun.Run();
 
-		// The front end's cost of many small indirect draws, on a Borealis.Gpu device of its own: nothing of the engine starts
+		// The front end's cost of many small indirect draws, on a Borealis.Vulkan device of its own: nothing of the engine starts
 		if ( MdiBench.Requested ) return MdiBench.Run();
 
-		// Surface material instances made once, animated and copied, on a Borealis.Gpu device of its own
+		// Surface material instances made once, animated and copied, on a Borealis.Vulkan device of its own
 		if ( SurfaceInstanceBench.Requested ) return SurfaceInstanceBench.Run();
 
-		// The Slang material tier against today's shaders, on a Borealis.Gpu device of its own: nothing of the engine starts
+		// The Slang material tier against today's shaders, on a Borealis.Vulkan device of its own: nothing of the engine starts
 		if ( SurfaceParity.Requested ) return SurfaceParity.Run();
 		if ( ShaderGraphParity.Requested ) return ShaderGraphParity.Run();
 
@@ -79,7 +79,7 @@ internal static class BorealisLabApp
 		var presets = PresetRun.Selected();
 		var posing = presets.Any( x => x.Preset is { Sequences.Length: > 0 } );
 
-		// A window: the engine's panel app, on its own Borealis.Gpu device, with the presets beside the view
+		// A window: the engine's panel app, on its own Borealis.Vulkan device, with the presets beside the view
 		if ( !PresetRun.Capturing && !CrowdRun.Requested && !Args.Has( "-model-parity" ) )
 			return PresetRun.Window( presets[0], Args.Has( "-scene-modules" ) || posing );
 

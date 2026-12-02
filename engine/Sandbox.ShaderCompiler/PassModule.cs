@@ -71,7 +71,7 @@ public sealed partial class PassModule
 	/// <summary>
 	/// Its modes as it declares them (<c>Mode( Depth, S_MODE_DEPTH );</c>), name and arguments, in order; empty for a module
 	/// converted from a <c>.shader</c>, whose <c>.shader_c</c> names them. A module that declares its modes is standalone: it
-	/// describes its shader, and Borealis.Gpu reads no <c>.shader_c</c> for it.
+	/// describes its shader, and Borealis.Vulkan reads no <c>.shader_c</c> for it.
 	/// </summary>
 	public IReadOnlyList<(string Name, string[] Arguments)> Modes { get; }
 

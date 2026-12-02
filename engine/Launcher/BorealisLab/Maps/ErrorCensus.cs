@@ -1,18 +1,19 @@
 using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Text;
-using Capture = BorealisGpuSample.Capture;
-using GpuDevice = Borealis.Gpu.Device;
+using Capture = BorealisVulkanSample.Capture;
+using GpuDevice = Borealis.Vulkan.Device;
 using V3 = System.Numerics.Vector3;
 
 namespace Sandbox.BorealisLab.Maps;
 
 /// <summary>
-/// <c>-error-census ident[,ident...] [-out folder] [-validation]</c>: each installed map loaded on a Borealis.Gpu device of
+/// <c>-error-census ident[,ident...] [-out folder] [-validation]</c>: each installed map loaded on a Borealis.Vulkan device of
 /// its own with no window (GPU-driven, as the game draws it), then what of it doesn't draw as its content says: every
 /// material that falls back (not built: the error material; a shader that won't load: the error shader; a file that can't
 /// be read: nothing) with the objects and aggregates drawing it, shaders that don't load or compile, and pass errors; then

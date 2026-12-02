@@ -46,7 +46,7 @@ public class RenderAttributeShadowTest
 
 	/// <summary>
 	/// A native set merged into another native set that keeps a managed copy fills the copy too: the scene's render
-	/// attributes merged into a camera's (Rust Legacy's time of day), which Borealis.Gpu reads from the camera's copy.
+	/// attributes merged into a camera's (Rust Legacy's time of day), which Borealis.Vulkan reads from the camera's copy.
 	/// </summary>
 	[TestMethod]
 	public void MergeIntoNativeSetFillsItsManagedCopy()
@@ -66,7 +66,7 @@ public class RenderAttributeShadowTest
 	}
 
 	/// <summary>
-	/// The managed copy as a set of its own (what a dynamic object draws with on Borealis.Gpu) is managed, reads what's set
+	/// The managed copy as a set of its own (what a dynamic object draws with on Borealis.Vulkan) is managed, reads what's set
 	/// on the native set after it's made, and is the same set every time.
 	/// </summary>
 	[TestMethod]

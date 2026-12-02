@@ -1,11 +1,12 @@
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using System.IO;
 using System.Numerics;
 using V3 = System.Numerics.Vector3;
 using System.Text;
-using Capture = BorealisGpuSample.Capture;
-using GpuDevice = Borealis.Gpu.Device;
+using Capture = BorealisVulkanSample.Capture;
+using GpuDevice = Borealis.Vulkan.Device;
 
 namespace Sandbox.BorealisLab.Maps;
 

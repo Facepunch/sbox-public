@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
 using Sandbox.ShaderCompiler;
 using System.Collections.Concurrent;
@@ -584,7 +585,7 @@ public sealed partial class SurfaceShaders : IDisposable
 				CacheFolder = cache,
 				UseOffline = UseOffline,
 				Compiled = compile => RuntimeShaderCompiles.Record( compile, Info ),
-				Warning = message => Info?.Invoke( $"Borealis.Gpu: {message}" ),
+				Warning = message => Info?.Invoke( $"Borealis.Vulkan: {message}" ),
 			};
 		}
 	}

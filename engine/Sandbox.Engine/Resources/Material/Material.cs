@@ -45,7 +45,7 @@ public sealed partial class Material : Resource
 		CRenderAttributes attributes = this.native.GetRenderAttributes();
 		Attributes = new RenderAttributes( attributes );
 
-		// Borealis.Gpu lowers attributes itself: it draws with a managed copy (a post process blits with its material's
+		// Borealis.Vulkan lowers attributes itself: it draws with a managed copy (a post process blits with its material's
 		// attributes: Unicycle Frenzy's speed lines)
 		Attributes.KeepManagedCopy();
 	}

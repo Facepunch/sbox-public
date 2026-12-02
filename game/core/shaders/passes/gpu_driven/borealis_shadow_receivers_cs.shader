@@ -1,4 +1,4 @@
-﻿// borealis_shadow_receivers_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+﻿// borealis_shadow_receivers_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: DevShader = true;
 // HEADER: Description = "Borealis receiver masks: marks the cells of each sun shadow view's mask that the depth prepass's samples can read the map at.";
 

@@ -1,20 +1,21 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Sdl;
 using Borealis.Source2;
-using Capture = BorealisGpuSample.Capture;
+using Capture = BorealisVulkanSample.Capture;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
-using GpuDevice = Borealis.Gpu.Device;
+using GpuDevice = Borealis.Vulkan.Device;
 using V3 = System.Numerics.Vector3;
 
 namespace Sandbox.BorealisLab.Maps;
 
 /// <summary>
 /// <c>-map ident</c> (or <c>-construct</c> for <c>facepunch.construct</c>): load a compiled map with Borealis.Source2 and
-/// draw it on a Borealis.Gpu device of its own, with no Source 2 device and none of the engine started, from fixed cameras
+/// draw it on a Borealis.Vulkan device of its own, with no Source 2 device and none of the engine started, from fixed cameras
 /// (SceneLab's for Construct), timing each way of issuing the draws. Prints and saves a table; exits 1 on validation errors.
 /// <list type="bullet">
 /// <item><c>-map-folder path</c> - the map package's folder instead of finding the installed workshop item (in Steam's libraries, or
@@ -106,7 +107,7 @@ internal static class MapRun
 		var errors = 0;
 		var messageCounts = new System.Collections.Concurrent.ConcurrentDictionary<string, int>();
 		var driverNames = !Args.Has( "-borealis-driver-names" );
-		using var window = new SdlWindow( new SdlWindowOptions { Title = $"Borealis Lab: {ident} on Borealis.Gpu", Width = width, Height = height, Fullscreen = Args.Has( "-fullscreen" ), Exclusive = Args.String( "-fullscreen" ) is "exclusive" } );
+		using var window = new SdlWindow( new SdlWindowOptions { Title = $"Borealis Lab: {ident} on Borealis.Vulkan", Width = width, Height = height, Fullscreen = Args.Has( "-fullscreen" ), Exclusive = Args.String( "-fullscreen" ) is "exclusive" } );
 		// -markers: progress markers in every list and pass, so a lost device's report (printed when it's lost) names how far
 		// each got; -listmarkers: at lists' ends only, as the game's device writes them
 		GpuDevice lostWatch = null;
@@ -128,7 +129,7 @@ internal static class MapRun
 				if ( m.Severity == MessageSeverity.Error ) Interlocked.Increment( ref errors );
 				messageCounts.AddOrUpdate( $"[{m.Severity}] {m.Id}", 1, ( _, n ) => n + 1 );
 				if ( errors < 20 ) Console.WriteLine( $"[{m.Severity}] {m.Id}: {m.Text}" );
-				if ( m.Id == "Borealis.Gpu.DeviceLost" ) Console.WriteLine( lostWatch?.LostReport );
+				if ( m.Id == "Borealis.Vulkan.DeviceLost" ) Console.WriteLine( lostWatch?.LostReport );
 			},
 		} );
 		lostWatch = gpu;
@@ -180,7 +181,7 @@ internal static class MapRun
 		var passTable = new StringBuilder();
 
 		// The window's title shows frames a second, the GPU's time and the camera live
-		var title = new BorealisGpuTitle();
+		var title = new BorealisVulkanTitle();
 		var titleName = $"Borealis Lab: {ident}";
 		Action<string> setTitle = text => window.Title = text;
 		FrameTimes Render( MapView view )

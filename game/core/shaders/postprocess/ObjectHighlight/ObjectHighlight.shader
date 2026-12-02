@@ -1,4 +1,4 @@
-// ObjectHighlight: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// ObjectHighlight: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // The inside pass can draw a fill and writes stencil to keep the outside pass beyond the silhouette.
 // The outside pass takes triangle corners as instance inputs with semantic offsets of 0, 4 and 8.
 

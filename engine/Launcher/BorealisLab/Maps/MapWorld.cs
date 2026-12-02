@@ -1,6 +1,7 @@
 using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2;
 using Borealis.Source2.Models;
 using Borealis.Source2.Resources;
@@ -9,8 +10,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
-using GpuDevice = Borealis.Gpu.Device;
-using GpuTextureBarrier = Borealis.Gpu.TextureBarrier;
+using GpuDevice = Borealis.Vulkan.Device;
+using GpuTextureBarrier = Borealis.Vulkan.TextureBarrier;
 using NumericsMatrix = System.Numerics.Matrix4x4;
 using NumericsVector3 = System.Numerics.Vector3;
 
@@ -18,7 +19,7 @@ namespace Sandbox.BorealisLab.Maps;
 
 /// <summary>
 /// A compiled map in a real <see cref="RenderWorld"/>, drawn by Borealis's <see cref="RenderSystem"/> through
-/// <see cref="BackendDevice"/> on Borealis.Gpu, with s&amp;box's own compiled shaders and the map's materials, textures and
+/// <see cref="BackendDevice"/> on Borealis.Vulkan, with s&amp;box's own compiled shaders and the map's materials, textures and
 /// constants as their <c>.vmat_c</c> files have them. Scene objects are <see cref="MeshObject"/>s (LODs, mesh groups and
 /// skins as compiled); aggregates are <see cref="AggregateObject"/>s whose fragments draw as one multi-draw indirect.
 /// Baked lighting is the map's own: the world's lightmaps for lightmapped draws, and each light probe volume's textures

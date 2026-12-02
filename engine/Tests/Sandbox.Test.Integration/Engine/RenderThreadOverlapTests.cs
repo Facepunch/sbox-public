@@ -6,7 +6,7 @@ using System.Threading;
 namespace EngineTests;
 
 /// <summary>
-/// The main thread's use of a Borealis.Gpu device while the render thread draws a frame on it
+/// The main thread's use of a Borealis.Vulkan device while the render thread draws a frame on it
 /// (docs/reference/borealis-render-thread.md): what the game writes and paints in its update is kept and done once the frame
 /// is drawn, in order, instead of waiting for the drawing.
 /// </summary>
@@ -33,7 +33,7 @@ public class RenderThreadOverlapTests
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 
 		const int size = 16;
 		using var texture = Texture.Create( size, size, ImageFormat.RGBA8888 ).WithData( Pixels( size, size, new Color32( 0, 0, 255, 255 ) ) ).Finish();
@@ -55,7 +55,7 @@ public class RenderThreadOverlapTests
 
 	/// <summary>
 	/// The game updates a texture during the drawing (the physgun's screen graph) while the render thread releases another
-	/// (a disposed stage texture, <c>BorealisGpuFrame.DropDisposedStageTextures</c> through <c>ReleaseEverywhere</c>) and
+	/// (a disposed stage texture, <c>BorealisVulkanFrame.DropDisposedStageTextures</c> through <c>ReleaseEverywhere</c>) and
 	/// finishes its frame only after that. Before, the main thread held the devices' list lock while its update waited for
 	/// the drawing, the render thread waited for that lock, and both stopped.
 	/// </summary>
@@ -64,7 +64,7 @@ public class RenderThreadOverlapTests
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 
 		const int size = 16;
 		using var texture = Texture.Create( size, size, ImageFormat.RGBA8888 ).WithData( Pixels( size, size, new Color32( 0, 0, 255, 255 ) ) ).Finish();
@@ -108,7 +108,7 @@ public class RenderThreadOverlapTests
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 
 		const int size = 16;
 		using var texture = Texture.Create( size, size, ImageFormat.RGBA8888 ).WithData( Pixels( size, size, new Color32( 0, 255, 0, 255 ) ) ).Finish();
@@ -137,7 +137,7 @@ public class RenderThreadOverlapTests
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 
 		// Made with no pixels, as a web panel's is: cleared, so left for a write rather than readable
 		const int size = 16;
@@ -168,7 +168,7 @@ public class RenderThreadOverlapTests
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 
 		const int size = 16;
 		using var texture = Texture.Create( size, size, ImageFormat.BGRA8888 ).Finish();
@@ -196,7 +196,7 @@ public class RenderThreadOverlapTests
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 
 		const int size = 16;
 		using var target = Texture.CreateRenderTarget().WithSize( size, size ).WithFormat( ImageFormat.RGBA8888 ).WithInitialColor( Color.Green ).Create();
@@ -208,7 +208,7 @@ public class RenderThreadOverlapTests
 		borealis.DrawingForTests( false );
 
 		Assert.IsTrue( index > 0, "it has a bindless index" );
-		CollectionAssert.AreEqual( new[] { Borealis.Gpu.ImageLayout.ShaderRead }, queued, "queued once, readable" );
+		CollectionAssert.AreEqual( new[] { Borealis.Vulkan.ImageLayout.ShaderRead }, queued, "queued once, readable" );
 		Assert.AreEqual( new Color32( 0, 255, 0, 255 ), borealis.ReadPixels( target )[0], "cleared" );
 		Assert.AreEqual( 0, borealis.ValidationErrors );
 	}
@@ -222,7 +222,7 @@ public class RenderThreadOverlapTests
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 
 		const int size = 32;
 		using var target = Texture.CreateRenderTarget().WithSize( size, size ).Create();

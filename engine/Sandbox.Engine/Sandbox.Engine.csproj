@@ -43,7 +43,7 @@
 	<ItemGroup>
 		<ProjectReference Include="../Borealis/Borealis.csproj" />
 		<ProjectReference Include="../Borealis.Backend/Borealis.Backend.csproj" />
-		<ProjectReference Include="../Borealis.Gpu/Borealis.Gpu.csproj" />
+		<ProjectReference Include="../Borealis.Vulkan/Borealis.Vulkan.csproj" />
 		<ProjectReference Include="../Borealis.Sdl/Borealis.Sdl.csproj" />
 		<ProjectReference Include="../Borealis.Source2/Borealis.Source2.csproj" />
 		<ProjectReference Include="../Sandbox.Mounting/Sandbox.Mounting.csproj" />

@@ -9,8 +9,8 @@ using Sandbox;
 namespace BorealisTests;
 
 /// <summary>
-/// A package's shader sources, which the download cache keeps named by their hash, laid out by name for Borealis.Gpu
-/// (<see cref="BorealisGpuRenderBackend.LayOut"/>): once per folder however many ask at once, a vfx compile left out by its
+/// A package's shader sources, which the download cache keeps named by their hash, laid out by name for Borealis.Vulkan
+/// (<see cref="BorealisVulkanRenderBackend.LayOut"/>): once per folder however many ask at once, a vfx compile left out by its
 /// name whatever its file on disk is called, a source rewritten in place laid out again, and a mount going while it's laid out
 /// not kept, so the next ask lays it out.
 /// </summary>
@@ -89,7 +89,7 @@ public class GameSourcesLayoutTests
 		lock ( files.Files ) files.Files[HashedFiles.Root / name] = full;
 	}
 
-	string LayOut( string path ) => BorealisGpuRenderBackend.LayOut( mount, path, mount.GetFullPath( path ) );
+	string LayOut( string path ) => BorealisVulkanRenderBackend.LayOut( mount, path, mount.GetFullPath( path ) );
 
 	/// <summary>
 	/// Files on disk with no extension (named by their hash) are classed by the names the mount gives them: the vfx compile
@@ -152,7 +152,7 @@ public class GameSourcesLayoutTests
 		var before = LayOut( "shaders/rock.shader" );
 		Put( "shaders/common/lighting.slangh", "lighting-hash", "// lighting, rewritten" );
 		File.SetLastWriteTimeUtc( Path.Combine( store, "lighting-hash" ), DateTime.UtcNow.AddMinutes( 1 ) );
-		BorealisGpuRenderBackend.SourceWritten( "/shaders/common/lighting.slangh" );
+		BorealisVulkanRenderBackend.SourceWritten( "/shaders/common/lighting.slangh" );
 		var after = LayOut( "shaders/rock.shader" );
 		Assert.AreNotEqual( before, after );
 		Assert.AreEqual( "// lighting, rewritten", File.ReadAllText( Path.Combine( Path.GetDirectoryName( after ), "common", "lighting.slangh" ) ) );
@@ -170,7 +170,7 @@ public class GameSourcesLayoutTests
 		Put( "shaders/common/fog.hlsl", "fog-hash", "// fog, rewritten" );
 		File.SetLastWriteTimeUtc( Path.Combine( store, "fog-hash" ), DateTime.UtcNow.AddMinutes( 1 ) );
 		string seen = null;
-		BorealisGpuRenderBackend.ShaderFileWritten( "/shaders/common/fog.hlsl", _ => seen = LayOut( "shaders/rock.shader" ) );
+		BorealisVulkanRenderBackend.ShaderFileWritten( "/shaders/common/fog.hlsl", _ => seen = LayOut( "shaders/rock.shader" ) );
 		Assert.IsNotNull( seen, "the library was told" );
 		Assert.AreNotEqual( before, seen, "laid out again before the library's generation moved" );
 		Assert.AreEqual( "// fog, rewritten", File.ReadAllText( Path.Combine( Path.GetDirectoryName( seen ), "common", "fog.hlsl" ) ) );

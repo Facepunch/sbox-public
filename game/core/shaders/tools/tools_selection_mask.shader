@@ -1,4 +1,4 @@
-// tools_selection_mask: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// tools_selection_mask: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // Match CMapView::PreRenderSetup: R/G hold all/visible selections, B/A hold all/visible prefabs and instances.
 
 #include "sbox/pass.slangh"

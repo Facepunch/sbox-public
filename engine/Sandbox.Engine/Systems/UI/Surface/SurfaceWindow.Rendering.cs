@@ -200,7 +200,7 @@ internal partial class SurfaceWindow
 	{
 		var profile = !IsShown && Sandbox.Utility.CommandLine.HasSwitch( "-startup-profile" ) ? Stopwatch.StartNew() : null;
 
-		// The whole frame on Borealis.Gpu; without it there's nothing to draw on
+		// The whole frame on Borealis.Vulkan; without it there's nothing to draw on
 		_borealis?.Present( BackgroundColor, ClearsBackground, Surface.Render );
 		if ( profile is not null )
 		{
@@ -234,9 +234,9 @@ internal partial class SurfaceWindow
 		{
 			var size = Surface.Size;
 			using var target = Texture.CreateRenderTarget().WithSize( (int)size.x, (int)size.y ).WithFormat( ImageFormat.RGBA8888 ).Create( "Window capture" );
-			BorealisGpuWindow.Draw( device, target, BackgroundColor, ClearsBackground, Surface.Render );
+			BorealisVulkanWindow.Draw( device, target, BackgroundColor, ClearsBackground, Surface.Render );
 
-			if ( device is BorealisGpuRenderBackend borealis ) return borealis.ReadPixels( target );
+			if ( device is BorealisVulkanRenderBackend borealis ) return borealis.ReadPixels( target );
 			return target.GetPixels();
 		}
 		finally

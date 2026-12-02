@@ -1,4 +1,4 @@
-// screen_space_reflections_classify_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// screen_space_reflections_classify_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // Roughness::Sample reads roughness and validity from the previous opaque target for tile classification.
 // HEADER: DevShader = true;
 // HEADER: Description = "";

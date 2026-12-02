@@ -42,7 +42,7 @@ public partial class RenderAttributes
 		manuallyAllocated = true;
 		attributes = CRenderAttributes.Create();
 
-		// Borealis.Gpu lowers attributes itself: it draws and dispatches with a managed copy of what's set
+		// Borealis.Vulkan lowers attributes itself: it draws and dispatches with a managed copy of what's set
 		KeepManagedCopy();
 	}
 
@@ -463,7 +463,7 @@ public partial class RenderAttributes
 		}
 
 		// A native set that keeps a managed copy takes the values into the copy too, so a backend reading the copy sees what
-		// was merged (the scene's render attributes merged into a camera's, which Borealis.Gpu draws its view with)
+		// was merged (the scene's render attributes merged into a camera's, which Borealis.Vulkan draws its view with)
 		if ( (Managed ?? Shadow) is { } values && renderAttributes.Shadow is { } copy ) values.MergeTo( copy );
 
 		if ( !attributes.IsValid || !renderAttributes.attributes.IsValid ) return;

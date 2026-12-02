@@ -4,7 +4,7 @@ namespace Sandbox;
 
 /// <summary>
 /// Reads of textures and buffers whose callbacks run off the calling thread, as the GPU's were. What reads them is
-/// <see cref="RenderBackend.Default"/>: Borealis.Gpu's device, or the headless one's copies.
+/// <see cref="RenderBackend.Default"/>: Borealis.Vulkan's device, or the headless one's copies.
 /// </summary>
 internal static class AsyncGPUReadback
 {

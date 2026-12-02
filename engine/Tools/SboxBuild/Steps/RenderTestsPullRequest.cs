@@ -18,7 +18,7 @@ internal static class RenderTestsPullRequest
 	// them; add its path here when that happens.
 	static readonly string[] RenderingPaths =
 	[
-		"engine/Borealis/", "engine/Borealis.Gpu/", "engine/Borealis.Backend/", "engine/Borealis.Source2/", "engine/Sandbox.Rendering/",
+		"engine/Borealis/", "engine/Borealis.Vulkan/", "engine/Borealis.Backend/", "engine/Borealis.Source2/", "engine/Sandbox.Rendering/",
 		"engine/Sandbox.Engine/Systems/Render/", "engine/Sandbox.Engine/Systems/SceneSystem/",
 		"engine/Sandbox.Engine/Scene/Components/Camera/", "engine/Sandbox.Engine/Scene/Components/Effects/",
 		"engine/Sandbox.Engine/Scene/Components/IndirectLighting/", "engine/Sandbox.Engine/Scene/Components/Light/",

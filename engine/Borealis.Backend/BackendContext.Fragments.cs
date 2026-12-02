@@ -1,5 +1,6 @@
 using Borealis.Culling;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 
 namespace Borealis.Backend;
 

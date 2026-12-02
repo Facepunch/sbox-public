@@ -1,10 +1,11 @@
 using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Sandbox.ShaderCompiler;
 using System.IO;
 using System.Text.RegularExpressions;
-using GpuDevice = Borealis.Gpu.Device;
+using GpuDevice = Borealis.Vulkan.Device;
 
 namespace Sandbox.BorealisLab;
 
@@ -37,7 +38,7 @@ internal static class ShaderGraphParity
 			ApplicationName = "Borealis Lab ShaderGraph parity",
 			Validation = Args.Has( "-validation" ),
 			Presentation = false,
-			Message = m => Console.WriteLine( $"Borealis.Gpu: {m.Severity} {m.Text}" ),
+			Message = m => Console.WriteLine( $"Borealis.Vulkan: {m.Severity} {m.Text}" ),
 		} );
 
 		using var device = new BackendDevice( gpu );
@@ -124,7 +125,7 @@ internal static class ShaderGraphParity
 			RenderHost.Current = previous;
 		}
 
-		lines.Add( $"ShaderGraph parity: {(failed == 0 ? "pass" : $"{failed} failed")} ({output}); Borealis.Gpu validation errors {gpu.ValidationErrors}" );
+		lines.Add( $"ShaderGraph parity: {(failed == 0 ? "pass" : $"{failed} failed")} ({output}); Borealis.Vulkan validation errors {gpu.ValidationErrors}" );
 		foreach ( var line in lines ) Console.WriteLine( line );
 		File.WriteAllLines( Path.Combine( output, "results.txt" ), lines );
 		return failed == 0 && gpu.ValidationErrors == 0 ? 0 : 1;

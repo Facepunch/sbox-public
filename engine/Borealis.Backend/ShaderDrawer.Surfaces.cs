@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Sandbox.ShaderCompiler;
 using System.Runtime.CompilerServices;
 

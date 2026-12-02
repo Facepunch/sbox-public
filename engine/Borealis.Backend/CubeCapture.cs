@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
 
 namespace Borealis.Backend;
@@ -169,7 +170,7 @@ public sealed class CubeCapture : IDisposable
 		{
 			var side = Math.Max( size >> mip, 1 );
 			for ( int f = face < 0 ? 0 : face; f < (face < 0 ? 6 : face + 1); f++ )
-				list.Blit( from.Handle, (0, 0, side, side), cube.Handle, (0, 0, side, side), Borealis.Gpu.Filter.Nearest, mip, mip, f, f );
+				list.Blit( from.Handle, (0, 0, side, side), cube.Handle, (0, 0, side, side), Borealis.Vulkan.Filter.Nearest, mip, mip, f, f );
 		}
 
 		list.Barrier( Mip( from.Handle, firstMip, mips, ImageLayout.CopySource, ImageLayout.ShaderRead, PipelineStage.Transfer, MemoryAccess.TransferRead, PipelineStage.AllCommands, MemoryAccess.ShaderRead, face ) );

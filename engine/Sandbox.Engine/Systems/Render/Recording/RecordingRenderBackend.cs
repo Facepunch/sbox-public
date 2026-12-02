@@ -218,9 +218,9 @@ internal sealed class RecordingFrameView : Graphics.IFrameView, IDisposable
 	Texture Graphics.IFrameView.DepthTexture => Facts.DepthTexture;
 	Texture Graphics.IFrameView.ColorTexture => Facts.ColorTexture;
 
-	// As BorealisGpuView sets it up, now: the volumes are the render world's, which the main thread owns during the extract
+	// As BorealisVulkanView sets it up, now: the volumes are the render world's, which the main thread owns during the extract
 	void Graphics.IFrameView.SetupLighting( SceneObject obj, RenderAttributes attributes )
-		=> BorealisGpuView.SetupLighting( obj, attributes, Facts.LightingWorld, Facts.LightingSubWorlds );
+		=> BorealisVulkanView.SetupLighting( obj, attributes, Facts.LightingWorld, Facts.LightingSubWorlds );
 
 	void Graphics.IFrameView.RenderSceneObject( SceneObject obj, Transform transform, Color color, Material material, RenderAttributes attributes )
 		=> Into.Add( new Entry { Op = Op.ViewRenderSceneObject, A = obj, Transform = transform, Color = color, B = material, Attributes = Into.Snapshot( attributes ) } );

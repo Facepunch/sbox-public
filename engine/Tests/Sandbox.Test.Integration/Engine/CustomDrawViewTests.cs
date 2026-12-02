@@ -346,7 +346,7 @@ public class CustomDrawViewTests
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 		var previous = RenderBackend.Default;
 		RenderBackend.SetDefault( borealis );
 		var devTools = typeof( Sandbox.Diagnostics.DevTools );
@@ -387,7 +387,7 @@ public class CustomDrawViewTests
 	[TestMethod]
 	public void DevToolsDontMoveTheFrameToTheMainThread()
 	{
-		if ( !BorealisGpuFrameThread.Draws ) Assert.Inconclusive( "the render thread is off in this process" );
+		if ( !BorealisVulkanFrameThread.Draws ) Assert.Inconclusive( "the render thread is off in this process" );
 
 		var isOpen = typeof( Sandbox.Diagnostics.DevTools ).GetProperty( "IsOpen", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic );
 		var was = (bool)isOpen.GetValue( null );

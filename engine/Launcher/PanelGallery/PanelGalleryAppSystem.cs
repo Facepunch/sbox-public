@@ -61,7 +61,7 @@ public class PanelGalleryAppSystem : PanelAppSystem
 		var surface = window?.Surface;
 		if ( surface is null ) return running;
 
-		// What the window draws, on the process's Borealis.Gpu device
+		// What the window draws, on the process's Borealis.Vulkan device
 		if ( window.Core is not { } core ) return running;
 		var pixels = core.RenderToPixels( RenderBackend.Default );
 		using var drawn = new Bitmap( (int)surface.Size.x, (int)surface.Size.y );

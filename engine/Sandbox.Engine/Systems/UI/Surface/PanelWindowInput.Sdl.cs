@@ -160,8 +160,8 @@ internal static partial class PanelWindowInput
 				var window = Sdl.GetWindowFromEvent( (IntPtr)(&copy) );
 				if ( window == IntPtr.Zero ) return;
 				if ( PanelWindows.Find( window ) is not { } target ) return;
-				// An STA wait pumps messages mid-frame, so draw on the next frame instead. Borealis.Gpu's frames are ours, not the scene system's
-				if ( Graphics.IsActive || BorealisGpuWindow.IsDrawing ) { target.Resized(); return; }
+				// An STA wait pumps messages mid-frame, so draw on the next frame instead. Borealis.Vulkan's frames are ours, not the scene system's
+				if ( Graphics.IsActive || BorealisVulkanWindow.IsDrawing ) { target.Resized(); return; }
 				OnResized( window );
 			} );
 		}

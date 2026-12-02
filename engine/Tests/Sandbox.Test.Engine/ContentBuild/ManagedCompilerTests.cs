@@ -192,7 +192,7 @@ public class ManagedCompilerTests
 		// The copy's top level, decoded, is the source's one colour (BGRA C0 80 40 FF as RGBA 40 80 C0 FF)
 		var copy = Borealis.Source2.Materials.TextureFile.Read( File.ReadAllBytes( copies[0] ) );
 		Assert.AreEqual( (8, 8), (copy.Width, copy.Height) );
-		var stored = Sandbox.BorealisGpuRenderBackend.ImageFormatOf( copy.Format ) ?? throw new AssertFailedException( $"copy is {copy.Format}" );
+		var stored = Sandbox.BorealisVulkanRenderBackend.ImageFormatOf( copy.Format ) ?? throw new AssertFailedException( $"copy is {copy.Format}" );
 		var top = new byte[8 * 8 * 4];
 		var src = System.Runtime.InteropServices.GCHandle.Alloc( copy.Mip( 0 ).ToArray(), System.Runtime.InteropServices.GCHandleType.Pinned );
 		var dst = System.Runtime.InteropServices.GCHandle.Alloc( top, System.Runtime.InteropServices.GCHandleType.Pinned );

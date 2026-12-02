@@ -24,7 +24,7 @@ public class FogPackingTests
 	[TestMethod]
 	public void MatchesTheEngine()
 	{
-		Assert.AreEqual( Marshal.SizeOf<Sandbox.Rendering.FogConstants>(), Marshal.SizeOf<Borealis.Gpu.FogConstants>() );
+		Assert.AreEqual( Marshal.SizeOf<Sandbox.Rendering.FogConstants>(), Marshal.SizeOf<Borealis.FogConstants>() );
 
 		foreach ( var fog in Cases() )
 		{

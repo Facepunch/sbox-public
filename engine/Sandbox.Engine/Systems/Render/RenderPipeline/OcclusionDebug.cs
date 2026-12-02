@@ -33,7 +33,7 @@ internal enum OcclusionEarlyCull
 
 /// <summary>
 /// Debugging switches for Borealis's GPU occlusion culling. Its debug view (boxes over the view, with counts) draws only where
-/// the host makes an output for it (<c>RenderHost.CreateOcclusionDebug</c>); the engine makes none on Borealis.Gpu yet.
+/// the host makes an output for it (<c>RenderHost.CreateOcclusionDebug</c>); the engine makes none on Borealis.Vulkan yet.
 /// </summary>
 internal static class OcclusionDebug
 {

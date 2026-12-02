@@ -34,23 +34,23 @@ public class DownsampleSpdTest
 	}
 
 	/// <summary>
-	/// The same methods through the engine's Borealis.Gpu backend: downsample_spd dispatched by Borealis.Backend's
+	/// The same methods through the engine's Borealis.Vulkan backend: downsample_spd dispatched by Borealis.Backend's
 	/// GraphicsContext, read back mip by mip.
 	/// </summary>
 	[TestMethod]
 	[DataRow( 1280, 720, Graphics.DownsampleMethod.MinMax )]
 	[DataRow( 4500, 300, Graphics.DownsampleMethod.MinMax )]
 	[DataRow( 1366, 769, Graphics.DownsampleMethod.Box )]
-	public void MatchesCpuReductionOnBorealisGpu( int width, int height, Graphics.DownsampleMethod method )
+	public void MatchesCpuReductionOnBorealisVulkan( int width, int height, Graphics.DownsampleMethod method )
 	{
 		RequireVulkan();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 
 		var random = new Random( width * height );
 		var source = new Vector2[width * height];
 		for ( int i = 0; i < source.Length; i++ ) source[i] = new Vector2( random.Float(), random.Float() );
 
-		// Made after the Borealis.Gpu device, so the texture keeps its pixels for that device's copy
+		// Made after the Borealis.Vulkan device, so the texture keeps its pixels for that device's copy
 		var mips = (int)Math.Log2( Math.Min( width, height ) ) + 1;
 		using var texture = Texture.Create( width, height, ImageFormat.RG3232F ).WithMips( mips ).WithUAVBinding().WithData<Vector2>( source ).Finish();
 

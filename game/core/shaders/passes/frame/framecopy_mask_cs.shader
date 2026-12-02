@@ -1,4 +1,4 @@
-// framecopy_mask_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// framecopy_mask_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // Use reprojected blurred history where geometry occludes the glass. Copy or resolve the current frame elsewhere.
 // HEADER: DevShader = true;
 // HEADER: Description = "The frame buffer copy and its depth-aware mask with temporal reprojection, in one pass";

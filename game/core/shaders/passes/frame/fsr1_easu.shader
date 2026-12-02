@@ -1,4 +1,4 @@
-// fsr1_easu: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// fsr1_easu: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // Input and output dimensions determine the upscale constants for the post-tonemap image.
 // HEADER: DevShader = true;
 // HEADER: Description = "FSR1 EASU upscale pass";

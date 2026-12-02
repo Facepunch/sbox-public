@@ -1,5 +1,6 @@
 using Borealis.Backend.Meshlets;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Models;
 using System.Collections.Concurrent;
 using System.Diagnostics;

@@ -1,8 +1,8 @@
 namespace BorealisTests;
 
 /// <summary>
-/// Custom objects drawn in a Borealis.Gpu frame (a terrain, a dynamic object) read the view's settings the frame's own draws
-/// read from its attributes (<see cref="BorealisGpuFrame.CopyViewSettings"/>), as native's layer gives its custom objects the
+/// Custom objects drawn in a Borealis.Vulkan frame (a terrain, a dynamic object) read the view's settings the frame's own draws
+/// read from its attributes (<see cref="BorealisVulkanFrame.CopyViewSettings"/>), as native's layer gives its custom objects the
 /// view's: Mow the Lawn's terrain sampled its shadows with no filter (ShadowFilterQuality 0) while the models around it did.
 /// </summary>
 [TestClass]
@@ -21,7 +21,7 @@ public class CustomDrawViewSettingsTests
 		frame.Set( "CubemapFogColor", new Vector4( 0.5f, 0.25f, 1, 1 ) );
 
 		var block = RenderAttributes.CreateManaged();
-		BorealisGpuFrame.CopyViewSettings( frame, block );
+		BorealisVulkanFrame.CopyViewSettings( frame, block );
 
 		Assert.AreEqual( 2, block.GetInt( "ShadowFilterQuality" ) );
 		Assert.AreEqual( 10, block.GetInt( "ToolsVisMode" ) );

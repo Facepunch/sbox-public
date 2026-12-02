@@ -1,4 +1,4 @@
-// gizmo_grid: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// gizmo_grid: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // Based on https://bgolus.medium.com/the-best-darn-grid-shader-yet-727f9278b9d8#3e73
 
 // HEADER: DevShader = true;

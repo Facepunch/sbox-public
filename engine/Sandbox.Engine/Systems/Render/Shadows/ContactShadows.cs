@@ -1,7 +1,7 @@
 namespace Sandbox.Rendering;
 
 /// <summary>
-/// Whether directional lights cast screen-space (contact) shadows. Borealis draws them (<c>Borealis.Gpu.ContactShadows</c>).
+/// Whether directional lights cast screen-space (contact) shadows. Borealis draws them (<c>Borealis.Shadows.ContactShadows</c>).
 /// </summary>
 internal static class ContactShadows
 {

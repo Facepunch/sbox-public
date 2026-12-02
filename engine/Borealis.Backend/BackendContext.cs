@@ -1,5 +1,6 @@
 using Borealis.Culling;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
 using System.Runtime.InteropServices;
 
@@ -974,10 +975,10 @@ internal sealed partial class BackendContext : GpuContext
 	/// Exact barriers wait for the source layout's writes and block the destination layout's users. The swap chain
 	/// acquire wait covers transitions from Present.
 	/// </summary>
-	Borealis.Gpu.TextureBarrier LayoutBarrier( TextureHandle texture, ImageLayout from, ImageLayout to )
+	Borealis.Vulkan.TextureBarrier LayoutBarrier( TextureHandle texture, ImageLayout from, ImageLayout to )
 	{
 		if ( !device.ExactBarriers )
-			return Borealis.Gpu.TextureBarrier.Transition( texture, from, to, PipelineStage.AllCommands, MemoryAccess.MemoryWrite, PipelineStage.AllCommands, MemoryAccess.MemoryRead | MemoryAccess.MemoryWrite );
+			return Borealis.Vulkan.TextureBarrier.Transition( texture, from, to, PipelineStage.AllCommands, MemoryAccess.MemoryWrite, PipelineStage.AllCommands, MemoryAccess.MemoryRead | MemoryAccess.MemoryWrite );
 
 		var (dstStages, dstAccess) = UseOf( to );
 		var (srcStages, srcAccess) = from switch
@@ -987,11 +988,11 @@ internal sealed partial class BackendContext : GpuContext
 			_ => UseOf( from ),
 		};
 
-		return Borealis.Gpu.TextureBarrier.Transition( texture, from, to, srcStages, srcAccess & Writes, dstStages, dstAccess );
+		return Borealis.Vulkan.TextureBarrier.Transition( texture, from, to, srcStages, srcAccess & Writes, dstStages, dstAccess );
 	}
 
 	/// <summary>As <see cref="LayoutBarrier"/>, for one mip of the first layer.</summary>
-	Borealis.Gpu.TextureBarrier MipBarrier( TextureHandle texture, int mip, ImageLayout from, ImageLayout to ) => LayoutBarrier( texture, from, to ) with { BaseMip = mip, MipCount = 1, LayerCount = 1 };
+	Borealis.Vulkan.TextureBarrier MipBarrier( TextureHandle texture, int mip, ImageLayout from, ImageLayout to ) => LayoutBarrier( texture, from, to ) with { BaseMip = mip, MipCount = 1, LayerCount = 1 };
 
 	static PipelineStage Map( GpuStage stage )
 	{

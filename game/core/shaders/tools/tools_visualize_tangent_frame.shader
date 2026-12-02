@@ -1,4 +1,4 @@
-// tools_visualize_tangent_frame: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// tools_visualize_tangent_frame: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // ExpandPrimitives draws each source vertex's normal or tangent pair as instanced lines.
 
 // HEADER: DevShader = true;

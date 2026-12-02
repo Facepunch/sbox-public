@@ -45,7 +45,7 @@ internal sealed class StageLayer : RenderLayer
 	// A camera's command lists and effects read what native's hook layers could: the depth chain (Depth::Get), and bloom's
 	// objects (the bloom effect). A stage nothing may draw at reads none of it: a frame whose stages draw nothing (an editor's
 	// empty scene) doesn't build the depth chain for them. What draws after the frame builds its own if it reads one
-	// (BorealisGpuFrame.Begin)
+	// (BorealisVulkanFrame.Begin)
 	public override FrameResources Reads( RenderFrame frame ) => frame.Stages is { } stages && stages.MayDrawAt( Stage )
 		? FrameResources.DepthChain | FrameResources.BloomObjects | FrameResources.AmbientOcclusion | FrameResources.Reflections
 			| FrameResources.ContactShadows | FrameResources.Untracked

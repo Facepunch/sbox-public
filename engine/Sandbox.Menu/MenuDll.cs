@@ -452,7 +452,7 @@ internal sealed partial class MenuDll : IMenuDll
 		return false;
 	}
 
-	// A Borealis.Gpu game window draws the overlay itself, last in its frame
+	// A Borealis.Vulkan game window draws the overlay itself, last in its frame
 	public void OnRender( SwapChainHandle_t swapChain ) { }
 
 	void SetupFileWatch()

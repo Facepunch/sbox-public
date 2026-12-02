@@ -21,16 +21,16 @@ public class ConVarChangeTests
 		{
 			ConVarSystem.SetValue( "r_upscaling", "0", true );
 			ConVarSystem.SetValue( "r_render_scale", "1", true );
-			Assert.AreEqual( 1.0f, BorealisGpuUpscaler.Settings().Scale );
+			Assert.AreEqual( 1.0f, BorealisVulkanUpscaler.Settings().Scale );
 
 			// Set straight on the native convar, past ConVarSystem.SetValue: only native's listener sees it
 			var before = ConVarSystem.Changes;
 			renderScale.Value = "0.5";
 			Assert.AreNotEqual( before, ConVarSystem.Changes, "native's change is counted" );
 
-			var (mode, scale) = BorealisGpuUpscaler.Settings();
+			var (mode, scale) = BorealisVulkanUpscaler.Settings();
 			Assert.AreEqual( 0.5f, scale, "read again the next time" );
-			Assert.AreEqual( BorealisGpuUpscaler.Mode.Stretch, mode );
+			Assert.AreEqual( BorealisVulkanUpscaler.Mode.Stretch, mode );
 		}
 		finally
 		{

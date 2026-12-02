@@ -46,13 +46,13 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 
 	/// <summary>
 	/// Milliseconds of captures a frame takes while a loaded scene waits behind its loading screen for its probes' first captures
-	/// (<see cref="BorealisGpuRenderBackend.RevealWhenDrawn(Scene)"/>): captures start until it's spent, rather than one a frame.
+	/// (<see cref="BorealisVulkanRenderBackend.RevealWhenDrawn(Scene)"/>): captures start until it's spent, rather than one a frame.
 	/// </summary>
 	public static float RevealBudgetMs { get; set; } = 50;
 
 	/// <summary>
 	/// Whether probes capture behind a loading screen once its scene has loaded, while the screen waits for the scene's first
-	/// frames (off, unless the screen waits for the captures too: <see cref="BorealisGpuRenderBackend.RevealCaptureSeconds"/>).
+	/// frames (off, unless the screen waits for the captures too: <see cref="BorealisVulkanRenderBackend.RevealCaptureSeconds"/>).
 	/// No probe's load waits for them then, and the game window captures every probe in its first seconds after the screen
 	/// goes; captured behind it they only made the load's last frames longer (Construct: two, 0.2-0.7 s).
 	/// </summary>
@@ -107,7 +107,7 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 		// Behind a loading screen nothing's on screen, and a probe's OnLoad waits for its first capture: every dirty probe
 		// is needed, one a frame as native. So it is without a camera to see from: none, or one not enabled yet (or any
 		// more), whose scene camera isn't made. The camera the window shows: a disabled main camera is still the scene's Camera
-		var camera = BorealisGpuRenderBackend.ShownCamera( scene ) ?? scene.Camera;
+		var camera = BorealisVulkanRenderBackend.ShownCamera( scene ) ?? scene.Camera;
 		if ( bridge is not null )
 		{
 			// Once a frame, whichever scenes run: what the last frame's drawing spent on faces comes off the credit now the
@@ -131,16 +131,16 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 			if ( scene.HasEnvmapProbes ) bridge.KeepCaptures();
 		}
 
-		if ( !Enabled || camera is not { IsValid: true, SceneCamera: not null } || BorealisGpuRenderBackend.GameLoading( scene ) )
+		if ( !Enabled || camera is not { IsValid: true, SceneCamera: not null } || BorealisVulkanRenderBackend.GameLoading( scene ) )
 		{
 			if ( WaitsForScreen( scene ) ) return;
 
-			// Loaded and waiting behind the screen for its first frames and these captures (BorealisGpuRenderBackend.Revealing):
+			// Loaded and waiting behind the screen for its first frames and these captures (BorealisVulkanRenderBackend.Revealing):
 			// as many as fit RevealBudgetMs, the screen's frames having nothing else to do; only those the camera about to be
 			// shown sees (Pick), as the screen waits only for them. The rest are captured once it's gone: captured behind it, each
 			// asked for pipelines of its own faces' targets that the screen then waited for as well (cold Construct on an
 			// RX 5700 XT: 130 pipelines asked for behind the screen, which went after its waits' caps with 124 still pending)
-			var revealing = Enabled && BorealisGpuRenderBackend.Revealing == scene;
+			var revealing = Enabled && BorealisVulkanRenderBackend.Revealing == scene;
 			var start = System.Diagnostics.Stopwatch.GetTimestamp();
 			if ( revealing && camera is { IsValid: true } )
 			{
@@ -196,10 +196,10 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 	/// wait for them, and the game window captures them in its drawing once it's gone. Also while the load still waits for its
 	/// content: captured then, a probe drew the world with its models still coming in, one a frame, 30-100 ms of each of
 	/// Construct's loading frames. Not while the screen waits for the probes its camera sees
-	/// (<see cref="BorealisGpuRenderBackend.RevealCaptureSeconds"/>): it's up for them then.
+	/// (<see cref="BorealisVulkanRenderBackend.RevealCaptureSeconds"/>): it's up for them then.
 	/// </summary>
 	internal bool WaitsForScreen( Scene scene ) => Enabled && !CapturesBehindLoadedScreen && LoadingScreen.IsVisible && !scene.HasLoadingTasks
-		&& !(BorealisGpuRenderBackend.RevealCaptureSeconds > 0 && BorealisGpuRenderBackend.Revealing == scene) && FacesInDrawing && SpreadFaces
+		&& !(BorealisVulkanRenderBackend.RevealCaptureSeconds > 0 && BorealisVulkanRenderBackend.Revealing == scene) && FacesInDrawing && SpreadFaces
 		&& bridge is not null && !Application.IsEditor && Sandbox.Engine.GameWindow.Current?.Borealis is not null;
 
 	/// <summary>
@@ -215,9 +215,9 @@ internal sealed class EnvmapScheduler( SceneBridge bridge )
 	}
 
 	/// <summary>
-	/// The probe to capture next behind a loaded scene's screen (<see cref="BorealisGpuRenderBackend.Revealing"/>): only one
+	/// The probe to capture next behind a loaded scene's screen (<see cref="BorealisVulkanRenderBackend.Revealing"/>): only one
 	/// the camera about to be shown sees (<see cref="Pick"/>), what the screen waits for
-	/// (<see cref="BorealisGpuRenderBackend.EnvmapsUncaptured"/>); null once none is dirty. Never one it doesn't see, as
+	/// (<see cref="BorealisVulkanRenderBackend.EnvmapsUncaptured"/>); null once none is dirty. Never one it doesn't see, as
 	/// <see cref="Next"/> gives after the seen ones' first captures.
 	/// </summary>
 	internal EnvmapProbe RevealNext( Scene scene, CameraComponent camera ) => Pick( scene, camera );

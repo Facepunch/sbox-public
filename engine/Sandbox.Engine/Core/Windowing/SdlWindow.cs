@@ -4,7 +4,7 @@ namespace Sandbox.Engine;
 
 /// <summary>
 /// Owns an SDL window. The caller supplies window policy, rendering and disposal timing; a device draws into it through a
-/// swap chain of its own (<see cref="BorealisGpuWindow"/>).
+/// swap chain of its own (<see cref="BorealisVulkanWindow"/>).
 /// </summary>
 [SkipHotload]
 internal sealed class SdlWindow : IDisposable
@@ -80,7 +80,7 @@ internal sealed class SdlWindow : IDisposable
 
 	/// <summary>
 	/// Set the title from <paramref name="text"/> without making a string of it: it's encoded into a kept buffer, for a title
-	/// that changes several times a second (<see cref="BorealisGpuTitle"/>).
+	/// that changes several times a second (<see cref="BorealisVulkanTitle"/>).
 	/// </summary>
 	internal unsafe void SetTitle( System.Text.StringBuilder text )
 	{

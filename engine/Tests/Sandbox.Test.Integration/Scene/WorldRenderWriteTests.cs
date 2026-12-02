@@ -391,7 +391,7 @@ public class WorldRenderWriteTests
 	}
 
 	/// <summary>
-	/// A dynamic object's stencil need (<c>CustomObject.NeedsStencil</c>) follows its material on Borealis.Gpu: a plain one,
+	/// A dynamic object's stencil need (<c>CustomObject.NeedsStencil</c>) follows its material on Borealis.Vulkan: a plain one,
 	/// one whose shader writes stencil (tools_textured_unlit), then the plain one again, on the same render object with the
 	/// same vertices.
 	/// </summary>
@@ -400,7 +400,7 @@ public class WorldRenderWriteTests
 	{
 		TestGraphics.Require();
 		typeof( ThreadSafe ).GetMethod( "MarkMainThread", Any ).Invoke( null, null );
-		Assert.IsInstanceOfType( RenderBackend.Default, typeof( BorealisGpuRenderBackend ), "draws on Borealis.Gpu" );
+		Assert.IsInstanceOfType( RenderBackend.Default, typeof( BorealisVulkanRenderBackend ), "draws on Borealis.Vulkan" );
 
 		var world = new SceneWorld();
 		var render = new Sandbox.Rendering.Bridge.WorldRender( world );

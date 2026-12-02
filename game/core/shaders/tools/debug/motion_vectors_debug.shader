@@ -1,4 +1,4 @@
-// motion_vectors_debug: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// motion_vectors_debug: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // Sampling the cached motion vectors avoids depending on the debug overlay's depth binding.
 // HEADER: DevShader = true;
 // HEADER: Description = "Visualize cached motion vectors";

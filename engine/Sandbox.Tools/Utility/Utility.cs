@@ -607,7 +607,7 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Used for shadergraph. Always true: Borealis.Gpu draws on Vulkan.
+	/// Used for shadergraph. Always true: Borealis.Vulkan draws on Vulkan.
 	/// </summary>
 	public static bool IsVulkan => true;
 
@@ -966,7 +966,7 @@ public static partial class EditorUtility
 
 		if ( result.Success )
 		{
-			// A device of its own (Borealis.Gpu) keeps what it loaded until it's given the new file
+			// A device of its own (Borealis.Vulkan) keeps what it loaded until it's given the new file
 			if ( RenderBackend.TakesCompiledShaders && (result.CompiledShader ?? (File.Exists( path + "_c" ) ? await File.ReadAllBytesAsync( path + "_c", token ) : null)) is { } compiled )
 				RenderBackend.ShaderCompiledEverywhere( localPath, compiled );
 

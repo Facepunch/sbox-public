@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using System.Runtime.InteropServices;
 
 namespace Borealis.Backend;
@@ -184,7 +185,7 @@ internal sealed partial class BackendContext
 		var timer = device.PassTimer;
 		var scope = timer?.Begin( r.List, "Ids owner depth", PassTimer.ScopeKind.Own, count: false ) ?? -1;
 		r.List.Marker( "Ids owner depth" );
-		r.List.Barrier( Borealis.Gpu.TextureBarrier.Transition( visibility.Ids, ImageLayout.ColorTarget, ImageLayout.ShaderRead, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderRead ) );
+		r.List.Barrier( Borealis.Vulkan.TextureBarrier.Transition( visibility.Ids, ImageLayout.ColorTarget, ImageLayout.ShaderRead, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderRead ) );
 		Transition( depthTexture, ImageLayout.ShaderRead );
 		// After the earlier calls' writes of it, and the last frame's resolve's reads
 		r.List.Barrier( PipelineStage.ComputeShader, MemoryAccess.ShaderWrite | MemoryAccess.ShaderRead, PipelineStage.ComputeShader, MemoryAccess.ShaderWrite );
@@ -222,7 +223,7 @@ internal sealed partial class BackendContext
 
 		// The owner depth for the resolve and the next call; the ids and depth back as the call left them
 		r.List.Barrier( PipelineStage.ComputeShader, MemoryAccess.ShaderWrite, PipelineStage.ComputeShader, MemoryAccess.ShaderRead | MemoryAccess.ShaderWrite );
-		r.List.Barrier( Borealis.Gpu.TextureBarrier.Transition( visibility.Ids, ImageLayout.ShaderRead, ImageLayout.ColorTarget, PipelineStage.ComputeShader, MemoryAccess.ShaderRead, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite | MemoryAccess.ColorTargetRead ) );
+		r.List.Barrier( Borealis.Vulkan.TextureBarrier.Transition( visibility.Ids, ImageLayout.ShaderRead, ImageLayout.ColorTarget, PipelineStage.ComputeShader, MemoryAccess.ShaderRead, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite | MemoryAccess.ColorTargetRead ) );
 		Transition( depthTexture, ImageLayout.DepthTarget );
 		r.List.Marker( "end Ids owner depth" );
 		timer?.End( r.List, scope );

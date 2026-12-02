@@ -119,7 +119,7 @@ public static unsafe class Sdl
 
 	/// <summary>
 	/// The Vulkan instance extensions SDL needs to make surfaces for this video driver. Enable them on the instance
-	/// (<c>DeviceOptions.InstanceExtensions</c> in Borealis.Gpu) before <see cref="SdlWindow.CreateVulkanSurface"/>.
+	/// (<c>DeviceOptions.InstanceExtensions</c> in Borealis.Vulkan) before <see cref="SdlWindow.CreateVulkanSurface"/>.
 	/// </summary>
 	public static IReadOnlyList<string> VulkanInstanceExtensions
 	{

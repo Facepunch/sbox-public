@@ -1,4 +1,4 @@
-// water: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// water: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: Description = "Lit water surface with waves, reflection and refraction";
 
 #include "sbox/pass.slangh"

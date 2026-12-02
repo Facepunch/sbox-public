@@ -48,7 +48,7 @@ internal sealed class MapGeometry
 		this.readModel = readModel;
 	}
 
-	// Reads a model the map places, for traces: Borealis.Gpu's reader when the process draws, else from the map's content
+	// Reads a model the map places, for traces: Borealis.Vulkan's reader when the process draws, else from the map's content
 	readonly Func<string, ModelFile> readModel;
 
 	/// <summary>Bounds of every node, placed.</summary>

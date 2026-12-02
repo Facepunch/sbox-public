@@ -44,7 +44,7 @@ internal enum IdsViewResult
 	Drawn,
 
 	/// <summary>
-	/// The view has no ids this frame: it isn't drawn GPU-driven with visibility (not Borealis.Gpu, <c>-no-gpudriven</c>,
+	/// The view has no ids this frame: it isn't drawn GPU-driven with visibility (not Borealis.Vulkan, <c>-no-gpudriven</c>,
 	/// <c>-no-gpudriven-visibility</c>), its ids target isn't made yet, or it drew no prepass with ids.
 	/// </summary>
 	NoIds,

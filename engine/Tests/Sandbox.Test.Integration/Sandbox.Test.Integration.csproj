@@ -29,9 +29,9 @@
 		<None Update="Data\NativeGoldens\**\*" CopyToOutputDirectory="PreserveNewest" />
 		<None Update="Data\MaterialDescriptions\*" CopyToOutputDirectory="PreserveNewest" />
 		<!-- A private VFX source the public repository leaves out (SyncPublicRepo): its test is inconclusive there -->
-		<None Include="..\Borealis.Gpu.Test\Content\vfx\unlit.shader" Link="Data\ShaderUpgrade\unlit.shader" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\Borealis.Gpu.Test\Content\vfx\unlit.shader')" />
-		<None Include="..\Borealis.Gpu.Test\Content\vfx\line.shader" Link="Data\ShaderUpgrade\line.shader" CopyToOutputDirectory="PreserveNewest" />
-		<None Include="..\Borealis.Gpu.Test\Data\simple.shader" Link="Data\ShaderUpgrade\simple.shader" CopyToOutputDirectory="PreserveNewest" />
+		<None Include="..\Borealis.Vulkan.Test\Content\vfx\unlit.shader" Link="Data\ShaderUpgrade\unlit.shader" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\Borealis.Vulkan.Test\Content\vfx\unlit.shader')" />
+		<None Include="..\Borealis.Vulkan.Test\Content\vfx\line.shader" Link="Data\ShaderUpgrade\line.shader" CopyToOutputDirectory="PreserveNewest" />
+		<None Include="..\Borealis.Vulkan.Test\Data\simple.shader" Link="Data\ShaderUpgrade\simple.shader" CopyToOutputDirectory="PreserveNewest" />
 		<None Update="Resources\Audio\*">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>

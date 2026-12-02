@@ -54,15 +54,15 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 	private const string IntegrationOtherTests = "FullyQualifiedName!~ShaderGraphTests.&FullyQualifiedName!~AddonTests.BuiltInTest.&FullyQualifiedName!~StandaloneTests.";
 
 	/// <summary>
-	/// Borealis.Gpu.Test on Lavapipe, split so no part takes much longer than the others: the GPU-driven tests (they share
+	/// Borealis.Vulkan.Test on Lavapipe, split so no part takes much longer than the others: the GPU-driven tests (they share
 	/// the renderer's globals, so they run one at a time: about six minutes on Lavapipe), then the rest by the first letter of
 	/// their class's name. Every class starts with a capital, so the parts cover the project.
 	/// </summary>
-	private const string GpuDrivenTests = "FullyQualifiedName~BorealisGpuTests.GpuDrivenTests.";
+	private const string GpuDrivenTests = "FullyQualifiedName~BorealisVulkanTests.GpuDrivenTests.";
 	private static readonly string GpuTestsAToL = GpuTestsStartingWith( "ABCDEFGHIJKL" );
 	private static readonly string GpuTestsMToZ = GpuTestsStartingWith( "MNOPQRSTUVWXYZ" );
 	private static string GpuTestsStartingWith( string letters ) =>
-		$"({string.Join( '|', letters.Select( x => $"FullyQualifiedName~BorealisGpuTests.{x}" ) )})&FullyQualifiedName!~BorealisGpuTests.GpuDrivenTests.";
+		$"({string.Join( '|', letters.Select( x => $"FullyQualifiedName~BorealisVulkanTests.{x}" ) )})&FullyQualifiedName!~BorealisVulkanTests.GpuDrivenTests.";
 
 	/// <summary>
 	/// The test projects. They run at the same time, so the whole run takes as long as the slowest one
@@ -89,10 +89,10 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		new( "Sandbox.Test.NetSim", NeedsEngine: true ),
 		new( "Addons", NeedsEngine: true, Path: AddonSolution ),
 
-		new( "Borealis.Gpu.Test", NeedsEngine: false, Shard: "gpu-driven", ShardFilter: $"{GpuDrivenTests}&{NotAllocationTests}", Lavapipe: true ),
-		new( "Borealis.Gpu.Test", NeedsEngine: false, Shard: "A-L", ShardFilter: $"{GpuTestsAToL}&{NotAllocationTests}", Lavapipe: true ),
-		new( "Borealis.Gpu.Test", NeedsEngine: false, Shard: "M-Z", ShardFilter: $"{GpuTestsMToZ}&{NotAllocationTests}", Lavapipe: true ),
-		new( "Borealis.Gpu.Test", NeedsEngine: false, Shard: "allocations", ShardFilter: AllocationTests, Isolated: true, Lavapipe: true ),
+		new( "Borealis.Vulkan.Test", NeedsEngine: false, Shard: "gpu-driven", ShardFilter: $"{GpuDrivenTests}&{NotAllocationTests}", Lavapipe: true ),
+		new( "Borealis.Vulkan.Test", NeedsEngine: false, Shard: "A-L", ShardFilter: $"{GpuTestsAToL}&{NotAllocationTests}", Lavapipe: true ),
+		new( "Borealis.Vulkan.Test", NeedsEngine: false, Shard: "M-Z", ShardFilter: $"{GpuTestsMToZ}&{NotAllocationTests}", Lavapipe: true ),
+		new( "Borealis.Vulkan.Test", NeedsEngine: false, Shard: "allocations", ShardFilter: AllocationTests, Isolated: true, Lavapipe: true ),
 	];
 
 	private const string AddonSolution = "../game/s&box.slnx";
@@ -127,7 +127,7 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 			if ( lavapipe && (icd = LavapipeIcd( rootDir )) is null ) return ExitCode.Failure;
 
 			var together = projects.Where( x => !x.Alone ).ToArray();
-			Log.Info( $"Running {together.Length} test processes at the same time{(lavapipe ? $", Borealis.Gpu.Test's on Lavapipe ({icd})" : "")}, then {projects.Length - together.Length} alone..." );
+			Log.Info( $"Running {together.Length} test processes at the same time{(lavapipe ? $", Borealis.Vulkan.Test's on Lavapipe ({icd})" : "")}, then {projects.Length - together.Length} alone..." );
 
 			// Each run's own crash reports only, and how much memory the tests take together (TestMemory)
 			if ( Directory.Exists( CrashFolder( engineDir ) ) ) Directory.Delete( CrashFolder( engineDir ), true );

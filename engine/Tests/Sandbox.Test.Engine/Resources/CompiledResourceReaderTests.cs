@@ -465,7 +465,7 @@ public unsafe class CompiledResourceReaderTests
 	/// <summary>
 	/// Each texture's header as native reads it, and its mips decoded as <c>DecompressTextureBits</c> decodes them (every
 	/// mip, smallest first), against <see cref="TextureFile"/> and <see cref="TextureHeader"/>. PNG textures and formats
-	/// Borealis.Gpu has no form of are compared by header only.
+	/// Borealis.Vulkan has no form of are compared by header only.
 	/// </summary>
 	[TestMethod]
 	public void TexturesMatchNative()
@@ -520,7 +520,7 @@ public unsafe class CompiledResourceReaderTests
 				var png = format is 16 or 18;
 				if ( !png ) Same( "mips", texture.Mips, Math.Max( mips, 1 ) );
 
-				if ( !png && texture.Format != Borealis.Gpu.Format.Unknown )
+				if ( !png && texture.Format != Borealis.Vulkan.Format.Unknown )
 				{
 					fixed ( byte* p = data )
 					{

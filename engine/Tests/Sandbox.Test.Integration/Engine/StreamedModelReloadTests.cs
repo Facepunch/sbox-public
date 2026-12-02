@@ -15,14 +15,14 @@ public class StreamedModelReloadTests
 	public void ADirectlyDrawnModelIsMadeAgainAfterAReload()
 	{
 		TestGraphics.Require();
-		using var borealis = BorealisGpuRenderBackend.Create( validation: true );
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 		var services = borealis.Services;
 		var original = services.AsyncModels;
 		services.AsyncModels = true;
 		try
 		{
 			var model = Model.Load( "models/dev/box.vmdl" );
-			var geometryOf = typeof( BorealisGpuRenderBackend ).GetMethod( "GeometryOf", Any );
+			var geometryOf = typeof( BorealisVulkanRenderBackend ).GetMethod( "GeometryOf", Any );
 			Borealis.RenderMesh Source()
 			{
 				for ( int i = 0; i < 200; i++ )

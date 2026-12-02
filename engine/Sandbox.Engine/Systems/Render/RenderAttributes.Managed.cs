@@ -34,14 +34,14 @@ public partial class RenderAttributes
 
 	/// <summary>
 	/// <see cref="Shadow"/> as an attribute set of its own, to draw with on a backend that lowers attributes itself (a dynamic
-	/// object's on Borealis.Gpu). Null without a managed copy.
+	/// object's on Borealis.Vulkan). Null without a managed copy.
 	/// </summary>
 	internal RenderAttributes ShadowSet => Shadow is null ? null : shadowSet ??= new RenderAttributes( Shadow );
 
 	/// <summary>The values a backend that lowers attributes itself reads: a managed set's own, or a native set's copy. Null for a native set without one.</summary>
 	internal ManagedRenderAttributes ManagedValues => Managed ?? Shadow;
 
-	/// <summary>Whether nothing is set: the managed values where there are any (on Borealis.Gpu there's no native set), else the native set's.</summary>
+	/// <summary>Whether nothing is set: the managed values where there are any (on Borealis.Vulkan there's no native set), else the native set's.</summary>
 	internal bool IsEmpty => ManagedValues is { } values ? values.IsEmpty : !attributes.IsValid || attributes.IsEmpty();
 
 	/// <summary>This set if it's managed, else <see cref="ShadowSet"/>: the set to draw with on a backend that lowers attributes itself.</summary>
@@ -61,7 +61,7 @@ public partial class RenderAttributes
 
 	/// <summary>
 	/// A constant buffer's bytes as <see cref="SetData{T}(in StringToken, T[])"/> sets them, without the copy on a managed set:
-	/// the caller keeps <paramref name="data"/> unchanged while the set is drawn with (a Borealis.Gpu frame's view constants,
+	/// the caller keeps <paramref name="data"/> unchanged while the set is drawn with (a Borealis.Vulkan frame's view constants,
 	/// which live as long as its block). A native set takes a copy as usual.
 	/// </summary>
 	internal void SetDataShared( in StringToken k, byte[] data )
@@ -278,7 +278,7 @@ internal sealed class ManagedRenderAttributes
 	internal bool BetweenFrames { get; set; }
 
 	/// <summary>
-	/// What a backend lowered this set into, kept with it to use again while its values don't change (Borealis.Gpu's lowered
+	/// What a backend lowered this set into, kept with it to use again while its values don't change (Borealis.Vulkan's lowered
 	/// sets for immediate draws and dispatches). Read and written only by the thread recording with the set.
 	/// </summary>
 	internal object Lowered;
@@ -321,7 +321,7 @@ internal sealed class ManagedRenderAttributes
 	}
 
 	/// <summary>
-	/// A game draw queued to go GPU-driven reads this set (<c>BorealisGpuRenderBackend.GameDraws</c>): a write first draws the
+	/// A game draw queued to go GPU-driven reads this set (<c>BorealisVulkanRenderBackend.GameDraws</c>): a write first draws the
 	/// queue (<see cref="WritingQueued"/>), so the draw reads what was set when it was made.
 	/// </summary>
 	internal bool QueuedRead;

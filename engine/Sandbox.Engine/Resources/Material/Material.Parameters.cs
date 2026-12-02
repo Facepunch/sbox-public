@@ -6,13 +6,13 @@ public partial class Material
 	/// Gets the underlying shader name for this material.
 	/// </summary>
 	// As code gave it, else as its compiled file names it; the material system only for one with no file to read (no
-	// Borealis.Gpu content, an error material)
+	// Borealis.Vulkan content, an error material)
 	public string ShaderName
 	{
 		get
 		{
 			if ( _shaderName is not null ) return _shaderName;
-			_shaderName = ShaderNameFromCode ?? FileShaderName( Graphics.BorealisGpuContent, FilePath, reread: _reloaded ) ?? native.GetString( "shader", "invalid" );
+			_shaderName = ShaderNameFromCode ?? FileShaderName( Graphics.BorealisVulkanContent, FilePath, reread: _reloaded ) ?? native.GetString( "shader", "invalid" );
 			_reloaded = false;
 			return _shaderName;
 		}
@@ -361,7 +361,7 @@ public partial class Material
 	}
 
 	/// <summary>
-	/// A game draw queued to go GPU-driven draws with this material (<c>BorealisGpuRenderBackend.GameDraws</c>): code changing it
+	/// A game draw queued to go GPU-driven draws with this material (<c>BorealisVulkanRenderBackend.GameDraws</c>): code changing it
 	/// first draws the queue (<see cref="ChangingQueued"/>), so the draw has the values it was made with.
 	/// </summary>
 	internal bool QueuedRead;

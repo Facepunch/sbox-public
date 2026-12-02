@@ -151,7 +151,7 @@ internal class Program
 			description: "dotnet test filter expression, e.g. TestCategory!=LiveBackend",
 			getDefaultValue: () => null );
 		var lavapipeOption = new Option<bool>( "--lavapipe",
-			description: "Also run Borealis.Gpu.Test, on Lavapipe (Mesa's CPU Vulkan driver), with a device required",
+			description: "Also run Borealis.Vulkan.Test, on Lavapipe (Mesa's CPU Vulkan driver), with a device required",
 			getDefaultValue: () => false );
 		cmd.AddOption( noBuildOption );
 		cmd.AddOption( filterOption );

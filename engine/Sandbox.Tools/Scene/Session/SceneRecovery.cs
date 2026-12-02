@@ -4,7 +4,7 @@ using System.IO;
 namespace Editor;
 
 /// <summary>
-/// Recovery copies of unsaved scenes, written when the editor's Borealis.Gpu device is lost, before it exits: each beside
+/// Recovery copies of unsaved scenes, written when the editor's Borealis.Vulkan device is lost, before it exits: each beside
 /// its scene (never over it), or in the project's Assets for one never saved. Only the scene's JSON, nothing that needs
 /// the GPU.
 /// </summary>

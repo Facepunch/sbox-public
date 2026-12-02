@@ -7,13 +7,13 @@ namespace Sandbox;
 /// <summary>
 /// The device under <see cref="Graphics"/>: what its statics, <see cref="Rendering.CommandList"/>, compute shaders and
 /// GPU buffers record with. Each render block (<see cref="Graphics.Scope"/>) draws on one; outside a block, buffer
-/// uploads and readbacks go to <see cref="Default"/>: Borealis.Gpu's (<c>BorealisGpuRenderBackend</c>), or none
+/// uploads and readbacks go to <see cref="Default"/>: Borealis.Vulkan's (<c>BorealisVulkanRenderBackend</c>), or none
 /// (<see cref="HeadlessRenderBackend"/>). Callers validate their arguments before they get here, so a backend only lowers the call.
 /// </summary>
 internal abstract class RenderBackend
 {
 	/// <summary>
-	/// The process's device: a Borealis.Gpu device's (<see cref="Graphics.Initialize"/>), or none in a process that doesn't draw
+	/// The process's device: a Borealis.Vulkan device's (<see cref="Graphics.Initialize"/>), or none in a process that doesn't draw
 	/// (<see cref="HeadlessRenderBackend"/>).
 	/// </summary>
 	public static RenderBackend Default { get; private set; } = HeadlessRenderBackend.Instance;
@@ -39,13 +39,13 @@ internal abstract class RenderBackend
 	/// <summary>
 	/// A block for work the game asks for outside one, which runs at once on Source 2's device (a compute dispatch, a texture
 	/// copy, mips, painting into a texture): a block of its own, submitted on disposal, unless the device records it with
-	/// what it uploads before the next block (Borealis.Gpu).
+	/// what it uploads before the next block (Borealis.Vulkan).
 	/// </summary>
 	internal virtual Graphics.Scope BeginUpdateWork() => Graphics.Scope.CreateOn( this );
 
 	/// <summary>
 	/// Whether update-time work recorded on this thread (painting into a texture) runs later, through
-	/// <see cref="DeferUpdateWork"/>: on the main thread while a render thread draws a frame on this device (Borealis.Gpu).
+	/// <see cref="DeferUpdateWork"/>: on the main thread while a render thread draws a frame on this device (Borealis.Vulkan).
 	/// </summary>
 	internal virtual bool DefersUpdateWork => false;
 
@@ -258,8 +258,8 @@ internal abstract class RenderBackend
 	/// </summary>
 	internal static bool CompilePackageShadersOnDefault( string package, IReadOnlyList<string> files ) => Default.CompilePackageShaders( package, files );
 
-	/// <summary>Whether any device needs <see cref="ShaderCompiled"/>: a Borealis.Gpu one.</summary>
-	internal static bool TakesCompiledShaders => Default is BorealisGpuRenderBackend || others.Length > 0;
+	/// <summary>Whether any device needs <see cref="ShaderCompiled"/>: a Borealis.Vulkan one.</summary>
+	internal static bool TakesCompiledShaders => Default is BorealisVulkanRenderBackend || others.Length > 0;
 
 	/// <summary>Give a shader compiled while running to every device (<see cref="ShaderCompiled"/>).</summary>
 	internal static void ShaderCompiledEverywhere( string path, byte[] compiled )

@@ -1,4 +1,4 @@
-﻿// borealis_hiz_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md). Its
+﻿// borealis_hiz_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md). Its
 // reflection is what the backend's constants struct is checked against; it draws only with -hiz-occlusion.
 // HEADER: DevShader = true;
 // HEADER: Description = "Borealis two-phase Hi-Z occlusion: builds a prepass's Hi-Z from the depth its first phase drew and culls the second phase's fragments against it.";

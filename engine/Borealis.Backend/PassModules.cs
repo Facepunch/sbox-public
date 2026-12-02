@@ -2,6 +2,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
 using Sandbox.ShaderCompiler;
 
@@ -129,7 +130,7 @@ public sealed partial class PassModules : IShaderModules
 	bool? vertexWaves;
 
 	/// <summary>Reports each distinct compiler error text once per module path. Defaults to standard error.</summary>
-	public Action<string> Error { get; set; } = message => Console.Error.WriteLine( $"Borealis.Gpu: {message}" );
+	public Action<string> Error { get; set; } = message => Console.Error.WriteLine( $"Borealis.Vulkan: {message}" );
 
 	/// <summary>Stages compiled (or read from the cache) so far.</summary>
 	public int StagesCompiled { get; private set; }
@@ -243,7 +244,7 @@ public sealed partial class PassModules : IShaderModules
 				UseOffline = UseOffline,
 				// A module made from a package shader's embedded source never has a _c: told as such
 				Compiled = compile => RuntimeShaderCompiles.Record( compile.Cause == RuntimeCompileCause.NoCompiled && IsEmbedded( compile.Path ) ? compile with { Cause = RuntimeCompileCause.EmbeddedSource } : compile, Info ),
-				Warning = message => Info?.Invoke( $"Borealis.Gpu: {message}" ),
+				Warning = message => Info?.Invoke( $"Borealis.Vulkan: {message}" ),
 				// Slang's uniformity check is a diagnostic and changes no code: off, unless asked for package shaders' modules
 				ValidateUniformity = CheckEmbeddedUniformity,
 				Unvalidated = CheckEmbeddedUniformity ? path => !IsEmbedded( path ) : null,
@@ -519,7 +520,7 @@ public sealed partial class PassModules : IShaderModules
 			lock ( reported ) first = reported.Add( $"{report.Shader}|{finding}" );
 			if ( !first ) continue;
 			if ( finding == report.SourceProblem ) Error?.Invoke( $"{report.Shader}: {finding}{(report.Source == ConversionSource.StandIn ? ", so it draws a stand-in" : "")}" );
-			else Info?.Invoke( $"Borealis.Gpu: {report.Shader}: {finding}" );
+			else Info?.Invoke( $"Borealis.Vulkan: {report.Shader}: {finding}" );
 		}
 	}
 
@@ -652,7 +653,7 @@ public sealed partial class PassModules : IShaderModules
 		{
 			bool first;
 			lock ( reported ) first = reported.Add( $"{name}|{note}" );
-			if ( first ) Info?.Invoke( $"Borealis.Gpu: {name}: {note}" );
+			if ( first ) Info?.Invoke( $"Borealis.Vulkan: {name}: {note}" );
 		}
 	}
 
@@ -758,7 +759,7 @@ public sealed partial class PassModules : IShaderModules
 			dynamicCombos = name => name == PassModule.GpuDrivenCombo ? (gpuDriven ? 1 : 0) : asked?.Invoke( name );
 		lock ( used )
 		{
-			if ( used.Add( Path.GetFileNameWithoutExtension( module.Path ) ) && LogUse ) Console.WriteLine( $"Borealis.Gpu: {Path.GetFileName( module.Path )} draws {Path.GetFileName( shader.Name )}" );
+			if ( used.Add( Path.GetFileNameWithoutExtension( module.Path ) ) && LogUse ) Console.WriteLine( $"Borealis.Vulkan: {Path.GetFileName( module.Path )} draws {Path.GetFileName( shader.Name )}" );
 		}
 
 		var waiting = false;
@@ -851,12 +852,12 @@ public sealed partial class PassModules : IShaderModules
 			lock ( reported ) first = reported.Add( $"{module.Path}|{e.Errors}" );
 			if ( generic )
 			{
-				if ( first ) Info?.Invoke( $"Borealis.Gpu: {Path.GetFileName( shader.Name )} has no stand-in: its generic form doesn't compile: {e.Errors}" );
+				if ( first ) Info?.Invoke( $"Borealis.Vulkan: {Path.GetFileName( shader.Name )} has no stand-in: its generic form doesn't compile: {e.Errors}" );
 				return null;
 			}
 
 			// One made from a package's embedded source says why its draws stay CPU-driven (what it can't express), as information
-			if ( first && gpuDriven && module.GeneratesGpuDriven ) Info?.Invoke( $"Borealis.Gpu: {Path.GetFileName( shader.Name )} draws CPU-driven: its GPU-driven form doesn't compile: {e.Errors}" );
+			if ( first && gpuDriven && module.GeneratesGpuDriven ) Info?.Invoke( $"Borealis.Vulkan: {Path.GetFileName( shader.Name )} draws CPU-driven: its GPU-driven form doesn't compile: {e.Errors}" );
 			else if ( first && gpuDriven ) Error?.Invoke( $"{Path.GetFileName( module.Path )}'s GPU-driven form doesn't compile, so {Path.GetFileName( shader.Name )}'s GPU-driven draws stay CPU-driven: {e.Errors}" );
 			else if ( first ) Error?.Invoke( $"{Path.GetFileName( module.Path )} doesn't compile, so {Path.GetFileName( shader.Name )} {(shader.Outdated is null ? "draws from its compiled programs" : "draws the error shader")}: {e.Errors}" );
 			return null;

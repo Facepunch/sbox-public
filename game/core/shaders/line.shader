@@ -1,4 +1,4 @@
-// line: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// line: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // HEADER: Description = "Line Shader for S&box";
 
 #include "sbox/pass.slangh"

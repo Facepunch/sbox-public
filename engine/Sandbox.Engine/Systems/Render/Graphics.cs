@@ -20,7 +20,7 @@ public static partial class Graphics
 
 	/// <summary>
 	/// Unit tests that render (<c>SBOX_TEST_GRAPHICS=1</c>): set by the test app system before startup, so the process draws
-	/// on a Borealis.Gpu device as the game does. Other tests stay headless.
+	/// on a Borealis.Vulkan device as the game does. Other tests stay headless.
 	/// </summary>
 	internal static bool DrawsInTests { get; set; }
 
@@ -31,7 +31,7 @@ public static partial class Graphics
 	internal static bool ProcessDraws => !Application.IsDedicatedServer && !Application.IsHeadless && (!Application.IsUnitTest || DrawsInTests);
 
 	/// <summary>
-	/// Start the process's renderer: with <paramref name="draw"/>, a Borealis.Gpu device of its own, which everything draws on;
+	/// Start the process's renderer: with <paramref name="draw"/>, a Borealis.Vulkan device of its own, which everything draws on;
 	/// without, none (<see cref="HeadlessRenderBackend"/>: buffers keep their bytes and textures read back from their files).
 	/// Source 2's render device is always the empty one, which only describes resources.
 	/// </summary>
@@ -41,26 +41,26 @@ public static partial class Graphics
 
 		if ( IsAvailable && RenderBackend.Default is HeadlessRenderBackend )
 		{
-			var validation = Sandbox.Utility.CommandLine.HasSwitch( "-borealisgpu-validation" );
+			var validation = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-validation" );
 			// With GPU-assisted validation as well (buffer bounds checked in the shaders; slow), for out-of-range reads that hang the GPU
-			var gpuAssisted = Sandbox.Utility.CommandLine.HasSwitch( "-borealisgpu-gpuav" );
+			var gpuAssisted = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-gpuav" );
 			// With the layer's descriptor checks too (each descriptor a shader reads: in range, written, the image in the layout
 			// it's read in), the only check of what bindless arrays read. They reset RDNA4, and lost the A10 with layer 1.4.309
 			// (1.4.363 runs)
-			var gpuAssistedDescriptors = Sandbox.Utility.CommandLine.HasSwitch( "-borealisgpu-gpuav-descriptors" );
+			var gpuAssistedDescriptors = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-gpuav-descriptors" );
 			// With synchronization validation as well (hazards between passes the barriers miss; slow)
-			var syncValidation = Sandbox.Utility.CommandLine.HasSwitch( "-borealisgpu-syncvalidation" );
-			// Progress markers for the device-loss report at each list's ends, unless -borealisgpu-nomarkers; at each pass's too
-			// with -borealisgpu-passmarkers. Not with synchronization validation: markers write their words unordered on purpose
+			var syncValidation = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-syncvalidation" );
+			// Progress markers for the device-loss report at each list's ends, unless -borealisvulkan-nomarkers; at each pass's too
+			// with -borealisvulkan-passmarkers. Not with synchronization validation: markers write their words unordered on purpose
 			// (only read after a loss), and the layer reports every one
-			var markers = !Sandbox.Utility.CommandLine.HasSwitch( "-borealisgpu-nomarkers" ) && !syncValidation;
+			var markers = !Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-nomarkers" ) && !syncValidation;
 			// Native's -gpu_diagnostics: markers at each pass too, and Aftermath's instrumentation on NVIDIA
 			var gpuDiagnostics = Sandbox.Utility.CommandLine.HasSwitch( "-gpu_diagnostics" );
-			var passMarkers = markers && (gpuDiagnostics || Sandbox.Utility.CommandLine.HasSwitch( "-borealisgpu-passmarkers" ));
-			// The device's pipeline cache in game/.source2/borealispipelines, unless -borealisgpu-nopipelinecache.
+			var passMarkers = markers && (gpuDiagnostics || Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-passmarkers" ));
+			// The device's pipeline cache in game/.source2/borealispipelines, unless -borealisvulkan-nopipelinecache.
 			// A project's editor keeps its own: the driver holds the whole loaded cache in memory, and one shared by every project
 			// opened grew to a GiB, the prewarmed draws of the others' with it
-			var pipelineCache = Sandbox.Utility.CommandLine.HasSwitch( "-borealisgpu-nopipelinecache" ) ? null : System.IO.Path.Combine( EngineFileSystem.Root.GetFullPath( "/" ), ".source2", "borealispipelines" );
+			var pipelineCache = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-nopipelinecache" ) ? null : System.IO.Path.Combine( EngineFileSystem.Root.GetFullPath( "/" ), ".source2", "borealispipelines" );
 			if ( pipelineCache is not null && Sandbox.Utility.CommandLine.GetSwitch( "-project", "" ).TrimQuoted() is { Length: > 0 } project )
 				pipelineCache = System.IO.Path.Combine( pipelineCache, $"{System.IO.Path.GetFileNameWithoutExtension( project )}-{System.IO.Path.GetFullPath( project ).ToLowerInvariant().FastHash():x8}" );
 
@@ -68,7 +68,7 @@ public static partial class Graphics
 			// once, unless -wait-for-shaders (draws wait for each, as tests and captures do)
 			Borealis.Backend.SurfaceShaders.CompileInBackgroundByDefault = !Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" );
 			CameraComponent.DrawsWaitForPipelines = Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" );
-			_borealisGpu = BorealisGpuStartup.Create( () => BorealisGpuRenderBackend.Create( validation, LogDeviceMessage, presentation: true, frames: true, markers: markers, pipelineCacheFolder: pipelineCache, gpuAssisted: gpuAssisted, syncValidation: syncValidation, gpuAssistedDescriptors: gpuAssistedDescriptors, passMarkers: passMarkers, gpuDiagnostics: gpuDiagnostics, crashDumpFolder: EngineFileSystem.Root.GetFullPath( "/" ) ), b =>
+			_borealisVulkan = BorealisVulkanStartup.Create( () => BorealisVulkanRenderBackend.Create( validation, LogDeviceMessage, presentation: true, frames: true, markers: markers, pipelineCacheFolder: pipelineCache, gpuAssisted: gpuAssisted, syncValidation: syncValidation, gpuAssistedDescriptors: gpuAssistedDescriptors, passMarkers: passMarkers, gpuDiagnostics: gpuDiagnostics, crashDumpFolder: EngineFileSystem.Root.GetFullPath( "/" ) ), b =>
 			{
 				// With -wait-for-shaders a draw also waits for its pipeline instead of being skipped while workers make it, and a draw
 				// redrawn every frame for its shader variant rather than having it made on a worker, so the first frame a test or
@@ -79,12 +79,12 @@ public static partial class Graphics
 					Borealis.Backend.ShaderDrawer.MakeVariantsAside = false;
 				}
 
-				// Models load in the background, as Source 2 streams them, unless -borealisgpu-syncload
-				b.Services.AsyncModels = !Sandbox.Utility.CommandLine.HasSwitch( "-borealisgpu-syncload" );
+				// Models load in the background, as Source 2 streams them, unless -borealisvulkan-syncload
+				b.Services.AsyncModels = !Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-syncload" );
 
-				// Material textures stream with them, tails first, unless -borealisgpu-nostream; -borealisgpu-texturebudget <MiB> caps them
-				b.Services.StreamTextures = b.Services.AsyncModels && !Sandbox.Utility.CommandLine.HasSwitch( "-borealisgpu-nostream" );
-				if ( Sandbox.Utility.CommandLine.GetSwitchInt( "-borealisgpu-texturebudget", 0 ) is > 0 and var budget ) b.Services.TextureBudgetBytes = (long)budget << 20;
+				// Material textures stream with them, tails first, unless -borealisvulkan-nostream; -borealisvulkan-texturebudget <MiB> caps them
+				b.Services.StreamTextures = b.Services.AsyncModels && !Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-nostream" );
+				if ( Sandbox.Utility.CommandLine.GetSwitchInt( "-borealisvulkan-texturebudget", 0 ) is > 0 and var budget ) b.Services.TextureBudgetBytes = (long)budget << 20;
 				// Frames are watched from the first, the menu's: what's made ahead from here on yields to them until a load says
 				// otherwise (the host sets it each frame)
 				b.Device.BuildersYield = true;
@@ -97,60 +97,60 @@ public static partial class Graphics
 				// The pipelines the menu's first frame draws with, made ahead on the builders
 				b.Services.QueueStartupPipelines();
 			} );
-			RenderBackend.SetDefault( _borealisGpu );
-			var adapter = _borealisGpu.Device.Adapter;
-			SystemInfo.SetBorealisGpu( adapter.Name, adapter.DriverVersion, adapter.DeviceLocalBytes, adapter.Integrated );
+			RenderBackend.SetDefault( _borealisVulkan );
+			var adapter = _borealisVulkan.Device.Adapter;
+			SystemInfo.SetBorealisVulkan( adapter.Name, adapter.DriverVersion, adapter.DeviceLocalBytes, adapter.Integrated );
 
 			// The GPU in every native crash report, as native's renderer put it there once its device was made
-			BorealisGpuCrashReports.Instance.UpdateGpu( adapter );
-			Log.Info( $"Rendering on Borealis.Gpu ({_borealisGpu.Device.Adapter.Name}){(gpuAssisted ? ", GPU-assisted validation on" : validation ? ", validation on" : "")}; memory: {_borealisGpu.Device.DescribeMemory()}" );
+			BorealisVulkanCrashReports.Instance.UpdateGpu( adapter );
+			Log.Info( $"Rendering on Borealis.Vulkan ({_borealisVulkan.Device.Adapter.Name}){(gpuAssisted ? ", GPU-assisted validation on" : validation ? ", validation on" : "")}; memory: {_borealisVulkan.Device.DescribeMemory()}" );
 		}
 
 		if ( IsAvailable )
 			Cmaa2Renderer.Initialize();
 	}
 
-	// The process's Borealis.Gpu device; null in a process that doesn't draw
-	static BorealisGpuRenderBackend _borealisGpu;
+	// The process's Borealis.Vulkan device; null in a process that doesn't draw
+	static BorealisVulkanRenderBackend _borealisVulkan;
 
 	// A device message at its own severity
-	static void LogDeviceMessage( Borealis.Gpu.DeviceMessage m )
+	static void LogDeviceMessage( Borealis.Vulkan.DeviceMessage m )
 	{
 		switch ( m.Severity )
 		{
-			case Borealis.Gpu.MessageSeverity.Error: Log.Error( $"Borealis.Gpu: {m.Text}" ); break;
-			case Borealis.Gpu.MessageSeverity.Warning: Log.Warning( $"Borealis.Gpu: {m.Text}" ); break;
-			case Borealis.Gpu.MessageSeverity.Info: Log.Info( $"Borealis.Gpu: {m.Text}" ); break;
-			default: Log.Trace( $"Borealis.Gpu: {m.Text}" ); break;
+			case Borealis.Vulkan.MessageSeverity.Error: Log.Error( $"Borealis.Vulkan: {m.Text}" ); break;
+			case Borealis.Vulkan.MessageSeverity.Warning: Log.Warning( $"Borealis.Vulkan: {m.Text}" ); break;
+			case Borealis.Vulkan.MessageSeverity.Info: Log.Info( $"Borealis.Vulkan: {m.Text}" ); break;
+			default: Log.Trace( $"Borealis.Vulkan: {m.Text}" ); break;
 		}
 	}
 
-	/// <summary>The compiled content the process's Borealis.Gpu device reads, or null without one.</summary>
-	internal static Borealis.Source2.ContentFiles BorealisGpuContent => _borealisGpu?.Services.Content;
+	/// <summary>The compiled content the process's Borealis.Vulkan device reads, or null without one.</summary>
+	internal static Borealis.Source2.ContentFiles BorealisVulkanContent => _borealisVulkan?.Services.Content;
 
-	internal static Borealis.Gpu.Device BorealisGpuDevice => _borealisGpu?.Device;
+	internal static Borealis.Vulkan.Device BorealisVulkanDevice => _borealisVulkan?.Device;
 
 	/// <summary>
-	/// No more frames: what the process's Borealis.Gpu device kept of the last one's draws (their attributes and material)
+	/// No more frames: what the process's Borealis.Vulkan device kept of the last one's draws (their attributes and material)
 	/// goes, ahead of the shutdown leak check, though the device itself stays until <see cref="Shutdown"/>.
 	/// </summary>
-	internal static void ReleaseFrameState() => _borealisGpu?.ReleaseFrameState();
+	internal static void ReleaseFrameState() => _borealisVulkan?.ReleaseFrameState();
 
 	internal static void Shutdown()
 	{
 		Cmaa2Renderer.Shutdown();
 
-		if ( _borealisGpu is not null )
+		if ( _borealisVulkan is not null )
 		{
 			// A loss no frame got to say (one met as the process closes) is reported before the device goes
-			BorealisGpuDeviceLost.ReportPending( _borealisGpu.Device );
+			BorealisVulkanDeviceLost.ReportPending( _borealisVulkan.Device );
 
 			// The windows' swap chains go first, once the render thread has drawn the frame handed to it
-			BorealisGpuRenderBackend.JoinRenderThread();
-			BorealisGpuWindow.DisposeAll();
+			BorealisVulkanRenderBackend.JoinRenderThread();
+			BorealisVulkanWindow.DisposeAll();
 			RenderBackend.SetDefault( null );
-			_borealisGpu.Dispose();
-			_borealisGpu = null;
+			_borealisVulkan.Dispose();
+			_borealisVulkan = null;
 		}
 
 		IsAvailable = false;
@@ -263,7 +263,7 @@ public static partial class Graphics
 	{
 		get
 		{
-			return Graphics.IsAvailable ? BorealisGpuMemory().Budget : 0;
+			return Graphics.IsAvailable ? BorealisVulkanMemory().Budget : 0;
 		}
 	}
 
@@ -275,7 +275,7 @@ public static partial class Graphics
 	{
 		get
 		{
-			return Graphics.IsAvailable ? BorealisGpuMemory().Used : 0;
+			return Graphics.IsAvailable ? BorealisVulkanMemory().Used : 0;
 		}
 	}
 
@@ -283,9 +283,9 @@ public static partial class Graphics
 	/// Without Source 2's device (its empty one reports nothing), the drawing device's largest device-local heap: what the
 	/// process uses of it and the budget the OS gives it.
 	/// </summary>
-	static (ulong Used, ulong Budget) BorealisGpuMemory()
+	static (ulong Used, ulong Budget) BorealisVulkanMemory()
 	{
-		if ( RenderBackend.Default is not BorealisGpuRenderBackend borealis ) return default;
+		if ( RenderBackend.Default is not BorealisVulkanRenderBackend borealis ) return default;
 		var (used, budget) = borealis.Device.DeviceLocalMemory();
 		return ((ulong)Math.Max( used, 0 ), (ulong)Math.Max( budget, 0 ));
 	}
@@ -332,11 +332,11 @@ public static partial class Graphics
 
 
 	/// <summary>
-	/// The most multisampling up to <paramref name="wanted"/> the device renders with: Borealis.Gpu's answer, none before
+	/// The most multisampling up to <paramref name="wanted"/> the device renders with: Borealis.Vulkan's answer, none before
 	/// there's a device (or without one, as on a dedicated server).
 	/// </summary>
 	internal static RenderMultisampleType BestMultisampleType( RenderMultisampleType wanted )
-		=> RenderBackend.Default is BorealisGpuRenderBackend borealis ? borealis.BestMultisampleType( wanted ) : RenderMultisampleType.RENDER_MULTISAMPLE_NONE;
+		=> RenderBackend.Default is BorealisVulkanRenderBackend borealis ? borealis.BestMultisampleType( wanted ) : RenderMultisampleType.RENDER_MULTISAMPLE_NONE;
 
 	internal static int RenderMultiSampleToNum( RenderMultisampleType msaaLevel )
 	{
@@ -384,7 +384,7 @@ public static partial class Graphics
 		/// A block on <paramref name="backend"/>'s device drawing into a camera's frame: what the code drawing in it asks a view
 		/// (post processing on, the frustum, binding a render target and going back to the frame's) is <paramref name="view"/>'s.
 		/// </summary>
-		internal static Scope CreateOnView( RenderBackend backend, BorealisGpuView view )
+		internal static Scope CreateOnView( RenderBackend backend, BorealisVulkanView view )
 		{
 			ThreadSafe.AssertIsMainThread();
 
@@ -393,7 +393,7 @@ public static partial class Graphics
 
 			var managed = backend.BeginBlock();
 			var block = new Scope { _previous = _state, _attributes = managed, _backend = backend };
-			// Its targets are single-sampled (a Borealis.Gpu frame hands over its resolved colour), unless the view says
+			// Its targets are single-sampled (a Borealis.Vulkan frame hands over its resolved colour), unless the view says
 			_state = new RenderState { active = true, attributes = managed, backend = backend, msaaLevel = view?.Msaa ?? MultisampleAmount.MultisampleNone };
 			if ( view is not null )
 			{
@@ -769,6 +769,6 @@ public static partial class Graphics
 		if ( !Graphics.IsAvailable )
 			return;
 
-		(RenderBackend.Default as BorealisGpuRenderBackend)?.WaitIdle();
+		(RenderBackend.Default as BorealisVulkanRenderBackend)?.WaitIdle();
 	}
 }

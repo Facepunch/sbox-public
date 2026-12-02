@@ -38,7 +38,7 @@ public class AppSystem
 		}
 
 		// check core count, ram, os?
-		// Borealis.Gpu checks the GPU, driver and VRAM when it makes its device
+		// Borealis.Vulkan checks the GPU, driver and VRAM when it makes its device
 
 	}
 
@@ -62,7 +62,7 @@ public class AppSystem
 	}
 
 	/// <summary>
-	/// Sandbox.Rendering renders cameras through Borealis on the process's Borealis.Gpu device. It references the engine, so
+	/// Sandbox.Rendering renders cameras through Borealis on the process's Borealis.Vulkan device. It references the engine, so
 	/// it's registered with it here.
 	/// </summary>
 	protected static void InstallRenderers()
@@ -304,7 +304,7 @@ public class AppSystem
 		TextRendering.Shutdown();
 		NativeResourceCache.ClearCache();
 
-		// Borealis holds GPU resources on its Borealis.Gpu device
+		// Borealis holds GPU resources on its Borealis.Vulkan device
 		Rendering.SceneRenderer.Shutdown();
 
 		// Destroy all cached render targets immediately — must happen before

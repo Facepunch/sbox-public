@@ -125,7 +125,7 @@ public class EnvmapSchedulerTests
 
 	/// <summary>
 	/// The loading screen waits for the first captures of the probes the scene's camera sees
-	/// (<see cref="BorealisGpuRenderBackend.EnvmapsUncaptured"/>, by default: <see cref="BorealisGpuRenderBackend.RevealCaptureSeconds"/>),
+	/// (<see cref="BorealisVulkanRenderBackend.EnvmapsUncaptured"/>, by default: <see cref="BorealisVulkanRenderBackend.RevealCaptureSeconds"/>),
 	/// not for those behind it. Before, it didn't wait for any, and Construct's view changed for 3.5-4.5 s after the screen went.
 	/// </summary>
 	[TestMethod]
@@ -138,21 +138,21 @@ public class EnvmapSchedulerTests
 		camera.FieldOfView = 90;
 		camera.CustomSize = new Vector2( 800, 600 );
 
-		Assert.IsTrue( BorealisGpuRenderBackend.RevealCaptureSeconds > 0, "the screen waits for them by default" );
+		Assert.IsTrue( BorealisVulkanRenderBackend.RevealCaptureSeconds > 0, "the screen waits for them by default" );
 
 		var behind = Probe( scene, new Vector3( -2000, 0, 0 ) );
 		Assert.AreSame( camera, scene.Camera );
-		Assert.IsFalse( BorealisGpuRenderBackend.EnvmapsUncaptured( scene ), "not for a probe behind the camera" );
+		Assert.IsFalse( BorealisVulkanRenderBackend.EnvmapsUncaptured( scene ), "not for a probe behind the camera" );
 
 		var seen = Probe( scene, new Vector3( 1100, 0, 0 ) );
-		Assert.IsTrue( BorealisGpuRenderBackend.EnvmapsUncaptured( scene ), "for one it sees" );
+		Assert.IsTrue( BorealisVulkanRenderBackend.EnvmapsUncaptured( scene ), "for one it sees" );
 		seen.Dirty = false;
-		Assert.IsFalse( BorealisGpuRenderBackend.EnvmapsUncaptured( scene ), "until it's captured" );
+		Assert.IsFalse( BorealisVulkanRenderBackend.EnvmapsUncaptured( scene ), "until it's captured" );
 		Assert.IsTrue( behind.Dirty );
 	}
 
 	/// <summary>
-	/// What counts as seen is what the window shows (<see cref="BorealisGpuRenderBackend.ShownCamera"/>): with the main camera
+	/// What counts as seen is what the window shows (<see cref="BorealisVulkanRenderBackend.ShownCamera"/>): with the main camera
 	/// disabled, the active camera with the highest priority, not <see cref="Scene.Camera"/>, which still names the disabled
 	/// one. Before, probes were picked for a camera nobody saw through.
 	/// </summary>
@@ -174,8 +174,8 @@ public class EnvmapSchedulerTests
 		var behindMain = Probe( scene, new Vector3( -2000, 0, 0 ) );
 		main.Enabled = false;
 
-		Assert.AreSame( other, BorealisGpuRenderBackend.ShownCamera( scene ), "the active camera, not the disabled main one" );
-		Assert.IsTrue( BorealisGpuRenderBackend.EnvmapsUncaptured( scene ), "the probe it sees waits for a capture" );
+		Assert.AreSame( other, BorealisVulkanRenderBackend.ShownCamera( scene ), "the active camera, not the disabled main one" );
+		Assert.IsTrue( BorealisVulkanRenderBackend.EnvmapsUncaptured( scene ), "the probe it sees waits for a capture" );
 		Assert.IsTrue( behindMain.Dirty );
 	}
 
@@ -191,8 +191,8 @@ public class EnvmapSchedulerTests
 		using var sceneScope = scene.Push();
 		scene.CreateObject();
 
-		Assert.IsNull( BorealisGpuRenderBackend.ShownCamera( scene ) );
-		Allocations.AssertSettles( "looking for a scene's shown camera", () => BorealisGpuRenderBackend.ShownCamera( scene ) );
+		Assert.IsNull( BorealisVulkanRenderBackend.ShownCamera( scene ) );
+		Allocations.AssertSettles( "looking for a scene's shown camera", () => BorealisVulkanRenderBackend.ShownCamera( scene ) );
 	}
 
 	/// <summary>

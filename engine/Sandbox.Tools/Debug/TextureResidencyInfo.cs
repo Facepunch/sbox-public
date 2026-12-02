@@ -65,16 +65,16 @@ public class TextureResidencyInfo
 	/// </summary>
 	public static IEnumerable<TextureResidencyInfo> GetAll()
 	{
-		// Borealis.Gpu's device holds the textures that are drawn with; Source 2's empty device only describes them
-		if ( RenderBackend.Default is BorealisGpuRenderBackend gpu ) return FromBorealisGpu( gpu );
+		// Borealis.Vulkan's device holds the textures that are drawn with; Source 2's empty device only describes them
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend gpu ) return FromBorealisVulkan( gpu );
 		return [];
 	}
 
 	/// <summary>
-	/// Borealis.Gpu's textures: what its device holds, at the size it holds them. It doesn't stream or keep use counts, so
+	/// Borealis.Vulkan's textures: what its device holds, at the size it holds them. It doesn't stream or keep use counts, so
 	/// what's loaded is what's on disk and nothing is stale.
 	/// </summary>
-	static List<TextureResidencyInfo> FromBorealisGpu( BorealisGpuRenderBackend gpu )
+	static List<TextureResidencyInfo> FromBorealisVulkan( BorealisVulkanRenderBackend gpu )
 	{
 		var ret = new List<TextureResidencyInfo>();
 		foreach ( var texture in gpu.ResidentTextures() )

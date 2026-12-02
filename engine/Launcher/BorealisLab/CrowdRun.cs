@@ -1,22 +1,23 @@
 using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Sdl;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
-using Capture = BorealisGpuSample.Capture;
-using GpuDevice = Borealis.Gpu.Device;
-using GpuTextureBarrier = Borealis.Gpu.TextureBarrier;
+using Capture = BorealisVulkanSample.Capture;
+using GpuDevice = Borealis.Vulkan.Device;
+using GpuTextureBarrier = Borealis.Vulkan.TextureBarrier;
 
 namespace Sandbox.BorealisLab;
 
 /// <summary>
-/// <c>-crowd</c>: SceneLab's Crowd Near on a Borealis.Gpu device of its own, in a window: 240 dressed humans in a plaza from
+/// <c>-crowd</c>: SceneLab's Crowd Near on a Borealis.Vulkan device of its own, in a window: 240 dressed humans in a plaza from
 /// the same seed, a third walking slow circles, every one animated each frame by a native <see cref="SceneModel"/> playing a
 /// sequence (never drawn: native's animation system only poses it) with four face morphs moving, and the camera drifting.
-/// Borealis draws it with the models, materials and textures Borealis.Source2 reads, skinning and morphs on Borealis.Gpu. Timed
+/// Borealis draws it with the models, materials and textures Borealis.Source2 reads, skinning and morphs on Borealis.Vulkan. Timed
 /// per run of frames as <c>-construct -real</c> times the map: Borealis's render and the copy into the window on the main
 /// thread (animation isn't counted), and GPU time between timestamps.
 /// <list type="bullet">
@@ -109,7 +110,7 @@ internal static class CrowdRun
 		var variants = only is null ? all : all.Where( v => only.Contains( v.Name, StringComparer.OrdinalIgnoreCase ) ).ToArray();
 
 		var errors = 0;
-		using var window = new SdlWindow( new SdlWindowOptions { Title = "Borealis Lab: Crowd Near on Borealis.Gpu", Width = width, Height = height } );
+		using var window = new SdlWindow( new SdlWindowOptions { Title = "Borealis Lab: Crowd Near on Borealis.Vulkan", Width = width, Height = height } );
 		using var gpu = GpuDevice.Create( new DeviceOptions
 		{
 			ApplicationName = "Sbox",
@@ -156,8 +157,8 @@ internal static class CrowdRun
 			long frameNumber = 0;
 			var step = 0;
 
-			// The window's title shows the frames' stats live, as the game window's does on Borealis.Gpu
-			var title = new BorealisGpuTitle();
+			// The window's title shows the frames' stats live, as the game window's does on Borealis.Vulkan
+			var title = new BorealisVulkanTitle();
 			Action<string> setTitle = text => window.Title = text;
 
 			Frame RenderFrame()

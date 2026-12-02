@@ -174,7 +174,7 @@ internal static class PanelWindows
 	internal static void FrameEnd()
 	{
 		// The game window's render thread may be drawing with borrowed targets
-		Sandbox.BorealisGpuRenderBackend.JoinRenderThread();
+		Sandbox.BorealisVulkanRenderBackend.JoinRenderThread();
 		RenderTarget.EndOfFrame();
 		EngineLoop.DrainFrameEndDisposables();
 	}

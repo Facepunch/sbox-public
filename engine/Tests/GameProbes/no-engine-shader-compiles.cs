@@ -11,7 +11,7 @@
 // combo values, why, its source).
 var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
 var compiles = AppDomain.CurrentDomain.GetAssemblies().Select( a => a.GetType( "Borealis.Backend.RuntimeShaderCompiles" ) ).FirstOrDefault( t => t is not null );
-if ( compiles is null ) return "FAIL: no Borealis.Backend.RuntimeShaderCompiles (run with -borealisgpu)";
+if ( compiles is null ) return "FAIL: no Borealis.Backend.RuntimeShaderCompiles (run with -borealisvulkan)";
 var summary = (string)compiles.GetMethod( "Summary", flags ).Invoke( null, null );
 var engine = ((System.Collections.IEnumerable)compiles.GetProperty( "Engine", flags ).GetValue( null )).Cast<object>().ToList();
 if ( engine.Count == 0 ) return $"PASS: {summary}";

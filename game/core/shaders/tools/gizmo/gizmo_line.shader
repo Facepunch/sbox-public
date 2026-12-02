@@ -1,4 +1,4 @@
-// gizmo_line: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// gizmo_line: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // Each instance supplies two line ends, with the second end's semantics offset by four. ExpandPrimitives draws a
 // four-vertex strip per line.
 

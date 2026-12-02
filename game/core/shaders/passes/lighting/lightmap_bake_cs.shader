@@ -1,4 +1,4 @@
-// lightmap_bake_cs: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// lightmap_bake_cs: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // Bakes lightmap luxels for BakedLightmapSystem: static light strengths, indirect light and where it comes from, traced through a compute BVH
 // HEADER: DevShader = true;
 // HEADER: Description = "Bakes static light strengths and indirect light into lightmap luxels";

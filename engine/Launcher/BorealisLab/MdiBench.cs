@@ -1,12 +1,13 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
-using GpuCullMode = Borealis.Gpu.CullMode;
-using GpuDevice = Borealis.Gpu.Device;
-using GpuVertexAttribute = Borealis.Gpu.VertexAttribute;
-using TextureBarrier = Borealis.Gpu.TextureBarrier;
+using GpuCullMode = Borealis.Vulkan.CullMode;
+using GpuDevice = Borealis.Vulkan.Device;
+using GpuVertexAttribute = Borealis.Vulkan.VertexAttribute;
+using TextureBarrier = Borealis.Vulkan.TextureBarrier;
 using V4 = System.Numerics.Vector4;
 
 namespace Sandbox.BorealisLab;

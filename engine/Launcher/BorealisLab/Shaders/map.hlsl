@@ -1,5 +1,5 @@
 // Borealis Lab's map shader (-map): a colour texture or flat colour, one sun with cascaded shadows and a sky/ground
-// ambient. Not s&box's shading: it's there so a map's draws can be issued straight to Borealis.Gpu and timed.
+// ambient. Not s&box's shading: it's there so a map's draws can be issued straight to Borealis.Vulkan and timed.
 //
 // MODE picks where a draw's data comes from, one variant per way of issuing draws (MapRenderer.Issue):
 //   0  per draw: one constant buffer with the object and material, the texture and sampler bound beside it (set 1)

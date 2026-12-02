@@ -83,7 +83,7 @@ public static class GpuProfilerStats
 	internal static ReadOnlySpan<Row> Rows => System.Runtime.InteropServices.CollectionsMarshal.AsSpan( _rows );
 
 	/// <summary>
-	/// Borealis.Gpu's scopes of the last read frame, in the order of <see cref="Rows"/>.
+	/// Borealis.Vulkan's scopes of the last read frame, in the order of <see cref="Rows"/>.
 	/// </summary>
 	internal static ReadOnlySpan<GpuScope> Scopes => System.Runtime.InteropServices.CollectionsMarshal.AsSpan( _borealisScopes );
 	internal static Row GetRow( int index ) => _rows[index];
@@ -117,8 +117,8 @@ public static class GpuProfilerStats
 
 		_frame++;
 
-		// Borealis.Gpu's lists and passes (the busy-time pass timer's); a process without it draws nothing to time
-		if ( RenderBackend.Default is BorealisGpuRenderBackend borealis )
+		// Borealis.Vulkan's lists and passes (the busy-time pass timer's); a process without it draws nothing to time
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend borealis )
 		{
 			UpdateFromBorealis( borealis );
 			return;
@@ -161,10 +161,10 @@ public static class GpuProfilerStats
 	static readonly Dictionary<string, int> _borealisSeen = new();
 
 	/// <summary>
-	/// Rows from Borealis.Gpu's last read frame (<see cref="BuildRows"/>). Kept between reads (one every few frames), so the
+	/// Rows from Borealis.Vulkan's last read frame (<see cref="BuildRows"/>). Kept between reads (one every few frames), so the
 	/// rows and their smoothing only move when a new frame was read.
 	/// </summary>
-	static void UpdateFromBorealis( BorealisGpuRenderBackend borealis )
+	static void UpdateFromBorealis( BorealisVulkanRenderBackend borealis )
 	{
 		Renderer = "borealis";
 		var frame = borealis.GpuBusyFrame;

@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Models;
 using Borealis.Source2.Shaders;
 using System.Linq;
@@ -452,7 +453,7 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 				}
 				else if ( skinned && cacheIds is not null )
 				{
-					device.Warn?.Invoke( $"Borealis.Gpu: {file.Name} {mesh.Name} draw {d} reaches vertex ID {cacheIds[d].IdReach} (limit {BackendDevice.VertexIdLimit}), skipping vertex-cache draw" );
+					device.Warn?.Invoke( $"Borealis.Vulkan: {file.Name} {mesh.Name} draw {d} reaches vertex ID {cacheIds[d].IdReach} (limit {BackendDevice.VertexIdLimit}), skipping vertex-cache draw" );
 				}
 
 				firstVertexId += call.VertexCount;

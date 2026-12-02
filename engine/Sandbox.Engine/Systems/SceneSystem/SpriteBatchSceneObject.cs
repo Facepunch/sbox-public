@@ -743,7 +743,7 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 			return;
 
 		// New buffers are zeroed first: a frame whose compute doesn't run (its variant still being made) then draws sprite 0 of
-		// zeroes, not sprites and textures found by whatever indices the memory held, which can lose the device (Borealis.Gpu's
+		// zeroes, not sprites and textures found by whatever indices the memory held, which can lose the device (Borealis.Vulkan's
 		// has no robust buffer access)
 		if ( _clearNewBuffers )
 		{

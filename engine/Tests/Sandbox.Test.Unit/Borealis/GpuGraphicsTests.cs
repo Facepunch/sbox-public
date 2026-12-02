@@ -1,5 +1,6 @@
 using Borealis.Backend;
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
 using Sandbox.Rendering;
 using System;
@@ -7,7 +8,7 @@ using System;
 namespace BorealisTests;
 
 /// <summary>
-/// What <see cref="BorealisGpuRenderBackend"/> works out on the CPU for draws from engine buffers and models: vertex types'
+/// What <see cref="BorealisVulkanRenderBackend"/> works out on the CPU for draws from engine buffers and models: vertex types'
 /// stream layouts, instance transforms, and where a model's indices go.
 /// </summary>
 [TestClass]
@@ -40,7 +41,7 @@ public class GpuGraphicsTests
 	[TestMethod]
 	public void VertexTypesLayOutAsNativeDoes()
 	{
-		var line = BorealisGpuRenderBackend.LayoutOf( typeof( LineVertex ) );
+		var line = BorealisVulkanRenderBackend.LayoutOf( typeof( LineVertex ) );
 		Assert.AreEqual( 60, line.Stride );
 		CollectionAssert.AreEqual( new[]
 		{
@@ -51,7 +52,7 @@ public class GpuGraphicsTests
 			new VertexField( VertexSemantic.TexCoord, 0, VertexFormat.Float2, 52 ),
 		}, line.Fields.ToArray() );
 
-		var numbered = BorealisGpuRenderBackend.LayoutOf( typeof( NumberedVertex ) );
+		var numbered = BorealisVulkanRenderBackend.LayoutOf( typeof( NumberedVertex ) );
 		CollectionAssert.AreEqual( new[]
 		{
 			new VertexField( VertexSemantic.Position, 0, VertexFormat.Float3, 0 ),
@@ -61,8 +62,8 @@ public class GpuGraphicsTests
 			new VertexField( VertexSemantic.BlendIndices, 0, VertexFormat.UByte, 24 ),
 		}, numbered.Fields.ToArray() );
 
-		Assert.AreSame( line, BorealisGpuRenderBackend.LayoutOf( typeof( LineVertex ) ), "one layout object per type, which pipelines are cached by" );
-		Assert.AreSame( VertexStreamLayout.EngineVertex, BorealisGpuRenderBackend.LayoutOf( typeof( Vertex ) ) );
+		Assert.AreSame( line, BorealisVulkanRenderBackend.LayoutOf( typeof( LineVertex ) ), "one layout object per type, which pipelines are cached by" );
+		Assert.AreSame( VertexStreamLayout.EngineVertex, BorealisVulkanRenderBackend.LayoutOf( typeof( Vertex ) ) );
 	}
 
 	/// <summary>An instance's transform entry matches <see cref="GpuInstanceTransform.From"/>, which goes through matrices.</summary>
@@ -75,7 +76,7 @@ public class GpuGraphicsTests
 		{
 			var transform = new Transform( new Vector3( R( 500 ), R( 500 ), R( 500 ) ), Rotation.From( R( 180 ), R( 180 ), R( 180 ) ), new Vector3( 0.1f + MathF.Abs( R( 3 ) ), 0.1f + MathF.Abs( R( 3 ) ), 0.1f + MathF.Abs( R( 3 ) ) ) );
 			var expected = GpuInstanceTransform.From( transform );
-			var actual = BorealisGpuRenderBackend.InstanceTransform( transform );
+			var actual = BorealisVulkanRenderBackend.InstanceTransform( transform );
 			foreach ( var (e, a, row) in new[] { (expected.Row0, actual.Row0, 0), (expected.Row1, actual.Row1, 1), (expected.Row2, actual.Row2, 2) } )
 			{
 				float[] want = [e.x, e.y, e.z, e.w], got = [a.x, a.y, a.z, a.w];
@@ -96,10 +97,10 @@ public class GpuGraphicsTests
 	public void ModelIndicesKeepNativesFirstIndex()
 	{
 		var end = 0;
-		Assert.AreEqual( 0, BorealisGpuRenderBackend.PlaceIndices( ref end, 0, 30 ) );
-		Assert.AreEqual( 30, BorealisGpuRenderBackend.PlaceIndices( ref end, 30, 12 ) );
-		Assert.AreEqual( 60, BorealisGpuRenderBackend.PlaceIndices( ref end, 60, 6 ) );
-		Assert.AreEqual( 66, BorealisGpuRenderBackend.PlaceIndices( ref end, 0, 6 ) );
+		Assert.AreEqual( 0, BorealisVulkanRenderBackend.PlaceIndices( ref end, 0, 30 ) );
+		Assert.AreEqual( 30, BorealisVulkanRenderBackend.PlaceIndices( ref end, 30, 12 ) );
+		Assert.AreEqual( 60, BorealisVulkanRenderBackend.PlaceIndices( ref end, 60, 6 ) );
+		Assert.AreEqual( 66, BorealisVulkanRenderBackend.PlaceIndices( ref end, 0, 6 ) );
 		Assert.AreEqual( 72, end );
 	}
 

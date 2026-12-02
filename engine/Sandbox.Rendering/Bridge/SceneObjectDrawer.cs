@@ -31,8 +31,8 @@ internal sealed class SceneObjectDrawer
 	}
 
 	/// <summary>
-	/// What a camera's frame on a Borealis.Gpu device calls (<see cref="BorealisGpuView.RenderSceneObject"/>): the engine's
-	/// block draws the object (<see cref="BorealisGpuRenderBackend.DrawObject"/>).
+	/// What a camera's frame on a Borealis.Vulkan device calls (<see cref="BorealisVulkanView.RenderSceneObject"/>): the engine's
+	/// block draws the object (<see cref="BorealisVulkanRenderBackend.DrawObject"/>).
 	/// </summary>
 	public Action<SceneObject, Transform, Color, Material, RenderAttributes> RenderOnGpu { get; }
 
@@ -44,7 +44,7 @@ internal sealed class SceneObjectDrawer
 
 	void DrawOnGpu( SceneObject sceneObject, Transform transform, Color color, Material material, RenderAttributes attributes )
 	{
-		if ( Graphics.Backend is not BorealisGpuRenderBackend backend ) return;
+		if ( Graphics.Backend is not BorealisVulkanRenderBackend backend ) return;
 		if ( Find( sceneObject ) is not MeshObject obj || obj.Mesh is null ) return;
 
 		// It may not be in any view this frame

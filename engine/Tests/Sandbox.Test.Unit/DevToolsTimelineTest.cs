@@ -372,8 +372,8 @@ public class DevToolsTimelineTest
 	[TestMethod]
 	public void GpuTimingsReadEveryFrameWhileShown()
 	{
-		Assert.AreEqual( 101, BorealisGpuRenderBackend.NextBusyRead( 100, everyFrame: true ) );
-		Assert.AreEqual( 100 + BorealisGpuRenderBackend.BusyReadFrames, BorealisGpuRenderBackend.NextBusyRead( 100, everyFrame: false ) );
+		Assert.AreEqual( 101, BorealisVulkanRenderBackend.NextBusyRead( 100, everyFrame: true ) );
+		Assert.AreEqual( 100 + BorealisVulkanRenderBackend.BusyReadFrames, BorealisVulkanRenderBackend.NextBusyRead( 100, everyFrame: false ) );
 	}
 
 	/// <summary>

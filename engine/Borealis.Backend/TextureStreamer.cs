@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2;
 using Borealis.Source2.Materials;
 using System.Collections.Concurrent;
@@ -986,7 +987,7 @@ internal sealed class TextureStreamer
 
 	/// <summary>
 	/// Whether a build growing a texture copies the mips it already holds from its image on the GPU (on), rather than reading
-	/// them from the file again with the finer ones and writing them all (off: <c>-borealisgpu-nomipcopy</c>).
+	/// them from the file again with the finer ones and writing them all (off: <c>-borealisvulkan-nomipcopy</c>).
 	/// </summary>
 	public bool CopyResidentMips { get; set; } = true;
 
@@ -1027,7 +1028,7 @@ internal sealed class TextureStreamer
 		OutOfMemoryBuilds++;
 		device.Gpu.ReplaceSoon();
 		growAfter = Frame + (uint)Math.Max( WindowFrames, 1 );
-		if ( OutOfMemoryBuilds == 1 ) Console.Error.WriteLine( $"Borealis.Gpu: streaming: video memory is full, so textures keep fewer mips (a build from mip {top} was dropped)" );
+		if ( OutOfMemoryBuilds == 1 ) Console.Error.WriteLine( $"Borealis.Vulkan: streaming: video memory is full, so textures keep fewer mips (a build from mip {top} was dropped)" );
 	}
 
 	// A texture whose file couldn't give mips from top: not tried from there or finer again until its file changes, said once
@@ -1039,7 +1040,7 @@ internal sealed class TextureStreamer
 		if ( !unreadable.Contains( texture ) ) unreadable.Add( texture );
 		ReadFailures++;
 		if ( !reportedUnreadable.Add( texture.Path ) ) return;
-		Console.Error.WriteLine( $"Borealis.Gpu: streaming {texture.Path}: its file can't give mips from {top}; it keeps the mips it has" );
+		Console.Error.WriteLine( $"Borealis.Vulkan: streaming {texture.Path}: its file can't give mips from {top}; it keeps the mips it has" );
 	}
 
 	readonly HashSet<string> reportedUnreadable = new( StringComparer.OrdinalIgnoreCase );

@@ -44,7 +44,7 @@ internal sealed class BridgeDrawCallbacks : DrawCallbacks
 		try
 		{
 			using ( Borealis.Zones.DrawCallbacks.Start() )
-				BorealisGpuCustomDraw.Draw( context, layerType, camera, run, objectBound: false );
+				BorealisVulkanCustomDraw.Draw( context, layerType, camera, run, objectBound: false );
 		}
 		finally
 		{

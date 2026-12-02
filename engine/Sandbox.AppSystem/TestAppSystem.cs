@@ -40,16 +40,16 @@ public class TestAppSystem : AppSystem
 		};
 
 		// Opt in to the real renderer for bitmap comparisons; ordinary tests stay headless. SBOX_TEST_GRAPHICS=1 draws on
-		// Borealis.Gpu, as the game and the editor do
+		// Borealis.Vulkan, as the game and the editor do
 		var arguments = Environment.GetEnvironmentVariable( "SBOX_TEST_GRAPHICS_ARGS" );
 		switch ( Environment.GetEnvironmentVariable( "SBOX_TEST_GRAPHICS" ) )
 		{
 			case "1":
 				// Draws wait for their shaders and models load at once, so what a test renders is all there the first time
 				Graphics.DrawsInTests = true;
-				Utility.CommandLine.CommandLineString = (Utility.CommandLine.CommandLineString ?? Environment.CommandLine) + " -wait-for-shaders -borealisgpu-syncload";
+				Utility.CommandLine.CommandLineString = (Utility.CommandLine.CommandLineString ?? Environment.CommandLine) + " -wait-for-shaders -borealisvulkan-syncload";
 				Utility.CommandLine.Parse();
-				InitGame( createInfo, "-wait-for-shaders -borealisgpu-syncload -noassert -novr " + arguments );
+				InitGame( createInfo, "-wait-for-shaders -borealisvulkan-syncload -noassert -novr " + arguments );
 				break;
 			default:
 				InitGame( createInfo, "" );

@@ -128,7 +128,7 @@ internal class HotloadManager : IDisposable
 
 		// The render thread drawing a frame is joined first and stays parked until the next frame's hand-over, so nothing
 		// draws while references are swapped (docs/reference/borealis-render-thread.md)
-		Sandbox.BorealisGpuRenderBackend.JoinRenderThread();
+		Sandbox.BorealisVulkanRenderBackend.JoinRenderThread();
 		MainThread.RunQueues(); // dispose of any threaded IDisposables waiting
 
 		var timer = Stopwatch.StartNew();

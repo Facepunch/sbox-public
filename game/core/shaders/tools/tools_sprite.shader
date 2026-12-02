@@ -1,4 +1,4 @@
-// tools_sprite: a standalone module, the whole shader for Borealis.Gpu (docs/reference/borealis-standalone-modules.md).
+// tools_sprite: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
 // ExpandPrimitives draws a four-vertex strip for each instanced point.
 
 // HEADER: DevShader = true;

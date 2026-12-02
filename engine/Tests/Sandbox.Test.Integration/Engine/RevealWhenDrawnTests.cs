@@ -4,8 +4,8 @@ using System.Threading;
 namespace EngineTests;
 
 /// <summary>
-/// <see cref="BorealisGpuRenderBackend.RevealWhenDrawn(Scene, Func{bool})"/>: the loading screen a game scene's load leaves up
-/// on Borealis.Gpu until the game's first frames after it have drawn behind it.
+/// <see cref="BorealisVulkanRenderBackend.RevealWhenDrawn(Scene, Func{bool})"/>: the loading screen a game scene's load leaves up
+/// on Borealis.Vulkan until the game's first frames after it have drawn behind it.
 /// </summary>
 [TestClass]
 [DoNotParallelize]
@@ -33,7 +33,7 @@ public class RevealWhenDrawnTests
 
 	void NextFrame( bool draw = true )
 	{
-		if ( draw ) BorealisGpuRenderBackend.MarkRevealRendered( scene );
+		if ( draw ) BorealisVulkanRenderBackend.MarkRevealRendered( scene );
 		Application.FrameCount++;
 		FrameStartWaiters.Complete();
 		for ( int i = 0; i < 3; i++ ) SyncContext.MainThread.ProcessQueue();
@@ -50,7 +50,7 @@ public class RevealWhenDrawnTests
 	public void StaysUntilTheFramesAfterTheLoadDrawWithNothingToMake()
 	{
 		var making = true;
-		var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => making );
+		var reveal = BorealisVulkanRenderBackend.RevealWhenDrawn( scene, () => making );
 		for ( int i = 0; i < 6; i++ ) NextFrame();
 		Assert.IsTrue( LoadingScreen.IsVisible, "up while its frames make what they draw" );
 
@@ -64,7 +64,7 @@ public class RevealWhenDrawnTests
 	}
 
 	/// <summary>
-	/// The frames still make something (<see cref="BorealisGpuRenderBackend.StillMaking"/>) while models load, stages
+	/// The frames still make something (<see cref="BorealisVulkanRenderBackend.StillMaking"/>) while models load, stages
 	/// compile or textures stream, or while a draw was skipped since the last ask (the device's frames with skipped draws
 	/// moved); a pipeline pending that no frame drew with doesn't hold them. Before, every pending pipeline did: an envmap
 	/// capture's, which no frame shown draws with, held a cold Flatgrass load's screen for its whole 3 s limit.
@@ -73,13 +73,13 @@ public class RevealWhenDrawnTests
 	public void FramesStillMakeWhileTheySkipDraws()
 	{
 		long seen = -1;
-		Assert.IsTrue( BorealisGpuRenderBackend.StillMaking( false, false, false, 5, ref seen ), "not known the first time" );
-		Assert.IsFalse( BorealisGpuRenderBackend.StillMaking( false, false, false, 5, ref seen ), "no draw skipped since" );
-		Assert.IsTrue( BorealisGpuRenderBackend.StillMaking( false, false, false, 6, ref seen ), "a frame skipped a draw since" );
-		Assert.IsFalse( BorealisGpuRenderBackend.StillMaking( false, false, false, 6, ref seen ) );
-		Assert.IsTrue( BorealisGpuRenderBackend.StillMaking( true, false, false, 6, ref seen ), "models loading" );
-		Assert.IsTrue( BorealisGpuRenderBackend.StillMaking( false, true, false, 6, ref seen ), "stages compiling" );
-		Assert.IsTrue( BorealisGpuRenderBackend.StillMaking( false, false, true, 6, ref seen ), "textures streaming" );
+		Assert.IsTrue( BorealisVulkanRenderBackend.StillMaking( false, false, false, 5, ref seen ), "not known the first time" );
+		Assert.IsFalse( BorealisVulkanRenderBackend.StillMaking( false, false, false, 5, ref seen ), "no draw skipped since" );
+		Assert.IsTrue( BorealisVulkanRenderBackend.StillMaking( false, false, false, 6, ref seen ), "a frame skipped a draw since" );
+		Assert.IsFalse( BorealisVulkanRenderBackend.StillMaking( false, false, false, 6, ref seen ) );
+		Assert.IsTrue( BorealisVulkanRenderBackend.StillMaking( true, false, false, 6, ref seen ), "models loading" );
+		Assert.IsTrue( BorealisVulkanRenderBackend.StillMaking( false, true, false, 6, ref seen ), "stages compiling" );
+		Assert.IsTrue( BorealisVulkanRenderBackend.StillMaking( false, false, true, 6, ref seen ), "textures streaming" );
 	}
 
 	/// <summary>
@@ -91,12 +91,12 @@ public class RevealWhenDrawnTests
 	public void StaysWhileEnvmapsWaitForTheirFirstCapture()
 	{
 		// Off by default: a load isn't held for the probes
-		var limit = BorealisGpuRenderBackend.RevealCaptureSeconds;
-		BorealisGpuRenderBackend.RevealCaptureSeconds = 6;
+		var limit = BorealisVulkanRenderBackend.RevealCaptureSeconds;
+		BorealisVulkanRenderBackend.RevealCaptureSeconds = 6;
 		try
 		{
 			var capturing = true;
-			var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => false, () => capturing );
+			var reveal = BorealisVulkanRenderBackend.RevealWhenDrawn( scene, () => false, () => capturing );
 			for ( int i = 0; i < 6; i++ ) NextFrame();
 			Assert.IsTrue( LoadingScreen.IsVisible, "up while probes wait for a capture" );
 
@@ -110,52 +110,52 @@ public class RevealWhenDrawnTests
 		}
 		finally
 		{
-			BorealisGpuRenderBackend.RevealCaptureSeconds = limit;
+			BorealisVulkanRenderBackend.RevealCaptureSeconds = limit;
 		}
 	}
 
-	/// <summary>Probes that never finish don't hold it past <see cref="BorealisGpuRenderBackend.RevealCaptureSeconds"/>.</summary>
+	/// <summary>Probes that never finish don't hold it past <see cref="BorealisVulkanRenderBackend.RevealCaptureSeconds"/>.</summary>
 	[TestMethod]
 	public void EnvmapsHoldItNoLongerThanTheirLimit()
 	{
-		var limit = BorealisGpuRenderBackend.RevealCaptureSeconds;
-		BorealisGpuRenderBackend.RevealCaptureSeconds = 0;
+		var limit = BorealisVulkanRenderBackend.RevealCaptureSeconds;
+		BorealisVulkanRenderBackend.RevealCaptureSeconds = 0;
 		try
 		{
-			var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => false, () => true );
+			var reveal = BorealisVulkanRenderBackend.RevealWhenDrawn( scene, () => false, () => true );
 			var frames = 0;
 			while ( LoadingScreen.IsVisible && frames < 20 ) { NextFrame(); frames++; }
 			Assert.IsFalse( LoadingScreen.IsVisible );
 			Assert.IsTrue( reveal.IsCompletedSuccessfully );
-			Assert.AreEqual( System.Math.Max( BorealisGpuRenderBackend.RevealFrames, 2 ), frames, "the frames it waited, the probes not counted" );
+			Assert.AreEqual( System.Math.Max( BorealisVulkanRenderBackend.RevealFrames, 2 ), frames, "the frames it waited, the probes not counted" );
 		}
 		finally
 		{
-			BorealisGpuRenderBackend.RevealCaptureSeconds = limit;
+			BorealisVulkanRenderBackend.RevealCaptureSeconds = limit;
 		}
 	}
 
-	/// <summary>With nothing to make it stays for <see cref="BorealisGpuRenderBackend.RevealFrames"/> frames, at least two.</summary>
+	/// <summary>With nothing to make it stays for <see cref="BorealisVulkanRenderBackend.RevealFrames"/> frames, at least two.</summary>
 	[TestMethod]
 	public void StaysForTheGamesFirstFramesWithNothingToMake()
 	{
-		var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => false );
+		var reveal = BorealisVulkanRenderBackend.RevealWhenDrawn( scene, () => false );
 		var frames = 0;
 		while ( LoadingScreen.IsVisible && frames < 20 ) { NextFrame(); frames++; }
 		Assert.IsFalse( LoadingScreen.IsVisible );
 		Assert.IsTrue( reveal.IsCompletedSuccessfully );
-		Assert.AreEqual( System.Math.Max( BorealisGpuRenderBackend.RevealFrames, 2 ), frames, "the frames it waited" );
+		Assert.AreEqual( System.Math.Max( BorealisVulkanRenderBackend.RevealFrames, 2 ), frames, "the frames it waited" );
 	}
 
 	[TestMethod]
 	public void AFrameWithoutTheGameDrawDoesNotCount()
 	{
-		var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => false );
+		var reveal = BorealisVulkanRenderBackend.RevealWhenDrawn( scene, () => false );
 		for ( int i = 0; i < 5; i++ ) NextFrame( draw: false );
 		Assert.IsTrue( LoadingScreen.IsVisible );
 		Assert.IsFalse( reveal.IsCompleted );
 
-		for ( int i = 0; i < System.Math.Max( BorealisGpuRenderBackend.RevealFrames, 2 ); i++ ) NextFrame();
+		for ( int i = 0; i < System.Math.Max( BorealisVulkanRenderBackend.RevealFrames, 2 ); i++ ) NextFrame();
 		Assert.IsTrue( reveal.IsCompletedSuccessfully );
 		Assert.IsFalse( LoadingScreen.IsVisible );
 	}
@@ -169,7 +169,7 @@ public class RevealWhenDrawnTests
 	public void TheLoadedScenesFramesDrawAsShownWhileItWaits()
 	{
 		Assert.IsTrue( Game.DrawsLoading( scene ), "a load before the wait" );
-		var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => true );
+		var reveal = BorealisVulkanRenderBackend.RevealWhenDrawn( scene, () => true );
 		NextFrame();
 		Assert.IsTrue( LoadingScreen.IsVisible );
 		Assert.IsFalse( Game.DrawsLoading( scene ), "drawn as shown behind the screen" );
@@ -188,7 +188,7 @@ public class RevealWhenDrawnTests
 		LoadingScreen.IsVisible = true;
 		NextFrame();
 		Assert.IsTrue( reveal.IsCompletedSuccessfully );
-		Assert.IsNull( BorealisGpuRenderBackend.Revealing, "nothing waits once something else has the screen" );
+		Assert.IsNull( BorealisVulkanRenderBackend.Revealing, "nothing waits once something else has the screen" );
 		Assert.IsTrue( Game.DrawsLoading( scene ), "a load again" );
 	}
 
@@ -196,7 +196,7 @@ public class RevealWhenDrawnTests
 	[TestMethod]
 	public void LeavesTheScreenToWhatElseShowsOrHidesIt()
 	{
-		var reveal = BorealisGpuRenderBackend.RevealWhenDrawn( scene, () => false );
+		var reveal = BorealisVulkanRenderBackend.RevealWhenDrawn( scene, () => false );
 		LoadingScreen.IsVisible = false;
 		LoadingScreen.IsVisible = true;
 		for ( int i = 0; i < 6; i++ ) NextFrame();

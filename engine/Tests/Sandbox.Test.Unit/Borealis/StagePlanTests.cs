@@ -103,7 +103,7 @@ public class StagePlanTests
 	}
 
 	/// <summary>
-	/// Each camera stage is drawn in one place on Borealis.Gpu: the camera's stages inside Borealis's frame
+	/// Each camera stage is drawn in one place on Borealis.Vulkan: the camera's stages inside Borealis's frame
 	/// (<see cref="Sandbox.Rendering.Bridge.GpuCameraStages.RendersInsideFrame"/>) are the plan's scene stages, and the frame
 	/// block and output the bridge runs from the plan hold none of them, so none runs twice or not at all.
 	/// </summary>

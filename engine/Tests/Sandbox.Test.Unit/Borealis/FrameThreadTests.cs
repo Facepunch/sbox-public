@@ -5,7 +5,7 @@ using System.Threading;
 namespace BorealisTests;
 
 /// <summary>
-/// The game window's frame thread (<see cref="Sandbox.BorealisGpuFrameThread"/>): the work handed over runs on its own
+/// The game window's frame thread (<see cref="Sandbox.BorealisVulkanFrameThread"/>): the work handed over runs on its own
 /// thread, the join waits for it and throws what it threw, stopping never waits longer than the timeout, and a hand-over
 /// and join allocate nothing on either thread once warm.
 /// </summary>
@@ -16,7 +16,7 @@ public class FrameThreadTests
 	public void HandedOverWorkRunsOnItsThreadAndTheJoinWaitsForIt()
 	{
 		var ran = -1;
-		var thread = new Sandbox.BorealisGpuFrameThread( () =>
+		var thread = new Sandbox.BorealisVulkanFrameThread( () =>
 		{
 			Thread.Sleep( 30 );
 			ran = Environment.CurrentManagedThreadId;
@@ -47,7 +47,7 @@ public class FrameThreadTests
 	public void WhatTheWorkThrowsIsThrownAtTheJoin()
 	{
 		var calls = 0;
-		var thread = new Sandbox.BorealisGpuFrameThread( () =>
+		var thread = new Sandbox.BorealisVulkanFrameThread( () =>
 		{
 			if ( ++calls == 1 ) throw new InvalidOperationException( "the frame start failed" );
 		}, timed: false );
@@ -80,7 +80,7 @@ public class FrameThreadTests
 		var idles = 0;
 		var stopAfter = 3;
 		var worked = 0;
-		var thread = new Sandbox.BorealisGpuFrameThread( () => worked++, timed: false, idle: () =>
+		var thread = new Sandbox.BorealisVulkanFrameThread( () => worked++, timed: false, idle: () =>
 		{
 			Interlocked.Increment( ref idles );
 			return Volatile.Read( ref idles ) >= Volatile.Read( ref stopAfter ) ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds( Volatile.Read( ref stopAfter ) == int.MaxValue ? 10_000 : 5 );
@@ -122,7 +122,7 @@ public class FrameThreadTests
 	{
 		var idles = 0;
 		var worked = 0;
-		var thread = new Sandbox.BorealisGpuFrameThread( () => Interlocked.Increment( ref worked ), timed: false, idle: () =>
+		var thread = new Sandbox.BorealisVulkanFrameThread( () => Interlocked.Increment( ref worked ), timed: false, idle: () =>
 		{
 			if ( Interlocked.Increment( ref idles ) == 1 ) throw new InvalidOperationException( "the present again failed" );
 			return Timeout.InfiniteTimeSpan;
@@ -162,12 +162,12 @@ public class FrameThreadTests
 	public void StoppingWaitsNoLongerThanTheTimeout()
 	{
 		using var never = new ManualResetEventSlim();
-		var thread = new Sandbox.BorealisGpuFrameThread( () => never.Wait(), timed: false );
+		var thread = new Sandbox.BorealisVulkanFrameThread( () => never.Wait(), timed: false );
 		thread.HandOver();
 
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		thread.Dispose();
-		Assert.IsTrue( clock.Elapsed < Sandbox.BorealisGpuFrameThread.StopTimeout * 2 + TimeSpan.FromSeconds( 1 ), $"stopped in {clock.Elapsed}" );
+		Assert.IsTrue( clock.Elapsed < Sandbox.BorealisVulkanFrameThread.StopTimeout * 2 + TimeSpan.FromSeconds( 1 ), $"stopped in {clock.Elapsed}" );
 		never.Set();
 	}
 
@@ -179,7 +179,7 @@ public class FrameThreadTests
 	[TestMethod]
 	public void AJoinThatWaitsDoesntTellTheCallersContext()
 	{
-		var thread = new Sandbox.BorealisGpuFrameThread( () => Thread.Sleep( 30 ), timed: false );
+		var thread = new Sandbox.BorealisVulkanFrameThread( () => Thread.Sleep( 30 ), timed: false );
 		var previous = SynchronizationContext.Current;
 		var context = new WaitNotifiedContext();
 		SynchronizationContext.SetSynchronizationContext( context );
@@ -221,7 +221,7 @@ public class FrameThreadTests
 	public void HandOverAndJoinAllocateNothingOnEitherThread()
 	{
 		long last = -1, frameThreadBytes = 0;
-		var thread = new Sandbox.BorealisGpuFrameThread( () =>
+		var thread = new Sandbox.BorealisVulkanFrameThread( () =>
 		{
 			// What the frame thread allocated since the last hand-over: its loop's waits and timings
 			var now = GC.GetAllocatedBytesForCurrentThread();
@@ -262,12 +262,12 @@ public class FrameThreadTests
 	[TestMethod]
 	public void HandOverEventsDontSpin()
 	{
-		var thread = new Sandbox.BorealisGpuFrameThread( () => { }, timed: false );
+		var thread = new Sandbox.BorealisVulkanFrameThread( () => { }, timed: false );
 		try
 		{
 			foreach ( var name in new[] { "go", "done" } )
 			{
-				var signal = (ManualResetEventSlim)typeof( Sandbox.BorealisGpuFrameThread ).GetField( name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic ).GetValue( thread );
+				var signal = (ManualResetEventSlim)typeof( Sandbox.BorealisVulkanFrameThread ).GetField( name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic ).GetValue( thread );
 				Assert.AreEqual( 0, signal.SpinCount, name );
 			}
 		}

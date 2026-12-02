@@ -143,7 +143,7 @@ internal static class EngineLoop
 
 		// The deadline latency mode: when the render thread draws, the next frame's input waits until just in time for the GPU.
 		// Not idle time: it takes the place of the wait for the render thread later in the frame, which isn't either
-		if ( GameWindow.Current?.HandedOverFrame == Application.FrameCount ) BorealisGpuFrameLatency.SleepBeforeInput( Application.FrameCount );
+		if ( GameWindow.Current?.HandedOverFrame == Application.FrameCount ) BorealisVulkanFrameLatency.SleepBeforeInput( Application.FrameCount );
 		PerformanceStats.Timings.Idle.AddMilliseconds( idleMs );
 		DevTools.SampleFrame( frameTimer.ElapsedMilliSeconds, idleMs );
 
@@ -189,7 +189,7 @@ internal static class EngineLoop
 		//
 		using ( CpuPerformance.Start() ) UpdatePerformance();
 		using ( CpuOverlay.Start() ) DebugOverlay.Draw();
-		BorealisGpuFrameLatency.InputSampled( Application.FrameCount );
+		BorealisVulkanFrameLatency.InputSampled( Application.FrameCount );
 		UpdateInput();
 
 		//
@@ -340,7 +340,7 @@ internal static class EngineLoop
 		// Free anything that needs to be disposed of at end of frame, and render targets: once the render thread has drawn
 		// the frame handed to it, when it draws one
 		//
-		if ( BorealisGpuRenderBackend.DrawingOnRenderThread ) DeferFrameEndDisposals();
+		if ( BorealisVulkanRenderBackend.DrawingOnRenderThread ) DeferFrameEndDisposals();
 		else
 		{
 			DrainFrameEndDisposables();
@@ -437,7 +437,7 @@ internal static class EngineLoop
 
 		// The render thread has finished the last frame (the game window's, or the editor's game view's) before anything here
 		// touches the render side or the device
-		BorealisGpuRenderBackend.JoinRenderThread();
+		BorealisVulkanRenderBackend.JoinRenderThread();
 
 		// The frame's scene renderer, picked once, so a frame never mixes renderers
 		Rendering.SceneRenderer.BeginFrame();

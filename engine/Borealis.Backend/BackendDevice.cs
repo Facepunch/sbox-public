@@ -1,4 +1,5 @@
 ﻿using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2;
 using Borealis.Source2.Materials;
 using Borealis.Source2.Shaders;
@@ -11,7 +12,7 @@ using System.Threading;
 namespace Borealis.Backend;
 
 /// <summary>
-/// Implements <see cref="GpuDevice"/> on <see cref="Borealis.Gpu.Device"/> using compiled Source 2 shaders, materials
+/// Implements <see cref="GpuDevice"/> on <see cref="Borealis.Vulkan.Device"/> using compiled Source 2 shaders, materials
 /// and textures.
 /// </summary>
 public sealed partial class BackendDevice : GpuDevice, IDisposable
@@ -58,7 +59,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	long nextHandle;
 	int vertexCache;
 
-	/// <summary>The Borealis.Gpu device it renders with.</summary>
+	/// <summary>The Borealis.Vulkan device it renders with.</summary>
 	public Device Gpu { get; }
 
 	/// <summary>Where compiled shaders, materials and textures are read from.</summary>
@@ -986,10 +987,10 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 	/// <summary>
 	/// A progress marker before each CPU-driven draw, named for its shader variant or material, so a device-loss report names
-	/// the draw the GPU stopped in (<c>-borealisgpu-drawmarkers</c>; with the device's progress markers). Off by default: it
+	/// the draw the GPU stopped in (<c>-borealisvulkan-drawmarkers</c>; with the device's progress markers). Off by default: it
 	/// costs two marker writes a draw, for diagnosing hangs.
 	/// </summary>
-	internal static bool DrawMarkers { get; set; } = HasSwitch( "-borealisgpu-drawmarkers" );
+	internal static bool DrawMarkers { get; set; } = HasSwitch( "-borealisvulkan-drawmarkers" );
 
 	static readonly ConditionalWeakTable<object, string> drawMarkerNames = new();
 
@@ -1446,7 +1447,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 	/// <summary>
 	/// A compiled texture (<c>.vtex_c</c>) from the content, loaded once; a black 1x1 stand-in (a cube for cube paths)
-	/// when it isn't there or its format has no Borealis.Gpu form.
+	/// when it isn't there or its format has no Borealis.Vulkan form.
 	/// </summary>
 	public override GpuTexture LoadTexture( string path ) => LoadOnce( path, streamed: false );
 
@@ -3307,7 +3308,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	/// </summary>
 	internal int NoteSkinnedWithoutSlot( string model )
 	{
-		if ( Interlocked.Increment( ref skinnedWithoutSlot ) == 1 ) Warn?.Invoke( $"Borealis.Gpu: the raw buffer array is nearly full ({Volatile.Read( ref skinnedSlots )} of {Gpu.RawBufferSlots} slots held by skinned vertices); skinned meshes from {model} on draw CPU-driven" );
+		if ( Interlocked.Increment( ref skinnedWithoutSlot ) == 1 ) Warn?.Invoke( $"Borealis.Vulkan: the raw buffer array is nearly full ({Volatile.Read( ref skinnedSlots )} of {Gpu.RawBufferSlots} slots held by skinned vertices); skinned meshes from {model} on draw CPU-driven" );
 		return -1;
 	}
 
@@ -5333,7 +5334,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	}
 
 	//
-	// Semaphores: Borealis's binary semaphores become points on Borealis.Gpu's queue timelines
+	// Semaphores: Borealis's binary semaphores become points on Borealis.Vulkan's queue timelines
 	//
 
 	internal GpuSemaphore NewSemaphore() => new( (IntPtr)Interlocked.Increment( ref nextHandle ) );
@@ -5558,7 +5559,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	}
 
 	/// <summary>
-	/// The Borealis.Gpu texture behind a Borealis texture made here, and the layout its last recorded use left it in.
+	/// The Borealis.Vulkan texture behind a Borealis texture made here, and the layout its last recorded use left it in.
 	/// </summary>
 	public static (TextureHandle Texture, ImageLayout Layout) Unwrap( GpuTexture texture ) => texture is BackendTexture t ? (t.Handle, t.Layout) : default;
 

@@ -1,4 +1,5 @@
 using Borealis.Gpu;
+using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
 using System.Runtime.InteropServices;
 using Num = System.Numerics;
@@ -408,7 +409,7 @@ public sealed class GraphicsContext
 		if ( !warnedNoTarget )
 		{
 			warnedNoTarget = true;
-			Warn?.Invoke( $"Borealis.Gpu: skipped draw of {shader.Name} with no target bound" );
+			Warn?.Invoke( $"Borealis.Vulkan: skipped draw of {shader.Name} with no target bound" );
 		}
 
 		return false;
@@ -717,7 +718,7 @@ public sealed class GraphicsContext
 			if ( dispatchLayouts.GetValueOrDefault( texture ) != ImageLayout.General || read == 0 ) continue;
 			if ( (read & written) != 0 )
 			{
-				Warn?.Invoke( $"Borealis.Gpu: a dispatch of {variant.Shader?.Name} reads and writes the same mips of '{gpu.InfoOf( texture ).Name}' (mips 0x{read & written:X}); it was skipped" );
+				Warn?.Invoke( $"Borealis.Vulkan: a dispatch of {variant.Shader?.Name} reads and writes the same mips of '{gpu.InfoOf( texture ).Name}' (mips 0x{read & written:X}); it was skipped" );
 				dispatchLayouts.Clear();
 				dispatchPlan.Clear();
 				sampledMasks.Clear();
@@ -770,7 +771,7 @@ public sealed class GraphicsContext
 		else if ( (info.Usage & (storage ? TextureUsage.Storage : TextureUsage.Sampled)) == 0 ) problem = $"isn't a {(storage ? "storage" : "sampled")} texture, so it has no slot to read";
 		else if ( SlotOf( bindless ) < 0 ) problem = $"has no {(storage ? "storage" : "sampled")} slot for mips {bindless.FirstMip}{(bindless.MipCount > 1 ? $" to {bindless.FirstMip + bindless.MipCount - 1}" : bindless.MipCount == 0 && !storage ? " on" : "")}";
 		if ( problem is null ) return true;
-		if ( warnedDeclarations.Add( name ) ) Warn?.Invoke( $"Borealis.Gpu: bindless texture '{name}' ({info.Name}) {problem}; the dispatch was skipped" );
+		if ( warnedDeclarations.Add( name ) ) Warn?.Invoke( $"Borealis.Vulkan: bindless texture '{name}' ({info.Name}) {problem}; the dispatch was skipped" );
 		return false;
 	}
 
