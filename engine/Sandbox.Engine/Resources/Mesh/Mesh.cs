@@ -101,6 +101,20 @@ namespace Sandbox
 		/// <param name="vertexCount">Number of vertices referenced. Defaults to the whole vertex buffer when zero.</param>
 		public Mesh AddSubMesh( Material material, int startIndex, int indexCount, int startVertex = 0, int vertexCount = 0 )
 		{
+			// The range kept inside the buffers, which only the managed mesh has
+			var vertices = VertexCount;
+			var indices = IndexCount;
+			if ( vertexCount <= 0 )
+			{
+				startVertex = 0;
+				vertexCount = vertices;
+			}
+
+			startVertex = Math.Clamp( startVertex, 0, vertices );
+			vertexCount = Math.Clamp( vertexCount, 0, vertices - startVertex );
+			startIndex = Math.Clamp( startIndex, 0, indices );
+			indexCount = Math.Clamp( indexCount, 0, indices - startIndex );
+
 			MeshGlue.AddMeshDrawCall( native, material != null ? material.native : IntPtr.Zero, renderPrimType, startIndex, indexCount, startVertex, vertexCount );
 			return this;
 		}

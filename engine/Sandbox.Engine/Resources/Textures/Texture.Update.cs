@@ -11,7 +11,12 @@ public partial class Texture
 	/// </summary>
 	public void Clear( Color color )
 	{
-		g_pRenderDevice.ClearTexture( native, color );
+		DirtyVersion++; // Layer caches hash this
+
+		// Other devices clear their copies too, or make them from this colour when they next use it
+		RenderBackend.ClearEverywhere( this, color );
+		InitialPixels = null;
+		InitialColor = color;
 	}
 
 	/// <summary>
@@ -78,13 +83,23 @@ public partial class Texture
 
 	private unsafe void UpdateInternal( ReadOnlySpan<byte> data, int x, int y, int z, int width, int height, int depth )
 	{
-		if ( native.IsNull ) throw new ObjectDisposedException( "Texture" );
+		if ( destroyed ) throw new ObjectDisposedException( "Texture" );
 
 		if ( x < 0 || y < 0 || z < 0 || width < 0 || height < 0 || depth < 0 )
 			throw new ArgumentException( "Update region can't be negative" );
 
 		if ( (long)x + width > Width || (long)y + height > Height || (long)z + depth > Math.Max( Depth, 1 ) )
 			throw new ArgumentException( "Update region is outside the texture" );
+
+		// A block-compressed texture takes whole 4x4 blocks: from a block's corner, to a block's edge or the texture's. Refused
+		// before anything changes, so the texture keeps its pixels and its devices their copies
+		if ( ImageFormat is ImageFormat.DXT1 or ImageFormat.DXT1_ONEBITALPHA or ImageFormat.DXT3 or ImageFormat.DXT5 or ImageFormat.DXT5_NM
+			or ImageFormat.ATI1N or ImageFormat.ATI2N or ImageFormat.BC6H or ImageFormat.BC7 )
+		{
+			int w = width > 0 ? width : Width, h = height > 0 ? height : Height;
+			if ( x % 4 != 0 || y % 4 != 0 || (w % 4 != 0 && x + w != Width) || (h % 4 != 0 && y + h != Height) )
+				throw new ArgumentException( $"A {ImageFormat} texture is updated in whole 4x4 blocks: {x},{y} {w}x{h} isn't" );
+		}
 
 		DirtyVersion++; // Layer caches hash this
 
@@ -94,10 +109,10 @@ public partial class Texture
 			throw new Exception( $"{data.Length} bytes is not enough data to update texture! {memRequired} required." );
 		}
 
-		fixed ( byte* dataPtr = data )
-		{
-			g_pRenderDevice.AsyncSetTextureData2( native, (IntPtr)dataPtr, data.Length, new Rect3D( x, y, z, width, height, depth ) );
-		}
+		// The devices take the same bytes into their copies, or drop them
+		RenderBackend.UpdateEverywhere( this, data, x, y, z, width, height, depth );
+		InitialPixels = null;
+		InitialColor = null;
 	}
 
 	/// <summary>

@@ -33,7 +33,11 @@ public sealed partial class Material : Resource
 		if ( Graphics.IsActive ) throw new System.Exception( "Material.Create cannot be called during rendering." );
 
 		var material = FromNative( MaterialSystem2.CreateRawMaterial( materialName, shader, anonymous ) );
-		if ( material is not null ) material.IsRuntime = true;
+		if ( material is not null )
+		{
+			material.MadeFromShader = shader;
+			material.IsRuntime = true;
+		}
 		return material;
 	}
 
@@ -56,7 +60,7 @@ public sealed partial class Material : Resource
 
 		if ( Graphics.IsActive ) throw new System.Exception( "Material.Create cannot be called during rendering." );
 
-		var material = FromNative( MaterialSystem2.CreateRawMaterialFromShader( materialName, shader.native, anonymous ) );
+		var material = FromNative( MaterialSystem2.CreateRawMaterial( materialName, shader.ResourcePath, anonymous ) );
 		if ( material is not null )
 		{
 			material.anonymousShader = shader;
@@ -102,6 +106,9 @@ public sealed partial class Material : Resource
 	{
 		if ( Application.IsShuttingDown )
 			return null;
+
+		// An engine shader named by its path from before it moved into a folder by role: the one there now, one material for both
+		path = Borealis.Source2.Shaders.ShaderAliases.ResolveMoved( path );
 
 		var pathSpan = path.AsSpan();
 		var shaderDirSpan = Path.GetDirectoryName( pathSpan );
