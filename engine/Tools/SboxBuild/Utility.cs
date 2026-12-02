@@ -29,7 +29,8 @@ internal static class Utility
 	   Dictionary<string, string> environmentVariables = null,
 	   int timeoutMs = 0,
 	   int successExitCode = 0,
-	   DataReceivedEventHandler onDataReceived = null )
+	   DataReceivedEventHandler onDataReceived = null,
+	   DataReceivedEventHandler onErrorReceived = null )
 	{
 		using Process process = new Process();
 		var output = Log.IsBootstrapActive && !Log.Verbose ? new StringBuilder() : null;
@@ -108,6 +109,7 @@ internal static class Utility
 			if ( e.Data != null )
 			{
 				ReceiveOutput( e.Data, error: true );
+				onErrorReceived?.Invoke( sender, e );
 			}
 		};
 
@@ -151,12 +153,25 @@ internal static class Utility
 	}
 
 	/// <summary>
+	/// The commit CI built: SBOX_BUILD_COMMIT when the workflow builds another commit than the event's (a [steam:<name>]
+	/// PR's head rather than its merge commit; GITHUB_SHA can't be overridden), else GITHUB_SHA. Null outside CI.
+	/// </summary>
+	public static string BuildCommit()
+	{
+		var sha = Environment.GetEnvironmentVariable( "SBOX_BUILD_COMMIT" );
+		if ( string.IsNullOrWhiteSpace( sha ) )
+			sha = Environment.GetEnvironmentVariable( "GITHUB_SHA" );
+
+		return string.IsNullOrWhiteSpace( sha ) ? null : sha.Trim();
+	}
+
+	/// <summary>
 	/// Gets the version name from GitHub environment variables
 	/// </summary>
 	/// <returns>Version name string</returns>
 	public static string VersionName()
 	{
-		var versionHash = Environment.GetEnvironmentVariable( "GITHUB_SHA" ) ?? "";
+		var versionHash = BuildCommit() ?? "";
 		versionHash = versionHash[..Math.Min( versionHash.Length, 7 )];
 
 		var versionName = $"{DateTime.Now:yy.MM.dd}-{versionHash}";

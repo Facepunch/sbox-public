@@ -1,9 +1,8 @@
-﻿using System.Text.RegularExpressions;
-using static Facepunch.Constants;
+﻿using static Facepunch.Constants;
 
 namespace Facepunch.Steps;
 
-internal class BuildShaders( bool forced = false, bool seed = false )
+internal class BuildShaders( bool seed = false )
 {
 	internal ExitCode Run()
 	{
@@ -38,7 +37,8 @@ internal class BuildShaders( bool forced = false, bool seed = false )
 				return ExitCode.Failure;
 			}
 
-			return RunShaderCompiler( shaderCompilerPath, gameDir );
+			CompileSlang( shaderCompilerPath, gameDir );
+			return CheckShaderIncludes.Check( rootDir ) ? ExitCode.Success : ExitCode.Failure;
 		}
 		catch ( Exception ex )
 		{
@@ -47,58 +47,21 @@ internal class BuildShaders( bool forced = false, bool seed = false )
 		}
 	} );
 
-	private ExitCode RunShaderCompiler( string shaderCompilerPath, string workingDirectory )
+	/// <summary>
+	/// Borealis's Slang shaders compiled offline (<c>name.shader_c</c> beside each Slang <c>.shader</c>): every surface and pass module,
+	/// so a fresh build or install runs no Slang in game (docs/reference/borealis-slang-materials.md). Only those whose inputs
+	/// changed compile. A failure only warns: Borealis.Gpu compiles what's missing in game.
+	/// </summary>
+	void CompileSlang( string shaderCompilerPath, string gameDir )
 	{
-		// Build arguments - only include -f if forced is true
-		string arguments = "*";
-		if ( forced )
+		BuildDisplay.Status( "Compile Slang shaders" );
+		var success = Utility.RunProcess( shaderCompilerPath, "-slang", gameDir, onDataReceived: ( sender, e ) =>
 		{
-			arguments += " -f";
-		}
+			if ( e.Data == null ) return;
+			if ( !BuildDisplay.IsActive ) Log.Info( e.Data );
+			if ( e.Data.StartsWith( "Slang offline:", StringComparison.Ordinal ) ) GitHubActions.Note( e.Data );
+		} );
 
-		var current = 0;
-		var total = 0;
-		var compiled = 0;
-		var upToDate = 0;
-		BuildDisplay.Status( "Compile shaders" );
-
-		bool success = Utility.RunProcess(
-			shaderCompilerPath,
-			arguments,
-			workingDirectory,
-			onDataReceived: ( sender, e ) =>
-			{
-				if ( e.Data != null )
-				{
-					if ( !BuildDisplay.IsActive ) Log.Info( e.Data );
-
-					var match = Regex.Match( e.Data, @"^\((\d+)/(\d+)\)\s*(.*)$" );
-					if ( match.Success && int.TryParse( match.Groups[1].Value, out current )
-						&& int.TryParse( match.Groups[2].Value, out total ) )
-					{
-						BuildDisplay.Detail( match.Groups[3].Value );
-						BuildDisplay.Progress( Math.Max( 0, current - 1 ), total );
-					}
-					else if ( e.Data.Contains( "Compiled successfully in" )
-						|| e.Data.Contains( "Skipped, up to date." )
-						|| e.Data.Contains( "Compile failed." ) )
-					{
-						if ( e.Data.Contains( "Compiled successfully in" ) ) compiled++;
-						else if ( e.Data.Contains( "Skipped, up to date." ) ) upToDate++;
-						BuildDisplay.Progress( current, total );
-					}
-				}
-			}
-		);
-
-		GitHubActions.Note( $"{compiled} compiled, {upToDate} up to date" );
-
-		if ( !success )
-		{
-			Log.Error( $"Shader compiler failed" );
-			return ExitCode.Failure;
-		}
-
-		return ExitCode.Success;
+		if ( !success ) Log.Warning( "Some Slang shaders didn't compile offline; Borealis.Gpu compiles those in game." );
 	}
 }

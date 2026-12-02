@@ -5,6 +5,7 @@
 import argparse
 import json
 import posixpath
+import re
 import subprocess
 import sys
 from pathlib import PurePosixPath
@@ -33,6 +34,18 @@ LEGACY_SHADER_ALLOWLIST = (
     "game/core/shaders/sbox_shared.fxc",
     "game/core/shaders/sbox_vertex.fxc",
 )
+
+# The first commit whose core shaders at the private VFX sources' old paths (skin.shader, unlit.shader, tools_*.shader,
+# ...) are our own Slang. The config's "slang_shader_globs" are hidden before it and visible from it on, so history
+# published before it keeps its commits. Only a branch containing it publishes them; master hides them throughout.
+SLANG_SHADER_BOUNDARY = "88d615bdfaed9ff1a030a70e91d424d3c254fb5c"
+
+# A VFX source's top-level blocks. No Slang shader has these, and every private VFX source does.
+_VFX_BLOCK = re.compile(rb"^[ \t]*(?:HEADER|MODES|FEATURES|COMMON)[ \t]*(?:\{|\r?$)", re.M)
+
+
+def _is_vfx(data: bytes) -> bool:
+    return _VFX_BLOCK.search(data) is not None
 
 
 class FilenameFilter:
@@ -85,13 +98,16 @@ class ShaderPolicyFilter:
         self._modern_commits = set()
         for line in history:
             commit, *parents = line.split()
-            # The published history is linear. Cross-policy merges require tree
-            # reconciliation, not just filtering deltas; reject merges up front.
+            # Master's published history is linear; a Steam branch's has merges. A merge
+            # within one policy filters its delta like any commit, but one crossing the
+            # boundary needs tree reconciliation, not just filtering deltas: reject it.
             if len(parents) > 1:
-                raise RuntimeError(
-                    f"Shader policy filtering does not support merge commits ({commit.decode()}); "
-                    "policy-crossing merges require explicit tree reconciliation."
-                )
+                modern = [p in self._modern_commits for p in parents]
+                if any(modern) and not all(modern):
+                    raise RuntimeError(
+                        f"Shader policy filtering does not support merges across the policy boundary ({commit.decode()}); "
+                        "policy-crossing merges require explicit tree reconciliation."
+                    )
             if commit == self._boundary or any(p in self._modern_commits for p in parents):
                 self._modern_commits.add(commit)
 
@@ -139,6 +155,102 @@ class ShaderPolicyFilter:
             for filename, mode, oid in self._imports:
                 changes[filename] = fr.FileChange(b"M", filename, marks[oid], mode)
             commit.file_changes = [c for _, c in sorted(changes.items())]
+
+
+class ForwardVisibilityFilter:
+    """Paths hidden before a boundary commit and visible from it on.
+
+    Hiding happens per commit, not in the (cached, epoch-independent) filename filter, so commits that don't descend
+    from the boundary filter exactly as when the paths were excluded outright: published history keeps its hashes. A
+    branch without the boundary hides the paths throughout. A visible commit whose first parent isn't (the boundary,
+    or a merge bringing it in) takes the paths from its full tree, since its delta lacks unchanged ones. A VFX source at
+    one of the paths in a visible commit stops the filter: those are private wherever they appear.
+    """
+
+    def __init__(self, globs, filename_filter, boundary=SLANG_SHADER_BOUNDARY) -> None:
+        self._globs = tuple(_normalise_glob(p) for p in globs)
+        self._vfx_blobs: Set[int] = set()
+        self._visible_commits = set()
+        self._imports = {}
+        self._blob_data = {}
+        if not self._globs:
+            return
+
+        boundary_id = boundary.encode("ascii")
+        history = subprocess.check_output(
+            ["git", "rev-list", "--reverse", "--topo-order", "--parents", "--all"]
+        ).splitlines()
+        crossings = []
+        for line in history:
+            commit, *parents = line.split()
+            if commit == boundary_id or any(p in self._visible_commits for p in parents):
+                self._visible_commits.add(commit)
+                if not parents or parents[0] not in self._visible_commits:
+                    crossings.append(commit)
+
+        for commit in crossings:
+            imports = []
+            tree = subprocess.check_output(["git", "ls-tree", "-rz", commit.decode("ascii")])
+            for entry in tree.split(b"\0"):
+                if not entry:
+                    continue
+                info, filename = entry.split(b"\t", 1)
+                mode, kind, oid = info.split()
+                if not self.matches(filename):
+                    continue
+                target = filename_filter(filename)
+                if target is None:
+                    continue
+                if kind != b"blob":
+                    raise RuntimeError(f"Unsupported tree entry at {commit.decode()}: {filename!r} ({kind!r})")
+                if oid not in self._blob_data:
+                    data = subprocess.check_output(["git", "cat-file", "blob", oid.decode()])
+                    if _is_vfx(data):
+                        raise RuntimeError(f"VFX source at {filename.decode()} in {commit.decode()}, which publishes it")
+                    self._blob_data[oid] = data
+                imports.append((target, mode, oid))
+            self._imports[commit] = imports
+
+    def matches(self, filename: bytes) -> bool:
+        path = _normalise_path(filename.decode("utf-8", "ignore"))
+        return _matches_any_glob(PurePosixPath(path), self._globs)
+
+    def is_visible(self, commit_id: bytes) -> bool:
+        return commit_id in self._visible_commits
+
+    def blob_callback(self, blob, _metadata) -> None:
+        if self._visible_commits and _is_vfx(blob.data):
+            self._vfx_blobs.add(blob.id)
+
+    def filter_commit(self, commit, repo_filter) -> None:
+        if not self._globs:
+            return
+        if commit.original_id not in self._visible_commits:
+            commit.file_changes = [c for c in commit.file_changes if not self.matches(c.filename)]
+            return
+
+        for change in commit.file_changes:
+            if change.type == b"M" and change.blob_id in self._vfx_blobs and self.matches(change.filename):
+                raise RuntimeError(
+                    f"VFX source at {change.filename.decode()} in {commit.original_id.decode()}, which publishes it"
+                )
+
+        imports = self._imports.get(commit.original_id)
+        if imports:
+            changes = {c.filename: c for c in commit.file_changes}
+            marks = {}
+            added = False
+            for filename, mode, oid in imports:
+                if filename in changes:
+                    continue
+                if oid not in marks:
+                    blob = fr.Blob(self._blob_data[oid])
+                    repo_filter.insert(blob)
+                    marks[oid] = blob.id
+                changes[filename] = fr.FileChange(b"M", filename, marks[oid], mode)
+                added = True
+            if added:
+                commit.file_changes = [c for _, c in sorted(changes.items())]
 
 
 class LfsPointerFilter:
@@ -226,14 +338,23 @@ def _matches_any_glob(path: PurePosixPath, patterns: Iterable[str]) -> bool:
     return False
 
 
-def filter_repository(config, boundary=SHADER_POLICY_BOUNDARY) -> None:
+def filter_repository(config, boundary=SHADER_POLICY_BOUNDARY, slang_boundary=SLANG_SHADER_BOUNDARY) -> None:
     filename_filter = FilenameFilter(config)
-    shader_filter = ShaderPolicyFilter(filename_filter, boundary)
+    slang_filter = ForwardVisibilityFilter(config.get("slang_shader_globs", []) or [], filename_filter, slang_boundary)
+    if slang_filter.is_visible(boundary.encode("ascii")):
+        raise RuntimeError(f"The Slang shader boundary {slang_boundary} must come after the shader policy boundary {boundary}.")
+    # The policy boundary's tree predates the Slang one: it imports none of the paths hidden before it.
+    shader_filter = ShaderPolicyFilter(lambda f: None if slang_filter.matches(f) else filename_filter(f), boundary)
     baseline_callback = BaselineCommitCallback()
     lfs_filter = LfsPointerFilter()
 
+    def blob_callback(blob, metadata):
+        lfs_filter.blob_callback(blob, metadata)
+        slang_filter.blob_callback(blob, metadata)
+
     def commit_callback(commit, metadata):
         shader_filter.filter_commit(commit, repo_filter)
+        slang_filter.filter_commit(commit, repo_filter)
         lfs_filter.strip_lfs_from_commit(commit)
         baseline_callback(commit, metadata)
 
@@ -242,7 +363,7 @@ def filter_repository(config, boundary=SHADER_POLICY_BOUNDARY) -> None:
 
     repo_filter = fr.RepoFilter(
         options,
-        blob_callback=lfs_filter.blob_callback,
+        blob_callback=blob_callback,
         filename_callback=filename_filter,
         commit_callback=commit_callback,
     )
