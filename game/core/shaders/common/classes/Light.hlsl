@@ -87,11 +87,13 @@ struct LightmappedLight
         return UsesBakedLightmaps;
     }
 
-    // Reads baked light indices and strengths from a lightmap texture
+    // Reads baked light indices and strengths from a lightmap texture, as vr_lighting.fxc does: the indices are
+    // bytes in a normalized texture, and the bake stores the square root of each strength
     static void Init( float2 vLightMapUV, out int4 indices, out float4 strengths )
     {
-        indices = (int4)LightMap(0).SampleLevel( g_sPointClamp, float3( vLightMapUV, 0.0f ), 0 );
+        indices = (int4)round( LightMap(0).SampleLevel( g_sPointClamp, float3( vLightMapUV, 0.0f ), 0 ) * 255.0f );
         strengths = LightMap(1).SampleLevel( g_sTrilinearClamp, float3( vLightMapUV, 0.0f ), 0 );
+        strengths *= strengths;
     }
 
     static StaticLightSample Sample( float2 vLightMapUV, uint subIndex )
