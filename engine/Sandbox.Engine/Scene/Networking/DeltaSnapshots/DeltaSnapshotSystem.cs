@@ -593,6 +593,12 @@ internal class DeltaSnapshotSystem
 	NetPacket _fitPacket;
 	int _fitEnd = -1;
 
+	// Other connections can test the same prefix. Keep its encoded length until this send completes.
+	const int OversizeMeasureByteLimit = 256 * 1024;
+	readonly record struct OversizeMeasurement( byte[] Bytes, int Length, int EncodedLength );
+	readonly Dictionary<ulong, OversizeMeasurement> _oversizeMeasurements = new();
+	int _oversizeMeasureBytes;
+
 	int Measure( ref ByteStream writer, int end, int objectCount )
 	{
 		// Encoding adds at most 4 bytes, and without an engine nothing is encoded, see SendOverride
@@ -604,10 +610,18 @@ internal class DeltaSnapshotSystem
 		writer.Position = position;
 
 		var message = writer.ToSpan()[..end];
+		var hash = XxHash3.HashToUInt64( message );
+		var hasMeasurement = _oversizeMeasurements.TryGetValue( hash, out var oversizeMeasurement );
+		if ( hasMeasurement && message.SequenceEqual( oversizeMeasurement.Bytes.AsSpan( 0, oversizeMeasurement.Length ) ) )
+		{
+			_rawPerEncoded = end / (float)oversizeMeasurement.EncodedLength;
+			return oversizeMeasurement.EncodedLength;
+		}
+
 		NetPacket encoded = null;
 		if ( _shared.Count != 0 )
 		{
-			var match = FindSharedMessage( message, XxHash3.HashToUInt64( message ) );
+			var match = FindSharedMessage( message, hash );
 			if ( match >= 0 ) encoded = _shared[match].Encoded;
 		}
 
@@ -622,6 +636,13 @@ internal class DeltaSnapshotSystem
 		if ( length > ClusterLimit )
 		{
 			encoded.Release();
+			if ( !hasMeasurement && end <= OversizeMeasureByteLimit - _oversizeMeasureBytes )
+			{
+				var copy = global::System.Buffers.ArrayPool<byte>.Shared.Rent( end );
+				message.CopyTo( copy );
+				_oversizeMeasurements.Add( hash, new( copy, end, length ) );
+				_oversizeMeasureBytes += end;
+			}
 			return length;
 		}
 
@@ -1166,6 +1187,10 @@ internal class DeltaSnapshotSystem
 		}
 		finally
 		{
+			foreach ( var measurement in _oversizeMeasurements.Values )
+				global::System.Buffers.ArrayPool<byte>.Shared.Return( measurement.Bytes );
+			_oversizeMeasurements.Clear();
+			_oversizeMeasureBytes = 0;
 			FlushShared();
 		}
 
