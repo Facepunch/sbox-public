@@ -106,12 +106,12 @@ internal static class CloneHelpers
 	/// <summary>
 	/// We want GUIDS that reference something within the original hierarchy to reference the corresponding clone in the new hierarchy.
 	/// </summary>
-	public static void UpdateClonedIdsInJson( in JsonNode json, Dictionary<Guid, Guid> originalIdToCloneId )
+	public static void UpdateClonedIdsInJson( in JsonNode json, CloneContext context )
 	{
 		Sandbox.Json.WalkJsonTree( json, ( k, v ) =>
 		{
 			if ( !v.TryGetValue<Guid>( out var guid ) ) return v;
-			if ( !originalIdToCloneId.TryGetValue( guid, out var updatedGuid ) ) return v;
+			if ( !context.OriginalIdToCloneId.TryGetValue( guid, out var updatedGuid ) ) return v;
 
 			return updatedGuid;
 		} );
@@ -285,7 +285,7 @@ internal sealed class MemberCloner
 		}
 
 		var clonedJson = Json.ToNode( value, _type );
-		CloneHelpers.UpdateClonedIdsInJson( clonedJson, context.OriginalIdToCloneId );
+		CloneHelpers.UpdateClonedIdsInJson( clonedJson, context );
 
 		if ( targetValue is IJsonPopulator jsonPopulator )
 		{
