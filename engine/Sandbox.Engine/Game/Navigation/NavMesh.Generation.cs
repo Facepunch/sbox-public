@@ -122,16 +122,29 @@ public sealed partial class NavMesh
 	{
 		for ( int x = tiles.Left; x <= tiles.Right; x++ )
 		{
-			for ( int y = tiles.Top; y <= tiles.Bottom; y++ )
-			{
-				work.Mesh.RemoveTile( x, y );
-				work.LadderTiles.Add( (x, y) );
-				work.FirstPass.Remove( (x, y) );
-				work.Worlds.Remove( (x, y) );
-				if ( work.BakedLinkTiles.Remove( (x, y) ) ) work.LinkTiles.Add( (x, y) );
-			}
+			for ( int y = tiles.Top; y <= tiles.Bottom; y++ ) UnloadTile( work, x, y );
 		}
 		work.Mesh.Commit();
+	}
+
+	// A full rebuild of these tiles: the ones the mesh has outside them, from bounds that have since shrunk, go
+	private static void UnloadOutside( MeshWork work, RectInt tiles )
+	{
+		var had = new (int X, int Y)[work.Mesh.GetStats().Tiles];
+		foreach ( var (x, y) in had.AsSpan( 0, work.Mesh.GetTiles( had ) ) )
+		{
+			if ( x < tiles.Left || x > tiles.Right || y < tiles.Top || y > tiles.Bottom ) UnloadTile( work, x, y );
+		}
+		work.Mesh.Commit();
+	}
+
+	private static void UnloadTile( MeshWork work, int x, int y )
+	{
+		work.Mesh.RemoveTile( x, y );
+		work.LadderTiles.Add( (x, y) );
+		work.FirstPass.Remove( (x, y) );
+		work.Worlds.Remove( (x, y) );
+		if ( work.BakedLinkTiles.Remove( (x, y) ) ) work.LinkTiles.Add( (x, y) );
 	}
 
 	/// <summary>

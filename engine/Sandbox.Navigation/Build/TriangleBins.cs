@@ -72,7 +72,7 @@ internal sealed class TriangleBins
 						int slot = Slot( x, y );
 						if ( pass == 0 )
 						{
-							counts[slot] = checked( counts[slot] + 3 );
+							counts[slot] = checked(counts[slot] + 3);
 							inside[slot] |= max.X > x * tile && min.X < (x + 1) * tile && max.Y > y * tile && min.Y < (y + 1) * tile;
 							continue;
 						}
@@ -91,7 +91,7 @@ internal sealed class TriangleBins
 			for ( int slot = 0; slot < slots.Count; slot++ )
 			{
 				starts[slot] = total;
-				total = checked( total + counts[slot] );
+				total = checked(total + counts[slot]);
 				counts[slot] = 0;
 			}
 			indices = new int[total];

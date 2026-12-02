@@ -59,7 +59,7 @@
       "AgentMaxDrop": 192,
       "AgentMaxJumpDistance": 250,
       "AgentMaxJumpHeight": 80,
-      "ExcludedBodies": "",
+      "ExcludedBodies": "nonav",
       "IncludedBodies": "",
       "DeferGeneration": false,
       "CustomBounds": false

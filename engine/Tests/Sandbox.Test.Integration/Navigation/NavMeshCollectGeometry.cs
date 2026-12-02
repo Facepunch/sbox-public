@@ -205,4 +205,31 @@ public class NavMeshCollectGeometry
 
 		world.Delete();
 	}
+
+	[TestMethod]
+	public async Task BodiesTaggedNonavAreLeftOutByDefault()
+	{
+		var world = new PhysicsWorld();
+		new PhysicsBody( world ).AddBoxShape( BBox.FromPositionAndSize( new Vector3( 300, 300, 0 ), 200 ), Rotation.Identity );
+		var above = new PhysicsBody( world );
+		above.AddBoxShape( BBox.FromPositionAndSize( new Vector3( 300, 300, 400 ), 200 ), Rotation.Identity ).Tags.Add( "nonav" );
+		var farCenter = new Vector3( 20 * Tile, 20 * Tile, 0 );
+		var far = new PhysicsBody( world );
+		far.AddBoxShape( BBox.FromPositionAndSize( farCenter, 200 ), Rotation.Identity ).Tags.Add( "nonav" );
+
+		using var navMesh = new NavMesh { IsEnabled = true };
+		Assert.IsTrue( navMesh.ExcludedBodies.Has( "nonav" ) );
+
+		// Only the untagged box's twelve triangles
+		var tile = Collect( navMesh, world );
+		Assert.AreEqual( 12, tile.Triangles.Count );
+		foreach ( var t in tile.Triangles ) Assert.IsTrue( t.A.z < 200, "The nonav box above was collected" );
+
+		// The bounds leave the far one out
+		Assert.IsTrue( await navMesh.Generate( world ) );
+		Assert.IsFalse( navMesh.Bounds.Contains( farCenter ) );
+		Assert.IsTrue( navMesh.Bounds.Contains( new Vector3( 300, 300, 0 ) ) );
+
+		world.Delete();
+	}
 }
