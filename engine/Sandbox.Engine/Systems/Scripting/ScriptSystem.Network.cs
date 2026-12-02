@@ -98,31 +98,31 @@ public sealed partial class ScriptSystem
 	/// </summary>
 	internal FileLoadResult LoadNetworkFiles() => LoadNetworkFiles( null );
 
-	internal sealed record PreparedNetworkScripts( Dictionary<string, string> Sources, Assembly[] References,
+	internal sealed record PreparedScriptFiles( Dictionary<string, string> Sources, Dictionary<string, ParsedScriptSource> ParsedSources, Assembly[] References,
 		Dictionary<string, string> Generated, Dictionary<string, Breen.ScriptDocument> Documents );
 
 	/// <summary>
 	/// Copies the host's source table and the enrolled references on the owner thread. The worker
 	/// generates and parses source using these inputs without touching the live module.
 	/// </summary>
-	internal Task<PreparedNetworkScripts> PrepareNetworkFilesAsync( CancellationToken token )
+	internal Task<PreparedScriptFiles> PrepareNetworkFilesAsync( CancellationToken token )
 	{
 		try
 		{
 			var sources = ReadNetworkSources();
-			if ( sources.Count == 0 ) return Task.FromResult<PreparedNetworkScripts>( null );
+			if ( sources.Count == 0 ) return Task.FromResult<PreparedScriptFiles>( null );
 			var references = GetScriptReferenceAssemblies();
 			using var flow = ExecutionContext.SuppressFlow();
-			return Task.Run( () => PrepareNetworkFilesAsync( sources, references, token ) );
+			return Task.Run( () => PrepareScriptFilesAsync( sources, references, token ) );
 		}
 		catch ( Exception exception ) when ( exception is not OutOfMemoryException )
 		{
 			// Publication still reads current inputs and reports ordinary diagnostics on the owner thread.
-			return Task.FromResult<PreparedNetworkScripts>( null );
+			return Task.FromResult<PreparedScriptFiles>( null );
 		}
 	}
 
-	private static async Task<PreparedNetworkScripts> PrepareNetworkFilesAsync( Dictionary<string, string> sources, Assembly[] references, CancellationToken token )
+	private static async Task<PreparedScriptFiles> PrepareScriptFilesAsync( Dictionary<string, string> sources, Assembly[] references, CancellationToken token )
 	{
 		try
 		{
@@ -137,7 +137,7 @@ public sealed partial class ScriptSystem
 				var (path, source) = input.files[i];
 				input.documents[i] = Breen.ScriptDocument.Parse( source, path );
 			}, itemsPerBatch: 1 );
-			return new( sources, references, generated, files.Select( (file, i) => (file.Key, Document: documents[i]) )
+			return new( sources, parsed, references, generated, files.Select( ( file, i ) => (file.Key, Document: documents[i]) )
 				.ToDictionary( file => file.Key, file => file.Document, StringComparer.Ordinal ) );
 		}
 		catch ( Exception exception ) when ( exception is not OutOfMemoryException )
@@ -149,13 +149,11 @@ public sealed partial class ScriptSystem
 
 	private static readonly ProfileScope CpuPublishPreparedScripts = new( "ScriptLoad.PublishPreparedNetworkFiles" );
 
-	internal FileLoadResult LoadNetworkFiles( PreparedNetworkScripts prepared )
+	internal FileLoadResult LoadNetworkFiles( PreparedScriptFiles prepared )
 	{
 		var sources = ReadNetworkSources();
 		// A table update or new assembly during downloads invalidates speculative generation.
-		if ( prepared is null || sources.Count != prepared.Sources.Count
-			|| !sources.All( file => prepared.Sources.TryGetValue( file.Key, out var text ) && text == file.Value )
-			|| !HasCurrentReferences( prepared ) )
+		if ( !MatchesPreparedFiles( sources, prepared ) )
 		{
 			return LoadFiles( sources, null );
 		}
@@ -164,7 +162,12 @@ public sealed partial class ScriptSystem
 		return LoadFiles( sources, null, prepared );
 	}
 
-	private bool HasCurrentReferences( PreparedNetworkScripts prepared )
+	private bool MatchesPreparedFiles( Dictionary<string, string> sources, PreparedScriptFiles prepared ) =>
+		prepared is not null && sources.Count == prepared.Sources.Count
+		&& sources.All( file => prepared.Sources.TryGetValue( file.Key, out var text ) && text == file.Value )
+		&& HasCurrentReferences( prepared );
+
+	private bool HasCurrentReferences( PreparedScriptFiles prepared )
 	{
 		if ( prepared.Sources == prepared.Generated ) return true;
 		try

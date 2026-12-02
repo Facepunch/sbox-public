@@ -76,7 +76,7 @@ internal partial class StandaloneGameInstance : GameInstance
 		LoadProjectSettings();
 
 		Log.Trace( $"Loading GameResources" );
-		await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, token );
+		await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, new() { Token = token } );
 
 		Log.Trace( $"Loading Fonts" );
 		FontManager.Instance.LoadAll( FileSystem.Mounted );

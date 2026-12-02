@@ -13,7 +13,7 @@ public partial class UncompiledResourceTests
 		files.WriteAllText( "a.rawtest", "fail" );
 		files.WriteAllText( "b.rawtest", "loaded" );
 		files.WriteAllText( "ignored.rawtest_c", "compiled counterpart" );
-		AsyncPump.RunSynchronously( () => ResourceLoader.LoadAllGameResourceAsync( files, includeExtension: extension => extension != ".rawtest" ) );
+		AsyncPump.RunSynchronously( () => ResourceLoader.LoadAllGameResourceAsync( files, new() { IncludeExtension = extension => extension != ".rawtest" } ) );
 		Assert.IsNull( ResourceLibrary.Get<TestSource>( "b.rawtest" ) );
 
 		AsyncPump.RunSynchronously( () => ResourceLoader.LoadAllGameResourceAsync( files ) );

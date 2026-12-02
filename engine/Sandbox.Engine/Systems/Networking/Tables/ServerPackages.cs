@@ -122,7 +122,7 @@ internal class ServerPackages
 				LoadingScreen.Title = $"Loading {activePackage.Package.Title ?? ident}";
 				// Addon resources are part of the game's content, not individual cloud assets.
 				var sourcePackage = string.Equals( activePackage.Package.TypeName, "addon", StringComparison.OrdinalIgnoreCase ) ? null : activePackage.Package;
-				await ResourceLoader.LoadAllGameResourceAsync( activePackage.FileSystem, token, sourcePackage: sourcePackage );
+				await ResourceLoader.LoadAllGameResourceAsync( activePackage.FileSystem, new() { Token = token, SourcePackage = sourcePackage } );
 				FontManager.Instance.LoadAll( activePackage.FileSystem );
 				resourcesLoaded = true;
 			}

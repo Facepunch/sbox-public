@@ -6,6 +6,16 @@ namespace Sandbox;
 
 internal static class ResourceLoader
 {
+	internal readonly record struct LoadOptions
+	{
+		public CancellationToken Token { get; init; }
+		public bool ReloadExisting { get; init; }
+		public Package SourcePackage { get; init; }
+		public Task<List<string>> PreEnumeratedFiles { get; init; }
+		public Func<string, bool> IncludeExtension { get; init; }
+		public Task<ScriptSystem.PreparedScriptFiles> ScriptPreparation { get; init; }
+	}
+
 	// Native resource extensions (with _c suffix) not covered by AssetTypeAttribute.
 	private static readonly HashSet<string> NativeExtensions = new( StringComparer.OrdinalIgnoreCase )
 	{
@@ -40,7 +50,7 @@ internal static class ResourceLoader
 		allExtensions.UnionWith( NativeExtensions );
 
 		RegisterPaths( allFiles, allExtensions );
-		LoadUncompiledResources( fileSystem, allFiles, types, reloadExisting: reloadExisting );
+		LoadUncompiledResources( fileSystem, allFiles, types, new() { ReloadExisting = reloadExisting } );
 
 		var allResources = new List<GameResource>();
 		var typesByExtension = types.GetAlternateLookup<ReadOnlySpan<char>>();
@@ -87,8 +97,11 @@ internal static class ResourceLoader
 		// like editing an asset while the gamemode is running would?
 	}
 
-	internal static async Task LoadAllGameResourceAsync( BaseFileSystem fileSystem, CancellationToken ct = default, bool reloadExisting = false, Package sourcePackage = null, Task<List<string>> preEnumeratedFiles = null, Func<string, bool> includeExtension = null )
+	internal static async Task LoadAllGameResourceAsync( BaseFileSystem fileSystem, LoadOptions options = default )
 	{
+		var ct = options.Token;
+		var reloadExisting = options.ReloadExisting;
+		var includeExtension = options.IncludeExtension;
 		var sw = Stopwatch.StartNew();
 		var types = GlobalContext.Current.TypeLibrary.GetAttributes<AssetTypeAttribute>().DistinctBy( x => x.Extension )
 			.ToDictionary( x => x.RuntimeExtension, x => x, StringComparer.OrdinalIgnoreCase );
@@ -98,7 +111,7 @@ internal static class ResourceLoader
 		var extensionLookup = allExtensions.GetAlternateLookup<ReadOnlySpan<char>>();
 
 		var allFiles = new List<string>();
-		var enumeratedFiles = preEnumeratedFiles is null ? fileSystem.FindFile( "/", "*", true ) : await preEnumeratedFiles;
+		var enumeratedFiles = options.PreEnumeratedFiles is { } files ? await files : fileSystem.FindFile( "/", "*", true );
 		foreach ( var file in enumeratedFiles )
 		{
 			ct.ThrowIfCancellationRequested();
@@ -108,7 +121,7 @@ internal static class ResourceLoader
 			if ( sw.ElapsedMilliseconds > 8 ) { LoadingScreen.Subtitle = System.IO.Path.GetFileName( file ); await Task.Yield(); sw.Restart(); }
 		}
 
-		LoadUncompiledResources( fileSystem, allFiles, types, ct, includeExtension, reloadExisting );
+		LoadUncompiledResources( fileSystem, allFiles, types, options );
 
 		var allResources = new List<GameResource>();
 		var typesByExtension = types.GetAlternateLookup<ReadOnlySpan<char>>();
@@ -129,7 +142,7 @@ internal static class ResourceLoader
 
 			try
 			{
-				var se = Game.Resources.LoadGameResource( type, file, fileSystem, true, sourcePackage, knownToExist: true );
+				var se = Game.Resources.LoadGameResource( type, file, fileSystem, true, options.SourcePackage, knownToExist: true );
 				if ( se != null ) allResources.Add( se );
 			}
 			catch ( Exception ex )
@@ -158,9 +171,11 @@ internal static class ResourceLoader
 	/// Scripts publish together and execute in path order before other source assets; ordinary resource loads only read their source.
 	/// </summary>
 	private static void LoadUncompiledResources( BaseFileSystem fileSystem, IEnumerable<string> files,
-		Dictionary<string, AssetTypeAttribute> types, CancellationToken cancellationToken = default,
-		Func<string, bool> includeExtension = null, bool reloadExisting = false )
+		Dictionary<string, AssetTypeAttribute> types, LoadOptions options )
 	{
+		var cancellationToken = options.Token;
+		var reloadExisting = options.ReloadExisting;
+		var includeExtension = options.IncludeExtension;
 		var sourceFiles = new List<(AssetTypeAttribute Type, string Path)>();
 		var extensions = types.GetAlternateLookup<ReadOnlySpan<char>>();
 		foreach ( var path in files )
@@ -189,7 +204,7 @@ internal static class ResourceLoader
 					continue;
 				}
 
-				if ( LoadUncompiledResource( type, path, fileSystem, true ) is ScriptResource script )
+				if ( LoadUncompiledResource( type, path, fileSystem, reloadExisting ) is ScriptResource script )
 				{
 					scripts[script.ResourcePath] = script.Source;
 				}
@@ -201,7 +216,8 @@ internal static class ResourceLoader
 		}
 
 		cancellationToken.ThrowIfCancellationRequested();
-		LoadScriptResources( scripts );
+		var prepared = options.ScriptPreparation is { IsCompletedSuccessfully: true } preparation ? preparation.Result : null;
+		PublishScriptResources( scripts, removed: [], prepared );
 		foreach ( var (type, path) in remaining )
 		{
 			cancellationToken.ThrowIfCancellationRequested();
@@ -229,15 +245,16 @@ internal static class ResourceLoader
 	/// <summary>
 	/// Keeps script context failures from stopping unrelated resource loading. Empty scans do not create a scripting context.
 	/// </summary>
-	private static void LoadScriptResources( IReadOnlyDictionary<string, string> scripts, IReadOnlyCollection<string> removed = null )
+	private static void PublishScriptResources( IReadOnlyDictionary<string, string> scripts, IReadOnlyCollection<string> removed,
+		ScriptSystem.PreparedScriptFiles prepared )
 	{
-		if ( scripts.Count == 0 && (removed is null || removed.Count == 0) )
+		if ( scripts.Count == 0 && removed.Count == 0 )
 		{
 			return;
 		}
 		try
 		{
-			Game.Scripting.LoadResourceFiles( scripts, removed );
+			Game.Scripting.LoadResourceFiles( scripts, removed, prepared );
 		}
 		catch ( Exception exception )
 		{
@@ -313,7 +330,7 @@ internal static class ResourceLoader
 					removed.Add( Resource.FixPath( path ) );
 				}
 			}
-			LoadScriptResources( scripts, removed );
+			PublishScriptResources( scripts, removed, prepared: null );
 			return;
 		}
 

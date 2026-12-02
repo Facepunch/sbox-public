@@ -9,6 +9,31 @@ namespace ScriptingTests;
 
 public partial class ScriptLoadingTests
 {
+	[TestMethod]
+	public void PreparedAddonUsesTheMountedSourceWhenItChanges()
+	{
+		var folder = CreateWorkshopContent( "addon" );
+		try
+		{
+			const string path = "lookahead.csx";
+			File.WriteAllText( Path.Combine( folder, path ), "class PredictedAddonType {}" );
+			using var cancellation = new CancellationTokenSource();
+			var preparation = Game.Scripting.PrepareInstalledAddonAsync( folder, cancellation.Token );
+			Assert.IsNotNull( preparation.GetAwaiter().GetResult() );
+			Assert.IsNull( Game.TypeLibrary.GetType( "PredictedAddonType" ) );
+
+			files.WriteAllText( path, "[Global] int AddonStarts = 0; AddonStarts++; class MountedAddonType {}" );
+			AsyncPump.RunSynchronously( () => ResourceLoader.LoadAllGameResourceAsync( files, new() { ScriptPreparation = preparation } ) );
+			Assert.IsNull( Game.TypeLibrary.GetType( "PredictedAddonType" ) );
+			Assert.IsNotNull( Game.TypeLibrary.GetType( "MountedAddonType" ) );
+			Assert.AreEqual( 1, Game.Scripting.Globals.Get<int>( "AddonStarts" ) );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
+
 	/// <summary>
 	/// Package downloads and network requirements share one installed item until the final owner releases it.
 	/// </summary>

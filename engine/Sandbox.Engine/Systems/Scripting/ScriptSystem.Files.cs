@@ -90,7 +90,7 @@ public sealed partial class ScriptSystem
 	/// Resource scans explicitly restart the supplied files, including unchanged source, while ordinary edits
 	/// preserve unchanged file state. Both paths publish one coherent declaration generation.
 	/// </summary>
-	private FileLoadResult LoadFiles( IReadOnlyDictionary<string, string> files, IReadOnlySet<string> restart, PreparedNetworkScripts prepared = null )
+	private FileLoadResult LoadFiles( IReadOnlyDictionary<string, string> files, IReadOnlySet<string> restart, PreparedScriptFiles prepared = null )
 	{
 		var result = ApplyFiles( files, restart, prepared );
 		// A rejected edit on a fresh module can leave the accepted files waiting to be restored.
@@ -98,7 +98,7 @@ public sealed partial class ScriptSystem
 		return result;
 	}
 
-	private FileLoadResult ApplyFiles( IReadOnlyDictionary<string, string> files, IReadOnlySet<string> restart, PreparedNetworkScripts prepared = null )
+	private FileLoadResult ApplyFiles( IReadOnlyDictionary<string, string> files, IReadOnlySet<string> restart, PreparedScriptFiles prepared = null )
 	{
 		CheckContextAccess();
 		ArgumentNullException.ThrowIfNull( files );
@@ -143,15 +143,23 @@ public sealed partial class ScriptSystem
 				changes.Add( Breen.ScriptFileChange.Remove( path ) );
 			}
 
+			void AcceptFiles()
+			{
+				_compiledFiles = compiled;
+				_namedFiles = snapshot;
+				// Each context clears its own cache on disposal. The authored syntax trees can be shared.
+				if ( prepared is not null )
+					_parsedFiles = new( prepared.ParsedSources, StringComparer.Ordinal );
+				PublishNetworkFiles( sendUpdates: true );
+			}
+
 			if ( changes.Count > 0 )
 			{
 				Module.StopWarmup();
 				Module.SetStartupStore( "local", new() );
 				_publishingGeneratedFiles = true;
 				var publication = Module.ApplyBatch( changes );
-				_compiledFiles = compiled;
-				_namedFiles = snapshot;
-				PublishNetworkFiles( sendUpdates: true );
+				AcceptFiles();
 				foreach ( var change in changes ) _fileStartupErrors.Remove( change.FileId );
 				foreach ( var path in changedPaths )
 				{
@@ -163,9 +171,7 @@ public sealed partial class ScriptSystem
 			else if ( _compiledFiles is null )
 			{
 				// The fresh module is already empty when recovery removes the last authored file.
-				_compiledFiles = compiled;
-				_namedFiles = snapshot;
-				PublishNetworkFiles( sendUpdates: true );
+				AcceptFiles();
 			}
 
 			if ( Module.Assembly is null && Module.Diagnostics.Count == 0 && _fileStartupErrors.Count == 0 )

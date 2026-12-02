@@ -69,6 +69,7 @@ internal partial class GlobalContext
 	}
 
 	private ScriptSystem scripting;
+	internal ScriptSystem ExistingScripting => scripting;
 
 	/// <summary>
 	/// Network clients use the host's script set, even when local packages contain script source.

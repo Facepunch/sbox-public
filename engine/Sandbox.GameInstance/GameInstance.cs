@@ -337,7 +337,7 @@ internal class GameInstance : IGameInstance
 		{
 			Log.Trace( $"Loading GameResources" );
 
-			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, token );
+			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, new() { Token = token } );
 		}
 
 		// Scan the game and map first so each addon runs once and can override their content.
@@ -355,10 +355,7 @@ internal class GameInstance : IGameInstance
 				Log.Warning( e, $"Couldn't query Workshop addons: {e.Message}" );
 			}
 
-			foreach ( var addon in addons )
-			{
-				await GameInstanceDll.Current.WorkshopItems.LoadAsync( addon.Id, "addon", token );
-			}
+			await GameInstanceDll.Current.WorkshopItems.LoadAddonsAsync( addons, token );
 		}
 
 		// Dedicated servers install packages that GameResources reference as they load, wait

@@ -284,9 +284,9 @@ internal sealed partial class MenuDll : IMenuDll
 			}
 		}
 
-		await ResourceLoader.LoadAllGameResourceAsync( fileSystem, preEnumeratedFiles: files, includeExtension: e => !IsDeferredResource( e ) );
+		await ResourceLoader.LoadAllGameResourceAsync( fileSystem, new() { PreEnumeratedFiles = files, IncludeExtension = e => !IsDeferredResource( e ) } );
 
-		startDeferredResources = () => ResourceLoader.LoadAllGameResourceAsync( fileSystem, preEnumeratedFiles: files, includeExtension: IsDeferredResource );
+		startDeferredResources = () => ResourceLoader.LoadAllGameResourceAsync( fileSystem, new() { PreEnumeratedFiles = files, IncludeExtension = IsDeferredResource } );
 	}
 
 	/// <summary>

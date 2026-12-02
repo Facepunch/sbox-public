@@ -255,7 +255,7 @@ static class StartupLoadProject
 
 			// Mount our current project into the filesystem and make sure to load all assets
 			FileSystem.Mounted.Mount( project.AssetsFileSystem );
-			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, ct, true );
+			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, new() { Token = ct, ReloadExisting = true } );
 		}
 		else
 		{

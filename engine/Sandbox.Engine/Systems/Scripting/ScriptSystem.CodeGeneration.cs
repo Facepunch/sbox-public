@@ -15,7 +15,7 @@ public sealed partial class ScriptSystem
 	private bool _publishingGeneratedFiles;
 	private static readonly CSharpParseOptions ScriptParseOptions = new( LanguageVersion.CSharp14, kind: SourceCodeKind.Script );
 
-	private sealed record ParsedScriptSource( string Source, CompilationUnitSyntax Root, bool HasNetworkingAttributes );
+	internal sealed record ParsedScriptSource( string Source, CompilationUnitSyntax Root, bool HasNetworkingAttributes );
 
 	/// <summary>
 	/// Carries a preparation failure without losing its original source location.

@@ -136,7 +136,7 @@ internal partial class GameInstanceDll
 			MountNetworkedFiles();
 
 			LoadingScreen.Title = "Loading Resources";
-			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, reloadExisting: true );
+			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, new() { ReloadExisting = true } );
 			FontManager.Instance.LoadAll( FileSystem.Mounted );
 
 			DidLoadNetworkedResources = true;
@@ -377,7 +377,7 @@ internal partial class GameInstanceDll
 
 		using var preparationCancellation = CancellationTokenSource.CreateLinkedTokenSource( launchToken );
 		var prepareScripts = scripting.PrepareNetworkFilesAsync( preparationCancellation.Token );
-		ScriptSystem.PreparedNetworkScripts scriptPreparation;
+		ScriptSystem.PreparedScriptFiles scriptPreparation;
 		try
 		{
 			var packagesInstalled = await ServerPackages.InstallAll();

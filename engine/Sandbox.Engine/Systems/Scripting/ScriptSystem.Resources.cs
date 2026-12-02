@@ -1,14 +1,39 @@
+using System.Threading;
+
 namespace Sandbox;
 
 public sealed partial class ScriptSystem
 {
+	private static readonly ProfileScope CpuPublishPreparedAddon = new( "ScriptLoad.PublishPreparedAddon" );
+
+	internal Task<PreparedScriptFiles> PrepareInstalledAddonAsync( string folder, CancellationToken token )
+	{
+		CheckContextAccess();
+		if ( _wasNetworkClient || _context.ReceivesNetworkScripts ) return Task.FromResult<PreparedScriptFiles>( null );
+		var sources = new Dictionary<string, string>( _namedFiles, StringComparer.Ordinal );
+		var references = GetScriptReferenceAssemblies();
+		using var flow = ExecutionContext.SuppressFlow();
+		return Task.Run( async () =>
+		{
+			try
+			{
+				if ( !WorkshopFileSystem.ReadInstalledScriptSources( folder, sources, token ) ) return null;
+				return await PrepareScriptFilesAsync( sources, references, token ).ConfigureAwait( false );
+			}
+			catch ( Exception e ) when ( e is not OutOfMemoryException )
+			{
+				return null; // The resource scan reports authoritative errors.
+			}
+		} );
+	}
+
 	/// <summary>
 	/// Publishes a resource scan or watcher notification together, preserving files outside that notification.
 	/// File-local compile errors are logged and excluded before retrying the remaining candidate. A rejected
 	/// replacement retains its last accepted source. An interrupted publication leaves recovery to the next tick or edit.
 	/// Promoted hosts do not start server-only sources from package scans or file watchers.
 	/// </summary>
-	internal void LoadResourceFiles( IReadOnlyDictionary<string, string> sources, IReadOnlyCollection<string> removed = null )
+	internal void LoadResourceFiles( IReadOnlyDictionary<string, string> sources, IReadOnlyCollection<string> removed = null, PreparedScriptFiles prepared = null )
 	{
 		CheckContextAccess();
 		if ( _context.ReceivesNetworkScripts )
@@ -46,9 +71,13 @@ public sealed partial class ScriptSystem
 		var waiting = Module.Diagnostics.SkipLast( Module.LastError is null ? 0 : 1 )
 			.Select( diagnostic => diagnostic.ToEngineError().FilePath ).ToHashSet( StringComparer.Ordinal );
 
+		if ( !MatchesPreparedFiles( snapshot, prepared ) ) prepared = null;
 		while ( true )
 		{
-			var result = LoadFiles( snapshot, restart );
+			FileLoadResult result;
+			using ( prepared is null ? default : CpuPublishPreparedAddon.Start() )
+				result = LoadFiles( snapshot, restart, prepared );
+			prepared = null; // Diagnostic recovery modifies the snapshot before retrying.
 			if ( result.Success )
 			{
 				return;

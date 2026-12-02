@@ -84,7 +84,7 @@ public static class LibrarySystem
 				IAssetSystem.UpdateMods();
 			}
 
-			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, token );
+			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, new() { Token = token } );
 		}
 
 		// install it

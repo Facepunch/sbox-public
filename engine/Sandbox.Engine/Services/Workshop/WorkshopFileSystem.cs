@@ -117,6 +117,28 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 		}
 	}
 
+	// Read only possible script inputs. The mounted resource scan remains authoritative.
+	internal static bool ReadInstalledScriptSources( string folder, Dictionary<string, string> sources, CancellationToken token )
+	{
+		token.ThrowIfCancellationRequested();
+		var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+		if ( File.GetAttributes( folder ).HasFlag( FileAttributes.ReparsePoint ) ) return false;
+
+		bool found = false;
+		foreach ( var entry in new DirectoryInfo( folder ).EnumerateFileSystemInfos( "*", options ) )
+		{
+			token.ThrowIfCancellationRequested();
+			if ( entry is not FileInfo file || !file.Extension.Equals( ".csx", StringComparison.OrdinalIgnoreCase ) ) continue;
+			var path = Path.GetRelativePath( folder, file.FullName ).Replace( Path.DirectorySeparatorChar, '/' );
+			if ( !IsContentFile( path ) ) continue;
+
+			path = Resource.FixPath( path );
+			sources[path] = new ResourceLoadContext( path, File.ReadAllBytes( file.FullName ) ).ReadSourceAsString();
+			found = true;
+		}
+		return found;
+	}
+
 	/// <summary>
 	/// Published content includes code archives, but never executable binaries or the item's metadata file.
 	/// </summary>

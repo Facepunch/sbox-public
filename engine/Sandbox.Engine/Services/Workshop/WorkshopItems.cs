@@ -78,13 +78,62 @@ internal sealed class WorkshopItems
 	internal bool HasFailures => StringTable.Entries.Values.Any( entry =>
 		!items.TryGetValue( entry.Read<ItemInfo>().Id, out var item ) || item.Failed || item.Mount is null );
 
+	internal async Task LoadAddonsAsync( Storage.QueryItem[] addons, CancellationToken token )
+	{
+		Task previousWorker = Task.CompletedTask;
+		foreach ( var addon in addons )
+		{
+			// A cancelled worker still occupies the slot until it exits.
+			if ( !previousWorker.IsCompleted )
+			{
+				await LoadAsync( addon.Id, "addon", token );
+				continue;
+			}
+
+			// Earlier addons have finished loading, so their published sources are in the snapshot.
+#pragma warning disable CA2000 // The loop's using declaration disposes the source after the load on every exit.
+			using var preparationCancellation = CancellationTokenSource.CreateLinkedTokenSource( token );
+#pragma warning restore CA2000
+			var preparation = TryPrepareAddonScripts( addon, preparationCancellation.Token );
+			previousWorker = preparation ?? Task.CompletedTask;
+
+			try
+			{
+				await LoadAsync( addon.Id, "addon", token, preparation );
+			}
+			finally
+			{
+				preparationCancellation.Cancel();
+			}
+		}
+	}
+
+	private static Task<ScriptSystem.PreparedScriptFiles> TryPrepareAddonScripts( Storage.QueryItem item, CancellationToken token )
+	{
+		try
+		{
+			var scripts = Engine.GlobalContext.Game.ExistingScripting;
+			if ( scripts is null || token.IsCancellationRequested ) return null;
+			var info = Storage.GetInstallInfo( item.Id );
+			if ( info is not { IsInstalled: true, IsDownloading: false } || info.NeedsDownload( item ) ) return null;
+			return scripts.PrepareInstalledAddonAsync( info.InstallFolder, token );
+		}
+		catch ( Exception e ) when ( e is not OutOfMemoryException )
+		{
+			return null;
+		}
+	}
+
 	/// <summary>
 	/// Loads an item on the host, publishing its scripts before marking its resources ready for clients.
 	/// </summary>
-	internal async Task<WorkshopFileSystem> LoadAsync( ulong id, string typeName, CancellationToken token = default )
+	internal Task<WorkshopFileSystem> LoadAsync( ulong id, string typeName, CancellationToken token = default )
+		=> LoadAsync( id, typeName, token, null );
+
+	private async Task<WorkshopFileSystem> LoadAsync( ulong id, string typeName, CancellationToken token, Task<ScriptSystem.PreparedScriptFiles> preparation )
 	{
 		var requirement = new ItemInfo { Id = id, TypeName = typeName };
-		return await InstallAsync( requirement, publish: Networking.IsHost, loadResources: !Networking.IsClient, token ) ? Get( id ) : null;
+		return await InstallAsync( requirement, publish: Networking.IsHost, loadResources: !Networking.IsClient, token, preparation ) ? Get( id ) : null;
 	}
 
 	/// <summary>
@@ -158,7 +207,7 @@ internal sealed class WorkshopItems
 		return InstallAsync( entry.Read<ItemInfo>(), publish: false, loadResources, default );
 	}
 
-	async Task<bool> InstallAsync( ItemInfo requirement, bool publish, bool loadResources, CancellationToken token )
+	async Task<bool> InstallAsync( ItemInfo requirement, bool publish, bool loadResources, CancellationToken token, Task<ScriptSystem.PreparedScriptFiles> preparation = null )
 	{
 		ThreadSafe.AssertIsMainThread();
 		var id = requirement.Id;
@@ -202,7 +251,7 @@ internal sealed class WorkshopItems
 			if ( loadResources && !item.ResourcesLoaded )
 			{
 				NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
-				await LoadResourcesAsync( item, token );
+				await LoadResourcesAsync( item, token, preparation );
 			}
 
 			token.ThrowIfCancellationRequested();
@@ -270,7 +319,7 @@ internal sealed class WorkshopItems
 		}
 	}
 
-	async Task LoadResourcesAsync( Item item, CancellationToken token )
+	async Task LoadResourcesAsync( Item item, CancellationToken token, Task<ScriptSystem.PreparedScriptFiles> preparation )
 	{
 		await resourceLoading.WaitAsync( token );
 		try
@@ -278,7 +327,7 @@ internal sealed class WorkshopItems
 			if ( item.ResourcesLoaded ) return;
 
 			LoadingScreen.Title = $"Loading {item.Mount.Title}";
-			await ResourceLoader.LoadAllGameResourceAsync( item.Mount, token );
+			await ResourceLoader.LoadAllGameResourceAsync( item.Mount, new() { Token = token, ScriptPreparation = preparation } );
 			FontManager.Instance.LoadAll( item.Mount );
 			item.ResourcesLoaded = true;
 			item.Failed = false;
@@ -323,7 +372,7 @@ internal sealed class WorkshopItems
 		{
 			var info = entry.Read<ItemInfo>();
 			if ( info.ResourcesReady && items.TryGetValue( info.Id, out var item ) && item.Mount is not null )
-				await LoadResourcesAsync( item, token );
+				await LoadResourcesAsync( item, token, preparation: null );
 		}
 	}
 
