@@ -512,7 +512,7 @@ public class ComponentList
 	}
 
 	// State-passing variant, to avoid closure/delegate allocations
-	internal void ExecuteEnabledInSelfAndDescendants<T, TState>( TState state, Action<T, TState> action )
+	internal void ExecuteEnabledInSelfAndDescendants<T, TState>( in TState state, Action<T, TState> action )
 	{
 		if ( !go.IsValid() || !go.Enabled ) return;
 		var profiling = Profiler.ScopesActive;
@@ -542,7 +542,7 @@ public class ComponentList
 			var child = go.Children[i];
 			if ( !child.IsValid() ) continue;
 
-			child.Components.ExecuteEnabledInSelfAndDescendants( state, action );
+			child.Components.ExecuteEnabledInSelfAndDescendants( in state, action );
 		}
 	}
 
