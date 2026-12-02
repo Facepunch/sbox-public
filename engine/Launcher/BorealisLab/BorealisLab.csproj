@@ -2,8 +2,8 @@
 
 	<!--
 		Borealis on its own: boots only the part of the engine Borealis's Source 2 device needs (render device, filesystem,
-		resource, material, mesh and scene systems) and renders a RenderWorld into a window or a texture. No game, UI,
-		physics, sound, Steam or editor. See docs/reference/borealis-host.md.
+		resource, material, mesh and scene systems) and renders a RenderWorld into a texture. No game, physics, sound, Steam
+		or editor. The window is a panel app on the engine's Borealis.Gpu device. See docs/reference/borealis-host.md.
 	-->
 
 	<PropertyGroup>
@@ -34,6 +34,9 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\..\Sandbox.Engine\Sandbox.Engine.csproj" Private="false" />
+		<!-- The window: a panel app (PanelAppSystem, PanelWindow) on the engine's Borealis.Gpu device -->
+		<ProjectReference Include="..\..\Sandbox.AppSystem\Sandbox.AppSystem.csproj" Private="false" />
+		<ProjectReference Include="..\..\Sandbox.Tools\Sandbox.Tools.csproj" Private="false" />
 		<ProjectReference Include="..\..\Borealis\Borealis.csproj" Private="false" />
 		<ProjectReference Include="..\..\Borealis.Gpu\Borealis.Gpu.csproj" Private="false" />
 		<ProjectReference Include="..\..\Borealis.Sdl\Borealis.Sdl.csproj" Private="false" />

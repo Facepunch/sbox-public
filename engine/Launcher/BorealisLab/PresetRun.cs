@@ -1,7 +1,6 @@
 using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
-using Borealis.Sdl;
 using GpuDevice = Borealis.Gpu.Device;
 
 namespace Sandbox.BorealisLab;
@@ -38,21 +37,28 @@ internal static class PresetRun
 	/// </summary>
 	public static bool Capturing => Args.Has( "-capture" ) || Args.Has( "-out" ) || GoldenTruthRun.Enabled;
 
+	/// <summary>
+	/// The first preset in a 1920x1080 window (<see cref="LabWindowApp"/>), with the others a click away. Its own boot: the
+	/// engine's panel app, drawing on its Borealis.Gpu device.
+	/// </summary>
+	public static int Window( (string Name, LabPreset Preset) first, bool scenes )
+	{
+		if ( first.Preset is not { } preset )
+		{
+			Console.WriteLine( $"Borealis Lab: no preset called {first.Name}" );
+			return 1;
+		}
+
+		return LabWindowApp.Run( preset, Args.Int( "-width", 1920 ), Args.Int( "-height", 1080 ), scenes );
+	}
+
+	/// <summary>
+	/// Capture the presets, at the render tests' size unless <c>-width</c> / <c>-height</c> say otherwise.
+	/// </summary>
 	public static int Run( Source2Backend backend, (string Name, LabPreset Preset)[] presets )
 	{
 		var width = Args.Int( "-width", 640 );
 		var height = Args.Int( "-height", 360 );
-
-		if ( !Capturing )
-		{
-			if ( presets[0].Preset is not { } preset )
-			{
-				Log.Warning( $"Borealis Lab: no preset called {presets[0].Name}" );
-				return 1;
-			}
-
-			return Window( backend, preset, width, height );
-		}
 
 		// -msaa N: the capture's samples, 1, 2, 4 or 8
 		var samples = Args.Int( "-msaa", 1 ) is var msaa && msaa is 2 or 4 or 8 ? msaa : 1;
@@ -193,112 +199,7 @@ internal static class PresetRun
 		}
 	}
 
-	/// <summary>
-	/// The preset in a resizable window, its lights circling, until it's closed or <c>-frames N</c> have been drawn.
-	/// </summary>
-	static int Window( Source2Backend backend, LabPreset preset, int width, int height )
-	{
-		using var window = new SdlWindow( new SdlWindowOptions { Title = $"Borealis Lab - {preset.Name}", Width = width, Height = height } );
-		using var gpu = GpuDevice.Create( new DeviceOptions { ApplicationName = "Borealis Lab", Validation = Args.Has( "-validation" ), InstanceExtensions = Sdl.VulkanInstanceExtensions, Message = Message } );
-		var (clientWidth, clientHeight) = window.PixelSize;
-		using var swapChain = gpu.CreateSwapChain( new SwapChainInfo
-		{
-			Surface = SurfaceSource.Custom( window.CreateVulkanSurface ),
-			Width = clientWidth,
-			Height = clientHeight,
-			PresentMode = Args.Has( "-novsync" ) ? PresentMode.Immediate : PresentMode.Fifo,
-		} );
-
-		using var device = new BackendDevice( gpu );
-		var previousHost = RenderHost.Current;
-		RenderHost.Current = new BackendRenderHost( device );
-		using var content = new BackendLabContent( device );
-		var lab = LabWorld.Build( preset, content );
-		var view = NewView( lab, width, height );
-		var renderer = new RenderSystem();
-		var target = ViewTarget.Create( new Vector2Int( clientWidth, clientHeight ), 1, TextureFormat.RGBA16161616F, renderer.DepthFormat, "Borealis Lab" );
-		backend.Phase( "Scene and window" );
-
-		var frames = Args.Int( "-frames", 0 );
-		var frameTimes = new List<double>();
-
-		// -cut-seconds S: a camera cut every S seconds, between the preset's view and one looking away from it, so shadows
-		// leave the view and come back new once they're evicted (2 s). -frame-log path: each frame's time and shadow work
-		var cutSeconds = Args.Float( "-cut-seconds", 0 );
-		var nextCut = cutSeconds > 0 ? RealTime.Now + cutSeconds : double.MaxValue;
-		var lookingAway = false;
-		var cuts = 0;
-		var frameLog = Args.String( "-frame-log" ) is { } logPath ? new System.IO.StreamWriter( logPath ) : null;
-		frameLog?.WriteLine( "frame,ms,cut,away,shadow_views,shadow_draws,shadow_texels,shadow_resident_mb" );
-		var title = new BorealisGpuTitle();
-		var titleName = $"Borealis Lab: {preset.Name}";
-		Action<string> setTitle = text => window.Title = text;
-
-		try
-		{
-			for ( var frame = 1; !window.CloseRequested; frame++ )
-			{
-				var start = System.Diagnostics.Stopwatch.GetTimestamp();
-				Maps.MapRun.Pump( window );
-				backend.BeginFrame();
-				device.BeginFrame();
-				if ( !swapChain.Acquire( out var image ) ) image = default;
-
-				if ( preset.Orbit ) lab.MoveLights( RealTime.Now );
-				var cut = RealTime.Now >= nextCut;
-				if ( cut )
-				{
-					lookingAway = !lookingAway;
-					cuts++;
-					nextCut = RealTime.Now + cutSeconds;
-					// -cut-mode orbit: to the far side of the scene and back, every light's size on screen changing; else away from
-					// it, its lights out of view long enough to be evicted, and back
-					var orbit = Args.String( "-cut-mode" ) == "orbit";
-					lab.Aim( view, LabWorld.DefaultPitch, LabWorld.DefaultYaw + (lookingAway && orbit ? 180 : 0), lab.DefaultDistance * Args.Float( "-zoom", 1 ) );
-					if ( lookingAway && !orbit ) view.Rotation = Rotation.From( -LabWorld.DefaultPitch, LabWorld.DefaultYaw + 180, 0 );
-				}
-
-				RenderHost.Current.NextFrame();
-				renderer.Render( lab.World, view, target );
-
-				var copy = gpu.BeginCommandList( QueueType.Graphics, "Borealis Lab to window" );
-				if ( image.IsValid ) CrowdRun.CopyTo( gpu, copy, target, image );
-				gpu.Submit( copy, swapChain: image.IsValid ? swapChain : null );
-				if ( image.IsValid ) swapChain.Present();
-				title.Frame( titleName, Sandbox.Rendering.ManagedFrameCounters.From( renderer.Stats ), null, device, view.Position, setTitle );
-				backend.EndFrame();
-
-				var ms = System.Diagnostics.Stopwatch.GetElapsedTime( start ).TotalMilliseconds;
-				if ( frame == 1 ) backend.Phase( "First frame" );
-				else frameTimes.Add( ms );
-
-				var stats = renderer.Stats;
-				frameLog?.WriteLine( $"{frame},{ms:F3},{(cut ? 1 : 0)},{(lookingAway ? 1 : 0)},{stats.ShadowViews},{stats.ShadowDraws},{stats.ShadowTexels},{stats.ShadowResidentBytes / (1024.0 * 1024.0):F1}" );
-
-				if ( frames > 0 && frame >= frames ) break;
-			}
-
-			frameLog?.Dispose();
-			frameLog = null;
-			var summary = $"Borealis Lab: {string.Join( ", ", backend.Phases.Select( x => $"{x.Name} {x.Ms}ms" ) )}";
-			if ( frameTimes.Count > 0 ) summary += $"; {frameTimes.Count} more frames, median {frameTimes.Order().ElementAt( frameTimes.Count / 2 ):F2}ms";
-			if ( cuts > 0 ) summary += $"; {cuts} camera cuts";
-			Log.Info( summary );
-			Console.WriteLine( summary );
-			Log.Info( $"Borealis Lab: {renderer.Stats}" );
-			return gpu.ValidationErrors > 0 ? 1 : 0;
-		}
-		finally
-		{
-			frameLog?.Dispose();
-			gpu.WaitIdle();
-			target.Dispose();
-			renderer.Dispose();
-			RenderHost.Current = previousHost;
-		}
-	}
-
-	static RenderView NewView( LabWorld lab, int width, int height )
+	internal static RenderView NewView( LabWorld lab, int width, int height )
 	{
 		var view = new RenderView { Name = "Borealis Lab", ClearColor = new Color( 0.08f, 0.09f, 0.11f ), Viewport = new Rect( 0, 0, width, height ) };
 		lab.Aim( view, LabWorld.DefaultPitch, LabWorld.DefaultYaw, lab.DefaultDistance * Args.Float( "-zoom", 1 ) );

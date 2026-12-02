@@ -3,8 +3,9 @@ using Borealis;
 namespace Sandbox.BorealisLab;
 
 /// <summary>
-/// Borealis Lab: Borealis rendering a lab preset's <see cref="RenderWorld"/> on a Borealis.Gpu device of its own, with the
-/// engine up beside it only for posing and models made in code. Shows it in a window, or renders presets into a texture, reads
+/// Borealis Lab: Borealis rendering a lab preset's <see cref="RenderWorld"/>. Shows it in a window, a panel app on the
+/// engine's Borealis.Gpu device with every preset listed beside it (<see cref="LabWindowApp"/>), or renders presets into a
+/// texture on a Borealis.Gpu device of its own, with the engine up beside it only for posing and models made in code, reads
 /// them back, saves them and exits (<see cref="PresetRun"/>).
 ///
 /// Arguments:
@@ -15,13 +16,13 @@ namespace Sandbox.BorealisLab;
 /// <item><c>-out folder</c> - capture each preset to <c>folder/PresetName.png</c> (default <c>screenshots/borealislab</c>).</item>
 /// <item><c>-golden-truth folder</c> - check each capture against Borealis's approved images (<see cref="GoldenTruthRun"/>);
 /// exit code 1 when any fails. <c>-golden-truth-update</c> writes them.</item>
-/// <item><c>-width</c> / <c>-height</c> - the window or texture size (default 640x360, the render tests' size).</item>
+/// <item><c>-width</c> / <c>-height</c> - the window size (default 1920x1080) or texture size (default 640x360, the render tests' size).</item>
 /// <item><c>-zoom f</c> - the camera at f times its usual distance.</item>
 /// <item><c>-msaa N</c> - capture into a target with N samples (default 1).</item>
 /// <item><c>-frames N</c> - close the window after N frames.</item>
 /// <item><c>-novsync</c> - don't wait for the display.</item>
 /// <item><c>-scene-modules</c> - also start the native modules SceneLab starts (world renderer, animation, physics, sound).
-/// Presets with posed skinned models start them anyway.</item>
+/// Presets with posed skinned models start them anyway; the window lists those as unavailable without them.</item>
 /// <item><c>-model-parity folder</c> - check s&amp;box models read by Borealis.Source2 against the engine's loading, render each on a Borealis.Gpu device and exit (<see cref="ModelParity"/>).</item>
 /// <item><c>-surface-parity folder</c> - draw one material as a .shader, a Slang surface and a raw Slang module on a Borealis.Gpu device, compare and exit (<see cref="SurfaceParity"/>).</item>
 /// <item><c>-shadergraph-parity cases</c> - draw ShaderGraph's VFX output and its surface for each case and compare (<see cref="ShaderGraphParity"/>).</item>
@@ -77,6 +78,10 @@ internal static class BorealisLabApp
 		// Posing skinned presets and models takes the animation system, which only the longer list of native modules starts
 		var presets = PresetRun.Selected();
 		var posing = presets.Any( x => x.Preset is { Sequences.Length: > 0 } );
+
+		// A window: the engine's panel app, on its own Borealis.Gpu device, with the presets beside the view
+		if ( !PresetRun.Capturing && !CrowdRun.Requested && !Args.Has( "-model-parity" ) )
+			return PresetRun.Window( presets[0], Args.Has( "-scene-modules" ) || posing );
 
 		var backend = new Source2Backend();
 		backend.Start( sceneModules: Args.Has( "-scene-modules" ) || posing || Args.Has( "-model-parity" ) || CrowdRun.Requested, windows: !PresetRun.Capturing );

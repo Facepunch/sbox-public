@@ -694,7 +694,18 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	/// Does this window's present wait for the display? Changing it takes effect at the start of the
 	/// window's next frame, when the swap chain is matched to the window.
 	/// </summary>
-	public bool VSync { get; set; }
+	public bool VSync
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+
+			// The swap chain's present mode follows, deferred while it holds an acquired image
+			_borealis?.SetVSync( value );
+		}
+	}
 
 	/// <summary>
 	/// Is the window maximized?
