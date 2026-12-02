@@ -167,6 +167,9 @@ public partial class Texture : Resource, IDisposable
 	/// </summary>
 	public bool UAVAccess => Desc.m_nFlags.HasFlag( RuntimeTextureSpecificationFlags.TSPEC_UAV );
 
+	/// <summary>The number of hardware samples in the allocated texture.</summary>
+	public int SampleCount => Graphics.RenderMultiSampleToNum( MultisampleType );
+
 	internal RenderMultisampleType MultisampleType
 	{
 		get

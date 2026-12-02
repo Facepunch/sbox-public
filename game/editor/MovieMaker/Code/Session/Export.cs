@@ -246,8 +246,6 @@ public sealed class SessionRenderer
 
 		using var captureCamera = new SceneCamera( "Video Export Camera" );
 
-		var multisampleCount = config.MultisampleAmount.SampleCount;
-
 		using var subFrameTex = Texture.CreateRenderTarget()
 			.WithFormat( ImageFormat.RGBA16161616 )
 			.WithSize( config.Resolution.x, config.Resolution.y )
@@ -274,6 +272,7 @@ public sealed class SessionRenderer
 
 		if ( subFrameCount > 1 )
 		{
+			var multisampleCount = subFrameTex.SampleCount;
 			accumulate.Attributes.Set( "Subframe", subFrameTex );
 			accumulate.Attributes.Set( "Accumulated", accumulatedTex );
 			accumulate.Attributes.Set( "SampleCount", multisampleCount );
@@ -417,21 +416,4 @@ public sealed class SessionRenderer
 partial class Session
 {
 	public SessionRenderer Renderer { get; }
-}
-
-file static class Extensions
-{
-	extension( MultisampleAmount ms )
-	{
-		public int SampleCount => ms switch
-		{
-			MultisampleAmount.MultisampleNone => 1,
-			MultisampleAmount.Multisample2x => 2,
-			MultisampleAmount.Multisample4x => 4,
-			MultisampleAmount.Multisample6x => 6,
-			MultisampleAmount.Multisample8x => 8,
-			MultisampleAmount.Multisample16x => 16,
-			_ => throw new NotImplementedException()
-		};
-	}
 }
