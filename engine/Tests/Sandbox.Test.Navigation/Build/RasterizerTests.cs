@@ -8,22 +8,26 @@ namespace Nav.Lib.Tests.Build;
 public class RasterizerTests
 {
 	const int Size = 48;
-	const float Cell = 4, CellHeight = 4;
+	const float CellHeight = 4;
 
-	static FieldFrame Frame( float minX = -32, float minY = 16, float minZ = -40 ) => new()
+	static FieldFrame Frame( float minX = -32, float minY = 16, float minZ = -40, float cell = 4, float cellHeight = CellHeight ) => new()
 	{
 		MinX = minX,
 		MinY = minY,
 		MinZ = minZ,
-		MaxX = minX + Size * Cell,
-		MaxY = minY + Size * Cell,
-		CellSize = Cell,
-		InverseCellSize = 1 / Cell,
-		InverseCellHeight = 1 / CellHeight
+		MaxX = minX + Size * cell,
+		MaxY = minY + Size * cell,
+		CellSize = cell,
+		InverseCellSize = 1 / cell,
+		InverseCellHeight = 1 / cellHeight
 	};
 
+	// Frames off the grid of whole numbers with cells of no power of two, and at the edge of BuildConfig.InReach, where a
+	// float step is a cell.
+	static readonly FieldFrame[] Fine = [Frame( 0.1f, 0.2f, -1, 0.3f, 0.01f ), Frame( -1234.567f, 89.01f, 5.5f, 0.37f, 0.13f ), Frame( 8388608, -8388608, 0, 1, 1 ), Frame( -2516400, 2516400, 0, 0.3f, 0.3f )];
+
 	// The row loop of Rasterizer.Triangle with every row cut by the plain clipper, which is what the
-	// shortcut for flat triangles has to equal.
+	// shortcuts for flat triangles and for wide rows have to equal.
 	static void PlainTriangle( SolidField field, in FieldFrame frame, Vector3 v0, Vector3 v1, Vector3 v2, int area, int mergeThreshold )
 	{
 		var triangleMin = Vector3.Min( Vector3.Min( v0, v1 ), v2 );
@@ -32,7 +36,7 @@ public class RasterizerTests
 		int y0 = Math.Clamp( (int)MathF.Floor( (triangleMin.Y - frame.MinY) * frame.InverseCellSize ), -1, h - 1 );
 		int y1 = Math.Clamp( (int)MathF.Floor( (triangleMax.Y - frame.MinY) * frame.InverseCellSize ), 0, h - 1 );
 
-		const int max = Rasterizer.MaxClipVerts;
+		const int max = Rasterizer.ClipBuffer;
 		Span<Vector3> buffer = stackalloc Vector3[max * 3];
 		var rest = buffer.Slice( 0, max );
 		var row = buffer.Slice( max, max );
@@ -49,6 +53,11 @@ public class RasterizerTests
 			var swap = rest;
 			rest = other;
 			other = swap;
+			if ( rowCount > Rasterizer.MaxClipVerts || restCount > Rasterizer.MaxClipVerts )
+			{
+				field.Bent = true;
+				return;
+			}
 			if ( rowCount < 3 || y < 0 ) continue;
 
 			float minX = row[0].X, maxX = row[0].X;
@@ -61,30 +70,97 @@ public class RasterizerTests
 			int x0 = (int)MathF.Floor( (minX - frame.MinX) * frame.InverseCellSize );
 			int x1 = (int)MathF.Floor( (maxX - frame.MinX) * frame.InverseCellSize );
 			if ( x1 < 0 || x0 >= w ) continue;
-			Rasterizer.SlopedRow( field, frame, row, rowCount, y * w, Math.Clamp( x0, -1, w - 1 ), Math.Clamp( x1, 0, w - 1 ), area, mergeThreshold );
+			PlainRow( field, frame, row, rowCount, y * w, Math.Clamp( x0, -1, w - 1 ), Math.Clamp( x1, 0, w - 1 ), area, mergeThreshold );
 		}
 	}
 
-	// The spans the triangles leave with the flat path against the spans of the plain clipper.
+	// Rasterizer.SlopedRow without its shortcut: every column cut off the rest of the row.
+	static void PlainRow( SolidField field, in FieldFrame frame, Span<Vector3> row, int rowCount, int rowStart, int x0, int x1, int area, int mergeThreshold )
+	{
+		Span<Vector2> buffer = stackalloc Vector2[Rasterizer.ClipBuffer * 2];
+		var rest = buffer.Slice( 0, Rasterizer.ClipBuffer );
+		var next = buffer.Slice( Rasterizer.ClipBuffer, Rasterizer.ClipBuffer );
+		for ( int i = 0; i < rowCount; i++ ) rest[i] = new Vector2( row[i].X, row[i].Z );
+		int restCount = rowCount;
+		for ( int x = x0; x <= x1; x++ )
+		{
+			float columnEnd = frame.MinX + x * frame.CellSize + frame.CellSize;
+			int count = 0, nextCount = 0;
+			float min = float.PositiveInfinity, max = float.NegativeInfinity;
+			var previous = restCount > 0 ? rest[restCount - 1] : default;
+			float previousDelta = columnEnd - previous.X;
+			for ( int i = 0; i < restCount; i++ )
+			{
+				var current = rest[i];
+				float delta = columnEnd - current.X;
+				if ( (delta >= 0) != (previousDelta >= 0) )
+				{
+					float s = previousDelta / (previousDelta - delta);
+					var cut = previous + (current - previous) * s;
+					next[nextCount++] = cut;
+					count++;
+					min = MathF.Min( min, cut.Y );
+					max = MathF.Max( max, cut.Y );
+					if ( delta > 0 )
+					{
+						count++;
+						min = MathF.Min( min, current.Y );
+						max = MathF.Max( max, current.Y );
+					}
+					else if ( delta < 0 ) next[nextCount++] = current;
+				}
+				else if ( delta >= 0 )
+				{
+					count++;
+					min = MathF.Min( min, current.Y );
+					max = MathF.Max( max, current.Y );
+					if ( delta == 0 ) next[nextCount++] = current;
+				}
+				else next[nextCount++] = current;
+				previous = current;
+				previousDelta = delta;
+			}
+
+			var swap = rest;
+			rest = next;
+			next = swap;
+			restCount = nextCount;
+			if ( count >= 3 && x >= 0 )
+			{
+				int spanMin = Math.Clamp( (int)MathF.Floor( (min - frame.MinZ) * frame.InverseCellHeight ), 0, BuildConfig.MaxSpanHeight - 1 );
+				int spanMax = Math.Clamp( (int)MathF.Ceiling( (max - frame.MinZ) * frame.InverseCellHeight ), spanMin + 1, BuildConfig.MaxSpanHeight );
+				field.Add( rowStart + x, spanMin, spanMax, area, mergeThreshold );
+			}
+			if ( restCount > Rasterizer.MaxClipVerts )
+			{
+				field.Bent = true;
+				return;
+			}
+		}
+	}
+
+	// The spans of each triangle, on a field of its own, with the shortcuts against the plain clipper.
 	static void AssertSameSpans( in FieldFrame frame, Vector3[] triangles, string what )
 	{
 		var fast = new SolidField();
 		var plain = new SolidField();
-		fast.Reset( Size, Size );
-		plain.Reset( Size, Size );
 		for ( int t = 0; t < triangles.Length; t += 3 )
 		{
+			fast.Reset( Size, Size );
+			plain.Reset( Size, Size );
 			int area = t / 3 % 3 == 0 ? 0 : 1;
 			Rasterizer.Triangle( fast, frame, triangles[t], triangles[t + 1], triangles[t + 2], area, 4 );
 			PlainTriangle( plain, frame, triangles[t], triangles[t + 1], triangles[t + 2], area, 4 );
-		}
 
-		Assert.AreEqual( plain.SpanCount, fast.SpanCount, $"{what}: span count" );
-		for ( int column = 0; column < Size * Size; column++ )
-		{
-			Assert.AreEqual( plain.Counts[column], fast.Counts[column], $"{what}: spans in column {column % Size}, {column / Size}" );
-			for ( int i = 0; i < plain.Counts[column]; i++ )
-				Assert.AreEqual( plain.Spans[column * plain.Capacity + i], fast.Spans[column * fast.Capacity + i], $"{what}: span {i} of column {column % Size}, {column / Size}" );
+			string which = $"{what}, triangle {t / 3}";
+			Assert.AreEqual( plain.Bent, fast.Bent, $"{which}: bent" );
+			Assert.AreEqual( plain.SpanCount, fast.SpanCount, $"{which}: span count" );
+			for ( int column = 0; column < Size * Size; column++ )
+			{
+				Assert.AreEqual( plain.Counts[column], fast.Counts[column], $"{which}: spans in column {column % Size}, {column / Size}" );
+				for ( int i = 0; i < plain.Counts[column]; i++ )
+					Assert.AreEqual( plain.Spans[column * plain.Capacity + i], fast.Spans[column * fast.Capacity + i], $"{which}: span {i} of column {column % Size}, {column / Size}" );
+			}
 		}
 	}
 
@@ -92,21 +168,24 @@ public class RasterizerTests
 	public void FlatPathMatchesClipperOnRandomTriangles()
 	{
 		var random = new Random( 7 );
-		var frame = Frame();
-		for ( int round = 0; round < 400; round++ )
+		foreach ( var frame in (FieldFrame[])[Frame(), .. Fine] )
 		{
-			var triangles = new Vector3[3 * 6];
-			for ( int t = 0; t < triangles.Length; t += 3 )
+			float cell = frame.CellSize, height = 1 / frame.InverseCellHeight;
+			for ( int round = 0; round < 400; round++ )
 			{
-				// Exactly flat, nearly flat inside one cell, nearly flat across a cell face, or sloped
-				int kind = random.Next( 4 );
-				float z = kind == 2 ? random.Next( -8, 8 ) * CellHeight : random.NextSingle() * 60 - 30;
-				float spread = kind switch { 0 => 0, 1 => 0.5f, 2 => 0.01f, _ => 20 };
-				float reach = random.Next( 3 ) == 0 ? 400 : 60;
-				for ( int v = 0; v < 3; v++ )
-					triangles[t + v] = new Vector3( frame.MinX + random.NextSingle() * reach - 30, frame.MinY + random.NextSingle() * reach - 30, z + (random.NextSingle() - 0.5f) * spread );
+				var triangles = new Vector3[3 * 6];
+				for ( int t = 0; t < triangles.Length; t += 3 )
+				{
+					// Exactly flat, nearly flat inside one cell, nearly flat across a cell face, or sloped
+					int kind = random.Next( 4 );
+					float z = frame.MinZ + (kind == 2 ? random.Next( 2, 18 ) * height : random.NextSingle() * 15 * height);
+					float spread = kind switch { 0 => 0, 1 => 0.125f, 2 => 0.0025f, _ => 5 } * height;
+					float reach = (random.Next( 3 ) == 0 ? 100 : 15) * cell;
+					for ( int v = 0; v < 3; v++ )
+						triangles[t + v] = new Vector3( frame.MinX + random.NextSingle() * reach - 7.5f * cell, frame.MinY + random.NextSingle() * reach - 7.5f * cell, z + (random.NextSingle() - 0.5f) * spread );
+				}
+				AssertSameSpans( frame, triangles, $"frame {frame.MinX}, round {round}" );
 			}
-			AssertSameSpans( frame, triangles, $"round {round}" );
 		}
 	}
 
@@ -116,8 +195,9 @@ public class RasterizerTests
 	public void FlatPathMatchesClipperOnGridAlignedShapes()
 	{
 		var random = new Random( 11 );
-		foreach ( var frame in new[] { Frame(), Frame( 0, 0, 0 ), Frame( -1024, 2048, -8 ), Frame( 3.5f, -7.25f, -3 ) } )
+		foreach ( var frame in (FieldFrame[])[Frame(), Frame( 0, 0, 0 ), Frame( -1024, 2048, -8 ), Frame( 3.5f, -7.25f, -3 ), .. Fine] )
 		{
+			float height = 1 / frame.InverseCellHeight;
 			for ( int round = 0; round < 300; round++ )
 			{
 				var triangles = new List<Vector3>();
@@ -126,7 +206,7 @@ public class RasterizerTests
 					// Corners on cell corners, sometimes outside the field, at heights on and off the height grid
 					int x0 = random.Next( -4, Size + 2 ), y0 = random.Next( -4, Size + 2 );
 					int x1 = x0 + random.Next( 0, 30 ), y1 = y0 + random.Next( 0, 30 );
-					float z = random.Next( 3 ) == 0 ? frame.MinZ + random.Next( 0, 20 ) * CellHeight : frame.MinZ + random.NextSingle() * 60;
+					float z = frame.MinZ + (random.Next( 3 ) == 0 ? random.Next( 0, 20 ) : random.NextSingle() * 15) * height;
 					Vector3 a = Corner( frame, x0, y0, z ), b = Corner( frame, x1, y0, z ), c = Corner( frame, x1, y1, z ), d = Corner( frame, x0, y1, z );
 					switch ( random.Next( 4 ) )
 					{
@@ -150,7 +230,89 @@ public class RasterizerTests
 		}
 	}
 
-	static Vector3 Corner( in FieldFrame frame, int x, int y, float z ) => new( frame.MinX + x * Cell, frame.MinY + y * Cell, z );
+	// Sloped triangles over many columns, some with corners on cell corners or edges along cell lines, far from
+	// the origin and near it: the wide-row path against the plain clipper.
+	[TestMethod]
+	public void WideRowPathMatchesClipper()
+	{
+		var random = new Random( 13 );
+		foreach ( var frame in (FieldFrame[])[Frame(), Frame( 0, 0, 0 ), Frame( -15360, 12288, 10000 ), Frame( 3.5f, -7.25f, -3 ), .. Fine] )
+		{
+			float cell = frame.CellSize, height = 1 / frame.InverseCellHeight;
+			for ( int round = 0; round < 300; round++ )
+			{
+				var triangles = new List<Vector3>();
+				for ( int shape = 0; shape < 4; shape++ )
+				{
+					var points = new Vector3[3];
+					for ( int v = 0; v < 3; v++ )
+					{
+						float z = frame.MinZ + random.NextSingle() * 50 * height;
+						points[v] = random.Next( 2 ) == 0
+							? Corner( frame, random.Next( -20, Size + 20 ), random.Next( -20, Size + 20 ), z )
+							: new Vector3( frame.MinX + random.NextSingle() * (Size + 40) * cell - 20 * cell, frame.MinY + random.NextSingle() * (Size + 40) * cell - 20 * cell, z );
+					}
+					// Now and then an edge along a column line
+					if ( random.Next( 4 ) == 0 ) points[1].X = points[0].X;
+					triangles.AddRange( points );
+				}
+				AssertSameSpans( frame, triangles.ToArray(), $"frame {frame.MinX}, round {round}" );
+			}
+		}
+	}
+
+	// Frames at the far side of BuildConfig.InReach and triangles with a vertex out on the other side: the long edges
+	// round their cut points by up to a cell, so a cut can land on the next column line and the wide-row path stops
+	// on its own check of the two points it carries.
+	[TestMethod]
+	public void WideRowPathMatchesClipperWithLongEdges()
+	{
+		var random = new Random( 19 );
+		foreach ( var frame in (FieldFrame[])[Frame( -2516400, -2516400, 0, 0.3f, 0.3f ), Frame( -3103560, 100, 0, 0.37f, 0.37f )] )
+		{
+			float cell = frame.CellSize, reach = cell * BuildConfig.MaxCells;
+			for ( int round = 0; round < 300; round++ )
+			{
+				var triangles = new List<Vector3>();
+				for ( int shape = 0; shape < 4; shape++ )
+				{
+					for ( int v = 0; v < 2; v++ )
+						triangles.Add( new Vector3( frame.MinX + (random.NextSingle() * (Size + 40) - 20) * cell, frame.MinY + (random.NextSingle() * (Size + 40) - 20) * cell, random.NextSingle() * 15 ) );
+					triangles.Add( new Vector3( reach * random.NextSingle(), frame.MinY + (random.NextSingle() * 2 - 1) * Size * cell, random.NextSingle() * 15 ) );
+				}
+				AssertSameSpans( frame, triangles.ToArray(), $"frame {frame.MinX}, round {round}" );
+			}
+		}
+	}
+
+	// Past the reach the builder allows, rounding bends a polygon into more points than a convex one has. The
+	// rasterizer stops a sloped triangle there and says so, and the plain clipper agrees on where. Flat rows differ
+	// from plain clipping out there.
+	[TestMethod]
+	public void PolygonBentByRoundingStopsTheTriangle()
+	{
+		var random = new Random( 23 );
+		var frame = Frame( 16777216, -16777216, 0, 1, 0.3f );
+		var field = new SolidField();
+		int bent = 0;
+		for ( int round = 0; round < 100 && bent < 10; round++ )
+		{
+			var triangles = new Vector3[3 * 30];
+			for ( int t = 0; t < triangles.Length; t++ )
+				triangles[t] = new Vector3( frame.MinX + random.NextSingle() * (Size + 40) - 20, frame.MinY + random.NextSingle() * (Size + 40) - 20, t % 3 * 5 + random.NextSingle() );
+			AssertSameSpans( frame, triangles, $"round {round}" );
+
+			for ( int t = 0; t < triangles.Length; t += 3 )
+			{
+				field.Reset( Size, Size );
+				Rasterizer.Triangle( field, frame, triangles[t], triangles[t + 1], triangles[t + 2], 1, 4 );
+				if ( field.Bent ) bent++;
+			}
+		}
+		Assert.IsTrue( bent >= 10, $"{bent} bent" );
+	}
+
+	static Vector3 Corner( in FieldFrame frame, int x, int y, float z ) => new( frame.MinX + x * frame.CellSize, frame.MinY + y * frame.CellSize, z );
 
 	[TestMethod]
 	public void GridAlignedQuadLeavesTheCellsBeyondItsEdgesEmpty()
@@ -259,5 +421,61 @@ public class RasterizerTests
 		// The last span it swallows has the same top, so the higher area of the two wins
 		Assert.AreEqual( SolidField.Pack( 10, 22, 1 ), field.Spans[1] );
 		Assert.AreEqual( SolidField.Pack( 30, 32, 1 ), field.Spans[2] );
+	}
+
+	// The rule of SolidField.Add the plain way: walk the column from the bottom, keep what lies below and does not
+	// touch, swallow in order what overlaps or touches, keep the rest.
+	static void LinearAdd( List<(int Min, int Max, int Area)> column, int min, int max, int area, int mergeThreshold )
+	{
+		int i = 0;
+		while ( i < column.Count && column[i].Max < min ) i++;
+		int first = i;
+		while ( i < column.Count && column[i].Min <= max )
+		{
+			var span = column[i++];
+			min = Math.Min( min, span.Min );
+			max = Math.Max( max, span.Max );
+			if ( Math.Abs( max - span.Max ) <= mergeThreshold ) area = Math.Max( area, span.Area );
+		}
+		column.RemoveRange( first, i - first );
+		column.Insert( first, (min, max, area) );
+	}
+
+	[TestMethod]
+	public void SpansMatchALinearMerge()
+	{
+		var random = new Random( 17 );
+		var field = new SolidField();
+		for ( int round = 0; round < 300; round++ )
+		{
+			int columns = random.Next( 1, 5 );
+			field.Reset( columns, 1 );
+			var expected = new List<(int Min, int Max, int Area)>[columns];
+			for ( int c = 0; c < columns; c++ ) expected[c] = new();
+
+			// Low heights so that spans meet; now and then one above the column's top, or many at once to grow the field
+			int adds = random.Next( 3 ) == 0 ? 200 : 30;
+			for ( int n = 0; n < adds; n++ )
+			{
+				int column = random.Next( columns );
+				var spans = expected[column];
+				int top = spans.Count > 0 ? spans[^1].Max : 0;
+				int min = random.Next( 4 ) switch { 0 => top + random.Next( 0, 3 ), 1 => random.Next( 0, 65000 ), _ => random.Next( 0, top + 10 ) };
+				int max = Math.Min( min + random.Next( 1, 12 ), BuildConfig.MaxSpanHeight );
+				int area = random.Next( 4 ), threshold = random.Next( 3 );
+				field.Add( column, min, max, area, threshold );
+				LinearAdd( spans, min, max, area, threshold );
+
+				int total = 0;
+				for ( int c = 0; c < columns; c++ )
+				{
+					total += expected[c].Count;
+					Assert.AreEqual( expected[c].Count, field.Counts[c], $"round {round}, add {n}: spans in column {c}" );
+					for ( int i = 0; i < expected[c].Count; i++ )
+						Assert.AreEqual( SolidField.Pack( expected[c][i].Min, expected[c][i].Max, expected[c][i].Area ), field.Spans[c * field.Capacity + i], $"round {round}, add {n}: span {i} of column {c}" );
+				}
+				Assert.AreEqual( total, field.SpanCount, $"round {round}, add {n}: span count" );
+			}
+		}
 	}
 }

@@ -9,7 +9,8 @@ namespace Nav;
 public struct NavSettings
 {
 	/// <summary>
-	/// Horizontal and vertical edge of one cell.
+	/// Horizontal and vertical edge of one cell, at most 1e15 each, with a finite inverse. A build leaves out a
+	/// triangle with a vertex more than 2^23 cells (CellSize across, CellHeight up) or 2^30 units from the origin.
 	/// </summary>
 	public float CellSize, CellHeight;
 
@@ -81,9 +82,9 @@ public struct NavSettings
 		reason = null;
 		if ( !(CellSize > 0) || !float.IsFinite( CellSize ) ) reason = "CellSize must be positive";
 		else if ( !(CellHeight > 0) || !float.IsFinite( CellHeight ) ) reason = "CellHeight must be positive";
-		// A tile is up to 1024 cells wide and 65,535 tall, and the build multiplies by the inverses
-		else if ( !float.IsFinite( CellSize * 1024 ) || !float.IsFinite( 1 / CellSize ) ) reason = "CellSize is too small or too large for a tile";
-		else if ( !float.IsFinite( CellHeight * 65535 ) || !float.IsFinite( 1 / CellHeight ) ) reason = "CellHeight is too small or too large for a tile";
+		// The build multiplies by the inverses, and BuildConfig.InReach keeps the world within 2^23 cells and 2^30 units
+		else if ( !(CellSize <= BuildConfig.MaxCellSize) || !float.IsFinite( 1 / CellSize ) ) reason = "CellSize must be at most 1e15, its inverse finite";
+		else if ( !(CellHeight <= BuildConfig.MaxCellSize) || !float.IsFinite( 1 / CellHeight ) ) reason = "CellHeight must be at most 1e15, its inverse finite";
 		else if ( TileSize < 32 || TileSize > 1024 || TileSize % 16 != 0 ) reason = "TileSize must be a multiple of 16 from 32 to 1024";
 		else if ( !(AgentHeight > 0) || !float.IsFinite( AgentHeight ) ) reason = "AgentHeight must be positive";
 		else if ( !(AgentRadius >= 0) || !float.IsFinite( AgentRadius ) ) reason = "AgentRadius must not be negative";

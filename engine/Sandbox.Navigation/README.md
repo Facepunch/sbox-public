@@ -60,9 +60,11 @@ foreach ( var corner in path.Corners ) Console.WriteLine( corner );
 ```
 
 `NavMesh.Build` sorts the soup into tiles, builds every tile on the calling thread, commits, and returns the number
-of tiles that failed. Triangles with an index out of range or a non-finite coordinate are left out and counted in
-`GetStats().TrianglesRejected`, as are triangles that are not ground, such as the wall here. The path goes round
-the end of the wall; its corners are on the polygon plane, here a cell height above the floor.
+of tiles that failed. Triangles with an index out of range, or a vertex that is not finite or lies more than 2^23
+cells or 2^30 units from the origin, are left out and counted in `GetStats().TrianglesRejected`, as are triangles that
+are not ground, such as the wall here; and so is a triangle so large that with the tile border it spans more than 2^22
+tiles, which `NavMesh.Build` does not sort. An index count that is not a multiple of three throws. The path goes
+round the end of the wall; its corners are on the polygon plane, here a cell height above the floor.
 
 ## Example: the engine drives the tiles, with a blocker at runtime
 
@@ -358,8 +360,9 @@ reads; a mesh of one type writes version 3, as before.
   polygons in the same sense, so for consecutive vertices a, b, c the cross product of b - a and c - b points up.
 - In the job flow, a job that `NeedsGeometry` must get `SetGeometry`. An empty set means "nothing here" and the
   commit removes the tile. Building without `SetGeometry` ends `Failed` and keeps the old tile, which is the right
-  answer for a game shipped without its source geometry. A non-finite vertex or an index out of range fails the
-  whole tile; only `NavMesh.Build` filters such triangles out.
+  answer for a game shipped without its source geometry. A triangle with a non-finite or out-of-reach vertex or an
+  index out of range is left out and counted as rejected, as `NavMesh.Build` does; an index count that is not a
+  multiple of three fails the job.
 - `BoundsMin` and `BoundsMax` include a border of the agent radius plus three cells around the tile (more for
   some jobs when links are generated, see below), and are unbounded in Z unless the job's `MinZ` and `MaxZ` are set. Triangle binning is the engine's; the library's own is
   internal to `NavMesh.Build`.

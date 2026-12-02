@@ -20,11 +20,16 @@ internal sealed class SolidField
 
 	public ushort[] Counts = [];
 
+	// Set when rounding, far from the origin, bent a polygon into more points than a convex one has, and the
+	// rasterizer left the rest of its triangle out.
+	public bool Bent;
+
 	public void Reset( int width, int height )
 	{
 		Width = width;
 		Height = height;
 		SpanCount = 0;
+		Bent = false;
 		Capacity = FirstCapacity;
 		int columns = width * height;
 		if ( Counts.Length < columns ) Counts = new ushort[columns];
@@ -42,14 +47,17 @@ internal sealed class SolidField
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]
 	public void Add( int column, int min, int max, int area, int mergeThreshold )
 	{
-		// The first span of an empty column needs none of the merging
-		if ( Counts[column] != 0 )
+		// The first span of a column, and one above all the others that does not touch them, needs none of the
+		// merging. Columns mostly fill bottom up.
+		int count = Counts[column];
+		int at = column * Capacity + count;
+		if ( count != 0 && (count == Capacity || Max( Spans[at - 1] ) >= min) )
 		{
 			Merge( column, min, max, area, mergeThreshold );
 			return;
 		}
-		Spans[column * Capacity] = Pack( min, max, area );
-		Counts[column] = 1;
+		Spans[at] = Pack( min, max, area );
+		Counts[column] = (ushort)(count + 1);
 		SpanCount++;
 	}
 
@@ -59,9 +67,18 @@ internal sealed class SolidField
 		int count = Counts[column];
 		int start = column * Capacity;
 
-		// first..end are the existing spans the new one swallows
-		int first = 0, end = 0;
-		for ( int i = 0; i < count; i++ )
+		// first..end are the existing spans the new one swallows. Those below it that it does not touch come
+		// first and their tops rise, so they are skipped by bisection.
+		int first = 0, high = count;
+		while ( first < high )
+		{
+			int middle = (first + high) >> 1;
+			if ( Max( spans[start + middle] ) < min ) first = middle + 1;
+			else high = middle;
+		}
+
+		int end = first;
+		for ( int i = first; i < count; i++ )
 		{
 			ulong current = spans[start + i];
 			int currentMin = Min( current ), currentMax = Max( current );
@@ -69,12 +86,6 @@ internal sealed class SolidField
 			{
 				end = i;
 				break;
-			}
-
-			if ( currentMax < min )
-			{
-				first = i + 1;
-				continue;
 			}
 
 			if ( currentMin < min ) min = currentMin;

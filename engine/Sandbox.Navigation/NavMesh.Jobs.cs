@@ -37,10 +37,12 @@ public sealed partial class NavMesh
 	/// <summary>
 	/// The whole level in one call: sorts the triangles into tiles, builds every tile they reach for every
 	/// agent type on this thread and commits in batches. Nothing of the input is kept. A triangle is ground
-	/// when the cross product of v1 - v0 and v2 - v0 points up, within the slope limit; one with an index out
-	/// of range or a coordinate that is not finite is rejected. Already dirty tiles are built too, and those
-	/// no triangle reaches are removed. Returns the number of failed tiles, listed with their reasons in
-	/// failures when given. On a mesh of several types use the overload whose failures name the type.
+	/// when the cross product of v1 - v0 and v2 - v0 points up, within the slope limit. A triangle is left out
+	/// and counted as rejected for an index out of range, a vertex that is not finite or more than 2^23 cells or
+	/// 2^30 units from the origin, or a box that with the tile border spans more than 2^22 tiles. Throws for an
+	/// index count that is not a multiple of three. Already dirty tiles are built too, and those no triangle
+	/// reaches are removed. Returns the number of failed tiles, listed with their reasons in failures when
+	/// given. On a mesh of several types use the overload whose failures name the type.
 	/// </summary>
 	public int Build( NavBuilder builder, ReadOnlySpan<Vector3> vertices, ReadOnlySpan<int> indices, List<(int X, int Y, string Error)>? failures = null )
 	{
@@ -58,6 +60,7 @@ public sealed partial class NavMesh
 
 	int Build( NavBuilder builder, ReadOnlySpan<Vector3> vertices, ReadOnlySpan<int> indices, List<(int X, int Y, string Error)>? failures, List<(int AgentType, int X, int Y, string Error)>? typed )
 	{
+		if ( indices.Length % 3 != 0 ) throw new ArgumentException( "The index count is not a multiple of three", nameof( indices ) );
 		var bins = new TriangleBins[types.Length];
 		var wide = new TriangleBins?[types.Length];
 		foreach ( var type in types )

@@ -79,6 +79,7 @@ public sealed class NavBuilder
 
 		ref var frame = ref Frame;
 		frame = config.Frame( job.X, job.Y );
+		Apron.Bent = false;
 
 		// Either way the field ends up eroded with the area in each span's connections. Without anything
 		// walkable in it the tile is empty.
@@ -103,6 +104,11 @@ public sealed class NavBuilder
 			if ( walkable )
 			{
 				Rasterize( vertices, indices, job.MinZ, job.MaxZ, config, frame );
+				if ( Solid.Bent )
+				{
+					error = Bent;
+					return TileJobStatus.Failed;
+				}
 				// Copied while the spans are still in the cache.
 				if ( job.KeepSolid ) job.Solid = HeldField.From( Solid, frame, mesh.TakeSpare() );
 				walkable = Solid.SpanCount > 0;
@@ -132,6 +138,12 @@ public sealed class NavBuilder
 			if ( job.Cached != null && areaHash == job.LastAreaHash ) return TileJobStatus.Unchanged;
 			if ( !Polygons( job, config, settings, out tile, out error ) ) return TileJobStatus.Failed;
 			if ( links && tile != null ) job.Found = Links.Run( tile, this, frame, config, settings, mesh.LinkSettings, job, vertices, indices );
+			if ( Apron.Bent )
+			{
+				tile = null;
+				error = Bent;
+				return TileJobStatus.Failed;
+			}
 		}
 
 		job.AreaHash = areaHash;
@@ -167,9 +179,9 @@ public sealed class NavBuilder
 		return tile != null;
 	}
 
-	// Checks the triangles and finds the height range of those that touch the tile, which decides where
-	// floor 0 of the field is. any is false when none touches. False with an error for data that cannot
-	// be built from.
+	// Counts the triangles that cannot be built from, an index out of range or a vertex out of reach, as rejected,
+	// and finds the height range of the rest that touch the tile, which decides where floor 0 of the field is. any
+	// is false when none touches. False with an error for data that cannot be built from.
 	internal bool Prepare( ReadOnlySpan<Vector3> vertices, ReadOnlySpan<int> indices, float minZ, float maxZ, in BuildConfig config, ref FieldFrame frame, out bool any, out string? error )
 	{
 		TrianglesUsed = 0;
@@ -188,17 +200,15 @@ public sealed class NavBuilder
 			int i0 = indices[t], i1 = indices[t + 1], i2 = indices[t + 2];
 			if ( (uint)i0 >= (uint)vertices.Length || (uint)i1 >= (uint)vertices.Length || (uint)i2 >= (uint)vertices.Length )
 			{
-				error = "A triangle index is out of range";
-				return false;
+				TrianglesRejected++;
+				continue;
 			}
 
 			Vector3 v0 = vertices[i0], v1 = vertices[i1], v2 = vertices[i2];
-
-			// x - x is zero unless x is infinite or NaN
-			if ( (v0 - v0) + (v1 - v1) + (v2 - v2) != Vector3.Zero )
+			if ( !BuildConfig.InReach( v0, config.CellSize, config.CellHeight ) || !BuildConfig.InReach( v1, config.CellSize, config.CellHeight ) || !BuildConfig.InReach( v2, config.CellSize, config.CellHeight ) )
 			{
-				error = "A vertex is not finite";
-				return false;
+				TrianglesRejected++;
+				continue;
 			}
 
 			var min = Vector3.Min( Vector3.Min( v0, v1 ), v2 );
@@ -220,17 +230,22 @@ public sealed class NavBuilder
 		return true;
 	}
 
-	// The triangles Prepare accepted, as solid spans. Every triangle is an obstacle; one that faces up
+	const string Bent = "A triangle is too far from the origin to be cut into cells";
+
+	// The triangles Prepare did not reject, as solid spans. Every triangle is an obstacle; one that faces up
 	// within the slope limit is ground as well.
 	internal void Rasterize( ReadOnlySpan<Vector3> vertices, ReadOnlySpan<int> indices, float minZ, float maxZ, in BuildConfig config, in FieldFrame frame )
 	{
 		Solid.Reset( config.FieldSize, config.FieldSize );
 		for ( int t = 0; t < indices.Length; t += 3 )
 		{
-			Vector3 v0 = vertices[indices[t]], v1 = vertices[indices[t + 1]], v2 = vertices[indices[t + 2]];
+			int i0 = indices[t], i1 = indices[t + 1], i2 = indices[t + 2];
+			if ( (uint)i0 >= (uint)vertices.Length || (uint)i1 >= (uint)vertices.Length || (uint)i2 >= (uint)vertices.Length ) continue;
+			Vector3 v0 = vertices[i0], v1 = vertices[i1], v2 = vertices[i2];
 			var min = Vector3.Min( Vector3.Min( v0, v1 ), v2 );
 			var max = Vector3.Max( Vector3.Max( v0, v1 ), v2 );
 			if ( !Touches( frame, min, max, minZ, maxZ ) ) continue;
+			if ( !BuildConfig.InReach( v0, config.CellSize, config.CellHeight ) || !BuildConfig.InReach( v1, config.CellSize, config.CellHeight ) || !BuildConfig.InReach( v2, config.CellSize, config.CellHeight ) ) continue;
 
 			bool ground = IsGround( v0, v1, v2, config.WalkableCos );
 			if ( ground ) TrianglesUsed++;
@@ -279,7 +294,10 @@ public sealed class NavBuilder
 
 		for ( int t = 0; t < indices.Length; t += 3 )
 		{
-			Vector3 v0 = vertices[indices[t]], v1 = vertices[indices[t + 1]], v2 = vertices[indices[t + 2]];
+			int i0 = indices[t], i1 = indices[t + 1], i2 = indices[t + 2];
+			if ( (uint)i0 >= (uint)vertices.Length || (uint)i1 >= (uint)vertices.Length || (uint)i2 >= (uint)vertices.Length ) continue;
+			Vector3 v0 = vertices[i0], v1 = vertices[i1], v2 = vertices[i2];
+			if ( !BuildConfig.InReach( v0, config.CellSize, config.CellHeight ) || !BuildConfig.InReach( v1, config.CellSize, config.CellHeight ) || !BuildConfig.InReach( v2, config.CellSize, config.CellHeight ) ) continue;
 			var min = Vector3.Min( Vector3.Min( v0, v1 ), v2 );
 			var max = Vector3.Max( Vector3.Max( v0, v1 ), v2 );
 			int area = -1;

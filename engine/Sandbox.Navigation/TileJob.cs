@@ -64,8 +64,11 @@ public sealed partial class TileJob
 	/// <summary>
 	/// The triangles of the tile, three indices each. A triangle is ground when the cross product of
 	/// v1 - v0 and v2 - v0 points up, within the slope limit, and an obstacle either way. Triangles outside
-	/// the box do no harm. The memory is read while the job is built and not kept. An empty set builds an
-	/// empty tile, which removes the tile. A job that needs geometry and is built without this call fails.
+	/// the box do no harm. A triangle with an index out of range or a vertex that is not finite or more than
+	/// 2^23 cells or 2^30 units from the origin is left out and counted as rejected, wherever it lies; an index
+	/// count that is not a multiple of three fails the job. The memory is read while the job is built and not
+	/// kept. An empty set builds an empty tile, which removes the tile. A job that needs geometry and is built
+	/// without this call fails.
 	/// </summary>
 	public void SetGeometry( ReadOnlyMemory<Vector3> vertices, ReadOnlyMemory<int> indices )
 	{

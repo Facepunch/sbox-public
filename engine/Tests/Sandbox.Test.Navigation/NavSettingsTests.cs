@@ -12,11 +12,25 @@ public class NavSettingsTests
 	[DataRow( 4f, 4f, 100 )]
 	[DataRow( 4f, 4f, 16 )]
 	[DataRow( float.NaN, 4f, 256 )]
+	[DataRow( 2.3939922e35f, 1f, 1024 )]
+	[DataRow( 4f, 1e30f, 256 )]
 	public void InvalidSettingsNameTheReason( float cellSize, float cellHeight, int tileSize )
 	{
 		var settings = NavSettings.Create( new() { AgentHeight = 64, AgentRadius = 16, AgentClimb = 18, AgentMaxSlope = 40, CellSize = cellSize, CellHeight = cellHeight, TileSize = tileSize } );
 		Assert.IsFalse( settings.IsValid( out var reason ) );
 		Assert.IsNotNull( reason );
+	}
+
+	// Up to 1e15 a cell keeps every distance the rasterizer computes within 2^23 cells far from overflowing
+	[TestMethod]
+	public void CellsAreAtMost1e15()
+	{
+		var largest = NavSettings.Create( new() { AgentHeight = 64, AgentRadius = 0, AgentClimb = 0, AgentMaxSlope = 40, CellSize = 1e15f, CellHeight = 1e15f, TileSize = 256 } );
+		Assert.IsTrue( largest.IsValid( out var reason ), reason );
+		Assert.IsFalse( (largest with { CellSize = MathF.BitIncrement( 1e15f ) }).IsValid( out reason ) );
+		Assert.AreEqual( "CellSize must be at most 1e15, its inverse finite", reason );
+		Assert.IsFalse( (largest with { CellHeight = MathF.BitIncrement( 1e15f ) }).IsValid( out reason ) );
+		Assert.AreEqual( "CellHeight must be at most 1e15, its inverse finite", reason );
 	}
 
 	static NavSettings Rat( float climb ) => NavSettings.Create( new() { AgentHeight = 12, AgentRadius = 4, AgentClimb = climb, AgentMaxSlope = 40, CellSize = 4, CellHeight = 4, TileSize = 32 } );

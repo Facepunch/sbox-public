@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Nav.Build;
 
 // The settings of one navmesh in cells, as the build stages use them.
@@ -61,6 +63,20 @@ internal struct BuildConfig
 		InverseCellSize = 1.0f / CellSize,
 		InverseCellHeight = 1.0f / CellHeight
 	};
+
+	// How far a vertex may lie from the origin, in cells: within 2^23 a float step is at most a cell. With cells of at
+	// most MaxCellSize, every distance the rasterizer computes then stays far from overflowing. And in units: within
+	// 2^30 the squared cross product of two edges, which the ground test takes, is at most 9 * 2^124, under the
+	// largest float.
+	public const float MaxCells = 1 << 23, MaxCellSize = 1e15f, MaxCoordinate = 1 << 30;
+
+	// Finite and at most MaxCells cells from the origin, horizontally in cellSize and vertically in cellHeight, and
+	// at most MaxCoordinate.
+	public static bool InReach( Vector3 v, float cellSize, float cellHeight )
+	{
+		float horizontal = MathF.Min( cellSize * MaxCells, MaxCoordinate ), vertical = MathF.Min( cellHeight * MaxCells, MaxCoordinate );
+		return MathF.Abs( v.X ) <= horizontal && MathF.Abs( v.Y ) <= horizontal && MathF.Abs( v.Z ) <= vertical;
+	}
 
 	// The cells a tile build reads around the tile: what erosion by the agent radius eats, and three more.
 	public static int BorderCells( in NavSettings settings ) => RadiusCells( settings ) + 3;
