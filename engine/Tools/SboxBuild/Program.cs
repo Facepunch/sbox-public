@@ -153,13 +153,17 @@ internal class Program
 		var lavapipeOption = new Option<bool>( "--lavapipe",
 			description: "Also run Borealis.Vulkan.Test, on Lavapipe (Mesa's CPU Vulkan driver), with a device required",
 			getDefaultValue: () => false );
+		var skipBorealisOption = new Option<bool>( "--skip-borealis",
+			description: "Leave out Borealis's own tests (Borealis.Test, Borealis.Vulkan.Test), as CI does",
+			getDefaultValue: () => false );
 		cmd.AddOption( noBuildOption );
 		cmd.AddOption( filterOption );
 		cmd.AddOption( lavapipeOption );
-		cmd.SetHandler( ( bool noBuild, string filter, bool lavapipe ) =>
+		cmd.AddOption( skipBorealisOption );
+		cmd.SetHandler( ( bool noBuild, string filter, bool lavapipe, bool skipBorealis ) =>
 		{
-			Environment.ExitCode = (int)new Test( noBuild, filter, lavapipe ).Run();
-		}, noBuildOption, filterOption, lavapipeOption );
+			Environment.ExitCode = (int)new Test( noBuild, filter, lavapipe, skipBorealis ).Run();
+		}, noBuildOption, filterOption, lavapipeOption, skipBorealisOption );
 		rootCommand.Add( cmd );
 	}
 

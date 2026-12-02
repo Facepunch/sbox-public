@@ -7,7 +7,7 @@ using static Facepunch.Constants;
 
 namespace Facepunch.Steps;
 
-internal partial class Test( bool noBuild = true, string filter = null, bool lavapipe = false )
+internal partial class Test( bool noBuild = true, string filter = null, bool lavapipe = false, bool skipBorealis = false )
 {
 	/// <summary>
 	/// Filter for pull request runs: everything except tests that talk to the live backend, so a
@@ -115,7 +115,7 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 			string engineDir = Path.Combine( rootDir, "engine" );
 			string gameDir = Path.Combine( rootDir, "game" );
 
-			var chosen = Projects.Where( x => lavapipe || !x.Lavapipe ).ToArray();
+			var chosen = Projects.Where( x => (lavapipe || !x.Lavapipe) && !(skipBorealis && x.Name.StartsWith( "Borealis.", StringComparison.Ordinal )) ).ToArray();
 			var projects = chosen.Where( x => x.Path is null || Path.Exists( Path.Combine( engineDir, x.Path ) ) ).ToArray();
 
 			foreach ( var project in chosen.Except( projects ) )
