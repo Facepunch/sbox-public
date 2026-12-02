@@ -1,4 +1,4 @@
 "Layer0"
 {
-	"shader"		"shaders/debug_show_texture.shader_c"
+	"shader"		"shaders/tools/debug/debug_show_texture.shader_c"
 }

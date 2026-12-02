@@ -2,7 +2,7 @@
 
 Layer0
 {
-	shader "shaders/gizmo/gizmo_line.shader"
+	shader "shaders/tools/gizmo/gizmo_line.shader"
 
 	F_TRANSLUCENT 1
 	F_WIREFRAME 1

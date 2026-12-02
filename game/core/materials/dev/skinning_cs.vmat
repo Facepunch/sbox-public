@@ -2,5 +2,5 @@
 
 Layer0
 {
-	shader "shaders/skinning_cs.shader"
+	shader "shaders/passes/frame/skinning_cs.shader"
 }

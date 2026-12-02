@@ -2,5 +2,5 @@
 
 Layer0
 {
-	shader "shaders/downsample_cs.shader"
+	shader "shaders/passes/frame/downsample_cs.shader"
 }

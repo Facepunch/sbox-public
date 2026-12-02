@@ -1,6 +1,6 @@
 "Layer0"
 {
-	"shader"		"shaders/tools_generic.shader_c"
+	"shader"		"shaders/tools/tools_generic.shader_c"
 	"F_RENDER_BACKFACES"		"1"
 	"F_UNLIT"		"1"
 	"F_TRANSLUCENT"		"1"

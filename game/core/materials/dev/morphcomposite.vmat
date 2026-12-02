@@ -1,4 +1,4 @@
 "Layer0"
 {
-	"shader"		"shaders/morph_composite.shader_c"
+	"shader"		"shaders/passes/frame/morph_composite.shader_c"
 }

@@ -1,6 +1,6 @@
 "Layer0"
 {
-	"shader"		"shaders/tools_selection_overlay.shader_c"
+	"shader"		"shaders/tools/tools_selection_overlay.shader_c"
 	"g_OverrideColorFactor"		"0.000000"
 	"g_vOverrideColor"		"[0.000000 0.000000 0.000000 0.000000]"
 	"Attributes"

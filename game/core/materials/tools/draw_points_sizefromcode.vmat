@@ -1,6 +1,6 @@
 "Layer0"
 {
-	"shader"		"shaders/tools_sprite.shader_c"
+	"shader"		"shaders/tools/tools_sprite.shader_c"
 	"g_flUniformPointSize"		"5.000000"
 	"Attributes"
 	{

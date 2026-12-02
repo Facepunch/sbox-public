@@ -1,6 +1,6 @@
 "Layer0"
 {
-	"shader"		"shaders/tools_sprite.shader_c"
+	"shader"		"shaders/tools/tools_sprite.shader_c"
 	"F_TEXTURED"		"1"
 	"F_WORLD_SPACE_SIZE"		"1"
 	"g_flUniformPointSize"		"16.000000"
