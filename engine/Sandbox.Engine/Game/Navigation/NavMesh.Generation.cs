@@ -271,6 +271,9 @@ public sealed partial class NavMesh
 		UpdateGeneratedLinks( work );
 
 		int taken = work.Abandoned ? 0 : work.Mesh.TakeJobs( jobs.AsSpan( 0, Math.Max( 0, MaxBuilds - work.Builds.Count ) ) );
+
+		// Bodies are judged once per batch; a tag changed meanwhile counts from the next
+		relevantBodies.Clear();
 		for ( int i = 0; i < taken; i++ )
 		{
 			var job = jobs[i];
@@ -298,6 +301,7 @@ public sealed partial class NavMesh
 			} );
 			work.Builds.Add( new TileBuild( job, task, vertices, indices ) );
 		}
+		relevantBodies.Clear();
 		Array.Clear( jobs );
 	}
 

@@ -8,14 +8,19 @@ namespace Sandbox.Navigation;
 public sealed partial class NavMesh
 {
 	static readonly ProfileScope CpuCollectGeometry = new( "Navigation.CollectGeometry" );
+	static readonly ProfileScope CpuQueryShapes = new( "Navigation.QueryShapes" );
+	static readonly ProfileScope CpuTriangulateShapes = new( "Navigation.TriangulateShapes" );
 
 	private const float TileHeightWorldSpace = 1048576f;
 
 	internal readonly List<NVector3> geometryVertices = new();
 	internal readonly List<int> geometryIndices = new();
 
+	// Whether a body counts, judged once per batch of tiles: a query returns a body once per shape
+	internal readonly Dictionary<PhysicsBody, bool> relevantBodies = new();
+
 	// World space, wound as physics hands the triangles out. No triangles make the tile empty.
-	internal void CollectGeometry( PhysicsWorld world, TileJob job, out NVector3[] vertices, out int[] indices )
+	internal unsafe void CollectGeometry( PhysicsWorld world, TileJob job, out NVector3[] vertices, out int[] indices )
 	{
 		using var cpu = CpuCollectGeometry.Start();
 		ThreadSafe.AssertIsMainThread();
@@ -33,29 +38,40 @@ public sealed partial class NavMesh
 			var shapeVertices = CUtlVectorVector.Create( 0, 512 );
 			var shapeIndices = CUtlVectorUInt32.Create( 0, 1024 );
 
-			world3d.native.Query( results, bounds, 0x07 );
-
-			for ( int i = 0; i < results.Count(); i++ )
+			try
 			{
-				var shape = results.Element( i );
-				if ( !shape.IsValid() ) continue;
+				using ( CpuQueryShapes.Start() )
+					world3d.native.Query( results, bounds, 0x07 );
 
-				var body = shape.Body;
-				if ( !body.IsValid() || !IsBodyRelevantForNavmesh( body ) ) continue;
+				// Judging the bodies, triangulating the shapes and copying their triangles over
+				using var triangulateCpu = CpuTriangulateShapes.Start();
+				for ( int i = 0; i < results.Count(); i++ )
+				{
+					var shape = results.Element( i );
+					if ( !shape.IsValid() ) continue;
 
-				shapeVertices.SetCount( 0 );
-				shapeIndices.SetCount( 0 );
-				shape.native.GetTriangulationForNavmesh( shapeVertices, shapeIndices, bounds );
+					var body = shape.Body;
+					if ( !body.IsValid() ) continue;
+					if ( !relevantBodies.TryGetValue( body, out bool relevant ) ) relevantBodies[body] = relevant = IsBodyRelevantForNavmesh( body );
+					if ( !relevant ) continue;
 
-				int first = geometryVertices.Count;
-				var bodyTransform = body.Transform;
-				for ( int v = 0; v < shapeVertices.Count(); v++ ) geometryVertices.Add( bodyTransform.PointToWorld( shapeVertices.Element( v ) ) );
-				for ( int t = 0; t < shapeIndices.Count(); t++ ) geometryIndices.Add( (int)shapeIndices.Element( t ) + first );
+					shapeVertices.SetCount( 0 );
+					shapeIndices.SetCount( 0 );
+					shape.native.GetTriangulationForNavmesh( shapeVertices, shapeIndices, bounds );
+
+					// Read in place, before the vectors change again
+					int first = geometryVertices.Count;
+					var bodyTransform = body.Transform;
+					foreach ( var vertex in new ReadOnlySpan<Vector3>( (void*)shapeVertices.Base(), shapeVertices.Count() ) ) geometryVertices.Add( bodyTransform.PointToWorld( vertex ) );
+					foreach ( uint index in new ReadOnlySpan<uint>( (void*)shapeIndices.Base(), shapeIndices.Count() ) ) geometryIndices.Add( (int)index + first );
+				}
 			}
-
-			shapeIndices.DeleteThis();
-			shapeVertices.DeleteThis();
-			results.DeleteThis();
+			finally
+			{
+				shapeIndices.DeleteThis();
+				shapeVertices.DeleteThis();
+				results.DeleteThis();
+			}
 		}
 
 		// Returned to the pool when the job is committed

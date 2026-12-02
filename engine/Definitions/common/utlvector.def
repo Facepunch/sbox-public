@@ -20,6 +20,10 @@ native class CUtlVector<Vector> as NativeEngine.CUtlVectorVector
 	int Count();
 	void SetCount( int count );
 	Vector Element( int i );
+	inline void* Base()
+	{
+		return self->Base();
+	}
 }
 
 native class CUtlVector<float> as NativeEngine.CUtlVectorFloat
@@ -44,4 +48,8 @@ native class CUtlVector<uint32> as NativeEngine.CUtlVectorUInt32
 	int Count();
 	void SetCount( int count );
 	uint Element( int i );
+	inline void* Base()
+	{
+		return self->Base();
+	}
 }
