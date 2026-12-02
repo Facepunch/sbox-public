@@ -89,6 +89,7 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 		/// Maximum distortion in render pixels before normal-map scaling, independent of opacity.
 		/// </summary>
 		public float RefractionStrength;
+		public uint SizeFade;
 		public SpriteData()
 		{
 
@@ -112,12 +113,12 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 			return (uint)(fogPacked | (alphaPacked << 16));
 		}
 
-		// Pack the two camera fade distances (world units) into a single uint as halves
-		internal static uint PackCameraFade( float near, float far )
+		// Pack a nonnegative fade interval into two half floats.
+		internal static uint PackFadeRange( float start, float end )
 		{
-			uint nearPacked = BitConverter.HalfToUInt16Bits( (Half)MathF.Max( near, 0f ) );
-			uint farPacked = BitConverter.HalfToUInt16Bits( (Half)MathF.Max( far, 0f ) );
-			return nearPacked | (farPacked << 16);
+			uint low = BitConverter.HalfToUInt16Bits( (Half)MathF.Max( start, 0f ) );
+			uint high = BitConverter.HalfToUInt16Bits( (Half)MathF.Max( end, 0f ) );
+			return low | (high << 16);
 		}
 	}
 	struct SpriteVertex
@@ -377,7 +378,7 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 			FogStrengthCutout = packedFogAndAlpha,
 			Lighting = packedExponent,
 			DepthFeather = c.DepthFeather,
-			CameraFade = SpriteData.PackCameraFade( c.CameraFadeNear, c.CameraFadeFar ),
+			CameraFade = SpriteData.PackFadeRange( c.CameraFadeNear, c.CameraFadeFar ),
 			NormalTextureHandle = c.IsRefractive ? c.NormalTexture.Index : 0,
 			RefractionStrength = MathF.Max( c.RefractionStrength, 0.0f ),
 			SamplerIndex = SamplerState.GetBindlessIndex( sampler with { Filter = c.TextureFilter } ),

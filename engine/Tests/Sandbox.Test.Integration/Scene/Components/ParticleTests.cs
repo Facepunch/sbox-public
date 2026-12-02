@@ -1269,6 +1269,7 @@ public class ParticleEffectTest
 		renderer.DepthFeather = 7;
 		renderer.CameraFadeNear = 10;
 		renderer.CameraFadeFar = 20;
+		renderer.ApparentSizeFade = new( 0.4f, 0.7f );
 
 		var particle = renderer.ParticleEffect.Emit( Vector3.Zero, 0 );
 		particle.Color = Color.White.WithAlpha( 0.5f );
@@ -1281,11 +1282,14 @@ public class ParticleEffectTest
 		Assert.AreEqual( 13, upload[0].RefractionStrength );
 		Assert.AreEqual( 63u, upload[0].TintColor >> 24 );
 		Assert.AreEqual( 7, upload[0].DepthFeather );
-		Assert.AreEqual( SpriteBatchSceneObject.SpriteData.PackCameraFade( 10, 20 ), upload[0].CameraFade );
+		Assert.AreEqual( SpriteBatchSceneObject.SpriteData.PackFadeRange( 10, 20 ), upload[0].CameraFade );
+		Assert.AreEqual( opaque ? 0u : SpriteBatchSceneObject.SpriteData.PackFadeRange( 0.4f, 0.7f ), upload[0].SizeFade );
 
 		renderer.Refraction = false;
+		renderer.ApparentSizeFade = default;
 		batched.ProcessParticlesDirectly( upload );
 		Assert.AreEqual( 0, upload[0].NormalTextureHandle );
+		Assert.AreEqual( 0u, upload[0].SizeFade );
 	}
 
 	/// <summary>

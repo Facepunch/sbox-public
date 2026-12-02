@@ -516,6 +516,7 @@ file sealed class ParticleSpriteRendererCapturer : ComponentCapturer<ParticleSpr
 		recorder.Property( nameof( ParticleSpriteRenderer.DepthFeather ) ).Capture();
 		recorder.Property( nameof( ParticleSpriteRenderer.CameraFadeNear ) ).Capture();
 		recorder.Property( nameof( ParticleSpriteRenderer.CameraFadeFar ) ).Capture();
+		recorder.Property( nameof( ParticleSpriteRenderer.ApparentSizeFade ) ).Capture();
 		recorder.Property( nameof( ParticleSpriteRenderer.FogStrength ) ).Capture();
 		recorder.Property( nameof( ParticleSpriteRenderer.FaceVelocity ) ).Capture();
 		recorder.Property( nameof( ParticleSpriteRenderer.VelocityStretch ) ).Capture();

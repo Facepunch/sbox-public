@@ -37,6 +37,7 @@ internal interface IBatchedParticleSpriteRenderer : ISpriteRenderGroup
 	float DepthFeather { get; }
 	float CameraFadeNear { get; }
 	float CameraFadeFar { get; }
+	RangedFloat ApparentSizeFade => default;
 	float FogStrength { get; }
 	FilterMode TextureFilter { get; }
 
@@ -114,7 +115,9 @@ internal interface IBatchedParticleSpriteRenderer : ISpriteRenderGroup
 
 		var packedFogAndAlpha = SpriteData.PackFogAndAlphaCutout( this.FogStrength, 0.001f );
 		var depthFeather = DepthFeather;
-		var packedCameraFade = SpriteData.PackCameraFade( CameraFadeNear, CameraFadeFar );
+		var packedCameraFade = SpriteData.PackFadeRange( CameraFadeNear, CameraFadeFar );
+		var sizeFade = ApparentSizeFade;
+		var packedSizeFade = sizeFade.Max > sizeFade.Min && !Opaque ? SpriteData.PackFadeRange( sizeFade.Min, sizeFade.Max ) : 0u;
 		var blurOpacity = BlurOpacity;
 		var origin = Pivot;
 		var renderFlags = SpriteFlags.None;
@@ -234,6 +237,7 @@ internal interface IBatchedParticleSpriteRenderer : ISpriteRenderGroup
 				spritePtr->Lighting = packedExponent;
 				spritePtr->DepthFeather = depthFeather;
 				spritePtr->CameraFade = packedCameraFade;
+				spritePtr->SizeFade = packedSizeFade;
 				spritePtr->NormalTextureHandle = normalTextureHandle;
 				spritePtr->RefractionStrength = MathF.Max( refractionStrength.Evaluate( p, 6271 ), 0.0f );
 				spritePtr->SamplerIndex = samplerIndex;

@@ -66,6 +66,7 @@ CS
 		uint CameraFade;
 		int NormalTextureHandle;
 		float RefractionStrength;
+		uint SizeFade;
 	};
 	StructuredBuffer<SpriteData> SpriteBuffer < Attribute( "Sprites" ); >;
 	RWStructuredBuffer<SpriteData> SpriteBufferOut < Attribute( "SpriteBufferOut" ); >;
