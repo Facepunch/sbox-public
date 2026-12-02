@@ -317,7 +317,8 @@ public class GpuDrivenGlobalsTests
 		StringAssert.Contains( error.Errors, "g_mTestPacked" );
 	}
 
-	// A package pixel program whose material values follow a comment holding a ';' and a graph export's annotation line
+	// A package pixel program whose material values follow a comment holding a ';', a graph export's annotation line, and
+	// the block comment the converter leaves in place of an annotation
 	const string CommentedConstantsPixelProgram = """
 		#include "system.fxc"
 		#include "common/shared.hlsl"
@@ -331,13 +332,18 @@ public class GpuDrivenGlobalsTests
 		float g_flTestThreshold < Default( 0.0 ); Range( 0.0, 2000.0 ); >;
 		TextureAttribute( RepresentativeTexture, g_tTestMoss )
 		float g_flTestScale < Default1( 500 ); Range1( 0, 2000 ); >;
-		float4 MainPs( PixelInput i ) : SV_Target0 { return float4( g_flTestThreshold, g_flTestScale, 0, 1 ); }
+		#if 1
+			/* LightSim_Opacity_A: the compiled file's */
+			float g_flTestCutoff < Default( 0.5 ); >;
+		#endif
+		float4 MainPs( PixelInput i ) : SV_Target0 { return float4( g_flTestThreshold, g_flTestScale, g_flTestCutoff, 1 ); }
 		""";
 
 	/// <summary>
-	/// A material value declared after a line comment holding a ';', or after a graph export's <c>TextureAttribute( ... )</c>
-	/// line (no ';'), still starts a statement: the form loads it from the record. Before, neither was rewritten, so the form
-	/// read them from $Globals and the draws stayed classic.
+	/// A material value declared after a line comment holding a ';', after a graph export's <c>TextureAttribute( ... )</c>
+	/// line (no ';'), or after the block comment the converter leaves for an annotation still starts a statement: the form
+	/// loads it from the record. Before, none was rewritten, so the form read them from $Globals and the draws stayed
+	/// classic (a foliage depth prepass drawing classic under a GPU-driven DepthFunc EQUAL colour pass flickered).
 	/// </summary>
 	[TestMethod]
 	public void ValuesAfterACommentSemicolonOrAnAnnotationLineHaveAGpuDrivenForm()

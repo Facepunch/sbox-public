@@ -242,9 +242,10 @@ public static partial class EmbeddedGpuDriven
 	private static partial Regex UniformArray();
 
 	/// <summary>
-	/// Whether a statement starts at <paramref name="at"/>: only whitespace, comments, preprocessor lines and whole-line
-	/// annotation calls that take no ';' (<c>TextureAttribute( RepresentativeTexture, g_tX )</c>, as graph exports write them)
-	/// lie between it and the last ';', '{' or '}' before it (so a declaration split after a qualifier,
+	/// Whether a statement starts at <paramref name="at"/>: only whitespace, comments (line or block, such as the
+	/// <c>/* LightSim_Opacity_A: the compiled file's */</c> the converter leaves for an annotation), preprocessor lines and
+	/// whole-line annotation calls that take no ';' (<c>TextureAttribute( RepresentativeTexture, g_tX )</c>, as graph exports
+	/// write them) lie between it and the last ';', '{' or '}' before it (so a declaration split after a qualifier,
 	/// "row_major\nfloat3x4 m;", isn't taken).
 	/// </summary>
 	static bool StatementStartsAt( string text, int at )
@@ -261,7 +262,7 @@ public static partial class EmbeddedGpuDriven
 		}
 
 		if ( at == 0 || from >= at ) return true;
-		foreach ( var line in text.AsSpan( from, at - from ).ToString().Split( '\n' ) )
+		foreach ( var line in BlockComment().Replace( text.Substring( from, at - from ), "" ).Split( '\n' ) )
 		{
 			var trimmed = line.Trim();
 			if ( trimmed.Length == 0 || trimmed.StartsWith( '#' ) || trimmed.StartsWith( "//", StringComparison.Ordinal ) || AnnotationCall().IsMatch( trimmed ) ) continue;
@@ -273,6 +274,9 @@ public static partial class EmbeddedGpuDriven
 
 	[System.Text.RegularExpressions.GeneratedRegex( @"^[A-Za-z_]\w*\s*\(.*\)$" )]
 	private static partial System.Text.RegularExpressions.Regex AnnotationCall();
+
+	[System.Text.RegularExpressions.GeneratedRegex( @"/\*.*?\*/", System.Text.RegularExpressions.RegexOptions.Singleline )]
+	private static partial System.Text.RegularExpressions.Regex BlockComment();
 
 	/// <summary>Where the brace depth changes in a text, comments and strings skipped: (position, depth after it).</summary>
 	static List<(int At, int Depth)> BraceDepths( string text )
