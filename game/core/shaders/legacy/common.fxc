@@ -1,0 +1,2 @@
+// common.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/view.slangh.
+#include "sbox/view.slangh"

@@ -1,0 +1,2 @@
+// sky.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/sky.slangh.
+#include "sbox/sky.slangh"

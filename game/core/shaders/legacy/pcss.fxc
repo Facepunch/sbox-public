@@ -1,0 +1,2 @@
+// pcss.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/pcss.slangh.
+#include "sbox/pcss.slangh"

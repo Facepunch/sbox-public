@@ -1,0 +1,2 @@
+// sbox_shared.fxc: the include name old .shader code uses, kept for it; what it declares is ours, in sbox/shared_names.slangh.
+#include "sbox/shared_names.slangh"

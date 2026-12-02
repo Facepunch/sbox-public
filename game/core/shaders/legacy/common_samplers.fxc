@@ -1,0 +1,2 @@
+// common_samplers.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/samplers.slangh.
+#include "sbox/samplers.slangh"

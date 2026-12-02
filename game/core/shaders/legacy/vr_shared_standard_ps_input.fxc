@@ -1,0 +1,2 @@
+// vr_shared_standard_ps_input.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/standard_pixel_input.slangh.
+#include "sbox/standard_pixel_input.slangh"

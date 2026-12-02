@@ -1,0 +1,2 @@
+// quad_overdraw_ps.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/quad_overdraw.slangh.
+#include "sbox/quad_overdraw.slangh"

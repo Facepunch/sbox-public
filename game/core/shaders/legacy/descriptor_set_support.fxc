@@ -1,0 +1,2 @@
+// descriptor_set_support.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/descriptor_sets.slangh.
+#include "sbox/descriptor_sets.slangh"
