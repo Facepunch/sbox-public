@@ -287,6 +287,6 @@ public partial class Particle : IDynamicFloatContext
 	public float Rand( int seed = 0, [CallerLineNumber] int line = 0 )
 	{
 		int i = RandomSeed + (line * 20) + seed;
-		return Game.Random.FloatDeterministic( i );
+		return SandboxSystemExtensions.FloatDeterministic( i );
 	}
 }
