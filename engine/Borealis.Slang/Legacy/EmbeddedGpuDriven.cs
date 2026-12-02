@@ -242,22 +242,37 @@ public static partial class EmbeddedGpuDriven
 	private static partial Regex UniformArray();
 
 	/// <summary>
-	/// Whether a statement starts at <paramref name="at"/>: only whitespace, comments and preprocessor lines lie between it and
-	/// the last ';', '{' or '}' before it (so a declaration split after a qualifier, "row_major\nfloat3x4 m;", isn't taken).
+	/// Whether a statement starts at <paramref name="at"/>: only whitespace, comments, preprocessor lines and whole-line
+	/// annotation calls that take no ';' (<c>TextureAttribute( RepresentativeTexture, g_tX )</c>, as graph exports write them)
+	/// lie between it and the last ';', '{' or '}' before it (so a declaration split after a qualifier,
+	/// "row_major\nfloat3x4 m;", isn't taken).
 	/// </summary>
 	static bool StatementStartsAt( string text, int at )
 	{
-		var from = text.LastIndexOfAny( [';', '{', '}'], Math.Max( at - 1, 0 ) ) + 1;
+		// The last ';', '{' or '}' outside a line comment: a comment's "0 = off; set x" doesn't end the statement before it
+		var from = 0;
+		for ( var i = Math.Min( at, text.Length ) - 1; i >= 0; i-- )
+		{
+			if ( text[i] is not (';' or '{' or '}') ) continue;
+			var lineStart = text.LastIndexOf( '\n', i ) + 1;
+			if ( text.AsSpan( lineStart, i - lineStart ).Contains( "//", StringComparison.Ordinal ) ) continue;
+			from = i + 1;
+			break;
+		}
+
 		if ( at == 0 || from >= at ) return true;
 		foreach ( var line in text.AsSpan( from, at - from ).ToString().Split( '\n' ) )
 		{
 			var trimmed = line.Trim();
-			if ( trimmed.Length == 0 || trimmed.StartsWith( '#' ) || trimmed.StartsWith( "//", StringComparison.Ordinal ) ) continue;
+			if ( trimmed.Length == 0 || trimmed.StartsWith( '#' ) || trimmed.StartsWith( "//", StringComparison.Ordinal ) || AnnotationCall().IsMatch( trimmed ) ) continue;
 			return false;
 		}
 
 		return true;
 	}
+
+	[System.Text.RegularExpressions.GeneratedRegex( @"^[A-Za-z_]\w*\s*\(.*\)$" )]
+	private static partial System.Text.RegularExpressions.Regex AnnotationCall();
 
 	/// <summary>Where the brace depth changes in a text, comments and strings skipped: (position, depth after it).</summary>
 	static List<(int At, int Depth)> BraceDepths( string text )
