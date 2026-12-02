@@ -86,11 +86,4 @@ internal sealed class VertexSceneObject : SceneCustomObject
 		if ( _count > 0 && _buffer.IsValid() )
 			Graphics.Draw( _buffer, State.Material, vertexCount: _count, attributes: Attributes, primitiveType: State.Type );
 	}
-
-	internal override void OnNativeDestroy()
-	{
-		_buffer?.Dispose();
-		_buffer = null;
-		base.OnNativeDestroy();
-	}
 }

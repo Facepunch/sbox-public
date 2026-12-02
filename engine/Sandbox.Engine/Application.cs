@@ -71,7 +71,20 @@ public static class Application
 	/// Number of engine frames since startup. Increments once at the start of every frame.
 	/// Starts at 1, so a default frame stamp of 0 always reads as a frame that has passed.
 	/// </summary>
-	public static ulong FrameCount { get; internal set; } = 1;
+	public static ulong FrameCount
+	{
+		// The render thread draws the frame handed over while the main thread counts on into the next
+		get => renderThreadFrame != 0 ? renderThreadFrame : frameCount;
+		internal set => frameCount = value;
+	}
+
+	static ulong frameCount = 1;
+
+	/// <summary>The frame the render thread is drawing, which <see cref="FrameCount"/> is on that thread; 0 elsewhere.</summary>
+	[ThreadStatic] static ulong renderThreadFrame;
+
+	/// <summary>Set the frame this thread (the render thread) draws, which <see cref="FrameCount"/> says on it; 0 for none.</summary>
+	internal static void DrawingFrame( ulong frame ) => renderThreadFrame = frame;
 
 	/// <summary>
 	/// The engine's version string
@@ -109,6 +122,14 @@ public static class Application
 	/// </summary>
 	public static bool IsVR => VRSystem.IsActive; // garry: I think this is right? But feels like this should be set at startup and never change?
 
+	/// <summary>
+	/// Slang global sessions the editor compiles shaders on at most (the game and the offline shader build keep theirs). Each
+	/// holds its own copy of Slang's core module, about 250 MB, kept while the editor runs: destroying an idle session can crash
+	/// a compile reflecting on another thread (<c>spReflection_ToJson</c>). Once that race is fixed, idle sessions give their
+	/// memory back and this cap can go.
+	/// </summary>
+	internal const int EditorCompileThreads = 4;
+
 	internal static void Initialize( bool dedicated, bool headless, bool toolsMode, bool testMode, bool isRetail )
 	{
 		if ( IsInitialized )
@@ -122,6 +143,12 @@ public static class Application
 		IsHeadless = headless;
 		IsEditor = toolsMode;
 		IsJoinLocal = CommandLine.HasSwitch( "-joinlocal" );
+
+		// The game window's render thread takes a core of its own: the job workers leave it one
+		if ( !dedicated && !testMode && !headless && !toolsMode && BorealisGpuFrameThread.Draws ) JobDispatcher.Workers.ReserveForRenderThread();
+
+		// The editor compiles shaders on at most EditorCompileThreads Slang sessions, before its first compile
+		if ( toolsMode ) Sandbox.ShaderCompiler.SlangCompiler.CompileThreads = Math.Min( Sandbox.ShaderCompiler.SlangCompiler.CompileThreads, EditorCompileThreads );
 		IsBenchmark = Environment.GetEnvironmentVariable( "SBOX_MODE" ) == "BENCHMARK";
 		LocalInstanceId = CommandLine.GetSwitchInt( "+instanceid", 1 );
 	}

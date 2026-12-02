@@ -382,7 +382,10 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 		registeredForNetworkThread = true;
 		lastNetworkUpdate = Stopwatch.GetTimestamp();
 		lock ( networkSocketsLock ) networkSockets = [.. networkSockets, this];
+		Networking.WakeThread();
 	}
+
+	internal static bool HasNetworkThreadSockets => networkSockets.Length > 0;
 
 	internal static void ProcessLobbyMessagesInThread()
 	{

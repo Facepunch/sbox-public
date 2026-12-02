@@ -111,14 +111,16 @@ internal class ExpirableSynchronizationContext : SynchronizationContext
 
 			_executingJobs.TryDequeue( out _ );
 
-			if ( next.IsCompleted )
+			// Read once: a job that finishes now lets go of what it ran
+			var state = next.State;
+			if ( next.IsCompleted || state is null )
 			{
 				continue;
 			}
 
-			var name = next.State is Delegate deleg
+			var name = state is Delegate deleg
 				? deleg.ToSimpleString()
-				: next.State.ToString();
+				: state.ToString();
 
 			Log.Warning( $"A task has been running without yielding for more than {MaxTimeBetweenYieldsMillis}ms: {name}" );
 		}
@@ -426,9 +428,13 @@ internal class ExpirableSynchronizationContext : SynchronizationContext
 	/// </summary>
 	internal static bool IsProcessing => _sCurrentProcessingContext != null;
 
+	/// <summary>
+	/// A job the watchdog looks at. Its <see cref="State"/> goes when it completes: the watchdog peeks the queue, which keeps
+	/// what it dequeues afterwards in the queue's segment, and a closed game's callback held there kept its scene alive.
+	/// </summary>
 	private class ExecutingJob
 	{
-		public object State { get; init; }
+		public object State { get; set; }
 		public TimeSpan StartTime { get; init; }
 		public bool IsCompleted { get; set; }
 	}
@@ -493,7 +499,11 @@ internal class ExpirableSynchronizationContext : SynchronizationContext
 				{
 					if ( enterContext ) contextScope.Dispose();
 
-					job?.IsCompleted = true;
+					if ( job is not null )
+					{
+						job.IsCompleted = true;
+						job.State = null;
+					}
 
 					if ( data.Source != this )
 					{

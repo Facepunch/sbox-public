@@ -28,7 +28,7 @@ sealed class LPVDebugGridObject : SceneCustomObject
 		new(  1, -1, 0, 0 )
 	];
 
-	private readonly Material _material = Material.FromShader( "shaders/lpv_debug.shader" );
+	private readonly Material _material = Material.FromShader( "shaders/tools/debug/lpv_debug.shader" );
 	private readonly List<Vector3> _centers = new();
 	private readonly List<ProbeVertex> _vertices = new();
 	private bool _dirty = true;

@@ -71,14 +71,63 @@ static class MixingThread
 			_readySlot = 1;
 			_activeMixSlot = 0;
 
-			while ( _samplerDisposalQueue.TryDequeue( out var s ) ) s.Dispose();
-			while ( _acousticModelDisposalQueue.TryDequeue( out var s ) ) s.Dispose();
-			while ( _binauralDisposalQueue.TryDequeue( out var b ) ) b.Dispose();
-			DrainProcessorRemovals();
+			DrainQueues();
+		}
+	}
+
+	/// <summary>
+	/// Dispose what waited for the mix to be done with it: stopped voices' samplers, acoustic models and binaural effects,
+	/// removed processors, lip sync contexts. After a mix, or with the mix lock held.
+	/// </summary>
+	static void DrainQueues()
+	{
+		while ( _samplerDisposalQueue.TryDequeue( out var s ) ) s.Dispose();
+		while ( _acousticModelDisposalQueue.TryDequeue( out var s ) ) s.Dispose();
+		while ( _binauralDisposalQueue.TryDequeue( out var b ) ) b.Dispose();
+		DrainProcessorRemovals();
+		SoundHandle.LipSyncAccessor.DrainDestructionQueue();
+	}
+
+	/// <summary>Mixes done, counted by the mixing thread; the main thread reads it to see whether the device is mixing.</summary>
+	static int _mixes;
+	static int _mixesSeen;
+	static long _mixesSeenAt;
+
+	/// <summary>
+	/// Seconds without a mix before the main thread disposes what waits for the mix. With no output device (a machine
+	/// without one, a container) <see cref="MixOneBuffer"/> never runs, so those queues never emptied: a closed game's
+	/// removed processors held its whole assembly context, its scene and its GPU resources, and every stopped voice's
+	/// native audio objects stayed.
+	/// </summary>
+	internal const double IdleSeconds = 1;
+
+	/// <summary>
+	/// Main thread, each frame: if nothing has mixed for <see cref="IdleSeconds"/> up to <paramref name="now"/> (a
+	/// <see cref="System.Diagnostics.Stopwatch"/> timestamp), empty the disposal queues.
+	/// </summary>
+	internal static void DrainWhenNotMixing( long now )
+	{
+		var mixes = Volatile.Read( ref _mixes );
+		if ( mixes != _mixesSeen || _mixesSeenAt == 0 )
+		{
+			_mixesSeen = mixes;
+			_mixesSeenAt = now;
+			return;
 		}
 
+		if ( now - _mixesSeenAt < IdleSeconds * System.Diagnostics.Stopwatch.Frequency ) return;
+		if ( _samplerDisposalQueue.IsEmpty && _acousticModelDisposalQueue.IsEmpty && _binauralDisposalQueue.IsEmpty && _processorRemovalQueue.IsEmpty ) return;
 
-		SoundHandle.LipSyncAccessor.DrainDestructionQueue();
+		// The lock keeps a mix that starts meanwhile from using what's disposed here
+		if ( !_lockObject.TryEnter() ) return;
+		try
+		{
+			DrainQueues();
+		}
+		finally
+		{
+			_lockObject.Exit();
+		}
 	}
 
 	internal static void QueueProcessorRemoval( AudioProcessor processor )
@@ -143,6 +192,7 @@ static class MixingThread
 		_writableSlot = Interlocked.Exchange( ref _readySlot, _writableSlot | FreshSnapshot ) & ~FreshSnapshot;
 
 		FlushPendingDisposals();
+		DrainWhenNotMixing( System.Diagnostics.Stopwatch.GetTimestamp() );
 	}
 
 	static void BuildSnapshot( VoiceFrameSnapshot snapshot )
@@ -245,11 +295,8 @@ static class MixingThread
 		_avgMixTimeMs = _avgMixTimeMs * 0.95f + elapsedMs * 0.05f;
 
 		// Drain disposal queues after mixing so objects are valid for the duration of the mix.
-		while ( _samplerDisposalQueue.TryDequeue( out var sampler ) ) sampler.Dispose();
-		while ( _acousticModelDisposalQueue.TryDequeue( out var source ) ) source.Dispose();
-		while ( _binauralDisposalQueue.TryDequeue( out var binaural ) ) binaural.Dispose();
-		DrainProcessorRemovals();
-		SoundHandle.LipSyncAccessor.DrainDestructionQueue();
+		DrainQueues();
+		Volatile.Write( ref _mixes, _mixes + 1 );
 	}
 
 	static readonly MultiChannelBuffer _mixOutput = new( AudioEngine.ChannelCount );

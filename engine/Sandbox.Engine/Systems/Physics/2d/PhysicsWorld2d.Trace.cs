@@ -364,6 +364,9 @@ internal sealed partial class PhysicsWorld2d
 			if ( written >= result.Length ) break;
 			result[written++] = body;
 		}
+
+		// The set outlives the query on this thread: the bodies would keep their scene alive after it's gone
+		bodies.Clear();
 		return written;
 	}
 

@@ -40,6 +40,10 @@
 		// engine is always initialized
 		Managed.SandboxEngine.NativeInterop.Initialize();
 
+		// The legacy shader include set ships inside engine2, not as files: shader compiles read it there when
+		// core/shaders/legacy isn't on disk
+		Sandbox.ShaderCompiler.LegacyShaders.Embedded = NativeEngine.EngineGlue.GetLegacyShaderSource;
+
 		// Initialize native crash reporting (crashpad) as early as possible.
 		if ( Sandbox.Engine.ErrorReporter.IsUsingSentry )
 		{

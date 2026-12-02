@@ -471,6 +471,11 @@ public partial class SoundHandle : IValid, IDisposable
 		if ( Finished ) { Dispose(); return false; }
 		if ( Paused ) return false;
 
+		// A sound in a scene that's been destroyed has no listener left to hear it. Let it go: its voices would hold the
+		// scene, and the next snapshot built from its weak reference would find it alive again, for as long as it plays
+		// (for ever with no audio device, which is what finishes sounds)
+		if ( !ListenLocal && Scene is { IsValid: false } ) { Dispose(); return false; }
+
 		// Local sounds include overlay UI and shared music, which outlive the scene.
 		if ( !ListenLocal && Scene?.IsSuspended == true ) return false;
 		UpdateFollower();
@@ -639,7 +644,8 @@ public partial class SoundHandle : IValid, IDisposable
 			IsVoice = IsVoice,
 			SpacialBlend = SpacialBlend,
 			Position = Position,
-			Scene = Scene,
+			// Only a voice heard in its scene reads it: a local one would keep a scene that's gone
+			Scene = isLocal ? null : Scene,
 			TargetMixer = TargetMixer,
 			CreatedTime = _CreatedTime,
 			SourceOffset = sourceOffset,
@@ -664,7 +670,6 @@ public partial class SoundHandle : IValid, IDisposable
 			Pitch = Pitch,
 			Loopback = Loopback,
 			IsVoice = IsVoice,
-			Scene = Scene,
 			TargetMixer = TargetMixer,
 			CreatedTime = _CreatedTime,
 			SourceOffset = 0,

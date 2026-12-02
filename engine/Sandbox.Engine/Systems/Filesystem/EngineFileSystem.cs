@@ -129,13 +129,15 @@ internal static class EngineFileSystem
 	internal static void Shutdown()
 	{
 		BakeCache.Close();
-		Root = null;
 		Config = null;
 
 		DownloadedFiles?.Dispose();
 		DownloadedFiles = null;
 
-		Root?.Dispose();
+		// The root stays usable for whoever still holds a filesystem under it (Config, the content mounts), but
+		// stops watching. On Linux every watch inside a tree shares one, and one left running on a folder that
+		// is deleted and made again goes deaf, along with the watches that join it later.
+		Root?.StopWatching();
 		Root = null;
 	}
 

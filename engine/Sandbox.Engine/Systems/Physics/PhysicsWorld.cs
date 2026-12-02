@@ -242,7 +242,8 @@ public sealed partial class PhysicsWorld : IValid
 	}
 
 	/// <summary>
-	/// Updates all the SceneObjects in the <see cref="DebugSceneWorld"/>, call once per tick or frame.
+	/// Draws the physics debug overlays enabled through the physics_debug_draw convars into the scene's debug overlay, call
+	/// once per tick or frame.
 	/// </summary>
 	[System.ComponentModel.EditorBrowsable( System.ComponentModel.EditorBrowsableState.Never )]
 	public void DebugDraw() => _world.DebugDraw();

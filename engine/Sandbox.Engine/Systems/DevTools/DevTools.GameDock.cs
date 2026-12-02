@@ -61,6 +61,8 @@ internal static partial class DevTools
 	{
 		if ( _dockSurface is null ) return;
 
+		// The render thread may be drawing it in the frame handed over
+		if ( ThreadSafe.IsMainThread && !ThreadSafe.IsRenderThread ) Graphics.Backend.FinishDrawing();
 		_dockSurface.Dispose();
 		_dockSurface = null;
 		_dockCursor = null;
@@ -68,15 +70,17 @@ internal static partial class DevTools
 	}
 
 	/// <summary>
-	/// Draw the dock. Called from the game window's overlay pass, inside its render block.
+	/// Draw the dock. Called from the game window's overlay pass, inside its render block, on the render thread when the frame
+	/// was handed to it: it replays the command lists the dock's last layout built, as the menu's UI does.
 	/// </summary>
 	internal static void RenderGameDock()
 	{
-		if ( _dockSurface is null || !IsOpen ) return;
+		var surface = _dockSurface;
+		if ( surface is null || surface.IsDisposed || !IsOpen ) return;
 
 		// Drawn every game frame, so it's part of what the dev tools costs
 		using var _ = Timing.Scope();
-		_dockSurface.Render();
+		surface.Render();
 	}
 
 	/// <summary>
