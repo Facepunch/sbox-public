@@ -15,6 +15,7 @@ internal sealed class DecalSceneObject : SceneObject
 	uint sortOrder, exclusionBitMask, sequenceIndex;
 	float attenuationAngle, colorMix, emissionEnergy, parallaxStrength, coverageAmount, coverageRange;
 	int samplerIndex;
+	bool texturesPending;
 
 	public DecalBlendMode BlendMode
 	{
@@ -183,16 +184,14 @@ internal sealed class DecalSceneObject : SceneObject
 		if ( (change & Rendering.SceneObjectChange.Transform) != 0 )
 			decal.Transform = Transform == default ? Transform.Zero : Transform;
 
-		if ( (change & Rendering.SceneObjectChange.Visibility) != 0 )
-			decal.Visible = RenderingEnabled;
-
 		if ( (change & Rendering.SceneObjectChange.Settings) != 0 )
 		{
-			decal.Color = render.Texture( colorTexture );
-			decal.Normal = render.Texture( normalTexture );
-			decal.RoughnessMetalnessOcclusion = render.Texture( rmoTexture );
-			decal.Height = render.Texture( heightTexture );
-			decal.Emission = render.Texture( emissionTexture );
+			texturesPending = false;
+			decal.Color = render.TextureWhenRead( colorTexture, this, SceneObjectChange.Settings, ref texturesPending );
+			decal.Normal = render.TextureWhenRead( normalTexture, this, SceneObjectChange.Settings, ref texturesPending );
+			decal.RoughnessMetalnessOcclusion = render.TextureWhenRead( rmoTexture, this, SceneObjectChange.Settings, ref texturesPending );
+			decal.Height = render.TextureWhenRead( heightTexture, this, SceneObjectChange.Settings, ref texturesPending );
+			decal.Emission = render.TextureWhenRead( emissionTexture, this, SceneObjectChange.Settings, ref texturesPending );
 			decal.Tint = Color;
 			decal.SortOrder = sortOrder;
 			decal.ExclusionBitMask = exclusionBitMask;
@@ -206,5 +205,8 @@ internal sealed class DecalSceneObject : SceneObject
 			decal.CoverageAmount = coverageAmount;
 			decal.CoverageRange = coverageRange;
 		}
+
+		if ( (change & (SceneObjectChange.Visibility | SceneObjectChange.Settings)) != 0 )
+			decal.Visible = RenderingEnabled && !texturesPending;
 	}
 }

@@ -524,7 +524,21 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 
 	bool ISceneWorldRender.OnDevice => MirrorContent.Gpu is not null;
 
-	GpuTexture ISceneWorldRender.TextureWhenRead( Texture texture, SceneObject waiting, SceneObjectChange change ) => TextureFor( texture, waiting, change );
+	GpuTexture ISceneWorldRender.TextureWhenRead( Texture texture, SceneObject waiting, SceneObjectChange change, ref bool anyPending )
+	{
+		if ( MirrorContent.Gpu is not { AsyncModels: true } gpu || texture is not { ResourcePath: { Length: > 0 } path, IsRenderTarget: false, MadeAtRunTime: false } || MirrorContent.IsCaptureCube( texture ) )
+			return WorldTexture( texture );
+
+		var result = HoldTextureWhenRead( gpu, path, out var pending );
+		if ( pending )
+		{
+			anyPending = true;
+			worldTextureReads.Add( path );
+			WaitForTexture( path, waiting, change );
+		}
+
+		return result;
+	}
 
 	/// <summary>A texture this world draws with (its fog's sky), as <see cref="MirrorContent.Texture"/> has it, but a file's held by the world.</summary>
 	public GpuTexture WorldTexture( Texture texture )

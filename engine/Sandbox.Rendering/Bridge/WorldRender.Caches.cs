@@ -377,6 +377,7 @@ internal sealed partial class WorldRender
 	readonly Dictionary<string, Dictionary<SceneObject, SceneObjectChange>> textureWaits = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<SceneObject, int> pendingTextures = new();
 	readonly List<string> readyTextures = new();
+	readonly HashSet<string> worldTextureReads = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
 	/// A texture an object draws with; on Borealis.Vulkan loading asynchronously, null while it loads, and the object is applied
@@ -404,22 +405,30 @@ internal sealed partial class WorldRender
 		}
 
 		var path = texture.ResourcePath;
+		var result = HoldTextureWhenRead( gpu, path, out var pending );
+		if ( pending ) WaitForTexture( path, sceneObject, change );
+		return result;
+	}
+
+	GpuTexture HoldTextureWhenRead( Borealis.Backend.BackendDevice gpu, string path, out bool pending )
+	{
 		lock ( heldTextures )
 		{
+			pending = false;
 			if ( heldTextures.Contains( path ) ) return gpu.HeldTexture( path );
+			try
+			{
+				var result = gpu.LoadTextureAsync( path, out pending, hold: true );
+				if ( !pending ) heldTextures.Add( path );
+				return result;
+			}
+			catch ( System.IO.InvalidDataException )
+			{
+				// LoadOnce caches a placeholder with the requested hold before reporting malformed content.
+				heldTextures.Add( path );
+				throw;
+			}
 		}
-
-		var loaded = gpu.LoadTextureAsync( path, out var pending, hold: true );
-		if ( pending )
-		{
-			WaitForTexture( path, sceneObject, change );
-		}
-		else if ( loaded is not null )
-		{
-			lock ( heldTextures ) heldTextures.Add( path );
-		}
-
-		return loaded;
 	}
 
 	// An object written again with the change once the file at the path (a texture's, or a material's) has been read
@@ -446,9 +455,16 @@ internal sealed partial class WorldRender
 		if ( MirrorContent.Gpu is not { } gpu ) return;
 		MirrorContent.DropUntakenReads();
 
+		// Transient decals can disappear during the read. Finish their requested world holds within the upload budget.
+		foreach ( var path in worldTextureReads )
+		{
+			HoldTextureWhenRead( gpu, path, out var pending );
+			if ( !pending ) worldTextureReads.Remove( path );
+		}
+
 		// Texture decode can finish before its GPU upload has budget; rewriting re-registers pending paths.
 		foreach ( var (path, _) in textureWaits )
-			if ( gpu.TextureRead( path ) && gpu.MaterialReadDone( path ) ) readyTextures.Add( path );
+			if ( !worldTextureReads.Contains( path ) && gpu.TextureRead( path ) && gpu.MaterialReadDone( path ) ) readyTextures.Add( path );
 
 		foreach ( var path in readyTextures )
 		{

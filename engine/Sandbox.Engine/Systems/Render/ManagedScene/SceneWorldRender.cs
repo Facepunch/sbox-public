@@ -48,9 +48,9 @@ internal interface ISceneWorldRender
 
 	/// <summary>
 	/// A texture <paramref name="waiting"/> draws with, as <see cref="Texture"/> has it; null while the device is still reading
-	/// its file, and <paramref name="change"/> is written again once it has.
+	/// its file. Sets <paramref name="anyPending"/> in that case and rewrites <paramref name="change"/> once ready.
 	/// </summary>
-	Borealis.GpuTexture TextureWhenRead( Texture texture, SceneObject waiting, SceneObjectChange change );
+	Borealis.GpuTexture TextureWhenRead( Texture texture, SceneObject waiting, SceneObjectChange change, ref bool anyPending );
 
 	/// <summary>
 	/// The cube an environment probe reflects: a realtime probe's capture once something has captured it (null until then, and
