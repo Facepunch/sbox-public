@@ -52,6 +52,7 @@ struct SpriteData
 	uint CameraFade;
 	int NormalTextureHandle;
 	float RefractionStrength;
+	uint SizeFade;
 };
 
 StructuredBuffer<SpriteData> Sprites < Attribute( "Sprites" ); >;
@@ -76,6 +77,7 @@ struct PixelInput
 	uint instanceID : TEXCOORD8;
 	float4 uv : TEXCOORD9;
 	float uvBlend : TEXCOORD10;
+	nointerpolation float sizeFade : TEXCOORD11;
 	#if ( D_REFRACTION )
 		float4 refractionBasis : TEXCOORD12;
 	#endif
@@ -234,6 +236,16 @@ float4x4 BuildBillboardMatrix(float3 position, float3 rotation, float3 scale, fl
 	o.vNormalWs = worldNormal;
 	o.uv = blendedUV;
 	o.uvBlend = blendAmount;
+	o.sizeFade = 1.0;
+	if ( S_MODE_DEPTH == 0 && sprite.SizeFade != 0 && g_matViewToProjection[3].w == 0 )
+	{
+		float start = f16tof32( sprite.SizeFade & 0xffff );
+		float end = f16tof32( sprite.SizeFade >> 16 );
+		float radius = max( abs( sprite.Scale.x ), abs( sprite.Scale.y ) );
+		float ratio = radius / max( distance( transform[3].xyz, g_vCameraPositionWs.xyz ), 1e-6 );
+		o.sizeFade = 1.0 - saturate( (ratio - start) / max( end - start, 1e-6 ) );
+		if ( o.sizeFade == 0.0 ) o.vPositionPs = float4( 0, 0, 0, 1 );
+	}
 
 	#if ( D_REFRACTION )
 	{
@@ -500,10 +512,11 @@ void UnpackFogAndAlpha( uint packed, out float fogStrength, out float alphaCutof
 
 	#if ( D_REFRACTION && S_MODE_DEPTH == 0 )
 	// Alpha fades the artwork only. Transparent pixels still refract the already lit and fogged scene.
-	if ( hasRefraction ) return float4( lerp( refractedBackground, col.rgb, col.a ), 1.0 );
+	if ( hasRefraction ) return float4( lerp( refractedBackground, col.rgb, col.a ), i.sizeFade );
 	#endif
 	// An undistorted pixel uses ordinary sprite blending. Re-copying scene color here
 	// would expose the quad through filtering, temporal history or intervening translucency.
+	col.a *= i.sizeFade;
 	return col;
 }
 
