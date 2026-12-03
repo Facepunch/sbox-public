@@ -107,7 +107,8 @@ public sealed class RenderMesh
 		public bool Morphs;
 
 		/// <summary>
-		/// Multiple weights require compute skinning. Single-weight meshes use it only for deformation or morphs.
+		/// Multiple weights require compute skinning. Single-weight meshes use it only for deformation or morphs, as does a
+		/// rigid mesh's skin, which has no weights.
 		/// </summary>
 		public bool UsesVertexCache => BlendWeightCount > 1;
 	}
@@ -143,6 +144,12 @@ public sealed class RenderMesh
 	public bool IsSkinned { get; private set; }
 
 	/// <summary>
+	/// Whether deformation volumes can reshape it on the GPU: its meshes have skins, a rigid one's with no weights, which
+	/// skins it by its object's transform only while something deforms it (<see cref="MeshObject.IsSkinned"/>).
+	/// </summary>
+	internal bool Deformable { get; private set; }
+
+	/// <summary>
 	/// The model's meshes - what <see cref="Draw.Mesh"/> indexes.
 	/// </summary>
 	internal int ModelMeshCount => skins.Length;
@@ -176,7 +183,7 @@ public sealed class RenderMesh
 	internal int TintOffsetForLod( int lod ) => tintOffsets[Base( lod )];
 
 	/// <summary>
-	/// A model mesh's skinning, or null if it isn't skinned.
+	/// A model mesh's skinning, or null if it has none. A rigid mesh's has no bones or weights.
 	/// </summary>
 	internal MeshSkin SkinFor( int mesh ) => (uint)mesh < (uint)skins.Length ? skins[mesh] : null;
 
@@ -188,6 +195,7 @@ public sealed class RenderMesh
 		skins = meshSkins ?? [];
 		BindPose = bindPose ?? [];
 		IsSkinned = skins.Any( x => x is { BoneCount: > 0 } or { Morphs: true } );
+		Deformable = skins.Any( x => x is not null );
 	}
 
 	/// <summary>

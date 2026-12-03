@@ -402,7 +402,7 @@ public class SkinningTests : RenderGpuTest
 	}
 
 	/// <summary>The model drawn once from a fixed camera, as 8-bit sRGB.</summary>
-	byte[] Render( RenderMesh mesh, Transform transform, Transform[] bones, IMorphSource morphs = null, Vector3? focus = null, float distance = 1.4f, GpuMaterial material = null, ShaderParameters objectAttributes = null, ShaderParameters viewAttributes = null, RenderObject extra = null, bool parallel = false )
+	byte[] Render( RenderMesh mesh, Transform transform, Transform[] bones, IMorphSource morphs = null, Vector3? focus = null, float distance = 1.4f, GpuMaterial material = null, ShaderParameters objectAttributes = null, ShaderParameters viewAttributes = null, RenderObject extra = null, bool parallel = false, DeformationVolume[] volumes = null )
 	{
 		var system = new RenderSystem { ParallelRecording = parallel };
 		var target = ViewTarget.Create( new Vector2Int( Width, Height ), 1, TextureFormat.RGBA16161616F, TextureFormat.D32FS8, "Skinning" );
@@ -411,11 +411,15 @@ public class SkinningTests : RenderGpuTest
 			var world = new RenderWorld();
 			world.Lighting.SunDirection = new Vector3( -0.4f, 0.6f, -0.7f ).Normal;
 			world.Lighting.AmbientColor = new Color( 0.2f, 0.2f, 0.2f, 1 );
-			var obj = new MeshObject( mesh, transform ) { MorphSource = morphs, MaterialOverride = material, Attributes = objectAttributes };
+			var obj = new MeshObject( mesh, transform ) { MorphSource = morphs, MaterialOverride = material, Attributes = objectAttributes, DeformationVolumes = volumes ?? [] };
 			if ( bones is not null )
 			{
 				obj.SetBones( bones );
 				obj.LocalBounds = new BBox( mesh.Bounds.Mins - 40, mesh.Bounds.Maxs + 40 );
+			}
+			else if ( volumes is not null )
+			{
+				obj.LocalBounds = new BBox( mesh.Bounds.Mins - mesh.Bounds.Size, mesh.Bounds.Maxs + mesh.Bounds.Size );
 			}
 
 			world.Add( obj );
@@ -504,6 +508,71 @@ public class SkinningTests : RenderGpuTest
 			RenderHost.Current = previousHost;
 		}
 	}
+
+	/// <summary>
+	/// Deformation volumes move a model without bones or morphs (sbox-public#12523). The box, rigid and in the shared pages,
+	/// under a volume that moves everything up draws as the box moved up that far does, skinned with no weights by its
+	/// transform, drawn GPU-driven or not; without volumes it draws rigid, where it stands.
+	/// </summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void DeformationMovesABonelessModel( bool gpuDriven )
+	{
+		const string path = "models/dev/box.vmdl";
+		using var backend = new BackendDevice( Device ) { GpuDriven = gpuDriven };
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+
+		try
+		{
+			var mesh = backend.LoadModel( path );
+			if ( mesh is null ) { Missing.Content( $"{path} isn't built" ); return; }
+			Assert.IsFalse( mesh.IsSkinned, "the box has no bones or morphs" );
+			Assert.IsTrue( mesh.Deformable, "but can be deformed" );
+
+			var raise = new Vector3( 0, 0, mesh.Bounds.Size.z * 0.1f );
+			Assert.IsFalse( new MeshObject( mesh, Transform.Zero ).IsSkinned, "undeformed, it draws rigid" );
+			var plain = Render( mesh, Transform.Zero, null );
+			var moved = Render( mesh, new Transform( raise ), null );
+
+			var deformed = Render( mesh, Transform.Zero, null, volumes: [MoveBy( raise )] );
+			Save( deformed, Width, Height, $"skinning-deformed-rigid{(gpuDriven ? "-gpudriven" : "")}" );
+
+			var toPlain = MeanDifference( deformed, plain );
+			var toMoved = MeanDifference( deformed, moved );
+			Assert.IsTrue( toPlain > 1, $"deformed, it moves: mean difference {toPlain:F3}" );
+			Assert.IsTrue( toMoved < 0.25, $"it's where the box moved up is: mean difference {toMoved:F3} (unmoved {toPlain:F3})" );
+
+			var again = Render( mesh, Transform.Zero, null );
+			Assert.IsTrue( MeanDifference( again, plain ) < 0.05, $"undeformed again, it draws where it stands: mean difference {MeanDifference( again, plain ):F3}" );
+		}
+		finally
+		{
+			Device.WaitIdle();
+			RenderHost.Current = previousHost;
+		}
+	}
+
+	/// <summary>
+	/// A volume over everything that moves it by <paramref name="offset"/>: an infinite shape (<c>DEFORMATION_SHAPE_INFINITE</c>)
+	/// at full weight, transforming (<c>DEFORMATION_OP_TRANSFORM</c>) with normals kept (<c>DEFORMATION_NORMAL_PRESERVE</c>).
+	/// </summary>
+	static DeformationVolume MoveBy( Vector3 offset ) => new()
+	{
+		ModelToVolumeRow0 = new Vector4( 1, 0, 0, 0 ),
+		ModelToVolumeRow1 = new Vector4( 0, 1, 0, 0 ),
+		ModelToVolumeRow2 = new Vector4( 0, 0, 1, 0 ),
+		VolumeToModelRow0 = new Vector4( 1, 0, 0, 0 ),
+		VolumeToModelRow1 = new Vector4( 0, 1, 0, 0 ),
+		VolumeToModelRow2 = new Vector4( 0, 0, 1, 0 ),
+		AmountFalloff = new Vector4( 1, 0, 0, 0 ),
+		WeightOperation = new Vector4( 1, 2, 2, 0 ),
+		CenterShape = new Vector4( 0, 0, 0, 1000 ),
+		TransformRow0 = new Vector4( 1, 0, 0, offset.x ),
+		TransformRow1 = new Vector4( 0, 1, 0, offset.y ),
+		TransformRow2 = new Vector4( 0, 0, 1, offset.z ),
+	};
 
 	/// <summary>
 	/// A frame that needs more of the vertex cache than its region after its skinning was recorded (a nested view, here an

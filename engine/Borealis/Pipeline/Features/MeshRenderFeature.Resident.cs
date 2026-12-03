@@ -14,8 +14,8 @@ internal sealed partial class MeshRenderFeature
 	/// </summary>
 	internal bool ResidentCandidate( MeshObject obj, GpuDevice device )
 	{
-		// A skinned model's geometry isn't in the shared pages resident draws read, rigid or not
-		if ( obj.Mesh is not { } model || model.IsSkinned || obj.MorphSource is not null ) return false;
+		// A skinned model's geometry isn't in the shared pages resident draws read, rigid or not; a deformed rigid one skins
+		if ( obj.Mesh is not { } model || model.IsSkinned || obj.IsSkinned || obj.MorphSource is not null ) return false;
 		if ( obj.Attributes is not null || obj.AttributesFrom is not null || obj.Callbacks is not null || obj.LayerMatch != LayerMatch.None || obj.ShadowTwoSided ) return false;
 		if ( obj.Tint.a < 1 || !obj.DepthPrepass || !obj.DrawsOpaque || obj.Overlay || obj.Bloom || obj.Decal || obj.AfterUI || (obj.WantsFrameBufferCopy && NoGpuDrivenReaders) ) return false;
 
@@ -61,7 +61,7 @@ internal sealed partial class MeshRenderFeature
 	/// </summary>
 	internal bool ResidentOverlayCandidate( MeshObject obj, GpuDevice device )
 	{
-		if ( obj.LayerMatch != LayerMatch.StaticOverlay || obj.Mesh is not { } model || model.IsSkinned || obj.MorphSource is not null ) return false;
+		if ( obj.LayerMatch != LayerMatch.StaticOverlay || obj.Mesh is not { } model || model.IsSkinned || obj.IsSkinned || obj.MorphSource is not null ) return false;
 		if ( obj.Attributes is not null || obj.AttributesFrom is not null || obj.Callbacks is not null || obj.WantsFrameBufferCopy || obj.WantsStencil ) return false;
 		if ( !UseMeshMaterials || model.LodCount != 1 ) return false;
 
@@ -81,7 +81,7 @@ internal sealed partial class MeshRenderFeature
 	internal bool OverlayDrawnAfter( MeshObject obj, GpuDevice device )
 	{
 		if ( obj.LayerMatch != LayerMatch.StaticOverlay || obj.Mesh is not { } model || obj.AttributesFrom is not null || obj.Callbacks is not null ) return false;
-		if ( obj.Attributes is not null || model.IsSkinned || obj.MorphSource is not null || obj.WantsFrameBufferCopy ) return true;
+		if ( obj.Attributes is not null || model.IsSkinned || obj.IsSkinned || obj.MorphSource is not null || obj.WantsFrameBufferCopy ) return true;
 
 		if ( obj.MaterialOverride is { } materialOverride ) return !device.TakesOverlay( materialOverride );
 		for ( int lod = 0; lod < model.LodCount; lod++ )

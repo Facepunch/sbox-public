@@ -68,9 +68,9 @@ internal sealed partial class MeshRenderFeature
 
 	/// <summary>
 	/// Write bones once per mesh per frame: world pose after inverse bind pose (<c>SetupBones</c>), and take each computed
-	/// mesh's vertex-cache block before any draw names its slot. Skeleton-free meshes stay rigid. Returns false when a mesh
-	/// this LOD draws found no room in the cache this frame: the object is left out of the frame's draws (the cache grows as
-	/// the next frame starts) rather than drawn from a block skinned for another object.
+	/// mesh's vertex-cache block before any draw names its slot. Skeleton-free meshes stay rigid unless morphed or deformed.
+	/// Returns false when a mesh this LOD draws found no room in the cache this frame: the object is left out of the frame's
+	/// draws (the cache grows as the next frame starts) rather than drawn from a block skinned for another object.
 	/// </summary>
 	bool WriteBones( MeshObject obj, int lod, in Matrix objectToWorld, Color tint, TransformBuffer transforms )
 	{
@@ -101,16 +101,16 @@ internal sealed partial class MeshRenderFeature
 				continue;
 			}
 
+			// Deformation and morphs require compute skinning even with one weight; a rigid mesh is skinned with no weights
+			// while something morphs or deforms it, and drawn at its transform otherwise
 			var skin = mesh.SkinFor( m );
-			if ( skin is null )
+			var computed = skin is not null && ((skin.BoneCount > 0 && skin.UsesVertexCache) || obj.IsDeformed || (skin.Morphs && obj.MorphSource is not null));
+			if ( skin is null || (skin.BoneCount == 0 && !skin.Morphs && !computed) )
 			{
 				obj.SkinSlots[m] = transforms.Add( objectToWorld, tint );
 				continue;
 			}
 
-			// Deformation and morphs require compute skinning even with one weight; a rigid mesh is skinned with no weights
-			// while something morphs it
-			var computed = (skin.BoneCount > 0 && skin.UsesVertexCache) || obj.IsDeformed || (skin.Morphs && obj.MorphSource is not null);
 			var cacheOffset = computed ? GpuContext.AllocateVertexCache( skin.VertexCount ) : -1;
 			if ( computed && cacheOffset < 0 )
 			{
@@ -119,7 +119,7 @@ internal sealed partial class MeshRenderFeature
 				continue;
 			}
 
-			// A rigid mesh that morphs: its transform and morph entry
+			// A rigid mesh that morphs or is deformed: its transform and morph entry
 			if ( skin.BoneCount == 0 )
 			{
 				var rigid = obj.SkinSlots[m] = transforms.AddMorphable( objectToWorld, tint );

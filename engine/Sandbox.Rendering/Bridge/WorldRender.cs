@@ -776,6 +776,17 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 
 			mesh.LocalBounds = ToLocal( model.Bounds, mesh.Transform );
 		}
+		else if ( ((change & (SceneObjectChange.Bones | SceneObjectChange.Model)) != 0 || meshChanged) && sceneObject is SceneModel rigidModel && mesh.Mesh is { Deformable: true } rigidMesh )
+		{
+			// A rigid model deforms too, skinned with no weights by its transform. Its bounds are padded by a quarter while it
+			// does, as native pads an animatable object's
+			var volumes = MemoryMarshal.Cast<SceneDeformationVolumeData, DeformationVolume>( rigidModel.DeformationVolumes );
+			if ( !volumes.SequenceEqual( mesh.DeformationVolumes ) ) mesh.DeformationVolumes = volumes.ToArray();
+
+			var bounds = rigidMesh.Bounds;
+			var padding = volumes.Length > 0 ? bounds.Size * 0.125f : Vector3.Zero;
+			mesh.LocalBounds = new BBox( bounds.Mins - padding, bounds.Maxs + padding );
+		}
 	}
 
 	/// <summary>An aggregate's model and fragments, or null; <paramref name="waiting"/> while its model is still loading.</summary>

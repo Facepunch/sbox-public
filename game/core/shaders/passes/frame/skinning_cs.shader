@@ -33,6 +33,7 @@ uint g_nMorphTextureAtlasWidth < Attribute( "MorphTextureAtlasWidth" ); >;
 DynamicCombo( D_MORPH, 0..1, Sys( ALL ) );
 
 ByteAddressBuffer g_inputVB < Attribute( "InputVB" ); >;
+uint g_nInputVBOffset < Attribute( "InputVBOffset" ); >;	// Where its vertices start in g_inputVB: a rigid mesh's are in a shared page
 RWByteAddressBuffer g_outputVB < Attribute( "OutputVB" ); >;
 
 uint g_nVertexCount < Attribute( "VertexCount" ); >;
@@ -163,7 +164,7 @@ void EncodeTangentSpace( float3 vNormal, float3 vTangent, float flTangentSign, i
 	InstanceParams_t inst = g_instances[ nInstanceId ];
 
 	// Position starts at byte zero of each input vertex.
-	uint nVertexBaseOffset = (inst.nSrcBufferOffset + nVertexId) * g_nVertexSizeInBytes;
+	uint nVertexBaseOffset = g_nInputVBOffset + (inst.nSrcBufferOffset + nVertexId) * g_nVertexSizeInBytes;
 	float3 vPosOs = asfloat( g_inputVB.Load3( nVertexBaseOffset ) );
 
 	float3 vNormalOs;

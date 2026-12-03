@@ -31,6 +31,7 @@ internal sealed partial class BackendContext
 		public static readonly int DeformationAnchors = AttributeIds.Of( "DeformationAnchors" );
 		public static readonly int DeformationVolumes = AttributeIds.Of( "DeformationVolumes" );
 		public static readonly int InputVB = AttributeIds.Of( "InputVB" );
+		public static readonly int InputVBOffset = AttributeIds.Of( "InputVBOffset" );
 		public static readonly int InstanceCount = AttributeIds.Of( "InstanceCount" );
 		public static readonly int Instances_t = AttributeIds.Of( "Instances_t" );
 		public static readonly int MorphTextureAtlasWidth = AttributeIds.Of( "MorphTextureAtlasWidth" );
@@ -93,6 +94,7 @@ internal sealed partial class BackendContext
 				}
 
 				attributes.SetById( SkinningIds.InputVB, vb.Buffer );
+				attributes.SetById( SkinningIds.InputVBOffset, vb.Offset );
 				attributes.SetById( SkinningIds.VertexSize, vb.Stride );
 				attributes.SetById( SkinningIds.BoneIdxOffset, vb.BoneIndexOffset );
 				attributes.SetById( SkinningIds.BoneIdxBits, vb.BoneIndexBits );

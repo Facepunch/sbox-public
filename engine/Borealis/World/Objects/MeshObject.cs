@@ -464,14 +464,15 @@ public sealed class MeshObject : RenderObject
 	internal ReadOnlySpan<Matrix3x4> BoneMatrices => boneMatrices;
 
 	/// <summary>
-	/// Whether it's drawn skinned, from bones: its mesh has a skeleton or morphs, and something poses, morphs or deforms it.
+	/// Whether it's drawn skinned, from bones: its mesh has a skeleton or morphs, and something poses, morphs or deforms it;
+	/// or its mesh is rigid and deformation volumes deform it, skinned with no weights by its transform.
 	/// One nothing does draws rigid at its transform, its vertices as they're stored, as a model placed as it is always has
 	/// (native's <c>BaseSceneObjectDesc</c>).
 	/// </summary>
 	internal bool IsSkinned
 	{
 		[MethodImpl( MethodImplOptions.AggressiveInlining )]
-		get => mesh is { IsSkinned: true } && (boneMatrices.Length > 0 || MorphSource is not null || DeformationVolumes.Length > 0);
+		get => mesh is { } drawn && (drawn.IsSkinned && (boneMatrices.Length > 0 || MorphSource is not null) || drawn.Deformable && DeformationVolumes.Length > 0);
 	}
 
 	/// <summary>

@@ -26,15 +26,15 @@ internal interface IBackendGeometry
 }
 
 /// <summary>
-/// One vertex buffer of a skinned model mesh, as compute skinning (<c>skinning_cs</c>) reads it: where its vertices go in
-/// the mesh's block of the vertex cache, and native's <c>VertexBufferLayout_t</c> (<c>DeriveVertexBufferLayoutFromFields</c>),
-/// with -1 for a field it doesn't have.
+/// One vertex buffer of a skinned model mesh, as compute skinning (<c>skinning_cs</c>) reads it: the byte it starts at in
+/// its buffer (a rigid mesh's is in a GPU-driven page), where its vertices go in the mesh's block of the vertex cache, and
+/// native's <c>VertexBufferLayout_t</c> (<c>DeriveVertexBufferLayoutFromFields</c>), with -1 for a field it doesn't have.
 /// </summary>
 internal readonly record struct SkinnedVertexBuffer( BufferHandle Buffer, int VertexCount, int CacheOffset, int Stride, int BoneIndexOffset, int BoneIndexBits,
-	int BoneWeightOffset, int NormalOffset, int TangentOffset, bool CompressedTangentFrame )
+	int BoneWeightOffset, int NormalOffset, int TangentOffset, bool CompressedTangentFrame, int Offset )
 {
 	/// <summary>Native's layout of a vertex buffer's fields for skinning.</summary>
-	public static SkinnedVertexBuffer From( BufferHandle buffer, MeshVertexBuffer source, int cacheOffset )
+	public static SkinnedVertexBuffer From( BufferHandle buffer, long offset, MeshVertexBuffer source, int cacheOffset )
 	{
 		int boneIndices = -1, boneIndexBits = 8, boneWeights = -1, normal = 0, tangent = -1;
 		var compressed = false;
@@ -60,7 +60,7 @@ internal readonly record struct SkinnedVertexBuffer( BufferHandle Buffer, int Ve
 			}
 		}
 
-		return new SkinnedVertexBuffer( buffer, source.Count, cacheOffset, source.Stride, boneIndices, boneIndexBits, boneWeights, normal, tangent, compressed );
+		return new SkinnedVertexBuffer( buffer, source.Count, cacheOffset, source.Stride, boneIndices, boneIndexBits, boneWeights, normal, tangent, compressed, checked((int)offset) );
 	}
 }
 
@@ -72,10 +72,13 @@ internal readonly record struct VertexCacheDraw( DrawGeometry Geometry, int Firs
 /// </summary>
 internal interface ISkinnedGeometry : IBackendGeometry
 {
-	/// <summary>A skinned mesh's vertex buffers, in order; empty for a mesh that isn't skinned.</summary>
+	/// <summary>A mesh's vertex buffers, in order, as compute skinning reads them; a rigid mesh's for deformation.</summary>
 	SkinnedVertexBuffer[] SkinnedBuffers( int mesh );
 
-	/// <summary>How a skinned mesh's draw reads the vertex cache, or null when the mesh isn't skinned.</summary>
+	/// <summary>
+	/// How a mesh's draw reads the vertex cache, or null when it can't: a rigid mesh's are made the first time they're asked
+	/// for, as something deforms it.
+	/// </summary>
 	VertexCacheDraw? VertexCacheFor( int mesh, int drawCall );
 }
 
@@ -139,6 +142,11 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 	readonly int[][] meshletRequested;
 	readonly SkinnedVertexBuffer[][] skinnedBuffers;
 	readonly VertexCacheDraw?[][] vertexCacheDraws;
+
+	// A rigid mesh's vertex buffers' page slots, which its draws from the vertex cache read once something deforms it
+	// (RigidVertexCacheDraws); null for an animated mesh
+	readonly int[][] rigidVertexSlots;
+
 	readonly List<BufferHandle> buffers = new();
 
 	// Its vertices and indices in the GPU-driven pages (slot, bytes), given back when it's freed
@@ -257,6 +265,7 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 		levels = new GeneratedLevels[file.Meshes.Count][];
 		skinnedBuffers = new SkinnedVertexBuffer[file.Meshes.Count][];
 		vertexCacheDraws = new VertexCacheDraw?[file.Meshes.Count][];
+		rigidVertexSlots = new int[file.Meshes.Count][];
 		try
 		{
 			Make( file );
@@ -360,29 +369,29 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 			var mesh = file.Meshes[m];
 			var skinned = Animated( mesh );
 
-			// Static geometry can share pages. Compute skinning reads each vertex buffer from offset zero, and falls back to CPU-driven drawing if no raw slot is available.
+			// Static geometry can share pages, which compute skinning reads a deformed rigid mesh's vertices from. An animated
+			// mesh's buffers are its own, and fall back to CPU-driven drawing if no raw slot is available.
 			var tables = skinned ? null : device.GpuDrivenTables;
 			var indexTables = skinned && device.GpuDrivenSkinned ? device.GpuDrivenTables : tables;
 			var vertexBuffers = new (BufferHandle Buffer, long Offset, VertexLayout Layout, bool Compressed, int PageSlot)[mesh.VertexBuffers.Count];
 			for ( int v = 0; v < vertexBuffers.Length; v++ )
 			{
-				vertexBuffers[v] = Upload( gpu, mesh.VertexBuffers[v], $"{file.Name} {mesh.Name} vertices {v}", skinned, tables );
+				vertexBuffers[v] = Upload( gpu, mesh.VertexBuffers[v], $"{file.Name} {mesh.Name} vertices {v}", tables );
 				if ( skinned && indexTables is not null ) vertexBuffers[v].PageSlot = gpu.TryBindlessIndex( vertexBuffers[v].Buffer, out var slot, BackendDevice.RawBufferReserve ) ? Slotted( slot ) : device.NoteSkinnedWithoutSlot( file.Name );
 			}
 
-			// Compute skinning reads a skinned mesh's vertex buffers by byte address, and writes each into the mesh's block
-			// of the vertex cache after the ones before it (CRenderMesh's m_VBSizeOffsets)
-			skinnedBuffers[m] = [];
-			if ( skinned )
+			// Compute skinning reads a mesh's vertex buffers by byte address, and writes each into the mesh's block of the
+			// vertex cache after the ones before it (CRenderMesh's m_VBSizeOffsets): an animated mesh's as it's posed or
+			// morphed, a rigid one's once something deforms it
+			skinnedBuffers[m] = new SkinnedVertexBuffer[vertexBuffers.Length];
+			var cacheOffset = 0;
+			for ( int v = 0; v < vertexBuffers.Length; v++ )
 			{
-				skinnedBuffers[m] = new SkinnedVertexBuffer[vertexBuffers.Length];
-				var cacheOffset = 0;
-				for ( int v = 0; v < vertexBuffers.Length; v++ )
-				{
-					skinnedBuffers[m][v] = SkinnedVertexBuffer.From( vertexBuffers[v].Buffer, mesh.VertexBuffers[v], cacheOffset );
-					cacheOffset += mesh.VertexBuffers[v].Count;
-				}
+				skinnedBuffers[m][v] = SkinnedVertexBuffer.From( vertexBuffers[v].Buffer, vertexBuffers[v].Offset, mesh.VertexBuffers[v], cacheOffset );
+				cacheOffset += mesh.VertexBuffers[v].Count;
 			}
+
+			if ( !skinned ) rigidVertexSlots[m] = vertexBuffers.Select( x => x.PageSlot ).ToArray();
 
 			var indexBuffers = new (BufferHandle Buffer, long Offset, IndexFormat Format, BufferHandle Page, int PageSlot, uint PageFirst)[mesh.IndexBuffers.Count];
 			for ( int i = 0; i < indexBuffers.Length; i++ )
@@ -407,7 +416,7 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 			draws[m] = new DrawGeometry[mesh.DrawCalls.Count];
 			meshletRequested[m] = new int[mesh.DrawCalls.Count];
 			levels[m] = new GeneratedLevels[mesh.DrawCalls.Count];
-			vertexCacheDraws[m] = new VertexCacheDraw?[mesh.DrawCalls.Count];
+			vertexCacheDraws[m] = skinned ? new VertexCacheDraw?[mesh.DrawCalls.Count] : null;
 			var firstVertexId = 0;
 			var cacheIds = modelIds[m];
 			for ( int d = 0; d < mesh.DrawCalls.Count; d++ )
@@ -440,24 +449,79 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 
 				draws[m][d] = new DrawGeometry( vertices.Buffer, vertices.Offset + vertexOffset, indices.Buffer, indices.Offset + indexOffset, indices.Format, call.BaseVertex, vertices.Layout, !vertices.Compressed, pooled );
 
-				// Both ID streams must fit within the range that floats can represent exactly.
-				if ( skinned && cacheIds is not null && cacheIds[d].IdReach is var reach && reach <= BackendDevice.VertexIdLimit )
+				if ( skinned && cacheIds is not null )
+					vertexCacheDraws[m][d] = VertexCacheDrawOf( mesh, m, d, firstVertexId, skinnedBuffers[m][vertexIndex].CacheOffset, cacheIds[d].IdReach, vertices.PageSlot, vertexCount, indexTables );
+
+				firstVertexId += call.VertexCount;
+			}
+		}
+	}
+
+	/// <summary>
+	/// How draw <paramref name="d"/> of mesh <paramref name="m"/> reads the vertex cache, its geometry pooled in
+	/// <paramref name="tables"/> when given; null when its ids reach past what floats count.
+	/// </summary>
+	VertexCacheDraw? VertexCacheDrawOf( ModelMesh mesh, int m, int d, int firstVertexId, int cacheVertex, long reach, int pageSlot, int vertexCount, GpuDrivenTables tables )
+	{
+		// Both ID streams must fit within the range that floats can represent exactly.
+		if ( reach > BackendDevice.VertexIdLimit )
+		{
+			device.Warn?.Invoke( $"Borealis.Vulkan: {File.Name} {mesh.Name} draw {d} reaches vertex ID {reach} (limit {BackendDevice.VertexIdLimit}), skipping vertex-cache draw" );
+			return null;
+		}
+
+		var geometry = draws[m][d];
+		var cacheLayout = device.Layout( new VertexLayout( geometry.Layout.Stride, geometry.Layout.Fields, vertexCache: true ) );
+		var reachCount = (int)Math.Min( reach - Math.Max( firstVertexId, cacheVertex ), vertexCount );
+		var cachePooled = tables is not null && geometry.Pooled is { } p && tables.VertexCacheGeometry( pageSlot, geometry.VertexOffset, geometry.Layout, reachCount, firstVertexId, cacheVertex ) is var cacheRecord and not 0
+			? p with { GeometryRecord = cacheRecord, PositionPage = tables.PositionStream( cacheRecord ).Page, PositionOffset = tables.PositionStream( cacheRecord ).Offset }
+			: (PooledGeometry?)null;
+		return new VertexCacheDraw( geometry with { Layout = cacheLayout, Pooled = cachePooled }, firstVertexId, cacheVertex, reach );
+	}
+
+	/// <summary>
+	/// A rigid mesh's draws from the vertex cache, made the first time something deforms it rather than as it loads: most
+	/// rigid meshes never are, and their ids would widen the device's vertex ids to the largest of them. Null for a mesh
+	/// that isn't rigid, or once the model is freed.
+	/// </summary>
+	VertexCacheDraw?[] RigidVertexCacheDraws( int m )
+	{
+		if ( rigidVertexSlots[m] is not { } pageSlots ) return null;
+		lock ( rigidVertexSlots )
+		{
+			if ( vertexCacheDraws[m] is { } made ) return made;
+			if ( freed ) return null;
+
+			var mesh = File.Meshes[m];
+			var ids = VertexCacheIds( mesh );
+			long needed = 0;
+			foreach ( var (_, _, reach) in ids )
+			{
+				if ( reach <= BackendDevice.VertexIdLimit ) needed = Math.Max( needed, reach );
+			}
+
+			if ( needed > 0 ) _ = device.VertexIdsFor( (int)needed );
+
+			// Pooled for GPU-driven draws as an animated mesh's are
+			var tables = device.GpuDrivenSkinned ? device.GpuDrivenTables : null;
+			var cacheDraws = new VertexCacheDraw?[mesh.DrawCalls.Count];
+			var firstVertexId = 0;
+			for ( int d = 0; d < cacheDraws.Length; d++ )
+			{
+				var call = mesh.DrawCalls[d];
+				if ( call.IndexCount > 0 )
 				{
-					var cacheLayout = device.Layout( new VertexLayout( vertices.Layout.Stride, vertices.Layout.Fields, vertexCache: true ) );
-					var cacheVertex = skinnedBuffers[m][vertexIndex].CacheOffset;
-					var reachCount = (int)Math.Min( reach - Math.Max( firstVertexId, cacheVertex ), vertexCount );
-					var cachePooled = pooled is { } p && indexTables.VertexCacheGeometry( vertices.PageSlot, vertices.Offset + vertexOffset, vertices.Layout, reachCount, firstVertexId, cacheVertex ) is var cacheRecord and not 0
-						? p with { GeometryRecord = cacheRecord, PositionPage = indexTables.PositionStream( cacheRecord ).Page, PositionOffset = indexTables.PositionStream( cacheRecord ).Offset }
-						: (PooledGeometry?)null;
-					vertexCacheDraws[m][d] = new VertexCacheDraw( draws[m][d] with { Layout = cacheLayout, Pooled = cachePooled }, firstVertexId, cacheVertex, reach );
-				}
-				else if ( skinned && cacheIds is not null )
-				{
-					device.Warn?.Invoke( $"Borealis.Vulkan: {file.Name} {mesh.Name} draw {d} reaches vertex ID {cacheIds[d].IdReach} (limit {BackendDevice.VertexIdLimit}), skipping vertex-cache draw" );
+					var (vertexIndex, vertexOffset) = call.VertexBuffers.Count > 0 ? call.VertexBuffers[0] : (0, 0);
+					var source = mesh.VertexBuffers[vertexIndex];
+					var vertexCount = (int)(((long)source.Count * source.Stride - vertexOffset) / Math.Max( draws[m][d].Layout.Stride, 1 ));
+					cacheDraws[d] = VertexCacheDrawOf( mesh, m, d, firstVertexId, skinnedBuffers[m][vertexIndex].CacheOffset, ids[d].IdReach, pageSlots[vertexIndex], vertexCount, tables );
 				}
 
 				firstVertexId += call.VertexCount;
 			}
+
+			System.Threading.Volatile.Write( ref vertexCacheDraws[m], cacheDraws );
+			return cacheDraws;
 		}
 	}
 
@@ -475,9 +539,10 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 	/// A vertex buffer on the GPU, and where it starts there: in a GPU-driven page when <paramref name="tables"/> is given,
 	/// which both paths draw from, else a buffer of its own. Normals in the older
 	/// 8:8:8:8 encoding are repacked as 10:10:10:2, as native does for shaders that decode it (every s&amp;box shader that
-	/// reads <c>UncompressedTangentFrame</c>). Skinned meshes' buffers are storage buffers too, which compute skinning reads.
+	/// reads <c>UncompressedTangentFrame</c>). Its own buffer is a storage buffer too, as pages are, which compute skinning
+	/// reads: a rigid mesh's once something deforms it.
 	/// </summary>
-	(BufferHandle Buffer, long Offset, VertexLayout Layout, bool Compressed, int PageSlot) Upload( Device gpu, MeshVertexBuffer source, string name, bool storage, GpuDrivenTables tables )
+	(BufferHandle Buffer, long Offset, VertexLayout Layout, bool Compressed, int PageSlot) Upload( Device gpu, MeshVertexBuffer source, string name, GpuDrivenTables tables )
 	{
 		var data = source.Data;
 		var fields = new List<VertexLayout.Field>();
@@ -503,7 +568,7 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 			return (page, offset, layout, source.CompressedTangentFrame, slot);
 		}
 
-		var buffer = gpu.CreateBuffer( new BufferInfo { Size = Math.Max( data.Length, 4 ), Usage = storage ? BufferUsage.Vertex | BufferUsage.Storage : BufferUsage.Vertex, Name = name } );
+		var buffer = gpu.CreateBuffer( new BufferInfo { Size = Math.Max( data.Length, 4 ), Usage = BufferUsage.Vertex | BufferUsage.Storage, Name = name } );
 		if ( data.Length > 0 ) gpu.WriteBuffer( buffer, data );
 		buffers.Add( buffer );
 		return (buffer, 0, layout, source.CompressedTangentFrame, -1);
@@ -516,7 +581,7 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 
 	SkinnedVertexBuffer[] ISkinnedGeometry.SkinnedBuffers( int mesh ) => (uint)mesh < (uint)skinnedBuffers.Length ? skinnedBuffers[mesh] : [];
 
-	VertexCacheDraw? ISkinnedGeometry.VertexCacheFor( int mesh, int drawCall ) => vertexCacheDraws[mesh][drawCall];
+	VertexCacheDraw? ISkinnedGeometry.VertexCacheFor( int mesh, int drawCall ) => (System.Threading.Volatile.Read( ref vertexCacheDraws[mesh] ) ?? RigidVertexCacheDraws( mesh ))?[drawCall];
 
 	long lastUsedFrame = -1;
 
@@ -540,17 +605,18 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 
 	/// <summary>
 	/// What native's model gives Borealis to skin a mesh with (<c>RenderTools.GetModelMeshSkinning</c>): its bones' inverse bind poses
-	/// and the model bones they are, its weights per vertex and its vertices across its buffers. Null when it isn't skinned,
-	/// or has no bone table, as native writes nothing for a mesh without one.
+	/// and the model bones they are, its weights per vertex and its vertices across its buffers. A rigid mesh's has no bones
+	/// or weights. Null when it has no bone table, as native writes nothing for a mesh without one.
 	/// </summary>
 	static RenderMesh.MeshSkin Skin( ModelFile file, int mesh )
 	{
 		var source = file.Meshes[mesh];
 
-		// A rigid mesh that morphs (a model built in code without bones) skins with no weights: by its object's transform
+		// A rigid mesh skins with no weights, by its object's transform, while it morphs (a model built in code without bones)
+		// or something deforms it
 		if ( !source.IsSkinned )
 		{
-			return Morphs( source ) ? new RenderMesh.MeshSkin { VertexCount = source.VertexBuffers.Sum( x => x.Count ), InverseBindPoses = [], MasterBones = [], Morphs = true } : null;
+			return new RenderMesh.MeshSkin { VertexCount = source.VertexBuffers.Sum( x => x.Count ), InverseBindPoses = [], MasterBones = [], Morphs = Morphs( source ) };
 		}
 
 		int[] masters;
@@ -698,11 +764,16 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 	public void Free()
 	{
 		freed = true;
-		for ( int m = 0; m < draws.Length; m++ )
+
+		// Not while a rigid mesh's draws from the vertex cache are being made from them (RigidVertexCacheDraws)
+		lock ( rigidVertexSlots )
 		{
-			if ( draws[m] is { } meshDraws ) Array.Clear( meshDraws );
-			if ( vertexCacheDraws[m] is { } cacheDraws ) Array.Clear( cacheDraws );
-			skinnedBuffers[m] = [];
+			for ( int m = 0; m < draws.Length; m++ )
+			{
+				if ( draws[m] is { } meshDraws ) Array.Clear( meshDraws );
+				if ( vertexCacheDraws[m] is { } cacheDraws ) Array.Clear( cacheDraws );
+				skinnedBuffers[m] = [];
+			}
 		}
 
 		foreach ( var buffer in buffers ) device.Gpu.Destroy( buffer );
