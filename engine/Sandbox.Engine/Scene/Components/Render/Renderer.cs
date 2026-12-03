@@ -109,6 +109,9 @@ public abstract class Renderer : Component, SceneObjectCallbacks
 		if ( attributes is null || !_sceneObject.IsValid() )
 			return;
 
+		if ( _attributes is null && attributes.IsEmpty )
+			return;
+
 		_attributes ??= RenderAttributes.CreateManaged();
 		attributes.MergeTo( _attributes );
 	}
