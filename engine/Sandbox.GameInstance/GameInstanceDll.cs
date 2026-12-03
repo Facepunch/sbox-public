@@ -1068,6 +1068,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 				return;
 			}
 
+			project.IsServerProject = Application.IsDedicatedServer;
 			gameIdent = project.Package.FullIdent;
 		}
 

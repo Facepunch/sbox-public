@@ -708,11 +708,10 @@ public partial class ResourceSystem
 				}
 			}
 
-			//
-			// garry: wtf is this for? maps?
-			//
-			if ( Application.IsDedicatedServer )
+			if ( Application.GamePackage is LocalPackage { Project.IsServerProject: true } )
 			{
+				// dedi running an .sbproj: AddNewServerPackages' detection (and all of CloudAsset) is editor-only
+				// so naively register ALL required cloud assets for clients to fetch so they're covered (sucks)
 				InstallReferences( se );
 			}
 

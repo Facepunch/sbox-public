@@ -99,6 +99,12 @@ public sealed partial class Project
 	public bool IsReadOnly { get; private set; }
 
 	/// <summary>
+	/// True if this is running on a dedicated server, provided as an .sbproj
+	/// </summary>
+	[JsonIgnore]
+	internal bool IsServerProject { get; set; }
+
+	/// <summary>
 	/// The config JSON a read-only project was created from, in place of reading <see cref="ConfigFilePath"/>.
 	/// </summary>
 	private string _embeddedConfigJson;
