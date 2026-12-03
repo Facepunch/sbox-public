@@ -163,7 +163,11 @@ internal static class Png
 				previous = row;
 
 				var o = ((y0 + y * dy) * width + x0) * 4;
-				for ( int x = 0; x < w; x++, o += dx * 4 ) Pixel( row, x, rgba.AsSpan( o, 4 ) );
+				// Consecutive RGBA8 pixels are already in output order after unfiltering.
+				if ( colorType == 6 && depth == 8 && dx == 1 )
+					row.CopyTo( rgba.AsSpan( o ) );
+				else
+					for ( int x = 0; x < w; x++, o += dx * 4 ) Pixel( row, x, rgba.AsSpan( o, 4 ) );
 			}
 		}
 
