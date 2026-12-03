@@ -249,13 +249,17 @@ public sealed class CubeCapture : IDisposable
 		BackendDevice.SetLayout( source, layout == ImageLayout.Undefined ? ImageLayout.CopySource : layout );
 	}
 
+	// One filter output for each mip after mip 0 (Mips is 7).
+	static readonly string[] FilterDestinations =
+		["Destination1", "Destination2", "Destination3", "Destination4", "Destination5", "Destination6"];
+
 	void Filter( BackendTexture cube, int quality )
 	{
 		if ( filter is null ) return;
 
 		var list = gpu.BeginCommandList( QueueType.Graphics, "Cube capture filter" );
 		var mip0 = gpu.CreateView( cube.Handle, new TextureViewInfo { Dimension = TextureDimension.TextureCube, BaseMip = 0, MipCount = 1, LayerCount = 6 } );
-		var mips = new TextureViewHandle[Mips];
+		Span<TextureViewHandle> mips = stackalloc TextureViewHandle[Mips];
 		for ( int i = 1; i < Mips; i++ ) mips[i] = gpu.CreateView( cube.Handle, new TextureViewInfo { Dimension = TextureDimension.Texture2DArray, BaseMip = i, MipCount = 1, LayerCount = 6 } );
 
 		// Each mip from mip 0, four bilinear taps a texel
@@ -276,7 +280,7 @@ public sealed class CubeCapture : IDisposable
 		// GGX, twice, each pass reading what the last left
 		attributes.Clear();
 		attributes.Set( "Source", filterSource.Handle );
-		for ( int i = 1; i < Mips; i++ ) attributes.Set( $"Destination{i}", mips[i] );
+		for ( int i = 1; i < Mips; i++ ) attributes.Set( FilterDestinations[i - 1], mips[i] );
 		attributes.SetCombo( "D_QUALITY", quality );
 		attributes.SetCombo( "D_PASS", 1 );
 		attributes.Set( "BaseResolution", size );
