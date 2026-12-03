@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 
 namespace EngineTests;
@@ -119,6 +120,70 @@ public class RenderThreadFailureTests
 		Assert.IsTrue( backend.HandOverRenderFrame( harness.Window, () => { } ), "handed over again" );
 		backend.FollowFrame();
 		Assert.AreEqual( deviceFrame + 1, backend.Device.FrameNumber, "the next frame's device frame started on the render thread" );
+		Assert.AreEqual( 0, backend.ValidationErrors );
+	}
+
+	/// <summary>
+	/// The main thread's first upload after a drawing that threw joins the frame from inside beginning its list of uploads, and
+	/// the join adopts a texture the game replaced while it drew (a copy, recorded with the uploads): the copy reaches the
+	/// texture, and what's destroyed afterwards is freed. Before, the join's copy began a list of uploads and the upload that
+	/// joined began another over it, leaving the first recording and unreferenced, so nothing destroyed after it was ever freed
+	/// (video memory grew each play session after a mount was re-enabled at run time, 2026-12-03).
+	/// </summary>
+	[TestMethod]
+	public void AnAdoptAtTheJoinKeepsItsUploads()
+	{
+		using var harness = Harness.Create();
+		var backend = harness.Backend;
+		var pixels = new byte[16 * 16 * 4];
+		for ( int i = 0; i < pixels.Length; i += 4 ) (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]) = (10, 20, 30, 255);
+		using var original = Texture.Create( 16, 16, ImageFormat.RGBA8888 ).WithData( pixels ).Finish();
+		using var replacement = Texture.Create( 16, 16, ImageFormat.RGBA8888 ).Finish();
+		using var written = Texture.Create( 8, 8, ImageFormat.RGBA8888 ).WithData( new byte[8 * 8 * 4] ).Finish();
+		backend.ReadPixels( original );
+		backend.ReadPixels( written );
+
+		using var drawing = new ManualResetEventSlim();
+		using var go = new ManualResetEventSlim();
+		Assert.IsTrue( backend.HandOverRenderFrame( harness.Window, () =>
+		{
+			drawing.Set();
+			go.Wait( 5000 );
+			throw new InvalidOperationException( "the frame's drawing failed" );
+		} ), "handed over" );
+
+		Assert.IsTrue( drawing.Wait( 5000 ), "the render thread draws" );
+		backend.Adopt( original, replacement );
+		Assert.AreEqual( 1, backend.ReleasesDeferred, "adopted after the drawing" );
+		go.Set();
+		Assert.IsTrue( SpinWait.SpinUntil( () => !backend.Drawing, 5000 ), "the drawing threw" );
+
+		// Begins the list of uploads, which joins the frame first
+		Assert.IsTrue( backend.Update( written, pixels.AsSpan( 0, 8 * 8 * 4 ), 0, 0, 0, 8, 8, 1 ), "written" );
+		Assert.IsFalse( backend.FrameAhead, "joined" );
+		Assert.AreEqual( 1, backend.FramesFailedOnThread );
+		Assert.AreEqual( 0, backend.ReleasesDeferred, "adopted at the join" );
+
+		// Destroyed after the join, and freed once the GPU is past it
+		const int side = 1024;
+		using ( var destroyed = Texture.Create( side, side, ImageFormat.RGBA8888 ).WithData( new byte[side * side * 4] ).Finish() )
+		{
+			backend.ReadPixels( destroyed );
+			RenderBackend.ReleaseEverywhere( destroyed );
+		}
+
+		Assert.IsTrue( backend.Device.RetiringBytes >= side * side * 4, "the destroyed texture's memory waits for the GPU" );
+		for ( int frame = 0; frame < 8; frame++ )
+		{
+			Assert.IsTrue( backend.HandOverRenderFrame( harness.Window, () => { } ), "handed over" );
+			backend.FollowFrame();
+		}
+
+		Assert.IsTrue( backend.Device.RetiringBytes < side * side * 4, $"the destroyed texture's memory was freed ({backend.Device.RetiringBytes} bytes still retiring)" );
+
+		var expected = Enumerable.Repeat( new Color32( 10, 20, 30, 255 ), 16 * 16 ).ToArray();
+		CollectionAssert.AreEqual( expected, backend.ReadPixels( replacement ), "the join's copy reached the replacement" );
+		CollectionAssert.AreEqual( expected.Take( 8 * 8 ).ToArray(), backend.ReadPixels( written ), "and the upload its texture" );
 		Assert.AreEqual( 0, backend.ValidationErrors );
 	}
 
