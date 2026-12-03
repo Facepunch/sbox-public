@@ -992,7 +992,7 @@ internal sealed partial class BackendContext : GpuContext
 	}
 
 	/// <summary>As <see cref="LayoutBarrier"/>, for one mip of the first layer.</summary>
-	Borealis.Vulkan.TextureBarrier MipBarrier( TextureHandle texture, int mip, ImageLayout from, ImageLayout to ) => LayoutBarrier( texture, from, to ) with { BaseMip = mip, MipCount = 1, LayerCount = 1 };
+	Borealis.Vulkan.TextureBarrier MipBarrier( TextureHandle texture, int mip, ImageLayout from, ImageLayout to ) => LayoutBarrier( texture, from, to ) with { BaseMip = mip, MipCount = 1, LayerCount = 0 };
 
 	static PipelineStage Map( GpuStage stage )
 	{

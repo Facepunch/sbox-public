@@ -17,7 +17,7 @@ public sealed class GraphicsContext
 	readonly Device gpu;
 	readonly ShaderDrawer drawer;
 	readonly Dictionary<TextureHandle, ImageLayout> layouts = new();
-	readonly Dictionary<(TextureHandle Texture, int Mip), TextureViewHandle> mipViews = new();
+	readonly Dictionary<(TextureHandle Texture, int Mip, int Layer), TextureViewHandle> mipViews = new();
 
 	// Changes to attachment bindings or to non-readable layouts invalidate the readable sets.
 	int layoutEpoch;
@@ -948,6 +948,7 @@ public sealed class GraphicsContext
 		attributes.SetCombo( "D_DOWNSAMPLE_METHOD", method );
 		var next = initialMip;
 		var once = info.Dimension == TextureDimension.Texture2D && info.Layers <= 1;
+		var layers = LayersOf( info );
 		for ( int i = initialMip; i < info.Mips - 1; i++ )
 		{
 			int width = info.Width >> (i + 1), height = info.Height >> (i + 1);
@@ -966,17 +967,22 @@ public sealed class GraphicsContext
 				DestinationAccess = MemoryAccess.ShaderRead,
 				BaseMip = i,
 				MipCount = 1,
-				LayerCount = 1,
+				LayerCount = 0,
 			} );
 			next = i + 1;
 
-			attributes.Set( "MipLevel0", View( texture, i ) );
-			attributes.Set( "MipLevel1", View( texture, i + 1 ) );
 			attributes.Set( "TextureSize", width, height );
 			attributes.Set( "InvTextureSize", 1f / width, 1f / height );
 			// GGX's 8x8 groups each write a 16x16 tile, so a thread stands for 2x2 texels of the mip
 			int threadsX = method == GgxMethod ? (width + 1) / 2 : width, threadsY = method == GgxMethod ? (height + 1) / 2 : height;
-			if ( !drawer.Dispatch( List, downsample, attributes, threadsX, threadsY, 1 ) ) throw new InvalidOperationException( $"{downsample.Name} didn't dispatch" );
+
+			// The downsample reads and writes 2D mips, so a cube or array is filtered a face or slice at a time
+			for ( int layer = 0; layer < layers; layer++ )
+			{
+				attributes.Set( "MipLevel0", View( texture, i, layer ) );
+				attributes.Set( "MipLevel1", View( texture, i + 1, layer ) );
+				if ( !drawer.Dispatch( List, downsample, attributes, threadsX, threadsY, 1 ) ) throw new InvalidOperationException( $"{downsample.Name} didn't dispatch" );
+			}
 			if ( once ) continue;
 
 			List.Barrier( new TextureBarrier
@@ -990,7 +996,7 @@ public sealed class GraphicsContext
 				DestinationAccess = MemoryAccess.MemoryRead | MemoryAccess.MemoryWrite,
 				BaseMip = i,
 				MipCount = 1,
-				LayerCount = 1,
+				LayerCount = 0,
 			} );
 		}
 
@@ -1032,20 +1038,26 @@ public sealed class GraphicsContext
 		attributes.SetCombo( "D_DOWNSAMPLE_METHOD", method );
 		attributes.SetCombo( "D_FUSED_DEPTH", 0 );
 		var lastMip = Math.Min( info.Mips - 1, System.Numerics.BitOperations.Log2( (uint)Math.Min( info.Width, info.Height ) ) );
+		var layers = LayersOf( info );
 		for ( int source = initialMip; source < lastMip; )
 		{
 			int width = info.Width >> source, height = info.Height >> source;
 			var mipCount = Math.Min( lastMip - source, 6 );
 
 			// The source mip is read, the rest written; mips past the count are never written, so the last one fills them
-			List.Barrier( MipBarrier( texture, source, ImageLayout.General, ImageLayout.ShaderRead ) );
-			attributes.Set( "Mip0", View( texture, source ) );
-			for ( int i = 1; i <= 6; i++ ) attributes.Set( MipNames[i], View( texture, source + Math.Min( i, mipCount ) ) );
+			List.Barrier( MipBarrier( texture, source, ImageLayout.General, ImageLayout.ShaderRead, layerCount: 0 ) );
 			attributes.Set( "SourceSize", width, height );
 			attributes.Set( "MipCount", mipCount );
-			if ( !drawer.Dispatch( List, spd, attributes, (width + 63) / 64 * 256, (height + 63) / 64, 1 ) ) throw new InvalidOperationException( $"{spd.Name} didn't dispatch" );
 
-			List.Barrier( MipBarrier( texture, source, ImageLayout.ShaderRead, ImageLayout.General ) );
+			// The downsample reads and writes 2D mips, so a cube or array is filtered a face or slice at a time
+			for ( int layer = 0; layer < layers; layer++ )
+			{
+				attributes.Set( "Mip0", View( texture, source, layer ) );
+				for ( int i = 1; i <= 6; i++ ) attributes.Set( MipNames[i], View( texture, source + Math.Min( i, mipCount ), layer ) );
+				if ( !drawer.Dispatch( List, spd, attributes, (width + 63) / 64 * 256, (height + 63) / 64, 1 ) ) throw new InvalidOperationException( $"{spd.Name} didn't dispatch" );
+			}
+
+			List.Barrier( MipBarrier( texture, source, ImageLayout.ShaderRead, ImageLayout.General, layerCount: 0 ) );
 			source += mipCount;
 		}
 
@@ -1244,14 +1256,38 @@ public sealed class GraphicsContext
 		return true;
 	}
 
-	/// <summary>A single mip of a texture as a view, made once, for binding one mip (sampled or as storage).</summary>
+	/// <summary>
+	/// A single mip of a texture as a view, made once, for binding one mip (sampled or as storage). A cube or array
+	/// texture's view is a 2D array over all its layers (faces), as its own storage view is.
+	/// </summary>
 	public TextureViewHandle View( TextureHandle texture, int mip )
 	{
-		if ( mipViews.TryGetValue( (texture, mip), out var view ) ) return view;
-		view = gpu.CreateView( texture, new TextureViewInfo { Dimension = TextureDimension.Texture2D, BaseMip = mip, MipCount = 1, LayerCount = 1 } );
-		mipViews[(texture, mip)] = view;
+		if ( mipViews.TryGetValue( (texture, mip, -1), out var view ) ) return view;
+		var info = gpu.InfoOf( texture );
+		var layered = info.Dimension is TextureDimension.TextureCube or TextureDimension.TextureCubeArray or TextureDimension.Texture2DArray;
+		view = gpu.CreateView( texture, layered
+			? new TextureViewInfo { Dimension = TextureDimension.Texture2DArray, BaseMip = mip, MipCount = 1, LayerCount = LayersOf( info ) }
+			: new TextureViewInfo { Dimension = TextureDimension.Texture2D, BaseMip = mip, MipCount = 1, LayerCount = 1 } );
+		mipViews[(texture, mip, -1)] = view;
 		viewMips[view] = (texture, mip);
 		return view;
+	}
+
+	/// <summary>One layer (cube face, array slice) of a single mip as a 2D view, made once.</summary>
+	public TextureViewHandle View( TextureHandle texture, int mip, int layer )
+	{
+		if ( mipViews.TryGetValue( (texture, mip, layer), out var view ) ) return view;
+		view = gpu.CreateView( texture, new TextureViewInfo { Dimension = TextureDimension.Texture2D, BaseMip = mip, MipCount = 1, BaseLayer = layer, LayerCount = 1 } );
+		mipViews[(texture, mip, layer)] = view;
+		viewMips[view] = (texture, mip);
+		return view;
+	}
+
+	/// <summary>Array layers a texture has, counting each face of a cube.</summary>
+	internal static int LayersOf( in TextureInfo info )
+	{
+		var layers = Math.Max( info.Layers, 1 );
+		return info.Dimension is TextureDimension.TextureCube or TextureDimension.TextureCubeArray ? layers * 6 : layers;
 	}
 
 	/// <summary>
