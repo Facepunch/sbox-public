@@ -115,8 +115,13 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 
 	protected override bool DirectoryExistsImpl( UPath path )
 	{
-		var str = path.ToString();
-		return Files.Any( x => x.Key.ToString().StartsWith( str, StringComparison.OrdinalIgnoreCase ) );
+		foreach ( var file in Files.Keys )
+		{
+			// A file itself is not a directory, nor is a prefix such as shader.shader of shader.shader_c.
+			if ( file.FullName.Length > path.FullName.Length && file.IsInDirectory( path, true, StringComparison.OrdinalIgnoreCase ) ) return true;
+		}
+
+		return false;
 	}
 
 	protected override IEnumerable<UPath> EnumeratePathsImpl( UPath path, string searchPattern, SearchOption searchOption, SearchTarget searchTarget )
