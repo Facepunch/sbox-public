@@ -53,7 +53,7 @@ public static partial class Storage
 	static async Task<QueryResult> RunPageAsync( object request, string cursor, CancellationToken token, int maxCacheAge )
 	{
 		var oldest = WorkshopItemCache.OldestResponse( maxCacheAge );
-		var json = await QueryAsync( request, cursor, token );
+		var json = await QueryAsync( request, cursor, token ).ConfigureAwait( false );
 		var page = string.IsNullOrEmpty( json ) ? null : Json.Deserialize<QueryResult>( json );
 		if ( page is null ) return new QueryResult { Failed = true };
 
