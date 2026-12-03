@@ -212,6 +212,23 @@ public partial class Project
 	}
 
 	/// <summary>
+	/// Initializes the editor compiler if an Editor directory now exists on disk.
+	/// </summary>
+	internal void RefreshEditorCompiler()
+	{
+		if ( !Application.IsEditor || !Active || SkipEditorCompilation )
+			return;
+
+		if ( Config.Type is not ("game" or "menu" or "library" or "addon" or "mount") )
+			return;
+
+		if ( HasEditorPath() && EditorCompiler is null )
+		{
+			UpdateEditorCompiler();
+		}
+	}
+
+	/// <summary>
 	/// If required, create the editor compiler
 	/// </summary>
 	void UpdateEditorCompiler()

@@ -18,6 +18,9 @@ public sealed partial class AssetWorkshop : Panel
 	readonly Panel details;
 	readonly PanelButton browse;
 	readonly PanelButton subscriptions;
+	readonly PanelButton assetPacksButton;
+	readonly PanelButton editorPacksButton;
+	readonly Sandbox.UI.TextEntry searchEntry;
 	readonly Panel orders;
 	readonly Panel browser;
 	Vector2 returnOffset;
@@ -30,6 +33,7 @@ public sealed partial class AssetWorkshop : Panel
 	CancellationTokenSource request;
 	Func<CancellationToken, Task<Storage.QueryResult>> next;
 	readonly HashSet<string> cursors = new();
+	AssetPackKind packKind;
 	bool subscribed;
 	bool loading;
 	Item selected;
@@ -38,29 +42,35 @@ public sealed partial class AssetWorkshop : Panel
 	string search = "";
 	Order sort = Order.RankedByVote;
 
+	static string TitleFor( AssetPackKind kind ) => kind == AssetPackKind.EditorPack ? "Editor Workshop" : "Asset Workshop";
+	string RequiredTag => packKind == AssetPackKind.EditorPack ? "editorpack" : "assetpack";
+	string PackPlural => packKind == AssetPackKind.EditorPack ? "editor packs" : "asset packs";
+
 	/// <summary>
-	/// Opens the Asset Workshop or focuses its existing browser.
+	/// Opens the Asset Workshop (or Editor Workshop) or focuses its existing browser.
 	/// </summary>
-	public static AssetWorkshop Open()
+	public static AssetWorkshop Open( AssetPackKind kind = AssetPackKind.AssetPack )
 	{
 		var existing = PanelWindow.All.SelectMany( w => w.Root.Children ).OfType<AssetWorkshop>().FirstOrDefault();
 		if ( existing is not null )
 		{
+			existing.SetPackKind( kind );
 			existing.window.Focus();
 			return existing;
 		}
 
-		var window = new PanelWindow( "Asset Workshop", new Vector2( 960, 625 ) ) { MinSize = new( 650, 400 ), Resizable = true };
-		var workshop = new AssetWorkshop( window ) { Parent = window.Root };
+		var window = new PanelWindow( TitleFor( kind ), new Vector2( 960, 625 ) ) { MinSize = new( 650, 400 ), Resizable = true };
+		var workshop = new AssetWorkshop( window, kind ) { Parent = window.Root };
 		window.MoveToCenter();
 		window.Focus();
 		workshop.Reset();
 		return workshop;
 	}
 
-	AssetWorkshop( PanelWindow window )
+	AssetWorkshop( PanelWindow window, AssetPackKind kind )
 	{
 		this.window = window;
+		packKind = kind;
 		StyleSheet.Load( "/styles/assetworkshop.scss" );
 		AddClass( "editor-window asset-workshop" );
 
@@ -72,12 +82,16 @@ public sealed partial class AssetWorkshop : Panel
 		navigation.Add.Panel( "sectionlabel" ).Add.Label( "Sort by", "text" );
 		orders = navigation.Add.Panel( "orders" );
 		sidebar.AddChild( new PanelButton( "Steam Workshop", "open_in_new", "navitem", () =>
-			EditorUtility.OpenFolder( "https://steamcommunity.com/workshop/browse/?appid=590830&requiredtags%5B%5D=assetpack" ) ) );
+			EditorUtility.OpenFolder( $"https://steamcommunity.com/workshop/browse/?appid=590830&requiredtags%5B%5D={RequiredTag}" ) ) );
 
 		var main = browser.Add.Panel( "catalog-main" );
 		var toolbar = main.Add.Panel( "search-bar" );
-		var entry = toolbar.AddChild( new Sandbox.UI.TextEntry { Placeholder = "Search asset packs…" } );
-		entry.OnTextEdited = value =>
+		var kindToggle = toolbar.Add.Panel( "buttongroup pack-kind-toggle" );
+		assetPacksButton = kindToggle.AddChild( new PanelButton( "Asset Packs", "workspaces", () => SetPackKind( AssetPackKind.AssetPack ) ) );
+		editorPacksButton = kindToggle.AddChild( new PanelButton( "Editor Packs", "extension", () => SetPackKind( AssetPackKind.EditorPack ) ) );
+		UpdatePackKindButtons();
+		searchEntry = toolbar.AddChild( new Sandbox.UI.TextEntry { Placeholder = $"Search {PackPlural}…" } );
+		searchEntry.OnTextEdited = value =>
 		{
 			value = value.Trim();
 			if ( value == search ) return;
@@ -113,6 +127,24 @@ public sealed partial class AssetWorkshop : Panel
 			Reset();
 		} ) );
 		button.Active = sort == order;
+	}
+
+	void UpdatePackKindButtons()
+	{
+		assetPacksButton.Active = packKind == AssetPackKind.AssetPack;
+		editorPacksButton.Active = packKind == AssetPackKind.EditorPack;
+	}
+
+	void SetPackKind( AssetPackKind kind )
+	{
+		if ( kind == packKind ) return;
+		if ( selected is not null ) Back();
+
+		packKind = kind;
+		window.Title = TitleFor( packKind );
+		searchEntry.Placeholder = $"Search {PackPlural}…";
+		UpdatePackKindButtons();
+		Reset();
 	}
 
 	void ChangeSource( bool local )
@@ -152,7 +184,7 @@ public sealed partial class AssetWorkshop : Panel
 		loading = false;
 		var query = new Storage.Query
 		{
-			TagsRequired = { "assetpack" },
+			TagsRequired = { RequiredTag },
 			SearchText = search,
 			SubscribedOnly = subscribed,
 			SortOrder = sort
@@ -169,7 +201,7 @@ public sealed partial class AssetWorkshop : Panel
 		loading = true;
 		feedback.Style.Display = DisplayMode.Flex;
 		retry.Style.Display = DisplayMode.None;
-		status.Text = items.Count == 0 ? "Loading asset packs…" : "Loading more packs…";
+		status.Text = items.Count == 0 ? $"Loading {PackPlural}…" : "Loading more packs…";
 		try
 		{
 			if ( debounce ) await System.Threading.Tasks.Task.Delay( 300, token );
@@ -181,7 +213,7 @@ public sealed partial class AssetWorkshop : Panel
 
 				if ( page.Failed )
 				{
-					status.Text = "Steam couldn't load the asset packs.";
+					status.Text = $"Steam couldn't load the {PackPlural}.";
 					retry.Style.Display = DisplayMode.Flex;
 					return;
 				}
@@ -198,7 +230,7 @@ public sealed partial class AssetWorkshop : Panel
 		catch ( Exception e )
 		{
 			if ( token.IsCancellationRequested ) return;
-			status.Text = $"Couldn't load asset packs. {e.Message}";
+			status.Text = $"Couldn't load {PackPlural}. {e.Message}";
 			retry.Style.Display = DisplayMode.Flex;
 		}
 		finally
@@ -212,7 +244,7 @@ public sealed partial class AssetWorkshop : Panel
 		grid.Style.Display = items.Count == 0 ? DisplayMode.None : DisplayMode.Flex;
 		feedback.SetClass( "empty", items.Count == 0 );
 		feedback.Style.Display = items.Count == 0 ? DisplayMode.Flex : DisplayMode.None;
-		status.Text = items.Count == 0 ? "No matching asset packs." : "";
+		status.Text = items.Count == 0 ? $"No matching {PackPlural}." : "";
 	}
 
 	void CreateCard( Panel cell, object data )
@@ -260,7 +292,7 @@ public sealed partial class AssetWorkshop : Panel
 		}
 	}
 
-	void Install( Item item ) => AssetPackInstaller.Open( Project.Current, item );
+	void Install( Item item ) => AssetPackInstaller.Open( Project.Current, item, packKind );
 
 	static string AuthorOf( Item item ) => item.OwnerName ?? item.Owner?.Id.ToString() ?? "Unknown author";
 

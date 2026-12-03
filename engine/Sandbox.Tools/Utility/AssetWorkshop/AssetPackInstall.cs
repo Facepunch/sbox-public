@@ -28,6 +28,11 @@ public sealed class AssetPackInstall
 	}
 
 	/// <summary>
+	/// Whether this pack installs into project Assets or Editor.
+	/// </summary>
+	public AssetPackKind Kind { get; }
+
+	/// <summary>
 	/// Relative path recorded by the publisher.
 	/// </summary>
 	public string Root { get; }
@@ -38,13 +43,14 @@ public sealed class AssetPackInstall
 	public IReadOnlyList<Entry> Files { get; }
 
 	readonly string source;
-	readonly string assets;
+	readonly string targetRoot;
 	static readonly SemaphoreSlim copyLock = new( 1 );
 
-	AssetPackInstall( string source, string assets, string root, Entry[] files )
+	AssetPackInstall( AssetPackKind kind, string source, string targetRoot, string root, Entry[] files )
 	{
+		Kind = kind;
 		this.source = source;
-		this.assets = assets;
+		this.targetRoot = targetRoot;
 		Root = root;
 		Files = files;
 	}
@@ -52,29 +58,32 @@ public sealed class AssetPackInstall
 	/// <summary>
 	/// Reads the registered asset types on the editor thread, then scans the published subtree in the background.
 	/// </summary>
-	public static Task<AssetPackInstall> OpenAsync( string cache, string assets, CancellationToken token )
+	public static Task<AssetPackInstall> OpenAsync( string cache, string targetRoot, CancellationToken token, AssetPackKind kind = AssetPackKind.AssetPack )
 	{
-		var compiledExtensions = AssetPackContent.GetCompiledExtensions();
-		return Task.Run( () => Open( cache, assets, token, compiledExtensions ), token );
+		var compiledExtensions = kind == AssetPackKind.AssetPack
+			? AssetPackContent.GetCompiledExtensions()
+			: Enumerable.Empty<(string Source, string Compiled)>().ToLookup( x => x.Source, x => x.Compiled );
+		return Task.Run( () => Open( cache, targetRoot, token, compiledExtensions, kind ), token );
 	}
 
-	static AssetPackInstall Open( string cache, string assets, CancellationToken token, ILookup<string, string> compiledExtensions )
+	static AssetPackInstall Open( string cache, string targetRoot, CancellationToken token, ILookup<string, string> compiledExtensions, AssetPackKind kind )
 	{
 		cache = Path.GetFullPath( cache );
-		assets = Path.GetFullPath( assets );
+		targetRoot = Path.GetFullPath( targetRoot );
 		AssetPackPaths.CheckDirectory( cache );
-		AssetPackPaths.CheckDirectory( assets );
-		var manifest = AssetPackPaths.Resolve( cache, "assetpack.json", false, true );
+		AssetPackPaths.CheckDirectory( targetRoot, required: kind == AssetPackKind.AssetPack );
+		var manifestName = kind.ManifestName();
+		var manifest = AssetPackPaths.Resolve( cache, manifestName, false, true );
 		using var stream = File.OpenRead( manifest );
 		using var json = JsonDocument.Parse( stream );
 		var doc = json.RootElement;
 		if ( doc.ValueKind != JsonValueKind.Object || !doc.TryGetProperty( "Version", out var version )
 			|| version.ValueKind != JsonValueKind.Number || !version.TryGetInt32( out var number ) || number != 1
 			|| !doc.TryGetProperty( "Root", out var rootNode ) || rootNode.ValueKind != JsonValueKind.String )
-			throw new InvalidDataException( "Expected a v1 assetpack.json with Version and Root." );
+			throw new InvalidDataException( $"Expected a v1 {manifestName} with Version and Root." );
 
 		var root = rootNode.GetString();
-		var source = AssetPackPaths.Resolve( cache, "Assets/" + root, true, true );
+		var source = AssetPackPaths.Resolve( cache, $"{kind.RootFolder()}/{root}", true, true );
 		var files = new SortedSet<string>( StringComparer.Ordinal );
 		var directories = new Stack<string>();
 		directories.Push( source );
@@ -100,7 +109,7 @@ public sealed class AssetPackInstall
 			return AssetPackContent.FindSidecarOwner( path, shipped, compiledExtensions ) ?? path;
 		}
 
-		return new( source, assets, root, files.Select( x => new Entry( x, Owner( x ) ) ).ToArray() );
+		return new( kind, source, targetRoot, root, files.Select( x => new Entry( x, Owner( x ) ) ).ToArray() );
 	}
 
 	/// <summary>
@@ -108,9 +117,9 @@ public sealed class AssetPackInstall
 	/// </summary>
 	public IReadOnlyList<FileReview> Review( string destination, CancellationToken token )
 	{
-		AssetPackPaths.CheckDirectory( assets );
+		AssetPackPaths.CheckDirectory( targetRoot, required: Kind == AssetPackKind.AssetPack );
 		AssetPackPaths.CheckDirectory( source );
-		var relative = AssetPackPaths.RelativeDestination( assets, destination );
+		var relative = AssetPackPaths.RelativeDestination( targetRoot, destination, Kind.RootFolder() );
 		var result = new List<FileReview>( Files.Count );
 		foreach ( var file in Files )
 		{
@@ -124,7 +133,7 @@ public sealed class AssetPackInstall
 
 	string ResolveTarget( string relative, string file )
 	{
-		return AssetPackPaths.Resolve( assets, relative.Length == 0 ? file : relative + "/" + file, false, false );
+		return AssetPackPaths.Resolve( targetRoot, relative.Length == 0 ? file : relative + "/" + file, false, false );
 	}
 
 	FileReview ReviewFile( Entry file, string target, CancellationToken token )
@@ -207,14 +216,14 @@ public sealed class AssetPackInstall
 
 	void CopyReviewed( string destination, IReadOnlyList<FileReview> review, IReadOnlySet<string> replace, CancellationToken token, Action<int> copied )
 	{
-		AssetPackPaths.CheckDirectory( assets );
+		AssetPackPaths.CheckDirectory( targetRoot, required: Kind == AssetPackKind.AssetPack );
 		AssetPackPaths.CheckDirectory( source );
-		var relative = AssetPackPaths.RelativeDestination( assets, destination );
+		var relative = AssetPackPaths.RelativeDestination( targetRoot, destination, Kind.RootFolder() );
 		var pending = review.Where( x => x.Local != x.Incoming && (!x.Conflict || replace.Contains( x.Entry.Path )) ).ToArray();
 		if ( pending.Length == 0 ) return;
 
 		// Stage on the project volume so moving each reviewed file into place is atomic.
-		var stage = Path.Combine( Directory.GetParent( assets ).FullName, $".assetpack-{Guid.NewGuid():N}" );
+		var stage = Path.Combine( Directory.GetParent( targetRoot ).FullName, $"{Kind.StagePrefix()}{Guid.NewGuid():N}" );
 		Directory.CreateDirectory( stage );
 		var created = new Stack<string>();
 		var committed = new Stack<(string Target, string Backup, string Incoming)>();
@@ -244,7 +253,7 @@ public sealed class AssetPackInstall
 			for ( var i = 0; i < pending.Length; i++ )
 			{
 				token.ThrowIfCancellationRequested();
-				AssetPackPaths.CheckDirectory( assets );
+				AssetPackPaths.CheckDirectory( targetRoot, required: i > 0 || Kind == AssetPackKind.AssetPack );
 				var file = pending[i];
 				var target = Target( file );
 				CreateParents( Path.GetDirectoryName( target ) );
@@ -276,8 +285,8 @@ public sealed class AssetPackInstall
 			{
 				try
 				{
-					AssetPackPaths.CheckDirectory( assets );
-					AssetPackPaths.Resolve( assets, Path.GetRelativePath( assets, write.Target ).Replace( '\\', '/' ), false, true );
+					AssetPackPaths.CheckDirectory( targetRoot );
+					AssetPackPaths.Resolve( targetRoot, Path.GetRelativePath( targetRoot, write.Target ).Replace( '\\', '/' ), false, true );
 					if ( LocalHash( write.Target, default ) != write.Incoming ) throw new IOException( "File changed during rollback." );
 					if ( write.Backup is null ) File.Delete( write.Target );
 					else File.Replace( write.Backup, write.Target, null );
