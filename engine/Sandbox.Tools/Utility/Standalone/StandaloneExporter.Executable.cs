@@ -1,7 +1,9 @@
-﻿using System;
+﻿using Sandbox.DataModel;
+using System;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Editor;
 
@@ -55,12 +57,29 @@ partial class StandaloneExporter
 		var data = new Dictionary<string, byte[]>
 		{
 			[Standalone.ManifestResourceName] = Encoding.UTF8.GetBytes( JsonSerializer.Serialize( StandaloneManifest ) ),
-			[Standalone.ProjectConfigResourceName] = Encoding.UTF8.GetBytes( Project.Config.ToJson() ),
+			[Standalone.ProjectConfigResourceName] = Encoding.UTF8.GetBytes( EmbeddedProjectConfig( Project.Config.ToJson(), PackageManifest.CodePackageReferences ) ),
 		};
 
 		PeResources.Write( executablePath, data, new PeResources.VersionInfo( title, Project.Config.Org, $"Built {_exportConfig.BuildDate:u} with s&box" ), _exportConfig.TargetIcon );
 
 		Logger.Info( $"Wrote {executablePath}" );
+	}
+
+	// These packages were installed into the export. The offline launcher only needs the remaining references.
+	private static string EmbeddedProjectConfig( string json, IEnumerable<string> packaged )
+	{
+		var config = JsonNode.Parse( json ).AsObject();
+		if ( config[nameof( ProjectConfig.PackageReferences )] is not JsonArray references )
+			return json;
+
+		var bundled = packaged.ToHashSet( StringComparer.OrdinalIgnoreCase );
+		for ( var i = references.Count - 1; i >= 0; i-- )
+		{
+			if ( references[i]?.GetValue<string>() is { } name && bundled.Contains( name ) )
+				references.RemoveAt( i );
+		}
+
+		return config.ToJsonString();
 	}
 
 	/// <summary>
