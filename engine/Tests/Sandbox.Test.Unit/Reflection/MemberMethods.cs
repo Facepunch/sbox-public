@@ -1,3 +1,5 @@
+using System;
+
 namespace ReflectionTests;
 
 [TestClass]
@@ -58,6 +60,40 @@ public class MemberMethodsTest
 
 		tl.RemoveAssembly( ThisAssembly );
 		Assert.AreEqual( 0, tl.Types.Count() );
+	}
+
+	[AttributeUsage( AttributeTargets.Method, AllowMultiple = true )]
+	private sealed class LookupTagAttribute( int value ) : Attribute
+	{
+		public int Value { get; } = value;
+	}
+
+	private sealed class TaggedMethods
+	{
+		[LookupTag( 1 ), LookupTag( 2 )]
+		public static void StaticMethod() { }
+
+		[LookupTag( 3 )]
+		public void InstanceMethod() { }
+	}
+
+	[TestMethod]
+	public void AttributedMethodLookupTracksRegistration()
+	{
+		var library = new Sandbox.Internal.TypeLibrary();
+
+		int[] Values( bool onlyStatic ) => library.GetMethodsWithAttribute<LookupTagAttribute>( onlyStatic )
+			.Select( x => x.Attribute.Value ).Order().ToArray();
+
+		for ( var registration = 0; registration < 2; registration++ )
+		{
+			library.AddTypes( [typeof( TaggedMethods )], true );
+			CollectionAssert.AreEqual( new[] { 1, 2 }, Values( true ) );
+			CollectionAssert.AreEqual( new[] { 1, 2, 3 }, Values( false ) );
+			library.RemoveAssembly( ThisAssembly );
+			Assert.AreEqual( 0, Values( true ).Length );
+			Assert.AreEqual( 0, Values( false ).Length );
+		}
 	}
 
 	[TestMethod]
