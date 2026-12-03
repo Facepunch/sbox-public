@@ -70,12 +70,12 @@ public static partial class Graphics
 			CameraComponent.DrawsWaitForPipelines = Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" );
 			_borealisVulkan = BorealisVulkanStartup.Create( () => BorealisVulkanRenderBackend.Create( validation, LogDeviceMessage, presentation: true, frames: true, markers: markers, pipelineCacheFolder: pipelineCache, gpuAssisted: gpuAssisted, syncValidation: syncValidation, gpuAssistedDescriptors: gpuAssistedDescriptors, passMarkers: passMarkers, gpuDiagnostics: gpuDiagnostics, crashDumpFolder: EngineFileSystem.Root.GetFullPath( "/" ) ), b =>
 			{
-				// With -wait-for-shaders a draw also waits for its pipeline instead of being skipped while workers make it, and a draw
+				// With -wait-for-shaders a draw also makes its pipeline where it's asked for instead of on the builders, and a draw
 				// redrawn every frame for its shader variant rather than having it made on a worker, so the first frame a test or
 				// capture draws is whole
 				if ( Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" ) )
 				{
-					b.Device.SkipDrawsUntilReady = false;
+					b.Device.PipelinesOnBuilders = false;
 					Borealis.Backend.ShaderDrawer.MakeVariantsAside = false;
 				}
 

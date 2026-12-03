@@ -86,7 +86,7 @@ internal static class PresetRun
 		// A capture is the same frame on any machine, however fast: no draw is skipped for a pipeline workers are still making,
 		// and casters never move into the sun's cached far cascade, which they do after seconds of wall-clock time (a frame
 		// takes half a second on Lavapipe), as in the GPU tests
-		gpu.SkipDrawsUntilReady = false;
+		gpu.PipelinesOnBuilders = false;
 		Borealis.Shadows.SettledCasters.Reset();
 		Borealis.Shadows.SettledCasters.Seconds = float.PositiveInfinity;
 		Borealis.Shadows.SettledCasters.RestlessSeconds = float.PositiveInfinity;

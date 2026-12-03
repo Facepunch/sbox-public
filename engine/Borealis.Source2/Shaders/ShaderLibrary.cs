@@ -884,17 +884,21 @@ public sealed class ShaderLibrary : IDisposable
 	/// made once per module and locations: for a pipeline whose targets don't take them. The stage's own module where it
 	/// has none there or they can't be left out.
 	/// </summary>
-	public ShaderHandle ModuleWithoutOutputs( ShaderStage stage, uint locations )
+	public ShaderHandle ModuleWithoutOutputs( ShaderStage stage, uint locations, bool coverage = false )
 	{
-		if ( stage?.Bytecode?.Shared.Spirv is not { } spirv || locations == 0 ) return stage?.Module ?? default;
+		if ( stage?.Bytecode?.Shared.Spirv is not { } spirv || locations == 0 && !coverage ) return stage?.Module ?? default;
 		lock ( modules )
 		{
 			if ( !fittedModules.TryGetValue( spirv, out var fitted ) ) fittedModules[spirv] = fitted = new();
-			// None made: the stage's own
-			if ( !fitted.TryGetValue( locations, out var module ) )
+
+			// None made: the stage's own. Location 0 is never left out: bit 0 keys one writing its coverage
+			var key = locations | (coverage ? 1u : 0u);
+			if ( !fitted.TryGetValue( key, out var module ) )
 			{
-				module = SpirvReflection.WithoutOutputs( spirv, locations ) is { } changed ? gpu.CreateShader( changed, $"{stage} without outputs {locations:x}" ) : default;
-				fitted[locations] = module;
+				var changed = coverage ? SpirvReflection.CoverageForKills( spirv ) : null;
+				if ( locations != 0 ) changed = SpirvReflection.WithoutOutputs( changed ?? spirv, locations ) ?? changed;
+				module = changed is null ? default : gpu.CreateShader( changed, $"{stage}{(locations != 0 ? $" without outputs {locations:x}" : "")}{(coverage ? " writing coverage" : "")}" );
+				fitted[key] = module;
 			}
 
 			return module.IsValid ? module : stage.Module;

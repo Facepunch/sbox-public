@@ -273,7 +273,7 @@ public sealed unsafe partial class Device
 		var layout = PipelineLayout( info.Sets, graphics: true );
 		if ( info.MeshShader.IsValid && !Capabilities.MeshShaders ) throw new InvalidOperationException( $"{info.Name}: the device has no mesh shaders" );
 		// Optimised links can be as expensive as compilation, so eligible draws defer them to builders.
-		if ( info.SkipUntilReady && SkipDrawsUntilReady && !(UsesLibraries( info ) && PartsReady( info, layout ) && !LinksOptimisedAtOnce( info )) ) return Defer( info, layout );
+		if ( info.MadeOnBuilders && PipelinesOnBuilders && !(UsesLibraries( info ) && PartsReady( info, layout ) && !LinksOptimisedAtOnce( info )) ) return Defer( info, layout );
 
 		var (pipeline, parts, optimised) = BuildGraphicsPipeline( info, layout, timeLink: true, out _ );
 

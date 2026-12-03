@@ -23,11 +23,11 @@ public class SortComputeTests
 		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
 		var previous = RenderBackend.Default;
 		RenderBackend.SetDefault( borealis );
-		var skips = borealis.Device.SkipDrawsUntilReady;
+		var skips = borealis.Device.PipelinesOnBuilders;
 		try
 		{
 			// Every dispatch waits for its pipeline: none is skipped while its variant is made
-			borealis.Device.SkipDrawsUntilReady = false;
+			borealis.Device.PipelinesOnBuilders = false;
 
 			// Many ties, and the unused entries' FLT_MAX, as a batch's are
 			var random = new Random( count );
@@ -44,7 +44,7 @@ public class SortComputeTests
 		}
 		finally
 		{
-			borealis.Device.SkipDrawsUntilReady = skips;
+			borealis.Device.PipelinesOnBuilders = skips;
 			RenderBackend.SetDefault( previous );
 		}
 	}

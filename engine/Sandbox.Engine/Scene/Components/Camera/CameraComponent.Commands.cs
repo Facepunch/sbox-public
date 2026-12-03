@@ -298,11 +298,11 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 
 	/// <summary>
 	/// Called during the render pipeline on a worker thread. A view's command lists and stage events run again every frame it's
-	/// drawn, so they don't wait for pipelines (<see cref="SkipsUnmadePipelines"/>).
+	/// drawn, so they draw with fallbacks while their pipelines are made (<see cref="DrawsWithFallbacks"/>).
 	/// </summary>
 	private void ExecuteCommandLists( Stage stage, SceneCamera currentCamera )
 	{
-		if ( !SkipsUnmadePipelines( currentCamera ) )
+		if ( !DrawsWithFallbacks( currentCamera ) )
 		{
 			RunCommandLists( stage, currentCamera );
 			return;
@@ -314,16 +314,16 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 
 	/// <summary>
 	/// Whether what a view draws every frame it's drawn (its command lists, stage events, early post processing and screen
-	/// panels; the window's UI overlay too) doesn't wait for a pipeline it asks for that isn't made yet: on Borealis it's made on
-	/// the device's workers (<see cref="Borealis.RedrawnEveryFrame"/>) while a surface's draws use its generic pipeline and a
-	/// .shader's draws and dispatches are skipped, rather than the frame waiting for it (a second or more with an empty driver
-	/// cache). Not for a view drawn once (<see cref="SceneCamera.RendersOnce"/>), nor with <see cref="DrawsWaitForPipelines"/>.
+	/// panels; the window's UI overlay too) has the pipelines it asks for made on the device's builders, in parallel
+	/// (<see cref="Borealis.RedrawnEveryFrame"/>), drawing with a fallback meanwhile (a surface's generic pipeline, a .shader's
+	/// stand-in) and waiting where it has none. Not for a view drawn once (<see cref="SceneCamera.RendersOnce"/>), nor with
+	/// <see cref="DrawsWaitForPipelines"/>.
 	/// </summary>
-	internal static bool SkipsUnmadePipelines( SceneCamera camera ) => !DrawsWaitForPipelines && camera is not { RendersOnce: true };
+	internal static bool DrawsWithFallbacks( SceneCamera camera ) => !DrawsWaitForPipelines && camera is not { RendersOnce: true };
 
 	/// <summary>
 	/// Whether views' per-frame drawing waits for the pipelines it asks for, so what it draws is all there the first time
-	/// (<c>-wait-for-shaders</c>: tests and captures), rather than skipping draws while workers make them.
+	/// (<c>-wait-for-shaders</c>: tests and captures), rather than drawing with fallbacks while builders make them.
 	/// </summary>
 	internal static bool DrawsWaitForPipelines { get; set; }
 

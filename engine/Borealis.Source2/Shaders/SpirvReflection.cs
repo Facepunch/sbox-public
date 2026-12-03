@@ -11,7 +11,7 @@ namespace Borealis.Source2.Shaders;
 /// points and specialization constant ids. vfx strips debug names, so this is about shapes, not names; the VCS tables
 /// say what each binding is for.
 /// </summary>
-public sealed class SpirvReflection
+public sealed partial class SpirvReflection
 {
 	/// <summary>Descriptor bindings, by set then binding.</summary>
 	public IReadOnlyList<SpirvBinding> Bindings { get; }

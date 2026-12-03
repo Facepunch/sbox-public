@@ -3001,8 +3001,8 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 			FitOutputs( ref info, variant.Pixel );
 
-			// A draw never waits for it, skipped until workers have made it, unless it must draw
-			info.SkipUntilReady = !waits;
+			// Made on the builders, a draw drawing its generic sibling meanwhile or waiting, unless it must be made here
+			info.MadeOnBuilders = !waits;
 			using ( Zones.PipelineCreate.Start() ) pipeline = Gpu.CreateGraphicsPipeline( info );
 			pipelines[key] = pipeline;
 			if ( !waits ) AheadGeneric( key, variant, info, pipeline );
@@ -3015,20 +3015,20 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	/// Keep pixel outputs compatible with the bound targets. Preserve location 0 even without a target because
 	/// alpha-to-coverage reads its alpha.
 	/// </summary>
-	void FitOutputs( ref GraphicsPipelineInfo info, ShaderStage pixel )
+	void FitOutputs( ref GraphicsPipelineInfo info, ShaderStage pixel, bool coverage = false )
 	{
-		if ( !info.FragmentShader.IsValid || pixel is null || info.FragmentShader != pixel.Module || pixel.Reflection?.Outputs is not { Count: > 0 } outputs ) return;
+		if ( !info.FragmentShader.IsValid || pixel is null || info.FragmentShader != pixel.Module ) return;
 
 		var colors = info.ColorFormats ?? [];
 		var unused = 0u;
-		foreach ( var output in outputs )
+		foreach ( var output in pixel.Reflection?.Outputs ?? [] )
 		{
 			if ( output.Location is < 1 or >= 32 ) continue;
 			var fits = output.Location < colors.Length && colors[output.Location] != Format.Unknown && colors[output.Location].IsInteger() == (output.Kind != SpirvScalar.Float);
 			if ( !fits ) unused |= 1u << output.Location;
 		}
 
-		if ( unused != 0 ) info.FragmentShader = Shaders.ModuleWithoutOutputs( pixel, unused );
+		if ( unused != 0 || coverage ) info.FragmentShader = Shaders.ModuleWithoutOutputs( pixel, unused, coverage );
 	}
 
 	/// <summary>
@@ -3094,9 +3094,14 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 	readonly Dictionary<GenericPipelineKey, PipelineHandle> genericPipelines = new();
 
+	// Generic pass-module pipelines whose parts aren't made yet, under the pipelines' lock: linked when a draw next asks
+	readonly Dictionary<GenericPipelineKey, GraphicsPipelineInfo> unlinkedGenerics = new();
+
 	/// <summary>
-	/// Queue a generic pass-module pipeline that reads specialization values from material constants while specialized
-	/// pipelines compile. Caller holds the pipelines lock.
+	/// A generic pass-module pipeline that reads specialization values from material constants, for draws while the
+	/// specialized one is made: linked at once from its parts (<see cref="Device.LinksAtOnce"/>), never compiled whole. Until
+	/// they're made (queued here) a draw links it when it next asks (<see cref="MaterialObjectCache.Fallback"/>), and waits for
+	/// its own meanwhile. Caller holds the pipelines lock.
 	/// </summary>
 	void AheadGeneric( PipelineKey key, ShaderVariant variant, in GraphicsPipelineInfo info, PipelineHandle pipeline )
 	{
@@ -3111,9 +3116,16 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			VertexConstants = Generic( info.VertexConstants, vertex ),
 			FragmentConstants = Generic( info.FragmentConstants, fragment ),
 			MeshConstants = Generic( info.MeshConstants, mesh ),
-			SkipUntilReady = false,
+			MadeOnBuilders = false,
 			Name = $"{info.Name} generic",
 		};
+
+		// Where a pixel shader that kills is never fast-linked, the generic one writes its coverage instead
+		if ( variant.Pixel is { } pixel && generic.FragmentShader.IsValid && Gpu.NeverFastLinks( generic.FragmentShader ) )
+		{
+			generic.FragmentShader = pixel.Module;
+			FitOutputs( ref generic, pixel, coverage: true );
+		}
 
 		var state = new HashCode();
 		state.Add( (generic.CullMode, generic.DepthClamp, generic.DepthTest, generic.DepthWrite, generic.DepthCompare, generic.StencilTest, generic.StencilReadMask, generic.StencilWriteMask) );
@@ -3127,13 +3139,18 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		}
 
 		var genericKey = new GenericPipelineKey( key with { Variant = null, StateFrom = null, Sets = null }, generic.VertexShader, generic.FragmentShader, generic.MeshShader, generic.TaskShader, state.ToHashCode() );
-		if ( !genericPipelines.TryGetValue( genericKey, out var made ) )
+		if ( genericPipelines.TryGetValue( genericKey, out var made ) || (made = LinkGeneric( genericKey, generic )).IsValid )
 		{
-			genericPipelines[genericKey] = made = Gpu.CreateGraphicsPipelineAhead( generic, 1000 );
-			System.Threading.Interlocked.Increment( ref Surfaces.genericMade );
+			MaterialCache.Generic[pipeline] = made;
+			return;
 		}
 
-		MaterialCache.Generic[pipeline] = made;
+		if ( !Gpu.FastLinks( generic ) ) return;
+		if ( unlinkedGenerics.TryAdd( genericKey, generic ) ) Gpu.QueueFallbackParts( generic );
+		MaterialCache.Unlinked[pipeline] = () =>
+		{
+			lock ( pipelines ) return genericPipelines.TryGetValue( genericKey, out var linked ) ? linked : unlinkedGenerics.TryGetValue( genericKey, out var unlinked ) ? LinkGeneric( genericKey, unlinked ) : default;
+		};
 
 		// A stage's constants with its slots' left out and their switches off
 		static SpecializationConstant[] Generic( SpecializationConstant[] constants, SpecializationConstant[] switches )
@@ -3148,6 +3165,18 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			kept.AddRange( switches );
 			return [.. kept];
 		}
+	}
+
+	// A generic pass-module pipeline linked from its parts when they're all made; none otherwise. Under the pipelines' lock
+	PipelineHandle LinkGeneric( GenericPipelineKey key, in GraphicsPipelineInfo info )
+	{
+		if ( !Gpu.LinksAtOnce( info ) ) return default;
+		PipelineHandle made;
+		using ( Zones.PipelineCreate.Start() ) made = Gpu.CreateGraphicsPipeline( info );
+		genericPipelines[key] = made;
+		unlinkedGenerics.Remove( key );
+		System.Threading.Interlocked.Increment( ref Surfaces.genericMade );
+		return made;
 	}
 
 	internal readonly record struct PipelineKey( ShaderVariant Variant, VertexLayout Layout, Format Color, Format Depth, int Samples, bool DepthOnly, BindingLayoutHandle[] Sets = null, bool MaterialPerDraw = false, ShaderVariant StateFrom = null, bool Normals = false, ToolsPass Tools = ToolsPass.None, OverlayStencil Stencil = OverlayStencil.None, bool Waits = false );
@@ -5495,8 +5524,6 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	/// </summary>
 	public void BeginFrameServices()
 	{
-		// Pipelines for later (generic ones) wait while a load reads its content
-		Gpu.HoldPipelinesAhead = Loading || LoadingModels;
 		using ( Zones.FrameServices.Start() )
 		{
 			FrameStartDeviceWork();

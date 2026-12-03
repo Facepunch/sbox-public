@@ -57,6 +57,68 @@ public class SurfaceTests : GpuTest
 		if ( Directory.Exists( FreshCache ) ) Directory.Delete( FreshCache, true );
 	}
 
+	/// <summary>
+	/// Every core surface's pixel stages that kill are rewritten to write their coverage instead
+	/// (<see cref="SpirvReflection.CoverageForKills"/>), as generic pipelines are where AMD's drivers never fast-link one that
+	/// kills: none is left that kills, and each is valid SPIR-V (spirv-val, where the Vulkan SDK is installed).
+	/// </summary>
+	[TestMethod]
+	public void CoreSurfacesPixelStagesWriteCoverageInsteadOfKilling()
+	{
+		var compiler = Compiler();
+		var sdk = Environment.GetEnvironmentVariable( "VULKAN_SDK" );
+		var validator = sdk is null ? null : Path.Combine( sdk, "Bin", OperatingSystem.IsWindows() ? "spirv-val.exe" : "spirv-val" );
+		if ( validator is not null && !File.Exists( validator ) ) validator = null;
+		var folder = Path.Combine( Path.GetTempPath(), "borealis-coverage-" + Guid.NewGuid().ToString( "N" ) );
+		Directory.CreateDirectory( folder );
+		var problems = new List<string>();
+		var rewritten = 0;
+		try
+		{
+			foreach ( var file in Directory.GetFiles( Path.Combine( Core, "shaders" ), "*.shader" ) )
+			{
+				CompiledShader compiled;
+				try
+				{
+					compiled = compiler.CompileSurface( file );
+				}
+				catch ( Exception )
+				{
+					continue;
+				}
+
+				foreach ( var (name, pass) in compiled?.Passes ?? new Dictionary<string, CompiledPass>() )
+				{
+					if ( pass.Pixel?.Spirv is not { } spirv || !Device.Discards( spirv ) ) continue;
+					var changed = SpirvReflection.CoverageForKills( spirv );
+					var where = $"{Path.GetFileName( file )} {name}";
+					if ( changed is null )
+					{
+						problems.Add( $"{where}: not rewritten" );
+						continue;
+					}
+
+					rewritten++;
+					if ( Device.Discards( changed ) ) problems.Add( $"{where}: still kills" );
+					if ( validator is null ) continue;
+					var path = Path.Combine( folder, $"{rewritten}.spv" );
+					File.WriteAllBytes( path, changed );
+					using var process = System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo( validator, $"--target-env vulkan1.3 --scalar-block-layout \"{path}\"" ) { RedirectStandardError = true, RedirectStandardOutput = true } );
+					var output = process.StandardError.ReadToEnd() + process.StandardOutput.ReadToEnd();
+					process.WaitForExit();
+					if ( process.ExitCode != 0 ) problems.Add( $"{where}: {output.Trim()}" );
+				}
+			}
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+
+		Assert.IsTrue( rewritten > 0, "some stage killed" );
+		Assert.AreEqual( 0, problems.Count, string.Join( "\n", problems ) );
+	}
+
 	/// <summary>vfx's include rewrite: static sets become defines, annotations are recorded per variable.</summary>
 	[TestMethod]
 	public void VfxIncludesRewriteSetsAndReadAnnotations()
@@ -1804,7 +1866,7 @@ public class SurfaceTests : GpuTest
 			Assert.IsNotNull( program );
 			var pass = program.Pass( ShaderPasses.Forward );
 			var layout = new VertexLayout( 12, [new VertexLayout.Field( VertexSemantic.Position, 0, VertexFormat.Float3, 0 )] );
-			Device.SkipDrawsUntilReady = true;
+			Device.PipelinesOnBuilders = true;
 
 			static int Deferred( Device device ) => device.DeferredPipelines.Made + device.DeferredPipelines.Pending;
 			var before = Deferred( Device );
@@ -4403,10 +4465,10 @@ public class SurfaceTests : GpuTest
 				Assert.IsTrue( program.Pass( ShaderPasses.Forward ).Pass.Pixel.HasGenericForm, "the forward pixel stage has a generic form" );
 				var picture = Draw( backend, material, toolsVisMode: toolsVisMode );
 
-				// Its generic pipelines are made ahead, on the builders, as its specialised ones are: drawn again once they're made
+				// Its generic pipelines link once the builders have made their parts: drawn again then
 				if ( generic )
 				{
-					Assert.IsTrue( Device.WaitForPipelinesAhead( TimeSpan.FromSeconds( 120 ) ), "the generic pipelines are made" );
+					Assert.IsTrue( Device.WaitForPendingPipelines( TimeSpan.FromSeconds( 120 ) ), "the generic parts are made" );
 					picture = Draw( backend, material, toolsVisMode: toolsVisMode );
 				}
 

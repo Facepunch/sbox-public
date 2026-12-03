@@ -12,7 +12,7 @@ public static partial class Graphics
 	/// </summary>
 	internal static void RenderOverlay()
 	{
-		// Drawn every frame: doesn't wait for pipelines (CameraComponent.SkipsUnmadePipelines)
+		// Drawn every frame: draws with fallbacks while its pipelines are made (CameraComponent.DrawsWithFallbacks)
 		if ( CameraComponent.DrawsWaitForPipelines ) RenderUiOverlay();
 		else
 		{

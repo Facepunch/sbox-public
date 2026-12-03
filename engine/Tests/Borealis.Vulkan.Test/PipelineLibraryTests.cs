@@ -238,23 +238,25 @@ public class PipelineLibraryTests : GpuTest
 	}
 
 	/// <summary>
-	/// A pipeline that may skip draws is made on workers when its parts aren't made: creating it doesn't wait, a list skips
-	/// its draws until it's made, then draws it; one whose parts are all made links at once.
+	/// A pipeline made on the builders when its parts aren't made: creating it doesn't wait, and a list that binds it before
+	/// it's made waits for it, making it itself when no builder has started it, then draws; nothing is skipped. One whose
+	/// parts are all made links at once.
 	/// </summary>
 	[TestMethod]
-	public void DrawsOfUnreadyPipelinesAreSkippedNotWaitedOn()
+	public void DrawsOfUnreadyPipelinesWaitForThem()
 	{
 		var vs = Shader( "triangle.vs.spv" );
 		var ps = Shader( "triangle.ps.spv" );
 		var info = Triangle( vs, ps );
 		info.DepthFormat = Format.Unknown;
-		info.SkipUntilReady = true;
-		Device.SkipDrawsUntilReady = true;
+		info.MadeOnBuilders = true;
+		Device.PipelinesOnBuilders = true;
+		Device.HoldBuilders = true;
 		var pipeline = Device.CreateGraphicsPipeline( info );
-		Assert.IsFalse( Device.IsReady( pipeline ), "nothing was made yet: workers make it" );
+		Assert.IsFalse( Device.IsReady( pipeline ), "nothing was made yet: the builders make it" );
 
 		var target = Device.CreateTexture( TextureInfo.RenderTarget( 64, 64, Format.RGBA8Unorm, name: "Target" ) );
-		int Draw( ImageLayout from, out int skipped )
+		int Draw( ImageLayout from, out int skipped, out int waited )
 		{
 			var list = Device.BeginCommandList( QueueType.Graphics, "Draw" );
 			list.Barrier( TextureBarrier.Transition( target, from, ImageLayout.ColorTarget, PipelineStage.ColorTargetOutput, MemoryAccess.None, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite ) );
@@ -266,23 +268,33 @@ public class PipelineLibraryTests : GpuTest
 			list.Draw( 3 );
 			list.EndRendering();
 			skipped = list.SkippedDraws;
+			waited = list.WaitedPipelines;
 			var draws = list.Counts.Draws;
 			Device.Wait( Device.Submit( list ) );
 			return draws;
 		}
 
-		// Very rarely the workers win the race to the first draw
-		var drawn = Draw( ImageLayout.Undefined, out var skippedFirst );
-		if ( skippedFirst == 1 ) Assert.AreEqual( 0, drawn, "the draw was skipped, not waited on" );
+		try
+		{
+			// The builders held, so the list makes it
+			Assert.AreEqual( 1, Draw( ImageLayout.Undefined, out var skippedFirst, out var waitedFirst ), "drawn" );
+			Assert.AreEqual( 0, skippedFirst );
+			Assert.AreEqual( 1, waitedFirst, "waited for" );
+			Assert.IsTrue( Device.IsReady( pipeline ) );
+		}
+		finally
+		{
+			Device.HoldBuilders = false;
+		}
 
-		Assert.IsTrue( Device.WaitForPendingPipelines( TimeSpan.FromSeconds( 60 ) ) );
-		Assert.IsTrue( Device.IsReady( pipeline ) );
-		Assert.AreEqual( 1, Draw( ImageLayout.ColorTarget, out var skippedAfter ) );
-		Assert.AreEqual( 0, skippedAfter );
+		Assert.AreEqual( 1, Draw( ImageLayout.ColorTarget, out var skippedAfter, out var waitedAfter ) );
+		Assert.AreEqual( 0, skippedAfter + waitedAfter );
 
 		var stats = Device.DeferredPipelines;
 		Assert.AreEqual( 1, stats.Made );
-		Assert.AreEqual( skippedFirst, (int)stats.SkippedDraws );
+		Assert.AreEqual( 0, stats.Pending );
+		Assert.AreEqual( 1, stats.Waits );
+		Assert.AreEqual( 0, stats.SkippedDraws );
 
 		// The same again links its made parts at once
 		if ( Device.Capabilities.PipelineLibraries ) Assert.IsTrue( Device.IsReady( Device.CreateGraphicsPipeline( info ) ) );
@@ -290,15 +302,15 @@ public class PipelineLibraryTests : GpuTest
 	}
 
 	/// <summary>
-	/// The builders start pipelines draws skip before the fragment parts split off for them: with a backlog each builder
+	/// The builders start pipelines draws asked for before the fragment parts split off for them: with a backlog each builder
 	/// makes a pipeline, rather than all of them making split parts before any pipeline is linked.
 	/// </summary>
 	[TestMethod]
-	public void BuildersStartSkippedDrawsPipelinesBeforeTheirSplitParts()
+	public void BuildersStartDeferredPipelinesBeforeTheirSplitParts()
 	{
 		RequireLibraries();
 		var taken = new List<bool>();
-		Device.SkipDrawsUntilReady = true;
+		Device.PipelinesOnBuilders = true;
 		Device.HoldBuilders = true;
 		Device.BuilderTook = taken.Add;
 		try
@@ -311,7 +323,7 @@ public class PipelineLibraryTests : GpuTest
 				var info = Triangle( vs, ps );
 				info.DepthFormat = Format.Unknown;
 				info.ColorFormats = [format];
-				info.SkipUntilReady = true;
+				info.MadeOnBuilders = true;
 				pipelines.Add( Device.CreateGraphicsPipeline( info ) );
 			}
 
@@ -331,17 +343,14 @@ public class PipelineLibraryTests : GpuTest
 	}
 
 	/// <summary>
-	/// The builders take the pending pipeline a draw skipped most recently first (<see cref="Device.CountSkippedDraw"/>), the
-	/// oldest of the rest after it: a view drawn every frame goes before what one capture's face asked for. Before, they took
-	/// them as asked, and behind a cold Construct load's screen the HUD's pipeline waited 20 s behind an envmap capture's.
+	/// A draw waiting for a pending pipeline (<see cref="Device.WaitForPipeline"/>) doesn't wait behind the builders' backlog:
+	/// it takes its own from the queue and makes it, so a view drawn now never waits for what a capture's face asked for first.
 	/// </summary>
 	[TestMethod]
-	public void BuildersTakeThePipelineDrawnMostRecentlyFirst()
+	public void AWaitTakesItsPipelineAheadOfTheBacklog()
 	{
-		var taken = new List<PipelineHandle>();
-		Device.SkipDrawsUntilReady = true;
+		Device.PipelinesOnBuilders = true;
 		Device.HoldBuilders = true;
-		Device.DeferredTaken = taken.Add;
 		try
 		{
 			var vs = Shader( "triangle.vs.spv" );
@@ -353,25 +362,22 @@ public class PipelineLibraryTests : GpuTest
 				info.DepthFormat = Format.Unknown;
 				info.ColorFormats = [format];
 				info.CullMode = CullMode.Front;
-				info.SkipUntilReady = true;
-				info.Name = $"drawn most recently {format}";
+				info.MadeOnBuilders = true;
+				info.Name = $"waited for {format}";
 				pipelines.Add( Device.CreateGraphicsPipeline( info ) );
 			}
 
-			// The last asked for is drawn (and skipped) now
-			Device.CountSkippedDraw( pipelines[2] );
+			Assert.IsTrue( Device.WaitForPipeline( pipelines[2] ), "made by the wait, the builders held" );
+			Assert.IsTrue( Device.IsReady( pipelines[2] ) );
+			Assert.IsFalse( Device.IsReady( pipelines[0] ) || Device.IsReady( pipelines[1] ), "the rest are still the builders'" );
+			Assert.AreEqual( 2, Device.DeferredPipelines.Pending );
 			Device.HoldBuilders = false;
 			Assert.IsTrue( Device.WaitForPendingPipelines( TimeSpan.FromSeconds( 60 ) ) );
 			Assert.IsTrue( pipelines.All( Device.IsReady ), "all made" );
-			var mine = taken.Where( pipelines.Contains ).ToList();
-			Assert.AreEqual( 3, mine.Count );
-			Assert.AreEqual( pipelines[2], mine[0], "the one drawn first" );
-			Assert.AreEqual( pipelines[0], mine[1], "then the oldest" );
 		}
 		finally
 		{
 			Device.HoldBuilders = false;
-			Device.DeferredTaken = null;
 		}
 	}
 
@@ -794,7 +800,7 @@ public class PipelineLibraryTests : GpuTest
 			var info = Triangle( device.CreateShader( Load( "triangle.vs.spv" ), "vs" ), device.CreateShader( Load( "triangle.ps.spv" ), "ps" ) );
 			info.Sets = [device.CreateBindingLayout( [new BindingSlot( 0, BindingType.UniformBuffer, ShaderStages.Vertex | ShaderStages.Fragment )] )];
 			info.FragmentWave32 = true;
-			info.SkipUntilReady = true;
+			info.MadeOnBuilders = true;
 			return info;
 		}
 
@@ -802,7 +808,7 @@ public class PipelineLibraryTests : GpuTest
 		{
 			using ( var device = Open() )
 			{
-				device.SkipDrawsUntilReady = false;
+				device.PipelinesOnBuilders = false;
 				Assert.AreEqual( 0, device.PartManifest.Loaded );
 				var first = Info( device );
 				device.CreateGraphicsPipeline( first );
@@ -829,7 +835,7 @@ public class PipelineLibraryTests : GpuTest
 				Assert.AreEqual( 4, device.PartManifest.Queued );
 				Assert.AreEqual( 4, device.PipelineLibraryCreation.Parts, "made before any pipeline was asked for" );
 
-				device.SkipDrawsUntilReady = true;
+				device.PipelinesOnBuilders = true;
 				var pipeline = device.CreateGraphicsPipeline( info );
 				Assert.IsTrue( device.IsReady( pipeline ), "its parts were all made: linked at once" );
 				Assert.AreEqual( 4, device.PipelineLibraryCreation.Parts );

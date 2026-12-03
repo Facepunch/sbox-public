@@ -101,7 +101,7 @@ public class UiShaderTests : GpuTest
 		using ( var device = Device.Create( options ) )
 		{
 			Assert.AreEqual( libraries, device.Capabilities.PipelineLibraries );
-			device.SkipDrawsUntilReady = false;
+			device.PipelinesOnBuilders = false;
 			device.OptimisesLinks = false;
 			pixels = DrawBoxes( device );
 		}

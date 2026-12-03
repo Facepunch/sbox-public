@@ -128,14 +128,11 @@ internal struct PipelineRecord
 	/// <summary>Its optimised link has replaced the fast one.</summary>
 	public bool Optimised;
 
-	/// <summary>Workers are making it (<see cref="GraphicsPipelineInfo.SkipUntilReady"/>): <see cref="Pipeline"/> is 0 until then.</summary>
+	/// <summary>The builders are making it (<see cref="GraphicsPipelineInfo.MadeOnBuilders"/>): <see cref="Pipeline"/> is 0 until then.</summary>
 	public bool Pending;
 
-	/// <summary>
-	/// One more than the device frame a draw last skipped it in while it was pending (<see cref="Device.CountSkippedDraw"/>), 0
-	/// for none: the builders take the pending pipeline drawn most recently first.
-	/// </summary>
-	public long LastSkipped;
+	/// <summary>Making it failed (reported once, by name): draws waiting for it stop, and its draws are skipped.</summary>
+	public bool Failed;
 
 	/// <summary>Its name (its shader and variant), for the device-loss report's pipelines in flight.</summary>
 	public string Name;
@@ -1629,7 +1626,7 @@ public sealed unsafe partial class Device
 
 	/// <summary>
 	/// Destroy a shader module. Pipelines made from it keep working; one still waiting to be made from it on the builder
-	/// threads (<see cref="GraphicsPipelineInfo.SkipUntilReady"/>) fails, reported once, unless it's destroyed first.
+	/// threads (<see cref="GraphicsPipelineInfo.MadeOnBuilders"/>) fails, reported once, unless it's destroyed first.
 	/// </summary>
 	public void Destroy( ShaderHandle shader )
 	{

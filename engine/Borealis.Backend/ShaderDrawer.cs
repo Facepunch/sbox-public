@@ -1052,11 +1052,25 @@ public sealed partial class ShaderDrawer : IDisposable
 	readonly List<Task<(ShaderVariant Variant, bool Pending, List<string> Asked)>> retiredVariants = new();
 
 	/// <summary>
-	/// The shader's variant for its first mode (or <paramref name="mode"/>) and the attributes' dynamic combos.
+	/// The shader's variant for its first mode (or <paramref name="mode"/>) and the attributes' dynamic combos, made here if
+	/// it isn't made yet; one a worker is making for a draw (<see cref="MakeVariantsAside"/>) is waited for.
 	/// </summary>
 	public ShaderVariant Variant( ShaderFile shader, ShaderAttributes attributes, string mode = null )
 	{
+		var found = VariantOrAside( shader, attributes, mode, aside: false );
+		return found is null && pendingAside ? WaitForVariant( shader, attributes, mode ) : found;
+	}
+
+	/// <summary>
+	/// As <see cref="Variant"/>; with <paramref name="aside"/>, for a draw redrawn every frame, one not made yet is made on a
+	/// worker (<see cref="MakeVariantsAside"/>) and null returned meanwhile, so the draw can draw with its stand-in and else
+	/// waits for it (<see cref="WaitForVariant"/>).
+	/// </summary>
+	internal ShaderVariant VariantOrAside( ShaderFile shader, ShaderAttributes attributes, string mode, bool aside )
+	{
 		pendingVariant = false;
+		pendingAside = false;
+		asking = aside;
 		ForgetVariantsIfFilesChanged();
 		mode ??= shader.Modes[0].Name;
 		var material = MaterialOf( shader );
@@ -1138,6 +1152,29 @@ public sealed partial class ShaderDrawer : IDisposable
 
 	bool pendingVariant;
 
+	// The last variant asked for is being made on a worker (MadeAside), under this key; and whether the ask may make it there
+	bool pendingAside, asking;
+	(ShaderFile, string, string, FeatureKey, ulong) pendingAsideKey;
+
+	/// <summary>Variants a draw or dispatch waited for while a worker made them (<see cref="WaitForVariant"/>).</summary>
+	public long VariantWaits { get; private set; }
+
+	/// <summary>
+	/// The variant the last ask found a worker making (<see cref="VariantOrAside"/>): waits for the worker, then asks again.
+	/// </summary>
+	ShaderVariant WaitForVariant( ShaderFile shader, ShaderAttributes attributes, string mode )
+	{
+		if ( makingVariants.TryGetValue( pendingAsideKey, out var making ) && !making.IsCompleted )
+		{
+			VariantWaits++;
+			// A failed worker build is made again on this thread, which reports it
+			try { making.Wait(); }
+			catch ( AggregateException ) { }
+		}
+
+		return VariantOrAside( shader, attributes, mode, aside: true );
+	}
+
 	// The last variant made was asked for under a key that didn't yet read every attribute its module specializes on: not
 	// kept under it (ShaderInfo.Widen)
 	bool staleKey;
@@ -1153,7 +1190,7 @@ public sealed partial class ShaderDrawer : IDisposable
 		var key = (shader, mode, combos, features, specialization);
 		if ( variants.TryGetValue( key, out var variant ) ) return variant;
 		// One made ahead (the engine's own shaders') is asked for here: its stages are compiled, or compile in the background
-		if ( MakeVariantsAside && RedrawnEveryFrame.Active && !waitedVariants.Contains( key ) && !shaders.IsMadeAhead( shader ) && MadeAside( key, shader, attributes, mode, features, out variant ) ) return variant;
+		if ( asking && MakeVariantsAside && RedrawnEveryFrame.Active && !waitedVariants.Contains( key ) && !shaders.IsMadeAhead( shader ) && MadeAside( key, shader, attributes, mode, features, out variant ) ) return variant;
 
 		// Not kept while its module compiles: its programs draw until then. Nor under a key that didn't read every attribute
 		// its module specializes on (a module-only shader's, the first time): the next ask keys it by them
@@ -1182,8 +1219,8 @@ public sealed partial class ShaderDrawer : IDisposable
 	}
 
 	/// <summary>
-	/// Builds missing variants for recurring draws on a worker and skips those draws until ready. One-off draws wait
-	/// for their variant.
+	/// Builds missing variants for draws redrawn every frame on a worker: a draw draws with its stand-in meanwhile when that
+	/// can draw at once, and else waits for it. Other draws and dispatches make theirs where asked.
 	/// </summary>
 	public static bool MakeVariantsAside { get; set; } = Environment.GetEnvironmentVariable( "BOREALIS_VARIANTS_ASIDE" ) != "0";
 
@@ -1191,7 +1228,7 @@ public sealed partial class ShaderDrawer : IDisposable
 	// meantime.
 	readonly Dictionary<(ShaderFile, string, string, FeatureKey, ulong), Task<(ShaderVariant Variant, bool Pending, List<string> Asked)>> makingVariants = new();
 
-	// Track the frame, timestamp and skipped draws for the completion diagnostic.
+	// Variants whose worker build failed: asked for on the recording thread from then on, which reports the failure
 	readonly HashSet<(ShaderFile, string, string, FeatureKey, ulong)> waitedVariants = new();
 
 	/// <summary>Variants a worker is still making for draws redrawn every frame, for tests.</summary>
@@ -1208,6 +1245,8 @@ public sealed partial class ShaderDrawer : IDisposable
 		{
 			var inputs = attributes.VariantInputs();
 			var library = shaders;
+			pendingAside = true;
+			pendingAsideKey = key;
 			makingVariants[key] = Task.Run( () =>
 			{
 				MakingAsideGate?.Wait();
@@ -1226,6 +1265,8 @@ public sealed partial class ShaderDrawer : IDisposable
 		if ( !making.IsCompleted )
 		{
 			pendingVariant = true;
+			pendingAside = true;
+			pendingAsideKey = key;
 			return true;
 		}
 
@@ -1249,7 +1290,7 @@ public sealed partial class ShaderDrawer : IDisposable
 	/// Whether a draw redrawn every frame (<see cref="RedrawnEveryFrame"/>) draws with its stand-in while its own variant is
 	/// made or a builder makes its pipeline (on): the shader's generic form (<see cref="ShaderLibrary.GenericVariant"/>), which
 	/// reads the dynamic combos it can at run time and drops what it discards by its coverage, bound by reflection, its
-	/// pipeline linked at once from parts made ahead. A draw whose stand-in or its parts aren't made yet is skipped, as before.
+	/// pipeline linked at once from parts made ahead. A draw whose stand-in or its parts aren't made yet waits for its own.
 	/// Off (<c>BOREALIS_STAND_INS=0</c>), to compare.
 	/// </summary>
 	public static bool StandIns { get; set; } = Environment.GetEnvironmentVariable( "BOREALIS_STAND_INS" ) != "0";
@@ -1273,7 +1314,7 @@ public sealed partial class ShaderDrawer : IDisposable
 	/// made or when there's none. One made ahead (<see cref="ShaderLibrary.MakeStandIn"/>: the engine's own) is asked for here,
 	/// its stages compiled; another is made on a worker, and its pipeline's shader parts queued.
 	/// </summary>
-	ShaderVariant StandIn( ShaderFile shader, ShaderAttributes attributes, string mode )
+	internal ShaderVariant StandIn( ShaderFile shader, ShaderAttributes attributes, string mode )
 	{
 		var features = MaterialOf( shader )?.Features ?? [];
 		var featureKey = features.Length == 0 ? null : featureKeys.GetValue( features, static f => new FeatureKey( f ) );
@@ -1319,7 +1360,7 @@ public sealed partial class ShaderDrawer : IDisposable
 
 	/// <summary>
 	/// A stand-in's pipeline for a draw, by reflection (<see cref="Pipeline"/>'s, kept with them), made now when it links at
-	/// once from its parts (<see cref="Device.LinksAtOnce"/>); invalid while they aren't made, and the draw is skipped.
+	/// once from its parts (<see cref="Device.LinksAtOnce"/>); invalid while they aren't made, and the draw waits for its own.
 	/// </summary>
 	PipelineHandle StandInPipeline( ShaderVariant standIn, Format color, Format depth, int samples, VertexStreamLayout layout, PrimitiveTopology topology, OverlayStencil stencil )
 	{
@@ -1337,7 +1378,7 @@ public sealed partial class ShaderDrawer : IDisposable
 
 	/// <summary>
 	/// For a draw whose variant is still being made (<see cref="VariantPending"/>), redrawn every frame: its stand-in when it
-	/// can draw now (<see cref="StandIn"/>, <see cref="StandInPipeline"/>), else null and the draw is skipped.
+	/// can draw now (<see cref="StandIn"/>, <see cref="StandInPipeline"/>), else null and the draw waits for its variant.
 	/// </summary>
 	ShaderVariant PendingStandIn( ShaderFile shader, ShaderAttributes attributes, string mode, Format color, Format depth, int samples, VertexStreamLayout layout, PrimitiveTopology topology )
 	{
@@ -1366,8 +1407,9 @@ public sealed partial class ShaderDrawer : IDisposable
 	/// </summary>
 	public bool DrawIndexedInstanced( CommandList list, ShaderFile shader, ShaderAttributes attributes, Format color, Format depth, int samples, BufferHandle indices, int indexCount, int instances, System.Numerics.Vector4 viewport, string mode = null )
 	{
-		var variant = Variant( shader, attributes, mode );
+		var variant = VariantOrAside( shader, attributes, mode, aside: true );
 		var standIn = variant is null && (variant = PendingStandIn( shader, attributes, mode, color, depth, samples, null, PrimitiveTopology.TriangleList )) is not null;
+		if ( variant is null && pendingAside ) variant = WaitForVariant( shader, attributes, mode );
 		if ( variant?.Vertex?.Bytecode is null ) return false;
 
 		var ids = BindForDraw( list, variant, attributes, color, depth, samples, null, PrimitiveTopology.TriangleList, viewport, shader, mode, standIn );
@@ -1399,8 +1441,9 @@ public sealed partial class ShaderDrawer : IDisposable
 	/// </summary>
 	public bool Draw( CommandList list, ShaderFile shader, ShaderAttributes attributes, Format color, Format depth, int samples, BufferHandle vertices, long offset, VertexStreamLayout layout, int vertexCount, PrimitiveTopology topology, System.Numerics.Vector4 viewport, string mode = null )
 	{
-		var variant = Variant( shader, attributes, mode );
+		var variant = VariantOrAside( shader, attributes, mode, aside: true );
 		var standIn = variant is null && (variant = PendingStandIn( shader, attributes, mode, color, depth, samples, layout, topology )) is not null;
+		if ( variant is null && pendingAside ) variant = WaitForVariant( shader, attributes, mode );
 		if ( variant?.Vertex?.Bytecode is null ) return false;
 
 		// A vertex stage that expands primitives (where the .shader had a geometry stage) runs its vertices once per
@@ -1440,8 +1483,9 @@ public sealed partial class ShaderDrawer : IDisposable
 	/// </summary>
 	public bool DrawIndexed( CommandList list, ShaderFile shader, ShaderAttributes attributes, Format color, Format depth, int samples, BufferHandle vertices, VertexStreamLayout layout, BufferHandle indices, int firstIndex, int indexCount, int baseVertex, int instances, System.Numerics.Vector4 viewport, string mode = null )
 	{
-		var variant = Variant( shader, attributes, mode );
+		var variant = VariantOrAside( shader, attributes, mode, aside: true );
 		var standIn = variant is null && (variant = PendingStandIn( shader, attributes, mode, color, depth, samples, layout, PrimitiveTopology.TriangleList )) is not null;
+		if ( variant is null && pendingAside ) variant = WaitForVariant( shader, attributes, mode );
 		if ( variant?.Vertex?.Bytecode is null || variant.Expansion.Expands ) return false;
 
 		var ids = BindForDraw( list, variant, attributes, color, depth, samples, layout, PrimitiveTopology.TriangleList, viewport, shader, mode, standIn );
@@ -1461,8 +1505,9 @@ public sealed partial class ShaderDrawer : IDisposable
 	public bool Draw( CommandList list, ShaderFile shader, ShaderAttributes attributes, Format color, Format depth, int samples, in GeometryDraw draw, System.Numerics.Vector4 viewport, string mode = null )
 	{
 		var layout = draw.Vertices.IsValid ? draw.Layout : null;
-		var variant = Variant( shader, attributes, mode );
+		var variant = VariantOrAside( shader, attributes, mode, aside: true );
 		var standIn = variant is null && (variant = PendingStandIn( shader, attributes, mode, color, depth, samples, layout, draw.Topology )) is not null;
+		if ( variant is null && pendingAside ) variant = WaitForVariant( shader, attributes, mode );
 		if ( variant?.Vertex?.Bytecode is null ) return false;
 
 		var indirect = draw.Arguments.IsValid;
@@ -1560,7 +1605,7 @@ public sealed partial class ShaderDrawer : IDisposable
 		var pipeline = objects ? materialObject.Pipeline : Pipeline( variant, color, depth, samples, layout, topology, null, tools, ids, redrawn, stencil );
 		if ( redrawn && !gpu.IsReady( pipeline ) )
 		{
-			// Its stand-in while a builder makes it, when that links at once; else skipped
+			// Its stand-in while a builder makes it, when that links at once; else it waits for its own as it's bound
 			mode ??= shader?.Modes[0].Name;
 			if ( StandIns && shader is not null && tools == ToolsPass.None && StandIn( shader, attributes, mode ) is { Vertex.Bytecode: not null } stand && !ReferenceEquals( stand, variant )
 				&& stand.Expansion.Equals( variant.Expansion ) && StandInPipeline( stand, color, depth, samples, layout, topology, stencil ) is { IsValid: true } standInPipeline )
@@ -1817,7 +1862,7 @@ public sealed partial class ShaderDrawer : IDisposable
 		return true;
 	}
 
-	// Bind a dispatch's pipeline and resources; false, binding nothing, when it's skipped while a builder makes its pipeline
+	// Bind a dispatch's pipeline and resources; a pipeline a builder is making is waited for
 	bool BindForDispatch( CommandList list, ShaderVariant variant, ShaderAttributes attributes )
 	{
 		if ( CheckBindings ) Checks.Check( variant, attributes );
@@ -1826,7 +1871,6 @@ public sealed partial class ShaderDrawer : IDisposable
 			// Found in the cache once a variant: an object with no material is never made again
 			if ( !computeObjects.TryGetValue( variant, out var materialObject ) )
 			{
-				if ( ComputeSkipped( variant, Cache.LayoutOf( variant, immediate: true ).Sets ) ) return false;
 				var key = new MaterialObjectCache.Key( null, variant, null, Format.Unknown, Format.Unknown, 0, false, false );
 				computeObjects[variant] = materialObject = Cache.Get( key, immediate: true, (Drawer: this, Variant: variant), static ( s, layout ) => s.Drawer.ComputePipeline( s.Variant, layout.Sets ), ownsPipeline: true );
 			}
@@ -1840,25 +1884,10 @@ public sealed partial class ShaderDrawer : IDisposable
 			Fallbacks++;
 		}
 
-		if ( !computePipelines.ContainsKey( variant ) && ComputeSkipped( variant, null ) ) return false;
 		list.SetPipeline( ComputePipeline( variant, null ) );
 		Bind( list, variant, attributes, default );
 		return true;
 	}
-
-	/// <summary>
-	/// For a recurring dispatch, mark the variant pending while its compute pipeline builds. One-off dispatches wait.
-	/// </summary>
-	bool ComputeSkipped( ShaderVariant variant, BindingLayoutHandle[] sets )
-	{
-		if ( !RedrawnEveryFrame.Active || !gpu.SkipDrawsUntilReady || gpu.ComputePipelineReady( ComputeInfo( variant, sets ) ) ) return false;
-		pendingVariant = true;
-		ComputeDispatchesSkipped++;
-		return true;
-	}
-
-	/// <summary>Dispatches skipped while a builder made their compute pipeline (<see cref="ComputeSkipped"/>).</summary>
-	public long ComputeDispatchesSkipped { get; private set; }
 
 	readonly Dictionary<ShaderVariant, MaterialObject> computeObjects = new();
 
@@ -1913,7 +1942,7 @@ public sealed partial class ShaderDrawer : IDisposable
 	/// <summary>
 	/// A graphics pipeline for the reflection path (cached here) or for a material object's sets (the object keeps it). For
 	/// draws <paramref name="redrawn"/> every frame (<see cref="RedrawnEveryFrame"/>) one not made yet is made on the device's
-	/// workers and its draws skipped meanwhile; those are kept apart from the ones other draws wait for.
+	/// workers (a draw with no stand-in waits for it as it binds it); those are kept apart from the ones other draws wait for.
 	/// </summary>
 	PipelineHandle Pipeline( ShaderVariant variant, Format color, Format depth, int samples, VertexStreamLayout layout, PrimitiveTopology topology, BindingLayoutHandle[] sets, ToolsPass tools, bool ids, bool redrawn, OverlayStencil stencil )
 	{
@@ -1922,7 +1951,7 @@ public sealed partial class ShaderDrawer : IDisposable
 
 		var info = GraphicsInfo( variant, color, depth, samples, layout, topology, sets, ids, stencil );
 		if ( tools != ToolsPass.None ) ToolsViewStage.Apply( shaders, ref info, tools, ToolsViews.ShaderColor( variant.Shader?.Name ) );
-		info.SkipUntilReady = redrawn;
+		info.MadeOnBuilders = redrawn;
 		using ( Zones.PipelineCreate.Start() ) pipeline = gpu.CreateGraphicsPipeline( info );
 		if ( sets is null ) pipelines[key] = pipeline;
 		return pipeline;

@@ -65,17 +65,17 @@ public class RevealWhenDrawnTests
 
 	/// <summary>
 	/// The frames still make something (<see cref="BorealisVulkanRenderBackend.StillMaking"/>) while models load, stages
-	/// compile or textures stream, or while a draw was skipped since the last ask (the device's frames with skipped draws
-	/// moved); a pipeline pending that no frame drew with doesn't hold them. Before, every pending pipeline did: an envmap
-	/// capture's, which no frame shown draws with, held a cold Flatgrass load's screen for its whole 3 s limit.
+	/// compile or textures stream, or while a frame waited for a pipeline since the last ask (the device's frames with waits
+	/// moved); a pipeline pending that no frame drew with doesn't hold them: an envmap capture's, which no frame shown draws
+	/// with, would hold a cold load's screen for its whole limit.
 	/// </summary>
 	[TestMethod]
-	public void FramesStillMakeWhileTheySkipDraws()
+	public void FramesStillMakeWhileTheyWaitForPipelines()
 	{
 		long seen = -1;
 		Assert.IsTrue( BorealisVulkanRenderBackend.StillMaking( false, false, false, 5, ref seen ), "not known the first time" );
-		Assert.IsFalse( BorealisVulkanRenderBackend.StillMaking( false, false, false, 5, ref seen ), "no draw skipped since" );
-		Assert.IsTrue( BorealisVulkanRenderBackend.StillMaking( false, false, false, 6, ref seen ), "a frame skipped a draw since" );
+		Assert.IsFalse( BorealisVulkanRenderBackend.StillMaking( false, false, false, 5, ref seen ), "no frame waited for a pipeline since" );
+		Assert.IsTrue( BorealisVulkanRenderBackend.StillMaking( false, false, false, 6, ref seen ), "a frame waited for a pipeline since" );
 		Assert.IsFalse( BorealisVulkanRenderBackend.StillMaking( false, false, false, 6, ref seen ) );
 		Assert.IsTrue( BorealisVulkanRenderBackend.StillMaking( true, false, false, 6, ref seen ), "models loading" );
 		Assert.IsTrue( BorealisVulkanRenderBackend.StillMaking( false, true, false, 6, ref seen ), "stages compiling" );

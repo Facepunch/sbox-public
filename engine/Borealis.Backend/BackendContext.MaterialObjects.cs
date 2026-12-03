@@ -185,9 +185,11 @@ internal sealed partial class BackendContext
 		material.Drawn();
 		if ( material is SurfaceMaterial surface )
 		{
-			// Where the surface can't draw (a mode it has no pass for), the .shader it stands in for does
+			// Where the surface can't draw (a mode it has no pass for, its program still compiling), the .shader it stands in for
+			// does; with none, a program still compiling is waited for
 			if ( DrawSurface( surface, shaderMode, mesh, draw, firstInstance, instances, depthBias, slopeScaledDepthBias, stripPixelShader, indirect ) ) return true;
-			if ( surface.Fallback is not { } fallback ) return false;
+			if ( surface.Fallback is not { } fallback )
+				return device.Surfaces.WaitForProgram( surface ) && DrawSurface( surface, shaderMode, mesh, draw, firstInstance, instances, depthBias, slopeScaledDepthBias, stripPixelShader, indirect );
 			material = fallback;
 			material.Drawn();
 		}

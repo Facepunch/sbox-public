@@ -358,23 +358,23 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		return false;
 	}
 
-	/// <summary>Tracks outstanding scene resources and draws skipped while their pipelines compile.</summary>
+	/// <summary>Tracks outstanding scene resources and draws that waited while their pipelines were made.</summary>
 	static Func<bool> ShownFramesStillMaking()
 	{
 		long seen = -1;
 		return () => (RenderBackend.Default as BorealisVulkanRenderBackend)?.services is { } services
-			&& StillMaking( services.LoadingModels, services.CompilingStages, services.StreamingTextures, services.Gpu.DeferredPipelines.FramesWithSkips, ref seen );
+			&& StillMaking( services.LoadingModels, services.CompilingStages, services.StreamingTextures, services.Gpu.DeferredPipelines.FramesWithWaits, ref seen );
 	}
 
 	/// <summary>
-	/// Count skipped draws when checking for pipeline work. Pending pipelines can belong to envmap captures outside the
-	/// visible frame.
+	/// Count frames that waited for a pipeline when checking for pipeline work, rather than pipelines pending: those can belong
+	/// to envmap captures outside the visible frame.
 	/// </summary>
-	internal static bool StillMaking( bool loadingModels, bool compilingStages, bool streamingTextures, long framesWithSkips, ref long seen )
+	internal static bool StillMaking( bool loadingModels, bool compilingStages, bool streamingTextures, long framesWithWaits, ref long seen )
 	{
-		var skipped = seen < 0 || framesWithSkips != seen;
-		seen = framesWithSkips;
-		return loadingModels || compilingStages || streamingTextures || skipped;
+		var waited = seen < 0 || framesWithWaits != seen;
+		seen = framesWithWaits;
+		return loadingModels || compilingStages || streamingTextures || waited;
 	}
 
 	/// <summary>

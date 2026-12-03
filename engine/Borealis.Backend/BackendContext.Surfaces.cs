@@ -271,9 +271,8 @@ internal sealed partial class BackendContext
 		var surfaces = device.Surfaces;
 		if ( !surfaces.GenericDraws || (!surfaces.ForceGeneric && Gpu.IsReady( pipeline )) ) return false;
 
-		// Behind a loading screen nobody sees what's skipped, and every first draw would ask; a tools pass draws with the
-		// engine's pixel stage
-		if ( device.Loading && !surfaces.ForceGeneric || tools != ToolsPass.None )
+		// A tools pass draws with the engine's pixel stage
+		if ( tools != ToolsPass.None )
 		{
 			System.Threading.Interlocked.Increment( ref surfaces.genericNotTried );
 			return false;

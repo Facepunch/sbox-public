@@ -542,15 +542,15 @@ internal static class SurfaceParity
 	{
 		for ( int frame = 0; ; frame++ )
 		{
-			var skipped = device.Gpu.DeferredPipelines.SkippedDraws;
+			var waited = device.Gpu.DeferredPipelines.Waits;
 			device.BeginFrame();
 			RenderHost.Current.NextFrame();
 			render();
 			WaitForPipelines( device );
 
-			var whole = device.Gpu.DeferredPipelines.SkippedDraws == skipped;
+			var whole = device.Gpu.DeferredPipelines.Waits == waited;
 			if ( frame + 1 >= Frames && whole ) return;
-			if ( frame + 1 >= Frames + MaxExtraFrames ) throw new InvalidOperationException( $"Surface parity: draws were still skipped for want of their pipelines after {frame + 1} frames" );
+			if ( frame + 1 >= Frames + MaxExtraFrames ) throw new InvalidOperationException( $"Surface parity: draws still waited for their pipelines after {frame + 1} frames" );
 		}
 	}
 

@@ -184,7 +184,8 @@ public sealed partial class BackendDevice
 		} );
 	}
 
-	internal bool LoadPipelinesPending => loadPipelines is { IsCompleted: false } || Gpu.ComputePipelinesQueued > 0;
+	// The load's own pipelines, and the parts of the fallbacks its materials draw with while theirs are made
+	internal bool LoadPipelinesPending => loadPipelines is { IsCompleted: false } || Gpu.ComputePipelinesQueued > 0 || Gpu.FallbackPartsPending > 0;
 
 	void StopLoadPipelines()
 	{

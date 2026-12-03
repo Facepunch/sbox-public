@@ -617,7 +617,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 		if ( Scene is null )
 			return;
 
-		if ( !SkipsUnmadePipelines( camera ) )
+		if ( !DrawsWithFallbacks( camera ) )
 		{
 			RenderScreenPanels( timing );
 			return;

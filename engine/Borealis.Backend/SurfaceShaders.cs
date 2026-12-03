@@ -285,14 +285,14 @@ public sealed partial class SurfaceShaders : IDisposable
 	internal int genericMade;
 	internal long genericDraws, genericFrames, lastGenericFrame = -1;
 
-	/// <summary>Generic pipelines asked for ahead, draws (or GPU-driven runs) that drew with one, and the frames that had any.</summary>
+	/// <summary>Generic pipelines linked, draws (or GPU-driven runs) that drew with one, and the frames that had any.</summary>
 	public (int Pipelines, long Draws, long Frames) Generic => (Volatile.Read( ref genericMade ), Interlocked.Read( ref genericDraws ), Interlocked.Read( ref genericFrames ));
 
 	internal long genericNotTried, genericNone, genericNotReady;
 
 	/// <summary>
 	/// Counts unavailable specialized draws by fallback outcome. A generic draw can be disabled, lack a generic stage
-	/// or still be waiting for its pipeline.
+	/// or still be waiting for its parts.
 	/// </summary>
 	public (long NotTried, long NoGenericForm, long NotReady) GenericMisses => (Interlocked.Read( ref genericNotTried ), Interlocked.Read( ref genericNone ), Interlocked.Read( ref genericNotReady ));
 
@@ -316,12 +316,18 @@ public sealed partial class SurfaceShaders : IDisposable
 	static volatile bool forwardWave32 = !BackendDevice.HasSwitch( "-no-forward-wave32" );
 
 	/// <summary>
+	/// Whether the last colour pipeline made drew into a normals target too: generic parts queued before any draw
+	/// (<see cref="SurfaceProgram.PrepareParts"/>) are made for that, since it changes a pixel stage's outputs.
+	/// </summary>
+	internal bool ForwardNormals { get; set; } = true;
+
+	/// <summary>
 	/// Limits concurrent specialization and gives priority to pipelines blocking draws. The unspecialized pipeline can
 	/// draw while specialization waits.
 	/// </summary>
 	internal System.Threading.SemaphoreSlim SpecializeSlots { get; } = new( Math.Max( Environment.ProcessorCount / 4, 1 ) );
 
-	/// <summary>Whether specialised pipelines wait to start (<see cref="SpecializeSlots"/>); null: while a pipeline a draw skips is pending. For tests.</summary>
+	/// <summary>Whether specialised pipelines wait to start (<see cref="SpecializeSlots"/>); null: while a pipeline a draw asked for is pending. For tests.</summary>
 	internal Func<bool> SpecializeHeld { get; set; }
 
 	internal bool HoldsSpecializing => SpecializeHeld?.Invoke() ?? device.Gpu.DeferredPipelines.Pending > 0;
@@ -772,7 +778,7 @@ public sealed partial class SurfaceShaders : IDisposable
 
 	/// <summary>
 	/// A material's program, compiled on first use; null when it can't draw, and while it compiles in the background (the
-	/// material then draws as the <c>.shader</c> it stands in for, or not at all).
+	/// material then draws as the <c>.shader</c> it stands in for, or waits for it: <see cref="WaitForProgram"/>).
 	/// </summary>
 	internal SurfaceProgram For( SurfaceMaterial material )
 	{
@@ -840,6 +846,23 @@ public sealed partial class SurfaceShaders : IDisposable
 	{
 		lock ( programs ) return compiling.ContainsKey( Key( file ) );
 	}
+
+	/// <summary>
+	/// For a material with nothing to draw as while its program compiles in the background (no <c>.shader</c> it stands in
+	/// for): wait for the compile, hurried, so the draw draws. False when it isn't compiling.
+	/// </summary>
+	internal bool WaitForProgram( SurfaceMaterial material )
+	{
+		if ( !CompileInBackground || !IsCompiling( material.Shader ) ) return false;
+		Interlocked.Increment( ref programWaits );
+		Program( material.Shader );
+		return true;
+	}
+
+	long programWaits;
+
+	/// <summary>Draws that waited for their surface's program to compile (<see cref="WaitForProgram"/>).</summary>
+	public long ProgramWaits => Interlocked.Read( ref programWaits );
 
 	SurfaceProgram Program( string file )
 	{
@@ -1059,6 +1082,11 @@ internal sealed class SurfaceProgram : IDisposable
 
 	readonly ConcurrentDictionary<PipelineKey, PipelineHandle> pipelines = new();
 
+	// Generic pipelines asked for and not linked yet (LinkGeneric), under the pipelines' lock: what to link once their parts
+	// are made; null for one that never links at once
+	readonly Dictionary<PipelineKey, GraphicsPipelineInfo?> unlinked = new();
+	readonly Dictionary<ImmediateKey, GraphicsPipelineInfo?> unlinkedImmediate = new();
+
 	/// <summary>The pipelines draws asked this program for, for tests.</summary>
 	internal int PipelineCount => pipelines.Count;
 
@@ -1095,7 +1123,10 @@ internal sealed class SurfaceProgram : IDisposable
 		public BindingLayoutHandle[] Sets;
 		internal bool SupportsForwardWave32;
 
-		/// <summary>The pixel stage's outputs, read once (<see cref="FitOutputs"/>); its modules without some of them, by locations.</summary>
+		/// <summary>
+		/// The pixel stage's outputs, read once (<see cref="FitOutputs"/>); its modules without some of them, by locations, bit 0
+		/// set for one that writes its coverage rather than killing (location 0 is never left out).
+		/// </summary>
 		internal IReadOnlyList<SpirvInput> PixelOutputs;
 		internal readonly Dictionary<uint, ShaderHandle> PixelWithoutOutputs = new();
 
@@ -1368,18 +1399,12 @@ internal sealed class SurfaceProgram : IDisposable
 		{
 			if ( immediatePipelines.TryGetValue( key, out var made ) ) return made;
 			if ( generic && disposed ) return default;
-			var info = Info( pass, layout, color, depth, samples, vertexConstants, pixelConstants, state, false, opaqueFade, false, false, stencil );
-			info = info with { SkipUntilReady = redrawn, Topology = topology, FragmentWave32 = wave32 };
+			var info = Info( pass, layout, color, depth, samples, vertexConstants, pixelConstants, state, false, opaqueFade, false, false, stencil, generic );
+			info = info with { MadeOnBuilders = redrawn, Topology = topology, FragmentWave32 = wave32 };
 			if ( !ids ) info.VertexBuffers[1] = new VertexBufferLayout( 0, VertexStepRate.Instance );
 			if ( tools != ToolsPass.None ) ToolsViewStage.Apply( device.Shaders, ref info, tools, ToolsViews.ShaderColor( Compiled.Name ) );
 
-			// Prepare the generic fallback alongside the recurring draw's pipeline.
-			if ( generic )
-			{
-				made = device.Gpu.CreateGraphicsPipelineAhead( info with { SkipUntilReady = false, Name = $"{info.Name} generic" }, GenericOrder );
-				Interlocked.Increment( ref device.Surfaces.genericMade );
-				return immediatePipelines[key] = made;
-			}
+			if ( generic ) return LinkGeneric( immediatePipelines, unlinkedImmediate, key, () => info with { MadeOnBuilders = false, Name = $"{info.Name} generic" } );
 
 			using ( Zones.PipelineCreate.Start() ) made = device.Gpu.CreateGraphicsPipeline( info );
 			immediatePipelines[key] = made;
@@ -1404,11 +1429,13 @@ internal sealed class SurfaceProgram : IDisposable
 		var generic = key with { VertexConstants = vertex, PixelConstants = pixel };
 		if ( immediatePipelines.ContainsKey( generic ) ) return;
 
-		var info = Info( pass, layout, color, depth, samples, vertex, pixel, state, false, opaqueFade, false, false, stencil );
-		info = info with { SkipUntilReady = false, Topology = topology, FragmentWave32 = key.FragmentWave32, Name = $"{info.Name} generic" };
-		if ( !ids ) info.VertexBuffers[1] = new VertexBufferLayout( 0, VertexStepRate.Instance );
-		immediatePipelines[generic] = device.Gpu.CreateGraphicsPipelineAhead( info, GenericOrder );
-		Interlocked.Increment( ref device.Surfaces.genericMade );
+		LinkGeneric( immediatePipelines, unlinkedImmediate, generic, () =>
+		{
+			var info = Info( pass, layout, color, depth, samples, vertex, pixel, state, false, opaqueFade, false, false, stencil, generic: true );
+			info = info with { MadeOnBuilders = false, Topology = topology, FragmentWave32 = key.FragmentWave32, Name = $"{info.Name} generic" };
+			if ( !ids ) info.VertexBuffers[1] = new VertexBufferLayout( 0, VertexStepRate.Instance );
+			return info;
+		} );
 	}
 
 	readonly Dictionary<ToolsKey, PipelineHandle> toolsPipelines = new();
@@ -1427,13 +1454,15 @@ internal sealed class SurfaceProgram : IDisposable
 	}
 
 	/// <summary>
-	/// Queues vertex and fragment parts for newly observed material passes using the last specialization values.
+	/// Queues the generic fallbacks' parts for newly observed material passes at once (<see cref="QueueFallbackParts"/>),
+	/// then, once a draw has looked the specialization values up, their specialised parts as guesses from the last values.
 	/// Manifest entries take precedence over guesses, and draws share work already in progress.
 	/// </summary>
 	public void PrepareParts()
 	{
 		if ( !device.Gpu.Capabilities.PipelineLibraries ) return;
 		var wanted = device.Surfaces.Notes( SourceFile );
+		QueueFallbackParts( wanted );
 		if ( wanted == 0 || !device.Surfaces.ValuesLookedUp ) return;
 		lock ( pipelines )
 		{
@@ -1490,8 +1519,75 @@ internal sealed class SurfaceProgram : IDisposable
 	/// </summary>
 	internal bool GuessesFragmentParts => !(device.Loading && device.Surfaces.SpecializeFeatures && Compiled.Material.Features.Count > 0);
 
-	// The passes (SurfacePassNotes) PrepareParts has queued guesses for, under the pipelines' lock
-	uint guessedNotes;
+	// The passes (SurfacePassNotes) PrepareParts has queued guesses and fallback parts for, under the pipelines' lock
+	uint guessedNotes, fallbackNotes;
+
+	/// <summary>
+	/// Queue the parts of newly noted passes' generic pipelines on the builders, ahead of any draw, so a draw whose
+	/// specialised pipeline isn't made links the generic one at once (<see cref="LinkGeneric"/>) rather than waiting.
+	/// Made as the first draws ask for them: unfaded, not the skybox, the view's normals target as last drawn.
+	/// </summary>
+	void QueueFallbackParts( uint wanted )
+	{
+		if ( !device.Surfaces.GenericDraws ) return;
+		List<(PassObjects Pass, SurfacePassFamilies Family)> chosen;
+		lock ( pipelines )
+		{
+			var fresh = wanted & ~fallbackNotes;
+			if ( disposed || fresh == 0 ) return;
+			fallbackNotes |= fresh;
+			chosen = SurfacePassNotes.Resolve( fresh, this, device.GpuDriven );
+		}
+
+		foreach ( var (pass, family) in chosen )
+		{
+			if ( FallbackInfo( pass, family ) is not { } info ) continue;
+			try
+			{
+				device.Gpu.QueueFallbackParts( info );
+			}
+			catch ( Exception e ) when ( e is GpuException or ArgumentException or InvalidOperationException )
+			{
+				// Made again by the draw that needs it, which reports it
+			}
+		}
+	}
+
+	/// <summary>
+	/// The shader stages of a pass's generic pipeline as a draw of <paramref name="family"/> asks for it (<see cref="Info"/>),
+	/// enough for its parts; null when it has none.
+	/// </summary>
+	GraphicsPipelineInfo? FallbackInfo( PassObjects pass, SurfacePassFamilies family )
+	{
+		if ( pass.Pass.Vertex is null || !pass.Vertex.IsValid ) return null;
+		var pixelStage = pass.Pixel.IsValid ? pass.Pass.Pixel : null;
+		if ( pass.Pass.Vertex.Specializations.Count == 0 && (pixelStage is null || pixelStage.Specializations.Count == 0) ) return null;
+
+		var perPixel = pass.Pass.Name.Contains( ShaderPasses.GpuDriven, StringComparison.Ordinal ) || device.Surfaces.MaterialOffsetPerPixel;
+		var vertex = BackendContext.GenericConstants( pass.Pass.Vertex, perPixel, false, false );
+		var pixel = pixelStage is null ? null : BackendContext.GenericConstants( pixelStage, perPixel, false, false );
+		if ( vertex is null || pixelStage is not null && pixel is null ) return null;
+
+		var color = family is SurfacePassFamilies.Forward or SurfacePassFamilies.ForwardAlphaTest or SurfacePassFamilies.ForwardTranslucent;
+		var translucent = family == SurfacePassFamilies.ForwardTranslucent;
+		var info = new GraphicsPipelineInfo
+		{
+			VertexShader = pass.Vertex,
+			VertexEntry = pass.Pass.Vertex.Entry,
+			VertexConstants = vertex,
+			FragmentShader = pixelStage is null ? default : pass.Pixel,
+			FragmentEntry = pixelStage?.Entry,
+			FragmentConstants = pixel,
+			FragmentWave32 = color && !translucent && pass.SupportsForwardWave32 && SurfaceShaders.ForwardWave32,
+			ColorFormats = color ? [Format.RGBA16Float] : [],
+			Sets = pass.Sets,
+			Name = $"{Compiled.Name} {pass.Pass.Name} generic",
+		};
+
+		if ( color && device.Surfaces.ForwardNormals ) BackendDevice.AddNormalsTarget( ref info, pixelStage is not null && !translucent && WritesNormals( pass ) );
+		FitOutputs( ref info, pass, generic: true );
+		return info;
+	}
 
 	/// <summary>Replays manifest requests for the program on workers. Drops requests that fail to build.</summary>
 	public void Prewarm( IReadOnlyList<SurfacePipelineManifest.Request> requests )
@@ -1549,7 +1645,7 @@ internal sealed class SurfaceProgram : IDisposable
 			using ( Zones.PipelineCreate.Start() )
 			{
 				var info = Info( r.Pass, r.Layout, r.Color, r.Depth, r.Samples, r.VertexConstants, r.PixelConstants, r.State, r.Ids, r.OpaqueFade, r.DepthEqual, normals, r.Stencil );
-				made = device.Gpu.CreateGraphicsPipeline( info with { SkipUntilReady = false, FragmentWave32 = key.FragmentWave32 } );
+				made = device.Gpu.CreateGraphicsPipeline( info with { MadeOnBuilders = false, FragmentWave32 = key.FragmentWave32 } );
 			}
 		}
 		catch ( Exception e ) when ( e is GpuException or InvalidOperationException or ArgumentException )
@@ -1576,6 +1672,7 @@ internal sealed class SurfaceProgram : IDisposable
 	PipelineHandle MakePipeline( PipelineKey key, PassObjects pass, VertexLayout layout, Format color, Format depth, int samples, SpecializationConstant[] vertexConstants, SpecializationConstant[] pixelConstants, ulong constantsKey, SurfaceRenderState state, bool ids, bool opaqueFade, bool depthEqual, SurfaceFeatures specialized, bool normals )
 	{
 		if ( key.Generic ) return GenericPipeline( key, pass, layout, vertexConstants, pixelConstants, state, ids, opaqueFade, depthEqual, normals );
+		if ( color != Format.Unknown && !ids ) device.Surfaces.ForwardNormals = normals;
 		AheadGeneric( key, pass, layout, vertexConstants, pixelConstants, state, ids, opaqueFade, depthEqual, normals );
 		if ( specialized is null && device.Surfaces.PrepareParts && device.Gpu.Capabilities.PipelineLibraries ) device.Surfaces.NoteDrawn( this, state, SurfacePassNotes.KindOf( pass.Pass.Name ) );
 
@@ -1623,26 +1720,44 @@ internal sealed class SurfaceProgram : IDisposable
 		}
 	}
 
-	/// <summary>
-	/// Queues the generic fallback after other pipeline builds. The caller holds the pipelines lock. Generic pipelines
-	/// are omitted from the manifest.
-	/// </summary>
+	/// <summary>A generic pipeline (<see cref="LinkGeneric"/>), left out of the manifest. Under the pipelines' lock.</summary>
 	PipelineHandle GenericPipeline( PipelineKey key, PassObjects pass, VertexLayout layout, SpecializationConstant[] vertexConstants, SpecializationConstant[] pixelConstants, SurfaceRenderState state, bool ids, bool opaqueFade, bool depthEqual, bool normals )
 	{
 		if ( disposed ) return default;
-		var info = Info( pass, layout, key.Color, key.Depth, key.Samples, vertexConstants, pixelConstants, state, ids, opaqueFade, depthEqual, normals, key.Stencil );
-		info = info with { FragmentWave32 = key.FragmentWave32, SkipUntilReady = false, Name = $"{info.Name} generic" };
-		var made = device.Gpu.CreateGraphicsPipelineAhead( info, GenericOrder );
-		Interlocked.Increment( ref device.Surfaces.genericMade );
-		return pipelines[key] = made;
+		return LinkGeneric( pipelines, unlinked, key, () =>
+		{
+			var info = Info( pass, layout, key.Color, key.Depth, key.Samples, vertexConstants, pixelConstants, state, ids, opaqueFade, depthEqual, normals, key.Stencil, generic: true );
+			return info with { FragmentWave32 = key.FragmentWave32, MadeOnBuilders = false, Name = $"{info.Name} generic" };
+		} );
 	}
 
-	/// <summary>Where generic pipelines go among those made ahead: after the rest.</summary>
-	const int GenericOrder = 1000;
+	/// <summary>
+	/// A generic pipeline, only ever linked at once from its parts (<see cref="Device.LinksAtOnce"/>), never compiled whole:
+	/// none until its parts are made, which <see cref="PrepareParts"/> queues as the program's materials load (and this, if
+	/// nothing did), and a draw meanwhile waits for its own pipeline. None ever for one that can't fast-link. Under the
+	/// pipelines' lock.
+	/// </summary>
+	PipelineHandle LinkGeneric<TKey>( IDictionary<TKey, PipelineHandle> made, Dictionary<TKey, GraphicsPipelineInfo?> waiting, TKey key, Func<GraphicsPipelineInfo> describe )
+	{
+		if ( !waiting.TryGetValue( key, out var info ) )
+		{
+			var described = describe();
+			info = device.Gpu.FastLinks( described ) ? described : null;
+			waiting[key] = info;
+			if ( info is { } queue && !device.Gpu.LinksAtOnce( queue ) ) device.Gpu.QueueFallbackParts( queue );
+		}
+
+		if ( info is not { } ready || !device.Gpu.LinksAtOnce( ready ) ) return default;
+		waiting.Remove( key );
+		PipelineHandle pipeline;
+		using ( Zones.PipelineCreate.Start() ) pipeline = device.Gpu.CreateGraphicsPipeline( ready );
+		Interlocked.Increment( ref device.Surfaces.genericMade );
+		return made[key] = pipeline;
+	}
 
 	/// <summary>
-	/// Queues a generic fallback shared across specialization values when the pass supports it. The caller holds the
-	/// pipelines lock.
+	/// Links (or queues the parts of) the generic fallback shared across specialization values when the pass supports it.
+	/// The caller holds the pipelines lock.
 	/// </summary>
 	void AheadGeneric( PipelineKey key, PassObjects pass, VertexLayout layout, SpecializationConstant[] vertexConstants, SpecializationConstant[] pixelConstants, SurfaceRenderState state, bool ids, bool opaqueFade, bool depthEqual, bool normals )
 	{
@@ -1685,7 +1800,7 @@ internal sealed class SurfaceProgram : IDisposable
 			while ( device.Surfaces.HoldsSpecializing && !System.Threading.Volatile.Read( ref disposed ) ) await Task.Delay( 20 ).ConfigureAwait( false );
 			if ( System.Threading.Volatile.Read( ref disposed ) ) return;
 			if ( BackendDevice.DumpSurfaceShaders is { } dump ) Dump( dump, pass, info.FragmentConstants, specialized );
-			made = device.Gpu.CreateGraphicsPipeline( info with { SkipUntilReady = false } );
+			made = device.Gpu.CreateGraphicsPipeline( info with { MadeOnBuilders = false } );
 		}
 		finally
 		{
@@ -1733,7 +1848,7 @@ internal sealed class SurfaceProgram : IDisposable
 	static bool WantsForwardWave32( PassObjects pass, Format color, bool ids, in SurfaceRenderState state ) =>
 		pass.SupportsForwardWave32 && SurfaceShaders.ForwardWave32 && color != Format.Unknown && !ids && !state.DrawsTranslucent;
 
-	internal GraphicsPipelineInfo Info( PassObjects pass, VertexLayout layout, Format color, Format depth, int samples, SpecializationConstant[] vertexConstants, SpecializationConstant[] pixelConstants, SurfaceRenderState state, bool ids, bool opaqueFade, bool depthEqual, bool normals, OverlayStencil stencil = OverlayStencil.None )
+	internal GraphicsPipelineInfo Info( PassObjects pass, VertexLayout layout, Format color, Format depth, int samples, SpecializationConstant[] vertexConstants, SpecializationConstant[] pixelConstants, SurfaceRenderState state, bool ids, bool opaqueFade, bool depthEqual, bool normals, OverlayStencil stencil = OverlayStencil.None, bool generic = false )
 	{
 		// A vertex-cache draw reads its vertex ids from streams 2 and 3, as floats, and the default stream from 4, as
 		// BackendDevice.Pipeline maps CPU-driven variants
@@ -1780,7 +1895,7 @@ internal sealed class SurfaceProgram : IDisposable
 			Samples = samples,
 			Name = $"{Compiled.Name} {pass.Pass.Name}",
 
-			SkipUntilReady = true,
+			MadeOnBuilders = true,
 		};
 
 		if ( !depthOnly && !ids )
@@ -1809,18 +1924,21 @@ internal sealed class SurfaceProgram : IDisposable
 		}
 
 		BackendDevice.ApplyOverlayStencil( ref info, stencil );
-		FitOutputs( ref info, pass );
+		FitOutputs( ref info, pass, generic );
 		return info;
 	}
 
 	/// <summary>
 	/// Leave out of a pipeline's pixel stage the outputs its colour targets don't take, at a location with no target or one
 	/// of the other numeric type, as <c>BackendDevice.FitOutputs</c> does for compiled variants: a forward pass's normals
-	/// output at target 1 where the pass has no normals target. Location 0 stays (alpha to coverage reads its alpha).
+	/// output at target 1 where the pass has no normals target. Location 0 stays (alpha to coverage reads its alpha). A
+	/// <paramref name="generic"/> pipeline's stage, where one that kills is never fast-linked (<see cref="Device.NeverFastLinks"/>),
+	/// writes its coverage instead (<see cref="SpirvReflection.CoverageForKills"/>), so it links at once from its parts.
 	/// </summary>
-	void FitOutputs( ref GraphicsPipelineInfo info, PassObjects pass )
+	void FitOutputs( ref GraphicsPipelineInfo info, PassObjects pass, bool generic = false )
 	{
 		if ( !info.FragmentShader.IsValid || info.FragmentShader != pass.Pixel || pass.Pass.Pixel?.Spirv is not { } spirv ) return;
+		var coverage = generic && device.Gpu.NeverFastLinks( info.FragmentShader );
 
 		var colors = info.ColorFormats ?? [];
 		lock ( pass.PixelWithoutOutputs )
@@ -1834,11 +1952,18 @@ internal sealed class SurfaceProgram : IDisposable
 				if ( !fits ) unused |= 1u << output.Location;
 			}
 
-			if ( unused == 0 ) return;
+			if ( unused == 0 && !coverage ) return;
 
-			// None made (an output reached other than by whole loads and stores): the stage's own
-			if ( !pass.PixelWithoutOutputs.TryGetValue( unused, out var module ) )
-				pass.PixelWithoutOutputs[unused] = module = SpirvReflection.WithoutOutputs( spirv, unused ) is { } changed ? device.Gpu.CreateShader( changed, $"{Compiled.Name} {pass.Pass.Pixel.Entry} without outputs {unused:x}" ) : default;
+			// None made (an output reached other than by whole loads and stores, a kill this can't rewrite): the stage's own
+			var key = unused | (coverage ? 1u : 0u);
+			if ( !pass.PixelWithoutOutputs.TryGetValue( key, out var module ) )
+			{
+				var changed = coverage ? SpirvReflection.CoverageForKills( spirv ) : null;
+				if ( unused != 0 ) changed = SpirvReflection.WithoutOutputs( changed ?? spirv, unused ) ?? changed;
+				var name = $"{Compiled.Name} {pass.Pass.Pixel.Entry}{(unused != 0 ? $" without outputs {unused:x}" : "")}{(coverage ? " writing coverage" : "")}";
+				pass.PixelWithoutOutputs[key] = module = changed is null ? default : device.Gpu.CreateShader( changed, name );
+			}
+
 			if ( module.IsValid ) info.FragmentShader = module;
 		}
 	}

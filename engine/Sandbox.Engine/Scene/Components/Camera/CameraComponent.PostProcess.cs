@@ -57,7 +57,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	void RenderEarlyPostProcess( Stage stage, PostProcessQueue queue )
 	{
 		if ( !PostProcessSystem.EnablePostProcess || !Graphics.PostProcessEnabled ) return;
-		if ( !SkipsUnmadePipelines( sceneCamera ) )
+		if ( !DrawsWithFallbacks( sceneCamera ) )
 		{
 			DrawnPostProcess.RenderEarlyPostProcess( stage, queue );
 			return;

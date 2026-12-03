@@ -636,7 +636,7 @@ public sealed class GraphicsContext
 		return done;
 	}
 
-	/// <summary>Whether the last dispatch was skipped pending shader variant compilation or compute pipeline creation.</summary>
+	/// <summary>Whether the last dispatch's shader variant was still being made when it was asked for.</summary>
 	public bool DispatchPending => drawer.VariantPending;
 
 	/// <summary>

@@ -692,8 +692,8 @@ internal static class MapRealRun
 		var (allPipelines, allPipelineMs) = gpu.PipelineCreation;
 		Console.WriteLine( $"Pipelines made in the whole run: {allPipelines}, {allPipelineMs:0.0} ms" );
 		if ( gpu.Capabilities.PipelineLibraries ) Console.WriteLine( $"Pipeline libraries in the whole run: {gpu.PipelineLibraryCreation}; guessed parts {gpu.PartGuesses.Made}, {gpu.PartGuesses.Used} linked, {gpu.PartGuesses.Wasted} wasted" );
-		Console.WriteLine( $"Pipelines made while their draws were skipped: {gpu.DeferredPipelines}" );
-		Console.WriteLine( $"Generic surface pipelines (asked for, draws, frames): {map.Backend.Surfaces.Generic}; misses {map.Backend.Surfaces.GenericMisses}; made ahead {gpu.PipelinesAhead}" );
+		Console.WriteLine( $"Pipelines made on the builders: {gpu.DeferredPipelines}" );
+		Console.WriteLine( $"Generic surface pipelines (asked for, draws, frames): {map.Backend.Surfaces.Generic}; misses {map.Backend.Surfaces.GenericMisses}" );
 		gpu.WaitIdle();
 		if ( censusFolder is not null ) File.WriteAllText( Path.Combine( censusFolder, "census.md" ), censusReport.ToString() );
 		Directory.CreateDirectory( options.Output );

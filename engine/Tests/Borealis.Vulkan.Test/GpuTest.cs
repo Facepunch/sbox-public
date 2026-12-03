@@ -55,7 +55,7 @@ public abstract class GpuTest
 		Device.Allocator.RelaxedSpareSeconds = 0;
 
 		// Tests check the pixels of the frames they draw: no draw is skipped for a pipeline workers are still making
-		Device.SkipDrawsUntilReady = false;
+		Device.PipelinesOnBuilders = false;
 	}
 
 	[TestCleanup]
