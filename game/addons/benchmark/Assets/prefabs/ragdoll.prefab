@@ -56,7 +56,7 @@
             "Animation": {
               "Graph": "models/citizen_human/animgraphs/human.ag"
             },
-            "BodyGroups": 149761,
+            "BodyGroups": 2396161,
             "BoneMergeTarget": null,
             "CreateAttachments": false,
             "CreateBoneObjects": false,

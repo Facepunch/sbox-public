@@ -238,30 +238,48 @@ public class SkinningTests
 		Assert.AreEqual( 4, system.Transforms.Count );
 	}
 
+	/// <summary>
+	/// An object nothing poses, morphs or deforms is drawn rigid at its transform, its vertices as they're stored, as a model
+	/// placed as it is always was (native's <c>BaseSceneObjectDesc</c>): one transform entry naming no weights, no bones.
+	/// </summary>
 	[TestMethod]
-	public void UnposedObjectsTakeTheBindPose()
+	public void UnposedObjectsDrawRigid()
 	{
-		var (system, world, obj) = SkinnedScene( 1, posed: false );
+		var (system, world, obj) = SkinnedScene( 4, posed: false );
 		using var _ = system;
 
 		CollectAndPrepare( system, world, LookingDownX() );
 
-		var skin = obj.Mesh.SkinFor( 0 );
-		var objectMatrix = Matrix3x4.From( obj.Transform );
-		for ( int b = 0; b < 2; b++ )
-		{
-			var bind = Matrix3x4.Concat( objectMatrix, obj.Mesh.BindPose[skin.MasterBones[b]] );
-			var entry = system.Transforms[obj.SkinSlots[0] + 2 + b];
-			AreEqual( Matrix3x4.Concat( bind, skin.InverseBindPoses[b] ), new Matrix3x4 { Row0 = entry.Row0, Row1 = entry.Row1, Row2 = entry.Row2 }, $"bone {b}" );
-		}
-
-		// One weight per vertex is skinned in the vertex shader, not the cache. It instances like the rest: the shader finds
-		// the bones after the base entry its instance reads
-		Assert.IsFalse( skin.UsesVertexCache );
-		Assert.AreEqual( 1u, system.Transforms[obj.SkinSlots[0]].BlendWeightCount );
+		Assert.IsFalse( obj.IsSkinned );
 		var run = system.GetFeature<MeshRenderFeature>().RunsFor( system.MainPass ).Opaque.Single();
-		Assert.IsTrue( run.Skinned );
-		Assert.AreEqual( obj.SkinSlots[0], system.Transforms.InstanceSlot( run.FirstInstance ) );
+		Assert.IsFalse( run.Skinned );
+		var entry = system.Transforms[system.Transforms.InstanceSlot( run.FirstInstance )];
+		Assert.AreEqual( 0u, entry.BlendWeightCount );
+		AreEqual( Matrix3x4.From( obj.Transform ), new Matrix3x4 { Row0 = entry.Row0, Row1 = entry.Row1, Row2 = entry.Row2 }, "its transform" );
+		Assert.AreEqual( 1, system.Transforms.Count, "and nothing else" );
+	}
+
+	/// <summary>
+	/// An object is skinned from the frame something poses it, and rigid again once its pose is taken away.
+	/// </summary>
+	[TestMethod]
+	public void PosingAnObjectSkinsIt()
+	{
+		var (system, world, obj) = SkinnedScene( 4, posed: false );
+		using var _ = system;
+		var feature = system.GetFeature<MeshRenderFeature>();
+
+		CollectAndPrepare( system, world, LookingDownX() );
+		Assert.IsFalse( feature.RunsFor( system.MainPass ).Opaque.Single().Skinned, "unposed: rigid" );
+
+		obj.SetBones( [new Transform( new Vector3( 20, 1, 0 ) ), new Transform( new Vector3( 20, 0, 3 ), Rotation.From( 0, 90, 0 ) )] );
+		CollectAndPrepare( system, world, LookingDownX() );
+		Assert.IsTrue( feature.RunsFor( system.MainPass ).Opaque.Single().Skinned, "posed: skinned" );
+		Assert.AreEqual( 4u, system.Transforms[obj.SkinSlots[0]].BlendWeightCount );
+
+		obj.SetBones( [] );
+		CollectAndPrepare( system, world, LookingDownX() );
+		Assert.IsFalse( feature.RunsFor( system.MainPass ).Opaque.Single().Skinned, "its pose taken away: rigid again" );
 	}
 
 	/// <summary>
@@ -277,6 +295,8 @@ public class SkinningTests
 		var world = new RenderWorld();
 		var a = new MeshObject( mesh, new Transform( new Vector3( 20, 0, 0 ) ) );
 		var b = new MeshObject( mesh, new Transform( new Vector3( 20, 5, 0 ) ) );
+		a.SetBones( [new Transform( new Vector3( 20, 1, 0 ) ), new Transform( new Vector3( 20, 0, 3 ) )] );
+		b.SetBones( [new Transform( new Vector3( 20, 6, 0 ) ), new Transform( new Vector3( 20, 5, 3 ) )] );
 		world.Add( a );
 		world.Add( b );
 

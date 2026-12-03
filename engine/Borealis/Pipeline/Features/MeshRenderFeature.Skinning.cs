@@ -306,7 +306,7 @@ internal sealed partial class MeshRenderFeature
 				| (ulong)(uint)RuntimeHelpers.GetHashCode( SkinningKey( job.Object.Mesh ) ) << 16 | (ushort)job.ModelMesh;
 		}
 
-		keys.Sort( jobs );
+		GroupByKey( jobs, keys );
 
 		if ( batchSlots.Length < jobs.Length )
 		{
@@ -341,6 +341,49 @@ internal sealed partial class MeshRenderFeature
 	}
 
 	GpuBuffer skinningVolumes, skinningAnchors;
+
+	readonly Dictionary<ulong, int> skinGroups = new();
+	readonly List<int> skinGroupStarts = new();
+	int[] skinGroupOf = [];
+	SkinJob[] groupedJobs = [];
+
+	/// <summary>
+	/// Put jobs with equal keys next to each other, in their order, which is all batching needs: a counting sort, as a frame
+	/// has many jobs and few keys.
+	/// </summary>
+	void GroupByKey( Span<SkinJob> jobs, ReadOnlySpan<ulong> keys )
+	{
+		if ( skinGroupOf.Length < jobs.Length )
+		{
+			skinGroupOf = new int[Math.Max( jobs.Length, skinGroupOf.Length * 2 )];
+			groupedJobs = new SkinJob[skinGroupOf.Length];
+		}
+
+		skinGroups.Clear();
+		skinGroupStarts.Clear();
+		for ( int i = 0; i < jobs.Length; i++ )
+		{
+			ref var group = ref CollectionsMarshal.GetValueRefOrAddDefault( skinGroups, keys[i], out var exists );
+			if ( !exists )
+			{
+				group = skinGroupStarts.Count;
+				skinGroupStarts.Add( 0 );
+			}
+
+			skinGroupOf[i] = group;
+			skinGroupStarts[group]++;
+		}
+
+		if ( skinGroupStarts.Count == 1 ) return;
+
+		var starts = CollectionsMarshal.AsSpan( skinGroupStarts );
+		for ( int g = 0, at = 0; g < starts.Length; g++ ) (starts[g], at) = (at, at + starts[g]);
+		for ( int i = 0; i < jobs.Length; i++ ) groupedJobs[starts[skinGroupOf[i]]++] = jobs[i];
+		groupedJobs.AsSpan( 0, jobs.Length ).CopyTo( jobs );
+
+		// Let go of the objects they name
+		groupedJobs.AsSpan( 0, jobs.Length ).Clear();
+	}
 
 	/// <summary>
 	/// Record the prepared batches' dispatches, between the vertex cache's barriers.

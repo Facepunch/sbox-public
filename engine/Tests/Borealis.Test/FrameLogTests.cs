@@ -521,6 +521,13 @@ public class FrameLogTests
 		Assert.IsTrue( viewmodel < First( "GameOverlay Translucent" ), "before the translucent viewmodel" );
 	}
 
+	/// <summary>An object posed where it stands, its two bones at its transform: skinned, as one nothing poses isn't.</summary>
+	static MeshObject Posed( MeshObject obj )
+	{
+		obj.SetBones( [obj.Transform, obj.Transform] );
+		return obj;
+	}
+
 	/// <summary>
 	/// Many skinned objects are skinned on a context a worker records, submitted right after the frame's setup context and
 	/// before anything draws; recording serially, the setup context skins them itself, before the draws it records too.
@@ -538,7 +545,7 @@ public class FrameLogTests
 		{
 			var mesh = new RenderMesh( new HeadlessMesh( $"body {i}" ), UnitBox, [[new RenderMesh.Draw( 0, 0, 0, 36, 24, 0, null )]] );
 			mesh.SetSkinning( [skinned.SkinFor( 0 )], skinned.BindPose );
-			world.Add( new MeshObject( mesh, new Transform( new Vector3( 60, i % 40 * 3 - 60, i / 40 * 3 ) ) ) );
+			world.Add( Posed( new MeshObject( mesh, new Transform( new Vector3( 60, i % 40 * 3 - 60, i / 40 * 3 ) ) ) ) );
 		}
 
 		using var target = ViewTarget.Create( new Vector2Int( 640, 480 ) );
@@ -567,7 +574,7 @@ public class FrameLogTests
 		{
 			var mesh = new RenderMesh( new HeadlessMesh( $"clothing {i}" ), UnitBox, [[new RenderMesh.Draw( 0, 0, 0, 36, 24, 0, null )]] );
 			mesh.SetSkinning( [skinned.SkinFor( 0 )], skinned.BindPose );
-			world.Add( new MeshObject( mesh, new Transform( new Vector3( 60, i * 3, 0 ) ) ) );
+			world.Add( Posed( new MeshObject( mesh, new Transform( new Vector3( 60, i * 3, 0 ) ) ) ) );
 		}
 
 		// The rest of the world: enough draws apart to record in parallel

@@ -36,8 +36,8 @@ public sealed class RenderWorld
 	internal SpatialTree DynamicTree { get; } = new();
 
 	/// <summary>
-	/// Objects whose materials don't yet say whether they animate vertices (<see cref="RenderObject.AnimationPending"/>, a
-	/// surface still compiling): <see cref="ResolveAnimation"/> asks again each frame until they do.
+	/// Objects whose materials don't yet say whether they animate vertices (<see cref="RenderObject.AnimationPending"/>):
+	/// <see cref="ResolveAnimation"/> asks again each frame until they do.
 	/// </summary>
 	internal HashSet<RenderObject> PendingAnimation { get; } = new( ReferenceEqualityComparer.Instance );
 
