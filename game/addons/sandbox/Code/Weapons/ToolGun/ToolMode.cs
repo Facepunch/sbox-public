@@ -1,5 +1,9 @@
 ﻿public abstract partial class ToolMode : Component, IToolInfo
 {
+	private const int MaxReusableContraptionRoots = 128;
+	private const int MaxReusableContraptionSlots = 4096;
+	private LinkedGameObjectBuilder _contraptionStatsBuilder;
+
 	public Toolgun Toolgun => GetComponent<Toolgun>();
 
 	/// <summary>
@@ -358,20 +362,35 @@
 	[Rpc.Owner]
 	protected void CheckContraptionStats( GameObject anchor )
 	{
-		var builder = new LinkedGameObjectBuilder { ComponentSnapshot = new() };
-		builder.AddConnected( anchor );
-
+		var builder = _contraptionStatsBuilder ?? new LinkedGameObjectBuilder { ComponentSnapshot = new() };
+		// A nested call must borrow its own workspace.
+		_contraptionStatsBuilder = null;
+		bool canReuseBuilder = false;
 		int wheels = 0, thrusters = 0, hoverballs = 0, constraints = 0, chairs = 0;
-		foreach ( var component in builder.ComponentSnapshot )
+		try
 		{
-			switch ( component )
+			builder.AddConnected( anchor );
+			foreach ( var component in builder.ComponentSnapshot )
 			{
-				case WheelEntity: wheels++; break;
-				case ThrusterEntity: thrusters++; break;
-				case HoverballEntity: hoverballs++; break;
-				case ConstraintCleanup: constraints++; break;
-				case BaseChair: chairs++; break;
+				switch ( component )
+				{
+					case WheelEntity: wheels++; break;
+					case ThrusterEntity: thrusters++; break;
+					case HoverballEntity: hoverballs++; break;
+					case ConstraintCleanup: constraints++; break;
+					case BaseChair: chairs++; break;
+				}
 			}
+
+			// Keep ordinary builds warm without retaining an unusually large contraption.
+			canReuseBuilder = builder.Objects.Count <= MaxReusableContraptionRoots
+				&& builder.RetainedCapacity <= MaxReusableContraptionSlots;
+		}
+		finally
+		{
+			builder.Clear();
+			if ( canReuseBuilder && _contraptionStatsBuilder is null )
+				_contraptionStatsBuilder = builder;
 		}
 
 		Sandbox.Services.Stats.Increment( "tool.constraint.create", 1 );

@@ -155,10 +155,28 @@ public class LinkedGameObjectBuilder
 		return false;
 	}
 
+	// Counts retained collection slots, including every recursion-depth scratch list.
+	internal long RetainedCapacity
+	{
+		get
+		{
+			long retainedSlots = Objects.Capacity;
+			retainedSlots += _visited.EnsureCapacity( 0 );
+			retainedSlots += ComponentSnapshot?.Capacity ?? 0;
+			retainedSlots += _componentLists.Capacity;
+
+			foreach ( var components in _componentLists )
+				retainedSlots += components.Capacity;
+
+			return retainedSlots;
+		}
+	}
+
 	public void Clear()
 	{
 		Objects.Clear();
 		_visited.Clear();
 		ComponentSnapshot?.Clear();
+		foreach ( var components in _componentLists ) components.Clear();
 	}
 }
