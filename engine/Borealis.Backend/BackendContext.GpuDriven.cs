@@ -2272,6 +2272,16 @@ internal sealed partial class BackendContext
 		(GpuMaterial, ShaderParameters, ShaderVariant, int, int)[] checks, ReadOnlySpan<uint> batchRecords, ReadOnlySpan<bool> drawn, BufferHandle compactedBuffer, int written, int compactUsed, int runs,
 		ReadOnlySpan<uint> moved, uint movedBase )
 	{
+		// PlanCurrent rejects any plan that uses a material with per-frame records.
+		var tables = device.GpuDrivenTables;
+		if ( tables.AnyRings )
+		{
+			foreach ( ref readonly var batch in batches )
+			{
+				if ( tables.Rings( batch.Material ) ) return;
+			}
+		}
+
 		var records = batchRecords.ToArray();
 		var (movedWords, movedAt) = KeptMoved( records, moved, movedBase );
 
