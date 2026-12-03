@@ -83,6 +83,30 @@ public partial class Scene : GameObject
 			_cullNetworkObjects.Remove( obj );
 	}
 
+	/// <summary>
+	/// Send the changes to synced collections that are waiting for the next update. A snapshot taken after has them,
+	/// and the peer it's for would otherwise get them again after it.
+	/// </summary>
+	internal void SendPendingCollectionChanges()
+	{
+		foreach ( var obj in networkedObjects )
+		{
+			if ( obj.IsProxy && !Networking.IsHost )
+				continue;
+
+			((IDeltaSnapshot)obj).SendNetworkUpdate( true );
+		}
+
+		if ( !Networking.IsHost )
+			return;
+
+		foreach ( var gameObjectSystem in systems.Values )
+		{
+			if ( gameObjectSystem.HasSyncProperties )
+				((IDeltaSnapshot)gameObjectSystem).SendNetworkUpdate( true );
+		}
+	}
+
 	internal void UnregisterNetworkObject( NetworkObject obj )
 	{
 		// When a network object is removed, we can clean up any snapshot data.

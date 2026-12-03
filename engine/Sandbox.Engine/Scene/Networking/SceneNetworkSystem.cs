@@ -481,6 +481,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	internal override SnapshotCapture CaptureSnapshot( Connection source, bool handoff = false, SnapshotCapture shared = null )
 	{
+		if ( shared is null && Game.ActiveScene.IsValid() )
+			Game.ActiveScene.SendPendingCollectionChanges();
+
 		var capture = new SnapshotCapture();
 		GetSnapshot( handoff ? null : source, ref capture.Snapshot, handoff, shared?.Snapshot, capture );
 		if ( shared is not null )
