@@ -37,6 +37,7 @@ managed static class Sandbox.SteamApi.Callbacks
 	static void ValidateAuthTicket( ulong steamId, EAuthSessionResponse response, ulong owner, bool server );
 	static void FriendChanged( ulong steamId, EPersonaChange flags );
 	static void GameRichPresenceJoinRequested( string connect );
+	static void GameServerChangeRequested( string server, string password );
 	static void GameLobbyJoinRequested( ulong lobbyId );
 	static void InventoryDefinitionsUpdated( void* ids, int count );
 	static void InventoryPricesUpdated( string catalog );

@@ -47,6 +47,12 @@ internal static class Callbacks
 			IMenuDll.Current?.OnSteamGameJoinRequested( connect );
 	}
 
+	internal static void GameServerChangeRequested( string server, string password )
+	{
+		if ( SteamClient.IsValid )
+			IMenuDll.Current?.OnSteamGameServerChangeRequested( server, password );
+	}
+
 	internal static void GameLobbyJoinRequested( ulong lobbyId )
 	{
 		if ( SteamClient.IsValid )

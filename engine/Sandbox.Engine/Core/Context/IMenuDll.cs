@@ -24,6 +24,11 @@ internal interface IMenuDll
 	void OnSteamGameJoinRequested( string connect );
 
 	/// <summary>
+	/// Joins a dedicated server picked in Steam's server browser or a friend's "Join Game".
+	/// </summary>
+	void OnSteamGameServerChangeRequested( string server, string password );
+
+	/// <summary>
 	/// Joins a lobby from a Steam invite.
 	/// </summary>
 	void OnSteamLobbyJoinRequested( SteamId lobbyId );

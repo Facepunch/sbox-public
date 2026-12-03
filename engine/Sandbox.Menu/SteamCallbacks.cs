@@ -52,6 +52,17 @@ internal sealed partial class MenuDll
 		MenuUtility.RunCommand( "connect", connectStr.Split( ' ' ).Last() );
 	}
 
+	void IMenuDll.OnSteamGameServerChangeRequested( string server, string password )
+	{
+		if ( !steamCallbacksReady ) return;
+		if ( string.IsNullOrWhiteSpace( server ) ) return;
+
+		using var scope = GlobalContext.MenuScope();
+		Api.Activity.GameRequested( new( "server" ) );
+
+		MenuUtility.RunCommand( "connect", server, password ?? "" );
+	}
+
 	void IMenuDll.OnSteamLobbyJoinRequested( SteamId steamId )
 	{
 		if ( !steamCallbacksReady ) return;
