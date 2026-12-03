@@ -816,6 +816,17 @@ public class BaseFileSystem
 		return string.Concat( "/", path );
 	}
 
+	/// <summary>
+	/// Whether <paramref name="path"/> can be used as a path here without throwing: it has no control characters,
+	/// no segment of three or more dots, and no <c>..</c> that goes above the root.
+	/// </summary>
+	internal static bool IsValidPath( string path )
+	{
+		if ( path.Any( char.IsControl ) ) return false;
+
+		return Zio.UPath.TryParse( path.StartsWith( '/' ) ? path : $"/{path}", out _ );
+	}
+
 	static string FixWritePath( string path )
 	{
 		path = FixPath( path );

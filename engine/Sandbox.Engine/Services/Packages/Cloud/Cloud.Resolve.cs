@@ -80,16 +80,23 @@ public static partial class Cloud
 					return v;
 
 				// not a path if it has any of these characters in it
+				// TODO: support mount:// ?
 				if ( path.Contains( ',' ) ) return v;
 				if ( path.Contains( ':' ) ) return v;
 				if ( path.Contains( '\"' ) ) return v;
 				if ( path.Contains( '\'' ) ) return v;
 
+				// valid asset extensions are up to 8 characters
 				var lastPeriod = path.LastIndexOf( '.' );
 				if ( lastPeriod < 0 ) return v;
 				if ( lastPeriod < path.Length - 9 ) return v;
 
+				// cache before anything more expensive
 				if ( !seen.Add( path ) ) return v;
+
+				// more complete check for invalid paths,
+				// so resolve doesn't need to sanitize
+				if ( !BaseFileSystem.IsValidPath( path ) ) return v;
 
 				if ( resolve( path ) is { } package )
 					packages.Add( package );

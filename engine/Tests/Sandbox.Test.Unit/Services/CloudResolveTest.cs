@@ -110,6 +110,23 @@ public class CloudResolveTest
 		CollectionAssert.AreEquivalent( new[] { chair.Package, clothing.Package }, packages );
 	}
 
+	/// <summary>
+	/// Make sure we don't throw when encountering strings that are invalid paths.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "Do not press.\nRepairs scheduled." )]
+	[DataRow( "..." )]
+	[DataRow( "../../models/chair.vmdl" )]
+	[DataRow( "models/../../chair.vmdl" )]
+	public void InvalidPath_IsNotResolved( string text )
+	{
+		Mount( "chair", "model", "models/chair.vmdl", "models/chair.vmdl_c" );
+
+		var packages = Cloud.ResolveAssetPackagesFromJson( [JsonValue.Create( text )], Cloud.ResolveAssetPackage );
+
+		Assert.AreEqual( 0, packages.Length );
+	}
+
 	[TestMethod]
 	public void GameContent_IsNotResolved()
 	{
