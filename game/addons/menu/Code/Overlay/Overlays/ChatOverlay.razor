@@ -9,7 +9,7 @@
 @namespace MenuProject.Overlay.Overlays
 
 <root style="display: @(ChatAvailable ? "flex" : "none")">
-    <ChatPanel @ref="Panel" ShowInput="@IsOpen" MessageFadeTime="@(8f)" ShowChannelLabel="@(InGame && InParty)" InputPrefix="@(IsOpen ? Channel : "")" OnSubmit="@OnChatSubmit" OnDismiss="@Close" />
+    <ChatPanel @ref="Panel" ShowInput="@IsOpen" MessageFadeTime="@(8f)" ShowChannelLabel="@(InGame && InParty)" InputPrefix="@(IsOpen ? Channel : "")" OnSubmit="@OnChatSubmit" OnDismiss="@Dismiss" />
 </root>
 
 @code
@@ -19,7 +19,6 @@
     ChatPanel Panel;
     string Channel = "say";
     bool WasInGame;
-    RealTimeSince TimeSinceOpened;
     PartyRoom HintedParty;
 
     /// <summary>
@@ -144,7 +143,8 @@
             Open();
         }
 
-        if ( IsOpen && TimeSinceOpened > 0.1f && Panel.IsValid() && !Panel.HasInputFocus )
+        // Clicked away from it, or escaped
+        if ( IsOpen && Panel.IsValid() && !Panel.HasInputFocus )
         {
             Close();
         }
@@ -155,7 +155,6 @@
     void Open()
     {
         IsOpen = true;
-        TimeSinceOpened = 0;
 
         //
         // Reset target if current selection is unavailable
@@ -181,6 +180,22 @@
         SetClass( "open", false );
         Panel?.BlurInput();
         StateHasChanged();
+    }
+
+    /// <summary>
+    /// Enter on an empty box closes the chat - unless it's the key that opened it, still held and repeating.
+    /// </summary>
+    void Dismiss()
+    {
+        // This runs a frame after the repeat that asked for it, which can be the frame the key's let go
+        if ( Input.Down( "chat" ) || Input.Released( "chat" ) )
+        {
+            // The entry blurs itself as it submits
+            Panel?.FocusInput();
+            return;
+        }
+
+        Close();
     }
 
     void OnChatSubmit( string text )

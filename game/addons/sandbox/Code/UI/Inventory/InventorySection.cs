@@ -66,7 +66,7 @@ public sealed class InventorySection : HudSection
 	int _expandedBucket = -1;
 	BaseCombatWeapon _shownSelection;
 
-	readonly Dictionary<string, Texture> _iconCache = new();
+	static readonly Dictionary<string, Texture> _iconCache = new();
 	readonly List<List<BaseCombatWeapon>> _columns = new();
 	readonly Dictionary<string, string> _nameLabels = new();
 
@@ -344,13 +344,16 @@ public sealed class InventorySection : HudSection
 
 	const string WeaponFallbackIcon = "ui/hud/weapon_icon_test.png";
 
-	Texture GetIcon( BaseCombatWeapon weapon )
+	/// <summary>
+	/// The icon a weapon shows in the HUD: its override, its display icon, or the fallback.
+	/// </summary>
+	public static Texture GetIcon( BaseCombatWeapon weapon )
 	{
 		if ( weapon is BaseSandboxWeapon { InventoryIconOverride: { Length: > 0 } icon } ) return LoadIcon( icon );
 		return weapon.DisplayIcon ?? LoadIcon( WeaponFallbackIcon );
 	}
 
-	Texture LoadIcon( string path )
+	static Texture LoadIcon( string path )
 	{
 		if ( !_iconCache.TryGetValue( path, out var texture ) )
 		{
@@ -361,7 +364,7 @@ public sealed class InventorySection : HudSection
 		return texture;
 	}
 
-	static string Localize( string text ) => !string.IsNullOrEmpty( text ) && text.StartsWith( '#' ) ? Game.Language.GetPhrase( text[1..] ) : text ?? "";
+	public static string Localize( string text ) => !string.IsNullOrEmpty( text ) && text.StartsWith( '#' ) ? Game.Language.GetPhrase( text[1..] ) : text ?? "";
 
 	// label strings are built once instead of every frame
 	static readonly string[] IndexLabels = Enumerable.Range( 1, 16 ).Select( x => x.ToString() ).ToArray();

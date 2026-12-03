@@ -63,9 +63,12 @@ public enum HudElement
 	Voices = 1 << 10,
 
 	/// <summary>
-	/// Recent ammo pickups above the ammo counter.
+	/// Recent weapon and ammo pickups above the ammo counter.
 	/// </summary>
-	AmmoPickups = 1 << 11,
+	Pickups = 1 << 11,
+
+	[Obsolete( "Use Pickups." )]
+	AmmoPickups = Pickups,
 
 	/// <summary>
 	/// Former Sandbox chat HUD flag. The platform now controls chat visibility.

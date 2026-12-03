@@ -129,14 +129,15 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 
 		if ( !CanLeave( player ) ) return;
 
-		using ( Rpc.FilterInclude( player.Network.Owner ) )
-		{
-			// TODO - when https://github.com/Facepunch/sbox/issues/3270 is done
-			// we should be able to set the parent here on the host and have it replicate
-			// rather than telling the client to parent themselves!
+		// Everyone places the player at the same exit point as they unparent. The owner's position arrives after
+		// its parent change, and a body that comes back inside the seat gets swept out through whatever is there.
+		EjectTo( player, FindBestExitPoint() );
+	}
 
-			Eject( player );
-		}
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	private void EjectTo( PlayerController player, Vector3 exitPoint )
+	{
+		Leave( player, exitPoint );
 	}
 
 	/// <summary>
@@ -153,16 +154,27 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	public void Eject( PlayerController player )
 	{
+		Leave( player, FindBestExitPoint() );
+	}
+
+	void Leave( PlayerController player, Vector3 exitPoint )
+	{
 		if ( GetOccupant() != player )
 			return;
 
-		var exitPoint = FindBestExitPoint();
-
-		var seatPos = SeatPosition ?? GameObject;
-		player.GameObject.SetParent( null, true );
-
-		player.WorldPosition = exitPoint;
-		player.EyeAngles = WorldRotation.Inverse * player.EyeAngles;
+		if ( player.IsProxy )
+		{
+			// The owner's own parent change follows, and is a no-op by then
+			player.GameObject.SetParentFromNetwork( null, true );
+			player.Transform.FromNetwork( player.WorldTransform.WithPosition( exitPoint ), true, Time.NowDouble );
+		}
+		else
+		{
+			player.GameObject.SetParent( null, true );
+			player.WorldPosition = exitPoint;
+			player.EyeAngles = WorldRotation.Inverse * player.EyeAngles;
+			player.Transform.ClearInterpolation();
+		}
 	}
 
 	/// <summary>

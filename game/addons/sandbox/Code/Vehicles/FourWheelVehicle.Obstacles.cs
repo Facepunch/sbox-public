@@ -42,6 +42,11 @@ public sealed partial class FourWheelVehicle
 		var normal = hit.Normal;
 		if ( normal.Dot( -wheel.Down ) >= MinimumGroundDot ) return;
 		var point = hit.HitPosition;
+		// Low on the tyre is something the wheel rolls onto, whatever normal the trace reports - a kerb's riser, the
+		// rim's corner on the ground. Where a contact there would push the tyre is as upward as the suspension's own.
+		var center = wheel.Top + wheel.Down * (wheel.GroundDistance - wheel.Radius);
+		var height = (point - center).Dot( -wheel.Down );
+		if ( height <= -wheel.Radius * MinimumGroundDot ) return;
 		var other = hit.Body;
 		var dynamicOther = other.IsValid() && other.BodyType == PhysicsBodyType.Dynamic;
 		var relative = PredictedVelocity( point ) - (other.IsValid() ? other.GetVelocityAtPoint( point ) : Vector3.Zero);

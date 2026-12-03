@@ -86,7 +86,7 @@ internal static partial class GamePreferences
 		{
 			var hidden = HudElement.None;
 			if ( !DrawHud || !DrawHealth ) hidden |= HudElement.Vitals;
-			if ( !DrawHud || !DrawAmmo ) hidden |= HudElement.Ammo | HudElement.AmmoPickups;
+			if ( !DrawHud || !DrawAmmo ) hidden |= HudElement.Ammo | HudElement.Pickups;
 			if ( !DrawHud || !DrawHotbar ) hidden |= HudElement.Inventory;
 			if ( !DrawCrosshair ) hidden |= HudElement.Crosshair;
 			if ( !DrawToolInfo ) hidden |= HudElement.ToolInfo;

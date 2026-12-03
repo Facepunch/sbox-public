@@ -1,0 +1,26 @@
+@using Sandbox;
+@using Sandbox.UI;
+@namespace Sandbox
+@inherits Panel
+
+<root class="pickup @(Notice.Ammo is null ? "weapon" : "")">
+    <label class="name">@Notice.Title</label>
+    @if ( Notice.Icon is not null )
+    {
+        <Image class="icon" style="background-tint: @Tint.Hex" Texture=@Notice.Icon />
+    }
+    @if ( Notice.Amount > 0 )
+    {
+        <label class="amount" style="color: @Tint.Hex">+@Notice.Amount</label>
+    }
+</root>
+
+@code
+{
+    [Parameter] public PlayerInventory.PickupNotice Notice { get; set; }
+
+    // the HUD's theme colour, same as the vitals and hotbar
+    Color Tint => HudStyle.For( Game.ActiveScene ).Tint;
+
+    protected override int BuildHash() => HashCode.Combine( Notice, Notice?.Amount, Tint );
+}

@@ -1,6 +1,6 @@
 @import "/UI/Theme.scss";
 
-AmmoPickupFeed
+PickupFeed
 {
 	position: absolute;
 	right: $deadzone-x;
@@ -12,7 +12,7 @@ AmmoPickupFeed
 	transition: transform 0.2s ease, opacity 0.2s ease;
 }
 
-Vitals.spawnmenu-open AmmoPickupFeed
+Vitals.spawnmenu-open PickupFeed
 {
 	opacity: 0;
 	transform: translateX( 40px );

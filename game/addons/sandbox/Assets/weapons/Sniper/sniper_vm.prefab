@@ -31,7 +31,7 @@
         "IsIncremental": false,
         "MuzzleGameObject": {
           "_type": "gameobject",
-          "go": "a1b2c3d4-2224-4aaa-b224-222222222224"
+          "go": "2c2fb3e4-1fb2-4724-a085-3a2981a5a1a9"
         },
         "OnComponentDestroy": null,
         "OnComponentDisabled": null,

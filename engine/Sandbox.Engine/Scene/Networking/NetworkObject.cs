@@ -160,6 +160,9 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		_isNetworkSpawning = false;
 		UpdateIsProxy();
 
+		// A spawn hook may have added components or children: their sync properties go in the table too
+		RegisterPropertiesRecursive();
+
 		// Tell the world that we're here
 		BroadcastNetworkSpawn( owner );
 	}

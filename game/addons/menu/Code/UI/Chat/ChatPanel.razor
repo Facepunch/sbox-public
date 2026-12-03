@@ -130,20 +130,23 @@
 	/// <summary>
 	/// Blur the text input.
 	/// </summary>
-	public void BlurInput() => InputBox?.Blur();
+	public void BlurInput()
+	{
+		WantsFocus = false;
+		InputBox?.Blur();
+	}
 
 	/// <summary>
-	/// Whether the text input currently has focus.
+	/// Whether the text input has focus, or has asked for it and is waiting - it's made a frame after it's
+	/// shown, and focus lands a frame after that.
 	/// </summary>
-	public bool HasInputFocus => InputBox?.HasFocus ?? false;
+	public bool HasInputFocus => WantsFocus || (InputBox?.HasFocus ?? false);
 
 	protected override void OnAfterTreeRender( bool firstTime )
 	{
+		// Tick stops asking once it's landed
 		if ( WantsFocus && InputBox is not null )
-		{
 			InputBox.Focus();
-			WantsFocus = false;
-		}
 	}
 
 	public override void Tick()

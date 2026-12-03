@@ -455,7 +455,7 @@ float ComputeVignetteAmount( float2 uv )
 {
     float2 offset = abs( uv - VignetteCenter );
 
-    float2 aspect = float2( g_vRenderTargetSize.x / g_vRenderTargetSize.y, 1.0 );
+    float2 aspect = g_vRenderTargetSize.xy / length( g_vRenderTargetSize.xy ) * ( length( float2( 16.0, 9.0 ) ) / 9.0 );
     offset *= lerp( float2( 1.0, 1.0 ), aspect, VignetteRoundness );
 
     float dist = length( offset ) * ( 0.5 + VignetteIntensity );
