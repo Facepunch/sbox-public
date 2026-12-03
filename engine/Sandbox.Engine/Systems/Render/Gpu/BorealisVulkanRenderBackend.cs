@@ -3241,33 +3241,56 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	}
 
 	/// <summary>
+	/// The grabbed depth's own format, which is all it copies into: a scene's depth has a stencil only once something drawn
+	/// needs one.
+	/// </summary>
+	public override ImageFormat GrabDepthFormat
+	{
+		get
+		{
+			_ = Recording;
+			var depth = !context.Depth.IsValid && OutputDepth is { } frameDepth ? TextureOf( frameDepth ) : context.Depth;
+			if ( !depth.IsValid ) return ImageFormat.Default;
+
+			return gpu.InfoOf( depth ).Format switch
+			{
+				GpuFormat.D32Float => ImageFormat.D32,
+				GpuFormat.D16Unorm => ImageFormat.D16,
+				_ => ImageFormat.Default,
+			};
+		}
+	}
+
+	/// <summary>
 	/// Copy the viewport's part of the bound depth into <paramref name="destination"/>, as native resolves it. Multisampled depth
-	/// into a single-sampled texture isn't done yet.
+	/// into a single-sampled texture is resolved whole.
 	/// </summary>
 	public override void ResolveDepth( Texture destination, Rect viewport )
 	{
 		_ = Recording;
 		EngineWrites( destination );
+		var to = TextureOf( destination );
 
 		// Over a frame's output (AfterPostProcess, AfterUI) no depth is bound: the frame's, as native's view still has it
 		if ( !context.Depth.IsValid && OutputDepth is { } frameDepth )
 		{
 			var from = TextureOf( frameDepth );
-			var to = TextureOf( destination );
-			if ( !context.CopyDepth( from, to, new System.Numerics.Vector4( 0, 0, frameDepth.Width, frameDepth.Height ) ) )
-			{
-				var a = gpu.InfoOf( from );
-				var b = gpu.InfoOf( to );
-				throw new NotSupportedException( $"Copying the frame's depth ({a.Format} x{a.Samples} {a.Width}x{a.Height}) into {b.Format} x{b.Samples} {b.Width}x{b.Height} on Borealis.Vulkan" );
-			}
+			if ( !context.CopyDepth( from, to, new System.Numerics.Vector4( 0, 0, frameDepth.Width, frameDepth.Height ) ) ) throw CannotCopyDepth( from, to );
 			return;
 		}
 
 		var saved = context.Viewport;
 		SetViewport( viewport );
-		var copied = context.CopyDepth( TextureOf( destination ) );
+		var copied = context.CopyDepth( to );
 		context.Viewport = saved;
-		if ( !copied ) throw new NotSupportedException( "Resolving multisampled depth on Borealis.Vulkan" );
+		if ( !copied ) throw CannotCopyDepth( context.Depth, to );
+	}
+
+	NotSupportedException CannotCopyDepth( TextureHandle source, TextureHandle destination )
+	{
+		var a = gpu.InfoOf( source );
+		var b = gpu.InfoOf( destination );
+		return new NotSupportedException( $"Copying depth ({a.Format} x{a.Samples} {a.Width}x{a.Height}) into {b.Format} x{b.Samples} {b.Width}x{b.Height} on Borealis.Vulkan" );
 	}
 
 	public override void GenerateMipMaps( Texture texture, Graphics.DownsampleMethod method, int initialMip )
