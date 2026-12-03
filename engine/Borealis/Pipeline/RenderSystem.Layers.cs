@@ -87,9 +87,6 @@ public sealed partial class RenderSystem
 			new StageLayer( RenderStage.AfterViewmodel ),
 			new GameOverlayTranslucentLayer(),
 
-			// The overlays' depth for a temporal upscaler's reactive mask, when the view asks.
-			new ReactiveDepthLayer(),
-
 			// HDR effects, output copy, then screen overlays and UI. The game bridge runs these stages from its own plan of the
 			// view (Sandbox.Rendering.StagePlan), where EarlyUI draws over the output copy, before AfterPostProcess; only a host
 			// running them here (borealislab) draws EarlyUI before post processing.

@@ -68,7 +68,6 @@ public static class ShaderAliases
 		["morph_composite"] = "passes/frame/morph_composite",
 		["motion_vectors"] = "passes/frame/motion_vectors",
 		["occlusion_cull_cs"] = "passes/frame/occlusion_cull_cs",
-		["reactive_mask_generate"] = "passes/frame/reactive_mask_generate",
 		["skinning_cs"] = "passes/frame/skinning_cs",
 		["sort_cs"] = "passes/frame/sort_cs",
 		["text_gpufont_cs"] = "passes/frame/text_gpufont_cs",
@@ -103,7 +102,6 @@ public static class ShaderAliases
 		["lpv_debug"] = "tools/debug/lpv_debug",
 		["motion_vectors_debug"] = "tools/debug/motion_vectors_debug",
 		["occlusion_debug_cs"] = "tools/debug/occlusion_debug_cs",
-		["reactive_mask_debug"] = "tools/debug/reactive_mask_debug",
 
 		// MovieMaker's export
 		["moviemaker_accumulate_cs"] = "moviemaker/moviemaker_accumulate_cs",

@@ -19,9 +19,9 @@ internal sealed partial class BorealisVulkanRenderBackend
 	}
 
 	/// <summary>Returns true if the temporal upscaler recorded its dispatch into this block.</summary>
-	internal bool UpscaleTemporal( TemporalUpscaler upscaler, Texture color, Texture depth, Texture motionVectors, Texture reactive, Texture output, in TemporalUpscaler.Frame frame )
+	internal bool UpscaleTemporal( TemporalUpscaler upscaler, Texture color, Texture depth, Texture motionVectors, Texture output, in TemporalUpscaler.Frame frame )
 	{
 		_ = Recording;
-		return upscaler.Dispatch( context, TextureOf( color ), TextureOf( depth ), TextureOf( motionVectors ), reactive is null ? default : TextureOf( reactive ), TextureOf( output ), frame );
+		return upscaler.Dispatch( context, TextureOf( color ), TextureOf( depth ), TextureOf( motionVectors ), TextureOf( output ), frame );
 	}
 }

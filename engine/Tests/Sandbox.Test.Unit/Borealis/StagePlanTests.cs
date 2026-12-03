@@ -79,7 +79,7 @@ public class StagePlanTests
 		CollectionAssert.AreEqual( new[]
 		{
 			"AfterDepthPrepass", "AfterOpaque", "AfterSkybox",
-			"AfterTransparent", "AfterViewmodel", "Upscale", "BeforePostProcess", "Exposure", "Tonemapping", "ReactiveMask",
+			"AfterTransparent", "AfterViewmodel", "Upscale", "BeforePostProcess", "Exposure", "Tonemapping",
 			"OutputCopy", "EarlyUI", "AfterPostProcess", "Overlays", "UI", "AfterUI",
 		}, Names( plan.Steps ) );
 
@@ -99,7 +99,6 @@ public class StagePlanTests
 		Assert.AreEqual( StageColour.Linear, Step( plan, Stage.AfterPostProcess ).Colour, "post processing over an 8-bit output is written through its sRGB view" );
 		Assert.AreEqual( StageColour.Gamma, Step( plan, Stage.UI ).Colour );
 		Assert.AreEqual( StageColour.Linear, Step( plan, Stage.AfterUI ).Colour );
-		Assert.IsFalse( plan.Steps[9].Runs, "the reactive mask's debug view is off" );
 	}
 
 	/// <summary>
@@ -112,7 +111,7 @@ public class StagePlanTests
 	{
 		var plan = new StagePlan();
 		var contents = new Contents();
-		Resolve( plan, new StagePlan.FrameSetup { Upscaling = true, Exposure = true, ReactiveMask = true }, contents );
+		Resolve( plan, new StagePlan.FrameSetup { Upscaling = true, Exposure = true }, contents );
 		plan.ResolveOutput( Window with { EarlyUI = true, Overlays = true }, contents );
 
 		using var stages = new Sandbox.Rendering.Bridge.GpuCameraStages();

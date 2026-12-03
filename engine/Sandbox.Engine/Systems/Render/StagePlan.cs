@@ -77,9 +77,6 @@ internal enum StageStepKind : byte
 	/// <summary>Auto exposure counting the frame's luminance.</summary>
 	Exposure,
 
-	/// <summary>The reactive mask debug view, over the tonemapped frame.</summary>
-	ReactiveMask,
-
 	/// <summary>The frame copied into the output, with the tonemap and first run of post processing it took (<see cref="StagePlan.OutputEffects"/>).</summary>
 	OutputCopy,
 
@@ -193,9 +190,9 @@ internal sealed class StagePlan
 	/// <summary>What a view's frame looks like, for <see cref="ResolveFrame"/>.</summary>
 	public struct FrameSetup
 	{
-		public bool Upscaling, Exposure, ReactiveMask;
+		public bool Upscaling, Exposure;
 
-		/// <summary>The output copy may draw the tonemap (the uber post shader is there, no debug view needs it in its stage).</summary>
+		/// <summary>The output copy may draw the tonemap (the uber post shader is there).</summary>
 		public bool FoldTonemap;
 	}
 
@@ -278,7 +275,6 @@ internal sealed class StagePlan
 		// The tonemap drawn by the output copy when its run is the last thing to draw in its stage
 		OutputTonemap = stages.DeferredTonemap( setup.FoldTonemap );
 		AddStage( stages, Stage.Tonemapping, StageSection.Frame, StageColour.LinearHdr, true, OutputTonemap is not null ? "tonemap drawn by the output copy" : null );
-		Add( StageStepKind.ReactiveMask, StageSection.Frame, StageColour.LinearHdr, StageInputs.None, setup.ReactiveMask, setup.ReactiveMask, setup.ReactiveMask ? null : "debug view off" );
 
 		outputStart = count;
 		FrameInputs = Union( FrameSteps );

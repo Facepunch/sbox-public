@@ -1099,8 +1099,6 @@ public enum SceneCameraDebugMode
 	AmbientOcclusion = 14,
 	[Title( "Motion Vectors" ), Icon( "animation" )]
 	MotionVectors = 102,
-	[Title( "Reactive Mask" ), Icon( "shield" )]
-	ReactiveMask = 103,
 	[Title( "Visibility Triangles" ), Icon( "change_history" )]
 	VisibilityTriangles = 110,
 	[Title( "Visibility Instances" ), Icon( "category" )]

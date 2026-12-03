@@ -42,7 +42,7 @@ public sealed unsafe class TemporalUpscaler : IDisposable
 	struct DispatchInfo
 	{
 		public ulong CommandBuffer;
-		public Image Color, Depth, MotionVectors, Reactive, Output;
+		public Image Color, Depth, MotionVectors, Output;
 		public float JitterX, JitterY;
 		public uint RenderWidth, RenderHeight;
 		public float Sharpness, FrameTimeDeltaMs, CameraNear, CameraFovVertical;
@@ -284,7 +284,7 @@ public sealed unsafe class TemporalUpscaler : IDisposable
 	/// Records an upscale from render-sized inputs to the display-sized storage texture and returns whether the library recorded it.
 	/// Dispatch once per frame with at most three frames in flight because FSR3 retains its image views.
 	/// </summary>
-	public bool Dispatch( GraphicsContext context, TextureHandle color, TextureHandle depth, TextureHandle motionVectors, TextureHandle reactive, TextureHandle output, in Frame frame )
+	public bool Dispatch( GraphicsContext context, TextureHandle color, TextureHandle depth, TextureHandle motionVectors, TextureHandle output, in Frame frame )
 	{
 		if ( this.context == 0 ) return false;
 
@@ -292,7 +292,6 @@ public sealed unsafe class TemporalUpscaler : IDisposable
 		context.PrepareNative( color, ImageLayout.General, false );
 		context.PrepareNative( depth, ImageLayout.General, false );
 		context.PrepareNative( motionVectors, ImageLayout.General, false );
-		if ( reactive.IsValid ) context.PrepareNative( reactive, ImageLayout.General, false );
 		context.PrepareNative( output, ImageLayout.General, true );
 
 		var info = new DispatchInfo
@@ -300,7 +299,6 @@ public sealed unsafe class TemporalUpscaler : IDisposable
 			Color = ImageOf( color ),
 			Depth = ImageOf( depth ),
 			MotionVectors = ImageOf( motionVectors ),
-			Reactive = reactive.IsValid ? ImageOf( reactive ) : default,
 			Output = ImageOf( output ),
 			JitterX = frame.JitterX,
 			JitterY = frame.JitterY,

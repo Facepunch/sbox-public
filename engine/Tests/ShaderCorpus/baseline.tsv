@@ -29,7 +29,6 @@ core/passes/frame/line_cs.shader	ok
 core/passes/frame/morph_composite.shader	ok
 core/passes/frame/motion_vectors.shader	ok
 core/passes/frame/occlusion_cull_cs.shader	ok
-core/passes/frame/reactive_mask_generate.shader	ok
 core/passes/frame/skinning_cs.shader	ok
 core/passes/frame/sort_cs.shader	ok
 core/passes/frame/text_gpufont_cs.shader	ok
@@ -94,7 +93,6 @@ core/tools/debug/debugoverlay_wireframe.shader	ok
 core/tools/debug/lpv_debug.shader	ok
 core/tools/debug/motion_vectors_debug.shader	ok
 core/tools/debug/occlusion_debug_cs.shader	ok
-core/tools/debug/reactive_mask_debug.shader	ok
 core/tools/debug/screen_texture.shader	ok
 core/tools/gizmo/gizmo_grid.shader	ok
 core/tools/gizmo/gizmo_line.shader	ok
