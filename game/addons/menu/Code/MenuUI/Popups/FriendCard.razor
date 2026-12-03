@@ -151,11 +151,11 @@
 			{
 				@if ( JoinRequestPending )
 				{
-					<div class="button done"><icon>hourglass_top</icon><label>Request sent</label></div>
+					<div class="button done"><icon>hourglass_top</icon><label>#menu.friends.request_sent</label></div>
 				}
 				else
 				{
-					<div class="button primary" onmousedown=@RequestJoinParty><icon>group_add</icon><label>Request to join</label></div>
+					<div class="button primary" onmousedown=@RequestJoinParty><icon>group_add</icon><label>#menu.friends.request_to_join</label></div>
 				}
 			}
 			else if ( MenuUtility.CanInviteToParty( Friend ) )
@@ -470,7 +470,7 @@
 		}
 
 		if ( CanRequestJoinParty && !ShowRequestJoinAsPrimary )
-			extras.Add( new( JoinRequestPending ? "hourglass_top" : "group_add", JoinRequestPending ? "Request sent" : "Request to join", RequestJoinParty ) );
+			extras.Add( new( JoinRequestPending ? "hourglass_top" : "group_add", JoinRequestPending ? "#menu.friends.request_sent" : "#menu.friends.request_to_join", RequestJoinParty ) );
 
 		// In the game you're hosting - out of it
 		if ( !IsMe && Networking.IsHost && InMyGame is { } connection )

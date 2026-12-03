@@ -120,7 +120,7 @@
     /// "invited you to their party", or to someone else's when they're not the one leading it.
     /// </summary>
     string LineText => IsJoinRequest
-        ? "wants to join your party"
+        ? "#menu.party.wants_to_join_your_party"
         : (Party is { } party && party.Owner != From.Id ? $"invited you to {party.Title}" : "#menu.party.invited_you_to_their_party");
 
     bool ShowMenuHint => Game.InGame && !LoadingScreen.IsVisible

@@ -98,11 +98,11 @@
                         {
                             @if ( MenuUtility.PendingPartyJoinRequestId == party.PartyId )
                             {
-                                <div class="invite pending" tooltip="Join request sent" onmousedown=@( ( e ) => e.StopPropagation() )><icon>hourglass_top</icon></div>
+                                <div class="invite pending" tooltip="#menu.friends.join_request_sent" onmousedown=@( ( e ) => e.StopPropagation() )><icon>hourglass_top</icon></div>
                             }
                             else
                             {
-                                <div class="invite" tooltip="Request to join party" onmousedown=@( ( e ) => RequestJoinParty( e, party ) )><icon>group_add</icon></div>
+                                <div class="invite" tooltip="#menu.friends.request_to_join_party" onmousedown=@( ( e ) => RequestJoinParty( e, party ) )><icon>group_add</icon></div>
                             }
                         }
                     </div>
