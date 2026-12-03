@@ -35,8 +35,15 @@ public static class OfflineShaders
 		// Only the sources named (by file name, without extension), when any are
 		if ( only is { Count: > 0 } ) sources = sources.Where( s => only.Contains( Path.GetFileNameWithoutExtension( s.Source ), StringComparer.OrdinalIgnoreCase ) ).ToList();
 		RemoveStaleCompiles( sources.Select( s => Path.GetDirectoryName( s.Output ?? s.Source ) ), log );
-		var compiler = new SlangCompiler( EngineFolders.NativeIn( game ), [shaders] ) { CacheFolder = Path.Combine( game, ".source2", "borealisoffline" ), UseOffline = false, Warning = log, ValidateUniformity = ValidateUniformity, Rebuild = rebuild,
-			JobTimes = rebuild ? ( what, t ) => log?.Invoke( $"job {what}: {Ms( t.Ticks ):F0} ms (slang {Ms( t.Phases[(int)CompilePhase.Slang] ):F0}, optimize {Ms( t.Phases[(int)CompilePhase.Optimize] ):F0})" ) : null };
+		var compiler = new SlangCompiler( EngineFolders.NativeIn( game ), [shaders] )
+		{
+			CacheFolder = Path.Combine( game, ".source2", "borealisoffline" ),
+			UseOffline = false,
+			Warning = log,
+			ValidateUniformity = ValidateUniformity,
+			Rebuild = rebuild,
+			JobTimes = rebuild ? ( what, t ) => log?.Invoke( $"job {what}: {Ms( t.Ticks ):F0} ms (slang {Ms( t.Phases[(int)CompilePhase.Slang] ):F0}, optimize {Ms( t.Phases[(int)CompilePhase.Optimize] ):F0})" ) : null
+		};
 		// Each source's compile-thread time, by phase
 		SlangCompiler.Profile = phase => SlangWorkers.Current is { } tally ? new PhaseTimer( tally, phase ) : null;
 		static double Ms( long ticks ) => Stopwatch.GetElapsedTime( 0, ticks ).TotalMilliseconds;
