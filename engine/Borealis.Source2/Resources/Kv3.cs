@@ -18,6 +18,9 @@ public static class Kv3
 	const uint Version1 = 0x4B563301;
 	const uint Version2 = 0x4B563302;
 
+	// The version 2 header, including its four-byte magic. The body is read from the original block.
+	const int Version2HeaderBytes = 64;
+
 	// Cap decompressed block allocations for untrusted content.
 	const int MaxSize = 1 << 30;
 
@@ -40,7 +43,7 @@ public static class Kv3
 		if ( magic == Version1 ) return ReadVersion1( block );
 		if ( magic != Version2 ) throw new InvalidDataException( $"KV3 format {magic:X8} isn't supported (only versions 1 and 2)" );
 
-		var header = new ByteReader( block[4..].ToArray() );
+		var header = new ByteReader( block[4..Math.Min( block.Length, Version2HeaderBytes )].ToArray() );
 		header.Skip( 16 );
 		var compression = header.UInt();
 		header.UShort();
@@ -58,19 +61,19 @@ public static class Kv3
 
 		var body = block[(4 + header.Position)..];
 		byte[] data;
-		byte[] blobSource;
+		ReadOnlySpan<byte> blobSource;
 		switch ( compression )
 		{
 			case 0:
 				if ( size > body.Length ) throw new InvalidDataException( $"KV3 data of {size} bytes runs past the block" );
 				data = body[..size].ToArray();
-				blobSource = body[size..].ToArray();
+				blobSource = body[size..];
 				break;
 			case 1:
 				// LZ4 expands a byte to 255 at the most
 				if ( packed > body.Length || size > packed * 255L + 64 ) throw new InvalidDataException( $"KV3 LZ4 data of {packed} bytes to {size}" );
 				data = Lz4.Decompress( body[..packed], size );
-				blobSource = body[packed..].ToArray();
+				blobSource = body[packed..];
 				break;
 			case 2:
 				// One frame for the main section and the blobs after it
@@ -78,7 +81,7 @@ public static class Kv3
 				var all = Zstd.Decompress( body[..packed], size + blockTotal );
 				if ( all.Length < size ) throw new InvalidDataException( $"KV3 zstd data held {all.Length} bytes, expected {size}" );
 				data = all[..size];
-				blobSource = all[size..];
+				blobSource = all.AsSpan( size );
 				break;
 			default:
 				throw new InvalidDataException( $"KV3 compression {compression}" );
@@ -119,7 +122,7 @@ public static class Kv3
 	}
 
 	/// <summary>The binary blobs, from their lengths after the types and the data after the main section.</summary>
-	static byte[][] Blobs( byte[] data, long lengthsStart, int count, uint compression, int frameSize, byte[] source )
+	static byte[][] Blobs( byte[] data, long lengthsStart, int count, uint compression, int frameSize, ReadOnlySpan<byte> source )
 	{
 		if ( lengthsStart > data.Length || count > (data.Length - lengthsStart) / 4 ) throw new InvalidDataException( $"KV3 has {count} blob lengths past its data" );
 		var reader = new ByteReader( data, (int)lengthsStart );
@@ -142,7 +145,7 @@ public static class Kv3
 			if ( total > source.Length ) throw new InvalidDataException( $"KV3 blobs of {total} bytes run past their {source.Length}" );
 			for ( int i = 0; i < count; i++ )
 			{
-				blobs[i] = source.AsSpan( at, lengths[i] ).ToArray();
+				blobs[i] = source.Slice( at, lengths[i] ).ToArray();
 				at += lengths[i];
 			}
 
@@ -160,7 +163,7 @@ public static class Kv3
 			{
 				var chunk = reader.UShort();
 				if ( chunk > source.Length - at ) throw new InvalidDataException( $"KV3 blob chunk of {chunk} bytes runs past the blobs" );
-				var written = Lz4.Decompress( source.AsSpan( at, chunk ), output.AsSpan( 0, Math.Min( end, position + Math.Max( frameSize, 1 ) ) ), position );
+				var written = Lz4.Decompress( source.Slice( at, chunk ), output.AsSpan( 0, Math.Min( end, position + Math.Max( frameSize, 1 ) ) ), position );
 				at += chunk;
 				if ( written <= position ) throw new InvalidDataException( "KV3 blob chunk decompressed to nothing" );
 				position = written;
