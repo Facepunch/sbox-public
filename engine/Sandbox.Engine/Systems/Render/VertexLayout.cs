@@ -50,7 +50,7 @@ public static class VertexLayout
 				Type x when x == typeof( int ) => ColorFormat.COLOR_FORMAT_R32_UINT,
 				Type x when x == typeof( char ) => ColorFormat.COLOR_FORMAT_R8_SINT,
 				Type x when x == typeof( byte ) => ColorFormat.COLOR_FORMAT_R8_UINT,
-				Type x when x == typeof( Color32 ) => ColorFormat.COLOR_FORMAT_R8G8B8A8_UNORM,
+				Type x when x == typeof( Color32 ) => attr is BlendIndices ? ColorFormat.COLOR_FORMAT_R8G8B8A8_UINT : ColorFormat.COLOR_FORMAT_R8G8B8A8_UNORM,
 
 				// TODO - we might want to support enums?
 
