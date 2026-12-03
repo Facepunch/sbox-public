@@ -12,6 +12,7 @@ native static class Glue.Resources as NativeGlue.Resources
 	// Textures by their compiled file's name, GUID and state (0 none, 1 loaded, 2 error): managed code holds no handle
 	string LoadTexture( string name, Guid guid, out Guid foundGuid, out int state );
 	string GetMaterialTexture( IMaterial material, string param, out Guid guid, out int state, out long id );
+	int GetMaterialTextureName( IMaterial material, string param, void* buffer, int capacity, out Guid guid, out int state, out long id );
 	string GetAttributeTexture( CRenderAttributes attributes, StringToken name, out Guid guid, out int state, out long id );
 	bool IsTextureWebStreamingActive();
 	bool HasTextureWebStreamingRequests();
