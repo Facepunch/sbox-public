@@ -464,6 +464,15 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 
 	void IScenePhysicsEvents.OnOutOfBounds( Rigidbody body )
 	{
+		if ( !body.IsValid() || body.GameObject.IsDestroyed ) return;
+
+		var player = body.GetComponentInParent<Player>( true );
+		if ( player.IsValid() && player.Controller.IsValid() && player.Controller.Body == body )
+		{
+			player.RemoveOutOfBounds();
+			return;
+		}
+
 		body.DestroyGameObject();
 	}
 

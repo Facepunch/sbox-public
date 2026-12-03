@@ -328,6 +328,26 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		CreateRagdollAndGhost();
 	}
 
+	bool _removingOutOfBounds;
+
+	/// <summary>
+	/// Removes an unusable player body through the host's death and respawn lifecycle.
+	/// </summary>
+	internal void RemoveOutOfBounds()
+	{
+		if ( !Networking.IsHost || !IsValid || GameObject.IsDestroyed || Health < 1 || _removingOutOfBounds ) return;
+
+		// Boundary removal is unconditional, but still needs death notifications and an observer.
+		// A listener can change health, so track removal separately to prevent reentrant deaths.
+		_removingOutOfBounds = true;
+		Health = 0;
+		var damage = new DamageInfo( float.MaxValue, GameObject, null );
+		if ( PlayerData.IsValid() )
+			GameManager.Current?.OnDeath( this, damage, GameObject );
+		if ( !IsValid || GameObject.IsDestroyed ) return;
+		Kill( damage, GameObject, createRagdoll: false );
+	}
+
 	/// <summary>
 	/// Called on the host when a player dies
 	/// </summary>
@@ -565,7 +585,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		// only the host changes health, impacts can also report damage on clients
 		if ( !Networking.IsHost ) return;
 
-		if ( Health < 1 || _dying ) return;
+		if ( Health < 1 || _dying || _removingOutOfBounds ) return;
 		if ( !PlayerData.IsValid() ) return;
 		if ( IsSpawnProtected ) return;
 

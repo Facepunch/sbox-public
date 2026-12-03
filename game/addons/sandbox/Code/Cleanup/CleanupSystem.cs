@@ -189,6 +189,9 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 		if ( go.Components.Get<Player>( true ) is not null )
 			return true;
 
+		if ( go.Components.Get<PlayerObserver>( true ) is not null )
+			return true;
+
 		if ( go.Components.Get<PlayerData>( true ) is not null )
 			return true;
 
@@ -196,6 +199,8 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 		while ( parent is not null && parent != go.Scene )
 		{
 			if ( parent.Components.Get<Player>( true ) is not null )
+				return true;
+			if ( parent.Components.Get<PlayerObserver>( true ) is not null )
 				return true;
 			if ( parent.Components.Get<PlayerData>( true ) is not null )
 				return true;
