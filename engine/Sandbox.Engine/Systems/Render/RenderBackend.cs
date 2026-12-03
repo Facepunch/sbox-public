@@ -387,6 +387,9 @@ internal abstract class RenderBackend
 	public abstract void ResolveColor( Texture destination, Rect viewport );
 	public abstract void ResolveDepth( Texture destination, Rect viewport );
 
+	/// <summary>The format to make <see cref="ResolveDepth"/>'s destination in, for the depth it would grab now.</summary>
+	public virtual ImageFormat GrabDepthFormat => ImageFormat.Default;
+
 	/// <summary>Fill a texture's mips after <paramref name="initialMip"/> from it (<see cref="Graphics.GenerateMipMaps"/>).</summary>
 	public abstract void GenerateMipMaps( Texture texture, Graphics.DownsampleMethod method, int initialMip );
 

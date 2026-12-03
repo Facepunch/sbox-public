@@ -584,7 +584,7 @@ public static partial class Graphics
 		AssertRenderBlock();
 
 		// Grab a new one - which may very well be the one we just returned
-		var grabbedTexture = RenderTarget.GetTemporary( 1, ImageFormat.None, ImageFormat.Default, msaa: MultisampleAmount.MultisampleScreen, targetName: targetName );
+		var grabbedTexture = RenderTarget.GetTemporary( 1, ImageFormat.None, Backend.GrabDepthFormat, msaa: MultisampleAmount.MultisampleScreen, targetName: targetName );
 
 		Backend.ResolveDepth( grabbedTexture.DepthTarget, Viewport );
 
