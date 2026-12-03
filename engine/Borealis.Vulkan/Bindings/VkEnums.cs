@@ -127,6 +127,7 @@ internal enum VkStructureType
 	PhysicalDevicePresentModeFifoLatestReadyFeaturesExt = 1000361000,
 	LayerSettingsCreateInfoExt = 1000496000,
 	MemoryAllocateFlagsInfo = 1000060000,
+	ImageFormatListCreateInfo = 1000147000,
 	BufferDeviceAddressInfo = 1000244001,
 }
 

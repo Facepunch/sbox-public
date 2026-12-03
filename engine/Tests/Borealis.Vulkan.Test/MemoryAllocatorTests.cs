@@ -1217,4 +1217,74 @@ public class MemoryAllocatorTests : GpuTest
 		Assert.AreEqual( frees + 5, allocator.DriverFrees );
 		Assert.AreEqual( 0ul, allocator.Reserved );
 	}
+
+	/// <summary>
+	/// While its heap is well under its budget, a device's allocator keeps spares for <see cref="MemoryAllocator.RelaxedSpareSeconds"/>
+	/// and keeps several own buffers of a size (a view drawn every half a minute made its buffers again each time, three cull
+	/// chunks of one size among them); under pressure it keeps one, for <see cref="MemoryAllocator.SpareSeconds"/>.
+	/// </summary>
+	[TestMethod]
+	public void RelaxedHeapsKeepMoreSparesForLonger()
+	{
+		using var allocator = new MemoryAllocator( Device.Vk, Device.Allocator.MemoryProperties, false ) { QuietSeconds = 0, GrowBlocks = false, MakeBlocksAhead = false, SpareSeconds = 0, RelaxedSpareSeconds = 2 };
+		var chunk = new VkMemoryRequirements { size = 2 * allocator.OwnBufferSize, alignment = 256, memoryTypeBits = ~0u };
+		var heaps = (int)allocator.MemoryProperties.memoryHeapCount;
+		var budget = new ulong[heaps];
+		var full = new ulong[heaps];
+		var idle = new ulong[heaps];
+		for ( int i = 0; i < heaps; i++ ) (budget[i], full[i], idle[i]) = (allocator.MemoryProperties.Heap( i ).size, allocator.MemoryProperties.Heap( i ).size, 0);
+
+		List<Allocation> Three() => [allocator.Allocate( chunk, MemoryLocation.Device, image: false ), allocator.Allocate( chunk, MemoryLocation.Device, image: false ), allocator.Allocate( chunk, MemoryLocation.Device, image: false )];
+
+		allocator.UpdateBudget( idle, budget );
+		foreach ( var allocation in Three() ) allocator.Free( allocation );
+		Assert.AreEqual( 3 * chunk.size, allocator.Reserved, "all three kept" );
+		allocator.Trim( 1 );
+		allocator.Trim( 2 + MemoryAllocator.SpareFrames );
+		Assert.AreEqual( 3 * chunk.size, allocator.Reserved, "kept for the relaxed seconds" );
+		System.Threading.Thread.Sleep( 2100 );
+		allocator.Trim( 3 + MemoryAllocator.SpareFrames );
+		Assert.AreEqual( 0ul, allocator.Reserved, "then freed" );
+
+		// Under pressure: one kept, and by frames alone
+		allocator.UpdateBudget( full, budget );
+		allocator.Trim( 4 + MemoryAllocator.SpareFrames );
+		foreach ( var allocation in Three() ) allocator.Free( allocation );
+		Assert.AreEqual( chunk.size, allocator.Reserved, "one kept under pressure" );
+		allocator.Trim( 5 + 2 * MemoryAllocator.SpareFrames );
+		Assert.AreEqual( 0ul, allocator.Reserved, "freed without waiting for the seconds" );
+	}
+
+	/// <summary>
+	/// A kind that hasn't grown for <see cref="MemoryAllocator.QuietFrames"/> makes no block ahead when a burst takes its last
+	/// spare: the block made would only be freed when the burst ends. Growing again makes one, and blocks are made ahead again.
+	/// </summary>
+	[TestMethod]
+	public void QuietKindsMakeNoBlockAheadForABurst()
+	{
+		using var allocator = new MemoryAllocator( Device.Vk, Device.Allocator.MemoryProperties, false ) { QuietSeconds = 0, GrowBlocks = false };
+		var small = new VkMemoryRequirements { size = allocator.BlockSize / 8, alignment = 256, memoryTypeBits = ~0u };
+
+		void WaitFor( ulong reserved, string what )
+		{
+			var clock = System.Diagnostics.Stopwatch.StartNew();
+			while ( allocator.Reserved != reserved && clock.Elapsed.TotalSeconds < 10 ) System.Threading.Thread.Sleep( 5 );
+			Assert.AreEqual( reserved, allocator.Reserved, what );
+		}
+
+		var taken = new List<Allocation> { allocator.Allocate( small, MemoryLocation.Device, image: false ) };
+		WaitFor( 2 * allocator.BlockSize, "a block and one made ahead" );
+		allocator.Trim( MemoryAllocator.QuietFrames );
+
+		// The burst fills the first block and takes the spare: nothing made ahead
+		for ( int i = 0; i < 8; i++ ) taken.Add( allocator.Allocate( small, MemoryLocation.Device, image: false ) );
+		System.Threading.Thread.Sleep( 200 );
+		Assert.AreEqual( 2 * allocator.BlockSize, allocator.Reserved, "no block made ahead for a quiet kind" );
+
+		// Past both, the kind grows: that block is made where it's needed, and one ahead of it
+		for ( int i = 0; i < 8; i++ ) taken.Add( allocator.Allocate( small, MemoryLocation.Device, image: false ) );
+		WaitFor( 4 * allocator.BlockSize, "growing again makes blocks ahead" );
+
+		foreach ( var allocation in taken ) allocator.Free( allocation );
+	}
 }

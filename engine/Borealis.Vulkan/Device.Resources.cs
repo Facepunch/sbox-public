@@ -298,7 +298,7 @@ public sealed unsafe partial class Device
 			Allocation memory = default;
 			try
 			{
-				memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
+				using ( AllocationTrace.For( info.Name ) ) memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
 				using ( BindingMemory( VkObjectType.Buffer, info.Name, memory ) ) Vk.vkBindBufferMemory( Vk.Device, buffer, memory.Memory, memory.Offset ).Check( "vkBindBufferMemory" );
 				if ( bufferAddresses ) NoteBufferAddress( buffer, info.Name, info.Size, memory );
 			}
@@ -398,6 +398,11 @@ public sealed unsafe partial class Device
 				pQueueFamilyIndices = families,
 			};
 
+			// Mutable only between its linear and sRGB forms: listed, drivers can keep it compressed
+			var viewFormats = stackalloc VkFormat[] { desc.Format.Linear().ToVk(), desc.Format.Srgb().ToVk() };
+			var formatList = new VkImageFormatListCreateInfo { sType = VkStructureType.ImageFormatListCreateInfo, viewFormatCount = 2, pViewFormats = viewFormats };
+			if ( srgbPair ) create.pNext = &formatList;
+
 			using ( Enter( "vkCreateImage" ) ) Vk.vkCreateImage( Vk.Device, &create, null, &image ).Check( $"vkCreateImage ({desc.Name}, {desc.Format} {desc.Width}x{desc.Height})" );
 
 			VkMemoryRequirements requirements;
@@ -406,7 +411,7 @@ public sealed unsafe partial class Device
 			try
 			{
 				var target = (desc.Usage & (TextureUsage.ColorTarget | TextureUsage.DepthTarget | TextureUsage.Storage)) != 0;
-				memory = Allocator.Allocate( requirements, MemoryLocation.Device, image: true, target, desc.Content );
+				using ( AllocationTrace.For( desc.Name ) ) memory = Allocator.Allocate( requirements, MemoryLocation.Device, image: true, target, desc.Content );
 				using ( BindingMemory( VkObjectType.Image, desc.Name, memory ) ) Vk.vkBindImageMemory( Vk.Device, image, memory.Memory, memory.Offset ).Check( "vkBindImageMemory" );
 			}
 			catch ( Exception e )

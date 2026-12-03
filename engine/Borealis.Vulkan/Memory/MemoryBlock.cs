@@ -34,6 +34,9 @@ internal sealed class MemoryBlock
 	/// <summary>Bytes handed out.</summary>
 	public ulong Used;
 
+	/// <summary>The resource whose allocation made it, with <see cref="AllocationTrace"/> on.</summary>
+	public string Name;
+
 	/// <summary>The allocator's frame when it last became empty (<see cref="MemoryAllocator.Trim"/>).</summary>
 	public ulong EmptySince;
 

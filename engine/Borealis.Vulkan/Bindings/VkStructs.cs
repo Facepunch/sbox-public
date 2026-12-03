@@ -584,6 +584,15 @@ internal unsafe struct VkMemoryAllocateInfo
 }
 
 [StructLayout( LayoutKind.Sequential )]
+internal unsafe struct VkImageFormatListCreateInfo
+{
+	public VkStructureType sType;
+	public void* pNext;
+	public uint viewFormatCount;
+	public VkFormat* pViewFormats;
+}
+
+[StructLayout( LayoutKind.Sequential )]
 internal unsafe struct VkMemoryAllocateFlagsInfo
 {
 	public VkStructureType sType;
