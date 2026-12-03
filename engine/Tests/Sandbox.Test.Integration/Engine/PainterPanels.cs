@@ -38,6 +38,44 @@ public class PainterPanelTest
 	}
 
 	[TestMethod]
+	public void TextMaskSurvivesTrialWidthAndRedrawsForNewText()
+	{
+		TestGraphics.Require();
+
+		var root = new RootPanel { PanelBounds = new Rect( 0, 0, 400, 300 ) };
+		var row = root.AddChild<Panel>();
+		row.Style.Width = 90;
+		var label = row.AddChild<Label>();
+		label.Style.Set( "min-width: 180px; height: 28px; font-family: Arial; font-size: 16px; background-clip: text;" );
+		label.Text = "12";
+		try
+		{
+			root.Layout();
+			var box = label.Box.RectInner;
+			Assert.IsTrue( label.GetTextMask( out var mask, out _ ) );
+			Assert.IsTrue( mask.GetPixels().Any( pixel => pixel.a > 0 ) );
+
+			// A redraw can reuse the same texture object. Clear its pixels so a redraw is observable.
+			mask.Clear( Color.Transparent );
+			row.Style.Width = 89;
+			root.Layout();
+			Assert.AreEqual( box, label.Box.RectInner );
+			Assert.IsTrue( label.GetTextMask( out mask, out _ ) );
+			Assert.IsFalse( mask.GetPixels().Any( pixel => pixel.a > 0 ), "Measuring at a new width redrew the cached mask." );
+
+			label.Text = "21";
+			root.Layout();
+			Assert.AreEqual( box, label.Box.RectInner );
+			Assert.IsTrue( label.GetTextMask( out mask, out _ ) );
+			Assert.IsTrue( mask.GetPixels().Any( pixel => pixel.a > 0 ), "Changing the text must redraw the mask." );
+		}
+		finally
+		{
+			root.Delete( true );
+		}
+	}
+
+	[TestMethod]
 	public void TextClippedBackgroundKeepsTheTextStroke()
 	{
 		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics to rasterize the text mask." );

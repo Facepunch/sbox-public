@@ -209,6 +209,146 @@ public class LabelTextTest
 		Assert.IsTrue( wrapped.Box.Rect.Height > single.Box.Rect.Height );
 	}
 
+	[TestMethod]
+	[DataRow( "Cancel" )]
+	[DataRow( "started playing a game" )]
+	public void NarrowMeasurementKeepsFinalLineBreaks( string text )
+	{
+		var root = CreateRoot();
+		var row = root.AddChild<Panel>();
+		row.Style.Width = 320;
+		var label = row.AddChild<Label>();
+		label.Text = text;
+		label.Style.Set( "min-width: 240px; height: 24px; font-size: 16px;" );
+		root.Layout();
+		var box = label.Box.RectInner;
+		Assert.AreEqual( 1, label._textBlock.LineCount );
+
+		// Flex measures the text against the row, then the label's minimum gives it the same final box.
+		row.Style.Width = 1;
+		root.Layout();
+
+		Assert.AreEqual( box, label.Box.RectInner );
+		Assert.AreEqual( 1, label._textBlock.LineCount );
+
+		label.Style.MinWidth = 0;
+		root.Layout();
+		Assert.AreEqual( 1f, label.Box.RectInner.Width );
+		Assert.IsTrue( label._textBlock.LineCount > 1 );
+	}
+
+	[TestMethod]
+	public void ZeroWidthLabelRecoversItsNaturalWidth()
+	{
+		var root = CreateRoot();
+		var label = root.AddChild<Label>();
+		label.Text = "Cancel";
+		label.Style.Width = 0;
+		label.Style.FontSize = 16;
+		root.Layout();
+		Assert.IsTrue( label._textBlock.LineCount > 1 );
+
+		var zero = label._textBlock.Measure( 0, float.NaN );
+		var natural = label._textBlock.Measure( float.NaN, float.NaN );
+		Assert.IsTrue( natural.x > zero.x );
+		Assert.IsTrue( natural.y < zero.y );
+
+		label.Style.Width = null;
+		root.Layout();
+		Assert.AreEqual( natural.x, label.Box.RectInner.Width );
+		Assert.AreEqual( 1, label._textBlock.LineCount );
+	}
+
+	[TestMethod]
+	public void ZeroWidthGridRowKeepsWrappedHeightAndRecovers()
+	{
+		var root = CreateRoot();
+		root.Style.FlexDirection = FlexDirection.Column;
+		var grid = root.AddChild<Panel>();
+		grid.Style.Set( "display: grid; width: 240px; grid-template-columns: minmax(0, 1fr);" );
+		var label = grid.AddChild<Label>();
+		label.Style.FontSize = 16;
+		label.Text = "Several words";
+		var sibling = root.AddChild<Panel>();
+		sibling.Style.Height = 20;
+
+		root.Layout();
+		var originalHeight = grid.Box.Rect.Height;
+		Assert.AreEqual( 1, label._textBlock.LineCount );
+
+		grid.Style.Width = 1;
+		root.Layout();
+		var wrappedHeight = grid.Box.Rect.Height;
+		var wrappedLines = label._textBlock.LineCount;
+		Assert.IsTrue( wrappedHeight > originalHeight );
+		Assert.IsTrue( wrappedLines > 1 );
+
+		grid.Style.Width = 0;
+		root.Layout();
+		Assert.AreEqual( 0f, label.Box.RectInner.Width );
+		Assert.AreEqual( wrappedLines, label._textBlock.LineCount );
+		Assert.AreEqual( wrappedHeight, grid.Box.Rect.Height );
+		Assert.AreEqual( grid.Box.Rect.Bottom, sibling.Box.Rect.Top );
+
+		grid.Style.Width = 240;
+		root.Layout();
+		Assert.AreEqual( 1, label._textBlock.LineCount );
+		Assert.AreEqual( originalHeight, grid.Box.Rect.Height );
+		Assert.AreEqual( grid.Box.Rect.Bottom, sibling.Box.Rect.Top );
+	}
+
+	[TestMethod]
+	[DataRow( TextOverflow.Ellipsis )]
+	[DataRow( TextOverflow.Clip )]
+	public void OverflowLabelShowsFullTextWhenSpaceReturns( TextOverflow overflow )
+	{
+		var root = CreateRoot();
+		var row = root.AddChild<Panel>();
+		row.Style.Width = 320;
+		var sibling = row.AddChild<Panel>();
+		sibling.Style.FlexShrink = 0;
+		var label = row.AddChild<Label>();
+		label.Text = "started playing a game";
+		label.Style.Set( "font-size: 16px; white-space: nowrap;" );
+		label.Style.TextOverflow = overflow;
+		var reference = root.AddChild<Label>();
+		reference.Text = label.Text;
+		reference.Style.FontSize = 16;
+
+		foreach ( var siblingWidth in new[] { 280, 0, 272, 0 } )
+		{
+			sibling.Style.Width = siblingWidth;
+			root.Layout();
+			Assert.AreEqual( 1, label._textBlock.LineCount );
+			if ( siblingWidth > 0 )
+			{
+				Assert.IsTrue( label.Box.RectInner.Width <= row.Box.RectInner.Width - siblingWidth );
+				continue;
+			}
+
+			Assert.AreEqual( reference.Box.RectInner.Width, label.Box.RectInner.Width );
+			Assert.AreEqual( reference.GetCaretRect( reference.TextLength ).Left - reference.Box.RectInner.Left,
+				label.GetCaretRect( label.TextLength ).Left - label.Box.RectInner.Left, 0.01f );
+		}
+	}
+
+	[TestMethod]
+	public void RemovingEllipsisRestoresLinesAtTheSameSize()
+	{
+		var root = CreateRoot();
+		var label = root.AddChild<Label>();
+		label.Text = "first\nsecond\nthird";
+		label.Style.Set( "width: 100px; height: 24px; font-size: 16px; white-space: pre-wrap; text-overflow: ellipsis;" );
+		root.Layout();
+		var box = label.Box.RectInner;
+		Assert.AreEqual( 1, label._textBlock.LineCount );
+
+		label.Style.TextOverflow = TextOverflow.None;
+		root.Layout();
+		Assert.AreEqual( box, label.Box.RectInner );
+		Assert.AreEqual( 3, label._textBlock.LineCount );
+	}
+
 	[DataTestMethod]
 	[DataRow( false )]
 	[DataRow( true )]
