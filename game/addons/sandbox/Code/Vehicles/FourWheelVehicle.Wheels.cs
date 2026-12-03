@@ -312,10 +312,12 @@ public sealed partial class FourWheelVehicle
 		};
 	}
 
+	private static readonly string[] GroundExcludedTags = ["player"];
+
 	/// <summary>
 	/// What a wheel stands on: anything but this vehicle and players.
 	/// </summary>
-	private SceneTraceResult Ground( SceneTrace trace ) => trace.IgnoreGameObjectHierarchy( GameObject.Root ).WithoutTags( "player" ).Run();
+	private SceneTraceResult Ground( SceneTrace trace ) => trace.IgnoreGameObjectHierarchy( GameObject.Root ).WithoutTags( GroundExcludedTags ).Run();
 
 	/// <summary>
 	/// An anti-roll bar: the more one wheel of an axle is compressed than the other, the harder it pushes them back level.
