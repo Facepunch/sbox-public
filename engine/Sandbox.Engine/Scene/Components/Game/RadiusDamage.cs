@@ -231,27 +231,32 @@ public sealed class RadiusDamage : Component
 			rb.ApplyForceAt( point, dir * forceMagnitude );
 		}
 
-		foreach ( var damageable in damageables )
+		try
 		{
-			var target = damageable as Component;
+			foreach ( var damageable in damageables )
+			{
+				var target = damageable as Component;
 
-			if ( ignore.IsValid() && ignore.IsDescendant( target.GameObject ) )
-				continue;
+				if ( ignore.IsValid() && ignore.IsDescendant( target.GameObject ) )
+					continue;
 
-			var rootIdx = occlusion ? rootToIndex[target.GameObject.Root] : -1;
+				var rootIdx = occlusion ? rootToIndex[target.GameObject.Root] : -1;
 
-			if ( occlusion && !passedLos[rootIdx] )
-				continue;
+				if ( occlusion && !passedLos[rootIdx] )
+					continue;
 
-			var distance = target.WorldPosition.Distance( point );
-			var distanceFalloff = 1 - (distance / sphere.Radius).Clamp( 0, 1 );
+				var distance = target.WorldPosition.Distance( point );
+				var distanceFalloff = 1 - (distance / sphere.Radius).Clamp( 0, 1 );
 
-			damage.Damage = damageAmount * distanceFalloff;
-			damage.Origin = sphere.Center;
-			damage.Position = occlusion ? traceHitPositions[rootIdx] : target.WorldPosition;
-			damageable.OnDamage( damage );
+				damage.Damage = damageAmount * distanceFalloff;
+				damage.Origin = sphere.Center;
+				damage.Position = occlusion ? traceHitPositions[rootIdx] : target.WorldPosition;
+				damageable.OnDamage( damage );
+			}
 		}
-
-		damage.Damage = damageAmount;
+		finally
+		{
+			damage.Damage = damageAmount;
+		}
 	}
 }
