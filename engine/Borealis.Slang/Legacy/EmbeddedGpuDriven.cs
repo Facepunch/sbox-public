@@ -652,8 +652,10 @@ public static partial class EmbeddedGpuDriven
 	static bool Conditional( string text, int at )
 	{
 		var depth = 0;
-		foreach ( Match directive in Directive().Matches( text[..at] ) )
-			depth += directive.Groups["kind"].Value.StartsWith( "if", StringComparison.Ordinal ) ? 1 : directive.Groups["kind"].Value == "endif" ? -1 : 0;
+		var prefix = text.AsSpan( 0, at );
+		// Value matches have no groups; this regex ends at if/ifdef/ifndef (open) or endif (close).
+		foreach ( var directive in Directive().EnumerateMatches( prefix ) )
+			depth += prefix.Slice( directive.Index, directive.Length ).EndsWith( "endif", StringComparison.Ordinal ) ? -1 : 1;
 		return depth > 0;
 	}
 
