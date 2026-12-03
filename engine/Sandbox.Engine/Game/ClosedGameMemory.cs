@@ -156,11 +156,11 @@ internal static class ClosedGameMemory
 		if ( !SettleCompacts ) return;
 
 		await Task.Delay( TimeSpan.FromSeconds( StepSeconds ) );
-		if ( load != loads || !scene.IsValid ) return;
+		if ( load != loads || !scene.IsValid || !SettleCompacts ) return;
 
 		Return( "the minute after a scene's load" );
 	}
 
 	/// <summary>Whether the minute after a load ends with a compaction: in the editor only, where no game is playing.</summary>
-	internal static bool SettleCompacts => Application.IsEditor;
+	internal static bool SettleCompacts => Application.IsEditor && !Game.IsPlaying;
 }
