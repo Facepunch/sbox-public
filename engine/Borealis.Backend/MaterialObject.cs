@@ -670,7 +670,14 @@ internal sealed class MaterialObject
 		public Resolved ForStructure( long structure, int count )
 		{
 			var held = leaves ??= new Resolved[count];
-			var keys = leafKeys ??= [.. Enumerable.Repeat( -1L, count )];
+			var keys = leafKeys;
+			if ( keys is null )
+			{
+				keys = new long[count];
+				Array.Fill( keys, -1L );
+				leafKeys = keys;
+			}
+
 			var at = Array.IndexOf( keys, structure );
 			if ( at >= 0 ) return held[at];
 
@@ -768,7 +775,12 @@ internal sealed class MaterialObject
 
 		lock ( sets )
 		{
-			if ( slot >= contexts.Length ) contexts = [.. contexts, .. new Resolved[Math.Max( slot + 1 - contexts.Length, 4 )]];
+			if ( slot >= contexts.Length )
+			{
+				var additionalSlots = Math.Max( slot + 1 - contexts.Length, 4 );
+				Array.Resize( ref contexts, contexts.Length + additionalSlots );
+			}
+
 			return contexts[slot] ??= new Resolved();
 		}
 	}
