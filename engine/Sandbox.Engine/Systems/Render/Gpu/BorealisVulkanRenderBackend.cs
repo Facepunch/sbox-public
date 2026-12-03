@@ -2038,6 +2038,16 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	}
 
 	/// <summary>
+	/// For a main-thread write that looks a backing and its layout up before recording: begins the list of uploads first.
+	/// Beginning it can join the frame thread (<see cref="WaitForAheadSwitch"/>, after a frame that threw), whose releases
+	/// and adopted copies change backings and layouts; looked up before, the write would record from a layout already gone.
+	/// </summary>
+	void BeginUploadsFirst()
+	{
+		if ( list is null && OwnUploads is null ) UploadList();
+	}
+
+	/// <summary>
 	/// Blits each lower mip from the previous level. Mip zero starts readable, the lower mips start in
 	/// <paramref name="rest"/>, and the selected layers finish readable.
 	/// </summary>
@@ -2071,7 +2081,11 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			return true;
 		}
 
-		if ( ThreadSafe.IsMainThread ) FromMain();
+		if ( ThreadSafe.IsMainThread )
+		{
+			FromMain();
+			BeginUploadsFirst();
+		}
 
 		LeaveView( texture );
 
@@ -3566,6 +3580,13 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		// The render thread records in the frame it draws; the main thread's waits for the next frame's switch
 		if ( FrameAhead && !ThreadSafe.IsRenderThread ) WaitForAheadSwitch();
 		else FollowFrame();
+
+		// Following the frame can record uploads of its own: joining the frame thread releases and adopts textures the game let
+		// go of while it drew (ReleaseDeferred, a copy each) and writes what was staged. Those began a list already; replacing it
+		// would leave it recording, unreferenced, and every resource destroyed after it waiting for it forever.
+		DropStaleUploads();
+		if ( uploads is not null ) return;
+
 		uploads = gpu.BeginCommandList( QueueType.Graphics, "Engine uploads" );
 		uploadsFrame = uploads.BeganInFrame;
 		written.Clear();
