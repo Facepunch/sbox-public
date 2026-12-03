@@ -1,5 +1,6 @@
 ﻿using Sandbox.Diagnostics;
 using System.Collections.Generic;
+using Sandbox.Tasks;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -24,9 +25,14 @@ public abstract class BaseGameMount
 	public bool IsInstalled { get; protected set; }
 
 	/// <summary>
-	/// True if this is currently active and mounted
+	/// True if this mount is enabled. Its resources are indexed on first use.
+	/// In <see cref="Mount"/>, set this to true to report successful indexing; reads still report enabled state.
 	/// </summary>
-	public bool IsMounted { get; protected set; }
+	public bool IsMounted
+	{
+		get => _state is MountState.Pending or MountState.Loading or MountState.Ready;
+		protected set => _mountSucceeded = value;
+	}
 
 	/// <summary>
 	/// True if this game is in your Steam library, whether or not it's installed. An installed
@@ -146,57 +152,130 @@ public abstract class BaseGameMount
 
 	internal void InitializeInternal( MountHost system )
 	{
+		_state = MountState.Disabled;
 		_host = system;
 		Initialize( new InitializeContext( system, this ) );
 	}
 
 	/// <summary>
 	/// Called on startup, in parallel with other sources. Use this to check for the presence of the game on disk and
-	/// set the IsInstalled property if it is.
+	/// set the IsInstalled property if it is. Acquire resource indexes and persistent archive handles in <see cref="Mount"/>,
+	/// since <see cref="Shutdown"/> is only called after mounting has begun.
 	/// </summary>
 	protected abstract void Initialize( InitializeContext context );
 
 
-	internal async Task MountInternal()
+	internal Task MountInternal()
 	{
-		RootFolder = ResourceFolder.CreateRoot();
-
-		if ( !IsInstalled ) return;
-
-		// Files are registered during Mount, before it sets IsMounted, until the mount shuts down
-		lock ( _entriesLock )
+		lock ( _resourcesLock )
 		{
-			_acceptingEntries = true;
-		}
-
-		await Mount( new MountContext( this ) );
-
-		foreach ( var entry in Resources )
-		{
-			// Derived resources aren't files, they have no place in the folders
-			if ( entry.Parent is null )
-				RootFolder.AddResource( entry );
+			if ( !IsInstalled || IsMounted ) return Task.CompletedTask;
+			_state = MountState.Pending;
 		}
 
 		_host?.MountStateChanged?.Invoke( this );
+		return Task.CompletedTask;
 	}
 
 	/// <summary>
-	/// Try to mount. Should set Mounted to true if success.
+	/// Index resources on first use, on the requesting thread. Set IsMounted to true on success.
+	/// Await all child work; do not wait for engine frames or dispatch to a blocked engine queue.
 	/// </summary>
 	protected abstract Task Mount( MountContext context );
 
+	enum MountState { Disabled, Pending, Loading, Ready, Failed }
+	volatile MountState _state;
+	bool _mountSucceeded;
+	readonly Lock _resourcesLock = new();
+	readonly AsyncLocal<bool> _insideMount = new();
+	ResourceFolder _rootFolder;
+	internal bool HasFailed => _state == MountState.Failed;
+
+	internal void EnsureResources()
+	{
+		if ( _state is MountState.Ready or MountState.Disabled or MountState.Failed ) return;
+		if ( _state == MountState.Loading && _insideMount.Value ) return;
+
+		ResourceLoader[] failedEntries = null;
+		lock ( _resourcesLock )
+		{
+			if ( _state != MountState.Pending ) return;
+
+			_state = MountState.Loading;
+			_mountSucceeded = false;
+			_rootFolder = ResourceFolder.CreateRoot();
+			lock ( _entriesLock ) _acceptingEntries = true;
+
+			// The mount and its awaited child work can look up entries already registered.
+			// Other callers, including shutdown, wait until the entire index is published.
+			_insideMount.Value = true;
+			try
+			{
+				AsyncPump.RunSynchronously( () => Mount( new MountContext( this ) ) );
+				if ( _state == MountState.Loading )
+				{
+					if ( _mountSucceeded )
+					{
+						BuildFolders();
+						_state = MountState.Ready;
+					}
+					else
+					{
+						Log.Warning( $"Couldn't index mount '{Ident}'." );
+						failedEntries = ShutdownResources();
+					}
+				}
+			}
+			catch ( Exception e )
+			{
+				Log.Warning( e, $"Couldn't index mount '{Ident}'." );
+				failedEntries = ShutdownResources();
+			}
+			finally
+			{
+				if ( failedEntries is not null ) _state = MountState.Failed;
+				_insideMount.Value = false;
+			}
+		}
+
+		if ( failedEntries is not null ) FinishShutdown( failedEntries );
+	}
+
+	void BuildFolders()
+	{
+		lock ( _entriesLock )
+		{
+			_rootFolder = ResourceFolder.BuildTree( _entries.Values.Where( x => x.Parent is null ) );
+		}
+	}
 
 	internal void ShutdownInternal()
 	{
+		ResourceLoader[] entries;
+		lock ( _resourcesLock )
+		{
+			if ( !IsMounted ) return;
+			entries = ShutdownResources();
+		}
+
+		FinishShutdown( entries );
+	}
+
+	ResourceLoader[] ShutdownResources()
+	{
+		var wasIndexed = _state is MountState.Loading or MountState.Ready;
 		// Under the lock, so a child resolved on another thread can't be published after this
 		lock ( _entriesLock )
 		{
-			IsMounted = false;
+			_state = MountState.Disabled;
 			_acceptingEntries = false;
 		}
 
-		Shutdown();
+		if ( wasIndexed )
+		{
+			try { Shutdown(); }
+			catch ( Exception e ) { Log.Warning( e, $"Couldn't shut down mount '{Ident}'." ); }
+		}
 
 		ResourceLoader[] entries;
 		lock ( _entriesLock )
@@ -206,18 +285,24 @@ public abstract class BaseGameMount
 			_entriesByType.Clear();
 		}
 
+		_rootFolder = null;
+		return entries;
+	}
+
+	void FinishShutdown( ResourceLoader[] entries )
+	{
+		// Loader teardown may wait for other resource queries; never hold the mount gate here.
 		foreach ( var entry in entries )
 		{
-			entry?.ShutdownInternal();
+			try { entry?.ShutdownInternal(); }
+			catch ( Exception e ) { Log.Warning( e, $"Couldn't shut down resource '{entry?.Path}'." ); }
 		}
-
-		RootFolder = null;
-
 		_host?.MountStateChanged?.Invoke( this );
 	}
 
 	/// <summary>
-	/// Called on destroy, if you have any files open, now is the time to close them.
+	/// Release resources acquired by <see cref="Mount"/> when the mount is disabled, refreshed, removed, or fails to index.
+	/// Called only if mounting began, including when it failed partway through.
 	/// </summary>
 	protected virtual void Shutdown()
 	{
@@ -242,6 +327,7 @@ public abstract class BaseGameMount
 	{
 		get
 		{
+			EnsureResources();
 			lock ( _entriesLock ) return _entries.Values.ToArray();
 		}
 	}
@@ -253,6 +339,8 @@ public abstract class BaseGameMount
 	{
 		if ( string.IsNullOrEmpty( path ) || path.Length > MaxPathLength )
 			return default;
+
+		EnsureResources();
 
 		var key = path.AsSpan();
 		if ( key.EndsWith( "_c" ) ) key = key[..^2];
@@ -270,7 +358,7 @@ public abstract class BaseGameMount
 				if ( split == key.Length && lookup.TryGetValue( key, out var entry ) )
 					return entry;
 
-				if ( !IsMounted )
+				if ( _state != MountState.Ready )
 					return default;
 
 				// Nothing is registered here, but a resource further up the path might derive one
@@ -327,7 +415,7 @@ public abstract class BaseGameMount
 			{
 				// Someone else published it first, ours is discarded below
 			}
-			else if ( IsMounted && _entries.TryGetValue( child.Parent.Path, out var parent ) && ReferenceEquals( parent, child.Parent ) )
+			else if ( _state == MountState.Ready && _entries.TryGetValue( child.Parent.Path, out var parent ) && ReferenceEquals( parent, child.Parent ) )
 			{
 				AddEntry( child );
 				return child;
@@ -343,13 +431,22 @@ public abstract class BaseGameMount
 	/// </summary>
 	public IReadOnlyCollection<ResourceLoader> GetAll( ResourceType type )
 	{
+		EnsureResources();
 		lock ( _entriesLock )
 		{
 			return _entriesByType.TryGetValue( type, out var entry ) ? entry.ToArray() : [];
 		}
 	}
 
-	public ResourceFolder RootFolder { get; internal set; }
+	public ResourceFolder RootFolder
+	{
+		get
+		{
+			EnsureResources();
+			return _rootFolder;
+		}
+		internal set => _rootFolder = value;
+	}
 
 	internal void RegisterFileInternal( ResourceLoader entry )
 	{

@@ -16,10 +16,13 @@ public static class MountedPrefabs
 	/// </summary>
 	public static IEnumerable<Sandbox.Mounting.ResourceLoader> WithTag( string tag ) => Directory.GetAll()
 		.Where( x => x.Mounted )
-		.Select( x => Directory.Get( x.Ident ) )
-		.Where( x => x?.IsMounted == true )
-		.SelectMany( x => x.GetAll( Sandbox.Mounting.ResourceType.PrefabFile ) )
-		.Where( x => x.Tags.Contains( tag ) );
+		.SelectMany( x => WithTag( tag, x.Ident ) );
+
+	/// <summary>One game's prefabs, without indexing any other game.</summary>
+	public static IEnumerable<Sandbox.Mounting.ResourceLoader> WithTag( string tag, string ident ) =>
+		Directory.Get( ident ) is { IsMounted: true } mount
+			? mount.GetAll( Sandbox.Mounting.ResourceType.PrefabFile ).Where( x => x.Tags.Contains( tag ) )
+			: [];
 
 	const string WithoutCookie = "spawnmenu.mounts.without";
 	static HashSet<string> _without;
@@ -31,26 +34,25 @@ public static class MountedPrefabs
 	static HashSet<string> Without => _without ??= new( Game.Cookies.Get( WithoutCookie, new List<string>() ), StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
-	/// Note which tags each mounted game offers.
+	/// Note which tags a game offers after browsing it.
 	/// </summary>
-	public static void Learn()
+	public static void Learn( string ident )
 	{
+		if ( Directory.Get( ident ) is not { IsMounted: true } mount ) return;
 		var changed = false;
-		foreach ( var mount in Directory.GetAll().Where( x => x.Mounted ).Select( x => Directory.Get( x.Ident ) ).Where( x => x?.IsMounted == true ) )
-		{
-			var tags = mount.GetAll( Sandbox.Mounting.ResourceType.PrefabFile ).SelectMany( x => x.Tags ).ToHashSet( StringComparer.OrdinalIgnoreCase );
-			foreach ( var tag in new[] { NpcTag, WeaponTag, ItemTag } )
-				changed |= tags.Contains( tag ) ? Without.Remove( $"{mount.Ident}/{tag}" ) : Without.Add( $"{mount.Ident}/{tag}" );
-		}
+		var tags = mount.GetAll( Sandbox.Mounting.ResourceType.PrefabFile ).SelectMany( x => x.Tags ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+		if ( !mount.IsMounted ) return;
+		foreach ( var tag in new[] { NpcTag, WeaponTag, ItemTag } )
+			changed |= tags.Contains( tag ) ? Without.Remove( $"{mount.Ident}/{tag}" ) : Without.Add( $"{mount.Ident}/{tag}" );
 
 		if ( changed ) Game.Cookies.Set( WithoutCookie, Without.ToList() );
 	}
 
 	/// <summary>
-	/// Installed games that aren't mounted and may offer prefabs with this tag: all of them, less the ones seen without.
+	/// Installed games that may offer prefabs with this tag, without indexing their resources.
 	/// </summary>
-	public static IEnumerable<MountInfo> Unmounted( string tag ) => Directory.GetAll()
-		.Where( x => x.Available && !x.Mounted && !Without.Contains( $"{x.Ident}/{tag}" ) );
+	public static IEnumerable<MountInfo> Available( string tag ) => Directory.GetAll()
+		.Where( x => x.Available && !Without.Contains( $"{x.Ident}/{tag}" ) );
 
 	/// <summary>
 	/// The game a mount:// path is from, such as "Half-Life 2".

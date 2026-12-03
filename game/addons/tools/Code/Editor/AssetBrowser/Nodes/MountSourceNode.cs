@@ -5,6 +5,11 @@ class MountSourceNode : FolderNode
 	public override string Name => Value.Name;
 
 	private bool IsMounted;
+	private bool ChildrenBuilt;
+
+	// An unvisited mount may have folders, but finding out would index the entire game.
+	public override bool HasChildren => IsMounted && (Value.IsRoot && !ChildrenBuilt || base.HasChildren);
+	public override int ValueHash => HashCode.Combine( base.ValueHash, TreeView?.IsOpen( this ) == true );
 
 	public MountSourceNode( MountLocation location, bool isMounted ) : base( location )
 	{
@@ -14,12 +19,17 @@ class MountSourceNode : FolderNode
 
 	protected override void BuildChildren()
 	{
+		// Tree nodes also build children while displaying collapsed rows.
+		if ( Value.IsRoot && TreeView?.IsOpen( this ) != true ) return;
+
 		Clear();
+		if ( !IsMounted ) return;
 
 		foreach ( var dir in Value.GetDirectories().OrderBy( x => x.Name ) )
 		{
 			AddItem( CreateChildFor( dir ) );
 		}
+		ChildrenBuilt = true;
 	}
 
 	protected override TreeNode CreateChildFor( LocalAssetBrowser.Location dir ) => new MountSourceNode( dir as MountLocation, IsMounted );

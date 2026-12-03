@@ -148,10 +148,10 @@
     }
 
     /// <summary>
-    /// Sources with maps available to pick.
+    /// Enabled sources. Their maps are indexed only when that source is selected.
     /// </summary>
     static IEnumerable<Source> MountSources => MountDirectory.GetAll()
-        .Where( x => x.Mounted && MountMaps( x.Ident ).Any() )
+        .Where( x => x.Mounted )
         .OrderBy( x => x.Title )
         .Select( x => new Source( x.Ident, x.Title ) );
 

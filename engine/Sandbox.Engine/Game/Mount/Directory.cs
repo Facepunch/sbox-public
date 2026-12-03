@@ -28,7 +28,7 @@ public static partial class Directory
 		config.SteamIntegration = new SteamIntegration();
 		config.IsDedicatedServer = Application.IsDedicatedServer;
 		_system = new MountHost( config );
-		_system.MountStateChanged = mount => UpdateConsoleMembers( mount.GetType().Assembly );
+		_system.MountStateChanged = OnMountStateChanged;
 
 		if ( !loadMounts )
 			return;
@@ -329,16 +329,17 @@ public static partial class Directory
 
 	/// <summary>
 	/// Mount this game if we can. Returns null if it can't be mounted, or the mount object if it can.
-	/// If we're already mounted, will just return the mount straight away.
+	/// Unlike enabling a mount in settings, this explicitly prepares its resources for use.
 	/// </summary>
 	public static async Task<BaseGameMount> Mount( string ident )
 	{
 		var source = _system.GetSource( ident );
 		if ( source is null ) return null;
-		if ( source.IsMounted ) return source;
+		if ( source.HasFailed ) return null;
 		if ( source.IsInstalled == false ) return source;
 
 		await SetMountState( ident, true );
+		source.EnsureResources();
 
 		if ( !source.IsMounted ) return null;
 
@@ -362,7 +363,7 @@ public static partial class Directory
 
 		if ( source.IsMounted == mount )
 		{
-			Log.Info( $"{source.Title} is already {(mount ? "mounted" : "unmounted")}!" );
+			Log.Info( $"{source.Title} is already {(mount ? "enabled" : "disabled")}!" );
 			return;
 		}
 
@@ -376,11 +377,11 @@ public static partial class Directory
 
 		if ( source.IsMounted != mount )
 		{
-			Log.Info( $"Failed to {(mount ? "mount" : "unmount")} '{ident}'. See log for details." );
+			Log.Info( $"Failed to {(mount ? "enable" : "disable")} '{ident}'. See log for details." );
 			return;
 		}
 
-		Log.Info( $"Successfully {(mount ? "mounted" : "unmounted")} {source.Title}" );
+		Log.Info( $"Successfully {(mount ? "enabled" : "disabled")} {source.Title}" );
 	}
 
 	/// <summary>
@@ -407,14 +408,31 @@ public static partial class Directory
 			source.Config.Enabled = state;
 			WriteConfig();
 		}
+	}
 
+	static void OnMountStateChanged( BaseGameMount source )
+	{
+		// A failed first-use query can be inside an editor tree rebuild. Let that finish
+		// before notifying listeners that may rebuild the same tree.
+		if ( !ThreadSafe.IsMainThread || source.HasFailed )
+		{
+			MainThread.Queue( () => NotifyMountStateChanged( source ) );
+			return;
+		}
+
+		NotifyMountStateChanged( source );
+	}
+
+	static void NotifyMountStateChanged( BaseGameMount source )
+	{
+		UpdateConsoleMembers( source.GetType().Assembly );
 		if ( source.IsMounted )
 		{
-			IToolsDll.Current?.RunEvent<IMountEvents>( x => x.OnMountEnabled( Get( name ) ) );
+			IToolsDll.Current?.RunEvent<IMountEvents>( x => x.OnMountEnabled( source ) );
 		}
 		else
 		{
-			IToolsDll.Current?.RunEvent<IMountEvents>( x => x.OnMountDisabled( Get( name ) ) );
+			IToolsDll.Current?.RunEvent<IMountEvents>( x => x.OnMountDisabled( source ) );
 		}
 	}
 

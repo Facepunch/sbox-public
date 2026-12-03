@@ -36,7 +36,7 @@ public partial class TreeView : BaseItemWidget
 		ExpandForSelection = true;
 	}
 
-	bool IsOpen( object obj )
+	internal bool IsOpen( object obj )
 	{
 		obj = ResolveObject( obj );
 		return openItems.Contains( obj );

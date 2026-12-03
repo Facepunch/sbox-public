@@ -99,7 +99,7 @@ public static partial class Directory
 		{
 			try
 			{
-				await Mount( mount.Ident );
+				await SetMountState( mount.Ident, true );
 			}
 			catch ( System.Exception e )
 			{

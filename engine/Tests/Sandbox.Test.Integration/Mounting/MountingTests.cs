@@ -12,6 +12,43 @@ public partial class MountingTest
 	Configuration Config => new();
 
 	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public async Task FailedFirstUseWaitsForExplicitRetry( bool refresh )
+	{
+		var attempts = 0;
+		var fail = true;
+		TestGameMount.OnMount = ( mount, context ) =>
+		{
+			attempts++;
+			if ( fail ) throw new InvalidOperationException( "Test indexing failure" );
+		};
+		Sandbox.Mounting.Directory.AddAssembly( GetType().Assembly );
+		try
+		{
+			await Sandbox.Mounting.Directory.SetMountState( "testgame", true );
+			Assert.AreEqual( 0, attempts );
+			Assert.IsNull( await Sandbox.Mounting.Directory.Mount( "testgame" ) );
+			Assert.IsNull( await Sandbox.Mounting.Directory.Mount( "testgame" ) );
+			Assert.AreEqual( 1, attempts );
+			var source = Sandbox.Mounting.Directory.Get( "testgame" );
+			Assert.IsFalse( source.IsMounted );
+			Assert.AreEqual( 0, source.Resources.Count );
+
+			fail = false;
+			if ( refresh ) await source.RefreshInternal();
+			else await Sandbox.Mounting.Directory.SetMountState( "testgame", true );
+			Assert.IsNotNull( await Sandbox.Mounting.Directory.Mount( "testgame" ) );
+			Assert.AreEqual( 2, attempts );
+		}
+		finally
+		{
+			TestGameMount.OnMount = null;
+			Sandbox.Mounting.Directory.RemoveAssembly( GetType().Assembly );
+		}
+	}
+
+	[TestMethod]
 	public async Task Initialization()
 	{
 		var system = new MountHost( Config );

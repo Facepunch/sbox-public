@@ -121,19 +121,13 @@ public partial class BaseSpawnMenu : Panel
 	/// </summary>
 	protected void AddMountedSections( string tag, Func<ScriptedEntity, bool> where )
 	{
-		MountedPrefabs.Learn();
-
 		var sections = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
-
-		foreach ( var prefab in MountedPrefabs.WithTag( tag ) )
-			if ( MountedPrefabs.GameTitle( prefab.Path ) is { Length: > 0 } title && Sandbox.Mounting.MountUtility.TryParse( prefab.Path, out string ident ) )
-				sections.TryAdd( title, ident );
 
 		foreach ( var entity in ResourceLibrary.GetAll<ScriptedEntity>().Where( e => !string.IsNullOrEmpty( e.RequiredMount ) && !e.IsRemote && e.IsMountAvailable && where( e ) ) )
 			if ( SpawnMenuCategory.Section( entity.Category ) is { Length: > 0 } title )
 				sections.TryAdd( title, entity.RequiredMount );
 
-		foreach ( var mount in MountedPrefabs.Unmounted( tag ) )
+		foreach ( var mount in MountedPrefabs.Available( tag ) )
 			sections.TryAdd( mount.Title, mount.Ident );
 
 		if ( sections.Count == 0 ) return;
@@ -144,7 +138,7 @@ public partial class BaseSpawnMenu : Panel
 		{
 			var mounted = Sandbox.Mounting.Directory.Get( ident )?.IsMounted == true;
 			var option = mounted
-				? AddOption( "extension", section, () => new MountedEntityList { Game = section, Tag = tag, Where = where } )
+				? AddOption( "extension", section, () => new MountedEntityList { Ident = ident, Game = section, Tag = tag, Where = where } )
 				: AddOption( "extension", section, () => new MountGamePanel { Ident = ident, Mounted = RebuildOptions } );
 
 			option.Key = $"mounted:{section}";
