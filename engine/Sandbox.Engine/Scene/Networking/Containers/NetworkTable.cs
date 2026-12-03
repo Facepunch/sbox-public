@@ -270,11 +270,12 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 	{
 		var count = data.Read<int>();
 
+		// This is a complete table, including when a refresh replaces a nonempty one.
+		// Old keys and their derived caches must not survive the new snapshot.
+		InternalClear();
+
 		if ( count <= 0 )
-		{
-			InternalClear();
 			return;
-		}
 
 		for ( var i = 0; i < count; i++ )
 		{

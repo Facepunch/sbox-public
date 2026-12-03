@@ -414,8 +414,13 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 			changeEvent.Key = k;
 		}
 
+		// Record this mutation before callbacks can enqueue another one.
+		RecordChange( e );
 		OnChanged?.InvokeWithWarning( changeEvent );
+	}
 
+	private void RecordChange( NotifyCollectionChangedEventArgs e )
+	{
 		if ( !CanWriteChanges() )
 			return;
 
