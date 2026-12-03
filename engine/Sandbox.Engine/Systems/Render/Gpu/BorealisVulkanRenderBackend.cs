@@ -2698,8 +2698,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// <summary>The names code set textures for on a material, as a backing made from it takes them; null for none.</summary>
 	static HashSet<string> TexturesSet( Material material )
 	{
+		if ( material.SetInCode is not { } set ) return null;
 		HashSet<string> names = null;
-		foreach ( var (name, value) in material.SetInCode ?? new Dictionary<string, object>() )
+		foreach ( var (name, value) in set )
 		{
 			if ( value is Texture ) (names ??= new( StringComparer.OrdinalIgnoreCase )).Add( name );
 		}
@@ -2817,7 +2818,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				var loaded = SceneMaterial?.Invoke( this, material );
 				if ( loaded is null )
 				{
-					var (values, textures) = LowerSetInCode( material.SetInCode ?? new Dictionary<string, object>() );
+					var (values, textures) = LowerSetInCode( material.SetInCode );
 					loaded = services.LoadMaterial( path, values, textures, $"{path} (set in code)", material.ShaderSetInCode is { } shaderSet ? ShaderPath( shaderSet ) : null );
 					services.SetFeaturesOnMaterial( loaded, material.FeaturesSetInCode );
 					owned = loaded;
@@ -2870,6 +2871,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	{
 		var values = new Dictionary<string, float[]>( StringComparer.OrdinalIgnoreCase );
 		var textures = new Dictionary<string, Borealis.GpuTexture>( StringComparer.OrdinalIgnoreCase );
+		if ( set is null ) return (values, textures);
 		foreach ( var (name, value) in set )
 		{
 			if ( value is Vector4 v ) values[name] = [v.x, v.y, v.z, v.w];

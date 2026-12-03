@@ -387,7 +387,8 @@ internal static class MirrorContent
 	{
 		var values = new Dictionary<string, float[]>( StringComparer.OrdinalIgnoreCase );
 		var textures = new Dictionary<string, GpuTexture>( StringComparer.OrdinalIgnoreCase );
-		foreach ( var (name, value) in set ?? new Dictionary<string, object>() )
+		if ( set is null ) return (values, textures);
+		foreach ( var (name, value) in set )
 		{
 			if ( value is Vector4 v ) values[name] = [v.x, v.y, v.z, v.w];
 			else if ( value is int i ) values[name] = [i, 0, 0, 0];
