@@ -718,15 +718,14 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 		void DrawPrepared()
 		{
 			var renderer = Rendering.SceneRenderer.Current;
-			var drawSize = _preparedSize ?? size;
 			// If the prepared target has since been disposed, don't draw into the window instead.
 			if ( _preparedTarget is { } target )
 			{
-				if ( target.IsValid ) renderer.RenderToTexture( SceneCamera, target, drawSize, default );
+				if ( target.IsValid ) renderer.RenderToTexture( SceneCamera, target, _preparedSize, default );
 				return;
 			}
 
-			SceneCamera.AddToRenderList( renderer, swapChain, drawSize );
+			SceneCamera.AddToRenderList( renderer, swapChain, _preparedSize ?? size );
 		}
 	}
 
