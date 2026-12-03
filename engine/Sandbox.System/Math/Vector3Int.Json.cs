@@ -1,4 +1,5 @@
-﻿using System.Text.Json.Serialization;
+﻿using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace Sandbox.Internal.JsonConvert
 {
@@ -13,7 +14,7 @@ namespace Sandbox.Internal.JsonConvert
 
 			if ( reader.TokenType == JsonTokenType.String )
 			{
-				return Vector3Int.Parse( reader.GetString() );
+				return ReadString( ref reader );
 			}
 
 			if ( reader.TokenType == JsonTokenType.StartArray )
@@ -53,19 +54,54 @@ namespace Sandbox.Internal.JsonConvert
 			return default;
 		}
 
+		private static Vector3Int ReadString( ref Utf8JsonReader reader )
+		{
+			// The encoded byte count bounds the decoded character count, including escaped and segmented input.
+			var encodedByteCount = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+			if ( encodedByteCount <= 256 )
+			{
+				Span<char> buffer = stackalloc char[256];
+				var charsWritten = reader.CopyString( buffer );
+				if ( Vector3Int.TryParseComponents( buffer[..charsWritten], CultureInfo.InvariantCulture, out var value ) )
+				{
+					return value;
+				}
+
+				return default;
+			}
+
+			return Vector3Int.Parse( reader.GetString() );
+		}
+
 		public override void Write( Utf8JsonWriter writer, Vector3Int val, JsonSerializerOptions options )
 		{
-			writer.WriteStringValue( $"{val.x},{val.y},{val.z}" );
+			Span<char> buffer = stackalloc char[128];
+			if ( buffer.TryWrite( null, $"{val.x},{val.y},{val.z}", out var charsWritten ) )
+			{
+				writer.WriteStringValue( buffer[..charsWritten] );
+				return;
+			}
+
+			var formatted = $"{val.x},{val.y},{val.z}";
+			writer.WriteStringValue( formatted.AsSpan() );
 		}
 
 		public override Vector3Int ReadAsPropertyName( ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options )
 		{
-			return Vector3Int.Parse( reader.GetString() );
+			return ReadString( ref reader );
 		}
 
 		public override void WriteAsPropertyName( Utf8JsonWriter writer, Vector3Int value, JsonSerializerOptions options )
 		{
-			writer.WritePropertyName( value.ToString() );
+			Span<char> buffer = stackalloc char[128];
+			if ( buffer.TryWrite( null, $"{value.x},{value.y},{value.z}", out var charsWritten ) )
+			{
+				writer.WritePropertyName( buffer[..charsWritten] );
+				return;
+			}
+
+			var formatted = value.ToString();
+			writer.WritePropertyName( formatted.AsSpan() );
 		}
 
 		public override bool CanConvert( Type typeToConvert )

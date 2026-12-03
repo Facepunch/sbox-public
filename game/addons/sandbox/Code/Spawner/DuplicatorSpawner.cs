@@ -283,6 +283,15 @@ public sealed class DuplicatorSpawner : ISpawner
 		Game.ActiveScene.DebugOverlay.Model( Model.Cube, transform: box, overlay: false, materialOveride: downloadingMaterial );
 	}
 
+	// Parsed scalar nodes can deserialize from their existing JSON text without writing it again.
+	private static T ReadTransformValue<T>( JsonNode node, T fallback )
+	{
+		if ( node is null ) return fallback;
+		if ( node is JsonValue value && value.TryGetValue( out JsonElement element ) )
+			return element.Deserialize<T>();
+		return node.Deserialize<T>();
+	}
+
 	public async Task<List<GameObject>> Spawn( Transform transform, Player player )
 	{
 		if ( BuilderBlocks.Keys.Count > 0 && BuilderBuildQueue.Current is { } queue )
@@ -309,12 +318,12 @@ public sealed class DuplicatorSpawner : ISpawner
 				if ( entry is not JsonObject obj )
 					continue;
 
-				var pos = entry["Position"]?.Deserialize<Vector3>() ?? default;
-				var rot = entry["Rotation"]?.Deserialize<Rotation>() ?? Rotation.Identity;
-				var scl = entry["Scale"]?.Deserialize<Vector3>() ?? Vector3.One;
+				var position = ReadTransformValue( entry["Position"], default( Vector3 ) );
+				var rotation = ReadTransformValue( entry["Rotation"], Rotation.Identity );
+				var scale = ReadTransformValue( entry["Scale"], Vector3.One );
 
-				var world = transform.ToWorld( new Transform( pos, rot ) );
-				world.Scale = scl;
+				var world = transform.ToWorld( new Transform( position, rotation ) );
+				world.Scale = scale;
 
 				var go = new GameObject( false );
 				go.Deserialize( obj, new GameObject.DeserializeOptions { TransformOverride = world } );

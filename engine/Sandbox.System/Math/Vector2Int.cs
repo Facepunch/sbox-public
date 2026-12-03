@@ -468,15 +468,27 @@ public struct Vector2Int : IEquatable<Vector2Int>, IParsable<Vector2Int>
 		if ( string.IsNullOrWhiteSpace( str ) )
 			return false;
 
-		str = str.Trim( '[', ']', ' ', '\n', '\r', '\t', '"' );
+		return TryParseComponents( str.AsSpan(), info, out result );
+	}
 
-		var components = str.Split( new[] { ' ', ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries );
+	// Also used by JSON readers to parse their stack buffer.
+	internal static bool TryParseComponents( ReadOnlySpan<char> text, IFormatProvider provider, out Vector2Int result )
+	{
+		result = Vector2Int.Zero;
+		text = text.Trim( "[] \n\r\t\"" );
 
-		if ( components.Length != 2 )
+		// One extra range lets us reject inputs with too many components.
+		Span<Range> componentRanges = stackalloc Range[3];
+		var componentCount = text.SplitAny( componentRanges, " ,;\n\r", StringSplitOptions.RemoveEmptyEntries );
+
+		if ( componentCount != 2 )
 			return false;
 
-		if ( !int.TryParse( components[0], NumberStyles.Integer, info, out int x ) ||
-			!int.TryParse( components[1], NumberStyles.Integer, info, out int y ) )
+		var xText = text[componentRanges[0]];
+		var yText = text[componentRanges[1]];
+
+		if ( !int.TryParse( xText, NumberStyles.Integer, provider, out int x ) ||
+			!int.TryParse( yText, NumberStyles.Integer, provider, out int y ) )
 		{
 			return false;
 		}

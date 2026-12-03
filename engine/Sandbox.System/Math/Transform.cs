@@ -327,12 +327,29 @@ public struct Transform : System.IEquatable<Transform>, IInterpolator<Transform>
 	/// </summary>
 	public static Transform Parse( string str )
 	{
-		str = str.Trim( '[', ']', ' ', '\n', '\r', '\t', '"' );
+		// AsSpan treats null as empty, but this parser throws for null input.
+		if ( str is null )
+			throw new NullReferenceException();
 
-		var p = str.Split( new[] { ' ', ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries );
-		if ( p.Length != 7 ) return default;
+		var text = str.AsSpan().Trim( "[] \n\r\t\"" );
 
-		return new Transform( new Vector3( p[0].ToFloat(), p[1].ToFloat(), p[2].ToFloat() ), new Quaternion( p[3].ToFloat(), p[4].ToFloat(), p[5].ToFloat(), p[6].ToFloat() ) );
+		// One extra range lets us reject inputs with too many components.
+		Span<Range> componentRanges = stackalloc Range[8];
+		var componentCount = text.SplitAny( componentRanges, " ,;\n\r", StringSplitOptions.RemoveEmptyEntries );
+		if ( componentCount != 7 )
+			return default;
+
+		Span<float> components = stackalloc float[7];
+		for ( var i = 0; i < components.Length; i++ )
+		{
+			// ToFloat uses the current culture and returns zero when a component is invalid.
+			var componentText = text[componentRanges[i]];
+			float.TryParse( componentText, System.Globalization.NumberStyles.Float, null, out components[i] );
+		}
+
+		var position = new Vector3( components[0], components[1], components[2] );
+		var rotation = new Quaternion( components[3], components[4], components[5], components[6] );
+		return new Transform( position, rotation );
 	}
 
 	/// <summary>

@@ -139,7 +139,7 @@ internal class DeltaSnapshotSystem
 		/// By <see cref="LocalSnapshotState.NetIndex"/>.
 		/// </summary>
 		public ObjectState[] Objects = new ObjectState[64];
-		private const int MaxReusableObjectStates = 64;
+		private const int MaxReusableObjectStates = 128;
 		private const int MaxReusableEntryCapacity = 16;
 		private readonly Stack<ObjectState> _reusableObjectStates = new();
 
