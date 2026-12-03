@@ -96,7 +96,7 @@
                         }
                         else if ( CanRequestJoinParty( party ) )
                         {
-                            @if ( MenuUtility.IsPartyJoinRequestPending( party.PartyId ) )
+                            @if ( MenuUtility.PendingPartyJoinRequestId == party.PartyId )
                             {
                                 <div class="invite pending" tooltip="Join request sent" onmousedown=@( ( e ) => e.StopPropagation() )><icon>hourglass_top</icon></div>
                             }
@@ -357,7 +357,7 @@
 
         // Cells on screen show some things that aren't in their items - who's got an invite pending,
         // who matched the search - so re-render them when those change
-        var cellHash = HashCode.Combine( PartyInvites.Hash, Search, _requestVersion );
+        var cellHash = HashCode.Combine( PartyInvites.Hash, Search, MenuUtility.PendingPartyJoinRequestId );
         if ( cellHash != _cellHash )
         {
             _cellHash = cellHash;
@@ -369,7 +369,6 @@
     }
 
     int _cellHash;
-    int _requestVersion;
 
     [Event( "friend.change" )]
     void OnFriendChanged( Friend friend )
@@ -703,26 +702,16 @@
         _ = PartyInvites.Invite( row.Id );
     }
 
-    static bool CanRequestJoinParty( PartyGroup party )
-    {
-        return !party.IsMine
-            && party.Joinable is null
-            && party.PartyId != 0
-            && party.OwnerId != 0
-            && party.Size < party.Max
-            && new Friend( party.OwnerId ).IsFriend;
-    }
+    static bool CanRequestJoinParty( PartyGroup party ) =>
+        party.Joinable is null && RailPresence.CanRequestJoinParty( party.PartyId, party.OwnerId, party.Size, party.Max, party.IsMine );
 
     void RequestJoinParty( PanelEvent e, PartyGroup party )
     {
         e.StopPropagation();
-        if ( !CanRequestJoinParty( party ) || MenuUtility.IsPartyJoinRequestPending( party.PartyId ) ) return;
+        if ( !CanRequestJoinParty( party ) || MenuUtility.PendingPartyJoinRequestId == party.PartyId ) return;
 
         Sound.Play( "ui.button.press" );
-        if ( MenuUtility.RequestJoinParty( party.PartyId, party.OwnerId ) )
-        {
-            _requestVersion++;
-        }
+        MenuUtility.RequestJoinParty( party.PartyId, party.OwnerId );
     }
 
     void Join( PanelEvent e, FriendRow row )

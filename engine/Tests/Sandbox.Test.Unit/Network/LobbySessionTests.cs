@@ -44,7 +44,7 @@ public class LobbySessionTests
 
 		try
 		{
-			return LobbyManager.ShouldAcceptSession( steamId );
+			return Sandbox.SteamApi.Callbacks.ShouldAcceptSession( steamId );
 		}
 		finally
 		{
@@ -105,7 +105,7 @@ public class LobbySessionTests
 		// Arrange: nothing registered
 
 		// Act
-		var accepted = LobbyManager.ShouldAcceptSession( Member );
+		var accepted = Sandbox.SteamApi.Callbacks.ShouldAcceptSession( Member );
 
 		// Assert
 		Assert.IsFalse( accepted );
@@ -250,17 +250,50 @@ public class LobbySessionTests
 	{
 		try
 		{
-			PartyRoom.SetPendingJoinRequestForTest( LobbyId, Member, expiresAt: 50f );
+			PartyRoom.SetPendingJoinRequestForTest( LobbyId, expiresAt: 50f );
 
 			Assert.IsFalse( PartyRoom.TryConsumePendingJoinRequest( LobbyId + 1, now: 20f ) );
 			Assert.IsFalse( PartyRoom.TryConsumePendingJoinRequest( LobbyId, now: 60f ) );
-			Assert.IsTrue( PartyRoom.IsJoinRequestPending( LobbyId, now: 20f ) );
+			Assert.AreEqual( LobbyId, PartyRoom.GetPendingJoinRequestPartyId( now: 20f ) );
 			Assert.IsTrue( PartyRoom.TryConsumePendingJoinRequest( LobbyId, now: 20f ) );
 			Assert.IsFalse( PartyRoom.TryConsumePendingJoinRequest( LobbyId, now: 20f ) );
 		}
 		finally
 		{
 			PartyRoom.ClearPendingJoinRequest();
+		}
+	}
+
+	[TestMethod]
+	public void LobbySession_HasSessionMember_MatchesActiveSessionLobbyMembersOnly()
+	{
+		var lobby = new FakeLobby( usesSessions: true );
+		var chatOnly = new ChatOnlyLobby();
+		var previousAccept = LobbyManager.AcceptSession;
+		LobbyManager.AcceptSession = _ => { };
+
+		try
+		{
+			LobbyManager.Register( lobby );
+			Assert.IsFalse( LobbyManager.HasSessionMember( Member ) );
+
+			LobbyManager.OnEntered( LobbyId );
+			Assert.IsTrue( LobbyManager.HasSessionMember( Member ) );
+			Assert.IsFalse( LobbyManager.HasSessionMember( 9999 ) );
+
+			LobbyManager.ActiveLobbies.Remove( LobbyId );
+			LobbyManager.Unregister( lobby );
+
+			LobbyManager.Register( chatOnly );
+			LobbyManager.OnEntered( LobbyId );
+			Assert.IsFalse( LobbyManager.HasSessionMember( Member ) );
+		}
+		finally
+		{
+			LobbyManager.ActiveLobbies.Remove( LobbyId );
+			LobbyManager.Unregister( lobby );
+			LobbyManager.Unregister( chatOnly );
+			LobbyManager.AcceptSession = previousAccept;
 		}
 	}
 }

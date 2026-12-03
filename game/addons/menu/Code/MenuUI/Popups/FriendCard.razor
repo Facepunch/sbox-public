@@ -631,10 +631,9 @@
 
 	bool ShowRequestJoinAsPrimary => !CanJoin && !IsMe && !CanInviteToGame && !InMyParty && !Invited && !PartyView.Exists && CanRequestJoinParty;
 
-	bool CanRequestJoinParty => !IsMe && !InMyParty && FriendPartyId != 0 && FriendPartyOwnerId != 0
-		&& FriendPartySize < FriendPartyMax && new Friend( FriendPartyOwnerId ).IsFriend;
+	bool CanRequestJoinParty => !IsMe && RailPresence.CanRequestJoinParty( FriendPartyId, FriendPartyOwnerId, FriendPartySize, FriendPartyMax, InMyParty );
 
-	bool JoinRequestPending => FriendPartyId != 0 && MenuUtility.IsPartyJoinRequestPending( FriendPartyId );
+	bool JoinRequestPending => FriendPartyId != 0 && MenuUtility.PendingPartyJoinRequestId == FriendPartyId;
 
 	void RequestJoinParty()
 	{

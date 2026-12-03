@@ -62,15 +62,12 @@ public partial class PartyDeck
 				if ( _silentDraft == silent ) _silentDraft = null;
 			}
 
-			var silentCreated = await silent.Completion.Task;
-			if ( silentCreated )
-			{
-				settingsPartyId = MenuUI.Front.RailPresence.PartyId;
-				sinceMade = 0;
-				if ( IsValid ) StateHasChanged();
-			}
+			if ( PartyRoom.Current is null ) return false;
 
-			return silentCreated;
+			settingsPartyId = MenuUI.Front.RailPresence.PartyId;
+			sinceMade = 0;
+			if ( IsValid ) StateHasChanged();
+			return true;
 		}
 
 		Draft ??= initialDraft ?? new PartyDraft { IsPublic = isPublic };

@@ -204,6 +204,7 @@ native static class Steam.Networking.Messages as SteamNative.NetworkingMessages
 	static int ReceiveMessagesOnChannel( int channel, void* messages, int maxMessages );
 	static bool AcceptSessionWithUser( ulong steamId );
 	static bool CloseChannelWithUser( ulong steamId, int channel );
+	static bool CloseSessionWithUser( ulong steamId );
 	[nogc]
 	static void* GetMessageData( void* message, out int size, out HSteamNetConnection connection, out ulong steamId );
 	static void ReleaseMessages( void* messages, int count );

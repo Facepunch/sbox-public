@@ -57,7 +57,7 @@ partial class PartyRoom
 	const float PendingJoinRequestTimeoutSeconds = 60f;
 
 	readonly PartyJoinRequestFilter _joinRequests = new();
-	static (ulong PartyId, ulong OwnerId, float ExpiresAt) _pendingJoinRequest;
+	static (ulong PartyId, float ExpiresAt) _pendingJoinRequest;
 
 	bool CanAcceptJoinRequestFrom( ulong steamId )
 	{
@@ -90,7 +90,10 @@ partial class PartyRoom
 					if ( steamId != 0 )
 					{
 						// Close immediately so a non-member session never stays open after asking.
-						SteamNative.NetworkingMessages.CloseChannelWithUser( steamId, JoinRequestChannel );
+						if ( LobbyManager.HasSessionMember( steamId ) )
+							SteamNative.NetworkingMessages.CloseChannelWithUser( steamId, JoinRequestChannel );
+						else
+							SteamNative.NetworkingMessages.CloseSessionWithUser( steamId );
 					}
 
 					if ( steamId == 0 || Current != this || !Owner.IsMe || MemberCount >= MaxMembers )
@@ -145,7 +148,7 @@ partial class PartyRoom
 		if ( ownerSteamId == SteamClient.SteamId.ValueUnsigned || Current?.Id.ValueUnsigned == partyId )
 			return false;
 
-		if ( IsJoinRequestPending( partyId ) )
+		if ( PendingJoinRequestPartyId == partyId )
 			return false;
 
 		var owner = new Friend( ownerSteamId );
@@ -166,29 +169,26 @@ partial class PartyRoom
 		if ( result != Result.OK )
 			return false;
 
-		_pendingJoinRequest = (partyId, ownerSteamId, RealTime.Now + PendingJoinRequestTimeoutSeconds);
+		_pendingJoinRequest = (partyId, RealTime.Now + PendingJoinRequestTimeoutSeconds);
 		return true;
 	}
 
-	internal static bool IsJoinRequestPending( ulong partyId ) => IsJoinRequestPending( partyId, RealTime.Now );
+	internal static ulong PendingJoinRequestPartyId => GetPendingJoinRequestPartyId( RealTime.Now );
 
-	internal static bool IsJoinRequestPending( ulong partyId, float now )
-	{
-		return partyId != 0 && _pendingJoinRequest.PartyId == partyId && now < _pendingJoinRequest.ExpiresAt;
-	}
+	internal static ulong GetPendingJoinRequestPartyId( float now ) => now < _pendingJoinRequest.ExpiresAt ? _pendingJoinRequest.PartyId : 0;
 
 	internal static bool TryConsumePendingJoinRequest( ulong partyId ) => TryConsumePendingJoinRequest( partyId, RealTime.Now );
 
 	internal static bool TryConsumePendingJoinRequest( ulong partyId, float now )
 	{
-		if ( !IsJoinRequestPending( partyId, now ) )
+		if ( partyId == 0 || GetPendingJoinRequestPartyId( now ) != partyId )
 			return false;
 
 		_pendingJoinRequest = default;
 		return true;
 	}
 
-	internal static void SetPendingJoinRequestForTest( ulong partyId, ulong ownerId, float expiresAt ) => _pendingJoinRequest = (partyId, ownerId, expiresAt);
+	internal static void SetPendingJoinRequestForTest( ulong partyId, float expiresAt ) => _pendingJoinRequest = (partyId, expiresAt);
 
 	internal static void ClearPendingJoinRequest() => _pendingJoinRequest = default;
 }

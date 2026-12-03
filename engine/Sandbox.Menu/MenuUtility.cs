@@ -452,12 +452,9 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
-	/// Whether we currently have an unanswered request to join this party.
+	/// The party id we currently have an unanswered join request for, or 0 if none.
 	/// </summary>
-	public static bool IsPartyJoinRequestPending( ulong partyId )
-	{
-		return PartyRoom.IsJoinRequestPending( partyId );
-	}
+	public static ulong PendingPartyJoinRequestId => PartyRoom.PendingJoinRequestPartyId;
 
 	/// <summary>
 	/// The party members shared by this friend, including people outside our friends list.

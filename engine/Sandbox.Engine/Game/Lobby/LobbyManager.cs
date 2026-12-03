@@ -185,6 +185,17 @@ internal static class LobbyManager
 		return false;
 	}
 
+	internal static bool HasSessionMember( ulong steamId )
+	{
+		foreach ( var reference in _lobbies )
+		{
+			if ( !reference.TryGetTarget( out var lobby ) ) continue;
+			if ( ActiveLobbies.Contains( lobby.Id ) && lobby.GetSessionMembers().Contains( steamId ) ) return true;
+		}
+
+		return false;
+	}
+
 	static readonly LobbyInviteFilter _invites = new();
 
 	internal static void OnLobbyInvite( ulong lobbyid, ulong memberid )
