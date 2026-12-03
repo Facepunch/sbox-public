@@ -57,9 +57,9 @@ internal sealed class GpuDrivenRecordMemo
 
 	Slot[] slots = [];
 
-	public ref Slot At( int index )
+	public ref Slot At( int index, int count )
 	{
-		if ( index >= slots.Length ) Array.Resize( ref slots, Math.Max( index + 1, slots.Length * 2 ) );
+		if ( index >= slots.Length ) Array.Resize( ref slots, Math.Max( count, slots.Length * 2 ) );
 		return ref slots[index];
 	}
 }

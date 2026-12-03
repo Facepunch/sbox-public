@@ -871,6 +871,7 @@ internal sealed partial class BackendContext
 		// A plan's buckets have its records; the rest have their batches
 		var batchCount = plan is not null ? plan.BatchRecords.Length / (CullBatchBytes / 4) : 0;
 		var instanceFragments = 0;
+		var aggregateCount = 0;
 
 		// Store mesh bounds ahead of the instance slots for receiver-mask and Hi-Z tests. The cull shader transforms
 		// the bounds per instance.
@@ -882,6 +883,7 @@ internal sealed partial class BackendContext
 			foreach ( var (_, index) in gpuDrivenBuckets[b].Batches )
 			{
 				if ( batches[index].Instances ) instanceFragments += batches[index].Count + (boxes ? InstanceBoxWords : 0);
+				else if ( batches[index].Owner is AggregateObject ) aggregateCount++;
 			}
 		}
 
@@ -953,9 +955,10 @@ internal sealed partial class BackendContext
 
 		// Each batch's record and its fragments' slots, bucket by bucket and page by page, and the multi-draws they make; a
 		// batch drawn as it was last frame takes its records from the view's memo
-		var memo = device.GpuDrivenRecordMemo && cull.View is not null ? device.RecordMemosFor( cull.View ).For( shaderMode.Value, r.Color is null, ids, lists ) : null;
+		var memo = aggregateCount > 0 && device.GpuDrivenRecordMemo && cull.View is not null ? device.RecordMemosFor( cull.View ).For( shaderMode.Value, r.Color is null, ids, lists ) : null;
 		var memoTaken = false;
 		var memoHits = 0;
+		var aggregateIndex = 0;
 		GpuDrivenRecordMemo.Slot unkept = default;
 		var written = plan?.Written ?? 0;
 		var compactWritten = totalFragments + (plan?.CompactUsed ?? 0);
@@ -1162,7 +1165,7 @@ internal sealed partial class BackendContext
 
 						// Its records as last frame's, when everything they were looked up by is the same; a ringing material's are
 						// this frame's copies (GpuDrivenTables.Rings), looked up afresh
-						ref var kept = ref memoTaken ? ref memo.At( record ) : ref unkept;
+						ref var kept = ref memoTaken ? ref memo.At( aggregateIndex++, aggregateCount ) : ref unkept;
 						var version = MaterialVersion( material );
 						var visible = visibility is not null;
 						var epoch = tables.VisibilityEpoch;
