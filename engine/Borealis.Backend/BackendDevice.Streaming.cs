@@ -65,9 +65,13 @@ public sealed partial class BackendDevice
 	void FreeIdleReadAhead()
 	{
 		var due = Stopwatch.GetTimestamp() - (long)(ReadAheadSeconds * Stopwatch.Frequency);
-		foreach ( var entry in readMaterials )
+		// ConcurrentDictionary allocates an enumerator even when empty.
+		if ( !readMaterials.IsEmpty )
 		{
-			if ( entry.Value.ReadAt <= due ) readMaterials.TryRemove( entry );
+			foreach ( var entry in readMaterials )
+			{
+				if ( entry.Value.ReadAt <= due ) readMaterials.TryRemove( entry );
+			}
 		}
 
 		lock ( loadedTextures )
