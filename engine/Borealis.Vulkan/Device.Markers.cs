@@ -81,9 +81,20 @@ public sealed unsafe partial class Device
 	/// <summary>Whether labels write progress markers too (<see cref="DeviceOptions.PassProgressMarkers"/>), not just lists' ends.</summary>
 	internal bool PassMarkers => passMarkers && ProgressMarkers;
 
-	void CreateMarkers()
+	/// <summary>
+	/// Whether a device of this vendor writes progress markers with VK_AMD_buffer_marker. Only AMD's own drivers are trusted with it:
+	/// other vendors advertise it too, and Intel Arc drivers fault inside vkCmdWriteBufferMarkerAMD.
+	/// </summary>
+	internal static bool UsesBufferMarkers( uint vendorId ) => vendorId == 0x1002;
+
+	void CreateMarkers( bool requested )
 	{
 		var words = bufferMarkers && Vk.vkCmdWriteBufferMarkerAMD != null;
+		if ( requested )
+		{
+			var mechanism = words ? "VK_AMD_buffer_marker" : checkpoints ? "VK_NV_device_diagnostic_checkpoints" : "none";
+			message?.Invoke( new DeviceMessage( MessageSeverity.Info, "Borealis.Vulkan.Markers", $"Progress markers use {mechanism}" ) );
+		}
 		if ( !words && !checkpoints ) return;
 		if ( words )
 		{

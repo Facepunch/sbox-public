@@ -332,7 +332,7 @@ public sealed unsafe partial class Device : IDisposable
 			if ( cacheProblem is not null ) CacheUnusable( "pipeline_cache", "PipelineCacheFile.Load", cacheProblem );
 			CreatePipelineCache( cacheData ?? options.PipelineCacheData, fromFile: cacheData is not null );
 			CreateFrames();
-			CreateMarkers();
+			CreateMarkers( options.ProgressMarkers );
 			CreateDefaultViewSet();
 			CreateBindlessDefaults();
 			CreateIndirectCounts( driver.driverID, features.drawIndirectCount );
@@ -722,7 +722,7 @@ public sealed unsafe partial class Device : IDisposable
 			}
 		}
 
-		if ( options.ProgressMarkers && deviceExtensions.Contains( "VK_AMD_buffer_marker" ) ) extensions.Add( "VK_AMD_buffer_marker" );
+		if ( options.ProgressMarkers && UsesBufferMarkers( Adapter.VendorId ) && deviceExtensions.Contains( "VK_AMD_buffer_marker" ) ) extensions.Add( "VK_AMD_buffer_marker" );
 
 		if ( options.ProgressMarkers && deviceExtensions.Contains( "VK_NV_device_diagnostic_checkpoints" ) ) extensions.Add( "VK_NV_device_diagnostic_checkpoints" );
 
@@ -838,7 +838,7 @@ public sealed unsafe partial class Device : IDisposable
 		AddressReports = extensions.Contains( "VK_EXT_device_address_binding_report" );
 		BufferAddresses = e12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress] != 0 && vk.vkGetBufferDeviceAddress != null;
 		memoryBudget = extensions.Contains( "VK_EXT_memory_budget" );
-		bufferMarkers = extensions.Contains( "VK_AMD_buffer_marker" );
+		bufferMarkers = extensions.Contains( "VK_AMD_buffer_marker" ) && vk.vkCmdWriteBufferMarkerAMD != null;
 		checkpoints = extensions.Contains( "VK_NV_device_diagnostic_checkpoints" ) && vk.vkCmdSetCheckpointNV != null && vk.vkGetQueueCheckpointDataNV != null;
 		faultVendorBinary = fault.deviceFaultVendorBinary != 0;
 		diagnosticsConfigured = extensions.Contains( "VK_NV_device_diagnostics_config" );
