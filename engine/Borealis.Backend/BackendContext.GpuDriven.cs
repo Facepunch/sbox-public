@@ -1,6 +1,7 @@
 ﻿using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -947,7 +948,7 @@ internal sealed partial class BackendContext
 		var cullBatches = MemoryMarshal.Cast<uint, BatchRecord>( batchRecords );
 		var transformSlots = MemoryMarshal.Cast<byte, uint>( data.Slice( stagedTransforms, instanceFragments * 4 ) );
 		var slotsWritten = 0;
-		var movedWords = MemoryMarshal.Cast<byte, uint>( data.Slice( stagedTransforms + (movedOffset - transformSlotsOffset), filter ? totalFragments * 4 : 0 ) );
+		var movedTarget = MemoryMarshal.Cast<byte, uint>( data.Slice( stagedTransforms + (movedOffset - transformSlotsOffset), filter ? totalFragments * 4 : 0 ) );
 		var movedBase = (uint)(frameOffset + movedOffset);
 		var movedWritten = 0;
 
@@ -964,6 +965,11 @@ internal sealed partial class BackendContext
 		// Keep the resident prefix first so its records and multi-draws form contiguous ranges. Ordered calls use
 		// stable per-fragment slots.
 		var checks = plan is null && prefixBuckets > 0 && cull.Plan is not null && UsesPlans && (compact || cull.KeepsOrder) ? new (GpuMaterial, ShaderParameters, ShaderVariant, int, int)[prefixBuckets] : null;
+
+		// A plan made here keeps a copy of its moved words, so they're written to pooled memory first and copied over after:
+		// reading them back from mapped memory, which is uncached, takes milliseconds for a list of many fragments
+		var movedScratch = checks is not null && filter ? ArrayPool<uint>.Shared.Rent( totalFragments ) : null;
+		var movedWords = movedScratch is not null ? movedScratch.AsSpan( 0, totalFragments ) : movedTarget;
 		var (prefixRecords, prefixWritten, prefixCompact, prefixRuns) = (0, 0, 0, 0);
 		try
 		{
@@ -1273,7 +1279,9 @@ internal sealed partial class BackendContext
 		}
 
 		if ( memoHits > 0 ) System.Threading.Interlocked.Add( ref device.GpuDrivenRecordMemoHits, memoHits );
+		if ( movedScratch is not null ) movedWords[..movedWritten].CopyTo( movedTarget );
 		if ( checks is not null ) KeepPlan( shaderMode, batches[..prefix], cull, color, depth, samples, totalFragments, checks, batchRecords[..(prefixRecords * (CullBatchBytes / 4))], drawn[..prefix], compacted, prefixWritten, prefixCompact, prefixRuns, filter ? movedWords : default, movedBase );
+		if ( movedScratch is not null ) ArrayPool<uint>.Shared.Return( movedScratch );
 		if ( device.GpuDrivenRecordLog is { } log )
 		{
 			lock ( log ) log.Add( batchRecords.ToArray() );
