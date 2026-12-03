@@ -62,9 +62,33 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 		).ToList();
 	}
 
+	/// <summary>
+	/// Closing the unsaved changes dialog without choosing (Alt+F4) cancels, like its Cancel button.
+	/// </summary>
+	sealed class CloseDialog : PopupDialogWidget
+	{
+		public Action Cancelled { get; init; }
+		public bool Decided { get; set; }
+
+		public CloseDialog() : base( "💾" ) { }
+
+		protected override bool OnClose()
+		{
+			if ( !Decided ) Cancelled?.Invoke();
+			return true;
+		}
+	}
+
 	public void ShowCloseDialog()
 	{
-		var popup = new PopupDialogWidget( "💾" );
+		var popup = new CloseDialog
+		{
+			Cancelled = () =>
+			{
+				showLauncherOnExit = false;
+				EditorUtility.CancelRestart();
+			}
+		};
 		var saveableScenes = GetUnsavedScenes();
 		var saveableResources = GetUnsavedResources();
 		popup.FixedWidth = 512;
@@ -85,6 +109,8 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 		{
 			Clicked = () =>
 			{
+				popup.Decided = true;
+
 				// Save all the scenes
 				saveableScenes.ForEach( x => x.Save( false ) );
 				saveableResources.ForEach( x =>
@@ -104,8 +130,8 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 			}
 		} );
 
-		popup.ButtonLayout.Add( new Button( "Don't Save" ) { Clicked = () => { Destroy(); popup.Destroy(); } } );
-		popup.ButtonLayout.Add( new Button( "Cancel" ) { Clicked = () => { EditorMainWindow.showLauncherOnExit = false; popup.Destroy(); } } );
+		popup.ButtonLayout.Add( new Button( "Don't Save" ) { Clicked = () => { popup.Decided = true; Destroy(); popup.Destroy(); } } );
+		popup.ButtonLayout.Add( new Button( "Cancel" ) { Clicked = () => { popup.Decided = true; popup.Cancelled(); popup.Destroy(); } } );
 
 		popup.SetModal( true, true );
 		popup.Hide();

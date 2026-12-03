@@ -828,13 +828,33 @@ public static partial class EditorUtility
 	/// </summary>
 	public static void RestartEditor()
 	{
-		EditorWindow.Close();
-
 		ProcessStartInfo info = new ProcessStartInfo( NetCore.GetExecutablePath( "sbox-dev" ), $"{Environment.CommandLine} -project \"{Project.Current.ConfigFilePath}\"" );
 		info.UseShellExecute = OperatingSystem.IsWindows();
 		info.CreateNoWindow = true;
 		info.WorkingDirectory = System.Environment.CurrentDirectory;
 
+		// Started once we've exited and saved our cookies, so the new editor restores the open scenes and layout.
+		// Closing can wait on the unsaved changes dialog, or be cancelled there.
+		restartOnExit = info;
+
+		EditorWindow.Close();
+	}
+
+	static ProcessStartInfo restartOnExit;
+
+	/// <summary>
+	/// Don't restart when we exit after all, because closing the editor was cancelled.
+	/// </summary>
+	internal static void CancelRestart() => restartOnExit = null;
+
+	/// <summary>
+	/// Start the new editor <see cref="RestartEditor"/> asked for, once we're exiting and have saved everything it loads.
+	/// </summary>
+	internal static void RestartIfRequested()
+	{
+		if ( restartOnExit is not { } info ) return;
+
+		restartOnExit = null;
 		Process.Start( info );
 	}
 

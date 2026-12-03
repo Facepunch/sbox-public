@@ -101,6 +101,8 @@ internal class ToolsDll : IToolsDll
 		EditorScene.SaveState();
 		EditorCookie?.Save();
 		ProjectCookie?.Save();
+
+		EditorUtility.RestartIfRequested();
 	}
 
 	public void RunEvent( string name ) => EditorEvent.Run( name );
