@@ -450,20 +450,21 @@ public abstract class BaseGameMount
 
 	internal void RegisterFileInternal( ResourceLoader entry )
 	{
-		var removed = new List<ResourceLoader>();
+		List<ResourceLoader> removed = null;
 
 		lock ( _entriesLock )
 		{
 			if ( !_acceptingEntries )
 			{
 				// Mounting is over, this loader would outlive the mount
-				removed.Add( entry );
+				removed = [entry];
 			}
 			else if ( _entries.TryGetValue( entry.Path, out var replaced ) )
 			{
 				if ( ReferenceEquals( replaced, entry ) )
 					return;
 
+				removed = [];
 				RemoveEntryAndChildren( replaced, removed );
 				AddEntry( entry );
 			}
@@ -472,6 +473,8 @@ public abstract class BaseGameMount
 				AddEntry( entry );
 			}
 		}
+
+		if ( removed is null ) return;
 
 		foreach ( var loader in removed )
 		{

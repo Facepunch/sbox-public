@@ -51,7 +51,8 @@ public abstract class ResourceLoader
 	/// <summary>
 	/// General tags. Anything you want to do that doesn't fit into the flags.
 	/// </summary>
-	public HashSet<string> Tags { get; } = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+	public HashSet<string> Tags => LazyInitializer.EnsureInitialized( ref _tags, static () => new HashSet<string>( StringComparer.OrdinalIgnoreCase ) );
+	HashSet<string> _tags;
 
 	/// <summary>
 	/// Flags allow customization of how this resource is treated by the engine.
@@ -127,12 +128,13 @@ public abstract class ResourceLoader
 	}
 
 	object _cachedResult;
-	Lock _lock = new();
+	Lock _loadLock;
+	Lock LoadLock => LazyInitializer.EnsureInitialized( ref _loadLock, static () => new Lock() );
 	Task<object> _loadTask;
 
 	internal void InvalidateCachedResult( object result )
 	{
-		lock ( _lock )
+		lock ( LoadLock )
 		{
 			if ( ReferenceEquals( _cachedResult, result ) )
 				_cachedResult = null;
@@ -154,12 +156,13 @@ public abstract class ResourceLoader
 			await _loadTask;
 		}
 
-		_lock.Enter();
+		var loadLock = LoadLock;
+		loadLock.Enter();
 
 		object result = _cachedResult;
 		if ( _cachedResult is not null && (_cachedResult is not IValid v || v.IsValid) )
 		{
-			_lock.Exit();
+			loadLock.Exit();
 			return _cachedResult;
 		}
 
@@ -182,7 +185,7 @@ public abstract class ResourceLoader
 		}
 		finally
 		{
-			_lock.Exit();
+			loadLock.Exit();
 		}
 
 		_loadTask = default;
