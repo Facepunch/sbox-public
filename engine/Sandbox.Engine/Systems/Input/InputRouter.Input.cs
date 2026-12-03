@@ -8,14 +8,14 @@ internal static partial class InputRouter
 {
 	static RealTimeSince timeSinceWindowActive;
 
-	internal static void OnMouseButton( ButtonCode button, bool down )
+	internal static void OnMouseButton( ButtonCode button, bool down, int clicks = 1 )
 	{
 		SetButtonState( button, down );
 
 		var modifiers = GetCurrentModifiers();
 
 		// Dev tools docked in the window take the clicks on them, and the release of a click that started there
-		if ( DevTools.GameDockMouseButton( button, down, MouseCursorPosition, modifiers ) )
+		if ( DevTools.GameDockMouseButton( button, down, clicks, MouseCursorPosition, modifiers ) )
 			return;
 
 		var mouse = MouseTarget();
@@ -193,19 +193,13 @@ internal static partial class InputRouter
 
 		foreach ( var action in Sandbox.Input.InputActions.Where( x => x.GamepadCode != GamepadCode.None && x.GamepadCode == code ) )
 		{
-			var i = Sandbox.Input.GetActionIndex( action );
-
 			if ( controller?.InputContext is not { } controllerContext )
 				continue;
 
+			var mask = 1UL << Sandbox.Input.GetActionIndex( action );
+			controllerContext.AccumulateAction( mask, down );
 			if ( down )
-			{
-				controllerContext.AccumActionsPressed |= 1UL << i;
-			}
-			else
-			{
-				controllerContext.AccumActionsReleased |= 1UL << i;
-			}
+				controllerContext.PendingNetworkActions |= mask;
 		}
 	}
 
@@ -366,7 +360,7 @@ internal static partial class InputRouter
 		}
 	}
 
-	internal static void OnMouseWheel( float x, float y )
+	internal static void OnMouseWheel( float x, float y, int ticksX, int ticksY )
 	{
 		var value = new Vector2( x, y );
 		var modifiers = GetCurrentModifiers();
@@ -375,26 +369,21 @@ internal static partial class InputRouter
 			return;
 
 		var mouse = MouseTarget();
+		if ( mouse is null ) return;
 
-		if ( mouse is not null )
+		var trapping = mouse.IsTrapping;
+
+		// Only whole notches press the wheel buttons, so high resolution wheels and trackpads
+		// (fractions of a notch per event) step wheel-bound actions once a notch, not once an event
+		if ( ticksY != 0 )
 		{
-			// The tick's release ends a capture, so ask now - a tick that went to the capture doesn't scroll anything
-			var trapping = mouse.IsTrapping;
-
-			if ( y < 0 )
-			{
-				mouse.IN_Button( true, ButtonCode.MouseWheelDown, ButtonCode.MouseWheelDown, false, default );
-				mouse.IN_Button( false, ButtonCode.MouseWheelDown, ButtonCode.MouseWheelDown, false, default );
-			}
-			else
-			{
-				mouse.IN_Button( true, ButtonCode.MouseWheelUp, ButtonCode.MouseWheelUp, false, default );
-				mouse.IN_Button( false, ButtonCode.MouseWheelUp, ButtonCode.MouseWheelUp, false, default );
-			}
-
-			if ( !trapping )
-				mouse.IN_MouseWheel( value, modifiers );
+			var button = ticksY > 0 ? ButtonCode.MouseWheelUp : ButtonCode.MouseWheelDown;
+			mouse.IN_Button( true, button, button, false, default );
+			mouse.IN_Button( false, button, button, false, default );
 		}
+
+		if ( !trapping )
+			mouse.IN_MouseWheel( value, modifiers );
 	}
 
 	internal static void OnImeComposition( string text )

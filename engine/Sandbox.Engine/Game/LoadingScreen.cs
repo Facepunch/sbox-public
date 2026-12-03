@@ -18,7 +18,6 @@ public static class LoadingScreen
 			//Log.Info( $"Loading: {value}\n{new StackTrace( true ).ToString()}" );
 
 			_loading = value;
-			_shown = 0;
 			TextureWebStreaming.UpdateDownloadState();
 			Audio.AudioEngine.SetLoading( value );
 
@@ -35,45 +34,35 @@ public static class LoadingScreen
 				StepFraction = null;
 				Package = null;
 			}
+
+			_changes++;
+			if ( !value )
+			{
+				_hidden = 0;
+				Navigation.NavMesh.LoadEnded();
+			}
 		}
 	}
+
+	/// <summary>
+	/// Counts the screen being shown and hidden, so a collection queued as it went away is dropped if it came back.
+	/// </summary>
+	static int _changes;
+
+	/// <summary>How many times the screen has been shown or hidden, so what waits to hide it knows whether something else has.</summary>
+	internal static int Changes => _changes;
+
+	/// <summary>Seconds since a loading screen last went: what a load left to finish (envmap bounces) gets more time a frame just after.</summary>
+	internal static float SinceHidden => _hidden;
+
+	static RealTimeSince _hidden = 1e6f;
 
 	/// <summary>
 	/// The game being loaded, once it's been looked up - so the loading screen can show its name, its
 	/// art and what's new in it. Null before then, and when what's loading isn't a game.
 	/// Cleared when the loading screen is hidden.
 	/// </summary>
-	public static Package Package
-	{
-		get => _package;
-		internal set
-		{
-			// The game's art comes in when it's known
-			if ( _package is null && value is not null ) _shown = 0;
-			_package = value;
-		}
-	}
-
-	static Package _package;
-	static RealTimeSince _shown;
-
-	/// <summary>
-	/// How long the loading screen and the game's art take to come in, matching the menu's loading overlay.
-	/// </summary>
-	const float IntroSeconds = 0.6f;
-
-	/// <summary>
-	/// Waits until the loading screen and the game's art have come in. Loading blocks the main thread in chunks, which
-	/// would stutter them.
-	/// </summary>
-	internal static async Task WaitForIntro( System.Threading.CancellationToken token = default )
-	{
-		var remaining = IntroSeconds - _shown;
-		if ( !IsVisible || remaining <= 0 ) return;
-
-		try { await Task.Delay( TimeSpan.FromSeconds( remaining ), token ); }
-		catch ( OperationCanceledException ) { }
-	}
+	public static Package Package { get; internal set; }
 
 	/// <summary>
 	/// A title to show
@@ -170,7 +159,7 @@ public static class LoadingScreen
 	/// down. Ones that aren't packages, or are local, are skipped. With <paramref name="withReferences"/>,
 	/// everything they reference too, and everything that references - what installing them pulls in
 	/// (a game's libraries and the cloud assets it uses), less anything already installed. Package info
-	/// and manifests only; nothing's downloaded.
+	/// and manifests only; nothing's downloaded. Waits at most <see cref="ReserveWait"/>.
 	/// </summary>
 	internal static async Task ReserveDownloads( IEnumerable<string> idents, System.Threading.CancellationToken token = default, bool withReferences = false )
 	{
@@ -191,7 +180,7 @@ public static class LoadingScreen
 				// What it pulls in, sized alongside it rather than after
 				var references = withReferences
 					? package.EnumerateInstallDependencies()
-						.Where( x => IsPackage( x ) && PackageManager.Find( x, false ) is null && Unseen( x ) )
+						.Where( x => IsPackage( x ) && PackageManager.Find( x ) is null && Unseen( x ) )
 						.Select( Reserve )
 						.ToList()
 					: new List<Task>();
@@ -217,9 +206,25 @@ public static class LoadingScreen
 			}
 		}
 
-		await Task.WhenAll( idents.Where( x => IsPackage( x ) && Unseen( x ) ).Select( Reserve ) );
+		var sizing = Task.WhenAll( idents.Where( x => IsPackage( x ) && Unseen( x ) ).Select( Reserve ) );
+		try
+		{
+			await sizing.WaitAsync( ReserveWait, token );
+		}
+		catch ( TimeoutException )
+		{
+			Log.Info( $"Sizing up the downloads took over {ReserveWait.TotalSeconds:0} s; going on without it" );
+		}
+
 		token.ThrowIfCancellationRequested();
 	}
+
+	/// <summary>
+	/// The longest <see cref="ReserveDownloads"/> holds what waits on it (a join installing the server's packages): the sizes
+	/// only fill the loading bar, and a package lookup the backend never answers would hold the join for the request's whole
+	/// timeout. Lookups that answer later still size the bar, for downloads that haven't started.
+	/// </summary>
+	static readonly TimeSpan ReserveWait = TimeSpan.FromSeconds( 5 );
 
 	/// <summary>
 	/// A URL or filepath to show as the background image.

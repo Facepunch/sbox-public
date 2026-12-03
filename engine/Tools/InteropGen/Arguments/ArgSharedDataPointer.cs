@@ -16,6 +16,9 @@ public class ArgSharedDataPointer : ArgDefinedClass
 
 	}
 
+	/// <inheritdoc/>
+	internal override bool ConvertsInlineReturn => true;
+
 	public override string FromInterop( Side side, string code = null )
 	{
 		return side == Side.Native ? "*" + (code ?? Name) : base.FromInterop( side, code );

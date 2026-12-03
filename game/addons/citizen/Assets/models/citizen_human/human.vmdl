@@ -235,6 +235,38 @@
 								from = "eyelashes.vmat"
 								to = "models/citizen_human/heads/citizen_human_femalehead01/eyelashes_01_opacity.vmat"
 							},
+							{
+								from = "m_playermodelhd06.vmat"
+								to = "models/citizen_human/heads/citizen_human_malehead06/citizen_human_malehead06.vmat"
+							},
+							{
+								from = "pasted__m_playermodel_lightskin_06.vmat"
+								to = "models/citizen_human/heads/citizen_human_malehead06/citizen_human_malehead06.vmat"
+							},
+							{
+								from = "m_femaleheadld03.vmat"
+								to = "models/citizen_human/heads/citizen_human_femalehead03/citizen_human_femalehead03.vmat"
+							},
+							{
+								from = "m_playermodelhf03.vmat"
+								to = "models/citizen_human/heads/citizen_human_femalehead03/citizen_human_femalehead03.vmat"
+							},
+							{
+								from = "m_femaleheadld04.vmat"
+								to = "models/citizen_human/heads/citizen_human_femalehead04/citizen_human_femalehead04.vmat"
+							},
+							{
+								from = "m_playermodelhead04.vmat"
+								to = "models/citizen_human/heads/citizen_human_femalehead04/citizen_human_femalehead04.vmat"
+							},
+							{
+								from = "citizen_human_malehead07.vmat"
+								to = "models/citizen_human/heads/citizen_human_malehead07/citizen_human_malehead07.vmat"
+							},
+							{
+								from = "m_playermodelhd07.vmat"
+								to = "models/citizen_human/heads/citizen_human_malehead07/citizen_human_malehead07.vmat"
+							},
 						]
 						use_global_default = false
 						global_default_material = ""
@@ -473,6 +505,66 @@
 							{
 								from = "m_playermodel_darkskin_02.vmat"
 								to = "models/citizen_human/heads/citizen_human_malehead04/citizen_human_malehead04.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "female_body_01"
+						remaps =
+						[
+							{
+								from = "models/citizen_human/bodies/female/female_body_mode_dark.vmat"
+								to = "models/citizen_human/bodies/female/female_body_mode_dark.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "female_body_02"
+						remaps =
+						[
+							{
+								from = "models/citizen_human/bodies/female/female_body_mode_dark.vmat"
+								to = "models/citizen_human/bodies/female/female_body_mode_light.vmat"
+							},
+							{
+								from = "models/citizen_human/heads/citizen_human_malehead01/eyes_dark.vmat"
+								to = "models/citizen_human/heads/citizen_human_malehead01/eyes_light.vmat"
+							},
+							{
+								from = "models/citizen_human/heads/citizen_human_femalehead01/eyelashes_01_opacity.vmat"
+								to = "models/citizen_human/heads/citizen_human_femalehead01/eyelashes_02_opacity.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "female_body_03"
+						remaps =
+						[
+							{
+								from = "models/citizen_human/bodies/female/female_body_mode_dark.vmat"
+								to = "models/citizen_human/bodies/female/female_body_mode_light.vmat"
+							},
+							{
+								from = "models/citizen_human/heads/citizen_human_malehead01/eyes_dark.vmat"
+								to = "models/citizen_human/heads/citizen_human_malehead01/eyes_light.vmat"
+							},
+							{
+								from = "models/citizen_human/heads/citizen_human_femalehead01/eyelashes_01_opacity.vmat"
+								to = "models/citizen_human/heads/citizen_human_femalehead01/eyelashes_02_opacity.vmat"
+							},
+						]
+					},
+					{
+						_class = "MaterialGroup"
+						name = "female_body_04"
+						remaps =
+						[
+							{
+								from = "models/citizen_human/bodies/female/female_body_mode_dark.vmat"
+								to = "models/citizen_human/bodies/female/female_body_mode_dark.vmat"
 							},
 						]
 					},
@@ -1912,6 +2004,439 @@
 							]
 						}
 					},
+					{
+						_class = "RenderMeshFile"
+						name = "male_head_06"
+						filename = "models/citizen_human/heads/citizen_human_malehead06/citizen_human_malehead06.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = false
+							exception_list =
+							[
+								"human_male_hands",
+								"human_male_legs",
+								"human_male_feet",
+								"human_male_arms",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "male_eyes_06"
+						filename = "models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_eyes.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = false
+							exception_list =
+							[
+								"human_male_hands",
+								"human_male_legs",
+								"human_male_feet",
+								"human_male_arms",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "male_jaw_06"
+						filename = "models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_jaw.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = false
+							exception_list =
+							[
+								"human_male_hands",
+								"human_male_legs",
+								"human_male_feet",
+								"human_male_arms",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "male_head_06_lod2"
+						filename = "models/citizen_human/heads/citizen_human_malehead06/citizen_human_malehead06_LOD2.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"human_male_head_05_LOD2",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "male_head_06_lod3"
+						filename = "models/citizen_human/heads/citizen_human_malehead06/citizen_human_malehead06_LOD3.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"Male_Head_01_LOD3",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "female_head_03"
+						filename = "models/citizen_human/heads/citizen_human_femalehead03/citizen_human_femalehead03.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = false
+							exception_list = [  ]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "female_eyes_03"
+						filename = "models/citizen_human/heads/citizen_human_femalehead01/citizen_human_femalehead01_eyes.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"FemaleModel_low",
+								"citizen_human_femalehead01",
+								"PlayerEyesMale_Adam_LOD0",
+								"human_female_eyes_01",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "female_jaw_03"
+						filename = "models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_jaw.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"FemaleModel_low",
+								"citizen_human_femalehead01",
+								"PlayerMouthMale_Adam_LOD0",
+								"human_female_jaw_01",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "female_head_03_lod2"
+						filename = "models/citizen_human/heads/citizen_human_femalehead03/citizen_human_femalehead03_LOD2.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"PlayerModelHeadAmy_LOD2",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "female_head_03_lod3"
+						filename = "models/citizen_human/heads/citizen_human_femalehead03/citizen_human_femalehead03_LOD3.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"PlayerModelHeadAmy_LOD3",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "female_head_04"
+						filename = "models/citizen_human/heads/citizen_human_femalehead04/citizen_human_femalehead04.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"FemaleModel_low",
+								"citizen_human_femalehead01",
+								"citizen_human_femalehead04",
+								"PlayerModelHeadBarbara_LOD0",
+								"PlayerModelHeadAmy_LOD0",
+								"PlayerModelHeadBetty_LOD0",
+								"eyelashes_01",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "female_eyes_04"
+						filename = "models/citizen_human/heads/citizen_human_femalehead01/citizen_human_femalehead01_eyes.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"FemaleModel_low",
+								"citizen_human_femalehead01",
+								"PlayerEyesMale_Adam_LOD0",
+								"human_female_eyes_01",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "female_jaw_04"
+						filename = "models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_jaw.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"FemaleModel_low",
+								"citizen_human_femalehead01",
+								"PlayerMouthMale_Adam_LOD0",
+								"human_female_jaw_01",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "female_head_04_lod2"
+						filename = "models/citizen_human/heads/citizen_human_femalehead04/citizen_human_femalehead04_LOD2.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"PlayerModelHeadAmy_LOD2",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "female_head_04_lod3"
+						filename = "models/citizen_human/heads/citizen_human_femalehead04/citizen_human_femalehead04_LOD3.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"PlayerModelHeadAmy_LOD3",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "male_head_07"
+						filename = "models/citizen_human/heads/citizen_human_malehead07/citizen_human_malehead07.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = false
+							exception_list =
+							[
+								"human_male_hands",
+								"human_male_legs",
+								"human_male_feet",
+								"human_male_arms",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "male_eyes_07"
+						filename = "models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_eyes.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = false
+							exception_list =
+							[
+								"human_male_hands",
+								"human_male_legs",
+								"human_male_feet",
+								"human_male_arms",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "male_jaw_07"
+						filename = "models/citizen_human/heads/citizen_human_malehead01/citizen_human_malehead01_jaw.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = false
+							exception_list =
+							[
+								"human_male_hands",
+								"human_male_legs",
+								"human_male_feet",
+								"human_male_arms",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "male_head_07_lod2"
+						filename = "models/citizen_human/heads/citizen_human_malehead07/citizen_human_malehead07_LOD2.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"Head_George_LOD2",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "male_head_07_lod3"
+						filename = "models/citizen_human/heads/citizen_human_malehead07/citizen_human_malehead07_LOD3.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = true
+							exception_list =
+							[
+								"Male_Head_01_LOD3",
+							]
+						}
+					},
 				]
 			},
 			{
@@ -1963,6 +2488,18 @@
 							"female_jaw_01",
 							"female_eyes_02",
 							"female_jaw_02",
+							"male_head_06",
+							"male_eyes_06",
+							"male_jaw_06",
+							"female_head_03",
+							"female_eyes_03",
+							"female_jaw_03",
+							"female_head_04",
+							"female_eyes_04",
+							"female_jaw_04",
+							"male_head_07",
+							"male_eyes_07",
+							"male_jaw_07",
 						]
 						material_culls = [  ]
 					},
@@ -2011,6 +2548,18 @@
 							"female_jaw_01",
 							"female_eyes_02",
 							"female_jaw_02",
+							"male_head_06",
+							"male_eyes_06",
+							"male_jaw_06",
+							"female_head_03",
+							"female_eyes_03",
+							"female_jaw_03",
+							"female_head_04",
+							"female_eyes_04",
+							"female_jaw_04",
+							"male_head_07",
+							"male_eyes_07",
+							"male_jaw_07",
 						]
 						material_culls = [  ]
 					},
@@ -2052,6 +2601,14 @@
 							"female_head_02_lod2",
 							"female_eyes_01",
 							"female_eyes_02",
+							"male_eyes_06",
+							"male_head_06_lod2",
+							"female_eyes_03",
+							"female_head_03_lod2",
+							"female_eyes_04",
+							"female_head_04_lod2",
+							"male_eyes_07",
+							"male_head_07_lod2",
 						]
 						material_culls = [  ]
 					},
@@ -2086,6 +2643,10 @@
 							"female_feet_lod3",
 							"female_head_01_lod3",
 							"female_head_02_lod3",
+							"male_head_06_lod3",
+							"female_head_03_lod3",
+							"female_head_04_lod3",
+							"male_head_07_lod3",
 						]
 						material_culls = [  ]
 					},
@@ -2403,7 +2964,7 @@
 					{
 						_class = "BodyGroup"
 						name = "Head"
-						note = "Male 01-05, female 01-02, hidden"
+						note = "Male 01-05, female 01-02, hidden, male 06, female 03-04, male 07"
 						children = 
 						[
 							{
@@ -2486,6 +3047,50 @@
 							{
 								_class = "BodyGroupChoice"
 								meshes = [  ]
+							},
+							{
+								_class = "BodyGroupChoice"
+								meshes =
+								[
+									"male_head_06",
+									"male_eyes_06",
+									"male_jaw_06",
+									"male_head_06_lod2",
+									"male_head_06_lod3",
+								]
+							},
+							{
+								_class = "BodyGroupChoice"
+								meshes =
+								[
+									"female_head_03",
+									"female_eyes_03",
+									"female_jaw_03",
+									"female_head_03_lod2",
+									"female_head_03_lod3",
+								]
+							},
+							{
+								_class = "BodyGroupChoice"
+								meshes =
+								[
+									"female_head_04",
+									"female_eyes_04",
+									"female_jaw_04",
+									"female_head_04_lod2",
+									"female_head_04_lod3",
+								]
+							},
+							{
+								_class = "BodyGroupChoice"
+								meshes =
+								[
+									"male_head_07",
+									"male_eyes_07",
+									"male_jaw_07",
+									"male_head_07_lod2",
+									"male_head_07_lod3",
+								]
 							},
 						]
 						hidden_in_tools = false

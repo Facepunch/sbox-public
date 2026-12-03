@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using static Sandbox.Component;
 
 namespace Sandbox;
@@ -81,6 +82,14 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 
 			Update();
 		}
+	}
+
+	internal static bool IsRoundedBodyGroupMask( JsonNode node )
+	{
+		// Old JSON writers rounded the maximum mask when they stored it as a double.
+		return node is JsonValue mask
+			&& ((mask.TryGetValue<decimal>( out var number ) && number == 18446744073709552000m)
+				|| (mask.TryGetValue<string>( out var text ) && text == "18446744073709552000"));
 	}
 
 	public bool HasBodyGroups => Model?.Parts.All.Sum( x => x.Choices.Count ) > 1;
@@ -240,15 +249,19 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 
 		var model = Model ?? Model.Load( "models/dev/box.vmdl" );
 
+		// Lightmapped, it draws a copy of its geometry: one LOD of the body and material group it has
+		var lightmapped = LightmapModel();
+
 		_sceneObject.ColorTint = Tint;
-		_sceneObject.Model = model;
-		_sceneObject.MeshGroupMask = BodyGroups;
-		_sceneObject.Flags.CastShadows = RenderType == ShadowRenderType.On || RenderType == ShadowRenderType.ShadowsOnly;
+		_sceneObject.Model = lightmapped ?? model;
+		_sceneObject.MeshGroupMask = lightmapped is null ? BodyGroups : ulong.MaxValue;
+		_sceneObject.Flags.CastShadows = RenderType != ShadowRenderType.Off;
+		_sceneObject.Flags.CastShadowsTwoSided = RenderType == ShadowRenderType.TwoSided;
 		_sceneObject.Flags.IsStatic = GameObject.IsStatic && !_hasActiveDeformations;
 		_sceneObject.RenderingEnabled = model.HasRenderMeshes();
 
 		if ( _lodOverride.HasValue )
-			_sceneObject.LodOverride = _lodOverride.Value;
+			_sceneObject.LodOverride = lightmapped is null ? _lodOverride.Value : -1;
 
 		RenderOptions.Apply( _sceneObject );
 
@@ -258,13 +271,14 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		if ( HasMaterialGroups )
 		{
 			_sceneObject.SetMaterialOverride( null );
-			_sceneObject.SetMaterialGroup( MaterialGroup );
+			if ( lightmapped is null ) _sceneObject.SetMaterialGroup( MaterialGroup );
 		}
 		else
 		{
 			_sceneObject.SetMaterialOverride( MaterialOverride );
 		}
 
+		_sceneObject.SetLightmap( lightmapped is null ? null : Lightmap.VisibleTextures );
 	}
 
 	protected override void OnEnabled()
@@ -306,6 +320,8 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		{
 			Transform.OnTransformChanged -= OnTransformChanged;
 
+			// The backup would keep pointing at lightmap constants that go with the object
+			_sceneObject?.SetLightmap();
 			BackupRenderAttributes( _sceneObject?.Attributes );
 			_sceneObject?.Delete();
 			_sceneObject = null;
@@ -347,6 +363,11 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		[Icon( "hide_source" )]
 		[Title( "Shadows Only" )]
 		ShadowsOnly,
+		// Render the model with shadows cast from both sides of its faces, whatever its materials cull: for a model
+		// built inside out (a room, a tunnel) or a single-sided wall, which would otherwise let light through
+		[Icon( "flip" )]
+		[Title( "Two Sided" )]
+		TwoSided,
 	}
 
 	void Update()

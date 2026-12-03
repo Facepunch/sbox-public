@@ -5,6 +5,7 @@
 /// elements of that render. This means you can use most of the camera's
 /// properties, but override some without disturbing the camera itself.
 /// </summary>
+[Expose]
 public struct ViewSetup
 {
 	/// <summary>
@@ -129,11 +130,18 @@ public struct ViewSetup
 	/// <c>r.reflections.shadows</c> is on.
 	/// </summary>
 	internal bool Reflection;
+
+	/// <summary>
+	/// The world-space plane an oblique <see cref="ProjectionMatrix"/> clips at, keeping the side its normal faces: a planar
+	/// refraction's surface. The renderer clips the view's 3D skybox at it too, so nothing on the near side draws.
+	/// </summary>
+	internal Plane? ClipPlane;
 }
 
 /// <summary>
 /// Setup for defining gradient fog in a view
 /// </summary>
+[Expose]
 public struct GradientFogSetup
 {
 	/// <summary>
@@ -223,6 +231,7 @@ public struct GradientFogSetup
 /// <summary>
 /// Allows special setup for reflections, such as offsetting the reflection plane
 /// </summary>
+[Expose]
 public struct ReflectionSetup
 {
 	/// <summary>
@@ -241,7 +250,7 @@ public struct ReflectionSetup
 	public bool RenderBehind;
 
 	/// <summary>
-	/// If we can't render the reflection and this is set, we'll clear the render target to this color
+	/// Legacy fallback color. Borealis reports rejected captures through the returned view metadata.
 	/// </summary>
 	public Color? FallbackColor { get; set; }
 
@@ -252,6 +261,7 @@ public struct ReflectionSetup
 /// <summary>
 /// Allows special setup for refraction, such as offsetting the clip plane
 /// </summary>
+[Expose]
 public struct RefractionSetup
 {
 	/// <summary>
@@ -270,7 +280,7 @@ public struct RefractionSetup
 	public bool RenderBehind;
 
 	/// <summary>
-	/// If we can't render the reflection and this is set, we'll clear the render target to this color
+	/// Legacy fallback color. Borealis reports rejected captures through the returned view metadata.
 	/// </summary>
 	public Color? FallbackColor { get; set; }
 
@@ -283,6 +293,7 @@ public struct RefractionSetup
 /// elements of that render. This means you can use most of the Renderer's
 /// properties, but override some without disturbing the Renderer itself.
 /// </summary>
+[Expose]
 public struct RendererSetup
 {
 	/// <summary>

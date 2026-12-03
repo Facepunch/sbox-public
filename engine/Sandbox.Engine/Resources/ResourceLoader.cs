@@ -1,26 +1,35 @@
-﻿using Sandbox.Engine;
-using System.Buffers.Binary;
+using Sandbox.Engine;
 using System.Diagnostics;
-using System.Text;
 using System.Threading;
 
 namespace Sandbox;
 
 internal static class ResourceLoader
 {
+	internal readonly record struct LoadOptions
+	{
+		public CancellationToken Token { get; init; }
+		public bool ReloadExisting { get; init; }
+		public Package SourcePackage { get; init; }
+		public Task<List<string>> PreEnumeratedFiles { get; init; }
+		public Func<string, bool> IncludeExtension { get; init; }
+		public Task<ScriptSystem.PreparedScriptFiles> ScriptPreparation { get; init; }
+	}
+
 	// Native resource extensions (with _c suffix) not covered by AssetTypeAttribute.
 	private static readonly HashSet<string> NativeExtensions = new( StringComparer.OrdinalIgnoreCase )
 	{
-		".vmat_c", ".vmdl_c", ".vtex_c", ".shader_c", ".vanmgrph_c", ".ag_c"
+		".vmat_c", ".vmdl_c", ".vtex_c", ".shader_c", ".vanmgrph_c", ".ag_c", ".anim_c", ".skel_c"
 	};
 
 	/// Registers resource paths into PathIndex without loading them, for any file whose
 	/// extension is in <paramref name="extensions"/>. Called during LoadAllGameResource.
-	private static void RegisterPaths( ReadOnlySpan<string> files, IReadOnlySet<string> extensions )
+	private static void RegisterPaths( ReadOnlySpan<string> files, HashSet<string> extensions )
 	{
+		var lookup = extensions.GetAlternateLookup<ReadOnlySpan<char>>();
 		foreach ( var file in files )
 		{
-			if ( !extensions.Contains( System.IO.Path.GetExtension( file ) ) )
+			if ( !lookup.Contains( System.IO.Path.GetExtension( file.AsSpan() ) ) )
 				continue;
 
 			// RegisterPath calls FixPath internally, which strips the _c suffix.
@@ -32,7 +41,7 @@ internal static class ResourceLoader
 	{
 		var sw = Stopwatch.StartNew();
 		var types = GlobalContext.Current.TypeLibrary.GetAttributes<AssetTypeAttribute>().DistinctBy( x => x.Extension )
-			.ToDictionary( x => $".{x.Extension}_c", x => x, StringComparer.OrdinalIgnoreCase );
+			.ToDictionary( x => x.RuntimeExtension, x => x, StringComparer.OrdinalIgnoreCase );
 
 		var allFiles = fileSystem.FindFile( "/", "*", true ).ToArray();
 
@@ -41,14 +50,16 @@ internal static class ResourceLoader
 		allExtensions.UnionWith( NativeExtensions );
 
 		RegisterPaths( allFiles, allExtensions );
+		LoadUncompiledResources( fileSystem, allFiles, types, new() { ReloadExisting = reloadExisting } );
 
 		var allResources = new List<GameResource>();
+		var typesByExtension = types.GetAlternateLookup<ReadOnlySpan<char>>();
 
 		foreach ( var file in allFiles )
 		{
-			var extension = System.IO.Path.GetExtension( file );
-
-			if ( !types.TryGetValue( extension, out var type ) )
+			if ( !typesByExtension.TryGetValue( System.IO.Path.GetExtension( file.AsSpan() ), out var type ) )
+				continue;
+			if ( type.IsUncompiled )
 				continue;
 
 			// Skip resources that are already fully loaded - this allows calling this method
@@ -58,7 +69,7 @@ internal static class ResourceLoader
 
 			try
 			{
-				var se = Game.Resources.LoadGameResource( type, file, fileSystem, true, sourcePackage );
+				var se = Game.Resources.LoadGameResource( type, file, fileSystem, true, sourcePackage, knownToExist: true );
 				if ( se != null ) allResources.Add( se );
 			}
 			catch ( Exception ex )
@@ -86,37 +97,43 @@ internal static class ResourceLoader
 		// like editing an asset while the gamemode is running would?
 	}
 
-	internal static async Task LoadAllGameResourceAsync( BaseFileSystem fileSystem, CancellationToken ct = default, bool reloadExisting = false, Package sourcePackage = null, Task<List<string>> preEnumeratedFiles = null, Func<string, bool> includeExtension = null, Func<string, bool> includeFile = null )
+	internal static async Task LoadAllGameResourceAsync( BaseFileSystem fileSystem, LoadOptions options = default )
 	{
+		var ct = options.Token;
+		var reloadExisting = options.ReloadExisting;
+		var includeExtension = options.IncludeExtension;
 		var sw = Stopwatch.StartNew();
 		var types = GlobalContext.Current.TypeLibrary.GetAttributes<AssetTypeAttribute>().DistinctBy( x => x.Extension )
-			.ToDictionary( x => $".{x.Extension}_c", x => x, StringComparer.OrdinalIgnoreCase );
+			.ToDictionary( x => x.RuntimeExtension, x => x, StringComparer.OrdinalIgnoreCase );
 
 		var allExtensions = new HashSet<string>( types.Keys, StringComparer.OrdinalIgnoreCase );
 		allExtensions.UnionWith( NativeExtensions );
+		var extensionLookup = allExtensions.GetAlternateLookup<ReadOnlySpan<char>>();
 
 		var allFiles = new List<string>();
-		var enumeratedFiles = preEnumeratedFiles is null ? fileSystem.FindFile( "/", "*", true ) : await preEnumeratedFiles;
+		var enumeratedFiles = options.PreEnumeratedFiles is { } files ? await files : fileSystem.FindFile( "/", "*", true );
 		foreach ( var file in enumeratedFiles )
 		{
 			ct.ThrowIfCancellationRequested();
 			allFiles.Add( file );
-			if ( allExtensions.Contains( System.IO.Path.GetExtension( file ) ) )
+			if ( extensionLookup.Contains( System.IO.Path.GetExtension( file.AsSpan() ) ) )
 				Game.Resources.RegisterPath( file );
 			if ( sw.ElapsedMilliseconds > 8 ) { LoadingScreen.Subtitle = System.IO.Path.GetFileName( file ); await Task.Yield(); sw.Restart(); }
 		}
 
+		LoadUncompiledResources( fileSystem, allFiles, types, options );
+
 		var allResources = new List<GameResource>();
+		var typesByExtension = types.GetAlternateLookup<ReadOnlySpan<char>>();
 
 		for ( int i = 0; i < allFiles.Count; i++ )
 		{
 			var file = allFiles[i];
 			ct.ThrowIfCancellationRequested();
 			LoadProgress.Report( (double)i / allFiles.Count );
-			var extension = System.IO.Path.GetExtension( file );
-			if ( !types.TryGetValue( extension, out var type ) ) continue;
-			if ( includeExtension is not null && !includeExtension( extension ) ) continue;
-			if ( includeFile is not null && !includeFile( file ) ) continue;
+			if ( !typesByExtension.TryGetValue( System.IO.Path.GetExtension( file.AsSpan() ), out var type ) ) continue;
+			if ( type.IsUncompiled ) continue;
+			if ( includeExtension is not null && !includeExtension( System.IO.Path.GetExtension( file ) ) ) continue;
 
 			// Skip resources that are already fully loaded - this allows calling this method
 			// multiple times (e.g. once per package) without redundant work.
@@ -125,7 +142,7 @@ internal static class ResourceLoader
 
 			try
 			{
-				var se = Game.Resources.LoadGameResource( type, file, fileSystem, true, sourcePackage, knownToExist: true );
+				var se = Game.Resources.LoadGameResource( type, file, fileSystem, true, options.SourcePackage, knownToExist: true );
 				if ( se != null ) allResources.Add( se );
 			}
 			catch ( Exception ex )
@@ -149,62 +166,105 @@ internal static class ResourceLoader
 			AddWatcherForType( type.Value );
 	}
 
-
 	/// <summary>
-	/// <paramref name="roots"/> and everything they reference, as <see cref="Resource.FixPath"/> paths - read from the
-	/// external reference list compiled into each GameResource, so nothing's loaded. Native resources are taken as they
-	/// are, not opened: what they reference loads with them.
+	/// Loads source assets before compiled resources, allowing their declarations to participate in deserialization.
+	/// Scripts publish together and execute in path order before other source assets; ordinary resource loads only read their source.
 	/// </summary>
-	internal static HashSet<string> FindReferenced( BaseFileSystem fileSystem, IEnumerable<string> roots )
+	private static void LoadUncompiledResources( BaseFileSystem fileSystem, IEnumerable<string> files,
+		Dictionary<string, AssetTypeAttribute> types, LoadOptions options )
 	{
-		var found = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
-		var pending = new Stack<string>( roots.Select( Resource.FixPath ) );
-
-		while ( pending.TryPop( out var path ) )
+		var cancellationToken = options.Token;
+		var reloadExisting = options.ReloadExisting;
+		var includeExtension = options.IncludeExtension;
+		var sourceFiles = new List<(AssetTypeAttribute Type, string Path)>();
+		var extensions = types.GetAlternateLookup<ReadOnlySpan<char>>();
+		foreach ( var path in files )
 		{
-			if ( string.IsNullOrEmpty( path ) || !found.Add( path ) ) continue;
-			if ( !Game.Resources.TryGetType( System.IO.Path.GetExtension( path ), out _ ) ) continue;
-
-			foreach ( var reference in ReadReferences( fileSystem, path + "_c" ) )
-				pending.Push( Resource.FixPath( reference ) );
+			cancellationToken.ThrowIfCancellationRequested();
+			var extension = System.IO.Path.GetExtension( path.AsSpan() );
+			if ( !extensions.TryGetValue( extension, out var type ) || !type.IsUncompiled )
+				continue;
+			sourceFiles.Add( (type, path) );
 		}
 
-		return found;
+		var scripts = new Dictionary<string, string>( StringComparer.Ordinal );
+		var remaining = new List<(AssetTypeAttribute Type, string Path)>();
+		foreach ( var (type, path) in sourceFiles.OrderBy( file => file.Path.EndsWith( ".csx", StringComparison.OrdinalIgnoreCase ) ? 0 : 1 )
+			.ThenBy( file => file.Path, StringComparer.OrdinalIgnoreCase ) )
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			if ( includeExtension is not null && !includeExtension( System.IO.Path.GetExtension( path ) ) )
+				continue;
+
+			if ( type.TargetType == typeof( ScriptResource ) )
+			{
+				// The menu never loads scripts. Clients get their scripts from the host's table.
+				if ( GlobalContext.Current == GlobalContext.Menu || GlobalContext.Current.ReceivesNetworkScripts )
+				{
+					continue;
+				}
+
+				if ( LoadUncompiledResource( type, path, fileSystem, reloadExisting ) is ScriptResource script )
+				{
+					scripts[script.ResourcePath] = script.Source;
+				}
+			}
+			else
+			{
+				remaining.Add( (type, path) );
+			}
+		}
+
+		cancellationToken.ThrowIfCancellationRequested();
+		var prepared = options.ScriptPreparation is { IsCompletedSuccessfully: true } preparation ? preparation.Result : null;
+		PublishScriptResources( scripts, removed: [], prepared );
+		foreach ( var (type, path) in remaining )
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			LoadUncompiledResource( type, path, fileSystem, reloadExisting );
+		}
 	}
 
 	/// <summary>
-	/// The resources a compiled file references - its RERL block, laid out as ResourceWriter.BuildRERLBlock writes it
+	/// Reads uncompiled resource source, isolating I/O failures before a script batch is prepared.
 	/// </summary>
-	static List<string> ReadReferences( BaseFileSystem fileSystem, string compiledPath )
+	private static Resource LoadUncompiledResource( AssetTypeAttribute type, string path, BaseFileSystem fileSystem, bool reloadExisting )
 	{
-		var references = new List<string>();
-		if ( !fileSystem.FileExists( compiledPath ) ) return references;
-
-		var block = Game.Resources.ReadCompiledResourceBlock( "RERL", fileSystem.ReadAllBytes( compiledPath ) );
-		if ( block is null || block.Length < 8 ) return references;
-
-		var entries = BinaryPrimitives.ReadInt32LittleEndian( block );
-		var count = BinaryPrimitives.ReadUInt32LittleEndian( block.AsSpan( 4 ) );
-
-		for ( var i = 0; i < count; i++ )
+		try
 		{
-			// uint64 id, then the name - an offset from where it's stored
-			var nameField = entries + i * 16 + 8;
-			if ( nameField < 0 || nameField + 4 > block.Length ) break;
-
-			var start = nameField + BinaryPrimitives.ReadInt32LittleEndian( block.AsSpan( nameField ) );
-			if ( start < 0 || start >= block.Length ) continue;
-
-			var length = block.AsSpan( start ).IndexOf( (byte)0 );
-			if ( length < 0 ) length = block.Length - start;
-
-			references.Add( Encoding.UTF8.GetString( block, start, length ) );
+			return Game.Resources.LoadUncompiledResource( type, path, fileSystem,
+				reloadExisting || type.TargetType == typeof( ScriptResource ) );
 		}
-
-		return references;
+		catch ( Exception exception )
+		{
+			Log.Warning( exception, $"Exception when trying to load {path}" );
+			return null;
+		}
 	}
 
-	static Dictionary<string, FileWatch> Watchers = new();
+	/// <summary>
+	/// Keeps script context failures from stopping unrelated resource loading. Empty scans do not create a scripting context.
+	/// </summary>
+	private static void PublishScriptResources( IReadOnlyDictionary<string, string> scripts, IReadOnlyCollection<string> removed,
+		ScriptSystem.PreparedScriptFiles prepared )
+	{
+		if ( scripts.Count == 0 && removed.Count == 0 )
+		{
+			return;
+		}
+		try
+		{
+			Game.Scripting.LoadResourceFiles( scripts, removed, prepared );
+		}
+		catch ( Exception exception )
+		{
+			Log.Warning( exception, "Exception when publishing script resources" );
+		}
+	}
+
+	// Watchers belong to the mounted filesystem, not just the asset type. Game and menu contexts
+	// can have different mounts, and a disposed mount must not prevent a new context from watching.
+	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BaseFileSystem, Dictionary<(GlobalContext Context, string Type), WatcherSubscription>> Watchers = new();
 
 	static void AddWatcherForType( AssetTypeAttribute type )
 	{
@@ -212,18 +272,67 @@ internal static class ResourceLoader
 			return;
 
 		// Watcher already set up for this type - no need to allocate another one.
-		if ( Watchers.ContainsKey( type.TargetType.AssemblyQualifiedName ) )
+		var context = GlobalContext.Current;
+		if ( context == GlobalContext.Menu && type.TargetType == typeof( ScriptResource ) )
 			return;
 
-		var watcher = EngineFileSystem.Mounted.Watch( $"*.{type.Extension}_c" );
-		watcher.OnChanges += ( w ) => OnAssetFilesChanged( w, type );
+		var fileSystem = EngineFileSystem.Mounted;
+		var watchers = Watchers.GetOrCreateValue( fileSystem );
+		var key = (context, type.TargetType.AssemblyQualifiedName);
+		if ( watchers.ContainsKey( key ) )
+			return;
 
-		Watchers[type.TargetType.AssemblyQualifiedName] = watcher;
+		var watcher = fileSystem.Watch( $"*{type.RuntimeExtension}" );
+		watcher.OnChanges += watch =>
+		{
+			if ( context.FileMount != fileSystem || context.ResourceSystem is null )
+				return;
+
+			// Watchers are dispatched together, outside the context in which they were created.
+			using var scope = new GlobalContext.GlobalContextScope( context );
+			OnAssetFilesChanged( watch, type );
+		};
+
+		var subscription = new WatcherSubscription( watcher );
+		watchers[key] = subscription;
+		subscription.CancellationRegistration = context.CancellationTokenSource.Token.Register( () =>
+		{
+			watcher.Dispose();
+			watchers.Remove( key );
+		} );
 	}
 
 	private static void OnAssetFilesChanged( FileWatch watch, AssetTypeAttribute type )
 	{
+		if ( type.TargetType == typeof( ScriptResource )
+			&& (GlobalContext.Current == GlobalContext.Menu || GlobalContext.Current.ReceivesNetworkScripts) )
+		{
+			return;
+		}
+
 		var fs = EngineFileSystem.Mounted;
+		if ( type.IsUncompiled )
+		{
+			var scripts = new Dictionary<string, string>( StringComparer.Ordinal );
+			var removed = new List<string>();
+			foreach ( var path in watch.Changes.Select( path => path.NormalizeFilename() ).Distinct( StringComparer.OrdinalIgnoreCase )
+				.OrderBy( path => path, StringComparer.OrdinalIgnoreCase ) )
+			{
+				if ( fs.FileExists( path ) )
+				{
+					if ( LoadUncompiledResource( type, path, fs, reloadExisting: true ) is ScriptResource script )
+					{
+						scripts[script.ResourcePath] = script.Source;
+					}
+				}
+				else if ( type.TargetType == typeof( ScriptResource ) )
+				{
+					removed.Add( Resource.FixPath( path ) );
+				}
+			}
+			PublishScriptResources( scripts, removed, prepared: null );
+			return;
+		}
 
 		Dictionary<string, (GameResource resource, ulong id)> removes = new();
 
@@ -297,7 +406,32 @@ internal static class ResourceLoader
 	internal static void Clear()
 	{
 		// Dispose of watchers too
-		foreach ( var watcher in Watchers ) watcher.Value.Dispose();
+		foreach ( var (_, watchers) in Watchers )
+		{
+			foreach ( var watcher in watchers.Values )
+			{
+				watcher.Dispose();
+			}
+			watchers.Clear();
+		}
 		Watchers.Clear();
+	}
+
+	/// <summary>
+	/// Releases the cancellation callback as well as the watcher when cleared before context shutdown.
+	/// </summary>
+	private sealed class WatcherSubscription( FileWatch watcher ) : IDisposable
+	{
+		/// <summary>
+		/// Context cancellation callback owned by this subscription.
+		/// </summary>
+		public CancellationTokenRegistration CancellationRegistration { get; set; }
+
+		/// <inheritdoc />
+		public void Dispose()
+		{
+			CancellationRegistration.Dispose();
+			watcher.Dispose();
+		}
 	}
 }

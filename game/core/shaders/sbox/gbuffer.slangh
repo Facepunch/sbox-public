@@ -1,0 +1,35 @@
+#ifndef GBUFFER_H
+#define GBUFFER_H
+
+StaticCombo( S_MODE_DEPTH, 0..1, Sys( ALL ) );
+
+struct DepthNormals
+{
+    static float4 Output( float3 normal, float roughness = 1.0f, float opacity = 1.0f )
+    {
+        // Borealis reconstructs normals from depth. Constant values let its depth and shadow passes skip normal-map work
+        // while preserving coverage.
+        #ifdef SBOX_PASS_SLANGH
+            normal = float3( 0.0f, 0.0f, 1.0f );
+            roughness = 1.0f;
+        #endif
+
+         normal = 0.5f * ( normal + 1.0f );
+         
+         #if ( S_ALPHA_TEST )
+            // Alpha drives sample coverage. Alpha-to-one supplies the stored colour alpha.
+            return float4( normal, opacity );
+         #endif
+
+         return float4( normal, roughness );
+    }
+
+    static bool WantsDepthNormals()
+    {
+#ifdef S_MODE_DEPTH
+        return S_MODE_DEPTH > 0;
+#endif
+        return false;
+    }
+};
+#endif // GBUFFER_H

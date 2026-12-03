@@ -14,6 +14,12 @@ public static partial class SandboxToolExtensions
 	/// won't be able to paint on it anymore with Qt's Paint stuff. 
 	/// </summary>
 	public static bool RenderToPixmap( this SceneCamera camera, Pixmap targetPixmap, bool async = false )
+		=> RenderToPixmap( camera, targetPixmap, default( ViewSetup ) );
+
+	/// <summary>
+	/// Render this camera to the target pixmap with per-view overrides.
+	/// </summary>
+	public static bool RenderToPixmap( this SceneCamera camera, Pixmap targetPixmap, in ViewSetup setup )
 	{
 		if ( camera.World == null )
 			return false;
@@ -24,7 +30,7 @@ public static partial class SandboxToolExtensions
 		camera.OnPreRender( targetPixmap.Size );
 
 		using Bitmap bitmap = new Bitmap( targetPixmap.Width, targetPixmap.Height );
-		camera.RenderToBitmap( bitmap );
+		camera.RenderToBitmap( bitmap, setup );
 		targetPixmap.UpdateFromPixels( bitmap );
 
 		return true;
@@ -52,7 +58,7 @@ public static partial class SandboxToolExtensions
 
 		using ( camera.Scene.Push() )
 		{
-			camera.Scene.PreCameraRender();
+			camera.Scene.PrepareSceneForRendering();
 			camera.InitializeRendering();
 			camera.SceneCamera.OnPreRender( targetPixmap.Size );
 

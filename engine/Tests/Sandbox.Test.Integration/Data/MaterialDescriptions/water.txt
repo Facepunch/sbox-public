@@ -1,0 +1,72 @@
+# The material editor description of water.shader's vfx compile (.../sbox-native-master/game/core/shaders/water.shader_c) in each feature state
+# MaterialEditorDescriptionTests checks, taken with SBOX_UPDATE_MATERIAL_DESCRIPTIONS. The no-features state (==) is whole; the others
+# list the variables and attributes they add (+) to it or drop (-) from it.
+==
+feature	F_DO_NOT_CAST_SHADOWS	min=0	max=1	group=Rendering	strings=	hidden=0	newdefault=-1
+feature	F_RENDER_BACKFACES	min=0	max=1	group=Rendering	strings=	hidden=0	newdefault=-1
+feature	F_MORPH_SUPPORTED	min=0	max=1	group=Animation	strings=	hidden=0	newdefault=-1
+feature	F_TEXTURE_FILTERING	min=0	max=4	group=Texture Filtering	strings=Anisotropic|Bilinear|Trilinear|Point Sample|Nearest Neighbour	hidden=0	newdefault=-1
+feature	F_ADDITIVE_BLEND	min=0	max=1	group=Blending	strings=	hidden=0	newdefault=-1
+feature	F_CAUSTICS	min=0	max=1	group=Caustics	strings=	hidden=0	newdefault=-1
+variable	Caustics	type=sampler2D	register=7	source=0	ui=Texture	group=Caustics,40/10	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=8	processor=
+variable	CausticsBrightness	type=float	register=3	source=0	ui=Slider	group=Caustics,40/20	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=16 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=16 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	CausticsContrast	type=float	register=3	source=0	ui=Slider	group=Caustics,40/30	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=8 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=8 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	CausticsIntensity	type=float	register=3	source=0	ui=Slider	group=Caustics,40/15	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=8 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=8 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	CausticsScale	type=float	register=3	source=0	ui=Slider	group=Caustics,40/35	step=0	fdefault=1 0 0 0	fmin=0.01 0 0 0	fmax=16 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=16 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	DetailNormal	type=sampler2D	register=7	source=0	ui=Texture	group=Detail,20/10	step=0	fdefault=0.5 0.5 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=normal	file=	colorspace=0	bits=8	processor=
+variable	DetailScale	type=float	register=3	source=0	ui=Slider	group=Detail,20/20	step=0	fdefault=376.988 0 0 0	fmin=1 0 0 0	fmax=4096 1 1 1	idefault=376 0 0 0	imin=1 0 0 0	imax=4096 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	DetailSpeed	type=float	register=3	source=0	ui=Slider	group=Detail,20/30	step=0	fdefault=0.607 0 0 0	fmin=0 0 0 0	fmax=10 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=10 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	DetailStrength	type=float	register=3	source=0	ui=Slider	group=Detail,20/40	step=0	fdefault=0.156 0 0 0	fmin=0 0 0 0	fmax=4 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=4 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	Opacity	type=float	register=3	source=0	ui=Slider	group=Surface,10/20	step=0	fdefault=0.5 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	RefractionStrength	type=float	register=3	source=0	ui=Slider	group=Refraction,30/10	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=10 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=10 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	SurfaceColor	type=float3	register=3	source=0	ui=Color	group=Surface,10/10	step=0	fdefault=0.01 0.171 0.262 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
+variable	UndersideColor	type=float3	register=3	source=0	ui=Color	group=Underside,50/10	step=0	fdefault=0.01 0.171 0.262 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
+variable	UndersideOpacity	type=float	register=3	source=0	ui=Slider	group=Underside,50/20	step=0	fdefault=0 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	WaterFogAttenuationDistance	type=float	register=3	source=0	ui=Slider	group=Through-Surface Fog,35/50	step=0	fdefault=128 0 0 0	fmin=1 0 0 0	fmax=4096 1 1 1	idefault=128 0 0 0	imin=1 0 0 0	imax=4096 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	WaterFogColor	type=float3	register=3	source=0	ui=Color	group=Through-Surface Fog,35/10	step=0	fdefault=0.01 0.171 0.262 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
+variable	WaterFogDepthCurve	type=float	register=3	source=0	ui=Slider	group=Through-Surface Fog,35/30	step=0	fdefault=0.5 0 0 0	fmin=0.1 0 0 0	fmax=4 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=4 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	WaterFogDepthRange	type=float2	register=3	source=0	ui=VectorText	group=Through-Surface Fog,35/20	step=0	fdefault=0 128 0 0	fmin=0 0 0 0	fmax=4096 4096 1 1	idefault=0 128 0 0	imin=0 0 0 0	imax=4096 4096 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	WaterFogDistance	type=bool	register=1	source=0	ui=CheckBox	group=Through-Surface Fog,35/40	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_bFogEnabled	type=bool	register=1	source=0	ui=CheckBox	group=Fog,300	step=0	fdefault=1 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_fRoughness	type=float	register=3	source=0	ui=Slider	group=Surface,10/30	step=0	fdefault=0 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+attribute	CanBatchWithDynamicShaderConstants	type=bool	value=1 0 0 0
+attribute	NeedsLightProbe	type=bool	value=0 0 0 0
+== F_DO_NOT_CAST_SHADOWS=1
+== F_RENDER_BACKFACES=1
+== F_MORPH_SUPPORTED=1
+== F_TEXTURE_FILTERING=1
+== F_TEXTURE_FILTERING=2
+== F_TEXTURE_FILTERING=3
+== F_TEXTURE_FILTERING=4
+== F_ADDITIVE_BLEND=1
+== F_CAUSTICS=1
+== F_DO_NOT_CAST_SHADOWS=1 F_RENDER_BACKFACES=1
+== F_DO_NOT_CAST_SHADOWS=1 F_MORPH_SUPPORTED=1
+== F_DO_NOT_CAST_SHADOWS=1 F_TEXTURE_FILTERING=1
+== F_DO_NOT_CAST_SHADOWS=1 F_TEXTURE_FILTERING=2
+== F_DO_NOT_CAST_SHADOWS=1 F_TEXTURE_FILTERING=3
+== F_DO_NOT_CAST_SHADOWS=1 F_TEXTURE_FILTERING=4
+== F_DO_NOT_CAST_SHADOWS=1 F_ADDITIVE_BLEND=1
+== F_DO_NOT_CAST_SHADOWS=1 F_CAUSTICS=1
+== F_RENDER_BACKFACES=1 F_MORPH_SUPPORTED=1
+== F_RENDER_BACKFACES=1 F_TEXTURE_FILTERING=1
+== F_RENDER_BACKFACES=1 F_TEXTURE_FILTERING=2
+== F_RENDER_BACKFACES=1 F_TEXTURE_FILTERING=3
+== F_RENDER_BACKFACES=1 F_TEXTURE_FILTERING=4
+== F_RENDER_BACKFACES=1 F_ADDITIVE_BLEND=1
+== F_RENDER_BACKFACES=1 F_CAUSTICS=1
+== F_MORPH_SUPPORTED=1 F_TEXTURE_FILTERING=1
+== F_MORPH_SUPPORTED=1 F_TEXTURE_FILTERING=2
+== F_MORPH_SUPPORTED=1 F_TEXTURE_FILTERING=3
+== F_MORPH_SUPPORTED=1 F_TEXTURE_FILTERING=4
+== F_MORPH_SUPPORTED=1 F_ADDITIVE_BLEND=1
+== F_MORPH_SUPPORTED=1 F_CAUSTICS=1
+== F_TEXTURE_FILTERING=1 F_ADDITIVE_BLEND=1
+== F_TEXTURE_FILTERING=1 F_CAUSTICS=1
+== F_TEXTURE_FILTERING=2 F_ADDITIVE_BLEND=1
+== F_TEXTURE_FILTERING=2 F_CAUSTICS=1
+== F_TEXTURE_FILTERING=3 F_ADDITIVE_BLEND=1
+== F_TEXTURE_FILTERING=3 F_CAUSTICS=1
+== F_TEXTURE_FILTERING=4 F_ADDITIVE_BLEND=1
+== F_TEXTURE_FILTERING=4 F_CAUSTICS=1
+== F_ADDITIVE_BLEND=1 F_CAUSTICS=1

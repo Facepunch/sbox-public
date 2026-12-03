@@ -12,7 +12,7 @@ public class BrushPreviewSceneObject : SceneCustomObject
 	public Vector3 TerrainForward { get; set; }
 	public float BrushRotation { get; set; } = 0f;
 
-	static Material material = Material.FromShader( "shaders/terrain_brush.shader" );
+	static Material material = Material.FromShader( "shaders/tools/terrain_brush.shader" );
 
 	public BrushPreviewSceneObject( SceneWorld world ) : base( world )
 	{

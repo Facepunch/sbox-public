@@ -72,7 +72,8 @@ public class CloneCollectionRegressionTest : SceneTest
 		var clonedOwner = target.CreateObject();
 		var replacement = clonedOwner.AddComponent<CloneDataComponent>();
 		var copy = clonedOwner.AddComponent<CloneCollectionData>();
-		var context = new CloneContext( new() { [owner] = clonedOwner } );
+		using var context = CloneContext.Rent( owner );
+		context.OriginalToClone[owner] = clonedOwner;
 		foreach ( var member in ReflectionQueryCache.ClonePlan( typeof( CloneCollectionData ) ) )
 			member.Clone( copy, original, context );
 

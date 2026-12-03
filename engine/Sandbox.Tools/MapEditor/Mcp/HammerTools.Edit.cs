@@ -381,7 +381,7 @@ internal static partial class HammerTools
 	static readonly HashSet<string> AssetExtensions = new( StringComparer.OrdinalIgnoreCase )
 	{
 		".vmdl", ".vmat", ".vtex", ".vpcf", ".vsnd", ".sound", ".sndscape", ".prefab", ".scene", ".decal",
-		".surface", ".clothing", ".vanmgrph", ".vmap", ".shader", ".png", ".jpg", ".tga", ".psd"
+		".surface", ".clothing", ".vanmgrph", ".vmap", ".shader", ".png", ".jpg", ".tga"
 	};
 
 	static bool LooksLikeAssetPath( string value )

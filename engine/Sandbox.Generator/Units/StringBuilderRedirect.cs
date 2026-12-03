@@ -8,23 +8,36 @@ namespace Sandbox.Generator;
 static class StringBuilderRedirect
 {
 	// global::Sandbox.Internal.SafeStringBuilder
-	private static readonly NameSyntax s_safeStringBuilderName = SyntaxFactory.QualifiedName(
+	private static readonly NameSyntax s_safeStringBuilderName = SafeName( "SafeStringBuilder" );
+
+	// global::Sandbox.Internal.SafeStringWriter
+	private static readonly NameSyntax s_safeStringWriterName = SafeName( "SafeStringWriter" );
+
+	// global::Sandbox.Internal.SafeStream
+	private static readonly NameSyntax s_safeStreamName = SafeName( "SafeStream" );
+
+	internal static readonly NameSyntax s_safeStreamReaderName = SafeName( "SafeStreamReader" );
+	internal static readonly NameSyntax s_safeBinaryReaderName = SafeName( "SafeBinaryReader" );
+
+	internal static NameSyntax SafeName( string name ) => SyntaxFactory.QualifiedName(
 		SyntaxFactory.QualifiedName(
 			SyntaxFactory.AliasQualifiedName(
 				SyntaxFactory.IdentifierName( SyntaxFactory.Token( SyntaxKind.GlobalKeyword ) ),
 				SyntaxFactory.IdentifierName( "Sandbox" ) ),
 			SyntaxFactory.IdentifierName( "Internal" ) ),
-		SyntaxFactory.IdentifierName( "SafeStringBuilder" ) );
+		SyntaxFactory.IdentifierName( name ) );
 
 	/// <summary>
 	/// Called from <see cref="Worker.VisitIdentifierName"/>. Redirects a bare <c>StringBuilder</c>
 	/// identifier that resolves to <c>System.Text.StringBuilder</c> to
-	/// <c>global::Sandbox.Internal.SafeStringBuilder</c>.
+	/// <c>global::Sandbox.Internal.SafeStringBuilder</c>, <c>System.IO.StringWriter</c>
+	/// to <c>global::Sandbox.Internal.SafeStringWriter</c>, and <c>System.IO.Stream</c> named
+	/// as a base class to <c>global::Sandbox.Internal.SafeStream</c>.
 	/// </summary>
 	internal static SyntaxNode VisitIdentifierName( IdentifierNameSyntax node, Worker worker )
 	{
 		// Fast syntactic pre-check before touching the semantic model.
-		if ( !node.Identifier.ValueText.Equals( "StringBuilder", StringComparison.Ordinal ) )
+		if ( !IsRedirectedName( node.Identifier.ValueText, node ) )
 			return null;
 
 		if ( !worker.CorelibPolyfillsEnabled )
@@ -38,21 +51,18 @@ static class StringBuilderRedirect
 		if ( worker.Model?.GetSymbolInfo( node ).Symbol is not INamedTypeSymbol typeSymbol )
 			return null;
 
-		if ( !IsStringBuilderType( typeSymbol ) )
-			return null;
-
-		return s_safeStringBuilderName.WithTriviaFrom( node );
+		return SafeNameFor( typeSymbol, node )?.WithTriviaFrom( node );
 	}
 
 	/// <summary>
 	/// Called from <see cref="Worker.VisitQualifiedName"/>. Redirects a fully-qualified
-	/// <c>System.Text.StringBuilder</c> (or any qualified form resolving to it) to
-	/// <c>global::Sandbox.Internal.SafeStringBuilder</c>.
+	/// <c>System.Text.StringBuilder</c> or <c>System.IO.StringWriter</c> (or any qualified form
+	/// resolving to them) to their safe wrappers.
 	/// </summary>
 	internal static SyntaxNode VisitQualifiedName( QualifiedNameSyntax node, Worker worker )
 	{
-		// Fast check: rightmost identifier must be "StringBuilder".
-		if ( !node.Right.Identifier.ValueText.Equals( "StringBuilder", StringComparison.Ordinal ) )
+		// Fast check: rightmost identifier must be a redirected name.
+		if ( !IsRedirectedName( node.Right.Identifier.ValueText, node ) )
 			return null;
 
 		if ( !worker.CorelibPolyfillsEnabled )
@@ -61,13 +71,25 @@ static class StringBuilderRedirect
 		if ( worker.Model?.GetSymbolInfo( node ).Symbol is not INamedTypeSymbol typeSymbol )
 			return null;
 
-		if ( !IsStringBuilderType( typeSymbol ) )
-			return null;
-
-		return s_safeStringBuilderName.WithTriviaFrom( node );
+		return SafeNameFor( typeSymbol, node )?.WithTriviaFrom( node );
 	}
 
-	private static bool IsStringBuilderType( INamedTypeSymbol type ) =>
-		type.Name == "StringBuilder" &&
-		type.ContainingNamespace?.ToDisplayString() == "System.Text";
+	// Stream only as a base class: fields, parameters and constraints keep the real one
+	private static bool IsBaseType( SyntaxNode node ) => node.Parent is BaseTypeSyntax;
+
+
+	private static bool IsRedirectedName( string name, SyntaxNode node ) =>
+		name.Equals( "StringBuilder", StringComparison.Ordinal ) || name.Equals( "StringWriter", StringComparison.Ordinal )
+		|| IsBaseType( node ); // any base name, an alias can name Stream
+
+	private static NameSyntax SafeNameFor( INamedTypeSymbol type, SyntaxNode node ) => (type.Name, type.ContainingNamespace?.ToDisplayString()) switch
+	{
+		("StringBuilder", "System.Text" ) => s_safeStringBuilderName,
+		("StringWriter", "System.IO" ) => s_safeStringWriterName,
+		("Stream", "System.IO" ) when IsBaseType( node ) => s_safeStreamName,
+		// The safe readers derive from the real ones, so only base classes and creations (ReaderRedirect) need the safe name
+		("StreamReader", "System.IO" ) when IsBaseType( node ) => s_safeStreamReaderName,
+		("BinaryReader", "System.IO" ) when IsBaseType( node ) => s_safeBinaryReaderName,
+		_ => null,
+	};
 }

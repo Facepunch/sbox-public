@@ -140,10 +140,7 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 
 			_surface = value;
 
-			foreach ( var shape in Shapes )
-			{
-				shape.Surface = _surface;
-			}
+			ApplyShapeSurfaces();
 		}
 	}
 
@@ -199,6 +196,9 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 	/// </summary>
 	protected abstract IEnumerable<PhysicsShape> CreatePhysicsShapes( PhysicsBody targetBody, Transform local );
 
+	private Action<GameTransform> _transformChangedCallback;
+	private Action _proxyChangedCallback;
+
 	internal override void OnEnabledInternal()
 	{
 		Assert.IsNull( _keyframeBody, "keyframeBody should be null - OnDisabled wasn't called" );
@@ -206,8 +206,10 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 
 		UpdatePhysicsBody();
 
-		Transform.OnTransformChangedInternal += TransformChanged;
-		Transform.OnProxyChangedInternal += QueueKeyframeUpdate;
+		_transformChangedCallback = TransformChanged;
+		_proxyChangedCallback = QueueKeyframeUpdate;
+		Transform.OnTransformChangedInternal += _transformChangedCallback;
+		Transform.OnProxyChangedInternal += _proxyChangedCallback;
 		ChangeBody();
 
 		base.OnEnabledInternal();
@@ -215,8 +217,10 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 
 	internal override void OnDisabledInternal()
 	{
-		Transform.OnTransformChangedInternal -= TransformChanged;
-		Transform.OnProxyChangedInternal -= QueueKeyframeUpdate;
+		Transform.OnTransformChangedInternal -= _transformChangedCallback ?? TransformChanged;
+		Transform.OnProxyChangedInternal -= _proxyChangedCallback ?? QueueKeyframeUpdate;
+		_transformChangedCallback = null;
+		_proxyChangedCallback = null;
 
 		DisconnectBody();
 
@@ -342,6 +346,21 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 		}
 	}
 
+	/// <summary>
+	/// Append touching colliders to a reusable list without allocating an enumerator.
+	/// </summary>
+	public void GetTouching( List<Collider> result )
+	{
+		if ( _collisionEvents is not null )
+		{
+			_collisionEvents.GetTouching( result );
+		}
+		else
+		{
+			Rigidbody?.GetTouching( result );
+		}
+	}
+
 	protected virtual void RebuildImmediately()
 	{
 		if ( !Active ) return;
@@ -394,7 +413,7 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 				}
 				else
 				{
-					body.BodyType = Rigidbody.MotionEnabled ? PhysicsBodyType.Dynamic : PhysicsBodyType.Keyframed;
+					body.BodyType = Rigidbody.MotionEnabled && Rigidbody.ShouldSimulatePhysics ? PhysicsBodyType.Dynamic : PhysicsBodyType.Keyframed;
 					body.NavmeshBodyTypeOverride = null;
 				}
 			}
@@ -446,12 +465,19 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 		}
 	}
 
+	internal virtual void ApplyShapeSurfaces()
+	{
+		foreach ( var shape in Shapes )
+			shape.Surface = Surface;
+	}
+
 	/// <summary>
 	/// Apply any things that we an apply after they're created
 	/// </summary>
 	protected void ConfigureShapes()
 	{
 		ApplyColliderFlags();
+		if ( Surface.IsValid() ) ApplyShapeSurfaces();
 
 		BBox? bounds = null;
 		var invScale = 1.0f / Transform.World.SafeScale;
@@ -460,12 +486,6 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 		{
 			shape.Collider = this;
 			shape.IsTrigger = IsTrigger;
-
-			// Only override with a valid surface, otherwise it will override the surface set by model collision!
-			if ( Surface.IsValid() )
-			{
-				shape.Surface = Surface;
-			}
 
 			if ( Friction.HasValue )
 			{
@@ -581,8 +601,16 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 	protected void CalculateLocalBounds()
 	{
 		var invScale = 1.0f / Transform.World.SafeScale;
-		LocalBounds = BBox.FromBoxes( Shapes.Where( x => x.IsValid() )
-			.Select( x => x.LocalBounds.Scale( invScale ) ) );
+		BBox bounds = default;
+		var first = true;
+		foreach ( var shape in Shapes )
+		{
+			if ( !shape.IsValid() ) continue;
+			var box = shape.LocalBounds.Scale( invScale );
+			bounds = first ? box : bounds.AddBBox( box );
+			first = false;
+		}
+		LocalBounds = bounds;
 	}
 
 	[AttributeUsage( AttributeTargets.Property )]

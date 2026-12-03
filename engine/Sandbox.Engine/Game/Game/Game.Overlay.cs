@@ -8,7 +8,7 @@ public static partial class Game
 	/// <summary>
 	/// Provides static methods for displaying various modal overlays in the game UI.
 	/// <para>
-	/// The <see cref="Overlay"/> class allows you to open modals for packages, maps, news, organizations, reviews, friends lists, server lists, settings, input bindings, and player profiles.
+	/// The <see cref="Overlay"/> class allows you to open modals for packages, maps, news, organizations, friends lists, server lists, settings, input bindings, and player profiles.
 	/// It serves as a central point for invoking user interface overlays that interact with core game and community features.
 	/// </para>
 	/// </summary>
@@ -38,14 +38,14 @@ public static partial class Game
 		}
 
 		/// <summary>
-		/// Opens a modal for the specified map package
+		/// Opens the details of a Workshop map or local map project.
 		/// </summary>
-		/// <param name="packageIdent"></param>
-		public static void ShowMapModal( string packageIdent )
+		/// <param name="map">The Workshop item ID or local project's primary asset path.</param>
+		public static void ShowMapModal( string map )
 		{
 			using var scope = GlobalContext.MenuScope();
 
-			IModalSystem.Current?.Map( packageIdent );
+			IModalSystem.Current?.Map( map );
 		}
 
 		/// <summary>
@@ -90,20 +90,11 @@ public static partial class Game
 		}
 
 		/// <summary>
-		/// Opens a modal to review the specified package
+		/// Retained for addons that opened the former package review form.
 		/// </summary>
-		/// <param name="package"></param>
+		[Obsolete( "Written package reviews are no longer supported." )]
 		public static void ShowReviewModal( Package package )
 		{
-			if ( !IsEnginePackage( package ) )
-			{
-				Log.Warning( "ShowReviewModal: needs a package from Package.FetchAsync" );
-				return;
-			}
-
-			using var scope = GlobalContext.MenuScope();
-
-			IModalSystem.Current?.Review( package );
 		}
 
 		/// <summary>
@@ -256,20 +247,20 @@ public static partial class Game
 			safe.Tags = options.Tags is null ? null : new HashSet<string>( options.Tags );
 			safe.Categories = new();
 
-			if ( options.Categories?.Keys.Except( (options.CategoryFactories ?? []).Select( x => x.Name ) ).Any() == true )
+			if ( options.Categories?.Keys.Except( (options.CategoryFactories ?? []).Select( x => x.Label ) ).Any() == true )
 				Log.Warning( "WorkshopPublish: only categories added with AddCategory are shown" );
 
 			// Only categories from AddCategory, rebuilt by the engine over our copy of the keyvalues
-			foreach ( var (name, enumType, create) in options.CategoryFactories ?? [] )
+			foreach ( var (label, enumType, create) in options.CategoryFactories ?? [] )
 			{
 				if ( UsesGameAttributes( enumType ) )
 				{
-					Log.Warning( $"WorkshopPublish: skipping category {name}, its enum uses attributes from game code" );
+					Log.Warning( $"WorkshopPublish: skipping category {label}, its enum uses attributes from game code" );
 					continue;
 				}
 
 				safe.KeyValues ??= [];
-				safe.Categories[name] = create( safe.KeyValues );
+				safe.Categories[label] = create( safe.KeyValues );
 			}
 
 			using var scope = GlobalContext.MenuScope();
@@ -340,6 +331,33 @@ public static partial class Game
 		/// Returns true if the pause menu overlay is open
 		/// </summary>
 		public bool IsPauseMenuOpen => IModalSystem.Current?.IsPauseMenuOpen ?? false;
+
+		/// <summary>
+		/// Opens a Steam Workshop item's page in the default browser, or in the Steam overlay
+		/// when <paramref name="steamOverlay"/> is true and the overlay is available.
+		/// In the editor, the page always opens in the default browser.
+		/// </summary>
+		public static void ViewWorkshopItem( long itemId, bool steamOverlay )
+		{
+			if ( itemId <= 0 )
+				return;
+
+			OpenSteamPage( Storage.GetWorkshopUrl( (ulong)itemId ), steamOverlay );
+		}
+
+		internal static void OpenSteamPage( string url, bool steamOverlay )
+		{
+			if ( Application.IsHeadless || Application.IsDedicatedServer )
+				return;
+
+			if ( steamOverlay && Sandbox.SteamApi.SteamFriends.OpenWebOverlay( url ) )
+				return;
+
+			using var browser = System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo( url )
+			{
+				UseShellExecute = true
+			} );
+		}
 
 		/// <summary>
 		/// Asks the user whether they want to open this web page in their browser.

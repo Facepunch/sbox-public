@@ -27,8 +27,8 @@ internal partial class NativeWriter : BaseWriter
 		WriteLine( $"#include \"{headerName}\"" );
 
 		WriteLine( $"#include \"sbox/inetruntime.h\"" );
+		WriteLine( $"#include \"sbox/interopdata.h\"" );
 		WriteLine( $"#include \"tier0/managedhandle.h\"" );
-		WriteLine( $"#include <string>" );
 		WriteLine();
 
 		WriteLine( "" );
@@ -38,29 +38,6 @@ internal partial class NativeWriter : BaseWriter
 		WriteLine( "#else" );
 		WriteLine( "#define CC" );
 		WriteLine( "#endif" );
-
-		{
-			WriteLine( "//" );
-			WriteLine( "// For instances where we'd otherwise be returning a pointer to a local" );
-			WriteLine( "//" );
-			WriteLine( "static thread_local CUtlString _sfstr;" );
-			StartBlock( "const char* SafeReturnString( const char* input )" );
-			{
-				WriteLine( "if ( input == nullptr ) return nullptr;" );
-				WriteLine( "_sfstr.Set( input );" );
-				WriteLine( "return _sfstr.Get();" );
-			}
-			EndBlock();
-
-			WriteLine( "static thread_local std::wstring _wstr;" );
-			StartBlock( "const wchar_t *SafeReturnWString( const wchar_t *input )" );
-			{
-				WriteLine( "if ( input == nullptr ) return nullptr;" );
-				WriteLine( "_wstr.assign( input );" );
-				WriteLine( "return _wstr.c_str();" );
-			}
-			EndBlock();
-		}
 
 		Imports();
 

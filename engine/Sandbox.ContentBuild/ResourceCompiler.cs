@@ -7,7 +7,9 @@ namespace Sandbox.ContentBuild;
 /// The engine's compilers for a build: a long-lived contentworker process, running every job at once on threads of its
 /// own. A worker is the resource compiler with the asset system and the editor's managed compilers, so a source compiles
 /// the same however its compilers are written. A job's build report makes the compiler skip associate compiles and
-/// report what it read.
+/// report what it read. Workers have no render device (Source 2's empty render system): native compiles and the texture
+/// generators work on the CPU, and a compiled texture a generator copies is read back on the CPU from its file. A project's
+/// compiler that renders draws nothing in a worker: only the editor's own compiles draw, on its Borealis.Vulkan device.
 /// </summary>
 /// <param name="executable">contentworker.</param>
 /// <param name="types">The engine's native compilers (assettypes.txt).</param>
@@ -18,23 +20,15 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 	public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes( 15 );
 
 	/// <summary>
-	/// Jobs a build runs at once by default: one per core and 2 GB of memory.
+	/// Jobs a build runs at once by default: one per core and 1 GB of memory beyond a 2 GB baseline for the shared worker process.
 	/// </summary>
-	public static int DefaultMaxJobs => (int)Math.Clamp( GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (2L << 30), 1, Environment.ProcessorCount );
-
-	/// <summary>
-	/// Workers get a render device. Without one, as on a build machine with no GPU, they have the empty render system:
-	/// native compiles, the built-in texture generators and reads of other textures' sizes and formats work the same. A
-	/// generator that makes no image of its own (copying a compiled .vtex) fails, saying it needs a device; a project's
-	/// compiler that renders isn't supported without one.
-	/// </summary>
-	public bool RenderDevice { get; init; }
+	public static int DefaultMaxJobs => (int)Math.Clamp( (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes - (2L << 30)) / (1L << 30), 1, Environment.ProcessorCount );
 
 	/// <summary>
 	/// Runs each job in this process, which has the same compilers loaded (the editor), rather than in a worker: mode,
-	/// source, staging, report and compiler arguments to whether it succeeded, as a worker answers. Null starts workers.
+	/// source, input, staging, report and compiler arguments to whether it succeeded, as a worker answers. Null starts workers.
 	/// </summary>
-	public Func<string, string, string, string, IReadOnlyList<string>, bool> InProcess { get; init; }
+	public Func<string, string, JobInput, string, string, IReadOnlyList<string>, bool> InProcess { get; init; }
 
 	/// <summary>
 	/// Worker processes started.
@@ -115,7 +109,7 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 	public void Published( IReadOnlyList<string> paths )
 	{
 		// The editor reloads what it has loaded as it's published
-		if ( InProcess is not null ) return;
+		if ( executable is null ) return;
 
 		lock ( gate )
 		{
@@ -136,7 +130,7 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 			var answer = Path.Combine( dir, "out.txt" );
 			File.WriteAllLines( source, input ?? [] );
 
-			var reply = Run( mounts, [], mode, source, Directory.CreateDirectory( Path.Combine( dir, "staging" ) ).FullName, answer, default );
+			var reply = Run( mounts, [], mode, source, null, Directory.CreateDirectory( Path.Combine( dir, "staging" ) ).FullName, answer, default );
 			if ( reply?.Outcome != CompilerWorker.Outcome.Succeeded ) throw new InvalidOperationException( $"contentworker couldn't answer {mode}: {reply?.Reason}\n{reply?.Log}" );
 			return File.ReadAllLines( answer );
 		}
@@ -151,18 +145,29 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 		var report = Path.Combine( job.Staging, "report.txt" );
 		var mode = job.Mode switch { JobMode.Describe => "describe", JobMode.Adopt => "adopt", _ => "compile" };
 
-		var answer = Run( job.Mounts, job.CompilerArgs, mode, job.Source, job.Staging, report, token );
+		var answer = Run( job.Mounts, job.CompilerArgs, mode, job.Source, job.Input, job.Staging, report, token );
 		if ( answer is null || token.IsCancellationRequested ) return Failed( "cancelled" );
 		if ( answer.Outcome is not (CompilerWorker.Outcome.Succeeded or CompilerWorker.Outcome.Failed) ) return Failed( $"contentworker {answer.Reason}\n{answer.Log}" );
 
 		// What the job logged on its thread
 		var log = $"{report}.log";
-		var text = File.Exists( log ) ? File.ReadAllText( log ).Trim() : "";
-		File.Delete( log );
+		var text = "";
+		if ( File.Exists( log ) )
+		{
+			text = File.ReadAllText( log ).Trim();
+			File.Delete( log );
+		}
 
 		var lines = File.Exists( report ) ? File.ReadAllLines( report ) : [];
 		File.Delete( report );
-		return BuildReportParser.Parse( lines, answer.Outcome == CompilerWorker.Outcome.Succeeded, text );
+		var result = BuildReportParser.Parse( lines, answer.Outcome == CompilerWorker.Outcome.Succeeded, text );
+
+		// What its managed compiles depend on in place of an input (a material on what it reads of its shader)
+		var special = BuildReportParser.SpecialPath( report );
+		if ( !File.Exists( special ) ) return result;
+		var specialLines = File.ReadAllLines( special );
+		File.Delete( special );
+		return result.Success ? BuildReportParser.WithSpecial( result, specialLines ) : result;
 	}
 
 	/// <summary>
@@ -174,10 +179,10 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 	/// output loaded) runs on a new one, as does one interrupted by another job's timeout or cancellation; neither counts
 	/// as a loss.
 	/// </summary>
-	CompilerWorker.Answer Run( IReadOnlyList<(string Mod, string Path)> mounted, IReadOnlyList<string> compilerArgs, string mode, string source, string staging, string report, CancellationToken token )
+	CompilerWorker.Answer Run( IReadOnlyList<(string Mod, string Path)> mounted, IReadOnlyList<string> compilerArgs, string mode, string source, JobInput input, string staging, string report, CancellationToken token )
 	{
 		if ( InProcess is not null )
-			return token.IsCancellationRequested ? null : new( InProcess( mode, source, staging, report, compilerArgs ) ? CompilerWorker.Outcome.Succeeded : CompilerWorker.Outcome.Failed, null, "" );
+			return token.IsCancellationRequested ? null : new( InProcess( mode, source, input, staging, report, compilerArgs ) ? CompilerWorker.Outcome.Succeeded : CompilerWorker.Outcome.Failed, null, "" );
 
 		for ( var attempt = 0; ; attempt++ )
 		{
@@ -196,7 +201,7 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 				if ( worker is null ) return null;
 				try
 				{
-					answer = worker.Run( mode, source, staging, report, compilerArgs, Timeout, token );
+					answer = worker.Run( mode, source, input, staging, report, compilerArgs, Timeout, token );
 				}
 				catch
 				{
@@ -254,8 +259,6 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 			"-searchpaths", key,
 		};
 
-		// A GPU, or a CPU device when that's all there is. The pipeline cache would be one file every worker writes.
-		if ( RenderDevice ) args.AddRange( ["-vulkan", "-vulkan_allow_cpu", "-vulkan_disable_pipeline_cache"] );
 		if ( compilers is not null ) args.AddRange( ["-compilers", compilers] );
 
 		CompilerWorker worker;
@@ -303,17 +306,17 @@ public sealed class ResourceCompiler( string executable, AssetTypeTable types, I
 	}
 
 	/// <summary>
-	/// Every worker goes (a build has none busy once it returns), all at once: each takes seconds to shut its engine
-	/// down. The compiler can be used again afterwards and starts new ones.
+	/// Every idle worker goes (a build has none busy once it returns), all at once: each takes seconds to shut its engine
+	/// down. One a later build's job took meanwhile stays. The compiler can be used again afterwards and starts new ones.
 	/// </summary>
 	public void Finished()
 	{
-		List<CompilerWorker> all;
+		List<CompilerWorker> idle;
 		lock ( gate )
 		{
-			all = [.. workers];
-			workers.Clear();
+			idle = workers.Where( x => x.Busy == 0 ).ToList();
+			workers.RemoveAll( idle.Contains );
 		}
-		Parallel.ForEach( all, worker => worker.Stop() );
+		Parallel.ForEach( idle, worker => worker.Stop() );
 	}
 }

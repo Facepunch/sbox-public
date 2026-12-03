@@ -18,13 +18,18 @@ public static class Program
 	/// </summary>
 	public static bool ProcessDefinitionFile( string filename, bool skipNative )
 	{
+		return ProcessDefinitionFile( new InteropPipeline(), filename, skipNative );
+	}
+
+	private static bool ProcessDefinitionFile( InteropPipeline pipeline, string filename, bool skipNative )
+	{
 		using ( Log.Group( ConsoleColor.Green, $"{System.IO.Path.GetFileName( filename )}" ) )
 		{
 			Stopwatch sw = Stopwatch.StartNew();
 
 			try
 			{
-				Definition definitions = InteropPipeline.Build( filename );
+				Definition definitions = pipeline.Build( filename );
 
 				ManagedWriter managedWriter = new( definitions, definitions.SaveFileCs );
 				managedWriter.Generate();
@@ -72,6 +77,7 @@ public static class Program
 			.Select( line => System.IO.Path.Combine( directory, line ) )
 			.ToArray();
 		List<Task<bool>> tasks = [];
+		var pipeline = new InteropPipeline();
 		var progressLock = new object();
 		var completed = 0;
 		progress?.Invoke( completed, paths.Length );
@@ -80,7 +86,7 @@ public static class Program
 		{
 			tasks.Add( Task.Run( () =>
 			{
-				var success = ProcessDefinitionFile( path, skipNative );
+				var success = ProcessDefinitionFile( pipeline, path, skipNative );
 				lock ( progressLock )
 				{
 					progress?.Invoke( ++completed, paths.Length );

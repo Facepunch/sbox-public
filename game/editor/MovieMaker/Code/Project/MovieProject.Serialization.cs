@@ -15,7 +15,8 @@ namespace Editor.MovieMaker;
 partial class MovieProject : IJsonPopulator
 {
 	internal sealed record Model(
-		int SampleRate, MovieTime? Duration, VideoExportConfig? ExportConfig,
+		int SampleRate, string? Icon, Color? Color,
+		MovieTime? Duration, VideoExportConfig? ExportConfig,
 		ImmutableDictionary<Guid, ProjectTrackModel> Tracks,
 		ImmutableHashSet<MovieResource>? References );
 
@@ -26,8 +27,11 @@ partial class MovieProject : IJsonPopulator
 		using var scope = MovieSerializationContext.Push();
 
 		return new Model(
-			SampleRate, Duration, ExportConfig,
-			Tracks.ToImmutableDictionary( x => x.Id, x => x.Serialize( EditorJsonOptions ) ),
+			SampleRate, Icon, Color,
+			SavedDuration, ExportConfig,
+			Tracks
+				.Where( x => x is not ProjectSequenceTrack { IsPlaceholder: true } )
+				.ToImmutableDictionary( x => x.Id, x => x.Serialize( EditorJsonOptions ) ),
 			Tracks.OfType<ProjectSequenceTrack>().SelectMany( x => x.References ).ToImmutableHashSet() );
 	}
 
@@ -38,6 +42,8 @@ partial class MovieProject : IJsonPopulator
 		var config = ProjectSettings.Get<MovieMakerConfig>( Session.ConfigFileName );
 
 		SampleRate = model.SampleRate;
+		Icon = model.Icon ?? "movie";
+		Color = model.Color ?? Theme.Primary;
 		ExportConfig = model.ExportConfig;
 
 		_rootTrackList.Clear();

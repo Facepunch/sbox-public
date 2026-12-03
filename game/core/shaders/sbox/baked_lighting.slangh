@@ -1,0 +1,21 @@
+#ifndef BAKED_LIGHTING_CONSTANTS_FXC
+#define BAKED_LIGHTING_CONSTANTS_FXC
+
+#include "sbox/system.slangh"
+
+#ifdef SURFACE_GPU_DRIVEN
+#include "sbox/record_offsets.slangh"
+// Load lightmap constants at the point of use to keep them out of registers across the light loops.
+#define g_vLightmapUvScale asfloat( SurfaceLightingWords( LightingRecord_LightmapUvScale ) )
+#define g_nLightmapTextureIndices asint( SurfaceLightingWords( LightingRecord_LightmapTextureIndices ) )
+#define g_nLightmapTextureIndices2 asint( SurfaceLightingWords( LightingRecord_SecondLightmapTextureIndices ) )
+#else
+cbuffer BakedLightingConstantBuffer_t
+{
+	float4 g_vLightmapUvScale;
+	int4 g_nLightmapTextureIndices;
+	int4 g_nLightmapTextureIndices2;   // a second set, unused
+};
+#endif
+
+#endif // BAKED_LIGHTING_CONSTANTS_FXC

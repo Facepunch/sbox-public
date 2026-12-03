@@ -12,7 +12,7 @@ namespace Sandbox;
 [Category( "Effects" )]
 [Icon( "shower" )]
 [EditorHandle( "materials/gizmo/particles.png" )]
-public sealed partial class ParticleEffect : Component, Component.ExecuteInEditor, Component.ITemporaryEffect, Component.ITintable
+public partial class ParticleEffect : Component, Component.ExecuteInEditor, Component.ITemporaryEffect, Component.ITintable
 {
 	/// <summary>
 	/// The maximum number of particles that can exist in this effect at once.
@@ -33,7 +33,7 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 	public float TimeScale { get; set; } = 1.0f;
 
 	/// <summary>
-	/// How many seconds to pre-warm this effect by when creating.
+	/// Seconds of input time to simulate on creation. Each step uses the usual time scale and simulation delta.
 	/// </summary>
 	[Property, Range( 0, 1 )]
 	public float PreWarm { get; set; } = 0.0f;
@@ -148,6 +148,10 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 	/// </summary>
 	[Property, Feature( "Rotation" ), Title( "Initial Roll" )]
 	public ParticleFloat InitialRoll { get; set; } = 0.0f;
+
+	/// <summary>Pitch, yaw and roll angular velocity in degrees per second, integrated over the particle's life.</summary>
+	[Property, Feature( "Rotation" )]
+	public ParticleVector3 AngularVelocity { get; set; }
 
 	/// <summary>
 	/// Enables or disables color application for particles.
@@ -396,6 +400,10 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 	[Property]
 	public Action<Particle> OnParticleCreated { get; set; }
 
+	// Keep renderer and controller subscriptions separate from the serialized callback properties.
+	internal event Action<Particle> ParticleCreated;
+	internal event Action<Particle> ParticleDestroyed;
+
 	/// <summary>
 	/// Active particles in the effect.
 	/// Active particles are those currently being simulated and rendered.
@@ -537,6 +545,7 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 	bool _parentMoved;
 	Transform _worldTx;
 	Vector3 _worldForce;
+	bool _spin;
 
 	internal void UpdateParticle( int index )
 	{
@@ -690,6 +699,12 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 
 		if ( ApplyRotation )
 		{
+			if ( _spin )
+			{
+				var spin = AngularVelocity.Evaluate( p, 6283 ) * timeScale;
+				p.StartAngles += new Angles( spin.x, spin.y, spin.z );
+			}
+
 			p.Angles.pitch = p.StartAngles.pitch + Pitch.Evaluate( p, 2363 );
 			p.Angles.yaw = p.StartAngles.yaw + Yaw.Evaluate( p, 8762 );
 			p.Angles.roll = p.StartAngles.roll + Roll.Evaluate( p, 3675 );
@@ -709,7 +724,7 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 			p.Sequence = (int)SequenceId.Evaluate( p, 1051 );
 		}
 
-		if ( delta >= 1.0f )
+		if ( p.IsDead || delta >= 1.0f )
 		{
 			p.IsDead = true;
 
@@ -735,18 +750,23 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 			p.Follower.WorldTransform = new Transform( p.Position, p.Angles, p.Follower.WorldScale );
 		}
 
-		var distanceFromOrigin = (long)Vector3.DistanceBetween( _worldTx.Position, p.Position );
+		InterlockedMax( ref _maxDistance, (long)Vector3.DistanceBetween( _worldTx.Position, p.Position ) );
+		InterlockedMax( ref _maxSize, (long)float.Max( p.Size.x, p.Size.y ) );
+	}
 
-		if ( Interlocked.Read( ref _maxDistance ) <= distanceFromOrigin )
+	/// <summary>
+	/// Raises <paramref name="target"/> to <paramref name="value"/> if it's larger, safe across worker threads.
+	/// </summary>
+	internal static void InterlockedMax( ref long target, long value )
+	{
+		var current = Volatile.Read( ref target );
+		while ( current < value )
 		{
-			Interlocked.Exchange( ref _maxDistance, distanceFromOrigin );
-		}
+			var previous = Interlocked.CompareExchange( ref target, value, current );
+			if ( previous == current )
+				return;
 
-		var size = (long)float.Max( p.Size.x, p.Size.y );
-
-		if ( Interlocked.Read( ref _maxSize ) <= size )
-		{
-			Interlocked.Exchange( ref _maxSize, size );
+			current = previous;
 		}
 	}
 
@@ -786,15 +806,20 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 		}
 	}
 
+	/// <summary>Adjusts a simulation step after time scaling, before emission and particle updates.</summary>
+	protected virtual float GetSimulationDelta( float delta ) => delta;
+
 	internal void PreStep( float timeDelta )
 	{
 		_maxDistance = 15;
 		_maxSize = 1;
-		_timeDelta = Paused ? 0.0f : timeDelta * TimeScale;
+		_timeDelta = Paused ? 0.0f : GetSimulationDelta( timeDelta * TimeScale );
 		_worldTx = WorldTransform;
 
 		if ( ForceSpace == SimulationSpace.Local )
 			_worldForce = _worldTx.Rotation * ForceDirection;
+
+		_spin = !AngularVelocity.IsNearlyZero();
 
 		Vector3 lastPos = lastTransform.Position;
 		Transform deltaTransform = _worldTx.ToLocal( lastTransform );
@@ -814,7 +839,7 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 	{
 		// Callbacks and follower destruction can inspect or mutate Particles while a particle is released.
 		// Keep the old per-particle removal order in that case; otherwise compact in one pass.
-		bool needsIndividualRemoval = OnParticleDestroyed is not null;
+		bool needsIndividualRemoval = OnParticleDestroyed is not null || ParticleDestroyed is not null;
 		foreach ( var p in Particles )
 		{
 			if ( !p.IsDead ) continue;
@@ -883,15 +908,7 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 			DelayedParticles.RemoveAt( i );
 
 			SceneMetrics.ParticlesCreated++;
-
-			try
-			{
-				OnParticleCreated?.Invoke( p );
-			}
-			catch ( System.Exception e )
-			{
-				Log.Warning( e );
-			}
+			NotifyParticleCreated( p );
 		}
 	}
 
@@ -1079,18 +1096,30 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 		{
 			Particles.Add( p );
 			SceneMetrics.ParticlesCreated++;
-
-			try
-			{
-				OnParticleCreated?.Invoke( p );
-			}
-			catch ( System.Exception e )
-			{
-				Log.Warning( e );
-			}
+			NotifyParticleCreated( p );
 		}
 
 		return p;
+	}
+
+	void NotifyParticleCreated( Particle particle ) => NotifyParticleCallbacks( particle, OnParticleCreated, ParticleCreated );
+
+	static void NotifyParticleCallbacks( Particle particle, Action<Particle> callback, Action<Particle> listeners )
+	{
+		if ( callback is not null ) InvokeParticleCallback( callback, particle );
+		if ( listeners is not null ) InvokeParticleCallback( listeners, particle );
+	}
+
+	static void InvokeParticleCallback( Action<Particle> callback, Particle particle )
+	{
+		try
+		{
+			callback( particle );
+		}
+		catch ( System.Exception e )
+		{
+			Log.Warning( e );
+		}
 	}
 
 	public void Terminate( Particle p )
@@ -1134,14 +1163,7 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 			p.Follower = null;
 		}
 
-		try
-		{
-			OnParticleDestroyed?.Invoke( p );
-		}
-		catch ( System.Exception e )
-		{
-			Log.Warning( e );
-		}
+		NotifyParticleCallbacks( p, OnParticleDestroyed, ParticleDestroyed );
 
 		if ( Scene?.ParticlePool is { Count: < 4096 } pool )
 			pool.Enqueue( p );

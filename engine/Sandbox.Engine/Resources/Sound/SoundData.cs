@@ -26,6 +26,20 @@ internal partial class SoundData
 	/// </summary>
 	public int LoopEnd { get; private set; }
 
+	/// <summary>Extracts one authored channel without mixing near/far or directional encodings together.</summary>
+	internal void SelectChannel( int channel )
+	{
+		if ( channel < 0 || channel >= Channels ) throw new ArgumentOutOfRangeException( nameof( channel ) );
+		if ( Channels == 1 ) return;
+		var bytes = BitsPerSample / 8;
+		if ( bytes < 1 || BitsPerSample % 8 != 0 ) throw new InvalidOperationException( "Sound must be decoded PCM." );
+		var output = new byte[checked((int)SampleCount * bytes)];
+		for ( var frame = 0; frame < SampleCount; frame++ )
+			PCMData.AsSpan( checked((frame * Channels + channel) * bytes), bytes ).CopyTo( output.AsSpan( frame * bytes, bytes ) );
+		PCMData = output;
+		Channels = 1;
+	}
+
 	public static SoundData FromWav( Span<byte> data )
 	{
 		using var stream = new MemoryStream( data.ToArray() );
@@ -192,16 +206,9 @@ internal partial class SoundData
 			pcm.ParseMP3File( (IntPtr)p, data.Length );
 		}
 
-		int size = pcm.GetPCMSize();
-		if ( size <= 0 )
+		var buffer = pcm.TakePCMData();
+		if ( buffer is not { Length: > 0 } )
 			throw new ArgumentException( "Invalid MP3" );
-
-		var buffer = new byte[size];
-
-		fixed ( byte* dst = buffer )
-		{
-			Buffer.MemoryCopy( (void*)pcm.GetPCMData(), dst, size, size );
-		}
 
 		return new SoundData
 		{
@@ -227,13 +234,6 @@ internal partial class SoundData
 				throw new ArgumentException( "Invalid OGG" );
 		}
 
-		int size = pcm.GetPCMSize();
-		var buffer = new byte[size];
-		fixed ( byte* dst = buffer )
-		{
-			Buffer.MemoryCopy( (void*)pcm.GetPCMData(), dst, size, size );
-		}
-
 		return new SoundData
 		{
 			Format = pcm.m_nBits == 32 ? (ushort)3 : (ushort)1,
@@ -242,7 +242,7 @@ internal partial class SoundData
 			BitsPerSample = (ushort)pcm.m_nBits,
 			SampleCount = pcm.m_nSampleCount,
 			Duration = pcm.m_flDuration,
-			PCMData = buffer
+			PCMData = pcm.TakePCMData()
 		};
 	}
 }

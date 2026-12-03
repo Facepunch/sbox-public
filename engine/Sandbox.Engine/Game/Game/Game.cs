@@ -28,9 +28,12 @@ namespace Sandbox;
 /// </code>
 /// </example>
 /// <seealso cref="Application"/>
+[Expose]
 public static partial class Game
 {
-	/// <summary>Creates scripts using the current menu or game's exposed types and cached code.</summary>
+	/// <summary>
+	/// Creates scripts using the current menu or game's exposed types and cached code.
+	/// </summary>
 	public static ScriptSystem Scripting => GlobalContext.Game.Scripting;
 
 	/// <summary>
@@ -86,7 +89,8 @@ public static partial class Game
 	/// <summary>
 	/// Return true if we're running on a handheld device (the deck). Will always be false serverside.
 	/// </summary>
-	public static bool IsRunningOnHandheld => Steamworks.SteamClient.IsValid && Steamworks.SteamUtils.IsRunningOnSteamDeck;
+	public static bool IsRunningOnHandheld => Sandbox.SteamApi.SteamClient.IsValid
+		&& SteamNative.Utils.IsSteamRunningOnSteamDeck();
 
 	/// <summary>
 	/// A shared random that is automatically seeded on tick
@@ -134,14 +138,14 @@ public static partial class Game
 
 	/// <summary>
 	/// Close the current game. Ignored while it's on its menu (<see cref="IsOnMenu"/>) - that's the platform menu's to
-	/// close, and closing it from under it leaves nothing running; start it with <see cref="StartGame"/> instead.
+	/// close, and closing it from under it leaves nothing running; start it by changing scene instead.
 	/// </summary>
 	public static void Close()
 	{
 		// A warning, not an exception - a Quit button on a game's own menu is common, and it's just ignored
-		if ( IsOnMenu && GlobalContext.Current != GlobalContext.Menu )
+		if ( IsOnMenu && IMenuDll.Current is not null && !Application.IsEditor && GlobalContext.Current != GlobalContext.Menu )
 		{
-			Log.Warning( "Game.Close() ignored - the game can't close itself while it's on its menu, the platform menu does that. Use Game.StartGame() to start it." );
+			Log.Warning( "Game.Close() ignored - the game can't close itself while it's on its menu, the platform menu does that. Change scene to start it." );
 			return;
 		}
 

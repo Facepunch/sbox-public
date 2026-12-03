@@ -4,14 +4,14 @@ using Sandbox.Services;
 using Sandbox.Tasks;
 using Sandbox.UI;
 using Sandbox.Utility;
-using Steamworks;
+using Sandbox.SteamApi;
 using System;
 using IMenuSystem = Sandbox.Internal.IMenuSystem;
 using IModalSystem = Sandbox.Modals.IModalSystem;
 
 namespace Sandbox;
 
-internal sealed class MenuDll : IMenuDll
+internal sealed partial class MenuDll : IMenuDll
 {
 	/// <summary>
 	/// Called by AppSystem to create the MenuDll instance.
@@ -24,16 +24,6 @@ internal sealed class MenuDll : IMenuDll
 	private PackageLoader Loader { get; set; }
 	private PackageLoader.Enroller Enroller { get; set; }
 	private Task AccountUpdateTask { get; set; }
-
-	public Scene Scene => MenuScene.Scene;
-
-	/// <summary>
-	/// Whether the platform menu's the one running, rather than the main menu - <see cref="MenuUtility.PlatformMenu"/>
-	/// as it was when the menu last started. Changed under it, the menu restarts onto the other on its next tick.
-	/// </summary>
-	bool platformRunning;
-
-	bool IMenuDll.IsPlatformMenu => platformRunning;
 
 	/// <summary>
 	/// Runs menu async tasks, so they execute in the same context as the menu.
@@ -56,8 +46,7 @@ internal sealed class MenuDll : IMenuDll
 		//
 		if ( !Application.IsEditor )
 		{
-			SteamClient.Init( (int)Application.AppId );
-			AccountUpdateTask = AccountInformation.Update();
+			SteamClient.Init();
 		}
 
 		//
@@ -93,7 +82,7 @@ internal sealed class MenuDll : IMenuDll
 		// Give the GAM an early init, because we might want to load an assembly before
 		// it's actually initialized properly
 		//
-		Loader = new PackageLoader( "Menu", GetType().Assembly );
+		Loader = new PackageLoader( "Menu", GetType().Assembly ) { MenuMode = true };
 		Loader.HotloadWatch( Game.GameAssembly ); // Sandbox.Game is per instance
 		Loader.OnAfterHotload = () =>
 		{
@@ -143,7 +132,11 @@ internal sealed class MenuDll : IMenuDll
 		}
 
 		Game.Cookies = new CookieContainer( "menu" );
-		SteamCallbacks.InitSteamCallbacks();
+		steamCallbacksReady = true;
+
+		// start log in now we start firing Steam callbacks
+		if ( !Application.IsEditor )
+			AccountUpdateTask = AccountInformation.Update();
 
 		// start listening to backend messages
 		Sandbox.Services.Messaging.OnMessage += OnMessageFromBackend;
@@ -151,7 +144,7 @@ internal sealed class MenuDll : IMenuDll
 		// We shouldn't actually have anything to compile on retail
 		await Project.CompileAsync();
 
-		Enroller.LoadPackage( "local.menu#local" );
+		Enroller.LoadPackage( "local.menu" );
 
 		if ( IMenuSystem.Current != null )
 		{
@@ -170,7 +163,7 @@ internal sealed class MenuDll : IMenuDll
 				await LoadResourcesAsync();
 		}
 
-		// The account request has been in flight since Bootstrap, so loading resources hides most of its latency.
+		// The account request has been in flight since the start of Initialize, so loading resources hides most of its latency.
 		if ( AccountUpdateTask is not null )
 		{
 			using var tx = Sandbox.Engine.Bootstrap.StartupTiming?.ScopeTimer( "Menu - Account Update Task" );
@@ -179,11 +172,6 @@ internal sealed class MenuDll : IMenuDll
 
 		if ( !string.IsNullOrWhiteSpace( AccountInformation.AvatarJson ) )
 			Avatar.AvatarJson = AccountInformation.AvatarJson;
-
-		// The platform menu opens on a game's own menu scene instead
-		platformRunning = MenuUtility.PlatformMenu;
-		if ( !Application.IsEditor && !platformRunning )
-			SetupMenuScene();
 
 		IMenuSystem.Current = GlobalContext.Menu.TypeLibrary.Create<IMenuSystem>( "MenuSystem", true );
 
@@ -203,6 +191,12 @@ internal sealed class MenuDll : IMenuDll
 
 	public void Exiting()
 	{
+		// Not with a rescan still walking the file system
+		try { resetScan?.Wait(); }
+		catch ( Exception ) { }
+		resetScan = null;
+		steamCallbacksReady = false;
+
 		using ( EnterScope() )
 		{
 			// Shutdown menu system
@@ -217,22 +211,12 @@ internal sealed class MenuDll : IMenuDll
 			Game.Cookies?.Save();
 			Game.Cookies = null;
 
-			// Cleanup scene
-			MenuScene.Scene?.Destroy();
-			MenuScene.Scene = null;
-
 			// Dispose package loader and enroller
 			Enroller?.Dispose();
 			Enroller = null;
 
 			Loader?.Dispose();
 			Loader = null;
-
-			// Shutdown Steamworks interfaces
-			if ( !Application.IsEditor )
-			{
-				Steamworks.SteamClient.Cleanup();
-			}
 
 			// Expire async context to prevent lingering tasks
 			AsyncContext.Expire( null );
@@ -253,9 +237,26 @@ internal sealed class MenuDll : IMenuDll
 		}
 	}
 
-	void LoadResources()
+	// The resource database rescan a game's close started on a worker (Reset), until the menu's resources have loaded after it
+	Task resetScan;
+
+	/// <summary>
+	/// The menu's resources again after a close's rescan (<see cref="Reset"/>), waiting for the scan if it's still running:
+	/// from the menu's tick once it's done, or before anything else is mounted or loaded (a game starting).
+	/// </summary>
+	public void FinishReset()
 	{
-		g_pResourceSystem.InvalidateDatabase();
+		if ( resetScan is not { } scan ) return;
+		resetScan = null;
+
+		try { scan.Wait(); }
+		catch ( Exception e )
+		{
+			Log.Warning( e, "Resource scan failed, scanning again" );
+			g_pResourceSystem.InvalidateDatabase();
+		}
+
+		using var _ = EnterScope();
 		ResourceLoader.LoadAllGameResource( FileSystem.Mounted );
 	}
 
@@ -283,15 +284,9 @@ internal sealed class MenuDll : IMenuDll
 			}
 		}
 
-		await ResourceLoader.LoadAllGameResourceAsync( fileSystem, preEnumeratedFiles: files, includeExtension: e => !IsDeferredResource( e ) );
+		await ResourceLoader.LoadAllGameResourceAsync( fileSystem, new() { PreEnumeratedFiles = files, IncludeExtension = e => !IsDeferredResource( e ) } );
 
-		startDeferredResources = () => ResourceLoader.LoadAllGameResourceAsync( fileSystem, preEnumeratedFiles: files, includeExtension: IsDeferredResource );
-	}
-
-	private void SetupMenuScene()
-	{
-		var package = PackageManager.Find( "local.menu" ).Package;
-		MenuScene.Startup( package.GetMeta<string>( "StartupScene" ) );
+		startDeferredResources = () => ResourceLoader.LoadAllGameResourceAsync( fileSystem, new() { PreEnumeratedFiles = files, IncludeExtension = IsDeferredResource } );
 	}
 
 	/// <summary>
@@ -305,21 +300,21 @@ internal sealed class MenuDll : IMenuDll
 
 	public IDisposable PushScope() => EnterScope();
 
-	MenuScope EnterScope() => new( GlobalContext.Menu, MenuScene.Scene );
+	MenuScope EnterScope() => new( GlobalContext.Menu );
 
 	/// <summary>
-	/// The menu context and scene, entered together without allocating. Use with <c>using var</c>;
-	/// <see cref="PushScope"/> boxes one.
+	/// The menu context, with no active scene - the menu has none of its own. Entered without allocating; use with
+	/// <c>using var</c>. <see cref="PushScope"/> boxes one.
 	/// </summary>
 	struct MenuScope : IDisposable
 	{
 		GlobalContext.GlobalContextScope _context;
 		ScenePushScope _scene;
 
-		public MenuScope( GlobalContext context, Scene scene )
+		public MenuScope( GlobalContext context )
 		{
 			_context = new GlobalContext.GlobalContextScope( context );
-			_scene = new ScenePushScope( scene );
+			_scene = new ScenePushScope( null );
 		}
 
 		public void Dispose()
@@ -332,20 +327,9 @@ internal sealed class MenuDll : IMenuDll
 
 	public void Tick()
 	{
-		// menu_platform read in the menu's own context - the convar's the menu's, not whatever's current
-		bool switched;
-		using ( EnterScope() )
-			switched = IMenuSystem.Current is not null && !Application.IsEditor && MenuUtility.PlatformMenu != platformRunning;
-
-		if ( switched )
-			Restart();
-
-		if ( MenuScene.Scene is { } menuScene )
-		{
-			menuScene.IsSuspended = !Game.IsMainMenuVisible;
-		}
-
 		using var _ = EnterScope();
+
+		if ( resetScan is { IsCompleted: true } ) FinishReset();
 
 		if ( startDeferredResources is { } startDeferred && Application.FrameCount > 120 )
 		{
@@ -371,15 +355,7 @@ internal sealed class MenuDll : IMenuDll
 			Log.Error( e, "Error in PackageLoader tick" );
 		}
 
-		try
-		{
-			MenuScene.Tick();
-		}
-		catch ( System.Exception e )
-		{
-			Log.Error( e, "Error in MenuScene tick" );
-		}
-
+		MenuUtility.CheckGameLaunchAuthority();
 		MenuUtility.Tick?.Invoke();
 
 		// Run any pending queue'd mainthread tasks here
@@ -392,7 +368,7 @@ internal sealed class MenuDll : IMenuDll
 	{
 		using var _ = EnterScope();
 
-		if ( Input.EscapePressed && IGameInstance.Current is not null && !Application.IsEditor )
+		if ( Input.EscapePressed && !Application.IsEditor )
 		{
 			Input.EscapePressed = false;
 			IModalSystem.Current?.PauseMenu();
@@ -404,8 +380,11 @@ internal sealed class MenuDll : IMenuDll
 		if ( Application.IsEditor )
 			return;
 
-		using var _ = EnterScope();
-		LoadResources();
+		FinishReset();
+
+		// Rescanning walks every mounted file, half a second after Construct: on a worker, as startup's scan is
+		// (Bootstrap.BeginResourceScan), so closing a game doesn't hold the menu's first frame for it
+		resetScan = Task.Run( () => g_pResourceSystem.InvalidateDatabase() );
 	}
 
 
@@ -413,11 +392,8 @@ internal sealed class MenuDll : IMenuDll
 	{
 		using var _ = EnterScope();
 
-		using ( new ScenePushScope( MenuScene.Scene ) )
-		{
-			Game.Language.Tick();
-			GlobalContext.Current.UISystem.Simulate( true );
-		}
+		Game.Language.Tick();
+		GlobalContext.Current.UISystem.Simulate( true );
 	}
 
 	public void ClosePopups( object panelClickedOn )
@@ -433,29 +409,13 @@ internal sealed class MenuDll : IMenuDll
 	}
 
 	/// <summary>
-	/// Shut the menu system down and start it again - onto the platform menu or the main menu, whichever
-	/// <see cref="MenuUtility.PlatformMenu"/> says now. The main menu's scene goes with it, and is made again for it.
+	/// Shut the menu system down and start it again
 	/// </summary>
 	void Restart()
 	{
 		using var _ = EnterScope();
 
-		var wasPlatform = platformRunning;
-		platformRunning = MenuUtility.PlatformMenu;
-
 		IMenuSystem.Current?.Shutdown();
-
-		// A game waiting on its own menu is the platform menu's - the main menu doesn't start on one. A game being
-		// played carries on, under whichever menu's up.
-		if ( wasPlatform && !platformRunning && Game.IsOnMenu )
-			Game.Close();
-
-		MenuScene.Scene?.Destroy();
-		MenuScene.Scene = null;
-
-		if ( !Application.IsEditor && !platformRunning )
-			SetupMenuScene();
-
 		IMenuSystem.Current?.Init();
 	}
 
@@ -463,7 +423,7 @@ internal sealed class MenuDll : IMenuDll
 	public static async void ListLobbies()
 	{
 		Log.Info( "Querying.." );
-		var list = await SteamMatchmaking.LobbyList.FilterDistanceWorldwide().WithMaxResults( 1000 ).RequestAsync( default );
+		var list = await SteamMatchmaking.LobbyList.WithMaxResults( 1000 ).RequestAsync( default );
 
 		foreach ( var item in list )
 		{
@@ -492,13 +452,8 @@ internal sealed class MenuDll : IMenuDll
 		return false;
 	}
 
-	public void OnRender( SwapChainHandle_t swapChain )
-	{
-		using var _ = EnterScope();
-
-		MenuScene.Render( swapChain );
-		CCameraRenderer.RenderOverlay( swapChain );
-	}
+	// A Borealis.Vulkan game window draws the overlay itself, last in its frame
+	public void OnRender( SwapChainHandle_t swapChain ) { }
 
 	void SetupFileWatch()
 	{

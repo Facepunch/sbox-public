@@ -1,6 +1,6 @@
 "Layer0"
 {
-	"shader"		"shaders/copytexture.shader_c"
+	"shader"		"shaders/passes/frame/copytexture.shader_c"
 	"Attributes"
 	{
 		"tools.toolsmaterial"		"1"

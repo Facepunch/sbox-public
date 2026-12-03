@@ -58,6 +58,18 @@ public abstract class BaseVirtualPanel : Panel
 	[Parameter]
 	public Action OnLastCell { get; set; }
 
+	// A containing control can use a modified wheel gesture before the viewport scrolls.
+	internal Func<Vector2, bool> HandleWheel { get; set; }
+
+	/// <summary>
+	/// Gives the containing control first use of the wheel, then scrolls normally.
+	/// </summary>
+	public override void OnMouseWheel( Vector2 value )
+	{
+		if ( HandleWheel?.Invoke( value ) == true ) return;
+		base.OnMouseWheel( value );
+	}
+
 	/// <summary>
 	/// Initializes the base virtual panel with default styles.
 	/// </summary>
@@ -276,6 +288,12 @@ public abstract class BaseVirtualPanel : Panel
 	/// </summary>
 	public int ItemCount => _items.Count;
 
+	internal void RefreshCells()
+	{
+		_cellData.Clear();
+		NeedsRebuild = true;
+	}
+
 	/// <summary>
 	/// Convenience helper that sets <see cref="Items"/>.
 	/// </summary>
@@ -325,7 +343,7 @@ public abstract class BaseVirtualPanel : Panel
 			_created[i] = panel;
 			_cellData[i] = data;
 
-			OnCreateCell?.Invoke( panel, data );
+			BuildCellContent( panel, data );
 
 			if ( _items.Count - 1 == i )
 			{
@@ -355,6 +373,11 @@ public abstract class BaseVirtualPanel : Panel
 			panel.StateHasChanged();
 		}
 	}
+
+	/// <summary>
+	/// Populates a newly visible cell through OnCreateCell.
+	/// </summary>
+	protected virtual void BuildCellContent( Panel cell, object item ) => OnCreateCell?.Invoke( cell, item );
 
 	private void OnCreatedLastCell()
 	{

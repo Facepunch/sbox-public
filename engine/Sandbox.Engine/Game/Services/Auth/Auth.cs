@@ -1,12 +1,43 @@
-﻿using System.Runtime.InteropServices;
-using System.Threading;
-using Steamworks;
-using Steamworks.Data;
+﻿using System.Threading;
+using Sandbox.SteamApi;
 
 namespace Sandbox.Services;
 
 public static class Auth
 {
+	// Native startup can deliver the prefetched ticket before account login begins.
+	static TaskCompletionSource<string> webTicket = new( TaskCreationOptions.RunContinuationsAsynchronously );
+
+	internal static async Task<string> GetWebTicketAsync()
+	{
+		var ticket = webTicket.Task;
+		if ( !SteamNative.Auth.RequestWebTicket() ) return null;
+
+		try
+		{
+			return await ticket.WaitAsync( TimeSpan.FromSeconds( 10 ) );
+		}
+		catch ( TimeoutException )
+		{
+			return null;
+		}
+	}
+
+	internal static void OnWebTicketReceived( string ticket )
+	{
+		var completion = webTicket;
+		if ( string.IsNullOrEmpty( ticket ) )
+			webTicket = new( TaskCreationOptions.RunContinuationsAsynchronously );
+
+		completion.TrySetResult( ticket );
+	}
+
+	internal static void CancelWebTicket()
+	{
+		SteamNative.Auth.CancelWebTicket();
+		OnWebTicketReceived( null );
+	}
+
 	/// <summary>
 	/// Get an auth token, which can be passed to the backend
 	/// </summary>
@@ -34,25 +65,9 @@ public static class Auth
 	/// <param name="targetSteamId"></param>
 	/// <param name="ticket"></param>
 	/// <returns></returns>
-	internal static unsafe HAuthTicket GetAuthTicket( ulong targetSteamId, out byte[] ticket )
+	internal static uint GetAuthTicket( ulong targetSteamId, out byte[] ticket )
 	{
-		var buffer = stackalloc byte[1024];
-		HAuthTicket handle;
-		uint ticketLength;
-
-		if ( Application.IsDedicatedServer )
-		{
-			var user = NativeEngine.Steam.SteamGameServer();
-			handle = user.GetAuthSessionTicket( targetSteamId, (IntPtr)buffer, out ticketLength );
-		}
-		else
-		{
-			var user = NativeEngine.Steam.SteamUser();
-			handle = user.GetAuthSessionTicket( targetSteamId, (IntPtr)buffer, out ticketLength );
-		}
-
-		ticket = new byte[ticketLength];
-		Marshal.Copy( (IntPtr)buffer, ticket, 0, (int)ticketLength );
+		ticket = SteamNative.Auth.GetTicket( targetSteamId, out var handle ) ?? [];
 		return handle;
 	}
 
@@ -62,16 +77,7 @@ public static class Auth
 	/// <param name="steamId"></param>
 	internal static void EndAuthSession( ulong steamId )
 	{
-		if ( Application.IsDedicatedServer )
-		{
-			var user = NativeEngine.Steam.SteamGameServer();
-			user.EndAuthSession( steamId );
-		}
-		else
-		{
-			var user = NativeEngine.Steam.SteamUser();
-			user.EndAuthSession( steamId );
-		}
+		SteamNative.Auth.EndSession( steamId );
 	}
 
 	/// <summary>
@@ -83,16 +89,7 @@ public static class Auth
 	{
 		fixed ( byte* ptr = ticket )
 		{
-			if ( Application.IsDedicatedServer )
-			{
-				var user = NativeEngine.Steam.SteamGameServer();
-				return user.BeginAuthSession( senderSteamId, (IntPtr)ptr, ticket.Length );
-			}
-			else
-			{
-				var user = NativeEngine.Steam.SteamUser();
-				return user.BeginAuthSession( senderSteamId, (IntPtr)ptr, ticket.Length );
-			}
+			return SteamNative.Auth.BeginSession( senderSteamId, (IntPtr)ptr, ticket.Length );
 		}
 	}
 
@@ -100,17 +97,8 @@ public static class Auth
 	/// Cancel an authentication ticket from a handle obtained by <see cref="GetAuthTicket"/>.
 	/// </summary>
 	/// <param name="handle"></param>
-	internal static void CancelAuthTicket( HAuthTicket handle )
+	internal static void CancelAuthTicket( uint handle )
 	{
-		if ( Application.IsDedicatedServer )
-		{
-			var user = NativeEngine.Steam.SteamGameServer();
-			user.CancelAuthTicket( handle );
-		}
-		else
-		{
-			var user = NativeEngine.Steam.SteamUser();
-			user.CancelAuthTicket( handle );
-		}
+		SteamNative.Auth.CancelTicket( handle );
 	}
 }

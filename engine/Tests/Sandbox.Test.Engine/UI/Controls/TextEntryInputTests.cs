@@ -78,7 +78,7 @@ public class TextEntryInputTests
 	{
 		var entry = Create();
 		entry.Numeric = true;
-		entry.OnPaste( "1.2.3" );
+		entry.InsertText( "1.2.3" );
 		Assert.AreEqual( "1.23", entry.Text );
 	}
 
@@ -89,7 +89,7 @@ public class TextEntryInputTests
 	{
 		var entry = Create( "ab" );
 		entry.CaretPosition = 1;
-		if ( paste ) entry.OnPaste( "\u0301" ); else entry.OnKeyTyped( '\u0301' );
+		if ( paste ) entry.InsertText( "\u0301" ); else entry.OnKeyTyped( '\u0301' );
 		Assert.AreEqual( "a\u0301b", entry.Text );
 		var caretAfterAccent = entry.CaretPosition;
 		entry.OnKeyTyped( 'x' );
@@ -102,7 +102,7 @@ public class TextEntryInputTests
 	{
 		var entry = Create();
 		entry.CharacterRegex = "^(?:\U0001F44D)$";
-		entry.OnPaste( "\U0001F44D" );
+		entry.InsertText( "\U0001F44D" );
 		Assert.AreEqual( "\U0001F44D", entry.Text );
 	}
 

@@ -24,7 +24,7 @@ internal partial class NativeWriter
 
 				foreach ( Function f in c.Functions )
 				{
-					IEnumerable<string> nativeArgs = c.SelfArg( true, f.Static ).Concat( f.Parameters ).Where( x => x.IsRealArgument ).Select( x => $"{x.DelegateType( Side.Native, Dir.Outgoing )} {x.Name}" );
+					IEnumerable<string> nativeArgs = c.SelfArg( true, f.Static ).Concat( f.Parameters ).Select( x => $"{x.DelegateType( Side.Native, Dir.Outgoing )} {x.Name}" );
 					string nativeArgS = string.Join( ", ", nativeArgs );
 
 					WriteLine( $"{f.Return.DelegateType( Side.Native, Dir.Outgoing )} (CC *{f.MangledName})( {nativeArgS.Trim( ',', ' ' )} ) = nullptr;" );

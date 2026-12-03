@@ -66,29 +66,9 @@ native class QPainter
 	void drawArc( QRectF rect, float a, float alen );
 	void drawPie( QRectF rect, float a, float alen );
 
-	inline void DrawPoly( QPoint[] points, int pointsCount )
-	{
-		QPolygonF polygon( pointsCount );
-		for ( int i=0; i<pointsCount; i++) polygon[i] = QPointF(points[i].x, points[i].y);
-
-		this->drawPolygon( polygon );
-	}
-
-	inline void DrawPoints( QPoint[] points, int pointsCount )
-	{
-		QPolygonF polygon( pointsCount );
-		for ( int i=0; i<pointsCount; i++) polygon[i] = QPointF(points[i].x, points[i].y);
-
-		this->drawPoints( polygon );
-	}
-
-	inline void DrawPolyLine( QPoint[] points, int pointsCount )
-	{
-		QPolygonF polygon( pointsCount );
-		for ( int i=0; i<pointsCount; i++) polygon[i] = QPointF(points[i].x, points[i].y);
-
-		this->drawPolyline( polygon );
-	}
+	void drawPolygon( QPointF[] points );
+	void drawPoints( QPointF[] points );
+	void drawPolyline( QPointF[] points );
 
 	inline void setBrush( QColor color )
 	{

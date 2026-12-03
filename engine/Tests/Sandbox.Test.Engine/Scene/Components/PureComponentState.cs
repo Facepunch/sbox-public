@@ -87,6 +87,42 @@ public class PureComponentStateTest : SceneTest
 	}
 
 	/// <summary>
+	/// GetAllByPriority returns every enabled SpawnPoint, highest Priority first,
+	/// skips disabled ones, and is empty for a scene without any.
+	/// </summary>
+	[TestMethod]
+	public void SpawnPointsByPriority()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		Assert.AreEqual( 0, SpawnPoint.GetAllByPriority( scene ).Count );
+
+		SpawnPoint Create( int priority )
+		{
+			var spawn = scene.CreateObject().Components.Create<SpawnPoint>();
+			spawn.Priority = priority;
+			return spawn;
+		}
+
+		var low = Create( -1 );
+		var a = Create( 0 );
+		var b = Create( 0 );
+		var top = Create( 5 );
+
+		var ordered = SpawnPoint.GetAllByPriority( scene );
+		Assert.AreEqual( 4, ordered.Count );
+		Assert.AreSame( top, ordered[0] );
+		CollectionAssert.AreEquivalent( new[] { a, b }, ordered.GetRange( 1, 2 ) );
+		Assert.AreSame( low, ordered[3] );
+
+		top.Enabled = false;
+		ordered = SpawnPoint.GetAllByPriority( scene );
+		Assert.AreEqual( 3, ordered.Count );
+		CollectionAssert.DoesNotContain( ordered, top );
+	}
+
+	/// <summary>
 	/// SceneInformation has no lifecycle at all - a fresh component reports an
 	/// empty metadata dictionary, and GetMetadata only emits the keys that have
 	/// actually been filled in.
@@ -552,9 +588,9 @@ public class PureComponentStateTest : SceneTest
 	}
 
 	/// <summary>
-	/// VolumetricFogController carries no [Property] members at all - its
-	/// GlobalScale defaults to 1 but is deliberately not part of the serialized
-	/// component, and having it enabled in a ticking scene is inert.
+	/// VolumetricFogController's GlobalScale defaults to 1 but is deliberately
+	/// not part of the serialized component, only its baked fog texture is, and
+	/// having it enabled in a ticking scene is inert.
 	/// </summary>
 	[TestMethod]
 	public void VolumetricFogControllerStateNotSerialized()
@@ -572,7 +608,6 @@ public class PureComponentStateTest : SceneTest
 
 		var json = (JsonObject)controller.Serialize();
 		Assert.IsFalse( json.ContainsKey( "GlobalScale" ) );
-		Assert.IsFalse( json.ContainsKey( "BakedFogTexture" ) );
 
 		for ( int i = 0; i < 10; i++ ) scene.GameTick();
 

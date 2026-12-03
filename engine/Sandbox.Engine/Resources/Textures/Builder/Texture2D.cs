@@ -3,7 +3,11 @@ using System.Runtime.InteropServices;
 
 namespace Sandbox
 {
-	public struct Texture2DBuilder
+	/// <summary>
+	/// Configures and creates a two-dimensional texture.
+	/// </summary>
+	[Expose]
+	public partial struct Texture2DBuilder
 	{
 		internal TextureBuilder config = new();
 		internal int Width { set => config._config.m_nWidth = (short)value; }
@@ -17,6 +21,7 @@ namespace Sandbox
 		internal int _dataLength = 0;
 		internal IntPtr _dataPtr = IntPtr.Zero;
 		internal bool _asAnonymous = true;
+		private Sequence[] _sequences;
 
 		internal bool HasData
 		{
@@ -250,6 +255,14 @@ namespace Sandbox
 				}
 			}
 
+			if ( _sequences is not null )
+				return FinishWithSequences();
+
+			return FinishTexture();
+		}
+
+		private Texture FinishTexture()
+		{
 			if ( _dataPtr != IntPtr.Zero )
 			{
 				return Texture.Create( _name, _asAnonymous, config, _dataPtr, _dataLength );

@@ -11,6 +11,7 @@ partial class PartyRoom
 		ChatMessage = 1001,
 		VoiceMessage = 1002,
 		Kicked = 1003,
+		JoinRequest = 1004,
 	}
 
 	public void SendChatMessage( string text )

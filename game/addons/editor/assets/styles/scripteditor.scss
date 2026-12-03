@@ -1,0 +1,47 @@
+@import "editor.scss";
+
+.script-editor
+{
+	flex-direction: column;
+
+	.splitcontainer, .treeview
+	{
+		min-height: 0;
+	}
+
+	.split-left, .split-right, .solution-explorer
+	{
+		flex-direction: column;
+		overflow: hidden;
+	}
+
+	.treeview, .solution-explorer .textentry
+	{
+		flex-grow: 1;
+	}
+
+	.editor-message
+	{
+		padding: 8px 10px;
+		flex-shrink: 0;
+		background-color: rgba( $danger, 0.22 );
+	}
+
+	.close-overlay
+	{
+		position: absolute;
+		inset: 0;
+		align-items: center;
+		justify-content: center;
+		background-color: rgba( black, 0.6 );
+	}
+
+	.close-dialog
+	{
+		flex-direction: column;
+		padding: 24px;
+		gap: 20px;
+		background-color: $surface;
+		border: 1px solid $line;
+	}
+}

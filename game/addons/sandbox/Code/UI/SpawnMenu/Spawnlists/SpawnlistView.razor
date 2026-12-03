@@ -1,0 +1,309 @@
+@using Sandbox;
+@using Sandbox.UI;
+@inherits Panel
+@namespace Sandbox
+
+@{
+    var data = GetData();
+    var items = VisibleItems( data );
+}
+
+<SpawnMenuContent>
+    <Header>
+        <div class="spawnlist-header @( Resource is null ? "has-identity" : "" )">
+			<SpawnMenuToolbar>
+				<Left>
+					@if ( Resource is null )
+					{
+						<div class="spawnlist-identity">
+							<div class="title-row">
+								<IconPanel class="identity-icon" Text="collections_bookmark" />
+								@if ( _editMode && CanEdit )
+								{
+									<TextEntry @ref=NameEntry Value=@data.Name Placeholder="#spawnmenu.spawnlist.name_placeholder" onblur=@SaveName />
+								}
+								else
+								{
+									<Label class="spawnlist-name" Tokenize=@false Text=@data.Name />
+								}
+							</div>
+							<div class="meta">
+								<span><IconPanel Text="widgets" /> @SpawnlistData.ItemCountText(items.Count(item => item.IsContent))</span>
+							</div>
+						</div>
+					}
+					else
+					{
+						<SpawnMenuSearchEntry Value:bind=@Filter />
+					}
+				</Left>
+				<Right>
+					@if ( CanEdit )
+					{
+						<UIButton Icon="edit" Tooltip="#spawnmenu.spawnlist.edit" Active=@_editMode @onclick=@ToggleEditMode />
+						<UIButton Icon="delete" Tooltip="#spawnmenu.spawnlist.delete" @onclick=@OnDelete />
+					}
+				</Right>
+			</SpawnMenuToolbar>
+
+            @if ( _editMode )
+            {
+                <div class="edit-bar">
+                    <div class="edit-instructions">
+                        <label>@Game.Language.GetPhrase( "spawnmenu.spawnlist.edit_instructions" )</label>
+                    </div>
+                    <div class="edit-actions">
+                        <UIButton Icon="horizontal_rule" Text="#spawnmenu.spawnlist.add_divider" @onclick=@AddDivider />
+                        <UIButton Icon="label" Text="#spawnmenu.spawnlist.add_title" @onclick=@AddTitle />
+                    </div>
+                </div>
+            }
+        </div>
+    </Header>
+
+    <Body>
+        @if ( data.Items.Count == 0 )
+        {
+            <SpawnMenuEmptyState Icon="format_list_bulleted" Title="#spawnmenu.spawnlist.empty_title" Subtitle="#spawnmenu.spawnlist.empty_instructions" />
+        }
+        else if ( items.Count == 0 )
+        {
+            <SpawnMenuEmptyState Icon="search_off" />
+        }
+        else
+        {
+            <MixedVirtualGrid @ref=Grid class="@IconSize.CssClass() @( _editMode ? "editing" : "" )" Items=@items ItemSize=@IconSize.ItemSize() CanAcceptDrop=@CanAcceptDrop OnDropIndex=@OnDropIndex>
+                <Item Context="item">
+                    @if ( item is SpawnlistItem spawnItem )
+                    {
+                        @if ( spawnItem.IsContent )
+                        {
+                            <SpawnMenuIcon Ident="@spawnItem.Ident" Title="@spawnItem.Title" Icon="@spawnItem.Icon" SpawnlistItemId=@spawnItem.Id HideText=@(IconSize == SpawnMenuIconSize.Small) Tooltip=@(IconSize == SpawnMenuIconSize.Small ? spawnItem.Title : "") />
+                        }
+                        else
+                        {
+                            <SpawnlistLayoutItem Item=@spawnItem Editing=@CanReorder OnRename=@RenameItem OnRemove=@RemoveItem />
+                        }
+                    }
+                </Item>
+            </MixedVirtualGrid>
+        }
+    </Body>
+</SpawnMenuContent>
+
+@code
+{
+    /// <summary>
+    /// A spawnlist stored locally by the player.
+    /// </summary>
+    public Storage.Entry Entry { get; set; }
+
+    /// <summary>
+    /// An authored spawnlist that ships with the game. Always read-only.
+    /// </summary>
+    public SpawnlistResource Resource { get; set; }
+
+    SpawnlistData _cachedData;
+    RealTimeSince _lastRefresh;
+    bool _editMode;
+    MixedVirtualGrid Grid;
+    TextEntry NameEntry;
+    bool FocusName;
+
+    /// <summary>
+    /// Search text, only the built-in lists have a box for it since editing can't reorder a filtered list.
+    /// </summary>
+    string Filter { get; set; }
+
+    SpawnMenuIconSize IconSize => SpawnMenuIconSizeExtensions.Current;
+    SpawnMenuIconSize _lastIconSize = SpawnMenuIconSizeExtensions.Current;
+
+    IReadOnlyList<SpawnlistItem> VisibleItems( SpawnlistData data )
+    {
+        var visible = data.Items.Where( SpawnMenuModels.IsVisible );
+        if ( string.IsNullOrWhiteSpace( Filter ) ) return visible.ToList();
+
+        return visible.Where( item => item.IsContent && ((item.Title?.Contains( Filter, StringComparison.CurrentCultureIgnoreCase ) ?? false)
+            || item.Ident.Contains( Filter, StringComparison.OrdinalIgnoreCase )) ).ToList();
+    }
+
+    /// <summary>
+    /// Whether the player can rearrange items in this list.
+    /// </summary>
+    public bool CanReorder => _editMode && CanEdit;
+
+    bool CanEdit => Entry?.Files.IsReadOnly == false;
+
+    SpawnlistData LoadData() => Resource?.ToData() ?? SpawnlistData.Load( Entry );
+
+    SpawnlistData GetData()
+    {
+        if ( _cachedData == null )
+        {
+            _cachedData = LoadData();
+            _lastRefresh = 0;
+        }
+
+        return _cachedData;
+    }
+
+    public void RefreshCache()
+    {
+        _cachedData = LoadData();
+        _lastRefresh = 0;
+        StateHasChanged();
+    }
+
+    public override void Tick()
+    {
+        base.Tick();
+
+        // picked here or in another list, the tiles' text depends on the size
+        if ( _lastIconSize != IconSize )
+        {
+            _lastIconSize = IconSize;
+            if ( Grid.IsValid() ) Grid.RecreateCells();
+        }
+
+        // Periodically check for changes from other tabs
+        if ( _lastRefresh > 1f )
+        {
+            SpawnMenuModels.RefreshIfLoaded();
+            var fresh = LoadData();
+            if ( fresh.Name != _cachedData?.Name || !ItemsMatch( fresh.Items, _cachedData?.Items, Entry?.Files.IsReadOnly == false ) )
+            {
+                _cachedData = fresh;
+                StateHasChanged();
+            }
+            _lastRefresh = 0;
+        }
+    }
+
+    protected override int BuildHash() => HashCode.Combine( _cachedData?.Items?.Count, _cachedData?.Name, _editMode, CanEdit, Filter, IconSize, SpawnMenuModels.ViewModels );
+
+    /// <summary>
+    /// Starts editing the list name in its header.
+    /// </summary>
+    internal void EditName()
+    {
+        if ( !CanEdit ) return;
+
+        SetEditMode( true );
+        FocusName = true;
+        StateHasChanged();
+    }
+
+    protected override void OnAfterTreeRender( bool firstTime )
+    {
+        base.OnAfterTreeRender( firstTime );
+        if ( !FocusName || !NameEntry.IsValid() ) return;
+
+        FocusName = false;
+        NameEntry.Focus();
+        NameEntry.CaretPosition = NameEntry.TextLength;
+    }
+
+    void SaveName()
+    {
+        if ( !CanEdit || !NameEntry.IsValid() ) return;
+
+        var name = NameEntry.Text.Trim();
+        if ( name.Length == 0 )
+        {
+            NameEntry.Text = GetData().Name;
+            return;
+        }
+
+        if ( name == GetData().Name ) return;
+
+        SpawnlistData.Rename( Entry, name );
+        RefreshCache();
+        Ancestors.OfType<SpawnlistsPage>().FirstOrDefault()?.RefreshList();
+    }
+
+    void ToggleEditMode()
+    {
+        if ( !CanEdit ) return;
+        SetEditMode( !_editMode );
+    }
+
+    void SetEditMode( bool editing )
+    {
+        if ( _editMode == editing ) return;
+
+        _editMode = editing;
+        if ( Grid.IsValid() ) Grid.RecreateCells();
+        StateHasChanged();
+    }
+
+    void AddTitle()
+    {
+        SpawnlistData.AddMarker( Entry, SpawnlistItemKind.Title, Game.Language.GetPhrase( "spawnmenu.spawnlist.new_section" ) );
+        RefreshCache();
+    }
+
+    void AddDivider()
+    {
+        SpawnlistData.AddMarker( Entry, SpawnlistItemKind.Divider );
+        RefreshCache();
+    }
+
+    public bool CanAcceptDrop( PanelEvent e )
+    {
+        if ( !CanReorder ) return false;
+        var drag = DragHandler.Current ?? e?.Target?.UserData as DragData;
+        return drag is not null && drag.SpawnlistItemId != Guid.Empty;
+    }
+
+    void OnDropIndex( int index, PanelEvent e )
+    {
+        var drag = DragHandler.Current ?? e.Target?.UserData as DragData;
+        if ( drag is null || drag.SpawnlistItemId == Guid.Empty ) return;
+
+        drag.Handled = true;
+        if ( drag.Source is not null ) drag.Source.UserData = null;
+        var data = GetData();
+        var visible = VisibleItems( data );
+        var destination = index < visible.Count ? data.Items.IndexOf( visible[index] ) : data.Items.Count;
+        SpawnlistData.MoveItem( Entry, drag.SpawnlistItemId, destination );
+        RefreshCache();
+    }
+
+    void RenameItem( Guid id, string title )
+    {
+        title = title?.Trim() ?? "";
+        SpawnlistData.RenameItem( Entry, id, title );
+        var item = _cachedData?.Items.FirstOrDefault( item => item.Id == id );
+        if ( item is not null ) item.Title = title;
+        StateHasChanged();
+    }
+
+    static bool ItemsMatch( IReadOnlyList<SpawnlistItem> left, IReadOnlyList<SpawnlistItem> right, bool compareIds )
+    {
+        if ( left is null || right is null ) return left == right;
+        if ( left.Count != right.Count ) return false;
+
+        for ( var i = 0; i < left.Count; i++ )
+        {
+            var a = left[i];
+            var b = right[i];
+            if ( (compareIds && a.Id != b.Id) || a.Kind != b.Kind || a.Ident != b.Ident || a.Title != b.Title || a.Icon != b.Icon )
+                return false;
+        }
+
+        return true;
+    }
+
+    void RemoveItem( Guid id )
+    {
+        SpawnlistData.RemoveItem( Entry, id );
+        RefreshCache();
+    }
+
+    void OnDelete()
+    {
+        if ( Entry is null ) return;
+        var page = Ancestors.OfType<SpawnlistsPage>().FirstOrDefault();
+        page?.Collection.Delete( Entry );
+    }
+}

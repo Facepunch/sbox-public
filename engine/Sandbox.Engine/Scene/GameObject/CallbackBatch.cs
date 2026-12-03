@@ -47,11 +47,13 @@ class CallbackBatch : System.IDisposable
 			if ( Actions.Count == 0 )
 				return;
 
+			var profiling = Profiler.ScopesActive;
 			foreach ( var action in Actions )
 			{
 				try
 				{
 					using var scope = action.Scene is not null ? new ScenePushScope( action.Scene ) : default;
+					using var cpu = profiling && (action.Target is not null || action.FallbackAction is not null) ? GetProfileScope( action ).Start() : default;
 
 					switch ( action.Target )
 					{
@@ -70,6 +72,10 @@ class CallbackBatch : System.IDisposable
 				}
 			}
 		}
+
+		static ProfileScope GetProfileScope( ActionTarget action ) => action.Target is { } target
+			? ProfileCallbackScopes.ForType( target.GetType(), action.name )
+			: ProfileCallbackScopes.ForMethod( action.FallbackAction.Method );
 	}
 
 	Dictionary<CommonCallback, Group> Groups = new();
@@ -119,6 +125,27 @@ class CallbackBatch : System.IDisposable
 		instance._previous = Current;
 		Current = instance;
 		return Current;
+	}
+
+	/// <summary>
+	/// Step out of the batch that is running, until <see cref="Reattach"/>. What happens in between batches and
+	/// executes on its own, exactly as it does at the top level. For building something self-contained from inside
+	/// another operation, such as a resource loaded on demand part way through a deserialize, which has to be
+	/// complete when it is handed back.
+	/// </summary>
+	public static CallbackBatch Detach()
+	{
+		var running = Current;
+		Current = null;
+		return running;
+	}
+
+	/// <summary>
+	/// Hand back the batch that <see cref="Detach"/> stepped out of.
+	/// </summary>
+	public static void Reattach( CallbackBatch running )
+	{
+		Current = running;
 	}
 
 	/// <summary>

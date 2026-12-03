@@ -23,7 +23,9 @@ public partial class PolygonMesh
 			{
 				if ( !hasTextureCoords )
 				{
-					mesh.ComputeFaceTextureCoordinatesFromParameters();
+					// Legacy files stored texture axes and offsets in units of the material's first texture.
+					var sizes = mesh.Materials.Select( MaterialTextureSize ).ToArray();
+					mesh.ComputeFaceTextureCoordinatesFromParameters( mesh.FaceHandles, mesh.Transform, sizes, 0.25f, MaterialTextureSize( mesh.DefaultMaterial ) );
 				}
 				else
 				{
@@ -53,6 +55,13 @@ public partial class PolygonMesh
 					}
 				}
 
+				// Earlier VMAP imports wrote these settings outside the mesh blob.
+				else if ( propertyName == "HammerCollisionError" )
+					mesh.CollisionTolerance = reader.GetSingle();
+
+				else if ( propertyName == "HammerTriangulationTransform" )
+					mesh.TriangulationTransform = Json.Deserialize<Transform>( ref reader );
+
 				// Legacy: Position/Rotation are no longer written. They were world-space values
 				// that got overwritten by MeshComponent on enable. Kept for backward compat with
 				// old data that may not have TextureCoord and needs these to reconstruct UVs.
@@ -71,26 +80,11 @@ public partial class PolygonMesh
 				else if ( propertyName == nameof( Colors ) )
 					mesh.Colors.CopyFrom( JsonSerializer.Deserialize<Color32[]>( ref reader ) );
 
-				else if ( propertyName == "TextureOrigin" )
-				{
-					if ( reader.TokenType == JsonTokenType.StartArray )
-					{
-						mesh.TextureOriginUnused.CopyFrom( JsonSerializer.Deserialize<Vector3[]>( ref reader ) );
-					}
-					else
-					{
-						JsonSerializer.Deserialize<Vector3>( ref reader );
-					}
-				}
-
 				else if ( propertyName == nameof( TextureCoord ) )
 				{
 					mesh.TextureCoord.CopyFrom( JsonSerializer.Deserialize<Vector2[]>( ref reader ) );
 					hasTextureCoords = true;
 				}
-
-				else if ( propertyName == "TextureRotation" )
-					mesh.TextureRotationUnused.CopyFrom( JsonSerializer.Deserialize<Rotation[]>( ref reader ) );
 
 				// Legacy: Texture parameters are no longer written. They are world-space derived
 				// values recomputed at runtime from TextureCoord via ComputeFaceTextureParametersFromCoordinates().
@@ -106,9 +100,6 @@ public partial class PolygonMesh
 
 				else if ( propertyName == nameof( TextureOffset ) )
 					mesh.TextureOffset.CopyFrom( JsonSerializer.Deserialize<Vector2[]>( ref reader ) );
-
-				else if ( propertyName == "TextureAngle" )
-					mesh.TextureAngleUnused.CopyFrom( JsonSerializer.Deserialize<float[]>( ref reader ) );
 
 				else if ( propertyName == nameof( MaterialIndex ) )
 					mesh.MaterialIndex.CopyFrom( JsonSerializer.Deserialize<int[]>( ref reader ) );
@@ -154,7 +145,7 @@ public partial class PolygonMesh
 				}
 				else
 				{
-					throw new JsonException( $"Unrecognized property: {propertyName}" );
+					reader.Skip();
 				}
 			}
 		}
@@ -175,13 +166,13 @@ public partial class PolygonMesh
 		// serialized because they are world-space dependent and derived at runtime.
 		// MeshComponent sets Mesh.Transform = WorldTransform on enable/transform change, which
 		// triggers ComputeFaceTextureParametersFromCoordinates() to recompute them from TextureCoord.
-		var blob = MeshBlob.FromMesh( mesh );
+		var data = MeshBlob.FromMesh( mesh ).ToBytes();
 		writer.WritePropertyName( "Data" );
 
 		if ( BlobDataSerializer.IsActive )
-			Json.Serialize( writer, blob );
+			Json.Serialize( writer, MeshBlob.Deferred( data ) );
 		else
-			writer.WriteBase64StringValue( blob.ToBytes() );
+			writer.WriteBase64StringValue( data );
 
 		if ( mesh._materialsById.Count > 0 )
 		{
@@ -205,8 +196,16 @@ public partial class PolygonMesh
 	{
 		public override int Version => 1;
 
+		// Read on first use: a blob written by a context it's read back from carries only its bytes
+		protected override bool LoadOnDemand => true;
+
+		float CollisionTolerance;
+		Transform? TriangulationTransform;
+
 		public byte[] Topology { get; set; } = Array.Empty<byte>();
 		public Vector3[] Positions { get; set; } = Array.Empty<Vector3>();
+		public Vector3[] CornerNormals { get; set; } = [];
+		public Color32[] SecondaryBlends { get; set; } = Array.Empty<Color32>();
 		public Color32[] Blends { get; set; } = Array.Empty<Color32>();
 		public Color32[] Colors { get; set; } = Array.Empty<Color32>();
 		public Vector2[] TextureCoord { get; set; } = Array.Empty<Vector2>();
@@ -223,19 +222,31 @@ public partial class PolygonMesh
 
 		const int SectionCount = 7;
 
+		// Set for writing: Serialize reads the mesh's streams in place instead of copies.
+		// The array properties below are only filled by reading.
+		PolygonMesh _source;
+
 		public static MeshBlob FromMesh( PolygonMesh mesh ) => new()
 		{
-			Topology = mesh.Topology.Serialize(),
-			Positions = mesh.Positions.ToArray(),
-			Blends = mesh.Blends.ToArray(),
-			Colors = mesh.Colors.ToArray(),
-			TextureCoord = mesh.TextureCoord.ToArray(),
-			MaterialIndex = mesh.MaterialIndex.ToArray(),
-			EdgeFlags = mesh.EdgeFlags.ToArray(),
+			_source = mesh,
+			CollisionTolerance = mesh.CollisionTolerance,
+			TriangulationTransform = mesh.TriangulationTransform,
 		};
+
+		/// <summary>
+		/// A blob holding <paramref name="data"/> (from <see cref="ToBytes"/>): saved as is, deserialized only if read.
+		/// </summary>
+		public static MeshBlob Deferred( byte[] data )
+		{
+			var blob = new MeshBlob();
+			blob.TryDeferLoad( data );
+			return blob;
+		}
 
 		public void ApplyTo( PolygonMesh mesh )
 		{
+			EnsureLoaded();
+
 			using ( var ms = new MemoryStream( Topology ) )
 			using ( var br = new BinaryReader( ms ) )
 			{
@@ -243,7 +254,11 @@ public partial class PolygonMesh
 			}
 
 			mesh.Positions.CopyFrom( Positions );
+			if ( CollisionTolerance > 0 ) mesh.CollisionTolerance = CollisionTolerance;
+			if ( TriangulationTransform.HasValue ) mesh.TriangulationTransform = TriangulationTransform;
 			mesh.Blends.CopyFrom( Blends );
+			if ( CornerNormals.Length > 0 ) mesh.EnsureCornerNormals().CopyFrom( CornerNormals );
+			if ( SecondaryBlends.Length > 0 ) mesh.EnsureSecondaryBlends().CopyFrom( SecondaryBlends );
 			mesh.Colors.CopyFrom( Colors );
 			mesh.TextureCoord.CopyFrom( TextureCoord );
 			mesh.MaterialIndex.CopyFrom( MaterialIndex );
@@ -253,16 +268,39 @@ public partial class PolygonMesh
 		public override void Serialize( ref Writer writer )
 		{
 			ref var stream = ref writer.Stream;
+			var mesh = _source ?? throw new InvalidOperationException( "Mesh blobs are only written from a mesh" );
+			var cornerNormals = mesh.CornerNormals is null ? default : mesh.CornerNormals.AsSpan();
+			var secondaryBlends = mesh.SecondaryBlends is null ? default : mesh.SecondaryBlends.AsSpan();
 
-			stream.Write( SectionCount );
+			stream.Write( SectionCount + (secondaryBlends.Length > 0 ? 1 : 0) + (cornerNormals.Length > 0 ? 1 : 0)
+				+ (CollisionTolerance > 0 ? 1 : 0) + (TriangulationTransform.HasValue ? 1 : 0) );
+			if ( CollisionTolerance > 0 )
+			{
+				stream.Write( "collisiontolerance" );
+				stream.Write( sizeof( float ) );
+				stream.Write( CollisionTolerance );
+			}
+			if ( TriangulationTransform is { } t )
+			{
+				stream.Write( "triangulationtransform" );
+				stream.Write( 10 * sizeof( float ) );
+				stream.Write( t.Position );
+				stream.Write( t.Rotation );
+				stream.Write( t.Scale );
+			}
+			if ( cornerNormals.Length > 0 ) WriteSection( ref stream, "cornernormals", cornerNormals );
+			if ( secondaryBlends.Length > 0 ) WriteSection( ref stream, "secondaryblends", secondaryBlends );
 
-			WriteSection( ref stream, SectionTopology, Topology );
-			WriteSection( ref stream, SectionPositions, Positions );
-			WriteSection( ref stream, SectionBlends, Blends );
-			WriteSection( ref stream, SectionColors, Colors );
-			WriteSection( ref stream, SectionTextureCoord, TextureCoord );
-			WriteSection( ref stream, SectionMaterialIndex, MaterialIndex );
-			WriteSection( ref stream, SectionEdgeFlags, EdgeFlags );
+			stream.Write( SectionTopology );
+			stream.Write( mesh.Topology.SerializedSize );
+			mesh.Topology.Serialize( ref stream );
+
+			WriteSection( ref stream, SectionPositions, mesh.Positions.AsSpan() );
+			WriteSection( ref stream, SectionBlends, mesh.Blends.AsSpan() );
+			WriteSection( ref stream, SectionColors, mesh.Colors.AsSpan() );
+			WriteSection( ref stream, SectionTextureCoord, mesh.TextureCoord.AsSpan() );
+			WriteSection( ref stream, SectionMaterialIndex, mesh.MaterialIndex.AsSpan() );
+			WriteSection( ref stream, SectionEdgeFlags, mesh.EdgeFlags.AsSpan() );
 		}
 
 		public override void Deserialize( ref Reader reader )
@@ -278,8 +316,16 @@ public partial class PolygonMesh
 
 				switch ( name )
 				{
+					case "collisiontolerance" or "hammercollisionerror" when byteLength == sizeof( float ):
+						CollisionTolerance = stream.Read<float>();
+						break;
+					case "triangulationtransform" or "hammertriangulationtransform" when byteLength == 10 * sizeof( float ):
+						TriangulationTransform = new Transform( stream.Read<Vector3>(), stream.Read<Rotation>(), stream.Read<Vector3>() );
+						break;
 					case SectionTopology: Topology = ReadBytes( ref stream, byteLength ); break;
 					case SectionPositions: Positions = ReadSection<Vector3>( ref stream, byteLength ); break;
+					case "cornernormals": CornerNormals = ReadSection<Vector3>( ref stream, byteLength ); break;
+					case "secondaryblends": SecondaryBlends = ReadSection<Color32>( ref stream, byteLength ); break;
 					case SectionBlends: Blends = ReadSection<Color32>( ref stream, byteLength ); break;
 					case SectionColors: Colors = ReadSection<Color32>( ref stream, byteLength ); break;
 					case SectionTextureCoord: TextureCoord = ReadSection<Vector2>( ref stream, byteLength ); break;

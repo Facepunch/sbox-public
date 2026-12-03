@@ -17,14 +17,21 @@ public static class AvatarCatalog
 	/// </summary>
 	static int madeWith = -1;
 
-	public static IEnumerable<Clothing> All
+	public static IEnumerable<Clothing> All => Made.Where( x => IsOwned( x ) || IsForSale( x ) );
+
+	/// <summary>
+	/// What's gone from the shop and isn't yours, but is bought and sold on the Steam Community Market
+	/// </summary>
+	public static IEnumerable<Clothing> Market => Made.Where( OnMarket );
+
+	static List<Clothing> Made
 	{
 		get
 		{
 			if ( all is null || madeWith != Inventory.Definitions.Count )
 				Make();
 
-			return all.Where( x => IsOwned( x ) || IsForSale( x ) );
+			return all;
 		}
 	}
 
@@ -35,7 +42,10 @@ public static class AvatarCatalog
 
 		foreach ( var clothing in ResourceLibrary.GetAll<Clothing>() )
 		{
-			if ( !clothing.ResourcePath.StartsWith( "models/citizen_clothes/" ) ) continue;
+			// Built-in player models live alongside their model assets in Default Content.
+			if ( !clothing.ResourcePath.StartsWith( "models/citizen_clothes/" )
+				&& !(clothing.ReplacesBody && clothing.ResourcePath.StartsWith( "models/player/" )) )
+				continue;
 
 			all.Add( clothing );
 		}
@@ -45,7 +55,8 @@ public static class AvatarCatalog
 			if ( all.Any( x => x.SteamItemDefinitionId == item.Id ) )
 				continue;
 
-			if ( item.StoreHidden && !Inventory.HasItem( item.Id ) )
+			// Hidden from the shop, but kept if it can be found on the market
+			if ( item.StoreHidden && !Inventory.HasItem( item.Id ) && !item.Marketable )
 				continue;
 
 			var clothing = new Clothing
@@ -75,6 +86,12 @@ public static class AvatarCatalog
 	}
 
 	/// <summary>
+	/// Not yours and not for sale, but on the Steam Community Market
+	/// </summary>
+	public static bool OnMarket( Clothing clothing ) =>
+		!IsOwned( clothing ) && !IsForSale( clothing ) && Definition( clothing )?.Marketable == true;
+
+	/// <summary>
 	/// In the shop - yours already or not: more can be bought
 	/// </summary>
 	public static bool InShop( Clothing clothing ) => IsForSale( clothing );
@@ -83,7 +100,7 @@ public static class AvatarCatalog
 		clothing.SteamItemDefinitionId is { } id ? Inventory.Items.Count( x => x.DefinitionId == id ) : 0;
 
 	public static Inventory.ItemDefinition Definition( Clothing clothing ) =>
-		clothing.SteamItemDefinitionId is { } id ? Inventory.Definitions.FirstOrDefault( x => x.Id == id ) : null;
+		clothing.SteamItemDefinitionId is { } id ? Inventory.FindDefinition( id ) : null;
 
 	static Dictionary<string, Inventory.ItemDefinition> fromWorkshop;
 	static int fromWorkshopWith = -1;

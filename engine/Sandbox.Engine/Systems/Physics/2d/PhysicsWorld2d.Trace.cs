@@ -281,7 +281,13 @@ internal sealed partial class PhysicsWorld2d
 	public override unsafe IEnumerable<GameObject> FindInPhysics( Sphere sphere )
 	{
 		var results = new HashSet<GameObject>();
-		if ( !IsValid ) return results;
+		FindInPhysics( sphere, results );
+		return results;
+	}
+
+	internal override unsafe void FindInPhysics( Sphere sphere, HashSet<GameObject> results )
+	{
+		if ( !IsValid ) return;
 
 		var handle = GCHandle.Alloc( results );
 		var filter = new b2QueryFilter { categoryBits = ulong.MaxValue, maskBits = ulong.MaxValue };
@@ -301,8 +307,6 @@ internal sealed partial class PhysicsWorld2d
 		{
 			handle.Free();
 		}
-
-		return results;
 	}
 
 	public override unsafe IEnumerable<GameObject> FindInPhysics( BBox box )
@@ -360,6 +364,9 @@ internal sealed partial class PhysicsWorld2d
 			if ( written >= result.Length ) break;
 			result[written++] = body;
 		}
+
+		// The set outlives the query on this thread: the bodies would keep their scene alive after it's gone
+		bodies.Clear();
 		return written;
 	}
 

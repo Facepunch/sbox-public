@@ -2,7 +2,7 @@
   "Images": null,
   "Sequences": [
     {
-      "Source": "textures/particles/noise_ring.psd",
+      "Source": "textures/particles/noise_ring.png",
       "IsLooping": true,
       "FlipBook": false,
       "Columns": 0,

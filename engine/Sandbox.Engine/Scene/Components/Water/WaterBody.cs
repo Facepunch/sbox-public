@@ -29,22 +29,20 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 
 	GameObject _surface;
 	string _surfaceTag;
-	Material _builtMaterial;
 	Vector2 _renderCenter;
 	Vector2 _renderHalfSize;
-	Vector2 _builtHalfSize;
-	ClipmapLayout _builtLayout;
-	float _builtRise;
-	float _builtHorizontal;
+	ClipmapLayout _layout;
+	readonly SurfaceMesh[] _surfaceMeshes = new SurfaceMesh[3];
 
 	internal float CaptureDisplacement => RenderWaves ? MathF.Max( 0, WaveHeight ) : 0;
 	float RenderHorizontalDisplacement => RenderWaves
 		? MathF.Max( 4, MathF.Max( WaveLength, WaveWidth ) ) * Math.Clamp( WaveSteepness, 0, 1 ) / MathF.Tau : 0;
 
 	ModelRenderer _renderer;
-	CommandList[] _captureLists;
-	int _captureList;
-	TagSet _captureExclusions;
+	readonly SurfaceAttributes _surfaceAttributes = new();
+	CommandList _captures;
+	EnvironmentBinding? _recordedEnvironment;
+	RefractionCapture _refractionCapture;
 	static readonly List<CameraComponent> _cameras = [];
 
 	/// <summary>
@@ -68,8 +66,8 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 		_surface.Tags.Add( _surfaceTag );
 		_renderer = _surface.Components.Create<ModelRenderer>();
 		_renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
-		_captureLists = [new( "Water captures" ), new( "Water captures" )];
-		_captureExclusions = new TagSet( [Id.ToString( "N" )] );
+		_captures = new( "Water captures" );
+		_refractionCapture = new RefractionCapture( _surfaceTag );
 		_surface.Enabled = true;
 		UpdateSurface( ViewingCamera() );
 	}
@@ -89,28 +87,26 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 		UpdateRenderDomain( viewer, layout );
 		float rise = MathF.Max( 0.1f, CaptureDisplacement );
 		float horizontal = RenderHorizontalDisplacement;
-		var material = ActiveMaterial;
-		if ( _builtHalfSize != _renderHalfSize || _builtLayout != layout
-			|| _builtRise != rise || _builtHorizontal != horizontal
-			|| _builtMaterial != material )
-			RebuildMesh( layout, rise, horizontal, material );
+		var mesh = SurfaceMeshFor( layout, _renderHalfSize, rise, horizontal, ActiveMaterial );
+		if ( _renderer.Model != mesh.Model )
+			_renderer.Model = mesh.Model;
 
+		_layout = layout;
 		_surface.WorldTransform = new Transform( FromSurface( _renderCenter ), WorldRotation, 1 );
-		var attributes = _renderer.Attributes;
+		var attributes = _surfaceAttributes.For( _renderer.Attributes );
 		attributes.Set( "Origin", SurfaceOrigin );
 		attributes.Set( "HalfSize", new Vector2( MathF.Max( 0.05f, MathF.Abs( Size.x * WorldScale.x ) * 0.5f ),
 			MathF.Max( 0.05f, MathF.Abs( Size.y * WorldScale.y ) * 0.5f ) ) );
 		attributes.Set( "WaterOcean", Ocean );
 		attributes.Set( "DetailTime", DetailTime );
 		attributes.Set( "GridCamera", viewer.IsValid() ? viewer.WorldPosition : SurfaceOrigin );
-		attributes.Set( "ClipmapLevels", _builtLayout.Levels );
-		attributes.Set( "ClipmapCells", _builtLayout.Cells );
-		attributes.Set( "ClipmapBaseCell", _builtLayout.BaseCell );
+		attributes.Set( "ClipmapLevels", layout.Levels );
+		attributes.Set( "ClipmapCells", layout.Cells );
+		attributes.Set( "ClipmapBaseCell", layout.BaseCell );
 		SetWaveAttributes( attributes );
 		attributes.Set( "AxisX", WorldRotation.Forward );
 		attributes.Set( "AxisY", WorldRotation.Left );
 		attributes.Set( "SurfaceNormal", WorldRotation.Up );
-		SetReflectionAttributes( attributes );
 		UpdateReflectionPlane( attributes );
 		SetOverlayAttributes( attributes );
 	}
@@ -139,13 +135,51 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 	}
 
 	/// <summary>
+	/// A built surface model: the clipmap for one cell count, with room for <see cref="Levels"/> levels.
+	/// </summary>
+	sealed class SurfaceMesh
+	{
+		public int Levels;
+		public bool Ocean;
+		public Vector2 Half;
+		public float Rise;
+		public float Horizontal;
+		public Material Material;
+		public Model Model;
+	}
+
+	/// <summary>
+	/// The surface model for a clipmap layout. Each cell count keeps its own model, built with room for the most levels it
+	/// has needed; the shader collapses the levels past <c>ClipmapLevels</c>, and the base cell is only an attribute. A
+	/// detail change while the camera moves therefore switches attributes, or models already built, and doesn't make a mesh.
+	/// An ocean's bounds only grow, so a coarser level that reaches further doesn't rebuild either.
+	/// </summary>
+	SurfaceMesh SurfaceMeshFor( ClipmapLayout layout, Vector2 half, float rise, float horizontal, Material material )
+	{
+		ref var slot = ref _surfaceMeshes[Math.Clamp( System.Numerics.BitOperations.Log2( (uint)(layout.Cells / MinClipmapCells) ), 0, _surfaceMeshes.Length - 1 )];
+		var built = slot;
+		if ( built is not null && built.Levels >= layout.Levels && built.Rise == rise && built.Horizontal == horizontal
+			&& built.Material == material && built.Ocean == Ocean && (Ocean ? built.Half.x >= half.x && built.Half.y >= half.y : built.Half == half) )
+			return built;
+
+		int levels = layout.Levels;
+		if ( built is not null )
+		{
+			levels = Math.Max( levels, built.Levels );
+			if ( Ocean && built.Ocean )
+				half = Vector2.Max( half, built.Half );
+		}
+
+		return slot = BuildSurfaceMesh( layout with { Levels = levels }, half, rise, horizontal, material );
+	}
+
+	/// <summary>
 	/// Upload the surface clipmap twice with one material: once facing up, and once with flipped winding and
 	/// TexCoord1.y set for the faces looking down, which the shader shades as the underside.
 	/// Bounds include horizontal crest compression and the complete vertical displacement.
 	/// </summary>
-	void RebuildMesh( ClipmapLayout layout, float rise, float horizontal, Material material )
+	SurfaceMesh BuildSurfaceMesh( ClipmapLayout layout, Vector2 half, float rise, float horizontal, Material material )
 	{
-		var half = _renderHalfSize;
 		var (vertices, indices) = BuildClipmap( layout, half );
 		var bounds = new BBox( new Vector3( -half.x - horizontal, -half.y - horizontal, -rise ),
 			new Vector3( half.x + horizontal, half.y + horizontal, rise ) );
@@ -160,54 +194,61 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 		}
 
 		var (underVertices, underIndices) = BuildUnderside( vertices, indices );
-		_renderer.Model = Model.Builder.AddMesh( Side( vertices, indices ) ).AddMesh( Side( underVertices, underIndices ) ).Create();
-		_builtHalfSize = half;
-		_builtLayout = layout;
-		_builtRise = rise;
-		_builtHorizontal = horizontal;
-		_builtMaterial = material;
+		return new SurfaceMesh
+		{
+			Levels = layout.Levels,
+			Ocean = Ocean,
+			Half = half,
+			Rise = rise,
+			Horizontal = horizontal,
+			Material = material,
+			Model = Model.Builder.AddMesh( Side( vertices, indices ) ).AddMesh( Side( underVertices, underIndices ) ).Create(),
+		};
 	}
 
 	/// <summary>
-	/// Record surface captures for the editor viewport or main camera.
-	/// Simultaneous independent viewing cameras and custom-projection captures are not supported yet.
+	/// Update the water's render snapshot. The capture command evaluates it against the view that actually draws the surface.
 	/// </summary>
 	protected override void OnPreRender()
 	{
 		if ( !_renderer.IsValid() )
 			return;
 
+		using var _ = _preRenderZone.Start();
+
 		var viewer = ViewingCamera();
 		UpdateSurface( viewer );
-		if ( !_surface.Enabled || !viewer.IsValid() )
+		if ( !_surface.Enabled )
 		{
 			_renderer.ExecuteBefore = null;
 			return;
 		}
 
-		var normal = WorldRotation.Up;
-		float eyeHeight = Vector3.Dot( viewer.WorldPosition - SurfaceOrigin, normal );
-		bool below = ViewSurfaceDepth( viewer.WorldPosition ) > 0;
-		if ( below )
-			normal = -normal;
-
-		var captures = _captureLists[_captureList ^= 1];
-		captures.Reset();
-		captures.Attributes.Set( "HasRefractionTexture", false );
-		if ( viewer.CustomProjectionMatrix is null )
+		_refractionCapture.Update( this );
+		var environment = CurrentEnvironment();
+		if ( _recordedEnvironment is not { } previous || !environment.Same( previous ) )
 		{
-			bool unclipped = viewer.Orthographic || MathF.Abs( eyeHeight ) <= MathF.Max( 0.5f, CaptureDisplacement ) + viewer.ZNear * 2;
-			if ( MaterialOpacity( ActiveMaterial, below ) < 1 )
-				AddRefractionCapture( captures, viewer, normal, unclipped );
+			_captures.Reset();
+			BindEnvironment( _captures, environment );
+			_captures.AddAction( _refractionCapture.Draw );
+			_recordedEnvironment = environment;
+			CaptureRecords++;
 		}
 
-		_renderer.ExecuteBefore = captures;
+		_renderer.ExecuteBefore = _captures;
 	}
+
+	/// <summary>
+	/// How many times the capture commands were recorded, for tests.
+	/// </summary>
+	internal int CaptureRecords { get; private set; }
+
+	static readonly Sandbox.Diagnostics.ProfileScope _preRenderZone = new( "WaterBody.OnPreRender" );
 
 	CameraComponent ViewingCamera() => FindViewingCamera( Scene );
 
 	/// <summary>
-	/// The camera water captures render for: the editor viewport's camera in the editor, else the scene's main camera.
+	/// The camera used for game-side water layout and effects, not the view used by a refraction draw.
 	/// </summary>
 	internal static CameraComponent FindViewingCamera( Scene scene )
 	{
@@ -247,11 +288,12 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 		_surface?.Destroy();
 		_surface = null;
 		_renderer = null;
-		_builtMaterial = null;
-		_builtHalfSize = default;
-		_builtLayout = default;
-		_captureLists = null;
-		_captureExclusions = null;
+		_layout = default;
+		Array.Clear( _surfaceMeshes );
+		_captures = null;
+		_recordedEnvironment = null;
+		_refractionCapture = null;
+		_surfaceAttributes.Forget();
 		_reflectionSkies.Clear();
 		DestroyOverlays();
 		_boundsUndoScope?.Dispose();
@@ -289,14 +331,19 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 		var top = frame.PointToLocal( SurfaceOrigin );
 		var half = new Vector3( MathF.Abs( Size.x * WorldScale.x ) * 0.5f, MathF.Abs( Size.y * WorldScale.y ) * 0.5f, 0 );
 		var bounds = new BBox( top + (-half).WithZ( -WorldDepth ), top + half );
-		Gizmo.Draw.LineBBox( bounds );
 		// A mesh sets the bounds; it is edited with the mesh tools instead.
-		if ( Gizmo.IsSelected && !UsesMeshBounds && Gizmo.Control.BoundingBox( "Bounds", bounds, out var newBounds ) )
+		if ( Gizmo.IsSelected && !UsesMeshBounds && Gizmo.Control.UpdateBoundingBox( "Bounds", bounds, out var newBounds ) )
 		{
 			_boundsUndoScope ??= Scene.Editor?.UndoScope( "Resize Water Body" )
 				.WithComponentChanges( this ).WithGameObjectChanges( GameObject, GameObjectUndoFlags.Properties ).Push();
 			_boundsDragFrame ??= frame;
 			ResizeVolume( newBounds, frame );
+			top = frame.PointToLocal( SurfaceOrigin );
+			half = new Vector3( MathF.Abs( Size.x * WorldScale.x ) * 0.5f, MathF.Abs( Size.y * WorldScale.y ) * 0.5f, 0 );
+			bounds = new BBox( top + (-half).WithZ( -WorldDepth ), top + half );
 		}
+		Gizmo.Draw.LineBBox( bounds );
+		if ( Gizmo.IsSelected && !UsesMeshBounds )
+			Gizmo.Draw.BoundingBox( "Bounds", bounds );
 	}
 }

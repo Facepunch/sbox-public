@@ -65,7 +65,12 @@ public abstract partial class GameNetworkSystem : IDisposable
 	/// </summary>
 	internal virtual void GetHandoffSnapshot( ref SnapshotMsg msg ) => GetSnapshot( null, ref msg );
 
+	/// <summary>
+	/// Load the scene and objects supplied by the host.
+	/// </summary>
 	public virtual Task SetSnapshotAsync( SnapshotMsg data ) => Task.CompletedTask;
+
+	internal virtual Task LoadInitialSnapshotAsync( SnapshotMsg data, Func<bool> isCurrent ) => SetSnapshotAsync( data );
 
 	public virtual Task MountVPKs( Connection source, MountedVPKsResponse msg ) => Task.CompletedTask;
 
@@ -140,6 +145,8 @@ public abstract partial class GameNetworkSystem : IDisposable
 
 	internal void CollectConnections( List<Connection> into, Connection.ChannelState minimumState ) => NetworkSystem.CollectConnections( into, minimumState );
 
+	internal bool HasBroadcastRecipients( Connection.Filter? filter = null ) => NetworkSystem.HasBroadcastRecipients( Connection.ChannelState.Snapshot, filter );
+
 	public void BroadcastRaw( ByteStream msg, Connection.Filter? filter = null )
 	{
 		BroadcastRaw( msg, filter, NetFlags.Reliable );
@@ -147,6 +154,8 @@ public abstract partial class GameNetworkSystem : IDisposable
 
 	internal void Broadcast<T>( T obj, Connection.Filter? filter, NetFlags flags )
 	{
+		if ( !HasBroadcastRecipients( filter ) ) return;
+
 		var bs = ByteStream.Create( 512 );
 		bs.Write( InternalMessageType.Packed );
 

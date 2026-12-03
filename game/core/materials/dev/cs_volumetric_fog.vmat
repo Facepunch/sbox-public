@@ -1,4 +1,4 @@
 "Layer0"
 {
-	"shader"		"shaders/cs_volumetric_fog.shader_c"
+	"shader"		"shaders/passes/lighting/cs_volumetric_fog.shader_c"
 }

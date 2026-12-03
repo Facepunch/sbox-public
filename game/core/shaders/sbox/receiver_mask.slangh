@@ -1,0 +1,62 @@
+// ReceiverMaskHeader precedes a row-major bit grid over the sun shadow map. borealis_shadow_receivers_cs marks cells from
+// prepass depth and CPU receiver boxes.
+// Keep a caster if its projected bounds intersect a marked cell (docs/reference/borealis.md, "Receiver masks").
+#ifndef SBOX_RECEIVER_MASK_SLANGH
+#define SBOX_RECEIVER_MASK_SLANGH
+
+#define ReceiverMaskCells 64u
+#define ReceiverMaskRowWords ( ReceiverMaskCells / 32u )
+#define ReceiverMaskWords ( ReceiverMaskCells * ReceiverMaskRowWords )
+#define ReceiverMaskBytes ( ReceiverMaskHeader_Size + ReceiverMaskWords * 4u )
+
+// The cells a clip-space rectangle covers, clamped to the map; false when it misses the map
+bool ReceiverCells( float2 vLo, float2 vHi, out uint2 vCell0, out uint2 vCell1 )
+{
+	vCell0 = 0;
+	vCell1 = 0;
+	if ( vHi.x < -1.0 || vHi.y < -1.0 || vLo.x > 1.0 || vLo.y > 1.0 )
+		return false;
+	vCell0 = min( uint2( saturate( vLo * 0.5 + 0.5 ) * ReceiverMaskCells ), ReceiverMaskCells - 1 );
+	vCell1 = min( uint2( saturate( vHi * 0.5 + 0.5 ) * ReceiverMaskCells ), ReceiverMaskCells - 1 );
+	return true;
+}
+
+// The bits of cells x0 to x1 in a row's word
+uint ReceiverWordBits( uint nX0, uint nX1, uint nWord )
+{
+	int a = max( (int)nX0 - (int)( nWord * 32u ), 0 );
+	int b = min( (int)nX1 - (int)( nWord * 32u ), 31 );
+	if ( b < a )
+		return 0;
+	uint nHigh = b == 31 ? 0xffffffffu : ( ( 1u << (uint)( b + 1 ) ) - 1u );
+	return nHigh & ~( ( 1u << (uint)a ) - 1u );
+}
+
+// Whether a world box's shadow can reach a receiver through the map: its footprint across the light meets a set cell.
+// A mask that doesn't cull keeps everything
+bool ReceiverMaskKeeps( ByteAddressBuffer mask, uint nAt, float3 vCenter, float3 vExtents )
+{
+	if ( mask.Load( nAt + ReceiverMaskHeader_Culls ) == 0 )
+		return true;
+	float4 vRowX = asfloat( mask.Load4( nAt + ReceiverMaskHeader_RowX ) );
+	float4 vRowY = asfloat( mask.Load4( nAt + ReceiverMaskHeader_RowY ) );
+	float2 vClip = float2( dot( vRowX.xyz, vCenter ) + vRowX.w, dot( vRowY.xyz, vCenter ) + vRowY.w );
+	float2 vReach = float2( dot( abs( vRowX.xyz ), vExtents ), dot( abs( vRowY.xyz ), vExtents ) );
+	if ( !all( isfinite( vClip ) ) || !all( isfinite( vReach ) ) )
+		return true;
+	uint2 vCell0, vCell1;
+	if ( !ReceiverCells( vClip - vReach, vClip + vReach, vCell0, vCell1 ) )
+		return false;
+	uint nBits0 = ReceiverWordBits( vCell0.x, vCell1.x, 0 );
+	uint nBits1 = ReceiverWordBits( vCell0.x, vCell1.x, 1 );
+	uint nRows = nAt + ReceiverMaskHeader_Size;
+	for ( uint y = vCell0.y; y <= vCell1.y; y++ )
+	{
+		uint2 vWords = mask.Load2( nRows + y * ReceiverMaskRowWords * 4u );
+		if ( ( ( vWords.x & nBits0 ) | ( vWords.y & nBits1 ) ) != 0 )
+			return true;
+	}
+	return false;
+}
+
+#endif

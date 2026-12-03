@@ -2,7 +2,7 @@
   "Images": null,
   "Sequences": [
     {
-      "Source": "textures/particles/half_circle_02.psd",
+      "Source": "textures/particles/half_circle_02.png",
       "IsLooping": false,
       "FlipBook": false,
       "Columns": 0,

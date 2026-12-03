@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -11,54 +13,123 @@ namespace Facepunch.InteropGen;
 /// Turns a .def file into a fully-resolved <see cref="Definition"/>:
 /// parse → resolve types → sort → mangle → hash.
 /// </summary>
-internal static class InteropPipeline
+internal sealed class InteropPipeline
 {
-	public static Definition Build( string filename )
-	{
-		string folder = Path.GetDirectoryName( filename );
-		if ( string.IsNullOrEmpty( folder ) )
-		{
-			folder = ".";
-		}
+	private readonly Dictionary<string, Definition> completed = new( OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal );
 
+	/// <summary>
+	/// Resolve a definition once per manifest. A null entry marks a dependency on the current stack.
+	/// Writers only read completed definitions and can emit different roots in parallel.
+	/// </summary>
+	internal Definition Build( string filename )
+	{
+		filename = Path.GetFullPath( filename );
+		lock ( completed )
+		{
+			if ( completed.TryGetValue( filename, out var definition ) )
+				return definition ?? throw new InvalidDataException( $"Cyclic definition dependency at {filename}" );
+
+			completed.Add( filename, null );
+			try
+			{
+				return completed[filename] = BuildDefinition( filename );
+			}
+			catch
+			{
+				completed.Remove( filename );
+				throw;
+			}
+		}
+	}
+
+	private Definition BuildDefinition( string filename )
+	{
 		string text = File.ReadAllText( filename );
 
 		Definition d = new()
 		{
 			Filename = Path.GetFileName( filename ),
-			Root = new DirectoryInfo( folder )
+			Root = new DirectoryInfo( Path.GetDirectoryName( filename ) )
 		};
 
 		Parse( d, text );
 		TypeResolver.Resolve( d );
 		Sort( d );
 		new Mangler().Mangle( d.Classes );
-		d.Hash = ComputeFileHash( d.FullText );
+		d.Hash = ComputeBindingHash( d );
 
 		return d;
 	}
 
-	private static void Parse( Definition d, string text )
+	private void Parse( Definition d, string text )
 	{
 		d.FullText = "";
-		new GlobalParser().Parse( d, text, Path.Combine( d.Root.FullName, d.Filename ) );
+		new GlobalParser( this ).Parse( d, text, Path.Combine( d.Root.FullName, d.Filename ) );
 	}
 
 	private static void Sort( Definition d )
 	{
 		d.Structs = d.Structs.OrderBy( x => x.NativeName, StringComparer.Ordinal ).ToList();
 		d.Classes = d.Classes.OrderBy( x => x.NativeNameWithNamespace, StringComparer.Ordinal ).ToList();
-
-		foreach ( Class c in d.Classes )
-		{
-			c.Functions = c.Functions.OrderBy( x => x.MangledName, StringComparer.Ordinal ).ToList();
-		}
 	}
 
-	private static int ComputeFileHash( string fullText )
+	private static int ComputeBindingHash( Definition definition )
 	{
-		using MD5 md5 = MD5.Create();
-		byte[] hash = md5.ComputeHash( Encoding.UTF8.GetBytes( fullText ) );
-		return BitConverter.ToUInt16( hash, 0 );
+		var layout = new StringBuilder( definition.FullText );
+		var skip = new SkipPolicy( definition );
+
+		void AppendType( Arg arg, Dir managed, Dir native )
+		{
+			layout.Append( '|' ).Append( arg.DelegateType( Side.Managed, managed ) )
+				.Append( '/' ).Append( arg.DelegateType( Side.Native, native ) );
+		}
+
+		void AppendFunction( Class owner, Function function, Dir managedArgs, Dir nativeArgs )
+		{
+			layout.Append( function.MangledName );
+			foreach ( var arg in owner.SelfArg( false, function.Static ).Concat( function.Parameters ) )
+			{
+				AppendType( arg, managedArgs, nativeArgs );
+			}
+
+			layout.Append( "->" );
+			AppendType( function.Return, Dir.Incoming, Dir.Outgoing );
+		}
+
+		foreach ( var slot in NativeExportTable.Slots( definition, skip ) )
+		{
+			layout.Append( '\n' ).Append( slot.Kind ).Append( '|' ).Append( slot.Class?.NativeNameWithNamespace ).Append( '|' );
+			if ( slot.Function is { } function )
+			{
+				AppendFunction( slot.Class, function, Dir.Outgoing, Dir.Incoming );
+			}
+			else if ( slot.Variable is { } variable )
+			{
+				layout.Append( variable.MangledName ).Append( '|' ).Append( variable.Static );
+				bool getter = slot.Kind == NativeSlotKind.VariableGet;
+				AppendType( variable.Return, getter ? Dir.Incoming : Dir.Outgoing, getter ? Dir.Outgoing : Dir.Incoming );
+			}
+			else
+			{
+				layout.Append( slot.BaseClass?.NativeNameWithNamespace );
+			}
+		}
+
+		foreach ( var owner in definition.ManagedClasses.Where( c => !skip.ShouldSkip( c ) ) )
+		{
+			foreach ( var function in owner.Functions )
+			{
+				layout.Append( "\ncallback|" );
+				AppendFunction( owner, function, Dir.Incoming, Dir.Outgoing );
+			}
+		}
+
+		foreach ( var type in definition.Structs.Where( s => !skip.ShouldSkip( s ) ) )
+		{
+			layout.Append( "\nsize|" ).Append( type.ManagedNameWithNamespace ).Append( '|' ).Append( type.NativeNameWithNamespace );
+		}
+
+		byte[] hash = SHA256.HashData( Encoding.UTF8.GetBytes( layout.ToString() ) );
+		return BinaryPrimitives.ReadInt32LittleEndian( hash );
 	}
 }

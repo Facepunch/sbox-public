@@ -35,7 +35,7 @@ native class CMapMesh as NativeMapDoc.CMapMesh : CMapNode
         matrix3x4_t mLocalToWorld;
         self->GetLocalToWorldTransformWithScales( &mLocalToWorld );
 
-        CUtlString data;
+        CBufferString data;
 
         for ( CHammerPolyMesh::FaceHandle_t hFace = mesh.GetFirstFace(); hFace != mesh.InvalidFace(); hFace = mesh.GetNextFace( hFace ) )
         {

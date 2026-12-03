@@ -163,7 +163,8 @@ internal sealed partial class SoundSimulationSystem : GameObjectSystem<SoundSimu
 			_parallelOccCount = occCount;
 			_parallelRoomCount = roomCount;
 			_parallelInterleave = Math.Min( occCount, roomCount ) * 2;
-			JobDispatcher.For( total, this, static ( system, i ) => system.ParallelDispatch( i ) );
+			// A few traces each: on many cores, waking a worker for one would cost more than its traces
+			JobDispatcher.For( total, this, static ( system, i ) => system.ParallelDispatch( i ), maxDegreeOfParallelism: MaxSimulationThreads );
 		}
 
 		ApplyOcclusionResults();
@@ -171,6 +172,9 @@ internal sealed partial class SoundSimulationSystem : GameObjectSystem<SoundSimu
 		_tick++;
 		if ( sw is not null ) LastSimUpdateMs = (float)sw.Elapsed.TotalMilliseconds;
 	}
+
+	/// <summary>The most threads, the caller's included, the occlusion and room traces run on.</summary>
+	const int MaxSimulationThreads = 8;
 
 	PhysicsWorld _parallelWorld;
 	int _parallelOccCount;

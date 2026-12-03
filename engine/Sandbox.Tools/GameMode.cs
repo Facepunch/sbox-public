@@ -39,13 +39,11 @@ public static class GameMode
 		widget.MouseMove += OnPlayWidgetMouseMove;
 
 		_playWindow = widget._widget.winId();
-		NativeEngine.InputSystem.RegisterWindowWithSDL( _playWindow );
-		PlayWindow = NativeEngine.GameWindowNative.FromNativeHandle( _playWindow );
-		NativeEngine.GameWindowNative.SetRenderTarget( PlayWindow, widget.SwapChain );
+		PlayWindow = Sandbox.Engine.QtSdlBridge.Register( _playWindow );
+		NativeEngine.GameWindowNative.SetRenderTarget( PlayWindow, default );
 
-		// The play widget is where the game renders, so make it the main window: flip the existing
-		// m_bIsMainWindow flag so GetGPUFrameTimeMS reports the running game's GPU frame time.
-		g_pRenderDevice.SetSwapChainIsMainWindow( widget.SwapChain, true );
+		// No SDL window wraps Qt's here: Qt owns the widget's input, and passes it on
+		if ( PlayWindow == IntPtr.Zero ) PlayWidgetInput.Attach( widget );
 
 		_inPlay = widget;
 
@@ -77,13 +75,12 @@ public static class GameMode
 		}
 
 		// Teardown also runs after Qt destroys the widget, when winId() is no longer safe.
-		Sandbox.Engine.WindowInput.OnEditorGameFocusChange( _playWindow, false );
+		Sandbox.Engine.WindowInput.OnEditorGameFocusChange( PlayWindow, false );
+		PlayWidgetInput.Detach();
 		NativeEngine.GameWindowNative.SetRenderTarget( IntPtr.Zero, default );
-		NativeEngine.InputSystem.UnregisterWindowFromSDL( _playWindow );
+		Sandbox.Engine.QtSdlBridge.Unregister( _playWindow );
 		_playWindow = default;
 		PlayWindow = default;
-
-		g_pRenderDevice.SetSwapChainIsMainWindow( widget.SwapChain, false );
 	}
 
 	/// <summary>
@@ -94,7 +91,7 @@ public static class GameMode
 		if ( _inPlay is null )
 			return;
 
-		Sandbox.Engine.WindowInput.OnEditorGameFocusChange( _playWindow, true );
+		Sandbox.Engine.WindowInput.OnEditorGameFocusChange( PlayWindow, true );
 	}
 
 	/// <summary>
@@ -105,7 +102,7 @@ public static class GameMode
 		if ( _inPlay is null )
 			return;
 
-		Sandbox.Engine.WindowInput.OnEditorGameFocusChange( _playWindow, false );
+		Sandbox.Engine.WindowInput.OnEditorGameFocusChange( PlayWindow, false );
 	}
 
 	private static void OnPlayWidgetMouseMove( Vector2 local )
@@ -114,7 +111,8 @@ public static class GameMode
 		if ( _inPlay is null || _inPlay.IsFocused )
 			return;
 
-		var pos = new Vector2( (int)local.x, (int)local.y );
+		var pixels = local * _inPlay.DpiScale;
+		var pos = new Vector2( (int)pixels.x, (int)pixels.y );
 		var delta = pos - InputRouter.MouseCursorPosition;
 
 		InputRouter.OnMousePositionChange( pos.x, pos.y, delta.x, delta.y );

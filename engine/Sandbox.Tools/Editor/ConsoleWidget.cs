@@ -274,8 +274,8 @@ internal class ConsoleWidget : Widget
 	void AddConsoleMessage( Diagnostic diagnostic )
 	{
 		var msg = diagnostic.GetMessage();
-		var span = diagnostic.Location.GetLineSpan();
-		var mappedSpan = diagnostic.Location.GetMappedLineSpan();
+		var location = diagnostic.GetDisplayLocation();
+		var mappedSpan = location.GetMappedLineSpan();
 
 		AddConsoleMessage( new LogEvent()
 		{
@@ -293,7 +293,7 @@ internal class ConsoleWidget : Widget
 			},
 
 			// Generate a stack since diagnostics don't provide them (and shouldn't)
-			Stack = $"at {msg} in {(mappedSpan.HasMappedPath ? mappedSpan.Path : span.Path)}:line {(mappedSpan.Span.Start.Line + 1)}"
+			Stack = mappedSpan.IsValid ? $"at {msg} in {mappedSpan.Path}:line {mappedSpan.StartLinePosition.Line + 1}" : null
 		} );
 	}
 
@@ -505,12 +505,12 @@ internal class ConsoleWidget : Widget
 		}
 	}
 
-	class ConsoleOutput : TextEdit
+	class ConsoleOutput : TextEdit, IConsoleText
 	{
 		const int MaxDisplayedLines = 1000;
 
-		// Store these here again (it doesn't fucking matter), we do a 1 <-> 1 of the blocks to events
-		static List<LogEvent> Events = new( MaxDisplayedLines );
+		// One per text block, this output's own: the history every console filters is ConsoleWidget.Events
+		readonly ConsoleLines Events = new( MaxDisplayedLines );
 
 		public List<string> FilterTerms { get; set; }
 
@@ -539,34 +539,56 @@ internal class ConsoleWidget : Widget
 		{
 			ThreadSafe.AssertIsMainThread();
 
-			Events.Add( e );
-
-			AppendHtml( html );
-
-			if ( Events.Count > MaxDisplayedLines )
-			{
-				Events.RemoveAt( 0 );
-			}
+			// Any repeats of the last line are written first, so its count shows before what follows (a command echoed)
+			if ( Events.Append( e, html, this ) ) sinceRepeatsShown = 0;
 		}
+
+		void IConsoleText.Rewrite( int block, LogEvent e )
+		{
+			var cursor = GetCursorAtBlock( block );
+			cursor.SelectBlockUnderCursor();
+			cursor.RemoveSelectedText();
+			cursor.deleteChar();
+			(cursor as IDisposable).Dispose();
+			AppendHtml( LineHtml( e ) );
+		}
+
+		void IConsoleText.Write( string html ) => AppendHtml( html );
+
+		// When the last line was last rewritten with its repeats (FlushRepeats)
+		RealTimeSince sinceRepeatsShown;
+
+		// How often a repeating line's count is redrawn: each rewrite lays the line out again and repaints the console
+		const float RepeatsShownEvery = 0.25f;
 
 		public void AddEvent( LogEvent e )
 		{
 			ThreadSafe.AssertIsMainThread();
 
-			var lastEvent = Events.LastOrDefault();
-			if ( lastEvent.Message == e.Message && lastEvent.Logger == e.Logger && lastEvent.Stack == e.Stack )
-			{
-				e.Repeats = lastEvent.Repeats + 1;
+			// A repeat of the last line only counts here. Rewriting the line for each (a native assert logged dozens of times a
+			// frame) laid the document out and repainted the console every time; its count is redrawn a few times a second
+			if ( Events.Repeat( e ) )
+				return;
 
-				var cursor = GetCursorAtBlock( Events.Count() - 1 );
-				cursor.SelectBlockUnderCursor();
-				cursor.RemoveSelectedText();
-				cursor.deleteChar();
-				(cursor as IDisposable).Dispose();
+			AddEvent( LineHtml( e ), e );
+		}
 
-				Events.RemoveAt( Events.Count() - 1 );
-			}
+		[EditorEvent.Frame]
+		protected void ShowRepeats()
+		{
+			if ( Events.RepeatPending && sinceRepeatsShown >= RepeatsShownEvery ) FlushRepeats();
+		}
 
+		/// <summary>
+		/// Rewrite the last line with the repeats counted since it was written.
+		/// </summary>
+		void FlushRepeats()
+		{
+			if ( Events.Flush( this ) ) sinceRepeatsShown = 0;
+		}
+
+		string LineHtml( LogEvent e )
+		{
 			var textcolor = "#ccc";
 
 			if ( e.Level == LogLevel.Warn ) textcolor = "#ff9770";
@@ -596,7 +618,7 @@ internal class ConsoleWidget : Widget
 				$"<span style=\"color: {textcolor}\">&nbsp;{message}</span>" +
 				$"</div>";
 
-			AddEvent( html, e );
+			return html;
 		}
 
 		private string HighlightFilterText( string str )
@@ -653,21 +675,8 @@ internal class ConsoleWidget : Widget
 
 			Clear();
 
-			// Do an early sort of repeats, otherwise it's just laggy shit
-			List<LogEvent> events = new();
-			foreach ( var ev in allEvents )
-			{
-				LogEvent logEvent = ev;
-
-				var lastEvent = events.LastOrDefault();
-				if ( lastEvent.Message == ev.Message )
-				{
-					logEvent.Repeats = lastEvent.Repeats + 1;
-					events.RemoveAt( events.Count() - 1 );
-				}
-
-				events.Add( logEvent );
-			}
+			// Repeats counted first, otherwise it's just laggy shit
+			var events = ConsoleLines.Coalesce( allEvents );
 
 			// Only add as many as we can display
 			foreach ( var ev in events.TakeLast( MaxDisplayedLines ) )

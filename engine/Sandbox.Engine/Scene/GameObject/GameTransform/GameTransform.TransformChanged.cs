@@ -16,7 +16,7 @@ public partial class GameTransform
 	/// Our transform has changed, which means our children transforms changed too
 	/// tell them all.
 	/// </summary>
-	internal unsafe void TransformChanged( bool useTargetLocal = false, GameTransform root = null )
+	internal void TransformChanged( bool useTargetLocal = false, GameTransform root = null )
 	{
 		root ??= this;
 
@@ -39,21 +39,29 @@ public partial class GameTransform
 			}
 		}
 
-		var data = new TransformChangedData { Root = root };
-		GameObject.ForEachChildFast( "TransformChanged", true, &TransformChangedCallback, ref data );
-	}
+		var children = GameObject.Children;
+		for ( int i = children.Count - 1; i >= 0; i-- )
+		{
+			if ( i >= children.Count )
+				continue;
 
-	// empty, no data to pass
-	struct TransformChangedData
-	{
-		public GameTransform Root;
-	}
+			var child = children[i];
+			if ( child is null )
+			{
+				children.RemoveAt( i );
+				continue;
+			}
 
-	static void TransformChangedCallback( GameObject c, ref TransformChangedData data )
-	{
-		if ( !c.Transform.IsFollowingParent() )
-			return;
-
-		c.Transform.TransformChanged( false, data.Root );
+			try
+			{
+				var transform = child.Transform;
+				if ( transform.IsFollowingParent() )
+					transform.TransformChanged( false, root );
+			}
+			catch ( System.Exception e )
+			{
+				Log.Warning( e, $"Exception when calling TransformChanged on {child}: {e.Message}" );
+			}
+		}
 	}
 }

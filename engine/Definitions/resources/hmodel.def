@@ -50,9 +50,9 @@ native class CModel as NativeEngine.IModel
 
 	inline string GetBodyPartMeshName( int nPart, int nMesh )
 	{
-		static thread_local CBufferString str;
+		CBufferString str;
 		self->GetBodyPartMeshName( nPart, nMesh, &str );
-		return str.String();
+		return str;
 	}
 
 	int GetNumMaterialGroups();
@@ -73,10 +73,26 @@ native class CModel as NativeEngine.IModel
 		return pMesh->m_sceneObjects[nSceneObject].m_drawCalls.Count();
 	}
 
+	// A mesh's scene object's local bounds (CSceneObjectData), which its mesh instance's bounds are made from
+	inline void GetSceneObjectBounds( int iMesh, int nSceneObject, out Vector3 mins, out Vector3 maxs )
+	{
+		const CRenderMesh *pMesh = self->GetMeshData( iMesh );
+		*mins = pMesh->m_sceneObjects[nSceneObject].m_vMinBounds;
+		*maxs = pMesh->m_sceneObjects[nSceneObject].m_vMaxBounds;
+	}
+
 	inline IMaterial GetMaterial( int iMesh, int nSceneObject, int nDrawCall )
 	{
 		const CRenderMesh *pMesh = self->GetMeshData( iMesh );
 		return pMesh->m_sceneObjects[nSceneObject].m_drawCalls[nDrawCall].GetMaterial();
+	}
+
+	// A draw's RENDERMESH_DRAW_FLAGS_*, with bit 31 set when its material is alpha blended, as the mesh has them now
+	inline int GetDrawCallFlags( int iMesh, int nSceneObject, int nDrawCall )
+	{
+		const CRenderMesh *pMesh = self->GetMeshData( iMesh );
+		const CMaterialDrawDescriptor &draw = pMesh->m_sceneObjects[nSceneObject].m_drawCalls[nDrawCall];
+		return (int)( (uint32)draw.m_nFlags | ( draw.m_bAlphaBlendedMaterial ? 0x80000000u : 0u ) );
 	}
 
 	inline void GetTotalMeshCounts( out int totalVertices, out int totalTriangles, out int totalDrawCalls )
@@ -120,7 +136,8 @@ native class CModel as NativeEngine.IModel
 	inline string GetMeshName( int iMesh )
 	{
 		const CRenderMesh *pMesh = self->GetMeshData( iMesh );
-		if ( !pMesh ) return "";
+		if ( !pMesh )
+			return "";
 		return pMesh->GetName();
 	}
 
@@ -163,7 +180,7 @@ native class CModel as NativeEngine.IModel
 	inline IMaterial GetDrawCallMaterial( int iMesh, int iDrawCall )
 	{
 		const CRenderMesh *pMesh = self->GetMeshData( iMesh );
-		if ( !pMesh ) return nullptr;
+		if ( !pMesh ) return {};
 
 		HMaterial result;
 		int flatIndex = 0;
@@ -250,6 +267,11 @@ native class CModel as NativeEngine.IModel
 		return self->MeshTrace( input, *output );
 	}
 
+	inline bool MeshTraceAll( MeshTraceInput input, CUtlVectorMeshTraceOutput results )
+	{
+		return self->MeshTraceAll( input, results );
+	}
+
 	HAnimationGraph GetAnimationGraph();
 	HAnimGraph2 GetAnimationGraph2();
 	stable string GetAnimationGraphName();
@@ -263,8 +285,6 @@ native class CModel as NativeEngine.IModel
 	CHitBoxSet GetHitboxSetByIndex( int nIndex, int nMesh );
 	int	GetBoneIndexForHitbox( CHitBox pHitBox );
 	int GetHitboxSetCount( int nMesh );
-	//void GetHitboxSetsForMeshGroupMask( CHitboxSetList &hitBoxSets, MeshGroupMask_t nActiveMask, CUtlStringToken hitboxSetName = CUtlStringToken() ) const;
-	//void GetHitboxesForMeshGroupMask( CHitboxList &hitBoxes, MeshGroupMask_t nActiveMask, CUtlStringToken hitboxSetName = CUtlStringToken() ) const;
 	//int GetBoneIndexForHitbox( const HitBoxAndMesh_t &hitBox ) const;
 
 	bool HasSkinnedMeshes();
@@ -288,11 +308,11 @@ native class CModel as NativeEngine.IModel
 
 native class CAttachment
 {
-	CUtlString m_name;
+	string m_name;
 	byte m_nInfluences;
 	bool m_bIgnoreRotation;
 
-	inline CUtlString GetInfluenceName( int index )
+	inline string GetInfluenceName( int index )
 	{
 		return self->m_influenceNames[index];
 	}
@@ -310,8 +330,8 @@ native class CAttachment
 
 native class CHitBoxSet
 {
-	CUtlString m_name;
-	CUtlString m_SourceFilename;
+	string m_name;
+	string m_SourceFilename;
 	int numhitboxes();
 	CHitBox pHitbox( int nIndex );
 }
@@ -320,9 +340,9 @@ native class CHitBox
 {
 	Vector3		m_vMinBounds;
 	Vector3		m_vMaxBounds;
-	CUtlString	m_name;
-	CUtlString	m_sSurfaceProperty;
-	CUtlString	m_sBoneName;
+	string	m_name;
+	string	m_sSurfaceProperty;
+	string	m_sBoneName;
 	float		m_flShapeRadius; 
 	uint		m_nBoneNameHash;
 	Color		m_cRenderColor;
@@ -336,4 +356,17 @@ native class CHitBox
 	bool		m_bSelected;
 
 	string GetTag( int index );
+	inline void* GetHullPlanes( out int count )
+	{
+		*count = self->m_HullPlanes.Count();
+		return self->m_HullPlanes.Base();
+	}
+	inline int GetHullPointCount()
+	{
+		return self->m_HullPoints.Count();
+	}
+	inline void* GetHullPoints()
+	{
+		return self->m_HullPoints.Base();
+	}
 }

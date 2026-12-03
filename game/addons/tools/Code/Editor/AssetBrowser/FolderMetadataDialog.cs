@@ -14,7 +14,7 @@ public class FolderMetadataDialog : Dialog
 		Layout.Margin = 8f;
 		Layout.Spacing = 8f;
 
-		var metadata = DirectoryEntry.GetMetadata( directory.FullName );
+		var metadata = FolderMetadata.Load( directory.FullName );
 
 		{
 			var header = Layout.Add( Layout.Row() );
@@ -23,7 +23,7 @@ public class FolderMetadataDialog : Dialog
 
 			FolderIcon = header.Add( new Label( this ) );
 			FolderIcon.Text = "folder";
-			FolderIcon.SetStyles( $"font-family: Material Icons; font-size: 42px; color: {metadata.Color.Hex};" );
+			FolderIcon.SetStyles( $"font-family: Material Symbols Outlined; font-size: 42px; color: {metadata.Color.Hex};" );
 			FolderIcon.OnPaintOverride = () =>
 			{
 				Paint.ClearBrush();
@@ -80,11 +80,23 @@ public class FolderMetadataDialog : Dialog
 				sheet.AddRow( prop );
 			}
 			Layout.Add( sheet );
+			var error = Layout.Add( new Label( this ) { Visible = false } );
 
 			serialized.OnPropertyChanged += ( prop ) =>
 			{
+				try
+				{
+					metadata.SaveProperty( directory.FullName, prop.Name );
+					error.Visible = false;
+				}
+				catch ( Exception e )
+				{
+					error.Text = $"Couldn't save folder settings: {e.Message}";
+					error.Visible = true;
+				}
+
 				if ( prop.Name == "Color" )
-					FolderIcon.SetStyles( $"font-family: Material Icons; font-size: 42px; color: {prop.GetValue<Color>().Hex};" );
+					FolderIcon.SetStyles( $"font-family: Material Symbols Outlined; font-size: 42px; color: {prop.GetValue<Color>().Hex};" );
 				else if ( prop.Name == "Icon" )
 					FolderIcon.Update();
 			};
@@ -110,12 +122,5 @@ public class FolderMetadataDialog : Dialog
 		}
 		SizeLabel.Text = size.SizeFormat();
 		ContainsLabel.Text = $"{fileCount} Files, {folderCount} Folders";
-	}
-
-	public override void OnDestroyed()
-	{
-		base.OnDestroyed();
-
-		DirectoryEntry.SaveMetadata();
 	}
 }

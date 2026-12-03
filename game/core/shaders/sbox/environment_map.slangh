@@ -1,0 +1,98 @@
+// The includer supplies BinnedEnvMapBuffer (common/lightbinner.hlsl).
+#ifndef VR_ENVIRONMENT_MAP_FXC
+#define VR_ENVIRONMENT_MAP_FXC
+
+#include "sbox/system.slangh"
+#include "sbox/math.slangh"
+#include "sbox/samplers.slangh"
+#include "sbox/classes/bindless.slangh"
+
+float EnvMapNumLevels( TextureCube tEnvMap )
+{
+	int2 size;
+	int levels;
+	tEnvMap.GetDimensions( 0, size.x, size.y, levels );
+	return levels;
+}
+
+float EnvMapNumLevels( uint nEnvMap ) { return EnvMapNumLevels( Bindless::GetTextureCube( nEnvMap ) ); }
+
+/// A cube sampled at a roughness level: 0..1 across its mips.
+float4 SampleEnvMapLevel( float3 vReflectionDirWs, float flLevel, TextureCube tEnvMap )
+{
+	return tEnvMap.SampleLevel( g_sTrilinearWrap, vReflectionDirWs, flLevel * EnvMapNumLevels( tEnvMap ) );
+}
+
+float4 SampleEnvMapLevel( float3 vReflectionDirWs, float flLevel, uint nEnvMap ) { return SampleEnvMapLevel( vReflectionDirWs, flLevel, Bindless::GetTextureCube( nEnvMap ) ); }
+
+float4 EnvMapNormalizationSH( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].NormalizationSH; }
+float4x3 EnvMapWorldToLocal( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].WorldToLocal; }
+float3 EnvMapBoxMins( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].BoxMins.xyz; }
+float3 EnvMapBoxMaxs( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].BoxMaxs.xyz; }
+float3 EnvMapColor( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].Color.xyz; }
+float EnvMapFeathering( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].Color.w; }
+
+/// The probe's projection, an EnvMapFlags value (its Sphere or Box setting; native's flags word).
+uint EnvMapProjection( uint nEnvMap ) { return BinnedEnvMapBuffer[nEnvMap].Attributes.y; }
+
+/// Walk probes in cluster order. Each probe contributes to the coverage left by earlier probes.
+struct EnvMapBlend
+{
+	float Distance;     // inside the probe's box (negative outside), half a unit in to hide the edge
+	float Feathering;
+
+	/// At a position in the probe's space (mul( float4( position, 1 ), EnvMapWorldToLocal( nEnvMap ) )).
+	static EnvMapBlend At( uint nEnvMap, float3 vPositionLocal )
+	{
+		const float3 vBoxMin = EnvMapBoxMins( nEnvMap );
+		const float3 vBoxMax = EnvMapBoxMaxs( nEnvMap );
+		const float3 vInsideA = min( vPositionLocal - vBoxMin, vBoxMax - vPositionLocal );
+		const float3 vInsideB = min( vPositionLocal - vBoxMax, vBoxMin - vPositionLocal );
+
+		EnvMapBlend blend;
+		blend.Distance = min( min( vInsideA.x, min( vInsideA.y, vInsideA.z ) ), min( -vInsideB.x, -min( vInsideB.y, vInsideB.z ) ) ) + 0.5f;
+		blend.Feathering = EnvMapFeathering( nEnvMap );
+		return blend;
+	}
+
+	/// Inside its box or its feathering: one that isn't is skipped, not sampled.
+	bool Reaches() { return Distance + max( Feathering, 0.0f ) >= 0.0f; }
+
+	/// Its share of the pixel, 0 at the feathering's outer edge to 1 at its inner.
+	float Coverage() { return RemapValClamped( Distance, min( -Feathering, 0.0f ), max( -Feathering, 0.0f ), 0.0f, 1.0f ); }
+
+	/// Adds its share to what the earlier probes cover: true once the pixel is covered and the walk can stop.
+	bool Cover( inout float flCovered )
+	{
+		flCovered += Coverage();
+		return flCovered >= 1.0f;
+	}
+};
+
+/// Envmap `nEnvMap` (an index into the binned buffer) sampled at a roughness level and tinted.
+float3 SampleEnvironmentMapLevel( float3 vReflectionDirWs, float flLevel, uint nEnvMap )
+{
+	return SampleEnvMapLevel( vReflectionDirWs, flLevel, BinnedEnvMapBuffer[nEnvMap].GetCubemapIndex() ).rgb * EnvMapColor( nEnvMap );
+}
+
+// A separate cube lookup avoids a false warning from Slang's optional uniformity checker.
+
+/// The cube of a wave-uniform envmap index, uniform too (loaded at a uniform index).
+TextureCube EnvMapTexture( dynamic_uniform UniformIndex nEnvMap )
+{
+	return Bindless::GetTextureCube( asDynamicUniform( UniformIndex( BinnedEnvMapBuffer[nEnvMap.index].GetCubemapIndex() ) ) );
+}
+
+/// Cluster::Next yields a wave-uniform index on stages with wave operations. Metal vertex stages require a per-lane lookup.
+#if STAGE_HAS_WAVES
+    #define ClusterEnvMapTexture( nEnvMap ) EnvMapTexture( asDynamicUniform( UniformIndex( nEnvMap ) ) )
+#else
+    #define ClusterEnvMapTexture( nEnvMap ) Bindless::GetTextureCube( (int)BinnedEnvMapBuffer[nEnvMap].GetCubemapIndex() )
+#endif
+
+float3 SampleEnvironmentMapLevel( float3 vReflectionDirWs, float flLevel, uint nEnvMap, TextureCube tEnvMap )
+{
+	return SampleEnvMapLevel( vReflectionDirWs, flLevel, tEnvMap ).rgb * EnvMapColor( nEnvMap );
+}
+
+#endif // VR_ENVIRONMENT_MAP_FXC

@@ -1,5 +1,7 @@
 ﻿using NativeEngine;
+using Sandbox.Diagnostics;
 using Sandbox.Engine;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -8,10 +10,14 @@ using static Sandbox.ResourceLibrary;
 
 namespace Sandbox;
 
-public class ResourceSystem
+public partial class ResourceSystem
 {
-	// Index of Json based, GameResources PrefabFile, DecalDefintions etc.
+	// Strong references to managed file resources, including uncompiled assets.
 	private Dictionary<int, Resource> ResourceIndex { get; } = new();
+
+	// GetAll<T> walks every indexed resource, and games call it every frame: keep each type's answer until the index changes
+	int _indexVersion;
+	readonly ConcurrentDictionary<Type, (int Version, object Items)> _allByType = new();
 	private Dictionary<ulong, Resource> ResourceIndexLong { get; } = new();
 	private Dictionary<Guid, Resource> GuidIndex { get; } = new();
 
@@ -43,6 +49,7 @@ public class ResourceSystem
 			ResourceIndex[resource.ResourceId] = resource;
 #pragma warning restore CS0618 // Type or member is obsolete
 			ResourceIndexLong[resource.ResourceIdLong] = resource;
+			_indexVersion++;
 		}
 
 		if ( resource.Guid != Guid.Empty )
@@ -95,7 +102,11 @@ public class ResourceSystem
 		removed |= RemoveIndexedWeak( WeakIndexLong, resource.ResourceIdLong, resource );
 
 #pragma warning disable CS0618 // Type or member is obsolete
-		removed |= RemoveIndexed( ResourceIndex, resource.ResourceId, resource );
+		if ( RemoveIndexed( ResourceIndex, resource.ResourceId, resource ) )
+		{
+			removed = true;
+			_indexVersion++;
+		}
 		removed |= RemoveIndexedWeak( WeakIndex, resource.ResourceId, resource );
 #pragma warning restore CS0618 // Type or member is obsolete
 
@@ -154,12 +165,22 @@ public class ResourceSystem
 			Log.Info( $"Resource moved: {resource.ResourcePath} -> {newPath} ({resource.Guid})" );
 		}
 
+		var isStrong = ResourceIndexLong.GetValueOrDefault( resource.ResourceIdLong ) == resource;
 		Unregister( resource );
 
 		if ( resource is GameResource gr )
+		{
 			gr.Register( newPath );
+		}
+		else if ( isStrong )
+		{
+			resource.SetResourceIdentity( newPath );
+			Register( resource );
+		}
 		else
+		{
 			resource.RegisterWeakResourceId( newPath );
+		}
 	}
 
 	/// <summary>
@@ -170,7 +191,8 @@ public class ResourceSystem
 		if ( newGuid == Guid.Empty || newGuid == resource.Guid )
 			return;
 
-		if ( resource is GameResource )
+		var isStrong = resource is GameResource || ResourceIndexLong.GetValueOrDefault( resource.ResourceIdLong ) == resource;
+		if ( isStrong )
 		{
 			RemoveIndexed( GuidIndex, resource.Guid, resource );
 		}
@@ -192,7 +214,7 @@ public class ResourceSystem
 			Log.Error( $"GUID collision! ({newGuid}) incoming: {resource.ResourcePath}, existing: {existing.ResourcePath}" );
 		}
 
-		if ( resource is GameResource )
+		if ( isStrong )
 		{
 			GuidIndex[newGuid] = resource;
 		}
@@ -206,6 +228,7 @@ public class ResourceSystem
 	internal void OnHotload()
 	{
 		TypeCache.Clear();
+		ClearAllByType();
 	}
 
 	/// <summary>
@@ -221,16 +244,15 @@ public class ResourceSystem
 
 		_lastWeakPrune = 0;
 
-		var dead = WeakIndex.Where( kvp => !kvp.Value.TryGetTarget( out _ ) ).Select( kvp => kvp.Key ).ToList();
-		foreach ( var key in dead )
+		// Dictionary allows removing the current entry while enumerating, so the sweep allocates nothing
+		foreach ( var (key, weak) in WeakIndex )
 		{
-			WeakIndex.Remove( key );
+			if ( !weak.TryGetTarget( out _ ) ) WeakIndex.Remove( key );
 		}
 
-		var deadNative = WeakIndexLong.Where( kvp => !kvp.Value.TryGetTarget( out _ ) ).Select( kvp => kvp.Key ).ToList();
-		foreach ( var key in deadNative )
+		foreach ( var (key, weak) in WeakIndexLong )
 		{
-			WeakIndexLong.Remove( key );
+			if ( !weak.TryGetTarget( out _ ) ) WeakIndexLong.Remove( key );
 		}
 	}
 
@@ -255,6 +277,7 @@ public class ResourceSystem
 		WeakGuidIndex.Clear();
 
 		ResourceIndex.Clear();
+		_indexVersion++;
 		WeakIndex.Clear();
 
 		ResourceIndexLong.Clear();
@@ -262,6 +285,7 @@ public class ResourceSystem
 		PathIndex.Clear();
 
 		TypeCache.Clear();
+		ClearAllByType();
 
 		_referenceInstallCancel.Cancel();
 		_referenceInstallCancel = new();
@@ -397,7 +421,6 @@ public class ResourceSystem
 		return GetByIdLong<T>( filepath.FastHash64() );
 	}
 
-
 	/// <summary>
 	/// Get a cached resource
 	/// </summary>
@@ -432,13 +455,25 @@ public class ResourceSystem
 		return resource != null;
 	}
 
+	void ClearAllByType()
+	{
+		_allByType.Clear();
+	}
+
 	/// <summary>
 	/// Get all cached resources of given type.
 	/// </summary>
 	/// <typeparam name="T">Resource type to get.</typeparam>
 	public IEnumerable<T> GetAll<T>()
 	{
-		return ResourceIndex.Values.OfType<T>().Distinct();
+		var version = _indexVersion;
+		if ( _allByType.TryGetValue( typeof( T ), out var cached ) && cached.Version == version )
+			return (IReadOnlyList<T>)cached.Items;
+
+		// Threads racing to build the same list build equal ones, so the last one stored wins
+		IReadOnlyList<T> items = Array.AsReadOnly( ResourceIndex.Values.OfType<T>().Distinct().ToArray() );
+		_allByType[typeof( T )] = (version, items);
+		return items;
 	}
 
 	/// <summary>
@@ -507,13 +542,10 @@ public class ResourceSystem
 	/// <summary>
 	/// Read compiled resource as JSON from the provided buffer.
 	/// </summary>
-	internal unsafe string ReadCompiledResourceJson( Span<byte> data )
+	internal string ReadCompiledResourceJson( ReadOnlySpan<byte> data )
 	{
-		fixed ( byte* ptr = data )
-		{
-			return EngineGlue.ReadCompiledResourceFileJson( (IntPtr)ptr, data.Length )
-				?? throw new InvalidDataException( "Compiled resource has invalid JSON data or an invalid container." );
-		}
+		return EngineGlue.ReadCompiledResourceFileJson( data )
+			?? throw new InvalidDataException( "Compiled resource has invalid JSON data or an invalid container." );
 	}
 
 	/// <summary>
@@ -620,6 +652,8 @@ public class ResourceSystem
 		return LoadGameResource( attr, file, fs, deferPostload, sourcePackage ) as T;
 	}
 
+	static readonly ProfileScope CpuReadCompiledResourceBytes = new( "GameResource.ReadCompiledBytes" );
+
 	/// <summary>
 	/// Loads a Gameresource from disk. Doesn't look at cache. Registers the resource if successful.
 	/// Pass <c>knownToExist</c> for files that came from a directory listing, to skip checking they exist.
@@ -637,6 +671,7 @@ public class ResourceSystem
 		{
 			if ( knownToExist || fs.FileExists( file ) )
 			{
+				using var read = CpuReadCompiledResourceBytes.Start();
 				data = fs.ReadAllBytes( file );
 			}
 
@@ -798,28 +833,48 @@ public static class ResourceLibrary
 	public static IEnumerable<T> GetAll<T>( string filepath, bool recursive = true ) where T : Resource => Game.Resources.GetAll<T>( filepath, recursive );
 
 	/// <summary>
-	/// Load a resource by its file path.
+	/// Load a resource by its file path. Abstract resource types resolve to the file's concrete type.
 	/// </summary>
 	public static async Task<T> LoadAsync<T>( string path ) where T : Resource
 	{
-		// try to load cached version first
+		// Validate source paths before cache lookup can normalize a nonexistent _c alias.
+		var type = typeof( T );
+		if ( Game.Resources.TryLoadUncompiledResource( type, path, FileSystem.Mounted, out var uncompiled ) )
+		{
+			return uncompiled as T;
+		}
+
+		path = Resource.FixPath( path );
 		if ( TryGet<T>( path, out var cached ) )
 			return cached;
 
+		// Mounts know their resource types. Disk resources use their file extension.
+		if ( type.IsAbstract && !Mounting.MountUtility.IsMountPath( path ) )
+		{
+			var resolvedType = ResolveResourceType( path );
+			if ( resolvedType is null || !resolvedType.IsAssignableTo( type ) ) return null;
+			type = resolvedType;
+		}
+
+		if ( type == typeof( Model ) )
+			return (T)(object)(await Sandbox.Model.LoadAsync( path ));
+
+		if ( type == typeof( Material ) )
+			return (T)(object)(await Sandbox.Material.LoadAsync( path ));
+
+		if ( Mounting.MountUtility.IsMountPath( path ) )
+		{
+			var mounted = await Mounting.Directory.TryLoadAsync( path );
+			if ( mounted is null || mounted is T )
+				return mounted as T;
+
+			Log.Warning( $"Mounted resource '{path}' is not a '{type.FullName}'." );
+			return null;
+		}
+
 		// Check if the type is a GameResource, and handle it accordingly
-		var type = typeof( T );
 		if ( type.IsAssignableTo( typeof( GameResource ) ) )
 		{
-			if ( Mounting.MountUtility.IsMountPath( path ) )
-			{
-				var mounted = await Mounting.Directory.TryLoadAsync( path );
-				if ( mounted is null || mounted is T )
-					return mounted as T;
-
-				Log.Warning( $"Mounted resource '{path}' is not a '{type.FullName}'." );
-				return null;
-			}
-
 			if ( type == typeof( PrefabFile ) )
 			{
 				return (T)(object)PrefabFile.Load( path );
@@ -829,22 +884,44 @@ public static class ResourceLibrary
 			return Get<T>( path );
 		}
 
-		if ( type == typeof( Model ) )
-		{
-			return (T)(object)(await Sandbox.Model.LoadAsync( path ));
-		}
-
-		if ( type == typeof( Material ) )
-		{
-			return (T)(object)(await Sandbox.Material.LoadAsync( path ));
-		}
-
 		if ( type == typeof( Shader ) )
 		{
 			return (T)(object)(Sandbox.Shader.Load( path ));
 		}
 
-		return default;
+		using var manifest = AsyncResourceLoader.Load( path );
+		if ( manifest is not null )
+			await manifest.WaitForLoad();
+
+		return Resource.LoadNative( type, path ) as T;
+	}
+
+	/// <summary>
+	/// Resolve native formats without editor services, then check declared game resource types.
+	/// </summary>
+	private static Type ResolveResourceType( string path )
+	{
+		var extension = System.IO.Path.GetExtension( path );
+		var nativeType = extension switch
+		{
+			".vmdl" => typeof( Model ),
+			".vmat" => typeof( Material ),
+			".vtex" => typeof( Texture ),
+			".vsnd" or ".wav" or ".mp3" or ".ogg" => typeof( SoundFile ),
+#pragma warning disable CS0618
+			".vanmgrph" => typeof( AnimationGraph ),
+#pragma warning restore CS0618
+			".ag" => typeof( Animation.Graph ),
+			".anim" => typeof( Animation.Clip ),
+			".skel" => typeof( Animation.Skeleton ),
+			".shader" => typeof( Shader ),
+			".vphys" => typeof( PhysicsGroupDescription ),
+			_ => null
+		};
+
+		if ( nativeType is not null ) return nativeType;
+
+		return Game.Resources.TryGetType( extension, out var attribute ) ? attribute.TargetType : null;
 	}
 
 	/// <summary>
@@ -857,6 +934,23 @@ public static class ResourceLibrary
 
 		// try to render it
 		return resource.RenderThumbnail( new() { Width = width, Height = height } );
+	}
+
+	/// <summary>
+	/// Re-render a resource or package thumbnail, update its shared thumb: texture and save it to the local thumbnail cache.
+	/// </summary>
+	public static async Task<bool> RebuildThumbnailAsync( string path )
+	{
+		if ( string.IsNullOrWhiteSpace( path ) ) return false;
+		path = Resource.FixPath( path );
+
+		var ct = GlobalContext.Current.CancellationTokenSource?.Token ?? default;
+		var resource = TextureLoader.ThumbLoader.IsPackage( path ) ? await Cloud.Load<Resource>( path ) : await LoadAsync<Resource>( path );
+		var texture = Texture.Find( $"thumb:{path}" );
+		if ( texture is { IsLoaded: false } )
+			texture = await Texture.LoadAsync( $"thumb:{path}" );
+
+		return !ct.IsCancellationRequested && TextureLoader.ThumbLoader.Render( resource, texture, new ThumbnailCache( path ), rebuild: true );
 	}
 
 	public interface IEventListener

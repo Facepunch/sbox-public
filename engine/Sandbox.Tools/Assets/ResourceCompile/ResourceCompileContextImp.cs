@@ -85,6 +85,11 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 
 	public override bool Describing => _context.IsDescribeOnly();
 
+	internal override void AddEditData( string name, string value )
+	{
+		_context.AddEditData_Str( name, value );
+	}
+
 	internal override void Fail( string error )
 	{
 		Log.Error( $"{AbsolutePath}: {error}" );
@@ -105,15 +110,9 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 	public override byte[] ReadSource()
 	{
 		// read from in memory, if we have an override
-		var buffer = _context.GetOverrideData( true );
-		if ( buffer.IsValid )
-		{
-			IntPtr basePtr = buffer.Base();
-			int length = buffer.TellMaxPut();
-			byte[] data = new byte[length];
-			System.Runtime.InteropServices.Marshal.Copy( basePtr, data, 0, length );
-			return data;
-		}
+		var overrideData = _context.GetOverrideData( true );
+		if ( overrideData != null )
+			return overrideData;
 
 		for ( int i = 0; i < 10; i++ )
 		{
@@ -144,9 +143,8 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 
 	internal bool TryReadOverrideInput( out byte[] data )
 	{
-		var buffer = _context.GetOverrideData( false );
-		data = buffer.IsValid ? buffer.ToArray() : null;
-		return buffer.IsValid;
+		data = _context.GetOverrideData( false );
+		return data != null;
 	}
 
 	/// <summary>
@@ -279,11 +277,15 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 			// An asset's file type, compiled or not: a game resource's, or the engine's (an image's compiles to nothing)
 			var type = extension[1..];
 			if ( type.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ) type = type[..^2];
-			var main = AssetSystem.IsGameResource( type ) ? type : IResourceCompilerSystem.FindAssetTypeExtension( type );
+			if ( !_assetTypes.TryGetValue( type, out var main ) )
+				_assetTypes[type] = main = AssetSystem.IsGameResource( type ) ? type : IResourceCompilerSystem.FindAssetTypeExtension( type );
 			if ( main is null )
 				return;
 
-			if ( MountedPath( str ) is { } relative )
+			if ( !_mountedPaths.TryGetValue( str, out var relative ) )
+				_mountedPaths[str] = relative = MountedPath( str );
+
+			if ( relative is not null )
 			{
 				// If the file type doesn't compile to a file (like images don't) then
 				// we should just add it as a compile reference.
@@ -303,8 +305,9 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 					Log.Trace( $"AddRuntimeReference: {str} {path}" );
 				}
 			}
-			else if ( string.Equals( type, main, StringComparison.OrdinalIgnoreCase ) )
+			else if ( !str.Contains( ':' ) && string.Equals( type, main, StringComparison.OrdinalIgnoreCase ) )
 			{
+				// A value like "prop:models/wheel.vmdl" is a spawn ident, even though it ends in a model extension.
 				// A missing file is taken for an asset by its type's main extension only (a .vmdl, not a .png or .wav)
 				// the c++ asset system supports refs to currently unrecognized assets where, if/when that asset is registered,
 				// our dependency tree will be rebuilt, and include proper refs to those assets - so lets make sure we use that, otherwise this is all order dependent
@@ -315,6 +318,10 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 		}
 	}
 
+
+	// A scan meets the same paths and file types many times, and each lookup goes to every mount or to native
+	readonly Dictionary<string, string> _assetTypes = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, string> _mountedPaths = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
 	/// Where the mounts (generated resources' too) have an asset's file: its path in the root that has it (a later

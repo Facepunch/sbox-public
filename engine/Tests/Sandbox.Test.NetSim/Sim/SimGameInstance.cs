@@ -22,7 +22,7 @@ internal sealed class SimGameInstance : IGameInstanceDll
 
 	public TypeLibrary TypeLibrary => _typeLibrary;
 
-	public Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct ) => Task.FromResult( true );
+	public Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct, bool solo = false ) => Task.FromResult( true );
 	public Task<bool> LoadNetworkTables( NetworkSystem system ) => Task.FromResult( true );
 	public GameNetworkSystem CreateGameNetworking( NetworkSystem system ) => SimPeer.Current?.SceneSystem;
 	public Task<GameNetworkSystem> CreateGameNetworkingAsync( NetworkSystem system ) => Task.FromResult<GameNetworkSystem>( SimPeer.Current?.SceneSystem );
@@ -45,5 +45,4 @@ internal sealed class SimGameInstance : IGameInstanceDll
 	public void ResetSceneListenerMetrics() { }
 	public object GetSceneListenerMetrics() => null;
 	public bool TryGetReplicatedVarValue( string name, out string value ) { value = null; return false; }
-	public Task LoadPackageAssembliesAsync( Package package ) => Task.CompletedTask;
 }

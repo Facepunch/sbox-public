@@ -1,0 +1,26 @@
+$menu-color:#cdf;
+$menu-text: #fffa;
+$menu-text-strong: #fff;
+$menu-surface-soft: #0004;
+$menu-accent: $color-accent;
+
+.menu-header-bar
+{
+	border-radius: 8px 8px 0 0;
+	z-index: 100;
+	font-family: $title-font;
+	font-weight: 600;
+}
+
+.menu-input
+{
+	background-color: $menu-surface-soft;
+	border-radius: 8px;
+	padding: 2px 10px;
+}
+
+TextEntry 
+{
+	color: $color-text;
+	font-family: $body-font;
+}

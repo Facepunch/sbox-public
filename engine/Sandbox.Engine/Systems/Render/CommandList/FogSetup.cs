@@ -1,5 +1,3 @@
-using NativeEngine;
-
 namespace Sandbox.Rendering;
 
 /// <summary>
@@ -37,6 +35,7 @@ public enum FogDistanceMetric
 /// an enabled override replaces their combined result before volumetric fog is applied.
 /// Use <c>default(FogSetup)</c> to inherit legacy fog; <c>new FogSetup()</c> creates a full-weight override.
 /// </summary>
+[Expose]
 public struct FogSetup
 {
 	/// <summary>
@@ -376,7 +375,7 @@ public struct FogSetup
 	}
 
 	/// <summary>
-	/// Resolve the sRGB cube or array descriptor and keep its mips resident for bindless sampling.
+	/// The texture's bindless index on the drawing device (<see cref="Texture.Index"/>), keeping its mips resident; -1 for none.
 	/// </summary>
 	static int GetTextureIndex( Texture texture )
 	{
@@ -384,13 +383,14 @@ public struct FogSetup
 			return -1;
 
 		texture.MarkUsed( ushort.MaxValue );
-		return g_pRenderDevice.GetTextureViewIndex( texture.native, (byte)RenderColorSpace.RENDER_SRGB, RenderTextureDimension.RENDER_TEXTURE_DIMENSION_INVALID );
+		return texture.Index;
 	}
 }
 
 /// <summary>
 /// Color encoding of a sky cubemap sampled by fog.
 /// </summary>
+[Expose]
 public enum FogSkyEncoding
 {
 	/// <summary>

@@ -4,7 +4,7 @@ native class QObject as Native.QObject
 {
 	void deleteLater();
 
-	QString objectName();
+	string objectName();
     void setObjectName(QString name);
 
 	inline void setParent( QObject parent )

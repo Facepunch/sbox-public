@@ -58,6 +58,24 @@ public class NetworkTableAllocationsTest
 	}
 
 	[TestMethod]
+	[TestCategory( Allocations.Category )]
+	public void EnumeratingNetworkTransformsDoesNotBox()
+	{
+		var table = new NetworkTransforms();
+		table.Set( 0, new Transform( Vector3.One ) );
+		table.Set( 3, new Transform( Vector3.One * 2 ) );
+
+		var position = Vector3.Zero;
+		Allocations.AssertSettles( "Reading network transforms", () =>
+		{
+			position = Vector3.Zero;
+			foreach ( var (_, transform) in table )
+				position += transform.Position;
+		} );
+		Assert.AreEqual( Vector3.One * 3, position );
+	}
+
+	[TestMethod]
 	public void ValueTypeListHashDoesNotBoxElements()
 	{
 		var list = Enumerable.Range( 0, 32 ).Select( i => new Vector3( i, 0, 0 ) ).ToList();

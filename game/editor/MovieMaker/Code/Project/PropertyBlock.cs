@@ -135,19 +135,30 @@ public static class BlockExtensions
 		/// </summary>
 		public void Merge()
 		{
-			for ( var i = blocks.Count - 2; i >= 0; --i )
+			// Merge disjoint pairs per pass. Folding a long sampled track into a single
+			// chain otherwise overflows the stack when the editor hashes or saves it.
+			int previousCount;
+			do
 			{
-				var prev = blocks[i];
-				var next = blocks[i + 1];
+				previousCount = blocks.Count;
+				var write = 0;
+				for ( var read = 0; read < previousCount; read++ )
+				{
+					var block = blocks[read];
+					if ( read + 1 < previousCount && block.CanMerge( blocks[read + 1] ) )
+					{
+						var next = blocks[++read];
+						var range = block.TimeRange.Union( next.TimeRange );
+						var signal = block.Signal.HardCut( next.Signal, block.TimeRange.End ).Reduce( range );
+						block = new PropertyBlock<T>( signal, range );
+					}
 
-				if ( !prev.CanMerge( next ) ) continue;
+					blocks[write++] = block;
+				}
 
-				var combinedTimeRange = prev.TimeRange.Union( next.TimeRange );
-				var combinedSignal = prev.Signal.HardCut( next.Signal, prev.TimeRange.End ).Reduce( combinedTimeRange );
-
-				blocks[i] = new PropertyBlock<T>( combinedSignal, combinedTimeRange );
-				blocks.RemoveAt( i + 1 );
+				blocks.RemoveRange( write, previousCount - write );
 			}
+			while ( blocks.Count < previousCount );
 		}
 	}
 }

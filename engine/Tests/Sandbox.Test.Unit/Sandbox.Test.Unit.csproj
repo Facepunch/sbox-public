@@ -10,6 +10,7 @@
 	<ItemGroup>
 		<Compile Remove="Data\**\*.cs" />
 		<None Include="Data\**\*.*" CopyToOutputDirectory="Always" />
+		<EmbeddedResource Include="..\..\..\game\core\fonts\Roboto-Regular.ttf" LogicalName="Roboto-Regular.ttf" />
 		<!-- Exercise the menu's pure party grouping without Steam or the UI runtime. -->
 		<Compile Include="..\..\..\game\addons\menu\Code\MenuUI\Front\FriendPartyGrouping.cs" Link="Menu\FriendPartyGrouping.cs" />
 	</ItemGroup>
@@ -31,21 +32,15 @@
 		<ProjectReference Include="..\..\Sandbox.ContentBuild\Sandbox.ContentBuild.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Compiling\Sandbox.Compiling.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Engine\Sandbox.Engine.csproj" />
-		<ProjectReference Include="..\..\Sandbox.Event\Sandbox.Event.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Filesystem\Sandbox.Filesystem.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Hotload\Sandbox.Hotload.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Layout\Sandbox.Layout.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Reflection\Sandbox.Reflection.csproj" />
-		<ProjectReference Include="..\..\Sandbox.SceneRenderer\Sandbox.SceneRenderer.csproj" />
+		<ProjectReference Include="..\..\Borealis\Borealis.csproj" />
+		<ProjectReference Include="..\..\Sandbox.Rendering\Sandbox.Rendering.csproj" />
 		<ProjectReference Include="..\..\Sandbox.System\Sandbox.System.csproj" />
 		<ProjectReference Include="..\..\Sandbox.Tools\Sandbox.Tools.csproj" />
 		<ProjectReference Include="..\..\Tools\InteropGen\InteropGen.csproj" />
-		<ProjectReference Include="..\Fixtures\HotloadTestAssembly\Sandbox.Test.AfterHotload.csproj">
-			<Aliases>After</Aliases>
-		</ProjectReference>
-		<ProjectReference Include="..\Fixtures\HotloadTestAssembly\Sandbox.Test.BeforeHotload.csproj">
-			<Aliases>Before</Aliases>
-		</ProjectReference>
 	</ItemGroup>
 
 </Project>

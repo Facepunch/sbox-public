@@ -5,22 +5,22 @@ include "mathlib/aabb.h"
 include "mathlib/transform.h"
 include "physics/serialize.h"
 
-native struct Vector is Vector3
+native struct Vector as Vector3
 
-native struct Vector4D is Vector4
-native struct QAngle is Angles
-native struct Quaternion is Rotation
-native struct CTransformUnaligned is Transform
-native struct Rect_t is NativeRect
-native struct Rect3D_t is Rect3D
-native struct AABB_t is BBox
-native struct VMatrix is Matrix
-native struct RnCapsule_t is Capsule
-native struct RnSphere_t is Sandbox.Sphere;
-native struct Vector2D is Vector2
-
-[small]
-native struct Color is Color32
+native struct Vector4D as Vector4
+native struct QAngle as Angles
+native struct Quaternion as Rotation
+native struct CTransformUnaligned as Transform
+native struct Rect_t as NativeRect
+native struct Rect3D_t as Rect3D
+native struct AABB_t as BBox
+native struct VMatrix as Matrix
+native struct RnCapsule_t as Capsule
+native struct RnSphere_t as Sandbox.Sphere;
+native struct Vector2D as Vector2
 
 [small]
-native struct color24 is Color24
+native struct Color as Color32
+
+[small]
+native struct color24 as Color24

@@ -1,0 +1,6 @@
+# The material editor description of citizen_eye.shader's vfx compile (.../addons/citizen/Assets/shaders/citizen_eye.shader_c) in each feature state
+# MaterialEditorDescriptionTests checks, taken with SBOX_UPDATE_MATERIAL_DESCRIPTIONS. The no-features state (==) is whole; the others
+# list the variables and attributes they add (+) to it or drop (-) from it.
+==
+attribute	NeedsLightProbe	type=bool	value=1 0 0 0
+attribute	ShadowFastPath	type=bool	value=1 0 0 0

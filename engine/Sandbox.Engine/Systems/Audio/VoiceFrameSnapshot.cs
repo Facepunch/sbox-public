@@ -37,25 +37,6 @@ sealed class VoiceFrameSnapshot
 		AllParams.Clear();
 		WritebacksReady = 0;
 	}
-
-	/// <summary>
-	/// Nulls sampler/source refs before returning a snapshot to the pool, preventing
-	/// use-after-free if the mix thread re-picks it before a fresh one is published.
-	/// Preserves Output*/Handle fields so ApplyWritebacks can still read them via _completedSnapshot.
-	/// </summary>
-	public void ResetForPool()
-	{
-		var voices = System.Runtime.InteropServices.CollectionsMarshal.AsSpan( Voices );
-		for ( var i = 0; i < voices.Length; i++ )
-		{
-			voices[i].Sampler = null;
-			voices[i].SourceCount = 0;
-		}
-
-		AllModels.Clear();
-		AllBinaurals.Clear();
-		AllParams.Clear();
-	}
 }
 
 /// <summary>

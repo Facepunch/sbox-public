@@ -7,8 +7,23 @@ public partial class Material
 {
 	internal override void OnReloaded()
 	{
+		ShaderVersion++;
+		_shaderName = null;
+		_reloaded = true;
 		Attributes.Set( native.GetRenderAttributes() );
+		Reloaded?.Invoke( this );
 	}
+
+	/// <summary>
+	/// Told of each material that reloaded (its file changed), after it has: a device drawing a copy of it takes the file again.
+	/// </summary>
+	internal static Action<Material> Reloaded;
+
+	/// <summary>
+	/// Moves on whenever the material's shader may have changed (a reload, <see cref="Shader"/> set), so what a device
+	/// read of it (<c>"shader"</c>) is read again only then.
+	/// </summary>
+	internal int ShaderVersion { get; private set; }
 
 	/// <summary>
 	/// Load a material from disk. Has internal cache.
@@ -19,6 +34,9 @@ public partial class Material
 
 	internal static Material Load( ResourceId id )
 	{
+		if ( Application.IsShuttingDown )
+			return null;
+
 		ThreadSafe.AssertIsMainThread();
 
 		if ( id.Guid is Guid guid )

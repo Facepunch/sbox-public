@@ -289,18 +289,30 @@ public class TextEntryScrollTests
 	public void TypingPastTheEdgeScrolls()
 	{
 		var entry = CreateNarrowEntry( "" );
+		var root = entry.FindRootPanel();
 		var label = LabelOf( entry );
 
-		label.SetCaretPosition( 0 );
+		entry.Style.Set( "flex-direction: row; align-items: center; justify-content: center; padding: 0 10px; overflow: hidden;" );
+		label.Style.Set( "flex-grow: 1; overflow: hidden;" );
+		root.Layout();
 
-		foreach ( var c in "the quick brown fox jumps over the lazy dog" )
+		try
 		{
-			entry.OnKeyTyped( c );
+			foreach ( var c in LongText )
+			{
+				entry.OnKeyTyped( c );
+				root.Layout();
 
-			var caret = label.GetCaretRect( label.CaretPosition );
-			var box = label.Box.RectInner;
+				var caret = label.GetCaretRect( entry.CaretPosition );
+				var view = entry.Box.RectInner;
+				Assert.IsTrue( caret.Left >= view.Left && caret.Right <= view.Right, $"After typing '{entry.Text}', caret {caret} is outside {view}" );
+			}
 
-			Assert.IsTrue( caret.Left + 2 <= box.Right + 1, $"after typing '{c}' the caret {caret.Left} is outside the box {box.Right}" );
+			Assert.IsTrue( label.GetCaretRect( 0 ).Left < entry.Box.RectInner.Left, "The start of the text should have scrolled out of view" );
+		}
+		finally
+		{
+			root.Delete( true );
 		}
 	}
 }

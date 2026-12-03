@@ -9,6 +9,7 @@ namespace Sandbox;
 /// kids are using in your crazy future computers. Whatever it is I'm sure
 /// it isn't fungible and everyone has free money and no-one has to ever work.
 /// </summary>
+[Expose]
 public static partial class Graphics
 {
 	/// <summary>
@@ -17,23 +18,142 @@ public static partial class Graphics
 	/// </summary>
 	public static bool IsAvailable { get; private set; }
 
-	internal static void Initialize()
-	{
-		IsAvailable = g_pRenderDevice.GetRenderDeviceAPI() != RenderDeviceAPI_t.RENDER_DEVICE_API_EMPTY;
+	/// <summary>
+	/// Unit tests that render (<c>SBOX_TEST_GRAPHICS=1</c>): set by the test app system before startup, so the process draws
+	/// on a Borealis.Vulkan device as the game does. Other tests stay headless.
+	/// </summary>
+	internal static bool DrawsInTests { get; set; }
 
-		_mipMapGeneratorShader = IsAvailable ? new ComputeShader( "downsample_cs" ) : null;
-		_spdShader = IsAvailable ? new ComputeShader( "downsample_spd" ) : null;
+	/// <summary>
+	/// Whether this process draws: everything but a dedicated server, a headless (console) app and a unit test that hasn't
+	/// opted in (<see cref="DrawsInTests"/>). Read once <see cref="Application"/> is initialized.
+	/// </summary>
+	internal static bool ProcessDraws => !Application.IsDedicatedServer && !Application.IsHeadless && (!Application.IsUnitTest || DrawsInTests);
+
+	/// <summary>
+	/// Start the process's renderer: with <paramref name="draw"/>, a Borealis.Vulkan device of its own, which everything draws on;
+	/// without, none (<see cref="HeadlessRenderBackend"/>: buffers keep their bytes and textures read back from their files).
+	/// Source 2's render device is always the empty one, which only describes resources.
+	/// </summary>
+	internal static void Initialize( bool draw )
+	{
+		IsAvailable = draw;
+
+		if ( IsAvailable && RenderBackend.Default is HeadlessRenderBackend )
+		{
+			var validation = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-validation" );
+			// With GPU-assisted validation as well (buffer bounds checked in the shaders; slow), for out-of-range reads that hang the GPU
+			var gpuAssisted = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-gpuav" );
+			// With the layer's descriptor checks too (each descriptor a shader reads: in range, written, the image in the layout
+			// it's read in), the only check of what bindless arrays read. They reset RDNA4, and lost the A10 with layer 1.4.309
+			// (1.4.363 runs)
+			var gpuAssistedDescriptors = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-gpuav-descriptors" );
+			// With synchronization validation as well (hazards between passes the barriers miss; slow)
+			var syncValidation = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-syncvalidation" );
+			// Progress markers for the device-loss report at each list's ends, unless -borealisvulkan-nomarkers; at each pass's too
+			// with -borealisvulkan-passmarkers. Not with synchronization validation: markers write their words unordered on purpose
+			// (only read after a loss), and the layer reports every one
+			var markers = !Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-nomarkers" ) && !syncValidation;
+			// Native's -gpu_diagnostics: markers at each pass too, and Aftermath's instrumentation on NVIDIA
+			var gpuDiagnostics = Sandbox.Utility.CommandLine.HasSwitch( "-gpu_diagnostics" );
+			var passMarkers = markers && (gpuDiagnostics || Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-passmarkers" ));
+			// The device's pipeline cache in game/.source2/borealispipelines, unless -borealisvulkan-nopipelinecache.
+			// A project's editor keeps its own: the driver holds the whole loaded cache in memory, and one shared by every project
+			// opened grew to a GiB, the prewarmed draws of the others' with it
+			var pipelineCache = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-nopipelinecache" ) ? null : System.IO.Path.Combine( EngineFileSystem.Root.GetFullPath( "/" ), ".source2", "borealispipelines" );
+			if ( pipelineCache is not null && Sandbox.Utility.CommandLine.GetSwitch( "-project", "" ).TrimQuoted() is { Length: > 0 } project )
+				pipelineCache = System.IO.Path.Combine( pipelineCache, $"{System.IO.Path.GetFileNameWithoutExtension( project )}-{System.IO.Path.GetFullPath( project ).ToLowerInvariant().FastHash():x8}" );
+
+			// Slang surfaces compile on workers while their materials draw as their .shader, and the engine's start warming at
+			// once, unless -wait-for-shaders (draws wait for each, as tests and captures do)
+			Borealis.Backend.SurfaceShaders.CompileInBackgroundByDefault = !Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" );
+			CameraComponent.DrawsWaitForPipelines = Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" );
+			_borealisVulkan = BorealisVulkanStartup.Create( () => BorealisVulkanRenderBackend.Create( validation, LogDeviceMessage, presentation: true, frames: true, markers: markers, pipelineCacheFolder: pipelineCache, gpuAssisted: gpuAssisted, syncValidation: syncValidation, gpuAssistedDescriptors: gpuAssistedDescriptors, passMarkers: passMarkers, gpuDiagnostics: gpuDiagnostics, crashDumpFolder: EngineFileSystem.Root.GetFullPath( "/" ) ), b =>
+			{
+				// With -wait-for-shaders a draw also waits for its pipeline instead of being skipped while workers make it, and a draw
+				// redrawn every frame for its shader variant rather than having it made on a worker, so the first frame a test or
+				// capture draws is whole
+				if ( Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" ) )
+				{
+					b.Device.SkipDrawsUntilReady = false;
+					Borealis.Backend.ShaderDrawer.MakeVariantsAside = false;
+				}
+
+				// Models load in the background, as Source 2 streams them, unless -borealisvulkan-syncload
+				b.Services.AsyncModels = !Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-syncload" );
+
+				// Material textures stream with them, tails first, unless -borealisvulkan-nostream; -borealisvulkan-texturebudget <MiB> caps them
+				b.Services.StreamTextures = b.Services.AsyncModels && !Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-nostream" );
+				if ( Sandbox.Utility.CommandLine.GetSwitchInt( "-borealisvulkan-texturebudget", 0 ) is > 0 and var budget ) b.Services.TextureBudgetBytes = (long)budget << 20;
+				// Frames are watched from the first, the menu's: what's made ahead from here on yields to them until a load says
+				// otherwise (the host sets it each frame)
+				b.Device.BuildersYield = true;
+				b.Services.Surfaces.Warm();
+				b.Services.Passes.Warm();
+
+				// The pass module stages the last runs' draws asked for, read ahead (or compiled, after an update) on workers
+				b.Services.Passes.Prewarm();
+
+				// The pipelines the menu's first frame draws with, made ahead on the builders
+				b.Services.QueueStartupPipelines();
+			} );
+			RenderBackend.SetDefault( _borealisVulkan );
+			var adapter = _borealisVulkan.Device.Adapter;
+			SystemInfo.SetBorealisVulkan( adapter.Name, adapter.DriverVersion, adapter.DeviceLocalBytes, adapter.Integrated );
+
+			// The GPU in every native crash report, as native's renderer put it there once its device was made
+			BorealisVulkanCrashReports.Instance.UpdateGpu( adapter );
+			Log.Info( $"Rendering on Borealis.Vulkan ({_borealisVulkan.Device.Adapter.Name}){(gpuAssisted ? ", GPU-assisted validation on" : validation ? ", validation on" : "")}; memory: {_borealisVulkan.Device.DescribeMemory()}" );
+		}
 
 		if ( IsAvailable )
 			Cmaa2Renderer.Initialize();
 	}
 
+	// The process's Borealis.Vulkan device; null in a process that doesn't draw
+	static BorealisVulkanRenderBackend _borealisVulkan;
+
+	// A device message at its own severity
+	static void LogDeviceMessage( Borealis.Vulkan.DeviceMessage m )
+	{
+		switch ( m.Severity )
+		{
+			case Borealis.Vulkan.MessageSeverity.Error: Log.Error( $"Borealis.Vulkan: {m.Text}" ); break;
+			case Borealis.Vulkan.MessageSeverity.Warning: Log.Warning( $"Borealis.Vulkan: {m.Text}" ); break;
+			case Borealis.Vulkan.MessageSeverity.Info: Log.Info( $"Borealis.Vulkan: {m.Text}" ); break;
+			default: Log.Trace( $"Borealis.Vulkan: {m.Text}" ); break;
+		}
+	}
+
+	/// <summary>The compiled content the process's Borealis.Vulkan device reads, or null without one.</summary>
+	internal static Borealis.Source2.ContentFiles BorealisVulkanContent => _borealisVulkan?.Services.Content;
+
+	internal static Borealis.Vulkan.Device BorealisVulkanDevice => _borealisVulkan?.Device;
+
+	/// <summary>
+	/// No more frames: what the process's Borealis.Vulkan device kept of the last one's draws (their attributes and material)
+	/// goes, ahead of the shutdown leak check, though the device itself stays until <see cref="Shutdown"/>.
+	/// </summary>
+	internal static void ReleaseFrameState() => _borealisVulkan?.ReleaseFrameState();
+
 	internal static void Shutdown()
 	{
 		Cmaa2Renderer.Shutdown();
+
+		if ( _borealisVulkan is not null )
+		{
+			// A loss no frame got to say (one met as the process closes) is reported before the device goes
+			BorealisVulkanDeviceLost.ReportPending( _borealisVulkan.Device );
+
+			// The windows' swap chains go first, once the render thread has drawn the frame handed to it
+			BorealisVulkanRenderBackend.JoinRenderThread();
+			BorealisVulkanWindow.DisposeAll();
+			RenderBackend.SetDefault( null );
+			_borealisVulkan.Dispose();
+			_borealisVulkan = null;
+		}
+
 		IsAvailable = false;
-		_mipMapGeneratorShader = null;
-		_spdShader = null;
 	}
 
 	public enum PrimitiveType
@@ -64,32 +184,40 @@ public static partial class Graphics
 	struct RenderState
 	{
 		public bool active;
-		public IRenderContext renderContext;
 		public IFrameView view;
 		public SceneLayerType layerType;
 		public RenderAttributes attributes;
-		internal SceneSystemPerFrameStats_t stats;
 		public ImageFormat colorFormat;
 		public MultisampleAmount msaaLevel;
 		public Transform cameraTransform;
 		internal RenderTarget renderTarget;
 		internal float defaultMinZ;
 		internal float defaultMaxZ;
-		internal bool computeQueue;
+		internal RenderBackend backend;
 	}
 
 	[ThreadStatic]
 	private static RenderState _state;
 
-	internal static IRenderContext Context => _state.renderContext;
+	/// <summary>
+	/// The device the block draws on, or the process's outside one.
+	/// </summary>
+	internal static RenderBackend Backend => _state.backend ?? RenderBackend.Default;
 
 	/// <summary>
-	/// Whether the block records into an async compute context: compute and copies only.
+	/// Make <paramref name="backend"/> the device outside render blocks on this thread - where a recording that will draw
+	/// on it uploads its buffers and resolves its bindless indices - until the returned one is put back. Null is the
+	/// process's.
 	/// </summary>
-	internal static bool OnComputeQueue => _state.computeQueue;
+	internal static RenderBackend SetRecordingBackend( RenderBackend backend )
+	{
+		var previous = _state.backend;
+		_state.backend = backend;
+		return previous;
+	}
+
 	internal static ImageFormat IdealColorFormat => _state.colorFormat;
 	internal static MultisampleAmount IdealMsaaLevel => _state.msaaLevel;
-	internal static SceneSystemPerFrameStats_t Stats => _state.stats;
 
 	/// <summary>
 	/// When Frame grabbing, we store the result in this pooled render target. It stays checked out
@@ -103,8 +231,8 @@ public static partial class Graphics
 	/// </summary>
 	public static Rect Viewport
 	{
-		get => Context.GetViewport().Rect;
-		set => Context.SetViewport( value );
+		get => Backend.GetViewport().Rect;
+		set => Backend.SetViewport( value );
 	}
 
 	/// <summary>
@@ -112,13 +240,6 @@ public static partial class Graphics
 	/// to set attributes in materials/shaders. This is cleared at the end of the render block.
 	/// </summary>
 	public static RenderAttributes Attributes => _state.attributes;
-
-
-	/// <summary>
-	/// Access to the current frame's attributes.
-	/// </summary>
-	[Obsolete( "Frame attributes are deprecated, try to use Pipeline Texture Sets." )]
-	internal static RenderAttributes FrameAttributes => Attributes;
 
 	/// <summary>
 	/// The camera transform of the currently rendering view
@@ -142,9 +263,7 @@ public static partial class Graphics
 	{
 		get
 		{
-			if ( !Graphics.IsAvailable ) return 0;
-			g_pRenderDevice.GetVideoMemoryInfo( out var budget, out _, out _ );
-			return budget;
+			return Graphics.IsAvailable ? BorealisVulkanMemory().Budget : 0;
 		}
 	}
 
@@ -156,10 +275,19 @@ public static partial class Graphics
 	{
 		get
 		{
-			if ( !Graphics.IsAvailable ) return 0;
-			g_pRenderDevice.GetVideoMemoryInfo( out _, out _, out var rsUsage );
-			return rsUsage;
+			return Graphics.IsAvailable ? BorealisVulkanMemory().Used : 0;
 		}
+	}
+
+	/// <summary>
+	/// Without Source 2's device (its empty one reports nothing), the drawing device's largest device-local heap: what the
+	/// process uses of it and the budget the OS gives it.
+	/// </summary>
+	static (ulong Used, ulong Budget) BorealisVulkanMemory()
+	{
+		if ( RenderBackend.Default is not BorealisVulkanRenderBackend borealis ) return default;
+		var (used, budget) = borealis.Device.DeviceLocalMemory();
+		return ((ulong)Math.Max( used, 0 ), (ulong)Math.Max( budget, 0 ));
 	}
 
 
@@ -176,29 +304,39 @@ public static partial class Graphics
 		get
 		{
 			AssertRenderBlock();
-
-			var cf = ViewFrustum;
-
-			// Native planes are camera-relative.
-			cf.GetPlane( 0, out var rn, out var rd );
-			cf.GetPlane( 1, out var ln, out var ld );
-			cf.GetPlane( 2, out var tn, out var td );
-			cf.GetPlane( 3, out var bn, out var bd );
-			cf.GetPlane( 4, out var nn, out var nd );
-			cf.GetPlane( 5, out var fn, out var fd );
-
-			var origin = cf.GetCameraPosition();
-			return new Frustum(
-				right: new Plane( rn, rd + origin.Dot( rn ) ),
-				left: new Plane( ln, ld + origin.Dot( ln ) ),
-				top: new Plane( tn, td + origin.Dot( tn ) ),
-				bottom: new Plane( bn, bd + origin.Dot( bn ) ),
-				near: new Plane( nn, nd + origin.Dot( nn ) ),
-				far: new Plane( fn, fd + origin.Dot( fn ) )
-			);
+			return FrustumOf( ViewFrustum );
 		}
 	}
 
+	/// <summary>A native frustum's planes in world space, as <see cref="Frustum"/> gives a view's.</summary>
+	internal static Frustum FrustumOf( CFrustum cf )
+	{
+		// Native planes are camera-relative.
+		cf.GetPlane( 0, out var rn, out var rd );
+		cf.GetPlane( 1, out var ln, out var ld );
+		cf.GetPlane( 2, out var tn, out var td );
+		cf.GetPlane( 3, out var bn, out var bd );
+		cf.GetPlane( 4, out var nn, out var nd );
+		cf.GetPlane( 5, out var fn, out var fd );
+
+		var origin = cf.GetCameraPosition();
+		return new Frustum(
+			right: new Plane( rn, rd + origin.Dot( rn ) ),
+			left: new Plane( ln, ld + origin.Dot( ln ) ),
+			top: new Plane( tn, td + origin.Dot( tn ) ),
+			bottom: new Plane( bn, bd + origin.Dot( bn ) ),
+			near: new Plane( nn, nd + origin.Dot( nn ) ),
+			far: new Plane( fn, fd + origin.Dot( fn ) )
+		);
+	}
+
+
+	/// <summary>
+	/// The most multisampling up to <paramref name="wanted"/> the device renders with: Borealis.Vulkan's answer, none before
+	/// there's a device (or without one, as on a dedicated server).
+	/// </summary>
+	internal static RenderMultisampleType BestMultisampleType( RenderMultisampleType wanted )
+		=> RenderBackend.Default is BorealisVulkanRenderBackend borealis ? borealis.BestMultisampleType( wanted ) : RenderMultisampleType.RENDER_MULTISAMPLE_NONE;
 
 	internal static int RenderMultiSampleToNum( RenderMultisampleType msaaLevel )
 	{
@@ -227,126 +365,69 @@ public static partial class Graphics
 	internal ref struct Scope
 	{
 		RenderState _previous;
-		bool standalone;
-		IRenderContext _context;
 		RenderAttributes _attributes;
+		RenderBackend _backend;
 
 		/// <summary>
-		/// Begins rendering with no scene view: a fresh render context and attributes with the frame's bindless
-		/// texture set bound, as CSceneSystem::InitializeRenderAttributes does for a view. Disposal submits the context.
+		/// Begins rendering with no scene view on the process's device: a block of its own with managed attributes, submitted
+		/// on disposal.
 		/// </summary>
-		internal static Scope Create()
+		internal static Scope Create() => CreateOn( RenderBackend.Default );
+
+		/// <summary>
+		/// Begins rendering with no scene view on <paramref name="backend"/>'s device: the block records into its own list, with
+		/// managed attributes, and disposal submits it.
+		/// </summary>
+		internal static Scope CreateOn( RenderBackend backend ) => CreateOnView( backend, null );
+
+		/// <summary>
+		/// A block on <paramref name="backend"/>'s device drawing into a camera's frame: what the code drawing in it asks a view
+		/// (post processing on, the frustum, binding a render target and going back to the frame's) is <paramref name="view"/>'s.
+		/// </summary>
+		internal static Scope CreateOnView( RenderBackend backend, BorealisVulkanView view )
 		{
 			ThreadSafe.AssertIsMainThread();
 
-			if ( !IsAvailable )
-				throw new InvalidOperationException( "Graphics is unavailable." );
+			if ( IsActive )
+				throw new InvalidOperationException( "Standalone rendering cannot overlap another render scope." );
 
-			if ( IsActive || CSceneSystem.IsRenderingBusy() )
-				throw new InvalidOperationException(
-					"Standalone rendering cannot overlap another render scope or scene recording." );
-
-			// The global descriptor ring relies on present throttling. Standalone
-			// submissions must finish previous GPU work before reusing a slot.
-			g_pRenderDevice.ForceFlushGPU( default );
-
-			var context = g_pRenderDevice.CreateRenderContext( 0 );
-			var attributes = new RenderAttributes();
-			attributes.Get().SetGlobalBindlessDescriptorSet();
-
-			var scope = new Scope { _previous = _state, standalone = true, _context = context, _attributes = attributes };
-			_state = new RenderState { active = true, renderContext = context, attributes = attributes };
-			return scope;
-		}
-
-		/// <summary>The standalone render context, or default inside a scene view.</summary>
-		internal IRenderContext Context => _context;
-
-		/// <summary>The standalone attributes, or null inside a scene view.</summary>
-		internal RenderAttributes Attributes => _attributes;
-
-		/// <summary>
-		/// A render block over a managed frame (<see cref="ManagedView"/>): <paramref name="context"/> is recording it, and
-		/// its own attributes are the block's, as a native view's are - draws fall back to them for what they don't set.
-		/// The view's targets are bound.
-		/// </summary>
-		internal Scope( IRenderContext context, ManagedView view )
-		{
-			_previous = _state;
-			_state = new RenderState
+			var managed = backend.BeginBlock();
+			var block = new Scope { _previous = _state, _attributes = managed, _backend = backend };
+			// Its targets are single-sampled (a Borealis.Vulkan frame hands over its resolved colour), unless the view says
+			_state = new RenderState { active = true, attributes = managed, backend = backend, msaaLevel = view?.Msaa ?? MultisampleAmount.MultisampleNone };
+			if ( view is not null )
 			{
-				active = true,
-				renderContext = context,
-				view = view,
-				layerType = view.LayerType,
-				colorFormat = view.ColorFormat,
-				msaaLevel = view.Msaa,
-				cameraTransform = new Transform( view.Frustum.GetCameraPosition(), view.Frustum.GetCameraAngles() ),
-				computeQueue = view.ComputeQueue,
-			};
+				_state.view = view;
+				_state.layerType = view.LayerType;
 
-			_state.attributes = ObjectPool<RenderAttributes>.Get();
-			_state.attributes.Set( context.GetAttributesPtrForModify() );
+				// What a frame grab or a temporary target of the default format is made with
+				if ( view.Target?.ColorTarget is { } color ) _state.colorFormat = color.ImageFormat;
+				_state.cameraTransform = new Transform( view.Frustum.GetCameraPosition(), view.Frustum.GetCameraAngles() );
+			}
 
-			view.Bind( context );
+			return block;
 		}
 
-		public Scope( in ManagedRenderSetup_t setup )
-		{
-			_previous = _state;
-
-			_state = new RenderState();
-
-			var frustum = setup.sceneView.GetFrustum();
-
-			_state.active = true;
-			_state.view = NativeFrameView.Get( setup.sceneView, setup.sceneLayer );
-			_state.renderContext = setup.renderContext;
-			_state.layerType = setup.sceneLayer.LayerEnum;
-			_state.colorFormat = setup.colorImageFormat;
-			_state.msaaLevel = setup.msaaLevel.FromEngine();
-			_state.cameraTransform = new Transform( frustum.GetCameraPosition(), frustum.GetCameraAngles() );
-			_state.stats = setup.stats;
-			_state.computeQueue = (setup.sceneLayer.m_nLayerFlags & Rendering.LayerFlags.AsyncComputeContext) != 0;
-
-			_state.attributes = ObjectPool<RenderAttributes>.Get();
-			_state.attributes.Set( setup.renderContext.GetAttributesPtrForModify() );
-		}
+		/// <summary>The block's attributes.</summary>
+		internal RenderAttributes Attributes => _attributes;
 
 		public void Dispose()
 		{
-			if ( standalone )
+			if ( _backend is null ) return;
+
+			try
 			{
-				try
-				{
-					g_pRenderDevice.BeginSubmittingDisplayLists();
-					_context.Submit();
-				}
-				finally
-				{
-					try
-					{
-						g_pRenderDevice.ReleaseRenderContext( _context );
-						_attributes.Clear();
-					}
-					finally
-					{
-						_state = _previous;
-					}
-				}
-				return;
+				_backend.EndBlock();
 			}
-
-			if ( _state.attributes is not null )
+			finally
 			{
-				_state.attributes.Set( default( CRenderAttributes ) );
-				ObjectPool<RenderAttributes>.Return( _state.attributes );
+				_state = _previous;
+				ReturnGrabbedTextures();
 			}
+		}
 
-			if ( _state.view is NativeFrameView native ) native.Return();
-
-			_state = _previous;
-
+		static void ReturnGrabbedTextures()
+		{
 			if ( grabbedTextures is not null )
 			{
 				// return to the pool
@@ -358,6 +439,59 @@ public static partial class Graphics
 			}
 		}
 	}
+
+	/// <summary>
+	/// A block in which a game's drawing is recorded rather than drawn (<see cref="Rendering.GameDrawExtract"/>): <see cref="Backend"/>
+	/// is the recording backend, which keeps every call in the recording, the view is a camera's (as its block was when last
+	/// drawn), the attributes are the recording's own, and a temporary target the drawing grabs or gives back stays with the
+	/// recording until it's replayed.
+	/// </summary>
+	internal ref struct RecordingScope
+	{
+		RenderState _previous;
+		HashSet<RenderTarget> _grabbed;
+		Rendering.DrawRecording _recording;
+		bool _active;
+
+		internal static RecordingScope Create( Rendering.RecordingRenderBackend backend, Rendering.RecordingFrameView view, Rendering.DrawRecording into, SceneLayerType layerType, ImageFormat colorFormat, MultisampleAmount msaa )
+		{
+			ThreadSafe.AssertIsMainThread();
+
+			if ( IsActive )
+				throw new InvalidOperationException( "A recorded drawing cannot overlap another render scope." );
+
+			var scope = new RecordingScope { _previous = _state, _grabbed = grabbedTextures, _recording = recording, _active = true };
+			grabbedTextures = into.Grabbed;
+			recording = into;
+			_state = new RenderState
+			{
+				active = true,
+				view = view,
+				layerType = layerType,
+				attributes = into.BlockAttributes,
+				backend = backend,
+				colorFormat = colorFormat,
+				msaaLevel = msaa,
+				cameraTransform = new Transform( view.Frustum.GetCameraPosition(), view.Frustum.GetCameraAngles() ),
+			};
+
+			return scope;
+		}
+
+		public void Dispose()
+		{
+			if ( !_active ) return;
+			_state = _previous;
+			grabbedTextures = _grabbed;
+			recording = _recording;
+		}
+	}
+
+	[ThreadStatic]
+	static Rendering.DrawRecording recording;
+
+	/// <summary>The recording a game's drawing on this thread goes into (<see cref="RecordingScope"/>), or null.</summary>
+	internal static Rendering.DrawRecording Recording => recording;
 
 	/// <summary>Uses private attributes for a drawing pass, preserving its caller's attributes.</summary>
 	internal readonly ref struct AttributeScope
@@ -388,20 +522,21 @@ public static partial class Graphics
 		Assert.NotNull( targetAttributes );
 		Assert.IsValid( obj );
 
+		// A standalone block has no view to light from
 		if ( _state.view is { } view )
-		{
 			view.SetupLighting( obj, targetAttributes );
-			return;
-		}
-
-		// A standalone block has no layer to light from
-		NativeEngine.CSceneSystem.SetupPerObjectLighting( targetAttributes.Get(), obj, default );
 	}
 
 	/// <summary>
 	/// Grabs the current viewport's color texture and stores it in targetName on renderAttributes.
 	/// </summary>
 	public static RenderTarget GrabFrameTexture( string targetName = "FrameTexture", RenderAttributes renderAttributes = null, DownsampleMethod downsampleMethod = DownsampleMethod.None, int maxMips = 0 )
+		=> GrabFrameTexture( targetName, renderAttributes, downsampleMethod, maxMips, engineOwned: false );
+
+	/// <summary>
+	/// As above, with <paramref name="engineOwned"/> taking the copy from the engine's own pool, for grabs of the menu UI.
+	/// </summary>
+	internal static RenderTarget GrabFrameTexture( string targetName, RenderAttributes renderAttributes, DownsampleMethod downsampleMethod, int maxMips, bool engineOwned )
 	{
 		renderAttributes ??= Attributes;
 
@@ -416,9 +551,11 @@ public static partial class Graphics
 		}
 
 		// Grab a new one - which may very well be the one we just returned
-		var frameTexture = RenderTarget.GetTemporary( 1, ImageFormat.Default, ImageFormat.None, msaa: MultisampleAmount.MultisampleNone, numMips: numMips, targetName );
+		var frameTexture = engineOwned
+			? RenderTarget.GetEngineTemporary( 1, ImageFormat.Default, ImageFormat.None, MultisampleAmount.MultisampleNone, numMips, targetName )
+			: RenderTarget.GetTemporary( 1, ImageFormat.Default, ImageFormat.None, msaa: MultisampleAmount.MultisampleNone, numMips: numMips, targetName );
 
-		RenderTools.ResolveFrameBuffer( Context, frameTexture.ColorTarget.native, Viewport );
+		Backend.ResolveColor( frameTexture.ColorTarget, Viewport );
 
 		// Generate a mip chain if we want one
 		if ( withMips ) GenerateMipMaps( frameTexture.ColorTarget, downsampleMethod );
@@ -449,7 +586,7 @@ public static partial class Graphics
 		// Grab a new one - which may very well be the one we just returned
 		var grabbedTexture = RenderTarget.GetTemporary( 1, ImageFormat.None, ImageFormat.Default, msaa: MultisampleAmount.MultisampleScreen, targetName: targetName );
 
-		RenderTools.ResolveDepthBuffer( Context, grabbedTexture.DepthTarget.native, Viewport );
+		Backend.ResolveDepth( grabbedTexture.DepthTarget, Viewport );
 
 		grabbedTextures ??= new();
 		grabbedTextures.Add( grabbedTexture );
@@ -475,13 +612,15 @@ public static partial class Graphics
 				return;
 
 			var view = _state.view;
-			if ( view is null && (value?.ColorTarget is null || value.DepthTarget is not null) )
-				throw new InvalidOperationException( "Standalone rendering requires a color target without a depth target." );
+			// A standalone block takes a depth target with its colour (a Borealis frame's, which post processing reads); it
+			// draws to the colour
+			if ( view is null && value?.ColorTarget is null )
+				throw new InvalidOperationException( "Standalone rendering requires a color target." );
 
 			// Going from default render target to custom render target
 			if ( _state.renderTarget == null )
 			{
-				var viewport = Context.GetViewport();
+				var viewport = Backend.GetViewport();
 				// Save off min/max Z values here, so we can restore them later.
 				_state.defaultMinZ = viewport.MinZ;
 				_state.defaultMaxZ = viewport.MaxZ;
@@ -492,18 +631,18 @@ public static partial class Graphics
 			// Resetting to default render target
 			if ( _state.renderTarget == null )
 			{
-				view?.RestoreTargets( Context, _state.defaultMinZ, _state.defaultMaxZ );
+				view?.RestoreTargets( _state.defaultMinZ, _state.defaultMaxZ );
 				return;
 			}
 
 			if ( view is not null )
 			{
-				view.BindTarget( Context, _state.renderTarget );
+				view.BindTarget( _state.renderTarget );
 			}
 			else
 			{
 				_state.colorFormat = _state.renderTarget.ColorTarget.ImageFormat;
-				Context.BindRenderTargets( _state.renderTarget.ColorTarget.native );
+				Backend.BindRenderTarget( _state.renderTarget );
 			}
 			Viewport = new Rect( 0, 0, _state.renderTarget.Width, _state.renderTarget.Height );
 		}
@@ -518,7 +657,7 @@ public static partial class Graphics
 	/// <param name="clearStencil">Whether to clear the stencil buffer.</param>
 	public static void Clear( Color color, bool clearColor = true, bool clearDepth = true, bool clearStencil = true )
 	{
-		Context.Clear( color, clearColor, clearDepth, clearStencil );
+		Backend.Clear( color, clearColor, clearDepth, clearStencil );
 	}
 
 	/// <summary>
@@ -532,12 +671,25 @@ public static partial class Graphics
 	}
 
 	/// <summary>
-	/// Render this camera to the specified texture target
+	/// Render this camera to the specified texture target, as <c>CameraComponent.RenderToTexture</c>
+	/// does: a camera component's camera renders through its component, which prepares its scene first. False when there's
+	/// nothing to render or nothing to render into.
 	/// </summary>
 	[Obsolete( "Use CameraComponent.RenderToTexture" )]
 	public static bool RenderToTexture( SceneCamera camera, Texture target )
 	{
-		return false;
+		if ( camera is null || target is null || !target.IsValid ) return false;
+
+		if ( Game.ActiveScene is { } scene )
+		{
+			foreach ( var component in scene.Cameras )
+			{
+				if ( component.SceneCamera == camera ) return component.RenderToTexture( target );
+			}
+		}
+
+		if ( !camera.World.IsValid() ) return false;
+		return camera.RenderToTexture( target, null, default, out _ );
 	}
 
 	/// <summary>
@@ -550,10 +702,23 @@ public static partial class Graphics
 		if ( dstTexture == null ) throw new ArgumentNullException( nameof( dstTexture ) );
 		if ( srcTexture.ImageFormat != dstTexture.ImageFormat ) throw new ArgumentException( "Source and destination texture format must match!" );
 		if ( srcTexture.Size != dstTexture.Size ) throw new ArgumentException( "Source and destination texture size must match!" );
+		if ( CopyDepth( srcTexture, 0 ) != CopyDepth( dstTexture, 0 ) ) throw new ArgumentException( "Source and destination volume texture depth must match!" );
 
-		RenderTools.CopyTexture( Context, srcTexture.native, dstTexture.native, default, 0, 0, 0, 0, 0, 0 );
+		Backend.CopyTexture( srcTexture, dstTexture, 0, 0, 0, 0 );
 	}
 
+	/// <summary>
+	/// The slices a copy of one mip moves (<see cref="CopyTexture(Texture, Texture, int, int, int, int)"/>): a volume's depth
+	/// at that mip, 1 for any other texture. Checked here, where it's called: a recorded copy only reaches the device later.
+	/// </summary>
+	internal static int CopyDepth( bool volume, int depth, int mip ) => volume ? Math.Max( 1, depth >> mip ) : 1;
+
+	static int CopyDepth( Texture texture, int mip ) => CopyDepth( texture.Desc, mip );
+
+	/// <summary>The slices a copy of one mip of a texture so described moves (<see cref="CopyDepth(bool, int, int)"/>).</summary>
+	internal static int CopyDepth( in CTextureDesc desc, int mip ) => CopyDepth( desc.m_nFlags.HasFlag( RuntimeTextureSpecificationFlags.TSPEC_VOLUME_TEXTURE ), desc.m_nDepth, mip );
+
+	/// <summary>Compatibility overload that copies one subresource. The legacy mip-count arguments are ignored.</summary>
 	[Obsolete( "Use the CopyTexture overload without 'srcMipLevels' and 'dstMipLevels' parameters instead." )]
 	public static void CopyTexture( Texture srcTexture, Texture dstTexture, int srcMipSlice = 0, int srcArraySlice = 0, int srcMipLevels = 1, int dstMipSlice = 0, int dstArraySlice = 0, int dstMipLevels = 1 )
 	{
@@ -588,10 +753,10 @@ public static partial class Graphics
 
 		if ( srcMipWidth != dstMipWidth || srcMipHeight != dstMipHeight )
 			throw new ArgumentException( "Source and destination texture mip level sizes must match!" );
+		if ( CopyDepth( srcTexture, srcMipSlice ) != CopyDepth( dstTexture, dstMipSlice ) )
+			throw new ArgumentException( "Source and destination volume texture mip level depths must match!" );
 
-		RenderTools.CopyTexture( Context, srcTexture.native, dstTexture.native, default, 0, 0,
-			(uint)srcMipSlice, (uint)srcArraySlice,
-			(uint)dstMipSlice, (uint)dstArraySlice );
+		Backend.CopyTexture( srcTexture, dstTexture, srcMipSlice, srcArraySlice, dstMipSlice, dstArraySlice );
 	}
 
 	/// <summary>
@@ -604,6 +769,6 @@ public static partial class Graphics
 		if ( !Graphics.IsAvailable )
 			return;
 
-		g_pRenderDevice.ForceFlushGPU( default );
+		(RenderBackend.Default as BorealisVulkanRenderBackend)?.WaitIdle();
 	}
 }

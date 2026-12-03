@@ -23,7 +23,7 @@ public abstract partial class ResourceCompiler
 		var resource = await generator.CreateAsync( new ResourceGenerator.Options { ForDisk = true, Compiler = this }, default );
 		if ( resource is null ) return false;
 
-		Context.Data.Write( JsonSerializer.Serialize( resource ) );
+		Context.Data.Write( JsonSerializer.SerializeToUtf8Bytes( resource ) );
 
 		return true;
 	}

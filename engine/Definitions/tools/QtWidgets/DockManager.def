@@ -3,8 +3,8 @@
 #include "sbox/ads/DockManager.h"
 #include "sbox/dockcomponents.h"
 
-native enum ads::DockWidgetArea is Editor.DockManager.Area;
-native enum ads::CDockWidget::DockWidgetFeature is Editor.DockManager.DockWidgetFeature;
+native enum ads::DockWidgetArea as Editor.DockManager.Area;
+native enum ads::CDockWidget::DockWidgetFeature as Editor.DockManager.DockWidgetFeature;
 
 native class ads::CDockManager as Native.CDockManager : QWidget
 {
@@ -42,8 +42,8 @@ native class ads::CDockManager as Native.CDockManager : QWidget
 	CDockWidget centralWidget();
 	void setCentralWidget( CDockWidget dockWidget );
 
-	QByteArray saveState( int version );
-	bool restoreState( const QByteArray state, int version );
+	byte[] saveState( int version );
+	bool restoreState( byte[] state, int version );
 
 	// needs FocusHighlighting feature flag enabled
 	CDockWidget focusedDockWidget();

@@ -871,9 +871,9 @@ public class ManagedContentBuild : ContentBuildScenarios
 	{
 		fx.CopyShipped( "core/materials/default/default_normal.tga", "materials/n.tga" );
 		fx.CopyShipped( Sources.ImageA, "materials/c.tga" );
-		// The generic shader's normal map is DXT5 (the complex shader's is BC7), as core's dev materials have it
-		fx.Write( "materials/a.vmat", Sources.Material( "shaders/generic.shader", ["TextureNormal", "materials/n.tga"] ) );
-		fx.Write( "materials/b.vmat", Sources.Material( "shaders/generic.shader", ["TextureNormal", "materials/n.tga", "TextureColor", "materials/c.tga"] ) );
+		// Glass's overlay layer normal map is DXT5 (its others are BC7)
+		fx.Write( "materials/a.vmat", Sources.Material( "shaders/glass.shader", ["F_OVERLAY_LAYER", "1", "TextureNormalB", "materials/n.tga"] ) );
+		fx.Write( "materials/b.vmat", Sources.Material( "shaders/glass.shader", ["F_OVERLAY_LAYER", "1", "TextureNormalB", "materials/n.tga", "TextureColorB", "materials/c.tga"] ) );
 
 		var run = Build( fx );
 		AssertSucceeded( run );
@@ -1086,6 +1086,9 @@ public class ManagedContentBuild : ContentBuildScenarios
 		void WriteLib( string text ) => File.WriteAllText( Path.Combine( lib.Path, "materials/m.vmat" ), text.ReplaceLineEndings( "\r\n" ) );
 		string ProjM = $"{fx.Mod}:materials/m.vmat", Box = $"{fx.Mod}:models/box.vmdl";
 
+		// Each material's generated textures compile as jobs of their own, first
+		string[] Compiled( BuildReport report ) => [.. report.Jobs.Where( x => !x.Contains( ".generated.", StringComparison.OrdinalIgnoreCase ) )];
+
 		Directory.CreateDirectory( Path.Combine( lib.Path, "materials" ) );
 		File.Copy( Path.Combine( ContentFixture.Engine, Sources.ImageA ), Path.Combine( lib.Path, "materials/m_color.tga" ) );
 		WriteLib( Sources.Material( "TextureColor", "materials/m_color.tga" ) );
@@ -1096,7 +1099,7 @@ public class ManagedContentBuild : ContentBuildScenarios
 		var report = Build();
 		Assert.IsTrue( report.Success, report.Log.ToString() );
 		Assert.AreEqual( 0, report.DescribeMisses, report.Log.ToString() );
-		CollectionAssert.AreEqual( new[] { ProjM, Box }, report.Jobs.ToArray(), report.Log.ToString() );
+		CollectionAssert.AreEqual( new[] { ProjM, Box }, Compiled( report ), report.Log.ToString() );
 
 		// The library's copy is hidden now: it isn't built
 		WriteLib( Sources.Material( "shaders/unlit.shader", ["TextureColor", "materials/m_color.tga"] ) );
@@ -1107,7 +1110,7 @@ public class ManagedContentBuild : ContentBuildScenarios
 		fx.Write( "materials/m.vmat", Sources.Material( "shaders/unlit.shader", ["TextureColor", "materials/m_color.tga"] ) );
 		report = Build();
 		Assert.IsTrue( report.Success, report.Log.ToString() );
-		CollectionAssert.AreEqual( new[] { ProjM }, report.Jobs.ToArray(), report.Log.ToString() );
+		CollectionAssert.AreEqual( new[] { ProjM }, Compiled( report ), report.Log.ToString() );
 	}
 
 	[TestMethod]
@@ -1184,12 +1187,33 @@ public class ManagedContentBuild : ContentBuildScenarios
 	{
 		// The graph names its model, but that's a reference: it compiles without it
 		using var fx = new ContentFixture();
-		fx.CopyShipped( $"{Sources.BonnetFolder}/easter_bonnet_anim.vanmgrph", "models/bonnet.vanmgrph" );
+		fx.Write( "models/idle.vanmgrph", """
+			<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:animgraph2:version{0f7898b8-5471-45c4-9867-cd9c46bcfdb5} -->
+			{
+				_class = "CAnimationGraph"
+				m_previewModels = [ "models/preview.vmdl" ]
+				m_nodeManager = {
+					_class = "CAnimNodeManager"
+					m_nodes = [
+						{ key = { m_id = 1 } value = {
+							_class = "CRootAnimNode"
+							m_nNodeID = { m_id = 1 }
+							m_inputConnection = { m_nodeID = { m_id = 2 } m_outputID = { m_id = 4294967295 } }
+						} },
+						{ key = { m_id = 2 } value = {
+							_class = "CSequenceAnimNode"
+							m_nNodeID = { m_id = 2 }
+							m_sequenceName = "idle"
+						} }
+					]
+				}
+			}
+			""" );
 
 		var run = fx.Build( Builder );
 
 		AssertSucceeded( run );
-		CollectionAssert.AreEqual( new[] { "models/bonnet.vanmgrph_c" }, run.Written, run.ToString() );
+		CollectionAssert.AreEqual( new[] { "models/idle.vanmgrph_c" }, run.Written, run.ToString() );
 		Assert.AreEqual( 0, fx.Build( Builder ).Result.Jobs.Count );
 	}
 
@@ -1221,6 +1245,40 @@ public class ManagedContentBuild : ContentBuildScenarios
 	}
 
 	/// <summary>
+	/// A model made on a base model compiles with no meshes of its own, and native loads it as its base with its own
+	/// animation added. Borealis reads it the same way: the base's meshes, groups and skeleton under its own name. It read
+	/// no meshes, so such a model (Mow the Lawn's NPCs, made on the citizen) drew nothing.
+	/// </summary>
+	[TestMethod, TestCategory( "Slow" )]
+	public void AModelMadeOnABaseModelReadsAsItsBase()
+	{
+		using var fx = new ContentFixture();
+		MaterialWithTexture( fx, "materials/m.vmat", "materials/m_color.tga", Sources.ImageA );
+		fx.CopyShipped( $"{Sources.BonnetFolder}/easter_bonnet.fbx", "models/bonnet.fbx" );
+		fx.CopyShipped( $"{Sources.BonnetFolder}/easter_bonnet_citizen_idle_anim.fbx", "models/bonnet_idle.fbx" );
+		fx.Write( "models/bonnet.vmdl", Sources.Mesh( "models/bonnet.fbx", "materials/m.vmat" ) );
+		fx.Write( "models/bonnet_idle.vmdl", Sources.Animated( "models/bonnet.vmdl", "models/bonnet_idle.fbx" ) );
+
+		var run = fx.Build( Builder );
+		AssertSucceeded( run );
+
+		byte[] Compiled( string path ) => fx.Exists( path + "_c" ) ? fx.Read( path + "_c" ) : null;
+		var baseModel = Borealis.Source2.Models.ModelFile.Read( fx.Read( "models/bonnet.vmdl_c" ), Compiled );
+		var made = Borealis.Source2.Models.ModelFile.Read( fx.Read( "models/bonnet_idle.vmdl_c" ), Compiled );
+
+		Assert.IsTrue( baseModel.Meshes.Count > 0, "the base model has meshes" );
+		Assert.AreEqual( baseModel.Meshes.Count, made.Meshes.Count, "the model made on it draws the base's meshes" );
+		CollectionAssert.AreEqual( baseModel.Meshes.Select( x => x.DrawCalls.Count ).ToArray(), made.Meshes.Select( x => x.DrawCalls.Count ).ToArray() );
+		CollectionAssert.AreEqual( baseModel.Skeleton.Names.ToArray(), made.Skeleton.Names.ToArray(), "and is posed on the base's skeleton" );
+		Assert.AreEqual( baseModel.DefaultMeshGroupMask, made.DefaultMeshGroupMask );
+		Assert.AreEqual( "models/bonnet_idle.vmdl", made.Name, "under its own name" );
+		Assert.IsTrue( made.HasAnimation, "with its own animation" );
+
+		// Without the base there's nothing to draw it with
+		Assert.ThrowsException<FileNotFoundException>( () => Borealis.Source2.Models.ModelFile.Read( fx.Read( "models/bonnet_idle.vmdl_c" ), _ => null ) );
+	}
+
+	/// <summary>
 	/// A prepared copy of a shipped root: the menu's sources and compiled outputs, built once with the current compilers,
 	/// then its build records removed. The build that finds those outputs without records adopts every one as it is,
 	/// writing nothing, and the build after that has nothing to do. (Outputs the repository has built with older compiler
@@ -1229,7 +1287,7 @@ public class ManagedContentBuild : ContentBuildScenarios
 	[TestMethod, TestCategory( "Slow" )]
 	public void PreparedShippedRootIsAdoptedUnchanged()
 	{
-		// Its outputs name its mod (a scene's shared generated textures), so the copy keeps it
+		// Its compiled outputs name its mod, so the copy keeps it
 		using var fx = new ContentFixture( "menu" );
 		var shipped = Path.Combine( ContentFixture.Engine, "addons", "menu", "Assets" );
 		foreach ( var file in Directory.EnumerateFiles( shipped, "*", SearchOption.AllDirectories ) )
@@ -1240,33 +1298,17 @@ public class ManagedContentBuild : ContentBuildScenarios
 			File.SetLastWriteTimeUtc( fx.Path( rel ), File.GetLastWriteTimeUtc( file ) );
 		}
 
-		// With the textures its scenes generated, which the content build put in the menu's transient folder
-		var shippedTransients = Path.Combine( ContentFixture.Engine, "addons", "menu", "Transients" );
-		foreach ( var file in Directory.Exists( shippedTransients ) ? Directory.EnumerateFiles( shippedTransients, "*", SearchOption.AllDirectories ) : [] )
-		{
-			var copy = Path.Combine( fx.Parent, "transient", Path.GetRelativePath( shippedTransients, file ) );
-			Directory.CreateDirectory( Path.GetDirectoryName( copy ) );
-			File.Copy( file, copy );
-			File.SetLastWriteTimeUtc( copy, File.GetLastWriteTimeUtc( file ) );
-		}
-
 		// Preparing: the current compilers bring what the repository has up to date
-		AssertSucceeded( fx.Build( Builder ) );
-		var transient = Path.Combine( fx.Parent, "transient" );
-		Dictionary<string, string> Transients() => Directory.Exists( transient )
-			? Directory.EnumerateFiles( transient, "*", SearchOption.AllDirectories ).ToDictionary( x => x, x => Convert.ToHexString( System.Security.Cryptography.SHA1.HashData( File.ReadAllBytes( x ) ) ) )
-			: [];
-		var transients = Transients();
+		var options = new BuildOptions { PublishTransientsWithAssets = true };
+		AssertSucceeded( fx.Build( Builder, options ) );
 
 		// Adopting: the same outputs, with no records
 		Builder.Clean( fx );
-		var run = fx.Build( Builder );
+		var run = fx.Build( Builder, options );
 
 		AssertSucceeded( run );
 		Assert.AreEqual( 0, run.Written.Length + run.Changed.Length + run.Removed.Length, $"Adoption rewrote outputs:\n{run}\n{run.Result.Log}" );
-		CollectionAssert.AreEquivalent( transients.ToList(), Transients().ToList(), "Adoption rewrote generated textures" );
-
-		Assert.AreEqual( 0, fx.Build( Builder ).Result.Jobs.Count );
+		Assert.AreEqual( 0, fx.Build( Builder, options ).Result.Jobs.Count );
 	}
 }
 

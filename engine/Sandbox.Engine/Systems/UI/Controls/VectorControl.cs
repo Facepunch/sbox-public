@@ -12,6 +12,7 @@ namespace Sandbox.UI;
 /// Like TextEntry, except just for numbers
 /// </summary>
 [CustomEditor( typeof( Vector2 ) )]
+[CustomEditor( typeof( Vector2Int ) )]
 [CustomEditor( typeof( Vector3 ) )]
 [CustomEditor( typeof( Vector4 ) )]
 [StyleSheet.Inline( "vectorcontrol", Styles )]

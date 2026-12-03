@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Sandbox.ContentBuild;
@@ -14,8 +15,9 @@ namespace ContentBuild;
 /// The planner, scheduler, records and publication, against a compiler that follows a script in each
 /// source: "reads X" reads X's compiled output (X can be "mod:path" in another root, or "*path" found
 /// through the mounts), "orders X" reads it order only, "hidden X" reads it without describing it, "child R C"
-/// writes another output, "generates R" writes one into transient, "input R" reads a file, "version" depends on a compiler version, "sleep N" and
-/// "fail" do what they say. Any other line is just content. .vmat and .vmdl are described; .vtex isn't
+/// writes another output, "generates R" writes one into transient, "input R" reads a file, "anycase R" reads one whatever its case (as the resource compiler opens files) and reports it as asked, "version" depends on a compiler version, "sleep N" and
+/// "fail" do what they say. "declares R script..." declares a child source R (a generated texture) whose bytes are that
+/// script, and reads what it builds. Any other line is just content. .vmat and .vmdl are described; .vtex isn't
 /// and reads nothing unless a test says otherwise.
 /// </summary>
 [TestClass]
@@ -47,6 +49,9 @@ public class ContentBuilderTests
 		/// <summary>Outputs record the compiled files they read, as the worker's do; off for an older compiler's.</summary>
 		public bool RecordsReads { get; set; } = true;
 
+		/// <summary>Makes what it declares itself, as an output of its own, as a compile outside a build does.</summary>
+		public bool MakesDeclared { get; set; }
+
 		public AssetKind Classify( string sourceExtension, out string outputExtension )
 		{
 			outputExtension = SoundOrNull( sourceExtension ) ?? sourceExtension + "_c";
@@ -63,7 +68,7 @@ public class ContentBuilderTests
 
 		public CompileResult Compile( CompileJob job, CancellationToken token )
 		{
-			if ( job.Mode == JobMode.Describe ) return Describer?.Invoke( job ) ?? Describe( job );
+			if ( job.Mode == JobMode.Describe ) return Describer?.Invoke( job ) ?? Describe( job, MakesDeclared );
 			if ( job.Mode == JobMode.Adopt ) return Adopter?.Invoke( job ) ?? Adopt( job, Transient );
 			Threads.Enqueue( Environment.CurrentManagedThreadId );
 
@@ -91,7 +96,7 @@ public class ContentBuilderTests
 			if ( reads.Any( x => !File.Exists( x.Path ) || Hashing.Checksum( x.Path ) != x.Checksum ) ) return stale;
 
 			// Like the edit info: outputs including generated children wherever they resolve, no reads
-			var lines = File.ReadAllLines( job.Source ).Select( x => x.Split( ' ' ) ).ToList();
+			var lines = File.ReadAllLines( Script( job ) ).Select( x => x.Split( ' ' ) ).ToList();
 			var children = lines.Where( x => x[0] == "child" ).Select( x => Path.Combine( job.Root.Path, x[1] ) );
 			var generated = lines.Where( x => x[0] == "generates" ).Select( x => Path.Combine( transient ?? job.Root.Path, x[1] ) );
 			var foreign = lines.Where( x => x[0] == "foreign" ).Select( x => Path.GetFullPath( Path.Combine( job.Root.Path, "..", x[1] ) ) );
@@ -101,13 +106,20 @@ public class ContentBuilderTests
 		/// <summary>Sounds compile to .vsnd_c whatever their source format, so two sources can make one output.</summary>
 		static string SoundOrNull( string extension ) => extension is ".wav" or ".mp3" ? ".vsnd_c" : null;
 
-		static string SourceHash( CompileJob job ) => File.ReadAllText( job.Source ).GetHashCode().ToString();
+		static string SourceHash( CompileJob job ) => File.ReadAllText( Script( job ) ).GetHashCode().ToString();
 
-		static CompileResult Describe( CompileJob job )
+		/// <summary>The source, or the bytes of a child source.</summary>
+		static string Script( CompileJob job ) => job.Input?.File ?? job.Source;
+
+		static ChildSource Declared( CompileJob job, string[] f ) => new( Resolve( job, f[1] ), 7, Encoding.UTF8.GetBytes( string.Join( ' ', f[2..] ) ) );
+
+		static CompileResult Describe( CompileJob job, bool makesDeclared )
 		{
-			var reads = File.ReadAllLines( job.Source ).Select( x => x.Split( ' ' ) ).Where( x => x[0] is "reads" or "orders" )
+			var lines = File.ReadAllLines( job.Source ).Select( x => x.Split( ' ' ) ).Where( x => !makesDeclared || x[0] != "declares" ).ToList();
+			var reads = lines.Where( x => x[0] is "reads" or "orders" or "declares" )
 				.Select( x => new PrerequisiteRead( Resolve( job, x[1] ), null, x[0] == "orders" ) ).ToList();
-			return new CompileResult( true, "", [], [], [], [], reads );
+			var sources = lines.Where( x => x[0] == "declares" ).Select( x => Declared( job, x ) ).ToList();
+			return new CompileResult( true, "", [], [], [], [], reads, sources );
 		}
 
 		CompileResult Run( CompileJob job )
@@ -121,12 +133,16 @@ public class ContentBuilderTests
 			var inputsRead = Input( job.Source );
 			During?.Invoke( job );
 			var outputs = new List<string>();
-			var inputs = new List<InputFact> { inputsRead };
+			var inputs = new List<InputFact>();
+			if ( job.Input is null ) inputs.Add( inputsRead );
 			var special = new List<SpecialDependency>();
+			var args = new List<string>();
 			var reads = new List<PrerequisiteRead>();
+			var sources = new List<ChildSource>();
+			var covered = new List<string>();
 			var success = true;
 
-			foreach ( var line in File.ReadAllLines( job.Source ) )
+			foreach ( var line in File.ReadAllLines( Script( job ) ) )
 			{
 				var f = line.Split( ' ' );
 				switch ( f[0] )
@@ -142,10 +158,27 @@ public class ContentBuilderTests
 						reads.Add( new PrerequisiteRead( Resolve( job, f[1] ), File.Exists( ordered ) ? ordered : null, true ) );
 						content.AppendLine( File.Exists( ordered ) ? "present" : "missing" );
 						break;
+					case "declares" when MakesDeclared: outputs.Add( Write( job, f[1] + "_c", string.Join( ' ', f[2..] ) ) ); break;
+					case "declares":
+						// Takes the built one, as a material its generated texture: none yet fails it
+						var declared = Resolve( job, f[1] ) + "_c";
+						sources.Add( Declared( job, f ) );
+						reads.Add( new PrerequisiteRead( Resolve( job, f[1] ), File.Exists( declared ) ? declared : null ) );
+						if ( File.Exists( declared ) ) content.AppendLine( File.ReadAllText( declared ) );
+						else success = false;
+						break;
 					case "child": outputs.Add( Write( job, f[1], f[2] ) ); break;
-					case "generates": outputs.Add( Write( job, f[1], $"generated by {rel}", "transient" ) ); break;
+					case "generates": outputs.Add( Write( job, f[1], f.ElementAtOrDefault( 2 ) ?? $"generated by {rel}", "transient" ) ); break;
 					case "input": inputs.Add( Input( Resolve( job, f[1] ) ) ); break;
+					case "anycase": inputs.Add( AnyCase( job, Resolve( job, f[1] ) ) ); break;
 					case "version": special.Add( new SpecialDependency( "Script", 0, "version", Versions["version"] ) ); break;
+					case "covers":
+						// Reads a file through a version that stands for it, as a material what it reads of its shader: no input
+						var file = Resolve( job, f[1] );
+						special.Add( new SpecialDependency( "Script", 0, f[2], Versions.GetOrAdd( f[2], 1 ) ) );
+						covered.Add( file );
+						break;
+					case "arg": args.Add( f[1] ); break;
 					case "sleep": Thread.Sleep( int.Parse( f[1] ) ); break;
 					case "fail": success = false; break;
 					default: content.AppendLine( line ); break;
@@ -155,7 +188,7 @@ public class ContentBuilderTests
 			outputs.Add( Write( job, SoundOrNull( Path.GetExtension( rel ) ) is { } sound ? Path.ChangeExtension( rel, sound ) : rel + "_c", content.ToString() ) );
 			var readsRecorded = reads.Where( x => RecordsReads && x.Compiled is not null && !x.OrderOnly ).Select( x => $"read\t{x.Compiled}\t{Hashing.Checksum( x.Compiled )}" );
 			outputs.Add( Write( job, rel + ".src_c", string.Join( "\n", readsRecorded.Prepend( sourceHash ) ) ) );
-			return new CompileResult( success, success ? "" : "scripted failure", outputs, inputs, special, [], reads );
+			return new CompileResult( success, success ? "" : "scripted failure", outputs, inputs, special, args, reads, sources, covered );
 		}
 
 		public IReadOnlyList<uint?> Fingerprints( IReadOnlyList<SpecialDependency> dependencies ) =>
@@ -184,6 +217,14 @@ public class ContentBuilderTests
 		}
 
 		static InputFact Input( string path ) => new( path, File.Exists( path ), File.Exists( path ) ? Hashing.Checksum( path ) : 0 );
+
+		static InputFact AnyCase( CompileJob job, string path )
+		{
+			// Full paths, so a path named with '/' matches the '\' the enumeration gives on Windows
+			var full = Path.GetFullPath( path );
+			var found = Directory.EnumerateFiles( job.Root.Path, "*", SearchOption.AllDirectories ).FirstOrDefault( x => string.Equals( Path.GetFullPath( x ), full, StringComparison.OrdinalIgnoreCase ) );
+			return new( path, found is not null, found is null ? 0 : Hashing.Checksum( found ) );
+		}
 
 		static string Write( CompileJob job, string rel, string text, string mod = null )
 		{
@@ -225,6 +266,146 @@ public class ContentBuilderTests
 
 	static void AssertJobs( BuildReport report, params string[] expected ) =>
 		CollectionAssert.AreEquivalent( expected, report.Jobs.ToArray(), $"Jobs: {string.Join( ", ", report.Jobs )}\n{report.Log}" );
+
+	/// <summary>
+	/// A generated texture many materials declare compiles once, before them, and only again when what it's made from
+	/// changes; materials take the built one.
+	/// </summary>
+	[TestMethod]
+	public void SharedGeneratedTextureCompilesOnce()
+	{
+		using var fx = new Fixture();
+		fx.Write( "p.png", "red" );
+		fx.Write( "a.vmat", "declares t.generated.vtex input p.png" );
+		fx.Write( "b.vmat", "declares t.generated.vtex input p.png" );
+
+		var report = fx.Build();
+		AssertJobs( report, "t.generated.vtex", "a.vmat", "b.vmat" );
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		Assert.IsTrue( fx.Exists( "t.generated.vtex_c" ) );
+		Assert.IsFalse( report.Current.Any( x => x.EndsWith( ".generated.vtex" ) ), "A child source isn't a source anyone can open" );
+
+		AssertJobs( fx.Build() );
+
+		fx.Write( "p.png", "blue" );
+		var edited = fx.Build();
+		Assert.AreEqual( 1, edited.Jobs.Count( x => x == "t.generated.vtex" ), edited.Log.ToString() );
+	}
+
+	/// <summary>
+	/// An input the compiler opened in another case than the disk's (a material naming <c>textures/</c> for
+	/// <c>Textures/</c>) is current on the next build, on a case-sensitive disk too, and an edit to it is still seen.
+	/// </summary>
+	[TestMethod]
+	public void InputOpenedInAnotherCaseStaysCurrent()
+	{
+		using var fx = new Fixture();
+		fx.Write( Path.Combine( "Textures", "P.png" ), "red" );
+		fx.Write( "a.vtex", "anycase textures/p.png" );
+
+		var first = fx.Build();
+		Assert.IsTrue( first.Success, first.Log.ToString() );
+		AssertJobs( first, "a.vtex" );
+
+		AssertJobs( fx.Build() );
+
+		fx.Write( Path.Combine( "Textures", "P.png" ), "blue" );
+		AssertJobs( fx.Build(), "a.vtex" );
+	}
+
+	/// <summary>
+	/// A forced build compiles the shared texture once too, from the bytes its record keeps when nothing describes it.
+	/// </summary>
+	[TestMethod]
+	public void ForcedBuildCompilesSharedGeneratedTextureOnce()
+	{
+		using var fx = new Fixture();
+		fx.Write( "p.png", "red" );
+		fx.Write( "a.vmat", "declares t.generated.vtex input p.png" );
+		fx.Write( "b.vmat", "declares t.generated.vtex input p.png" );
+		fx.Build();
+
+		var request = new BuildRequest { Roots = [new ContentRoot( "unit", fx.Root, fx.State )], Force = true };
+		var report = ContentBuilder.Build( request, fx.Compiler );
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		Assert.AreEqual( 1, report.Jobs.Count( x => x == "t.generated.vtex" ), report.Log.ToString() );
+	}
+
+	/// <summary>
+	/// A generated texture no material declares any more goes with its output on a full build.
+	/// </summary>
+	[TestMethod]
+	public void UndeclaredGeneratedTextureIsRemoved()
+	{
+		using var fx = new Fixture();
+		fx.Write( "p.png", "red" );
+		fx.Write( "a.vmat", "declares t.generated.vtex input p.png" );
+		fx.Build();
+		Assert.IsTrue( fx.Exists( "t.generated.vtex_c" ) );
+
+		fx.Write( "a.vmat", "plain" );
+		var report = fx.Build();
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		CollectionAssert.Contains( report.Removed, "t.generated.vtex" );
+		Assert.IsFalse( fx.Exists( "t.generated.vtex_c" ) );
+	}
+
+	/// <summary>
+	/// A material that made its generated textures itself owns them. Once they're gone it's described again before it
+	/// compiles, so its textures build first and it builds once, without a describe miss.
+	/// </summary>
+	[TestMethod]
+	public void MaterialIsDescribedAgainWhenGeneratedTexturesItMadeAreGone()
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vmat", "declares t.generated.vtex red", "declares n.generated.vtex flat" );
+		fx.Compiler.MakesDeclared = true;
+		Assert.IsTrue( fx.Build().Success );
+		Assert.IsTrue( fx.Exists( "t.generated.vtex_c" ) );
+
+		File.Delete( Path.Combine( fx.Root, "t.generated.vtex_c" ) );
+		File.Delete( Path.Combine( fx.Root, "n.generated.vtex_c" ) );
+		fx.Compiler.MakesDeclared = false;
+
+		var report = fx.Build();
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		Assert.AreEqual( 0, report.DescribeMisses, report.Log.ToString() );
+		AssertJobs( report, "t.generated.vtex", "n.generated.vtex", "a.vmat" );
+		AssertJobs( fx.Build() );
+	}
+
+	/// <summary>
+	/// A declared child can't be a source file: that's two producers of one output.
+	/// </summary>
+	[TestMethod]
+	public void DeclaringASourceFileFails()
+	{
+		using var fx = new Fixture();
+		fx.Write( "t.vtex", "a texture" );
+		fx.Write( "a.vmat", "declares t.vtex input p.png" );
+
+		var report = fx.Build();
+		CollectionAssert.Contains( report.Failed, "a.vmat" );
+	}
+
+	[TestMethod]
+	public void StagingDirectoriesAreReusedAcrossJobs()
+	{
+		using var fx = new Fixture();
+		for ( var i = 0; i < 40; i++ )
+		{
+			fx.Write( $"t{i}.vtex", "red" );
+			fx.Write( $"m{i}.vmat", $"reads *t{i}.vtex" );
+		}
+
+		var staging = new ConcurrentDictionary<string, byte>( StringComparer.OrdinalIgnoreCase );
+		fx.Compiler.During = job => staging.TryAdd( job.Staging, 0 );
+		var report = fx.Build( maxJobs: 2 );
+
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		Assert.AreEqual( 80, report.Jobs.Count );
+		Assert.IsTrue( staging.Count <= 4, $"{staging.Count} staging directories for 80 jobs" );
+	}
 
 	[TestMethod]
 	public void ShippedMountsNeedNoSourcesOrBuildStateAndProjectOverridesWin()
@@ -343,6 +524,58 @@ public class ContentBuilderTests
 		} );
 	}
 
+	/// <summary>
+	/// Parallel jobs in one addon share a display entry until its last job finishes.
+	/// </summary>
+	[TestMethod]
+	public void CompileProgressShowsEachActiveRootOnce()
+	{
+		using var first = new Fixture();
+		using var second = new Fixture();
+		first.Write( "a.vtex", "red" );
+		first.Write( "b.vtex", "green" );
+		second.Write( "c.vtex", "blue" );
+
+		var updates = new List<(int Finished, IReadOnlyList<string> Roots)>();
+		var report = ContentBuilder.Build( new BuildRequest
+		{
+			Roots = [new( "first", first.Root, first.State ), new( "second", second.Root, second.State )],
+			MaxJobs = 3,
+			CompileProgress = progress => updates.Add( (progress.Finished, progress.Compiling) ),
+		}, first.Compiler );
+
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		CollectionAssert.AreEqual( new[] { 0, 0, 0, 1, 2, 3 }, updates.Select( x => x.Finished ).ToArray() );
+		CollectionAssert.AreEqual( new[] { "first" }, updates[1].Roots.ToArray() );
+		CollectionAssert.AreEqual( new[] { "first", "second" }, updates[2].Roots.ToArray() );
+		Assert.AreEqual( 1, updates[^2].Roots.Count );
+		Assert.AreEqual( 0, updates[^1].Roots.Count );
+	}
+
+	/// <summary>
+	/// A first build counts what waits on another compile from the start; a source with a record only once what it
+	/// reads turns out changed.
+	/// </summary>
+	[TestMethod]
+	public void CompileProgressCountsWaitingSources()
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vtex", "red" );
+		fx.Write( "b.vmat", "reads a.vtex" );
+		List<BuildProgress> Build()
+		{
+			var updates = new List<BuildProgress>();
+			var report = ContentBuilder.Build( new BuildRequest { Roots = [new ContentRoot( "unit", fx.Root, fx.State )], MaxJobs = 1, CompileProgress = updates.Add }, fx.Compiler );
+			Assert.IsTrue( report.Success, report.Log.ToString() );
+			return updates;
+		}
+
+		CollectionAssert.AreEqual( new[] { (0, 2, (string)null), (1, 2, "a.vtex"), (1, 2, null), (2, 2, "b.vmat") }, Build().Select( x => (x.Finished, x.Total, x.Compiled) ).ToArray() );
+
+		fx.Write( "a.vtex", "blue" );
+		CollectionAssert.AreEqual( new[] { (0, 1), (1, 1), (1, 2), (2, 2) }, Build().Select( x => (x.Finished, x.Total) ).ToArray() );
+	}
+
 	[TestMethod]
 	public async Task AsyncCancellationReleasesRootsAndKeepsLastGoodOutput()
 	{
@@ -355,6 +588,7 @@ public class ContentBuilderTests
 		fx.Compiler.During = _ => cancel.Cancel();
 		var report = await ContentBuilder.BuildAsync( new BuildRequest { Roots = [new ContentRoot( "unit", fx.Root, fx.State )] }, fx.Compiler, cancel.Token );
 		Assert.IsTrue( report.Cancelled );
+		Assert.IsFalse( report.CanCleanSharedOutputs );
 		Assert.AreEqual( original, fx.Read( "a.vtex_c" ) );
 		fx.Compiler.During = null;
 		AssertJobs( fx.Build( lockTimeout: TimeSpan.Zero ), "a.vtex" );
@@ -766,6 +1000,55 @@ public class ContentBuilderTests
 		Assert.IsNull( fx.Build( lockTimeout: TimeSpan.Zero ).Error, "the roots are free again" );
 	}
 
+	/// <summary>
+	/// A previously built decal needs its own texture even when the old menu copy is still mounted.
+	/// Menu assets continue to generate into the shared folder.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void ShippedRootsPublishTheirOwnGeneratedTextures( bool selectMigratingAsset )
+	{
+		using var fx = new Fixture();
+		fx.Write( "graffiti.vtex", "generates gen/graffiti.vtex_c pixels" );
+		fx.Write( "poster.vtex", "child gen/graffiti.vtex_c pixels" );
+		var content = new ContentRoot( "content", fx.Root, fx.State );
+		var menu = new ContentRoot( "menu", Path.Combine( fx.Dir, "menu" ), Path.Combine( fx.Dir, "menu-state" ) );
+		Directory.CreateDirectory( menu.Path );
+		File.WriteAllText( Path.Combine( menu.Path, "icon.vtex" ), "generates gen/icon.vtex_c" );
+
+		var transients = Path.Combine( fx.Dir, "transients" );
+		BuildReport Build( ContentRoot decalRoot, bool selected = false ) => ContentBuilder.Build( new BuildRequest
+		{
+			Roots = [decalRoot, menu],
+			Select = selected ? [Path.Combine( fx.Root, "graffiti.vtex" )] : null,
+			OutputRoots = new Dictionary<string, string> { ["transient"] = transients }
+		}, fx.Compiler );
+
+		Assert.IsTrue( Build( content ).Success );
+		var oldTexture = Path.Combine( transients, "gen/graffiti.vtex_c" );
+		Assert.IsTrue( File.Exists( oldTexture ) );
+		File.WriteAllText( oldTexture, "old menu copy" );
+		Assert.AreEqual( "pixels", fx.Read( "gen/graffiti.vtex_c" ) );
+
+		content = content with { PublishTransientsWithAssets = true };
+		fx.Write( "graffiti.vtex", "fail" );
+		fx.Write( "poster.vtex", "fail" );
+		Assert.IsFalse( Build( content, selectMigratingAsset ).Success );
+		Assert.AreEqual( "pixels", fx.Read( "gen/graffiti.vtex_c" ), "A failed migration must preserve the published file." );
+
+		fx.Write( "graffiti.vtex", "generates gen/graffiti.vtex_c pixels" );
+		fx.Write( "poster.vtex", "child gen/graffiti.vtex_c pixels" );
+		var rebuild = Build( content, selectMigratingAsset );
+		Assert.IsTrue( rebuild.Success, rebuild.Log.ToString() );
+		AssertJobs( rebuild, "content:graffiti.vtex", "content:poster.vtex" );
+		Assert.AreEqual( "pixels", fx.Read( "gen/graffiti.vtex_c" ) );
+		Assert.AreEqual( "old menu copy", File.ReadAllText( oldTexture ) );
+		Assert.IsTrue( File.Exists( Path.Combine( transients, "gen/icon.vtex_c" ) ) );
+		Assert.IsFalse( File.Exists( Path.Combine( menu.Path, "gen/icon.vtex_c" ) ) );
+		AssertJobs( Build( content ) );
+	}
+
 	[TestMethod]
 	public void GeneratedFileInTheFallbackIsPresentAndNothingIsWrittenThere()
 	{
@@ -789,6 +1072,130 @@ public class ContentBuilderTests
 		// In neither: it is missing, and builds into the project's folder
 		AssertJobs( Build( "third", null ), "e.vtex" );
 		Assert.IsTrue( File.Exists( Path.Combine( fx.Dir, "third", "gen", "e.vtex_c" ) ) );
+	}
+
+	[TestMethod]
+	public void CloudFilesArePublishedPerRootAndPrunedWhenNoLongerReferenced()
+	{
+		using var fx = new Fixture();
+		var cloud = Directory.CreateDirectory( Path.Combine( fx.Dir, "cloud" ) ).FullName;
+		var other = Directory.CreateDirectory( Path.Combine( fx.Dir, "addon" ) ).FullName;
+		var otherCloud = Directory.CreateDirectory( Path.Combine( fx.Dir, "addon-cloud" ) ).FullName;
+		var newer = Path.Combine( cloud, "downloaded.vmat_c" );
+		File.WriteAllText( newer, "downloaded material" );
+		File.Copy( newer, Path.Combine( fx.Root, "downloaded.vmat_c" ) ); // unpacked output without a build record
+		File.WriteAllText( Path.Combine( otherCloud, "model.vmdl_c" ), "downloaded model" );
+		File.WriteAllText( Path.Combine( otherCloud, "local.vmat_c" ), "downloaded duplicate" );
+		File.WriteAllText( Path.Combine( otherCloud, "picture.png" ), "source input" );
+		File.WriteAllText( Path.Combine( otherCloud, "runtime.csx" ), "runtime script" );
+		File.WriteAllText( Path.Combine( otherCloud, "editor-only.vmdl_c" ), "authoring input" );
+		File.WriteAllText( Path.Combine( other, "editor-consumer.vmdl" ), "reads *editor-only.vmdl" );
+		fx.Write( "local.vmat", "authored material" );
+		fx.Write( "consumer.vmdl", "reads *downloaded.vmat" );
+
+		var firstRoot = new ContentRoot( "unit", fx.Root, fx.State ) { CloudAssetsDirectory = cloud };
+		var secondRoot = new ContentRoot( "addon", other, Path.Combine( fx.Dir, "addon-state" ) ) { CloudAssetsDirectory = otherCloud };
+		WriteCloudManifest( firstRoot, "downloaded.vmat_c" );
+		WriteCloudManifest( secondRoot, "model.vmdl_c", "local.vmat_c", "runtime.csx" );
+		var request = new BuildRequest
+		{
+			Roots = [firstRoot, secondRoot],
+			ReadOnlyMounts = [("cloud", cloud), ("addon-cloud", otherCloud)],
+		};
+
+		var first = ContentBuilder.Build( request, fx.Compiler );
+		Assert.IsTrue( first.Success, first.Log.ToString() );
+		StringAssert.Contains( fx.Read( "consumer.vmdl_c" ), "downloaded material" );
+		Assert.AreEqual( "downloaded model", File.ReadAllText( Path.Combine( other, "model.vmdl_c" ) ) );
+		Assert.IsFalse( File.Exists( Path.Combine( other, "picture.png" ) ) );
+		Assert.AreEqual( "downloaded duplicate", File.ReadAllText( Path.Combine( other, "local.vmat_c" ) ) );
+		Assert.AreEqual( "runtime script", File.ReadAllText( Path.Combine( other, "runtime.csx" ) ) );
+		Assert.IsFalse( File.Exists( Path.Combine( other, "editor-only.vmdl_c" ) ) );
+		StringAssert.Contains( File.ReadAllText( Path.Combine( other, "editor-consumer.vmdl_c" ) ), "authoring input" );
+		AssertJobs( ContentBuilder.Build( request, fx.Compiler ) );
+
+		File.WriteAllText( newer, "new downloaded material" );
+		File.Delete( Path.Combine( otherCloud, "model.vmdl_c" ) );
+		WriteCloudManifest( secondRoot, "local.vmat_c" );
+		var update = ContentBuilder.Build( request, fx.Compiler );
+		Assert.IsTrue( update.Success, update.Log.ToString() );
+		Assert.AreEqual( "new downloaded material", fx.Read( "downloaded.vmat_c" ), string.Join( "\n", update.Warnings ) );
+		AssertJobs( update, "unit:consumer.vmdl" );
+		StringAssert.Contains( fx.Read( "consumer.vmdl_c" ), "new downloaded material" );
+		Assert.IsFalse( File.Exists( Path.Combine( other, "model.vmdl_c" ) ) );
+		Assert.IsFalse( File.Exists( Path.Combine( other, "runtime.csx" ) ) );
+		Assert.IsTrue( fx.Exists( "local.vmat_c" ) );
+
+		static void WriteCloudManifest( ContentRoot root, params string[] files )
+		{
+			Directory.CreateDirectory( root.StateDirectory );
+			File.WriteAllText( root.CloudRuntimeManifest, JsonSerializer.Serialize( files ) );
+		}
+	}
+
+	[TestMethod]
+	public void CloudPublicationReusesBothFileStampsAndStillPicksUpChanges()
+	{
+		using var fx = new Fixture();
+		var cloud = Directory.CreateDirectory( Path.Combine( fx.State, "cloud" ) ).FullName;
+		var root = new ContentRoot( "unit", fx.Root, fx.State ) { CloudAssetsDirectory = cloud };
+		var request = new BuildRequest { Roots = [root] };
+		const string relative = "downloaded.vmdl_c";
+		var source = Path.Combine( cloud, relative );
+		var target = Path.Combine( fx.Root, relative );
+		File.WriteAllText( source, "v001" );
+		File.Copy( source, target );
+		var sourceTime = File.GetLastWriteTimeUtc( source );
+		File.SetLastWriteTimeUtc( target, sourceTime.AddMinutes( -1 ) );
+		File.WriteAllText( root.CloudRuntimeManifest, JsonSerializer.Serialize( new[] { relative } ) );
+
+		BuildReport Build()
+		{
+			var report = ContentBuilder.Build( request, fx.Compiler );
+			Assert.IsTrue( report.Success, report.Error ?? report.Log.ToString() );
+			return report;
+		}
+
+		Build();
+		using ( File.Open( source, FileMode.Open, FileAccess.Read, FileShare.None ) )
+		using ( File.Open( target, FileMode.Open, FileAccess.Read, FileShare.None ) )
+			Build(); // An attempt to hash either unchanged copy would fail.
+
+		File.WriteAllText( source, "v002" );
+		File.SetLastWriteTimeUtc( source, sourceTime.AddMinutes( 1 ) );
+		Build();
+		Assert.AreEqual( "v002", File.ReadAllText( target ) );
+
+		var targetTime = File.GetLastWriteTimeUtc( target );
+		File.WriteAllText( target, "mine" );
+		File.SetLastWriteTimeUtc( target, targetTime );
+		File.WriteAllText( source, "v003" );
+		File.SetLastWriteTimeUtc( source, sourceTime.AddMinutes( 2 ) );
+		var conflict = Build();
+		Assert.AreEqual( "mine", File.ReadAllText( target ) );
+		Assert.AreEqual( 1, conflict.Warnings.Count );
+	}
+
+	[TestMethod]
+	public void TargetedBuildToleratesAnUnpreparedOrIncompleteCacheInAnotherRoot()
+	{
+		using var fx = new Fixture();
+		fx.Write( "local.vmat", "authored material" );
+		var root = new ContentRoot( "unit", fx.Root, fx.State );
+		var other = new ContentRoot( "addon", Directory.CreateDirectory( Path.Combine( fx.Dir, "addon" ) ).FullName, Path.Combine( fx.Dir, "addon-state" ) )
+		{
+			CloudAssetsDirectory = Path.Combine( fx.Dir, "addon-state", "cloud" )
+		};
+		var request = new BuildRequest { Roots = [root, other], Select = [fx.Root] };
+
+		var report = ContentBuilder.Build( request, fx.Compiler );
+		Assert.IsTrue( report.Success, report.Error ?? report.Log.ToString() );
+		Assert.IsTrue( fx.Exists( "local.vmat_c" ) );
+
+		File.WriteAllText( other.CloudRuntimeManifest, """["missing.vmdl_c"]""" );
+		var warm = ContentBuilder.Build( request, fx.Compiler );
+		Assert.IsTrue( warm.Success, warm.Error ?? warm.Log.ToString() );
+		Assert.AreEqual( 1, warm.Warnings.Count );
 	}
 
 	[TestMethod]
@@ -1078,6 +1485,22 @@ public class ContentBuilderTests
 	}
 
 	[TestMethod]
+	public void RefusedJobsStillRunOneAtATime()
+	{
+		using var fx = new Fixture();
+		for ( var i = 0; i < 4; i++ ) fx.Write( $"t{i}.vtex", "sleep 50" );
+
+		var asked = 0;
+		var request = new BuildRequest { Roots = [new ContentRoot( "unit", fx.Root, fx.State )], MaxJobs = 4, CanStartJob = () => { asked++; return false; } };
+		var report = ContentBuilder.Build( request, fx.Compiler );
+
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		Assert.AreEqual( 4, report.Jobs.Count );
+		Assert.AreEqual( 1, fx.Compiler.MaxConcurrent );
+		Assert.IsTrue( asked > 0 );
+	}
+
+	[TestMethod]
 	public void SelectionBuildsWhatItReadsAndNothingElse()
 	{
 		using var fx = new Fixture();
@@ -1127,6 +1550,66 @@ public class ContentBuilderTests
 		AssertJobs( fx.Build() );
 	}
 
+	/// <summary>
+	/// An input a special dependency stands for (<see cref="CompileResult.Covered"/>: a material's shader) is checked by the
+	/// dependency's fingerprint, not its bytes; but an edit to it during the compile still builds again.
+	/// </summary>
+	[TestMethod]
+	public void CoveredInputIsCheckedByItsSpecialDependency()
+	{
+		using var fx = new Fixture();
+		fx.Write( "shader.txt", "one" );
+		fx.Write( "a.vtex", "covers shader.txt reads" );
+		Assert.IsTrue( fx.Build().Success );
+
+		fx.Write( "shader.txt", "two" );
+		AssertJobs( fx.Build() );
+
+		fx.Compiler.Versions["reads"] = 2;
+		AssertJobs( fx.Build(), "a.vtex" );
+		AssertJobs( fx.Build() );
+
+		fx.Compiler.During = job => { Thread.Sleep( 20 ); File.WriteAllText( Path.Combine( fx.Root, "shader.txt" ), "three\n" ); };
+		fx.Write( "a.vtex", "covers shader.txt reads", "again" );
+		AssertJobs( fx.Build(), "a.vtex" );
+		fx.Compiler.During = null;
+		AssertJobs( fx.Build(), "a.vtex" );
+		AssertJobs( fx.Build() );
+	}
+
+	/// <summary>
+	/// One job reading a file both through a special dependency and as bytes (an ordinary input): the ordinary read stays, so
+	/// an edit to the file builds it again even though the dependency's fingerprint is the same.
+	/// </summary>
+	[TestMethod]
+	public void AnOrdinaryReadOfACoveredFileStays()
+	{
+		using var fx = new Fixture();
+		fx.Write( "shader.txt", "one" );
+		fx.Write( "a.vtex", "covers shader.txt reads", "input shader.txt" );
+		Assert.IsTrue( fx.Build().Success );
+		AssertJobs( fx.Build() );
+
+		fx.Write( "shader.txt", "two" );
+		AssertJobs( fx.Build(), "a.vtex" );
+		AssertJobs( fx.Build() );
+	}
+
+	/// <summary>The special dependencies beside a report read with the inputs they stand for; one it can't read fails the job.</summary>
+	[TestMethod]
+	public void SpecialDependenciesBesideAReportRead()
+	{
+		var dependency = new SpecialDependency( "SlangMaterialCompiler", 7, "a%7Cb|0000002a|F=1|c:/root", 0x2a );
+		var parsed = BuildReportParser.Parse( ["buildreport\t1", "input\t2\t00000001\tc:/root/shader.shader", "result\t1"], true, "" );
+		var result = BuildReportParser.WithSpecial( parsed, [BuildReportParser.SpecialLine( dependency, "c:/root/shader.shader" )] );
+		Assert.IsTrue( result.Success );
+		CollectionAssert.AreEqual( new[] { dependency }, result.Special.ToArray() );
+		CollectionAssert.AreEqual( new[] { Path.GetFullPath( "c:/root/shader.shader" ) }, result.Covered.ToArray() );
+		Assert.AreEqual( 1, result.Inputs.Count, "the report's input stays" );
+
+		Assert.IsFalse( BuildReportParser.WithSpecial( parsed, ["special\tx\t1"] ).Success, "malformed" );
+	}
+
 	[TestMethod]
 	public void SharedOutputMustMatch()
 	{
@@ -1163,6 +1646,374 @@ public class ContentBuilderTests
 		CollectionAssert.AreEqual( new[] { "a.vtex" }, report.Removed.ToArray() );
 		Assert.IsFalse( fx.Exists( "a.vtex_c" ) );
 		Assert.IsTrue( fx.Exists( "shipped.sound_c" ) );
+	}
+
+	/// <summary>
+	/// A damaged cache entry can be adopted again while intact entries still identify obsolete outputs.
+	/// </summary>
+	[DataTestMethod]
+	[DataRow( "S" )]
+	[DataRow( "null" )]
+	[DataRow( "{}" )]
+	public void MalformedRecordOnlyInvalidatesItsSource( string contents )
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vtex", "red" );
+		Assert.IsTrue( fx.Build().Success );
+		var record = Directory.GetFiles( Path.Combine( fx.State, "records" ), "*.json" ).Single();
+
+		fx.Write( "b.vtex", "blue", "child old.vtex_c old" );
+		fx.Write( "c.vtex", "green" );
+		Assert.IsTrue( fx.Build().Success );
+		File.WriteAllText( record, contents );
+		fx.Write( "b.vtex", "blue" );
+
+		var report = fx.Build();
+
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		AssertJobs( report, "b.vtex" );
+		CollectionAssert.AreEqual( new[] { "a.vtex" }, report.Adopted.ToArray() );
+		Assert.IsFalse( fx.Exists( "old.vtex_c" ) );
+		Assert.AreEqual( contents, File.ReadAllText( record + ".invalid" ) );
+
+		var next = fx.Build();
+		Assert.IsTrue( next.Success, next.Log.ToString() );
+		AssertJobs( next );
+		Assert.AreEqual( 0, next.Adopted.Count );
+	}
+
+	/// <summary>
+	/// A readable but incomplete record must never certify an absent primary output as current.
+	/// </summary>
+	[DataTestMethod]
+	[DataRow( "primary" )]
+	[DataRow( "Inputs" )]
+	[DataRow( "Outputs" )]
+	public void IncompleteRecordRebuildsMissingOutput( string missing )
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vtex", "red" );
+		Assert.IsTrue( fx.Build().Success );
+		var file = Directory.GetFiles( Path.Combine( fx.State, "records" ) ).Single();
+		var record = JsonNode.Parse( File.ReadAllText( file ) ).AsObject();
+
+		if ( missing == "primary" ) record["Outputs"].AsObject().Remove( "a.vtex_c" );
+		else if ( missing == "Inputs" ) record.Remove( missing );
+		else record[missing] = null;
+
+		File.WriteAllText( file, record.ToJsonString() );
+		File.Delete( Path.Combine( fx.Root, "a.vtex_c" ) );
+
+		var report = fx.Build();
+
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		AssertJobs( report, "a.vtex" );
+		Assert.IsTrue( fx.Exists( "a.vtex_c" ) );
+		Assert.IsTrue( File.Exists( file + ".invalid" ) );
+	}
+
+	/// <summary>
+	/// Selected builds preserve a shared child until its other owner has a record again.
+	/// </summary>
+	[TestMethod]
+	public void QuarantinedOwnerKeepsSharedChildAcrossBuilds()
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vtex", "child shared.vtex_c same" );
+		Assert.IsTrue( fx.Build().Success );
+		var file = Directory.GetFiles( Path.Combine( fx.State, "records" ) ).Single();
+		fx.Write( "b.vtex", "child shared.vtex_c same", "child obsolete.vtex_c old", "child replaced.vtex_c old" );
+		Assert.IsTrue( fx.Build().Success );
+		File.WriteAllText( file, "S" );
+
+		Assert.IsFalse( fx.Build( select: [] ).CanCleanSharedOutputs );
+		fx.Write( "b.vtex", "blue" );
+		var selected = fx.Build( select: ["b.vtex"] );
+
+		Assert.IsTrue( selected.Success, selected.Log.ToString() );
+		AssertJobs( selected, "b.vtex" );
+		StringAssert.Contains( fx.Read( "b.vtex_c" ), "blue" );
+		Assert.IsFalse( selected.CanCleanSharedOutputs );
+		Assert.AreEqual( "same", fx.Read( "shared.vtex_c" ) );
+
+		Assert.IsTrue( fx.Exists( "obsolete.vtex_c" ) );
+		File.WriteAllText( Path.Combine( fx.Root, "replaced.vtex_c" ), "replacement" );
+		var recovered = fx.Build();
+		Assert.IsTrue( recovered.Success, recovered.Log.ToString() );
+		Assert.IsTrue( recovered.CanCleanSharedOutputs );
+		Assert.AreEqual( "same", fx.Read( "shared.vtex_c" ) );
+		Assert.IsFalse( fx.Exists( "obsolete.vtex_c" ) );
+		Assert.AreEqual( "replacement", fx.Read( "replaced.vtex_c" ) );
+		File.Delete( Path.Combine( fx.Root, "a.vtex" ) );
+		Assert.IsTrue( fx.Build().Success );
+		Assert.IsFalse( fx.Exists( "shared.vtex_c" ) );
+	}
+
+	/// <summary>
+	/// A producer can publish while an unknown owner still needs its new output to recover.
+	/// </summary>
+	[TestMethod]
+	public void ProducerPublishesBeforeItsDependentRecoversOwnership()
+	{
+		using var fx = new Fixture();
+		fx.Write( "material.vmat", "reads texture.vtex", "child shared.vtex_c same" );
+		Assert.IsTrue( fx.Build().Success );
+		var record = Directory.GetFiles( Path.Combine( fx.State, "records" ) ).Single();
+
+		fx.Write( "texture.vtex", "red", "child shared.vtex_c same", "child obsolete.vtex_c old" );
+		Assert.IsTrue( fx.Build().Success );
+		fx.Write( "reader.vmat", "reads obsolete.vtex" );
+		Assert.IsTrue( fx.Build().Success );
+		StringAssert.Contains( fx.Read( "reader.vmat_c" ), "old" );
+
+		File.WriteAllText( record, "S" );
+		File.Delete( Path.Combine( fx.Root, "material.vmat_c" ) );
+		fx.Write( "texture.vtex", "blue" );
+
+		var report = fx.Build();
+
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		StringAssert.Contains( fx.Read( "material.vmat_c" ), "blue" );
+		Assert.AreEqual( "same", fx.Read( "shared.vtex_c" ) );
+		Assert.IsFalse( fx.Exists( "obsolete.vtex_c" ) );
+		StringAssert.Contains( fx.Read( "reader.vmat_c" ), "missing" );
+		AssertJobs( fx.Build() );
+	}
+
+	/// <summary>
+	/// Damaged cleanup metadata leaves files in place and does not prevent the next build.
+	/// </summary>
+	[TestMethod]
+	public void MalformedDeferredDeletesPreserveFiles()
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vtex", "red" );
+		Assert.IsTrue( fx.Build().Success );
+		fx.Write( "unclaimed.vtex_c", "keep" );
+		var list = Path.Combine( fx.State, "deferred-deletes.json" );
+		File.WriteAllText( list, "S" );
+
+		Assert.IsTrue( fx.Build().Success );
+		Assert.IsTrue( fx.Exists( "unclaimed.vtex_c" ) );
+		Assert.AreEqual( "S", File.ReadAllText( list + ".invalid" ) );
+	}
+
+	/// <summary>
+	/// A deferred delete written before a failed commit cannot remove an output the restored record still owns.
+	/// </summary>
+	[TestMethod]
+	public void RolledBackProducerStillOwnsItsDeferredOutput()
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vtex", "red" );
+		Assert.IsTrue( fx.Build().Success );
+		var record = Directory.GetFiles( Path.Combine( fx.State, "records" ) ).Single();
+		fx.Write( "b.vtex", "blue", "child old.vtex_c original" );
+		Assert.IsTrue( fx.Build().Success );
+
+		File.WriteAllText( record, "S" );
+		fx.Write( "b.vtex", "green" );
+		Assert.ThrowsException<IOException>( () => fx.Build( select: ["b.vtex"], beforeCommit: _ => throw new IOException( "crash" ) ) );
+		File.Delete( Path.Combine( fx.Root, "a.vtex" ) );
+
+		Assert.IsTrue( fx.Build( select: [] ).Success );
+		StringAssert.Contains( fx.Read( "b.vtex_c" ), "blue" );
+		Assert.AreEqual( "original", fx.Read( "old.vtex_c" ) );
+
+		Assert.IsTrue( fx.Build().Success );
+		Assert.IsFalse( fx.Exists( "old.vtex_c" ) );
+	}
+
+	/// <summary>
+	/// Full builds recover ownership, remove only obsolete files, and rebuild readers against the cleaned root.
+	/// </summary>
+	[DataTestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void DeletedSourceIsCleanedInTheBuildThatRecoversItsCoOwner( bool needsCompile )
+	{
+		using var fx = new Fixture();
+		fx.Write( "live.vmat", "child shared.vtex_c same", "reads deleted.vtex" );
+		Assert.IsTrue( fx.Build().Success );
+		var records = Path.Combine( fx.State, "records" );
+		var live = Directory.GetFiles( records ).Single();
+
+		fx.Write( "deleted.vtex", "old", "child shared.vtex_c same" );
+		fx.Write( "reader.vmat", "reads deleted.vtex" );
+		Assert.IsTrue( fx.Build().Success );
+		StringAssert.Contains( fx.Read( "live.vmat_c" ), "old" );
+		File.Delete( Path.Combine( fx.Root, "deleted.vtex" ) );
+		File.WriteAllText( live, "S" );
+		if ( needsCompile ) File.Delete( Path.Combine( fx.Root, "live.vmat_c" ) );
+
+		var report = fx.Build();
+
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		CollectionAssert.AreEqual( new[] { "deleted.vtex" }, report.Removed.ToArray() );
+		Assert.AreEqual( "same", fx.Read( "shared.vtex_c" ) );
+		Assert.IsFalse( fx.Exists( "deleted.vtex_c" ) );
+		StringAssert.Contains( fx.Read( "live.vmat_c" ), "missing" );
+		StringAssert.Contains( fx.Read( "reader.vmat_c" ), "missing" );
+		AssertJobs( fx.Build() );
+	}
+
+	/// <summary>
+	/// A hidden owner prevents a full build from certifying readers of retained outputs until it is visible again.
+	/// </summary>
+	[TestMethod]
+	public void HiddenQuarantinedOwnerWithholdsCurrentUntilCleanupRecovers()
+	{
+		using var fx = new Fixture();
+		string[] roots = ["unit", "overlay"];
+		fx.Write( "covered.vtex", "child shared.vtex_c keep" );
+		Assert.IsTrue( BuildRoots( fx, ["unit"] ).Success );
+		var record = Directory.GetFiles( Path.Combine( fx.Dir, "state-unit", "records" ) ).Single();
+
+		fx.Write( "deleted.vtex", "old", "child shared.vtex_c keep" );
+		fx.Write( "reader.vmat", "reads deleted.vtex" );
+		WriteIn( fx, "overlay/downstream.vmat", "reads unit:reader.vmat" );
+		Assert.IsTrue( BuildRoots( fx, roots ).Success );
+		var downstream = Path.Combine( fx.Dir, "overlay", "downstream.vmat" );
+		StringAssert.Contains( File.ReadAllText( downstream + "_c" ), "old" );
+
+		File.WriteAllText( record, "S" );
+		WriteIn( fx, "overlay/covered.vtex", "visible" );
+		var hidden = BuildRoots( fx, roots );
+		Assert.IsTrue( hidden.Success, hidden.Log.ToString() );
+		Assert.IsFalse( hidden.CanCleanSharedOutputs );
+		Assert.IsTrue( hidden.Current.Contains( downstream ) );
+
+		File.Delete( Path.Combine( fx.Root, "deleted.vtex" ) );
+		for ( var pass = 0; pass < 2; pass++ )
+		{
+			var blocked = BuildRoots( fx, roots );
+			Assert.IsFalse( blocked.Success );
+			Assert.IsNull( blocked.Error );
+			CollectionAssert.AreEqual( new[] { "unit:covered.vtex" }, blocked.Failed.ToArray() );
+			StringAssert.Contains( blocked.Log.ToString(), record + ".invalid" );
+			Assert.AreEqual( 0, blocked.Current.Count );
+			Assert.IsFalse( blocked.CanCleanSharedOutputs );
+			Assert.IsTrue( fx.Exists( "deleted.vtex_c" ) );
+			Assert.AreEqual( "keep", fx.Read( "shared.vtex_c" ) );
+			AssertJobs( blocked );
+		}
+
+		File.Delete( Path.Combine( fx.Dir, "overlay", "covered.vtex" ) );
+		var recovered = BuildRoots( fx, roots );
+		Assert.IsTrue( recovered.Success, recovered.Log.ToString() );
+		Assert.IsTrue( recovered.CanCleanSharedOutputs );
+		Assert.IsTrue( recovered.Current.Contains( downstream ) );
+		Assert.IsFalse( fx.Exists( "deleted.vtex_c" ) );
+		Assert.AreEqual( "keep", fx.Read( "shared.vtex_c" ) );
+		StringAssert.Contains( fx.Read( "reader.vmat_c" ), "missing" );
+		StringAssert.Contains( File.ReadAllText( downstream + "_c" ), "missing" );
+		AssertJobs( BuildRoots( fx, roots ) );
+	}
+
+	/// <summary>
+	/// A locked candidate can be checked on a later build. A replacement no longer blocks current stamps.
+	/// </summary>
+	[TestMethod]
+	public void HiddenOwnerWithLockedCleanupCandidateCanRetry()
+	{
+		using var fx = new Fixture();
+		fx.Write( "covered.vtex", "original" );
+		Assert.IsTrue( BuildRoots( fx, ["unit"] ).Success );
+		var record = Directory.GetFiles( Path.Combine( fx.Dir, "state-unit", "records" ) ).Single();
+
+		fx.Write( "producer.vtex", "child obsolete.vtex_c old" );
+		Assert.IsTrue( BuildRoots( fx, ["unit"] ).Success );
+		File.WriteAllText( record, "S" );
+		WriteIn( fx, "overlay/covered.vtex", "visible" );
+		fx.Write( "producer.vtex", "new" );
+		string[] roots = ["unit", "overlay"];
+		var selected = BuildRoots( fx, roots, ["unit/producer.vtex"] );
+		Assert.IsTrue( selected.Success, selected.Log.ToString() );
+		Assert.IsFalse( selected.CanCleanSharedOutputs );
+
+		var candidate = Path.Combine( fx.Root, "obsolete.vtex_c" );
+		using ( File.Open( candidate, FileMode.Open, FileAccess.ReadWrite, FileShare.None ) )
+		{
+			var locked = BuildRoots( fx, roots );
+			StringAssert.Contains( locked.Error, "Could not check deferred cleanup" );
+			Assert.AreEqual( 0, locked.Current.Count );
+		}
+
+		File.WriteAllText( candidate, "replacement" );
+		var retried = BuildRoots( fx, roots );
+		Assert.IsTrue( retried.Success, retried.Log.ToString() );
+		Assert.IsTrue( retried.Current.Contains( Path.Combine( fx.Root, "producer.vtex" ) ) );
+		Assert.IsFalse( retried.CanCleanSharedOutputs );
+		Assert.AreEqual( "replacement", fx.Read( "obsolete.vtex_c" ) );
+	}
+
+	/// <summary>
+	/// The source and job identify a commit even when its cached build details need replacing.
+	/// </summary>
+	[DataTestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void JournalRecoveryOnlyNeedsTheCommitIdentity( bool committed )
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vtex", "red" );
+		Assert.IsTrue( fx.Build().Success );
+		var file = Directory.GetFiles( Path.Combine( fx.State, "records" ) ).Single();
+		var marker = JsonNode.Parse( File.ReadAllText( file ) ).AsObject();
+		var original = fx.Read( "a.vtex_c" );
+
+		fx.Write( "a.vtex", "blue" );
+		Assert.ThrowsException<IOException>( () => fx.Build( beforeCommit: _ => throw new IOException( "crash" ) ) );
+		var journal = Directory.GetFiles( Path.Combine( fx.State, "journal" ) ).Single();
+		var published = fx.Read( "a.vtex_c" );
+		if ( committed ) marker["Job"] = Path.GetFileNameWithoutExtension( journal );
+		marker["Inputs"] = null;
+		File.WriteAllText( file, marker.ToJsonString() );
+
+		Assert.IsTrue( fx.Build( select: [] ).Success );
+		Assert.AreEqual( committed ? published : original, fx.Read( "a.vtex_c" ) );
+		Assert.IsFalse( File.Exists( journal ) );
+		Assert.IsTrue( File.Exists( file + ".invalid" ) );
+	}
+
+	/// <summary>
+	/// A pending publication needs its commit marker before recovery can change any files.
+	/// </summary>
+	[DataTestMethod]
+	[DataRow( "S" )]
+	[DataRow( "{}" )]
+	[DataRow( "null" )]
+	[DataRow( "missing job" )]
+	[DataRow( "wrong source" )]
+	public void MalformedCommitMarkerPreservesPendingPublication( string contents )
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vtex", "red" );
+		Assert.IsTrue( fx.Build().Success );
+		var record = Directory.GetFiles( Path.Combine( fx.State, "records" ), "*.json" ).Single();
+		var marker = File.ReadAllText( record );
+		var original = fx.Read( "a.vtex_c" );
+
+		fx.Write( "a.vtex", "blue" );
+		Assert.ThrowsException<IOException>( () => fx.Build( beforeCommit: _ => throw new IOException( "crash" ) ) );
+		var published = fx.Read( "a.vtex_c" );
+		if ( contents is "missing job" or "wrong source" )
+		{
+			var incomplete = JsonNode.Parse( marker ).AsObject();
+			if ( contents == "missing job" ) incomplete.Remove( "Job" );
+			else incomplete["Source"] = "other.vtex";
+			contents = incomplete.ToJsonString();
+		}
+		File.WriteAllText( record, contents );
+
+		Assert.ThrowsException<JsonException>( () => fx.Build( select: [] ) );
+		Assert.AreEqual( published, fx.Read( "a.vtex_c" ) );
+		Assert.AreEqual( contents, File.ReadAllText( record ) );
+		Assert.AreEqual( 1, Directory.GetFiles( Path.Combine( fx.State, "journal" ) ).Length );
+
+		File.WriteAllText( record, marker );
+		Assert.IsTrue( fx.Build( select: [] ).Success );
+		Assert.AreEqual( original, fx.Read( "a.vtex_c" ) );
 	}
 
 	[TestMethod]
@@ -1262,9 +2113,12 @@ public class ContentBuilderTests
 	public void OneBuildOfARootAtATime()
 	{
 		using var fx = new Fixture();
-		fx.Write( "a.vtex", "red", "sleep 600" );
+		fx.Write( "a.vtex", "red", "sleep 2000" );
 		var first = Task.Run( () => fx.Build() );
-		Thread.Sleep( 200 );
+		// Wait until the first build holds the root, not a guessed time: a loaded machine can start it late
+		var lockFile = Path.Combine( fx.State, "lock" );
+		var waited = System.Diagnostics.Stopwatch.StartNew();
+		while ( !Held( lockFile ) && waited.Elapsed < TimeSpan.FromSeconds( 10 ) ) Thread.Sleep( 10 );
 
 		var second = fx.Build( lockTimeout: TimeSpan.FromMilliseconds( 100 ) );
 
@@ -1272,6 +2126,14 @@ public class ContentBuilderTests
 		StringAssert.Contains( second.Error, "running" );
 		Assert.IsTrue( first.Result.Success, first.Result.Log.ToString() );
 		AssertJobs( fx.Build() );
+	}
+
+	// Whether another handle holds the file exclusively, as a running build holds its root's lock
+	static bool Held( string path )
+	{
+		if ( !File.Exists( path ) ) return false;
+		try { using var probe = new FileStream( path, FileMode.Open, FileAccess.ReadWrite, FileShare.None ); return false; }
+		catch ( IOException ) { return true; }
 	}
 
 	[TestMethod]
@@ -1774,31 +2636,66 @@ public class ContentBuilderTests
 	[TestMethod]
 	public void FileThatCantBeReplacedFailsOnlyItsAsset()
 	{
-		// Something has the old output open without sharing delete: that job is undone, the rest carries on
+		// Something has the old output open without sharing delete: that job is undone, the rest carries on. Only Windows
+		// refuses to replace an open file; elsewhere the asset's folder is made read-only instead.
 		using var fx = new Fixture();
-		fx.Write( "a.vtex", "red" );
-		fx.Write( "m.vmat", "reads a.vtex" );
+		var a = OperatingSystem.IsWindows() ? "a.vtex" : "locked/a.vtex";
+		fx.Write( a, "red" );
+		fx.Write( "m.vmat", $"reads {a}" );
 		fx.Write( "b.vtex", "red" );
 		Assert.IsTrue( fx.Build().Success );
-		fx.Write( "a.vtex", "blue" );
+		fx.Write( a, "blue" );
 		fx.Write( "b.vtex", "blue" );
-		var output = fx.Read( "a.vtex_c" );
-		var marker = fx.Read( "a.vtex.src_c" );
+		var output = fx.Read( $"{a}_c" );
+		var marker = fx.Read( $"{a}.src_c" );
 
 		BuildReport report;
-		using ( new FileStream( Path.Combine( fx.Root, "a.vtex_c" ), FileMode.Open, FileAccess.Read, FileShare.Read ) )
+		using ( CantReplace( Path.Combine( fx.Root, $"{a}_c" ) ) )
 			report = fx.Build();
 
-		CollectionAssert.AreEqual( new[] { "a.vtex" }, report.Failed.ToArray(), report.Log.ToString() );
+		CollectionAssert.AreEqual( new[] { a }, report.Failed.ToArray(), report.Log.ToString() );
 		CollectionAssert.AreEqual( new[] { "m.vmat" }, report.Blocked.ToArray(), report.Log.ToString() );
-		Assert.AreEqual( output, fx.Read( "a.vtex_c" ) );
-		Assert.AreEqual( marker, fx.Read( "a.vtex.src_c" ), "everything that job had moved is put back" );
+		Assert.AreEqual( output, fx.Read( $"{a}_c" ) );
+		Assert.AreEqual( marker, fx.Read( $"{a}.src_c" ), "everything that job had moved is put back" );
 		Assert.AreEqual( 0, Directory.GetFiles( Path.Combine( fx.State, "journal" ) ).Length );
 		Assert.IsFalse( Directory.Exists( Path.Combine( fx.State, "backup" ) ) && Directory.EnumerateFileSystemEntries( Path.Combine( fx.State, "backup" ) ).Any() );
 		CollectionAssert.Contains( report.Changed, Path.GetFullPath( Path.Combine( fx.Root, "b.vtex_c" ) ) );
 
-		AssertJobs( fx.Build(), "a.vtex", "m.vmat" );
+		AssertJobs( fx.Build(), a, "m.vmat" );
 		StringAssert.Contains( fx.Read( "m.vmat_c" ), "blue" );
+	}
+
+	/// <summary>
+	/// Keeps <paramref name="file"/> from being moved or replaced until disposed: held open without delete sharing on
+	/// Windows, its folder read-only elsewhere.
+	/// </summary>
+	static IDisposable CantReplace( string file )
+	{
+		if ( OperatingSystem.IsWindows() )
+			return new FileStream( file, FileMode.Open, FileAccess.Read, FileShare.Read );
+
+		return ReadOnlyFolder( Path.GetDirectoryName( file ) );
+	}
+
+	[System.Runtime.Versioning.UnsupportedOSPlatform( "windows" )]
+	static IDisposable ReadOnlyFolder( string folder )
+	{
+		var mode = File.GetUnixFileMode( folder );
+		File.SetUnixFileMode( folder, UnixFileMode.UserRead | UnixFileMode.UserExecute );
+		var restore = new Restore( () => File.SetUnixFileMode( folder, mode ) );
+
+		// Root ignores the folder's mode
+		try { File.WriteAllText( Path.Combine( folder, "probe" ), "" ); }
+		catch ( UnauthorizedAccessException ) { return restore; }
+
+		restore.Dispose();
+		Assert.Inconclusive( "Running as root: a read-only folder doesn't stop a replace." );
+		return null;
+	}
+
+	sealed class Restore( Action action ) : IDisposable
+	{
+		public void Dispose() => action();
 	}
 
 	[TestMethod]
@@ -1931,5 +2828,163 @@ public class ContentBuilderTests
 		File.WriteAllText( file, "Layer0\r\n{\r\n\tshader \"shaders/complex.shader\"\r\n\tTextureColor \"materials/a_color.tga\"\r\n}\r\n" );
 		try { Assert.AreEqual( 0xb9258695u, Hashing.Checksum( file ) ); }
 		finally { File.Delete( file ); }
+	}
+
+	[TestMethod]
+	public void RecordIndexServesUnchangedRecordsWithoutOpeningJsonFiles()
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vtex", "red" );
+		fx.Write( "b.vmat", "reads a.vtex", "declares gen.vtex blue", "arg fast", "version" );
+		BuildReport BuildWithArgs( string fast ) => ContentBuilder.Build( new BuildRequest { Roots = [new ContentRoot( "unit", fx.Root, fx.State )], CompilerArgs = ["-fast", fast] }, fx.Compiler );
+		Assert.IsTrue( BuildWithArgs( "1" ).Success );
+
+		// Backdate record JSONs past the racy-mtime window and rebuild so records.bin stamps them as settled
+		var records = Directory.GetFiles( Path.Combine( fx.State, "records" ), "*.json" );
+		Assert.AreEqual( 3, records.Length );
+		var oldTime = DateTime.UtcNow.AddSeconds( -10 );
+		foreach ( var r in records ) File.SetLastWriteTimeUtc( r, oldTime );
+		AssertJobs( BuildWithArgs( "1" ) );
+
+		var index = Path.Combine( fx.State, "records.bin" );
+		Assert.IsTrue( File.Exists( index ) );
+
+		// Exclusively lock every record JSON: if RecordStore tried to open any of them, Build would throw
+		var locks = records.Select( r => File.Open( r, FileMode.Open, FileAccess.ReadWrite, FileShare.None ) ).ToList();
+		try
+		{
+			var report = BuildWithArgs( "1" );
+			Assert.IsTrue( report.Success, report.Log.ToString() );
+			AssertJobs( report );
+		}
+		finally
+		{
+			foreach ( var l in locks ) l.Dispose();
+		}
+
+		// Verify Arguments and Special round-tripped through records.bin and still trigger invalidation
+		AssertJobs( BuildWithArgs( "2" ), "b.vmat" );
+		foreach ( var r in Directory.GetFiles( Path.Combine( fx.State, "records" ), "*.json" ) ) File.SetLastWriteTimeUtc( r, DateTime.UtcNow.AddSeconds( -10 ) );
+		AssertJobs( BuildWithArgs( "2" ) );
+
+		fx.Compiler.Versions["version"] = 2;
+		AssertJobs( BuildWithArgs( "2" ), "b.vmat" );
+	}
+
+	[TestMethod]
+	public void ExternalRecordEditDuringBuildIsNotStampedIntoIndex()
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vtex", "red" );
+		fx.Write( "b.vtex", "blue" );
+		Assert.IsTrue( fx.Build().Success );
+
+		var oldTime = DateTime.UtcNow.AddSeconds( -10 );
+		var records = Directory.GetFiles( Path.Combine( fx.State, "records" ), "*.json" );
+		foreach ( var r in records ) File.SetLastWriteTimeUtc( r, oldTime );
+		AssertJobs( fx.Build() );
+
+		var aRecord = records.Single( r => File.ReadAllText( r ).Contains( "\"a.vtex\"" ) );
+
+		// Trigger a compile of b.vtex while externally corrupting a.vtex's record mid-build (with an old mtime > 2s before SaveIndex)
+		fx.Write( "b.vtex", "green" );
+		fx.Compiler.During = job =>
+		{
+			if ( Path.GetFileName( job.Source ) == "b.vtex" )
+			{
+				File.WriteAllText( aRecord, "{" );
+				File.SetLastWriteTimeUtc( aRecord, DateTime.UtcNow.AddSeconds( -5 ) );
+			}
+		};
+		AssertJobs( fx.Build(), "b.vtex" );
+		fx.Compiler.During = null;
+
+		// Next build must NOT serve a.vtex from records.bin under the corrupted file's new stamp
+		var next = fx.Build();
+		Assert.IsTrue( next.Success, next.Log.ToString() );
+		Assert.IsTrue( File.Exists( aRecord + ".invalid" ) );
+	}
+
+	[TestMethod]
+	public void TouchedInputRestampsRecordSoNextBuildSkipsHashing()
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vtex", "red" );
+		fx.Write( "b.vmat", "reads a.vtex" );
+		Assert.IsTrue( fx.Build().Success );
+
+		var texSource = Path.Combine( fx.Root, "a.vtex" );
+		var matSource = Path.Combine( fx.Root, "b.vmat" );
+		var newTime = DateTime.UtcNow.AddSeconds( 10 );
+		File.SetLastWriteTimeUtc( texSource, newTime );
+		File.SetLastWriteTimeUtc( matSource, newTime );
+
+		// Same bytes, new mtime: hashes once (for both Compiled and Described nodes via Plan -> OwnDirty -> Dirty),
+		// does not recompile, and updates both records' input stamps
+		AssertJobs( fx.Build() );
+
+		var records = Directory.GetFiles( Path.Combine( fx.State, "records" ), "*.json" );
+		foreach ( var (name, source) in new[] { ("\"a.vtex\"", texSource), ("\"b.vmat\"", matSource) } )
+		{
+			var rec = records.Single( r => File.ReadAllText( r ).Contains( name ) );
+			using var doc = JsonDocument.Parse( File.ReadAllText( rec ) );
+			var recordedTime = doc.RootElement.GetProperty( "Inputs" )[0].GetProperty( "Time" ).GetInt64();
+			Assert.AreEqual( new FileInfo( source ).LastWriteTimeUtc.Ticks, recordedTime );
+		}
+
+		// Next build skips hashing both inputs entirely (exclusive locks prove neither file is opened)
+		using ( File.Open( texSource, FileMode.Open, FileAccess.ReadWrite, FileShare.None ) )
+		using ( File.Open( matSource, FileMode.Open, FileAccess.ReadWrite, FileShare.None ) )
+		{
+			AssertJobs( fx.Build() );
+		}
+
+		// Real content edit still invalidates and recompiles
+		fx.Write( "a.vtex", "blue" );
+		AssertJobs( fx.Build(), "a.vtex", "b.vmat" );
+	}
+
+	[TestMethod]
+	public void CorruptRecordIndexFallsBackToJsonRecordsAndRewrites()
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vtex", "red" );
+		Assert.IsTrue( fx.Build().Success );
+
+		var index = Path.Combine( fx.State, "records.bin" );
+		var original = File.ReadAllBytes( index );
+		Assert.IsTrue( original.Length > 28 );
+
+		// Flip a payload byte so the trailing XxHash3 check fails
+		var corrupted = (byte[])original.Clone();
+		corrupted[10] ^= 0xFF;
+		File.WriteAllBytes( index, corrupted );
+
+		var report = fx.Build();
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		AssertJobs( report );
+
+		// Cleanly rewritten after fallback
+		Assert.IsFalse( File.ReadAllBytes( index ).SequenceEqual( corrupted ) );
+	}
+
+	[TestMethod]
+	public void ExternallyModifiedRecordJsonBypassesRecordIndex()
+	{
+		using var fx = new Fixture();
+		fx.Write( "a.vtex", "red" );
+		Assert.IsTrue( fx.Build().Success );
+
+		var record = Directory.GetFiles( Path.Combine( fx.State, "records" ), "*.json" ).Single();
+		File.SetLastWriteTimeUtc( record, DateTime.UtcNow.AddSeconds( -10 ) );
+		AssertJobs( fx.Build() );
+
+		// Corrupt the JSON on disk even with an old timestamp (size changes -> index miss -> quarantined)
+		File.WriteAllText( record, "{" );
+		File.SetLastWriteTimeUtc( record, DateTime.UtcNow.AddSeconds( -10 ) );
+
+		var report = fx.Build();
+		Assert.IsTrue( report.Success, report.Log.ToString() );
+		Assert.IsTrue( File.Exists( record + ".invalid" ) );
 	}
 }

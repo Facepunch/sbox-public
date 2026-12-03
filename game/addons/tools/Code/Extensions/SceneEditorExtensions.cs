@@ -4,6 +4,14 @@ public static class SceneEditorExtensions
 {
 	private static readonly Pixmap EyeCursor = Pixmap.FromFile( "toolimages:scene_view/cursor_eye.png" );
 
+	public static float GetGizmoSize( Vector3 position, float size )
+	{
+		var dpiScale = Gizmo.Camera.Attributes.GetFloat( "EditorGizmoDpiScale" );
+		return size * (Gizmo.Camera.Ortho
+			? Gizmo.Camera.OrthoHeight * MathF.Max( dpiScale, 1.0f ) / MathF.Max( Gizmo.Camera.Size.y, 1.0f )
+			: Gizmo.Camera.Position.Distance( position ) / 1000.0f);
+	}
+
 	/// <summary>
 	/// Helper to easily set up all of the inputs for this camera and widget. This is assuming
 	/// that the passed in widget is the render panel.
@@ -97,6 +105,9 @@ public static class SceneEditorExtensions
 			if ( lockCursor && LockCursorToCanvas( canvas ) )
 				delta = Vector2.Zero;
 
+			// Wrapping the cursor round the canvas only takes while it's hidden under XWayland
+			var hideForWrap = lockCursor && Application.CursorMovesOnlyWhenHidden;
+
 			if ( self.ControlMode != "firstperson" )
 			{
 				EditorShortcuts.ReleaseAll();
@@ -142,7 +153,7 @@ public static class SceneEditorExtensions
 				if ( !delta.IsNearZeroLength )
 					camera.WorldRotation = angles;
 
-				if ( EditorPreferences.HideRotateCursor )
+				if ( EditorPreferences.HideRotateCursor || hideForWrap )
 					canvas.Cursor = CursorShape.Blank;
 				else
 					canvas.PixmapCursor = EyeCursor;
@@ -165,7 +176,7 @@ public static class SceneEditorExtensions
 
 				camera.WorldPosition += positionChange;
 
-				if ( EditorPreferences.HidePanCursor )
+				if ( EditorPreferences.HidePanCursor || hideForWrap )
 					canvas.Cursor = CursorShape.Blank;
 				else
 					canvas.Cursor = CursorShape.ClosedHand;
@@ -192,7 +203,9 @@ public static class SceneEditorExtensions
 		}
 		else
 		{
-			canvas.Cursor = CursorShape.None;
+			// Setting it every frame would reset the cursor in Qt every frame
+			if ( canvas.Cursor != CursorShape.None )
+				canvas.Cursor = CursorShape.None;
 
 			if ( self.ControlMode != "mouse" )
 			{
@@ -207,21 +220,20 @@ public static class SceneEditorExtensions
 
 		if ( self.Input.IsHovered && !rightMouse && Math.Abs( Application.MouseWheelDelta.y ) > 0.001f )
 		{
-			const float zoomSpeed = 24.0f;
 			if ( camera.Orthographic )
 			{
-				var canvasCursor = Application.CursorPosition - canvas.ScreenPosition;
+				var canvasCursor = canvas.FromScreen( Application.CursorPosition ) * canvas.DpiScale;
 				Vector3 worldBefore = camera.ScreenToWorld( canvasCursor );
 
-				camera.OrthographicHeight -= Application.MouseWheelDelta.y * zoomSpeed * 2 * (camera.OrthographicHeight / canvas.Height);
-				camera.OrthographicHeight = camera.OrthographicHeight.Clamp( 32.0f, 8192.0f );
+				var zoomFactor = MathF.Pow( 1.2f, -Application.MouseWheelDelta.y );
+				camera.OrthographicHeight = (camera.OrthographicHeight * zoomFactor).Clamp( 1.0f, 16384.0f );
 
 				Vector3 worldAfter = camera.ScreenToWorld( canvasCursor );
 				camera.WorldPosition -= worldAfter - worldBefore;
 			}
 			else
 			{
-				camera.WorldPosition += camera.WorldRotation.Forward * Application.MouseWheelDelta.y * zoomSpeed;
+				camera.WorldPosition += camera.WorldRotation.Forward * Application.MouseWheelDelta.y * 24.0f;
 			}
 
 			cameraTarget = default;
@@ -290,7 +302,7 @@ public static class SceneEditorExtensions
 				distance += zoomDelta;
 			}
 
-			if ( EditorPreferences.HideOrbitCursor )
+			if ( EditorPreferences.HideOrbitCursor || Application.CursorMovesOnlyWhenHidden )
 				canvas.Cursor = CursorShape.Blank;
 			else
 				canvas.Cursor = CursorShape.SizeV;
@@ -308,7 +320,7 @@ public static class SceneEditorExtensions
 		// Shared with the scene orientation gizmo drag so both orbit identically.
 		self.OrbitCameraAroundPivot( camera, delta, ref distance );
 
-		if ( EditorPreferences.HideOrbitCursor )
+		if ( EditorPreferences.HideOrbitCursor || Application.CursorMovesOnlyWhenHidden )
 			canvas.Cursor = CursorShape.Blank;
 		else
 			canvas.Cursor = CursorShape.ClosedHand;

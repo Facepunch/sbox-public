@@ -98,9 +98,7 @@ partial class ModelPhysics
 	/// </summary>
 	void MoveProxyBodies()
 	{
-		var transforms = BodyTransforms.Entries;
-
-		foreach ( var (bodyIndex, transform) in transforms )
+		foreach ( var (bodyIndex, transform) in BodyTransforms )
 		{
 			if ( bodyIndex < 0 || bodyIndex >= Bodies.Count )
 				continue;
@@ -125,9 +123,7 @@ partial class ModelPhysics
 		if ( !IsProxy )
 			return;
 
-		var transforms = BodyTransforms.Entries;
-
-		foreach ( var (bodyIndex, transform) in transforms )
+		foreach ( var (bodyIndex, transform) in BodyTransforms )
 		{
 			if ( bodyIndex < 0 || bodyIndex >= Bodies.Count )
 				continue;
@@ -137,7 +133,7 @@ partial class ModelPhysics
 				continue;
 
 			// Set transform to initial networked transform so physics get created there.
-			component.GameObject.Flags = GameObjectFlags.Absolute;
+			component.GameObject.Flags |= GameObjectFlags.Absolute;
 			component.WorldTransform = transform;
 		}
 	}

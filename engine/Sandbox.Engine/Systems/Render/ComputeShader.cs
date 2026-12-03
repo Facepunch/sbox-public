@@ -1,5 +1,4 @@
 using NativeEngine;
-using Sandbox.VR;
 
 namespace Sandbox;
 
@@ -7,6 +6,7 @@ namespace Sandbox;
 /// A compute shader is a program that runs on the GPU, often with data provided to/from the CPU by means of a <see cref="GpuBuffer{T}"/> or a <see cref="Texture"/>.
 /// </summary>
 /// <seealso cref="GpuBuffer{T}"/>
+[Expose]
 public class ComputeShader
 {
 	/// <summary>
@@ -21,7 +21,23 @@ public class ComputeShader
 	/// </summary>
 	public ComputeShader( string path )
 	{
+		if ( Application.IsShuttingDown )
+			return;
+
 		var material = Material.FromShader( path );
+		Assert.NotNull( material );
+		ComputeMaterial = material;
+	}
+
+	/// <summary>
+	/// Create a compute shader from the specified shader.
+	/// </summary>
+	public ComputeShader( Shader shader )
+	{
+		if ( Application.IsShuttingDown )
+			return;
+
+		var material = Material.FromShader( shader );
 		Assert.NotNull( material );
 		ComputeMaterial = material;
 	}
@@ -81,7 +97,7 @@ public class ComputeShader
 		if ( threadsY < 1 ) throw new ArgumentException( $"Cannot be less than 1", nameof( threadsY ) );
 		if ( threadsZ < 1 ) throw new ArgumentException( $"Cannot be less than 1", nameof( threadsZ ) );
 
-		RenderTools.Compute( Graphics.Context, attributes.Get(), ComputeMaterial.native.GetMode(), threadsX, threadsY, threadsZ );
+		Graphics.Backend.Dispatch( ComputeMaterial, attributes, threadsX, threadsY, threadsZ );
 	}
 
 	/// <inheritdoc cref="DispatchIndirect"/>
@@ -99,6 +115,6 @@ public class ComputeShader
 		if ( !indirectBuffer.Usage.Contains( GpuBuffer.UsageFlags.IndirectDrawArguments ) )
 			throw new ArgumentException( $"Buffer must have the required usage flag '{GpuBuffer.UsageFlags.IndirectDrawArguments}'", nameof( indirectBuffer ) );
 
-		RenderTools.ComputeIndirect( Graphics.Context, attributes.Get(), ComputeMaterial.native.GetMode(), indirectBuffer.native, indirectElementOffset * 12 );
+		Graphics.Backend.DispatchIndirect( ComputeMaterial, attributes, indirectBuffer, indirectElementOffset * 12 );
 	}
 }

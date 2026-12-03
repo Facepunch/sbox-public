@@ -186,7 +186,8 @@ public unsafe ref struct ByteStream
 		}
 
 		var newBuffer = ArrayPool<byte>.Shared.Rent( (int)newSize );
-		Array.Copy( buf, newBuffer, usedSize );
+		// Struct copies each track their own usedSize, so carry the whole buffer over.
+		Array.Copy( buf, newBuffer, buf.Length );
 		ArrayPool<byte>.Shared.Return( buf );
 		o.Buffer = newBuffer;
 		return newBuffer;

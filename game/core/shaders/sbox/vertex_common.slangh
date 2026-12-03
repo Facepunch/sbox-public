@@ -1,0 +1,16 @@
+#ifndef SBOX_VERTEX_H
+#define SBOX_VERTEX_H
+
+#include "sbox/vertex_processing.slangh"
+
+PixelInput ProcessVertex( VertexInput i )
+{
+    return VS_CommonProcessing( i );
+}
+
+PixelInput FinalizeVertex( PixelInput i )
+{
+    return VS_CommonProcessing_Post( i );
+}
+
+#endif // SBOX_VERTEX_H

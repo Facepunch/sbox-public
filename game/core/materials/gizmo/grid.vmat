@@ -2,5 +2,5 @@
 
 Layer0
 {
-	shader "shaders/gizmo/gizmo_grid.shader"
+	shader "shaders/tools/gizmo/gizmo_grid.shader"
 }

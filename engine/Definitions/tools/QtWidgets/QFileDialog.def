@@ -1,8 +1,8 @@
-﻿native enum QFileDialog::FileMode is Editor.FileDialog.FileMode;
-native enum QFileDialog::ViewMode is Editor.FileDialog.ViewMode;
-native enum QFileDialog::DialogLabel is Editor.FileDialog.DialogLabel;
-native enum QFileDialog::Option is Editor.FileDialog.Option;
-native enum QFileDialog::AcceptMode is Editor.FileDialog.AcceptMode;
+﻿native enum QFileDialog::FileMode as Editor.FileDialog.FileMode;
+native enum QFileDialog::ViewMode as Editor.FileDialog.ViewMode;
+native enum QFileDialog::DialogLabel as Editor.FileDialog.DialogLabel;
+native enum QFileDialog::Option as Editor.FileDialog.Option;
+native enum QFileDialog::AcceptMode as Editor.FileDialog.AcceptMode;
 
 native class QFileDialog : QWidget
 {
@@ -15,7 +15,10 @@ native class QFileDialog : QWidget
 
     // QFileDialog
 	void setDirectory( QString directory );
-    QDir directory();
+    inline string directory()
+    {
+        return self->directory().absolutePath();
+    }
 
 	void selectFile( QString filename );
 
@@ -23,14 +26,14 @@ native class QFileDialog : QWidget
    // void setNameFilters( QStringList filters );
     QStringList nameFilters();
     void selectNameFilter( QString filter );
-    QString selectedMimeTypeFilter();
-    QString selectedNameFilter();
+    string selectedMimeTypeFilter();
+    string selectedNameFilter();
 
     void setAcceptMode(AcceptMode mode);
     AcceptMode acceptMode();
 
     void setDefaultSuffix( QString suffix);
-    QString defaultSuffix();
+    string defaultSuffix();
 
     QStringList selectedFiles();
 

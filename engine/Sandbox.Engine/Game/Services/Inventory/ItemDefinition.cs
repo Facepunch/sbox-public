@@ -24,18 +24,34 @@ public static partial class Inventory
 		public DateTime? SellEnd { get { LoadProperties(); return field; } private set; }
 
 		/// <summary>
+		/// Can it be bought and sold on the Steam Community Market
+		/// </summary>
+		public bool Marketable { get { LoadProperties(); return field; } private set; }
+
+		/// <summary>
+		/// What the Steam Community Market lists it as - its name unless it's been given another
+		/// </summary>
+		public string MarketHashName { get { LoadProperties(); return field; } private set; }
+
+		/// <summary>
+		/// Its listing on the Steam Community Market, or null if it isn't marketable
+		/// </summary>
+		public string MarketUrl => Marketable && !string.IsNullOrEmpty( MarketHashName )
+			? $"https://steamcommunity.com/market/listings/{Application.AppId}/{Uri.EscapeDataString( MarketHashName )}"
+			: null;
+
+		/// <summary>
 		/// If we're for sale, this is our price
 		/// </summary>
-		public CurrencyValue Price { get; private set; }
+		public CurrencyValue Price => _prices.GetPrice( DefinitionId, basePrice: false );
 
 		/// <summary>
 		/// If we're for sale but on sale, this is our regular price
 		/// </summary>
-		public CurrencyValue BasePrice { get; private set; }
+		public CurrencyValue BasePrice => _prices.GetPrice( DefinitionId, basePrice: true );
 
 		volatile bool propertiesLoaded;
-		// The native property getter shares one string buffer between all definitions
-		static readonly object propertiesLock = new();
+		readonly object propertiesLock = new();
 
 		public ItemDefinition( int id )
 		{
@@ -56,17 +72,8 @@ public static partial class Inventory
 
 		void ReadProperties()
 		{
-			var props = new Dictionary<string, string>();
-			var properties = NativeEngine.SteamInventory.GetDefinitionProperty( DefinitionId, "" );
-			if ( properties is not null )
-			{
-				var parray = properties.Split( ",", StringSplitOptions.RemoveEmptyEntries );
-
-				foreach ( var entry in parray )
-				{
-					props[entry] = NativeEngine.SteamInventory.GetDefinitionProperty( DefinitionId, entry );
-				}
-			}
+			var json = SteamNative.Inventory.GetDefinitionProperties( DefinitionId );
+			var props = Json.Deserialize<Dictionary<string, string>>( json );
 
 			Name = props.GetValueOrDefault( "name" );
 			Description = props.GetValueOrDefault( "summary" );
@@ -78,6 +85,8 @@ public static partial class Inventory
 			StoreHidden = props.GetValueOrDefault( "store_hidden" ).ToBool();
 			Asset = props.GetValueOrDefault( "asset" );
 			Rarity = props.GetValueOrDefault( "rarity" );
+			Marketable = props.GetValueOrDefault( "marketable" ).ToBool();
+			MarketHashName = props.GetValueOrDefault( "market_hash_name" ) is { Length: > 0 } hashName ? hashName : props.GetValueOrDefault( "name" );
 
 			if ( props.GetValueOrDefault( "sell_start" ) is string sellStartStr && int.TryParse( sellStartStr, out var sellStartInt ) )
 			{
@@ -90,18 +99,6 @@ public static partial class Inventory
 			}
 
 			propertiesLoaded = true;
-		}
-
-		internal void FetchPriceInformation( string currency )
-		{
-			Price = default;
-			BasePrice = default;
-
-			if ( NativeEngine.SteamInventory.GetDefinitionPrice( DefinitionId, out var price, out var baseprice ) )
-			{
-				Price = new CurrencyValue( (long)price, currency );
-				BasePrice = new CurrencyValue( (long)price, currency );
-			}
 		}
 	}
 }

@@ -208,12 +208,24 @@ public class TabBar : Panel
 	{
 		base.Tick();
 		if ( !IsVisible || _dragged is not null ) return;
-		var tabs = Tabs.Where( x => x.IsVisible ).ToArray();
 		var available = Box.RectInner.Width * ScaleFromScreen;
-		if ( available <= 0 || tabs.Length == 0 ) return;
+		if ( available <= 0 ) return;
+
+		var visibleCount = 0;
+		for ( var i = 0; i < ChildrenCount; ++i )
+		{
+			if ( GetChild( i ) is Tab { IsValid: true, IsDeleting: false, IsVisible: true } )
+				++visibleCount;
+		}
+		if ( visibleCount == 0 ) return;
+
 		var gap = ComputedStyle?.ColumnGap?.Value ?? 0;
-		var compact = AutoHideText && (available - gap * (tabs.Length - 1)) / tabs.Length < MinimumTextWidth;
-		foreach ( var tab in tabs ) tab.SetIconOnly( compact );
+		var compact = AutoHideText && (available - gap * (visibleCount - 1)) / visibleCount < MinimumTextWidth;
+		for ( var i = 0; i < ChildrenCount; ++i )
+		{
+			if ( GetChild( i ) is Tab { IsValid: true, IsDeleting: false, IsVisible: true } tab )
+				tab.SetIconOnly( compact );
+		}
 	}
 
 	/// <inheritdoc/>

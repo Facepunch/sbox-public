@@ -1,4 +1,5 @@
-﻿using System.IO;
+﻿using Sandbox.Menu;
+using System.IO;
 using Sandbox.Utility;
 using System.Net;
 using System.Threading;
@@ -16,7 +17,10 @@ internal static partial class PackageManager
 		public Package Package { get; private set; }
 		public BaseFileSystem FileSystem { get; private set; }
 
-		public PackageFileSystem PackageFileSystem { get; private set; }
+		/// <summary>
+		/// Downloaded files owned by this package, including a shared Workshop mount when appropriate.
+		/// </summary>
+		BaseFileSystem ContentFileSystem { get; set; }
 
 		public BaseFileSystem AssemblyFileSystem { get; private set; }
 
@@ -39,6 +43,9 @@ internal static partial class PackageManager
 
 			if ( package is LocalPackage localPackage )
 			{
+				if ( localPackage.TypeName == "map" )
+					NativeEngine.FullFileSystem.AddProjectPath( localPackage.Project.Config.FullIdent, localPackage.ContentPath );
+
 				// A local package mounts it's project's filesystems (don't use them directly!)
 				o.FileSystem = new AggregateFileSystem();
 				o.FileSystem.Mount( localPackage.Project.CodeFileSystem );
@@ -66,15 +73,86 @@ internal static partial class PackageManager
 			}
 			else
 			{
-				await o.DownloadAsync( token, options );
+				try
+				{
+					await o.DownloadAsync( token, options );
+					token.ThrowIfCancellationRequested();
+				}
+				catch
+				{
+					o.DisposeFileSystems();
+					throw;
+				}
 			}
-
-			ActivePackages.Add( o );
-
-			o.Mount( options.ReloadResources );
 
 			return o;
 		}
+
+		private async Task PrepareAssemblies( PackageLoadOptions options )
+		{
+			if ( HasPrecompiledDlls() ) return;
+
+			if ( HasCodeArchives() )
+			{
+				options.Loading?.LoadingProgress( LoadingProgress.Create( $"Compiling {Package.Title}" ) );
+				Api.Activity.LoadStage( "compile" );
+				if ( !await CompileCodeArchive() )
+					Log.Warning( $"There were errors when compiling {Package.FullIdent}!" );
+			}
+			else if ( Package.TypeName == "game" )
+			{
+				throw new InvalidOperationException( $"'{Package.FullIdent}' has no precompiled assemblies or code archives." );
+			}
+		}
+
+		/// <summary>
+		/// Replace any superseded source before notifying its existing callers of the new mount.
+		/// </summary>
+		internal void Activate( PackageLoadOptions options )
+		{
+			var replaced = ActivePackages.Where( x => string.Equals( x.Package.FullIdent, Package.FullIdent, StringComparison.OrdinalIgnoreCase ) ).ToArray();
+
+			// Code is compiled against the first package with an assembly's name and bound to the last one loaded, so a name has one owner
+			if ( Package is not LocalPackage && FindAssemblyNameOwner( replaced ) is { } owner )
+			{
+				DisposeFileSystems();
+				throw new InvalidDataException( $"'{Package.FullIdent}' has an assembly with the same name as one in '{owner.Package.FullIdent}'" );
+			}
+
+			foreach ( var previous in replaced )
+			{
+				Tags.UnionWith( previous.Tags );
+				ActivePackages.Remove( previous );
+				previous.Delete( reloadResources: false );
+			}
+
+			ActivePackages.Add( this );
+			Mount( options.ReloadResources );
+
+			Tags.Add( options.ContextTag );
+			foreach ( var tag in Tags.ToArray() )
+				OnPackageInstalledToContext?.Invoke( this, tag );
+		}
+
+		ActivePackage FindAssemblyNameOwner( ActivePackage[] replaced )
+		{
+			var names = AssemblyNames( AssemblyFileSystem ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+			if ( names.Count == 0 )
+				return null;
+
+			return ActivePackages.Except( replaced ).FirstOrDefault( x => AssemblyNames( x.AssemblyFileSystem ).Any( names.Contains ) );
+		}
+
+		bool IsOwnedByAnotherPackage( string assemblyName ) => ActivePackages.Any( x =>
+			!string.Equals( x.Package.FullIdent, Package.FullIdent, StringComparison.OrdinalIgnoreCase )
+			&& AssemblyNames( x.AssemblyFileSystem ).Contains( $"{assemblyName}.dll", StringComparer.OrdinalIgnoreCase ) );
+
+		internal bool CarriesAnOwnedAssembly( BaseFileSystem dlls ) =>
+			AssemblyNames( dlls ).Any( x => IsOwnedByAnotherPackage( System.IO.Path.GetFileNameWithoutExtension( x ) ) );
+
+		// Projects keep their assemblies under /.bin, so look anywhere like Lookup does
+		static IEnumerable<string> AssemblyNames( BaseFileSystem assemblies ) =>
+			assemblies?.FindFile( "/", "*.dll", true ).Select( x => System.IO.Path.GetFileName( x ) ) ?? [];
 
 		public void AddContextTag( string tag )
 		{
@@ -96,21 +174,22 @@ internal static partial class PackageManager
 		{
 			Assert.True( Package.IsRemote );
 
-			PackageFileSystem = await Package.Download( token, options );
+			ContentFileSystem = await Package.Download( token, options );
 
-			if ( PackageFileSystem is null )
+			if ( ContentFileSystem is null )
 			{
 				throw new WebException( $"Unable to download package '{Package.FullIdent}'" );
 			}
 
-			// Before anything can load them: recompile shaders an older engine compiled
-			await Sandbox.Engine.Shaders.ShaderUpgrade.UpgradeAsync( PackageFileSystem.Redirect, Package.Title, token );
+			// Its shaders an older engine compiled start compiling now, behind the loading screen; the mount doesn't wait
+			// (a Workshop-backed package's started as its item mounted)
+			if ( ContentFileSystem is PackageFileSystem downloaded ) PackageShaderWarmup.Start( downloaded.Redirect, Package.Title );
 
 			//
 			// Mount downloaded filesystem as our main filesystem
 			//
 			FileSystem = new AggregateFileSystem();
-			FileSystem.Mount( PackageFileSystem );
+			FileSystem.Mount( ContentFileSystem );
 
 			//
 			// Mount localization data from this package
@@ -132,11 +211,14 @@ internal static partial class PackageManager
 				ProjectSettings.Mount( FileSystem.CreateSubSystem( "ProjectSettings" ) );
 			}
 
+			AssemblyFileSystem = new AggregateFileSystem();
+			if ( Package.TypeName is not ("game" or "library" or "tool") )
+				return;
+
 			//
 			// Only the package's code archives. Its files can come from a workshop item anyone can upload to, and
 			// nothing checks a dll before it loads, so dlls only ever come from the backend or our own compile.
 			//
-			AssemblyFileSystem = new AggregateFileSystem();
 			if ( FileSystem.DirectoryExists( ".bin" ) )
 			{
 				var archives = new MemoryFileSystem();
@@ -162,6 +244,10 @@ internal static partial class PackageManager
 
 				if ( dllFs is null && !hasArchives )
 					throw new System.Exception( $"Couldn't get the code for '{Package.FullIdent}': {error}" );
+
+				// Backend dlls under a name another package owns would bind to its copy, so compile the archives against that instead
+				if ( dllFs is not null && hasArchives && CarriesAnOwnedAssembly( dllFs ) )
+					dllFs = null;
 			}
 			else if ( !HasCodeArchives() && HasManifestDlls() )
 			{
@@ -172,10 +258,12 @@ internal static partial class PackageManager
 			{
 				AssemblyFileSystem.Mount( dllFs );
 			}
+
+			await PrepareAssemblies( options );
 		}
 
 		/// <summary>
-		/// Only games compile on the backend. Everything else (addons, libraries, tools) compiles its code archives here.
+		/// Only games compile on the backend. Libraries and tools compile their code archives locally.
 		/// </summary>
 		private bool CompilesOnBackend()
 		{
@@ -366,6 +454,11 @@ internal static partial class PackageManager
 						throw new System.Exception( "Couldn't load code archive - error opening" );
 					// Deserialize to a code archive
 					var archive = new CodeArchive( bytes );
+
+					// Another mounted package owns this assembly, so the rest compiles against that copy through Lookup
+					if ( IsOwnedByAnotherPackage( $"package.{archive.CompilerName}" ) )
+						continue;
+
 					// Create a compiler for it
 					var compiler = group.GetOrCreateCompiler( archive.CompilerName );
 					compiler.UpdateFromArchive( archive );
@@ -373,6 +466,9 @@ internal static partial class PackageManager
 					await Task.Yield();
 				}
 			}
+
+			if ( !group.Compilers.Any() )
+				return true;
 
 			// Compile that bad boy
 			using ( analytic.ScopeTimer( "Compile" ) )
@@ -452,21 +548,24 @@ internal static partial class PackageManager
 		/// <summary>
 		/// Called to unmount and remove this package from being active
 		/// </summary>
-		public void Delete()
+		public void Delete( bool reloadResources = true )
 		{
-			MountedFileSystem.UnMount( FileSystem );
 			Interlocked.Increment( ref MountGeneration );
 
-			// Make sure we unmount the package from the global filesystem, so that any other packages that might have been mounted on top of it don't get broken.
-			Sandbox.FileSystem.Mounted?.UnMount( FileSystem );
+			DisposeFileSystems();
+			if ( reloadResources )
+				NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		}
 
-			FileSystem.Dispose();
+		internal void DisposeFileSystems()
+		{
+			FileSystem?.Dispose();
 			FileSystem = default;
 
-			PackageFileSystem?.Dispose();
-			PackageFileSystem = null;
+			ContentFileSystem?.Dispose();
+			ContentFileSystem = null;
 
-			AssemblyFileSystem.Dispose();
+			AssemblyFileSystem?.Dispose();
 			AssemblyFileSystem = null;
 
 			// Ours as well - for a local package these are wrappers around the project's
@@ -476,9 +575,6 @@ internal static partial class PackageManager
 
 			Localization?.Dispose();
 			Localization = null;
-
-			// Reload any resident resources that were just unmounted (they shouldn't be used & will appear as an error, or a local variant)
-			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 		}
 
 		/// <summary>

@@ -29,6 +29,11 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 	public IReadOnlyDictionary<int, T> Entries => Table;
 
 	/// <summary>
+	/// Enumerate the entries without boxing the dictionary enumerator.
+	/// </summary>
+	public Dictionary<int, T>.Enumerator GetEnumerator() => Table.GetEnumerator();
+
+	/// <summary>
 	/// Clear the network table.
 	/// </summary>
 	public void Clear()
@@ -265,11 +270,12 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 	{
 		var count = data.Read<int>();
 
+		// This is a complete table, including when a refresh replaces a nonempty one.
+		// Old keys and their derived caches must not survive the new snapshot.
+		InternalClear();
+
 		if ( count <= 0 )
-		{
-			InternalClear();
 			return;
-		}
 
 		for ( var i = 0; i < count; i++ )
 		{

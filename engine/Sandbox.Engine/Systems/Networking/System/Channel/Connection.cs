@@ -198,9 +198,23 @@ public abstract partial class Connection : BytePack.ISerializer
 	/// </summary>
 	/// <seealso cref="DisplayName"/>
 	[ActionGraphInclude]
-	public string Name => Preferences.StreamerMode
-		? Utility.Steam.GetAnonymousName( SteamId )
-		: Info?.Name ?? "Unknown Player";
+	public string Name
+	{
+		get
+		{
+			if ( IsDedicatedServer ) return "Server";
+
+			return Preferences.StreamerMode
+				? Utility.Steam.GetAnonymousName( SteamId )
+				: Info?.Name ?? "Unknown Player";
+		}
+	}
+
+	/// <summary>
+	/// True if this connection is a dedicated server host rather than a player.
+	/// </summary>
+	[ActionGraphInclude]
+	public bool IsDedicatedServer => IsHost && Networking.IsDedicatedServer;
 
 	[ActionGraphInclude]
 	public virtual float Time => 0.0f;
@@ -466,6 +480,11 @@ public abstract partial class Connection : BytePack.ISerializer
 		}
 	}
 
+	/// <summary>
+	/// Connection progress serialized by the connection-info string table.
+	/// Explicit registration is required because this is an internal nested type.
+	/// </summary>
+	[Expose]
 	internal enum ChannelState
 	{
 		Unconnected,
@@ -543,8 +562,10 @@ public abstract partial class Connection : BytePack.ISerializer
 	{
 		get
 		{
+			if ( IsDedicatedServer ) return Name;
+
 			string source = null;
-			if ( Steamworks.SteamFriends.IsInstalled )
+			if ( Sandbox.SteamApi.SteamFriends.IsInstalled )
 			{
 				var personaName = FriendInfo.DisplayName;
 				if ( !string.IsNullOrWhiteSpace( personaName ) )
@@ -647,15 +668,7 @@ public abstract partial class Connection : BytePack.ISerializer
 
 	private async Task ProcessInventoryBlobAsync( byte[] blob )
 	{
-		CSteamInventoryResult result;
-		unsafe
-		{
-			fixed ( byte* ptr = blob )
-			{
-				result = NativeEngine.SteamInventory.Deserialize( ptr, (uint)blob.Length );
-			}
-		}
-
+		using var result = SteamNative.Inventory.Deserialize( blob );
 		if ( result.IsNull )
 		{
 			Log.Warning( $"Connection {Name}: inventory blob deserialization failed" );
@@ -672,19 +685,10 @@ public abstract partial class Connection : BytePack.ISerializer
 		if ( !result.IsOk() )
 		{
 			Log.Warning( $"Connection {Name}: inventory result not OK after deserialization" );
-			result.Destroy();
 			return;
 		}
 
-		var items = new HashSet<int>();
-		for ( var i = 0; i < result.Count(); i++ )
-		{
-			var item = result.Get( i );
-			items.Add( (int)item.DefinitionId() );
-		}
-
-		_verifiedInventoryItems = items;
-		result.Destroy();
+		_verifiedInventoryItems = Services.Inventory.ReadItems( result ).Select( x => x.DefinitionId ).ToHashSet();
 	}
 
 	/// <summary>

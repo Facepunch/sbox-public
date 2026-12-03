@@ -37,6 +37,12 @@ partial class SceneCompiler
 		/// The blend and tint streams the mesh tool paints, which only the vertex paint shaders read.
 		/// </summary>
 		Paint = 2,
+		SecondaryPaint = 4,
+
+		/// <summary>
+		/// Coordinates in the scene's lightmap, for geometry the scene's <see cref="BakedLightmap"/> baked.
+		/// </summary>
+		Lightmap = 8,
 	}
 
 	/// <summary>
@@ -50,8 +56,10 @@ partial class SceneCompiler
 		public Vector4 Tangent;
 		public Vector2 Texcoord;
 		public Vector2 Texcoord1;
+		public Vector2 LightmapUv;
 		public Color32 Color;
 		public Color32 Blend;
+		public Color32 SecondaryBlend;
 		public Color32 Paint;
 	}
 
@@ -104,7 +112,7 @@ partial class SceneCompiler
 	/// <summary>
 	/// One aggregate's worth of geometry, grouped and split but not yet turned into a model.
 	/// </summary>
-	internal sealed record AggregatePlan( Material Material, Color Tint, string Tags, Transform Transform, Chunk[] Chunks )
+	internal sealed record AggregatePlan( Material Material, Color Tint, string Tags, Transform Transform, bool Lightmapped, Chunk[] Chunks )
 	{
 		public bool Translucent { get; } = IsTranslucent( Material );
 	}
@@ -117,9 +125,10 @@ partial class SceneCompiler
 	/// <summary>
 	/// What decides which aggregate a chunk lands in. Tint is part of the key because it is applied
 	/// to the whole compiled object, the same way the map compiler refuses to merge meshes whose tints
-	/// differ. Tags come along because the compiled object has to carry them.
+	/// differ. Tags come along because the compiled object has to carry them, and lightmaps because
+	/// they're bound to the whole object too.
 	/// </summary>
-	internal readonly record struct GroupKey( Material Material, Color Tint, string Tags, Transform Transform );
+	internal readonly record struct GroupKey( Material Material, Color Tint, string Tags, Transform Transform, bool Lightmapped );
 
 	/// <summary>
 	/// A world transform split into what each vertex stream needs. Normals go through the inverse
@@ -161,7 +170,7 @@ partial class SceneCompiler
 		public CompiledVertex[] Apply( PolygonMesh.MeshVertex[] vertices, out CompiledStreams streams )
 		{
 			var compiled = new CompiledVertex[vertices.Length];
-			var painted = false;
+			streams = CompiledStreams.None;
 
 			for ( int i = 0; i < vertices.Length; i++ )
 			{
@@ -173,15 +182,17 @@ partial class SceneCompiler
 					Normal = Normal( vertex.Normal ),
 					Tangent = Tangent( vertex.Tangent ),
 					Texcoord = vertex.Texcoord,
+					LightmapUv = vertex.LightmapUv,
 					Color = Color32.White,
 					Blend = vertex.Blend,
+					SecondaryBlend = vertex.SecondaryBlend,
 					Paint = vertex.Color,
 				};
 
-				painted |= vertex.Blend != default || vertex.Color != default;
+				if ( vertex.Blend != default || vertex.Color != default ) streams |= CompiledStreams.Paint;
+				if ( vertex.SecondaryBlend != default ) streams |= CompiledStreams.SecondaryPaint;
 			}
 
-			streams = painted ? CompiledStreams.Paint : CompiledStreams.None;
 
 			return compiled;
 		}
@@ -230,8 +241,17 @@ partial class SceneCompiler
 			var transform = new GeometryTransform( source.WorldTransform );
 			var tags = TagKey( source.GameObject );
 			var visible = !source.HideInGame;
+			var lightmapped = source.Lightmap is not null;
 
-			if ( source.Collision == MeshComponent.CollisionType.Hull )
+			bool fitted = source.Collision != MeshComponent.CollisionType.None &&
+				(source.Mesh.UsesPerMaterialCollision( source.Collision ) || source.Collision is not (MeshComponent.CollisionType.Mesh or MeshComponent.CollisionType.Hull));
+			if ( fitted )
+			{
+				var builder = Model.Builder;
+				AddMeshCollision( builder, source, submeshes, addTraceMesh: false );
+				AddCollisionParts( collision, shapes, ReadCollision( builder.Create() ), source.WorldTransform, source.Surface, tags );
+			}
+			else if ( source.Collision == MeshComponent.CollisionType.Hull )
 			{
 				// The live model omits editor-hidden faces. Use the same complete snapshot as
 				// rendering. Material surfaces belong to triangles, not the mesh's single hull.
@@ -242,7 +262,7 @@ partial class SceneCompiler
 				shapes.Add( new HullShape( [.. points], source.Surface, tags ) );
 			}
 
-			var collides = source.Collision == MeshComponent.CollisionType.Mesh;
+			var collides = !fitted && source.Collision == MeshComponent.CollisionType.Mesh;
 
 			foreach ( var submesh in submeshes )
 			{
@@ -254,7 +274,7 @@ partial class SceneCompiler
 					var vertexTransform = preserveOrigin ? new GeometryTransform( Transform.Zero ) : transform;
 					var vertices = vertexTransform.Apply( submesh.Vertices, out var streams );
 
-					Add( groups, submesh.Material, source.Color, tags, vertices, submesh.Indices, streams,
+					Add( groups, submesh.Material, source.Color, tags, lightmapped, vertices, submesh.Indices, streams,
 						preserveOrigin ? source.WorldTransform : Transform.Zero,
 						preserveOrigin ? source.Mesh.CalculateBounds() : Bounds( vertices ) );
 				}
@@ -271,13 +291,11 @@ partial class SceneCompiler
 			await onProgress( ++done, total );
 		}
 
-		var cache = new Dictionary<(Model Model, ulong BodyGroups, int Lod), List<PropMesh>>();
-
 		foreach ( var renderer in props )
 		{
 			cancel.ThrowIfCancellationRequested();
 
-			if ( TryCompileProp( renderer, cache, groups ) )
+			if ( TryCompileProp( renderer, groups ) )
 			{
 				var go = renderer.GameObject;
 
@@ -289,10 +307,9 @@ partial class SceneCompiler
 					processed.Add( owner.Id );
 				}
 
-				if ( Collider( go ) is { } collider )
+				if ( Collider( go ) is { } collider && processed.Add( collider.Id ) )
 				{
 					AddModelCollision( collision, shapes, physics, collider.Model, collider.WorldTransform, collider.Surface, TagKey( go ) );
-					processed.Add( collider.Id );
 				}
 			}
 
@@ -329,7 +346,7 @@ partial class SceneCompiler
 
 			foreach ( var cluster in await Cluster( [.. chunks], MaxFragments( key.Material ), settings.AggregateCost, StepGeometry ) )
 			{
-				plans.Add( new AggregatePlan( key.Material, key.Tint, key.Tags, key.Transform, cluster ) );
+				plans.Add( new AggregatePlan( key.Material, key.Tint, key.Tags, key.Transform, key.Lightmapped, cluster ) );
 			}
 
 			await onProgress( ++done, total );
@@ -338,9 +355,14 @@ partial class SceneCompiler
 		return new CompilePlan( [.. plans], [.. collision], [.. shapes] );
 	}
 
-	static void Add( Dictionary<GroupKey, List<Chunk>> groups, Material material, Color tint, string tags, CompiledVertex[] vertices, int[] indices, CompiledStreams streams, Transform transform, BBox bounds )
+	static void Add( Dictionary<GroupKey, List<Chunk>> groups, Material material, Color tint, string tags, bool lightmapped, CompiledVertex[] vertices, int[] indices, CompiledStreams streams, Transform transform, BBox bounds )
 	{
-		var key = new GroupKey( material, tint, tags, IsTranslucent( material ) ? transform : Transform.Zero );
+		// Translucent geometry compiles to a ModelRenderer, which unwraps its own lightmap, so it drops the bake
+		var translucent = IsTranslucent( material );
+		lightmapped &= !translucent;
+		if ( lightmapped ) streams |= CompiledStreams.Lightmap;
+
+		var key = new GroupKey( material, tint, tags, translucent ? transform : Transform.Zero, lightmapped );
 
 		groups.GetOrCreate( key ).Add( new Chunk( vertices, indices, bounds.Transform( transform ), streams ) { Transform = transform, LocalBounds = bounds } );
 	}
@@ -736,6 +758,17 @@ partial class SceneCompiler
 				} ) );
 				break;
 
+			case CompiledStreams.Lightmap:
+				mesh.CreateVertexBuffer( vertexTotal, Pack( chunks, vertexTotal, static ( in CompiledVertex v ) => new Sandbox.Rendering.LightmapGeometry.PlainVertex
+				{
+					Position = v.Position,
+					Normal = v.Normal,
+					Tangent = v.Tangent,
+					Texcoord = v.Texcoord,
+					LightmapUv = v.LightmapUv,
+				} ) );
+				break;
+
 			default:
 				mesh.CreateVertexBuffer( vertexTotal, Pack( chunks, vertexTotal, static ( in CompiledVertex v ) => new FullVertex
 				{
@@ -744,8 +777,10 @@ partial class SceneCompiler
 					Tangent = v.Tangent,
 					Texcoord = v.Texcoord,
 					Texcoord1 = v.Texcoord1,
+					LightmapUv = v.LightmapUv,
 					Color = v.Color,
 					Blend = v.Blend,
+					SecondaryBlend = v.SecondaryBlend,
 					Paint = v.Paint,
 				} ) );
 				break;
@@ -885,7 +920,8 @@ partial class SceneCompiler
 	}
 
 	/// <summary>
-	/// A compiled vertex for an aggregate that painted meshes and models both landed in.
+	/// A compiled vertex for an aggregate that combines streams - painted meshes and models, or
+	/// either of them lightmapped.
 	/// </summary>
 	[StructLayout( LayoutKind.Sequential )]
 	struct FullVertex
@@ -895,9 +931,11 @@ partial class SceneCompiler
 		[VertexLayout.Tangent] public Vector4 Tangent;
 		[VertexLayout.TexCoord] public Vector2 Texcoord;
 		[VertexLayout.TexCoord( 1 )] public Vector2 Texcoord1;
+		[VertexLayout.TexCoord( 3 )] public Vector2 LightmapUv;
 		[VertexLayout.Color] public Color32 Color;
 		[VertexLayout.TexCoord( 4 )] public Color32 Blend;
 		[VertexLayout.TexCoord( 5 )] public Color32 Paint;
+		[VertexLayout.TexCoord( 6 )] public Color32 SecondaryBlend;
 	}
 
 	/// <summary>

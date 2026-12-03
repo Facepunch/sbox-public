@@ -187,7 +187,7 @@ public struct ParticleFloat : IJsonConvert, BytePack.ISerializer
 	public readonly float Evaluate( IDynamicFloatContext context, int seed, [CallerLineNumber] int line = 0 )
 	{
 		int randomFloatIndex = unchecked(context.RandomSeed ^ (line * 73856093) ^ seed);
-		return Evaluate( context.LifetimeDelta, Game.Random.FloatDeterministic( randomFloatIndex ) );
+		return Evaluate( context.LifetimeDelta, SandboxSystemExtensions.FloatDeterministic( randomFloatIndex ) );
 	}
 
 	/// <summary>

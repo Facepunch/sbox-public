@@ -331,14 +331,14 @@ internal sealed partial class PhysicsShape3d : PhysicsShapeInternal, IHandle
 		set => SetSurfaces( value );
 	}
 
-	private unsafe void SetSurfaces( Surface[] surfaces )
+	internal void SetSurfaces( Surface[] surfaces, Surface surfaceOverride = null )
 	{
 		if ( surfaces is null )
 			return;
 
 		for ( var i = 0; i < surfaces.Length; i++ )
 		{
-			var surface = surfaces[i];
+			var surface = surfaceOverride ?? surfaces[i];
 			native.SetSurfaceIndex( surface is null ? -1 : surface.Index, i );
 		}
 	}
@@ -378,21 +378,9 @@ internal sealed partial class PhysicsShape3d : PhysicsShapeInternal, IHandle
 	/// </summary>
 	public override void Triangulate( out Vector3[] positions, out uint[] indices )
 	{
-		var arrVectors = CUtlVectorVector.Create( 0, 0 );
-		var arrIndices = CUtlVectorUInt32.Create( 0, 0 );
-		native.GetTriangulation( arrVectors, arrIndices );
-
-		positions = new Vector3[arrVectors.Count()];
-		indices = new uint[arrIndices.Count()];
-
-		for ( var i = 0; i < positions.Length; ++i )
-			positions[i] = arrVectors.Element( i );
-
-		for ( var i = 0; i < indices.Length; ++i )
-			indices[i] = arrIndices.Element( i );
-
-		arrVectors.DeleteThis();
-		arrIndices.DeleteThis();
+		native.GetTriangulation( out positions, out indices );
+		if ( positions is null || indices is null )
+			throw new OutOfMemoryException( "Unable to copy native triangulation data." );
 	}
 
 	internal override IEnumerable<Line> GetOutline()

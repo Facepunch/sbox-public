@@ -51,6 +51,9 @@ public partial class Scene : GameObject
 				var sceneResult = SceneTraceResult.From( this, result );
 				results.Add( sceneResult );
 			}
+
+			// The scratch outlives the trace on this thread: its hits' bodies would keep their scene alive after it's gone
+			physicsResults.Clear();
 		}
 
 		if ( trace.IncludeRenderMeshes && SceneWorld is not null )
@@ -68,12 +71,9 @@ public partial class Scene : GameObject
 			}
 		}
 
-		foreach ( var system in systems.Values )
+		for ( var i = 0; i < traceProviders.Count; i++ )
 		{
-			if ( system is GameObjectSystem.ITraceProvider traceProvider )
-			{
-				traceProvider.DoTrace( trace, results );
-			}
+			traceProviders[i].DoTrace( trace, results );
 		}
 
 		SceneTrace.ClearTraceFilter();
@@ -114,15 +114,12 @@ public partial class Scene : GameObject
 			}
 		}
 
-		foreach ( var system in systems.Values )
+		for ( var i = 0; i < traceProviders.Count; i++ )
 		{
-			if ( system is GameObjectSystem.ITraceProvider traceProvider )
-			{
-				var result = traceProvider.DoTrace( trace );
+			var result = traceProviders[i].DoTrace( trace );
 
-				if ( result.HasValue && result.Value.Fraction < bestResult.Fraction )
-					bestResult = result.Value;
-			}
+			if ( result.HasValue && result.Value.Fraction < bestResult.Fraction )
+				bestResult = result.Value;
 		}
 
 		SceneTrace.ClearTraceFilter();
@@ -150,6 +147,9 @@ public partial class Scene : GameObject
 	/// </summary>
 	public IEnumerable<GameObject> FindInPhysics( Sphere sphere )
 		=> PhysicsWorld.FindInPhysics( sphere );
+
+	internal void FindInPhysics( Sphere sphere, HashSet<GameObject> results )
+		=> PhysicsWorld._world.FindInPhysics( sphere, results );
 
 	/// <summary>
 	/// Find game objects in a box using physics.
@@ -966,8 +966,13 @@ public struct SceneTraceResult
 	public static SceneTraceResult From( in Scene scene, in Engine.Utility.RayTrace.MeshTraceRequest.Result r )
 	{
 		var rawTags = new TagBuffer16();
-		var sceneTags = r.SceneObject.Tags.TryGetAll();
-		if ( sceneTags is not null )
+		if ( r.SceneObject is null )
+		{
+			// A map's world geometry: no scene object, but native's world tags (MapGeometry.WorldTags)
+			foreach ( var tag in MapGeometry.WorldTags )
+				rawTags.AddUnique( tag );
+		}
+		else if ( r.SceneObject.Tags.TryGetAll() is { } sceneTags )
 		{
 			foreach ( var tag in sceneTags )
 				rawTags.AddUnique( ((StringToken)tag).Value );
@@ -990,8 +995,8 @@ public struct SceneTraceResult
 			Direction = (r.EndPosition - r.StartPosition).Normal,
 			Triangle = r.HitTriangle,
 			_rawTags = rawTags,
-			GameObject = r.SceneObject.GameObject,
-			Component = r.SceneObject.Component
+			GameObject = r.SceneObject?.GameObject,
+			Component = r.SceneObject?.Component
 		};
 
 		return result;

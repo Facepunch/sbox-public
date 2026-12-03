@@ -11,6 +11,11 @@ public class MousePanelEvent : PanelEvent
 	public Vector2 LocalPosition;
 
 	/// <summary>
+	/// Relative movement in surface pixels for this mouse move, including while the cursor is captured.
+	/// </summary>
+	public Vector2 MouseDelta { get; init; }
+
+	/// <summary>
 	/// Which button triggered the event, in string form.
 	/// </summary>
 	public new string Button;

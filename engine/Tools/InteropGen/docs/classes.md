@@ -58,11 +58,11 @@ differ from derived pointers.
 bool Play( string pUrl, string pExt );
 static CVideoPlayer Create( Sandbox.VideoPlayer managedObject ); [new]
 void Destroy(); [delete]
-int GetMemRequired( int width, int height ) const;
+int GetMemRequired( int width, int height );
 ```
 
 - `static` members don't take a `self`/instance argument.
-- A trailing `const` is accepted (and required to match a const native method on managed classes).
+- Omit trailing C++ const. Instance methods on generated C++ callback classes are const-qualified automatically.
 - Overloads are fine - mangled export names are de-duplicated automatically.
 - A function named `GetType` is emitted as `GetType_Native` in C# (to avoid `object.GetType`).
 
@@ -88,7 +88,7 @@ inline void SetBoneName( string boneName )
 
 The body is emitted into the generated .cpp. Parameters arrive already converted to their native
 types under their declared names (`self` is the typed instance pointer; `this->` is rewritten to
-`self->`). `return` expressions are marshalled like a normal return value.
+`self->`). `return` expressions convert at the C++ return boundary while local storage is alive, including early returns.
 
 ## Variables
 
@@ -109,7 +109,7 @@ Value types that cross the boundary are declared at file level:
 
 ```
 native struct MeshTraceInput
-native enum ButtonCode_t is NativeEngine.ButtonCode;
+native enum ButtonCode_t as NativeEngine.ButtonCode;
 native pointer SwapChainHandle_t;
 ```
 
@@ -121,7 +121,7 @@ native pointer SwapChainHandle_t;
 - **`pointer`** - a native type that pretends not to be a pointer (`DECLARE_POINTER_HANDLE`).
   Managed treats it as an opaque `IntPtr`-sized struct.
 
-`as` / `is` (synonyms) alias the managed name, same as for classes.
+Use `as` for aliases. The parser also reads the older `is` spelling for value types.
 
 ## Attributes
 

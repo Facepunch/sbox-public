@@ -1,7 +1,7 @@
 ﻿
 #include "fgdlib/inputoutput.h"
 
-native enum InputOutputType_t is Editor.InputOutputType;
+native enum InputOutputType_t as Editor.InputOutputType;
 
 // All this class does is hold a buncha strings
 native class CClassInputOutputBase as Native.CClassInputOutputBase

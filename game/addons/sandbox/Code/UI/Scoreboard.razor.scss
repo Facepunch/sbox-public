@@ -1,0 +1,168 @@
+@import "/UI/Theme.scss";
+
+@mixin component-theme
+{
+	Scoreboard
+	{
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 10vh;
+		flex-direction: column;
+		align-items: center;
+		font-family: $body-font;
+		color: $ui-text;
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 0.1s ease-out;
+		z-index: 9199;
+
+		&.visible
+		{
+			opacity: 1;
+			pointer-events: all;
+		}
+
+		.board
+		{
+			width: 700px;
+			max-width: 94%;
+			flex-direction: column;
+			border-radius: 8px;
+			overflow: hidden;
+			backdrop-filter: blur( $ui-menu-blur );
+		}
+
+		.heading
+		{
+			flex-direction: column;
+			justify-content: center;
+			min-height: $ui-menu-title-height;
+			padding: 10px $spawn-menu-content-inset;
+			gap: 2px;
+			background-color: $ui-catalog-surface;
+			border-bottom: 1px solid $ui-separator;
+
+			.hostname
+			{
+				@include ui-ellipsis;
+				font-size: 20px;
+				font-weight: 600;
+				color: $ui-text-strong;
+			}
+
+			.map
+			{
+				@include ui-ellipsis;
+				font-size: 12px;
+				font-weight: 500;
+				color: $ui-text-label;
+			}
+		}
+
+		.section
+		{
+			flex-direction: column;
+			padding: 8px;
+			background-color: $ui-menu-body;
+		}
+
+		.title-bar, .row
+		{
+			align-items: center;
+			padding: 0 8px;
+			gap: 8px;
+			flex-shrink: 0;
+		}
+
+		.title-bar
+		{
+			height: $ui-menu-control-height;
+			color: $ui-text-muted;
+			font-size: 12px;
+			font-weight: 600;
+		}
+
+		.rows
+		{
+			@include ui-scroll;
+			flex-direction: column;
+			max-height: 64vh;
+			overflow-y: scroll;
+			gap: 2px;
+		}
+
+		.name
+		{
+			@include ui-ellipsis;
+			flex-grow: 1;
+			min-width: 0;
+		}
+
+		.stat
+		{
+			width: 60px;
+			flex-shrink: 0;
+			text-align: center;
+		}
+
+		.mute-column
+		{
+			width: $ui-menu-control-height;
+			flex-shrink: 0;
+		}
+
+		.row
+		{
+			@include ui-sidebar-row;
+			height: 40px;
+
+			.avatar-column
+			{
+				width: 28px;
+				height: 28px;
+				flex-shrink: 0;
+				border-radius: $ui-menu-radius;
+			}
+
+			.name
+			{
+				font-weight: 600;
+			}
+
+			.stat
+			{
+				color: $ui-text-label;
+			}
+
+			&.me
+			{
+				@include ui-selected( $ui-catalog-selected-bg );
+
+				.stat
+				{
+					color: $ui-selected-text;
+				}
+			}
+
+			&.dead .name
+			{
+				opacity: 0.5;
+			}
+
+			.mute-btn
+			{
+				@include ui-header-button;
+				height: $ui-menu-control-height;
+				font-size: 18px;
+
+				&.muted
+				{
+					color: $ui-danger;
+				}
+			}
+		}
+	}
+}
+
+@import "/UI/Theme/Apply.scss";

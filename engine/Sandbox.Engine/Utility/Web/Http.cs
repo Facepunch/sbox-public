@@ -18,6 +18,9 @@ public static partial class Http
 
 	private static readonly HttpClient Client;
 
+	// Opens WebSocket connections through ConnectAllowedAsync
+	internal static readonly HttpMessageInvoker WebSocketInvoker;
+
 	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Reliability", "CA2000:Dispose objects before losing scope", Justification = "HttpClient will dispose handlers." )]
 	static Http()
 	{
@@ -28,6 +31,7 @@ public static partial class Http
 			AllowAutoRedirect = false,
 			// Opens another connection if the server's stream limit is below what we're asking for.
 			EnableMultipleHttp2Connections = true,
+			ConnectCallback = ConnectAllowedAsync,
 		};
 
 		// Gives us 1 http client per game, so cookies don't persist etc.
@@ -39,6 +43,51 @@ public static partial class Http
 		// fetching many resources at once opens a TCP+TLS connection per request.
 		Client.DefaultRequestVersion = HttpVersion.Version20;
 		Client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+
+		WebSocketInvoker = new HttpMessageInvoker( new SocketsHttpHandler
+		{
+			PooledConnectionLifetime = TimeSpan.FromMinutes( 2 ),
+			AllowAutoRedirect = false,
+			UseCookies = false,
+			ConnectCallback = ConnectAllowedAsync,
+		} );
+	}
+
+	// Connects to the addresses we checked, a second DNS lookup could hand back a private one
+	private static async ValueTask<System.IO.Stream> ConnectAllowedAsync( SocketsHttpConnectionContext context, CancellationToken ct )
+	{
+		var uri = context.InitialRequestMessage.RequestUri;
+		var endpoint = context.DnsEndPoint;
+
+		IPAddress[] addresses;
+
+		// Through a proxy we connect to the proxy, not the host we checked
+		if ( !string.Equals( endpoint.Host, uri.IdnHost, StringComparison.OrdinalIgnoreCase ) )
+		{
+			addresses = await Dns.GetHostAddressesAsync( endpoint.Host, ct );
+		}
+		else
+		{
+			addresses = await uri.ResolveAddressesAsync();
+
+			if ( !IsLocalAllowed && !IsResolvedAllowed( uri, addresses ) )
+				throw new HttpRequestException( $"Access to '{uri}' is not allowed." );
+		}
+
+#pragma warning disable CA2000 // Owned by the returned NetworkStream, disposed below on failure
+		var socket = new Socket( SocketType.Stream, ProtocolType.Tcp ) { NoDelay = true };
+#pragma warning restore CA2000
+
+		try
+		{
+			await socket.ConnectAsync( addresses, endpoint.Port, ct );
+			return new NetworkStream( socket, ownsSocket: true );
+		}
+		catch
+		{
+			socket.Dispose();
+			throw;
+		}
 	}
 
 	/// <summary>
@@ -72,7 +121,37 @@ public static partial class Http
 		// don't allow any domains that resolve to private or loopback ip addresses
 		// shit routers and internet of shit devices are typically vulnerable
 		// https://medium.com/@brannondorsey/attacking-private-networks-from-the-internet-with-dns-rebinding-ea7098a2d325
-		return !addresses.Any( x => x.IsPrivate() );
+		if ( !addresses.Any( x => x.IsPrivate() ) ) return true;
+
+		// Hosts-file proxies (common where Steam is blocked) point these at a local reverse proxy.
+		// Nobody outside can make them resolve privately, so only the user's own setup does this.
+		// Default ports only, so a game can't reach other local services through the mapping.
+		return IsTrustedProxiedHost( uri ) && uri.Port is 80 or 443;
+	}
+
+	// Hosts we serve or Steam serves, matched on whole labels
+	private static readonly string[] TrustedProxiedHosts =
+	[
+		"steamstatic.com",
+		"steamusercontent.com",
+		"steampowered.com",
+		"steamcommunity.com",
+		"steamcdn-a.akamaihd.net",
+		"sbox.game",
+		"facepunch.com",
+	];
+
+	private static bool IsTrustedProxiedHost( Uri uri )
+	{
+		var host = uri.IdnHost.TrimEnd( '.' );
+
+		foreach ( var trusted in TrustedProxiedHosts )
+		{
+			if ( host.Equals( trusted, StringComparison.OrdinalIgnoreCase ) ) return true;
+			if ( host.EndsWith( "." + trusted, StringComparison.OrdinalIgnoreCase ) ) return true;
+		}
+
+		return false;
 	}
 
 	/// <summary>
@@ -80,7 +159,7 @@ public static partial class Http
 	/// 1. Scheme is https/http or wss/ws
 	/// 2. If it resolves to loopback, only allow ports 80/443/8080/8443
 	/// 3. Not an ip address
-	/// 4. Doesn't resolve to a private range
+	/// 4. Doesn't resolve to a private range, unless it's a Steam or s&amp;box host on a default port
 	/// </summary>
 	/// <param name="uri">The Uri to check.</param>
 	/// <returns>True if the Uri can be accessed, false if the Uri will be blocked.</returns>

@@ -1,6 +1,4 @@
-﻿using NativeEngine;
-
-namespace Sandbox;
+﻿namespace Sandbox;
 
 /// <summary>
 /// A box which can be used to explicitly control scene visibility. 
@@ -29,7 +27,7 @@ public sealed class SceneCullingBox : IValid
 	/// <summary>
 	/// Is this culling box valid, exists inside a scene world.
 	/// </summary>
-	public bool IsValid => _boxId != 0 && World.IsValid();
+	public bool IsValid => World.IsValid();
 
 	/// <summary>
 	/// The scene world this culling box belongs to.
@@ -42,7 +40,7 @@ public sealed class SceneCullingBox : IValid
 	public Transform Transform
 	{
 		get => _transform;
-		set { _transform = value; Update(); }
+		set { if ( _transform != value ) { _transform = value; Update(); } }
 	}
 
 	/// <summary>
@@ -51,7 +49,7 @@ public sealed class SceneCullingBox : IValid
 	public Vector3 Size
 	{
 		get => _size;
-		set { _size = value; Update(); }
+		set { if ( _size != value ) { _size = value; Update(); } }
 	}
 
 	/// <summary>
@@ -60,10 +58,9 @@ public sealed class SceneCullingBox : IValid
 	public CullMode Mode
 	{
 		get => _mode;
-		set { _mode = value; Update(); }
+		set { if ( _mode != value ) { _mode = value; Update(); } }
 	}
 
-	internal uint _boxId;
 	internal Transform _transform;
 	internal Vector3 _size;
 	internal CullMode _mode;
@@ -74,14 +71,15 @@ public sealed class SceneCullingBox : IValid
 	/// </summary>
 	public SceneCullingBox( SceneWorld world, Transform transform, Vector3 size, CullMode mode )
 	{
-		World = world;
-
-		_boxId = 0;
 		_transform = transform;
 		_size = size;
 		_mode = mode;
 
-		Update();
+		if ( world.IsValid() )
+		{
+			World = world;
+			world.AddCullingBox( this );
+		}
 	}
 
 	/// <summary>
@@ -92,9 +90,8 @@ public sealed class SceneCullingBox : IValid
 		if ( !IsValid )
 			return;
 
-		CSceneSystem.RemoveCullingBox( World, _boxId );
+		World.RemoveCullingBox( this );
 
-		_boxId = 0;
 		_transform = default;
 		_size = default;
 		_mode = default;
@@ -102,21 +99,8 @@ public sealed class SceneCullingBox : IValid
 		World = null;
 	}
 
-	internal void Update()
+	void Update()
 	{
-		if ( !World.IsValid() )
-			return;
-
-		if ( _boxId != 0 )
-		{
-			CSceneSystem.RemoveCullingBox( World, _boxId );
-
-			_boxId = 0;
-		}
-
-		_boxId = CSceneSystem.AddCullingBox( World,
-			_mode == CullMode.Inside,
-			_transform.Position, _transform.Rotation.Angles(),
-			_size * _transform.Scale );
+		if ( IsValid ) World.CullingBoxChanged();
 	}
 }

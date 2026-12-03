@@ -42,8 +42,10 @@ internal sealed partial class PhysicsBody3d
 		var velocity = Vector3.Zero;
 		var bodyRotation = Transform.Rotation;
 
-		foreach ( var shape in Shapes )
+		var shapeCount = native.GetShapeCount();
+		for ( var i = 0; i < shapeCount; i++ )
 		{
+			var shape = native.GetShape( i );
 			if ( shape.Surface?.Index != surfaceIndex )
 				continue;
 

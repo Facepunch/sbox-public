@@ -12,6 +12,51 @@ public class JobDispatcherTest
 	// Workers only take part when there are some and parallelism isn't capped at 1 (SBOX_MAX_PARALLELISM)
 	static bool Parallel => JobDispatcher.Workers.Count > 0 && JobDispatcher.MaxDegreeOfParallelism > 1;
 
+	/// <summary>
+	/// A caller whose synchronization context hears of its waits (the main thread's) joins without it: the context hears of no
+	/// wait (it would run queued work mid-batch) and nothing is allocated (the runtime allocates a handle array for each wait
+	/// it forwards to a context).
+	/// </summary>
+	[TestMethod]
+	[TestCategory( Allocations.Category )]
+	[DoNotParallelize]
+	public void JoiningUnderAWaitNotifiedContextAllocatesNothing()
+	{
+		if ( !Parallel ) Assert.Inconclusive( "No workers to wait for." );
+
+		var previous = SynchronizationContext.Current;
+		var context = new WaitNotifiedContext();
+		SynchronizationContext.SetSynchronizationContext( context );
+		try
+		{
+			// Items a worker takes are slow and the caller's are quick, so the caller always runs out of its own and waits for a
+			// worker's, however late the workers wake (there are enough items for the caller to still be busy when they do)
+			callerThread = Environment.CurrentManagedThreadId;
+			var items = JobDispatcher.Workers.Count * 4 + 1;
+			Allocations.AssertSettles( "a join that waits", () => JobDispatcher.For( items, 0, static ( _, _ ) => Thread.Sleep( Environment.CurrentManagedThreadId == callerThread ? 1 : 20 ), itemsPerBatch: 1 ) );
+			Assert.AreEqual( 0, context.Waits, "the caller's context heard of a wait while joining" );
+		}
+		finally
+		{
+			SynchronizationContext.SetSynchronizationContext( previous );
+		}
+	}
+
+	static int callerThread;
+
+	sealed class WaitNotifiedContext : SynchronizationContext
+	{
+		public int Waits;
+
+		public WaitNotifiedContext() => SetWaitNotificationRequired();
+
+		public override int Wait( IntPtr[] waitHandles, bool waitAll, int millisecondsTimeout )
+		{
+			Waits++;
+			return base.Wait( waitHandles, waitAll, millisecondsTimeout );
+		}
+	}
+
 	[TestMethod]
 	public void RunsEveryItemOnce()
 	{
@@ -144,6 +189,154 @@ public class JobDispatcherTest
 		}
 
 		if ( Parallel ) Assert.IsTrue( threads.Any( x => x != Environment.CurrentManagedThreadId ), "Workers took part" );
+	}
+
+	static float tiny = 1.5e-38f;
+	static float half = 0.75f;
+
+	/// <summary>
+	/// A product that comes out denormal is flushed to zero by a caller in the engine's floating-point mode (the main
+	/// thread's) and by every worker running its jobs, and kept by all of them in the runtime's default mode.
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	public void WorkersUseTheCallersFloatingPointMode()
+	{
+		var linuxX64 = OperatingSystem.IsLinux() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64;
+		if ( !OperatingSystem.IsWindows() && !linuxX64 ) Assert.Inconclusive( "The mode is only carried over on Windows and Linux x64." );
+
+		var previous = FloatingPointMode.Current;
+		var results = new int[512];
+		var threads = new int[512];
+		try
+		{
+			foreach ( var mode in new[] { FloatingPointMode.FlushDenormals, 0u, FloatingPointMode.FlushDenormals } )
+			{
+				FloatingPointMode.Set( mode );
+				var expected = BitConverter.SingleToInt32Bits( tiny * half );
+				Assert.AreEqual( mode == 0, expected != 0, "the caller's own product" );
+
+				JobDispatcher.For( results.Length, 0, ( _, i ) =>
+				{
+					Thread.SpinWait( 200 );
+					results[i] = BitConverter.SingleToInt32Bits( tiny * half );
+					threads[i] = Environment.CurrentManagedThreadId;
+				}, itemsPerBatch: 1 );
+
+				Assert.IsTrue( results.All( x => x == expected ), $"mode {mode:X8}: {results.Count( x => x != expected )} jobs differ" );
+			}
+		}
+		finally
+		{
+			FloatingPointMode.Set( previous );
+		}
+
+		// Workers wake one after another, so 512 short jobs can all finish on the caller before the first is up (CI's runner,
+		// 2026-11-25): when none took part, give them jobs long enough to join in before asking again
+		if ( Parallel && threads.All( x => x == Environment.CurrentManagedThreadId ) )
+		{
+			FloatingPointMode.Set( FloatingPointMode.FlushDenormals );
+			try
+			{
+				JobDispatcher.For( 64, 0, ( _, i ) =>
+				{
+					Thread.SpinWait( 200_000 );
+					results[i] = BitConverter.SingleToInt32Bits( tiny * half );
+					threads[i] = Environment.CurrentManagedThreadId;
+				}, itemsPerBatch: 1 );
+			}
+			finally
+			{
+				FloatingPointMode.Set( previous );
+			}
+
+			Assert.IsTrue( results.Take( 64 ).All( x => x == 0 ), "long jobs flush the denormal too" );
+		}
+
+		if ( Parallel ) Assert.IsTrue( threads.Any( x => x != Environment.CurrentManagedThreadId ), "Workers took part" );
+	}
+
+	/// <summary>
+	/// Precompiling the floating-point mode's methods, as PreJIT does for every engine assembly at start, binds no native
+	/// library: on Linux there's no ucrtbase.dll, and nothing calls it there.
+	/// </summary>
+	[TestMethod]
+	public void FloatingPointModePrecompilesWithoutItsNativeLibrary()
+	{
+		const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+
+		foreach ( var method in typeof( FloatingPointMode ).GetMethods( flags ) )
+		{
+			if ( (method.Attributes & System.Reflection.MethodAttributes.PinvokeImpl) != 0 ) continue;
+
+			System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod( method.MethodHandle );
+		}
+
+		// Off Windows a test thread is the runtime's: denormals kept, rounding to nearest (Linux reads it, elsewhere it's 0)
+		if ( !OperatingSystem.IsWindows() ) Assert.AreEqual( 0u, FloatingPointMode.Current );
+	}
+
+	/// <summary>
+	/// On Linux the mode is the SSE control register's: <c>_DN_FLUSH</c> is flush-to-zero with denormals-are-zero, as the
+	/// engine's native threads set it (0x8040), and the rounding bits move between the two layouts unchanged.
+	/// </summary>
+	[TestMethod]
+	public void FloatingPointModeMapsToTheSseControlRegister()
+	{
+		const uint Default = 0x1F80, EngineThread = 0x1F80 | 0x8040;
+		Assert.AreEqual( 0u, FloatingPointMode.FromMxcsr( Default ) );
+		Assert.AreEqual( FloatingPointMode.FlushDenormals, FloatingPointMode.FromMxcsr( EngineThread ) );
+		Assert.AreEqual( EngineThread, FloatingPointMode.ToMxcsr( Default, FloatingPointMode.FlushDenormals, 0x03000300 ) );
+		Assert.AreEqual( Default, FloatingPointMode.ToMxcsr( EngineThread, 0, 0x03000300 ) );
+
+		// Every denormal and rounding setting goes there and back; exception masks and flags are left alone
+		foreach ( var denormals in new uint[] { 0, 0x01000000, 0x02000000, 0x03000000 } )
+		{
+			foreach ( var rounding in new uint[] { 0, 0x100, 0x200, 0x300 } )
+			{
+				var mxcsr = FloatingPointMode.ToMxcsr( Default | 0x3F, denormals | rounding, 0x03000300 );
+				Assert.AreEqual( denormals | rounding, FloatingPointMode.FromMxcsr( mxcsr ) );
+				Assert.AreEqual( Default | 0x3Fu, mxcsr & 0x1FBF );
+			}
+		}
+	}
+
+	/// <summary>
+	/// Workers bound to the runtime's LIFO semaphore sleep without spinning first: its default of 70 had them yield the
+	/// core some 60 times between every two batches.
+	/// </summary>
+	[TestMethod]
+	public void WorkersSleepWithoutSpinning()
+	{
+		var type = typeof( object ).Assembly.GetType( "System.Threading.LowLevelLifoSemaphore" );
+		var semaphore = type is null ? null : JobDispatcher.Semaphore.Bind( type );
+		if ( semaphore?.Binding != "net10" ) Assert.Inconclusive( "the runtime's semaphore isn't the .NET 10 shape" );
+
+		var lifo = semaphore.GetType().GetField( "lifoWait", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic ).GetValue( semaphore ) as Delegate;
+		var target = lifo.Target.GetType().GetFields( System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic )
+			.Select( f => f.GetValue( lifo.Target ) ).OfType<Delegate>().Select( d => d.Target ).First( t => t?.GetType() == type );
+		var spinCount = type.GetField( "_spinCount", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic ).GetValue( target );
+		Assert.AreEqual( JobDispatcher.Semaphore.SpinCount, Convert.ToInt32( spinCount ) );
+		Assert.AreEqual( 0, JobDispatcher.Semaphore.SpinCount );
+	}
+
+	/// <summary>
+	/// A worker passes wakes on only for ranges the threads already on the batch, and itself, won't claim: a woken worker
+	/// that found nothing left cost a wake and a sleep (about a third of the wakes on Construct).
+	/// </summary>
+	[TestMethod]
+	public void WorkersWakeOthersOnlyForRangesLeftOver()
+	{
+		Assert.AreEqual( 0, JobDispatcher.Batch.Spare( 0, 1, 0 ), "nothing left" );
+		Assert.AreEqual( 0, JobDispatcher.Batch.Spare( 1, 1, 0 ), "one range, the asking worker's" );
+		Assert.AreEqual( 3, JobDispatcher.Batch.Spare( 10, 3, 0 ), "four ranges, one the asking worker's" );
+		Assert.AreEqual( 1, JobDispatcher.Batch.Spare( 10, 3, 2 ), "two threads already on it" );
+		Assert.AreEqual( 0, JobDispatcher.Batch.Spare( 5, 1, 8 ), "more threads on it than ranges" );
+
+		// Every item still runs, however few are woken
+		var ran = 0;
+		JobDispatcher.For( 1000, 0, ( _, i ) => Interlocked.Increment( ref ran ), itemsPerBatch: 7 );
+		Assert.AreEqual( 1000, ran );
 	}
 
 	[TestMethod]
@@ -351,6 +544,29 @@ public class JobDispatcherTest
 		}
 	}
 
+	/// <summary>
+	/// The caller wakes only a couple of workers itself and those wake the rest, so every worker still joins in: items that
+	/// each wait for all of the threads to be in at once only finish if they are.
+	/// </summary>
+	[TestMethod]
+	public void WokenWorkersWakeTheRest()
+	{
+		var threads = Math.Min( JobDispatcher.Workers.Count + 1, JobDispatcher.MaxDegreeOfParallelism );
+		if ( threads <= JobDispatcher.Workers.CallerWakes + 1 ) Assert.Inconclusive( "Too few workers to need waking in turn." );
+
+		for ( int run = 0; run < 20; run++ )
+		{
+			using var barrier = new Barrier( threads );
+			var met = 0;
+			JobDispatcher.For( threads, barrier, ( b, i ) =>
+			{
+				if ( b.SignalAndWait( 10_000 ) ) Interlocked.Increment( ref met );
+			}, itemsPerBatch: 1, maxDegreeOfParallelism: threads );
+
+			Assert.AreEqual( threads, met, $"run {run}: {threads} threads didn't all take part" );
+		}
+	}
+
 	[TestMethod]
 	public void BeginStartsEvenOneItemOnAWorker()
 	{
@@ -414,6 +630,60 @@ public class JobDispatcherTest
 
 		JobDispatcher.For( 64, 0, static ( _, i ) => { } );
 		Assert.IsTrue( JobDispatcher.Workers.UsesLifoSemaphore );
+	}
+
+	/// <summary>
+	/// On Linux the workers park on futexes: a release with nobody asleep is kept for the next wait, the most recent
+	/// sleeper wakes first, and no wake is lost when releases and waits race.
+	/// </summary>
+	[TestMethod]
+	public void FutexParkingWakesTheLatestSleeperAndLosesNoWakes()
+	{
+		var parking = JobDispatcher.FutexParking.Create( 16 );
+		if ( parking is null ) Assert.Inconclusive( "futex parking is Linux only" );
+
+		// Kept for later waits, which don't sleep
+		parking.Release( 2 );
+		parking.Wait();
+		parking.Wait();
+		Assert.AreEqual( 0, parking.Sleeping );
+
+		// Four sleepers, each asleep before the next starts
+		var woke = new System.Collections.Concurrent.ConcurrentQueue<int>();
+		var sleepers = new Thread[4];
+		for ( int i = 0; i < sleepers.Length; i++ )
+		{
+			var id = i;
+			sleepers[i] = new Thread( () => { parking.Wait(); woke.Enqueue( id ); } ) { IsBackground = true };
+			sleepers[i].Start();
+			var deadline = Environment.TickCount64 + 10_000;
+			while ( parking.Sleeping < i + 1 && Environment.TickCount64 < deadline ) Thread.Sleep( 1 );
+			Assert.AreEqual( i + 1, parking.Sleeping );
+		}
+
+		parking.Release( 1 );
+		Assert.IsTrue( sleepers[3].Join( 10_000 ) );
+		CollectionAssert.AreEqual( new[] { 3 }, woke.ToArray(), "the latest sleeper wakes first" );
+
+		parking.Release( 3 );
+		foreach ( var t in sleepers ) Assert.IsTrue( t.Join( 10_000 ) );
+		Assert.AreEqual( 4, woke.Count );
+
+		// Racing: every release is one wait done, whichever way round they meet
+		const int Threads = 6, Rounds = 20_000;
+		var racers = Enumerable.Range( 0, Threads ).Select( _ => new Thread( () => { for ( int r = 0; r < Rounds; r++ ) parking.Wait(); } ) { IsBackground = true } ).ToArray();
+		foreach ( var t in racers ) t.Start();
+		var random = new Random( 7 );
+		for ( int left = Threads * Rounds; left > 0; )
+		{
+			var n = Math.Min( left, random.Next( 1, 5 ) );
+			parking.Release( n );
+			left -= n;
+			if ( random.Next( 4 ) == 0 ) Thread.Yield();
+		}
+
+		foreach ( var t in racers ) Assert.IsTrue( t.Join( 30_000 ), "a wait never woke" );
+		Assert.AreEqual( 0, parking.Sleeping );
 	}
 
 	/// <summary>

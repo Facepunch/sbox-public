@@ -13,7 +13,7 @@ public abstract class ParticleRenderer : Renderer, Component.IHasBounds
 	{
 		if ( ParticleEffect.IsValid() )
 		{
-			ParticleEffect.OnParticleCreated += OnParticleCreatedInternal;
+			ParticleEffect.ParticleCreated += OnParticleCreatedInternal;
 			ParticleEffect.OnPostStep += OnPostStepInternal;
 		}
 	}
@@ -22,7 +22,7 @@ public abstract class ParticleRenderer : Renderer, Component.IHasBounds
 	{
 		if ( ParticleEffect.IsValid() )
 		{
-			ParticleEffect.OnParticleCreated -= OnParticleCreatedInternal;
+			ParticleEffect.ParticleCreated -= OnParticleCreatedInternal;
 			ParticleEffect.OnPostStep -= OnPostStepInternal;
 			ParticleEffect.OnControllerDisabled( this );
 		}

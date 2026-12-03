@@ -267,17 +267,9 @@ class LauncherWindow : Panel
 
 	void SetNavActive()
 	{
-		foreach ( var (p, item) in navItems )
+		foreach ( var (navPage, item) in navItems )
 		{
-			var active = p == page;
-			item.SetClass( "active", active );
-
-			var bar = item.Children.FirstOrDefault( x => x.HasClass( "bar" ) );
-
-			if ( active && bar is null )
-				item.AddChild<Panel>().AddClass( "bar" );
-			else if ( !active && bar is not null )
-				bar.Delete( true );
+			item.SetClass( "active", navPage == page );
 		}
 	}
 

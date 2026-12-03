@@ -10,6 +10,11 @@ native class CQueryResult as NativeEngine.CQueryResult
 
 	int Count();
 	IPhysicsShape Element( int i );
+	inline IPhysicsBody BodyAt( int i )
+	{
+		const IPhysicsShape *pShape = self->Element( i );
+		return pShape ? pShape->GetBody() : nullptr;
+	}
 	void RemoveAll();
 }
 
@@ -35,7 +40,8 @@ native class IPhysicsShape as NativeEngine.IPhysicsShape
 
 	inline string GetMaterialName()
 	{
-		if ( !self->GetMaterial().m_pUserData ) return "";
+		if ( !self->GetMaterial().m_pUserData )
+			return "";
 		return self->GetMaterial().m_pUserData->m_name.Get();
 	}
 
@@ -55,7 +61,15 @@ native class IPhysicsShape as NativeEngine.IPhysicsShape
 	void SetTrigger( bool trigger );
 	bool IsTrigger();
 
-	void GetTriangulation( CUtlVectorVector arrVectors, CUtlVectorUInt32 arrIndices );
+	inline void GetTriangulation( out Vector3[] positions, out uint[] indices )
+	{
+		CUtlVector<Vector> vertices;
+		CUtlVector<uint32> triangles;
+		self->GetTriangulation( &vertices, &triangles );
+		*positions = InteropBytes::CopyArray( vertices.Base(), vertices.Count() );
+		*indices = InteropBytes::CopyArray( triangles.Base(), triangles.Count() );
+	}
+
 	void GetTriangulationForNavmesh( CUtlVectorVector arrVectors, CUtlVectorUInt32 arrIndices, BBox bounds );
 	void GetOutline( CUtlVectorVector arrVectors );
 

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Facepunch.InteropGen;
@@ -94,7 +94,7 @@ internal partial class NativeWriter
 		// That way the body can use the right named vars after converting to the proper type.
 		string varNamePrepend = f.Body != null ? "__" : "";
 
-		IEnumerable<string> nativeArgs = c.SelfArg( true, f.Static ).Concat( f.Parameters ).Where( x => x.IsRealArgument ).Select( x => $"{x.DelegateType( Side.Native, Dir.Incoming )} {varNamePrepend}{x.Name}" );
+		IEnumerable<string> nativeArgs = c.SelfArg( true, f.Static ).Concat( f.Parameters ).Select( x => $"{x.DelegateType( Side.Native, Dir.Incoming )} {varNamePrepend}{x.Name}" );
 		string nativeArgS = string.Join( ", ", nativeArgs );
 
 		StartBlock( $"{f.Return.DelegateType( Side.Native, Dir.Outgoing )} {f.MangledName}( {nativeArgS} )" );
@@ -244,39 +244,29 @@ internal partial class NativeWriter
 				WriteLine( $"auto {arg.Name} = {arg.FromInterop( Side.Native, $"__{arg.Name}" )};" );
 			}
 
-			string body = f.Body.ToString();
-			body = body.Replace( "this->", "self->" );
-
-			//
-			// If the inline shit is returning shit, we want to try to wrap it with ToInterop and ReturnWrapCall
-			// this code below is janky and probably isn't the real solution, but it worked for what I was doing
-			//
-			if ( !f.Return.IsVoid )
+			var result = f.Return;
+			if ( result is ArgBool or ArgEnum )
 			{
-				string[] lines = body.Split( "\n" );
-
-				for ( int i = 0; i < lines.Length; i++ )
-				{
-					if ( !lines[i].Trim().StartsWith( "return " ) )
-					{
-						continue;
-					}
-
-					lines[i] = lines[i].Trim().Replace( "return ", "" ).TrimEnd( ';', '\r', '\n' );
-
-					lines[i] = f.Return.ToInterop( Side.Native, lines[i] );
-					lines[i] = f.Return.ReturnWrapCall( lines[i], Side.Native );
-				}
-
-				body = string.Join( "\n", lines );
+				// Returning by value also reads C++ bit-fields before applying the wire conversion.
+				StartBlock( $"auto __result = [&]() -> {result.NativeType}" );
+				Builder.Append( f.Body );
+				EndBlock( "();" );
+				WriteLine( result.ReturnWrapCall( result.ToInterop( Side.Native, "__result" ), Side.Native ) );
 			}
-
-			//
-			// Print the body with this-> changed to self->
-			//
-			WriteLine( $"" );
-			WriteLine( $"// Body" );
-			WriteLines( body );
+			else if ( result.ConvertsInlineReturn )
+			{
+				string wireType = result.DelegateType( Side.Native, Dir.Outgoing );
+				string convert = result.ReturnWrapCall( result.ToInterop( Side.Native, "result" ), Side.Native );
+				WriteLine( $"using Result = InteropInlineResult<{wireType}, []( auto&& result ) -> {wireType} {{ {convert} }}>;" );
+				StartBlock( "return [&]() -> Result" );
+				Builder.Append( f.Body );
+				EndBlock( "().value;" );
+			}
+			else
+			{
+				// The thunk constructs owned string and byte snapshots before body locals expire.
+				Builder.Append( f.Body );
+			}
 			return true;
 		}
 

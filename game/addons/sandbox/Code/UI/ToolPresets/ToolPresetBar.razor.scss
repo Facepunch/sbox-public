@@ -1,0 +1,64 @@
+@import "/UI/Theme.scss";
+
+@mixin component-theme
+{
+	ToolPresetBar
+	{
+		width: 100%;
+		flex-direction: column;
+		margin-bottom: 12px;
+		padding-bottom: 10px;
+		border-bottom: 1px solid $ui-separator;
+
+		&.collapsed
+		{
+			display: none;
+		}
+
+		.new-preset
+		{
+			margin-top: 5px;
+
+			.textentry
+			{
+				@include ui-text-entry;
+				height: $ui-menu-control-height;
+				border-radius: $ui-menu-radius;
+				flex-grow: 1;
+				min-width: 0px;
+			}
+		}
+
+		.preset-controls
+		{
+			width: 100%;
+			gap: 6px;
+			align-items: center;
+
+			> *
+			{
+				height: $ui-menu-control-height;
+			}
+
+			UIDropdown
+			{
+				flex-grow: 1;
+				min-width: 0;
+			}
+
+			UIButton.button.icon-only
+			{
+				width: $ui-menu-control-height;
+			}
+		}
+
+		.preset-error
+		{
+			color: $ui-danger;
+			font-size: 11px;
+			margin-top: 5px;
+		}
+	}
+}
+
+@import "/UI/Theme/Apply.scss";

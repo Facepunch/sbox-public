@@ -4,46 +4,29 @@
 @using Sandbox.UI;
 @namespace MenuProject.Platform
 @page "/shelf/browse"
-@inherits Panel
-@implements IShelfPage
+@inherits ShelfPage
 
 @*
     Browse the Workshop's games - search, put them in an order, narrow them down by tag (how it's played, what it is),
-    and page through what's found. From the dock's search, or a Discover row's See more.
+    and page through what's found. The search field lives in the dock.
 *@
 <root>
 
     <div class="side" @ref="Side">
 
-        <div class="search">
-            <i>search</i>
-            <TextEntry @ref="SearchEntry" Placeholder="Search the Workshop..." OnTextEdited=@Typed onsubmit=@Submit />
-            @if ( !string.IsNullOrEmpty( Query ) )
-            {
-                <i class="clear" onclick=@ClearSearch>close</i>
-            }
-        </div>
-
-        @* Under the search, scrolling without it *@
         <div class="options">
 
-        @if ( Tags.Count > 0 || Mine || !string.IsNullOrEmpty( Query ) )
+        @if ( Tags.Count > 0 || Mine || Subscribed || !string.IsNullOrEmpty( Query ) )
         {
             <div class="reset" onclick=@ClearAll><i>filter_alt_off</i><label>Clear filters</label></div>
         }
 
-        <label class="what">Show</label>
-        <div class="option check @(Mine ? "on" : "")" onclick=@ToggleMine>
-            <i>@(Mine ? "check_box" : "check_box_outline_blank")</i>
-            <label>My games</label>
-        </div>
-
         <label class="what">Order</label>
         @foreach ( var order in Orders )
         {
-            @if ( order.Sort is null && string.IsNullOrEmpty( Query ) ) continue;
+            @if ( order.Sort is null && !order.Mine && !order.Subscribed && string.IsNullOrEmpty( Query ) ) continue;
 
-            <div class="option @(Sort == order.Sort ? "on" : "")" onclick=@( () => SetSort( order.Sort ) )>
+            <div class="option @(IsOn( order ) ? "on" : "")" onclick=@( () => Pick( order ) )>
                 <i>@order.Icon</i>
                 <label>@order.Title</label>
             </div>
@@ -75,7 +58,7 @@
 
         <div class="header">
             <i class="icon">travel_explore</i>
-            <label class="title">Browse</label>
+            <label class="title">@(Query is null ? "Browse" : $"Results for \u201C{Query}\u201D")</label>
             <div class="spacer"></div>
             <div class="refresh @(loading ? "busy" : "")" onclick=@Search tooltip="Refresh"><i>refresh</i></div>
         </div>
@@ -94,16 +77,16 @@
         }
         else if ( Found.Count == 0 )
         {
-            <div class="empty"><i>search_off</i><label>Nothing found</label></div>
+            <div class="empty"><i>search_off</i><label>#menu.games.nothing_found</label></div>
         }
         else
         {
             @* Only the cards in view are made - the next page's asked for as the end comes into view *@
             <VirtualGrid @ref="Grid" class="grid" Items=@Found ItemSize=@CellSize OnLastCell=@( () => { _ = More(); } )>
                 <Item Context="item">
-                    @if ( item is WorkshopItemDetails game )
+                    @if ( item is Storage.QueryItem game )
                     {
-                        <GameCard Item=@game OnPicked=@Pressed />
+                        <GameCard Item=@game OnPickedItem=@Pressed />
                     }
                 </Item>
             </VirtualGrid>
@@ -125,18 +108,13 @@
     /// </summary>
     public string SortBy { get; set; }
 
-    void Pressed( Package package )
-    {
-        if ( package is not null && package.IsRemote )
-        {
-            PlatformRoot.Instance?.ShowGame( package );
-            return;
-        }
+    void Pressed( Storage.QueryItem item ) => PlatformRoot.Instance?.ShowWorkshopItem( item );
 
-        PlatformRoot.Instance?.Picked( package );
-    }
-
-    record Order( string Title, string Icon, Storage.SortOrder? Sort );
+    /// <summary>
+    /// One of the list to pick from - an order for everything on the Workshop, or just your own or the ones you're
+    /// subscribed to instead
+    /// </summary>
+    record Order( string Title, string Icon, Storage.SortOrder? Sort, bool Mine = false, bool Subscribed = false );
 
     static readonly Order[] Orders =
     [
@@ -148,11 +126,13 @@
         new( "Most subscribed", "favorite", Storage.SortOrder.RankedByTotalUniqueSubscriptions ),
         new( "Newest", "new_releases", Storage.SortOrder.RankedByPublicationDate ),
         new( "Recently updated", "update", Storage.SortOrder.RankedByLastUpdatedDate ),
+        new( "My games", "person", null, Mine: true ),
+        new( "Subscribed", "check_circle", null, Subscribed: true ),
     ];
 
-    TextEntry SearchEntry;
-
     string Query;
+
+    public string Searched => Query;
     Storage.SortOrder? Sort;
     readonly HashSet<string> Tags = new( StringComparer.OrdinalIgnoreCase );
 
@@ -161,30 +141,33 @@
     /// </summary>
     bool Mine;
 
-    List<WorkshopItemDetails> Found = new();
+    /// <summary>
+    /// Just the ones you're subscribed to
+    /// </summary>
+    bool Subscribed;
 
-    WorkshopGameSearch pages;
+    List<Storage.QueryItem> Found = new();
+
+    Storage.Query activeQuery;
+    Storage.QueryResult page;
     bool loading;
 
     VirtualGrid Grid;
     Panel Side;
 
     // Down to the dock's top, the sidebar fading off into it as the other shelves' panels do
-    bool IShelfPage.ToDock => true;
+    public override bool ToDock => true;
 
     /// <summary>
     /// A card's size at the least - the grid stretches as many columns as fit to fill its width, keeping this shape
     /// </summary>
     static readonly Vector2 CellSize = new( 244, 244 + GameCard.InfoHeight );
 
-    string typed;
-    RealTimeSince sinceTyped;
-
     /// <summary>
     /// Shown - it starts again, from what its url asked for. Taken off it as it's used: a url without a query leaves
     /// what the last one set.
     /// </summary>
-    void IShelfPage.OnShelfShown()
+    public override void OnShelfShown()
     {
         Query = string.IsNullOrWhiteSpace( SearchFor ) ? null : SearchFor;
         Sort = Enum.TryParse<Storage.SortOrder>( SortBy, out var sort ) ? sort : string.IsNullOrEmpty( Query ) ? Storage.SortOrder.RankedByVote : (Storage.SortOrder?)null;
@@ -193,32 +176,24 @@
 
         Tags.Clear();
         Mine = false;
-        typed = null;
-
-        // Ready to type in - it's opened to search
-        if ( SearchEntry.IsValid() )
-        {
-            SearchEntry.Text = Query ?? "";
-            SearchEntry.Focus();
-        }
+        Subscribed = false;
 
         Search();
     }
 
-    protected override void OnAfterTreeRender( bool firstTime )
-    {
-        base.OnAfterTreeRender( firstTime );
-
-        if ( firstTime && SearchEntry.IsValid() )
-        {
-            SearchEntry.Text = Query ?? "";
-            SearchEntry.Focus();
-        }
-    }
-
     void Search()
     {
-        pages = MenuUtility.SearchWorkshopGames( Query, Sort, Tags.ToArray(), Mine );
+        activeQuery = new Storage.Query
+        {
+            SearchText = Query,
+            Author = Mine ? Game.SteamId : default,
+            SubscribedOnly = Subscribed,
+            TagsRequired = { "game" }
+        };
+        // "Mine" is its own order. Keep the previous ranking for when the user switches back.
+        if ( !Mine ) activeQuery.SortOrder = Sort ?? Storage.SortOrder.RankedByTextSearch;
+        activeQuery.TagsRequired.UnionWith( Tags );
+        page = null;
         Found = new();
         loading = false;
 
@@ -229,37 +204,28 @@
 
     async Task More()
     {
-        if ( loading || pages is not { HasMore: true } search ) return;
+        var search = activeQuery;
+        if ( loading || search is null || page?.HasMoreResults() == false ) return;
         loading = true;
 
-        var games = await search.NextAsync();
-
-        // Searched again in the meantime
-        if ( search != pages ) return;
+        var next = await (page is null ? search.Run() : page.GetNextResults());
+        if ( search != activeQuery || !IsValid ) return;
+        page = next;
 
         var shown = Found.Select( x => x.Id ).ToHashSet();
-        Found.AddRange( games.Where( x => shown.Add( x.Id ) ) );
+        Found.AddRange( next.Items.Where( x => shown.Add( x.Id ) ) );
         loading = false;
 
         StateHasChanged();
     }
 
-    void Typed( string text )
-    {
-        typed = text?.Trim() ?? "";
-        sinceTyped = 0;
-    }
-
-    void Submit()
-    {
-        if ( typed is null ) return;
-        SetQuery( typed );
-    }
+    /// <summary>
+    /// Change the search text, keeping the current sort and tags
+    /// </summary>
+    public void Find( string text ) => SetQuery( text?.Trim() );
 
     void SetQuery( string text )
     {
-        typed = null;
-
         var query = string.IsNullOrEmpty( text ) ? null : text;
         if ( query == Query ) return;
 
@@ -271,17 +237,18 @@
         Search();
     }
 
-    void ClearSearch()
-    {
-        if ( SearchEntry.IsValid() ) SearchEntry.Text = "";
-        SetQuery( null );
-    }
+    bool IsOn( Order order ) => order.Mine == Mine && order.Subscribed == Subscribed && (Mine || Subscribed || order.Sort == Sort);
 
-    void SetSort( Storage.SortOrder? sort )
+    void Pick( Order order )
     {
-        if ( Sort == sort ) return;
+        if ( IsOn( order ) ) return;
 
-        Sort = sort;
+        Mine = order.Mine;
+        Subscribed = order.Subscribed;
+
+        // Yours and your subscriptions keep the order that was picked, for when it's gone back to
+        if ( !Mine && !Subscribed ) Sort = order.Sort;
+
         Search();
     }
 
@@ -291,33 +258,24 @@
         Search();
     }
 
-    void ToggleMine()
-    {
-        Mine = !Mine;
-        Search();
-    }
-
     void ClearAll()
     {
         Tags.Clear();
         Mine = false;
+        Subscribed = false;
 
         // Clearing a search searches again itself
         var searched = Query is not null;
-        ClearSearch();
+        SetQuery( null );
         if ( !searched ) Search();
     }
 
-    public override void Tick()
+    readonly ScrollFade gridFade = new( 32 );
+
+    protected override void TickShown()
     {
-        base.Tick();
-
-        // Searched for once the typing stops for a moment
-        if ( typed is not null && sinceTyped > 0.4f )
-            SetQuery( typed );
-
-        ScrollFade.Apply( Grid, 32 );
+        gridFade.Apply( Grid );
     }
 
-    protected override int BuildHash() => HashCode.Combine( Found, Found.Count, loading, Query, Sort, Mine, string.Join( ",", Tags ) );
+    protected override int ShownHash() => HashCode.Combine( Found, Found.Count, loading, Query, Sort, Mine, Subscribed, MenuHelpers.HashOf( Tags ) );
 }

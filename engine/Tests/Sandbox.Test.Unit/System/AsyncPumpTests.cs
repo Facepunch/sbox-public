@@ -98,7 +98,9 @@ public class AsyncPumpTests
 		AsyncPump.RunSynchronously( async () =>
 		{
 			var context = SynchronizationContext.Current;
-			await Task.Run( () => Assert.ThrowsException<NotSupportedException>( () => context.Send( _ => Assert.Fail(), null ) ) );
+			// A thread of its own: a pool thread can take longer than the timeout to come with every test project running
+			await Task.Factory.StartNew( () => Assert.ThrowsException<NotSupportedException>( () => context.Send( _ => Assert.Fail(), null ) ),
+				CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default );
 		} );
 	}
 

@@ -87,6 +87,7 @@ internal partial class NetworkSystem
 	void StartHandshake( Connection channel )
 	{
 		channel.HandshakeId = Guid.NewGuid();
+		var gameWorkshopId = Application.GamePackage is { InstallsFromWorkshop: true } game ? game.WorkshopId : 0;
 
 		var hello = new ServerInfo
 		{
@@ -95,14 +96,16 @@ internal partial class NetworkSystem
 			MaxPlayers = Networking.MaxPlayers,
 			MapName = Networking.MapName,
 			EngineVersion = 234,
-			GamePackage = Application.GamePackage?.GetIdent( false, true ) ?? "",
-			GameWorkshopVersion = Application.GamePackage is { InstallsFromWorkshop: true } game ? Workshop.GetInstalledVersion( game.WorkshopId ) : 0,
-			Map = Application.Map,
+			GamePackage = Application.GamePackage?.GetVersionedIdent() ?? Application.GameIdent ?? "",
+			GameWorkshopId = gameWorkshopId,
+			GameWorkshopVersion = gameWorkshopId != 0 ? Storage.GetInstalledVersion( gameWorkshopId ) : 0,
+			Map = Application.Map?.Text,
 			Host = new ChannelInfo { Id = Connection.Local.Id },
 			HostSteamId = Connection.Local.SteamId,
 			Assigned = new ChannelInfo { Id = channel.Id },
 			IsDeveloperHost = IsDeveloperHost,
 			HostMigration = IsHostMigrationEnabled,
+			IsDedicatedServer = Application.IsDedicatedServer,
 			PasswordRequired = NeedsPassword( channel ),
 			HandshakeId = channel.HandshakeId
 		};
@@ -121,7 +124,10 @@ internal partial class NetworkSystem
 		if ( host is null )
 			return;
 
-		Connection.Local.State = Connection.ChannelState.Unconnected;
+		// Invalidate outstanding work immediately. The next ServerInfo supplies a new ID.
+		var local = Connection.Local;
+		local.HandshakeId = Guid.Empty;
+		local.State = Connection.ChannelState.Unconnected;
 		host.SendMessage( new RestartHandshakeMsg() );
 	}
 

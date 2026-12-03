@@ -115,6 +115,10 @@ public sealed partial class ParticleSpriteRenderer : ParticleRenderer, Component
 	[Group( "Rendering" )]
 	[Property, Range( 0, 256 )] public float CameraFadeFar { get; set; } = 0.0f;
 
+	/// <summary>Fade translucent sprites in perspective views as their larger half-extent divided by camera distance from their center grows from Min to Max. Leave both at zero to disable.</summary>
+	[Group( "Rendering" )]
+	[Property] public RangedFloat ApparentSizeFade { get; set; } = new( 0, 0 );
+
 	/// <summary>
 	/// The strength of the fog effect applied to the sprite. This determines how much the sprite blends with any fog in the scene.
 	/// </summary>
@@ -160,6 +164,22 @@ public sealed partial class ParticleSpriteRenderer : ParticleRenderer, Component
 	/// </summary>
 	[Property, ToggleGroup( "FaceVelocity" ), Order( 2 )]
 	public bool FaceVelocity { get; set; }
+
+	/// <summary>Draw each particle as a camera-facing ribbon extending behind its velocity, never wider than it is long.</summary>
+	[Property, ToggleGroup( "VelocityStretch" )]
+	public bool VelocityStretch { get; set; }
+
+	/// <summary>Seconds of travel represented by the ribbon's length.</summary>
+	[Property, ToggleGroup( "VelocityStretch" )]
+	public ParticleFloat StretchTime { get; set; } = 0.1f;
+
+	/// <summary>Minimum and maximum ribbon length, in world units before renderer scale.</summary>
+	[Property, ToggleGroup( "VelocityStretch" )]
+	public Vector2 StretchLengthLimits { get; set; } = new( 0, 2000 );
+
+	/// <summary>Time after birth to reach the full ribbon length.</summary>
+	[Property, ToggleGroup( "VelocityStretch" )]
+	public float StretchFadeIn { get; set; }
 
 	/// <summary>
 	/// Offset applied to the rotation when facing velocity.

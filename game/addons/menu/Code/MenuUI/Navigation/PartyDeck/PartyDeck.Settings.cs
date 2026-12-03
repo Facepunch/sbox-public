@@ -12,6 +12,14 @@ public partial class PartyDeck
 	string SettingsError;
 	string settingsPartyId;
 	PartyDraft Draft;
+	PartyDraft _silentDraft;
+
+	/// <summary>
+	/// When the party being set up was made - what's in the window fades up into place for a moment after (.just-made)
+	/// </summary>
+	RealTimeSince sinceMade = float.MaxValue;
+
+	bool JustMade => sinceMade < 0.5f;
 
 	bool IsPublic => Draft?.IsPublic ?? PartyView.IsPublic;
 
@@ -33,21 +41,35 @@ public partial class PartyDeck
 	}
 	bool CanChangeSettings => Draft is not null ? !Draft.Creating : PartyView.OwnerIsMe;
 
-	internal static void OpenDraftWithGame( Package package, CreateGameResults settings )
-	{
-		if ( !Instance.IsValid() ) throw new InvalidOperationException( Language.GetPhrase( "menu.party.party_settings_are_not_available_yet" ) );
-		if ( PartyView.Exists ) throw new InvalidOperationException( Language.GetPhrase( "menu.settings.you_are_already_in_a_party" ) );
-		if ( Instance.Draft?.Creating == true ) throw new InvalidOperationException( Language.GetPhrase( "menu.settings.your_party_is_being_created" ) );
-
-		var draft = Instance.Draft ?? new PartyDraft();
-		draft.Game = package;
-		draft.GameSettings = settings;
-		_ = Instance.BeginCreate( draft.IsPublic, draft );
-	}
-
 	async Task<bool> BeginCreate( bool isPublic, PartyDraft initialDraft = null, bool createImmediately = false )
 	{
 		if ( PartyRoom.Current is not null ) return true;
+
+		if ( createImmediately && Draft is null )
+		{
+			var silent = _silentDraft ??= initialDraft ?? new PartyDraft { IsPublic = isPublic };
+			try
+			{
+				await silent.Create();
+			}
+			catch ( Exception e )
+			{
+				Log.Warning( $"Failed to create party: {e.Message}" );
+				return false;
+			}
+			finally
+			{
+				if ( _silentDraft == silent ) _silentDraft = null;
+			}
+
+			if ( PartyRoom.Current is null ) return false;
+
+			settingsPartyId = MenuUI.Front.RailPresence.PartyId;
+			sinceMade = 0;
+			if ( IsValid ) StateHasChanged();
+			return true;
+		}
+
 		Draft ??= initialDraft ?? new PartyDraft { IsPublic = isPublic };
 		var draft = Draft;
 		SettingsOpen = true;
@@ -75,6 +97,7 @@ public partial class PartyDeck
 			Draft = null;
 			SettingsOpen = false;
 			settingsPartyId = MenuUI.Front.RailPresence.PartyId;
+			if ( created ) sinceMade = 0;
 			if ( IsValid ) StateHasChanged();
 		}
 
@@ -109,18 +132,11 @@ public partial class PartyDeck
 	/// </summary>
 	static void KeepPlatformGame()
 	{
-		if ( !OnPlatform || !PartyView.Exists || !PartyView.OwnerIsMe ) return;
+		if ( !PartyView.Exists || !PartyView.OwnerIsMe ) return;
 		if ( PartyView.LeaderState != PartyRoom.OwnerJoinState.None ) return;
 		if ( Platform.PlatformMenu.Current is not { IsRemote: true } current || PartyView.IsGameSelected( current ) ) return;
 
 		PartyView.SelectGame( current );
-	}
-
-	void OpenSettings()
-	{
-		if ( !CanChangeSettings ) return;
-		SettingsOpen = true;
-		SettingsError = null;
 	}
 
 	void ToggleSettings()

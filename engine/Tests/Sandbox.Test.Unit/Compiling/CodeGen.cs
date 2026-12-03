@@ -44,7 +44,7 @@ namespace CompilingTests
 			List<SyntaxTree> SyntaxTree = new List<SyntaxTree>();
 
 			foreach ( var file in files )
-				AddTree( SyntaxTree, $"data/codegen/{file}", defines );
+				AddTree( SyntaxTree, $"Data/codegen/{file}", defines );
 
 			var optn = new CSharpCompilationOptions( OutputKind.DynamicallyLinkedLibrary )
 									.WithConcurrentBuild( true )
@@ -57,7 +57,7 @@ namespace CompilingTests
 
 			var path = System.IO.Path.GetDirectoryName( typeof( System.Object ).Assembly.Location );
 			refs.Add( MetadataReference.CreateFromFile( typeof( System.Object ).Assembly.Location ) );
-			refs.Add( MetadataReference.CreateFromFile( $"{path}\\System.Runtime.dll" ) );
+			refs.Add( MetadataReference.CreateFromFile( System.IO.Path.Combine( path, "System.Runtime.dll" ) ) );
 
 			refs.Add( MetadataReference.CreateFromFile( typeof( Networking ).Assembly.Location ) );
 			refs.Add( MetadataReference.CreateFromFile( typeof( ConCmdAttribute ).Assembly.Location ) ); // Sandbox.System
@@ -129,7 +129,7 @@ namespace CompilingTests
 
 			var path = System.IO.Path.GetDirectoryName( typeof( System.Object ).Assembly.Location );
 			refs.Add( MetadataReference.CreateFromFile( typeof( System.Object ).Assembly.Location ) );
-			refs.Add( MetadataReference.CreateFromFile( $"{path}\\System.Runtime.dll" ) );
+			refs.Add( MetadataReference.CreateFromFile( System.IO.Path.Combine( path, "System.Runtime.dll" ) ) );
 
 			refs.Add( MetadataReference.CreateFromFile( typeof( Networking ).Assembly.Location ) );
 			refs.Add( MetadataReference.CreateFromFile( typeof( ConCmdAttribute ).Assembly.Location ) ); // Sandbox.System
@@ -193,7 +193,7 @@ namespace CompilingTests
 
 			var path = System.IO.Path.GetDirectoryName( typeof( System.Object ).Assembly.Location );
 			refs.Add( MetadataReference.CreateFromFile( typeof( System.Object ).Assembly.Location ) );
-			refs.Add( MetadataReference.CreateFromFile( $"{path}\\System.Runtime.dll" ) );
+			refs.Add( MetadataReference.CreateFromFile( System.IO.Path.Combine( path, "System.Runtime.dll" ) ) );
 
 			refs.Add( MetadataReference.CreateFromFile( typeof( Networking ).Assembly.Location ) );
 			refs.Add( MetadataReference.CreateFromFile( typeof( ConCmdAttribute ).Assembly.Location ) );
@@ -201,7 +201,7 @@ namespace CompilingTests
 			CSharpCompilation compiler = CSharpCompilation.Create( $"poopy.dll", SyntaxTree, refs, optn );
 
 			// Process Razor files using RazorProcessor before running the Processor
-			foreach ( var file in System.IO.Directory.EnumerateFiles( "data/codegen/", "*.razor" ) )
+			foreach ( var file in System.IO.Directory.EnumerateFiles( "Data/codegen/", "*.razor" ) )
 			{
 				var razorText = System.IO.File.ReadAllText( file );
 				var generatedCode = Sandbox.Razor.RazorProcessor.GenerateFromSource( razorText, file );
@@ -311,8 +311,11 @@ namespace CompilingTests
 			var tree = compiler.SyntaxTrees.First();
 			System.Console.WriteLine( tree.GetText().ToString() );
 
-			Assert.IsTrue( tree.GetText().ToString().Contains( "return (bool)WrapGet.OnWrapGetStatic(new global::Sandbox.WrappedPropertyGet<bool> { Value = (__StaticProperty_WrapGet__CachedGetter" ), "Generated code should wrap static property get accessor" );
-			Assert.IsTrue( tree.GetText().ToString().Contains( "return (bool)OnWrapGet(new global::Sandbox.WrappedPropertyGet<bool> { Value = (__InstanceProperty_WrapGet" ), "Generated code should wrap instance property get accessor" );
+			var source = tree.GetText().ToString();
+			StringAssert.Contains( source, "return (bool)WrapGet.OnWrapGetStatic(new global::Sandbox.WrappedPropertyGet<bool> { Value = field" );
+			StringAssert.Contains( source, "return (bool)OnWrapGet(new global::Sandbox.WrappedPropertyGet<bool> { Value = field" );
+			Assert.IsFalse( source.Contains( "__StaticProperty_WrapGet__CachedGetter" ) );
+			Assert.IsFalse( source.Contains( "__InstanceProperty_WrapGet__CachedGetter" ) );
 			Assert.IsTrue( tree.GetText().ToString().Contains( "return (bool)OnWrapGet(new global::Sandbox.WrappedPropertyGet<bool> { Value = (__ComplexGetter_WrapGet__CachedGetter" ), "Generated code should wrap complex getter with inline lambda" );
 		}
 
@@ -513,6 +516,181 @@ namespace CompilingTests
 
 			var processedTree = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath );
 			return processedTree.GetText().ToString();
+		}
+
+		[DataTestMethod]
+		[DataRow( false )]
+		[DataRow( true )]
+		public void StringWriterIsRedirectedForAddons( bool asSourceGenerator )
+		{
+			const string Source = """
+	using System.IO;
+
+	public static class StringWriterConsumer
+	{
+		public static string Build()
+		{
+			StringWriter writer = new StringWriter();
+			System.IO.StringWriter other = new System.IO.StringWriter( writer.GetStringBuilder() );
+			other.Write( "Hello" );
+			return writer.ToString();
+		}
+	}
+	""";
+
+			var compiler = BuildString(
+				Source,
+				assemblyName: "stringwriter_test",
+				asSourceGenerator: asSourceGenerator,
+				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator );
+
+			var rewritten = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath ).GetText().ToString();
+			var stripped = rewritten.Replace( "global::Sandbox.Internal.SafeStringWriter", "" );
+
+			Assert.AreEqual( !asSourceGenerator, rewritten.Contains( "global::Sandbox.Internal.SafeStringWriter" ) );
+			Assert.AreEqual( asSourceGenerator, stripped.Contains( "StringWriter(" ), "Every StringWriter reference should be rewritten in addon mode only" );
+		}
+
+		[DataTestMethod]
+		[DataRow( false )]
+		[DataRow( true )]
+		public void StreamBaseIsRedirectedForAddons( bool asSourceGenerator )
+		{
+			const string Source = """
+	using System.IO;
+
+	public abstract class Direct : Stream { }
+	public abstract class Qualified : System.IO.Stream, System.IDisposable { }
+	public abstract class Derived : MemoryStream { }
+
+	public class StreamConsumer<T> where T : Stream
+	{
+		public Stream Field;
+		public System.IO.Stream Run( Stream stream ) => (Stream)stream ?? Stream.Null;
+	}
+	""";
+
+			var compiler = BuildString(
+				Source,
+				assemblyName: "stream_test",
+				asSourceGenerator: asSourceGenerator,
+				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator );
+
+			var rewritten = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath ).GetText().ToString();
+
+			Assert.AreEqual( asSourceGenerator, rewritten.Contains( "Direct : Stream" ) );
+			Assert.AreEqual( !asSourceGenerator, rewritten.Contains( "Direct : global::Sandbox.Internal.SafeStream" ) );
+			Assert.AreEqual( !asSourceGenerator, rewritten.Contains( "Qualified : global::Sandbox.Internal.SafeStream, System.IDisposable" ) );
+			Assert.AreEqual( asSourceGenerator ? 0 : 2, rewritten.Split( "SafeStream" ).Length - 1, "Only a Stream base class should be rewritten" );
+		}
+
+		[DataTestMethod]
+		[DataRow( false )]
+		[DataRow( true )]
+		public void ReadersAndDecodersAreRedirectedForAddons( bool asSourceGenerator )
+		{
+			const string Source = """
+	using System;
+	using System.IO;
+	using System.Text;
+	using Reader = System.IO.StreamReader;
+
+	public class OwnReader : StreamReader
+	{
+		public OwnReader( Stream s ) : base( s ) { }
+		public bool AtEnd => EndOfStream;
+		public bool BaseAtEnd => base.EndOfStream;
+	}
+
+	public class Holder { public StreamReader Reader; public Encoding Encoding; }
+
+	public static class ReaderConsumer
+	{
+		public static string Run( Stream stream, Encoding maybe, Holder holder )
+		{
+			StreamReader reader = new StreamReader( stream );
+			StreamReader implicitReader = new( stream, Encoding.Unicode );
+			var aliased = new Reader( stream );
+			var binary = new System.IO.BinaryReader( stream, Encoding.UTF8 );
+			Decoder decoder = Encoding.Unicode.GetDecoder();
+			Encoder encoder = new UTF32Encoding().GetEncoder();
+			Decoder maybeDecoder = maybe?.GetDecoder();
+			Decoder chainedDecoder = holder?.Encoding.GetDecoder();
+			Func<Decoder> factory = maybe.GetDecoder;
+			bool? maybeEnd = holder.Reader?.EndOfStream;
+			bool? chainedEnd = holder?.Reader.EndOfStream;
+			var name = nameof( reader.EndOfStream );
+			return reader.EndOfStream ? name : reader.ReadLine();
+		}
+	}
+	""";
+
+			var compiler = BuildString(
+				Source,
+				assemblyName: "reader_test",
+				asSourceGenerator: asSourceGenerator,
+				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator );
+
+			var rewritten = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath ).GetText().ToString();
+			var addon = !asSourceGenerator;
+
+			Assert.AreEqual( addon, rewritten.Contains( "OwnReader : global::Sandbox.Internal.SafeStreamReader" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "new global::Sandbox.Internal.SafeStreamReader( stream )" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "new global::Sandbox.Internal.SafeStreamReader( stream, Encoding.Unicode )" ), "A target-typed new must create the safe reader too" );
+			Assert.AreEqual( addon, !rewritten.Contains( "new Reader( stream )" ), "An aliased creation must be rewritten" );
+			Assert.AreEqual( addon, rewritten.Contains( "new global::Sandbox.Internal.SafeBinaryReader( stream, Encoding.UTF8 )" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "Encoding.Unicode.SafeGetDecoder()" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "new UTF32Encoding().SafeGetEncoder()" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "maybe?.SafeGetDecoder()" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "holder?.Encoding.SafeGetDecoder()" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "factory = maybe.SafeGetDecoder;" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "holder.Reader?.SafeIsAtEnd()" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "holder?.Reader.SafeIsAtEnd()" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "AtEnd => global::Sandbox.Internal.SafeStreamReader.IsAtEnd(this)" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "BaseAtEnd => global::Sandbox.Internal.SafeStreamReader.IsAtEnd(this)" ) );
+			Assert.AreEqual( addon, rewritten.Contains( "return reader.SafeIsAtEnd() ?" ) );
+			Assert.IsTrue( rewritten.Contains( "nameof( reader.EndOfStream )" ), "nameof keeps its operand" );
+			Assert.IsTrue( rewritten.Contains( "StreamReader reader =" ), "Declared types keep the real reader" );
+		}
+
+		[DataTestMethod]
+		[DataRow( false )]
+		[DataRow( true )]
+		public void LinqPooledCopiesAreRedirectedForAddons( bool asSourceGenerator )
+		{
+			const string Source = """
+	using System.Collections.Generic;
+	using System.Linq;
+
+	public static class LinqConsumer
+	{
+		public static byte[] Build( IEnumerable<byte[]> chunks, List<byte> tail )
+		{
+			var flat = chunks.SelectMany( x => x ).Concat( tail );
+			var indexed = chunks.SelectMany( ( x, i ) => x );
+			return Enumerable.Concat( flat, indexed )?.Concat<byte>( tail ).ToArray();
+		}
+	}
+	""";
+
+			var compiler = BuildString(
+				Source,
+				assemblyName: "linq_test",
+				asSourceGenerator: asSourceGenerator,
+				configureProcessor: processor => processor.EnableCorelibPolyfills = !asSourceGenerator,
+				additionalReferences: [MetadataReference.CreateFromFile( typeof( Enumerable ).Assembly.Location )] );
+
+			var rewritten = compiler.SyntaxTrees.First( x => x.FilePath == InputSyntaxTreePath ).GetText().ToString();
+
+			if ( asSourceGenerator )
+			{
+				Assert.IsFalse( rewritten.Contains( "Safe" ), "Engine generators leave LINQ alone" );
+				return;
+			}
+
+			Assert.IsTrue( rewritten.Contains( "chunks.SafeSelectMany( x => x ).SafeConcat( tail )" ), rewritten );
+			Assert.IsTrue( rewritten.Contains( "chunks.SelectMany( ( x, i ) => x )" ), "Only the single selector overload is redirected" );
+			Assert.IsTrue( rewritten.Contains( "global::SafeLinqExtensions.SafeConcat( flat, indexed )?.SafeConcat<byte>( tail )" ), rewritten );
 		}
 
 		[TestMethod]

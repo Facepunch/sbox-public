@@ -159,55 +159,6 @@
       "Children": []
     },
     {
-      "__guid": "aa000000-0000-4000-8000-00000000000e",
-      "__version": 2,
-      "Flags": 0,
-      "Name": "Screen UI",
-      "Position": "0,0,0",
-      "Rotation": "0,0,0,1",
-      "Scale": "1,1,1",
-      "Tags": "",
-      "Enabled": true,
-      "NetworkMode": 2,
-      "NetworkFlags": 0,
-      "NetworkOrphaned": 0,
-      "NetworkTransmit": true,
-      "OwnerTransfer": 1,
-      "Components": [
-        {
-          "__type": "Sandbox.ScreenPanel",
-          "__guid": "aa000000-0000-4000-8000-00000000000f",
-          "__enabled": true,
-          "Flags": 0,
-          "AutoScreenScale": true,
-          "OnComponentDestroy": null,
-          "OnComponentDisabled": null,
-          "OnComponentEnabled": null,
-          "OnComponentFixedUpdate": null,
-          "OnComponentStart": null,
-          "OnComponentUpdate": null,
-          "Opacity": 1,
-          "Scale": 1,
-          "ScaleStrategy": "FollowDesktopScaling",
-          "TargetCamera": null,
-          "ZIndex": 100
-        },
-        {
-          "__type": "MenuProject.Rewards.RewardUnboxUI",
-          "__guid": "aa000000-0000-4000-8000-000000000010",
-          "__enabled": true,
-          "Flags": 0,
-          "OnComponentDestroy": null,
-          "OnComponentDisabled": null,
-          "OnComponentEnabled": null,
-          "OnComponentFixedUpdate": null,
-          "OnComponentStart": null,
-          "OnComponentUpdate": null
-        }
-      ],
-      "Children": []
-    },
-    {
       "__guid": "aa000000-0000-4000-8000-00000000000a",
       "__version": 2,
       "Flags": 0,
@@ -1039,7 +990,7 @@
           "OwnerTransfer": 1,
           "Components": [
             {
-              "__type": "Sandbox.ModelCollider",
+              "__type": "Sandbox.BoxCollider",
               "__guid": "483f98bd-97a9-4aca-9a66-ecea1dd67889",
               "__enabled": false,
               "Flags": 0,
@@ -1047,7 +998,8 @@
               "Elasticity": null,
               "Friction": null,
               "IsTrigger": false,
-              "Model": "box_test.vmdl",
+              "Center": "0,0,0",
+              "Scale": "32,32,32",
               "OnComponentDestroy": null,
               "OnComponentDisabled": null,
               "OnComponentEnabled": null,
@@ -37700,7 +37652,7 @@
     "facepunch.leaves_pile_a1#56176",
     "facepunch.leaves_pile_a3#56178",
     "facepunch.leaves_strt_a2#56183",
-    "facepunch.metal_wheely_bin#108386",
+    "facepunch.metal_wheely_bin#442470",
     "facepunch.old_bench#108398",
     "facepunch.parking_bollard#27427",
     "facepunch.pine_bush_regular_a#108316",

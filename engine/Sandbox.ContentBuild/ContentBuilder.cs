@@ -8,7 +8,37 @@ namespace Sandbox.ContentBuild;
 /// <param name="Mod">Mount name; compiled outputs are staged under it.</param>
 /// <param name="Path">Content root; compiled outputs are published beside their sources.</param>
 /// <param name="StateDirectory">Records, journal and staging. Outside every root, on the same volume as this one.</param>
-public sealed record ContentRoot( string Mod, string Path, string StateDirectory );
+public sealed record ContentRoot( string Mod, string Path, string StateDirectory )
+{
+	/// <summary>
+	/// Publish staged transient files in this root with the resource that generated them.
+	/// </summary>
+	public bool PublishTransientsWithAssets { get; init; }
+
+	/// <summary>
+	/// Authored assets shipped as shared engine content alongside local projects.
+	/// </summary>
+	public bool SharedRuntimeAssets { get; init; }
+
+	/// <summary>
+	/// Downloaded cloud dependencies of this root, prepared before the content graph is built.
+	/// </summary>
+	public string CloudAssetsDirectory { get; init; }
+
+	/// <summary>
+	/// The relative files from the cloud mount to publish for use at runtime.
+	/// </summary>
+	[System.Text.Json.Serialization.JsonIgnore]
+	public string CloudRuntimeManifest => System.IO.Path.Combine( StateDirectory, "cloud-runtime.json" );
+}
+
+/// <param name="Finished">Compiles finished.</param>
+/// <param name="Total">Compiles known so far, finished, running or to come. Sources are checked as what they read settles, so it grows when a compile changes what others read.</param>
+/// <param name="Compiling">Mount names of the roots compiling.</param>
+/// <param name="Compiled">The source whose compile just finished, if one did, unless it runs again or was cancelled.</param>
+/// <param name="Running">The sources compiling now.</param>
+/// <param name="Error">Why <paramref name="Compiled"/> failed or was blocked; null if it built.</param>
+public readonly record struct BuildProgress( int Finished, int Total, IReadOnlyList<string> Compiling, string Compiled, IReadOnlyList<string> Running, string Error );
 
 public sealed class BuildRequest
 {
@@ -25,6 +55,16 @@ public sealed class BuildRequest
 	public IReadOnlyList<(string Mod, string Path)> ReadOnlyMounts { get; init; } = [];
 
 	/// <summary>
+	/// Prepare the roots' cloud mounts while their build locks are held, before any compiler reads them.
+	/// </summary>
+	public Func<CancellationToken, Task<bool>> PrepareCloudAssets { get; init; }
+
+	/// <summary>
+	/// Whether to publish a root's cloud files. The editor skips roots whose cloud refresh failed.
+	/// </summary>
+	public Func<ContentRoot, bool> CanPublishCloudAssets { get; init; }
+
+	/// <summary>
 	/// Other writable roots a compile may write into, by mod name: the editor's transient folder ("transient"),
 	/// where game resources put the textures they generate. Files there are named after their recipe and
 	/// shared by every root's assets that make them, so they are recorded by mod (a missing one rebuilds its
@@ -34,15 +74,15 @@ public sealed class BuildRequest
 	public IReadOnlyDictionary<string, string> OutputRoots { get; init; } = new Dictionary<string, string>();
 
 	/// <summary>
-	/// Where else a file of an output root may already be, as the editor mounts it after that root (the engine's
-	/// shipped transients): a recorded or adopted file found there is present. Nothing is written or deleted there.
+	/// Where else a file of an output root may already be. A recorded or adopted file found there is present.
+	/// Nothing is written or deleted there.
 	/// </summary>
 	public IReadOnlyDictionary<string, string> OutputFallbacks { get; init; } = new Dictionary<string, string>();
 
 	/// <summary>
 	/// What a compile mounts, by mod name, each shadowing the ones before: each output root after its fallback,
-	/// so what is written there wins over what was shipped, then the roots. The editor mounts transients last,
-	/// so a root's own outputs win over a same-named file there (the menu's shipped cloud assets).
+	/// so what is written there wins over its fallback, then the read-only mounts and the roots. Root outputs
+	/// win over same-named files in the other mounts.
 	/// </summary>
 	public IReadOnlyList<(string Mod, string Path)> Mounts =>
 	[
@@ -64,6 +104,17 @@ public sealed class BuildRequest
 	/// Compiles at once. 1 hands them out one at a time, from the calling thread.
 	/// </summary>
 	public int MaxJobs { get; init; } = Environment.ProcessorCount;
+
+	/// <summary>
+	/// Whether another compile may start beside the ones running, asked again as each finishes; one always runs.
+	/// </summary>
+	public Func<bool> CanStartJob { get; init; }
+
+	/// <summary>
+	/// Called on the scheduling thread when a compile starts or finishes.
+	/// </summary>
+	public Action<BuildProgress> CompileProgress { get; init; }
+
 	public Action<string> JobFinished { get; init; }
 
 	/// <summary>
@@ -94,7 +145,7 @@ public sealed class BuildRequest
 public sealed class BuildReport
 {
 	/// <summary>
-	/// Every compile started, in order. An asset appears twice only after a describe miss.
+	/// Every compile started, in order. An asset can compile again after a describe miss or if cleanup removes an output read during ownership recovery.
 	/// </summary>
 	public List<string> Jobs { get; } = [];
 	public List<string> Described { get; } = [];
@@ -118,6 +169,13 @@ public sealed class BuildReport
 	public List<string> Blocked { get; } = [];
 	public List<string> Unsupported { get; } = [];
 	public List<string> Removed { get; } = [];
+	public List<string> Warnings { get; } = [];
+
+	/// <summary>
+	/// Why each source in <see cref="Failed"/> or <see cref="Blocked"/> is there: what went wrong, then what its
+	/// compile logged if one failed.
+	/// </summary>
+	public Dictionary<string, string> Errors { get; } = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
 	/// Compiles that read another asset's output their description didn't list, so they ran before it
@@ -147,6 +205,12 @@ public sealed class BuildReport
 	/// of the build's roots lists after the build. Whoever removes unused files there has to leave these.
 	/// </summary>
 	public HashSet<string> SharedOutputs { get; } = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// Every mounted root has accounted for its live sources with damaged records, so transient cleanup can run.
+	/// </summary>
+	public bool CanCleanSharedOutputs { get; internal set; }
+
 	public StringBuilder Log { get; } = new();
 
 	public bool Success => Error is null && !Cancelled && Failed.Count == 0 && Blocked.Count == 0 && Unsupported.Count == 0;
@@ -158,7 +222,8 @@ public sealed class BuildReport
 /// asset whose inputs changed (or that was never built), and from the last successful build of the rest,
 /// whose inputs didn't change. Compiles run once everything they read is current, and report what they
 /// actually read, which checks the description. An asset whose record still holds isn't compiled.
-/// Records, publication and ownership stay per root.
+/// Records, publication and ownership stay per root. A child a compile declares (<see cref="ChildSource"/>, a texture many
+/// materials generate) is a node too, whose source is the bytes its record keeps: it builds once, before what reads it.
 /// </summary>
 public static class ContentBuilder
 {
@@ -168,6 +233,10 @@ public static class ContentBuilder
 	{
 		public RootState Root;
 		public string Source, Output, Name;
+		/// <summary>
+		/// A previously shared output that must be rebuilt in this node's asset root.
+		/// </summary>
+		public string RelocatingOutput;
 		public AssetKind Kind;
 		public AssetRecord Record;
 		public HashSet<Node> Prerequisites = [];
@@ -176,6 +245,7 @@ public static class ContentBuilder
 		public long Started, Committed;
 		public DateTime Launched;
 		public int Misses;
+		public (AssetRecord Record, int Settled, string Reason, List<(int Index, long Size, long Time)> InputRestamp)? Own;
 		public bool Final => State is State.Clean or State.Committed or State.Failed or State.Blocked;
 	}
 
@@ -215,7 +285,49 @@ public static class ContentBuilder
 		public readonly Dictionary<string, (string Output, AssetKind Kind)> Inventory = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, string> SourceOf = new( StringComparer.OrdinalIgnoreCase );
 
+		/// <summary>
+		/// The child sources in the inventory, by source: no file is there.
+		/// </summary>
+		public readonly Dictionary<string, ChildSource> Declared = new( StringComparer.OrdinalIgnoreCase );
+
+		const string TransientPrefix = "transient:";
+
+		/// <summary>
+		/// Sources that will publish to each formerly shared transient path in this root.
+		/// </summary>
+		public Dictionary<string, List<string>> RelocatingOwners;
+
+		/// <summary>
+		/// Group old shared outputs and their existing local co-owners by the destination they will publish to.
+		/// </summary>
+		public void IndexRelocatingOutputs()
+		{
+			var records = Store.All.Values.Where( x => Inventory.ContainsKey( x.Source ) );
+			var moving = records.SelectMany( x => x.Outputs.Keys )
+				.Where( key => key.StartsWith( TransientPrefix, StringComparison.OrdinalIgnoreCase ) )
+				.Select( LocalKey ).Distinct( StringComparer.OrdinalIgnoreCase );
+			RelocatingOwners = moving.ToDictionary( key => key, _ => new List<string>(), StringComparer.OrdinalIgnoreCase );
+			if ( RelocatingOwners.Count == 0 ) return;
+
+			foreach ( var record in records )
+			{
+				foreach ( var key in record.Outputs.Keys )
+				{
+					if ( RelocatingOwners.TryGetValue( LocalKey( key ), out var owners ) )
+						owners.Add( record.Source );
+				}
+			}
+		}
+
+		/// <summary>
+		/// The output key after a transient becomes local to its root.
+		/// </summary>
+		public static string LocalKey( string key ) => key.StartsWith( TransientPrefix, StringComparison.OrdinalIgnoreCase ) ? key[TransientPrefix.Length..] : key;
+
 		public string Relative( string path ) => Path.GetRelativePath( Directory, path ).Replace( '\\', '/' );
+
+		bool IsLocalTransient( string mod ) =>
+			Def.PublishTransientsWithAssets && string.Equals( mod, "transient", StringComparison.OrdinalIgnoreCase );
 
 		public string InRoot( string path )
 		{
@@ -232,7 +344,7 @@ public static class ContentBuilder
 		{
 			var parts = Path.GetRelativePath( staging, staged ).Replace( '\\', '/' ).Split( '/', 2 );
 			if ( parts.Length < 2 || parts[0] == ".." ) return null;
-			if ( string.Equals( parts[0], Def.Mod, StringComparison.OrdinalIgnoreCase ) ) return parts[1];
+			if ( string.Equals( parts[0], Def.Mod, StringComparison.OrdinalIgnoreCase ) || IsLocalTransient( parts[0] ) ) return parts[1];
 			return outputRoots.Keys.FirstOrDefault( x => string.Equals( x, parts[0], StringComparison.OrdinalIgnoreCase ) ) is { } mod ? $"{mod}:{parts[1]}" : null;
 		}
 
@@ -246,6 +358,8 @@ public static class ContentBuilder
 			var full = Path.GetFullPath( path );
 			foreach ( var (mod, dir) in outputRoots.Concat( fallbacks ) )
 			{
+				if ( IsLocalTransient( mod ) ) continue;
+
 				var root = Path.GetFullPath( dir ).TrimEnd( Path.DirectorySeparatorChar ) + Path.DirectorySeparatorChar;
 				if ( full.StartsWith( root, StringComparison.OrdinalIgnoreCase ) ) return $"{mod}:{Path.GetRelativePath( root, full ).Replace( '\\', '/' )}";
 			}
@@ -280,7 +394,7 @@ public static class ContentBuilder
 
 			var root = Path.GetFullPath( dir ).TrimEnd( Path.DirectorySeparatorChar ) + Path.DirectorySeparatorChar;
 			var path = Path.GetFullPath( Path.Combine( root, key[(colon + 1)..] ) );
-			return path.StartsWith( root, StringComparison.OrdinalIgnoreCase ) ? path : null;
+			return path.StartsWith( root, StringComparison.OrdinalIgnoreCase ) ? DiskCase.Respell( root, path ) : null;
 		}
 	}
 
@@ -298,8 +412,14 @@ public static class ContentBuilder
 		readonly IReadOnlyList<(string Mod, string Path)> mounts = request.Mounts;
 		readonly Dictionary<string, string> arguments = ParseArguments( request.CompilerArgs );
 		readonly List<(string Source, string Visible)> hidden = [];
+
+		// The compiles that declared each child source this build: another declaration must agree with theirs, and one of
+		// theirs failing keeps what it read before
+		readonly Dictionary<(RootState, string), List<Node>> declarers = new( new NodeKey() );
 		long clock;
 		int jobs;
+		int settled;
+		readonly ConcurrentBag<int> freeStaging = [];
 
 		public async Task<BuildReport> Execute()
 		{
@@ -331,13 +451,39 @@ public static class ContentBuilder
 					}
 				}
 
+				if ( request.PrepareCloudAssets is { } prepare )
+				{
+					if ( !await prepare( token ) )
+					{
+						report.Error = "Could not prepare cloud assets";
+						return report;
+					}
+					Phase( "cloud assets" );
+				}
+
+				var deleted = new Dictionary<RootState, List<AssetRecord>>();
+				TimeSpan recordsTime = default, typesTime = default, scanTime = default, deletedTime = default;
 				void Load()
 				{
+					var step = new Stopwatch();
 					foreach ( var root in roots )
 					{
+						step.Restart();
 						root.Store = new RecordStore( root.Resolve, root.Def.StateDirectory );
 						DeleteStaging( Path.Combine( root.Def.StateDirectory, "staging" ) );
-						Inventory( root );
+						recordsTime += step.Elapsed;
+
+						step.Restart();
+						var classify = Inventory( root );
+						typesTime += classify;
+						scanTime += step.Elapsed - classify;
+
+						if ( request.Select is null )
+						{
+							step.Restart();
+							deleted[root] = root.Store.All.Values.Where( x => !root.Inventory.ContainsKey( x.Source ) && !File.Exists( Path.Combine( root.Def.Path, x.Source ) ) ).ToList();
+							deletedTime += step.Elapsed;
+						}
 					}
 				}
 
@@ -345,10 +491,8 @@ public static class ContentBuilder
 				if ( asynchronous ) await Task.Run( Load );
 				else Load();
 
-				if ( request.Select is null )
-				{
-					foreach ( var root in roots ) RemoveDeletedSources( root );
-				}
+				var cloudAuthored = roots.Where( x => x.Def.CloudAssetsDirectory is not null || x.Def.SharedRuntimeAssets )
+					.ToDictionary( x => x, x => x.SourceOf.Keys.ToHashSet( StringComparer.OrdinalIgnoreCase ) );
 
 				// A source whose output a later root also builds is hidden (sounds/x.wav under sounds/x.mp3 too):
 				// the compiler and the runtime only ever find the later one. It isn't built, and what it built
@@ -366,21 +510,103 @@ public static class ContentBuilder
 					}
 				}
 
-				foreach ( var selected in request.Select ?? roots.Select( x => x.Def.Path ).ToList() ) Select( selected );
-				Phase( "inventory" );
+				if ( token.IsCancellationRequested ) { report.Cancelled = true; return report; }
+				foreach ( var (root, records) in deleted ) RemoveDeletedSources( root, records );
+				RemoveDeferredOutputs();
+				if ( report.Error is not null ) return report;
 
-				await Plan();
-				Phase( "describe and adopt" );
+				PublishCloudAssets( cloudAuthored );
+				if ( report.Error is not null ) return report;
+
+				foreach ( var selected in request.Select ?? roots.Select( x => x.Def.Path ).ToList() ) Select( selected );
+
+				// After selecting, which only takes files: a child source is built for what reads it
+				foreach ( var root in roots )
+				{
+					foreach ( var record in root.Store.All.Values.Where( x => x.Input is not null ).ToList() )
+					{
+						if ( Declare( new ChildSource( Absolute( root, record.Source ), record.Fingerprint, record.Input ) ) is { } error )
+							report.Log.AppendLine( $"{Name( root, record.Source )}: not built as a child source: {error}" );
+					}
+				}
+				Phase( $"inventory (records {recordsTime.TotalSeconds:F1}s, types {typesTime.TotalSeconds:F1}s, scan {scanTime.TotalSeconds:F1}s, deleted {deletedTime.TotalSeconds:F1}s)" );
+
+				foreach ( var root in roots.Where( x => x.Def.PublishTransientsWithAssets ) )
+					root.IndexRelocatingOutputs();
+
+				var planTimings = await Plan();
+				Phase( $"describe and adopt (fp {planTimings.Fp.TotalSeconds:F1}s, own {planTimings.Own.TotalSeconds:F1}s, desc {planTimings.Desc.TotalSeconds:F1}s, adopt {planTimings.Adopt.TotalSeconds:F1}s)" );
 				if ( token.IsCancellationRequested ) { report.Cancelled = true; return report; }
 
-				await Schedule();
+				var schedSw = Stopwatch.StartNew();
+				while ( true )
+				{
+					await Schedule();
+					if ( token.IsCancellationRequested ) { report.Cancelled = true; return report; }
+					if ( !RemoveDeferredOutputs() ) break;
+
+					// Readers may have settled against an output while its last owner was still unknown.
+					foreach ( var node in nodes.Values )
+					{
+						if ( node.State == State.Failed ) report.Failed.Remove( node.Name );
+						if ( node.State == State.Blocked ) report.Blocked.Remove( node.Name );
+						node.State = State.Waiting;
+						node.Planned = false;
+						node.Own = null;
+						node.Prerequisites.Clear();
+						node.Misses = 0;
+					}
+				}
+
+				if ( report.Error is not null ) return report;
+				if ( request.Select is null ) RemoveUnread();
 				Settle();
-				Phase( "compile and publish" );
+				var schedTime = schedSw.Elapsed;
+				var saveSw = Stopwatch.StartNew();
+				void SaveIndices()
+				{
+					foreach ( var root in roots ) root.Store.SaveIndex();
+				}
+				if ( asynchronous ) await Task.Run( SaveIndices );
+				else SaveIndices();
+				Phase( $"compile and publish (sched {schedTime.TotalSeconds:F1}s, save {saveSw.Elapsed.TotalSeconds:F1}s)" );
+				return report;
+			}
+			catch ( OperationCanceledException ) when ( token.IsCancellationRequested )
+			{
+				report.Cancelled = true;
 				return report;
 			}
 			finally
 			{
 				foreach ( var held in locks ) held.Dispose();
+			}
+		}
+
+		void PublishCloudAssets( Dictionary<RootState, HashSet<string>> cloudAuthored )
+		{
+			foreach ( var (root, authored) in cloudAuthored )
+				authored.UnionWith( root.Store.All.Values.SelectMany( record => record.Outputs.Keys ) );
+
+			var shared = cloudAuthored.Where( x => x.Key.Def.SharedRuntimeAssets ).SelectMany( x => x.Value )
+				.ToHashSet( StringComparer.OrdinalIgnoreCase );
+			// Assets available only through another build root might be absent when this one ships.
+			foreach ( var (root, authored) in cloudAuthored )
+			{
+				if ( root.Def.CloudAssetsDirectory is null || request.CanPublishCloudAssets?.Invoke( root.Def ) == false ) continue;
+				authored.UnionWith( shared );
+				try { Changed( CloudAssetOutputs.Publish( root.Def, root.Resolve, authored, report.Warnings ) ); }
+				catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException or PublishFailedException )
+				{
+					var message = $"Could not publish cloud assets in {root.Def.Path}: {e.Message}";
+					if ( request.Select is { } selection && !selection.Any( path => ContentRoots.IntersectsSelection( root.Def, path ) ) )
+					{
+						report.Warnings.Add( message );
+						continue;
+					}
+					report.Error = message;
+					return;
+				}
 			}
 		}
 
@@ -390,19 +616,44 @@ public static class ContentBuilder
 		/// </summary>
 		void Settle()
 		{
-			foreach ( var node in nodes.Values.Where( x => x.State is State.Clean or State.Committed ) )
-				report.Current.Add( Absolute( node.Root, node.Source ) );
-
-			foreach ( var (source, visible) in hidden.Where( x => report.Current.Contains( x.Visible ) ) )
-				report.Current.Add( source );
-
+			report.CanCleanSharedOutputs = roots.All( root => !root.Store.HasUnknownOwners );
+			bool cleanupBlocked = false;
 			foreach ( var root in roots )
 			{
 				foreach ( var key in root.Store.All.Values.SelectMany( x => x.Outputs.Keys ).Where( Shared ) )
 				{
 					if ( root.Resolve( key ) is { } path ) report.SharedOutputs.Add( path );
 				}
+
+				if ( request.Select is not null ) continue;
+
+				try
+				{
+					foreach ( var (source, damagedRecord) in root.Store.OwnersBlockingCleanup() )
+					{
+						var name = Name( root, source );
+						var error = $"cleanup is blocked by damaged record {damagedRecord}. Rebuild the source with its compiler and root visible, or restore its last known-good record.";
+						if ( !report.Failed.Contains( name ) ) report.Failed.Add( name );
+						report.Errors[name] = error;
+						report.Log.AppendLine( $"{name}: {error}" );
+						cleanupBlocked = true;
+					}
+				}
+				catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+				{
+					report.Error = $"Could not check deferred cleanup in {root.Def.Path}: {e.Message}";
+					return;
+				}
 			}
+
+			// Readers in any mounted root may have settled against the retained outputs.
+			if ( cleanupBlocked ) return;
+
+			foreach ( var node in nodes.Values.Where( x => x.State is State.Clean or State.Committed && !x.Root.Declared.ContainsKey( x.Source ) ) )
+				report.Current.Add( Absolute( node.Root, node.Source ) );
+
+			foreach ( var (source, visible) in hidden.Where( x => report.Current.Contains( x.Visible ) ) )
+				report.Current.Add( source );
 		}
 
 		static string Absolute( RootState root, string source ) => Path.GetFullPath( Path.Combine( root.Def.Path, source ) );
@@ -426,22 +677,30 @@ public static class ContentBuilder
 
 		string Name( RootState root, string source ) => roots.Count == 1 ? source : $"{root.Def.Mod}:{source}";
 
-		void Inventory( RootState root )
+		TimeSpan Inventory( RootState root )
 		{
+			TimeSpan classifyTime = default;
+			var sw = new Stopwatch();
 			foreach ( var file in Directory.EnumerateFiles( root.Def.Path, "*", SearchOption.AllDirectories ) )
 			{
 				var source = root.Relative( file );
 				if ( source.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) ) continue;
 
+				sw.Restart();
 				var kind = compiler.Classify( Path.GetExtension( source ), out var outputExtension );
+				classifyTime += sw.Elapsed;
+				var output = kind is AssetKind.None or AssetKind.Unsupported ? null : Path.ChangeExtension( source, outputExtension );
+				root.Store.CheckSource( source, output );
+
 				if ( kind == AssetKind.None ) continue;
 				if ( kind == AssetKind.Unsupported ) { report.Unsupported.Add( Name( root, source ) ); continue; }
 
-				var output = Path.ChangeExtension( source, outputExtension );
 				if ( root.SourceOf.TryGetValue( output, out var other ) )
 				{
+					var error = $"{Name( root, source )} and {other} both compile to {output}";
 					report.Failed.AddRange( [Name( root, source ), Name( root, other )] );
-					report.Log.AppendLine( $"{Name( root, source )} and {other} both compile to {output}" );
+					report.Errors[Name( root, source )] = report.Errors[Name( root, other )] = error;
+					report.Log.AppendLine( error );
 					root.Inventory.Remove( other );
 					continue;
 				}
@@ -449,6 +708,7 @@ public static class ContentBuilder
 				root.SourceOf[output] = source;
 				root.Inventory[source] = (output, kind);
 			}
+			return classifyTime;
 		}
 
 		/// <summary>
@@ -471,7 +731,11 @@ public static class ContentBuilder
 				}
 			}
 
-			if ( !found && !Directory.Exists( full ) ) report.Failed.Add( path );
+			if ( !found && !Directory.Exists( full ) )
+			{
+				report.Failed.Add( path );
+				report.Errors[path] = "not a source in any root";
+			}
 		}
 
 		Node Add( RootState root, string source )
@@ -482,6 +746,54 @@ public static class ContentBuilder
 			node = new Node { Root = root, Source = source, Output = output, Name = Name( root, source ), Kind = kind, Record = root.Store.All.GetValueOrDefault( source ) };
 			nodes[(root, source)] = node;
 			return node;
+		}
+
+		/// <summary>
+		/// Puts a child source in the inventory of the root it's in, the latest declaration's bytes standing for it. Why it
+		/// can't be, or null.
+		/// </summary>
+		string Declare( ChildSource child, Node declarer = null )
+		{
+			var root = roots.FirstOrDefault( x => x.InRoot( child.Source ) is not null );
+			if ( root is null ) return $"declares {child.Source}, which is outside every root of this build";
+
+			var source = root.InRoot( child.Source );
+			if ( File.Exists( child.Source ) ) return $"declares {source}, which is a file";
+			var kind = compiler.Classify( Path.GetExtension( source ), out var outputExtension );
+			if ( kind is not (AssetKind.Compiled or AssetKind.Described) ) return $"declares {source}, which isn't built";
+
+			var output = Path.ChangeExtension( source, outputExtension );
+			if ( root.SourceOf.TryGetValue( output, out var other ) && !string.Equals( other, source, StringComparison.OrdinalIgnoreCase ) ) return $"declares {source}, but {other} builds {output}";
+
+			// A path stands for one child: another compile declaring it with another fingerprint is a different one
+			if ( declarer is not null && declarers.ContainsKey( (root, source) ) && root.Declared[source].Fingerprint != child.Fingerprint ) return $"declares {source}, which another compile declared differently";
+
+			root.Store.CheckSource( source, output );
+			root.Declared[source] = child;
+
+			// Made from its declarer's bytes, as that compile's child would be, it reads no other compiled output: nothing to describe
+			root.Inventory[source] = (output, AssetKind.Compiled);
+			root.SourceOf[output] = source;
+			if ( declarer is not null )
+			{
+				if ( !declarers.TryGetValue( (root, source), out var by ) ) declarers[(root, source)] = by = [];
+				by.Add( declarer );
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// The child sources a compile declared, before what it read is looked up: false if one can't be, which fails it.
+		/// </summary>
+		bool Declare( Node node, CompileResult result )
+		{
+			foreach ( var child in result.Sources ?? [] )
+			{
+				if ( Declare( child, node ) is not { } error ) continue;
+				Fail( node, error, "" );
+				return false;
+			}
+			return true;
 		}
 
 		/// <summary>
@@ -509,17 +821,49 @@ public static class ContentBuilder
 		}
 
 		/// <summary>
+		/// Rebuild all owners of a relocated output in staging. Readers keep the last published file until a compile succeeds.
+		/// </summary>
+		void PlanRelocation( Node node )
+		{
+			var owners = node.Root.RelocatingOwners;
+			if ( owners is not { Count: > 0 } || node.Record is null ) return;
+
+			foreach ( var key in node.Record.Outputs.Keys )
+			{
+				var local = RootState.LocalKey( key );
+				if ( !owners.Remove( local, out var sources ) ) continue;
+
+				foreach ( var source in sources )
+					Add( node.Root, source ).RelocatingOutput = local;
+			}
+		}
+
+		/// <summary>
 		/// Finds what every node reads: from a fresh description if its own inputs changed, otherwise from
 		/// its record. Producers found are added and planned too, so a selection pulls in what it needs.
 		/// </summary>
-		async Task Plan()
+		async Task<(TimeSpan Fp, TimeSpan Own, TimeSpan Desc, TimeSpan Adopt)> Plan()
 		{
-			for ( var pending = nodes.Values.ToList(); pending.Count > 0; pending = nodes.Values.Where( x => !x.Planned ).ToList() )
+			TimeSpan fpTime = default, ownTime = default, descTime = default, adoptTime = default;
+			var sw = new Stopwatch();
+			while ( true )
 			{
-				LoadFingerprints( pending );
+				var pending = nodes.Values.Where( x => !x.Planned ).ToList();
+				if ( pending.Count == 0 ) return (fpTime, ownTime, descTime, adoptTime);
 
+				sw.Restart();
+				foreach ( var node in pending )
+					PlanRelocation( node );
+
+				LoadFingerprints( pending );
+				fpTime += sw.Elapsed;
+
+				sw.Restart();
 				var describable = pending.Where( x => x.Kind == AssetKind.Described ).ToList();
-				var self = await CheckAll( describable, x => SelfDirty( x ) ?? Shadowed( x ) );
+				var self = await CheckAll( describable, OwnDirty );
+				ownTime += sw.Elapsed;
+
+				sw.Restart();
 				var describe = describable.Where( x => self[x] is not null ).ToList();
 				var results = await RunJobs( describe, node => Compile( Job( node, JobMode.Describe ) ) );
 				var described = new Dictionary<Node, IReadOnlyList<PrerequisiteRead>>();
@@ -527,12 +871,15 @@ public static class ContentBuilder
 				{
 					report.Described.Add( describe[i].Name );
 
-					// Without a complete description nothing is known about what it reads
-					if ( results[i].Success ) described[describe[i]] = results[i].Prerequisites;
-					else Fail( describe[i], "describe failed", results[i].Log );
+					// Without a complete description nothing is known about what it reads, or declares
+					if ( !results[i].Success ) Fail( describe[i], "describe failed", results[i].Log );
+					else if ( Declare( describe[i], results[i] ) ) described[describe[i]] = results[i].Prerequisites;
 				}
+				descTime += sw.Elapsed;
 
+				sw.Restart();
 				await Adopt( pending, described );
+				adoptTime += sw.Elapsed;
 
 				foreach ( var node in pending )
 				{
@@ -572,7 +919,7 @@ public static class ContentBuilder
 			if ( request.Force ) return;
 
 			var rebuilt = await CheckAll( pending.Where( x => x.State == State.Waiting && x.Record is not null ).ToList(), OutputRebuilt );
-			var candidates = pending.Where( x => x.State == State.Waiting && (x.Record is null || (rebuilt[x] && RebuiltOutside( x ))) && File.Exists( x.Root.Resolve( x.Output ) ) && (x.Kind != AssetKind.Described || described.ContainsKey( x ) || x.Record is not null) ).ToList();
+			var candidates = pending.Where( x => x.State == State.Waiting && x.RelocatingOutput is null && (x.Record is null || (rebuilt[x] && RebuiltOutside( x ))) && File.Exists( x.Root.Resolve( x.Output ) ) && (x.Kind != AssetKind.Described || described.ContainsKey( x ) || x.Record is not null) ).ToList();
 			var results = await RunJobs( candidates, node => Compile( Job( node, JobMode.Adopt ) ) );
 
 			var adopted = new List<Node>();
@@ -586,6 +933,11 @@ public static class ContentBuilder
 				var outputs = result.Outputs.Select( x => AdoptedKey( root, x ) ).Distinct( StringComparer.OrdinalIgnoreCase ).ToList();
 				if ( outputs.Any( x => x is null || root.Locate( x ) is null ) || !outputs.Contains( node.Output, StringComparer.OrdinalIgnoreCase ) ) continue;
 
+				// A child built as a source of its own (its generated texture) is that node's output, and a read of this one,
+				// checked as the edit info checked what the child was made from
+				var children = outputs.Where( x => !string.Equals( x, node.Output, StringComparison.OrdinalIgnoreCase ) && root.SourceOf.TryGetValue( x, out var producer ) && root.Declared.ContainsKey( producer ) ).ToList();
+				outputs.RemoveAll( x => children.Contains( x, StringComparer.OrdinalIgnoreCase ) );
+
 				// An output only it owned that this build of it doesn't make is a compile's to remove
 				if ( node.Record is not null && Unshared( root, node.Record.Outputs.Keys.Where( x => !outputs.Contains( x, StringComparer.OrdinalIgnoreCase ) ), node.Source ).Any() ) continue;
 
@@ -593,7 +945,11 @@ public static class ContentBuilder
 				var reads = (described.TryGetValue( node, out var fresh ) ? fresh.Select( Read ).Where( x => x.File is not null && x.Producer != node ).ToList() : (node.Record?.Prerequisites ?? []).Select( x => (Producer: ProducerOfOutput( x.File ), File: Path.GetFullPath( x.File ), x.OrderOnly) ).ToList())
 					.Where( x => !outputs.Contains( AdoptedKey( root, x.File ), StringComparer.OrdinalIgnoreCase ) ).ToList();
 				var checkedReads = result.Inputs.Where( x => x.Game ).Select( x => Path.GetFullPath( x.Path ) ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+				checkedReads.UnionWith( children.Select( x => Path.GetFullPath( root.Resolve( x ) ) ) );
 				if ( reads.Any( x => !x.OrderOnly && !checkedReads.Contains( x.File ) ) ) continue;
+
+				// A read the output checked is one of its contents, even where its description only orders it
+				reads = reads.Select( x => x.OrderOnly && checkedReads.Contains( x.File ) ? x with { OrderOnly = false } : x ).ToList();
 
 				// Whatever else the output says it read (more than its description lists) is a read too, built first
 				reads.AddRange( checkedReads.Where( x => !reads.Any( r => string.Equals( r.File, x, StringComparison.OrdinalIgnoreCase ) ) && !outputs.Contains( AdoptedKey( root, x ), StringComparer.OrdinalIgnoreCase ) ).Select( x => (ProducerOfOutput( x ), x, false) ) );
@@ -644,7 +1000,33 @@ public static class ContentBuilder
 		/// built from changed since, so another compile may have rebuilt it. Changed bytes with nothing else changed
 		/// are damage, which the record's hash catches and a compile repairs.
 		/// </summary>
-		bool RebuiltOutside( Node node ) => (SelfDirty( node ) ?? Shadowed( node ) ?? ReadChanged( node, Producers( node ) )) is not null;
+		bool RebuiltOutside( Node node ) => (OwnDirty( node ) ?? ReadChanged( node, Producers( node ) )) is not null;
+
+		/// <summary>
+		/// Why its own inputs or reads' roots no longer match its record, checked again once a job has settled.
+		/// </summary>
+		(string Reason, List<(int Index, long Size, long Time)> InputRestamp) OwnDirtyCheck( Node node )
+		{
+			if ( node.Own is { } own && own.Record == node.Record && own.Settled == settled ) return (own.Reason, own.InputRestamp);
+			var reason = SelfDirty( node, out var inputRestamp ) ?? Shadowed( node ) ?? LostGenerated( node );
+			if ( node.RelocatingOutput is not null && node.Committed == 0 )
+				reason = $"rebuilding {node.RelocatingOutput} in the asset root";
+			if ( reason is not null ) inputRestamp = null;
+			node.Own = (node.Record, settled, reason, inputRestamp);
+			return (reason, inputRestamp);
+		}
+
+		/// <summary>
+		/// A generated texture it made itself is gone. It compiles anyway, and may now declare its textures as child
+		/// sources under other names, which only a fresh description finds before it compiles.
+		/// </summary>
+		static string LostGenerated( Node node )
+		{
+			var key = node.Record?.Outputs.Keys.FirstOrDefault( x => Path.GetFileName( x ).Contains( ".generated.", StringComparison.OrdinalIgnoreCase ) && node.Root.Resolve( x ) is not null && node.Root.Locate( x ) is null );
+			return key is null ? null : $"{key} is missing";
+		}
+
+		string OwnDirty( Node node ) => OwnDirtyCheck( node ).Reason;
 
 		/// <summary>
 		/// An output it owns has other bytes than its record says (see <see cref="RebuiltOutside"/>).
@@ -660,37 +1042,94 @@ public static class ContentBuilder
 		/// <summary>
 		/// A record of a compile: what it read, stamped as it is now, and the outputs it published.
 		/// </summary>
-		AssetRecord NewRecord( Node node, CompileResult result, Dictionary<string, FileStamp> outputs, List<RecordedPrerequisite> prerequisites ) => new()
+		AssetRecord NewRecord( Node node, CompileResult result, Dictionary<string, FileStamp> outputs, List<RecordedPrerequisite> prerequisites )
+		{
+			// Existing inputs as the disk spells them, so a case-sensitive disk finds them again next build
+			var inputs = result.Inputs.Select( x => x.Exists ? x with { Path = DiskCase.Existing( x.Path ) } : x ).ToList();
+			return NewRecord( node, result, inputs, outputs, prerequisites );
+		}
+
+		// A file a special dependency stands for (Covered) is read through it alone, so it's no input; a change to it during the
+		// compile still counts, as one to an input does
+		AssetRecord NewRecord( Node node, CompileResult result, List<InputFact> inputs, Dictionary<string, FileStamp> outputs, List<RecordedPrerequisite> prerequisites ) => new()
 		{
 			Source = node.Source,
 			Job = NewJob(),
 			Outputs = outputs,
-			Inputs = result.Inputs.Where( x => !x.Game ).DistinctBy( x => x.Path, StringComparer.OrdinalIgnoreCase ).Select( StampInput ).ToList(),
-			ChangedWhileCompiling = node.Launched != default && result.Inputs.Any( x => File.Exists( x.Path ) && File.GetLastWriteTimeUtc( x.Path ) >= node.Launched ),
+			Inputs = inputs.Where( x => !x.Game ).DistinctBy( x => x.Path, StringComparer.OrdinalIgnoreCase ).Select( StampInput ).ToList(),
+			ChangedWhileCompiling = node.Launched != default && inputs.Select( x => x.Path ).Concat( result.Covered ?? [] ).Any( x => File.Exists( x ) && File.GetLastWriteTimeUtc( x ) >= node.Launched ),
 			Special = result.Special.Distinct().ToList(),
 			Arguments = result.Arguments.Distinct().ToDictionary( x => x, x => arguments.GetValueOrDefault( x ) ),
 			Prerequisites = prerequisites,
+			Input = node.Root.Declared.GetValueOrDefault( node.Source )?.Bytes,
+			Fingerprint = node.Root.Declared.GetValueOrDefault( node.Source )?.Fingerprint ?? 0,
 		};
+
+		/// <summary>
+		/// Report each deletion as it happens, including those completed before a locked file stopped cleanup.
+		/// </summary>
+		bool RemoveDeferredOutputs()
+		{
+			var before = report.Changed.Count;
+			foreach ( var root in roots )
+			{
+				try
+				{
+					foreach ( var file in root.Store.RemoveDeferredOutputs() ) Changed( [file] );
+				}
+				catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+				{
+					report.Error = $"Could not finish deferred cleanup in {root.Def.Path}: {e.Message}";
+					return false;
+				}
+			}
+
+			return report.Changed.Count != before;
+		}
 
 		/// <summary>
 		/// Removes what was built from sources that no longer exist. A source this build doesn't compile (a
 		/// shader, a map) still exists, and its outputs stay.
 		/// </summary>
-		void RemoveDeletedSources( RootState root )
+		void RemoveDeletedSources( RootState root, List<AssetRecord> deleted )
 		{
-			foreach ( var record in root.Store.All.Values.Where( x => !File.Exists( Path.Combine( root.Def.Path, x.Source ) ) ).ToList() )
+			foreach ( var record in deleted.Where( x => x.Input is null && !File.Exists( Path.Combine( root.Def.Path, x.Source ) ) ) )
+				Remove( root, record );
+		}
+
+		/// <summary>
+		/// Removes child sources no record reads what they build any more. A record that failed to build again still reads
+		/// what it read before; one that never built (a first compile that failed) reads nothing.
+		/// </summary>
+		void RemoveUnread()
+		{
+			var read = roots.SelectMany( x => x.Store.All.Values ).SelectMany( x => x.Prerequisites ).Select( x => Path.GetFullPath( x.File ) ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+			foreach ( var root in roots )
 			{
-				var outputs = Unshared( root, record.Outputs.Keys, record.Source ).ToList();
-				try
+				foreach ( var record in root.Store.All.Values.Where( x => x.Input is not null && root.Declared.ContainsKey( x.Source ) ).ToList() )
 				{
-					Changed( root.Store.Publish( record.Source, NewJob(), null, new Dictionary<string, string>(), outputs, request.BeforeCommit ) );
-					report.Removed.Add( Name( root, record.Source ) );
+					if ( record.Outputs.Keys.Any( x => root.Resolve( x ) is { } path && read.Contains( Path.GetFullPath( path ) ) ) ) continue;
+
+					// A compile that declared it and failed may have no record yet, but an output from before that uses it
+					if ( declarers.TryGetValue( (root, record.Source), out var by ) && by.Any( x => x.State is State.Failed or State.Blocked && x.Root.Resolve( x.Output ) is { } output && File.Exists( output ) ) ) continue;
+					Remove( root, record );
 				}
-				catch ( PublishFailedException e )
-				{
-					report.Failed.Add( Name( root, record.Source ) );
-					report.Log.AppendLine( $"{Name( root, record.Source )}: {e.Message}" );
-				}
+			}
+		}
+
+		void Remove( RootState root, AssetRecord record )
+		{
+			var outputs = Unshared( root, record.Outputs.Keys, record.Source ).ToList();
+			try
+			{
+				Changed( root.Store.Publish( record.Source, NewJob(), null, new Dictionary<string, string>(), outputs, request.BeforeCommit ) );
+				report.Removed.Add( Name( root, record.Source ) );
+			}
+			catch ( PublishFailedException e )
+			{
+				report.Failed.Add( Name( root, record.Source ) );
+				report.Errors[Name( root, record.Source )] = e.Message;
+				report.Log.AppendLine( $"{Name( root, record.Source )}: {e.Message}" );
 			}
 		}
 
@@ -746,6 +1185,24 @@ public static class ContentBuilder
 		async Task ScheduleUntilDone( Dictionary<Task<CompileResult>, (Node Node, CompileJob Job)> running )
 		{
 			var queue = new List<Node>();
+			void ReportProgress( Node starting = null, Node compiled = null )
+			{
+				if ( request.CompileProgress is null ) return;
+
+				var active = running.Values.Select( x => x.Node );
+				if ( starting is not null ) active = active.Append( starting );
+
+				// One that runs again (its description missed a read), or that a cancel stopped, hasn't finished
+				if ( compiled is { Final: false } || report.Cancelled ) compiled = null;
+
+				// A source still waiting on what it reads compiles once that settles if it has no record, one with a record only if that changed
+				var started = report.Jobs.Count + (starting is null ? 0 : 1);
+				var total = started + queue.Count + nodes.Values.Count( x => x.State == State.Waiting && x.Record is null );
+				var names = active.Select( x => x.Root.Def.Mod ).Distinct( StringComparer.OrdinalIgnoreCase ).Order( StringComparer.OrdinalIgnoreCase );
+				var error = compiled?.State is State.Failed or State.Blocked ? report.Errors.GetValueOrDefault( compiled.Name, "" ) : null;
+				request.CompileProgress( new BuildProgress( report.Jobs.Count - running.Count, total, [.. names], compiled?.Name, [.. active.Select( x => x.Name )], error ) );
+			}
+
 			while ( true )
 			{
 				// Producers a compile turned out to read are planned like the rest before they run
@@ -765,11 +1222,11 @@ public static class ContentBuilder
 							continue;
 						}
 
-						var (reason, restamp) = dirty[node];
+						var (reason, outputRestamp, inputRestamp) = dirty[node];
 						if ( reason is null )
 						{
 							node.State = State.Clean;
-							if ( restamp is not null ) Restamp( node, restamp );
+							if ( outputRestamp is not null || inputRestamp is not null ) Restamp( node, outputRestamp, inputRestamp );
 							continue;
 						}
 
@@ -784,11 +1241,14 @@ public static class ContentBuilder
 
 				while ( running.Count < Math.Max( 1, request.MaxJobs ) && queue.Count > 0 && !token.IsCancellationRequested )
 				{
+					if ( running.Count > 0 && request.CanStartJob?.Invoke() == false ) break;
+
 					var node = queue[0];
 					queue.RemoveAt( 0 );
 					node.State = State.Running;
 					node.Started = ++clock;
 					node.Launched = DateTime.UtcNow;
+					ReportProgress( starting: node );
 					report.Jobs.Add( node.Name );
 
 					// A thread of its own, not the pool's, as it waits for the whole compile
@@ -815,10 +1275,12 @@ public static class ContentBuilder
 				var (finished, finishedJob) = running[done];
 				running.Remove( done );
 
+				settled++;
 				try { Finish( finished, done.Result, finishedJob.Staging ); }
-				finally { DeleteStaging( finishedJob.Staging ); }
+				finally { ReleaseStaging( finishedJob.Staging ); }
 
 				request.JobFinished?.Invoke( finished.Name );
+				ReportProgress( compiled: finished );
 			}
 		}
 
@@ -863,9 +1325,16 @@ public static class ContentBuilder
 		CompileJob Job( Node node, JobMode mode )
 		{
 			// Short: compiled paths under it have to fit the native MAX_PATH. Unique while the root is locked.
-			var staging = Path.Combine( node.Root.Def.StateDirectory, "staging", $"{Interlocked.Increment( ref jobs ):x}" );
+			// Reused once free: native keeps every staging path a job mounts for good, in a table of 65535.
+			var slot = freeStaging.TryTake( out var free ) ? free : Interlocked.Increment( ref jobs );
+			var staging = Path.Combine( node.Root.Def.StateDirectory, "staging", $"{slot:x}" );
 			Directory.CreateDirectory( staging );
-			return new CompileJob( node.Root.Def, mounts, Path.Combine( node.Root.Def.Path, node.Source ), staging, request.CompilerArgs, mode );
+			var source = Path.Combine( node.Root.Def.Path, node.Source );
+			if ( !node.Root.Declared.TryGetValue( node.Source, out var child ) ) return new CompileJob( node.Root.Def, mounts, source, staging, request.CompilerArgs, mode );
+
+			// Beside staging, which holds only outputs; it goes with it
+			File.WriteAllBytes( staging + ".input", child.Bytes );
+			return new CompileJob( node.Root.Def, mounts, source, staging, request.CompilerArgs, mode, new JobInput( staging + ".input", child.Fingerprint ) );
 		}
 
 		/// <summary>
@@ -879,7 +1348,7 @@ public static class ContentBuilder
 			catch ( Exception e ) { return new CompileResult( false, e.ToString(), [], [], [], [], [] ); }
 			finally
 			{
-				if ( !keep ) DeleteStaging( job.Staging );
+				if ( !keep ) ReleaseStaging( job.Staging );
 
 				var key = $"{Path.GetExtension( job.Source ).ToLowerInvariant()} {job.Mode.ToString().ToLowerInvariant()}";
 				lock ( report.JobTime )
@@ -914,6 +1383,7 @@ public static class ContentBuilder
 			}
 
 			var root = node.Root;
+			if ( !Declare( node, result ) ) return;
 			var reads = Reads( node, result, result.Outputs.Select( x => root.OutputKey( x, staging ) ).ToHashSet( StringComparer.OrdinalIgnoreCase ), file => File.Exists( file ) ? Hashing.File( file ) : "0" );
 
 			// Read something not yet built this run: its description missed it. Build it first and rerun,
@@ -956,6 +1426,7 @@ public static class ContentBuilder
 		{
 			node.State = State.Failed;
 			report.Failed.Add( node.Name );
+			report.Errors[node.Name] = $"{error}\n{log}".TrimEnd();
 			report.Log.AppendLine( $"{node.Name}: {error}\n{log}" );
 		}
 
@@ -963,6 +1434,7 @@ public static class ContentBuilder
 		{
 			node.State = State.Blocked;
 			report.Blocked.Add( node.Name );
+			report.Errors[node.Name] = error;
 			report.Log.AppendLine( $"{node.Name}: {error}" );
 		}
 
@@ -980,7 +1452,7 @@ public static class ContentBuilder
 				if ( producer == node ) continue;
 
 				var file = Path.GetFullPath( producer is not null ? producer.Root.Resolve( producer.Output ) : read.Compiled ?? read.Source + "_c" );
-				if ( producer is null && node.Root.Key( file ) is { } key && own.Contains( key ) ) continue;
+				if ( node.Root.Key( file ) is { } key && own.Contains( key ) ) continue;
 
 				reads.Add( (producer, new RecordedPrerequisite( file, hashOf( file ), ReadOutput( producer, file ), read.OrderOnly )) );
 			}
@@ -1045,19 +1517,36 @@ public static class ContentBuilder
 		}
 
 		/// <summary>
-		/// Why a node's own inputs, compiler or settings no longer match its record, or null.
+		/// Why a node's own inputs, compiler or settings no longer match its record, or null, with verified new stamps
+		/// for inputs whose time moved without changing bytes.
 		/// </summary>
-		string SelfDirty( Node node )
+		string SelfDirty( Node node, out List<(int Index, long Size, long Time)> inputRestamp )
 		{
+			inputRestamp = null;
 			var record = node.Record;
 			if ( record is null ) return "never built";
 			if ( record.ChangedWhileCompiling ) return "an input changed while it compiled";
 
-			foreach ( var input in record.Inputs )
+			// Built from a file and now declared, or the other way round, or declared as another child under its name
+			var declared = node.Root.Declared.GetValueOrDefault( node.Source );
+			if ( (record.Input is not null) != (declared is not null) ) return declared is null ? "is a file now" : "is a declared child now";
+			if ( declared is not null && declared.Fingerprint != record.Fingerprint ) return "declared differently";
+
+			for ( var i = 0; i < record.Inputs.Count; i++ )
 			{
+				var input = record.Inputs[i];
 				var file = new FileInfo( input.Path );
 				if ( file.Exists != input.Exists ) return $"{input.Path} {(file.Exists ? "appeared" : "is gone")}";
-				if ( file.Exists && (file.Length != input.Size || file.LastWriteTimeUtc.Ticks != input.Time) && Hashing.Checksum( file.FullName ) != input.Checksum ) return $"{input.Path} changed";
+				if ( file.Exists && (file.Length != input.Size || file.LastWriteTimeUtc.Ticks != input.Time) )
+				{
+					var sizeBefore = file.Length;
+					var timeBefore = file.LastWriteTimeUtc.Ticks;
+					if ( Hashing.Checksum( file.FullName ) != input.Checksum ) return $"{input.Path} changed";
+
+					var after = new FileInfo( file.FullName );
+					if ( after.Exists && after.Length == sizeBefore && after.LastWriteTimeUtc.Ticks == timeBefore )
+						(inputRestamp ??= []).Add( (i, sizeBefore, timeBefore) );
+				}
 			}
 
 			foreach ( var dependency in record.Special )
@@ -1087,6 +1576,9 @@ public static class ContentBuilder
 				if ( output is null ) return $"{prerequisite.File} is outside every root of this build";
 				if ( output.Length == 0 ) continue;
 
+				// A child source's output is in its declarer's root, whatever the mounts find first
+				if ( node.Root.InRoot( prerequisite.File ) is { } key && node.Root.SourceOf.TryGetValue( key, out var producer ) && node.Root.Declared.ContainsKey( producer ) ) continue;
+
 				var resolved = roots.LastOrDefault( x => x.SourceOf.ContainsKey( output ) )?.Resolve( output )
 					?? mounts.Reverse().Select( x => Path.GetFullPath( Path.Combine( x.Path, output ) ) ).FirstOrDefault( File.Exists );
 				if ( !string.Equals( resolved, Path.GetFullPath( prerequisite.File ), StringComparison.OrdinalIgnoreCase ) ) return $"{output} now resolves to {resolved ?? "nothing"}";
@@ -1095,19 +1587,24 @@ public static class ContentBuilder
 		}
 
 		/// <summary>
-		/// Why each node must compile, or null where its record still holds, with the new stamps of outputs whose bytes
-		/// are still what it records (a copy or a checkout moved their time). The producers of what they read are found
-		/// between the checks, as finding one adds it.
+		/// Why each node must compile, or null where its record still holds, with the new stamps of outputs and inputs
+		/// whose bytes are still what it records (a copy or a checkout moved their time). The producers of what they read
+		/// are found between the checks, as finding one adds it.
 		/// </summary>
-		async Task<Dictionary<Node, (string Reason, List<(string Key, FileStamp Stamp)> Restamp)>> Dirty( List<Node> nodes )
+		async Task<Dictionary<Node, (string Reason, List<(string Key, FileStamp Stamp)> Outputs, List<(int Index, long Size, long Time)> Inputs)>> Dirty( List<Node> nodes )
 		{
-			if ( request.Force ) return nodes.ToDictionary( x => x, _ => ("forced", (List<(string Key, FileStamp Stamp)>)null) );
-
-			var own = await CheckAll( nodes, x => (SelfDirty( x ) ?? Shadowed( x )) is { } reason ? (reason, null) : ChangedOutput( x ) );
-			var current = nodes.Where( x => own[x].Reason is null ).ToList();
+			var own = await CheckAll( nodes, node =>
+			{
+				if ( request.Force && node.Committed == 0 ) return ("forced", (List<(string, FileStamp)>)null, (List<(int, long, long)>)null);
+				var (reason, inputRestamp) = OwnDirtyCheck( node );
+				if ( reason is not null ) return (reason, null, null);
+				var (outReason, outRestamp) = ChangedOutput( node );
+				return (outReason, outRestamp, outReason is null ? inputRestamp : null);
+			} );
+			var current = nodes.Where( x => own[x].Item1 is null ).ToList();
 			var producers = current.ToDictionary( x => x, Producers );
 			var reads = await CheckAll( current, x => ReadChanged( x, producers[x] ) );
-			return nodes.ToDictionary( x => x, x => own[x].Reason is null && reads[x] is { } reason ? (reason, null) : own[x] );
+			return nodes.ToDictionary( x => x, x => own[x].Item1 is null && reads[x] is { } reason ? (reason, null, null) : own[x] );
 		}
 
 		/// <summary>
@@ -1126,20 +1623,32 @@ public static class ContentBuilder
 
 				var file = new FileInfo( path );
 				if ( file.Length == stamp.Size && file.LastWriteTimeUtc.Ticks == stamp.Time ) continue;
+				var sizeBefore = file.Length;
+				var timeBefore = file.LastWriteTimeUtc.Ticks;
 				if ( Hashing.File( file.FullName ) != stamp.Hash ) return ($"{key} was modified", null);
-				(restamp ??= []).Add( (key, stamp with { Size = file.Length, Time = file.LastWriteTimeUtc.Ticks }) );
+				var after = new FileInfo( file.FullName );
+				if ( after.Exists && after.Length == sizeBefore && after.LastWriteTimeUtc.Ticks == timeBefore )
+					(restamp ??= []).Add( (key, stamp with { Size = sizeBefore, Time = timeBefore }) );
 			}
 
 			return (null, restamp);
 		}
 
 		/// <summary>
-		/// A current node's record with its outputs' new stamps, so they aren't hashed again next build. Nothing moves; a
-		/// record that can't be written is only hashed again.
+		/// A current node's record with its outputs' and inputs' new stamps, so they aren't hashed again next build.
+		/// Nothing moves; a record that can't be written is only hashed again.
 		/// </summary>
-		static void Restamp( Node node, List<(string Key, FileStamp Stamp)> restamp )
+		static void Restamp( Node node, List<(string Key, FileStamp Stamp)> outputRestamp, List<(int Index, long Size, long Time)> inputRestamp )
 		{
-			foreach ( var (key, stamp) in restamp ) node.Record.Outputs[key] = stamp;
+			if ( outputRestamp is not null )
+			{
+				foreach ( var (key, stamp) in outputRestamp ) node.Record.Outputs[key] = stamp;
+			}
+			if ( inputRestamp is not null )
+			{
+				foreach ( var (index, size, time) in inputRestamp )
+					node.Record.Inputs[index] = node.Record.Inputs[index] with { Size = size, Time = time };
+			}
 			try { node.Root.Store.Rewrite( node.Source, node.Record ); }
 			catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException ) { }
 		}
@@ -1217,6 +1726,16 @@ public static class ContentBuilder
 			try { if ( Directory.Exists( dir ) ) Directory.Delete( dir, true ); }
 			catch ( IOException ) { }
 			catch ( UnauthorizedAccessException ) { }
+
+			try { File.Delete( dir + ".input" ); }
+			catch ( IOException ) { }
+			catch ( UnauthorizedAccessException ) { }
+		}
+
+		void ReleaseStaging( string dir )
+		{
+			DeleteStaging( dir );
+			if ( !Directory.Exists( dir ) && !File.Exists( dir + ".input" ) ) freeStaging.Add( Convert.ToInt32( Path.GetFileName( dir ), 16 ) );
 		}
 
 		sealed class NodeKey : IEqualityComparer<(RootState Root, string Source)>

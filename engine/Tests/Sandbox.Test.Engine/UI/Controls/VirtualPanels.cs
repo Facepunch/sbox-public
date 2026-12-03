@@ -328,6 +328,28 @@ public class VirtualPanelTest
 		Assert.IsFalse( cells[0].IsValid );
 	}
 
+	[TestMethod]
+	public void GridScrollingWithinARowKeepsCellStylesClean()
+	{
+		var root = CreateRoot();
+		var grid = new VirtualGrid { Parent = root };
+		grid.Style.Set( "width: 200px; height: 400px;" );
+		grid.ItemSize = new Vector2( 100, 100 );
+		grid.Items = MakeItems( 500 );
+
+		root.Layout();
+		root.Layout();
+
+		var cell = grid.GetChild( 0 );
+		Assert.IsFalse( cell.Style.IsDirty );
+
+		grid.ScrollOffset = new Vector2( 0, 25 );
+		grid.Tick();
+
+		Assert.AreSame( cell, grid.GetChild( 0 ) );
+		Assert.IsFalse( cell.Style.IsDirty );
+	}
+
 	/// <summary>
 	/// ItemSize round-trips through the grid layout and each axis is clamped to a minimum of 1.
 	/// </summary>

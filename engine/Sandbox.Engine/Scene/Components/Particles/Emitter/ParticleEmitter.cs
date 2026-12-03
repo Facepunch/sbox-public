@@ -41,7 +41,7 @@ public abstract class ParticleEmitter : Component, Component.ExecuteInEditor, Co
 	[Property, Range( 0, 1000 ), Group( "Emitter" )] public ParticleFloat RateOverDistance { get; set; } = 0.0f;
 
 	/// <summary>
-	/// 0-1, the life time of the emitter
+	/// Normalized progress through the emission window. During rate emission, each particle samples its own progress.
 	/// </summary>
 	public float Delta { get; private set; }
 
@@ -127,9 +127,9 @@ public abstract class ParticleEmitter : Component, Component.ExecuteInEditor, Co
 		if ( !target.Active ) return;
 		if ( suspended ) return;
 
+		var previousTime = time;
 		time += delta;
 
-		float runTime = time - EvaluatedDelay;
 		Delta = 0;
 
 		// not started yet
@@ -138,6 +138,13 @@ public abstract class ParticleEmitter : Component, Component.ExecuteInEditor, Co
 
 		if ( IsFinished )
 		{
+			// The last step can cross the end of the emission window.
+			if ( previousTime < EvaluatedDelay + EvaluatedDuration )
+			{
+				Delta = 1;
+				EmitOverTime( previousTime, EvaluatedDuration );
+			}
+
 			if ( !Loop )
 			{
 				if ( DestroyOnEnd && !Scene.IsEditor && target.Particles.Count == 0 )
@@ -172,12 +179,29 @@ public abstract class ParticleEmitter : Component, Component.ExecuteInEditor, Co
 			EmitOverDistance();
 		}
 
-		float targetEmission = GetRateCount() * runTime;
+		var runTime = time >= EvaluatedDelay + EvaluatedDuration ? EvaluatedDuration : time - EvaluatedDelay;
+		EmitOverTime( previousTime, runTime );
+	}
+
+	void EmitOverTime( float previousTime, float runTime )
+	{
+		float targetEmission = MathF.Ceiling( GetRateCount() * runTime );
+		if ( emitted >= targetEmission || target.IsFull ) return;
+
+		// Sample spawn curves across the active part of this step, even when the
+		// entire effect fits in one frame.
+		var end = Delta;
+		var start = previousTime.Remap( EvaluatedDelay, EvaluatedDelay + EvaluatedDuration, 0, 1 );
+		var first = emitted;
+		var count = MathF.Min( targetEmission - first, target.MaxParticles - target.ParticleCount );
+		var spacing = (end - start) / count;
 		while ( !target.IsFull && emitted < targetEmission )
 		{
 			emitted++;
+			Delta = MathF.Min( start + (emitted - first) * spacing, end );
 			Emit( target );
 		}
+		Delta = end;
 	}
 
 	public abstract bool Emit( ParticleEffect target );

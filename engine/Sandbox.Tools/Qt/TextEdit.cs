@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Reflection;
 
 
 [Flags]
@@ -276,7 +277,16 @@ namespace Editor
 			return TextCursor.CreateFromBlock( blockObj );
 		}
 
-		internal void InternalTextChanged() => OnTextChanged( PlainText );
+		internal void InternalTextChanged()
+		{
+			// The whole document crosses from Qt as a new string, which for a long one (the console's thousand lines, a change per
+			// message) costs far more than the change. Only fetch it for a listener or a subclass that overrides the handler.
+			if ( TextChanged is null && !OverridesOnTextChanged ) return;
+			OnTextChanged( PlainText );
+		}
+
+		bool OverridesOnTextChanged => overridesOnTextChanged ??= GetType().GetMethod( nameof( OnTextChanged ), BindingFlags.Instance | BindingFlags.NonPublic, [typeof( string )] )?.DeclaringType != typeof( TextEdit );
+		bool? overridesOnTextChanged;
 
 		/// <summary>
 		/// Called when text changed.

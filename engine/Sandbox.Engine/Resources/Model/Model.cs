@@ -57,6 +57,7 @@ public sealed partial class Model : Resource
 
 		_physics?.Dispose();
 		_physics = default;
+		_physicsBounds = null;
 
 		_morphs?.Dispose();
 		_morphs = null;
@@ -88,6 +89,12 @@ public sealed partial class Model : Resource
 		BaseModel = default;
 
 		MeshInfo = null;
+		ResetTraceTriangles();
+
+		// Native gave every scene object of it new mesh instances: their managed draws and flags follow
+		SceneObject.ModelReloaded( this );
+
+		Rendering.LightmapGeometry.Forget( this );
 
 		IToolsDll.Current?.RunEvent( "model.reload", this );
 

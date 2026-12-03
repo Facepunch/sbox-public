@@ -38,6 +38,7 @@ public struct NetListChangeEvent<T>
 /// </code>
 /// </para>
 /// </summary>
+[Expose]
 public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkProperty, IDisposable, IList, IList<T>, IReadOnlyList<T>
 {
 	/// <summary>
@@ -472,8 +473,13 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 			NewValue = (e.NewItems is not null && e.NewItems.Count > 0) ? (T)e.NewItems[0] : default
 		};
 
+		// Record this mutation before callbacks can enqueue another one.
+		RecordChange( e );
 		OnChanged?.InvokeWithWarning( changeEvent );
+	}
 
+	private void RecordChange( NotifyCollectionChangedEventArgs e )
+	{
 		if ( !CanWriteChanges() )
 			return;
 

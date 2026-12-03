@@ -11,6 +11,20 @@ PartyDeck
 	pointer-events: none;
 	z-index: 500;
 
+	// Under the window at the dock button it came up from - placed in PartyDeck.PinOverDock, in once the window's up
+	> .flyout-arrow
+	{
+		@include platform-flyout-arrow( #0e1017 );
+		bottom: auto;
+		opacity: 0;
+		transition: opacity 0.1s ease-out;
+
+		&.on
+		{
+			opacity: 1;
+		}
+	}
+
 	.floating-window
 	{
 		@include platform-surface;
@@ -21,31 +35,28 @@ PartyDeck
 		// No edge - FloatingWindow's own sheet gives it one, the platform's panels have none
 		border-width: 0px;
 
-		// Over the platform menu's dock - unseen till it's been put there, then fading in as it grows up out of what it
-		// came from (PartyDeck.Grow)
-		&.on-platform
+		// Over the dock - unseen till it's been put there, then fading in as it grows up out of what it came from
+		// (PartyDeck.Grow)
+		opacity: 0;
+		transition: opacity 0.15s ease-out;
+
+		&.pinned
+		{
+			opacity: 1;
+		}
+
+		// Put away - fading back down into the dock
+		&:outro
 		{
 			opacity: 0;
-			transition: opacity 0.15s ease-out;
+			transform: translateY( 12px );
+			transition: opacity 0.12s ease-in, transform 0.12s ease-in;
+		}
 
-			&.pinned
-			{
-				opacity: 1;
-			}
-
-			// Put away - fading back down into the dock
-			&:outro
-			{
-				opacity: 0;
-				transform: translateY( 12px );
-				transition: opacity 0.12s ease-in, transform 0.12s ease-in;
-			}
-
-			// No titlebar - it isn't dragged here, and has nothing to close or minimize
-			.floating-window-header
-			{
-				display: none;
-			}
+		// No titlebar - it isn't dragged here, and has nothing to close or minimize
+		.floating-window-header
+		{
+			display: none;
 		}
 
 		.floating-window-icon, .floating-window-title, .floating-window-control, .floating-window-restore
@@ -94,10 +105,13 @@ PartyDeck
 
 }
 
-// Clips what's in the window to the height it's easing to (PartyDeck.EaseHeight)
+// Clips what's in the window to the height it's easing to (PartyDeck.EaseHeight). What's in it sits on its bottom, as the
+// window does on the dock - so it's the top that's revealed or tucked away as it grows and shrinks, and the controls
+// along the bottom stay put
 PartyDeck .party-deck-sizer
 {
 	flex-direction: column;
+	justify-content: flex-end;
 	flex-shrink: 0;
 	overflow: hidden;
 }
@@ -109,8 +123,23 @@ PartyDeck .party-deck-content
 	flex-grow: 0;
 	flex-shrink: 0;
 	justify-content: flex-start;
-	gap: 14px;
+	gap: 10px;
 	padding: 14px $front-inset;
+
+	// Just made - the party's bar and faces rise into place as the window settles down to fit them, the faces a beat
+	// behind
+	&.just-made > PanelHead, &.just-made > .members
+	{
+		animation-name: party-made-in;
+		animation-duration: 0.35s;
+		animation-timing-function: ease-out;
+		animation-fill-mode: both;
+	}
+
+	&.just-made > .members
+	{
+		animation-delay: 0.08s;
+	}
 
 	// A new party's bar, and the party's on the platform menu - in the window's own padding already, so none of its
 	// own; its tile on the window's edge
@@ -118,123 +147,6 @@ PartyDeck .party-deck-content
 	{
 		height: 34px;
 		padding: 0;
-	}
-
-	.party-play
-	{
-		align-items: center;
-		gap: 8px;
-
-		// One button for the lot, the same size, sharing the row - blue to play or get ready, grey with its tick once
-		// you are
-		.play-button, .ready-button
-		{
-			@include platform-text-button( 40px, 13.5px, 17px );
-			justify-content: center;
-			padding: 0 18px;
-
-			flex-grow: 1;
-			flex-basis: 0;
-		}
-
-		.play-button
-		{
-			@include platform-button-primary;
-		}
-
-		.ready-button iconpanel
-		{
-			color: $platform-reward;
-		}
-	}
-
-	// The game we're headed into, behind everything - just a wash on the left under its thumbnail.
-	// The card clips it to its corners.
-	> .game-art
-	{
-		position: absolute;
-		left: 0;
-		top: 0;
-		right: 0;
-		bottom: 0;
-		pointer-events: none;
-		z-index: -1;
-		background-size: cover;
-		background-position: center;
-		// Half strength at the left edge, gone just past halfway across.
-		// White shows, black hides - same as the player list's mask
-		opacity: 0.5;
-		mask-image: linear-gradient( 90deg, white 0%, black 60% );
-	}
-
-	.current-game
-	{
-		flex-grow: 1;
-		flex-shrink: 1;
-		width: 0;
-		border-radius: $platform-pill;
-		align-items: center;
-		gap: 8px;
-		min-width: 0;
-
-		&.editable
-		{
-			cursor: pointer;
-			&:hover { background-color: $platform-hover-wash; }
-		}
-
-		&.empty label { color: $platform-muted; }
-
-		.game-summary
-		{
-			flex-direction: column;
-			flex-grow: 1;
-			flex-shrink: 1;
-			min-width: 0;
-		}
-
-		.game-thumb, icon
-		{
-			width: 28px;
-			height: 28px;
-			flex-shrink: 0;
-		}
-
-		// Round, as the faces under it are
-		.game-thumb
-		{
-			border-radius: 50%;
-			background-size: cover;
-			background-position: center;
-		}
-
-		icon
-		{
-			font-family: "Material Icons";
-			font-size: 22px;
-			align-items: center;
-			justify-content: center;
-			color: $platform-muted;
-		}
-
-		label
-		{
-			min-width: 0;
-			flex-shrink: 1;
-			font-size: 12px;
-			font-weight: 600;
-			color: $platform-text;
-			white-space: nowrap;
-			overflow: hidden;
-			text-overflow: ellipsis;
-		}
-
-		.game-capacity
-		{
-			font-size: 10px;
-			font-weight: 400;
-			color: $platform-muted;
-		}
 	}
 
 	.head
@@ -363,6 +275,37 @@ PartyDeck .party-deck-content
 			color: $platform-danger;
 		}
 
+		// Public or friends only - green and unlocked when anyone can join. The lock pops as it's flipped: an animation
+		// of each state's own, so changing state starts it again
+		&.privacy
+		{
+			transition: background-color 0.25s ease-out, border-color 0.25s ease-out;
+
+			iconpanel
+			{
+				transition: color 0.25s ease-out;
+				animation-duration: 0.4s;
+				animation-timing-function: ease-out;
+			}
+
+			&.friends iconpanel
+			{
+				animation-name: party-lock;
+			}
+
+			&.public
+			{
+				background-color: rgba( $platform-good, 0.18 );
+				border-color: rgba( $platform-good, 0.45 );
+
+				iconpanel
+				{
+					color: $platform-good;
+					animation-name: party-unlock;
+				}
+			}
+		}
+
 		&.settings, &.privacy
 		{
 			&.disabled { pointer-events: none; }
@@ -397,7 +340,7 @@ PartyDeck .party-deck-content
 		align-items: center;
 		gap: 8px;
 
-		PartyMember Avatar .avatar, .open-seat, PartyPendingSeat Avatar .avatar
+		PartyMember Avatar .avatar, PartyPendingSeat Avatar .avatar
 		{
 			width: 44px;
 			height: 44px;
@@ -407,34 +350,35 @@ PartyDeck .party-deck-content
 		{
 			gap: 6px;
 
-			PartyMember Avatar .avatar, .open-seat, PartyPendingSeat Avatar .avatar
+			PartyMember Avatar .avatar, PartyPendingSeat Avatar .avatar
 			{
 				width: 38px;
 				height: 38px;
 			}
 		}
 	}
+}
 
-	// An open seat invites another friend into the party - a rounded square, like the faces.
-	.open-seat
-	{
-		@include platform-tool( 34px, 18px );
-		pointer-events: all;
+// Locked - drops in and settles
+@keyframes party-lock
+{
+	0% { transform: scale( 1.3 ) translateY( -3px ); }
+	45% { transform: scale( 0.85 ) translateY( 1px ); }
+	100% { transform: scale( 1 ) translateY( 0 ); }
+}
 
-		icon
-		{
-			width: 100%;
-			text-align: center;
-		}
+// Unlocked - springs open, tipping back
+@keyframes party-unlock
+{
+	0% { transform: scale( 0.8 ) rotate( 0deg ); }
+	40% { transform: scale( 1.25 ) rotate( -14deg ); }
+	70% { transform: scale( 0.95 ) rotate( 4deg ); }
+	100% { transform: scale( 1 ) rotate( 0deg ); }
+}
 
-		&:hover
-		{
-			sound-in: "ui.button.over";
-		}
-
-		&:active
-		{
-			sound-in: "ui.button.press";
-		}
-	}
+// The party once it's made, in place of its setup
+@keyframes party-made-in
+{
+	0% { opacity: 0; transform: translateY( 8px ); }
+	100% { opacity: 1; transform: translateY( 0 ); }
 }

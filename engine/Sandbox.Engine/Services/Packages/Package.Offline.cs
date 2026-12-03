@@ -24,15 +24,25 @@ public partial class Package
 		return package;
 	}
 
+	static readonly ProfileScope CpuRememberForOffline = new( "Package.RememberForOffline" );
+
 	/// <summary>
 	/// Keep what the backend told us about this package, so it can be installed again offline
 	/// </summary>
 	internal void RememberForOffline()
 	{
-		if ( this is not RemotePackage { Dto: { } dto } )
-			return;
+		using var cpu = CpuRememberForOffline.Start();
+		if ( this is RemotePackage { Dto: { } dto } )
+			ServiceCache.WriteDisk( OfflineCacheKey( FullIdent ), dto );
+	}
 
-		ServiceCache.WriteDisk( OfflineCacheKey( FullIdent ), dto );
+	internal Task RememberForOfflineAsync()
+	{
+		using var cpu = CpuRememberForOffline.Start();
+		if ( this is not RemotePackage { Dto: { } dto } )
+			return Task.CompletedTask;
+
+		return ServiceCache.WriteDiskAsync( OfflineCacheKey( FullIdent ), dto );
 	}
 
 	static string OfflineCacheKey( string packageIdent ) => $"package.{packageIdent}";

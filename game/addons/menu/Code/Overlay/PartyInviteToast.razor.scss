@@ -161,7 +161,7 @@ PartyInviteToast
 
 	i
 	{
-		font-family: "Material Icons";
+		font-family: "Material Symbols Outlined";
 	}
 
 	.avatar
@@ -265,6 +265,14 @@ PartyInviteToast
 		font-size: 11px;
 		font-weight: 500;
 		color: $platform-muted;
+	}
+
+	.menu-hint
+	{
+		margin-top: 2px;
+		font-size: 12px;
+		color: #d6e2f7;
+		white-space: normal;
 	}
 
 	//

@@ -150,7 +150,7 @@ public class SceneLineObject : SceneCustomObject
 		[VertexLayout.TexCoord] public Vector2 TextureCoord = default;
 	}
 
-	private static ComputeShader _cs = new( "line_cs" );
+	private static ComputeShader _cs = new( "shaders/passes/frame/line_cs.shader" );
 	private RenderAttributes _csAttributes = new();
 	private GpuBuffer<LinePoint> _pointBuffer;
 	private GpuBuffer<LineVertex> _vertexBuffer;
@@ -159,6 +159,11 @@ public class SceneLineObject : SceneCustomObject
 	private static readonly SamplerState ClampSampler = new() { Filter = FilterMode.Anisotropic, MaxAnisotropy = 8, AddressModeU = TextureAddressMode.Clamp, AddressModeV = TextureAddressMode.Clamp };
 	private LinePoint[] _points = [];
 	private readonly CommandList _commandList = new( "SceneLine" );
+
+	// The points' upload and the dispatch making the vertices from them, recorded before the draw (or for a whole run of
+	// objects before their draws, PrepareRunDraw), and whether that's been done for the next draw
+	private readonly CommandList _generateList = new( "SceneLine vertices" );
+	private bool _prepared;
 	private BBox _bounds;
 
 	private int _pointCount;
@@ -306,6 +311,8 @@ public class SceneLineObject : SceneCustomObject
 		_indexBuffer = default;
 
 		_commandList.Reset();
+		_generateList.Reset();
+		_prepared = false;
 	}
 
 	private int CalculateIndexCount()
@@ -335,6 +342,8 @@ public class SceneLineObject : SceneCustomObject
 	private void BuildCommandList()
 	{
 		_commandList.Reset();
+		_generateList.Reset();
+		_prepared = false;
 
 		var indexCount = CalculateIndexCount();
 
@@ -345,22 +354,16 @@ public class SceneLineObject : SceneCustomObject
 			return;
 
 		// Upload point data to GPU (deferred to render thread)
-		_commandList.SetBufferData( _pointBuffer, _points, 0, _pointCount );
+		_generateList.SetBufferData( _pointBuffer, _points, 0, _pointCount );
 
-		// Compute shader attributes
-		_commandList.Attributes.Set( "PointBuffer", (GpuBuffer)_pointBuffer );
-		_commandList.Attributes.Set( "VertexBuffer", (GpuBuffer)_vertexBuffer );
-		_commandList.Attributes.Set( "IndexBuffer", (GpuBuffer)_indexBuffer );
-		_commandList.Attributes.Set( "PointCount", _pointCount );
-		_commandList.Attributes.Set( "FaceMode", _csAttributes.GetInt( "FaceMode" ) );
-		_commandList.Attributes.Set( "StartCap", _csAttributes.GetInt( "StartCap" ) );
-		_commandList.Attributes.Set( "EndCap", _csAttributes.GetInt( "EndCap" ) );
-		_commandList.Attributes.Set( "TessellationLevel", _csAttributes.GetInt( "TessellationLevel" ) );
-		_commandList.Attributes.Set( "RoundedCapSegments", _csAttributes.GetInt( "RoundedCapSegments" ) );
-		_commandList.DispatchCompute( _cs, _pointCount, 1, 1 );
+		// Compute shader attributes, set for the draw after it too
+		SetComputeAttributes( _generateList );
+		_generateList.DispatchCompute( _cs, _pointCount, 1, 1 );
 
-		_commandList.ResourceBarrierTransition( (GpuBuffer)_vertexBuffer, ResourceState.UnorderedAccess, ResourceState.VertexOrIndexBuffer );
-		_commandList.ResourceBarrierTransition( (GpuBuffer)_indexBuffer, ResourceState.UnorderedAccess, ResourceState.VertexOrIndexBuffer );
+		_generateList.ResourceBarrierTransition( (GpuBuffer)_vertexBuffer, ResourceState.UnorderedAccess, ResourceState.VertexOrIndexBuffer );
+		_generateList.ResourceBarrierTransition( (GpuBuffer)_indexBuffer, ResourceState.UnorderedAccess, ResourceState.VertexOrIndexBuffer );
+
+		SetComputeAttributes( _commandList );
 
 		// Setup and draw using sceneobjects attributes... this needs a good refactor.
 		if ( Lighting )
@@ -371,9 +374,32 @@ public class SceneLineObject : SceneCustomObject
 		_commandList.DrawIndexed( _vertexBuffer, (GpuBuffer)_indexBuffer, Material, 0, indexCount, Attributes );
 	}
 
+	void SetComputeAttributes( CommandList list )
+	{
+		list.Attributes.Set( "PointBuffer", (GpuBuffer)_pointBuffer );
+		list.Attributes.Set( "VertexBuffer", (GpuBuffer)_vertexBuffer );
+		list.Attributes.Set( "IndexBuffer", (GpuBuffer)_indexBuffer );
+		list.Attributes.Set( "PointCount", _pointCount );
+		list.Attributes.Set( "FaceMode", _csAttributes.GetInt( "FaceMode" ) );
+		list.Attributes.Set( "StartCap", _csAttributes.GetInt( "StartCap" ) );
+		list.Attributes.Set( "EndCap", _csAttributes.GetInt( "EndCap" ) );
+		list.Attributes.Set( "TessellationLevel", _csAttributes.GetInt( "TessellationLevel" ) );
+		list.Attributes.Set( "RoundedCapSegments", _csAttributes.GetInt( "RoundedCapSegments" ) );
+	}
+
+	internal override bool PreparesRunDraw => !IsGameDrawn;
+
+	internal override void PrepareRunDraw()
+	{
+		_generateList.ExecuteOnRenderThread();
+		_prepared = true;
+	}
+
 	public override void RenderSceneObject()
 	{
 		base.RenderSceneObject();
+		if ( !_prepared ) _generateList.ExecuteOnRenderThread();
+		_prepared = false;
 		_commandList.ExecuteOnRenderThread();
 	}
 }

@@ -7,6 +7,12 @@ public readonly ref partial struct Painter
 {
 	PainterBatcher Output => GetActiveContext().Batcher;
 
+	/// <summary>The context this painter records through, without starting its drawing state.</summary>
+	internal Context RecordingContext => GetActiveContext();
+
+	/// <summary>The batch this painter records into, without starting its drawing state.</summary>
+	internal PainterBatcher Batcher => Output;
+
 	internal Scissoring DestinationClip => Output.Destination.Scissor;
 	internal float InheritedOpacity => GetActiveContext().InheritedOpacity;
 	internal BlendMode InheritedBlendMode => GetActiveContext().InitialBlendMode;
@@ -154,7 +160,7 @@ public readonly ref partial struct Painter
 			_volatile = output.Volatile;
 			_index = output.PushTarget();
 			var commands = output.CommandList;
-			_target = commands.GetRenderTarget( name, (int)bounds.Width, (int)bounds.Height, ImageFormat.RGBA8888, ImageFormat.None, numMips: numMips );
+			_target = commands.GetRenderTarget( name, LayerTargetSize( (int)bounds.Width ), LayerTargetSize( (int)bounds.Height ), ImageFormat.RGBA8888, ImageFormat.None, MultisampleAmount.MultisampleNone, numMips, engineOwned: true );
 			_checkpoint = commands.GetCheckpoint();
 			try
 			{

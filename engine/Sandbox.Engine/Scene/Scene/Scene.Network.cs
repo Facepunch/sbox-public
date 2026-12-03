@@ -1,11 +1,18 @@
 ﻿using Sandbox.Network;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
+using NumericVector3 = System.Numerics.Vector3;
 
 namespace Sandbox;
 
 public partial class Scene : GameObject
 {
+	static readonly ProfileScope CpuNetworkUpdate = new( "Scene.NetworkUpdate" );
+	static readonly ProfileScope CpuNetworkSnapshots = new( "Scene.NetworkSnapshots" );
+	static readonly ProfileScope CpuNetworkProbeChanges = new( "Networking.ProbeChanges" );
+	static readonly ProfileScope CpuNetworkSendSnapshots = new( "Networking.BuildAndSendSnapshots" );
+
 	[Obsolete( "Moved to ProjectSettings.Networking.UpdateRate" )]
 	public float NetworkFrequency { get; set; }
 
@@ -96,6 +103,7 @@ public partial class Scene : GameObject
 	/// </summary>
 	internal void SceneNetworkUpdate()
 	{
+		using var cpu = CpuNetworkUpdate.Start();
 		DrainWorkerThreadNetworkWakes();
 
 		_networkMapInstanceCache.Clear();
@@ -106,6 +114,13 @@ public partial class Scene : GameObject
 			_dirtyNetworkObjects.RemoveAll( static obj => !obj.IsValid );
 			_awakeNetworkObjects.RemoveAll( static obj => !obj.IsValid );
 			return;
+		}
+
+		// The host culls what it sends by the maps' visibility: have it read before the first client needs it
+		if ( Networking.IsHost )
+		{
+			for ( var i = 0; i < _networkMapInstanceCache.Count; i++ )
+				_networkMapInstanceCache[i].GetNetworkMap()?.PrefetchVisibility();
 		}
 
 		var now = RealTime.NowDouble;
@@ -127,6 +142,7 @@ public partial class Scene : GameObject
 	/// </summary>
 	internal void SceneNetworkSnapshots()
 	{
+		using var cpu = CpuNetworkSnapshots.Start();
 		if ( !_sendSnapshots )
 			return;
 
@@ -167,30 +183,42 @@ public partial class Scene : GameObject
 			}
 		}
 
-		ProbeCleanNetworkObjects( _sendConnections );
-
-		// Partition objects into dirty (pending changes) and clean (fully ACK'd).
-		// Dirty objects are processed first so they end up in earlier clusters,
-		// which are less likely to be delayed under network congestion.
-		_snapshotObjects.Clear();
-		_cleanSnapshotObjects.Clear();
-
-		PartitionSnapshotObjects( _dirtyNetworkObjects );
-		PartitionSnapshotObjects( _awakeNetworkObjects );
-
-		_snapshotObjects.AddRange( _cleanSnapshotObjects );
-
-		// If we're the host, include any GameObjectSystems.
-		if ( Networking.IsHost )
+		// The probe and send loops test many objects against the same connection and map origin.
+		_networkVisibilityThread = Environment.CurrentManagedThreadId;
+		try
 		{
-			foreach ( var gameObjectSystem in systems.Values )
-			{
-				if ( gameObjectSystem.HasSyncProperties )
-					_snapshotObjects.Add( gameObjectSystem );
-			}
-		}
+			using ( CpuNetworkProbeChanges.Start() ) ProbeCleanNetworkObjects( _sendConnections );
 
-		system.DeltaSnapshots.Send( CollectionsMarshal.AsSpan( _snapshotObjects ), _sendConnections );
+			// Partition objects into dirty (pending changes) and clean (fully ACK'd).
+			// Dirty objects are processed first so they end up in earlier clusters,
+			// which are less likely to be delayed under network congestion.
+			_snapshotObjects.Clear();
+			_cleanSnapshotObjects.Clear();
+
+			PartitionSnapshotObjects( _dirtyNetworkObjects );
+			PartitionSnapshotObjects( _awakeNetworkObjects );
+
+			_snapshotObjects.AddRange( _cleanSnapshotObjects );
+
+			// If we're the host, include any GameObjectSystems.
+			if ( Networking.IsHost )
+			{
+				foreach ( var gameObjectSystem in systems.Values )
+				{
+					if ( gameObjectSystem.HasSyncProperties )
+						_snapshotObjects.Add( gameObjectSystem );
+				}
+			}
+
+			using ( CpuNetworkSendSnapshots.Start() ) system.DeltaSnapshots.Send( CollectionsMarshal.AsSpan( _snapshotObjects ), _sendConnections );
+		}
+		finally
+		{
+			_networkVisibilityThread = 0;
+			foreach ( var row in _networkVisibilityRows.Values )
+				ArrayPool<uint>.Shared.Return( row.Words );
+			_networkVisibilityRows.Clear();
+		}
 
 		RetireSettledNetworkObjects( Time.NowDouble );
 
@@ -279,7 +307,7 @@ public partial class Scene : GameObject
 
 		foreach ( var target in networkedObjects )
 		{
-			if ( target.GameObject?.IsDestroyed ?? true )
+			if ( !target.CanSerializeCreate( includeLocalObjects ) )
 				continue;
 
 			// Filter on the root's real visibility, not ShouldTransmit which is stale for a fresh join.
@@ -301,7 +329,7 @@ public partial class Scene : GameObject
 		var current = target;
 		while ( current is not null )
 		{
-			if ( current.GameObject?.IsDestroyed ?? true )
+			if ( !current.CanSerializeCreate( includeLocalObjects ) )
 				break;
 
 			if ( !included.Add( current ) )
@@ -407,25 +435,52 @@ public partial class Scene : GameObject
 	readonly List<Connection> _sendConnectionList = new();
 	Connection[] _sendConnections = [];
 	readonly List<Connection> _clientTickConnections = new();
+	readonly Dictionary<(Connection, WorldVisibility, NumericVector3), (uint[] Words, bool AllVisible)> _networkVisibilityRows = new();
+	int _networkVisibilityThread;
+
+	ReadOnlySpan<uint> GetNetworkVisibilityRow( Connection target, WorldVisibility visibility, NumericVector3 origin, ReadOnlySpan<NumericVector3> sources )
+	{
+		var key = (target, visibility, origin);
+		if ( !_networkVisibilityRows.TryGetValue( key, out var row ) )
+		{
+			var words = ArrayPool<uint>.Shared.Rent( visibility.VisibilityWordCount );
+			try
+			{
+				row = (words, visibility.Gather( sources, origin, words ));
+				_networkVisibilityRows.Add( key, row );
+			}
+			catch
+			{
+				ArrayPool<uint>.Shared.Return( words );
+				throw;
+			}
+		}
+
+		return row.AllVisible ? default : row.Words;
+	}
 
 	/// <summary>
 	/// Are these bounds visible to the specified <see cref="Connection"/>?
 	/// </summary>
-	public unsafe bool IsBBoxVisibleToConnection( Connection target, BBox box )
+	public bool IsBBoxVisibleToConnection( Connection target, BBox box )
 	{
-		var sources = target.VisibilityOrigins;
+		var sources = MemoryMarshal.Cast<Vector3, NumericVector3>( target.VisibilityOrigins.AsSpan() );
+		var useCachedRow = _networkVisibilityThread == Environment.CurrentManagedThreadId;
 
+		// Every map's visibility has to agree; a map without any sees everything
 		for ( var i = 0; i < _networkMapInstanceCache.Count; i++ )
 		{
-			var pvs = _networkMapInstanceCache[i].GetNetworkPvs();
-			if ( !pvs.IsValid || pvs.IsEmptyPVS() )
+			var map = _networkMapInstanceCache[i].GetNetworkMap();
+			var visibility = map?.Visibility;
+			if ( visibility is null || visibility.IsEmpty )
 				continue;
 
-			fixed ( Vector3* sourcePtr = sources )
-			{
-				if ( !pvs.IsAbsBoxInPVS( sources.Length, (IntPtr)sourcePtr, box.Mins, box.Maxs ) )
-					return false;
-			}
+			NumericVector3 origin = map.Origin;
+			var visible = useCachedRow
+				? visibility.IsBoxVisibleFromRow( GetNetworkVisibilityRow( target, visibility, origin, sources ), box.Mins, box.Maxs, origin )
+				: visibility.IsBoxVisible( sources, box.Mins, box.Maxs, origin );
+			if ( !visible )
+				return false;
 		}
 
 		return true;
@@ -434,21 +489,24 @@ public partial class Scene : GameObject
 	/// <summary>
 	/// Is a position visible to the specified <see cref="Connection"/>?
 	/// </summary>
-	public unsafe bool IsPointVisibleToConnection( Connection target, Vector3 position )
+	public bool IsPointVisibleToConnection( Connection target, Vector3 position )
 	{
-		var sources = target.VisibilityOrigins;
+		var sources = MemoryMarshal.Cast<Vector3, NumericVector3>( target.VisibilityOrigins.AsSpan() );
+		var useCachedRow = _networkVisibilityThread == Environment.CurrentManagedThreadId;
 
 		for ( var i = 0; i < _networkMapInstanceCache.Count; i++ )
 		{
-			var pvs = _networkMapInstanceCache[i].GetNetworkPvs();
-			if ( !pvs.IsValid || pvs.IsEmptyPVS() )
+			var map = _networkMapInstanceCache[i].GetNetworkMap();
+			var visibility = map?.Visibility;
+			if ( visibility is null || visibility.IsEmpty )
 				continue;
 
-			fixed ( Vector3* sourcePtr = sources )
-			{
-				if ( !pvs.IsInPVS( sources.Length, (IntPtr)sourcePtr, position ) )
-					return false;
-			}
+			NumericVector3 origin = map.Origin;
+			var visible = useCachedRow
+				? visibility.IsPointVisibleFromRow( GetNetworkVisibilityRow( target, visibility, origin, sources ), position, origin )
+				: visibility.IsPointVisible( sources, position, origin );
+			if ( !visible )
+				return false;
 		}
 
 		return true;

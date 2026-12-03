@@ -7,10 +7,12 @@ public partial class Scene : GameObject
 	/// </summary>
 	public override void RunEvent<T>( Action<T> action, FindMode find = FindMode.EnabledInSelfAndDescendants )
 	{
+		var profiling = Profiler.ScopesActive;
 		foreach ( var c in Query<T>() )
 		{
 			try
 			{
+				using var cpu = profiling && c is not null ? ProfileCallbackScopes.ForType( c.GetType(), EventScopeName<T>.Value ).Start() : default;
 				action( c );
 			}
 			catch ( System.Exception e )
@@ -21,24 +23,66 @@ public partial class Scene : GameObject
 
 	}
 
+	internal static class EventScopeName<T>
+	{
+		internal static readonly string Value = $"Event<{typeof( T ).FullName ?? typeof( T ).Name}>";
+	}
+
 	/// <summary>
 	/// Run an IRenderThread event using the snapshot captured in PreRender().
 	/// Safe to call from the render thread — iterates a plain List that the main thread
 	/// does not touch until the next PreRender().
 	/// </summary>
-	internal void RunRenderThreadEvent( CameraComponent camera, Sandbox.Rendering.Stage stage )
+	internal void RunRenderThreadEvent( CameraComponent camera, Sandbox.Rendering.Stage stage, Sandbox.Rendering.StagePlan plan = null )
 	{
+		var profiling = Profiler.ScopesActive;
 		foreach ( var c in renderThreadEventTargets )
 		{
 			try
 			{
-				c.OnRenderStage( camera, stage );
+				using var cpu = profiling ? ProfileCallbackScopes.ForType( c.GetType(), "OnRenderStage" ).Start() : default;
+				c.OnRenderStage( camera, stage, plan );
 			}
 			catch ( System.Exception e )
 			{
 				Log.Warning( e, e.Message );
 			}
 		}
+	}
+
+	/// <summary>
+	/// Whether anything that reacts to render stages (<see cref="RunRenderThreadEvent"/>) may draw at <paramref name="stage"/>
+	/// for <paramref name="camera"/>.
+	/// </summary>
+	internal bool RenderThreadEventDrawsAt( CameraComponent camera, Sandbox.Rendering.Stage stage, Sandbox.Rendering.StagePlan plan = null )
+	{
+		foreach ( var c in renderThreadEventTargets )
+		{
+			if ( c.DrawsAt( camera, stage, plan ) ) return true;
+		}
+
+		return false;
+	}
+
+	/// <summary>
+	/// What the things that react to render stages and may draw at <paramref name="stage"/> for <paramref name="camera"/> read,
+	/// for the view's plan (<paramref name="plan"/>).
+	/// </summary>
+	internal Sandbox.Rendering.StageInputs RenderThreadEventInputsAt( CameraComponent camera, Sandbox.Rendering.Stage stage, Sandbox.Rendering.StagePlan plan )
+	{
+		var inputs = Sandbox.Rendering.StageInputs.None;
+		foreach ( var c in renderThreadEventTargets )
+		{
+			if ( c.DrawsAt( camera, stage, plan ) ) inputs |= c.InputsAt( camera, stage, plan );
+		}
+
+		return inputs;
+	}
+
+	/// <summary>Tell what reacts to render stages that <paramref name="stage"/> wasn't run for <paramref name="camera"/>.</summary>
+	internal void RenderThreadEventSkipped( CameraComponent camera, Sandbox.Rendering.Stage stage )
+	{
+		foreach ( var c in renderThreadEventTargets ) c.SkippedStage( camera, stage );
 	}
 }
 

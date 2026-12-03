@@ -2,6 +2,27 @@ namespace Sandbox.Animation;
 
 public sealed partial class GraphBuilder
 {
+	private readonly Dictionary<(Node Input, string Id, bool MustMatch), Node> parameterIdComparisons = new();
+	private readonly Dictionary<(string Operation, string Inputs), Node> parameterBooleanExpressions = new();
+	private readonly HashSet<Node> parameterExpressions = new();
+	private readonly Dictionary<bool, Node> constantBools = new();
+
+	private Node AddBooleanExpression( string operation, Node[] inputs, Func<NativeEngine.AnimationGraphBuilder, NativeEngine.AnimationGraphNodeDefinition> create )
+	{
+		// Only share expressions whose leaves are parameters or constants, never stateful value nodes.
+		if ( !inputs.All( node => node.Index < parameters.Count || parameterExpressions.Contains( node ) ) )
+			return AddNode( NodeKind.Bool, create );
+
+		var key = (operation, string.Join( ",", inputs.Select( node => node.Index ) ));
+		if ( parameterBooleanExpressions.TryGetValue( key, out var existing ) )
+			return existing;
+
+		var result = AddNode( NodeKind.Bool, create );
+		parameterBooleanExpressions.Add( key, result );
+		parameterExpressions.Add( result );
+		return result;
+	}
+
 	/// <summary>
 	/// Add a constant float value.
 	/// </summary>
@@ -20,12 +41,18 @@ public sealed partial class GraphBuilder
 	/// </summary>
 	public Node Constant( bool value )
 	{
-		return AddNode( NodeKind.Bool, native =>
+		if ( constantBools.TryGetValue( value, out var existing ) )
+			return existing;
+
+		var node = AddNode( NodeKind.Bool, native =>
 		{
 			var definition = NativeEngine.GraphConstBoolNode.Add( native );
 			definition.m_value = value;
 			return definition;
 		} );
+		constantBools.Add( value, node );
+		parameterExpressions.Add( node );
+		return node;
 	}
 
 	/// <summary>
@@ -116,7 +143,7 @@ public sealed partial class GraphBuilder
 	public Node Not( Node value )
 	{
 		Require( value, NodeKind.Bool );
-		return AddNode( NodeKind.Bool, native =>
+		return AddBooleanExpression( nameof( Not ), [value], native =>
 		{
 			var definition = NativeEngine.GraphNotNode.Add( native );
 			definition.m_inputValueNodeIdx = (short)Resolve( value );
@@ -134,7 +161,7 @@ public sealed partial class GraphBuilder
 		conditions = conditions.ToArray();
 		foreach ( var c in conditions )
 			Require( c, NodeKind.Bool, nameof( conditions ) );
-		return AddNode( NodeKind.Bool, native =>
+		return AddBooleanExpression( nameof( And ), conditions, native =>
 		{
 			var definition = NativeEngine.GraphAndNode.Add( native );
 			var nativeConditionNodeIndices = definition.GetConditionNodeIndices();
@@ -157,7 +184,7 @@ public sealed partial class GraphBuilder
 		conditions = conditions.ToArray();
 		foreach ( var c in conditions )
 			Require( c, NodeKind.Bool, nameof( conditions ) );
-		return AddNode( NodeKind.Bool, native =>
+		return AddBooleanExpression( nameof( Or ), conditions, native =>
 		{
 			var definition = NativeEngine.GraphOrNode.Add( native );
 			var nativeConditionNodeIndices = definition.GetConditionNodeIndices();
@@ -617,7 +644,7 @@ public sealed partial class GraphBuilder
 	/// </summary>
 	public Node FloatSelector( IEnumerable<(Node Condition, float Value)> cases, float defaultValue = 0.0f, float easeTime = 0.2f, Easing easing = Easing.Linear )
 	{
-		var list = cases?.ToArray() ?? [];
+		var list = cases?.Snapshot() ?? [];
 		foreach ( var c in list )
 			Require( c.Condition, NodeKind.Bool, nameof( cases ) );
 		return AddNode( NodeKind.Float, native =>
@@ -649,8 +676,13 @@ public sealed partial class GraphBuilder
 	public Node IdCompare( Node id, IEnumerable<string> matchIds, bool mustMatch = true )
 	{
 		Require( id, NodeKind.Id );
-		var ids = matchIds?.ToArray() ?? [];
-		return AddNode( NodeKind.Bool, native =>
+		var ids = matchIds?.Snapshot() ?? [];
+		bool canShare = id.Index < parameters.Count && ids.Length == 1;
+		var key = (id, ids.Length == 1 ? IdString( ids[0] ) : "", mustMatch);
+		if ( canShare && parameterIdComparisons.TryGetValue( key, out var existing ) )
+			return existing;
+
+		var node = AddNode( NodeKind.Bool, native =>
 		{
 			var definition = NativeEngine.GraphIDComparisonNode.Add( native );
 			definition.m_inputValueNodeIdx = (short)Resolve( id );
@@ -663,6 +695,12 @@ public sealed partial class GraphBuilder
 
 			return definition;
 		} );
+		if ( canShare )
+		{
+			parameterIdComparisons.Add( key, node );
+			parameterExpressions.Add( node );
+		}
+		return node;
 	}
 
 	/// <inheritdoc cref="IdCompare(Node, IEnumerable{string}, bool)"/>
@@ -673,7 +711,7 @@ public sealed partial class GraphBuilder
 	public Node IdToFloat( Node id, IEnumerable<(string Id, float Value)> mapping, float defaultValue = 0.0f )
 	{
 		Require( id, NodeKind.Id );
-		var list = mapping?.ToArray() ?? [];
+		var list = mapping?.Snapshot() ?? [];
 		if ( list.Length == 0 )
 			throw new ArgumentException( "IdToFloat needs at least one mapping entry.", nameof( mapping ) );
 		return AddNode( NodeKind.Float, native =>
@@ -763,7 +801,7 @@ public sealed partial class GraphBuilder
 	/// </summary>
 	public Node IdSelect( IEnumerable<(Node Condition, string Value)> cases, string defaultValue = null )
 	{
-		var list = cases?.ToArray() ?? [];
+		var list = cases?.Snapshot() ?? [];
 		if ( list.Length == 0 )
 			throw new ArgumentException( "IdSelect needs at least one case.", nameof( cases ) );
 		foreach ( var c in list )
@@ -982,14 +1020,21 @@ public sealed partial class GraphBuilder
 	}
 
 	/// <summary>
-	/// Apply a rotation and translation offset to a target.
+	/// Apply a rotation and translation offset to a target in the bone's parent space or model space.
+	/// </summary>
+	public Node TargetOffset( Node target, Vector3 translationOffset, Rotation rotationOffset, bool boneSpace = true, Node translation = null )
+		=> TargetOffset( target, translationOffset, rotationOffset, boneSpace, translation, false );
+
+	/// <summary>
+	/// Apply a rotation and translation offset to a target, optionally following its rotation.
 	/// </summary>
 	/// <param name="target">The target node to offset.</param>
 	/// <param name="translationOffset">The translation offset to apply.</param>
 	/// <param name="rotationOffset">The rotation offset to apply.</param>
-	/// <param name="boneSpace">When true the offset is applied in the target's local (bone) space.</param>
+	/// <param name="boneSpace">When true the offset is applied in the bone's parent space; otherwise in model space. Ignored when followTargetRotation is true.</param>
 	/// <param name="translation">Optional vector input overriding the constant translation offset.</param>
-	public Node TargetOffset( Node target, Vector3 translationOffset, Rotation rotationOffset, bool boneSpace = true, Node translation = null )
+	/// <param name="followTargetRotation">Apply the offset as a child of the target, following its rotation and bone scale. When false, preserves existing offset behavior.</param>
+	public Node TargetOffset( Node target, Vector3 translationOffset, Rotation rotationOffset, bool boneSpace, Node translation, bool followTargetRotation )
 	{
 		Require( target, NodeKind.Target );
 		if ( translation is not null )
@@ -1000,6 +1045,7 @@ public sealed partial class GraphBuilder
 			definition.m_inputValueNodeIdx = (short)Resolve( target );
 			definition.m_translationOffsetNodeIdx = (short)ResolveOptional( translation );
 			definition.m_isBoneSpaceOffset = boneSpace;
+			definition.m_followTargetRotation = followTargetRotation;
 			definition.m_rotationOffset = rotationOffset;
 			definition.m_translationOffset = translationOffset;
 			return definition;

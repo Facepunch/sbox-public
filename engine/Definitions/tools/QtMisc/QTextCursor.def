@@ -9,7 +9,7 @@ native class QTextCursor as Editor.TextCursor
     int blockNumber();
     int columnNumber();
 
-    QString selectedText();
+    string selectedText();
 
     bool atBlockStart();
     bool atBlockEnd();

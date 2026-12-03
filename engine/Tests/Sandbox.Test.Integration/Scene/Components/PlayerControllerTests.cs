@@ -187,6 +187,43 @@ public partial class PlayerControllerTest
 	}
 
 	/// <summary>
+	/// Grounding clears while all movement modes are disabled and resumes when walking is enabled again.
+	/// </summary>
+	[TestMethod]
+	public void GroundingRecoversAfterDisablingAllMoveModes()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var floor = CreateFloor( scene );
+		var player = CreatePlayer( scene, Vector3.Zero );
+		var physics = (IScenePhysicsEvents)player;
+		var walk = player.Mode;
+
+		physics.PostPhysicsStep();
+		Assert.AreEqual( floor, player.GroundObject );
+
+		walk.Enabled = false;
+		physics.PostPhysicsStep();
+		Assert.IsNull( player.Mode );
+
+		physics.PostPhysicsStep();
+		Assert.IsFalse( player.IsOnGround );
+		physics.PrePhysicsStep();
+
+		player.UseInputControls = true;
+		player.WishVelocity = Vector3.Forward * 100;
+		scene.GameTick();
+		Assert.AreEqual( Vector3.Zero, player.WishVelocity );
+
+		walk.Enabled = true;
+		physics.PostPhysicsStep();
+		Assert.AreSame( walk, player.Mode );
+		TickUntilGrounded( scene, player );
+		Assert.AreEqual( floor, player.GroundObject );
+	}
+
+	/// <summary>
 	/// Pins the documented property defaults on a freshly created controller.
 	/// </summary>
 	[TestMethod]
@@ -230,6 +267,9 @@ public partial class PlayerControllerTest
 		Assert.AreEqual( 8f, pc.EyeDistanceFromTop );
 		Assert.IsTrue( pc.ThirdPerson );
 		Assert.IsTrue( pc.HideBodyInFirstPerson );
+		Assert.IsFalse( pc.ShowArmsInFirstPerson );
+		Assert.IsTrue( pc.UseFirstPersonAnimation );
+		Assert.IsTrue( pc.CastShadowsInFirstPerson );
 		Assert.AreEqual( "view", pc.ToggleCameraModeButton );
 
 		Assert.IsTrue( pc.UseAnimatorControls );
@@ -310,6 +350,48 @@ public partial class PlayerControllerTest
 		Assert.IsTrue( go.WorldPosition.z > -1f, $"{go.WorldPosition}" );
 
 		Assert.AreEqual( 100f, pc.Headroom, 1f, "open sky above - the probe reports its full length" );
+	}
+
+	public sealed class LandingListener : Component, PlayerController.IEvents
+	{
+		public int Landings;
+		public Vector3 ImpactVelocity;
+
+		void PlayerController.IEvents.OnLanded( float distance, Vector3 impactVelocity )
+		{
+			Landings++;
+			ImpactVelocity = impactVelocity;
+		}
+	}
+
+	/// <summary>
+	/// The ground stops the body in the step it lands, so OnLanded has to report the velocity
+	/// from before the impact - fall damage reads it.
+	/// </summary>
+	[TestMethod]
+	public void LandingAfterFallReportsPreImpactVelocity()
+	{
+		// Arrange
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		CreateFloor( scene );
+		const float height = 400f;
+		var pc = CreatePlayer( scene, new Vector3( 0, 0, height ) );
+		var listener = pc.GameObject.Components.Create<LandingListener>();
+		var gravity = -scene.PhysicsWorld.Gravity.z;
+		var expectedSpeed = MathF.Sqrt( 2f * gravity * height );
+
+		// Act
+		for ( int i = 0; i < 300 && listener.Landings == 0; i++ )
+		{
+			scene.GameTick();
+		}
+
+		// Assert
+		Assert.AreEqual( 1, listener.Landings, "the fall should have ended in one landing" );
+		Assert.AreEqual( expectedSpeed, -listener.ImpactVelocity.z, expectedSpeed * 0.05f,
+			"OnLanded reports the speed from just before the impact, not after the ground stopped the body" );
 	}
 
 	/// <summary>
@@ -1131,7 +1213,11 @@ public partial class PlayerControllerTest
 	/// instead of creating a duplicate.
 	/// </summary>
 	[TestMethod]
-	public void SerializationRoundTrip()
+	[DataRow( true, true )]
+	[DataRow( true, false )]
+	[DataRow( false, true )]
+	[DataRow( false, false )]
+	public void SerializationRoundTrip( bool hideBody, bool castShadows )
 	{
 		var scene = new Scene();
 		using var sceneScope = scene.Push();
@@ -1139,6 +1225,10 @@ public partial class PlayerControllerTest
 		var go = scene.CreateObject();
 		var pc = go.Components.Create<PlayerController>();
 		pc.WalkSpeed = 123;
+		pc.HideBodyInFirstPerson = hideBody;
+		pc.CastShadowsInFirstPerson = castShadows;
+		pc.ShowArmsInFirstPerson = !hideBody;
+		pc.UseFirstPersonAnimation = castShadows;
 		pc.RunSpeed = 456;
 		pc.BodyHeight = 80;
 		pc.RunByDefault = true;
@@ -1162,6 +1252,10 @@ public partial class PlayerControllerTest
 		var pc2 = copy.GetComponent<PlayerController>();
 		Assert.IsNotNull( pc2 );
 		Assert.AreEqual( 123f, pc2.WalkSpeed );
+		Assert.AreEqual( hideBody, pc2.HideBodyInFirstPerson );
+		Assert.AreEqual( castShadows, pc2.CastShadowsInFirstPerson );
+		Assert.AreEqual( !hideBody, pc2.ShowArmsInFirstPerson );
+		Assert.AreEqual( castShadows, pc2.UseFirstPersonAnimation );
 		Assert.AreEqual( 456f, pc2.RunSpeed );
 		Assert.AreEqual( 80f, pc2.BodyHeight );
 		Assert.IsTrue( pc2.RunByDefault );
@@ -1183,42 +1277,42 @@ public partial class PlayerControllerTest
 		Assert.AreEqual( 1, copy.Children.Count( x => x.Name == "Colliders" ),
 			"awake must reuse the serialized colliders child, not duplicate it" );
 	}
-}
-
-/// <summary>
-/// A move mode with a test-controlled score that records the state machine
-/// callbacks. The [RequireComponent] controller wiring is done by the tests since
-/// test assemblies don't run codegen.
-/// </summary>
-public class ProbeMoveMode : MoveMode
-{
-	/// <summary>
-	/// The score this mode reports to the mode selection.
-	/// </summary>
-	public int ScoreValue { get; set; }
 
 	/// <summary>
-	/// How many times OnModeBegin fired.
+	/// A move mode with a test-controlled score that records the state machine
+	/// callbacks. The [RequireComponent] controller wiring is done by the tests since
+	/// test assemblies don't run codegen.
 	/// </summary>
-	public int BeginCount { get; private set; }
+	public class ProbeMoveMode : MoveMode
+	{
+		/// <summary>
+		/// The score this mode reports to the mode selection.
+		/// </summary>
+		public int ScoreValue { get; set; }
 
-	/// <summary>
-	/// The mode passed to OnModeEnd when this mode lost control.
-	/// </summary>
-	public MoveMode EndedWith { get; private set; }
+		/// <summary>
+		/// How many times OnModeBegin fired.
+		/// </summary>
+		public int BeginCount { get; private set; }
 
-	/// <summary>
-	/// Reports the test-controlled score to the controller's mode selection.
-	/// </summary>
-	public override int Score( PlayerController controller ) => ScoreValue;
+		/// <summary>
+		/// The mode passed to OnModeEnd when this mode lost control.
+		/// </summary>
+		public MoveMode EndedWith { get; private set; }
 
-	/// <summary>
-	/// Records that this mode took control.
-	/// </summary>
-	public override void OnModeBegin() => BeginCount++;
+		/// <summary>
+		/// Reports the test-controlled score to the controller's mode selection.
+		/// </summary>
+		public override int Score( PlayerController controller ) => ScoreValue;
 
-	/// <summary>
-	/// Records which mode took over from this one.
-	/// </summary>
-	public override void OnModeEnd( MoveMode next ) => EndedWith = next;
+		/// <summary>
+		/// Records that this mode took control.
+		/// </summary>
+		public override void OnModeBegin() => BeginCount++;
+
+		/// <summary>
+		/// Records which mode took over from this one.
+		/// </summary>
+		public override void OnModeEnd( MoveMode next ) => EndedWith = next;
+	}
 }

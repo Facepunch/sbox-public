@@ -5,6 +5,7 @@ namespace Sandbox;
 /// <summary>
 /// Essentially wraps a couple of textures that we're going to render to. The color texture and the depth texture.
 /// </summary>
+[Expose]
 public sealed partial class RenderTarget : IDisposable
 {
 	/// <summary>
@@ -16,20 +17,6 @@ public sealed partial class RenderTarget : IDisposable
 	/// The amount of time since this texture was last used
 	/// </summary>
 	internal int FramesSinceUsed { get; set; }
-
-	/// <summary>
-	/// The hash of the parameters used to create this
-	/// </summary>
-	internal int CreationHash
-	{
-		get;
-		set
-		{
-			if ( field == value ) return;
-			field = value;
-			_colorHandleName = null;
-		}
-	}
 
 	/// <summary>
 	/// Width of the render target
@@ -49,20 +36,7 @@ public sealed partial class RenderTarget : IDisposable
 	/// <summary>
 	/// The target depth texture
 	/// </summary>
-	public Texture DepthTarget
-	{
-		get;
-		internal set
-		{
-			if ( ReferenceEquals( field, value ) ) return;
-			field = value;
-			_depthHandleName = null;
-		}
-	}
-
-	// Names are reused by every view that binds these textures, including later pool loans.
-	string _colorHandleName;
-	string _depthHandleName;
+	public Texture DepthTarget { get; internal set; }
 
 	// Private - Only way to get a valid render target should be with RenderTarget.From
 	private RenderTarget()
@@ -76,6 +50,13 @@ public sealed partial class RenderTarget : IDisposable
 	public void Dispose()
 	{
 		if ( !Loaned ) return;
+
+		// Given back by a game's drawing being recorded: the replay draws into it later, so it's kept until then
+		if ( Graphics.Recording is { } recording )
+		{
+			recording.Return( this );
+			return;
+		}
 
 		Return( this );
 	}
@@ -123,14 +104,13 @@ public sealed partial class RenderTarget : IDisposable
 		};
 	}
 
-	// Can't use operator overloads because of the implicit conversion
-	internal Rendering.SceneViewRenderTargetHandle ToColorHandle( ISceneView view )
+	/// <summary>
+	/// A render target of a depth texture alone, with no colour: what a shadow map or a depth prepass draws into.
+	/// </summary>
+	internal static RenderTarget FromDepth( Texture depth )
 	{
-		return view.FindOrCreateRenderTarget( _colorHandleName ??= CreationHash.ToString(), ColorTarget.native, 0 );
-	}
-
-	internal Rendering.SceneViewRenderTargetHandle ToDepthHandle( ISceneView view )
-	{
-		return view.FindOrCreateRenderTarget( _depthHandleName ??= DepthTarget.GetHashCode().ToString(), DepthTarget.native, 1 );
+		ArgumentNullException.ThrowIfNull( depth );
+		if ( !depth.IsRenderTarget ) throw new ArgumentException( "Texture was not created as a render target (Texture.CreateRenderTarget)", nameof( depth ) );
+		return new RenderTarget { DepthTarget = depth, Width = depth.Width, Height = depth.Height };
 	}
 }

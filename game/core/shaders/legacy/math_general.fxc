@@ -1,0 +1,2 @@
+// math_general.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/math.slangh.
+#include "sbox/math.slangh"

@@ -63,7 +63,7 @@ LoadingOverlay
 	// they'd inherit Poppins from above and spell out their names
 	icon
 	{
-		font-family: "Material Icons";
+		font-family: "Material Symbols Outlined";
 	}
 
 	// The game's art, the whole screen, easing in from a little zoomed and blurred
@@ -77,7 +77,6 @@ LoadingOverlay
 		background-position: center;
 		background-size: cover;
 		opacity: 1;
-		// The engine holds the load this long so it comes in smoothly (LoadingScreen.IntroSeconds)
 		transition: all 0.6s ease-out;
 		filter: blur( 0px );
 		animation: loading-background-zoom 20s linear forwards;
@@ -446,7 +445,7 @@ LoadingOverlay
 		flex-direction: row;
 		gap: 2px;
 		height: 8px;
-		background-color: rgba( 6, 12, 24, 0.6 );
+		background-color: rgba( 8, 9, 12, 0.6 );
 
 		// The segments are the track now, each its own - the gaps between them show through
 		&.busy
@@ -465,7 +464,7 @@ LoadingOverlay
 			min-width: 0;
 			height: 100%;
 			border-radius: 1px;
-			background-color: rgba( 6, 12, 24, 0.6 );
+			background-color: rgba( 8, 9, 12, 0.6 );
 			overflow: hidden;
 
 			&:first-child
@@ -480,11 +479,24 @@ LoadingOverlay
 				border-bottom-right-radius: 999px;
 			}
 
-			// The segment's shape does the clipping - the fill's own rounding would round it again
-			// inside it
+			// The fill's leading edge is round, its back end clipped by the segment. Full, it's square - the
+			// segment's own end shapes it, round on the bar's last and square between segments
 			.fill
 			{
 				border-radius: 0;
+				border-top-right-radius: 999px;
+				border-bottom-right-radius: 999px;
+			}
+
+			&.done .fill
+			{
+				border-radius: 0;
+			}
+
+			&.done:last-child .fill
+			{
+				border-top-right-radius: 999px;
+				border-bottom-right-radius: 999px;
 			}
 
 			// Down - just full, nothing sweeping or pulsing along it any more (till the batch's finish

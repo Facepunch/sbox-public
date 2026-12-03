@@ -2,6 +2,8 @@
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
 using System.Collections.Immutable;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Threading;
 
 namespace Sandbox;
@@ -9,6 +11,7 @@ namespace Sandbox;
 partial class Compiler
 {
 	CodeArchive _currentArchive;
+	internal Func<CodeArchive, IReadOnlyList<PortableExecutableReference>, byte[]> LoadCachedAssembly { get; set; }
 
 	/// <summary>
 	/// Task completed at the end of <see cref="BuildAsync"/>, for other compilers to await if
@@ -17,14 +20,23 @@ partial class Compiler
 	private TaskCompletionSource<CompilerOutput> _compileTcs;
 
 	/// <summary>
-	/// Fill this compiler from a code archive
+	/// Fill this compiler from a code archive.
 	/// </summary>
 	public void UpdateFromArchive( CodeArchive a )
 	{
-		_currentArchive = a;
-
-		CopyReferencesFromArchive( a );
+		SetArchive( a );
 		MarkForRecompile();
+	}
+
+	/// <summary>
+	/// Reuse the installed assembly, retaining the archive for dependency rebuilds.
+	/// </summary>
+	public void UseCompiledArchive( CodeArchive a, byte[] installedAssembly, Compiler project )
+	{
+		SetArchive( a );
+
+		// A fast hotload can leave the earlier assembly resident. Its project knows which reference to use.
+		UpdateFromAssembly( project?.MetadataReference ?? Microsoft.CodeAnalysis.MetadataReference.CreateFromImage( installedAssembly ) );
 	}
 
 	/// <summary>
@@ -32,11 +44,12 @@ partial class Compiler
 	/// </summary>
 	internal void UpdateFromAssembly( byte[] bytes )
 	{
-		using ( var a_stream = new System.IO.MemoryStream( bytes ) )
-		{
-			MetadataReference = Microsoft.CodeAnalysis.MetadataReference.CreateFromStream( a_stream );
-		}
+		UpdateFromAssembly( Microsoft.CodeAnalysis.MetadataReference.CreateFromImage( bytes ) );
+	}
 
+	void UpdateFromAssembly( PortableExecutableReference reference )
+	{
+		MetadataReference = reference;
 		var version = Interlocked.Increment( ref compileCounter );
 		Output = new CompilerOutput( this )
 		{
@@ -71,9 +84,7 @@ partial class Compiler
 
 		var output = new CompilerOutput( this );
 
-		Interlocked.Increment( ref compileCounter );
-
-		output.Version = Version.Parse( $"0.0.{compileCounter}.0" );
+		output.Version = new Version( 0, 0, Interlocked.Increment( ref compileCounter ), 0 );
 
 		try
 		{
@@ -84,6 +95,9 @@ partial class Compiler
 			// Build a list of references, waiting for other compilers to finish if needed
 
 			var refs = await BuildReferencesAsync( archive );
+
+			if ( LoadCachedAssembly is not null && Output is null && await Task.Run( () => TryUseCachedAssembly( output, refs ) ) )
+				return;
 
 			// Actually compile, again on a worker thread since it's expensive
 
@@ -104,8 +118,55 @@ partial class Compiler
 		}
 	}
 
-	void CopyReferencesFromArchive( CodeArchive a )
+	bool TryUseCachedAssembly( CompilerOutput output, IReadOnlyList<PortableExecutableReference> references )
 	{
+		// The archive identifies package references by name. Their binaries can change independently.
+		if ( output.Archive.References.Any( x => x.StartsWith( "package.", StringComparison.OrdinalIgnoreCase ) ) ||
+			LoadCachedAssembly( output.Archive, references ) is not { } bytes )
+			return false;
+
+		try
+		{
+			using var stream = new System.IO.MemoryStream( bytes );
+			using var reader = new PEReader( stream );
+			if ( !reader.HasMetadata )
+				return false;
+
+			var metadata = reader.GetMetadataReader();
+			if ( !metadata.IsAssembly )
+				return false;
+
+			var assembly = metadata.GetAssemblyDefinition();
+			if ( !string.Equals( metadata.GetString( assembly.Name ), AssemblyName, StringComparison.Ordinal ) )
+				return false;
+
+			MetadataReference = output.MetadataReference = Microsoft.CodeAnalysis.MetadataReference.CreateFromImage( bytes );
+			output.Version = assembly.Version;
+
+			// The cache was stamped in a different process. Keep later hotload versions above it.
+			int currentVersion;
+			do
+			{
+				currentVersion = Volatile.Read( ref compileCounter );
+			}
+			while ( currentVersion < output.Version.Build &&
+				Interlocked.CompareExchange( ref compileCounter, output.Version.Build, currentVersion ) != currentVersion );
+
+			output.AssemblyData = bytes;
+			output.Successful = true;
+			_recentMetadataReferences.Add( output.Version, MetadataReference );
+			log.Trace( $"Using cached assembly for {Name}" );
+			return true;
+		}
+		catch ( BadImageFormatException )
+		{
+			return false;
+		}
+	}
+
+	void SetArchive( CodeArchive a )
+	{
+		_currentArchive = a;
 		_references.Clear();
 
 		foreach ( var reference in a.References.ToArray() )
@@ -150,13 +211,14 @@ partial class Compiler
 		// Syntax trees
 		//
 		GetSyntaxTree( archive, parseOptions );
+		AddProvidedFiles( archive );
 
-		if ( GetGeneratedCode( output.Version, parseOptions ) is SyntaxTree generated )
+		if ( GetGeneratedCode( parseOptions ) is SyntaxTree generated )
 		{
 			archive.SyntaxTrees.Add( generated );
 		}
 
-		archive.SyntaxTrees.Sort( ( a, b ) => string.CompareOrdinal( a.FilePath, b.FilePath ) );
+		archive.SyntaxTrees.Sort( archive.CompareSourceOrder );
 
 		return archive;
 	}
@@ -183,8 +245,9 @@ partial class Compiler
 
 		List<SyntaxTree> inputSyntaxTrees =
 		[
-			.. archive.SyntaxTrees, // from source files
-			.. ProcessRazorFiles(archive, output) // processed razor files
+			.. archive.SyntaxTrees.Select( tree => StampAssembly( tree, output.Version ) ),
+			.. ProcessRazorFiles(archive, output), // processed razor files
+			.. ProcessSurfaceFiles( archive ), // a typed class per Slang surface
 		];
 
 		CSharpCompilation compiler = null;
@@ -207,7 +270,8 @@ partial class Compiler
 		}
 
 		List<SyntaxTree> modifiedSyntaxTrees;
-		if ( incrementalState.HasState && !sourceUpgraded )
+		// An archive update can change what an unchanged file binds to, so its rewrites must run on every file again
+		if ( incrementalState.HasState && !sourceUpgraded && _currentArchive is null )
 		{
 			compiler = incrementalState.Compilation
 							.WithAssemblyName( AssemblyName )
@@ -229,6 +293,7 @@ partial class Compiler
 		}
 
 		bool ilHotloadSupported;
+		IReadOnlyDictionary<SyntaxTree, SyntaxTree> hotloadOriginalTrees;
 
 		{
 			var processor = RunGenerators( compiler, modifiedSyntaxTrees, output );
@@ -236,6 +301,7 @@ partial class Compiler
 			compiler = processor.Compilation;
 
 			ilHotloadSupported = processor.ILHotloadSupported;
+			hotloadOriginalTrees = processor.HotloadOriginalTrees;
 
 			// If you have any errors in codegen don't bother compiling, developer should sort it out
 			if ( processor.Diagnostics.Any( x => x.Severity == DiagnosticSeverity.Error ) )
@@ -287,7 +353,7 @@ partial class Compiler
 		if ( sourceUpgraded )
 			incrementalState.Reset();
 		else
-			incrementalState.Update( archive, inputSyntaxTrees, compiler );
+			incrementalState.Update( archive, inputSyntaxTrees, WithHotloadOriginalTrees( compiler, hotloadOriginalTrees ) );
 
 		using ( var a_stream = new System.IO.MemoryStream( output.AssemblyData ) )
 		{
@@ -303,5 +369,19 @@ partial class Compiler
 		}
 
 		_recentMetadataReferences.Add( output.Version, MetadataReference );
+	}
+
+	/// <summary>
+	/// Code generated for hotloading purposes (field initializer methods, fast hotload markers) are only relevant for
+	/// the current compilation, so the next compile should start from the trees as they were before it was generated.
+	/// </summary>
+	private static CSharpCompilation WithHotloadOriginalTrees( CSharpCompilation compilation, IReadOnlyDictionary<SyntaxTree, SyntaxTree> originalTrees )
+	{
+		foreach ( var (generated, original) in originalTrees )
+		{
+			compilation = compilation.ReplaceSyntaxTree( generated, original );
+		}
+
+		return compilation;
 	}
 }

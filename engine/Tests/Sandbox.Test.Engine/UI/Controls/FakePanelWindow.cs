@@ -13,7 +13,7 @@ sealed class FakePanelWindow : IPanelWindow, IPopupHost
 	public bool CloseRequested;
 
 	public IntPtr Handle { get; init; }
-	public UISurface Surface { get; init; }
+	public UISurface Surface { get; set; }
 	public bool IsOpen => !CloseRequested;
 	public bool MouseInside { get; set; }
 	public Vector2 CursorPosition { get; private set; }

@@ -1,4 +1,5 @@
-﻿using System.Text.Json.Serialization;
+﻿using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace Sandbox.Internal.JsonConvert
 {
@@ -13,7 +14,7 @@ namespace Sandbox.Internal.JsonConvert
 
 			if ( reader.TokenType == JsonTokenType.String )
 			{
-				return Angles.Parse( reader.GetString() );
+				return ReadString( ref reader );
 			}
 
 			if ( reader.TokenType == JsonTokenType.StartArray )
@@ -53,9 +54,36 @@ namespace Sandbox.Internal.JsonConvert
 			return default;
 		}
 
+		private static Angles ReadString( ref Utf8JsonReader reader )
+		{
+			// The encoded byte count bounds the decoded character count, including escaped and segmented input.
+			var encodedByteCount = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+			if ( encodedByteCount <= 256 )
+			{
+				Span<char> buffer = stackalloc char[256];
+				var charsWritten = reader.CopyString( buffer );
+				if ( Angles.TryParseComponents( buffer[..charsWritten], CultureInfo.InvariantCulture, out var value ) )
+				{
+					return value;
+				}
+
+				return default;
+			}
+
+			return Angles.Parse( reader.GetString() );
+		}
+
 		public override void Write( Utf8JsonWriter writer, Angles val, JsonSerializerOptions options )
 		{
-			writer.WriteStringValue( string.Create( System.Globalization.CultureInfo.InvariantCulture, $"{val.pitch:G9},{val.yaw:G9},{val.roll:G9}" ) );
+			Span<char> buffer = stackalloc char[128];
+			if ( buffer.TryWrite( CultureInfo.InvariantCulture, $"{val.pitch:G9},{val.yaw:G9},{val.roll:G9}", out var charsWritten ) )
+			{
+				writer.WriteStringValue( buffer[..charsWritten] );
+				return;
+			}
+
+			var formatted = string.Create( CultureInfo.InvariantCulture, $"{val.pitch:G9},{val.yaw:G9},{val.roll:G9}" );
+			writer.WriteStringValue( formatted.AsSpan() );
 		}
 	}
 }

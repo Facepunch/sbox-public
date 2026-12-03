@@ -222,5 +222,6 @@ public class MainAssetBrowser : WrappedAssetBrowser
 	{
 		menu.AddSeparator();
 		menu.AddOption( "New Asset Browser", "create_new_folder", () => CreateFloating() );
+		menu.AddOption( "Asset Workshop", "workspaces", () => AssetWorkshop.Open() );
 	}
 }

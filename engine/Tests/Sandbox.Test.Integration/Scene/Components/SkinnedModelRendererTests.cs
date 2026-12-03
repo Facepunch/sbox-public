@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NativeEngine;
+using Sandbox.Animation;
 
 namespace SceneTests.Components;
 
@@ -10,6 +11,40 @@ namespace SceneTests.Components;
 public class SkinnedRendererTest
 {
 	private static Model HumanModel => Model.Load( "models/citizen_human/human.vmdl" );
+
+	/// <summary>
+	/// Moving a one-frame model preview moves its bones too, including when the overlay reuses the model.
+	/// </summary>
+	[TestMethod]
+	public void MovingOverlayModelMovesItsBones()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		try
+		{
+			var start = new Transform( new Vector3( 16, 32, 64 ) );
+			var end = new Transform( new Vector3( 80, 24, 96 ), Rotation.FromYaw( 90 ) );
+
+			scene.DebugOverlay.Model( HumanModel, transform: start );
+			var preview = scene.SceneWorld.SceneObjects.OfType<SceneModel>().Single();
+			var bone = start.PointToLocal( preview.GetBoneWorldTransform( 1 ).Position );
+
+			scene.GameTick();
+			scene.DebugOverlay.Model( HumanModel, transform: end );
+
+			var moved = scene.SceneWorld.SceneObjects.OfType<SceneModel>().Single( x => x.RenderingEnabled );
+			Assert.AreSame( preview, moved );
+			Assert.AreEqual( 0f, moved.GetBoneWorldTransform( 1 ).Position.Distance( end.PointToWorld( bone ) ), 0.01f );
+
+			scene.GameTick();
+			Assert.IsFalse( moved.IsValid() && moved.RenderingEnabled );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
 
 	/// <summary>
 	/// Creates a GameObject with a SkinnedModelRenderer using the human model - the
@@ -23,6 +58,45 @@ public class SkinnedRendererTest
 		smr.Model = HumanModel;
 		smr.Enabled = true;
 		return smr;
+	}
+
+	[TestMethod]
+	public void ExternalPoseFollowsItsOwnParentParameters()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var skeleton = Skeleton.Load( "models/citizen_human/animgraphs/human.skel" );
+			var frame = skeleton.Bones.Select( bone => bone.LocalTransform ).ToArray();
+			var hand = skeleton.Bones.First( bone => bone.Name == "hand_R" ).Index;
+			frame[hand] = frame[hand].WithPosition( frame[hand].Position + Vector3.Up * 20 );
+			var clip = new ClipBuilder { Skeleton = skeleton }.AddFrame( frame ).AddFrame( frame ).Create();
+			var child = Graph.Builder.WithSkeleton( skeleton );
+			var weight = child.FloatParameter( "weight", 0, 1 );
+			var pose = child.Create( child.Blend( child.ReferencePose(), child.Pose( clip, new GraphBuilder.PoseSettings() ), weight ) );
+			var parent = Graph.Builder.WithSkeleton( skeleton );
+			parent.FloatParameter( "weight", 0, 1 );
+			var graph = parent.Create( parent.ExternalGraphSlot( "pose", parent.ReferencePose() ) );
+			var first = CreateHumanRenderer( scene, out _ );
+			var second = CreateHumanRenderer( scene, out _ );
+			first.Animation.Graph = second.Animation.Graph = graph;
+			first.Animation.ExternalGraphs.Connect( "pose", pose );
+			second.Animation.ExternalGraphs.Connect( "pose", pose );
+			Assert.IsTrue( first.Animation.Parameters.TrySet( "weight", 1f ) );
+			scene.GameTick();
+			Assert.IsTrue( first.TryGetBoneTransform( "hand_R", out var moved ) );
+			Assert.IsTrue( second.TryGetBoneTransform( "hand_R", out var rest ) );
+			Assert.AreEqual( 20f, moved.Position.Distance( rest.Position ), 0.1f );
+			first.Animation.ExternalGraphs.Disconnect( "pose" );
+			scene.GameTick();
+			Assert.IsTrue( first.TryGetBoneTransform( "hand_R", out var fallback ) );
+			Assert.AreEqual( 0f, fallback.Position.Distance( rest.Position ), 0.1f );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
 	}
 
 	/// <summary>
@@ -50,6 +124,50 @@ public class SkinnedRendererTest
 		var name = smr.Sequence.SequenceNames.FirstOrDefault( x => string.Equals( x, "Jump_Standing", StringComparison.OrdinalIgnoreCase ) );
 		Assert.IsNotNull( name, "The human model should compile the authored Jump_Standing animation into its sequence list" );
 		return name;
+	}
+
+	/// <summary>
+	/// Destroying a preview scene from another object's destroy callback must finish
+	/// disabling its renderer while the preview's animation system is still available.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void DestroyPreviewSceneFromDestroyCallback( bool disableRendererFirst )
+	{
+		var scene = new Scene();
+		var preview = new Scene();
+
+		try
+		{
+			var renderer = preview.CreateObject().AddComponent<SkinnedModelRenderer>();
+			var disabledWithAnimationSystem = false;
+			renderer.OnComponentDisabled = () => disabledWithAnimationSystem = renderer.Scene?.GetSystem<SceneAnimationSystem>() is not null;
+
+			var owner = scene.CreateObject().AddComponent<ModelRenderer>();
+			var rendererDestroyed = false;
+			owner.OnComponentDestroy = () =>
+			{
+				if ( disableRendererFirst )
+				{
+					renderer.Enabled = false;
+				}
+
+				preview.Destroy();
+				rendererDestroyed = renderer.GameObject is null;
+			};
+
+			owner.GameObject.DestroyImmediate();
+
+			Assert.IsTrue( disabledWithAnimationSystem );
+			Assert.IsTrue( rendererDestroyed );
+			Assert.IsNull( renderer.SceneModel );
+		}
+		finally
+		{
+			if ( preview.IsValid ) preview.Destroy();
+			scene.Destroy();
+		}
 	}
 
 	/// <summary>
@@ -503,6 +621,14 @@ public class SkinnedRendererTest
 		var local = smr.GetAttachment( "hand_R", false );
 		Assert.IsTrue( local.HasValue );
 		Assert.IsTrue( local.Value.Position.Length < 200.0f, "Local-space attachments stay relative to the scene object" );
+
+		go.WorldRotation = Rotation.FromYaw( 90 );
+		scene.GameTick();
+		var world = smr.GetAttachment( "HAND_r" );
+		Assert.IsTrue( world.HasValue, "Attachment names are case insensitive" );
+		var fromLocal = go.WorldTransform.ToWorld( smr.GetAttachment( "hand_R", false ).Value );
+		Assert.IsTrue( world.Value.Position.Distance( fromLocal.Position ) < 0.01f, "World space is the local attachment moved by the object's transform" );
+		Assert.IsTrue( world.Value.Rotation.Distance( fromLocal.Rotation ) < 0.01f );
 
 		smr.Enabled = false;
 

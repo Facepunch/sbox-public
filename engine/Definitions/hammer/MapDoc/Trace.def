@@ -1,8 +1,8 @@
 ﻿
 #include "mapdoclib/mapworld.h"
 
-native struct Trace.TraceResult is NativeHammer.TraceResult;
-native struct Trace.TraceRequest is NativeHammer.TraceRequest;
+native struct Trace.TraceResult as NativeHammer.TraceResult;
+native struct Trace.TraceRequest as NativeHammer.TraceRequest;
 
 //
 // I think I'd prefer the API all to be here for each tools thing we can trace against

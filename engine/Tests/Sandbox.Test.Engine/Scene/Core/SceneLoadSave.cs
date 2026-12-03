@@ -126,6 +126,67 @@ public class SceneLoadSaveTest : SceneTest
 		}
 	}
 
+	sealed class MenuScenePackage : Package
+	{
+		public override T GetMeta<T>( string keyName, T defaultValue = default )
+			=> keyName == "MenuScene" ? (T)(object)"menu_is_scene.scene" : defaultValue;
+	}
+
+	sealed class MenuSceneInstance : GameInstance
+	{
+		public MenuSceneInstance() : base( "test.game", GameLoadingFlags.Host ) => _package = new MenuScenePackage();
+	}
+
+	/// <summary>
+	/// A game is on its menu while its scene is its menu scene - changing scene starts it, and changing back
+	/// returns to it. An additive load is neither.
+	/// </summary>
+	[TestMethod]
+	public void GameIsOnMenuWhileOnItsMenuScene()
+	{
+		// Arrange
+		var previousInstance = IGameInstance.Current;
+		var previousSystem = Networking.System;
+		var previousScene = Game.ActiveScene;
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			IGameInstance.Current = new MenuSceneInstance();
+			Networking.System = null;
+			Game.ActiveScene = scene;
+
+			var menu = MakeSceneFile( "menu_is_scene.scene", "Menu Object" );
+			var game = MakeSceneFile( "menu_is_scene_game.scene", "Game Object" );
+			var backdrop = MakeSceneFile( "menu_is_scene_backdrop.scene", "Backdrop" );
+
+			// Act
+			var before = Game.IsOnMenu;
+			Game.ChangeScene( MakeOptions( menu ) );
+			var onMenuScene = Game.IsOnMenu;
+			scene.Load( MakeOptions( backdrop, additive: true ) );
+			var afterAdditive = Game.IsOnMenu;
+			Game.ChangeScene( MakeOptions( game ) );
+			var afterStart = Game.IsOnMenu;
+			Game.ChangeScene( MakeOptions( menu ) );
+			var afterReturn = Game.IsOnMenu;
+
+			// Assert
+			Assert.IsFalse( before );
+			Assert.IsTrue( onMenuScene );
+			Assert.IsTrue( afterAdditive );
+			Assert.IsFalse( afterStart );
+			Assert.IsTrue( afterReturn );
+		}
+		finally
+		{
+			scene.Destroy();
+			Game.ActiveScene = previousScene;
+			IGameInstance.Current = previousInstance;
+			Networking.System = previousSystem;
+		}
+	}
+
 	/// <summary>
 	/// The Load( GameResource ) overload loads scene files and rejects any other
 	/// resource type by returning false.
@@ -359,6 +420,38 @@ public class SceneLoadSaveTest : SceneTest
 
 		scene.Destroy();
 		restored.Destroy();
+	}
+
+	/// <summary>
+	/// A compiled DATA block can include its UTF-8 terminator. The input slice supplies the container bounds.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void ReadCompiledJsonFromSlice( bool terminated )
+	{
+		const string json = "{\"title\":\"café\"}";
+		var writer = new ResourceWriter();
+		writer.SetDataBlock( Encoding.UTF8.GetBytes( terminated ? json + '\0' : json ) );
+
+		var compiled = writer.ToArray();
+		var padded = new byte[compiled.Length + 8];
+		compiled.CopyTo( padded, 4 );
+
+		Assert.AreEqual( json, Game.Resources.ReadCompiledResourceJson( padded.AsSpan( 4, compiled.Length ) ) );
+		Assert.ThrowsException<InvalidDataException>( () => Game.Resources.ReadCompiledResourceJson( padded.AsSpan( 4, compiled.Length - 1 ) ) );
+	}
+
+	/// <summary>
+	/// A null inside a counted JSON block cannot hide trailing data.
+	/// </summary>
+	[TestMethod]
+	public void RejectsEmbeddedNullInCompiledJson()
+	{
+		var writer = new ResourceWriter();
+		writer.SetDataBlock( "{}\0junk"u8.ToArray() );
+
+		Assert.ThrowsException<InvalidDataException>( () => Game.Resources.ReadCompiledResourceJson( writer.ToArray() ) );
 	}
 
 	/// <summary>

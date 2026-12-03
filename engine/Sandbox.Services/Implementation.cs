@@ -25,6 +25,7 @@ public static class Backend
 	public static ICodeApi Code { get; private set; }
 	public static IForumApi Forum { get; private set; }
 	public static IPlatformApi Platform { get; private set; }
+	public static IWorkshopApi Workshop { get; private set; }
 
 	/// <summary>
 	/// AI queries and cached conversations using the current game session.
@@ -60,6 +61,7 @@ public static class Backend
 		Code = RestService.For<ICodeApi>( httpClient, refitSettings );
 		Forum = RestService.For<IForumApi>( httpClient, refitSettings );
 		Platform = RestService.For<IPlatformApi>( httpClient, refitSettings );
+		Workshop = RestService.For<IWorkshopApi>( httpClient, refitSettings );
 		Ai = RestService.For<IAiApi>( httpClient, refitSettings );
 	}
 
@@ -81,10 +83,13 @@ class CustomJsonContentSerializer : IHttpContentSerializer
 
 	public async Task<T> FromHttpContentAsync<T>( HttpContent content, CancellationToken cancellationToken = default )
 	{
-		var str = await content.ReadAsStringAsync();
-		if ( string.IsNullOrWhiteSpace( str ) ) return default;
+		// Read as bytes, decoding to a string goes through the process-wide encoding providers
+		ReadOnlySpan<byte> json = await content.ReadAsByteArrayAsync();
 
-		return System.Text.Json.JsonSerializer.Deserialize<T>( str, ReadOptions );
+		if ( json.StartsWith( Encoding.UTF8.Preamble ) ) json = json[Encoding.UTF8.Preamble.Length..];
+		if ( json.Trim( " \t\r\n"u8 ).IsEmpty ) return default;
+
+		return System.Text.Json.JsonSerializer.Deserialize<T>( json, ReadOptions );
 	}
 
 	public string GetFieldNameForProperty( PropertyInfo propertyInfo )

@@ -5,7 +5,7 @@ native class QCheckBox as Native.QCheckBox : QAbstractButton
 	void setTristate(bool y);
     bool isTristate();
 
-	CheckState checkState() const;
+	CheckState checkState();
     void setCheckState(CheckState state);
 }
 

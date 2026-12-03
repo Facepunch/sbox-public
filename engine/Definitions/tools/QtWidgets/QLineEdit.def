@@ -1,10 +1,10 @@
 ﻿native class QLineEdit as Native.QLineEdit : QWidget
 {
 	void setText( qstring text );
-	qstring text();
-	qstring displayText();
+	string text();
+	string displayText();
 
-	qstring placeholderText();
+	string placeholderText();
 	void setPlaceholderText(qstring str );
 
 	int maxLength();
@@ -24,7 +24,7 @@
     int cursorPositionAt( QPoint pos);
 
 	bool hasSelectedText();
-	qstring selectedText();
+	string selectedText();
     int selectionStart();
     int selectionEnd();
     int selectionLength();

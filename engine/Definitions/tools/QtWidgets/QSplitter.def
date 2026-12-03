@@ -27,8 +27,8 @@ native class QSplitter as Native.QSplitter : QFrame
 
     void setStretchFactor(int index, int stretch);
 
-    QByteArray saveState();
-    bool restoreState(const QByteArray state );
+    byte[] saveState();
+    bool restoreState( byte[] state );
 }
 
 native class CQLinkableSplitter as Native.CQLinkableSplitter : QSplitter

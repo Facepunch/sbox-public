@@ -90,6 +90,9 @@ static class StartupLoadProject
 		CompileGroup.SuppressBuildNotifications = false;
 
 		IsLoading = false;
+
+		// The project's own VFX shaders, listed once with an offer to upgrade them (unless it said not to ask)
+		ShaderUpgrade.PromptForProject( Project.Current?.GetRootPath() );
 	}
 
 	/// <summary>
@@ -119,6 +122,12 @@ static class StartupLoadProject
 	{
 		// should never be one existing once we remove all this shit
 		Project project = Project.AddFromFile( path, false );
+		if ( project is null )
+		{
+			Log.Warning( $"Couldn't open project '{path}'." );
+			return false;
+		}
+
 		var parentPackage = project.Config.GetMetaOrDefault<string>( "ParentPackage", null );
 
 		Step( "Initializing filesystem" );
@@ -134,6 +143,10 @@ static class StartupLoadProject
 		Project.Current = project;
 		Project.Current.LastOpened = DateTime.Now;
 		project.Active = true;
+
+		// defer this until after we've loaded the project, so if we're opening a mount addon we don't do it twice
+		Sandbox.Mounting.Directory.LoadSources();
+		await EditorUtility.Projects.WaitForCompiles();
 
 		Step( "Initializing asset system" );
 		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Init AssetSystem" ) )
@@ -160,7 +173,7 @@ static class StartupLoadProject
 		//
 		// Load the dlls etc from our parent package
 		//
-		if ( project.Config.Type == "addon" && !string.IsNullOrWhiteSpace( parentPackage ) )
+		if ( project.Config.Type is ("addon" or "mount") && !string.IsNullOrWhiteSpace( parentPackage ) )
 		{
 			Step( $"Loading parent package ({parentPackage})" );
 			using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: ParentPackage" ) )
@@ -216,7 +229,7 @@ static class StartupLoadProject
 			await EditorUtility.Projects.WaitForCompiles();
 		}
 
-		if ( project.Config.Type == "addon" && !string.IsNullOrWhiteSpace( parentPackage ) )
+		if ( project.Config.Type is ("addon" or "mount") && !string.IsNullOrWhiteSpace( parentPackage ) )
 		{
 			Step( "Loading addon" );
 			using var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Load Addon" );
@@ -238,12 +251,11 @@ static class StartupLoadProject
 			}
 
 			Log.Info( $"MountAsync" );
-			// Mount our current project, and load the source!
-			await project.Package.MountAsync( true );
+			await project.Package.MountAsync();
 
 			// Mount our current project into the filesystem and make sure to load all assets
 			FileSystem.Mounted.Mount( project.AssetsFileSystem );
-			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, ct, true );
+			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, new() { Token = ct, ReloadExisting = true } );
 		}
 		else
 		{
@@ -254,7 +266,14 @@ static class StartupLoadProject
 			if ( Sandbox.Application.IsUnitTest )
 				return true;
 
-			await GameInstanceDll.Current.LoadGamePackageAsync( project.Package.FullIdent, GameLoadingFlags.Host | GameLoadingFlags.Reload, ct );
+			var gameIdent = project.Package.FullIdent;
+			if ( project.Config.Type == "map" && !string.IsNullOrWhiteSpace( parentPackage ) )
+			{
+				LaunchArguments.Map = project.Package.FullIdent;
+				gameIdent = parentPackage;
+			}
+
+			await GameInstanceDll.Current.LoadGamePackageAsync( gameIdent, GameLoadingFlags.Host | GameLoadingFlags.Reload, ct );
 		}
 
 
@@ -298,6 +317,7 @@ static class StartupLoadProject
 		{
 			Step( "Compiling shaders" );
 			await CompileAllShaders();
+			await GameSlangShaders.StartupAsync();
 
 			Step( "Compiling assets" );
 			await EditorContentBuild.Startup( project );
@@ -330,20 +350,22 @@ static class StartupLoadProject
 		NativeEngine.FullFileSystem.AddProjectPath( project.Config.FullIdent, project.GetAssetsPath() );
 
 		var cloudFolder = System.IO.Path.Combine( project.GetRootPath(), ".sbox", "cloud" );
-		NativeEngine.FullFileSystem.AddCloudPath( "mod_cloud", cloudFolder );
-
 		var transientFolder = System.IO.Path.Combine( project.GetRootPath(), ".sbox", "transient" );
-		NativeEngine.FullFileSystem.AddCloudPath( "mod_transient", transientFolder );
-
-		//
-		// The engine ships a bunch of transient files, like image generations from the addon base, and
-		// cloud assets that the menu scene uses. Mount them last, but no need in the menu project.
-		//
-		if ( project.Config.Ident != "menu" )
+		var buildClouds = EditorContentBuild.BuildCloudPaths( project ).Reverse().ToArray();
+		if ( buildClouds.Length > 0 )
 		{
-			var engineTransient = EngineFileSystem.Root.GetFullPath( "addons/menu/transients" );
-			NativeEngine.FullFileSystem.AddCloudPath( "mod_engtrans", engineTransient );
+			// The compiler runs in this process. Search the same caches as the build graph
+			// ahead of the editor's asset-browser cache, which may have been mounted already.
+			foreach ( var group in new[] { "GAME", "CONTENT" } )
+			{
+				NativeEngine.EngineGlue.RemoveSearchPath( cloudFolder, group );
+				NativeEngine.EngineGlue.RemoveSearchPath( transientFolder, group );
+				foreach ( var path in buildClouds )
+					NativeEngine.EngineGlue.AddSearchPath( path, group, head: false );
+			}
 		}
+		NativeEngine.FullFileSystem.AddCloudPath( "mod_cloud", cloudFolder );
+		NativeEngine.FullFileSystem.AddCloudPath( "mod_transient", transientFolder );
 
 		Editor.FileSystem.RebuildContentPath();
 
@@ -360,6 +382,10 @@ static class StartupLoadProject
 	static async Task CompileAllShaders()
 	{
 		var projectDir = Path.GetFullPath( Project.Current.RootDirectory.FullName );
+
+		// As GameSlangShaders compiles them after: with other roots, the two disagree on the sources a compile embeds and
+		// each rewrote the other's compiled file on every launch
+		GameSlangShaders.UseProjectContentRoots();
 
 		var sw = Stopwatch.StartNew();
 
@@ -385,7 +411,10 @@ static class StartupLoadProject
 			EditorSplashScreen.SetMessage( $"Compiling shader {i + 1}/{gr.Length} {asset.RelativePath}" );
 			StepProgress( (float)i / gr.Length );
 
+			ShaderUpgrade.WarnIfLegacy( sourcePath, asset.RelativePath );
 			var result = await ShaderCompile.Compile( sourcePath, asset.RelativePath, options, default );
+			if ( !result.Success ) ShaderCompiles.Failed( sourcePath, result );
+
 			if ( result.Success && !result.Skipped )
 			{
 				// Resident shaders may still have combo offsets from before the compiled file was rewritten.
@@ -419,7 +448,7 @@ static class StartupLoadProject
 		foreach ( var ident in packagesToDownload )
 		{
 			// normalise into org.ident, without version, so we can easily check below
-			if ( Package.TryParseIdent( ident, out var p ) )
+			if ( Package.TryParseIdentParts( ident, out var p ) )
 				required.Add( Package.FormatIdent( p.org, p.package ) );
 		}
 
@@ -439,6 +468,9 @@ static class StartupLoadProject
 
 	private static void ExportSettings( Project project )
 	{
+		if ( project.Config.Type != "game" )
+			return;
+
 		if ( !FileSystem.ProjectSettings.FileExists( "/Input.config" ) )
 		{
 			if ( !project.Config.TryGetMeta<InputSettings>( "InputSettings", out var meta ) )

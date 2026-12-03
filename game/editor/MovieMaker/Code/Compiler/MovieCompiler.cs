@@ -26,7 +26,7 @@ public sealed class MovieCompiler : ResourceCompiler
 
 		json = Context.ScanJson( json );
 
-		Context.Data.Write( json );
+		Context.Data.WriteUtf8( json );
 
 		return true;
 	}

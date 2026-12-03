@@ -1,0 +1,41 @@
+@import "/UI/Theme.scss";
+
+@mixin component-theme
+{
+	OwnerLabel
+	{
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: $deadzone-y;
+		flex-direction: column;
+		align-items: center;
+		pointer-events: none;
+
+		.box
+		{
+			padding: 6px 12px;
+			border-radius: $ui-menu-radius;
+			background-color: $ui-catalog-surface;
+			backdrop-filter: blur( $ui-menu-blur );
+			color: $ui-text-strong;
+			opacity: 0;
+			transition: opacity 0.2s ease;
+		}
+
+		&.visible .box
+		{
+			opacity: 1;
+		}
+
+		label
+		{
+			font-family: $body-font;
+			font-size: 13px;
+			font-weight: 600;
+			white-space: nowrap;
+		}
+	}
+}
+
+@import "/UI/Theme/Apply.scss";

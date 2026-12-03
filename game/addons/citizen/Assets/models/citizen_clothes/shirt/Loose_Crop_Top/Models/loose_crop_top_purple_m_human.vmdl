@@ -86,7 +86,6 @@
 							exception_list = 
 							[
 								"loose_crop_top_LOD0",
-								"torso_cut",
 								"torso_cut_LOD0",
 							]
 						}
@@ -107,7 +106,7 @@
 							exclude_by_default = true
 							exception_list = 
 							[
-								"torso_cut",
+								"torso_cut_LOD0",
 								"loose_crop_top_LOD1",
 							]
 						}
@@ -128,7 +127,7 @@
 							exclude_by_default = true
 							exception_list = 
 							[
-								"torso_cut",
+								"torso_cut_LOD0",
 								"loose_crop_top_LOD2",
 							]
 						}
@@ -149,7 +148,7 @@
 							exclude_by_default = true
 							exception_list = 
 							[
-								"torso_cut",
+								"torso_cut_LOD0",
 								"loose_crop_top_LOD3",
 							]
 						}

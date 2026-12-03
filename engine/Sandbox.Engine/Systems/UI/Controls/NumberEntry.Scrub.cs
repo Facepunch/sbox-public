@@ -16,14 +16,7 @@ public partial class NumberEntry
 	/// </summary>
 	const float FineScale = 0.1f;
 
-	bool _scrubbing;
 	float _scrubValue;
-	Vector2 _scrubLast;
-
-	/// <summary>
-	/// Called when a numeric drag ends, so an owner can commit the settled value.
-	/// </summary>
-	internal event Action ScrubEnded;
 
 	/// <summary>
 	/// Is this position over the label in front of the number - the part you drag?
@@ -54,9 +47,8 @@ public partial class NumberEntry
 	{
 		if ( CanEdit && e.Button == "mouseleft" && IsOnScrubHandle( ScreenMousePosition ) )
 		{
-			_scrubbing = true;
-			_scrubLast = ScreenMousePosition;
 			_scrubValue = CurrentValue();
+			SetMouseCapture( true );
 
 			// Typing and scrubbing at the same time makes no sense
 			Blur();
@@ -73,33 +65,44 @@ public partial class NumberEntry
 		// The cursor says the label is a handle before you press it
 		Style.Cursor = IsOnScrubHandle( ScreenMousePosition ) ? "ew-resize" : null;
 
-		if ( !_scrubbing )
+		if ( HasMouseCapture )
 		{
-			base.OnMouseMove( e );
+			if ( CanEdit ) Scrub( e.MouseDelta.x * ScaleFromScreen );
+			e.StopPropagation();
 			return;
 		}
 
-		var position = ScreenMousePosition;
-		var moved = (position.x - _scrubLast.x) / ScaleToScreen;
-		_scrubLast = position;
+		base.OnMouseMove( e );
+	}
+
+	/// <summary>
+	/// Release the cursor if the entry becomes read-only during a drag.
+	/// </summary>
+	public override void Tick()
+	{
+		base.Tick();
+
+		if ( HasMouseCapture && !CanEdit ) SetMouseCapture( false );
+	}
+
+	void Scrub( float moved )
+	{
+		if ( moved == 0 ) return;
 
 		var step = ScrubStep;
-		if ( e.MouseButton == MouseButtons.Right ) step *= FineScale;
+		if ( UISystem.Input.RightMouseDown ) step *= FineScale;
 
 		_scrubValue += moved * step;
 		_scrubValue = _scrubValue.Clamp( MinValue ?? _scrubValue, MaxValue ?? _scrubValue );
 
 		SetValue( _scrubValue );
-
-		e.StopPropagation();
 	}
 
 	protected override void OnMouseUp( MousePanelEvent e )
 	{
-		if ( _scrubbing )
+		if ( HasMouseCapture )
 		{
-			_scrubbing = false;
-			ScrubEnded?.Invoke();
+			if ( e.MouseButton == MouseButtons.Left ) SetMouseCapture( false );
 			e.StopPropagation();
 			return;
 		}
@@ -113,7 +116,7 @@ public partial class NumberEntry
 	/// </summary>
 	protected override void OnDragSelect( SelectionEvent e )
 	{
-		if ( _scrubbing ) return;
+		if ( HasMouseCapture ) return;
 
 		base.OnDragSelect( e );
 	}

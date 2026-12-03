@@ -25,14 +25,18 @@ internal class Program
 		AddBuildContentCommand( rootCommand );
 		AddTestCommand( rootCommand );
 		AddBuildShadersCommand( rootCommand );
+		AddCheckShaderIncludesCommand( rootCommand );
+		AddValveLinesCommand( rootCommand );
+		AddShaderCorpusCommand( rootCommand );
 		AddShaderStatsCommand( rootCommand );
-		AddRenderTestsCommand( rootCommand );
+		AddBorealisRenderTestsCommand( rootCommand );
 		AddGenerateSolutionsCommand( rootCommand );
 		AddSyncPublicRepoCommand( rootCommand );
 		AddWriteVersionCommand( rootCommand );
 		AddNvPatchCommand( rootCommand );
 		AddSignBinariesCommand( rootCommand );
 		AddBuildAddonsCommand( rootCommand );
+		AddBuildMountCommand( rootCommand );
 		AddUploadSymbolsCommand( rootCommand );
 		AddUploadDocsCommand( rootCommand );
 		AddSentryReleaseCommand( rootCommand );
@@ -45,10 +49,6 @@ internal class Program
 		AddPullRequestNativeCommand( rootCommand );
 		AddPublishBuildCommand( rootCommand );
 		AddSummaryCommand( rootCommand );
-		AddShaderSpecializationExperimentCommand( rootCommand );
-		var complexSpecialization = new Command( "test-complex-specialization", "Compare full complex.shader macro/specialized compiles and rendered bent-normal output (requires built engine/tests)" );
-		complexSpecialization.SetHandler( () => Environment.ExitCode = (int)new TestComplexSpecialization().Run() );
-		rootCommand.Add( complexSpecialization );
 		AddNotifySlackCommand( rootCommand );
 		AddReportBuildCommand( rootCommand );
 
@@ -130,13 +130,6 @@ internal class Program
 
 	// ── Individual step commands ──────────────────────────────────────────────
 
-	private static void AddShaderSpecializationExperimentCommand( RootCommand rootCommand )
-	{
-		var cmd = new Command( "test-shader-specialization", "Build and run the isolated Slang/Vulkan specialization experiment (Windows)" );
-		cmd.SetHandler( () => Environment.ExitCode = (int)new TestShaderSpecialization().Run() );
-		rootCommand.Add( cmd );
-	}
-
 	private static void AddBuildContentCommand( RootCommand rootCommand )
 	{
 		var cmd = new Command( "build-content", "Build game content" );
@@ -157,12 +150,20 @@ internal class Program
 		var filterOption = new Option<string>( "--filter",
 			description: "dotnet test filter expression, e.g. TestCategory!=LiveBackend",
 			getDefaultValue: () => null );
+		var lavapipeOption = new Option<bool>( "--lavapipe",
+			description: "Also run Borealis.Vulkan.Test, on Lavapipe (Mesa's CPU Vulkan driver), with a device required",
+			getDefaultValue: () => false );
+		var skipBorealisOption = new Option<bool>( "--skip-borealis",
+			description: "Leave out Borealis's own tests (Borealis.Test, Borealis.Vulkan.Test), as CI does",
+			getDefaultValue: () => false );
 		cmd.AddOption( noBuildOption );
 		cmd.AddOption( filterOption );
-		cmd.SetHandler( ( bool noBuild, string filter ) =>
+		cmd.AddOption( lavapipeOption );
+		cmd.AddOption( skipBorealisOption );
+		cmd.SetHandler( ( bool noBuild, string filter, bool lavapipe, bool skipBorealis ) =>
 		{
-			Environment.ExitCode = (int)new Test( noBuild, filter ).Run();
-		}, noBuildOption, filterOption );
+			Environment.ExitCode = (int)new Test( noBuild, filter, lavapipe, skipBorealis ).Run();
+		}, noBuildOption, filterOption, lavapipeOption, skipBorealisOption );
 		rootCommand.Add( cmd );
 	}
 
@@ -170,17 +171,87 @@ internal class Program
 	{
 		var cmd = new Command( "build-shaders", "Build shaders" );
 		var forcedOption = new Option<bool>( "--forced",
-			description: "Force rebuild all shaders",
+			description: "Kept for scripts: Slang compiles are skipped only when every input is unchanged",
 			getDefaultValue: () => false );
 		var seedOption = new Option<bool>( "--seed",
 			description: "Start from the newest published compiled shaders, so only changed shaders compile",
 			getDefaultValue: () => false );
 		cmd.AddOption( forcedOption );
 		cmd.AddOption( seedOption );
-		cmd.SetHandler( ( bool forced, bool seed ) =>
+		cmd.SetHandler( ( bool _, bool seed ) =>
 		{
-			Environment.ExitCode = (int)new BuildShaders( forced, seed ).Run();
+			Environment.ExitCode = (int)new BuildShaders( seed ).Run();
 		}, forcedOption, seedOption );
+		rootCommand.Add( cmd );
+	}
+
+	private static void AddCheckShaderIncludesCommand( RootCommand rootCommand )
+	{
+		var cmd = new Command( "check-shader-includes", "Check that every shipped Slang shader's includes are in a player's install, and that none reaches Valve's headers" );
+		cmd.SetHandler( () => Environment.ExitCode = (int)CheckShaderIncludes.Run() );
+		rootCommand.Add( cmd );
+	}
+
+	private static void AddValveLinesCommand( RootCommand rootCommand )
+	{
+		var cmd = new Command( "valve-lines", "Count the lines of files with a Valve copyright header and fail unless the total matches the checked-in baseline" );
+		var updateOption = new Option<bool>( "--update", "Write the current count as the baseline" );
+		cmd.AddOption( updateOption );
+		cmd.SetHandler( ( bool update ) => Environment.ExitCode = (int)ValveLines.Run( update ), updateOption );
+		rootCommand.Add( cmd );
+	}
+
+	private static void AddShaderCorpusCommand( RootCommand rootCommand )
+	{
+		var cmd = new Command( "shader-corpus", "Compile the shader corpus (core shaders, BorealisLab surfaces, published Slang and package shaders) and fail on any that stopped compiling" );
+		var corpusOption = new Option<string[]>( "--corpus",
+			description: "A folder of published Slang shaders and package .shader_c files, repeatable. Default: SBOX_SHADER_CORPUS (';'-separated)",
+			getDefaultValue: () => [] )
+		{ AllowMultipleArgumentsPerToken = true };
+		var updateOption = new Option<bool>( "--update",
+			description: "Write the results as the baseline (engine/Tests/ShaderCorpus/baseline.tsv)",
+			getDefaultValue: () => false );
+		var pullRequestOption = new Option<bool>( "--pull-request",
+			description: "On a pull request, run only when it changes the shader library or compiler",
+			getDefaultValue: () => false );
+		var requirePackagesOption = new Option<bool>( "--require-packages",
+			description: "Fail without a package inventory: no corpus folders, no package .shader_c in them, or no package entries in the baseline. Default: SBOX_SHADER_CORPUS_REQUIRED=1",
+			getDefaultValue: () => Environment.GetEnvironmentVariable( "SBOX_SHADER_CORPUS_REQUIRED" ) == "1" );
+		cmd.AddOption( corpusOption );
+		cmd.AddOption( updateOption );
+		cmd.AddOption( pullRequestOption );
+		cmd.AddOption( requirePackagesOption );
+		cmd.SetHandler( ( string[] corpus, bool update, bool pullRequest, bool requirePackages ) =>
+		{
+			Environment.ExitCode = (int)new ShaderCorpus( corpus, update, pullRequest, requirePackages ).Run();
+		}, corpusOption, updateOption, pullRequestOption, requirePackagesOption );
+		rootCommand.Add( cmd );
+	}
+
+	private static void AddBorealisRenderTestsCommand( RootCommand rootCommand )
+	{
+		var cmd = new Command( "borealis-render-tests", "Render Borealis's lab presets with BorealisLab on Lavapipe and check them against Borealis's approved images in engine/Tests/GoldenTruth/Borealis" );
+		var presetOption = new Option<string[]>( "--preset",
+			description: "Only these presets, repeatable. Default: BorealisLab's core suite",
+			getDefaultValue: () => [] )
+		{ AllowMultipleArgumentsPerToken = true };
+		var updateOption = new Option<bool>( "--update",
+			description: "Write the captures as the approved images",
+			getDefaultValue: () => false );
+		var pullRequestOption = new Option<bool>( "--pull-request",
+			description: "On a pull request, run only with the render-tests label, or when it changes rendering (which adds the label); skip with skip-render-tests",
+			getDefaultValue: () => false );
+		var slackOption = new Option<bool>( "--notify-slack",
+			description: "Tell Slack when they fail",
+			getDefaultValue: () => false );
+		cmd.AddOption( presetOption );
+		cmd.AddOption( updateOption );
+		cmd.AddOption( pullRequestOption );
+		cmd.AddOption( slackOption );
+		cmd.SetHandler( ( string[] presets, bool update, bool pullRequest, bool notifySlack ) =>
+		{
+			Environment.ExitCode = (int)new BorealisRenderTests( presets, update, pullRequest, notifySlack ).Run();
+		}, presetOption, updateOption, pullRequestOption, slackOption );
 		rootCommand.Add( cmd );
 	}
 
@@ -204,63 +275,6 @@ internal class Program
 		rootCommand.Add( cmd );
 	}
 
-	private static void AddRenderTestsCommand( RootCommand rootCommand )
-	{
-		var cmd = new Command( "render-tests", "Render SceneLab presets on Lavapipe (software Vulkan, no GPU needed) and check them against the golden truth images in engine/Tests/GoldenTruth" );
-		var suiteOption = new Option<string>( "--suite",
-			description: "Which presets: core (the renderer), extended (features built on it) or all",
-			getDefaultValue: () => "all" );
-		var presetOption = new Option<string[]>( "--preset",
-			description: "Preset to render, repeatable, instead of a suite",
-			getDefaultValue: () => [] )
-		{ AllowMultipleArgumentsPerToken = true };
-		var updateOption = new Option<bool>( "--update",
-			description: "Write each frame rendered here as its preset's golden truth image. Golden truth comes from CI: prefer --from-ci",
-			getDefaultValue: () => false );
-		var fromCiOption = new Option<string>( "--from-ci",
-			description: "Accept CI's failing captures as golden truth images instead of rendering: from a run ID or URL, or with none, the newest run for the commit checked out" )
-		{ Arity = ArgumentArity.ZeroOrOne };
-		var pullRequestOption = new Option<bool>( "--pull-request",
-			description: "On a pull request, run only with the render-tests label, or when it changes rendering (which adds the label); skip with skip-render-tests",
-			getDefaultValue: () => false );
-		var slackOption = new Option<bool>( "--notify-slack",
-			description: "Tell Slack when they fail",
-			getDefaultValue: () => false );
-		cmd.AddOption( suiteOption );
-		cmd.AddOption( presetOption );
-		cmd.AddOption( updateOption );
-		cmd.AddOption( fromCiOption );
-		cmd.AddOption( pullRequestOption );
-		cmd.AddOption( slackOption );
-		cmd.SetHandler( ( InvocationContext context ) =>
-		{
-			var parse = context.ParseResult;
-			var suite = parse.GetValueForOption( suiteOption );
-			var presets = parse.GetValueForOption( presetOption );
-			var update = parse.GetValueForOption( updateOption );
-			var pullRequest = parse.GetValueForOption( pullRequestOption );
-			var notifySlack = parse.GetValueForOption( slackOption );
-
-			// Present without a value means the commit checked out
-			if ( parse.FindResultFor( fromCiOption ) is not null )
-			{
-				Environment.ExitCode = (int)new RenderTestsFromCi( parse.GetValueForOption( fromCiOption ), presets ).Run();
-				return;
-			}
-
-			if ( presets.Length == 0 ) presets = RenderTests.Suite( suite );
-			if ( presets is null )
-			{
-				Log.Error( $"Unknown suite '{suite}': core, extended or all." );
-				Environment.ExitCode = (int)ExitCode.Failure;
-				return;
-			}
-
-			Environment.ExitCode = (int)new RenderTests( presets, update, pullRequest, notifySlack ).Run();
-		} );
-		rootCommand.Add( cmd );
-	}
-
 	private static void AddGenerateSolutionsCommand( RootCommand rootCommand )
 	{
 		var cmd = new Command( "generate-solutions", "Generate Visual Studio solutions without building them" );
@@ -280,14 +294,26 @@ internal class Program
 
 	private static void AddSyncPublicRepoCommand( RootCommand rootCommand )
 	{
-		var cmd = new Command( "sync-public-repo", "Sync master branch to the public repository" );
+		var cmd = new Command( "sync-public-repo", "Sync master branch to the public repository, or a Steam branch's commit to its public branch" );
 		var dryRunOption = new Option<bool>( "--dry-run",
 			getDefaultValue: () => false );
+		var branchOption = new Option<string>( "--branch", getDefaultValue: () => SyncPublicRepo.MasterBranch,
+			description: "Public branch to update. Another than master syncs --source to it, without tags" );
+		var sourceOption = new Option<string>( "--source",
+			description: "Commit or ref to sync to --branch (default HEAD); only a dry run may name one that isn't checked out" );
+		var artifactsCommitOption = new Option<string>( "--artifacts-commit",
+			description: "Commit the build outputs were built from, when not the source (a PR's merge commit); its native inputs must match" );
+		var keepFilteredOption = new Option<bool>( "--keep-filtered", getDefaultValue: () => false,
+			description: "On a dry run, keep the filtered repository for inspection" );
 		cmd.AddOption( dryRunOption );
-		cmd.SetHandler( ( bool dryRun ) =>
+		cmd.AddOption( branchOption );
+		cmd.AddOption( sourceOption );
+		cmd.AddOption( artifactsCommitOption );
+		cmd.AddOption( keepFilteredOption );
+		cmd.SetHandler( ( bool dryRun, string branch, string source, string artifactsCommit, bool keepFiltered ) =>
 		{
-			Environment.ExitCode = (int)new SyncPublicRepo( dryRun ).Run();
-		}, dryRunOption );
+			Environment.ExitCode = (int)new SyncPublicRepo( dryRun, branch, source, artifactsCommit, keepFiltered ).Run();
+		}, dryRunOption, branchOption, sourceOption, artifactsCommitOption, keepFilteredOption );
 		rootCommand.Add( cmd );
 	}
 
@@ -316,6 +342,25 @@ internal class Program
 	{
 		var cmd = new Command( "build-addons", "Build addons and menu" );
 		cmd.SetHandler( () => { Environment.ExitCode = (int)new BuildAddons().Run(); } );
+		rootCommand.Add( cmd );
+	}
+
+	private static void AddBuildMountCommand( RootCommand rootCommand )
+	{
+		var cmd = new Command( "build-mount", "Compile mount addons into game/mounts/ " );
+		var projectOption = new Option<string[]>( "--project",
+			description: "Mount .sbproj(s) to build.",
+			getDefaultValue: () => [] )
+		{ AllowMultipleArgumentsPerToken = true };
+		var outOption = new Option<string>( "--out",
+			description: "Directory to put each mount's folder in. Defaults to game/mounts/",
+			getDefaultValue: () => null );
+		cmd.AddOption( projectOption );
+		cmd.AddOption( outOption );
+		cmd.SetHandler( ( string[] projects, string output ) =>
+		{
+			Environment.ExitCode = (int)new BuildMount( projects, output ).Run();
+		}, projectOption, outOption );
 		rootCommand.Add( cmd );
 	}
 

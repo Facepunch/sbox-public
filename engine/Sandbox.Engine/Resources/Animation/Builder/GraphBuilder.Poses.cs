@@ -70,13 +70,17 @@ public sealed partial class GraphBuilder
 	/// </summary>
 	/// <param name="animation">Resource path of the clip to play.</param>
 	/// <param name="settings">Playback and event options.</param>
-	public Node Clip( string animation, ClipSettings settings = null )
+	public Node Clip( string animation, ClipSettings settings = null ) => Clip( (ResourceId)animation, settings );
+
+	internal Node Clip( ResourceId animation, ClipSettings settings = null )
+		=> Clip( GetAnimationSlot( animation ), settings );
+
+	private Node Clip( int slot, ClipSettings settings )
 	{
 		settings ??= new();
-		var slot = GetAnimationSlot( animation );
 		Optional( settings.PlayInReverse, NodeKind.Bool );
 		Optional( settings.ResetTime, NodeKind.Bool );
-		var events = settings.GraphEvents?.ToArray() ?? [];
+		var events = settings.GraphEvents?.Snapshot() ?? [];
 		return AddNode( NodeKind.Pose, native =>
 		{
 			var definition = NativeEngine.GraphClipNode.Add( native );
@@ -101,7 +105,7 @@ public sealed partial class GraphBuilder
 	public Node Clip( Clip animation, ClipSettings settings = null )
 	{
 		ArgumentNullException.ThrowIfNull( animation );
-		return Clip( animation.Name, settings );
+		return Clip( GetAnimationSlot( animation ), settings );
 	}
 
 	/// <summary>
@@ -109,13 +113,17 @@ public sealed partial class GraphBuilder
 	/// (normalized 0-1 across the clip) instead of advancing with the graph - e.g. scrubbing
 	/// a full clip from a gameplay value. Ignores synchronization.
 	/// </summary>
-	public Node TimeControlledClip( string animation, Node time, TimeControlledClipSettings settings = null )
+	public Node TimeControlledClip( string animation, Node time, TimeControlledClipSettings settings = null ) => TimeControlledClip( (ResourceId)animation, time, settings );
+
+	internal Node TimeControlledClip( ResourceId animation, Node time, TimeControlledClipSettings settings = null )
+		=> TimeControlledClip( GetAnimationSlot( animation ), time, settings );
+
+	private Node TimeControlledClip( int slot, Node time, TimeControlledClipSettings settings )
 	{
 		settings ??= new();
-		var slot = GetAnimationSlot( animation );
 		Require( time, NodeKind.Float );
 		Optional( settings.PlayInReverse, NodeKind.Bool );
-		var events = settings.GraphEvents?.ToArray() ?? [];
+		var events = settings.GraphEvents?.Snapshot() ?? [];
 		return AddNode( NodeKind.Pose, native =>
 		{
 			var definition = NativeEngine.GraphTimeControlledClipNode.Add( native );
@@ -137,7 +145,7 @@ public sealed partial class GraphBuilder
 	public Node TimeControlledClip( Clip animation, Node time, TimeControlledClipSettings settings = null )
 	{
 		ArgumentNullException.ThrowIfNull( animation );
-		return TimeControlledClip( animation.Name, time, settings );
+		return TimeControlledClip( GetAnimationSlot( animation ), time, settings );
 	}
 
 	/// <summary>
@@ -146,9 +154,13 @@ public sealed partial class GraphBuilder
 	/// a pose-sheet animation where every frame is a distinct pose, like the
 	/// citizen's hand poses.
 	/// </summary>
-	public Node Pose( string animation, Node time )
+	public Node Pose( string animation, Node time ) => Pose( (ResourceId)animation, time );
+
+	internal Node Pose( ResourceId animation, Node time )
+		=> Pose( GetAnimationSlot( animation ), time );
+
+	private Node Pose( int slot, Node time )
 	{
-		var slot = GetAnimationSlot( animation );
 		Require( time, NodeKind.Float );
 		// Omitting m_inputTimeRemapRange keeps the runtime default FloatRange(0,1),
 		// an identity clamp for normalized time input
@@ -165,10 +177,14 @@ public sealed partial class GraphBuilder
 	/// Sample a single pose from an animation, with full control over how the input
 	/// time maps onto the clip.
 	/// </summary>
-	public Node Pose( string animation, PoseSettings settings )
+	public Node Pose( string animation, PoseSettings settings ) => Pose( (ResourceId)animation, settings );
+
+	internal Node Pose( ResourceId animation, PoseSettings settings )
+		=> Pose( GetAnimationSlot( animation ), settings );
+
+	private Node Pose( int slot, PoseSettings settings )
 	{
 		ArgumentNullException.ThrowIfNull( settings );
-		var slot = GetAnimationSlot( animation );
 		Optional( settings.Time, NodeKind.Float );
 		return AddNode( NodeKind.Pose, native =>
 		{
@@ -188,14 +204,14 @@ public sealed partial class GraphBuilder
 	public Node Pose( Clip animation, Node time )
 	{
 		ArgumentNullException.ThrowIfNull( animation );
-		return Pose( animation.Name, time );
+		return Pose( GetAnimationSlot( animation ), time );
 	}
 
 	/// <inheritdoc cref="Pose(string, PoseSettings)"/>
 	public Node Pose( Clip animation, PoseSettings settings )
 	{
 		ArgumentNullException.ThrowIfNull( animation );
-		return Pose( animation.Name, settings );
+		return Pose( GetAnimationSlot( animation ), settings );
 	}
 
 	/// <summary>
@@ -431,8 +447,8 @@ public sealed partial class GraphBuilder
 	{
 		ArgumentNullException.ThrowIfNull( settings );
 		Require( parameter, NodeKind.Float );
-		options = options.ToArray();
-		var weights = settings.Weights?.ToArray() ?? [];
+		options = options.Snapshot();
+		var weights = settings.Weights?.Snapshot() ?? [];
 		if ( settings.HasWeights && weights.Length != options.Count )
 			throw new ArgumentException( "ParameterizedSelector needs one weight per option.", nameof( settings ) );
 		foreach ( var option in options )
@@ -501,7 +517,7 @@ public sealed partial class GraphBuilder
 	{
 		Require( id, NodeKind.Id );
 		Optional( fallback, NodeKind.Pose );
-		var list = options?.ToArray() ?? [];
+		var list = options?.Snapshot() ?? [];
 		if ( list.Length == 0 )
 			throw new ArgumentException( "An ID-based selector needs at least one option.", nameof( options ) );
 		foreach ( var o in list )
@@ -573,7 +589,7 @@ public sealed partial class GraphBuilder
 		Optional( settings.Fallback, NodeKind.Pose );
 		if ( settings.Fallback is not null && settings.ClipsOnly )
 			RequireClip( settings.Fallback );
-		options = options.ToArray();
+		options = options.Snapshot();
 		foreach ( var option in options )
 		{
 			if ( settings.ClipsOnly )
@@ -638,7 +654,7 @@ public sealed partial class GraphBuilder
 	{
 		settings ??= new();
 		Require( target, NodeKind.Target );
-		var list = clips?.ToArray() ?? [];
+		var list = clips?.Snapshot() ?? [];
 		if ( list.Length == 0 )
 			throw new ArgumentException( "TargetSelector needs at least one clip.", nameof( clips ) );
 		foreach ( var c in list )
@@ -700,8 +716,8 @@ public sealed partial class GraphBuilder
 	public Node BlendSpace( Node parameter, IReadOnlyList<Node> sources, IReadOnlyList<(int Input0, int Input1, float Start, float End)> ranges, bool looping )
 	{
 		Require( parameter, NodeKind.Float );
-		sources = sources.ToArray();
-		ranges = ranges.ToArray();
+		sources = sources.Snapshot();
+		ranges = ranges.Snapshot();
 		foreach ( var source in sources )
 			RequirePose( source, nameof( sources ) );
 		foreach ( var range in ranges )
@@ -932,10 +948,10 @@ public sealed partial class GraphBuilder
 		ArgumentNullException.ThrowIfNull( settings );
 		Require( parameterX, NodeKind.Float );
 		Require( parameterY, NodeKind.Float );
-		var sources = settings.Sources.ToArray();
-		var positions = settings.Positions.ToArray();
-		var indices = settings.Indices.ToArray();
-		var hullIndices = settings.HullIndices.ToArray();
+		var sources = settings.Sources.Snapshot();
+		var positions = settings.Positions.Snapshot();
+		var indices = settings.Indices.Snapshot();
+		var hullIndices = settings.HullIndices.Snapshot();
 		foreach ( var source in sources )
 			RequirePose( source, nameof( settings ) );
 		if ( positions.Length != sources.Length || indices.Length % 3 != 0 )

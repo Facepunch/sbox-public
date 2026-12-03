@@ -2,13 +2,13 @@
 #include "sbox_widgets.h"
 
 [QFlags]
-native enum Qt::WindowFlags is Editor.WindowFlags;
-native enum Qt::WidgetAttribute is Editor.Widget.Flag;
-native enum Qt::FocusPolicy is Editor.FocusMode;
-native enum Qt::FocusReason is Editor.FocusChangeReason;
-native enum QSizePolicy::Policy is Editor.SizeMode;
-native enum Qt::WindowModality is Editor.WindowModality;
-native enum QLayout::SizeConstraint is Editor.SizeConstraint;
+native enum Qt::WindowFlags as Editor.WindowFlags;
+native enum Qt::WidgetAttribute as Editor.Widget.Flag;
+native enum Qt::FocusPolicy as Editor.FocusMode;
+native enum Qt::FocusReason as Editor.FocusChangeReason;
+native enum QSizePolicy::Policy as Editor.SizeMode;
+native enum Qt::WindowModality as Editor.WindowModality;
+native enum QLayout::SizeConstraint as Editor.SizeConstraint;
 
 
 native class QWidget as Native.QWidget : QObject
@@ -21,7 +21,7 @@ native class QWidget as Native.QWidget : QObject
 
 	void setStyleSheet( qstring sheet );
 
-	qstring windowTitle();
+	string windowTitle();
 	void setWindowTitle( qstring title );
 
     void setWindowFlags(WindowFlags type);
@@ -136,8 +136,8 @@ native class QWidget as Native.QWidget : QObject
 
 	float devicePixelRatioF();
 
-	QByteArray saveGeometry();
-    bool restoreGeometry(QByteArray state);
+	byte[] saveGeometry();
+    bool restoreGeometry( byte[] state );
 
 	void addAction(QAction action);
 	void removeAction(QAction action);
@@ -150,10 +150,10 @@ native class QWidget as Native.QWidget : QObject
 	void AddClassName( QString name );
 	void Polish();
 
-	QString toolTip();
+	string toolTip();
 	void setToolTip( QString str );
 
-	QString statusTip();
+	string statusTip();
 	void setStatusTip( QString str );
 
 	int toolTipDuration();

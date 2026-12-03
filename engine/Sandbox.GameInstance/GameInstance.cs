@@ -37,6 +37,8 @@ internal class GameInstance : IGameInstance
 
 	public bool IsLoading => !_loadingFinished;
 
+	internal bool IsSoloLaunch { get; }
+
 	/// <summary>
 	/// Access to the filesystem for this game. This is either going to be inside the package or the project folder.
 	/// </summary>
@@ -49,7 +51,7 @@ internal class GameInstance : IGameInstance
 
 	protected PackageManager.ActivePackage activePackage;
 	protected Package _package;
-	protected Package _mapPackage;
+	MapReference launchedMap;
 
 	/// <summary>
 	/// Assembly that will be used set during <see cref="LoadAsync"/>.
@@ -60,10 +62,11 @@ internal class GameInstance : IGameInstance
 
 	protected GameLoadingFlags flags;
 
-	public GameInstance( string ident, GameLoadingFlags flags )
+	public GameInstance( string ident, GameLoadingFlags flags, bool solo = false )
 	{
 		Ident = ident;
 		this.flags = flags;
+		IsSoloLaunch = solo;
 	}
 
 	/// <summary>
@@ -122,6 +125,10 @@ internal class GameInstance : IGameInstance
 
 		Sandbox.Engine.Shaders.GameShaders.Shutdown();
 
+		launchedMap?.Release();
+
+		GameInstanceDll.Current.WorkshopItems.Clear();
+
 		if ( activePackage != null && !Application.IsStandalone )
 		{
 			Game.Language?.Shutdown();
@@ -174,7 +181,7 @@ internal class GameInstance : IGameInstance
 
 		LoadingScreen.Title = "Fetching Package Info";
 		Api.Activity.LoadStage( "fetch" );
-		_package = await Package.FetchAsync( Ident, false );
+		_package = await Package.FetchAsync( Ident, false ).WaitAsync( token );
 
 		// A newer load may have started while we were fetching. Bail before we
 		// touch the shared loading screen state that now belongs to it.
@@ -190,7 +197,7 @@ internal class GameInstance : IGameInstance
 			}
 		}
 
-		Application.GameIdent = Package is null ? Ident : $"{_package.Org.Ident}.{_package.Ident}";
+		Application.GameIdent = Package?.FullIdent ?? Ident;
 		Application.GamePackage = _package;
 		Application.ExceptionCount = default;
 
@@ -233,18 +240,12 @@ internal class GameInstance : IGameInstance
 
 		using var loadingScreen = new MenuLoadingScreen();
 
-		// The game itself first, on its own - then everything else together: its references (the install
-		// below prefetches them, finding the game already cached) and the map alongside them. One thing,
-		// then a batch, rather than the game sharing its bandwidth with a pile of small packages. A workshop
-		// game is one item Steam installs, and the install below does exactly that - so there's nothing to get ahead of.
+		// Prefetch the game before installing its references. Steam installs Workshop games as a single item.
 		if ( _package.IsRemote && !_package.InstallsFromWorkshop )
 		{
 			await _package.Prefetch( token, new PackageLoadOptions { Loading = loadingScreen } );
 			token.ThrowIfCancellationRequested();
 		}
-
-		// The map is mounted after the game package, but its downloads can run alongside the references
-		var mapPrefetch = string.IsNullOrWhiteSpace( LaunchArguments.Map ) ? null : PrefetchMapAsync( LaunchArguments.Map, token );
 
 		var downloadOptions = new PackageLoadOptions()
 		{
@@ -252,7 +253,6 @@ internal class GameInstance : IGameInstance
 			Package = _package,
 			ContextTag = "gamemenu",
 			CancellationToken = token,
-			AllowLocalPackages = !_package.IsRemote,
 			Loading = loadingScreen
 		};
 
@@ -276,17 +276,8 @@ internal class GameInstance : IGameInstance
 
 		try
 		{
-			// Load the package. Mount it and add it to the file system. Only load the assemblies
-			// inside the package if we're not a developer host. If we're a developer host, we
-			// load assemblies from the network table.
-			if ( !enroller.LoadPackage( Package.FullIdent, !IsDeveloperHost ) )
-			{
-				if ( IsDeveloperHost )
-					return true;
-
-				Log.Warning( "There were errors when trying to load the package" );
-				return false;
-			}
+			// Developer sessions enroll assemblies received from the host.
+			enroller.LoadPackage( Package.FullIdent, !IsDeveloperHost );
 		}
 		catch ( Exception e )
 		{
@@ -294,17 +285,27 @@ internal class GameInstance : IGameInstance
 			return false;
 		}
 
-		//
-		// If we have a map package argument - then use it
-		//
-		if ( !string.IsNullOrWhiteSpace( LaunchArguments.Map ) )
+		var map = LaunchArguments.Map;
+		if ( !string.IsNullOrWhiteSpace( map ) )
 		{
-			var map = LaunchArguments.Map;
-			Application.Map = map;
+			// A map picked by identifier runs as the Workshop item it's published as.
+			launchedMap = await MapReference.ResolveAsync( map );
+			LaunchArguments.Map = launchedMap.Text;
+			Application.Map = launchedMap;
 			Api.Activity.LoadStage( "map" );
 
-			await LoadMapPackage( map, mapPrefetch, token );
-			Application.MapPackage = _mapPackage;
+			if ( !await launchedMap.LaunchAsync( flags.Contains( GameLoadingFlags.Remote ), GameFileSystem, token ) )
+			{
+				if ( token.IsCancellationRequested ) return false;
+
+				// The menu stops offering a map that can't be loaded.
+				using ( IMenuDll.Current?.PushScope() )
+				{
+					IMenuDll.Current?.RunEvent( "game.mapfailed", Package.FullIdent, map );
+				}
+
+				throw new Exception( $"Couldn't load the map '{map}'." );
+			}
 		}
 
 		if ( LaunchArguments.GameSettings is not null )
@@ -330,16 +331,31 @@ internal class GameInstance : IGameInstance
 
 		LoadProjectSettings();
 
-		// If the host is a developer session, we don't want to load all game resources yet. This will be
-		// done via the network tables.
-		if ( !IsDeveloperHost )
+		// Clients wait for the host's scripts before deserializing resources that may use their types.
+		// Developer sessions also receive their resources through the network tables.
+		if ( !IsDeveloperHost && !Networking.IsClient )
 		{
 			Log.Trace( $"Loading GameResources" );
 
-			var menuFiles = MenuFileFilter();
-			_menuResourcesOnly = menuFiles is not null;
+			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, new() { Token = token } );
+		}
 
-			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, token, includeFile: menuFiles );
+		// Scan the game and map first so each addon runs once and can override their content.
+		// The host chooses the addons; joining clients install the same Workshop IDs.
+		if ( flags.Contains( GameLoadingFlags.Host ) && Package.TypeName == "game" && Package.Info.AllowsAddons )
+		{
+			LoadingScreen.Title = "Loading Workshop Addons";
+			Storage.QueryItem[] addons = [];
+			try
+			{
+				addons = await WorkshopAddons.GetEnabledAddonsAsync( Application.GameIdent, token );
+			}
+			catch ( Exception e ) when ( e is not OperationCanceledException )
+			{
+				Log.Warning( e, $"Couldn't query Workshop addons: {e.Message}" );
+			}
+
+			await GameInstanceDll.Current.WorkshopItems.LoadAddonsAsync( addons, token );
 		}
 
 		// Dedicated servers install packages that GameResources reference as they load, wait
@@ -372,7 +388,7 @@ internal class GameInstance : IGameInstance
 
 		_packageAssembly = null;
 
-		if ( Package.TryParseIdent( Package.FullIdent, out var ident ) )
+		if ( Package.TryParseIdentParts( Package.FullIdent, out var ident ) )
 		{
 			var loaded = enroller.FindAssembly( Package, $"package.{ident.org}.{ident.package}" );
 			if ( loaded is not null )
@@ -384,38 +400,6 @@ internal class GameInstance : IGameInstance
 		Services.Achievements.DelayAchievementUnlocks( 5 ); // don't trigger achievements for 5 seconds
 
 		//await LoadPackageRevisionAsync( Package.Revision );
-		return true;
-	}
-
-	/// <summary>
-	/// The map's package info, manifest and files, so mounting it later finds everything cached.
-	/// </summary>
-	static async Task<Package> PrefetchMapAsync( string map, CancellationToken token )
-	{
-		var package = await Package.FetchAsync( map, false );
-
-		if ( package is { IsRemote: true } )
-			await PackageManager.PrefetchAsync( package, true, false, token );
-
-		return package;
-	}
-
-	private async Task<bool> LoadMapPackage( string map, Task<Package> prefetch, CancellationToken token )
-	{
-		if ( _mapPackage is not null )
-		{
-			// Unload? Maybe?
-			_mapPackage = default;
-		}
-
-		_mapPackage = prefetch is not null ? await prefetch : await Package.FetchAsync( map, false );
-
-		if ( _mapPackage is null ) return false;
-		if ( _mapPackage.TypeName != "map" ) return false;
-
-		// Download map, mount it
-		await _mapPackage.MountAsync();
-
 		return true;
 	}
 
@@ -529,96 +513,25 @@ internal class GameInstance : IGameInstance
 
 	public Scene Scene => Game.ActiveScene;
 
-	public bool IsOnMenu => flags.Contains( GameLoadingFlags.Menu ) && !Application.IsDedicatedServer;
-
 	/// <summary>
 	/// The game's own menu scene - null for a game without one
 	/// </summary>
 	string MenuScene => Package?.GetMeta<string>( "MenuScene", null ) is { Length: > 0 } scene ? scene : null;
 
-	/// <summary>
-	/// Only the GameResources its menu needs were loaded - the rest are loaded when it's started
-	/// </summary>
-	bool _menuResourcesOnly;
+	bool IsMenuScene( GameResource scene ) => scene is SceneFile && MenuScene is { } menuScene
+		&& string.Equals( Resource.FixPath( menuScene ), Resource.FixPath( scene.ResourcePath ), StringComparison.OrdinalIgnoreCase );
 
 	/// <summary>
-	/// On its menu, just the GameResources the menu scene needs: the scene, what matches its <c>MenuResources</c> rules
-	/// (what it loads from code), and everything those reference. None for a game without a menu scene. Null for all of
-	/// them - not on its menu.
+	/// The scene it's on is its menu scene. The game's own scene, whoever's asking - the s&amp;box menu has one of its own.
 	/// </summary>
-	Func<string, bool> MenuFileFilter()
-	{
-		if ( !IsOnMenu ) return null;
-		if ( MenuScene is null ) return _ => false;
-
-		var roots = new List<string> { MenuScene };
-
-		if ( Package.GetMeta<string>( "MenuResources", null ) is { Length: > 0 } rules )
-		{
-			var matcher = new ResourceRuleMatcher( rules );
-			roots.AddRange( FileSystem.Mounted.FindFile( "/", "*", true )
-				.Where( x => matcher.Matches( [ResourceRule.NormalizePath( x ), ResourceRule.NormalizePath( Resource.FixPath( x ) )] ) ) );
-		}
-
-		var files = ResourceLoader.FindReferenced( FileSystem.Mounted, roots );
-		return file => files.Contains( Resource.FixPath( file ) );
-	}
-
-	public async Task<bool> StartFromMenu()
-	{
-		ThreadSafe.AssertIsMainThread();
-
-		if ( !IsOnMenu )
-			return false;
-
-		flags &= ~GameLoadingFlags.Menu;
-
-		// The game's, whoever's asking - the s&box menu has a context of its own
-		using var scope = GlobalContext.GameScope();
-
-		LoadingScreen.IsVisible = true;
-
-		if ( _menuResourcesOnly )
-		{
-			_menuResourcesOnly = false;
-
-			LoadingScreen.Title = "Loading Resources";
-			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted );
-		}
-
-		LoadingScreen.Title = "Loading Scene";
-		await Task.Yield();
-
-		if ( !OpenStartupScene() )
-		{
-			Log.Warning( "There was a problem opening the StartupScene" );
-
-			// Back on its menu, so it can be started again - or neither, and it's closed
-			flags |= GameLoadingFlags.Menu;
-
-			if ( !OpenStartupScene() )
-			{
-				Log.Warning( "There was a problem opening the MenuScene" );
-				flags &= ~GameLoadingFlags.Menu;
-			}
-
-			LoadingScreen.IsVisible = false;
-			return false;
-		}
-
-		return true;
-	}
+	public bool IsOnMenu => !Application.IsDedicatedServer && IsMenuScene( GlobalContext.Game.ActiveScene?.Source );
 
 	public bool ReturnToMenu()
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		// Joined someone else's game - the code loaded is theirs
-		if ( flags.Contains( GameLoadingFlags.Remote ) || Application.IsDedicatedServer )
-			return false;
-
-		// Nothing to start it again from - the main menu doesn't show a game on its menu, so it needs a menu scene of its own
-		if ( MenuScene is null && IMenuDll.Current?.IsPlatformMenu != true )
+		// Joined someone else's game - the code loaded is theirs. Or it has no menu to go back to.
+		if ( flags.Contains( GameLoadingFlags.Remote ) || Application.IsDedicatedServer || MenuScene is null )
 			return false;
 
 		using var scope = GlobalContext.GameScope();
@@ -627,124 +540,80 @@ internal class GameInstance : IGameInstance
 		if ( Networking.IsActive )
 			Networking.Disconnect();
 
-		flags |= GameLoadingFlags.Menu;
+		return Game.ChangeScene( MenuScene );
+	}
 
-		if ( !OpenStartupScene() )
+	public bool OnSceneChange( SceneFile scene )
+	{
+		// A game joined is its server's to move between scenes
+		if ( Application.IsDedicatedServer || IsDeveloperHost ) return false;
+		if ( flags.Contains( GameLoadingFlags.Remote ) ) return false;
+		if ( Networking.IsActive && !Networking.IsHost ) return false;
+
+		if ( IsMenuScene( scene ) )
 		{
-			Log.Warning( "There was a problem opening the MenuScene" );
+			// Back on its menu - nobody comes along
+			if ( Networking.IsActive )
+				Networking.Disconnect();
+
 			return false;
 		}
 
-		return true;
+		return IsOnMenu;
+	}
+
+	string GetStartupScene()
+	{
+		var gameScene = Package.GetMeta<string>( "StartupScene", "start.scene" );
+		if ( launchedMap?.Asset is { } asset )
+		{
+			if ( asset.EndsWith( ".scene", StringComparison.OrdinalIgnoreCase ) ) return asset;
+			return Package.GetMeta<string>( "MapStartupScene", null ) ?? gameScene;
+		}
+
+		var dedicatedScene = Package.GetMeta<string>( "DedicatedServerStartupScene", null );
+		return Application.IsDedicatedServer && !string.IsNullOrWhiteSpace( dedicatedScene ) ? dedicatedScene : gameScene;
 	}
 
 	/// <summary>
-	/// On its menu - its menu scene. None of the <see cref="ISceneStartup"/> events: those start the game (host,
-	/// spawn players), which <see cref="Game.StartGame"/> does later. A game without a menu scene gets an empty one.
+	/// Open the game's menu, selected map or configured startup scene and run its initialization events.
 	/// </summary>
-	bool OpenMenuScene()
+	public bool OpenStartupScene()
 	{
-		if ( MenuScene is not { } menuScene )
+		Game.ActiveScene?.Destroy();
+		Game.ActiveScene = null;
+		Game.ActiveScene = new Scene();
+
+		// Nothing loads here, so no scene load will put the loading screen away
+		if ( IsDeveloperHost || (Application.IsEditor && !Game.IsPlaying) )
 		{
-			// Loading normally ends when a scene finishes loading - there isn't one
-			OnLoadingFinished();
 			LoadingScreen.IsVisible = false;
 			return true;
 		}
 
-		var options = new SceneLoadOptions();
-		options.IsAdditive = true;
-
-		if ( !options.SetScene( menuScene ) )
-			return false;
-
-		if ( !Game.ActiveScene.Load( options ) )
-			return false;
-
-		Game.ActiveScene.AddSystemScene();
-		return true;
-	}
-
-	public bool OpenStartupScene()
-	{
-		if ( Game.ActiveScene is not null )
-		{
-			Game.ActiveScene?.Destroy();
-			Game.ActiveScene = null;
-		}
-
-		Game.ActiveScene = new Scene();
-
-		if ( IsDeveloperHost )
-			return true;
-
-		if ( Application.IsEditor && !Game.IsPlaying )
-			return true;
-
-		if ( IsOnMenu )
-			return OpenMenuScene();
-
-		var startup_dedicated = Package.GetMeta<string>( "DedicatedServerStartupScene", "" );
-		var startup_game = Package.GetMeta<string>( "StartupScene", "start.scene" );
-		var startup_map = Package.GetMeta<string>( "MapStartupScene", null );
-
-		// Get the map launch scene
-		var startupScene = startup_game;
-
-		if ( Application.IsDedicatedServer && !string.IsNullOrWhiteSpace( startup_dedicated ) )
-		{
-			startupScene = startup_dedicated;
-		}
-
-		//
-		// This is the latest way to do this. We just load this scene directly
-		// If it's a vpk, we create a BLANK scene with a loader.
-		//
-		if ( _mapPackage is not null )
-		{
-			startupScene = _mapPackage.PrimaryAsset;
-
-			// if it's a VPK, use MapStartupScene for now. Fallback.
-			if ( startupScene is null || !startupScene.EndsWith( ".scene" ) )
-			{
-				startupScene = startup_map ?? startup_game;
-			}
-		}
-
+		var menu = flags.Contains( GameLoadingFlags.Menu ) && !Application.IsDedicatedServer ? MenuScene : null;
+		var startupScene = menu ?? GetStartupScene();
 		if ( string.IsNullOrWhiteSpace( startupScene ) )
 		{
 			Log.Warning( "Startup Scene was not defined - can't start!" );
 			return false;
 		}
-		else
-		{
-			var options = new SceneLoadOptions();
 
-			// this is a blank scene, so it shouldn't matter. We set
-			// additive here though, because the ISceneStartup events
-			// might be used to load other scenes into it or something.
-			options.IsAdditive = true;
+		// Startup callbacks can load additional scenes into this one.
+		var options = new SceneLoadOptions { IsAdditive = true };
+		if ( !options.SetScene( startupScene ) ) return false;
 
-			if ( !options.SetScene( startupScene ) )
-				return false;
+		// Additive loading leaves Source unset. The menu needs it for Game.IsOnMenu during startup.
+		if ( menu is not null ) Game.ActiveScene.Source = options.GetSceneFile();
 
-			Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnHostPreInitialize( options.GetSceneFile() ) );
+		Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnHostPreInitialize( options.GetSceneFile() ) );
+		if ( !Game.ActiveScene.Load( options ) ) return false;
 
-			if ( !Game.ActiveScene.Load( options ) )
-				return false;
+		Game.ActiveScene.AddSystemScene();
+		Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnHostInitialize() );
+		if ( !Application.IsDedicatedServer ) Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnClientInitialize() );
 
-			// Since this was an additive load, we need to manually add the system scene
-			Game.ActiveScene.AddSystemScene();
-
-			Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnHostInitialize() );
-
-			if ( !Application.IsDedicatedServer )
-			{
-				Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnClientInitialize() );
-			}
-
-			return true;
-		}
+		return true;
 	}
 }
 

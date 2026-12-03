@@ -279,7 +279,7 @@
           "OnComponentFixedUpdate": null,
           "OnComponentStart": null,
           "OnComponentUpdate": null,
-          "Priority": 5,
+          "Priority": 15,
           "Speed": 1
         },
         {
@@ -332,7 +332,7 @@
               "__enabled": true,
               "Flags": 0,
               "AnimationGraph": null,
-              "BodyGroups": 149761,
+              "BodyGroups": 2396161,
               "BoneMergeTarget": null,
               "CreateAttachments": false,
               "CreateBoneObjects": false,

@@ -45,8 +45,9 @@ internal partial class SoundData
 			throw new InvalidDataException( "Truncated ADPCM block header." );
 		var availableSamples = (long)(data.Length / blockSize) * samplesPerBlock
 			+ (tailSize == 0 ? 0 : 2 + (tailSize - 7 * channels) * 2 / channels);
-		var sampleCount = factSamples.HasValue ? factSamples.Value : availableSamples;
-		if ( sampleCount <= 0 || sampleCount > availableSamples || sampleCount > Array.MaxLength / (channels * 2) )
+		// The fact chunk can remove padding. The encoded blocks bound the frames we can decode.
+		var sampleCount = factSamples.HasValue ? Math.Min( factSamples.Value, availableSamples ) : availableSamples;
+		if ( sampleCount <= 0 || sampleCount > Array.MaxLength / (channels * 2) )
 			throw new InvalidDataException( "Invalid ADPCM sample count." );
 		var output = new byte[(int)sampleCount * channels * 2];
 		var samples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>( output.AsSpan() );

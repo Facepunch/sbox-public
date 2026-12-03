@@ -16,6 +16,9 @@ public class ArgDefinedClass : Arg
 		Flags = flags;
 	}
 
+	/// <inheritdoc/>
+	internal override bool ConvertsInlineReturn => Class.IsHandleType || Class.IsChildHandleType || Class.IsResourceHandle;
+
 	public override string ManagedType => Class.IsHandleType ? $"global::{Class.HandleIndex}" : "global::" + Class.ManagedNameWithNamespace;
 
 

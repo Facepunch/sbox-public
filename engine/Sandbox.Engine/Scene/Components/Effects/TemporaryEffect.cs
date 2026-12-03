@@ -46,12 +46,7 @@ public sealed class TemporaryEffect : Component, Component.ExecuteInEditor
 				return;
 		}
 
-		if ( WaitForChildEffects && HasActiveEffects() )
-		{
-			return;
-		}
-
-		if ( timeAlive > DestroyAfterSeconds )
+		if ( timeAlive > DestroyAfterSeconds && (!WaitForChildEffects || !HasActiveEffects()) )
 		{
 			DestroyGameObject();
 		}

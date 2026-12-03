@@ -261,4 +261,89 @@ public partial class MetaDataTest
 		WriteExternally( fn, """{ "Value": "one" }""" );
 		Assert.AreEqual( "one", md.GetString( "Value" ) );
 	}
+
+	/// <summary>
+	/// A file with a byte order mark, comments and trailing commas reads, and a Set keeps its other values
+	/// </summary>
+	[TestMethod]
+	public void BomCommentsAndTrailingCommas()
+	{
+		var fn = CreateTempMetaPath( "meta_bom.json" );
+		System.IO.File.WriteAllText( fn, "{\n  // a comment\n  \"Value\": \"one\",\n  \"List\": [ 1, 2 ],\n}", new System.Text.UTF8Encoding( true ) );
+
+		var md = new Editor.MetaData( fn );
+		Assert.AreEqual( "one", md.GetString( "Value" ) );
+		CollectionAssert.AreEqual( new[] { 1, 2 }, md.Get<int[]>( "List" ) );
+		Assert.IsTrue( md.TryGet<int[]>( "List", out var list ) );
+		Assert.AreEqual( 2, list.Length );
+
+		md.Set( "Other", 3 );
+		Assert.AreEqual( "one", md.GetString( "Value" ) );
+		Assert.AreEqual( 3, md.GetInt( "Other" ) );
+		CollectionAssert.AreEqual( new[] { 1, 2 }, md.Get<int[]>( "List" ) );
+	}
+
+	/// <summary>
+	/// An element from GetElement stays readable after the file is read and changed again: it isn't tied to a parse that's gone
+	/// </summary>
+	[TestMethod]
+	public void ElementOutlivesLaterReads()
+	{
+		var fn = CreateTempMetaPath( "meta_element.json" );
+		WriteExternally( fn, """{ "Value": { "Inner": [ "a", "b" ] } }""" );
+
+		var md = new Editor.MetaData( fn );
+		var element = md.GetElement( "Value" ).Value;
+
+		for ( var i = 0; i < 10; i++ ) Assert.IsNotNull( md.GetElement( "Value" ) );
+		md.Set( "Value", 5 );
+		Assert.AreEqual( 5, md.GetInt( "Value" ) );
+
+		Assert.AreEqual( "b", element.GetProperty( "Inner" )[1].GetString() );
+	}
+
+	/// <summary>
+	/// A root that isn't an object reads as empty, and isn't written over by a Set
+	/// </summary>
+	[TestMethod]
+	public void NonObjectRootIsKept()
+	{
+		var fn = CreateTempMetaPath( "meta_array.json" );
+		WriteExternally( fn, """[ 1, 2 ]""" );
+
+		var md = new Editor.MetaData( fn );
+		Assert.IsNull( md.GetElement( "Value" ) );
+		Assert.AreEqual( "missing", md.Get( "Value", "missing" ) );
+		Assert.ThrowsException<System.InvalidOperationException>( () => md.Set( "Value", 1 ) );
+		Assert.AreEqual( "[ 1, 2 ]", System.IO.File.ReadAllText( fn ) );
+	}
+
+	/// <summary>
+	/// Every top level value of the .meta files shipped in core reads the same as a direct parse of the file
+	/// </summary>
+	[TestMethod]
+	public void ShippedMetaFilesReadTheSame()
+	{
+		var files = System.IO.Directory.GetFiles( Path.Combine( System.Environment.CurrentDirectory, "core" ), "*.meta", SearchOption.AllDirectories );
+		Assert.IsTrue( files.Length > 100 );
+
+		var options = new System.Text.Json.JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = System.Text.Json.JsonCommentHandling.Skip };
+		var values = 0;
+		foreach ( var file in files )
+		{
+			using var document = System.Text.Json.JsonDocument.Parse( System.IO.File.ReadAllText( file ), options );
+			if ( document.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object ) continue;
+
+			var md = new Editor.MetaData( file );
+			foreach ( var property in document.RootElement.EnumerateObject() )
+			{
+				Assert.AreEqual( property.Value.GetRawText(), md.GetElement( property.Name )?.GetRawText(), $"{file}: {property.Name}" );
+				if ( property.Value.ValueKind == System.Text.Json.JsonValueKind.String )
+					Assert.AreEqual( property.Value.GetString(), md.GetString( property.Name ), $"{file}: {property.Name}" );
+				values++;
+			}
+		}
+
+		Assert.IsTrue( values >= files.Length );
+	}
 }

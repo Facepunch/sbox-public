@@ -1,0 +1,114 @@
+#ifndef AMBIENTLIGHT_HLSL
+#define AMBIENTLIGHT_HLSL
+
+#include "sbox/light_probe_volume.slangh"
+#include "sbox/environment_map.slangh"
+#include "sbox/ddgi.slangh"
+
+enum AmbientLightKind
+{
+    EnvMapProbe,            // Image-based Lighting
+    LightMapProbeVolume,    // Probe-based Lighting
+    DDGI                    // Dynamic Diffuse Global Illumination
+};
+
+struct AmbientLight
+{
+    static AmbientLightKind GetKind()
+    {
+        if ( DDGI::IsEnabled() )
+        {
+            return AmbientLightKind::DDGI;
+        }
+        else if ( UsesBakedLightingFromProbe )
+        {
+            return AmbientLightKind::LightMapProbeVolume;
+        }
+        else
+        {
+            return AmbientLightKind::EnvMapProbe;
+        }
+    }
+
+    static float3 FromDDGI(float3 WorldPosition, float3 WorldNormal)
+    {
+        float3 cameraDirWs = CalculatePositionToCameraDirWs( WorldPosition );
+        return DDGI::EvaluateVolumes( WorldPosition, WorldNormal, cameraDirWs ).rgb;
+    }
+
+    static float3 FromEnvMapProbe(float3 WorldPosition, float4 PositionSs, float3 WorldNormal)
+    {
+        float accumulatedDistance = 0.0f;
+        float3 ambientLightColor = float3(0.0, 0.0, 0.0);
+
+        ClusterRange range = Cluster::Query( ClusterItemType_EnvMap, PositionSs );
+        if ( range.Count == 0 )
+        {
+            return lerp( ambientLightColor, AmbientLightColor.rgb, AmbientLightColor.a );
+        }
+
+        ClusterForEach( range )
+        {
+            // Wave-uniform where the stage has wave operations (Cluster::Next): ClusterEnvMapTexture
+            const uint index = range.Item;
+
+            const float3 localPos = mul(float4(WorldPosition, 1.0f), EnvMapWorldToLocal(index)).xyz;
+
+            const EnvMapBlend blend = EnvMapBlend::At( index, localPos );
+            if ( !blend.Reaches() )
+                continue;
+
+            const float3 localNormal = mul(float4(WorldNormal, 0.0f), EnvMapWorldToLocal(index)).xyz;
+
+            float3 envMapColor = SampleEnvironmentMapLevel(localNormal, 1.0f, index, ClusterEnvMapTexture(index));
+
+            /*#if (S_SUBSURFACE_SCATTERING == SUBSURFACE_SCATTERING_PREINTEGRATED)
+            {
+                float flSSSMask = 0;
+
+                float3 normalR = normalize(lerp(WorldNormal, vNormalWs, g_vAmbientNormalSoftness.r * flSSSMask));
+                float3 normalG = normalize(lerp(WorldNormal, vNormalWs, g_vAmbientNormalSoftness.g * flSSSMask));
+                float3 normalB = normalize(lerp(WorldNormal, vNormalWs, g_vAmbientNormalSoftness.b * flSSSMask));
+            
+                envMapColor.r = SampleEnvironmentMapLevel(normalR, 1.0f, index).r;
+                envMapColor.g = SampleEnvironmentMapLevel(normalG, 1.0f, index).g;
+                envMapColor.b = SampleEnvironmentMapLevel(normalB, 1.0f, index).b;
+            }
+            #endif*/
+
+            // Over what the earlier probes left uncovered, until the pixel is covered
+            ambientLightColor = lerp(ambientLightColor, envMapColor, 1.0 - accumulatedDistance);
+            if ( blend.Cover( accumulatedDistance ) )
+                break;
+        }
+
+        ambientLightColor = lerp(ambientLightColor, AmbientLightColor.rgb, AmbientLightColor.a);
+
+        return ambientLightColor;
+    }
+
+    static float3 FromLightMapProbeVolume(float3 WorldPosition, float3 WorldNormal)
+    {
+        float3 vAmbientCube[6];
+        SampleLightProbeVolume(vAmbientCube, WorldPosition);
+        return SampleIrradiance(vAmbientCube, WorldNormal);
+    }
+
+    static float3 From( float3 WorldPosition, float4 PositionSs, float3 WorldNormal )
+    {
+        switch( GetKind() )
+        {
+            case AmbientLightKind::DDGI:
+                return FromDDGI( WorldPosition, WorldNormal );
+            case AmbientLightKind::EnvMapProbe:
+                return FromEnvMapProbe( WorldPosition, PositionSs, WorldNormal );
+                break;
+            case AmbientLightKind::LightMapProbeVolume:
+                return FromLightMapProbeVolume( WorldPosition, WorldNormal );
+                break;
+        }
+        return 0.0f;
+    }
+};
+
+#endif // AMBIENTLIGHT_HLSL

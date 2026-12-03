@@ -1,5 +1,6 @@
 ﻿using Native;
 using System;
+using System.IO;
 
 namespace Editor;
 
@@ -26,41 +27,6 @@ static class AssetThumbnail
 		return GetAssetThumb( asset )?.ptr ?? default;
 	}
 
-	/// <summary>
-	/// Get an asset thumb. Will generate it if not immediately available, but will wait for it to be generated before returning.
-	/// </summary>
-	internal static async Task<Pixmap> GetAssetThumbAsync( Asset asset )
-	{
-		ArgumentNullException.ThrowIfNull( asset, nameof( asset ) );
-
-		if ( asset.HasCachedThumbnail )
-		{
-			return asset.CachedThumbnail;
-		}
-
-		var fullPath = GetThumbnailFile( asset, false );
-		if ( System.IO.File.Exists( fullPath ) )
-		{
-			var pix = Pixmap.FromFile( fullPath );
-			asset.CachedThumbnail = pix;
-			return asset.CachedThumbnail;
-		}
-
-		// start an async render
-		QueueThumbBuild( asset );
-
-		// wait for it to come out of the list
-		while ( RenderQueue.Contains( asset ) || RenderingList.Contains( asset ) )
-		{
-			await Task.Delay( 100 );
-		}
-
-		// If it was null still
-		asset.CachedThumbnail ??= asset.AssetType.Icon256;
-
-		return asset.CachedThumbnail;
-	}
-
 	internal static Pixmap GetAssetThumb( Asset asset, bool generateIfNotInCache = true )
 	{
 		ArgumentNullException.ThrowIfNull( asset, nameof( asset ) );
@@ -73,9 +39,8 @@ static class AssetThumbnail
 		var fullPath = GetThumbnailFile( asset, false );
 		if ( System.IO.File.Exists( fullPath ) )
 		{
-			var pix = Pixmap.FromFile( fullPath );
-			asset.CachedThumbnail = pix;
-			return asset.CachedThumbnail;
+			asset.CachedThumbnail = Pixmap.FromFile( fullPath );
+			if ( asset.CachedThumbnail is not null ) return asset.CachedThumbnail;
 		}
 
 		if ( asset.AssetType != null )
@@ -101,19 +66,40 @@ static class AssetThumbnail
 	}
 
 	static List<Asset> RenderQueue = new();
-	static List<Asset> RenderingList = new();
+	static Asset rendering;
+	static readonly Dictionary<Asset, TaskCompletionSource<string>> requestedFiles = new();
+
+	/// <summary>
+	/// Gets the cached PNG or waits for the editor's render queue to create it.
+	/// A file-list preview can check the cache without scheduling a render.
+	/// </summary>
+	internal static Task<string> GetThumbnailFileAsync( Asset asset, bool generateIfMissing )
+	{
+		var path = GetThumbnailFile( asset, false );
+		if ( File.Exists( path ) ) return Task.FromResult( path );
+		if ( !generateIfMissing ) return Task.FromResult<string>( null );
+
+		if ( !requestedFiles.TryGetValue( asset, out var request ) )
+		{
+			request = new( TaskCreationOptions.RunContinuationsAsynchronously );
+			requestedFiles.Add( asset, request );
+			QueueThumbBuild( asset );
+		}
+
+		return request.Task;
+	}
 
 	internal static void DequeueThumbBuild( Asset asset )
 	{
-		if ( RenderingList.Contains( asset ) )
-			return; // too late!
+		// Scrolling an asset out of view can cancel a browser request, but a publisher still needs its file.
+		if ( asset == rendering || requestedFiles.ContainsKey( asset ) ) return;
 
 		RenderQueue.RemoveAll( x => x == asset );
 	}
 
 	internal static void QueueThumbBuild( Asset asset, bool add = true )
 	{
-		if ( RenderingList.Contains( asset ) )
+		if ( asset == rendering )
 			return;
 
 		if ( RenderQueue.RemoveAll( x => x == asset ) == 0 && !add )
@@ -124,16 +110,11 @@ static class AssetThumbnail
 
 	internal static void Frame()
 	{
-		for ( int i = 0; i < RenderQueue.Count && RenderingList.Count < 1; i++ )
-		{
-			var asset = RenderQueue[i];
-			RenderingList.Add( asset );
-			RenderQueue.RemoveAt( i );
+		if ( rendering is not null || RenderQueue.Count == 0 ) return;
 
-			_ = RenderThumbnailAsync( asset );
-
-			i--;
-		}
+		rendering = RenderQueue[0];
+		RenderQueue.RemoveAt( 0 );
+		_ = RenderThumbnailAsync( rendering );
 	}
 
 	static async Task RenderThumbnailAsync( Asset asset )
@@ -146,6 +127,7 @@ static class AssetThumbnail
 		//
 		await Task.Yield();
 
+		string savedPath = null;
 		try
 		{
 			using ( EditorUtility.DisableTextureStreaming() )
@@ -154,7 +136,7 @@ static class AssetThumbnail
 			}
 
 			var pix = await RenderAssetThumb( asset );
-			if ( pix != null )
+			if ( pix != null && pix != asset.AssetType?.Icon256 )
 			{
 				asset.CachedThumbnail = pix;
 
@@ -165,7 +147,14 @@ static class AssetThumbnail
 
 				var fullPath = GetThumbnailFile( asset, true );
 
-				await Task.Run( () => pix.SavePng( fullPath ) );
+				// Publish and preview readers should only see a complete PNG.
+				await Task.Run( () =>
+				{
+					var temporary = fullPath + ".tmp";
+					if ( !pix.SavePng( temporary ) ) throw new IOException( $"Couldn't save thumbnail {fullPath}" );
+					File.Move( temporary, fullPath, overwrite: true );
+				} );
+				savedPath = fullPath;
 
 				EditorEvent.RunInterface<AssetSystem.IEventListener>( x => x.OnAssetThumbGenerated( asset ) );
 			}
@@ -176,8 +165,13 @@ static class AssetThumbnail
 		}
 		finally
 		{
+			rendering = null;
+			if ( requestedFiles.Remove( asset, out var request ) )
+			{
+				request.SetResult( savedPath );
+			}
+
 			asset.Uncache();
-			RenderingList.Remove( asset );
 		}
 	}
 
@@ -192,25 +186,11 @@ static class AssetThumbnail
 		if ( asset.AssetType.PrefersIconThumbnail )
 			return null;
 
-		//
-		// If it's a resource, let it generate itself the thumbnail!
-		//
-		{
-			var resource = asset.LoadResource();
-			var bitmap = resource?.RenderThumbnail( new() { Width = 256, Height = 256 } );
-			if ( bitmap != null )
-			{
-				return Pixmap.FromBitmap( bitmap );
-			}
-		}
-
-
 		if ( asset.thumbnailOverride != null )
 		{
 			return asset.thumbnailOverride;
 		}
 
-		var extension = asset.AssetType.FileExtension;
 		var methods = EditorTypeLibrary.GetMethodsWithAttribute<Asset.ThumbnailRendererAttribute>();
 
 		foreach ( var t in methods.OrderByDescending( x => x.Attribute.Priority ) )
@@ -234,6 +214,16 @@ static class AssetThumbnail
 			catch ( System.Exception e )
 			{
 				Log.Warning( e, $"Exception when rendering thumb via {t.Method} ({e.Message})" );
+			}
+		}
+
+		// Keep editor overrides and custom previews ahead of the resource's default thumbnail.
+		{
+			var resource = asset.LoadResource();
+			using var bitmap = resource?.RenderThumbnail( new() { Width = 256, Height = 256 } );
+			if ( bitmap != null )
+			{
+				return Pixmap.FromBitmap( bitmap );
 			}
 		}
 

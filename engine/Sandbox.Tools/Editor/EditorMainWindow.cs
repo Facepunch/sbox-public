@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Runtime.InteropServices;
 using NativeEngine;
 using Sandbox.Helpers;
 
@@ -41,8 +42,6 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 			return false;
 		}
 
-		ProjectCookie?.Set( $"gizmo.settings", EditorScene.GizmoSettings );
-
 		return true;
 	}
 
@@ -63,9 +62,33 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 		).ToList();
 	}
 
+	/// <summary>
+	/// Closing the unsaved changes dialog without choosing (Alt+F4) cancels, like its Cancel button.
+	/// </summary>
+	sealed class CloseDialog : PopupDialogWidget
+	{
+		public Action Cancelled { get; init; }
+		public bool Decided { get; set; }
+
+		public CloseDialog() : base( "💾" ) { }
+
+		protected override bool OnClose()
+		{
+			if ( !Decided ) Cancelled?.Invoke();
+			return true;
+		}
+	}
+
 	public void ShowCloseDialog()
 	{
-		var popup = new PopupDialogWidget( "💾" );
+		var popup = new CloseDialog
+		{
+			Cancelled = () =>
+			{
+				showLauncherOnExit = false;
+				EditorUtility.CancelRestart();
+			}
+		};
 		var saveableScenes = GetUnsavedScenes();
 		var saveableResources = GetUnsavedResources();
 		popup.FixedWidth = 512;
@@ -86,6 +109,8 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 		{
 			Clicked = () =>
 			{
+				popup.Decided = true;
+
 				// Save all the scenes
 				saveableScenes.ForEach( x => x.Save( false ) );
 				saveableResources.ForEach( x =>
@@ -105,8 +130,8 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 			}
 		} );
 
-		popup.ButtonLayout.Add( new Button( "Don't Save" ) { Clicked = () => { Destroy(); popup.Destroy(); } } );
-		popup.ButtonLayout.Add( new Button( "Cancel" ) { Clicked = () => { EditorMainWindow.showLauncherOnExit = false; popup.Destroy(); } } );
+		popup.ButtonLayout.Add( new Button( "Don't Save" ) { Clicked = () => { popup.Decided = true; Destroy(); popup.Destroy(); } } );
+		popup.ButtonLayout.Add( new Button( "Cancel" ) { Clicked = () => { popup.Decided = true; popup.Cancelled(); popup.Destroy(); } } );
 
 		popup.SetModal( true, true );
 		popup.Hide();
@@ -162,8 +187,8 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 
 			EditMenu.AddSeparator();
 			EditMenu.AddOption( "Cut", "cut", EditorScene.Cut, "editor.cut" );
-			EditMenu.AddOption( "Copy", "copy", EditorScene.Copy, "editor.copy" );
-			EditMenu.AddOption( "Paste", "paste", EditorScene.Paste, "editor.paste" );
+			EditMenu.AddOption( "Copy", "content_copy", EditorScene.Copy, "editor.copy" );
+			EditMenu.AddOption( "Paste", "content_paste", EditorScene.Paste, "editor.paste" );
 			EditMenu.AddOption( "Paste Special", "content_paste_go", EditorScene.PasteSpecial, "editor.paste-special" );
 			EditMenu.AddOption( "Paste As Child", null, EditorScene.PasteAsChild, "editor.paste-as-child" );
 			EditMenu.AboutToShow += OnEditMenuAboutToShow;
@@ -171,6 +196,8 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 
 		{
 			ViewsMenu = MenuBar.AddMenu( "View" );
+			// The macOS native menu bar hides empty menus, so it'd never get to AboutToShow
+			CreateDynamicViewMenu( ViewsMenu );
 			ViewsMenu.AboutToShow += OnViewsMenuAboutToShow;
 		}
 
@@ -255,6 +282,8 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 				};
 			}
 		}
+
+		StatusBar.Corner = new AssetCompileStatus( StatusBar );
 
 		EditorWindow = this;
 	}
@@ -348,21 +377,48 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 
 		SetVisible( true );
 
+		if ( OperatingSystem.IsWindows() ) UseExeIconForWindowClass( _widget.winId() );
+
 		// Register the main editor window as an SDL window and tell the input system it's the main window,
 		// needed for relative mouse capture mode. SDL adopts it as its keyboard focus window only if it
 		// holds OS focus when wrapped, so register right after showing - before the layout restore below
 		// hands focus to a native dock child (e.g. a viewport).
-		NativeEngine.InputSystem.RegisterWindowWithSDL( _widget.winId() );
-		Sandbox.Engine.WindowInput.SetEditorMainWindow( _widget.winId() );
+		var sdlWindow = Sandbox.Engine.QtSdlBridge.Register( _widget.winId(), isEditorMainWindow: true );
+		Sandbox.Engine.WindowInput.SetEditorMainWindow( sdlWindow );
 
 		// This will attempt to restore the last used layout (or default layout if first time)
 		// Which means it will create dock widgets and move them around
 		StateCookie = "SboxSceneEditor";
 
+		// A layout saved before Lighting was added has no dock area for it yet.
+		if ( DockManager.FindDockWidget( "Lighting" ) is { } lighting && lighting.GetDockAreaWidget().IsNull
+			&& DockManager.FindDockWidget( "Inspector" ) is { IsClosed: false } inspector )
+		{
+			DockManager.OpenDock( "Lighting", DockArea.Center, inspector );
+			inspector.SetAsCurrentTab();
+		}
+
 		EditorEvent.Run( "editor.created", this );
 
 		RebuildApps();
 	}
+
+	/// <summary>
+	/// Qt's window class looks for an "IDI_ICON1" resource and otherwise falls back to Windows' generic application icon.
+	/// The taskbar shows that class icon whenever the main thread is too busy to answer its WM_GETICON in time.
+	/// </summary>
+	static void UseExeIconForWindowClass( IntPtr hwnd )
+	{
+		const int GCLP_HICON = -14;
+		const int IDI_APPLICATION = 32512; // where .NET puts the launcher's ApplicationIcon
+
+		var icon = LoadIconW( GetModuleHandleW( IntPtr.Zero ), IDI_APPLICATION );
+		if ( icon != IntPtr.Zero ) SetClassLongPtrW( hwnd, GCLP_HICON, icon );
+	}
+
+	[DllImport( "kernel32.dll" )] static extern IntPtr GetModuleHandleW( IntPtr name );
+	[DllImport( "user32.dll" )] static extern IntPtr LoadIconW( IntPtr instance, nint name );
+	[DllImport( "user32.dll" )] static extern IntPtr SetClassLongPtrW( IntPtr hwnd, int index, IntPtr value );
 
 	public override void SaveToStateCookie()
 	{
@@ -375,7 +431,9 @@ public class EditorMainWindow : DockWindow, IUndoSystemProvider
 	{
 		// classic layout: hierarchy left, inspector right, asset browser + console under the scene
 		var hierarchy = DockManager.OpenDock( "Hierarchy", DockArea.Left );
-		DockManager.OpenDock( "Inspector", DockArea.Right );
+		var inspector = DockManager.OpenDock( "Inspector", DockArea.Right );
+		DockManager.OpenDock( "Lighting", DockArea.Center, inspector );
+		inspector?.SetAsCurrentTab();
 		var browser = DockManager.OpenDock( "Asset Browser", DockArea.Bottom, _centralDock );
 		DockManager.OpenDock( "Console", DockArea.Center, browser );
 

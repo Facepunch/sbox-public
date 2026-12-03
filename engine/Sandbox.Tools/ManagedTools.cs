@@ -1,11 +1,17 @@
 ﻿using Sandbox.Internal;
 using System;
+using Sandbox.Diagnostics;
 
 namespace Editor;
 
 
 internal static class ManagedTools
 {
+	static readonly ProfileScope CpuFrame = new( "Editor.ManagedFrame" );
+	static readonly ProfileScope CpuApplication = new( "Editor.ApplicationStartFrame" );
+	static readonly ProfileScope CpuFrameEvents = new( "Editor.FrameEvents" );
+	static readonly ProfileScope CpuThumbnails = new( "Editor.Thumbnails" );
+
 	/// <summary>
 	/// This gets set when the assemblies are changed, which means we may have new tools and menu options.
 	/// This ultimately triggers a tools.refresh on the next frame.
@@ -25,8 +31,7 @@ internal static class ManagedTools
 		// Init steam and log into the api
 		//
 		{
-			Steamworks.SteamClient.Init( (int)Sandbox.Application.AppId );
-			AccountLoginTask = AccountInformation.Update();
+			Sandbox.SteamApi.SteamClient.Init();
 		}
 
 		InitFilesystem();
@@ -83,8 +88,13 @@ internal static class ManagedTools
 		Log.Info( "Compiling Tools" );
 		RunFrame();
 
-		while ( AccountLoginTask is not null && !AccountLoginTask.IsCompleted )
+		// start log in now we start firing Steam callbacks
+		AccountLoginTask = AccountInformation.Update();
+
+		while ( !AccountLoginTask.IsCompleted )
 		{
+			// The normal engine frame hasn't started pumping the login ticket callback yet.
+			SteamNative.Runtime.RunCallbacks();
 			Sandbox.Engine.IToolsDll.Current?.Spin();
 			System.Threading.Thread.Sleep( 16 );
 		}
@@ -95,9 +105,12 @@ internal static class ManagedTools
 
 	static bool _wasActiveWindow;
 
+	static readonly ProfileScope CpuAsyncTasks = new( "Editor.AsyncTasks" );
+
 	public static void RunFrame()
 	{
-		Application.StartFrame();
+		using var cpu = CpuFrame.Start();
+		using ( CpuApplication.Start() ) Application.StartFrame();
 
 		// Release all shortcut key states when the editor loses focus (alt-tab)
 		var isActive = EditorMainWindow.Current?.IsActiveWindow ?? false;
@@ -113,15 +126,17 @@ internal static class ManagedTools
 			EditorEvent.Run( "refresh" );
 		}
 
-		EngineLoop.RunAsyncTasks();
+		using ( CpuAsyncTasks.Start() )
+			EngineLoop.RunAsyncTasks();
 
 		using ( Performance.Scope( "Tool Binds" ) )
 		{
 			BindSystem.Tick();
 		}
 
-		EditorEvent.Run( "tool.frame" );
-		AssetThumbnail.Frame();
+		using ( CpuFrameEvents.Start() ) EditorEvent.Run( "tool.frame" );
+		using ( CpuThumbnails.Start() ) AssetThumbnail.Frame();
+		IdleMemory.Frame();
 	}
 
 	public static void Shutdown()
@@ -131,6 +146,7 @@ internal static class ManagedTools
 		// Panel UI windows and their swap chains, before the render device goes away
 		PanelWindow.DisposeAll();
 		SceneRenderingWidget.ShutdownRendering();
+		ToolSceneViews.ShutdownRendering();
 		PanelSurfaceWidget.ShutdownRendering();
 		EngineLoop.DrainFrameEndDisposables();
 
@@ -139,6 +155,29 @@ internal static class ManagedTools
 
 	internal static void NativeHook( string name, IntPtr arg0, IntPtr arg1, IntPtr arg2 )
 	{
+		// Native tool views on Borealis.Vulkan, every frame: no reflection
+		switch ( name )
+		{
+			case "RenderToolScene":
+				ToolSceneViews.Render( arg0 );
+				return;
+
+			case "ReleaseToolSceneView":
+				ToolSceneViews.Release( arg0 );
+				return;
+
+			case "ReadTexturePixels":
+				ToolTexturePixels.Read( arg0 );
+				return;
+
+			case "GetToolSceneHost":
+				unsafe
+				{
+					if ( arg0 != IntPtr.Zero ) *(IntPtr*)arg0 = (IntPtr)ToolSceneHost.Get();
+				}
+				return;
+		}
+
 		var method = typeof( ManagedTools ).GetMethod( name, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic );
 		if ( method == null )
 		{
@@ -184,6 +223,10 @@ internal static class ManagedTools
 
 	internal static bool GlobalKeyPressed( bool press, QKeyEvent keyEvent )
 	{
+		// The play widget passes its keys to the game while it has focus, so the editor's shortcuts must not take them
+		if ( PlayWidgetInput.HasGameFocus )
+			return false;
+
 		var ev = new KeyEvent( keyEvent );
 		KeyCode key = ev.Key;
 
@@ -231,7 +274,7 @@ internal static class ManagedTools
 
 	internal static bool GlobalShortcutPressed()
 	{
-		return !EditorShortcuts.AllowShortcuts;
+		return !EditorShortcuts.AllowShortcuts || PlayWidgetInput.HasGameFocus;
 	}
 
 	internal static void RunConsoleCommand( string command ) => Sandbox.ConVarSystem.Run( command );
@@ -251,10 +294,24 @@ internal static class ManagedTools
 		Material.Preload();
 		FontManager.Instance.LoadAll( EngineFileSystem.CoreContent );
 		EditorSplashScreen.Singleton = new EditorSplashScreen();
+		HoldHeartbeat( true );
 		EditorSplashScreen.Pump();
 
 		g_pToolFramework2.Spin();
 	}
+	static int heartbeatHolds;
+
+	/// <summary>
+	/// Qt's heartbeat timer (<see cref="OnQtHeartbeat"/>) runs only while something needs pumping from it: the splash
+	/// screen, or a blocking call such as a drag (<see cref="BlockingLoopPumper"/>). Otherwise it would do nothing,
+	/// and each of its ticks costs the main thread Qt's timer dispatch.
+	/// </summary>
+	internal static void HoldHeartbeat( bool hold )
+	{
+		heartbeatHolds = Math.Max( 0, heartbeatHolds + (hold ? 1 : -1) );
+		Native.QApp.SetHeartbeat( heartbeatHolds > 0 );
+	}
+
 	/// <summary>
 	/// Attempted to be called every 16ms, even when Qt is blocking
 	/// </summary>

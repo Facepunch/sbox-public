@@ -9,6 +9,8 @@ namespace Sandbox;
 
 public partial class GameObject
 {
+	static readonly ProfileScope CpuDeserialize = new( "GameObject.Deserialize" );
+
 	internal const int GameObjectVersion = 2;
 
 	// The only flags we actually save. Everything else is runtime junk (Loading, Bone, etc) and saving it
@@ -334,6 +336,7 @@ public partial class GameObject
 
 	public virtual void Deserialize( JsonObject node, DeserializeOptions options )
 	{
+		using var cpu = CpuDeserialize.Start();
 		ArgumentNullException.ThrowIfNull( node, nameof( node ) );
 
 		using var sceneScope = Scene.Push();
@@ -377,7 +380,7 @@ public partial class GameObject
 
 				// Build the (unstored) nested mappings in PostDeserialize, once the subtree has its
 				// final ids. Doing it here would run against temp ids and an empty subtree.
-				_pendingNestedMappingId = node[JsonKeys.Id].Deserialize<Guid>();
+				_pendingNestedMappingId = node[JsonKeys.Id].ReadAs<Guid>();
 			}
 		}
 		// Handle full prefab instances
@@ -476,7 +479,7 @@ public partial class GameObject
 
 		DeserializeId( node );
 
-		if ( node[JsonKeys.Tags].Deserialize<string>() is { } tags )
+		if ( node[JsonKeys.Tags].ReadAs<string>() is { } tags )
 		{
 			Tags.RemoveAll();
 			Tags.Add( tags.Split( ',', StringSplitOptions.RemoveEmptyEntries ) );
@@ -554,7 +557,7 @@ public partial class GameObject
 
 				if ( options.IsRefreshing )
 				{
-					var guid = componentJson[Component.JsonKeys.Id].Deserialize<Guid>();
+					var guid = componentJson[Component.JsonKeys.Id].ReadAs<Guid>();
 					c = Scene.Directory.FindComponentByGuid( guid );
 				}
 
@@ -644,7 +647,7 @@ public partial class GameObject
 
 				if ( options.IsRefreshing )
 				{
-					var guid = jso[JsonKeys.Id].Deserialize<Guid>();
+					var guid = jso[JsonKeys.Id].ReadAs<Guid>();
 					go = Scene.Directory.FindByGuid( guid );
 
 					if ( go is not null )
@@ -803,9 +806,9 @@ public partial class GameObject
 		if ( Flags.Contains( GameObjectFlags.PhysicsBone ) )
 		{
 			var tx = global::Transform.Zero;
-			tx.Position = node[JsonKeys.Position]?.Deserialize<Vector3>() ?? Vector3.Zero;
-			tx.Rotation = node[JsonKeys.Rotation]?.Deserialize<Rotation>() ?? Rotation.Identity;
-			tx.Scale = node[JsonKeys.Scale]?.Deserialize<Vector3>() ?? Vector3.One;
+			tx.Position = node[JsonKeys.Position]?.ReadAs<Vector3>() ?? Vector3.Zero;
+			tx.Rotation = node[JsonKeys.Rotation]?.ReadAs<Rotation>() ?? Rotation.Identity;
+			tx.Scale = node[JsonKeys.Scale]?.ReadAs<Vector3>() ?? Vector3.One;
 
 			var worldTx = Parent?.WorldTransform.ToWorld( tx ) ?? tx;
 			WorldTransform = worldTx;
@@ -818,9 +821,9 @@ public partial class GameObject
 		if ( !(options.IsRefreshing && options.IsNetworkRefresh) || !Flags.Contains( GameObjectFlags.Bone ) )
 		{
 			var tx = global::Transform.Zero;
-			tx.Position = node[JsonKeys.Position]?.Deserialize<Vector3>() ?? Vector3.Zero;
-			tx.Rotation = node[JsonKeys.Rotation]?.Deserialize<Rotation>() ?? Rotation.Identity;
-			tx.Scale = node[JsonKeys.Scale]?.Deserialize<Vector3>() ?? Vector3.One;
+			tx.Position = node[JsonKeys.Position]?.ReadAs<Vector3>() ?? Vector3.Zero;
+			tx.Rotation = node[JsonKeys.Rotation]?.ReadAs<Rotation>() ?? Rotation.Identity;
+			tx.Scale = node[JsonKeys.Scale]?.ReadAs<Vector3>() ?? Vector3.One;
 
 			// Use exact (bitwise) equality to avoid Vector3.operator== swallowing tiny
 			// differences within its 0.0001 AlmostEqual tolerance during deserialization.
@@ -899,7 +902,7 @@ public partial class GameObject
 					{
 						try
 						{
-							existingComponent = Scene.Directory.FindComponentByGuid( componentIdNode.Deserialize<Guid>() );
+							existingComponent = Scene.Directory.FindComponentByGuid( componentIdNode.ReadAs<Guid>() );
 						}
 						catch
 						{

@@ -9,6 +9,11 @@ namespace Sandbox.Network;
 /// </summary>
 internal partial class NetworkSystem
 {
+	static readonly ProfileScope CpuTick = new( "Network.Tick" );
+	static readonly ProfileScope CpuIncoming = new( "Network.HandleIncomingMessages" );
+	static readonly ProfileScope CpuGameSystem = new( "Network.GameSystemTick" );
+	static readonly ProfileScope CpuSlowTick = new( "Network.SocketTick" );
+
 	readonly Logger log;
 
 	/// <summary>
@@ -122,9 +127,8 @@ internal partial class NetworkSystem
 		if ( !Networking.IsHost )
 			return;
 
-		var command = ConVarSystem.Find( msg.Command );
-		if ( command is null ) return;
-		if ( !command.IsUserInfo ) return;
+		if ( !Sandbox.Network.ConnectionInfo.IsValidUserData( msg.Command, msg.Value ) )
+			return;
 
 		source.SetUserData( msg.Command, msg.Value );
 	}
@@ -272,7 +276,11 @@ internal partial class NetworkSystem
 
 		if ( forUs )
 		{
-			var senderConnection = Connection.Find( senderId ) ?? source;
+			// Never as whoever passed it on: that's the host, and an unknown sender isn't
+			var senderConnection = senderId == source.Id ? source : Connection.Find( senderId );
+			if ( senderConnection is null )
+				return;
+
 			DispatchNested( message, senderConnection, depth );
 		}
 	}
@@ -302,14 +310,21 @@ internal partial class NetworkSystem
 	/// </summary>
 	public void Tick()
 	{
-		HandleIncomingMessages();
+		using var cpu = CpuTick.Start();
 
-		GameSystem?.TickInternal();
+		using ( CpuIncoming.Start() )
+			HandleIncomingMessages();
+
+		using ( CpuGameSystem.Start() )
+			GameSystem?.TickInternal();
 
 		TickHostMigration();
 
+		TickHostTimeout();
+
 		if ( timeSinceTick >= 1f )
 		{
+			using var slow = CpuSlowTick.Start();
 			timeSinceTick = 0f;
 
 			foreach ( var socket in sockets )
@@ -423,17 +438,18 @@ internal partial class NetworkSystem
 			return;
 
 		// Conna: if we're a dedicated server, we don't "join" the game.
-		if ( Application.IsDedicatedServer )
-			return;
+		// And when we're taking over a scene we already have a player in it.
+		if ( !Application.IsDedicatedServer && !_isBecomingHost )
+		{
+			//
+			// Trigger local join events, so that the new scene can do stuff like spawn a player prefab etc.
+			//
+			GameSystem?.OnJoined( Connection.Local );
+		}
 
-		// We already have a player in the scene we're taking over
-		if ( _isBecomingHost )
-			return;
-
-		//
-		// Trigger local join events, so that the new scene can do stuff like spawn a player prefab etc.
-		//
-		GameSystem?.OnJoined( Connection.Local );
+		// Clients are already waiting for a new host's snapshot
+		if ( !_isBecomingHost )
+			(GameSystem as SceneNetworkSystem)?.WarmSnapshot();
 	}
 }
 

@@ -242,7 +242,10 @@ public static partial class SandboxSystemExtensions
 	/// The downside is that it only has 8192 variations of floats, but that seem like enough for most things.
 	/// </summary>
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]
-	public static float FloatDeterministic( this Random self, int i )
+	public static float FloatDeterministic( this Random self, int i ) => FloatDeterministic( i );
+
+	[MethodImpl( MethodImplOptions.AggressiveInlining )]
+	internal static float FloatDeterministic( int i )
 	{
 		// We use bitmasking instead of modulo because _numbersCount is a power of two.
 		// It's way faster and handles negative values correctly due to two's complement math.

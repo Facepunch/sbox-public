@@ -1,6 +1,5 @@
 ﻿namespace Facepunch.InteropGen;
 
-[TypeName( "bool" )]
 public class ArgBool : Arg
 {
 	public override string ManagedType => "bool";

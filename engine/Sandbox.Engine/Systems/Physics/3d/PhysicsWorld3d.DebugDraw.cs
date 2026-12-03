@@ -8,17 +8,8 @@ partial class PhysicsWorld3d
 	private DebugOverlaySystem DebugOverlay => Scene?.DebugOverlay;
 
 	/// <summary>
-	/// A SceneWorld where debug SceneObjects exist.
-	/// </summary>
-	[EditorBrowsable( EditorBrowsableState.Never )]
-	public override SceneWorld DebugSceneWorld
-	{
-		get => native.GetDebugScene();
-		set => native.SetDebugScene( value );
-	}
-
-	/// <summary>
-	/// Updates all the SceneObjects in the <see cref="DebugSceneWorld"/>, call once per tick or frame.
+	/// Draws the physics debug overlays enabled through the physics_debug_draw convars into the scene's debug overlay. Call
+	/// once per tick or frame.
 	/// </summary>
 	[EditorBrowsable( EditorBrowsableState.Never )]
 	public override unsafe void DebugDraw()
@@ -38,6 +29,7 @@ partial class PhysicsWorld3d
 		public DrawPointArgs* Point;
 		public DrawBoundsArgs* Bounds;
 		public DrawTransformArgs* Transform;
+		public DrawShapeArgs* Shape;
 	}
 
 	internal unsafe struct DrawStringArgs
@@ -73,6 +65,18 @@ partial class PhysicsWorld3d
 		public Rotation Rotation;
 	}
 
+	/// <summary>A shape's outline: <c>DrawShapeArgs_t</c>, segments between its vertices, a pair of indices each.</summary>
+	internal unsafe struct DrawShapeArgs
+	{
+		public Vector3* Vertices;
+		public int VertexCount;
+		public uint* EdgeIndices;
+		public int EdgeCount;
+		public Vector3 Position;
+		public Rotation Rotation;
+		public Color Color;
+	}
+
 	[UnmanagedFunctionPointer( CallingConvention.StdCall )]
 	unsafe delegate void DebugDrawDelegate_t( DebugDrawArgs* args );
 
@@ -86,6 +90,17 @@ partial class PhysicsWorld3d
 		else if ( args->Point != null ) OnDrawPointInternal( args->Point );
 		else if ( args->Bounds != null ) OnDrawBoundsInternal( args->Bounds );
 		else if ( args->Transform != null ) OnDrawTransformInternal( args->Transform );
+		else if ( args->Shape != null ) OnDrawShapeInternal( args->Shape );
+	}
+
+	private unsafe void OnDrawShapeInternal( DrawShapeArgs* args )
+	{
+		if ( DebugOverlay == null )
+			return;
+
+		var vertices = new ReadOnlySpan<Vector3>( args->Vertices, args->VertexCount );
+		var edges = new ReadOnlySpan<uint>( args->EdgeIndices, args->EdgeCount * 2 );
+		DebugOverlay.Lines( vertices, edges, args->Color, new Transform( args->Position, args->Rotation ) );
 	}
 
 	private unsafe void OnDrawStringInternal( DrawStringArgs* args )

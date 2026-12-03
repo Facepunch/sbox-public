@@ -39,6 +39,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 	public void Bootstrap()
 	{
 		Current = this;
+		Sandbox.WorkshopItems.Current = WorkshopItems;
 
 		GlobalContext.Current.Reset();
 		GlobalContext.Current.LocalAssembly = GetType().Assembly;
@@ -80,6 +81,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 		PackageLoader?.Dispose();
 		PackageLoader = new PackageLoader( "GameMenu", typeof( GameInstanceDll ).Assembly );
+		GlobalContext.Current.ReplaceScriptAssembly = PackageLoader.ReplaceScriptAssembly;
 		PackageLoader.HotloadWatch( Game.GameAssembly ); // Sandbox.Game is per instance
 		PackageLoader.OnAfterHotload = OnAfterHotload;
 
@@ -91,9 +93,9 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		ResetEnvironment();
 		Networking.StartThread();
 
-		if ( !Application.IsStandalone )
+		if ( !Application.IsStandalone && !Application.IsEditor )
 		{
-			await Mounting.MountConfig.Mount();
+			await Mounting.Directory.MountFromConfig();
 		}
 	}
 
@@ -143,6 +145,9 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			|| AssemblyEnroller?.GetLoadedAssemblies().Length > 0;
 		gameLoadStarted = false;
 
+		// The menu's resources after the last close's rescan, before anything is unmounted or mounted again
+		IMenuDll.Current?.FinishReset();
+
 		// The menu loaded its resources moments ago during startup, so there is nothing to reset yet. Nor when no package
 		// has been mounted or unmounted since the last reset: closing a game resets and starting the next one does again.
 		var menuResourcesCurrent = !Application.IsEditor && (!hadPreviousEnvironment
@@ -163,17 +168,20 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			PackageLoader = null;
 
 			PackageLoader = new PackageLoader( "GameMenu", typeof( GameInstanceDll ).Assembly );
+			GlobalContext.Current.ReplaceScriptAssembly = PackageLoader.ReplaceScriptAssembly;
 			PackageLoader.HotloadWatch( Game.GameAssembly ); // Sandbox.Game is per instance
 			PackageLoader.OnAfterHotload = OnAfterHotload;
 		}
 
 		if ( !menuResourcesCurrent ) ResourceLoader.Clear();
+		WorkshopItems.Clear();
 
 		if ( DidMountNetworkedFiles )
 		{
 			EngineFileSystem.Mounted.UnMount( NetworkedLargeFiles.Files );
 			EngineFileSystem.Mounted.UnMount( NetworkedSmallFiles.Files );
 			EngineFileSystem.ProjectSettings.UnMount( NetworkedConfigFiles.Files );
+			Game.Language?.FileSystem.UnMount( NetworkedLangFiles.Files );
 			DidMountNetworkedFiles = false;
 		}
 
@@ -184,6 +192,9 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		AssemblyEnroller = null;
 
 		CodeArchiveTable.Reset();
+		ScriptTable.Reset();
+		_initialNetworkScriptsPublished = false;
+		DidLoadNetworkedResources = false;
 		NetworkedSmallFiles.Reset();
 		NetworkedConfigFiles.Reset();
 		NetworkedLangFiles.Reset();
@@ -278,7 +289,9 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			ConVarSystem.RemoveAssembly( a.Assembly );
 			JsonUpgrader.UpdateUpgraders( TypeLibrary );
 
-			CodeArchiveTable.Remove( a.Name );
+			// Replacing the client's local assembly can trigger this callback. Keep the archive received from the host.
+			if ( !Networking.IsClient )
+				CodeArchiveTable.Remove( a.Name );
 		};
 
 		AssemblyEnroller.OnAssemblyFastHotload += ( a ) =>
@@ -311,12 +324,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 	/// <param name="a"></param>
 	private void AddArchiveToCodeArchiveTable( LoadedAssembly a )
 	{
-		if ( a?.CodeArchiveBytes is null )
-			return;
-
-		// Only send code archives if we're a developer host (editor) or a dedicated server
-		// started with a local project — clients can download remote packages from sbox.game.
-		if ( !Application.IsEditor && !(Application.IsDedicatedServer && Application.GamePackage is LocalPackage) )
+		if ( Networking.IsClient || a?.CodeArchiveBytes is null )
 			return;
 
 		//
@@ -439,6 +447,8 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		ResetEnvironment();
 
 		Mounting.MountUtility.TickPreviewRenders();
+
+		ClosedGameMemory.GameClosed();
 	}
 
 	/// <summary>
@@ -447,6 +457,8 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 	/// </summary>
 	private void LeaveGame( bool disconnect )
 	{
+		// The game's last frame is drawn before anything it draws goes (docs/reference/borealis-render-thread.md)
+		Sandbox.Engine.GameWindow.Current?.JoinRenderThread();
 		Analytics.GameClosed();
 		using var scope = GlobalContext.GameScope();
 
@@ -543,6 +555,8 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			Connection.ClearUpdateContextInput();
 		}
 
+		StandaloneLoadingScene.Tick();
+
 		if ( !Application.IsDedicatedServer )
 		{
 			RichPresenceSystem.Tick();
@@ -557,6 +571,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		// Run any pending queue'd mainthread tasks here
 		// so they're in the same scene scope
 		MainThread.RunQueues();
+		GlobalContext.Current.TickScripting();
 	}
 
 	private void RunGameFrame( Scene activeScene )
@@ -620,7 +635,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		if ( !string.IsNullOrEmpty( message ) )
 		{
 			using var scope = GlobalContext.MenuScope();
-			IModalSystem.Current.Notice( "Disconnected", message, "wifi_off" );
+			IModalSystem.Current?.Notice( "Disconnected", message, "wifi_off" );
 		}
 
 		LoadingScreen.IsVisible = false;
@@ -633,11 +648,13 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		_loadGameCts = null;
 	}
 
+	public bool IsSoloLaunch => gameInstance?.IsSoloLaunch == true;
+
 	/// <summary>
 	/// Loads the game asynchronously. Only one game loads at a time: any load still in
 	/// flight is cancelled, and this one waits for it to finish tearing down before it starts.
 	/// </summary>
-	public async Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct )
+	public async Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct, bool solo = false )
 	{
 		ThreadSafe.AssertIsMainThread();
 
@@ -646,14 +663,14 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		CancelLoad();
 		_loadGameCts = CancellationTokenSource.CreateLinkedTokenSource( ct );
 
-		_loadGameTask = LoadGamePackageInternalAsync( previous, ident, flags, _loadGameCts.Token );
+		_loadGameTask = LoadGamePackageInternalAsync( previous, ident, flags, solo, _loadGameCts.Token );
 		return await _loadGameTask;
 	}
 
 	/// <summary>
 	/// Waits for any previous load to finish tearing down, then runs the load and handles its failure.
 	/// </summary>
-	private async Task<bool> LoadGamePackageInternalAsync( Task previous, string ident, GameLoadingFlags flags, CancellationToken token )
+	private async Task<bool> LoadGamePackageInternalAsync( Task previous, string ident, GameLoadingFlags flags, bool solo, CancellationToken token )
 	{
 		if ( previous is { IsCompleted: false } )
 		{
@@ -678,13 +695,8 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 		try
 		{
-			await DoLoadGamePackageAsync( ident, flags, token );
-
-			if ( token.IsCancellationRequested )
-			{
-				launch.End( "cancel" );
-				return false;
-			}
+			await DoLoadGamePackageAsync( ident, flags, solo, token );
+			token.ThrowIfCancellationRequested();
 
 			// Hosts finish when the startup scene has loaded, clients when the server lets them in
 			launch.Stage( flags.Contains( GameLoadingFlags.Host ) ? "scene" : "join" );
@@ -703,8 +715,12 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 			launch.End( cancelled ? "cancel" : "fail", message );
 
-			ResetEnvironment();
+			// A new package load waits for this one, but a replacement connection can already be joining.
+			var joiningReplacement = cancelled && flags.Contains( GameLoadingFlags.Host ) && Networking.IsJoining;
+			if ( cancelled ) LeaveGame( disconnect: !flags.Contains( GameLoadingFlags.Remote ) && !joiningReplacement );
+			if ( joiningReplacement ) return false;
 
+			ResetEnvironment();
 			if ( !cancelled )
 			{
 				using ( IMenuDll.Current?.PushScope() )
@@ -728,16 +744,15 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		return false;
 	}
 
-	private async Task DoLoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct )
+	private async Task DoLoadGamePackageAsync( string ident, GameLoadingFlags flags, bool solo, CancellationToken ct )
 	{
 		//
 		// We might not need to reload if this is the same package.
-		// Bit of extra dancing here because we want #local to be treated as released
 		//
 		if ( gameInstance is not null && !flags.Contains( GameLoadingFlags.Reload ) )
 		{
-			Package.TryParseIdent( ident, out var iparts );
-			Package.TryParseIdent( gameInstance?.Ident, out var oparts );
+			Package.TryParseIdentParts( ident, out var iparts );
+			Package.TryParseIdentParts( gameInstance?.Ident, out var oparts );
 
 			// No need to recreate - this is the same package (and the same version)
 			if ( iparts.package == oparts.package && iparts.org == oparts.org && iparts.version == oparts.version )
@@ -768,17 +783,16 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			await Task.Yield();
 			LoadingScreen.Title ??= "Loading..";
 
-			// Let the loading screen and the game's art come in before the main thread starts blocking
 			if ( !Application.IsEditor )
 			{
-				if ( await Package.FetchAsync( ident, false ) is { TypeName: "game" } package && !ct.IsCancellationRequested )
+				var package = await Package.FetchAsync( ident, false ).WaitAsync( ct );
+				if ( ct.IsCancellationRequested ) return;
+
+				if ( package is { TypeName: "game" } )
 				{
 					LoadingScreen.Media = package.LoadingScreen.MediaUrl;
 					LoadingScreen.Package = package;
 				}
-
-				await LoadingScreen.WaitForIntro( ct );
-				if ( ct.IsCancellationRequested ) return;
 			}
 		}
 
@@ -788,11 +802,11 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		{
 			if ( Application.IsStandalone )
 			{
-				newInstance = new StandaloneGameInstance( ident, flags );
+				newInstance = new StandaloneGameInstance( ident, flags, solo );
 			}
 			else
 			{
-				newInstance = new GameInstance( ident, flags );
+				newInstance = new GameInstance( ident, flags, solo );
 			}
 
 			using var _ = GlobalContext.GameScope();
@@ -826,17 +840,16 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			await Task.Yield();
 			GC.Collect( GC.MaxGeneration, GCCollectionMode.Optimized, false, false );
 			await Task.Yield();
+			ct.ThrowIfCancellationRequested();
 
-			if ( Package.TryParseIdent( ident, out var parsed ) )
+			if ( Package.TryParseIdentParts( ident, out var parsed ) )
 			{
 				EngineFileSystem.Data.CreateDirectory( parsed.org );
 
-				var package = parsed.local ? $"{parsed.package}#local" : parsed.package;
-
 				GlobalContext.Current.FileOrg = EngineFileSystem.Data.CreateSubSystem( parsed.org );
-				GlobalContext.Current.FileOrg.CreateDirectory( package );
+				GlobalContext.Current.FileOrg.CreateDirectory( parsed.package );
 
-				GlobalContext.Current.FileData = FileSystem.OrganizationData.CreateSubSystem( package );
+				GlobalContext.Current.FileData = FileSystem.OrganizationData.CreateSubSystem( parsed.package );
 			}
 			else if ( Application.IsStandalone && ident == Standalone.Manifest.Ident )
 			{
@@ -869,6 +882,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 				// The scene loads synchronously, so the title shown until it returns is whatever the last frame drew
 				LoadingScreen.Title = "Loading Scene";
 				await Task.Yield();
+				ct.ThrowIfCancellationRequested();
 
 				if ( !gameInstance.OpenStartupScene() )
 				{
@@ -912,8 +926,8 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		if ( context != "game" ) return;
 		Log.Trace( $"OnPackageInstalled: {package.Package.FullIdent} {context}" );
 
-		// Register assemblies from this package so types are available immediately.
-		AssemblyEnroller?.LoadPackage( package.Package.FullIdent, true );
+		FileSystem.Mounted.Mount( package.FileSystem );
+		System.Threading.Interlocked.Increment( ref PackageManager.MountGeneration );
 	}
 
 	/// <summary>
@@ -985,22 +999,22 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			foreach ( var effect in scene.Query<ParticleEffect>() ) particleCount += effect.Particles.Count;
 		}
 
-		Api.Performance.CollectStat( "GameObjectCount", sceneValid ? scene.Directory.GameObjectCount : 0 );
-		Api.Performance.CollectStat( "ComponentCount", sceneValid ? scene.Directory.ComponentCount : 0 );
-		Api.Performance.CollectStat( "RootGameObjects", sceneValid ? scene.Children.Count : 0 );
-		Api.Performance.CollectStat( "CameraCount", cameraCount );
-		Api.Performance.CollectStat( "ColliderCount", sceneValid ? scene.PhysicsWorld.BodyCount : 0 );
-		Api.Performance.CollectStat( "Particles", particleCount );
-
-		Api.Performance.CollectStat( "GameObjectsDestroyed", SceneMetrics.GameObjectsDestroyed );
-		Api.Performance.CollectStat( "ParticlesCreated", SceneMetrics.ParticlesCreated );
-		Api.Performance.CollectStat( "ParticlesDestroyed", SceneMetrics.ParticlesDestroyed );
-		Api.Performance.CollectStat( "GameObjectsCreated", SceneMetrics.GameObjectsCreated );
-		Api.Performance.CollectStat( "GameObjectsDestroyed", SceneMetrics.GameObjectsDestroyed );
-		Api.Performance.CollectStat( "ComponentsCreated", SceneMetrics.ComponentsCreated );
-		Api.Performance.CollectStat( "ComponentsDestroyed", SceneMetrics.ComponentsDestroyed );
-		Api.Performance.CollectStat( "RayTrace", SceneMetrics.RayTrace );
-		Api.Performance.CollectStat( "RayTraceAll", SceneMetrics.RayTraceAll );
+		Api.Performance.CollectStats( [
+			("GameObjectCount", sceneValid ? scene.Directory.GameObjectCount : 0),
+			("ComponentCount", sceneValid ? scene.Directory.ComponentCount : 0),
+			("RootGameObjects", sceneValid ? scene.Children.Count : 0),
+			("CameraCount", cameraCount),
+			("ColliderCount", sceneValid ? scene.PhysicsWorld.BodyCount : 0),
+			("Particles", particleCount),
+			("GameObjectsDestroyed", SceneMetrics.GameObjectsDestroyed),
+			("ParticlesCreated", SceneMetrics.ParticlesCreated),
+			("ParticlesDestroyed", SceneMetrics.ParticlesDestroyed),
+			("GameObjectsCreated", SceneMetrics.GameObjectsCreated),
+			("ComponentsCreated", SceneMetrics.ComponentsCreated),
+			("ComponentsDestroyed", SceneMetrics.ComponentsDestroyed),
+			("RayTrace", SceneMetrics.RayTrace),
+			("RayTraceAll", SceneMetrics.RayTraceAll),
+		] );
 
 		SceneMetrics.Flip();
 	}
@@ -1097,14 +1111,5 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 		GlobalContext.Current.UISystem = uiSystem;
 		GlobalContext.Current.InputContext = input;
-	}
-
-	/// <summary>
-	/// Load the assemblies from this package into the current game instance
-	/// </summary>
-	public Task LoadPackageAssembliesAsync( Package package )
-	{
-		AssemblyEnroller.LoadPackage( package.FullIdent, true );
-		return Task.CompletedTask;
 	}
 }

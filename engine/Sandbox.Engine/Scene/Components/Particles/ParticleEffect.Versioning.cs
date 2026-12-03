@@ -2,7 +2,7 @@
 
 namespace Sandbox;
 
-public sealed partial class ParticleEffect
+public partial class ParticleEffect
 {
 	public override int ComponentVersion => 3;
 

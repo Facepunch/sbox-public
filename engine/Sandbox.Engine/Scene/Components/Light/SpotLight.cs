@@ -1,4 +1,4 @@
-﻿namespace Sandbox;
+namespace Sandbox;
 
 /// <summary>
 /// Emits light in a specific direction in a cone shape.
@@ -84,7 +84,7 @@ public class SpotLight : Light
 	/// <summary>
 	/// Texture projected by this light to shape the beam's appearance.
 	/// </summary>
-	[Property, Group( "Beam", Order = 1 ), Order( 2 )]
+	[Property, Group( "Beam", Order = 1 ), Order( 2 ), AssetHint( "textures/lightcookies/*", PreferThumbnails = true )]
 	public Texture Cookie
 	{
 		get;
@@ -120,7 +120,7 @@ public class SpotLight : Light
 
 	protected override void DrawGizmos()
 	{
-		using var scope = Gizmo.Scope( $"light-{GetHashCode()}" );
+		using var scope = Gizmo.PushScope( "light" );
 
 		if ( !Gizmo.IsSelected && !Gizmo.IsHovered )
 			return;

@@ -6,6 +6,8 @@
 [CustomEditor( typeof( string ), WithAllAttributes = [typeof( TextureImagePathAttribute )] )]
 public class TextureImageControlWidget : ControlWidget
 {
+	readonly AssetPickerEdit pickerEdit = new();
+
 	public override bool IsControlButton => true;
 	public override bool SupportsMultiEdit => true;
 
@@ -77,7 +79,7 @@ public class TextureImageControlWidget : ControlWidget
 		{
 			var textRect = rect.Shrink( 0, 3 );
 
-			bool isPackage = !resource.Contains( ".vmap" ) && Package.TryParseIdent( resource, out _ );
+			bool isPackage = !resource.Contains( ".vmap" ) && Package.TryParseIdentParts( resource, out _ );
 			if ( !isPackage )
 			{
 				Paint.SetBrush( Theme.Red.Darken( 0.8f ) );
@@ -137,21 +139,29 @@ public class TextureImageControlWidget : ControlWidget
 	public void OpenPicker()
 	{
 		var resource = SerializedProperty.GetValue<string>( null );
-		var asset = resource != null ? AssetSystem.FindByPath( resource ) : null;
 
 		var options = new AssetPicker.PickerOptions
 		{
-			AdditionalTypes = [AssetType.Texture, AssetType.ImageFile]
+			HideTextureSourceImages = true,
+			AdditionalTypes = [AssetType.ImageFile]
 		};
 
 		var picker = AssetPicker.Create( this, AssetType.Texture, options );
-		picker.SetSelection( resource );
 		picker.Title = $"Select Image File";
-		picker.OnAssetHighlighted = ( o ) => UpdateFromAsset( o.FirstOrDefault() );
-		picker.OnAssetPicked = ( o ) => UpdateFromAsset( o.FirstOrDefault() );
+		pickerEdit.Bind<string>( picker, SerializedProperty, ( assets, _ ) =>
+		{
+			var selected = assets.FirstOrDefault();
+			if ( selected is null ) return Task.FromResult( false );
+
+			SerializedProperty.SetValue( selected.RelativePath );
+			return Task.FromResult( true );
+		} );
 		picker.Show();
 
-		picker.SetSelection( asset );
+		picker.SetSelection( resource );
+
+		var textureProperty = GetAncestor<TextureGeneratorControlWidget>()?.SerializedProperty;
+		picker.ApplyHint( textureProperty ?? SerializedProperty );
 	}
 
 	private void UpdateFromAsset( Asset asset )
@@ -159,6 +169,7 @@ public class TextureImageControlWidget : ControlWidget
 		if ( asset is null ) return;
 
 		SerializedProperty.Parent.NoteStartEdit( SerializedProperty );
+		pickerEdit.NextVersion();
 		SerializedProperty.SetValue( asset.RelativePath );
 		SerializedProperty.Parent.NoteFinishEdit( SerializedProperty );
 	}
@@ -230,6 +241,7 @@ public class TextureImageControlWidget : ControlWidget
 
 	void Clear()
 	{
+		pickerEdit.NextVersion();
 		SerializedProperty.Parent.NoteStartEdit( SerializedProperty );
 		SerializedProperty.SetValue( (Resource)null );
 		SerializedProperty.Parent.NoteFinishEdit( SerializedProperty );

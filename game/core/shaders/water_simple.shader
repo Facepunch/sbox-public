@@ -1,142 +1,161 @@
-FEATURES
-{
-	#include "common/features.hlsl"
-}
+// water_simple: a surface, the whole shader for Borealis.Vulkan (docs/reference/borealis-slang-materials.md).
+import sbox.surface.v1;
 
-MODES
+[AttributeExpression( "DoNotCastShadows", "F_DO_NOT_CAST_SHADOWS" ), ShaderFlag( "SupportsMappingDimensions" ), AttributeExpression( "renderbackfaces", "F_RENDER_BACKFACES" )]
+public struct WaterSimple : ISurface
 {
-	VrForward();
-	Depth();
-}
+	[Attribute( "RefractionTexture" ), Srgb] Texture2D g_RefractionTexture;
+	[Attribute( "RefractionTexture" ), Srgb, Sampler( Filter.Trilinear, Address.Clamp )] SamplerState g_RefractionTexture_sampler;
+	[Attribute( "ReflectionTexture" ), Srgb] Texture2D g_ReflectionTexture;
+	[Attribute( "ReflectionTexture" ), Srgb, Sampler( Filter.Trilinear, Address.Clamp )] SamplerState g_ReflectionTexture_sampler;
+	[Attribute( "HasRefractionTexture" )] bool g_bRefraction = false;
+	[Attribute( "HasReflectionTexture" )] bool g_bReflection = false;
 
-COMMON
-{
-	#define S_SPECULAR 1
-	#include "common/shared.hlsl" 
-}
+	[Group( "Material", 10 ), Opacity, TextureAttribute( "RepresentativeTexture" )] Texture2D Color;
+	[Group( "Material", 10 )] Texture2D Normal;
+	[Group( "Material", 10 )] Rma Rma;
+	[Group( "Material", 10, 90 ), Source( "g_flTintColor" ), Color] float3 TintColor = float3( 1, 1, 1 );
+	[Range( 0.01f, 1.0f ), Group( "Refraction" ), Source( "RefractionNormalScale" )] float RefractionNormalScale = 0.5f;
+	[Range( 0.0f, 1.0f ), Group( "Refraction" ), Source( "Translucency" )] float Translucency = 1.0f;
+	[Range( 0.01f, 1.0f )] float RelectionNormalScale = 0.5f;
+	[Range( 0.0f, 1 ), Group( "Water" ), Source( "Refraction" )] float Refraction = 1.0f;
+	[Range( 0.0f, 1 ), Group( "Wave" ), Source( "BigWaveSize" )] float BigWaveSize = 0.5f;
+	[Range( 0.0f, 256 ), Group( "Wave" ), Source( "BigWaveScale" )] float BigWaveScale = 100.0f;
+	[Range( 0.0f, 10 ), Group( "Wave" ), Source( "BigWaveTime" )] float BigWaveTime = 1.0f;
+	[Range( 0.0f, 2 ), Group( "Tweaks" ), Source( "NormalScale" )] float NormalScale = 0.5f;
+	[Range( 0.01f, 1.0f ), Group( "Tweaks" ), Source( "g_fRoughness" )] float Roughness = 0.02f;
+	[Range( 0.01f, 1.0f ), Group( "Tweaks" ), Source( "g_fMetalness" )] float Metalness = 0.85f;
+	[Range( 0.01f, 1.0f ), Group( "Tweaks" ), Source( "g_fAmbientOcclusion" )] float AmbientOcclusion = 0.5f;
+	[Group( "Fog", 300 )] bool FogEnabled = true;
 
-struct VertexInput
-{
-	#include "common/vertexinput.hlsl"
-};
-
-struct PixelInput
-{
-	#include "common/pixelinput.hlsl"
-};
-
-VS
-{
-	#include "common/vertex.hlsl"
-
-	PixelInput MainVs( VertexInput i )
+	SurfaceOutput GetWave( SurfaceInput ii, float waveTime, float waveScale, float scale )
 	{
-		PixelInput o = ProcessVertex( i );
 
-		return FinalizeVertex( o );
-	}
-}
+		SurfaceInput i = ii;
 
-PS
-{
-	#include "common/utils/Material.CommonInputs.hlsl"
-	#include "common/pixel.hlsl"
-  
-	bool g_bRefraction < Default(0.0f); Attribute( "HasRefractionTexture" ); > ;
-	CreateTexture2D( g_RefractionTexture ) < Attribute("RefractionTexture");   SrgbRead( true ); Filter(MIN_MAG_MIP_LINEAR);    AddressU( CLAMP );     AddressV( CLAMP ); > ;    
-	float RefractionNormalScale < Default(0.5f); Range(0.01f, 1.0f); UiGroup("Refraction"); > ; 
-	float Translucency < Default(1.0f); Range(0.0f, 1.0f); UiGroup("Refraction"); > ;
 
-	bool g_bReflection < Default(0.0f); Attribute( "HasReflectionTexture" ); > ;
-	CreateTexture2D( g_ReflectionTexture ) < Attribute("ReflectionTexture");   SrgbRead( true ); Filter(MIN_MAG_MIP_LINEAR);    AddressU( CLAMP );     AddressV( CLAMP ); > ;    
-	float RelectionNormalScale < Default(0.5f); Range(0.01f, 1.0f); UiGroup("Reflection"); > ;
 
-	float Refraction < Default(1.0f); Range(0.0f, 1); UiGroup("Water"); > ;
+		float3 worldPos = i.Camera + ( i.Position - i.Camera );
 
-	float BigWaveSize < Default(0.5f); Range(0.0f, 1); UiGroup("Wave"); > ;
-	float BigWaveScale < Default(100.0f); Range(0.0f, 256); UiGroup("Wave"); > ;
-	float BigWaveTime < Default(1.0f); Range(0.0f, 10); UiGroup("Wave"); > ;
-
-	float NormalScale < Default(0.5f); Range(0.0f, 2); UiGroup("Tweaks"); > ;
-
-	float g_fRoughness < Default(0.02f); Range(0.01f, 1.0f); UiGroup("Tweaks"); > ;
-	float g_fMetalness < Default(0.85f); Range(0.01f, 1.0f); UiGroup("Tweaks"); > ;
-	float g_fAmbientOcclusion < Default(0.5f); Range(0.01f, 1.0f); UiGroup("Tweaks"); > ;
-
-	Material GetWave( PixelInput ii, float waveTime, float waveScale, float scale )
-	{
-		PixelInput i = ii;
-
-		float3 worldPos = g_vCameraPositionWs + i.vPositionWithOffsetWs;
 		
-		worldPos.x += sin( (worldPos.x / 12) + (g_flTime * 16) ) * 0.1;
-		worldPos.y += cos( (worldPos.y / 12) + (g_flTime * 22) ) * 0.1;
+
+		worldPos.x += sin( (worldPos.x / 12) + (i.Time * 16) ) * 0.1;
+
+		worldPos.y += cos( (worldPos.y / 12) + (i.Time * 22) ) * 0.1;
+
+
 
 		worldPos /= scale;
 
-		worldPos.x += sin( (worldPos.x ) + (g_flTime * waveTime) ) * waveScale;
-		worldPos.y += cos( (worldPos.y ) + (g_flTime * waveTime) ) * waveScale;
 
-		i.vTextureCoords.xy = worldPos.xy;
 
-		Material m = Material::From( i );
+		worldPos.x += sin( (worldPos.x ) + (i.Time * waveTime) ) * waveScale;
+
+		worldPos.y += cos( (worldPos.y ) + (i.Time * waveTime) ) * waveScale;
+
+
+
+		i.Uv = worldPos.xy;
+
+
+
+		SurfaceOutput m = SurfaceOutput.FromCommonInputs( i, Color, Normal, Rma, TintColor );
+
+
 
 		return m;
+
 	}
 
-	float4 MainPs( PixelInput i ) : SV_Target
+	public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
 	{
-		Material a = GetWave( i, BigWaveTime, BigWaveSize, BigWaveScale );
-		Material b = GetWave( i, BigWaveTime, BigWaveSize, BigWaveScale * -1 );
 
-		Material m = Material::lerp( a, b, 0.5 ); // could do this with big noise to reduce tiling?
+		SurfaceOutput a = GetWave( i, BigWaveTime, BigWaveSize, BigWaveScale );
 
-		float3 camdir = CalculatePositionToCameraDirWs( i.vPositionWithOffsetWs.xyz + g_vHighPrecisionLightingOffsetWs.xyz );
+		SurfaceOutput b = GetWave( i, BigWaveTime, BigWaveSize, BigWaveScale * -1 );
 
-		// scale normals, artist adjustment
-		m.Normal = lerp( i.vNormalWs, m.Normal, NormalScale );
 
-		float fresnel = pow( 1.0 - dot( ( m.Normal ), camdir ), 5 );
+
+		o = SurfaceOutput.LerpBase( a, b, 0.5 );
+
+
+
+		float3 camdir = normalize( i.Camera - ( ( i.Position - i.Camera ) + i.Camera ) );
+
+
+
+		o.Normal = lerp( i.Normal, o.Normal, NormalScale );
+
+
+
+		float fresnel = pow( 1.0 - dot( ( o.Normal ), camdir ), 5 );
+
 	
-		m.Opacity = 1;
-		m.Roughness = g_fRoughness;
-		m.Metalness = g_fMetalness;
-		m.AmbientOcclusion = g_fAmbientOcclusion;
 
-		// let depth write
-		if( DepthNormals::WantsDepthNormals() )
-			return DepthNormals::Output( m.Normal, m.Roughness, 1 );
+		o.Opacity = 1;
 
-		// 
-		// Add reflection
-		//
+		o.Roughness = Roughness;
+
+		o.Metalness = Metalness;
+
+		o.AmbientOcclusion = AmbientOcclusion;
+
+
+
 		if ( g_bReflection )
-        {
-			float2 distortion = m.Normal.xy;
 
-            float2 vPositionSs = i.vPositionSs.xy;
-			float2 uv = i.vPositionSs.xy * g_vInvViewportSize; 
+        {
+
+			float2 distortion = o.Normal.xy;
+
+
+
+            float2 vPositionSs = i.ScreenPosition.xy;
+
+			float2 uv = i.ScreenUv; 
+
 			uv += distortion * 0.1;
+
 			float3 col = g_ReflectionTexture.Sample(g_ReflectionTexture_sampler, uv).rgb;
 
-			m.Emission.rgb += col * fresnel;
+
+
+			o.Emission.rgb += col * fresnel;
+
         }
 
-		float4 outCol = ShadingModelStandard::Shade( i, m );
 
-		//
-		// Add refraction
-		//
+
+	}
+
+	public float4 Composite( float4 shaded, SurfaceOutput m, SurfaceInput i )
+	{
+		float3 camdir = normalize( i.Camera - ( ( i.Position - i.Camera ) + i.Camera ) );
+		float fresnel = pow( 1.0 - dot( ( m.Normal ), camdir ), 5 );
+		float4 outCol = shaded;
+
+
 		if ( g_bRefraction )
+
 		{
+
 			float colorSplit = 1;
-			float2 uv = i.vPositionSs.xy * g_vInvViewportSize; 
+
+			float2 uv = i.ScreenUv; 
+
 			uv += -m.Normal.xy * Refraction * 0.1 * RefractionNormalScale;
 
-           	float3 col = Tex2DLevel( g_RefractionTexture, uv, 0 ).rgb;
+
+
+           	float3 col = g_RefractionTexture.SampleLevel( g_RefractionTexture_sampler, uv, 0 ).rgb;
+
 			outCol.rgb = lerp( outCol.rgb, col, (1-fresnel) * Translucency );
+
 		}
 
+
+
 		return outCol;
+
 	}
 }

@@ -9,7 +9,7 @@ native class QMenu as Native.QMenu : QWidget
 	bool isEmpty();
     void clear();
 
-	QString title();
+	string title();
     void setTitle(QString title);
 
 	void setIcon(QIcon icon);

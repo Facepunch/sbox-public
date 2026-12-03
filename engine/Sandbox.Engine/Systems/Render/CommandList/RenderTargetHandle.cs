@@ -3,6 +3,7 @@
 /// <summary>
 /// A render target handle used with CommandLists
 /// </summary>
+[Expose]
 public ref struct RenderTargetHandle
 {
 	public string Name { get; internal set; }
@@ -47,6 +48,7 @@ public ref struct RenderTargetHandle
 		public string Name { get; internal set; }
 
 		public int Divisor { get; internal set; }
+		internal bool IsViewport { get; init; }
 	}
 
 }

@@ -1,0 +1,15 @@
+{
+  "AlbedoImage": "materials/sbox/terrain/grass/mossy_grass_01_color.png",
+  "RoughnessImage": "materials/sbox/terrain/grass/mossy_grass_01_rough.png",
+  "NormalImage": "materials/sbox/terrain/grass/mossy_grass_01_normal.png",
+  "HeightImage": "materials/sbox/terrain/grass/mossy_grass_01_height.png",
+  "AOImage": "materials/sbox/terrain/grass/mossy_grass_01_ao.png",
+  "UVScale": 4,
+  "UVRotation": 0,
+  "Metalness": 0,
+  "NormalStrength": 0.6,
+  "HeightBlendStrength": 1.59,
+  "Surface": "surfaces/grass.surface",
+  "__references": [],
+  "__version": 0
+}

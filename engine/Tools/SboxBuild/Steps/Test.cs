@@ -2,11 +2,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using static Facepunch.Constants;
 
 namespace Facepunch.Steps;
 
-internal partial class Test( bool noBuild = true, string filter = null )
+internal partial class Test( bool noBuild = true, string filter = null, bool lavapipe = false, bool skipBorealis = false )
 {
 	/// <summary>
 	/// Filter for pull request runs: everything except tests that talk to the live backend, so a
@@ -15,14 +16,18 @@ internal partial class Test( bool noBuild = true, string filter = null )
 	/// </summary>
 	public const string PullRequestFilter = "TestCategory!=LiveBackend&TestCategory!=Slow";
 
-	/// <param name="Name">The project under engine/Tests/.</param>
+	/// <param name="Name">The project under engine/Tests/. For projects elsewhere, use <paramref name="Path"/>.</param>
 	/// <param name="NeedsEngine">Whether FACEPUNCH_ENGINE is set for it.</param>
 	/// <param name="Shard">Label for one part of a project split across processes, or null.</param>
 	/// <param name="ShardFilter">Which of the project's tests this part runs.</param>
 	/// <param name="Isolated">Runs one test at a time, with tiered compilation off.</param>
-	private record TestProject( string Name, bool NeedsEngine, string Shard = null, string ShardFilter = null, bool Isolated = false )
+	/// <param name="Path">The project or solution to test, relative to engine/, if it isn't under engine/Tests/.</param>
+	/// <param name="Lavapipe">Runs on Lavapipe, Mesa's CPU Vulkan driver, with a GPU required: only with <c>test --lavapipe</c>.</param>
+	/// <param name="Alone">Runs after the others have finished, with nothing else on the machine (<see cref="TimingTests"/>).</param>
+	private record TestProject( string Name, bool NeedsEngine, string Shard = null, string ShardFilter = null, bool Isolated = false, string Path = null, bool Lavapipe = false, bool Alone = false )
 	{
 		public string DisplayName => Shard is null ? Name : $"{Name} ({Shard})";
+		public string TestPath => Path ?? System.IO.Path.Combine( "Tests", Name, $"{Name}.csproj" );
 	}
 
 	/// <summary>
@@ -34,6 +39,13 @@ internal partial class Test( bool noBuild = true, string filter = null )
 	private const string NotAllocationTests = "TestCategory!=Allocations";
 
 	/// <summary>
+	/// Tests that time how soon a thread wakes (<c>[TestCategory( "Timing" )]</c>) run once the other processes have finished:
+	/// with them all running, a thread that yields can wait out whole scheduler slices, which says nothing about the code.
+	/// </summary>
+	private const string TimingTests = "TestCategory=Timing";
+	private const string NotTimingTests = "TestCategory!=Timing";
+
+	/// <summary>
 	/// The Integration tests that compile whole addons (~20s together) or export a standalone game
 	/// (~20s, master only). They run in their own process alongside the rest. Each process boots its
 	/// own engine (~10s).
@@ -42,10 +54,22 @@ internal partial class Test( bool noBuild = true, string filter = null )
 	private const string IntegrationOtherTests = "FullyQualifiedName!~ShaderGraphTests.&FullyQualifiedName!~AddonTests.BuiltInTest.&FullyQualifiedName!~StandaloneTests.";
 
 	/// <summary>
+	/// Borealis.Vulkan.Test on Lavapipe, split so no part takes much longer than the others: the GPU-driven tests (they share
+	/// the renderer's globals, so they run one at a time: about six minutes on Lavapipe), then the rest by the first letter of
+	/// their class's name. Every class starts with a capital, so the parts cover the project.
+	/// </summary>
+	private const string GpuDrivenTests = "FullyQualifiedName~BorealisVulkanTests.GpuDrivenTests.";
+	private static readonly string GpuTestsAToL = GpuTestsStartingWith( "ABCDEFGHIJKL" );
+	private static readonly string GpuTestsMToZ = GpuTestsStartingWith( "MNOPQRSTUVWXYZ" );
+	private static string GpuTestsStartingWith( string letters ) =>
+		$"({string.Join( '|', letters.Select( x => $"FullyQualifiedName~BorealisVulkanTests.{x}" ) )})&FullyQualifiedName!~BorealisVulkanTests.GpuDrivenTests.";
+
+	/// <summary>
 	/// The test projects. They run at the same time, so the whole run takes as long as the slowest one
-	/// (Sandbox.Test.Integration, which is split in two, plus its allocation tests). Sandbox.Test.Unit and Sandbox.Test.Text run with FACEPUNCH_ENGINE
-	/// removed from their environment: those tiers must work without a built native engine, so a test
-	/// that sneaks in a native dependency fails here rather than on someone's bare checkout.
+	/// (Sandbox.Test.Integration, which is split in two, plus its allocation tests), then those that run alone (a few seconds). Sandbox.Test.Unit, Sandbox.Test.Text, Sandbox.Test.Navigation and Borealis.Test run with
+	/// FACEPUNCH_ENGINE removed from their environment: those tiers must work without a built native engine, so a test
+	/// that sneaks in a native dependency fails here rather than on someone's bare checkout. Borealis.Test references
+	/// nothing of the engine at all, so Borealis needing an engine type again fails its build.
 	/// New test projects under engine/Tests/ need to be added to this list.
 	/// </summary>
 	private static readonly TestProject[] Projects =
@@ -58,15 +82,30 @@ internal partial class Test( bool noBuild = true, string filter = null )
 		new( "Sandbox.Test.Engine", NeedsEngine: true, ShardFilter: NotAllocationTests ),
 		new( "Sandbox.Test.Engine", NeedsEngine: true, Shard: "allocations", ShardFilter: AllocationTests, Isolated: true ),
 		new( "Sandbox.Test.Text", NeedsEngine: false ),
+		new( "Sandbox.Test.Navigation", NeedsEngine: false ),
+		new( "Borealis.Test", NeedsEngine: false, ShardFilter: $"{NotAllocationTests}&{NotTimingTests}" ),
+		new( "Borealis.Test", NeedsEngine: false, Shard: "allocations", ShardFilter: AllocationTests, Isolated: true ),
+		new( "Borealis.Test", NeedsEngine: false, Shard: "timing", ShardFilter: TimingTests, Isolated: true, Alone: true ),
 		new( "Sandbox.Test.NetSim", NeedsEngine: true ),
+		new( "Addons", NeedsEngine: true, Path: AddonSolution ),
+
+		new( "Borealis.Vulkan.Test", NeedsEngine: false, Shard: "gpu-driven", ShardFilter: $"{GpuDrivenTests}&{NotAllocationTests}", Lavapipe: true ),
+		new( "Borealis.Vulkan.Test", NeedsEngine: false, Shard: "A-L", ShardFilter: $"{GpuTestsAToL}&{NotAllocationTests}", Lavapipe: true ),
+		new( "Borealis.Vulkan.Test", NeedsEngine: false, Shard: "M-Z", ShardFilter: $"{GpuTestsMToZ}&{NotAllocationTests}", Lavapipe: true ),
+		new( "Borealis.Vulkan.Test", NeedsEngine: false, Shard: "allocations", ShardFilter: AllocationTests, Isolated: true, Lavapipe: true ),
 	];
+
+	private const string AddonSolution = "../game/s&box.slnx";
 
 	/// <summary>
 	/// How many of the slowest tests to list after each project, so slow tests get noticed.
 	/// </summary>
 	private const int SlowestTestCount = 10;
 
-	private record TestResult( TestProject Project, bool Success, TimeSpan Duration, List<string> Output, List<string> FailedTests, List<(string Name, double Ms)> Timings );
+	private record TestResult( TestProject Project, bool Success, TimeSpan Duration, List<string> Output, List<string> FailedTests, List<(string Name, double Ms)> Timings, List<(string Name, string Reason)> Inconclusive, List<string> Crashes, bool HostCrashed );
+
+	/// <summary>How many of a project's inconclusive reasons to list after it, most common first.</summary>
+	private const int InconclusiveReasonCount = 10;
 
 	internal ExitCode Run()
 	{
@@ -76,10 +115,27 @@ internal partial class Test( bool noBuild = true, string filter = null )
 			string engineDir = Path.Combine( rootDir, "engine" );
 			string gameDir = Path.Combine( rootDir, "game" );
 
-			Log.Info( $"Running {Projects.Length} test processes at the same time..." );
+			var chosen = Projects.Where( x => (lavapipe || !x.Lavapipe) && !(skipBorealis && x.Name.StartsWith( "Borealis.", StringComparison.Ordinal )) ).ToArray();
+			var projects = chosen.Where( x => x.Path is null || Path.Exists( Path.Combine( engineDir, x.Path ) ) ).ToArray();
 
-			var tasks = Projects
-				.Select( project => Task.Factory.StartNew( () => RunTestProject( project, engineDir, gameDir ), TaskCreationOptions.LongRunning ) )
+			foreach ( var project in chosen.Except( projects ) )
+			{
+				Log.Info( $"Skipping {project.DisplayName}: {project.Path} doesn't exist, run build-addons first." );
+			}
+
+			string icd = null;
+			if ( lavapipe && (icd = LavapipeIcd( rootDir )) is null ) return ExitCode.Failure;
+
+			var together = projects.Where( x => !x.Alone ).ToArray();
+			Log.Info( $"Running {together.Length} test processes at the same time{(lavapipe ? $", Borealis.Vulkan.Test's on Lavapipe ({icd})" : "")}, then {projects.Length - together.Length} alone..." );
+
+			// Each run's own crash reports only, and how much memory the tests take together (TestMemory)
+			if ( Directory.Exists( CrashFolder( engineDir ) ) ) Directory.Delete( CrashFolder( engineDir ), true );
+			Directory.CreateDirectory( CrashFolder( engineDir ) );
+			using var memory = TestMemory.Start();
+
+			var tasks = together
+				.Select( project => Task.Factory.StartNew( () => RunTestProject( project, engineDir, gameDir, icd ), TaskCreationOptions.LongRunning ) )
 				.ToArray();
 
 			// Print each project's output as one block when it finishes, rather than interleaving them.
@@ -91,14 +147,22 @@ internal partial class Test( bool noBuild = true, string filter = null )
 				var result = pending[index].Result;
 				pending.RemoveAt( index );
 				results.Add( result );
-				PrintResult( result );
+				PrintResult( result, memory );
+			}
+
+			foreach ( var project in projects.Where( x => x.Alone ) )
+			{
+				var result = RunTestProject( project, engineDir, gameDir, icd );
+				results.Add( result );
+				PrintResult( result, memory );
 			}
 
 			Log.Info( "" );
 			Log.Info( "Test summary:" );
+			if ( memory.Describe() is { } usage ) Log.Info( $"  {usage}" );
 			foreach ( var result in results.OrderBy( x => Array.IndexOf( Projects, x.Project ) ) )
 			{
-				Log.Info( $"  {result.Project.DisplayName}: {(result.Success ? "passed" : "FAILED")} in {result.Duration.TotalSeconds:F0}s" );
+				Log.Info( $"  {result.Project.DisplayName}: {(result.Success ? "passed" : "FAILED")} in {result.Duration.TotalSeconds:F0}s{memory.PeakOf( result.Project )}" );
 			}
 
 			var failed = results.Where( x => !x.Success ).ToList();
@@ -124,17 +188,23 @@ internal partial class Test( bool noBuild = true, string filter = null )
 	/// Runs a single test project with the environment its tier expects, collecting its output and
 	/// the duration of every test.
 	/// </summary>
-	private TestResult RunTestProject( TestProject project, string engineDir, string gameDir )
+	private TestResult RunTestProject( TestProject project, string engineDir, string gameDir, string lavapipeIcd )
 	{
-		var csproj = Path.Combine( "Tests", project.Name, $"{project.Name}.csproj" );
-
-		// --no-build: BuildManaged already compiled all projects in Sandbox-Engine.slnx (including test projects).
+		// --no-build: BuildManaged already compiled all projects in Sandbox-Engine.slnx (including test projects),
+		// and build-addons compiled the addon solution.
 		var noBuildFlag = noBuild ? " --no-build" : string.Empty;
 		var filters = new[] { filter, project.ShardFilter }.Where( x => !string.IsNullOrEmpty( x ) ).Select( x => $"({x})" ).ToArray();
 		var filterFlag = filters.Length == 0 ? string.Empty : $" --filter \"{string.Join( "&", filters )}\"";
 		// Run settings after the --, overriding the assembly's [Parallelize]
 		var isolatedFlag = project.Isolated ? " -- MSTest.Parallelize.Workers=1" : string.Empty;
-		var testArgs = $"test {csproj} --logger \"console;verbosity=normal;consoleLoggerParameters=ErrorsOnly\" -c Release{noBuildFlag}{filterFlag}{isolatedFlag}";
+
+		// A test hung on Lavapipe (a fence that never signals) ends its process rather than the job's time limit
+		var hangFlag = project.Lavapipe ? " --blame-hang-timeout 15m --blame-hang-dump-type none" : string.Empty;
+
+		// A results file too: the console counts inconclusive tests as skipped, and only the results say which they were
+		var trx = Path.Combine( engineDir, "TestResults", "sboxbuild", $"{Regex.Replace( project.DisplayName, "[^A-Za-z0-9.]+", "-" ).Trim( '-' )}.trx" );
+		if ( File.Exists( trx ) ) File.Delete( trx );
+		var testArgs = $"test \"{project.TestPath}\" --logger \"console;verbosity=normal;consoleLoggerParameters=ErrorsOnly\" --logger \"trx;LogFileName={trx}\" -c Release{noBuildFlag}{filterFlag}{hangFlag}{isolatedFlag}";
 
 		var output = new List<string>();
 		var failedTests = new List<string>();
@@ -142,16 +212,55 @@ internal partial class Test( bool noBuild = true, string filter = null )
 		StringBuilder currentFailedTestInfo = new();
 		var isCollectingFailedTestInfo = false;
 
+		var environment = new Dictionary<string, string>
+		{
+			{ "FACEPUNCH_ENGINE", project.NeedsEngine ? gameDir : null },
+			{ "DOTNET_TieredCompilation", project.Isolated ? "0" : null },
+			{ TestMemory.Tag, project.DisplayName },
+		};
+
+		// Lavapipe alone, with no implicit layers (vendor switchable graphics, overlays) between it and the tests, and a device
+		// and the validation layer required: a run that can't make one fails rather than going inconclusive. Content isn't
+		// required: some fixtures (glass, foliage, the rail) aren't in what build-content makes, so those stay inconclusive
+		if ( project.Lavapipe )
+		{
+			environment["VK_DRIVER_FILES"] = lavapipeIcd;
+			environment["VK_LOADER_LAYERS_DISABLE"] = "~implicit~";
+			environment["SBOX_TEST_REQUIRE"] = "gpu";
+
+			// glibc gives each thread that allocates its own heap arena and keeps what's freed in it. Lavapipe's and the shader
+			// compiler's many threads grew one M-Z host to 7.2 GB that way (2.9 GB with two arenas, and faster), and with the
+			// other test processes running alongside, the OOM killer ended a Lavapipe host mid-run in CI
+			if ( OperatingSystem.IsLinux() ) environment["MALLOC_ARENA_MAX"] = "2";
+		}
+
+		// Steam's game server finds steamclient.so through the loader's path (or ~/.steam/sdk64), which is read once at
+		// process start, so the test host needs the engine's native folder on it from the beginning
+		if ( project.NeedsEngine && OperatingSystem.IsLinux() )
+		{
+			var native = Path.Combine( gameDir, "bin", System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "linuxsteamrtarm64" : "linuxsteamrt64" );
+			var existing = Environment.GetEnvironmentVariable( "LD_LIBRARY_PATH" );
+			environment["LD_LIBRARY_PATH"] = string.IsNullOrEmpty( existing ) ? native : $"{native}:{existing}";
+		}
+
+		// A test host that crashes writes .NET's crash report (every thread's native and managed frames, no dump), which
+		// PrintResult shows, so a crash in native code says where it was rather than only that the host went away
+		var crashName = $"{Regex.Replace( project.DisplayName, "[^A-Za-z0-9.]+", "-" ).Trim( '-' )}.";
+		if ( OperatingSystem.IsLinux() )
+		{
+			environment["DOTNET_DbgEnableMiniDump"] = "1";
+			environment["DOTNET_EnableCrashReportOnly"] = "1";
+			environment["DOTNET_DbgMiniDumpName"] = Path.Combine( CrashFolder( engineDir ), $"{crashName}%p" );
+		}
+
+		// vstest says a test host crashed on its standard error, which isn't collected with the output
+		var hostCrashed = false;
 		var timer = Stopwatch.StartNew();
 		bool success = Utility.RunProcess(
 			"dotnet",
 			testArgs,
 			engineDir,
-			new Dictionary<string, string>
-			{
-				{ "FACEPUNCH_ENGINE", project.NeedsEngine ? gameDir : null },
-				{ "DOTNET_TieredCompilation", project.Isolated ? "0" : null },
-			},
+			environment,
 			onDataReceived: ( sender, e ) =>
 			{
 				if ( e.Data == null )
@@ -183,6 +292,10 @@ internal partial class Test( bool noBuild = true, string filter = null )
 						currentFailedTestInfo.AppendLine( e.Data );
 					}
 				}
+			},
+			onErrorReceived: ( sender, e ) =>
+			{
+				if ( e.Data?.Contains( "Test host process crashed", StringComparison.Ordinal ) == true ) Volatile.Write( ref hostCrashed, true );
 			}
 		);
 
@@ -193,11 +306,12 @@ internal partial class Test( bool noBuild = true, string filter = null )
 				failedTests.Add( currentFailedTestInfo.ToString().Trim( '\n' ) );
 			}
 
-			return new TestResult( project, success, timer.Elapsed, output, failedTests, timings );
+			var crashes = Directory.Exists( CrashFolder( engineDir ) ) ? Directory.GetFiles( CrashFolder( engineDir ), $"{crashName}*.crashreport.json" ).Order().ToList() : [];
+			return new TestResult( project, success, timer.Elapsed, output, failedTests, timings, ReadInconclusive( trx ), crashes, Volatile.Read( ref hostCrashed ) );
 		}
 	}
 
-	private static void PrintResult( TestResult result )
+	private static void PrintResult( TestResult result, TestMemory memory )
 	{
 		var project = result.Project;
 		RecordForSummary( result );
@@ -226,6 +340,32 @@ internal partial class Test( bool noBuild = true, string filter = null )
 		// Failures stay outside the collapsed output so they're readable straight away.
 		GitHubActions.EndGroup();
 
+		// The run says only that the host crashed: without a report, .NET never saw it (the OOM killer, see the summary's memory line)
+		if ( !result.Success && result.Crashes.Count == 0 && OperatingSystem.IsLinux() && result.HostCrashed )
+		{
+			Log.Info( "" );
+			Log.Info( memory.AnyKilled
+				? $"A test host of {project.DisplayName} ended without a crash report, and the OOM killer has ended a process since the tests started: out of memory, not a crash in the test that was running. The test summary says how much memory each test process held."
+				: $"A test host of {project.DisplayName} ended without a crash report: killed rather than crashed." );
+		}
+
+		foreach ( var report in result.Crashes )
+		{
+			Log.Info( "" );
+			Log.Info( $"Crash report ({project.DisplayName}): {report}" );
+			foreach ( var line in CrashReport.Describe( report ) ) Log.Info( $"  {line}" );
+		}
+
+		if ( result.Inconclusive.Count > 0 )
+		{
+			Log.Info( "" );
+			Log.Info( $"Inconclusive ({project.DisplayName}): {result.Inconclusive.Count}, by reason:" );
+			foreach ( var reason in result.Inconclusive.GroupBy( x => x.Reason ).OrderByDescending( x => x.Count() ).Take( InconclusiveReasonCount ) )
+			{
+				Log.Info( $"  {reason.Count(),5}  {reason.Key} (e.g. {reason.First().Name})" );
+			}
+		}
+
 		if ( !result.Success )
 		{
 			Log.Info( "" );
@@ -252,7 +392,7 @@ internal partial class Test( bool noBuild = true, string filter = null )
 			.Sum( match => int.Parse( match.Groups["count"].Value, CultureInfo.InvariantCulture ) );
 
 		var name = result.Project.Name.Replace( "Sandbox.Test.", "" );
-		GitHubActions.AddTests( new( name, Count( PassedCount() ), Count( FailedCount() ), Count( SkippedCount() ) ) );
+		GitHubActions.AddTests( new( name, Count( PassedCount() ), Count( FailedCount() ), Count( SkippedCount() ), result.Inconclusive.Count ) );
 
 		// A collected block runs until the next passing test, so back-to-back failures share one.
 		var blocks = new List<string>();
@@ -283,6 +423,55 @@ internal partial class Test( bool noBuild = true, string filter = null )
 			GitHubActions.Error( $"Test failed: {test}", text.Length > 0 ? text : "See the Tests log.",
 				file is null ? null : Path.GetRelativePath( Directory.GetCurrentDirectory(), file ), line );
 		}
+	}
+
+	/// <summary>
+	/// The tests a results file has as inconclusive, each with the first line of its reason. The results call them not
+	/// executed, as they do ignored tests; an inconclusive test threw (Assert.Inconclusive, in its body or its initialisation)
+	/// and has a stack trace, an ignored one never ran and has none. Empty when there's no file.
+	/// </summary>
+	private static List<(string Name, string Reason)> ReadInconclusive( string trx )
+	{
+		var found = new List<(string, string)>();
+		if ( !File.Exists( trx ) ) return found;
+
+		try
+		{
+			XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+			foreach ( var result in XDocument.Load( trx ).Descendants( ns + "UnitTestResult" ) )
+			{
+				if ( (string)result.Attribute( "outcome" ) != "NotExecuted" ) continue;
+				var error = result.Element( ns + "Output" )?.Element( ns + "ErrorInfo" );
+				if ( string.IsNullOrWhiteSpace( (string)error?.Element( ns + "StackTrace" ) ) ) continue;
+
+				var message = ((string)error.Element( ns + "Message" ) ?? "").Split( '\n' )[0].Trim();
+				message = message.Replace( "Assert.Inconclusive failed. ", "" );
+				var threw = message.IndexOf( " threw exception. ", StringComparison.Ordinal );
+				if ( threw >= 0 ) message = message[(threw + " threw exception. ".Length)..];
+				found.Add( ((string)result.Attribute( "testName" ) ?? "", message.Length > 160 ? message[..160] + "..." : message) );
+			}
+		}
+		catch ( Exception e ) when ( e is System.Xml.XmlException or IOException )
+		{
+			Log.Warning( $"Couldn't read {trx}: {e.Message}" );
+		}
+
+		return found;
+	}
+
+	/// <summary>
+	/// Lavapipe's ICD manifest: LAVAPIPE_ICD, else on Linux the distribution's (mesa-vulkan-drivers), else on Windows the
+	/// pinned release the render tests use. Null, having said why, when there's none.
+	/// </summary>
+	private static string LavapipeIcd( string root )
+	{
+		if ( OperatingSystem.IsWindows() || !string.IsNullOrEmpty( Environment.GetEnvironmentVariable( "LAVAPIPE_ICD" ) ) )
+			return BorealisRenderTests.FindLavapipe( root );
+
+		string[] candidates = ["/usr/share/vulkan/icd.d/lvp_icd.json", "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json", "/usr/share/vulkan/icd.d/lvp_icd.aarch64.json"];
+		var found = candidates.FirstOrDefault( File.Exists );
+		if ( found is null ) Log.Error( "Lavapipe isn't installed: install mesa-vulkan-drivers, or set LAVAPIPE_ICD to an lvp_icd.json" );
+		return found;
 	}
 
 	/// <summary>

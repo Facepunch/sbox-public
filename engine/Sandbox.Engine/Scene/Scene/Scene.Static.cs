@@ -14,6 +14,11 @@ partial class Scene
 	internal static IEnumerable<Scene> AllIncludingUnlisted => _all.Where( x => !x.IsEditor && x.Active );
 
 	/// <summary>
+	/// Every scene not yet destroyed, editor and inactive ones included.
+	/// </summary>
+	internal static IEnumerable<Scene> AllLive => _all;
+
+	/// <summary>
 	/// Kept out of <see cref="All"/>, like the menu's own scene.
 	/// </summary>
 	internal bool IsUnlisted { get; init; }
@@ -31,13 +36,13 @@ partial class Scene
 	}
 
 	/// <summary>
-	/// <see cref="RenderEnvmaps"/> on each scene in <see cref="All"/>, without allocating.
+	/// <see cref="RenderEnvmaps"/> on active scenes, skipping background editor tabs, without allocating.
 	/// </summary>
 	internal static void RenderAllEnvmaps()
 	{
 		foreach ( var scene in _all.GetLiveItems() )
 		{
-			if ( scene.IsEditor || !scene.Active ) continue;
+			if ( !scene.Active || (scene.IsEditor && scene.Editor is { IsActive: false }) ) continue;
 			scene.RenderEnvmaps();
 		}
 	}

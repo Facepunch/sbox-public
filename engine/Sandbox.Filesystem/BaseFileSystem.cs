@@ -1,4 +1,6 @@
 ﻿using System.IO;
+using System.IO.Enumeration;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Zio.FileSystems;
 
@@ -14,6 +16,17 @@ public class BaseFileSystem
 
 	protected Zio.IFileSystem system;
 	protected Zio.IFileSystemWatcher watcher;
+
+	private protected static readonly System.Threading.Lock MountLock = new();
+
+	/// <summary>
+	/// Keep the mount graph and redirect targets stable while preparing and checking the initial network file tables.
+	/// Workers only resolve and read files. They must not acquire this scope or dispatch work to the caller.
+	/// </summary>
+	internal static System.Threading.Lock.Scope KeepMountsStable() => MountLock.EnterScope();
+
+	// A nested aggregate can keep a parent's Zio backend alive. Key by backend so we can still unmount from it.
+	private ConditionalWeakTable<Zio.FileSystems.AggregateFileSystem, BaseFileSystem> mountedIn;
 
 	internal List<FileWatch> watchers { get; } = new List<FileWatch>();
 	internal HashSet<string> changedFiles { get; } = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
@@ -44,18 +57,50 @@ public class BaseFileSystem
 
 	internal virtual void Dispose()
 	{
+		Zio.IFileSystem disposedSystem;
+		Zio.IFileSystemWatcher disposedWatcher;
+
 		lock ( FileWatch.WithChanges )
 		{
-			system?.Dispose();
-			system = null;
+			if ( PendingDispose ) return;
 
-			watcher?.Dispose();
+			WatchEnabled = false;
+			PendingDispose = true;
+
+			disposedWatcher = watcher;
 			watcher = null;
 
 			foreach ( var watcherSbox in watchers.ToArray() ) watcherSbox.Dispose();
 			watchers.Clear();
 
 			changedFiles.Clear();
+			FileWatch.WithChanges.Remove( this );
+		}
+
+		// Unmounting can dispose a watcher. Leave the change lock free for its event thread.
+		lock ( MountLock )
+		{
+			if ( mountedIn is not null )
+			{
+				foreach ( var parent in mountedIn )
+				{
+					parent.Value.UnMount( this );
+				}
+
+				mountedIn = null;
+			}
+
+			disposedSystem = system;
+			system = null;
+		}
+
+		try
+		{
+			disposedWatcher?.Dispose();
+		}
+		finally
+		{
+			disposedSystem?.Dispose();
 		}
 	}
 
@@ -94,10 +139,16 @@ public class BaseFileSystem
 
 		List<string> foundFiles = new();
 
+		bool hasPattern = !string.IsNullOrWhiteSpace( pattern ) && pattern != "*";
+
 		try
 		{
-			foreach ( var path in system.EnumeratePaths( folder, pattern, recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly, Zio.SearchTarget.File ) )
+			foreach ( var path in system.EnumeratePaths( folder, "*", recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly, Zio.SearchTarget.File ) )
 			{
+				// zio's pattern matching is case sensitive, which we don't want
+				if ( hasPattern && !FileSystemName.MatchesSimpleExpression( pattern, Path.GetFileName( path.FullName ), ignoreCase: true ) )
+					continue;
+
 				var found = path.FullName.Substring( folder.Length ).Trim( '/' );
 				foundFiles.Add( found );
 			}
@@ -439,6 +490,11 @@ public class BaseFileSystem
 	/// Convert object to json and write it to the specified file
 	/// </summary>
 	public void WriteJson<T>( string filename, T data )
+
+
+
+
+
 	{
 		var text = System.Text.Json.JsonSerializer.Serialize( data, JsonSerializerOptions );
 		WriteAllText( filename, text );
@@ -472,6 +528,8 @@ public class BaseFileSystem
 				watcher.Changed += OnDirectoryContentsChanged;
 				watcher.Deleted += OnDirectoryContentsChanged;
 				watcher.Created += OnDirectoryContentsChanged;
+				watcher.Created += OnFileWritten;
+				watcher.Changed += OnFileWritten;
 				watcher.Renamed += OnDirectoryContentsRenamed;
 				watcher.Error += OnDirectoryContentsError;
 
@@ -498,6 +556,30 @@ public class BaseFileSystem
 		return w;
 	}
 
+	/// <summary>
+	/// Stop watching for changes: the file watches handed out end and the filesystem's own watcher goes. The
+	/// filesystem itself stays usable.
+	/// </summary>
+	internal void StopWatching()
+	{
+		Zio.IFileSystemWatcher stopped;
+
+		lock ( FileWatch.WithChanges )
+		{
+			stopped = watcher;
+			watcher = null;
+
+			foreach ( var w in watchers.ToArray() ) w.Dispose();
+			watchers.Clear();
+
+			changedFiles.Clear();
+			FileWatch.WithChanges.Remove( this );
+		}
+
+		// Outside the change lock, which its event thread takes
+		stopped?.Dispose();
+	}
+
 	internal void RemoveWatcher( FileWatch watcher )
 	{
 		watchers?.Remove( watcher );
@@ -519,6 +601,9 @@ public class BaseFileSystem
 
 		lock ( FileWatch.WithChanges )
 		{
+			if ( !WatchEnabled || system is null )
+				return;
+
 			if ( changedFiles.Contains( path ) )
 				return;
 
@@ -546,6 +631,27 @@ public class BaseFileSystem
 	}
 
 
+	/// <summary>
+	/// A file was written in a watched file system: created, changed (a writer finishing what it created empty), or renamed
+	/// to its name (an editor saving through a temporary file), with its path. Raised on the watcher's thread, and by
+	/// <see cref="Wrote"/>. What remembers a path as not found looks again for the ones it cares about (the renderer's shader
+	/// library, for a <c>.shader</c> or Slang file written into a folder it searches).
+	/// </summary>
+	internal static event Action<string> FileWritten;
+
+	/// <summary>
+	/// A writer wrote <paramref name="path"/> into a folder no file system watches (the engine's compiled Slang folder):
+	/// told as <see cref="FileWritten"/>, as a watcher would have.
+	/// </summary>
+	internal static void Wrote( string path ) => FileWritten?.Invoke( path );
+
+	void OnFileWritten( object sender, Zio.FileChangedEventArgs e ) => Written( e.FullPath.FullName );
+
+	void Written( string path )
+	{
+		if ( WatchEnabled ) FileWritten?.Invoke( path );
+	}
+
 	private static Stopwatch timeSinceActivity = Stopwatch.StartNew();
 
 	void OnDirectoryContentsRenamed( object sender, Zio.FileRenamedEventArgs e )
@@ -560,6 +666,7 @@ public class BaseFileSystem
 
 		AddChangedFile( path );
 		AddChangedFile( oldpath );
+		Written( path );
 	}
 
 	private void OnDirectoryContentsError( object sender, Zio.FileSystemErrorEventArgs e )
@@ -610,6 +717,8 @@ public class BaseFileSystem
 		}
 	}
 
+	internal DateTime GetLastWriteTime( string path ) => system.GetLastWriteTime( FixPath( path ) );
+
 	/// <summary>
 	/// Returns file size of given file.
 	/// </summary>
@@ -620,23 +729,31 @@ public class BaseFileSystem
 		return system.GetFileLength( FixPath( filepath ) );
 	}
 
+	static int mountChanges;
+
+	/// <summary>
+	/// Counts mounts and unmounts, of any file system: what's cached by whether a mounted file exists is looked for again once
+	/// it changes.
+	/// </summary>
+	internal static int MountChanges => System.Threading.Volatile.Read( ref mountChanges );
+
 	/// <summary>
 	/// Mount this path on the filesystem
 	/// </summary>
 	/// <param name="filesystem"></param>
 	internal void Mount( BaseFileSystem filesystem )
 	{
-		if ( filesystem == null ) return;
-		if ( filesystem.system == null ) return;
-
-		if ( system is Zio.FileSystems.AggregateFileSystem fs )
+		lock ( MountLock )
 		{
-			if ( fs.GetFileSystems().Contains( filesystem.system ) )
-				return;
+			if ( system is not Zio.FileSystems.AggregateFileSystem fs || filesystem?.system is not { } child ) return;
+			if ( fs.GetFileSystems().Contains( child ) ) return;
+
+			// Zio adds the child before it starts its watchers, so even a failed watch needs an unmount.
+			(filesystem.mountedIn ??= new()).AddOrUpdate( fs, this );
 
 			try
 			{
-				fs.AddFileSystem( filesystem.system );
+				fs.AddFileSystem( child );
 			}
 			catch ( System.IO.IOException e )
 			{
@@ -645,20 +762,28 @@ public class BaseFileSystem
 				// The mount itself is what matters here; losing the watch costs hot reload.
 				Log.Warning( $"Mounted {filesystem} but couldn't watch it for changes ({e.Message})" );
 			}
+			finally
+			{
+				// Counted once the child is there: a reader that sees the new count finds the new files, and one that looked
+				// before it keeps the old count with what it didn't find, so it looks again
+				System.Threading.Interlocked.Increment( ref mountChanges );
+			}
 		}
 	}
 
 	internal void UnMount( BaseFileSystem filesystem )
 	{
-		if ( filesystem == null ) return;
-		if ( filesystem.system == null ) return;
-
-		if ( system is Zio.FileSystems.AggregateFileSystem fs )
+		lock ( MountLock )
 		{
-			if ( !fs.GetFileSystems().Contains( filesystem.system ) )
-				return;
+			if ( system is not Zio.FileSystems.AggregateFileSystem fs || filesystem?.system is not { } child ) return;
 
-			fs.RemoveFileSystem( filesystem.system );
+			if ( fs.GetFileSystems().Contains( child ) )
+			{
+				fs.RemoveFileSystem( child );
+				System.Threading.Interlocked.Increment( ref mountChanges );
+			}
+
+			filesystem.mountedIn?.Remove( fs );
 		}
 	}
 
@@ -695,6 +820,17 @@ public class BaseFileSystem
 
 		if ( path[0] == '/' ) return path;
 		return string.Concat( "/", path );
+	}
+
+	/// <summary>
+	/// Whether <paramref name="path"/> can be used as a path here without throwing: it has no control characters,
+	/// no segment of three or more dots, and no <c>..</c> that goes above the root.
+	/// </summary>
+	internal static bool IsValidPath( string path )
+	{
+		if ( path.Any( char.IsControl ) ) return false;
+
+		return Zio.UPath.TryParse( path.StartsWith( '/' ) ? path : $"/{path}", out _ );
 	}
 
 	static string FixWritePath( string path )

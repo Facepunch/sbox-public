@@ -5,12 +5,12 @@ namespace Sandbox;
 /// <summary>
 /// Describes a per-vertex delta for a morph target (blend shape).
 /// </summary>
-[StructLayout( LayoutKind.Sequential )]
+[Expose, StructLayout( LayoutKind.Sequential )]
 public readonly record struct MorphDelta( int VertexIndex, Vector3 PositionDelta, Vector3 NormalDelta );
 
 public partial class Mesh
 {
-	private Dictionary<string, MorphDelta[]> _morphTargets;
+	private ref Dictionary<string, MorphDelta[]> _morphTargets => ref Buffers.Morphs;
 
 	internal IReadOnlyDictionary<string, MorphDelta[]> MorphTargets => _morphTargets;
 
@@ -39,6 +39,18 @@ public partial class Mesh
 		_morphTargets[name] = deltas.ToArray();
 
 		return this;
+	}
+
+	/// <summary>Whether <see cref="ModelBuilder"/> applies these morphs: their atlas fits a texture and they're not too many deltas.</summary>
+	internal static bool MorphsFit( int vertexCount, IReadOnlyDictionary<string, MorphDelta[]> targets )
+	{
+		if ( !TryGetMorphAtlasSize( vertexCount, targets.Count, out _, out _ ) ) return false;
+
+		long totalDeltas = 0;
+		foreach ( var deltas in targets.Values )
+			totalDeltas += deltas.Length;
+
+		return totalDeltas <= MaxMorphDeltas;
 	}
 
 	internal const int MaxMorphTargets = 4096;

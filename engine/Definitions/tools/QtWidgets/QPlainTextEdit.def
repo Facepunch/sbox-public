@@ -10,7 +10,7 @@ native class QPlainTextEdit as Native.QPlainTextEdit : QAbstractScrollArea
     QTextDocument document();
 
     void setPlaceholderText( QString placeholderText);
-    QString placeholderText();
+    string placeholderText();
 
     bool isReadOnly();
     void setReadOnly(bool ro);
@@ -22,7 +22,7 @@ native class QPlainTextEdit as Native.QPlainTextEdit : QAbstractScrollArea
     void setTabChangesFocus(bool b);
 
     void setDocumentTitle(QString title);
-    QString documentTitle();
+    string documentTitle();
 
     bool isUndoRedoEnabled();
     void setUndoRedoEnabled(bool enable);
@@ -44,20 +44,20 @@ native class QPlainTextEdit as Native.QPlainTextEdit : QAbstractScrollArea
 
     bool find( QString exp );
 
-    QString toPlainText();
+    string toPlainText();
     void setPlainText( QString text);
     void ensureCursorVisible();
 
     void insertPlainText( QString text);
     void appendPlainText( QString text);
-    void appendHtml(const QString html);
+    void appendHtml(QString html);
 
     void centerCursor();
 
     void clear();
     void selectAll();
 
-    QString anchorAt( QPoint pos );
+    string anchorAt( QPoint pos );
     void setTextCursor( TextCursor cursor );
     TextCursor textCursor();
 
@@ -81,8 +81,8 @@ managed class Editor.TextEdit : Editor.Widget
 
 native class QTextDocument : QObject
 {
-    QString toRawText();
-    QString toPlainText();
+    string toRawText();
+    string toPlainText();
     void setPlainText( QString text );
 
     void setDefaultStyleSheet( QString sheet );
@@ -102,7 +102,7 @@ native class QTextDocument : QObject
     QTextBlock lastBlock();
 
     void setHtml( QString html );
-	QString toHtml( );
+	string toHtml( );
 
 }
 
@@ -114,7 +114,7 @@ native class QTextBlock as Editor.QTextBlock
     int position();
     int length();
 
-    QString text();
+    string text();
 
     bool isVisible();
     void setVisible(bool visible);

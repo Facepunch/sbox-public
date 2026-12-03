@@ -4,16 +4,14 @@ namespace Sandbox.UI;
 
 internal sealed partial class ScriptTextEntry
 {
-	public override void OnPaste( string text )
+	/// <inheritdoc/>
+	public override void InsertText( string text )
 	{
-		if ( !CanEdit )
-		{
-			return;
-		}
+		if ( !CanEdit ) return;
 
 		Editor.DismissIntelliSense();
 		var normalized = ScriptControl.NormalizeNewlines( text );
-		base.OnPaste( normalized );
+		base.InsertText( normalized );
 	}
 
 	public override void OnKeyTyped( char character, KeyboardModifiers modifiers )

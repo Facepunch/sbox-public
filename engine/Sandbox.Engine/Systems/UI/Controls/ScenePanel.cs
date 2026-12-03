@@ -93,13 +93,17 @@ namespace Sandbox.UI
 		{
 			base.Tick();
 
-			if ( !RenderScene.IsValid() )
+			var scene = RenderScene;
+			if ( !scene.IsValid() )
 				return;
 
-			using ( RenderScene.PushScope() )
+			using ( scene.PushScope() )
 			{
-				RenderScene.GameTick( RealTime.Delta );
+				scene.GameTick( RealTime.Delta );
 			}
+
+			// Tick callbacks can delete the panel or replace its scene.
+			if ( !scene.IsValid || scene != RenderScene ) return;
 
 			if ( Box.RectInner.Size.x <= 0 ) return;
 			if ( Box.RectInner.Size.y <= 0 ) return;
@@ -116,6 +120,7 @@ namespace Sandbox.UI
 			// Texture changed - force an update
 			if ( oldRt != RenderTexture )
 			{
+				Retire( oldRt );
 				shouldRender = true;
 			}
 
@@ -170,9 +175,34 @@ namespace Sandbox.UI
 			}
 			else if ( RenderScene.IsValid() && RenderScene.Camera.IsValid() )
 			{
-				RenderScene.PreCameraRender(); // TODO WTF?... terrible hack to get around Graphics.IsActive guard in RenderToTexture
-				RenderScene.Camera.RenderToTexture( RenderTexture );
+				// A UI preview goes without screen-space reflections. Only while it renders here: a camera may show this scene elsewhere too.
+				// RenderToTexture skips preparation while Graphics.IsActive (UI draw), so prepare the scene and this camera here.
+				var camera = RenderScene.Camera;
+				var sceneCamera = camera.SceneCamera;
+				var wantedReflections = sceneCamera.WantsScreenSpaceReflections;
+				sceneCamera.WantsScreenSpaceReflections = false;
+
+				try
+				{
+					RenderScene.PrepareSceneForRendering();
+					camera.InitializeRendering();
+					camera.RenderToTexture( RenderTexture );
+				}
+				finally
+				{
+					sceneCamera.WantsScreenSpaceReflections = wantedReflections;
+				}
 			}
+		}
+
+		/// <summary>
+		/// Let go of a target this panel made, replaced (a resize) or with the panel deleted. Disposing invalidates a texture at
+		/// once, so it waits for the frame's end, after everything has finished rendering (<see cref="EngineLoop.DisposeAtFrameEnd"/>):
+		/// the frame being drawn, on the render thread too, still draws the panel with it.
+		/// </summary>
+		static void Retire( Texture texture )
+		{
+			if ( texture is not null ) EngineLoop.DisposeAtFrameEnd( texture );
 		}
 
 		internal bool shouldRenderNextFrame = true;
@@ -202,7 +232,7 @@ namespace Sandbox.UI
 
 		void ReleaseRenderResources()
 		{
-			RenderTexture?.Dispose();
+			Retire( RenderTexture );
 			RenderTexture = null;
 
 			// Only destroy the scene if we created it ourselves, if the user created it themselves then they should be the one destroying it
@@ -220,6 +250,13 @@ namespace Sandbox.UI
 			if ( Box.RectInner.Size.y <= 0 ) return;
 
 			DrawTexture( painter, RenderTexture, Length.Contain );
+		}
+
+		internal override bool TryGetDrawKey( out DrawKey key )
+		{
+			// The scene renders into the same texture every frame, so its contents needn't record again
+			key = new DrawKey( RenderTexture, RenderTexture.IsValid() ? RenderTexture.Index : 0, Box.RectInner, default );
+			return IsDrawnBy( typeof( ScenePanel ) );
 		}
 
 		public override void SetProperty( string name, string value )

@@ -153,15 +153,17 @@ public class CollisionRules : ConfigData
 	[JsonIgnore]
 	public IEnumerable<string> Tags => Defaults.Keys.Union( Pairs.Keys.SelectMany( x => x ) );
 
-	private HashSet<StringToken> _runtimeTags;
 	private Dictionary<StringToken, Result> _runtimeDefaults;
 	private Dictionary<RuntimePair, Result> _runtimePairs;
 
 	/// <summary>
-	/// All known tags as <see cref="StringToken"/> values. Built during validation.
+	/// All known tags and their default results. Pair-only tags have an unset default.
 	/// </summary>
 	[JsonIgnore]
-	internal HashSet<StringToken> RuntimeTags => _runtimeTags;
+	internal Dictionary<StringToken, Result> RuntimeTagDefaults => _runtimeDefaults;
+
+	[JsonIgnore]
+	internal Dictionary<StringToken, Result>.KeyCollection RuntimeTags => _runtimeDefaults.Keys;
 
 	/// <summary>
 	/// Gets or sets <see cref="Pairs"/> in its serialized form for JSON.
@@ -245,6 +247,15 @@ public class CollisionRules : ConfigData
 	}
 
 	/// <summary>
+	/// Gets the rule when the caller already has the defaults for both tags.
+	/// </summary>
+	internal Result GetCollisionRule( StringToken left, StringToken right, Result leftDefault, Result rightDefault )
+	{
+		var result = _runtimePairs.GetValueOrDefault( new RuntimePair( left, right ), LeastColliding( leftDefault, rightDefault ) );
+		return LeastColliding( result, Result.Collide );
+	}
+
+	/// <summary>
 	/// Gets the collision rule between two tag sets, using the same precedence as the native 3D filter:
 	/// take the least colliding of every rule set for a tag pair, and only fall back to the per-tag
 	/// defaults when no pair has an explicit rule.
@@ -293,18 +304,19 @@ public class CollisionRules : ConfigData
 
 	private void BuildRuntimeData()
 	{
-		_runtimeDefaults = new Dictionary<StringToken, Result>( Defaults.Count );
-		foreach ( var (tag, result) in Defaults ) _runtimeDefaults[tag] = result;
+		var defaults = new Dictionary<StringToken, Result>( Defaults.Count );
+		foreach ( var (tag, result) in Defaults ) defaults[tag] = result;
 
-		_runtimePairs = new Dictionary<RuntimePair, Result>( Pairs.Count );
+		var pairs = new Dictionary<RuntimePair, Result>( Pairs.Count );
 		foreach ( var (pair, result) in Pairs )
 		{
 			var key = new RuntimePair( pair.Left, pair.Right );
-			_runtimePairs[key] = _runtimePairs.TryGetValue( key, out var existing ) ? LeastColliding( result, existing ) : result;
+			pairs[key] = pairs.TryGetValue( key, out var existing ) ? LeastColliding( result, existing ) : result;
 		}
 
-		_runtimeTags = [];
-		foreach ( var tag in Tags ) _runtimeTags.Add( tag );
+		foreach ( var tag in Tags ) defaults.TryAdd( tag, Result.Unset );
+		_runtimeDefaults = defaults;
+		_runtimePairs = pairs;
 	}
 
 	protected override void OnValidate()

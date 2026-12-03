@@ -4,6 +4,7 @@ namespace Sandbox;
 /// Provides the ability to generate <see cref="Model"/>s at runtime.
 /// A new instance is available from <see cref="Model.Builder"/>.
 /// </summary>
+[Expose]
 public sealed partial class ModelBuilder
 {
 	private string modelName;
@@ -91,7 +92,6 @@ public sealed partial class ModelBuilder
 				modelBuilder.SetPhysics_Runtime( physicsBodies );
 
 			modelBuilder.AppendSkeletonsFromChildResources( false );
-			ApplyTraceMesh( modelBuilder );
 
 			animationBuilder = CreateAnimationGroup();
 			if ( animationBuilder.IsValid )
@@ -99,8 +99,13 @@ public sealed partial class ModelBuilder
 
 			var resourceName = Resource.FixPath( modelName ).Replace( ':', '_' );
 			resourceName = string.IsNullOrEmpty( resourceName ) ? "sbox_procedural_model" : System.IO.Path.ChangeExtension( resourceName, ".vmdl" );
-			var model = modelBuilder.CreateRuntimeModel( resourceName, true );
-			return Model.FromNative( model, true, modelName );
+			var model = Model.FromNative( modelBuilder.CreateRuntimeModel( resourceName, true ), true, modelName );
+			if ( model is not null )
+			{
+				model.BuilderMeshes = appliedMeshes;
+				model.SetTraceMesh( traceVertices, traceIndices );
+			}
+			return model;
 		}
 		finally
 		{

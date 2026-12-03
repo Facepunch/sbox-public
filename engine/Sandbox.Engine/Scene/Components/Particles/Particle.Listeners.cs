@@ -6,8 +6,7 @@ public partial class Particle
 {
 	/// <summary>
 	/// Allows creating a class that will exist for as long as a particle.
-	/// The methods get called in the particle thread, which removes the need to run through
-	/// the particle list again, but it has the danger and restrictions that come with threaded code.
+	/// Callbacks can run on particle workers. Implementations must be safe to call from those threads.
 	/// </summary>
 	public abstract class BaseListener
 	{
@@ -32,7 +31,7 @@ public partial class Particle
 		public abstract void OnUpdate( Particle p, float dt );
 
 		/// <summary>
-		/// Called in a thread. OnUpdate won't be called again.
+		/// Called on expiry or removal, which can happen on a particle worker or the main thread.
 		/// </summary>
 		public abstract void OnDisabled( Particle p );
 	}

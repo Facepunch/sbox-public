@@ -6,68 +6,56 @@ namespace ResourceTests;
 [TestClass]
 public class ImageDecoderBoundsTests
 {
-	static byte[] Psd( int mode, int channels, int width, int height, byte[] colorMode, byte[] rle )
-	{
-		var data = new System.Collections.Generic.List<byte>();
-		void U16( int v ) { data.Add( (byte)(v >> 8) ); data.Add( (byte)v ); }
-		void U32( int v ) { U16( v >> 16 ); U16( v & 0xffff ); }
-
-		data.AddRange( "8BPS"u8.ToArray() );
-		U16( 1 );
-		data.AddRange( new byte[6] );
-		U16( channels );
-		U32( height );
-		U32( width );
-		U16( 8 );
-		U16( mode );
-		U32( colorMode.Length );
-		data.AddRange( colorMode );
-		U32( 0 );
-		U32( 0 );
-		U16( 1 );
-		data.AddRange( new byte[2 * height * channels] );
-		data.AddRange( rle );
-		return data.ToArray();
-	}
-
+	/// <summary>
+	/// Checks that a valid Photoshop image is rejected by both bitmap and texture loading.
+	/// </summary>
 	[TestMethod]
-	public void ValidRlePsdDecodes()
+	public void PhotoshopImageIsUnsupported()
 	{
-		using var bitmap = Bitmap.CreateFromPsdBytes( Psd( 3, 3, 2, 1, [], [0x01, 10, 20, 0xFF, 30, 0x01, 40, 50] ) );
+		// A 1x1 RGB PSD with no layers and one uncompressed red pixel.
+		var bytes = Convert.FromHexString( "3842505300010000000000000003000000010000000100080003"
+			+ "0000000000000000000000000000FF0000" );
 
-		Assert.IsNotNull( bitmap );
-		CollectionAssert.AreEqual( new byte[] { 10, 30, 40, 255, 20, 30, 50, 255 }, bitmap.GetBuffer().ToArray() );
-	}
+		using var bitmap = Bitmap.CreateFromBytes( bytes );
 
-	[TestMethod]
-	public void RunLongerThanRowIsRejected()
-	{
-		using var literal = Bitmap.CreateFromPsdBytes( Psd( 3, 3, 2, 1, [], [0x05, 1, 2, 3, 4, 5, 6, 0xFF, 30, 0xFF, 40] ) );
-		using var repeat = Bitmap.CreateFromPsdBytes( Psd( 3, 3, 2, 1, [], [0x81, 10, 0xFF, 30, 0xFF, 40] ) );
-
-		Assert.IsNull( literal );
-		Assert.IsNull( repeat );
-	}
-
-	[TestMethod]
-	public void TruncatedRlePsdIsRejected()
-	{
-		using var bitmap = Bitmap.CreateFromPsdBytes( Psd( 3, 3, 2, 1, [], [0x01, 10, 20, 0xFF, 30, 0x01, 40] ) );
 		Assert.IsNull( bitmap );
+		Assert.IsFalse( Sandbox.TextureLoader.Image.IsAppropriate( "pixel.psd" ) );
+
+#pragma warning disable CS0618 // Existing addons can still call the obsolete PSD methods.
+		using var legacyBitmap = Bitmap.CreateFromPsdBytes( bytes );
+		Assert.IsNull( legacyBitmap );
+		Assert.IsTrue( Bitmap.IsPsd( bytes ) );
+		Assert.IsFalse( Bitmap.IsPsd( bytes[..25] ) );
+		Assert.IsFalse( Bitmap.IsPsd( new byte[26] ) );
+		Assert.IsFalse( Bitmap.IsPsd( null ) );
+#pragma warning restore CS0618
 	}
 
+	/// <summary>
+	/// Checks that TIFF images are rejected and existing addons can still identify TIFF headers.
+	/// </summary>
 	[TestMethod]
-	public void PalettizedPsdWithoutFullPaletteIsRejected()
+	public void TiffImageIsUnsupported()
 	{
-		using var bitmap = Bitmap.CreateFromPsdBytes( Psd( 2, 1, 2, 1, new byte[3], [0xFF, 200] ) );
-		Assert.IsNull( bitmap );
-	}
+		// A 1x1 grayscale TIFF with one uncompressed pixel.
+		var bytes = Convert.FromHexString( "49492A0008000000090000010300010000000100000001010300010000000100"
+			+ "0000020103000100000008000000030103000100000001000000060103000100"
+			+ "00000100000011010400010000007A0000001501030001000000010000001601"
+			+ "040001000000010000001701040001000000010000000000000080" );
 
-	[TestMethod]
-	public void NegativePsdSizeIsRejected()
-	{
-		using var bitmap = Bitmap.CreateFromPsdBytes( Psd( 3, 3, -1, 1, [], [] ) );
+		using var bitmap = Bitmap.CreateFromBytes( bytes );
 		Assert.IsNull( bitmap );
+		Assert.IsFalse( Sandbox.TextureLoader.Image.IsAppropriate( "pixel.tif" ) );
+		Assert.IsFalse( Sandbox.TextureLoader.Image.IsAppropriate( "pixel.tiff" ) );
+
+#pragma warning disable CS0618 // Existing addons can still call the obsolete TIFF methods.
+		using var legacyBitmap = Bitmap.CreateFromTifBytes( bytes );
+		Assert.IsNull( legacyBitmap );
+		Assert.IsTrue( Bitmap.IsTif( bytes ) );
+		Assert.IsTrue( Bitmap.IsTif( Convert.FromHexString( "4D4D002A00000008" ) ) );
+		Assert.IsFalse( Bitmap.IsTif( bytes.AsSpan( 0, 7 ) ) );
+		Assert.IsFalse( Bitmap.IsTif( new byte[8] ) );
+#pragma warning restore CS0618
 	}
 
 	[TestMethod]

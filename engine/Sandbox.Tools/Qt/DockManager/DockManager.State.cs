@@ -25,7 +25,7 @@ public partial class DockManager
 	/// </summary>
 	public string State
 	{
-		get => _nativeDockManager.saveState( 1 );
+		get => Convert.ToBase64String( _nativeDockManager.saveState( 1 ) ?? [] );
 		set => RestoreState( value );
 	}
 
@@ -35,20 +35,20 @@ public partial class DockManager
 	/// </summary>
 	public bool RestoreState( string state )
 	{
-		OnStateRestoring?.Invoke( GetSavedOpenDockNames( state ) );
+		var bytes = DecodeLayoutState( state );
+		OnStateRestoring?.Invoke( GetSavedOpenDockNames( bytes ) );
 
-		if ( !_nativeDockManager.restoreState( state, 1 ) )
+		if ( !_nativeDockManager.restoreState( bytes, 1 ) )
 			return false;
 
 		OnLayoutLoaded?.Invoke();
 		return true;
 	}
 
-	private static IReadOnlyCollection<string> GetSavedOpenDockNames( string state )
+	private static IReadOnlyCollection<string> GetSavedOpenDockNames( byte[] compressed )
 	{
 		try
 		{
-			var compressed = Convert.FromBase64String( state );
 			if ( compressed.Length <= sizeof( uint ) )
 				return new HashSet<string>();
 
@@ -61,10 +61,6 @@ public partial class DockManager
 				.Select( x => x.Attribute( "Name" )?.Value )
 				.Where( x => !string.IsNullOrWhiteSpace( x ) )
 				.ToHashSet();
-		}
-		catch ( FormatException )
-		{
-			return new HashSet<string>();
 		}
 		catch ( InvalidDataException )
 		{

@@ -13,7 +13,14 @@ public partial class GameObject
 	/// True if this is a networked object and is owned by another client. This means that we're
 	/// not controlling this object, so shouldn't try to move it or anything.
 	/// </summary>
-	public bool IsProxy => Network.IsProxy;
+	public bool IsProxy
+	{
+		get
+		{
+			var root = NetworkRoot;
+			return root is not null && root != this ? root.IsProxy : _net?.IsProxy ?? false;
+		}
+	}
 
 	/// <summary>
 	/// If true then this object is the root of a networked object.
@@ -164,6 +171,9 @@ public partial class GameObject
 		if ( _net is not null )
 			return false;
 
+		if ( HasFlagOrParent( GameObjectFlags.NotNetworked ) )
+			return false;
+
 		var connection = Connection.Local;
 
 		if ( !connection.CanSpawnObjects )
@@ -176,6 +186,7 @@ public partial class GameObject
 		// them all in a singular message to keep any references
 		using ( SceneNetworkSystem.Instance?.NetworkSpawnBatch() )
 		{
+			var previousMode = NetworkMode;
 			NetworkMode = NetworkMode.Object;
 
 			if ( options.OwnerTransfer.HasValue )
@@ -191,7 +202,7 @@ public partial class GameObject
 				NetworkFlags = options.Flags.Value;
 
 			// Give us a network object
-			_net = new NetworkObject( this );
+			_net = new NetworkObject( this, previousMode );
 
 			// Tell all children that we're the network root
 			UpdateNetworkRoot();
@@ -200,7 +211,7 @@ public partial class GameObject
 			_net.InitializeForConnection( options.Owner, options.StartEnabled );
 		}
 
-		return true;
+		return _net is not null;
 	}
 
 	/// <summary>
@@ -254,6 +265,18 @@ public partial class GameObject
 	}
 
 	internal bool IsNetworkCulled { get; set; }
+
+	/// <summary>
+	/// A pending create was excluded from the batch, so peers have no network object to detach.
+	/// </summary>
+	internal void CancelPendingNetworkSpawn( NetworkObject pending )
+	{
+		if ( _net != pending ) return;
+
+		ClearNetworking();
+		NetworkMode = pending.ModeBeforeSpawn;
+		UpdateNetworkRoot();
+	}
 
 	void ClearNetworking()
 	{
@@ -593,11 +616,12 @@ public partial class GameObject
 			if ( root is not null && root != this )
 				return root.Network;
 
-			__networkAccess ??= new( this );
-			return __networkAccess;
+			return LocalNetwork;
 
 		}
 	}
+
+	internal NetworkAccessor LocalNetwork => __networkAccess ??= new( this );
 
 	public NetworkAccessor RootNetwork
 	{

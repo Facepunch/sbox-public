@@ -30,7 +30,8 @@
         </thead>
 
         <tbody @ref="Body">
-            @if ( Loading )
+            @* Only before the first ones are in - they come in as they're found, and the shapes stayed under them *@
+            @if ( Loading && Sorted.Count == 0 )
             {
                 @* A server row's shape in each column - its game, who's hosting, its name, map, how full and ping *@
                 @for ( var i = 0; i < 12; i++ )
@@ -51,7 +52,7 @@
 
             @foreach ( var server in Sorted )
             {
-                <tr class="server @(server.IsFull ? "full" : "") @(server.IsOutdated ? "outdated" : "") @(server.LobbyId == selected ? "selected" : "")" @key=@server.LobbyId onclick=@( () => selected = server.LobbyId )>
+                <tr class="server @(server.IsFull ? "full" : "") @(server.IsOutdated ? "outdated" : "") @(server.LobbyId == selected ? "selected" : "")" @key=@server.LobbyId onclick=@( () => selected = server.LobbyId ) onrightclick=@( ( PanelEvent e ) => OpenMenu( e.This, server ) )>
                     @if ( ShowGame )
                     {
                         <td>
@@ -88,7 +89,7 @@
                             <i class="friend" tooltip="Friends on it">favorite</i>
                         }
                     </td>
-                    <td class="map">@MenuHelpers.CachedTitle( server.Map )</td>
+                    <td class="map">@MenuHelpers.MapTitle( server.Map )</td>
                     <td class="players">
                         <label>@($"{server.Members}/{server.MaxMembers}")</label>
                         <div class="fullness"><div class="fill @(server.IsFull ? "full" : "")" style="width: @(Fullness( server ))%;"></div></div>
@@ -116,9 +117,12 @@
         @* Comes up over the table's bottom when one's first picked - and what's in it fades across to the next *@
         <div class="band">
             <div class="card" @key=@picked.LobbyId>
+                @* Put away - back to just the list *@
+                <div class="dismiss" tooltip="Close" onclick=@( () => selected = 0 )><i>close</i></div>
+
                 @* Its map, like a package card - just to see, not to open: its page would let you start it in any game,
                    and you pick the game first. *@
-                <div class="map" style="@MenuHelpers.BackgroundImage( CardArt( picked ) )" tooltip="@MenuHelpers.CachedTitle( picked.Map )">
+                <div class="map" style="@MenuHelpers.BackgroundImage( CardArt( picked ) )" tooltip="@MenuHelpers.MapTitle( picked.Map )">
                     @if ( CardArt( picked ) is null )
                     {
                         <i>map</i>
@@ -127,50 +131,65 @@
 
                 <div class="about">
                     <label class="server-name">@picked.Name</label>
+                    <label class="where">@WhereText( picked )</label>
 
-                    <div class="chips">
-                        <div class="chip" tooltip="Players"><i>group</i><label>@($"{picked.Members} / {picked.MaxMembers}")</label></div>
-                        <div class="chip ping @MenuHelpers.PingClass( picked.Ping )" tooltip="Ping">
-                            <div class="ping-bars">@for ( var i = 0; i < 4; i++ ) { <div class="bar @(i < PingBars( picked ) ? "on" : "")"></div> }</div>
-                            <label>@PingText( picked )</label>
+                    @* What there is to know about it - a tile each *@
+                    <div class="stats">
+                        <div class="stat players">
+                            <div class="value">
+                                <label>@picked.Members</label><label class="of">@($"/ {picked.MaxMembers}")</label>
+                                <div class="fill-track"><div class="fill" style="width: @FullPercent( picked )%;"></div></div>
+                            </div>
+                        </div>
+
+                        <div class="stat ping @MenuHelpers.PingClass( picked.Ping )">
+                            <div class="value">
+                                <div class="ping-bars">@for ( var i = 0; i < 4; i++ ) { <div class="bar @(i < PingBars( picked ) ? "on" : "")"></div> }</div>
+                                <label>@PingText( picked )</label>
+                            </div>
                         </div>
 
                         @if ( IsDedicated( picked ) )
                         {
-                            <div class="chip"><i>dns</i><label>Dedicated server</label></div>
+                            <div class="stat">
+                                <div class="value"><i>dns</i><label>Dedicated</label></div>
+                            </div>
                         }
                         else if ( HostName( picked ) is { } host )
                         {
-                            <div class="chip host @(HostIsFriend( picked ) ? "friend" : "")" tooltip="@(HostIsFriend( picked ) ? "Hosted by your friend" : "Hosted by")">
-                                <i>home</i>
-                                <div class="avatar" style="background-image: url( avatar:@picked.OwnerId );"></div>
-                                <label>@host</label>
+                            <div class="stat host @(HostIsFriend( picked ) ? "friend" : "")">
+                                <div class="value"><div class="avatar" style="background-image: url( avatar:@picked.OwnerId );"></div><label>@host</label></div>
                             </div>
                         }
 
                         @if ( FriendsOn( picked ) is { Count: > 0 } friends )
                         {
-                            <div class="chip faces" tooltip="@($"Friends playing: {string.Join( ", ", friends.Select( x => x.Name ) )}")">
-                                <i>favorite</i>
-                                @foreach ( var friend in friends.Take( 6 ) )
-                                {
-                                    <div class="face" style="background-image: url( avatar:@friend.Id );"></div>
-                                }
+                            <div class="stat friend">
+                                <div class="value">
+                                    <div class="faces">
+                                        @foreach ( var friend in friends.Take( 4 ) )
+                                        {
+                                            <div class="avatar" style="background-image: url( avatar:@friend.Id );"></div>
+                                        }
+                                    </div>
+                                    <label>@friends.Count</label>
+                                </div>
                             </div>
                         }
 
                         @if ( picked.IsPasswordProtected )
                         {
-                            <div class="chip" tooltip="Needs a password"><i>lock</i><label>Locked</label></div>
+                            <div class="stat locked">
+                                <div class="value"><i>lock</i><label>Password</label></div>
+                            </div>
                         }
+
+                        @* The way in, at the end of the row *@
+                        <div class="join @(WhyNotJoin( picked ) is null ? "" : "disabled")" tooltip="@(WhyNotJoin( picked ) ?? "")" onclick=@( () => Join( picked ) )>
+                            <i>@(picked.IsOutdated ? "update" : picked.IsFull ? "block" : "play_arrow")</i>
+                            <label>@(picked.IsOutdated ? (picked.IsNewerVersion ? "Newer version" : "Outdated") : picked.IsFull ? "Full" : "Join")</label>
+                        </div>
                     </div>
-
-                    @* Why it can't be joined, said rather than left to a tooltip *@
-                </div>
-
-                <div class="join @(WhyNotJoin( picked ) is null ? "" : "disabled")" tooltip="@(WhyNotJoin( picked ) ?? "")" onclick=@( () => Join( picked ) )>
-                    <i>@(picked.IsOutdated ? "update" : picked.IsFull ? "block" : "play_arrow")</i>
-                    <label>@(picked.IsOutdated ? (picked.IsNewerVersion ? "Newer version" : "Outdated") : picked.IsFull ? "Full" : "Join")</label>
                 </div>
             </div>
         </div>
@@ -217,7 +236,7 @@
             IEnumerable<LobbyInformation> sorted = sortBy switch
             {
                 "name" => sortDescending ? servers.OrderByDescending( x => x.Name ) : servers.OrderBy( x => x.Name ),
-                "map" => sortDescending ? servers.OrderByDescending( x => MenuHelpers.CachedTitle( x.Map ) ) : servers.OrderBy( x => MenuHelpers.CachedTitle( x.Map ) ),
+                "map" => sortDescending ? servers.OrderByDescending( x => MenuHelpers.MapTitle( x.Map ) ) : servers.OrderBy( x => MenuHelpers.MapTitle( x.Map ) ),
                 // Unknown pings are -1 - last either way
                 "ping" => sortDescending ? servers.OrderBy( x => x.Ping < 0 ).ThenByDescending( x => x.Ping ) : servers.OrderBy( x => x.Ping < 0 ).ThenBy( x => x.Ping ),
                 _ => sortDescending ? servers.OrderByDescending( x => x.Members ) : servers.OrderBy( x => x.Members ),
@@ -272,6 +291,7 @@
 
     static string WhyNotJoin( LobbyInformation server )
     {
+        if ( !PlatformMenu.CanChangeGame ) return "Servers can't be joined from the editor";
         if ( server.IsOutdated ) return OutdatedReason( server );
         if ( server.IsFull ) return "It's full";
         if ( !MenuHelpers.HasAuthority ) return "Only the party leader can join a server";
@@ -285,14 +305,53 @@
         ? "It's on a newer version of s&box than yours - restart Steam to update, then you can join"
         : "It's on an older version of s&box - it can be joined once it's updated";
 
+    /// <summary>
+    /// Its map, and its game where the list's every game's
+    /// </summary>
+    string WhereText( LobbyInformation server )
+    {
+        var map = string.IsNullOrEmpty( server.Map ) ? "No map" : MenuHelpers.MapTitle( server.Map );
+        return ShowGame ? $"{MenuHelpers.CachedTitle( server.Game )} · {map}" : map;
+    }
+
+    /// <summary>
+    /// How full it is, as a percentage - its players' tile's bar
+    /// </summary>
+    static string FullPercent( LobbyInformation server ) => server.MaxMembers <= 0 ? "0"
+        : (Math.Clamp( (float)server.Members / server.MaxMembers, 0, 1 ) * 100).ToString( "0.#", System.Globalization.CultureInfo.InvariantCulture );
+
     static List<Friend> FriendsOn( LobbyInformation server ) => MenuHelpers.FriendsPlaying.ByLobby.GetValueOrDefault( server.LobbyId ) ?? [];
 
     bool HasFriends( LobbyInformation server ) => HostIsFriend( server ) || FriendsOn( server ).Count > 0;
 
+    /// <summary>
+    /// Its map's thumb, or failing that its game's
+    /// </summary>
     static string CardArt( LobbyInformation server )
     {
-        if ( MenuHelpers.CachedPackage( server.Map ) is { } map ) return !string.IsNullOrEmpty( map.ThumbWide ) ? map.ThumbWide : map.Thumb;
+        if ( MenuHelpers.MapThumb( server.Map ) is { Length: > 0 } map ) return map;
         return MenuHelpers.CachedPackage( server.Game )?.Thumb is { Length: > 0 } thumb ? thumb : null;
+    }
+
+    /// <summary>
+    /// What else you can do with a server - its game's page, its map's when it's on one from the Workshop, and its name
+    /// (and a dedicated server's Steam ID) to copy
+    /// </summary>
+    void OpenMenu( Panel row, LobbyInformation server )
+    {
+        var menu = MenuProject.UI.MenuPanel.Open( row );
+
+        if ( !string.IsNullOrEmpty( server.Game ) )
+            menu.AddOption( "sports_esports", "View Game", () => PlatformRoot.Instance?.ShowGame( server.Game ) );
+
+        if ( MenuUtility.GetMapWorkshopId( server.Map ) != 0 )
+            menu.AddOption( "map", "View Map", () => PlatformRoot.Instance?.ShowMap( server.Map ) );
+
+        menu.AddSpacer();
+        menu.AddOption( "content_copy", "Copy Name", () => Clipboard.SetText( server.Name ) );
+
+        if ( IsDedicated( server ) )
+            menu.AddOption( "badge", "Copy Steam ID", () => Clipboard.SetText( server.OwnerId.ToString() ) );
     }
 
     void Join( LobbyInformation server )
@@ -302,11 +361,13 @@
         MenuHelpers.JoinServer( server );
     }
 
+    readonly ScrollFade bodyFade = new();
+
     public override void Tick()
     {
         base.Tick();
 
-        ScrollFade.Apply( Body );
+        bodyFade.Apply( Body );
     }
 
     /// <summary>

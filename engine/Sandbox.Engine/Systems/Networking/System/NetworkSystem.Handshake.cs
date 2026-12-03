@@ -10,6 +10,14 @@ namespace Sandbox.Network;
 /// </summary>
 internal partial class NetworkSystem
 {
+	/// <summary>
+	/// Checks the identity of a client handshake independently of its current protocol stage.
+	/// </summary>
+	internal bool IsCurrentClientHandshake( Connection host, Connection local, Guid? handshakeId ) =>
+		Networking.System == this && !IsDisconnecting && !IsDisconnected
+		&& ReferenceEquals( HostConnection, host ) && ReferenceEquals( Connection.Local, local )
+		&& local?.HandshakeId == handshakeId;
+
 	void InstallHandshakeMessages()
 	{
 		AddHandler<ServerInfo>( On_Handshake_ServerInfo );
@@ -44,6 +52,7 @@ internal partial class NetworkSystem
 		Connection.Local = new LocalConnection( msg.Assigned.Id )
 		{
 			HandshakeId = msg.HandshakeId,
+			ServerLaunchMap = msg.Map,
 			State = Connection.ChannelState.LoadingServerInformation
 		};
 
@@ -98,14 +107,21 @@ internal partial class NetworkSystem
 					return;
 				}
 
-				// Like the server's packages - if its game's files are different to ours, we can't play with what it has
-				if ( Application.GamePackage is { InstallsFromWorkshop: true } game )
+				// The game is loaded during the handshake, independently of the session's map and addon requirements.
+				if ( msg.GameWorkshopId != 0 && Application.GamePackage is not LocalPackage )
 				{
-					var ours = Workshop.GetInstalledVersion( game.WorkshopId );
+					if ( Application.GamePackage?.WorkshopId != msg.GameWorkshopId )
+					{
+						IGameInstanceDll.Current.Disconnect( "The server is using a different Workshop item for this game." );
+						Networking.Disconnect();
+						return;
+					}
+
+					var ours = Storage.GetInstalledVersion( msg.GameWorkshopId );
 
 					if ( msg.GameWorkshopVersion != 0 && ours != 0 && msg.GameWorkshopVersion != ours )
 					{
-						IGameInstanceDll.Current.Disconnect( ServerPackages.MismatchMessage( [new Workshop.Item { Id = game.WorkshopId, Title = game.Title }] ) );
+						IGameInstanceDll.Current.Disconnect( WorkshopItems.GetVersionMismatchMessage( [Application.GamePackage.Title] ) );
 						Networking.Disconnect();
 						return;
 					}
@@ -131,34 +147,7 @@ internal partial class NetworkSystem
 		Networking.MaxPlayers = msg.MaxPlayers;
 		Networking.ServerName = msg.ServerName;
 		Networking.MapName = msg.MapName;
-
-		//
-		// Check any required mount for this map
-		//
-		if ( Mounting.MountUtility.TryParse( msg.Map, out string ident ) )
-		{
-			// make sure the mount exists and is mounted
-			var mount = Mounting.Directory.Get( ident );
-			if ( mount is null || !mount.IsInstalled )
-			{
-				IGameInstanceDll.Current.Disconnect( $"Mount is not available: {ident}" );
-				Networking.Disconnect();
-				return;
-			}
-
-			LoadingScreen.Title = $"Mounting {mount.Title}";
-			await Mounting.Directory.Mount( ident );
-
-			// load the scene now so that it's ready by the time we get to snapshot
-			// which may/will reference procedural resources and could be out of order from the MapInstance doing it's thing (woof)
-			var scenefile = SceneFile.Load( msg.MapName );
-			if ( scenefile is null )
-			{
-				IGameInstanceDll.Current.Disconnect( $"Map not found: {msg.MapName}" );
-				Networking.Disconnect();
-				return;
-			}
-		}
+		Networking.IsDedicatedServer = msg.IsDedicatedServer;
 
 		//
 		// Tell me what I need
@@ -309,6 +298,8 @@ internal partial class NetworkSystem
 		}
 
 		source.PreInfo = null;
+		// Existing clients need pending updates. The joining client gets their current values in its snapshots.
+		SendTableUpdates();
 		source.State = Connection.ChannelState.Welcome;
 
 		//log.Info( $"Client SteamId is {data.SteamId}" );
@@ -342,6 +333,9 @@ internal partial class NetworkSystem
 		GameSystem?.OnConnected( source );
 
 		source.SendMessage( output );
+
+		// Now, so everyone knows them before anything they send is passed on
+		SendTableUpdates();
 	}
 
 	async Task On_Handshake_Welcome( Welcome msg, Connection source, Guid msgId )
@@ -349,7 +343,7 @@ internal partial class NetworkSystem
 		if ( !source.IsHost )
 			return;
 
-		if ( Connection.Local is null )
+		if ( Connection.Local is not LocalConnection local )
 			throw new UnauthorizedAccessException();
 
 		if ( msg.HandshakeId != Connection.Local.HandshakeId )
@@ -362,8 +356,30 @@ internal partial class NetworkSystem
 
 		log.Trace( "Welcome!" );
 
+		bool IsWaitingForTables() => IsCurrentClientHandshake( source, local, msg.HandshakeId )
+			&& local.State == Connection.ChannelState.Welcome;
+
+		var map = Mounting.MountUtility.IsMountPath( Networking.MapName ) ? Networking.MapName : local.ServerLaunchMap;
+		if ( Mounting.MountUtility.TryParse( map, out string ident ) )
+		{
+			// make sure the mount exists and is mounted
+			var mount = Mounting.Directory.Get( ident );
+			if ( mount is null || !mount.IsInstalled )
+			{
+				IGameInstanceDll.Current.Disconnect( $"Mount is not available: {ident}" );
+				Networking.Disconnect();
+				return;
+			}
+
+			LoadingScreen.Title = $"Mounting {mount.Title}";
+			await Mounting.Directory.Mount( ident );
+		}
+
+		if ( !IsWaitingForTables() || IGameInstanceDll.Current is not { } instance ) return;
 		LoadingScreen.Title = "Loading Network Tables";
-		if ( !await IGameInstanceDll.Current?.LoadNetworkTables( this ) )
+		var tablesLoaded = await instance.LoadNetworkTables( this );
+		if ( !IsWaitingForTables() ) return;
+		if ( !tablesLoaded )
 		{
 			// code archive compile failed or something
 			Networking.Disconnect();
@@ -372,6 +388,15 @@ internal partial class NetworkSystem
 
 		LoadingScreen.Title = "Init Game System";
 		await InitializeGameSystemAsync();
+		if ( !IsWaitingForTables() ) return;
+
+		// Mounted scenes can build physics from game resources and create assets referenced by the snapshot.
+		if ( ident is not null && SceneFile.Load( map ) is null )
+		{
+			IGameInstanceDll.Current.Disconnect( $"Map not found: {map}" );
+			Networking.Disconnect();
+			return;
+		}
 
 		log.Trace( $"Game Network System: {GameSystem}" );
 
@@ -473,52 +498,75 @@ internal partial class NetworkSystem
 		return Task.CompletedTask;
 	}
 
-	async Task On_Handshake_Snapshot( InitialSnapshotResponse msg, Connection source, Guid msgId )
+	internal async Task On_Handshake_Snapshot( InitialSnapshotResponse msg, Connection source, Guid msgId )
 	{
 		NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.Snapshot, msg );
 		Sandbox.Diagnostics.DevTools.NetworkLog.Message( Sandbox.Diagnostics.DevTools.NetworkLog.Kind.Snapshot, "SceneSnapshot", msg, false, source );
 
-		if ( !source.IsHost )
+		bool IsCurrentHost() => Networking.System == this && HostConnection == source && !IsDisconnecting && !IsDisconnected;
+
+		if ( !source.IsHost || !IsCurrentHost() )
 			return;
 
-		if ( Connection.Local is null )
+		var local = Connection.Local;
+		if ( local is null )
 			throw new UnauthorizedAccessException();
 
-		if ( msg.HandshakeId != Connection.Local.HandshakeId )
+		var handshakeId = msg.HandshakeId;
+		if ( handshakeId != local.HandshakeId )
 			return;
 
-		if ( Connection.Local.State != Connection.ChannelState.MountVPKs )
+		if ( local.State != Connection.ChannelState.MountVPKs )
 			throw new UnauthorizedAccessException();
 
-		Connection.Local.State = Connection.ChannelState.Snapshot;
+		local.State = Connection.ChannelState.Snapshot;
+
+		// Scene loading can outlive a disconnect, a host change or a restarted handshake.
+		bool IsCurrentSnapshot() => IsCurrentClientHandshake( source, local, handshakeId )
+			&& local.State == Connection.ChannelState.Snapshot;
 
 		LoadingScreen.Title = "Loading Snapshot";
 		Log.Trace( $"[{this}] Got a snapshot" );
+
+		if ( !IsCurrentSnapshot() )
+			return;
 
 		//
 		// Spawn the scene, which could also lead to calling OnStart, OnEnable on components
 		// which might create new network instances. So from this point we should be considered
 		// live in the game.
 		//
-		if ( GameSystem is not null )
+		if ( GameSystem is { } gameSystem )
 		{
 			try
 			{
-				await GameSystem.SetSnapshotAsync( msg.Snapshot );
+				await gameSystem.LoadInitialSnapshotAsync( msg.Snapshot, IsCurrentSnapshot );
+			}
+			catch ( OperationCanceledException ) when ( !IsCurrentSnapshot() )
+			{
+				return;
 			}
 			catch ( Exception e )
 			{
 				Log.Error( e );
-				IGameInstanceDll.Current.Disconnect( "Error Deserializing Snapshot" );
+
+				if ( IsCurrentSnapshot() )
+				{
+					IGameInstanceDll.Current.Disconnect( "Error Deserializing Snapshot" );
+				}
+
 				return;
 			}
 		}
+
+		if ( !IsCurrentSnapshot() )
+			return;
 
 		Log.Trace( $"[{this}] Finished loading snapshot" );
 
 		var output = new ClientReady
 		{
-			HandshakeId = msg.HandshakeId
+			HandshakeId = handshakeId
 		};
 
 		source.SendMessage( output );

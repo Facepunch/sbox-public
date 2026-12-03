@@ -1,4 +1,4 @@
-﻿
+
 using HalfEdgeMesh;
 using System.Text.Json.Nodes;
 
@@ -71,6 +71,7 @@ partial class ObjectSelection
 					CreateButton( "Bake Scale", "meshtools/object_selection_buttons/bake_scale.png", null, BakeScale, _meshes.Length > 0, grid );
 					CreateButton( "Convert To Mesh", "meshtools/object_selection_buttons/convert_to_mesh.png", "mesh.convert-model-to-mesh", ConvertModelsToMeshes, _modelRenderers.Length > 0, grid );
 					CreateButton( "Save To Model", "meshtools/object_selection_buttons/save_to_model.png", null, SaveToModel, _meshes.Length > 0, grid );
+					CreateButton( "Export Selected Meshes…", "file_upload", null, () => MeshExportDialog.Show( _meshes ), _meshes.Length > 0, grid );
 
 					grid.AddStretchCell();
 
@@ -374,9 +375,7 @@ partial class ObjectSelection
 				mesh.SetVertexPosition( handle, position - normal * distance * 2.0f );
 			}
 
-			var painted = CaptureVertexPaint( mesh );
 			mesh.FlipAllFaces();
-			RestoreVertexPaint( mesh, painted );
 
 			if ( lockTexture )
 			{
@@ -388,45 +387,6 @@ partial class ObjectSelection
 			}
 
 			component.RebuildMesh();
-		}
-
-		static Dictionary<(FaceHandle, VertexHandle), (Color32 Color, Color32 Blend)> CaptureVertexPaint( PolygonMesh mesh )
-		{
-			var painted = new Dictionary<(FaceHandle, VertexHandle), (Color32, Color32)>();
-
-			foreach ( var face in mesh.FaceHandles )
-			{
-				if ( !mesh.GetFaceVerticesConnectedToFace( face, out var corners ) )
-					continue;
-
-				foreach ( var corner in corners )
-				{
-					var vertex = mesh.GetVertexConnectedToFaceVertex( corner );
-					painted[(face, vertex)] = (mesh.GetVertexColor( corner ), mesh.GetVertexBlend( corner ));
-				}
-			}
-
-			return painted;
-		}
-
-		static void RestoreVertexPaint( PolygonMesh mesh, Dictionary<(FaceHandle, VertexHandle), (Color32 Color, Color32 Blend)> painted )
-		{
-			foreach ( var face in mesh.FaceHandles )
-			{
-				if ( !mesh.GetFaceVerticesConnectedToFace( face, out var corners ) )
-					continue;
-
-				foreach ( var corner in corners )
-				{
-					var vertex = mesh.GetVertexConnectedToFaceVertex( corner );
-
-					if ( !painted.TryGetValue( (face, vertex), out var paint ) )
-						continue;
-
-					mesh.SetVertexColor( corner, paint.Color );
-					mesh.SetVertexBlend( corner, paint.Blend );
-				}
-			}
 		}
 
 		static void MirrorTextureAxes( PolygonMesh mesh, Vector3 normal, float distance )

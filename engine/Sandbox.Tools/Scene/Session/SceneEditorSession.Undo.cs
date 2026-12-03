@@ -20,12 +20,12 @@ public partial class SceneEditorSession
 		// annoy everyone as much as possible
 		UndoSystem.OnUndo = ( x ) =>
 		{
-			HasUnsavedChanges = true;
+			if ( x.ChangesDocument ) HasUnsavedChanges = true;
 		};
 
 		UndoSystem.OnRedo = ( x ) =>
 		{
-			HasUnsavedChanges = true;
+			if ( x.ChangesDocument ) HasUnsavedChanges = true;
 		};
 	}
 
@@ -462,6 +462,8 @@ internal sealed class SceneUndoSnapshot : IDisposable
 	private Dictionary<Component, ComponentReference> _destroyedComponents { get; } = new();
 
 	private readonly HashSet<Guid> _prefabRootsToRefresh = new();
+	private readonly HashSet<Guid> _instancesToRefresh = new();
+	private readonly SceneInstanceState _initialInstanceState;
 
 	private void TrackPrefabRoot( GameObject go )
 	{
@@ -472,12 +474,22 @@ internal sealed class SceneUndoSnapshot : IDisposable
 			_prefabRootsToRefresh.Add( go.Parent.OutermostPrefabInstanceRoot.Id );
 	}
 
-	private static void RefreshPrefabPatches( Scene scene, IEnumerable<Guid> rootIds )
+	// changedComponents is set when the scope only changed properties of those components; each root then diffs just its own.
+	private static void RefreshPrefabPatches( Scene scene, IEnumerable<Guid> rootIds, Guid[] changedComponents )
 	{
 		foreach ( var id in rootIds )
 		{
 			var root = scene.Directory.FindByGuid( id );
-			if ( root.IsValid() && root.IsOutermostPrefabInstanceRoot )
+			if ( !root.IsValid() || !root.IsOutermostPrefabInstanceRoot ) continue;
+
+			var components = changedComponents?
+				.Select( scene.Directory.FindComponentByGuid )
+				.Where( c => c.IsValid() && c.GameObject.IsPrefabInstance && c.GameObject.OutermostPrefabInstanceRoot == root )
+				.ToArray();
+
+			if ( components is { Length: > 0 } )
+				root.PrefabInstance.RefreshPatch( components );
+			else
 				root.PrefabInstance.RefreshPatch();
 		}
 	}
@@ -571,6 +583,29 @@ internal sealed class SceneUndoSnapshot : IDisposable
 		_captureGameObjectCreations = builder.CaptureGameObjectCreations;
 		_captureSelections = builder.CaptureSelections;
 
+		_initialInstanceState = _session.Scene.InstanceState;
+		if ( _captureGameObjectChanges || _captureComponentChanges || _captureDestructions ||
+			_captureGameObjectCreations || _captureComponentCreations ||
+			_destroyedGameObjects.Count > 0 || _destroyedComponents.Count > 0 )
+		{
+			// Root properties belong to each copy; only its containing instance shares them.
+			var instanceCandidates = _initalCapturedGameObjects
+				.Select( x => x.Value == GameObjectUndoFlags.Properties && _session.IsInstance( x.Key ) ? x.Key.Parent : x.Key )
+				.Concat( _initialCapturedComponents.Select( x => x.GameObject ) )
+				.Concat( builder.DestroyedGameObjects )
+				.Concat( builder.DestroyedComponents.Select( x => x.GameObject ) );
+			var editedInstances = _session.GetEditedInstances( instanceCandidates );
+			foreach ( var root in editedInstances )
+				_instancesToRefresh.Add( root.Id );
+			if ( _captureGameObjectCreations || _captureComponentCreations )
+				editedInstances.UnionWith( editedInstances.SelectMany( x => x.GetAllObjects( false ) ).Where( _session.IsInstance ).ToArray() );
+			foreach ( var root in _session.GetAffectedInstances( editedInstances ) )
+			{
+				if ( _session.Scene.GetInstanceRoot( root.Parent ) is null )
+					_initalCapturedGameObjects[root] = GameObjectUndoFlags.All;
+			}
+		}
+
 		// Undo snapshots
 
 		JsonObject scene = null;
@@ -649,6 +684,24 @@ internal sealed class SceneUndoSnapshot : IDisposable
 	void DisposeInternal()
 	{
 		using var sceneScope = _session.Scene.Push();
+		foreach ( var root in _session.GetEditedInstances(
+			_createdGameObjects.Where( x => x.IsValid() ).Select( x => x.Parent )
+				.Concat( _initalCapturedGameObjects.Keys.Where( x => x.IsValid() && !x.IsDestroyed ).Select( x => x.Parent ) )
+				.Concat( _createdComponents.Where( x => x.IsValid() ).Select( x => x.GameObject ) ) ) )
+			_instancesToRefresh.Add( root.Id );
+		try
+		{
+			_session.Scene.SynchronizeInstances( _instancesToRefresh );
+		}
+		catch ( Exception e ) when ( e is InvalidOperationException or KeyNotFoundException )
+		{
+			var createdObjects = _createdGameObjects.Select( GameObjectReference.FromInstance ).ToArray();
+			var createdComponents = _createdComponents.Select( ComponentReference.FromInstance ).ToArray();
+			RestoreInitialState( createdObjects, createdComponents );
+			_initialState.Selection?.Restore( _session.Scene );
+			Log.Warning( e.Message );
+			return;
+		}
 
 		// Redo snapshots
 
@@ -770,77 +823,40 @@ internal sealed class SceneUndoSnapshot : IDisposable
 		var destroyedComponentRefs = _destroyedComponents.Select( x => x.Value ).ToArray();
 
 		var prefabRootsToRefresh = _prefabRootsToRefresh.ToArray();
+		// Property-only edits can be diffed per component, unless one sits on an instance added inside another,
+		// whose whole data is an added object of the outer patch.
+		var changedComponents = !_captureGameObjectChanges && !_captureDestructions && !_captureGameObjectCreations && !_captureComponentCreations
+			&& !_initialCapturedComponents.Any( c => c.IsValid() && c.GameObject.IsOutermostPrefabInstanceRoot && c.GameObject.Parent.IsValid() && c.GameObject.Parent.IsPrefabInstance )
+			? _initialCapturedComponents.Where( c => c.IsValid() ).Select( c => c.Id ).ToArray()
+			: null;
 		// Full root snapshots already refreshed their patch during serialization.
 		var refreshedRoots = disposeWatchedGameObjects
 			.Where( x => x.Key.IsOutermostPrefabInstanceRoot && x.Value.HasFlag( GameObjectUndoFlags.Children ) )
 			.Select( x => x.Key.Id );
-		RefreshPrefabPatches( _session.Scene, prefabRootsToRefresh.Except( refreshedRoots ) );
+		RefreshPrefabPatches( _session.Scene, prefabRootsToRefresh.Except( refreshedRoots ), changedComponents );
 
 		// if nothing changed, don't add an undo
-		if ( _initialState == disposeState )
+		var finalInstanceState = _session.Scene.InstanceState;
+		if ( _initialState == disposeState && _initialInstanceState == finalInstanceState )
 		{
 			return;
 		}
 
 		// check if we have non selection changes
-		if ( _captureComponentChanges || _captureGameObjectChanges || _captureDestructions || _captureGameObjectCreations || _captureComponentCreations )
+		var changesScene = _captureComponentChanges || _captureGameObjectChanges || _captureDestructions || _captureGameObjectCreations || _captureComponentCreations || _initialInstanceState != finalInstanceState;
+		if ( changesScene )
 		{
 			_session.HasUnsavedChanges = true;
 		}
 
-		// copy we want to avoid capture this
-		var preChangeStateCopy = _initialState;
-		_session.AddUndo( _name,
+		_session.UndoSystem.Insert( _name,
 			() =>
 			{
 				using var sceneScope = _session.Scene.Push();
-
-				// for undo we need to restore the state to the pre change state
-				// first check if we have a scene to restore
-				if ( preChangeStateCopy.Scene != null )
-				{
-					_session.Scene.Clear();
-
-					using var blobs = BlobDataSerializer.LoadFrom( preChangeStateCopy.Scene );
-
-					using ( CallbackBatch.Isolated() )
-					{
-						_session.Scene.Deserialize( preChangeStateCopy.Scene );
-					}
-
-					// do a tick immediately, to make sure everything is up to date
-					// if we don't do this we can get flickers when undo is called
-					_session.Scene.EditorTick( RealTime.Now, RealTime.Delta );
-				}
-				else
-				{
-					// Must outlive the callback batch: deferred PostDeserialize reads blob data on flush
-					using var blobs = BlobDataSerializer.LoadFromMemory( default );
-					using var batch = CallbackBatch.Isolated();
-
-					preChangeStateCopy.GameObjectSnapshot?.Restore( _session.Scene );
-					preChangeStateCopy.ComponentSnapshot?.Restore( _session.Scene );
-
-					preChangeStateCopy.ComponentSnapshot?.PostRestore( _session.Scene );
-					preChangeStateCopy.GameObjectSnapshot?.PostRestore( _session.Scene, blobs );
-
-					// delete created components
-					foreach ( var compRef in createdComponentRefs )
-					{
-						compRef.Resolve( _session.Scene )?.Destroy();
-					}
-
-					// delete created gos
-					foreach ( var goRef in createdGameObjectRefs )
-					{
-						goRef.Resolve( _session.Scene )?.Destroy();
-					}
-				}
-
-				RefreshPrefabPatches( _session.Scene, prefabRootsToRefresh );
-
-				// At last restore selection
-				preChangeStateCopy.Selection?.Restore( _session.Scene );
+				RestoreInitialState( createdGameObjectRefs, createdComponentRefs );
+				// Full refresh: undo is rare and also folds in edits made outside any undo scope.
+				RefreshPrefabPatches( _session.Scene, prefabRootsToRefresh, null );
+				_initialState.Selection?.Restore( _session.Scene );
 			},
 			() =>
 			{
@@ -850,6 +866,7 @@ internal sealed class SceneUndoSnapshot : IDisposable
 				}
 
 				using var sceneScope = _session.Scene.Push();
+				_session.Scene.InstanceState = finalInstanceState;
 
 				// Must outlive the callback batch: deferred PostDeserialize reads blob data on flush
 				using var blobs = BlobDataSerializer.LoadFromMemory( default );
@@ -876,14 +893,42 @@ internal sealed class SceneUndoSnapshot : IDisposable
 					disposeState.ComponentSnapshot?.PostRestore( _session.Scene );
 				}
 
-				RefreshPrefabPatches( _session.Scene, prefabRootsToRefresh );
+				RefreshPrefabPatches( _session.Scene, prefabRootsToRefresh, null );
 
 				// restore selection
 				if ( disposeState.Selection != null )
 				{
 					disposeState.Selection.Restore( _session.Scene );
 				}
-			} );
+			}, changesScene );
+	}
+
+	/// <summary>Restores the captured state for undo or a rejected recursive instance edit.</summary>
+	private void RestoreInitialState( IEnumerable<GameObjectReference> createdObjects, IEnumerable<ComponentReference> createdComponents )
+	{
+		_session.Scene.InstanceState = _initialInstanceState;
+		if ( _initialState.Scene is { } scene )
+		{
+			_session.Scene.Clear();
+			using var blobs = BlobDataSerializer.LoadFrom( scene );
+			using ( CallbackBatch.Isolated() )
+				_session.Scene.Deserialize( scene );
+			_session.Scene.EditorTick( RealTime.Now, RealTime.Delta );
+		}
+		else
+		{
+			using var blobs = BlobDataSerializer.LoadFromMemory( default );
+			using var batch = CallbackBatch.Isolated();
+			_initialState.GameObjectSnapshot?.Restore( _session.Scene );
+			_initialState.ComponentSnapshot?.Restore( _session.Scene );
+			_initialState.ComponentSnapshot?.PostRestore( _session.Scene );
+			_initialState.GameObjectSnapshot?.PostRestore( _session.Scene, blobs );
+			// A full hierarchy restore can already have removed these newly created components.
+			foreach ( var component in createdComponents )
+				_session.Scene.Directory.FindComponentByGuid( component.ComponentId )?.Destroy();
+			foreach ( var gameObject in createdObjects )
+				gameObject.Resolve( _session.Scene )?.Destroy();
+		}
 	}
 
 	private void OnComponentAdded( Component comp )

@@ -311,6 +311,9 @@ public static partial class EditorUtility
 	/// Create a copy of an asset (and related files) on a new path.
 	/// </summary>
 	public static bool CopyAsset( Asset asset, string path, bool overwrite = false )
+		=> CopyAsset( asset, path, overwrite, rebuildFromSource: false );
+
+	public static bool CopyAsset( Asset asset, string path, bool overwrite, bool rebuildFromSource )
 	{
 		path = path?.Trim();
 
@@ -337,14 +340,25 @@ public static partial class EditorUtility
 		// TODO: Remove this once we have FileSystem.DeferChanges()
 		FileWatch.SuppressWatchers = RealTime.Now + 999;
 
-		// copy all our components: oldpath -> path
-		foreach ( var ext in Asset.RelatedFileExts )
+		try
 		{
-			var file = new FileInfo( oldPath + ext );
-			if ( file.Exists ) file.CopyTo( path + ext, overwrite );
-		}
+			var rebuild = rebuildFromSource && asset.HasSourceFile;
+			foreach ( var ext in Asset.RelatedFileExts )
+			{
+				if ( rebuild && ext == "_c" )
+				{
+					if ( overwrite ) File.Delete( path + ext );
+					continue;
+				}
 
-		FileWatch.SuppressWatchers = RealTime.Now;
+				var file = new FileInfo( oldPath + ext );
+				if ( file.Exists ) file.CopyTo( path + ext, overwrite );
+			}
+		}
+		finally
+		{
+			FileWatch.SuppressWatchers = RealTime.Now;
+		}
 
 		return true;
 	}
@@ -569,23 +583,11 @@ public static partial class EditorUtility
 		return new VideoWriter( path, config );
 	}
 
-	static bool disabledStreaming = false;
-
 	/// <summary>
-	/// Force textures to load fully when loading a model etc..
+	/// Force textures to load fully when loading a model etc.. The drawing device loads every texture whole, so there's
+	/// nothing to turn off (Source 2's empty device streams nothing).
 	/// </summary>
-	public static IDisposable DisableTextureStreaming()
-	{
-		bool prev = disabledStreaming;
-		disabledStreaming = true;
-		g_pRenderDevice.SetForcePreloadStreamingData( true );
-
-		return new DisposeAction( () =>
-		{
-			disabledStreaming = prev;
-			g_pRenderDevice.SetForcePreloadStreamingData( prev );
-		} );
-	}
+	public static IDisposable DisableTextureStreaming() => new DisposeAction( () => { } );
 
 	/// <summary>
 	/// Quit the whole engine
@@ -605,9 +607,9 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Used for shadergraph
+	/// Used for shadergraph. Always true: Borealis.Vulkan draws on Vulkan.
 	/// </summary>
-	public static bool IsVulkan => g_pRenderDevice.GetRenderDeviceAPI() == NativeEngine.RenderDeviceAPI_t.RENDER_DEVICE_API_VULKAN;
+	public static bool IsVulkan => true;
 
 	/// <summary>
 	/// True if we're currently recording a video (using the video command, or F6)
@@ -826,13 +828,33 @@ public static partial class EditorUtility
 	/// </summary>
 	public static void RestartEditor()
 	{
-		EditorWindow.Close();
-
 		ProcessStartInfo info = new ProcessStartInfo( NetCore.GetExecutablePath( "sbox-dev" ), $"{Environment.CommandLine} -project \"{Project.Current.ConfigFilePath}\"" );
 		info.UseShellExecute = OperatingSystem.IsWindows();
 		info.CreateNoWindow = true;
 		info.WorkingDirectory = System.Environment.CurrentDirectory;
 
+		// Started once we've exited and saved our cookies, so the new editor restores the open scenes and layout.
+		// Closing can wait on the unsaved changes dialog, or be cancelled there.
+		restartOnExit = info;
+
+		EditorWindow.Close();
+	}
+
+	static ProcessStartInfo restartOnExit;
+
+	/// <summary>
+	/// Don't restart when we exit after all, because closing the editor was cancelled.
+	/// </summary>
+	internal static void CancelRestart() => restartOnExit = null;
+
+	/// <summary>
+	/// Start the new editor <see cref="RestartEditor"/> asked for, once we're exiting and have saved everything it loads.
+	/// </summary>
+	internal static void RestartIfRequested()
+	{
+		if ( restartOnExit is not { } info ) return;
+
+		restartOnExit = null;
 		Process.Start( info );
 	}
 
@@ -952,10 +974,22 @@ public static partial class EditorUtility
 
 		var path = FileSystem.Content.GetFullPath( localPath );
 
+		ShaderUpgrade.WarnIfLegacy( path, localPath );
 		var result = await ShaderCompile.Compile( path, localPath, options, token );
+
+		// A Slang .shader compiles with the project's Slang, into its SLGC .shader_c: never handed over as vfx's
+		if ( result.Slang )
+		{
+			GameSlangShaders.Changed( localPath );
+			return result;
+		}
 
 		if ( result.Success )
 		{
+			// A device of its own (Borealis.Vulkan) keeps what it loaded until it's given the new file
+			if ( RenderBackend.TakesCompiledShaders && (result.CompiledShader ?? (File.Exists( path + "_c" ) ? await File.ReadAllBytesAsync( path + "_c", token ) : null)) is { } compiled )
+				RenderBackend.ShaderCompiledEverywhere( localPath, compiled );
+
 			ConsoleSystem.Run( $"mat_reloadshaders {localPath}" );
 		}
 

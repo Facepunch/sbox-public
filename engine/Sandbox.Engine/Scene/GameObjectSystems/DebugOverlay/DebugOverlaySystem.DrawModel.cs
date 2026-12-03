@@ -10,11 +10,31 @@ public partial class DebugOverlaySystem
 		if ( transform == default ) transform = Transform.Zero;
 		if ( color == default ) color = Color.White;
 
-		var so = new SceneModel( Scene.SceneWorld, model, transform );
+		// Reuse single-frame models drawn without a custom pose.
+		var pooled = duration <= 0 && localBoneTransforms == null && model is not null;
+		var so = pooled ? TakePooledModel( model ) : null;
+		if ( so is null )
+		{
+			so = new SceneModel( Scene.SceneWorld, model, transform );
+		}
+		else
+		{
+			so.RenderingEnabled = true;
+			so.ClearMaterialOverride();
+
+			if ( so.Transform != transform )
+			{
+				so.Transform = transform;
+
+				// Skinned meshes draw from world-space bones. Move those with the preview.
+				if ( model.BoneCount > 0 )
+					so.FinishBoneUpdate();
+			}
+		}
+
 		so.Flags.CastShadows = castShadows;
 		so.ColorTint = color;
 		so.RenderLayer = overlay ? SceneRenderLayer.OverlayWithoutDepth : SceneRenderLayer.Default;
-		so.Transform = transform;
 
 		if ( localBoneTransforms != null )
 		{
@@ -30,6 +50,6 @@ public partial class DebugOverlaySystem
 		if ( materialOveride is not null )
 			so.SetMaterialOverride( materialOveride );
 
-		Add( duration, so );
+		Add( duration, so, pooled );
 	}
 }

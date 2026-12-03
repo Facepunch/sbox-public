@@ -94,6 +94,10 @@ public enum NetPermission
 	OwnerOnly
 }
 
+/// <summary>
+/// Provides RPC caller information and controls which connections receive calls.
+/// </summary>
+[Expose]
 public static partial class Rpc
 {
 	/// <summary>
@@ -142,6 +146,7 @@ public static partial class Rpc
 	{
 		try
 		{
+			using var cpu = Profiler.ScopesActive && m.Resume is not null ? ProfileCallbackScopes.ForRpc( m ).Start() : default;
 			if ( Caller != Connection.Local )
 			{
 				m.Resume?.Invoke();

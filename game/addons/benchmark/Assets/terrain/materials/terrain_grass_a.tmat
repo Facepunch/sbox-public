@@ -1,0 +1,15 @@
+{
+  "AlbedoImage": "materials/sbox/terrain/grass/grass_01a_color.png",
+  "RoughnessImage": "materials/sbox/terrain/grass/grass_01a_rough.png",
+  "NormalImage": "materials/sbox/terrain/grass/grass_01a_normal.png",
+  "HeightImage": "materials/sbox/terrain/grass/floor_dirt_a_height.tga",
+  "AOImage": "materials/sbox/terrain/grass/grass_01a_ao.png",
+  "UVScale": 3,
+  "UVRotation": 0,
+  "Metalness": 0,
+  "NormalStrength": 0.78,
+  "HeightBlendStrength": 1.55,
+  "Surface": "surfaces/grass.surface",
+  "__references": [],
+  "__version": 0
+}

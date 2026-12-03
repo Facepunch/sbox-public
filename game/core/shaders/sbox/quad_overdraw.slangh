@@ -1,0 +1,40 @@
+// Count each primitive once per 2x2 screen quad (Stephen Hill, "Counting Quads", 2012).
+// The includer supplies PS_INPUT with vPositionSs.
+#ifndef QUAD_OVERDRAW_FXC
+#define QUAD_OVERDRAW_FXC
+
+#include "sbox/system.slangh"
+#include "sbox/math.slangh"
+
+RWTexture2D<uint> g_tQuadOverdrawMutexUAV < Attribute( "QuadOverdrawMutexUAV" ); >;
+RWTexture2D<uint> g_tQuadOverdrawUAV < Attribute( "QuadOverdrawUAV" ); >;
+
+[earlydepthstencil]
+void MainPs( PS_INPUT input, uint nPrimitiveId : SV_PrimitiveID )
+{
+	const uint unlocked = 0xFFFFFFFF;
+	uint2 quad = input.vPositionSs.xy * float2( 0.5, 0.5 );
+	uint previous = 0;
+	bool done = false;
+	int held = 0;
+
+	// Hold the primitive ID for one round so sibling lanes see it and finish without counting the quad again.
+	[unroll]
+	for ( int i = 0; i < 16; i++ )
+	{
+		if ( !done ) InterlockedCompareExchange( g_tQuadOverdrawMutexUAV[quad], unlocked, nPrimitiveId, previous );
+
+		[branch]
+		if ( previous == unlocked )
+		{
+			if ( ++held == 2 ) InterlockedExchange( g_tQuadOverdrawMutexUAV[quad], unlocked, previous );
+			done = true;
+		}
+
+		if ( previous == nPrimitiveId ) done = true;
+	}
+
+	if ( held ) InterlockedAdd( g_tQuadOverdrawUAV[quad], 1 );
+}
+
+#endif // QUAD_OVERDRAW_FXC

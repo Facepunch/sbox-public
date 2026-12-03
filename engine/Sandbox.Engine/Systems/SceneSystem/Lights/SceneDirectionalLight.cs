@@ -15,18 +15,42 @@ public sealed class SceneDirectionalLight : SceneLight
 	/// </summary>
 	[Obsolete( "Use AmbientLight Component or World.AmbientLightColor Instead." )] public Color SkyColor { get; set; }
 
-	internal SceneDirectionalLight( HandleCreationData d ) : base( d )
+	/// <summary>A sun lights its world (as its sun, or an extra one); it isn't drawn.</summary>
+	internal override bool LightsWorld => true;
+
+	/// <summary>
+	/// What it is in the lighting a renderer last worked out, and where its shadow report is: <see cref="SunRole.Slot"/> 0 the
+	/// primary sun, n the nth extra sun, -1 not lighting, <see cref="int.MaxValue"/> past the extra suns there's room for.
+	/// Replaced whole, so a read sees one role.
+	/// </summary>
+	internal SunRole Role { get; set; }
+
+	/// <summary>A directional light's role and the report it has in that role (a fresh one for each light taking it).</summary>
+	internal sealed record SunRole( int Slot, Borealis.Shadows.ShadowReportSlot Report );
+
+	/// <summary><see cref="Role"/>'s slot, or -1 before a renderer has worked one out.</summary>
+	internal int SunSlot => Role?.Slot ?? -1;
+
+	internal override string ShadowStatus
 	{
+		get
+		{
+			if ( Role is not { } role ) return "Not drawn yet";
+			return role.Slot switch
+			{
+				< 0 => "Not lighting: turned off",
+				0 => $"Primary sun, as the last enabled directional light added: cascades and contact shadows. {Describe( role.Report.Read() )}",
+				int.MaxValue => $"Not lighting: a world lights with one primary sun and {Borealis.SceneLighting.MaxExtraSuns} extra suns, all taken",
+				_ => $"Extra sun: a directional light added after it is the primary sun. One map out to {Borealis.Shadows.ShadowMapper.ExtraSunShadowDistance:0} units; cascade and contact shadow settings don't apply. {Describe( role.Report.Read() )}",
+			};
+		}
 	}
 
 	public SceneDirectionalLight( SceneWorld sceneWorld, Rotation rotation, Color color ) : base()
 	{
 		Assert.IsValid( sceneWorld );
 
-		using ( var h = IHandle.MakeNextHandle( this ) )
-		{
-			CSceneSystem.CreateDirectionalLight( sceneWorld, rotation.Backward );
-		}
+		MakeManagedLight( sceneWorld, NewDescription( TypeDirectional, rotation.Backward ) );
 
 		LightColor = color;
 	}
@@ -36,14 +60,14 @@ public sealed class SceneDirectionalLight : SceneLight
 	/// </summary>
 	public int ShadowCascadeCount
 	{
-		get { return lightNative.GetShadowCascades(); }
-		set { lightNative.SetShadowCascades( value ); NotifyChanged( Rendering.SceneObjectChange.Settings ); }
+		get { return Description.ShadowCascadeCount; }
+		set { SetCascades( value, ShadowCascadeSplitRatio, Description.CascadeDistanceScale ); NotifyChanged( Rendering.SceneObjectChange.Settings ); }
 	}
 
 	public float ShadowCascadeSplitRatio
 	{
-		get { return lightNative.GetShadowCascadeSplitRatio(); }
-		set { lightNative.SetShadowCascadeSplitRatio( value ); NotifyChanged( Rendering.SceneObjectChange.Settings ); }
+		get { return Description.ShadowCascadeSplitRatio; }
+		set { SetCascades( ShadowCascadeCount, value, Description.CascadeDistanceScale ); NotifyChanged( Rendering.SceneObjectChange.Settings ); }
 	}
 
 	/// <summary>
@@ -65,6 +89,6 @@ public sealed class SceneDirectionalLight : SceneLight
 	/// </summary>
 	public void SetCascadeDistanceScale( float distance )
 	{
-		lightNative.SetCascadeDistanceScale( distance ); NotifyChanged( Rendering.SceneObjectChange.Settings );
+		SetCascades( ShadowCascadeCount, ShadowCascadeSplitRatio, distance ); NotifyChanged( Rendering.SceneObjectChange.Settings );
 	}
 }

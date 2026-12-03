@@ -21,8 +21,8 @@ public abstract class ParticleController : Component, Component.ExecuteInEditor
 			ParticleEffect.OnPreStep += OnBeforeStep;
 			ParticleEffect.OnStep += OnParticleStep;
 			ParticleEffect.OnPostStep += OnAfterStep;
-			ParticleEffect.OnParticleCreated += OnParticleCreatedInternal;
-			ParticleEffect.OnParticleDestroyed += OnParticleDestroyedInternal;
+			ParticleEffect.ParticleCreated += OnParticleCreatedInternal;
+			ParticleEffect.ParticleDestroyed += OnParticleDestroyedInternal;
 		}
 		else
 		{
@@ -39,8 +39,8 @@ public abstract class ParticleController : Component, Component.ExecuteInEditor
 			ParticleEffect.OnPreStep -= OnBeforeStep;
 			ParticleEffect.OnStep -= OnParticleStep;
 			ParticleEffect.OnPostStep -= OnAfterStep;
-			ParticleEffect.OnParticleCreated -= OnParticleCreatedInternal;
-			ParticleEffect.OnParticleDestroyed -= OnParticleDestroyedInternal;
+			ParticleEffect.ParticleCreated -= OnParticleCreatedInternal;
+			ParticleEffect.ParticleDestroyed -= OnParticleDestroyedInternal;
 			ParticleEffect.OnControllerDisabled( this );
 		}
 	}

@@ -133,10 +133,19 @@ public partial class PanelDrawTextTest : PainterTestBase
 		}
 	}
 
+	/// <summary>
+	/// A frame for texture usage: Source 2's device counts its resource system's frames, Borealis.Vulkan the engine's.
+	/// </summary>
+	static void NextFrame()
+	{
+		Application.FrameCount++;
+		NativeEngine.g_pResourceSystem.UpdateSimple();
+	}
+
 	static void AgeTexture( Texture texture )
 	{
 		for ( var i = 0; i < 3; i++ )
-			NativeEngine.g_pResourceSystem.UpdateSimple();
+			NextFrame();
 
 		Assert.IsTrue( texture.LastUsed > 2, "The texture must be old enough for cache eviction." );
 	}
@@ -147,7 +156,7 @@ public partial class PanelDrawTextTest : PainterTestBase
 		// A nonzero mip size bypasses MarkUsed's initial frame-zero deduplication.
 		texture.MarkUsed( 1 );
 		if ( texture.LastUsed != 0 )
-			Assert.Inconclusive( "Requires native texture usage tracking; the empty renderer always reports LastUsed = 1000." );
+			Assert.Inconclusive( "Requires texture usage tracking." );
 	}
 
 	/// <summary>
@@ -156,7 +165,7 @@ public partial class PanelDrawTextTest : PainterTestBase
 	[TestMethod]
 	public void EvictionRetainsReferencedTexture()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics to rasterize text." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics to rasterize text." );
 
 		var scope = new TextRendering.Scope( $"Panel text lifetime {Guid.NewGuid()}", Color.White, 14 );
 		WithTextBlock( scope, new Vector2( 300, 60 ), block =>
@@ -192,7 +201,7 @@ public partial class PanelDrawTextTest : PainterTestBase
 	[TestMethod]
 	public void RetainedBlockMakeReadyRegistersExistingTexture()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics to rasterize text." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics to rasterize text." );
 
 		var scope = new TextRendering.Scope( $"Panel text re-register {Guid.NewGuid()}", Color.White, 14 );
 		var clip = new Vector2( 300, 60 );
@@ -248,7 +257,7 @@ public partial class PanelDrawTextTest : PainterTestBase
 	[TestMethod]
 	public void MeasurementRetainsTextureWithoutRendering()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics to rasterize text." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics to rasterize text." );
 
 		var scope = new TextRendering.Scope( $"Panel text measurement {Guid.NewGuid()}", Color.White, 14 );
 		var clip = new Vector2( 300, 60 );
@@ -278,7 +287,7 @@ public partial class PanelDrawTextTest : PainterTestBase
 	[TestMethod]
 	public void RecentTextureUseRetainsCachedBlock()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics to rasterize text." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics to rasterize text." );
 
 		var scope = new TextRendering.Scope( $"Panel text recent texture {Guid.NewGuid()}", Color.White, 14 );
 		WithTextBlock( scope, new Vector2( 300, 60 ), block =>
@@ -287,16 +296,15 @@ public partial class PanelDrawTextTest : PainterTestBase
 			var texture = block.Texture;
 			Assert.IsNotNull( texture );
 			RequireTextureUsageTracking( texture );
-			Application.FrameCount += 3;
-			NativeEngine.g_pResourceSystem.UpdateSimple();
-			NativeEngine.g_pResourceSystem.UpdateSimple();
+			NextFrame();
+			NextFrame();
 			Assert.AreEqual( 2, texture.LastUsed );
 
 			TickTextCache();
 			Assert.AreSame( block, TextCache[block.CacheKey] );
 			Assert.AreSame( texture, block.Texture );
 
-			NativeEngine.g_pResourceSystem.UpdateSimple();
+			NextFrame();
 			Assert.AreEqual( 3, texture.LastUsed );
 			TickTextCache();
 			Assert.IsFalse( TextCache.ContainsKey( block.CacheKey ) );
@@ -359,7 +367,8 @@ public partial class PanelDrawTextTest : PainterTestBase
 		var rect = new Rect( 10, 20, 300.25f, 60.5f );
 		var color = new Color( 0.2f, 0.4f, 0.6f );
 		const float size = 14.25f;
-		var scope = new TextRendering.Scope( text, color.WithAlpha( 1 ), size * 2 );
+		// Painter text is laid out in white and coloured per glyph
+		var scope = new TextRendering.Scope( text, Color.White, size * 2 );
 		WithTextBlock( scope, rect.Size, textBlock =>
 		{
 			textBlock.EnsureLayout();

@@ -1,0 +1,16 @@
+{
+  "AlbedoImage": "materials/sbox/floor/dirt_ground_02_color.tga",
+  "RoughnessImage": "materials/sbox/floor/dirt_ground_02_rough.tga",
+  "NormalImage": "materials/sbox/floor/dirt_ground_02_normal.tga",
+  "HeightImage": "materials/sbox/terrain/grass/floor_dirt_a_height.tga",
+  "AOImage": "materials/sbox/terrain/grass/grass_01a_ao.png",
+  "UVScale": 20,
+  "Metalness": 0,
+  "NormalStrength": 2.4203124,
+  "HeightBlendStrength": 1,
+  "DisplacementScale": 20,
+  "NoTiling": true,
+  "Surface": "surfaces/dirt.surface",
+  "__references": [],
+  "__version": 0
+}

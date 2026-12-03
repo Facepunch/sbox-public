@@ -87,8 +87,11 @@ public sealed partial class GraphBuilder
 				var state = states.Add();
 				state.m_stateNodeIdx = (short)Resolve( stateMachine.States[i] );
 				state.m_entryConditionNodeIdx = (short)ResolveOptional( stateMachine.StateEntryConditions[i] );
+				if ( stateMachine.StateTransitions[i] is not { } routes )
+					continue;
+
 				var transitions = state.GetTransitionDefinition();
-				foreach ( var transition in stateMachine.Transitions.Where( t => t.From == i ) )
+				foreach ( var transition in routes )
 				{
 					var route = transitions.Add();
 					route.m_targetStateIdx = (short)transition.To;
@@ -134,7 +137,9 @@ public sealed partial class GraphBuilder
 		internal int DefaultStateIndex;
 		internal readonly List<Node> States = new();
 		internal readonly List<Node> StateEntryConditions = new();
-		internal readonly List<(int From, int To, Node TransitionNode, Node Condition, bool CanBeForced)> Transitions = new();
+		internal readonly List<List<TransitionRoute>> StateTransitions = new();
+		internal readonly record struct TransitionRoute( int To, Node TransitionNode, Node Condition, bool CanBeForced );
+		private readonly Dictionary<Node, State> transitionTargets = new();
 		private readonly GraphBuilder builder;
 		internal StateMachineBuilder( GraphBuilder builder )
 		{
@@ -206,9 +211,9 @@ public sealed partial class GraphBuilder
 		{
 			if ( !isOffState )
 				builder.RequirePose( child );
-			var entry = entryEvents?.ToArray() ?? [];
-			var exit = exitEvents?.ToArray() ?? [];
-			var fully = fullyInStateEvents?.ToArray() ?? [];
+			var entry = entryEvents?.Snapshot() ?? [];
+			var exit = exitEvents?.Snapshot() ?? [];
+			var fully = fullyInStateEvents?.Snapshot() ?? [];
 			var state = builder.AddNode( NodeKind.Pose, native =>
 			{
 				var definition = NativeEngine.GraphStateNode.Add( native );
@@ -246,9 +251,7 @@ public sealed partial class GraphBuilder
 
 				return definition;
 			} );
-			States.Add( state );
-			StateEntryConditions.Add( default );
-			return new State( this, builder, state, States.Count - 1 );
+			return RegisterState( state );
 		}
 
 		public State AddState( Node child, StateSettings settings )
@@ -331,8 +334,14 @@ public sealed partial class GraphBuilder
 
 				return definition;
 			} );
+			return RegisterState( state );
+		}
+
+		private State RegisterState( Node state )
+		{
 			States.Add( state );
 			StateEntryConditions.Add( default );
+			StateTransitions.Add( null );
 			return new State( this, builder, state, States.Count - 1 );
 		}
 
@@ -402,6 +411,7 @@ public sealed partial class GraphBuilder
 				definition.m_boneMaskBlendInTimePercentage = settings.BoneMaskBlendPercentage;
 				return definition;
 			} );
+			transitionTargets.Add( transition, target );
 			return transition;
 		}
 
@@ -420,8 +430,13 @@ public sealed partial class GraphBuilder
 			ValidateState( from, nameof( from ) );
 			ValidateState( to, nameof( to ) );
 			builder.RequirePose( transition, nameof( transition ) );
+			if ( !transitionTargets.TryGetValue( transition, out var target ) || !ReferenceEquals( target, to ) )
+				throw new ArgumentException( "The transition must be created by this state machine for the route's target state.", nameof( transition ) );
+			if ( ReferenceEquals( from, to ) )
+				throw new ArgumentException( "A transition must connect different states.", nameof( to ) );
 			builder.Require( settings.Condition, NodeKind.Bool );
-			Transitions.Add( (from.Index, to.Index, transition, settings.Condition, settings.CanBeForced) );
+			var routes = StateTransitions[from.Index] ??= new();
+			routes.Add( new( to.Index, transition, settings.Condition, settings.CanBeForced ) );
 		}
 
 		/// <summary>
@@ -430,6 +445,9 @@ public sealed partial class GraphBuilder
 		/// </summary>
 		public Node Completed( State state, float transitionDuration = 0.0f ) => Completed( state, transitionDuration, default );
 		public Node Completed( State state, float transitionDuration, Node transitionDurationOverride )
+			=> Completed( state, transitionDuration, transitionDurationOverride, false );
+
+		public Node Completed( State state, float transitionDuration, Node transitionDurationOverride, bool requireFullyInState )
 		{
 			ValidateState( state, nameof( state ) );
 			builder.Optional( transitionDurationOverride, NodeKind.Float, nameof( transitionDurationOverride ) );
@@ -439,6 +457,7 @@ public sealed partial class GraphBuilder
 				definition.m_sourceStateNodeIdx = (short)builder.Resolve( States[state.Index] );
 				definition.m_transitionDurationOverrideNodeIdx = (short)builder.ResolveOptional( transitionDurationOverride );
 				definition.m_transitionDuration = transitionDuration;
+				definition.m_requireFullyInState = requireFullyInState;
 				return definition;
 			} );
 		}
@@ -508,11 +527,14 @@ public sealed partial class GraphBuilder
 	}
 
 	public Node StateCompletedCondition( StateMachineBuilder.State sourceState, float transitionDuration, Node transitionDurationOverride )
+		=> StateCompletedCondition( sourceState, transitionDuration, transitionDurationOverride, false );
+
+	public Node StateCompletedCondition( StateMachineBuilder.State sourceState, float transitionDuration, Node transitionDurationOverride, bool requireFullyInState )
 	{
 		ArgumentNullException.ThrowIfNull( sourceState );
 		if ( !ReferenceEquals( sourceState.Builder, this ) )
 			throw new ArgumentException( "The source state was created by a different GraphBuilder.", nameof( sourceState ) );
-		return sourceState.Owner.Completed( sourceState, transitionDuration, transitionDurationOverride );
+		return sourceState.Owner.Completed( sourceState, transitionDuration, transitionDurationOverride, requireFullyInState );
 	}
 
 	public Node TimeCondition( StateMachineBuilder.State sourceState, StateMachineBuilder.TimeConditionSettings settings )

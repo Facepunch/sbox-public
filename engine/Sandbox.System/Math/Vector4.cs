@@ -486,17 +486,31 @@ public struct Vector4 : System.IEquatable<Vector4>, IParsable<Vector4>
 		if ( string.IsNullOrWhiteSpace( str ) )
 			return false;
 
-		str = str.Trim( '[', ']', ' ', '\n', '\r', '\t', '"' );
+		return TryParseComponents( str.AsSpan(), provider, out result );
+	}
 
-		var components = str.Split( new[] { ' ', ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries );
+	// Also used by JSON readers to parse their stack buffer.
+	internal static bool TryParseComponents( ReadOnlySpan<char> text, IFormatProvider provider, out Vector4 result )
+	{
+		result = Vector4.Zero;
+		text = text.Trim( "[] \n\r\t\"" );
 
-		if ( components.Length != 4 )
+		// One extra range lets us reject inputs with too many components.
+		Span<Range> componentRanges = stackalloc Range[5];
+		var componentCount = text.SplitAny( componentRanges, " ,;\n\r", StringSplitOptions.RemoveEmptyEntries );
+
+		if ( componentCount != 4 )
 			return false;
 
-		if ( !float.TryParse( components[0], NumberStyles.Float, provider, out float x ) ||
-			!float.TryParse( components[1], NumberStyles.Float, provider, out float y ) ||
-			!float.TryParse( components[2], NumberStyles.Float, provider, out float z ) ||
-			!float.TryParse( components[3], NumberStyles.Float, provider, out float w ) )
+		var xText = text[componentRanges[0]];
+		var yText = text[componentRanges[1]];
+		var zText = text[componentRanges[2]];
+		var wText = text[componentRanges[3]];
+
+		if ( !float.TryParse( xText, NumberStyles.Float, provider, out float x ) ||
+			!float.TryParse( yText, NumberStyles.Float, provider, out float y ) ||
+			!float.TryParse( zText, NumberStyles.Float, provider, out float z ) ||
+			!float.TryParse( wText, NumberStyles.Float, provider, out float w ) )
 		{
 			return false;
 		}

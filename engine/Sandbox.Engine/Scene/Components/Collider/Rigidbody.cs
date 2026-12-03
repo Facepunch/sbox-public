@@ -865,7 +865,7 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 	/// Returns true if this rigidbody is a networked proxy that should simulate physics
 	/// locally instead of being driven by network transform updates.
 	/// </summary>
-	bool ShouldSimulatePhysics =>
+	internal bool ShouldSimulatePhysics =>
 		!IsProxy ||
 		GameObject.NetworkMode != NetworkMode.Object ||
 		GameObject.Network?.Flags.Contains( NetworkFlags.NoTransformSync ) == true;
@@ -974,6 +974,11 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 			return Array.Empty<Collider>();
 		}
 	}
+
+	/// <summary>
+	/// Append touching triggers to a reusable list without allocating an enumerator.
+	/// </summary>
+	public void GetTouching( List<Collider> result ) => _collisionEvents?.GetTouching( result );
 
 	/// <summary>
 	/// A list of joints that we're connected to, if any.

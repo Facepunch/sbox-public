@@ -6,10 +6,10 @@
 @namespace Sandbox.UI.Mounts
 @inherits Panel
 
-@* Art on top, a band under it - the menu's tile shape, same as PackageCard. The whole tile is
+@* Art on top, a band under it - the menu's tile shape. The whole tile is
    the toggle when the game is installed, so there's no small target to hit. The tooltip carries
    the full name, since a long one ellipsises in the band. *@
-<root class="@StateClass @(IsBusy ? "busy" : "")" onclick=@Toggle>
+<root class="@StateClass @(IsBusy ? "busy" : "")" onclick=@Toggle onrightclick=@OpenMenu>
 
 	@* Steam serves the capsule for any app id, so even a game you don't own gets its real art. *@
 	<div class="art" style="background-image: url( @CapsuleUrl )">
@@ -149,6 +149,35 @@
 
 		busyLabel = null;
 		StateHasChanged();
+	}
+
+	/// <summary>
+	/// Right-click - turn it on or off (or install it), its Steam store page, then the third-party notices it ships with.
+	/// </summary>
+	void OpenMenu()
+	{
+		var notices = Sandbox.Mounting.Directory.GetThirdPartyNotices( Mount );
+		var onSteam = Mount.SteamAppId is not null;
+		var install = !Mount.IsInstalled && onSteam && Mount.IsOwned;
+		if ( !Mount.IsInstalled && !onSteam && notices is null ) return;
+
+		var menu = MenuProject.UI.MenuPanel.Open( this );
+
+		if ( Mount.IsInstalled )
+			menu.AddOption( Mount.IsMounted ? "eject" : "album", Mount.IsMounted ? "#menu.mounts.unmount" : "#menu.mounts.mount", Toggle );
+		else if ( install )
+			menu.AddOption( "download", "#menu.mounts.install", OpenInstall );
+
+		if ( onSteam )
+		{
+			menu.AddOption( "open_in_new", "View on Steam Store", OpenStore );
+		}
+
+		if ( notices is not null )
+		{
+			if ( Mount.IsInstalled || onSteam ) menu.AddSpacer();
+			menu.AddOption( "info", "#menu.mounts.third_party_notices", () => ModalSystem.Instance?.TextNotice( Language.GetPhrase( "menu.mounts.notices_title", new() { ["title"] = Mount.Title } ), notices ) );
+		}
 	}
 
 	void OpenStore()

@@ -3,8 +3,7 @@
 namespace Facepunch.InteropGen;
 
 /// <summary>
-/// The default wrapper applied to every non-array arg. Applies the per-argument flags (out/ref/asref/
-/// cref/cast/CastTo[...]/boxed) on top of the wrapped arg's marshalling.
+/// Applies explicitly declared argument modifiers to the underlying type conversion.
 /// </summary>
 public class ArgFlagsWrapper : ArgWrapper
 {
@@ -50,6 +49,9 @@ public class ArgFlagsWrapper : ArgWrapper
 		return cast?[7..^1];
 	}
 
+	/// <inheritdoc/>
+	internal override bool ConvertsInlineReturn => !IsVoid;
+
 	public override string NativeType => AsNativePointer( Base.NativeType );
 	public override string NativeDelegateType => AsNativePointer( Base.NativeDelegateType );
 
@@ -77,11 +79,6 @@ public class ArgFlagsWrapper : ArgWrapper
 
 	public override string FromInterop( Side side, string code = null )
 	{
-		if ( Flags == null )
-		{
-			return Base.FromInterop( side, code );
-		}
-
 		string name = code ?? Name;
 
 		if ( side == Side.Managed && HasFlag( "asref" ) )
@@ -108,17 +105,7 @@ public class ArgFlagsWrapper : ArgWrapper
 
 	public override string ToInterop( Side side, string code = null )
 	{
-		if ( Flags == null )
-		{
-			return Base.ToInterop( side, code );
-		}
-
 		string name = code ?? Name;
-
-		if ( side == Side.Managed && HasFlag( "out" ) && Base is ArgString )
-		{
-			return $"out _outptr_{name}";
-		}
 
 		if ( side == Side.Managed && HasFlag( "out" ) )
 		{

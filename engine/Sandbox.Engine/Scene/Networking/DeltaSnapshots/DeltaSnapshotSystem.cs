@@ -139,6 +139,9 @@ internal class DeltaSnapshotSystem
 		/// By <see cref="LocalSnapshotState.NetIndex"/>.
 		/// </summary>
 		public ObjectState[] Objects = new ObjectState[64];
+		private const int MaxReusableObjectStates = 128;
+		private const int MaxReusableEntryCapacity = 16;
+		private readonly Stack<ObjectState> _reusableObjectStates = new();
 
 		public ConnectionData( Connection connection )
 		{
@@ -274,13 +277,26 @@ internal class DeltaSnapshotSystem
 			if ( index >= Objects.Length )
 				Array.Resize( ref Objects, Math.Max( index + 1, Objects.Length * 2 ) );
 
-			var state = Objects[index] ??= new ObjectState();
+			var state = Objects[index] ??= _reusableObjectStates.TryPop( out var recycled ) ? recycled : new ObjectState();
 
 			if ( state.Local != local || state.ClearGeneration != local.ClearGeneration )
 				state.Reset( local );
 
 			state.EnsureSize( local.IndexCount );
 			return state;
+		}
+
+		internal void ReleaseObjectState( int index, bool canReuse )
+		{
+			if ( index >= Objects.Length || Objects[index] is not { } state )
+				return;
+
+			Objects[index] = null;
+			if ( !canReuse || state.Acked.Length > MaxReusableEntryCapacity || _reusableObjectStates.Count >= MaxReusableObjectStates )
+				return;
+
+			state.Local = null;
+			_reusableObjectStates.Push( state );
 		}
 
 		/// <summary>
@@ -316,6 +332,7 @@ internal class DeltaSnapshotSystem
 			SentSnapshots.Clear();
 			SentClusters.Clear();
 			Array.Clear( Objects );
+			_reusableObjectStates.Clear();
 		}
 
 		/// <summary>
@@ -488,11 +505,10 @@ internal class DeltaSnapshotSystem
 		if ( index < 0 || index >= _netObjects.Count || _netObjects[index] != local )
 			return;
 
-		foreach ( var c in Connections.Values )
-		{
-			if ( index < c.Objects.Length )
-				c.Objects[index] = null;
-		}
+		// A cluster being encoded may still hold a reference to the released state.
+		var canReuse = _clusterObjects.Count == 0;
+		foreach ( var connection in Connections.Values )
+			connection.ReleaseObjectState( index, canReuse );
 
 		_netObjects[index] = null;
 		_freeNetIndices.Push( index );
@@ -577,6 +593,12 @@ internal class DeltaSnapshotSystem
 	NetPacket _fitPacket;
 	int _fitEnd = -1;
 
+	// Other connections can test the same prefix. Keep its encoded length until this send completes.
+	const int OversizeMeasureByteLimit = 256 * 1024;
+	readonly record struct OversizeMeasurement( byte[] Bytes, int Length, int EncodedLength );
+	readonly Dictionary<ulong, OversizeMeasurement> _oversizeMeasurements = new();
+	int _oversizeMeasureBytes;
+
 	int Measure( ref ByteStream writer, int end, int objectCount )
 	{
 		// Encoding adds at most 4 bytes, and without an engine nothing is encoded, see SendOverride
@@ -587,13 +609,40 @@ internal class DeltaSnapshotSystem
 		WriteClusterCounts( ref writer, end, objectCount );
 		writer.Position = position;
 
-		var encoded = Connection.EncodePacket( writer.ToSpan()[..end] );
+		var message = writer.ToSpan()[..end];
+		var hash = XxHash3.HashToUInt64( message );
+		var hasMeasurement = _oversizeMeasurements.TryGetValue( hash, out var oversizeMeasurement );
+		if ( hasMeasurement && message.SequenceEqual( oversizeMeasurement.Bytes.AsSpan( 0, oversizeMeasurement.Length ) ) )
+		{
+			_rawPerEncoded = end / (float)oversizeMeasurement.EncodedLength;
+			return oversizeMeasurement.EncodedLength;
+		}
+
+		NetPacket encoded = null;
+		if ( _shared.Count != 0 )
+		{
+			var match = FindSharedMessage( message, hash );
+			if ( match >= 0 ) encoded = _shared[match].Encoded;
+		}
+
+		if ( encoded is null )
+			encoded = Connection.EncodePacket( message );
+		else
+			encoded.AddReference();
+
 		var length = encoded.Length;
 		_rawPerEncoded = end / (float)length;
 
 		if ( length > ClusterLimit )
 		{
 			encoded.Release();
+			if ( !hasMeasurement && end <= OversizeMeasureByteLimit - _oversizeMeasureBytes )
+			{
+				var copy = global::System.Buffers.ArrayPool<byte>.Shared.Rent( end );
+				message.CopyTo( copy );
+				_oversizeMeasurements.Add( hash, new( copy, end, length ) );
+				_oversizeMeasureBytes += end;
+			}
 			return length;
 		}
 
@@ -638,9 +687,20 @@ internal class DeltaSnapshotSystem
 				return;
 			}
 
-			var keep = _clusterObjects.Count - 1;
-			while ( keep > 1 && Measure( ref writer, _clusterObjects[keep].Start, keep ) > ClusterLimit )
-				keep--;
+			// The most objects that still fit. Each measure compresses the prefix, so search rather than step back one at a time,
+			// which is quadratic when a misjudged ratio lets many objects in before the first measure. The last fitting measure
+			// is the one kept, so Close reuses its encoding.
+			// Usually all but the last object fit, so try that first.
+			int keep = 1, over = _clusterObjects.Count - 1;
+			if ( over > 1 && Measure( ref writer, _clusterObjects[over].Start, over ) <= ClusterLimit ) keep = over;
+			else over--;
+
+			while ( keep < over )
+			{
+				var mid = (keep + over + 1) / 2;
+				if ( Measure( ref writer, _clusterObjects[mid].Start, mid ) <= ClusterLimit ) keep = mid;
+				else over = mid - 1;
+			}
 
 			Carry( target, ref writer, (ushort)(firstClusterId + clusters), keep );
 			clusters++;
@@ -696,22 +756,37 @@ internal class DeltaSnapshotSystem
 			_clusterObjects[i] = _clusterObjects[i] with { FirstEntry = _clusterObjects[i].FirstEntry - used };
 	}
 
-	void WriteObject( ref ByteStream writer, LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
+	// Keep the field order and sizes identical to the individual reads in the packet decoder.
+	[StructLayout( LayoutKind.Sequential, Pack = 1 )]
+	readonly struct ClusterObjectHeader( ushort version, uint snapshotId, Guid objectId, ushort entryCount )
 	{
-		writer.Write( local.Version );
-		writer.Write( local.SnapshotId );
-		writer.Write( local.ObjectId );
-		WriteEntries( ref writer, entries );
+		public readonly ushort Version = version;
+		public readonly uint SnapshotId = snapshotId;
+		public readonly Guid ObjectId = objectId;
+		public readonly ushort EntryCount = entryCount;
 	}
 
-	static void WriteEntries( ref ByteStream writer, List<LocalSnapshotState.Entry> entries )
+	[StructLayout( LayoutKind.Sequential, Pack = 1 )]
+	readonly struct SnapshotEntryHeader( int slot, int length )
 	{
-		writer.Write( (ushort)entries.Count );
+		public readonly int Slot = slot;
+		public readonly int Length = length;
+	}
 
+	void WriteObject( ref ByteStream writer, LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
+	{
+		writer.Write( new ClusterObjectHeader( local.Version, local.SnapshotId, local.ObjectId, (ushort)entries.Count ) );
+		WriteEntryData( ref writer, entries );
+	}
+
+	static void WriteEntryData( ref ByteStream writer, List<LocalSnapshotState.Entry> entries )
+	{
 		foreach ( var entry in entries )
 		{
-			writer.Write( entry.Slot );
-			writer.WriteArray( entry.Value );
+			var value = entry.Value;
+			writer.Write( new SnapshotEntryHeader( entry.Slot, value?.Length ?? -1 ) );
+			if ( value is { Length: > 0 } )
+				writer.Write( value );
 		}
 	}
 
@@ -1036,6 +1111,8 @@ internal class DeltaSnapshotSystem
 	private readonly List<LocalSnapshotState.Entry> _needed = new();
 	private ushort _nextClusterId;
 
+	static readonly ProfileScope CpuSendClusters = new( "Snapshots.SendClusters" );
+
 	/// <summary>
 	/// Send a delta snapshot for a set of networked objects to the specified connections.
 	/// </summary>
@@ -1095,6 +1172,8 @@ internal class DeltaSnapshotSystem
 		if ( _pending.Count == 0 )
 			return;
 
+		using var sendClusters = CpuSendClusters.Start();
+
 		var firstClusterId = _nextClusterId;
 		var clustersUsed = 0;
 
@@ -1108,6 +1187,10 @@ internal class DeltaSnapshotSystem
 		}
 		finally
 		{
+			foreach ( var measurement in _oversizeMeasurements.Values )
+				global::System.Buffers.ArrayPool<byte>.Shared.Return( measurement.Bytes );
+			_oversizeMeasurements.Clear();
+			_oversizeMeasureBytes = 0;
 			FlushShared();
 		}
 
@@ -1275,16 +1358,23 @@ internal class DeltaSnapshotSystem
 	private readonly List<SharedMessage> _shared = new();
 	private readonly Stack<List<Connection>> _targetLists = new();
 
-	ref SharedMessage Share( ReadOnlySpan<byte> message )
+	int FindSharedMessage( ReadOnlySpan<byte> message, ulong hash )
 	{
-		var hash = XxHash3.HashToUInt64( message );
 		var shared = CollectionsMarshal.AsSpan( _shared );
-
 		for ( var i = 0; i < shared.Length; i++ )
 		{
 			if ( shared[i].Hash == hash && message.SequenceEqual( shared[i].Bytes.AsSpan( 0, shared[i].Length ) ) )
-				return ref shared[i];
+				return i;
 		}
+		return -1;
+	}
+
+	ref SharedMessage Share( ReadOnlySpan<byte> message )
+	{
+		var hash = XxHash3.HashToUInt64( message );
+		var match = FindSharedMessage( message, hash );
+		if ( match >= 0 )
+			return ref CollectionsMarshal.AsSpan( _shared )[match];
 
 		var copy = global::System.Buffers.ArrayPool<byte>.Shared.Rent( message.Length );
 		message.CopyTo( copy );
@@ -1416,7 +1506,8 @@ internal class DeltaSnapshotSystem
 		writer.Write( local.Version );
 		writer.Write( local.SnapshotId );
 		writer.Write( SendTime );
-		WriteEntries( ref writer, entries );
+		writer.Write( (ushort)entries.Count );
+		WriteEntryData( ref writer, entries );
 
 		return writer;
 	}

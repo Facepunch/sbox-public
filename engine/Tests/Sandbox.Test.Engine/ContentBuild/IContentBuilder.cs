@@ -35,6 +35,11 @@ public sealed record BuildOptions
 	public bool Force { get; init; }
 
 	/// <summary>
+	/// Publish generated textures in the source's own asset root, as the command-line build does.
+	/// </summary>
+	public bool PublishTransientsWithAssets { get; init; }
+
+	/// <summary>
 	/// Global compile settings, as resourcecompiler arguments (e.g. -maxcompiledtextureres 4).
 	/// </summary>
 	public IReadOnlyList<string> CompilerArgs { get; init; } = [];
@@ -47,7 +52,8 @@ public sealed record BuildOptions
 
 /// <param name="Success">Every selected asset compiled and nothing was cancelled.</param>
 /// <param name="Failed">Root-relative source paths that failed to compile.</param>
-/// <param name="Jobs">Root-relative sources given to a compiler this build, in dispatch order (not generated children).</param>
+/// <param name="Jobs">Root-relative sources given to a compiler this build, in dispatch order, including generated textures
+/// built as child sources of their own.</param>
 /// <param name="Log">Compiler output, for failure messages.</param>
 /// <param name="Reruns">Compiles discarded and run again because what they read wasn't known in time; a source
 /// appears in <paramref name="Jobs"/> twice only for this. Scenarios require none.</param>

@@ -3,7 +3,7 @@ include "soundsystem/soundsystem.h"
 include "soundsystem/mp3_helpers.h"
 
 [small]
-native struct AudioDeviceDesc is NativeEngine.AudioDeviceDesc;
+native struct AudioDeviceDesc as NativeEngine.AudioDeviceDesc;
 
 
 native accessor g_pSoundSystemInternal as g_pSoundSystem
@@ -29,14 +29,9 @@ native class CSimplePCMWaveData
 	void ParseMP3File( CastTo[uint8*] void* pData, CastTo[size_t] int nDataSize );	
 	bool ParseOGGFile( CastTo[uint8*] void* pData, CastTo[size_t] int nDataSize );	
 
-	inline void* GetPCMData()
+	inline byte[] TakePCMData()
 	{
-		return self->m_pcmData.Base();
-	}
-
-	inline int GetPCMSize()
-	{
-		return self->m_pcmData.TellMaxPut();
+		return InteropBytes::TakeBuffer( self->m_pcmData );
 	}
 
 	uint m_nFormat;

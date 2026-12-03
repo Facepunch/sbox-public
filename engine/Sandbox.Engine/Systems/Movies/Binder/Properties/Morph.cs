@@ -14,7 +14,8 @@ file sealed record MorphProperty( ITrackProperty<MorphAccessor?> Parent, string 
 	public float Value
 	{
 		get => Parent.Value?.Get( Name ) ?? default;
-		set => Parent.Value?.Set( Name, value );
+		// The timeline has already interpolated the weight for this playhead time.
+		set => Parent.Value?.Set( Name, value, 0 );
 	}
 
 	ITrackTarget ITrackProperty.Parent => Parent;

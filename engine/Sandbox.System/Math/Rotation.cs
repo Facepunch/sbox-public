@@ -481,7 +481,7 @@ public struct Rotation : System.IEquatable<Rotation>, IParsable<Rotation>, IInte
 	/// <summary>
 	/// Smoothly move towards the target rotation
 	/// </summary>
-	[ActionGraphNode( "rotation.smoothdamp" ), Pure, Group( "Math/Geometry/Rotation" )]
+	[Pure, Group( "Math/Geometry/Rotation" )]
 	public static Rotation SmoothDamp( Rotation current, in Rotation target, ref Vector3 velocity, float smoothTime, float deltaTime )
 	{
 		// If smoothing time is zero, directly jump to target (independent of timestep)
@@ -517,7 +517,7 @@ public struct Rotation : System.IEquatable<Rotation>, IParsable<Rotation>, IInte
 	{
 		normal = normal.Normal;
 
-		var axis = new Vector3[6];
+		Span<Vector3> axis = stackalloc Vector3[6];
 		axis[0] = Forward;
 		axis[1] = Left;
 		axis[2] = Up;
@@ -583,28 +583,46 @@ public struct Rotation : System.IEquatable<Rotation>, IParsable<Rotation>, IInte
 		if ( string.IsNullOrWhiteSpace( str ) )
 			return false;
 
-		str = str.Trim( '[', ']', ' ', '\n', '\r', '\t', '"' );
+		return TryParseComponents( str.AsSpan(), provider, out result );
+	}
 
-		var components = str.Split( new[] { ' ', ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries );
+	// Also used by JSON readers to parse their stack buffer.
+	internal static bool TryParseComponents( ReadOnlySpan<char> text, IFormatProvider provider, out Rotation result )
+	{
+		result = Identity;
+		text = text.Trim( "[] \n\r\t\"" );
 
-		if ( components.Length == 4 )
+		// One extra range lets us reject inputs with too many components.
+		Span<Range> componentRanges = stackalloc Range[5];
+		var componentCount = text.SplitAny( componentRanges, " ,;\n\r", StringSplitOptions.RemoveEmptyEntries );
+
+		if ( componentCount == 4 )
 		{
 			// Try to parse as a Rotation (x, y, z, w)
-			if ( float.TryParse( components[0], NumberStyles.Float, provider, out float x ) &&
-				float.TryParse( components[1], NumberStyles.Float, provider, out float y ) &&
-				float.TryParse( components[2], NumberStyles.Float, provider, out float z ) &&
-				float.TryParse( components[3], NumberStyles.Float, provider, out float w ) )
+			var xText = text[componentRanges[0]];
+			var yText = text[componentRanges[1]];
+			var zText = text[componentRanges[2]];
+			var wText = text[componentRanges[3]];
+
+			if ( float.TryParse( xText, NumberStyles.Float, provider, out float x ) &&
+				float.TryParse( yText, NumberStyles.Float, provider, out float y ) &&
+				float.TryParse( zText, NumberStyles.Float, provider, out float z ) &&
+				float.TryParse( wText, NumberStyles.Float, provider, out float w ) )
 			{
 				result = new Rotation( x, y, z, w );
 				return true;
 			}
 		}
-		else if ( components.Length == 3 )
+		else if ( componentCount == 3 )
 		{
 			// Try to parse as Euler angles (pitch, yaw, roll)
-			if ( float.TryParse( components[0], NumberStyles.Float, provider, out float pitch ) &&
-				float.TryParse( components[1], NumberStyles.Float, provider, out float yaw ) &&
-				float.TryParse( components[2], NumberStyles.Float, provider, out float roll ) )
+			var pitchText = text[componentRanges[0]];
+			var yawText = text[componentRanges[1]];
+			var rollText = text[componentRanges[2]];
+
+			if ( float.TryParse( pitchText, NumberStyles.Float, provider, out float pitch ) &&
+				float.TryParse( yawText, NumberStyles.Float, provider, out float yaw ) &&
+				float.TryParse( rollText, NumberStyles.Float, provider, out float roll ) )
 			{
 				var angles = new Angles( pitch, yaw, roll );
 				result = angles.ToRotation();

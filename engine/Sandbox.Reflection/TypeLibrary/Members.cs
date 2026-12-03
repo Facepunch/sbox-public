@@ -15,11 +15,25 @@ public partial class TypeLibrary
 	public IReadOnlyList<(MethodDescription Method, T Attribute)> GetMethodsWithAttribute<T>( bool onlyStatic = true ) where T : Attribute
 	{
 		return Cached( HashCode.Combine( "GetMethodsWithAttribute", typeof( T ), onlyStatic ), (Library: this, OnlyStatic: onlyStatic),
-						static s => s.Library.typedata.Values.SelectMany( x => x.Members )
-								.OfType<MethodDescription>()
-								.Where( x => x.IsStatic || !s.OnlyStatic )
-								.SelectMany( x => x.Attributes.OfType<T>().Select<T, (MethodDescription Method, T Attribute)>( y => new( x, y ) ) )
-								.ToImmutableList() );
+			static s =>
+			{
+				var matches = ImmutableList.CreateBuilder<(MethodDescription Method, T Attribute)>();
+				foreach ( var type in s.Library.typedata.Values )
+				{
+					foreach ( var method in type.Methods )
+					{
+						if ( s.OnlyStatic && !method.IsStatic ) continue;
+
+						foreach ( var attribute in method.Attributes )
+						{
+							if ( attribute is T match )
+								matches.Add( (method, match) );
+						}
+					}
+				}
+
+				return matches.ToImmutable();
+			} );
 	}
 
 	/// <summary>

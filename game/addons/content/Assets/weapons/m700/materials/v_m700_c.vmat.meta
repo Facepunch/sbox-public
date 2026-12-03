@@ -1,0 +1,26 @@
+{
+  "guid": "fdbd5f65-4e29-488a-88be-5aaab0c172c4",
+  "publish": {
+    "Enabled": false,
+    "ProjectConfig": {
+      "Title": "V M 700 C",
+      "Type": "material",
+      "Org": "local",
+      "Ident": "v_m700_c",
+      "Schema": 0,
+      "IncludeSourceFiles": false,
+      "Resources": null,
+      "PublishUsedAssetsOnly": false,
+      "PackageReferences": null,
+      "EditorReferences": null,
+      "Mounts": null,
+      "IsStandaloneOnly": false,
+      "AI": {
+        "EnableMcpCommunication": true
+      },
+      "Metadata": {
+        "SingleAssetSource": "weapons/m700/materials/v_m700_c.vmat"
+      }
+    }
+  }
+}

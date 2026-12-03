@@ -373,6 +373,36 @@ public class ByteStreamTest
 		}
 	}
 
+	[TestMethod]
+	[DoNotParallelize]
+	public void CopyCannotReadUnwrittenBufferAfterGrow()
+	{
+		const int size = 4096;
+
+		var stale = ArrayPool<byte>.Shared.Rent( size * 2 );
+		Array.Fill( stale, (byte)0xAA );
+		ArrayPool<byte>.Shared.Return( stale );
+
+		var a = ByteStream.Create( 16 );
+		var b = a;
+
+		try
+		{
+			b.Write( new byte[size] );
+			a.EnsureCanWrite( size + 1 );
+
+			var data = b.ToArray();
+
+			Assert.AreEqual( size, data.Length );
+			Assert.IsTrue( data.All( x => x == 0 ), "ByteStream copy read pooled bytes that were never written" );
+		}
+		finally
+		{
+			a.Dispose();
+			ArrayPool<byte>.Shared.Return( ArrayPool<byte>.Shared.Rent( size * 2 ), clearArray: true );
+		}
+	}
+
 	/// <summary>
 	/// We were getting rare access violations when decompressing a <see cref="ByteStream"/>.
 	/// </summary>

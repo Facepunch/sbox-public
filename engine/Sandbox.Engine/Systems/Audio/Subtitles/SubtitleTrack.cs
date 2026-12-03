@@ -4,7 +4,7 @@ namespace Sandbox;
 
 /// <summary>
 /// A sound's subtitle track - individual words over time, authored in the sound
-/// editor and stored in the sound's .meta file. Sample <see cref="WordIndexAt"/>
+/// editor or created at runtime. Sample <see cref="WordIndexAt"/>
 /// at the sound's playback time to show subtitles word by word, karaoke style.
 /// </summary>
 public sealed class SubtitleTrack
@@ -53,8 +53,13 @@ public sealed class SubtitleTrack
 	/// </summary>
 	public string Text { get; }
 
-	internal SubtitleTrack( IEnumerable<Word> words )
+	/// <summary>
+	/// Create a track from timed words. Times are in seconds from the start of
+	/// the sound. Copies and sorts the words by start time, ignoring blank text.
+	/// </summary>
+	public SubtitleTrack( IEnumerable<Word> words )
 	{
+		ArgumentNullException.ThrowIfNull( words );
 		_words = words.Where( x => !string.IsNullOrWhiteSpace( x.Text ) ).OrderBy( x => x.StartTime ).ToArray();
 		Duration = _words.Length > 0 ? _words.Max( x => x.EndTime ) : 0.0f;
 
@@ -67,6 +72,33 @@ public sealed class SubtitleTrack
 		}
 
 		Text = sb.ToString();
+	}
+
+	/// <summary>
+	/// Create a track from plain text when word timings aren't available.
+	/// Words share the duration in proportion to their length.
+	/// </summary>
+	public static SubtitleTrack FromText( string text, float duration )
+	{
+		if ( !float.IsFinite( duration ) || duration <= 0 )
+			throw new ArgumentOutOfRangeException( nameof( duration ) );
+
+		var parts = (text ?? "").Split( (char[])null, StringSplitOptions.RemoveEmptyEntries );
+		var words = new List<Word>( parts.Length );
+		var totalWeight = 0;
+		foreach ( var part in parts )
+			totalWeight += part.Length;
+
+		var weight = 0;
+		foreach ( var part in parts )
+		{
+			var start = duration * ((float)weight / totalWeight);
+			weight += part.Length;
+			var end = duration * ((float)weight / totalWeight);
+			words.Add( new Word { Text = part, StartTime = start, EndTime = end } );
+		}
+
+		return new SubtitleTrack( words );
 	}
 
 	/// <summary>

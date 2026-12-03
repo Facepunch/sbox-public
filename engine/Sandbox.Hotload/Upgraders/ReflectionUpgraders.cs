@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
@@ -19,7 +20,7 @@ namespace Sandbox.Upgraders
 		{
 			if ( oldInstance is Assembly oldAsm )
 			{
-				newInstance = Swaps.TryGetValue( oldAsm, out var swapAsm ) ? swapAsm : oldAsm;
+				newInstance = TryGetTypeReplacement( oldAsm, out var swapAsm ) ? swapAsm : oldAsm;
 				return true;
 			}
 
@@ -74,7 +75,7 @@ namespace Sandbox.Upgraders
 
 			if ( oldMethod.IsGenericMethodDefinition || oldMethod.IsConstructedGenericMethod )
 			{
-				return newMethod.IsGenericMethodDefinition;
+				return newMethod.IsGenericMethodDefinition && oldMethod.GetGenericArguments().Length == newMethod.GetGenericArguments().Length;
 			}
 
 			return !newMethod.IsGenericMethodDefinition;
@@ -93,23 +94,26 @@ namespace Sandbox.Upgraders
 			var match = newType.GetMembers( bFlags )
 				.FirstOrDefault( x => IsMatchingMember( orig, x ) );
 
-			if ( orig is MethodInfo { IsConstructedGenericMethod: true } oldMethod
-				&& match is MethodInfo { IsGenericMethodDefinition: true } newMethod )
+			return orig is MethodInfo { IsConstructedGenericMethod: true } oldMethod && match is MethodInfo newMethod
+				? BindGenericArguments( newMethod, oldMethod.GetGenericArguments() )
+				: match;
+		}
+
+		internal MethodInfo BindGenericArguments( MethodInfo replacement, IEnumerable<Type> oldArguments )
+		{
+			var arguments = oldArguments.Select( GetNewType ).ToArray();
+			if ( arguments.Any( type => type is null ) )
+				return null;
+
+			try
 			{
-				var newTypeArgs = oldMethod
-					.GetGenericArguments()
-					.Select( GetNewType )
-					.ToArray();
-
-				if ( newTypeArgs.Any( x => x == null ) )
-				{
-					return null;
-				}
-
-				match = newMethod.MakeGenericMethod( newTypeArgs );
+				return replacement.MakeGenericMethod( arguments );
 			}
-
-			return match;
+			catch ( ArgumentException )
+			{
+				// The incoming definition can tighten its constraints.
+				return null;
+			}
 		}
 
 		protected override bool OnTryCreateNewInstance( object oldInstance, out object newInstance )
@@ -127,15 +131,16 @@ namespace Sandbox.Upgraders
 			if ( oldMember.DeclaringType == null )
 				return true;
 
-			if ( oldMember is MethodInfo oldMethod && DelegateUpgrader.IsCompilerGenerated( oldMethod ) )
+			var declaringType = GetNewType( oldMember.DeclaringType );
+			if ( declaringType == oldMember.DeclaringType && oldMember is not MethodBase { IsConstructedGenericMethod: true } )
+				return true;
+
+			// Other generators also use angle brackets for helpers. Only C# lambda names need lambda matching.
+			if ( oldMember is MethodInfo oldMethod && DelegateUpgrader.GetLambdaMethodInfo( oldMethod, out _, out _, out _ ) )
 			{
 				newInstance = GetUpgrader<DelegateUpgrader>().GetMatchingLambdaMethod( oldMethod );
 				return true;
 			}
-
-			var declaringType = GetNewType( oldMember.DeclaringType );
-			if ( declaringType == oldMember.DeclaringType && oldMember is not MethodBase { IsConstructedGenericMethod: true } )
-				return true;
 
 			newInstance = GetMatchingMember( oldMember, declaringType );
 			return true;

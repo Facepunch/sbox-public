@@ -1,0 +1,26 @@
+{
+  "guid": "cff73eb4-c67b-4e52-bd2f-28e291d14037",
+  "publish": {
+    "Enabled": false,
+    "ProjectConfig": {
+      "Title": "V Physgun B",
+      "Type": "material",
+      "Org": "local",
+      "Ident": "v_physgun_b",
+      "Schema": 0,
+      "IncludeSourceFiles": false,
+      "Resources": null,
+      "PublishUsedAssetsOnly": false,
+      "PackageReferences": null,
+      "EditorReferences": null,
+      "Mounts": null,
+      "IsStandaloneOnly": false,
+      "AI": {
+        "EnableMcpCommunication": true
+      },
+      "Metadata": {
+        "SingleAssetSource": "weapons/physgun/v_physgun_b.vmat"
+      }
+    }
+  }
+}

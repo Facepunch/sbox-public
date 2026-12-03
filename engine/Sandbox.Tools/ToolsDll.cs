@@ -2,6 +2,7 @@ using NativeEngine;
 using Sandbox.Audio;
 using Sandbox.Engine;
 using Sandbox.Engine.Settings;
+using Sandbox.Diagnostics;
 using Sandbox.Internal;
 using Sandbox.Modals;
 using System;
@@ -10,6 +11,10 @@ namespace Sandbox;
 
 internal class ToolsDll : IToolsDll
 {
+	static readonly ProfileScope CpuNativeFrame = new( "Editor.NativeFrame" );
+	static readonly ProfileScope CpuIdle = new( "Editor.Idle" );
+	static readonly ProfileScope CpuUnload = new( "Editor.UnloadPending" );
+
 	static Logger log = new Logger( "ToolsDll" );
 
 	PackageLoader.Enroller AssemblyEnroller { get; set; }
@@ -30,6 +35,25 @@ internal class ToolsDll : IToolsDll
 	/// <inheritdoc />
 	public bool IsApplicationActive => Native.QApp.IsApplicationActive();
 
+	async Task<Bitmap> IToolsDll.LoadTextureThumbnailAsync( string path, System.Threading.CancellationToken token )
+	{
+		var asset = AssetSystem.FindByPath( path );
+		if ( asset is null || (asset.AssetType != AssetType.ImageFile && asset.AssetType != AssetType.Texture) ) return null;
+
+		var thumbnail = await AssetThumbnail.GetThumbnailFileAsync( asset, generateIfMissing: true ).WaitAsync( token );
+		if ( thumbnail is null ) return null;
+
+		try
+		{
+			return await Task.Run( () => Bitmap.CreateFromBytes( System.IO.File.ReadAllBytes( thumbnail ) ), token );
+		}
+		catch ( System.IO.FileNotFoundException )
+		{
+			// The Asset Browser can invalidate a thumbnail while we're opening it.
+			return null;
+		}
+	}
+
 	public void Bootstrap()
 	{
 		EditorEvent.Init();
@@ -47,6 +71,9 @@ internal class ToolsDll : IToolsDll
 		Mixer.ResetToDefault();
 
 		EditorShortcuts.RegisterShortcuts();
+
+		// A lost Borealis.Vulkan device saves copies of unsaved scenes before the editor exits
+		BorealisVulkanDeviceLost.SaveRecoveryCopies = SceneRecovery.SaveCopies;
 	}
 
 	/// <summary>
@@ -58,9 +85,12 @@ internal class ToolsDll : IToolsDll
 		EditorTypeLibrary = new Sandbox.Internal.TypeLibrary();
 		EditorTypeLibrary.AddIntrinsicTypes();
 		EditorTypeLibrary.AddAssembly( typeof( Vector3 ).Assembly, false );
+		EditorTypeLibrary.AddAssembly( typeof( BaseFileSystem ).Assembly, false );
+		EditorTypeLibrary.AddAssembly( typeof( Sandbox.Internal.TypeLibrary ).Assembly, false );
 		EditorTypeLibrary.AddAssembly( typeof( ToolsDll ).Assembly, true ); // editor can access everything anyway
 		EditorTypeLibrary.AddAssembly( typeof( EngineLoop ).Assembly, false );
 		EditorTypeLibrary.AddAssembly( typeof( Facepunch.ActionGraphs.ActionGraph ).Assembly, false );
+		EditorTypeLibrary.AddAssembly( typeof( Mounting.BaseGameMount ).Assembly, false );
 
 		Sandbox.Internal.TypeLibrary.Editor = EditorTypeLibrary;
 	}
@@ -68,8 +98,11 @@ internal class ToolsDll : IToolsDll
 	public void Exiting()
 	{
 		EditorEvent.Run( "app.exit" );
+		EditorScene.SaveState();
 		EditorCookie?.Save();
 		ProjectCookie?.Save();
+
+		EditorUtility.RestartIfRequested();
 	}
 
 	public void RunEvent( string name ) => EditorEvent.Run( name );
@@ -82,10 +115,13 @@ internal class ToolsDll : IToolsDll
 	/// this method exists because we can't access the scene editor session from GameMenuDll to render cameras in the game viewport FROM the editor scene
 	/// and we probably don't want to either
 	/// </summary>
+	public void OnRenderAhead() => SceneRenderingWidget.PreFrameAhead();
+
 	public void OnRender()
 	{
-		SceneRenderingWidget.RenderAll();
+		// Panel surfaces first: the game view's frame, drawn last, goes to the render thread
 		PanelSurfaceWidget.RenderAll();
+		SceneRenderingWidget.RenderAll();
 	}
 
 	public bool ConsoleFocus()
@@ -177,11 +213,11 @@ internal class ToolsDll : IToolsDll
 			{
 				EditorEvent.RegisterAssembly( assembly.Assembly );
 				ConVarSystem.AddAssembly( assembly.Assembly, $"editor.{assembly.Name.Replace( ".editor", "" )}" );
-				Sandbox.Mounting.Directory.AddAssembly( assembly.Assembly );
 			}
 
 			EditorTypeLibrary.AddAssembly( assembly.Assembly, true );
 			GameData.AddAssembly( assembly.Assembly );
+			Sandbox.Mounting.Directory.AddAssembly( assembly.Assembly, (assembly.Package as LocalPackage)?.Project?.FileSystem, exposeMountTypes: !assembly.IsEditorAssembly );
 
 			if ( !StartupLoadProject.IsLoading )
 			{
@@ -201,11 +237,11 @@ internal class ToolsDll : IToolsDll
 			{
 				EditorEvent.UnregisterAssembly( outgoing.Assembly );
 				ConVarSystem.RemoveAssembly( outgoing.Assembly );
-				Sandbox.Mounting.Directory.RemoveAssembly( outgoing.Assembly );
 			}
 
 			EditorTypeLibrary.RemoveAssembly( outgoing.Assembly );
 			GameData.RemoveAssembly( outgoing.Assembly );
+			Sandbox.Mounting.Directory.RemoveAssembly( outgoing.Assembly );
 			ManagedTools.AssembliesDirty = true;
 		};
 
@@ -259,6 +295,10 @@ internal class ToolsDll : IToolsDll
 	private void OnPackageInstalled( PackageManager.ActivePackage package, string context )
 	{
 		log.Trace( $"OnPackageInstalled: {package.Package.FullIdent} {context}" );
+
+		// A game's packages stay out of the editor, except local mount projects: the editor registers their mounts, and
+		// the game install of an open mount project enrolls the assembly it compiled after its local install.
+		if ( context == "game" && package.Package is not LocalPackage { TypeName: "mount" } ) return;
 
 		// only load if a tools context
 		if ( context != "tools" && context != "hammer" && package.Package is not LocalPackage ) return;
@@ -349,7 +389,12 @@ internal class ToolsDll : IToolsDll
 		{
 			var playWidget = GameMode.PlayWidget;
 			var window = playWidget is not null ? GameMode.PlayWindow : WindowInput.GetEditorMainWindow();
-			return new( window, playWidget?.SwapChain ?? default, RenderSettings.Instance.VSync );
+
+			// No SDL window wraps the play widget here (Linux, macOS): its size and scale are Qt's to give
+			if ( playWidget is not null && window == IntPtr.Zero )
+				return new( window, RenderSettings.Instance.VSync, playWidget.Size * playWidget.DpiScale, playWidget.DpiScale );
+
+			return new( window, RenderSettings.Instance.VSync );
 		}
 	}
 
@@ -362,27 +407,10 @@ internal class ToolsDll : IToolsDll
 	{
 		using ( Sandbox.Diagnostics.PerformanceStats.Timings.Editor.Scope() )
 		{
-			g_pToolFramework2.Tools_RunFrame();
-			g_pToolFramework2.Tools_OnIdle( 0 );
-			g_pToolFramework2.Tools_UnloadPending();
+			using ( CpuNativeFrame.Start() ) g_pToolFramework2.Tools_RunFrame();
+			using ( CpuIdle.Start() ) g_pToolFramework2.Tools_OnIdle( 0 );
+			using ( CpuUnload.Start() ) g_pToolFramework2.Tools_UnloadPending();
 		}
-	}
-
-	/// <summary>
-	/// Return a thumbnail for this asset. This is used by the ThumbLoader, which allows people to load
-	/// thumbs using thumb:resource/path.vmdl etc.
-	/// </summary>
-	public async Task<Bitmap> GetThumbnail( string filename )
-	{
-		var asset = AssetSystem.FindByPath( filename );
-		if ( asset is null ) return null;
-
-		var thumb = await AssetThumbnail.GetAssetThumbAsync( asset );
-		if ( thumb is null ) return null;
-
-		// Sorry - we have no fast GetPixels
-		var pixels = thumb.GetPng();
-		return Bitmap.CreateFromBytes( pixels );
 	}
 
 	/// <summary>

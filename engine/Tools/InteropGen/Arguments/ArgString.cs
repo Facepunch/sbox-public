@@ -1,13 +1,43 @@
 ﻿namespace Facepunch.InteropGen;
 
-[TypeName( "string" )]
+/// <summary>
+/// Marshals UTF-8 strings, including native results returned as InteropString.
+/// </summary>
 public class ArgString : Arg
 {
+	internal bool IsNativeReturn { get; set; }
+	private bool IsCallbackReturn => IsReturn && !IsNativeReturn;
+
+	/// <inheritdoc/>
+	internal override bool ConvertsInlineReturn => !IsNativeReturn || HasFlag( "stable" );
+
+	/// <inheritdoc/>
+	public override string DefaultValue => IsNativeReturn ? "{}" : base.DefaultValue;
+	/// <inheritdoc/>
 	public override string ManagedType => "string";
+	/// <inheritdoc/>
 	public override string ManagedDelegateType => "IntPtr";
-	public override string NativeType => "const char*";
+	/// <inheritdoc/>
+	public override string NativeType => IsCallbackReturn ? "CUtlString" : "const char*";
+	/// <inheritdoc/>
 	public override bool WrapsManagedCall => true;
 
+	/// <inheritdoc/>
+	public override string DelegateType( Side side, Dir dir )
+	{
+		if ( IsCallbackReturn )
+			return side == Side.Native ? "InteropString" : "global::Sandbox.InteropData";
+
+		// A field shares one Arg between its getter and setter. Only its getter returns InteropString.
+		return (IsNativeReturn, side, dir) switch
+		{
+			(true, Side.Native, Dir.Outgoing ) => "InteropString",
+			(true, Side.Managed, Dir.Incoming ) => "global::Sandbox.InteropData",
+			_ => base.DelegateType( side, dir )
+		};
+	}
+
+	/// <inheritdoc/>
 	public override string ReturnWrapCall( string call, Side side )
 	{
 		if ( side != Side.Native )
@@ -15,47 +45,39 @@ public class ArgString : Arg
 			return base.ReturnWrapCall( call, side );
 		}
 
-		// A "stable" return is guaranteed by the def to outlive the call, so we can skip the
-		// defensive copy into the thread local that SafeReturnString does.
-		if ( HasFlag( "stable" ) )
-		{
-			return $"return (const char*) {call};";
-		}
+		if ( IsCallbackReturn )
+			return $"return ({call}).TakeCallbackResult();";
 
-		return $"return (const char*) SafeReturnString( (const char *) {call} );";
+		return HasFlag( "stable" )
+			? $"return InteropString::BorrowString( {call} );"
+			: base.ReturnWrapCall( call, side );
 	}
 
+	/// <inheritdoc/>
 	public override string ToInterop( Side side, string code = null )
 	{
 		code ??= Name;
 
 		return side == Side.Managed
-			? IsReturn ? $"{StringTools}.GetTemporaryStringPointerForNative( {code} )" : $"_str_{code}.Pointer"
+			? IsCallbackReturn ? $"global::Sandbox.InteropData.FromCallbackString( {code} )" : $"_str_{code}.Pointer"
 			: base.ToInterop( side, code );
 	}
 
+	/// <inheritdoc/>
 	public override string FromInterop( Side side, string code = null )
 	{
 		code ??= Name;
 
-		return side == Side.Managed ? $"{StringTools}.GetString( {code} )" : base.ToInterop( side, code );
+		if ( side == Side.Native )
+			return base.FromInterop( side, code );
+
+		return IsNativeReturn ? $"{code}.TakeString()" : $"{StringTools}.GetString( {code} )";
 	}
 
+	/// <inheritdoc/>
 	public override string WrapFunctionCall( string functionCall, Side side )
 	{
-		if ( side == Side.Managed && HasFlag( "out" ) )
-		{
-			return $"IntPtr _outptr_{Name} = default;\n\n" +
-				$"try\n" +
-				$"{{\n" +
-				$"	{functionCall}\n" +
-				$"}}\n" +
-				$"finally\n" +
-				$"{{\n" +
-				$"	{Name} = {StringTools}.GetString( _outptr_{Name} );\n" +
-				$"}}\n";
-		}
-		else if ( side == Side.Managed )
+		if ( side == Side.Managed )
 		{
 			return $"var _str_{Name} = new {StringTools}.InteropString( {Name}, stackalloc byte[256] ); try {{ {functionCall} }} finally {{ _str_{Name}.Free(); }} ";
 		}

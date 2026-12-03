@@ -18,7 +18,7 @@ public class WaterPlanarReflectionTests
 	public void OnlyTheLargestPlanarWaterCaptures()
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		int previousDownsample = WaterBody.PlanarDownsampleFactor;
 		var scene = new Scene();
@@ -69,8 +69,7 @@ public class WaterPlanarReflectionTests
 						EnableUI = false,
 						EnableDebugOverlays = false
 					} ) );
-					g_pRenderDevice.Present( IntPtr.Zero );
-					g_pRenderDevice.ForceFlushGPU( IntPtr.Zero );
+					Graphics.FlushGPU();
 					EngineLoop.DrainFrameEndDisposables();
 					RenderTarget.EndOfFrame();
 					EngineLoop.RunAsyncTasks();
@@ -97,8 +96,7 @@ public class WaterPlanarReflectionTests
 				EnableUI = false,
 				EnableDebugOverlays = false
 			} ) );
-			g_pRenderDevice.Present( IntPtr.Zero );
-			g_pRenderDevice.ForceFlushGPU( IntPtr.Zero );
+			Graphics.FlushGPU();
 			EngineLoop.DrainFrameEndDisposables();
 			RenderTarget.EndOfFrame();
 			EngineLoop.RunAsyncTasks();

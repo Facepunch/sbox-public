@@ -879,12 +879,11 @@
 				"png",
 				"tga",
 				"exr",
-				"tiff",
-				"tif",
-				"psd",
 				"pfm",
 				"ies",
 				"webp",
+				"jpeg",
+				"svg",
 			]
 			m_Category = "Rendering"
 		},

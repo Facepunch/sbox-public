@@ -1,0 +1,319 @@
+{
+  "__guid": "ff854a0d-c71a-4ceb-bcc9-c7df2b0a993f",
+  "GameObjects": [
+    {
+      "__guid": "cc761db6-4bf5-4e3d-9b07-bedb7d3c3b68",
+      "__version": 1,
+      "Flags": 0,
+      "Name": "Scene Information",
+      "Position": "0,0,0",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkInterpolation": true,
+      "NetworkOrphaned": 0,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "Sandbox.SceneInformation",
+          "__guid": "b5b957a2-7922-4f58-bab4-712f6a971676",
+          "__enabled": true,
+          "Author": null,
+          "Changes": null,
+          "Description": "",
+          "Group": null,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "SceneTags": "",
+          "Title": "postprocess.ssr",
+          "Version": null
+        }
+      ],
+      "Children": []
+    },
+    {
+      "__guid": "cb473069-8535-4c24-9835-10c445c9f3f7",
+      "__version": 1,
+      "Flags": 0,
+      "Name": "Main Camera",
+      "Position": "0,0,256",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkInterpolation": true,
+      "NetworkOrphaned": 0,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "Sandbox.CameraComponent",
+          "__guid": "7284b26b-5cf6-4e74-b851-1c6d8f0e47f5",
+          "__enabled": true,
+          "BackgroundColor": "0.33333,0.46275,0.52157,1",
+          "ClearFlags": "All",
+          "FieldOfView": 60,
+          "FovAxis": "Horizontal",
+          "IsMainCamera": true,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "Orthographic": false,
+          "OrthographicHeight": 1204,
+          "Priority": 1,
+          "RenderExcludeTags": "",
+          "RenderTags": "",
+          "TargetEye": "None",
+          "Viewport": "0,0,1,1",
+          "ZFar": 10000,
+          "ZNear": 10
+        },
+        {
+          "__type": "Sandbox.ScreenSpaceReflections",
+          "__guid": "fbac9d41-10b0-48f9-9e61-024dc4b205c3",
+          "__enabled": true,
+          "Denoise": true,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "RoughnessCutoff": 0.85
+        }
+      ],
+      "Children": []
+    },
+    {
+      "__guid": "0db09a90-2593-4b27-912d-6a0bb520e014",
+      "__version": 1,
+      "Flags": 0,
+      "Name": "Directional Light",
+      "Position": "0,0,400",
+      "Rotation": "-0.1464466,0.3535535,0.3535534,0.8535534",
+      "Scale": "1,1,1",
+      "Tags": "light_directional,light,skybox",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkInterpolation": true,
+      "NetworkOrphaned": 0,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "Sandbox.DirectionalLight",
+          "__guid": "5d2b4e0e-ebbe-442e-bd91-1d08b9cf0e26",
+          "__enabled": false,
+          "FogMode": "Enabled",
+          "FogStrength": 0.5,
+          "LightColor": "1,0.95686,0.86274,1",
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "Shadows": true,
+          "SkyColor": "0.12549,0.15686,0.2196,1"
+        },
+        {
+          "__type": "Sandbox.SkyBox2D",
+          "__guid": "03a0a96f-9e82-4a2f-90b8-fe7013cd15d5",
+          "__enabled": true,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "SkyIndirectLighting": true,
+          "SkyMaterial": "materials/skybox/skybox_day_01.vmat",
+          "Tint": "1,1,1,1"
+        }
+      ],
+      "Children": []
+    },
+    {
+      "__guid": "5146c1cc-ab59-47a2-9503-c9f659f89995",
+      "__version": 1,
+      "Flags": 0,
+      "Name": "Floor",
+      "Position": "0,0,-64",
+      "Rotation": "0,0,0,1",
+      "Scale": "64,64,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkInterpolation": true,
+      "NetworkOrphaned": 0,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "Sandbox.ModelRenderer",
+          "__guid": "5d3f8855-3e9e-4616-81f0-92385a489f25",
+          "__enabled": true,
+          "BodyGroups": 18446744073709551615,
+          "CreateAttachments": false,
+          "LodOverride": null,
+          "MaterialGroup": null,
+          "MaterialOverride": "materials/dev/dev_metal_rough20.vmat",
+          "Materials": null,
+          "Model": "models/dev/plane.vmdl",
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "RenderOptions": {
+            "GameLayer": true,
+            "OverlayLayer": false,
+            "BloomLayer": false,
+            "AfterUILayer": false
+          },
+          "RenderType": "On",
+          "Tint": "0.96471,0.97254,0.98039,1"
+        }
+      ],
+      "Children": []
+    },
+    {
+      "__guid": "51a99699-eb90-4c66-bd1b-4e6cebe5205d",
+      "__version": 1,
+      "Flags": 0,
+      "Name": "Manager",
+      "Position": "-2852.653,410.6905,3678.953",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkInterpolation": true,
+      "NetworkOrphaned": 0,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "PostProcessRtStress",
+          "__guid": "802c47dc-35e1-49c6-80e3-75b601f0ef6f",
+          "__enabled": true
+        },
+        {
+          "__type": "GridScene",
+          "__guid": "d7b60f4f-daf5-4fa7-8d1e-3d81948cf3a3",
+          "__enabled": true,
+          "DoZAxis": false,
+          "Duration": 10,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "Prefab": {
+            "_type": "gameobject",
+            "go": "16709ac3-e317-4b94-95c4-80cac718bff5"
+          },
+          "Size": 12,
+          "Spacing": 192,
+          "TestName": "rendering.postprocess.ssr"
+        }
+      ],
+      "Children": []
+    },
+    {
+      "__guid": "16709ac3-e317-4b94-95c4-80cac718bff5",
+      "__version": 1,
+      "Flags": 0,
+      "Name": "Template",
+      "Position": "0,0,0",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkInterpolation": true,
+      "NetworkOrphaned": 0,
+      "OwnerTransfer": 1,
+      "Components": [],
+      "Children": [
+        {
+          "__guid": "d9874ca9-8b9b-4850-a417-99017dd5e61d",
+          "__version": 1,
+          "Flags": 0,
+          "Name": "Orb",
+          "Position": "0,0,0",
+          "Rotation": "0,0,0,1",
+          "Scale": "2,2,2",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkInterpolation": true,
+          "NetworkOrphaned": 0,
+          "OwnerTransfer": 1,
+          "Components": [
+            {
+              "__type": "Sandbox.ModelRenderer",
+              "__guid": "5bf7550b-9376-47b0-9706-fd7f0265b5c1",
+              "__enabled": true,
+              "BodyGroups": 18446744073709551615,
+              "CreateAttachments": false,
+              "LodOverride": null,
+              "MaterialGroup": null,
+              "MaterialOverride": "materials/dev/dev_metal_rough00.vmat",
+              "Materials": null,
+              "Model": "models/dev/sphere.vmdl",
+              "OnComponentDestroy": null,
+              "OnComponentDisabled": null,
+              "OnComponentEnabled": null,
+              "OnComponentFixedUpdate": null,
+              "OnComponentStart": null,
+              "OnComponentUpdate": null,
+              "RenderOptions": {
+                "GameLayer": true,
+                "OverlayLayer": false,
+                "BloomLayer": false,
+                "AfterUILayer": false
+              },
+              "RenderType": "On",
+              "Tint": "1,0.57647,0.21961,1"
+            }
+          ],
+          "Children": []
+        }
+      ]
+    }
+  ],
+  "SceneProperties": {
+    "NetworkInterpolation": true,
+    "TimeScale": 1,
+    "WantsSystemScene": true,
+    "Metadata": {
+      "Title": "postprocess.ssr"
+    },
+    "NavMesh": {
+      "Enabled": false,
+      "IncludeStaticBodies": true,
+      "IncludeKeyframedBodies": true,
+      "EditorAutoUpdate": true,
+      "AgentHeight": 64,
+      "AgentRadius": 16,
+      "AgentStepSize": 18,
+      "AgentMaxSlope": 40,
+      "ExcludedBodies": "",
+      "IncludedBodies": ""
+    }
+  },
+  "ResourceVersion": 3,
+  "Title": "postprocess.ssr",
+  "Description": null,
+  "__references": [],
+  "__version": 3
+}

@@ -38,6 +38,19 @@ public class DamageInfo
 	/// </summary>
 	public Vector3 Position { get; set; }
 
+	/// <summary>World-space impulse delivered at Position. Null leaves the physical response to the game.</summary>
+	public Vector3? Impulse { get; set; }
+
+	/// <summary>Combined impulse and final bone of consecutive pellets hitting this victim, for its ragdoll.</summary>
+	public HitImpulse? ImpulseOnDeath { get; set; }
+
+	public readonly record struct HitImpulse( Vector3 Impulse, int Bone );
+
+	/// <summary>
+	/// The surface normal at <see cref="Position"/>, facing whoever took the damage. Zero when the damage has no impact surface.
+	/// </summary>
+	public Vector3 Normal { get; set; }
+
 	/// <summary>
 	/// The physics shape that we hit (if any)
 	/// </summary>

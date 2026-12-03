@@ -126,19 +126,21 @@ public partial class GameObject : IValid
 		Assert.False( this is Scene, "Don't call DestroyImmediate on a scene." );
 		ThreadSafe.AssertIsMainThread();
 
+		if ( _destroyed && Scene is null )
+			return;
+
 		Term();
 	}
 
 	/// <summary>
-	/// Remove all children
+	/// Remove a child, searching from the end because parent destruction removes children in reverse order.
 	/// </summary>
 	/// <param name="child"></param>
 	private void RemoveChild( GameObject child )
 	{
-		var i = Children.IndexOf( child );
-		if ( i < 0 ) return;
-
-		Children.RemoveAt( i );
+		var i = Children.LastIndexOf( child );
+		if ( i >= 0 )
+			Children.RemoveAt( i );
 	}
 
 	/// <summary>

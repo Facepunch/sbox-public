@@ -4,5 +4,5 @@ native class QGraphicsSimpleTextItem as Native.QGraphicsSimpleTextItem : QGraphi
 	static QGraphicsSimpleTextItem Create( qstring text, QGraphicsItem parent ); [new]
 
 	void setText(QString text);
-    QString text();
+    string text();
 }

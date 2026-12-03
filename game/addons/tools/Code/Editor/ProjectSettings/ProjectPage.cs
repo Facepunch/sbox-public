@@ -67,7 +67,6 @@ internal sealed class ProjectPage : ProjectSettingsWindow.Category
 		{
 			Properties.GameSupport = value;
 			Project.Config.Metadata["GameSupport"] = Properties.GameSupport
-				.Replace( "#local", "" )
 				.Split( ';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries ).ToList();
 
 			StateHasChanged();
@@ -97,7 +96,7 @@ internal sealed class ProjectPage : ProjectSettingsWindow.Category
 			Properties.TargetGame = value;
 			HasChangedParentPackage = true;
 			// Further down references will always favour the local version
-			Project.Config.Metadata["ParentPackage"] = Properties.TargetGame.Replace( "#local", "" );
+			Project.Config.Metadata["ParentPackage"] = Properties.TargetGame;
 
 			StateHasChanged();
 		}
@@ -179,9 +178,9 @@ internal sealed class ProjectPage : ProjectSettingsWindow.Category
 		BodyLayout.Add( cs );
 
 		//
-		// Game targeting extension
+		// Maps and addons can run in a target game.
 		//
-		if ( project.Config.Type == "addon" )
+		if ( project.Config.Type is "addon" or "map" )
 		{
 			if ( project.Config.TryGetMeta<string>( "ParentPackage", out var value ) )
 			{

@@ -3,7 +3,7 @@ namespace Sandbox;
 /// <summary>
 /// Non-destructive cable data + mesh generation.
 /// </summary>
-[Hide]
+[Hide, StripOnSceneCompile]
 [Title( "Cable Component" ), Icon( "cable" )]
 public sealed class CableComponent : Component, Component.ExecuteInEditor
 {
@@ -40,6 +40,7 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 	bool _isEditingNodes;
 	RealTimeSince _timeSinceNodeChange;
 	RealTimeSince _timeSincePreviewRebuild;
+	readonly List<CablePathSample> _nodeData = new();
 
 	[Property, Hide]
 	public Vector3[] ControlPoints
@@ -187,6 +188,9 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 		}
 	}
 
+	// Off the update list in play when static: its nodes don't move, and the mesh it built is already saved on its MeshComponent
+	internal override bool UpdatesIn( Scene scene ) => scene.IsEditor || !GameObject.IsStatic;
+
 	protected override void OnUpdate()
 	{
 		EnsureNodesFromLegacyPoints();
@@ -224,24 +228,22 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 		if ( !IsCableOrNodeSelected( nodeData ) )
 			return;
 
-		var localPoints = nodeData.Select( x => x.Position ).ToArray();
-
 		Gizmo.Draw.IgnoreDepth = true;
 		Gizmo.Draw.LineThickness = 2;
 		Gizmo.Draw.Color = Color.Yellow;
 
-		for ( int i = 0; i < localPoints.Length - 1; i++ )
+		for ( int i = 0; i < nodeData.Count - 1; i++ )
 		{
-			Gizmo.Draw.Line( localPoints[i], localPoints[i + 1] );
+			Gizmo.Draw.Line( nodeData[i].Position, nodeData[i + 1].Position );
 		}
 
-		for ( int i = 0; i < localPoints.Length; i++ )
+		for ( int i = 0; i < nodeData.Count; i++ )
 		{
-			var local = localPoints[i];
+			var local = nodeData[i].Position;
 			var world = LocalToWorld( local );
 			var size = 3.0f * Gizmo.Camera.Position.Distance( world ) / 1000.0f;
 
-			using ( Gizmo.Scope( $"cable-point-select-{i}" ) )
+			using ( Gizmo.PushScope( $"cable-point-select-{i}" ) )
 			{
 				Gizmo.Object = nodeData[i].NodeObject;
 				Gizmo.Hitbox.DepthBias = 0.01f;
@@ -271,7 +273,7 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 
 	bool IsCableOrNodeSelected( IReadOnlyList<CablePathSample> nodeData )
 	{
-		using ( Gizmo.ObjectScope( GameObject, new Transform( 0 ) ) )
+		using ( Gizmo.PushObjectScope( GameObject, new Transform( 0 ) ) )
 		{
 			if ( Gizmo.IsSelected )
 				return true;
@@ -283,7 +285,7 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 			if ( !nodeObject.IsValid() )
 				continue;
 
-			using ( Gizmo.ObjectScope( nodeObject, new Transform( 0 ) ) )
+			using ( Gizmo.PushObjectScope( nodeObject, new Transform( 0 ) ) )
 			{
 				if ( Gizmo.IsSelected )
 					return true;
@@ -495,9 +497,14 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 		return Math.Max( 1.0f, size );
 	}
 
+	/// <summary>
+	/// Fills and returns a shared buffer. Called every frame, so it must not allocate.
+	/// The result is only valid until the next call.
+	/// </summary>
 	List<CablePathSample> GetNodeData()
 	{
-		var nodes = new List<CablePathSample>();
+		var nodes = _nodeData;
+		nodes.Clear();
 		foreach ( var child in GameObject.Children )
 		{
 			var node = child.GetComponent<CableNodeComponent>();
@@ -541,25 +548,32 @@ public sealed class CableComponent : Component, Component.ExecuteInEditor
 
 	void DetectNodeChanges()
 	{
-		var nodes = GetNodeData();
-		if ( nodes.Count != _cachedNodePositions.Length )
+		// Compare against the cached state in place; node data is only gathered when something changed.
+		var count = 0;
+		var changed = false;
+		foreach ( var child in GameObject.Children )
 		{
-			CacheNodeState( nodes );
-			OnNodeDataChanged();
-			return;
+			var node = child.GetComponent<CableNodeComponent>();
+			if ( node is null )
+				continue;
+
+			if ( count >= _cachedNodePositions.Length ||
+				!_cachedNodePositions[count].AlmostEqual( child.LocalPosition ) ||
+				MathF.Abs( _cachedNodeRadiusScales[count] - node.RadiusScale ) > 0.0001f ||
+				MathF.Abs( _cachedNodeRolls[count] - node.Roll ) > 0.0001f )
+			{
+				changed = true;
+				break;
+			}
+
+			count++;
 		}
 
-		for ( int i = 0; i < nodes.Count; i++ )
-		{
-			if ( !_cachedNodePositions[i].AlmostEqual( nodes[i].Position ) ||
-				MathF.Abs( _cachedNodeRadiusScales[i] - nodes[i].RadiusScale ) > 0.0001f ||
-				MathF.Abs( _cachedNodeRolls[i] - nodes[i].Roll ) > 0.0001f )
-			{
-				CacheNodeState( nodes );
-				OnNodeDataChanged();
-				return;
-			}
-		}
+		if ( !changed && count == _cachedNodePositions.Length )
+			return;
+
+		CacheNodeState( GetNodeData() );
+		OnNodeDataChanged();
 	}
 
 	void OnNodeDataChanged()

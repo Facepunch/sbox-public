@@ -178,6 +178,7 @@ public sealed partial class WaterBody
 			_volumeObject.Tags.Add( "water" );
 			_volume = _volumeObject.Components.Create<BoxCollider>();
 			_volume.IsTrigger = true;
+			_volume.Static = true;
 			_volume.Surface = Surface.FindByName( "water" );
 		}
 

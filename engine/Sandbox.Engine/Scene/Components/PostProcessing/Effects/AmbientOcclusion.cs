@@ -98,7 +98,8 @@ public sealed partial class AmbientOcclusion : BasePostProcess<AmbientOcclusion>
 		ViewDepthChain,
 		MainPass,
 		DenoiseSpatial,
-		BilateralUpsample
+		BilateralUpsample,
+		ReconstructNormals
 	}
 
 	//-------------------------------------------------------------------------
@@ -132,21 +133,16 @@ public sealed partial class AmbientOcclusion : BasePostProcess<AmbientOcclusion>
 
 	CommandList commands = new CommandList( "Ambient Occlusion" );
 
-	private static ComputeShader GtaoCs = new ComputeShader( "gtao_cs" );
+	private static ComputeShader GtaoCs = new ComputeShader( "shaders/passes/lighting/gtao_cs.shader" );
 
 	// A GPU profiler row per pass. The async compute queue has no timestamps, so +r_managed_async_compute 0 to see them
 	static readonly ProfilingSampler DepthChainSampler = new( "AO Depth Chain" );
 	static readonly ProfilingSampler MainPassSampler = new( "AO Main Pass" );
 	static readonly ProfilingSampler DenoiseSampler = new( "AO Denoise" );
 	static readonly ProfilingSampler UpsampleSampler = new( "AO Upsample" );
+	static readonly ProfilingSampler NormalsSampler = new( "AO Normals From Depth" );
 
-	/// <summary>
-	/// Reads the normals and roughness G-buffer the depth-normals prepass writes (<c>NormalsGBuffer</c>), which the managed
-	/// scene renderer draws only for cameras with an effect that needs it.
-	/// </summary>
-	internal override bool NeedsDepthNormals => true;
-
-	// GTAO is compute dispatches and barriers from the depth chain and normals into its own targets
+	// GTAO reconstructs geometric normals from depth; it does not read material normals.
 	internal override PostProcessQueue? EarlyQueue => PostProcessQueue.AsyncCompute;
 
 	public override void Render()
@@ -167,7 +163,6 @@ public sealed partial class AmbientOcclusion : BasePostProcess<AmbientOcclusion>
 		commands.Attributes.SetData( "GTAOConstants", GetGTAOConstants() );
 		commands.Attributes.Set( "BlueNoise", BlueNoise );
 		commands.Attributes.Set( "ReferenceSlices", ReferenceSlices );
-		commands.Attributes.SetValue( "D_MSAA_NORMALS", RenderValue.MsaaCombo );
 		commands.Attributes.SetCombo( "D_QUALITY", reference ? 3 : (UserQuality - 1).Clamp( 0, 2 ) );
 
 		commands.Attributes.Set( "WorkingDepthMIP0", ViewDepthChainTexture.ColorTexture, 0 );
@@ -186,6 +181,17 @@ public sealed partial class AmbientOcclusion : BasePostProcess<AmbientOcclusion>
 			commands.Attributes.SetCombo( "D_PASS", GTAOPasses.ViewDepthChain );
 			commands.DispatchCompute( GtaoCs, commands.ViewportSizeScaled( 2 * scale ) );
 			commands.ResourceBarrierTransition( ViewDepthChainTexture, ResourceState.NonPixelShaderResource );
+		}
+
+		// Normals from depth, once per AO texel, for the passes after
+		{
+			using var scope = commands.ProfileScope( NormalsSampler );
+			RenderTargetHandle normals = commands.GetRenderTarget( "AONormals", ImageFormat.RGBA8888, sizeFactor: scale );
+			commands.Attributes.Set( "OutAONormals", normals.ColorTexture );
+			commands.Attributes.SetCombo( "D_PASS", GTAOPasses.ReconstructNormals );
+			commands.DispatchCompute( GtaoCs, normals.Size );
+			commands.ResourceBarrierTransition( normals, ResourceState.NonPixelShaderResource );
+			commands.Attributes.Set( "AONormals", normals.ColorTexture );
 		}
 
 		using ( commands.ProfileScope( MainPassSampler ) )
@@ -240,18 +246,15 @@ public sealed partial class AmbientOcclusion : BasePostProcess<AmbientOcclusion>
 			commands.Attributes.Set( "FullResAO", UpsampledAO.ColorTexture );
 
 			commands.Attributes.SetCombo( "D_PASS", GTAOPasses.BilateralUpsample );
-			commands.DispatchCompute( GtaoCs, UpsampledAO.Size );
+			// A thread for every 2x2 pixels: at exactly half resolution they share their coarse texels and depth
+			commands.DispatchCompute( GtaoCs, commands.ViewportSizeScaled( 2 ) );
 
-			commands.ResourceBarrierTransition( UpsampledAO, ResourceState.PixelShaderResource );
-
-			commands.SetPipelineTexture( PipelineTextureSlot.AmbientOcclusion, UpsampledAO.ColorTexture );
+			commands.PublishPipelineTexture( PipelineTextureSlot.AmbientOcclusion, UpsampledAO.ColorTexture );
 		}
 		else
 		{
 			// Visibility is in red, which is what the forward shaders sample
-			commands.ResourceBarrierTransition( current, ResourceState.PixelShaderResource );
-
-			commands.SetPipelineTexture( PipelineTextureSlot.AmbientOcclusion, current.ColorTexture );
+			commands.PublishPipelineTexture( PipelineTextureSlot.AmbientOcclusion, current.ColorTexture );
 		}
 
 		InsertCommandList( commands, Stage.AfterDepthPrepass, 0, "Ambient Occlusion" );

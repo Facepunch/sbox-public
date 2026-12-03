@@ -6,7 +6,7 @@
 		"CDmeInputTexture"
 		{
 			"m_name" "string" "0"
-			"m_fileName" "string" "./ggx_integrate_brdf_lut.tif"
+			"m_fileName" "string" "./ggx_integrate_brdf_lut.exr"
 			"m_colorSpace" "string" "linear"
 			"m_typeString" "string" "2D"
 			"m_imageProcessorArray" "element_array" 

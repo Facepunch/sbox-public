@@ -1,0 +1,40 @@
+TextScriptDrawPanel
+{
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	flex-direction: column;
+	background-color: #0c0c0e;
+	padding: 40px 56px;
+	font-family: "Roboto Mono";
+	color: #e8e4d9;
+	overflow: hidden;
+
+	.header
+	{
+		font-size: 16px;
+		font-weight: 400;
+		color: #8a8680;
+		margin-bottom: 24px;
+		flex-shrink: 0;
+	}
+
+	.script
+	{
+		flex-direction: column;
+		flex-grow: 1;
+		overflow: hidden;
+	}
+
+	.line
+	{
+		font-size: 32px;
+		font-weight: 400;
+		height: 40px;
+		white-space: pre;
+		overflow: hidden;
+		flex-shrink: 0;
+	}
+}

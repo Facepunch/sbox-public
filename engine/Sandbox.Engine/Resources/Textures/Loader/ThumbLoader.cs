@@ -5,7 +5,7 @@ using System.Threading;
 namespace Sandbox.TextureLoader;
 
 /// <summary>
-/// Loads a thumbnail of an entity or something
+/// Loads runtime resource previews for <c>thumb:</c> texture requests.
 /// </summary>
 internal static class ThumbLoader
 {
@@ -25,7 +25,7 @@ internal static class ThumbLoader
 
 			placeholder.IsLoaded = false;
 
-			_ = LoadIntoTexture( filename, placeholder );
+			_ = LoadIntoTexture( filename, placeholder, GlobalContext.Current.CancellationTokenSource?.Token ?? default );
 
 			return placeholder;
 		}
@@ -40,19 +40,54 @@ internal static class ThumbLoader
 	{
 		try
 		{
-			var filename = url[(url.IndexOf( ':' ) + 1)..];
+			var filename = Resource.FixPath( url["thumb:".Length..] );
 
-			// One day we'll support things like ?width=512 and ?mode=wide ?mode=tall
-
+			var cache = new ThumbnailCache( filename );
+			using var local = await Task.Run( cache.LoadLooseBitmap, ct );
 			if ( ct.IsCancellationRequested ) return;
+
+			if ( local is not null )
+			{
+				using var texture = local.ToTexture();
+				placeholder.CopyFrom( texture );
+				return;
+			}
 
 			//
 			// if it's from a mount then get it from the mount system
 			//
 			if ( filename.StartsWith( "mount:" ) )
 			{
-				var t = MountUtility.GetPreviewTexture( filename );
+				var loader = MountUtility.FindLoader( filename );
+				if ( loader is null ) return;
+
+				// check to see if there's a pre-generated thumb in the mount, compiled when the mount was built and named by a hash of its path
+				var thumbHash = loader.RelativePath.Replace( '\\', '/' ).ToLowerInvariant().Md5()[..16];
+				if ( loader.Mount.ThumbsFileSystem is { } fs && fs.FileExists( $"{thumbHash}.vtex_c" ) )
+				{
+					var compiled = await Texture.LoadAsync( $"{loader.Mount.Ident}/thumbs/{thumbHash}.vtex", false );
+					if ( ct.IsCancellationRequested ) return;
+
+					placeholder.CopyFrom( compiled );
+					return;
+				}
+
+				if ( loader.Type == ResourceType.PrefabFile )
+				{
+					if ( await Mounting.Directory.TryLoadAsync( filename ) is not PrefabFile prefab || ct.IsCancellationRequested ) return;
+					using var icon = await prefab.LoadThumbnailAsync( prefab.GetMetadata( "PreviewModel" ) );
+					if ( icon is not null && !ct.IsCancellationRequested ) placeholder.CopyFrom( icon );
+					return;
+				}
+
+				// Map previews are baked by mount_generatethumb.
+				if ( loader.Type != ResourceType.Model ) return;
+
+				var t = MountUtility.GetPreviewTexture( loader );
 				if ( !t.IsValid() ) return;
+
+				while ( !t.IsLoaded )
+					await Task.Delay( 10, ct );
 
 				placeholder.CopyFrom( t );
 				return;
@@ -61,9 +96,9 @@ internal static class ThumbLoader
 			//
 			// if it looks like a package, try to load the thumb from there
 			//
-			if ( filename.Count( x => x == '/' || x == '\\' ) == 0 && filename.Count( '.' ) == 1 && Package.TryParseIdent( filename, out var ident ) )
+			if ( IsPackage( filename ) )
 			{
-				var packageInfo = await Package.FetchAsync( $"{ident.org}.{ident.package}", true );
+				var packageInfo = await Package.FetchAsync( filename, true );
 				if ( packageInfo == null || ct.IsCancellationRequested ) return;
 
 				var thumb = await ImageUrl.LoadFromUrl( packageInfo.Thumb, ct );
@@ -80,58 +115,75 @@ internal static class ThumbLoader
 
 			if ( ct.IsCancellationRequested ) return;
 
-			//
-			// if it's a resource, it can generate itself
-			//
+			var imagePath = $"{filename}_c.t.png";
+			if ( FileSystem.Mounted.FileExists( imagePath ) )
 			{
-				// Load it from disk, if it exists!
-				{
-					var fn = filename.EndsWith( "_c" ) ? filename : $"{filename}_c"; // needs to end in _c
-					string imageFile = $"{fn}.t.png";
-
-					if ( FileSystem.Mounted.FileExists( imageFile ) )
-					{
-						using var bitmap = Bitmap.CreateFromBytes( await FileSystem.Mounted.ReadAllBytesAsync( imageFile ) );
-						if ( ct.IsCancellationRequested ) return;
-
-						using var texture = bitmap.ToTexture();
-						placeholder.CopyFrom( texture );
-						return;
-					}
-				}
-
+				using var bitmap = Bitmap.CreateFromBytes( await FileSystem.Mounted.ReadAllBytesAsync( imagePath ) );
 				if ( ct.IsCancellationRequested ) return;
 
-				if ( IToolsDll.Current != null )
-				{
-					var bitmap = await IToolsDll.Current.GetThumbnail( filename );
-					if ( bitmap != null )
-					{
-						using var downscaled = bitmap.Resize( 256, 256, true );
-						using var texture = downscaled.ToTexture();
-						placeholder.CopyFrom( texture );
-						return;
-					}
-				}
+				using var texture = bitmap.ToTexture();
+				placeholder.CopyFrom( texture );
+				return;
+			}
 
+			using var cached = await Task.Run( cache.LoadBakedBitmap, ct );
+			if ( ct.IsCancellationRequested ) return;
+
+			if ( cached is not null )
+			{
+				using var texture = cached.ToTexture();
+				placeholder.CopyFrom( texture );
+				return;
+			}
+
+			if ( IToolsDll.Current is { } tools )
+			{
+				using var thumbnail = await tools.LoadTextureThumbnailAsync( filename, ct );
 				if ( ct.IsCancellationRequested ) return;
-
-				// last resort - generate it!
+				if ( thumbnail is not null )
 				{
-					using var bitmap = await ResourceLibrary.GetThumbnail( filename, 512, 512 );
-					if ( bitmap != null && !ct.IsCancellationRequested )
-					{
-						using var downscaled = bitmap.Resize( 256, 256, true );
-						using var texture = downscaled.ToTexture();
-						placeholder.CopyFrom( texture );
-						return;
-					}
+					using var texture = thumbnail.ToTexture();
+					placeholder.CopyFrom( texture );
+					return;
 				}
 			}
+
+			var resource = await ResourceLibrary.LoadAsync<Resource>( filename );
+			if ( !ct.IsCancellationRequested )
+				Render( resource, placeholder, cache );
+		}
+		catch ( Exception error )
+		{
+			placeholder.FailLoading( error );
+			throw;
 		}
 		finally
 		{
 			placeholder.IsLoaded = true;
 		}
+	}
+
+	internal static bool Render( Resource resource, Texture target, ThumbnailCache cache, bool rebuild = false )
+	{
+		if ( !resource.IsValid() ) return false;
+
+		using var rendered = resource.RenderThumbnail( new() { Width = 512, Height = 512, IsRuntime = true, IsRebuild = rebuild } );
+		if ( rendered is null ) return false;
+
+		using var thumbnail = rendered.Resize( 256, 256 );
+		if ( target.IsValid() )
+		{
+			using var generated = thumbnail.ToTexture();
+			target.CopyFrom( generated );
+		}
+
+		cache.Save( thumbnail );
+		return true;
+	}
+
+	internal static bool IsPackage( string path )
+	{
+		if ( path.Contains( '/' ) || path.Contains( '\\' ) || path.Count( c => c == '.' ) != 1 ) return false;
+		return !FileSystem.Mounted.FileExists( path ) && !FileSystem.Mounted.FileExists( $"{path}_c" ) && Package.TryParseIdentParts( path, out _ );
 	}
 }

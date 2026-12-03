@@ -85,6 +85,41 @@ public class AudioTest
 	}
 
 	/// <summary>
+	/// Counts its removals: <see cref="AudioProcessor.OnDestroy"/> runs once the mix is done with it.
+	/// </summary>
+	class RemovalProbe : AudioProcessor
+	{
+		public int Destroyed;
+
+		protected override void ProcessSingleChannel( AudioChannel channel, Span<float> input ) { }
+
+		protected override void OnDestroy() => Destroyed++;
+	}
+
+	/// <summary>
+	/// With no output device nothing mixes, so a removed processor waited in the mix's removal queue for good, and with it
+	/// whatever owned it (a closed game's whole assembly context). Once nothing has mixed for a while, the main thread
+	/// disposes it.
+	/// </summary>
+	[TestMethod]
+	public void RemovedProcessorsAreDisposedWhenNothingMixes()
+	{
+		Mixer.ResetToDefault();
+
+		// A mix first, so the idle time counts from now
+		MixingThread.MixOneBuffer();
+		var now = System.Diagnostics.Stopwatch.GetTimestamp();
+		MixingThread.DrainWhenNotMixing( now );
+
+		var probe = new RemovalProbe();
+		Mixer.Master.AddProcessor( probe );
+		Mixer.Master.RemoveProcessor( probe );
+
+		MixingThread.DrainWhenNotMixing( now + (long)(MixingThread.IdleSeconds * 2 * System.Diagnostics.Stopwatch.Frequency) );
+		Assert.AreEqual( 1, probe.Destroyed );
+	}
+
+	/// <summary>
 	/// Built in memory rather than loaded from disk, so the mix graph tests don't have to wait
 	/// on an async resource load to produce a sampler.
 	/// </summary>
@@ -102,6 +137,45 @@ public class AudioTest
 
 		return SoundFile.FromPcm( "mixergraphtest_tone.vsnd", pcm,
 			new SoundFile.PcmOptions { Channels = 1, Rate = 44100, Bits = 16, Loop = true } );
+	}
+
+	[TestMethod]
+	[DataRow( 11025, 1.0f, 1 )]
+	[DataRow( 22050, 1.0f, 2 )]
+	[DataRow( 24000, 1.0f, 2 )]
+	[DataRow( 44100, 1.0f, 1 )]
+	[DataRow( 44100, 0.05f, 1 )]
+	[DataRow( 44100, 4.5f, 2 )]
+	public void UnmixedSamplerResumesWithIdenticalSamples( int sampleRate, float pitch, int channels )
+	{
+		var data = new short[4096 * channels];
+		for ( int i = 0; i < data.Length; i++ )
+			data[i] = (short)((i * 29 & 0x7fff) - 16384);
+
+		var pcm = System.Runtime.InteropServices.MemoryMarshal.AsBytes( data.AsSpan() );
+		var sound = SoundFile.FromPcm( $"unmixed_test_{Guid.NewGuid():N}.vsnd", pcm,
+			new SoundFile.PcmOptions { Channels = channels, Rate = (uint)sampleRate, Bits = 16, Loop = true } );
+
+		using var reference = new AudioSampler( sound.native.CreateMixer() );
+		using var unmixed = new AudioSampler( sound.native.CreateMixer() );
+		Assert.IsTrue( reference.IsReadyToMix && unmixed.IsReadyToMix );
+		reference.DelayOrSkipSamples( 17 );
+		unmixed.DelayOrSkipSamples( 17 );
+
+		for ( int i = 0; i < 6; i++ )
+		{
+			int expected = reference.Sample( pitch );
+			Assert.AreEqual( expected, unmixed.Sample( pitch, mixSamples: false ) );
+			if ( i == 0 ) Assert.IsTrue( expected > 0 );
+		}
+
+		Assert.AreEqual( reference.Sample( pitch ), unmixed.Sample( pitch ) );
+		for ( int channel = 0; channel < channels; channel++ )
+		{
+			var expected = reference.GetLastReadSamples().Get( channel ).Buffer;
+			var actual = unmixed.GetLastReadSamples().Get( channel ).Buffer;
+			Assert.IsTrue( expected.SequenceEqual( actual ) );
+		}
 	}
 
 	/// <summary>

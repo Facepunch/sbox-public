@@ -13,6 +13,9 @@ internal class WorldPanelInput : PanelInput
 
 	readonly List<RootPanel> _hitPanels = new();
 
+	// The cursor is a ray here, screen distance means nothing
+	internal override float ClickSlop => -1.0f;
+
 	internal override void Tick( IReadOnlyList<RootPanel> panels, bool mouseIsActive )
 	{
 		bool hoveredAny = false;
@@ -99,7 +102,7 @@ internal class WorldPanelInput : PanelInput
 
 	internal override bool UpdateMouse( RootPanel root, InputData data )
 	{
-		MouseMovement += LastMousePosition - data.MousePos;
+		MouseMovement += data.MousePos - LastMousePosition;
 		LastMousePosition = data.MousePos;
 
 		var leftMousePressed = !MouseStates[0].Pressed && data.Mouse0;
@@ -142,7 +145,7 @@ internal class WorldPanelInput : PanelInput
 			var moveRecv = Hovered;
 			if ( Active != null ) moveRecv = Active;
 
-			moveRecv?.CreateEvent( new MousePanelEvent( "onmousemove", moveRecv, "none" ) );
+			moveRecv?.CreateEvent( new MousePanelEvent( "onmousemove", moveRecv, "none" ) { MouseDelta = MouseMovement } );
 			MouseMovement = 0;
 		}
 	}

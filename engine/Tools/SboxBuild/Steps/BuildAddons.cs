@@ -15,10 +15,10 @@ internal class BuildAddons
 
 			Log.Info( "Step 1: Generate solution" );
 
-			string sboxDevPath = Path.Combine( gameDir, "sbox-dev.exe" );
+			string sboxDevPath = Path.Combine( gameDir, "sbox-dev" + (OperatingSystem.IsWindows() ? ".exe" : "") );
 			if ( !File.Exists( sboxDevPath ) )
 			{
-				Log.Error( $"Error: sbox-dev.exe not found at {sboxDevPath}" );
+				Log.Error( $"Error: sbox-dev not found at {sboxDevPath}" );
 				return ExitCode.Failure;
 			}
 
@@ -47,28 +47,26 @@ internal class BuildAddons
 				return ExitCode.Failure;
 			}
 
-			Log.Info( "Step 3: Building Menu" );
+			Log.Info( "Step 3: Precompiling bundled projects" );
 
-			string menuBuildPath = Path.Combine( gameDir, "bin", "managed", "MenuBuild.exe" );
-			if ( !File.Exists( menuBuildPath ) )
+			string projectBuildPath = Path.Combine( gameDir, "bin", "managed", "ProjectBuild" + (OperatingSystem.IsWindows() ? ".exe" : "") );
+			if ( !File.Exists( projectBuildPath ) )
 			{
-				Log.Error( $"Error: MenuBuild.exe not found at {menuBuildPath}" );
+				Log.Error( $"Error: ProjectBuild not found at {projectBuildPath}" );
 				return ExitCode.Failure;
 			}
 
-			bool menuSuccess = Utility.RunProcess(
-				menuBuildPath,
-				"",
-				gameDir
-			);
-
-			if ( !menuSuccess )
+			string[] bundledProjects = ["addons/menu/.sbproj", "addons/sandbox/sandbox.sbproj", "addons/benchmark/benchmark.sbproj"];
+			foreach ( var project in bundledProjects )
 			{
-				Log.Error( "Menu build failed!" );
-				return ExitCode.Failure;
+				if ( !Utility.RunProcess( projectBuildPath, $"--project \"{project}\" --runtime-only", gameDir ) )
+				{
+					Log.Error( $"Failed to precompile {project}." );
+					return ExitCode.Failure;
+				}
 			}
 
-			Log.Info( "Addons and Menu built successfully!" );
+			Log.Info( "Addons and bundled projects built successfully!" );
 			return ExitCode.Success;
 		}
 		catch ( Exception ex )

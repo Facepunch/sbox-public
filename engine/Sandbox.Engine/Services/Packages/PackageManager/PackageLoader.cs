@@ -18,13 +18,17 @@ internal sealed partial class PackageLoader : IDisposable
 	private List<LoadedAssembly> Loaded { get; set; } = new();
 	private LoadContext LoadContext { get; set; }
 	private ILHotload ILHotload { get; set; }
-	private HotloadManager HotloadManager { get; set; }
+	internal HotloadManager HotloadManager { get; private set; }
+	private bool retryPackageMigration;
+	private Assembly retainedScriptAssembly;
 	private List<LoadedAssembly> IncomingThisHotload { get; } = new();
 
 	/// <summary>
 	/// In tools mode we don't register events unless they're from a tools project
 	/// </summary>
 	public bool ToolsMode { get; set; }
+
+	public bool MenuMode { get; set; }
 
 
 	Logger log { get; } = new Logger( "PackageLoader" );
@@ -44,7 +48,7 @@ internal sealed partial class PackageLoader : IDisposable
 			ILHotload = new ILHotload( name );
 		}
 		HotloadManager = new HotloadManager( name );
-		HotloadManager.OnSuccess += OnFullHotloadSuccess;
+		HotloadManager.OnSuccess += OnHotloadSuccess;
 		HotloadManager.AssemblyResolver = PackageManager.AssemblyResolver;
 
 		loadedPackages.Clear();
@@ -73,12 +77,24 @@ internal sealed partial class PackageLoader : IDisposable
 		dllWatchers.Clear();
 
 		OnAfterHotload = null;
+		retryPackageMigration = false;
+		retainedScriptAssembly = null;
 
 		Loaded.Clear();
 		Loaded = null;
 
+		LoadContext.UnloadChildren();
 		LoadContext.Unload();
 		LoadContext = null;
+
+		// The runtime's cache of reflected generic instantiations would keep the contexts alive
+		ReflectionUtility.ForgetCollectibleMethodInstantiations();
+
+		// So would System.Text.Json's metadata for the game's types, cached in the engine's serializer options
+		ReflectionUtility.ForgetSerializerTypes();
+
+		// And the runtime's timers, for the games' plain delays still waiting
+		Tasks.ClosedGameDelays.Drop();
 
 		ILHotload?.Dispose();
 		ILHotload = null;
@@ -101,8 +117,9 @@ internal sealed partial class PackageLoader : IDisposable
 
 		// Entries without a package come from a stream (e.g. assemblies sent by a server)
 		// and were already swapped in by AddAssembly when they arrived.
+		loadedPackages.RemoveWhere( x => x.FileSystem is null );
 		var changedPackageDlls = allChangedDlls
-										.Where( x => x.ap is not null )
+										.Where( x => x.ap?.FileSystem is not null )
 										.ToArray();
 
 		var changedPackages = new HashSet<PackageManager.ActivePackage>();
@@ -130,13 +147,28 @@ internal sealed partial class PackageLoader : IDisposable
 			}
 		}
 
+		// Package order alone can load an assembly before one it references: a library whose code references its game
+		// (compiler AssemblyReferences) sorts ahead of that game, because the game depends on its libraries. Loaded
+		// first, it resolves the game by name to the previous version and keeps those stale types. Ordering the whole
+		// batch by assembly references fixes that; package order is kept wherever assemblies don't depend on each other.
+		var batch = new List<(PackageManager.ActivePackage ap, string filename)>();
+		var orderer = new AssemblyOrderer();
+
 		foreach ( var e in Package.SortByReferences( changedPackageDlls, x => x.ap.Package ) )
 		{
 			// don't load editor dlls here unless we're in tools mode
 			if ( e.filename.EndsWith( ".editor.dll", StringComparison.OrdinalIgnoreCase ) && !ToolsMode )
 				continue;
 
-			var result = LoadAssemblyFromPackage( e.ap, e.filename, skipUnchanged: true );
+			orderer.Add( batch.Count.ToString(), e.ap.AssemblyFileSystem.ReadAllBytes( e.filename ).ToArray() );
+			batch.Add( e );
+		}
+
+		foreach ( var (index, bytes) in orderer.GetDependencyOrdered() )
+		{
+			var e = batch[int.Parse( index )];
+
+			var result = LoadAssemblyFromPackage( e.ap, e.filename, bytes, skipUnchanged: true );
 			if ( result is not null )
 				changedPackages.Add( e.ap );
 
@@ -288,12 +320,12 @@ internal sealed partial class PackageLoader : IDisposable
 
 	private List<FileWatch> dllWatchers = new();
 
-	private bool LoadPackage( string ident, bool exactName = false )
+	private void LoadPackage( string ident, bool exactName = false )
 	{
 		log.Trace( $"LoadPackage( {ident} )" );
 		var sw = Stopwatch.StartNew();
 
-		var ap = PackageManager.Find( ident, true, exactName );
+		var ap = PackageManager.Find( ident, exactName );
 		if ( ap == null )
 		{
 			var packages = string.Join( " - \n", PackageManager.ActivePackages.Select( x => x.Package.FullIdent ) );
@@ -301,10 +333,16 @@ internal sealed partial class PackageLoader : IDisposable
 			throw new System.Exception( $"LoadPackage: Couldn't find active package '{ident}' ({exactName}:exactName)\n{packages}" );
 		}
 
-		if ( loadedPackages.Contains( ap ) )
-			return true;
+		// The menu and tool addons skip the access check, so only the loaders made for them take them
+		if ( ap.Package is LocalPackage { IsBuiltIn: true } && !ToolsMode && !MenuMode )
+		{
+			log.Warning( $"LoadPackage: '{ident}' is a built-in addon, it doesn't load here" );
+			return;
+		}
 
-		loadedPackages.Add( ap );
+		loadedPackages.RemoveWhere( x => x.FileSystem is null );
+		if ( !loadedPackages.Add( ap ) )
+			return;
 
 		// if this is a local package, we can watch for dll changes
 		if ( ap.Package is LocalPackage packageLocal )
@@ -324,7 +362,7 @@ internal sealed partial class PackageLoader : IDisposable
 
 				if ( needsToolsPackage )
 				{
-					LoadPackage( "local.toolbase#local" );
+					LoadPackage( "local.toolbase" );
 				}
 			}
 		}
@@ -334,7 +372,7 @@ internal sealed partial class PackageLoader : IDisposable
 		//
 		foreach ( var child in ap.Package.EnumeratePackageReferences() )
 		{
-			if ( PackageManager.Find( child, true, false ) == null )
+			if ( PackageManager.Find( child ) == null )
 			{
 				log.Warning( $"LoadPackage: skipping missing dependency '{child}'" );
 				continue;
@@ -360,7 +398,6 @@ internal sealed partial class PackageLoader : IDisposable
 		}
 
 		log.Trace( $"LoadPackage {ident} took {sw.Elapsed.TotalSeconds:0.00}s" );
-		return true;
 	}
 
 	private void LoadAllAssembliesFromPackage( PackageManager.ActivePackage package )
@@ -404,6 +441,7 @@ internal sealed partial class PackageLoader : IDisposable
 		{
 			PackageManager.AssemblyResolver.AddAssembly( dllBytes, assemblyName );
 			loaded.Assembly = LoadContext.LoadWithEmbeds( dllBytes, false );
+			PackageManager.AssemblyResolver.TrackLoadedImage( loaded.Assembly, dllBytes );
 			loaded.Version = loaded.Assembly?.GetName().Version;
 			loaded.Name = loaded.Assembly?.GetName().Name;
 		}
@@ -642,36 +680,24 @@ internal sealed partial class PackageLoader : IDisposable
 	}
 
 	/// <summary>
-	/// Called by Enroller to get the assemblies associated with a package. If deep is true then
-	/// this should return all assemblies needed by this package and its dependencies.
+	/// Returns the loaded assemblies for a package and its dependencies.
 	/// </summary>
-	public LoadedAssembly[] GetLoadedAssemblies( string packageIdent, bool deep, bool allowEditor )
+	private LoadedAssembly[] GetLoadedAssemblies( string packageIdent )
 	{
-		var package = PackageManager.Find( packageIdent, true );
+		var package = PackageManager.Find( packageIdent );
 		if ( package is null ) return Array.Empty<LoadedAssembly>();
 
 		var assemblyList = package.AssemblyFileSystem.FindFile( "", "*.dll", true ).ToArray();
 
 		HashSet<LoadedAssembly> foundList = new();
 
-		if ( deep )
+		foreach ( var child in package.Package.EnumeratePackageReferences() )
 		{
-			foreach ( var child in package.Package.EnumeratePackageReferences() )
-			{
-				var children = GetLoadedAssemblies( child, deep, allowEditor );
-				if ( children.Length == 0 ) continue;
-
-				foreach ( var c in children )
-					foundList.Add( c );
-			}
+			foundList.UnionWith( GetLoadedAssemblies( child ) );
 		}
 
 		foreach ( var assemblyName in assemblyList.OrderBy( x => x.Length ) )
 		{
-			// don't load editor dlls here unless we're in tools mode
-			if ( assemblyName.EndsWith( ".editor.dll", StringComparison.OrdinalIgnoreCase ) && !allowEditor )
-				continue;
-
 			var withoutExtension = System.IO.Path.GetFileNameWithoutExtension( assemblyName );
 			var found = Loaded.FirstOrDefault( x => x.Name == withoutExtension );
 			if ( found is not null )
@@ -701,9 +727,45 @@ internal sealed partial class PackageLoader : IDisposable
 	/// </summary>
 	internal static Func<bool> HoldHotload { get; set; }
 
+	/// <summary>
+	/// Migrates an emitted script assembly using the same roots and completion callbacks as package hotload.
+	/// A pending package replacement includes the script change in its next swap.
+	/// </summary>
+	/// <returns>The migration error if the replacement was queued but its reference walk was interrupted.</returns>
+	internal Exception ReplaceScriptAssembly( Assembly previous, Assembly incoming )
+	{
+		if ( HotloadManager is null )
+		{
+			// Context teardown can follow disposal of its package loader.
+			if ( incoming is null ) return null;
+			throw new ObjectDisposedException( nameof( PackageLoader ) );
+		}
+
+		HotloadManager.Replace( previous, incoming );
+
+		// If a package is changing too, Tick rebuilds script dependencies and migrates both changes together.
+		if ( previous is null || incoming is null || IncomingThisHotload.Count > 0 || retryPackageMigration )
+		{
+			return null;
+		}
+
+		lock ( MixingThread.LockObject )
+		{
+			try
+			{
+				HotloadManager.DoSwap();
+				return null;
+			}
+			catch ( Exception e ) when ( e is not OutOfMemoryException )
+			{
+				return e;
+			}
+		}
+	}
+
 	public void Tick()
 	{
-		if ( !changedPackageDlls.Any() && IncomingThisHotload.Count == 0 )
+		if ( !changedPackageDlls.Any() && IncomingThisHotload.Count == 0 && !retryPackageMigration )
 		{
 			return;
 		}
@@ -711,35 +773,71 @@ internal sealed partial class PackageLoader : IDisposable
 		if ( HoldHotload?.Invoke() == true ) return;
 
 		LoadPendingChanges();
-
-		try
-		{
-			// We want to lock the mixing thread,
-			// so things don't get modified while it's using them
-			lock ( MixingThread.LockObject )
-			{
-				HotloadManager.DoSwap();
-			}
-		}
-		finally
-		{
-			IncomingThisHotload.Clear();
-		}
+		SwapIncoming();
 	}
 
-	void OnFullHotloadSuccess()
+	// Separate from Tick so its closure isn't allocated on every frame
+	void SwapIncoming()
 	{
-		foreach ( var loadedAssembly in IncomingThisHotload )
+		lock ( MixingThread.LockObject )
 		{
-			TriggerRegisterEvent( loadedAssembly );
-		}
+			var batch = IncomingThisHotload.ToArray();
+			IncomingThisHotload.Clear();
+			var incoming = batch.Where( assembly => !assembly.IsEditorAssembly ).Select( assembly => assembly.Assembly ).ToArray();
+			using var scripts = GlobalContext.Current?.PrepareScriptHotload( incoming, HotloadManager );
 
-		OnHotloadSuccess();
+			// The old packages have already been unregistered. Publish the replacements even if migration stops partway.
+			var registered = false;
+			void RegisterPackages()
+			{
+				foreach ( var assembly in batch )
+				{
+					TriggerRegisterEvent( assembly );
+				}
+				registered = true;
+			}
+
+			var hotload = HotloadManager.Hotload;
+			if ( scripts is null ) hotload.RetainedAssembly = retainedScriptAssembly;
+			retainedScriptAssembly = null;
+			retryPackageMigration = false;
+
+			try
+			{
+				HotloadManager.DoSwap( batch.Length > 0 ? RegisterPackages : null );
+			}
+			catch ( Exception e ) when ( e is not OutOfMemoryException )
+			{
+				if ( batch.Length > 0 && !registered )
+				{
+					RegisterPackages();
+					OnHotloadSuccess();
+				}
+				// Retry an unconsumed batch once, with the same script generation retained during the walk.
+				if ( hotload.GetOutgoingAssemblies().Length > 0 )
+				{
+					retainedScriptAssembly = hotload.RetainedAssembly;
+					retryPackageMigration = batch.Length > 0;
+				}
+				log.Warning( e, "Package hotload was incomplete. The replacement packages are available." );
+			}
+			finally
+			{
+				hotload.RetainedAssembly = null;
+			}
+		}
 	}
 
 	void OnHotloadSuccess()
 	{
-		OnAfterHotload?.Invoke();
+		try
+		{
+			OnAfterHotload?.Invoke();
+		}
+		catch ( Exception e ) when ( e is not OutOfMemoryException )
+		{
+			log.Warning( e, "Error notifying the game about the completed hotload." );
+		}
 	}
 
 	public Action OnAfterHotload { get; set; }

@@ -1,0 +1,2 @@
+// sbox_pixel.fxc: the include name old .shader code uses, kept for it; what it declares is ours, in sbox/pixel_states.slangh.
+#include "sbox/pixel_states.slangh"

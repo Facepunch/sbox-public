@@ -378,9 +378,9 @@ public partial class Timeline : GraphicsView, ISnapSource
 
 		var accepted = false;
 
-		// Look for an item we clicked on. If shift is pressed, let us drag a time selection instead
+		// Look for an item we clicked on
 
-		if ( !e.HasShift && GetItemAt( scenePos ) is { Selectable: true } item and IMovieItem movieItem )
+		if ( GetItemAt( scenePos ) is { Selectable: true } item and IMovieItem movieItem )
 		{
 			accepted = true;
 
@@ -530,7 +530,7 @@ public partial class Timeline : GraphicsView, ISnapSource
 		var timelineTrack = Tracks.FirstOrDefault( x => x.SceneRect.IsInside( scenePos ) );
 		var titleLabel = menu.AddHeading( time.ToString() );
 
-		var ev = new EditMode.ContextMenuEvent( scenePos, time, timelineTrack, menu, titleLabel );
+		var ev = new EditMode.ContextMenuEvent( scenePos, time, timelineTrack?.View, menu, titleLabel );
 
 		if ( GetItemAt( scenePos ) is { } item and IMovieContextMenu ctxMenuItem )
 		{

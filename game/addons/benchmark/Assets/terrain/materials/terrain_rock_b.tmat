@@ -1,0 +1,15 @@
+{
+  "AlbedoImage": "materials/sbox/wall/concrete_rough_a_color.tga",
+  "RoughnessImage": "materials/sbox/wall/concrete_rough_a_rough.tga",
+  "NormalImage": "materials/sbox/wall/concrete_rough_a_normal.tga",
+  "HeightImage": "materials/sbox/terrain/grass/floor_dirt_a_height.tga",
+  "AOImage": "materials/sbox/floor/concrete_glossy_ao.tga",
+  "UVScale": 4,
+  "UVRotation": 0,
+  "Metalness": 0,
+  "NormalStrength": 1,
+  "HeightBlendStrength": 0.95,
+  "Surface": "surfaces/concrete.surface",
+  "__references": [],
+  "__version": 0
+}

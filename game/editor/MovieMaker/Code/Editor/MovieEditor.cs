@@ -149,6 +149,17 @@ public partial class MovieEditor : Widget, IHotloadManaged, IUndoSystemProvider
 		Session.Activate();
 	}
 
+	/// <summary>
+	/// Cancel importing movies into any of this editor's sessions.
+	/// </summary>
+	internal void CancelAllImports()
+	{
+		foreach ( var session in _sessions.Values )
+		{
+			session.CancelAllImports();
+		}
+	}
+
 	public void CloseSession()
 	{
 		Layout.Clear( true );
@@ -290,6 +301,13 @@ public partial class MovieEditor : Widget, IHotloadManaged, IUndoSystemProvider
 			// Whatever we were editing doesn't exist anymore!
 			if ( !session.Player.IsValid || session.Player.Scene != activeScene || session.Player.Resource != session.Root.Resource )
 			{
+				// Sessions are kept to come back to, unless the player's gone for good
+
+				if ( !session.Player.IsValid )
+				{
+					session.CancelAllImports();
+				}
+
 				CloseSession();
 			}
 		}
@@ -310,6 +328,15 @@ public partial class MovieEditor : Widget, IHotloadManaged, IUndoSystemProvider
 	public void Switch( MoviePlayer player )
 	{
 		Initialize( player, player.Resource, null );
+	}
+
+	/// <summary>
+	/// Switch <paramref name="player"/> to play <paramref name="resource"/>, and start editing it. The session
+	/// assigns the resource to the player, so it can tell the scene has changed.
+	/// </summary>
+	private void Switch( MoviePlayer player, IMovieResource resource )
+	{
+		Initialize( player, resource, null );
 	}
 
 	public void EnterSequence( MovieResource resource, MovieTransform transform, MovieTimeRange timeRange )
@@ -360,13 +387,15 @@ public partial class MovieEditor : Widget, IHotloadManaged, IUndoSystemProvider
 	{
 		if ( Session!.Resource is EmbeddedMovieResource ) return;
 
-		Session.Player.Resource = new EmbeddedMovieResource
+		// Replacing any embedded movie this player had before, so don't switch back to its session
+
+		RemoveSession( new SessionKey( Session.Player.Id, null ) );
+
+		Switch( Session.Player, new EmbeddedMovieResource
 		{
 			Compiled = Session.Resource.Compiled,
 			EditorData = Session.Project.Serialize()
-		};
-
-		Switch( Session.Player );
+		} );
 	}
 
 	public void SwitchToNewEmbedded()
@@ -397,13 +426,20 @@ public partial class MovieEditor : Widget, IHotloadManaged, IUndoSystemProvider
 		if ( Session is not { } session ) return;
 
 		// We're deleting the old embedded session, so remove it from the active session list
-		_sessions.Remove( new SessionKey( session.Player.Id, null ) );
+		RemoveSession( new SessionKey( session.Player.Id, null ) );
 
-		var player = session.Player;
+		Switch( session.Player, new EmbeddedMovieResource() );
+	}
 
-		player.Resource = new EmbeddedMovieResource();
-
-		Switch( player );
+	/// <summary>
+	/// Forget a session we won't come back to, cancelling anything it's still importing.
+	/// </summary>
+	private void RemoveSession( SessionKey key )
+	{
+		if ( _sessions.Remove( key, out var removed ) )
+		{
+			removed.CancelAllImports();
+		}
 	}
 
 	public void SwitchResource( MovieResource resource )
@@ -436,9 +472,7 @@ public partial class MovieEditor : Widget, IHotloadManaged, IUndoSystemProvider
 
 	private void ConfirmedSwitchResource( MovieResource resource )
 	{
-		Session!.Player.Resource = resource;
-
-		Switch( Session.Player );
+		Switch( Session!.Player, resource );
 	}
 
 	public void SaveFileAs() => SaveAsDialog( "Save Movie As..",

@@ -48,6 +48,12 @@ native class CHammerApp as NativeHammer.CHammerApp
 		return pEditorSession->GetMapDoc();
 	}
 
+	inline CMapDoc FindMapDoc( string filename )
+	{
+		auto session = dynamic_cast<CHammerEditorSession*>( self->FindEditorSession( filename ) );
+		return session ? session->GetMapDoc() : nullptr;
+	}
+
 	inline void MarkAllViewHudsDirty()
 	{
 		auto editorSession = self->GetActiveHammerEditorSession();
@@ -102,7 +108,7 @@ native class CHammerApp as NativeHammer.CHammerApp
 	//
 	inline bool InvokeCommand( string commandName )
 	{
-		CUtlStringToken token = MakeStringToken( commandName );
+		auto token = MakeStringToken( commandName );
 
 		CHammerEditorSession* pEditorSession = self->GetActiveHammerEditorSession();
 		if ( pEditorSession != nullptr && CQInputBindManager::Get()->InvokeCommand( pEditorSession, token ) )
@@ -114,7 +120,7 @@ native class CHammerApp as NativeHammer.CHammerApp
 	// Newline separated names of every command InvokeCommand can run
 	inline string GetCommandNames()
 	{
-		CUtlString names;
+		CBufferString names;
 
 		CHammerEditorSession* pEditorSession = self->GetActiveHammerEditorSession();
 		IBindTarget* targets[] = { pEditorSession, self };

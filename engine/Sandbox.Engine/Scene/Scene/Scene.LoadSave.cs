@@ -42,6 +42,10 @@ public partial class Scene : GameObject
 			return false;
 		}
 
+		// Changing scene is how a game leaves its menu, and goes back to it
+		var startingGame = !options.IsAdditive && !options.IsSystemScene && !IsEditor && this == Game.ActiveScene
+			&& (IGameInstance.Current?.OnSceneChange( sceneFile ) ?? false);
+
 		if ( sceneFile.ResourceName != null )
 		{
 			Name = sceneFile.ResourceName;
@@ -84,6 +88,9 @@ public partial class Scene : GameObject
 
 			ProcessDeletes();
 			NavMesh.Reset();
+			_navMeshLoadPending = !IsEditor && !options.ShowLoadingScreen;
+
+			Lightmap = null;
 
 			if ( HasPhysicsWorld )
 			{
@@ -116,6 +123,12 @@ public partial class Scene : GameObject
 			Source = sceneFile;
 		}
 
+		// The game's starting - off its menu scene by now, the same as a game launched without one
+		if ( startingGame )
+		{
+			RunEvent<ISceneStartup>( x => x.OnHostPreInitialize( sceneFile ) );
+		}
+
 		{
 			using var optionsScope = ActionGraph.PushSerializationOptions( sceneFile.SerializationOptions with { ForceUpdateCached = IsEditor } );
 			using var sceneScope = Push();
@@ -123,6 +136,9 @@ public partial class Scene : GameObject
 			// Depending on if we load a scene from file or from memory, we need to account for that here
 			using var blobs = BlobDataSerializer.Load( sceneFile.BinaryData, sceneFile.ResourcePath );
 			using var batchGroup = CallbackBatch.Batch();
+
+			if ( IsEditor )
+				DeserializeInstances( sceneFile.SceneProperties?[InstancesKey], options.IsAdditive );
 
 			if ( sceneFile.GameObjects is not null )
 			{
@@ -135,7 +151,7 @@ public partial class Scene : GameObject
 
 			if ( sceneFile.SceneProperties is not null )
 			{
-				DeserializeProperties( sceneFile.SceneProperties, options.IsSystemScene );
+				DeserializeProperties( sceneFile.SceneProperties, options.IsSystemScene, loadInstances: false );
 			}
 
 			//
@@ -174,6 +190,18 @@ public partial class Scene : GameObject
 			// for every scene load.
 			Signal( GameObjectSystem.Stage.SceneLoaded );
 		}
+
+		if ( startingGame )
+		{
+			RunEvent<ISceneStartup>( x => x.OnHostInitialize() );
+			RunEvent<ISceneStartup>( x => x.OnClientInitialize() );
+		}
+
+		// Drop unused definitions, including broken links recovered as ordinary objects.
+		InstanceState = IsEditor ? ExportInstanceState( InstanceState.Instances.Keys ) : SceneInstanceState.Empty;
+
+		// The editor's scene has no loading screen to finish (WaitForLoading): compact what its load left once it's drawn
+		if ( IsEditor && !options.IsAdditive && this is not PrefabScene ) _ = ClosedGameMemory.CompactAfterLoad( this );
 
 		return true;
 	}
@@ -245,6 +273,8 @@ public partial class Scene : GameObject
 		ProcessDeletes();
 		Clear();
 
+		Lightmap = null;
+
 		if ( node.TryGetPropertyValue( "Properties", out var props ) )
 		{
 			DeserializeProperties( props.AsObject() );
@@ -271,6 +301,8 @@ public partial class Scene : GameObject
 	public JsonObject SerializeProperties()
 	{
 		var jso = new JsonObject();
+		if ( SerializeInstances() is { } instances )
+			jso.Add( InstancesKey, instances );
 
 		foreach ( var prop in GlobalContext.Current.TypeLibrary.GetType<Scene>()
 			.Properties
@@ -289,6 +321,8 @@ public partial class Scene : GameObject
 
 		if ( this is not PrefabScene )
 		{
+			if ( Lightmap is not null ) jso.Add( "Lightmap", Json.SerializeAsObject( Lightmap ) );
+
 			var serializedSystems = SerializeGameObjectSystems();
 			if ( serializedSystems is not null )
 			{
@@ -358,8 +392,11 @@ public partial class Scene : GameObject
 		return metadata;
 	}
 
-	void DeserializeProperties( JsonObject data, bool isSystemScene = false )
+	void DeserializeProperties( JsonObject data, bool isSystemScene = false, bool loadInstances = true )
 	{
+		if ( IsEditor && !isSystemScene && loadInstances )
+			DeserializeInstances( data[InstancesKey] );
+
 		var sceneType = GlobalContext.Current.TypeLibrary.GetType<Scene>();
 		Assert.NotNull( sceneType, "Scene type is inaccessible!" );
 
@@ -398,6 +435,16 @@ public partial class Scene : GameObject
 		if ( !isSystemScene )
 		{
 			NavMesh.Deserialize( data["NavMesh"] as JsonObject );
+
+			// A scene loaded on top of a baked one keeps that bake unless it brings its own
+			if ( data["Lightmap"] is JsonObject lightmap && (Lightmap?.Textures is null || lightmap["Textures"] is not null) )
+			{
+				// Older scenes could store fractional probe spacing.
+				if ( lightmap[nameof( BakedLightmap.ProbeSpacing )] is JsonValue spacing && !spacing.TryGetValue<int>( out _ ) )
+					lightmap[nameof( BakedLightmap.ProbeSpacing )] = Convert.ToInt32( Json.FromNode<float>( spacing ) );
+
+				Json.DeserializeToObject( Lightmap = new BakedLightmap( this ), lightmap );
+			}
 		}
 	}
 
@@ -425,6 +472,7 @@ public partial class Scene : GameObject
 		using var blobs = BlobDataSerializer.Capture();
 
 		target.Id = Id;
+		// SceneFile consumers, including MapInstance, can deserialize these objects directly.
 		target.GameObjects = Children.Select( x => x.Serialize() ).Where( x => x is not null ).ToArray();
 		target.SceneProperties = SerializeProperties();
 		target.BinaryData = blobs.ToByteArray();

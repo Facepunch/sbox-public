@@ -11,6 +11,10 @@ public partial class ProjectPublisher
 
 	public string TargetPackageIdent => Project.Config.FullIdent;
 
+	bool IsWorkshopOnly => PublishesOnlyToWorkshop( Project );
+
+	string ThumbnailPath => IsWorkshopOnly ? "/.publish/thumb.png" : $"/{TargetPackageIdent}/thumb.png";
+
 	Project Project;
 	public PackageManifest Manifest { get; protected set; }
 
@@ -25,7 +29,7 @@ public partial class ProjectPublisher
 	/// <summary>
 	/// Meta that only goes in the workshop item's <c>metadata.json</c>, never to the backend - the game's menu
 	/// </summary>
-	static readonly HashSet<string> WorkshopOnlyMeta = ["MenuScene", "MenuResources"];
+	static readonly HashSet<string> WorkshopOnlyMeta = ["MenuScene"];
 
 	/// <summary>
 	/// <see cref="Meta"/> as the backend gets it, without what's only for the workshop item. Null if there's none.
@@ -48,22 +52,21 @@ public partial class ProjectPublisher
 		if ( asset.Publishing is null )
 			return null;
 
-		// We don't have a better way right now. In the future we'll allow them to define which
-		// code to include and whatever.
-		var context = asset.Publishing.BuildPublishContext();
-		var fakeProject = asset.Publishing.CreateTemporaryProject( context.IncludeCode ? Project.Current?.RootDirectory : null );
+		var fakeProject = asset.Publishing.CreateTemporaryProject();
 
 		var p = new ProjectPublisher( fakeProject );
 		// p.Manifest.IncludeSourceFiles = asset.Publishing.ProjectConfig.IncludeSourceFiles;
 		p.Manifest.IncludeSourceFiles = false; // tony: Disabled this until we implement it in a better way
 		p.SetMetaFromAsset( asset );
-		await p.Manifest.BuildFrom( asset, fakeProject );
+		await p.Manifest.BuildFrom( asset );
 
-		// include thumbnail!
-		var thumb = await asset.RenderThumb();
+		// include thumbnail! The cached one if there is one - rendering a scene's loads the whole scene, which
+		// stalls the editor for as long as that takes.
+		var thumbFile = AssetThumbnail.GetThumbnailFile( asset, false );
+		var thumb = System.IO.File.Exists( thumbFile ) ? await System.IO.File.ReadAllBytesAsync( thumbFile ) : (await asset.RenderThumb())?.GetPng();
 		if ( thumb is not null )
 		{
-			await p.AddFile( thumb.GetPng(), $"/{p.TargetPackageIdent}/thumb.png" );
+			await p.AddFile( thumb, $"/{p.TargetPackageIdent}/thumb.png" );
 		}
 
 		if ( IsWorkshopAsset( asset ) )
@@ -75,8 +78,16 @@ public partial class ProjectPublisher
 		return p;
 	}
 
+	/// <summary>
+	/// Return true if we're not opposed to publishing this project
+	/// </summary>
+	public static bool CanPublish( Project project ) => project.Config.Type != "mount";
+
 	public static async Task<ProjectPublisher> FromProject( Project project, bool previewOnly = false, CancellationToken cancel = default )
 	{
+		if ( !CanPublish( project ) )
+			throw new InvalidOperationException( "Mount projects ship with the game and can't be published." );
+
 		// library
 		if ( project.IsSourcePublish() )
 		{
@@ -169,7 +180,7 @@ public partial class ProjectPublisher
 	ProjectPublisher( Project project )
 	{
 		Project = project;
-		Manifest = new PackageManifest();
+		Manifest = new PackageManifest { WorkshopOnly = IsWorkshopOnly };
 
 		//
 		// Copy stored metadata over
@@ -202,13 +213,19 @@ public partial class ProjectPublisher
 	void FinishAddingFiles()
 	{
 		Meta["CodePackageReferences"] = Manifest.CodePackageReferences.ToArray();
+
+		if ( WorkshopType == "map" )
+			Meta.Remove( "PackageReferences" );
 	}
 
 	/// <summary>
-	/// Projects with the whitelist disabled are standalone only and can't be published
+	/// Mount projects and projects with the whitelist disabled (standalone only) can't be published
 	/// </summary>
 	void ThrowIfWhitelistDisabled()
 	{
+		if ( !CanPublish( Project ) )
+			throw new InvalidOperationException( "Mount projects ship with the game and can't be published." );
+
 		if ( Project.Config.IsStandaloneOnly )
 			throw new InvalidOperationException( $"This project has the whitelist disabled (Disable Whitelist in Project Settings > Game Exporting), so it can't be published to {Global.BackendTitle}." );
 	}
@@ -227,6 +244,9 @@ public partial class ProjectPublisher
 		{
 			await PublishToWorkshop( cancel );
 
+			if ( IsWorkshopOnly )
+				return;
+
 			// Only once the workshop has the files - if Steam turned us down, the backend never hears about it
 			await UploadFiles();
 
@@ -239,7 +259,7 @@ public partial class ProjectPublisher
 	}
 
 	/// <summary>
-	/// Check the intended manifest, ask the backend which files need to be uploaded.
+	/// Prepare the Workshop files and, for projects with a backend package, check which backend files need uploading.
 	/// </summary>
 	public async Task PrePublish( CancellationToken cancellationToken = default )
 	{
@@ -268,6 +288,9 @@ public partial class ProjectPublisher
 
 		// After lowercasing, the workshop item's files are laid out by these names
 		MoveFilesToWorkshop();
+
+		if ( IsWorkshopOnly )
+			return;
 
 		var publish = new PublishManifest
 		{
@@ -586,7 +609,7 @@ public partial class ProjectPublisher
 		using var bitmap = Bitmap.CreateFromBytes( image ) ?? throw new ArgumentException( "Couldn't read the thumbnail image" );
 		using var square = CropToSquare( bitmap );
 
-		var name = $"/{TargetPackageIdent}/thumb.png";
+		var name = ThumbnailPath;
 		Manifest.Assets.RemoveAll( x => string.Equals( x.Name, name, StringComparison.OrdinalIgnoreCase ) );
 		ThumbnailChosen = true;
 
@@ -669,7 +692,7 @@ public partial class ProjectPublisher
 		}
 	}
 
-	void PromptLegalAgreement( ulong id )
+	internal static void PromptLegalAgreement( ulong id )
 	{
 		var popup = new PopupDialogWidget( "paid" );
 
@@ -685,7 +708,7 @@ public partial class ProjectPublisher
 		{
 			Clicked = () =>
 			{
-				EditorUtility.OpenFolder( $"https://steamcommunity.com/sharedfiles/filedetails/?id={id}" );
+				EditorUtility.OpenFolder( Storage.GetWorkshopUrl( id ) );
 				popup.Destroy();
 			}
 		} );

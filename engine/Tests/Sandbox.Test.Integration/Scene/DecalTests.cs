@@ -29,24 +29,199 @@ public class DecalTests
 		scene.Destroy();
 	}
 
+	/// <summary>
+	/// A decal is managed only: no native object, native's old defaults for its settings, a unit box around its transform for
+	/// bounds, and the renderer reads its settings.
+	/// </summary>
 	[TestMethod]
-	public void ManagedRendererMirrorsBlendModeChanges()
+	public void SettingsAreManagedWithNativesDefaults()
 	{
 		var scene = new Scene();
 		using var scope = scene.Push();
 		try
 		{
 			var source = new DecalSceneObject( scene.SceneWorld );
-			var decal = new Sandbox.SceneRenderer.DecalObject( Transform.Zero );
-			var mirror = typeof( Sandbox.SceneRenderer.DecalObject ).Assembly.GetType( "Sandbox.SceneRenderer.Bridge.SceneMirror", true );
-			var apply = mirror.GetMethod( "ApplyDecal", BindingFlags.Static | BindingFlags.NonPublic );
+			Assert.IsTrue( source.IsValid() );
+			Assert.AreEqual( Color.White, source.Color );
+			Assert.AreEqual( 1.0f, source.AttenuationAngle );
+			Assert.AreEqual( 1.0f, source.EmissionEnergy );
+			Assert.AreEqual( 1.0f, source.ColorMix );
+			Assert.AreEqual( 0.25f, source.ParallaxStrength );
+			Assert.AreEqual( 1.0f, source.CoverageAmount );
+			Assert.AreEqual( 0.07f, source.CoverageRange );
+			Assert.IsNull( source.ColorTexture );
+			Assert.IsFalse( source.Batchable );
+			Assert.IsTrue( source.RenderingEnabled );
+
+			source.Transform = new Transform( new Vector3( 10, 20, 30 ), Rotation.Identity, new Vector3( 64, 32, 8 ) );
+			Assert.AreEqual( new BBox( new Vector3( -22, 4, 26 ), new Vector3( 42, 36, 34 ) ), source.WorldBounds, "a unit box around its transform" );
+
+			source.ColorTexture = Texture.White;
+			source.Color = Color.Blue;
+			source.SortOrder = 9;
+			source.CoverageRange = 0.5f;
+
+			var decal = new Borealis.DecalObject( Transform.Zero );
+			using var render = NewRender( scene.SceneWorld );
+			source.WriteRender( decal, SceneObjectChange.Settings, (ISceneWorldRender)render );
+			Assert.AreEqual( Color.Blue, decal.Tint, "the renderer reads the managed settings" );
+			Assert.AreEqual( 9u, decal.SortOrder );
+			Assert.AreEqual( 0.5f, decal.CoverageRange );
+			source.Delete();
+			Assert.IsFalse( source.IsValid() );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>A render of <paramref name="world"/> (it holds the textures its decals draw with), disposed by the caller.</summary>
+	static System.IDisposable NewRender( SceneWorld world )
+		=> (System.IDisposable)System.Activator.CreateInstance( System.Type.GetType( "Sandbox.Rendering.Bridge.WorldRender, Sandbox.Rendering", true ), [world] );
+
+	[TestMethod]
+	public void ManagedRendererFollowsBlendModeChanges()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var source = new DecalSceneObject( scene.SceneWorld );
+			var decal = new Borealis.DecalObject( Transform.Zero );
+			using var render = NewRender( scene.SceneWorld );
 			foreach ( var mode in new[] { DecalBlendMode.Multiply, DecalBlendMode.Additive, DecalBlendMode.Alpha } )
 			{
 				source.BlendMode = mode;
-				apply.Invoke( null, [source, decal, SceneObjectChange.Settings] );
-				Assert.AreEqual( mode, decal.BlendMode );
+				source.WriteRender( decal, SceneObjectChange.Settings, (ISceneWorldRender)render );
+				Assert.AreEqual( (Borealis.DecalBlendMode)mode, decal.BlendMode );
 			}
 			source.Delete();
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void SceneObjectFollowsChangesAfterSettling()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var go = scene.CreateObject();
+			var decal = go.AddComponent<Decal>();
+			decal.Decals = [new DecalDefinition()];
+			decal.Rotation = 0;
+			go.Enabled = false;
+			go.Enabled = true;
+
+			var preRender = typeof( Decal ).GetMethod( "OnPreRender", BindingFlags.Instance | BindingFlags.NonPublic );
+			var sceneObject = (DecalSceneObject)typeof( Decal ).GetField( "_sceneObject", BindingFlags.Instance | BindingFlags.NonPublic ).GetValue( decal );
+			void PreRender() => preRender.Invoke( decal, null );
+
+			PreRender();
+			PreRender();
+			Assert.AreEqual( Vector3.Zero, sceneObject.Transform.Position );
+
+			go.WorldPosition = new Vector3( 10, 20, 30 );
+			PreRender();
+			Assert.AreEqual( new Vector3( 10, 20, 30 ), sceneObject.Transform.Position );
+
+			decal.ColorTint = Color.Red;
+			PreRender();
+			Assert.AreEqual( Color.Red, sceneObject.Color );
+
+			decal.Decals[0].BlendMode = DecalBlendMode.Multiply;
+			PreRender();
+			Assert.AreEqual( DecalBlendMode.Multiply, sceneObject.BlendMode );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// A static decal skips its per frame update entirely, and still picks up its properties, its definition,
+	/// the definition's textures and a swapped definition list entry.
+	/// </summary>
+	[TestMethod]
+	public void StaticDecalSkipsUntilSomethingChanges()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var go = scene.CreateObject();
+			var decal = go.AddComponent<Decal>();
+			decal.Decals = [new DecalDefinition { ColorTexture = Texture.White }];
+			decal.Rotation = 0;
+			go.Enabled = false;
+			go.Enabled = true;
+
+			var preRender = typeof( Decal ).GetMethod( "OnPreRender", BindingFlags.Instance | BindingFlags.NonPublic );
+			var sceneObject = (DecalSceneObject)typeof( Decal ).GetField( "_sceneObject", BindingFlags.Instance | BindingFlags.NonPublic ).GetValue( decal );
+			void PreRender() => preRender.Invoke( decal, null );
+
+			PreRender();
+			PreRender();
+
+			// Nothing it reads changed, so it doesn't even build its state: forgetting what it last applied doesn't make it write
+			sceneObject.Color = Color.Blue;
+			typeof( Decal ).GetField( "_applied", BindingFlags.Instance | BindingFlags.NonPublic ).SetValue( decal, null );
+			PreRender();
+			Assert.AreEqual( Color.Blue, sceneObject.Color );
+
+			decal.ColorTint = Color.Green;
+			PreRender();
+			Assert.AreEqual( Color.Green, sceneObject.Color );
+
+			decal.Decals[0].Tint = Color.Red;
+			PreRender();
+			Assert.AreEqual( Color.Red * Color.Green, sceneObject.Color );
+
+			decal.Decals[0].ColorTexture = Texture.Black;
+			PreRender();
+			Assert.AreEqual( Texture.Black, sceneObject.ColorTexture );
+
+			decal.Decals[0] = new DecalDefinition { ColorTexture = Texture.White, BlendMode = DecalBlendMode.Additive };
+			PreRender();
+			Assert.AreEqual( DecalBlendMode.Additive, sceneObject.BlendMode );
+			Assert.AreEqual( Texture.White, sceneObject.ColorTexture );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// A curve evaluated per frame keeps the decal updating every frame.
+	/// </summary>
+	[TestMethod]
+	public void DecalWithPerFrameCurveKeepsUpdating()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			var go = scene.CreateObject();
+			var decal = go.AddComponent<Decal>();
+			decal.Decals = [new DecalDefinition { ColorTexture = Texture.White }];
+			decal.ColorMix = new ParticleFloat( 0.2f, 0.8f ) { Evaluation = ParticleFloat.EvaluationType.Frame };
+			go.Enabled = false;
+			go.Enabled = true;
+
+			var preRender = typeof( Decal ).GetMethod( "OnPreRender", BindingFlags.Instance | BindingFlags.NonPublic );
+			var sceneObject = (DecalSceneObject)typeof( Decal ).GetField( "_sceneObject", BindingFlags.Instance | BindingFlags.NonPublic ).GetValue( decal );
+
+			preRender.Invoke( decal, null );
+			sceneObject.ColorMix = 5;
+			preRender.Invoke( decal, null );
+			Assert.IsTrue( sceneObject.ColorMix <= 0.8f, "A per frame curve is evaluated again every frame" );
 		}
 		finally
 		{

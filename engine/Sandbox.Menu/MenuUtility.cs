@@ -152,7 +152,17 @@ public static partial class MenuUtility
 #nullable disable
 
 	/// <summary>
-	/// Open a folder 
+	/// The text on the clipboard - null if there isn't any. The menu's alone: games don't get to read what's been copied.
+	/// </summary>
+	public static string GetClipboardText()
+	{
+		if ( !NativeEngine.Sdl.HasClipboardText() ) return null;
+
+		return NativeEngine.Sdl.GetClipboardText();
+	}
+
+	/// <summary>
+	/// Open a folder
 	/// </summary>
 	public static void OpenFolder( string path )
 	{
@@ -215,7 +225,7 @@ public static partial class MenuUtility
 			//
 			if ( _friendList is null )
 			{
-				_friendList = Steamworks.SteamFriends.GetFriends().Select( x => new Friend( x ) ).ToList();
+				_friendList = Sandbox.SteamApi.SteamFriends.GetFriendIds().Select( id => new Friend( id ) ).ToList();
 			}
 
 			return _friendList;
@@ -286,6 +296,7 @@ public static partial class MenuUtility
 	/// </summary>
 	public static void CancelLoading()
 	{
+		_gameLaunch?.Cancel();
 		Api.Activity.CancelRequest( Api.Activity.PendingRequest );
 		IGameInstanceDll.Current.Disconnect();
 	}
@@ -352,9 +363,12 @@ public static partial class MenuUtility
 	/// </summary>
 	public static void Connect( ulong lobbyId )
 	{
-		CloseAllModals();
-		Api.Activity.GameRequested( new( "server" ) );
-		Networking.Connect( lobbyId );
+		_ = RunGameLaunch( async token =>
+		{
+			CloseAllModals();
+			Api.Activity.GameRequested( new( "server" ) );
+			await Networking.TryConnectSteamId( lobbyId, 30, token );
+		}, requirePartyLeader: false );
 	}
 
 	/// <summary>
@@ -430,6 +444,19 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
+	/// Ask the leader of a friend's party if you can join.
+	/// </summary>
+	public static bool RequestJoinParty( ulong partyId, ulong ownerSteamId )
+	{
+		return PartyRoom.RequestJoin( partyId, ownerSteamId );
+	}
+
+	/// <summary>
+	/// The party id we currently have an unanswered join request for, or 0 if none.
+	/// </summary>
+	public static ulong PendingPartyJoinRequestId => PartyRoom.PendingJoinRequestPartyId;
+
+	/// <summary>
 	/// The party members shared by this friend, including people outside our friends list.
 	/// Older clients may not share a roster. Requests missing Steam names as they are encountered.
 	/// </summary>
@@ -440,7 +467,7 @@ public static partial class MenuUtility
 			.Select( x => ulong.TryParse( x, out var id ) ? id : 0 ).Where( x => x != 0 ).Distinct()
 			.Select( x => new Friend( x ) ).ToArray();
 		foreach ( var member in members )
-			Steamworks.SteamFriends.RequestUserInformation( member.Id );
+			Sandbox.SteamApi.SteamFriends.RequestUserInformation( member.Id );
 		return members;
 	}
 
@@ -466,12 +493,11 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
-	/// Post a review for a package
+	/// Completes without submitting a package review.
 	/// </summary>
+	[Obsolete( "Written package reviews are no longer supported." )]
 	public static Task PostReview( string packageIdent, Sandbox.Services.Review.ReviewScore score, string content, Sandbox.Services.Review.PositiveTags positives, Sandbox.Services.Review.NegativeTags negatives )
-	{
-		return Sandbox.Services.Review.Post( packageIdent, score, content, positives, negatives );
-	}
+		=> Task.CompletedTask;
 
 	/// <summary>
 	/// Post a report for a package
@@ -502,14 +528,12 @@ public static partial class MenuUtility
 		return services.Select( x => new LinkedService( x.Type, x.Id, x.Name, x.Avatar ) ).ToList();
 	}
 
-	public static async Task SetMountState( string name, bool state )
+	/// <summary>
+	/// Mount or unmount a game and save the player's preference outside the editor.
+	/// </summary>
+	public static Task SetMountState( string name, bool state )
 	{
-		await Sandbox.Mounting.Directory.SetMountState( name, state );
-
-		if ( !Application.IsEditor )
-		{
-			Sandbox.Mounting.MountConfig.Save();
-		}
+		return Sandbox.Mounting.Directory.SetMountState( name, state, savePreference: !Application.IsEditor );
 	}
 
 	/// <summary>
@@ -540,7 +564,7 @@ public record struct LinkedService( string Service, string Id, string Name, stri
 
 public class StoragePublish
 {
-	Ugc.UgcPublisher item;
+	Storage.Publisher item;
 
 	public ulong ItemId => item?.ItemId ?? 0;
 
@@ -560,14 +584,16 @@ public class StoragePublish
 
 	public async Task Submit()
 	{
-		if ( PublishedFileId != 0 )
+		var preview = Thumbnail?.ToPng();
+		var extension = "png";
+		if ( preview?.Length >= Storage.MaxPreviewBytes )
 		{
-			item = Sandbox.Services.Ugc.OpenItem( PublishedFileId );
+			preview = Storage.EncodePreviewJpeg( Thumbnail ) ?? throw new InvalidOperationException( "Workshop preview exceeds Steam's 1 MiB limit." );
+			extension = "jpg";
 		}
-		else
-		{
-			item = await Sandbox.Services.Ugc.CreateCommunityItem();
-		}
+
+		item = await Storage.OpenPublisherAsync( PublishedFileId )
+			?? throw new InvalidOperationException( "Couldn't create the Workshop item." );
 
 		string _imagePath = null;
 		string _dataPath = null;
@@ -594,10 +620,10 @@ public class StoragePublish
 		}
 
 		// Save thumbnail to a temp file
-		if ( Thumbnail != null )
+		if ( preview != null )
 		{
-			_imagePath = System.IO.Path.GetTempFileName() + ".png";
-			System.IO.File.WriteAllBytes( _imagePath, Thumbnail.ToPng() );
+			_imagePath = System.IO.Path.Combine( System.IO.Path.GetTempPath(), $"{Guid.NewGuid()}.{extension}" );
+			System.IO.File.WriteAllBytes( _imagePath, preview );
 			item.SetPreviewImage( _imagePath );
 		}
 

@@ -1,0 +1,36 @@
+// Include both stages so their entry points can share a file. The compiler reads the VFX annotations to bind globals by
+// attribute.
+#ifndef SBOX_ENGINE_SLANGH
+#define SBOX_ENGINE_SLANGH
+
+#include "sbox/system.slangh"
+#include "sbox/shared.slangh"
+
+struct VertexInput
+{
+	#include "sbox/common_vertex_input.slangh"
+
+	float4 vSurfaceColor : COLOR0;
+};
+
+struct PixelInput
+{
+	#include "sbox/common_pixel_input.slangh"
+};
+
+#include "sbox/vertex.slangh"
+#include "sbox/pixel.slangh"
+
+// Undefine VFX annotation macros before surface code declares material attributes.
+#undef Default
+#undef Default1
+#undef Default2
+#undef Default3
+#undef Default4
+#undef Range
+#undef Range1
+#undef Range2
+#undef Range3
+#undef Range4
+
+#endif

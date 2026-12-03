@@ -247,7 +247,22 @@ namespace Sandbox.Generator
 			if ( rewritten is not null )
 				return rewritten;
 
+			rewritten = LinqRedirect.VisitName( node, node, this )
+				?? ReaderRedirect.VisitName( node, node, this )
+				?? ReaderRedirect.VisitIdentifier( node, this );
+			if ( rewritten is not null )
+				return rewritten;
+
 			return base.VisitIdentifierName( node );
+		}
+
+		public override SyntaxNode VisitGenericName( GenericNameSyntax node )
+		{
+			var visited = base.VisitGenericName( node );
+			if ( visited is not GenericNameSyntax generic )
+				return visited;
+
+			return LinqRedirect.VisitName( node, generic, this ) ?? visited;
 		}
 
 		public override SyntaxNode VisitQualifiedName( QualifiedNameSyntax node )
@@ -269,8 +284,28 @@ namespace Sandbox.Generator
 				return visited;
 			}
 
-			var rewritten = ArrayPoolSharedRedirect.VisitMemberAccess( node, visited, this );
+			var rewritten = ArrayPoolSharedRedirect.VisitMemberAccess( node, visited, this )
+				?? LinqRedirect.VisitMemberAccess( node, visited, this )
+				?? ReaderRedirect.VisitMemberAccess( node, visited, this );
 			return rewritten ?? visited;
+		}
+
+		public override SyntaxNode VisitMemberBindingExpression( MemberBindingExpressionSyntax node )
+		{
+			var visited = base.VisitMemberBindingExpression( node ) as ExpressionSyntax;
+			return ReaderRedirect.VisitMemberBinding( node, visited, this ) ?? visited;
+		}
+
+		public override SyntaxNode VisitObjectCreationExpression( ObjectCreationExpressionSyntax node )
+		{
+			var visited = base.VisitObjectCreationExpression( node );
+			return ReaderRedirect.VisitObjectCreation( node, visited as ObjectCreationExpressionSyntax, this ) ?? visited;
+		}
+
+		public override SyntaxNode VisitImplicitObjectCreationExpression( ImplicitObjectCreationExpressionSyntax node )
+		{
+			var visited = base.VisitImplicitObjectCreationExpression( node );
+			return ReaderRedirect.VisitImplicitObjectCreation( node, visited as ImplicitObjectCreationExpressionSyntax, this ) ?? visited;
 		}
 
 		public override SyntaxNode VisitBlock( BlockSyntax node )

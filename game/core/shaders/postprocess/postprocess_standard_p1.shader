@@ -1,23 +1,13 @@
-HEADER
-{
-    Description = "Standard post processing shader, Pass 1";
-    DevShader = true;
-}
+// postprocess_standard_p1: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
+// HEADER: Description = "Standard post processing shader, Pass 1";
+// HEADER: DevShader = true;
 
-MODES
-{
-    Default();
-    Forward();
-}
+#include "sbox/pass.slangh"
 
-FEATURES
-{
-}
+Mode( Default );
+Mode( Forward );
 
-COMMON
-{
-    #include "postprocess/shared.hlsl"
-}
+#include "sbox/post/shared.slangh"
 
 struct VertexInput
 {
@@ -29,103 +19,67 @@ struct PixelInput
 {
     float2 uv : TEXCOORD0;
 
-	// VS only
-	#if ( PROGRAM == VFX_PROGRAM_VS )
-		float4 vPositionPs		: SV_Position;
-	#endif
-
-	// PS only
-	#if ( ( PROGRAM == VFX_PROGRAM_PS ) )
-		float4 vPositionSs		: SV_Position;
-	#endif
+	float4 vPositionPs : SV_Position;
+	property float4 vPositionSs { get { return vPositionPs; } }
 };
 
-VS
+[shader( "vertex" )] PixelInput MainVs( VertexInput i )
 {
-    PixelInput MainVs( VertexInput i )
-    {
-        PixelInput o;
-        
-        o.vPositionPs = float4(i.vPositionOs.xy, 0.0f, 1.0f);
-        o.uv = i.vTexCoord;
-        return o;
-    }
+    PixelInput o;
+    
+    o.vPositionPs = float4(i.vPositionOs.xy, 0.0f, 1.0f);
+    o.uv = i.vTexCoord;
+    return o;
 }
 
-PS
+
+#include "sbox/post/common.slangh"
+#include "sbox/post/functions.slangh"
+#include "sbox/procedural.slangh"
+
+#include "sbox/classes/depth.slangh"
+#include "sbox/classes/motion.slangh"
+
+Texture2D g_tColorBuffer < Attribute( "ColorBuffer" );  	SrgbRead( true ); >;
+
+float flCameraFOV< Attribute("CameraFOV"); Default(0); >;
+
+
+float flMotionBlurScale< Attribute("standard.motionblur.scale"); Default(0.05f); >;
+int sMotionBlurSamples< Attribute("standard.motionblur.samples"); Default(16); >;
+   
+float4 FetchSceneColor( float2 vScreenUv )
 {
-    #include "postprocess/common.hlsl"
-    #include "postprocess/functions.hlsl"
-    #include "procedural.hlsl"
+    return g_tColorBuffer.Sample( g_sBilinearMirror, vScreenUv.xy );
+}
 
-    #include "common/classes/Depth.hlsl"
+// Averages the scene along the pixel's motion this frame, centred on the pixel
+float4 MotionBlurEx(float2 texCoords, float2 vPositionSs)
+{
+    float2 vMotion = texCoords - CalculateViewportUv( Motion::Get( vPositionSs ).xy );
 
-    Texture2D g_tColorBuffer < Attribute( "ColorBuffer" );  	SrgbRead( true ); >;
-    
-    float flCameraFOV< Attribute("CameraFOV"); Default(0); >;
+    float4 color = 0;
+    float invSamples = 1.0f / (float)sMotionBlurSamples;
+    for ( int i = 0; i < sMotionBlurSamples; i++ )
+        color += FetchSceneColor( texCoords + vMotion * ( ( i + 0.5f ) * invSamples - 0.5f ) );
 
+    return color * invSamples;
+}
+
+[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
+{
     DynamicCombo( D_MOTION_BLUR, 0..1, Sys( PC ) );
 
-    float flMotionBlurScale< Attribute("standard.motionblur.scale"); Default(0.05f); >;
-    int sMotionBlurSamples< Attribute("standard.motionblur.samples"); Default(16); >;
-   
-    float4 FetchSceneColor( float2 vScreenUv )
-    {
-        return g_tColorBuffer.Sample( g_sBilinearMirror, vScreenUv.xy );
-    }
+    float4 color = 1;
 
-    float2 GetCameraVelocityVector(float2 texCoords)
-    {
-        // Calculate world space position based on the previous projection
-        float3 worldPos = Depth::GetWorldPosition( texCoords * g_vViewportSize );
+    float2 vScreenUv = CalculateViewportUv( i.vPositionSs.xy );
 
-        // Reproject the world space position to screen space in the previous frame
-        float3 prevFramePosSs = ReprojectFromLastFrameSs( worldPos );
+    #if D_MOTION_BLUR
+        color = MotionBlurEx( vScreenUv, i.vPositionSs.xy );
+    #else
+        color = FetchSceneColor( vScreenUv );
+    #endif
 
-        // Calculate the velocity vector based on the current projection
-        float2 velocityVector = prevFramePosSs.xy * g_vInvViewportSize;
-
-        return velocityVector;
-    }
-
-    // This function applies motion blur to the scene.
-    float4 MotionBlurEx(float2 texCoords)
-    {
-        // Get the velocity vector for the current texture coordinates
-        float2 velocityVector = GetCameraVelocityVector(texCoords);
-
-        // Initialize the color accumulator
-        float4 color = float4(0.0f, 0.0f, 0.0f, 0.0f);
-    
-        // Calculate the inverse of the number of samples for motion blur
-        float invSamples = 1.0f / (float)sMotionBlurSamples;
-    
-        // Accumulate the color from each sample along the motion blur path
-        float t = invSamples;
-        for(float i = 0; i < sMotionBlurSamples; i++)
-        {
-            float2 uv = lerp(texCoords, velocityVector, t);
-            t += invSamples;
-            color += FetchSceneColor(uv);
-        }
-        color *= invSamples; // Normalize the accumulated color by the number of samples
-    
-        return color;
-    }
-
-    float4 MainPs( PixelInput i ) : SV_Target0
-    {
-        float4 color = 1;
-
-        float2 vScreenUv = CalculateViewportUv( i.vPositionSs.xy );
-
-        #if D_MOTION_BLUR
-            // We can't use our predefined motion blur as we need to account for chromatic aberration
-            color = MotionBlurEx( vScreenUv );
-        #else
-            color = FetchSceneColor( vScreenUv );
-        #endif
-
-        return color;
-    }
+    return color;
 }
+

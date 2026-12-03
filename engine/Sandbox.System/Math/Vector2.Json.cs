@@ -1,4 +1,5 @@
-﻿using System.Text.Json.Serialization;
+﻿using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace Sandbox.Internal.JsonConvert
 {
@@ -8,7 +9,7 @@ namespace Sandbox.Internal.JsonConvert
 		{
 			if ( reader.TokenType == JsonTokenType.String )
 			{
-				return Vector2.Parse( reader.GetString() );
+				return ReadString( ref reader );
 			}
 
 			if ( reader.TokenType == JsonTokenType.StartArray )
@@ -47,14 +48,20 @@ namespace Sandbox.Internal.JsonConvert
 				{
 					if ( reader.TokenType == JsonTokenType.PropertyName )
 					{
-						var name = reader.GetString();
+						var isX = reader.ValueTextEquals( "x"u8 );
+						var isY = reader.ValueTextEquals( "y"u8 );
+						// Keep validating unknown names so malformed UTF-8 still throws.
+						if ( !isX && !isY )
+						{
+							_ = reader.GetString();
+						}
 						reader.Read();
 
 						if ( reader.TokenType == JsonTokenType.Number )
 						{
 							var val = reader.GetSingle();
-							if ( name == "x" ) v.x = val;
-							if ( name == "y" ) v.y = val;
+							if ( isX ) v.x = val;
+							if ( isY ) v.y = val;
 						}
 						reader.Read();
 					}
@@ -72,18 +79,54 @@ namespace Sandbox.Internal.JsonConvert
 			return default;
 		}
 
+		private static Vector2 ReadString( ref Utf8JsonReader reader )
+		{
+			// The encoded byte count bounds the decoded character count, including escaped and segmented input.
+			var encodedByteCount = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+			if ( encodedByteCount <= 256 )
+			{
+				Span<char> buffer = stackalloc char[256];
+				var charsWritten = reader.CopyString( buffer );
+				if ( Vector2.TryParseComponents( buffer[..charsWritten], CultureInfo.InvariantCulture, out var value ) )
+				{
+					return value;
+				}
+
+				return default;
+			}
+
+			return Vector2.Parse( reader.GetString() );
+		}
+
 		public override void Write( Utf8JsonWriter writer, Vector2 val, JsonSerializerOptions options )
 		{
-			writer.WriteStringValue( string.Create( System.Globalization.CultureInfo.InvariantCulture, $"{val.x:G9},{val.y:G9}" ) );
+			Span<char> buffer = stackalloc char[128];
+			if ( buffer.TryWrite( CultureInfo.InvariantCulture, $"{val.x:G9},{val.y:G9}", out var charsWritten ) )
+			{
+				writer.WriteStringValue( buffer[..charsWritten] );
+				return;
+			}
+
+			var formatted = string.Create( CultureInfo.InvariantCulture, $"{val.x:G9},{val.y:G9}" );
+			writer.WriteStringValue( formatted.AsSpan() );
 		}
+
 		public override Vector2 ReadAsPropertyName( ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options )
 		{
-			return Vector2.Parse( reader.GetString() );
+			return ReadString( ref reader );
 		}
 
 		public override void WriteAsPropertyName( Utf8JsonWriter writer, Vector2 value, JsonSerializerOptions options )
 		{
-			writer.WritePropertyName( string.Create( System.Globalization.CultureInfo.InvariantCulture, $"{value.x:G9},{value.y:G9}" ) );
+			Span<char> buffer = stackalloc char[128];
+			if ( buffer.TryWrite( CultureInfo.InvariantCulture, $"{value.x:G9},{value.y:G9}", out var charsWritten ) )
+			{
+				writer.WritePropertyName( buffer[..charsWritten] );
+				return;
+			}
+
+			var formatted = string.Create( CultureInfo.InvariantCulture, $"{value.x:G9},{value.y:G9}" );
+			writer.WritePropertyName( formatted.AsSpan() );
 		}
 
 		public override bool CanConvert( Type typeToConvert )

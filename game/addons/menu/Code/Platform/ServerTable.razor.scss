@@ -199,21 +199,22 @@ ServerTable
 	}
 
 	// Picking one doesn't push the list up.
+	// The one picked, over the table's bottom - a panel of the platform's own: dark glass with a faint edge along its
+	// top, its map's art, what it is, a tile each for what there is to know, and the way in
 	.band
 	{
 		position: absolute;
-		// Out to the edges of the panel's body, past its 4px padding - in off the panel's side borders, so they still
-		// run down past it
+		// Out to the edges of the panel's body, past its 4px padding
 		left: -4px;
 		right: -4px;
 		bottom: -4px;
 		z-index: 20;
-		// As a picked shop item's is (AvatarShelf's .band) - a flat shade brighter than the panel
-		border-top-left-radius: 8px;
-		border-top-right-radius: 8px;
-		border-bottom-left-radius: 6px;
-		border-bottom-right-radius: 6px;
-		background-color: $platform-button;
+		border-bottom-left-radius: $platform-radius;
+		border-bottom-right-radius: $platform-radius;
+		border-top: 1px solid rgba( 255, 255, 255, 0.08 );
+		background-color: $platform-glass;
+		background-image: $platform-glass-fill;
+		box-shadow: 0 -12px 28px rgba( 0, 0, 0, 0.35 );
 		transition: opacity 0.25s ease-out, transform 0.3s ease-out;
 
 		&:intro
@@ -224,10 +225,11 @@ ServerTable
 
 		> .card
 		{
+			position: relative;
 			flex-grow: 1;
 			align-items: center;
 			gap: 16px;
-			padding: 12px;
+			padding: 14px 16px;
 			transition: opacity 0.2s ease-out;
 
 			&:intro
@@ -236,131 +238,199 @@ ServerTable
 			}
 		}
 
+		// Up in the corner, plain - puts it away
+		.dismiss
+		{
+			position: absolute;
+			top: 8px;
+			right: 10px;
+			cursor: pointer;
+			@include platform-sounds;
+
+			i
+			{
+				font-size: 18px;
+				color: $platform-muted;
+				transition: color 0.12s ease;
+			}
+
+			&:hover i
+			{
+				color: $platform-text;
+			}
+		}
+
+		// Its map's art, square - just to see, not to open
 		.map
 		{
-			position: relative;
-			width: 200px;
-			height: 112px;
+			width: 86px;
+			height: 86px;
 			flex-shrink: 0;
 			align-items: center;
 			justify-content: center;
 			border-radius: $platform-radius;
-			background-color: $platform-button;
+			background-color: $platform-panel;
 			background-size: cover;
 			background-position: center;
-			overflow: hidden;
 
 			> i
 			{
-				font-size: 36px;
+				font-size: 30px;
 				color: $platform-faint;
 			}
 		}
 
+		// Its name, where it is under it, then its tiles
 		.about
 		{
 			flex-grow: 1;
 			min-width: 0;
 			flex-direction: column;
 			justify-content: center;
-			gap: 8px;
 
-			// Its chips pulled up under it - Poppins' line leaves room under the letters, and a set height would leave
-			// its ellipsis no line to show
-			.server-name
+			.server-name, .where
 			{
-				margin-bottom: -6px;
-				font-size: 18px;
-				font-weight: 700;
 				white-space: nowrap;
 				overflow: hidden;
 				text-overflow: ellipsis;
 			}
 
-			.chips
+			.server-name
 			{
-				gap: 6px;
+				font-size: 16px;
+				font-weight: 700;
+				color: $platform-text;
 			}
 
-			.chip
+			.where
 			{
-				height: 26px;
+				font-size: 12px;
+				color: $platform-muted;
+			}
+		}
+
+		.stats
+		{
+			flex-wrap: wrap;
+			gap: 6px;
+			margin-top: 10px;
+		}
+
+		// A recessed box each
+		.stat
+		{
+			flex-direction: column;
+			justify-content: center;
+			gap: 4px;
+			height: 34px;
+			padding: 0 12px;
+			border-radius: $platform-radius;
+			background-color: rgba( 255, 255, 255, 0.04 );
+
+			.value
+			{
+				flex-direction: row;
 				align-items: center;
 				gap: 6px;
-				padding: 0 10px 0 8px;
-				border-radius: $platform-radius;
-				font-size: 12px;
-				font-weight: 600;
-				background-color: rgba( 255, 255, 255, 0.06 );
+				font-size: 13px;
+				font-weight: 700;
+				color: $platform-text;
+				white-space: nowrap;
 
 				i
 				{
 					font-size: 15px;
-					color: $platform-muted;
+					color: $platform-icon;
 				}
+			}
 
-				.ping
+			.avatar
+			{
+				width: 18px;
+				height: 18px;
+				flex-shrink: 0;
+				border-radius: 9px;
+				background-size: cover;
+				background-position: center;
+			}
+
+			// Several faces, overlapping
+			.faces
+			{
+				flex-direction: row;
+
+				.avatar + .avatar
 				{
-					font-size: 12px;
+					margin-left: -7px;
 				}
+			}
 
-				&.host
+			&.friend .value label, &.host.friend .value label
+			{
+				color: $platform-good;
+			}
+
+			&.locked .value i
+			{
+				color: $front-trophy;
+			}
+		}
+
+		// How many of how many, and how full that is - a bar beside it, as the list has
+		.stat.players
+		{
+			.of
+			{
+				font-weight: 600;
+				color: $platform-muted;
+			}
+
+			.fill-track
+			{
+				flex-shrink: 0;
+				width: 64px;
+				height: 4px;
+				margin-left: 6px;
+				border-radius: 2px;
+				background-color: rgba( 255, 255, 255, 0.1 );
+				overflow: hidden;
+
+				.fill
 				{
-
-					.avatar
-					{
-						width: 18px;
-						height: 18px;
-						border-radius: 3px;
-						background-size: cover;
-					}
-				}
-
-				&.friend
-				{
-					color: $platform-good;
-					background-color: rgba( 63, 209, 122, 0.12 );
-				}
-
-				&.faces
-				{
-					padding: 0 6px 0 8px;
-					background-color: rgba( 63, 209, 122, 0.12 );
-
-					i
-					{
-						margin-right: 2px;
-						color: $platform-good;
-					}
-
-					.face
-					{
-						width: 18px;
-						height: 18px;
-						margin-left: -5px;
-						border-radius: 3px;
-						border: 1px solid rgba( 9, 12, 20, 1 );
-						background-size: cover;
-
-						// The first after the heart - not tucked under it
-						&:nth-child(2)
-						{
-							margin-left: 0;
-						}
-					}
+					height: 100%;
+					border-radius: 2px;
+					background-color: $platform-primary;
 				}
 			}
 		}
 
+		// Its bars and the number side by side, as in the table - not pushed to the right as there
+		// The list's size - its bars and number as they are in the table
+		.stat.ping .value
+		{
+			justify-content: flex-start;
+			font-family: Inter;
+			font-size: 12px;
+			font-weight: 500;
+			font-variant-numeric: tabular-nums;
+		}
+
+		.stat.ping.good .value { color: $platform-good; }
+		.stat.ping.okay .value { color: #f2c14e; }
+		.stat.ping.bad .value { color: #ff8a94; }
+		.stat.ping.unknown .value { color: $platform-faint; }
+
+		// At the end of the tiles' row, as tall as them
 		.join
 		{
-			width: 210px;
-			height: 44px;
+			width: 150px;
+			height: 34px;
+			margin-left: auto;
 			flex-shrink: 0;
 			align-items: center;
 			justify-content: center;
 			gap: 8px;
-			border-radius: $platform-pill;
+			border-radius: $platform-radius;
 			font-size: 15px;
 			font-weight: 700;
 			color: white;
@@ -371,14 +441,14 @@ ServerTable
 
 			i
 			{
-				font-size: 20px;
+				font-size: 18px;
 			}
 
 			&.disabled
 			{
 				color: $platform-faint;
-				// The button fill a step up from the card's, which is that fill
 				background-color: $platform-button-hover;
+				background-image: none;
 				cursor: default;
 			}
 		}

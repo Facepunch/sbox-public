@@ -18,7 +18,7 @@ namespace Sandbox.UI
 		const string Styles = """
 			IconPanel
 			{
-				font-family: Material Icons;
+				font-family: Material Symbols Outlined;
 				text-transform: none;
 				letter-spacing: 0px;
 			}
@@ -34,7 +34,7 @@ namespace Sandbox.UI
 			get => base.Text;
 			set
 			{
-				if ( value?.StartsWith( "https://" ) ?? false )
+				if ( Uri.TryCreate( value, UriKind.Absolute, out _ ) )
 				{
 					Style.SetBackgroundImage( value );
 					base.Text = "";

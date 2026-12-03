@@ -390,8 +390,18 @@ public class TagSetControlWidget : ControlWidget
 	{
 		var tags = SerializedProperty.GetValue<ITagSet>();
 		if ( tags is null ) return;
-		tags.RemoveAll();
-		SerializedProperty.Parent?.NoteChanged( SerializedProperty );
+
+		PropertyStartEdit();
+
+		try
+		{
+			tags.RemoveAll();
+			SerializedProperty.Parent?.NoteChanged( SerializedProperty );
+		}
+		finally
+		{
+			PropertyFinishEdit();
+		}
 	}
 
 	void CopyAllTags()
@@ -411,14 +421,24 @@ public class TagSetControlWidget : ControlWidget
 		var tags = SerializedProperty.GetValue<ITagSet>();
 		if ( tags is null ) return;
 		var str = EditorUtility.Clipboard.Paste();
-		foreach ( var tag in str.Split( ',' ) )
+
+		PropertyStartEdit();
+
+		try
 		{
-			if ( !string.IsNullOrWhiteSpace( tag ) )
+			foreach ( var tag in str.Split( ',' ) )
 			{
-				tags.Add( tag );
+				if ( !string.IsNullOrWhiteSpace( tag ) )
+				{
+					tags.Add( tag );
+				}
 			}
+			SerializedProperty.Parent?.NoteChanged( SerializedProperty );
 		}
-		SerializedProperty.Parent?.NoteChanged( SerializedProperty );
+		finally
+		{
+			PropertyFinishEdit();
+		}
 	}
 
 	void PasteAndReplaceTags()
@@ -426,15 +446,25 @@ public class TagSetControlWidget : ControlWidget
 		var tags = SerializedProperty.GetValue<ITagSet>();
 		if ( tags is null ) return;
 		var str = EditorUtility.Clipboard.Paste();
-		tags.RemoveAll();
-		foreach ( var tag in str.Split( ',' ) )
+
+		PropertyStartEdit();
+
+		try
 		{
-			if ( !string.IsNullOrWhiteSpace( tag ) )
+			tags.RemoveAll();
+			foreach ( var tag in str.Split( ',' ) )
 			{
-				tags.Add( tag );
+				if ( !string.IsNullOrWhiteSpace( tag ) )
+				{
+					tags.Add( tag );
+				}
 			}
+			SerializedProperty.Parent?.NoteChanged( SerializedProperty );
 		}
-		SerializedProperty.Parent?.NoteChanged( SerializedProperty );
+		finally
+		{
+			PropertyFinishEdit();
+		}
 	}
 }
 

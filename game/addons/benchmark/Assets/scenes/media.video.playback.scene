@@ -1,0 +1,237 @@
+{
+  "__guid": "b4e1f7a2-3c8d-4e5f-9a1b-6d2c0e8f3a7b",
+  "GameObjects": [
+    {
+      "__guid": "d2153940-659c-49b6-84eb-4b3b449d6d0c",
+      "__version": 2,
+      "Flags": 0,
+      "Name": "Scene Information",
+      "Position": "0,0,0",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkFlags": 0,
+      "NetworkOrphaned": 0,
+      "NetworkTransmit": true,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "Sandbox.SceneInformation",
+          "__guid": "10f31274-99d0-4e13-9b38-9705870d2d1c",
+          "__enabled": true,
+          "Flags": 0,
+          "Author": null,
+          "Changes": null,
+          "Description": "Benchmarks concurrent playback of 4 videos in a 2x2 grid.",
+          "Group": null,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "SceneTags": "",
+          "Title": "Video Playback",
+          "Version": null
+        }
+      ],
+      "Children": []
+    },
+    {
+      "__guid": "c1d2e3f4-5a6b-7c8d-9e0f-1a2b3c4d5e6f",
+      "__version": 2,
+      "Flags": 0,
+      "Name": "Manager",
+      "Position": "0,0,0",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkFlags": 0,
+      "NetworkOrphaned": 0,
+      "NetworkTransmit": true,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "VideoPlaybackScene",
+          "__guid": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+          "__enabled": true,
+          "Flags": 0,
+          "Duration": 15,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "TestName": "media.video.playback",
+          "Videos": [
+            {
+              "Url": "https://files.facepunch.com/lolleko/2026/April/18_18-58-LastSalamander.mp4",
+              "Title": "AV1 + MP3",
+              "Codec": "AV1 + MP3 · 1920×1080 · 30fps (MP4)",
+              "Muted": true
+            },
+            {
+              "Url": "https://files.facepunch.com/lolleko/2026/April/18_18-58-NoteworthySchapendoes.webp",
+              "Title": "WebP Animated",
+              "Codec": "WebP animated · 1280×720 · 15fps",
+              "Muted": true
+            },
+            {
+              "Url": "https://files.facepunch.com/lolleko/2026/April/17_20-18-AntiquewhiteBedlingtonterrier.mp4",
+              "Title": "AV1 + Opus",
+              "Codec": "AV1 + Opus · 1280×720 · 30fps (MP4)",
+              "Muted": true
+            },
+            {
+              "Url": "https://files.facepunch.com/lolleko/2026/April/17_18-19-AgreeableZebradove.webm",
+              "Title": "VP9 + Opus",
+              "Codec": "VP9 + Opus · 1280×720 · 30fps (WebM)",
+              "Muted": false
+            }
+          ]
+        }
+      ],
+      "Children": []
+    },
+    {
+      "__guid": "d4e5f6a7-b8c9-0d1e-2f3a-4b5c6d7e8f9a",
+      "__version": 2,
+      "Flags": 0,
+      "Name": "Main Camera",
+      "Position": "0,0,0",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkFlags": 0,
+      "NetworkOrphaned": 0,
+      "NetworkTransmit": true,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "Sandbox.CameraComponent",
+          "__guid": "e5f6a7b8-c9d0-1e2f-3a4b-5c6d7e8f9a0b",
+          "__enabled": true,
+          "Flags": 0,
+          "BackgroundColor": "0,0,0,1",
+          "ClearFlags": "All",
+          "EnablePostProcessing": true,
+          "FieldOfView": 60,
+          "FovAxis": "Horizontal",
+          "IsMainCamera": true,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "Orthographic": false,
+          "OrthographicHeight": 1204,
+          "PostProcessAnchor": null,
+          "Priority": 1,
+          "RenderExcludeTags": "",
+          "RenderTags": "",
+          "RenderTexture": null,
+          "TargetEye": "None",
+          "Viewport": "0,0,1,1",
+          "ZFar": 10000,
+          "ZNear": 10
+        }
+      ],
+      "Children": []
+    },
+    {
+      "__guid": "f7a8b9c0-d1e2-3f4a-5b6c-7d8e9f0a1b2c",
+      "__version": 2,
+      "Flags": 0,
+      "Name": "Screen",
+      "Position": "0,0,0",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkFlags": 0,
+      "NetworkOrphaned": 0,
+      "NetworkTransmit": true,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "Sandbox.ScreenPanel",
+          "__guid": "08192a3b-4c5d-6e7f-8a9b-0c1d2e3f4a5b",
+          "__enabled": true,
+          "Flags": 0,
+          "AutoScreenScale": true,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "Opacity": 1,
+          "Scale": 1,
+          "ScaleStrategy": "ConsistentHeight",
+          "TargetCamera": null,
+          "ZIndex": 100
+        },
+        {
+          "__type": "Sandbox.VideoPlaybackPanel",
+          "__guid": "192a3b4c-5d6e-7f8a-9b0c-1d2e3f4a5b6c",
+          "__enabled": true,
+          "Flags": 0,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null
+        }
+      ],
+      "Children": []
+    }
+  ],
+  "SceneProperties": {
+    "NetworkInterpolation": true,
+    "TimeScale": 1,
+    "WantsSystemScene": true,
+    "Metadata": {
+      "Title": "Video Playback",
+      "Description": "Benchmarks concurrent playback of 4 videos in a 2x2 grid."
+    },
+    "NavMesh": {
+      "Enabled": false,
+      "IncludeStaticBodies": true,
+      "IncludeKeyframedBodies": true,
+      "EditorAutoUpdate": true,
+      "AgentHeight": 64,
+      "AgentRadius": 16,
+      "AgentStepSize": 18,
+      "AgentMaxSlope": 40,
+      "ExcludedBodies": "",
+      "IncludedBodies": "",
+      "DeferGeneration": false,
+      "CustomBounds": false
+    },
+    "GameObjectSystems": {
+      "Sandbox.MovieMaker.MovieRecorderSystem": {
+        "DisableClientRecording": false
+      },
+      "Sandbox.Clutter.ClutterGridSystem": {
+        "Storage": {
+          "$blob": "60c9833a-2a4c-4976-ab94-250efbe2438e"
+        }
+      }
+    }
+  },
+  "ResourceVersion": 3,
+  "Title": "Video Playback",
+  "Description": "Benchmarks concurrent playback of 4 videos in a 2x2 grid.",
+  "__references": [],
+  "__version": 3
+}

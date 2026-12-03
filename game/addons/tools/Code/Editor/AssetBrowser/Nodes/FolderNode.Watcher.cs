@@ -9,8 +9,7 @@ partial class FolderNode
 	/// <summary>
 	/// Tells folder nodes when the contents of their folder change.
 	///
-	/// This exists so we don't spam FileSystemWatcher and shit our pants.
-	/// This is the only place we use FileSystemWatcher, we should really try to use Zio instead.
+	/// This exists so we don't spam watchers and shit our pants.
 	/// </summary>
 	static class DirectoryWatcher
 	{
@@ -20,7 +19,7 @@ partial class FolderNode
 		sealed class Root
 		{
 			public string Path;
-			public FileSystemWatcher Watcher;
+			public FolderWatcher Watcher;
 		}
 
 		/// <summary>
@@ -81,8 +80,9 @@ partial class FolderNode
 
 			try
 			{
-				var watcher = new FileSystemWatcher( path ) { IncludeSubdirectories = true };
+				var watcher = new FolderWatcher( path ) { IncludeSubdirectories = true };
 
+				watcher.Changed += OnChanged;
 				watcher.Created += OnChanged;
 				watcher.Deleted += OnChanged;
 				watcher.Renamed += OnRenamed;
@@ -122,7 +122,13 @@ partial class FolderNode
 				&& (path[root.Length] == '/' || path[root.Length] == '\\');
 		}
 
-		static void OnChanged( object sender, FileSystemEventArgs e ) => NotifyFolderOf( e.FullPath );
+		static void OnChanged( object sender, FileSystemEventArgs e )
+		{
+			if ( e.ChangeType != WatcherChangeTypes.Changed || IsMetadata( e.FullPath ) )
+				NotifyFolderOf( e.FullPath );
+		}
+
+		static bool IsMetadata( string path ) => string.Equals( Path.GetFileName( path ), FolderMetadata.FileName, PathComparison );
 
 		static void OnRenamed( object sender, RenamedEventArgs e )
 		{
@@ -142,6 +148,13 @@ partial class FolderNode
 			var folder = Path.GetDirectoryName( fullPath );
 			if ( string.IsNullOrEmpty( folder ) )
 				return;
+
+			if ( IsMetadata( fullPath ) )
+			{
+				var directory = Path.GetFullPath( folder );
+				MainThread.Queue( () => EditorEvent.Run( "folder.metadata.changed", directory ) );
+				return;
+			}
 
 			folder = Normalize( folder );
 

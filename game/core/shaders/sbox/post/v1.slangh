@@ -1,0 +1,47 @@
+// import sbox.post.v1: what a post-process module sees (docs/reference/borealis-standalone-modules.md). The compiler includes it
+// in place of the import (PassSyntax) and writes the stages round the module's IPostProcess struct; a module never
+// includes it itself.
+#ifndef SBOX_POST_V1_SLANGH
+#define SBOX_POST_V1_SLANGH
+
+#include "sbox/post/shared.slangh"
+#include "sbox/math.slangh"
+#include "sbox/classes/depth.slangh"
+#include "sbox/post/functions.slangh"
+
+// The scene the effect draws over, read as sRGB
+Texture2D g_tPostSceneColor < Attribute( "ColorBuffer" ); SrgbRead( true ); >;
+
+float PostLinearDepth( float2 uv ) { return Depth::GetLinear( uv * g_vViewportSize ); }
+float3 PostWorldPosition( float2 uv ) { return Depth::GetWorldPosition( uv * g_vViewportSize ); }
+
+/// What a post-process effect's Shade gets for its pixel.
+public struct PostInput
+{
+	/// The pixel's position in the target, in pixels (SV_Position).
+	public float4 Position;
+
+	/// Where the pixel is across the effect's quad, 0 to 1.
+	public float2 Uv;
+
+	/// The scene's colour at a uv, bilinear and clamped.
+	public float3 SceneColor( float2 uv ) { return g_tPostSceneColor.SampleLevel( g_sBilinearClamp, uv, 0 ).rgb; }
+
+	/// The scene's colour and alpha at a uv.
+	public float4 Scene( float2 uv ) { return g_tPostSceneColor.SampleLevel( g_sBilinearClamp, uv, 0 ); }
+
+	/// The view depth at a uv, in world units from the camera.
+	public float Depth( float2 uv ) { return PostLinearDepth( uv ); }
+
+	/// The world position the depth buffer holds at a uv.
+	public float3 WorldPosition( float2 uv ) { return PostWorldPosition( uv ); }
+};
+
+/// A post-process effect: the module's one struct conforming to it is drawn over the view, its fields the draw's values
+/// by their names, Shade called for each pixel.
+public interface IPostProcess
+{
+	float4 Shade( PostInput i );
+}
+
+#endif
