@@ -42,6 +42,14 @@ partial class StandaloneExporter
 		// Loaded as an image by WaterOverlay
 		"textures/water/splashwake1.png",
 
+		// Borealis compiles shader variants from the stage source and resolves their includes at runtime.
+		"shaders/**/*.shader",
+		"shaders/**/*.slang",
+		"shaders/**/*.slangh",
+		"shaders/**/*.hlsl",
+		"shaders/**/*.fxc",
+		"shaders/**/*.h",
+
 		// Interface
 		"fonts/*.ttf",
 		"styles/**/*",
