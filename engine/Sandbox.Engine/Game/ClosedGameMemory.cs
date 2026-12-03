@@ -156,7 +156,7 @@ internal static class ClosedGameMemory
 		if ( !SettleCompacts ) return;
 
 		await Task.Delay( TimeSpan.FromSeconds( StepSeconds ) );
-		if ( load != loads || !scene.IsValid ) return;
+		if ( load != loads || !scene.IsValid || Game.IsPlaying ) return;
 
 		Return( "the minute after a scene's load" );
 	}
