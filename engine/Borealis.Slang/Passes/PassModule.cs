@@ -623,17 +623,22 @@ public sealed partial class PassModule
 	internal static void Recheck() => System.Threading.Interlocked.Increment( ref rechecks );
 
 	/// <summary>
-	/// Whether an entry's includes are as they were, looked at again at most every <see cref="IncludeCheckMs"/>; never one
-	/// preprocessed before the last <see cref="Recheck"/>.
+	/// Whether an entry's includes are as they were, looked at again at most every <see cref="IncludeCheckMs"/> by one thread
+	/// (the others trust the last look while it does); never one preprocessed before the last <see cref="Recheck"/>.
 	/// </summary>
 	static bool Current( Preprocessed known )
 	{
 		if ( known.Rechecks != System.Threading.Volatile.Read( ref rechecks ) ) return false;
 		var now = Environment.TickCount64;
-		if ( now - System.Threading.Volatile.Read( ref known.CheckedAt ) < IncludeCheckMs ) return true;
-		if ( !known.Includes.TrueForAll( i => PassCache.FileHash( i.Path ) == i.Hash ) ) return false;
-		System.Threading.Volatile.Write( ref known.CheckedAt, now );
-		return true;
+		var checkedAt = System.Threading.Volatile.Read( ref known.CheckedAt );
+		if ( now - checkedAt < IncludeCheckMs ) return true;
+		// Claimed by moving its time on: another thread already looking leaves this one the last look
+		if ( System.Threading.Interlocked.CompareExchange( ref known.CheckedAt, now, checkedAt ) != checkedAt ) return true;
+		if ( known.Includes.TrueForAll( i => PassCache.FileHash( i.Path ) == i.Hash ) ) return true;
+
+		// Stale: the others shouldn't trust it while this thread preprocesses again
+		System.Threading.Volatile.Write( ref known.CheckedAt, long.MinValue / 2 );
+		return false;
 	}
 
 	/// <summary>Lines the last preprocessing of each program (<c>PROGRAM</c>'s value) made: the next one's starting size.</summary>

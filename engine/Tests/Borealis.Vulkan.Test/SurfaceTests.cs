@@ -1947,6 +1947,53 @@ public class SurfaceTests : GpuTest
 	}
 
 	/// <summary>
+	/// A file whose last look has expired is looked at again by one thread at a time: while one looks, the others take its
+	/// last look rather than each asking the file system (compile workers and the render thread asked for the same includes
+	/// at once, each look up to 30 ms). A watched change (<see cref="SlangCompiler.SourceChanged"/>) is still read at once.
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	public void FileHashLooksAtAnExpiredFileFromOneThreadAtATime()
+	{
+		var folder = Path.Combine( Path.GetTempPath(), "borealis-file-hash-test-" + Guid.NewGuid().ToString( "N" ) );
+		Directory.CreateDirectory( folder );
+		var interval = PassModule.IncludeCheckMs;
+		var include = Path.Combine( folder, "looked.slangh" );
+		try
+		{
+			File.WriteAllText( include, "// one\n" );
+			PassModule.IncludeCheckMs = 0;
+			var first = PassCache.FileHash( include );
+			File.WriteAllText( include, "// two, longer\n" );
+
+			// Another thread looking at it: the last look, without asking
+			lock ( PassCache.LookingGate ) PassCache.Looking.Add( include );
+			var looks = PassCache.Looks;
+			Assert.AreEqual( first, PassCache.FileHash( include ), "the last look while another thread looks" );
+			Assert.AreEqual( looks, PassCache.Looks, "the file system wasn't asked" );
+
+			// Its look done: the next expired check looks, and leaves no claim behind
+			lock ( PassCache.LookingGate ) PassCache.Looking.Remove( include );
+			var second = PassCache.FileHash( include );
+			Assert.AreNotEqual( first, second, "looked at again once no one is" );
+			Assert.AreEqual( looks + 1, PassCache.Looks );
+			lock ( PassCache.LookingGate ) Assert.IsFalse( PassCache.Looking.Contains( include ), "its claim let go" );
+
+			// A watched change is read at once, whoever is looking
+			lock ( PassCache.LookingGate ) PassCache.Looking.Add( include );
+			File.WriteAllText( include, "// three, longer still\n" );
+			SlangCompiler.SourceChanged();
+			Assert.AreNotEqual( second, PassCache.FileHash( include ), "a watched change isn't left to another thread's look" );
+		}
+		finally
+		{
+			lock ( PassCache.LookingGate ) PassCache.Looking.Remove( include );
+			PassModule.IncludeCheckMs = interval;
+			Directory.Delete( folder, true );
+		}
+	}
+
+	/// <summary>
 	/// A compile keeps each file it loaded as Slang compiles it, its annotations with it: another module including the same
 	/// file finds the include's sampler state without reading it again, and an edit the watcher reports
 	/// (<see cref="SlangCompiler.SourceChanged"/>) is read and rewritten again (hotload).
