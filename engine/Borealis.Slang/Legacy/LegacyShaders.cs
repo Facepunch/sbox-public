@@ -8,14 +8,14 @@ namespace Borealis.Slang;
 /// <summary>
 /// VFX, converted shaders and authored modules can use <c>core/shaders/legacy</c>.
 /// Engine Slang modules skip that directory when searching for headers.
-/// A build that ships without the folder reads the set from native instead (<see cref="Embedded"/>).
+/// With the engine loaded the set is read from native (<see cref="Embedded"/>), never from the folder.
 /// </summary>
 public static partial class LegacyShaders
 {
 	/// <summary>The folder's name under the engine's shaders folder.</summary>
 	public const string Folder = "legacy";
 
-	/// <summary>A file only the engine's shaders folder has, which finds it when its <see cref="Folder"/> isn't there.</summary>
+	/// <summary>A file only the engine's shaders folder has, which finds it whether or not its <see cref="Folder"/> is there.</summary>
 	const string EngineMarker = "sbox/pass.slangh";
 
 	static Func<string, string> embedded;
@@ -24,9 +24,9 @@ public static partial class LegacyShaders
 
 	/// <summary>
 	/// The set as native embeds it (engine2's packed copy, which ships instead of the folder): the text of the file with an
-	/// include name under <see cref="Folder"/> (<c>common/pixel.hlsl</c>), or null. Set by the engine once native is loaded;
-	/// null where it isn't (offline builds, tool runs, tests), which read the folder alone. Read only for a legacy folder
-	/// that isn't on disk, so a build with the files behaves as it would without it.
+	/// include name under <see cref="Folder"/> (<c>common/pixel.hlsl</c>), or null. Set by the engine once native is loaded,
+	/// after which the folder isn't read, whether it's there or not; null where native isn't loaded (offline builds, tool
+	/// runs), which read the folder.
 	/// </summary>
 	public static Func<string, string> Embedded
 	{
@@ -40,54 +40,57 @@ public static partial class LegacyShaders
 	}
 
 	/// <summary>
-	/// The engine's shaders folder among <paramref name="searchPaths"/>: the first that has a <see cref="Folder"/> folder;
-	/// without one, the first engine shaders folder when the set is <see cref="Embedded"/>; otherwise null.
+	/// The engine's shaders folder among <paramref name="searchPaths"/>: with the set <see cref="Embedded"/>, the first engine
+	/// shaders folder; without it, the first that has a <see cref="Folder"/> folder; otherwise null.
 	/// </summary>
 	public static string EngineFolder( IEnumerable<string> searchPaths )
 	{
 		var paths = (searchPaths ?? []).ToList();
 		foreach ( var path in paths )
 		{
-			if ( Directory.Exists( Path.Combine( path, Folder ) ) ) return Path.GetFullPath( path );
-		}
-
-		if ( embedded is null ) return null;
-		foreach ( var path in paths )
-		{
-			if ( File.Exists( Path.Combine( path, EngineMarker ) ) ) return Path.GetFullPath( path );
+			if ( embedded is not null ? File.Exists( Path.Combine( path, EngineMarker ) ) : Directory.Exists( Path.Combine( path, Folder ) ) ) return Path.GetFullPath( path );
 		}
 
 		return null;
 	}
 
+	/// <summary>Whether <paramref name="path"/> is in an engine shaders folder's <see cref="Folder"/>, read from the <see cref="Embedded"/> set.</summary>
+	public static bool IsEmbedded( string path ) => EmbeddedName( path ) is not null;
+
 	/// <summary>
 	/// The embedded text (<see cref="Embedded"/>) of the file at <paramref name="path"/>, when it's in an engine shaders
-	/// folder's <see cref="Folder"/> that isn't on disk; null for any other path, and for a name the set doesn't have.
+	/// folder's <see cref="Folder"/>; null for any other path, and for a name the set doesn't have.
 	/// </summary>
 	public static string EmbeddedText( string path )
 	{
 		var source = embedded;
-		if ( source is null || string.IsNullOrEmpty( path ) ) return null;
+		if ( source is null || EmbeddedName( path ) is not { } name ) return null;
+		// As File.ReadAllText reads the file: without its byte order mark
+		return embeddedTexts.GetOrAdd( name, n => source( n ) is { } text ? (text.StartsWith( '﻿' ) ? text[1..] : text) : null );
+	}
+
+	/// <summary>The include name of <paramref name="path"/> in the <see cref="Embedded"/> set (<c>common/pixel.hlsl</c>), or null.</summary>
+	static string EmbeddedName( string path )
+	{
+		if ( embedded is null || string.IsNullOrEmpty( path ) ) return null;
 		var full = Path.GetFullPath( path );
 		for ( var folder = Path.GetDirectoryName( full ); folder is not null; folder = Path.GetDirectoryName( folder ) )
 		{
-			if ( !string.Equals( Path.GetFileName( folder ), Folder, StringComparison.OrdinalIgnoreCase ) || !IsEmbeddedFolder( folder ) ) continue;
-			var name = Path.GetRelativePath( folder, full ).Replace( '\\', '/' );
-			// As File.ReadAllText reads the file: without its byte order mark
-			return embeddedTexts.GetOrAdd( name, n => source( n ) is { } text ? (text.StartsWith( '\uFEFF' ) ? text[1..] : text) : null );
+			if ( !string.Equals( Path.GetFileName( folder ), Folder, StringComparison.OrdinalIgnoreCase ) || !IsEngineLegacyFolder( folder ) ) continue;
+			return Path.GetRelativePath( folder, full ).Replace( '\\', '/' );
 		}
 
 		return null;
 	}
 
-	static bool IsEmbeddedFolder( string folder ) =>
-		embeddedFolders.GetOrAdd( folder, f => !Directory.Exists( f ) && File.Exists( Path.Combine( Path.GetDirectoryName( f ), EngineMarker ) ) );
+	static bool IsEngineLegacyFolder( string folder ) =>
+		embeddedFolders.GetOrAdd( folder, f => File.Exists( Path.Combine( Path.GetDirectoryName( f ), EngineMarker ) ) );
 
-	/// <summary>Whether there's a file at <paramref name="path"/>: on disk, or in the embedded set (<see cref="EmbeddedText"/>).</summary>
-	public static bool Exists( string path ) => File.Exists( path ) || EmbeddedText( path ) is not null;
+	/// <summary>Whether there's a file at <paramref name="path"/>: in the embedded set for a legacy path (<see cref="IsEmbedded"/>), on disk otherwise.</summary>
+	public static bool Exists( string path ) => IsEmbedded( path ) ? EmbeddedText( path ) is not null : File.Exists( path );
 
-	/// <summary>The text of the file at <paramref name="path"/>, on disk or in the embedded set (<see cref="EmbeddedText"/>); null for neither.</summary>
-	public static string Read( string path ) => File.Exists( path ) ? File.ReadAllText( path ) : EmbeddedText( path );
+	/// <summary>The text of the file at <paramref name="path"/>: from the embedded set for a legacy path (<see cref="IsEmbedded"/>), from disk otherwise; null for none.</summary>
+	public static string Read( string path ) => IsEmbedded( path ) ? EmbeddedText( path ) : File.Exists( path ) ? File.ReadAllText( path ) : null;
 
 	/// <summary>The legacy folder of the engine's shaders among <paramref name="searchPaths"/>, or null.</summary>
 	public static string In( IEnumerable<string> searchPaths ) => EngineFolder( searchPaths ) is { } engine ? Path.Combine( engine, Folder ) : null;

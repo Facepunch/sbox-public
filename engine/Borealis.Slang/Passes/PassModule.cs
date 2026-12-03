@@ -508,12 +508,14 @@ public sealed partial class PassModule
 		foreach ( var folder in folders )
 		{
 			var path = System.IO.Path.GetFullPath( System.IO.Path.Combine( folder, name ) );
-			if ( PathCase.Existing( path ) is not { } full )
+			// A legacy include from the set native embeds, never the folder
+			if ( LegacyShaders.IsEmbedded( path ) )
 			{
-				// A legacy include from the set native embeds, where its folder doesn't ship
 				if ( LegacyShaders.EmbeddedText( path ) is { } embedded ) return (path, embedded);
 				continue;
 			}
+
+			if ( PathCase.Existing( path ) is not { } full ) continue;
 
 			var info = new FileInfo( full );
 			lock ( includes )
