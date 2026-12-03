@@ -101,7 +101,7 @@ internal sealed class GpuDrivenTables : IDisposable
 	/// Live records keep their offsets as the table grows. Earlier command lists may still reference the old buffer and
 	/// its bindless slot.
 	/// </summary>
-	sealed class Table( GpuDrivenTables owner, Device gpu, string name, int initial )
+	sealed class Table( GpuDrivenTables owner, Device gpu, string name, int initial, MemoryLocation memory = MemoryLocation.Upload )
 	{
 		public BufferHandle Buffer;
 		public int Slot = -1;
@@ -145,7 +145,7 @@ internal sealed class GpuDrivenTables : IDisposable
 			var next = Math.Max( initial, size * 2 );
 			while ( next < needed ) next *= 2;
 
-			var buffer = gpu.CreateBuffer( new BufferInfo { Size = next, Usage = BufferUsage.Storage, Memory = MemoryLocation.Upload, Name = name } );
+			var buffer = gpu.CreateBuffer( new BufferInfo { Size = next, Usage = BufferUsage.Storage, Memory = memory, Name = name } );
 			if ( Buffer.IsValid )
 			{
 				gpu.Map( Buffer )[..(int)Used].CopyTo( gpu.Map( buffer ) );
@@ -198,7 +198,8 @@ internal sealed class GpuDrivenTables : IDisposable
 		cullRegions = new( FrameSlots );
 		geometry = new Table( this, gpu, "Borealis GPU-driven geometry", 1 << 20 );
 		draws = new Table( this, gpu, "Borealis GPU-driven draws", 1 << 20 );
-		materials = new Table( this, gpu, "Borealis GPU-driven materials", 1 << 20 );
+		// Growing this table reads back its live records on a recording worker. Prefer a CPU-cached, coherent mapping.
+		materials = new Table( this, gpu, "Borealis GPU-driven materials", 1 << 20, MemoryLocation.Readback );
 		fragments = new Table( this, gpu, "Borealis GPU-driven fragments", 1 << 20 );
 		lighting = new Table( this, gpu, "Borealis GPU-driven lighting", 1 << 16 );
 
