@@ -131,7 +131,7 @@ internal sealed partial class MeshRenderFeature
 			context.GpuDrivenInOrder = inOrder;
 			try
 			{
-				context.DrawGpuDriven( layer.ShaderMode, batches.AsSpan( 0, count ), default, overlayTransforms, shadow ? view.DepthBias : 0, shadow ? view.SlopeScaledDepthBias : 0, drawnSpan );
+				context.DrawGpuDriven( layer.ShaderMode, batches.AsSpan( 0, count ), default, overlayTransforms, shadow ? view.DepthBias : 0, shadow ? view.SlopeScaledDepthBias : 0, drawnSpan, IdsCull( view, layer ) );
 			}
 			finally
 			{
@@ -182,6 +182,9 @@ internal sealed partial class MeshRenderFeature
 		if ( deviceLeft > 0 ) DrawItems( context, view, runs, left.AsSpan( items.Length - deviceLeft, deviceLeft ), layer, ref stats, list, left: true );
 	}
 
+	/// <summary>The cull that has the overlay prepass's draws write their ids: none for other layers.</summary>
+	GpuContext.GpuDrivenCull? IdsCull( ViewPass view, MeshLayer layer ) => layer.Runs == MeshRuns.OverlayPrepass ? Aggregates?.PrepassCull( view ) : null;
+
 	bool CallbackStretchesGpuDriven( GpuContext context ) => context.GpuDriven && Occlusion is null && overlayTransforms is not null && RenderHost.Current?.Device is { DrawsMeshesGpuDriven: true };
 
 	/// <summary>
@@ -216,7 +219,7 @@ internal sealed partial class MeshRenderFeature
 			context.GpuDrivenInOrder = true;
 			try
 			{
-				context.DrawGpuDriven( layer.ShaderMode, batches.AsSpan( 0, made ), default, overlayTransforms, shadow ? view.DepthBias : 0, shadow ? view.SlopeScaledDepthBias : 0, drawnSpan );
+				context.DrawGpuDriven( layer.ShaderMode, batches.AsSpan( 0, made ), default, overlayTransforms, shadow ? view.DepthBias : 0, shadow ? view.SlopeScaledDepthBias : 0, drawnSpan, IdsCull( view, layer ) );
 			}
 			finally
 			{

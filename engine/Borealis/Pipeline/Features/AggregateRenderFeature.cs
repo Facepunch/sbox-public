@@ -568,6 +568,9 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 		};
 	}
 
+	/// <summary>The view's depth prepass cull for a call of its own batches, which writes their ids (the overlay prepass's).</summary>
+	internal GpuContext.GpuDrivenCull PrepassCull( ViewPass view ) => CullFor( view, true, null, 0, 0 ) with { StatsSlot = 0 };
+
 	/// <summary>Which of its resident list's casters a view keeps by when each last moved.</summary>
 	static GpuContext.ResidentFilter ResidentFilterFor( StaticFilter filter ) => filter switch
 	{
