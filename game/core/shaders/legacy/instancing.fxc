@@ -1,0 +1,2 @@
+// instancing.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/instancing.slangh.
+#include "sbox/instancing.slangh"

@@ -1,76 +1,41 @@
-﻿using System;
-using System.Collections.Generic;
-using System.IO;
+﻿namespace Facepunch.ShaderProc;
 
-namespace Facepunch.ShaderProc
+/// <summary>
+/// Packs shader sources that don't ship as files into a C++ header native compiles in: every file under the folder
+/// <c>engine/Definitions/shaders.def</c> names, by its path relative to that folder, encrypted (<see cref="CppPacker"/>).
+/// </summary>
+public static class Program
 {
-	public class Program
+	/// <summary>Packs what <c>Definitions/shaders.def</c> under <paramref name="directory"/> (the engine folder) names.</summary>
+	public static void Process( string directory, Action<string> log = null )
 	{
-		public static void Process( string directory, Action<string> log = null )
-		{
-			var defPath = Path.Combine( directory, "Definitions", "shaders.def" );
-			var defs = Definition.FromFile( defPath );
-			if ( defs is null )
-				throw new Exception( "Definition files was not found!" );
+		var defs = Definition.FromFile( Path.Combine( directory, "Definitions", "shaders.def" ) );
+		var folder = Path.GetFullPath( Path.Combine( directory, defs.ShaderDir ) );
+		if ( !Directory.Exists( folder ) ) throw new DirectoryNotFoundException( $"No shader folder to pack at {folder}" );
 
-			// TODO This is scuffed shaderdir and InteropOutput handling and should be improved
-			var shaderDir = Path.Combine( directory, defs.ShaderDir );
-			var shaders = ProcessFolder( shaderDir, defs );
-			var cppShaders = new CppPacker( shaders );
+		var files = Collect( folder );
+		var output = Path.GetFullPath( Path.Combine( directory, defs.Output ) );
+		var written = Write( output, CppPacker.Header( files ) );
 
-			var outPutDir = Path.Combine( directory, defs.InteropOutput );
-			WriteOutputToFile( outPutDir, cppShaders.ToString() );
+		(log ?? Console.WriteLine)( $"Packed {files.Count} shader source files into {output}{(written ? "" : " (unchanged)")}" );
+	}
 
-			(log ?? Console.WriteLine)( $"Packed {shaders.Count} shader source files to {outPutDir}" );
-		}
+	/// <summary>Every file under <paramref name="folder"/>, by its path relative to it with forward slashes, in ordinal order.</summary>
+	public static List<(string Name, byte[] Data)> Collect( string folder )
+	{
+		return Directory.EnumerateFiles( folder, "*", SearchOption.AllDirectories )
+			.Select( f => (Name: Path.GetRelativePath( folder, f ).Replace( '\\', '/' ), Data: File.ReadAllBytes( f )) )
+			.OrderBy( f => f.Name, StringComparer.Ordinal )
+			.ToList();
+	}
 
-		static List<ShaderCode> ProcessFolder( string directory, Definition defs )
-		{
-			List<ShaderCode> shaderList = new List<ShaderCode>();
+	/// <summary>Writes <paramref name="text"/> unless the file has it already, so native doesn't rebuild for nothing.</summary>
+	static bool Write( string path, string text )
+	{
+		if ( File.Exists( path ) && File.ReadAllText( path ) == text ) return false;
 
-			var Folder = new System.IO.DirectoryInfo( directory );
-
-			foreach ( DirectoryInfo folder in Folder.GetDirectories() )
-			{
-				// Todo: Better way to join these?
-				var folderShaders = ProcessFolder( folder.FullName, defs );
-				foreach ( var shader in folderShaders )
-					shaderList.Add( shader );
-			}
-
-			foreach ( FileInfo file in Folder.GetFiles() )
-			{
-				if ( defs.Whitelist.Count > 0 && !defs.Whitelist.Contains( file.Name ) )
-					continue;
-
-				if ( file.Extension != ".fxc" )
-					continue;
-
-				shaderList.Add( MinifyShader( file ) );
-			}
-
-			return shaderList;
-		}
-
-		static ShaderCode MinifyShader( FileInfo file )
-		{
-			var name = file.Name;
-			var content = file.OpenText().ReadToEnd();
-			var shader = new ShaderCode( name, content );
-			return shader.Minify();
-		}
-
-		static bool WriteOutputToFile( string filepath, string buffer )
-		{
-			// Don't rewrite if contents are equal
-			if ( File.Exists( filepath ) )
-			{
-				if ( File.ReadAllText( filepath ) == buffer )
-					return true;
-			}
-
-			File.WriteAllText( filepath, buffer );
-			return true;
-		}
+		Directory.CreateDirectory( Path.GetDirectoryName( path ) );
+		File.WriteAllText( path, text );
+		return true;
 	}
 }

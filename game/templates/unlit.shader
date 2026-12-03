@@ -1,50 +1,17 @@
-// Ideally you wouldn't need half these includes for an unlit shader
-// But it's stupiod
+// An unlit material shader: its colour as it is, with no lighting, in every pass the engine draws it in. Name it in a
+// material as shaders/<this file's name>.shader. See docs/reference/borealis-slang-materials.md.
+import sbox.surface.v1;
 
-FEATURES
+public struct NewUnlit : ISurface
 {
-    #include "common/features.hlsl"
-}
+	[Group( "Color" ), Opacity] Texture2D Color;
+	[Group( "Color" ), Color] float3 Tint = 1;
 
-MODES
-{
-    Forward();
-    Depth();
-}
-
-COMMON
-{
-	#include "common/shared.hlsl"
-}
-
-struct VertexInput
-{
-	#include "common/vertexinput.hlsl"
-};
-
-struct PixelInput
-{
-	#include "common/pixelinput.hlsl"
-};
-
-VS
-{
-	#include "common/vertex.hlsl"
-
-	PixelInput MainVs( VertexInput i )
+	public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
 	{
-		PixelInput o = ProcessVertex( i );
-		// Add your vertex manipulation functions here
-		return FinalizeVertex( o );
+		float4 texel = i.Sample( Color, i.Uv );
+		o.Albedo = texel.rgb * Tint * i.VertexTint.rgb;
+		o.Opacity = texel.a;
+		o.Unlit = true;
 	}
-}
-
-PS
-{
-    #include "common/pixel.hlsl"
-
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		return float4( 1, 1, 1, 1 );
-	}
-}
+};

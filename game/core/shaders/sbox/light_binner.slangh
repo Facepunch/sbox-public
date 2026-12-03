@@ -1,0 +1,81 @@
+#ifndef LIGHTBINNER_HLSL
+#define LIGHTBINNER_HLSL
+
+#include "sbox/view.slangh"
+#include "sbox/classes/bindless.slangh"
+#include "sbox/math.slangh"
+#include "sbox/samplers.slangh"
+#include "sbox/classes/binned_light.slangh"
+
+enum EnvMapFlags
+{
+    ProjectionBox,
+    ProjectionSphere,
+    ProjectionNoParallax
+};
+
+// The view's light counts, baked light mapping and ambient light: ViewLightingConfigV2's block of its environment
+#include "sbox/view_environment.slangh"
+
+#define NumDynamicLights        NumLights.x
+#define NumBakedIndexedLights   NumLights.y
+#define NumEnvironmentMaps      NumLights.z
+#define NumDecals               NumLights.w
+
+struct BinnedEnvMap
+{
+    float4x3 WorldToLocal;
+    float4 BoxMins;
+    float4 BoxMaxs;
+    float4 Color; // w - feathering
+    float4 NormalizationSH; // Unused
+    uint4   Attributes; // x = cubemap texture index, y = flags (future), z = unused, w = unused
+
+    uint GetCubemapIndex() { return Attributes.x; }
+};
+
+// The view's lights and environment maps, in its descriptor set
+StructuredBuffer<BinnedLight>    BinnedLightBufferV2    EXTERNAL_DESC_SET( t, g_viewSet, 0 );
+StructuredBuffer<BinnedEnvMap>   BinnedEnvMapBuffer     EXTERNAL_DESC_SET( t, g_viewSet, 1 );
+
+BinnedLight DynamicLightConstantByIndex( int index )
+{
+    return BinnedLightBufferV2[ index ];
+}
+
+BinnedLight BakedIndexedLightConstantByIndex( int index )
+{
+    return BinnedLightBufferV2[ BakedLightIndexMapping[index].x ];
+}
+
+BinnedEnvMap EnvironmentMapConstantByIndex( int index )
+{
+    return BinnedEnvMapBuffer[ index ];
+}
+
+// Extra directional lights follow the binned lights. Borealis stores their wave-uniform count in the sun direction's w
+// component.
+uint ExtraSunCount()
+{
+    return (uint)g_DirectionalLightDirection.w;
+}
+
+// LightBinnerFeature.SunIndexed sets ClusterInvCounts.w when baked surfaces receive the sun through their baked light
+// indices.
+bool PrimarySunIndexed()
+{
+    return ClusterInvCounts.w != 0.0f;
+}
+
+BinnedLight ExtraSunByIndex( uint index )
+{
+    return BinnedLightBufferV2[ NumDynamicLights + NumBakedIndexedLights + index ];
+}
+
+//-----------------------------------------------------------------------------
+
+#include "sbox/classes/cluster_culling.slangh"
+
+//-----------------------------------------------------------------------------
+
+#endif // LIGHTBINNER_HLSL

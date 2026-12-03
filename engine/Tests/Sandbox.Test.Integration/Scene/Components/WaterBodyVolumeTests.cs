@@ -16,7 +16,7 @@ public class WaterBodyVolumeTests
 	public void ContainmentUsesSurfaceCoordinatesAndDepth()
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var scene = Scene.CreateEditorScene();
 		using var scope = scene.Push();
@@ -59,7 +59,7 @@ public class WaterBodyVolumeTests
 	public void GeneratedTriggerEnablesPlayerSwimming()
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var scene = new Scene();
 		using var scope = scene.Push();

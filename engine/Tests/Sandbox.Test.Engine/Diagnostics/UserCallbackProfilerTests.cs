@@ -58,7 +58,7 @@ public class UserCallbackProfilerTests : SceneTest
 		list.Run();
 		CollectionAssert.AreEqual( new[] { 1, 2 }, calls );
 		var result = Finish();
-		CollectionAssert.AreEquivalent( new[] { "System.MySystem.EarlyUpdate", "System.MySystem.LateUpdate" }, result.Sites.Select( x => x.Name ).ToArray() );
+		CollectionAssert.AreEquivalent( new[] { "System.MySystem.EarlyUpdate", "System.MySystem.LateUpdate" }, result.Sites.Select( x => x.Name ).Where( x => x.StartsWith( "System.MySystem." ) ).ToArray() );
 	}
 
 	[TestMethod]

@@ -1,0 +1,435 @@
+#ifndef LIGHT_HLSL
+#define LIGHT_HLSL
+
+#include "sbox/shadow.slangh"
+#include "sbox/light_binner.slangh"
+#include "sbox/classes/light_modulators.slangh"
+#include "sbox/light_probe_volume.slangh"
+#include "sbox/baked_lighting.slangh"
+
+//-----------------------------------------------------------------------------
+// Baked sources share this sample type so they can be declared before Light.
+//-----------------------------------------------------------------------------
+struct StaticLightSample
+{
+    int BakedIndex;         // index into the baked light constants, negative when there is no light
+    float Strength;
+
+    static StaticLightSample From( int bakedIndex, float strength )
+    {
+        StaticLightSample sample;
+        sample.BakedIndex = ( strength > 0.0f ) ? bakedIndex : -1;
+        sample.Strength = strength;
+        return sample;
+    }
+
+    static StaticLightSample None()
+    {
+        return From( -1, 0.0f );
+    }
+
+    bool IsValid()
+    {
+        return BakedIndex >= 0;
+    }
+
+    BinnedLight GetLightData()
+    {
+        return BakedIndexedLightConstantByIndex( BakedIndex );
+    }
+};
+
+//-----------------------------------------------------------------------------
+// Lightmapped Probe
+//-----------------------------------------------------------------------------
+#ifdef SBOX_SURFACE_PASSES_SLANGH
+// Surface draw attributes fix the baked source per pipeline, allowing specialization to discard unused lighting paths.
+bool UsesBakedLightingFromProbe < Attribute( "UsesBakedLightingFromProbe" ); SpecializedConstant(); >;
+#else
+bool UsesBakedLightingFromProbe < Attribute("UsesBakedLightingFromProbe"); > ;
+#endif
+
+struct ProbeLight
+{
+    static bool UsesProbes()
+    {
+        return UsesBakedLightingFromProbe;
+    }
+
+    // Returns 4 baked light indices and their strengths from the probe volume
+    static void Init( float3 vPositionWs, out int4 indices, out float4 strengths )
+    {
+        SampleLightProbeVolumeIndexedDirectLighting( indices, strengths, vPositionWs );
+    }
+
+    // Sample the probe at the given sub-index (0-3)
+    static StaticLightSample Sample( float3 vPositionWs, uint subIndex )
+    {
+        int4 indices;
+        float4 strengths;
+        Init( vPositionWs, indices, strengths );
+
+        return StaticLightSample::From( indices[subIndex], strengths[subIndex] );
+    }
+};
+
+//-----------------------------------------------------------------------------
+// 2D Lightmap
+//-----------------------------------------------------------------------------
+#ifdef SBOX_SURFACE_PASSES_SLANGH
+bool UsesBakedLightmaps < Attribute( "UsesBakedLightmaps" ); SpecializedConstant(); >;
+#else
+bool UsesBakedLightmaps < Attribute("UsesBakedLightmaps"); > ;
+#endif
+
+#define LightMap(a) Bindless::GetTexture2DArray( g_nLightmapTextureIndices[a] )
+
+#define DIRECTIONAL_LIGHTMAP_STRENGTH 1.0f
+#define DIRECTIONAL_LIGHTMAP_MINZ 0.05
+
+struct LightmappedLight
+{
+    static bool UsesLightmaps()
+    {
+        return UsesBakedLightmaps;
+    }
+
+    // Layer 0 stores four baked light indices as 8-bit UNORM. Layer 1 stores the square roots of their strengths.
+    static void Decode( float4 vIndexTexel, float4 vStrengthTexel, out int4 indices, out float4 strengths )
+    {
+        indices = int4( vIndexTexel * 255.0 + 0.5 );
+        strengths = vStrengthTexel * vStrengthTexel;
+    }
+
+    // Reads baked light indices and strengths from a lightmap texture; at mip 0, so it's valid inside a light loop
+    static void Init( float2 vLightMapUV, out int4 indices, out float4 strengths )
+    {
+        Decode( LightMap(0).SampleLevel( g_sPointClamp, float3( vLightMapUV, 0.0f ), 0 ),
+            LightMap(1).SampleLevel( g_sTrilinearClamp, float3( vLightMapUV, 0.0f ), 0 ), indices, strengths );
+    }
+
+    static StaticLightSample Sample( float2 vLightMapUV, uint subIndex )
+    {
+        int4 indices;
+        float4 strengths;
+        Init( vLightMapUV, indices, strengths );
+
+        return StaticLightSample::From( indices[subIndex], strengths[subIndex] );
+    }
+};
+
+//-----------------------------------------------------------------------------
+// Baked light source selection
+//-----------------------------------------------------------------------------
+struct StaticLight
+{
+    // Static lights contribute up to 4 lights (one per XYZW channel of the index/strength textures)
+    static uint Count()
+    {
+        if ( ProbeLight::UsesProbes() || LightmappedLight::UsesLightmaps() )
+            return 4;
+
+        return 0;
+    }
+
+    static StaticLightSample Sample( float3 vPositionWs, float2 vLightMapUV, uint subIndex )
+    {
+        if ( ProbeLight::UsesProbes() )
+            return ProbeLight::Sample( vPositionWs, subIndex );
+
+        if ( LightmappedLight::UsesLightmaps() )
+            return LightmappedLight::Sample( vLightMapUV, subIndex );
+
+        return StaticLightSample::None();
+    }
+};
+
+//-----------------------------------------------------------------------------
+// Which shadow a light has, for the stock light loops and Light alike
+//-----------------------------------------------------------------------------
+struct LightShadow
+{
+    // Sample cascades and contact shadows once per pixel before divergent light loops. The contact mask also applies
+    // without cascades.
+    static float Sun( float3 vPositionWithOffsetWs, float3 vReceiverNormalWs, float4 vPositionSs )
+    {
+        return DirectionalLightShadow::GetVisibilityWithOffset( vPositionWithOffsetWs, vReceiverNormalWs, vPositionSs );
+    }
+
+    // Whether a light's shadow is the sun's cascades (Sun): the sun's, or a baked sun's indexed entry. An extra sun has its own map
+    static bool FromSunCascades( BinnedLight lightData )
+    {
+        return lightData.Type == LightType::LightTypeDirectional && !lightData.IsExtraSun();
+    }
+
+    // bLocalShadows controls point and spot maps. Extra suns use orthographic maps and the primary sun uses
+    // flSunVisibility sampled before the loop.
+    static float Visibility( BinnedLight lightData, float3 vPositionWs, float3 vReceiverNormalWs, float2 vPositionSs, float flSunVisibility, bool bLocalShadows = true )
+    {
+        if ( lightData.Type == LightType::LightTypeDirectional )
+        {
+            if ( lightData.IsExtraSun() )
+                return ProjectedShadow::GetSunVisibility( lightData.ShadowMapIndex, vPositionWs, vReceiverNormalWs, vPositionSs );
+            return flSunVisibility;
+        }
+
+        if ( !bLocalShadows || !lightData.HasDynamicShadows() )
+            return 1.0f;
+
+        if ( lightData.Type == LightType::LightTypePoint )
+            return ProjectedShadowCube::GetVisibility( lightData.ShadowMapIndex, vPositionWs, vReceiverNormalWs );
+        if ( lightData.Type == LightType::LightTypeSpot )
+            return ProjectedShadow::GetVisibility( lightData.ShadowMapIndex, vPositionWs, vReceiverNormalWs, vPositionSs );
+        return 1.0f;
+    }
+};
+
+//-----------------------------------------------------------------------------
+// The view's suns: the sun from its constants, then the extra suns (ExtraSunByIndex)
+//-----------------------------------------------------------------------------
+struct SunLight
+{
+    // The sun laid out as the binner lays out an extra sun (LightBinnerFeature.PackExtraSun): forward towards it, far along it
+    static BinnedLight Primary()
+    {
+        BinnedLight lightData = {};
+        const float3 vForward = -g_DirectionalLightDirection.xyz;
+        lightData.Type = (uint)LightType::LightTypeDirectional;
+        lightData.Flags = (uint)LightFlags::DiffuseEnabled | (uint)LightFlags::SpecularEnabled | (uint)LightFlags::TransmissiveEnabled;
+        lightData.LightToWorld[0] = float4( vForward, 0.0f );
+        lightData.LightToWorld[3] = float4( vForward * 2.0e6f, 1.0f );
+        lightData.Color = g_DirectionalLightColor.rgb;
+        lightData.Radius = 3.402823466e+38f;
+        lightData.RadiusSquared = 3.402823466e+38f;
+        lightData.SpotLightInnerOuterConeCosines = float4( 0.0f, -1.0f, 1.0f, 0.0f );
+        lightData.ShadowMapIndex = 0xFFFFFFFF;
+        lightData.LightCookieTextureIndex = 0xFFFFFFFF;
+        lightData.ShadowMaskTextureIndex = 0xFFFFFFFF;
+        return lightData;
+    }
+
+    // Baked surfaces receive an indexed sun through their baked light slots.
+    static bool PrimaryListed( bool bBaked )
+    {
+        return g_DirectionalLightEnabled && !( bBaked && PrimarySunIndexed() );
+    }
+
+    // A baked extra sun leaves an empty slot on baked surfaces to avoid counting its contribution twice.
+    static uint Count( bool bBaked )
+    {
+        return ( PrimaryListed( bBaked ) ? 1 : 0 ) + ExtraSunCount();
+    }
+};
+
+struct Light
+{
+    // Linear sRGB.
+    float3 Color;
+
+    // Unit vector from the fragment to the light in world space.
+    float3 Direction;
+
+    // Light position in world space.
+    float3 Position;
+
+    // Spotlight attenuation can exceed one. Baked lights use the sampled strength.
+    float Attenuation;
+
+    // Visibility in [0, 1] from the light's shadow or occlusion data.
+    float Visibility;
+
+    BinnedLight LightData;
+
+    float3 GetLightCookie(float3 vPositionWs)
+    {
+        if ( !LightData.HasLightCookie() )
+            return 1.0f;
+
+        float4 vSample = LightData.SampleLightCookie( LightData.GetCookieUV( vPositionWs ) );
+        return vSample.rgb * vSample.a;
+    }
+
+    float3 GetLightColor(float3 vPositionWs)
+    {
+        return GetLightColor( vPositionWs, LightModulators::Active() );
+    }
+
+    // bModulators: whether this light may be filtered, from its cluster's features for clustered lights.
+    float3 GetLightColor(float3 vPositionWs, bool bModulators)
+    {
+        float3 transmission = 1.0f;
+        [branch]
+        if ( bModulators )
+        {
+            if ( LightData.Type == LightType::LightTypeDirectional )
+            {
+                // Indexed baked sun matrices already point from the receiver toward the source.
+                transmission = LightModulators::EvaluateSun( vPositionWs, LightData.GetDirection() );
+            }
+            else
+            {
+                float3 ray = LightData.GetPosition() - vPositionWs;
+                float distance = length( ray );
+                transmission = LightModulators::Evaluate( vPositionWs, ray / max( distance, 0.0001f ), distance,
+                    LightData.LightModulatorOffset, LightData.LightModulatorCount );
+            }
+        }
+
+        return LightData.Color * GetLightCookie(vPositionWs) * transmission;
+    }
+
+    float3 GetLightPosition()
+    {
+        return LightData.GetPosition();
+    }
+
+    float3 GetLightDirection(float3 vPositionWs)
+    {
+        // Directional light vectors point toward the source.
+        if ( LightData.Type == LightType::LightTypeDirectional )
+            return LightData.GetDirection();
+
+        float3 vLightDir = normalize(GetLightPosition() - vPositionWs);
+        return vLightDir;
+    }
+
+    float GetLightAttenuation(float3 vPositionWs)
+    {
+        if ( LightData.Type == LightType::LightTypeDirectional )
+            return 1.0f;
+
+        const float3 vPositionToLightRayWs = GetLightPosition() - vPositionWs.xyz;
+        const float3 vPositionToLightDirWs = normalize(vPositionToLightRayWs.xyz);
+        const float flDistToLightSq = dot(vPositionToLightRayWs.xyz, vPositionToLightRayWs.xyz);
+
+        float flOuterConeCos = LightData.SpotLightInnerOuterConeCosines.y;
+        float flConeToDirection = dot(vPositionToLightDirWs.xyz, -LightData.GetDirection()) - flOuterConeCos;
+        if (flConeToDirection <= 0.0)
+        {
+            return 0.0f;
+        }
+
+        float flSpotAtten = flConeToDirection * LightData.SpotLightInnerOuterConeCosines.z;
+        float flLightFalloff = CalculateDistanceFalloff(flDistToLightSq, LightData.LinearFalloff, LightData.QuadraticFalloff, LightData.FalloffBias, 1.0);
+
+        float flLightMask = flLightFalloff * flSpotAtten;
+
+        return flLightMask;
+    }
+
+    // The light's shadow as the stock loops take it (LightShadow)
+    float Shadows( float3 vPositionWs, float4 vPositionSs, float3 vReceiverNormalWs )
+    {
+        float flSun = 1.0f;
+        if ( LightShadow::FromSunCascades( LightData ) )
+            flSun = LightShadow::Sun( vPositionWs - g_vHighPrecisionLightingOffsetWs.xyz, vReceiverNormalWs, vPositionSs );
+
+        return LightShadow::Visibility( LightData, vPositionWs, vReceiverNormalWs, vPositionSs.xy, flSun );
+    }
+
+    // Derivatives require uniform control flow. Inside a light loop, pass a receiver normal computed before it.
+    float Shadows( float3 vPositionWs, float4 vPositionSs )
+    {
+        return Shadows( vPositionWs, vPositionSs, ComputeShadowReceiverNormal( vPositionWs ) );
+    }
+
+    // Slang requires [mutating] for methods that write their own fields. DXC ignores it.
+    [mutating]
+    void Init( float3 vPositionWs, BinnedLight lightData, float4 vPositionSs, float3 vReceiverNormalWs, bool bModulators )
+    {
+        LightData = lightData;
+
+        Color = GetLightColor( vPositionWs, bModulators );
+        Direction = GetLightDirection( vPositionWs );
+        Position = GetLightPosition();
+        Attenuation = GetLightAttenuation( vPositionWs );
+        Visibility = Shadows( vPositionWs, vPositionSs, vReceiverNormalWs );
+    }
+
+    [mutating]
+    void Init( float3 vPositionWs, BinnedLight lightData, float4 vPositionSs, float3 vReceiverNormalWs )
+    {
+        Init( vPositionWs, lightData, vPositionSs, vReceiverNormalWs, LightModulators::Active() );
+    }
+
+    // Compatibility overload for uniform control flow; use the explicit normal overload inside light loops.
+    [mutating]
+    void Init( float3 vPositionWs, BinnedLight lightData, float4 vPositionSs )
+    {
+        Init( vPositionWs, lightData, vPositionSs, ComputeShadowReceiverNormal( vPositionWs ) );
+    }
+
+    // Indices address clustered lights first, baked slots next and suns last. Empty slots return black.
+    // Compute vReceiverNormalWs before entering the loop.
+    static Light From( float3 vPositionWs, float4 vPositionSs, uint nLightIndex, float2 vLightMapUV, float3 vReceiverNormalWs )
+    {
+        Light light = {};
+
+        ClusterRange range = Cluster::Query( ClusterItemType_Light, vPositionSs );
+        if ( nLightIndex < range.Count )
+        {
+            uint clusterLocalIndex = min( nLightIndex, range.Count - 1 );
+            uint lightIndex = Cluster::LoadItem( range, clusterLocalIndex );
+
+            // Only clusters a modulated light reaches pay for the filter
+            bool bModulators = ( range.Features & ( LightModulators::Active() ? ClusterFeature_LightModulators : 0 ) ) != 0;
+            light.Init( vPositionWs, DynamicLightConstantByIndex( lightIndex ), vPositionSs, vReceiverNormalWs, bModulators );
+            return light;
+        }
+
+        uint nStaticIndex = nLightIndex - range.Count;
+        if ( nStaticIndex < StaticLight::Count() )
+        {
+            StaticLightSample sample = StaticLight::Sample( vPositionWs, vLightMapUV, nStaticIndex );
+            if ( !sample.IsValid() )
+                return light;
+
+            light.Init( vPositionWs, sample.GetLightData(), vPositionSs, vReceiverNormalWs );
+            light.Attenuation = sample.Strength;
+            return light;
+        }
+
+        // The suns: the sun first where it's listed, then the extra suns
+        const bool bBaked = StaticLight::Count() > 0;
+        uint nSun = nStaticIndex - StaticLight::Count();
+        if ( SunLight::PrimaryListed( bBaked ) )
+        {
+            if ( nSun == 0 )
+            {
+                light.Init( vPositionWs, SunLight::Primary(), vPositionSs, vReceiverNormalWs );
+                return light;
+            }
+            nSun--;
+        }
+
+        if ( nSun >= ExtraSunCount() )
+            return light;
+
+        BinnedLight sun = ExtraSunByIndex( nSun );
+        if ( bBaked && sun.IsIndexedLight() )
+            return light;
+
+        light.Init( vPositionWs, sun, vPositionSs, vReceiverNormalWs );
+        return light;
+    }
+
+    // Compatibility overload for uniform control flow; use the explicit normal overload inside light loops.
+    static Light From( float3 vPositionWs, float4 vPositionSs, uint nLightIndex, float2 vLightMapUV = 0.0f )
+    {
+        return From( vPositionWs, vPositionSs, nLightIndex, vLightMapUV, ComputeShadowReceiverNormal( vPositionWs ) );
+    }
+
+    // Custom shaders using Count add the suns separately.
+    static uint Count( float4 vPositionSs )
+    {
+        return Cluster::Query( ClusterItemType_Light, vPositionSs ).Count + StaticLight::Count();
+    }
+
+    // Includes the suns after the clustered and baked light slots.
+    static uint CountAll( float4 vPositionSs )
+    {
+        return Count( vPositionSs ) + SunLight::Count( StaticLight::Count() > 0 );
+    }
+};
+
+#endif // LIGHT_HLSL

@@ -331,8 +331,8 @@ public sealed partial class Decal : Component, Component.ExecuteInEditor, Compon
 			tx,
 			_def.ColorTexture, _def.NormalTexture, _def.RoughMetalOcclusionTexture, _def.HeightTexture, _def.EmissiveTexture,
 			_def.EmissionEnergy,
-			_def.ColorTexture?.native ?? default, _def.NormalTexture?.native ?? default, _def.RoughMetalOcclusionTexture?.native ?? default,
-			_def.HeightTexture?.native ?? default, _def.EmissiveTexture?.native ?? default );
+			_def.ColorTexture?.ContentsVersion ?? 0, _def.NormalTexture?.ContentsVersion ?? 0, _def.RoughMetalOcclusionTexture?.ContentsVersion ?? 0,
+			_def.HeightTexture?.ContentsVersion ?? 0, _def.EmissiveTexture?.ContentsVersion ?? 0 );
 
 		// Most decals never change: every set is a native write and a change notification
 		if ( _applied == state ) return;
@@ -379,18 +379,18 @@ public sealed partial class Decal : Component, Component.ExecuteInEditor, Compon
 		var def = _def;
 
 		return new StaticInputs( _inputVersion, def, def?.ChangeVersion ?? 0,
-			def?.ColorTexture?.native ?? default, def?.NormalTexture?.native ?? default, def?.RoughMetalOcclusionTexture?.native ?? default,
-			def?.HeightTexture?.native ?? default, def?.EmissiveTexture?.native ?? default );
+			def?.ColorTexture?.ContentsVersion ?? 0, def?.NormalTexture?.ContentsVersion ?? 0, def?.RoughMetalOcclusionTexture?.ContentsVersion ?? 0,
+			def?.HeightTexture?.ContentsVersion ?? 0, def?.EmissiveTexture?.ContentsVersion ?? 0 );
 	}
 
 	readonly record struct StaticInputs( int InputVersion, DecalDefinition Definition, int DefinitionVersion,
-		NativeEngine.ITexture ColorHandle, NativeEngine.ITexture NormalHandle, NativeEngine.ITexture RMOHandle, NativeEngine.ITexture HeightHandle, NativeEngine.ITexture EmissionHandle );
+		int ColorVersion, int NormalVersion, int RMOVersion, int HeightVersion, int EmissionVersion );
 
-	// Handles too: a texture can swap its native handle in place (video textures)
+	// Versions too: a texture can change what it holds in place (video textures, CopyFrom)
 	readonly record struct AppliedState( bool Active, Color Color, float ColorMix, DecalBlendMode BlendMode, float AttenuationAngle,
 		float CoverageAmount, float CoverageRange, float ParallaxStrength, FilterMode Filter, Transform Transform,
 		Texture ColorTexture, Texture NormalTexture, Texture RMOTexture, Texture HeightTexture, Texture EmissionTexture, float EmissionEnergy,
-		NativeEngine.ITexture ColorHandle, NativeEngine.ITexture NormalHandle, NativeEngine.ITexture RMOHandle, NativeEngine.ITexture HeightHandle, NativeEngine.ITexture EmissionHandle );
+		int ColorVersion, int NormalVersion, int RMOVersion, int HeightVersion, int EmissionVersion );
 
 	private void UpdateSequence()
 	{

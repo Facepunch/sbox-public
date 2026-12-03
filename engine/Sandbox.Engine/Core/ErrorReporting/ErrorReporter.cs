@@ -100,6 +100,10 @@ internal static class ErrorReporter
 			exception = exception.InnerException;
 		}
 
+		// A lost Borealis.Vulkan device is reported once, with what the GPU was doing (BorealisVulkanDeviceLost): the exceptions
+		// it throws on the way out aren't reports of their own
+		if ( exception is Borealis.Vulkan.GpuException { IsDeviceLost: true } ) return;
+
 		StackTrace stackTrace = new StackTrace( exception, true );
 
 		//

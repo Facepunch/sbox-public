@@ -1,0 +1,225 @@
+# The material editor description of static_overlay.shader's vfx compile (.../sbox-native-master/game/core/shaders/static_overlay.shader_c) in each feature state
+# MaterialEditorDescriptionTests checks, taken with SBOX_UPDATE_MATERIAL_DESCRIPTIONS. The no-features state (==) is whole; the others
+# list the variables and attributes they add (+) to it or drop (-) from it.
+==
+feature	F_DO_NOT_CAST_SHADOWS	min=0	max=1	group=Rendering	strings=	hidden=0	newdefault=-1
+feature	F_RENDER_BACKFACES	min=0	max=1	group=Rendering	strings=	hidden=0	newdefault=-1
+feature	F_MORPH_SUPPORTED	min=0	max=1	group=Animation	strings=	hidden=0	newdefault=-1
+feature	F_LIT	min=0	max=1	group=Lit	strings=	hidden=0	newdefault=-1
+feature	F_BLEND_MODE	min=0	max=6	group=Blend Mode	strings=Opaque|Translucent|Alpha Test|Mod2x|Additive|Multiply|ModThenAdd	hidden=0	newdefault=-1
+variable	TextureAmbientOcclusion	type=sampler2D	register=7	source=0	ui=Texture	group=Ambient Occlusion,40/10	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=ao	file=	colorspace=0	bits=8	processor=
+variable	TextureColor	type=sampler2D	register=7	source=0	ui=Texture	group=Color/10	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=color	file=	colorspace=1	bits=8	processor=
+variable	TextureNormal	type=sampler2D	register=7	source=0	ui=Texture	group=Normal,20	step=0	fdefault=0.5 0.5 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=normal	file=	colorspace=0	bits=8	processor=NormalizeNormals
+variable	TextureRoughness	type=sampler2D	register=7	source=0	ui=Texture	group=Roughness,23/10	step=0	fdefault=0.5 0.5 0.5 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=rough	file=	colorspace=0	bits=8	processor=Inverse
+variable	g_bFogEnabled	type=bool	register=1	source=0	ui=CheckBox	group=Fog,300	step=0	fdefault=1 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_flFadeExponent	type=float	register=3	source=0	ui=Slider	group=Fade,400/10	step=0	fdefault=1 0 0 0	fmin=1 0 0 0	fmax=16 1 1 1	idefault=1 0 0 0	imin=1 0 0 0	imax=16 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_flMetalness	type=float	register=3	source=0	ui=Slider	group=Metalness,27/20	step=0	fdefault=0 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_flModelTintAmount	type=float	register=3	source=0	ui=Slider	group=Color,10/30	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_flRoughnessScaleFactor	type=float	register=3	source=0	ui=Slider	group=Roughness	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=2 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=2 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_vColorTint	type=float3	register=3	source=0	ui=Color	group=Color,10/20	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_vTexCoordOffset	type=float2	register=3	source=0	ui=VectorText	group=Texture Coordinates/20	step=0	fdefault=0 0 0 0	fmin=-1 -1 0 0	fmax=1 1 1 1	idefault=0 0 0 0	imin=-1 -1 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_vTexCoordScale	type=float2	register=3	source=0	ui=VectorText	group=Texture Coordinates,80/10	step=0	fdefault=1 1 0 0	fmin=0 0 0 0	fmax=100 100 1 1	idefault=1 1 0 0	imin=0 0 0 0	imax=100 100 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+variable	g_vTexCoordScrollSpeed	type=float2	register=3	source=0	ui=VectorText	group=Texture Coordinates/30	step=0	fdefault=0 0 0 0	fmin=-10 -10 0 0	fmax=10 10 1 1	idefault=0 0 0 0	imin=-10 -10 0 0	imax=10 10 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+attribute	CanBatchWithDynamicShaderConstants	type=bool	value=1 0 0 0
+attribute	SupportsLightmapping	type=bool	value=1 0 0 0
+attribute	PerVertexLighting	type=bool	value=1 0 0 0
+attribute	AllowPerDrawCulling	type=bool	value=1 0 0 0
+attribute	overlay	type=bool	value=1 0 0 0
+attribute	unlit	type=bool	value=1 0 0 0
+attribute	SupportsMappingDimensions	type=bool	value=1 0 0 0
+attribute	ShadowFastPath	type=bool	value=1 0 0 0
+== F_DO_NOT_CAST_SHADOWS=1
+== F_RENDER_BACKFACES=1
+== F_MORPH_SUPPORTED=1
+== F_LIT=1
++attribute	NeedsLightProbe	type=bool	value=1 0 0 0
+-attribute	unlit	type=bool	value=1 0 0 0
+== F_BLEND_MODE=1
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_BLEND_MODE=2
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flAlphaTestReference	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=0.5 0 0 0	fmin=0.01 0 0 0	fmax=0.99 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=0 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flAntiAliasedEdgeStrength	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	NoZPrepass	type=bool	value=1 0 0 0
++attribute	alphatest	type=bool	value=1 0 0 0
+== F_BLEND_MODE=3
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_BLEND_MODE=4
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_BLEND_MODE=5
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_BLEND_MODE=6
++variable	TextureSelfIllumMask	type=sampler2D	register=7	source=0	ui=Texture	group=Self Illum,60/10	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=selfillum	file=	colorspace=1	bits=8	processor=
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumAlbedoFactor	type=float	register=3	source=0	ui=Slider	group=Self Illum/50	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumBrightness	type=float	register=3	source=0	ui=Slider	group=Self Illum	step=0	fdefault=0 0 0 0	fmin=-10 0 0 0	fmax=10 1 1 1	idefault=0 0 0 0	imin=-10 0 0 0	imax=10 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumScale	type=float	register=3	source=0	ui=Slider	group=Self Illum/30	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=16 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=16 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumOffset	type=float2	register=3	source=0	ui=VectorText	group=Self Illum/35	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumScrollSpeed	type=float2	register=3	source=0	ui=VectorText	group=Self Illum/40	step=0	fdefault=0 0 0 0	fmin=-10 -10 0 0	fmax=10 10 1 1	idefault=0 0 0 0	imin=-10 -10 0 0	imax=10 10 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumTint	type=float3	register=3	source=0	ui=Color	group=Self Illum/20	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_DO_NOT_CAST_SHADOWS=1 F_RENDER_BACKFACES=1
+== F_DO_NOT_CAST_SHADOWS=1 F_MORPH_SUPPORTED=1
+== F_DO_NOT_CAST_SHADOWS=1 F_LIT=1
++attribute	NeedsLightProbe	type=bool	value=1 0 0 0
+-attribute	unlit	type=bool	value=1 0 0 0
+== F_DO_NOT_CAST_SHADOWS=1 F_BLEND_MODE=1
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_DO_NOT_CAST_SHADOWS=1 F_BLEND_MODE=2
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flAlphaTestReference	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=0.5 0 0 0	fmin=0.01 0 0 0	fmax=0.99 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=0 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flAntiAliasedEdgeStrength	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	NoZPrepass	type=bool	value=1 0 0 0
++attribute	alphatest	type=bool	value=1 0 0 0
+== F_DO_NOT_CAST_SHADOWS=1 F_BLEND_MODE=3
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_DO_NOT_CAST_SHADOWS=1 F_BLEND_MODE=4
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_DO_NOT_CAST_SHADOWS=1 F_BLEND_MODE=5
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_DO_NOT_CAST_SHADOWS=1 F_BLEND_MODE=6
++variable	TextureSelfIllumMask	type=sampler2D	register=7	source=0	ui=Texture	group=Self Illum,60/10	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=selfillum	file=	colorspace=1	bits=8	processor=
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumAlbedoFactor	type=float	register=3	source=0	ui=Slider	group=Self Illum/50	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumBrightness	type=float	register=3	source=0	ui=Slider	group=Self Illum	step=0	fdefault=0 0 0 0	fmin=-10 0 0 0	fmax=10 1 1 1	idefault=0 0 0 0	imin=-10 0 0 0	imax=10 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumScale	type=float	register=3	source=0	ui=Slider	group=Self Illum/30	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=16 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=16 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumOffset	type=float2	register=3	source=0	ui=VectorText	group=Self Illum/35	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumScrollSpeed	type=float2	register=3	source=0	ui=VectorText	group=Self Illum/40	step=0	fdefault=0 0 0 0	fmin=-10 -10 0 0	fmax=10 10 1 1	idefault=0 0 0 0	imin=-10 -10 0 0	imax=10 10 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumTint	type=float3	register=3	source=0	ui=Color	group=Self Illum/20	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_RENDER_BACKFACES=1 F_MORPH_SUPPORTED=1
+== F_RENDER_BACKFACES=1 F_LIT=1
++attribute	NeedsLightProbe	type=bool	value=1 0 0 0
+-attribute	unlit	type=bool	value=1 0 0 0
+== F_RENDER_BACKFACES=1 F_BLEND_MODE=1
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_RENDER_BACKFACES=1 F_BLEND_MODE=2
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flAlphaTestReference	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=0.5 0 0 0	fmin=0.01 0 0 0	fmax=0.99 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=0 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flAntiAliasedEdgeStrength	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	NoZPrepass	type=bool	value=1 0 0 0
++attribute	alphatest	type=bool	value=1 0 0 0
+== F_RENDER_BACKFACES=1 F_BLEND_MODE=3
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_RENDER_BACKFACES=1 F_BLEND_MODE=4
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_RENDER_BACKFACES=1 F_BLEND_MODE=5
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_RENDER_BACKFACES=1 F_BLEND_MODE=6
++variable	TextureSelfIllumMask	type=sampler2D	register=7	source=0	ui=Texture	group=Self Illum,60/10	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=selfillum	file=	colorspace=1	bits=8	processor=
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumAlbedoFactor	type=float	register=3	source=0	ui=Slider	group=Self Illum/50	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumBrightness	type=float	register=3	source=0	ui=Slider	group=Self Illum	step=0	fdefault=0 0 0 0	fmin=-10 0 0 0	fmax=10 1 1 1	idefault=0 0 0 0	imin=-10 0 0 0	imax=10 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumScale	type=float	register=3	source=0	ui=Slider	group=Self Illum/30	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=16 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=16 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumOffset	type=float2	register=3	source=0	ui=VectorText	group=Self Illum/35	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumScrollSpeed	type=float2	register=3	source=0	ui=VectorText	group=Self Illum/40	step=0	fdefault=0 0 0 0	fmin=-10 -10 0 0	fmax=10 10 1 1	idefault=0 0 0 0	imin=-10 -10 0 0	imax=10 10 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumTint	type=float3	register=3	source=0	ui=Color	group=Self Illum/20	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_MORPH_SUPPORTED=1 F_LIT=1
++attribute	NeedsLightProbe	type=bool	value=1 0 0 0
+-attribute	unlit	type=bool	value=1 0 0 0
+== F_MORPH_SUPPORTED=1 F_BLEND_MODE=1
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_MORPH_SUPPORTED=1 F_BLEND_MODE=2
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flAlphaTestReference	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=0.5 0 0 0	fmin=0.01 0 0 0	fmax=0.99 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=0 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flAntiAliasedEdgeStrength	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	NoZPrepass	type=bool	value=1 0 0 0
++attribute	alphatest	type=bool	value=1 0 0 0
+== F_MORPH_SUPPORTED=1 F_BLEND_MODE=3
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_MORPH_SUPPORTED=1 F_BLEND_MODE=4
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_MORPH_SUPPORTED=1 F_BLEND_MODE=5
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_MORPH_SUPPORTED=1 F_BLEND_MODE=6
++variable	TextureSelfIllumMask	type=sampler2D	register=7	source=0	ui=Texture	group=Self Illum,60/10	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=selfillum	file=	colorspace=1	bits=8	processor=
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumAlbedoFactor	type=float	register=3	source=0	ui=Slider	group=Self Illum/50	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumBrightness	type=float	register=3	source=0	ui=Slider	group=Self Illum	step=0	fdefault=0 0 0 0	fmin=-10 0 0 0	fmax=10 1 1 1	idefault=0 0 0 0	imin=-10 0 0 0	imax=10 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumScale	type=float	register=3	source=0	ui=Slider	group=Self Illum/30	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=16 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=16 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumOffset	type=float2	register=3	source=0	ui=VectorText	group=Self Illum/35	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumScrollSpeed	type=float2	register=3	source=0	ui=VectorText	group=Self Illum/40	step=0	fdefault=0 0 0 0	fmin=-10 -10 0 0	fmax=10 10 1 1	idefault=0 0 0 0	imin=-10 -10 0 0	imax=10 10 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumTint	type=float3	register=3	source=0	ui=Color	group=Self Illum/20	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_LIT=1 F_BLEND_MODE=1
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	NeedsLightProbe	type=bool	value=1 0 0 0
++attribute	translucent	type=bool	value=1 0 0 0
+-attribute	unlit	type=bool	value=1 0 0 0
+== F_LIT=1 F_BLEND_MODE=2
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flAlphaTestReference	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=0.5 0 0 0	fmin=0.01 0 0 0	fmax=0.99 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=0 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flAntiAliasedEdgeStrength	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	NoZPrepass	type=bool	value=1 0 0 0
++attribute	NeedsLightProbe	type=bool	value=1 0 0 0
++attribute	alphatest	type=bool	value=1 0 0 0
+-attribute	unlit	type=bool	value=1 0 0 0
+== F_LIT=1 F_BLEND_MODE=3
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	NeedsLightProbe	type=bool	value=1 0 0 0
++attribute	translucent	type=bool	value=1 0 0 0
+-attribute	unlit	type=bool	value=1 0 0 0
+== F_LIT=1 F_BLEND_MODE=4
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	NeedsLightProbe	type=bool	value=1 0 0 0
++attribute	translucent	type=bool	value=1 0 0 0
+-attribute	unlit	type=bool	value=1 0 0 0
+== F_LIT=1 F_BLEND_MODE=5
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	NeedsLightProbe	type=bool	value=1 0 0 0
++attribute	translucent	type=bool	value=1 0 0 0
+-attribute	unlit	type=bool	value=1 0 0 0
+== F_LIT=1 F_BLEND_MODE=6
++variable	TextureSelfIllumMask	type=sampler2D	register=7	source=0	ui=Texture	group=Self Illum,60/10	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=selfillum	file=	colorspace=1	bits=8	processor=
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumAlbedoFactor	type=float	register=3	source=0	ui=Slider	group=Self Illum/50	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumBrightness	type=float	register=3	source=0	ui=Slider	group=Self Illum	step=0	fdefault=0 0 0 0	fmin=-10 0 0 0	fmax=10 1 1 1	idefault=0 0 0 0	imin=-10 0 0 0	imax=10 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumScale	type=float	register=3	source=0	ui=Slider	group=Self Illum/30	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=16 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=16 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumOffset	type=float2	register=3	source=0	ui=VectorText	group=Self Illum/35	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumScrollSpeed	type=float2	register=3	source=0	ui=VectorText	group=Self Illum/40	step=0	fdefault=0 0 0 0	fmin=-10 -10 0 0	fmax=10 10 1 1	idefault=0 0 0 0	imin=-10 -10 0 0	imax=10 10 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumTint	type=float3	register=3	source=0	ui=Color	group=Self Illum/20	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	NeedsLightProbe	type=bool	value=1 0 0 0
++attribute	translucent	type=bool	value=1 0 0 0
+-attribute	unlit	type=bool	value=1 0 0 0

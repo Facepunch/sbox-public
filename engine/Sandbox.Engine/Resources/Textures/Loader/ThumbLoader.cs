@@ -152,6 +152,11 @@ internal static class ThumbLoader
 			if ( !ct.IsCancellationRequested )
 				Render( resource, placeholder, cache );
 		}
+		catch ( Exception error )
+		{
+			placeholder.FailLoading( error );
+			throw;
+		}
 		finally
 		{
 			placeholder.IsLoaded = true;

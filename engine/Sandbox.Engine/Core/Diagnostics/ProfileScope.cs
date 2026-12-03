@@ -26,25 +26,62 @@ public sealed class ProfileScope
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]
 	public Instance Start()
 	{
-		if ( !Profiler.ScopesActive ) return default;
-		return Begin( null );
+		if ( !Profiler.ScopesActive ) return Sandbox.Utility.ProfilerZones.Tracy ? new( 0, TracyBegin() ) : default;
+		return new( Begin( null ), Sandbox.Utility.ProfilerZones.Tracy && TracyBegin() );
 	}
 
 	/// <summary>Begin a scope with a short label for this instance, like the object it works on. Labels are interned, so keep their variety small.</summary>
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]
 	internal Instance Start( string label )
 	{
-		if ( !Profiler.ScopesActive ) return default;
-		return Begin( label );
+		if ( !Profiler.ScopesActive ) return Sandbox.Utility.ProfilerZones.Tracy ? new( 0, TracyBegin() ) : default;
+		return new( Begin( label ), Sandbox.Utility.ProfilerZones.Tracy && TracyBegin() );
 	}
 
-	Instance Begin( string label )
+	// The scope's name as UTF-8 for the -tracy client, made once: Tracy keeps the pointer
+	System.IntPtr _tracyName;
+	const string TimingsPrefix = "Timings.";
+
+	/// <summary>
+	/// With <c>-tracy</c> (<see cref="Sandbox.Utility.ProfilerZones.Tracy"/>), the scope as a zone of that client too: the
+	/// engine's native profiler has no Tracy of its own on every platform, so without this its scopes (the frame's phases,
+	/// <see cref="PerformanceStats.Timings"/>) wouldn't show beside Borealis's zones.
+	/// </summary>
+	bool TracyBegin()
+	{
+		var name = Volatile.Read( ref _tracyName );
+		if ( name == System.IntPtr.Zero )
+		{
+			// A timing's zone under its own name ("RunFrame", not "Timings.RunFrame"), as Tracy has always shown it
+			var made = System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8( _name.StartsWith( TimingsPrefix, StringComparison.Ordinal ) ? _name[TimingsPrefix.Length..] : _name );
+			name = Interlocked.CompareExchange( ref _tracyName, made, System.IntPtr.Zero );
+			if ( name == System.IntPtr.Zero ) name = made;
+			else System.Runtime.InteropServices.Marshal.FreeCoTaskMem( made );
+		}
+
+		Sandbox.Utility.ProfilerZones.Begin( name, 0xA0A0A0FF );
+		return true;
+	}
+
+	/// <summary>
+	/// Begin a scope on this thread for a caller that can't hold an <see cref="Instance"/>, like a zone opened and closed by
+	/// separate calls: a token for <see cref="End"/>, 0 while nothing profiles.
+	/// </summary>
+	internal ulong BeginToken() => Profiler.ScopesActive ? Begin( null ) : 0;
+
+	/// <summary>End a scope <see cref="BeginToken"/> began, on the thread that began it.</summary>
+	internal static void End( ulong token )
+	{
+		if ( token != 0 ) NativeEngine.Profiler.End( token );
+	}
+
+	ulong Begin( string label )
 	{
 		var id = Volatile.Read( ref _id );
 		if ( id == 0 ) id = Register();
-		if ( id < 0 ) return default;
-		if ( !t_attached && Profiler.IsRecording && !Attach() ) return default;
-		return new( NativeEngine.Profiler.Begin( (uint)id, Profiler.Label( label ) ) );
+		if ( id < 0 ) return 0;
+		if ( !t_attached && Profiler.IsRecording && !Attach() ) return 0;
+		return NativeEngine.Profiler.Begin( (uint)id, Profiler.Label( label ) );
 	}
 
 	[ThreadStatic] static bool t_attached;
@@ -67,10 +104,17 @@ public sealed class ProfileScope
 	public ref struct Instance
 	{
 		ulong _token;
-		internal Instance( ulong token ) { _token = token; }
+		bool _tracy;
+		internal Instance( ulong token, bool tracy = false ) { _token = token; _tracy = tracy; }
 		[MethodImpl( MethodImplOptions.AggressiveInlining )]
 		public void Dispose()
 		{
+			if ( _tracy )
+			{
+				_tracy = false;
+				Sandbox.Utility.ProfilerZones.End();
+			}
+
 			if ( _token == 0 ) return;
 			NativeEngine.Profiler.End( _token );
 			_token = 0;

@@ -25,6 +25,12 @@ internal unsafe interface IToolsDll
 	public void OnRender();
 
 	/// <summary>
+	/// In the frame's output before the main thread joins the render thread: what the editor prepares for this frame's drawing
+	/// that doesn't need the render thread done (the scene view's editor camera, tools and gizmos), while it still draws.
+	/// </summary>
+	public void OnRenderAhead();
+
+	/// <summary>
 	/// Hides the editor cursor while the game captures relative mouse input.
 	/// </summary>
 	public void SetRelativeMouseOverride( bool relative );

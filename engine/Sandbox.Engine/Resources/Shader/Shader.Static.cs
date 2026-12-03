@@ -1,30 +1,50 @@
-using NativeEngine;
-
 namespace Sandbox;
 
 public partial class Shader
 {
+	// One Shader per path while anything holds it, as one native resource stood for each before
+	static readonly Dictionary<string, WeakReference<Shader>> loaded = new( StringComparer.OrdinalIgnoreCase );
+
 	/// <summary>
-	/// Try to make it so only one Shader class exists for each shader
+	/// The path a shader is known by: <c>shaders/foo.shader</c> for <c>shaders/foo.shader_c</c>, <c>/shaders/foo.shader</c>
+	/// or <c>shaders/foo</c>. An engine shader named by its path from before it moved into a folder by role is known by
+	/// where it is now (<see cref="Borealis.Source2.Shaders.ShaderAliases.Moved"/>).
 	/// </summary>
-	internal static Shader FromNative( CVfx native, string name = null )
+	internal static string NormalizePath( string path )
 	{
-		if ( native.IsNull || !native.IsStrongHandleValid() )
-			return null;
+		path = FixPath( path );
+		if ( path.Length > 0 && string.IsNullOrEmpty( System.IO.Path.GetExtension( path ) ) ) path += ".shader";
+		return Borealis.Source2.Shaders.ShaderAliases.ResolveMoved( path );
+	}
 
-		var instanceId = native.GetBindingPtr().ToInt64();
-		if ( NativeResourceCache.TryGetValue<Shader>( instanceId, out var shader ) )
+	static void Forget( Shader shader )
+	{
+		lock ( loaded )
 		{
-			// If we're using a cached one we don't need this handle, we'll leak
-			native.DestroyStrongHandle();
+			if ( shader.ResourcePath is { } path && loaded.TryGetValue( path, out var weak ) && (!weak.TryGetTarget( out var held ) || held == shader) )
+				loaded.Remove( path );
+		}
+	}
 
+	/// <summary>
+	/// The shader at <paramref name="path"/>, made once and kept while anything holds it. Null on a dedicated server, which
+	/// draws nothing.
+	/// </summary>
+	internal static Shader Find( string path, Guid? guid = null )
+	{
+		if ( Application.IsDedicatedServer ) return null;
+
+		path = NormalizePath( path );
+		if ( path.Length == 0 ) return null;
+
+		lock ( loaded )
+		{
+			if ( loaded.TryGetValue( path, out var weak ) && weak.TryGetTarget( out var known ) && known.IsValid ) return known;
+
+			var shader = new Shader( path, guid );
+			loaded[path] = new WeakReference<Shader>( shader );
 			return shader;
 		}
-
-		shader = new Shader( native, name ?? native.GetFilename() );
-		NativeResourceCache.Add( instanceId, shader );
-
-		return shader;
 	}
 
 	/// <summary>
@@ -38,16 +58,9 @@ public partial class Shader
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		if ( id.Guid is Guid guid )
-		{
-			if ( Game.Resources.TryGet<Shader>( guid, out var resource ) )
-				return resource;
+		if ( id.Guid is Guid guid && Game.Resources.TryGet<Shader>( guid, out var resource ) )
+			return resource;
 
-			var native = NativeGlue.Resources.GetShader( id.Path, guid );
-			return FromNative( native, name: native.IsError() ? id.Path : null );
-		}
-
-		return FromNative( NativeGlue.Resources.GetShader( id.Path, Guid.Empty ), id.Path );
+		return Find( id.ResolvePath(), id.Guid );
 	}
-
 }

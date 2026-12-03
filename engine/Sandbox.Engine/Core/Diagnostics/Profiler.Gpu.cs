@@ -1,12 +1,11 @@
 using System.IO;
 using System.Text;
-using NativeEngine;
 using Native = NativeEngine.Profiler;
 
 namespace Sandbox.Diagnostics;
 
 /// <summary>
-/// GPU passes in a capture, from the scene system's timestamps: one lane per queue beside the CPU threads, on the
+/// GPU passes in a capture: one lane per queue beside the CPU threads, on the
 /// capture's clock. A GPU frame's results arrive a few frames late, so a stopped capture waits for them before it finishes.
 /// </summary>
 internal static partial class Profiler
@@ -14,23 +13,12 @@ internal static partial class Profiler
 	// Below the GC lane's key, far above native thread keys
 	internal const ulong GpuGraphicsKey = uint.MaxValue - 1, GpuComputeKey = uint.MaxValue - 2;
 	internal static bool IsGpuLane( ulong key ) => key is GpuGraphicsKey or GpuComputeKey;
-	const string GpuScopePrefix = "GPU.";
-	// GPU pass scopes are managed only, numbered above every native scope id; past the cap, passes share GPU.Other
-	const uint GpuScopeBase = 0x10000;
 	internal const int MaxGpuScopes = 4096;
-	// Raw passes a streamed recording keeps for its file
-	const int MaxStreamedGpuSpans = 1 << 21;
-	const int MaxGpuNameBytes = 128;
 	// Frames to keep reading GPU results after a capture stops, and how long at most
 	const int GpuDrainFrames = 6;
 	const double GpuDrainSeconds = 0.5;
-	// By a hash of the name's bytes, so reading a frame doesn't allocate its names
-	static readonly Dictionary<ulong, uint> GpuScopes = new();
 	// Read by the finishing worker, which mustn't call native
 	static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Site> GpuSites = new();
-	static GpuTimestampEventData[] _gpuEvents = [];
-	static int[] _gpuIndex = [];
-	static uint[] _gpuScopeIds = [];
 	static bool _shuttingDown;
 
 	internal readonly record struct RawGpuSpan( ulong Start, ulong End, uint Scope, int Parent, bool Compute );
@@ -53,84 +41,17 @@ internal static partial class Profiler
 	static Builder _gpuDraining;
 
 	/// <summary>
-	/// Read the latest completed GPU frame, once, mapping its passes to the capture clock through its first host submit,
-	/// sampled with the GPU clock. Its GPU time goes to the frame that submit was made in.
+	/// Whether captures get GPU passes. They came from the scene system's timestamps, which Borealis doesn't have: its pass
+	/// timings (<see cref="GpuProfilerStats"/>) carry no host submit time to place them on the capture's clock, so captures
+	/// have no GPU lanes or GPU frame times yet.
 	/// </summary>
-	static unsafe void SampleGpu( Builder builder )
+	static bool GpuPasses => false;
+
+	/// <summary>
+	/// Read the latest completed GPU frame's passes into the capture, once there's a source for them (<see cref="GpuPasses"/>).
+	/// </summary>
+	static void SampleGpu( Builder builder )
 	{
-		if ( !GpuProfilerStats.Enabled || GpuProfilerStats.FrameId == 0 || GpuProfilerStats.FrameId == builder.GpuFrame ) return;
-		builder.GpuFrame = GpuProfilerStats.FrameId;
-		builder.GpuFrames++;
-
-		var count = CSceneSystem.GetGpuTimestampEventCount();
-		if ( count <= 0 ) return;
-		if ( _gpuEvents.Length < count )
-		{
-			_gpuEvents = new GpuTimestampEventData[count];
-			_gpuIndex = new int[count];
-			_gpuScopeIds = new uint[count];
-		}
-
-		int submit = -1, passes = 0;
-		double gpuStart = double.MaxValue, gpuEnd = double.MinValue, passStart = double.MaxValue, passEnd = double.MinValue;
-		for ( int i = 0; i < count; i++ )
-		{
-			var name = CSceneSystem.GetGpuTimestampEventName( i, out _gpuEvents[i] );
-			ref readonly var e = ref _gpuEvents[i];
-			// A corrupt or discontinuous clock makes the whole frame unusable
-			if ( name == IntPtr.Zero || !double.IsFinite( e.StartMs ) || !double.IsFinite( e.EndMs ) || e.StartMs < 0 || e.EndMs < e.StartMs || e.EndMs > 10_000 || e.Queue is < 0 or > 1 ) return;
-			_gpuScopeIds[i] = 0;
-			if ( e.Kind == 3 && e.HostTicks > 0 && (submit < 0 || e.HostTicks < _gpuEvents[submit].HostTicks) ) submit = i;
-			if ( e.Kind == 1 ) { gpuStart = Math.Min( gpuStart, e.StartMs ); gpuEnd = Math.Max( gpuEnd, e.EndMs ); }
-			if ( e.Kind != 0 ) continue;
-			if ( (_gpuScopeIds[i] = GpuScope( (byte*)name )) == 0 ) continue;
-			passStart = Math.Min( passStart, e.StartMs );
-			passEnd = Math.Max( passEnd, e.EndMs );
-			passes++;
-		}
-		if ( submit < 0 ) return;
-
-		if ( gpuEnd < gpuStart ) { gpuStart = passStart; gpuEnd = passEnd; }
-		if ( gpuEnd >= gpuStart && builder.GpuFrameTimes.Count < MaxCounterSamples ) builder.GpuFrameTimes.Add( (_gpuEvents[submit].HostTicks, (float)(gpuEnd - gpuStart)) );
-
-		var streamed = builder.Archive is not null;
-		var room = streamed ? MaxStreamedGpuSpans - builder.GpuSpans.Count : builder.EventLimit / 2 - builder.SpanCount - builder.GpuReserved;
-		if ( passes > room ) { builder.GpuLost += passes; return; }
-
-		var ticksPerMs = Native.Frequency() / 1000.0;
-		var origin = _gpuEvents[submit].HostTicks - _gpuEvents[submit].StartMs * ticksPerMs;
-		// Where each pass lands in GpuSpans, so children can point at their parent wherever it is in the snapshot
-		var next = builder.GpuSpans.Count;
-		for ( int i = 0; i < count; i++ ) _gpuIndex[i] = _gpuScopeIds[i] != 0 ? next++ : -1;
-		for ( int i = 0; i < count; i++ )
-		{
-			if ( _gpuIndex[i] < 0 ) continue;
-			ref readonly var e = ref _gpuEvents[i];
-			var parent = e.Parent >= 0 && e.Parent < count && e.Parent != i ? _gpuIndex[e.Parent] : -1;
-			builder.GpuSpans.Add( new( (ulong)Math.Max( 0, origin + e.StartMs * ticksPerMs ), (ulong)Math.Max( 0, origin + e.EndMs * ticksPerMs ), _gpuScopeIds[i], parent, e.Queue != 0 ) );
-		}
-		if ( !streamed ) builder.GpuReserved += passes;
-	}
-
-	static unsafe uint GpuScope( byte* name )
-	{
-		var length = 0;
-		while ( length < MaxGpuNameBytes && name[length] != 0 ) length++;
-		if ( length == 0 ) return 0;
-		var bytes = new ReadOnlySpan<byte>( name, length );
-		var hash = Sandbox.Hashing.XxHash3.HashToUInt64( bytes );
-		if ( GpuScopes.TryGetValue( hash, out var id ) ) return id;
-		if ( GpuScopes.Count >= MaxGpuScopes ) return GpuOverflowScope();
-		id = GpuScopeBase + 1 + (uint)GpuScopes.Count;
-		GpuScopes[hash] = id;
-		GpuSites[id] = new Site( id, GpuScopePrefix + Encoding.UTF8.GetString( bytes ), "", 0 );
-		return id;
-	}
-
-	static uint GpuOverflowScope()
-	{
-		GpuSites.TryAdd( GpuScopeBase, new Site( GpuScopeBase, GpuScopePrefix + "Other", "", 0 ) );
-		return GpuScopeBase;
 	}
 
 	/// <summary>

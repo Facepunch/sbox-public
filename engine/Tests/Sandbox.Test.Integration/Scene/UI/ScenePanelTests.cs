@@ -49,6 +49,51 @@ public class ScenePanelTest
 		}
 	}
 
+	/// <summary>
+	/// A resize replaces the panel's target; the old one is disposed at the frame's end, not while the frame (on the render
+	/// thread too) may still draw the panel with it, and so is the last one when the panel's deleted. Resized again and again,
+	/// each old one goes at its frame's end while the new one renders.
+	/// </summary>
+	[TestMethod]
+	public void ReplacedTargetsLastUntilTheFramesEnd()
+	{
+		var root = new RootPanel { PanelBounds = new Rect( 0, 0, 200, 200 ) };
+		var panel = root.AddChild<ScenePanel>();
+		try
+		{
+			panel.Style.Set( "width: 100px; height: 100px;" );
+			root.Layout();
+			panel.Tick();
+			var old = panel.RenderTexture;
+			Assert.IsNotNull( old );
+
+			for ( int i = 0; i < 4; i++ )
+			{
+				panel.Style.Set( $"width: {60 + i * 20}px; height: 100px;" );
+				root.Layout();
+				panel.Tick();
+				var current = panel.RenderTexture;
+				Assert.AreNotSame( old, current, $"resize {i}: a new target" );
+				Assert.IsTrue( old.IsValid, $"resize {i}: the old target lasts the frame" );
+
+				EngineLoop.DrainFrameEndDisposables();
+				Assert.IsFalse( old.IsValid, $"resize {i}: gone at the frame's end" );
+				Assert.IsTrue( current.IsValid, $"resize {i}: the new one renders" );
+				old = current;
+			}
+
+			panel.Delete( true );
+			Assert.IsTrue( old.IsValid, "deleted: its target lasts the frame too" );
+			EngineLoop.DrainFrameEndDisposables();
+			Assert.IsFalse( old.IsValid, "and goes at its end" );
+		}
+		finally
+		{
+			root.Delete( true );
+			EngineLoop.DrainFrameEndDisposables();
+		}
+	}
+
 	[TestMethod]
 	public void OwnedSceneIsNotInAll()
 	{

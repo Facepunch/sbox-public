@@ -1,0 +1,3 @@
+Feature( F_DO_NOT_CAST_SHADOWS, 0..1, "Rendering" );
+Feature( F_RENDER_BACKFACES, 0..1, "Rendering" );
+Feature( F_MORPH_SUPPORTED, 0..1, "Animation" );

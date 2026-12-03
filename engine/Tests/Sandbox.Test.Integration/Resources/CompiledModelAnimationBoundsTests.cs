@@ -233,6 +233,20 @@ public class CompiledModelAnimationBoundsTests
 		Assert.IsTrue( model is null || model.IsError || model.AnimationCount == 0 );
 	}
 
+	/// <summary>
+	/// Resource paths reach the file system lower-cased. On a case-sensitive one, a file written with capitals after
+	/// startup, into a folder also made after startup (as this class's is), is still found by repairing the path's case.
+	/// </summary>
+	[TestMethod]
+	public void ModelWrittenWithCapitalsAfterStartupLoads()
+	{
+		var model = Load( "Written_With_Capitals" );
+
+		Assert.IsNotNull( model );
+		Assert.IsFalse( model.IsError );
+		Assert.AreEqual( 1, model.AnimationCount );
+	}
+
 	[TestMethod]
 	public void WellFormedAnimationLoadsAndPlays()
 	{

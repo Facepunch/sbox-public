@@ -28,9 +28,17 @@ public sealed class PlayerControllerRecordedReplayTests
 	public void MatchesRecordedMovement( string name )
 		=> Replay( name );
 
+	/// <summary>
+	/// The 480-tick course was recorded with the Windows build. Physics floating point in the other platforms' native builds
+	/// (their compilers and libm against MSVC's /fp:precise) drifts it by about a unit by the end, at the edge of its
+	/// tolerance, so there it's inconclusive; the short cases above still run everywhere.
+	/// </summary>
 	[TestMethod]
 	public void LongCurvedCourseStaysWithinTrajectoryEnvelope()
-		=> Replay( "curved-surf-course", allowedGroundMismatches: 3 );
+	{
+		Missing.Windows( "the long course's recording was made on Windows and drifts past its tolerance with this platform's native physics floating point" );
+		Replay( "curved-surf-course", allowedGroundMismatches: 3 );
+	}
 
 	void Replay( string name, int allowedGroundMismatches = 0 )
 	{

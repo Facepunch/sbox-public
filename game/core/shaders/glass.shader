@@ -1,307 +1,129 @@
-//=========================================================================================================================
-// Optional
-//=========================================================================================================================
-HEADER
+// All glass qualities draw in the translucent layer and write depth. Refractive glass replaces the captured
+// background, while layered glass uses premultiplied transmission.
+import sbox.surface.v1;
+
+[DepthWrite, Translucent, AttributeExpression( "DoNotCastShadows", "F_DO_NOT_CAST_SHADOWS" ),
+	ShaderFlag( "SupportsMappingDimensions" ), AttributeExpression( "renderbackfaces", "RenderBackfaces" ), ShaderFlag( "translucent" ),
+	ShaderFlagOf( "bWantsFBCopyTexture", "Quality != 1" )]
+public struct Glass : ISurface
 {
-    Description = "Glass Shader";
-    Version = 3;
-}
+	[Engine( EngineResource.FrameBufferCopy )] Texture2D GlassFrameBufferCopy;
+	[Engine( EngineResource.BrdfLookup )] Texture2D GlassBrdfLookup;
+	[Sampler( Filter.Trilinear, Address.Mirror )] SamplerState GlassTrilinearMirror;
+	[Sampler( Filter.Trilinear, Address.Clamp )] SamplerState GlassTrilinearClamp;
 
-//=========================================================================================================================
-// Optional
-//=========================================================================================================================
-FEATURES
-{
-    #include "common/features.hlsl"
-    Feature( F_GLASS_QUALITY, 0..2( 0 ="Default Glass ( Refractive, Tinted )", 1 = "Simple Glass ( Faster To Render )", 2 = "Layered Glass ( Multi-Layer Compositing )" ), "Glass");
-    Feature( F_OVERLAY_LAYER, 0..1, "Glass");
-}
+	static const int GlassRefractive = 0;
+	static const int GlassSimple = 1;
+	static const int GlassLayered = 2;
 
-//=========================================================================================================================
-// Optional
-//=========================================================================================================================
-MODES
-{
-    Forward(); // Indicates this shader will be used for main rendering
-    Depth( S_MODE_DEPTH );
-}
+	/// common/BRDF.hlsl's CalcBRDFReflectionFactor: the environment's reflected share from the BRDF lookup.
+	static float3 ReflectionFactor( float nDotV, float roughness, float3 specular )
+	{
+		float2 terms = GlassBrdfLookup.SampleLevel( GlassTrilinearClamp, float2( nDotV, roughness ), 0.0 ).rg;
+		terms *= terms;
+		return specular * terms.x + terms.y;
+	}
 
-//=========================================================================================================================
-COMMON
-{
-    #define BLEND_MODE_ALREADY_SET 1 // Don't let S_TRANSLUCENT set the blend mode either!!!!
-    #include "common/shared.hlsl"
-}
+	[Group( "Glass" ), Feature( "F_GLASS_QUALITY" ), Options( "Default Glass ( Refractive, Tinted ) | Simple Glass ( Faster To Render ) | Layered Glass ( Multi-Layer Compositing )" ), Range( 0, 2 ), BlendMap( BlendMode.Opaque, BlendMode.Alpha, BlendMode.Premultiplied )] int Quality;
+	[Group( "Glass" ), Feature( "F_OVERLAY_LAYER" )] bool OverlayLayer;
+	[Group( "Features" ), Feature( "F_RENDER_BACKFACES" ), TwoSided] bool RenderBackfaces;
 
-//=========================================================================================================================
+	// The common inputs: colour with translucency, normal with tint mask, roughness/metalness/occlusion/blend
+	[Group( "Material", 10 ), Opacity, TextureAttribute( "RepresentativeTexture" )] Texture2D Color;
+	[Group( "Material", 10 )] Texture2D Normal;
+	[Group( "Material", 10 )] Rma Rma;
+	[Group( "Material", 10, 90 ), Source( "g_flTintColor" ), Color] float3 TintColor = float3( 1, 1, 1 );
 
-struct VertexInput
-{
-    #include "common/vertexinput.hlsl"
-};
+	[Group( "Glass", 10, 10 ), Range( 0, 1 ), ShowIf( "Quality != 1" )] float BlurAmount = 0;
+	[Group( "Glass", 10, 20 ), Range( 1, 1.1 )] float RefractionStrength = 1.005;
+	[Group( "Glass", 10, 30 ), Source( "AlbedoAbsorption" ), Range( 0, 1 ), ShowIf( "Quality != 1" )] float AlbedoAbsorption = 0;
+	[Group( "Fog", 300 )] bool FogEnabled = true;
 
-//=========================================================================================================================
+	[Group( "MaterialB", 10 ), When( "OverlayLayer" )] Texture2D ColorB;
+	[Group( "MaterialB", 10 ), When( "OverlayLayer" ), Pack( TextureFormat.DXT5 ), Channel( Mask.RGB, Inputs.NormalB ), Channel( Mask.A, Inputs.TintMaskB )] Texture2D NormalB;
+	[Group( "MaterialB", 10 ), When( "OverlayLayer" )] Rma RmaB;
+	[Group( "MaterialB", 10, 90 ), Source( "g_flTintColorB" ), Color, ShowIf( "OverlayLayer != 0" )] float3 TintColorB = float3( 1, 1, 1 );
 
-struct PixelInput
-{
-    #include "common/pixelinput.hlsl"
+	public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
+	{
+		// The engine turns a back face's normal to the viewer before mapping
+		o = SurfaceOutput.FromCommonInputs( i, Color, Normal, Rma, TintColor );
 
-    #if ( PROGRAM == VFX_PROGRAM_PS )
-        bool bIsFrontface : SV_IsFrontFace;
-    #endif
-};
+		o.Metalness = 0;
 
-//=========================================================================================================================
+		// Orthographic rays are parallel to camera forward.
+		float3 ray = i.Orthographic ? i.CameraDirection : normalize( i.PositionFromOrigin );
+		float nDotV = saturate( dot( -o.Normal, ray ) );
+		float3 environment = ReflectionFactor( nDotV, o.Roughness, 0.04 );
+		float3 albedo = o.Albedo;
 
-VS
-{
-    #include "common/vertex.hlsl"
-    //
-    // Main
-    //
-    PixelInput MainVs(VS_INPUT i)
-    {
-        PixelInput o = ProcessVertex(i);
-        // Add your vertex manipulation functions here
-        return FinalizeVertex(o);
-    }
-}
+		if ( Quality != GlassSimple )
+		{
+			float3 behind = i.ScenePosition - i.Camera;
+			float distanceVs = distance( i.PositionFromOrigin, behind );
+			float3 refracted = i.PositionFromOrigin + refract( ray, o.Normal, 1.0 / RefractionStrength ) * distanceVs;
 
-//=========================================================================================================================
+			// Orthographic views and the 3D skybox sample the framebuffer at the pixel's own UV.
+			float2 screen = i.ScreenUv;
+			if ( !i.Orthographic && !i.Skybox )
+			{
+				float4 projected = mul( i.WorldToProjection, float4( refracted, 0 ) );
+				screen = projected.xy / projected.w * 0.5 + 0.5;
+				screen.y = 1.0 - screen.y;
+			}
 
-PS
-{
-    // Combos ----------------------------------------------------------------------------------------------
-    #define GLASS_REFRACTIVE 0
-    #define GLASS_CHEAP 1
-    #define GLASS_LAYERED 2
+			float amount = BlurAmount * o.Roughness * ( 1.0 - ( 1.0 / distanceVs ) );
+			amount /= nDotV;
+			float4 refraction = GlassFrameBufferCopy.SampleLevel( GlassTrilinearMirror, screen * i.FrameBufferUvScale, sqrt( amount ) * 7 );
 
-    StaticCombo( S_GLASS_QUALITY, F_GLASS_QUALITY, Sys( ALL ) );
-    StaticCombo( S_OVERLAY_LAYER, F_OVERLAY_LAYER, Sys( ALL ) );
-    StaticCombo( S_MODE_DEPTH, 0..1, Sys(ALL) );
+			o.Emission = lerp( refraction.xyz, 0.0, environment );
+			o.Emission *= o.Albedo * ( 1.0 - o.Roughness * AlbedoAbsorption );
+			o.Albedo *= o.Roughness * AlbedoAbsorption;
 
-    DynamicCombo( D_SKYBOX, 0..1, Sys(PC) );
+			// Leave the common transmission component to the premultiplied blend.
+			if ( Quality == GlassLayered )
+			{
+				float3 transmission = saturate( ( 1.0 - environment ) * albedo * ( 1.0 - o.Roughness * AlbedoAbsorption ) );
+				float common = min( transmission.x, min( transmission.y, transmission.z ) );
+				o.Emission = refraction.xyz * max( transmission - common.xxx, 0.0 );
+				o.Opacity = saturate( 1.0 - common );
+			}
+		}
 
-    // Attributes ------------------------------------------------------------------------------------------
+		if ( OverlayLayer )
+		{
+			float4 color = i.Sample( ColorB, i.Uv );
+			float4 normal = i.Sample( NormalB, i.Uv );
+			float4 rma = i.Sample( RmaB, i.Uv );
 
-    // Transparency
-    #if (S_GLASS_QUALITY == GLASS_LAYERED)
-        // Premultiplied alpha: refraction is pre-scaled by alpha, reflections stay additive.
-        // This allows multiple glass layers to composite their tints correctly.
-        RenderState(BlendEnable, true);
-        RenderState(SrcBlend, ONE);
-        RenderState(DstBlend, INV_SRC_ALPHA);
-        RenderState(SrcBlendAlpha, ONE);
-        RenderState(DstBlendAlpha, INV_SRC_ALPHA);
-        RenderState(BlendOpAlpha, ADD);
-    #elif (S_GLASS_QUALITY == GLASS_CHEAP)
-        RenderState(BlendEnable, true);
-        RenderState(SrcBlend, SRC_ALPHA);
-        RenderState(DstBlend, INV_SRC_ALPHA);
-    #endif
+			SurfaceOutput b = {};
+			b.Albedo = color.rgb * TintColorB;
+			b.Opacity = color.a;
+			b.Metalness = rma.g;
+			b.Roughness = rma.r;
+			b.AmbientOcclusion = rma.b;
+			b.Transmission = rma.a;
+			b.TintMask = normal.a;
+			b.Normal = i.NormalFromMap( normal.rgb );
+			o = SurfaceOutput.LerpBase( o, b, b.Opacity );
+		}
+	}
 
-    // Hate this
-    #define DEPTH_STATE_ALREADY_SET 1
-    #define BLEND_MODE_ALREADY_SET 1
-    #define S_TRANSLUCENT 1
+	// Shadow opacity uses the geometric normal for the view angle.
+	public float ShadowOpacity( SurfaceInput i )
+	{
+		SurfaceOutput m = SurfaceOutput.FromCommonInputs( i, Color, Normal, Rma, TintColor );
+		float facing = dot( -i.Normal, i.CameraDirection );
+		float opacity = sqrt( ReflectionFactor( facing, m.Roughness, 0.04 ).x );
+		opacity = lerp( opacity, 0.75, sqrt( m.Roughness ) );
+		opacity = lerp( opacity, 1.0 - facing, ( RefractionStrength - 1.0 ) * 5.0 );
+		return lerp( 1.0, opacity, length( m.Albedo ) * 0.5 + 0.5 );
+	}
 
-    #include "common/utils/Material.CommonInputs.hlsl"
-    #include "common/pixel.hlsl"
-    #include "common/classes/Depth.hlsl"
-
-    RenderState( CullMode, F_RENDER_BACKFACES ? NONE : DEFAULT );
-    BoolAttribute(bWantsFBCopyTexture, S_GLASS_QUALITY != GLASS_CHEAP );
-    
-    Texture2D g_tFrameBufferCopyTexture < Attribute("FrameBufferCopyTexture");   SrgbRead( false ); >;    
-
-    //
-    // Blur and Refraction Settings
-    //
-    float g_flBlurAmount < Default(0.0f); Range(0.0f, 1.0f); UiGroup("Glass,10/10"); > ;
-    float g_flRefractionStrength < Default(1.005); Range(1.0, 1.1); UiGroup("Glass,10/20"); > ;
-    float AlbedoAbsorption < Default(0.0); Range(0.0, 1.0); UiGroup("Glass,10/30"); > ;
-
-    //
-    // Overlay layer
-    //
-    #if (S_OVERLAY_LAYER)
-        CreateInputTexture2D(TextureColorB, Srgb, 8, "", "_color", "MaterialB,10/10", Default3(1.0, 1.0, 1.0));
-        CreateInputTexture2D(TextureNormalB, Linear, 8, "NormalizeNormals", "_normal", "MaterialB,10/20", Default3(0.5, 0.5, 1.0));
-        CreateInputTexture2D(TextureRoughnessB, Linear, 8, "", "_rough", "MaterialB,10/30", Default(0.5));
-        CreateInputTexture2D(TextureMetalnessB, Linear, 8, "", "_metal", "MaterialB,10/40", Default(1.0));
-        CreateInputTexture2D(TextureAmbientOcclusionB, Linear, 8, "", "_ao", "MaterialB,10/50", Default(1.0));
-        CreateInputTexture2D(TextureBlendMaskB, Linear, 8, "", "_blend", "MaterialB,10/60", Default(1.0));
-        CreateInputTexture2D(TextureTranslucencyB, Linear, 8, "", "_trans", "MaterialB,10/70", Default3(1.0, 1.0, 1.0));
-        CreateInputTexture2D(TextureTintMaskB, Linear, 8, "", "_tint", "MaterialB,10/70", Default(1.0));
-
-        float3 g_flTintColorB < UiType(Color); Default3(1.0, 1.0, 1.0); UiGroup("MaterialB,10/90"); > ;
-
-        Texture2D g_tColorB < Channel(RGB, AlphaWeighted(TextureColorB, TextureTranslucencyB), Srgb); Channel(A, Box(TextureTranslucencyB), Linear); OutputFormat(BC7); SrgbRead(true); > ;
-        Texture2D g_tNormalB < Channel(RGB, Box(TextureNormalB), Linear); Channel(A, Box(TextureTintMaskB), Linear); OutputFormat(DXT5); SrgbRead(false); > ;
-        Texture2D g_tRmaB < Channel(R, Box(TextureRoughnessB), Linear); Channel(G, Box(TextureMetalnessB), Linear); Channel(B, Box(TextureAmbientOcclusionB), Linear); Channel(A, Box(TextureBlendMaskB), Linear); OutputFormat(BC7); SrgbRead(false); > ;
-    #endif
-    
-    // Code -----------------------------------------------------------------------------------------------
-    #if ( S_OVERLAY_LAYER)
-        Material GetOverlayLayer(PixelInput i)
-        {
-            Material material = Material::Init( i );
-
-            float4 vColor = g_tColorB.Sample(TextureFiltering, i.vTextureCoords.xy);
-            float4 vNormalTs = g_tNormalB.Sample(TextureFiltering, i.vTextureCoords.xy);
-            float4 vRMA = g_tRmaB.Sample(TextureFiltering, i.vTextureCoords.xy);
-            float3 vTintColor = g_flTintColorB;
-            float3 vEmission = float3(0.0f, 0.0f, 0.0f); // Default emission value
-
-            material.Albedo = vColor.rgb * vTintColor.rgb;
-            material.Opacity = vColor.a;
-            material.Metalness = vRMA.g;
-            material.Roughness = vRMA.r;
-            material.AmbientOcclusion = vRMA.b;
-            material.Transmission = vRMA.a;
-            material.TintMask = vNormalTs.a;
-            material.Normal = TransformNormal(DecodeNormal(vNormalTs.xyz), i.vNormalWs, i.vTangentUWs, i.vTangentVWs);
-            
-            return material;
-        }
-    #endif
-    
-    //
-    // Main
-    //
-    float4 MainPs(PixelInput i)  : SV_Target0
-    {
-        Material m = Material::From( i );
-
-        // Shadows
-        #if S_MODE_DEPTH
-        {
-            float flOpacity = CalcBRDFReflectionFactor(dot(-i.vNormalWs.xyz, g_vCameraDirWs.xyz), m.Roughness, 0.04).x;
-
-            flOpacity = pow(flOpacity, 1.0f / 2.0f);
-            flOpacity = lerp(flOpacity, 0.75f, sqrt(m.Roughness));       // Glossiness
-            flOpacity = lerp(flOpacity, 1.0 - dot(-i.vNormalWs.xyz, g_vCameraDirWs.xyz), ( g_flRefractionStrength - 1.0f ) * 5.0f );       // Refraction
-            flOpacity = lerp( 1.0f, flOpacity , ( length(m.Albedo) * 0.5f ) + 0.5f ); // Albedo absorption
-
-            OpaqueFadeDepth(flOpacity, i.vPositionSs.xy);
-
-            return 1;
-        }
-        #endif
-
-        // refractive glass freaks out on backfaces if normals aren't flipped
-        if ( !i.bIsFrontface )
-        {
-            m.Normal = -m.Normal;
-        }
-
-        m.Metalness = 0; // Glass is always non-metallic
-
-        // Detect orthographic projection from the projection matrix
-        bool bOrtho = g_matViewToProjection[3].w != 0;
-
-        // Ortho: all view rays are parallel to camera forward; Perspective: rays diverge from camera position
-        float3 vViewRayWs = bOrtho ? g_vCameraDirWs : normalize(i.vPositionWithOffsetWs.xyz);
-        float flNDotV = saturate(dot(-m.Normal, vViewRayWs));
-        float3 vEnvBRDF = CalcBRDFReflectionFactor(flNDotV, m.Roughness, 0.04);
-        float3 vOriginalAlbedo = m.Albedo;
-
-        #if (S_GLASS_QUALITY != GLASS_CHEAP)
-        {
-            float4 vRefractionColor = 0;
-
-            float flDepthPs = 1.0f - Depth::GetNormalized( i.vPositionSs.xy );
-            float3 vRefractionWs = RecoverWorldPosFromProjectedDepthAndRay(flDepthPs, vViewRayWs) - g_vCameraPositionWs;
-            float flDistanceVs = distance(i.vPositionWithOffsetWs.xyz, vRefractionWs);
-
-            float3 vRefractRayWs = refract(vViewRayWs, m.Normal, 1.0 / g_flRefractionStrength);
-            float3 vRefractWorldPosWs = i.vPositionWithOffsetWs.xyz + vRefractRayWs * flDistanceVs;
-
-            // Calculate screen-space UV for refraction sampling
-            float2 vPositionSs;
-            if (bOrtho)
-            {
-                // Orthographic projection: use original screen position (refraction offset causes artifacts)
-                vPositionSs = i.vPositionSs.xy * g_vInvViewportSize.xy;
-            }
-            else
-            {
-                // Perspective projection: project refracted world position to screen space
-                float4 vPositionPs = Position4WsToPs(float4(vRefractWorldPosWs, 0));
-                vPositionSs = vPositionPs.xy / vPositionPs.w;
-                vPositionSs = vPositionSs * 0.5 + 0.5;
-                vPositionSs.y = 1.0 - vPositionSs.y;
-            }
-
-            #if D_SKYBOX
-            {
-                // Todo: Reprojection from world on skybox does wrong transformation, so don't refract there
-                vPositionSs = i.vPositionSs.xy * g_vInvViewportSize;
-            }
-            #endif
-
-            //
-            // Color and blur
-            //
-            {
-                float flAmount = g_flBlurAmount * m.Roughness * (1.0 - (1.0 / flDistanceVs));
-
-                // Isotropic blur based on grazing angle
-                flAmount /= flNDotV;
-
-                const int nNumMips = 7;
-
-                float2 vUV = float2(vPositionSs) * g_vFrameBufferCopyInvSizeAndUvScale.zw;
-
-                vRefractionColor = g_tFrameBufferCopyTexture.SampleLevel( g_sTrilinearMirror, vUV, sqrt(flAmount) * nNumMips );
-            }
-
-            // Blend
-            {
-                m.Emission = lerp( vRefractionColor.xyz, 0.0f, vEnvBRDF );
-                m.Emission *= m.Albedo * (1.0 - m.Roughness * AlbedoAbsorption);
-                m.Albedo *= m.Roughness * AlbedoAbsorption;
-            }
-
-            // Multi-layer glass compositing
-            // Convert transmission to premultiplied form:
-            // additive reflection stays in source color, while destination is
-            // attenuated by a scalar transmittance weight via alpha blending.
-            #if (S_GLASS_QUALITY == GLASS_LAYERED)
-            {
-                float3 vTransmission = saturate( ( 1.0f - vEnvBRDF ) * vOriginalAlbedo * ( 1.0f - m.Roughness * AlbedoAbsorption ) );
-                float flTransmittanceFloor = min( vTransmission.x, min( vTransmission.y, vTransmission.z ) );
-                float flGlassAlpha = 1.0f - flTransmittanceFloor;
-
-                // Move only the residual (channel-specific) transmission into source;
-                // the common transmission floor is handled by destination blend weight.
-                m.Emission = vRefractionColor.xyz * max( vTransmission - flTransmittanceFloor.xxx, 0.0f );
-                m.Opacity = saturate( flGlassAlpha );
-            }
-            #endif
-
-            if( ToolsVis::WantsToolsVis() )
-            {
-                m.Albedo = m.Emission;
-                m.Emission = 0;
-            }
-        }
-        #endif
-
-        #if S_OVERLAY_LAYER
-        {
-            Material materialB = GetOverlayLayer(i);
-            
-            m = Material::lerp( m, materialB, materialB.Opacity );
-        }
-        #endif
-
-        float4 output = ShadingModelStandard::Shade( m );
-
-        #if (S_GLASS_QUALITY == GLASS_REFRACTIVE)
-            output.a = 1.0f; // FBCopy Glass shouldn't write to alpha
-        #endif
-
-        return output;
-    }
+	// Refractive glass replaces the captured background.
+	public float4 Composite( float4 shaded, SurfaceOutput m, SurfaceInput i )
+	{
+		if ( Quality == GlassRefractive ) shaded.a = 1.0;
+		return shaded;
+	}
 }

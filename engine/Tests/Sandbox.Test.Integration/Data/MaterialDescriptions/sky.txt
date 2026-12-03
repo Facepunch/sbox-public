@@ -1,0 +1,25 @@
+# The material editor description of sky.shader's vfx compile (.../sbox-native-master/game/core/shaders/sky.shader_c) in each feature state
+# MaterialEditorDescriptionTests checks, taken with SBOX_UPDATE_MATERIAL_DESCRIPTIONS. The no-features state (==) is whole; the others
+# list the variables and attributes they add (+) to it or drop (-) from it.
+==
+feature	F_LIGHTING_ONLY	min=0	max=1	group=Rendering	strings=	hidden=0	newdefault=-1
+feature	F_TEXTURE_FORMAT2	min=0	max=6	group=Format	strings=HDR (float16)|RGB (8-bit uncompressed)|YCoCg (dxt compressed)|Dxt1 (LDR)|RGBM (dxt compressed)|RGBM (8-bit uncompressed)|BC6H (HDR compressed - recommended)	hidden=0	newdefault=-1
+variable	SkyTexture	type=samplerCUBE	register=7	source=0	ui=Texture	group=Texture	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=1	bits=8	processor=
+attribute	sky	type=bool	value=1 0 0 0
+== F_LIGHTING_ONLY=1
+== F_TEXTURE_FORMAT2=1
+== F_TEXTURE_FORMAT2=2
++variable	SkyTexture	type=samplerCUBE	register=7	source=0	ui=Texture	group=Texture	step=0	fdefault=0 0 0 1	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 1	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=8	processor=ConvertToYCoCg
+-variable	SkyTexture	type=samplerCUBE	register=7	source=0	ui=Texture	group=Texture	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=1	bits=8	processor=
+== F_TEXTURE_FORMAT2=3
+== F_TEXTURE_FORMAT2=4
+== F_TEXTURE_FORMAT2=5
+== F_TEXTURE_FORMAT2=6
+== F_LIGHTING_ONLY=1 F_TEXTURE_FORMAT2=1
+== F_LIGHTING_ONLY=1 F_TEXTURE_FORMAT2=2
++variable	SkyTexture	type=samplerCUBE	register=7	source=0	ui=Texture	group=Texture	step=0	fdefault=0 0 0 1	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 1	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=8	processor=ConvertToYCoCg
+-variable	SkyTexture	type=samplerCUBE	register=7	source=0	ui=Texture	group=Texture	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=1	bits=8	processor=
+== F_LIGHTING_ONLY=1 F_TEXTURE_FORMAT2=3
+== F_LIGHTING_ONLY=1 F_TEXTURE_FORMAT2=4
+== F_LIGHTING_ONLY=1 F_TEXTURE_FORMAT2=5
+== F_LIGHTING_ONLY=1 F_TEXTURE_FORMAT2=6

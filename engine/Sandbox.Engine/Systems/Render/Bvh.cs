@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Sandbox.Rendering;
 
 /// <summary>
-/// A bounding volume hierarchy over triangles, traced in any shader by including <c>common/classes/Bvh.hlsl</c>
+/// A bounding volume hierarchy over triangles, traced in any shader by including <c>sbox/classes/bvh.slangh</c>
 /// and calling <see cref="Bind"/>. It needs no hardware ray tracing.
 /// </summary>
 public sealed class Bvh : IDisposable
@@ -192,7 +192,7 @@ public sealed class Bvh : IDisposable
 	}
 
 	/// <summary>
-	/// Set the buffers <c>common/classes/Bvh.hlsl</c> reads, uploading them on first use.
+	/// Set the buffers <c>sbox/classes/bvh.slangh</c> reads, uploading them on first use.
 	/// </summary>
 	public void Bind( RenderAttributes attributes )
 	{

@@ -194,7 +194,8 @@ internal class BuildMount
 		""";
 
 	/// <summary>
-	/// Compiles the shaders under the mount's assets, mounted as the engine mounts them so they find each other.
+	/// Compiles the shaders under the mount's assets offline (<c>ShaderCompiler -slang -assets</c>): each <c>.shader</c>, a VFX one
+	/// as the module it converts to, into its <c>.shader_c</c>.
 	/// </summary>
 	static bool BuildShaders( string gameDir, string name, string assetsDir )
 	{
@@ -208,7 +209,7 @@ internal class BuildMount
 		}
 
 		Log.Info( $"Compiling shaders of mount '{name}'" );
-		if ( !Utility.RunProcess( shaderCompilerPath, $"-assets \"{assetsDir}\"", gameDir ) )
+		if ( !Utility.RunProcess( shaderCompilerPath, $"-slang -assets \"{assetsDir}\"", gameDir ) )
 		{
 			Log.Error( $"Failed to compile shaders of mount '{name}'" );
 			return false;

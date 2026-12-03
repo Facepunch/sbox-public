@@ -1,0 +1,42 @@
+// Copyright (c) Facepunch. All Rights Reserved.
+
+#ifndef SBOX_HIZ_SLANGH
+#define SBOX_HIZ_SLANGH
+
+// Level 0 covers 4x4 pixels per texel. Successive levels are packed consecutively, halve each dimension rounded up, and
+// store the farthest depth (reverse-Z minimum).
+// See docs/reference/borealis-gpu-driven.md ("Hi-Z occlusion").
+
+// A level's size, level 0's being vSize
+uint2 HiZLevelSize( uint2 vSize, uint nLevel )
+{
+	for ( uint l = 0; l < nLevel; l++ )
+		vSize = ( vSize + 1 ) >> 1;
+	return vSize;
+}
+
+uint HiZLevelOffset( uint2 vSize, uint nLevel )
+{
+	uint nOffset = 0;
+	for ( uint l = 0; l < nLevel; l++ )
+	{
+		nOffset += vSize.x * vSize.y;
+		vSize = ( vSize + 1 ) >> 1;
+	}
+	return nOffset;
+}
+
+// The level where a rectangle of pixels (inside the viewport) spans at most 2x2 texels, and its first and last texels there
+uint HiZLevelOf( float2 vMin, float2 vMax, uint nLevels, out uint2 a, out uint2 b )
+{
+	uint2 vLow = uint2( vMin ) / 4;
+	uint2 vHigh = uint2( vMax ) / 4;
+	uint nLevel = 0;
+	while ( nLevel + 1 < nLevels && any( ( vHigh >> nLevel ) - ( vLow >> nLevel ) > 1 ) )
+		nLevel++;
+	a = vLow >> nLevel;
+	b = vHigh >> nLevel;
+	return nLevel;
+}
+
+#endif // SBOX_HIZ_SLANGH

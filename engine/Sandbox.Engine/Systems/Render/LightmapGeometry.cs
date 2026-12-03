@@ -199,13 +199,18 @@ internal static class LightmapGeometry
 	/// <summary>
 	/// Whether a material's shader samples lightmaps. One that doesn't would draw a lightmapped model unlit.
 	/// </summary>
-	public static bool ReadsLightmaps( Material material ) => material?.ShaderName is { Length: > 0 } shader && lightmapShaders.GetOrAdd( shader, _ =>
+	public static bool ReadsLightmaps( Material material ) => material?.ShaderName is { Length: > 0 } shader && lightmapShaders.GetOrAdd( shader, ShaderReadsLightmaps );
+
+	static bool ShaderReadsLightmaps( string shader )
 	{
-		// Finds the combo by name in the compiled shader's bytes. Ask the shader once it can list its combos
+		// Borealis.Vulkan draws the core shaders as surfaces, which have lightmapped passes but no combo for it
+		if ( Borealis.Backend.SurfaceShaders.ReadsLightmaps( shader ) ) return true;
+
+		// Any other: the combo by name in the compiled shader's bytes
 		var files = EngineFileSystem.Mounted ?? EngineFileSystem.Assets;
 		var path = shader.EndsWith( "_c" ) ? shader : $"{shader}_c";
 		return files.FileExists( path ) && files.ReadAllBytes( path ).IndexOf( "D_BAKED_LIGHTING_FROM_LIGHTMAP"u8 ) >= 0;
-	} );
+	}
 
 	/// <summary>
 	/// What a material group draws in place of each of the model's default materials.

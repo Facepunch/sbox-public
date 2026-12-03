@@ -163,6 +163,17 @@ internal static class ImageFormatExtensions
 	internal static bool HasCameraStencil( this ImageFormat format ) => format is
 		ImageFormat.D24S8 or ImageFormat.LINEAR_D24S8 or ImageFormat.D24FS8 or ImageFormat.D32FS8;
 
+	/// <summary>
+	/// Whether a render target can be made in the format (the image format table's legal render target formats): depth
+	/// formats and uncompressed colour formats the hardware draws to.
+	/// </summary>
+	internal static bool IsRenderTargetFormat( this ImageFormat format ) => format.IsDepthFormat() || format is
+		ImageFormat.RGBA8888 or ImageFormat.RGB565 or ImageFormat.A8 or ImageFormat.BGRA8888 or ImageFormat.BGRX8888 or ImageFormat.BGR565
+		or ImageFormat.RGBA16161616F or ImageFormat.RGBA16161616 or ImageFormat.R32F or ImageFormat.RGB323232F or ImageFormat.RGBA32323232F
+		or ImageFormat.RG1616F or ImageFormat.RG3232F or ImageFormat.RGBA1010102 or ImageFormat.BGRA1010102 or ImageFormat.R16F
+		or ImageFormat.RG1616 or ImageFormat.R16 or ImageFormat.RGBA8888_LINEAR or ImageFormat.BGRA8888_LINEAR or ImageFormat.BGRX8888_LINEAR
+		or ImageFormat.RGBX555 or ImageFormat.R32_UINT or ImageFormat.RGBA32323232 or ImageFormat.I16F or ImageFormat.RG3232 or ImageFormat.R11G11B10F;
+
 	public static bool IsDepthFormat( this ImageFormat format )
 	{
 		switch ( format )

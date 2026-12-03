@@ -69,6 +69,22 @@ internal readonly struct InteropData
 	}
 
 	/// <summary>
+	/// As <see cref="TakeString"/>, through <see cref="Interop.GetCachedString(IntPtr, int)"/>: for the short names native
+	/// returns again and again, so a repeat allocates nothing.
+	/// </summary>
+	internal string TakeCachedString()
+	{
+		try
+		{
+			return Interop.GetCachedString( data, byteLength );
+		}
+		finally
+		{
+			Free();
+		}
+	}
+
+	/// <summary>
 	/// Copy the native bytes into a managed array and release any owned storage.
 	/// </summary>
 	internal unsafe T[] TakeArray<T>() where T : unmanaged

@@ -24,7 +24,7 @@ file class DebugTextureSceneObject : SceneCustomObject
 
 	public DebugTextureSceneObject( SceneWorld sceneWorld ) : base( sceneWorld )
 	{
-		material = Material.FromShader( "shaders/Debug/screen_texture.shader" );
+		material = Material.FromShader( "shaders/tools/debug/screen_texture.shader" );
 	}
 
 	public override void RenderSceneObject()

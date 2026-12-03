@@ -2,6 +2,10 @@
 
 namespace Facepunch.Steps;
 
+/// <summary>
+/// Packs the shader sources that don't ship as files (engine/Definitions/shaders.def: the legacy include set) into the
+/// header engine2 compiles in, before native builds.
+/// </summary>
 internal class ShaderProc
 {
 	internal ExitCode Run()

@@ -1,0 +1,2 @@
+// vr_shared_standard_vs_code.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/standard_vertex_processing.slangh.
+#include "sbox/standard_vertex_processing.slangh"

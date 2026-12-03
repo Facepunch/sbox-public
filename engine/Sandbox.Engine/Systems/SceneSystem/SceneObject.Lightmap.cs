@@ -1,7 +1,3 @@
-using NativeEngine;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-
 namespace Sandbox;
 
 /// <summary>
@@ -15,48 +11,12 @@ public sealed record LightmapTextures( Texture Indices, Texture Strengths, Textu
 
 public partial class SceneObject
 {
-	// CWorldRendererBakedLightingInfo::Init
-	[StructLayout( LayoutKind.Sequential )]
-	unsafe struct BakedLightingConstants
-	{
-		public Vector4 UvScale;
-		public fixed int Textures[8];
-	}
-
-	// What every object lit from the same textures shares: one constant buffer, and the attributes that bind it
-	sealed unsafe class BakedLighting
-	{
-		public readonly RenderAttributes Attributes = new();
-		readonly IntPtr _constants = RenderTools.CreateConstantBuffer( sizeof( BakedLightingConstants ) );
-
-		public BakedLighting( Texture[] textures )
-		{
-			var constants = new BakedLightingConstants { UvScale = new Vector4( 1.0f / textures[2].Width, 1.0f / textures[2].Height, 0, 0 ) };
-			for ( int i = 0; i < textures.Length; i++ )
-				constants.Textures[i] = g_pRenderDevice.GetTextureViewIndex( textures[i].native, 0, RenderTextureDimension.RENDER_TEXTURE_DIMENSION_2D_ARRAY );
-
-			var context = g_pRenderDevice.CreateRenderContext( 0 );
-			RenderTools.SetConstantBufferData( context, Attributes.Get(), "BakedLightingConstantBuffer_t", _constants, (IntPtr)(&constants), sizeof( BakedLightingConstants ) );
-			context.Submit();
-			g_pRenderDevice.ReleaseRenderContext( context );
-
-			Attributes.Set( "UsesBakedLightmaps", true );
-			Attributes.SetCombo( "D_BAKED_LIGHTING_FROM_LIGHTMAP", true );
-			Attributes.Set( "UsesBakedLightingFromProbe", false );
-			Attributes.SetCombo( "D_BAKED_LIGHTING_FROM_PROBE", false );
-		}
-
-		~BakedLighting()
-		{
-			var constants = _constants;
-			MainThread.Queue( () => RenderTools.DestroyConstantBuffer( constants ) );
-		}
-	}
-
-	static readonly ConditionalWeakTable<LightmapTextures, BakedLighting> bakedLighting = new();
-
-	// Its attributes bind this one's constant buffer, so it's kept while they do
-	BakedLighting _lightmap;
+	/// <summary>
+	/// The bake this object is lit from (<see cref="SetLightmap"/>), or null. Every draw of a lightmapped object reads its
+	/// lightmaps, and it isn't lit from a probe volume. Its world's renderer makes the lightmap attributes its draws read
+	/// (the textures, <c>BakedLightingConstantBuffer_t</c> and <c>D_BAKED_LIGHTING_FROM_LIGHTMAP</c>), one set per bake.
+	/// </summary>
+	internal LightmapTextures Lightmap { get; private set; }
 
 	/// <summary>
 	/// Light this object from lightmaps, as <c>RenderTools::SetSceneObjectLightmapAttributes</c> lights a map's. Its
@@ -64,32 +24,21 @@ public partial class SceneObject
 	/// </summary>
 	internal void SetLightmap( LightmapTextures lightmap = null )
 	{
-		if ( native.IsNull ) return;
+		var lit = lightmap is not null && Valid( lightmap.Indices ) && Valid( lightmap.Strengths ) && Valid( lightmap.Irradiance ) && Valid( lightmap.Direction );
+		if ( !lit ) lightmap = null;
+		if ( Lightmap == lightmap ) return;
 
-		Texture[] textures = lightmap is null ? [] : [lightmap.Indices, lightmap.Strengths, lightmap.Irradiance, lightmap.Direction];
-		var lit = textures.Length > 0 && textures.All( x => x.IsValid() && !x.IsError );
+		var was = Lightmap;
+		Lightmap = lightmap;
 
-		if ( !lit )
-		{
-			// Attributes of its own would stop an object that was never lightmapped batching
-			if ( CreatedAttributes?.GetBool( "UsesBakedLightmaps" ) != true ) return;
+		// A probe volume around it would light it instead; unlit again, its materials decide that once more
+		if ( lightmap is not null ) Flags.SetFlag( Rendering.SceneObjectFlags.NeedsLightProbe, false );
+		else UpdateFlagsBasedOnMaterial();
 
-			// Deleted, not turned off: left set they'd hide a probe volume's, which lights it again
-			var attributes = Attributes.Get();
-			attributes.DeleteBoolValue( "UsesBakedLightmaps" );
-			attributes.DeleteComboValue( "D_BAKED_LIGHTING_FROM_LIGHTMAP" );
-			attributes.DeleteBoolValue( "UsesBakedLightingFromProbe" );
-			attributes.DeleteComboValue( "D_BAKED_LIGHTING_FROM_PROBE" );
-			attributes.DeleteConstantBufferValue( "BakedLightingConstantBuffer_t" );
-			_lightmap = null;
-			UpdateFlagsBasedOnMaterial();
-			return;
-		}
-
-		_lightmap = bakedLighting.GetValue( lightmap, _ => new BakedLighting( textures ) );
-		_lightmap.Attributes.MergeTo( Attributes );
-
-		// A probe volume around it would light it instead. Setting its model decides this again
-		Flags.NeedsLightProbe = false;
+		// Its draws all read the lightmaps, or none do: they're worked out again
+		if ( (was is null) != (lightmap is null) ) NotifyChanged( Rendering.SceneObjectChange.Model );
+		else NotifyChanged( Rendering.SceneObjectChange.Settings );
 	}
+
+	static bool Valid( Texture texture ) => texture.IsValid() && !texture.IsError;
 }

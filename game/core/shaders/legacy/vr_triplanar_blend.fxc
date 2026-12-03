@@ -1,0 +1,2 @@
+// vr_triplanar_blend.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/triplanar_blend.slangh.
+#include "sbox/triplanar_blend.slangh"

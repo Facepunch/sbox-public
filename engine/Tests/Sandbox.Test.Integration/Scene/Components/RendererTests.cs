@@ -264,7 +264,7 @@ public class RenderComponentTest
 	[TestMethod]
 	public void LineRendererVectorPointsDriveSceneObject()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics." );
 
 		var scene = new Scene();
 		using var sceneScope = scene.Push();
@@ -311,7 +311,7 @@ public class RenderComponentTest
 	[TestMethod]
 	public void LineRendererGameObjectPoints()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics." );
 
 		var scene = new Scene();
 		using var sceneScope = scene.Push();
@@ -350,7 +350,7 @@ public class RenderComponentTest
 	[TestMethod]
 	public void LineRendererPropertyPropagation()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics." );
 
 		var scene = new Scene();
 		using var sceneScope = scene.Push();
@@ -678,7 +678,7 @@ public class RenderComponentTest
 	[TestMethod]
 	public void SpriteRefractionSharesSortedBatch()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics." );
 
 		var scene = new Scene();
 		using var sceneScope = scene.Push();

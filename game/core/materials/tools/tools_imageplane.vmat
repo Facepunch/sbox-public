@@ -1,6 +1,6 @@
 "Layer0"
 {
-	"shader"		"shaders/tools_textured_unlit.shader_c"
+	"shader"		"shaders/tools/tools_textured_unlit.shader_c"
 	"F_TRANSLUCENT"		"1"
 	"F_UNLIT"			"1"
 	"g_flOpacityScale"		"1.000000"

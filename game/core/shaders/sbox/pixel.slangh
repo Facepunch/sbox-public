@@ -1,0 +1,13 @@
+#ifndef COMMON_PIXEL_H
+#define COMMON_PIXEL_H
+
+#if ( PROGRAM != VFX_PROGRAM_VS )
+
+#include "sbox/pixel_states.slangh"
+
+#include "sbox/pixel_material.slangh"
+#include "sbox/shading_model.slangh"
+
+#endif
+
+#endif // COMMON_PIXEL_H

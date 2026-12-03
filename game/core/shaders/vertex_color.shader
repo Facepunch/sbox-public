@@ -1,74 +1,45 @@
-HEADER
+// Vertex colour is converted from sRGB before interpolation. Lighting follows vr_shared_standard_ps_code.fxc
+// with the geometric normal and zero roughness.
+import sbox.surface.v1;
+
+
+public struct VertexColorPaint
 {
-	DevShader = true;
-	Description = "Simple shader that makes use of vertex colors";
-	Version = 1;
+	public float4 Color : COLOR0;
 }
 
-MODES
+[Features( FeatureSet.Sbox ), VertexLayout( VertexLayout.Standard ), Stream( Stream.Color ),
+	AttributeExpression( "DoNotCastShadows", "F_DO_NOT_CAST_SHADOWS" ), ShaderFlag( "SupportsMappingDimensions" ), AttributeExpression( "renderbackfaces", "F_RENDER_BACKFACES" )]
+public struct VertexColor : ISurface
 {
-	Forward();
+	[Sampler( Filter.Trilinear, Address.Wrap )] SamplerState g_VertexColorTrilinear;
 
-	Depth( "depth_only.shader" ); 
-	ToolsShadingComplexity( "tools_shading_complexity.shader" );
-}
+	typealias Varyings = VertexColorPaint;
 
-FEATURES
-{
-	#include "vr_common_features.fxc"
-}
+	[Group( "Color" ), Opacity, Pack( TextureFormat.DXT1 ), Channel( Mask.RGB, Inputs.Color ), TextureAttribute( "RepresentativeTexture" )] Texture2D Color;
+	[Group( "Color", 10, 20 ), Color] float3 ColorTint = float3( 1, 1, 1 );
+	[Group( "Color", 10, 30 ), Range( 0, 1 )] float ModelTintAmount = 1;
+	[Group( "Fade", 400, 10 ), Range( 1, 16 )] float FadeExponent = 1;
+	[Group( "Texture Coordinates", 80, 10 ), Range( 0, 100 )] float2 TexCoordScale = float2( 1, 1 );
+	[Group( "Texture Coordinates" ), Order( 20 ), Range( -1, 1 )] float2 TexCoordOffset;
+	[Group( "Texture Coordinates" ), Order( 30 ), Range( -10, 10 )] float2 TexCoordScrollSpeed;
+	[Group( "Metalness", 27, 20 ), Range( 0, 1 )] float Metalness;
+	[Group( "Fog", 300 )] bool FogEnabled = true;
+	[Group( "Ambient Occlusion", 40 ), Input( Inputs.AmbientOcclusion, "Ambient Occlusion", 40, 10 ), InputDefault( Inputs.AmbientOcclusion, 1.0, 1.0, 1.0 ), Pack( TextureFormat.ATI1N ), Channel( Mask.R, ChannelOp.Box3, Inputs.AmbientOcclusion )] Texture2D AmbientOcclusion;
 
-COMMON
-{
-	#define BLEND_MODE_ALREADY_SET
-
-	#include "system.fxc"
-	#include "vr_common.fxc" 
-}
-
-struct VS_INPUT
-{
-	#include "vr_shared_standard_vs_input.fxc"
-
-	float4 vColor : COLOR0 < Semantic( Color ); >;
-};
-
-struct PS_INPUT
-{
-	#include "vr_shared_standard_ps_input.fxc"
-};
-
-VS
-{
-	#include "vr_shared_standard_vs_code.fxc"
-
-	PS_INPUT MainVs( VS_INPUT i )
+	/// Interpolate in linear colour space.
+	public void Vertex( inout WorldVertexInput v, inout Varyings values )
 	{
-		PS_INPUT o = VS_SharedStandardProcessing( i );
-		
-		ExtraShaderData_t extraShaderData = GetExtraPerInstanceShaderData( i.nInstanceTransformID );
-		o.vVertexColor.rgb = SrgbGammaToLinear( i.vColor.rgb ) * extraShaderData.vTint.rgb;
-
-		return VS_CommonProcessing_Post( o );
+		values.Color.rgb = SrgbGammaToLinear( values.Color.rgb );
 	}
-}
 
-PS
-{
-	DynamicCombo( D_OPAQUE_FADE, 0..1, Sys( ALL ) );
-
-	#include "vr_shared_standard_ps_code.fxc"
-
-	PS_OUTPUT MainPs( PS_INPUT i )
+	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
 	{
-		FinalCombinerInput_t finalCombinerInput = PS_SharedStandardProcessing( i );
-
-		LightingTerms_t lightingTerms = InitLightingTerms();
-
-		PS_OUTPUT ps_output;
-		ps_output = PS_FinalCombinerDoLighting( finalCombinerInput, lightingTerms );
-		ps_output = PS_FinalCombinerDoPostProcessing( finalCombinerInput, lightingTerms, ps_output );
-
-		return ps_output;
+		float2 uv = i.Uv * TexCoordScale + TexCoordOffset + TexCoordScrollSpeed * i.Time;
+		o.Albedo = i.Sample( Color, uv ).rgb * i.Varyings.Color.rgb * i.VertexTint.rgb;
+		o.Opacity = pow( i.VertexTint.a, FadeExponent );
+		o.Roughness = 0;
+		o.Metalness = Metalness;
+		o.AmbientOcclusion = i.Sample( AmbientOcclusion, uv, g_VertexColorTrilinear ).r;
 	}
 }

@@ -2254,7 +2254,7 @@ namespace Sandbox.UI
 		/// actually reads it - important for headless contexts) and a stable reference. Because it's
 		/// non-null it overrides an image set by a less specific rule, unlike leaving the field null.
 		/// </summary>
-		internal static readonly Lazy<Texture> NoImage = new( () => Texture.Invalid );
+		internal static Lazy<Texture> NoImage = new( () => Texture.Invalid );
 
 		/// <param name="value"></param>
 		/// <param name="setImage">Optional</param>

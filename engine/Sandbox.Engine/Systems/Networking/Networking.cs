@@ -15,7 +15,21 @@ namespace Sandbox;
 public static partial class Networking
 {
 	internal const int ReceiveBatchSize = 32;
-	internal static NetworkSystem System;
+
+	/// <summary>
+	/// The current network session, or null. Setting one wakes the network thread, which sleeps while there's none.
+	/// </summary>
+	internal static NetworkSystem System
+	{
+		get => _system;
+		set
+		{
+			_system = value;
+			if ( value is not null ) _systemSet.Set();
+		}
+	}
+
+	static NetworkSystem _system;
 
 	[ConVar( "net_max_outgoing", ConVarFlags.Protected, Help = "Maximum outgoing messages to send per tick. 0 = unlimited." )]
 	internal static int MaxOutgoingMessagesPerTick { get; set; } = 1024;

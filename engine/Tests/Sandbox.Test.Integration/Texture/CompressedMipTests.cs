@@ -10,7 +10,7 @@ public class CompressedMipTests
 	public void RequireGraphics()
 	{
 		if ( Environment.GetEnvironmentVariable( "SBOX_TEST_GRAPHICS" ) != "1" )
-			Assert.Inconclusive( "Set SBOX_TEST_GRAPHICS=1 to verify uploaded GPU pixels." );
+			Missing.Gpu( "Set SBOX_TEST_GRAPHICS=1 to verify uploaded GPU pixels." );
 	}
 
 	/// <summary>

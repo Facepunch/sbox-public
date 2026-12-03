@@ -1,8 +1,8 @@
 namespace Sandbox.Rendering;
 
 /// <summary>
-/// What the managed scene renderer did in a frame, added up over every camera it rendered - native's scenesystem counters
-/// (<c>SceneSystemPerFrameStats_t</c>) don't see its draws, so the frame stats (the dev tools's Rendering tab) read these.
+/// What the managed scene renderer did in a frame, added up over every camera it rendered: the frame stats
+/// (<see cref="Sandbox.Diagnostics.FrameStats"/>, the dev tools's Rendering tab) read these.
 /// </summary>
 internal struct ManagedFrameCounters
 {
@@ -33,6 +33,32 @@ internal struct ManagedFrameCounters
 	/// <summary>Main thread time, sync to submit.</summary>
 	public readonly double MainThreadMs => SyncMs + CollectMs + PrepareMs + SetupMs + RecordMs + SubmitMs;
 
+	/// <summary>One render's counters, from what Borealis counted (<see cref="global::Borealis.RenderSystem.Stats"/>).</summary>
+	internal static ManagedFrameCounters From( in global::Borealis.RenderStats stats ) => new()
+	{
+		Renders = 1,
+		Objects = stats.Objects,
+		ObjectsVisible = stats.ObjectsVisible,
+		ObjectsSizeCulled = stats.ObjectsSizeCulled,
+		ObjectsOcclusionCulled = stats.ObjectsOcclusionCulled,
+		Draws = stats.Draws,
+		DepthDraws = stats.DepthDraws,
+		TranslucentDraws = stats.TranslucentDraws,
+		ShadowDraws = stats.ShadowDraws,
+		CustomDraws = stats.CustomDraws,
+		Instances = stats.Instances,
+		Triangles = stats.Triangles,
+		Lights = stats.Lights,
+		ShadowViews = stats.ShadowViews,
+		CollectMs = stats.CollectMs,
+		PrepareMs = stats.PrepareMs,
+		SetupMs = stats.SetupMs,
+		RecordMs = stats.RecordMs,
+		RecordWaitMs = stats.RecordWaitMs,
+		SubmitMs = stats.SubmitMs,
+		WorkerRecordMs = stats.WorkerRecordMs,
+	};
+
 	internal void Add( in ManagedFrameCounters other )
 	{
 		Renders += other.Renders;
@@ -62,30 +88,76 @@ internal struct ManagedFrameCounters
 
 internal static partial class ManagedSceneRendering
 {
-	static ManagedFrameCounters thisFrame;
+	[ThreadStatic] static ManagedFrameCounters thisFrame;
+	static readonly object completedLock = new();
+	static ManagedFrameCounters completed;
+	static bool hasCompleted, handedOver;
 
 	/// <summary>
-	/// What the managed renderer did last frame. <see cref="ManagedFrameCounters.Renders"/> is 0 when every camera rendered
-	/// natively.
+	/// What the managed renderer did last frame. <see cref="ManagedFrameCounters.Renders"/> is 0 when nothing
+	/// rendered.
 	/// </summary>
 	public static ManagedFrameCounters LastFrame { get; private set; }
 
 	/// <summary>
-	/// What the managed renderer reported since the last <see cref="EndFrame"/>.
+	/// What the managed renderer drew in the frame that just ended, without taking it: the main thread's own counters, or for
+	/// a frame handed to the render thread what it completed (the last published frame until it has). Main thread only.
 	/// </summary>
-	internal static ManagedFrameCounters ThisFrame => thisFrame;
+	internal static ManagedFrameCounters ThisFrame
+	{
+		get
+		{
+			if ( !handedOver ) return thisFrame;
+			lock ( completedLock ) return hasCompleted ? completed : LastFrame;
+		}
+	}
 
 	/// <summary>
-	/// Add a camera's frame - called by the managed renderer on the main thread, after each frame it renders.
+	/// Add a camera's counters on the thread recording it.
 	/// </summary>
 	internal static void Report( in ManagedFrameCounters counters ) => thisFrame.Add( counters );
 
+	internal static ManagedFrameCounters HandOver()
+	{
+		handedOver = true;
+		return TakeFrame();
+	}
+
+	internal static void CompleteHandedOver( ManagedFrameCounters counters )
+	{
+		counters.Add( TakeFrame() );
+		lock ( completedLock )
+		{
+			completed = counters;
+			hasCompleted = true;
+		}
+	}
+
+	static ManagedFrameCounters TakeFrame()
+	{
+		var counters = thisFrame;
+		thisFrame = default;
+		return counters;
+	}
+
 	/// <summary>
-	/// Called once a frame, before the overlays draw: what was reported since the last call becomes <see cref="LastFrame"/>.
+	/// At the start of the main frame, publish the completed inline or handed-over render counters without waiting for drawing.
 	/// </summary>
 	internal static void EndFrame()
 	{
-		LastFrame = thisFrame;
-		thisFrame = default;
+		if ( !handedOver )
+		{
+			LastFrame = TakeFrame();
+			lock ( completedLock ) hasCompleted = false;
+			return;
+		}
+
+		handedOver = false;
+		lock ( completedLock )
+		{
+			if ( !hasCompleted ) return;
+			LastFrame = completed;
+			hasCompleted = false;
+		}
 	}
 }

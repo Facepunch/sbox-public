@@ -1,0 +1,2 @@
+// transform_buffer.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/transform.slangh.
+#include "sbox/transform.slangh"

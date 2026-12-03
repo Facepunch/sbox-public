@@ -132,8 +132,14 @@ public sealed class PhysicsGroupDescription : Resource
 		if ( Game.Resources.TryGet<PhysicsGroupDescription>( path, out var cached ) )
 			return cached;
 
-		return FromNative( NativeGlue.Resources.GetPhysics( path, id.Guid ?? Guid.Empty ) );
+		CPhysicsData native;
+		using ( CpuNativeLoad.Start() ) native = NativeGlue.Resources.GetPhysics( path, id.Guid ?? Guid.Empty );
+		using var cpu = CpuWrap.Start();
+		return FromNative( native );
 	}
+
+	static readonly ProfileScope CpuNativeLoad = new( "PhysicsGroupDescription.NativeLoad" );
+	static readonly ProfileScope CpuWrap = new( "PhysicsGroupDescription.Wrap" );
 
 	internal void Dispose()
 	{

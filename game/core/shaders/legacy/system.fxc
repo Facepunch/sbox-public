@@ -1,0 +1,2 @@
+// system.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/system.slangh.
+#include "sbox/system.slangh"

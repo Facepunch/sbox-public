@@ -809,7 +809,7 @@ internal static partial class HammerTools
 		if ( !string.IsNullOrEmpty( texture.ResourcePath ) )
 			return texture.ResourcePath;
 
-		var guid = texture.native.GetGuid();
+		var guid = texture.SourceGuid;
 
 		foreach ( var reference in materialAsset?.GetReferences( false ) ?? [] )
 		{
@@ -818,7 +818,7 @@ internal static partial class HammerTools
 
 			var candidate = Texture.Load( reference.Path, false );
 
-			if ( candidate is not null && (ReferenceEquals( candidate, texture ) || candidate.native.GetGuid() == guid) )
+			if ( candidate is not null && (ReferenceEquals( candidate, texture ) || candidate.SourceGuid == guid) )
 				return reference.Path;
 		}
 

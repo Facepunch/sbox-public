@@ -118,9 +118,18 @@ public class SplineTest
 		spline.InsertPoint( 0, new Spline.Point { Position = new Vector3( 0, 0, 0 ) } );
 		spline.InsertPoint( 1, new Spline.Point { Position = new Vector3( 10, 0, 0 ) } );
 		spline.InsertPoint( 2, new Spline.Point { Position = new Vector3( 10, 10, 0 ) } );
-		spline.SampleAtDistance( 1 );
+		// The first pass compiles every path the samples take
+		Sample( spline );
 
 		var before = System.GC.GetAllocatedBytesForCurrentThread();
+		var total = Sample( spline );
+
+		Assert.AreEqual( 0L, System.GC.GetAllocatedBytesForCurrentThread() - before );
+		Assert.IsTrue( total > 0 );
+	}
+
+	static float Sample( Spline spline )
+	{
 		var total = 0f;
 		for ( int i = 0; i < 100; i++ )
 		{
@@ -128,8 +137,7 @@ public class SplineTest
 			total += spline.PointCount + spline.SegmentCount + (spline.IsLoop ? 1 : 0);
 		}
 
-		Assert.AreEqual( 0L, System.GC.GetAllocatedBytesForCurrentThread() - before );
-		Assert.IsTrue( total > 0 );
+		return total;
 	}
 
 	/// <summary>

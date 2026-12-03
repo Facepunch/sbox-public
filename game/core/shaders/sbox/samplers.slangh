@@ -1,0 +1,23 @@
+// Shaders use these shared samplers by name. Declaration order determines their binding order.
+#ifndef COMMON_SAMPLERS_H
+#define COMMON_SAMPLERS_H
+
+SamplerState g_sDefault;
+
+SamplerState g_sAniso < Filter( ANISOTROPIC ); MaxAniso( 8 ); >;
+
+SamplerState g_sBilinearClamp < Filter( BILINEAR ); AddressU( CLAMP ); AddressV( CLAMP ); AddressW( CLAMP ); >;
+SamplerState g_sBilinearWrap < Filter( BILINEAR ); AddressU( WRAP ); AddressV( WRAP ); AddressW( WRAP ); >;
+SamplerState g_sBilinearMirror < Filter( BILINEAR ); AddressU( MIRROR ); AddressV( MIRROR ); AddressW( MIRROR ); >;
+SamplerState g_sTrilinearWrap < Filter( TRILINEAR ); AddressU( WRAP ); AddressV( WRAP ); AddressW( WRAP ); >;
+SamplerState g_sTrilinearClamp < Filter( TRILINEAR ); AddressU( CLAMP ); AddressV( CLAMP ); AddressW( CLAMP ); >;
+SamplerState g_sTrilinearMirror < Filter( TRILINEAR ); AddressU( MIRROR ); AddressV( MIRROR ); AddressW( MIRROR ); >;
+SamplerState g_sTrilinearBorder < Filter( TRILINEAR ); AddressU( BORDER ); AddressV( BORDER ); AddressW( BORDER ); >;
+
+// g_sPointBorder clamps. The point wrap and mirror samplers use the default W address mode.
+SamplerState g_sPointBorder < Filter( POINT ); AddressU( CLAMP ); AddressV( CLAMP ); AddressW( CLAMP ); >;
+SamplerState g_sPointClamp < Filter( POINT ); AddressU( CLAMP ); AddressV( CLAMP ); AddressW( CLAMP ); >;
+SamplerState g_sPointWrap < Filter( POINT ); AddressU( WRAP ); AddressV( WRAP ); >;
+SamplerState g_sPointMirror < Filter( POINT ); AddressU( MIRROR ); AddressV( MIRROR ); >;
+
+#endif // COMMON_SAMPLERS_H

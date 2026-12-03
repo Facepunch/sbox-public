@@ -1,0 +1,56 @@
+// The opaque pass writes normal and roughness to target 1 for screen-space reflections (common/classes/ForwardNormals.hlsl).
+// The backend selects the write through kForwardNormalsOutput in the stage's SPIR-V.
+#ifndef SBOX_FORWARD_NORMALS_SLANGH
+#define SBOX_FORWARD_NORMALS_SLANGH
+
+// In the renderer's reserved ids (0x10000 and up, vfx_shader_params.h), above any SpecializedConstant()'s
+[vk::constant_id( 65538 )] const bool kForwardNormalsOutput = false;
+
+/// Pack the octahedral world normal, roughness and validity into one RGB10A2 word before lighting.
+/// The lane read keeps the compiler from sinking the pack past the light loops and carrying three values through them.
+uint ForwardNormalsPack( float3 normal, float roughness )
+{
+	float3 n = normal / max( abs( normal.x ) + abs( normal.y ) + abs( normal.z ), 1e-6 );
+	float2 o = n.z >= 0 ? n.xy : ( 1.0 - abs( n.yx ) ) * float2( n.x >= 0 ? 1.0 : -1.0, n.y >= 0 ? 1.0 : -1.0 );
+	uint3 q = uint3( round( saturate( float3( o * 0.5 + 0.5, roughness ) ) * 1023.0 ) );
+	return WaveReadLaneAt( q.x | ( q.y << 10 ) | ( q.z << 20 ) | ( 3u << 30 ), WaveGetLaneIndex() );
+}
+
+float4 ForwardNormalsUnpack( uint packed )
+{
+	return float4( uint4( packed, packed >> 10, packed >> 20, packed >> 30 ) & uint4( 1023, 1023, 1023, 3 ) ) / float4( 1023.0, 1023.0, 1023.0, 3.0 );
+}
+
+/// An opaque forward pixel stage's outputs: the lit colour, and the normal and roughness kept for reflections.
+struct ForwardOutput
+{
+	float4 Color : SV_Target0;
+	float4 Normals : SV_Target1;
+};
+
+/// The 3D skybox shares the world's normals target and pipelines. Exclude its pixels from reflections using its 0 to 0.02
+/// depth range (DEPTH_RANGE_3D_SKYBOX).
+bool ForwardNormalsInSkybox()
+{
+	return g_flViewportMaxZ < 0.5;
+}
+
+ForwardOutput ForwardOut( float4 color, uint normals )
+{
+	ForwardOutput o;
+	o.Color = color;
+	o.Normals = kForwardNormalsOutput && !ForwardNormalsInSkybox() ? ForwardNormalsUnpack( normals ) : 0;
+	return o;
+}
+
+/// What a pass module's lit pixel stage kept for the normals target: ShadingModelStandard::Shade keeps the material's normal
+/// and roughness here (common/shadingmodel.hlsl), and the forward entry the compiler wraps round a lit module's MainPs
+/// writes it (SlangCompiler.ForwardNormalsEntry). Zero, nothing written, where nothing shaded.
+static uint s_ForwardNormalsKept = 0;
+
+void ForwardNormalsKeep( float3 normal, float roughness )
+{
+	if ( kForwardNormalsOutput ) s_ForwardNormalsKept = ForwardNormalsPack( normal, roughness );
+}
+
+#endif

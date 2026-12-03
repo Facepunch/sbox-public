@@ -332,6 +332,8 @@ public partial class FileSystemTest
 	[TestMethod]
 	public void PrefixedSearchPathFiltersLookups()
 	{
+		static bool GameFileExists( string path ) => NativeEngine.FullFileSystem.FileExists( path, "GAME" );
+
 		var tempDir = System.IO.Path.Combine( System.IO.Path.GetTempPath(), $"sbox_prefix_{Guid.NewGuid():N}" );
 		System.IO.Directory.CreateDirectory( System.IO.Path.Combine( tempDir, "alpha", "thumbs" ) );
 		System.IO.Directory.CreateDirectory( System.IO.Path.Combine( tempDir, "beta", "thumbs" ) );
@@ -348,22 +350,22 @@ public partial class FileSystemTest
 		try
 		{
 			// Both prefixes on the same search-path root must match (case-insensitively)
-			Assert.AreEqual( "// alpha", ShaderTools.GetShaderSource( "alpha/thumbs/a.hlsl" ) );
-			Assert.AreEqual( "// alpha", ShaderTools.GetShaderSource( "ALPHA/THUMBS/a.hlsl" ) );
-			Assert.AreEqual( "// beta", ShaderTools.GetShaderSource( "beta/thumbs/b.hlsl" ) );
+			Assert.IsTrue( GameFileExists( "alpha/thumbs/a.hlsl" ) );
+			Assert.IsTrue( GameFileExists( "ALPHA/THUMBS/a.hlsl" ) );
+			Assert.IsTrue( GameFileExists( "beta/thumbs/b.hlsl" ) );
 
 			// Sibling folders and prefix-name collisions without a slash boundary must be skipped
-			Assert.AreEqual( "", ShaderTools.GetShaderSource( "other/c.hlsl" ) );
-			Assert.AreEqual( "", ShaderTools.GetShaderSource( "alpha/thumbs_extra/d.hlsl" ) );
+			Assert.IsFalse( GameFileExists( "other/c.hlsl" ) );
+			Assert.IsFalse( GameFileExists( "alpha/thumbs_extra/d.hlsl" ) );
 
 			// Files added later under an existing prefix (e.g. runtime-generated mount thumbs) resolve immediately
 			System.IO.File.WriteAllText( System.IO.Path.Combine( tempDir, "alpha", "thumbs", "late.hlsl" ), "// late" );
-			Assert.AreEqual( "// late", ShaderTools.GetShaderSource( "alpha/thumbs/late.hlsl" ) );
+			Assert.IsTrue( GameFileExists( "alpha/thumbs/late.hlsl" ) );
 
 			// An unrestricted AddSearchPath for the same root promotes it to unrestricted
 			NativeEngine.EngineGlue.AddSearchPath( tempDir, "GAME", true );
-			Assert.AreEqual( "// other", ShaderTools.GetShaderSource( "other/c.hlsl" ) );
-			Assert.AreEqual( "// extra", ShaderTools.GetShaderSource( "alpha/thumbs_extra/d.hlsl" ) );
+			Assert.IsTrue( GameFileExists( "other/c.hlsl" ) );
+			Assert.IsTrue( GameFileExists( "alpha/thumbs_extra/d.hlsl" ) );
 		}
 		finally
 		{

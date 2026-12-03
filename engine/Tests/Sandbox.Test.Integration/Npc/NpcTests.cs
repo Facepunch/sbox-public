@@ -1813,6 +1813,7 @@ public class NpcEnumTests
 		Assert.AreEqual( FlyingLayer.FlyingBounds.WaterOnly, Game.TypeLibrary.FromBytes<FlyingLayer.FlyingBounds>( Game.TypeLibrary.ToBytes( FlyingLayer.FlyingBounds.WaterOnly ) ) );
 		Assert.AreEqual( SensesLayer.SenseTargets.Npcs, Game.TypeLibrary.FromBytes<SensesLayer.SenseTargets>( Game.TypeLibrary.ToBytes( SensesLayer.SenseTargets.Npcs ) ) );
 		Assert.AreEqual( MovementLayer.MovementStatus.Arrived, Game.TypeLibrary.FromBytes<MovementLayer.MovementStatus>( Game.TypeLibrary.ToBytes( MovementLayer.MovementStatus.Arrived ) ) );
+		Assert.AreEqual( BaseNpc.KnockdownStates.GettingUp, Game.TypeLibrary.FromBytes<BaseNpc.KnockdownStates>( Game.TypeLibrary.ToBytes( BaseNpc.KnockdownStates.GettingUp ) ) );
 	}
 
 	[TestMethod]

@@ -1,0 +1,48 @@
+// reactive_mask_generate: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
+// HEADER: DevShader = true;
+// HEADER: Description = "Converts reactive depth buffer into R16F mask for FSR3";
+
+#include "sbox/pass.slangh"
+
+Mode( Forward );
+Mode( Default );
+
+#include "sbox/system.slangh"
+#include "sbox/view.slangh"
+
+struct VS_INPUT
+{
+	float3 vPositionOs : POSITION < Semantic( PosXyz ); >;
+	float2 vTexCoord : TEXCOORD0 < Semantic( LowPrecisionUv ); >;
+};
+
+struct VS_OUTPUT
+{
+	float4 vPositionPs : SV_Position;
+};
+
+[shader( "vertex" )] VS_OUTPUT MainVs( VS_INPUT i )
+{
+	VS_OUTPUT o;
+	o.vPositionPs = float4( i.vPositionOs.xyz, 1.0 );
+	return o;
+}
+
+
+RenderState( DepthWriteEnable, false );
+RenderState( DepthEnable, false );
+
+Texture2D<float> g_tReactiveDepth < Attribute( "ReactiveDepth" ); SrgbRead( false ); >;
+
+// Depths over this are reactive: 0.001, anything drawn into the reactive depth, or the overlays' range of a frame's own depth
+float g_flReactiveDepthThreshold < Attribute( "ReactiveDepthThreshold" ); Default( 0.001 ); >;
+
+[shader( "pixel" )] float4 MainPs( float4 vPositionSs : SV_Position ) : SV_Target0
+{
+	float flDepth = g_tReactiveDepth.Load( int3( int2( vPositionSs.xy ), 0 ) ).r;
+
+	// Reverse-Z clears to zero at the far plane.
+	float flReactive = flDepth > g_flReactiveDepthThreshold ? 1.0 : 0.0;
+	return float4( flReactive, 0, 0, 0 );
+}
+

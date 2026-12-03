@@ -1,4 +1,4 @@
 "Layer0"
 {
-	"shader"		"shaders/downsample_depth.shader_c"
+	"shader"		"shaders/passes/frame/downsample_depth.shader_c"
 }

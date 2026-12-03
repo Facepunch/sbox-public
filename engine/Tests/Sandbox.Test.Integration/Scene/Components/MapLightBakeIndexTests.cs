@@ -1,4 +1,4 @@
-using Sandbox.SceneRenderer.Gpu;
+using Sandbox.Rendering;
 
 namespace SceneTests.Components;
 
@@ -11,9 +11,9 @@ public class MapLightBakeIndexTests
 		try
 		{
 			var light = new ScenePointLight( world, Vector3.Zero, 100, Color.White );
-			new Light.LegacyLightData { BakeLightIndex = index, BakeLightIndexScale = 1 }.ApplyTo( light.lightNative );
+			light.ApplyLegacy( new Light.LegacyLightData { BakeLightIndex = index, BakeLightIndexScale = 1 } );
 
-			Assert.IsTrue( RenderContext.PackSceneLight( light, out _, out _, out var applied ) );
+			LightPacking.Pack( light, out _, out _, out var applied );
 			return applied;
 		}
 		finally

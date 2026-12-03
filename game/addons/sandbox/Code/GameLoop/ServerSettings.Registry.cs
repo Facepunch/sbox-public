@@ -29,16 +29,17 @@ public static partial class ServerSettings
 	}
 
 	static IReadOnlyList<Setting> _all;
-	static Scene _scannedFor;
+	// Weak, so the last scene goes when the next one loads (or the game closes) even if nothing reads this again
+	static readonly WeakReference<Scene> _scannedFor = new( null );
 
 	public static IReadOnlyList<Setting> All
 	{
 		get
 		{
-			if ( _all is null || _scannedFor != Game.ActiveScene )
+			if ( _all is null || !_scannedFor.TryGetTarget( out var scannedFor ) || scannedFor != Game.ActiveScene )
 			{
 				_all = FindConVars( ConVarFlags.Replicated | ConVarFlags.Server | ConVarFlags.GameSetting );
-				_scannedFor = Game.ActiveScene;
+				_scannedFor.SetTarget( Game.ActiveScene );
 			}
 
 			return _all;

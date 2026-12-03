@@ -15,7 +15,7 @@ public class PackageDownloadTest
 		for ( var attempt = 0; attempt < 2; attempt++ )
 		{
 			using var progress = new DownloadProgress();
-			var filesystem = await package.Download( options: new PackageLoadOptions { Loading = progress } );
+			var filesystem = await SteamWorkshop.Install( () => package.Download( options: new PackageLoadOptions { Loading = progress } ) );
 			Assert.IsNotNull( filesystem );
 			Assert.IsNotNull( progress.Last );
 			Assert.AreEqual( 1.0, progress.Last.Value.Fraction, $"Download {attempt + 1} didn't report completion" );
@@ -47,7 +47,7 @@ public class PackageDownloadTest
 
 		AssetDownloadCache.Initialize( dir );
 
-		var filesystem = await package.Download();
+		var filesystem = await SteamWorkshop.Install( () => package.Download() );
 
 		// We should have downloaded a bunch of stuff so this folder shouldn't be empty
 		{
@@ -89,8 +89,8 @@ public class PackageDownloadTest
 
 		AssetDownloadCache.Initialize( dir );
 
-		_ = await package.Download();
-		var filesystem = await package.Download();
+		_ = await SteamWorkshop.Install( () => package.Download() );
+		var filesystem = await SteamWorkshop.Install( () => package.Download() );
 
 		// We should have downloaded a bunch of stuff so this folder shouldn't be empty
 		{
@@ -129,7 +129,7 @@ public class PackageDownloadTest
 
 		AssetDownloadCache.Initialize( dir );
 
-		var filesystem = await package.Download();
+		var filesystem = await SteamWorkshop.Install( () => package.Download() );
 
 		Assert.IsNotNull( filesystem );
 

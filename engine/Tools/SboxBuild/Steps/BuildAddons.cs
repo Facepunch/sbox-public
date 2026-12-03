@@ -15,10 +15,10 @@ internal class BuildAddons
 
 			Log.Info( "Step 1: Generate solution" );
 
-			string sboxDevPath = Path.Combine( gameDir, "sbox-dev.exe" );
+			string sboxDevPath = Path.Combine( gameDir, "sbox-dev" + (OperatingSystem.IsWindows() ? ".exe" : "") );
 			if ( !File.Exists( sboxDevPath ) )
 			{
-				Log.Error( $"Error: sbox-dev.exe not found at {sboxDevPath}" );
+				Log.Error( $"Error: sbox-dev not found at {sboxDevPath}" );
 				return ExitCode.Failure;
 			}
 
@@ -49,10 +49,10 @@ internal class BuildAddons
 
 			Log.Info( "Step 3: Precompiling bundled projects" );
 
-			string projectBuildPath = Path.Combine( gameDir, "bin", "managed", "ProjectBuild.exe" );
+			string projectBuildPath = Path.Combine( gameDir, "bin", "managed", "ProjectBuild" + (OperatingSystem.IsWindows() ? ".exe" : "") );
 			if ( !File.Exists( projectBuildPath ) )
 			{
-				Log.Error( $"Error: ProjectBuild.exe not found at {projectBuildPath}" );
+				Log.Error( $"Error: ProjectBuild not found at {projectBuildPath}" );
 				return ExitCode.Failure;
 			}
 

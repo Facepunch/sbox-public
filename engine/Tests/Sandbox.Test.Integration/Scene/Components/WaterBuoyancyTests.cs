@@ -24,7 +24,7 @@ public class WaterBuoyancyTests
 	static float FloatingHeightRange( bool waves )
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var scene = new Scene();
 		using var scope = scene.Push();
@@ -79,7 +79,7 @@ public class WaterBuoyancyTests
 	static Vector3 Simulate( float mass )
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var scene = new Scene();
 		using var scope = scene.Push();

@@ -1,6 +1,6 @@
 "Layer0"
 {
-	"shader"		"shaders/tools_visualize_tangent_frame.shader_c"
+	"shader"		"shaders/tools/tools_visualize_tangent_frame.shader_c"
 	"F_SHOW_TANGENTS"		"1"
 	"g_flVectorLength"		"1.000000"
 	"Attributes"

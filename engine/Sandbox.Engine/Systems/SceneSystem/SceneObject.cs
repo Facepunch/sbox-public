@@ -1,5 +1,3 @@
-﻿using NativeEngine;
-
 namespace Sandbox;
 
 /// <summary>
@@ -10,29 +8,34 @@ public partial class SceneObject : IHandle
 {
 	#region IHandle
 	//
-	// A pointer to the actual native object
+	// No native object stands behind it: managed code makes and keeps every scene object
 	//
-	internal CSceneObject native;
-
-	//
-	// IHandle implementation
-	//
-	void IHandle.HandleInit( IntPtr ptr ) => OnNativeInit( ptr );
-	void IHandle.HandleDestroy() => OnNativeDestroy();
-	bool IHandle.HandleValid() => !native.IsNull;
+	void IHandle.HandleInit( IntPtr ptr ) { }
+	void IHandle.HandleDestroy() => Destroyed();
+	bool IHandle.HandleValid() => _alive || DrawnAfterDelete;
 
 	#endregion
+
+	/// <summary>
+	/// The hand-over (<see cref="Rendering.RenderSync.Epoch"/>) of the frame that may still be drawing it when it was deleted on
+	/// the main thread, else -1. That frame was handed over with it: on the render thread it's still valid for that frame's
+	/// drawing, and its world keeps it until the next hand-over (<see cref="SceneWorld.DeletePendingObjects"/>).
+	/// </summary>
+	internal long DeletedEpoch = -1;
+
+	bool DrawnAfterDelete => DeletedEpoch >= 0 && !_destroyed && DeletedEpoch == Rendering.RenderSync.Epoch && Rendering.RenderSync.OnRenderThread;
 
 	RenderAttributes _attributes;
 	public RenderAttributes Attributes
 	{
 		get
 		{
-			if ( native.IsNull ) return null;
-			// FIXME: What really sucks with this is it allocates CSceneObject::m_pExtraData even if we're only reading
-			if ( _attributes is not null ) return _attributes;
+			if ( _attributes is not null && (_alive || DrawnAfterDelete) ) return _attributes;
+			if ( !_alive ) return null;
 
-			_attributes = new RenderAttributes( native.GetAttributesPtrForModify() );
+			// Managed only: Borealis reads them, and nothing native does
+			_attributes = RenderAttributes.CreateManaged();
+
 			NotifyChanged( Rendering.SceneObjectChange.Attributes );
 			return _attributes;
 		}
@@ -40,7 +43,7 @@ public partial class SceneObject : IHandle
 
 	/// <summary>
 	/// <see cref="Attributes"/> if anything has asked for them, without making them - for a renderer that chains them
-	/// in (Sandbox.SceneRenderer).
+	/// in (Borealis).
 	/// </summary>
 	internal RenderAttributes CreatedAttributes => _attributes;
 
@@ -55,28 +58,28 @@ public partial class SceneObject : IHandle
 		Flags = new SceneObjectFlagAccessor( this );
 	}
 
-	internal SceneObject( HandleCreationData _ ) : this()
-	{
-	}
-
 	public SceneObject( SceneWorld sceneWorld, Model model ) : this( sceneWorld, model, Transform.Zero )
 	{
 	}
 
-	public SceneObject( SceneWorld sceneWorld, Model model, Transform transform ) : this()
+	public SceneObject( SceneWorld sceneWorld, Model model, Transform transform ) : this( sceneWorld, model, transform, Rendering.SceneObjectFlags.CastShadows | Rendering.SceneObjectFlags.IsLoaded )
+	{
+	}
+
+	/// <summary>Made from <paramref name="model"/> with <paramref name="flags"/>, as native's <c>CreateSceneObject</c> made one.</summary>
+	internal SceneObject( SceneWorld sceneWorld, Model model, Transform transform, Rendering.SceneObjectFlags flags ) : this()
 	{
 		Assert.IsValid( sceneWorld );
 
 		if ( !model.HasRenderMeshes() ) model = Model.Error;
 
-		using ( var h = IHandle.MakeNextHandle( this ) )
-		{
-			var flags = Rendering.SceneObjectFlags.CastShadows | Rendering.SceneObjectFlags.IsLoaded;
-			var typeFlags = ESceneObjectTypeFlags.NONE;
-			MeshSystem.CreateSceneObject( model.native, transform, null, flags, typeFlags, sceneWorld, 0x1 );
-			Tags.RemoveAll();
-			Transform = transform;
-		}
+		MakeManaged( sceneWorld, model );
+		_keptModel = model;
+		StartResolvingDraws( model );
+		FlagsAtCreation( model, flags );
+		Tags.RemoveAll();
+		Transform = transform;
+		KeepRigidBounds();
 	}
 
 	public SceneObject( SceneWorld sceneWorld, string modelName, Transform transform ) : this( sceneWorld, Model.Load( modelName ), transform )
@@ -92,44 +95,58 @@ public partial class SceneObject : IHandle
 	/// </summary>
 	public void Delete()
 	{
-		if ( native.IsValid )
+		if ( _alive )
 		{
-			CSceneSystem.DeleteSceneObjectAtFrameEnd( this );
-			native = IntPtr.Zero; // avoid double delete etc
+			// Children go with it, and it leaves its parent, as native's CSceneSystem::DeleteSceneObject does
+			if ( _children is not null )
+			{
+				foreach ( var child in _children.ToArray() )
+				{
+					child._parent = null;
+					child.Delete();
+				}
+
+				_children = null;
+			}
+
+			_parent?.RemoveChild( this );
+
+			World?.Render?.Deleted( this );
+
+			// A frame handed over may still draw it
+			if ( Rendering.RenderSync.Overlapping && !Rendering.RenderSync.OnRenderThread ) DeletedEpoch = Rendering.RenderSync.Epoch;
+			_alive = false;
+
+			// Gone from its world when the world's deletes run (SceneWorld.DeletePendingObjects, or the frame's end)
+			World?.QueueDelete( this );
 		}
 	}
 
-	internal virtual void OnNativeInit( CSceneObject ptr )
+	bool _destroyed;
+
+	/// <summary>
+	/// Out of its world and its renderer, once: when its world's queued deletes run after <see cref="Delete"/>, or when its
+	/// world is destroyed first.
+	/// </summary>
+	internal virtual void Destroyed()
 	{
-		native = ptr;
+		if ( _destroyed ) return;
+		_destroyed = true;
+		_alive = false;
 
-		World = native.GetWorld();
-		Assert.NotNull( World );
-
-		lock ( World.InternalSceneObjects )
-		{
-			World.InternalSceneObjects.Add( this );
-		}
-
-		NotifyChanged( Rendering.SceneObjectChange.Added );
-
-		//Log.Info( $"Created SceneObject: {GetType().Name}" );
-	}
-
-	internal virtual void OnNativeDestroy()
-	{
-		NotifyChanged( Rendering.SceneObjectChange.Removed );
+		World.Render?.Destroyed( this );
 
 		lock ( World.InternalSceneObjects )
 		{
 			World.InternalSceneObjects.Remove( this );
+			World.InvalidateSceneObjects();
 		}
-
-		native = IntPtr.Zero;
 
 		if ( _attributes != null )
 		{
-			_attributes.Set( default );
+			// What a renderer copied stops matching anything (Borealis shares sets of equal values between objects)
+			_attributes.ManagedValues?.Clear();
+			if ( !_attributes.IsManaged ) _attributes.Set( default );
 			_attributes = null;
 		}
 
@@ -140,66 +157,68 @@ public partial class SceneObject : IHandle
 	bool _transformSet;
 
 	/// <summary>
-	/// Incremented whenever <see cref="Transform"/> actually changes. Cheap way for
-	/// consumers (e.g. the shadow cache) to detect movement without storing a transform.
+	/// What it draws as in its world's render world on Borealis, its own: made when its world is first drawn, null before
+	/// that, and for an object drawn another way (a sun, a sky, a probe volume) or not at all.
 	/// </summary>
-	internal int TransformVersion = 1;
+	internal Borealis.RenderObject RenderObject { get; set; }
 
 	/// <summary>
-	/// Tell the world's <see cref="SceneWorld.ChangeListener"/>, if it has one, that something changed.
+	/// Write a change into its own render object (<see cref="OwnsRenderObject"/>) or its world's lighting, when its world is
+	/// drawn; one that can't be written now (made on another thread or during a render, or before its render object is made)
+	/// is written when its world's renderer next prepares a frame.
 	/// </summary>
-	internal void NotifyChanged( Rendering.SceneObjectChange change ) => World?.ChangeListener?.OnChanged( this, change );
+	internal void NotifyChanged( Rendering.SceneObjectChange change )
+	{
+		if ( World?.Render is not { } render || WroteRender( change, render ) ) return;
+		render.Later( this, change );
+	}
 
 	/// <summary>
 	/// Transform of this scene object, relative to its <see cref="Parent"/>, or <see cref="SceneWorld"/> if parent is not set.
 	/// </summary>
 	public Transform Transform
 	{
-		// Until it's set from here, native's: an object native made - a map's world geometry - is placed by native, and
-		// read as default(Transform), zero scale and all
-		get => _transformSet || native.IsNull ? _transform : native.GetCTransform();
+		get => _transform;
 		set
 		{
 			if ( _transformSet && _transform == value )
 				return;
 
+			var previous = _children is null ? default : Transform;
 			_transformSet = true;
 			_transform = value;
-			TransformVersion++;
-			native.SetTransform( value );
+			ThrowIfDeleted( "SetTransform" );
+			UpdateRigidBounds();
 			NotifyChanged( Rendering.SceneObjectChange.Transform );
 			OnTransformChanged( value );
-			MoveChildren();
+			MoveChildren( previous, value );
 		}
 	}
 
 	/// <summary>
-	/// Children added with <see cref="AddChild"/>, which native moves with this one.
+	/// Children added with <see cref="AddChild"/>, which move with this one. Kept here only.
 	/// </summary>
 	List<SceneObject> _children;
+	SceneObject _parent;
 
 	/// <summary>
-	/// Native moved the children with this one (<c>SceneObject_MirrorTransformToChildSceneObjectsRelative</c>, for
-	/// <c>CHILD_SCENEOBJECT_INHERIT_TRANSFORM</c>), and theirs with them: read each one's transform back, and say it changed, as
-	/// its own setter would - or what's cached here, and the managed renderer's copy (<c>r_managed_scene</c>), stay where they were.
+	/// Move the children with this one, as native's <c>SceneObject_MirrorTransformToChildSceneObjectsRelative</c> moves them
+	/// (<c>CHILD_SCENEOBJECT_INHERIT_TRANSFORM</c>): each one's transform taken out of this one's old one (<c>InverseTR</c>, an
+	/// inverse for a uniform scale) and put into the new one. Each child's setter moves its own children.
 	/// </summary>
-	void MoveChildren()
+	void MoveChildren( in Transform previous, in Transform now )
 	{
-		if ( _children is null ) return;
+		if ( _children is null || _children.Count == 0 ) return;
 
-		foreach ( var child in _children )
+		// A zero scale has no inverse: native's leaves the scale out then, as this does by not moving them
+		if ( !System.Numerics.Matrix4x4.Invert( Matrix.FromTransform( previous ), out var inverse ) ) return;
+		var move = inverse * (System.Numerics.Matrix4x4)Matrix.FromTransform( now );
+
+		for ( int i = 0; i < _children.Count; i++ )
 		{
+			var child = _children[i];
 			if ( !child.IsValid() ) continue;
-
-			var moved = child.native.GetCTransform();
-			if ( child._transformSet && child._transform == moved ) continue;
-
-			child._transformSet = true;
-			child._transform = moved;
-			child.TransformVersion++;
-			child.NotifyChanged( Rendering.SceneObjectChange.Transform );
-			child.OnTransformChanged( moved );
-			child.MoveChildren();
+			child.Transform = ((Matrix)((System.Numerics.Matrix4x4)Matrix.FromTransform( child.Transform ) * move)).ExtractTransform();
 		}
 	}
 
@@ -237,7 +256,7 @@ public partial class SceneObject : IHandle
 	// We could do better here, sometimes sceneobjects are set to infinite bounds by design
 	private BBox GetSafeBounds()
 	{
-		var bounds = native.GetBounds();
+		var bounds = WorldBounds;
 		var volume = bounds.Volume;
 
 		if ( !float.IsNaN( volume ) && !float.IsInfinity( volume ) )
@@ -252,7 +271,17 @@ public partial class SceneObject : IHandle
 	public BBox Bounds
 	{
 		get => GetSafeBounds();
-		set { native.SetBounds( value ); NotifyChanged( Rendering.SceneObjectChange.Bounds ); }
+		set
+		{
+			ThrowIfDeleted( "SetBounds" );
+			var kept = _bounds;
+			SetKeptBounds( value );
+
+			// Copies set the box they already have every frame; the render object holds it, and follows a moved or reposed object itself
+			if ( _bounds == kept ) return;
+
+			NotifyChanged( Rendering.SceneObjectChange.Bounds );
+		}
 	}
 
 	/// <summary>
@@ -265,13 +294,23 @@ public partial class SceneObject : IHandle
 		set => Bounds = value.Transform( Transform );
 	}
 
+	bool? _renderingEnabled;
+	Color? _tint;
+
 	/// <summary>
 	/// Whether this scene object should render or not.
 	/// </summary>
 	public bool RenderingEnabled
 	{
-		get => native.IsRenderingEnabled();
-		set { native.SetRenderingEnabled( value ); NotifyChanged( Rendering.SceneObjectChange.Visibility ); }
+		get => _renderingEnabled ??= true;
+		set
+		{
+			ThrowIfDeleted( "SetRenderingEnabled" );
+			// Components set it every frame: an unchanged value would rewrite the render object each time
+			if ( _renderingEnabled == value ) return;
+			_renderingEnabled = value;
+			NotifyChanged( Rendering.SceneObjectChange.Visibility );
+		}
 	}
 
 	/// <summary>
@@ -279,8 +318,29 @@ public partial class SceneObject : IHandle
 	/// </summary>
 	public Color ColorTint
 	{
-		get => native.GetTintRGBA();
-		set { native.SetTintRGBA( value ); NotifyChanged( Rendering.SceneObjectChange.Tint ); }
+		get => _tint ??= Color.White;
+		set
+		{
+			ThrowIfDeleted( "SetTintRGBA" );
+			var tint = NativeTint( value );
+
+			// Copies set the tint they already have every frame, and each write goes through the render object
+			if ( _tint is { } held && held == tint ) return;
+
+			_tint = tint;
+			NotifyChanged( Rendering.SceneObjectChange.Tint );
+		}
+	}
+
+	/// <summary>
+	/// A tint as native's <c>CSceneObject::SetTintRGBA</c> keeps it and <c>GetTintRGBA</c> gives it back: colour channels as
+	/// bytes (the value times 255, cut to a byte as native's conversion cuts it, read back times 1/255 as native's build
+	/// computes the division), alpha clamped to 0 to 1.
+	/// </summary>
+	internal static Color NativeTint( Color tint )
+	{
+		static float Channel( float value ) => unchecked((byte)(int)(value * 255.0f)) * (1.0f / 255.0f);
+		return new Color( Channel( tint.r ), Channel( tint.g ), Channel( tint.b ), Math.Clamp( tint.a, 0.0f, 1.0f ) );
 	}
 
 	/// <summary>
@@ -298,7 +358,7 @@ public partial class SceneObject : IHandle
 	/// <summary>
 	/// Movement parent of this scene object, if any.
 	/// </summary>
-	public SceneObject Parent => native.GetParent();
+	public SceneObject Parent => _parent;
 
 	/// <summary>
 	/// Add a named child scene object to this one. The child scene object will have its parent set.
@@ -308,10 +368,10 @@ public partial class SceneObject : IHandle
 	/// </remarks>
 	public void AddChild( string name, SceneObject child )
 	{
-		if ( !child.IsValid() )
+		if ( !child.IsValid() || child._parent is not null )
 			return;
 
-		native.AddChildObject( name, child, 0x02 );
+		child._parent = this;
 		(_children ??= new()).Add( child );
 	}
 
@@ -320,12 +380,19 @@ public partial class SceneObject : IHandle
 	/// </summary>
 	public void RemoveChild( SceneObject child )
 	{
-		if ( !child.IsValid() )
+		if ( !child.IsValid() || child._parent != this )
 			return;
 
-		native.RemoveChild( child );
-		_children?.Remove( child );
+		child._parent = null;
+		_children.Remove( child );
 	}
+
+	/// <summary>
+	/// What a native tool mesh object (<c>CreateToolSceneMeshObject</c>: no draws of its own, its CPU data handed to managed
+	/// code) is drawn as by renderers that draw models: a model of its data, made by whoever draws it
+	/// (<c>Editor.ToolMeshes</c>). Null for any other object.
+	/// </summary>
+	internal Model BufferObjectModel { get; set; }
 
 	/// <summary>
 	/// The model this scene object will render.
@@ -334,7 +401,7 @@ public partial class SceneObject : IHandle
 	{
 		get
 		{
-			return Model.FromNative( native.GetModelHandle() );
+			return _keptModel;
 		}
 
 		set
@@ -346,7 +413,13 @@ public partial class SceneObject : IHandle
 
 			if ( !model.HasRenderMeshes() ) model = Model.Error;
 
-			MeshSystem.ChangeModel( this, model.native );
+			ThrowIfDeleted( "ChangeModel" );
+			_keptModel = model;
+
+			// New mesh instances draw the model's materials; the override list and mesh groups stay
+			if ( ResolvesDraws ) StartResolvingDraws( model );
+			FlagsAtModelChange( model );
+			ModelChangedBounds();
 			NotifyChanged( Rendering.SceneObjectChange.Model );
 
 			OnModelChanged();
@@ -359,22 +432,68 @@ public partial class SceneObject : IHandle
 	}
 
 	/// <summary>
+	/// Every object drawing <paramref name="model"/>, after it was reloaded: as native's resource system gave native objects
+	/// new mesh instances of it (<c>CMeshSystem::ChangeModel</c>, gone with the last of them), their draws, flags and bounds
+	/// are worked out again as after <see cref="Model"/> is set.
+	/// </summary>
+	internal static void ModelReloaded( Model model )
+	{
+		List<SceneObject> drawing = null;
+		foreach ( var world in SceneWorld.All.ToArray() )
+		{
+			lock ( world.InternalSceneObjects )
+			{
+				foreach ( var sceneObject in world.InternalSceneObjects )
+				{
+					if ( sceneObject._alive && sceneObject.Model == model ) (drawing ??= new()).Add( sceneObject );
+				}
+			}
+		}
+
+		foreach ( var sceneObject in drawing ?? [] )
+			sceneObject.ModelReloaded();
+	}
+
+	void ModelReloaded()
+	{
+		if ( Model is not { } model ) return;
+
+		// Native's new mesh instances draw the model's materials (no material group or mesh-instance override); the override
+		// list, per index overrides and mesh groups stay
+		if ( ResolvesDraws ) StartResolvingDraws( model );
+		_materialOverride = null;
+		FlagsAtModelChange( model );
+		ModelChangedBounds();
+		NotifyChanged( Rendering.SceneObjectChange.Model );
+	}
+
+	/// <summary>
 	/// State of all bodygroups of this object's model. You might be looking for <see cref="SceneModel.SetBodyGroup"/>.
 	/// </summary>
 	public ulong MeshGroupMask
 	{
-		get => native.GetCurrentMeshGroupMask();
-		set { native.ResetMeshGroups( value ); NotifyChanged( Rendering.SceneObjectChange.Material ); }
+		get => _meshGroupMask ??= 0;
+		set
+		{
+			ThrowIfDeleted( "ResetMeshGroups" );
+			_meshGroupMask = value;
+			NotifyChanged( Rendering.SceneObjectChange.Material );
+		}
 	}
 
+	int? _lod;
+
 	/// <summary>
-	/// Override current LOD level, -1 to disable.
+	/// Override current LOD level, -1 to disable. Kept here as native keeps it (<c>CSceneObject::SetLOD</c>: anything outside
+	/// 0 to 7 disables it), or read once from native for an object native code made.
 	/// </summary>
 	internal int LodOverride
 	{
+		get => _lod ??= -1;
 		set
 		{
-			native.SetLOD( value );
+			ThrowIfDeleted( "SetLOD" );
+			_lod = value is < 0 or > 7 ? -1 : value;
 			NotifyChanged( Rendering.SceneObjectChange.Settings );
 		}
 	}
@@ -394,11 +513,15 @@ public partial class SceneObject : IHandle
 
 		if ( material != null && material.native.IsValid )
 		{
-			native.SetMaterialOverrideForMeshInstances( material.native );
+			ThrowIfDeleted( "SetMaterialOverrideForMeshInstances" );
+			OverrideMeshInstances( material );
+			FlagsAtMaterialChange();
 			return;
 		}
 
-		native.SetMaterialOverrideForMeshInstances( default );
+		ThrowIfDeleted( "SetMaterialOverrideForMeshInstances" );
+		OverrideMeshInstances( null );
+		FlagsAtMaterialChange();
 	}
 
 	/// <summary>
@@ -406,8 +529,33 @@ public partial class SceneObject : IHandle
 	/// </summary>
 	public void ClearMaterialOverride()
 	{
-		native.ClearMaterialOverrideList();
+		ClearMaterialOverrideList();
 		_materialOverride = default;
+	}
+
+	/// <summary>
+	/// Clear the override list (<c>CSceneObject::ClearMaterialOverrideList</c>), leaving mesh-instance and per index overrides.
+	/// </summary>
+	internal void ClearMaterialOverrideList()
+	{
+		ThrowIfDeleted( "ClearMaterialOverrideList" );
+
+		// Native works the material flags out again only if there was something to clear, and not the translucency flags
+		var had = _overrideList is { Count: > 0 };
+		_overrideList?.Clear();
+		if ( had ) FlagsAtMaterialChange( translucency: false );
+		NotifyChanged( Rendering.SceneObjectChange.Material );
+	}
+
+	/// <summary>
+	/// Override the model's material at <paramref name="index"/> in <see cref="Model.Materials"/>, or stop overriding it for
+	/// null (<c>CSceneObject::SetMaterialOverrideByIndex</c>).
+	/// </summary>
+	internal void SetMaterialOverrideByIndex( int index, Material material )
+	{
+		ThrowIfDeleted( "SetMaterialOverrideByIndex" );
+		SetIndexOverride( index, material is { native.IsValid: true } ? material : null );
+		FlagsAtMaterialChange();
 		NotifyChanged( Rendering.SceneObjectChange.Material );
 	}
 
@@ -421,7 +569,10 @@ public partial class SceneObject : IHandle
 	/// <param name="attributeValue">Value of the attribute to test for.</param>
 	public void SetMaterialOverride( Material material, string attributeName, int attributeValue = 1 )
 	{
-		native.SetMaterialOverride( material?.native ?? IntPtr.Zero, attributeName, attributeValue );
+		StringToken attribute = attributeName;
+		ThrowIfDeleted( "SetMaterialOverride" );
+		SetOverrideEntry( material is { native.IsValid: true } ? material : null, attribute.Value, attributeValue );
+		FlagsAtMaterialChange();
 		NotifyChanged( Rendering.SceneObjectChange.Material );
 	}
 
@@ -430,7 +581,8 @@ public partial class SceneObject : IHandle
 	/// </summary>
 	public void SetMaterialGroup( string name )
 	{
-		native.SetMaterialGroup( name );
+		ThrowIfDeleted( "SetMaterialGroup" );
+		if ( ApplyMaterialGroup( name ) ) FlagsAtMaterialChange();
 		NotifyChanged( Rendering.SceneObjectChange.Material );
 	}
 
@@ -445,8 +597,8 @@ public partial class SceneObject : IHandle
 	/// </summary>
 	public bool Batchable
 	{
-		get => !native.IsNotBatchable();
-		set => native.SetBatchable( value );
+		get => _batchable;
+		set { ThrowIfDeleted( "SetBatchable" ); _batchable = value; }
 	}
 
 	Component _component;
@@ -484,7 +636,9 @@ public partial class SceneObject : IHandle
 	/// </summary>
 	internal void UpdateFlagsBasedOnMaterial()
 	{
-		native.UpdateFlagsBasedOnMaterial();
+		ThrowIfDeleted( "UpdateFlagsBasedOnMaterial" );
+		FlagsAtMaterialChange();
+		NotifyChanged( Rendering.SceneObjectChange.Flags );
 	}
 
 	/// <summary>
@@ -501,15 +655,15 @@ public partial class SceneObject : IHandle
 			Object = obj;
 		}
 
+		// Kept on the object (CurrentFlags), as native's HasFlags: any of them
 		internal bool HasFlag( Rendering.SceneObjectFlags f )
 		{
-			return Object.native.HasFlags( f );
+			return (Object.CurrentFlags & f) != 0;
 		}
 
 		internal void SetFlag( Rendering.SceneObjectFlags f, bool val )
 		{
-			Object.native.ChangeFlags( val ? f : Rendering.SceneObjectFlags.None, f );
-			Object.NotifyChanged( Rendering.SceneObjectChange.Flags );
+			Object.ChangeFlags( val ? f : Rendering.SceneObjectFlags.None, f );
 		}
 
 
@@ -520,6 +674,22 @@ public partial class SceneObject : IHandle
 		{
 			get => HasFlag( Rendering.SceneObjectFlags.CastShadows );
 			set => SetFlag( Rendering.SceneObjectFlags.CastShadows, value );
+		}
+
+		/// <summary>
+		/// Cast shadows from both faces of its triangles, whatever its materials cull, while it still culls everywhere else:
+		/// for a shell modelled inside out, whose roof faces away from the light, or a single-sided wall. Only has an effect
+		/// while it <see cref="CastShadows"/>. Two-sided casters don't instance with ones that cull.
+		/// </summary>
+		public bool CastShadowsTwoSided
+		{
+			get => Object._castShadowsTwoSided;
+			set
+			{
+				if ( Object._castShadowsTwoSided == value ) return;
+				Object._castShadowsTwoSided = value;
+				Object.NotifyChanged( Rendering.SceneObjectChange.Flags );
+			}
 		}
 
 		public bool IsOpaque
@@ -569,10 +739,24 @@ public partial class SceneObject : IHandle
 			set => SetFlag( Rendering.SceneObjectFlags.Skybox3DLayer, value );
 		}
 
+		/// <summary>
+		/// Whether it's lit from a light probe volume. Worked out from its materials; set here, it stays as set until they
+		/// change, and the renderer adds no probe of its own (one a legacy shader's material needs) over it.
+		/// </summary>
 		public bool NeedsLightProbe
 		{
 			get => HasFlag( Rendering.SceneObjectFlags.NeedsLightProbe );
-			set => SetFlag( Rendering.SceneObjectFlags.NeedsLightProbe, value );
+			set
+			{
+				// The renderer reads the choice even where the flag already had the value
+				if ( !Object.LightProbeSetInCode )
+				{
+					Object.LightProbeSetInCode = true;
+					Object.NotifyChanged( Rendering.SceneObjectChange.Flags );
+				}
+
+				SetFlag( Rendering.SceneObjectFlags.NeedsLightProbe, value );
+			}
 		}
 
 		/// <summary>

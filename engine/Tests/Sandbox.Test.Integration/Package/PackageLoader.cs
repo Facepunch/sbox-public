@@ -15,6 +15,13 @@ public partial class PackageLoaderTest
 		AssetDownloadCache.Initialize( dir );
 	}
 
+	/// <summary>A test that fails part way leaves its package mounted, and every later one would fail on it.</summary>
+	[TestCleanup]
+	public void TestCleanup()
+	{
+		PackageManager.UnmountTagged( "client" );
+	}
+
 	private (TypeLibrary TypeLibrary, Sandbox.PackageLoader PackageLoader, Sandbox.PackageLoader.Enroller Enroller) Preamble()
 	{
 		var library = new TypeLibrary();
@@ -60,7 +67,7 @@ public partial class PackageLoaderTest
 
 		Assert.AreEqual( 0, PackageManager.MountedFileSystem.FileCount, "No package files mounted" );
 
-		var p = await PackageManager.InstallAsync( new PackageLoadOptions( packageName, "client" ) );
+		var p = await SteamWorkshop.Install( () => PackageManager.InstallAsync( new PackageLoadOptions( packageName, "client" ) ) );
 		Assert.IsNotNull( p, "Package should not be null" );
 
 		Assert.AreNotEqual( 0, PackageManager.MountedFileSystem.FileCount, "We have package files mounted" );

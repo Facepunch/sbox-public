@@ -21,7 +21,8 @@ public sealed class Permissions : GameObjectSystem<Permissions>, Component.INetw
 	public record Declared( string Name, string Title, string Description );
 
 	static IReadOnlyList<Declared> _declared;
-	static Scene _declaredFor;
+	// Weak, so the last scene goes when the next one loads (or the game closes) even if nothing reads this again
+	static readonly WeakReference<Scene> _declaredFor = new( null );
 
 	public Permissions( Scene scene ) : base( scene )
 	{
@@ -58,10 +59,10 @@ public sealed class Permissions : GameObjectSystem<Permissions>, Component.INetw
 	{
 		get
 		{
-			if ( _declared is null || _declaredFor != Game.ActiveScene )
+			if ( _declared is null || !_declaredFor.TryGetTarget( out var scannedFor ) || scannedFor != Game.ActiveScene )
 			{
 				_declared = FindDeclared();
-				_declaredFor = Game.ActiveScene;
+				_declaredFor.SetTarget( Game.ActiveScene );
 			}
 
 			return _declared;

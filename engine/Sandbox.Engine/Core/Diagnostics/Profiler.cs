@@ -222,10 +222,13 @@ internal static partial class Profiler
 		public readonly List<RawGpuSpan> GpuSpans = new();
 		// Each GPU frame's first host submit and its GPU time
 		public readonly List<(ulong HostTicks, float Ms)> GpuFrameTimes = new();
+		// GpuFrame, GpuFrames and GpuReserved are SampleGpu's, which has no GPU pass source on Borealis yet (GpuPasses)
+#pragma warning disable CS0649
 		public ulong GpuFrame, GpuStopTicks;
 		public int GpuFrames, GpuFramesAtStop, GpuLost;
 		// GPU passes held for an in-memory capture, which count against its instance limit
 		public volatile int GpuReserved;
+#pragma warning restore CS0649
 		// Main thread bytes the profiler allocated at frame boundaries, left out of frame allocations
 		public long ProfilerBytes;
 		public Action FinishAfterGpu;
@@ -467,7 +470,7 @@ internal static partial class Profiler
 			var snapshotMs = Stopwatch.GetElapsedTime( snapshotStart ).TotalMilliseconds;
 			void FinishNow() => Task.Run( () => FinishOnWorker( builder, end, dropped, clockToMs, sites, labels, threads, snapshotMs ) );
 			// The last frames' GPU results come in over the next frames, also for a capture that stopped before its first
-			if ( !GpuProfilerStats.Enabled || _shuttingDown ) FinishNow();
+			if ( !GpuPasses || !GpuProfilerStats.Enabled || _shuttingDown ) FinishNow();
 			else
 			{
 				builder.GpuStopTicks = Native.Now();

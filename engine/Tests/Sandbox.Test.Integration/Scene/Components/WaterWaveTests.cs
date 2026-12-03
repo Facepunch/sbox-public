@@ -14,7 +14,7 @@ public class WaterWaveTests
 	public void ImmersionUsesWaveSurfaceAndVolumeBottom()
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var scene = Scene.CreateEditorScene();
 		using var scope = scene.Push();

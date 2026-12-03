@@ -1,4 +1,4 @@
 "Layer0"
 {
-	"shader"		"shaders/depthaware_mask_cs.shader_c"
+	"shader"		"shaders/passes/frame/depthaware_mask_cs.shader_c"
 }

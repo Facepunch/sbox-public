@@ -82,8 +82,32 @@ static class FrameworkReferences
 			throw new System.Exception( $"Found assembly {name}.dll ({assembly}) - but can't find PortableExecutableReference" );
 		}
 
+		return FromFile( assembly.Location );
+	}
 
-		return MetadataReference.CreateFromFile( assembly.Location );
+	/// <summary>
+	/// A reference read from a file, with the file's time and length when it was read.
+	/// </summary>
+	sealed record FileReference( DateTime WriteTimeUtc, long Length, PortableExecutableReference Reference );
+
+	static readonly System.Collections.Concurrent.ConcurrentDictionary<string, FileReference> fileReferences = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// One reference per file, shared by every compiler: each read copies the whole image (Sandbox.Engine, Roslyn, Sandbox.Tools),
+	/// and every compile looks them up. Read again when the file's time or length changes, after a rebuild.
+	/// </summary>
+	internal static PortableExecutableReference FromFile( string path )
+	{
+		var info = new FileInfo( path );
+		var writeTime = info.LastWriteTimeUtc;
+		var length = info.Length;
+
+		if ( fileReferences.TryGetValue( path, out var cached ) && cached.WriteTimeUtc == writeTime && cached.Length == length )
+			return cached.Reference;
+
+		var reference = MetadataReference.CreateFromFile( path );
+		fileReferences[path] = new FileReference( writeTime, length, reference );
+		return reference;
 	}
 
 	private static List<string> LoadEmbeddedReferenceAssemblies()

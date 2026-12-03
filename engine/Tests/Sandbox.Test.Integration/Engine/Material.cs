@@ -13,7 +13,7 @@ public class MaterialTest
 	public void ShaderNameTracksShaderChangesAndReloads()
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var material = Material.Load( "materials/water/blue.water.vmat" ).CreateCopy();
 		try
@@ -36,6 +36,33 @@ public class MaterialTest
 	}
 
 	/// <summary>
+	/// A material of a shader only a Slang module describes reports vertex inputs to code that builds vertex buffers for it
+	/// (Hammer's meshes): the standard position, uv and tangent frame, and the mesh streams its module reads (blendable's
+	/// vertex paint). With none, Hammer built no vertex layout and drew no map geometry.
+	/// </summary>
+	[TestMethod]
+	public void SlangModuleMaterialsReportVertexInputs()
+	{
+		if ( !Graphics.IsAvailable )
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
+
+		var standard = Material.Create( "slang_inputs_complex", "shaders/complex.shader" );
+		try
+		{
+			var semantics = standard.native.GetVertexInputSemantics();
+			Assert.AreEqual( "PosXyz,LowPrecisionUv,OptionallyCompressedTangentFrame", semantics );
+		}
+		finally
+		{
+			standard.Destroy();
+		}
+
+		var blend = Material.Load( "materials/dev/simple/simple_blend.vmat" );
+		var blendSemantics = blend.native.GetVertexInputSemantics().Split( ',' );
+		CollectionAssert.IsSubsetOf( new[] { "PosXyz", "LowPrecisionUv", "OptionallyCompressedTangentFrame", "VertexPaintBlendParams", "VertexPaintTintColor" }, blendSemantics );
+	}
+
+	/// <summary>
 	/// Anonymous copies have distinct paths and leave the source lookup intact, including after destruction.
 	/// </summary>
 	[TestMethod]
@@ -44,7 +71,7 @@ public class MaterialTest
 	public void CopiesPreserveSourceLookup( string path )
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var source = Material.Load( path );
 		Assert.IsTrue( source.IsValid && !source.IsError );

@@ -1,408 +1,151 @@
-//=========================================================================================================================
-// Optional
-//=========================================================================================================================
-HEADER
+import sbox.surface.v1;
+
+[StreamWhen( Stream.Color, "Animation == 1" ), ShaderFlagIf( "alphatest", "UseAlphaTest" ), ShaderFlagIf( "AnimatesVertices", "Animation" ),
+	ShaderFlag( "VertexNeedsPropOrigin" ), AttributeExpression( "DoNotCastShadows", "F_DO_NOT_CAST_SHADOWS" ), ShaderFlag( "SupportsMappingDimensions" ),
+	AttributeExpression( "renderbackfaces", "RenderBackfaces" )]
+public struct Foliage : ISurface
 {
-	Description = "Foliage shader for s&box";
-    DevShader = true;
-    DebugInfo = false;
-}
+	[Group( "Rendering" ), Feature( "F_ALPHA_TEST" ), AlphaTest] bool UseAlphaTest;
+	[Group( "Foliage Animation" ), Feature( "F_FOLIAGE_ANIMATION" ), Options( "None | Vertex Color Based | Trunk Only" ), Range( 0, 2 )] int Animation;
+	[Group( "Rendering" ), Feature( "F_TRANSMISSIVE" )] bool Transmissive;
+	[Group( "Rendering" ), Feature( "F_GRAZING_FADE" )] bool GrazingFade;
+	[Group( "Rendering" ), Feature( "F_RENDER_BACKFACES" ), TwoSided] bool RenderBackfaces;
 
-//=========================================================================================================================
-// Optional
-//=========================================================================================================================
-FEATURES
-{
-    #include "common/features.hlsl"
-    Feature( F_ALPHA_TEST, 0..1, "Rendering" );
-    Feature( F_FOLIAGE_ANIMATION, 0..2( 0 = "None", 1 = "Vertex Color Based", 2 = "Trunk Only" ), "Foliage Animation" );
-    Feature( F_TRANSMISSIVE, 0..1, "Rendering" );
-    Feature( F_GRAZING_FADE, 0..1, "Rendering" );    
-}
+	// The common inputs: colour with opacity, normal with tint mask, roughness/metalness/occlusion/transmission
+	[Group( "Material", 10 ), Opacity, TextureAttribute( "RepresentativeTexture" )] Texture2D Color;
+	[Group( "Material", 10 )] Texture2D Normal;
+	[Group( "Material", 10 )] Rma Rma;
+	[Group( "Material", 10, 90 ), Source( "g_flTintColor" ), Color] float3 TintColor = float3( 1, 1, 1 );
+	[Group( "Fog", 300 )] bool FogEnabled = true;
 
-//=========================================================================================================================
-// Optional
-//=========================================================================================================================
-MODES
-{
-    Forward();													    // Indicates this shader will be used for main rendering
-    Depth( S_MODE_DEPTH );
-	ToolsShadingComplexity( "tools_shading_complexity.shader" ); 	// Shows how expensive drawing is in debug view
-}
+	[Group( "Foliage" ), Range( 0, 1 ), ShowIf( "Transmissive != 0" )] float WrapAmount = 0.5;
+	[Group( "Foliage" ), Range( 0, 1 ), ShowIf( "Transmissive != 0" )] float WrapStrength = 0.3;
+	[Group( "Foliage" ), Range( 0, 2 )] float RimStrength = 0;
+	[Group( "Foliage" ), Range( 1, 8 )] float RimPower = 4;
+	[Group( "Foliage" ), Range( 0, 0.5 )] float AmbientBoost = 0;
+	[Group( "Foliage" ), Range( 100, 2000 )] float DetailFadeDistance = 500;
+	[Group( "Foliage" ), Range( 0, 1 )] float MinRoughness = 0.5;
+	[Group( "Foliage" ), Range( 0, 0.5 )] float NormalVariation = 0.1;
+	[Group( "Foliage" ), Range( 0, 1 )] float GrassNormalUp = 0;
+	[Group( "Foliage" ), Range( 0, 1 )] float SpecularOcclusion = 0;   // Retained for material compatibility.
 
-//=========================================================================================================================
-COMMON
-{
-    #include "common/shared.hlsl"
+	[Group( "Material", 10 ), When( "Transmissive" ), Input( Inputs.TransmissiveColor, "Material", 10, 60 ), Channel( Mask.RGB, Inputs.TransmissiveColor )] Texture2D TransmissiveColor;
+	[Group( "Transmissive" ), Range( 0, 10 ), ShowIf( "Transmissive != 0" )] float TransmissionScale = 1;
 
-    StaticCombo( S_FOLIAGE_ANIMATION, F_FOLIAGE_ANIMATION, Sys( ALL ) );
-}
+	// Relax the cutoff with distance to avoid popping between LODs.
+	[Group( "Translucent" ), Range( 0.01, 0.99 ), ShowIf( "UseAlphaTest != 0" )] float AlphaTestReference = 0.5;
+	[Group( "Translucent" ), Range( 0, 1 ), ShowIf( "UseAlphaTest != 0" )] float AntiAliasedEdgeStrength = 1;   // Retained for material compatibility.
+	[Group( "Alpha Test" ), Range( 0, 5000 ), ShowIf( "UseAlphaTest != 0" )] float AlphaDistanceStart = 500;
+	[Group( "Alpha Test" ), Range( 0, 10000 ), ShowIf( "UseAlphaTest != 0" )] float AlphaDistanceEnd = 2000;
 
-//=========================================================================================================================
+	// Leaf cards fade out as they turn edge-on (F_GRAZING_FADE)
+	[Group( "Grazing Fade" ), Range( 0, 1 ), ShowIf( "GrazingFade != 0" )] float GrazingFadeStart = 0.5;
+	[Group( "Grazing Fade" ), Range( 0, 1 ), ShowIf( "GrazingFade != 0" )] float GrazingFadeEnd = 0.1;
 
-struct VertexInput
-{
-	#include "common/vertexinput.hlsl"
+	// Vertex red and green scale edge and branch bending. Blue sets the phase.
+	[Group( "Foliage Animation", 10 ), Subgroup( "Detail" ), Range( 0.1, 5 ), ShowIf( "Animation == 1" )] float EdgeFrequency = 1;
+	[Group( "Foliage Animation", 10 ), Subgroup( "Detail" ), Range( 0, 1 ), ShowIf( "Animation == 1" )] float EdgeAmplitude = 0.1;
+	[Group( "Foliage Animation", 10 ), Subgroup( "Detail" ), Range( 0.1, 5 ), ShowIf( "Animation == 1" )] float BranchFrequency = 0.5;
+	[Group( "Foliage Animation", 10 ), Subgroup( "Detail" ), Range( 0, 1 ), ShowIf( "Animation == 1" )] float BranchAmplitude = 0.1;
+	[Group( "Foliage Animation", 20 ), Subgroup( "Trunk" ), Range( 0, 25 ), ShowIf( "Animation != 0" )] float SwayStrength = 1;
+	[Group( "Foliage Animation", 20 ), Subgroup( "Trunk" ), Range( 0, 10 ), ShowIf( "Animation != 0" )] float SwaySpeed = 1;
 
-    #if S_FOLIAGE_ANIMATION == 1
-        float4 vColor : COLOR0 < Semantic( Color ); >;
-    #endif
-};
-
-//=========================================================================================================================
-
-struct PixelInput
-{
-	#include "common/pixelinput.hlsl"
-};
-
-//=========================================================================================================================
-
-VS
-{
-	#include "common/vertex.hlsl"
-	#include "common/trunk_bending.hlsl"
-
-    #if S_FOLIAGE_ANIMATION > 0
-        float g_flSwayStrength < Default( 1.0 ); Range( 0.0, 25.0 ); UiGroup( "Foliage Animation,20/Trunk" ); >;
-        float g_flSwaySpeed < Default( 1.0 ); Range( 0.0, 10.0 ); UiGroup( "Foliage Animation,20/Trunk" ); >;
-    #endif
-
-    // Vertex Color
-    #if S_FOLIAGE_ANIMATION == 1
-
-    float g_flEdgeFrequency < Default( 1.0 ); Range( 0.1, 5.0 ); UiGroup( "Foliage Animation,10/Detail" ); >;
-    float g_flEdgeAmplitude < Default( 0.1 ); Range( 0.0, 1.0 ); UiGroup( "Foliage Animation,10/Detail" ); >;
-    float g_flBranchFrequency < Default( 0.5 ); Range( 0.1, 5.0 ); UiGroup( "Foliage Animation,10/Detail" ); >;
-    float g_flBranchAmplitude < Default( 0.1 ); Range( 0.0, 1.0 ); UiGroup( "Foliage Animation,10/Detail" ); >;
-
-    float4 SmoothCurve( float4 x )
-    {
-        return x * x * ( 3.0 - 2.0 * x );
-    }
-
-    float4 TriangleWave( float4 x )
-    {
-        return abs( frac( x + 0.5 ) * 2.0 - 1.0 );
-    }
-
-    float4 SmoothTriangleWave( float4 x )
-    {
-        return SmoothCurve( TriangleWave( x ) );
-    }
-
-    // High-frequency displacement used in Unity's TerrainEngine; based on "Vegetation Procedural Animation and Shading in Crysis"
-    // http://developer.nvidia.com/gpugems/GPUGems3/gpugems3_ch16.html
-    void FoliageDetailBending( inout float3 vPositionOs, float3 vNormalOs, float3 vVertexColor, float3x4 matObjectToWorld, float3 vWind )
-    {
-        const float4 vFoliageFreqs = float4( 1.975, 0.793, 0.375, 0.193 );
-
-        // Attenuation and phase offset is encoded in the vertex color
-        const float flEdgeAtten = vVertexColor.r;
-        const float flBranchAtten = vVertexColor.g;
-        const float flDetailPhase = vVertexColor.b;
-
-        // Material defined frequency and amplitude
-        const float flEdgeAmp = g_flEdgeAmplitude;
-        const float flBranchAmp = g_flBranchAmplitude;
-
-        // Phases
-        float flObjPhase = dot( mul( matObjectToWorld, float4( 0, 0, 0, 1 ) ), 1 );
-        float flBranchPhase = flDetailPhase + flObjPhase;
-        float flVtxPhase = dot( vPositionOs.xyz, flDetailPhase + flBranchPhase );
-
-        const float maxPhase = 50000.0f;
-
-        float2 vTime = g_flTime * float2( g_flEdgeFrequency, g_flBranchFrequency );
-        float2 vPhaseOffset = fmod( float2( flVtxPhase, flBranchPhase ), maxPhase );
-        float2 vWavesIn = vTime + vPhaseOffset;
-
-        float4 vWaves = frac( vWavesIn.xxyy * vFoliageFreqs ) * 2.0 - 1.0;
-        vWaves = SmoothTriangleWave( vWaves );
-        float2 vWavesSum = vWaves.xz + vWaves.yw;
-
-        float flWindIntensity = saturate( length( vWind ) * 0.2 );
-
-        float flBranchWindBend = 1.0f - abs( dot( normalize( vWind.xyz + 0.001 ), normalize( float3( vPositionOs.xy, 0.0f ) + 0.001 ) ) );
-        flBranchWindBend *= flBranchWindBend;
-
-        vPositionOs.xyz += vWavesSum.x * flEdgeAtten * flEdgeAmp * flWindIntensity * vNormalOs.xyz;
-        vPositionOs.xyz += vWavesSum.y * flBranchAtten * flBranchAmp * flWindIntensity * float3( 0.0f, 0.0f, 1.0f );
-        vPositionOs.xyz += vWavesSum.y * flBranchAtten * flBranchAmp * flBranchWindBend * flWindIntensity * vWind.xyz;
-    }
-#endif
-	//
-	// Main
-	//
-	PixelInput MainVs( VertexInput i )
+	public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
 	{
-		PixelInput o = ProcessVertex( i );
+		float4 color = i.Sample( Color, i.Uv );
+		float4 normal = i.Sample( Normal, i.Uv );
+		float4 rma = i.Sample( Rma, i.Uv );
 
-#if ( S_FOLIAGE_ANIMATION > 0 )
-        float3 vPositionOs = i.vPositionOs.xyz;
-        float3x4 matObjectToWorld = GetTransformMatrix( i.nInstanceTransformID );
-        float3 vWind = g_vWindDirection.xyz * g_vWindStrengthFreqMulHighStrength.x;
+		o.Albedo = color.rgb * TintColor * i.VertexTint.rgb;
+		o.Opacity = color.a;
+		o.Metalness = rma.g;
+		o.Roughness = max( rma.r, MinRoughness );
+		o.AmbientOcclusion = rma.b;
+		o.Transmission = rma.a;
+		o.TintMask = normal.a;
 
-        // trunk bending
-        ApplyTrunkBending( vPositionOs, g_flSwayStrength, g_flSwaySpeed, vWind, g_flTime );
+		o.Normal = i.NormalFromMap( normal.xyz );
+		o.Normal = normalize( lerp( o.Normal, float3( 0, 0, 1 ), GrassNormalUp ) );
 
-#if ( S_FOLIAGE_ANIMATION == 1 )
-        float3 vNormalOs;
-        float4 vTangentUOs_flTangentVSign;
-        VS_DecodeObjectSpaceNormalAndTangent( i, vNormalOs, vTangentUOs_flTangentVSign );
-
-        // Leaf detail needs vertex colors; trunk-only animation works with existing bark meshes.
-        FoliageDetailBending( vPositionOs, vNormalOs, i.vColor.xyz, matObjectToWorld, vWind );
-#endif
-
-        o.vPositionWs = mul( matObjectToWorld, float4( vPositionOs.xyz, 1.0 ) );
-	    o.vPositionPs.xyzw = Position3WsToPs( o.vPositionWs.xyz );
-#endif
-
-		// Add your vertex manipulation functions here
-		return FinalizeVertex( o );
-	}
-}
-
-//=========================================================================================================================
-
-PS
-{
-	// Foliage animation uses the prop origin, so we tag this so we don't combine this with other meshes
-	BoolAttribute( VertexNeedsPropOrigin, true );
-
-	#include "common/utils/Material.CommonInputs.hlsl"
-	#include "common/pixel.hlsl"
-	#include "common/classes/Light.hlsl"
-
-	StaticCombo( S_ALPHA_TEST, F_ALPHA_TEST, Sys( ALL ) );
-	StaticCombo( S_TRANSMISSIVE, F_TRANSMISSIVE, Sys( ALL ) );
-	StaticCombo( S_GRAZING_FADE, F_GRAZING_FADE, Sys( ALL ) );
-	StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) ); // i.face, so Material::Init flips the back face's normal
-
-	RenderState( CullMode, F_RENDER_BACKFACES ? NONE : DEFAULT );
-
-	#if ( S_MODE_DEPTH == 0 )
-		RenderState( DepthFunc, EQUAL );
-		RenderState( DepthWriteEnable, false );
-	#endif
-
-	#if S_ALPHA_TEST
-		TextureAttribute( LightSim_Opacity_A, g_tColor );
-		float g_flAlphaDistanceStart < Default( 500.0 ); Range( 0.0, 5000.0 ); UiGroup( "Alpha Test" ); >;
-		float g_flAlphaDistanceEnd < Default( 2000.0 ); Range( 0.0, 10000.0 ); UiGroup( "Alpha Test" ); >;
-	#endif
-
-	float g_flWrapAmount < Default( 0.5 ); Range( 0.0, 1.0 ); UiGroup( "Foliage" ); >;
-	float g_flWrapStrength < Default( 0.3 ); Range( 0.0, 1.0 ); UiGroup( "Foliage" ); >;
-
-	float g_flRimStrength < Default( 0.0 ); Range( 0.0, 2.0 ); UiGroup( "Foliage" ); >;
-	float g_flRimPower < Default( 4.0 ); Range( 1.0, 8.0 ); UiGroup( "Foliage" ); >;
-
-	float g_flAmbientBoost < Default( 0.0 ); Range( 0.0, 0.5 ); UiGroup( "Foliage" ); >;
-	float g_flDetailFadeDistance < Default( 500.0 ); Range( 100.0, 2000.0 ); UiGroup( "Foliage" ); >;
-	float g_flMinRoughness < Default( 0.5 ); Range( 0.0, 1.0 ); UiGroup( "Foliage" ); >;
-	float g_flNormalVariation < Default( 0.1 ); Range( 0.0, 0.5 ); UiGroup( "Foliage" ); >;
-	float g_flGrassNormalUp < Default( 0.0 ); Range( 0.0, 1.0 ); UiGroup( "Foliage" ); >;
-	float g_flSpecularOcclusion < Default( 0.0 ); Range( 0.0, 1.0 ); UiGroup( "Foliage" ); >;
-
-	#if S_GRAZING_FADE
-		float g_flGrazingFadeStart < Default( 0.5 ); Range( 0.0, 1.0 ); UiGroup( "Grazing Fade" ); >;
-		float g_flGrazingFadeEnd < Default( 0.1 ); Range( 0.0, 1.0 ); UiGroup( "Grazing Fade" ); >;
-	#endif
-
-	#if S_TRANSMISSIVE
-		CreateInputTexture2D( TextureTransmissiveColor, Srgb, 8, "", "_color", "Material,10/60", Default3( 1.0, 1.0, 1.0 ) );
-		Texture2D g_tTransmissiveColor < Channel( RGB, Box( TextureTransmissiveColor ), Srgb ); OutputFormat( BC7 ); SrgbRead( true ); >;
-		float g_flTransmissionScale < Default( 1.0 ); Range( 0.0, 10.0 ); UiGroup( "Transmissive" ); >;
-	#endif
-
-	#if S_ALPHA_TEST
-
-	// Relaxes the alpha cutoff with distance so foliage doesn't pop as geometry LODs change.
-	// The shared coverage path tests against the fixed g_flAlphaTestReference, so scale opacity by
-	// the ratio instead of passing a relaxed reference. The scale cancels out of the
-	// derivative-sharpening term, exactly so at g_flAntiAliasedEdgeStrength 1 and approximately
-	// below it, where the result blends back toward the scaled raw opacity.
-	float DistanceAlphaScale( float dist )
-	{
-		float distFactor = saturate( ( dist - g_flAlphaDistanceStart ) / max( g_flAlphaDistanceEnd - g_flAlphaDistanceStart, 0.001 ) );
-		float alphaRef = lerp( g_flAlphaTestReference, 0.1, distFactor );
-		return g_flAlphaTestReference / max( alphaRef, 0.001 );
-	}
-
-	#endif
-
-	#if S_GRAZING_FADE
-	// Fades leaf cards out as they turn edge-on, where a flat card reads wrong.
-	// Derives from the face normal, so it's constant across a triangle. Apply it to the final
-	// coverage, never to opacity before the sharpening: a per-triangle constant cancels out of
-	// fwidth() there, which erodes the card inward from its edges instead of fading it.
-	float GrazingAngleFade( float3 positionWs, float3 viewDir )
-	{
-		float3 geometricNormal = normalize( cross( ddx( positionWs ), ddy( positionWs ) ) );
-		float NdotV = abs( dot( geometricNormal, viewDir ) );
-		return saturate( ( NdotV - g_flGrazingFadeEnd ) / max( g_flGrazingFadeStart - g_flGrazingFadeEnd, 0.001 ) );
-	}
-	#endif
-
-	// Per-light foliage shading: wrap-diffuse + Dice/Frostbite back-scatter translucency.
-	// Added as emission on top of the standard direct lighting done inside ShadingModelStandard::Shade.
-	// Called once for sunlight (sourced from DirectionalLightCB) and once per cluster light.
-	// Wrap reference: https://developer.nvidia.com/gpugems/gpugems/part-iii-materials/chapter-16-real-time-approximations-subsurface-scattering
-	// SSS reference:  https://colinbarrebrisebois.com/2011/03/07/gdc-2011-approximating-translucency-for-a-fast-cheap-and-convincing-subsurface-scattering-look/
-	void ApplyFoliageLighting( inout Material m, float3 lightDir, float3 lightColor, float attenuation, float visibility, float3 viewDir, float3 transmissionTint, bool isSun )
-	{
-		const float flSunlightBoost = 1.5;
-		const float flSunlightShadowLeak = 0.2;
-		const float flSSSDistortion = 0.2;
-		const float flSSSPower = 3.0;
-		const float flSSSScale = 1.0;
-		const float flSSSAmbient = 0.1;
-
-
-		float boost = isSun ? flSunlightBoost : 1.0;
-
-		// Sunlight still scatters through leaves that are shadowed by other foliage — let a fraction through.
-		// Regular lights respect their shadow fully.
-		float scatterShadow = isSun ? lerp( flSunlightShadowLeak, 1.0, visibility ) : visibility;
-		float lightMask = attenuation * scatterShadow;
-
-		// Wrapped diffuse — soft half-lambert fill past the terminator. Ignores shadows by design.
-		if ( g_flWrapStrength > 0.0 )
+		if ( NormalVariation > 0.0 )
 		{
-			float NdotL = dot( m.Normal, lightDir );
-			float wrapped = saturate( ( NdotL + g_flWrapAmount ) / ( 1.0 + g_flWrapAmount ) );
-			float wrapContribution = max( wrapped - saturate( NdotL ), 0.0 );
-			m.Emission += m.Albedo * lightColor * wrapContribution * g_flWrapStrength * attenuation * boost;
+			float2 cell = floor( i.Uv * 2.0 );
+			float angle = frac( sin( dot( cell, float2( 12.9898, 78.233 ) ) ) * 43758.5453 ) * 6.283;
+			o.Normal = normalize( o.Normal + i.TangentU * cos( angle ) * NormalVariation + i.TangentV * sin( angle ) * NormalVariation );
 		}
 
-		#if S_TRANSMISSIVE
-			float3 scatterDir = normalize( lightDir + m.Normal * flSSSDistortion );
-			float backlit = pow( saturate( dot( viewDir, -scatterDir ) ), flSSSPower ) * flSSSScale;
-			m.Emission += m.Albedo * transmissionTint * lightColor * ( backlit + flSSSAmbient ) * lightMask * g_flTransmissionScale * boost;
-		#endif
+		// Scale opacity so the pass cutoff falls at the material's distance-adjusted edge. The scale cancels in
+		// derivative sharpening.
+		float distance = saturate( ( i.ViewDistance - AlphaDistanceStart ) / max( AlphaDistanceEnd - AlphaDistanceStart, 0.001 ) );
+		o.Opacity *= i.AlphaReference / max( lerp( AlphaTestReference, 0.1, distance ), 0.001 );
+
+		// Apply the grazing fade to triangle coverage after the alpha cutoff.
+		if ( GrazingFade )
+			o.Coverage = saturate( ( abs( dot( i.FaceNormal, i.View ) ) - GrazingFadeEnd ) / max( GrazingFadeStart - GrazingFadeEnd, 0.001 ) );
+
+		if ( RimStrength > 0.0 && i.ViewDistance < DetailFadeDistance * 10.0 )
+			o.Emission += o.Albedo * pow( 1.0 - saturate( dot( o.Normal, i.View ) ), RimPower ) * RimStrength;
+
+		if ( AmbientBoost > 0.0 )
+			o.Emission += o.Albedo * AmbientBoost;
+
 	}
 
-	// https://www.ronja-tutorials.com/post/012-fresnel/
-	void ApplyRimLighting( inout Material m, float3 viewDir )
+	// Only the sun contributes wrap lighting and back-scattered transmission.
+	public float3 SunLight( SurfaceOutput m, SurfaceInput i, LightSample light )
 	{
-		if ( g_flRimStrength <= 0.0 )
-			return;
+		if ( !Transmissive ) return 0;
 
-		float rim = 1.0 - saturate( dot( m.Normal, viewDir ) );
-		rim = pow( rim, g_flRimPower );
-		m.Emission += m.Albedo * rim * g_flRimStrength;
+		const float boost = 1.5;
+		float scatterShadow = lerp( 0.2, 1.0, light.Visibility );
+		float3 result = 0;
+
+		if ( WrapStrength > 0.0 )
+		{
+			float ndl = dot( m.Normal, light.Direction );
+			float wrapped = saturate( ( ndl + WrapAmount ) / ( 1.0 + WrapAmount ) );
+			result += m.Albedo * light.Color * max( wrapped - saturate( ndl ), 0.0 ) * WrapStrength * light.Attenuation * boost;
+		}
+
+		{
+			float3 tint = i.Sample( TransmissiveColor, i.Uv ).rgb;
+			float3 scatter = normalize( light.Direction + m.Normal * 0.2 );
+			float backlit = pow( saturate( dot( i.View, -scatter ) ), 3.0 );
+			result += m.Albedo * tint * light.Color * ( backlit + 0.1 ) * light.Attenuation * scatterShadow * TransmissionScale * boost;
+		}
+
+		return result;
 	}
-	
-	// Force early-z in forward pass
-	#if ( S_MODE_DEPTH == 0 )
-		[earlydepthstencil]
-	#endif
-	float4 MainPs( PixelInput i ) : SV_Target0
+
+	// Trunk bending (common/trunk_bending.hlsl) then detail bending (foliage.shader's FoliageDetailBending)
+	public float3 Displace( VertexSurfaceInput v )
 	{
-		// Finish transmission sampling before material and lighting evaluation.
-		#if S_TRANSMISSIVE
-			float3 transmissiveColor = g_tTransmissiveColor.Sample( TextureFiltering, i.vTextureCoords.xy ).rgb;
-			float transmission = dot( transmissiveColor, float3( 0.299, 0.587, 0.114 ) );
-		#else
-			float3 transmissiveColor = 1.0;
-			float transmission = 0.0;
-		#endif
+		float3 position = v.Position;
+		if ( Animation == 0 ) return position;
 
-		Material m = Material::From( i );
+		float bend = position.z * SwayStrength * 0.0001;
+		bend *= bend;
+		float windStrength = length( v.Wind );
+		float3 windDirection = windStrength > 0.01 ? v.Wind / windStrength : float3( 1, 0, 0 );
+		float sway = sin( v.Time * SwaySpeed ) + sin( v.Time * SwaySpeed * 0.7 ) * 0.5;
+		position.xy += windDirection.xy * bend * ( windStrength + sway );
 
-		// Roughness floor
-		m.Roughness = max( m.Roughness, g_flMinRoughness );
+		const float4 frequencies = float4( 1.975, 0.793, 0.375, 0.193 );
+		float branchPhase = v.MeshColor.b + dot( v.ObjectOrigin, 1 );
+		float vertexPhase = dot( position, v.MeshColor.b + branchPhase );
+		float2 phase = fmod( float2( vertexPhase, branchPhase ), 50000.0 );
+		float4 waves = frac( ( v.Time * float2( EdgeFrequency, BranchFrequency ) + phase ).xxyy * frequencies ) * 2.0 - 1.0;
+		waves = abs( frac( waves + 0.5 ) * 2.0 - 1.0 );
+		waves = waves * waves * ( 3.0 - 2.0 * waves );
+		float2 sum = waves.xz + waves.yw;
 
-		// Grass normal
-		m.Normal = normalize( lerp( m.Normal, float3( 0, 0, 1 ), g_flGrassNormalUp ) );
+		float windIntensity = saturate( windStrength * 0.2 );
+		float branchBend = 1.0 - abs( dot( normalize( v.Wind + 0.001 ), normalize( float3( position.xy, 0.0 ) + 0.001 ) ) );
+		branchBend *= branchBend;
 
-		// Normal variation
-		if ( g_flNormalVariation > 0.0 )
-		{
-			float2 uv = floor( m.TextureCoords * 2.0 );
-			float hash = frac( sin( dot( uv, float2( 12.9898, 78.233 ) ) ) * 43758.5453 );
-			float angle = hash * 6.283;
-			float2 offset = float2( cos( angle ), sin( angle ) );
-			m.Normal = normalize( m.Normal + m.WorldTangentU * offset.x * g_flNormalVariation + m.WorldTangentV * offset.y * g_flNormalVariation );
-		}
-
-		float3 viewDir = normalize( g_vCameraPositionWs - m.WorldPosition );
-
-		// Preserve bark's view-dependent specular occlusion using the material AO.
-		if ( g_flSpecularOcclusion > 0.0 )
-		{
-			float NdotV = saturate( dot( m.Normal, viewDir ) );
-			float exponent = exp2( -16.0 * m.Roughness - 1.0 );
-			float occlusion = saturate( pow( NdotV + m.AmbientOcclusion, exponent ) - 1.0 + m.AmbientOcclusion );
-			m.AmbientOcclusion *= lerp( 1.0, occlusion, g_flSpecularOcclusion );
-		}
-
-		float dist = length( i.vPositionWithOffsetWs.xyz );
-		bool closeUp = dist < g_flDetailFadeDistance * 10.0f;
-
-		#if S_GRAZING_FADE
-			float flGrazingFade = GrazingAngleFade( m.WorldPosition, viewDir );
-
-			// Without alpha test there's no alpha-to-coverage to carry a partial fade.
-			#if S_ALPHA_TEST
-				bool bFadeViaCoverage = ( g_nMSAASampleCount > 1 );
-			#else
-				bool bFadeViaCoverage = false;
-			#endif
-
-			// Spent as sub-pixel coverage below when we have samples for it, otherwise cut at the
-			// halfway point. The fade is constant per triangle, so the cut drops a whole card at once.
-			clip( flGrazingFade - ( bFadeViaCoverage ? ( 1.0 / 255.0 ) : 0.5 ) );
-		#endif
-
-		#if S_ALPHA_TEST
-			m.Opacity *= DistanceAlphaScale( dist );
-		#endif
-
-		#if S_TRANSMISSIVE
-			if ( g_DirectionalLightEnabled )
-			{
-				float3 sunDir = -normalize( g_DirectionalLightDirection.xyz );
-				float3 sunColor = g_DirectionalLightColor.rgb;
-				[branch]
-				if ( LightModulators::Active() )
-					sunColor *= LightModulators::EvaluateSun( m.WorldPosition, sunDir );
-				float sunVis = DirectionalLightShadow::GetVisibilityWithOffset( m.WorldPositionWithOffset, NormalizeSafe( m.GeometricNormal ), m.ScreenPosition );
-				ApplyFoliageLighting( m, sunDir, sunColor, 1.0, sunVis, viewDir, transmissiveColor, true );
-			}
-		#endif
-
-		// Cluster lights (dynamic + indexed static) — wrap + SSS per light.
-		/*const float3 vReceiverNormalWs = ComputeShadowReceiverNormal( m.WorldPosition );
-		uint lightCount = Light::Count( m.ScreenPosition );
-		[loop]
-		for ( uint li = 0; li < lightCount; li++ )
-		{
-			Light light = Light::From( m.WorldPosition, m.ScreenPosition, li, m.LightmapUV, vReceiverNormalWs );
-			if ( light.Attenuation <= 0.0 )
-				continue;
-
-			ApplyFoliageLighting( m, light.Direction, light.Color, light.Attenuation, light.Visibility, viewDir, transmissiveColor, false );
-		}*/
-
-		if ( closeUp )
-			ApplyRimLighting( m, viewDir );
-
-		if ( g_flAmbientBoost > 0.0 )
-			m.Emission += m.Albedo * g_flAmbientBoost;
-
-		// Shade() runs the shared alpha-to-coverage path and returns the coverage in alpha.
-		float4 output = ShadingModelStandard::Shade( i, m );
-
-		#if ( S_GRAZING_FADE && S_ALPHA_TEST )
-			// Spend the fade as sub-pixel coverage so MSAA resolves it as translucency instead of a
-			// dither pattern. Must come after Shade() has sharpened the edge, see GrazingAngleFade.
-			if ( bFadeViaCoverage )
-				output.a *= flGrazingFade;
-		#endif
-
-		return output;
+		position += sum.x * v.MeshColor.r * EdgeAmplitude * windIntensity * v.Normal;
+		position += sum.y * v.MeshColor.g * BranchAmplitude * windIntensity * float3( 0, 0, 1 );
+		position += sum.y * v.MeshColor.g * BranchAmplitude * branchBend * windIntensity * v.Wind;
+		return position;
 	}
 }

@@ -40,7 +40,8 @@ public partial class BaseNpc : IScenePhysicsEvents
 	// Our own body rides along fixed to the pelvis, so whatever held it still holds the ragdoll
 	private const float KnockdownRootMass = 5f;
 
-	internal enum KnockdownStates { None, Down, GettingUp }
+	// Exposed so the network serializer can send the synced state below
+	[Expose] internal enum KnockdownStates { None, Down, GettingUp }
 
 	[Sync( SyncFlags.FromHost )] private int NetworkKnockdownState { get; set; }
 

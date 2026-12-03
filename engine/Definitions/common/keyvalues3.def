@@ -53,6 +53,12 @@ native class KeyValues3
 	KeyValues3 GetMember( int idx );
 	stable string GetMemberName( int idx );
 
+	int GetBinaryBlobSize();
+	inline void CopyBinaryBlob( CastTo[byte*] void* dst, int size )
+	{
+		if ( size > 0 && size <= self->GetBinaryBlobSize() ) V_memcpy( dst, self->GetBinaryBlobBase(), size );
+	}
+
 	inline byte[] Save()
 	{
 		CUtlBuffer kv3DataBuf;

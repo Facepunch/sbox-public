@@ -90,6 +90,9 @@ static class StartupLoadProject
 		CompileGroup.SuppressBuildNotifications = false;
 
 		IsLoading = false;
+
+		// The project's own VFX shaders, listed once with an offer to upgrade them (unless it said not to ask)
+		ShaderUpgrade.PromptForProject( Project.Current?.GetRootPath() );
 	}
 
 	/// <summary>
@@ -314,6 +317,7 @@ static class StartupLoadProject
 		{
 			Step( "Compiling shaders" );
 			await CompileAllShaders();
+			await GameSlangShaders.StartupAsync();
 
 			Step( "Compiling assets" );
 			await EditorContentBuild.Startup( project );
@@ -379,6 +383,10 @@ static class StartupLoadProject
 	{
 		var projectDir = Path.GetFullPath( Project.Current.RootDirectory.FullName );
 
+		// As GameSlangShaders compiles them after: with other roots, the two disagree on the sources a compile embeds and
+		// each rewrote the other's compiled file on every launch
+		GameSlangShaders.UseProjectContentRoots();
+
 		var sw = Stopwatch.StartNew();
 
 		// Ask for the source path now rather than using AbsoluteSourcePath, which is cached from the asset's last update
@@ -396,7 +404,6 @@ static class StartupLoadProject
 		options.ConsoleOutput = false;
 
 		FastTimer timer = FastTimer.StartNew();
-		using var includeCache = Sandbox.Engine.Shaders.ShaderCompile.BeginIncludeCache( batch: true );
 		for ( int i = 0; i < gr.Length; i++ )
 		{
 			var (asset, sourcePath) = gr[i];
@@ -404,6 +411,7 @@ static class StartupLoadProject
 			EditorSplashScreen.SetMessage( $"Compiling shader {i + 1}/{gr.Length} {asset.RelativePath}" );
 			StepProgress( (float)i / gr.Length );
 
+			ShaderUpgrade.WarnIfLegacy( sourcePath, asset.RelativePath );
 			var result = await ShaderCompile.Compile( sourcePath, asset.RelativePath, options, default );
 			if ( !result.Success ) ShaderCompiles.Failed( sourcePath, result );
 

@@ -262,11 +262,6 @@ internal static partial class NativeResourceCache
 				var resourceName = resource.ResourceName;
 				ulong resourceId = resource.ResourceIdLong;
 
-				if ( resource is Texture tex )
-				{
-					resourceName = "RenderTarget";
-					resourceId = (ulong)tex.native.self; // Texture resources can be render targets, which have a unique native pointer but have no name or path.
-				}
 				Log.Warning( $"NativeResourceCache: Resource still alive during shutown, this can indicate a leak: {resource.GetType().Name} [{resourceId}] {resourceName} ({resource.ResourcePath}) will be force destroyed." );
 				if ( LeakTracking && CallstackTable.TryGetValue( kvp.Key, out var callstack ) )
 				{

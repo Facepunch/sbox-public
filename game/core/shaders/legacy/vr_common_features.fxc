@@ -1,0 +1,2 @@
+// vr_common_features.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/features.slangh.
+#include "sbox/features.slangh"

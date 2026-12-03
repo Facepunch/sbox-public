@@ -1,90 +1,38 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
-using System.Security.Cryptography;
-using System.Text;
-using System.Linq;
-using System.Security.Cryptography.X509Certificates;
+﻿namespace Facepunch.ShaderProc;
 
-namespace Facepunch.ShaderProc
+/// <summary>
+/// <c>engine/Definitions/shaders.def</c>: the folder whose every file is packed (<c>shaderdir</c>) and the C++ header they're
+/// packed into (<c>output</c>), each relative to the engine folder.
+/// </summary>
+public class Definition
 {
-	public class Definition
+	public string ShaderDir { get; private set; }
+	public string Output { get; private set; }
+
+	public static Definition FromFile( string filename )
 	{
-
-		public System.IO.DirectoryInfo Root { get; private set; }
-		public string Filename { get; private set; }
-		public string FullText { get; private set; }
-
-		//Actual data
-		public string ShaderDir { get; private set; }
-		public string InteropOutput { get; private set; }
-		public List<string> Whitelist = new List<string>();
-		public List<string> DocumentList = new List<string>();
-
-		public static Definition FromFile( string filename )
+		var d = new Definition();
+		foreach ( var raw in File.ReadAllLines( filename ) )
 		{
-			var folder = System.IO.Path.GetDirectoryName( filename );
-			if ( string.IsNullOrEmpty( folder ) ) folder = ".";
+			var line = raw.Trim();
+			if ( line.Length == 0 || line.StartsWith( "//", StringComparison.Ordinal ) ) continue;
 
-			var text = System.IO.File.ReadAllText( filename );
+			var space = line.IndexOf( ' ' );
+			if ( space < 0 ) throw new Exception( $"{filename}: expected a name and a quoted value: {line}" );
 
-			var d = new Definition();
-			d.Filename = System.IO.Path.GetFileName( filename );
-			d.Root = new System.IO.DirectoryInfo( folder );
+			var value = line[(space + 1)..].Trim();
+			if ( value.Length < 2 || value[0] != '"' || value[^1] != '"' ) throw new Exception( $"{filename}: malformed value: {line}" );
+			value = value[1..^1];
 
-			d.ParseFrom( text );
-			return d;
-		}
-
-		private void ParseFrom( string text )
-		{
-			foreach ( var split in text.Split( '\n' ) )
+			switch ( line[..space] )
 			{
-				var arg = split.Split( ' ' );
-
-				//Whiteline
-				if ( arg.Length < 2 )
-					continue;
-
-				if ( arg.Length > 2 )
-					throw new Exception( $"Undefined number of arguments for definition: {split}" );
-
-				switch ( arg[0] )
-				{
-					case "shaderdir":
-						ShaderDir = ParseExtractString( arg[1] );
-						break;
-					case "output":
-						InteropOutput = ParseExtractString( arg[1] );
-						break;
-					case "whitelist":
-						Whitelist.Add( ParseExtractString( arg[1] ) );
-						break;
-					case "document":
-						DocumentList.Add( ParseExtractString( arg[1] ) );
-						break;
-					default:
-						throw new Exception( $"Unknown argument ${arg[0]}" );
-				}
-
+				case "shaderdir": d.ShaderDir = value; break;
+				case "output": d.Output = value; break;
+				default: throw new Exception( $"{filename}: unknown definition: {line}" );
 			}
 		}
 
-		private string ParseExtractString( string text )
-		{
-			if ( text[0] == '\"' )
-			{
-				int i = 1;
-				while ( 1 < text.Length && text[i] != '\"' )
-					i++;
-
-				if ( text[i] != '\"' )
-					throw new Exception( $"Malformed argument {text}" );
-
-				return text.Substring( 1, i - 1 );
-			}
-			return "";
-		}
-
+		if ( d.ShaderDir is null || d.Output is null ) throw new Exception( $"{filename}: needs shaderdir and output" );
+		return d;
 	}
 }

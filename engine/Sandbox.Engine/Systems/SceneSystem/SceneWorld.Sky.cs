@@ -8,7 +8,7 @@ public sealed partial class SceneWorld
 	internal List<SceneSkyBox> Skies { get; } = new();
 
 	/// <summary>
-	/// The child world registered by CSceneWorld::Add3DSkyboxWorld. Removing any skybox clears it.
+	/// The 3D skybox made last for this world. Removing any skybox clears it.
 	/// </summary>
 	internal SceneSkybox3D ActiveSkybox { get; set; }
 
@@ -23,15 +23,16 @@ public sealed partial class SceneWorld
 	}
 
 	/// <summary>
-	/// Select the newest visible sky, as CSkyBoxObjectDesc::DrawArray does. Child views pass no object-tag filters.
+	/// Select the newest visible sky, as CSkyBoxObjectDesc::DrawArray does.
 	/// </summary>
-	internal SceneSkyBox GetSky( ITagSet renderTags = null, ITagSet excludeTags = null )
+	internal SceneSkyBox GetSky( ITagSet renderTags = null, ITagSet excludeTags = null, ITagSet viewExcludeTags = null )
 	{
 		// Camera tag sets cache their tokens; avoid enumerators and string lookups on every view.
 		var include = renderTags?.GetTokens();
 		var exclude = excludeTags?.GetTokens();
+		var viewExclude = viewExcludeTags?.GetTokens();
 		var filterInclusion = include is { Count: > 0 };
-		var filterExclusion = exclude is { Count: > 0 };
+		var filterExclusion = exclude is { Count: > 0 } || viewExclude is { Count: > 0 };
 
 		lock ( Skies )
 		{
@@ -45,11 +46,11 @@ public sealed partial class SceneWorld
 				{
 					var included = !filterInclusion;
 					var excluded = false;
-					var tagCount = sky.native.GetTagCount();
-					for ( int tagIndex = 0; tagIndex < tagCount; tagIndex++ )
+					var tags = sky.TagTokens;
+					for ( int tagIndex = 0; tagIndex < tags.Count; tagIndex++ )
 					{
-						var tag = sky.native.GetTagAt( tagIndex );
-						if ( filterExclusion && exclude.Contains( tag ) )
+						var tag = tags[tagIndex];
+						if ( filterExclusion && (exclude?.Contains( tag ) == true || viewExclude?.Contains( tag ) == true) )
 						{
 							excluded = true;
 							break;

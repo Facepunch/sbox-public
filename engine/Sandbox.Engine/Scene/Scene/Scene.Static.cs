@@ -36,13 +36,13 @@ partial class Scene
 	}
 
 	/// <summary>
-	/// <see cref="RenderEnvmaps"/> on each scene in <see cref="All"/>, without allocating.
+	/// <see cref="RenderEnvmaps"/> on active scenes, skipping background editor tabs, without allocating.
 	/// </summary>
 	internal static void RenderAllEnvmaps()
 	{
 		foreach ( var scene in _all.GetLiveItems() )
 		{
-			if ( scene.IsEditor || !scene.Active ) continue;
+			if ( !scene.Active || (scene.IsEditor && scene.Editor is { IsActive: false }) ) continue;
 			scene.RenderEnvmaps();
 		}
 	}

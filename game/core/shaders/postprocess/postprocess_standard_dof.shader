@@ -1,23 +1,13 @@
-HEADER
-{
-    Description = "Depth of Field";
-    DevShader = true;
-}
+// postprocess_standard_dof: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
+// HEADER: Description = "Depth of Field";
+// HEADER: DevShader = true;
 
-MODES
-{
-    Default();
-    Forward();
-}
+#include "sbox/pass.slangh"
 
-FEATURES
-{
-}
+Mode( Default );
+Mode( Forward );
 
-COMMON
-{
-    #include "postprocess/shared.hlsl"
-}
+#include "sbox/post/shared.slangh"
 
 struct VertexInput
 {
@@ -31,41 +21,31 @@ struct PixelInput
     float4 vPositionPs		: SV_Position;
 };
  
-VS
+float FocusPlane < Attribute( "FocusPlane" ); Default(1.0f); >;
+
+float GetProjected( float linearDepth )
 {
-    float FocusPlane < Attribute( "FocusPlane" ); Default(1.0f); >;
-    
-    float GetProjected( float linearDepth )
-    {
-        float a = g_flFarPlane / (g_flFarPlane - g_flNearPlane);
-        float b = g_flFarPlane * g_flNearPlane / (g_flNearPlane - g_flFarPlane);
-        return b / linearDepth + a;
-    }
-
-    PixelInput MainVs( VertexInput i )
-    {
-        PixelInput o;
-        o.vPositionPs = float4(i.vPositionOs.xyz, 1.0f);
-
-        // Position our far plane at the focus plane
-        o.vPositionPs.z = 1.0 - GetProjected( FocusPlane );
-
-        o.vTexCoord = i.vTexCoord;
-        return o;
-    }
+    float a = g_flFarPlane / (g_flFarPlane - g_flNearPlane);
+    float b = g_flFarPlane * g_flNearPlane / (g_flNearPlane - g_flFarPlane);
+    return b / linearDepth + a;
 }
 
-PS
+[shader( "vertex" )] PixelInput MainVs( VertexInput i )
 {
-    #include "common/classes/Depth.hlsl"
+    PixelInput o;
+    o.vPositionPs = float4(i.vPositionOs.xyz, 1.0f);
 
-    #define DOF_PASS_COMBINE_BACK 0
-    #define DOF_PASS_COMBINE_FRONT 1
+    // Position our far plane at the focus plane
+    o.vPositionPs.z = 1.0 - GetProjected( FocusPlane );
 
-    DynamicCombo( D_DOF_TYPE, 0..1, Sys( PC ) );
-    DynamicCombo( D_DEBUG_COC, 0..1, Sys( PC ) );
+    o.vTexCoord = i.vTexCoord;
+    return o;
+}
 
-    // --------------------------------------------------------------------------------------------------------------------------------------------------------
+
+#include "sbox/classes/depth.slangh"
+
+#define DOF_PASS_COMBINE_FRONT 1
 
     RenderState( DepthWriteEnable,  false );
     RenderState( DepthEnable,       D_DOF_TYPE == 0 && D_DEBUG_COC == 0 ? true : false );
@@ -76,15 +56,14 @@ PS
     RenderState( SrcBlend, SRC_ALPHA );
     RenderState( DstBlend, INV_SRC_ALPHA );
 
-    // --------------------------------------------------------------------------------------------------------------------------------------------------------
-
     Texture2D Color              < Attribute("Final"); >;
 	SamplerState BilinearClamp   < Filter( BILINEAR ); AddressU( CLAMP ); AddressV( CLAMP ); >;
-    
-    // --------------------------------------------------------------------------------------------------------------------------------------------------------
 
-    float4 MainPs( PixelInput i ) : SV_Target0
+    [shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
     {       
+        DynamicCombo( D_DOF_TYPE, 0..1, Sys( PC ) );
+        DynamicCombo( D_DEBUG_COC, 0..1, Sys( PC ) );
+
         int2 dimensions;
         int levels;
         Color.GetDimensions( 0, dimensions.x, dimensions.y, levels );
@@ -92,16 +71,16 @@ PS
         float4 vColor = Color.Sample( BilinearClamp, i.vTexCoord );
 
         #if D_DEBUG_COC
-            // Grayscale CoC, the front layer only covers pixels where it has any CoC so the back layer stays visible
+            // Keep the back layer visible wherever the front CoC is zero.
             return float4( saturate( vColor.aaa ), D_DOF_TYPE == DOF_PASS_COMBINE_FRONT && vColor.a <= 0.0f ? 0.0f : 1.0f );
         #endif
 
-        vColor.a += fwidth( vColor.a); // Correct with neighbours
+        vColor.a += fwidth( vColor.a);
 
         float flBias = D_DOF_TYPE == 0 ? 0.001f : 0.001f;
 
-        vColor.a = RemapValClamped( vColor.a, 0.0f, flBias, 0.0f, 1.0f ); // Smooth fade the alpha from CoC
+        vColor.a = RemapValClamped( vColor.a, 0.0f, flBias, 0.0f, 1.0f );
         
         return vColor;
     }
-}
+

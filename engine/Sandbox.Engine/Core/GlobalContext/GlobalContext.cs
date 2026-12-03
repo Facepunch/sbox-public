@@ -259,6 +259,9 @@ internal partial class GlobalContext
 		oldCts?.Dispose();
 		CancellationTokenSource = new CancellationTokenSource();
 
+		// Frame waits of the tasks just cancelled end now, not when a scene next ticks (which keeps their game alive till then)
+		Sandbox.Tasks.SyncContext.FrameStage.ReleaseCancelled();
+
 		ActiveScene = null;
 
 		TaskSource = new TaskSource( 1 );

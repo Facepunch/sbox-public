@@ -80,8 +80,6 @@ native class IPhysicsWorld
 		return self->CreateAggregateInstance( model->GetPhysicsContainer(), tmStart, nGSNHandle, nMotionType );
 	}
 
-	void SetDebugScene( ISceneWorld world );
-	ISceneWorld GetDebugScene();
 	void Draw( DebugDrawDelegate_t debugDrawFcn );
 
 	inline IPhysicsWorld ManagedObject()

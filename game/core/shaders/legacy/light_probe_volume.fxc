@@ -1,0 +1,2 @@
+// light_probe_volume.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/light_probe_volume.slangh.
+#include "sbox/light_probe_volume.slangh"

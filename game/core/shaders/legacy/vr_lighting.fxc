@@ -1,0 +1,2 @@
+// vr_lighting.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/lighting.slangh.
+#include "sbox/lighting.slangh"

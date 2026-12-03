@@ -1,4 +1,6 @@
+using Borealis.Source2.Materials;
 using NativeEngine;
+using System.Threading;
 
 namespace Sandbox;
 
@@ -10,7 +12,20 @@ namespace Sandbox;
 [ResourceType( "vtex" )]
 public partial class Texture : Resource, IDisposable
 {
-	internal ITexture native;
+	/// <summary>Disposed (or collected): what it held is let go, and it's no longer valid.</summary>
+	bool destroyed;
+
+	/// <summary>Loaded from a compiled file the resource system had no texture for: an error texture.</summary>
+	bool loadedAsError;
+
+	/// <summary>
+	/// The resource name its contents come from: the compiled file a loaded texture was read from, or the name one made at
+	/// run time was made with. Taken from the other texture by <see cref="CopyFrom"/>. Null when it has none.
+	/// </summary>
+	internal string SourceName { get; private set; }
+
+	/// <summary>The GUID the resource system had for the compiled file it was loaded from, else empty.</summary>
+	internal Guid SourceGuid { get; private set; }
 
 	private CTextureDesc _desc;
 	bool gotdesc;
@@ -21,7 +36,13 @@ public partial class Texture : Resource, IDisposable
 	internal object ParentObject;
 
 	/// <summary>
-	/// Bumped when the native handle is swapped, so the size may have changed. A version, not
+	/// Bumped when it takes another texture's contents (<see cref="CopyFrom"/>), not when its pixels are updated: what holds
+	/// a texture's identity (a decal's applied state) is applied again.
+	/// </summary>
+	internal int ContentsVersion;
+
+	/// <summary>
+	/// Bumped when it takes another texture's contents or its pixels change, so the size may have changed. A version, not
 	/// a flag - one texture can be shared by many panels, and a flag is consumed by whichever
 	/// one happens to rebuild first, leaving the rest stale.
 	/// </summary>
@@ -30,9 +51,9 @@ public partial class Texture : Resource, IDisposable
 	/// <summary>
 	/// Whether this texture is an error or invalid or not.
 	/// </summary>
-	public override bool IsError => native.IsNull || !native.IsStrongHandleValid() || native.IsError();
+	public override bool IsError => destroyed || loadedAsError;
 
-	public override bool IsValid => native.IsValid;
+	public override bool IsValid => !destroyed;
 
 	/// <summary>
 	/// Flags providing hints about this texture
@@ -40,14 +61,13 @@ public partial class Texture : Resource, IDisposable
 	public TextureFlags Flags { get; set; } = TextureFlags.None;
 
 	/// <summary>
-	/// Private constructor, use <see cref="FromNative(ITexture)"/>
+	/// Private constructor: textures are loaded (<see cref="Load(string, bool)"/>) or made (<see cref="Create(int, int, ImageFormat)"/>).
+	/// Nothing of Source 2's is held: a texture is its description, its file or the pixels it was made with.
 	/// </summary>
-	private Texture( ITexture native )
+	private Texture( string sourceName, Guid sourceGuid = default )
 	{
-		if ( native.IsNull ) throw new Exception( "Texture pointer cannot be null!" );
-		this.native = native;
-
-		UpdateSheetInfo();
+		SourceName = string.IsNullOrEmpty( sourceName ) ? null : sourceName;
+		SourceGuid = sourceGuid;
 	}
 
 	~Texture()
@@ -58,61 +78,151 @@ public partial class Texture : Resource, IDisposable
 	/// <summary>
 	/// Texture index. Bit raw dog and needs a higher level abstraction.
 	/// </summary>
-	public int Index => g_pRenderDevice.GetTextureViewIndex( native, 0, RenderTextureDimension.RENDER_TEXTURE_DIMENSION_2D );
+	public int Index => Graphics.Backend.TextureIndex( this );
 
 	/// <summary>
-	/// Replace our strong handle with a copy of the strong handle of the passed texture
-	/// Which means that this texture will invisibly become that texture.
-	/// I suspect that there might be a decent way to do this in native using the resource system.
-	/// In which case we should change all this code to use that way instead of doing this.
+	/// What the texture was made with, until the device that draws it has made its copy from it: a process whose only device is
+	/// Borealis.Vulkan's (<see cref="RenderBackend.IsOnlyDevice"/>) lets the pixels go then, and what reads them back
+	/// (<see cref="GetPixels(int)"/> and the rest) reads that copy. Kept where another device might still make its own copy from them,
+	/// and where nothing draws (<see cref="HeadlessRenderBackend"/> reads them back): the pixel data, or the colour it was cleared to.
+	/// Null once the texture has been changed since.
+	/// </summary>
+	internal byte[] InitialPixels { get => initialPixels; set => initialPixels = value; }
+	byte[] initialPixels;
+
+	/// <summary>
+	/// Let <see cref="InitialPixels"/> go if they're still <paramref name="consumed"/>, the array a device made its copy from:
+	/// pixels given to the texture since (<see cref="CopyFrom"/> on another thread) are kept for the copy made from them.
+	/// </summary>
+	internal void ForgetInitialPixels( byte[] consumed ) => System.Threading.Interlocked.CompareExchange( ref initialPixels, null, consumed );
+
+	internal Color? InitialColor { get; set; }
+
+	/// <summary>
+	/// Made in code (<see cref="Create(string, bool, TextureBuilder, IntPtr, int)"/>) rather than loaded from a file: its
+	/// name, if it has one, isn't a file another device could read it from.
+	/// </summary>
+	internal bool MadeAtRunTime { get; set; }
+
+	/// <summary>
+	/// A view Borealis rendered into a texture of its own drew this render target last (a command list's
+	/// <c>DrawReflection</c> or <c>DrawView</c> on Borealis.Vulkan): what reads it through the engine reads that texture, until the
+	/// engine writes the target itself.
+	/// </summary>
+	internal bool DrawnByView
+	{
+		get;
+		set
+		{
+			if ( value == field ) return;
+			field = value;
+			Interlocked.Increment( ref viewDraws );
+		}
+	}
+
+	/// <summary>Publish a view's backing, invalidating lowered bindings if it took over or replaced another backing.</summary>
+	internal void MarkDrawnByView( bool bindingChanged )
+	{
+		if ( bindingChanged && DrawnByView ) Interlocked.Increment( ref viewDraws );
+		else DrawnByView = true;
+	}
+
+	static int viewDraws;
+
+	/// <summary>Changes when a view takes over or replaces a backing, or when the engine takes it back.</summary>
+	internal static int ViewDraws => Volatile.Read( ref viewDraws );
+
+	/// <summary>
+	/// Take the contents of another texture: this texture becomes that one (its description, file, sheet and pixels), so what
+	/// holds this one shows the other's (a placeholder replaced by what it was loading, a texture reloaded).
 	/// </summary>
 	internal void CopyFrom( Texture texture )
 	{
 		if ( !texture.IsValid() )
 			return;
 
-		if ( !native.IsNull )
-		{
-			var n = native;
-			native = IntPtr.Zero;
+		// What other devices made of the old contents is stale
+		RenderBackend.ReleaseEverywhere( this );
+		MadeAtRunTime = texture.MadeAtRunTime;
+		InitialPixels = texture.InitialPixels;
+		InitialColor = texture.InitialColor;
 
-			// Evict from NativeResourceCache so a new wrapper can be created
-			// if the same native pointer is reused (e.g. RenderTarget pool, TextBlock rebuild).
-			NativeResourceCache.Remove( n.GetBindingPtr().ToInt64() );
+		// A device that let the pixels go once it made its copy has nothing to make this texture from: it copies that copy
+		if ( InitialPixels is null && MadeAtRunTime ) RenderBackend.AdoptEverywhere( texture, this );
 
-			MainThread.Queue( () => n.DestroyStrongHandle() );
-		}
-
-		// Copy the handle from the other texture.
-		// Important - we can't just use the handle because when
-		// they release it, it'll be a hanging pointer!
-		native = texture.native.CopyStrongHandle();
+		// It's the other texture's contents from now on: a texture made again with its old name is a new one
+		ForgetNamed( this );
+		SourceName = texture.SourceName;
+		SourceGuid = texture.SourceGuid;
+		loadedAsError = texture.loadedAsError;
+		ContentsVersion++;
 
 		IsAnimated = texture.IsAnimated;
-		RefreshNativeDescription();
-	}
 
-	/// <summary>
-	/// Refreshes cached metadata when the texture behind a strong handle changes.
-	/// </summary>
-	internal void RefreshNativeDescription()
-	{
-		UpdateSheetInfo();
-
-		gotdesc = false;
-		_desc = default;
+		// Described again from the new handle: the same as the other texture's
+		gotdesc = texture.gotdesc;
+		_desc = texture._desc;
+		describedAtCreation = texture.describedAtCreation;
+		fileHeader = texture.fileHeader;
+		fileHeaderRead = texture.fileHeaderRead;
+		madeSheet = texture.madeSheet;
+		sheetRead = false;
 
 		DirtyVersion++;
 	}
 
+	/// <summary>
+	/// Refreshes cached metadata when the texture behind a strong handle changes: a baked texture written over its file and
+	/// reloaded in place. Its description, file header and sheet are read again when next used, and what every device made
+	/// of the old contents is released.
+	/// </summary>
+	internal void RefreshNativeDescription()
+	{
+		// One made at run time keeps what it was made with: its handle hasn't changed
+		if ( !describedAtCreation )
+		{
+			gotdesc = false;
+			_desc = default;
+			fileHeader = null;
+			fileHeaderRead = false;
+		}
+
+		sheetRead = false;
+
+		RenderBackend.Default.Release( this );
+		RenderBackend.ReleaseEverywhere( this );
+
+		DirtyVersion++;
+	}
+
+	/// <summary>How many textures were described from their files, and how many had no description to read, for diagnostics.</summary>
+	internal static int DescribedFromFiles, Undescribed;
+
+	/// <summary>The first textures that had no description to read.</summary>
+	internal static readonly System.Collections.Concurrent.ConcurrentQueue<string> UndescribedNames = new();
+
+	/// <summary>
+	/// Its description: what it was made with, or its compiled file's header as Source 2 describes a loaded texture. One
+	/// with neither (its file isn't found, or can't be read) has an empty description, which reads as a failed load.
+	/// </summary>
 	internal CTextureDesc Desc
 	{
 		get
 		{
 			if ( gotdesc ) return _desc;
 
+			if ( FileHeader is { } header && DescriptionOf( header ) is { } fromFile )
+			{
+				_desc = fromFile;
+				System.Threading.Interlocked.Increment( ref DescribedFromFiles );
+			}
+			else
+			{
+				_desc = default;
+				if ( System.Threading.Interlocked.Increment( ref Undescribed ) <= 64 ) UndescribedNames.Enqueue( ResourcePath ?? SourceName );
+			}
+
 			gotdesc = true;
-			_desc = g_pRenderDevice.GetOnDiskTextureDesc( native );
 			return _desc;
 		}
 	}
@@ -145,7 +255,45 @@ public partial class Texture : Resource, IDisposable
 	/// <summary>
 	/// Whether this texture has finished loading or not.
 	/// </summary>
-	public bool IsLoaded { get; internal set; } = true;
+	public bool IsLoaded
+	{
+		get => Volatile.Read( ref loading )?.Task.IsCompleted ?? true;
+		internal set
+		{
+			if ( value ) Volatile.Read( ref loading )?.TrySetResult();
+			else BeginLoading();
+		}
+	}
+
+	TaskCompletionSource loading;
+
+	TaskCompletionSource BeginLoading()
+	{
+		TaskCompletionSource replacement = null;
+		while ( true )
+		{
+			var current = Volatile.Read( ref loading );
+			if ( current is not null && !current.Task.IsCompleted ) return current;
+
+			replacement ??= new( TaskCreationOptions.RunContinuationsAsynchronously );
+			if ( Interlocked.CompareExchange( ref loading, replacement, current ) == current ) return replacement;
+		}
+	}
+
+	internal Task WhenLoaded( CancellationToken cancellationToken = default )
+		=> Volatile.Read( ref loading )?.Task.WaitAsync( cancellationToken ) ?? Task.CompletedTask;
+
+	internal void FailLoading( Exception error )
+	{
+		if ( Volatile.Read( ref loading ) is { } pending )
+			FailLoading( pending, error );
+	}
+
+	static void FailLoading( TaskCompletionSource pending, Exception error )
+	{
+		if ( error is OperationCanceledException canceled ) pending.TrySetCanceled( canceled.CancellationToken );
+		else pending.TrySetException( error );
+	}
 
 	/// <summary>
 	/// True if this is a multi-frame animated image (GIF, animated WebP) driven by <see cref="Tick"/>.
@@ -160,7 +308,8 @@ public partial class Texture : Resource, IDisposable
 	/// <summary>
 	/// Returns how many frames ago this texture was last used by the renderer
 	/// </summary>
-	public int LastUsed => native.IsValid ? g_pRenderDevice.GetTextureLastUsed( native ).Clamp( 0, 1000 ) : 1000;
+	public int LastUsed => destroyed ? 1000
+		: (int)Math.Clamp( (long)(Application.FrameCount - Math.Max( _markedUsedFrame, _deviceUsedFrame )), 0, 1000 ); // When the device last used it
 
 	/// <summary>
 	/// Gets if the texture has UAV access
@@ -174,22 +323,22 @@ public partial class Texture : Resource, IDisposable
 	{
 		get
 		{
-			return native.IsValid ? g_pRenderDevice.GetTextureMultisampleType( native ) : RenderMultisampleType.RENDER_MULTISAMPLE_NONE;
+			if ( destroyed ) return RenderMultisampleType.RENDER_MULTISAMPLE_NONE;
+			return CreatedMultisample;
 		}
 	}
 
+	/// <summary>What the texture was made with: Source 2's empty device keeps no sample count.</summary>
+	internal RenderMultisampleType CreatedMultisample { get; set; }
+
 	internal override void Destroy()
 	{
-		if ( !native.IsNull )
+		if ( !destroyed )
 		{
-			var n = native;
-			native = IntPtr.Zero;
+			destroyed = true;
 
-			// Evict from NativeResourceCache so a new wrapper can be created
-			// if the same native pointer is reused (e.g. RenderTarget pool, TextBlock rebuild).
-			NativeResourceCache.Remove( n.GetBindingPtr().ToInt64() );
-
-			MainThread.Queue( () => n.DestroyStrongHandle() );
+			// A texture made again with its name is a new one
+			ForgetNamed( this );
 		}
 
 		base.Destroy();
@@ -203,6 +352,7 @@ public partial class Texture : Resource, IDisposable
 	/// </summary>
 	public void Dispose()
 	{
+		RenderBackend.ReleaseEverywhere( this );
 		Destroy();
 	}
 
@@ -214,7 +364,7 @@ public partial class Texture : Resource, IDisposable
 		var newTex = TryToLoad( filesystem, filename, false );
 
 		//
-		// FromNative can return this same cached wrapper - nothing to copy.
+		// The same texture (one loaded by a path that names it) - nothing to copy.
 		//
 		if ( newTex is null || ReferenceEquals( newTex, this ) )
 			return;
@@ -236,19 +386,21 @@ public partial class Texture : Resource, IDisposable
 	/// If this texture is a sprite sheet, will return information about the sheet, which
 	/// is generally used in the shader. You don't really need to think about the contents.
 	/// </summary>
-	public Vector4 SequenceData
-	{
-		get
-		{
-			// I think this would be safe to cache off, right?
-			return g_pRenderDevice.GetSheetInfo( native );
-		}
-	}
+	public Vector4 SequenceData => RenderBackend.Default.SheetData( this );
 
 	/// <summary>
 	/// The count of sequences in this texture, if any. The rest of the sequence data is encoded into the texture itself.
 	/// </summary>
-	public int SequenceCount { get; private set; }
+	public int SequenceCount
+	{
+		get
+		{
+			ReadSheet();
+			return sequenceCount;
+		}
+	}
+
+	int sequenceCount;
 
 	class SequenceInfo
 	{
@@ -264,6 +416,7 @@ public partial class Texture : Resource, IDisposable
 	/// </summary>
 	public int GetSequenceFrameCount( int sequenceId )
 	{
+		ReadSheet();
 		if ( sequences is null ) return 0;
 		if ( sequenceId < 0 ) return 0;
 		if ( sequenceId >= sequences.Length ) return 0;
@@ -276,6 +429,7 @@ public partial class Texture : Resource, IDisposable
 	/// </summary>
 	private float GetSequenceLength( int sequenceId )
 	{
+		ReadSheet();
 		if ( sequences is null ) return 0;
 		if ( sequenceId < 0 ) return 0;
 		if ( sequenceId >= sequences.Length ) return 0;
@@ -283,45 +437,80 @@ public partial class Texture : Resource, IDisposable
 		return sequences[sequenceId].Length;
 	}
 
-	/// <summary>
-	/// TODO: Fill this out, build a structure of Sequence[] for people to access
-	/// Then make it so we can actually preview them
-	/// </summary>
-	private void UpdateSheetInfo()
+	// Read on first use: what it was made with, else its file's (FileHeader)
+	bool sheetRead;
+	TextureSheet sheet;
+
+	/// <summary>Its sprite sheet, or null: its file's, or the sequences it was made with (<see cref="Texture2DBuilder.AddSequence"/>).</summary>
+	internal TextureSheet Sheet
 	{
-		HasAnimatedSequences = false;
-
-		SequenceCount = g_pRenderDevice.GetSequenceCount( native );
-		if ( SequenceCount <= 0 ) return;
-
-		var s = new List<SequenceInfo>();
-
-		for ( int i = 0; i < SequenceCount; i++ )
+		get
 		{
-			var info = new SequenceInfo();
-			s.Add( info );
-
-			SheetSequence_t seq = g_pRenderDevice.GetSequence( native, i );
-
-			info.Length = seq.m_flTotalTime;
-			info.FrameCount = seq.FrameCount();
-			info.Looped = !seq.m_bClamp;
-
-			HasAnimatedSequences = HasAnimatedSequences || info.FrameCount > 1;
+			ReadSheet();
+			return sheet;
 		}
-
-		sequences = s.ToArray();
 	}
 
-	public bool HasAnimatedSequences { get; private set; }
+	/// <summary>Made at run time with sequences: they're its sheet.</summary>
+	internal void MadeWithSheet( TextureSheet made )
+	{
+		madeSheet = made;
+		sheetRead = false;
+	}
+
+	TextureSheet madeSheet;
+
+	private void ReadSheet()
+	{
+		if ( sheetRead ) return;
+
+		var read = describedAtCreation ? madeSheet : TextureSheet.From( FileHeader?.Sheet );
+		var animated = false;
+		SequenceInfo[] infos = null;
+		if ( read is { Sequences.Length: > 0 } )
+		{
+			infos = new SequenceInfo[read.Sequences.Length];
+			for ( int i = 0; i < infos.Length; i++ )
+			{
+				var sequence = read.Sequences[i];
+				infos[i] = new SequenceInfo { Length = sequence.TotalTime, FrameCount = sequence.Frames.Length, Looped = !sequence.Clamp };
+				animated |= infos[i].FrameCount > 1;
+			}
+		}
+
+		sheet = read;
+		sequences = infos;
+		sequenceCount = infos?.Length ?? 0;
+		hasAnimatedSequences = animated;
+		sheetRead = true;
+	}
+
+	public bool HasAnimatedSequences
+	{
+		get
+		{
+			ReadSheet();
+			return hasAnimatedSequences;
+		}
+	}
+
+	bool hasAnimatedSequences;
 
 	ulong _markedUsedFrame;
+
+	// The frame another device than Source 2's last used it, for LastUsed; set from any thread
+	ulong _deviceUsedFrame;
+
+	/// <summary>Used by the device drawing (when it isn't Source 2's, which keeps its own count) this frame.</summary>
+	internal void UsedOnDevice() => _deviceUsedFrame = Application.FrameCount;
+
 	int _markedUsedMipSize;
 
 	/// <summary>
 	/// Tells texture streaming this texture is being used.
 	/// This is usually automatic, but useful for bindless pipelines.
 	/// </summary>
+	/// <param name="requiredMipSize">The size in texels the texture is drawn at: streaming keeps the mips that cover it resident.</param>
 	public void MarkUsed( int requiredMipSize = 0 )
 	{
 		// Streaming only needs one touch per texture per frame, skip repeat calls
@@ -332,10 +521,10 @@ public partial class Texture : Resource, IDisposable
 		_markedUsedFrame = Application.FrameCount;
 		_markedUsedMipSize = requiredMipSize;
 
-		g_pRenderDevice.MarkTextureUsed( native, requiredMipSize );
+		RenderBackend.Default.MarkUsed( this, requiredMipSize );
 	}
 
-	internal bool IsRenderTarget => g_pRenderDevice.IsTextureRenderTarget( native );
+	internal bool IsRenderTarget => Desc.m_nFlags.Contains( RuntimeTextureSpecificationFlags.TSPEC_RENDER_TARGET );
 
 	/// <summary>
 	/// Mark this texture as loading, create a texture in a task, replace this texture with it, mark it as loaded.
@@ -343,30 +532,28 @@ public partial class Texture : Resource, IDisposable
 	/// </summary>
 	internal async Task ReplacementAsync( Task<Texture> task )
 	{
-		IsLoaded = false;
-
-		//
-		// Wait for the new texture to exist
-		//
-		var texture = await task;
-
-		//
-		// replace us with the new texture
-		//
-		if ( texture is not null && texture != this )
+		var pending = BeginLoading();
+		try
 		{
-			this.CopyFrom( texture );
-
-			// update any animation instance (eg for gifs) to point to this as well
-			if ( Animations.FirstOrDefault( x => x.Texture.TryGetTarget( out var t ) && ReferenceEquals( t, texture ) ) is { } animation )
+			var texture = await task;
+			if ( texture is not null && texture != this )
 			{
-				animation.Texture.SetTarget( this );
+				this.CopyFrom( texture );
+
+				// Retarget animated images to the public placeholder.
+				if ( Animations.FirstOrDefault( x => x.Texture.TryGetTarget( out var t ) && ReferenceEquals( t, texture ) ) is { } animation )
+					animation.Texture.SetTarget( this );
+
+				texture.Dispose();
 			}
 
-			texture.Dispose();
+			pending.TrySetResult();
 		}
-
-		IsLoaded = true;
+		catch ( Exception error )
+		{
+			FailLoading( pending, error );
+			throw;
+		}
 	}
 }
 

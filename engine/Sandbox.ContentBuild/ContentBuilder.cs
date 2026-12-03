@@ -394,7 +394,7 @@ public static class ContentBuilder
 
 			var root = Path.GetFullPath( dir ).TrimEnd( Path.DirectorySeparatorChar ) + Path.DirectorySeparatorChar;
 			var path = Path.GetFullPath( Path.Combine( root, key[(colon + 1)..] ) );
-			return path.StartsWith( root, StringComparison.OrdinalIgnoreCase ) ? path : null;
+			return path.StartsWith( root, StringComparison.OrdinalIgnoreCase ) ? DiskCase.Respell( root, path ) : null;
 		}
 	}
 
@@ -1042,13 +1042,22 @@ public static class ContentBuilder
 		/// <summary>
 		/// A record of a compile: what it read, stamped as it is now, and the outputs it published.
 		/// </summary>
-		AssetRecord NewRecord( Node node, CompileResult result, Dictionary<string, FileStamp> outputs, List<RecordedPrerequisite> prerequisites ) => new()
+		AssetRecord NewRecord( Node node, CompileResult result, Dictionary<string, FileStamp> outputs, List<RecordedPrerequisite> prerequisites )
+		{
+			// Existing inputs as the disk spells them, so a case-sensitive disk finds them again next build
+			var inputs = result.Inputs.Select( x => x.Exists ? x with { Path = DiskCase.Existing( x.Path ) } : x ).ToList();
+			return NewRecord( node, result, inputs, outputs, prerequisites );
+		}
+
+		// A file a special dependency stands for (Covered) is read through it alone, so it's no input; a change to it during the
+		// compile still counts, as one to an input does
+		AssetRecord NewRecord( Node node, CompileResult result, List<InputFact> inputs, Dictionary<string, FileStamp> outputs, List<RecordedPrerequisite> prerequisites ) => new()
 		{
 			Source = node.Source,
 			Job = NewJob(),
 			Outputs = outputs,
-			Inputs = result.Inputs.Where( x => !x.Game ).DistinctBy( x => x.Path, StringComparer.OrdinalIgnoreCase ).Select( StampInput ).ToList(),
-			ChangedWhileCompiling = node.Launched != default && result.Inputs.Any( x => File.Exists( x.Path ) && File.GetLastWriteTimeUtc( x.Path ) >= node.Launched ),
+			Inputs = inputs.Where( x => !x.Game ).DistinctBy( x => x.Path, StringComparer.OrdinalIgnoreCase ).Select( StampInput ).ToList(),
+			ChangedWhileCompiling = node.Launched != default && inputs.Select( x => x.Path ).Concat( result.Covered ?? [] ).Any( x => File.Exists( x ) && File.GetLastWriteTimeUtc( x ) >= node.Launched ),
 			Special = result.Special.Distinct().ToList(),
 			Arguments = result.Arguments.Distinct().ToDictionary( x => x, x => arguments.GetValueOrDefault( x ) ),
 			Prerequisites = prerequisites,

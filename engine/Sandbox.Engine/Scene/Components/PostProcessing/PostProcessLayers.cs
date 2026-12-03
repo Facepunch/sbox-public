@@ -5,10 +5,9 @@ namespace Sandbox;
 /// <summary>
 /// Holds a list of post processing layers for a camera
 /// </summary>
-internal class PostProcessLayers
+internal partial class PostProcessLayers
 {
 	public Dictionary<Stage, List<PostProcessLayer>> Layers = new();
-	readonly HashSet<Stage> _earlyScheduled = [];
 
 	// Layers are rebuilt every frame, so reuse them (and their blit command lists) in creation order
 	readonly List<PostProcessLayer> _pool = [];
@@ -16,12 +15,32 @@ internal class PostProcessLayers
 
 	public bool HasLayers => _poolUsed > 0;
 
+	/// <summary>
+	/// An effect built this frame reads its motion (<c>Motion::Get</c>: <see cref="MotionBlur"/>), so the renderer resolves its
+	/// objects' motion for the frame (<see cref="SceneCamera.ReadsMotionVectors"/>).
+	/// </summary>
+	public bool ReadsMotionVectors;
+
+	/// <summary>
+	/// The layer built last reads objects' motion (<c>Motion::Get</c>): its stage's plan says so (<see cref="StageInputs.Motion"/>),
+	/// and the renderer resolves the frame's object motion (<see cref="ReadsMotionVectors"/>). On the main thread, building.
+	/// </summary>
+	public void LastLayerReadsMotion()
+	{
+		ReadsMotionVectors = true;
+		if ( _poolUsed > 0 ) _pool[_poolUsed - 1].ReadsMotion = true;
+	}
+
+	/// <summary>Cleared to be built again since the camera last took these for drawing (<c>CameraComponent.TakePostProcess</c>).</summary>
+	internal bool Rebuilt;
+
 	public void Clear()
 	{
+		Rebuilt = true;
+		ReadsMotionVectors = false;
 		foreach ( var list in Layers.Values )
 			list.Clear();
 
-		_earlyScheduled.Clear();
 		_poolUsed = 0;
 	}
 
@@ -35,6 +54,7 @@ internal class PostProcessLayers
 
 		var layer = _pool[_poolUsed++];
 		layer.Reset();
+		layer.Index = _poolUsed;
 
 		if ( !Layers.TryGetValue( stage, out var list ) )
 		{
@@ -48,23 +68,18 @@ internal class PostProcessLayers
 	}
 
 	/// <summary>
-	/// Called for each stage during this camera's render. This is called on the render thread.
+	/// Called for each stage during this camera's render, with the plan of the view being drawn (<paramref name="plan"/>: what
+	/// its output copy took, which the stage skips). This is called on the render thread.
 	/// </summary>
-	public void OnRenderStage( Stage stage )
+	public void OnRenderStage( Stage stage, StagePlan plan = null )
 	{
 		if ( !Layers.TryGetValue( stage, out var list ) )
 			return;
 
-		var scheduled = _earlyScheduled.Contains( stage );
-		if ( !scheduled )
-			list.Sort();
+		list.Sort();
 
 		foreach ( var entry in list )
 		{
-			// Native records procedural layers concurrently. Assign effects before jobs start so this
-			// hook can be recorded before the early effects without executing them twice.
-			if ( scheduled && entry.EarlyQueue.HasValue ) continue;
-
 			// Already run ahead of this stage on its selected queue
 			if ( entry.RanEarly )
 			{
@@ -72,24 +87,66 @@ internal class PostProcessLayers
 				continue;
 			}
 
+			// Drawn by the camera's output copy this frame (StagePlan.OutputTonemap, OutputRun)
+			if ( plan is not null && plan.TakenByOutput( entry ) ) continue;
+
 			entry.Render();
 		}
 	}
 
-	/// <summary>Assign early effects before native starts recording procedural layers on worker threads.</summary>
-	internal void ScheduleEarlyPostProcess( Stage stage, bool enabled )
+	/// <summary>
+	/// Whether <see cref="OnRenderStage"/> would draw a layer at <paramref name="stage"/>: one that hasn't run early, has
+	/// something to draw (not folded into the uber run before it) and isn't <paramref name="plan"/>'s output copy's. On the
+	/// render thread, before the stage.
+	/// </summary>
+	public bool DrawsAt( Stage stage, StagePlan plan = null )
 	{
-		if ( !enabled )
+		if ( !Layers.TryGetValue( stage, out var list ) ) return false;
+
+		foreach ( var entry in list )
 		{
-			_earlyScheduled.Remove( stage );
-			return;
+			if ( !entry.RanEarly && entry.CommandList is not null && (plan is null || !plan.TakenByOutput( entry )) ) return true;
 		}
 
-		if ( !Layers.TryGetValue( stage, out var list ) )
-			return;
+		return false;
+	}
 
-		list.Sort();
-		_earlyScheduled.Add( stage );
+	/// <summary>
+	/// What the layers that would draw at <paramref name="stage"/> read (<see cref="CommandList.Inputs"/>), with the output
+	/// copy's left out (<paramref name="plan"/>). On the render thread, before the stage.
+	/// </summary>
+	public StageInputs InputsAt( Stage stage, StagePlan plan = null )
+	{
+		var inputs = StageInputs.None;
+		if ( !Layers.TryGetValue( stage, out var list ) ) return inputs;
+
+		foreach ( var entry in list )
+		{
+			if ( entry.CommandList is null || (plan is not null && plan.TakenByOutput( entry )) ) continue;
+			inputs |= entry.CommandList.Inputs;
+			if ( entry.ReadsMotion ) inputs |= StageInputs.Motion;
+		}
+
+		return inputs;
+	}
+
+	/// <summary>What every layer built reads, at any stage (<see cref="InputsAt"/>).</summary>
+	public StageInputs Inputs
+	{
+		get
+		{
+			var inputs = StageInputs.None;
+			foreach ( var stage in Layers.Keys ) inputs |= InputsAt( stage );
+			return inputs;
+		}
+	}
+
+	/// <summary>The stage wasn't run (nothing drew there): the layers that ran early are ready to again, as running it leaves them.</summary>
+	public void SkippedStage( Stage stage )
+	{
+		if ( !Layers.TryGetValue( stage, out var list ) ) return;
+
+		foreach ( var entry in list ) entry.RanEarly = false;
 	}
 
 	/// <summary>
@@ -115,17 +172,14 @@ internal class PostProcessLayers
 	{
 		if ( !Layers.TryGetValue( stage, out var list ) ) return;
 
-		var scheduled = _earlyScheduled.Contains( stage );
-		if ( !scheduled )
-			list.Sort();
+		list.Sort();
 
 		foreach ( var entry in list )
 		{
-			if ( entry.EarlyQueue != queue || (!scheduled && entry.RanEarly) ) continue;
+			if ( entry.EarlyQueue != queue || entry.RanEarly ) continue;
 
 			entry.Render();
-			if ( !scheduled )
-				entry.RanEarly = true;
+			entry.RanEarly = true;
 		}
 	}
 }
@@ -150,15 +204,32 @@ internal class PostProcessLayer : IComparable<PostProcessLayer>
 	public string Name;
 
 	/// <summary>
-	/// Whether it reads the depth-normals prepass's G-buffer (<see cref="BasePostProcess.NeedsDepthNormals"/>).
-	/// </summary>
-	public bool NeedsDepthNormals;
-
-	/// <summary>
 	/// Where it may run ahead of its stage (<see cref="BasePostProcess.EarlyQueue"/>), and whether it has this frame.
 	/// </summary>
 	public PostProcessQueue? EarlyQueue;
 	public bool RanEarly;
+
+	/// <summary>Creation order this build: equal orders run in it.</summary>
+	public int Index;
+
+	/// <summary>It reads objects' motion (<see cref="PostProcessLayers.LastLayerReadsMotion"/>).</summary>
+	public bool ReadsMotion;
+
+	/// <summary>
+	/// A standard effect drawn by the uber post pass (<see cref="PostProcessLayers.FoldUberLayers"/>), with its parameters in
+	/// <see cref="UberSource"/>; none for a layer with its own command list.
+	/// </summary>
+	public UberPostEffect Uber;
+	public RenderAttributes UberSource;
+
+	/// <summary>The effect's own commands, which the uber pass's draw follows in the same list (bloom's chain).</summary>
+	public CommandList UberPrefix;
+
+	/// <summary>Owned by this layer for the uber pass of the run it starts: the run's parameters together.</summary>
+	public RenderAttributes UberAttributes;
+
+	/// <summary>The effects of the uber pass run this layer starts and draws; none for any other layer.</summary>
+	public UberPostEffect UberRun;
 
 	/// <summary>
 	/// Owned by this layer for <see cref="BasePostProcess"/> blits, reused while the layer is.
@@ -170,19 +241,28 @@ internal class PostProcessLayer : IComparable<PostProcessLayer>
 		CommandList = null;
 		Order = 0;
 		Name = null;
-		NeedsDepthNormals = false;
 		EarlyQueue = null;
 		RanEarly = false;
+		Index = 0;
+		ReadsMotion = false;
+		Uber = UberPostEffect.None;
+		UberSource = null;
+		UberPrefix = null;
+		UberRun = UberPostEffect.None;
 	}
 
-	public int CompareTo( PostProcessLayer other ) => Order.CompareTo( other.Order );
+	public int CompareTo( PostProcessLayer other )
+	{
+		var order = Order.CompareTo( other.Order );
+		return order != 0 ? order : Index.CompareTo( other.Index );
+	}
 
 	/// <summary>
-	/// Render this layer
+	/// Render this layer. Nothing for one folded into the uber pass of the run before it.
 	/// </summary>
 	public void Render()
 	{
-		CommandList.ExecuteOnRenderThread();
+		CommandList?.ExecuteOnRenderThread( planned: true );
 	}
 }
 
