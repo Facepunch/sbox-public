@@ -1,6 +1,7 @@
 using Borealis.Vulkan;
 using System.Buffers.Binary;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Borealis.Source2.Shaders;
@@ -431,12 +432,12 @@ public sealed class SpirvReflection
 			for ( int b = 0; b < 4; b++ )
 			{
 				var c = (byte)(words[i] >> (8 * b));
-				if ( c == 0 ) return Encoding.UTF8.GetString( bytes.ToArray() );
+				if ( c == 0 ) return Encoding.UTF8.GetString( CollectionsMarshal.AsSpan( bytes ) );
 				bytes.Add( c );
 			}
 		}
 
-		return Encoding.UTF8.GetString( bytes.ToArray() );
+		return Encoding.UTF8.GetString( CollectionsMarshal.AsSpan( bytes ) );
 	}
 }
 
