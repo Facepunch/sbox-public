@@ -295,8 +295,9 @@ public class MaterialCompileTests
 		var compiler = new SlangCompiler( native, [shaders] );
 		var module = Module( "ui/ui_basic" );
 		var read = new List<string>();
+		// A world panel's pixel stage reads the lighting library (sbox/ui/lighting.slangh)
 		foreach ( var stage in new[] { StageKind.Vertex, StageKind.Pixel } )
-			read.AddRange( compiler.CompilePass( module, stage, module.Combos( stage ).ToDictionary( c => c.Name, c => c.Min ) ).Dependencies );
+			read.AddRange( compiler.CompilePass( module, stage, module.Combos( stage ).ToDictionary( c => c.Name, c => stage == StageKind.Pixel && c.Name == "D_WORLDPANEL" ? 1 : c.Min ) ).Dependencies );
 
 		var names = read.Select( d => Path.GetRelativePath( shaders, d ).Replace( '\\', '/' ) ).ToHashSet( StringComparer.OrdinalIgnoreCase );
 		Assert.IsTrue( names.Contains( "sbox/math.slangh" ), string.Join( ", ", names ) );

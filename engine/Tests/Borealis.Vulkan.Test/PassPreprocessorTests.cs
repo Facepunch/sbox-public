@@ -26,6 +26,43 @@ public class PassPreprocessorTests
 			"an #if with a cycle is a format error for the module's reader" );
 	}
 
+	/// <summary>
+	/// Values that compile to the same code share a key: a combo only render states read (and the comments beside them)
+	/// changes nothing; one that code reads, directly, through a define or by picking other code, does.
+	/// </summary>
+	[TestMethod]
+	public void CodeKeysIgnoreWhatCompilesToNothing()
+	{
+		var module = PassModule.FromText( "/m.shader", """
+			#define RenderState( ... )
+			#define DynamicCombo( name, range, sys ) ;
+			DynamicCombo( D_STATE, 0..1, Sys( ALL ) );
+			DynamicCombo( D_READ, 0..1, Sys( ALL ) );
+			DynamicCombo( D_PICK, 0..1, Sys( ALL ) );
+			DynamicCombo( D_DEFINED, 0..1, Sys( ALL ) );
+			#if D_STATE
+				// Off
+				RenderState( DepthEnable, false );
+			#else
+				// On
+				RenderState( DepthEnable, true );
+			#endif
+			#if D_PICK
+			static const float g_flPicked = 1;
+			#else
+			static const float g_flPicked = 0;
+			#endif
+			#define DEFINED D_DEFINED
+			[shader( "pixel" )] float4 MainPs() : SV_Target0 { return float4( D_READ, g_flPicked, DEFINED, 1 ); }
+			""" );
+
+		string Key( string combo, int value ) => module.CodeKey( StageKind.Pixel, new Dictionary<string, int> { ["D_STATE"] = 0, ["D_READ"] = 0, ["D_PICK"] = 0, ["D_DEFINED"] = 0, [combo] = value } );
+		Assert.AreEqual( Key( "D_STATE", 0 ), Key( "D_STATE", 1 ), "render states and comments alone" );
+		Assert.AreNotEqual( Key( "D_READ", 0 ), Key( "D_READ", 1 ), "read by code" );
+		Assert.AreNotEqual( Key( "D_PICK", 0 ), Key( "D_PICK", 1 ), "picks other lines" );
+		Assert.AreNotEqual( Key( "D_DEFINED", 0 ), Key( "D_DEFINED", 1 ), "read through a define" );
+	}
+
 	[TestMethod]
 	public void ChainsUpToTheDepthExpand()
 	{

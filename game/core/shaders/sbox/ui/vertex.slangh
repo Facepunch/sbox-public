@@ -4,7 +4,6 @@
 #include "sbox/system.slangh"
 #include "sbox/view.slangh"
 #include "sbox/shading.slangh"
-#include "sbox/lighting.slangh"
 #include "sbox/math.slangh"
 #include "sbox/instancing.slangh"
 

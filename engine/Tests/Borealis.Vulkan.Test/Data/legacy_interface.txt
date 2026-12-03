@@ -506,11 +506,15 @@ float4 textureNoTile(Texture2D tex,SamplerState sampler,in NoTileUVs ntuvs){...}
 == legacy/ui/gamma.hlsl
 #include "sbox/ui/gamma.slangh"
 == legacy/ui/lighting.hlsl
+#include "sbox/lighting.slangh"
 #include "sbox/ui/lighting.slangh"
 == legacy/ui/path_quad.hlsl
 #include "sbox/ui/path_quad.slangh"
 == legacy/ui/pixel.hlsl
 #include "sbox/ui/pixel.slangh"
+#if ( PROGRAM != VFX_PROGRAM_VS )
+#include "sbox/lighting.slangh"
+#endif
 == legacy/ui/rounded_rect.hlsl
 #include "sbox/ui/rounded_rect.slangh"
 == legacy/ui/scissor.hlsl
@@ -521,6 +525,9 @@ float4 textureNoTile(Texture2D tex,SamplerState sampler,in NoTileUVs ntuvs){...}
 #include "sbox/ui/text.slangh"
 == legacy/ui/vertex.hlsl
 #include "sbox/ui/vertex.slangh"
+#if ( PROGRAM != VFX_PROGRAM_PS )
+#include "sbox/lighting.slangh"
+#endif
 == legacy/volumetric_fog.fxc
 #include "sbox/volumetric_fog.slangh"
 == legacy/vr_common.fxc
@@ -3992,7 +3999,9 @@ float4 UIPremultipliedTexel(float4 vTexel){...}
 == sbox/ui/lighting.slangh
 #ifndef UI_LIGHTING_HLSL
 #define UI_LIGHTING_HLSL
+#if D_WORLDPANEL
 #include "sbox/lighting.slangh"
+#endif
 bool g_bWorldPanelLighting<Attribute("WorldPanelLighting");
 Default(0);
 >;
@@ -4212,7 +4221,6 @@ float4 TextComposite(float2 p,float ps,int instanceOffset,int tileOffset,int til
 #include "sbox/system.slangh"
 #include "sbox/view.slangh"
 #include "sbox/shading.slangh"
-#include "sbox/lighting.slangh"
 #include "sbox/math.slangh"
 #include "sbox/instancing.slangh"
 #define EPSILON 0.000001

@@ -24,8 +24,12 @@ public class OfflineUniformityTests
 		Warning = warnings is null ? null : message => { lock ( warnings ) warnings.Add( message ); },
 	};
 
-	/// <summary>The engine's ui_basic pass module, with <paramref name="pixel"/> added to its pixel stage before it returns.</summary>
+	/// <summary>
+	/// The engine's ui_basic pass module, with <paramref name="pixel"/> added to its pixel stage before it returns, and the
+	/// bindless header that code reads.
+	/// </summary>
 	static string Module( string pixel = "" ) => File.ReadAllText( Path.Combine( Core, "shaders", "ui", "ui_basic.shader" ) )
+		.Replace( "#include \"sbox/ui/pixel.slangh\"", "#include \"sbox/ui/pixel.slangh\"\n#include \"sbox/classes/bindless.slangh\"", StringComparison.Ordinal )
 		.Replace( "\treturn UI_CommonProcessing_Post(", pixel + "\treturn UI_CommonProcessing_Post(", StringComparison.Ordinal );
 
 	static string Folder()

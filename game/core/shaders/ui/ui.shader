@@ -29,7 +29,6 @@ struct PS_INPUT
 
 #include "sbox/math.slangh"
 #include "sbox/shading.slangh"
-#include "sbox/lighting.slangh"
 
 	float4 g_vViewport < Source( Viewport ); >;
 

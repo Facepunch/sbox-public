@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Borealis.Source2;
 using Borealis.Slang;
+using Borealis.Slang.Native;
 
 namespace Borealis.Backend;
 
@@ -18,7 +19,7 @@ public static class OfflineShaders
 	/// Compiles missing or stale shaders under <paramref name="game"/> in parallel. Reports progress and errors to
 	/// <paramref name="log"/> and returns the number of failed sources.
 	/// </summary>
-	public static int CompileAll( string game, Action<string> log )
+	public static int CompileAll( string game, Action<string> log, bool rebuild = false, IReadOnlyCollection<string> only = null )
 	{
 		var clock = Stopwatch.StartNew();
 		var shaders = Path.Combine( game, "core", "shaders" );
@@ -31,18 +32,45 @@ public static class OfflineShaders
 		SlangCompiler.CompileThreads = Environment.ProcessorCount;
 		if ( UpdateRecords( game, log ) != 0 ) return 1;
 		var sources = Sources( game, log );
+		// Only the sources named (by file name, without extension), when any are
+		if ( only is { Count: > 0 } ) sources = sources.Where( s => only.Contains( Path.GetFileNameWithoutExtension( s.Source ), StringComparer.OrdinalIgnoreCase ) ).ToList();
 		RemoveStaleCompiles( sources.Select( s => Path.GetDirectoryName( s.Output ?? s.Source ) ), log );
-		var compiler = new SlangCompiler( EngineFolders.NativeIn( game ), [shaders] ) { CacheFolder = Path.Combine( game, ".source2", "borealisoffline" ), UseOffline = false, Warning = log, ValidateUniformity = ValidateUniformity };
+		var compiler = new SlangCompiler( EngineFolders.NativeIn( game ), [shaders] ) { CacheFolder = Path.Combine( game, ".source2", "borealisoffline" ), UseOffline = false, Warning = log, ValidateUniformity = ValidateUniformity, Rebuild = rebuild,
+			JobTimes = rebuild ? ( what, t ) => log?.Invoke( $"job {what}: {Ms( t.Ticks ):F0} ms (slang {Ms( t.Phases[(int)CompilePhase.Slang] ):F0}, optimize {Ms( t.Phases[(int)CompilePhase.Optimize] ):F0})" ) : null };
+		// Each source's compile-thread time, by phase
+		SlangCompiler.Profile = phase => SlangWorkers.Current is { } tally ? new PhaseTimer( tally, phase ) : null;
+		static double Ms( long ticks ) => Stopwatch.GetElapsedTime( 0, ticks ).TotalMilliseconds;
 		var results = Task.WhenAll( sources.Select( s => Task.Run( async () =>
 		{
+			var spent = new SlangWorkers.Tally();
+			SlangWorkers.Spent.Value = spent;
 			var result = await compiler.CompileOfflineAsync( s.Source, s.Output, log ).ConfigureAwait( false );
-			if ( result is OfflineResult.Compiled or OfflineResult.Failed ) log?.Invoke( $"{Path.GetFileName( s.Source )}: {result}" );
+			if ( result is OfflineResult.Compiled or OfflineResult.Failed )
+			{
+				var p = spent.Phases;
+				log?.Invoke( $"{Path.GetRelativePath( game, s.Source ).Replace( '\\', '/' )}: {result}, {spent.Jobs} compiles, {Ms( spent.Ticks ):F0} ms compiling"
+					+ $" (slang {Ms( p[(int)CompilePhase.Slang] ):F0}, optimize {Ms( p[(int)CompilePhase.Optimize] ):F0}, describe {Ms( p[(int)CompilePhase.Describe] ):F0},"
+					+ $" preprocess {Ms( p[(int)CompilePhase.Preprocess] ):F0}, session {Ms( p[(int)CompilePhase.Session] ):F0}, cache save {Ms( p[(int)CompilePhase.CacheSave] ):F0})" );
+			}
 			return result;
 		} ) ) ).GetAwaiter().GetResult();
+		SlangCompiler.Profile = null;
 
 		var failed = results.Count( r => r == OfflineResult.Failed );
 		log?.Invoke( $"Slang offline: {results.Count( r => r == OfflineResult.Compiled )} compiled, {results.Count( r => r == OfflineResult.UpToDate )} up to date, {failed} failed, {results.Count( r => r == OfflineResult.Skipped )} not shaders, in {clock.Elapsed.TotalSeconds:F0} s" );
 		return failed;
+	}
+
+	/// <summary>Adds a phase's time to the compile thread's <see cref="SlangWorkers.Tally"/>.</summary>
+	sealed class PhaseTimer( SlangWorkers.Tally tally, CompilePhase phase ) : IDisposable
+	{
+		readonly long started = Stopwatch.GetTimestamp();
+
+		public void Dispose()
+		{
+			var ticks = Stopwatch.GetTimestamp() - started;
+			for ( var t = tally; t is not null; t = t.Parent ) Interlocked.Add( ref t.Phases[(int)phase], ticks );
+		}
 	}
 
 	static readonly Dictionary<string, SlangCompiler> gameCompilers = new( StringComparer.OrdinalIgnoreCase );

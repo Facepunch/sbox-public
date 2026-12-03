@@ -1,7 +1,10 @@
 #ifndef UI_LIGHTING_HLSL
 #define UI_LIGHTING_HLSL
 
+// Only a world panel lights itself: checking the lighting library costs every other compile as much as its own code
+#if D_WORLDPANEL
 #include "sbox/lighting.slangh"
+#endif
 
 bool g_bWorldPanelLighting < Attribute( "WorldPanelLighting" ); Default( 0 ); >;
 

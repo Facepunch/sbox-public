@@ -45,7 +45,27 @@ public sealed partial class SlangCompiler
 		Compiling?.Invoke( what );
 		var cause = Compiled is null ? default : MissCause( module.Path, module.Text, PassCache.Key( slangDirectory, key, module ) );
 
-		return SlangWorkers.Run( () => Reported( what, module.Path, cause, () => CompilePassStage( module, stage, values, defines, key ) ), priority );
+		Task<CompiledPassStage> Compile() => SlangWorkers.Run( () => Reported( what, module.Path, cause, () => CompilePassStage( module, stage, values, defines, key ) ), priority );
+
+		// A generated GPU-driven form is made from its CPU-driven stage, whatever its lines say
+		if ( SameCode is null || values.GetValueOrDefault( PassModule.GpuDrivenCombo ) == 1 || module.CodeKey( stage, values ) is not { } code ) return Compile();
+		var mine = new Lazy<Task<CompiledPassStage>>( Compile );
+		var first = SameCode.GetOrAdd( code, mine );
+		return ReferenceEquals( first, mine ) ? mine.Value : SharedStage( first.Value, module, key );
+	}
+
+	/// <summary>A stage of the same code as <paramref name="first"/>'s, kept under its own key.</summary>
+	async Task<CompiledPassStage> SharedStage( Task<CompiledPassStage> first, PassModule module, string key )
+	{
+		var compiled = await first.ConfigureAwait( false );
+		System.Threading.Interlocked.Increment( ref sharedStages );
+		var result = new CompiledPassStage { Stage = compiled.Stage, ThreadGroupSize = compiled.ThreadGroupSize, Dependencies = compiled.Dependencies };
+		if ( CacheFolder is not null || saved is not null )
+		{
+			using ( Zone( CompilePhase.CacheSave ) ) PassCache.Save( CacheFolder, Paths( module.Path ), slangDirectory, key, module, result, saved );
+		}
+
+		return result;
 	}
 
 	/// <summary>A stage's cache key (the stage, the module's file name and the values) and the values as defines.</summary>

@@ -61,7 +61,7 @@ public sealed partial class SlangCompiler
 		string Identity( string checking ) => $"{CompileCache.Identity( slangDirectory )}|{(pass ? PassStages : raw ? "raw" : SurfaceStages)}{checking}{vertexVariants}{ShaderDeclaration.CacheSalt( declaration )}";
 		var identity = Identity( validates ? "|checked" : "" );
 		string[] accepted = validates ? [identity] : [identity, Identity( "|checked" ), Identity( "|unchecked" )];
-		if ( SlangOutput.At( output ) is { } existing && accepted.Any( a => existing.Current( a, text, paths ) ) )
+		if ( !Rebuild && SlangOutput.At( output ) is { } existing && accepted.Any( a => existing.Current( a, text, paths ) ) )
 		{
 			// Dependency hashes are current. Read package sources only if the archive needs resealing.
 			if ( existing.EmbedsNames( EmbeddedNames( source, paths, existing.DependencyNames ) ) ) return OfflineResult.UpToDate;
@@ -81,7 +81,7 @@ public sealed partial class SlangCompiler
 		// Surface entry keys omit the pass set, so give each set its own cache directory.
 		// Checked builds bypass the stage cache because stage keys omit validation.
 		var cache = CacheFolder is null || pass || raw ? CacheFolder : Path.Combine( CacheFolder, SurfaceStages.Replace( ';', '-' ).Replace( ' ', '-' ) );
-		var offline = new SlangCompiler( slangDirectory, engineFolders ) { CacheFolder = cache, UseOffline = false, Warning = Warning, ValidateUniformity = ValidateUniformity, Unvalidated = Unvalidated, ReadsCache = !validates };
+		var offline = new SlangCompiler( slangDirectory, engineFolders ) { CacheFolder = cache, UseOffline = false, Warning = Warning, ValidateUniformity = ValidateUniformity, Unvalidated = Unvalidated, ReadsCache = !validates && !Rebuild, SameCode = new( StringComparer.Ordinal ) };
 		offline.saved = collector;
 		var jobs = new List<Task>();
 		var module = pass ? PassModule.Read( source, searchPaths ) : null;
@@ -92,16 +92,17 @@ public sealed partial class SlangCompiler
 				if ( !module.MayHave( stage ) ) continue;
 				foreach ( var values in Combinations( module.Combos( stage ) ) )
 				{
-					// A mode sets its own S_MODE_ combo, one at a time; then what the rules allow and has an entry point
-					if ( OtherModes( module.Combos( stage ), values ) || !module.Allows( stage, values ) || !module.Has( stage, values ) ) continue;
+					// A mode sets its own S_MODE_ combo, one at a time, and only a combo some mode sets is ever other than its first value;
+					// then what the rules allow and has an entry point
+					if ( !Drawable( module, stage, values ) || !module.Allows( stage, values ) || !module.Has( stage, values ) ) continue;
 					// A GPU-driven form made from embedded source that doesn't compile leaves its draws CPU-driven: the module still compiles
 					var optional = values.GetValueOrDefault( PassModule.GpuDrivenCombo ) == 1 && module.GeneratesGpuDriven;
-					jobs.Add( Report( offline.CompilePassAsync( module, stage, values, CompilePriority.Background() ), $"{Path.GetFileName( source )} {stage} {string.Join( ' ', values.Select( v => $"{v.Key}={v.Value}" ) )}", optional ) );
+					jobs.Add( Report( Timed( () => offline.CompilePassAsync( module, stage, values, CompilePriority.Background() ) ), $"{Path.GetFileName( source )} {stage} {string.Join( ' ', values.Select( v => $"{v.Key}={v.Value}" ) )}", optional ) );
 					if ( stage != StageKind.Vertex ) continue;
 					foreach ( var define in vertexDefines )
 					{
 						var with = new Dictionary<string, int>( values ) { [define] = 1 };
-						jobs.Add( Report( offline.CompilePassAsync( module, stage, with, CompilePriority.Background() ), $"{Path.GetFileName( source )} {stage} {string.Join( ' ', with.Select( v => $"{v.Key}={v.Value}" ) )}", optional ) );
+						jobs.Add( Report( Timed( () => offline.CompilePassAsync( module, stage, with, CompilePriority.Background() ) ), $"{Path.GetFileName( source )} {stage} {string.Join( ' ', with.Select( v => $"{v.Key}={v.Value}" ) )}", optional ) );
 					}
 				}
 
@@ -115,13 +116,13 @@ public sealed partial class SlangCompiler
 					var generic = values.Where( v => !form.Runtime.Contains( v.Key ) ).ToDictionary( v => v.Key, v => v.Value, StringComparer.Ordinal );
 					if ( !asked.Add( string.Join( ';', generic.OrderBy( v => v.Key, StringComparer.Ordinal ).Select( v => $"{v.Key}={v.Value}" ) ) ) ) continue;
 					foreach ( var with in stage == StageKind.Vertex ? vertexDefines.Select( d => new Dictionary<string, int>( generic ) { [d] = 1 } ).Prepend( generic ) : [generic] )
-						jobs.Add( Report( offline.CompilePassAsync( form.Module, stage, with, CompilePriority.Background() ), $"{Path.GetFileName( source )} {stage} generic {string.Join( ' ', with.Select( v => $"{v.Key}={v.Value}" ) )}", optional: true ) );
+						jobs.Add( Report( Timed( () => offline.CompilePassAsync( form.Module, stage, with, CompilePriority.Background() ) ), $"{Path.GetFileName( source )} {stage} generic {string.Join( ' ', with.Select( v => $"{v.Key}={v.Value}" ) )}", optional: true ) );
 				}
 			}
 		}
 		else
 		{
-			jobs.Add( Report( raw ? offline.CompileRawAsync( source, CompilePriority.Background() ) : offline.CompileSurfaceAsync( source, CompilePriority.Background() ), Path.GetFileName( source ) ) );
+			jobs.Add( Report( Timed( () => raw ? offline.CompileRawAsync( source, CompilePriority.Background() ) : offline.CompileSurfaceAsync( source, CompilePriority.Background() ) ), Path.GetFileName( source ) ) );
 		}
 
 		await Task.WhenAll( jobs ).ConfigureAwait( false );
@@ -139,11 +140,30 @@ public sealed partial class SlangCompiler
 		SlangOutput.Write( output, identity, text, failed == 0, read.Keys, entries, module?.Declarations(), EmbeddedSources( source, text, paths, read.Keys.Select( k => k.Item1 ) ), ShaderApi.LevelOf( text ) );
 		return failed > 0 ? OfflineResult.Failed : OfflineResult.Compiled;
 
-		async Task Report<T>( Task<T> job, string what, bool optional = false )
+		// With JobTimes, each compile's own thread time (Native.SlangWorkers.Tally) is told with it
+		(Task<T> Job, Native.SlangWorkers.Tally Tally) Timed<T>( Func<Task<T>> start )
 		{
+			if ( JobTimes is null ) return (start(), null);
+			var outer = Native.SlangWorkers.Spent.Value;
+			var tally = new Native.SlangWorkers.Tally { Parent = outer };
+			Native.SlangWorkers.Spent.Value = tally;
+			try
+			{
+				return (start(), tally);
+			}
+			finally
+			{
+				Native.SlangWorkers.Spent.Value = outer;
+			}
+		}
+
+		async Task Report<T>( (Task<T> Job, Native.SlangWorkers.Tally Tally) timed, string what, bool optional = false )
+		{
+			var job = timed.Job;
 			try
 			{
 				await job.ConfigureAwait( false );
+				if ( timed.Tally is { } t ) JobTimes?.Invoke( what, t );
 			}
 			catch ( ShaderCompileException e )
 			{
@@ -281,15 +301,19 @@ public sealed partial class SlangCompiler
 
 	/// <summary>
 	/// The combinations of a pass module's combos that <see cref="CompileOfflineAsync"/> compiles for a stage: one mode at a
-	/// time, what the rules allow, with an entry point.
+	/// time and only a mode some draw has (<see cref="Drawable"/>), what the rules allow, with an entry point.
 	/// </summary>
 	public static IEnumerable<Dictionary<string, int>> OfflineCombinations( PassModule module, StageKind stage ) =>
-		module.MayHave( stage ) ? Combinations( module.Combos( stage ) ).Where( v => !OtherModes( module.Combos( stage ), v ) && module.Allows( stage, v ) && module.Has( stage, v ) ) : [];
+		module.MayHave( stage ) ? Combinations( module.Combos( stage ) ).Where( v => Drawable( module, stage, v ) && module.Allows( stage, v ) && module.Has( stage, v ) ) : [];
+
+	/// <summary>Whether a draw can have these values: one mode's combo set at most, and none no mode sets (<see cref="PassModule.Settable"/>).</summary>
+	static bool Drawable( PassModule module, StageKind stage, Dictionary<string, int> values ) =>
+		!OtherModes( module.Combos( stage ), values ) && module.Combos( stage ).All( c => values[c.Name] == c.Min || module.Settable( c.Name ) );
 
 	/// <summary>
 	/// Bump this archive identity when pass-stage discovery or generic variant coverage changes.
 	/// </summary>
-	internal const string PassStages = "pass+stages2+generic1";
+	internal const string PassStages = "pass+stages2+generic1+modes1";
 
 	/// <summary>Whether more than one mode's combo (<c>S_MODE_*</c>) is set: no mode draws with two.</summary>
 	internal static bool OtherModes( IReadOnlyList<PassCombo> combos, Dictionary<string, int> values ) =>

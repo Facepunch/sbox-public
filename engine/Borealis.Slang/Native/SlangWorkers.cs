@@ -109,12 +109,37 @@ internal static class SlangWorkers
 		}
 	}
 
+	/// <summary>What compile threads spent on the jobs one flow queued (<see cref="Spent"/>), in <see cref="System.Diagnostics.Stopwatch"/> ticks.</summary>
+	public sealed class Tally
+	{
+		/// <summary>Jobs run.</summary>
+		public int Jobs;
+
+		/// <summary>Time running them.</summary>
+		public long Ticks;
+
+		/// <summary>Time in each <see cref="CompilePhase"/>, added by whoever times the phases (nested phases count in each).</summary>
+		public readonly long[] Phases = new long[Enum.GetValues<CompilePhase>().Length];
+
+		/// <summary>The tally this one's counts are also added to.</summary>
+		public Tally Parent;
+	}
+
+	/// <summary>Where jobs this flow queues are counted; null counts nothing.</summary>
+	public static readonly AsyncLocal<Tally> Spent = new();
+
+	/// <summary>The <see cref="Spent"/> of the job running on this compile thread.</summary>
+	[ThreadStatic] public static Tally Current;
+
 	/// <summary>Run <paramref name="job"/> on a compile thread, in the order <paramref name="priority"/> (null: urgent) puts it.</summary>
 	public static Task<T> Run<T>( Func<T> job, CompilePriority priority )
 	{
 		var done = new TaskCompletionSource<T>( TaskCreationOptions.RunContinuationsAsynchronously );
+		var spent = Spent.Value;
 		Enqueue( () =>
 		{
+			var started = spent is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
+			Current = spent;
 			try
 			{
 				done.SetResult( job() );
@@ -122,6 +147,16 @@ internal static class SlangWorkers
 			catch ( Exception e )
 			{
 				done.SetException( e );
+			}
+			finally
+			{
+				Current = null;
+				var ticks = System.Diagnostics.Stopwatch.GetTimestamp() - started;
+				for ( var t = spent; t is not null; t = t.Parent )
+				{
+					Interlocked.Increment( ref t.Jobs );
+					Interlocked.Add( ref t.Ticks, ticks );
+				}
 			}
 		}, () => done.TrySetCanceled(), priority );
 		return done.Task;

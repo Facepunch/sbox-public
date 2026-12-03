@@ -151,13 +151,30 @@ public sealed partial class SlangCompiler
 	/// </summary>
 	internal bool ReadsCache { get; init; } = true;
 
+	/// <summary>Offline compiles (<see cref="CompileOfflineAsync"/>) compile everything again: no output is up to date and no stage cache is read.</summary>
+	public bool Rebuild { get; init; }
+
+	/// <summary>Told each offline compile job and what compile threads spent on it.</summary>
+	internal Action<string, Native.SlangWorkers.Tally> JobTimes { get; init; }
+
+	/// <summary>
+	/// Pass stages compiling or compiled, by what decides their code (<see cref="PassModule.CodeKey"/>): a stage whose values
+	/// give the same code as one here is that one's, kept under its own key, rather than another compile. Set for offline
+	/// compiles, which ask for every combination.
+	/// </summary>
+	internal System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<CompiledPassStage>>> SameCode { get; init; }
+
+	/// <summary>Pass stages taken from another of the same code (<see cref="SameCode"/>) rather than compiled.</summary>
+	internal int SharedStages => System.Threading.Volatile.Read( ref sharedStages );
+	int sharedStages;
+
 	/// <summary>
 	/// What this compiler makes of a source, for the caches' keys in place of this assembly's build, so a build that
 	/// changes nothing here keeps every compiled shader. Raise it with any change to what a compile emits: the options,
 	/// defines and passes, the generated instance and GPU-driven files, the source rewrites, reflection. A change to the
 	/// generated text alone fails <c>GeneratedCodeNeedsAVersion</c> until <see cref="GeneratedFingerprint"/> is updated here too.
 	/// </summary>
-	public const int Version = 36;
+	public const int Version = 39;
 
 	/// <summary>The <see cref="Fingerprint"/> of the generated code <see cref="Version"/> was raised for.</summary>
 	internal const string GeneratedFingerprint = "D11A49FF997A8D48";
@@ -452,7 +469,7 @@ public sealed partial class SlangCompiler
 		var salt = ShaderDeclaration.CacheSalt( text );
 		using ( Zone( CompilePhase.CacheLoad ) )
 		{
-			if ( CompileCache.Load( CacheFolder, Offline( path ), Paths( path ), slangDirectory, tier, path, text, salt: salt ) is { } cached )
+			if ( CompileCache.Load( ReadsCache ? CacheFolder : null, Offline( path ), Paths( path ), slangDirectory, tier, path, text, salt: salt ) is { } cached )
 			{
 				Interlocked.Increment( ref cachedSurfaces );
 				if ( saved is not null ) CompileCache.Save( null, Paths( path ), slangDirectory, path, text, cached, saved: saved, salt: salt );
@@ -498,7 +515,7 @@ public sealed partial class SlangCompiler
 		var tier = declaration.Kind == ShaderModuleKind.Raw ? ShaderTier.Raw : ShaderTier.Surface;
 		using ( Zone( CompilePhase.CacheLoad ) )
 		{
-			if ( CompileCache.Load( CacheFolder, Offline( path ), Paths( path ), slangDirectory, tier, path, text, layout: true, declaration: declaration ) is { } cached ) return Task.FromResult( cached );
+			if ( CompileCache.Load( ReadsCache ? CacheFolder : null, Offline( path ), Paths( path ), slangDirectory, tier, path, text, layout: true, declaration: declaration ) is { } cached ) return Task.FromResult( cached );
 		}
 
 		var declared = declaration.Materials;

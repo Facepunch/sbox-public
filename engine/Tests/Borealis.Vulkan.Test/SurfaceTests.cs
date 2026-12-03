@@ -80,6 +80,7 @@ public class SurfaceTests : GpuTest
 		// As vfx compiles them: a specialization constant, so the pipeline folds the branches it guards, and a constant buffer
 		// member of the same name, so the layout matches the compiled shader's; its baked switch says which one is read
 		var id = VfxIncludes.SpecializationId( "DDGIEnabled" );
+		Assert.AreEqual( 27734, id, "the id comes from the name, so every process and build gives it the same" );
 		StringAssert.Contains( text, $"int DDGIEnabled; [vk::constant_id( {id} )] const int DDGIEnabled__Spec = 0; [vk::constant_id( {id + VfxIncludes.BakedSwitchOffset} )] const bool DDGIEnabled__Baked = true;\n"
 			+ "#define DDGIEnabled ( DDGIEnabled__Baked ? DDGIEnabled__Spec : DDGIEnabled )" );
 		Assert.AreEqual( "DDGI_Enabled", annotations["DDGIEnabled"].Attribute );

@@ -25,16 +25,30 @@ internal static partial class VfxIncludes
 	private static partial Regex Specialized();
 
 	static readonly Dictionary<string, int> specializationIds = new( StringComparer.Ordinal );
+	static readonly Dictionary<int, string> specializationNames = new();
 
 	/// <summary>First specialization constant id given to <c>SpecializedConstant()</c> globals; lower ids are the shaders' own.</summary>
 	public const int FirstSpecializationId = 64;
 
-	/// <summary>The specialization constant id of a <c>SpecializedConstant()</c> global, the same for every compile in this process.</summary>
+	/// <summary>Ids <see cref="SpecializationId"/> gives are below this: the ones above are the generated forms' own (0x10001 on).</summary>
+	const int SpecializationIdEnd = 0x10000;
+
+	/// <summary>
+	/// The specialization constant id of a <c>SpecializedConstant()</c> global: from its name (FNV-1a), so every process and
+	/// every build gives it the same; the next free one where another name took it first in this process.
+	/// </summary>
 	public static int SpecializationId( string name )
 	{
 		lock ( specializationIds )
 		{
-			if ( !specializationIds.TryGetValue( name, out var id ) ) specializationIds[name] = id = FirstSpecializationId + specializationIds.Count;
+			if ( specializationIds.TryGetValue( name, out var id ) ) return id;
+			var hash = 2166136261u;
+			foreach ( var c in name ) hash = (hash ^ c) * 16777619u;
+			const int range = SpecializationIdEnd - FirstSpecializationId;
+			id = FirstSpecializationId + (int)(hash % range);
+			while ( specializationNames.ContainsKey( id ) ) id = FirstSpecializationId + (id - FirstSpecializationId + 1) % range;
+			specializationIds[name] = id;
+			specializationNames[id] = name;
 			return id;
 		}
 	}
@@ -50,7 +64,7 @@ internal static partial class VfxIncludes
 	/// <summary>The global a specialization constant id was given to, or null.</summary>
 	public static string SpecializationName( int id )
 	{
-		lock ( specializationIds ) return specializationIds.FirstOrDefault( p => p.Value == id ).Key;
+		lock ( specializationIds ) return specializationNames.GetValueOrDefault( id );
 	}
 
 	/// <summary>

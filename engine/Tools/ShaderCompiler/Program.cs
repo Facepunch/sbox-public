@@ -13,6 +13,8 @@ public static partial class Program
 		// changed. Needs no engine
 		// With --dump-spirv folder, every surface's stages written as SPIR-V for SboxBuild shader-stats as well (the surfaces
 		// among the files named after it, when there are any)
+		// With -rebuild, everything compiles again, ignoring what's up to date and the stage cache; each source logs its compile-thread time
+		// With -only a,b, only the sources of those names (without extension)
 		// With -validate-uniformity, Slang's uniformity check runs too (a diagnostic: it changes no code), its findings told as warnings
 		if ( args.Any( x => x.Equals( "-slang", StringComparison.OrdinalIgnoreCase ) ) )
 		{
@@ -39,7 +41,10 @@ public static partial class Program
 				return Borealis.Backend.OfflineShaders.DumpSurfaces( System.IO.Directory.GetCurrentDirectory(), System.IO.Path.GetFullPath( args[dump + 1] ), only, Console.WriteLine ) == 0 ? 0 : 1;
 			}
 
-			return Borealis.Backend.OfflineShaders.CompileAll( System.IO.Directory.GetCurrentDirectory(), Console.WriteLine ) == 0 ? 0 : 1;
+			var rebuild = args.Any( x => x.Equals( "-rebuild", StringComparison.OrdinalIgnoreCase ) );
+			var onlyAt = Array.FindIndex( args, x => x.Equals( "-only", StringComparison.OrdinalIgnoreCase ) );
+			var named = onlyAt >= 0 && onlyAt + 1 < args.Length ? args[onlyAt + 1].Split( ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries ) : null;
+			return Borealis.Backend.OfflineShaders.CompileAll( System.IO.Directory.GetCurrentDirectory(), Console.WriteLine, rebuild, named ) == 0 ? 0 : 1;
 		}
 
 		// The shader corpus gate (Borealis.Backend.ShaderCorpus): -slang-corpus --baseline file [--results file] [--corpus folder]... [--update] [--require-packages]
@@ -57,7 +62,7 @@ public static partial class Program
 		if ( args.Any( x => x.Equals( "-records", StringComparison.OrdinalIgnoreCase ) ) )
 			return Borealis.Backend.OfflineShaders.UpdateRecords( System.IO.Directory.GetCurrentDirectory(), Console.WriteLine );
 
-		Console.Error.WriteLine( "Usage: ShaderCompiler -slang [-validate-uniformity] [-assets <folder>] [--dump-spirv <folder> [shaders...]] | -slang-corpus [options] | -records" );
+		Console.Error.WriteLine( "Usage: ShaderCompiler -slang [-rebuild] [-only names] [-validate-uniformity] [-assets <folder>] [--dump-spirv <folder> [shaders...]] | -slang-corpus [options] | -records" );
 		return 1;
 	}
 }

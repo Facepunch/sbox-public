@@ -266,7 +266,9 @@ internal static class Spirv
 
 	/// <summary>
 	/// Whether two modules hold the same instructions, ids and declaration order aside: the multiset of each instruction's
-	/// opcode and word count, debug names and source lines left out. What tells whether a hook changed a stage's code.
+	/// opcode and word count, debug names, source lines and decorations left out (a type Slang declared with an
+	/// <c>ArrayStride</c> for a use the optimizer then removed can still be the one a live access chain takes). What tells
+	/// whether a hook changed a stage's code.
 	/// </summary>
 	public static bool SameShape( ReadOnlySpan<byte> a, ReadOnlySpan<byte> b )
 	{
@@ -278,8 +280,9 @@ internal static class Spirv
 				var count = (int)(words[at] >> 16);
 				var opcode = words[at] & 0xffff;
 				if ( count == 0 ) break;
-				// OpSourceContinued, OpSource, OpSourceExtension, OpName, OpMemberName, OpString, OpLine, OpNoLine, OpModuleProcessed
-				if ( opcode is not (2 or 3 or 4 or 5 or 6 or 7 or 8 or 317 or 330) ) shape[words[at]] = shape.GetValueOrDefault( words[at] ) + 1;
+				// OpSourceContinued, OpSource, OpSourceExtension, OpName, OpMemberName, OpString, OpLine, OpNoLine, OpModuleProcessed;
+				// OpDecorate, OpMemberDecorate, OpDecorateId, OpDecorateString, OpMemberDecorateString
+				if ( opcode is not (2 or 3 or 4 or 5 or 6 or 7 or 8 or 317 or 330 or 71 or 72 or 332 or 5632 or 5633) ) shape[words[at]] = shape.GetValueOrDefault( words[at] ) + 1;
 				at += count;
 			}
 

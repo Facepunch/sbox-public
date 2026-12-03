@@ -358,7 +358,7 @@ public sealed partial class PassModules : IShaderModules
 		modes = [.. modes.Select( m => m.Settings.Length == 0 && string.IsNullOrEmpty( m.Fallback ) && statics.Contains( $"S_MODE_{m.Name.ToUpperInvariant()}" )
 			? new ShaderMode { Name = m.Name, Fallback = "", Settings = [($"S_MODE_{m.Name.ToUpperInvariant()}", 1)] }
 			: m )];
-		bool Settable( PassCombo c ) => !c.Name.StartsWith( "S_MODE_", StringComparison.Ordinal ) || modes.Any( m => m.Settings.Any( s => s.Combo == c.Name ) );
+		bool Settable( PassCombo c ) => module.Settable( c.Name );
 		var programs = new List<(ShaderProgramType, ShaderCombo[], ShaderCombo[])>();
 		foreach ( var (kind, type) in new[] { (StageKind.Vertex, ShaderProgramType.Vertex), (StageKind.Pixel, ShaderProgramType.Pixel), (StageKind.Compute, ShaderProgramType.Compute) } )
 		{
