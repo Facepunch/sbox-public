@@ -2,6 +2,7 @@ using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -1897,10 +1898,10 @@ internal sealed class GpuDrivenTables : IDisposable
 	/// <summary>Idle turns before freeing surplus chunks in a frame slot.</summary>
 	internal const int IdleChunkTurns = 200;
 
-	/// <summary>Release oversized cull chunks sooner because each serves a single large region.</summary>
-	const int IdleLargeCullChunkTurns = 2;
+	/// <summary>Idle turns before freeing an oversized cull chunk, so a spike doesn't hold one per frame slot for long.</summary>
+	const int IdleLargeCullChunkTurns = 20;
 
-	/// <summary>Bytes of a frame chunk, unless one allocation needs more.</summary>
+	/// <summary>Bytes of a frame chunk; one allocation that needs more gets the next power of two, so sizes that drift with visible counts reuse a chunk.</summary>
 	const long ChunkBytes = 4L << 20;
 
 	/// <summary>Frame chunks there are, for tests.</summary>
@@ -2062,7 +2063,7 @@ internal sealed class GpuDrivenTables : IDisposable
 
 			if ( found is null )
 			{
-				var size = Math.Max( ChunkBytes, aligned );
+				var size = aligned <= ChunkBytes ? ChunkBytes : (long)BitOperations.RoundUpToPowerOf2( (ulong)aligned );
 				var buffer = gpu.CreateBuffer( new BufferInfo { Size = size, Usage = BufferUsage.Storage | BufferUsage.Indirect, Memory = memory, Name = memory == MemoryLocation.Upload ? "Borealis GPU-driven frame" : "Borealis GPU-driven cull regions" } );
 				lock ( pagesLock ) owned.Add( buffer );
 				// The ids name a frame chunk's instance records by its slot in 10 bits (BorealisGpuDrivenIds)
