@@ -110,6 +110,8 @@
     "spawner.rotate": "Hold to rotate",
     "spawner.placing": "Placing {name}",
     "spawner.spawn_in_world": "Spawn in World",
+    "spawner.npc_weapon_override": "Use as NPC Weapon Override",
+    "spawner.npc_weapon_override_clear": "Clear NPC Weapon Override",
     "spawner.duplication": "Duplication",
     "save.loading": "Loading Save...",
     "signal.link": "Link",

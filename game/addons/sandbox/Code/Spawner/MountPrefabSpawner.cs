@@ -63,6 +63,9 @@ public sealed class MountPrefabSpawner : ISpawner
 	public void PopulateContextMenu( Sandbox.UI.Menu menu, string ident )
 	{
 		if ( Prefab?.GetComponent<BaseCombatWeapon>( true ) is not null )
+		{
 			menu.AddOption( "#spawner.spawn_in_world", "public", () => GameManager.Spawn( ident, null, forceWorld: true ) );
+			NpcWeapons.AddOverrideOption( menu, Path );
+		}
 	}
 }

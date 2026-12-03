@@ -42,9 +42,9 @@
     protected override void OnUpdate()
     {
         _selectedObjects.RemoveWhere( o => !o.IsValid() );
-        UpdateSelectionOutline();
         Panel?.FindRootPanel()?.SetClass( "sandbox-light", GamePreferences.Theme == InterfaceTheme.Light );
         UpdateSpawnMenuState();
+        UpdateSelectionOutline();
         ScanForNewModes();
 
         base.OnUpdate();
@@ -68,6 +68,20 @@
         return false;
     }
 
+    readonly List<IKeepsMenuOpen> _keepers = new();
+
+    internal static void KeepOpen( IKeepsMenuOpen keeper )
+    {
+        if ( Game.ActiveScene?.Get<SpawnMenuHost>() is { } host && !host._keepers.Contains( keeper ) )
+            host._keepers.Add( keeper );
+    }
+
+    bool IsHeldOpenByKeeper()
+    {
+        _keepers.RemoveAll( static keeper => !keeper.KeepsMenuOpen || keeper is Panel panel && (!panel.IsValid || panel.IsDeleting) );
+        return _keepers.Count > 0;
+    }
+
     // when toggle key is enabled from settings
     string toggledKey;
 
@@ -83,13 +97,15 @@
     internal PipOption HoveredOption => _pipOverlay?.HoveredOption;
     internal bool InspectingSelection { get; set; }
 
+    static bool IsDrivingWithMenuClosed => !IsOpen && Player.FindLocalPlayer() is { } player && (player.IsDriving || player.IsDriveHolding);
+
     protected override void OnPreRender()
     {
         base.OnPreRender();
 
         // The player camera finishes moving after OnUpdate. Project and pick pips with this frame's view.
         var context = IsOpen ? GetActiveMode() as ContextMenuHost : null;
-        if ( (context is null && (IsOpen || InspectCursor.ActiveSelectTool is null)) || !Panel.IsValid() || !Scene.Camera.IsValid() )
+        if ( (context is null && (IsOpen || InspectCursor.ActiveSelectTool is null || IsDrivingWithMenuClosed)) || !Panel.IsValid() || !Scene.Camera.IsValid() )
         {
             _hoverOutline.Hide();
             _pipOverlay?.Delete( true );
@@ -113,7 +129,7 @@
 
     void UpdateSelectionOutline()
     {
-        if ( _selectedObjects.Count == 0 || (InspectCursor.ActiveSelectTool is null && !InspectCursor.IsOpen) )
+        if ( _selectedObjects.Count == 0 || (InspectCursor.ActiveSelectTool is null && !InspectCursor.IsOpen) || IsDrivingWithMenuClosed )
         {
             _selectionOutline.Hide();
             return;
@@ -190,7 +206,8 @@
         if ( pressed is not null )
             stickOpen = false;
 
-        bool state = IsPinned || held || IsHeldOpenByPopup();
+        var heldByKeeper = IsHeldOpenByKeeper();
+        bool state = IsPinned || held || IsHeldOpenByPopup() || (lastState && heldByKeeper);
 
         if ( ToolsMenu.IsValid() )
             ToolsMenu.SetPinned( IsPinned );

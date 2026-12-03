@@ -1,12 +1,15 @@
 namespace Sandbox.UI;
 
 [CustomEditor( typeof( ClientInput ) )]
-public partial class ClientInputControl : BaseControl
+public partial class ClientInputControl : BaseControl, IKeepsMenuOpen
 {
 	InputHint _inputHint;
 	IconPanel _fallbackIcon;
 	Label _bindLabel;
 	bool _capturing;
+	Menu _actionChoice;
+
+	bool IKeepsMenuOpen.KeepsMenuOpen => _capturing || _actionChoice.IsValid();
 
 	/// <inheritdoc/>
 	public override bool SupportsMultiEdit => true;
@@ -73,6 +76,7 @@ public partial class ClientInputControl : BaseControl
 		_inputHint.SetClass( "hidden", true );
 		_fallbackIcon.SetClass( "hidden", false );
 		_bindLabel.Text = "#ui.input.press_key";
+		SpawnMenuHost.KeepOpen( this );
 		Input.Keyboard.Capture( OnCaptured );
 	}
 
@@ -110,10 +114,10 @@ public partial class ClientInputControl : BaseControl
 		}
 
 		Rebuild();
-		var menu = new Menu();
+		_actionChoice = new Menu();
 		foreach ( var action in matches )
-			menu.AddOption( ActionLabel( action ), "", () => OnBindChanged( action.Name ) );
-		menu.Open( this, Popup.PositionMode.UnderMouse );
+			_actionChoice.AddOption( ActionLabel( action ), "", () => OnBindChanged( action.Name ) );
+		_actionChoice.Open( this, Popup.PositionMode.UnderMouse );
 	}
 
 	protected override void OnRightClick( MousePanelEvent e )
