@@ -10,9 +10,9 @@ internal sealed class FreeCamGameObjectSystem : GameObjectSystem<FreeCamGameObje
 
 	Angles angles;
 	Angles smoothAngles;
+	float roll;
 
 	float fov = 80;
-	float smoothFov = 80;
 
 	GameObject _ui;
 	bool _changedTimeScale;
@@ -58,7 +58,9 @@ internal sealed class FreeCamGameObjectSystem : GameObjectSystem<FreeCamGameObje
 		smoothPosition = Scene.Camera.WorldPosition;
 		position = smoothPosition + Scene.Camera.WorldRotation.Backward * 50;
 		angles = smoothAngles = Scene.Camera.WorldRotation;
-		smoothFov = fov = Scene.Camera.FieldOfView;
+		roll = angles.roll;
+		angles.roll = smoothAngles.roll = 0;
+		fov = Scene.Camera.FieldOfView;
 
 		Scene.Camera.RenderExcludeTags.Add( "firstperson" );
 		Scene.Camera.RenderExcludeTags.Add( "ui" );
@@ -120,12 +122,21 @@ internal sealed class FreeCamGameObjectSystem : GameObjectSystem<FreeCamGameObje
 
 		if ( Input.Down( "attack2" ) )
 		{
-			fov += Input.MouseDelta.y * 0.1f;
-			fov = fov.Clamp( 1, 120 );
+			fov += Input.MouseDelta.y * RealTime.Delta * 6.6f;
+			fov = fov.Clamp( 0.1f, 175 );
+			roll += Input.MouseDelta.x * RealTime.Delta * 6.6f;
 		}
-		else
+		else if ( !Input.Released( "attack2" ) )
 		{
-			angles += Input.AnalogLook * fov.Remap( 1, 100, 0.1f, 1 );
+			var look = Input.AnalogLook * (fov / 80);
+			look.roll = 0;
+			angles += look;
+		}
+
+		if ( Input.Keyboard.Pressed( "R" ) )
+		{
+			if ( !Input.Down( "attack2" ) ) fov = Preferences.FieldOfView;
+			roll = 0;
 		}
 
 		var velocity = angles.ToRotation() * Input.AnalogMove * speed;
@@ -135,10 +146,9 @@ internal sealed class FreeCamGameObjectSystem : GameObjectSystem<FreeCamGameObje
 		Scene.Camera.WorldPosition = smoothPosition;
 
 		smoothAngles = smoothAngles.LerpTo( angles, MathF.Pow( RealTime.SmoothDelta * 16.0f, overlay.CameraSmoothing * 2.0f ) );
-		Scene.Camera.WorldRotation = smoothAngles + new Angles( Noise.Fbm( 2, Time.Now * 40, 1 ) * 2, Noise.Fbm( 2, Time.Now * 30, 60 ) * 2, 0 );
+		Scene.Camera.WorldRotation = smoothAngles.WithRoll( roll ) + new Angles( Noise.Fbm( 2, Time.Now * 40, 1 ) * 2, Noise.Fbm( 2, Time.Now * 30, 60 ) * 2, 0 );
 
-		smoothFov = smoothFov.LerpTo( fov, RealTime.SmoothDelta * 20.0f );
-		Scene.Camera.FieldOfView = smoothFov;
+		Scene.Camera.FieldOfView = fov;
 
 		Scene.Camera.RenderExcludeTags.Remove( "viewer" );
 	}
