@@ -381,9 +381,10 @@ internal partial class NetworkSystem
 	/// <summary>
 	/// Don't deserialize scripts from senders we don't trust. Pushing that allocates, so while handling the incoming
 	/// messages it stays up across untrusted ones in a row, until a trusted sender's message (not one nested in
-	/// another or handled in a nested loop, those stay restricted) or the end.
+	/// another or handled in a nested loop, those stay restricted) or the end. The host's multicasts that bring other
+	/// peers' messages have nothing of their own to deserialize, so they don't count.
 	/// </summary>
-	Json.ScriptDeserializationScope DisableUntrustedScripts( Connection source, int depth )
+	Json.ScriptDeserializationScope DisableUntrustedScripts( Connection source, int depth, InternalMessageType type )
 	{
 		if ( _incomingDepth == 0 )
 			return source.CanSendScripts ? default : Json.DisableScriptDeserialization();
@@ -393,7 +394,7 @@ internal partial class NetworkSystem
 			if ( !_untrustedScope.IsActive )
 				_untrustedScope = Json.DisableScriptDeserialization();
 		}
-		else if ( depth == 0 && _incomingDepth == 1 )
+		else if ( depth == 0 && _incomingDepth == 1 && type != InternalMessageType.Multicast )
 		{
 			_untrustedScope.Dispose();
 			_untrustedScope = default;
@@ -443,11 +444,11 @@ internal partial class NetworkSystem
 		if ( !IsHost && !_dispatchingEarly && DropOrHoldWhileJoining( ref msg ) )
 			return;
 
+		var type = msg.Data.Read<InternalMessageType>();
+
 		// Don't try to deserialize any scripts if we don't trust the sender!
 
-		using var scriptDisabledScope = DisableUntrustedScripts( msg.Source, msg.Depth );
-
-		var type = msg.Data.Read<InternalMessageType>();
+		using var scriptDisabledScope = DisableUntrustedScripts( msg.Source, msg.Depth, type );
 
 		// Until the host has let a connection in (password, privacy), it only takes handshake messages
 		var unadmitted = IsHost && !msg.Source.IsHost && msg.Source.State < Connection.ChannelState.Welcome;
