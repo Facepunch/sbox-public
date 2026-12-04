@@ -976,7 +976,12 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 
 		if ( action == NetworkOrphaned.Destroy )
 		{
-			GameObject.Destroy();
+			// The host destroys it for everyone. Our idea of the owner can be behind theirs, if the leaver let go just
+			// before, and an object destroyed here would be gone for good.
+			if ( Networking.IsHost )
+				GameObject.Destroy();
+			else
+				Owner = Guid.Empty;
 		}
 		else if ( action == NetworkOrphaned.ClearOwner )
 		{
