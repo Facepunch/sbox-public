@@ -211,6 +211,7 @@ public class InterpolationTests
 		sim.Run( (int)(fps * 10), _ => Move() );
 
 		var perSecond = sim.Host.Sent.ByType[Sandbox.Network.InternalMessageType.DeltaSnapshotCluster].Messages / 10.0;
-		Assert.AreEqual( ProjectSettings.Networking.UpdateRate, perSecond, 0.5, $"{fps} fps" );
+		// At most one a frame
+		Assert.AreEqual( MathF.Min( ProjectSettings.Networking.UpdateRate, fps ), perSecond, 0.5, $"{fps} fps" );
 	}
 }
