@@ -243,11 +243,13 @@ public abstract partial class GameNetworkSystem : IDisposable
 	public void AddHandler<T>( Action<T, Connection, Guid> handler )
 	{
 		NetworkSystem.AddHandler<T>( handler );
+		NetworkSystem.AddGameHandler<T>();
 	}
 
 	public void AddHandler<T>( Func<T, Connection, Guid, Task> handler )
 	{
 		NetworkSystem.AddHandler<T>( handler );
+		NetworkSystem.AddGameHandler<T>();
 	}
 
 	public void AddHandler<T>( Action<T, Connection> handler )

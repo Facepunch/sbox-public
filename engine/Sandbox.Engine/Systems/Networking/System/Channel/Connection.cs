@@ -538,7 +538,21 @@ public abstract partial class Connection : BytePack.ISerializer
 		Info?.UpdatePing( (rtt * 1000f * 0.5f).CeilToInt() );
 	}
 
-	ConnectionInfo Info => FindConnectionInfo( Id ) ?? PreInfo;
+	internal ConnectionInfo Info => FindConnectionInfo( Id ) ?? PreInfo;
+
+	/// <summary>
+	/// The host starts letting them in again. Peers that see it name the attempt, see <see cref="JoinSeenMsg"/>.
+	/// </summary>
+	internal ushort NextJoinAttempt()
+	{
+		var info = Info;
+		if ( info is null )
+			return 0;
+
+		info.JoinAttempt++;
+		info.UpdateStringTable();
+		return info.JoinAttempt;
+	}
 
 	/// <summary>
 	/// The connection info before connection is added

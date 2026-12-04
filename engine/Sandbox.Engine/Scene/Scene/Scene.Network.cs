@@ -329,6 +329,13 @@ public partial class Scene : GameObject
 	{
 		var included = new HashSet<NetworkObject>();
 
+		// They drop what we sent before their snapshot, so start them over: what it leaves out gets its create once visible
+		if ( source is not null )
+		{
+			foreach ( var target in networkedObjects )
+				target.RemoveConnection( source.Id );
+		}
+
 		foreach ( var target in networkedObjects )
 		{
 			if ( !target.CanSerializeCreate( includeLocalObjects ) )

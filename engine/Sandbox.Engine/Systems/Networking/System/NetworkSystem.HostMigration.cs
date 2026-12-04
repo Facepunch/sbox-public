@@ -47,11 +47,26 @@ internal partial class NetworkSystem
 	// Successor
 	readonly HashSet<Guid> _pendingResyncs = new();
 
+	/// <summary>
+	/// They were in with the last host, and we're sending them where we are.
+	/// </summary>
+	internal bool IsResyncing( Connection c ) => _pendingResyncs.Contains( c.Id );
+
 	// Everyone else
 	Guid _pendingHostId;
 	RealTimeSince _timeSincePendingHost;
 	Connection _leavingHost;
 	bool _hostLost;
+
+	/// <summary>
+	/// The host whose resync we've loaded, into which scene. Its table says Snapshot for us until it has our
+	/// HostResyncDone, but what peers send meanwhile is already for what we have.
+	/// </summary>
+	Guid _resyncedWith;
+	Scene _resyncedScene;
+
+	bool IsResynced => _resyncedWith != Guid.Empty && _resyncedWith == HostConnection?.Id && Game.ActiveScene == _resyncedScene
+		&& Connection.Local.State == Connection.ChannelState.Snapshot;
 	RealTimeSince _timeSinceHostLost;
 
 	void InstallHostMigrationMessages()
@@ -274,6 +289,14 @@ internal partial class NetworkSystem
 			_pendingHostId = Guid.Empty;
 			Connection.Local.State = Connection.ChannelState.Connected;
 
+			// Still joining, the handoff is our snapshot now: we load it as a joiner
+			var joining = _joinStage != JoinStage.None;
+			if ( joining )
+			{
+				ClearEarlyMessages();
+				_joinStage = JoinStage.Loading;
+			}
+
 			IGameInstanceDll.Current?.OnBecameHost();
 
 			// Nobody gets live updates until they've loaded our snapshot
@@ -290,6 +313,10 @@ internal partial class NetworkSystem
 
 			if ( IsDisconnected )
 				return;
+
+			// A host holds nothing, what peers sent meanwhile was handled as it came
+			if ( joining && _joinStage == JoinStage.Loading )
+				_joinStage = JoinStage.None;
 
 			RemovePeer( previousHost );
 
@@ -350,7 +377,10 @@ internal partial class NetworkSystem
 		_pendingResyncs.Add( connection.Id );
 		connection.State = Connection.ChannelState.Snapshot;
 		var previousHostId = _leavingHost?.Id ?? Guid.Empty;
-		return GameSystem.SendSnapshot( connection, snapshot => new HostResyncMsg { PreviousHostId = previousHostId, Snapshot = snapshot }, shared: shared );
+		var vpks = new MountedVPKsResponse();
+		GameSystem.GetMountedVPKs( connection, ref vpks );
+		var maps = vpks.MountedVPKs;
+		return GameSystem.SendSnapshot( connection, snapshot => new HostResyncMsg { PreviousHostId = previousHostId, Snapshot = snapshot, MountedVPKs = maps }, shared: shared );
 	}
 
 	async Task OnHostResync( HostResyncMsg msg, Connection source, Guid msgId )
@@ -367,37 +397,80 @@ internal partial class NetworkSystem
 		_migrationPhase = MigrationPhase.ApplyingResync;
 		SetHostConnection( source );
 
+		// This is our snapshot now. Joining, what comes after it waits until it's loaded, as with the one we joined with
+		var joining = _joinStage != JoinStage.None;
+		var awaitingSnapshot = _joinStage == JoinStage.AwaitingSnapshot;
+		var handshake = Connection.Local.HandshakeId;
+		ClearEarlyMessages();
+		_joinStage = joining ? JoinStage.Loading : JoinStage.None;
+
 		var previousHost = _leavingHost;
 		_leavingHost = null;
 
 		if ( previousHost is not null )
 			RemovePeer( previousHost );
 
-		if ( GameSystem is not null )
+		// Nothing to load it into yet: join this host from the start
+		if ( GameSystem is null )
 		{
-			try
-			{
-				await GameSystem.ResyncFromHostAsync( previousHost, source, msg.Snapshot );
-			}
-			catch ( Exception e )
-			{
-				Log.Error( e );
-				IGameInstanceDll.Current?.Disconnect( "Error loading snapshot from the new host." );
-				return;
-			}
+			_pendingHostId = Guid.Empty;
+			_migrationPhase = MigrationPhase.None;
+			RestartHandshake();
+			return;
+		}
+
+		// What our join snapshot would have come with
+		if ( awaitingSnapshot )
+			await GameSystem.MountVPKs( source, new MountedVPKsResponse { MountedVPKs = msg.MountedVPKs } );
+
+		try
+		{
+			await GameSystem.ResyncFromHostAsync( previousHost, source, msg.Snapshot );
+		}
+		catch ( Exception e )
+		{
+			Log.Error( e );
+			IGameInstanceDll.Current?.Disconnect( "Error loading snapshot from the new host." );
+			return;
 		}
 
 		if ( IsDisconnected )
 			return;
 
+		// This host handed off meanwhile, its successor's resync comes next
+		if ( _migrationPhase != MigrationPhase.ApplyingResync || HostConnection != source )
+			return;
+
 		_pendingHostId = Guid.Empty;
 		_migrationPhase = MigrationPhase.None;
+
+		// Joining over meanwhile, from the start, with this host
+		if ( Connection.Local.HandshakeId != handshake )
+			return;
+
+		// We're in once it's loaded, though the host's table can say otherwise until it has our HostResyncDone
+		Connection.Local.State = Connection.ChannelState.Connected;
+		_resyncedWith = source.Id;
+		_resyncedScene = Game.ActiveScene;
+
+		if ( joining && _joinStage == JoinStage.Loading )
+		{
+			_joinStage = JoinStage.None;
+
+			using var sceneScope = (GameSystem as SceneNetworkSystem)?.PushScope() ?? default;
+			DispatchEarlyMessages();
+		}
+
 		source.SendMessage( new HostResyncDoneMsg() );
 	}
 
 	void OnHostResyncDone( HostResyncDoneMsg msg, Connection source, Guid msgId )
 	{
 		if ( !IsHost || !_pendingResyncs.Remove( source.Id ) )
+			return;
+
+		// Sent along to the next scene meanwhile, they're in once that's loaded
+		if ( (GameSystem as SceneNetworkSystem)?.PendingSceneLoads.ContainsKey( source.Id ) == true )
 			return;
 
 		source.State = Connection.ChannelState.Connected;
@@ -432,6 +505,13 @@ internal partial class NetworkSystem
 	{
 		if ( IsHost || IsDisconnected || _isBecomingHost )
 			return;
+
+		// Another host, scene load or handshake since
+		if ( _resyncedWith != Guid.Empty && (_resyncedWith != HostConnection?.Id || Game.ActiveScene != _resyncedScene || Connection.Local.State < Connection.ChannelState.Snapshot) )
+		{
+			_resyncedWith = Guid.Empty;
+			_resyncedScene = null;
+		}
 
 		if ( _migrationPhase == MigrationPhase.WaitingForLocalHost && (Connection is null || Connection.IsConnectionLost) )
 		{

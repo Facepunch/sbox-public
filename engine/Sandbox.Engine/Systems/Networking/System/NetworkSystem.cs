@@ -322,6 +322,14 @@ internal partial class NetworkSystem
 
 		TickHostTimeout();
 
+		TickJoinBarriers();
+
+		if ( !IsHost )
+		{
+			foreach ( var c in _connections )
+				c.UpdateJoinRoute();
+		}
+
 		if ( timeSinceTick >= 1f )
 		{
 			using var slow = CpuSlowTick.Start();

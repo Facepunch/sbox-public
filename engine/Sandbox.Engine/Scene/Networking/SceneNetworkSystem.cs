@@ -91,7 +91,10 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		} );
 	}
 
-	private readonly Dictionary<Guid, Guid> PendingSceneLoads = new();
+	/// <summary>
+	/// Which scene load each peer was sent, until they've loaded it.
+	/// </summary>
+	internal readonly Dictionary<Guid, Guid> PendingSceneLoads = new();
 
 	/// <summary>
 	/// Load a scene for all other clients. This can only be called by the host.
@@ -100,6 +103,8 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	{
 		if ( !Networking.IsActive || !Networking.IsHost )
 			return;
+
+		var loadingLastScene = PendingSceneLoads.Count > 0 ? PendingSceneLoads.Keys.ToHashSet() : null;
 
 		// Clear all pending scene loads before we load a new scene
 		PendingSceneLoads.Clear();
@@ -122,8 +127,18 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			if ( c == Connection.Local )
 				continue;
 
-			if ( c.State < Connection.ChannelState.Snapshot )
+			// Someone still loading the last scene comes along to this one, however far they got
+			var loadingLast = c.State >= Connection.ChannelState.MountVPKs && loadingLastScene?.Contains( c.Id ) == true;
+
+			if ( c.State < Connection.ChannelState.Snapshot && !loadingLast )
 				continue;
+
+			// Their join snapshot is of the old scene, and they're only in once its handshake finishes
+			if ( c.State < Connection.ChannelState.Connected && !loadingLast && !NetworkSystem.IsResyncing( c ) )
+			{
+				NetworkSystem.StartHandshake( c );
+				continue;
+			}
 
 			PendingSceneLoads[c.Id] = loadMsg.Id;
 			c.SendStream( msg );
@@ -350,6 +365,10 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 			await GameTask.Yield();
 		}
+
+		// Another scene change while we waited sent them that one to load instead
+		if ( !PendingSceneLoads.TryGetValue( connection.Id, out id ) || id != msg.Id )
+			return;
 
 		if ( Game.ActiveScene != activeScene || !activeScene.IsValid() )
 		{
@@ -861,6 +880,10 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		if ( client.Id == Guid.Empty )
 			return;
 
+		// What the host does about it comes after what they sent, in the messages we hold until we're in
+		if ( NetworkSystem.IsJoining )
+			return;
+
 		DoOrphanedActions( client );
 	}
 
@@ -884,7 +907,8 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		else
 			await SetSnapshotAsync( snapshot );
 
-		if ( !Networking.IsActive || !Game.ActiveScene.IsValid() )
+		// Another host took over while it loaded
+		if ( !Networking.IsActive || !Game.ActiveScene.IsValid() || (Networking.IsHost ? newHost != Connection.Local : NetworkSystem.HostConnection != newHost) )
 			return;
 
 		ResetForNewHost( previousHost, newHost );

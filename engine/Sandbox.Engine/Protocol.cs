@@ -13,7 +13,7 @@ public static class Protocol
 	/// <summary>
 	/// We cannot talk to servers or clients with a network protocol different to this.
 	/// </summary>
-	public static int Network => 1127;
+	public static int Network => 1128;
 }
 
 // Api Versions
@@ -37,6 +37,7 @@ public static class Protocol
 
 
 // Network Versions
+// 1128. 3 December 2026 - Peers tell the host when they see someone joining, the host takes the joiner's snapshot after and sends what to mount with it
 // 1127. 4 December 2026 - Snapshots name objects and synced values by number once the receiver has them, with varint headers, and send transforms quantized and rigidbody velocities as half floats
 // 1126. 29 November 2026 - Shot claims carry the hit bone and the host relays bullet damage and impulses to prop owners
 // 1125. 24 November 2026 - User commands pack named actions, controller axes, aim angles, mouse movement and wheel deltas

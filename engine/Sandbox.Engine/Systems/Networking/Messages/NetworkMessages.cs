@@ -184,6 +184,7 @@ struct HostResyncMsg
 {
 	public Guid PreviousHostId { get; set; }
 	public SnapshotMsg Snapshot { get; set; }
+	public List<string> MountedVPKs { get; set; }
 }
 
 [Expose]
@@ -240,12 +241,6 @@ public record struct NetworkFile( string Name, byte[] Content )
 internal record struct RequestCodeArchive( string Name, ulong Checksum );
 
 [Expose]
-struct RequestMountedVPKs
-{
-	public Guid HandshakeId { get; set; }
-}
-
-[Expose]
 public struct MountedVPKsResponse
 {
 	public List<string> MountedVPKs { get; set; }
@@ -297,6 +292,20 @@ struct ClientReady
 struct Activate
 {
 	public Guid HandshakeId { get; set; }
+}
+
+/// <summary>
+/// A peer tells the host it saw someone start joining, after everything it sent before.
+/// </summary>
+[Expose]
+struct JoinSeenMsg
+{
+	public Guid ConnectionId { get; set; }
+
+	/// <summary>
+	/// Which time the host started letting them in, an answer about an earlier one doesn't count.
+	/// </summary>
+	public ushort Attempt { get; set; }
 }
 
 /// <summary>

@@ -84,8 +84,11 @@ internal partial class NetworkSystem
 	/// Start the handshaking process with the specified client <see cref="Connection"/>.
 	/// </summary>
 	/// <param name="channel"></param>
-	void StartHandshake( Connection channel )
+	internal void StartHandshake( Connection channel )
 	{
+		RemoveFromJoinBarriers( channel );
+		_pendingResyncs.Remove( channel.Id );
+		(GameSystem as SceneNetworkSystem)?.PendingSceneLoads.Remove( channel.Id );
 		channel.HandshakeId = Guid.NewGuid();
 		var gameWorkshopId = Application.GamePackage is { InstallsFromWorkshop: true } game ? game.WorkshopId : 0;
 
@@ -125,6 +128,8 @@ internal partial class NetworkSystem
 			return;
 
 		// Invalidate outstanding work immediately. The next ServerInfo supplies a new ID.
+		ClearEarlyMessages();
+		_joinStage = JoinStage.AwaitingSnapshot;
 		var local = Connection.Local;
 		local.HandshakeId = Guid.Empty;
 		local.State = Connection.ChannelState.Unconnected;
@@ -198,6 +203,9 @@ internal partial class NetworkSystem
 
 		ConnectionInfo.Remove( source.Id );
 		OnConnectionInfoUpdated();
+
+		// After the game has handled them leaving, so a snapshot this lets go has that in it
+		RemoveFromJoinBarriers( source );
 	}
 
 	/// <summary>
