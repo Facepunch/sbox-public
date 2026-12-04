@@ -19,16 +19,16 @@ public partial class TypeLibrary
 	internal static TypeLibrary Editor;
 
 	/// <summary>
-	/// Called to populate StringTokens with our custom tokens in c#
-	/// </summary>
-	internal static Action<string> OnClassName;
-
-	/// <summary>
 	/// The current TypeLibrary. God we could make TypeLibrary a big sexy static class how awesome would that be.
 	/// </summary>
 	//internal static TypeLibrary Current;
 
 	Logger log;
+
+	static readonly System.Threading.Tasks.ParallelOptions AddTypeParallelOptions = new()
+	{
+		MaxDegreeOfParallelism = Math.Clamp( Environment.ProcessorCount, 1, 16 )
+	};
 
 	/// <summary>
 	/// A list of loaded types.
@@ -46,11 +46,10 @@ public partial class TypeLibrary
 		log = new Logger( $"TypeLibrary" );
 		log.Trace( "Created" );
 
+		int concurrencyLevel = Environment.ProcessorCount;
 		Types = new HashSet<Type>( 512 );
-		typedata = new ConcurrentDictionary<Type, TypeDescription>();
-		members = new ConcurrentDictionary<int, MemberDescription>();
-
-		InitBytePack();
+		typedata = new ConcurrentDictionary<Type, TypeDescription>( concurrencyLevel, 2048 );
+		members = new ConcurrentDictionary<int, MemberDescription>( concurrencyLevel, 65536 );
 	}
 
 	/// <summary>
@@ -70,8 +69,7 @@ public partial class TypeLibrary
 		members.Clear();
 		removedTypes.Clear();
 		InvalidateCache();
-		bytePack?.Dispose();
-		bytePack = null;
+		ResetBytePack();
 		PostAddCallbacks = null;
 	}
 
@@ -92,6 +90,9 @@ public partial class TypeLibrary
 				AddType( type, false );
 			}
 		}
+
+		InvalidateCache();
+		ResetBytePack();
 	}
 
 	/// <summary>
@@ -117,25 +118,57 @@ public partial class TypeLibrary
 						.Where( x => isDynamic || ShouldExposeType( x ) )
 						.ToArray();
 
+		if ( types.Length == 0 )
+			return;
+
 		PostAddCallbacks = new ConcurrentQueue<Action>();
 
 		try
 		{
 			// Bases first, so derived types can share the descriptions of the members they inherit
-			foreach ( var wave in types.GroupBy( InheritanceDepth ).OrderBy( x => x.Key ) )
+			var waves = new List<List<Type>>( 8 );
+			foreach ( var t in types )
 			{
-				System.Threading.Tasks.Parallel.ForEach( wave, t => AddType( t, isDynamic ) );
+				var depth = InheritanceDepth( t );
+				while ( waves.Count <= depth )
+				{
+					waves.Add( null );
+				}
+
+				(waves[depth] ??= new List<Type>()).Add( t );
+			}
+
+			for ( int i = 0; i < waves.Count; i++ )
+			{
+				var wave = waves[i];
+				if ( wave is null ) continue;
+
+				if ( wave.Count < 8 )
+				{
+					for ( int j = 0; j < wave.Count; j++ )
+					{
+						AddType( wave[j], isDynamic );
+					}
+				}
+				else
+				{
+					System.Threading.Tasks.Parallel.ForEach( wave, AddTypeParallelOptions, t => AddType( t, isDynamic ) );
+				}
 			}
 		}
 		finally
 		{
 			// If one type throws, the others are already live - track them so RemoveAssembly takes
 			// them out again, otherwise they outlive hotloads next to the incoming versions
+			Types.EnsureCapacity( Types.Count + types.Length );
 			foreach ( var t in types )
 			{
 				if ( typedata.ContainsKey( t ) )
 					Types.Add( t );
 			}
+
+			InvalidateCache();
+			ResetBytePack();
 		}
 
 		//
@@ -147,7 +180,6 @@ public partial class TypeLibrary
 		}
 
 		PostAddCallbacks = null;
-		InitBytePack();
 	}
 
 	// These types get sucked in the library
@@ -413,10 +445,11 @@ public partial class TypeLibrary
 
 		foreach ( var m in typeData.Members )
 		{
-			members[m.Identity] = m;
+			if ( ReferenceEquals( m.TypeDescription, typeData ) )
+			{
+				members[m.Identity] = m;
+			}
 		}
-
-		InvalidateCache();
 	}
 
 	/// <summary>
@@ -465,7 +498,7 @@ public partial class TypeLibrary
 	/// </summary>
 	internal void RemoveAssembly( Assembly asm )
 	{
-		InitBytePack();
+		ResetBytePack();
 
 		log.Trace( $"Removing {asm}" );
 
@@ -482,7 +515,10 @@ public partial class TypeLibrary
 			{
 				foreach ( var m in typeDescription.Members )
 				{
-					members.TryRemove( m.Identity, out _ );
+					if ( ReferenceEquals( m.TypeDescription, typeDescription ) )
+					{
+						members.TryRemove( m.Identity, out _ );
+					}
 				}
 
 				StoreRemovedType( typeDescription );

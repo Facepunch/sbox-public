@@ -274,6 +274,9 @@ public partial class Texture
 			var image = filepath[(separator + 1)..];
 			if ( project?.FileSystem is null || image.Contains( ':' ) || image.Split( '/' ).Contains( ".." ) ) return null;
 
+			if ( image.EndsWith( ".mp4", StringComparison.OrdinalIgnoreCase ) )
+				return TextureLoader.VideoTextureLoader.Load( project.FileSystem, image, warnOnMissing, filepath );
+
 			if ( TextureLoader.SvgLoader.IsAppropriate( image ) )
 				return TextureLoader.SvgLoader.Load( project.FileSystem, image, warnOnMissing );
 

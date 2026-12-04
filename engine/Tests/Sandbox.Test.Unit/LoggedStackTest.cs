@@ -120,7 +120,11 @@ public class LoggedStackTest
 		return (new WeakReference( context ), stack, withLines.ToString());
 	}
 
-	[TestMethod]
+	/// <summary>
+	/// The logged stack keeps its source lines after the package unloads. Run this alone so other tests
+	/// inspecting loaded assemblies can't keep the package alive during the collection check.
+	/// </summary>
+	[TestMethod, DoNotParallelize]
 	public void InMemoryAssemblyLinesAndUnloading()
 	{
 		var (context, stack, expected) = LogFromInMemoryPackageThenUnload();

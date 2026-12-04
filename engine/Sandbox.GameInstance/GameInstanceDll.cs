@@ -90,7 +90,9 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 	public async Task Initialize()
 	{
-		ResetEnvironment();
+		using ( ProfileScope.Open( "game_instance.reset_environment" ) )
+			ResetEnvironment();
+
 		Networking.StartThread();
 
 		if ( !Application.IsStandalone && !Application.IsEditor )

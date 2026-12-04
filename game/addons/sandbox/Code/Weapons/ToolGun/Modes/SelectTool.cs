@@ -11,6 +11,11 @@ public sealed class SelectTool : ToolMode
 	/// </summary>
 	public override string Description => "#tool.hint.select.description";
 
+	/// <summary>
+	/// Holds the view still while the mouse adjusts a MidPip setting.
+	/// </summary>
+	public override bool AbsorbMouseInput => Scene.Get<SpawnMenuHost>()?.IsScrubbing == true;
+
 	protected override IEnumerable<ToolHint> ExtraHints => [new( "#tool.hint.select.add", ["run", "attack1"] )];
 
 	protected override void OnStart()
@@ -45,12 +50,7 @@ public sealed class SelectTool : ToolMode
 		var host = Scene.Get<SpawnMenuHost>();
 		if ( host is null ) return;
 
-		if ( host.HoveredOption is { } option )
-		{
-			// The open context menu handles its own mouse clicks.
-			if ( !InspectCursor.IsOpen ) option.Activate();
-			return;
-		}
+		if ( host.TryActivateHoveredPip() ) return;
 
 		var pip = host.HoveredPip;
 		if ( pip.IsValid() && !AllowsSelection( pip, Player.Network.Owner ) ) return;

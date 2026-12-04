@@ -1,0 +1,116 @@
+#ifndef SBOX_POST_DOF_H
+#define SBOX_POST_DOF_H
+
+#include "sbox/classes/depth.slangh"
+
+float BlurSize   < Attribute("BlurSize"); >;
+float StepScale  < Attribute("StepScale"); Default(1.0f); >;
+float FocusPlane < Attribute("FocusPlane"); >;
+float FocusRange < Attribute("FocusRange"); Default(10000.0f); >;
+
+#if D_MSAA
+Texture2DMS<float> DepthTexture < Attribute("Depth"); >;
+#else
+Texture2D<float> DepthTexture < Attribute("Depth"); >;
+#endif
+
+uint GetDepthSampleCount( out uint2 size )
+{
+    #if D_MSAA
+        uint samples;
+        DepthTexture.GetDimensions( size.x, size.y, samples );
+        return samples;
+    #else
+        DepthTexture.GetDimensions( size.x, size.y );
+        return 1;
+    #endif
+}
+
+static const float HalfMax = 65504.0f;
+
+float3 SanitizeSourceColor( float3 color )
+{
+    return select( isnan( color ), 0.0f, min( color, HalfMax ) );
+}
+
+#if D_MSAA
+// Compute reads the stored samples by index. For oblique views each one must
+// be unprojected at its raster position (Vulkan standard locations, in sixteenths).
+float2 DepthSamplePosition( int sampleIndex )
+{
+    static const float2 positions[] = {
+        float2( 8, 8 ),
+        float2( 12, 12 ), float2( 4, 4 ),
+        float2( 6, 2 ), float2( 14, 6 ), float2( 2, 10 ), float2( 10, 14 ),
+        float2( 9, 5 ), float2( 7, 11 ), float2( 13, 9 ), float2( 5, 3 ),
+        float2( 3, 13 ), float2( 1, 7 ), float2( 11, 15 ), float2( 15, 1 ),
+        float2( 9, 9 ), float2( 7, 5 ), float2( 5, 10 ), float2( 12, 7 ),
+        float2( 3, 6 ), float2( 10, 13 ), float2( 13, 11 ), float2( 11, 3 ),
+        float2( 6, 14 ), float2( 8, 1 ), float2( 4, 2 ), float2( 2, 12 ),
+        float2( 0, 8 ), float2( 15, 4 ), float2( 14, 15 ), float2( 1, 0 )
+    };
+    uint2 size;
+    uint count = GetDepthSampleCount( size );
+    return positions[count - 1 + sampleIndex] / 16.0f;
+}
+#endif
+
+float GetDepthLinear( uint2 screenPos, int sampleIndex )
+{
+    float depth;
+    #if D_MSAA
+        depth = DepthTexture.Load( screenPos, sampleIndex ).r;
+    #else
+        depth = DepthTexture.Load( int3( screenPos, 0 ) ).r;
+    #endif
+
+    // Clear and skybox depth sit outside the world range. An oblique projection
+    // can unproject its far clip plane past infinity at the edge of the screen.
+    if ( depth <= g_flViewportMinZ )
+        return g_flFarPlane;
+
+    // Conventional perspective views interpret the top 1% as viewmodel depth.
+    // Orthographic and oblique world geometry can occupy this same depth band.
+    bool oblique = any( g_matProjectionToView[2].xy != 0.0f ) || any( g_matProjectionToView[3].xy != 0.0f );
+    if ( !oblique )
+    {
+        float projectedDepth = g_matViewToProjection[3].w == 0.0f && depth > 0.99f
+            ? RemapValClamped( depth, 0.99f, 1.0f, 0.0f, 1.0f )
+            : Depth::Normalize( depth );
+        return Depth::Linearize( projectedDepth );
+    }
+
+    #if D_MSAA
+        float2 samplePosition = DepthSamplePosition( sampleIndex );
+    #else
+        float2 samplePosition = g_flPixelCenter;
+    #endif
+    float2 viewportPixel = float2( screenPos ) + samplePosition - g_vViewportOffset;
+    return Depth::Linearize( Depth::Normalize( depth ), viewportPixel );
+}
+
+// Aperture radius in half-resolution pixels at maximum defocus.
+float RequestedBlurPixels()
+{
+    return BlurSize * g_vViewportSize.y / 1080.0f;
+}
+
+// Radius is in half-resolution texels. Leave discs of one full-resolution pixel
+// radius or less sharp, then ease their contribution into the aperture gather.
+float LayerCoverage( float radius )
+{
+    return smoothstep( 0.5f, 1.25f, radius );
+}
+
+float SmallDiscWeight( float layerRadius, float distance )
+{
+    float reach = saturate( layerRadius - distance + 1.0f );
+    return saturate( 1.75f - distance ) * reach * smoothstep( 1.0f, 2.0f, layerRadius );
+}
+
+float SignedCoc( float depth )
+{
+    return clamp( ( depth - FocusPlane ) / max( FocusRange, 1e-2f ), -1.0f, 1.0f );
+}
+
+#endif

@@ -94,7 +94,20 @@
 
     PipOverlay _pipOverlay;
     internal GameObject HoveredPip => _pipOverlay?.HoveredTarget;
-    internal PipOption HoveredOption => _pipOverlay?.HoveredOption;
+    internal bool TryActivateHoveredPip() => _pipOverlay?.TryActivateHovered() == true;
+    internal bool IsScrubbing => _pipOverlay?.IsScrubbing == true;
+    internal Guid PendingMidPipId { get; set; }
+    internal PipWireMarker SelectedMarker
+    {
+        get => field.IsValid() ? field : null;
+        set
+        {
+            if ( field == value ) return;
+            if ( field.IsValid() ) field.SetSelected( false );
+            field = value;
+            field?.SetSelected( true );
+        }
+    }
     internal bool InspectingSelection { get; set; }
 
     static bool IsDrivingWithMenuClosed => !IsOpen && Player.FindLocalPlayer() is { } player && (player.IsDriving || player.IsDriveHolding);
@@ -152,6 +165,8 @@
 
     internal void SelectObject( GameObject target )
     {
+        PendingMidPipId = Guid.Empty;
+        SelectedMarker = null;
         if ( !Input.Down( "run" ) || !target.IsValid() )
             _selectedObjects.Clear();
 
@@ -165,6 +180,21 @@
             _offeredEditHint = true;
             Hints.Current.Cancel( "openinspectmenu" );
             Hints.Current.Queue( "editselection", "edit", 0 );
+        }
+
+        if ( ToolsMenu?.TabBar.Tabs.FirstOrDefault( tab => tab.UserData is ToolsTab ) is { } toolsTab )
+            ToolsMenu.TabBar.SelectTab( toolsTab );
+    }
+
+    internal void SelectMidPip( PipWireMarker marker, bool inspect = false )
+    {
+        PendingMidPipId = Guid.Empty;
+        SelectedMarker = marker;
+        InspectingSelection = true;
+        if ( inspect && !IsOpen && !marker.HasScrubs && marker.GetProperties().Count > 0 )
+        {
+            stickOpen = true;
+            SwitchMode( "ContextMenuHost", false );
         }
 
         if ( ToolsMenu?.TabBar.Tabs.FirstOrDefault( tab => tab.UserData is ToolsTab ) is { } toolsTab )

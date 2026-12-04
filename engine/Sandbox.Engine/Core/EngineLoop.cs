@@ -28,6 +28,9 @@ internal static class EngineLoop
 	internal static long LoopFrames;
 	internal static long RenderedFrames;
 
+	[ConVar( "script_log_compile_stalls", ConVarFlags.Protected, Help = "Log main-thread time spent compiling script methods on demand, once per affected frame." )]
+	internal static bool LogScriptCompileStalls { get; set; }
+
 	static readonly ProfileScope CpuFrame = new( Diagnostics.Profiler.FrameScopeName );
 	static readonly ProfileScope CpuFrameStart = new( "Engine.FrameStart" );
 	static readonly ProfileScope CpuFrameEnd = new( "Engine.FrameEnd" );
@@ -57,6 +60,8 @@ internal static class EngineLoop
 
 	internal static void RunFrame( CMaterialSystem2AppSystemDict appDict, out bool wantsQuit )
 	{
+		bool logCompileStalls = LogScriptCompileStalls;
+		var compilationAtStart = logCompileStalls ? Breen.ScriptSystem.CurrentThreadMethodCompilationTime : default;
 		Diagnostics.Profiler.Update( frameBoundary: true );
 		if ( Application.WantsExit )
 		{
@@ -146,6 +151,15 @@ internal static class EngineLoop
 		if ( GameWindow.Current?.HandedOverFrame == Application.FrameCount ) BorealisVulkanFrameLatency.SleepBeforeInput( Application.FrameCount );
 		PerformanceStats.Timings.Idle.AddMilliseconds( idleMs );
 		DevTools.SampleFrame( frameTimer.ElapsedMilliSeconds, idleMs );
+
+		if ( logCompileStalls )
+		{
+			var blocked = Breen.ScriptSystem.CurrentThreadMethodCompilationTime - compilationAtStart;
+			if ( blocked > TimeSpan.Zero )
+			{
+				Log.Info( $"[Breen] frame {Application.FrameCount}: {blocked.TotalMilliseconds:F3} ms compiling script methods on the main thread" );
+			}
+		}
 
 		previousTime = time;
 	}
@@ -438,6 +452,7 @@ internal static class EngineLoop
 		// The render thread has finished the last frame (the game window's, or the editor's game view's) before anything here
 		// touches the render side or the device
 		BorealisVulkanRenderBackend.JoinRenderThread();
+		GameWindow.Current?.FinishStartupFrame();
 
 		// The frame's scene renderer, picked once, so a frame never mixes renderers
 		Rendering.SceneRenderer.BeginFrame();

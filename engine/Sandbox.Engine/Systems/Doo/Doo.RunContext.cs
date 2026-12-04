@@ -1,3 +1,5 @@
+using System.Threading;
+
 namespace Sandbox;
 
 public partial class Doo
@@ -8,15 +10,24 @@ public partial class Doo
 		public Doo Doo;
 		public IHost Source;
 		public Dictionary<string, object> LocalVariables = new( StringComparer.OrdinalIgnoreCase );
-		public Task Task;
 		public bool Stopped;
+		internal Script Script;
+		internal CancellationTokenSource Cancellation;
+
+		internal void Stop()
+		{
+			Stopped = true;
+			Cancellation?.Cancel();
+		}
 
 		internal void Clear()
 		{
 			Doo = default;
 			Source = default;
 			LocalVariables.Clear();
-			Task = default;
+			Script = null;
+			Cancellation?.Dispose();
+			Cancellation = null;
 			Stopped = false;
 		}
 	}

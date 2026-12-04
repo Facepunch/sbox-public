@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -247,7 +248,7 @@ public struct ParticleFloat : IJsonConvert, BytePack.ISerializer
 	}
 
 	/// <summary>
-	/// Reads a ParticleFloat instance from JSON, refactored for modularity.
+	/// Reads a numeric or quoted constant, or an object describing a range or curve.
 	/// </summary>
 	public static object JsonRead( ref Utf8JsonReader reader, Type typeToConvert )
 	{
@@ -257,6 +258,12 @@ public struct ParticleFloat : IJsonConvert, BytePack.ISerializer
 		{
 			value = (float)reader.GetDouble();
 			return value;
+		}
+
+		if ( reader.TokenType == JsonTokenType.String &&
+			float.TryParse( reader.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var constant ) )
+		{
+			return (ParticleFloat)constant;
 		}
 
 		if ( reader.TokenType != JsonTokenType.StartObject )
@@ -308,7 +315,7 @@ public struct ParticleFloat : IJsonConvert, BytePack.ISerializer
 
 		if ( target.Type == ValueType.Constant )
 		{
-			writer.WriteNumberValue( target.ConstantValue );
+			JsonSerializer.Serialize( writer, target.ConstantValue, Json.options );
 			return;
 		}
 

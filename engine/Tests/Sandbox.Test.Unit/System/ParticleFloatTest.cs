@@ -17,6 +17,36 @@ public class ParticleFloatTest
 	}
 
 	/// <summary>
+	/// Particle movement in existing prefabs can store each axis as a quoted numeric constant.
+	/// </summary>
+	[TestMethod]
+	public void ReadsQuotedMovementConstants()
+	{
+		var movement = JsonSerializer.Deserialize<ParticleVector3>( """{"X":"0","Y":"5.8666e-06","Z":"-0.18143"}""", Json.options );
+
+		Assert.IsTrue( movement.IsConstant );
+		Assert.AreEqual( new Vector3( 0f, 5.8666e-06f, -0.18143f ), movement.Evaluate( 0f, 0f, 0f, 0f ) );
+	}
+
+	/// <summary>
+	/// Saving a non-finite particle constant uses the engine's quoted JSON representation.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "NaN", "NaN" )]
+	[DataRow( "Infinity", "Infinity" )]
+	[DataRow( "-Infinity", "-Infinity" )]
+	[DataRow( "1e99", "Infinity" )]
+	public void NonFiniteConstantsRoundTrip( string source, string expected )
+	{
+		var value = JsonSerializer.Deserialize<ParticleFloat>( JsonSerializer.Serialize( source ), Json.options );
+		var saved = JsonSerializer.Serialize( value, Json.options );
+
+		Assert.AreEqual( JsonSerializer.Serialize( expected ), saved );
+		var restored = JsonSerializer.Deserialize<ParticleFloat>( saved, Json.options );
+		Assert.AreEqual( value.ConstantValue, restored.ConstantValue );
+	}
+
+	/// <summary>
 	/// Existing content stores range constants as a Vector4 under "Constants"; that must keep round tripping.
 	/// </summary>
 	[TestMethod]

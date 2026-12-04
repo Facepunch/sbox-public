@@ -137,7 +137,7 @@ class ControlSheetRow : Widget
 
 		if ( property.TryGetAttribute( out HeaderAttribute headerAttribute ) )
 		{
-			var header = new Label.Header( headerAttribute.Title );
+			var header = new Label.Header( headerAttribute.Title.AutoLocalize() );
 			gridLayout.AddCell( 0, 1, header, 10, 1 );
 		}
 
@@ -239,13 +239,14 @@ class ControlSheetRow : Widget
 
 		ControlWidget?.OnLabelContextMenu( menu );
 
-		menu.AddOption( $"Copy {property.DisplayName}", "content_copy", () =>
+		var displayName = property.DisplayName.AutoLocalize();
+		menu.AddOption( $"Copy {displayName}", "content_copy", () =>
 		{
 			string str = ControlWidget.ToClipboardString();
 			EditorUtility.Clipboard.Copy( str );
 		} );
 
-		menu.AddOption( $"Paste as {property.DisplayName}", "content_paste", () =>
+		menu.AddOption( $"Paste as {displayName}", "content_paste", () =>
 		{
 			string str = EditorUtility.Clipboard.Paste();
 			ControlWidget.FromClipboardString( str );

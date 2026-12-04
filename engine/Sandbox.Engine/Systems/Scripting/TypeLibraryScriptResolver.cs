@@ -1,3 +1,4 @@
+using Breen;
 using Sandbox.Internal;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -28,6 +29,7 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 			incomingTypes = types;
 			incomingAssemblies = value;
 			typeNames = null;
+			attributeNames = null;
 			indexedCatalog = null;
 		}
 	}
@@ -79,22 +81,39 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 	}
 
 	/// <summary>
-	/// Resolves registered CLR and C# names, including nested types relative to their registered outer type.
+	/// Resolves an exact CLR name, C# name, or explicit host alias before Breen tries imports.
 	/// </summary>
-	public Type ResolveType( string name )
+	public Type ResolveType( string name, ResolveFilter filter = ResolveFilter.AnyType )
 	{
-		if ( ResolveGeneratedType( name ) is { } generated ) return generated;
+		if ( ResolveGeneratedType( name, filter ) is { } generated )
+		{
+			return generated;
+		}
 
 		// Networking attributes must use the same C# names as code generation.
 		// A catalog alias could otherwise attach the attribute without generating its wrapper.
-		var type = ResolveCatalogType( name );
+		var names = GetTypeNames( library.GetTypes( (Type)null ), filter );
+		var type = names.FindExact( name ) ?? names.FindExplicitAlias( name );
+		if ( filter == ResolveFilter.AnyType && type is null && name.Contains( '.' ) )
+		{
+			type = ResolveCompatibilityType( names, name );
+		}
 		return IsNetworkingAttribute( type ) || IsHardBlocked( type ) ? null : type;
 	}
 
-	private Type ResolveCatalogType( string name )
+	/// <summary>
+	/// Selects the catalog index for this filter before resolving short names or diagnosing ambiguity.
+	/// </summary>
+	public Type ResolveTypeFallback( string name, ResolveFilter filter = ResolveFilter.AnyType )
+	{
+		var type = ResolveCatalogType( name, filter );
+		return IsNetworkingAttribute( type ) || IsHardBlocked( type ) ? null : type;
+	}
+
+	private Type ResolveCatalogType( string name, ResolveFilter filter )
 	{
 		var catalog = library.GetTypes( (Type)null );
-		var names = GetTypeNames( catalog );
+		var names = GetTypeNames( catalog, filter );
 		if ( names.Find( name ) is { } exact )
 		{
 			return exact;
@@ -103,14 +122,6 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 		if ( names.FindCatalogName( name ) is { } alias )
 		{
 			return alias;
-		}
-
-		// Match the addon compiler's redirect only while the safe wrapper is registered.
-		// User type names and live catalog aliases take precedence over these compatibility names.
-		if ( name is "StringBuilder" or "System.Text.StringBuilder"
-			&& names.Find( typeof( SafeStringBuilder ).FullName ) == typeof( SafeStringBuilder ) )
-		{
-			return typeof( SafeStringBuilder );
 		}
 
 		// Resolve the outer name first, then walk only its registered public nested types.
@@ -136,6 +147,18 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 			return owner;
 		}
 
+		// Compatibility names here identify ordinary CLR types. Generated attributes were resolved by exact name.
+		return filter == ResolveFilter.AnyType ? ResolveCompatibilityType( names, name ) : null;
+	}
+
+	private static Type ResolveCompatibilityType( TypeNameIndex names, string name )
+	{
+		// Match the addon compiler's redirect only while the safe wrapper is registered.
+		if ( name is "StringBuilder" or "System.Text.StringBuilder" && names.FindExact( typeof( SafeStringBuilder ).FullName ) == typeof( SafeStringBuilder ) )
+		{
+			return typeof( SafeStringBuilder );
+		}
+
 		// Callback, async and catch declarations need these types, but their members and constructors
 		// still require catalog approval. In particular, naming Exception must not expose TargetSite.
 		return name switch
@@ -149,41 +172,6 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 			"Task`1" or "System.Threading.Tasks.Task`1" => typeof( Task<> ),
 			_ => null
 		};
-	}
-
-	/// <summary>
-	/// Exact CLR or C# names win, followed by top-level simple names, nested names and catalog aliases.
-	/// </summary>
-	static Type ResolveNamedType( string name, IEnumerable<Type> types )
-	{
-		// Scripts use C# type names. An editor alias such as "color" must not shadow Color.
-		Type topLevel = null;
-		Type nested = null;
-		foreach ( var type in types )
-		{
-			if ( type.FullName == name || MatchesCSharpName( type.FullName, name ) )
-			{
-				return type;
-			}
-
-			if ( type.Name != name )
-			{
-				continue;
-			}
-
-			// Keep scanning: a later exact name wins over either simple-name fallback.
-			// A nested Script.Input must not displace the ordinary top-level Input API.
-			if ( type.IsNested )
-			{
-				nested ??= type;
-			}
-			else
-			{
-				topLevel ??= type;
-			}
-		}
-
-		return topLevel ?? nested;
 	}
 
 	/// <summary>
@@ -360,9 +348,10 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 
 			if ( !IsIncoming( member.DeclaringType ) )
 			{
-				if ( library.GetType( member.DeclaringType )?.Members.Any( registered => registered.MemberInfo.HasSameMetadataDefinitionAs( member ) ) == true )
+				var registered = library.GetType( member.DeclaringType )?.Members.FirstOrDefault( x => x.MemberInfo.HasSameMetadataDefinitionAs( member ) );
+				if ( registered is not null )
 				{
-					yield return member;
+					yield return registered.CanShareDirectly ? registered.MemberInfo : member;
 				}
 				continue;
 			}
@@ -373,6 +362,19 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 				if ( method.Name is "Finalize" or "ToString" or "Equals" or "GetHashCode" ) continue;
 				if ( method.Name == "GetType" && method.DeclaringType == typeof( object ) ) continue;
 				if ( method.IsSpecialName && MethodDescription.ClassifyOperator( method ) == OperatorKind.None ) continue;
+			}
+
+			if ( member.DeclaringType != type )
+			{
+				var declaringMember = member.DeclaringType.GetMemberWithSameMetadataDefinitionAs( member );
+				bool shareDirectly = declaringMember is not PropertyInfo dp
+					|| ((dp.GetMethod is null) == (((PropertyInfo)member).GetMethod is null)
+						&& (dp.SetMethod is null) == (((PropertyInfo)member).SetMethod is null));
+				if ( shareDirectly && !declaringMember.GetCustomAttributes( false ).Any( a => a is IMemberAttribute ) )
+				{
+					yield return declaringMember;
+					continue;
+				}
 			}
 
 			yield return member;

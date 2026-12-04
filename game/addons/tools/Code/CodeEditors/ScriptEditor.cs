@@ -157,7 +157,7 @@ public sealed class ScriptEditor : Panel
 
 	void OpenDocument( string path )
 	{
-		if ( prompt is not null || string.IsNullOrEmpty( path ) ) return;
+		if ( prompt.IsValid() || string.IsNullOrEmpty( path ) ) return;
 		var document = openDocuments.Values.FirstOrDefault( x => string.Equals( x.Path, path, StringComparison.OrdinalIgnoreCase ) );
 		if ( document is null )
 		{
@@ -257,25 +257,8 @@ public sealed class ScriptEditor : Panel
 
 	void ConfirmClose( string text, Func<bool> save, Action close )
 	{
-		if ( prompt is not null ) return;
-		prompt = Add.Panel( "close-overlay" );
-		var dialog = prompt.Add.Panel( "close-dialog" );
-		dialog.Add.Label( text );
-		var buttons = dialog.AddChild( new Sandbox.UI.Toolbar() );
-		buttons.AddButton( "Save", "save", () =>
-		{
-			DismissPrompt();
-			if ( save() ) close();
-		} ).Focus();
-		buttons.AddButton( "Don't Save", "delete", () => { DismissPrompt(); close(); } );
-		buttons.AddButton( "Cancel", "close", DismissPrompt );
-	}
-
-	void DismissPrompt()
-	{
-		prompt?.Delete( true );
-		prompt = null;
-		ActiveDocument?.Editor.FocusEditor();
+		if ( prompt.IsValid() ) return;
+		prompt = new ScriptSavePrompt( this, text, save, close, () => ActiveDocument?.Editor.FocusEditor() );
 	}
 
 	/// <summary>
@@ -283,7 +266,7 @@ public sealed class ScriptEditor : Panel
 	/// </summary>
 	public override void OnButtonTyped( ButtonEvent e )
 	{
-		if ( e.Pressed && prompt is null && e.HasCtrl && !e.HasAlt && e.Button is "s" or "w" )
+		if ( e.Pressed && !prompt.IsValid() && e.HasCtrl && !e.HasAlt && e.Button is "s" or "w" )
 		{
 			if ( e.Button == "w" )
 			{

@@ -64,6 +64,7 @@ internal sealed class StartupScreen : RootPanel
 	}
 
 	readonly GameStartupWindow splash;
+	readonly Action finishInputWait;
 	Texture image;
 	Hold shownHold;
 	RealTimeSince sinceShown = 0;
@@ -96,6 +97,7 @@ internal sealed class StartupScreen : RootPanel
 		roots.Insert( 0, this );
 
 		ShowProgress( BuildingMenu, "Building the menu" );
+		finishInputWait = Profiler.StartAnalyticWait( "startup.splash_blocks_input" );
 	}
 
 	/// <summary>
@@ -152,10 +154,12 @@ internal sealed class StartupScreen : RootPanel
 		fading = true;
 		sinceFading = 0;
 		Style.PointerEvents = PointerEvents.None;
+		finishInputWait?.Invoke();
 	}
 
 	public override void OnDeleted()
 	{
+		finishInputWait?.Invoke();
 		base.OnDeleted();
 
 		splash.Dispose();

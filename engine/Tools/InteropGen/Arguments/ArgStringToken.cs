@@ -12,6 +12,6 @@ public class ArgStringToken : Arg
 	{
 		code ??= Name;
 
-		return side == Side.Native ? $"StringTokenFromHashCode( {code} )" : base.ToInterop( side, code );
+		return side == Side.Native ? $"StringTokenFromHashCode( {code} )" : base.FromInterop( side, code );
 	}
 }

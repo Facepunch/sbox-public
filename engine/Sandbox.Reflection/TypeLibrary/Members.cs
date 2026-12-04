@@ -22,6 +22,7 @@ public partial class TypeLibrary
 				{
 					foreach ( var method in type.Methods )
 					{
+						if ( !ReferenceEquals( method.TypeDescription, type ) ) continue;
 						if ( s.OnlyStatic && !method.IsStatic ) continue;
 
 						foreach ( var attribute in method.Attributes )
@@ -41,7 +42,7 @@ public partial class TypeLibrary
 	/// </summary>
 	public IEnumerable<MethodDescription> FindStaticMethods( string methodName )
 	{
-		return typedata.Values.SelectMany( x => x.Members ).OfType<MethodDescription>().Where( x => x.IsStatic && x.IsNamed( methodName ) );
+		return typedata.Values.SelectMany( x => x.DeclaredMembers ).OfType<MethodDescription>().Where( x => x.IsStatic && x.IsNamed( methodName ) );
 	}
 
 	/// <summary>
@@ -49,7 +50,7 @@ public partial class TypeLibrary
 	/// </summary>
 	public IEnumerable<MethodDescription> FindStaticMethods<T>( string methodName ) where T : Attribute
 	{
-		return typedata.Values.SelectMany( x => x.Members ).OfType<MethodDescription>().Where( x => x.IsStatic && x.IsNamed( methodName ) && x.Attributes.OfType<T>().Any() );
+		return typedata.Values.SelectMany( x => x.DeclaredMembers ).OfType<MethodDescription>().Where( x => x.IsStatic && x.IsNamed( methodName ) && x.Attributes.OfType<T>().Any() );
 	}
 
 	/// <summary>
@@ -57,7 +58,7 @@ public partial class TypeLibrary
 	/// </summary>
 	public IEnumerable<T> GetMemberAttributes<T>() where T : Attribute
 	{
-		return typedata.Values.SelectMany( x => x.Members ).SelectMany( x => x.Attributes ).OfType<T>();
+		return typedata.Values.SelectMany( x => x.DeclaredMembers ).SelectMany( x => x.Attributes ).OfType<T>();
 	}
 
 	/// <summary>
@@ -65,8 +66,7 @@ public partial class TypeLibrary
 	/// </summary>
 	internal IEnumerable<(MemberDescription Member, T Attribute)> GetMembersWithAttribute<T>() where T : Attribute
 	{
-		return typedata.Values.SelectMany( x => x.Members )
-			.OfType<MemberDescription>()
+		return typedata.Values.SelectMany( x => x.DeclaredMembers )
 			.Where( x => x.IsStatic )
 			.SelectMany( x => x.Attributes.OfType<T>().Select<T, (MemberDescription Member, T Attribute)>( y => new( x, y ) ) );
 	}
@@ -76,6 +76,6 @@ public partial class TypeLibrary
 	/// </summary>
 	public IEnumerable<T> GetMemberAttributes<T>( bool staticMembers ) where T : Attribute
 	{
-		return typedata.Values.SelectMany( x => x.Members ).Where( x => x.IsStatic == staticMembers ).SelectMany( x => x.Attributes ).OfType<T>();
+		return typedata.Values.SelectMany( x => x.DeclaredMembers ).Where( x => x.IsStatic == staticMembers ).SelectMany( x => x.Attributes ).OfType<T>();
 	}
 }

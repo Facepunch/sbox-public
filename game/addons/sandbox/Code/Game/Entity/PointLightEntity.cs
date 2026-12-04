@@ -127,7 +127,7 @@ public sealed class PointLightEntity : Component, IPlayerControllable, Global.IC
 	/// <summary>
 	/// Toggles on a rising edge, or stays on while the key or signal is held.
 	/// </summary>
-	[SignalInput( Id = nameof( Toggle ), Name = "#entity.signal.light_trigger", Default = true )]
+	[SignalInput.Bool( Id = nameof( Toggle ), Name = "#entity.signal.light_trigger", Default = true )]
 	public void ToggleSignal( bool down )
 	{
 		if ( IsProxy ) return;

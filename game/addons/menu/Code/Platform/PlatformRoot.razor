@@ -15,7 +15,7 @@
         @foreach ( var backdrop in backdrops )
         {
             <div class="backdrop" @key=@backdrop.Id>
-                <div class="art" style="background-image: url( @backdrop.Art );"></div>
+                <div class="art @(backdrop.Art.EndsWith( ".mp4", StringComparison.OrdinalIgnoreCase ) ? "" : "still")" style="background-image: url( @backdrop.Art );"></div>
                 <div class="shade"></div>
                 <div class="dim"></div>
             </div>
@@ -35,7 +35,7 @@
 
     @* Up for a switch - a dim if it's taking a while, all the way over a game's own scene going, and a spinner only while
        it's downloading, with what's coming down and how far it's got under it *@
-    <div class="veil @(PlatformMenu.IsSwitching ? "on" : "") @(PlatformMenu.IsCovering ? "cover" : "")">
+    <div @ref="SwitchVeil" class="veil @(PlatformMenu.IsSwitching ? "on" : "") @(PlatformMenu.IsCovering ? "cover" : "")">
         <Spinner class="large @(Downloading ? "on" : "")" />
         <div class="download @(Downloading ? "on" : "")">
             @if ( Downloading )
@@ -129,6 +129,7 @@
     }
 
     Dock DockPanel;
+    Panel SwitchVeil;
     GameFront Front;
     FriendsPanel FriendsSide;
     RewardsPanel RewardsSide;
@@ -678,6 +679,19 @@
 
         UpdateBackdrops();
         UpdateSafeArea();
+
+        if ( MenuUtility.WaitingForStartupMenu )
+            CheckStartupMenuFrame();
+    }
+
+    void CheckStartupMenuFrame()
+    {
+        if ( PlatformMenu.IsSwitching || !PlatformMenu.CanSwitch || MenuUtility.IsJoining || LoadingScreen.IsVisible ) return;
+        if ( Paused || !IsVisible || HasClass( "hidden" ) ) return;
+        if ( !DockPanel.IsValid() || !DockPanel.IsVisible || DockPanel.Box.Rect.Height <= 0 ) return;
+        if ( !SwitchVeil.IsValid() || SwitchVeil.HasClass( "on" ) ) return;
+
+        MenuUtility.MarkStartupMenuFrame();
     }
 
     Rect? safeArea;

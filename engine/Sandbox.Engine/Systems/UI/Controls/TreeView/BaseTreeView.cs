@@ -494,7 +494,9 @@ public abstract class BaseTreeView : Panel
 	{
 		for ( int i = 0; i < _active.Count; i++ )
 		{
-			ApplyState( _activeFirst + i, _active[i] );
+			// After a rebuild these panels can still be waiting for their new rows.
+			var panel = _active[i];
+			if ( panel.RowIndex >= 0 ) ApplyState( panel.RowIndex, panel );
 		}
 	}
 

@@ -114,6 +114,14 @@ internal static class TypeResolver
 
 		foreach ( Class c in d.Classes )
 			Inherit( c );
+
+		foreach ( Class c in d.NativeClasses )
+		{
+			if ( c.HasAttribute( "SharedDataPointer" ) && !c.Functions.Any( f => f.Name == "Dispose" ) )
+			{
+				throw new FormatException( $"[SharedDataPointer] class {c.ManagedNameWithNamespace} must declare a Dispose() method." );
+			}
+		}
 	}
 
 	private static Arg ResolveNativeReturn( Definition d, Arg arg, bool field = false )
@@ -165,8 +173,9 @@ internal static class TypeResolver
 		// Resolve by full name first, then by short name, then delegates.
 		return AsClass( d.Classes.SingleOrDefault( x => x.ManagedNameWithNamespace == au.Type ) )
 			?? AsStruct( d.Structs.SingleOrDefault( x => x.ManagedNameWithNamespace == au.Type ) )
+			?? AsStruct( d.Structs.SingleOrDefault( x => x.NativeNameWithNamespace == au.Type ) )
 			?? AsClass( d.Classes.SingleOrDefault( x => x.ManagedName == au.Type ) )
-			?? AsStruct( d.Structs.SingleOrDefault( x => x.ManagedName == au.Type || x.NativeNameWithNamespace == au.Type || x.NativeName == au.Type ) )
+			?? AsStruct( d.Structs.SingleOrDefault( x => x.ManagedName == au.Type || x.NativeName == au.Type ) )
 			?? (d.Delegates.Contains( au.Type ) ? au.Wrap( new ArgDelegate( au.Type, au.Name, au.Flags ) )
 				: throw new System.Exception( $"Unknown Type {au.Type}" ));
 	}

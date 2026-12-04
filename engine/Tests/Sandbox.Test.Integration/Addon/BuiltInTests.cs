@@ -18,7 +18,7 @@ namespace AddonTests
 			await Project.InitializeBuiltIn( false );
 
 			// Configs in the two addon paths must retain all the engine's automatic projects.
-			foreach ( var ident in new[] { "local.menu", "local.toolbase", "local.actiongraph", "local.shadergraph", "local.moviemaker", "local.hammer", "local.dooeditor", "local.animgraph" } )
+			foreach ( var ident in new[] { "local.menu", "local.toolbase", "local.actiongraph", "local.shadergraph", "local.moviemaker", "local.hammer", "local.animgraph" } )
 			{
 				var project = Project.FindByIdent( ident );
 				Assert.IsNotNull( project, $"Built-in project {ident} wasn't discovered" );

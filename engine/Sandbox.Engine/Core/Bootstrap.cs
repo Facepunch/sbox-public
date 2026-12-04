@@ -20,8 +20,9 @@ internal static class Bootstrap
 	private static readonly Logger log = Logging.GetLogger();
 
 	internal static Api.Events.EventRecord StartupTiming;
+	internal static StartupMenuTiming StartupMenu { get; private set; }
 
-	static readonly Stopwatch StartupClock = new();
+	static long startupTimestamp;
 	static TimeSpan timeBeforeClock;
 	static int? timeToWindow;
 	static int? timeToLoaded;
@@ -33,24 +34,48 @@ internal static class Bootstrap
 		timeBeforeClock = DateTime.UtcNow - process.StartTime.ToUniversalTime();
 		timeToWindow = null;
 		timeToLoaded = null;
-		StartupClock.Restart();
+		StartupTiming = null;
+		StartupMenu = null;
+		startupTimestamp = Stopwatch.GetTimestamp();
 	}
 
 	/// <summary>
 	/// Milliseconds since the process launched.
 	/// </summary>
-	static int TimeSinceLaunch => (int)(timeBeforeClock + StartupClock.Elapsed).TotalMilliseconds;
+	internal static int TimeSinceLaunch => TimeSinceLaunchAt( Stopwatch.GetTimestamp() );
+
+	static int TimeSinceLaunchAt( long timestamp ) => startupTimestamp == 0 ? 0
+		: (int)(timeBeforeClock + Stopwatch.GetElapsedTime( startupTimestamp, timestamp )).TotalMilliseconds;
 
 	internal static void MarkStartupWindowVisible()
 	{
-		if ( StartupClock.IsRunning )
+		if ( startupTimestamp != 0 )
 			timeToWindow = TimeSinceLaunch;
 	}
 
 	internal static void MarkMenuReady()
 	{
-		if ( StartupClock.IsRunning )
+		if ( startupTimestamp != 0 )
 			StartupTiming?.SetValue( "TimeToMenu", TimeSinceLaunch );
+	}
+
+	/// <summary>
+	/// Complete client startup when the first eligible frame has been queued for presentation.
+	/// </summary>
+	internal static Action<long> CaptureStartupMenuFrame( Scene scene )
+	{
+		if ( StartupMenu is not { } menu || timeToLoaded is null ) return null;
+		var bypassMenu = scene is { IsSuspended: false } && Game.InGame && !Game.IsOnMenu && !LoadingScreen.IsVisible;
+		var outcome = menu.OutcomeForFrame( Application.FrameCount, StartupScreen.IsCovering, bypassMenu );
+		if ( outcome is null ) return null;
+
+		return timestamp =>
+		{
+			if ( StartupMenu != menu ) return;
+			var elapsed = TimeSinceLaunchAt( timestamp );
+			StartupMenu = null;
+			menu.Complete( outcome, elapsed );
+		};
 	}
 
 	/// <summary>
@@ -61,6 +86,9 @@ internal static class Bootstrap
 		Application.Initialize( appDict.IsDedicatedServer(), appDict.IsConsoleApp(), appDict.IsInToolsMode(), appDict.IsInTestMode(), EngineGlobal.IsRetail() );
 		InitFileSystem( rootFolder ?? EngineGlobal.GetGameRootFolder() );
 		DLLImportResolver.SetupResolvers();
+
+		if ( startupTimestamp != 0 && Api.Events.Enabled && !Application.IsEditor && !Application.IsHeadless && !Application.IsDedicatedServer && !Application.IsBenchmark && !Application.IsUnitTest )
+			StartupMenu = new StartupMenuTiming();
 	}
 
 	static Task preparedTypeLibraries;
@@ -139,7 +167,11 @@ internal static class Bootstrap
 	{
 		if ( preparedTypeLibraries is null ) return;
 
-		earlyResourceScan = Task.Run( () => g_pResourceSystem.InvalidateDatabase() );
+		earlyResourceScan = Task.Run( () =>
+		{
+			using var worker = ProfileScope.Open( "resources.scan" );
+			g_pResourceSystem.InvalidateDatabase();
+		} );
 	}
 
 	/// <summary>
@@ -160,6 +192,7 @@ internal static class Bootstrap
 	{
 		try
 		{
+			using var preinit = ProfileScope.Open( "bootstrap.preinitialize" );
 			// The shader names standing for another shader (complex for standard), for materialsystem2's lookup of a shader's
 			// module, before any material loads; and the engine's shaders that moved into a folder by role, under their old names
 			foreach ( var (name, standsFor) in Borealis.Source2.Shaders.ShaderAliases.Names ) NativeEngine.MaterialSystem2.SetShaderAlias( name, standsFor );
@@ -168,14 +201,21 @@ internal static class Bootstrap
 
 			initializeWindow?.Invoke();
 			InitServices();
-			Graphics.Initialize( Graphics.ProcessDraws );
+			using ( ProfileScope.Open( "graphics.initialize" ) )
+				Graphics.Initialize( Graphics.ProcessDraws );
 			GameWindow.Current?.UpdateStartupProgress( 0.16f, "Loading the engine" );
 
 
-			StartupTiming = new Api.Events.EventRecord( $"StartupTiming.{(Application.IsEditor ? "Editor" : (Application.IsHeadless ? "Server" : "Game"))}" );
-			StartupTiming.SetValue( "Launch", TimeSinceLaunch );
+			if ( Application.IsEditor )
+				StartupTiming = new( "StartupTiming.Editor" );
+			else if ( Application.IsHeadless || Application.IsDedicatedServer )
+				StartupTiming = new( "StartupTiming.Server" );
+			else if ( StartupProfiler.Enabled )
+				StartupTiming = new( "startup.profile" ) { Mode = "game", Version = Application.Version };
+
+			StartupTiming?.SetValue( "Launch", TimeSinceLaunch );
 			if ( timeToWindow is { } windowTime )
-				StartupTiming.SetValue( "TimeToWindow", windowTime );
+				StartupTiming?.SetValue( "TimeToWindow", windowTime );
 
 			// This also calls SetSynchronizationContext
 			SyncContext.Init();
@@ -213,7 +253,8 @@ internal static class Bootstrap
 				}
 			}
 
-			Api.Init();
+			using ( ProfileScope.Open( "api.initialize" ) )
+				Api.Init();
 			GameWindow.Current?.UpdateStartupProgress( 0.17f, "Loading the engine" );
 
 			if ( Application.IsStandalone )
@@ -237,6 +278,7 @@ internal static class Bootstrap
 
 				if ( !Application.IsEditor )
 				{
+					using var sources = ProfileScope.Open( "mount.load_sources" );
 					Mounting.Directory.LoadSources();
 				}
 			}
@@ -393,6 +435,7 @@ internal static class Bootstrap
 
 			if ( IMenuDll.Current is not null )
 			{
+				using var stage = ProfileScope.Open( "menu.bootstrap" );
 				using var x = StartupTiming?.ScopeTimer( $"MenuBootstrap" );
 				SyncContext.RunBlocking( IMenuDll.Current.Initialize() );
 				MarkMenuReady();
@@ -402,6 +445,7 @@ internal static class Bootstrap
 
 			if ( IGameInstanceDll.Current is not null )
 			{
+				using var stage = ProfileScope.Open( "game_instance.bootstrap" );
 				using var x = StartupTiming?.ScopeTimer( $"IGameMenuDll Bootstrap" );
 				SyncContext.RunBlocking( IGameInstanceDll.Current.Initialize() );
 			}
@@ -419,8 +463,6 @@ internal static class Bootstrap
 					};
 				} );
 			}
-
-			Internal.TypeLibrary.OnClassName = x => StringToken.FindOrCreate( x );
 
 			if ( IToolsDll.Current is not null )
 			{
@@ -529,10 +571,10 @@ internal static class Bootstrap
 	/// </summary>
 	internal static void LoadingFinished()
 	{
-		if ( StartupTiming != null )
+		if ( StartupMenu is not null || StartupTiming is not null )
 		{
 			timeToLoaded = TimeSinceLaunch;
-			StartupTiming.SetValue( "package.ident", Application.GameIdent );
+			StartupTiming?.SetValue( "package.ident", Application.GameIdent );
 		}
 
 		if ( Application.IsBenchmark )
@@ -554,7 +596,8 @@ internal static class Bootstrap
 		var time = TimeSinceLaunch;
 		timing.SetValue( "First Frames", time - loaded );
 		timing.SetValue( "Time", time );
-		timing.Submit( true );
+		if ( Application.IsEditor || Application.IsHeadless || Application.IsDedicatedServer )
+			timing.Submit( true );
 
 		try
 		{

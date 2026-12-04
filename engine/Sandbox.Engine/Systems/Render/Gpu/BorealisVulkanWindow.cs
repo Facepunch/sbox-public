@@ -438,6 +438,11 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 	bool drawnUnshown;
 
 	/// <summary>
+	/// Whether the frame has a swap-chain image to present to the window.
+	/// </summary>
+	internal bool HasPresentableImage => swapChain is { Current.IsValid: true };
+
+	/// <summary>
 	/// Acquires the next image on the frame thread. With vsync off, leave the acquire to BeginFrame if the previous present
 	/// is still being queued.
 	/// </summary>
@@ -559,7 +564,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 	public bool PresentFrame()
 	{
 		using var rendererAllocations = Borealis.RendererAllocations.Measure();
-		if ( swapChain is { Current.IsValid: true } )
+		if ( HasPresentableImage )
 		{
 			try
 			{

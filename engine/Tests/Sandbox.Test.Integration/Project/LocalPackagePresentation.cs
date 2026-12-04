@@ -74,12 +74,21 @@ public class LocalPackagePresentationTest
 
 			File.WriteAllBytes( Path.Combine( presentation, "thumb-wide.png" ), [] );
 			File.WriteAllBytes( Path.Combine( presentation, "thumb-tall.png" ), [] );
+			File.WriteAllBytes( Path.Combine( presentation, "backgrounds", "intro.mp4" ), [] );
+			File.WriteAllBytes( Path.Combine( presentation, "backgrounds", "loop.MP4" ), [] );
+			File.WriteAllBytes( Path.Combine( presentation, "screenshots", "clip.mp4" ), [] );
 
 			Project.Clear();
 			Project.AddAddonPath( root );
 			project = Project.All.Single( x => x.Config.Type == "game" );
 			Assert.AreEqual( "project:local.game/presentation/thumb-wide.png", project.Package.ThumbWide );
 			Assert.AreEqual( "project:local.game/presentation/thumb-tall.png", project.Package.ThumbTall );
+			Assert.AreEqual( 2, project.Package.Screenshots.Length );
+			CollectionAssert.AreEqual( new[]
+			{
+				"project:local.game/presentation/backgrounds/intro.mp4",
+				"project:local.game/presentation/backgrounds/loop.MP4"
+			}, MenuUtility.GetMenuBackgrounds( project.Package ).ToArray() );
 
 			Directory.Delete( presentation, true );
 

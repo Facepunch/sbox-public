@@ -62,7 +62,15 @@ internal unsafe static partial class Interop
 
 		var span = MemoryMarshal.CreateReadOnlySpanFromNullTerminated( (byte*)pointer );
 		if ( span.Length > CachedStringBytes )
-			return GetString( pointer );
+		{
+			if ( span.Length >= maxNativeString )
+			{
+				Log.Warning( "Really long, or really invalid string detected" );
+				return null;
+			}
+
+			return Encoding.UTF8.GetString( span );
+		}
 
 		return GetCachedString( span );
 	}
@@ -132,10 +140,13 @@ internal unsafe static partial class Interop
 	/// </summary>
 	public static string GetWString( IntPtr pointer, int byteLen )
 	{
-		if ( pointer == IntPtr.Zero || byteLen <= 0 )
+		if ( pointer == IntPtr.Zero || byteLen < 0 )
 			return null;
 
-		return Marshal.PtrToStringUni( pointer, byteLen );
+		if ( byteLen == 0 )
+			return string.Empty;
+
+		return Marshal.PtrToStringUni( pointer, byteLen / sizeof( char ) );
 	}
 
 	public unsafe ref struct InteropString
@@ -162,7 +173,7 @@ internal unsafe static partial class Interop
 				return;
 
 			// UTF8 is at most 3 bytes per char, so this guarantees a fit without counting first
-			if ( str.Length * 3 + 1 <= buffer.Length )
+			if ( (long)str.Length * 3 + 1 <= buffer.Length )
 			{
 				UseBuffer( str, buffer );
 				return;
@@ -218,7 +229,7 @@ internal unsafe static partial class Interop
 	{
 		try
 		{
-			log.Error( e, e.Message );
+			log.Error( e, $"{ClassName}.{MethodName}: {e.Message}" );
 		}
 		catch ( Exception e2 )
 		{
@@ -229,9 +240,10 @@ internal unsafe static partial class Interop
 
 	internal static void NativeAssemblyLoadFailed( string libraryName )
 	{
-		string errorMessage = $"Failed to load native library '{libraryName}'. Error Code: {Marshal.GetLastWin32Error()}/{Marshal.GetLastSystemError()}";
+		int errorCode = Marshal.GetLastSystemError();
+		string errorMessage = $"Failed to load native library '{libraryName}'. Error Code: {errorCode}";
 
-		throw new NativeAssemblyLoadException( errorMessage, Marshal.GetLastWin32Error() );
+		throw new NativeAssemblyLoadException( errorMessage, errorCode );
 	}
 
 	/// <summary>

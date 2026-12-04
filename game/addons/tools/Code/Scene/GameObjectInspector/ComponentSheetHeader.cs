@@ -103,6 +103,9 @@ public class ComponentSheetHeader : InspectorHeader
 
 		dragData = new ComponentHeaderDrag( this );
 		dragData.Data.Object = TargetObject;
+		if ( GetComponent() is { IsValid: true } component )
+			dragData.Data.Text = component.Id.ToString();
+
 		dragData.Execute();
 	}
 

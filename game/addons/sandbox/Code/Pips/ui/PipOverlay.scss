@@ -1,0 +1,152 @@
+SpawnMenuHost .pip-overlay
+{
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 150;
+	pointer-events: none;
+
+	> .wire-marker
+	{
+		position: absolute;
+		width: 28px;
+		height: 28px;
+		align-items: center;
+		justify-content: center;
+		z-index: 101;
+		cursor: pointer;
+		pointer-events: none;
+		opacity: 1;
+		transition: opacity 0.16s ease-out;
+
+		&:intro { opacity: 0; }
+
+		.marker-icon
+		{
+			width: 10px;
+			height: 10px;
+			border-radius: 50%;
+			background-color: white;
+			box-shadow: 0 1px 3px rgba( black, 0.6 );
+			pointer-events: none;
+		}
+
+		&.midpip .marker-icon
+		{
+			width: 24px;
+			height: 24px;
+			background-color: #137da3;
+			border: 1px solid #8fe5ff;
+			color: white;
+			font-family: $ui-icon;
+			font-size: 16px;
+			text-align: center;
+			align-items: center;
+		}
+
+		&.aimed .marker-icon, &.selected.midpip .marker-icon { box-shadow: 0 0 0 2px #69d5ff; }
+	}
+
+	&.interactive > .wire-marker { pointer-events: all; }
+
+	> .wire-marker.selected { z-index: 102; }
+
+	.midpip-scrubs
+	{
+		position: absolute;
+		flex-direction: column;
+		gap: 3px;
+		pointer-events: none;
+	}
+
+	.pip-float-scrub
+	{
+		width: 125px;
+		height: 28px;
+		padding: 0 11px;
+		gap: 10px;
+		align-items: center;
+		justify-content: space-between;
+		border-radius: 14px;
+		overflow: hidden;
+		background-color: #202730;
+		color: white;
+		font-size: 13px;
+		font-weight: 500;
+		pointer-events: none;
+		cursor: ew-resize;
+
+		&.aimed { background-color: #29343d; }
+		> * { pointer-events: none; }
+
+		.scrub-fill
+		{
+			position: absolute;
+			left: 0;
+			top: 0;
+			bottom: 0;
+			background-color: #196882;
+		}
+
+		.scrub-value
+		{
+			color: #eefcff;
+			font-weight: 600;
+			flex-shrink: 0;
+		}
+
+		.scrub-caption { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+	}
+
+	&.interactive .pip-float-scrub { pointer-events: all; }
+
+	> .midpip-picker
+	{
+		position: absolute;
+		z-index: 103;
+		min-width: 96px;
+		max-width: 180px;
+		flex-direction: column;
+		padding: 3px;
+		border-radius: 7px;
+		background-color: #1b222a;
+		pointer-events: none;
+
+		.midpip-choice
+		{
+			height: 26px;
+			padding: 0 8px;
+			align-items: center;
+			gap: 8px;
+			border-radius: 4px;
+			cursor: pointer;
+
+			.choice-icon
+			{
+				width: 16px;
+				flex-shrink: 0;
+				font-family: $ui-icon;
+				font-size: 16px;
+				color: #a0edff;
+				text-align: center;
+				align-items: center;
+			}
+
+			.choice-title
+			{
+				color: white;
+				font-size: 13px;
+				font-weight: 500;
+				white-space: nowrap;
+				text-overflow: ellipsis;
+				overflow: hidden;
+			}
+
+			&.aimed { background-color: #146e89; }
+		}
+	}
+
+	&.interactive.choosing-midpip, &.interactive .midpip-choice { pointer-events: all; }
+}

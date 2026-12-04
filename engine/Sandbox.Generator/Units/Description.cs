@@ -16,6 +16,34 @@ namespace Sandbox.Generator;
 /// </summary>
 internal static class Description
 {
+	/// <summary>
+	/// Breen publishes plain declaration summaries. C# codegen handles rich XML and parameter and return descriptions.
+	/// </summary>
+	internal static bool ShouldGenerate( MemberDeclarationSyntax declaration, Worker worker )
+	{
+		if ( !worker.IsFullGeneration ) return false;
+		if ( !worker.IsScript ) return true;
+
+		// A partial symbol can carry documentation from a different declaration.
+		if ( declaration.Modifiers.Any( SyntaxKind.PartialKeyword ) ) return true;
+
+		foreach ( var trivia in declaration.GetLeadingTrivia() )
+		{
+			if ( trivia.GetStructure() is not DocumentationCommentTriviaSyntax doc ) continue;
+
+			foreach ( var child in doc.Content )
+			{
+				if ( child is not XmlElementSyntax element ) continue;
+
+				var name = element.StartTag.Name.LocalName.ValueText;
+				if ( name is "param" or "returns" || (name == "summary" && element.Content.Any( content => content is not XmlTextSyntax )) )
+					return true;
+			}
+		}
+
+		return false;
+	}
+
 	public class MemberDocumentation
 	{
 		public string Summary { get; }
@@ -320,8 +348,6 @@ internal static class Description
 
 	internal static void VisitProperty( ref PropertyDeclarationSyntax node, IPropertySymbol symbol, Worker master )
 	{
-		if ( !master.IsFullGeneration ) return;
-
 		var memberDoc = MemberDocumentation.FromSymbol( symbol, master );
 		node = AppendDescriptionAttribute( node, null, memberDoc.Summary, symbol, master );
 	}
@@ -343,8 +369,6 @@ internal static class Description
 
 	internal static void VisitMethod( ref MethodDeclarationSyntax node, IMethodSymbol symbol, Worker master )
 	{
-		if ( !master.IsFullGeneration ) return;
-
 		var memberDoc = MemberDocumentation.FromSymbol( symbol, master );
 		node = AppendDescriptionAttribute( node, null, memberDoc.Summary, symbol, master );
 		node = AppendDescriptionAttribute( node, SyntaxKind.ReturnKeyword, memberDoc.Returns, symbol, master );
@@ -377,19 +401,20 @@ internal static class Description
 		}
 	}
 
-	internal static void VisitType<T>( ref T node, T original, INamedTypeSymbol symbol, Worker master )
+	internal static T VisitType<T>( T node, T original, Worker master, INamedTypeSymbol symbol = null )
 		where T : MemberDeclarationSyntax
 	{
-		if ( !master.IsFullGeneration ) return;
-		if ( original is EnumDeclarationSyntax && IsScriptFile( original.SyntaxTree ) ) return;
+		if ( original is EnumDeclarationSyntax && (master.IsScript || IsScriptFile( original.SyntaxTree )) ) return node;
+		if ( !ShouldGenerate( original, master ) ) return node;
 
 		// All parts share the symbol's documentation. Emit once, on its first declaration,
 		// regardless of which file contains the summary or which worker runs first.
+		symbol ??= master.Model.GetDeclaredSymbol( original ) as INamedTypeSymbol;
 		var declaration = symbol.DeclaringSyntaxReferences.FirstOrDefault();
-		if ( declaration is null || declaration.SyntaxTree != original.SyntaxTree || declaration.Span != original.Span ) return;
+		if ( declaration is null || declaration.SyntaxTree != original.SyntaxTree || declaration.Span != original.Span ) return node;
 
 		var memberDoc = MemberDocumentation.FromSymbol( symbol, master );
-		node = AppendDescriptionAttribute( node, null, memberDoc.Summary, symbol, master );
+		return AppendDescriptionAttribute( node, null, memberDoc.Summary, symbol, master );
 	}
 
 	private static T AppendDescriptionAttribute<T>( T node, SyntaxKind? target, string description, ISymbol symbol, Worker master )

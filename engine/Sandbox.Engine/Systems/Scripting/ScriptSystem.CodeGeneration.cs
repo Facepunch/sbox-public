@@ -42,6 +42,7 @@ public sealed partial class ScriptSystem
 		Dictionary<string, ParsedScriptSource> previousFiles, CancellationToken token = default )
 	{
 		var parsed = new Dictionary<string, ParsedScriptSource>( sources.Count, StringComparer.Ordinal );
+		List<(string Path, string Source)> toParse = null;
 		foreach ( var (path, source) in sources )
 		{
 			token.ThrowIfCancellationRequested();
@@ -51,14 +52,29 @@ public sealed partial class ScriptSystem
 				continue;
 			}
 
-			var root = (CompilationUnitSyntax)CSharpSyntaxTree.ParseText( source, ScriptParseOptions, path, cancellationToken: token ).GetRoot( token );
-			bool hasNetworkingAttributes = root.DescendantNodes().OfType<AttributeSyntax>().Any( attribute =>
-				TypeLibraryScriptResolver.IsNetworkingAttributeName(
-					string.Concat( attribute.Name.DescendantTokens().Select( token => token.ValueText ) ) ) );
-			parsed.Add( path, new( source, root, hasNetworkingAttributes ) );
+			(toParse ??= new List<(string, string)>( sources.Count )).Add( (path, source) );
+		}
+
+		if ( toParse is null ) return parsed;
+
+		var results = CodeGenerator.ParseFiles( toParse, file => ParseOneScriptFile( file.Path, file.Source, token ), token );
+
+		for ( int i = 0; i < toParse.Count; i++ )
+		{
+			parsed.Add( toParse[i].Path, results[i] );
 		}
 
 		return parsed;
+	}
+
+	private static ParsedScriptSource ParseOneScriptFile( string path, string source, CancellationToken token )
+	{
+		var root = (CompilationUnitSyntax)CSharpSyntaxTree.ParseText( source, ScriptParseOptions, path, cancellationToken: token ).GetRoot( token );
+		bool hasNetworkingAttributes = source.Contains( '[' )
+			&& root.DescendantNodes().OfType<AttributeSyntax>().Any( attribute =>
+				TypeLibraryScriptResolver.IsNetworkingAttributeName(
+					string.Concat( attribute.Name.DescendantTokens().Select( t => t.ValueText ) ) ) );
+		return new( source, root, hasNetworkingAttributes );
 	}
 
 	private Assembly[] GetScriptReferenceAssemblies() => _context.TypeLibrary.GetTypes()
@@ -87,7 +103,7 @@ public sealed partial class ScriptSystem
 		var generator = new CodeGenerator
 		{
 			AssemblyName = "Sandbox.Game.Scripts",
-			ForScriptRuntime = true,
+			Profile = Generator.CodeGenProfile.Script,
 			Defines = [],
 			GlobalUsings = ["System", "System.Collections.Generic", "System.Linq", "System.Threading.Tasks", "Sandbox"]
 		};
@@ -107,7 +123,7 @@ public sealed partial class ScriptSystem
 				var root = parsed.Root;
 				if ( !root.Members.Any( IsTypeDeclaration ) ) continue;
 				var inputPath = path;
-				var declarations = MaskMembers( root, member => !IsTypeDeclaration( member ) );
+				var declarations = root.Members.All( IsTypeDeclaration ) ? parsed.Source : MaskMembers( root, member => !IsTypeDeclaration( member ) );
 				if ( !generatedPaths.Contains( path ) )
 				{
 					// Companions supply type information only; their named-file identities need not be C# paths.
@@ -117,9 +133,12 @@ public sealed partial class ScriptSystem
 					} while ( !inputPaths.Add( inputPath ) );
 
 					declarations = $"#line 1 {SymbolDisplay.FormatLiteral( path, true )}\n" + declarations;
+					generator.AddCompanionFile( inputPath, declarations );
 				}
-
-				generator.AddFile( inputPath, declarations );
+				else
+				{
+					generator.AddFile( inputPath, declarations );
+				}
 			}
 			var generated = await generator.GenerateAsync( token ).ConfigureAwait( false );
 			if ( !generated.Success )

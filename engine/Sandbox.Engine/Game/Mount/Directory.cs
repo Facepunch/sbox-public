@@ -7,6 +7,10 @@ namespace Sandbox.Mounting;
 [Expose]
 public static partial class Directory
 {
+	static readonly ProfileScope registerScope = new( "mount.register_sources" );
+	static readonly ProfileScope enrollMenuScope = new( "mount.enroll_menu_types" );
+	static readonly ProfileScope enrollGameScope = new( "mount.enroll_game_types" );
+
 	static MountHost _system;
 
 	/// <summary>
@@ -39,7 +43,9 @@ public static partial class Directory
 			return;
 
 		LoadAddons();
-		LoadAssemblies();
+
+		using ( ProfileScope.Open( "mount.load_assemblies" ) )
+			LoadAssemblies();
 	}
 
 	//
@@ -88,6 +94,7 @@ public static partial class Directory
 		if ( projects.Count == 0 )
 			return;
 
+		GameWindow.Current?.UpdateStartupStatus( "Compiling mount projects" );
 		// :(
 		SyncContext.RunBlocking( Project.CompileAsync() );
 
@@ -95,6 +102,7 @@ public static partial class Directory
 		{
 			try
 			{
+				GameWindow.Current?.UpdateStartupStatus( $"Loading {project.Config.Title} mounts" );
 				LoadFromAddon( project );
 			}
 			catch ( System.Exception e )
@@ -133,6 +141,8 @@ public static partial class Directory
 			var assemblies = System.IO.Directory.GetFiles( folder, "*.dll" );
 			if ( assemblies.Length == 0 )
 				continue;
+
+			GameWindow.Current?.UpdateStartupStatus( $"Loading {folderName.ToTitleCase()} mounts" );
 
 			var fullPath = System.IO.Path.GetFullPath( folder );
 			var fileSystem = new LocalFileSystem( fullPath );
@@ -578,6 +588,7 @@ public static partial class Directory
 
 		try
 		{
+			using var registration = registerScope.Start( assembly.GetName().Name );
 			AddAssembly( assembly, fileSystem );
 		}
 		catch
@@ -626,6 +637,8 @@ public static partial class Directory
 		{
 			foreach ( var library in libraries )
 			{
+				var site = library == GlobalContext.Menu?.TypeLibrary ? enrollMenuScope : enrollGameScope;
+				using var enrollment = site.Start( assembly.GetName().Name );
 				library.AddAssembly( assembly, false );
 			}
 		}

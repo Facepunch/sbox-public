@@ -58,7 +58,7 @@ public static class Log
 
 		Print( color, $"Started: {groupName}" );
 
-		Indentation = 2;
+		Indentation = 0;
 		return new Indent();
 	}
 
@@ -122,7 +122,7 @@ public static class Log
 
 		public void Dispose()
 		{
-			Indentation -= 2;
+			Indentation = Math.Max( 0, Indentation - 2 );
 		}
 	}
 }

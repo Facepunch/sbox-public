@@ -180,7 +180,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 
 		if ( bloomObjects is not null && !ReferenceEquals( bloomObjects, bloom ) && bloomObjects.IsValid ) backend.ForgetBorrowed( bloomObjects.Handle );
 		bloomObjects = bloom as BackendTexture;
-		BloomObjects = bloomObjects is null ? null : FrameTexture( null, bloomObjects, new Vector2Int( bloomObjects.Width, bloomObjects.Height ), ImageFormat.RGBA1010102, depth: false );
+		BloomObjects = bloomObjects is null ? null : FrameTexture( null, bloomObjects, new Vector2Int( bloomObjects.Width, bloomObjects.Height ), ImageFormat.RGBA16161616F, depth: false );
 
 		if ( adoptedChainTexture is not null && adoptedChain.IsValid ) backend.ForgetBorrowed( adoptedChain.Handle );
 		adoptedChainTexture = null;
@@ -423,7 +423,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 		var idsNormals = frameAttributes.Get( IdsNormalsOnName ) is 1 ? Borrow( StageSlot.IdsNormals, frameAttributes.Get( IdsNormalsName ) as GpuTexture, ImageFormat.RGBA16161616F, depth: false, Borealis.Vulkan.ImageLayout.ShaderRead ) : default;
 		var motion = frameAttributes.Get( ObjectMotionOnName ) is 1 ? Borrow( StageSlot.ObjectMotion, frameAttributes.Get( ObjectMotionName ) as GpuTexture, ImageFormat.RGBA16161616F, depth: false, Borealis.Vulkan.ImageLayout.ShaderRead ) : default;
 
-		var bloom = Borrow( StageSlot.Bloom, target.BloomObjects, ImageFormat.RGBA1010102, depth: false, Borealis.Vulkan.ImageLayout.ShaderRead );
+		var bloom = Borrow( StageSlot.Bloom, target.BloomObjects, ImageFormat.RGBA16161616F, depth: false, Borealis.Vulkan.ImageLayout.ShaderRead );
 
 		view.Target = color.Engine is null ? null : StageTarget( color.Engine, depth.Engine );
 		view.DepthSlice = 0;

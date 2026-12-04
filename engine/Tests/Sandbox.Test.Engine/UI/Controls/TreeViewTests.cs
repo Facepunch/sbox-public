@@ -823,6 +823,30 @@ public class TreeViewTests
 		Assert.AreEqual( Length.Pixels( tree.IndentWidth ), second.Style.PaddingLeft );
 	}
 
+	/// <summary>
+	/// Selecting a filtered result works while the old viewport still holds rows from the longer list.
+	/// </summary>
+	[TestMethod]
+	public void SelectingAfterFilteringSkipsRowsWaitingToBeRebound()
+	{
+		var root = CreateRoot();
+		var data = MakeTree( 200, 0, 0 );
+		var tree = CreateTree( root, data );
+		root.Layout();
+		root.Layout();
+		tree.ScrollToRow( 199 );
+		root.Layout();
+		root.Layout();
+		Assert.IsNotNull( tree.GetRowPanel( 199 ) );
+
+		tree.Roots = new[] { data[0] };
+		tree.Select( data[0] );
+		root.Layout();
+		root.Layout();
+		Assert.AreSame( data[0], tree.CursorItem );
+		Assert.AreEqual( 1, tree.ActiveRowCount );
+	}
+
 	[TestMethod]
 	public void SingleClickExpansionIsOptInAndKeepsOpenBranchesOpen()
 	{

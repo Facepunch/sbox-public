@@ -208,6 +208,22 @@ public abstract class BasePostProcess : Component, Component.ExecuteInEditor, Co
 public abstract class BasePostProcess<T> : BasePostProcess where T : BasePostProcess
 {
 	/// <summary>
+	/// The highest-priority effect with at least half weight supplies discrete settings.
+	/// A group of lighter volumes keeps the first effect's settings.
+	/// </summary>
+	internal T GetDiscreteSettings()
+	{
+		var effects = context.Components;
+		for ( int i = effects.Count - 1; i > 0; i-- )
+		{
+			if ( effects[i].Weight >= 0.5f )
+				return (T)effects[i].Effect;
+		}
+
+		return (T)effects[0].Effect;
+	}
+
+	/// <summary>
 	/// Helper to get a weighted value from all active post process volumes
 	/// </summary>
 	protected U GetWeighted<U>( System.Func<T, U> value, U defaultVal = default, bool onlyLerpBetweenVolumes = false )

@@ -1,12 +1,36 @@
 ﻿using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
+using System.Threading;
 using static Sandbox.BytePack;
 
 namespace Sandbox.Internal;
 
 public partial class TypeLibrary
 {
-	BytePack bytePack;
+	BytePack _bytePack;
+	readonly Lock _bytePackLock = new();
+
+	BytePack BytePack
+	{
+		get
+		{
+			var bp = Volatile.Read( ref _bytePack );
+			if ( bp is not null ) return bp;
+
+			lock ( _bytePackLock )
+			{
+				if ( _bytePack is null )
+				{
+					var created = new BytePack();
+					created.OnCreatePackerFromType = TryCreatePackerFor;
+					created.OnCreatePackerFromIdentifier = TryCreatePackerFor;
+					Volatile.Write( ref _bytePack, created );
+				}
+
+				return _bytePack;
+			}
+		}
+	}
 
 	/// <summary>
 	/// Prepare an independent serializer on the owning thread. It has no callbacks into the
@@ -23,13 +47,19 @@ public partial class TypeLibrary
 		return result;
 	}
 
-	void InitBytePack()
+	void ResetBytePack()
 	{
-		bytePack?.Dispose();
+		if ( Volatile.Read( ref _bytePack ) is null )
+			return;
 
-		bytePack = new BytePack();
-		bytePack.OnCreatePackerFromType = TryCreatePackerFor;
-		bytePack.OnCreatePackerFromIdentifier = TryCreatePackerFor;
+		BytePack old;
+		lock ( _bytePackLock )
+		{
+			old = _bytePack;
+			_bytePack = null;
+		}
+
+		old?.Dispose();
 	}
 
 	/// <summary>
@@ -37,7 +67,7 @@ public partial class TypeLibrary
 	/// </summary>
 	public byte[] ToBytes<T>( T value )
 	{
-		return bytePack.Serialize( value );
+		return BytePack.Serialize( value );
 	}
 
 	/// <summary>
@@ -45,7 +75,7 @@ public partial class TypeLibrary
 	/// </summary>
 	public void ToBytes<T>( T value, ref ByteStream bs )
 	{
-		bytePack.SerializeTo( ref bs, value );
+		BytePack.SerializeTo( ref bs, value );
 	}
 
 	/// <summary>
@@ -54,7 +84,7 @@ public partial class TypeLibrary
 	/// </summary>
 	public T FromBytes<T>( byte[] data )
 	{
-		return bytePack.Deserialize<T>( data );
+		return BytePack.Deserialize<T>( data );
 	}
 
 	/// <summary>
@@ -63,7 +93,7 @@ public partial class TypeLibrary
 	/// </summary>
 	public T FromBytes<T>( ReadOnlySpan<byte> data )
 	{
-		return bytePack.Deserialize<T>( data );
+		return BytePack.Deserialize<T>( data );
 	}
 
 	/// <summary>
@@ -72,7 +102,7 @@ public partial class TypeLibrary
 	/// </summary>
 	public T FromBytes<T>( ref ByteStream bs )
 	{
-		return bytePack.Deserialize<T>( ref bs );
+		return BytePack.Deserialize<T>( ref bs );
 	}
 
 	private BytePack.Packer TryCreatePackerFor( Type type )

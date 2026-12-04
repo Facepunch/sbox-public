@@ -1104,6 +1104,26 @@ public sealed unsafe partial class CommandList
 	}
 
 	/// <summary>
+	/// Allocate one texel per tile of a temporary target, including partial edge tiles.
+	/// Resolve the source size during playback so editor views and offscreen captures use their own dimensions.
+	/// </summary>
+	internal RenderTargetHandle GetTileTarget( string name, RenderTargetHandle source, int tileSize, ImageFormat format )
+	{
+		static void Execute( ref Entry entry, CommandList list )
+		{
+			var source = list.state.GetRenderTarget( (string)entry.Object2 );
+			var tileSize = entry.Ints.X;
+			var width = (source.Width + tileSize - 1) / tileSize;
+			var height = (source.Height + tileSize - 1) / tileSize;
+			var name = (string)entry.Object5;
+			list.state.renderTargets[name] = Sandbox.RenderTarget.GetTemporary( width, height, (ImageFormat)entry.Ints.Y, ImageFormat.None, targetName: name );
+		}
+
+		AddEntry( &Execute, new Entry { Object2 = source.Name, Object5 = name, Ints = (tileSize, (int)format, 0, 0) }, StageInputs.None );
+		return new RenderTargetHandle { Name = name };
+	}
+
+	/// <summary>
 	/// We're no longer using this RT, return it to the pool
 	/// </summary>
 	public void ReleaseRenderTarget( RenderTargetHandle handle )
@@ -1268,6 +1288,25 @@ public sealed unsafe partial class CommandList
 	/// covers them all. Useful for dispatching at half or quarter resolution.
 	/// </summary>
 	public RenderTargetHandle.SizeHandle ViewportSizeScaled( int divisor ) => new RenderTargetHandle.SizeHandle { Name = "$vp", IsViewport = true, Divisor = Math.Max( 1, divisor ) };
+
+	/// <summary>
+	/// Dispatch over a specific mip of the playback target. Small captures may have fewer levels than requested.
+	/// </summary>
+	internal void DispatchComputeMip( ComputeShader shader, RenderTargetHandle target, int mip )
+	{
+		static void Execute( ref Entry entry, CommandList list )
+		{
+			var texture = list.state.GetRenderTarget( (string)entry.Object5 ).ColorTarget;
+			if ( entry.Count >= texture.Mips )
+				return;
+
+			var width = Math.Max( 1, texture.Width >> entry.Count );
+			var height = Math.Max( 1, texture.Height >> entry.Count );
+			((ComputeShader)entry.Object1).DispatchWithAttributes( Graphics.Attributes, width, height, 1 );
+		}
+
+		AddEntry( &Execute, new Entry { Object1 = shader, Object5 = target.Name, Count = mip }, MaterialSunShadows.Of( shader.ComputeMaterial ) );
+	}
 
 	/// <summary>
 	/// Dispatch a compute shader

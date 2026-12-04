@@ -182,6 +182,35 @@ public sealed class TypeDescription : ISourceLineProvider
 	DisplayInfo displayInfo;
 
 	private bool _useClassNameWhenSerializing;
+	private bool _hasInheritableAttributes;
+	private Dictionary<int, MemberDescription> _declaredByToken;
+	private MemberDescription[] _inheritableMembers;
+	private Func<MemberInfo, bool> _exposePrivateMemberHook;
+
+	internal string NormalizedFullName { get; private set; }
+
+	internal bool TryGetDeclaredMember( int metadataToken, out MemberDescription member )
+	{
+		if ( _declaredByToken is not null )
+		{
+			return _declaredByToken.TryGetValue( metadataToken, out member );
+		}
+
+		member = null;
+		return false;
+	}
+
+	private static string NormalizeTypeFullName( string fullName )
+	{
+		if ( fullName is null )
+		{
+			return null;
+		}
+
+		int arity = fullName.IndexOf( '`' );
+		string stripped = arity >= 0 ? fullName[..arity] : fullName;
+		return stripped.Replace( '+', '.' );
+	}
 
 	// Assembly.GetName() allocates and takes a global culture lock, which is far too slow to call per member.
 	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Assembly, string> AssemblyNames = new();
@@ -364,6 +393,7 @@ public sealed class TypeDescription : ISourceLineProvider
 		IsValid = true;
 		TargetType = type;
 		IsDynamicAssembly = dynamicAssembly;
+		NormalizedFullName = NormalizeTypeFullName( type.FullName );
 		Identity = GetTypeIdentity( type );
 		GenericArguments = type.GetGenericArguments();
 		Interfaces = type.GetInterfaces();
@@ -372,86 +402,352 @@ public sealed class TypeDescription : ISourceLineProvider
 		_parameterlessFactory = null;
 		_parameterlessFactoryResolved = false;
 
-		var members = type.GetMembers( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static )
-								.Where( ShouldExposeMember )
-								.ToList();
-
-
-		// If GetMemberIdentity isn't creating unique per type then something is wrong. Debug here.
-
-		/*
-		var groups = members.GroupBy( x => GetMemberIdentity( x ) ).Where( x => x.Count() > 1 );
-		if ( groups.Any() )
+		Dictionary<string, MemberDescription> previousPool = null;
+		if ( Members is not null )
 		{
-			throw new System.Exception( $"DUPLOICATES: {groups.First().Key}" );
-		}*/
+			foreach ( var prev in Members )
+			{
+				if ( ReferenceEquals( prev.TypeDescription, this ) )
+				{
+					previousPool ??= new Dictionary<string, MemberDescription>();
+					previousPool[prev.Ident] = prev;
+				}
+			}
+		}
 
-		Dictionary<string, MemberDescription> previousPool = Members?.ToDictionary( x => x.Ident, x => x );
-		Dictionary<string, MemberDescription> inheritedPool = InheritedMemberPool( type, members );
-		var created = new MemberDescription[members.Count];
-		System.Threading.Tasks.Parallel.For( 0, members.Count, i =>
+		var exposePrivateHook = library.ShouldExposePrivateMember;
+		List<MemberDescription> created;
+
+		if ( !type.IsInterface && type.BaseType is { IsGenericType: false } directBase
+			&& library.TryGetType( directBase, out var directBaseDesc )
+			&& directBaseDesc.IsValid && directBaseDesc._inheritableMembers is { } baseInheritable
+			&& ReferenceEquals( directBaseDesc._exposePrivateMemberHook, exposePrivateHook ) )
 		{
-			var x = members[i];
-			var ident = StringPool.Get( GetMemberIdentity( x ) );
+			created = BuildMembersFromBase( type, baseInheritable, previousPool );
+		}
+		else
+		{
+			created = BuildMembersFullScan( type, previousPool, exposePrivateHook );
+		}
 
-			MemberDescription previous = null;
-			previousPool?.TryGetValue( ident, out previous );
+		created.Sort( static ( a, b ) => a.SourceLine.CompareTo( b.SourceLine ) );
+		Members = created.ToArray();
 
-			MemberDescription inherited = null;
-			if ( inheritedPool is not null && inheritedPool.TryGetValue( ident, out inherited ) && !inherited.CanBeSharedWith( x ) )
-				inherited = null;
+		int declaredCount = 0;
+		int methodCount = 0;
+		int operatorCount = 0;
+		int propertyCount = 0;
+		int fieldCount = 0;
+		int inheritableCount = 0;
+		bool canBeSubclassed = !type.IsSealed;
 
-			var memberDesc = MemberDescription.Create( this, x, previous, inherited );
-			if ( memberDesc is null ) return;
+		for ( int i = 0; i < Members.Length; i++ )
+		{
+			var m = Members[i];
+			if ( ReferenceEquals( m.TypeDescription, this ) && m.MemberInfo.DeclaringType == type )
+			{
+				declaredCount++;
+			}
 
-			memberDesc.Ident = ident;
+			if ( canBeSubclassed && m.IsInheritable )
+			{
+				inheritableCount++;
+			}
 
-			// If we don't have source lines, then order by the order we were in the GetMembers array.
-			// which is usually ordered by source lines anyway.
-			if ( memberDesc.SourceLine == 0 )
-				memberDesc.SourceLine = i;
+			if ( m is MethodDescription md )
+			{
+				methodCount++;
+				if ( md.IsOperator ) operatorCount++;
+			}
+			else if ( m is PropertyDescription )
+			{
+				propertyCount++;
+			}
+			else if ( m is FieldDescription )
+			{
+				fieldCount++;
+			}
+		}
 
-			created[i] = memberDesc;
-		} );
+		DeclaredMembers = declaredCount > 0 ? new MemberDescription[declaredCount] : Array.Empty<MemberDescription>();
+		Methods = methodCount > 0 ? new MethodDescription[methodCount] : Array.Empty<MethodDescription>();
+		Operators = operatorCount > 0 ? new MethodDescription[operatorCount] : Array.Empty<MethodDescription>();
+		Properties = propertyCount > 0 ? new PropertyDescription[propertyCount] : Array.Empty<PropertyDescription>();
+		Fields = fieldCount > 0 ? new FieldDescription[fieldCount] : Array.Empty<FieldDescription>();
+		MemberDescription[] inheritableMembers = canBeSubclassed
+			? (inheritableCount > 0 ? new MemberDescription[inheritableCount] : Array.Empty<MemberDescription>())
+			: null;
 
-		Members = created.Where( x => x is not null ).OrderBy( x => x.SourceLine ).ToArray();
-		DeclaredMembers = Members.Where( x => x.MemberInfo.DeclaringType == type ).ToArray();
-		Methods = Members.OfType<MethodDescription>().ToArray();
-		Operators = Methods.Where( x => x.IsOperator ).ToArray();
-		Properties = Members.OfType<PropertyDescription>().ToArray();
-		Fields = Members.OfType<FieldDescription>().ToArray();
+		int di = 0, mi = 0, oi = 0, pi = 0, fi = 0, ii = 0;
+		for ( int i = 0; i < Members.Length; i++ )
+		{
+			var m = Members[i];
+			if ( ReferenceEquals( m.TypeDescription, this ) && m.MemberInfo.DeclaringType == type )
+			{
+				DeclaredMembers[di++] = m;
+			}
+
+			if ( inheritableMembers is not null && m.IsInheritable )
+			{
+				inheritableMembers[ii++] = m;
+			}
+
+			if ( m is MethodDescription md )
+			{
+				Methods[mi++] = md;
+				if ( md.IsOperator ) Operators[oi++] = md;
+			}
+			else if ( m is PropertyDescription pd )
+			{
+				Properties[pi++] = pd;
+			}
+			else if ( m is FieldDescription fd )
+			{
+				Fields[fi++] = fd;
+			}
+		}
+
+		if ( canBeSubclassed )
+		{
+			var declaredByToken = new Dictionary<int, MemberDescription>( DeclaredMembers.Length );
+			var typeModule = type.Module;
+			foreach ( var m in DeclaredMembers )
+			{
+				if ( m.IsRuntimeMember && m.MemberInfo.Module == typeModule )
+				{
+					declaredByToken.TryAdd( m.MemberInfo.MetadataToken, m );
+				}
+			}
+
+			_declaredByToken = declaredByToken;
+			_inheritableMembers = inheritableMembers;
+		}
+		else
+		{
+			_declaredByToken = null;
+			_inheritableMembers = null;
+		}
+
+		_exposePrivateMemberHook = exposePrivateHook;
 
 		CaptureAttributes();
 		displayInfo = DisplayInfo.ForMember( type, true, Attributes );
 		Revision++;
-
-		if ( !string.IsNullOrWhiteSpace( displayInfo.ClassName ) )
-		{
-			Sandbox.Internal.TypeLibrary.OnClassName?.Invoke( displayInfo.ClassName );
-		}
 	}
 
 	/// <summary>
-	/// Members of our base types that are already described in this library, by <see cref="MemberDescription.Ident"/>.
-	/// Inherited members borrow their reflection data, so every derived type doesn't keep its own copies alive.
+	/// Reflects only members declared directly on <paramref name="type"/> and shares immutable inherited
+	/// <see cref="MemberDescription"/> instances directly from the base type description.
 	/// </summary>
-	Dictionary<string, MemberDescription> InheritedMemberPool( Type type, List<MemberInfo> members )
+	private List<MemberDescription> BuildMembersFromBase( Type type, MemberDescription[] baseInheritable, Dictionary<string, MemberDescription> previousPool )
 	{
-		Dictionary<string, MemberDescription> pool = null;
+		var declared = type.GetMembers( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly );
+		var created = new List<MemberDescription>( declared.Length + baseInheritable.Length );
+		HashSet<(Module Module, int Token)> overriddenBaseTokens = null;
+		HashSet<string> declaredPropertyNames = null;
+		int exposedIndex = 0;
 
-		foreach ( var declaringType in members.Select( x => x.DeclaringType ).Where( x => x != type ).Distinct() )
+		for ( int i = 0; i < declared.Length; i++ )
 		{
-			if ( !library.TryGetType( declaringType, out var baseDesc ) || !baseDesc.IsValid || baseDesc.DeclaredMembers is null )
-				continue;
-
-			pool ??= new();
-			foreach ( var member in baseDesc.DeclaredMembers )
+			var x = declared[i];
+			if ( x is not (MethodInfo or PropertyInfo or FieldInfo) )
 			{
-				pool.TryAdd( member.Ident, member );
+				continue;
+			}
+
+			if ( x is MethodInfo { IsVirtual: true } vm && (vm.Attributes & MethodAttributes.NewSlot) == 0 )
+			{
+				var baseDef = vm.GetBaseDefinition();
+				overriddenBaseTokens ??= new HashSet<(Module, int)>();
+				overriddenBaseTokens.Add( (baseDef.Module, baseDef.MetadataToken) );
+			}
+			else if ( x is PropertyInfo property )
+			{
+				declaredPropertyNames ??= new HashSet<string>( StringComparer.Ordinal );
+				declaredPropertyNames.Add( property.Name );
+			}
+
+			if ( !ShouldExposeMember( x ) )
+			{
+				continue;
+			}
+
+			var ident = StringPool.Get( GetMemberIdentity( x ) );
+			AddReflectedMember( created, x, ident, previousPool, null, exposedIndex++ );
+		}
+
+		for ( int i = 0; i < baseInheritable.Length; i++ )
+		{
+			var baseMember = baseInheritable[i];
+
+			if ( overriddenBaseTokens is not null )
+			{
+				if ( baseMember is MethodDescription { BaseDefinition: { } mDef } && overriddenBaseTokens.Contains( (mDef.Module, mDef.MetadataToken) ) )
+				{
+					continue;
+				}
+				if ( baseMember is PropertyDescription pDesc )
+				{
+					if ( pDesc.BaseGetDefinition is { } gDef && overriddenBaseTokens.Contains( (gDef.Module, gDef.MetadataToken) ) )
+					{
+						continue;
+					}
+					if ( pDesc.BaseSetDefinition is { } sDef && overriddenBaseTokens.Contains( (sDef.Module, sDef.MetadataToken) ) )
+					{
+						continue;
+					}
+				}
+			}
+
+			// Properties also hide by name and signature. Ask reflection only when a declaration could hide this one.
+			bool mayBeHidden = baseMember is PropertyDescription && declaredPropertyNames?.Contains( baseMember.Name ) == true;
+			MemberInfo derivedInfo = null;
+			if ( !baseMember.CanShareDirectly || mayBeHidden )
+			{
+				derivedInfo = FindInheritedMember( type, baseMember );
+				if ( derivedInfo is null ) continue;
+			}
+
+			if ( baseMember.CanShareDirectly )
+			{
+				created.Add( baseMember );
+				continue;
+			}
+
+			var borrowed = baseMember.CanBeSharedWith( derivedInfo ) ? baseMember : null;
+			AddReflectedMember( created, derivedInfo, baseMember.Ident, previousPool, borrowed, exposedIndex++ );
+		}
+
+		return created;
+	}
+
+	private static MemberInfo FindInheritedMember( Type derivedType, MemberDescription baseMember )
+	{
+		var baseInfo = baseMember.MemberInfo;
+		if ( baseInfo is null )
+		{
+			return null;
+		}
+
+		var candidates = derivedType.GetMember( baseMember.Name, baseInfo.MemberType, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance );
+		var baseModule = baseInfo.Module;
+		int baseToken = baseInfo.MetadataToken;
+		for ( int i = 0; i < candidates.Length; i++ )
+		{
+			var candidate = candidates[i];
+			if ( candidate.MetadataToken == baseToken && candidate.Module == baseModule )
+			{
+				return candidate;
 			}
 		}
 
-		return pool;
+		return null;
+	}
+
+	private List<MemberDescription> BuildMembersFullScan( Type type, Dictionary<string, MemberDescription> previousPool, Func<MemberInfo, bool> exposePrivateHook )
+	{
+		var allMembers = type.GetMembers( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static );
+		Dictionary<Type, TypeDescription> baseDescs = CollectBaseDescriptions( type );
+		var created = new List<MemberDescription>( allMembers.Length );
+		int exposedIndex = 0;
+
+		for ( int i = 0; i < allMembers.Length; i++ )
+		{
+			var x = allMembers[i];
+			if ( x is not (MethodInfo or PropertyInfo or FieldInfo) )
+			{
+				continue;
+			}
+
+			string ident;
+			MemberDescription inherited = null;
+			var declaringType = x.DeclaringType;
+
+			if ( declaringType != type && baseDescs is not null && baseDescs.TryGetValue( declaringType, out var baseDesc )
+				&& !declaringType.IsGenericType && x.Module == baseDesc.TargetType.Module
+				&& ReferenceEquals( baseDesc._exposePrivateMemberHook, exposePrivateHook ) )
+			{
+				if ( !baseDesc.TryGetDeclaredMember( x.MetadataToken, out inherited ) )
+				{
+					continue;
+				}
+
+				if ( inherited.CanShareDirectly && inherited.CanBeSharedWith( x ) )
+				{
+					created.Add( inherited );
+					continue;
+				}
+
+				ident = inherited.Ident;
+				if ( !inherited.CanBeSharedWith( x ) )
+				{
+					inherited = null;
+				}
+			}
+			else
+			{
+				if ( !ShouldExposeMember( x ) )
+				{
+					continue;
+				}
+
+				if ( declaringType != type && library.TryGetType( declaringType, out var fallbackBase ) && fallbackBase.IsValid
+					&& fallbackBase.TryGetDeclaredMember( x.MetadataToken, out var candidate ) && candidate.CanBeSharedWith( x ) )
+				{
+					if ( candidate.CanShareDirectly )
+					{
+						created.Add( candidate );
+						continue;
+					}
+
+					inherited = candidate;
+				}
+
+				ident = inherited?.Ident ?? StringPool.Get( GetMemberIdentity( x ) );
+			}
+
+			AddReflectedMember( created, x, ident, previousPool, inherited, exposedIndex++ );
+		}
+
+		return created;
+	}
+
+	private void AddReflectedMember( List<MemberDescription> created, MemberInfo info, string ident,
+		Dictionary<string, MemberDescription> previousPool, MemberDescription inherited, int orderIndex )
+	{
+		MemberDescription previous = null;
+		previousPool?.TryGetValue( ident, out previous );
+
+		var member = MemberDescription.Create( this, info, previous, inherited );
+		if ( member is null ) return;
+
+		member.Ident = ident;
+		if ( member.SourceLine == 0 )
+		{
+			member.SourceLine = orderIndex;
+		}
+
+		created.Add( member );
+	}
+
+	/// <summary>
+	/// Collects already-registered base type descriptions along the inheritance chain so derived types
+	/// can borrow inherited member metadata by token without re-scanning base reflection attributes.
+	/// </summary>
+	Dictionary<Type, TypeDescription> CollectBaseDescriptions( Type type )
+	{
+		Dictionary<Type, TypeDescription> bases = null;
+
+		for ( var current = type.BaseType; current is not null; current = current.BaseType )
+		{
+			if ( library.TryGetType( current, out var baseDesc ) && baseDesc.IsValid && baseDesc._declaredByToken is not null )
+			{
+				bases ??= new Dictionary<Type, TypeDescription>();
+				bases[current] = baseDesc;
+			}
+		}
+
+		return bases;
 	}
 
 	internal void Dispose()
@@ -473,14 +769,21 @@ public sealed class TypeDescription : ISourceLineProvider
 		}
 
 		//
-		// clear the member info so hotload isn't gonna find anything and shit itself
+		// clear the member info so hotload isn't gonna find anything and shit itself.
+		// Never dispose shared inherited MemberDescriptions owned by a base TypeDescription.
 		//
 		foreach ( var member in Members ?? Array.Empty<MemberDescription>() )
 		{
-			member.Dispose();
+			if ( ReferenceEquals( member.TypeDescription, this ) )
+			{
+				member.Dispose();
+			}
 		}
 
 		//TargetType = null; // no! HotloadUpgrader needs it!
+		_declaredByToken = null;
+		_inheritableMembers = null;
+		_exposePrivateMemberHook = null;
 		IsValid = false;
 	}
 
@@ -502,12 +805,20 @@ public sealed class TypeDescription : ISourceLineProvider
 		// and any base attributes that we're allowed to inherit
 		if ( TargetType.BaseType != null )
 		{
-			var baseAttributes = TargetType.BaseType.GetCustomAttributes<System.Attribute>( true ).Where( x => x is not IUninheritable );
-			Attributes.AddRange( baseAttributes );
+			if ( !library.TryGetType( TargetType.BaseType, out var baseDesc ) || !baseDesc.IsValid || baseDesc._hasInheritableAttributes )
+			{
+				var baseAttributes = TargetType.BaseType.GetCustomAttributes<System.Attribute>( true ).Where( x => x is not IUninheritable );
+				Attributes.AddRange( baseAttributes );
+			}
 		}
 
+		_hasInheritableAttributes = false;
 		foreach ( var attr in Attributes )
 		{
+			if ( attr is not IUninheritable )
+			{
+				_hasInheritableAttributes = true;
+			}
 			if ( attr is ITypeAttribute ita )
 			{
 				ita.TargetType = TargetType;

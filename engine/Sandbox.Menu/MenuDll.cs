@@ -1,5 +1,6 @@
 ﻿using NativeEngine;
 using Sandbox.Engine;
+using Sandbox.Diagnostics;
 using Sandbox.Services;
 using Sandbox.Tasks;
 using Sandbox.UI;
@@ -144,7 +145,8 @@ internal sealed partial class MenuDll : IMenuDll
 		// We shouldn't actually have anything to compile on retail
 		await Project.CompileAsync();
 
-		Enroller.LoadPackage( "local.menu" );
+		using ( ProfileScope.Open( "menu.enroll" ) )
+			Enroller.LoadPackage( "local.menu" );
 
 		if ( IMenuSystem.Current != null )
 		{
@@ -269,7 +271,11 @@ internal sealed partial class MenuDll : IMenuDll
 	{
 		// Listing the files doesn't depend on the resource database, so overlap it with the rescan.
 		var fileSystem = FileSystem.Mounted;
-		var files = Task.Run( () => fileSystem.FindFile( "/", "*", true ).ToList() );
+		var files = Task.Run( () =>
+		{
+			using var worker = ProfileScope.Open( "resources.list_files" );
+			return fileSystem.FindFile( "/", "*", true ).ToList();
+		} );
 
 		// The scan normally started when the native file system came up, so it is usually already finished.
 		var scan = Sandbox.Engine.Bootstrap.TakeResourceScan();

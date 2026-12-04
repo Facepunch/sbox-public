@@ -426,6 +426,46 @@ public class PhysicsJointTest
 	}
 
 	/// <summary>
+	/// A weld placed far from the terrain origin stays at the placement point under gravity.
+	/// </summary>
+	[TestMethod]
+	public void WeldUsesTerrainBodyLocalFrame()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var target = scene.CreateObject();
+		target.WorldPosition = new Vector3( 130, -90, 40 );
+		target.WorldRotation = Rotation.FromYaw( 27 );
+
+		var storage = new TerrainStorage { TerrainSize = 16000 };
+		storage.SetResolution( 64 );
+		var terrain = target.Components.Create<Terrain>( false );
+		terrain.Static = true;
+		terrain.Storage = storage;
+		terrain.Enabled = true;
+
+		var placement = target.WorldTransform.ToWorld( new Transform( new Vector3( 9500, 7300, 12 ), Rotation.From( 12, 29, 55 ) ) );
+		var (prop, rb) = CreateDynamicBox( scene, placement.Position, gravity: true );
+		prop.WorldRotation = placement.Rotation;
+
+		var joint = prop.Components.Create<FixedJoint>();
+		joint.Body = target;
+		joint.Attachment = Sandbox.Joint.AttachmentMode.LocalFrames;
+		joint.LocalFrame1 = Transform.Zero;
+		joint.LocalFrame2 = Sandbox.Joint.GetBodyLocalFrame( target, placement );
+		joint.LinearFrequency = 0;
+		joint.AngularFrequency = 0;
+
+		for ( int i = 0; i < 60; i++ )
+			scene.GameTick( 1.0 / 60.0 );
+
+		Assert.AreEqual( target, joint.Object2 );
+		Assert.IsTrue( rb.PhysicsBody.Position.Distance( placement.Position ) < 0.1f );
+		Assert.IsTrue( rb.PhysicsBody.Rotation.Distance( placement.Rotation ) < 0.1f );
+	}
+
+	/// <summary>
 	/// Disabling the joint component destroys the native joint (Body1 goes null and both
 	/// rigidbodies forget it), re-enabling recreates it synchronously, and destroying the
 	/// component cleans it up for good.

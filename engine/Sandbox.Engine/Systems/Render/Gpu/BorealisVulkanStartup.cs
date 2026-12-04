@@ -18,7 +18,9 @@ internal static class BorealisVulkanStartup
 		BorealisVulkanRenderBackend backend = null;
 		try
 		{
-			backend = create();
+			using ( ProfileScope.Open( "vulkan.create_backend" ) )
+				backend = create();
+
 			setUp?.Invoke( backend );
 			WatchForUnreportedLoss();
 			return backend;

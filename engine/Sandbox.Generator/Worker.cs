@@ -4,7 +4,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Sandbox.Utility;
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 
 namespace Sandbox.Generator
@@ -25,6 +24,12 @@ namespace Sandbox.Generator
 		/// Don't access this willy nilly! It's not thread safe!
 		/// </summary>
 		public Processor Processor { get; set; }
+
+		internal bool IsScript => Processor.Profile == CodeGenProfile.Script;
+
+		// Partial members can inherit wrapper attributes from their other declaration.
+		bool ShouldVisitWrappers( MemberDeclarationSyntax member ) =>
+			!IsScript || member.AttributeLists.Count > 0 || member.Modifiers.Any( SyntaxKind.PartialKeyword );
 
 		/// <summary>
 		/// The compilation model
@@ -148,21 +153,21 @@ namespace Sandbox.Generator
 			ClassBlocks.Add( b );
 		}
 
-		public override SyntaxNode VisitMethodDeclaration( MethodDeclarationSyntax _node )
+		public override SyntaxNode VisitMethodDeclaration( MethodDeclarationSyntax original )
 		{
-			var symbol = Model.GetDeclaredSymbol( _node );
+			var node = (MethodDeclarationSyntax)base.VisitMethodDeclaration( original );
+			bool wrap = ShouldVisitWrappers( original );
+			bool describe = Description.ShouldGenerate( original, this );
+			if ( !wrap && !describe ) return node;
 
-			ComponentSubscriberInterfaces.VisitMethod( _node, symbol, this );
+			var symbol = Model.GetDeclaredSymbol( original );
+			if ( !IsScript ) ComponentSubscriberInterfaces.VisitMethod( original, symbol, this );
+			if ( describe ) Description.VisitMethod( ref node, symbol, this );
 
-			var node = base.VisitMethodDeclaration( _node ) as MethodDeclarationSyntax;
+			var beforeWrapper = node;
+			if ( wrap ) CodeGen.VisitMethod( ref node, symbol, this );
 
-			Description.VisitMethod( ref node, symbol, this );
-			CodeGen.VisitMethod( ref node, symbol, this );
-
-			node = LinePreserve.AddLineNumber( node, _node, TreeInput, this );
-			node = ClassFileLocation.VisitNode( node, _node, symbol, this, TreeInput ) as MethodDeclarationSyntax;
-
-			return node;
+			return MapMemberSource( original, node, beforeWrapper, symbol );
 		}
 
 		bool IsGeneratedRazorFile()
@@ -175,7 +180,7 @@ namespace Sandbox.Generator
 			var node = base.VisitExpressionStatement( _node ) as ExpressionStatementSyntax;
 
 			// Razor already does this
-			if ( IsGeneratedRazorFile() ) return node;
+			if ( IsScript || IsGeneratedRazorFile() ) return node;
 
 			node = LinePreserve.AddLineNumber( node, _node, TreeInput, this );
 
@@ -185,6 +190,7 @@ namespace Sandbox.Generator
 		public override SyntaxNode VisitAnonymousMethodExpression( AnonymousMethodExpressionSyntax _node )
 		{
 			var node = base.VisitAnonymousMethodExpression( _node ) as AnonymousMethodExpressionSyntax;
+			if ( IsScript ) return node;
 
 			node = LinePreserve.AddLineNumber( node, _node, TreeInput, this );
 
@@ -193,31 +199,20 @@ namespace Sandbox.Generator
 
 		public override SyntaxNode VisitInvocationExpression( InvocationExpressionSyntax node )
 		{
-			var location = node.GetLocation();
-			var symlist = NeedsInvokedSymbols( node ) ? GetInvokedSymbols( node ) : ImmutableArray<ISymbol>.Empty;
-			node = base.VisitInvocationExpression( node ) as InvocationExpressionSyntax;
+			var rewritten = (InvocationExpressionSyntax)base.VisitInvocationExpression( node );
+			bool foldTokens = node.ArgumentList.Arguments.Any( a => a.Expression.IsKind( SyntaxKind.StringLiteralExpression ) );
+			bool checkCloud = CloudAssetProvider.MayMatch( node, this );
+			if ( !foldTokens && !checkCloud ) return rewritten;
 
-			CloudAssetProvider.VisitInvocation( ref node, location, symlist, this );
-			StringTokenUpgrader.VisitInvocation( ref node, location, symlist, this );
+			var method = GetInvokedMethod( node );
+			if ( method is null ) return rewritten;
 
-			return node;
-		}
-
-		/// <summary>
-		/// Binding every call is most of the generator's time, and the units that look at the invoked
-		/// method only rewrite calls with a literal argument. Without one, the symbol can only feed a
-		/// CloudAssetProvider diagnostic, so skip it when nobody reads those.
-		/// </summary>
-		bool NeedsInvokedSymbols( InvocationExpressionSyntax node )
-		{
-			if ( !Processor.IgnoreDiagnostics ) return true;
-
-			foreach ( var argument in node.ArgumentList.Arguments )
+			if ( checkCloud )
 			{
-				if ( argument.Expression is LiteralExpressionSyntax ) return true;
+				CloudAssetProvider.RecordDependency( node, method, this );
 			}
 
-			return false;
+			return foldTokens ? StringTokenUpgrader.RewriteInvocation( rewritten, method, preserveSourceTrivia: IsScript ) : rewritten;
 		}
 
 		/// <summary>
@@ -226,15 +221,15 @@ namespace Sandbox.Generator
 		/// each call, which was most of the generator's time. Asking about the invocation gives the
 		/// same method when overload resolution picked one, so only fall back for everything else.
 		/// </summary>
-		ImmutableArray<ISymbol> GetInvokedSymbols( InvocationExpressionSyntax node )
+		IMethodSymbol GetInvokedMethod( InvocationExpressionSyntax node )
 		{
 			if ( Model.GetSymbolInfo( node ).Symbol is IMethodSymbol { MethodKind: not MethodKind.DelegateInvoke } method )
-				return ImmutableArray.Create<ISymbol>( method );
+				return method;
 
 			var symbolInfo = Model.GetSymbolInfo( node.Expression );
-			if ( symbolInfo.Symbol is not null ) return ImmutableArray.Create( symbolInfo.Symbol );
+			if ( symbolInfo.Symbol is not null ) return symbolInfo.Symbol as IMethodSymbol;
 
-			return symbolInfo.CandidateSymbols;
+			return symbolInfo.CandidateSymbols.OfType<IMethodSymbol>().FirstOrDefault();
 		}
 
 		public override SyntaxNode VisitIdentifierName( IdentifierNameSyntax node )
@@ -342,6 +337,7 @@ namespace Sandbox.Generator
 
 		public override SyntaxNode VisitFieldDeclaration( FieldDeclarationSyntax _node )
 		{
+			if ( IsScript ) return base.VisitFieldDeclaration( _node );
 			var symbol = Model.GetDeclaredSymbol( _node );
 			var node = base.VisitFieldDeclaration( _node ) as FieldDeclarationSyntax;
 
@@ -352,6 +348,7 @@ namespace Sandbox.Generator
 
 		public override SyntaxNode VisitEnumMemberDeclaration( EnumMemberDeclarationSyntax _node )
 		{
+			if ( IsScript ) return base.VisitEnumMemberDeclaration( _node );
 			var symbol = Model.GetDeclaredSymbol( _node );
 			var node = base.VisitEnumMemberDeclaration( _node ) as EnumMemberDeclarationSyntax;
 
@@ -360,64 +357,56 @@ namespace Sandbox.Generator
 			return node;
 		}
 
-		public override SyntaxNode VisitPropertyDeclaration( PropertyDeclarationSyntax _node )
+		public override SyntaxNode VisitPropertyDeclaration( PropertyDeclarationSyntax original )
 		{
-			var symbol = Model.GetDeclaredSymbol( _node );
-			var node = base.VisitPropertyDeclaration( _node ) as PropertyDeclarationSyntax;
+			var node = (PropertyDeclarationSyntax)base.VisitPropertyDeclaration( original );
+			bool wrap = ShouldVisitWrappers( original );
+			bool describe = Description.ShouldGenerate( original, this );
+			if ( !wrap && !describe && original.Initializer is null ) return node;
 
+			var symbol = Model.GetDeclaredSymbol( original );
 			DefaultValue.VisitProperty( ref node, symbol, this );
-			Description.VisitProperty( ref node, symbol, this );
-			CodeGen.VisitProperty( ref node, symbol, this );
+			if ( describe ) Description.VisitProperty( ref node, symbol, this );
 
-			node = LinePreserve.AddLineNumber( node, _node, TreeInput, this );
-			node = ClassFileLocation.VisitNode( node, _node, symbol, this, TreeInput ) as PropertyDeclarationSyntax;
+			var beforeWrapper = node;
+			if ( wrap ) CodeGen.VisitProperty( ref node, symbol, this );
 
-			return node;
+			return MapMemberSource( original, node, beforeWrapper, symbol );
 		}
 
 		public override SyntaxNode VisitStructDeclaration( StructDeclarationSyntax original )
 		{
-			var symbol = Model.GetDeclaredSymbol( original ) as INamedTypeSymbol;
 			var node = (StructDeclarationSyntax)base.VisitStructDeclaration( original );
-			Description.VisitType( ref node, original, symbol, this );
-			return node;
+			return Description.VisitType( node, original, this );
 		}
 
 		public override SyntaxNode VisitRecordDeclaration( RecordDeclarationSyntax original )
 		{
-			var symbol = Model.GetDeclaredSymbol( original ) as INamedTypeSymbol;
 			var node = (RecordDeclarationSyntax)base.VisitRecordDeclaration( original );
-			Description.VisitType( ref node, original, symbol, this );
-			return node;
+			return Description.VisitType( node, original, this );
 		}
 
 		public override SyntaxNode VisitInterfaceDeclaration( InterfaceDeclarationSyntax original )
 		{
-			var symbol = Model.GetDeclaredSymbol( original ) as INamedTypeSymbol;
 			var node = (InterfaceDeclarationSyntax)base.VisitInterfaceDeclaration( original );
-			Description.VisitType( ref node, original, symbol, this );
-			return node;
+			return Description.VisitType( node, original, this );
 		}
 
 		public override SyntaxNode VisitEnumDeclaration( EnumDeclarationSyntax original )
 		{
-			var symbol = Model.GetDeclaredSymbol( original ) as INamedTypeSymbol;
 			var node = (EnumDeclarationSyntax)base.VisitEnumDeclaration( original );
-			Description.VisitType( ref node, original, symbol, this );
-			return node;
+			return Description.VisitType( node, original, this );
 		}
 
 		public override SyntaxNode VisitDelegateDeclaration( DelegateDeclarationSyntax original )
 		{
-			var symbol = Model.GetDeclaredSymbol( original ) as INamedTypeSymbol;
 			var node = (DelegateDeclarationSyntax)base.VisitDelegateDeclaration( original );
-			Description.VisitType( ref node, original, symbol, this );
-			return node;
+			return Description.VisitType( node, original, this );
 		}
 
 		public override SyntaxNode VisitClassDeclaration( ClassDeclarationSyntax _node )
 		{
-			var symbol = Model.GetDeclaredSymbol( _node ) as INamedTypeSymbol;
+			var symbol = IsScript ? null : Model.GetDeclaredSymbol( _node );
 
 			var oldClassAdditions = ClassAdditions;
 			var oldClassModifiers = ClassModifiers;
@@ -433,14 +422,15 @@ namespace Sandbox.Generator
 			{
 				node = base.VisitClassDeclaration( _node ) as ClassDeclarationSyntax;
 
-				Description.VisitType( ref node, _node, symbol, this );
-				node = ClassFileLocation.VisitNode( node, _node, symbol, this, TreeInput ) as ClassDeclarationSyntax;
+				node = Description.VisitType( node, _node, this, symbol );
+				if ( !IsScript ) node = ClassFileLocation.VisitNode( node, _node, symbol, this, TreeInput ) as ClassDeclarationSyntax;
 
 				//
 				// Create new Syntax Trees for the additions
 				//
 				if ( ClassAdditions.Count > 0 )
 				{
+					symbol ??= Model.GetDeclaredSymbol( _node );
 					if ( !node.Modifiers.Any( m => m.IsKind( SyntaxKind.PartialKeyword ) ) )
 					{
 						AddError( node.GetLocation(), $"Please declare class '{symbol.Name}' as a partial so we can add codegen to it" );
@@ -490,6 +480,7 @@ namespace Sandbox.Generator
 				{
 					var members = ClassModifiers.Select( x => SyntaxFactory.ParseMemberDeclaration( x ) ).ToArray();
 					node = node.AddMembers( members );
+					if ( IsScript ) node = ResumeScriptSource( node, _node );
 				}
 
 				if ( ClassBaseTypes.Count > 0 )
@@ -507,9 +498,30 @@ namespace Sandbox.Generator
 				ClassBaseTypes = oldClassAttributes;
 			}
 
-			node = LinePreserve.AddLineNumber( node, _node, TreeInput, this );
+			if ( !IsScript ) node = LinePreserve.AddLineNumber( node, _node, TreeInput, this );
 
 			return node;
+		}
+
+		private T MapMemberSource<T>( T original, T node, T beforeWrapper, ISymbol symbol ) where T : MemberDeclarationSyntax
+		{
+			if ( IsScript )
+				return node == beforeWrapper ? node : ResumeScriptSource( node, original );
+
+			node = LinePreserve.AddLineNumber( node, original, TreeInput, this );
+			return (T)ClassFileLocation.VisitNode( node, original, symbol, this, TreeInput );
+		}
+
+		/// <summary>
+		/// Multiline wrappers displace the next authored declaration. Resume its source mapping at the boundary.
+		/// </summary>
+		private T ResumeScriptSource<T>( T rewritten, T original ) where T : MemberDeclarationSyntax
+		{
+			var end = TreeInput.GetMappedLineSpan( new Microsoft.CodeAnalysis.Text.TextSpan( original.FullSpan.End, 0 ) );
+			var path = SymbolDisplay.FormatLiteral( end.Path, true );
+			var resume = SyntaxFactory.ParseLeadingTrivia( $"\n#line {end.StartLinePosition.Line + 1} {path}\n" );
+			return rewritten.WithLeadingTrivia( original.GetLeadingTrivia() )
+				.WithTrailingTrivia( original.GetTrailingTrivia().AddRange( resume ) );
 		}
 
 		private void AddNamespaces( CodeWriter code, INamedTypeSymbol symbol )

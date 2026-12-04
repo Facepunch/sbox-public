@@ -7,6 +7,8 @@ namespace Sandbox;
 public sealed partial class ScriptSystem
 {
 	private StringTable _networkTable;
+	// Null until the client reads a full snapshot. Live updates only need the keys that changed.
+	private HashSet<string> _pendingScriptPaths;
 	// Promotion adopts shared source, but must not start server-only files from the former client's packages.
 	private bool _wasNetworkClient;
 
@@ -30,16 +32,38 @@ public sealed partial class ScriptSystem
 	}
 
 	/// <summary>
-	/// Installs the script manifest and source payloads. Existing accepted files seed the host's table;
-	/// clients defer execution until their assemblies and packages have finished loading.
+	/// Seeds the host's table with accepted script source, keyed by path.
+	/// Clients defer execution until their assemblies and packages have finished loading.
 	/// </summary>
 	internal void InitializeNetworking( StringTable table, bool isClient )
 	{
 		CheckAccess();
+		DetachNetworkFiles();
 		ReceivesNetworkFiles = isClient;
 		_wasNetworkClient |= isClient;
 		_networkTable = table;
-		PublishNetworkFiles();
+		if ( table is null ) return;
+		if ( isClient )
+		{
+			table.OnSnapshot += OnScriptSnapshot;
+			table.OnChangeOrAdd += OnScriptEntryChanged;
+			table.OnRemoved += OnScriptEntryChanged;
+			return;
+		}
+
+		// Hosting can start after scripts load, or with a table inherited from the former host.
+		foreach ( var path in table.Entries.Keys )
+		{
+			if ( !_namedFiles.ContainsKey( path ) || !IsSharedFile( path ) ) table.Remove( path );
+		}
+
+		foreach ( var (path, source) in _namedFiles )
+		{
+			if ( !IsSharedFile( path ) ) continue;
+			if ( table.Entries.TryGetValue( path, out var entry ) && entry.ReadAsString() == source ) continue;
+
+			table.SetString( path, source );
+		}
 	}
 
 	/// <summary>
@@ -51,50 +75,37 @@ public sealed partial class ScriptSystem
 			&& !path.EndsWith( ".server.csx", StringComparison.OrdinalIgnoreCase );
 	}
 
-	/// <summary>
-	/// Replicates accepted source, keeping rejected edits out of snapshots and avoiding unchanged updates.
-	/// Called before startup so newly published declarations are available to subsequent network messages.
-	/// </summary>
-	private void PublishNetworkFiles( bool sendUpdates = false )
+	private void SetNetworkFile( string path, string source )
 	{
-		if ( _networkTable is null || ReceivesNetworkFiles )
+		if ( IsSharedFile( path ) ) _networkTable.SetString( path, source );
+	}
+
+	private void RemoveNetworkFile( string path )
+	{
+		if ( IsSharedFile( path ) ) _networkTable.Remove( path );
+	}
+
+	private void DetachNetworkFiles()
+	{
+		if ( ReceivesNetworkFiles && _networkTable is not null )
 		{
-			return;
+			_networkTable.OnSnapshot -= OnScriptSnapshot;
+			_networkTable.OnChangeOrAdd -= OnScriptEntryChanged;
+			_networkTable.OnRemoved -= OnScriptEntryChanged;
 		}
 
-		foreach ( var path in _networkTable.Entries.Keys.ToArray() )
-		{
-			if ( !_namedFiles.ContainsKey( path ) || !IsSharedFile( path ) )
-			{
-				_networkTable.Remove( path );
-			}
-		}
+		_pendingScriptPaths = null;
+	}
 
-		foreach ( var (path, source) in _namedFiles )
-		{
-			if ( !IsSharedFile( path ) )
-			{
-				continue;
-			}
+	private void OnScriptSnapshot() => _pendingScriptPaths = null;
 
-			if ( _networkTable.Entries.TryGetValue( path, out var entry ) && entry.ReadAsString() == source )
-			{
-				continue;
-			}
-
-			_networkTable.SetString( path, source );
-		}
-
-		// Startup can immediately spawn objects using these types. Send their source before those messages.
-		if ( sendUpdates && _networkTable.HasChanged && _context == Engine.GlobalContext.Game )
-		{
-			Networking.System?.SendTableUpdates();
-		}
+	private void OnScriptEntryChanged( StringTable.Entry entry )
+	{
+		if ( IsSharedFile( entry.Name ) ) _pendingScriptPaths?.Add( entry.Name );
 	}
 
 	/// <summary>
-	/// Applies the complete received file set as one declaration batch, including additions and removals.
-	/// Unchanged scripts retain their state and do not execute their startup statements again.
+	/// Loads the initial snapshot, then publishes each received batch after all its entries have arrived.
 	/// </summary>
 	internal FileLoadResult LoadNetworkFiles() => LoadNetworkFiles( null );
 
@@ -151,15 +162,21 @@ public sealed partial class ScriptSystem
 
 	internal FileLoadResult LoadNetworkFiles( PreparedScriptFiles prepared )
 	{
-		var sources = ReadNetworkSources();
-		// A table update or new assembly during downloads invalidates speculative generation.
-		if ( !MatchesPreparedFiles( sources, prepared ) )
+		var files = ReadPendingNetworkSources();
+		FileLoadResult result;
+		if ( MatchesPreparedFiles( files, prepared ) )
 		{
-			return LoadFiles( sources, null );
+			using var cpu = CpuPublishPreparedScripts.Start();
+			result = LoadSnapshot( files, prepared: prepared );
+		}
+		else
+		{
+			result = LoadSnapshot( files );
 		}
 
-		using var cpu = CpuPublishPreparedScripts.Start();
-		return LoadFiles( sources, null, prepared );
+		// A rejected batch is still in the table. Retry from it when the host sends a correction.
+		if ( !result.Success ) _pendingScriptPaths = null;
+		return result;
 	}
 
 	private bool MatchesPreparedFiles( Dictionary<string, string> sources, PreparedScriptFiles prepared ) =>
@@ -188,8 +205,40 @@ public sealed partial class ScriptSystem
 			throw new InvalidOperationException( "Script networking has not been initialized as a client." );
 		}
 
-		return _networkTable.Entries.Values
-			.Where( entry => IsSharedFile( entry.Name ) )
+		return _networkTable.Entries.Values.Where( entry => IsSharedFile( entry.Name ) )
 			.ToDictionary( entry => entry.Name, entry => entry.ReadAsString(), StringComparer.Ordinal );
+	}
+
+	private Dictionary<string, string> ReadPendingNetworkSources()
+	{
+		CheckContextAccess();
+		var files = _namedFiles;
+		if ( _pendingScriptPaths is null )
+		{
+			files = ReadNetworkSources();
+			_pendingScriptPaths = new( StringComparer.Ordinal );
+		}
+		else
+		{
+			foreach ( var path in _pendingScriptPaths )
+			{
+				var source = _networkTable.Entries.GetValueOrDefault( path )?.ReadAsString();
+				if ( _namedFiles.GetValueOrDefault( path ) == source ) continue;
+
+				if ( files == _namedFiles ) files = new( _namedFiles, StringComparer.Ordinal );
+				if ( source is null )
+				{
+					files.Remove( path );
+				}
+				else
+				{
+					files[path] = source;
+				}
+			}
+
+			_pendingScriptPaths.Clear();
+		}
+
+		return files;
 	}
 }

@@ -7,9 +7,16 @@ public sealed partial class ScriptSystem
 	private static readonly ProfileScope CpuPublishPreparedAddon = new( "ScriptLoad.PublishPreparedAddon" );
 
 	internal Task<PreparedScriptFiles> PrepareInstalledAddonAsync( string folder, CancellationToken token )
+		=> PrepareInstalledAddonsAsync( [folder], token );
+
+	internal Task<PreparedScriptFiles> PrepareInstalledAddonsAsync( IReadOnlyList<string> folders, CancellationToken token )
 	{
 		CheckContextAccess();
-		if ( _wasNetworkClient || _context.ReceivesNetworkScripts ) return Task.FromResult<PreparedScriptFiles>( null );
+		if ( _wasNetworkClient || _context.ReceivesNetworkScripts || folders is null || folders.Count == 0 )
+		{
+			return Task.FromResult<PreparedScriptFiles>( null );
+		}
+
 		var sources = new Dictionary<string, string>( _namedFiles, StringComparer.Ordinal );
 		var references = GetScriptReferenceAssemblies();
 		using var flow = ExecutionContext.SuppressFlow();
@@ -17,7 +24,16 @@ public sealed partial class ScriptSystem
 		{
 			try
 			{
-				if ( !WorkshopFileSystem.ReadInstalledScriptSources( folder, sources, token ) ) return null;
+				bool found = false;
+				for ( int i = 0; i < folders.Count; i++ )
+				{
+					if ( WorkshopFileSystem.ReadInstalledScriptSources( folders[i], sources, token ) )
+					{
+						found = true;
+					}
+				}
+
+				if ( !found ) return null;
 				return await PrepareScriptFilesAsync( sources, references, token ).ConfigureAwait( false );
 			}
 			catch ( Exception e ) when ( e is not OutOfMemoryException )
@@ -33,7 +49,8 @@ public sealed partial class ScriptSystem
 	/// replacement retains its last accepted source. An interrupted publication leaves recovery to the next tick or edit.
 	/// Promoted hosts do not start server-only sources from package scans or file watchers.
 	/// </summary>
-	internal void LoadResourceFiles( IReadOnlyDictionary<string, string> sources, IReadOnlyCollection<string> removed = null, PreparedScriptFiles prepared = null )
+	internal void LoadResourceFiles( IReadOnlyDictionary<string, string> sources, IReadOnlyCollection<string> removed = null, PreparedScriptFiles prepared = null,
+		IReadOnlyDictionary<string, Stack<string>> shadowedSources = null )
 	{
 		CheckContextAccess();
 		if ( _context.ReceivesNetworkScripts )
@@ -91,7 +108,7 @@ public sealed partial class ScriptSystem
 				return;
 			}
 
-			// Only a source-located rejection can be isolated safely. Each retry removes one requested edit.
+			// Only a source-located rejection can be isolated safely. Each retry drops the rejected source. Earlier mounts may still supply the same path.
 			var rejected = result.Diagnostics.FirstOrDefault( diagnostic => restart.Contains( diagnostic.FilePath ) );
 			if ( rejected is null )
 			{
@@ -106,6 +123,13 @@ public sealed partial class ScriptSystem
 				return;
 			}
 			var path = rejected.FilePath;
+			if ( shadowedSources is not null && shadowedSources.TryGetValue( path, out var versions )
+				&& versions.TryPop( out var fallback ) )
+			{
+				snapshot[path] = fallback;
+				continue;
+			}
+
 			restart.Remove( path );
 			if ( _namedFiles.TryGetValue( path, out var previous ) )
 			{

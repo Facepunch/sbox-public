@@ -1,9 +1,7 @@
 using Sandbox.Internal;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Text;
 using System.Reflection;
-using System.Reflection.Emit;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 
@@ -16,61 +14,120 @@ public sealed partial class ScriptSystem
 	// Registration can throw before the hotloader sees the new assembly. Keep its actual outgoing generation.
 	private Assembly _watchedAssembly;
 	private bool _publishingAssembly;
-	[SkipHotload] private static readonly ConditionalWeakTable<Breen.ScriptDocument, CompilationUnitSyntax> DeclarationTrees = new();
+	private static readonly ConstructorInfo SourceLocationConstructor = typeof( SourceLocationAttribute ).GetConstructor( [typeof( string ), typeof( int )] );
+	private static readonly ConstructorInfo DescriptionConstructor = typeof( DescriptionAttribute ).GetConstructor( [typeof( string )] );
 
 	/// <summary>
 	/// Generated delegate caches belong to one publication. Require ordinary hotload to reset them,
 	/// including when an edit only changes another file in the module.
 	/// </summary>
-	private static bool CanReuseAssembly( Assembly assembly ) => !assembly.GetTypes()
-		.SelectMany( type => type.GetFields( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly ) )
-		.Any( field => typeof( Delegate ).IsAssignableFrom( field.FieldType ) && field.IsDefined( typeof( SkipHotloadAttribute ), false ) );
+	private static bool CanReuseAssembly( Assembly assembly )
+	{
+		if ( !MayContainSkipHotloadAttribute( assembly ) ) return true;
+		return !assembly.GetTypes()
+			.SelectMany( type => type.GetFields( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly ) )
+			.Any( field => typeof( Delegate ).IsAssignableFrom( field.FieldType ) && field.IsDefined( typeof( SkipHotloadAttribute ), false ) );
+	}
 
-	/// <summary>
-	/// Reuses the declaration's syntax for emitted metadata and its assembly-reuse key.
-	/// </summary>
-	private static CompilationUnitSyntax GetDeclarationTree( Breen.ScriptDeclarationMetadata declaration ) =>
-		DeclarationTrees.GetValue( declaration.Document, document =>
-			(CompilationUnitSyntax)CSharpSyntaxTree.ParseText( document.Source,
-				new CSharpParseOptions( kind: Microsoft.CodeAnalysis.SourceCodeKind.Script ), document.FilePath ).GetRoot() );
+	private static unsafe bool MayContainSkipHotloadAttribute( Assembly assembly )
+	{
+		if ( assembly is null || assembly.IsDynamic || !assembly.TryGetRawMetadata( out var blob, out int length ) )
+		{
+			return true;
+		}
+		try
+		{
+			var reader = new MetadataReader( blob, length );
+			foreach ( var handle in reader.TypeReferences )
+			{
+				var typeRef = reader.GetTypeReference( handle );
+				if ( reader.StringComparer.Equals( typeRef.Name, nameof( SkipHotloadAttribute ) ) )
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+		finally
+		{
+			GC.KeepAlive( assembly );
+		}
+	}
 
 	/// <summary>
 	/// Includes mapped source coordinates so changing a line directive refreshes published navigation metadata.
 	/// </summary>
-	private static (string Path, int Line, string Summary) DeclarationAttributesKey( Breen.ScriptDeclarationMetadata declaration )
-	{
-		var location = GetDeclarationTree( declaration ).SyntaxTree.GetMappedLineSpan( new TextSpan( declaration.Span.Start, declaration.Span.Length ) );
-		return (location.Path, location.StartLinePosition.Line + 1, declaration.Summary);
-	}
+	private static (string Path, int Line, string Summary) DeclarationAttributesKey( Breen.ScriptDeclarationMetadata declaration ) =>
+		(declaration.MappedFilePath, declaration.MappedLine, declaration.Summary);
 
 	/// <summary>
 	/// Emits source navigation and documentation into the same CLR metadata as authored attributes.
 	/// </summary>
-	private static IEnumerable<CustomAttributeBuilder> DeclarationAttributes( Breen.ScriptDeclarationMetadata declaration )
+	private static void DeclarationAttributes( Breen.ScriptDeclarationMetadata declaration, Breen.ScriptAttributeWriter writer )
 	{
-		var root = GetDeclarationTree( declaration );
-		var span = new TextSpan( declaration.Span.Start, declaration.Span.Length );
-		var member = root.FindNode( span ) as MemberDeclarationSyntax;
-		var metadata = DeclarationAttributesKey( declaration );
-		var attributes = member?.AttributeLists.SelectMany( list => list.Attributes )
-			.Select( attribute => attribute.Name.ToString().Replace( "global::", "", StringComparison.Ordinal ) ).ToArray() ?? [];
-		if ( !attributes.Any( name => name is "Sandbox.Internal.SourceLocation" or "Sandbox.Internal.SourceLocationAttribute" ) )
+		if ( !declaration.AttributeNames.Any( name => name is "Sandbox.Internal.SourceLocation" or "Sandbox.Internal.SourceLocationAttribute" ) )
 		{
-			yield return new CustomAttributeBuilder( typeof( SourceLocationAttribute ).GetConstructor( [typeof( string ), typeof( int )] ),
-				[metadata.Path, metadata.Line] );
+			writer.Write( SourceLocationConstructor, declaration.MappedFilePath, declaration.MappedLine );
 		}
 
-		if ( declaration.Summary is { } summary && !attributes.Any( name => name is "Description" or "DescriptionAttribute"
+		if ( declaration.Summary is { } summary && !declaration.AttributeNames.Any( name => name is "Description" or "DescriptionAttribute"
 			or "Sandbox.Description" or "Sandbox.DescriptionAttribute" ) )
 		{
-			yield return new CustomAttributeBuilder( typeof( DescriptionAttribute ).GetConstructor( [typeof( string )] ), [summary] );
+			writer.Write( DescriptionConstructor, summary );
+		}
+	}
+
+	private static readonly ConditionalWeakTable<Type, object> CodeGeneratorAttributeCache = new();
+	private static readonly object BoxedTrue = true;
+	private static readonly object BoxedFalse = false;
+
+	private static bool IsCodeGeneratorAttribute( Type type ) =>
+		ReferenceEquals( CodeGeneratorAttributeCache.GetValue( type, static t => t.IsDefined( typeof( CodeGeneratorAttribute ), true ) ? BoxedTrue : BoxedFalse ), BoxedTrue );
+
+	/// <summary>
+	/// Scans distinct custom attribute constructors in the assembly metadata so large script assemblies
+	/// with no code-generator attributes avoid per-member reflection allocation.
+	/// </summary>
+	private static unsafe bool HasNoCodeGeneratorAttributes( Assembly assembly )
+	{
+		if ( assembly is null || assembly.IsDynamic || !assembly.TryGetRawMetadata( out var blob, out int length ) )
+		{
+			return false;
+		}
+		try
+		{
+			var reader = new MetadataReader( blob, length );
+			var checkedCtors = new HashSet<EntityHandle>();
+			var module = assembly.ManifestModule;
+			foreach ( var handle in reader.CustomAttributes )
+			{
+				var ctor = reader.GetCustomAttribute( handle ).Constructor;
+				if ( !checkedCtors.Add( ctor ) ) continue;
+				if ( module.ResolveMember( MetadataTokens.GetToken( ctor ) ) is not { DeclaringType: { } attrType } )
+				{
+					return false;
+				}
+				if ( IsCodeGeneratorAttribute( attrType ) )
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+		catch
+		{
+			return false;
+		}
+		finally
+		{
+			GC.KeepAlive( assembly );
 		}
 	}
 
 	/// <summary>
 	/// Checks names and unsupported code-generation contracts before replacing the current assembly.
 	/// </summary>
-	private void ValidateTypes( IReadOnlyList<Type> types )
+	private void ValidateUpdate( Breen.PreparedScriptUpdate update )
 	{
 		_libraries.Add( _context.TypeLibrary );
 		if ( _context == Engine.GlobalContext.Game && TypeLibrary.Editor is not null )
@@ -78,27 +135,51 @@ public sealed partial class ScriptSystem
 			_libraries.Add( TypeLibrary.Editor );
 		}
 
-		foreach ( var type in types )
+		bool hasIncoming = _resolver.IncomingAssemblies.Count > 0;
+		// Appended types still need validation when publication reuses the previous assembly.
+		bool skipAttributeScan = !ReferenceEquals( update.Assembly, _assembly ) && HasNoCodeGeneratorAttributes( update.Assembly );
+
+		HashSet<string> existingNames = null;
+		if ( update.Types.Count > 4 )
 		{
-			if ( _resolver.IncomingAssemblies.Any( assembly => assembly.GetType( type.FullName ) is not null ) )
+			existingNames = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+			foreach ( var library in _libraries )
+			{
+				foreach ( var existing in library.GetTypes() )
+				{
+					if ( existing.TargetType.Assembly == _assembly ) continue;
+					if ( existing.FullName is not null ) existingNames.Add( existing.FullName );
+					foreach ( var alias in existing.Aliases ) existingNames.Add( alias );
+				}
+			}
+		}
+
+		foreach ( var type in update.Types )
+		{
+			if ( hasIncoming && _resolver.IncomingAssemblies.Any( assembly => assembly.GetType( type.FullName ) is not null ) )
 			{
 				throw new InvalidOperationException( $"A type named '{type.FullName}' is already declared in an incoming C# assembly." );
 			}
 
-			foreach ( var library in _libraries )
+			if ( existingNames is null || existingNames.Contains( type.FullName ) )
 			{
-				var existing = library.GetType( type.FullName, exactFullName: true );
-				if ( existing is not null && existing.TargetType.Assembly != _assembly )
+				foreach ( var library in _libraries )
 				{
-					throw new InvalidOperationException( $"A type named '{type.FullName}' is already registered." );
+					var existing = library.GetType( type.FullName, exactFullName: true );
+					if ( existing is not null && existing.TargetType.Assembly != _assembly )
+					{
+						throw new InvalidOperationException( $"A type named '{type.FullName}' is already registered." );
+					}
 				}
 			}
+
+			if ( skipAttributeScan && type.Module == update.Assembly.ManifestModule ) continue;
 
 			foreach ( var member in type.GetMembers( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly ).Prepend( type ) )
 			{
 				foreach ( var attribute in member.GetCustomAttributesData() )
 				{
-					if ( attribute.AttributeType.IsDefined( typeof( CodeGeneratorAttribute ), true ) )
+					if ( IsCodeGeneratorAttribute( attribute.AttributeType ) )
 					{
 						if ( (_publishingGeneratedFiles || _namedFiles.Count > 0) && TypeLibraryScriptResolver.IsNetworkingAttribute( attribute.AttributeType ) ) continue;
 						throw new NotSupportedException( $"[{attribute.AttributeType.Name}] requires C# code generation and is not supported on script declarations. Use a native component base for this contract." );

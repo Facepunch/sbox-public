@@ -58,12 +58,12 @@ public class ScriptNestedTypeTests
 	public void NestedNamesUseTheirResolvedOuterType()
 	{
 		var resolver = new TypeLibraryScriptResolver( Game.TypeLibrary );
-		Assert.AreEqual( typeof( TextRenderer.BillboardMode ), resolver.ResolveType( "TextRenderer.BillboardMode" ) );
+		Assert.AreEqual( typeof( TextRenderer.BillboardMode ), resolver.ResolveTypeFallback( "TextRenderer.BillboardMode", Breen.ResolveFilter.AnyType ) );
 		Assert.AreEqual( typeof( TextRenderer.BillboardMode ), resolver.ResolveType( "Sandbox.TextRenderer.BillboardMode" ) );
 		Assert.AreEqual( typeof( TextRenderer.BillboardMode ), resolver.ResolveType( "Sandbox.TextRenderer+BillboardMode" ) );
-		Assert.IsNull( resolver.ResolveType( "Panel.BillboardMode" ) );
-		Assert.IsNull( resolver.ResolveType( "MissingNamespace.TextRenderer.BillboardMode" ) );
-		Assert.AreEqual( typeof( Sandbox.Input ), resolver.ResolveType( "Input" ) );
+		Assert.IsNull( resolver.ResolveTypeFallback( "Panel.BillboardMode", Breen.ResolveFilter.AnyType ) );
+		Assert.IsNull( resolver.ResolveTypeFallback( "MissingNamespace.TextRenderer.BillboardMode", Breen.ResolveFilter.AnyType ) );
+		Assert.AreEqual( typeof( Sandbox.Input ), Game.Scripting.Run<Type>( "return typeof(Input);" ) );
 	}
 
 	/// <summary>

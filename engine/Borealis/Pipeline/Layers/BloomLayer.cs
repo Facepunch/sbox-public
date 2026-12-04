@@ -55,7 +55,7 @@ internal sealed class BloomLayer : MeshLayer
 		var viewport = frame.View.Viewport;
 		Viewport = new Rect( 0, 0, Math.Max( 1, (int)viewport.Width / 4 ), Math.Max( 1, (int)viewport.Height / 4 ) );
 		var transients = frame.System.Transients;
-		BloomColor = transients.Get( TransientTextureRole.Bloom, TextureDesc.Target( (int)Viewport.Width, (int)Viewport.Height, TextureFormat.RGBA1010102 ) with { Storage = true } );
+		BloomColor = transients.Get( TransientTextureRole.Bloom, TextureDesc.Target( (int)Viewport.Width, (int)Viewport.Height, TextureFormat.RGBA16161616F ) with { Storage = true } );
 		BloomDepth = transients.Get( TransientTextureRole.BloomDepth, TextureDesc.Target( (int)Viewport.Width, (int)Viewport.Height, TextureFormat.D32 ) );
 		frameContext.Attributes.Set( BloomInput, BloomColor );
 		frame.System.BloomObjects = BloomColor;
@@ -75,7 +75,7 @@ internal sealed class BloomLayer : MeshLayer
 		Viewport = Viewport,
 		MinZ = frame.DepthMin,
 		MaxZ = frame.DepthMax,
-		ColorFormat = TextureFormat.RGBA1010102,
+		ColorFormat = TextureFormat.RGBA16161616F,
 		Samples = 1,
 	};
 

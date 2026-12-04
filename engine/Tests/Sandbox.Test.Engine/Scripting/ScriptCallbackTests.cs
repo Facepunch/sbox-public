@@ -121,18 +121,18 @@ public class ScriptCallbackTests
 	}
 
 	/// <summary>
-	/// Typed callback bodies and nested callbacks consume the original execution budget.
+	/// Breen stops runaway loops in typed and nested callbacks.
 	/// </summary>
 	[TestMethod]
-	[DataRow( "Action<int> callback=count=>{for(var i=0;i<count;i++) {}}; callback(10000);" )]
-	[DataRow( "Func<int> callback=()=>{var sum=0; for(var i=0;i<10000;i++){sum++;} return sum;}; return callback();" )]
-	[DataRow( "Func<int,int> callback=count=>{var sum=0; for(var i=0;i<count;i++){sum++;} return sum;}; return callback(10000);" )]
-	[DataRow( "Func<int,int> inner=x=>x+1; Action<int> outer=count=>{for(var i=0;i<count;i++){inner(i);}}; outer(10000);" )]
-	public void CallbacksRespectInstructionBudgets( string source )
+	[DataRow( "Action<int> callback=count=>{for(var i=0;i<count;i++) {}}; callback(1_000_001);" )]
+	[DataRow( "Func<int> callback=()=>{var sum=0; for(var i=0;i<1_000_001;i++){sum++;} return sum;}; return callback();" )]
+	[DataRow( "Func<int,int> callback=count=>{var sum=0; for(var i=0;i<count;i++){sum++;} return sum;}; return callback(1_000_001);" )]
+	[DataRow( "Func<int,int> inner=x=>x+1; Action<int> outer=count=>{for(var i=0;i<count;i++){inner(i);}}; outer(1_000_001);" )]
+	public void CallbacksStopRunawayLoops( string source )
 	{
 		var script = Game.Scripting.CreateScript( source );
-		Assert.IsFalse( script.Run( instructionLimit: 100 ) );
-		Assert.AreEqual( "SCR_BUDGET", script.LastError?.Code );
+		Assert.IsFalse( script.Run() );
+		Assert.AreEqual( "SCR_LOOP", script.LastError?.Code );
 	}
 
 	/// <summary>
@@ -194,22 +194,19 @@ public class ScriptCallbackTests
 	}
 
 	/// <summary>
-	/// Host-retained callbacks keep an instruction budget when invoked after the creating script returns.
+	/// Breen guards loops in callbacks invoked after the creating script returns.
 	/// </summary>
 	[TestMethod]
-	[DataRow( "Action<int> callback=value=>{for(var i=0;i<10000;i++){}}; return callback;" )]
-	[DataRow( "Func<int> callback=()=>{var sum=0;for(var i=0;i<10000;i++){sum++;}return sum;}; return callback;" )]
-	[DataRow( "Func<int,int> callback=value=>{var sum=0;for(var i=0;i<10000;i++){sum++;}return sum;}; return callback;" )]
-	public void DeferredCallbacksKeepInstructionBudgets( string source )
+	[DataRow( "Action<int> callback=value=>{for(var i=0;i<1_000_001;i++){}}; return callback;" )]
+	[DataRow( "Func<int> callback=()=>{var sum=0;for(var i=0;i<1_000_001;i++){sum++;}return sum;}; return callback;" )]
+	[DataRow( "Func<int,int> callback=value=>{var sum=0;for(var i=0;i<1_000_001;i++){sum++;}return sum;}; return callback;" )]
+	public void DeferredCallbacksStopRunawayLoops( string source )
 	{
-		// A deferred call gets a fresh module budget, rather than the small per-run budget used
-		// to create it. Keep the loop finite, but above that module ceiling even at one charge per iteration.
-		source = source.Replace( "10000", (ScriptSystem.InstructionLimit + 1).ToString( System.Globalization.CultureInfo.InvariantCulture ) );
 		var script = Game.Scripting.CreateScript( source );
-		var callback = (Delegate)script.RunAndReturn<object>( instructionLimit: 100 );
+		var callback = (Delegate)script.RunAndReturn<object>();
 		var error = CallbackError( callback );
 		Assert.IsInstanceOfType<Breen.ScriptException>( error );
-		Assert.AreEqual( "SCR_BUDGET", ((Breen.ScriptException)error).Code );
+		Assert.AreEqual( "SCR_LOOP", ((Breen.ScriptException)error).Code );
 	}
 
 	/// <summary>

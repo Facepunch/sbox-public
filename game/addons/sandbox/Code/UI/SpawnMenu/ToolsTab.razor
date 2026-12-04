@@ -33,7 +33,12 @@
             }
         </HeaderActions>
         <Body>
-        @if ( ShowInspector )
+        @if ( ShowInspector && SelectedMidPip is { } midPip )
+        {
+            <UISheet Target=@midPip.GetProperties() />
+            <UIButton Icon="remove_circle_outline" Text="#signal.midpip.remove" @onclick=@midPip.RemoveMidPip />
+        }
+        else if ( ShowInspector )
         {
             <GameObjectInspector />
         }
@@ -70,6 +75,8 @@
 
     bool ShowInspector => CurrentMode is SelectTool || (InspectCursor.IsOpen && Scene.Get<SpawnMenuHost>()?.InspectingSelection == true);
 
+    PipWireMarker SelectedMidPip => Scene.Get<SpawnMenuHost>()?.SelectedMarker is { IsValid: true, MidPip: not null } marker ? marker : null;
+
     int SelectionCount => ShowInspector ? Scene.Get<SpawnMenuHost>()?.SelectedObjects.Count ?? 0 : 0;
 
     DupesLocal LocalDupes;
@@ -87,7 +94,7 @@
     protected override int BuildHash()
     {
         var mode = CurrentMode;
-        return HashCode.Combine( mode, CanSaveDupe( mode ), ShowInspector, SelectionCount, Game.Language.SelectedCode );
+        return HashCode.Combine( mode, CanSaveDupe( mode ), ShowInspector, SelectionCount, SelectedMidPip?.MidPip, Game.Language.SelectedCode );
     }
 
     /// <summary>
@@ -113,6 +120,7 @@
 
     string GetTitle()
     {
+        if ( ShowInspector && SelectedMidPip is { } midPip ) return LocalizedText.Resolve( midPip.Title );
         if ( SelectionCount > 1 )
             return Game.Language.GetPhrase( "tool.select.selection_title", new() { { "count", SelectionCount } } );
 

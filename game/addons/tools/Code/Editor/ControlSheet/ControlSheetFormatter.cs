@@ -24,18 +24,19 @@ public static class ControlSheetFormatter
 
 	public static string GetPropertyToolTip( SerializedProperty property, bool includePropertyNames = false )
 	{
+		var displayName = property.DisplayName.AutoLocalize();
 		var tooltip = "<strong>";
-		tooltip += property.DisplayName.WithColor( "#9CDCFE" );
+		tooltip += displayName.WithColor( "#9CDCFE" );
 		tooltip += $" - {property.PropertyType.ToRichText()}";
 		tooltip += "</strong>";
 
-		if ( includePropertyNames && property.Name != property.DisplayName )
+		if ( includePropertyNames && property.Name != displayName )
 		{
 			var propertyName = property.Name.WithColor( "#cce8ba" );
 			tooltip += $"<br/>Property Name: {propertyName}";
 		}
 
-		var desc = $"{property.Description}";
+		var desc = property.Description.AutoLocalize();
 		if ( !string.IsNullOrWhiteSpace( desc ) )
 		{
 			tooltip += $"<br/><br/><font>{desc}</font>";

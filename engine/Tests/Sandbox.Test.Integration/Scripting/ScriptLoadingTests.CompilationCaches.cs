@@ -25,6 +25,27 @@ public partial class ScriptLoadingTests
 	private Script cachedCommand;
 
 	/// <summary>
+	/// Separate commands reuse the compiled plan for equal source and input types. Each reads its own input.
+	/// </summary>
+	[TestMethod]
+	public void CreateScriptReusesCompiledCode()
+	{
+		const string source = "return amount * 2;";
+		var first = Game.Scripting.CreateScript( source );
+		var second = Game.Scripting.CreateScript( new string( source.AsSpan() ) );
+		first.SetArgument( "amount", 3 );
+		second.SetArgument( "amount", 5 );
+
+		Assert.AreEqual( 6, first.RunAndReturn<int>(), first.LastError?.ToString() );
+		Assert.AreEqual( 10, second.RunAndReturn<int>(), second.LastError?.ToString() );
+
+		var prepared = typeof( Breen.Script ).GetProperty( "Prepared", BindingFlags.Instance | BindingFlags.NonPublic );
+		var plan = prepared.GetValue( first.Instance );
+		Assert.IsNotNull( plan );
+		Assert.AreSame( plan, prepared.GetValue( second.Instance ) );
+	}
+
+	/// <summary>
 	/// Stopping JSON warmup waits for metadata already being created, so it cannot refill a cleared hotload cache.
 	/// </summary>
 	[TestMethod]

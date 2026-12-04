@@ -63,11 +63,17 @@ public class BloomLayerTests : RenderGpuTest
 			int w = bloom.BloomColor.Width, h = bloom.BloomColor.Height;
 
 			float Depth( int x, int y ) => BitConverter.ToSingle( depth, (y * w + x) * 4 );
-			uint Packed( int x, int y ) => BitConverter.ToUInt32( color, (y * w + x) * 4 );
+			float RgbSum( int x, int y )
+			{
+				int o = (y * w + x) * 8;
+				return (float)BitConverter.ToHalf( color, o )
+					+ (float)BitConverter.ToHalf( color, o + 2 )
+					+ (float)BitConverter.ToHalf( color, o + 4 );
+			}
 
 			Assert.AreNotEqual( 0.0f, Depth( w / 2, h / 2 ), "the opaque box is in the quarter-resolution depth" );
-			Assert.AreEqual( 0u, Packed( w / 2, h / 2 ) & 0x3FFFFFFFu, "the glow is hidden behind it" );
-			Assert.AreNotEqual( 0u, Packed( w / 2, h / 8 ) & 0x3FFFFFFFu, "and shows around it" );
+			Assert.AreEqual( 0.0f, RgbSum( w / 2, h / 2 ), "the glow is hidden behind it" );
+			Assert.IsTrue( RgbSum( w / 2, h / 8 ) > 0.0f, "and shows around it" );
 		}
 		finally
 		{

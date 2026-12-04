@@ -33,7 +33,7 @@ public sealed partial class ScriptSystem
 			_runtime.InvalidateBindings();
 			// Retain file ownership and captured state while rebuilding against incoming C# types.
 			using var update = Module.PrepareRebind();
-			ValidateTypes( update.Types );
+			ValidateUpdate( update );
 
 			// Staged publication does not invoke the convenience API's attribute validation.
 			foreach ( var type in update.Types )

@@ -72,7 +72,7 @@ public class EnumControlWidget : ControlWidget
 		{
 			var e = _enumDesc.GetEntries( value );
 			var exact = _enumDesc.GetEntry( value );
-			var str = exact.Title ?? string.Join( ", ", e.Select( x => $"{x.Name}" ) );
+			var str = exact.Title.AutoLocalize() ?? string.Join( ", ", e.Select( x => x.Title.AutoLocalize() ?? x.Name ) );
 
 			Paint.SetPen( color );
 			Paint.DrawText( rect, str, TextFlag.LeftCenter );
@@ -89,7 +89,7 @@ public class EnumControlWidget : ControlWidget
 			}
 
 			Paint.SetPen( color );
-			Paint.DrawText( rect, e.Title ?? "Unset", TextFlag.LeftCenter );
+			Paint.DrawText( rect, e.Title.AutoLocalize() ?? "Unset", TextFlag.LeftCenter );
 		}
 
 		Paint.SetPen( color );
@@ -264,12 +264,13 @@ file class MenuOption : Widget
 
 		var c = Layout.AddColumn();
 		c.Margin = new Sandbox.UI.Margin( 8, 4 );
-		var title = c.Add( new Label( e.Title ) );
+		var title = c.Add( new Label( e.Title.AutoLocalize() ) );
 		title.Color = Theme.Text;
 
-		if ( !string.IsNullOrWhiteSpace( e.Description ) )
+		var description = e.Description?.Trim().AutoLocalize();
+		if ( !string.IsNullOrWhiteSpace( description ) )
 		{
-			var desc = c.Add( new Label( e.Description.Trim( '\n', '\r', '\t', ' ' ) ) );
+			var desc = c.Add( new Label( description ) );
 			desc.WordWrap = true;
 			desc.MinimumHeight = 1;
 			desc.VerticalSizeMode = SizeMode.CanGrow;

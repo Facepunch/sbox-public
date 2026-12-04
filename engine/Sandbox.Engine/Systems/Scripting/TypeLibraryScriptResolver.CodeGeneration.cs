@@ -1,3 +1,4 @@
+using Breen;
 using Sandbox.Internal;
 using System.Reflection;
 
@@ -29,7 +30,7 @@ internal sealed partial class TypeLibraryScriptResolver
 			|| (type.Namespace == "Sandbox" && normalized == fullName["Sandbox.".Length..]);
 	}
 
-	private static Type ResolveGeneratedType( string name ) => GeneratedTypes.FirstOrDefault( type => MatchesGeneratedType( type, name ) );
+	private static Type ResolveGeneratedType( string name, ResolveFilter filter ) => GeneratedTypes.FirstOrDefault( type => filter.Matches( type ) && MatchesGeneratedType( type, name ) );
 
 	/// <summary>
 	/// Supplies generated wrapper payloads and metadata without exposing general reflection APIs.

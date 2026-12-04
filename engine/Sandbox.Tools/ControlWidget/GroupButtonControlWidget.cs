@@ -73,6 +73,9 @@ file class MenuOption : Widget
 		property = p;
 		flagMode = flags;
 
+		var title = e.Title.AutoLocalize();
+		var description = e.Description.AutoLocalize();
+
 		Layout = Layout.Row();
 		Layout.Margin = 0;
 		VerticalSizeMode = SizeMode.Default;
@@ -102,16 +105,16 @@ file class MenuOption : Widget
 		{
 			var c = Layout.AddColumn();
 			c.Margin = new Sandbox.UI.Margin( 8, 4 );
-			_text = c.Add( new Label( e.Title ) );
+			_text = c.Add( new Label( title ) );
 		}
 
-		if ( !string.IsNullOrWhiteSpace( e.Description ) )
+		if ( !string.IsNullOrWhiteSpace( description ) )
 		{
-			ToolTip = iconOnly ? $"{e.Title}\n{e.Description}" : e.Description;
+			ToolTip = iconOnly ? $"{title}\n{description}" : description;
 		}
 		else
 		{
-			ToolTip = e.Title;
+			ToolTip = title;
 		}
 	}
 

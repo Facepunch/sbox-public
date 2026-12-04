@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using Sandbox.Rendering;
+using Sandbox.UI;
 using Sandbox.Volumes;
 
 namespace SceneTests.Components;
@@ -135,6 +137,8 @@ public class PostProcessingComponentTest
 		Assert.AreEqual( SceneCamera.BloomAccessor.BloomMode.Additive, bloom.Mode );
 		Assert.AreEqual( 1.0f, bloom.Strength );
 		Assert.AreEqual( 1.0f, bloom.Threshold );
+		Assert.AreEqual( 0.5f, bloom.SoftKnee );
+		Assert.AreEqual( 0.7f, bloom.Scatter );
 		Assert.AreEqual( Color.White, bloom.Tint );
 
 		var overlay = go.Components.Create<BlitOverlay>( false );
@@ -701,6 +705,99 @@ public class PostProcessingComponentTest
 	}
 
 	/// <summary>
+	/// Clicks the switches on a menu-style volume while the camera has its own depth of field.
+	/// The camera rebuilds the blur and debug passes from the volume's settings.
+	/// </summary>
+	[TestMethod]
+	public void VolumeSwitchesOverrideCameraDepthOfField()
+	{
+		var oldEnable = PostProcessSystem.EnablePostProcess;
+		var oldQuality = DepthOfField.Quality;
+		PostProcessSystem.EnablePostProcess = true;
+		DepthOfField.Quality = 3;
+
+		try
+		{
+			var scene = new Scene();
+			using var scope = scene.Push();
+			var camera = scene.CreateObject().AddComponent<CameraComponent>();
+			var cameraEffect = camera.GameObject.AddComponent<DepthOfField>();
+			cameraEffect.BackBlur = false;
+
+			var volume = scene.CreateObject().AddComponent<PostProcessVolume>();
+			volume.SceneVolume = new SceneVolume { Type = SceneVolume.VolumeTypes.Infinite };
+			var effect = volume.GameObject.AddComponent<DepthOfField>();
+			var properties = Game.TypeLibrary.GetSerializedObject( effect );
+
+			void Click( string name )
+			{
+				var toggle = new SwitchControl { Property = properties.GetProperty( name ) };
+				toggle.DispatchEventImmediate( new MousePanelEvent( "onmousedown", toggle, "mouseleft" ) );
+				toggle.Delete( true );
+			}
+
+			int CommandCount()
+			{
+				scene.GameTick();
+				return FindLayer( camera, Stage.AfterTransparent, "Dof" )?.CommandList.GetCheckpoint() ?? 0;
+			}
+
+			var backBlur = CommandCount();
+			Assert.IsTrue( backBlur > 0 );
+
+			Click( nameof( DepthOfField.BackBlur ) );
+			Assert.AreEqual( 0, CommandCount() );
+
+			Click( nameof( DepthOfField.FrontBlur ) );
+			var frontBlur = CommandCount();
+			Assert.IsTrue( frontBlur > 0 );
+
+			Click( nameof( DepthOfField.DebugView ) );
+			var frontDebug = CommandCount();
+			Assert.IsTrue( frontDebug > 0 && frontDebug < frontBlur, "Debug View replaces the blur passes with a blit" );
+
+			Click( nameof( DepthOfField.BackBlur ) );
+			Assert.IsTrue( CommandCount() > frontDebug, "Both debug layers are drawn" );
+
+			volume.BlendWeight = 0.49f;
+			Assert.AreEqual( 0, CommandCount() );
+
+			volume.BlendWeight = 0.5f;
+			Assert.IsTrue( CommandCount() > frontDebug );
+
+			if ( Graphics.IsAvailable )
+			{
+				camera.BackgroundColor = Color.Red;
+				camera.ZFar = 32000;
+				using var target = Texture.CreateRenderTarget().WithSize( 64, 64 ).Create( "Depth of field switches" );
+
+				Color32 RenderCenter()
+				{
+					scene.GameTick();
+					scene.PreRender();
+					Assert.IsTrue( camera.RenderToTexture( target, new ViewSetup { EnablePostprocessing = true } ) );
+					Graphics.FlushGPU();
+					return target.GetPixels()[32 * 64 + 32];
+				}
+
+				var debug = RenderCenter();
+				Assert.IsTrue( debug.r > 100 && Math.Abs( debug.r - debug.g ) < 5 && Math.Abs( debug.r - debug.b ) < 5,
+					$"The far background should show the grayscale debug mask. Got {debug}." );
+
+				Click( nameof( DepthOfField.DebugView ) );
+				var blurred = RenderCenter();
+				Assert.IsTrue( blurred.r > blurred.g + 50 && blurred.r > blurred.b + 50,
+					$"Turning off Debug View should restore the red background. Got {blurred}." );
+			}
+		}
+		finally
+		{
+			PostProcessSystem.EnablePostProcess = oldEnable;
+			DepthOfField.Quality = oldQuality;
+		}
+	}
+
+	/// <summary>
 	/// Disabling DepthOfField disposes its tile buffers while the camera still holds this frame's layer (until its next
 	/// build): the layer's command list is emptied with them, so the frame doesn't run it against disposed buffers.
 	/// </summary>
@@ -787,6 +884,7 @@ public class PostProcessingComponentTest
 			var dofLayer = FindLayer( cam, Stage.AfterTransparent, "Dof" );
 			Assert.IsNotNull( dofLayer, "DoF registers after transparents" );
 			Assert.AreEqual( 100, dofLayer.Order );
+			Assert.AreEqual( StageInputs.Color | StageInputs.Depth, dofLayer.CommandList.Inputs );
 
 			var bloomLayer = FindLayer( cam, Stage.BeforePostProcess, "Bloom" );
 			Assert.IsNotNull( bloomLayer );

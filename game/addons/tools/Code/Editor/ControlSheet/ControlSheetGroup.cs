@@ -74,7 +74,7 @@ public class ControlSheetGroup : Widget
 						headerWidget.Title = titleAttr.Value;
 					}
 
-					headerWidget.ToolTip = toggleGroup.Description;
+					headerWidget.ToolTip = toggleGroup.Description.AutoLocalize();
 					headerWidget.AddToggle( toggleGroup, enabler );
 
 					if ( !toggleGroup.As.Bool ) closed = true;
@@ -245,6 +245,7 @@ class GroupHeader : Widget
 	/// </summary>
 	public string Title { get; set; }
 
+	string DisplayTitle => Title.AutoLocalize();
 
 	internal void AddToggle( SerializedProperty toggleProp, ControlWidget controlWidget )
 	{
@@ -274,11 +275,11 @@ class GroupHeader : Widget
 		var menu = new ContextMenu( this );
 
 		{
-			menu.AddOption( $"Copy {Title} Properties", "content_copy", () =>
+			menu.AddOption( $"Copy {DisplayTitle} Properties", "content_copy", () =>
 			{
 				ClipboardTools.CopyProperties( Title, groupControl.properties );
 			} );
-			var pasteOption = menu.AddOption( $"Paste {Title} Properties", "content_paste", () =>
+			var pasteOption = menu.AddOption( $"Paste {DisplayTitle} Properties", "content_paste", () =>
 			{
 				ClipboardTools.PasteProperties( Title, groupControl.properties );
 			} );
@@ -299,7 +300,7 @@ class GroupHeader : Widget
 
 			var prefabName = EditorUtility.Prefabs.GetOuterMostPrefabName( editedComponents.First() );
 
-			var revertAllActionName = $"Revert all {Title} instance changes";
+			var revertAllActionName = $"Revert all {DisplayTitle} instance changes";
 
 			menu.AddOption( revertAllActionName, "history", () =>
 			{
@@ -310,7 +311,7 @@ class GroupHeader : Widget
 				}
 			} ).Enabled = arePropertiesModified;
 
-			var applyAllActionName = $"Apply all {Title} instance changes to prefab \"{prefabName}\"";
+			var applyAllActionName = $"Apply all {DisplayTitle} instance changes to prefab \"{prefabName}\"";
 
 			menu.AddOption( applyAllActionName, "update", () =>
 			{
@@ -382,7 +383,7 @@ class GroupHeader : Widget
 		Paint.SetDefaultFont( 10, weight: 600, sizeInPixels: true );
 
 		// Keep even long titles inside the label column so every divider starts at the same position.
-		var title = Paint.GetElidedText( Title?.ToUpperInvariant() ?? "", Math.Max( 0, textBounds.Width ), flags: TextFlag.LeftCenter );
+		var title = Paint.GetElidedText( DisplayTitle?.ToUpperInvariant() ?? "", Math.Max( 0, textBounds.Width ), flags: TextFlag.LeftCenter );
 		Paint.SetPen( textColor );
 		Paint.DrawText( textBounds, title, TextFlag.LeftCenter );
 

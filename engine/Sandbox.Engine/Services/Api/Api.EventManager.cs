@@ -11,15 +11,16 @@ internal static partial class Api
 		private static readonly System.Threading.SemaphoreSlim FlushMutex = new( 1, 1 );
 
 		/// <summary>
+		/// Whether this client collects backend analytics.
+		/// </summary>
+		internal static bool Enabled => Application.IsRetail && !Application.IsStandalone && AccountInformation.UseAnalytics;
+
+		/// <summary>
 		/// Add an event to the queue. You should not use this event again.
 		/// </summary>
 		private static void Add( EventRecord e )
 		{
-			if ( !Application.IsRetail || Application.IsStandalone )
-				return;
-
-			if ( !AccountInformation.UseAnalytics )
-				return;
+			if ( !Enabled ) return;
 
 			lock ( QueueLock ) Pending.Add( e );
 		}
