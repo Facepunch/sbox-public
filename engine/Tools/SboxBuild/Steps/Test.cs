@@ -24,7 +24,8 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 	/// <param name="Path">The project or solution to test, relative to engine/, if it isn't under engine/Tests/.</param>
 	/// <param name="Lavapipe">Runs on Lavapipe, Mesa's CPU Vulkan driver, with a GPU required: only with <c>test --lavapipe</c>.</param>
 	/// <param name="Alone">Runs after the others have finished, with nothing else on the machine (<see cref="TimingTests"/>).</param>
-	private record TestProject( string Name, bool NeedsEngine, string Shard = null, string ShardFilter = null, bool Isolated = false, string Path = null, bool Lavapipe = false, bool Alone = false )
+	/// <param name="Sequential">Tests the projects of a solution one after another rather than at the same time.</param>
+	private record TestProject( string Name, bool NeedsEngine, string Shard = null, string ShardFilter = null, bool Isolated = false, string Path = null, bool Lavapipe = false, bool Alone = false, bool Sequential = false )
 	{
 		public string DisplayName => Shard is null ? Name : $"{Name} ({Shard})";
 		public string TestPath => Path ?? System.IO.Path.Combine( "Tests", Name, $"{Name}.csproj" );
@@ -87,7 +88,8 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		new( "Borealis.Test", NeedsEngine: false, Shard: "allocations", ShardFilter: AllocationTests, Isolated: true ),
 		new( "Borealis.Test", NeedsEngine: false, Shard: "timing", ShardFilter: TimingTests, Isolated: true, Alone: true ),
 		new( "Sandbox.Test.NetSim", NeedsEngine: true ),
-		new( "Addons", NeedsEngine: true, Path: AddonSolution ),
+		// Two addon test hosts booting and shutting down the engine at once crash one of them at shutdown
+		new( "Addons", NeedsEngine: true, Path: AddonSolution, Sequential: true ),
 
 		new( "Borealis.Vulkan.Test", NeedsEngine: false, Shard: "gpu-driven", ShardFilter: $"{GpuDrivenTests}&{NotAllocationTests}", Lavapipe: true ),
 		new( "Borealis.Vulkan.Test", NeedsEngine: false, Shard: "A-L", ShardFilter: $"{GpuTestsAToL}&{NotAllocationTests}", Lavapipe: true ),
@@ -195,6 +197,8 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		var noBuildFlag = noBuild ? " --no-build" : string.Empty;
 		var filters = new[] { filter, project.ShardFilter }.Where( x => !string.IsNullOrEmpty( x ) ).Select( x => $"({x})" ).ToArray();
 		var filterFlag = filters.Length == 0 ? string.Empty : $" --filter \"{string.Join( "&", filters )}\"";
+		// MSBuild otherwise tests a solution's projects in parallel
+		var sequentialFlag = project.Sequential ? " -m:1" : string.Empty;
 		// Run settings after the --, overriding the assembly's [Parallelize]
 		var isolatedFlag = project.Isolated ? " -- MSTest.Parallelize.Workers=1" : string.Empty;
 
@@ -204,7 +208,7 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		// A results file too: the console counts inconclusive tests as skipped, and only the results say which they were
 		var trx = Path.Combine( engineDir, "TestResults", "sboxbuild", $"{Regex.Replace( project.DisplayName, "[^A-Za-z0-9.]+", "-" ).Trim( '-' )}.trx" );
 		if ( File.Exists( trx ) ) File.Delete( trx );
-		var testArgs = $"test \"{project.TestPath}\" --logger \"console;verbosity=normal;consoleLoggerParameters=ErrorsOnly\" --logger \"trx;LogFileName={trx}\" -c Release{noBuildFlag}{filterFlag}{hangFlag}{isolatedFlag}";
+		var testArgs = $"test \"{project.TestPath}\" --logger \"console;verbosity=normal;consoleLoggerParameters=ErrorsOnly\" --logger \"trx;LogFileName={trx}\" -c Release{noBuildFlag}{sequentialFlag}{filterFlag}{hangFlag}{isolatedFlag}";
 
 		var output = new List<string>();
 		var failedTests = new List<string>();
