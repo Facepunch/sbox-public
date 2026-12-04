@@ -68,8 +68,33 @@ public partial class Scene : GameObject
 			woken.MarkDirty();
 	}
 
+	/// <summary>
+	/// Networked objects made and destroyed here since a host began handing off, null when not tracking. The new
+	/// host's snapshot of the scene can be from before them.
+	/// </summary>
+	internal HashSet<Guid> HandoffMade { get; private set; }
+	internal HashSet<Guid> HandoffDestroyed { get; private set; }
+
+	internal void TrackHandoff()
+	{
+		HandoffMade ??= new();
+		HandoffDestroyed ??= new();
+	}
+
+	internal void StopTrackingHandoff()
+	{
+		HandoffMade = null;
+		HandoffDestroyed = null;
+	}
+
 	internal void RegisterNetworkedObject( NetworkObject obj )
 	{
+		if ( HandoffMade is not null )
+		{
+			HandoffMade.Add( obj.GameObject.Id );
+			HandoffDestroyed.Remove( obj.GameObject.Id );
+		}
+
 		networkedObjects.Add( obj );
 		UpdateNetworkCullRegistration( obj );
 		MarkNetworkObjectDirty( obj );
@@ -112,6 +137,12 @@ public partial class Scene : GameObject
 		// When a network object is removed, we can clean up any snapshot data.
 		var system = SceneNetworkSystem.Instance;
 		system?.DeltaSnapshots?.RemoveNetworkObject( obj );
+
+		if ( HandoffDestroyed is not null && networkedObjects.Remove( obj ) )
+		{
+			HandoffDestroyed.Add( obj.GameObject.Id );
+			HandoffMade.Remove( obj.GameObject.Id );
+		}
 
 		networkedObjects.Remove( obj );
 		_cullNetworkObjects.Remove( obj );

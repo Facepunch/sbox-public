@@ -40,6 +40,18 @@ internal partial class NetworkSystem
 	bool _isHandingOff => _migrationPhase is MigrationPhase.Announcing or MigrationPhase.HandingOff or MigrationPhase.HandedOff;
 	bool _isBecomingHost => _migrationPhase == MigrationPhase.BecomingHost;
 
+	/// <summary>
+	/// Leaving, the handoff snapshot is taken once every peer has the announcement. Until then what peers change in the
+	/// scene belongs in it: after, they keep track of what they change themselves. Nothing else is taken in, so no
+	/// handshake or join starts that we can't finish.
+	/// </summary>
+	bool IgnoresWhileLeaving( InternalMessageType type ) => _isHandingOff && !(_migrationPhase == MigrationPhase.Announcing
+		&& type is InternalMessageType.Rpc or InternalMessageType.DeltaSnapshot or InternalMessageType.DeltaSnapshotCluster
+			or InternalMessageType.HeartbeatPing or InternalMessageType.HeartbeatPong);
+
+	bool IgnoresWhileLeaving( object msg ) => _isHandingOff && msg is not (HostHandoffAckMsg or HostLeavingAckMsg)
+		&& !(_migrationPhase == MigrationPhase.Announcing && GameSystem?.ChangesObjects( msg ) == true);
+
 	// Leaving host
 	Connection _handoffSuccessor;
 	readonly HashSet<Guid> _pendingLeaveAcks = new();
@@ -119,7 +131,7 @@ internal partial class NetworkSystem
 		if ( peers.Length == 0 )
 			return false;
 
-		// What arrived so far belongs in the snapshot; anything later is dropped
+		// What arrived so far belongs in the snapshot
 		HandleIncomingMessages();
 		_migrationPhase = MigrationPhase.Announcing;
 
@@ -140,6 +152,14 @@ internal partial class NetworkSystem
 	void SendHostHandoff()
 	{
 		var successor = _handoffSuccessor;
+
+		// Something taken in while announcing can have changed scene
+		if ( successor is not null && GameSystem?.CanSnapshot != true )
+		{
+			Log.Warning( "The scene changed while handing off the host - nobody takes over" );
+			successor = null;
+		}
+
 		if ( successor is null )
 		{
 			_migrationPhase = MigrationPhase.HandedOff;
@@ -198,6 +218,7 @@ internal partial class NetworkSystem
 
 		_hostLost = false;
 		_leavingHost = source;
+		Game.ActiveScene?.TrackHandoff();
 
 		// The handoff follows
 		if ( msg.SuccessorId == Connection.Local.Id )
@@ -319,6 +340,7 @@ internal partial class NetworkSystem
 				_joinStage = JoinStage.None;
 
 			RemovePeer( previousHost );
+			(GameSystem as SceneNetworkSystem)?.DoOrphanedActionsOfLeavers();
 
 			// Only who the old host let in carries over. A resync skips the join check, so anyone
 			// else past the handshake has to go through it again.

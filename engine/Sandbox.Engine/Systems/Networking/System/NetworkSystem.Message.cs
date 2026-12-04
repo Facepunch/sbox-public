@@ -456,8 +456,8 @@ internal partial class NetworkSystem
 			or InternalMessageType.Packed or InternalMessageType.Request or InternalMessageType.Response) )
 			return;
 
-		// Leaving host: only acknowledgements matter now, relayed ones included
-		if ( _isHandingOff && type is not (InternalMessageType.Packed or InternalMessageType.Multicast) )
+		// Leaving host: acknowledgements, relayed ones included, and what peers change while we announce
+		if ( IgnoresWhileLeaving( type ) && type is not (InternalMessageType.Packed or InternalMessageType.Multicast) )
 			return;
 
 		if ( type == InternalMessageType.Rpc )
@@ -552,7 +552,7 @@ internal partial class NetworkSystem
 				return;
 			}
 
-			if ( _isHandingOff && obj is not HostHandoffAckMsg and not HostLeavingAckMsg )
+			if ( IgnoresWhileLeaving( obj ) )
 				return;
 
 			if ( responseTo != Guid.Empty )

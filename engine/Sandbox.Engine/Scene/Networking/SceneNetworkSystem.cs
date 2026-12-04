@@ -23,6 +23,10 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	internal override bool CanSnapshot => Game.ActiveScene.IsValid() && !Game.ActiveScene.IsLoading;
 
+	internal override bool ChangesObjects( object msg ) => msg is ObjectCreateBatchMsg or ObjectCreateMsg or ObjectRefreshMsg
+		or ObjectRefreshComponentMsg or ObjectRefreshDescendantMsg or ObjectDestroyMsg or ObjectDestroyComponentMsg
+		or ObjectDestroyDescendantMsg or ObjectDetachMsg or ObjectNetworkTableMsg or SceneNetworkTableMsg;
+
 	internal SceneNetworkSystem( Internal.TypeLibrary typeLibrary, NetworkSystem system )
 	{
 		Instance = this;
@@ -930,6 +934,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		scene.UpdateTimeFromHost( msg.Time );
 
 		var joining = NetworkSystem?.IsJoining == true;
+
+		var made = joining ? null : scene.HandoffMade;
+		var destroyed = joining ? null : scene.HandoffDestroyed;
 		var created = new List<(GameObject, ObjectCreateMsg)>();
 		var spawn = new List<(GameObject, ObjectCreateMsg, (ushort Version, Guid Owner)?)>();
 		var keep = new HashSet<Guid>();
@@ -977,6 +984,10 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 					continue;
 				}
 
+				// Destroyed since the host began handing off, which the snapshot can be from before
+				if ( destroyed?.Contains( oc.Guid ) == true )
+					continue;
+
 				blobs.Load( oc.BlobData );
 
 				go = new GameObject();
@@ -997,19 +1008,29 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 					go._net.LocalSnapshotState.Version = kept.Version;
 					go._net.Owner = kept.Owner;
 				}
-				else if ( go._net.Owner != oc.Owner )
+				else
 				{
-					go._net.Owner = oc.Owner;
+					// The host's word on who owns it, there's no orphan action left to follow
+					go._net.FollowsHostVersion = false;
+
+					if ( go._net.Owner != oc.Owner )
+						go._net.Owner = oc.Owner;
 				}
 			}
 
 			foreach ( var no in scene.networkedObjects.ToArray() )
 			{
-				if ( no.GameObject.IsValid() && !keep.Contains( no.GameObject.Id ) )
-					no.GameObject.DestroyImmediate();
+				if ( !no.GameObject.IsValid() || keep.Contains( no.GameObject.Id ) )
+					continue;
+
+				if ( made?.Contains( no.GameObject.Id ) == true && KeepsMade( no ) )
+					continue;
+
+				no.GameObject.DestroyImmediate();
 			}
 		}
 
+		scene.StopTrackingHandoff();
 		ReadGameObjectSystems( scene, msg );
 		ReapplyCreateTables( created );
 	}
@@ -1025,6 +1046,24 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	bool IsPeerStillHere( Guid id, Connection previousHost, bool joining ) => id == Connection.Local.Id
 		|| (!joining && id != Guid.Empty && id != NetworkSystem.HostConnection?.Id && id != previousHost?.Id && Connection.Find( id ) is not null);
+
+	/// <summary>
+	/// Made since the host began handing off, which the snapshot can be from before. The new host keeps it and does
+	/// leavers' orphan actions before taking resyncs. A peer drops an orphan that goes with its owner, as the host
+	/// does, and keeps the rest: the host has it or gets it from whoever made it.
+	/// </summary>
+	bool KeepsMade( NetworkObject no )
+	{
+		return Networking.IsHost || !IsOrphaned( no ) || no.GameObject.Network.NetworkOrphaned != NetworkOrphaned.Destroy;
+	}
+
+	/// <summary>
+	/// Its owner left and the host hasn't done the orphan action for us: we cleared the owner ourselves, or have no
+	/// connection to them.
+	/// </summary>
+	bool IsOrphaned( NetworkObject no ) => no.Owner == Guid.Empty
+		? no.FollowsHostVersion
+		: no.Owner != Connection.Local.Id && NetworkSystem.FindConnection( no.Owner ) is null;
 
 	private static readonly GameObject.DeserializeOptions _hostOnlyRefreshOptions = new() { IsRefreshing = true, IsNetworkRefresh = true, ClearAbsentFields = true };
 
@@ -1107,6 +1146,22 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	internal void DoOrphanedActions( Connection connection )
 	{
 		Game.ActiveScene?.DoOrphanedActions( connection );
+	}
+
+	/// <summary>
+	/// Orphans of owners who left while the host handed off: the snapshot can still have them as the owner, or we
+	/// cleared it as a client and the old host never did its part.
+	/// </summary>
+	internal void DoOrphanedActionsOfLeavers()
+	{
+		var objects = Game.ActiveScene?.networkedObjects
+			.Where( IsOrphaned )
+			.ToArray();
+
+		foreach ( var o in objects ?? [] )
+		{
+			o.DoOrphanedAction();
+		}
 	}
 
 	public override IDisposable Push()
