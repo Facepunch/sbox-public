@@ -785,6 +785,8 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			|| IsVisible( source, go.GetLocalBounds() + go.WorldPosition );
 	}
 
+	internal bool HasSentCreate( Connection target ) => _createMessageConnections.Contains( target.Id );
+
 	/// <summary>
 	/// Mark that a create message has been sent to the specified <see cref="Connection"/>.
 	/// </summary>
@@ -970,9 +972,18 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			ReadDataTable( msg.TableData );
 	}
 
+	/// <summary>
+	/// Its owner left and we cleared it. We could have had a change from them the host never got, so what the host
+	/// says about its ownership next goes, even at a version older than ours.
+	/// </summary>
+	internal bool FollowsHostVersion;
+
 	internal void DoOrphanedAction()
 	{
 		var action = GameObject.Network.NetworkOrphaned;
+
+		if ( !Networking.IsHost )
+			FollowsHostVersion = true;
 
 		if ( action == NetworkOrphaned.Destroy )
 		{

@@ -85,6 +85,27 @@ internal class DeltaSnapshotSystem
 
 		public bool KnowsSlot( LocalSnapshotState.Entry entry ) => KnownSlots[entry.Index] is var known && known.Slot == entry.Slot && known.Change >= entry.Added;
 
+		/// <summary>
+		/// When the receiver started turning our snapshots of this away, or -1.
+		/// </summary>
+		public float RejectedSince = -1;
+
+		/// <summary>
+		/// Ownership sent again since, see <see cref="OnRejected"/>.
+		/// </summary>
+		public int OwnershipResent;
+
+		/// <summary>
+		/// They may not have what they acknowledged. Acknowledgements still on their way are of it too, so they no
+		/// longer count either.
+		/// </summary>
+		public void ForgetAcks()
+		{
+			Resets = ++NextReset;
+			CleanAt = -1;
+			Array.Clear( Acked );
+		}
+
 		public void Reset( LocalSnapshotState local )
 		{
 			Local = local;
@@ -93,6 +114,8 @@ internal class DeltaSnapshotSystem
 			CleanAt = -1;
 			IdKnown = false;
 			Array.Clear( KnownSlots );
+			RejectedSince = -1;
+			OwnershipResent = 0;
 			Array.Clear( Acked );
 			Array.Clear( Sent );
 		}
@@ -943,8 +966,12 @@ internal class DeltaSnapshotSystem
 				// They may have lost our numbers for it
 				state.IdKnown = false;
 				Array.Clear( state.KnownSlots );
+				OnRejected( target, state );
 				continue;
 			}
+
+			state.RejectedSince = -1;
+			state.OwnershipResent = 0;
 
 			if ( cluster )
 			{
@@ -960,6 +987,49 @@ internal class DeltaSnapshotSystem
 		}
 
 		sent.Return();
+	}
+
+	/// <summary>
+	/// How long a peer turns an object's snapshots away before the host tells it who owns it.
+	/// </summary>
+	const float RejectedRepairSeconds = 1;
+
+	/// <summary>
+	/// A peer that's missing the object rejects it too, which this doesn't fix, so it stops after a few.
+	/// </summary>
+	const int MaxOwnershipResends = 3;
+
+	/// <summary>
+	/// A peer that keeps rejecting what the host sends of an object most likely has an older ownership version, from a
+	/// change it never got: one from a peer that left while it was on its way. Telling it again fixes that, and
+	/// changes nothing for a peer that rejects for another reason.
+	/// </summary>
+	void OnRejected( ConnectionData target, ObjectState state )
+	{
+		if ( !Networking.IsHost || state.OwnershipResent >= MaxOwnershipResends )
+			return;
+
+		if ( state.RejectedSince < 0 )
+		{
+			state.RejectedSince = Time;
+			return;
+		}
+
+		if ( Time - state.RejectedSince < RejectedRepairSeconds )
+			return;
+
+		// Not something they have, like what their join snapshot left out until they can see it
+		var go = Game.ActiveScene?.Directory.FindByGuid( state.Local.ObjectId );
+		if ( go?._net is null || target.Connection is null || !go._net.HasSentCreate( target.Connection ) )
+			return;
+
+		state.RejectedSince = Time;
+		state.OwnershipResent++;
+		go.Network.ResendOwnership( target.Connection );
+
+		// What they hold came from the owner they thought it had, send all of ours again once they take it
+		state.ForgetAcks();
+		state.Local.AckedByConnections = -1;
 	}
 
 	/// <summary>
