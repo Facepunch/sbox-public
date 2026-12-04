@@ -22,12 +22,60 @@ internal static class Spirv
 	/// <summary>The module's descriptor variables and the locations of its stage inputs.</summary>
 	public static (List<Variable> Variables, List<int> Inputs, bool PushConstants) Read( ReadOnlySpan<byte> spirv )
 	{
-		var words = Words( spirv );
+		var (declared, inputs, push) = Scan( Words( spirv ) );
+		var result = new List<Variable>();
+		foreach ( var (variable, _) in declared )
+		{
+			// Aliases (a byte-address buffer read through two views, the bindless arrays) share a binding: keep the first
+			if ( result.Exists( v => v.Set == variable.Set && v.Binding == variable.Binding ) ) continue;
+			result.Add( variable );
+		}
+
+		result.Sort( ( a, b ) => a.Set != b.Set ? a.Set.CompareTo( b.Set ) : a.Binding.CompareTo( b.Binding ) );
+		inputs.Sort();
+		return (result, inputs, push);
+	}
+
+	/// <summary>
+	/// The module with each descriptor Slang numbered onto a binding another kind of descriptor has, in a stage's own sets
+	/// (0 and 1), bound past the set's last binding instead. Slang numbers each register class from its shift
+	/// (<see cref="SlangRequest"/>: s0 at 14, t0 at 46) without checking the next one, so a stage with more than 32
+	/// samplers puts s32 onwards on t0 onwards: a sampler and a texture at one binding, of which a set layout can only
+	/// describe one, and the other is read through a descriptor of the wrong type. These sets are bound by name, so their
+	/// numbers can change; descriptors of one kind sharing a binding (one buffer read through two views) stay together.
+	/// </summary>
+	public static byte[] SeparateBindings( byte[] spirv )
+	{
+		var (declared, _, _) = Scan( Words( spirv ) );
+		byte[] separated = null;
+		foreach ( var set in declared.Where( d => d.Variable.Set is 0 or 1 ).GroupBy( d => d.Variable.Set ) )
+		{
+			var next = set.Max( d => d.Variable.Binding ) + 1;
+			foreach ( var shared in set.GroupBy( d => d.Variable.Binding ) )
+			{
+				// The first kind keeps the binding, each other kind takes a free one
+				foreach ( var kind in shared.GroupBy( d => d.Variable.Kind ).Skip( 1 ) )
+				{
+					separated ??= (byte[])spirv.Clone();
+					foreach ( var (_, word) in kind ) BinaryPrimitives.WriteUInt32LittleEndian( separated.AsSpan( word * 4 ), (uint)next );
+					next++;
+				}
+			}
+		}
+
+		return separated ?? spirv;
+	}
+
+	// The descriptor variables in declaration order, each with the word its Binding decoration's number is in, and the
+	// stage inputs' locations
+	static (List<(Variable Variable, int BindingWord)> Declared, List<int> Inputs, bool PushConstants) Scan( uint[] words )
+	{
 		var names = new Dictionary<uint, string>();
 		var types = new Dictionary<uint, (int Op, int Start)>();
 		var constants = new Dictionary<uint, uint>();
 		var decorations = new Dictionary<uint, Dictionary<int, uint>>();
 		var variables = new List<(uint Id, uint Type, int Storage)>();
+		var bindingWords = new Dictionary<uint, int>();
 
 		for ( int i = 5; i < words.Length; )
 		{
@@ -42,6 +90,7 @@ internal static class Spirv
 				case OpDecorate:
 					if ( !decorations.TryGetValue( words[i + 1], out var set ) ) decorations[words[i + 1]] = set = new();
 					set[(int)words[i + 2]] = count > 3 ? words[i + 3] : 1;
+					if ( words[i + 2] == DecorationBinding && count > 3 ) bindingWords[words[i + 1]] = i + 3;
 					break;
 				case OpTypeImage or OpTypeSampler or OpTypeSampledImage or OpTypeArray or OpTypeRuntimeArray or OpTypeStruct or OpTypePointer:
 					types[words[i + 1]] = (op, i + 2);
@@ -57,7 +106,7 @@ internal static class Spirv
 			i += count;
 		}
 
-		var result = new List<Variable>();
+		var declared = new List<(Variable, int)>();
 		var inputs = new List<int>();
 		var push = false;
 		foreach ( var (id, pointerType, storage) in variables )
@@ -113,14 +162,10 @@ internal static class Spirv
 					throw new InvalidDataException( $"SPIR-V binding {descriptorSet}.{binding} of a type the compiler doesn't describe (op {elementOp})" );
 			}
 
-			// Aliases (a byte-address buffer read through two views, the bindless arrays) share a binding: keep the first
-			if ( result.Exists( v => v.Set == (int)descriptorSet && v.Binding == (int)binding ) ) continue;
-			result.Add( new Variable( names.GetValueOrDefault( id ) ?? "", (int)descriptorSet, (int)binding, kind, arrayCount, shape ) );
+			declared.Add( (new Variable( names.GetValueOrDefault( id ) ?? "", (int)descriptorSet, (int)binding, kind, arrayCount, shape ), bindingWords[id]) );
 		}
 
-		result.Sort( ( a, b ) => a.Set != b.Set ? a.Set.CompareTo( b.Set ) : a.Binding.CompareTo( b.Binding ) );
-		inputs.Sort();
-		return (result, inputs, push);
+		return (declared, inputs, push);
 	}
 
 	/// <summary>The built-ins the module declares (<c>BuiltIn</c> decorations: 42 <c>VertexIndex</c>, 43 <c>InstanceIndex</c>, ...).</summary>

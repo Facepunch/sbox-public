@@ -19,6 +19,8 @@ internal static class StageReflection
 	{
 		using var document = JsonDocument.Parse( json );
 		var root = document.RootElement;
+		// One descriptor type a binding: what's described is what the set layouts are made from
+		spirv = Spirv.SeparateBindings( spirv );
 		var (variables, inputs, _) = Spirv.Read( spirv );
 
 		var bindings = new List<ShaderBinding>();
