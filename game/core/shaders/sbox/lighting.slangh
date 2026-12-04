@@ -593,8 +593,7 @@ void ComputeBakedLighting( inout LightingTerms_t o, const FinalCombinerInput_t f
 	float4 vStrengths;
 	if ( LightmappedLight::UsesLightmaps() )
 	{
-		float3 vUvw = float3( f.vLightmapUV, 0 );
-		LightmappedLight::Decode( Tex2DArrayS( LightMap( 0 ), g_sPointClamp, vUvw ), Tex2DArrayS( LightMap( 1 ), g_sTrilinearClamp, vUvw ), vIndices, vStrengths );
+		LightmappedLight::Init( f.vLightmapUV, vIndices, vStrengths );
 	}
 	else
 	{
