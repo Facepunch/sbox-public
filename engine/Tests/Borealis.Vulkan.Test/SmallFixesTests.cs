@@ -61,4 +61,42 @@ public class SmallFixesTests
 			Directory.Delete( folder, true );
 		}
 	}
+
+	/// <summary>
+	/// A stage with more samplers than vfx's 32 sampler bindings doesn't compile: Slang numbers the 33rd sampler onto the
+	/// first texture's binding, which a set layout can describe only one of, and the GPU would read the other through a
+	/// descriptor of the wrong type.
+	/// </summary>
+	[TestMethod]
+	public void TooManySamplersIsAnError()
+	{
+		var core = ContentFiles.FindGame().Roots.FirstOrDefault();
+		if ( core is null ) Assert.Inconclusive( "No game content" );
+		var bin = EngineFolders.NativeIn( Path.GetDirectoryName( core ) );
+		if ( !File.Exists( Path.Combine( bin, EngineFolders.Library( "slang" ) ) ) ) Assert.Inconclusive( "The engine's Slang isn't built" );
+
+		var folder = Path.Combine( Path.GetTempPath(), $"borealis-samplers-{Guid.NewGuid():N}" );
+		Directory.CreateDirectory( folder );
+		try
+		{
+			const int samplers = 40, textures = 4;
+			var source = "import sbox.surface.v1;\n\n"
+				+ string.Concat( Enumerable.Range( 0, samplers ).Select( i => $"SamplerState g_sOverflow{i};\n" ) )
+				+ string.Concat( Enumerable.Range( 0, textures ).Select( i => $"Texture2D g_tOverflow{i};\n" ) )
+				+ "\npublic struct Overflow : ISurface\n{\n\tpublic void Evaluate( SurfaceInput i, inout SurfaceOutput o )\n\t{\n\t\tfloat4 sum = 0;\n"
+				+ string.Concat( Enumerable.Range( 0, samplers ).Select( i => $"\t\tsum += g_tOverflow{i % textures}.SampleLevel( g_sOverflow{i}, float2( 0.5, 0.5 ), 0 );\n" ) )
+				+ "\t\to.Albedo = sum.rgb;\n\t}\n}\n";
+			var path = Path.Combine( folder, "overflow.slang" );
+			File.WriteAllText( path, source );
+			var compiler = new SlangCompiler( bin, [Path.Combine( core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache" ) };
+
+			var error = Assert.ThrowsException<ShaderCompileException>( () => compiler.CompileSurface( path ) );
+			StringAssert.Contains( error.Errors, "(Sampler)" );
+			StringAssert.Contains( error.Errors, "32 samplers" );
+		}
+		finally
+		{
+			Directory.Delete( folder, true );
+		}
+	}
 }
