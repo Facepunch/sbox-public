@@ -274,11 +274,11 @@ public class OpenXRTest
 
 			VRSystem.Upscaling = 2;
 			VRSystem.UpscalingScale = 0.1f;
-			Assert.AreEqual( (BorealisVulkanUpscaler.Mode.Fsr1, 0.33f, 0.25f), VRSystem.EyeUpscaling );
+			Assert.AreEqual( (BorealisVulkanUpscaler.Mode.Fsr1, BorealisVulkanUpscaler.QualityScale( 0 )), VRSystem.EyeUpscaling );
 
 			VRSystem.Upscaling = 9;
 			VRSystem.UpscalingScale = 0.5f;
-			Assert.AreEqual( (BorealisVulkanUpscaler.Mode.Dlss, 0.5f, 0.0f), VRSystem.EyeUpscaling );
+			Assert.AreEqual( (BorealisVulkanUpscaler.Mode.Dlss, 0.5f), VRSystem.EyeUpscaling );
 		}
 		finally
 		{

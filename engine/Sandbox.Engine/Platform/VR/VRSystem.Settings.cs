@@ -64,24 +64,17 @@ internal static partial class VRSystem
 	internal static float EyeReflectionScale => Math.Clamp( ReflectionScale, 0.25f, 1.0f );
 
 	/// <summary>
-	/// How the eyes upscale, for <see cref="BorealisVulkanUpscaler.Begin"/>, or null when <see cref="Upscaling"/> is off. FSR's
-	/// sharpness is its native default.
+	/// How the eyes upscale, for <see cref="BorealisVulkanUpscaler.Begin"/>, or null when <see cref="Upscaling"/> is off.
 	/// </summary>
-	internal static (BorealisVulkanUpscaler.Mode Mode, float Scale, float Sharpness)? EyeUpscaling
+	internal static (BorealisVulkanUpscaler.Mode Mode, float Scale)? EyeUpscaling
 	{
 		get
 		{
 			if ( Upscaling <= 0 ) return null;
 
+			// The lowest scale is the upscalers' own lowest quality preset
 			var mode = (BorealisVulkanUpscaler.Mode)Math.Clamp( Upscaling, 1, (int)BorealisVulkanUpscaler.Mode.Dlss );
-			var sharpness = mode switch
-			{
-				BorealisVulkanUpscaler.Mode.Fsr1 => 0.25f,
-				BorealisVulkanUpscaler.Mode.Fsr3 => 0.5f,
-				_ => 0.0f,
-			};
-
-			return (mode, Math.Clamp( UpscalingScale, 0.33f, 1.0f ), sharpness);
+			return (mode, Math.Clamp( UpscalingScale, BorealisVulkanUpscaler.QualityScale( 0 ), 1.0f ));
 		}
 	}
 
