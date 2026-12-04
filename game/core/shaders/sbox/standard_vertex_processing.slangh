@@ -21,7 +21,9 @@ float2 g_vTexCoordScrollSpeed < Default2( 0.0, 0.0 ); Range2( -10.0, -10.0, 10.0
 	Float3Attribute( LightSim_MaterialTint, g_vColorTint );
 #endif
 
-bool g_bUseSecondaryUvForDetailTexture < Default( 1.0 ); UiGroup( "Detail Texture, 170" ); >;
+#if ( S_UV2_CONTROLS )
+	bool g_bUseSecondaryUvForDetailTexture < Default( 1.0 ); UiGroup( "Detail Texture, 170" ); >;
+#endif
 
 #ifdef SHARED_STANDARD_VS_INPUT_DEFINED
 

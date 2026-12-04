@@ -661,9 +661,9 @@ public sealed partial class SlangCompiler
 		CheckHooks( path, material, hooks );
 
 		var defines = material.LightingDefines.ToList();
-		// A vertex layout that streams SecondaryUv without a condition: the vertex stage hands on the mesh's second uv set (Uv2).
-		// Conditions are over the material's fields, which a compile can't know, so a conditional one reads zero
-		if ( layout.Attributes.Any( a => a.Name == "Vertex" && a[0]?.Split( ',', StringSplitOptions.TrimEntries ).Contains( "SecondaryUv" ) == true ) ) defines.Add( ("SURFACE_SECONDARY_UV", "1") );
+		// A vertex layout that streams SecondaryUv, with or without a condition: the vertex stage hands on the mesh's second uv
+		// set (Uv2). The vertex input always declares it, and a mesh without one reads zero
+		if ( layout.Attributes.Any( a => a.Name == "Vertex" && a[0]?.Split( ',', StringSplitOptions.TrimEntries ).Any( s => s == "SecondaryUv" || s.StartsWith( "SecondaryUv if ", StringComparison.Ordinal ) ) == true ) ) defines.Add( ("SURFACE_SECONDARY_UV", "1") );
 		var stage = hooks.HasFlag( SurfaceHooks.VertexStage );
 		var shape = new SurfaceShape( module, material.Name )
 		{

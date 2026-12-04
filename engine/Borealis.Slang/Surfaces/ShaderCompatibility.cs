@@ -164,6 +164,9 @@ public sealed partial class ShaderCompatibility
 				["F_METALNESS_TEXTURE"] =
 				[
 					"FeatureRule( Allow1( F_METALNESS_TEXTURE, F_ADDITIVE_BLEND ), \"Metalness Texture and Additive Blend are not compatible\" );",
+				],
+				["F_SECONDARY_UV"] =
+				[
 					"FeatureRule( Allow1( F_SECONDARY_UV, F_RETRO_REFLECTIVE ), \"Secondary UV and Retro Reflective are not compatible\" );",
 					"FeatureRule( Allow1( F_SECONDARY_UV, F_ENABLE_NORMAL_SELF_SHADOW ), \"Secondary UV and Normal Self Shadow are not compatible\" );",
 					"FeatureRule( Allow1( F_SECONDARY_UV, F_USE_BENT_NORMALS ), \"Secondary UV and Use Bent Normals are not compatible\" );",
