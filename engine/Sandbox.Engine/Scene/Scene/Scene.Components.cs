@@ -41,7 +41,8 @@ public partial class Scene : GameObject
 	[Pure]
 	public IEnumerable<Component> GetAllComponents( Type type )
 	{
-		if ( !objectIndex.TryGetValue( type, out var set ) )
+		var set = GetIndexSet( type );
+		if ( set is null )
 			yield break;
 
 		foreach ( var e in set.EnumerateLocked() )
