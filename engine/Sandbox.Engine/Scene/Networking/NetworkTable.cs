@@ -353,6 +353,9 @@ internal class NetworkTable : IDisposable
 				return null;
 
 			var type = property.PropertyType;
+			if ( type == typeof( Vector3 ) && property.IsDefined( typeof( QuantizedSyncAttribute ) ) )
+				return new HalfVector3Access( instance, property );
+
 			if ( !IsPlain( type ) )
 				return null;
 
@@ -397,6 +400,30 @@ internal class NetworkTable : IDisposable
 		}
 
 		public override void Write( ref ByteStream bs ) => GlobalContext.Current.TypeLibrary.ToBytes( _get(), ref bs );
+	}
+
+	sealed class HalfVector3Access : TypedAccess
+	{
+		readonly Func<Vector3> _get;
+		readonly Action<Vector3> _set;
+
+		public HalfVector3Access( object instance, PropertyInfo property )
+		{
+			_get = property.GetMethod.CreateDelegate<Func<Vector3>>( instance );
+			_set = property.SetMethod.CreateDelegate<Action<Vector3>>( instance );
+		}
+
+		public override void Read( Entry entry, ref ByteStream bs )
+		{
+			var value = SnapshotWire.ReadHalfVector3( ref bs );
+			if ( EqualityComparer<Vector3>.Default.Equals( _get(), value ) )
+				return;
+
+			SetHash( entry, HashValue( value ) );
+			_set( value );
+		}
+
+		public override void Write( ref ByteStream bs ) => SnapshotWire.WriteHalfVector3( ref bs, _get() );
 	}
 
 	// A value type that's hashed and compared as itself, not a network property, serializer or collection

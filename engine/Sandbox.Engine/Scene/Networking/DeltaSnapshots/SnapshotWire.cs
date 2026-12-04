@@ -133,6 +133,39 @@ internal static class SnapshotWire
 		return new Vector3( x, y, z ) / PositionScale;
 	}
 
+	/// <summary>
+	/// Three half floats, see <see cref="QuantizedSyncAttribute"/>. Too big for one, or not finite, three floats.
+	/// </summary>
+	public static void WriteHalfVector3( ref ByteStream writer, Vector3 value )
+	{
+		const float max = 65504;
+
+		// Also false for NaN
+		if ( !(MathF.Abs( value.x ) <= max && MathF.Abs( value.y ) <= max && MathF.Abs( value.z ) <= max) )
+		{
+			writer.Write( value );
+			return;
+		}
+
+		writer.Write( BitConverter.HalfToUInt16Bits( (Half)value.x ) );
+		writer.Write( BitConverter.HalfToUInt16Bits( (Half)value.y ) );
+		writer.Write( BitConverter.HalfToUInt16Bits( (Half)value.z ) );
+	}
+
+	/// <summary>
+	/// <see cref="WriteHalfVector3"/> from a stream of just the value.
+	/// </summary>
+	public static Vector3 ReadHalfVector3( ref ByteStream reader )
+	{
+		if ( reader.Length - reader.Position >= 12 )
+			return reader.Read<Vector3>();
+
+		var x = (float)BitConverter.UInt16BitsToHalf( reader.Read<ushort>() );
+		var y = (float)BitConverter.UInt16BitsToHalf( reader.Read<ushort>() );
+		var z = (float)BitConverter.UInt16BitsToHalf( reader.Read<ushort>() );
+		return new Vector3( x, y, z );
+	}
+
 	const int RotationBits = 15;
 	const int RotationMask = (1 << RotationBits) - 1;
 

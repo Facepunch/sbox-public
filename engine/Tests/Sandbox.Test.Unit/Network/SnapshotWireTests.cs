@@ -193,4 +193,44 @@ public class SnapshotWireTests
 			Assert.IsTrue( back._quat.Equals( value._quat ), $"{value} came back as {back}" );
 		}
 	}
+
+	static Vector3 RoundTripHalf( Vector3 value, out int size )
+	{
+		var writer = ByteStream.Create( 16 );
+		SnapshotWire.WriteHalfVector3( ref writer, value );
+		size = writer.Length;
+
+		using var reader = ByteStream.CreateReader( writer.ToSpan() );
+		var copy = reader;
+		var back = SnapshotWire.ReadHalfVector3( ref copy );
+		writer.Dispose();
+		return back;
+	}
+
+	[TestMethod]
+	public void HalfVectorsKeepThreeSignificantDigits()
+	{
+		var random = new Random( 3 );
+
+		for ( var i = 0; i < 1000; i++ )
+		{
+			var value = new Vector3( random.Float( -5000, 5000 ), random.Float( -5000, 5000 ), random.Float( -5000, 5000 ) );
+			var back = RoundTripHalf( value, out var size );
+
+			Assert.AreEqual( 6, size );
+			Assert.IsTrue( MaxAbs( back - value ) <= MathF.Max( MaxAbs( value ), 1 ) / 1024, $"{value} came back as {back}" );
+		}
+	}
+
+	[TestMethod]
+	[DataRow( 70000f )]
+	[DataRow( float.NaN )]
+	public void HalfVectorsOutOfRangeGoAsFloats( float x )
+	{
+		var value = new Vector3( x, 1, 2 );
+		var back = RoundTripHalf( value, out var size );
+
+		Assert.AreEqual( 12, size );
+		Assert.IsTrue( back.x.Equals( value.x ) && back.y == 1 && back.z == 2, $"{value} came back as {back}" );
+	}
 }
