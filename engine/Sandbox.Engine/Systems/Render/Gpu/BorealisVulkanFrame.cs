@@ -248,16 +248,35 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 		if ( resolvedDepth is null || resolvedDepth.Width != Depth.Width || resolvedDepth.Height != Depth.Height )
 		{
 			resolvedDepth?.Dispose();
-			resolveScratch?.Dispose();
 			resolvedDepth = Texture.CreateRenderTarget().WithSize( Depth.Width, Depth.Height ).WithDepthFormat().Create( "Borealis.Vulkan frame resolved depth" );
-			// The resolve writes depth alone; the engine's drawing always has a colour target
-			resolveScratch = Texture.CreateRenderTarget().WithSize( Depth.Width, Depth.Height ).WithFormat( ImageFormat.RGBA8888 ).Create( "Borealis.Vulkan depth resolve scratch" );
-			resolveTarget = RenderTarget.From( resolveScratch, resolvedDepth );
 		}
+
+		ResolveDepthInto( resolvedDepth );
+		depthResolved = true;
+		return resolvedDepth;
+	}
+
+	/// <summary>
+	/// Writes the first sample of this frame's depth into <paramref name="depthTarget"/>, which is the frame's size. Changes
+	/// the bound target.
+	/// </summary>
+	internal void ResolveDepthInto( Texture depthTarget )
+	{
+		if ( Depth is null || depthResolve is null ) return;
+
+		// The resolve writes depth alone; the engine's drawing always has a colour target
+		if ( resolveScratch is null || resolveScratch.Width != Depth.Width || resolveScratch.Height != Depth.Height )
+		{
+			resolveScratch?.Dispose();
+			resolveScratch = Texture.CreateRenderTarget().WithSize( Depth.Width, Depth.Height ).WithFormat( ImageFormat.RGBA8888 ).Create( "Borealis.Vulkan depth resolve scratch" );
+			resolveTarget = null;
+		}
+
+		if ( resolveTarget?.DepthTarget != depthTarget ) resolveTarget = RenderTarget.From( resolveScratch, depthTarget );
 
 		resolveAttributes ??= RenderAttributes.CreateManaged();
 		resolveAttributes.Set( "SourceDepth", Depth );
-		resolveAttributes.SetCombo( "D_MSAA", 1 );
+		resolveAttributes.SetCombo( "D_MSAA", Multisampled ? 1 : 0 );
 		resolveAttributes.SetCombo( "D_UPSCALE", 0 );
 
 		backend.BindRenderTarget( resolveTarget );
@@ -266,8 +285,6 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 
 		// A frame nothing drew into holds far depth, which the clear wrote
 		if ( !DrewNothing ) Graphics.Blit( depthResolve, resolveAttributes );
-		depthResolved = true;
-		return resolvedDepth;
 	}
 
 	byte[] outputConstants = [];

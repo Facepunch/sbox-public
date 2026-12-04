@@ -11,11 +11,6 @@ internal sealed partial class SceneBridge
 	const int RightEyeViewHash = 2;
 	const int HeadViewHash = 3;
 
-	// The eyes' depth for the compositor, written from each eye's frame on the render thread
-	Material eyeDepthMaterial;
-	RenderAttributes eyeDepthAttributes;
-	Texture eyeDepthScratch;
-
 	// The mirror's copy, drawn on the render thread only
 	Texture mirrorSource;
 	RenderAttributes mirrorAttributes;
@@ -151,13 +146,7 @@ internal sealed partial class SceneBridge
 		var s = stereo;
 		if ( !s.HeadViewFilled )
 		{
-			FillView( stereoHeadView, camera, s.HeadSetup, s.EyeSize, render );
-			stereoHeadView.SubWorlds = view.SubWorlds;
-			stereoHeadView.HostView = camera.Attributes;
-			stereoHeadView.HostViewHash = s.HeadSetup.ViewHash;
-			stereoHeadView.HostViewInstance = 0;
-			stereoHeadView.HostCubeFace = -1;
-			stereoHeadView.Update();
+			FillLeadView( stereoHeadView, camera, s.HeadSetup, s.EyeSize, render, view );
 			s.HeadViewFilled = true;
 		}
 
@@ -189,39 +178,6 @@ internal sealed partial class SceneBridge
 		// Straight into the eye's target, multisampled as VR asks; the copy into the runtime's image needs no block open
 		if ( !Graphics.IsActive ) RenderIntoTexture( Gpu, camera, target, target.Size, eyeSetup, out _, samples: VRSystem.EyeSamples, depthTarget: VRSystem.EyeDepthTarget( eye ) );
 		else RenderToTexture( camera, target, null, eyeSetup );
-	}
-
-	/// <summary>
-	/// The eye's depth, one sample at the eye's size, into <paramref name="depthTarget"/> for the compositor: written by
-	/// <c>depthresolve</c> as the upscaler writes its output's depth, while the eye's frame is still alive. In a block
-	/// being recorded.
-	/// </summary>
-	void WriteEyeDepth( BorealisVulkanFrame frame, Texture depthTarget )
-	{
-		var depth = frame?.Depth;
-		if ( depth is null || eyeDepthMaterial is null ) return;
-
-		// The resolve writes depth alone; the engine's drawing always has a colour target
-		if ( eyeDepthScratch is null || eyeDepthScratch.Width != depthTarget.Width || eyeDepthScratch.Height != depthTarget.Height )
-		{
-			eyeDepthScratch?.Dispose();
-			eyeDepthScratch = Texture.CreateRenderTarget().WithSize( depthTarget.Width, depthTarget.Height ).WithFormat( ImageFormat.RGBA8888 ).Create( "VR eye depth scratch" );
-		}
-
-		var attributes = eyeDepthAttributes ??= RenderAttributes.CreateManaged();
-		var scaled = depth.Width != depthTarget.Width || depth.Height != depthTarget.Height;
-		attributes.Set( "SourceDepth", depth );
-		attributes.SetCombo( "D_MSAA", frame.Multisampled ? 1 : 0 );
-		attributes.SetCombo( "D_UPSCALE", scaled ? 1 : 0 );
-		attributes.Set( "OutputToSourceScale", new Vector2( (float)depth.Width / depthTarget.Width, (float)depth.Height / depthTarget.Height ) );
-
-		Graphics.RenderTarget = RenderTarget.From( eyeDepthScratch, depthTarget );
-		Graphics.Viewport = new Rect( 0, 0, depthTarget.Width, depthTarget.Height );
-		Graphics.Clear( Color.Transparent, false, true, true );
-		Graphics.Blit( eyeDepthMaterial, attributes );
-
-		// No going back to a null target: a block with no view has no frame target to return to, and its disposal
-		// restores the previous state anyway
 	}
 
 	/// <summary>

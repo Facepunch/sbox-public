@@ -15,7 +15,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 	{
 		_ = Recording;
 		context.Track( image, ImageLayout.Undefined );
-		context.CopyTexture( TextureOf( source ), image );
+		context.CopyTexture( SampledTextureOf( source ), image );
 		context.PrepareNative( image, depth ? ImageLayout.DepthTarget : ImageLayout.ColorTarget, false );
 		context.Forget( image );
 	}

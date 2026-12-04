@@ -200,7 +200,6 @@ internal sealed partial class SceneBridge
 		{
 			copyMaterial ??= Material.FromShader( "shaders/passes/frame/copytexture.shader" );
 			uberMaterial ??= Material.FromShader( "shaders/postprocess/pp_uber.shader" );
-			if ( depthTarget is not null ) eyeDepthMaterial ??= Material.FromShader( "shaders/passes/frame/depthresolve.shader" );
 			gpuView.Target = OutputTarget( target );
 			// Source 2 writes a non-float texture encoded: through its sRGB view, or for a format with none (a game's RGBA32323232
 			// scene target, RUN IT AGAIN's) as the output copy encodes it
@@ -216,7 +215,8 @@ internal sealed partial class SceneBridge
 
 			if ( depthTarget is not null )
 			{
-				using ( Graphics.Scope.CreateOn( backend ) ) WriteEyeDepth( frame, depthTarget );
+				// The compositor takes the eye's depth one sample at the eye's size, while the eye's frame is still alive
+				using ( Graphics.Scope.CreateOn( backend ) ) frame.ResolveDepthInto( depthTarget );
 			}
 
 			viewData = ViewDataFor( state, target, setup.FlipX, setup.FlipY );
@@ -633,14 +633,23 @@ internal sealed partial class SceneBridge
 			renderSize = upscaler.RenderSize;
 		}
 
-		FillView( leadView, lead, setup, renderSize, render );
-		leadView.SubWorlds = view.SubWorlds;
-		leadView.HostView = lead.Attributes;
-		leadView.HostViewHash = setup.ViewHash;
-		leadView.HostViewInstance = 0;
-		leadView.HostCubeFace = -1;
-		leadView.Update();
+		FillLeadView( leadView, lead, setup, renderSize, render, view );
 		return leadView;
+	}
+
+	/// <summary>
+	/// Fills <paramref name="into"/> as the view <paramref name="camera"/> draws with <paramref name="setup"/>, for
+	/// <paramref name="view"/> to fit its sun cascades to.
+	/// </summary>
+	void FillLeadView( Borealis.RenderView into, SceneCamera camera, in ViewSetup setup, Vector2 size, WorldRender render, Borealis.RenderView view )
+	{
+		FillView( into, camera, setup, size, render );
+		into.SubWorlds = view.SubWorlds;
+		into.HostView = camera.Attributes;
+		into.HostViewHash = setup.ViewHash;
+		into.HostViewInstance = 0;
+		into.HostCubeFace = -1;
+		into.Update();
 	}
 
 	/// <summary>
