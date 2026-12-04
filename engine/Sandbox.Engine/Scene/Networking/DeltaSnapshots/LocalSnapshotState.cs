@@ -25,6 +25,11 @@ internal class LocalSnapshotState
 		public long Change;
 
 		/// <summary>
+		/// The <see cref="Change"/> it was added with. Before that its index may have stood for another slot.
+		/// </summary>
+		public long Added;
+
+		/// <summary>
 		/// Until a connection has it, it goes with every send of this object, for values that can't be read without it.
 		/// </summary>
 		public bool SendWithChanges;
@@ -240,6 +245,9 @@ internal class LocalSnapshotState
 		}
 
 		entry.Change = LastChange = ++NextChange;
+		if ( entry.Added == 0 )
+			entry.Added = entry.Change;
+
 		ChangeByIndex[entry.Index] = entry.Change;
 		AckedByConnections = -1;
 

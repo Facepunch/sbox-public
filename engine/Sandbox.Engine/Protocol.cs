@@ -13,7 +13,7 @@ public static class Protocol
 	/// <summary>
 	/// We cannot talk to servers or clients with a network protocol different to this.
 	/// </summary>
-	public static int Network => 1126;
+	public static int Network => 1127;
 }
 
 // Api Versions
@@ -37,6 +37,7 @@ public static class Protocol
 
 
 // Network Versions
+// 1127. 4 December 2026 - Snapshots name objects and synced values by number once the receiver has them, with varint headers
 // 1126. 29 November 2026 - Shot claims carry the hit bone and the host relays bullet damage and impulses to prop owners
 // 1125. 24 November 2026 - User commands pack named actions, controller axes, aim angles, mouse movement and wheel deltas
 // 1121. 23 November 2026 - ServerInfo says whether the host is a dedicated server

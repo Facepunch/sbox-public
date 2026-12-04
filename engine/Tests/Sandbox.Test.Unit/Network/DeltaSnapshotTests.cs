@@ -111,6 +111,100 @@ public class DeltaSnapshotTests
 		Assert.AreEqual( 0, failures.Count, string.Join( "; ", failures ) );
 	}
 
+	/// <summary>
+	/// Objects come and go fast enough that their numbers are given out again, slots swap so their entry indices go
+	/// to other slots, and messages arrive late and out of order.
+	/// </summary>
+	[TestMethod]
+	public void ClientsConvergeWhenNumbersAndEntryIndicesAreReused()
+	{
+		var failures = new System.Collections.Generic.List<string>();
+
+		for ( var seed = 1; seed <= 8; seed++ )
+		{
+			var sim = new DeltaSnapshotSim( new SimSettings
+			{
+				Seed = seed,
+				Objects = 30,
+				Clients = 3,
+				LatencyTicks = 2,
+				JitterTicks = 40,
+				Loss = 0.1f,
+				SlotSwapRate = 0.3f,
+				SlotToggleRate = 0.02f
+			} );
+			var random = new Random( seed );
+
+			for ( var i = 0; i < 300; i++ )
+			{
+				if ( i % 2 == 0 )
+					sim.AddObject();
+				else
+					sim.RemoveObject( sim.HostObjects[random.Next( sim.HostObjects.Count )] );
+
+				sim.Tick();
+			}
+
+			var settled = sim.Settle( 1200 );
+			var mismatches = sim.Mismatches();
+
+			if ( mismatches.Count > 0 ) failures.Add( $"seed {seed}: {mismatches.Count} stale slots, first: {mismatches[0]}" );
+			if ( settled == -1 ) failures.Add( $"seed {seed}: host kept sending" );
+		}
+
+		Assert.AreEqual( 0, failures.Count, string.Join( "; ", failures ) );
+	}
+
+	[TestMethod]
+	public void RejectedObjectsArriveOnceAccepted()
+	{
+		var sim = new DeltaSnapshotSim( new SimSettings { Loss = 0.05f, LatencyTicks = 3, JitterTicks = 5 } );
+		var rejecting = sim.HostObjects.Where( ( o, i ) => i % 3 == 0 ).ToArray();
+
+		foreach ( var obj in rejecting )
+			sim.SetRejecting( obj, 1, true );
+
+		for ( var i = 0; i < 60; i++ )
+			sim.Tick();
+
+		foreach ( var obj in rejecting )
+			sim.SetRejecting( obj, 1, false );
+
+		RunAndSettle( sim, 30 );
+	}
+
+	/// <summary>
+	/// One object turned away doesn't make the host name the others in full again. Snapshot ids count per object,
+	/// so here they all share them.
+	/// </summary>
+	[TestMethod]
+	public void RejectedObjectKeepsOthersShort()
+	{
+		static long BytesSent( bool reject )
+		{
+			var sim = new DeltaSnapshotSim( new SimSettings { Objects = 50, Clients = 1, ChangeRate = 1 } );
+
+			if ( reject )
+				sim.SetRejecting( sim.HostObjects[0], 0, true );
+
+			for ( var i = 0; i < 30; i++ )
+				sim.Tick();
+
+			var before = sim.HostBytesSent;
+
+			for ( var i = 0; i < 60; i++ )
+				sim.Tick();
+
+			return sim.HostBytesSent - before;
+		}
+
+		var normal = BytesSent( false );
+		var rejecting = BytesSent( true );
+
+		Console.WriteLine( $"{normal} bytes, {rejecting} with one object rejected" );
+		Assert.IsTrue( rejecting < normal * 1.2f, $"{normal} bytes, {rejecting} with one object rejected" );
+	}
+
 	[TestMethod]
 	public void ReconnectedClientGetsEverythingAgain()
 	{
@@ -191,7 +285,7 @@ public class DeltaSnapshotTests
 		Assert.AreEqual( ExpectedWireHash, sim.WireHash, $"wire output changed: {sim.WireHash:X16}" );
 	}
 
-	const ulong ExpectedWireHash = 0xCEDE0E000318F7E6UL;
+	const ulong ExpectedWireHash = 0x968364A36BF6448EUL;
 
 	/// <summary>
 	/// Host cost per network tick for a busy server. Set SBOX_NET_BENCH=1 to run.
