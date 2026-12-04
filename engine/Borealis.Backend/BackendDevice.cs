@@ -1632,18 +1632,29 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	}
 
 	/// <summary>
-	/// Move a target a frame drew into to where shaders sample it, in a list of its own that reaches the GPU before anything
-	/// submitted after: a view rendered for another's draws to read (a water body's refraction).
+	/// Makes a texture you rendered into readable by shaders. Call it before you submit the draws that sample it.
 	/// </summary>
 	public void MakeReadable( GpuTexture texture )
 	{
-		if ( texture is not BackendTexture t || t.Layout == ImageLayout.ShaderRead ) return;
+		if ( texture is not BackendTexture t ) return;
+
+		t.ReadablePromised = false;
+		if ( t.Layout == ImageLayout.ShaderRead ) return;
 
 		var list = Gpu.BeginCommandList( QueueType.Graphics, "Borealis readable" );
 		list.Barrier( TextureBarrier.Transition( t.Handle, t.Layout, ImageLayout.ShaderRead, PipelineStage.AllCommands, MemoryAccess.MemoryWrite, PipelineStage.AllCommands, MemoryAccess.MemoryRead ) );
 		if ( BatchSubmits ) Gpu.SubmitLater( list );
 		else Gpu.Submit( list );
 		t.Layout = ImageLayout.ShaderRead;
+	}
+
+	/// <summary>
+	/// Lets you record draws that sample a texture before <see cref="MakeReadable"/> has run on it. You still have to call
+	/// <see cref="MakeReadable"/> before those draws are submitted.
+	/// </summary>
+	public void PromiseReadable( GpuTexture texture )
+	{
+		if ( texture is BackendTexture t && t.Layout != ImageLayout.ShaderRead ) t.ReadablePromised = true;
 	}
 
 	/// <summary>
