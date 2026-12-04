@@ -339,6 +339,35 @@ public class DresserTests
 		return renderer;
 	}
 
+	[TestMethod]
+	public void SleepingHairWakesWhenItsWearerMoves()
+	{
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var body = CreateBody( scene );
+			body.UseAnimGraph = false;
+			body.PlaybackRate = 0;
+			var hair = Wear( body, "models/citizen_clothes/hair/hair_longbob/models/hair_longbob_m_human.vmdl", false );
+			Assert.IsNotNull( hair.Physics );
+
+			for ( int i = 0; i < 250 && !hair.Physics.IsSleeping; i++ )
+				scene.GameTick( 0.02 );
+
+			Assert.IsTrue( hair.Physics.IsSleeping );
+			body.WorldPosition += Vector3.Forward * 12;
+			for ( int i = 0; i < 5 && hair.Physics.IsSleeping; i++ )
+				scene.GameTick( 0.02 );
+
+			Assert.IsFalse( hair.Physics.IsSleeping );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	/// <summary>
 	/// Clothing whose bones and morphs all come from its merge target skips its own animation update, and poses exactly as
 	/// it does with the update; clothing with bones of its own (here a jumper merged onto hair) keeps the update.

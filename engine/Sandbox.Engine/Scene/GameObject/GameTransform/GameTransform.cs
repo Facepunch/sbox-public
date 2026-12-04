@@ -21,7 +21,7 @@ public partial class GameTransform
 	/// Are we following our parent object?
 	/// </summary>
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]
-	bool IsFollowingParent()
+	internal bool IsFollowingParent()
 	{
 		// Is flagged not to follow parent
 		if ( GameObject.Flags.Contains( GameObjectFlags.Absolute ) ) return false;
@@ -412,6 +412,7 @@ public partial class GameTransform
 				Interpolate = false;
 
 			SetLocalTransform( transform );
+			if ( clearInterpolation ) InterpolationSystem?.NotifyReset( GameObject );
 		}
 	}
 

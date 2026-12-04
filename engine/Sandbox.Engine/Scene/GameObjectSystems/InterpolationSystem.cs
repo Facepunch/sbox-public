@@ -10,6 +10,9 @@ sealed class InterpolationSystem : GameObjectSystem<InterpolationSystem>
 {
 	HashSetEx<GameObject> _list { get; set; } = new();
 
+	internal event Action<GameObject> Reset;
+	internal void NotifyReset( GameObject go ) => Reset?.Invoke( go );
+
 	[ConVar( "debug_interp", ConVarFlags.Protected | ConVarFlags.Cheat )]
 	static bool Debug { get; set; }
 

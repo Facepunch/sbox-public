@@ -14,59 +14,87 @@ partial class SkinnedModelRenderer
 		/// </summary>
 		PhysicsWorld _physicsWorld;
 
-		readonly record struct Body( PhysicsBody PhysicsBody, int Bone )
+		class Body( PhysicsBody physicsBody, int bone )
 		{
-			public Transform WorldTransform { get; init; }
-			public Transform SimulatedWorld { get; init; }
-			public Transform TargetWorld { get; init; }
-
-			public PhysicsBody ParentBody { get; init; }
-			public int ParentBone { get; init; }
-			public int ParentBodyIndex { get; init; }
+			public readonly PhysicsBody PhysicsBody = physicsBody;
+			public readonly int Bone = bone;
+			public Anchor ParentAnchor;
+			public Body RenderParent;
+			public Vector3 BindOffset;
+			public Transform Rendered;
+			public Rotation RestRotation;
 		}
-		readonly record struct Joint( PhysicsJoint PhysicsJoint, Body Body1, Body Body2 );
+
+		sealed class Anchor( PhysicsBody physicsBody, int bone ) : Body( physicsBody, bone )
+		{
+			public Rotation SimulationToModel;
+
+			// Keyframed bodies are driven by the rendered pose.
+			public Transform Target;
+			public Transform PreviousSample;
+			public Transform Sample;
+			public Transform Simulated;
+			public bool NeedsCorrection;
+		}
 
 		readonly List<Body> _bodies = [];
-		readonly List<Joint> _joints = [];
+		readonly List<Body> _renderBodies = [];
+		readonly List<Anchor> _anchors = [];
+		readonly List<PhysicsJoint> _joints = [];
+		internal bool IsSleeping { get; private set; }
 
 		readonly SkinnedModelRenderer _renderer;
+		internal Transform LastMergeTransform { private get; set; }
+		double _sampleTime;
+		Transform _lastCarrier;
+		bool _carrierTeleported;
+		readonly InterpolationSystem _interpolation;
 
 		internal BonePhysics( SkinnedModelRenderer renderer, SkinnedModelRenderer parent )
 		{
 			_renderer = renderer;
+			LastMergeTransform = renderer.SceneModel.Transform;
+			_sampleTime = Time.NowDouble;
+			_lastCarrier = renderer.RootBoneMergeTarget.WorldTransform.WithScale( 1 );
 
-			if ( _physicsWorld is not null ) return;
-			if ( !_renderer.HasBonePhysics() ) return;
+			var physics = renderer.Model.Physics;
 
-			_physicsWorld = new PhysicsWorld
+			// Box3D integrates bodies in blocks of 32. Run small rigs on the animation
+			// worker that owns them, and keep the native pool available for larger rigs.
+			const int smallRigLimit = 32;
+			var useThreadPool = physics.Parts.Count > smallRigLimit || physics.Joints.Count > smallRigLimit;
+			_physicsWorld = new PhysicsWorld( new PhysicsWorld3d( useThreadPool ) )
 			{
-				SleepingEnabled = false,
+				SleepingEnabled = true,
 				SimulationMode = PhysicsSimulationMode.Discrete,
 				DebugSceneWorld = _renderer.Scene.DebugSceneWorld,
 				Scene = _renderer.Scene,
-				MaximumLinearSpeed = 1000,
 			};
-
-			var physics = _renderer.Model.Physics;
 
 			CreateBodies( physics, parent );
 			CreateJoints( physics );
+
+			_interpolation = renderer.Scene.GetSystem<InterpolationSystem>();
+			if ( _interpolation is not null ) _interpolation.Reset += OnInterpolationReset;
 		}
 
 		public void Destroy()
 		{
 			if ( _physicsWorld is null ) return;
 
+			if ( _interpolation is not null ) _interpolation.Reset -= OnInterpolationReset;
 			_renderer.ClearPhysicsBones();
 
 			_physicsWorld.Delete();
 			_physicsWorld = null;
 
 			_bodies.Clear();
+			_renderBodies.Clear();
+			_anchors.Clear();
 			_joints.Clear();
 		}
 
-		public void Update()
+		public void Update( ReadOnlySpan<(double Time, float Delta)> steps )
 		{
 			if ( _physicsWorld is null ) return;
 
@@ -75,94 +103,132 @@ partial class SkinnedModelRenderer
 
 			_renderer.ClearPhysicsBones();
 
-			var world = so.Transform;
-			var worldUnscaled = world.WithScale( 1.0f );
-
-			for ( var i = 0; i < _bodies.Count; i++ )
+			var carrier = _renderer.RootBoneMergeTarget.WorldTransform.WithScale( 1 );
+			if ( _carrierTeleported )
 			{
-				var body = _bodies[i];
+				Rebase( carrier.ToWorld( _lastCarrier.ToLocal( global::Transform.Zero ) ) );
+				_carrierTeleported = false;
+			}
 
-				if ( body.PhysicsBody.BodyType == PhysicsBodyType.Dynamic )
-				{
-					// We're not attached to a kinematic ancestor, bail.
-					if ( body.ParentBody is null ) continue;
+			_lastCarrier = carrier;
+			var now = Time.NowDouble;
+			foreach ( var anchor in _anchors )
+			{
+				// The bone is still in the last merged pose, while the wearer has
+				// already moved for this frame. Transfer the bone in model space.
+				var local = LastMergeTransform.ToLocal( so.GetWorldSpaceAnimationTransform( anchor.Bone ) );
+				anchor.PreviousSample = anchor.Sample;
+				anchor.Sample = carrier.ToWorld( local );
+				anchor.Rendered = local;
+				so.SetBoneOverride( anchor.Bone, local );
+			}
 
-					// Get where the physics body is.
-					var bodyWorld = body.PhysicsBody.GetLerpedTransform( Time.NowDouble );
+			foreach ( var step in steps )
+			{
+				var fraction = now > _sampleTime ? (float)((step.Time - _sampleTime) / (now - _sampleTime)) : 1f;
+				foreach ( var anchor in _anchors )
+					anchor.Target = global::Transform.Lerp( anchor.PreviousSample, anchor.Sample, fraction, true );
 
-					// Get where the kinematic root physics body is.
-					var parentBodyWorld = body.ParentBody.GetLerpedTransform( Time.NowDouble );
+				Step( step.Time, step.Delta );
+			}
 
-					// Transform physics into localspace relative to kinematic root.
-					var bodyLocal = parentBodyWorld.ToLocal( bodyWorld );
+			_sampleTime = now;
+			LastMergeTransform = so.Transform;
 
-					// Transform physics back into rendering worldspace.
-					var parentBoneWorld = so.GetWorldSpaceAnimationTransform( body.ParentBone );
-					var boneWorld = parentBoneWorld.ToWorld( bodyLocal );
-					var boneWorldUnscaled = worldUnscaled.ToWorld( world.ToLocal( parentBoneWorld ) );
+			if ( !IsSleeping )
+			{
+				foreach ( var anchor in _anchors )
+					anchor.SimulationToModel = anchor.Rendered.Rotation * anchor.PhysicsBody.GetLerpedTransform( now ).Rotation.Inverse;
+			}
 
-					_bodies[i] = body with { WorldTransform = boneWorldUnscaled.ToWorld( bodyLocal ) };
-
-					// Transform bone world to modelspace.
-					var boneLocal = world.ToLocal( boneWorld );
-					so.SetBoneOverride( body.Bone, boneLocal );
-				}
-				else
-				{
-					// Set the physics bone to the rendering transform.
-					var boneWorld = so.GetWorldSpaceAnimationTransform( body.Bone );
-					var local = world.ToLocal( boneWorld );
-					so.SetBoneOverride( body.Bone, local );
-
-					// Store the target transform of this keyframe body so it can be moved to it in the physics step.
-					_bodies[i] = body with { WorldTransform = worldUnscaled.ToWorld( local ) };
-				}
+			// Skin the hierarchy with its authored offsets. Box3D supplies the swing at
+			// each bone, while the parent pose determines where its child attaches.
+			foreach ( var body in _renderBodies )
+			{
+				var anchor = body.ParentAnchor;
+				var rotation = IsSleeping ? anchor.Rendered.Rotation * body.RestRotation
+					: anchor.SimulationToModel * body.PhysicsBody.GetLerpedTransform( now ).Rotation;
+				var parent = body.RenderParent.Rendered;
+				body.Rendered = new Transform( parent.PointToWorld( body.BindOffset ), rotation, parent.Scale );
+				so.SetBoneOverride( body.Bone, body.Rendered );
 			}
 		}
 
-		public void Step()
+		void OnInterpolationReset( GameObject source )
+		{
+			for ( var go = _renderer.RootBoneMergeTarget.GameObject; go is not null; go = go.Parent )
+			{
+				if ( go == source )
+				{
+					_carrierTeleported = true;
+					return;
+				}
+
+				if ( !go.Transform.IsFollowingParent() ) return;
+			}
+		}
+
+		void Rebase( Transform delta )
+		{
+			foreach ( var body in _bodies )
+				body.PhysicsBody._body.Rebase( delta );
+
+			foreach ( var anchor in _anchors )
+			{
+				anchor.Sample = delta.ToWorld( anchor.Sample );
+				anchor.Simulated = delta.ToWorld( anchor.Simulated );
+			}
+
+			IsSleeping = false;
+		}
+
+		void Step( double time, float delta )
 		{
 			if ( !_physicsWorld.IsValid() ) return;
 
+			foreach ( var anchor in _anchors )
+			{
+				// Move lets Box3D wake the joint island when its target velocity exceeds
+				// the sleep threshold. Sub-threshold motion accumulates against the sleeping pose.
+				if ( IsSleeping && anchor.Target.AlmostEqual( anchor.Simulated ) ) continue;
+				anchor.PhysicsBody.Move( anchor.Target, delta );
+				IsSleeping = IsSleeping && anchor.PhysicsBody.Sleeping;
+			}
+
+			if ( IsSleeping ) return;
+
+			var lowDetail = _renderer.LowDetailAnimation || _renderer.RootBoneMergeTarget.LowDetailAnimation;
+			var substeps = lowDetail ? 4 : Math.Clamp( (int)MathF.Ceiling( delta * 250 ), 4, 8 );
+			_physicsWorld.Step( time, delta, substeps );
+
+			foreach ( var anchor in _anchors )
+			{
+				anchor.Simulated = anchor.PhysicsBody.Transform;
+				anchor.NeedsCorrection = !anchor.Simulated.AlmostEqual( anchor.Target ) && !anchor.PhysicsBody.Sleeping;
+				if ( anchor.NeedsCorrection )
+					anchor.PhysicsBody.Transform = anchor.Target;
+			}
+
+			IsSleeping = true;
 			foreach ( var body in _bodies )
 			{
-				if ( body.PhysicsBody.BodyType == PhysicsBodyType.Keyframed )
+				// Keep the simulated offset when a speed-limited anchor falls short of its target.
+				if ( body.ParentAnchor is { NeedsCorrection: true } anchor )
 				{
-					// Move the keyframe to target using velocity.
-					body.PhysicsBody.Move( body.WorldTransform, Time.Delta );
+					var local = anchor.Simulated.ToLocal( body.PhysicsBody.Transform );
+					body.PhysicsBody.Transform = anchor.Target.ToWorld( local );
 				}
+
+				IsSleeping = IsSleeping && body.PhysicsBody.Sleeping;
 			}
 
-			// Run at max substeps until there's a reason not to.
-			_physicsWorld.Step( Time.NowDouble, Time.Delta, 64 );
-
-			for ( var i = 0; i < _bodies.Count; i++ )
+			if ( IsSleeping )
 			{
-				var body = _bodies[i];
-
-				_bodies[i] = body with
+				// Keep rendering the settled pose relative to the live animated anchor.
+				foreach ( var body in _bodies )
 				{
-					SimulatedWorld = body.PhysicsBody.Transform,
-					TargetWorld = body.WorldTransform
-				};
-			}
-
-			for ( var i = 0; i < _bodies.Count; i++ )
-			{
-				var body = _bodies[i];
-
-				if ( body.PhysicsBody.BodyType == PhysicsBodyType.Dynamic )
-				{
-					if ( body.ParentBody is null ) continue;
-					if ( body.ParentBodyIndex < 0 ) continue;
-
-					var parent = _bodies[body.ParentBodyIndex];
-					var local = parent.SimulatedWorld.ToLocal( body.SimulatedWorld );
-					body.PhysicsBody.Transform = parent.TargetWorld.ToWorld( local );
-				}
-				else
-				{
-					body.PhysicsBody.Transform = body.TargetWorld;
+					if ( body.ParentAnchor is { } anchor )
+						body.RestRotation = anchor.Simulated.RotationToLocal( body.PhysicsBody.Rotation );
 				}
 			}
 		}
@@ -180,7 +246,7 @@ partial class SkinnedModelRenderer
 			var targetBones = parent.Model.Bones;
 			var world = _renderer.WorldTransform;
 			var worldUnscaled = world.WithScale( 1.0f );
-			var boneToBody = new Dictionary<int, PhysicsBody>();
+			var boneToBody = new Dictionary<int, Body>();
 
 			foreach ( var part in physics.Parts )
 			{
@@ -195,6 +261,7 @@ partial class SkinnedModelRenderer
 				{
 					Position = boneWorld.Position,
 					Rotation = boneWorld.Rotation,
+					SleepThreshold = 4.0f,
 					LinearDamping = part.LinearDamping,
 					AngularDamping = part.AngularDamping,
 					Mass = part.Mass,
@@ -208,15 +275,20 @@ partial class SkinnedModelRenderer
 				body.EnableCollisionSounds = false;
 				using var mass = body._body.BatchMassUpdates();
 
-				boneToBody[bone.Index] = body;
-
-				_bodies.Add( new Body( body, bone.Index )
+				Body entry;
+				if ( settings.BodyType == PhysicsBodyType.Keyframed )
 				{
-					WorldTransform = boneWorld,
-					ParentBody = null,
-					ParentBone = -1,
-					ParentBodyIndex = -1
-				} );
+					var anchor = new Anchor( body, bone.Index ) { Sample = boneWorld };
+					_anchors.Add( anchor );
+					entry = anchor;
+				}
+				else
+				{
+					entry = new Body( body, bone.Index );
+				}
+
+				boneToBody[bone.Index] = entry;
+				_bodies.Add( entry );
 
 				foreach ( var sphere in part.Spheres )
 				{
@@ -237,44 +309,22 @@ partial class SkinnedModelRenderer
 				}
 			}
 
-			var bodyToIndex = new Dictionary<PhysicsBody, int>( _bodies.Count );
-			for ( var i = 0; i < _bodies.Count; i++ )
-				bodyToIndex[_bodies[i].PhysicsBody] = i;
-
-			for ( var i = 0; i < _bodies.Count; i++ )
+			// Skeleton order is parent-first, regardless of the order of the physics parts.
+			foreach ( var bone in bones.AllBones )
 			{
-				var body = _bodies[i];
-				if ( body.PhysicsBody.BodyType != PhysicsBodyType.Dynamic ) continue;
+				if ( !boneToBody.TryGetValue( bone.Index, out var body ) || body is Anchor ) continue;
 
-				var bone = bones.AllBones[body.Bone];
-				if ( bone.Parent is null ) continue;
-
-				PhysicsBody parentBody = null;
-				var parentBone = -1;
-				var parentBodyIndex = -1;
-
-				var parentIndex = bone.Parent.Index;
-
-				while ( parentIndex >= 0 )
+				for ( var ancestor = bone.Parent; ancestor is not null; ancestor = ancestor.Parent )
 				{
-					if ( boneToBody.TryGetValue( parentIndex, out var physicsBody ) &&
-						 physicsBody.BodyType == PhysicsBodyType.Keyframed )
-					{
-						parentBody = physicsBody;
-						parentBone = parentIndex;
-						parentBodyIndex = bodyToIndex[physicsBody];
-						break;
-					}
+					if ( !boneToBody.TryGetValue( ancestor.Index, out var renderParent ) ) continue;
+					body.ParentAnchor = renderParent as Anchor ?? renderParent.ParentAnchor;
+					if ( body.ParentAnchor is null ) break;
 
-					parentIndex = bones.AllBones[parentIndex].Parent?.Index ?? -1;
+					body.RenderParent = renderParent;
+					body.BindOffset = ancestor.LocalTransform.PointToLocal( bone.LocalTransform.Position );
+					_renderBodies.Add( body );
+					break;
 				}
-
-				_bodies[i] = body with
-				{
-					ParentBody = parentBody,
-					ParentBone = parentBone,
-					ParentBodyIndex = parentBodyIndex
-				};
 			}
 		}
 
@@ -343,7 +393,7 @@ partial class SkinnedModelRenderer
 
 				if ( joint.IsValid() )
 				{
-					_joints.Add( new Joint( joint, body1, body2 ) );
+					_joints.Add( joint );
 				}
 			}
 		}

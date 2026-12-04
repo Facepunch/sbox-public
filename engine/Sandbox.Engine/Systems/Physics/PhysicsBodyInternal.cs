@@ -744,6 +744,22 @@ internal abstract partial class PhysicsBodyInternal : IValid
 	Transform stepTransform;
 	double stepTime;
 
+	// Carry fixed-step history through the same rigid motion as the simulated body.
+	internal void Rebase( Transform delta )
+	{
+		var velocity = Velocity;
+		var angularVelocity = AngularVelocity;
+		Transform = delta.ToWorld( Transform );
+		Velocity = delta.Rotation * velocity;
+		AngularVelocity = delta.Rotation * angularVelocity;
+
+		if ( stepTime > 0 )
+		{
+			prevStepTransform = delta.ToWorld( prevStepTransform );
+			stepTransform = delta.ToWorld( stepTransform );
+		}
+	}
+
 	/// <summary>
 	/// Called on each active body after a "step"
 	/// </summary>
