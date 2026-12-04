@@ -103,6 +103,7 @@ internal sealed partial class NetworkObject
 			SetValue = ( v ) => propertyAndAttribute.Property?.SetValue( instance, v ),
 			Typed = NetworkTable.TypedAccess.Create( instance, propertyAndAttribute.Property ),
 			NeedsQuery = isQuery,
+			FromHost = isHostSync,
 			DebugName = propertyAndAttribute.DebugName
 		};
 

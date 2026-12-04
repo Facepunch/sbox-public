@@ -40,6 +40,11 @@ internal class NetworkTable : IDisposable
 		/// </summary>
 		public bool IsPolled;
 
+		/// <summary>
+		/// Only the host writes it, whoever owns the object.
+		/// </summary>
+		public bool FromHost;
+
 		public Func<Connection, bool> ControlCondition = _ => true;
 		public Func<object> GetValue;
 		public Action<object> SetValue;

@@ -903,7 +903,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	private async Task ChangeHostAsync( SnapshotMsg snapshot, bool hostOnlyObjects, Connection previousHost, Connection newHost, string name, Action<Component.INetworkListener> notify )
 	{
 		if ( Game.ActiveScene.IsValid() && !Game.ActiveScene.IsLoading )
-			ApplySnapshot( Game.ActiveScene, snapshot, hostOnlyObjects );
+			ApplySnapshot( Game.ActiveScene, snapshot, hostOnlyObjects, previousHost );
 		else
 			await SetSnapshotAsync( snapshot );
 
@@ -920,7 +920,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	/// updated or destroyed to match; everything local, and everything we own, is left alone so pending
 	/// invokes and running code survive a host change.
 	/// </summary>
-	private void ApplySnapshot( Scene scene, SnapshotMsg msg, bool hostOnlyObjects )
+	private void ApplySnapshot( Scene scene, SnapshotMsg msg, bool hostOnlyObjects, Connection previousHost )
 	{
 		ThreadSafe.AssertIsMainThread();
 		using var snapshotScope = scene.LoadingSnapshotScope();
@@ -929,8 +929,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		Time.NowDouble = msg.Time;
 		scene.UpdateTimeFromHost( msg.Time );
 
+		var joining = NetworkSystem?.IsJoining == true;
 		var created = new List<(GameObject, ObjectCreateMsg)>();
-		var spawn = new List<(GameObject, ObjectCreateMsg)>();
+		var spawn = new List<(GameObject, ObjectCreateMsg, (ushort Version, Guid Owner)?)>();
 		var keep = new HashSet<Guid>();
 
 		using ( SuppressDestroyMessages() )
@@ -960,11 +961,19 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 							MergeLocalObjects( scene, children, go );
 					}
 
-					// The host's copy of what we own is older than ours
-					if ( go._net?.Owner == Connection.Local.Id )
-						continue;
+					// Ownership only moves forward, a change the host hadn't seen stays. Unless we cleared it for a
+					// leaver, then the host's goes, see GameObject.ApplyOwnership
+					var ownership = go._net is { FollowsHostVersion: false } net ? CompareOwnership( net, oc ) : -1;
 
-					spawn.Add( (go, oc) );
+					// The host's copy of what we own, or another peer still here owns, can be older than ours: they send
+					// it to us themselves, and go on from what we have. A joiner's copy is only its join snapshot
+					if ( ownership >= 0 && IsPeerStillHere( go._net.Owner, previousHost, joining ) )
+					{
+						go._net.ReadHostControlled( oc );
+						continue;
+					}
+
+					spawn.Add( (go, oc, ownership > 0 ? (go._net.LocalSnapshotState.Version, go._net.Owner) : null) );
 					continue;
 				}
 
@@ -973,15 +982,25 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 				go = new GameObject();
 				go.Deserialize( JsonNode.Parse( oc.JsonData ).AsObject(), networkDeserializeOptionsCreate );
 				created.Add( (go, oc) );
-				spawn.Add( (go, oc) );
+				spawn.Add( (go, oc, null) );
 			}
 
-			foreach ( var (go, oc) in spawn )
+			foreach ( var (go, oc, ownership) in spawn )
 			{
 				go.NetworkSpawnRemote( oc );
 
-				if ( go._net is not null && go._net.Owner != oc.Owner )
+				if ( go._net is null )
+					continue;
+
+				if ( ownership is { } kept )
+				{
+					go._net.LocalSnapshotState.Version = kept.Version;
+					go._net.Owner = kept.Owner;
+				}
+				else if ( go._net.Owner != oc.Owner )
+				{
 					go._net.Owner = oc.Owner;
+				}
 			}
 
 			foreach ( var no in scene.networkedObjects.ToArray() )
@@ -994,6 +1013,18 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		ReadGameObjectSystems( scene, msg );
 		ReapplyCreateTables( created );
 	}
+
+	/// <summary>
+	/// Above 0 if our (version, owner) of it is ahead of the snapshot's, below if behind.
+	/// </summary>
+	static int CompareOwnership( NetworkObject net, ObjectCreateMsg oc )
+	{
+		var ahead = (short)(net.LocalSnapshotState.Version - oc.SnapshotVersion);
+		return ahead != 0 ? ahead : net.Owner.CompareTo( oc.Owner );
+	}
+
+	bool IsPeerStillHere( Guid id, Connection previousHost, bool joining ) => id == Connection.Local.Id
+		|| (!joining && id != Guid.Empty && id != NetworkSystem.HostConnection?.Id && id != previousHost?.Id && Connection.Find( id ) is not null);
 
 	private static readonly GameObject.DeserializeOptions _hostOnlyRefreshOptions = new() { IsRefreshing = true, IsNetworkRefresh = true, ClearAbsentFields = true };
 

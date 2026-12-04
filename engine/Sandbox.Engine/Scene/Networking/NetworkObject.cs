@@ -985,6 +985,14 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	}
 
 	/// <summary>
+	/// From a snapshot of an object whose owner sends us its state itself, take what only the host controls.
+	/// </summary>
+	internal void ReadHostControlled( ObjectCreateMsg msg )
+	{
+		ReadDataTable( msg.TableData, static ( _, entry ) => entry.FromHost );
+	}
+
+	/// <summary>
 	/// Its owner left and we cleared it. We could have had a change from them the host never got, so what the host
 	/// says about its ownership next goes, even at a version older than ours.
 	/// </summary>
