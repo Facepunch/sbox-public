@@ -820,6 +820,18 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 
 	LocalSnapshotState IDeltaSnapshot.WriteSnapshotState() => WriteSnapshotState();
 
+	/// <summary>
+	/// How far a step of our local position goes in the world. A scaled up parent scales up the error.
+	/// </summary>
+	float PositionScale()
+	{
+		if ( GameObject.Parent is not { } parent || parent is Scene )
+			return 1;
+
+		var scale = parent.WorldScale;
+		return MathF.Max( MathF.Abs( scale.x ), MathF.Max( MathF.Abs( scale.y ), MathF.Abs( scale.z ) ) );
+	}
+
 	private LocalSnapshotState WriteSnapshotState()
 	{
 		var system = SceneNetworkSystem.Instance;
@@ -837,13 +849,15 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		{
 			var tx = SampleLocal( system.DeltaSnapshots.SendTime );
 
+			Span<byte> encoded = stackalloc byte[Math.Max( SnapshotWire.MaxPositionSize, SnapshotWire.MaxRotationSize )];
+
 			if ( (flags & NetworkFlags.NoPositionSync) == 0 )
-				LocalSnapshotState.AddCached( _snapshotCache, SnapshotPositionSlot, tx.Position, LocalSnapshotState.HashFlags.All );
+				LocalSnapshotState.AddEncoded( _snapshotCache, SnapshotPositionSlot, encoded[..SnapshotWire.WritePosition( encoded, tx.Position, PositionScale() )], LocalSnapshotState.HashFlags.All );
 			else
 				LocalSnapshotState.Remove( SnapshotPositionSlot );
 
 			if ( (flags & NetworkFlags.NoRotationSync) == 0 )
-				LocalSnapshotState.AddCached( _snapshotCache, SnapshotRotationSlot, tx.Rotation, LocalSnapshotState.HashFlags.All );
+				LocalSnapshotState.AddEncoded( _snapshotCache, SnapshotRotationSlot, encoded[..SnapshotWire.WriteRotation( encoded, tx.Rotation )], LocalSnapshotState.HashFlags.All );
 			else
 				LocalSnapshotState.Remove( SnapshotRotationSlot );
 
@@ -1095,16 +1109,16 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			var didTransformChange = false;
 			var transform = GameObject.Transform.TargetLocal;
 
-			if ( snapshot.TryGetValue<Vector3>( SnapshotPositionSlot, out var position ) )
+			if ( snapshot.TryGetBytes( SnapshotPositionSlot, out var position ) )
 			{
 				didTransformChange = true;
-				transform.Position = position;
+				transform.Position = SnapshotWire.ReadPosition( position );
 			}
 
-			if ( snapshot.TryGetValue<Rotation>( SnapshotRotationSlot, out var rotation ) )
+			if ( snapshot.TryGetBytes( SnapshotRotationSlot, out var rotation ) )
 			{
 				didTransformChange = true;
-				transform.Rotation = rotation;
+				transform.Rotation = SnapshotWire.ReadRotation( rotation );
 			}
 
 			if ( snapshot.TryGetValue<Vector3>( SnapshotScaleSlot, out var scale ) )

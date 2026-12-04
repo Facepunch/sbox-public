@@ -289,4 +289,17 @@ internal class LocalSnapshotState
 
 		AddSerialized( slot, cached, hashFlags );
 	}
+
+	/// <summary>
+	/// <see cref="AddCached{T}"/> for a value the caller encoded.
+	/// </summary>
+	public void AddEncoded( SnapshotValueCache cache, int slot, ReadOnlySpan<byte> value, HashFlags hashFlags = HashFlags.Default )
+	{
+		var cached = cache.GetCachedBytes( slot, value, out var isEqual );
+
+		if ( isEqual && !_isHashInvalid )
+			return;
+
+		AddSerialized( slot, cached, hashFlags );
+	}
 }

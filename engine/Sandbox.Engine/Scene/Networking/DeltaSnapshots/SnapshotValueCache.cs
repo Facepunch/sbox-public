@@ -9,6 +9,7 @@ internal class SnapshotValueCache
 	{
 		public int Hash;
 		public byte[] Bytes;
+		public byte[] Spare;
 	}
 
 	// The network object's own slots are small numbers and looked up for every object every tick
@@ -62,6 +63,30 @@ internal class SnapshotValueCache
 		{
 			bs.Dispose();
 		}
+	}
+
+	/// <summary>
+	/// Like <see cref="GetCached{T}"/>, for a value the caller encoded.
+	/// </summary>
+	public byte[] GetCachedBytes( int slot, ReadOnlySpan<byte> bytes, out bool isEqual )
+	{
+		ref var cached = ref Get( slot );
+
+		if ( cached.Bytes is not null && bytes.SequenceEqual( cached.Bytes ) )
+		{
+			isEqual = true;
+			return cached.Bytes;
+		}
+
+		isEqual = false;
+
+		// Encoded positions change size when they cross a step boundary, keep the other size for crossing back
+		if ( cached.Bytes is null || cached.Bytes.Length != bytes.Length )
+			(cached.Bytes, cached.Spare) = (cached.Spare?.Length == bytes.Length ? cached.Spare : bytes.ToArray(), cached.Bytes);
+
+		bytes.CopyTo( cached.Bytes );
+		cached.Hash = 0;
+		return cached.Bytes;
 	}
 
 	public void Remove( int slot )

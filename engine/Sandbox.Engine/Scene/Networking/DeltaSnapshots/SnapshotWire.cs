@@ -1,7 +1,10 @@
+using System.Runtime.InteropServices;
+
 namespace Sandbox.Network;
 
 /// <summary>
-/// Compact numbers for snapshot headers, most are small so they take a byte or two instead of four.
+/// Compact numbers for snapshot headers, most are small so they take a byte or two instead of four. And transforms
+/// at the precision others need of them.
 /// </summary>
 internal static class SnapshotWire
 {
@@ -56,4 +59,159 @@ internal static class SnapshotWire
 	}
 
 	public static int SlotSize( int slot ) => (uint)slot < LargeSlot ? 1 : 5;
+
+	static int WriteVarUInt( Span<byte> dest, uint value )
+	{
+		var n = 0;
+		while ( value >= 0x80 )
+		{
+			dest[n++] = (byte)(value | 0x80);
+			value >>= 7;
+		}
+
+		dest[n++] = (byte)value;
+		return n;
+	}
+
+	static uint ReadVarUInt( ReadOnlySpan<byte> src, ref int offset )
+	{
+		uint value = 0;
+
+		for ( var shift = 0; shift < 35; shift += 7 )
+		{
+			var b = src[offset++];
+			value |= (uint)(b & 0x7F) << shift;
+
+			if ( b < 0x80 )
+				return value;
+		}
+
+		throw new System.IO.InvalidDataException( "Malformed snapshot number" );
+	}
+
+	static uint ZigZag( int value ) => (uint)((value << 1) ^ (value >> 31));
+	static int UnZigZag( uint value ) => (int)(value >> 1) ^ -(int)(value & 1);
+
+	const float PositionScale = 32;
+	const float MaxPositionSteps = (1 << 20) - 1;
+
+	public const int MaxPositionSize = 12;
+
+	/// <summary>
+	/// Positions go in steps of 1/32 unit, as Source sends them. Each axis is a varint of at most 3 bytes, so anything
+	/// up to 32768 units out. Further out, not finite, or under a scaled up parent (<paramref name="worldScale"/>),
+	/// they go as floats: 12 bytes, which the varints never take.
+	/// </summary>
+	public static int WritePosition( Span<byte> dest, Vector3 value, float worldScale = 1 )
+	{
+		var x = value.x * PositionScale;
+		var y = value.y * PositionScale;
+		var z = value.z * PositionScale;
+
+		// Also false for NaN
+		if ( worldScale > 1.001f || !(MathF.Abs( x ) <= MaxPositionSteps && MathF.Abs( y ) <= MaxPositionSteps && MathF.Abs( z ) <= MaxPositionSteps) )
+		{
+			MemoryMarshal.Write( dest, in value );
+			return 12;
+		}
+
+		var n = WriteVarUInt( dest, ZigZag( (int)MathF.Round( x ) ) );
+		n += WriteVarUInt( dest[n..], ZigZag( (int)MathF.Round( y ) ) );
+		n += WriteVarUInt( dest[n..], ZigZag( (int)MathF.Round( z ) ) );
+		return n;
+	}
+
+	public static Vector3 ReadPosition( ReadOnlySpan<byte> src )
+	{
+		if ( src.Length == 12 )
+			return MemoryMarshal.Read<Vector3>( src );
+
+		var offset = 0;
+		var x = UnZigZag( ReadVarUInt( src, ref offset ) );
+		var y = UnZigZag( ReadVarUInt( src, ref offset ) );
+		var z = UnZigZag( ReadVarUInt( src, ref offset ) );
+		return new Vector3( x, y, z ) / PositionScale;
+	}
+
+	const int RotationBits = 15;
+	const int RotationMask = (1 << RotationBits) - 1;
+
+	// Even, so 0 is a step: identity comes out exact
+	const int RotationSteps = RotationMask - 1;
+	const float RotationRange = 0.70710678f;
+
+	public const int MaxRotationSize = 16;
+
+	/// <summary>
+	/// Rotations as the three smallest components of the quaternion, 15 bits each, and which one was left out: 6 bytes,
+	/// off by at most about 0.01 degrees. Not finite, they go as floats: 16 bytes.
+	/// </summary>
+	public static int WriteRotation( Span<byte> dest, Rotation value )
+	{
+		var q = value._quat;
+		var length = q.Length();
+
+		if ( !float.IsFinite( length ) || length < 1e-6f )
+		{
+			MemoryMarshal.Write( dest, in value );
+			return 16;
+		}
+
+		q = System.Numerics.Quaternion.Normalize( q );
+
+		Span<float> c = [q.X, q.Y, q.Z, q.W];
+		var largest = 0;
+		for ( var i = 1; i < 4; i++ )
+		{
+			if ( MathF.Abs( c[i] ) > MathF.Abs( c[largest] ) )
+				largest = i;
+		}
+
+		// q and -q are the same rotation, the one left out is always positive
+		var sign = c[largest] < 0 ? -1f : 1f;
+		ulong bits = (ulong)largest;
+		var shift = 2;
+
+		for ( var i = 0; i < 4; i++ )
+		{
+			if ( i == largest ) continue;
+
+			var normalized = Math.Clamp( c[i] * sign / RotationRange, -1f, 1f );
+			bits |= (ulong)MathF.Round( (normalized * 0.5f + 0.5f) * RotationSteps ) << shift;
+			shift += RotationBits;
+		}
+
+		for ( var i = 0; i < 6; i++ )
+			dest[i] = (byte)(bits >> (i * 8));
+
+		return 6;
+	}
+
+	public static Rotation ReadRotation( ReadOnlySpan<byte> src )
+	{
+		if ( src.Length == 16 )
+			return MemoryMarshal.Read<Rotation>( src );
+
+		ulong bits = 0;
+		for ( var i = 0; i < 6; i++ )
+			bits |= (ulong)src[i] << (i * 8);
+
+		var largest = (int)(bits & 3);
+		var shift = 2;
+		var sum = 0f;
+		Span<float> c = stackalloc float[4];
+
+		for ( var i = 0; i < 4; i++ )
+		{
+			if ( i == largest ) continue;
+
+			var step = Math.Min( (int)(bits >> shift) & RotationMask, RotationSteps );
+			c[i] = (step / (float)RotationSteps * 2f - 1f) * RotationRange;
+			sum += c[i] * c[i];
+			shift += RotationBits;
+		}
+
+		c[largest] = MathF.Sqrt( MathF.Max( 0f, 1f - sum ) );
+		return new Rotation( c[0], c[1], c[2], c[3] );
+	}
 }

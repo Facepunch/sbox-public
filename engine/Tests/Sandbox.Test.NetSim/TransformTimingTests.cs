@@ -67,7 +67,8 @@ public class TransformTimingTests
 	{
 		var host = Seen( sim, sim.Host, id );
 		var seen = Seen( sim, client, id );
-		Assert.IsTrue( host.Position.Distance( seen.Position ) < 0.01f && host.Rotation.Distance( seen.Rotation ) < 0.01f, $"host {host}, client {seen}" );
+		// Positions go in 1/32 unit steps
+		Assert.IsTrue( host.Position.Distance( seen.Position ) < 0.03f && host.Rotation.Distance( seen.Rotation ) < 0.01f, $"host {host}, client {seen}" );
 	}
 
 	/// <summary>

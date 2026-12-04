@@ -57,6 +57,21 @@ internal class DeltaSnapshot : IObjectPoolEvent
 	}
 
 	/// <summary>
+	/// The value in the specified slot as it came, for values not serialized by the type library.
+	/// </summary>
+	public bool TryGetBytes( int slot, out ReadOnlySpan<byte> value )
+	{
+		if ( Lookup.TryGetValue( slot, out var entry ) )
+		{
+			value = entry.Value.Span;
+			return true;
+		}
+
+		value = default;
+		return false;
+	}
+
+	/// <summary>
 	/// Try to get a deserialized value from the specified slot.
 	/// </summary>
 	public bool TryGetValue<T>( int slot, out T value )
