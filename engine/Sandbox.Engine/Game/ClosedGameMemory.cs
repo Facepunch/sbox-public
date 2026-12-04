@@ -126,7 +126,7 @@ internal static class ClosedGameMemory
 		if ( CompactsAfterLoad( Application.IsEditor ) ) Return( "a scene's load" );
 		else GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: false );
 		NativeHeap.TrimLater();
-		_ = SettleAfterLoad( load, scene );
+		_ = SettleAfterLoad( load, new WeakReference<Scene>( scene ) );
 	}
 
 	/// <summary>
@@ -146,17 +146,19 @@ internal static class ClosedGameMemory
 	/// it. Not in a game: the compaction stops every thread while it moves what's live (1.3 s on Construct), a frozen frame a
 	/// minute into play; the background collection alone doesn't stop them.
 	/// </summary>
-	static async Task SettleAfterLoad( int load, Scene scene )
+	internal static async Task SettleAfterLoad( int load, WeakReference<Scene> scene )
 	{
+		bool IsCurrentLoad() => load == loads && scene.TryGetTarget( out var target ) && target.IsValid;
+
 		await Task.Delay( TimeSpan.FromSeconds( SettleSeconds ) );
-		if ( load != loads || !scene.IsValid ) return;
+		if ( !IsCurrentLoad() ) return;
 
 		GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: false );
 		NativeHeap.TrimLater();
 		if ( !SettleCompacts ) return;
 
 		await Task.Delay( TimeSpan.FromSeconds( StepSeconds ) );
-		if ( load != loads || !scene.IsValid || Game.IsPlaying ) return;
+		if ( !IsCurrentLoad() || Game.IsPlaying ) return;
 
 		Return( "the minute after a scene's load" );
 	}

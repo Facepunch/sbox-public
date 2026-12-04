@@ -1,3 +1,6 @@
+using System;
+using System.Runtime.CompilerServices;
+
 namespace EngineTests;
 
 /// <summary>
@@ -6,6 +9,28 @@ namespace EngineTests;
 [TestClass]
 public class ClosedGameMemoryTests
 {
+	[TestMethod]
+	public void DestroyedSceneCanBeCollectedWhileCleanupIsPending()
+	{
+		var (scene, cleanup) = ScheduleCleanupAndDestroyScene();
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+
+		Assert.IsFalse( cleanup.IsCompleted );
+		Assert.IsFalse( scene.TryGetTarget( out _ ), "The pending post-load cleanup still owns the destroyed scene." );
+	}
+
+	[MethodImpl( MethodImplOptions.NoInlining )]
+	static (WeakReference<Scene> Scene, Task Cleanup) ScheduleCleanupAndDestroyScene()
+	{
+		var scene = new Scene();
+		var reference = new WeakReference<Scene>( scene );
+		var cleanup = Sandbox.ClosedGameMemory.SettleAfterLoad( 0, reference );
+		scene.Destroy();
+		return (reference, cleanup);
+	}
+
 	/// <summary>
 	/// A game's load doesn't end with a compaction behind its loading screen: that stopped every thread for a second of
 	/// Construct's load to give memory back. The editor's still compacts.
