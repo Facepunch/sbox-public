@@ -130,6 +130,12 @@ public sealed unsafe partial class Device : IDisposable
 			{
 				if ( available.Contains( name ) ) extensions.Add( name );
 			}
+
+			if ( OperatingSystem.IsWindows() && available.Contains( "VK_KHR_get_surface_capabilities2" ) )
+			{
+				extensions.Add( "VK_KHR_get_surface_capabilities2" );
+				surfaceCapabilities2 = true;
+			}
 		}
 
 		foreach ( var name in options.InstanceExtensions ?? [] )
@@ -803,6 +809,12 @@ public sealed unsafe partial class Device : IDisposable
 			e13.pNext = &executables;
 		}
 
+		if ( surfaceCapabilities2 && extensions.Contains( "VK_KHR_swapchain" ) && deviceExtensions.Contains( "VK_EXT_full_screen_exclusive" ) )
+		{
+			extensions.Add( "VK_EXT_full_screen_exclusive" );
+			FullScreenExclusive = true;
+		}
+
 		if ( deviceExtensions.Contains( "VK_EXT_memory_budget" ) ) extensions.Add( "VK_EXT_memory_budget" );
 
 		var calibrationKhr = deviceExtensions.Contains( "VK_KHR_calibrated_timestamps" );
@@ -899,6 +911,11 @@ public sealed unsafe partial class Device : IDisposable
 
 	/// <summary>Whether swap chains can present with <see cref="PresentMode.FifoLatestReady"/> (VK_EXT_present_mode_fifo_latest_ready).</summary>
 	internal bool FifoLatestReady { get; private set; }
+
+	/// <summary>Whether swap chains can stop the driver from switching a window to full-screen exclusive mode.</summary>
+	internal bool FullScreenExclusive { get; private set; }
+
+	bool surfaceCapabilities2;
 
 	/// <summary>Whether the device supports fault reports through VK_EXT_device_fault.</summary>
 	bool faultReports;
