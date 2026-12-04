@@ -382,8 +382,8 @@ public struct GraphicsPipelineInfo
 	/// <summary>
 	/// Made on the builder threads: when its parts aren't all made yet, <see cref="Device.CreateGraphicsPipeline"/> returns at
 	/// once and the builders make it, so a frame's new pipelines are made in parallel and a draw with a fallback can draw
-	/// with that until <see cref="Device.IsReady"/>. A command list that binds it before then waits for it
-	/// (<see cref="Device.WaitForPipeline"/>): nothing is skipped.
+	/// with that until <see cref="Device.IsReady"/>. A command list that binds it before then skips draws unless
+	/// <see cref="CommandList.WaitForPipelines"/> is set, in which case it waits (<see cref="Device.WaitForPipeline"/>).
 	/// </summary>
 	public bool MadeOnBuilders;
 }

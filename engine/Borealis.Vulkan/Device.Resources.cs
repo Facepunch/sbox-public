@@ -1004,7 +1004,7 @@ public sealed unsafe partial class Device
 		{
 			var info = new VkShaderModuleCreateInfo { sType = VkStructureType.ShaderModuleCreateInfo, codeSize = (nuint)spirv.Length, pCode = (uint*)code };
 			ulong module;
-			using ( Zone( ZoneShaderModule ) ) Vk.vkCreateShaderModule( Vk.Device, &info, null, &module ).Check( $"vkCreateShaderModule ({name})" );
+			using ( Zone( ZoneShaderModule, name ) ) Vk.vkCreateShaderModule( Vk.Device, &info, null, &module ).Check( $"vkCreateShaderModule ({name})" );
 			SetName( VkObjectType.ShaderModule, module, name );
 			aftermath?.AddShader( spirv, name );
 
@@ -1128,7 +1128,7 @@ public sealed unsafe partial class Device
 		var pipeline = line is null ? 0 : TakeComputeAhead( line );
 		if ( pipeline == 0 )
 		{
-			using ( Zone( ZonePipeline ) ) pipeline = MakeCompute( info, layout );
+			using ( Zone( ZonePipeline, info.Name ) ) pipeline = MakeCompute( info, layout );
 			Interlocked.Add( ref computeTicks, System.Diagnostics.Stopwatch.GetTimestamp() - started );
 			Interlocked.Increment( ref computeMade );
 		}

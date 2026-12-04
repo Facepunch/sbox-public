@@ -684,17 +684,11 @@ public sealed partial class PassModules : IShaderModules
 
 	/// <inheritdoc/>
 	/// <remarks>
-	/// A module made from a package shader's embedded source that includes the engine's model vertex and pixel shading
-	/// (<c>common/vertex.hlsl</c> and <c>common/pixel.hlsl</c>): Rust Legacy's lit, animal, bark, leaves, rocks and grass, not
-	/// its terrain (its own vertex input), sky or post-processing.
+	/// A module whose active sources include the engine's model vertex and pixel shading (<c>common/vertex.hlsl</c> +
+	/// <c>common/pixel.hlsl</c> or <c>sbox/vertex.slangh</c> + <c>sbox/pixel.slangh</c>): standard mesh materials and mounted
+	/// shaders like <c>vertexlitgeneric</c>, not terrain (its own vertex input), sky or post-processing.
 	/// </remarks>
-	public bool CoveredByStandardSurface( ShaderFile shader )
-	{
-		if ( shader.Outdated is null || ModuleOf( shader ) is not { } module ) return false;
-		return standsIn.GetValue( module, static m => m.Text.Contains( "\"common/vertex.hlsl\"", StringComparison.Ordinal ) && m.Text.Contains( "\"common/pixel.hlsl\"", StringComparison.Ordinal ) ? m : null ) is not null;
-	}
-
-	readonly System.Runtime.CompilerServices.ConditionalWeakTable<PassModule, PassModule> standsIn = new();
+	public bool CoveredByStandardSurface( ShaderFile shader ) => ModuleOf( shader ) is { UsesStandardSurface: true };
 
 	/// <summary>
 	/// Shaders drawn from their <c>.shader_c</c> although they have a module, by file name without extension, for finding
@@ -813,7 +807,7 @@ public sealed partial class PassModules : IShaderModules
 			// A generic form only where a stage reads a combo at run time: otherwise it's the variant itself
 			if ( generic && !anyGeneric ) return null;
 			if ( generic && waiting && !waitGeneric ) return ModuleProgram.Pending;
-			if ( waiting && !generic && !Borealis( module ) && waitingHere == 0 && (System.Threading.Volatile.Read( ref unseen ) > 0 || (CompileInBackground && !shader.ModuleOnly)) )
+			if ( waiting && !generic && !Borealis( module ) && waitingHere == 0 && (System.Threading.Volatile.Read( ref unseen ) > 0 || (CompileInBackground && (!shader.ModuleOnly || !module.MayHave( StageKind.Compute )))) )
 			{
 				System.Threading.Interlocked.Increment( ref pendingAsks );
 				return ModuleProgram.Pending;

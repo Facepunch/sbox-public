@@ -78,15 +78,19 @@ public class RedrawnDrawTests : GpuTest
 			return Pixel( pixels, Size, Size / 2, Size / 2 );
 		}
 
-		// Its stand-in held, so it can't stand in: the redrawn draw waits for the variant the worker makes, then for the
-		// pipeline the builders make (or takes it from them), and draws
+		// Its stand-in held, so it can't stand in: the redrawn draw skips while the worker makes its variant and builders
+		// make its pipeline, then draws once ready
 		using var gate = new System.Threading.ManualResetEventSlim( false );
 		ShaderDrawer.StandInGate = gate;
 		try
 		{
-			Assert.AreEqual( ((byte)255, (byte)0, (byte)0, (byte)255), Draw( redrawn: true, out var skippedFirst ) );
-			Assert.AreEqual( 0, skippedFirst );
+			Assert.AreEqual( ((byte)0, (byte)0, (byte)0, (byte)0), Draw( redrawn: true, out _ ) );
 			Assert.AreEqual( 0, drawer.StandInDraws );
+			Assert.IsTrue( System.Threading.SpinWait.SpinUntil( () => drawer.VariantsBeingMadeAside == 0, TimeSpan.FromSeconds( 60 ) ) );
+			Draw( redrawn: true, out _ );
+			Assert.IsTrue( Device.WaitForPendingPipelines( TimeSpan.FromSeconds( 60 ) ) );
+			Assert.AreEqual( ((byte)255, (byte)0, (byte)0, (byte)255), Draw( redrawn: true, out var skippedReady ) );
+			Assert.AreEqual( 0, skippedReady );
 			var stats = Device.DeferredPipelines;
 			Assert.AreEqual( 1, stats.Made, "the redrawn draw's pipeline was made as one the builders make" );
 			Assert.AreEqual( 0, stats.Pending );

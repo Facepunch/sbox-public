@@ -821,6 +821,9 @@ public sealed class ShaderLibrary : IDisposable
 	/// </summary>
 	public bool GeometryPrograms { get; set; }
 
+	/// <summary>Called when a new pass-module <see cref="ShaderVariant"/> is published.</summary>
+	public Action<ShaderVariant> ModuleVariantCreated { get; set; }
+
 	readonly Dictionary<string, ShaderVariant> moduleVariants = new( StringComparer.Ordinal );
 
 	ShaderVariant ModuleVariant( ShaderFile shader, ShaderMode mode, ModuleProgram program )
@@ -833,7 +836,15 @@ public sealed class ShaderLibrary : IDisposable
 
 		ShaderStage Stage( ModuleStage stage ) => stage is null ? null : new ShaderStage( this, shader, stage );
 		var variant = new ShaderVariant( this, shader, mode, Stage( program.Vertex ), Stage( program.Pixel ), Stage( program.Compute ), fromModule: true, task: Stage( program.Task ), mesh: Stage( program.Mesh ) );
-		lock ( moduleVariants ) return moduleVariants.TryAdd( key, variant ) ? variant : moduleVariants[key];
+		bool added;
+		lock ( moduleVariants )
+		{
+			added = moduleVariants.TryAdd( key, variant );
+			if ( !added ) variant = moduleVariants[key];
+		}
+
+		if ( added ) ModuleVariantCreated?.Invoke( variant );
+		return variant;
 	}
 
 	readonly record struct VariantKey( ShaderMode Mode, DynamicCombo Vertex, DynamicCombo Pixel, DynamicCombo Compute, string Constants );

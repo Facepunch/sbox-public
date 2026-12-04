@@ -952,11 +952,12 @@ public sealed partial class SurfaceShaders : IDisposable
 			}
 
 			// Publish the program before scheduling its accumulated passes so later material loads can add to them. Include
-			// the default static pass before streamed materials arrive.
+			// the default static pass before streamed materials arrive, then queue remaining passes' generic parts in the background.
 			if ( program is not null && PrepareParts )
 			{
 				if ( program.Compiled.Tier == ShaderTier.Surface ) NoteMaterial( file, program.Compiled.Material.States().Resolve( new byte[program.Compiled.Material.Size] ), SurfaceDrawKinds.Static | SurfaceDrawKinds.StaticLightmapped );
 				program.PrepareParts();
+				program.QueueProgramFallbackParts();
 			}
 			System.Threading.Interlocked.Increment( ref readyVersion );
 			return program;
@@ -1541,14 +1542,63 @@ internal sealed class SurfaceProgram : IDisposable
 
 		foreach ( var (pass, family) in chosen )
 		{
-			if ( FallbackInfo( pass, family ) is not { } info ) continue;
+			QueueFallbackForPass( pass, family, blockingLoad: true );
+		}
+	}
+
+	/// <summary>
+	/// Queue generic shader parts for every pass of this program on load, in the background (below noted fallbacks and
+	/// without holding the loading screen), so un-noted passes also fast-link on first draw.
+	/// </summary>
+	internal void QueueProgramFallbackParts()
+	{
+		if ( !device.Gpu.Capabilities.PipelineLibraries || !device.Surfaces.GenericDraws ) return;
+		List<(PassObjects Pass, SurfacePassFamilies Family)> all;
+		lock ( pipelines )
+		{
+			if ( disposed ) return;
+			all = new List<(PassObjects, SurfacePassFamilies)>( passes.Count );
+			foreach ( var pass in passes.Values ) all.Add( (pass, FamilyOfPass( pass.Pass.Name )) );
+		}
+
+		foreach ( var (pass, family) in all ) QueueFallbackForPass( pass, family, blockingLoad: false );
+	}
+
+	static SurfacePassFamilies FamilyOfPass( string name )
+	{
+		if ( name.StartsWith( ShaderPasses.Depth, StringComparison.Ordinal ) )
+			return name.Contains( "AlphaTest", StringComparison.Ordinal ) ? SurfacePassFamilies.DepthAlphaTest : SurfacePassFamilies.Depth;
+		if ( name.Contains( "Translucent", StringComparison.Ordinal ) ) return SurfacePassFamilies.ForwardTranslucent;
+		if ( name.Contains( "AlphaTest", StringComparison.Ordinal ) ) return SurfacePassFamilies.ForwardAlphaTest;
+		return SurfacePassFamilies.Forward;
+	}
+
+	void QueueFallbackForPass( PassObjects pass, SurfacePassFamilies family, bool blockingLoad )
+	{
+		var withNormals = device.Surfaces.ForwardNormals;
+		if ( FallbackInfo( pass, family, withNormals ) is { } info )
+		{
 			try
 			{
-				device.Gpu.QueueFallbackParts( info );
+				if ( blockingLoad ) device.Gpu.QueueFallbackParts( info );
+				else if ( device.Gpu.FastLinks( info ) ) device.Gpu.QueuePipelineParts( info, PipelineParts.PreRasterization | PipelineParts.FragmentShader, speculative: false, order: 500 );
 			}
 			catch ( Exception e ) when ( e is GpuException or ArgumentException or InvalidOperationException )
 			{
 				// Made again by the draw that needs it, which reports it
+			}
+		}
+
+		// Also queue the other normals-target output form in the background (e.g. cube captures or views without a normals target)
+		var color = family is SurfacePassFamilies.Forward or SurfacePassFamilies.ForwardAlphaTest;
+		if ( color && WritesNormals( pass ) && pass.PixelWithoutOutputs.Count > 0 && FallbackInfo( pass, family, !withNormals ) is { } alt && device.Gpu.FastLinks( alt ) )
+		{
+			try
+			{
+				device.Gpu.QueuePipelineParts( alt, PipelineParts.FragmentShader, speculative: false, order: 500 );
+			}
+			catch ( Exception e ) when ( e is GpuException or ArgumentException or InvalidOperationException )
+			{
 			}
 		}
 	}
@@ -1557,11 +1607,11 @@ internal sealed class SurfaceProgram : IDisposable
 	/// The shader stages of a pass's generic pipeline as a draw of <paramref name="family"/> asks for it (<see cref="Info"/>),
 	/// enough for its parts; null when it has none.
 	/// </summary>
-	GraphicsPipelineInfo? FallbackInfo( PassObjects pass, SurfacePassFamilies family )
+	GraphicsPipelineInfo? FallbackInfo( PassObjects pass, SurfacePassFamilies family, bool? withNormals = null )
 	{
 		if ( pass.Pass.Vertex is null || !pass.Vertex.IsValid ) return null;
 		var pixelStage = pass.Pixel.IsValid ? pass.Pass.Pixel : null;
-		if ( pass.Pass.Vertex.Specializations.Count == 0 && (pixelStage is null || pixelStage.Specializations.Count == 0) ) return null;
+		var hasSlots = pass.Pass.Vertex.Specializations.Count > 0 || (pixelStage is not null && pixelStage.Specializations.Count > 0);
 
 		var perPixel = pass.Pass.Name.Contains( ShaderPasses.GpuDriven, StringComparison.Ordinal ) || device.Surfaces.MaterialOffsetPerPixel;
 		var vertex = BackendContext.GenericConstants( pass.Pass.Vertex, perPixel, false, false );
@@ -1581,11 +1631,11 @@ internal sealed class SurfaceProgram : IDisposable
 			FragmentWave32 = color && !translucent && pass.SupportsForwardWave32 && SurfaceShaders.ForwardWave32,
 			ColorFormats = color ? [Format.RGBA16Float] : [],
 			Sets = pass.Sets,
-			Name = $"{Compiled.Name} {pass.Pass.Name} generic",
+			Name = hasSlots ? $"{Compiled.Name} {pass.Pass.Name} generic" : $"{Compiled.Name} {pass.Pass.Name}",
 		};
 
-		if ( color && device.Surfaces.ForwardNormals ) BackendDevice.AddNormalsTarget( ref info, pixelStage is not null && !translucent && WritesNormals( pass ) );
-		FitOutputs( ref info, pass, generic: true );
+		if ( color && (withNormals ?? device.Surfaces.ForwardNormals) ) BackendDevice.AddNormalsTarget( ref info, pixelStage is not null && !translucent && WritesNormals( pass ) );
+		FitOutputs( ref info, pass, generic: hasSlots );
 		return info;
 	}
 
@@ -1734,8 +1784,7 @@ internal sealed class SurfaceProgram : IDisposable
 	/// <summary>
 	/// A generic pipeline, only ever linked at once from its parts (<see cref="Device.LinksAtOnce"/>), never compiled whole:
 	/// none until its parts are made, which <see cref="PrepareParts"/> queues as the program's materials load (and this, if
-	/// nothing did), and a draw meanwhile waits for its own pipeline. None ever for one that can't fast-link. Under the
-	/// pipelines' lock.
+	/// nothing did). None ever for one that can't fast-link. Under the pipelines' lock.
 	/// </summary>
 	PipelineHandle LinkGeneric<TKey>( IDictionary<TKey, PipelineHandle> made, Dictionary<TKey, GraphicsPipelineInfo?> waiting, TKey key, Func<GraphicsPipelineInfo> describe )
 	{

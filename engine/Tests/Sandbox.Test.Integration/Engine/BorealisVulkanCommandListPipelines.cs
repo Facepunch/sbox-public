@@ -9,8 +9,8 @@ namespace EngineTests;
 
 /// <summary>
 /// A camera's command lists run again every frame, so on Borealis.Vulkan a draw in one whose pipeline isn't made yet has it
-/// made on the builders; with no stand-in to draw meanwhile (a game's .shader compiled at run time has none), the draw waits
-/// for it, and a dispatch makes its own: both run in the first frame that asks, nothing skipped.
+/// made on the builders and skips until ready rather than stalling the drawing thread; a dispatch runs in the first frame
+/// that asks, and once the builders finish the next frame draws without compiling on the drawing thread.
 /// </summary>
 [TestClass, DoNotParallelize]
 public class BorealisVulkanCommandListPipelinesTest
@@ -198,19 +198,19 @@ public class BorealisVulkanCommandListPipelinesTest
 			var deferred = borealis.Device.DeferredPipelines;
 			Render();
 			CollectionAssert.AreEqual( new uint[] { 70, 71, 72, 73, 74, 75, 76, 77 }, Read(), "the first frame ran the dispatch" );
+			Assert.IsTrue( borealis.Device.WaitForPendingPipelines( TimeSpan.FromSeconds( 60 ) ) );
 			var after = borealis.Device.DeferredPipelines;
-			Assert.AreEqual( deferred.SkippedDraws, after.SkippedDraws, "nothing skipped" );
 			Assert.IsTrue( after.Made > deferred.Made, $"the blit's pipeline was one the builders make: {deferred} then {after}" );
 			Assert.AreEqual( 0, after.Pending );
 
-			// Made: the next frame makes nothing on the thread drawing it
+			// Made: the next frame makes nothing on the thread drawing it and skips nothing
 			var compiles = new ThreadCompiles( Environment.CurrentManagedThreadId );
 			borealis.Device.Profiler = compiles;
 			written.SetData( new uint[8] );
 			Render();
 			CollectionAssert.AreEqual( new uint[] { 70, 71, 72, 73, 74, 75, 76, 77 }, Read() );
 			Assert.AreEqual( 0, compiles.Made );
-			Assert.AreEqual( deferred.SkippedDraws, borealis.Device.DeferredPipelines.SkippedDraws );
+			Assert.AreEqual( after.SkippedDraws, borealis.Device.DeferredPipelines.SkippedDraws );
 			Assert.AreEqual( 0, borealis.ValidationErrors );
 		}
 		finally

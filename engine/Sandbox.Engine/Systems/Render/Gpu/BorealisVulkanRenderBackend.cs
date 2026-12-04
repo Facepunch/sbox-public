@@ -200,15 +200,16 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			depth--;
 			if ( depth >= started.Length || started[depth] == 0 ) return;
 			var ms = System.Diagnostics.Stopwatch.GetElapsedTime( started[depth] ).TotalMilliseconds;
+			var what = Borealis.Vulkan.Device.CurrentCompileName is { Length: > 0 } compileName ? $" ({compileName})" : "";
 			if ( !ThreadSafe.IsRenderThread )
 			{
-				if ( ms > SlowWorkerCompileMs ) Log.Warning( $"{System.Threading.Thread.CurrentThread.Name} took {ms:F1} ms making a pipeline or shader module while recording{FirstStack( ref saidSlowWorkerCompile )}" );
+				if ( ms > SlowWorkerCompileMs ) Log.Warning( $"{System.Threading.Thread.CurrentThread.Name} took {ms:F1} ms making a pipeline or shader module{what} while recording{FirstStack( ref saidSlowWorkerCompile )}" );
 				return;
 			}
 
 			System.Threading.Interlocked.Increment( ref renderThreadCompiles );
 			RenderThreadCompileTiming.AddMillisecondsFromAnyThread( ms );
-			if ( ms > SlowRenderThreadCompileMs ) Log.Warning( $"The render thread waited {ms:F1} ms making a pipeline or shader module, which it should never make{FirstStack( ref saidSlowRenderThreadCompile )}" );
+			if ( ms > SlowRenderThreadCompileMs ) Log.Warning( $"The render thread waited {ms:F1} ms making a pipeline or shader module{what}, which it should never make{FirstStack( ref saidSlowRenderThreadCompile )}" );
 		}
 	}
 

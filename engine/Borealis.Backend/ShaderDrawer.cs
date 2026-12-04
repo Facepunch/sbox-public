@@ -1348,19 +1348,20 @@ public sealed partial class ShaderDrawer : IDisposable
 	}
 
 	/// <summary>
-	/// Queue a stand-in's pre-rasterisation and fragment parts on the builders (<see cref="Device.QueuePipelineParts"/>): they
+	/// Queue a stand-in's pre-rasterisation and fragment parts on the builders (<see cref="Device.QueueFallbackParts"/>): they
 	/// don't depend on the formats, so any draw's pipeline of it then links at once (<see cref="StandInPipeline"/>).
 	/// </summary>
 	internal static void QueueStandInParts( Device gpu, ShaderVariant standIn )
 	{
 		if ( standIn?.Vertex?.Bytecode is null || standIn.Mesh is not null ) return;
 		var info = GraphicsInfo( standIn, Format.RGBA8Unorm, Format.Unknown, 1, null, PrimitiveTopology.TriangleList, null, false, OverlayStencil.None );
-		gpu.QueuePipelineParts( info, PipelineParts.PreRasterization | PipelineParts.FragmentShader, order: int.MinValue );
+		if ( gpu.FastLinks( info ) ) gpu.QueueFallbackParts( info );
+		else gpu.QueuePipelineParts( info, PipelineParts.PreRasterization | PipelineParts.FragmentShader, order: int.MinValue );
 	}
 
 	/// <summary>
 	/// A stand-in's pipeline for a draw, by reflection (<see cref="Pipeline"/>'s, kept with them), made now when it links at
-	/// once from its parts (<see cref="Device.LinksAtOnce"/>); invalid while they aren't made, and the draw waits for its own.
+	/// once from its parts (<see cref="Device.LinksAtOnce"/>); invalid while they aren't made.
 	/// </summary>
 	PipelineHandle StandInPipeline( ShaderVariant standIn, Format color, Format depth, int samples, VertexStreamLayout layout, PrimitiveTopology topology, OverlayStencil stencil )
 	{
@@ -1409,7 +1410,6 @@ public sealed partial class ShaderDrawer : IDisposable
 	{
 		var variant = VariantOrAside( shader, attributes, mode, aside: true );
 		var standIn = variant is null && (variant = PendingStandIn( shader, attributes, mode, color, depth, samples, null, PrimitiveTopology.TriangleList )) is not null;
-		if ( variant is null && pendingAside ) variant = WaitForVariant( shader, attributes, mode );
 		if ( variant?.Vertex?.Bytecode is null ) return false;
 
 		var ids = BindForDraw( list, variant, attributes, color, depth, samples, null, PrimitiveTopology.TriangleList, viewport, shader, mode, standIn );
@@ -1443,7 +1443,6 @@ public sealed partial class ShaderDrawer : IDisposable
 	{
 		var variant = VariantOrAside( shader, attributes, mode, aside: true );
 		var standIn = variant is null && (variant = PendingStandIn( shader, attributes, mode, color, depth, samples, layout, topology )) is not null;
-		if ( variant is null && pendingAside ) variant = WaitForVariant( shader, attributes, mode );
 		if ( variant?.Vertex?.Bytecode is null ) return false;
 
 		// A vertex stage that expands primitives (where the .shader had a geometry stage) runs its vertices once per
@@ -1485,7 +1484,6 @@ public sealed partial class ShaderDrawer : IDisposable
 	{
 		var variant = VariantOrAside( shader, attributes, mode, aside: true );
 		var standIn = variant is null && (variant = PendingStandIn( shader, attributes, mode, color, depth, samples, layout, PrimitiveTopology.TriangleList )) is not null;
-		if ( variant is null && pendingAside ) variant = WaitForVariant( shader, attributes, mode );
 		if ( variant?.Vertex?.Bytecode is null || variant.Expansion.Expands ) return false;
 
 		var ids = BindForDraw( list, variant, attributes, color, depth, samples, layout, PrimitiveTopology.TriangleList, viewport, shader, mode, standIn );
@@ -1507,7 +1505,6 @@ public sealed partial class ShaderDrawer : IDisposable
 		var layout = draw.Vertices.IsValid ? draw.Layout : null;
 		var variant = VariantOrAside( shader, attributes, mode, aside: true );
 		var standIn = variant is null && (variant = PendingStandIn( shader, attributes, mode, color, depth, samples, layout, draw.Topology )) is not null;
-		if ( variant is null && pendingAside ) variant = WaitForVariant( shader, attributes, mode );
 		if ( variant?.Vertex?.Bytecode is null ) return false;
 
 		var indirect = draw.Arguments.IsValid;
@@ -1942,7 +1939,8 @@ public sealed partial class ShaderDrawer : IDisposable
 	/// <summary>
 	/// A graphics pipeline for the reflection path (cached here) or for a material object's sets (the object keeps it). For
 	/// draws <paramref name="redrawn"/> every frame (<see cref="RedrawnEveryFrame"/>) one not made yet is made on the device's
-	/// workers (a draw with no stand-in waits for it as it binds it); those are kept apart from the ones other draws wait for.
+	/// workers (a draw with no stand-in skips unless <see cref="CommandList.WaitForPipelines"/> is set); those are kept apart
+	/// from the ones other draws wait for.
 	/// </summary>
 	PipelineHandle Pipeline( ShaderVariant variant, Format color, Format depth, int samples, VertexStreamLayout layout, PrimitiveTopology topology, BindingLayoutHandle[] sets, ToolsPass tools, bool ids, bool redrawn, OverlayStencil stencil )
 	{

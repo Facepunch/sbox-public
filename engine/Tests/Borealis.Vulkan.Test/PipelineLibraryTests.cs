@@ -239,7 +239,7 @@ public class PipelineLibraryTests : GpuTest
 
 	/// <summary>
 	/// A pipeline made on the builders when its parts aren't made: creating it doesn't wait, and a list that binds it before
-	/// it's made waits for it, making it itself when no builder has started it, then draws; nothing is skipped. One whose
+	/// it's made skips its draws rather than stalling the recording thread. Once the builders finish, draws draw; one whose
 	/// parts are all made links at once.
 	/// </summary>
 	[TestMethod]
@@ -256,9 +256,10 @@ public class PipelineLibraryTests : GpuTest
 		Assert.IsFalse( Device.IsReady( pipeline ), "nothing was made yet: the builders make it" );
 
 		var target = Device.CreateTexture( TextureInfo.RenderTarget( 64, 64, Format.RGBA8Unorm, name: "Target" ) );
-		int Draw( ImageLayout from, out int skipped, out int waited )
+		int Draw( ImageLayout from, bool wait, out int skipped, out int waited )
 		{
 			var list = Device.BeginCommandList( QueueType.Graphics, "Draw" );
+			list.WaitForPipelines = wait;
 			list.Barrier( TextureBarrier.Transition( target, from, ImageLayout.ColorTarget, PipelineStage.ColorTargetOutput, MemoryAccess.None, PipelineStage.ColorTargetOutput, MemoryAccess.ColorTargetWrite ) );
 			list.BeginRendering( [ColorTarget.Of( target, System.Numerics.Vector4.Zero )] );
 			list.SetViewport( 0, 0, 64, 64 );
@@ -276,10 +277,16 @@ public class PipelineLibraryTests : GpuTest
 
 		try
 		{
-			// The builders held, so the list makes it
-			Assert.AreEqual( 1, Draw( ImageLayout.Undefined, out var skippedFirst, out var waitedFirst ), "drawn" );
-			Assert.AreEqual( 0, skippedFirst );
-			Assert.AreEqual( 1, waitedFirst, "waited for" );
+			// Default command lists skip while builders are held so live frames never stall
+			Assert.AreEqual( 0, Draw( ImageLayout.Undefined, wait: false, out var skippedFirst, out var waitedFirst ), "skipped while building" );
+			Assert.AreEqual( 1, skippedFirst );
+			Assert.AreEqual( 0, waitedFirst );
+			Assert.IsFalse( Device.IsReady( pipeline ) );
+
+			// Command lists with WaitForPipelines (one-shot captures / -wait-for-shaders) wait and draw
+			Assert.AreEqual( 1, Draw( ImageLayout.ColorTarget, wait: true, out var skippedWait, out var waitedDraw ), "waited and drew when asked" );
+			Assert.AreEqual( 0, skippedWait );
+			Assert.AreEqual( 1, waitedDraw );
 			Assert.IsTrue( Device.IsReady( pipeline ) );
 		}
 		finally
@@ -287,14 +294,16 @@ public class PipelineLibraryTests : GpuTest
 			Device.HoldBuilders = false;
 		}
 
-		Assert.AreEqual( 1, Draw( ImageLayout.ColorTarget, out var skippedAfter, out var waitedAfter ) );
+		Assert.IsTrue( Device.WaitForPendingPipelines( TimeSpan.FromSeconds( 60 ) ) );
+		Assert.IsTrue( Device.IsReady( pipeline ) );
+		Assert.AreEqual( 1, Draw( ImageLayout.ColorTarget, wait: false, out var skippedAfter, out var waitedAfter ) );
 		Assert.AreEqual( 0, skippedAfter + waitedAfter );
 
 		var stats = Device.DeferredPipelines;
 		Assert.AreEqual( 1, stats.Made );
 		Assert.AreEqual( 0, stats.Pending );
 		Assert.AreEqual( 1, stats.Waits );
-		Assert.AreEqual( 0, stats.SkippedDraws );
+		Assert.AreEqual( 1, stats.SkippedDraws );
 
 		// The same again links its made parts at once
 		if ( Device.Capabilities.PipelineLibraries ) Assert.IsTrue( Device.IsReady( Device.CreateGraphicsPipeline( info ) ) );

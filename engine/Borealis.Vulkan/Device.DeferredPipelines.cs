@@ -69,8 +69,8 @@ public sealed unsafe partial class Device
 	/// <summary>
 	/// Make pipelines marked <see cref="GraphicsPipelineInfo.MadeOnBuilders"/> on the builder threads, so the pipelines a frame
 	/// asks for are made in parallel and a draw with a fallback draws with it meanwhile; a draw that binds one before it's made
-	/// waits for it (<see cref="WaitForPipeline"/>). Off with <c>-no-pipeline-builders</c> or <c>BOREALIS_PIPELINE_BUILDERS=0</c>:
-	/// each is made where it's asked for.
+	/// skips unless <see cref="CommandList.WaitForPipelines"/> is set (which waits via <see cref="WaitForPipeline"/>). Off with
+	/// <c>-no-pipeline-builders</c> or <c>BOREALIS_PIPELINE_BUILDERS=0</c>: each is made where it's asked for.
 	/// </summary>
 	public bool PipelinesOnBuilders { get; set; } = !Environment.GetCommandLineArgs().Contains( "-no-pipeline-builders", StringComparer.OrdinalIgnoreCase )
 		&& Environment.GetEnvironmentVariable( "BOREALIS_PIPELINE_BUILDERS" ) != "0";
@@ -189,11 +189,9 @@ public sealed unsafe partial class Device
 	/// </summary>
 	public bool FastLinks( in GraphicsPipelineInfo info ) => UsesLibraries( info ) && !info.MeshShader.IsValid && !LinksOptimisedAtOnce( info );
 
-	/// <summary>Whether the pipeline can link immediately from its cached pre-rasterisation and fragment shader parts.</summary>
-	public bool LinksAtOnce( in GraphicsPipelineInfo info )
+	/// <summary>Whether the pre-rasterisation and fragment shader parts a pipeline links are made, so linking it is quick.</summary>
+	bool ShaderPartsReady( in GraphicsPipelineInfo info, ulong layout )
 	{
-		if ( !FastLinks( info ) ) return false;
-		var layout = PipelineLayout( info.Sets, graphics: true );
 		var preRasterization = PreRasterizationKey( info, layout, out _, out _ );
 		var fragment = FragmentKey( info, layout, out _ );
 		lock ( partLock )
@@ -201,6 +199,13 @@ public sealed unsafe partial class Device
 			return preRasterizationParts.TryGetValue( preRasterization, out var vertex ) && vertex.Ready && vertex.Failed is null
 				&& fragmentParts.TryGetValue( fragment, out var pixel ) && pixel.Ready && pixel.Failed is null;
 		}
+	}
+
+	/// <summary>Whether the pipeline can link immediately from its cached pre-rasterisation and fragment shader parts.</summary>
+	public bool LinksAtOnce( in GraphicsPipelineInfo info )
+	{
+		if ( !FastLinks( info ) ) return false;
+		return ShaderPartsReady( info, PipelineLayout( info.Sets, graphics: true ) );
 	}
 
 	/// <summary>

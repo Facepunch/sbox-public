@@ -948,6 +948,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		Shaders.IsSlangCompiled = Borealis.Slang.ShaderFormat.IsSlangCompiledFile;
 		SlangPasses = SlangPassesByDefault;
 		Defaults = new ShaderDefaults( gpu );
+		Shaders.ModuleVariantCreated = QueueVariantGenericParts;
 
 		// Bindless buffers shaders may read: nothing animated, no pipeline texture indices
 		gpu.SetBindlessBuffer( ShaderAbi.BindlessVertexCache, Defaults.Storage );
@@ -2464,7 +2465,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	readonly ConditionalWeakTable<BackendMaterial, CompilingStandIn> compilingStandIns = new();
 
 	/// <summary>
-	/// Use the standard surface with the material's own inputs while an eligible opaque package shader compiles. Cache the
+	/// Use the standard surface with the material's own inputs while an eligible opaque shader compiles. Cache the
 	/// stand-in per material layout and retry unknown pixel state as stages compile.
 	/// </summary>
 	internal SurfaceMaterial CompilingStandInFor( BackendMaterial material )
@@ -2478,11 +2479,11 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			if ( compilingStandIns.TryGetValue( material, out known ) && known.Current( version, compiled ) ) return known.Material;
 			SurfaceMaterial made = null;
 			var decided = true;
-			if ( material.File is { } file && material.Shader is { Outdated: not null, Modes.Count: > 0 } shader && Shaders.Modules is { } modules && modules.CoveredByStandardSurface( shader ) && Surfaces.HasConversions )
+			if ( material.Shader is { Modes.Count: > 0 } shader && Shaders.Modules is { } modules && modules.CoveredByStandardSurface( shader ) && Surfaces.HasConversions )
 			{
 				var state = Shaders.PixelState( shader, shader.Modes[0].Name, material.Features );
 				if ( state is null ) decided = false;
-				else if ( !state.Translucent ) made = StandInSurface( material, file );
+				else if ( !state.Translucent ) made = StandInSurface( material );
 			}
 
 			compilingStandIns.AddOrUpdate( material, new CompilingStandIn( version, decided, compiled, made ) );
@@ -2491,16 +2492,126 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	}
 
 	/// <summary>
-	/// <paramref name="material"/>'s file drawn as the standard surface (<see cref="CompilingStandInFor"/>), each texture the
-	/// one the material binds for the shader variable the file names it for: what the material draws with, set in code or
-	/// not, rather than the file's path read again.
+	/// <paramref name="material"/> drawn as the standard surface (<see cref="CompilingStandInFor"/>), using the material's
+	/// bound 2D textures (aliasing common color/normal names when <c>g_tColor</c>/<c>g_tNormal</c> aren't bound) and values,
+	/// whether loaded from a <c>.vmat</c> file or created in code.
 	/// </summary>
-	internal SurfaceMaterial StandInSurface( BackendMaterial material, MaterialFile file )
+	internal SurfaceMaterial StandInSurface( BackendMaterial material, MaterialFile file = null )
 	{
-		var standard = new MaterialFile { Name = file.Name, Shader = CompilingStandInShader, Ints = file.Ints, Floats = file.Floats, Vectors = file.Vectors, Textures = file.Textures, IntAttributes = file.IntAttributes, ShaderVersion = file.ShaderVersion };
+		file ??= material.File;
 		var textures = material.Textures;
-		return Converted( $"{material.Name} (stand-in)", standard, loadTexture: ( variable, _ ) => variable is not null && textures.TryGetValue( variable, out var bound ) && bound is { IsValid: true } ? bound : null );
+
+		var ints = file?.Ints is { Count: > 0 } fi ? new Dictionary<string, int>( fi, StringComparer.OrdinalIgnoreCase ) : new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
+		if ( material.Shader?.Features?.StaticCombos is { Length: > 0 } combos && material.Features is { Length: > 0 } featureValues )
+		{
+			var count = Math.Min( combos.Length, featureValues.Length );
+			for ( int i = 0; i < count; i++ )
+			{
+				if ( featureValues[i] != 0 ) ints[combos[i].Name] = featureValues[i];
+			}
+		}
+
+		var floats = file?.Floats is { Count: > 0 } ff ? new Dictionary<string, float>( ff, StringComparer.OrdinalIgnoreCase ) : new Dictionary<string, float>( StringComparer.OrdinalIgnoreCase );
+		var vectors = file?.Vectors is { Count: > 0 } fv ? new Dictionary<string, float[]>( fv, StringComparer.OrdinalIgnoreCase ) : new Dictionary<string, float[]>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var (name, value) in material.CodeValues )
+		{
+			if ( value is null || value.Length == 0 ) continue;
+			if ( value.Length == 1 ) floats[name] = value[0];
+			else vectors[name] = value;
+		}
+
+		var fileTextures = file?.Textures is { Count: > 0 } ft ? new Dictionary<string, string>( ft, StringComparer.OrdinalIgnoreCase ) : new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var (name, bound) in textures )
+		{
+			if ( IsStandInTexture2D( bound ) && !fileTextures.ContainsKey( name ) ) fileTextures[name] = name;
+		}
+
+		var colorFallback = HasStandInTexture2D( textures, "g_tColor" ) ? null : FindStandInColor( textures );
+		if ( colorFallback is not null ) fileTextures["g_tColor"] = colorFallback.Name ?? "stand-in";
+		var normalFallback = HasStandInTexture2D( textures, "g_tNormal" ) ? null : FindStandInNormal( textures );
+		if ( normalFallback is not null ) fileTextures["g_tNormal"] = normalFallback.Name ?? "stand-in";
+
+		GpuTexture Load( string variable, string _ )
+		{
+			if ( variable is null ) return null;
+			if ( textures.TryGetValue( variable, out var bound ) && IsStandInTexture2D( bound ) ) return bound;
+			if ( string.Equals( variable, "g_tColor", StringComparison.OrdinalIgnoreCase ) ) return colorFallback;
+			if ( string.Equals( variable, "g_tNormal", StringComparison.OrdinalIgnoreCase ) ) return normalFallback;
+			return null;
+		}
+
+		var standard = new MaterialFile
+		{
+			Name = file?.Name ?? material.Name,
+			Shader = CompilingStandInShader,
+			Ints = ints,
+			Floats = floats,
+			Vectors = vectors,
+			Textures = fileTextures,
+			IntAttributes = file?.IntAttributes ?? new Dictionary<string, int>(),
+			ShaderVersion = file?.ShaderVersion ?? 0,
+		};
+
+#pragma warning disable CA2000 // Returned to the caller, which caches it with the material
+		if ( Converted( $"{material.Name} (stand-in)", standard, loadTexture: Load ) is { } converted ) return converted;
+#pragma warning restore CA2000
+
+		// A custom shader's feature value may fall outside complex.shader's range: retry with only safe render features.
+		var safeInts = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
+		if ( ints.TryGetValue( "F_ALPHA_TEST", out var alphaTest ) && alphaTest != 0 ) safeInts["F_ALPHA_TEST"] = 1;
+		if ( ints.TryGetValue( BackendMaterial.RenderBackfaces, out var backfaces ) && backfaces != 0 ) safeInts[BackendMaterial.RenderBackfaces] = 1;
+		var minimal = new MaterialFile
+		{
+			Name = standard.Name,
+			Shader = CompilingStandInShader,
+			Ints = safeInts,
+			Floats = floats,
+			Vectors = vectors,
+			Textures = fileTextures,
+			IntAttributes = standard.IntAttributes,
+			ShaderVersion = standard.ShaderVersion,
+		};
+		return Converted( $"{material.Name} (stand-in)", minimal, loadTexture: Load );
 	}
+
+	static bool IsStandInTexture2D( BackendTexture texture ) => texture is { IsValid: true, Dimension: TextureDimension.Texture2D, IsArray: false };
+
+	static bool HasStandInTexture2D( IReadOnlyDictionary<string, BackendTexture> textures, string name ) =>
+		textures.TryGetValue( name, out var bound ) && IsStandInTexture2D( bound );
+
+	static BackendTexture FindStandInColor( IReadOnlyDictionary<string, BackendTexture> textures )
+	{
+		BackendTexture fallback = null;
+		foreach ( var (name, texture) in textures )
+		{
+			if ( !IsStandInTexture2D( texture ) ) continue;
+			if ( (ContainsWord( name, "Color" ) || ContainsWord( name, "Albedo" ) || ContainsWord( name, "Diffuse" ) || ContainsWord( name, "Base" ))
+				&& !ContainsWord( name, "Mask" ) && !ContainsWord( name, "Tint" ) && !ContainsWord( name, "Lightmap" ) && !ContainsWord( name, "Detail" ) )
+				return texture;
+			if ( fallback is null && !IsAuxiliaryTextureName( name ) ) fallback = texture;
+		}
+
+		return fallback;
+	}
+
+	static BackendTexture FindStandInNormal( IReadOnlyDictionary<string, BackendTexture> textures )
+	{
+		foreach ( var (name, texture) in textures )
+		{
+			if ( IsStandInTexture2D( texture ) && (ContainsWord( name, "Normal" ) || ContainsWord( name, "Bump" )) ) return texture;
+		}
+
+		return null;
+	}
+
+	static bool IsAuxiliaryTextureName( string name ) =>
+		ContainsWord( name, "Normal" ) || ContainsWord( name, "Bump" ) || ContainsWord( name, "Rough" ) || ContainsWord( name, "Metal" )
+		|| ContainsWord( name, "Mask" ) || ContainsWord( name, "AO" ) || ContainsWord( name, "Spec" ) || ContainsWord( name, "Env" )
+		|| ContainsWord( name, "Lightmap" ) || ContainsWord( name, "Detail" ) || ContainsWord( name, "Flow" ) || ContainsWord( name, "Warp" )
+		|| ContainsWord( name, "Noise" ) || ContainsWord( name, "Scene" ) || ContainsWord( name, "Depth" ) || ContainsWord( name, "Shadow" )
+		|| ContainsWord( name, "Opacity" ) || ContainsWord( name, "Phong" );
+
+	static bool ContainsWord( string name, string word ) => name.Contains( word, StringComparison.OrdinalIgnoreCase );
 
 	/// <summary>A material file of a shader that sets nothing: the shader's (the surface's) defaults.</summary>
 	static MaterialFile EmptyMaterial( string shader ) => new()
@@ -3113,9 +3224,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 		var generic = info with
 		{
-			VertexConstants = Generic( info.VertexConstants, vertex ),
-			FragmentConstants = Generic( info.FragmentConstants, fragment ),
-			MeshConstants = Generic( info.MeshConstants, mesh ),
+			VertexConstants = GenericConstants( info.VertexConstants, vertex ),
+			FragmentConstants = GenericConstants( info.FragmentConstants, fragment ),
+			MeshConstants = GenericConstants( info.MeshConstants, mesh ),
 			MadeOnBuilders = false,
 			Name = $"{info.Name} generic",
 		};
@@ -3151,20 +3262,75 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		{
 			lock ( pipelines ) return genericPipelines.TryGetValue( genericKey, out var linked ) ? linked : unlinkedGenerics.TryGetValue( genericKey, out var unlinked ) ? LinkGeneric( genericKey, unlinked ) : default;
 		};
+	}
 
-		// A stage's constants with its slots' left out and their switches off
-		static SpecializationConstant[] Generic( SpecializationConstant[] constants, SpecializationConstant[] switches )
+	/// <summary>
+	/// Queue a pass-module variant's generic fallback shader parts as soon as the variant is created, so
+	/// <see cref="LinkGeneric"/> succeeds at the first draw instead of waiting.
+	/// </summary>
+	void QueueVariantGenericParts( ShaderVariant variant )
+	{
+		if ( stopLoadPipelines || !Gpu.Capabilities.PipelineLibraries || !Surfaces.GenericDraws ) return;
+		if ( variant?.Vertex?.Bytecode is null || variant.Mesh is not null ) return;
+
+		var vertexSwitches = variant.Vertex.GenericConstants;
+		var fragmentSwitches = variant.Pixel?.GenericConstants;
+		if ( vertexSwitches is null && fragmentSwitches is null ) return;
+
+		try
 		{
-			if ( switches is null ) return constants;
-			var kept = new List<SpecializationConstant>();
-			foreach ( var c in constants ?? [] )
-			{
-				if ( !Array.Exists( switches, s => s.Id == c.Id + Borealis.Slang.CompiledStage.BakedSwitchOffset ) ) kept.Add( c );
-			}
+			var sets = MaterialCache.LayoutOf( variant, immediate: false ).Sets;
+			var vertexConstants = GenericConstants( variant.Vertex.Constants, vertexSwitches );
+			var fragmentConstants = variant.Pixel is null ? null : GenericConstants( variant.Pixel.Constants, fragmentSwitches );
 
-			kept.AddRange( switches );
-			return [.. kept];
+			var withNormals = Surfaces.ForwardNormals;
+			var writesNormals = variant.Pixel is not null && WritesNormals( variant );
+			QueueVariantFallback( variant, sets, vertexConstants, fragmentConstants, withNormals && writesNormals, blockingLoad: true );
+			if ( writesNormals ) QueueVariantFallback( variant, sets, vertexConstants, fragmentConstants, !withNormals, blockingLoad: false );
 		}
+		catch ( Exception e ) when ( e is GpuException or ArgumentException or InvalidOperationException )
+		{
+			// Made again by the draw that needs it, which reports it
+		}
+	}
+
+	void QueueVariantFallback( ShaderVariant variant, BindingLayoutHandle[] sets, SpecializationConstant[] vertexConstants, SpecializationConstant[] fragmentConstants, bool normals, bool blockingLoad )
+	{
+		var info = new GraphicsPipelineInfo
+		{
+			VertexShader = variant.Vertex.Module,
+			VertexEntry = variant.Vertex.Bytecode.EntryPoint( ShaderProgramType.Vertex ),
+			VertexConstants = vertexConstants,
+			FragmentShader = variant.Pixel is null ? default : variant.Pixel.Module,
+			FragmentEntry = variant.Pixel?.Bytecode?.EntryPoint( ShaderProgramType.Pixel ),
+			FragmentConstants = fragmentConstants,
+			ColorFormats = [Format.RGBA16Float],
+			Sets = sets,
+			DepthClamp = !variant.State.DepthClip,
+			Name = $"{variant} generic",
+		};
+
+		if ( normals ) AddNormalsTarget( ref info, writes: true );
+		var coverage = variant.Pixel is not null && info.FragmentShader.IsValid && Gpu.NeverFastLinks( info.FragmentShader );
+		FitOutputs( ref info, variant.Pixel, coverage );
+		if ( !Gpu.FastLinks( info ) ) return;
+
+		if ( blockingLoad ) Gpu.QueueFallbackParts( info );
+		else Gpu.QueuePipelineParts( info, PipelineParts.FragmentShader, speculative: false, order: 500 );
+	}
+
+	// A stage's constants with its slots' left out and their switches off
+	static SpecializationConstant[] GenericConstants( SpecializationConstant[] constants, SpecializationConstant[] switches )
+	{
+		if ( switches is null ) return constants;
+		var kept = new List<SpecializationConstant>();
+		foreach ( var c in constants ?? [] )
+		{
+			if ( !Array.Exists( switches, s => s.Id == c.Id + Borealis.Slang.CompiledStage.BakedSwitchOffset ) ) kept.Add( c );
+		}
+
+		kept.AddRange( switches );
+		return [.. kept];
 	}
 
 	// A generic pass-module pipeline linked from its parts when they're all made; none otherwise. Under the pipelines' lock

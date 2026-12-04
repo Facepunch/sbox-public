@@ -196,8 +196,15 @@ public sealed unsafe class CommandList
 	bool skippingDraws;
 	PipelineHandle skippingPipeline;
 
-	/// <summary>Whether draws are being skipped: the bound pipeline failed to make.</summary>
+	/// <summary>Whether draws are being skipped: the bound pipeline failed to make or is still building.</summary>
 	public bool SkippingDraws => skippingDraws;
+
+	/// <summary>
+	/// Wait for deferred graphics pipelines (<see cref="GraphicsPipelineInfo.MadeOnBuilders"/>) when bound instead of
+	/// skipping draws until ready: for one-shot captures (<c>RenderToBitmap</c>, cube captures) and <c>-wait-for-shaders</c>.
+	/// </summary>
+	public bool WaitForPipelines { get; set; }
+
 	int skippedDraws, waitedPipelines;
 
 	// The dynamic render state last set (RenderStateBits), and whether any has been since the list began
@@ -259,6 +266,7 @@ public sealed unsafe class CommandList
 		viewSet = 0;
 		renderStateSet = false;
 		skippingDraws = false;
+		WaitForPipelines = false;
 		skippedDraws = 0;
 		waitedPipelines = 0;
 		Submitted = default;
@@ -1347,23 +1355,19 @@ public sealed unsafe class CommandList
 		if ( record.BindPoint == Bindings.Vk.BindPointCompute ) OutsideRendering();
 		FlushBarriers( work: false );
 
-		// One the builders are still making (GraphicsPipelineInfo.MadeOnBuilders) is waited for; one that failed has its draws
-		// skipped until another is bound
+		// One the builders are still making (GraphicsPipelineInfo.MadeOnBuilders) is waited for only when WaitForPipelines is
+		// set (one-shot captures, -wait-for-shaders); otherwise draws are skipped until ready so recording threads never stall.
 		var vkPipeline = Volatile.Read( ref record.Pipeline );
+		if ( vkPipeline == 0 && WaitForPipelines && record.BindPoint == Bindings.Vk.BindPointGraphics && !record.Failed )
+		{
+			waitedPipelines++;
+			if ( device.WaitForPipeline( pipeline ) ) vkPipeline = Volatile.Read( ref record.Pipeline );
+		}
+
 		lastBindPoint = record.BindPoint;
 		if ( vkPipeline == 0 )
 		{
 			if ( record.BindPoint == Bindings.Vk.BindPointCompute ) throw new InvalidOperationException( "Compute pipelines are always made whole" );
-			waitedPipelines++;
-			if ( device.WaitForPipeline( pipeline ) )
-			{
-				record = ref device.Get( pipeline );
-				vkPipeline = Volatile.Read( ref record.Pipeline );
-			}
-		}
-
-		if ( vkPipeline == 0 )
-		{
 			skippingDraws = true;
 			skippingPipeline = pipeline;
 		}

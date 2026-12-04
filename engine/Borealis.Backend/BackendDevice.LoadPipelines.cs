@@ -190,6 +190,7 @@ public sealed partial class BackendDevice
 	void StopLoadPipelines()
 	{
 		stopLoadPipelines = true;
+		Shaders.ModuleVariantCreated = null;
 		try
 		{
 			loadPipelines?.Wait();

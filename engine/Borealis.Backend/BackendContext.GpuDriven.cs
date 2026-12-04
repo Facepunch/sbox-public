@@ -16,6 +16,10 @@ internal sealed partial class BackendContext
 {
 	static readonly StringToken GpuDrivenConstantsName = new( "BorealisGpuDriven_t" );
 
+	// GPU-driven pipeline keys already observed ready on this context, avoiding per-batch cache.Get in steady state.
+	readonly HashSet<(ShaderVariant Variant, bool PerDraw, Format Color, Format Depth, int Samples, bool DepthOnly, bool Normals, ToolsPass Tools, OverlayStencil Stencil)> readyGpuDrivenStandIns = new();
+	long readyGpuDrivenStandInsGeneration;
+
 	/// <summary>The table slots <c>sbox/gpu_driven.slangh</c>'s <c>BorealisGpuDriven_t</c> holds (<see cref="HandFilledConstants"/>).</summary>
 	[StructLayout( LayoutKind.Sequential )]
 	internal struct GpuDrivenConstants
@@ -508,6 +512,51 @@ internal sealed partial class BackendContext
 				if ( device.GpuDrivenMaterialBuckets && !depthOnly && batch.OwnAttributes is null )
 				{
 					pixelMaterial = MaterialRecord( tables, m, variant.Pixel, geometry.UncompressedTangentFrame );
+				}
+
+				// While an eligible shader's GPU-driven pipeline (and generic fallback) are still building on the builders, kick
+				// off the build and leave this batch to the CPU-driven path so CompilingStandInFor draws it instead of skipping.
+				if ( device.CompilingStandIns && !device.WaitsForAllPipelines )
+				{
+					var shaderGen = device.Shaders.FilesGeneration;
+					if ( readyGpuDrivenStandInsGeneration != shaderGen )
+					{
+						readyGpuDrivenStandIns.Clear();
+						readyGpuDrivenStandInsGeneration = shaderGen;
+					}
+
+					var perDraw = pixelMaterial != 0;
+					var targetColor = noColor ? Format.Unknown : color;
+					var hasNormals = !noColor && color != Format.Unknown && r.Normals is not null;
+					var toolsPass = noColor || color == Format.Unknown ? ToolsPass.None : ToolsViewStage.ReadyPass( device.Shaders, ToolsPass );
+					var readyKey = (variant, perDraw, targetColor, depth, samples, depthOnly, hasNormals, toolsPass, stencil);
+					if ( !readyGpuDrivenStandIns.Contains( readyKey ) )
+					{
+						if ( device.Shaders.Modules?.CoveredByStandardSurface( shader ) != true )
+						{
+							readyGpuDrivenStandIns.Add( readyKey );
+						}
+						else
+						{
+							var pulledLayout = perDraw ? device.PulledLayoutMaterialPerDraw : device.PulledLayout;
+							var pipelineKey = new MaterialObjectCache.Key( m, variant, pulledLayout, targetColor, depth, samples, depthOnly, true, Normals: hasNormals, Tools: toolsPass, Stencil: stencil );
+							var materialObject = cache.Get( pipelineKey, immediate: false, (device, pulledLayout, pipelineKey, perDraw), static ( s, l ) => s.device.Pipeline( s.pipelineKey.Variant, s.pulledLayout, s.pipelineKey.Color, s.pipelineKey.Depth, s.pipelineKey.Samples, s.pipelineKey.DepthOnly, l.Sets, s.perDraw, normals: s.pipelineKey.Normals, tools: s.pipelineKey.Tools, stencil: s.pipelineKey.Stencil ) );
+							if ( Gpu.IsReady( materialObject.Pipeline ) )
+							{
+								readyGpuDrivenStandIns.Add( readyKey );
+							}
+							else
+							{
+#pragma warning disable CA2000 // The device keeps it with the material
+								if ( !cache.Fallback( materialObject.Pipeline ).IsValid && device.CompilingStandInFor( m ) is not null )
+#pragma warning restore CA2000
+								{
+									LeftCpuDriven( shader, mode, "pipeline compiling" );
+									continue;
+								}
+							}
+						}
+					}
 				}
 
 				var bucket = FindBucket( variant, batch.ObjectAttributes, lastKey, depthOnly, noColor, pixelMaterial, m, mode, stencil, batch.Skinned, batch.OwnAttributes );

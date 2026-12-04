@@ -316,8 +316,8 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	/// Whether what a view draws every frame it's drawn (its command lists, stage events, early post processing and screen
 	/// panels; the window's UI overlay too) has the pipelines it asks for made on the device's builders, in parallel
 	/// (<see cref="Borealis.RedrawnEveryFrame"/>), drawing with a fallback meanwhile (a surface's generic pipeline, a .shader's
-	/// stand-in) and waiting where it has none. Not for a view drawn once (<see cref="SceneCamera.RendersOnce"/>), nor with
-	/// <see cref="DrawsWaitForPipelines"/>.
+	/// stand-in) and skipping where it has none so live frames don't stall. Not for a view drawn once
+	/// (<see cref="SceneCamera.RendersOnce"/>), nor with <see cref="DrawsWaitForPipelines"/>.
 	/// </summary>
 	internal static bool DrawsWithFallbacks( SceneCamera camera ) => !DrawsWaitForPipelines && camera is not { RendersOnce: true };
 
