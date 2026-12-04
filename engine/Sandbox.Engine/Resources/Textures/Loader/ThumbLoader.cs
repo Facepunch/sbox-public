@@ -150,7 +150,7 @@ internal static class ThumbLoader
 
 			var resource = await ResourceLibrary.LoadAsync<Resource>( filename );
 			if ( !ct.IsCancellationRequested )
-				Render( resource, placeholder, cache );
+				await RenderAsync( resource, placeholder, cache, ct );
 		}
 		catch ( Exception error )
 		{
@@ -161,6 +161,48 @@ internal static class ThumbLoader
 		{
 			placeholder.IsLoaded = true;
 		}
+	}
+
+	internal static async Task<bool> RenderAsync( Resource resource, Texture target, ThumbnailCache cache, CancellationToken ct = default, bool rebuild = false )
+	{
+		if ( !resource.IsValid() ) return false;
+
+		for ( int attempt = 0; attempt < 3; attempt++ )
+		{
+			if ( ct.IsCancellationRequested ) return false;
+
+			bool incomplete;
+			Bitmap rendered;
+			using ( var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender() )
+			{
+				rendered = resource.RenderThumbnail( new() { Width = 512, Height = 512, IsRuntime = true, IsRebuild = rebuild } );
+				incomplete = probe.Incomplete;
+			}
+
+			using ( rendered )
+			{
+				if ( rendered is null ) return false;
+
+				using var thumbnail = rendered.Resize( 256, 256 );
+				if ( target.IsValid() )
+				{
+					using var generated = thumbnail.ToTexture();
+					target.CopyFrom( generated );
+				}
+
+				if ( !incomplete )
+				{
+					cache.Save( thumbnail );
+					return true;
+				}
+
+				if ( attempt == 2 ) return true;
+			}
+
+			await Rendering.SceneRenderer.WaitForPendingShadersAsync( ct );
+		}
+
+		return false;
 	}
 
 	internal static bool Render( Resource resource, Texture target, ThumbnailCache cache, bool rebuild = false )

@@ -398,6 +398,7 @@ internal sealed partial class SceneBridge
 	/// </summary>
 	BorealisVulkanFrame RenderScene( BorealisVulkanRenderBackend backend, SceneCamera camera, Vector2 size, int samples, in ViewSetup setup, out CameraState state, bool upscale = false, bool inWindow = false, object destination = null, bool fullTarget = false, bool leads = false )
 	{
+		using var wait = CameraComponent.DrawsWaitForPipelines ? MirrorContent.Gpu?.WaitForPipelinesScope( includeCustomShaders: true ) : default;
 		// The view's viewport at the display size: the stages inside the scene's frame move it to theirs
 		var display = new Vector2Int( (int)size.x, (int)size.y );
 		var displayViewport = PixelViewport( camera, size, fullTarget );

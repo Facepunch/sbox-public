@@ -263,11 +263,14 @@ class RenderJob
 	{
 		try
 		{
-			using var icon = await Model.RenderSpawnIconAsync( Path );
-			if ( icon is null ) return;
+			var (icon, complete) = await Model.RenderSpawnIconProbeAsync( Path );
+			using ( icon )
+			{
+				if ( icon is null ) return;
 
-			Texture.Update( icon );
-			_cache.Save( icon );
+				Texture.Update( icon );
+				if ( complete ) _cache.Save( icon );
+			}
 		}
 		finally
 		{

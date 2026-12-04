@@ -6,6 +6,9 @@ namespace Sandbox.Rendering.Bridge;
 /// </summary>
 internal sealed partial class SceneBridge
 {
+	public System.Threading.Tasks.Task WaitForPendingShadersAsync( System.Threading.CancellationToken cancellation = default )
+		=> MirrorContent.Gpu?.WaitForPendingShadersAsync( cancellation ) ?? System.Threading.Tasks.Task.CompletedTask;
+
 	/// <summary>
 	/// A bitmap render on the device, as native's (<c>CCameraRenderer::RenderToBitmap</c>): the camera rendered as a texture
 	/// render (<see cref="RenderIntoTexture"/>) into an 8-bit target the bitmap's size, unflipped, then read back and written
@@ -39,8 +42,14 @@ internal sealed partial class SceneBridge
 		var device = MirrorContent.Gpu;
 		var async = device?.AsyncModels ?? false;
 		if ( device is not null && !BorealisVulkanRenderBackend.KeepAsyncModelsForTest ) device.AsyncModels = false;
+		var scope = SceneRenderer.CurrentBitmapScope;
+		var waitForShaders = scope?.WaitForShaders ?? true;
+		var skippedBefore = device?.Gpu.DeferredPipelines.SkippedDraws ?? 0;
+		var standInBefore = device?.CompilingStandInDraws ?? 0;
+		var pendingBefore = device?.Passes.PendingAsks ?? 0;
 		try
 		{
+			using var wait = device?.WaitForPipelinesScope( includeCustomShaders: waitForShaders );
 			if ( Graphics.IsActive )
 			{
 				RenderBitmapInBlock( camera, bitmap, bitmapTarget, view );
@@ -51,7 +60,12 @@ internal sealed partial class SceneBridge
 		}
 		finally
 		{
-			if ( device is not null ) device.AsyncModels = async;
+			if ( device is not null )
+			{
+				device.AsyncModels = async;
+				if ( scope is not null && (device.Gpu.DeferredPipelines.SkippedDraws > skippedBefore || device.CompilingStandInDraws > standInBefore || device.Passes.PendingAsks > pendingBefore) )
+					scope.Incomplete = true;
+			}
 		}
 
 		Write( bitmap, gpu.ReadPixels( bitmapTarget ) );

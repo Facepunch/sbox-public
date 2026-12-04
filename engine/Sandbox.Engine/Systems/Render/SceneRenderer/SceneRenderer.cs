@@ -38,6 +38,11 @@ internal interface ISceneRenderer
 	void RenderToBitmap( SceneCamera camera, Bitmap bitmap, in ViewSetup setup );
 
 	/// <summary>
+	/// Wait off the calling thread until background shader and pipeline compiles currently in flight finish.
+	/// </summary>
+	Task WaitForPendingShadersAsync( System.Threading.CancellationToken cancellation = default ) => Task.CompletedTask;
+
+	/// <summary>
 	/// Render the camera's six directions into a cube texture and optionally apply the GGX filter on the GPU.
 	/// </summary>
 	void RenderToCube( SceneCamera camera, Texture cube, in ViewSetup setup, CubemapRendering.GGXFilterType? filter = null );
@@ -191,6 +196,46 @@ internal static class SceneRenderer
 			foreach ( var world in forgottenWorlds ) Borealis?.Forget( world );
 			forgottenCameras.Clear();
 			forgottenWorlds.Clear();
+		}
+	}
+
+	/// <summary>
+	/// Wait off the calling thread until background shader and pipeline compiles currently in flight finish.
+	/// </summary>
+	internal static Task WaitForPendingShadersAsync( System.Threading.CancellationToken cancellation = default )
+		=> Current.WaitForPendingShadersAsync( cancellation );
+
+	[ThreadStatic] static BitmapRenderScope currentBitmapScope;
+
+	/// <summary>Active non-blocking bitmap render scope on this thread, if any.</summary>
+	internal static BitmapRenderScope CurrentBitmapScope => currentBitmapScope;
+
+	/// <summary>
+	/// Keep cold custom shader compiles off the main thread during <c>RenderToBitmap</c> calls on this thread and track
+	/// whether any draw was skipped or fell back to a compiling stand-in (<see cref="BitmapRenderScope.Incomplete"/>).
+	/// </summary>
+	internal static BitmapRenderScope BeginNonBlockingBitmapRender() => new( waitForShaders: false );
+
+	internal sealed class BitmapRenderScope : IDisposable
+	{
+		readonly BitmapRenderScope previous;
+		bool disposed;
+
+		public bool WaitForShaders { get; }
+		public bool Incomplete { get; internal set; }
+
+		internal BitmapRenderScope( bool waitForShaders )
+		{
+			WaitForShaders = waitForShaders;
+			previous = currentBitmapScope;
+			currentBitmapScope = this;
+		}
+
+		public void Dispose()
+		{
+			if ( disposed ) return;
+			disposed = true;
+			currentBitmapScope = previous;
 		}
 	}
 

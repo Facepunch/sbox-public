@@ -3036,12 +3036,80 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		else if ( state is { StencilTest: true } ) list.SetStencilReference( (byte)state.StencilReference );
 	}
 
+	int waitForSurfacePipelines, waitForAllPipelines;
+
+	/// <summary>Whether surface pipelines should be built/waited immediately rather than deferred (e.g. during <c>RenderToBitmap</c>).</summary>
+	internal bool WaitsForSurfacePipelines => Volatile.Read( ref waitForSurfacePipelines ) > 0;
+
+	/// <summary>Whether all graphics pipelines (including custom/pass-module shaders) should be built/waited immediately.</summary>
+	internal bool WaitsForAllPipelines => Volatile.Read( ref waitForAllPipelines ) > 0;
+
+	/// <summary>
+	/// Ensure graphics pipelines asked for during a one-shot render (such as <c>RenderToBitmap</c>) aren't skipped as
+	/// unready. With <paramref name="includeCustomShaders"/> false, surface pipelines (and compiling stand-ins) build
+	/// immediately while cold custom shaders still compile in the background.
+	/// </summary>
+	public PipelineWaitScope WaitForPipelinesScope( bool includeCustomShaders )
+	{
+		Interlocked.Increment( ref waitForSurfacePipelines );
+		PassModules.WaitAllScope modules = default;
+		if ( includeCustomShaders )
+		{
+			Interlocked.Increment( ref waitForAllPipelines );
+			modules = Passes.WaitAll();
+		}
+
+		return new PipelineWaitScope( this, includeCustomShaders, modules );
+	}
+
+	/// <summary>Ends <see cref="WaitForPipelinesScope"/>.</summary>
+	public readonly struct PipelineWaitScope : IDisposable
+	{
+		readonly BackendDevice device;
+		readonly bool all;
+		readonly PassModules.WaitAllScope modules;
+
+		internal PipelineWaitScope( BackendDevice device, bool all, PassModules.WaitAllScope modules )
+		{
+			this.device = device;
+			this.all = all;
+			this.modules = modules;
+		}
+
+		/// <summary>Ends the scope.</summary>
+		public void Dispose()
+		{
+			if ( device is null ) return;
+			if ( all )
+			{
+				modules.Dispose();
+				Interlocked.Decrement( ref device.waitForAllPipelines );
+			}
+
+			Interlocked.Decrement( ref device.waitForSurfacePipelines );
+		}
+	}
+
+	/// <summary>Whether background shader compilation or deferred Vulkan pipeline building is currently in flight.</summary>
+	public bool HasPendingShaderWork => Gpu.DeferredPipelines.Pending > 0 || Passes.Compiling > 0 || Surfaces.Compiling > 0;
+
+	/// <summary>Wait off the calling thread until background shader and pipeline builds currently in flight finish.</summary>
+	public async System.Threading.Tasks.Task WaitForPendingShadersAsync( CancellationToken cancellation = default )
+	{
+		while ( HasPendingShaderWork )
+		{
+			cancellation.ThrowIfCancellationRequested();
+			await System.Threading.Tasks.Task.Delay( 50, cancellation ).ConfigureAwait( false );
+		}
+	}
+
 	/// <summary>
 	/// Cache the variant's pipeline for the supplied layout and targets. Mesh and instance data use streams 0 and 1.
 	/// Missing or incompatible inputs use stream 2, or stream 4 when vertex-cache IDs occupy streams 2 and 3.
 	/// </summary>
 	internal PipelineHandle Pipeline( ShaderVariant variant, VertexLayout layout, Format color, Format depth, int samples, bool depthOnly, BindingLayoutHandle[] sets = null, bool materialPerDraw = false, bool ids = false, ShaderVariant stateFrom = null, bool normals = false, ToolsPass tools = ToolsPass.None, OverlayStencil stencil = OverlayStencil.None, bool waits = false )
 	{
+		waits |= WaitsForAllPipelines;
 		normals &= color != Format.Unknown && !ids;
 		tools = ids || color == Format.Unknown ? ToolsPass.None : ToolsViewStage.ReadyPass( Shaders, tools );
 		if ( !depth.HasStencil() ) stencil = OverlayStencil.None;

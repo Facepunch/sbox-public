@@ -1373,7 +1373,11 @@ internal sealed class SurfaceProgram : IDisposable
 		var key = new PipelineKey( pass, layout, color, depth, samples, constantsKey, ids, opaqueFade, state, depthEqual, specialized?.Key ?? 0, normals, stencil, wave32, generic );
 
 		// Most draws hit a published pipeline. Keep misses and prewarming serialized without blocking those readers.
-		if ( pipelines.TryGetValue( key, out var pipeline ) ) return pipeline;
+		if ( pipelines.TryGetValue( key, out var pipeline ) )
+		{
+			if ( device.WaitsForSurfacePipelines && !device.Gpu.IsReady( pipeline ) ) device.Gpu.WaitForPipeline( pipeline );
+			return pipeline;
+		}
 
 		// A draw can request a prewarming pipeline without waiting. The worker discards its copy if the draw publishes
 		// first.
@@ -1944,7 +1948,7 @@ internal sealed class SurfaceProgram : IDisposable
 			Samples = samples,
 			Name = $"{Compiled.Name} {pass.Pass.Name}",
 
-			MadeOnBuilders = true,
+			MadeOnBuilders = !device.WaitsForSurfacePipelines,
 		};
 
 		if ( !depthOnly && !ids )

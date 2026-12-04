@@ -199,7 +199,9 @@ internal sealed partial class BackendContext : GpuContext
 			// A segment with a list of its own may record while others do: its layouts are its own until it's submitted
 			var queue = AsyncCompute && Gpu.Capabilities.AsyncCompute ? QueueType.Compute : QueueType.Graphics;
 			recording = session ??= new Session();
-			recording.Reset( Gpu.BeginCommandList( queue, frame is null ? "Borealis frame" : "Borealis segment" ), ownLayouts: frame is not null );
+			var cmd = Gpu.BeginCommandList( queue, frame is null ? "Borealis frame" : "Borealis segment" );
+			cmd.WaitForPipelines = device.WaitsForAllPipelines;
+			recording.Reset( cmd, ownLayouts: frame is not null );
 			if ( frame is null && device.FrameStartTimestamp is { } stamp )
 			{
 				device.FrameStartTimestamp = null;

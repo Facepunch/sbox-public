@@ -39,13 +39,35 @@ public partial class PrefabFile
 			if ( !model.IsValid() || model.IsError ) return null;
 		}
 
-		while ( lastThumbnailFrame == Application.FrameCount )
-			await GameTask.DelayRealtime( 1 );
+		for ( int attempt = 0; attempt < 3; attempt++ )
+		{
+			while ( lastThumbnailFrame == Application.FrameCount )
+				await GameTask.DelayRealtime( 1 );
 
-		lastThumbnailFrame = Application.FrameCount;
-		using var bitmap = RenderThumbnail( new() { Width = 256, Height = 256 }, camera, model );
-		cache?.Save( bitmap );
-		return bitmap.ToTexture();
+			lastThumbnailFrame = Application.FrameCount;
+			bool incomplete;
+			Bitmap bitmap;
+			using ( var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender() )
+			{
+				bitmap = RenderThumbnail( new() { Width = 256, Height = 256 }, camera, model );
+				incomplete = probe.Incomplete;
+			}
+
+			using ( bitmap )
+			{
+				if ( !incomplete )
+				{
+					cache?.Save( bitmap );
+					return bitmap.ToTexture();
+				}
+
+				if ( attempt == 2 ) return bitmap.ToTexture();
+			}
+
+			await Rendering.SceneRenderer.WaitForPendingShadersAsync();
+		}
+
+		return null;
 	}
 
 	/// <summary>

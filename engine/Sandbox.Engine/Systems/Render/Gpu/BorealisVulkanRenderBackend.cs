@@ -882,6 +882,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		PollReadbacks();
 		lent = lendNext is not null;
 		list = lendNext ?? gpu.BeginCommandList( QueueType.Graphics, "Graphics block" );
+		if ( !lent ) list.WaitForPipelines = services.WaitsForAllPipelines || CameraComponent.DrawsWaitForPipelines;
 		lendNext = null;
 		try
 		{

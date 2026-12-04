@@ -180,6 +180,25 @@ public sealed partial class PassModules : IShaderModules
 		public void Dispose() => waitingHere--;
 	}
 
+	int waitingAll;
+
+	/// <summary>
+	/// Wait for the stages of any variants asked for on any thread (including parallel recording workers) until the scope is
+	/// disposed: for one-shot renders (<c>RenderToBitmap</c>) that must draw with their real shaders rather than skipping.
+	/// </summary>
+	public WaitAllScope WaitAll()
+	{
+		System.Threading.Interlocked.Increment( ref waitingAll );
+		return new WaitAllScope( this );
+	}
+
+	/// <summary>Ends <see cref="WaitAll"/>.</summary>
+	public readonly struct WaitAllScope( PassModules owner ) : IDisposable
+	{
+		/// <summary>Ends the scope.</summary>
+		public void Dispose() => System.Threading.Interlocked.Decrement( ref owner.waitingAll );
+	}
+
 	/// <summary>Ends <see cref="Unseen"/>.</summary>
 	public readonly struct UnseenScope( PassModules modules ) : IDisposable
 	{
@@ -807,7 +826,7 @@ public sealed partial class PassModules : IShaderModules
 			// A generic form only where a stage reads a combo at run time: otherwise it's the variant itself
 			if ( generic && !anyGeneric ) return null;
 			if ( generic && waiting && !waitGeneric ) return ModuleProgram.Pending;
-			if ( waiting && !generic && !Borealis( module ) && waitingHere == 0 && (System.Threading.Volatile.Read( ref unseen ) > 0 || (CompileInBackground && (!shader.ModuleOnly || !module.MayHave( StageKind.Compute )))) )
+			if ( waiting && !generic && !Borealis( module ) && waitingHere == 0 && System.Threading.Volatile.Read( ref waitingAll ) == 0 && (System.Threading.Volatile.Read( ref unseen ) > 0 || (CompileInBackground && (!shader.ModuleOnly || (!module.MayHave( StageKind.Compute ) && (RedrawnEveryFrame.Active || module.UsesStandardSurface))))) )
 			{
 				System.Threading.Interlocked.Increment( ref pendingAsks );
 				return ModuleProgram.Pending;
