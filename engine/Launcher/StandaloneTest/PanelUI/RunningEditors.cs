@@ -133,7 +133,7 @@ static class RunningEditors
 		{
 			var info = new PROCESS_BASIC_INFORMATION();
 			if ( NtQueryInformationProcess( handle, 0, ref info, Marshal.SizeOf<PROCESS_BASIC_INFORMATION>(), out _ ) !=
-			     0 ) return null;
+				 0 ) return null;
 
 			var processParameters = ReadPointer( handle, info.PebBaseAddress + 0x20 );
 			if ( processParameters == IntPtr.Zero ) return null;
@@ -165,7 +165,7 @@ static class RunningEditors
 	{
 		var buffer = new byte[count];
 		if ( !ReadProcessMemory( handle, address, buffer, (IntPtr)count, out var read ) ||
-		     (long)read != count ) return null;
+			 (long)read != count ) return null;
 
 		return buffer;
 	}
