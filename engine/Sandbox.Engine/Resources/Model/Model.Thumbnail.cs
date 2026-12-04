@@ -28,26 +28,62 @@ public sealed partial class Model
 			return (baked?.Resize( 256, 256 ), true);
 		}
 
-		for ( int attempt = 0; attempt < 3; attempt++ )
+		const int MaxAttempts = 16;
+		for ( int attempt = 0; ; attempt++ )
 		{
+			cancellation.ThrowIfCancellationRequested();
+
+			var isLastAttempt = attempt >= MaxAttempts - 1;
+			var image = new Bitmap( 256, 256 );
 			bool incomplete;
-			Bitmap image;
-			using ( var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender() )
+			Task<bool> readback;
+			try
 			{
-				image = model.RenderThumbnail( new() { Width = 512, Height = 512 } );
-				incomplete = probe.Incomplete;
+				using ( var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender() )
+				{
+					readback = SceneUtility.StartRenderModelBitmapAsync( model, image, renderSize: new( 512, 512 ), skipReadbackIfIncomplete: !isLastAttempt, cancellation );
+					incomplete = probe.Incomplete;
+				}
+			}
+			catch
+			{
+				image.Dispose();
+				throw;
 			}
 
-			using ( image )
+			if ( incomplete && !isLastAttempt )
 			{
-				if ( !incomplete || attempt == 2 )
-					return (image?.Resize( 256, 256 ), !incomplete);
+				image.Dispose();
+				var hasPending = Rendering.SceneRenderer.HasPendingShaderWork;
+				if ( hasPending )
+				{
+					await Rendering.SceneRenderer.WaitForPendingShadersAsync( cancellation );
+					if ( Rendering.SceneRenderer.HasPendingShaderWork )
+						await Task.Delay( Math.Min( 50 * (attempt + 1), 250 ), cancellation );
+					continue;
+				}
+
+				// If nothing is compiling on a retry, do one final capture with readback and return it.
+				if ( attempt > 0 ) attempt = MaxAttempts - 2;
+				continue;
 			}
 
-			await Rendering.SceneRenderer.WaitForPendingShadersAsync( cancellation );
+			try
+			{
+				if ( !await readback )
+				{
+					image.Dispose();
+					return (null, !incomplete);
+				}
+
+				return (image, !incomplete);
+			}
+			catch
+			{
+				image.Dispose();
+				throw;
+			}
 		}
-
-		return (null, false);
 	}
 
 	/// <summary>

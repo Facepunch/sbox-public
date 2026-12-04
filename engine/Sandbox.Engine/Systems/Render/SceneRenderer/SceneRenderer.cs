@@ -38,7 +38,29 @@ internal interface ISceneRenderer
 	void RenderToBitmap( SceneCamera camera, Bitmap bitmap, in ViewSetup setup );
 
 	/// <summary>
-	/// Wait off the calling thread until background shader and pipeline compiles currently in flight finish.
+	/// Render the camera into the internal bitmap target without reading pixels back, to warm up temporal effects for
+	/// <paramref name="bitmap"/> (so capture state history matches the subsequent bitmap capture).
+	/// </summary>
+	void WarmupBitmapRender( SceneCamera camera, Bitmap bitmap, Vector2 size, in ViewSetup setup ) { }
+
+	/// <summary>
+	/// Render the camera at <paramref name="renderSize"/> (or <paramref name="bitmap"/>'s size), downsample on the GPU if
+	/// needed, and queue an async GPU readback into <paramref name="bitmap"/>. Recording completes synchronously; the returned
+	/// task completes once the GPU pixels are written to <paramref name="bitmap"/>.
+	/// </summary>
+	Task<bool> StartRenderToBitmapAsync( SceneCamera camera, Bitmap bitmap, in ViewSetup setup, Vector2? renderSize = null, bool skipReadbackIfIncomplete = false, System.Threading.CancellationToken cancellation = default )
+	{
+		RenderToBitmap( camera, bitmap, setup );
+		return Task.FromResult( true );
+	}
+
+	/// <summary>
+	/// Whether background shader compilation or deferred Vulkan pipeline builds are currently in flight.
+	/// </summary>
+	bool HasPendingShaderWork => false;
+
+	/// <summary>
+	/// Wait off the calling thread until at least one background shader or pipeline compile finishes, or all pending work drains.
 	/// </summary>
 	Task WaitForPendingShadersAsync( System.Threading.CancellationToken cancellation = default ) => Task.CompletedTask;
 
@@ -200,7 +222,12 @@ internal static class SceneRenderer
 	}
 
 	/// <summary>
-	/// Wait off the calling thread until background shader and pipeline compiles currently in flight finish.
+	/// Whether background shader compilation or deferred Vulkan pipeline builds are currently in flight.
+	/// </summary>
+	internal static bool HasPendingShaderWork => Current.HasPendingShaderWork;
+
+	/// <summary>
+	/// Wait off the calling thread until at least one background shader or pipeline compile finishes, or all pending work drains.
 	/// </summary>
 	internal static Task WaitForPendingShadersAsync( System.Threading.CancellationToken cancellation = default )
 		=> Current.WaitForPendingShadersAsync( cancellation );

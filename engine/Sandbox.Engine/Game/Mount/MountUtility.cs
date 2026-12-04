@@ -263,10 +263,11 @@ class RenderJob
 	{
 		try
 		{
-			var (icon, complete) = await Model.RenderSpawnIconProbeAsync( Path );
+			var ct = Engine.GlobalContext.Current.CancellationTokenSource?.Token ?? default;
+			var (icon, complete) = await Model.RenderSpawnIconProbeAsync( Path, cancellation: ct );
 			using ( icon )
 			{
-				if ( icon is null ) return;
+				if ( icon is null || ct.IsCancellationRequested ) return;
 
 				Texture.Update( icon );
 				if ( complete ) _cache.Save( icon );

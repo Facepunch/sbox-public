@@ -223,8 +223,10 @@ internal sealed partial class BorealisVulkanRenderBackend
 
 	/// <summary>
 	/// Copies mip zero at this point in the block and delivers tightly packed texture data on a worker after GPU completion.
+	/// Returns false if the texture exceeds what a single readback buffer can hold. Optional <paramref name="onDrop"/> runs
+	/// if the backend is disposed before the readback completes.
 	/// </summary>
-	internal void ReadTextureAsync( Texture texture, AsyncGPUReadback.BufferReadDelegate callback )
+	internal bool ReadTextureAsync( Texture texture, AsyncGPUReadback.BufferReadDelegate callback, Action onDrop = null )
 	{
 		_ = Recording;
 		var handle = TextureOf( texture );
@@ -232,7 +234,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		if ( ReadbackBytes( info ) is not { } size )
 		{
 			Log.Warning( $"Can't read back {texture.ResourceName ?? "a texture"}: {info.Width}x{info.Height}x{info.Depth} {info.Format} is past what one readback holds" );
-			return;
+			return false;
 		}
 
 		if ( size != textureReadSize )
@@ -247,11 +249,13 @@ internal sealed partial class BorealisVulkanRenderBackend
 			Buffer = textureReadBuffers.TryDequeue( out var free ) ? free : gpu.CreateBuffer( new BufferInfo { Size = size, Memory = MemoryLocation.Readback, Name = "Texture readback" } ),
 			Size = size,
 			Callback = callback,
+			OnDrop = onDrop,
 			Frame = gpu.FrameNumber,
 			ReturnTo = returnedTextureReadBuffers,
 		};
 
 		context.CopyToBuffer( handle, readback.Buffer );
 		blockReadbacks.Add( readback );
+		return true;
 	}
 }

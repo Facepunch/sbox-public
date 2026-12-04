@@ -1523,4 +1523,40 @@ public class BorealisVulkanTexturesTest
 		Assert.AreEqual( new Color32( 255, 0, 0, 255 ), pixels[size * size / 2], "adopted updated pixels" );
 		Assert.AreEqual( 0, borealis.ValidationErrors );
 	}
+
+	/// <summary>
+	/// <see cref="SceneUtility.StartRenderModelBitmapAsync"/> renders at 2x resolution, downsamples on the GPU via linear
+	/// blit, and reads back asynchronously through <see cref="BorealisVulkanRenderBackend.PollReadbacks"/> without stalling
+	/// the calling thread on <c>gpu.Wait</c>.
+	/// </summary>
+	[TestMethod]
+	public async Task AsyncModelBitmapDownsamplesOnGpuWithoutStalling()
+	{
+		RequireVulkan();
+		ThreadSafe.MarkMainThread();
+
+		var borealis = (BorealisVulkanRenderBackend)RenderBackend.Default;
+		var errorsBefore = borealis.ValidationErrors;
+		var model = Model.Load( "models/dev/box.vmdl" );
+		Assert.IsNotNull( model );
+
+		using var bitmap = new Bitmap( 128, 128 );
+		var readback = SceneUtility.StartRenderModelBitmapAsync( model, bitmap, renderSize: new( 256, 256 ) );
+
+		for ( int i = 0; i < 200 && !readback.IsCompleted; i++ )
+		{
+			borealis.PollReadbacks();
+			if ( !readback.IsCompleted ) await Task.Delay( 10 );
+		}
+
+		Assert.IsTrue( readback.IsCompleted, "async GPU readback completed via PollReadbacks" );
+		Assert.IsTrue( await readback, "pixels written into bitmap" );
+
+		var pixels = bitmap.GetPixels();
+		var center = pixels[64 * 128 + 64];
+		var corner = pixels[0];
+		Assert.IsTrue( center.a > 0.9f && (center.r + center.g + center.b) > 0.1f, $"expected lit box at center, got {center}" );
+		Assert.IsTrue( corner.a < 0.05f, $"expected transparent background at corner, got {corner}" );
+		Assert.AreEqual( errorsBefore, borealis.ValidationErrors, "no Vulkan validation errors" );
+	}
 }

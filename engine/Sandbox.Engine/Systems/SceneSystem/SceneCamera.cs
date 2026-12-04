@@ -1022,6 +1022,34 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera, Rendering
 		}
 	}
 
+	internal void WarmupBitmapRender( Bitmap bitmap, Vector2 size, in ViewSetup config = default )
+	{
+		var once = RendersOnce;
+		RendersOnce = true;
+		try
+		{
+			SceneRenderer.Current.WarmupBitmapRender( this, bitmap, size, config );
+		}
+		finally
+		{
+			RendersOnce = once;
+		}
+	}
+
+	internal Task<bool> StartRenderToBitmapAsync( Bitmap bitmap, in ViewSetup config = default, Vector2? renderSize = null, bool skipReadbackIfIncomplete = false, System.Threading.CancellationToken cancellation = default )
+	{
+		var once = RendersOnce;
+		RendersOnce = true;
+		try
+		{
+			return SceneRenderer.Current.StartRenderToBitmapAsync( this, bitmap, config, renderSize, skipReadbackIfIncomplete, cancellation );
+		}
+		finally
+		{
+			RendersOnce = once;
+		}
+	}
+
 	/// <summary>
 	/// Renders the scene from the camera position to a cube texture, capturing all 6 directions.
 	/// </summary>

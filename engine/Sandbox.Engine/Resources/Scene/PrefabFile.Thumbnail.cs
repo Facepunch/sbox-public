@@ -39,7 +39,8 @@ public partial class PrefabFile
 			if ( !model.IsValid() || model.IsError ) return null;
 		}
 
-		for ( int attempt = 0; attempt < 3; attempt++ )
+		const int MaxAttempts = 16;
+		for ( int attempt = 0; ; attempt++ )
 		{
 			while ( lastThumbnailFrame == Application.FrameCount )
 				await GameTask.DelayRealtime( 1 );
@@ -53,6 +54,7 @@ public partial class PrefabFile
 				incomplete = probe.Incomplete;
 			}
 
+			var hasPending = Rendering.SceneRenderer.HasPendingShaderWork;
 			using ( bitmap )
 			{
 				if ( !incomplete )
@@ -61,13 +63,16 @@ public partial class PrefabFile
 					return bitmap.ToTexture();
 				}
 
-				if ( attempt == 2 ) return bitmap.ToTexture();
+				if ( attempt >= MaxAttempts - 1 || (!hasPending && attempt > 0) ) return bitmap.ToTexture();
 			}
 
-			await Rendering.SceneRenderer.WaitForPendingShadersAsync();
+			if ( hasPending )
+			{
+				await Rendering.SceneRenderer.WaitForPendingShadersAsync();
+				if ( Rendering.SceneRenderer.HasPendingShaderWork )
+					await Task.Delay( Math.Min( 50 * (attempt + 1), 250 ) );
+			}
 		}
-
-		return null;
 	}
 
 	/// <summary>

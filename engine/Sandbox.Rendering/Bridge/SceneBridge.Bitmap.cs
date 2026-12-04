@@ -6,8 +6,20 @@ namespace Sandbox.Rendering.Bridge;
 /// </summary>
 internal sealed partial class SceneBridge
 {
+	public bool HasPendingShaderWork => MirrorContent.Gpu?.HasPendingShaderWork ?? false;
+
 	public System.Threading.Tasks.Task WaitForPendingShadersAsync( System.Threading.CancellationToken cancellation = default )
 		=> MirrorContent.Gpu?.WaitForPendingShadersAsync( cancellation ) ?? System.Threading.Tasks.Task.CompletedTask;
+
+	/// <summary>
+	/// Render <paramref name="camera"/> into the reusable RGBA8 <see cref="OutputScratch.BitmapTarget"/> without reading
+	/// pixels back, keyed by <paramref name="bitmap"/> so temporal/exposure history carries over to the capture.
+	/// </summary>
+	public void WarmupBitmapRender( SceneCamera camera, Bitmap bitmap, Vector2 size, in ViewSetup setup )
+	{
+		if ( Graphics.IsActive || bitmap is null || size.x <= 1 || size.y <= 1 || Gpu is not { } gpu ) return;
+		RenderBitmapTarget( gpu, camera, size, setup, destination: bitmap, out _, out _ );
+	}
 
 	/// <summary>
 	/// A bitmap render on the device, as native's (<c>CCameraRenderer::RenderToBitmap</c>): the camera rendered as a texture
@@ -23,21 +35,103 @@ internal sealed partial class SceneBridge
 		var size = bitmap.Size;
 		if ( size.x <= 1 || size.y <= 1 ) return;
 
-		if ( !Graphics.IsActive ) camera.OnPreRender( size );
-
-		var output = Output;
-		var bitmapTarget = output.BitmapTarget;
-		if ( bitmapTarget is null || bitmapTarget.Width != size.x || bitmapTarget.Height != size.y )
+		if ( Graphics.IsActive )
 		{
-			bitmapTarget?.Dispose();
-			output.BitmapTarget = bitmapTarget = Texture.CreateRenderTarget().WithSize( size.x, size.y ).WithFormat( ImageFormat.RGBA8888 ).Create( "Borealis.Vulkan bitmap" );
+			var target = EnsureBitmapTarget( ref Output.BitmapTarget, size, "Borealis.Vulkan bitmap" );
+			var view = setup;
+			view.FlipX = null;
+			view.FlipY = null;
+			RunWithBitmapScope( () => RenderBitmapInBlock( camera, bitmap, target, view ) );
+			return;
 		}
+
+		if ( !RenderBitmapTarget( gpu, camera, size, setup, bitmap, out var bitmapTarget, out _ ) ) return;
+		Write( bitmap, gpu.ReadPixels( bitmapTarget ) );
+	}
+
+	/// <summary>
+	/// Render at <paramref name="renderSize"/> (or <paramref name="bitmap"/>'s size), downsample on the GPU into a matching
+	/// RGBA8 target when sizes differ, and queue an async GPU readback into <paramref name="bitmap"/> without blocking the
+	/// main thread on <c>gpu.Wait</c>.
+	/// </summary>
+	public System.Threading.Tasks.Task<bool> StartRenderToBitmapAsync( SceneCamera camera, Bitmap bitmap, in ViewSetup setup, Vector2? renderSize = null, bool skipReadbackIfIncomplete = false, System.Threading.CancellationToken cancellation = default )
+	{
+		if ( !bitmap.IsValid() || Gpu is not { } gpu ) return System.Threading.Tasks.Task.FromResult( false );
+
+		var outSize = bitmap.Size;
+		if ( outSize.x <= 1 || outSize.y <= 1 ) return System.Threading.Tasks.Task.FromResult( false );
+
+		if ( Graphics.IsActive )
+		{
+			RenderToBitmap( camera, bitmap, setup );
+			return System.Threading.Tasks.Task.FromResult( true );
+		}
+
+		var drawSize = renderSize is { x: > 1, y: > 1 } rs ? rs : outSize;
+		if ( !RenderBitmapTarget( gpu, camera, drawSize, setup, bitmap, out var renderedTarget, out var incomplete ) )
+			return System.Threading.Tasks.Task.FromResult( false );
+
+		if ( skipReadbackIfIncomplete && incomplete )
+			return System.Threading.Tasks.Task.FromResult( false );
+
+		var readTarget = renderedTarget;
+		var needsDownsample = renderedTarget.Width != (int)outSize.x || renderedTarget.Height != (int)outSize.y;
+		if ( needsDownsample )
+			readTarget = EnsureBitmapTarget( ref Output.BitmapResolveTarget, outSize, "Borealis.Vulkan bitmap resolve" );
+
+		var tcs = new System.Threading.Tasks.TaskCompletionSource<byte[]>( System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously );
+		using ( Graphics.Scope.CreateOn( gpu ) )
+		{
+			if ( needsDownsample )
+				gpu.StretchBlit( renderedTarget, new Rect( 0, 0, renderedTarget.Width, renderedTarget.Height ), readTarget, new Rect( 0, 0, readTarget.Width, readTarget.Height ) );
+
+			if ( !gpu.ReadTextureAsync( readTarget, data => tcs.TrySetResult( data.ToArray() ), onDrop: () => tcs.TrySetResult( null ) ) )
+				tcs.TrySetResult( null );
+		}
+
+		return CompleteReadbackAsync( tcs.Task, bitmap, cancellation );
+	}
+
+	static async System.Threading.Tasks.Task<bool> CompleteReadbackAsync( System.Threading.Tasks.Task<byte[]> readback, Bitmap bitmap, System.Threading.CancellationToken cancellation )
+	{
+		var bytes = await readback.WaitAsync( cancellation );
+		if ( cancellation.IsCancellationRequested || bytes is null || !bitmap.IsValid() ) return false;
+
+		Write( bitmap, bytes );
+		return true;
+	}
+
+	static Texture EnsureBitmapTarget( ref Texture slot, Vector2 size, string name )
+	{
+		var width = (int)size.x;
+		var height = (int)size.y;
+		if ( slot is null || slot.Width != width || slot.Height != height )
+		{
+			slot?.Dispose();
+			slot = Texture.CreateRenderTarget().WithSize( width, height ).WithFormat( ImageFormat.RGBA8888 ).Create( name );
+		}
+
+		return slot;
+	}
+
+	bool RenderBitmapTarget( BorealisVulkanRenderBackend gpu, SceneCamera camera, Vector2 size, in ViewSetup setup, object destination, out Texture target, out bool incomplete )
+	{
+		camera.OnPreRender( size );
+		target = EnsureBitmapTarget( ref Output.BitmapTarget, size, "Borealis.Vulkan bitmap" );
 
 		// A bitmap is never flipped (native's RenderPixels clears the flips)
 		var view = setup;
 		view.FlipX = null;
 		view.FlipY = null;
 
+		var rendered = false;
+		var captured = target;
+		incomplete = RunWithBitmapScope( () => rendered = RenderIntoTexture( gpu, camera, captured, size, view, out _, destination ) );
+		return rendered;
+	}
+
+	bool RunWithBitmapScope( Action render )
+	{
 		// Native loads what it draws before it renders, and so does this render: what a bitmap shows is usually new to the device
 		var device = MirrorContent.Gpu;
 		var async = device?.AsyncModels ?? false;
@@ -47,40 +141,42 @@ internal sealed partial class SceneBridge
 		var skippedBefore = device?.Gpu.DeferredPipelines.SkippedDraws ?? 0;
 		var standInBefore = device?.CompilingStandInDraws ?? 0;
 		var pendingBefore = device?.Passes.PendingAsks ?? 0;
+		var incomplete = false;
 		try
 		{
 			using var wait = device?.WaitForPipelinesScope( includeCustomShaders: waitForShaders );
-			if ( Graphics.IsActive )
-			{
-				RenderBitmapInBlock( camera, bitmap, bitmapTarget, view );
-				return;
-			}
-
-			if ( !RenderIntoTexture( gpu, camera, bitmapTarget, size, view, out _, bitmap ) ) return;
+			render();
 		}
 		finally
 		{
 			if ( device is not null )
 			{
 				device.AsyncModels = async;
-				if ( scope is not null && (device.Gpu.DeferredPipelines.SkippedDraws > skippedBefore || device.CompilingStandInDraws > standInBefore || device.Passes.PendingAsks > pendingBefore) )
+				incomplete = device.Gpu.DeferredPipelines.SkippedDraws > skippedBefore
+					|| device.CompilingStandInDraws > standInBefore
+					|| device.Passes.PendingAsks > pendingBefore;
+				if ( scope is not null && incomplete )
 					scope.Incomplete = true;
 			}
 		}
 
-		Write( bitmap, gpu.ReadPixels( bitmapTarget ) );
+		return incomplete;
 	}
 
 	/// <summary>RGBA8 pixels into a bitmap, as they are into an 8-bit one, as half floats into a float one.</summary>
-	static unsafe void Write( Bitmap bitmap, Color32[] pixels )
+	static void Write( Bitmap bitmap, Color32[] pixels )
+		=> Write( bitmap, System.Runtime.InteropServices.MemoryMarshal.AsBytes( pixels.AsSpan() ) );
+
+	/// <summary>RGBA8 bytes into a bitmap, as they are into an 8-bit one, as half floats into a float one.</summary>
+	static unsafe void Write( Bitmap bitmap, ReadOnlySpan<byte> rgba )
 	{
 		var count = bitmap.Width * bitmap.Height;
-		if ( pixels.Length < count ) return;
+		if ( rgba.Length < count * 4 ) return;
 
 		var destination = bitmap.GetPointer();
 		if ( bitmap.BytesPerPixel == 4 )
 		{
-			System.Runtime.InteropServices.MemoryMarshal.AsBytes( pixels.AsSpan( 0, count ) ).CopyTo( new Span<byte>( destination, count * 4 ) );
+			rgba[..(count * 4)].CopyTo( new Span<byte>( destination, count * 4 ) );
 			return;
 		}
 
@@ -88,11 +184,11 @@ internal sealed partial class SceneBridge
 		var halves = new Span<Half>( destination, count * 4 );
 		for ( int i = 0; i < count; i++ )
 		{
-			var p = pixels[i];
-			halves[i * 4 + 0] = (Half)(p.r / 255f);
-			halves[i * 4 + 1] = (Half)(p.g / 255f);
-			halves[i * 4 + 2] = (Half)(p.b / 255f);
-			halves[i * 4 + 3] = (Half)(p.a / 255f);
+			var o = i * 4;
+			halves[o + 0] = (Half)(rgba[o + 0] / 255f);
+			halves[o + 1] = (Half)(rgba[o + 1] / 255f);
+			halves[o + 2] = (Half)(rgba[o + 2] / 255f);
+			halves[o + 3] = (Half)(rgba[o + 3] / 255f);
 		}
 	}
 }

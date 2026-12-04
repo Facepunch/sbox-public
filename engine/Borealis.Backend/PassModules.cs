@@ -144,7 +144,11 @@ public sealed partial class PassModules : IShaderModules
 	/// <summary>Variants asked for while their stages compiled in the background, for reports and tests.</summary>
 	public int PendingAsks => pendingAsks;
 
+	/// <summary>Pass stage compiles finished on worker threads so far (succeeded or failed).</summary>
+	public int Completed => System.Threading.Volatile.Read( ref completed );
+
 	int pendingAsks;
+	int completed;
 
 	int unseen;
 
@@ -1034,8 +1038,9 @@ public sealed partial class PassModules : IShaderModules
 		System.Threading.Interlocked.Increment( ref compilesStarted );
 		try
 		{
-			static void Forward( Task<CompiledPassStage> t, TaskCompletionSource<CompiledPassStage> to )
+			void Forward( Task<CompiledPassStage> t, TaskCompletionSource<CompiledPassStage> to )
 			{
+				System.Threading.Interlocked.Increment( ref completed );
 				if ( t.IsFaulted ) to.TrySetException( t.Exception.InnerExceptions );
 				else if ( t.IsCanceled ) to.TrySetCanceled();
 				else to.TrySetResult( t.Result );

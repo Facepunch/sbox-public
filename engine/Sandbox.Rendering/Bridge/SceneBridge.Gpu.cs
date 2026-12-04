@@ -33,6 +33,7 @@ internal sealed partial class SceneBridge
 		/// <summary>The plan of a camera's output with no frame (UI only).</summary>
 		public StagePlan FramelessPlan;
 		public Texture BitmapTarget;
+		public Texture BitmapResolveTarget;
 		public Texture LentTexture;
 		public (SceneCamera Camera, BorealisVulkanFrame Frame, bool Ui, RenderView Overlay) WindowOutput;
 		public readonly HashSet<(int, Stage)> StageFailures = new();
@@ -48,6 +49,7 @@ internal sealed partial class SceneBridge
 		{
 			View?.Dispose();
 			BitmapTarget?.Dispose();
+			BitmapResolveTarget?.Dispose();
 			LentTexture?.Dispose();
 		}
 	}

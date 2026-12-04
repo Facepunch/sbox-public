@@ -1103,8 +1103,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				var finished = list;
 				list = null;
 
-				// Batch the list with the next queue submission.
-				var submitted = lent ? default : presentTo is null && services.BatchSubmits ? gpu.SubmitLater( finished ) : gpu.Submit( finished, default, presentTo );
+				// Batch the list with the next queue submission, unless it recorded an async readback that should start on the GPU now.
+				var submitted = lent ? default : presentTo is null && services.BatchSubmits && blockReadbacks.Count == 0 ? gpu.SubmitLater( finished ) : gpu.Submit( finished, default, presentTo );
 				SubmittedReadbacks( blockReadbacks, submitted );
 			}
 		}
@@ -1404,23 +1404,19 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 		backingsVersion++;
 		var layers = ArrayLayersOf( info );
-		if ( OutsideBlock )
-		{
-			using ( BeginUpdateWork() )
-			{
-				for ( int mip = 0; mip < info.Mips; mip++ )
-				{
-					for ( int layer = 0; layer < layers; layer++ ) CopyTexture( from, to, mip, layer, mip, layer );
-				}
-			}
-		}
-		else
+		void CopyAll()
 		{
 			for ( int mip = 0; mip < info.Mips; mip++ )
 			{
 				for ( int layer = 0; layer < layers; layer++ ) CopyTexture( from, to, mip, layer, mip, layer );
 			}
 		}
+
+		if ( OutsideBlock )
+		{
+			using ( BeginUpdateWork() ) CopyAll();
+		}
+		else CopyAll();
 	}
 
 	void ReleaseNow( object resource )
@@ -1428,7 +1424,6 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		switch ( resource )
 		{
 			case ValueTuple<Texture, Texture, long> adopted:
-				backingsVersion++;
 				AdoptNow( adopted.Item1, adopted.Item2, adopted.Item3 );
 				break;
 

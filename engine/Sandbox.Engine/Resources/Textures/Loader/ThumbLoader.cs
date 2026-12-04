@@ -66,10 +66,13 @@ internal static class ThumbLoader
 				if ( loader.Mount.ThumbsFileSystem is { } fs && fs.FileExists( $"{thumbHash}.vtex_c" ) )
 				{
 					using var compiled = await LoadCompiledThumbAsync( fs, $"{thumbHash}.vtex_c", ct );
-					if ( ct.IsCancellationRequested || !compiled.IsValid() ) return;
+					if ( ct.IsCancellationRequested ) return;
 
-					placeholder.CopyFrom( compiled );
-					return;
+					if ( compiled.IsValid() )
+					{
+						placeholder.CopyFrom( compiled );
+						return;
+					}
 				}
 
 				if ( loader.Type == ResourceType.PrefabFile )
@@ -163,27 +166,30 @@ internal static class ThumbLoader
 		}
 	}
 
+	static ulong lastRetryFrame;
+
 	internal static async Task<bool> RenderAsync( Resource resource, Texture target, ThumbnailCache cache, CancellationToken ct = default, bool rebuild = false )
 	{
 		if ( !resource.IsValid() ) return false;
 
-		for ( int attempt = 0; attempt < 3; attempt++ )
+		const int MaxAttempts = 16;
+		for ( int attempt = 0; ; attempt++ )
 		{
 			if ( ct.IsCancellationRequested ) return false;
 
-			bool incomplete;
-			Bitmap rendered;
-			using ( var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender() )
+			if ( attempt > 0 )
 			{
-				rendered = resource.RenderThumbnail( new() { Width = 512, Height = 512, IsRuntime = true, IsRebuild = rebuild } );
-				incomplete = probe.Incomplete;
+				while ( lastRetryFrame == Application.FrameCount )
+					await GameTask.DelayRealtime( 1, ct );
+				lastRetryFrame = Application.FrameCount;
 			}
 
-			using ( rendered )
-			{
-				if ( rendered is null ) return false;
+			var (thumbnail, incomplete) = await RenderAttemptAsync( resource, rebuild, ct );
+			if ( thumbnail is null ) return false;
 
-				using var thumbnail = rendered.Resize( 256, 256 );
+			var hasPending = Rendering.SceneRenderer.HasPendingShaderWork;
+			using ( thumbnail )
+			{
 				if ( target.IsValid() )
 				{
 					using var generated = thumbnail.ToTexture();
@@ -196,13 +202,58 @@ internal static class ThumbLoader
 					return true;
 				}
 
-				if ( attempt == 2 ) return true;
+				if ( attempt >= MaxAttempts - 1 || (!hasPending && attempt > 0) ) return true;
 			}
 
-			await Rendering.SceneRenderer.WaitForPendingShadersAsync( ct );
+			if ( hasPending )
+			{
+				await Rendering.SceneRenderer.WaitForPendingShadersAsync( ct );
+				if ( Rendering.SceneRenderer.HasPendingShaderWork )
+					await Task.Delay( Math.Min( 50 * (attempt + 1), 250 ), ct );
+			}
+		}
+	}
+
+	static async Task<(Bitmap Thumbnail, bool Incomplete)> RenderAttemptAsync( Resource resource, bool rebuild, CancellationToken ct )
+	{
+		if ( resource is Model model )
+		{
+			var thumbnail = new Bitmap( 256, 256 );
+			bool incomplete;
+			Task<bool> readback;
+			try
+			{
+				using ( var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender() )
+				{
+					readback = SceneUtility.StartRenderModelBitmapAsync( model, thumbnail, renderSize: new( 512, 512 ), skipReadbackIfIncomplete: false, ct );
+					incomplete = probe.Incomplete;
+				}
+
+				if ( !await readback )
+				{
+					thumbnail.Dispose();
+					return (null, incomplete);
+				}
+
+				return (thumbnail, incomplete);
+			}
+			catch
+			{
+				thumbnail.Dispose();
+				throw;
+			}
 		}
 
-		return false;
+		bool otherIncomplete;
+		Bitmap rendered;
+		using ( var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender() )
+		{
+			rendered = resource.RenderThumbnail( new() { Width = 512, Height = 512, IsRuntime = true, IsRebuild = rebuild } );
+			otherIncomplete = probe.Incomplete;
+		}
+
+		using ( rendered )
+			return (rendered?.Resize( 256, 256 ), otherIncomplete);
 	}
 
 	internal static bool Render( Resource resource, Texture target, ThumbnailCache cache, bool rebuild = false )
@@ -250,7 +301,7 @@ internal static class ThumbLoader
 			if ( file.Dimension != Borealis.Vulkan.TextureDimension.Texture2D || file.Width <= 0 || file.Height <= 0 || file.Mips <= 0 )
 				return null;
 
-			var format = ImageFormatOf( file.Format );
+			var format = BorealisVulkanRenderBackend.ImageFormatOf( file.Format );
 			if ( format is null ) return null;
 
 			int total = 0;
@@ -277,29 +328,4 @@ internal static class ThumbLoader
 			return null;
 		}
 	}
-
-	static ImageFormat? ImageFormatOf( Borealis.Vulkan.Format format ) => format switch
-	{
-		Borealis.Vulkan.Format.BC1Unorm => ImageFormat.DXT1,
-		Borealis.Vulkan.Format.BC3Unorm => ImageFormat.DXT5,
-		Borealis.Vulkan.Format.BC4Unorm => ImageFormat.ATI1N,
-		Borealis.Vulkan.Format.BC5Unorm => ImageFormat.ATI2N,
-		Borealis.Vulkan.Format.BC6HUfloat => ImageFormat.BC6H,
-		Borealis.Vulkan.Format.BC7Unorm => ImageFormat.BC7,
-		Borealis.Vulkan.Format.RGBA8Unorm => ImageFormat.RGBA8888,
-		Borealis.Vulkan.Format.BGRA8Unorm => ImageFormat.BGRA8888,
-		Borealis.Vulkan.Format.R8Unorm => ImageFormat.I8,
-		Borealis.Vulkan.Format.RG8Unorm => ImageFormat.IA88,
-		Borealis.Vulkan.Format.R16Unorm => ImageFormat.R16,
-		Borealis.Vulkan.Format.RG16Unorm => ImageFormat.RG1616,
-		Borealis.Vulkan.Format.RGBA16Unorm => ImageFormat.RGBA16161616,
-		Borealis.Vulkan.Format.R16Float => ImageFormat.R16F,
-		Borealis.Vulkan.Format.RG16Float => ImageFormat.RG1616F,
-		Borealis.Vulkan.Format.RGBA16Float => ImageFormat.RGBA16161616F,
-		Borealis.Vulkan.Format.R32Float => ImageFormat.R32F,
-		Borealis.Vulkan.Format.RG32Float => ImageFormat.RG3232F,
-		Borealis.Vulkan.Format.RGB32Float => ImageFormat.RGB323232F,
-		Borealis.Vulkan.Format.RGBA32Float => ImageFormat.RGBA32323232F,
-		_ => null,
-	};
 }

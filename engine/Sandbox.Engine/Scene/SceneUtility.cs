@@ -192,6 +192,11 @@ public static class SceneUtility
 	/// </summary>
 	static void RenderToBitmap( Bitmap bitmap, Func<GameObject> func )
 	{
+		RunPreviewScene( bitmap, bitmap.Size, func, ( camera, size ) => camera.RenderToBitmap( bitmap ) );
+	}
+
+	static T RunPreviewScene<T>( Bitmap bitmap, Vector2 renderSize, Func<GameObject> func, Func<CameraComponent, Vector2, T> capture )
+	{
 		var scene = new Scene();
 		scene.Name = "RenderGameObjectToBitmap";
 		scene.PhysicsWorld?.Gravity = 0;
@@ -257,31 +262,38 @@ public static class SceneUtility
 				scene.GameTick( 0.1f );
 			}
 
-			void RenderPreview()
+			void FrameCamera()
 			{
 				var bounds = GetThumbnailBounds( scene.SceneWorld );
 
 				var distance = MathX.SphereCameraDistance( bounds.Size.Length * 0.5f, camera.FieldOfView );
-				var aspect = bitmap.Width / (float)bitmap.Height;
+				var aspect = renderSize.x / renderSize.y;
 				if ( aspect > 1 ) distance *= aspect;
 
 				camera.WorldPosition = bounds.Center - camera.WorldRotation.Forward * distance;
 				camera.ComposeView();
-				camera.RenderToBitmap( bitmap );
 			}
 
-			// Warm up temporal effects, then frame the geometry at its final pose.
-			RenderPreview();
+			// Warm up temporal effects without reading pixels back, then frame the geometry at its final pose.
+			// Reset the non-blocking probe before the actual capture so a warmup-only skip doesn't force an extra retry.
+			FrameCamera();
+			camera.WarmupBitmapRender( bitmap, renderSize );
 			scene.GameTick( 0.1f );
-			RenderPreview();
+			if ( Rendering.SceneRenderer.CurrentBitmapScope is { } scope ) scope.Incomplete = false;
+			FrameCamera();
+			var result = capture( camera, renderSize );
 
 			scene.Destroy();
+			return result;
 		}
 		finally
 		{
 			scene.Destroy();
 		}
 	}
+
+	static void RunPreviewScene( Bitmap bitmap, Vector2 renderSize, Func<GameObject> func, Action<CameraComponent, Vector2> capture )
+		=> RunPreviewScene( bitmap, renderSize, func, ( camera, size ) => { capture( camera, size ); return true; } );
 
 	/// <summary>
 	/// World-space bounds of the geometry drawn in the preview. A projected decal only covers its receiver.
@@ -361,6 +373,24 @@ public static class SceneUtility
 				return o;
 			} );
 		} );
+	}
+
+	/// <summary>
+	/// Synchronously record a model thumbnail render at <paramref name="renderSize"/> (GPU-downsampled into
+	/// <paramref name="bitmap"/> when sizes differ) and return a task that completes once the async GPU readback writes the
+	/// pixels. The temporary preview scene is destroyed before returning.
+	/// </summary>
+	internal static Task<bool> StartRenderModelBitmapAsync( Model model, Bitmap bitmap, Vector2? renderSize = null, bool skipReadbackIfIncomplete = false, System.Threading.CancellationToken cancellation = default )
+	{
+		if ( model == null || bitmap == null ) return Task.FromResult( false );
+
+		var drawSize = renderSize is { x: > 1, y: > 1 } rs ? rs : bitmap.Size;
+		return RunPreviewScene( bitmap, drawSize, () =>
+		{
+			var o = new GameObject();
+			o.AddComponent<ModelRenderer>().Model = model;
+			return o;
+		}, ( camera, size ) => camera.StartRenderToBitmapAsync( bitmap, size, renderUI: true, skipReadbackIfIncomplete, cancellation ) );
 	}
 
 	/// <summary>

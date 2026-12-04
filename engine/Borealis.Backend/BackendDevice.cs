@@ -3093,10 +3093,15 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	/// <summary>Whether background shader compilation or deferred Vulkan pipeline building is currently in flight.</summary>
 	public bool HasPendingShaderWork => Gpu.DeferredPipelines.Pending > 0 || Passes.Compiling > 0 || Surfaces.Compiling > 0;
 
-	/// <summary>Wait off the calling thread until background shader and pipeline builds currently in flight finish.</summary>
+	long ShaderProgress => (long)Gpu.DeferredPipelines.Made + Gpu.DeferredPipelines.Failed + Passes.Completed + Surfaces.ReadyVersion;
+
+	/// <summary>
+	/// Wait off the calling thread until at least one background shader or pipeline build finishes, or all pending work drains.
+	/// </summary>
 	public async System.Threading.Tasks.Task WaitForPendingShadersAsync( CancellationToken cancellation = default )
 	{
-		while ( HasPendingShaderWork )
+		var before = ShaderProgress;
+		while ( HasPendingShaderWork && ShaderProgress == before )
 		{
 			cancellation.ThrowIfCancellationRequested();
 			await System.Threading.Tasks.Task.Delay( 50, cancellation ).ConfigureAwait( false );
