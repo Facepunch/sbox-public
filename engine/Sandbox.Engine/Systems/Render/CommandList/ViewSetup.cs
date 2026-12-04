@@ -136,6 +136,11 @@ public struct ViewSetup
 	/// refraction's surface. The renderer clips the view's 3D skybox at it too, so nothing on the near side draws.
 	/// </summary>
 	internal Plane? ClipPlane;
+
+	/// <summary>
+	/// Multisample count for rendering the scene into a texture. Null uses the default single-sampled texture render.
+	/// </summary>
+	internal int? Samples;
 }
 
 /// <summary>
