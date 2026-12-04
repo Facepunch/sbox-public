@@ -1,4 +1,4 @@
-﻿using Facepunch.ActionGraphs;
+using Facepunch.ActionGraphs;
 using System.Text.Json.Nodes;
 
 namespace Sandbox;
@@ -205,50 +205,7 @@ public static class SceneUtility
 		{
 			using var sceneScope = scene.Push();
 
-			CameraComponent camera = default;
-
-			// camera
-			{
-				var go = new GameObject( true, "camera" );
-				camera = go.AddComponent<CameraComponent>();
-				camera.BackgroundColor = Color.Transparent;
-				camera.WorldRotation = new Angles( 20, 180 + 45, 0 );
-				camera.FieldOfView = 50.0f;
-				camera.ZFar = 15000.0f;
-				camera.ZNear = 0.1f;
-
-				var sharpen = go.AddComponent<Sharpen>( true );
-				sharpen.Scale = 0.2f;
-
-				go.AddComponent<AmbientOcclusion>( true );
-				go.AddComponent<Bloom>( true );
-
-			}
-
-			// ambient light
-			{
-				var go = new GameObject( true, "ambient" );
-				var c = go.AddComponent<AmbientLight>();
-				c.Color = Color.White * 0.2f;
-			}
-
-			// sun light
-			{
-				var go = new GameObject( true, "sun" );
-				var sun = go.AddComponent<DirectionalLight>();
-				sun.Shadows = true;
-				sun.WorldRotation = new Angles( 60, 45, 0 );
-				sun.LightColor = Color.White * 0.4f;
-			}
-
-			// envmap
-			{
-				var go = new GameObject( true, "envmap" );
-				var c = go.AddComponent<EnvmapProbe>();
-				c.Mode = EnvmapProbe.EnvmapProbeMode.CustomTexture;
-				c.Texture = Texture.Load( "textures/cubemaps/default2.vtex" );
-				c.Bounds = BBox.FromPositionAndSize( Vector3.Zero, 100000 );
-			}
+			var camera = CreateThumbnailCamera();
 
 			// prefab spawn
 			{
@@ -294,6 +251,57 @@ public static class SceneUtility
 
 	static void RunPreviewScene( Bitmap bitmap, Vector2 renderSize, Func<GameObject> func, Action<CameraComponent, Vector2> capture )
 		=> RunPreviewScene( bitmap, renderSize, func, ( camera, size ) => { capture( camera, size ); return true; } );
+
+	/// <summary>Create the camera and lighting shared by model and prefab previews in the current scene.</summary>
+	internal static CameraComponent CreateThumbnailCamera()
+	{
+		CameraComponent camera = default;
+
+		// camera
+		{
+			var go = new GameObject( true, "camera" );
+			camera = go.AddComponent<CameraComponent>();
+			camera.BackgroundColor = Color.Transparent;
+			camera.WorldRotation = new Angles( 20, 180 + 45, 0 );
+			camera.FieldOfView = 50.0f;
+			camera.ZFar = 15000.0f;
+			camera.ZNear = 0.1f;
+
+			var sharpen = go.AddComponent<Sharpen>( true );
+			sharpen.Scale = 0.2f;
+
+			go.AddComponent<AmbientOcclusion>( true );
+			go.AddComponent<Bloom>( true );
+
+		}
+
+		// ambient light
+		{
+			var go = new GameObject( true, "ambient" );
+			var c = go.AddComponent<AmbientLight>();
+			c.Color = Color.White * 0.2f;
+		}
+
+		// sun light
+		{
+			var go = new GameObject( true, "sun" );
+			var sun = go.AddComponent<DirectionalLight>();
+			sun.Shadows = true;
+			sun.WorldRotation = new Angles( 60, 45, 0 );
+			sun.LightColor = Color.White * 0.4f;
+		}
+
+		// envmap
+		{
+			var go = new GameObject( true, "envmap" );
+			var c = go.AddComponent<EnvmapProbe>();
+			c.Mode = EnvmapProbe.EnvmapProbeMode.CustomTexture;
+			c.Texture = Texture.Load( "textures/cubemaps/default2.vtex" );
+			c.Bounds = BBox.FromPositionAndSize( Vector3.Zero, 100000 );
+		}
+
+		return camera;
+	}
 
 	/// <summary>
 	/// World-space bounds of the geometry drawn in the preview. A projected decal only covers its receiver.
@@ -364,33 +372,31 @@ public static class SceneUtility
 		if ( model == null ) return;
 		if ( bitmap == null ) return;
 
+		ThreadSafe.AssertIsMainThread();
 		Sandbox.Rendering.TextureStreaming.ExecuteWithDisabled( () =>
 		{
-			RenderToBitmap( bitmap, () =>
-			{
-				var o = new GameObject();
-				o.AddComponent<ModelRenderer>().Model = model;
-				return o;
-			} );
+			var context = Engine.GlobalContext.Current;
+			if ( context.ModelThumbnails?.Scene.IsValid() != true )
+				context.ModelThumbnails = new ModelThumbnailRenderer();
+			context.ModelThumbnails.Render( model, bitmap );
 		} );
 	}
 
 	/// <summary>
 	/// Synchronously record a model thumbnail render at <paramref name="renderSize"/> (GPU-downsampled into
 	/// <paramref name="bitmap"/> when sizes differ) and return a task that completes once the async GPU readback writes the
-	/// pixels. The temporary preview scene is destroyed before returning.
+	/// pixels. The reusable studio releases the model after recording the capture.
 	/// </summary>
 	internal static Task<bool> StartRenderModelBitmapAsync( Model model, Bitmap bitmap, Vector2? renderSize = null, bool skipReadbackIfIncomplete = false, System.Threading.CancellationToken cancellation = default )
 	{
 		if ( model == null || bitmap == null ) return Task.FromResult( false );
 
+		ThreadSafe.AssertIsMainThread();
 		var drawSize = renderSize is { x: > 1, y: > 1 } rs ? rs : bitmap.Size;
-		return RunPreviewScene( bitmap, drawSize, () =>
-		{
-			var o = new GameObject();
-			o.AddComponent<ModelRenderer>().Model = model;
-			return o;
-		}, ( camera, size ) => camera.StartRenderToBitmapAsync( bitmap, size, renderUI: true, skipReadbackIfIncomplete, cancellation ) );
+		var context = Engine.GlobalContext.Current;
+		if ( context.ModelThumbnails?.Scene.IsValid() != true )
+			context.ModelThumbnails = new ModelThumbnailRenderer();
+		return context.ModelThumbnails.StartRenderAsync( model, bitmap, drawSize, skipReadbackIfIncomplete, cancellation );
 	}
 
 	/// <summary>

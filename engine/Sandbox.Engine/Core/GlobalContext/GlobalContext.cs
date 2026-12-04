@@ -43,6 +43,9 @@ internal partial class GlobalContext
 	/// </summary>
 	public ResourceSystem ResourceSystem { get; set; }
 
+	/// <summary>The reusable model preview studio, created only when this context renders a thumbnail.</summary>
+	internal ModelThumbnailRenderer ModelThumbnails { get; set; }
+
 	TypeLibrary _typeLibrary;
 
 	/// <summary>
@@ -245,6 +248,8 @@ internal partial class GlobalContext
 	/// </summary>
 	public void Reset()
 	{
+		ModelThumbnails?.Dispose();
+		ModelThumbnails = null;
 		DisposeScripting();
 		var oldCts = CancellationTokenSource;
 
@@ -287,6 +292,8 @@ internal partial class GlobalContext
 	/// </summary>
 	public void Shutdown()
 	{
+		ModelThumbnails?.Dispose();
+		ModelThumbnails = null;
 		DisposeScripting();
 		CancellationTokenSource?.Cancel();
 		CancellationTokenSource?.Dispose();
