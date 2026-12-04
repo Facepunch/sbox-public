@@ -266,7 +266,7 @@ internal static partial class VRSystem
 			}
 		}
 
-		EyeRenderTargetSize = new Vector2( EyeSize.x, EyeSize.y );
+		EyeRenderTargetSize = EyeSize;
 		Reset();
 		AttachActions();
 

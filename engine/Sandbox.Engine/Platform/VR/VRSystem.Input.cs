@@ -291,7 +291,7 @@ internal static partial class VRSystem
 			return default;
 
 		if ( (motion.velocityFlags & XrConst.SpaceVelocityLinearValid) != 0 ) velocity = ToEngineVector( motion.linearVelocity ) * 1f.MeterToInch();
-		if ( (motion.velocityFlags & XrConst.SpaceVelocityAngularValid) != 0 ) angularVelocity = ToEngineVector( motion.angularVelocity ) * (180f / MathF.PI);
+		if ( (motion.velocityFlags & XrConst.SpaceVelocityAngularValid) != 0 ) angularVelocity = ToEngineVector( motion.angularVelocity ) * 1f.RadianToDegree();
 
 		const ulong bothValid = XrConst.SpaceVelocityLinearValid | XrConst.SpaceVelocityAngularValid;
 		hasVelocity = (motion.velocityFlags & bothValid) == bothValid;

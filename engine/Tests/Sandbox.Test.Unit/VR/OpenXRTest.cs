@@ -249,7 +249,7 @@ public class OpenXRTest
 		var info = VRSystem.DepthInfo( default, 4, 4000, 2 );
 
 		Assert.AreEqual( XrStructureType.CompositionLayerDepthInfoKHR, info.type );
-		Assert.AreEqual( VRSystem.SceneMinDepth, info.minDepth );
+		Assert.AreEqual( Borealis.RenderSystem.MainWorldMinZ, info.minDepth );
 		Assert.AreEqual( 1.0f, info.maxDepth );
 		Assert.AreEqual( 2000f.InchToMeter(), info.nearZ, 1e-4f, "the far plane is at the low end of the range" );
 		Assert.AreEqual( 2f.InchToMeter(), info.farZ, 1e-6f, "the near plane is at depth 1" );
@@ -257,7 +257,7 @@ public class OpenXRTest
 		// Read as OpenXR reads depth, a Borealis reverse-Z value lands back at its distance
 		const float near = 4, far = 4000, distance = 120;
 		var reversed = near * (far - distance) / (distance * (far - near));
-		var stored = VRSystem.SceneMinDepth + reversed * (1 - VRSystem.SceneMinDepth);
+		var stored = Borealis.RenderSystem.MainWorldMinZ + reversed * (1 - Borealis.RenderSystem.MainWorldMinZ);
 		var t = (stored - info.minDepth) / (info.maxDepth - info.minDepth);
 		var read = info.nearZ * info.farZ / (info.farZ + t * (info.nearZ - info.farZ));
 		Assert.AreEqual( (distance / 2).InchToMeter(), read, 1e-3f );

@@ -56,14 +56,10 @@ internal static partial class VRSystem
 		if ( Session.RequestRefreshRate( closest ) ) Log.Info( $"Asked for {closest}Hz ({string.Join( ", ", rates )} available)" );
 	}
 
-	/// <summary>The sample count <see cref="Msaa"/> asks for, as a count the device takes.</summary>
-	internal static int EyeSamples => Msaa switch
-	{
-		>= 8 => 8,
-		>= 4 => 4,
-		>= 2 => 2,
-		_ => 1
-	};
+	/// <summary>
+	/// <see cref="Msaa"/> clamped to what the GPU supports, the same way the game window picks its samples.
+	/// </summary>
+	internal static int EyeSamples => Graphics.RenderMultiSampleToNum( Graphics.BestMultisampleType( Msaa.ToEngineMultisampleType() ) );
 
 	internal static float EyeReflectionScale => Math.Clamp( ReflectionScale, 0.25f, 1.0f );
 

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Unicode;
 
 namespace Sandbox.VR.OpenXR;
 
@@ -17,9 +18,7 @@ internal static unsafe class Xr
 	public static delegate* unmanaged< XrInstanceCreateInfo*, ulong*, XrResult > xrCreateInstance;
 
 	/// <summary>The loader's file name on this platform, in the engine's native folder.</summary>
-	public static string LoaderName { get; } = OperatingSystem.IsWindows() ? "openxr_loader.dll"
-		: OperatingSystem.IsMacOS() ? "libopenxr_loader.dylib"
-		: "libopenxr_loader.so";
+	public static string LoaderName { get; } = Interop.GetNativeLibraryName( "openxr_loader" );
 
 	/// <summary>Loads the loader and its global entry points. False when it isn't there, which means no VR.</summary>
 	public static bool TryLoad()
@@ -27,8 +26,12 @@ internal static unsafe class Xr
 		if ( library != 0 ) return true;
 
 		// The engine's own, then one on the system's search path (Linux distributions install it by its soname)
+		string[] paths = OperatingSystem.IsLinux()
+			? [Path.GetFullPath( Path.Combine( NetCore.NativeDllPath, LoaderName ) ), LoaderName, "libopenxr_loader.so.1"]
+			: [Path.GetFullPath( Path.Combine( NetCore.NativeDllPath, LoaderName ) ), LoaderName];
+
 		nint handle = 0;
-		foreach ( var path in new[] { Path.GetFullPath( NetCore.NativeDllPath + LoaderName ), LoaderName, "libopenxr_loader.so.1" } )
+		foreach ( var path in paths )
 		{
 			if ( NativeLibrary.TryLoad( path, out handle ) ) break;
 		}
@@ -61,13 +64,12 @@ internal static unsafe class Xr
 		return function;
 	}
 
-	/// <summary>Copies a string into a fixed-size, zero-terminated buffer, cut to fit.</summary>
+	/// <summary>
+	/// Copies a string into a zeroed, fixed-size buffer, cut to fit on a whole character and leaving the terminator.
+	/// </summary>
 	public static void WriteString( string value, byte* buffer, int size )
 	{
-		var bytes = Encoding.UTF8.GetBytes( value ?? "" );
-		var length = Math.Min( bytes.Length, size - 1 );
-		for ( var i = 0; i < length; i++ ) buffer[i] = bytes[i];
-		for ( var i = length; i < size; i++ ) buffer[i] = 0;
+		Utf8.FromUtf16( value, new Span<byte>( buffer, size - 1 ), out _, out _ );
 	}
 
 	public static string ReadString( byte* buffer, int size )
@@ -78,6 +80,32 @@ internal static unsafe class Xr
 	}
 
 	public static bool Succeeded( this XrResult result ) => result >= 0;
+
+	/// <summary>
+	/// Throws an <see cref="XrException"/> for a failed call, where the runtime can't carry on without it.
+	/// </summary>
+	public static void Check( this XrResult result, string call )
+	{
+		if ( !result.Succeeded() ) throw new XrException( call, result );
+	}
+
+	/// <summary>
+	/// A per-frame call's result: a failure is logged, as fpxr did, rather than thrown out of the frame. Losing the session
+	/// or the instance goes to <see cref="VRSystem.OnRuntimeLost"/>, which shuts VR down.
+	/// </summary>
+	public static bool Report( this XrResult result, string call )
+	{
+		if ( result is XrResult.SessionLossPending or XrResult.ErrorSessionLost or XrResult.ErrorInstanceLost )
+		{
+			VRSystem.OnRuntimeLost( call, result );
+			return false;
+		}
+
+		if ( result.Succeeded() ) return true;
+
+		VRSystem.ReportFailure( call, result );
+		return false;
+	}
 }
 
 /// <summary>
@@ -244,8 +272,7 @@ internal sealed unsafe class XrInstanceApi
 		ulong result = 0;
 		fixed ( byte* p = utf8 )
 		{
-			var r = xrStringToPath( Instance, p, &result );
-			if ( !r.Succeeded() ) throw new XrException( $"xrStringToPath( \"{path}\" )", r );
+			xrStringToPath( Instance, p, &result ).Check( $"xrStringToPath( \"{path}\" )" );
 		}
 
 		return result;

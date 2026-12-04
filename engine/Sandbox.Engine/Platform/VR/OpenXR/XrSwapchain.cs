@@ -58,21 +58,21 @@ internal sealed unsafe class XrSwapchain : IDisposable
 
 		ulong swapchain = 0;
 		var result = api.xrCreateSwapchain( session, &info, &swapchain );
-		if ( !result.Succeeded() ) throw new XrException( "xrCreateSwapchain", result );
+		result.Check( "xrCreateSwapchain" );
 		Handle = swapchain;
 
 		try
 		{
 			uint count = 0;
 			result = api.xrEnumerateSwapchainImages( Handle, 0, &count, null );
-			if ( !result.Succeeded() ) throw new XrException( "xrEnumerateSwapchainImages", result );
+			result.Check( "xrEnumerateSwapchainImages" );
 
 			var vkImages = new XrSwapchainImageVulkanKHR[count];
 			for ( var i = 0; i < count; i++ ) vkImages[i].type = XrStructureType.SwapchainImageVulkanKHR;
 			fixed ( XrSwapchainImageVulkanKHR* p = vkImages )
 			{
 				result = api.xrEnumerateSwapchainImages( Handle, count, &count, p );
-				if ( !result.Succeeded() ) throw new XrException( "xrEnumerateSwapchainImages", result );
+				result.Check( "xrEnumerateSwapchainImages" );
 			}
 
 			var textureFormat = depth ? Format.D32Float : format == VkFormatB8G8R8A8Srgb ? Format.BGRA8Srgb : Format.RGBA8Srgb;
@@ -93,11 +93,11 @@ internal sealed unsafe class XrSwapchain : IDisposable
 	{
 		uint count = 0;
 		var result = api.xrEnumerateSwapchainFormats( session, 0, &count, null );
-		if ( !result.Succeeded() ) throw new XrException( "xrEnumerateSwapchainFormats", result );
+		result.Check( "xrEnumerateSwapchainFormats" );
 
 		var formats = stackalloc long[(int)count];
 		result = api.xrEnumerateSwapchainFormats( session, count, &count, formats );
-		if ( !result.Succeeded() ) throw new XrException( "xrEnumerateSwapchainFormats", result );
+		result.Check( "xrEnumerateSwapchainFormats" );
 
 		// The runtime lists what it prefers first
 		for ( var i = 0; i < count; i++ )
@@ -120,18 +120,13 @@ internal sealed unsafe class XrSwapchain : IDisposable
 		var acquireInfo = new XrSwapchainImageAcquireInfo { type = XrStructureType.SwapchainImageAcquireInfo };
 		uint index = 0;
 		var result = api.xrAcquireSwapchainImage( Handle, &acquireInfo, &index );
-		if ( !result.Succeeded() )
-		{
-			VRSystem.ReportFailure( "xrAcquireSwapchainImage", result );
-			return false;
-		}
+		if ( !result.Report( "xrAcquireSwapchainImage" ) ) return false;
 
 		var waitInfo = new XrSwapchainImageWaitInfo { type = XrStructureType.SwapchainImageWaitInfo, timeout = XrConst.InfiniteDuration };
 		result = api.xrWaitSwapchainImage( Handle, &waitInfo );
 		acquired = (int)index;
-		if ( !result.Succeeded() )
+		if ( !result.Report( "xrWaitSwapchainImage" ) )
 		{
-			VRSystem.ReportFailure( "xrWaitSwapchainImage", result );
 			Release();
 			return false;
 		}
@@ -148,7 +143,7 @@ internal sealed unsafe class XrSwapchain : IDisposable
 
 		var info = new XrSwapchainImageReleaseInfo { type = XrStructureType.SwapchainImageReleaseInfo };
 		var result = api.xrReleaseSwapchainImage( Handle, &info );
-		if ( !result.Succeeded() ) VRSystem.ReportFailure( "xrReleaseSwapchainImage", result );
+		result.Report( "xrReleaseSwapchainImage" );
 	}
 
 	/// <summary>The whole image, as a projection layer's view takes it.</summary>

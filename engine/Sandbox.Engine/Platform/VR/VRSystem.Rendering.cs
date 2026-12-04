@@ -29,25 +29,13 @@ internal static partial class VRSystem
 	};
 
 	/// <summary>
-	/// An off-axis projection from the four tangents of an eye's field of view, in rows, to be transposed into the engine's
-	/// convention for an override projection: depth 0 at <paramref name="near"/> and 1 at <paramref name="far"/>, which
-	/// Borealis reverses (<c>RenderView.FromEngineProjection</c>). fpxr's had the last two depth terms swapped, putting the
-	/// near plane at 1 unit and the far plane at infinity whatever the camera asked.
+	/// An eye's off-axis projection, as an override projection the engine takes.
 	/// </summary>
-	internal static Matrix CreateProjection( float tanL, float tanR, float tanU, float tanD, float near, float far )
-	{
-		var range = far - near;
-		return new Matrix(
-			2f / (tanR - tanL), 0f, 0f, 0f,
-			0f, 2f / (tanU - tanD), 0f, 0f,
-			(tanR + tanL) / (tanR - tanL), (tanU + tanD) / (tanU - tanD), -far / range, -1f,
-			0f, 0f, -far * near / range, 0f
-		);
-	}
-
 	internal static Matrix GetProjectionMatrix( in XrFovf fov, float znear, float zfar )
 	{
-		return CreateProjection( MathF.Tan( fov.angleLeft ), MathF.Tan( fov.angleRight ), MathF.Tan( fov.angleUp ), MathF.Tan( fov.angleDown ), znear, zfar ).Transpose();
+		// A 90 degree square frustum has a tangent of 1, so the clip bounds are the eye's tangents as they are
+		var bounds = new Vector4( MathF.Tan( fov.angleLeft ), MathF.Tan( fov.angleDown ), MathF.Tan( fov.angleRight ), MathF.Tan( fov.angleUp ) );
+		return Matrix.CreateProjection( znear, zfar, 90, 1, bounds );
 	}
 
 	/// <summary>

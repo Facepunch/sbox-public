@@ -47,7 +47,7 @@ internal sealed unsafe class XrSession : IDisposable
 
 		var info = new XrSessionCreateInfo { type = XrStructureType.SessionCreateInfo, next = &binding, systemId = runtime.SystemId };
 		ulong session = 0;
-		Check( Api.xrCreateSession( runtime.Instance, &info, &session ), "xrCreateSession" );
+		Api.xrCreateSession( runtime.Instance, &info, &session ).Check( "xrCreateSession" );
 		Handle = session;
 
 		try
@@ -58,7 +58,7 @@ internal sealed unsafe class XrSession : IDisposable
 			views[0] = new XrViewConfigurationView { type = XrStructureType.ViewConfigurationView };
 			views[1] = new XrViewConfigurationView { type = XrStructureType.ViewConfigurationView };
 			uint count = 0;
-			Check( Api.xrEnumerateViewConfigurationViews( runtime.Instance, runtime.SystemId, XrViewConfigurationType.PrimaryStereo, 2, &count, views ), "xrEnumerateViewConfigurationViews" );
+			Api.xrEnumerateViewConfigurationViews( runtime.Instance, runtime.SystemId, XrViewConfigurationType.PrimaryStereo, 2, &count, views ).Check( "xrEnumerateViewConfigurationViews" );
 
 			EyeSize = new Vector2Int( (int)views[0].recommendedImageRectWidth, (int)views[0].recommendedImageRectHeight );
 			MaxEyeSize = new Vector2Int( (int)views[0].maxImageRectWidth, (int)views[0].maxImageRectHeight );
@@ -74,9 +74,9 @@ internal sealed unsafe class XrSession : IDisposable
 	(ulong, XrReferenceSpaceType) CreatePlaySpace()
 	{
 		uint count = 0;
-		Check( Api.xrEnumerateReferenceSpaces( Handle, 0, &count, null ), "xrEnumerateReferenceSpaces" );
+		Api.xrEnumerateReferenceSpaces( Handle, 0, &count, null ).Check( "xrEnumerateReferenceSpaces" );
 		var types = stackalloc XrReferenceSpaceType[(int)count];
-		Check( Api.xrEnumerateReferenceSpaces( Handle, count, &count, types ), "xrEnumerateReferenceSpaces" );
+		Api.xrEnumerateReferenceSpaces( Handle, count, &count, types ).Check( "xrEnumerateReferenceSpaces" );
 
 		var type = XrReferenceSpaceType.Local;
 		for ( var i = 0; i < count; i++ )
@@ -92,7 +92,7 @@ internal sealed unsafe class XrSession : IDisposable
 	{
 		var info = new XrReferenceSpaceCreateInfo { type = XrStructureType.ReferenceSpaceCreateInfo, referenceSpaceType = type, poseInReferenceSpace = XrPosef.Identity };
 		ulong space = 0;
-		Check( Api.xrCreateReferenceSpace( Handle, &info, &space ), $"xrCreateReferenceSpace( {type} )" );
+		Api.xrCreateReferenceSpace( Handle, &info, &space ).Check( $"xrCreateReferenceSpace( {type} )" );
 		return space;
 	}
 
@@ -109,14 +109,14 @@ internal sealed unsafe class XrSession : IDisposable
 			case SessionState.Ready when !IsRunning:
 				{
 					var info = new XrSessionBeginInfo { type = XrStructureType.SessionBeginInfo, primaryViewConfigurationType = XrViewConfigurationType.PrimaryStereo };
-					Check( Api.xrBeginSession( Handle, &info ), "xrBeginSession" );
+					Api.xrBeginSession( Handle, &info ).Check( "xrBeginSession" );
 					IsRunning = true;
 					break;
 				}
 
 			case SessionState.Stopping when IsRunning:
 				IsRunning = false;
-				Check( Api.xrEndSession( Handle ), "xrEndSession" );
+				Api.xrEndSession( Handle ).Check( "xrEndSession" );
 				break;
 
 			case SessionState.Exiting:
@@ -136,7 +136,7 @@ internal sealed unsafe class XrSession : IDisposable
 		var info = new XrFrameWaitInfo { type = XrStructureType.FrameWaitInfo };
 		fixed ( XrFrameState* p = &state )
 		{
-			return Report( Api.xrWaitFrame( Handle, &info, p ), "xrWaitFrame" );
+			return Api.xrWaitFrame( Handle, &info, p ).Report( "xrWaitFrame" );
 		}
 	}
 
@@ -146,7 +146,7 @@ internal sealed unsafe class XrSession : IDisposable
 		var result = Api.xrBeginFrame( Handle, &info );
 
 		// The previous frame was begun and never ended: it's dropped, this one goes ahead
-		return result == XrResult.FrameDiscarded || Report( result, "xrBeginFrame" );
+		return result == XrResult.FrameDiscarded || result.Report( "xrBeginFrame" );
 	}
 
 	/// <summary>Ends the frame, with a projection layer of both eyes, or none (the runtime keeps its own view).</summary>
@@ -172,7 +172,7 @@ internal sealed unsafe class XrSession : IDisposable
 			layers = views is null ? null : layers,
 		};
 
-		return Report( Api.xrEndFrame( Handle, &info ), "xrEndFrame" );
+		return Api.xrEndFrame( Handle, &info ).Report( "xrEndFrame" );
 	}
 
 	/// <summary>Both eyes' poses in <see cref="Space"/> and their fields of view at <paramref name="time"/>.</summary>
@@ -188,7 +188,7 @@ internal sealed unsafe class XrSession : IDisposable
 		views[1] = new XrView { type = XrStructureType.View };
 
 		uint count = 0;
-		if ( !Report( Api.xrLocateViews( Handle, &info, &state, 2, &count, views ), "xrLocateViews" ) || count < 2 ) return false;
+		if ( !Api.xrLocateViews( Handle, &info, &state, 2, &count, views ).Report( "xrLocateViews" ) || count < 2 ) return false;
 
 		const ulong valid = XrConst.ViewStateOrientationValid | XrConst.ViewStatePositionValid;
 		if ( (state.viewStateFlags & valid) != valid ) return false;
@@ -248,36 +248,13 @@ internal sealed unsafe class XrSession : IDisposable
 	public bool RequestRefreshRate( float rate )
 	{
 		if ( !runtime.SupportsRefreshRate || Api.xrRequestDisplayRefreshRateFB == null ) return false;
-		return Report( Api.xrRequestDisplayRefreshRateFB( Handle, rate ), "xrRequestDisplayRefreshRateFB" );
+		return Api.xrRequestDisplayRefreshRateFB( Handle, rate ).Report( "xrRequestDisplayRefreshRateFB" );
 	}
 
 	/// <summary>Asks the runtime to end the session; it answers with STOPPING then EXITING.</summary>
 	public void RequestExit()
 	{
 		if ( IsRunning ) Api.xrRequestExitSession( Handle );
-	}
-
-	static void Check( XrResult result, string call )
-	{
-		if ( !result.Succeeded() ) throw new XrException( call, result );
-	}
-
-	/// <summary>
-	/// A per-frame call's result: a failure is logged, as fpxr did, rather than thrown out of the frame. Losing the session
-	/// or the instance goes to <see cref="VRSystem"/>, which shuts VR down.
-	/// </summary>
-	static bool Report( XrResult result, string call )
-	{
-		if ( result is XrResult.SessionLossPending or XrResult.ErrorSessionLost or XrResult.ErrorInstanceLost )
-		{
-			VRSystem.OnRuntimeLost( call, result );
-			return false;
-		}
-
-		if ( result.Succeeded() ) return true;
-
-		VRSystem.ReportFailure( call, result );
-		return false;
 	}
 
 	public void Dispose()

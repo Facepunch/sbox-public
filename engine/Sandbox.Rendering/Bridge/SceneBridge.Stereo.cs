@@ -5,11 +5,11 @@ namespace Sandbox.Rendering.Bridge;
 
 internal sealed partial class SceneBridge
 {
-	// Each eye's view state is its own (exposure history, culling), found again by this hash; the head's is the view the
-	// eyes' sun cascades are fit to
-	const int LeftEyeViewHash = 0x56524c45;
-	const int RightEyeViewHash = 0x56525245;
-	const int HeadViewHash = 0x56524844;
+	// A view's history (exposure, temporal AA) is keyed by its camera and ViewSetup.ViewHash. Both eyes render the same
+	// camera, so each mixes its own constant into the hash to get a history of its own, like the 3D skybox does.
+	const int LeftEyeViewHash = 1;
+	const int RightEyeViewHash = 2;
+	const int HeadViewHash = 3;
 
 	// The eyes' depth for the compositor, written from each eye's frame on the render thread
 	Material eyeDepthMaterial;
@@ -126,12 +126,12 @@ internal sealed partial class SceneBridge
 		headSetup.FieldOfView = VRSystem.HorizontalFieldOfView( both );
 		headSetup.ZNear = zNear;
 		headSetup.ZFar = zFar;
-		headSetup.ViewHash = setup.ViewHash ^ HeadViewHash;
+		headSetup.ViewHash = HashCode.Combine( setup.ViewHash, HeadViewHash );
 
 		var s = stereoState;
 		s.Camera = camera;
-		s.LeftHash = setup.ViewHash ^ LeftEyeViewHash;
-		s.RightHash = setup.ViewHash ^ RightEyeViewHash;
+		s.LeftHash = HashCode.Combine( setup.ViewHash, LeftEyeViewHash );
+		s.RightHash = HashCode.Combine( setup.ViewHash, RightEyeViewHash );
 		s.Head = head;
 		s.HeadSetup = headSetup;
 		s.EyeSize = eyeSize;
@@ -234,10 +234,7 @@ internal sealed partial class SceneBridge
 		var viewport = PixelViewport( camera, renderSize );
 		if ( viewport.Width < 1 || viewport.Height < 1 || eye.Height < 1 ) return;
 
-		var eyeAspect = (float)eye.Width / eye.Height;
-		var width = MathF.Min( viewport.Width, viewport.Height * eyeAspect );
-		var height = width / eyeAspect;
-		viewport = new Rect( viewport.Left + (viewport.Width - width) * 0.5f, viewport.Top + (viewport.Height - height) * 0.5f, width, height );
+		viewport = viewport.Contain( eye.Size, TextFlag.Center, stretch: true );
 
 		copyMaterial ??= Material.FromShader( "shaders/passes/frame/copytexture.shader" );
 		Output.View ??= new BorealisVulkanView( Gpu );

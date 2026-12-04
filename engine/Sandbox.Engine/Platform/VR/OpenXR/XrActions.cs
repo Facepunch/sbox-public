@@ -39,7 +39,7 @@ internal sealed unsafe class XrActions : IDisposable
 		Xr.WriteString( manifest.SetName, setInfo.actionSetName, XrConst.MaxActionSetNameSize );
 		Xr.WriteString( manifest.LocalizedSetName, setInfo.localizedActionSetName, XrConst.MaxLocalizedActionSetNameSize );
 		ulong set = 0;
-		Check( Api.xrCreateActionSet( runtime.Instance, &setInfo, &set ), "xrCreateActionSet" );
+		Api.xrCreateActionSet( runtime.Instance, &setInfo, &set ).Check( "xrCreateActionSet" );
 		actionSet = set;
 
 		fixed ( ulong* subactions = hands )
@@ -51,7 +51,7 @@ internal sealed unsafe class XrActions : IDisposable
 				Xr.WriteString( action.LocalizedName, info.localizedActionName, XrConst.MaxLocalizedActionNameSize );
 
 				ulong handle = 0;
-				Check( Api.xrCreateAction( actionSet, &info, &handle ), $"xrCreateAction( {action.Name} )" );
+				Api.xrCreateAction( actionSet, &info, &handle ).Check( $"xrCreateAction( {action.Name} )" );
 				actions[action.Name] = (handle, action.Type);
 			}
 		}
@@ -75,7 +75,7 @@ internal sealed unsafe class XrActions : IDisposable
 			{
 				var info = new XrActionSpaceCreateInfo { type = XrStructureType.ActionSpaceCreateInfo, action = action.Handle, subactionPath = hands[hand], poseInActionSpace = XrPosef.Identity };
 				ulong space = 0;
-				Check( Api.xrCreateActionSpace( session.Handle, &info, &space ), $"xrCreateActionSpace( {name} )" );
+				Api.xrCreateActionSpace( session.Handle, &info, &space ).Check( $"xrCreateActionSpace( {name} )" );
 				spaces[hand] = space;
 			}
 
@@ -86,7 +86,7 @@ internal sealed unsafe class XrActions : IDisposable
 		var sets = stackalloc ulong[1];
 		sets[0] = actionSet;
 		attach.actionSets = sets;
-		Check( Api.xrAttachSessionActionSets( session.Handle, &attach ), "xrAttachSessionActionSets" );
+		Api.xrAttachSessionActionSets( session.Handle, &attach ).Check( "xrAttachSessionActionSets" );
 
 		if ( runtime.SupportsHandTracking ) CreateHandTrackers( warn );
 	}
@@ -157,7 +157,7 @@ internal sealed unsafe class XrActions : IDisposable
 		var active = new XrActiveActionSet { actionSet = actionSet, subactionPath = XrConst.NullPath };
 		var info = new XrActionsSyncInfo { type = XrStructureType.ActionsSyncInfo, countActiveActionSets = 1, activeActionSets = &active };
 		var result = Api.xrSyncActions( session.Handle, &info );
-		if ( !result.Succeeded() ) VRSystem.ReportFailure( "xrSyncActions", result );
+		result.Report( "xrSyncActions" );
 	}
 
 	/// <summary>Find which controller each hand holds again: the runtime said it changed.</summary>
@@ -231,7 +231,7 @@ internal sealed unsafe class XrActions : IDisposable
 		};
 
 		var result = Api.xrApplyHapticFeedback( session.Handle, &info, &vibration );
-		if ( !result.Succeeded() ) VRSystem.ReportFailure( "xrApplyHapticFeedback", result );
+		result.Report( "xrApplyHapticFeedback" );
 	}
 
 	/// <summary>
@@ -257,11 +257,6 @@ internal sealed unsafe class XrActions : IDisposable
 			if ( !Api.xrLocateHandJointsEXT( handTrackers[hand], &info, &locations ).Succeeded() ) return false;
 			return locations.isActive != 0;
 		}
-	}
-
-	static void Check( XrResult result, string call )
-	{
-		if ( !result.Succeeded() ) throw new XrException( call, result );
 	}
 
 	/// <summary>Let go of what the session's actions were attached with, before the session goes.</summary>

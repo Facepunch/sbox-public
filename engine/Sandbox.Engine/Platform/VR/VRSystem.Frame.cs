@@ -478,12 +478,9 @@ internal static partial class VRSystem
 	/// <summary>The colour swap chains, then the depth ones.</summary>
 	static XrSwapchain ChainAt( int i ) => i < 2 ? swapchains[i] : depthChains[i - 2];
 
-	/// <summary>Borealis's <c>RenderSystem.MainWorldMinZ</c>: the depth the scene's far plane draws at, the 3D skybox below it.</summary>
-	internal const float SceneMinDepth = 0.02f;
-
 	/// <summary>
 	/// What an eye's depth means to the compositor. Borealis draws reverse-Z, the scene from depth 1 at the near plane down
-	/// to <see cref="SceneMinDepth"/> at the far one; OpenXR takes a reversed range as a near distance greater than the far
+	/// to <see cref="Borealis.RenderSystem.MainWorldMinZ"/> at the far one; OpenXR takes a reversed range as a near distance greater than the far
 	/// one. Distances in metres, from world units at <paramref name="worldScale"/>.
 	/// </summary>
 	internal static XrCompositionLayerDepthInfoKHR DepthInfo( XrSwapchainSubImage image, float zNear, float zFar, float worldScale )
@@ -493,7 +490,7 @@ internal static partial class VRSystem
 		{
 			type = XrStructureType.CompositionLayerDepthInfoKHR,
 			subImage = image,
-			minDepth = SceneMinDepth,
+			minDepth = Borealis.RenderSystem.MainWorldMinZ,
 			maxDepth = 1.0f,
 			nearZ = zFar * toMetres,
 			farZ = zNear * toMetres,
@@ -513,7 +510,7 @@ internal static partial class VRSystem
 
 		BorealisVulkanRenderBackend.JoinRenderThread();
 		DestroyEyes();
-		EyeRenderTargetSize = new Vector2( size.x, size.y );
+		EyeRenderTargetSize = size;
 		Log.Trace( $"Eye render target dims: {EyeRenderTargetSize}" );
 	}
 

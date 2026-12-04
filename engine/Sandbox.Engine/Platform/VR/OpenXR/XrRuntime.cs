@@ -60,7 +60,7 @@ internal sealed unsafe class XrRuntime : IDisposable
 		// Must be asked before a session is made, whatever it answers
 		var requirements = new XrGraphicsRequirementsVulkanKHR { type = XrStructureType.GraphicsRequirementsVulkanKHR };
 		var result = Api.xrGetVulkanGraphicsRequirementsKHR( Instance, systemId, &requirements );
-		if ( !result.Succeeded() ) throw new XrException( "xrGetVulkanGraphicsRequirementsKHR", result );
+		result.Check( "xrGetVulkanGraphicsRequirementsKHR" );
 		VulkanVersions = (requirements.minApiVersionSupported, requirements.maxApiVersionSupported);
 
 		VulkanInstanceExtensions = ExtensionList( Api.xrGetVulkanInstanceExtensionsKHR );
@@ -211,7 +211,7 @@ internal sealed unsafe class XrRuntime : IDisposable
 	{
 		nint physicalDevice = 0;
 		var result = Api.xrGetVulkanGraphicsDeviceKHR( Instance, SystemId, vkInstance, &physicalDevice );
-		if ( !result.Succeeded() ) throw new XrException( "xrGetVulkanGraphicsDeviceKHR", result );
+		result.Check( "xrGetVulkanGraphicsDeviceKHR" );
 		return physicalDevice;
 	}
 
