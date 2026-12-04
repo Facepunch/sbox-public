@@ -41,7 +41,6 @@ public partial class Scene
 	/// This scene's baked lightmap: how it's baked and what the last bake made. Saved with the scene. Null unless
 	/// <see cref="LightingMode"/> is <see cref="SceneLightingMode.Lightmap"/>.
 	/// </summary>
-	// One bake a scene, and a scene loaded through a MapInstance leaves its own behind. Have MapInstance hold the map's and its objects ask it first
 	public BakedLightmap Lightmap
 	{
 		get;
