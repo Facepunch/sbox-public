@@ -2,15 +2,18 @@ namespace Sandbox;
 
 public partial class PrefabFile
 {
-	private static ulong lastThumbnailFrame;
-
 	/// <summary>
 	/// Load a cached icon framed by this prefab's thumbnail camera. A preview model supplies geometry
 	/// for prefabs whose renderer is filled at spawn time.
 	/// </summary>
+	/// <remarks>
+	/// When rendering is needed, it waits for an engine frame. Await this task; do not block the engine thread.
+	/// </remarks>
+	/// <exception cref="OperationCanceledException">The owning context resets or shuts down before the preview completes.</exception>
 	public async Task<Texture> LoadThumbnailAsync( string previewModelPath = null )
 	{
 		if ( RootObject is null ) return null;
+		var cancellation = Engine.GlobalContext.Current.CancellationTokenSource?.Token ?? default;
 
 		var camera = ThumbnailCamera.Find( GetScene() );
 		var framing = camera.IsValid() ? Json.Serialize( new
@@ -42,24 +45,21 @@ public partial class PrefabFile
 		const int MaxAttempts = 16;
 		for ( int attempt = 0; ; attempt++ )
 		{
-			while ( lastThumbnailFrame == Application.FrameCount )
-				await GameTask.DelayRealtime( 1 );
-
-			lastThumbnailFrame = Application.FrameCount;
-			bool incomplete;
-			Bitmap bitmap;
-			using ( var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender() )
+			var (bitmap, incomplete) = await ThumbnailRenderQueue.Shared.RunAsync( () =>
 			{
-				bitmap = RenderThumbnail( new() { Width = 256, Height = 256 }, camera, model );
-				incomplete = probe.Incomplete;
-			}
+				using var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender();
+				var rendered = RenderThumbnail( new() { Width = 256, Height = 256 }, camera, model );
+				return (rendered, probe.Incomplete);
+			}, cancellation );
 
 			var hasPending = Rendering.SceneRenderer.HasPendingShaderWork;
 			using ( bitmap )
 			{
+				cancellation.ThrowIfCancellationRequested();
 				if ( !incomplete )
 				{
-					cache?.Save( bitmap );
+					if ( cache is not null ) await cache.SaveAsync( bitmap );
+					cancellation.ThrowIfCancellationRequested();
 					return bitmap.ToTexture();
 				}
 
@@ -68,9 +68,9 @@ public partial class PrefabFile
 
 			if ( hasPending )
 			{
-				await Rendering.SceneRenderer.WaitForPendingShadersAsync();
+				await Rendering.SceneRenderer.WaitForPendingShadersAsync( cancellation );
 				if ( Rendering.SceneRenderer.HasPendingShaderWork )
-					await Task.Delay( Math.Min( 50 * (attempt + 1), 250 ) );
+					await Task.Delay( Math.Min( 50 * (attempt + 1), 250 ), cancellation );
 			}
 		}
 	}

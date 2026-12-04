@@ -254,7 +254,11 @@ internal static class EngineLoop
 			NativeResourceCache.Tick();
 			Game.Resources.PruneWeakIndex();
 		}
-		using ( CpuPreviews.Start() ) Mounting.MountUtility.TickPreviewRenders();
+		using ( CpuPreviews.Start() )
+		{
+			ThumbnailRenderQueue.Shared.Tick();
+			Mounting.MountUtility.TickPreviewRenders();
+		}
 
 		//
 		// Run Tasks

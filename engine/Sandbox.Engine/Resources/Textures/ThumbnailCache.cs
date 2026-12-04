@@ -123,4 +123,7 @@ internal sealed class ThumbnailCache
 			Log.Warning( $"Couldn't save thumbnail {key}: {e.Message}" );
 		}
 	}
+
+	/// <summary>Encode and write on a worker. The caller must keep the bitmap alive until this completes.</summary>
+	public Task SaveAsync( Bitmap bitmap ) => Task.Run( () => Save( bitmap ) );
 }

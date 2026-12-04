@@ -927,13 +927,19 @@ public static class ResourceLibrary
 	/// <summary>
 	/// Render a thumbnail for this resource
 	/// </summary>
+	/// <remarks>
+	/// Rendering waits for an engine frame. Await this task; blocking the engine thread prevents it from completing.
+	/// </remarks>
+	/// <exception cref="OperationCanceledException">The owning context resets or shuts down before rendering completes.</exception>
 	public static async Task<Bitmap> GetThumbnail( string path, int width = 256, int height = 256 )
 	{
+		var cancellation = GlobalContext.Current.CancellationTokenSource?.Token ?? default;
 		var resource = await ResourceLibrary.LoadAsync<Resource>( path );
 		if ( resource is null ) return default;
 
-		// try to render it
-		return resource.RenderThumbnail( new() { Width = width, Height = height } );
+		return await ThumbnailRenderQueue.Shared.RunAsync( () => resource.IsValid()
+			? resource.RenderThumbnail( new() { Width = width, Height = height } ) : null,
+			cancellation );
 	}
 
 	/// <summary>
@@ -950,7 +956,7 @@ public static class ResourceLibrary
 		if ( texture is { IsLoaded: false } )
 			texture = await Texture.LoadAsync( $"thumb:{path}" );
 
-		return !ct.IsCancellationRequested && TextureLoader.ThumbLoader.Render( resource, texture, new ThumbnailCache( path ), rebuild: true );
+		return !ct.IsCancellationRequested && await TextureLoader.ThumbLoader.RenderAsync( resource, texture, new ThumbnailCache( path ), rebuild: true, cancellation: ct );
 	}
 
 	public interface IEventListener

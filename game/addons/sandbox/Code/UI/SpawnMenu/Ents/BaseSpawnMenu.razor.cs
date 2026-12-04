@@ -122,6 +122,9 @@ public partial class BaseSpawnMenu : Panel
 
 	}
 
+	/// <summary>Refresh the visible tree after an option's children finish loading.</summary>
+	protected void RefreshTree() => Tree.Refresh();
+
 	protected virtual void OnMenuHeader( Panel header )
 	{
 

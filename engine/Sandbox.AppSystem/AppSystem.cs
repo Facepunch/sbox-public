@@ -250,6 +250,7 @@ public class AppSystem
 
 		// Flush mount utility preview cache — holds strong refs to textures
 		Mounting.MountUtility.FlushCache();
+		ThumbnailRenderQueue.Shared.Clear();
 
 		ConsoleConfig.Shutdown();
 		ConVarSystem.ClearNativeCommands();

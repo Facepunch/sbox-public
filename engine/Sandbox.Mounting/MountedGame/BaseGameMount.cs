@@ -152,6 +152,7 @@ public abstract class BaseGameMount
 
 	internal void InitializeInternal( MountHost system )
 	{
+		Interlocked.Increment( ref _generation );
 		_state = MountState.Disabled;
 		_host = system;
 		Initialize( new InitializeContext( system, this ) );
@@ -170,6 +171,7 @@ public abstract class BaseGameMount
 		lock ( _resourcesLock )
 		{
 			if ( !IsInstalled || IsMounted ) return Task.CompletedTask;
+			Interlocked.Increment( ref _generation );
 			_state = MountState.Pending;
 		}
 
@@ -178,7 +180,8 @@ public abstract class BaseGameMount
 	}
 
 	/// <summary>
-	/// Index resources on first use, on the requesting thread. Set IsMounted to true on success.
+	/// Index resources on first use. Set IsMounted to true on success.
+	/// This can run on a worker thread, concurrently with other mounts.
 	/// Await all child work; do not wait for engine frames or dispatch to a blocked engine queue.
 	/// </summary>
 	protected abstract Task Mount( MountContext context );
@@ -190,8 +193,56 @@ public abstract class BaseGameMount
 	readonly AsyncLocal<bool> _insideMount = new();
 	ResourceFolder _rootFolder;
 	internal bool HasFailed => _state == MountState.Failed;
+	int _generation;
+	readonly Lock _preparationLock = new();
+	Task<bool> _preparation;
+	int _preparationGeneration;
+	static readonly SemaphoreSlim PreparationSlots = new( 2 );
+	static readonly AsyncLocal<bool> InsidePreparation = new();
 
-	internal void EnsureResources()
+	/// <summary>
+	/// Prepare this enabled mount's resource index on a worker. Concurrent callers share the work.
+	/// Returns false if the mount is disabled, refreshed, or fails to index. Does not enable the mount.
+	/// Await this before reading resources from UI; synchronous queries can still wait for indexing.
+	/// </summary>
+	public Task<bool> PrepareAsync()
+	{
+		if ( _state == MountState.Loading && _insideMount.Value ) return Task.FromResult( true );
+		// Nested dependencies run on this worker, even if a separate request for them is queued.
+		if ( InsidePreparation.Value )
+		{
+			EnsureResources();
+			return Task.FromResult( _state == MountState.Ready );
+		}
+		lock ( _preparationLock )
+		{
+			if ( _state is MountState.Ready or MountState.Disabled or MountState.Failed )
+				return Task.FromResult( _state == MountState.Ready );
+
+			var generation = Volatile.Read( ref _generation );
+			if ( _preparation is not null && _preparationGeneration == generation ) return _preparation;
+			_preparationGeneration = generation;
+			return _preparation = Task.Run( () => PrepareResourcesAsync( generation ) );
+		}
+	}
+
+	async Task<bool> PrepareResourcesAsync( int generation )
+	{
+		await PreparationSlots.WaitAsync().ConfigureAwait( false );
+		InsidePreparation.Value = true;
+		try
+		{
+			EnsureResources( generation );
+			return generation == Volatile.Read( ref _generation ) && _state == MountState.Ready;
+		}
+		finally
+		{
+			InsidePreparation.Value = false;
+			PreparationSlots.Release();
+		}
+	}
+
+	internal void EnsureResources( int? generation = null )
 	{
 		if ( _state is MountState.Ready or MountState.Disabled or MountState.Failed ) return;
 		if ( _state == MountState.Loading && _insideMount.Value ) return;
@@ -199,7 +250,7 @@ public abstract class BaseGameMount
 		ResourceLoader[] failedEntries = null;
 		lock ( _resourcesLock )
 		{
-			if ( _state != MountState.Pending ) return;
+			if ( _state != MountState.Pending || (generation.HasValue && generation != _generation) ) return;
 
 			_state = MountState.Loading;
 			_mountSucceeded = false;
@@ -263,6 +314,7 @@ public abstract class BaseGameMount
 
 	ResourceLoader[] ShutdownResources()
 	{
+		Interlocked.Increment( ref _generation );
 		var wasIndexed = _state is MountState.Loading or MountState.Ready;
 		// Under the lock, so a child resolved on another thread can't be published after this
 		lock ( _entriesLock )

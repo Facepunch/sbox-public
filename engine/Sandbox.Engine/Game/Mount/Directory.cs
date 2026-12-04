@@ -352,7 +352,7 @@ public static partial class Directory
 		if ( source.IsInstalled == false ) return source;
 
 		await SetMountState( ident, true );
-		source.EnsureResources();
+		if ( !await source.PrepareAsync() ) return null;
 
 		if ( !source.IsMounted ) return null;
 
@@ -493,6 +493,7 @@ public static partial class Directory
 			return null;
 		}
 
+		if ( !await source.PrepareAsync() ) return null;
 		var entry = source.GetByPath( filename );
 		if ( entry is null )
 		{
