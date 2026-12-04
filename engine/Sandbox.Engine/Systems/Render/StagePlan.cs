@@ -35,6 +35,9 @@ internal enum StageInputs : byte
 	/// </summary>
 	SunShadows = 16,
 
+	/// <summary>A stencil in the frame's depth: a draw whose material tests or writes stencil (<see cref="MaterialStencil"/>).</summary>
+	Stencil = 32,
+
 	/// <summary>What something that can't be told may read: as before inputs were planned.</summary>
 	Unknown = Color | Depth | Normals,
 }
@@ -450,6 +453,19 @@ internal static class MaterialSunShadows
 
 		return s.Reads ? StageInputs.SunShadows : StageInputs.None;
 	}
+}
+
+/// <summary>
+/// Whether a material tests or writes stencil: what a recorded draw with it needs (<see cref="StageInputs.Stencil"/>).
+/// </summary>
+internal static class MaterialStencil
+{
+	/// <summary>The render backend's answer for a material; none without one.</summary>
+	internal static Func<Material, bool> Resolve { get; set; }
+
+	/// <summary><see cref="StageInputs.Stencil"/> if <paramref name="material"/> tests or writes stencil, else none.</summary>
+	public static StageInputs Of( Material material )
+		=> material is not null && Resolve?.Invoke( material ) == true ? StageInputs.Stencil : StageInputs.None;
 }
 
 /// <summary>
