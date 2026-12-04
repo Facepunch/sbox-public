@@ -324,6 +324,13 @@ public sealed unsafe partial class CommandList
 					if ( (inputs & StageInputs.Depth) != 0 ) break;
 					inputs |= MaterialDepthUse.Of( material );
 				}
+
+				foreach ( var material in materials ) inputs |= MaterialStencil.Of( material );
+			}
+
+			if ( recorded.RendererSetups is { Count: > 0 } setups )
+			{
+				foreach ( var setup in setups ) inputs |= MaterialStencil.Of( setup.Material );
 			}
 
 			// A list whose maker says what its shaders read: normals and motion as said, the rest as recorded

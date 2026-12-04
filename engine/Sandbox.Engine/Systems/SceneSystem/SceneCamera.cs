@@ -185,18 +185,23 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera, Rendering
 	/// holds (<see cref="Rendering.StageInputs.SunShadows"/>: a command list's or post process's blit or dispatch of a shader that
 	/// declares it), asked as Borealis plans the view, before its receiver masks: they then keep every caster for it.
 	/// </summary>
-	internal bool ReadsSunShadowsOffSurfaces
-	{
-		get
-		{
-			Rendering.IStageContents contents = this;
-			foreach ( var stage in AllStages )
-			{
-				if ( contents.DrawsAt( stage, null ) && (contents.InputsAt( stage, null ) & Rendering.StageInputs.SunShadows) != 0 ) return true;
-			}
+	internal bool ReadsSunShadowsOffSurfaces => DrawsWith( Rendering.StageInputs.SunShadows );
 
-			return false;
+	/// <summary>
+	/// Whether anything the camera draws at any stage this frame uses a material that tests or writes stencil
+	/// (<see cref="Rendering.StageInputs.Stencil"/>), asked as Borealis plans the view: its depth then has a stencil.
+	/// </summary>
+	internal bool NeedsStencil => DrawsWith( Rendering.StageInputs.Stencil );
+
+	bool DrawsWith( Rendering.StageInputs inputs )
+	{
+		Rendering.IStageContents contents = this;
+		foreach ( var stage in AllStages )
+		{
+			if ( contents.DrawsAt( stage, null ) && (contents.InputsAt( stage, null ) & inputs) != 0 ) return true;
 		}
+
+		return false;
 	}
 
 	PostProcessLayer Rendering.IStageContents.DeferredTonemap( bool allowed ) => DeferTonemapHook?.Invoke( this, allowed );
