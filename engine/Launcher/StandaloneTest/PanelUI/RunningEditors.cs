@@ -65,10 +65,30 @@ static class RunningEditors
 	static string GetCommandLine( Process process )
 	{
 		if ( OperatingSystem.IsWindows() ) return GetCommandLineWindows( process.Id );
-
-		if ( OperatingSystem.IsLinux() ) return System.IO.File.ReadAllText( $"/proc/{process.Id}/cmdline" ).Replace( '\0', ' ' );
-
+		if ( OperatingSystem.IsMacOS() ) return GetCommandLineMac( process.Id );
+		if ( OperatingSystem.IsLinux() )
+			return System.IO.File.ReadAllText( $"/proc/{process.Id}/cmdline" ).Replace( '\0', ' ' );
 		return null;
+	}
+
+	static string GetCommandLineMac( int processId )
+	{
+		using var ps = Process.Start( new ProcessStartInfo
+		{
+			FileName = "/bin/ps",
+			Arguments = $"-p {processId} -o command=",
+			RedirectStandardOutput = true,
+			UseShellExecute = false
+		} );
+
+		string output = ps?
+			.StandardOutput
+			.ReadToEnd()
+			.Trim() ?? string.Empty;
+
+		ps?.WaitForExit();
+
+		return output;
 	}
 
 	//
@@ -91,13 +111,15 @@ static class RunningEditors
 	}
 
 	[DllImport( "ntdll.dll" )]
-	static extern int NtQueryInformationProcess( IntPtr hProcess, int nClass, ref PROCESS_BASIC_INFORMATION info, int nSize, out int nReturnedSize );
+	static extern int NtQueryInformationProcess( IntPtr hProcess, int nClass, ref PROCESS_BASIC_INFORMATION info,
+		int nSize, out int nReturnedSize );
 
 	[DllImport( "kernel32.dll" )]
 	static extern IntPtr OpenProcess( int nAccess, bool bInherit, int nProcessId );
 
 	[DllImport( "kernel32.dll" )]
-	static extern bool ReadProcessMemory( IntPtr hProcess, IntPtr pAddress, byte[] pBuffer, IntPtr nSize, out IntPtr nRead );
+	static extern bool ReadProcessMemory( IntPtr hProcess, IntPtr pAddress, byte[] pBuffer, IntPtr nSize,
+		out IntPtr nRead );
 
 	[DllImport( "kernel32.dll" )]
 	static extern bool CloseHandle( IntPtr handle );
@@ -110,7 +132,8 @@ static class RunningEditors
 		try
 		{
 			var info = new PROCESS_BASIC_INFORMATION();
-			if ( NtQueryInformationProcess( handle, 0, ref info, Marshal.SizeOf<PROCESS_BASIC_INFORMATION>(), out _ ) != 0 ) return null;
+			if ( NtQueryInformationProcess( handle, 0, ref info, Marshal.SizeOf<PROCESS_BASIC_INFORMATION>(), out _ ) !=
+			     0 ) return null;
 
 			var processParameters = ReadPointer( handle, info.PebBaseAddress + 0x20 );
 			if ( processParameters == IntPtr.Zero ) return null;
@@ -141,7 +164,8 @@ static class RunningEditors
 	static byte[] ReadBytes( IntPtr handle, IntPtr address, int count )
 	{
 		var buffer = new byte[count];
-		if ( !ReadProcessMemory( handle, address, buffer, (IntPtr)count, out var read ) || (long)read != count ) return null;
+		if ( !ReadProcessMemory( handle, address, buffer, (IntPtr)count, out var read ) ||
+		     (long)read != count ) return null;
 
 		return buffer;
 	}
