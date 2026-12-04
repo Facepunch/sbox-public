@@ -64,6 +64,12 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		public T Handle = handle;
 
 		/// <summary>
+		/// Order in which this backing was made or queued (<see cref="backingGeneration"/>): a deferred release queued
+		/// before a texture got a new backing while the render thread drew doesn't release the new backing.
+		/// </summary>
+		public long Generation;
+
+		/// <summary>
 		/// Set for a backing made here: where its handle goes when its engine resource is collected without being released (a
 		/// GpuBuffer's or Texture's finalizer doesn't reach this backend), so the device memory goes with it.
 		/// </summary>
@@ -1308,6 +1314,16 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		// join (ReleaseDeferred), as resources the game lets go of mid-frame are on the main thread
 		if ( drawing && !ThreadSafe.IsRenderThread )
 		{
+			if ( resource is Texture texture )
+			{
+				// Order against Make on this or a worker thread: Make takes its generation under textureOwners before
+				// reading InitialPixels, so a backing made after this release has a higher generation and stays.
+				long cutoff;
+				lock ( textureOwners ) cutoff = System.Threading.Interlocked.Increment( ref backingGeneration );
+				lock ( deferredReleases ) deferredReleases.Add( (texture, cutoff) );
+				return;
+			}
+
 			lock ( deferredReleases ) deferredReleases.Add( resource );
 			return;
 		}
@@ -1317,6 +1333,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 	// Released while the render thread drew (Release), and a copy walked as they're released
 	readonly List<object> deferredReleases = new(), releasing = new();
+	long backingGeneration;
 
 	/// <summary>Resources released while the render thread drew, not released yet, for the tests.</summary>
 	internal int ReleasesDeferred
@@ -1350,21 +1367,28 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	{
 		if ( drawing && !ThreadSafe.IsRenderThread )
 		{
-			lock ( deferredReleases ) deferredReleases.Add( (from, to) );
+			var generation = System.Threading.Interlocked.Increment( ref backingGeneration );
+			lock ( deferredReleases ) deferredReleases.Add( (from, to, generation) );
 			return;
 		}
 
-		if ( !drawing && ThreadSafe.IsMainThread ) ReleaseDeferred();
-		AdoptNow( from, to );
+		if ( !drawing && ThreadSafe.IsMainThread )
+		{
+			if ( staged.Count > 0 ) WriteStaged();
+			ReleaseDeferred();
+		}
+		AdoptNow( from, to, System.Threading.Interlocked.Increment( ref backingGeneration ) );
 	}
 
-	void AdoptNow( Texture from, Texture to )
+	void AdoptNow( Texture from, Texture to, long generation )
 	{
 		TextureHandle source;
 		lock ( textureOwners )
 		{
-			// A render target is drawn into again, and a borrowed backing stays its owner's
-			if ( !textures.TryGetValue( from, out var backing ) || !backing.Owned || from.IsRenderTarget ) return;
+			// A render target (other than a mipmapped image given TSPEC_RENDER_TARGET only for mip generation) is drawn
+			// into again, and a borrowed backing stays its owner's
+			var generatedMips = from.Desc.m_nFlags.Contains( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_TEXTURE_GEN_MIP_MAPS );
+			if ( !textures.TryGetValue( from, out var backing ) || !backing.Owned || (from.IsRenderTarget && !generatedMips) ) return;
 			source = backing.Handle;
 		}
 
@@ -1374,49 +1398,50 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		Track( copy, ImageLayout.Undefined );
 		lock ( textureOwners )
 		{
-			textures.Add( to, new Backing<TextureHandle>( copy ) { Collected = collectedTextures, Owned = true } );
+			textures.Add( to, new Backing<TextureHandle>( copy ) { Collected = collectedTextures, Owned = true, Generation = generation } );
 			textureOwners.Add( copy );
 		}
 
 		backingsVersion++;
 		var layers = ArrayLayersOf( info );
-		for ( int mip = 0; mip < info.Mips; mip++ )
+		if ( OutsideBlock )
 		{
-			for ( int layer = 0; layer < layers; layer++ ) CopyTexture( from, to, mip, layer, mip, layer );
+			using ( BeginUpdateWork() )
+			{
+				for ( int mip = 0; mip < info.Mips; mip++ )
+				{
+					for ( int layer = 0; layer < layers; layer++ ) CopyTexture( from, to, mip, layer, mip, layer );
+				}
+			}
+		}
+		else
+		{
+			for ( int mip = 0; mip < info.Mips; mip++ )
+			{
+				for ( int layer = 0; layer < layers; layer++ ) CopyTexture( from, to, mip, layer, mip, layer );
+			}
 		}
 	}
 
 	void ReleaseNow( object resource )
 	{
-		backingsVersion++;
-		if ( resource is Texture released ) Released?.Invoke( this, released );
-
 		switch ( resource )
 		{
-			case ValueTuple<Texture, Texture> adopted:
-				AdoptNow( adopted.Item1, adopted.Item2 );
+			case ValueTuple<Texture, Texture, long> adopted:
+				backingsVersion++;
+				AdoptNow( adopted.Item1, adopted.Item2, adopted.Item3 );
 				break;
 
-			case Texture texture when textures.TryGetValue( texture, out var backing ):
-				lock ( textureOwners )
-				{
-					textures.Remove( texture );
-					backing.Collected = null;
+			case ValueTuple<Texture, long> deferred:
+				ReleaseTextureNow( deferred.Item1, deferred.Item2 );
+				break;
 
-					// Only the backing that made the image gives it up, its layout tracked while views still hold it (the end of the
-					// block makes it readable for them). A borrowed one (a Borealis frame's target, another texture's image) stays
-					// its owner's, tracked for that owner
-					if ( backing.Owned )
-					{
-						if ( textureOwners.Remove( backing.Handle ) ) LetGoOfImage( backing.Handle );
-					}
-					else if ( !textureOwners.Contains( backing.Handle ) && !heldImages.ContainsKey( backing.Handle ) ) context.Forget( backing.Handle );
-				}
-
-				ForgetView( texture, backing.Handle );
+			case Texture texture:
+				ReleaseTextureNow( texture, long.MaxValue );
 				break;
 
 			case GpuBuffer buffer when buffers.TryGetValue( buffer, out var backing ):
+				backingsVersion++;
 				// Writes waiting for the next block may name it: submit them first, so it's freed after they've run
 				SubmitUploads();
 				ForgetCounter( buffer );
@@ -1426,9 +1451,46 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				break;
 
 			case GpuBuffer buffer:
+				backingsVersion++;
 				ForgetCounter( buffer );
 				break;
+
+			default:
+				backingsVersion++;
+				break;
 		}
+	}
+
+	void ReleaseTextureNow( Texture texture, long maxGeneration )
+	{
+		Backing<TextureHandle> removed = null;
+		lock ( textureOwners )
+		{
+			if ( textures.TryGetValue( texture, out var backing ) )
+			{
+				// A deferred release queued before a new backing was made (CopyFrom on an unused placeholder while the
+				// render thread drew, followed by painting the replacement in the same frame) must not destroy the new
+				// backing after Make already consumed its InitialPixels.
+				if ( backing.Generation > maxGeneration ) return;
+
+				textures.Remove( texture );
+				backing.Collected = null;
+				removed = backing;
+
+				// Only the backing that made the image gives it up, its layout tracked while views still hold it (the end of the
+				// block makes it readable for them). A borrowed one (a Borealis frame's target, another texture's image) stays
+				// its owner's, tracked for that owner
+				if ( backing.Owned )
+				{
+					if ( textureOwners.Remove( backing.Handle ) ) LetGoOfImage( backing.Handle );
+				}
+				else if ( !textureOwners.Contains( backing.Handle ) && !heldImages.ContainsKey( backing.Handle ) ) context.Forget( backing.Handle );
+			}
+		}
+
+		backingsVersion++;
+		Released?.Invoke( this, texture );
+		if ( removed is not null ) ForgetView( texture, removed.Handle );
 	}
 
 	/// <summary>
@@ -1448,7 +1510,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			Release( texture );
 		}
 
-		textures.Add( texture, new Backing<TextureHandle>( handle ) );
+		textures.Add( texture, new Backing<TextureHandle>( handle ) { Generation = System.Threading.Interlocked.Increment( ref backingGeneration ) } );
 		backingsVersion++;
 		context.Track( handle, layout );
 	}
@@ -1641,11 +1703,13 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 	TextureHandle Make( Texture texture )
 	{
+		var generation = System.Threading.Interlocked.Increment( ref backingGeneration );
+
 		// A file the device has loaded for good (the view's lookup tables, which Borealis's view environment reads too):
 		// borrowed, as a frame's target is, rather than read into a second copy
 		if ( !texture.IsRenderTarget && SharedFile( texture ) is { } shared )
 		{
-			textures.Add( texture, new Backing<TextureHandle>( shared.Handle ) );
+			textures.Add( texture, new Backing<TextureHandle>( shared.Handle ) { Generation = generation } );
 			Track( shared.Handle, ImageLayout.ShaderRead );
 			return shared.Handle;
 		}
@@ -1733,7 +1797,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			handle = Unreadable( texture );
 		}
 
-		textures.Add( texture, new Backing<TextureHandle>( handle ) { Collected = collectedTextures, Owned = true } );
+		textures.Add( texture, new Backing<TextureHandle>( handle ) { Collected = collectedTextures, Owned = true, Generation = generation } );
 		textureOwners.Add( handle );
 
 		// Its copy is made, and nothing else reads the pixels it was made from but a device making its own copy: as the
@@ -1828,16 +1892,14 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// <summary>The device's own texture for a compiled <c>.vtex</c> it has pinned (<see cref="BackendDevice.PinnedTexture"/>), when it's the file's size.</summary>
 	BackendTexture SharedFile( Texture texture )
 	{
-		var path = texture.ResourcePath;
-		if ( string.IsNullOrEmpty( path ) || !path.EndsWith( ".vtex", StringComparison.OrdinalIgnoreCase ) ) return null;
+		if ( texture.FilePath() is not { } path ) return null;
 		return services.PinnedTexture( path ) is { } shared && shared.Width == texture.Width && shared.Height == texture.Height ? shared : null;
 	}
 
 	/// <summary>A texture loaded from a compiled <c>.vtex</c>, read from that file.</summary>
 	TextureHandle? FromFile( Texture texture )
 	{
-		var path = texture.ResourcePath;
-		if ( string.IsNullOrEmpty( path ) || !path.EndsWith( ".vtex", StringComparison.OrdinalIgnoreCase ) ) return null;
+		if ( texture.FilePath() is not { } path ) return null;
 		if ( files.Find( path ) is not { } file ) return null;
 
 		try

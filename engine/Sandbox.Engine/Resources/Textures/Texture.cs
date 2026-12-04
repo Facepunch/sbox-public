@@ -141,14 +141,11 @@ public partial class Texture : Resource, IDisposable
 		if ( !texture.IsValid() )
 			return;
 
-		// What other devices made of the old contents is stale
-		RenderBackend.ReleaseEverywhere( this );
+		// Publish the replacement's metadata and pixels before releasing the old backing so any thread creating a backing
+		// after ReleaseEverywhere's generation cutoff sees the new contents rather than the stale placeholder.
 		MadeAtRunTime = texture.MadeAtRunTime;
 		InitialPixels = texture.InitialPixels;
 		InitialColor = texture.InitialColor;
-
-		// A device that let the pixels go once it made its copy has nothing to make this texture from: it copies that copy
-		if ( InitialPixels is null && MadeAtRunTime ) RenderBackend.AdoptEverywhere( texture, this );
 
 		// It's the other texture's contents from now on: a texture made again with its old name is a new one
 		ForgetNamed( this );
@@ -167,6 +164,12 @@ public partial class Texture : Resource, IDisposable
 		fileHeaderRead = texture.fileHeaderRead;
 		madeSheet = texture.madeSheet;
 		sheetRead = false;
+
+		// What other devices made of the old contents is stale
+		RenderBackend.ReleaseEverywhere( this );
+
+		// A device that let the pixels go once it made its copy has nothing to make this texture from: it copies that copy
+		if ( InitialPixels is null && MadeAtRunTime ) RenderBackend.AdoptEverywhere( texture, this );
 
 		DirtyVersion++;
 	}

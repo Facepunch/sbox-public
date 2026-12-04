@@ -264,4 +264,62 @@ public class RenderThreadFailureTests
 
 		Assert.AreEqual( 0, backend.ValidationErrors );
 	}
+
+	/// <summary>
+	/// Replacing an unused placeholder with <see cref="Texture.CopyFrom"/> and drawing it on the main thread while the render
+	/// thread draws (a spawn-menu thumbnail loaded from cache or PNG during a frame) keeps the new backing across the join
+	/// instead of letting the deferred release from CopyFrom destroy it after Make already forgot InitialPixels.
+	/// </summary>
+	[TestMethod]
+	public void CopyFromAndUseWhileDrawingKeepsTheNewBacking()
+	{
+		using var harness = Harness.Create();
+		var backend = harness.Backend;
+
+		const int size = 16;
+		var red = new byte[size * size * 4];
+		for ( int i = 0; i < red.Length; i += 4 ) (red[i], red[i + 1], red[i + 2], red[i + 3]) = (255, 0, 0, 255);
+		var green = new byte[size * size * 4];
+		for ( int i = 0; i < green.Length; i += 4 ) (green[i], green[i + 1], green[i + 2], green[i + 3]) = (0, 255, 0, 255);
+
+		// Case 1: placeholder was never used yet; CopyFrom queues a deferred release, then UI paints it in the same frame.
+		using var unusedPlaceholder = Texture.Create( 1, 1 ).WithData( new byte[4] ).Finish();
+		// Case 2: placeholder already had a backing before CopyFrom; the deferred release must still drop that old backing.
+		using var usedPlaceholder = Texture.Create( 1, 1 ).WithData( new byte[4] ).Finish();
+		Assert.AreEqual( new Color32( 0, 0, 0, 0 ), backend.ReadPixels( usedPlaceholder )[0], "old backing made" );
+
+		using var drawing = new ManualResetEventSlim();
+		using var go = new ManualResetEventSlim();
+		Assert.IsTrue( backend.HandOverRenderFrame( harness.Window, () =>
+		{
+			drawing.Set();
+			go.Wait( 5000 );
+		} ), "handed over" );
+
+		Assert.IsTrue( drawing.Wait( 5000 ), "the render thread draws" );
+
+		using ( var loaded = Texture.Create( size, size, ImageFormat.RGBA8888 ).WithData( red ).Finish() )
+		{
+			unusedPlaceholder.CopyFrom( loaded );
+		}
+
+		// UI paints unusedPlaceholder during the same frame; Make consumes InitialPixels on the single-device path.
+		var index = backend.TextureIndex( unusedPlaceholder );
+		Assert.IsTrue( index > 0, "new backing made while drawing" );
+		if ( unusedPlaceholder.InitialPixels is { } remaining ) unusedPlaceholder.ForgetInitialPixels( remaining );
+
+		using ( var loaded2 = Texture.Create( size, size, ImageFormat.RGBA8888 ).WithData( green ).Finish() )
+		{
+			usedPlaceholder.CopyFrom( loaded2 );
+		}
+
+		go.Set();
+		backend.FollowFrame();
+
+		Assert.AreEqual( 0, backend.ReleasesDeferred, "deferred releases drained at the join" );
+		Assert.AreEqual( index, backend.TextureIndex( unusedPlaceholder ), "the new backing survived the join" );
+		Assert.AreEqual( new Color32( 255, 0, 0, 255 ), backend.ReadPixels( unusedPlaceholder )[size * size / 2], "replacement pixels kept" );
+		Assert.AreEqual( new Color32( 0, 255, 0, 255 ), backend.ReadPixels( usedPlaceholder )[size * size / 2], "old backing replaced at the join" );
+		Assert.AreEqual( 0, backend.ValidationErrors );
+	}
 }

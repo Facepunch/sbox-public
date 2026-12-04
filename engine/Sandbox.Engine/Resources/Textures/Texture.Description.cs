@@ -81,7 +81,7 @@ public partial class Texture
 	}
 
 	/// <summary>The compiled file a loaded texture came from: its path, else the resource name it was loaded by.</summary>
-	string FilePath()
+	internal string FilePath()
 	{
 		var path = ResourcePath;
 		if ( string.IsNullOrEmpty( path ) || !path.EndsWith( ".vtex", StringComparison.OrdinalIgnoreCase ) )

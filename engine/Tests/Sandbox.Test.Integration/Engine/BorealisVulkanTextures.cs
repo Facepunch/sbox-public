@@ -1446,4 +1446,81 @@ public class BorealisVulkanTexturesTest
 		Assert.IsTrue( view.IsValid );
 		return new WeakReference( view );
 	}
+
+	/// <summary>
+	/// A pre-compiled mount thumbnail (<c>.vtex_c</c>) loaded from its mount's <c>ThumbsFileSystem</c> by
+	/// <see cref="Sandbox.TextureLoader.ThumbLoader"/> uploads directly through the backend's data path without
+	/// backend-specific mount search paths.
+	/// </summary>
+	[TestMethod]
+	public async Task CompiledMountThumbLoadsDirectlyFromThumbsFileSystem()
+	{
+		RequireVulkan();
+		var engineDir = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" );
+		if ( string.IsNullOrEmpty( engineDir ) ) Assert.Inconclusive( "FACEPUNCH_ENGINE is not set" );
+
+		var mountsDir = System.IO.Path.Combine( engineDir, "mounts" );
+		var sample = System.IO.Directory.Exists( mountsDir )
+			? System.IO.Directory.EnumerateFiles( mountsDir, "*.vtex_c", System.IO.SearchOption.AllDirectories ).FirstOrDefault()
+			: null;
+		if ( sample is null ) Assert.Inconclusive( "No compiled mount thumbnails found under game/mounts" );
+
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
+		var fs = new LocalFileSystem( System.IO.Path.GetDirectoryName( sample ) );
+		try
+		{
+			using var placeholder = Texture.Create( 1, 1 ).WithData( new byte[4] ).Finish();
+
+			using ( var compiled = await Sandbox.TextureLoader.ThumbLoader.LoadCompiledThumbAsync( fs, System.IO.Path.GetFileName( sample ) ) )
+			{
+				Assert.IsNotNull( compiled, "decoded compiled thumb" );
+				Assert.IsTrue( compiled.Width > 1 && compiled.Height > 1, $"expected thumbnail size, got {compiled.Width}x{compiled.Height}" );
+				placeholder.CopyFrom( compiled );
+			}
+
+			var handle = borealis.TextureOf( placeholder );
+			var info = borealis.Device.InfoOf( handle );
+			Assert.AreEqual( placeholder.Width, info.Width, "GPU texture width matches thumb" );
+			Assert.AreEqual( placeholder.Height, info.Height, "GPU texture height matches thumb" );
+			Assert.AreEqual( placeholder.Mips, info.Mips, "GPU texture mips match thumb" );
+			Assert.AreEqual( 0, borealis.ValidationErrors );
+		}
+		finally
+		{
+			fs.Dispose();
+		}
+	}
+
+	/// <summary>
+	/// Copying from a mipmapped runtime texture updated in place (<c>Bitmap.ToTexture( true )</c> + <c>Texture.Update</c>
+	/// + <c>placeholder.CopyFrom</c>, as <c>MountUtility</c> and <c>ThumbLoader</c> do for mounted model previews) adopts
+	/// its GPU backing even though mip generation sets <c>TSPEC_RENDER_TARGET</c>. Before, <c>AdoptNow</c> skipped it as a
+	/// render target and left the placeholder sampling uninitialized VRAM.
+	/// </summary>
+	[TestMethod]
+	public void CopyFromUpdatedMipmappedTextureAdoptsItsPixels()
+	{
+		RequireVulkan();
+		ThreadSafe.MarkMainThread();
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
+
+		const int size = 32;
+		using var blank = new Bitmap( size, size );
+		blank.Clear( Color.Transparent );
+		using var source = blank.ToTexture( true );
+		Assert.IsTrue( source.Mips > 1 && source.IsRenderTarget, "mipmapped runtime texture carries TSPEC_RENDER_TARGET" );
+
+		using var painted = new Bitmap( size, size );
+		painted.Clear( Color.Red );
+		source.Update( painted );
+		Assert.IsNull( source.InitialPixels, "Update dropped CPU pixels so CopyFrom must adopt" );
+
+		using var placeholder = Texture.Create( 1, 1 ).WithData( new byte[4] ).Finish();
+		placeholder.CopyFrom( source );
+
+		var pixels = borealis.ReadPixels( placeholder );
+		Assert.AreEqual( size * size, pixels.Length, "adopted size" );
+		Assert.AreEqual( new Color32( 255, 0, 0, 255 ), pixels[size * size / 2], "adopted updated pixels" );
+		Assert.AreEqual( 0, borealis.ValidationErrors );
+	}
 }
