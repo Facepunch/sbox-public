@@ -85,7 +85,7 @@ static class MixingThread
 		while ( _acousticModelDisposalQueue.TryDequeue( out var s ) ) s.Dispose();
 		while ( _binauralDisposalQueue.TryDequeue( out var b ) ) b.Dispose();
 		DrainProcessorRemovals();
-		SoundHandle.LipSyncAccessor.DrainDestructionQueue();
+		LipSyncContext.DrainDestructionQueue();
 	}
 
 	/// <summary>Mixes done, counted by the mixing thread; the main thread reads it to see whether the device is mixing.</summary>
