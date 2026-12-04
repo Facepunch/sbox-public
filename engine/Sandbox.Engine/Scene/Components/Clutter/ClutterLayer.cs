@@ -19,13 +19,19 @@ class ClutterLayer
 	private Dictionary<Vector2Int, List<ClutterInstance>> ModelInstancesByTile { get; } = [];
 
 	/// <summary>
-	/// Batches organized by model. The engine picks LODs per instance and view, so batches are keyed by model.
+	/// Batches organized by chunk and model. The engine picks LODs per instance and view, so batches are keyed by model.
 	/// </summary>
-	private readonly record struct ClutterBatchKey( Model Model, bool CastShadows );
+	private readonly record struct ClutterBatchKey( Vector2Int Chunk, Model Model, bool CastShadows );
 
 	/// <summary>
-	/// One <see cref="SceneModelInstances"/> per model across every tile: the engine multi-draws one object's instances
-	/// together, so an object per tile would make a draw per tile.
+	/// Tiles along each side of a chunk. A tile change gathers its batches again, and every resident GPU-driven plan that
+	/// draws them is remade: a chunk keeps both small.
+	/// </summary>
+	private const int ChunkTiles = 4;
+
+	/// <summary>
+	/// One <see cref="SceneModelInstances"/> per chunk and model. The engine multi-draws every object of a pipeline
+	/// together, so batches cost no draws of their own.
 	/// </summary>
 	private readonly Dictionary<ClutterBatchKey, SceneModelInstances> _batches = [];
 
@@ -394,13 +400,15 @@ class ClutterLayer
 			if ( !ModelInstancesByTile.TryGetValue( tileCoord, out var instances ) || instances.Count == 0 )
 				continue;
 
+			var chunk = new Vector2Int( (int)MathF.Floor( tileCoord.x / (float)ChunkTiles ), (int)MathF.Floor( tileCoord.y / (float)ChunkTiles ) );
+
 			var countsByModel = new Dictionary<ClutterBatchKey, int>();
 			foreach ( var instance in instances )
 			{
 				if ( instance.Entry?.Model == null )
 					continue;
 
-				var key = new ClutterBatchKey( instance.Entry.Model, instance.Entry.CastShadows );
+				var key = new ClutterBatchKey( chunk, instance.Entry.Model, instance.Entry.CastShadows );
 				countsByModel.TryGetValue( key, out var count );
 				countsByModel[key] = count + 1;
 			}
@@ -414,7 +422,7 @@ class ClutterLayer
 				if ( instance.Entry?.Model == null )
 					continue;
 
-				var key = new ClutterBatchKey( instance.Entry.Model, instance.Entry.CastShadows );
+				var key = new ClutterBatchKey( chunk, instance.Entry.Model, instance.Entry.CastShadows );
 				prepared[key].Add( instance.Transform );
 			}
 
