@@ -422,6 +422,9 @@ public static partial class Networking
 		{
 			Log.Error( e );
 		}
+
+		// What we passed on for others, acknowledgements and the rest
+		SendQueuedNow();
 	}
 
 	internal static void PostFrameTick()
@@ -434,6 +437,9 @@ public static partial class Networking
 		{
 			Log.Error( e );
 		}
+
+		// The frame's snapshots and calls
+		SendQueuedNow();
 	}
 
 	[Obsolete( "Moved to Connection.Find" )]
