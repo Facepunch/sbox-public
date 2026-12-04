@@ -782,6 +782,8 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 			// does, as native pads an animatable object's
 			var volumes = MemoryMarshal.Cast<SceneDeformationVolumeData, DeformationVolume>( rigidModel.DeformationVolumes );
 			if ( !volumes.SequenceEqual( mesh.DeformationVolumes ) ) mesh.DeformationVolumes = volumes.ToArray();
+			var anchors = rigidModel.DeformationAnchors;
+			if ( !anchors.SequenceEqual( mesh.DeformationAnchors ) ) mesh.DeformationAnchors = anchors.ToArray();
 
 			var bounds = rigidMesh.Bounds;
 			var padding = volumes.Length > 0 ? bounds.Size * 0.125f : Vector3.Zero;

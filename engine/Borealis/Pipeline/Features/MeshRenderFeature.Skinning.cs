@@ -331,7 +331,11 @@ internal sealed partial class MeshRenderFeature
 			job.AnchorOffset = anchors.Length > 0 ? frameAnchors.Count : 0;
 			if ( anchors.Length == 0 ) continue;
 
-			foreach ( var master in job.Object.Mesh.SkinFor( job.ModelMesh ).MasterBones )
+			// A mesh with no bones hangs from the model origin
+			var masters = job.Object.Mesh.SkinFor( job.ModelMesh ).MasterBones;
+			if ( masters.Length == 0 ) frameAnchors.Add( default );
+
+			foreach ( var master in masters )
 				frameAnchors.Add( (uint)master < (uint)anchors.Length ? anchors[master] : default );
 		}
 

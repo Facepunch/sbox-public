@@ -185,8 +185,9 @@ partial class SkinnedModelRenderer
 			var target = _boneMergeTarget?.Model;
 			if ( _anchorModels != (Model, target) )
 			{
+				// A model without bones moves as one piece, from its origin
 				var bones = Model.Bones.AllBones;
-				_anchors = new Vector4[bones.Count];
+				_anchors = new Vector4[Math.Max( bones.Count, 1 )];
 				for ( int i = 0; i < bones.Count; i++ )
 					_anchors[i] = new Vector4( HangsFrom( bones[i], target ).LocalTransform.Position, 0 );
 				_anchorModels = (Model, target);

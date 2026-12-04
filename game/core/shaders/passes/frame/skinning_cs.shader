@@ -226,8 +226,9 @@ void EncodeTangentSpace( float3 vNormal, float3 vTangent, float flTangentSign, i
 	uint nBlendWeightCount = inst.nTransformBufferOffset_BlendWeightCount & 0xF;
 
 	#if D_DEFORMATION_VOLUME
-	if ( inst.nAnchorOffset != 0 && nBlendWeightCount > 0 )
-		Deformation::ApplyRigid( inst.nVolumeOffset, inst.nVolumeCount, inst.nAnchorOffset, nBoneIndices, vBoneWeights, nBlendWeightCount, vPosOs );
+	// A mesh with no weights moves as one piece, by its one anchor
+	if ( inst.nAnchorOffset != 0 )
+		Deformation::ApplyRigid( inst.nVolumeOffset, inst.nVolumeCount, inst.nAnchorOffset, nBlendWeightCount > 0 ? nBoneIndices : uint4( 0, 0, 0, 0 ), vBoneWeights, max( nBlendWeightCount, 1 ), vPosOs );
 	else
 		Deformation::Apply( inst.nVolumeOffset, inst.nVolumeCount, vPosOs, vNormalOs, vTangentUOs_flTangentVSign );
 	#endif
