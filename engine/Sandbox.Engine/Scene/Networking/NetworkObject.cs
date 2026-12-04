@@ -707,7 +707,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			{
 				state.LastVisibleAt = timeNow;
 
-				// Ensure a create before transmitting; objects omitted from a join snapshot start un-culled.
+				// Ensure a create before transmitting; objects omitted from a join snapshot start culled.
 				EnsureCreateMessageSent( target );
 
 				if ( !state.Culled )
@@ -786,6 +786,18 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	}
 
 	internal bool HasSentCreate( Connection target ) => _createMessageConnections.Contains( target.Id );
+
+	/// <summary>
+	/// Left out of <paramref name="target"/>'s snapshot: culled for them, so its create goes once they can see it.
+	/// </summary>
+	internal void CullUntilVisible( Connection target )
+	{
+		if ( GameObject.Network.AlwaysTransmit )
+			return;
+
+		_culledConnections.Add( target.Id );
+		_cullStates[target.Id] = new CullState { Culled = true, LastVisibleAt = float.NegativeInfinity };
+	}
 
 	/// <summary>
 	/// Mark that a create message has been sent to the specified <see cref="Connection"/>.

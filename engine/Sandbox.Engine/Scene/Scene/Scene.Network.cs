@@ -349,6 +349,16 @@ public partial class Scene : GameObject
 				AddWithAncestors( source, target, included, collection, includeLocalObjects, capture );
 			}
 		}
+
+		if ( source is null )
+			return;
+
+		// No deltas for what they don't have until they can see it
+		foreach ( var target in networkedObjects )
+		{
+			if ( !included.Contains( target ) && target.CanSerializeCreate( includeLocalObjects ) )
+				target.CullUntilVisible( source );
+		}
 	}
 
 	/// <summary>
