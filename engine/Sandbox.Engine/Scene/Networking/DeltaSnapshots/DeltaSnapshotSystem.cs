@@ -553,8 +553,7 @@ internal class DeltaSnapshotSystem
 	/// </summary>
 	internal void Reset()
 	{
-		LastSentSnapshotIds.Clear();
-
+		// Snapshot ids keep counting: a peer that hasn't reset yet ignores values from ids older than it has seen
 		foreach ( var connection in Connections.Values )
 		{
 			connection.Clear();
@@ -586,8 +585,17 @@ internal class DeltaSnapshotSystem
 			c.RemoveObject( id );
 		}
 
-		LastSentSnapshotIds.Remove( id );
+		// Snapshot ids keep counting: a peer that didn't clear it too ignores values from ids older than it has seen
 		ReleaseNetIndex( local );
+	}
+
+	/// <summary>
+	/// The object is gone here, and with it peers' copies, so its snapshot ids can start over.
+	/// </summary>
+	internal void RemoveNetworkObject( NetworkObject nwo )
+	{
+		ClearNetworkObject( nwo );
+		LastSentSnapshotIds.Remove( nwo.Id );
 	}
 
 	/// <summary>

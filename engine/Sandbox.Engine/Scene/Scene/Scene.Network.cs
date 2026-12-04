@@ -111,7 +111,7 @@ public partial class Scene : GameObject
 	{
 		// When a network object is removed, we can clean up any snapshot data.
 		var system = SceneNetworkSystem.Instance;
-		system?.DeltaSnapshots?.ClearNetworkObject( obj );
+		system?.DeltaSnapshots?.RemoveNetworkObject( obj );
 
 		networkedObjects.Remove( obj );
 		_cullNetworkObjects.Remove( obj );
