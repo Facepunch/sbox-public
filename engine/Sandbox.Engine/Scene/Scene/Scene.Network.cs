@@ -70,10 +70,10 @@ public partial class Scene : GameObject
 
 	/// <summary>
 	/// Networked objects made and destroyed here since a host began handing off, null when not tracking. The new
-	/// host's snapshot of the scene can be from before them.
+	/// host's snapshot of the scene can be from before them. Destroyed ones with who owned them then.
 	/// </summary>
 	internal HashSet<Guid> HandoffMade { get; private set; }
-	internal HashSet<Guid> HandoffDestroyed { get; private set; }
+	internal Dictionary<Guid, Guid> HandoffDestroyed { get; private set; }
 
 	internal void TrackHandoff()
 	{
@@ -140,7 +140,7 @@ public partial class Scene : GameObject
 
 		if ( HandoffDestroyed is not null && networkedObjects.Remove( obj ) )
 		{
-			HandoffDestroyed.Add( obj.GameObject.Id );
+			HandoffDestroyed[obj.GameObject.Id] = obj.Owner;
 			HandoffMade.Remove( obj.GameObject.Id );
 		}
 

@@ -185,11 +185,25 @@ struct HostResyncMsg
 	public Guid PreviousHostId { get; set; }
 	public SnapshotMsg Snapshot { get; set; }
 	public List<string> MountedVPKs { get; set; }
+
+	/// <summary>
+	/// Load it as a joiner: what peers send waits until it's loaded, and the host lets us in after.
+	/// </summary>
+	public bool AsJoin { get; set; }
 }
 
 [Expose]
 struct HostResyncDoneMsg
 {
+	/// <summary>
+	/// Ours, from the host that let us start joining. A new host doesn't have it for anyone it didn't let in itself.
+	/// </summary>
+	public Guid HandshakeId { get; set; }
+
+	/// <summary>
+	/// A host let us in, see <see cref="Activate"/>.
+	/// </summary>
+	public bool Active { get; set; }
 }
 
 /// <summary>

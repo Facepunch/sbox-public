@@ -51,6 +51,14 @@ internal partial class NetworkSystem
 
 		ClearEarlyMessages();
 		_joinStage = JoinStage.AwaitingSnapshot;
+		_activated = false;
+
+		// Joining over with the host we were waiting on, no resync is coming
+		if ( _migrationPhase is MigrationPhase.WaitingForHost or MigrationPhase.ApplyingResync )
+		{
+			_pendingHostId = Guid.Empty;
+			_migrationPhase = MigrationPhase.None;
+		}
 
 		Connection.Local = new LocalConnection( msg.Assigned.Id )
 		{
@@ -603,6 +611,11 @@ internal partial class NetworkSystem
 		return Task.CompletedTask;
 	}
 
+	/// <summary>
+	/// A host let us in. A new one only hears it from us, see <see cref="HostResyncDoneMsg"/>.
+	/// </summary>
+	bool _activated;
+
 	Task On_Handshake_Activate( Activate msg, Connection source, Guid msgId )
 	{
 		if ( !source.IsHost )
@@ -625,6 +638,7 @@ internal partial class NetworkSystem
 
 		Connection.Local.State = Connection.ChannelState.Connected;
 		_joinStage = JoinStage.None;
+		_activated = true;
 		Sandbox.Diagnostics.DevTools.NetworkLog.Session( "Joined", source, starts: true );
 		source.State = Connection.ChannelState.Connected;
 

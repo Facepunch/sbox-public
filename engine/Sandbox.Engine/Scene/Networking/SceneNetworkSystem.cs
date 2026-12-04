@@ -438,6 +438,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		PendingSceneLoads.Remove( connection.Id );
 		Instance?.OnJoined( connection );
+		Networking.System?.OnSceneLoaded( connection );
 	}
 
 	/// <summary>
@@ -935,8 +936,8 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		var joining = NetworkSystem?.IsJoining == true;
 
-		var made = joining ? null : scene.HandoffMade;
-		var destroyed = joining ? null : scene.HandoffDestroyed;
+		var made = scene.HandoffMade;
+		var destroyed = scene.HandoffDestroyed;
 		var created = new List<(GameObject, ObjectCreateMsg)>();
 		var spawn = new List<(GameObject, ObjectCreateMsg, (ushort Version, Guid Owner)?)>();
 		var keep = new HashSet<Guid>();
@@ -984,8 +985,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 					continue;
 				}
 
-				// Destroyed since the host began handing off, which the snapshot can be from before
-				if ( destroyed?.Contains( oc.Guid ) == true )
+				// Destroyed since the host began handing off, which the snapshot can be from before. Joining, only
+				// what we owned when we destroyed it: the snapshot has everyone else's
+				if ( destroyed is not null && destroyed.TryGetValue( oc.Guid, out var destroyedOwner ) && (!joining || destroyedOwner == Connection.Local.Id) )
 					continue;
 
 				blobs.Load( oc.BlobData );
@@ -1023,7 +1025,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 				if ( !no.GameObject.IsValid() || keep.Contains( no.GameObject.Id ) )
 					continue;
 
-				if ( made?.Contains( no.GameObject.Id ) == true && KeepsMade( no ) )
+				if ( made?.Contains( no.GameObject.Id ) == true && KeepsMade( no, joining ) )
 					continue;
 
 				no.GameObject.DestroyImmediate();
@@ -1051,9 +1053,13 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	/// Made since the host began handing off, which the snapshot can be from before. The new host keeps it and does
 	/// leavers' orphan actions before taking resyncs. A peer drops an orphan that goes with its owner, as the host
 	/// does, and keeps the rest: the host has it or gets it from whoever made it.
+	/// Joining, only what we made or own: the snapshot has the rest.
 	/// </summary>
-	bool KeepsMade( NetworkObject no )
+	bool KeepsMade( NetworkObject no, bool joining )
 	{
+		if ( joining && no.Owner != Connection.Local.Id && no.Creator != Connection.Local.Id )
+			return false;
+
 		return Networking.IsHost || !IsOrphaned( no ) || no.GameObject.Network.NetworkOrphaned != NetworkOrphaned.Destroy;
 	}
 

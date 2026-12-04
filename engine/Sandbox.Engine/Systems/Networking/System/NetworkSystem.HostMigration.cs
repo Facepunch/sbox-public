@@ -60,9 +60,33 @@ internal partial class NetworkSystem
 	readonly HashSet<Guid> _pendingResyncs = new();
 
 	/// <summary>
-	/// They were in with the last host, and we're sending them where we are.
+	/// They were with the last host, and have our snapshot on its way. One still held back goes stale with a scene
+	/// change, as a join snapshot does.
 	/// </summary>
-	internal bool IsResyncing( Connection c ) => _pendingResyncs.Contains( c.Id );
+	internal bool IsResyncing( Connection c ) => _pendingResyncs.Contains( c.Id ) && !_deferredResyncs.ContainsKey( c.Id );
+
+	/// <summary>
+	/// Peers the last host didn't have in, as far as we heard. Theirs goes as a join once everyone in has loaded their
+	/// own and seen them joining, as <see cref="JoinBarrier"/>, so that what those sent before sending to them is in it.
+	/// </summary>
+	readonly Dictionary<Guid, JoinBarrier> _deferredResyncs = new();
+	RealTimeSince _timeSinceResyncs;
+
+	/// <summary>
+	/// Resyncs sent as a join, they're let in once it's loaded as from <see cref="ClientReady"/>.
+	/// </summary>
+	readonly HashSet<Guid> _joinResyncs = new();
+
+	/// <summary>
+	/// Not let in by a host yet, and sent along to the next scene: they are once it's loaded.
+	/// </summary>
+	readonly HashSet<Guid> _activateAfterLoad = new();
+
+	/// <summary>
+	/// How long the new host holds joiners' resyncs back for peers already in. Meanwhile clients restart their
+	/// <see cref="Networking.HostMigrationTimeout"/> when its table shows progress, see <see cref="MigrationProgress"/>.
+	/// </summary>
+	const float DeferredResyncTimeout = 5;
 
 	// Everyone else
 	Guid _pendingHostId;
@@ -169,6 +193,9 @@ internal partial class NetworkSystem
 		Log.Info( $"Handing off host to {successor}" );
 
 		_migrationPhase = MigrationPhase.HandingOff;
+
+		// Who we let in goes first, so the successor doesn't let them in again
+		SendTableUpdates();
 
 		// Same reliable channel, so it arrives before the snapshot
 		successor.SendMessage( new HostAccessMsg { Privacy = Access.Privacy, Password = Access.Password, InvitedJoiners = Access.Invited.ToArray(), AdmittedJoiners = Access.Admitted.ToArray() }, NetFlags.Reliable | NetFlags.SendImmediate );
@@ -320,6 +347,8 @@ internal partial class NetworkSystem
 
 			IGameInstanceDll.Current?.OnBecameHost();
 
+			var established = _connections.Where( c => c != previousHost && c.State == Connection.ChannelState.Connected ).ToHashSet();
+
 			// Nobody gets live updates until they've loaded our snapshot
 			foreach ( var c in _connections )
 			{
@@ -359,10 +388,26 @@ internal partial class NetworkSystem
 
 			if ( GameSystem is not null )
 			{
-				SnapshotCapture shared = null;
-				foreach ( var connection in peers.Where( c => c.State >= Connection.ChannelState.Welcome ) )
+				var resync = peers.Where( c => c.State >= Connection.ChannelState.Welcome ).ToArray();
+				var resynced = resync.Where( established.Contains ).Select( c => c.Id ).ToArray();
+
+				// The rest join, at Snapshot now. The table says so right behind everyone's resync, as a new attempt
+				// that every peer says it's seen, from when it sends to them through us
+				foreach ( var connection in resync.Where( c => !established.Contains( c ) ) )
 				{
-					shared = StartResync( connection, shared );
+					var barrier = new JoinBarrier { Joiner = connection, HandshakeId = connection.HandshakeId, Attempt = connection.NextJoinAttempt(), Started = 0 };
+					barrier.Waiting.UnionWith( resynced );
+
+					_pendingResyncs.Add( connection.Id );
+					_deferredResyncs[connection.Id] = barrier;
+					connection.State = Connection.ChannelState.Snapshot;
+				}
+
+				SnapshotCapture shared = null;
+				_timeSinceResyncs = 0;
+				foreach ( var connection in resync.Where( established.Contains ) )
+				{
+					shared = StartResync( connection, shared, false );
 				}
 			}
 
@@ -394,15 +439,21 @@ internal partial class NetworkSystem
 			&& !Access.IsAdmitted( c.SteamId );
 	}
 
-	SnapshotCapture StartResync( Connection connection, SnapshotCapture shared )
+	SnapshotCapture StartResync( Connection connection, SnapshotCapture shared, bool asJoin )
 	{
 		_pendingResyncs.Add( connection.Id );
 		connection.State = Connection.ChannelState.Snapshot;
+
+		if ( asJoin )
+			_joinResyncs.Add( connection.Id );
+		else
+			_joinResyncs.Remove( connection.Id );
+
 		var previousHostId = _leavingHost?.Id ?? Guid.Empty;
 		var vpks = new MountedVPKsResponse();
 		GameSystem.GetMountedVPKs( connection, ref vpks );
 		var maps = vpks.MountedVPKs;
-		return GameSystem.SendSnapshot( connection, snapshot => new HostResyncMsg { PreviousHostId = previousHostId, Snapshot = snapshot, MountedVPKs = maps }, shared: shared );
+		return GameSystem.SendSnapshot( connection, snapshot => new HostResyncMsg { PreviousHostId = previousHostId, Snapshot = snapshot, MountedVPKs = maps, AsJoin = asJoin }, shared: shared );
 	}
 
 	async Task OnHostResync( HostResyncMsg msg, Connection source, Guid msgId )
@@ -420,7 +471,7 @@ internal partial class NetworkSystem
 		SetHostConnection( source );
 
 		// This is our snapshot now. Joining, what comes after it waits until it's loaded, as with the one we joined with
-		var joining = _joinStage != JoinStage.None;
+		var joining = _joinStage != JoinStage.None || msg.AsJoin;
 		var awaitingSnapshot = _joinStage == JoinStage.AwaitingSnapshot;
 		var handshake = Connection.Local.HandshakeId;
 		ClearEarlyMessages();
@@ -459,7 +510,7 @@ internal partial class NetworkSystem
 		if ( IsDisconnected )
 			return;
 
-		// This host handed off meanwhile, its successor's resync comes next
+		// Another handoff or a restarted join meanwhile
 		if ( _migrationPhase != MigrationPhase.ApplyingResync || HostConnection != source )
 			return;
 
@@ -483,7 +534,7 @@ internal partial class NetworkSystem
 			DispatchEarlyMessages();
 		}
 
-		source.SendMessage( new HostResyncDoneMsg() );
+		source.SendMessage( new HostResyncDoneMsg { HandshakeId = Connection.Local.HandshakeId, Active = _activated } );
 	}
 
 	void OnHostResyncDone( HostResyncDoneMsg msg, Connection source, Guid msgId )
@@ -491,12 +542,41 @@ internal partial class NetworkSystem
 		if ( !IsHost || !_pendingResyncs.Remove( source.Id ) )
 			return;
 
+		var asJoin = _joinResyncs.Remove( source.Id );
+
+		// Only the host that let them start joining made it, what we let in after goes by theirs
+		if ( source.HandshakeId == Guid.Empty )
+			source.HandshakeId = msg.HandshakeId;
+
 		// Sent along to the next scene meanwhile, they're in once that's loaded
 		if ( (GameSystem as SceneNetworkSystem)?.PendingSceneLoads.ContainsKey( source.Id ) == true )
+		{
+			if ( !msg.Active )
+				_activateAfterLoad.Add( source.Id );
+
 			return;
+		}
 
 		source.State = Connection.ChannelState.Connected;
 		Log.Info( $"{source.Name} [{source.SteamId}] is connected to the new host" );
+
+		if ( msg.Active )
+			return;
+
+		// The last host never got as far as the game hearing of them. Or it did, and left before letting them in
+		if ( asJoin )
+			GameSystem?.OnJoined( source );
+
+		source.SendMessage( new Activate { HandshakeId = source.HandshakeId } );
+	}
+
+	/// <summary>
+	/// They loaded the scene we sent them along to, see <see cref="_activateAfterLoad"/>.
+	/// </summary>
+	internal void OnSceneLoaded( Connection source )
+	{
+		if ( _activateAfterLoad.Remove( source.Id ) )
+			source.SendMessage( new Activate { HandshakeId = source.HandshakeId } );
 	}
 
 	/// <summary>
@@ -523,9 +603,39 @@ internal partial class NetworkSystem
 		IGameInstanceDll.Current?.Disconnect( "The host has left the game." );
 	}
 
+	void TickDeferredResyncs()
+	{
+		if ( _deferredResyncs.Count == 0 || IsSceneLoading )
+			return;
+
+		var waiting = _pendingResyncs.Any( id => !_deferredResyncs.ContainsKey( id ) ) || _deferredResyncs.Values.Any( b => b.Waiting.Count > 0 );
+		if ( waiting && _timeSinceResyncs < DeferredResyncTimeout )
+			return;
+
+		var deferred = _deferredResyncs.ToArray();
+		_deferredResyncs.Clear();
+
+		using var sceneScope = (GameSystem as SceneNetworkSystem)?.PushScope() ?? default;
+
+		SnapshotCapture shared = null;
+		foreach ( var (id, barrier) in deferred )
+		{
+			if ( FindConnection( id ) is not { } c || c.HandshakeId != barrier.HandshakeId || !_pendingResyncs.Contains( id ) )
+				continue;
+
+			shared = StartResync( c, shared, true );
+		}
+	}
+
 	void TickHostMigration()
 	{
-		if ( IsHost || IsDisconnected || _isBecomingHost )
+		if ( IsHost )
+		{
+			TickDeferredResyncs();
+			return;
+		}
+
+		if ( IsDisconnected || _isBecomingHost )
 			return;
 
 		// Another host, scene load or handshake since
@@ -552,7 +662,7 @@ internal partial class NetworkSystem
 			return;
 		}
 
-		if ( _pendingHostId != Guid.Empty && _timeSincePendingHost > Networking.HostMigrationTimeout )
+		if ( _pendingHostId != Guid.Empty && _migrationPhase != MigrationPhase.ApplyingResync && _timeSincePendingHost > Networking.HostMigrationTimeout )
 		{
 			Log.Warning( "Timed out waiting for the new host" );
 			IGameInstanceDll.Current?.Disconnect( "Timed out waiting for the new host." );

@@ -88,6 +88,9 @@ internal partial class NetworkSystem
 	{
 		RemoveFromJoinBarriers( channel );
 		_pendingResyncs.Remove( channel.Id );
+		_deferredResyncs.Remove( channel.Id );
+		_joinResyncs.Remove( channel.Id );
+		_activateAfterLoad.Remove( channel.Id );
 		(GameSystem as SceneNetworkSystem)?.PendingSceneLoads.Remove( channel.Id );
 		channel.HandshakeId = Guid.NewGuid();
 		var gameWorkshopId = Application.GamePackage is { InstallsFromWorkshop: true } game ? game.WorkshopId : 0;
@@ -133,6 +136,7 @@ internal partial class NetworkSystem
 		var local = Connection.Local;
 		local.HandshakeId = Guid.Empty;
 		local.State = Connection.ChannelState.Unconnected;
+		_activated = false;
 		host.SendMessage( new RestartHandshakeMsg() );
 	}
 
@@ -171,6 +175,8 @@ internal partial class NetworkSystem
 		var known = _connections.Remove( source );
 		_pendingLeaveAcks.Remove( source.Id );
 		_pendingResyncs.Remove( source.Id );
+		_joinResyncs.Remove( source.Id );
+		_activateAfterLoad.Remove( source.Id );
 
 		// The server channel of a star topology client
 		if ( Connection == source )

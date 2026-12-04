@@ -111,7 +111,14 @@ internal partial class NetworkSystem
 
 	void On_JoinSeen( JoinSeenMsg msg, Connection source, Guid msgId )
 	{
-		if ( !IsHost || !_joinBarriers.TryGetValue( msg.ConnectionId, out var barrier ) || barrier.Attempt != msg.Attempt )
+		if ( !IsHost )
+			return;
+
+		// A deferred resync waits for it too, see TickDeferredResyncs
+		if ( _deferredResyncs.TryGetValue( msg.ConnectionId, out var deferred ) && deferred.Attempt == msg.Attempt )
+			deferred.Waiting.Remove( source.Id );
+
+		if ( !_joinBarriers.TryGetValue( msg.ConnectionId, out var barrier ) || barrier.Attempt != msg.Attempt )
 			return;
 
 		// Right away: what it sends from here reaches the joiner through us, and the joiner drops any before its snapshot
@@ -124,6 +131,9 @@ internal partial class NetworkSystem
 	/// </summary>
 	void RemoveFromJoinBarriers( Connection peer )
 	{
+		foreach ( var deferred in _deferredResyncs.Values )
+			deferred.Waiting.Remove( peer.Id );
+
 		if ( _joinBarriers.Count == 0 )
 			return;
 
