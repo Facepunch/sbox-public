@@ -186,7 +186,7 @@ internal sealed partial class SceneBridge
 	/// stages that draw into the output. A non-float texture is written encoded, as Source 2 writes one: through its sRGB view,
 	/// keeping the frame's alpha (a scene panel's transparent background), or by the copy, opaque, for a format with none.
 	/// </summary>
-	bool RenderIntoTexture( BorealisVulkanRenderBackend backend, SceneCamera camera, Texture target, Vector2 size, in ViewSetup setup, out ViewData viewData, object destination = null )
+	bool RenderIntoTexture( BorealisVulkanRenderBackend backend, SceneCamera camera, Texture target, Vector2 size, in ViewSetup setup, out ViewData viewData, object destination = null, int? samples = null, Texture depthTarget = null )
 	{
 		using var rendererAllocations = Borealis.RendererAllocations.Measure();
 		viewData = default;
@@ -195,7 +195,7 @@ internal sealed partial class SceneBridge
 		var draw = setup;
 		// The final copy flips color; the scene and its stages draw in unflipped camera coordinates.
 		draw.FlipX = draw.FlipY = false;
-		var frame = RenderScene( backend, camera, size, BorealisVulkanFrame.TextureRenderSamples, draw, out var state, destination: destination ?? target, fullTarget: true, leads: true );
+		var frame = RenderScene( backend, camera, size, samples ?? BorealisVulkanFrame.TextureRenderSamples, draw, out var state, destination: destination ?? target, fullTarget: true, leads: true );
 		try
 		{
 			copyMaterial ??= Material.FromShader( "shaders/passes/frame/copytexture.shader" );
@@ -211,6 +211,12 @@ internal sealed partial class SceneBridge
 			{
 				gpuView.Bind();
 				DrawOutput( camera, frame, setup.EnableUI ?? camera.RenderUI, encode, setup.FlipX == true, setup.FlipY == true, state.View );
+			}
+
+			if ( depthTarget is not null )
+			{
+				// The compositor takes the eye's depth one sample at the eye's size, while the eye's frame is still alive
+				using ( Graphics.Scope.CreateOn( backend ) ) frame.ResolveDepthInto( depthTarget );
 			}
 
 			viewData = ViewDataFor( state, target, setup.FlipX, setup.FlipY );
@@ -402,8 +408,14 @@ internal sealed partial class SceneBridge
 		var display = new Vector2Int( (int)size.x, (int)size.y );
 		var displayViewport = PixelViewport( camera, size, fullTarget );
 		state = destination is null ? StateFor( camera, setup.ViewHash ) : CaptureStateFor( camera, setup.ViewHash, destination, null, directCapture: false );
+
+		// A headset's eyes upscale as VR asks, apart from the desktop's settings
+		var vr = StereoOf( camera, setup );
+		var eyeUpscaling = vr is not null ? Sandbox.VR.VRSystem.EyeUpscaling : null;
+		upscale |= eyeUpscaling is not null;
+
 		var upscaler = upscale ? state.GpuUpscaler ??= new BorealisVulkanUpscaler( backend ) : null;
-		var upscaling = upscaler?.Begin( display, allowed: true, debugReactiveMask: ToolsVisModeOf( camera ) == (int)SceneCameraDebugMode.ReactiveMask, temporalAllowed: !camera.DisableAntiAliasing ) ?? false;
+		var upscaling = upscaler?.Begin( display, allowed: true, debugReactiveMask: ToolsVisModeOf( camera ) == (int)SceneCameraDebugMode.ReactiveMask, temporalAllowed: !camera.DisableAntiAliasing, asked: eyeUpscaling ) ?? false;
 		upscaler?.Track( setup.Transform?.Position ?? camera.Position, setup.Transform?.Rotation ?? camera.Rotation, camera.World );
 		if ( camera.DisableAntiAliasing ) samples = 1;
 		if ( upscaling )
@@ -422,7 +434,9 @@ internal sealed partial class SceneBridge
 		gpuView.DisplayViewport = upscaling ? displayViewport : null;
 
 		// A texture camera drawn before the frame's window camera draws the sun's cascades for that one, which takes them
-		state.View.CascadesFor = leads ? LeadView( camera, state.View, render ) : null;
+		// A headset's eyes share the head's cascades, and measure view-dependent shading from it
+		state.View.CascadesFor = vr is not null ? StereoLeadView( camera, state.View, render ) : leads ? LeadView( camera, state.View, render ) : null;
+		state.View.MiddleEye = vr?.Head.Position;
 
 		// A temporal upscaler's sub-pixel offset this frame, which the view's projection takes, and its reactive mask's
 		// overlays drawn depth only; neither otherwise
@@ -442,10 +456,13 @@ internal sealed partial class SceneBridge
 		gpuView.LightingSubWorlds = state.View.SubWorlds;
 
 		// Histogram and queries belong to the destination's view, not the camera's settings object.
-		var exposure = camera.Tonemap.Enabled ? state.Exposure ??= backend.CreateExposure() : null;
+		// A headset's second eye takes the first one's exposure, so both eyes show the same brightness
+		var sharedExposure = vr?.SharedExposure;
+		var exposure = sharedExposure is null && camera.Tonemap.Enabled ? state.Exposure ??= backend.CreateExposure() : null;
 		exposure?.SetSettings( BorealisVulkanRenderBackend.Settings( camera.Tonemap.Settings ) );
 		exposure?.FrameUpdate( RealTime.NowDouble );
-		state.View.ToneMapScalar = exposure?.Scale ?? 1.0f;
+		state.View.ToneMapScalar = sharedExposure?.Scale ?? exposure?.Scale ?? 1.0f;
+		if ( vr is not null ) vr.MeteredExposure = exposure;
 
 		// The frame's bucket is picked now, as native picks it when its pipeline adds the frame's AutoExposure layer
 		var exposureBucket = exposure?.Reserve() ?? -1;
@@ -616,14 +633,23 @@ internal sealed partial class SceneBridge
 			renderSize = upscaler.RenderSize;
 		}
 
-		FillView( leadView, lead, setup, renderSize, render );
-		leadView.SubWorlds = view.SubWorlds;
-		leadView.HostView = lead.Attributes;
-		leadView.HostViewHash = setup.ViewHash;
-		leadView.HostViewInstance = 0;
-		leadView.HostCubeFace = -1;
-		leadView.Update();
+		FillLeadView( leadView, lead, setup, renderSize, render, view );
 		return leadView;
+	}
+
+	/// <summary>
+	/// Fills <paramref name="into"/> as the view <paramref name="camera"/> draws with <paramref name="setup"/>, for
+	/// <paramref name="view"/> to fit its sun cascades to.
+	/// </summary>
+	void FillLeadView( Borealis.RenderView into, SceneCamera camera, in ViewSetup setup, Vector2 size, WorldRender render, Borealis.RenderView view )
+	{
+		FillView( into, camera, setup, size, render );
+		into.SubWorlds = view.SubWorlds;
+		into.HostView = camera.Attributes;
+		into.HostViewHash = setup.ViewHash;
+		into.HostViewInstance = 0;
+		into.HostCubeFace = -1;
+		into.Update();
 	}
 
 	/// <summary>
@@ -636,9 +662,13 @@ internal sealed partial class SceneBridge
 		var display = upscaler.DisplaySize;
 		view.FillUpscaledConstants( ref constants, displayViewport, new Vector2( display.x, display.y ) );
 
-		// Native's frustum: a horizontal field of view; the upscalers take the vertical one
+		// Native's frustum: a horizontal field of view; the upscalers take the vertical one. A projection of its own (an
+		// off-axis eye) has no horizontal angle that gives it: its vertical extent is read from the projection instead
 		var aspect = view.Viewport.Height > 0 ? view.Viewport.Width / view.Viewport.Height : 1.0f;
-		var verticalFov = 2.0f * MathF.Atan( MathF.Tan( view.FieldOfView.DegreeToRadian() * 0.5f ) / aspect );
+		var yScale = view.UnjitteredViewToProjection.M22;
+		var verticalFov = view.Projection is not null && yScale > 0
+			? 2.0f * MathF.Atan( 1.0f / yScale )
+			: 2.0f * MathF.Atan( MathF.Tan( view.FieldOfView.DegreeToRadian() * 0.5f ) / aspect );
 		upscaler.Upscale( frame, gpuView, displayViewport, constants, view.ZNear, verticalFov );
 	}
 
@@ -725,7 +755,7 @@ internal sealed partial class SceneBridge
 		var aspect = viewport.Height > 0 ? viewport.Width / viewport.Height : 1;
 		var frustum = state.PlanarFrustum ??= new PlanarFrustum();
 		frustum.Of( view );
-		if ( !PlanarReflections.Plan( camera, eye, view.FieldOfView, aspect, view.ZNear, view.ZFar, viewport.Size, new Visibility( frustum ), out var planned ) )
+		if ( !PlanarReflections.Plan( camera, eye, view.FieldOfView, aspect, view.ZNear, view.ZFar, viewport.Size * (StereoOf( camera, setup )?.ReflectionScale ?? 1), new Visibility( frustum ), out var planned ) )
 			return;
 
 		var reflection = CommandList.ReflectionView( eye, view.FieldOfView, aspect, view.ZNear, view.ZFar, planned.Plane, planned.Setup );

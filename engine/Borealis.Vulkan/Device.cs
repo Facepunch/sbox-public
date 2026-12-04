@@ -231,6 +231,7 @@ public sealed unsafe partial class Device : IDisposable
 		try
 		{
 			rejectAdapters = options.RejectAdaptersForTests;
+			requiredAdapter = options.RequiredAdapter?.Invoke( instance ) ?? 0;
 			PhysicalDevice = ChooseAdapter( options.PreferredAdapter, out var properties );
 			Limits = properties.limits;
 			maxGroups = (properties.limits.maxComputeWorkGroupCount[0], properties.limits.maxComputeWorkGroupCount[1], properties.limits.maxComputeWorkGroupCount[2]);
@@ -453,6 +454,7 @@ public sealed unsafe partial class Device : IDisposable
 	}
 
 	bool rejectAdapters;
+	nint requiredAdapter;
 
 	nint ChooseAdapter( string preferred, out VkPhysicalDeviceProperties chosen )
 	{
@@ -481,6 +483,12 @@ public sealed unsafe partial class Device : IDisposable
 			{
 				rejected.Append( $" {name}: rejected for a test." );
 				problems.Add( Problem( "rejected for a test" ) );
+				continue;
+			}
+
+			if ( requiredAdapter != 0 && device != requiredAdapter )
+			{
+				rejected.Append( $" {name}: not the GPU required ({nameof( DeviceOptions.RequiredAdapter )})." );
 				continue;
 			}
 

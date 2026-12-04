@@ -1010,6 +1010,9 @@ internal sealed partial class SceneBridge : ISceneRenderer
 			return;
 		}
 
+		// A camera targeting the headset draws its eyes, and the left one into the window
+		if ( RenderStereo( camera, size, setup ) ) return;
+
 		// A game window on Borealis.Vulkan: the camera draws into the window's frame. Nothing draws into a Source 2 swap chain
 		if ( swapChain.self == default && BorealisVulkanWindow.Drawing is { } window )
 			RenderInto( window, camera, size, setup );

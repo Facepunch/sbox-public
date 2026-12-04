@@ -28,6 +28,16 @@ internal record TrackedDevice
 	public Angles AngularVelocity;
 
 	/// <summary>
+	/// Angular velocity in tracker space, as the rotation's axis scaled by degrees/s
+	/// </summary>
+	internal Vector3 AngularVelocityAxis;
+
+	/// <summary>
+	/// Whether the runtime gave this frame's velocities
+	/// </summary>
+	internal bool HasVelocity;
+
+	/// <summary>
 	/// Where is this device (left hand, right hand, left ankle, chest, etc.)?
 	/// </summary>
 	public TrackedDeviceRole DeviceRole;
@@ -69,7 +79,7 @@ internal record TrackedDevice
 	/// </summary>
 	public virtual void Update()
 	{
-		var gripPoseState = VRSystem.GetPoseActionState( VRSystem.PoseAction.GripPose, InputSource );
+		var gripPoseState = VRSystem.GetPoseActionState( VRSystem.PoseAction.GripPose, InputSource, out Velocity, out AngularVelocityAxis, out HasVelocity );
 		var aimPoseState = VRSystem.GetPoseActionState( VRSystem.PoseAction.AimPose, InputSource );
 
 		Transform = gripPoseState.pose.GetTransform();

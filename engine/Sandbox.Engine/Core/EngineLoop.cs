@@ -143,7 +143,8 @@ internal static class EngineLoop
 
 		// The deadline latency mode: when the render thread draws, the next frame's input waits until just in time for the GPU.
 		// Not idle time: it takes the place of the wait for the render thread later in the frame, which isn't either
-		if ( GameWindow.Current?.HandedOverFrame == Application.FrameCount ) BorealisVulkanFrameLatency.SleepBeforeInput( Application.FrameCount );
+		// Not in VR, where the headset's frame wait paces input instead
+		if ( GameWindow.Current?.HandedOverFrame == Application.FrameCount && !VRSystem.IsPaced ) BorealisVulkanFrameLatency.SleepBeforeInput( Application.FrameCount );
 		PerformanceStats.Timings.Idle.AddMilliseconds( idleMs );
 		DevTools.SampleFrame( frameTimer.ElapsedMilliSeconds, idleMs );
 
@@ -158,6 +159,8 @@ internal static class EngineLoop
 		{
 			if ( Application.IsBenchmark ) return new( -1, "benchmark" );
 			if ( Application.IsHeadless ) return new( 60, "headless" );
+			// The headset paces frames itself (xrWaitFrame)
+			if ( VRSystem.IsPaced ) return new( -1, "vr" );
 
 			if ( GameSurface.Current is { } surface )
 			{
@@ -189,6 +192,9 @@ internal static class EngineLoop
 		//
 		using ( CpuPerformance.Start() ) UpdatePerformance();
 		using ( CpuOverlay.Start() ) DebugOverlay.Draw();
+
+		// The headset's frame first: it paces the engine, and input and poses are read for when this frame shows
+		using ( CpuVr.Start() ) VRSystem.WaitFrame();
 		BorealisVulkanFrameLatency.InputSampled( Application.FrameCount );
 		UpdateInput();
 
@@ -449,6 +455,7 @@ internal static class EngineLoop
 
 		// The sync point: the game's changes since the last frame are written into the worlds every view of this one draws
 		Rendering.RenderSync.Run();
+		VRSystem.SyncForRender();
 
 		// Flush envmaps in their own view scope before we do any view rendering
 		Scene.RenderAllEnvmaps();

@@ -58,16 +58,21 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 			_ => Math.Clamp( ConVarSystem.GetFloat( "r_render_scale", 1.0f, true ), 0.4f, 1.0f ),
 		};
 
-		settingsSharpness = mode switch
-		{
-			Mode.Fsr1 => Math.Clamp( ConVarSystem.GetFloat( "r_fsr_rcas_sharpness", 0.25f, true ), 0.0f, 1.0f ),
-			Mode.Fsr3 => Math.Clamp( ConVarSystem.GetFloat( "r_fsr3_sharpness", 0.5f, true ), 0.0f, 1.0f ),
-			_ => 0,
-		};
+		settingsSharpness = SharpnessFor( mode );
 
 		if ( mode == Mode.Off && scale < 1.0f ) mode = Mode.Stretch;
 		return (mode, scale);
 	}
+
+	/// <summary>
+	/// The player's sharpening for <paramref name="mode"/>, from 0 to 1. Only FSR sharpens.
+	/// </summary>
+	static float SharpnessFor( Mode mode ) => mode switch
+	{
+		Mode.Fsr1 => Math.Clamp( ConVarSystem.GetFloat( "r_fsr_rcas_sharpness", 0.25f, true ), 0.0f, 1.0f ),
+		Mode.Fsr3 => Math.Clamp( ConVarSystem.GetFloat( "r_fsr3_sharpness", 0.5f, true ), 0.0f, 1.0f ),
+		_ => 0,
+	};
 
 	/// <summary>Below native resolution, temporal upscalers sample one mip finer than the display-size mip.</summary>
 	internal static float MipBias( float scale ) => scale >= 1.0f || scale <= 0.0f ? 0.0f : MathF.Log2( scale ) - 1.0f;
@@ -129,13 +134,14 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 
 	/// <summary>
 	/// Selects render size and jitter before scene rendering. Without temporal history, FSR3 and DLSS fall back to FSR1
-	/// below native resolution and turn off at native resolution.
+	/// below native resolution and turn off at native resolution. <paramref name="asked"/> replaces the player's mode and
+	/// scale for a view with its own (a headset's eyes); the player's sharpening for that mode still applies.
 	/// </summary>
-	public bool Begin( Vector2Int display, bool allowed, bool debugReactiveMask = false, bool temporalAllowed = true )
+	public bool Begin( Vector2Int display, bool allowed, bool debugReactiveMask = false, bool temporalAllowed = true, (Mode Mode, float Scale)? asked = null )
 	{
 		this.debugReactiveMask = debugReactiveMask;
-		var (mode, scale) = allowed ? Settings() : (Mode.Off, 1.0f);
-		sharpness = allowed ? settingsSharpness : 0;
+		var (mode, scale) = !allowed ? (Mode.Off, 1.0f) : asked ?? Settings();
+		sharpness = !allowed ? 0 : asked is { } own ? SharpnessFor( own.Mode ) : settingsSharpness;
 		if ( !temporalAllowed && mode is Mode.Fsr3 or Mode.Dlss )
 		{
 			mode = scale < 1.0f ? Mode.Fsr1 : Mode.Off;

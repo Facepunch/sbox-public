@@ -42,6 +42,12 @@ public sealed class RenderView
 	public Matrix? Projection { get; set; }
 
 	/// <summary>
+	/// For one of a headset's eyes, the head's position: what view-dependent shading that must match between the eyes
+	/// measures from (<c>g_vMiddleEyePositionWs</c>). Null for a view of its own, which uses its position.
+	/// </summary>
+	public Vector3? MiddleEye { get; set; }
+
+	/// <summary>
 	/// The world-space plane an oblique <see cref="Projection"/> clips at, keeping the side its normal faces (a planar
 	/// refraction's surface, <c>ViewSetup.ClipPlane</c>). The view's 3D skybox is clipped at it too (<see cref="RenderSystem"/>'s
 	/// skybox view), as the world is; null leaves the skybox whole.
@@ -604,8 +610,9 @@ public sealed class RenderView
 
 		c.CameraPositionWs = Position;
 
-		// A view of one eye: its middle eye is the camera, as native fills it (legacy shading measures facing from it)
-		c.MiddleEyePositionWs = Position;
+		// A view of one eye: its middle eye is the camera, as native fills it (legacy shading measures facing from it), unless
+		// it's one of a headset's two eyes, which share the head's
+		c.MiddleEyePositionWs = MiddleEye ?? Position;
 		c.CameraDirWs = Rotation.Forward;
 		c.CameraUpDirWs = Rotation.Up;
 		c.Time = time;

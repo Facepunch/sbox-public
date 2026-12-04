@@ -151,8 +151,11 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			GpuDiagnostics = gpuDiagnostics,
 			CrashDumpFolder = crashDumpFolder,
 
-			OptionalInstanceExtensions = frames ? Borealis.Backend.Upscalers.TemporalUpscaler.DlssInstanceExtensions() : null,
-			OptionalDeviceExtensions = frames ? Borealis.Backend.Upscalers.TemporalUpscaler.DlssDeviceExtensions : null,
+			// What DLSS asks for, where the GPU has it, and what the OpenXR runtime asks for, on the GPU its headset is on,
+			// when VR is starting
+			OptionalInstanceExtensions = frames ? Sandbox.VR.VRSystem.WithVulkanInstanceExtensions( Borealis.Backend.Upscalers.TemporalUpscaler.DlssInstanceExtensions() ) : null,
+			OptionalDeviceExtensions = frames ? Sandbox.VR.VRSystem.WithVulkanDeviceExtensions( Borealis.Backend.Upscalers.TemporalUpscaler.DlssDeviceExtensions ) : null,
+			RequiredAdapter = frames ? Sandbox.VR.VRSystem.VulkanAdapter : null,
 		} );
 
 		gpu.Profiler = new TraceZones();
