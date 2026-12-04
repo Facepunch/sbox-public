@@ -174,15 +174,6 @@ internal unsafe struct XrEventDataReferenceSpaceChangePending
 }
 
 [StructLayout( LayoutKind.Sequential )]
-internal unsafe struct XrEventDataDisplayRefreshRateChangedFB
-{
-	public XrStructureType type;
-	public void* next;
-	public float fromDisplayRefreshRate;
-	public float toDisplayRefreshRate;
-}
-
-[StructLayout( LayoutKind.Sequential )]
 internal unsafe struct XrViewConfigurationView
 {
 	public XrStructureType type;

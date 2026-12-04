@@ -26,9 +26,8 @@ internal sealed unsafe class XrSession : IDisposable
 	/// <summary>What fpxr called ready: from READY to FOCUSED, frames are shown.</summary>
 	public bool IsReady => State >= SessionState.Ready && State <= SessionState.Focused;
 
-	/// <summary>An eye's recommended render size, and how many samples the runtime suggests.</summary>
+	/// <summary>An eye's recommended render size.</summary>
 	public Vector2Int EyeSize { get; }
-	public uint RecommendedSamples { get; }
 	public Vector2Int MaxEyeSize { get; }
 
 	public XrSession( XrRuntime runtime, nint vkInstance, nint vkPhysicalDevice, nint vkDevice, uint queueFamily )
@@ -62,7 +61,6 @@ internal sealed unsafe class XrSession : IDisposable
 
 			EyeSize = new Vector2Int( (int)views[0].recommendedImageRectWidth, (int)views[0].recommendedImageRectHeight );
 			MaxEyeSize = new Vector2Int( (int)views[0].maxImageRectWidth, (int)views[0].maxImageRectHeight );
-			RecommendedSamples = Math.Max( 1, views[0].recommendedSwapchainSampleCount );
 		}
 		catch
 		{

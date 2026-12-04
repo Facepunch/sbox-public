@@ -200,11 +200,9 @@ internal sealed unsafe class XrRuntime : IDisposable
 		fixed ( byte* p = buffer )
 		{
 			if ( !get( Instance, SystemId, count, &count, p ).Succeeded() ) return [];
-			return SplitExtensions( Xr.ReadString( p, (int)count ) );
+			return Xr.ReadString( p, (int)count ).Split( ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
 		}
 	}
-
-	internal static IReadOnlyList<string> SplitExtensions( string list ) => list.Split( ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries );
 
 	/// <summary>The GPU the headset is on, which the Vulkan device must use.</summary>
 	public nint GraphicsDevice( nint vkInstance )

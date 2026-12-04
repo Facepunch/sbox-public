@@ -113,9 +113,6 @@ internal static partial class VRSystem
 		return TrackedControllerType.Unknown;
 	}
 
-	/// <summary>The controller each hand holds, left then right, from the runtime's current interaction profiles.</summary>
-	internal static TrackedControllerType[] ControllerTypes { get; } = new TrackedControllerType[2];
-
 	internal enum HMDType
 	{
 		Unknown,
@@ -234,7 +231,6 @@ internal static partial class VRSystem
 		Actions.UpdateProfiles();
 		for ( var hand = 0; hand < 2; hand++ )
 		{
-			ControllerTypes[hand] = ControllerTypeFromString( Actions.Profiles[hand] );
 			Log.Trace( $"{(hand == 0 ? "Left" : "Right")} hand: {Actions.Profiles[hand] ?? "nothing"}" );
 		}
 	}

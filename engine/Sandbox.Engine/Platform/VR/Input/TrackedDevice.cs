@@ -82,8 +82,6 @@ internal record TrackedDevice
 		var gripPoseState = VRSystem.GetPoseActionState( VRSystem.PoseAction.GripPose, InputSource, out Velocity, out AngularVelocityAxis, out HasVelocity );
 		var aimPoseState = VRSystem.GetPoseActionState( VRSystem.PoseAction.AimPose, InputSource );
 
-		AngularVelocity = VRSystem.ToAnglesPerSecond( AngularVelocityAxis );
-
 		Transform = gripPoseState.pose.GetTransform();
 		AimTransform = aimPoseState.pose.GetTransform();
 		IsActive = gripPoseState.isActive;

@@ -379,14 +379,6 @@ internal static partial class VRSystem
 						OnTrackingSpaceChanged();
 						break;
 					}
-
-				case XrStructureType.EventDataDisplayRefreshRateChangedFB:
-					{
-						var changed = (XrEventDataDisplayRefreshRateChangedFB*)p;
-						RefreshRate = changed->toDisplayRefreshRate;
-						Log.Trace( $"Refresh rate changed to {RefreshRate}Hz" );
-						break;
-					}
 			}
 		}
 	}

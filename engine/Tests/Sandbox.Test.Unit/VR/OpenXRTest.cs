@@ -166,13 +166,6 @@ public class OpenXRTest
 	}
 
 	[TestMethod]
-	public void VulkanExtensionListsAreSplitOnSpaces()
-	{
-		CollectionAssert.AreEqual( new[] { "VK_KHR_external_memory", "VK_KHR_win32_keyed_mutex" }, XrRuntime.SplitExtensions( " VK_KHR_external_memory  VK_KHR_win32_keyed_mutex " ).ToArray() );
-		Assert.AreEqual( 0, XrRuntime.SplitExtensions( "" ).Count );
-	}
-
-	[TestMethod]
 	public void SymmetricEyeProjectionIsBorealisPerspective()
 	{
 		// Borealis's own perspective for the same field of view, near and far, on a square viewport
