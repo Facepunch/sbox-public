@@ -44,6 +44,9 @@ public struct SurfaceOutput
 	// Disable specular explicitly to remove grazing-angle Fresnel reflections, which persist even with zero specular colour.
 	public bool Specular = true;
 
+	// Off for a surface the depth prepass doesn't hold: screen-space reflections were traced from the surface behind it
+	public bool ScreenReflections = true;
+
 	// Blended additively: fog thins it, its alpha by the fog's transmittance, instead of colouring it
 	public bool Additive = false;
 

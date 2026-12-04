@@ -510,6 +510,7 @@ float4 SurfaceShadeCombiner( PixelInput i, SurfaceOutput s, uint opacityTexture,
 
 	s_SurfaceBackfaceTransmission = s.BackfaceTransmission;
 	s_bSpecularDropped = !s.Specular;
+	s_bScreenReflectionsDropped = !s.ScreenReflections;
 	CombinerInput f = ShadingModelStandard::MaterialToCombinerInput( m );
 	f.vRoughness = m.Roughness.xx;   // the final combiner adjusts it by the geometric normal itself
 	SurfaceKeepNormals( f.vNormalWs.xyz, f.vRoughness.x );
