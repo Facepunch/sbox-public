@@ -983,10 +983,14 @@ internal sealed class GpuDrivenTables : IDisposable
 		var byKey = ownerFragments.GetValue( owner, static _ => new( concurrencyLevel: 1, capacity: 4 ) );
 		if ( !byKey.TryGetValue( key, out var entry ) )
 		{
-			// Written outside the lock: writing makes draw records, under the draw table's lock
+			// Written outside the lock: writing makes draw records, under the draw table's lock. Into a pooled buffer, cleared as
+			// a new one is, which the table copies: owners streamed in and out (clutter) write theirs each time the lists are made
 			var sizeClass = releasable ? SizeClass( count ) : -1;
-			var records = new byte[(releasable ? 1 << sizeClass : count) * FragmentStride];
-			write( state, records.AsSpan( 0, count * FragmentStride ) );
+			var length = (releasable ? 1 << sizeClass : count) * FragmentStride;
+			var rented = System.Buffers.ArrayPool<byte>.Shared.Rent( length );
+			var records = rented.AsSpan( 0, length );
+			records.Clear();
+			write( state, records[..(count * FragmentStride)] );
 			lock ( byKey )
 			{
 				if ( !byKey.TryGetValue( key, out entry ) )
@@ -995,6 +999,7 @@ internal sealed class GpuDrivenTables : IDisposable
 					byKey[key] = entry = new( first, false );
 				}
 			}
+			System.Buffers.ArrayPool<byte>.Shared.Return( rented );
 		}
 
 		if ( requestColorLods is not null && !entry.ColorLodsRequested && byKey.TryUpdate( key, entry with { ColorLodsRequested = true }, entry ) ) requestColorLods( state );
@@ -1017,7 +1022,7 @@ internal sealed class GpuDrivenTables : IDisposable
 	internal int FragmentRunsReused { get; private set; }
 	internal int FragmentRunsReleased { get; private set; }
 
-	uint AppendReleasable( byte[] records, int sizeClass, OwnerRecordKey key, System.Collections.Concurrent.ConcurrentDictionary<OwnerRecordKey, FragmentEntry> cache )
+	uint AppendReleasable( ReadOnlySpan<byte> records, int sizeClass, OwnerRecordKey key, System.Collections.Concurrent.ConcurrentDictionary<OwnerRecordKey, FragmentEntry> cache )
 	{
 		lock ( releasableFragments )
 		{
