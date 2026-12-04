@@ -11,8 +11,8 @@ using static BorealisTests.TestScenes;
 namespace BorealisTests;
 
 /// <summary>
-/// The sun's cascades: casters sized by each cascade's texels, and the cached far cascade, kept while the camera turns and
-/// zooms, drawn again a strip at a time as it walks.
+/// The sun's cascades: casters sized by each cascade's texels, and the cached far cascade, kept while the camera turns,
+/// drawn again a strip at a time as it walks.
 /// </summary>
 // Frames go through Borealis's ShadowMapper, whose caches and frame counter are static
 [TestClass]
@@ -103,8 +103,8 @@ public class CascadeCacheTests
 	}
 
 	/// <summary>
-	/// The cached far cascade is drawn once, then kept while the camera turns, zooms and moves within a cell. Crossing a cell
-	/// draws one strip of cells; the sun turning draws all of it again.
+	/// The cached far cascade is drawn once, then kept while the camera turns and moves within a cell. Crossing a cell
+	/// draws one strip of cells; the sun turning or the camera zooming draws all of it again.
 	/// </summary>
 	[TestMethod]
 	public void FarCascadeIsKeptAndScrolls()
@@ -130,11 +130,9 @@ public class CascadeCacheTests
 
 		Kept( "nothing", () => { } );
 		Kept( "turned", () => view.Rotation = Rotation.From( 10, 120, 0 ) );
-		Kept( "zoomed", () => view.FieldOfView = 30 );
 
-		// A cell is an eighth of the cache, about 2,570 units on the default settings
 		var rotation = world.Lighting.SunDirection.EulerAngles.ToRotation();
-		var grid = RenderHost.Current.Shadows.CascadeDistance * ShadowMapper.FarCacheDistanceScale * 2 / (1 - 1.0f / ShadowMapper.FarCacheCells) / ShadowMapper.FarCacheCells;
+		var grid = far.Side / ShadowMapper.FarCacheCells;
 		Kept( "moved within a cell", () => view.Position = rotation.Right * grid * 0.3f );
 
 		view.Position = rotation.Right * grid * 1.2f;
@@ -148,6 +146,13 @@ public class CascadeCacheTests
 		world.Lighting.SunDirection = new Angles( 61, 30, 0 ).Forward;
 		CollectAndPrepare( system, world, view );
 		Assert.AreEqual( 2, far.Draws, "the sun turned" );
+
+		var wide = far.Side;
+		view.FieldOfView = 30;
+		view.Update();
+		CollectAndPrepare( system, world, view );
+		Assert.AreEqual( 3, far.Draws, "zoomed" );
+		Assert.IsTrue( far.Side > wide, "a narrow view's shadows reach further" );
 	}
 
 	/// <summary>
@@ -165,7 +170,7 @@ public class CascadeCacheTests
 		var far = ShadowMapper.FarCaches.Single();
 
 		var rotation = world.Lighting.SunDirection.EulerAngles.ToRotation();
-		var grid = RenderHost.Current.Shadows.CascadeDistance * ShadowMapper.FarCacheDistanceScale * 2 / (1 - 1.0f / ShadowMapper.FarCacheCells) / ShadowMapper.FarCacheCells;
+		var grid = far.Side / ShadowMapper.FarCacheCells;
 		const int cells = ShadowMapper.FarCacheCells, half = cells / 2;
 
 		// The cells the parts drew, by their centres and sizes across the light
