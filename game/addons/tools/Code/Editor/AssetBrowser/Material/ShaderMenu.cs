@@ -52,7 +52,7 @@ internal static class ShaderMenu
 		if ( !fd.Execute() )
 			return;
 
-		var shaderPath = asset.GetCompiledFile();
+		var shaderPath = asset.Path;
 
 		var file = $@"
 Layer0
