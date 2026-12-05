@@ -114,8 +114,10 @@ public class MaterialShaderDependencyTests
 			List<string> roots = [Path.Combine( folder, "odd|root%7C" ), folder];
 
 			var (name, fingerprint) = SlangMaterialCompiler.ShaderDependency( module, roots, new Dictionary<string, int>(), out var sources );
-			Assert.AreEqual( 5, name.Split( '|' ).Length, $"each root one part ({name})" );
+			Assert.AreEqual( 6, name.Split( '|' ).Length, $"each root one part ({name})" );
 			Assert.AreEqual( fingerprint, SlangMaterialCompiler.ShaderFingerprint( sources, name ), "the same roots read back" );
+			// Written before the version led the name: unknown, so the material compiles again
+			Assert.IsNull( SlangMaterialCompiler.ShaderFingerprint( sources, name[(name.IndexOf( '|' ) + 1)..] ), "an unversioned name" );
 			Assert.AreEqual( "odd|root%7C", Uri.UnescapeDataString( SlangMaterialCompiler.EscapeName( "odd|root%7C" ) ) );
 		}
 		finally
