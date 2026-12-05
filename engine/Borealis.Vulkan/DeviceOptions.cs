@@ -144,6 +144,7 @@ public sealed class DeviceOptions
 	/// <summary>
 	/// Use fast graphics pipeline libraries where supported. Disable with <c>-no-pipeline-library</c> or
 	/// <c>BOREALIS_PIPELINE_LIBRARY=0</c>.
+	/// NVIDIA drivers require an explicit <c>BOREALIS_PIPELINE_LIBRARY=1</c> opt-in.
 	/// </summary>
 	public bool PipelineLibraries { get; init; } = !Environment.GetCommandLineArgs().Contains( "-no-pipeline-library", StringComparer.OrdinalIgnoreCase )
 		&& Environment.GetEnvironmentVariable( "BOREALIS_PIPELINE_LIBRARY" ) != "0";
