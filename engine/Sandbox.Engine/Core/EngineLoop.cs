@@ -60,6 +60,7 @@ internal static class EngineLoop
 
 	internal static void RunFrame( CMaterialSystem2AppSystemDict appDict, out bool wantsQuit )
 	{
+		BorealisVulkanFrameLatency.FrameStarted();
 		bool logCompileStalls = LogScriptCompileStalls;
 		var compilationAtStart = logCompileStalls ? Breen.ScriptSystem.CurrentThreadMethodCompilationTime : default;
 		Diagnostics.Profiler.Update( frameBoundary: true );
@@ -142,11 +143,34 @@ internal static class EngineLoop
 		// The main thread's CPU time this frame, besides the wall time the timings add up to
 		MainThreadCpuTiming.AddMilliseconds( ThreadCpuTime.NowMs() - cpuAtStart );
 
-		var idleMs = framePacer.Wait( FrameRateLimit.FramesPerSecond );
+		double idleMs = 0;
+		double capWaitMs = framePacer.PlanWait( FrameRateLimit.FramesPerSecond );
 
 		// The deadline latency mode: when the render thread draws, the next frame's input waits until just in time for the GPU.
-		// Not idle time: it takes the place of the wait for the render thread later in the frame, which isn't either
-		if ( GameWindow.Current?.HandedOverFrame == Application.FrameCount ) BorealisVulkanFrameLatency.SleepBeforeInput( Application.FrameCount );
+		// Always exclude loading frames from latency history even when a frame cap is active. When both a frame cap and latency
+		// deadline want to wait, run a single sleep for whichever is longer: if the GPU deadline wins, credit Engine.LatencyWait
+		// (not idle time) and advance the frame pacer's grid to the wake time so the next frame does not run short to catch up.
+		if ( LoadingScreen.IsVisible )
+		{
+			BorealisVulkanFrameLatency.NoteLoading( Application.FrameCount );
+			idleMs = framePacer.Sleep( capWaitMs );
+		}
+		else
+		{
+			double latencyWaitMs = GameWindow.Current?.HandedOverFrame == Application.FrameCount
+				? BorealisVulkanFrameLatency.PlanSleepBeforeInput( Application.FrameCount )
+				: 0;
+
+			if ( latencyWaitMs > capWaitMs )
+			{
+				if ( BorealisVulkanFrameLatency.Sleep( latencyWaitMs ) > 0 )
+					framePacer.AdvanceToNow();
+			}
+			else
+			{
+				idleMs = framePacer.Sleep( capWaitMs );
+			}
+		}
 		PerformanceStats.Timings.Idle.AddMilliseconds( idleMs );
 		DevTools.SampleFrame( frameTimer.ElapsedMilliSeconds, idleMs );
 
