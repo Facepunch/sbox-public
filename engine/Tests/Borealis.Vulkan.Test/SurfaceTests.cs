@@ -119,6 +119,19 @@ public class SurfaceTests : GpuTest
 		Assert.AreEqual( 0, problems.Count, string.Join( "\n", problems ) );
 	}
 
+	/// <summary>
+	/// A core surface with its own <c>AlphaTestReference</c> field takes the material's cutoff into it, not into the engine's,
+	/// so it hands the field to the output (or scales its opacity against <c>i.AlphaReference</c>, as foliage does).
+	/// </summary>
+	[TestMethod]
+	public void CoreSurfacesWithACutoffFieldUseIt()
+	{
+		var missing = Directory.GetFiles( Path.Combine( Core, "shaders" ), "*.shader", SearchOption.AllDirectories )
+			.Where( f => File.ReadAllText( f ) is var s && System.Text.RegularExpressions.Regex.IsMatch( s, @"\bfloat\s+AlphaTestReference\b" ) && !s.Contains( "o.AlphaTestReference = AlphaTestReference" ) && !s.Contains( "i.AlphaReference" ) )
+			.Select( Path.GetFileName ).ToList();
+		Assert.AreEqual( 0, missing.Count, string.Join( ", ", missing ) );
+	}
+
 	/// <summary>vfx's include rewrite: static sets become defines, annotations are recorded per variable.</summary>
 	[TestMethod]
 	public void VfxIncludesRewriteSetsAndReadAnnotations()

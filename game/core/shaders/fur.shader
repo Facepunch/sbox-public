@@ -52,7 +52,7 @@ public struct Fur : ISurface
 	// Convert exported sRGB vertex colours before interpolation. Alpha stays linear.
 	[Group( "Vertex Colors, 70/10" )] bool SrgbToLinearColorSpace = false;
 
-	// The engine supplies the cutoff. These fields preserve the material parameters.
+	// The alpha test's cutoff and edge strength, handed to the output in Evaluate
 	[Group( "Translucent" ), Range( 0.01, 0.99 )] float AlphaTestReference = 0.5;
 	[Group( "Translucent" ), Range( 0, 1 )] float AntiAliasedEdgeStrength = 1;
 	[Group( "Fog", 300 )] bool FogEnabled = true;
@@ -109,5 +109,7 @@ public struct Fur : ISurface
 		// The strands: the noise against the mesh's red channel
 		float clipFudge = fur * ( 1 - MinClipFudge ) + MinClipFudge;
 		o.Opacity = saturate( clipFudge - i.Varyings.Color.r + 0.5 );
+		o.AlphaTestReference = AlphaTestReference;
+		o.AntiAliasedEdgeStrength = AntiAliasedEdgeStrength;
 	}
 }
