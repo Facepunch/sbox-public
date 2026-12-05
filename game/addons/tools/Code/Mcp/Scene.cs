@@ -271,8 +271,12 @@ public static partial class SceneTools
 
 		if ( !string.IsNullOrWhiteSpace( prefab ) )
 		{
-			go = GameObject.Clone( prefab, transform, parentGo, name: string.IsNullOrWhiteSpace( name ) ? null : name )
+			// Clone treats the transform as local to the parent, so parent afterwards to keep it in world space
+			go = GameObject.Clone( prefab, transform, name: string.IsNullOrWhiteSpace( name ) ? null : name )
 				?? throw new Exception( $"Couldn't instantiate prefab '{prefab}' - asset_search finds prefabs" );
+
+			if ( parentGo is not null )
+				go.SetParent( parentGo, true );
 		}
 		else
 		{
