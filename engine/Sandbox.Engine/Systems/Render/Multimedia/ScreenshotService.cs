@@ -1,5 +1,6 @@
 using NativeEngine;
 using Sandbox.Engine.Settings;
+using Sandbox.Rendering;
 using Sandbox.UI;
 using System.Collections.Concurrent;
 using System.IO;
@@ -173,14 +174,19 @@ internal static class ScreenshotService
 
 			ResizeUI( camera, requestedSize );
 
-			renderTarget = RenderTarget.GetEngineTemporary( width, height, ImageFormat.Default, ImageFormat.Default, RenderSettings.Instance.AntiAliasQuality, 1, "HighResScreenshot" );
+			renderTarget = RenderTarget.GetEngineTemporary( width, height, ImageFormat.RGBA8888, ImageFormat.None, MultisampleAmount.MultisampleNone, 1, "HighResScreenshot" );
 			if ( renderTarget is null )
 			{
 				Log.Warning( "Failed to create render target for high-res screenshot." );
 				return;
 			}
 
-			if ( !camera.RenderToTexture( renderTarget.ColorTarget ) )
+			var viewSetup = new ViewSetup
+			{
+				Samples = Graphics.RenderMultiSampleToNum( Graphics.BestMultisampleType( RenderSettings.Instance.AntiAliasQuality.ToEngine() ) )
+			};
+
+			if ( !camera.RenderToTexture( renderTarget.ColorTarget, viewSetup ) )
 			{
 				Log.Warning( "Camera failed to render to texture for high-res screenshot." );
 				return;
