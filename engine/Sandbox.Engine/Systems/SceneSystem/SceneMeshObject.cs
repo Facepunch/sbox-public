@@ -1,12 +1,12 @@
 namespace Sandbox;
 
 /// <summary>
-/// A scene object drawing its own vertex buffer with one material (the editor's tool render context: gizmo lines
-/// and points). Managed only: its vertices live in a <see cref="GpuBuffer"/>, and Borealis draws them as a custom object draws.
+/// Draws a GPU vertex buffer with an optional index buffer and one material.
 /// </summary>
 internal sealed class SceneMeshObject : SceneCustomObject
 {
 	GpuBuffer _vertices;
+	GpuBuffer<int> _indices;
 	Action<SceneMeshObject, RenderAttributes> _draw;
 	Material _material;
 	Graphics.PrimitiveType _primitiveType;
@@ -15,6 +15,8 @@ internal sealed class SceneMeshObject : SceneCustomObject
 	int _vertexCount;
 
 	public int VertexCount => _vertices?.ElementCount ?? 0;
+
+	public int IndexCount => _indices?.ElementCount ?? 0;
 
 	public new BBox LocalBounds
 	{
@@ -57,6 +59,27 @@ internal sealed class SceneMeshObject : SceneCustomObject
 		return result;
 	}
 
+	public static SceneMeshObject Create<T>( SceneWorld world, Material material, Graphics.PrimitiveType primitiveType, Span<T> vertices, ReadOnlySpan<int> indices, BBox bounds ) where T : unmanaged
+	{
+		ArgumentOutOfRangeException.ThrowIfZero( indices.Length );
+		if ( vertices.IsEmpty || indices.IndexOfAnyExceptInRange( 0, vertices.Length - 1 ) >= 0 )
+			throw new ArgumentOutOfRangeException( nameof( indices ), "Index is outside the vertex buffer." );
+
+		var result = Create( world, material, primitiveType, vertices, bounds );
+		try
+		{
+			result._indices = new GpuBuffer<int>( indices.Length, GpuBuffer.UsageFlags.Index, "SceneMeshObject indices" );
+			result._indices.SetData( indices );
+			result._draw = static ( o, attributes ) => Graphics.Draw( (GpuBuffer<T>)o._vertices, o._indices, o._material, 0, o.IndexCount, attributes, o._primitiveType );
+			return result;
+		}
+		catch
+		{
+			result.Delete();
+			throw;
+		}
+	}
+
 	public void SetVertexBufferData<T>( Span<T> vertices ) where T : unmanaged
 	{
 		ThreadSafe.AssertIsMainThread();
@@ -73,6 +96,8 @@ internal sealed class SceneMeshObject : SceneCustomObject
 		ThreadSafe.AssertIsMainThread();
 		if ( !this.IsValid() || _vertices is null )
 			throw new InvalidOperationException( "Scene object has no buffer geometry." );
+		if ( _indices is not null )
+			throw new InvalidOperationException( "Cannot set a vertex range on indexed geometry." );
 		ArgumentOutOfRangeException.ThrowIfNegative( start );
 		ArgumentOutOfRangeException.ThrowIfNegative( count );
 		if ( (long)start + count > VertexCount )
@@ -101,6 +126,8 @@ internal sealed class SceneMeshObject : SceneCustomObject
 
 		// The renderer has let go of the object by now; the buffers go with it
 		_vertices?.Dispose();
+		_indices?.Dispose();
+		_indices = null;
 		_vertices = null;
 		_draw = null;
 	}
