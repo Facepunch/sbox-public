@@ -84,6 +84,7 @@ internal static class BorealisVulkanFrameLatency
 
 	static readonly Sandbox.Diagnostics.PerformanceStats.Timings LatencyTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis input to GPU" );
 	static readonly Sandbox.Diagnostics.PerformanceStats.Timings SleepTiming = Sandbox.Diagnostics.PerformanceStats.Timings.Get( "Borealis latency sleep" );
+	static readonly Sandbox.Diagnostics.ProfileScope SleepScope = new( "Engine.LatencyWait" );
 
 	/// <summary>The last frame's input-to-GPU latency in milliseconds, 0 before one is known.</summary>
 	internal static double LastMs { get; private set; }
@@ -243,7 +244,7 @@ internal static class BorealisVulkanFrameLatency
 		var sleep = PlannedSleep( handedOver, now, LoadingScreen.IsVisible, (RenderBackend.Default as BorealisVulkanRenderBackend)?.GpuBusyMs );
 		if ( sleep < 0.1 ) return 0;
 
-		Sdl.DelayPrecise( (ulong)(sleep * 1_000_000) );
+		using ( SleepScope.Start() ) Sdl.DelayPrecise( (ulong)(sleep * 1_000_000) );
 		var slept = Ms( Stopwatch.GetTimestamp() - now );
 		SleepTiming.AddMilliseconds( slept );
 		Slept++;
