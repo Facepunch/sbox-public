@@ -338,6 +338,26 @@ public sealed unsafe partial class Device
 		return bufferMoves.Count + textureMoves.Count > 0;
 	}
 
+	/// <summary>
+	/// The name of the texture or buffer an allocation's owner (<see cref="OwnerOf(BufferHandle)"/>) is, null if it's gone,
+	/// and whether it's a texture drawn to.
+	/// </summary>
+	(string Name, bool Target) DescribeOwner( ulong owner, bool images )
+	{
+		var (index, generation) = ((uint)owner, (uint)(owner >> 32));
+		if ( images )
+		{
+			if ( index == 0 || index >= Textures.Limit ) return default;
+			ref var texture = ref Textures.At( index, out var current );
+			if ( current != generation ) return default;
+			return (texture.Info.Name, (texture.Info.Usage & (TextureUsage.ColorTarget | TextureUsage.DepthTarget)) != 0);
+		}
+
+		if ( index == 0 || index >= Buffers.Limit ) return default;
+		ref var buffer = ref Buffers.At( index, out var now );
+		return now == generation ? (buffer.Name, false) : default;
+	}
+
 	/// <summary>Return null for a destroyed resource, or whether the live resource can move.</summary>
 	bool? Movable( ulong owner, bool images )
 	{

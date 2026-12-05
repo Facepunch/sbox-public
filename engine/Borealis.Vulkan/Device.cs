@@ -961,7 +961,21 @@ public sealed unsafe partial class Device : IDisposable
 	public int GetMemoryHeaps( Span<MemoryHeapBudget> heaps ) => Allocator.GetHeaps( heaps );
 
 	/// <summary>Snapshot every allocator block and its allocations. This holds the allocator lock and allocates memory.</summary>
-	public IReadOnlyList<MemoryMapBlock> MemoryMap() => Allocator.Map();
+	public IReadOnlyList<MemoryMapBlock> MemoryMap()
+	{
+		var map = Allocator.Map();
+		foreach ( var block in map )
+		{
+			var allocations = (MemoryMapAllocation[])block.Allocations;
+			for ( int i = 0; i < allocations.Length; i++ )
+			{
+				var (name, target) = DescribeOwner( block.Owners[i], block.Images );
+				allocations[i] = allocations[i] with { Name = name, Target = target };
+			}
+		}
+
+		return map;
+	}
 
 	/// <summary>
 	/// The artificial video memory budget in bytes (<see cref="DeviceOptions.MemoryBudgetBytes"/>), or 0 for the driver's.

@@ -1463,7 +1463,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	internal List<MemoryMapBlock> Map()
 	{
 		var map = new List<MemoryMapBlock>();
-		var ranges = new List<(ulong Offset, ulong Size)>();
+		var ranges = new List<(ulong Offset, ulong Size, ulong Owner)>();
 		lock ( allocationLock )
 		{
 			foreach ( var block in blocks )
@@ -1472,8 +1472,13 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 				block.CollectAllocated( ranges );
 				ranges.Sort();
 
-				var allocations = new (long, long)[ranges.Count];
-				for ( int i = 0; i < ranges.Count; i++ ) allocations[i] = ((long)ranges[i].Offset, (long)ranges[i].Size);
+				var allocations = new MemoryMapAllocation[ranges.Count];
+				var owners = new ulong[ranges.Count];
+				for ( int i = 0; i < ranges.Count; i++ )
+				{
+					allocations[i] = new( (long)ranges[i].Offset, (long)ranges[i].Size, null, false );
+					owners[i] = ranges[i].Owner;
+				}
 
 				map.Add( new MemoryMapBlock
 				{
@@ -1485,6 +1490,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 					Content = block.Content,
 					Fallback = block.Fallback,
 					Allocations = allocations,
+					Owners = owners,
 				} );
 			}
 		}
