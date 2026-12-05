@@ -471,6 +471,13 @@ namespace Sandbox
 
 						if ( newVal is null ) continue;
 
+						if ( newVal.GetType() != GetNewType( curVal.GetType() ) )
+						{
+							// The new initializer made a different type, so the old value can't be upgraded into it
+							Log( HotloadEntryType.Warning, $"Not upgrading readonly field: the new value is a {newVal.GetType()}, not a {GetNewType( curVal.GetType() )}.", newField );
+							continue;
+						}
+
 						RootUpgraderGroup.TryUpgradeInstance( curVal, newVal );
 						continue;
 					}

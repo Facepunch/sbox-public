@@ -220,6 +220,13 @@ namespace Sandbox
 
 			public bool TryUpgradeInstance( object oldInstance, object newInstance )
 			{
+				// The new instance was created elsewhere (e.g. a static readonly field's initializer), so
+				// upgraders can only treat it as the upgraded form of the old instance if it has that exact type.
+				if ( newInstance.GetType() != GetNewType( oldInstance.GetType() ) )
+				{
+					return false;
+				}
+
 				if ( !OnTryUpgradeInstance( oldInstance, newInstance, true ) )
 				{
 					return false;
