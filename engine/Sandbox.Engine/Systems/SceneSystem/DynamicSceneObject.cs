@@ -1,4 +1,4 @@
-using NativeEngine;
+﻿using NativeEngine;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -96,6 +96,21 @@ public class SceneDynamicObject : SceneObject
 	{
 		ThrowIfDeleted( "AddVertex" );
 		ForWriting().Vertices.Add( v );
+	}
+
+	/// <summary>Append endpoint pairs for non-indexed line expansion in a single write to this frame's vertex list.</summary>
+	internal void AddIndexedLines( ReadOnlySpan<Vector3> positions, ReadOnlySpan<int> indices, Color32 color )
+	{
+		ThrowIfDeleted( nameof( AddIndexedLines ) );
+		var output = ForWriting().Vertices;
+		output.EnsureCapacity( checked(output.Count + indices.Length) );
+		for ( int i = 0; i + 1 < indices.Length; i += 2 )
+		{
+			int a = indices[i], b = indices[i + 1];
+			if ( (uint)a >= (uint)positions.Length || (uint)b >= (uint)positions.Length ) continue;
+			output.Add( new Vertex( positions[a], color ) );
+			output.Add( new Vertex( positions[b], color ) );
+		}
 	}
 
 	public unsafe void AddVertex( in Span<Vertex> v )
