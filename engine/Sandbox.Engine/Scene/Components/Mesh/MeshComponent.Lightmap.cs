@@ -9,9 +9,9 @@ public sealed partial class MeshComponent
 	public Vector2? LightmapOffset { get; set { field = value; UpdateLightmap(); } }
 
 	/// <summary>
-	/// The scene's bake when this mesh has a place in it.
+	/// The bake lighting this mesh, when it has a place in it.
 	/// </summary>
-	internal BakedLightmap Lightmap => LightmapOffset is not null && Scene?.Lightmap is { LuxelSize: > 0 } baked ? baked : null;
+	internal BakedLightmap Lightmap => LightmapOffset is not null && BakedLightmap.For( GameObject ) is { LuxelSize: > 0 } baked ? baked : null;
 
 	// The mesh is rebuilt for it on its next update
 	internal void UpdateLightmap()

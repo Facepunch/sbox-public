@@ -93,7 +93,7 @@ public sealed class AggregateRenderer : Renderer, Component.ExecuteInEditor, IHa
 	{
 		if ( !_aggregate.IsValid() ) return;
 
-		_aggregate.SetLightmap( Lightmapped ? Scene?.Lightmap?.VisibleTextures : null );
+		_aggregate.SetLightmap( Lightmapped ? BakedLightmap.For( GameObject )?.VisibleTextures : null );
 	}
 
 	protected override void OnEnabled()

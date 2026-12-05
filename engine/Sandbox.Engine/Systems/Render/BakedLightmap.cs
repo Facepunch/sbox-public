@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace Sandbox;
 
 /// <summary>
@@ -129,6 +131,23 @@ public sealed partial class BakedLightmap
 	/// </summary>
 	[Property, Hide]
 	public Guid FittedProbes { get; set; }
+
+	/// <summary>
+	/// The bake lighting <paramref name="go"/>: that of the scene a <see cref="MapInstance"/> loaded it from, else its own scene's.
+	/// </summary>
+	internal static BakedLightmap For( GameObject go ) => go.Components.Get<MapInstance>( FindMode.EverythingInSelfAndAncestors )?.Lightmap ?? go.Scene?.Lightmap;
+
+	/// <summary>
+	/// Read a saved bake into this one.
+	/// </summary>
+	internal void Deserialize( JsonObject json )
+	{
+		// Older scenes could store fractional probe spacing.
+		if ( json[nameof( ProbeSpacing )] is JsonValue spacing && !spacing.TryGetValue<int>( out _ ) )
+			json[nameof( ProbeSpacing )] = Convert.ToInt32( Json.FromNode<float>( spacing ) );
+
+		Json.DeserializeToObject( this, json );
+	}
 
 	void Refresh()
 	{

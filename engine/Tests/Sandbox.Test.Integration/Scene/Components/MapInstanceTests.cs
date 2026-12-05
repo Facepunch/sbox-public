@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json.Nodes;
 
 namespace SceneTests.Components;
 
@@ -152,5 +153,46 @@ public class MapInstanceTests
 		var count = PhysicsWorldInternal.All.Count;
 		Assert.IsNull( scene.PhysicsWorld );
 		Assert.AreEqual( count, PhysicsWorldInternal.All.Count );
+	}
+
+	/// <summary>
+	/// A scene map's objects light from the bake saved with it, which the host scene doesn't have.
+	/// </summary>
+	[TestMethod]
+	public void SceneMapObjectsUseItsLightmap()
+	{
+		const string path = "maps/lightmap_test.scene_c";
+		var file = new SceneFile
+		{
+			SceneProperties = new JsonObject { ["Lightmap"] = new JsonObject { ["LuxelSize"] = 4 } },
+			GameObjects = [Json.ParseToJsonObject( """{ "__guid": "6f1c0a52-1d0e-4b8e-9a51-0c9e5d1b7a01", "Name": "Lit", "Components": [ { "__type": "Sandbox.MeshComponent", "__guid": "6f1c0a52-1d0e-4b8e-9a51-0c9e5d1b7a02", "LightmapOffset": "0,0" } ] }""" )]
+		};
+		file.Register( path );
+
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		try
+		{
+			var instance = scene.CreateObject().Components.Create<MapInstance>();
+			var load = typeof( MapInstance ).GetMethod( "LoadMapSceneGameObjects", BindingFlags.NonPublic | BindingFlags.Instance );
+			Assert.IsTrue( (bool)load.Invoke( instance, ["maps/lightmap_test.scene", path] ) );
+
+			var mapMesh = instance.GameObject.Components.Get<MeshComponent>( FindMode.EverythingInDescendants );
+			Assert.IsNotNull( instance.Lightmap );
+			Assert.AreSame( instance.Lightmap, mapMesh.Lightmap );
+
+			var hostMesh = scene.CreateObject().Components.Create<MeshComponent>();
+			hostMesh.LightmapOffset = Vector2.Zero;
+			Assert.IsNull( hostMesh.Lightmap, "the host scene has no bake of its own" );
+
+			instance.UnloadMap();
+			Assert.IsNull( instance.Lightmap );
+		}
+		finally
+		{
+			scene.Destroy();
+			Game.Resources.Unregister( file );
+		}
 	}
 }
