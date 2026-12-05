@@ -47,6 +47,12 @@ public sealed unsafe partial class Device : IDisposable
 	internal uint StageAll { get; }
 
 	/// <summary>
+	/// Make every per-draw binding visible to <see cref="StageAll"/> (NVIDIA), not just the stages its slot names; see
+	/// <see cref="CreateBindingLayout"/>.
+	/// </summary>
+	readonly bool perDrawSetsSeeAllStages;
+
+	/// <summary>
 	/// Use distinct compute push-constant layouts with and without pipeline libraries. AMD's shader cache keys on the layout
 	/// but can reuse incompatible push-constant offsets across these configurations.
 	/// </summary>
@@ -268,6 +274,7 @@ public sealed unsafe partial class Device : IDisposable
 
 			Vk = CreateLogicalDevice( options, out var features, out var computeFamily );
 			StageAll = Bindings.Vk.StageVertex | Bindings.Vk.StageFragment | Bindings.Vk.StageCompute | (features.meshShaders ? Bindings.Vk.StageTask | Bindings.Vk.StageMesh : 0);
+			perDrawSetsSeeAllStages = Adapter.VendorId == 0x10DE;
 			ComputePushStages = pipelineLibraries ? StageAll : Bindings.Vk.StageCompute;
 			graphicsQueue = new DeviceQueue( this, Vk, queueFamilies[0], QueueType.Graphics );
 			computeQueue = computeFamily ? new DeviceQueue( this, Vk, queueFamilies[1], QueueType.Compute ) : graphicsQueue;
@@ -800,8 +807,10 @@ public sealed unsafe partial class Device : IDisposable
 			var libraryProperties = new VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT { sType = VkStructureType.PhysicalDeviceGraphicsPipelineLibraryPropertiesExt };
 			var properties = new VkPhysicalDeviceProperties2 { sType = VkStructureType.PhysicalDeviceProperties2, pNext = &libraryProperties };
 			Instance.vkGetPhysicalDeviceProperties2( PhysicalDevice, &properties );
-			// Some NVIDIA drivers draw nothing or fault with pipeline libraries enabled. BOREALIS_PIPELINE_LIBRARY=1 overrides the workaround.
-			var nvidia = properties.properties.vendorID == 0x10DE && Environment.GetEnvironmentVariable( "BOREALIS_PIPELINE_LIBRARY" ) != "1";
+			// NVIDIA keeps pipeline libraries off by default until the per-draw stage mask workaround in CreateBindingLayout is
+			// confirmed on more cards and drivers. -pipeline-library or BOREALIS_PIPELINE_LIBRARY=1 turns them on to test it.
+			var nvidia = properties.properties.vendorID == 0x10DE && Environment.GetEnvironmentVariable( "BOREALIS_PIPELINE_LIBRARY" ) != "1"
+				&& !Environment.GetCommandLineArgs().Contains( "-pipeline-library", StringComparer.OrdinalIgnoreCase );
 			if ( supportedLibrary.graphicsPipelineLibrary != 0 && libraryProperties.graphicsPipelineLibraryFastLinking != 0 && !nvidia )
 			{
 				extensions.Add( "VK_KHR_pipeline_library" );

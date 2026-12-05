@@ -1031,7 +1031,10 @@ public sealed unsafe partial class Device
 	};
 
 	/// <summary>
-	/// Describe a descriptor set that's filled per draw or dispatch (<see cref="CommandList.SetBindings"/>).
+	/// Describe a descriptor set that's filled per draw or dispatch (<see cref="CommandList.SetBindings"/>). On NVIDIA every
+	/// binding is visible to <see cref="StageAll"/>: with independent sets and mesh shaders enabled, R615+ drivers place a
+	/// set by its rank among task-visible sets as well as among vertex/task/mesh-visible sets, so a per-draw set without the
+	/// task stage is overwritten by the bindless and view sets bound after it. Visibility to every stage keeps the ranks equal.
 	/// </summary>
 	public BindingLayoutHandle CreateBindingLayout( ReadOnlySpan<BindingSlot> slots )
 	{
@@ -1043,7 +1046,7 @@ public sealed unsafe partial class Device
 				binding = (uint)slots[i].Binding,
 				descriptorType = DescriptorType( slots[i].Type ),
 				descriptorCount = (uint)Math.Max( slots[i].Count, 1 ),
-				stageFlags = (uint)slots[i].Stages,
+				stageFlags = perDrawSetsSeeAllStages ? StageAll : (uint)slots[i].Stages,
 			};
 		}
 
