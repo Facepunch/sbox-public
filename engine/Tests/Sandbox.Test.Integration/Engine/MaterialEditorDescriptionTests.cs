@@ -59,7 +59,7 @@ public class MaterialEditorDescriptionTests
 	public void StandardDescribesComplexMaterialsLessWhatItDoesNotDo()
 	{
 		Check( "core/shaders/standard.shader", "core/shaders/complex",
-			["F_ANISOTROPIC_GLOSS", "F_RETRO_REFLECTIVE", "F_ENABLE_NORMAL_SELF_SHADOW", "F_USE_BENT_NORMALS", "F_DIFFUSE_WRAP", "F_CLOTH_SHADING", "F_PARALLAX_OCCLUSION"],
+			["F_RETRO_REFLECTIVE", "F_ENABLE_NORMAL_SELF_SHADOW", "F_USE_BENT_NORMALS", "F_DIFFUSE_WRAP", "F_CLOTH_SHADING", "F_PARALLAX_OCCLUSION"],
 			["g_flLightRangeForSelfShadowNormals"], [] );
 	}
 
