@@ -51,7 +51,7 @@ public sealed class ToolRenderContext
 		{
 			if ( batch.Kind == Primitive.Points )
 				Dirty = true;
-			else if ( batch.Kind == Primitive.Lines && batch.Object.IsValid() )
+			else if ( batch.Kind is (Primitive.Lines or Primitive.Triangles) && batch.Object.IsValid() )
 				batch.Object.Transform = transform;
 		}
 	}
@@ -66,15 +66,23 @@ public sealed class ToolRenderContext
 		}
 	}
 
-	public void DrawLines( ReadOnlySpan<Vector3> positions ) => Draw( positions, default, Primitive.Lines, LineThickness );
+	public void DrawLines( ReadOnlySpan<Vector3> positions ) => Draw( positions, default, Primitive.Lines, LineThickness, LineMaterial );
 
 	internal void DrawIndexedLines( ReadOnlySpan<Vector3> positions, ReadOnlySpan<int> indices )
 	{
 		if ( !indices.IsEmpty )
-			Draw( positions, indices, Primitive.Lines, LineThickness );
+			Draw( positions, indices, Primitive.Lines, LineThickness, LineMaterial );
 	}
 
-	public void DrawPoints( ReadOnlySpan<Vector3> positions, float size = 8 ) => Draw( positions, default, Primitive.Points, size );
+	/// <summary>Draw depth-tested triangles over the finished scene.</summary>
+	public void DrawTriangles( ReadOnlySpan<Vector3> positions, Material material )
+	{
+		if ( positions.Length % 3 != 0 ) throw new ArgumentException( "Triangles require triples of vertices.", nameof( positions ) );
+		ArgumentNullException.ThrowIfNull( material );
+		Draw( positions, default, Primitive.Triangles, 1, material );
+	}
+
+	public void DrawPoints( ReadOnlySpan<Vector3> positions, float size = 8 ) => Draw( positions, default, Primitive.Points, size, PointMaterial );
 
 	public void DrawScreenLines( ReadOnlySpan<Vector2> positions )
 	{
@@ -88,7 +96,7 @@ public sealed class ToolRenderContext
 		if ( _cursor == _batches.Count )
 			_batches.Add( new Batch( _world ) );
 		var batch = _batches[_cursor++];
-		var vertexCount = LineCapacity( batch, positions.Length );
+		var vertexCount = VertexCapacity( batch, positions.Length, 2 );
 		using var buffer = new PooledSpan<ScreenVertex>( vertexCount );
 		var vertices = buffer.Span;
 		var scale = new Vector2( 2 / View.Size.x, -2 / View.Size.y );
@@ -108,19 +116,20 @@ public sealed class ToolRenderContext
 			vertices[i + 1] = vertices[i] with { Position = new Vector4( end.x, end.y, 0.5f, 1 ) };
 		}
 		vertices[positions.Length..].Clear();
-		Submit( batch, vertices, default, Primitive.ScreenLines, positions.Length, BBox.FromPositionAndSize( 0, float.MaxValue ) );
+		Submit( batch, vertices, Primitive.ScreenLines, positions.Length, BBox.FromPositionAndSize( 0, float.MaxValue ), ScreenLineMaterial );
 	}
 
-	static int LineCapacity( Batch batch, int count )
+	static int VertexCapacity( Batch batch, int count, int verticesPerPrimitive )
 	{
 		const int maxSpareVertices = 1024;
 		var capacity = batch.Object.IsValid() ? batch.Object.VertexCount : 0;
-		return count <= capacity && capacity - count <= maxSpareVertices
+		var spare = Math.Min( count / 4, maxSpareVertices / 2 );
+		return count <= capacity && capacity - count <= maxSpareVertices && capacity % verticesPerPrimitive == 0
 			? capacity
-			: checked(count + (Math.Min( count / 4, maxSpareVertices / 2 ) & ~1));
+			: checked(count + spare - spare % verticesPerPrimitive);
 	}
 
-	void Draw( ReadOnlySpan<Vector3> positions, ReadOnlySpan<int> indices, Primitive kind, float size )
+	void Draw( ReadOnlySpan<Vector3> positions, ReadOnlySpan<int> indices, Primitive kind, float size, Material material )
 	{
 		if ( !indices.IsEmpty && positions.IsEmpty )
 			throw new ArgumentException( "Indices require vertex positions.", nameof( positions ) );
@@ -130,15 +139,13 @@ public sealed class ToolRenderContext
 
 		var points = kind == Primitive.Points;
 		var count = indices.IsEmpty ? positions.Length : indices.Length;
-		if ( !points && count % 2 != 0 )
+		if ( kind == Primitive.Lines && count % 2 != 0 )
 			throw new ArgumentException( "Lines require pairs of vertices or indices." );
 
 		if ( _cursor == _batches.Count )
 			_batches.Add( new Batch( _world ) );
 		var batch = _batches[_cursor++];
-		var vertexCount = positions.Length;
-		if ( !points && indices.IsEmpty )
-			vertexCount = LineCapacity( batch, vertexCount );
+		var vertexCount = points ? count : VertexCapacity( batch, count, kind == Primitive.Triangles ? 3 : 2 );
 
 		using var buffer = new PooledSpan<ToolVertex>( vertexCount );
 		var vertices = buffer.Span;
@@ -149,35 +156,40 @@ public sealed class ToolRenderContext
 			TexCoord = new Vector4( size, size, 0, 0 )
 		};
 		var bounds = points ? BBox.FromPositionAndSize( 0, float.MaxValue ) : new BBox( positions[0], positions[0] );
-		for ( var i = 0; i < positions.Length; ++i )
+		for ( var i = 0; i < count; ++i )
 		{
+			var position = positions[indices.IsEmpty ? i : indices[i]];
 			if ( !points )
 			{
-				if ( !positions[i].IsFinite )
-					throw new ArgumentException( "Line positions must be finite.", nameof( positions ) );
-				bounds = bounds.AddPoint( positions[i] );
+				if ( !position.IsFinite )
+					throw new ArgumentException( "Vertex positions must be finite.", nameof( positions ) );
+				bounds = bounds.AddPoint( position );
 			}
-			vertices[i] = vertex with
-			{
-				Position = points ? _transform.PointToWorld( positions[i] ) : positions[i]
-			};
+			vertices[i] = vertex with { Position = points ? _transform.PointToWorld( position ) : position };
 		}
-		vertices[positions.Length..].Clear();
-		Submit( batch, vertices, indices, kind, count, bounds );
-		batch.Object.Attributes.Set( "LineThickness", size );
+		vertices[count..].Clear();
+		Submit( batch, vertices, kind, count, bounds, material );
+		if ( kind == Primitive.Lines )
+			batch.Object.Attributes.Set( "LineThickness", size );
 		if ( points )
 			batch.Object.Attributes.Set( "TextureColor", Texture.White );
 	}
 
-	void Submit<T>( Batch batch, Span<T> vertices, ReadOnlySpan<int> indices, Primitive kind, int count, BBox bounds ) where T : unmanaged
+	void Submit<T>( Batch batch, Span<T> vertices, Primitive kind, int count, BBox bounds, Material material ) where T : unmanaged
 	{
-		batch.Upload( vertices, indices, kind, bounds );
+		batch.Upload( vertices, kind, bounds, material );
 		var sceneObject = batch.Object;
 		var screenSpace = kind == Primitive.ScreenLines;
 		var opaque = kind == Primitive.Lines && !IgnoreDepth;
-		sceneObject.SetIndexRange( 0, count );
-		sceneObject.Transform = kind == Primitive.Lines ? _transform : Transform.Zero;
-		sceneObject.RenderLayer = screenSpace ? SceneRenderLayer.ToolScreenOverlay : SceneRenderLayer.ToolOverlay;
+		sceneObject.SetVertexRange( 0, count );
+		sceneObject.Transform = kind is Primitive.Lines or Primitive.Triangles ? _transform : Transform.Zero;
+		sceneObject.RenderLayer = kind switch
+		{
+			Primitive.ScreenLines => SceneRenderLayer.ToolScreenOverlay,
+			// Through-wall markers draw after both edge passes. Lines control depth testing in their material.
+			Primitive.Points when IgnoreDepth => SceneRenderLayer.OverlayWithoutDepth,
+			_ => SceneRenderLayer.OverlayWithDepth
+		};
 		sceneObject.Component = Component;
 		sceneObject.Tags.RemoveAll();
 		if ( !string.IsNullOrEmpty( Tag ) )
@@ -185,7 +197,7 @@ public sealed class ToolRenderContext
 		sceneObject.Flags.CastShadows = false;
 		sceneObject.Flags.IsOpaque = opaque;
 		sceneObject.Flags.IsTranslucent = !opaque;
-		sceneObject.Attributes.SetCombo( "D_NO_ZTEST", screenSpace || IgnoreDepth ? 1 : 0 );
+		sceneObject.Attributes.SetCombo( "D_NO_ZTEST", screenSpace || (kind != Primitive.Triangles && IgnoreDepth) ? 1 : 0 );
 		sceneObject.Attributes.Set( "RenderOrder", RenderOrder );
 		sceneObject.RenderingEnabled = _enabled;
 	}
@@ -201,50 +213,29 @@ public sealed class ToolRenderContext
 	{
 		public SceneMeshObject Object { get; private set; }
 		public Primitive Kind { get; private set; }
-		int[] _indices = [];
-		bool _indexed;
 
-		public void Upload<T>( Span<T> vertices, ReadOnlySpan<int> indices, Primitive kind, BBox bounds ) where T : unmanaged
+		Material _material;
+
+		public void Upload<T>( Span<T> vertices, Primitive kind, BBox bounds, Material material ) where T : unmanaged
 		{
-			var indexed = !indices.IsEmpty;
-			var indexCount = indexed ? indices.Length : vertices.Length;
-			var recreate = !Object.IsValid() || Object.VertexCount != vertices.Length
-				|| Object.IndexCount != indexCount || Kind != kind;
-			var indicesChanged = _indexed != indexed || _indices.Length != indexCount
-				|| (indexed && !indices.SequenceEqual( _indices ));
-			if ( indicesChanged )
-			{
-				_indices = indexed ? indices.ToArray() : new int[indexCount];
-				if ( !indexed )
-				{
-					for ( var i = 0; i < indexCount; ++i )
-						_indices[i] = i;
-				}
-			}
-
-			if ( recreate )
+			if ( !Object.IsValid() || Object.VertexCount != vertices.Length || Kind != kind || _material != material )
 			{
 				DeleteObject();
-				var material = kind switch
+				_material = material;
+				var topology = kind switch
 				{
-					Primitive.Lines => LineMaterial,
-					Primitive.Points => PointMaterial,
-					Primitive.ScreenLines => ScreenLineMaterial,
-					_ => throw new ArgumentOutOfRangeException( nameof( kind ) )
+					Primitive.Points => Graphics.PrimitiveType.Points,
+					Primitive.Triangles => Graphics.PrimitiveType.Triangles,
+					_ => Graphics.PrimitiveType.Lines
 				};
-				Object = SceneMeshObject.Create( world, material,
-					kind == Primitive.Points ? Graphics.PrimitiveType.Points : Graphics.PrimitiveType.Lines,
-					vertices, _indices.AsSpan(), bounds );
+				Object = SceneMeshObject.Create( world, material, topology, vertices, bounds );
 			}
 			else
 			{
 				Object.SetVertexBufferData( vertices );
-				if ( indicesChanged )
-					Object.SetIndexBufferData( _indices );
 				Object.LocalBounds = bounds;
 			}
 			Kind = kind;
-			_indexed = indexed;
 		}
 
 		void DeleteObject()
@@ -257,16 +248,13 @@ public sealed class ToolRenderContext
 			Object = null;
 		}
 
-		public void Dispose()
-		{
-			DeleteObject();
-			_indices = [];
-		}
+		public void Dispose() => DeleteObject();
 	}
 
 	enum Primitive
 	{
 		Lines,
+		Triangles,
 		Points,
 		ScreenLines
 	}

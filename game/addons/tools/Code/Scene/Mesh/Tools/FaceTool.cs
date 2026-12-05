@@ -10,10 +10,8 @@ namespace Editor.MeshEditor;
 [Icon( "meshtools/sub-tools/face_tool.png" )]
 [Alias( "tools.face-tool" )]
 [Group( "3" )]
-public sealed partial class FaceTool( MeshTool tool ) : SelectionTool<MeshFace>( tool )
+public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool )
 {
-	MeshFace _hoverFace;
-	SceneDynamicObject _faceObject;
 	protected override bool ShowSelectionBoundsDefault => true;
 
 	//Selection
@@ -48,27 +46,12 @@ public sealed partial class FaceTool( MeshTool tool ) : SelectionTool<MeshFace>(
 	{
 		base.OnEnabled();
 
-		CreateFaceObject();
 		ResetNumCuts();
-	}
-
-	private void CreateFaceObject()
-	{
-		_faceObject = new SceneDynamicObject( Scene.DebugSceneWorld );
-		_faceObject.Material = Material.Load( "materials/tools/vertex_color_translucent.vmat" );
-		_faceObject.Attributes.SetCombo( "D_DEPTH_BIAS", 1 );
-		_faceObject.Attributes.SetCombo( "D_NO_CULLING", 1 );
-		_faceObject.Flags.CastShadows = false;
 	}
 
 	public override void OnDisabled()
 	{
 		base.OnDisabled();
-
-		_faceObject?.Delete();
-		_faceObject = null;
-
-		_hoverFace = default;
 
 		ResetNumCuts();
 	}
@@ -79,54 +62,18 @@ public sealed partial class FaceTool( MeshTool tool ) : SelectionTool<MeshFace>(
 
 		using var scope = Gizmo.Scope( "FaceTool" );
 
-		if ( _faceObject.IsValid() && _faceObject.World != Scene.DebugSceneWorld )
-		{
-			_hoverFace = default;
-			_faceObject.Delete();
-
-			CreateFaceObject();
-		}
-
-		_hoverFace = MeshTrace.TraceFace( out var hitPosition );
-		if ( _hoverFace.IsValid() )
+		var hoverFace = MeshTrace.TraceFace( out var hitPosition );
+		if ( hoverFace.IsValid() )
 			Gizmo.Hitbox.TrySetHovered( hitPosition );
 
 		if ( Gizmo.IsHovered && Tool.MoveMode.AllowSceneSelection && !IsLassoSelecting )
 		{
-			SelectFace();
+			SelectFace( hoverFace );
 		}
 
 		UpdateMoveMode();
 
-		_faceObject.Init( Graphics.PrimitiveType.Triangles );
-
-		if ( _hoverFace.IsValid() )
-		{
-			var hoverColor = Color.Green.WithAlpha( 0.1f );
-			var mesh = _hoverFace.Component.Mesh;
-			var vertices = mesh.CreateFace( _hoverFace.Handle, _hoverFace.Transform, hoverColor );
-			if ( vertices is not null )
-			{
-				_faceObject.AddVertex( vertices.AsSpan() );
-			}
-
-			_hoverFace = default;
-		}
-
-		var selectionColor = Color.Yellow.WithAlpha( 0.1f );
-
-		if ( !Tool.OverlaySelection )
-			selectionColor = Color.Transparent;
-
-		foreach ( var face in Selection.OfType<MeshFace>() )
-		{
-			var mesh = face.Component.Mesh;
-			var vertices = mesh.CreateFace( face.Handle, face.Transform, selectionColor );
-			if ( vertices is not null )
-			{
-				_faceObject.AddVertex( vertices.AsSpan() );
-			}
-		}
+		DrawFaceOverlays( hoverFace );
 
 		if ( ShowSelectionBounds )
 			DrawBounds();
@@ -265,19 +212,19 @@ public sealed partial class FaceTool( MeshTool tool ) : SelectionTool<MeshFace>(
 		}
 	}
 
-	private void SelectFace()
+	private void SelectFace( MeshFace hoverFace )
 	{
-		UpdateSelection( _hoverFace );
+		UpdateSelection( hoverFace );
 
 		if ( Gizmo.IsAltPressed && Gizmo.WasRightMousePressed )
 		{
 			if ( Gizmo.IsShiftPressed )
 			{
-				WrapTextureToSelection( _hoverFace );
+				WrapTextureToSelection( hoverFace );
 			}
 			else
 			{
-				WrapTexture( _hoverFace );
+				WrapTexture( hoverFace );
 			}
 		}
 	}

@@ -6300,6 +6300,17 @@ public sealed partial class PolygonMesh : IJsonConvert
 		return 0.5f * MathF.Abs( -b.x * a.y + c.x * a.y + a.x * b.y - c.x * b.y - a.x * c.y + b.x * c.y );
 	}
 
+	/// <summary>Append the face's triangulated positions to an existing world-space triangle list.</summary>
+	public void AppendFaceVertices( FaceHandle face, Transform transform, List<Vector3> positions )
+	{
+		if ( !_meshFaces.TryGetValue( face, out var range ) ) return;
+
+		positions.EnsureCapacity( positions.Count + range.IndexCount );
+		var end = range.IndexStart + range.IndexCount;
+		for ( var i = range.IndexStart; i < end; i++ )
+			positions.Add( transform.PointToWorld( _meshVertices[_meshIndices[i]] ) );
+	}
+
 	public Vertex[] CreateFace( FaceHandle hFace, Transform transform, Color color )
 	{
 		if ( _meshFaces == null || !_meshFaces.TryGetValue( hFace, out FaceMesh faceMesh ) )
