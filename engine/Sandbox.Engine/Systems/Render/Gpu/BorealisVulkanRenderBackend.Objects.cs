@@ -23,11 +23,19 @@ internal sealed partial class BorealisVulkanRenderBackend
 		if ( obj.Mesh is not { Geometry: BackendModel model } mesh || mesh.LodCount == 0 ) return;
 
 		var lod = Math.Clamp( obj.LodOverride >= 0 ? obj.LodOverride : obj.DrawnLod, 0, mesh.LodCount - 1 );
-		var draws = mesh.DrawsForLod( lod );
-		if ( draws.Length == 0 ) return;
 
 		// A skinned object posed this frame reads its slots in the frame's transforms; anything else an entry of its own
 		var skinned = obj.IsSkinned && obj.SkinGeneration == frameTransforms.Generation && frameTransforms.Current?.Resource is BackendBuffer;
+		if ( skinned )
+		{
+			var posed = PosedLod( obj, mesh, lod );
+			skinned = posed >= 0;
+			if ( skinned ) lod = posed;
+		}
+
+		var draws = mesh.DrawsForLod( lod );
+		if ( draws.Length == 0 ) return;
+
 		BufferHandle transforms;
 		uint rigidSlot = 0;
 		if ( skinned )
@@ -101,6 +109,32 @@ internal sealed partial class BorealisVulkanRenderBackend
 			drawer.InstanceIds = default;
 			drawer.Material = previousMaterial;
 		}
+	}
+
+	/// <summary>
+	/// The LOD to redraw a skinned object at. This is <paramref name="lod"/> if it was posed this frame, or another LOD that
+	/// was. Returns -1 if no LOD was posed this frame.
+	/// </summary>
+	static int PosedLod( MeshObject obj, RenderMesh mesh, int lod )
+	{
+		if ( IsPosed( obj, mesh, lod ) ) return lod;
+
+		for ( int other = 0; other < mesh.LodCount; other++ )
+		{
+			if ( IsPosed( obj, mesh, other ) ) return other;
+		}
+
+		return -1;
+	}
+
+	static bool IsPosed( MeshObject obj, RenderMesh mesh, int lod )
+	{
+		foreach ( var m in mesh.MeshesForLod( lod ) )
+		{
+			if ( m >= obj.SkinSlots.Length || obj.SkinSlots[m] < 0 ) return false;
+		}
+
+		return true;
 	}
 
 	readonly ConditionalWeakTable<Material, StrongBox<bool>> stencilMaterials = new();
