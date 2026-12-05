@@ -17,6 +17,7 @@ internal sealed class DevToolsVramTab : DevToolsTab
 	readonly DevToolsFacts _captured;
 	readonly DevToolsGpuMemoryView _view;
 	readonly Label _hint;
+	bool _autoCaptured;
 
 	public DevToolsVramTab()
 	{
@@ -58,6 +59,13 @@ internal sealed class DevToolsVramTab : DevToolsTab
 
 	public override void Refresh( DevTools.Summary s )
 	{
+		// A first capture when the tab opens with nothing captured yet
+		if ( !_autoCaptured && Graphics.IsAvailable )
+		{
+			_autoCaptured = true;
+			if ( _view.CapturedAt <= 0 ) Capture();
+		}
+
 		var stats = FrameStats.Current;
 		var budget = GpuProfilerStats.VideoMemoryBudget;
 		var used = GpuProfilerStats.VideoMemoryUsed;

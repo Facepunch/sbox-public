@@ -65,7 +65,7 @@ internal sealed class DevToolsProfilerTimeline : Panel
 		_captureShort.Tooltip = "Record one second";
 		_captureLong = AddButton( section.Head, "10 s", () => Record( 10 ) );
 		_captureLong.Tooltip = "Record ten seconds";
-		_streamToDisk = section.Head.AddChild( new Checkbox { LabelText = "Stream to disk" } );
+		_streamToDisk = section.Head.AddChild( new Checkbox { LabelText = "Stream to disk", Checked = true } );
 		_streamToDisk.AddClass( "profiler-stream-option" );
 		_streamToDisk.Tooltip = "Record an indexed file beyond the RAM preview limit. A slow/full disk stops recording; scope calls never wait for disk I/O.";
 		_loadStart = section.Head.AddChild( new TextEntry { Placeholder = "Start ms" } );
@@ -172,19 +172,19 @@ internal sealed class DevToolsProfilerTimeline : Panel
 		catch ( Exception e ) { await Sandbox.MainThread.Wait(); _fileError = e.Message; }
 	}
 
-	void Record( float seconds )
+	void Record( float seconds, bool toDisk = true )
 	{
 		if ( Profiler.RecordingId != 0 || Profiler.FileBusy ) return;
 		DevTools.Paused = false;
-		_ = RecordAsync( seconds );
+		_ = RecordAsync( seconds, toDisk && _streamToDisk.Checked );
 	}
 
-	async Task RecordAsync( float seconds )
+	async Task RecordAsync( float seconds, bool toDisk )
 	{
 		try
 		{
 			_fileError = null;
-			var capture = await Profiler.StartCapture( seconds, streamToDisk: _streamToDisk.Checked );
+			var capture = await Profiler.StartCapture( seconds, streamToDisk: toDisk );
 			await Sandbox.MainThread.Wait();
 			_fileError = capture.StorageError;
 		}
@@ -233,7 +233,8 @@ internal sealed class DevToolsProfilerTimeline : Panel
 		if ( !_initialCapture )
 		{
 			_initialCapture = true;
-			if ( Profiler.Latest is null && !DevTools.Paused ) Record( 1 );
+			// A first look when the tab opens, kept in memory only
+			if ( Profiler.Latest is null && !DevTools.Paused ) Record( 2, toDisk: false );
 		}
 		_streamToDisk.SetClass( "disabled", Profiler.RecordingId != 0 );
 		_captureShort.SetClass( "disabled", Profiler.RecordingId != 0 || Profiler.FileBusy );
