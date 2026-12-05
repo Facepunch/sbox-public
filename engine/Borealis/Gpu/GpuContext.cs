@@ -340,7 +340,7 @@ internal abstract class GpuContext : IDisposable
 	/// instance ids, which are the CPU-driven draw's there. A <paramref name="DirectSlots"/> batch with <paramref name="SameSlot"/> has
 	/// every instance at slot <paramref name="FirstInstance"/> (a count of instances of one object).
 	/// </summary>
-	internal readonly record struct GpuDrivenBatch( GpuMaterial Material, RenderMesh Mesh, RenderMesh.Draw Draw, ShaderParameters ObjectAttributes, bool StripPixelShader, int FirstArg, int Count, int FirstInstance, long Triangles, object Owner, bool Instances = false, int TextureSize = TextureSizes.All, int Lod = 0, ShaderParameters[] MeshLighting = null, uint Moved = MovedNone, bool Skinned = false, bool VertexCache = false, ShaderParameters OwnAttributes = null, bool DirectSlots = false, bool NoHiZ = false, bool DrawIds = false, bool SameSlot = false );
+	internal readonly record struct GpuDrivenBatch( GpuMaterial Material, RenderMesh Mesh, RenderMesh.Draw Draw, ShaderParameters ObjectAttributes, bool StripPixelShader, int FirstArg, int Count, int FirstInstance, long Triangles, object Owner, bool Instances = false, int TextureSize = TextureSizes.All, int Lod = 0, ShaderParameters[] MeshLighting = null, uint Moved = MovedNone, bool Skinned = false, bool VertexCache = false, ShaderParameters OwnAttributes = null, bool DirectSlots = false, bool NoHiZ = false, bool DrawIds = false, bool SameSlot = false, bool ShadowTwoSided = false );
 
 	/// <summary>A moved word for a static caster, or for none: kept by every filter that keeps static casters.</summary>
 	internal const uint MovedNone = uint.MaxValue;

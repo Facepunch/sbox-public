@@ -147,6 +147,30 @@ public class MapLoadingTests
 	}
 
 	[TestMethod]
+	public void AggregateRendererShadowModes()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var renderer = scene.CreateObject().AddComponent<AggregateRenderer>();
+		renderer.Fragments = [new AggregateFragmentInfo( new BBox( Vector3.Zero, new Vector3( 32, 32, 0 ) ) )];
+		renderer.Model = AggregateModel( 1 );
+		var obj = scene.SceneWorld.SceneObjects.OfType<SceneAggregateObject>().Single();
+
+		foreach ( var mode in new[] { ModelRenderer.ShadowRenderType.Off, ModelRenderer.ShadowRenderType.TwoSided, ModelRenderer.ShadowRenderType.ShadowsOnly, ModelRenderer.ShadowRenderType.On } )
+		{
+			renderer.RenderType = mode;
+			Assert.AreEqual( mode != ModelRenderer.ShadowRenderType.Off, obj.CastsShadows );
+			Assert.AreEqual( mode == ModelRenderer.ShadowRenderType.TwoSided, obj.Flags.CastShadowsTwoSided );
+			Assert.AreEqual( mode == ModelRenderer.ShadowRenderType.ShadowsOnly, obj.Flags.ExcludeGameLayer );
+		}
+		JsonUpgrader.UpdateUpgraders( Game.TypeLibrary );
+		var old = scene.CreateObject().AddComponent<AggregateRenderer>( false );
+		old.DeserializeImmediately( Json.ParseToJsonObject( """{"__type":"AggregateRenderer","CastShadows":false}""" ) );
+		Assert.AreEqual( ModelRenderer.ShadowRenderType.Off, old.RenderType );
+		scene.Destroy();
+	}
+
+	[TestMethod]
 	public void AggregateKeepsItsFragments()
 	{
 		var world = new SceneWorld();

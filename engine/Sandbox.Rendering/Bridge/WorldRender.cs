@@ -925,6 +925,7 @@ internal sealed partial class WorldRender : ISceneWorldRender, IAttributeSource,
 			var flags = sceneObject.Flags;
 			SceneObject.WriteLayerFlags( aggregate, flags );
 			aggregate.CastShadows = sceneObject.CastsShadows;
+			aggregate.ShadowTwoSided = flags.CastShadowsTwoSided;
 			aggregate.IsStatic = flags.IsStatic;
 			aggregate.IsWorld = aggregate.IsStatic || flags.HasFlag( SceneObjectFlags.IsHammerGeometry );
 			aggregate.OcclusionCulling = !flags.HasFlag( SceneObjectFlags.NoOcclusionCulling );

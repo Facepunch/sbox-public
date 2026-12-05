@@ -1,4 +1,4 @@
-﻿using Borealis.Gpu;
+using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
 using System.Buffers;
@@ -396,6 +396,7 @@ internal sealed partial class BackendContext
 				if ( batch.TextureSize > 0 ) device.AskTextures( batch.Material, batch.TextureSize );
 
 				// A surface material: its own GPU-driven passes, in buckets of its own (BackendContext.Surfaces.cs)
+				var shadowTwoSided = batch.ShadowTwoSided && cull?.Shadow == true;
 				if ( batch.Material is SurfaceMaterial surface )
 				{
 					if ( tables.Churns( surface, null ) )
@@ -417,7 +418,7 @@ internal sealed partial class BackendContext
 						}
 
 						batchLighting[i] = lastLighting;
-						if ( SurfaceBucket( surface, shaderMode, batch.StripPixelShader || r.Color is null, batch.ObjectAttributes, lastKey, stencil, batch.Skinned, batch.VertexCache, batch.OwnAttributes, cull is null && batch.DrawIds ) is { } surfaceBucket )
+						if ( SurfaceBucket( surface, shaderMode, batch.StripPixelShader || r.Color is null, batch.ObjectAttributes, lastKey, stencil, batch.Skinned, batch.VertexCache, batch.OwnAttributes, cull is null && batch.DrawIds, shadowTwoSided ) is { } surfaceBucket )
 						{
 							surfaceBucket.Batches.Add( (surfacePooled.IndexPageSlot, i) );
 							device.Surfaces.CountGpuDriven();
@@ -476,6 +477,7 @@ internal sealed partial class BackendContext
 				comboLookup ??= name => LookupCombo( Token( name ) );
 				specializationLookup ??= name => Integer( Lookup( Token( name ) ) );
 				var variant = KeyedVariant( m, mode, gpuDriven: true, out var pending );
+				if ( shadowTwoSided ) variant = variant?.TwoSided;
 				pendingPrefix |= pending && i < prefix;
 				if ( variant?.Vertex?.Bytecode is null )
 				{
@@ -2097,7 +2099,7 @@ internal sealed partial class BackendContext
 	GpuDrivenPlan.CallKey PlanKey( StringToken shaderMode, in GpuDrivenCull cull, Format color, Format depth, int samples )
 	{
 		var (compact, _, visibility, ids, lists) = CullState( cull );
-		return new GpuDrivenPlan.CallKey( shaderMode.Value, color, depth, samples, recording.Color is null, ids, lists, visibility is not null, cull.KeepsOrder, cull.Filter, MeshletsFor( cull, ids ), MeshTasksNow( cull, compact, ids, visibility ), depth.HasStencil() ? OverlayStencil : OverlayStencil.None );
+		return new GpuDrivenPlan.CallKey( shaderMode.Value, color, depth, samples, recording.Color is null, ids, lists, visibility is not null, cull.KeepsOrder, cull.Filter, MeshletsFor( cull, ids ), MeshTasksNow( cull, compact, ids, visibility ), depth.HasStencil() ? OverlayStencil : OverlayStencil.None, cull.Shadow );
 	}
 
 	/// <summary>Plans must agree on the task-shader path because task runs have no index page.</summary>
