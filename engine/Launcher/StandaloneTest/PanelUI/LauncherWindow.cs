@@ -122,7 +122,7 @@ class LauncherWindow : Panel
 	{
 		while ( this.IsValid() )
 		{
-			var running = await Task.RunInThreadAsync( RunningEditors.Scan );
+			var running = await System.Threading.Tasks.Task.Run( RunningEditors.Scan );
 			var stateChanged = !running.SetEquals( runningProjects );
 
 			foreach ( var (path, process) in launchingProjects.ToArray() )
