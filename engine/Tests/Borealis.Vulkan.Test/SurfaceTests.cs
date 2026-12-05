@@ -2705,6 +2705,42 @@ public class SurfaceTests : GpuTest
 	}
 
 	/// <summary>
+	/// A shader in a package's folder (a Workshop item's install) that includes a header elsewhere in the package by its
+	/// content path (<c>shared/pkg.slangh</c>) finds it through the root its compiler's owner gives (<see cref="SlangCompiler.PackageRootOf"/>),
+	/// not through any content root, and doesn't without one.
+	/// </summary>
+	[TestMethod]
+	public void PackageShaderFindsItsOwnIncludes()
+	{
+		Compiler();
+		var folder = Path.Combine( Path.GetTempPath(), "borealis-package-root-test-" + Guid.NewGuid().ToString( "N" ) );
+		var fx = Path.Combine( folder, "shaders", "fx" );
+		Directory.CreateDirectory( fx );
+		Directory.CreateDirectory( Path.Combine( folder, "shaders", "shared" ) );
+		var roots = SlangCompiler.ContentRoots;
+		var bin = EngineFolders.NativeIn( Path.GetDirectoryName( Core ) );
+		try
+		{
+			var module = Path.Combine( fx, "package_rock.shader" );
+			File.WriteAllText( module, File.ReadAllText( Path.Combine( Surfaces, "rock.shader" ) )
+				.Replace( "public struct Rock", "public struct PackageRock", StringComparison.Ordinal )
+				.Replace( "import sbox.surface.v1;", "import sbox.surface.v1;\n#include \"shared/pkg.slangh\"", StringComparison.Ordinal )
+				.Replace( "m.Roughness = saturate( rma.r * RoughnessScale );", "m.Roughness = saturate( rma.r * RoughnessScale * PkgRoot );", StringComparison.Ordinal ) );
+			File.WriteAllText( Path.Combine( folder, "shaders", "shared", "pkg.slangh" ), "static const float PkgRoot = 1;\n" );
+			SlangCompiler.ContentRoots = [];
+
+			var packaged = new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false, PackageRootOf = _ => folder };
+			Assert.AreEqual( "PackageRock", packaged.CompileSurface( module ).Name );
+			Assert.ThrowsException<ShaderCompileException>( () => new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache2" ), UseOffline = false }.CompileSurface( module ) );
+		}
+		finally
+		{
+			SlangCompiler.ContentRoots = roots;
+			Directory.Delete( folder, true );
+		}
+	}
+
+	/// <summary>
 	/// A compiled file that is current but embeds less than its package's files (as one made before they were embedded by
 	/// where they are: the module alone) is made whole by the next offline compile of its unchanged source, its compiles kept
 	/// as they were, nothing compiled; then it's up to date.

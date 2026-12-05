@@ -1369,6 +1369,12 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	public PassModules Passes { get; }
 
 	/// <summary>
+	/// The root of the package a shader file on disk is in (a mounted Workshop item's folder), whose content paths its
+	/// includes name; null for none. Set by whatever mounts packages.
+	/// </summary>
+	public Func<string, string> PackageRootOf { get; set; }
+
+	/// <summary>
 	/// Whether shaders that have a pass module beside them (post-processing, UI, tools, compute, the engine's fullscreen
 	/// passes) draw from it, compiled with Slang (on), or from their compiled <c>.shader_c</c> programs. A shader only its
 	/// module describes (no <c>.shader_c</c>) draws from it either way. Set it before drawing: variants already made keep

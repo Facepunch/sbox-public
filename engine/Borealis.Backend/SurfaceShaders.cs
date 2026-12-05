@@ -592,6 +592,7 @@ public sealed partial class SurfaceShaders : IDisposable
 				UseOffline = UseOffline,
 				Compiled = compile => RuntimeShaderCompiles.Record( compile, Info ),
 				Warning = message => Info?.Invoke( $"Borealis.Vulkan: {message}" ),
+				PackageRootOf = path => device.PackageRootOf?.Invoke( path ),
 			};
 		}
 	}

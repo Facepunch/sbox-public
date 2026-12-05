@@ -341,16 +341,17 @@ public sealed partial class PassModule
 	/// Read a module from text, reported as <paramref name="path"/>. A VFX shader's text is the standalone module it converts
 	/// to (<see cref="ShaderFormat.ModuleText"/>: a <see cref="ShaderCompileException"/> with the reason for one it doesn't).
 	/// A surface's text gets its generated material inputs (<see cref="SurfaceDeclarations"/>) as its <c>MATERIAL_INPUTS</c> block.
+	/// <paramref name="packageRoot"/> is the root of the package it's in, for one not written out of a compiled file.
 	/// </summary>
-	public static PassModule FromText( string path, string text, IReadOnlyList<string> searchPaths = null )
+	public static PassModule FromText( string path, string text, IReadOnlyList<string> searchPaths = null, string packageRoot = null )
 	{
 		// Whether a draw is GPU-driven is the engine's business: only its own modules declare a GPU-driven form, and every
 		// other module (an author's, or one made from a package's embedded source) gets one generated
 		var author = !ShaderFormat.IsEngineShader( path ) && !PassConverter.IsFromEmbedded( text );
 		if ( author ) RefuseEngineInternal( path, text );
 		text = ShaderFormat.ModuleText( path, text );
-		// A module written out of a compiled file finds its package's other files as the package's content root found them
-		if ( SlangCompiler.PackageFolders( path ) is { Count: > 0 } package ) searchPaths = SlangCompiler.WithPackage( searchPaths ?? [], package );
+		// A package's module finds its package's other files as the package's content root found them
+		if ( SlangCompiler.PackageFolders( SlangOutput.ExtractedRootOf( path ) ?? packageRoot ) is { Count: > 0 } package ) searchPaths = SlangCompiler.WithPackage( searchPaths ?? [], package );
 		var appended = SurfaceDeclarations.Append( path, text, searchPaths, out var layout );
 		var module = new PassModule( path, appended, searchPaths, generateGpuDriven: author ) { SurfaceLayout = layout };
 		if ( author ) module.RefuseEngineInternalIncludes();
