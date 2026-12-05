@@ -88,6 +88,14 @@ internal unsafe struct VkDebugUtilsObjectNameInfoEXT
 }
 
 [StructLayout( LayoutKind.Sequential )]
+internal unsafe struct VkCalibratedTimestampInfoKHR
+{
+	public VkStructureType sType;
+	public void* pNext;
+	public VkTimeDomain timeDomain;
+}
+
+[StructLayout( LayoutKind.Sequential )]
 internal unsafe struct VkDebugUtilsLabelEXT
 {
 	public VkStructureType sType;

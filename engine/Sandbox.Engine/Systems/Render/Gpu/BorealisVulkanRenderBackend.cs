@@ -550,6 +550,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	// once the GPU is past the frame. Someone else's timer (a lab's, a probe's) replaces it while it's set.
 	Borealis.Backend.PassTimer busyTimer;
 	List<Borealis.Backend.PassTimer.Timing> busyTimings = new(), publishedTimings = new();
+	readonly List<Borealis.Backend.PassTimer.TickTiming> busyTicks = new(), captureTicks = new();
+	readonly List<GpuCaptureFrame> captureFrames = new();
 
 	/// <summary>
 	/// The lists and passes of the device frame <see cref="GpuBusyFrame"/>, in the order they began on the GPU: what the
@@ -565,6 +567,36 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 	/// <summary>Which device frame <see cref="GpuBusyMs"/> was (the engine frame it followed).</summary>
 	public ulong GpuBusyFrame { get; private set; }
+
+	/// <summary>
+	/// A device frame read for a profiler capture: its <paramref name="Count"/> scopes in device ticks, a device tick and its
+	/// <see cref="System.Diagnostics.Stopwatch"/> time sampled together after (null where the device can't), when the frame
+	/// began on the host in Stopwatch ticks, and its busy time.
+	/// </summary>
+	internal readonly record struct GpuCaptureFrame( int Count, (ulong Device, long Host)? Clock, long Began, double BusyMs );
+
+	// Frames a capture hasn't taken yet, at most, and the scopes of those past it
+	const int MaxCaptureFrames = 64;
+	int captureLost;
+
+	/// <summary>
+	/// Move the frames read since the last call, while a profiler capture wants GPU passes
+	/// (<see cref="Sandbox.Diagnostics.Profiler.WantsGpuTimings"/>), into <paramref name="frames"/>, and their scopes in order into <paramref name="ticks"/>.
+	/// Returns the scopes of frames dropped because too many were waiting.
+	/// </summary>
+	internal int TakeCaptureFrames( List<GpuCaptureFrame> frames, List<Borealis.Backend.PassTimer.TickTiming> ticks )
+	{
+		lock ( GpuBusyLock )
+		{
+			frames.AddRange( captureFrames );
+			ticks.AddRange( captureTicks );
+			captureFrames.Clear();
+			captureTicks.Clear();
+			var lost = captureLost;
+			captureLost = 0;
+			return lost;
+		}
+	}
 
 	/// <summary>Minimum interval between timing readbacks when both the GPU profiler and GPU counter capture are inactive.</summary>
 	internal const int BusyReadFrames = 8;
@@ -587,7 +619,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		if ( busyTimer is null )
 		{
 			if ( services.PassTimer is not null || !gpu.Capabilities.Timestamps ) return;
-			// -pass-stats: each pass also counts primitives and shader invocations; closes rendering at scope edges, so not for timing
+			// -pass-stats: each pass also counts primitives and shader invocations, whose queries cost time, so not for timing
 			busyTimer = new Borealis.Backend.PassTimer( gpu, statistics: Sandbox.Utility.CommandLine.HasSwitch( "-pass-stats" ) );
 		}
 
@@ -598,6 +630,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		// individual passes.
 		var everyFrame = Sandbox.Diagnostics.GpuProfilerStats.Enabled || counterTimeline is not null;
 		busyTimer.ListsOnly = !everyFrame;
+		// Only where passes are looked at one by one, not for telemetry or the dev tools' other tabs, whose GPU time should
+		// be the frames players draw
+		busyTimer.SplitRendering = Sandbox.Diagnostics.DevTools.IsCollecting( "rendering" ) || Sandbox.Diagnostics.Profiler.WantsGpuTimings;
 		if ( everyFrame ) timedFrame = 0;
 		if ( everyFrame || (timedFrame == 0 && (long)frame >= busyReadFrom) )
 		{
@@ -624,6 +659,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		}
 
 		busyReadCaller = Environment.CurrentManagedThreadId;
+		busyReadTicks = Sandbox.Diagnostics.Profiler.WantsGpuTimings;
 		busyReading = true;
 		busyRead = JobDispatcher.Begin( 1, this, static ( backend, _ ) => backend.ReadBusy(), itemsPerBatch: 1 );
 	}
@@ -635,6 +671,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	bool busyReading;
 	long busyReadFrame;
 	bool busyReadOk;
+	bool busyReadTicks;
 	int busyReadCaller;
 
 	/// <summary>Busy timer reads that ran on a worker rather than the thread that started the frame, for the tests.</summary>
@@ -645,8 +682,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	{
 		using var zone = global::Borealis.Zones.GpuTimingsRead.Start();
 		if ( Environment.CurrentManagedThreadId != busyReadCaller ) BusyReadsElsewhere++;
-		busyReadOk = busyTimer.TryRead( busyReadFrame, busyTimings );
+		busyReadOk = busyTimer.TryRead( busyReadFrame, busyTimings, busyReadTicks ? busyTicks : null );
 		if ( !busyReadOk ) return;
+		(ulong, long)? clock = busyReadTicks && gpu.TryCalibrate( out var deviceTicks, out var hostTicks ) ? (deviceTicks, hostTicks) : null;
 
 		var busy = 0.0;
 		foreach ( var timing in busyTimings )
@@ -660,6 +698,18 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			GpuBusyFrame = (ulong)busyReadFrame;
 			if ( counterTimeline is not null ) AddCounterTimeline( busyTimings );
 			(busyTimings, publishedTimings) = (publishedTimings, busyTimings);
+			if ( !busyReadTicks )
+			{
+				captureFrames.Clear();
+				captureTicks.Clear();
+				captureLost = 0;
+			}
+			else if ( captureFrames.Count < MaxCaptureFrames )
+			{
+				captureFrames.Add( new( busyTicks.Count, clock, busyTimer.BeganTicks( busyReadFrame ), busy ) );
+				captureTicks.AddRange( busyTicks );
+			}
+			else captureLost += busyTicks.Count;
 		}
 	}
 

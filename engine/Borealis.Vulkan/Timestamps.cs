@@ -71,6 +71,72 @@ public sealed partial class Device
 	/// </summary>
 	public TimestampQueries CreateTimestamps( int count ) => KeepQueries( new TimestampQueries( this, count ) );
 
+	// vkGetCalibratedTimestamps of the device's calibrated timestamps extension, null without one
+	unsafe delegate* unmanaged< nint, uint, VkCalibratedTimestampInfoKHR*, ulong*, ulong*, VkResult > calibrate;
+
+	// The bits the device's queues write in a timestamp; above them, it wraps
+	int timestampBits;
+
+	/// <summary>Stopwatch's clock: QueryPerformanceCounter on Windows, CLOCK_MONOTONIC on Linux. None elsewhere.</summary>
+	static VkTimeDomain? StopwatchTimeDomain => OperatingSystem.IsWindows() ? VkTimeDomain.QueryPerformanceCounter : OperatingSystem.IsLinux() ? VkTimeDomain.ClockMonotonic : null;
+
+	/// <summary>Whether the physical device samples its timestamps together with Stopwatch's clock, through its extension's <paramref name="getDomains"/>.</summary>
+	static unsafe bool CanCalibrate( delegate* unmanaged< nint, uint*, VkTimeDomain*, VkResult > getDomains, nint physicalDevice )
+	{
+		if ( StopwatchTimeDomain is not { } host || getDomains == null ) return false;
+		uint count = 0;
+		if ( getDomains( physicalDevice, &count, null ) != VkResult.Success || count == 0 ) return false;
+		count = Math.Min( count, 16u );
+		var domains = stackalloc VkTimeDomain[(int)count];
+		if ( getDomains( physicalDevice, &count, domains ) is not (VkResult.Success or VkResult.Incomplete) ) return false;
+		bool device = false, hostClock = false;
+		for ( int i = 0; i < count; i++ )
+		{
+			device |= domains[i] == VkTimeDomain.Device;
+			hostClock |= domains[i] == host;
+		}
+		return device && hostClock;
+	}
+
+	/// <summary>
+	/// A device timestamp and <see cref="System.Diagnostics.Stopwatch.GetTimestamp"/> sampled together, to place
+	/// <see cref="TimestampQueries"/> ticks on the host's clock (<see cref="TicksBetween"/>). False where the device can't
+	/// sample the host's clock, or the samples were too far apart (<see cref="MaxCalibrationDeviationNs"/>) to place them.
+	/// </summary>
+	public unsafe bool TryCalibrate( out ulong deviceTicks, out long hostTicks )
+	{
+		deviceTicks = 0;
+		hostTicks = 0;
+		if ( calibrate == null ) return false;
+
+		var infos = stackalloc VkCalibratedTimestampInfoKHR[2];
+		infos[0] = new VkCalibratedTimestampInfoKHR { sType = VkStructureType.CalibratedTimestampInfoKhr, timeDomain = VkTimeDomain.Device };
+		infos[1] = new VkCalibratedTimestampInfoKHR { sType = VkStructureType.CalibratedTimestampInfoKhr, timeDomain = StopwatchTimeDomain.Value };
+		var times = stackalloc ulong[2];
+		var best = ulong.MaxValue;
+		// A preempted sample has a wide deviation; the closest of a few is kept
+		for ( int attempt = 0; attempt < 3 && best > MaxCalibrationDeviationNs / 10; attempt++ )
+		{
+			ulong deviation;
+			if ( calibrate( Vk.Device, 2, infos, times, &deviation ) != VkResult.Success ) return false;
+			if ( deviation >= best ) continue;
+			best = deviation;
+			deviceTicks = times[0];
+			hostTicks = (long)times[1];
+		}
+		return best <= MaxCalibrationDeviationNs;
+	}
+
+	/// <summary>How far apart, in nanoseconds, <see cref="TryCalibrate"/>'s samples may be.</summary>
+	public const ulong MaxCalibrationDeviationNs = 1_000_000;
+
+	/// <summary>Device ticks from timestamp <paramref name="from"/> to <paramref name="to"/>, negative if it came first, across a wrap of the timestamp's valid bits.</summary>
+	public long TicksBetween( ulong from, ulong to )
+	{
+		var shift = 64 - Math.Clamp( timestampBits, 1, 64 );
+		return (long)((to - from) << shift) >> shift;
+	}
+
 	// Query pools still alive, destroyed with the device if their owners haven't: an owner disposed after the device (a
 	// window closed after the renderer shut down) finds its pool gone rather than destroying it on a destroyed device
 	readonly HashSet<IDisposable> queryPools = new();

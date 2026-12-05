@@ -159,13 +159,13 @@ internal static class MapRealRun
 		long frameNumber = 0;
 
 		// -passes: GPU time per layer and list from timestamps around each; -pass-stats: and what each assembles and shades
-		// (which closes rendering at every layer, so the times aren't the frame's)
+		// (whose queries cost time of their own, so the times aren't the frame's)
 		// -gpucounters [selection]: hardware counters per scope after each view's timed frames, which needs the pass timer
 		// -pass-ticks: keep absolute GPU timestamps (including warm-up) to join against an external GPU trace
 		var passTicks = Args.Has( "-pass-ticks" ) ? new List<(long Frame, PassTimer.TickTiming Timing)>() : null;
 		var frameTicks = passTicks is null ? null : new List<PassTimer.TickTiming>();
 		var counters = gpu.Counters;
-		using var passTimer = Args.Has( "-passes" ) || Args.Has( "-pass-stats" ) || passTicks is not null || counters is not null ? new PassTimer( gpu, statistics: Args.Has( "-pass-stats" ) ) : null;
+		using var passTimer = Args.Has( "-passes" ) || Args.Has( "-pass-stats" ) || passTicks is not null || counters is not null ? new PassTimer( gpu, statistics: Args.Has( "-pass-stats" ) ) { SplitRendering = true } : null;
 		map.Backend.PassTimer = passTimer;
 		map.Backend.BatchSubmits = !Args.Has( "-no-batch" );
 		var counterReport = new StringBuilder();

@@ -58,8 +58,8 @@ internal static partial class Profiler
 	}
 
 	/// <summary>
-	/// The raw samples as counters. A GPU frame's time goes to the frame its first submission was made in: the first
-	/// sample at or after that host time, which closes that frame.
+	/// The raw samples as counters. A GPU frame's time goes to the frame its device frame began in: the first sample at or
+	/// after that host time, which closes that frame.
 	/// </summary>
 	static CounterSample[] ResolveCounters( List<RawCounters> raw, IReadOnlyList<(ulong HostTicks, float Ms)> gpuFrames, ulong start, double toMs )
 	{

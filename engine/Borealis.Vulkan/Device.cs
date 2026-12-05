@@ -770,6 +770,11 @@ public sealed unsafe partial class Device : IDisposable
 
 		if ( deviceExtensions.Contains( "VK_EXT_memory_budget" ) ) extensions.Add( "VK_EXT_memory_budget" );
 
+		var calibrationKhr = deviceExtensions.Contains( "VK_KHR_calibrated_timestamps" );
+		var calibration = calibrationKhr ? "VK_KHR_calibrated_timestamps" : deviceExtensions.Contains( "VK_EXT_calibrated_timestamps" ) ? "VK_EXT_calibrated_timestamps" : null;
+		if ( calibration is not null && !CanCalibrate( calibrationKhr ? Instance.vkGetPhysicalDeviceCalibrateableTimeDomainsKHR : Instance.vkGetPhysicalDeviceCalibrateableTimeDomainsEXT, PhysicalDevice ) ) calibration = null;
+		if ( calibration is not null ) extensions.Add( calibration );
+
 		var mesh = new VkPhysicalDeviceMeshShaderFeaturesEXT { sType = VkStructureType.PhysicalDeviceMeshShaderFeaturesExt };
 		if ( options.MeshShaders && deviceExtensions.Contains( "VK_EXT_mesh_shader" ) )
 		{
@@ -836,6 +841,8 @@ public sealed unsafe partial class Device : IDisposable
 		AddressReports = extensions.Contains( "VK_EXT_device_address_binding_report" );
 		BufferAddresses = e12.values[VkPhysicalDeviceVulkan12Features.BufferDeviceAddress] != 0 && vk.vkGetBufferDeviceAddress != null;
 		memoryBudget = extensions.Contains( "VK_EXT_memory_budget" );
+		calibrate = calibration is null ? null : calibrationKhr ? vk.vkGetCalibratedTimestampsKHR : vk.vkGetCalibratedTimestampsEXT;
+		timestampBits = (int)Math.Min( families[graphics].timestampValidBits, compute >= 0 ? families[compute].timestampValidBits : 64u );
 		bufferMarkers = extensions.Contains( "VK_AMD_buffer_marker" ) && vk.vkCmdWriteBufferMarkerAMD != null;
 		checkpoints = extensions.Contains( "VK_NV_device_diagnostic_checkpoints" ) && vk.vkCmdSetCheckpointNV != null && vk.vkGetQueueCheckpointDataNV != null;
 		faultVendorBinary = fault.deviceFaultVendorBinary != 0;

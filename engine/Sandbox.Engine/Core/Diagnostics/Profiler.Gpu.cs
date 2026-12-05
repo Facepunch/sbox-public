@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using Native = NativeEngine.Profiler;
@@ -13,12 +14,23 @@ internal static partial class Profiler
 	// Below the GC lane's key, far above native thread keys
 	internal const ulong GpuGraphicsKey = uint.MaxValue - 1, GpuComputeKey = uint.MaxValue - 2;
 	internal static bool IsGpuLane( ulong key ) => key is GpuGraphicsKey or GpuComputeKey;
+	const string GpuScopePrefix = "GPU.";
+	// GPU pass scopes are managed only, numbered above every native scope id; past the cap, passes share GPU.Other
+	const uint GpuScopeBase = 0x10000;
 	internal const int MaxGpuScopes = 4096;
+	// Raw passes a streamed recording keeps for its file
+	const int MaxStreamedGpuSpans = 1 << 21;
+	const int MaxGpuNameLength = 128;
 	// Frames to keep reading GPU results after a capture stops, and how long at most
 	const int GpuDrainFrames = 6;
 	const double GpuDrainSeconds = 0.5;
+	static readonly Dictionary<string, uint> GpuScopes = new( StringComparer.Ordinal );
 	// Read by the finishing worker, which mustn't call native
 	static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Site> GpuSites = new();
+	static readonly List<BorealisVulkanRenderBackend.GpuCaptureFrame> _gpuFrames = new();
+	static readonly List<Borealis.Backend.PassTimer.TickTiming> _gpuTicks = new();
+	static readonly List<GpuScopeTime> _gpuScopes = new();
+	static readonly List<int> _gpuOpen = new();
 	static bool _shuttingDown;
 
 	internal readonly record struct RawGpuSpan( ulong Start, ulong End, uint Scope, int Parent, bool Compute );
@@ -34,24 +46,127 @@ internal static partial class Profiler
 	internal sealed record GpuTrack( Site[] Sites, RawGpuSpan[] Spans );
 
 	/// <summary>
-	/// Whether captures want the scene system's GPU timestamps on: while one records, and while a stopped one waits for its last frames.
+	/// Whether captures want every frame's GPU passes timed: while one records, and while a stopped one waits for its last frames.
 	/// </summary>
 	internal static bool WantsGpuTimings => _builder is not null || _gpuDraining is not null;
 
 	static Builder _gpuDraining;
 
 	/// <summary>
-	/// Whether captures get GPU passes. They came from the scene system's timestamps, which Borealis doesn't have: its pass
-	/// timings (<see cref="GpuProfilerStats"/>) carry no host submit time to place them on the capture's clock, so captures
-	/// have no GPU lanes or GPU frame times yet.
+	/// Whether captures get GPU passes: from Borealis.Vulkan's pass timer, while it draws.
 	/// </summary>
-	static bool GpuPasses => false;
+	static bool GpuPasses => RenderBackend.Default is BorealisVulkanRenderBackend;
+
+	/// <summary>A GPU scope of a frame on the capture clock.</summary>
+	readonly record struct GpuScopeTime( ulong Start, ulong End, string Name, bool List, bool Compute );
 
 	/// <summary>
-	/// Read the latest completed GPU frame's passes into the capture, once there's a source for them (<see cref="GpuPasses"/>).
+	/// Read the GPU frames completed since the last sample, mapping their passes to the capture clock through a device tick
+	/// sampled with the host's clock. Each frame's GPU busy time goes to the frame its device frame began in.
 	/// </summary>
 	static void SampleGpu( Builder builder )
 	{
+		if ( RenderBackend.Default is not BorealisVulkanRenderBackend borealis ) return;
+		_gpuFrames.Clear();
+		_gpuTicks.Clear();
+		builder.GpuLost += borealis.TakeCaptureFrames( _gpuFrames, _gpuTicks );
+		if ( _gpuFrames.Count == 0 ) return;
+
+		// Stopwatch's ticks to the capture's (Plat_RelativeTicks): the same clock where their frequencies match (QPC,
+		// CLOCK_MONOTONIC), else related through a pair sampled together
+		var sameClock = Native.Frequency() == (ulong)Stopwatch.Frequency;
+		var nativeNow = sameClock ? 0 : Native.Now();
+		var stopwatchNow = sameClock ? 0 : Stopwatch.GetTimestamp();
+		var stopwatchToNative = (double)Native.Frequency() / Stopwatch.Frequency;
+		ulong ToCapture( double stopwatchTicks ) => (ulong)Math.Max( 0, nativeNow + (stopwatchTicks - stopwatchNow) * stopwatchToNative );
+		var device = borealis.Device;
+		var tickToStopwatch = device.Capabilities.TimestampPeriod * Stopwatch.Frequency / 1e9;
+
+		var first = 0;
+		foreach ( var frame in _gpuFrames )
+		{
+			// Read for an earlier capture, before this one began
+			if ( frame.Began > 0 && ToCapture( frame.Began ) < builder.Start )
+			{
+				first += frame.Count;
+				continue;
+			}
+
+			builder.GpuFrames++;
+			if ( frame.Began > 0 && builder.GpuFrameTimes.Count < MaxCounterSamples ) builder.GpuFrameTimes.Add( (ToCapture( frame.Began ), (float)frame.BusyMs) );
+
+			_gpuScopes.Clear();
+			for ( int i = first; frame.Clock is { } c && i < first + frame.Count; i++ )
+			{
+				var t = _gpuTicks[i];
+				var start = ToCapture( c.Host + device.TicksBetween( c.Device, t.Start ) * tickToStopwatch );
+				var end = ToCapture( c.Host + device.TicksBetween( c.Device, t.End ) * tickToStopwatch );
+				_gpuScopes.Add( new( start, end, t.Name, t.Kind == Borealis.Backend.PassTimer.ScopeKind.List, t.Compute ) );
+			}
+			first += frame.Count;
+			AddGpuSpans( builder );
+		}
+	}
+
+	/// <summary>
+	/// A frame's scopes as GPU spans: each queue's in the order they began, each under the innermost open scope of its queue
+	/// that holds all of it.
+	/// </summary>
+	static void AddGpuSpans( Builder builder )
+	{
+		var count = _gpuScopes.Count;
+		if ( count == 0 ) return;
+
+		// A corrupt or discontinuous clock makes the whole frame unusable
+		var maxTicks = 10 * Native.Frequency();
+		foreach ( var x in _gpuScopes )
+			if ( x.End < x.Start || x.End - x.Start > maxTicks ) return;
+
+		var streamed = builder.Archive is not null;
+		var room = streamed ? MaxStreamedGpuSpans - builder.GpuSpans.Count : builder.EventLimit / 2 - builder.SpanCount - builder.GpuReserved;
+		if ( count > room ) { builder.GpuLost += count; return; }
+
+		_gpuScopes.Sort( GpuOrder );
+		_gpuOpen.Clear();
+		var first = builder.GpuSpans.Count;
+		for ( int i = 0; i < count; i++ )
+		{
+			var x = _gpuScopes[i];
+			if ( i > 0 && _gpuScopes[i - 1].Compute != x.Compute ) _gpuOpen.Clear();
+			while ( _gpuOpen.Count > 0 && _gpuScopes[_gpuOpen[^1]].End <= x.Start ) _gpuOpen.RemoveAt( _gpuOpen.Count - 1 );
+			var parent = -1;
+			for ( int j = _gpuOpen.Count - 1; j >= 0 && parent < 0; j-- )
+				if ( _gpuScopes[_gpuOpen[j]].End >= x.End ) parent = first + _gpuOpen[j];
+
+			builder.GpuSpans.Add( new( x.Start, x.End, GpuScope( x.Name ), parent, x.Compute ) );
+			_gpuOpen.Add( i );
+		}
+		if ( !streamed ) builder.GpuReserved += count;
+	}
+
+	// Graphics before compute, then by start: a list before what starts with it, and the longer first
+	static readonly Comparison<GpuScopeTime> GpuOrder = static ( a, b ) =>
+	{
+		if ( a.Compute != b.Compute ) return a.Compute ? 1 : -1;
+		if ( a.Start != b.Start ) return a.Start.CompareTo( b.Start );
+		if ( a.List != b.List ) return a.List ? -1 : 1;
+		return b.End.CompareTo( a.End );
+	};
+
+	static uint GpuScope( string name )
+	{
+		if ( GpuScopes.TryGetValue( name, out var id ) ) return id;
+		if ( GpuScopes.Count >= MaxGpuScopes ) return GpuOverflowScope();
+		id = GpuScopeBase + 1 + (uint)GpuScopes.Count;
+		GpuScopes[name] = id;
+		GpuSites[id] = new Site( id, GpuScopePrefix + (name.Length > MaxGpuNameLength ? name[..MaxGpuNameLength] : name), "", 0 );
+		return id;
+	}
+
+	static uint GpuOverflowScope()
+	{
+		GpuSites.TryAdd( GpuScopeBase, new Site( GpuScopeBase, GpuScopePrefix + "Other", "", 0 ) );
+		return GpuScopeBase;
 	}
 
 	/// <summary>

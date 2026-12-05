@@ -6,7 +6,10 @@ namespace Borealis.Backend;
 
 /// <summary>Records timestamps for command lists, passes and caller-defined scopes. Read results with <see cref="TryRead"/> after GPU completion and before the frame slot is reused.</summary>
 /// <remarks>
-/// Pipeline statistics require closing rendering scopes at both ends. Disable statistics when measuring normal frame timing.
+/// A timestamp written while rendering can land where the rendering ends (it does on Nvidia). With <see cref="SplitRendering"/>,
+/// passes close rendering at both ends (BackendContext.BeginGpuScope), so theirs stand; the caller's own scopes don't, and take no time
+/// they can't bound: one beginning inside rendering starts where it ends, one ending inside rendering it didn't begin in
+/// ends where it began. What they can't bound stays in their pass.
 /// </remarks>
 internal sealed class PassTimer : IDisposable
 {
@@ -22,6 +25,15 @@ internal sealed class PassTimer : IDisposable
 
 		/// <summary>Whether it began inside another scope of its list that isn't the list's own (light binning inside setup).</summary>
 		public bool Nested { get; init; }
+
+		/// <summary>Whether its list runs on the compute queue.</summary>
+		public bool Compute { get; init; }
+
+		/// <summary>Whether it began while its list was rendering.</summary>
+		public bool InRendering { get; init; }
+
+		/// <summary>Whether it's the caller's own and ended inside rendering it didn't begin in, so its end is taken as its start.</summary>
+		public bool EndUnknown { get; init; }
 	}
 
 	/// <summary>Draw calls, pipeline binds, descriptor set binds, rendering scopes and barrier calls recorded.</summary>
@@ -46,13 +58,20 @@ internal sealed class PassTimer : IDisposable
 
 		/// <summary>Whether it ran inside another of its list's scopes (<see cref="Scope.Nested"/>), whose time holds its own.</summary>
 		public bool Nested { get; init; }
+
+		/// <summary>Whether its list ran on the compute queue.</summary>
+		public bool Compute { get; init; }
 	}
 
 	// Track nesting per list because async compute can overlap graphics timestamps.
 	readonly Dictionary<CommandList, int> openScopes = new();
 
 	/// <summary>A scope in the GPU's absolute timestamp domain, for joining an external trace.</summary>
-	public readonly record struct TickTiming( string Name, ScopeKind Kind, ulong Start, ulong End, int Draws );
+	public readonly record struct TickTiming( string Name, ScopeKind Kind, ulong Start, ulong End, int Draws )
+	{
+		/// <summary>Whether its list ran on the compute queue.</summary>
+		public bool Compute { get; init; }
+	}
 
 	readonly Device gpu;
 	readonly GpuCounters counters;
@@ -63,6 +82,7 @@ internal sealed class PassTimer : IDisposable
 	readonly int[] usedQueries = new int[Slots];
 	readonly long[] frames = new long[Slots];
 	readonly ulong[] deviceFrames = new ulong[Slots];
+	readonly long[] began = new long[Slots];
 	int slot = -1;
 	int resetPending;
 
@@ -93,6 +113,7 @@ internal sealed class PassTimer : IDisposable
 		usedQueries[slot] = 0;
 		frames[slot] = frame;
 		deviceFrames[slot] = gpu.FrameNumber;
+		began[slot] = System.Diagnostics.Stopwatch.GetTimestamp();
 		if ( gpu.Capabilities.HostQueryReset )
 		{
 			timestamps.ResetOnHost( slot * PerSlot, PerSlot );
@@ -108,6 +129,12 @@ internal sealed class PassTimer : IDisposable
 
 	/// <summary>Time whole lists only, for GPU busy time without per-pass timestamp overhead.</summary>
 	public bool ListsOnly { get; set; }
+
+	/// <summary>
+	/// Whether timed passes close rendering at both ends, so each holds only its own work, at the cost of rendering split
+	/// at every pass. Off, a pass sharing rendering with the next can take its draws.
+	/// </summary>
+	public bool SplitRendering { get; set; }
 
 	/// <summary>Number of waits for the GPU before reusing a query slot.</summary>
 	public int SlotWaits { get; private set; }
@@ -174,7 +201,7 @@ internal sealed class PassTimer : IDisposable
 
 		lock ( scopes[slot] )
 		{
-			scopes[slot].Add( new Scope( name, kind, begin, -1, query, Recorded.Of( list ), default ) { Sampled = sampled, Nested = nested } );
+			scopes[slot].Add( new Scope( name, kind, begin, -1, query, Recorded.Of( list ), default ) { Sampled = sampled, Nested = nested, Compute = list.Queue == QueueType.Compute, InRendering = list.IsRendering } );
 			return slot * PerSlot + scopes[slot].Count - 1;
 		}
 	}
@@ -221,7 +248,9 @@ internal sealed class PassTimer : IDisposable
 
 		if ( s.Query >= 0 ) list.EndQuery( statistics, at * PerSlot / 2 + s.Query );
 		list.WriteTimestamp( timestamps, at * PerSlot + end, PipelineStage.AllCommands );
-		lock ( scopes[at] ) scopes[at][index] = s with { End = end, Recorded = Recorded.Of( list ).Since( s.Before ) };
+		var recorded = Recorded.Of( list ).Since( s.Before );
+		var endUnknown = s.Kind == ScopeKind.Own && list.IsRendering && (!s.InRendering || recorded.Scopes > 0);
+		lock ( scopes[at] ) scopes[at][index] = s with { End = end, Recorded = recorded, EndUnknown = endUnknown };
 	}
 
 	readonly ulong[] readTicks = new ulong[PerSlot];
@@ -252,10 +281,11 @@ internal sealed class PassTimer : IDisposable
 		var counts = readCounts.AsSpan( 0, queries );
 		if ( statistics is not null && !statistics.TryRead( s * PerSlot / 2, counts ) ) return false;
 
-		var origin = ulong.MaxValue;
+		// The earliest begin, compared across a wrap of the timestamp's valid bits
+		ulong? origin = null;
 		foreach ( var scope in readScopes )
 		{
-			if ( scope.End >= 0 && scope.Begin < used ) origin = Math.Min( origin, ticks[scope.Begin] );
+			if ( scope.End >= 0 && scope.Begin < used && (origin is not { } o || gpu.TicksBetween( o, ticks[scope.Begin] ) < 0) ) origin = ticks[scope.Begin];
 		}
 
 		var period = gpu.Capabilities.TimestampPeriod / 1e6;
@@ -263,12 +293,20 @@ internal sealed class PassTimer : IDisposable
 		{
 			if ( scope.End < 0 || scope.End >= used ) continue;
 			var c = scope.Query >= 0 && scope.Query < counts.Length ? counts[scope.Query] : default;
-			into.Add( new Timing( scope.Name, scope.Kind, (ticks[scope.Begin] - origin) * period, (ticks[scope.End] - origin) * period, c, scope.Recorded ) { Nested = scope.Nested } );
-			absolute?.Add( new TickTiming( scope.Name, scope.Kind, ticks[scope.Begin], ticks[scope.End], scope.Recorded.Draws ) );
+			var end = ticks[scope.EndUnknown ? scope.Begin : scope.End];
+			into.Add( new Timing( scope.Name, scope.Kind, gpu.TicksBetween( origin.Value, ticks[scope.Begin] ) * period, gpu.TicksBetween( origin.Value, end ) * period, c, scope.Recorded ) { Nested = scope.Nested, Compute = scope.Compute } );
+			absolute?.Add( new TickTiming( scope.Name, scope.Kind, ticks[scope.Begin], end, scope.Recorded.Draws ) { Compute = scope.Compute } );
 		}
 
 		into.Sort( ( a, b ) => a.Start.CompareTo( b.Start ) );
 		return true;
+	}
+
+	/// <summary>When <see cref="BeginFrame"/> began <paramref name="frame"/>, in <see cref="System.Diagnostics.Stopwatch"/> ticks; 0 if its slot has been reused.</summary>
+	public long BeganTicks( long frame )
+	{
+		var s = (int)(frame % Slots);
+		return frames[s] == frame ? began[s] : 0;
 	}
 
 	public void Dispose()

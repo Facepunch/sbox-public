@@ -1141,7 +1141,7 @@ internal sealed partial class BackendContext : GpuContext
 
 		// Statistics queries begin and end outside rendering here, so the scope can't straddle one; an outer scope counts for the ones inside
 		var count = timer.Statistics && recording.Counting < 0;
-		if ( count ) CloseScope();
+		if ( count || timer.SplitRendering && !timer.ListsOnly ) CloseScope();
 		var timed = timer.Begin( List, name, PassTimer.ScopeKind.Pass, count );
 		if ( count && timer.Counts( timed ) ) recording.Counting = timed;
 		if ( timed >= 0 && drawScopes < 0 && BackendDevice.DrawScopesLayer is { } layer && name == layer ) drawScopes = timed;
@@ -1161,6 +1161,7 @@ internal sealed partial class BackendContext : GpuContext
 				CloseScope();
 				recording.Counting = -1;
 			}
+			else if ( timed >= 0 && timer.SplitRendering ) CloseScope();
 
 			timer.End( List, timed );
 		}
