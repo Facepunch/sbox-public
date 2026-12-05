@@ -508,7 +508,10 @@ public class ProfilerTests
 		Profiler.Update( frameBoundary: true );
 		Assert.IsTrue( Profiler.IsRecording );
 		Profiler.StopCapture();
-		Assert.AreEqual( 1, task.GetAwaiter().GetResult().Spans.Length );
+
+		// A GC pause during the capture contributes its own span.
+		var capture = task.GetAwaiter().GetResult();
+		Assert.IsFalse( Named( capture, "Test.Profiler.Parent" ).Incomplete );
 
 		var limited = Profiler.StartCapture( float.PositiveInfinity, eventLimit: 64, collector: false );
 		for ( int i = 0; i < 1000; i++ ) { using var scope = Parent.Start(); }
