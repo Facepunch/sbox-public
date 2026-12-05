@@ -350,7 +350,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 
 		foreach ( var cubemap in Scene.GetAllComponents<EnvmapProbe>() )
 		{
-			if ( cubemap.IsValid() )
+			if ( cubemap.IsValid() && cubemap.Mode == EnvmapProbe.EnvmapProbeMode.Realtime )
 			{
 				cubemap.Dirty = true;
 			}

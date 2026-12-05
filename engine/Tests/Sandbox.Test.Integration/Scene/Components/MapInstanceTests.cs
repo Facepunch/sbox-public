@@ -39,6 +39,40 @@ public class MapInstanceTests
 		return Sandbox.Tasks.SyncContext.RunBlocking( task.WaitAsync( TimeSpan.FromSeconds( 5 ) ) );
 	}
 
+	[TestMethod]
+	public void MapChangesOnlyRefreshRealtimeReflections()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			var map = scene.CreateObject().Components.Create<MapInstance>();
+			var baked = scene.CreateObject().Components.Create<EnvmapProbe>();
+			var custom = scene.CreateObject().Components.Create<EnvmapProbe>();
+			custom.Mode = EnvmapProbe.EnvmapProbeMode.CustomTexture;
+			var realtime = scene.CreateObject().Components.Create<EnvmapProbe>();
+			realtime.Mode = EnvmapProbe.EnvmapProbeMode.Realtime;
+
+			Assert.IsTrue( Load( map, "maps/error.vpk" ) );
+			Assert.IsFalse( baked.Dirty );
+			Assert.IsFalse( custom.Dirty );
+			Assert.IsTrue( realtime.Dirty );
+
+			realtime.Dirty = false;
+			map.UnloadMap();
+			Assert.IsFalse( baked.Dirty );
+			Assert.IsFalse( custom.Dirty );
+			Assert.IsTrue( realtime.Dirty );
+
+			realtime.Mode = EnvmapProbe.EnvmapProbeMode.CustomTexture;
+			Assert.IsFalse( realtime.Dirty );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	/// <summary>
 	/// A map component accepts either Hammer extension, honors a launch override, and falls back to
 	/// its configured map when the override cannot load. Only a loaded world belongs in a snapshot.

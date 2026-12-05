@@ -94,6 +94,8 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 			if ( field == value ) return;
 
 			field = value;
+			if ( value != EnvmapProbeMode.Realtime )
+				Dirty = false;
 			UpdateSceneObject();
 		}
 	}
