@@ -111,14 +111,15 @@ internal partial class ShadowMapper
 			&& fit.RootState.Equals( view.RootState );
 
 	/// <summary>
-	/// Whether a view clipped by a plane (a refraction, <see cref="ShadowViewInfo.SharesCascades"/>) sees within
-	/// <paramref name="fit"/>'s frustum: the same camera, field of view and aspect, so the same sides, its clip plane only
-	/// cutting in. Cascades that left out casters whose shadows miss <paramref name="fit"/>'s pixels shade its pixels too.
+	/// Whether a refraction view can use the cascades made for <paramref name="fit"/>. It can if both look from the same
+	/// camera with the same field of view and shape. The view may be a smaller copy of <paramref name="fit"/> rounded to
+	/// whole pixels.
 	/// </summary>
 	static bool SameFrustum( in ShadowViewInfo fit, in ShadowViewInfo view )
 		=> view.SharesCascades && fit.CameraPosition == view.CameraPosition && fit.ViewToWorldRotation == view.ViewToWorldRotation
 			&& fit.RootState.FieldOfView == view.RootState.FieldOfView
-			&& fit.ViewportSize.x * view.ViewportSize.y == view.ViewportSize.x * fit.ViewportSize.y;
+			&& MathF.Abs( fit.ViewportSize.x * view.ViewportSize.y - view.ViewportSize.x * fit.ViewportSize.y )
+				< MathF.Max( fit.ViewportSize.x, fit.ViewportSize.y );
 
 	/// <summary>
 	/// Sun cascades cull casters, and the last picks LODs, by the cascade's own texel size instead of the main view's
