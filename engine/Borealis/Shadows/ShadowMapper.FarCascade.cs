@@ -20,12 +20,6 @@ internal partial class ShadowMapper
 	internal ShadowMap FarCacheMap { get; private set; }
 
 	/// <summary>
-	/// How far from the camera the cached far cascade shadows, as a fraction of <see cref="ShadowLimits.CascadeDistance"/>: about where the
-	/// last cascade fit to a 90 degree view ends, which shrinks the shadow distance for its field of view.
-	/// </summary>
-	internal const float FarCacheDistanceScale = 0.6f;
-
-	/// <summary>
 	/// Cells along each side of the cached far cascade: the grid its centre snaps to and the unit it's redrawn in.
 	/// </summary>
 	internal const int FarCacheCells = 8;
@@ -169,12 +163,14 @@ internal partial class ShadowMapper
 
 	/// <summary>
 	/// Fit the camera's cached far cascade for this frame and work out which of its cells to draw: all of them when it's new,
-	/// the sun has turned <see cref="FarCacheSunDegrees"/>, its settings changed, the camera moved a whole window or cast
-	/// casters have settled; otherwise the strip the camera's move brought in, and the cells changed casters cover.
+	/// the sun has turned <see cref="FarCacheSunDegrees"/>, its settings or <paramref name="reach"/> changed, the camera moved a
+	/// whole window or cast casters have settled; otherwise the strip the camera's move brought in, and the cells changed
+	/// casters cover. <paramref name="reach"/> is how far from the camera it shadows, as a fraction of
+	/// <see cref="ShadowLimits.CascadeDistance"/>.
 	/// </summary>
-	Cascade FitFarCascade( FarCascade far, in ShadowViewInfo view, in ShadowLight light, StaticFilter filter, RenderWorldChanges changes, out FarFit fit )
+	Cascade FitFarCascade( FarCascade far, in ShadowViewInfo view, in ShadowLight light, StaticFilter filter, RenderWorldChanges changes, float reach, out FarFit fit )
 	{
-		var distance = Limits.CascadeDistance * FarCacheDistanceScale;
+		var distance = Limits.CascadeDistance * reach;
 
 		// The camera can be half a cell from the centre on each axis, and a sphere of the distance around it must fit
 		var side = distance * 2.0f / (1.0f - 1.0f / FarCacheCells);
