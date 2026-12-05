@@ -22,7 +22,7 @@ public static unsafe class Meshopt
 	static readonly nint ZoneVertices = Marshal.StringToCoTaskMemUTF8( "Meshopt Decode Vertices" );
 	static readonly nint ZoneIndices = Marshal.StringToCoTaskMemUTF8( "Meshopt Decode Indices" );
 
-	/// <summary>Profiler zones around each buffer's decode (Tracy in the engine), on whichever thread reads the model; null for none.</summary>
+	/// <summary>Profiler zones around each buffer's decode (profile scopes in the engine), on whichever thread reads the model; null for none.</summary>
 	internal static IDeviceProfiler Profiler { get; set; }
 
 	/// <summary>

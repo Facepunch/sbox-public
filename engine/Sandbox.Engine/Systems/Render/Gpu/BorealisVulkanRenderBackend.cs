@@ -189,7 +189,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 		public void BeginZone( nint name, uint color )
 		{
-			Sandbox.Utility.ProfilerZones.Begin( name, color );
+			Sandbox.Utility.ProfilerZones.Begin( name );
 			if ( !ThreadSafe.IsRenderThread && !IsJobWorker ) return;
 
 			started ??= new long[16];

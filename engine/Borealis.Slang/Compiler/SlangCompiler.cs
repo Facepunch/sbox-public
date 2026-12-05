@@ -236,8 +236,8 @@ public sealed partial class SlangCompiler
 	}
 
 	/// <summary>
-	/// Opened on the thread doing each phase of a compile and disposed when it ends, for a profiler (the engine's Tracy
-	/// zones); null for none.
+	/// Opened on the thread doing each phase of a compile and disposed when it ends, for a profiler (the engine's profile
+	/// scopes); null for none.
 	/// </summary>
 	public static Func<CompilePhase, IDisposable> Profile { get; set; }
 

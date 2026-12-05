@@ -70,7 +70,6 @@ internal static class MapRun
 
 	public static int Run()
 	{
-		LabTracy.Start();
 		global::Borealis.Features.AggregateRenderFeature.QuietRefresh = !Args.Has( "-no-quiet-resident" );
 		global::Borealis.Features.AggregateRenderFeature.ShadowsLeaveResidentOut = !Args.Has( "-shadows-cull-resident" );
 		global::Borealis.RenderSystem.CollectSkipsResident = !Args.Has( "-collect-resident" );
