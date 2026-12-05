@@ -172,12 +172,11 @@ public static partial class EditorUtility
 	{
 		var currentPath = System.IO.Path.GetDirectoryName( asset.AbsolutePath );
 
-		// fuck me c# - is this how we compare paths
-		var dirA = System.IO.Path.GetFullPath( currentPath ).ToLower().Trim( '/', '\\' );
-		var dirB = System.IO.Path.GetFullPath( directory ).ToLower().Trim( '/', '\\' );
+		var dirA = System.IO.Path.TrimEndingDirectorySeparator( System.IO.Path.GetFullPath( currentPath ) );
+		var dirB = System.IO.Path.TrimEndingDirectorySeparator( System.IO.Path.GetFullPath( directory ) );
 
 		// already in this directory!
-		if ( dirA == dirB )
+		if ( string.Equals( dirA, dirB, StringComparison.OrdinalIgnoreCase ) )
 			return;
 
 		string filename = Path.GetFileName( asset.AbsolutePath );
@@ -274,12 +273,12 @@ public static partial class EditorUtility
 	/// </summary>
 	public static bool MoveAsset( Asset asset, string path, bool overwrite = false )
 	{
-		path = path?.Trim().NormalizeFilename( false );
+		path = path?.Trim().NormalizeFilename( false, false );
 
 		if ( string.IsNullOrEmpty( path ) )
 			return false;
 
-		var oldPath = asset.AbsolutePath;
+		var oldPath = asset.AbsolutePath.NormalizeFilename( false, false );
 
 		if ( oldPath.EndsWith( "_c" ) ) oldPath = oldPath[..^2];
 		if ( path.EndsWith( "_c" ) ) path = path[..^2];
@@ -304,14 +303,19 @@ public static partial class EditorUtility
 		// TODO: Remove this once we have FileSystem.DeferChanges()
 		FileWatch.SuppressWatchers = RealTime.Now + 999;
 
-		// move all our components: oldpath -> path
-		foreach ( var ext in Asset.RelatedFileExts )
+		try
 		{
-			var file = new FileInfo( oldPath + ext );
-			if ( file.Exists ) file.MoveTo( path + ext, overwrite );
+			// move all our components: oldpath -> path
+			foreach ( var ext in Asset.RelatedFileExts )
+			{
+				var file = new FileInfo( oldPath + ext );
+				if ( file.Exists ) file.MoveTo( path + ext, overwrite );
+			}
 		}
-
-		FileWatch.SuppressWatchers = RealTime.Now;
+		finally
+		{
+			FileWatch.SuppressWatchers = RealTime.Now;
+		}
 
 		return true;
 	}
