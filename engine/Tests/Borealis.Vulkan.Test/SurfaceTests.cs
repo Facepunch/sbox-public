@@ -2705,6 +2705,45 @@ public class SurfaceTests : GpuTest
 	}
 
 	/// <summary>
+	/// A shader in a mounted package's folder (a Workshop item's install) that includes a header elsewhere in the package by
+	/// its content path (<c>shared/pkg.slangh</c>) finds it through the package's folder, not through any content root, and
+	/// doesn't once the package is unmounted.
+	/// </summary>
+	[TestMethod]
+	public void MountedPackageShaderFindsItsOwnIncludes()
+	{
+		Compiler();
+		var folder = Path.Combine( Path.GetTempPath(), "borealis-mounted-package-test-" + Guid.NewGuid().ToString( "N" ) );
+		var fx = Path.Combine( folder, "shaders", "fx" );
+		Directory.CreateDirectory( fx );
+		Directory.CreateDirectory( Path.Combine( folder, "shaders", "shared" ) );
+		var roots = SlangCompiler.ContentRoots;
+		var bin = EngineFolders.NativeIn( Path.GetDirectoryName( Core ) );
+		try
+		{
+			var module = Path.Combine( fx, "mounted_rock.shader" );
+			File.WriteAllText( module, File.ReadAllText( Path.Combine( Surfaces, "rock.shader" ) )
+				.Replace( "public struct Rock", "public struct MountedRock", StringComparison.Ordinal )
+				.Replace( "import sbox.surface.v1;", "import sbox.surface.v1;\n#include \"shared/pkg.slangh\"", StringComparison.Ordinal )
+				.Replace( "m.Roughness = saturate( rma.r * RoughnessScale );", "m.Roughness = saturate( rma.r * RoughnessScale * PkgMounted );", StringComparison.Ordinal ) );
+			File.WriteAllText( Path.Combine( folder, "shaders", "shared", "pkg.slangh" ), "static const float PkgMounted = 1;\n" );
+			SlangCompiler.ContentRoots = [];
+
+			SlangCompiler.MountPackage( folder );
+			Assert.AreEqual( "MountedRock", new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false }.CompileSurface( module ).Name );
+
+			SlangCompiler.UnmountPackage( folder );
+			Assert.ThrowsException<ShaderCompileException>( () => new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache2" ), UseOffline = false }.CompileSurface( module ) );
+		}
+		finally
+		{
+			SlangCompiler.UnmountPackage( folder );
+			SlangCompiler.ContentRoots = roots;
+			Directory.Delete( folder, true );
+		}
+	}
+
+	/// <summary>
 	/// A compiled file that is current but embeds less than its package's files (as one made before they were embedded by
 	/// where they are: the module alone) is made whole by the next offline compile of its unchanged source, its compiles kept
 	/// as they were, nothing compiled; then it's up to date.

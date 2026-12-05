@@ -16,6 +16,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 		internal WorkshopItemMetaData? Metadata;
 		internal long Version;
 		internal PackageFileSystem Files;
+		internal string Folder;
 		internal int References;
 	}
 
@@ -83,7 +84,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 			var metadata = WorkshopItemMetaData.Read( folder ) ?? WorkshopItemMetaData.FromItemMetadata( await itemMetadata() );
 			token.ThrowIfCancellationRequested();
 
-			var item = new MountedItem { Id = id, Metadata = metadata, Version = Storage.GetInstalledVersion( id ), Files = new PackageFileSystem() };
+			var item = new MountedItem { Id = id, Metadata = metadata, Version = Storage.GetInstalledVersion( id ), Files = new PackageFileSystem(), Folder = folder };
 			var redirect = item.Files.Redirect;
 			lock ( mounted ) mounted.Add( id, item );
 
@@ -98,6 +99,9 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 					AssetDownloadCache.Mount( redirect, path, file );
 				}
 
+				// Its shaders include each other's headers by their content path, so they compile from this folder
+				Borealis.Slang.SlangCompiler.MountPackage( folder );
+
 				// Its shaders an older engine compiled start compiling now, behind the loading screen; the mount doesn't wait
 				PackageShaderWarmup.Start( redirect, title );
 				token.ThrowIfCancellationRequested();
@@ -106,6 +110,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 			catch
 			{
 				lock ( mounted ) mounted.Remove( id );
+				Borealis.Slang.SlangCompiler.UnmountPackage( folder );
 				item.Files.Dispose();
 				Storage.OnPackagesUnmounted();
 				throw;
@@ -167,6 +172,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 		}
 
 		released.Files.Dispose();
+		Borealis.Slang.SlangCompiler.UnmountPackage( released.Folder );
 		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 		Storage.OnPackagesUnmounted();
 	}

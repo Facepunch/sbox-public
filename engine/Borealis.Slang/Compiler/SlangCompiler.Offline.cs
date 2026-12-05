@@ -292,11 +292,11 @@ public sealed partial class SlangCompiler
 
 	/// <summary>
 	/// The root of the package the module at <paramref name="source"/> is in: the folder it was written out to from a compiled
-	/// file (<see cref="SlangOutput.ExtractedRootOf"/>), else the innermost content root holding it (a project's assets), or,
-	/// outside every one, its own folder.
+	/// file or the mounted package folder holding it (<see cref="PackageRootOf"/>), else the innermost content root holding it
+	/// (a project's assets), or, outside every one, its own folder.
 	/// </summary>
 	static string PackageRoot( string source ) =>
-		SlangOutput.ExtractedRootOf( source ) ?? ContentRoots.Where( r => !string.IsNullOrEmpty( r ) && DependencyPaths.Under( source, r ) is not null ).Select( r => Path.GetFullPath( r ).TrimEnd( '\\', '/' ) ).OrderByDescending( r => r.Length ).FirstOrDefault()
+		PackageRootOf( source ) ?? ContentRoots.Where( r => !string.IsNullOrEmpty( r ) && DependencyPaths.Under( source, r ) is not null ).Select( r => Path.GetFullPath( r ).TrimEnd( '\\', '/' ) ).OrderByDescending( r => r.Length ).FirstOrDefault()
 		?? Path.GetDirectoryName( source );
 
 	/// <summary>

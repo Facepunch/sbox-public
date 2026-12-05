@@ -349,7 +349,7 @@ public sealed partial class PassModule
 		var author = !ShaderFormat.IsEngineShader( path ) && !PassConverter.IsFromEmbedded( text );
 		if ( author ) RefuseEngineInternal( path, text );
 		text = ShaderFormat.ModuleText( path, text );
-		// A module written out of a compiled file finds its package's other files as the package's content root found them
+		// A package's module (written out of a compiled file, or in a mounted package's folder) finds its package's other files as the package's content root found them
 		if ( SlangCompiler.PackageFolders( path ) is { Count: > 0 } package ) searchPaths = SlangCompiler.WithPackage( searchPaths ?? [], package );
 		var appended = SurfaceDeclarations.Append( path, text, searchPaths, out var layout );
 		var module = new PassModule( path, appended, searchPaths, generateGpuDriven: author ) { SurfaceLayout = layout };
