@@ -692,8 +692,15 @@ internal sealed partial class SceneBridge
 			}
 		}
 
-		state.System.AfterSubmit( makeReadable, color );
 		var depth = depthTarget is not null ? drawn.Depth : null;
+
+		if ( state.System.IsUnfinished )
+		{
+			MirrorContent.Gpu.PromiseReadable( color );
+			if ( depth is not null ) MirrorContent.Gpu.PromiseReadable( depth );
+		}
+
+		state.System.AfterSubmit( makeReadable, color );
 		if ( depth is not null ) state.System.AfterSubmit( makeReadable, depth );
 		output = new CaptureOutput( state, color, depth );
 		return true;

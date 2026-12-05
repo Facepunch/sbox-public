@@ -464,15 +464,15 @@ internal sealed partial class BackendContext : GpuContext
 	}
 
 	/// <summary>
-	/// The layout of a texture a draw samples: as <see cref="LayoutOf"/>, and when a list recorded beside others reads one
-	/// it hasn't used yet, it notes that it needs it readable at its start.
+	/// The layout a texture will be in when a draw samples it. A texture you passed to
+	/// <see cref="BackendDevice.PromiseReadable"/> counts as readable.
 	/// </summary>
 	internal ImageLayout SampledLayoutOf( BackendTexture texture )
 	{
 		var local = recording?.Layouts;
 		if ( local is not null && local.TryGetValue( texture, out var known ) ) return known.Current;
 
-		var layout = PlannedLayout( texture, out var planned ) ? planned : texture.Layout;
+		var layout = texture.ReadablePromised ? ImageLayout.ShaderRead : PlannedLayout( texture, out var planned ) ? planned : texture.Layout;
 		if ( layout == ImageLayout.ShaderRead && local is not null ) local.Add( texture, (layout, layout) );
 		return layout;
 	}
