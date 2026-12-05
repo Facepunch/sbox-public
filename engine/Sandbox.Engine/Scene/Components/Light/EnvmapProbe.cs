@@ -509,6 +509,12 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 
 	internal void RenderCubemap()
 	{
+		if ( Mode != EnvmapProbeMode.Realtime || _dynamicTexture is null )
+		{
+			Dirty = false;
+			return;
+		}
+
 		RenderCubemap( _dynamicTexture, CubemapRendering.GGXFilterType.Fast, RenderExcludeTags );
 	}
 
