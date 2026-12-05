@@ -831,6 +831,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 		// What command lists record their blits and dispatches reading (StageInputs.SunShadows), from the shader files this reads
 		MaterialSunShadows.Resolve = ReadsSunShadowsOffSurfaces;
+		MaterialStencil.Resolve = NeedsStencil;
 
 		// The frame's pipeline textures (ambient occlusion's and reflections' results) by bindless index, 0 for none: what
 		// Source 2's scene system keeps per frame (PipelineTextureSlot)
@@ -3843,6 +3844,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	{
 		System.Threading.Interlocked.Exchange( ref pipelineCacheSave, null )?.Wait();
 		if ( MaterialSunShadows.Resolve?.Target == this ) MaterialSunShadows.Resolve = null;
+		if ( MaterialStencil.Resolve?.Target == this ) MaterialStencil.Resolve = null;
 		BaseFileSystem.FileWritten -= shaderFileWritten;
 		StopFrameThread();
 		BorealisVulkanFrameLatency.Forget( gpu );
