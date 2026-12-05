@@ -363,12 +363,10 @@ static class StartupLoadProject
 			var result = await ShaderCompile.Compile( sourcePath, asset.RelativePath, options, default );
 			if ( !result.Success ) ShaderCompiles.Failed( sourcePath, result );
 
-			if ( result.Success && !result.Skipped )
-			{
-				// Resident shaders may still have combo offsets from before the compiled file was rewritten.
-				// Reload them before any further asset loading can use those offsets against the new file.
-				ConsoleSystem.Run( $"mat_reloadshaders \"{asset.RelativePath}\"" );
-			}
+			// A device of its own (Borealis.Vulkan) may already hold the compile this replaced. Not mat_reloadshaders: native reads
+			// an SLGC .shader_c as a vfx resource and fails ("Invalid header version")
+			if ( result.CompiledShader is { } compiled && RenderBackend.TakesCompiledShaders )
+				RenderBackend.ShaderCompiledEverywhere( asset.RelativePath, compiled );
 		}
 		if ( sw.Elapsed.TotalSeconds > 2 )
 		{
