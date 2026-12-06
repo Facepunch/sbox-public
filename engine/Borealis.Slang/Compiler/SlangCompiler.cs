@@ -442,7 +442,7 @@ public sealed partial class SlangCompiler
 	}
 
 	/// <summary>Where a compile of the module at <paramref name="path"/> found what it read, for naming it in cache entries.</summary>
-	DependencyPaths Paths( string path ) => new( searchPaths, Path.GetDirectoryName( Path.GetFullPath( path ) ), SlangOutput.ExtractedRootOf( path ) );
+	DependencyPaths Paths( string path ) => new( searchPaths, Path.GetDirectoryName( Path.GetFullPath( path ) ), PackageRootOf( path ) );
 
 	/// <summary>
 	/// Insert the package's folders after engine includes and before mounted content roots.
@@ -456,7 +456,35 @@ public sealed partial class SlangCompiler
 		return [.. searchPaths.Take( at ), .. package, .. searchPaths.Skip( at )];
 	}
 
-	internal static IReadOnlyList<string> PackageFolders( string path ) => SlangOutput.ExtractedRootOf( path ) is { } root ? ContentFolders( [root] ).ToList() : [];
+	internal static IReadOnlyList<string> PackageFolders( string path ) => PackageRootOf( path ) is { } root ? ContentFolders( [root] ).ToList() : [];
+
+	static readonly HashSet<string> mountedPackages = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// A package mounted from a folder on disk (a Workshop item's install): its shaders find their own headers in it by their
+	/// content path (<see cref="PackageFolders"/>), as the project's do in <see cref="ContentRoots"/>. Until <see cref="UnmountPackage"/>.
+	/// </summary>
+	public static void MountPackage( string folder )
+	{
+		lock ( mountedPackages ) mountedPackages.Add( Path.GetFullPath( folder ).TrimEnd( '\\', '/' ) );
+	}
+
+	/// <summary>A package's folder <see cref="MountPackage"/> took is no longer mounted.</summary>
+	public static void UnmountPackage( string folder )
+	{
+		lock ( mountedPackages ) mountedPackages.Remove( Path.GetFullPath( folder ).TrimEnd( '\\', '/' ) );
+	}
+
+	/// <summary>
+	/// The root of the package the file at <paramref name="path"/> is in: the folder its compiled file's sources were written
+	/// out to (<see cref="SlangOutput.ExtractedRootOf"/>), else the innermost mounted package folder holding it; null for neither.
+	/// </summary>
+	internal static string PackageRootOf( string path )
+	{
+		if ( SlangOutput.ExtractedRootOf( path ) is { } extracted ) return extracted;
+		var full = Path.GetFullPath( path );
+		lock ( mountedPackages ) return mountedPackages.Where( r => DependencyPaths.Under( full, r ) is not null ).MaxBy( r => r.Length );
+	}
 
 	/// <summary>Told of every cache entry made or found, while an offline compile is made (<see cref="CompileOfflineAsync"/>).</summary>
 	Action<string, byte[], List<(string Name, string Hash)>> saved;
