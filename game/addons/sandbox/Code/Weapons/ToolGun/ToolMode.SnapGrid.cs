@@ -34,9 +34,19 @@ public abstract partial class ToolMode
 	}
 
 	/// <summary>
-	/// Lets a tool override camera movement while the player manipulates its preview.
+	/// While snapping, eases the view onto the grid point that was nearest the crosshair when snap was pressed.
 	/// </summary>
-	public virtual void OnCameraMove( Player player, ref Angles angles ) { }
+	public virtual void OnCameraMove( Player player, ref Angles angles )
+	{
+		var snapped = SnappedSelection;
+		if ( !snapped.IsValid() ) return;
+
+		var eye = player.EyeTransform;
+		var current = eye.Rotation.Angles();
+		var target = Rotation.LookAt( snapped.WorldTransform().Position - eye.Position ).Angles();
+		const float smoothing = 20f;
+		angles = current.LerpTo( target, 1f - MathF.Exp( -smoothing * Time.Delta ) ) - current;
+	}
 
 	/// <summary>
 	/// Override to control which objects show the snap grid. Excludes player geometry by default.
@@ -75,8 +85,8 @@ public abstract partial class ToolMode
 		var held = Input.Down( "snap" );
 		if ( held && !_snapHeld )
 		{
-			// Keep the highlighted face selected while the player aims across its grid.
-			_lockedSnapPlane = _snapSelection.IsValid() ? _snapSelection : TraceFromRay( ray, ToolTraceDistance, player.GameObject );
+			// Keep the face under the crosshair at press selected while player snaps on it.
+			_lockedSnapPlane = TraceFromRay( ray, ToolTraceDistance, player.GameObject );
 		}
 
 		_snapHeld = held;
@@ -90,21 +100,15 @@ public abstract partial class ToolMode
 		}
 
 		var surface = preview.WorldTransform();
-		var plane = new Plane( surface.Position, surface.Forward );
-		var aimPoint = surface.Position;
-		if ( held && !plane.TryTrace( ray, out aimPoint, twosided: true, maxDistance: ToolTraceDistance ) )
-		{
-			SnapGrid?.Hide();
-			return;
-		}
 
 		SnapGrid ??= new SnapGrid();
-		SnapGrid.Update( Scene.SceneWorld, preview.GameObject, aimPoint, surface.Forward );
+		SnapGrid.Update( Scene.SceneWorld, preview.GameObject, surface.Position, surface.Forward );
 		if ( !SnapGrid.HasValidSnap ) return;
 
 		surface.Position = SnapGrid.LastSnapWorldPos;
 		surface.Rotation = Rotation.LookAt( SnapGrid.LastSnapWorldNormal );
 		preview.LocalTransform = preview.GameObject.WorldTransform.ToLocal( surface );
 		_snapSelection = preview;
+		if ( held ) _lockedSnapPlane = preview;
 	}
 }
