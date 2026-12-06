@@ -197,6 +197,15 @@ partial class ManagedCommand : Command
 
 	GlobalContext.GlobalContextScope OwnerScope() => _isMenu ? GlobalContext.MenuScope() : GlobalContext.GameScope();
 
+	/// <summary>
+	/// The host can run every admin command. Anyone else needs the "admin" claim, or a claim with the command's name,
+	/// in the server's config/users.json (see <see cref="Connection.HasPermission"/>).
+	/// </summary>
+	bool CanRunAdmin( Connection caller )
+	{
+		return caller.IsHost || caller.HasPermission( "admin" ) || caller.HasPermission( Name );
+	}
+
 	public override void Run( string argstring )
 	{
 		using var contextLocal = OwnerScope();
@@ -205,7 +214,7 @@ partial class ManagedCommand : Command
 
 		var caller = Caller ?? Connection.Local;
 
-		if ( IsAdmin && !caller.IsHost )
+		if ( IsAdmin && !CanRunAdmin( caller ) )
 		{
 			caller.SendLog( LogLevel.Warn, "You are not allowed to run this command." );
 			return;
