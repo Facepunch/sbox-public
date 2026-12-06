@@ -16,6 +16,7 @@ public sealed partial class WorkshopPublisher : Panel
 	readonly PanelWindow window;
 	readonly Project project;
 	readonly string folder;
+	readonly AssetPackKind packKind;
 	readonly AssetPackPublisher packPublisher;
 	AssetPackContent pack;
 	readonly Panel body;
@@ -71,25 +72,29 @@ public sealed partial class WorkshopPublisher : Panel
 	[Event( "folder.contextmenu", Priority = 65 )]
 	static void OnFolderMenu( FolderContextMenu menu )
 	{
-		if ( AssetPackContent.CanPublish( Project.Current?.GetAssetsPath(), menu.Target?.FullName ) )
-			menu.Menu.AddOption( "Publish Asset Pack…", "cloud_upload", () => OpenFolder( menu.Target.FullName ) );
+		if ( AssetPackContent.CanPublish( Project.Current?.GetAssetsPath(), menu.Target?.FullName, AssetPackKind.AssetPack ) )
+			menu.Menu.AddOption( "Publish Asset Pack…", "cloud_upload", () => OpenFolder( menu.Target.FullName, AssetPackKind.AssetPack ) );
+		else if ( AssetPackContent.CanPublish( Project.Current?.GetEditorPath(), menu.Target?.FullName, AssetPackKind.EditorPack ) )
+			menu.Menu.AddOption( "Publish Editor Pack…", "cloud_upload", () => OpenFolder( menu.Target.FullName, AssetPackKind.EditorPack ) );
 	}
 
 	/// <summary>
-	/// Opens the publisher for one folder beneath the current project's Assets root.
+	/// Opens the publisher for one folder beneath the current project's Assets or Editor root.
 	/// </summary>
-	public static WorkshopPublisher OpenFolder( string folder )
+	public static WorkshopPublisher OpenFolder( string folder, AssetPackKind kind = AssetPackKind.AssetPack )
 	{
-		if ( !AssetPackContent.CanPublish( Project.Current.GetAssetsPath(), folder ) )
-			throw new ArgumentException( "Select a folder under the project's Assets directory.", nameof( folder ) );
+		var rootPath = kind == AssetPackKind.EditorPack ? Project.Current.GetEditorPath() : Project.Current.GetAssetsPath();
+		var rootName = kind == AssetPackKind.EditorPack ? "Editor" : "Assets";
+		if ( !AssetPackContent.CanPublish( rootPath, folder, kind ) )
+			throw new ArgumentException( $"Select a folder under the project's {rootName} directory.", nameof( folder ) );
 
-		return OpenWindow( Project.Current, Path.TrimEndingDirectorySeparator( Path.GetFullPath( folder ) ) );
+		return OpenWindow( Project.Current, Path.TrimEndingDirectorySeparator( Path.GetFullPath( folder ) ), kind );
 	}
 
-	static WorkshopPublisher OpenWindow( Project project, string folder )
+	static WorkshopPublisher OpenWindow( Project project, string folder, AssetPackKind packKind = AssetPackKind.AssetPack )
 	{
 		var existing = PanelWindow.All.SelectMany( x => x.Root.Children ).OfType<WorkshopPublisher>()
-			.FirstOrDefault( x => x.project == project && string.Equals( x.folder, folder, StringComparison.OrdinalIgnoreCase ) );
+			.FirstOrDefault( x => x.project == project && x.packKind == packKind && string.Equals( x.folder, folder, StringComparison.OrdinalIgnoreCase ) );
 		if ( existing is not null )
 		{
 			existing.window.Focus();
@@ -101,18 +106,23 @@ public sealed partial class WorkshopPublisher : Panel
 			MinSize = new Vector2( 540, 460 ),
 			CanMaximize = false
 		};
-		var panel = new WorkshopPublisher( window, project, folder ) { Parent = window.Root };
+		var panel = new WorkshopPublisher( window, project, folder, packKind ) { Parent = window.Root };
 		window.MoveToCenter();
 		window.Focus();
 		_ = panel.LoadAsync();
 		return panel;
 	}
 
-	WorkshopPublisher( PanelWindow window, Project project, string folder )
+	string PackRootPath => packKind == AssetPackKind.EditorPack ? project.GetEditorPath() : project.GetAssetsPath();
+	string PackRootName => packKind == AssetPackKind.EditorPack ? "Editor" : "Assets";
+	string PackLabel => packKind == AssetPackKind.EditorPack ? "editor pack" : "asset pack";
+
+	WorkshopPublisher( PanelWindow window, Project project, string folder, AssetPackKind packKind )
 	{
 		this.window = window;
 		this.project = project;
 		this.folder = folder;
+		this.packKind = packKind;
 		itemId = project.Config.GetMetaOrDefault( "WorkshopId", 0UL );
 		addonTypes = new( project.Config.GetMetaOrDefault( ProjectPublisher.WorkshopTagsMetaKey, Array.Empty<string>() ) );
 		StyleSheet.Load( "/styles/workshoppublisher.scss" );
@@ -130,8 +140,8 @@ public sealed partial class WorkshopPublisher : Panel
 		var context = body.Add.Panel( "item-context" );
 		if ( folder is not null )
 		{
-			AddRow( context, "Source folder" ).Add.Label( "Assets/" + Path.GetRelativePath( project.GetAssetsPath(), folder ).Replace( '\\', '/' ) );
-			packPublisher = new AssetPackPublisher( folder, FileSystem.ProjectTemporary.GetFullPath( "/" ), FolderMetadata.GetWorkshopId, FolderMetadata.SetWorkshopId );
+			AddRow( context, "Source folder" ).Add.Label( $"{PackRootName}/" + Path.GetRelativePath( PackRootPath, folder ).Replace( '\\', '/' ) );
+			packPublisher = new AssetPackPublisher( folder, FileSystem.ProjectTemporary.GetFullPath( "/" ), FolderMetadata.GetWorkshopId, FolderMetadata.SetWorkshopId, packKind );
 			itemId = packPublisher.ItemId;
 		}
 
@@ -210,7 +220,7 @@ public sealed partial class WorkshopPublisher : Panel
 		{
 			var descriptionField = AddRow( body, "Description" );
 			descriptionField.AddClass( "description-field" );
-			description = descriptionField.AddChild( new TextEntry { Multiline = true, Placeholder = "Describe this asset pack…" } );
+			description = descriptionField.AddChild( new TextEntry { Multiline = true, Placeholder = $"Describe this {PackLabel}…" } );
 			description.OnTextEdited = _ => descriptionEdited = true;
 		}
 
@@ -472,7 +482,7 @@ public sealed partial class WorkshopPublisher : Panel
 			if ( packPublisher.NeedsLink ) return null;
 			if ( itemId != 0 && !packPublisher.FirstSubmission && itemInfo?.Tags is null )
 				return "Couldn’t read the linked item. Reopen to retry, or choose Publish as new item…";
-			return string.IsNullOrWhiteSpace( title.Text ) ? "Give the asset pack a title." : null;
+			return string.IsNullOrWhiteSpace( title.Text ) ? $"Give the {PackLabel} a title." : null;
 		}
 
 		if ( project.Config.IsStandaloneOnly ) return "Projects with the whitelist disabled cannot be published.";
