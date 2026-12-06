@@ -14,17 +14,18 @@ public sealed partial class SceneModel
 	/// <inheritdoc cref="AnimatedWorldBounds"/>
 	internal BBox AnimatedLocalBounds { get; set; }
 
-	PoseBox[] _boneBoxes = [];
+	ReadOnlyMemory<PoseBox> _boneBoxes;
 	int _boneBoxesVersion = -1;
+	int _boneBoxesRevision = -1;
 
 	/// <summary>
 	/// A render-bone box ready to transform: its centre and half size worked out once, as <see cref="TransformBox"/> did
 	/// every frame.
 	/// </summary>
-	internal struct PoseBox
+	internal readonly struct PoseBox
 	{
-		public int Bone;
-		public Vector3 Mins, Maxs, Center, Extents;
+		public readonly int Bone;
+		public readonly Vector3 Mins, Maxs, Center, Extents;
 
 		public PoseBox( in AnimationBoneBox box )
 		{
@@ -95,6 +96,7 @@ public sealed partial class SceneModel
 	{
 		if ( !animNative.HasInstance || Model is not { } model ) return;
 
+		_boneBoxesVersion = -1;
 		var instance = animNative.Instance;
 		instance.SetModel( model.native, Transform );
 		instance.InitAnimation();
@@ -123,14 +125,11 @@ public sealed partial class SceneModel
 	{
 		if ( Model is not { } model || model.native.IsNull ) return;
 
-		if ( _boneBoxesVersion != pose->Version )
+		if ( _boneBoxesVersion != pose->Version || _boneBoxesRevision != model.Revision )
 		{
+			_boneBoxesRevision = model.Revision;
+			_boneBoxes = model.GetRenderBoneBoxes( pose->Version );
 			_boneBoxesVersion = pose->Version;
-			var count = ModelAnimationInstance.GetRenderBoneBoxes( model.native, IntPtr.Zero, 0 );
-			var boxes = count == 0 ? [] : new AnimationBoneBox[count];
-			fixed ( AnimationBoneBox* p = boxes )
-				ModelAnimationInstance.GetRenderBoneBoxes( model.native, (IntPtr)p, count );
-			_boneBoxes = PoseBoxes( boxes );
 		}
 
 		var rootToWorld = Matrix3x4.From( Transform );
@@ -145,7 +144,7 @@ public sealed partial class SceneModel
 		var localBone = default( Matrix3x4 );
 		var localBoneIndex = int.MinValue;
 
-		foreach ( ref readonly var box in _boneBoxes.AsSpan() )
+		foreach ( ref readonly var box in _boneBoxes.Span )
 		{
 			if ( box.Bone >= 0 )
 			{
