@@ -92,6 +92,7 @@ public partial class Terrain
 		if ( flags.HasFlag( SyncFlags.Height ) )
 		{
 			UpdateColliderHeights( region.Left, region.Top, region.Width, region.Height );
+			UpdateHeightData( wait: false );
 			RebakeNormalMap();
 		}
 		if ( flags.HasFlag( SyncFlags.Control ) )
@@ -146,6 +147,7 @@ public partial class Terrain
 		if ( flags.HasFlag( SyncFlags.Height ) )
 		{
 			UpdateColliderHeights( region.Left, region.Top, region.Width, region.Height );
+			UpdateHeightData( wait: false );
 			RebakeNormalMap();
 		}
 		if ( flags.HasFlag( SyncFlags.Control ) )

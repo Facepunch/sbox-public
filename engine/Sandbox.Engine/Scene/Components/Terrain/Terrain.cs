@@ -88,6 +88,12 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 		if ( !_so.IsValid() )
 			return;
 
+		_so.ReleaseRetired();
+		ApplyLodTree();
+		_so.LodTree = _lodTree;
+		_so.ProjectionScale = ProjectionScale();
+		_so.PixelError = LodPixelError;
+
 		if ( _normalBakeDirty && _normalBakeCs is not null )
 		{
 			_normalBakeDirty = false;
@@ -96,13 +102,14 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 
 		_so.Attributes.Set( "VertexDisplacement", UseVertexDisplacement );
 
-		var cam = Scene.IsEditor ? Application.Editor.Camera : Scene.Camera;
+		var cam = ClipCamera;
 		if ( cam.IsValid() )
 			_so.UpdateClipCamera( cam.WorldPosition );
 
 		if ( Storage is null )
 			return;
 
+		float displacement = 0.0f;
 		foreach ( var material in Storage.Materials )
 		{
 			// Tell texture streaming we want at least 4k textures if they have them
@@ -111,7 +118,11 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 
 			material.BCRTexture?.MarkUsed( 4096 );
 			material.NHOTexture?.MarkUsed( 4096 );
+
+			displacement = MathF.Max( displacement, MathF.Abs( material.DisplacementScale ) );
 		}
+
+		_so.HeightMargin = UseVertexDisplacement ? displacement : 0.0f;
 	}
 
 	protected override void OnTagsChanged()
@@ -262,6 +273,7 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 			.Finish();
 
 		UpdateHoleState( new RectInt( 0, 0, Storage.Resolution, Storage.Resolution ) );
+		UpdateHeightData( wait: true );
 		RebakeNormalMap();
 	}
 }

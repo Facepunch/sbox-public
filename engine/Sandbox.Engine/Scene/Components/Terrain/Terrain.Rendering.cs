@@ -17,6 +17,33 @@ public partial class Terrain
 
 	private TerrainClipmapSceneObject _so { get; set; }
 
+	// The camera nodes are picked for
+	CameraComponent ClipCamera => Scene.IsEditor ? Application.Editor.Camera : Scene.Camera;
+
+	// A 60 degree horizontal field of view at 16:9 on a 1080p screen, before there's a camera
+	const float DefaultTanHalfVerticalFov = 0.3248f;
+	const float DefaultScreenHeight = 1080.0f;
+
+	// The camera's screen height in pixels over 2 tan(fov/2): the pixels a unit spans at unit distance
+	float ProjectionScale()
+	{
+		var cam = ClipCamera;
+		float tanHalf = DefaultTanHalfVerticalFov, height = DefaultScreenHeight;
+		if ( cam.IsValid() )
+		{
+			var size = cam.ScreenRect.Size;
+			if ( size.y > 0 ) height = size.y;
+			if ( !cam.Orthographic )
+			{
+				tanHalf = MathF.Tan( cam.FieldOfView.DegreeToRadian() * 0.5f );
+				if ( cam.FovAxis == CameraComponent.Axis.Horizontal && size.x > 0 )
+					tanHalf *= size.y / size.x;
+			}
+		}
+
+		return height / (2.0f * tanHalf);
+	}
+
 	// World units between heightmap texels
 	float UnitsPerTexel => Storage.TerrainSize / Storage.Resolution;
 
@@ -78,16 +105,15 @@ public partial class Terrain
 		Assert.NotNull( Scene );
 
 		BackupRenderAttributes( _so?.Attributes );
+
+		// A bake queued on the old scene object, not run yet, goes with it: bake again on the new one
+		if ( _so is not null && _normalBakeCs is not null )
+			_normalBakeDirty = true;
+
 		_so?.Delete();
 		_so = null;
 
 		var material = MaterialOverride ?? Material.Load( "materials/core/terrain.vmat" );
-
-		// Extent must be a whole number of blocks per side; snap it down if it isn't.
-		int blocksPerSide = Math.Max( 1, ClipMapLodExtentTexels / BlockSize );
-		int extentCells = blocksPerSide * BlockSize;
-
-		var meshlets = TerrainClipmap.BuildLayout( ClipMapLodLevels, extentCells, BlockSize );
 
 		_so = new TerrainClipmapSceneObject( Scene.SceneWorld )
 		{
@@ -96,8 +122,8 @@ public partial class Terrain
 		};
 
 		// How many of the finest LOD levels carry the subdivided (displaceable) mesh
-		int displacedLevels = SubdivisionFactor > 1 ? Math.Min( SubdivisionLodCount, ClipMapLodLevels ) : 0;
-		_so.Build( meshlets, BlockSize, SubdivisionFactor, displacedLevels, material );
+		int displacedLevels = SubdivisionFactor > 1 ? SubdivisionLodCount : 0;
+		_so.Build( SubdivisionFactor, displacedLevels, material );
 
 		_so.Tags.SetFrom( GameObject.Tags );
 		_so.Transform = WorldTransform;
@@ -117,16 +143,16 @@ public partial class Terrain
 		_so.Attributes.SetCombo( "D_GRID", Storage?.Materials.Count == 0 );
 
 		_so.Attributes.Set( "TerrainHasHoles", _hasHoles );
+		_so.HeightBounds = _heightBounds;
+		_so.LodTree = _lodTree;
 
 		_so.Attributes.Set( "Terrain", TerrainBuffer );
 		_so.Attributes.Set( "TerrainMaterials", MaterialsBuffer );
-		TerrainClipmap.GetMorphBand( extentCells, BlockSize, out float morphStartCells, out float morphEndCells );
-		_so.Attributes.Set( "ClipMorphStartCells", morphStartCells );
-		_so.Attributes.Set( "ClipMorphEndCells", morphEndCells );
 
-		// Displacement fades to zero by the outer edge of the subdivided region, so the flat far tier never abuts displaced terrain
-		float fadeDist = (extentCells / 2.0f) * UnitsPerTexel * (1 << (Math.Max( displacedLevels, 1 ) - 1));
+		// Displacement fades to zero at this distance; nodes nearer count it as error, so they're fine enough to show it
+		float fadeDist = DisplacementFadeTexels * UnitsPerTexel * (1 << (Math.Max( displacedLevels, 1 ) - 1));
 		_so.Attributes.Set( "DisplacementFadeDist", fadeDist );
+		_so.DisplacementDistance = fadeDist;
 
 		// We want these accessible globally too, probably
 		Scene.RenderAttributes.Set( "Terrain", TerrainBuffer );
@@ -207,6 +233,63 @@ public partial class Terrain
 		{
 			_so.UnitsPerTexel = UnitsPerTexel;
 			_so.HeightScale = Storage.TerrainHeight;
+		}
+	}
+
+	// Texels from the camera that vertex displacement fades out over, at the finest subdivided level
+	const int DisplacementFadeTexels = 128;
+
+	// Tile heights for culling and node errors for picking LODs, from the CPU heightmap. The errors are rebuilt off the main
+	// thread after an edit.
+	TerrainHeightBounds _heightBounds;
+	TerrainLodTree _lodTree;
+	System.Threading.Tasks.Task<TerrainLodTree> _lodTreeBuild;
+	bool _lodTreeStale;
+
+	/// <summary>Rebuild the height data from the CPU heightmap. The node errors are built now when <paramref name="wait"/>, else off the main thread.</summary>
+	void UpdateHeightData( bool wait )
+	{
+		_heightBounds = TerrainHeightBounds.Build( Storage.HeightMap, Storage.Resolution );
+		if ( _so.IsValid() ) _so.HeightBounds = _heightBounds;
+
+		if ( !wait )
+		{
+			RebuildLodTree();
+			return;
+		}
+
+		_lodTree = TerrainLodTree.Build( Storage.HeightMap, Storage.Resolution );
+	}
+
+	void RebuildLodTree()
+	{
+		if ( _lodTreeBuild is { IsCompleted: false } )
+		{
+			_lodTreeStale = true;
+			return;
+		}
+
+		var heights = Storage.HeightMap;
+		int resolution = Storage.Resolution;
+		_lodTreeBuild = System.Threading.Tasks.Task.Run( () => TerrainLodTree.Build( heights, resolution ) );
+	}
+
+	// Take a finished error build, then start the one an edit during it asked for
+	void ApplyLodTree()
+	{
+		if ( _lodTreeBuild is not { IsCompleted: true } build )
+			return;
+
+		_lodTreeBuild = null;
+		if ( build.IsFaulted )
+			Log.Warning( build.Exception, "Terrain LOD errors failed to build" );
+		else if ( Storage is not null && build.Result.Source == Storage.HeightMap )
+			_lodTree = build.Result;
+
+		if ( _lodTreeStale && Storage is not null )
+		{
+			_lodTreeStale = false;
+			RebuildLodTree();
 		}
 	}
 
