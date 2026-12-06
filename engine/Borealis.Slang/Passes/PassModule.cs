@@ -578,6 +578,8 @@ public sealed partial class PassModule
 
 	readonly System.Collections.Concurrent.ConcurrentDictionary<ValuesKey, string> keys = new();
 
+	internal static bool UsesOrdinalNames( Dictionary<string, int> d ) => ReferenceEquals( d.Comparer, StringComparer.Ordinal ) || ReferenceEquals( d.Comparer, EqualityComparer<string>.Default );
+
 	/// <summary>A set of values compared by what it holds, names ordinal: the same names with the same values are equal.</summary>
 	readonly struct ValuesKey( Dictionary<string, int> values ) : IEquatable<ValuesKey>
 	{
@@ -596,8 +598,8 @@ public sealed partial class PassModule
 		{
 			if ( hash != other.hash || values.Count != other.values.Count ) return false;
 			// Looked up in the one compared by ordinal (the kept copy), so names differing in case aren't the same
-			var (these, those) = Ordinal( other.values ) ? (values, other.values) : (other.values, values);
-			if ( !Ordinal( those ) ) return false;
+			var (these, those) = UsesOrdinalNames( other.values ) ? (values, other.values) : (other.values, values);
+			if ( !UsesOrdinalNames( those ) ) return false;
 			foreach ( var (name, value) in these )
 			{
 				if ( !those.TryGetValue( name, out var v ) || v != value ) return false;
@@ -605,8 +607,6 @@ public sealed partial class PassModule
 
 			return true;
 		}
-
-		static bool Ordinal( Dictionary<string, int> d ) => ReferenceEquals( d.Comparer, StringComparer.Ordinal ) || ReferenceEquals( d.Comparer, EqualityComparer<string>.Default );
 
 		public override bool Equals( object obj ) => obj is ValuesKey other && Equals( other );
 
@@ -1353,12 +1353,16 @@ internal static partial class PassPreprocessor
 	/// </summary>
 	public static string Evaluate( string expression, IReadOnlyDictionary<string, int> values )
 	{
-		var defines = new Dictionary<string, string>( StringComparer.Ordinal );
-		foreach ( var (name, value) in values ) defines[name] = value.ToString( CultureInfo.InvariantCulture );
+		// Shader identifiers are case-sensitive even when the caller's dictionary is not.
+		if ( values is not Dictionary<string, int> combos || !PassModule.UsesOrdinalNames( combos ) )
+		{
+			combos = new Dictionary<string, int>( values.Count, StringComparer.Ordinal );
+			foreach ( var (name, value) in values ) combos[name] = value;
+		}
 
 		try
 		{
-			var result = new Parser( expression, defines, symbols: true ).Run();
+			var result = new Parser( expression, null, symbols: true, combos: combos ).Run();
 			return result.Symbol ?? result.Number?.ToString( "R", CultureInfo.InvariantCulture );
 		}
 		catch ( FormatException )
@@ -1394,7 +1398,7 @@ internal static partial class PassPreprocessor
 	/// Precedence climbing over C's operators. Unknown identifiers are 0, or names when <c>symbols</c>. A define's value is
 	/// parsed by a nested parser <paramref name="depth"/> deep: past <see cref="MaxExpansion"/> it's taken as a cycle.
 	/// </summary>
-	sealed class Parser( string text, Dictionary<string, string> defines, bool symbols, int depth = 0 )
+	sealed class Parser( string text, Dictionary<string, string> defines, bool symbols, int depth = 0, Dictionary<string, int> combos = null )
 	{
 		/// <summary>Defines expanded inside one another before an expression counts as expanding without end.</summary>
 		public const int MaxExpansion = 32;
@@ -1493,7 +1497,7 @@ internal static partial class PassPreprocessor
 						if ( parenthesized ) Next();
 						var name = Next();
 						if ( parenthesized && Next() != ")" ) throw new FormatException( $"unbalanced defined( in {text}" );
-						return Value.Of( defines.ContainsKey( name ) ? 1 : 0 );
+						return Value.Of( (combos?.ContainsKey( name ) ?? defines.ContainsKey( name )) ? 1 : 0 );
 					}
 			}
 
@@ -1501,7 +1505,11 @@ internal static partial class PassPreprocessor
 			if ( token == "true" ) return Value.Of( 1 );
 			if ( token == "false" ) return Value.Of( 0 );
 
-			if ( defines.TryGetValue( token, out var definition ) )
+			if ( combos is not null )
+			{
+				if ( combos.TryGetValue( token, out var value ) ) return Value.Of( value );
+			}
+			else if ( defines.TryGetValue( token, out var definition ) )
 			{
 				if ( depth >= MaxExpansion ) throw new FormatException( $"{token} expands without end" );
 				return new Parser( definition.Length == 0 ? "1" : definition, defines, symbols, depth + 1 ).Run();
