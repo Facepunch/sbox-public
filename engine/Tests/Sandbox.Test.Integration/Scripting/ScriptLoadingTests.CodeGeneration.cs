@@ -365,4 +365,49 @@ public partial class ScriptLoadingTests
 		Assert.IsTrue( edited.Success, string.Join( "\n", edited.Diagnostics ) );
 		Assert.AreEqual( 1, Game.Scripting.Globals.Get<int>( "CompanionStarts" ) );
 	}
+
+	/// <summary>
+	/// Ordinary companion types keep their authored source identity and edits when a networking
+	/// target in the same batch needs their declarations for semantic analysis.
+	/// </summary>
+	[TestMethod]
+	public void NetworkingGenerationReusesDeclarationCompanions()
+	{
+		const string path = "folder/ordinary source";
+		var sources = new Dictionary<string, string>
+		{
+			[path] = "\r\n// Companion value.\r\npublic class PlainPeer : Component { public static int Read() => 3; }",
+			["network.csx"] = "public class SyncedPeer : PlainPeer { [Sync] public int Level { get; set; } }"
+		};
+
+		var initial = Game.Scripting.LoadFiles( sources );
+		Assert.IsTrue( initial.Success, string.Join( "\n", initial.Diagnostics ) );
+		var peer = Game.TypeLibrary.GetType( "SyncedPeer" ).TargetType;
+		var location = Game.TypeLibrary.GetType( peer.BaseType ).GetAttribute<Sandbox.Internal.SourceLocationAttribute>();
+		Assert.AreEqual( path, location.Path );
+		Assert.AreEqual( 3, location.Line );
+
+		sources[path] = sources[path].Replace( "=> 3", "=> 7" );
+		var edit = Game.Scripting.LoadFiles( sources );
+		Assert.IsTrue( edit.Success, string.Join( "\n", edit.Diagnostics ) );
+		Assert.AreEqual( 7, Game.Scripting.Run<int>( "return PlainPeer.Read();" ) );
+	}
+
+	/// <summary>
+	/// A directive inside a companion can override the authored path and line for a generator diagnostic.
+	/// </summary>
+	[TestMethod]
+	public void NetworkingGenerationKeepsCompanionDirectives()
+	{
+		var result = Game.Scripting.LoadFiles( new Dictionary<string, string>
+		{
+			["ordinary"] = "#pragma warning disable CS0168\r\n#line default\r\n#line 92 \"workshop/original.csx\"\r\n#error Broken companion\r\npublic class PlainPeer { }",
+			["network.csx"] = "class NetworkMarker : Component { [Sync] public int Value { get; set; } }"
+		} );
+
+		Assert.IsFalse( result.Published );
+		var error = result.Diagnostics.Single( diagnostic => diagnostic.Code == "SCR_CODEGEN" );
+		Assert.AreEqual( "workshop/original.csx", error.FilePath );
+		Assert.AreEqual( 92, error.Line );
+	}
 }

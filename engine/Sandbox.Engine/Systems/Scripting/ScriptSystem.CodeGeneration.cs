@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Text;
 using System.Threading;
 
 namespace Sandbox;
@@ -13,6 +14,7 @@ public sealed partial class ScriptSystem
 	private Dictionary<string, string> _compiledFiles = new( StringComparer.Ordinal );
 	[SkipHotload] private Dictionary<string, ParsedScriptSource> _parsedFiles = new( StringComparer.Ordinal );
 	private bool _publishingGeneratedFiles;
+	private static readonly CSharpParseOptions CompanionParseOptions = CSharpParseOptions.Default;
 	private static readonly CSharpParseOptions ScriptParseOptions = new( LanguageVersion.CSharp14, kind: SourceCodeKind.Script );
 
 	internal sealed record ParsedScriptSource( string Source, CompilationUnitSyntax Root, bool HasNetworkingAttributes );
@@ -67,10 +69,29 @@ public sealed partial class ScriptSystem
 		return parsed;
 	}
 
-	private static ParsedScriptSource ParseOneScriptFile( string path, string source, CancellationToken token )
+	/// <summary>
+	/// Shares authored syntax with Breen. Rewritten networking sources and generated files
+	/// must use the text that will actually be published.
+	/// </summary>
+	private static Breen.ScriptDocument CreateFileDocument( string path, string source, Dictionary<string, ParsedScriptSource> parsed )
 	{
-		var root = (CompilationUnitSyntax)CSharpSyntaxTree.ParseText( source, ScriptParseOptions, path, cancellationToken: token ).GetRoot( token );
-		bool hasNetworkingAttributes = source.Contains( '[' )
+		return parsed.TryGetValue( path, out var authored ) && ReferenceEquals( source, authored.Source )
+			? Breen.ScriptDocument.FromSyntaxTree( authored.Root.SyntaxTree )
+			: Breen.ScriptDocument.Parse( source, path );
+	}
+
+	internal static ParsedScriptSource ParseOneScriptFile( string path, string source, CancellationToken token )
+	{
+		// A regular declaration tree can also supply companion type information. Keep the script
+		// parser for statements, directives and errors, where the two grammars or line mappings differ.
+		var tree = CSharpSyntaxTree.ParseText( source, CompanionParseOptions, path, Encoding.UTF8, token );
+		var root = tree.GetCompilationUnitRoot( token );
+		if ( CompanionParseOptions.LanguageVersion != ScriptParseOptions.LanguageVersion ||
+			root.ContainsDiagnostics || root.ContainsDirectives || !root.Members.All( IsTypeDeclaration ) )
+		{
+			root = CSharpSyntaxTree.ParseText( source, ScriptParseOptions, path, cancellationToken: token ).GetCompilationUnitRoot( token );
+		}
+		bool hasNetworkingAttributes = TypeLibraryScriptResolver.MayContainNetworkingAttribute( source )
 			&& root.DescendantNodes().OfType<AttributeSyntax>().Any( attribute =>
 				TypeLibraryScriptResolver.IsNetworkingAttributeName(
 					string.Concat( attribute.Name.DescendantTokens().Select( t => t.ValueText ) ) ) );
@@ -132,8 +153,17 @@ public sealed partial class ScriptSystem
 						inputPath = $"__script_companion_{companionIndex++}.csx";
 					} while ( !inputPaths.Add( inputPath ) );
 
-					declarations = $"#line 1 {SymbolDisplay.FormatLiteral( path, true )}\n" + declarations;
-					generator.AddCompanionFile( inputPath, declarations );
+					var lineDirective = $"#line 1 {SymbolDisplay.FormatLiteral( path, true )}\n";
+					if ( root.SyntaxTree.Options.Kind == SourceCodeKind.Regular )
+					{
+						var prefix = SyntaxFactory.ParseLeadingTrivia( lineDirective );
+						var mapped = root.WithLeadingTrivia( prefix.AddRange( root.GetLeadingTrivia() ) );
+						generator.AddCompanionTree( inputPath, CSharpSyntaxTree.Create( mapped, CompanionParseOptions, inputPath, Encoding.UTF8 ) );
+					}
+					else
+					{
+						generator.AddCompanionFile( inputPath, lineDirective + declarations );
+					}
 				}
 				else
 				{

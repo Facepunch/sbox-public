@@ -163,14 +163,14 @@ public sealed partial class Dresser
 
 		bool acceptsClothing = AllowedSlots != Sandbox.Clothing.Slots.None;
 		TagSet tags = new();
-		tags.Add( _activeBody?.BodyTags );
+		tags.Add( ActiveBody?.BodyTags );
 
 		if ( acceptsClothing )
 			tags.Add( "human" );
 
 		var set = outfit.Clothing?
 			.Where( x => IsValidClothing( x, tags ) )
-			.Where( x => !x.Clothing.ReplacesBody || x.Clothing == _activeBody )
+			.Where( x => !x.Clothing.ReplacesBody || x.Clothing == ActiveBody )
 			.ToList() ?? new();
 
 		// Body materials are shared with compatible clothing. Material-only clothing can override them.
@@ -270,11 +270,7 @@ public sealed partial class Dresser
 				r.MaterialGroup = c.MaterialGroup;
 
 			if ( c.AllowTintSelect )
-			{
-				var tintValue = entry.Tint?.Clamp( 0, 1 ) ?? c.TintDefault;
-				var tintColor = c.TintSelection.Evaluate( tintValue );
-				r.Tint = tintColor;
-			}
+				r.Tint = c.GetTintColor( entry.Tint );
 
 			go.Enabled = true;
 		}
@@ -412,7 +408,7 @@ public sealed partial class Dresser
 		if ( clothing.ReplacesBody )
 			return IsValidBodyReplacement( clothing );
 
-		if ( AllowedSlots == Sandbox.Clothing.Slots.None || (_activeBody is not null && !_activeBody.CanWear( clothing )) )
+		if ( AllowedSlots == Sandbox.Clothing.Slots.None || (ActiveBody is not null && !ActiveBody.CanWear( clothing )) )
 			return false;
 
 		var model = clothing.GetModel( Enumerable.Empty<Sandbox.Clothing>(), tags );

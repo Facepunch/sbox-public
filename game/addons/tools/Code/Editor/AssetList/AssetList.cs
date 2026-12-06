@@ -770,12 +770,7 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 				}
 				else
 				{
-					// Move File
-					if ( System.IO.Path.GetFullPath( file ) == System.IO.Path.GetFullPath( destinationFile ) )
-						continue;
-
-					if ( ev.HasCtrl ) System.IO.File.Copy( file, destinationFile );
-					else System.IO.File.Move( file, destinationFile );
+					AssetBrowser.DropFile( file, destinationFile, ev.Action );
 				}
 			}
 			else

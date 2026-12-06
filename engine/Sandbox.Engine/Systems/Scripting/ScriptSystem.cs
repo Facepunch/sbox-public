@@ -83,10 +83,21 @@ public sealed partial class ScriptSystem
 		_runtime = new( new()
 		{
 			Resolver = _resolver,
+			RequireListedEnumFields = ScriptFrameworkApi.RequiresListedEnumFields,
 			DefaultNamespaces = ["Sandbox"],
 			CacheCapacity = CacheCapacity,
 			GlobalStaticTypes = [typeof( Internal.GlobalGameNamespace )],
-			ExtensionTypes = [typeof( SandboxSystemExtensions ), typeof( Enumerable ), typeof( MathX ), typeof( SandboxGameExtensions )]
+			ExtensionTypes =
+			[
+				typeof( SandboxSystemExtensions ),
+				typeof( Enumerable ),
+				typeof( MathX ),
+				typeof( SandboxGameExtensions ),
+				typeof( System.Collections.Generic.CollectionExtensions ),
+				typeof( MemoryExtensions ),
+				typeof( System.Net.Http.Json.HttpContentJsonExtensions ),
+				typeof( System.Text.Json.JsonSerializer ),
+			]
 		} );
 		Globals = new( this );
 		_runtime.SetStore( "global", Globals.Instance );
@@ -99,6 +110,7 @@ public sealed partial class ScriptSystem
 		{
 			Name = "Sandbox.Game.Scripts",
 			ReuseUnchangedAssembly = true,
+			AllowAdditionalAssemblies = true,
 			CanReuseAssembly = CanReuseAssembly,
 			DeclarationAttributes = DeclarationAttributes,
 			DeclarationAttributesKey = declaration => DeclarationAttributesKey( declaration ),

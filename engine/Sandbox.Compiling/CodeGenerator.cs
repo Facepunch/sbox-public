@@ -15,7 +15,9 @@ namespace Sandbox;
 /// </summary>
 public sealed class CodeGenerator
 {
-	private readonly Dictionary<string, (string Contents, bool IsCompanion)> files = new( StringComparer.OrdinalIgnoreCase );
+	private readonly record struct Input( string Contents, bool IsCompanion, SyntaxTree Tree = null );
+
+	private readonly Dictionary<string, Input> files = new( StringComparer.OrdinalIgnoreCase );
 	private readonly HashSet<MetadataReference> references = new();
 
 	/// <summary>
@@ -46,26 +48,42 @@ public sealed class CodeGenerator
 	/// <summary>
 	/// Adds or replaces source at a project-relative path. No file is read from disk.
 	/// </summary>
-	public void AddFile( string path, string contents ) => AddFile( path, contents, isCompanion: false );
+	public void AddFile( string path, string contents ) => SetText( path, contents, isCompanion: false );
 
 	/// <summary>
 	/// Adds or replaces source used only for semantic analysis and parse diagnostics.
 	/// </summary>
-	internal void AddCompanionFile( string path, string contents ) => AddFile( path, contents, isCompanion: true );
+	internal void AddCompanionFile( string path, string contents ) => SetText( path, contents, isCompanion: true );
 
-	private void AddFile( string path, string contents, bool isCompanion )
+	/// <summary>
+	/// Adds parsed C# companion declarations. Generation reparses the tree's text if its options
+	/// differ from the snapshot, so conditional compilation and diagnostics follow the generator's settings.
+	/// </summary>
+	internal void AddCompanionTree( string path, SyntaxTree tree )
+	{
+		ArgumentNullException.ThrowIfNull( tree );
+		path = NormalizePath( path );
+		if ( tree is not CSharpSyntaxTree || !IsCSharpPath( path ) )
+		{
+			throw new ArgumentException( "Expected a C# syntax tree and a .cs or .csx path." );
+		}
+
+		files[path] = new( null, true, tree );
+	}
+
+	private static bool IsCSharpPath( string path ) =>
+		path.EndsWith( ".cs", StringComparison.OrdinalIgnoreCase ) || path.EndsWith( ".csx", StringComparison.OrdinalIgnoreCase );
+
+	private void SetText( string path, string contents, bool isCompanion )
 	{
 		ArgumentNullException.ThrowIfNull( contents );
 		path = NormalizePath( path );
-		var extension = Path.GetExtension( path );
-		if ( !extension.Equals( ".cs", StringComparison.OrdinalIgnoreCase )
-			&& !extension.Equals( ".csx", StringComparison.OrdinalIgnoreCase )
-			&& !extension.Equals( ".razor", StringComparison.OrdinalIgnoreCase ) )
+		if ( !IsCSharpPath( path ) && !path.EndsWith( ".razor", StringComparison.OrdinalIgnoreCase ) )
 		{
 			throw new ArgumentException( "Expected a .cs, .csx or .razor file.", nameof( path ) );
 		}
 
-		files[path] = (contents, isCompanion);
+		files[path] = new( contents, isCompanion );
 	}
 
 	/// <summary>
@@ -110,26 +128,26 @@ public sealed class CodeGenerator
 		return Task.Run( () => Generate( compilation, inputs, rootNamespace, parseOptions, profile, cancellationToken ), cancellationToken );
 	}
 
-	private static Result Generate( CSharpCompilation compilation, KeyValuePair<string, (string Contents, bool IsCompanion)>[] inputs,
+	private static Result Generate( CSharpCompilation compilation, KeyValuePair<string, Input>[] inputs,
 		string rootNamespace, CSharpParseOptions parseOptions, Generator.CodeGenProfile profile, CancellationToken cancellationToken )
 	{
 		var diagnostics = new List<Diagnostic>();
 		var sourcePaths = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
 		HashSet<string> companionOutputs = null;
-		var parseInputs = new List<(string OutputPath, string SourcePath, string Text)>( inputs.Length );
+		var parseInputs = new List<(string OutputPath, string SourcePath, Input File)>( inputs.Length );
 
-		foreach ( var (path, (contents, isCompanion)) in inputs )
+		foreach ( var (path, input) in inputs )
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			var outputPath = path;
-			var text = contents;
+			var file = input;
 			if ( path.EndsWith( ".razor", StringComparison.OrdinalIgnoreCase ) )
 			{
-				var document = Razor.RazorProcessor.GenerateDocument( contents, path, rootNamespace );
-				text = document.GeneratedCode;
+				var document = Razor.RazorProcessor.GenerateDocument( input.Contents, path, rootNamespace );
+				file = input with { Contents = document.GeneratedCode };
 				// The existing generator recognizes this naming convention and preserves Razor's own line mappings.
 				outputPath = $"_gen_{Path.GetFileName( path )}_{path.FastHash():x}.cs";
-				var source = SourceText.From( contents );
+				var source = SourceText.From( input.Contents );
 				foreach ( var diagnostic in document.Diagnostics )
 				{
 					var span = diagnostic.Span;
@@ -148,8 +166,8 @@ public sealed class CodeGenerator
 				continue;
 			}
 
-			parseInputs.Add( (outputPath, path, text) );
-			if ( isCompanion )
+			parseInputs.Add( (outputPath, path, file) );
+			if ( input.IsCompanion )
 			{
 				companionOutputs ??= new( StringComparer.OrdinalIgnoreCase );
 				companionOutputs.Add( outputPath );
@@ -157,7 +175,15 @@ public sealed class CodeGenerator
 		}
 
 		var trees = ParseFiles( parseInputs, item =>
-			CSharpSyntaxTree.ParseText( item.Text, parseOptions, item.OutputPath, Encoding.UTF8, cancellationToken ), cancellationToken );
+		{
+			if ( item.File.Tree is not { } tree )
+			{
+				return CSharpSyntaxTree.ParseText( item.File.Contents, parseOptions, item.OutputPath, Encoding.UTF8, cancellationToken );
+			}
+
+			return tree.Options.Equals( parseOptions ) ? tree.WithFilePath( item.OutputPath )
+				: CSharpSyntaxTree.ParseText( tree.GetText( cancellationToken ), parseOptions, item.OutputPath, cancellationToken );
+		}, cancellationToken );
 
 		for ( int i = 0; i < parseInputs.Count; i++ )
 		{

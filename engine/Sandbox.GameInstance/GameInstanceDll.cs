@@ -13,6 +13,8 @@ namespace Sandbox;
 
 internal partial class GameInstanceDll : Engine.IGameInstanceDll
 {
+	static readonly ProfileScope ResetEnvironmentScope = new( "GameInstanceDll.ResetEnvironment" );
+
 	public static GameInstanceDll Current { get; private set; }
 
 	public static GameInstance gameInstance;
@@ -36,8 +38,13 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 	private CancellationTokenSource _loadGameCts;
 	private Task<bool> _loadGameTask;
 
+	/// <summary>
+	/// Set up the game context, file mounts and package loader.
+	/// </summary>
 	public void Bootstrap()
 	{
+		using var timing = ProfileScope.Open( "GameInstanceDll.Bootstrap" );
+
 		Current = this;
 		Sandbox.WorkshopItems.Current = WorkshopItems;
 
@@ -90,8 +97,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 	public async Task Initialize()
 	{
-		using ( ProfileScope.Open( "game_instance.reset_environment" ) )
-			ResetEnvironment();
+		ResetEnvironment();
 
 		Networking.StartThread();
 
@@ -143,6 +149,8 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 	/// </summary>
 	public void ResetEnvironment()
 	{
+		using var timing = ResetEnvironmentScope.Start();
+
 		var hadPreviousEnvironment = gameLoadStarted || gameInstance is not null || DidMountNetworkedFiles
 			|| AssemblyEnroller?.GetLoadedAssemblies().Length > 0;
 		gameLoadStarted = false;
@@ -879,6 +887,12 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			//
 			if ( flags.Contains( GameLoadingFlags.Host ) )
 			{
+				if ( GlobalContext.Current.ExistingScripting is { } scripting )
+				{
+					Api.Activity.LoadStage( "scripts" );
+					await scripting.PrepareStartupMethodsAsync( ct );
+					ct.ThrowIfCancellationRequested();
+				}
 				Api.Activity.LoadStage( "scene" );
 
 				// The scene loads synchronously, so the title shown until it returns is whatever the last frame drew

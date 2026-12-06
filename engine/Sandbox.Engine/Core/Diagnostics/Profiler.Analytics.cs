@@ -35,7 +35,7 @@ internal static partial class Profiler
 
 	internal sealed class Analytic : IDisposable
 	{
-		const int MaxSpans = 64;
+		const int MaxSpans = 256;
 		readonly Func<int> elapsed;
 		readonly string origin;
 		readonly ulong mainThread;
@@ -79,9 +79,6 @@ internal static partial class Profiler
 				MinimumSpanTicks = Native.Frequency() / 100,
 				PendingBudgetBytes = 32 * 1024 * 1024
 			};
-
-			// A minimized or stalled client may never draw a usable frame. Its elapsed metric can outlive the detailed capture.
-			builder.Deadline = builder.Start + 120 * Native.Frequency();
 
 			activeAnalytic = this;
 			try

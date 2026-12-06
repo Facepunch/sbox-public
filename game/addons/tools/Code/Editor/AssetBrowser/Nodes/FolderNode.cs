@@ -157,14 +157,7 @@ partial class FolderNode : TreeNode<LocalAssetBrowser.Location>
 				}
 				else
 				{
-					// Move File
-					if ( System.IO.Path.GetFullPath( file ) == System.IO.Path.GetFullPath( destinationFile ) )
-						continue;
-
-					if ( dropAction == DropAction.Copy )
-						System.IO.File.Copy( file, destinationFile );
-					else
-						System.IO.File.Move( file, destinationFile );
+					AssetBrowser.DropFile( file, destinationFile, dropAction );
 				}
 			}
 			else

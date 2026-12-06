@@ -199,6 +199,17 @@
                                 </div>
                             }
                         </div>
+
+                        @if ( WornSkin is { AllowTintSelect: true } skin )
+                        {
+                            var tint = new Tint( skin );
+                            <div class="settings">
+                                <div class="setting">
+                                    <label class="name">Skin colour</label>
+                                    <ColorSwatchPicker Gradient=@skin.TintSelection Value:bind=@tint.Value />
+                                </div>
+                            </div>
+                        }
                     }
                     else if ( OnTabs && On == Tab.Workshop )
                     {

@@ -76,7 +76,8 @@ public class CollectionAddButton : IconButton
 			var asset = await dataAsset.GetAssetAsync();
 			if ( asset is null ) continue;
 			var resource = asset.LoadResource();
-			if ( resource is null ) continue;
+			if ( !parentType.IsInstanceOfType( resource ) ) continue;
+
 			Collection.Add( resource );
 		}
 	}

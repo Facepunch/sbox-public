@@ -14,6 +14,8 @@ public sealed partial class Material : Resource
 	/// </summary>
 	internal static void Preload()
 	{
+		using var timing = ProfileScope.Open( "Material.Preload" );
+
 		RuntimeHelpers.RunClassConstructor( typeof( UI ).TypeHandle );
 	}
 

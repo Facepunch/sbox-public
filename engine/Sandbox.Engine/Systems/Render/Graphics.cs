@@ -37,6 +37,8 @@ public static partial class Graphics
 	/// </summary>
 	internal static void Initialize( bool draw )
 	{
+		using var timing = ProfileScope.Open( "Graphics.Initialize" );
+
 		IsAvailable = draw;
 
 		if ( IsAvailable && RenderBackend.Default is HeadlessRenderBackend )

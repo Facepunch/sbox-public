@@ -2,7 +2,7 @@
 
 namespace Facepunch.Steps;
 
-internal class BuildManaged( bool clean = false )
+internal class BuildManaged( bool clean, BuildConfiguration configuration )
 {
 	internal ExitCode Run() => BuildDisplay.Run( "Build managed code", () =>
 	{
@@ -115,6 +115,17 @@ internal class BuildManaged( bool clean = false )
 					var extension = OperatingSystem.IsWindows() ? ".exe" : "";
 					File.Copy( Path.Combine( output, name + extension ), Path.Combine( rootDir, "game", name + extension ), true );
 					BuildDisplay.Progress( ++completedLaunchers, launcherProjects.Length );
+				}
+
+				if ( configuration == BuildConfiguration.Retail && OperatingSystem.IsWindows() )
+				{
+					BuildDisplay.Status( "Precompile the script runtime and C# parser" );
+					var artifacts = Path.Combine( publishRoot, "script-runtime" );
+					if ( !Utility.RunDotnetCommand( engineDir,
+						$"publish Tools/ScriptRuntimeImages/ScriptRuntimeImages.csproj -c Release -r {launcherRid} --artifacts-path \"{artifacts}\"" ) )
+					{
+						return ExitCode.Failure;
+					}
 				}
 
 				Directory.Delete( publishRoot, true );

@@ -1,0 +1,48 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "AllowedSlots": "All",
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "Title": "In Memoriam Shirt",
+  "Subtitle": null,
+  "Type": "Clothing",
+  "Category": "TShirt",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/tshirt/in_memoriam_tshirt/in_memoriam_tshirt_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/tshirt/in_memoriam_tshirt/in_memoriam_tshirt_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Chest, LeftArm, RightArm",
+  "SlotsOver": "None",
+  "HideBody": "Chest",
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 894424,
+  "Icon": {
+    "Path": "models/clothing/tshirt/in_memoriam_tshirt/in_memoriam_tshirt.clothing.vtex",
+    "Mode": "Chest",
+    "UsePositionOffset": true,
+    "PositionOffset": "28.8499985,1.74000001,2.96999979"
+  },
+  "__references": [],
+  "__version": 0
+}

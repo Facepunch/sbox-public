@@ -150,20 +150,27 @@ namespace Sandbox.Engine
 		/// <returns>A <see cref="Task"/> which completes when the connection is established, or throws if it failed to connect.</returns>
 		public async Task Connect( string websocketUri, CancellationToken ct = default )
 		{
-			EnsureNotDisposed();
+			ClientWebSocket socket;
+			CancellationToken lifetime;
+			lock ( this )
+			{
+				socket = _socket ?? throw new ObjectDisposedException( nameof( WebSocket ) );
+				lifetime = _cts.Token;
+			}
 
-			if ( _socket.State != WebSocketState.None )
+			if ( socket.State != WebSocketState.None )
 			{
 				throw new InvalidOperationException( "Connect may only be called once per WebSocket instance." );
 			}
 
 			var uri = ParseWebSocketUri( websocketUri );
 
-			using var linkedCt = CancellationTokenSource.CreateLinkedTokenSource( _cts.Token, ct );
-			await _socket.ConnectAsync( uri, linkedCt.Token );
+			using var linkedCt = CancellationTokenSource.CreateLinkedTokenSource( lifetime, ct );
+			await socket.ConnectAsync( uri, linkedCt.Token );
 
-			SendLoop();
-			ReceiveLoop();
+			lifetime.ThrowIfCancellationRequested();
+			SendLoop( socket, lifetime );
+			ReceiveLoop( socket, lifetime );
 		}
 
 		/// <summary>
@@ -249,10 +256,8 @@ namespace Sandbox.Engine
 			return _outgoing.Writer.WriteAsync( message, _cts.Token );
 		}
 
-		private async void ReceiveLoop()
+		private async void ReceiveLoop( ClientWebSocket socket, CancellationToken ct )
 		{
-			var ct = _cts.Token;
-
 			while ( !ct.IsCancellationRequested )
 			{
 				byte[] buffer = null;
@@ -268,7 +273,7 @@ namespace Sandbox.Engine
 					while ( true )
 					{
 						var receiveSegment = new ArraySegment<byte>( buffer, offset, buffer.Length - length );
-						var result = await _socket.ReceiveAsync( receiveSegment, ct );
+						var result = await socket.ReceiveAsync( receiveSegment, ct );
 						if ( result.MessageType == WebSocketMessageType.Close )
 						{
 							Disconnect( result.CloseStatus, result.CloseStatusDescription );
@@ -349,10 +354,8 @@ namespace Sandbox.Engine
 			}
 		}
 
-		private async void SendLoop()
+		private async void SendLoop( ClientWebSocket socket, CancellationToken ct )
 		{
-			var ct = _cts.Token;
-
 			while ( !ct.IsCancellationRequested )
 			{
 				byte[] data = null;
@@ -362,7 +365,7 @@ namespace Sandbox.Engine
 					var message = await _outgoing.Reader.ReadAsync( ct );
 					data = message.Data.Array;
 
-					await _socket.SendAsync( message.Data, message.Type, true, ct );
+					await socket.SendAsync( message.Data, message.Type, true, ct );
 				}
 				catch ( Exception e )
 				{

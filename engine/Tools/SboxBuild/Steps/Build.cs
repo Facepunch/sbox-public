@@ -52,7 +52,9 @@ internal static class Build
 		}
 
 		if ( !skipManaged )
-			yield return ("Managed", new BuildManaged( clean ).Run);
+		{
+			yield return ("Managed", new BuildManaged( clean, config ).Run);
+		}
 	}
 
 	internal static bool IsPublicSourceDistribution()

@@ -11,6 +11,8 @@ namespace Sandbox;
 [Expose]
 public sealed partial class Project
 {
+	static readonly ProfileScope LoadScope = new( "Project.Load" );
+
 	/// <summary>
 	/// If this is a single asset project, this will be the asset object
 	/// </summary>
@@ -246,6 +248,8 @@ public sealed partial class Project
 
 	internal bool Load( bool registering = false )
 	{
+		using var timing = LoadScope.Start();
+
 		if ( !LoadMinimal( registering ) )
 			return false;
 

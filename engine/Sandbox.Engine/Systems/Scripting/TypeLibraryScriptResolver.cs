@@ -98,7 +98,7 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 		{
 			type = ResolveCompatibilityType( names, name );
 		}
-		return IsNetworkingAttribute( type ) || IsHardBlocked( type ) ? null : type;
+		return IsNetworkingAttribute( type ) || IsHardBlocked( type ) ? null : RedirectFrameworkType( type );
 	}
 
 	/// <summary>
@@ -107,7 +107,23 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 	public Type ResolveTypeFallback( string name, ResolveFilter filter = ResolveFilter.AnyType )
 	{
 		var type = ResolveCatalogType( name, filter );
-		return IsNetworkingAttribute( type ) || IsHardBlocked( type ) ? null : type;
+		return IsNetworkingAttribute( type ) || IsHardBlocked( type ) ? null : RedirectFrameworkType( type );
+	}
+
+	// Match the addon compiler when scripts construct a reader from a stream.
+	private static Type RedirectFrameworkType( Type type )
+	{
+		if ( type == typeof( System.IO.BinaryReader ) )
+		{
+			return typeof( SafeBinaryReader );
+		}
+
+		if ( type == typeof( System.IO.StreamReader ) )
+		{
+			return typeof( SafeStreamReader );
+		}
+
+		return type;
 	}
 
 	private Type ResolveCatalogType( string name, ResolveFilter filter )
@@ -163,10 +179,6 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 		// still require catalog approval. In particular, naming Exception must not expose TargetSite.
 		return name switch
 		{
-			"Action" or "System.Action" => typeof( Action ),
-			"Action`1" or "System.Action`1" => typeof( Action<> ),
-			"Func`1" or "System.Func`1" => typeof( Func<> ),
-			"Func`2" or "System.Func`2" => typeof( Func<,> ),
 			"Exception" or "System.Exception" => typeof( Exception ),
 			"Task" or "System.Threading.Tasks.Task" => typeof( Task ),
 			"Task`1" or "System.Threading.Tasks.Task`1" => typeof( Task<> ),
@@ -202,8 +214,10 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 
 	/// <inheritdoc />
 	public IEnumerable<Breen.EditorType> GetTypes() => library.GetTypes()
-		.OrderBy( type => type.Name, StringComparer.Ordinal )
-		.Select( type => type.ToBreenEditorType() );
+		.Select( type => type.ToBreenEditorType() )
+		.Concat( ScriptFrameworkApi.Types.Select( type => new Breen.EditorType( type.Name, RedirectFrameworkType( type ) ) ) )
+		.DistinctBy( entry => entry.Type )
+		.OrderBy( entry => entry.Name, StringComparer.Ordinal );
 
 	// Reflected member suggestions are derived by Breen from the same catalog used for execution.
 	IEnumerable<Breen.EditorMember> Breen.IEditorMetadata.GetMembers( Type type, bool isStatic ) => [];
@@ -214,11 +228,12 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 	public void GetMembers( Type type, List<MemberInfo> members )
 	{
 		GetGeneratedMembers( type, members );
+		ScriptFrameworkApi.AddMembers( type, members );
+
 		// These are callback contracts, not reflected runtime APIs. Grant only closed, safe Invoke
 		// signatures without registering Delegate's reflection members or pointer constructors.
 		var definition = type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type;
-		if ( !type.ContainsGenericParameters && (definition == typeof( Action ) || definition == typeof( Action<> )
-			|| definition == typeof( Func<> ) || definition == typeof( Func<,> )) )
+		if ( !type.ContainsGenericParameters && ScriptFrameworkApi.CallbackTypes.Contains( definition ) )
 		{
 			var invoke = type.GetMethod( nameof( Action.Invoke ) );
 			if ( IsScriptSafe( invoke ) && !members.Contains( invoke ) )
@@ -242,11 +257,11 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 		}
 
 		var directMembers = GetExposedMembers( contract ).Where( IsPublicMember )
-			.Concat( objectMethods ).Select( MemberKey ).ToHashSet();
+			.Concat( members ).Concat( objectMethods ).Select( MemberKey ).ToHashSet();
 		var interfaceProperties = new HashSet<(MethodInfo Getter, MethodInfo Setter)>();
 		foreach ( var owner in type.GetInterfaces().Prepend( contract ) )
 		{
-			foreach ( var member in GetExposedMembers( owner ).Where( IsPublicMember ) )
+			foreach ( var member in GetExposedMembers( owner, type ).Where( IsPublicMember ) )
 			{
 				// A concrete public API wins over an interface member with the same name, as in C#.
 				// Explicit interface implementations remain available when there is no direct API.
@@ -281,7 +296,9 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 
 		foreach ( var method in objectMethods )
 		{
-			if ( !members.Contains( method ) )
+			// A framework contract may already supply the virtual slot (e.g. EqualityComparer<T>.Equals).
+			// Calling the base declaration dispatches to the same override on this receiver.
+			if ( !members.Contains( method ) && !(method.IsVirtual && HasVirtualSlot( members, method.GetBaseDefinition() )) )
 			{
 				members.Add( method );
 			}
@@ -332,9 +349,9 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 	/// <summary>
 	/// Reads ordinary catalog members or the incoming CLR members awaiting registration.
 	/// </summary>
-	private IEnumerable<MemberInfo> GetExposedMembers( Type type ) => IsIncoming( type )
+	private IEnumerable<MemberInfo> GetExposedMembers( Type type, Type receiver = null ) => IsIncoming( type )
 		? GetIncomingMembers( type )
-		: library.GetType( type )?.Members.Select( member => member.MemberInfo ) ?? [];
+		: library.GetType( type )?.Members.Select( member => member.MemberInfo ) ?? ScriptFrameworkApi.GetInterfaceMembers( type, receiver );
 
 	/// <summary>
 	/// Applies the registered catalog's visibility rules without constructing attributes or registering types.
@@ -379,6 +396,19 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 
 			yield return member;
 		}
+	}
+
+	private static bool HasVirtualSlot( List<MemberInfo> members, MethodInfo slot )
+	{
+		foreach ( var member in members )
+		{
+			if ( member is MethodInfo { IsVirtual: true } method && method.GetBaseDefinition() == slot )
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private static bool IsPublicMember( MemberInfo member ) => member switch

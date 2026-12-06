@@ -125,7 +125,6 @@ internal sealed class GameStartupWindow : IDisposable
 			SdlWindow.Check( Sdl.ShowWindow( Handle ) );
 			Draw();
 			SdlWindow.WarnIfFailed( Sdl.SyncWindow( Handle ) );
-			Bootstrap.MarkStartupWindowVisible();
 
 			if ( !isOpen ) return;
 

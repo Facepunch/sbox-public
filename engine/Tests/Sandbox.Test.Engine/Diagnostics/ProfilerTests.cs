@@ -120,6 +120,29 @@ public class ProfilerTests
 	}
 
 	/// <summary>
+	/// The analytic exports the longest 256 eligible calls and counts the shorter ones it omits.
+	/// </summary>
+	[TestMethod]
+	public void AnalyticExportsLongest256Calls()
+	{
+		using var analytic = new Profiler.Analytic( "test.span_limit", capture: true );
+		var start = NativeProfiler.Now();
+		var ticksPerMs = NativeProfiler.Frequency() / 1000;
+
+		for ( int ms = 20; ms < 280; ms++ )
+		{
+			analytic.Waits.Add( ($"wait.{ms}", start, start + (ulong)ms * ticksPerMs) );
+		}
+
+		analytic.Complete( 1000 );
+		var trace = System.Text.Json.JsonSerializer.SerializeToElement( analytic.Record.Data["trace"] );
+		var names = trace.GetProperty( "spans" ).EnumerateArray().Select( s => s.GetProperty( "name" ).GetString() ).ToArray();
+
+		CollectionAssert.AreEquivalent( Enumerable.Range( 24, 256 ).Select( ms => $"wait.{ms}" ).ToArray(), names );
+		Assert.AreEqual( 4, trace.GetProperty( "dropped" ).GetInt32() );
+	}
+
+	/// <summary>
 	/// Starting a developer capture takes ownership of the native recorder until the developer stops it.
 	/// </summary>
 	[TestMethod]

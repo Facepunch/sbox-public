@@ -136,6 +136,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// </summary>
 	public static BorealisVulkanRenderBackend Create( bool validation = false, Action<DeviceMessage> message = null, bool source2Names = true, bool presentation = false, bool frames = false, bool markers = false, string pipelineCacheFolder = null, bool gpuAssisted = false, bool syncValidation = false, bool gpuAssistedDescriptors = false, bool passMarkers = false, bool gpuDiagnostics = false, string crashDumpFolder = null )
 	{
+		using var timing = ProfileScope.Open( "BorealisVulkanRenderBackend.Create" );
+
 		var gpu = GpuDevice.Create( new DeviceOptions
 		{
 			ApplicationName = source2Names ? "Sbox" : "Borealis",

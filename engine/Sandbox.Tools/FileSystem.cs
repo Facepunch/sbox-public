@@ -140,6 +140,8 @@ public static class FileSystem
 	/// </summary>
 	internal static void InitializeFromProject( Project project )
 	{
+		using var timing = ProfileScope.Open( "FileSystem.InitializeFromProject" );
+
 		var root = project.GetRootPath();
 
 		var projectsFolder = Path.Combine( root, "ProjectSettings" );

@@ -18,7 +18,7 @@ internal partial class GlobalContext
 	/// Queues reference migration through the package loader after the script types are registered.
 	/// Returns a migration error if the queued swap was interrupted. An exception means queuing itself failed.
 	/// </summary>
-	internal Func<Assembly, Assembly, Exception> ReplaceScriptAssembly { get; set; }
+	internal Func<Assembly[], Assembly, Exception> ReplaceScriptAssembly { get; set; }
 
 	/// <summary>
 	/// Rebuilds existing script types before their C# dependencies migrate, without creating a scripting context.

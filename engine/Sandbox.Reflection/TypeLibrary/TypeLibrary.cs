@@ -534,7 +534,8 @@ public partial class TypeLibrary
 	/// </summary>
 	public int GetTypeIdent( Type type )
 	{
-		return $"{type.Assembly.GetName().Name}.{type.Name}".FastHash();
+		var name = TypeDescription.GetIdentityAssemblyAlias( type.Assembly ) ?? type.Assembly.GetName().Name;
+		return $"{name}.{type.Name}".FastHash();
 	}
 
 	/// <summary>

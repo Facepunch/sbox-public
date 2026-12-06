@@ -153,7 +153,7 @@ public sealed partial class ScriptSystem
 			{
 				var exists = previousFiles.TryGetValue( path, out var previous );
 				if ( exists && previous == source && restart?.Contains( path ) != true ) continue;
-				var document = prepared is null ? Breen.ScriptDocument.Parse( source, path ) : prepared.Documents[path];
+				var document = prepared is null ? CreateFileDocument( path, source, _parsedFiles ) : prepared.Documents[path];
 				changes.Add( exists ? Breen.ScriptFileChange.Replace( document ) : Breen.ScriptFileChange.Add( document ) );
 				if ( snapshot.TryGetValue( path, out var authored ) && (!exists || !_namedFiles.TryGetValue( path, out var oldSource )
 					|| authored != oldSource || restart?.Contains( path ) == true) )

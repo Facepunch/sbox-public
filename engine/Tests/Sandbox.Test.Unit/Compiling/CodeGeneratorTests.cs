@@ -398,6 +398,59 @@ public class CodeGeneratorTests
 	}
 
 	/// <summary>
+	/// A pre-parsed companion obeys each generation's defines and retains its authored error location.
+	/// Replacing the same path with a target while a generation is in flight keeps the two inputs independent.
+	/// </summary>
+	[TestMethod]
+	public async Task ParsedCompanionsFollowSnapshotOptionsAndMappedLocations()
+	{
+		const string source = "#line 51 \"workshop/original.csx\"\n#if BROKEN\n#error consumed wrong branch\n#endif\npublic class Shared { }";
+		var generator = CreateGenerator();
+		generator.Defines = [];
+		generator.AddFile( "Probe.cs", "public class Probe : Shared { }" );
+		var tree = CSharpSyntaxTree.ParseText( source, CSharpParseOptions.Default, "old-path.cs", Encoding.UTF8 );
+		generator.AddCompanionTree( @"./Types\Shared.cs", tree );
+		var good = generator.GenerateAsync();
+
+		generator.Defines = ["BROKEN"];
+		var bad = generator.GenerateAsync();
+		generator.AddFile( "Types/Shared.cs", "public class Shared { }" );
+		var replacement = generator.GenerateAsync();
+
+		var compiled = await good;
+		Assert.IsTrue( compiled.Success, string.Join( "\n", compiled.Diagnostics ) );
+		Assert.IsFalse( compiled.Files.Any( f => f.SourcePath == "Types/Shared.cs" ) );
+
+		var error = (await bad).Diagnostics.First( d => d.Id == "CS1029" );
+		var line = error.Location.GetMappedLineSpan();
+		Assert.AreEqual( "workshop/original.csx", line.Path );
+		Assert.AreEqual( 52, line.StartLinePosition.Line + 1 );
+		Emit( await replacement );
+	}
+
+	/// <summary>
+	/// A script tree must be reparsed under the regular generator grammar, while Razor requires Razor source.
+	/// </summary>
+	[TestMethod]
+	public async Task ParsedCompanionsKeepRegularDiagnostics()
+	{
+		var generator = CreateGenerator();
+		const string source = "#r \"Missing.dll\"\npublic class Decl { }";
+		var script = CSharpSyntaxTree.ParseText( source, CSharpParseOptions.Default.WithKind( SourceCodeKind.Script ), "other.csx" );
+		Assert.ThrowsException<ArgumentException>( () => generator.AddCompanionTree( "Panel.razor", script ) );
+		generator.AddCompanionTree( "Types.csx", script );
+		var parsed = await generator.GenerateAsync();
+		generator.AddCompanionFile( "Types.csx", source );
+		var text = await generator.GenerateAsync();
+
+		Assert.IsFalse( parsed.Success );
+		CollectionAssert.AreEquivalent( text.Diagnostics.Select( d => d.ToString() ).ToArray(),
+			parsed.Diagnostics.Select( d => d.ToString() ).ToArray() );
+		Assert.IsTrue( generator.RemoveFile( "./Types.csx" ) );
+		Assert.IsTrue( (await generator.GenerateAsync()).Success );
+	}
+
+	/// <summary>
 	/// Invalid input produces diagnostics instead of successful, partially generated code.
 	/// </summary>
 	[TestMethod]

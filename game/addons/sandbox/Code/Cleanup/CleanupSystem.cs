@@ -1,4 +1,6 @@
 using Sandbox.UI;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Sandbox;
 
@@ -43,6 +45,9 @@ public interface ICleanupEvents : ISceneEvent<ICleanupEvents>
 /// </summary>
 internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoadingEvents, ISceneStartup
 {
+	// Match the scene compiler's depth limit for nested map objects.
+	private static readonly JsonSerializerOptions SnapshotJsonOptions = new( JsonSerializerOptions.Default ) { MaxDepth = 512 };
+
 	/// <summary>
 	/// Set of GameObjects that existed in the original scene baseline.
 	/// </summary>
@@ -169,7 +174,7 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 		var serialized = restorable ? go.Serialize() : null;
 		if ( serialized is not null )
 		{
-			_baselineObjectData[go.Id] = serialized.ToJsonString();
+			_baselineObjectData[go.Id] = serialized.ToJsonString( SnapshotJsonOptions );
 		}
 
 		foreach ( var child in go.Children?.ToArray() ?? [] )
@@ -285,8 +290,8 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 
 			try
 			{
-				var json = System.Text.Json.Nodes.JsonNode.Parse( kvp.Value );
-				if ( json is System.Text.Json.Nodes.JsonObject jso )
+				var json = JsonNode.Parse( kvp.Value, documentOptions: new JsonDocumentOptions { MaxDepth = SnapshotJsonOptions.MaxDepth } );
+				if ( json is JsonObject jso )
 				{
 					var restored = new GameObject();
 					restored.Deserialize( jso );

@@ -154,7 +154,7 @@ public class MainWindow : DockWindow
 
 		_graphView.Capture( $"screenshots/shadergraphs/{_asset.Name}.png" );
 
-		EditorUtility.OpenFileFolder( path );
+		EditorUtility.OpenFolder( path );
 	}
 
 	protected virtual void Compile()

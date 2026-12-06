@@ -142,11 +142,11 @@ public sealed partial class ScriptSystem
 			var generated = await GenerateFilesAsync( sources, parsed, references, token ).ConfigureAwait( false );
 			var files = generated.ToArray();
 			var documents = new Breen.ScriptDocument[files.Length];
-			JobDispatcher.For( files.Length, (files, documents, token), static ( input, i ) =>
+			JobDispatcher.For( files.Length, (files, documents, parsed, token), static ( input, i ) =>
 			{
 				input.token.ThrowIfCancellationRequested();
 				var (path, source) = input.files[i];
-				input.documents[i] = Breen.ScriptDocument.Parse( source, path );
+				input.documents[i] = CreateFileDocument( path, source, input.parsed );
 			}, itemsPerBatch: 1 );
 			return new( sources, parsed, references, generated, files.Select( ( file, i ) => (file.Key, Document: documents[i]) )
 				.ToDictionary( file => file.Key, file => file.Document, StringComparer.Ordinal ) );

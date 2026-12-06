@@ -207,21 +207,15 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	}
 
 	/// <summary>
-	/// Try to inherit transforms from the player onto its new ragdoll
+	/// Copies custom bone scales from the player model to its ragdoll.
 	/// </summary>
-	/// <param name="ragdoll"></param>
-	private void CopyBoneScalesToRagdoll( GameObject ragdoll )
+	private static void CopyBoneScalesToRagdoll( SkinnedModelRenderer playerRenderer, SkinnedModelRenderer ragdollRenderer )
 	{
-		// we are only interested in the bones of the player, not anything that may be attached to it.
-		var playerRenderer = Body.GetComponent<SkinnedModelRenderer>();
-		var bones = playerRenderer.Model.Bones;
-
-		var ragdollRenderer = ragdoll.GetComponent<SkinnedModelRenderer>();
 		ragdollRenderer.CreateBoneObjects = true;
 
-		var ragdollObjects = ragdoll.GetAllObjects( true ).ToLookup( x => x.Name );
+		var ragdollObjects = ragdollRenderer.GameObject.GetAllObjects( true ).ToLookup( x => x.Name );
 
-		foreach ( var bone in bones.AllBones )
+		foreach ( var bone in playerRenderer.Model.Bones.AllBones )
 		{
 			var boneName = bone.Name;
 
@@ -252,7 +246,8 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	void CreateRagdoll( RagdollPush.Motion motion )
 	{
 		// Each peer builds the player corpse locally using the motion selected by the host.
-		if ( !Controller.Renderer.IsValid() || Controller.Renderer.Model is null )
+		var playerRenderer = Controller?.Renderer;
+		if ( !playerRenderer.IsValid() || !playerRenderer.Model.IsValid() )
 			return;
 
 		var batch = Scene.BatchGroup();
@@ -262,11 +257,11 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		go.WorldTransform = WorldTransform;
 
 		var mainBody = go.Components.Create<SkinnedModelRenderer>();
-		mainBody.CopyFrom( Controller.Renderer );
+		mainBody.CopyFrom( playerRenderer );
 		mainBody.UseAnimGraph = false;
 
 		// copy the clothes
-		foreach ( var clothing in Controller.Renderer.GameObject.Children.Where( x => x.Tags.Has( "clothing" ) ).SelectMany( x => x.Components.GetAll<SkinnedModelRenderer>() ) )
+		foreach ( var clothing in playerRenderer.GameObject.Children.Where( x => x.Tags.Has( "clothing" ) ).SelectMany( x => x.Components.GetAll<SkinnedModelRenderer>() ) )
 		{
 			if ( !clothing.IsValid() ) continue;
 
@@ -283,13 +278,13 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		physics.Renderer = mainBody;
 		batch.Dispose();
 
-		physics.CopyBonesFrom( Controller.Renderer, true );
+		physics.CopyBonesFrom( playerRenderer, true );
 
 		var corpse = go.AddComponent<DeathCameraTarget>();
 		corpse.Connection = Network.Owner;
 		corpse.Created = DateTime.Now;
 
-		CopyBoneScalesToRagdoll( go );
+		CopyBoneScalesToRagdoll( playerRenderer, mainBody );
 
 		motion.ApplyTo( physics );
 	}

@@ -2,6 +2,7 @@ using Sandbox.Internal;
 using System;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.Loader;
 
 namespace ScriptingTests;
 
@@ -255,12 +256,14 @@ public partial class ScriptLoadingTests
 	/// Two ordinary CLR assembly generations model a compiled user component base without
 	/// involving script metadata or changing the integration test's own assembly.
 	/// </summary>
-	private static Type EmitNativeScriptBase( int version, bool conflicting = false, bool missingInitializer = false )
+	private static Type EmitNativeScriptBase( int version, bool conflicting = false, bool missingInitializer = false, bool portable = false )
 	{
-		var assembly = AssemblyBuilder.DefineDynamicAssembly( new AssemblyName( "ScriptNativeBaseFixture" )
+		var name = new AssemblyName( "ScriptNativeBaseFixture" )
 		{
-			Version = new Version( version, 0 )
-		}, AssemblyBuilderAccess.RunAndCollect );
+			Version = new Version( version, 0, 0, 0 )
+		};
+		AssemblyBuilder assembly = portable ? new PersistedAssemblyBuilder( name, typeof( object ).Assembly )
+			: AssemblyBuilder.DefineDynamicAssembly( name, AssemblyBuilderAccess.RunAndCollect );
 		var module = assembly.DefineDynamicModule( "Main" );
 		if ( conflicting )
 		{
@@ -289,6 +292,17 @@ public partial class ScriptLoadingTests
 		var il = method.GetILGenerator();
 		il.Emit( OpCodes.Ldc_I4, version );
 		il.Emit( OpCodes.Ret );
-		return type.CreateType();
+		var result = type.CreateType();
+		if ( assembly is not PersistedAssemblyBuilder persisted )
+		{
+			return result;
+		}
+
+		using var image = new System.IO.MemoryStream();
+		persisted.Save( image );
+		image.Position = 0;
+		var loadContext = new AssemblyLoadContext( name.FullName, isCollectible: true );
+		loadContext.Resolving += ( _, reference ) => AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault( a => a.FullName == reference.FullName );
+		return loadContext.LoadFromStream( image ).GetType( type.Name );
 	}
 }

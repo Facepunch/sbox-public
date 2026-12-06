@@ -277,7 +277,7 @@ public class ScriptSystemTests
 		Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveType( "System.Text.StringBuilder" ) );
 		Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
 		Assert.IsNull( SharedLibrary.Value.GetType( typeof( System.Text.StringBuilder ) ) );
-		Assert.IsNull( resolver.ResolveType( "System.Text.Encoding" ) );
+		Assert.IsNull( resolver.ResolveType( "System.Text.EncodingProvider" ) );
 
 		var members = new System.Collections.Generic.List<MemberInfo>();
 		resolver.GetMembers( typeof( SafeStringBuilder ), members );

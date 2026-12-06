@@ -172,7 +172,8 @@ public sealed class RollerNpc : BaseNpc, Component.ICollisionListener
 		if ( HuntingEffects.IsValid() )
 			HuntingEffects.Enabled = false;
 
-		StartRollSound();
+		_rollSound = GameObject?.PlaySound( RollSound );
+		_rollSound?.Pitch = PitchMin;
 	}
 
 	protected override void OnDestroy()
@@ -242,17 +243,6 @@ public sealed class RollerNpc : BaseNpc, Component.ICollisionListener
 		var bounceDir = (away.Normal + Vector3.Up * 2f).Normal;
 		Rigidbody.Velocity = Vector3.Zero;
 		Rigidbody.ApplyImpulse( bounceDir * BounceForce );
-	}
-
-	private void StartRollSound()
-	{
-		if ( RollSound is null ) return;
-		if ( _rollSound.IsValid() && !_rollSound.IsStopped ) return;
-
-		_rollSound = Sound.Play( RollSound, WorldPosition );
-		_rollSound.Parent = GameObject;
-		_rollSound.FollowParent = true;
-		_rollSound.Pitch = PitchMin;
 	}
 
 	private void StopRollSound()

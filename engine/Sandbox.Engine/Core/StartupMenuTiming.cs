@@ -13,7 +13,7 @@ internal sealed class StartupMenuTiming
 	internal StartupMenuTiming()
 	{
 		analytic = Profiler.StartAnalytic( "load.startup", () => Bootstrap.TimeSinceLaunch, "process" );
-		analytic.LabelField = site => site is "mount.register_sources" or "mount.enroll_menu_types" or "mount.enroll_game_types" or "mount.start_configured"
+		analytic.LabelField = site => site is "Mounting.Directory.LoadAssembly" or "Menu.TypeLibrary.AddAssembly" or "Game.TypeLibrary.AddAssembly" or "Mounting.Directory.SetMountState"
 			? "mount_source_assemblies" : null;
 
 		Record.SetValue( "run_id", Guid.NewGuid() );

@@ -43,8 +43,9 @@ internal sealed partial class TypeLibraryScriptResolver
 			incoming = incoming.Where( type => filter.Matches( type ) );
 			registered = registered.Where( entry => filter.Matches( entry.TargetType ) ).ToArray();
 		}
-		var types = incoming.Concat( registered.Select( entry => entry.TargetType ) ).ToArray();
-		return index = new TypeNameIndex( types, registered );
+		var types = incoming.Concat( registered.Select( entry => entry.TargetType ) );
+		types = types.Concat( attributesOnly ? ScriptFrameworkApi.Types.Where( type => filter.Matches( type ) ) : ScriptFrameworkApi.Types );
+		return index = new TypeNameIndex( types.ToArray(), registered );
 	}
 
 	/// <summary>

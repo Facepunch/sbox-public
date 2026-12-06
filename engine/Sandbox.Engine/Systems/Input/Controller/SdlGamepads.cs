@@ -14,9 +14,10 @@ internal static class SdlGamepads
 	{
 		if ( Application.IsHeadless || (initialized && mappingsLoaded) ) return;
 		ThreadSafe.AssertIsMainThread();
+		using var timing = ProfileScope.Open( "SdlGamepads.Initialize" );
+
 		if ( !initialized )
 		{
-			using var scope = ProfileScope.Open( "sdl.initialize_gamepads" );
 			if ( !Sdl.InitSubSystem( Sdl.InitFlags.Gamepad ) )
 			{
 				Log.Warning( $"Unable to initialize SDL gamepads: {Sdl.GetError()}" );

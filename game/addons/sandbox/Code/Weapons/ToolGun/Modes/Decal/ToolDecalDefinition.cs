@@ -61,6 +61,8 @@ public sealed class ToolDecalDefinition : GameResource, IDefinitionResource
 		if ( !texture.IsValid() ) return null;
 
 		using var source = texture.GetBitmap();
+		if ( source is null ) return null;
+
 		var bitmap = new Bitmap( options.Width, options.Height );
 		bitmap.Clear( Color.FromBytes( 88, 93, 99 ) );
 		bitmap.DrawBitmap( source, new Rect( 0, 0, options.Width, options.Height ).Contain( new Vector2( source.Width, source.Height ) ) );

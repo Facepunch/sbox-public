@@ -10,6 +10,7 @@ public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlay
 	[RequireComponent] public PlayerInventory Inventory { get; set; }
 
 	private bool _isRestoringLoadout;
+	private bool _saveQueued;
 
 	/// <summary>
 	/// One entry in a serialized loadout: the prefab resource path.
@@ -32,6 +33,9 @@ public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlay
 		return entries.Count > 0 ? Json.Serialize( entries ) : null;
 	}
 
+	/// <summary>
+	/// Saves the current hotbar on the owning client.
+	/// </summary>
 	public void SaveLoadout()
 	{
 		if ( _isRestoringLoadout ) return;
@@ -41,7 +45,7 @@ public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlay
 
 		if ( Player.IsLocalPlayer )
 		{
-			LocalData.Set( "hotbar", json );
+			WriteHotbar( json );
 		}
 		else
 		{
@@ -71,7 +75,19 @@ public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlay
 	[Rpc.Owner]
 	private void PushLoadoutToClient( string loadoutJson )
 	{
-		LocalData.Set( "hotbar", loadoutJson );
+		WriteHotbar( loadoutJson );
+	}
+
+	private static void WriteHotbar( string json )
+	{
+		try
+		{
+			LocalData.Set( "hotbar", json );
+		}
+		catch ( Exception ex ) when ( ex is System.IO.IOException or UnauthorizedAccessException )
+		{
+			Log.Warning( ex, "Failed to save hotbar.json" );
+		}
 	}
 
 	[Rpc.Owner]
@@ -189,7 +205,7 @@ public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlay
 	{
 		if ( e.Cancelled ) return;
 		if ( !Networking.IsHost ) return;
-		SaveLoadout();
+		_ = SaveLoadoutAfterYield();
 	}
 
 	void Local.IPlayerEvents.OnDrop( PlayerDropEvent e )
@@ -210,13 +226,20 @@ public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlay
 	{
 		if ( e.Cancelled ) return;
 		if ( !Networking.IsHost ) return;
-		SaveLoadout();
+		_ = SaveLoadoutAfterYield();
 	}
 
 	private async Task SaveLoadoutAfterYield()
 	{
+		// Inventory events run before the change. Save the finished hotbar once per batch of changes.
+		if ( _isRestoringLoadout || _saveQueued ) return;
+
+		_saveQueued = true;
 		await Task.Yield();
-		SaveLoadout();
+		_saveQueued = false;
+
+		if ( Player.IsValid() && Inventory.IsValid() )
+			SaveLoadout();
 	}
 
 	void Global.ISaveEvents.BeforeSave( string filename )

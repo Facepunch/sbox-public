@@ -84,11 +84,30 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Open a folder (or url)
+	/// Opens a folder or URL. For a file, opens its containing folder and selects the file on Windows.
 	/// </summary>
 	public static void OpenFolder( string path )
 	{
-		System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo()
+		if ( File.Exists( path ) )
+		{
+			path = Path.GetFullPath( path );
+
+			if ( OperatingSystem.IsWindows() )
+			{
+				var explorer = Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.Windows ), "explorer.exe" );
+				Process.Start( explorer, $"/select,\"{path}\"" );
+				return;
+			}
+
+			path = Path.GetDirectoryName( path );
+		}
+		else if ( Path.IsPathFullyQualified( path ) && !Directory.Exists( path ) )
+		{
+			// An asset in the compile history may have been deleted or renamed.
+			path = Path.GetDirectoryName( path ) ?? path;
+		}
+
+		Process.Start( new ProcessStartInfo
 		{
 			FileName = path,
 			UseShellExecute = true,
@@ -97,7 +116,7 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Open a folder (or url)
+	/// Opens a file with its associated application.
 	/// </summary>
 	public static void OpenFile( string path )
 	{
@@ -120,16 +139,6 @@ public static partial class EditorUtility
 				Verb = "openas",
 			} );
 		}
-	}
-
-
-	/// <summary>
-	/// Open given file's folder in OS file explorer and select given file.
-	/// </summary>
-	public static void OpenFileFolder( string filepath )
-	{
-		filepath = System.IO.Path.GetFullPath( filepath );
-		System.Diagnostics.Process.Start( "explorer.exe", string.Format( "/select,\"{0}\"", filepath ) );
 	}
 
 	private static string GetDestinationPath( string source, string directory )

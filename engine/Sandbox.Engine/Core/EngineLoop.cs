@@ -132,7 +132,6 @@ internal static class EngineLoop
 					FrameEnd();
 				}
 				using ( CpuToolsFrame.Start() ) IToolsDll.Current?.RunFrame();
-				Bootstrap.TryFinishStartup();
 			}
 			catch ( System.Exception e )
 			{

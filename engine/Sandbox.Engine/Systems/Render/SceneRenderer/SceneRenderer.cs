@@ -272,6 +272,8 @@ internal static class SceneRenderer
 	/// </summary>
 	internal static void WarmUp()
 	{
+		using var timing = ProfileScope.Open( "SceneRenderer.WarmUp" );
+
 		BeginFrame();
 		if ( ManagedSceneRendering.Enabled ) Borealis?.WarmUp();
 	}

@@ -1,3 +1,5 @@
+using System;
+
 namespace ScriptingTests;
 
 public partial class ScriptLoadingTests
@@ -38,6 +40,30 @@ public partial class ScriptLoadingTests
 		Assert.AreEqual( 1, read.RunAndReturn<int>(), read.LastError?.Message );
 		Assert.AreEqual( after, Breen.ScriptSystem.CurrentThreadMethodCompilationTime );
 		Assert.AreEqual( 0, Game.Scripting.Run<int>( "return ReadCalls();" ) );
+	}
+
+	/// <summary>
+	/// The startup barrier prepares the branch and its private helper without touching game state.
+	/// A subsequent live install still compiles its method on demand.
+	/// </summary>
+	[TestMethod]
+	public void StartupPreparesFirstBranchButLiveInstallStaysLazy()
+	{
+		var scripts = Game.Scripting;
+		var loaded = scripts.LoadFile( "startup.csx", "class StartupBranchProbe { int calls; int Next() => ++calls; public int Run(bool active) => active ? Next() : calls; }" );
+		Assert.IsTrue( loaded.Success, string.Join( "; ", loaded.Diagnostics ) );
+		var entry = Game.TypeLibrary.GetType( "StartupBranchProbe" ).TargetType;
+		Sandbox.Tasks.AsyncPump.RunSynchronously( () => scripts.PrepareStartupMethodsAsync( default ) );
+		var before = Breen.ScriptSystem.CurrentThreadMethodCompilationTime;
+		var run = entry.GetMethod( "Run" ).CreateDelegate<Func<bool, int>>( Activator.CreateInstance( entry ) );
+		Assert.AreEqual( 1, run( true ) );
+		Assert.AreEqual( before, Breen.ScriptSystem.CurrentThreadMethodCompilationTime );
+
+		Assert.IsTrue( scripts.LoadFile( "live.csx", "class LiveInstallProbe { public static int Added() => 42; }" ).Success );
+		var added = Game.TypeLibrary.GetType( "LiveInstallProbe" ).TargetType.GetMethod( "Added" ).CreateDelegate<Func<int>>();
+		before = Breen.ScriptSystem.CurrentThreadMethodCompilationTime;
+		Assert.AreEqual( 42, added() );
+		Assert.IsTrue( Breen.ScriptSystem.CurrentThreadMethodCompilationTime > before );
 	}
 
 	/// <summary>

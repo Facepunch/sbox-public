@@ -9,6 +9,46 @@ namespace SceneTests.Components;
 public class ClothingBodyTests
 {
 	/// <summary>
+	/// A player model with no clothing slots supports live tint edits. Removing it restores the renderer's original tint.
+	/// </summary>
+	[TestMethod]
+	public void PlayerModelTintFollowsAppearance()
+	{
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var renderer = scene.CreateObject().AddComponent<SkinnedModelRenderer>();
+			renderer.Model = Model.Load( "models/dev/box.vmdl" );
+			renderer.Tint = Color.Green;
+			var dresser = Dresser.GetOrCreate( renderer );
+
+			var body = CreateHuman();
+			body.AllowedSlots = Clothing.Slots.None;
+			body.AllowTintSelect = true;
+			body.TintSelection = new Gradient( new Gradient.ColorFrame( 0, Color.Red ), new Gradient.ColorFrame( 1, Color.Blue ) );
+			body.TintDefault = 0;
+
+			var outfit = new ClothingContainer();
+			outfit.Add( body );
+			dresser.Apply( outfit );
+			Assert.AreEqual( Color.Red, renderer.Tint );
+
+			outfit.FindEntry( body ).Tint = 1;
+			dresser.UpdateAppearance( outfit );
+			Assert.AreEqual( Color.Blue, renderer.Tint );
+			Assert.IsFalse( renderer.GameObject.Children.Any( x => x.Tags.Has( "clothing" ) ) );
+
+			dresser.Clear();
+			Assert.AreEqual( Color.Green, renderer.Tint );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
 	/// External model changes become the restoration baseline, including while a player model is equipped.
 	/// </summary>
 	[TestMethod]

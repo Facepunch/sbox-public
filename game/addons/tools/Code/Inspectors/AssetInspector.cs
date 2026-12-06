@@ -70,7 +70,7 @@ public class AssetInspector : InspectorWidget, AssetSystem.IEventListener
 			if ( !so.IsMultipleTargets )
 			{
 				ToolBar.AddOption( new Option( "Open In Editor", "edit", () => Asset.OpenInEditor() ) ).Enabled = !Asset.IsProcedural;
-				ToolBar.AddOption( new Option( "Open Asset Location", "folder", () => EditorUtility.OpenFileFolder( Asset.AbsolutePath ) ) );
+				ToolBar.AddOption( new Option( "Open Asset Location", "folder", () => EditorUtility.OpenFolder( Asset.AbsolutePath ) ) );
 				ToolBar.AddSeparator();
 			}
 
