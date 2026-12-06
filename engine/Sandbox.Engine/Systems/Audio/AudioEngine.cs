@@ -51,16 +51,30 @@ internal static partial class AudioEngine
 		DspFactory.CreateBuiltIn();
 	}
 
+	static bool mixAheadChanged;
+
+	[ConVar( "snd_mixahead_ms", ConVarFlags.Saved | ConVarFlags.Protected, Min = 0, Max = 500, Help = "Milliseconds of audio to queue during gameplay. 0 uses the device default. Higher values can cover stalls at the cost of sound latency." )]
+	internal static int MixAheadMilliseconds
+	{
+		get;
+		set
+		{
+			field = Math.Clamp( value, 0, 500 );
+			mixAheadChanged = true;
+		}
+	}
+
 	/// <summary>
 	/// Loading stalls the managed mixer for whole garbage collections, so keep enough mixed ahead to play through them.
-	/// Back to the device's usual lead when loading ends.
+	/// Restore the gameplay lead when loading ends.
 	/// </summary>
 	internal static void SetLoading( bool loading )
 	{
 		if ( Application.IsUnitTest && !Application.IsInitialized ) return;
 		if ( !IsValid ) return;
 
-		g_pAudioDevice.SetMixAhead( loading ? 0.5f : 0f );
+		g_pAudioDevice.SetMixAhead( loading ? 0.5f : MixAheadMilliseconds / 1000f );
+		mixAheadChanged = false;
 	}
 
 	public static void ClearBuffer()
@@ -90,6 +104,9 @@ internal static partial class AudioEngine
 
 		var mute = Mute || (MuteLoseFocus && !WindowInput.IsAppActive());
 		g_pAudioDevice.MuteDevice( mute );
+
+		if ( mixAheadChanged )
+			SetLoading( LoadingScreen.IsVisible );
 
 		Game.Music.Tick();
 	}
