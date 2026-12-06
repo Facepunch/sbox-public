@@ -226,6 +226,8 @@ public static partial class Input
 	/// <param name="down"></param>
 	internal static void SetLastAction( int index, bool down )
 	{
+		if ( index == -1 ) return;
+
 		if ( down ) LastActions |= 1UL << index;
 		else LastActions &= ~(1UL << index);
 	}
