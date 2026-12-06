@@ -3,10 +3,8 @@ using System.Runtime.InteropServices;
 namespace Sandbox;
 
 /// <summary>
-/// Geometry for the terrain clipmap. One small square block mesh is instanced as "meshlets" sitting in
-/// nested square LOD rings around the camera; each ring outward uses cells twice as large, and outer rings
-/// are hollow where the finer ring already sits. Placing and camera-snapping the meshlets happens in the
-/// vertex shader (TerrainClipmap.hlsl); this file is all integer cell math.
+/// The terrain's instanced geometry: one square block mesh every quadtree node draws (<see cref="TerrainLodSelection"/>),
+/// and the per-node data the vertex shader (sbox/terrain/clipmap.slangh) places it by.
 /// </summary>
 internal static class TerrainClipmap
 {
@@ -14,16 +12,23 @@ internal static class TerrainClipmap
 	public struct PosVertex
 	{
 		[VertexLayout.Position]
-		public Vector3 position; // xy = block-local coord in [0, BlockSize]
+		public Vector3 position; // xy = block-local coord in [0, cells a side]
 
 		public PosVertex( Vector3 position ) => this.position = position;
 	}
 
+	// Per node. Must match TerrainMeshlet (clipmap.slangh).
 	[StructLayout( LayoutKind.Sequential )]
 	public struct Meshlet
 	{
+		// The node's lower corner, in texels
 		public Vector2 BlockOffset;
+
+		// 2^Level texels a cell
 		public int Level;
+
+		// Bits 0-3: edges facing a coarser neighbour (TerrainLodSelection.EdgeMinX...); 4-11: cells a side; 12-15: that
+		// neighbour's mesh subdivision
 		public uint Pad;
 	}
 
@@ -58,49 +63,5 @@ internal static class TerrainClipmap
 		mesh.CreateVertexBuffer( vertices.Count, vertices );
 		mesh.CreateIndexBuffer( indices.Count, indices );
 		return mesh;
-	}
-
-	public static void GetMorphBand( int extentCells, int blockSize, out float startCells, out float endCells )
-	{
-		float halfExtent = extentCells / 2.0f;
-		endCells = Math.Clamp( halfExtent - 3.0f * blockSize, 1.0f, halfExtent );
-		startCells = Math.Clamp( halfExtent - 4.0f * blockSize, 0.0f, endCells - 1.0f );
-	}
-
-	// One meshlet per block, for every LOD ring. Each ring is the same blocksPerSide x blocksPerSide grid of
-	// blocks centred on the origin; outer rings skip the middle that the finer ring covers.
-	public static Meshlet[] BuildLayout( int levels, int extentCells, int blockSize )
-	{
-		int blocksPerSide = extentCells / blockSize;
-		int halfExtent = extentCells / 2;
-
-		// The finer ring covers the central quarter; we keep one block of that overlapping so neighbouring
-		// rings share a seam the shader can blend.
-		int holeRadius = Math.Max( 0, extentCells / 4 - blockSize );
-
-		var meshlets = new List<Meshlet>( levels * blocksPerSide * blocksPerSide );
-
-		for ( int level = 0; level < levels; level++ )
-		{
-			for ( int by = 0; by < blocksPerSide; by++ )
-			{
-				for ( int bx = 0; bx < blocksPerSide; bx++ )
-				{
-					int cellX = bx * blockSize - halfExtent; // block's lower corner, in cells from the centre
-					int cellY = by * blockSize - halfExtent;
-
-					bool coveredByFinerRing =
-						cellX >= -holeRadius && cellX + blockSize <= holeRadius &&
-						cellY >= -holeRadius && cellY + blockSize <= holeRadius;
-
-					if ( level > 0 && coveredByFinerRing )
-						continue;
-
-					meshlets.Add( new Meshlet { BlockOffset = new Vector2( cellX, cellY ), Level = level } );
-				}
-			}
-		}
-
-		return [.. meshlets];
 	}
 }
