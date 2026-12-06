@@ -91,6 +91,7 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 		_so.ReleaseRetired();
 		ApplyLodTree();
 		_so.LodTree = _lodTree;
+		_so.Dirty = _gpuDirty;
 		_so.ProjectionScale = ProjectionScale();
 		_so.PixelError = LodPixelError;
 
