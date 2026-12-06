@@ -94,7 +94,7 @@ public sealed partial class SlangCompiler
 				{
 					// A mode sets its own S_MODE_ combo, one at a time, and only a combo some mode sets is ever other than its first value;
 					// then what the rules allow and has an entry point
-					if ( !Drawable( module, stage, values ) || !module.Allows( stage, values ) || !module.Has( stage, values ) ) continue;
+					if ( !Drawable( module, stage, values ) || !module.AllowsStatic( stage, values ) || !module.Allows( stage, values ) || !module.Has( stage, values ) ) continue;
 					// A GPU-driven form made from embedded source that doesn't compile leaves its draws CPU-driven: the module still compiles
 					var optional = values.GetValueOrDefault( PassModule.GpuDrivenCombo ) == 1 && module.GeneratesGpuDriven;
 					jobs.Add( Report( Timed( () => offline.CompilePassAsync( module, stage, values, CompilePriority.Background() ) ), $"{Path.GetFileName( source )} {stage} {string.Join( ' ', values.Select( v => $"{v.Key}={v.Value}" ) )}", optional ) );
@@ -304,7 +304,7 @@ public sealed partial class SlangCompiler
 	/// time and only a mode some draw has (<see cref="Drawable"/>), what the rules allow, with an entry point.
 	/// </summary>
 	public static IEnumerable<Dictionary<string, int>> OfflineCombinations( PassModule module, StageKind stage ) =>
-		module.MayHave( stage ) ? Combinations( module.Combos( stage ) ).Where( v => Drawable( module, stage, v ) && module.Allows( stage, v ) && module.Has( stage, v ) ) : [];
+		module.MayHave( stage ) ? Combinations( module.Combos( stage ) ).Where( v => Drawable( module, stage, v ) && module.AllowsStatic( stage, v ) && module.Allows( stage, v ) && module.Has( stage, v ) ) : [];
 
 	/// <summary>Whether a draw can have these values: one mode's combo set at most, and none no mode sets (<see cref="PassModule.Settable"/>).</summary>
 	static bool Drawable( PassModule module, StageKind stage, Dictionary<string, int> values ) =>
