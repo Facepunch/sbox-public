@@ -740,8 +740,18 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 		try
 		{
-			colour = (Average( material.FirstTexture ) ?? colour) * Tint( material, "g_flTintColor" ) * Tint( material, "g_vColorTint" );
+			// Its colour texture by name: the first texture isn't found for every compiled material
+			colour = (Average( material.GetTexture( "g_tColor" ) ) ?? Average( material.FirstTexture ) ?? colour) * Tint( material, "g_flTintColor" ) * Tint( material, "g_vColorTint" );
 
+			// Self illum as the surface gives it off (ShaderConverter.Combiner's selfillum), at its mask's average colour. Sample
+			// the mask where a ray hits if a small glowing part matters
+			if ( material.GetFeature( "F_SELF_ILLUM" ) > 0 && Average( material.GetTexture( "g_tSelfIllumMask" ) ) is { } mask )
+			{
+				var tint = Tint( material, "g_vSelfIllumTint" );
+				var scale = Math.Clamp( Value( material, "g_flSelfIllumScale", 1 ), 0, 1 ) * MathF.Pow( 2, Value( material, "g_flSelfIllumBrightness", 0 ) );
+				var glow = mask * new Vector3( MathF.Pow( tint.x, 2.2f ), MathF.Pow( tint.y, 2.2f ), MathF.Pow( tint.z, 2.2f ) ) * scale;
+				emission = Vector3.Lerp( glow, glow * colour, Value( material, "g_flSelfIllumAlbedoFactor", 1 ) );
+			}
 		}
 		catch ( Exception e )
 		{
@@ -758,6 +768,9 @@ public sealed partial class BakedLightmap : ISceneCompile
 		var tint = material.GetVector4( name );
 		return tint.x > 0 || tint.y > 0 || tint.z > 0 ? new Vector3( tint.x, tint.y, tint.z ) : Vector3.One;
 	}
+
+	// A float parameter, or the shader's default where the material sets none
+	static float Value( Material material, string name, float unset ) => material.TryValue( name, out var value ) ? value.x : unset;
 
 	// A texture's colour: the smallest mip that's streamed in, which Mips counts past
 	static Vector3? Average( Texture texture )
