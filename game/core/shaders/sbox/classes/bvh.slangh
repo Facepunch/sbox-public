@@ -44,6 +44,9 @@ struct Bvh
         hit.Normal = float3( 0.0, 0.0, 0.0 );
         hit.Barycentrics = float2( 0.0, 0.0 );
 
+        if ( !all( isfinite( vOrigin ) ) || !all( isfinite( vDirection ) ) )
+            return false;
+
         const float3 vInverse = 1.0 / vDirection;
         bool bFound = false;
         bool bFacing = false;
