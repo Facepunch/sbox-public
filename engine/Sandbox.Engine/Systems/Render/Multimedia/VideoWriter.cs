@@ -23,6 +23,20 @@ public sealed class VideoWriter : IDisposable
 		public bool Transparency;
 
 		/// <summary>
+		/// Record the game's sound into the video, in step with the frames however long each takes to render. Until the
+		/// writer is finished, the game clock holds until the first frame is added, then advances
+		/// <c>1 / (FrameRate × TicksPerFrame)</c> seconds per engine frame instead of by real time, each
+		/// <see cref="AddFrame(ReadOnlySpan{byte}, TimeSpan?)"/> mixes one frame of sound into the file, and the speakers
+		/// are silent. Frames are expected at a steady <see cref="FrameRate"/>. Refused as
+		/// a client in a network session, with other players connected, or when the output device's mix isn't stereo at
+		/// 4 bytes a sample. One writer at a time.
+		/// </summary>
+		public bool GameAudio;
+
+		/// <summary>With <see cref="GameAudio"/>: engine frames rendered per video frame, such as sub-frames blended for motion blur. 0 means 1.</summary>
+		public int TicksPerFrame;
+
+		/// <summary>
 		/// Can this container support the codec.
 		/// </summary>
 		public bool IsCodecSupported()
@@ -151,6 +165,7 @@ public sealed class VideoWriter : IDisposable
 	}
 
 	private CVideoRecorder native;
+	private SteppedCapture gameAudio;
 
 	private readonly string path;
 	private readonly int width;
@@ -183,6 +198,19 @@ public sealed class VideoWriter : IDisposable
 
 		native = CVideoRecorder.Create();
 		native.Initialize( this.path, width, height, frameRate, bitrate, audioSampleRate, audioChannels, config.CodecName, config.ContainerName, (int)config.Preset, config.AudioCodecName, config.Transparency );
+
+		if ( config.GameAudio )
+		{
+			try
+			{
+				gameAudio = new SteppedCapture( this, frameRate, Math.Max( 1, config.TicksPerFrame ) );
+			}
+			catch
+			{
+				Dispose();
+				throw;
+			}
+		}
 	}
 
 	~VideoWriter()
@@ -195,6 +223,16 @@ public sealed class VideoWriter : IDisposable
 	/// </summary>
 	public void Dispose()
 	{
+		// Game audio's last frames are mixed on the main thread, before the recorder goes
+		if ( gameAudio is not null && (!ThreadSafe.IsMainThread || ThreadSafe.IsRenderThread) )
+		{
+			GC.SuppressFinalize( this );
+			MainThread.Queue( Dispose );
+			return;
+		}
+
+		gameAudio?.Dispose();
+
 		if ( native.IsValid )
 		{
 			native.Destroy();
@@ -214,6 +252,13 @@ public sealed class VideoWriter : IDisposable
 			return;
 
 		GC.SuppressFinalize( this );
+
+		if ( gameAudio is not null )
+		{
+			var mixed = new TaskCompletionSource();
+			MainThread.Queue( () => { try { gameAudio.Dispose(); } finally { mixed.SetResult(); } } );
+			await mixed.Task;
+		}
 
 		var n = native;
 		native = IntPtr.Zero;
@@ -244,6 +289,8 @@ public sealed class VideoWriter : IDisposable
 			native.AddVideoFrame( (IntPtr)dataPtr, mcs );
 		}
 
+		gameAudio?.FrameAdded();
+
 		return true;
 	}
 
@@ -264,6 +311,7 @@ public sealed class VideoWriter : IDisposable
 	/// </summary>
 	internal void AddAudioSamples( CAudioMixDeviceBuffers buffers )
 	{
+		if ( !native.IsValid ) return;
 		native.AddAudioSamples( buffers );
 	}
 }
