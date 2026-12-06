@@ -276,7 +276,7 @@ public abstract class BaseBrushTool : EditorTool
 
 		// Heights changed on the GPU - schedule a normal rebake for live feedback
 		if ( Mode != SculptMode.Hole )
-			terrain.InvalidateHeightMap();
+			terrain.InvalidateHeightMap( new RectInt( x, y, size + 1, size + 1 ) );
 	}
 
 	T[] CopyRegion<T>( T[] data, int stride, RectInt rect ) where T : unmanaged
