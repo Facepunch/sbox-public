@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 
 namespace Borealis.Slang;
@@ -15,11 +16,14 @@ internal static class StageReflection
 	/// <summary>The material records' buffer (sbox/material.slang).</summary>
 	public const string MaterialRecords = "g_SurfaceMaterials";
 
-	public static CompiledStage Describe( StageKind stage, string entry, byte[] spirv, string json, IReadOnlyDictionary<string, Annotations> annotations )
+	public static CompiledStage Describe( string path, StageKind stage, string entry, byte[] spirv, string json, IReadOnlyDictionary<string, Annotations> annotations )
 	{
 		using var document = JsonDocument.Parse( json );
 		var root = document.RootElement;
-		var (variables, inputs, _) = Spirv.Read( spirv );
+		List<Spirv.Variable> variables;
+		List<int> inputs;
+		try { (variables, inputs, _) = Spirv.Read( spirv ); }
+		catch ( InvalidDataException e ) { throw new ShaderCompileException( path, $"{entry}: {e.Message}" ); }
 
 		var bindings = new List<ShaderBinding>();
 		GlobalConstants globals = null;

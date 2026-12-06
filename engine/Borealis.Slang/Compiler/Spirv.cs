@@ -113,9 +113,14 @@ internal static class Spirv
 					throw new InvalidDataException( $"SPIR-V binding {descriptorSet}.{binding} of a type the compiler doesn't describe (op {elementOp})" );
 			}
 
-			// Aliases (a byte-address buffer read through two views, the bindless arrays) share a binding: keep the first
-			if ( result.Exists( v => v.Set == (int)descriptorSet && v.Binding == (int)binding ) ) continue;
-			result.Add( new Variable( names.GetValueOrDefault( id ) ?? "", (int)descriptorSet, (int)binding, kind, arrayCount, shape ) );
+			// Aliases (a byte-address buffer read through two views, the bindless arrays) share a binding: keep the first. Another
+			// kind in a stage's own set is Slang numbering one register class past its range onto the next (SlangRequest's shifts)
+			var name = names.GetValueOrDefault( id ) ?? "";
+			var alias = result.FindIndex( v => v.Set == (int)descriptorSet && v.Binding == (int)binding );
+			if ( alias >= 0 && descriptorSet <= 1 && result[alias].Kind != kind )
+				throw new InvalidDataException( $"{result[alias].Name} ({result[alias].Kind}) and {name} ({kind}) are both at binding {descriptorSet}.{binding}: a stage holds at most 14 constant buffers, 32 samplers and 128 textures and buffers" );
+			if ( alias >= 0 ) continue;
+			result.Add( new Variable( name, (int)descriptorSet, (int)binding, kind, arrayCount, shape ) );
 		}
 
 		result.Sort( ( a, b ) => a.Set != b.Set ? a.Set.CompareTo( b.Set ) : a.Binding.CompareTo( b.Binding ) );
