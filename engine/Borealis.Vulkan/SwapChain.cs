@@ -294,6 +294,13 @@ public sealed unsafe class SwapChain : IDisposable
 			oldSwapchain = old,
 		};
 
+		var exclusive = new VkSurfaceFullScreenExclusiveInfoEXT
+		{
+			sType = VkStructureType.SurfaceFullScreenExclusiveInfoExt,
+			fullScreenExclusive = Bindings.Vk.FullScreenExclusiveDisallowed,
+		};
+		if ( device.FullScreenExclusive ) create.pNext = &exclusive;
+
 		ulong created;
 		VkResult result;
 		using ( device.InCall( "vkCreateSwapchainKHR"u8 ) ) result = vk.vkCreateSwapchainKHR( vk.Device, &create, null, &created );
