@@ -14,8 +14,8 @@ namespace Borealis.Backend;
 public sealed partial class PassModules : IShaderModules
 {
 	readonly BackendDevice device;
-	// Cache modules, including misses, with the source timestamp and shader-file generation.
-	readonly Dictionary<string, (DateTime Time, long Checked, long Generation, PassModule Module)> modules = new( StringComparer.OrdinalIgnoreCase );
+	// Cache modules, including misses, with the source timestamp, included header timestamps, and shader-file generation.
+	readonly Dictionary<string, (DateTime Time, long Checked, long Generation, (string Path, DateTime Time, long Length)[] Includes, PassModule Module)> modules = new( StringComparer.OrdinalIgnoreCase );
 
 	// Cache source paths per compiled path. A file change invalidates a cached miss.
 	readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Path, long Guessed)> slangPaths = new( StringComparer.OrdinalIgnoreCase );
@@ -27,7 +27,7 @@ public sealed partial class PassModules : IShaderModules
 	{
 		get
 		{
-			var generation = device.Shaders?.FilesGeneration ?? 0;
+			var generation = (device.Shaders?.FilesGeneration ?? 0) + SlangOutput.ExtractedGeneration;
 			if ( System.Threading.Interlocked.Exchange( ref seenGeneration, generation ) != generation ) SlangCompiler.SourceChanged();
 			return generation;
 		}
@@ -85,7 +85,7 @@ public sealed partial class PassModules : IShaderModules
 		return false;
 	}
 
-	static (string Path, DateTime Time, long Length)[] Stamps( IReadOnlyList<string> files )
+	static (string Path, DateTime Time, long Length)[] Stamps( IEnumerable<string> files )
 		=> files.Select( f => new FileInfo( f ) ).Where( f => f.Exists ).Select( f => (f.FullName, f.LastWriteTimeUtc, f.Length) ).ToArray();
 
 	/// <summary>Stages whose samplers a material's features choose (<see cref="WithFeatureSamplers"/>), by stage key and those features' values.</summary>
@@ -304,34 +304,51 @@ public sealed partial class PassModules : IShaderModules
 		return shader.Outdated is not null ? EmbeddedModule( shader ) : ModuleBeside( shader.Name );
 	}
 
+	static bool IncludesUnchanged( (string Path, DateTime Time, long Length)[] includes )
+	{
+		if ( includes is null ) return true;
+		foreach ( var (file, time, length) in includes )
+		{
+			var info = new FileInfo( file );
+			if ( !info.Exists || info.LastWriteTimeUtc != time || info.Length != length ) return false;
+		}
+
+		return true;
+	}
+
 	/// <summary>The pass module of a compiled file's path (the Slang <c>x.shader</c> for <c>x.shader_c</c>), or null.</summary>
 	PassModule ModuleBeside( string compiledPath )
 	{
-		// Capture the generation before checking the file so a concurrent edit invalidates the result.
-		var generation = FilesGeneration;
 		var path = SlangPathOf( compiledPath );
+		// Capture the generation after SlangPathOf so files extracted by SlangOutput.SourceOf invalidate cached modules.
+		var generation = FilesGeneration;
 		var now = Environment.TickCount64;
+		(DateTime Time, long Checked, long Generation, (string Path, DateTime Time, long Length)[] Includes, PassModule Module) cached;
+		bool hasCached;
 		lock ( modules )
 		{
-			if ( modules.TryGetValue( path, out var known ) && now - known.Checked < 1000 && known.Generation == generation ) return known.Module;
+			hasCached = modules.TryGetValue( path, out cached );
+			if ( hasCached && now - cached.Checked < 1000 && cached.Generation == generation ) return cached.Module;
 		}
 
 		var info = new FileInfo( path );
-		lock ( modules )
+		if ( !info.Exists )
 		{
-			if ( !info.Exists )
+			lock ( modules ) modules[path] = (default, now, generation, null, null);
+			return null;
+		}
+
+		// Unchanged by its own time and (when shader files or extracted archives changed) its includes' times; a file that
+		// was no module is read again once a shader file was written whatever its time says
+		if ( hasCached && cached.Time == info.LastWriteTimeUtc && (cached.Module is not null || cached.Generation == generation) && (cached.Generation == generation || IncludesUnchanged( cached.Includes )) )
+		{
+			lock ( modules )
 			{
-				modules[path] = (default, now, generation, null);
-				return null;
+				if ( modules.TryGetValue( path, out var current ) && ReferenceEquals( current.Module, cached.Module ) )
+					modules[path] = current with { Checked = now, Generation = generation };
 			}
 
-			// Unchanged by its time; a file that was no module is read again once a shader file was written whatever its time
-			// says (an editor that keeps the time of a file it fills in)
-			if ( modules.TryGetValue( path, out var known ) && known.Time == info.LastWriteTimeUtc && (known.Module is not null || known.Generation == generation) )
-			{
-				modules[path] = known with { Checked = now, Generation = generation };
-				return known.Module;
-			}
+			return cached.Module;
 		}
 
 		// Read outside the lock so a worker preloading one module cannot stall other lookups.
@@ -351,7 +368,8 @@ public sealed partial class PassModules : IShaderModules
 		var module = ShaderDeclaration.KindOf( text ) == ShaderModuleKind.Pass ? Kept( PassModule.FromText( info.FullName, text, IncludeFolders() ) ) : null;
 		ReportNotes( Path.GetFileName( path ), text );
 		module?.ReadDerived();
-		lock ( modules ) modules[path] = (info.LastWriteTimeUtc, now, generation, module);
+		var includes = module is null ? null : Stamps( module.StageSources() );
+		lock ( modules ) modules[path] = (info.LastWriteTimeUtc, now, generation, includes, module);
 		return module;
 	}
 
@@ -374,13 +392,7 @@ public sealed partial class PassModules : IShaderModules
 
 		// The GPU-driven form's combo is the module's own: only CompileGpuDriven sets it. A mode's combo no mode sets (an
 		// include's S_MODE_DEPTH in a shader without a Depth mode) is always 0, and vfx leaves it out
-		var modes = module.Standalone ? Modes( module.Modes ) : Modes( module.Text );
-
-		// A mode that names no combo sets its own where the module has one (Depth sets S_MODE_DEPTH), as vfx does
-		var statics = new[] { StageKind.Vertex, StageKind.Pixel, StageKind.Compute }.SelectMany( k => module.Combos( k ) ).Where( c => c.Static ).Select( c => c.Name ).ToHashSet( StringComparer.Ordinal );
-		modes = [.. modes.Select( m => m.Settings.Length == 0 && string.IsNullOrEmpty( m.Fallback ) && statics.Contains( $"S_MODE_{m.Name.ToUpperInvariant()}" )
-			? new ShaderMode { Name = m.Name, Fallback = "", Settings = [($"S_MODE_{m.Name.ToUpperInvariant()}", 1)] }
-			: m )];
+		var modes = ResolvedModes( module );
 		bool Settable( PassCombo c ) => module.Settable( c.Name );
 		var programs = new List<(ShaderProgramType, ShaderCombo[], ShaderCombo[])>();
 		foreach ( var (kind, type) in new[] { (StageKind.Vertex, ShaderProgramType.Vertex), (StageKind.Pixel, ShaderProgramType.Pixel), (StageKind.Compute, ShaderProgramType.Compute) } )
@@ -433,6 +445,17 @@ public sealed partial class PassModules : IShaderModules
 	internal static IReadOnlyList<ShaderMode> Modes( string text ) =>
 		Modes( System.Text.RegularExpressions.Regex.Matches( text, @"^[ \t]*//[ \t]*MODES:[ \t]*(?<name>\w+)[ \t]*\((?<args>[^)]*)\)", System.Text.RegularExpressions.RegexOptions.Multiline )
 			.Select( m => (m.Groups["name"].Value, m.Groups["args"].Value.Split( ',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries )) ).ToList() );
+
+	static IReadOnlyList<ShaderMode> ResolvedModes( PassModule module )
+	{
+		var modes = module.Standalone ? Modes( module.Modes ) : Modes( module.Text );
+
+		// A mode that names no combo sets its own where the module has one (Depth sets S_MODE_DEPTH), as vfx does
+		var statics = new[] { StageKind.Vertex, StageKind.Pixel, StageKind.Compute }.SelectMany( k => module.Combos( k ) ).Where( c => c.Static ).Select( c => c.Name ).ToHashSet( StringComparer.Ordinal );
+		return [.. modes.Select( m => m.Settings.Length == 0 && string.IsNullOrEmpty( m.Fallback ) && statics.Contains( $"S_MODE_{m.Name.ToUpperInvariant()}" )
+			? new ShaderMode { Name = m.Name, Fallback = "", Settings = [($"S_MODE_{m.Name.ToUpperInvariant()}", 1)] }
+			: m )];
+	}
 
 	/// <summary>
 	/// Modes from their names and arguments (a standalone module's <c>Mode( ... )</c> declarations): a combo name sets that
