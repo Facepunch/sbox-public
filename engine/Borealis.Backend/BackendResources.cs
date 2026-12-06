@@ -65,6 +65,9 @@ internal sealed class BackendTexture : GpuTexture
 	/// <summary>The layout the last recorded use left it in.</summary>
 	public ImageLayout Layout { get; set; }
 
+	/// <summary>Whether the texture will be readable by the time the draws that sample it run. Set with <see cref="BackendDevice.PromiseReadable"/>.</summary>
+	internal bool ReadablePromised;
+
 	/// <summary>For borrowed images, the lease owns the derived views and the image owner retains responsibility for destruction.</summary>
 	internal ITextureLease Lease { get; init; }
 
