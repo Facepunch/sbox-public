@@ -1065,14 +1065,16 @@ public sealed unsafe partial class Device
 	}
 
 	/// <summary>
-	/// Graphics layouts need independent sets when pipeline libraries are enabled, even for whole pipelines,
-	/// because AMD drivers otherwise misread push constants. Vulkan forbids that flag on compute layouts.
+	/// Graphics layouts use independent sets when pipeline libraries are enabled on non-NVIDIA devices, even for whole
+	/// pipelines, because AMD drivers otherwise misread push constants. Borealis passes the same full layout to every
+	/// shader library, so independent sets aren't required by Vulkan, and NVIDIA R615+ drivers mis-rank per-draw sets
+	/// against task-visible bindless/view sets when the flag is set. Vulkan forbids that flag on compute layouts.
 	/// </summary>
 	internal ulong PipelineLayout( BindingLayoutHandle[] sets, bool graphics )
 	{
 		if ( sets is { Length: > ShaderAbi.BindlessSet } ) throw new ArgumentException( $"Sets 0 to {ShaderAbi.BindlessSet - 1} are the pipeline's; set {ShaderAbi.BindlessSet} is the bindless table" );
 
-		var metadata = new PipelineSetLayouts( SetLayoutOf( sets, 0 ), SetLayoutOf( sets, 1 ), SetLayoutOf( sets, 2 ), SetLayoutOf( sets, 3 ), graphics && pipelineLibraries );
+		var metadata = new PipelineSetLayouts( SetLayoutOf( sets, 0 ), SetLayoutOf( sets, 1 ), SetLayoutOf( sets, 2 ), SetLayoutOf( sets, 3 ), graphics && independentSets );
 		var key = (Sets: (metadata.First.Handle, metadata.Second.Handle, metadata.Third.Handle, metadata.Fourth.Handle), metadata.Independent, PushStages: graphics ? StageAll : ComputePushStages);
 		PipelineLayoutSetsRead?.Invoke();
 		lock ( pipelineLayouts )
