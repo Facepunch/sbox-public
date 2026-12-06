@@ -27,7 +27,7 @@ internal partial class ShadowMapper
 		int size = Limits.MaxCascadeResolution;
 		var rotation = light.Direction.EulerAngles.ToRotation();
 		Span<Cascade> fit = stackalloc Cascade[1];
-		if ( GetCascades( fit, View, rotation, 1, 1.0f, ExtraSunShadowDistance, 0.0f, size ) == 0 )
+		if ( GetCascades( fit, View, rotation, 1, 1.0f, ExtraSunShadowDistance, 0.0f, size, out _ ) == 0 )
 			return InvalidShadowIndex;
 
 		var cascade = fit[0];
