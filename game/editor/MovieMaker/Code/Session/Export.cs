@@ -121,6 +121,13 @@ public sealed class VideoExportConfig
 	[Feature( "Encoding", Icon = "terminal" ), ShowIf( nameof( Mode ), ExportMode.VideoFile )]
 	public VideoWriter.EncodingPreset Preset { get; set; } = VideoWriter.EncodingPreset.Quality;
 
+	/// <summary>
+	/// Record the game's sound into the video. While exporting, the game runs on the export's clock and the speakers
+	/// go quiet.
+	/// </summary>
+	[Feature( "Encoding", Icon = "terminal" ), ShowIf( nameof( Mode ), ExportMode.VideoFile )]
+	public bool IncludeAudio { get; set; }
+
 	[Feature( "Encoding", Icon = "terminal" ), ShowIf( nameof( Mode ), ExportMode.VideoFile )]
 	public VideoWriter.AudioCodec AudioCodec { get; set; } = VideoWriter.AudioCodec.Opus;
 
@@ -150,7 +157,9 @@ public sealed class VideoExportConfig
 		Codec = Codec,
 		Container = GetContainerForExtension( Path.GetExtension( filePath ) ),
 		Preset = Preset,
-		AudioCodec = AudioCodec
+		AudioCodec = AudioCodec,
+		GameAudio = IncludeAudio,
+		TicksPerFrame = SubFramesPerFrame
 	};
 
 	private static VideoWriter.Container GetContainerForExtension( string extension )
