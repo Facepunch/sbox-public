@@ -116,6 +116,22 @@ public class ManagedCompilerTests
 	}
 
 	/// <summary>
+	/// A material loads its shader with it, so the shader is in its RERL: a package publishing the material by its
+	/// references (a map) ships the shader too.
+	/// </summary>
+	[TestMethod]
+	public void AMaterialLoadsItsShaderWithIt()
+	{
+		using var fx = new ContentFixture();
+		Sources.WriteTga( fx, "materials/m_color.tga", 4, 4 );
+		fx.Write( "materials/m.vmat", Sources.Material( "shaders/unlit.shader", ["TextureColor", "materials/m_color.tga"] ) );
+		Built( fx, null );
+
+		var runtime = RuntimeReferences( fx.Read( "materials/m.vmat_c" ) );
+		CollectionAssert.Contains( runtime, "shaders/unlit.shader", string.Join( ", ", runtime ) );
+	}
+
+	/// <summary>
 	/// A build cancelled while a compile runs (its generated texture already made): its worker is ended, nothing of the
 	/// compile is published, and the same compiler builds the next request in a new worker.
 	/// </summary>
