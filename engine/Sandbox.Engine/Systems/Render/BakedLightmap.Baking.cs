@@ -332,14 +332,33 @@ public sealed partial class BakedLightmap : ISceneCompile
 		{
 			uint? surface = null;
 
+			static bool Usable( Vector3 normal ) => normal.IsFinite && normal.LengthSquared > 1e-6f;
+
 			for ( int i = 0; i + 2 < indices.Length; i += 3 )
 			{
 				BakeVertex a = points[indices[i]], b = points[indices[i + 1]], c = points[indices[i + 2]];
 
+				// A corner that isn't a number, as a broken transform leaves, would turn every ray that meets it into a walk
+				// of the whole BVH. One with no area can't be hit or lit
+				var face = Vector3.Cross( b.Position - a.Position, c.Position - a.Position );
+				if ( !a.Position.IsFinite || !b.Position.IsFinite || !c.Position.IsFinite || !face.IsFinite || !(face.LengthSquared > 0) )
+					continue;
+
+				// A normal that isn't one, as a scale of 0 leaves, takes the face's, facing the way the rest do. A luxel needs
+				// one to aim its rays
+				if ( !Usable( a.Normal ) || !Usable( b.Normal ) || !Usable( c.Normal ) )
+				{
+					var sum = (Usable( a.Normal ) ? a.Normal : default) + (Usable( b.Normal ) ? b.Normal : default) + (Usable( c.Normal ) ? c.Normal : default);
+					var normal = Vector3.Dot( face, sum ) < 0 ? -face.Normal : face.Normal;
+					a = Usable( a.Normal ) ? a : a with { Normal = normal };
+					b = Usable( b.Normal ) ? b : b with { Normal = normal };
+					c = Usable( c.Normal ) ? c : c with { Normal = normal };
+				}
+
 				// Glass lets light through. Wound to face the way its normals do, so a ray can tell a surface's back
 				if ( shadows != ModelRenderer.ShadowRenderType.Off && material?.Flags.IsTranslucent != true )
 				{
-					var flip = Vector3.Dot( Vector3.Cross( b.Position - a.Position, c.Position - a.Position ), a.Normal + b.Normal + c.Normal ) < 0;
+					var flip = Vector3.Dot( face, a.Normal + b.Normal + c.Normal ) < 0;
 					vertices.Add( a.Position );
 					vertices.Add( flip ? c.Position : b.Position );
 					vertices.Add( flip ? b.Position : c.Position );
@@ -888,6 +907,10 @@ public sealed partial class BakedLightmap : ISceneCompile
 		var area = (ub.x - ua.x) * (uc.y - ua.y) - (uc.x - ua.x) * (ub.y - ua.y);
 		if ( MathF.Abs( area ) < 1e-6f ) return;
 
+		// Where its corners' normals cancel out, a luxel faces the way the face does, so its rays have a direction
+		var face = Vector3.Cross( pb - pa, pc - pa ).Normal;
+		if ( Vector3.Dot( face, na + nb + nc ) < 0 ) face = -face;
+
 		// How far the surface moves for a luxel across and a luxel down
 		var du = ((pb - pa) * (uc.y - ua.y) - (pc - pa) * (ub.y - ua.y)) / area;
 		var dv = ((pc - pa) * (ub.x - ua.x) - (pb - pa) * (uc.x - ua.x)) / area;
@@ -926,7 +949,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 				var luxel = new Luxel
 				{
 					Position = pa * weights.x + pb * weights.y + pc * weights.z,
-					Normal = (na * weights.x + nb * weights.y + nc * weights.z).Normal,
+					Normal = (na * weights.x + nb * weights.y + nc * weights.z) is var normal && normal.LengthSquared > 1e-6f ? normal.Normal : face,
 					Du = du,
 					Dv = dv,
 					Pixel = (uint)(x | y << 16),
