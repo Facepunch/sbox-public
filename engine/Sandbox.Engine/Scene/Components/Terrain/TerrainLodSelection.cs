@@ -18,9 +18,10 @@ internal sealed class TerrainLodSelection
 
 	/// <summary>
 	/// What the selection is for, in terrain-local space. <see cref="ProjectionScale"/> is the screen's height in pixels over
-	/// 2 tan(fov/2), or with <see cref="Orthographic"/> pixels per unit.
+	/// 2 tan(fov/2), or with <see cref="Orthographic"/> pixels per unit; <see cref="Dirty"/> is a texel region edited on the
+	/// GPU whose heights aren't known here yet.
 	/// </summary>
-	public readonly record struct View( Vector3 Camera, float UnitsPerTexel, float HeightScale, float HeightMargin, float ProjectionScale, float PixelError, float DisplacementDistance, bool Orthographic = false );
+	public readonly record struct View( Vector3 Camera, float UnitsPerTexel, float HeightScale, float HeightMargin, float ProjectionScale, float PixelError, float DisplacementDistance, RectInt? Dirty, bool Orthographic = false );
 
 	/// <summary>A selected node and its local bounds.</summary>
 	public struct Node
@@ -96,9 +97,10 @@ internal sealed class TerrainLodSelection
 	{
 		var (mins, maxs) = Box( bounds, view, level, x, y );
 
-		float error = tree is not null
-			? tree.Error( level, x, y )
-			: (maxs.z - mins.z) / MathF.Max( MathF.Abs( view.HeightScale ), 1e-3f );
+		float error;
+		if ( Dirty( view, level, x, y ) ) error = 1.0f;
+		else if ( tree is not null ) error = tree.Error( level, x, y );
+		else error = (maxs.z - mins.z) / MathF.Max( MathF.Abs( view.HeightScale ), 1e-3f );
 
 		float worldError = error * MathF.Abs( view.HeightScale );
 
@@ -113,6 +115,14 @@ internal sealed class TerrainLodSelection
 		return worldError * view.ProjectionScale > view.PixelError * (view.Orthographic ? 1.0f : distance);
 	}
 
+	private static bool Dirty( in View view, int level, int x, int y )
+	{
+		if ( view.Dirty is not { } dirty ) return false;
+		int size = Cells << level;
+		int x0 = x * size, y0 = y * size;
+		return x0 <= dirty.Right && x0 + size >= dirty.Left && y0 <= dirty.Bottom && y0 + size >= dirty.Top;
+	}
+
 	/// <summary>A node's local bounds: its texels, and the heights its vertices (texel-corner averages) can reach.</summary>
 	private static (Vector3 Mins, Vector3 Maxs) Box( TerrainHeightBounds bounds, in View view, int level, int x, int y )
 	{
@@ -121,7 +131,7 @@ internal sealed class TerrainLodSelection
 		int x1 = Math.Min( x0 + size, bounds.Resolution ), y1 = Math.Min( y0 + size, bounds.Resolution );
 
 		float low = 0.0f, high = 1.0f;
-		if ( bounds.Query( x0 - 1, y0 - 1, x1 + 1, y1 + 1, out var lo, out var hi ) )
+		if ( !Dirty( view, level, x, y ) && bounds.Query( x0 - 1, y0 - 1, x1 + 1, y1 + 1, out var lo, out var hi ) )
 		{
 			low = lo / 65535.0f;
 			high = hi / 65535.0f;

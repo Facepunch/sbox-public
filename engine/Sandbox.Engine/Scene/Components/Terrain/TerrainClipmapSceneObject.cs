@@ -73,6 +73,9 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	/// <summary>How many pixels of error a node may show before it's split.</summary>
 	public float PixelError { get; set; } = 1.0f;
 
+	/// <summary>A texel region edited on the GPU whose heights the CPU doesn't have yet: drawn in full detail, unculled by height.</summary>
+	public RectInt? Dirty { get; set; }
+
 	// The view's frustum in terrain-local space, refreshed whenever the view is culled
 	private readonly Plane[] _cullPlanes = new Plane[6];
 
@@ -152,7 +155,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	}
 
 	private TerrainLodSelection.View ViewFor( Vector3 cameraLocal, float projectionScale, bool orthographic ) =>
-		new( cameraLocal, UnitsPerTexel, HeightScale, HeightMargin, projectionScale, PixelError, DisplacementDistance, orthographic );
+		new( cameraLocal, UnitsPerTexel, HeightScale, HeightMargin, projectionScale, PixelError, DisplacementDistance, Dirty, orthographic );
 
 	private const int MinCapacity = 256;
 

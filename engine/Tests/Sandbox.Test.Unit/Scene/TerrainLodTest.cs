@@ -75,8 +75,8 @@ public class TerrainLodTest
 		}
 	}
 
-	static TerrainLodSelection.View View( Vector3 camera ) =>
-		new( camera, UnitsPerTexel: 50, HeightScale: 20000, HeightMargin: 0, ProjectionScale: 1000, PixelError: 1, DisplacementDistance: 0 );
+	static TerrainLodSelection.View View( Vector3 camera, RectInt? dirty = null ) =>
+		new( camera, UnitsPerTexel: 50, HeightScale: 20000, HeightMargin: 0, ProjectionScale: 1000, PixelError: 1, DisplacementDistance: 0, Dirty: dirty );
 
 	// The leaf level covering each finest tile, after checking leaves cover the map exactly once
 	static int[,] LevelsByTile( TerrainLodSelection selection, int[] tiles )
@@ -172,8 +172,8 @@ public class TerrainLodTest
 	}
 
 	/// <summary>
-	/// Detail follows error, not distance: flat ground is one node even with the camera on it, and a cliff is drawn at full
-	/// detail from far away.
+	/// Detail follows error, not distance: flat ground is one node even with the camera on it, a cliff is drawn at full detail
+	/// from far away, and a region edited on the GPU (heights unknown) is drawn at full detail.
 	/// </summary>
 	[TestMethod]
 	public void DetailFollowsErrorNotDistance()
@@ -186,6 +186,16 @@ public class TerrainLodTest
 		var flatBounds = TerrainHeightBounds.Build( flat, resolution );
 		selection.Select( flatBounds, TerrainLodTree.Build( flat, resolution ), View( new Vector3( 12800, 12800, 6200 ) ) );
 		Assert.AreEqual( 1, selection.Nodes.Count, "Flat ground under the camera is one node" );
+
+		var dirty = new RectInt( 100, 100, 20, 20 );
+		selection.Select( flatBounds, TerrainLodTree.Build( flat, resolution ), View( new Vector3( 12800, 12800, 6200 ), dirty ) );
+		foreach ( var node in selection.Nodes )
+		{
+			var m = node.Meshlet;
+			int size = Cells << m.Level;
+			bool overlaps = m.BlockOffset.x <= dirty.Right && m.BlockOffset.x + size >= dirty.Left && m.BlockOffset.y <= dirty.Bottom && m.BlockOffset.y + size >= dirty.Top;
+			if ( overlaps ) Assert.AreEqual( 0, m.Level, "An edited region is drawn at full detail" );
+		}
 
 		var cliff = Heights( resolution );
 		selection.Select( TerrainHeightBounds.Build( cliff, resolution ), TerrainLodTree.Build( cliff, resolution ), View( new Vector3( -100000, 12800, 30000 ) ) );

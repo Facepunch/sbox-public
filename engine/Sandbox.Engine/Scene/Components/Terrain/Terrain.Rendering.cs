@@ -145,6 +145,7 @@ public partial class Terrain
 		_so.Attributes.Set( "TerrainHasHoles", _hasHoles );
 		_so.HeightBounds = _heightBounds;
 		_so.LodTree = _lodTree;
+		_so.Dirty = _gpuDirty;
 
 		_so.Attributes.Set( "Terrain", TerrainBuffer );
 		_so.Attributes.Set( "TerrainMaterials", MaterialsBuffer );
@@ -240,11 +241,13 @@ public partial class Terrain
 	const int DisplacementFadeTexels = 128;
 
 	// Tile heights for culling and node errors for picking LODs, from the CPU heightmap. The errors are rebuilt off the main
-	// thread after an edit.
+	// thread after an edit; until they're in, the region edited on the GPU (not read back) draws in full detail.
 	TerrainHeightBounds _heightBounds;
 	TerrainLodTree _lodTree;
 	System.Threading.Tasks.Task<TerrainLodTree> _lodTreeBuild;
 	bool _lodTreeStale;
+	RectInt? _gpuDirty;
+	int _gpuEdits, _lodTreeBuildEdits;
 
 	/// <summary>Rebuild the height data from the CPU heightmap. The node errors are built now when <paramref name="wait"/>, else off the main thread.</summary>
 	void UpdateHeightData( bool wait )
@@ -259,6 +262,7 @@ public partial class Terrain
 		}
 
 		_lodTree = TerrainLodTree.Build( Storage.HeightMap, Storage.Resolution );
+		_gpuDirty = null;
 	}
 
 	void RebuildLodTree()
@@ -271,10 +275,11 @@ public partial class Terrain
 
 		var heights = Storage.HeightMap;
 		int resolution = Storage.Resolution;
+		_lodTreeBuildEdits = _gpuEdits;
 		_lodTreeBuild = System.Threading.Tasks.Task.Run( () => TerrainLodTree.Build( heights, resolution ) );
 	}
 
-	// Take a finished error build, then start the one an edit during it asked for
+	// Take a finished error build: it covers the GPU edits read back before it started
 	void ApplyLodTree()
 	{
 		if ( _lodTreeBuild is not { IsCompleted: true } build )
@@ -284,13 +289,38 @@ public partial class Terrain
 		if ( build.IsFaulted )
 			Log.Warning( build.Exception, "Terrain LOD errors failed to build" );
 		else if ( Storage is not null && build.Result.Source == Storage.HeightMap )
+		{
 			_lodTree = build.Result;
+			if ( _gpuEdits == _lodTreeBuildEdits ) _gpuDirty = null;
+		}
 
 		if ( _lodTreeStale && Storage is not null )
 		{
 			_lodTreeStale = false;
 			RebuildLodTree();
 		}
+	}
+
+	/// <summary>
+	/// Heights in <paramref name="region"/> (texels) were edited on the GPU, and the CPU copy is stale there until they're read
+	/// back: draw it in full detail and unculled by height, and rebake the normal map. Without a region, the stale height
+	/// data is kept until the read back.
+	/// </summary>
+	internal void HeightsChangedOnGpu( RectInt? region )
+	{
+		_gpuEdits++;
+		if ( region is { } r )
+		{
+			if ( _gpuDirty is { } dirty )
+			{
+				dirty.Add( r );
+				r = dirty;
+			}
+
+			_gpuDirty = r;
+		}
+
+		RebakeNormalMap();
 	}
 
 	/// <summary>
