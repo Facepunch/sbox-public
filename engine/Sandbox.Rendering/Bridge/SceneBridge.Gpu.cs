@@ -197,7 +197,8 @@ internal sealed partial class SceneBridge
 		var draw = setup;
 		// The final copy flips color; the scene and its stages draw in unflipped camera coordinates.
 		draw.FlipX = draw.FlipY = false;
-		var frame = RenderScene( backend, camera, size, BorealisVulkanFrame.TextureRenderSamples, draw, out var state, destination: destination ?? target, fullTarget: true, leads: true );
+		var samples = setup.Samples ?? BorealisVulkanFrame.TextureRenderSamples;
+		var frame = RenderScene( backend, camera, size, samples, draw, out var state, destination: destination ?? target, fullTarget: true, leads: true );
 		try
 		{
 			copyMaterial ??= Material.FromShader( "shaders/passes/frame/copytexture.shader" );
