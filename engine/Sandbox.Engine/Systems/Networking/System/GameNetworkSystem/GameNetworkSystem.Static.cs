@@ -166,6 +166,12 @@ internal static class DedicatedServer
 	private static bool IsGameServerActive { get; set; }
 	private static TaskCompletionSource<bool> _steamLogOn;
 
+	/// <summary>
+	/// How long to wait for the game server to log on. A first logon with nothing cached can take
+	/// well over 10 seconds, and the server's Workshop items can't be queried or downloaded before it's done.
+	/// </summary>
+	private static readonly TimeSpan LogOnTimeout = TimeSpan.FromSeconds( 60 );
+
 	private static Dictionary<string, string> _data = new();
 	private static string _mapName;
 	private static string _name;
@@ -396,7 +402,7 @@ internal static class DedicatedServer
 		try
 		{
 			SteamNative.GameServer.LogOn( Networking.GameServerToken );
-			return await completion.Task.WaitAsync( TimeSpan.FromSeconds( 10 ) );
+			return await completion.Task.WaitAsync( LogOnTimeout );
 		}
 		catch ( TimeoutException )
 		{
