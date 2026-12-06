@@ -86,6 +86,11 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 	/// </summary>
 	public BBox Bounds => loadedMap?.Bounds ?? default;
 
+	/// <summary>
+	/// The bake of the loaded scene map, which lights its objects instead of the scene's own <see cref="Scene.Lightmap"/>.
+	/// </summary>
+	internal BakedLightmap Lightmap { get; private set; }
+
 	internal override void OnEnabledInternal()
 	{
 		base.OnEnabledInternal();
@@ -154,6 +159,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		RemoveCollision();
 
 		Physics = null;
+		Lightmap = null;
 
 		_systemOverridesScope?.Dispose();
 		_systemOverridesScope = null;
@@ -368,6 +374,10 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		// Set up a blob context to resolve binary data in the map scene.
 		using var blobs = BlobDataSerializer.Load( sceneFile.BinaryData, path );
 		using var batchGroup = CallbackBatch.Batch();
+
+		// Before the objects, so they light from it as they enable
+		if ( sceneFile.SceneProperties?["Lightmap"] is JsonObject lightmap )
+			(Lightmap = new BakedLightmap( Scene )).Deserialize( lightmap );
 
 		foreach ( var json in sceneFile.GameObjects )
 		{

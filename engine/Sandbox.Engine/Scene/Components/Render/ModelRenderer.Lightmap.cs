@@ -11,9 +11,9 @@ public partial class ModelRenderer
 	public Vector2? LightmapOffset { get; set { if ( field == value ) return; field = value; UpdateObject(); } }
 
 	/// <summary>
-	/// The scene's bake when this model has a place in it and can still draw from it.
+	/// The bake lighting this model, when it has a place in it and can still draw from it.
 	/// </summary>
-	internal BakedLightmap Lightmap => LightmapOffset is not null && CanLightmap && Scene?.Lightmap is { LuxelSize: > 0 } baked ? baked : null;
+	internal BakedLightmap Lightmap => LightmapOffset is not null && CanLightmap && BakedLightmap.For( GameObject ) is { LuxelSize: > 0 } baked ? baked : null;
 
 	internal void UpdateLightmap()
 	{
