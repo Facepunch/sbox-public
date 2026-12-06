@@ -1559,4 +1559,38 @@ public class BorealisVulkanTexturesTest
 		Assert.IsTrue( corner.a < 0.05f, $"expected transparent background at corner, got {corner}" );
 		Assert.AreEqual( errorsBefore, borealis.ValidationErrors, "no Vulkan validation errors" );
 	}
+
+	/// <summary>
+	/// Mipmapped runtime textures (<see cref="Bitmap.ToTexture"/>) set <c>TSPEC_RENDER_TARGET</c> for mip
+	/// generation without <c>TSPEC_UAV</c>. They must not allocate bindless storage texture slots (which only have 4096
+	/// entries), while real color render targets that request <c>TSPEC_UAV</c> keep theirs.
+	/// </summary>
+	[TestMethod]
+	public void MipmappedRuntimeTextureDoesNotUseStorageSlot()
+	{
+		RequireVulkan();
+		ThreadSafe.MarkMainThread();
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
+
+		using var bitmap = new Bitmap( 32, 32 );
+		bitmap.Clear( Color.Red );
+		using var mipmapped = bitmap.ToTexture( true );
+		Assert.IsTrue( mipmapped.Mips > 1 && mipmapped.IsRenderTarget && !mipmapped.UAVAccess );
+
+		var mipHandle = borealis.TextureOf( mipmapped );
+		Assert.IsFalse( borealis.Device.InfoOf( mipHandle ).Usage.HasFlag( Borealis.Vulkan.TextureUsage.Storage ), "mipmapped bitmap texture must not allocate a storage slot" );
+		Assert.IsTrue( borealis.Device.StorageIndex( mipHandle ) < 0 );
+
+		using var placeholder = Texture.Create( 1, 1 ).WithData( new byte[4] ).Finish();
+		placeholder.CopyFrom( mipmapped );
+		var copiedHandle = borealis.TextureOf( placeholder );
+		Assert.IsFalse( borealis.Device.InfoOf( copiedHandle ).Usage.HasFlag( Borealis.Vulkan.TextureUsage.Storage ), "CopyFrom of a mipmapped bitmap texture must not allocate a storage slot" );
+		Assert.IsTrue( borealis.Device.StorageIndex( copiedHandle ) < 0 );
+
+		using var target = Texture.CreateRenderTarget().WithSize( 16, 16 ).WithFormat( ImageFormat.RGBA8888 ).Create();
+		var targetHandle = borealis.TextureOf( target );
+		Assert.IsTrue( borealis.Device.InfoOf( targetHandle ).Usage.HasFlag( Borealis.Vulkan.TextureUsage.Storage ), "color render targets with TSPEC_UAV keep storage access" );
+		Assert.IsTrue( borealis.Device.StorageIndex( targetHandle ) >= 0 );
+		Assert.AreEqual( 0, borealis.ValidationErrors );
+	}
 }

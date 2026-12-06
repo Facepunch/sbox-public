@@ -1782,7 +1782,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				info.Dimension = TextureDimension.Texture2DArray;
 			}
 			var depth = info.Format.IsDepth();
-			if ( !depth && samples == 1 ) info.Usage |= TextureUsage.Storage;
+			// Mipmapped runtime images (Bitmap.ToTexture) carry TSPEC_RENDER_TARGET for mip generation
+			// without TSPEC_UAV; only allocate a bindless storage slot when compute UAV access was requested.
+			if ( !depth && samples == 1 && texture.Desc.m_nFlags.Contains( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_UAV ) ) info.Usage |= TextureUsage.Storage;
 			handle = gpu.CreateTexture( info );
 
 			// A target made with pixels - an image whose mips Source 2 generates, or one made for compute - starts with them
