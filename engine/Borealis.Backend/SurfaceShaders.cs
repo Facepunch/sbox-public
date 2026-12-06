@@ -2203,9 +2203,8 @@ internal sealed class SurfaceRecords( Device gpu ) : IDisposable
 	}
 
 	readonly Dictionary<SurfaceMaterial, Written> written = new( ReferenceEqualityComparer.Instance );
-	readonly List<(BufferHandle Buffer, long Frame)> retired = new();
-	BufferHandle buffer;
-	long size, used, frame;
+	readonly GrowingTable table = new( gpu, "Borealis surface material records", MinimumSize );
+	long used, frame;
 
 	/// <summary>Frames a record goes undrawn before it counts as unused.</summary>
 	internal const int IdleFrames = 600;
@@ -2220,7 +2219,7 @@ internal sealed class SurfaceRecords( Device gpu ) : IDisposable
 	{
 		get
 		{
-			lock ( written ) return buffer;
+			lock ( written ) return table.Buffer;
 		}
 	}
 
@@ -2246,7 +2245,7 @@ internal sealed class SurfaceRecords( Device gpu ) : IDisposable
 			if ( known is not null && known.Version == version )
 			{
 				known.Frame = frame;
-				holder = buffer;
+				holder = table.Buffer;
 				if ( known.Generation != place.Generation ) known.Set( version, known.Offset, place.Generation );
 
 				// Drawn on another device's records since: this one's record is the one its next draws here find without the lock
@@ -2255,13 +2254,13 @@ internal sealed class SurfaceRecords( Device gpu ) : IDisposable
 			}
 
 			var bytes = (Math.Max( material.RecordSize, 4 ) + 15) & ~15;
-			if ( !buffer.IsValid || used + bytes > size ) Grow( used + bytes );
+			if ( !table.Buffer.IsValid || used + bytes > table.Size ) Grow( used + bytes );
 
 			var offset = (uint)used;
 			Span<byte> record = stackalloc byte[bytes];
 			record.Clear();
 			material.WriteRecord( record, static ( texture, srgb ) => texture.ViewIndex( srgb, TextureViewDimension.Default ) );
-			record.CopyTo( gpu.Map( buffer )[(int)offset..] );
+			table.Write( offset, record );
 			used += bytes;
 			BytesWritten += bytes;
 			if ( known is null )
@@ -2275,7 +2274,7 @@ internal sealed class SurfaceRecords( Device gpu ) : IDisposable
 			known.Set( version, offset, place.Generation );
 			known.Bytes = bytes;
 			known.Frame = frame;
-			holder = buffer;
+			holder = table.Buffer;
 			return offset;
 		}
 	}
@@ -2298,23 +2297,19 @@ internal sealed class SurfaceRecords( Device gpu ) : IDisposable
 
 	void Grow( long needed )
 	{
-		var next = Math.Max( MinimumSize, size * 2 );
-		while ( next < needed ) next *= 2;
-		var grown = gpu.CreateBuffer( new BufferInfo { Size = next, Usage = BufferUsage.Storage, Memory = MemoryLocation.Upload, Name = "Borealis surface material records" } );
-		if ( buffer.IsValid )
-		{
-			// Retain the old buffer for draws already recorded but still awaiting submission.
-			gpu.Map( buffer )[..(int)used].CopyTo( gpu.Map( grown ) );
-			BytesCopied += used;
-			retired.Add( (buffer, frame) );
-		}
+		// Draws already recorded keep the old buffer until they're submitted (RetireFrames)
+		if ( table.Buffer.IsValid ) BytesCopied += used;
+		table.Grow( needed, used, frame );
+		Moved();
+	}
 
-		buffer = grown;
-		size = next;
+	/// <summary>Counts a move into a new buffer and publishes it.</summary>
+	void Moved()
+	{
 		Grows++;
 
 		// Records found without the lock are read from the new buffer once they're written in it (or seen again under the lock)
-		Volatile.Write( ref place, new Place( buffer, place.Generation + 1 ) );
+		Volatile.Write( ref place, new Place( table.Buffer, place.Generation + 1 ) );
 	}
 
 	/// <summary>
@@ -2326,16 +2321,11 @@ internal sealed class SurfaceRecords( Device gpu ) : IDisposable
 		lock ( written )
 		{
 			frame++;
-			for ( int i = retired.Count - 1; i >= 0; i-- )
-			{
-				if ( frame - retired[i].Frame < RetireFrames ) continue;
-				gpu.Destroy( retired[i].Buffer );
-				retired.RemoveAt( i );
-			}
+			table.FreeRetired( frame, RetireFrames );
 
 			// Only once it's over half full: a material whose record changes every frame appends one every frame, and starting
 			// again then stands in for growing rather than coming round every check
-			if ( !buffer.IsValid || frame % 60 != 0 || used * 2 <= size ) return;
+			if ( !table.Buffer.IsValid || frame % 60 != 0 || used * 2 <= table.Size ) return;
 
 			long live = 0;
 			foreach ( var record in written.Values )
@@ -2343,11 +2333,9 @@ internal sealed class SurfaceRecords( Device gpu ) : IDisposable
 			if ( live * 4 >= used ) return;
 
 			written.Clear();
-			retired.Add( (buffer, frame) );
-			buffer = default;
-			size = 0;
 			used = 0;
-			Grow( live * 2 );
+			table.Restart( live * 2, frame );
+			Moved();
 			Restarts++;
 		}
 	}
@@ -2378,7 +2366,7 @@ internal sealed class SurfaceRecords( Device gpu ) : IDisposable
 	{
 		get
 		{
-			lock ( written ) return (size, used);
+			lock ( written ) return (table.Size, used);
 		}
 	}
 
@@ -2387,7 +2375,7 @@ internal sealed class SurfaceRecords( Device gpu ) : IDisposable
 	{
 		get
 		{
-			lock ( written ) return retired.Count;
+			lock ( written ) return table.Retired;
 		}
 	}
 
@@ -2404,11 +2392,8 @@ internal sealed class SurfaceRecords( Device gpu ) : IDisposable
 	{
 		lock ( written )
 		{
-			if ( buffer.IsValid ) gpu.Destroy( buffer );
-			foreach ( var old in retired ) gpu.Destroy( old.Buffer );
-			retired.Clear();
+			table.Dispose();
 			written.Clear();
-			buffer = default;
 		}
 	}
 }
