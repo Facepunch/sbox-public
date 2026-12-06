@@ -257,6 +257,13 @@ internal static class ThumbLoader
 			}
 		}
 
+		if ( resource is PrefabFile prefab )
+		{
+			using var prefabProbe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender();
+			var prefabBitmap = await prefab.RenderThumbnailAsync( new() { Width = 256, Height = 256, IsRuntime = true, IsRebuild = rebuild }, renderSize: new( 512, 512 ), cancellation );
+			return (prefabBitmap, prefabProbe.Incomplete);
+		}
+
 		var (rendered, otherIncomplete) = await ThumbnailRenderQueue.Shared.RunAsync( () =>
 		{
 			using var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender();

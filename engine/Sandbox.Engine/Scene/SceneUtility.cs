@@ -333,6 +333,25 @@ public static class SceneUtility
 	}
 
 	/// <summary>
+	/// Synchronously record a GameObject preview render at <paramref name="renderSize"/> (GPU-downsampled into
+	/// <paramref name="bitmap"/> when sizes differ) and return a task that completes once the async GPU readback writes
+	/// the pixels. The temporary preview scene is destroyed before returning.
+	/// </summary>
+	internal static Task<bool> StartRenderGameObjectBitmapAsync( GameObject objSource, Bitmap bitmap, Vector2? renderSize = null, System.Threading.CancellationToken cancellation = default )
+	{
+		if ( objSource == null || bitmap == null ) return Task.FromResult( false );
+
+		ThreadSafe.AssertIsMainThread();
+		var drawSize = renderSize is { x: > 1, y: > 1 } rs ? rs : bitmap.Size;
+		return RunPreviewScene( bitmap, drawSize, () =>
+		{
+			var o = objSource.Clone();
+			o.WorldPosition = 0;
+			return o;
+		}, ( camera, size ) => camera.StartRenderToBitmapAsync( bitmap, size, renderUI: true, skipReadbackIfIncomplete: false, cancellation ) );
+	}
+
+	/// <summary>
 	/// Studio lighting that follows the camera, so every thumbnail is lit the same way: a warm key
 	/// from above-left, a soft fill from beside the camera, and a cool rim from behind to pick out
 	/// the edges.

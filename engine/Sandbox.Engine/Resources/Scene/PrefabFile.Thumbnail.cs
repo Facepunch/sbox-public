@@ -45,12 +45,10 @@ public partial class PrefabFile
 		const int MaxAttempts = 16;
 		for ( int attempt = 0; ; attempt++ )
 		{
-			var (bitmap, incomplete) = await ThumbnailRenderQueue.Shared.RunAsync( () =>
-			{
-				using var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender();
-				var rendered = RenderThumbnail( new() { Width = 256, Height = 256 }, camera, model );
-				return (rendered, probe.Incomplete);
-			}, cancellation );
+			using var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender();
+			var bitmap = await RenderThumbnailAsync( new() { Width = 256, Height = 256 }, camera, model, renderSize: null, cancellation );
+			var incomplete = probe.Incomplete;
+			if ( bitmap is null ) return null;
 
 			var hasPending = Rendering.SceneRenderer.HasPendingShaderWork;
 			using ( bitmap )
@@ -95,6 +93,61 @@ public partial class PrefabFile
 		if ( RootObject is null ) return null;
 
 		return RenderThumbnail( options, ThumbnailCamera.Find( GetScene() ), previewModel );
+	}
+
+	internal async Task<Bitmap> RenderThumbnailAsync( ThumbnailOptions options, Vector2? renderSize = null, System.Threading.CancellationToken cancellation = default )
+	{
+		if ( RootObject is null ) return null;
+
+		if ( !options.IsRuntime || !Mounting.MountUtility.IsMountPath( ResourcePath ) || GetMetadata( "PreviewModel" ) is not { Length: > 0 } path )
+			return await RenderThumbnailAsync( options, ThumbnailCamera.Find( GetScene() ), null, renderSize, cancellation );
+
+		var model = await Model.LoadAsync( path );
+		return model.IsValid() && !model.IsError ? await RenderThumbnailAsync( options, ThumbnailCamera.Find( GetScene() ), model, renderSize, cancellation ) : null;
+	}
+
+	internal Task<Bitmap> RenderThumbnailAsync( ThumbnailOptions options, Model previewModel, Vector2? renderSize = null, System.Threading.CancellationToken cancellation = default )
+	{
+		if ( RootObject is null ) return Task.FromResult<Bitmap>( null );
+
+		return RenderThumbnailAsync( options, ThumbnailCamera.Find( GetScene() ), previewModel, renderSize, cancellation );
+	}
+
+	private async Task<Bitmap> RenderThumbnailAsync( ThumbnailOptions options, ThumbnailCamera camera, Model previewModel, Vector2? renderSize, System.Threading.CancellationToken cancellation )
+	{
+		var bitmap = new Bitmap( options.Width, options.Height );
+		try
+		{
+			bitmap.Clear( Color.Transparent );
+			bool rendered;
+			if ( camera.IsValid() )
+			{
+				rendered = await camera.RenderAsync( this, bitmap, previewModel, renderSize, cancellation );
+			}
+			else if ( previewModel is not null )
+			{
+				rendered = await ThumbnailCamera.RenderAsync( this, bitmap, new Transform( Vector3.Zero, Rotation.From( 20, 225, 0 ) ), 25f, true, 0.1f, 1f, Vector2.Zero, previewModel, renderSize, cancellation );
+			}
+			else
+			{
+				var readback = await ThumbnailRenderQueue.Shared.RunAsync( () =>
+					SceneUtility.StartRenderGameObjectBitmapAsync( GetScene(), bitmap, renderSize, cancellation ), cancellation );
+				rendered = await readback;
+			}
+
+			if ( !rendered )
+			{
+				bitmap.Dispose();
+				return null;
+			}
+
+			return bitmap;
+		}
+		catch
+		{
+			bitmap.Dispose();
+			throw;
+		}
 	}
 
 	private Bitmap RenderThumbnail( ThumbnailOptions options, ThumbnailCamera camera, Model previewModel )
