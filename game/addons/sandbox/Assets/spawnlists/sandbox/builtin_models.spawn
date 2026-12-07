@@ -308,8 +308,62 @@
     },
     {
       "Kind": "Item",
-      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container.vmdl",
-      "Title": "Shipping Container",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_01.vmdl",
+      "Title": "Shipping Container 01",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_02.vmdl",
+      "Title": "Shipping Container 02",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_03.vmdl",
+      "Title": "Shipping Container 03",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_04.vmdl",
+      "Title": "Shipping Container 04",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_05.vmdl",
+      "Title": "Shipping Container 05",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_06.vmdl",
+      "Title": "Shipping Container 06",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_open.vmdl",
+      "Title": "Shipping Container (Open)",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_opening.vmdl",
+      "Title": "Shipping Container (Opening Doors)",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_door_left.vmdl",
+      "Title": "Shipping Container Door Left",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_right.vmdl",
+      "Title": "Shipping Container Door Right",
       "Icon": null
     },
     {
@@ -332,7 +386,7 @@
     },
     {
       "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/gas_cylinder_tall/gas_cylinder_tall_inert.vmdl",
+      "Ident": "prop:models/sbox/industrial/gas_cylinder_tall/gas_cylinder_tall_02.vmdl",
       "Title": "Tall Gas Cylinder (Non-Explosive)",
       "Icon": null
     },
