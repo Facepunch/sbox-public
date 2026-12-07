@@ -848,7 +848,9 @@ internal abstract partial class PhysicsBodyInternal : IValid
 
 	internal void AddJoint( Joint joint )
 	{
-		Joints.Add( joint );
+		// Collision filters suppress contacts without physically attaching the bodies.
+		if ( joint is not PhysicsFilter )
+			Joints.Add( joint );
 	}
 
 	internal void RemoveJoint( Joint joint )

@@ -152,6 +152,10 @@ public sealed partial class ModelPhysics
 
 				joint = ballJoint;
 			}
+			else if ( jointDesc.Type == PhysicsGroupDescription.JointType.Filter )
+			{
+				joint = body1.Component.AddComponent<PhysicsFilter>( false );
+			}
 			else if ( jointDesc.Type == PhysicsGroupDescription.JointType.Fixed )
 			{
 				var fixedJoint = body1.Component.AddComponent<FixedJoint>( false );
