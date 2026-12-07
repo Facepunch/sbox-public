@@ -113,7 +113,7 @@ public sealed partial class WorkshopPublisher : Panel
 		this.window = window;
 		this.project = project;
 		this.folder = folder;
-		itemId = project.Config.GetMetaOrDefault( "WorkshopId", 0UL );
+		itemId = ProjectPublisher.GetSavedWorkshopItemId( project );
 		addonTypes = new( project.Config.GetMetaOrDefault( ProjectPublisher.WorkshopTagsMetaKey, Array.Empty<string>() ) );
 		StyleSheet.Load( "/styles/workshoppublisher.scss" );
 		AddClass( "editor-window workshop-publisher" );
