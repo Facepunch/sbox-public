@@ -366,11 +366,6 @@ internal static class EngineLoop
 		RunAsyncTasks();
 
 		//
-		// Update VR
-		//
-		VRSystem.FrameEnd();
-
-		//
 		// Run threaded stuff that needed to
 		// happen on the main thread
 		//

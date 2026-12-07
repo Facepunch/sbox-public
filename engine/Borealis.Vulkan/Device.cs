@@ -103,7 +103,6 @@ public sealed unsafe partial class Device : IDisposable
 		crashDumpFolder = options.CrashDumpFolder;
 		WatchStaleHandles();
 		FramesInFlight = Math.Clamp( options.FramesInFlight, 1, 4 );
-		self = GCHandle.Alloc( this, GCHandleType.Weak );
 
 		uint loaderVersion = Bindings.Vk.ApiVersion13;
 		if ( VkGlobal.vkEnumerateInstanceVersion != null ) VkGlobal.vkEnumerateInstanceVersion( &loaderVersion );
@@ -134,7 +133,7 @@ public sealed unsafe partial class Device : IDisposable
 
 		foreach ( var name in options.InstanceExtensions ?? [] )
 		{
-			if ( !available.Contains( name ) ) throw new GpuException( $"The Vulkan instance has no {name}, which the window system needs" ) { Stage = "instance", Call = "vkEnumerateInstanceExtensionProperties" };
+			if ( !available.Contains( name ) ) throw new GpuException( $"The Vulkan instance has no required extension {name}" ) { Stage = "instance", Call = "vkEnumerateInstanceExtensionProperties" };
 			if ( !extensions.Contains( name ) ) extensions.Add( name );
 		}
 
@@ -162,6 +161,8 @@ public sealed unsafe partial class Device : IDisposable
 			engineVersion = 1,
 			apiVersion = Bindings.Vk.ApiVersion13,
 		};
+
+		self = GCHandle.Alloc( this, GCHandleType.Weak );
 
 		var messengerInfo = new VkDebugUtilsMessengerCreateInfoEXT
 		{
@@ -246,7 +247,7 @@ public sealed unsafe partial class Device : IDisposable
 		try
 		{
 			rejectAdapters = options.RejectAdaptersForTests;
-			PhysicalDevice = ChooseAdapter( options.PreferredAdapter, out var properties );
+			PhysicalDevice = ChooseAdapter( options.PreferredAdapter, options.RequiredPhysicalDevice, out var properties );
 			Limits = properties.limits;
 			maxGroups = (properties.limits.maxComputeWorkGroupCount[0], properties.limits.maxComputeWorkGroupCount[1], properties.limits.maxComputeWorkGroupCount[2]);
 			VkPhysicalDeviceMemoryProperties memory;
@@ -485,7 +486,7 @@ public sealed unsafe partial class Device : IDisposable
 
 	bool rejectAdapters;
 
-	nint ChooseAdapter( string preferred, out VkPhysicalDeviceProperties chosen )
+	nint ChooseAdapter( string preferred, Func<nint, nint> selectRequired, out VkPhysicalDeviceProperties chosen )
 	{
 		using var timing = Enter( "Choose Adapter" );
 
@@ -493,6 +494,15 @@ public sealed unsafe partial class Device : IDisposable
 		Instance.vkEnumeratePhysicalDevices( Instance.Instance, &count, null ).Check( "vkEnumeratePhysicalDevices" );
 		var devices = new nint[count];
 		fixed ( nint* p = devices ) Instance.vkEnumeratePhysicalDevices( Instance.Instance, &count, p ).Check( "vkEnumeratePhysicalDevices" );
+
+		// An external runtime can require one device; then it's the only one considered
+		nint requiredDevice = 0;
+		if ( selectRequired is not null )
+		{
+			requiredDevice = selectRequired( Instance.Instance );
+			if ( requiredDevice == 0 || !devices.Contains( requiredDevice ) )
+				throw new GpuException( "The required Vulkan physical device was not returned by this instance" ) { Stage = "adapter", Call = "vkEnumeratePhysicalDevices" };
+		}
 
 		nint best = 0;
 		var bestScore = int.MinValue;
@@ -502,6 +512,8 @@ public sealed unsafe partial class Device : IDisposable
 
 		foreach ( var device in devices )
 		{
+			if ( requiredDevice != 0 && device != requiredDevice ) continue;
+
 			VkPhysicalDeviceProperties properties;
 			Instance.vkGetPhysicalDeviceProperties( device, &properties );
 			var name = Utf8( properties.deviceName, 256 );
@@ -548,8 +560,12 @@ public sealed unsafe partial class Device : IDisposable
 			}
 		}
 
-		if ( best == 0 ) throw new GpuException( devices.Length == 0 ? "No GPU has a Vulkan driver" : $"No GPU supports what Borealis.Vulkan needs.{rejected}" ) { Stage = "adapter", Call = "vkEnumeratePhysicalDevices", Adapters = problems };
-		return best;
+		if ( best != 0 ) return best;
+
+		var reason = devices.Length == 0 ? "No GPU has a Vulkan driver"
+			: requiredDevice != 0 ? $"The required GPU does not support what Borealis.Vulkan needs.{rejected}"
+			: $"No GPU supports what Borealis.Vulkan needs.{rejected}";
+		throw new GpuException( reason ) { Stage = "adapter", Call = "vkEnumeratePhysicalDevices", Adapters = problems };
 	}
 
 	/// <summary>The fewest raw buffers the bindless set's array holds (<see cref="RawBuffersFor"/>), what a device must have room for.</summary>
@@ -843,6 +859,12 @@ public sealed unsafe partial class Device : IDisposable
 				library.pNext = e13.pNext;
 				e13.pNext = &library;
 			}
+		}
+
+		foreach ( var name in options.DeviceExtensions ?? [] )
+		{
+			if ( !deviceExtensions.Contains( name ) ) throw new GpuException( $"The Vulkan device has no required extension {name}" ) { Stage = "device", Call = "vkEnumerateDeviceExtensionProperties" };
+			if ( !extensions.Contains( name ) ) extensions.Add( name );
 		}
 
 		using var strings = new NativeStrings();

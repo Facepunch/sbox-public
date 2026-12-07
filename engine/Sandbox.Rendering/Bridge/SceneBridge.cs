@@ -343,6 +343,9 @@ internal sealed partial class SceneBridge : ISceneRenderer
 		mainOutput?.Dispose();
 		renderOutput?.Dispose();
 		mainOutput = renderOutput = null;
+		leftEye?.Dispose();
+		rightEye?.Dispose();
+		leftEye = rightEye = null;
 
 		foreach ( var (_, render) in renders )
 			render.Dispose();
@@ -1010,9 +1013,15 @@ internal sealed partial class SceneBridge : ISceneRenderer
 			return;
 		}
 
-		// A game window on Borealis.Vulkan: the camera draws into the window's frame. Nothing draws into a Source 2 swap chain
+		// A game window on Borealis.Vulkan: the camera draws into the window's frame, or into the headset's eyes when it targets
+		// them and the headset draws this frame. Nothing draws into a Source 2 swap chain
 		if ( swapChain.self == default && BorealisVulkanWindow.Drawing is { } window )
+		{
+			if ( camera.TargetEye != StereoTargetEye.None && Gpu is { } gpu && RenderStereo( gpu, camera, window, size, setup ) )
+				return;
+
 			RenderInto( window, camera, size, setup );
+		}
 	}
 
 	/// <summary>

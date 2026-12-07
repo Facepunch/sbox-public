@@ -18,6 +18,12 @@ using RenderViewport = NativeEngine.RenderViewport;
 namespace Sandbox;
 
 /// <summary>
+/// What an external runtime, such as OpenXR, needs of the device: instance and device extensions, and the GPU to use, given
+/// the new <c>VkInstance</c>.
+/// </summary>
+internal sealed record VulkanDeviceRequirements( IReadOnlyList<string> InstanceExtensions, IReadOnlyList<string> DeviceExtensions, Func<nint, nint> PhysicalDevice );
+
+/// <summary>
 /// Records engine graphics calls into Borealis command lists. Engine textures and buffers acquire a backing on first use,
 /// which the backend releases when the resource or the backend is disposed.
 /// </summary>
@@ -132,9 +138,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 	/// <summary>
 	/// Creates a device for engine drawing. Source 2 application and engine names select the matching driver profile,
-	/// which affects trilinear filtering on some drivers.
+	/// which affects trilinear filtering on some drivers. <paramref name="required"/> is what an external runtime needs of
+	/// the device.
 	/// </summary>
-	public static BorealisVulkanRenderBackend Create( bool validation = false, Action<DeviceMessage> message = null, bool source2Names = true, bool presentation = false, bool frames = false, bool markers = false, string pipelineCacheFolder = null, bool gpuAssisted = false, bool syncValidation = false, bool gpuAssistedDescriptors = false, bool passMarkers = false, bool gpuDiagnostics = false, string crashDumpFolder = null )
+	public static BorealisVulkanRenderBackend Create( bool validation = false, Action<DeviceMessage> message = null, bool source2Names = true, bool presentation = false, bool frames = false, bool markers = false, string pipelineCacheFolder = null, bool gpuAssisted = false, bool syncValidation = false, bool gpuAssistedDescriptors = false, bool passMarkers = false, bool gpuDiagnostics = false, string crashDumpFolder = null, VulkanDeviceRequirements required = null )
 	{
 		using var timing = ProfileScope.Open( "BorealisVulkanRenderBackend.Create" );
 
@@ -155,6 +162,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			HangWatch = frames && Environment.GetEnvironmentVariable( "BOREALIS_HANGWATCH" ) != "0",
 			PipelineCacheFolder = pipelineCacheFolder,
 			Message = message,
+
+			InstanceExtensions = required?.InstanceExtensions,
+			DeviceExtensions = required?.DeviceExtensions,
+			RequiredPhysicalDevice = required?.PhysicalDevice,
 
 			CrashReporter = frames ? BorealisVulkanCrashReports.Instance : null,
 			GpuDiagnostics = gpuDiagnostics,
@@ -1273,6 +1284,24 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		_ = Recording;
 		context.CopyToPresent( TextureOf( source ), swapChain.Current );
 		presentTo = swapChain;
+	}
+
+	/// <summary>
+	/// Copy two eye textures side by side over an image owned outside the device (an OpenXR swap chain's, just acquired), in
+	/// the block being recorded, leaving it a colour target. The eyes have to be copy compatible with the image.
+	/// </summary>
+	internal void CopyEyesToExternal( Texture left, Texture right, TextureHandle image )
+	{
+		_ = Recording;
+		ReadOnlySpan<(TextureHandle, int, int)> eyes = [(TextureOf( left ), 0, 0), (TextureOf( right ), left.Width, 0)];
+		context.CopyToExternal( image, ImageLayout.ColorTarget, eyes );
+	}
+
+	/// <summary>Blit <paramref name="from"/> of <paramref name="source"/> into <paramref name="to"/> of <paramref name="destination"/>, in the block being recorded.</summary>
+	internal void BlitTexture( Texture source, (int X, int Y, int Width, int Height) from, Texture destination, (int X, int Y, int Width, int Height) to )
+	{
+		_ = Recording;
+		context.Blit( TextureOf( source ), from, TextureOf( destination ), to );
 	}
 
 	/// <summary>The last map whose content was added, excluding its 3D skybox.</summary>

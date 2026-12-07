@@ -7,12 +7,12 @@ namespace Sandbox.VR;
 /// </summary>
 public struct DigitalInput
 {
-	internal readonly InputBooleanActionState _data;
+	internal readonly (bool Value, bool Active) _data;
 
 	/// <summary>
 	/// The current value of this input - true if pressed, false if not pressed.
 	/// </summary>
-	public readonly bool IsPressed => _data.state != 0;
+	public readonly bool IsPressed => _data.Value;
 
 	/// <summary>
 	/// The previous value of this input - true if it was pressed, false if it was not pressed.
@@ -27,11 +27,11 @@ public struct DigitalInput
 	/// <summary>
 	/// Whether or not this action is currently accessible (if false, then <see cref="IsPressed"/> will always be false and will never change).
 	/// </summary>
-	public readonly bool Active => _data.isActive;
+	public readonly bool Active => _data.Active;
 
-	internal DigitalInput( DigitalInput? previous, VRSystem.BooleanAction action, InputSource inputSource )
+	internal DigitalInput( DigitalInput? previous, InputSource hand, string action )
 	{
-		_data = VRSystem.GetBooleanActionState( action, inputSource );
+		_data = VRSystem.GetBool( hand, action );
 
 		if ( previous != null )
 		{
