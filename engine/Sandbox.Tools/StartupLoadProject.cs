@@ -131,10 +131,7 @@ static class StartupLoadProject
 		var parentPackage = project.Config.GetMetaOrDefault<string>( "ParentPackage", null );
 
 		Step( "Initializing filesystem" );
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Init FileSystem" ) )
-		{
-			FileSystem.InitializeFromProject( project );
-		}
+		FileSystem.InitializeFromProject( project );
 
 		ProjectCookie?.Dispose();
 		ProjectCookie = new CookieContainer( "project", fileSystem: FileSystem.ProjectTemporary );
@@ -149,77 +146,50 @@ static class StartupLoadProject
 		await EditorUtility.Projects.WaitForCompiles();
 
 		Step( "Initializing asset system" );
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Init AssetSystem" ) )
-		{
-			AssetSystem.InitializeFromProject( project );
-		}
+		AssetSystem.InitializeFromProject( project );
 
 		// Scan the project for libraries
 		Step( "Scanning libraries" );
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Init Libraries" ) )
-		{
-			LibrarySystem.InitializeFromProject( project );
-		}
+		LibrarySystem.InitializeFromProject( project );
 
 		//
 		// We want to load all the built in projects before anything else. This gives us a baseline.
 		// Then if our "parentpackage" has a "base" package, it'll hotload over our baseline.
 		//
 		Step( "Loading built-in projects" );
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Builtin Projects" ) )
-		{
-			await PackageManager.InstallProjects( Project.All.Where( x => x.IsBuiltIn ).ToArray() );
-		}
+		await PackageManager.InstallProjects( Project.All.Where( x => x.IsBuiltIn ).ToArray() );
+
 		//
 		// Load the dlls etc from our parent package
 		//
 		if ( project.Config.Type is ("addon" or "mount") && !string.IsNullOrWhiteSpace( parentPackage ) )
 		{
 			Step( $"Loading parent package ({parentPackage})" );
-			using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: ParentPackage" ) )
-			{
-				await PackageManager.InstallAsync( new PackageLoadOptions( parentPackage, "tools" ) );
-			}
+			await PackageManager.InstallAsync( new PackageLoadOptions( parentPackage, "tools" ) );
 		}
 
 		//
 		// This should really only load our current project, that we're editing right now
 		//
 		Step( "Syncing package manager" );
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Sync PackageManager" ) )
-		{
-			await Project.SyncWithPackageManager();
-		}
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Reload Project" ) )
-		{
-			project.Load();
-			ExportSettings( project );
-		}
+		await Project.SyncWithPackageManager();
+
+		project.Load();
+		ExportSettings( project );
 
 		Step( "Generating solution" );
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Generate Solution" ) )
-		{
-			await Project.GenerateSolution();
-		}
+		await Project.GenerateSolution();
 
 		Step( "Creating filesystem" );
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Update ProjectFilesystem" ) )
-		{
-			UpdateProjectFilesystem( project );
-		}
+		UpdateProjectFilesystem( project );
 
 		// Compiles and waits for the project in a bullshit way - this already starts happening way sooner
 		Step( "Compiling projects" );
 
-		bool projectUpdated;
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Check Compiled Projects" ) )
-		{
-			projectUpdated = await EditorUtility.Projects.Updated( project );
-		}
+		var projectUpdated = await EditorUtility.Projects.Updated( project );
 
 		if ( projectUpdated == false )
 		{
-			using var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Compile" );
 			// load failed, present the user with the information
 			// and let them decide if they want to continue broken or bail (or fix things, recompile and continue)
 
@@ -232,7 +202,6 @@ static class StartupLoadProject
 		if ( project.Config.Type is ("addon" or "mount") && !string.IsNullOrWhiteSpace( parentPackage ) )
 		{
 			Step( "Loading addon" );
-			using var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Load Addon" );
 
 			Log.Info( $"LoadGamePackageAsync" );
 			// Install it as the active game
@@ -260,7 +229,6 @@ static class StartupLoadProject
 		else
 		{
 			Step( "Loading game" );
-			using var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Load Game" );
 
 			// It'd be nice to do a full end to end test, but this is as far as it'll go
 			if ( Sandbox.Application.IsUnitTest )
@@ -282,62 +250,40 @@ static class StartupLoadProject
 		// Register custom asset types before mounting, so that assets from mounts (like .prefab files) can be resolved by the asset system.
 		//
 		Log.Info( "Importing custom assets" );
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Register CustomAssetTypes" ) )
-		{
-			AssetType.UpdateCustomTypes();
-		}
+		AssetType.UpdateCustomTypes();
 
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Init Mounts" ) )
-		{
-			// Mount any mounts that are required
-			await EditorUtility.Mounting.InitMountsFromConfig( project );
-		}
+		// Mount any mounts that are required
+		await EditorUtility.Mounting.InitMountsFromConfig( project );
 
 		//
 		// Import custom asset type files from content directories (including mounted ones)
 		//
 		Step( "Importing custom assets" );
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: Import CustomAssetTypes" ) )
-		{
-			AssetType.ImportCustomTypeFiles();
-		}
+		AssetType.ImportCustomTypeFiles();
 
 		// Download cloud assets afterwards, otherwise we don't have references
 		Step( "Refreshing cloud assets" );
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: DownloadCloudAssets" ) )
-		{
-			await RefreshCloudAssets( ct );
-		}
+		await RefreshCloudAssets( ct );
 
 		// Ticking the asset system resolves any pendeing types and dependencies
 		AssetSystem.Tick();
 
 		// Go through and compile all assets
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: CompileAllAssets" ) )
-		{
-			Step( "Compiling shaders" );
-			await CompileAllShaders();
-			await GameSlangShaders.StartupAsync();
+		Step( "Compiling shaders" );
+		await CompileAllShaders();
+		await GameSlangShaders.StartupAsync();
 
-			Step( "Compiling assets" );
-			await EditorContentBuild.Startup( project );
+		Step( "Compiling assets" );
+		await EditorContentBuild.Startup( project );
 
-			FileWatch.Tick();
-		}
+		FileWatch.Tick();
 
 		// Transient children the build published have parent links by now, so only files nothing owns are pruned
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: PruneOrphans" ) )
-		{
-			AssetSystem.Tick();
-			AssetSystem.DeleteOrphans();
-		}
+		AssetSystem.Tick();
+		AssetSystem.DeleteOrphans();
 
-		using ( var _ = Bootstrap.StartupTiming?.ScopeTimer( $"Load Project: LoadWorkingSets" ) )
-		{
-
-			// do we even need this anymore?
-			IAssetSystem.LoadWorkingSetsAndTags();
-		}
+		// do we even need this anymore?
+		IAssetSystem.LoadWorkingSetsAndTags();
 
 		return true;
 	}
@@ -346,6 +292,8 @@ static class StartupLoadProject
 	{
 		if ( !project.HasAssetsPath() )
 			return;
+
+		using var timing = ProfileScope.Open( "StartupLoadProject.UpdateProjectFilesystem" );
 
 		NativeEngine.FullFileSystem.AddProjectPath( project.Config.FullIdent, project.GetAssetsPath() );
 
@@ -415,12 +363,10 @@ static class StartupLoadProject
 			var result = await ShaderCompile.Compile( sourcePath, asset.RelativePath, options, default );
 			if ( !result.Success ) ShaderCompiles.Failed( sourcePath, result );
 
-			if ( result.Success && !result.Skipped )
-			{
-				// Resident shaders may still have combo offsets from before the compiled file was rewritten.
-				// Reload them before any further asset loading can use those offsets against the new file.
-				ConsoleSystem.Run( $"mat_reloadshaders \"{asset.RelativePath}\"" );
-			}
+			// A device of its own (Borealis.Vulkan) may already hold the compile this replaced. Not mat_reloadshaders: native reads
+			// an SLGC .shader_c as a vfx resource and fails ("Invalid header version")
+			if ( result.CompiledShader is { } compiled && RenderBackend.TakesCompiledShaders )
+				RenderBackend.ShaderCompiledEverywhere( asset.RelativePath, compiled );
 		}
 		if ( sw.Elapsed.TotalSeconds > 2 )
 		{
@@ -470,6 +416,8 @@ static class StartupLoadProject
 	{
 		if ( project.Config.Type != "game" )
 			return;
+
+		using var timing = ProfileScope.Open( "StartupLoadProject.ExportSettings" );
 
 		if ( !FileSystem.ProjectSettings.FileExists( "/Input.config" ) )
 		{

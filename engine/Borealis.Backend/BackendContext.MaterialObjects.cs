@@ -185,9 +185,11 @@ internal sealed partial class BackendContext
 		material.Drawn();
 		if ( material is SurfaceMaterial surface )
 		{
-			// Where the surface can't draw (a mode it has no pass for), the .shader it stands in for does
+			// Where the surface can't draw (a mode it has no pass for, its program still compiling), the .shader it stands in for
+			// does; with none, a program still compiling is waited for
 			if ( DrawSurface( surface, shaderMode, mesh, draw, firstInstance, instances, depthBias, slopeScaledDepthBias, stripPixelShader, indirect ) ) return true;
-			if ( surface.Fallback is not { } fallback ) return false;
+			if ( surface.Fallback is not { } fallback )
+				return device.Surfaces.WaitForProgram( surface ) && DrawSurface( surface, shaderMode, mesh, draw, firstInstance, instances, depthBias, slopeScaledDepthBias, stripPixelShader, indirect );
 			material = fallback;
 			material.Drawn();
 		}
@@ -300,6 +302,16 @@ internal sealed partial class BackendContext
 
 		var materialObject = lastObject is not null && key.Same( lastKey ) && !lastObject.Stale ? lastObject : cache.Get( key, immediate: false, (device, geometry.Layout, key), static ( s, layout ) => s.device.Pipeline( s.key.Variant, s.Layout, s.key.Color, s.key.Depth, s.key.Samples, s.key.DepthOnly, layout.Sets, normals: s.key.Normals, tools: s.key.Tools, stencil: s.key.Stencil, waits: s.key.Waits ) );
 		(lastKey, lastObject) = (key, materialObject);
+
+		// While a package material's pipeline (and its generic fallback) are still compiling on the builders, draw the
+		// standard surface stand-in with its own textures if one is available instead of skipping.
+#pragma warning disable CA2000 // The device keeps it with the material
+		if ( !Gpu.IsReady( materialObject.Pipeline ) && !cache.Fallback( materialObject.Pipeline ).IsValid && device.CompilingStandInFor( m ) is { } standIn )
+#pragma warning restore CA2000
+		{
+			device.CountCompilingStandIn();
+			return DrawSurface( standIn, shaderMode, mesh, draw, firstInstance, instances, depthBias, slopeScaledDepthBias, stripPixelShader, indirect );
+		}
 
 		resolver.LayerEpoch = layerEpoch;
 		materialObject.Bind( r.List, ref r.Pipeline, passEpoch, resolver );

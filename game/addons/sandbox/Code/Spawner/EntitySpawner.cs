@@ -194,11 +194,12 @@ public sealed class EntitySpawner : ISpawner
 		return new List<GameObject> { go };
 	}
 
-	public void PopulateContextMenu( Sandbox.UI.Menu menu, string ident, string metadata )
+	public void PopulateContextMenu( Sandbox.UI.Menu menu, string ident )
 	{
 		if ( Prefab?.GetComponent<BaseCombatWeapon>( true ) is not null )
 		{
-			menu.AddOption( "#spawner.spawn_in_world", "public", () => GameManager.Spawn( ident, metadata, forceWorld: true ) );
+			menu.AddOption( "#spawner.spawn_in_world", "public", () => GameManager.Spawn( ident, null, forceWorld: true ) );
+			NpcWeapons.AddOverrideOption( menu, PrefabFile?.ResourcePath );
 		}
 	}
 }

@@ -34,6 +34,9 @@ internal sealed class MemoryBlock
 	/// <summary>Bytes handed out.</summary>
 	public ulong Used;
 
+	/// <summary>The resource whose allocation made it, with <see cref="AllocationTrace"/> on.</summary>
+	public string Name;
+
 	/// <summary>The allocator's frame when it last became empty (<see cref="MemoryAllocator.Trim"/>).</summary>
 	public ulong EmptySince;
 
@@ -277,11 +280,11 @@ internal sealed class MemoryBlock
 	}
 
 	/// <summary>Add every allocated range (offset, size) to <paramref name="ranges"/>; allocates nothing past the list's room.</summary>
-	public void CollectAllocated( List<(ulong Offset, ulong Size)> ranges )
+	public void CollectAllocated( List<(ulong Offset, ulong Size, ulong Owner)> ranges )
 	{
 		for ( int node = 0; node < nodeCount; node++ )
 		{
-			if ( !nodes[node].Free && nodes[node].Size > 0 ) ranges.Add( (nodes[node].Offset, nodes[node].Size) );
+			if ( !nodes[node].Free && nodes[node].Size > 0 ) ranges.Add( (nodes[node].Offset, nodes[node].Size, nodes[node].Owner) );
 		}
 	}
 

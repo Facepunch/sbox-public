@@ -138,19 +138,19 @@ public partial class SceneTreeWidget : Widget
 	[EditorEvent.Frame]
 	public void CheckForChanges()
 	{
-		var session = SceneEditorSession.Active;
-		if ( session is null )
-			return;
+		var scene = SceneEditorSession.Active?.Scene;
+		if ( !scene.IsValid() )
+			scene = null;
 
 		_lastScene.TryGetTarget( out var last );
 
-		var sceneChanged = !ReferenceEquals( last, session.Scene );
+		var sceneChanged = !ReferenceEquals( last, scene );
 
 		// if query AND scene is unchanged - no need to rebuild the tree
 		if ( !queryDirty && !sceneChanged )
 			return;
 
-		_lastScene.SetTarget( session.Scene );
+		_lastScene.SetTarget( scene );
 
 		// Expand state is keyed by GameObjects, so it pins whatever scene they belong to. Close
 		// the ones whose scene has gone, or we hold every closed scene for the whole session.
@@ -173,7 +173,7 @@ public partial class SceneTreeWidget : Widget
 
 	static bool IsSceneOpen( Scene scene )
 	{
-		if ( scene is null )
+		if ( !scene.IsValid() )
 			return false;
 
 		foreach ( var session in SceneEditorSession.All )
@@ -187,8 +187,6 @@ public partial class SceneTreeWidget : Widget
 
 	private void Rebuild()
 	{
-		var session = SceneEditorSession.Active;
-
 		Header.Clear( true );
 
 		// Copy the current selection as we're about to kill it
@@ -198,13 +196,14 @@ public partial class SceneTreeWidget : Widget
 		TreeView.Selection = new SelectionSystem();
 		TreeView.Clear();
 
-		if ( session is null )
+		var session = SceneEditorSession.Active;
+		var scene = session?.Scene;
+		if ( !scene.IsValid() )
 			return;
 
 		bool hasSearch = !string.IsNullOrEmpty( Search.Text );
 		SearchClear.Visible = hasSearch;
 
-		var scene = session.Scene;
 		if ( hasSearch )
 		{
 			// flat search view

@@ -43,7 +43,7 @@ public partial class ScriptPainterTests
 		var invocation = script.With( "writer", writer ).With( "reader", reader ).With( "amount", 2 );
 		Assert.IsTrue( invocation.Compile(), script.LastError?.Message );
 		Assert.AreEqual( 1f, writer.Opacity, "Compilation must not execute the script." );
-		Assert.AreEqual( 0.5f, invocation.RunAndReturn<float>( instructionLimit: 1000 ), script.LastError?.Message );
+		Assert.AreEqual( 0.5f, invocation.RunAndReturn<float>(), script.LastError?.Message );
 		Assert.AreEqual( 0.5f, writer.Opacity );
 		Assert.IsFalse( script.Run(), "Temporary arguments must not remain on the script." );
 		Assert.IsTrue( invocation.Run(), script.LastError?.Message );
@@ -61,14 +61,17 @@ public partial class ScriptPainterTests
 		Assert.ThrowsException<ArgumentException>( () => { script.With( "missing", 1 ); } );
 	}
 
+	/// <summary>
+	/// A fresh invocation can reuse the script after an earlier loop hit the guard.
+	/// </summary>
 	[TestMethod, Timeout( 10000 )]
-	public void FluentInvocationHonorsInstructionLimitAndCanRecover()
+	public void FluentInvocationRecoversAfterLoopLimit()
 	{
 		var script = GlobalContext.Current.Scripting.CreateScript( "for (var i = 0; i < amount; i++) { } return amount;" );
-		var invocation = script.With( "amount", 100 );
-		Assert.IsFalse( invocation.Run( instructionLimit: 10 ) );
-		StringAssert.Contains( script.LastError.Message.ToLowerInvariant(), "instruction limit" );
-		Assert.AreEqual( 100, invocation.RunAndReturn<int>(), script.LastError?.Message );
+		Assert.IsFalse( script.With( "amount", 1_000_001 ).Run() );
+		Assert.AreEqual( "SCR_LOOP", script.LastError?.Code );
+
+		Assert.AreEqual( 100, script.With( "amount", 100 ).RunAndReturn<int>(), script.LastError?.Message );
 		Assert.IsNull( script.LastError );
 	}
 

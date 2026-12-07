@@ -1,0 +1,221 @@
+@import "/UI/Theme.scss";
+
+@mixin component-theme
+{
+	.pip-overlay
+	{
+		> PipPanel
+		{
+			width: 18px;
+			height: 18px;
+			padding: 0;
+			top: -9px;
+			left: -9px;
+			border-radius: 50%;
+			pointer-events: none;
+			cursor: pointer;
+			transition: width 0.16s ease-out, height 0.16s ease-out, top 0.16s ease-out, left 0.16s ease-out, box-shadow 0.12s ease-out;
+
+			.icon
+			{
+				display: flex;
+				opacity: 0;
+				transform: scale( 0.65 );
+				transition: opacity 0.16s ease-out, transform 0.16s ease-out;
+				width: 100%;
+				height: 100%;
+				align-items: center;
+				text-align: center;
+				font-size: 24px;
+				font-weight: 400;
+				line-height: 100%;
+				letter-spacing: 0;
+			}
+
+			.pip-caption, .pip-option
+			{
+				position: absolute;
+				left: 0;
+				top: 0;
+				max-width: 180px;
+				padding: 3px 8px;
+				background-color: rgba( 16, 21, 28, 0.84 );
+				border-radius: 12px;
+				color: white;
+				font-family: $body-font;
+				font-size: 13px;
+				font-weight: 500;
+				white-space: nowrap;
+				text-overflow: ellipsis;
+				overflow: hidden;
+				pointer-events: none;
+				transition: opacity 0.16s ease-out;
+			}
+
+			.pip-caption { opacity: 0; }
+			&.wire-target .pip-caption { opacity: 1; }
+
+			.pip-option
+			{
+				opacity: 1;
+				&:intro { opacity: 0; }
+
+				align-items: center;
+				gap: 6px;
+				background-color: #232a32;
+				border: 1px solid rgba( white, 0.55 );
+				cursor: pointer;
+
+				.toggle-icon
+				{
+					font-family: $ui-icon;
+					font-size: 19px;
+					color: #bac1ca;
+				}
+
+				&.on .toggle-icon { color: #79e797; }
+				&.aimed { background-color: #34404d; border-color: white; }
+				&.group.on { background-color: #2b6fa8; border-color: white; }
+				&.wire-input, &.wire-output
+				{
+					height: 24px;
+					padding: 0;
+					gap: 0;
+					border: 0;
+					background-color: transparent;
+					overflow: visible;
+
+					> Label
+					{
+						height: 100%;
+						align-items: center;
+						background-color: #232a32;
+						overflow: hidden;
+						text-overflow: ellipsis;
+					}
+
+					&.connected > Label { background-color: #264351; }
+					&.aimed > Label { background-color: #405262; }
+				}
+
+				.wire-socket
+				{
+					width: 39.6px;
+					height: 24px;
+					flex-shrink: 0;
+				}
+
+				// Keep the socket above the label where the arrow overlaps its background.
+				&.wire-input { flex-direction: row-reverse; }
+
+				&.wire-input > Label
+				{
+					margin-left: -11px;
+					padding: 0 8px 0 15px;
+					border-radius: 0 12px 12px 0;
+				}
+
+				&.wire-output > Label
+				{
+					padding: 0 6px 0 8px;
+					border-radius: 12px 0 0 12px;
+				}
+				> * { pointer-events: none; }
+			}
+
+			&.active
+			{
+				width: 36px;
+				height: 36px;
+				top: -18px;
+				left: -18px;
+
+				> .icon { opacity: 1; transform: scale( 1 ); }
+			}
+
+			&.aimed, &.active
+			{
+				box-shadow: 0 0 0 2px rgba( white, 0.85 );
+
+				.pip-caption { opacity: 1; }
+			}
+
+			.pick-area
+			{
+				position: absolute;
+				left: 50%;
+				top: 50%;
+				transform: translate( -50%, -50% );
+				border-radius: 50%;
+				pointer-events: none;
+			}
+		}
+
+		&.interactive > PipPanel
+		{
+			> .pick-area, > .pip-option { pointer-events: all; }
+		}
+	}
+
+	PipPanel
+	{
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		width: 38px;
+		height: 38px;
+		border-radius: 50%;
+		border: 1px solid rgba( black, 0.5 );
+		position: absolute;
+		pointer-events: all;
+		transform: scale( 1 ) translateX( -50% ) translateY( -50% );
+		z-index: 100;
+
+		.icon
+		{
+			display: none;
+			font-family: $ui-icon;
+			font-variation-settings: $ui-icon-filled-axes;
+			color: #18232c;
+			font-size: 23px;
+			pointer-events: none;
+		}
+
+		&.aimed,
+		&.standalone:hover
+		{
+			opacity: 1;
+			border-color: $ui-hover-border;
+		}
+
+		&.aimed { border-color: $ui-blue; }
+
+		&.standalone:active
+		{
+			border-color: $ui-blue;
+			opacity: 1;
+			transform: scale( 0.95 ) translateX( -50% ) translateY( -50% );
+		}
+
+		&.behind
+		{
+			display: none;
+		}
+
+		&.active
+		{
+			border-color: $ui-blue;
+			opacity: 1;
+
+			> .icon { display: flex; }
+		}
+
+		&:outro
+		{
+			transform: scale( 0 ) translateX( -50% ) translateY( -50% );
+			transition: transform 0.2s ease-out;
+		}
+	}
+}
+
+@import "/UI/Theme/Apply.scss";

@@ -7,11 +7,25 @@ public partial class ScriptControl
 	IReadOnlyList<Script.Input> _inputs = [];
 
 	/// <summary>
+	/// Component or other host type bound to top-level this expressions in the editor.
+	/// </summary>
+	public Type ReceiverType
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+			RefreshAnalysis();
+		}
+	}
+
+	/// <summary>
 	/// Immediately recreate analysis after input metadata or scripting permissions change.
 	/// </summary>
 	public void RefreshAnalysis()
 	{
-		Analysis = Sandbox.Engine.GlobalContext.Current.Scripting.Analyze( Source, _inputs );
+		Analysis = Sandbox.Engine.GlobalContext.Current.Scripting.Analyze( Source, _inputs, ReceiverType );
 		Entry.RebuildColors();
 		UpdateSignature();
 		CloseHover();

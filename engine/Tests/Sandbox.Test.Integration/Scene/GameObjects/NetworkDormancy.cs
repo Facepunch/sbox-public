@@ -603,12 +603,12 @@ public class NetworkDormancyTest
 		Assert.IsFalse( go._net.IsDirty, "Precondition: the object has settled" );
 
 		_scene._nextNetworkUpdate = double.NegativeInfinity;
-		_scene.SceneNetworkUpdate();
+		var system = _scene.SceneNetworkUpdate();
 		_peers.Client.Messages.Clear();
 
 		// Animation workers finish after the start-of-frame network update, before snapshots are captured.
 		Task.Run( () => go.Transform.SetLocalTransformFast( new Transform( Vector3.Up * 128f ) ) ).GetAwaiter().GetResult();
-		_scene.SceneNetworkSnapshots();
+		_scene.SceneNetworkSnapshots( system );
 
 		Assert.IsTrue( go._net.IsDirty, "The worker wake must be applied before this frame's capture" );
 		Assert.IsTrue( ClusterCount( _peers.Client ) > 0, "The moved object must replicate without waiting for another network tick" );
@@ -691,8 +691,11 @@ public class NetworkDormancyTest
 		// Bypass only the real-time rate limiter, not the scene scheduler or sender.
 		_scene._nextNetworkUpdate = double.NegativeInfinity;
 
-		_scene.SceneNetworkUpdate();
-		_scene.SceneNetworkSnapshots();
+		if ( _scene.SceneNetworkUpdate() is { } system )
+		{
+			_scene.SendClientTick( system );
+			_scene.SceneNetworkSnapshots( system );
+		}
 	}
 
 	private static int ClusterCount( TestConnection connection )

@@ -90,6 +90,19 @@ public class ScriptWorkshopApiTests
 	}
 
 	/// <summary>
+	/// The scripting catalog includes the public AnimGraph 2 types, including nested builders and runtime results.
+	/// </summary>
+	[TestMethod]
+	public void AnimationGraphTypesAreExposed()
+	{
+		var graph = typeof( Sandbox.Animation.Graph );
+		foreach ( var type in graph.Assembly.GetExportedTypes().Where( type => type.Namespace == graph.Namespace ) )
+		{
+			Assert.IsNotNull( Game.TypeLibrary.GetType( type ), type.FullName );
+		}
+	}
+
+	/// <summary>
 	/// Shader failures expose every diagnostic rather than only the first exception message.
 	/// </summary>
 	[TestMethod]

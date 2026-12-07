@@ -11,6 +11,7 @@ internal sealed partial class PackageLoader : IDisposable
 	/// </summary>
 	public class Enroller : System.IDisposable
 	{
+		static readonly ProfileScope LoadPackageScope = new( "Enroller.LoadPackage" );
 
 		// TODO: do we need to handle the situation where an assembly is hotloaded, or changed
 		// in a way that means it adds other assemblies? Or will that never happen?
@@ -63,6 +64,8 @@ internal sealed partial class PackageLoader : IDisposable
 		/// </summary>
 		public void LoadPackage( string packageName, bool enrollAssemblies = true )
 		{
+			using var scope = LoadPackageScope.Start( packageName );
+
 			packageLoader.LoadPackage( packageName, true );
 			if ( !enrollAssemblies ) return;
 

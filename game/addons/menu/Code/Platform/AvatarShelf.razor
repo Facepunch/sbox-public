@@ -199,6 +199,17 @@
                                 </div>
                             }
                         </div>
+
+                        @if ( WornSkin is { AllowTintSelect: true } skin )
+                        {
+                            var tint = new Tint( skin );
+                            <div class="settings">
+                                <div class="setting" @key=@skin>
+                                    <label class="name">Skin colour</label>
+                                    <ColorSwatchPicker Gradient=@skin.TintSelection Value:bind=@tint.Value />
+                                </div>
+                            </div>
+                        }
                     }
                     else if ( OnTabs && On == Tab.Workshop )
                     {
@@ -258,7 +269,7 @@
                             <div class="settings">
                                 @foreach ( var tint in slotTints )
                                 {
-                                    <div class="setting">
+                                    <div class="setting" @key=@tint.Clothing>
                                         <label class="name">@tint.Clothing.Title</label>
                                         <ColorSwatchPicker Gradient=@tint.Clothing.TintSelection Value:bind=@tint.Value />
                                     </div>

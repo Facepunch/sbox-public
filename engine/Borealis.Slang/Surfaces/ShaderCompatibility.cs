@@ -127,7 +127,7 @@ public sealed partial class ShaderCompatibility
 					"FeatureRule( Requires1( F_ADDITIVE_BLEND, F_TRANSLUCENT ), \"Requires translucency\" );",
 					"FeatureRule( Allow1( F_TRANSLUCENT, F_DO_NOT_CAST_SHADOWS ), \"Translucent and Do Not Cast Shadows are not compatible\" );",
 				],
-				["F_TINT_MASK"] =
+				["F_ANISOTROPIC_GLOSS"] =
 				[
 					"FeatureRule( Allow1( F_ANISOTROPIC_GLOSS, F_ADDITIVE_BLEND ), \"Anisotropic Gloss and Additive Blend are incompatible\" );",
 					"FeatureRule( Allow1( F_RETRO_REFLECTIVE, F_ANISOTROPIC_GLOSS ), \"Retro Reflective and Anisotropic Gloss are not compatible\" );",
@@ -164,6 +164,9 @@ public sealed partial class ShaderCompatibility
 				["F_METALNESS_TEXTURE"] =
 				[
 					"FeatureRule( Allow1( F_METALNESS_TEXTURE, F_ADDITIVE_BLEND ), \"Metalness Texture and Additive Blend are not compatible\" );",
+				],
+				["F_SECONDARY_UV"] =
+				[
 					"FeatureRule( Allow1( F_SECONDARY_UV, F_RETRO_REFLECTIVE ), \"Secondary UV and Retro Reflective are not compatible\" );",
 					"FeatureRule( Allow1( F_SECONDARY_UV, F_ENABLE_NORMAL_SELF_SHADOW ), \"Secondary UV and Normal Self Shadow are not compatible\" );",
 					"FeatureRule( Allow1( F_SECONDARY_UV, F_USE_BENT_NORMALS ), \"Secondary UV and Use Bent Normals are not compatible\" );",
@@ -199,7 +202,7 @@ public sealed partial class ShaderCompatibility
 			Inputs = """
 				#define DETAIL_TEXTURES_DECLARED
 				#define VR_DETAIL_TEXTURE_FXC
-				#define S_ANISOTROPIC_GLOSS 0
+				#define S_ANISOTROPIC_GLOSS F_ANISOTROPIC_GLOSS
 				#define S_RETRO_REFLECTIVE 0
 				#define S_ENABLE_NORMAL_SELF_SHADOW 0
 				#define S_USE_BENT_NORMALS 0
@@ -248,7 +251,7 @@ public sealed partial class ShaderCompatibility
 				#define COLOR_SAMPLER_DEFINED
 				#include "sbox/standard_material_inputs.slangh"
 				""",
-			TakenBySet = new HashSet<string> { "Color", "TintMask", "Normal", "MetalnessMap", "AmbientOcclusion", "SelfIllumMask", "SelfIllumMaskLinear", "DetailMask" },
+			TakenBySet = new HashSet<string> { "Color", "TintMask", "Normal", "AnisoGloss", "MetalnessMap", "AmbientOcclusion", "SelfIllumMask", "SelfIllumMaskLinear", "DetailMask" },
 		},
 
 		// static_overlay.shader configured the standard processing's header by blend mode

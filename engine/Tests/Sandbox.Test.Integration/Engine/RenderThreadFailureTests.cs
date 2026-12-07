@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 
 namespace EngineTests;
@@ -123,6 +124,70 @@ public class RenderThreadFailureTests
 	}
 
 	/// <summary>
+	/// The main thread's first upload after a drawing that threw joins the frame from inside beginning its list of uploads, and
+	/// the join adopts a texture the game replaced while it drew (a copy, recorded with the uploads): the copy reaches the
+	/// texture, and what's destroyed afterwards is freed. Before, the join's copy began a list of uploads and the upload that
+	/// joined began another over it, leaving the first recording and unreferenced, so nothing destroyed after it was ever freed
+	/// (video memory grew each play session after a mount was re-enabled at run time, 2026-12-03).
+	/// </summary>
+	[TestMethod]
+	public void AnAdoptAtTheJoinKeepsItsUploads()
+	{
+		using var harness = Harness.Create();
+		var backend = harness.Backend;
+		var pixels = new byte[16 * 16 * 4];
+		for ( int i = 0; i < pixels.Length; i += 4 ) (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]) = (10, 20, 30, 255);
+		using var original = Texture.Create( 16, 16, ImageFormat.RGBA8888 ).WithData( pixels ).Finish();
+		using var replacement = Texture.Create( 16, 16, ImageFormat.RGBA8888 ).Finish();
+		using var written = Texture.Create( 8, 8, ImageFormat.RGBA8888 ).WithData( new byte[8 * 8 * 4] ).Finish();
+		backend.ReadPixels( original );
+		backend.ReadPixels( written );
+
+		using var drawing = new ManualResetEventSlim();
+		using var go = new ManualResetEventSlim();
+		Assert.IsTrue( backend.HandOverRenderFrame( harness.Window, () =>
+		{
+			drawing.Set();
+			go.Wait( 5000 );
+			throw new InvalidOperationException( "the frame's drawing failed" );
+		} ), "handed over" );
+
+		Assert.IsTrue( drawing.Wait( 5000 ), "the render thread draws" );
+		backend.Adopt( original, replacement );
+		Assert.AreEqual( 1, backend.ReleasesDeferred, "adopted after the drawing" );
+		go.Set();
+		Assert.IsTrue( SpinWait.SpinUntil( () => !backend.Drawing, 5000 ), "the drawing threw" );
+
+		// Begins the list of uploads, which joins the frame first
+		Assert.IsTrue( backend.Update( written, pixels.AsSpan( 0, 8 * 8 * 4 ), 0, 0, 0, 8, 8, 1 ), "written" );
+		Assert.IsFalse( backend.FrameAhead, "joined" );
+		Assert.AreEqual( 1, backend.FramesFailedOnThread );
+		Assert.AreEqual( 0, backend.ReleasesDeferred, "adopted at the join" );
+
+		// Destroyed after the join, and freed once the GPU is past it
+		const int side = 1024;
+		using ( var destroyed = Texture.Create( side, side, ImageFormat.RGBA8888 ).WithData( new byte[side * side * 4] ).Finish() )
+		{
+			backend.ReadPixels( destroyed );
+			RenderBackend.ReleaseEverywhere( destroyed );
+		}
+
+		Assert.IsTrue( backend.Device.RetiringBytes >= side * side * 4, "the destroyed texture's memory waits for the GPU" );
+		for ( int frame = 0; frame < 8; frame++ )
+		{
+			Assert.IsTrue( backend.HandOverRenderFrame( harness.Window, () => { } ), "handed over" );
+			backend.FollowFrame();
+		}
+
+		Assert.IsTrue( backend.Device.RetiringBytes < side * side * 4, $"the destroyed texture's memory was freed ({backend.Device.RetiringBytes} bytes still retiring)" );
+
+		var expected = Enumerable.Repeat( new Color32( 10, 20, 30, 255 ), 16 * 16 ).ToArray();
+		CollectionAssert.AreEqual( expected, backend.ReadPixels( replacement ), "the join's copy reached the replacement" );
+		CollectionAssert.AreEqual( expected.Take( 8 * 8 ).ToArray(), backend.ReadPixels( written ), "and the upload its texture" );
+		Assert.AreEqual( 0, backend.ValidationErrors );
+	}
+
+	/// <summary>
 	/// The window presenting its last frame again while the main thread is away fails after it began its list (the copy or
 	/// the submit throws): the list is given up rather than left recording, and the image it acquired stays for the next
 	/// frame. Before, the list stayed recording, carried from frame to frame with the device's gate held.
@@ -197,6 +262,64 @@ public class RenderThreadFailureTests
 			BorealisVulkanRenderBackend.KeepPresentingEvery = keepEvery;
 		}
 
+		Assert.AreEqual( 0, backend.ValidationErrors );
+	}
+
+	/// <summary>
+	/// Replacing an unused placeholder with <see cref="Texture.CopyFrom"/> and drawing it on the main thread while the render
+	/// thread draws (a spawn-menu thumbnail loaded from cache or PNG during a frame) keeps the new backing across the join
+	/// instead of letting the deferred release from CopyFrom destroy it after Make already forgot InitialPixels.
+	/// </summary>
+	[TestMethod]
+	public void CopyFromAndUseWhileDrawingKeepsTheNewBacking()
+	{
+		using var harness = Harness.Create();
+		var backend = harness.Backend;
+
+		const int size = 16;
+		var red = new byte[size * size * 4];
+		for ( int i = 0; i < red.Length; i += 4 ) (red[i], red[i + 1], red[i + 2], red[i + 3]) = (255, 0, 0, 255);
+		var green = new byte[size * size * 4];
+		for ( int i = 0; i < green.Length; i += 4 ) (green[i], green[i + 1], green[i + 2], green[i + 3]) = (0, 255, 0, 255);
+
+		// Case 1: placeholder was never used yet; CopyFrom queues a deferred release, then UI paints it in the same frame.
+		using var unusedPlaceholder = Texture.Create( 1, 1 ).WithData( new byte[4] ).Finish();
+		// Case 2: placeholder already had a backing before CopyFrom; the deferred release must still drop that old backing.
+		using var usedPlaceholder = Texture.Create( 1, 1 ).WithData( new byte[4] ).Finish();
+		Assert.AreEqual( new Color32( 0, 0, 0, 0 ), backend.ReadPixels( usedPlaceholder )[0], "old backing made" );
+
+		using var drawing = new ManualResetEventSlim();
+		using var go = new ManualResetEventSlim();
+		Assert.IsTrue( backend.HandOverRenderFrame( harness.Window, () =>
+		{
+			drawing.Set();
+			go.Wait( 5000 );
+		} ), "handed over" );
+
+		Assert.IsTrue( drawing.Wait( 5000 ), "the render thread draws" );
+
+		using ( var loaded = Texture.Create( size, size, ImageFormat.RGBA8888 ).WithData( red ).Finish() )
+		{
+			unusedPlaceholder.CopyFrom( loaded );
+		}
+
+		// UI paints unusedPlaceholder during the same frame; Make consumes InitialPixels on the single-device path.
+		var index = backend.TextureIndex( unusedPlaceholder );
+		Assert.IsTrue( index > 0, "new backing made while drawing" );
+		if ( unusedPlaceholder.InitialPixels is { } remaining ) unusedPlaceholder.ForgetInitialPixels( remaining );
+
+		using ( var loaded2 = Texture.Create( size, size, ImageFormat.RGBA8888 ).WithData( green ).Finish() )
+		{
+			usedPlaceholder.CopyFrom( loaded2 );
+		}
+
+		go.Set();
+		backend.FollowFrame();
+
+		Assert.AreEqual( 0, backend.ReleasesDeferred, "deferred releases drained at the join" );
+		Assert.AreEqual( index, backend.TextureIndex( unusedPlaceholder ), "the new backing survived the join" );
+		Assert.AreEqual( new Color32( 255, 0, 0, 255 ), backend.ReadPixels( unusedPlaceholder )[size * size / 2], "replacement pixels kept" );
+		Assert.AreEqual( new Color32( 0, 255, 0, 255 ), backend.ReadPixels( usedPlaceholder )[size * size / 2], "old backing replaced at the join" );
 		Assert.AreEqual( 0, backend.ValidationErrors );
 	}
 }

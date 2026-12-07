@@ -487,6 +487,12 @@ internal partial class GameInstanceDll
 			return false;
 		}
 
+		await scripting.PrepareStartupMethodsAsync( launchToken );
+		if ( !IsCurrentJoin() )
+		{
+			return false;
+		}
+
 		await ServerPackages.LoadResources();
 		if ( !IsCurrentJoin() ) return false;
 		await WorkshopItems.LoadResourcesAsync();

@@ -116,21 +116,6 @@ div.grow {
     flex-grow: 1;
 }
 
-separator {
-    background-color: rgba( $default-50, 0.1 );
-
-    &.vertical {
-        height: 100%;
-        width: 1px;
-        margin: 0 4px;
-    }
-
-    &.horizontal {
-        height: 1px;
-        margin: 4px 0;
-    }
-}
-
 TextEntry {
     caret-color: $default-300;
 }

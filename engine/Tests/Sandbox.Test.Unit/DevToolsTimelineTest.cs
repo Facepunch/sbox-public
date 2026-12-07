@@ -342,6 +342,34 @@ public class DevToolsTimelineTest
 	}
 
 	/// <summary>
+	/// Async compute's lists and passes nest only under their own queue's, even when a graphics list holds them.
+	/// </summary>
+	[TestMethod]
+	public void AsyncComputeNestsOnItsOwnQueue()
+	{
+		var scopes = new List<GpuProfilerStats.GpuScope>
+		{
+			new( "Borealis segment", true, 0, 4 ),
+			new( "Async compute", true, 1, 3 ) { Compute = true },
+			new( "Depth Chain", false, 1.2, 2.5 ) { Compute = true },
+			new( "Opaque Forward", false, 2, 3.5 ),
+		};
+
+		var rows = new List<GpuProfilerStats.Row>();
+		GpuProfilerStats.BuildRows( scopes, rows, new List<int>(), new Dictionary<string, int>() );
+
+		int Row( string name ) => rows.FindIndex( x => x.Name == name );
+		Assert.AreEqual( -1, rows[Row( "Async compute" )].Parent );
+		Assert.AreEqual( Row( "Async compute" ), rows[Row( "Depth Chain" )].Parent );
+		Assert.AreEqual( Row( "Borealis segment" ), rows[Row( "Opaque Forward" )].Parent );
+
+		var events = new GpuFrameTimeline.Event[rows.Count];
+		for ( int i = 0; i < rows.Count; i++ )
+			events[i] = Pass( rows[i].Name, rows[i].Parent, scopes[i].Start, scopes[i].End, scopes[i].Compute ? "async-compute" : "graphics" );
+		Assert.IsTrue( GpuFrameTimeline.BuildPaths( events ), "every pass inside its parent, on its queue" );
+	}
+
+	/// <summary>
 	/// With the passes read every frame while the dev tools show them, building their rows allocates nothing once its
 	/// lists have grown.
 	/// </summary>

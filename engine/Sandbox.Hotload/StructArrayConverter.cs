@@ -79,10 +79,22 @@ namespace Sandbox
 		where TSrc : struct
 		where TDst : struct
 	{
-		public StructArrayConverter() : base( typeof( TSrc ), Unsafe.SizeOf<TSrc>(), typeof( TDst ), Unsafe.SizeOf<TDst>() ) { }
+		public StructArrayConverter() : base( typeof( TSrc ), Unsafe.SizeOf<TSrc>(), typeof( TDst ), Unsafe.SizeOf<TDst>() )
+		{
+			// Copying bytes into or out of references would forge or leak them
+			if ( RuntimeHelpers.IsReferenceOrContainsReferences<TSrc>() || RuntimeHelpers.IsReferenceOrContainsReferences<TDst>() )
+			{
+				throw new NotSupportedException( $"Cannot block copy between {typeof( TSrc )} and {typeof( TDst )}: they contain references." );
+			}
+		}
 
 		protected override void OnBlockCopy( Array src, Array dst, int count )
 		{
+			if ( src.GetType().GetElementType() != typeof( TSrc ) || dst.GetType().GetElementType() != typeof( TDst ) )
+			{
+				throw new ArgumentException( $"Expected arrays of {typeof( TSrc )} and {typeof( TDst )}, got {src.GetType()} and {dst.GetType()}." );
+			}
+
 			if ( src.Rank != dst.Rank )
 			{
 				throw new NotImplementedException( "Arrays must have same rank." );

@@ -43,7 +43,7 @@ internal static class ThumbLoader
 			var filename = Resource.FixPath( url["thumb:".Length..] );
 
 			var cache = new ThumbnailCache( filename );
-			using var local = await Task.Run( cache.LoadLooseBitmap, ct );
+			using var local = await Task.Run( () => filename.StartsWith( "mount:" ) ? cache.LoadBitmap() : cache.LoadLooseBitmap(), ct );
 			if ( ct.IsCancellationRequested ) return;
 
 			if ( local is not null )
@@ -58,19 +58,25 @@ internal static class ThumbLoader
 			//
 			if ( filename.StartsWith( "mount:" ) )
 			{
-				var loader = MountUtility.FindLoader( filename );
-				if ( loader is null ) return;
-
-				// check to see if there's a pre-generated thumb in the mount, compiled when the mount was built and named by a hash of its path
-				var thumbHash = loader.RelativePath.Replace( '\\', '/' ).ToLowerInvariant().Md5()[..16];
-				if ( loader.Mount.ThumbsFileSystem is { } fs && fs.FileExists( $"{thumbHash}.vtex_c" ) )
+				// Shipped thumbnails are named by path. Reading one must not index the game first.
+				if ( !MountUtility.TryParse( filename, out var ident ) ) return;
+				var mount = Mounting.Directory.Get( ident );
+				if ( mount?.IsMounted != true ) return;
+				if ( GetShippedThumbnailPath( mount, filename ) is { } thumbnailFile )
 				{
-					var compiled = await Texture.LoadAsync( $"{loader.Mount.Ident}/thumbs/{thumbHash}.vtex", false );
+					using var compiled = await LoadCompiledThumbAsync( mount.ThumbsFileSystem, thumbnailFile, ct );
 					if ( ct.IsCancellationRequested ) return;
 
-					placeholder.CopyFrom( compiled );
-					return;
+					if ( compiled.IsValid() )
+					{
+						placeholder.CopyFrom( compiled );
+						return;
+					}
 				}
+
+				if ( !await mount.PrepareAsync() || ct.IsCancellationRequested ) return;
+				var loader = mount.GetByPath( filename );
+				if ( loader is null ) return;
 
 				if ( loader.Type == ResourceType.PrefabFile )
 				{
@@ -83,13 +89,17 @@ internal static class ThumbLoader
 				// Map previews are baked by mount_generatethumb.
 				if ( loader.Type != ResourceType.Model ) return;
 
-				var t = MountUtility.GetPreviewTexture( loader );
-				if ( !t.IsValid() ) return;
+				// Use the shared render budget directly, preserving shader retries and only caching complete captures.
+				var (modelIcon, complete) = await Model.RenderSpawnIconProbeAsync( loader.Path, cancellation: ct );
+				using ( modelIcon )
+				{
+					if ( modelIcon is null || ct.IsCancellationRequested ) return;
 
-				while ( !t.IsLoaded )
-					await Task.Delay( 10, ct );
+					using ( var texture = modelIcon.ToTexture() )
+						placeholder.CopyFrom( texture );
 
-				placeholder.CopyFrom( t );
+					if ( complete ) await cache.SaveAsync( modelIcon );
+				}
 				return;
 			}
 
@@ -150,7 +160,7 @@ internal static class ThumbLoader
 
 			var resource = await ResourceLibrary.LoadAsync<Resource>( filename );
 			if ( !ct.IsCancellationRequested )
-				Render( resource, placeholder, cache );
+				await RenderAsync( resource, placeholder, cache, cancellation: ct );
 		}
 		catch ( Exception error )
 		{
@@ -163,27 +173,165 @@ internal static class ThumbLoader
 		}
 	}
 
-	internal static bool Render( Resource resource, Texture target, ThumbnailCache cache, bool rebuild = false )
+	/// <summary>
+	/// The shipped thumbnail file name inside <see cref="BaseGameMount.ThumbsFileSystem"/>, found from the resource path
+	/// without constructing a mount index.
+	/// </summary>
+	internal static string GetShippedThumbnailPath( BaseGameMount mount, string resourcePath )
+	{
+		var path = Resource.FixPath( resourcePath );
+		if ( !MountUtility.TryParse( path, out var ident ) || !string.Equals( ident, mount.Ident, StringComparison.OrdinalIgnoreCase ) ) return null;
+		var relativePath = path[(9 + ident.Length)..];
+		var hash = relativePath.ToLowerInvariant().Md5()[..16];
+		var file = $"{hash}.vtex_c";
+		return mount.ThumbsFileSystem?.FileExists( file ) == true ? file : null;
+	}
+
+	internal static async Task<bool> RenderAsync( Resource resource, Texture target, ThumbnailCache cache, bool rebuild = false, CancellationToken cancellation = default )
 	{
 		if ( !resource.IsValid() ) return false;
 
-		using var rendered = resource.RenderThumbnail( new() { Width = 512, Height = 512, IsRuntime = true, IsRebuild = rebuild } );
-		if ( rendered is null ) return false;
-
-		using var thumbnail = rendered.Resize( 256, 256 );
-		if ( target.IsValid() )
+		const int MaxAttempts = 16;
+		for ( int attempt = 0; ; attempt++ )
 		{
-			using var generated = thumbnail.ToTexture();
-			target.CopyFrom( generated );
+			if ( cancellation.IsCancellationRequested ) return false;
+
+			var (thumbnail, incomplete) = await RenderAttemptAsync( resource, rebuild, cancellation );
+			if ( thumbnail is null ) return false;
+
+			var hasPending = Rendering.SceneRenderer.HasPendingShaderWork;
+			using ( thumbnail )
+			{
+				if ( target.IsValid() )
+				{
+					using var generated = thumbnail.ToTexture();
+					target.CopyFrom( generated );
+				}
+
+				if ( !incomplete )
+				{
+					await cache.SaveAsync( thumbnail );
+					return true;
+				}
+
+				if ( attempt >= MaxAttempts - 1 || (!hasPending && attempt > 0) ) return true;
+			}
+
+			if ( hasPending )
+			{
+				await Rendering.SceneRenderer.WaitForPendingShadersAsync( cancellation );
+				if ( Rendering.SceneRenderer.HasPendingShaderWork )
+					await Task.Delay( Math.Min( 50 * (attempt + 1), 250 ), cancellation );
+			}
+		}
+	}
+
+	static async Task<(Bitmap Thumbnail, bool Incomplete)> RenderAttemptAsync( Resource resource, bool rebuild, CancellationToken cancellation )
+	{
+		if ( resource is Model model )
+		{
+			var thumbnail = new Bitmap( 256, 256 );
+			bool incomplete;
+			Task<bool> readback;
+			try
+			{
+				(readback, incomplete) = await ThumbnailRenderQueue.Shared.RunAsync( () =>
+				{
+					using var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender();
+					var pending = SceneUtility.StartRenderModelBitmapAsync( model, thumbnail, renderSize: new( 512, 512 ), skipReadbackIfIncomplete: false, cancellation );
+					return (pending, probe.Incomplete);
+				}, cancellation );
+
+				if ( !await readback )
+				{
+					thumbnail.Dispose();
+					return (null, incomplete);
+				}
+
+				return (thumbnail, incomplete);
+			}
+			catch
+			{
+				thumbnail.Dispose();
+				throw;
+			}
 		}
 
-		cache.Save( thumbnail );
-		return true;
+		if ( resource is PrefabFile prefab )
+		{
+			using var prefabProbe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender();
+			var prefabBitmap = await prefab.RenderThumbnailAsync( new() { Width = 256, Height = 256, IsRuntime = true, IsRebuild = rebuild }, renderSize: new( 512, 512 ), cancellation );
+			return (prefabBitmap, prefabProbe.Incomplete);
+		}
+
+		var (rendered, otherIncomplete) = await ThumbnailRenderQueue.Shared.RunAsync( () =>
+		{
+			using var probe = Rendering.SceneRenderer.BeginNonBlockingBitmapRender();
+			var bitmap = resource.IsValid()
+				? resource.RenderThumbnail( new() { Width = 512, Height = 512, IsRuntime = true, IsRebuild = rebuild } ) : null;
+			return (bitmap, probe.Incomplete);
+		}, cancellation );
+
+		using ( rendered )
+		{
+			if ( rendered is null ) return (null, otherIncomplete);
+			return (await Task.Run( () => rendered.Resize( 256, 256 ), cancellation ), otherIncomplete);
+		}
 	}
 
 	internal static bool IsPackage( string path )
 	{
 		if ( path.Contains( '/' ) || path.Contains( '\\' ) || path.Count( c => c == '.' ) != 1 ) return false;
 		return !FileSystem.Mounted.FileExists( path ) && !FileSystem.Mounted.FileExists( $"{path}_c" ) && Package.TryParseIdentParts( path, out _ );
+	}
+
+	internal static async Task<Texture> LoadCompiledThumbAsync( BaseFileSystem fs, string path, CancellationToken ct = default )
+	{
+		if ( fs is null ) return null;
+		var decoded = await Task.Run( () => ReadCompiledThumb( fs, path ), ct );
+		if ( decoded is null || ct.IsCancellationRequested ) return null;
+
+		return Texture.Create( decoded.Value.Width, decoded.Value.Height, decoded.Value.Format )
+			.WithStaticUsage()
+			.WithMips( decoded.Value.Mips )
+			.WithData( decoded.Value.Data )
+			.Finish();
+	}
+
+	static (int Width, int Height, int Mips, ImageFormat Format, byte[] Data)? ReadCompiledThumb( BaseFileSystem fs, string path )
+	{
+		try
+		{
+			var bytes = fs.ReadAllBytes( path ).ToArray();
+			var file = Borealis.Source2.Materials.TextureFile.Read( bytes );
+			if ( file.Dimension != Borealis.Vulkan.TextureDimension.Texture2D || file.Width <= 0 || file.Height <= 0 || file.Mips <= 0 )
+				return null;
+
+			var format = BorealisVulkanRenderBackend.ImageFormatOf( file.Format );
+			if ( format is null ) return null;
+
+			int total = 0;
+			for ( int mip = file.Mips - 1; mip >= 0; mip-- )
+				total += file.Mip( mip ).Length;
+
+			if ( total <= 0 ) return null;
+
+			// Source 2 and Texture.Create expect full mip chains smallest-mip first.
+			var data = new byte[total];
+			int offset = 0;
+			for ( int mip = file.Mips - 1; mip >= 0; mip-- )
+			{
+				var src = file.Mip( mip );
+				src.CopyTo( data.AsSpan( offset ) );
+				offset += src.Length;
+			}
+
+			return (file.Width, file.Height, file.Mips, format.Value, data);
+		}
+		catch ( Exception e ) when ( e is System.IO.IOException or System.IO.InvalidDataException or NotSupportedException )
+		{
+			Log.Warning( $"Couldn't read compiled thumb {path}: {e.Message}" );
+			return null;
+		}
 	}
 }

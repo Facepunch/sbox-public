@@ -140,7 +140,7 @@ public class ArgFlagsWrapper : ArgWrapper
 			string cast = CastToType();
 			if ( cast != null )
 			{
-				functionCall = $"/*CastTo*/ {cast} {functionCall}";
+				functionCall = $"/*CastTo*/ ({cast}) ({functionCall})";
 			}
 		}
 

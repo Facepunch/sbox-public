@@ -106,7 +106,7 @@ internal sealed partial class MapWorld : IDisposable
 			_ = Backend.Surfaces.Mount( packageShaders, Path.GetFileName( folder ) );
 
 		previousHost = RenderHost.Current;
-		RenderHost.Current = new LabBackendRenderHost( Backend );
+		RenderHost.Current = new global::Borealis.Backend.BackendRenderHost( Backend );
 		System = new RenderSystem { ParallelRecording = false };
 
 		World.Lighting.SunDirection = new Vector3( -0.55f, -0.45f, -0.5f ).Normal;

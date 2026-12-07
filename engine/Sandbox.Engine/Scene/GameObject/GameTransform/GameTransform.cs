@@ -21,7 +21,7 @@ public partial class GameTransform
 	/// Are we following our parent object?
 	/// </summary>
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]
-	bool IsFollowingParent()
+	internal bool IsFollowingParent()
 	{
 		// Is flagged not to follow parent
 		if ( GameObject.Flags.Contains( GameObjectFlags.Absolute ) ) return false;
@@ -136,7 +136,7 @@ public partial class GameTransform
 
 		var before = _targetLocal;
 
-		// Headless never interpolates, but sends what it would show
+		// Headless hosts still need to identify fixed-step writes for network snapshots.
 		var stepped = _hasPositionSet && (interpolate || (Application.IsHeadless && WouldInterpolate()));
 
 		if ( interpolate && _hasPositionSet )
@@ -399,6 +399,11 @@ public partial class GameTransform
 			var buffer = _networkTransformBuffer ??= new( TransformState.CreateInterpolator() );
 			var interval = 1.0 / ProjectSettings.Networking.UpdateRate.Clamp( 1, 500 );
 
+			// Switching between step and frame timing can put a correction before the
+			// previous pose. Slots have already passed the snapshot freshness check.
+			if ( !buffer.IsEmpty )
+				time = Math.Max( time, buffer.Last.Time );
+
 			// After a pause, rest until one update before this one instead of jumping to it
 			if ( buffer.IsEmpty || time - buffer.Last.Time > interval * 2 + 0.1 )
 				buffer.Add( buffer.IsEmpty ? new TransformState( _interpolatedLocal ) : buffer.Last.State, time - interval );
@@ -412,6 +417,7 @@ public partial class GameTransform
 				Interpolate = false;
 
 			SetLocalTransform( transform );
+			if ( clearInterpolation ) InterpolationSystem?.NotifyReset( GameObject );
 		}
 	}
 

@@ -148,9 +148,10 @@ internal sealed partial class BackendContext
 	/// Reuse buckets with matching pass, pipeline state and object attributes. Return null if the surface needs a
 	/// CPU-driven draw.
 	/// </summary>
-	GpuDrivenBucket SurfaceBucket( SurfaceMaterial material, StringToken shaderMode, bool noColor, ShaderParameters attributes, long key, OverlayStencil stencil, bool skinned = false, bool vertexCache = false, ShaderParameters own = null, bool drawIds = false )
+	GpuDrivenBucket SurfaceBucket( SurfaceMaterial material, StringToken shaderMode, bool noColor, ShaderParameters attributes, long key, OverlayStencil stencil, bool skinned = false, bool vertexCache = false, ShaderParameters own = null, bool drawIds = false, bool shadowTwoSided = false )
 	{
 		var state = DrawState( material, noColor );
+		if ( shadowTwoSided ) state = state with { TwoSided = true };
 		if ( noColor && (!state.DepthWrite || state.Translucent) ) return null;
 		if ( !noColor && shaderMode.Value != ForwardMode.Value ) return null;
 		if ( device.Surfaces.For( material ) is not { } program ) return null;
@@ -271,9 +272,8 @@ internal sealed partial class BackendContext
 		var surfaces = device.Surfaces;
 		if ( !surfaces.GenericDraws || (!surfaces.ForceGeneric && Gpu.IsReady( pipeline )) ) return false;
 
-		// Behind a loading screen nobody sees what's skipped, and every first draw would ask; a tools pass draws with the
-		// engine's pixel stage
-		if ( device.Loading && !surfaces.ForceGeneric || tools != ToolsPass.None )
+		// A tools pass draws with the engine's pixel stage
+		if ( tools != ToolsPass.None )
 		{
 			System.Threading.Interlocked.Increment( ref surfaces.genericNotTried );
 			return false;

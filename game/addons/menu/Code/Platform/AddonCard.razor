@@ -21,7 +21,7 @@
         <div class="actions">
             @if ( Subscribed )
             {
-                <div class="action active @(Enabled ? "on" : "")" tooltip=@(Enabled ? "Disable" : "Enable") onclick=@( ( PanelEvent e ) => { e.StopPropagation(); MenuUtility.SetAddonEnabled( GameIdent, Item.Id, !Enabled ); } )>
+                <div class="action active @(Enabled ? "on" : "")" tooltip=@(Enabled ? "Disable" : "Enable") onclick=@( ( PanelEvent e ) => { e.StopPropagation(); ToggleEnabled(); } )>
                     <i class="state">check</i>
                     <i class="hover">@(Enabled ? "close" : "check")</i>
                 </div>
@@ -36,7 +36,7 @@
     </div>
     <div class="info">
         <label class="title" tooltip=@Item.Title>@Item.Title</label>
-        <div class="details"><label class="author">@(Item.OwnerName ?? "Workshop creator")</label><i>thumb_up</i><label>@Item.VotesUp.ToString( "N0" )</label></div>
+        <div class="details"><label class="author @(Item.Owner is not null && OnAuthor is not null ? "link" : "")" onclick=@ShowAuthor>@(Item.OwnerName ?? "Workshop creator")</label><i>thumb_up</i><label>@Item.VotesUp.ToString( "N0" )</label></div>
     </div>
 </root>
 
@@ -53,9 +53,22 @@
     [Parameter] public string GameIdent { get; set; }
 
     /// <summary>
-    /// Notify the containing page after a subscription changes.
+    /// Notify the containing page after its subscription or whether it's enabled changes.
     /// </summary>
     [Parameter] public Action OnChanged { get; set; }
+
+    /// <summary>
+    /// Its creator's name was clicked - to show what else they've made
+    /// </summary>
+    [Parameter] public Action<Storage.QueryItem> OnAuthor { get; set; }
+
+    void ShowAuthor( PanelEvent e )
+    {
+        if ( Item.Owner is null || OnAuthor is null ) return;
+
+        e.StopPropagation();
+        OnAuthor( Item );
+    }
 
     bool Subscribed => Storage.IsSubscribed( Item.Id );
     bool Enabled => MenuUtility.IsAddonEnabled( GameIdent, Item.Id );
@@ -66,13 +79,18 @@
 
         if ( Subscribed )
         {
-            menu.AddOption( Enabled ? "block" : "check_circle", Enabled ? "Disable" : "Enable",
-                () => MenuUtility.SetAddonEnabled( GameIdent, Item.Id, !Enabled ) );
+            menu.AddOption( Enabled ? "block" : "check_circle", Enabled ? "Disable" : "Enable", ToggleEnabled );
         }
 
         menu.AddOption( Subscribed ? "remove_circle_outline" : "add_circle_outline", Subscribed ? "Unsubscribe" : "Subscribe", ToggleSubscribed );
         menu.AddSpacer();
         menu.AddOption( "open_in_new", "View on Workshop", () => MenuUtility.OpenUrl( Item.WorkshopUrl ) );
+    }
+
+    void ToggleEnabled()
+    {
+        MenuUtility.SetAddonEnabled( GameIdent, Item.Id, !Enabled );
+        OnChanged?.Invoke();
     }
 
     void ToggleSubscribed()

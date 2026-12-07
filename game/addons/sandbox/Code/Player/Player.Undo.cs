@@ -1,7 +1,7 @@
 public sealed partial class Player
 {
 	/// <summary>
-	/// Access the undo system for this player
+	/// The player's undo stack, if the player has an owner and the scene has an undo system.
 	/// </summary>
-	internal UndoSystem.PlayerStack Undo => UndoSystem.Current.For( Network.Owner.SteamId );
+	internal UndoSystem.PlayerStack Undo => Network.Owner is { } owner ? UndoSystem.Current?.For( owner.SteamId ) : null;
 }

@@ -40,11 +40,11 @@ internal static class ScriptInvocationBuilder
 	internal static bool Compile<T>( T invocation ) where T : IScriptInvocation, allows ref struct
 		=> invocation.Apply<bool, CompileOperation>( new( invocation.Target ) );
 
-	internal static bool Run<T>( T invocation, int limit ) where T : IScriptInvocation, allows ref struct
-		=> invocation.Apply<bool, RunOperation>( new( invocation.Target, limit ) );
+	internal static bool Run<T>( T invocation ) where T : IScriptInvocation, allows ref struct
+		=> invocation.Apply<bool, RunOperation>( new( invocation.Target ) );
 
-	internal static TResult RunAndReturn<TResult, T>( T invocation, int limit ) where T : IScriptInvocation, allows ref struct
-		=> invocation.Apply<TResult, ReturnOperation<TResult>>( new( invocation.Target, limit ) );
+	internal static TResult RunAndReturn<TResult, T>( T invocation ) where T : IScriptInvocation, allows ref struct
+		=> invocation.Apply<TResult, ReturnOperation<TResult>>( new( invocation.Target ) );
 
 	readonly struct CompileOperation( Script script ) : IContinuation<bool>
 	{
@@ -52,17 +52,17 @@ internal static class ScriptInvocationBuilder
 			=> script.Compile( invocation );
 	}
 
-	readonly struct RunOperation( Script script, int limit ) : IContinuation<bool>
+	readonly struct RunOperation( Script script ) : IContinuation<bool>
 	{
 		public bool Apply<TInputs>( Breen.ScriptInvocation<TInputs> invocation ) where TInputs : Breen.IScriptInputs, allows ref struct
-			=> script.Invoke<object, TInputs>( false, out _, invocation, limit );
+			=> script.Invoke<object, TInputs>( false, out _, invocation );
 	}
 
-	readonly struct ReturnOperation<TResult>( Script script, int limit ) : IContinuation<TResult>
+	readonly struct ReturnOperation<TResult>( Script script ) : IContinuation<TResult>
 	{
 		public TResult Apply<TInputs>( Breen.ScriptInvocation<TInputs> invocation ) where TInputs : Breen.IScriptInputs, allows ref struct
 		{
-			script.Invoke<TResult, TInputs>( true, out var value, invocation, limit );
+			script.Invoke<TResult, TInputs>( true, out var value, invocation );
 			return value;
 		}
 	}

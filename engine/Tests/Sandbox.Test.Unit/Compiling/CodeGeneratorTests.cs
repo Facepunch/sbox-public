@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Sandbox.Generator;
 using System;
 using System.IO;
 using System.Reflection;
@@ -53,15 +54,134 @@ public class CodeGeneratorTests
 	}
 
 	/// <summary>
+	/// Both profiles fold string-token literals even inside an ordinary call.
+	/// </summary>
+	[TestMethod]
+	[DataRow( CodeGenProfile.CSharp )]
+	[DataRow( CodeGenProfile.Script )]
+	public async Task NestedTokenCallPreservesValue( CodeGenProfile profile )
+	{
+		var generator = CreateGenerator();
+		generator.Profile = profile;
+		generator.AddFile( "Probe.cs", """
+			public static class Probe
+			{
+				static uint Token( StringToken value ) => value.Value;
+				static uint Identity( uint value ) => value;
+				public static uint Run() => Identity( Token( "ui.click" ) );
+			}
+			""" );
+
+		var result = await generator.GenerateAsync();
+		var text = result.Files.Single( x => x.Path == "Probe.cs" ).Text;
+		StringAssert.Contains( text, "StringToken.Literal" );
+		var assembly = Assembly.Load( Emit( result ) );
+		Assert.AreEqual( new StringToken( "ui.click" ).Value, assembly.GetType( "Probe" ).GetMethod( "Run" ).Invoke( null, null ) );
+	}
+
+	/// <summary>
+	/// Only compiled addons resolve cloud providers and diagnose nonliteral asset names.
+	/// </summary>
+	[TestMethod]
+	[DataRow( CodeGenProfile.CSharp )]
+	[DataRow( CodeGenProfile.Script )]
+	public void OnlyCSharpResolvesCloudProviders( CodeGenProfile profile )
+	{
+		const string providers = """
+			public sealed class CloudAssetProviderAttribute : System.Attribute { }
+			public static class External
+			{
+				[CloudAssetProvider] public static string Fetch( string name ) => name;
+			}
+			""";
+		var options = new CSharpCompilationOptions( OutputKind.DynamicallyLinkedLibrary );
+		var dependency = CSharpCompilation.Create( "Providers", [CSharpSyntaxTree.ParseText( providers )], References, options );
+		using var image = new MemoryStream();
+		Assert.IsTrue( dependency.Emit( image ).Success );
+		var refs = References.Append( MetadataReference.CreateFromImage( image.ToArray() ) );
+
+		const string calls = """
+			using static External;
+			using Marker = CloudAssetProviderAttribute;
+			public class Probe
+			{
+				[Marker] public string Local( string name ) => name;
+				public void Run( Probe other, string name )
+				{
+					Fetch( "org.external" );
+					Fetch( name );
+					other?.Local( name );
+					Sandbox.Cloud.Model( name );
+				}
+			}
+			""";
+		var compiler = CSharpCompilation.Create( "Consumer", [CSharpSyntaxTree.ParseText( calls, path: "Probe.cs" )], refs, options );
+		int resolved = 0;
+		var processor = new Processor
+		{
+			Profile = profile,
+			PackageAssetResolver = _ =>
+			{
+				Interlocked.Increment( ref resolved );
+				return "assets/model.vmdl";
+			}
+		};
+		processor.Run( compiler );
+
+		Assert.IsNull( processor.Exception );
+		var dependencies = processor.Compilation.SyntaxTrees.SingleOrDefault( tree => tree.FilePath == "_gen__AddedCode.cs" );
+		if ( profile == CodeGenProfile.Script )
+		{
+			Assert.AreEqual( 0, resolved );
+			Assert.IsFalse( processor.Diagnostics.Any() );
+			Assert.IsNull( dependencies );
+			return;
+		}
+
+		Assert.AreEqual( 1, resolved );
+		Assert.AreEqual( 3, processor.Diagnostics.Count( x => x.GetMessage() == "Must use a string literal for a CloudAssetProvider" ) );
+		Assert.IsNotNull( dependencies );
+		StringAssert.Contains( dependencies.ToString(), "org.external" );
+	}
+
+	/// <summary>
+	/// Breen supplies plain summaries while codegen retains parameter and return descriptions.
+	/// </summary>
+	[TestMethod]
+	public async Task ScriptProfileKeepsParameterAndReturnDescriptions()
+	{
+		var generator = CreateGenerator();
+		generator.Profile = CodeGenProfile.Script;
+		generator.AddFile( "Docs.csx", """
+			/// <summary>
+			/// Plain summary.
+			/// </summary>
+			public class Docs
+			{
+				/// <param name="value">Authored parameter.</param>
+				/// <returns>Authored return.</returns>
+				public int Read( int value ) => value;
+			}
+			""" );
+
+		var result = await generator.GenerateAsync();
+		var type = Assembly.Load( Emit( result ) ).GetType( "Docs" );
+		Assert.IsFalse( type.IsDefined( typeof( DescriptionAttribute ), false ) );
+		var method = type.GetMethod( "Read" );
+		Assert.AreEqual( "Authored parameter.", method.GetParameters()[0].GetCustomAttribute<DescriptionAttribute>().Value );
+		Assert.AreEqual( "Authored return.", method.ReturnParameter.GetCustomAttribute<DescriptionAttribute>().Value );
+	}
+
+	/// <summary>
 	/// Wrapped getters keep throw and cast expressions valid in the compiler tree and the generated source.
 	/// </summary>
 	[TestMethod]
-	[DataRow( false )]
-	[DataRow( true )]
-	public async Task GeneratesExpressionBodiedSyncGetters( bool forScriptRuntime )
+	[DataRow( CodeGenProfile.CSharp )]
+	[DataRow( CodeGenProfile.Script )]
+	public async Task GeneratesExpressionBodiedSyncGetters( CodeGenProfile profile )
 	{
 		var generator = CreateGenerator();
-		generator.ForScriptRuntime = forScriptRuntime;
+		generator.Profile = profile;
 		generator.AddFile( "Tool.cs", """
 			public class Tool : Component
 			{
@@ -252,6 +372,82 @@ public class CodeGeneratorTests
 		Assert.IsFalse( (await generator.GenerateAsync()).Files.Any( x => x.SourcePath is not null ) );
 		generator.AddFile( "Replacement.cs", "public class Replacement : Component { }" );
 		Emit( await generator.GenerateAsync() );
+	}
+
+	/// <summary>
+	/// Switching a normalized path between companion and output preserves the role captured by each generation.
+	/// </summary>
+	[TestMethod]
+	public async Task SnapshotsCompanionRoleWhenReplacingFiles()
+	{
+		var generator = CreateGenerator();
+		const string source = "public class Shared { }";
+		generator.AddFile( "Probe.cs", "public class Probe : Shared { }" );
+		generator.AddCompanionFile( @"./Types\Shared.cs", source );
+		var companion = generator.GenerateAsync();
+
+		generator.AddFile( "Types/Shared.cs", source );
+		var target = generator.GenerateAsync();
+		generator.AddCompanionFile( "Types/Shared.cs", source );
+
+		var first = await companion;
+		Assert.IsTrue( first.Success, string.Join( "\n", first.Diagnostics ) );
+		Assert.IsFalse( first.Files.Any( file => file.SourcePath == "Types/Shared.cs" ) );
+		Emit( await target );
+		Assert.IsFalse( (await generator.GenerateAsync()).Files.Any( file => file.SourcePath == "Types/Shared.cs" ) );
+	}
+
+	/// <summary>
+	/// A pre-parsed companion obeys each generation's defines and retains its authored error location.
+	/// Replacing the same path with a target while a generation is in flight keeps the two inputs independent.
+	/// </summary>
+	[TestMethod]
+	public async Task ParsedCompanionsFollowSnapshotOptionsAndMappedLocations()
+	{
+		const string source = "#line 51 \"workshop/original.csx\"\n#if BROKEN\n#error consumed wrong branch\n#endif\npublic class Shared { }";
+		var generator = CreateGenerator();
+		generator.Defines = [];
+		generator.AddFile( "Probe.cs", "public class Probe : Shared { }" );
+		var tree = CSharpSyntaxTree.ParseText( source, CSharpParseOptions.Default, "old-path.cs", Encoding.UTF8 );
+		generator.AddCompanionTree( @"./Types\Shared.cs", tree );
+		var good = generator.GenerateAsync();
+
+		generator.Defines = ["BROKEN"];
+		var bad = generator.GenerateAsync();
+		generator.AddFile( "Types/Shared.cs", "public class Shared { }" );
+		var replacement = generator.GenerateAsync();
+
+		var compiled = await good;
+		Assert.IsTrue( compiled.Success, string.Join( "\n", compiled.Diagnostics ) );
+		Assert.IsFalse( compiled.Files.Any( f => f.SourcePath == "Types/Shared.cs" ) );
+
+		var error = (await bad).Diagnostics.First( d => d.Id == "CS1029" );
+		var line = error.Location.GetMappedLineSpan();
+		Assert.AreEqual( "workshop/original.csx", line.Path );
+		Assert.AreEqual( 52, line.StartLinePosition.Line + 1 );
+		Emit( await replacement );
+	}
+
+	/// <summary>
+	/// A script tree must be reparsed under the regular generator grammar, while Razor requires Razor source.
+	/// </summary>
+	[TestMethod]
+	public async Task ParsedCompanionsKeepRegularDiagnostics()
+	{
+		var generator = CreateGenerator();
+		const string source = "#r \"Missing.dll\"\npublic class Decl { }";
+		var script = CSharpSyntaxTree.ParseText( source, CSharpParseOptions.Default.WithKind( SourceCodeKind.Script ), "other.csx" );
+		Assert.ThrowsException<ArgumentException>( () => generator.AddCompanionTree( "Panel.razor", script ) );
+		generator.AddCompanionTree( "Types.csx", script );
+		var parsed = await generator.GenerateAsync();
+		generator.AddCompanionFile( "Types.csx", source );
+		var text = await generator.GenerateAsync();
+
+		Assert.IsFalse( parsed.Success );
+		CollectionAssert.AreEquivalent( text.Diagnostics.Select( d => d.ToString() ).ToArray(),
+			parsed.Diagnostics.Select( d => d.ToString() ).ToArray() );
+		Assert.IsTrue( generator.RemoveFile( "./Types.csx" ) );
+		Assert.IsTrue( (await generator.GenerateAsync()).Success );
 	}
 
 	/// <summary>

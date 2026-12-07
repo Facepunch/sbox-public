@@ -769,6 +769,96 @@ public class GraphicsContextTests : GpuTest
 	}
 
 	/// <summary>
+	/// A cube's mip bound by name (<see cref="GraphicsContext.View(TextureHandle, int)"/>) is a 2D array over all six faces,
+	/// so a dispatch with z = 6 writes a distinct value into each face. It used to be a one-layer 2D view: only face 0 was
+	/// written (Facepunch/sbox-public#12517).
+	/// </summary>
+	[TestMethod]
+	[TestCategory( "Slow" )]
+	public void ACubesMipViewReachesEveryFace()
+	{
+		var folder = System.IO.Path.Combine( System.IO.Path.GetTempPath(), $"borealis-cube-mip-view-{Guid.NewGuid():N}" );
+		try
+		{
+			var (backend, compute, shader) = Module( folder, "cube_mip_view_test", WritesEachFace );
+			using var _ = backend;
+			using var __ = compute;
+			var list = Device.BeginCommandList( QueueType.Graphics, "Cube mip view" );
+			var context = new GraphicsContext( Device, compute, list );
+			var info = TextureInfo.Texture2D( 16, 16, Format.RGBA32Float, name: "Cube" ) with { Usage = TextureUsage.Sampled | TextureUsage.Storage | TextureUsage.CopySource, Mips = 2, Dimension = TextureDimension.TextureCube, Layers = 1 };
+			var cube = Device.CreateTexture( info );
+			context.Track( cube, ImageLayout.Undefined );
+
+			var attributes = new ShaderAttributes();
+			attributes.Set( "Out", context.View( cube, 1 ) );
+			Assert.IsTrue( context.Dispatch( shader, attributes, 8, 8, 6 ) );
+			Device.Wait( Device.Submit( list ) );
+
+			for ( int face = 0; face < 6; face++ )
+			{
+				var expected = face + 1f;
+				Assert.IsTrue( ReadMip( cube, ImageLayout.General, 1, face, 8 ).All( f => f == expected ), $"face {face} of mip 1 holds {expected}" );
+			}
+
+			context.Release();
+			Device.Destroy( cube );
+		}
+		finally
+		{
+			System.IO.Directory.Delete( folder, true );
+		}
+	}
+
+	// Writes face + 1 into each layer of a mip bound by name
+	const string WritesEachFace = """
+		#include "sbox/pass.slangh"
+		Mode( Default );
+		#include "sbox/system.slangh"
+		#if ( PROGRAM == VFX_PROGRAM_CS )
+		RWTexture2DArray<float4> Out < Attribute( "Out" ); >;
+		[numthreads( 8, 8, 1 )]
+		[shader( "compute" )] void MainCs( uint3 id : SV_DispatchThreadID )
+		{
+			Out[id] = id.z + 1.0;
+		}
+		#endif
+		""";
+
+	/// <summary>
+	/// <c>downsample_cs</c> fills every face of a cube's mip chain, not just face 0: each face's flat value stays flat in
+	/// mip 1 (Facepunch/sbox-public#12517).
+	/// </summary>
+	[TestMethod]
+	public void CubeMipsGenerateOnEveryFace()
+	{
+		var list = Device.BeginCommandList( QueueType.Graphics, "Cube mips" );
+		var context = new GraphicsContext( Device, drawer, list );
+		var info = TextureInfo.Texture2D( 16, 16, Format.RGBA32Float, name: "Cube mipped" ) with { Usage = TextureUsage.Sampled | TextureUsage.Storage | TextureUsage.CopyDestination | TextureUsage.CopySource, Mips = 2, Dimension = TextureDimension.TextureCube, Layers = 1 };
+		var cube = Device.CreateTexture( info );
+		list.Barrier( TextureBarrier.Transition( cube, ImageLayout.Undefined, ImageLayout.CopyDestination, PipelineStage.None, MemoryAccess.None, PipelineStage.Transfer, MemoryAccess.TransferWrite ) );
+		for ( int face = 0; face < 6; face++ )
+		{
+			var texels = Enumerable.Repeat( (face + 1) * 0.125f, 16 * 16 * 4 ).ToArray();
+			list.UpdateTexture( cube, System.Runtime.InteropServices.MemoryMarshal.AsBytes( texels.AsSpan() ).ToArray(), 0, face, 16, 16 );
+		}
+
+		context.Track( cube, ImageLayout.CopyDestination );
+		context.GenerateMips( cube, library.Load( "shaders/passes/frame/downsample_cs.shader" ), method: 1 );
+		context.Finish();
+		Device.Wait( Device.Submit( list ) );
+
+		for ( int face = 0; face < 6; face++ )
+		{
+			var expected = (face + 1) * 0.125f;
+			var centre = ReadMip( cube, ImageLayout.ShaderRead, 1, face, 8 )[(4 * 8 + 4) * 4];
+			Assert.AreEqual( expected, centre, 1e-3f, $"face {face}'s mip 1" );
+		}
+
+		context.Release();
+		Device.Destroy( cube );
+	}
+
+	/// <summary>
 	/// An open sampled range (from mip 1 on) keeps covering a streamed texture's tail as it grows: after the texture takes a
 	/// three-mip image under its handle (<see cref="Device.Replace"/>), the range's view-local mip 1 is the new mip 2. The
 	/// view was made with the old mip count, so the new mip was outside it.

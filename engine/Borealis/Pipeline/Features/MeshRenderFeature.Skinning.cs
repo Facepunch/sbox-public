@@ -68,9 +68,9 @@ internal sealed partial class MeshRenderFeature
 
 	/// <summary>
 	/// Write bones once per mesh per frame: world pose after inverse bind pose (<c>SetupBones</c>), and take each computed
-	/// mesh's vertex-cache block before any draw names its slot. Skeleton-free meshes stay rigid. Returns false when a mesh
-	/// this LOD draws found no room in the cache this frame: the object is left out of the frame's draws (the cache grows as
-	/// the next frame starts) rather than drawn from a block skinned for another object.
+	/// mesh's vertex-cache block before any draw names its slot. Skeleton-free meshes stay rigid unless morphed or deformed.
+	/// Returns false when a mesh this LOD draws found no room in the cache this frame: the object is left out of the frame's
+	/// draws (the cache grows as the next frame starts) rather than drawn from a block skinned for another object.
 	/// </summary>
 	bool WriteBones( MeshObject obj, int lod, in Matrix objectToWorld, Color tint, TransformBuffer transforms )
 	{
@@ -101,16 +101,16 @@ internal sealed partial class MeshRenderFeature
 				continue;
 			}
 
+			// Deformation and morphs require compute skinning even with one weight; a rigid mesh is skinned with no weights
+			// while something morphs or deforms it, and drawn at its transform otherwise
 			var skin = mesh.SkinFor( m );
-			if ( skin is null )
+			var computed = skin is not null && ((skin.BoneCount > 0 && skin.UsesVertexCache) || obj.IsDeformed || (skin.Morphs && obj.MorphSource is not null));
+			if ( skin is null || (skin.BoneCount == 0 && !skin.Morphs && !computed) )
 			{
 				obj.SkinSlots[m] = transforms.Add( objectToWorld, tint );
 				continue;
 			}
 
-			// Deformation and morphs require compute skinning even with one weight; a rigid mesh is skinned with no weights
-			// while something morphs it
-			var computed = (skin.BoneCount > 0 && skin.UsesVertexCache) || obj.IsDeformed || (skin.Morphs && obj.MorphSource is not null);
 			var cacheOffset = computed ? GpuContext.AllocateVertexCache( skin.VertexCount ) : -1;
 			if ( computed && cacheOffset < 0 )
 			{
@@ -119,7 +119,7 @@ internal sealed partial class MeshRenderFeature
 				continue;
 			}
 
-			// A rigid mesh that morphs: its transform and morph entry
+			// A rigid mesh that morphs or is deformed: its transform and morph entry
 			if ( skin.BoneCount == 0 )
 			{
 				var rigid = obj.SkinSlots[m] = transforms.AddMorphable( objectToWorld, tint );
@@ -306,7 +306,7 @@ internal sealed partial class MeshRenderFeature
 				| (ulong)(uint)RuntimeHelpers.GetHashCode( SkinningKey( job.Object.Mesh ) ) << 16 | (ushort)job.ModelMesh;
 		}
 
-		keys.Sort( jobs );
+		GroupByKey( jobs, keys );
 
 		if ( batchSlots.Length < jobs.Length )
 		{
@@ -331,7 +331,11 @@ internal sealed partial class MeshRenderFeature
 			job.AnchorOffset = anchors.Length > 0 ? frameAnchors.Count : 0;
 			if ( anchors.Length == 0 ) continue;
 
-			foreach ( var master in job.Object.Mesh.SkinFor( job.ModelMesh ).MasterBones )
+			// A mesh with no bones hangs from the model origin
+			var masters = job.Object.Mesh.SkinFor( job.ModelMesh ).MasterBones;
+			if ( masters.Length == 0 ) frameAnchors.Add( default );
+
+			foreach ( var master in masters )
 				frameAnchors.Add( (uint)master < (uint)anchors.Length ? anchors[master] : default );
 		}
 
@@ -341,6 +345,49 @@ internal sealed partial class MeshRenderFeature
 	}
 
 	GpuBuffer skinningVolumes, skinningAnchors;
+
+	readonly Dictionary<ulong, int> skinGroups = new();
+	readonly List<int> skinGroupStarts = new();
+	int[] skinGroupOf = [];
+	SkinJob[] groupedJobs = [];
+
+	/// <summary>
+	/// Put jobs with equal keys next to each other, in their order, which is all batching needs: a counting sort, as a frame
+	/// has many jobs and few keys.
+	/// </summary>
+	void GroupByKey( Span<SkinJob> jobs, ReadOnlySpan<ulong> keys )
+	{
+		if ( skinGroupOf.Length < jobs.Length )
+		{
+			skinGroupOf = new int[Math.Max( jobs.Length, skinGroupOf.Length * 2 )];
+			groupedJobs = new SkinJob[skinGroupOf.Length];
+		}
+
+		skinGroups.Clear();
+		skinGroupStarts.Clear();
+		for ( int i = 0; i < jobs.Length; i++ )
+		{
+			ref var group = ref CollectionsMarshal.GetValueRefOrAddDefault( skinGroups, keys[i], out var exists );
+			if ( !exists )
+			{
+				group = skinGroupStarts.Count;
+				skinGroupStarts.Add( 0 );
+			}
+
+			skinGroupOf[i] = group;
+			skinGroupStarts[group]++;
+		}
+
+		if ( skinGroupStarts.Count == 1 ) return;
+
+		var starts = CollectionsMarshal.AsSpan( skinGroupStarts );
+		for ( int g = 0, at = 0; g < starts.Length; g++ ) (starts[g], at) = (at, at + starts[g]);
+		for ( int i = 0; i < jobs.Length; i++ ) groupedJobs[starts[skinGroupOf[i]]++] = jobs[i];
+		groupedJobs.AsSpan( 0, jobs.Length ).CopyTo( jobs );
+
+		// Let go of the objects they name
+		groupedJobs.AsSpan( 0, jobs.Length ).Clear();
+	}
 
 	/// <summary>
 	/// Record the prepared batches' dispatches, between the vertex cache's barriers.

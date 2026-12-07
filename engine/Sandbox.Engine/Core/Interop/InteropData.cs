@@ -94,8 +94,8 @@ internal readonly struct InteropData
 			if ( data == IntPtr.Zero )
 				return null;
 
-			if ( byteLength % sizeof( T ) != 0 )
-				throw new InvalidOperationException( $"Native byte length {byteLength} is not a multiple of {sizeof( T )}." );
+			if ( byteLength < 0 || byteLength % sizeof( T ) != 0 )
+				throw new InvalidOperationException( $"Native byte length {byteLength} is invalid for element size {sizeof( T )}." );
 
 			return new ReadOnlySpan<T>( (void*)data, byteLength / sizeof( T ) ).ToArray();
 		}

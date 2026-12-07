@@ -3,6 +3,18 @@
 @inherits Panel
 @namespace Sandbox
 
+@if ( Failed )
+{
+    <MountGamePanel Ident=@Ident Mounted=@Reload />
+    return;
+}
+
+@if ( Loading )
+{
+    <SpawnMenuEmptyState Icon="hourglass_top" Title=@Sandbox.Game.Language.GetPhrase( "spawnmenu.mount.mounting", new() { { "game", Game } } ) />
+    return;
+}
+
 @if ( Items.Count == 0 )
 {
     <SpawnMenuEmptyState Icon="search_off" Title="#spawnmenu.entity.no_results" Subtitle="#spawnmenu.empty.try_another_category" />
@@ -25,6 +37,8 @@
     /// </summary>
     public string Game { get; set; }
 
+    public string Ident { get; set; }
+
     /// <summary>
     /// Its prefabs with this tag, see <see cref="MountedPrefabs"/>.
     /// </summary>
@@ -44,13 +58,48 @@
     }
 
     List<Entry> Items = [];
+    bool Loading = true;
+    bool Failed;
+    int queryVersion;
+    (string Ident, string Tag, Func<ScriptedEntity, bool> Where) previous;
 
-    protected override void OnParametersSet()
+    void Reload()
     {
-        base.OnParametersSet();
+        previous = default;
+        _ = OnParametersSetAsync();
+    }
 
-        var prefabs = MountedPrefabs.WithTag( Tag )
-            .Where( x => string.Equals( MountedPrefabs.GameTitle( x.Path ), Game, StringComparison.OrdinalIgnoreCase ) )
+    protected override void OnVisibilityChanged()
+    {
+        base.OnVisibilityChanged();
+        if ( IsVisible ) Reload();
+        else queryVersion++;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var parameters = (Ident, Tag, Where);
+        if ( !IsVisible ) return;
+        if ( previous == parameters ) return;
+        previous = parameters;
+        var version = ++queryVersion;
+        Loading = true;
+        Failed = false;
+        StateHasChanged();
+
+        var source = Sandbox.Mounting.Directory.Get( Ident );
+        var ready = source is not null && await source.PrepareAsync();
+        if ( !this.IsValid() || version != queryVersion ) return;
+
+        if ( ready ) MountedPrefabs.Learn( Ident );
+        Loading = false;
+        Failed = !ready || !source.IsMounted;
+        if ( Failed )
+        {
+            StateHasChanged();
+            return;
+        }
+        var prefabs = MountedPrefabs.WithTag( Tag, Ident )
             .Select( x => new Entry( $"mountprefab:{x.Path}", x.Path, null ) );
 
         var entities = ResourceLibrary.GetAll<ScriptedEntity>()
@@ -59,8 +108,9 @@
             .Select( e => new Entry( $"entity:{e.ResourcePath}", e.ResourcePath, e ) );
 
         Items = prefabs.Concat( entities ).OrderBy( x => LocalizedText.Resolve( x.Title ), StringComparer.CurrentCultureIgnoreCase ).ToList();
+        StateHasChanged();
     }
 
     // Titles change as the icons build their prefabs
-    protected override int BuildHash() => HashCode.Combine( Items.Count, Items.Count( x => x.Entity is null && MountedPrefabs.Loaded( x.Path ) is not null ) );
+    protected override int BuildHash() => HashCode.Combine( Loading, Failed, Items.Count, Items.Count( x => x.Entity is null && MountedPrefabs.Loaded( x.Path ) is not null ) );
 }

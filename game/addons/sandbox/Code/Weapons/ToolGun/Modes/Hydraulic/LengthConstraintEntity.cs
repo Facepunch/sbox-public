@@ -75,7 +75,7 @@ public sealed class LengthConstraintEntity : Component, IPlayerControllable
 	/// Emits the current 0-1 extension whenever it changes. Wire it into a gauge, a
 	/// dependent mechanism, or another length constraint's Push/Pull to gang two rams together.
 	/// </summary>
-	[SignalOutput, Title( "#tool.signal.position" ), Description( "#tool.signal.position.description" )]
+	[Property, Sync( SyncFlags.FromHost ), Hide, SignalOutput.Analog, Title( "#tool.signal.position" ), Description( "#tool.signal.position.description" )]
 	public SignalOutput Position { get; set; } = new();
 
 	public enum EaseType
@@ -152,16 +152,16 @@ public sealed class LengthConstraintEntity : Component, IPlayerControllable
 		}
 	}
 
-	[SignalInput( Id = nameof( Push ), Default = true )]
+	[SignalInput.Analog( Id = nameof( Push ), Default = true )]
 	public void PushSignal( float amount ) => PushLength( amount );
 
-	[SignalInput( Id = nameof( Pull ) )]
+	[SignalInput.Analog( Id = nameof( Pull ) )]
 	public void PullSignal( float amount ) => PullLength( amount );
 
 	[SignalInput( Id = nameof( Toggle ) )]
 	public void ToggleSignal() => ToggleTarget();
 
-	[SignalInput( Id = nameof( Activate ) )]
+	[SignalInput.Analog( Id = nameof( Activate ) )]
 	public void ActivateSignal( SignalEvent value ) => ActivateLength( value.Analog, value.Released );
 
 	public void OnControl()
@@ -233,6 +233,8 @@ public sealed class LengthConstraintEntity : Component, IPlayerControllable
 		Joint.MinLength = jointLength;
 		Joint.MaxLength = jointLength;
 
+		var body = Joint.Body;
+
 		if ( GetComponent<CapsuleCollider>() is CapsuleCollider capsule )
 		{
 			if ( capsule != _configuredCapsule )
@@ -246,15 +248,19 @@ public sealed class LengthConstraintEntity : Component, IPlayerControllable
 
 			var capsuleTransform = capsule.WorldTransform;
 			capsule.Start = capsuleTransform.PointToLocal( Joint.GameObject.WorldPosition );
-			capsule.End = capsuleTransform.PointToLocal( Joint.Body.WorldPosition );
+
+			if ( body.IsValid() )
+			{
+				capsule.End = capsuleTransform.PointToLocal( body.WorldPosition );
+			}
 		}
 
-		if ( renderer.IsValid() )
+		if ( renderer.IsValid() && body.IsValid() )
 		{
 			renderer.CreateBoneObjects = true;
 
 			var a = Joint.GameObject.WorldPosition;
-			var line = Joint.Body.WorldPosition - a;
+			var line = body.WorldPosition - a;
 			var lineRotation = Rotation.LookAt( line, WorldRotation.Up );
 			var direction = line.Normal;
 			var len = line.Length - MinLength;

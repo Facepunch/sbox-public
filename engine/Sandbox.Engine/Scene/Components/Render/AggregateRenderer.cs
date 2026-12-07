@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using static Sandbox.ModelRenderer;
 
 namespace Sandbox;
 
@@ -51,19 +53,37 @@ public sealed class AggregateRenderer : Renderer, Component.ExecuteInEditor, IHa
 	[Property, Hide]
 	public List<AggregateFragmentInfo> Fragments { get; set; } = new();
 
-	[Property, Title( "Cast Shadows" )]
-	public bool CastShadows
+	// TODO: Move ShadowRenderType out of ModelRenderer so other renderers can use it without depending on ModelRenderer.
+	[Title( "Cast Shadows" ), Property, Category( "Lighting" )]
+	public ShadowRenderType RenderType
 	{
 		get;
 		set
 		{
 			if ( field == value ) return;
-
 			field = value;
-
-			if ( Active ) Rebuild();
+			OnRenderOptionsChanged();
 		}
-	} = true;
+	} = ShadowRenderType.On;
+
+	[Obsolete( "Use RenderType instead." ), JsonIgnore]
+	public bool CastShadows
+	{
+		get => RenderType != ShadowRenderType.Off;
+		set
+		{
+			if ( value != CastShadows ) RenderType = value ? ShadowRenderType.On : ShadowRenderType.Off;
+		}
+	}
+
+	public override int ComponentVersion => 1;
+
+	[Expose, JsonUpgrader( typeof( AggregateRenderer ), 1 )]
+	static void Upgrader_v1( JsonObject obj )
+	{
+		if ( obj.Remove( "CastShadows", out var cast ) && !obj.ContainsKey( "RenderType" ) )
+			obj["RenderType"] = cast.GetValue<bool>() ? nameof( ShadowRenderType.On ) : nameof( ShadowRenderType.Off );
+	}
 
 	/// <summary>
 	/// Multiplied with the material. One tint covers the whole aggregate, so geometry is only baked
@@ -148,7 +168,7 @@ public sealed class AggregateRenderer : Renderer, Component.ExecuteInEditor, IHa
 		// recompiled into something else shouldn't take the scene load down with it.
 		try
 		{
-			_aggregate = new SceneAggregateObject( Scene.SceneWorld, Model, fragments, CastShadows );
+			_aggregate = new SceneAggregateObject( Scene.SceneWorld, Model, fragments, castShadows: true );
 		}
 		catch ( ArgumentException e )
 		{
@@ -159,13 +179,17 @@ public sealed class AggregateRenderer : Renderer, Component.ExecuteInEditor, IHa
 		_aggregate.Tags.SetFrom( Tags );
 		_aggregate.ColorTint = Tint;
 		OnSceneObjectCreated( _aggregate );
-		RenderOptions.Apply( _aggregate );
+		OnRenderOptionsChanged();
 		UpdateLightmap();
 	}
 
 	protected override void OnRenderOptionsChanged()
 	{
-		if ( _aggregate.IsValid() ) RenderOptions.Apply( _aggregate );
+		if ( !_aggregate.IsValid() ) return;
+		RenderOptions.Apply( _aggregate );
+		_aggregate.Flags.SetFlag( Rendering.SceneObjectFlags.CastShadowsEnabled, RenderType != ShadowRenderType.Off );
+		_aggregate.Flags.CastShadowsTwoSided = RenderType == ShadowRenderType.TwoSided;
+		if ( RenderType == ShadowRenderType.ShadowsOnly ) _aggregate.Flags.ExcludeGameLayer = true;
 	}
 
 	/// <summary>

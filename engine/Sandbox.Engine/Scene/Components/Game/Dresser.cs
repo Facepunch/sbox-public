@@ -119,13 +119,15 @@ public sealed partial class Dresser : Component, Component.ExecuteInEditor
 
 	private void DetachBody()
 	{
+		RestoreBodyTint();
+
 		if ( BodyTarget is not null )
 			BodyTarget.ModelChanged -= OnBodyModelChanged;
 
 		_clothingRenderers.Clear();
 		_originalBody = null;
 		_appliedBodyModel = null;
-		_activeBody = null;
+		_activeBodyEntry = null;
 		_hasSkinAttributes = false;
 		_hasEyeAttributes = false;
 	}
@@ -459,11 +461,13 @@ public sealed partial class Dresser : Component, Component.ExecuteInEditor
 		if ( _settingAppearance || !BodyTarget.IsValid() || BodyTarget.Scene.IsPrefabCacheSceneRoot )
 			return;
 
+		UpdateBodyTint();
+
 		foreach ( var (entry, renderer) in _clothingRenderers )
 		{
 			var clothing = entry.Clothing;
 			if ( renderer.IsValid() && clothing.AllowTintSelect && _clothingTints.TryGetValue( GetTintKey( entry ), out var tint ) )
-				renderer.Tint = clothing.TintSelection.Evaluate( tint?.Clamp( 0, 1 ) ?? clothing.TintDefault );
+				renderer.Tint = clothing.GetTintColor( tint );
 		}
 
 		if ( !SupportsHumanAppearance )

@@ -177,7 +177,7 @@ internal static unsafe class SlangApi
 		return NativeLibrary.TryGetExport( library, "spGetBuildTagString", out var tag ) ? String( ((delegate* unmanaged< byte* >)tag)() ) : null;
 	}
 
-	/// <summary>Load <c>slang.dll</c> from <paramref name="directory"/>, once.</summary>
+	/// <summary>Load <c>slang.dll</c> (or the <c>slang-compiler.dll</c> it forwards to) from <paramref name="directory"/>, once.</summary>
 	static void Load( string directory )
 	{
 		lock ( loadLock )
@@ -187,6 +187,11 @@ internal static unsafe class SlangApi
 			var name = OperatingSystem.IsWindows() ? "slang.dll" : OperatingSystem.IsMacOS() ? "libslang.dylib" : "libslang.so";
 			var path = Path.Combine( directory, name );
 			if ( !File.Exists( path ) ) throw new FileNotFoundException( $"The engine's Slang isn't at {path}", path );
+
+			// On Windows slang.dll only forwards its exports to slang-compiler.dll, and Wine (Proton) can't resolve
+			// them through it. Load the compiler itself when it's there.
+			var compiler = Path.Combine( directory, "slang-compiler.dll" );
+			if ( OperatingSystem.IsWindows() && File.Exists( compiler ) ) path = compiler;
 
 			// Mimalloc reads this setting when Slang loads. Immediate purging lets an idle compiler return memory
 			// without waiting for another allocation.

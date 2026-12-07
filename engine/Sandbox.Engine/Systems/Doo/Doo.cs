@@ -1,11 +1,46 @@
 namespace Sandbox;
 
 /// <summary>
-/// A visual scripting task composed of executable blocks.
+/// A script stored on an event property.
 /// </summary>
 [Expose]
 public partial class Doo
 {
+	/// <summary>
+	/// The script to run when the event fires.
+	/// </summary>
+	public string Source { get; set; }
+
+	private ScriptReceiverSource receiverSource;
+
+	internal ScriptReceiverSource GetReceiverSource()
+	{
+		if ( receiverSource?.Original != Source ) receiverSource = new ScriptReceiverSource( Source );
+		return receiverSource;
+	}
+
+	internal List<Variant> References { get; set; }
+
+	/// <summary>
+	/// Scene references assigned to this particular event.
+	/// </summary>
+	public IReadOnlyList<SceneInput> Inputs { get; init; } = [];
+
+	/// <summary>
+	/// Whether this script uses the bindings supplied to converted block events.
+	/// </summary>
+	public bool UsesLegacyEvent { get; internal set; }
+
+	/// <summary>
+	/// Copies the event with edited source, keeping any object references from a converted script.
+	/// </summary>
+	public Doo WithSource( string source ) => WithSource( source, Inputs );
+
+	/// <summary>
+	/// Copies the event with edited source and scene references.
+	/// </summary>
+	public Doo WithSource( string source, IReadOnlyList<SceneInput> inputs ) => new() { Source = source, Inputs = inputs.ToArray(), References = References, UsesLegacyEvent = UsesLegacyEvent };
+
 	/// <summary>
 	/// The top-level list of blocks that make up this task.
 	/// </summary>
@@ -32,6 +67,7 @@ public partial class Doo
 	public string GetLabel()
 	{
 		if ( IsEmpty() ) return "Empty";
+		if ( Source is not null ) return "Script";
 
 		return $"{Body.Count} Commands";
 	}
@@ -41,7 +77,7 @@ public partial class Doo
 	/// </summary>
 	public bool IsEmpty()
 	{
-		return Body == null || Body.Count == 0;
+		return Source is not null ? string.IsNullOrWhiteSpace( Source ) : Body == null || Body.Count == 0;
 	}
 
 

@@ -56,7 +56,6 @@ public class TemporalUpscalerTests : GpuTest
 		var context = new GraphicsContext( Device, null, list );
 		var color = context.CreateTarget( RenderSize, RenderSize, Format.RGBA16Float, name: "Colour" );
 		var motion = context.CreateTarget( RenderSize, RenderSize, Format.RGBA16Float, name: "Motion vectors" );
-		var reactive = context.CreateTarget( RenderSize, RenderSize, Format.R16Float, name: "Reactive" );
 		var output = context.CreateTarget( DisplaySize, DisplaySize, Format.RGBA16Float, name: "Output" );
 		var depthInfo = TextureInfo.RenderTarget( RenderSize, RenderSize, Format.D32Float, name: "Depth" );
 		depthInfo.Usage |= TextureUsage.Sampled;
@@ -67,8 +66,6 @@ public class TemporalUpscalerTests : GpuTest
 		context.Clear( new Vector4( 0.5f, 0.25f, 0.125f, 1 ) );
 		context.SetTarget( motion );
 		context.Clear( Vector4.Zero );
-		context.SetTarget( reactive );
-		context.Clear( Vector4.Zero );
 		context.SetTarget( default, depth );
 		context.ClearDepth();
 
@@ -78,7 +75,7 @@ public class TemporalUpscalerTests : GpuTest
 		{
 			var (x, y) = upscaler.Jitter( i );
 			var frame = new TemporalUpscaler.Frame { JitterX = x, JitterY = y, Sharpness = 0.5f, FrameTimeDeltaMs = 16.6f, CameraNear = 1, CameraFovVertical = 1.2f, Reset = i == 0 };
-			Assert.IsTrue( upscaler.Dispatch( context, color, depth, motion, reactive, output, frame ), $"frame {i}" );
+			Assert.IsTrue( upscaler.Dispatch( context, color, depth, motion, output, frame ), $"frame {i}" );
 		}
 
 		var readback = Device.CreateBuffer( new BufferInfo { Size = DisplaySize * DisplaySize * 8, Memory = MemoryLocation.Readback, Name = "Readback" } );

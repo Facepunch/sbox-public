@@ -125,8 +125,10 @@ internal enum VkStructureType
 	DeviceAddressBindingCallbackDataExt = 1000354001,
 	MutableDescriptorTypeCreateInfoExt = 1000351002,
 	PhysicalDevicePresentModeFifoLatestReadyFeaturesExt = 1000361000,
+	CalibratedTimestampInfoKhr = 1000184000,
 	LayerSettingsCreateInfoExt = 1000496000,
 	MemoryAllocateFlagsInfo = 1000060000,
+	ImageFormatListCreateInfo = 1000147000,
 	BufferDeviceAddressInfo = 1000244001,
 }
 
@@ -224,6 +226,14 @@ internal enum VkDescriptorType
 	UniformBuffer = 6,
 	StorageBuffer = 7,
 	UniformBufferDynamic = 8,
+}
+
+internal enum VkTimeDomain
+{
+	Device = 0,
+	ClockMonotonic = 1,
+	ClockMonotonicRaw = 2,
+	QueryPerformanceCounter = 3,
 }
 
 internal enum VkPresentMode

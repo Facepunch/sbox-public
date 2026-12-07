@@ -17,10 +17,14 @@ public struct Standard : ISurface
 	[Group( "Translucent" ), Feature( "F_TRANSLUCENT" ), Blend( BlendMode.Alpha )] bool UseTranslucent;
 	[Group( "Translucent" ), Feature( "F_ADDITIVE_BLEND" ), Blend( BlendMode.Additive )] bool UseAdditiveBlend;
 	[Group( "Color" ), Feature( "F_TINT_MASK" )] bool UseTintMask;
+	// Anisotropic gloss stores U and V roughness in their own texture and only the normal in the normal map's RG
+	[Group( "PBR" ), Feature( "F_ANISOTROPIC_GLOSS" )] bool UseAnisotropicGloss;
 	[Group( "Normal" ), Feature( "F_SCALE_NORMAL_MAP" )] bool UseNormalMapScale;
 	[Group( "PBR" ), Feature( "F_SELF_ILLUM" )] bool UseSelfIllum;
 	[Group( "Detail Texture" ), Feature( "F_DETAIL_TEXTURE" ), Options( "None | Mod2X | Overlay | Normals | Overlay and Normals" ), Range( 0, 4 )] int DetailMode;
 	[Group( "PBR" ), Feature( "F_METALNESS_TEXTURE" )] bool UseMetalnessTexture;
+	// Streams the mesh's second uv set, which the detail texture, its mask, occlusion, tint mask and self-illumination can read
+	[Group( "Secondary UV" ), Feature( "F_SECONDARY_UV" )] bool SecondaryUv;
 	[Group( "PBR" ), Feature( "F_TRANSMISSIVE_BACKFACE_NDOTL" )] bool UseBackfaceTransmission;
 	[Group( "Rendering" ), Feature( "F_RENDER_BACKFACES" ), TwoSided] bool RenderBackfaces;
 
@@ -28,8 +32,6 @@ public struct Standard : ISurface
 	[Source( "F_AMBIENT_OCCLUSION_TEXTURE" )] bool UseAmbientOcclusionTexture;
 	[Source( "F_SPECULAR" )] bool UseSpecular;
 	[Source( "F_UNLIT" ), Specialize] bool UseUnlit;
-	// Anisotropic gloss stores U and V roughness separately and uses only RG in the normal map.
-	[Source( "F_ANISOTROPIC_GLOSS" )] bool UseAnisotropicGloss;
 
 	// Retain these fields for material compatibility.
 	[Source( "F_PARALLAX_OCCLUSION" ), Range( 0, 0 )] int ParallaxOcclusion;
@@ -38,7 +40,6 @@ public struct Standard : ISurface
 	[Source( "F_USE_BENT_NORMALS" ), Range( 0, 0 )] int BentNormals;
 	[Source( "F_ENABLE_NORMAL_SELF_SHADOW" ), Range( 0, 0 )] int NormalSelfShadow;
 	[Source( "F_DIFFUSE_WRAP" ), Range( 0, 0 )] int DiffuseWrap;
-	[Source( "F_SECONDARY_UV" ), Range( 0, 0 )] int SecondaryUv;
 	[Source( "F_WRINKLE" ), Range( 0, 0 )] int Wrinkle;
 	[Source( "F_PAINT_VERTEX_COLORS" ), Range( 0, 0 )] int PaintVertexColors;
 
@@ -53,6 +54,13 @@ public struct Standard : ISurface
 	[Group( "Detail Texture", 80, 30 ), ShowIf( "DetailMode != 0" )] float2 DetailTexCoordScale = float2( 1, 1 );
 	[Group( "Detail Texture", 80, 35 ), Range( 0, 360 ), ShowIf( "DetailMode != 0" )] float DetailTexCoordRotation;
 	[Group( "Detail Texture", 80, 40 ), Range( -1, 1 ), ShowIf( "DetailMode != 0" )] float2 DetailTexCoordOffset;
+
+	// Which textures read the second uv set where it's streamed; complex.shader's groups, verbatim
+	[Group( "Detail Texture, 170" ), ShowIf( "SecondaryUv != 0 && DetailMode != 0" )] bool UseSecondaryUvForDetailTexture = true;
+	[Group( "Detail Texture" ), Order( 180 ), ShowIf( "SecondaryUv != 0 && DetailMode != 0" )] bool UseSecondaryUvForDetailMask = true;
+	[Group( "Ambient Occlusion" ), Order( 100 ), ShowIf( "SecondaryUv != 0" )] bool UseSecondaryUvForAmbientOcclusion = true;
+	[Group( "Color" ), Order( 101 ), ShowIf( "SecondaryUv != 0 && UseTintMask != 0" )] bool UseSecondaryUvForTintMask;
+	[Group( "Self Illum" ), Order( 100 ), ShowIf( "SecondaryUv != 0 && UseSelfIllum != 0" )] bool UseSecondaryUvForSelfIllum;
 
 	[Opacity] Texture2D Color;
 	Texture2D TintMask;
@@ -114,6 +122,12 @@ public struct Standard : ISurface
 		return float2( dot( xform.xy, uv ), dot( xform.zw, uv ) ) + offset;
 	}
 
+	/// vr_common.fxc's GetUVDefault1 and 2: the second uv set where it's streamed and the texture's control picks it, else the first.
+	float2 UvOrSecondary( bool useSecondary, float2 first, float2 second )
+	{
+		return SecondaryUv && useSecondary ? second : first;
+	}
+
 	/// vr_common.fxc's DecodeHemiOctahedronNormal: a tangent-space normal from a hemi-octahedral texel's rg.
 	static float3 HemiOctahedron( float2 rg )
 	{
@@ -156,11 +170,11 @@ public struct Standard : ISurface
 		o.OpacityUvScale = TexCoordScale;
 
 		float3 albedo = color.rgb * tint;
-		if ( UseTintMask ) albedo = lerp( color.rgb, color.rgb * tint, i.Sample( TintMask, uv ).r );
+		if ( UseTintMask ) albedo = lerp( color.rgb, color.rgb * tint, i.Sample( TintMask, UvOrSecondary( UseSecondaryUvForTintMask, uv, i.Uv2 ) ).r );
 
 		if ( UseSelfIllum )
 		{
-			float2 selfIllumUv = SelfIllumOffset + uv + frac( i.Time * SelfIllumScrollSpeed );
+			float2 selfIllumUv = SelfIllumOffset + UvOrSecondary( UseSecondaryUvForSelfIllum, uv, i.Uv2 ) + frac( i.Time * SelfIllumScrollSpeed );
 			float3 scaled = pow( 2.0, SelfIllumBrightness ).xxx * saturate( SelfIllumScale ) * SrgbGammaToLinear( SelfIllumTint );
 			float3 emission = i.Sample( SelfIllumMask, selfIllumUv, g_StandardTrilinear ).rgb * scaled;
 			o.Emission = lerp( emission, emission * albedo, SelfIllumAlbedoFactor );
@@ -168,7 +182,7 @@ public struct Standard : ISurface
 
 		// Occlusion: its own texture; simple's is the colour's alpha unless that holds metalness
 		if ( Packing == 1 && !UseMetalnessTexture ) o.AmbientOcclusion = color.a;
-		else o.AmbientOcclusion = i.Sample( AmbientOcclusion, uv, g_StandardTrilinear ).r;
+		else o.AmbientOcclusion = i.Sample( AmbientOcclusion, UvOrSecondary( UseSecondaryUvForAmbientOcclusion, uv, i.Uv2 ), g_StandardTrilinear ).r;
 
 		// Simple materials use the combiner defaults for direct occlusion.
 		if ( Packing == 0 )
@@ -183,7 +197,7 @@ public struct Standard : ISurface
 		if ( UseMetalnessTexture && ClothShading == 0 ) o.Metalness = UseAlphaTest || UseTranslucent ? i.Sample( MetalnessMap, uv, g_StandardTrilinear ).g : color.a;
 
 		float detailMask = 0;
-		if ( DetailMode != 0 ) detailMask = max( i.Sample( DetailMask, uv ).r, DetailBlendToFull ) * DetailBlendFactor;
+		if ( DetailMode != 0 ) detailMask = max( i.Sample( DetailMask, UvOrSecondary( UseSecondaryUvForDetailMask, uv, i.Uv2 ) ).r, DetailBlendToFull ) * DetailBlendFactor;
 
 		// Anisotropic gloss stores U and V roughness in AnisoGloss.rg. Isotropic lighting uses their mean.
 		float4 normal = i.Sample( Normal, uv );
@@ -196,7 +210,7 @@ public struct Standard : ISurface
 		}
 		if ( UseNormalMapScale ) normalTs = normalize( lerp( float3( 0, 0, 1 ), normalTs, NormalMapScaleFactor ) );
 
-		float2 detailUv = DetailUv( i.Uv );
+		float2 detailUv = DetailUv( UvOrSecondary( UseSecondaryUvForDetailTexture, i.Uv, i.Uv2 ) );
 		if ( DetailMode == 3 || DetailMode == 4 )
 		{
 			// vr_detail_texture.fxc's ApplyDetailNormal

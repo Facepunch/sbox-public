@@ -18,10 +18,6 @@ struct Motion
     // XY is the previous screen position in pixels.
     static float3 Get(float2 screenPosition)
     {
-        // Overlays occupy the nearest 1% of reverse Z and lack GPU-driven motion data. Apply only TAA jitter.
-        if ( Depth::Get( screenPosition ) >= 0.99f )
-            return float3( screenPosition + g_vPerViewConstantExtraData0.xy, 0 );
-
         float3 worldPos = Depth::GetWorldPosition( screenPosition );
 
         // Use viewport UVs because the motion texture stays at render resolution after upscaling.

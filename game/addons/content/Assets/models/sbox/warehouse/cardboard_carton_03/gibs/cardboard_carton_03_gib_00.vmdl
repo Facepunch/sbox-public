@@ -111,6 +111,42 @@
 				]
 			},
 			{
+				_class = "PhysicsBodyMarkupList"
+				children =
+				[
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "base"
+						mass_override = 0.3
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "wall_back"
+						mass_override = 0.1
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "wall_front"
+						mass_override = 0.1
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "wall_left"
+						mass_override = 0.1
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "wall_right"
+						mass_override = 0.1
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "lid"
+						mass_override = 0.3
+					},
+				]
+			},
+			{
 				_class = "PhysicsJointList"
 				children = 
 				[

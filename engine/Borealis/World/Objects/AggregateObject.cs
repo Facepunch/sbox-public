@@ -134,6 +134,19 @@ internal sealed class AggregateObject : RenderObject
 		}
 	} = true;
 
+	/// <summary>Disable face culling in shadow views for this aggregate.</summary>
+	public bool ShadowTwoSided
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+			ShadowChanged();
+			Changed( WorldNote.Draw );
+		}
+	}
+
 	/// <summary>
 	/// GPU occlusion culled, fragment by fragment (<c>SCENEOBJECTFLAG_NO_OCCLUSION_CULLING</c> off): the occlusion culler and
 	/// the GPU-driven Hi-Z test. A change is a draw change, so the resident lists and their plans are made again.

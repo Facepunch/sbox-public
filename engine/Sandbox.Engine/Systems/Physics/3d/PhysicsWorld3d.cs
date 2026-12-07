@@ -36,13 +36,13 @@ internal sealed partial class PhysicsWorld3d : PhysicsWorldInternal, IHandle
 	/// <summary>
 	/// Create a new physics world. You should only do this if you want to simulate an extra world for some reason.
 	/// </summary>
-	public PhysicsWorld3d()
+	public PhysicsWorld3d( bool useThreadPool = true )
 	{
 		IsTransient = true;
 
 		using ( var h = IHandle.MakeNextHandle( this ) )
 		{
-			NativeEngine.g_pPhysicsSystem.CreateWorld();
+			NativeEngine.g_pPhysicsSystem.CreateWorldWithThreading( useThreadPool );
 		}
 	}
 

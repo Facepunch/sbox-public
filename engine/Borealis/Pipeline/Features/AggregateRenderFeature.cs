@@ -402,9 +402,11 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 			context.SetObjectAttributes( null, !depth && aggregate.Lightmapped ? aggregate.LightmapAttributes : null );
 
 			var firstInstance = transforms.AggregateFirstInstance( batch.ObjectIndex );
+			context.TwoSided = shadow && aggregate.ShadowTwoSided;
 			var drawn = batch.CullArg >= 0 && phase != OcclusionPhase.None
 				? context.DrawModelFragmentsCulled( material, mode, mesh, draw, phase, firstInstance, batch.CullArg, batch.Count, depthBias, slopeBias, stripPixelShader, batch.TextureSize )
 				: DrawFragmentsInView( context, view, shadow, material, mode, mesh, draw, aggregate, firstInstance, batch.FirstArg, batch.Count, depthBias, slopeBias, stripPixelShader, batch.TextureSize );
+			context.TwoSided = false;
 			if ( !drawn ) continue;
 
 			CountDrawn( batch, shadow, depth, ref stats );
@@ -521,7 +523,7 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 		if ( material is null ) return default;
 
 		var attributes = !depth && batch.Aggregate.Lightmapped ? batch.Aggregate.LightmapAttributes : null;
-		return new GpuContext.GpuDrivenBatch( material, batch.Aggregate.Mesh, draws[0], attributes, strip, batch.FirstArg, batch.Count, transforms.AggregateFirstInstance( batch.ObjectIndex ), batch.Triangles, batch.Aggregate, TextureSize: batch.TextureSize );
+		return new GpuContext.GpuDrivenBatch( material, batch.Aggregate.Mesh, draws[0], attributes, strip, batch.FirstArg, batch.Count, transforms.AggregateFirstInstance( batch.ObjectIndex ), batch.Triangles, batch.Aggregate, TextureSize: batch.TextureSize, ShadowTwoSided: batch.Aggregate.ShadowTwoSided );
 	}
 
 	/// <summary>Per-view parameters for GPU fragment culling.</summary>
@@ -567,6 +569,9 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 			ReceiverMaskAt = Math.Max( view.ReceiverMaskAt, 0 ),
 		};
 	}
+
+	/// <summary>The view's depth prepass cull for a call of its own batches, which writes their ids (the overlay prepass's).</summary>
+	internal GpuContext.GpuDrivenCull PrepassCull( ViewPass view ) => CullFor( view, true, null, 0, 0 ) with { StatsSlot = 0 };
 
 	/// <summary>Which of its resident list's casters a view keeps by when each last moved.</summary>
 	static GpuContext.ResidentFilter ResidentFilterFor( StaticFilter filter ) => filter switch
@@ -663,9 +668,11 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 			if ( batch.Material is null ) continue;
 			if ( context.Census ) context.CensusNote = "aggregate: the device's GPU-driven path left it (resident)";
 			context.SetObjectAttributes( null, batch.ObjectAttributes );
+			context.TwoSided = shadow && own[i].Aggregate.ShadowTwoSided;
 			var drew = shadow
 				? DrawCastingFragments( context, batch.Material, mode, batch.Mesh, batch.Draw, own[i].Aggregate, batch.FirstInstance, batch.FirstArg, batch.Count, depthBias, slopeBias, batch.StripPixelShader, batch.TextureSize )
 				: DrawFragmentsInView( context, view, shadow, batch.Material, mode, batch.Mesh, batch.Draw, own[i].Aggregate, batch.FirstInstance, batch.FirstArg, batch.Count, depthBias, slopeBias, batch.StripPixelShader, batch.TextureSize );
+			context.TwoSided = false;
 			if ( drew ) CountDrawn( own[i], shadow, depth, ref stats );
 		}
 

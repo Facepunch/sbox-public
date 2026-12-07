@@ -80,6 +80,59 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	/// <summary><see cref="SpareSeconds"/> for a device's allocator: 5, or <c>BOREALIS_SPARE_SECONDS</c> (0 goes by frames only).</summary>
 	public static double DeviceSpareSeconds { get; set; } = double.TryParse( Environment.GetEnvironmentVariable( "BOREALIS_SPARE_SECONDS" ), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds ) ? seconds : 5;
 
+	/// <summary>
+	/// Seconds spares are kept while their heap is relaxed (<see cref="Relaxed"/>), in place of <see cref="SpareSeconds"/>, and
+	/// then also up to <see cref="RelaxedSharedSpares"/> empty shared blocks a kind and <see cref="RelaxedOwnSpares"/> own
+	/// buffers a size: a view drawn every half a minute found its 190 MiB of buffers and targets freed each time. 0 for none.
+	/// </summary>
+	public double RelaxedSpareSeconds { get; set; }
+
+	/// <summary><see cref="RelaxedSpareSeconds"/> for a device's allocator: 60, or <c>BOREALIS_RELAXED_SPARE_SECONDS</c> (0 for none).</summary>
+	public static double DeviceRelaxedSpareSeconds { get; set; } = double.TryParse( Environment.GetEnvironmentVariable( "BOREALIS_RELAXED_SPARE_SECONDS" ), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds ) ? seconds : 60;
+
+	/// <summary>Empty shared blocks a kind keeps, and own buffers of a size, while their heap is relaxed (<see cref="RelaxedSpareSeconds"/>).</summary>
+	public const int RelaxedSharedSpares = 2, RelaxedOwnSpares = 4;
+
+	/// <summary>
+	/// The share of its budget a heap's usage (with blocks waiting for the driver's free) goes over to stop being relaxed, and
+	/// goes back under to be relaxed again.
+	/// </summary>
+	public const double PressureAbove = 0.9, PressureBelow = 0.8;
+
+	/// <summary>
+	/// Bytes of spares (but images', which <see cref="ImageSpareBytes"/> caps) past which a heap is no longer relaxed: 256 MiB,
+	/// or a twentieth of its budget if less. Not a cap: past it, spares are kept as they were before relaxing (one a size or
+	/// kind, <see cref="SpareSeconds"/>).
+	/// </summary>
+	public const ulong RelaxedSpareBytes = 256ul << 20;
+
+	// Per heap: under pressure (PressureAbove), and bytes of spares kept
+	readonly bool[] heapPressured;
+	readonly long[] heapSpareBytes;
+
+	/// <summary>
+	/// Whether <paramref name="heap"/> keeps spares longer and more of them (<see cref="RelaxedSpareSeconds"/>): not under
+	/// pressure, and its spares with <paramref name="adding"/> more within <see cref="RelaxedSpareBytes"/>. Under the lock.
+	/// </summary>
+	bool Relaxed( int heap, ulong adding = 0 ) => RelaxedSpareSeconds > 0 && !heapPressured[heap] && heapSpareBytes[heap] + (long)adding <= Math.Min( (long)RelaxedSpareBytes, HeapBudget( heap ) / 20 );
+
+	int HeapOf( MemoryBlock block ) => (int)properties.Type( block.TypeIndex ).heapIndex;
+
+	// Under the lock: each heap's pressure from its usage now, with blocks queued for the driver's free since its last sample
+	// (those queued before it, it counted) and less those freed since
+	void UpdatePressure()
+	{
+		for ( int i = 0; i < heapPressured.Length; i++ )
+		{
+			var usage = Math.Max( HeapUsage( i ) + System.Threading.Interlocked.Read( ref heapFreeing[i] ) - freeingAtFetch[i], 0 );
+			var budget = HeapBudget( i );
+			heapPressured[i] = heapPressured[i] ? usage >= budget * PressureBelow : usage > budget * PressureAbove;
+		}
+	}
+
+	// Under the lock: whether a heap is over its budget once the frees queued so far are done, so spares go without waiting
+	bool OverBudget( int heap ) => HeapBudget( heap ) > 0 && HeapUsage( heap ) - freeingAtFetch[heap] > HeapBudget( heap );
+
 	/// <summary>Whether <paramref name="since"/> (<see cref="System.Diagnostics.Stopwatch"/> ticks) is <see cref="SpareSeconds"/> ago.</summary>
 	internal bool KeptLongEnough( long since ) => SpareSeconds <= 0 || System.Diagnostics.Stopwatch.GetElapsedTime( since ).TotalSeconds >= SpareSeconds;
 
@@ -115,6 +168,8 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		freeingAtFetch = new long[heapCount];
 		heapHostVisible = new long[heapCount];
 		heapMapped = new long[heapCount];
+		heapPressured = new bool[heapCount];
+		heapSpareBytes = new long[heapCount];
 		for ( int i = 0; i < heapCount; i++ ) driverBudget[i] = (long)(properties.Heap( i ).size / 10 * 8);
 
 		// Small blocks: a part-used block holds back at most this much, and one emptied by a level or play mode goes back
@@ -480,6 +535,17 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 
 	long driverAllocations;
 
+	/// <summary>
+	/// The driver's allocations alive now (made and not freed by the driver yet), and the most at once: the driver allows
+	/// <c>maxMemoryAllocationCount</c>.
+	/// </summary>
+	public long LiveDriverAllocations => System.Threading.Interlocked.Read( ref liveDriverAllocations );
+
+	/// <inheritdoc cref="LiveDriverAllocations"/>
+	public long PeakDriverAllocations => System.Threading.Interlocked.Read( ref peakDriverAllocations );
+
+	long liveDriverAllocations, peakDriverAllocations;
+
 	/// <summary><see cref="System.Diagnostics.Stopwatch"/> ticks the driver's allocations took, in all and the longest.</summary>
 	public long DriverAllocationTicks => System.Threading.Interlocked.Read( ref driverAllocationTicks );
 
@@ -529,6 +595,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 					if ( SpareImageAllocation( type, size ) is { } kept )
 					{
 						Unspare( kept );
+						kept.Content = content;
 						kept.TryAllocate( size, alignment, out var keptOffset, out var keptNode );
 						Allocations++;
 						ImageAllocationsReused++;
@@ -625,7 +692,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 					if ( !draining.DrainMaking )
 					{
 						draining.DrainMaking = true;
-						MakeDrainBlock( key, draining.Draining, draining.DrainMakes );
+						MakeDrainBlock( key, draining.Draining, draining.DrainMakes, AllocationTrace.Resource );
 					}
 
 					throw NotYet();
@@ -654,17 +721,17 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	/// Make the one block the drain of <paramref name="drained"/> may make on a worker; once made, moves out of it fill it
 	/// (<see cref="movesInto"/>). If the drain has ended meanwhile it's kept as a spare like any empty block. Under the lock.
 	/// </summary>
-	void MakeDrainBlock( (int Type, bool Images, bool Large, bool Content, bool Fallback) kind, MemoryBlock drained, ulong size )
+	void MakeDrainBlock( (int Type, bool Images, bool Large, bool Content, bool Fallback) kind, MemoryBlock drained, ulong size, string name )
 	{
 		DrainBlocksAhead++;
 		drainBlocksMaking++;
 		System.Threading.ThreadPool.UnsafeQueueUserWorkItem( static state =>
 		{
-			var (allocator, kind, drained, size) = state;
+			var (allocator, kind, drained, size, name) = state;
 			MemoryBlock block = null;
 			try
 			{
-				block = allocator.NewBlock( kind.Type, size, kind.Images, kind.Content, refusable: true, (byte)(AllocationTrace.Ahead | (kind.Large ? AllocationTrace.Large : 0)) );
+				block = allocator.NewBlock( kind.Type, size, kind.Images, kind.Content, refusable: true, (byte)(AllocationTrace.Ahead | (kind.Large ? AllocationTrace.Large : 0)), name );
 				block.Large = kind.Large;
 				block.Content = kind.Content;
 				block.Fallback = kind.Fallback;
@@ -693,7 +760,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 				allocator.Add( block, drainMade: true );
 				if ( same ) allocator.movesInto = block;
 			}
-		}, (this, kind, drained, size), preferLocal: false );
+		}, (this, kind, drained, size, name), preferLocal: false );
 	}
 
 	/// <summary>Blocks a drain made on a worker (<see cref="MakeDrainBlocksAhead"/>) so far.</summary>
@@ -710,17 +777,18 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	{
 		if ( !MakeBlocksAhead || !BlocksAhead || disposed || ExistingBlocksOnly ) return;
 		var kind = (taken.TypeIndex, taken.Images, taken.Large, taken.Content, taken.Fallback);
-		if ( makingAhead.Contains( kind ) || KindOf( taken ).Spares > 0 ) return;
+		// A kind that hasn't grown lately took a spare for a burst: making another would only be freed when the burst ends
+		if ( makingAhead.Contains( kind ) || KindOf( taken ).Spares > 0 || Quiet( KindOf( taken ) ) || OverBudget( HeapOf( taken ) ) ) return;
 
 		makingAhead.Add( kind );
 		var size = kind.Large ? LargeBlockSize : NextBlockSize( kind.TypeIndex, kind.Images, kind.Content, kind.Fallback, 0, KindOf( taken ).Unit );
 		System.Threading.ThreadPool.UnsafeQueueUserWorkItem( static state =>
 		{
-			var (allocator, kind, size) = state;
+			var (allocator, kind, size, name) = state;
 			MemoryBlock block = null;
 			try
 			{
-				block = allocator.NewBlock( kind.TypeIndex, size, kind.Images, kind.Content, refusable: true, (byte)(AllocationTrace.Ahead | (kind.Large ? AllocationTrace.Large : 0)) );
+				block = allocator.NewBlock( kind.TypeIndex, size, kind.Images, kind.Content, refusable: true, (byte)(AllocationTrace.Ahead | (kind.Large ? AllocationTrace.Large : 0)), name );
 				block.Large = kind.Large;
 				block.Content = kind.Content;
 				block.Fallback = kind.Fallback;
@@ -742,7 +810,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 
 				allocator.Add( block );
 			}
-		}, (this, kind, size), preferLocal: false );
+		}, (this, kind, size, AllocationTrace.Resource), preferLocal: false );
 	}
 
 	/// <summary>
@@ -830,6 +898,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 			{
 				if ( !block.Dedicated || !block.Reusable || block.Used != 0 || block.Size != size || block.TypeIndex != type || block.Images || block.Fallback != fallback ) continue;
 				Unspare( block );
+				block.Content = content;
 				block.TryAllocate( size, alignment, out var spareOffset, out var spareNode );
 				CountUsed( type, (long)size );
 				if ( !fallback && ahead ) PageTaken( type, size, ready: true );
@@ -862,7 +931,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		var key = (type, size);
 		var takes = pageTakes.GetValueOrDefault( key ) + 1;
 		pageTakes[key] = takes;
-		if ( takes < 2 || !MakeBlocksAhead || !BlocksAhead || disposed ) return;
+		if ( takes < 2 || !MakeBlocksAhead || !BlocksAhead || disposed || OverBudget( (int)properties.Type( type ).heapIndex ) ) return;
 
 		var wanted = ready ? 1 : PagesAheadInBurst;
 		for ( var have = SparePages( type, size ) + makingPagesAhead.GetValueOrDefault( key ); have < wanted; have++ )
@@ -877,11 +946,11 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	{
 		System.Threading.ThreadPool.UnsafeQueueUserWorkItem( static state =>
 		{
-			var (allocator, type, size) = state;
+			var (allocator, type, size, name) = state;
 			MemoryBlock block = null;
 			try
 			{
-				block = allocator.NewBlock( type, size, image: false, content: false, refusable: true, AllocationTrace.Dedicated | AllocationTrace.Ahead );
+				block = allocator.NewBlock( type, size, image: false, content: false, refusable: true, AllocationTrace.Dedicated | AllocationTrace.Ahead, name );
 				block.Dedicated = true;
 				block.Reusable = true;
 			}
@@ -904,30 +973,19 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 
 				allocator.Add( block );
 			}
-		}, (this, type, size), preferLocal: false );
+		}, (this, type, size, AllocationTrace.Resource), preferLocal: false );
 	}
 
-	/// <summary>Empty own buffer allocations of <paramref name="size"/> kept; under the lock.</summary>
-	int SparePages( int type, ulong size )
+	/// <summary>Empty own buffer allocations of <paramref name="size"/> kept, but for <paramref name="except"/>; under the lock.</summary>
+	int SparePages( int type, ulong size, bool fallback = false, MemoryBlock except = null )
 	{
 		var count = 0;
 		foreach ( var block in spares )
 		{
-			if ( block.Dedicated && block.Reusable && block.Used == 0 && block.Size == size && block.TypeIndex == type && !block.Images ) count++;
+			if ( block != except && block.Dedicated && block.Reusable && block.Used == 0 && block.Size == size && block.TypeIndex == type && !block.Images && block.Fallback == fallback ) count++;
 		}
 
 		return count;
-	}
-
-	/// <summary>Whether an empty own buffer allocation of <paramref name="size"/> other than <paramref name="except"/> is kept; under the lock.</summary>
-	bool HasSparePage( int type, ulong size, MemoryBlock except )
-	{
-		foreach ( var block in spares )
-		{
-			if ( block != except && block.Dedicated && block.Reusable && block.Used == 0 && block.Size == size && block.TypeIndex == type && !block.Images ) return true;
-		}
-
-		return false;
 	}
 
 	/// <summary>
@@ -1054,11 +1112,12 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 			CountUsed( block.TypeIndex, -(long)allocation.Size );
 			if ( block.Fallback ) SystemFallbackBytes -= (long)allocation.Size;
 
-			// Dedicated blocks go at once, but for one big buffer's of each size and a few images' kept as spares for a while
-			// (Trim); shared ones once empty, keeping one spare per kind for a while
-			if ( block.Dedicated && block.Reusable && !HasSparePage( block.TypeIndex, block.Size, block ) ) KeepSpare( block );
+			// Dedicated blocks go at once, but for big buffers' of each size and a few images' kept as spares for a while (Trim);
+			// shared ones once empty, keeping a spare or two per kind for a while
+			var relaxed = Relaxed( HeapOf( block ), block.Size );
+			if ( block.Dedicated && block.Reusable && SparePages( block.TypeIndex, block.Size, block.Fallback, block ) + (relaxed && !block.Fallback ? makingPagesAhead.GetValueOrDefault( (block.TypeIndex, block.Size) ) : 0) < (relaxed ? RelaxedOwnSpares : 1) ) KeepSpare( block );
 			else if ( block.Dedicated && block.Images && block.Used == 0 && KeepsImageSpare( block ) ) KeepSpare( block );
-			else if ( block.Dedicated || (block.Used == 0 && HasSpare( block )) )
+			else if ( block.Dedicated || (block.Used == 0 && KindOf( block ).Spares - (block.Spare ? 1 : 0) >= (relaxed ? RelaxedSharedSpares : 1)) )
 			{
 				Remove( block );
 				FreeBlock( block );
@@ -1083,11 +1142,19 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		{
 			frame = newFrame;
 			if ( PaceFrees ) PaceReleases();
+			UpdatePressure();
 			var freed = 0;
-			for ( int i = spares.Count - 1; i >= 0 && freed < SparesFreedPerTrim; i-- )
+			for ( int i = 0; i < spares.Count && freed < SparesFreedPerTrim; )
 			{
 				var block = spares[i];
-				if ( frame - block.EmptySince < SpareFrames || !KeptLongEnough( block.EmptySinceTicks ) ) continue;
+				var heap = HeapOf( block );
+				var seconds = Relaxed( heap ) ? RelaxedSpareSeconds : SpareSeconds;
+				if ( !OverBudget( heap ) && (frame - block.EmptySince < SpareFrames || (seconds > 0 && System.Diagnostics.Stopwatch.GetElapsedTime( block.EmptySinceTicks ).TotalSeconds < seconds)) )
+				{
+					i++;
+					continue;
+				}
+
 				Remove( block );
 				FreeBlock( block );
 				freed++;
@@ -1143,6 +1210,9 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	public double QuietSeconds { get; set; } = 2;
 
 
+	// Whether a kind has gone QuietFrames and QuietSeconds without a new shared block
+	bool Quiet( Kind kind ) => frame - kind.LastNewBlock >= QuietFrames && System.Diagnostics.Stopwatch.GetElapsedTime( kind.LastNewBlockTicks ).TotalSeconds >= QuietSeconds;
+
 	// Under the lock; allocates nothing
 	void ChooseDraining()
 	{
@@ -1163,8 +1233,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 			if ( !mayBegin ) continue;
 
 			// Track activity per kind so frequent upload allocations do not delay unrelated drains.
-			var quiet = frame - kind.LastNewBlock >= QuietFrames && System.Diagnostics.Stopwatch.GetElapsedTime( kind.LastNewBlockTicks ).TotalSeconds >= QuietSeconds;
-			if ( !quiet || !Movable( key.Type, key.Images, key.Content ) || key.Fallback || kind.Blocks.Count == 0 ) continue;
+			if ( !Quiet( kind ) || !Movable( key.Type, key.Images, key.Content ) || key.Fallback || kind.Blocks.Count == 0 ) continue;
 
 			ulong free = 0;
 			foreach ( var block in kind.Blocks )
@@ -1394,7 +1463,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	internal List<MemoryMapBlock> Map()
 	{
 		var map = new List<MemoryMapBlock>();
-		var ranges = new List<(ulong Offset, ulong Size)>();
+		var ranges = new List<(ulong Offset, ulong Size, ulong Owner)>();
 		lock ( allocationLock )
 		{
 			foreach ( var block in blocks )
@@ -1403,8 +1472,13 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 				block.CollectAllocated( ranges );
 				ranges.Sort();
 
-				var allocations = new (long, long)[ranges.Count];
-				for ( int i = 0; i < ranges.Count; i++ ) allocations[i] = ((long)ranges[i].Offset, (long)ranges[i].Size);
+				var allocations = new MemoryMapAllocation[ranges.Count];
+				var owners = new ulong[ranges.Count];
+				for ( int i = 0; i < ranges.Count; i++ )
+				{
+					allocations[i] = new( (long)ranges[i].Offset, (long)ranges[i].Size, null, false );
+					owners[i] = ranges[i].Owner;
+				}
 
 				map.Add( new MemoryMapBlock
 				{
@@ -1416,6 +1490,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 					Content = block.Content,
 					Fallback = block.Fallback,
 					Allocations = allocations,
+					Owners = owners,
 				} );
 			}
 		}
@@ -1503,10 +1578,8 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	/// <summary>Whether <paramref name="allocation"/> is in a block being drained, so it should be made again elsewhere.</summary>
 	public bool Draining( in Allocation allocation ) => allocation.Block is { Draining: true };
 
-	bool HasSpare( MemoryBlock empty ) => KindOf( empty ).Spares > (empty.Spare ? 1 : 0);
-
 	/// <summary>A block from the driver, not yet in <see cref="blocks"/> (<see cref="Add"/>): made without the lock.</summary>
-	MemoryBlock NewBlock( int type, ulong size, bool image, bool content, bool refusable, byte trace = 0 )
+	MemoryBlock NewBlock( int type, ulong size, bool image, bool content, bool refusable, byte trace = 0, string name = null )
 	{
 		CheckBudget( type, size, content, refusable );
 		System.Threading.Interlocked.Increment( ref driverAllocations );
@@ -1522,6 +1595,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		if ( DeviceAddresses && !image ) info.pNext = &addressFlags;
 
 		ulong memory;
+		var startFrame = frame;
 		var start = System.Diagnostics.Stopwatch.GetTimestamp();
 		using ( Owner is { } owner ? owner.AllocateMemoryZone() : default )
 		using ( Owner is { } watched ? watched.Enter( "vkAllocateMemory" ) : default )
@@ -1537,16 +1611,25 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 
 			result.Check( "vkAllocateMemory" );
 		}
+
+		var live = System.Threading.Interlocked.Increment( ref liveDriverAllocations );
+		long peak;
+		while ( live > (peak = System.Threading.Interlocked.Read( ref peakDriverAllocations )) && System.Threading.Interlocked.CompareExchange( ref peakDriverAllocations, live, peak ) != peak ) { }
 		Owner?.Breadcrumb( image ? "vkAllocateMemory for images, KiB:" : "vkAllocateMemory, KiB:", (long)(size >> 10) );
 		var ticks = System.Diagnostics.Stopwatch.GetTimestamp() - start;
 		System.Threading.Interlocked.Add( ref driverAllocationTicks, ticks );
 		long longest;
 		while ( ticks > (longest = System.Threading.Interlocked.Read( ref longestDriverAllocation )) && System.Threading.Interlocked.CompareExchange( ref longestDriverAllocation, ticks, longest ) != longest ) { }
 
-		var block = new MemoryBlock( size ) { Memory = memory, TypeIndex = type, Images = image, DeviceLocal = (properties.Type( type ).propertyFlags & Vk.MemoryDeviceLocal) != 0 };
-		if ( AllocationTrace.Enabled ) AllocationTrace.Note( false, size, type, (byte)(trace | (image ? AllocationTrace.Image : 0) | (content ? AllocationTrace.Content : 0)), frame, start, ticks );
+		var block = new MemoryBlock( size ) { Memory = memory, TypeIndex = type, Images = image, Content = content, DeviceLocal = (properties.Type( type ).propertyFlags & Vk.MemoryDeviceLocal) != 0 };
+		if ( AllocationTrace.Enabled )
+		{
+			block.Name = name ?? AllocationTrace.Resource;
+			AllocationTrace.Note( false, size, type, (byte)(trace | (image ? AllocationTrace.Image : 0) | (content ? AllocationTrace.Content : 0)), startFrame, start, ticks, block.Name, memory );
+		}
 
-		if ( (properties.Type( type ).propertyFlags & Vk.MemoryHostVisible) != 0 )
+		// Mapped only where writes need no flush: what isn't coherent is written through staging like device memory
+		if ( (properties.Type( type ).propertyFlags & (Vk.MemoryHostVisible | Vk.MemoryHostCoherent)) == (Vk.MemoryHostVisible | Vk.MemoryHostCoherent) )
 		{
 			void* mapped = null;
 			var mapping = FailMapsForTests != VkResult.Success ? FailMapsForTests : vk.vkMapMemory( vk.Device, memory, 0, Vk.WholeSize, 0, &mapped );
@@ -1554,7 +1637,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 			// Nothing has the block yet: its memory goes back before the failure is thrown
 			if ( mapping != VkResult.Success )
 			{
-				FreeMemory( memory );
+				FreeMemory( block );
 				System.Threading.Interlocked.Increment( ref driverFrees );
 				mapping.Check( "vkMapMemory" );
 			}
@@ -1667,6 +1750,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		if ( block.Spare ) return;
 		block.Spare = true;
 		spares.Add( block );
+		if ( !(block.Dedicated && block.Images) ) heapSpareBytes[HeapOf( block )] += (long)block.Size;
 		if ( !block.Dedicated ) KindOf( block ).Spares++;
 		else if ( block.Images ) imageSpareBytes += block.Size;
 	}
@@ -1676,6 +1760,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		if ( !block.Spare ) return;
 		block.Spare = false;
 		spares.Remove( block );
+		if ( !(block.Dedicated && block.Images) ) heapSpareBytes[HeapOf( block )] -= (long)block.Size;
 		if ( !block.Dedicated ) KindOf( block ).Spares--;
 		else if ( block.Images ) imageSpareBytes -= block.Size;
 	}
@@ -1686,14 +1771,14 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		Owner?.Breadcrumb( block.Images ? "driver block for images let go, KiB:" : "driver block let go, KiB:", (long)(block.Size >> 10) );
 
 		// Removing the block from the allocator makes it safe for the worker to free and implicitly unmap its memory.
-		if ( disposed ) FreeMemory( block.Memory );
+		if ( disposed ) FreeMemory( block );
 		else
 		{
 			// Include queued frees in peak heap usage until the driver releases the memory.
 			var heap = (int)properties.Type( block.TypeIndex ).heapIndex;
 			var bytes = counted ? (long)block.Size : 0;
 			if ( bytes > 0 ) System.Threading.Interlocked.Add( ref heapFreeing[heap], bytes );
-			var queued = (block.Memory, heap, bytes, (long)block.Size);
+			var queued = (block, heap, bytes);
 			if ( PaceFrees )
 			{
 				paced.Enqueue( (queued, System.Diagnostics.Stopwatch.GetTimestamp()) );
@@ -1703,7 +1788,6 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 			else QueueRelease( queued );
 		}
 
-		if ( AllocationTrace.Enabled ) AllocationTrace.Note( true, block.Size, block.TypeIndex, (byte)((block.Images ? AllocationTrace.Image : 0) | (block.Content ? AllocationTrace.Content : 0) | (block.Large ? AllocationTrace.Large : 0) | (block.Dedicated ? AllocationTrace.Dedicated : 0)), frame, System.Diagnostics.Stopwatch.GetTimestamp(), 0 );
 		if ( !counted ) return;
 		Reserved -= block.Size;
 		var freedHeap = (int)properties.Type( block.TypeIndex ).heapIndex;
@@ -1714,26 +1798,31 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 
 	bool HostVisible( int type ) => (properties.Type( type ).propertyFlags & Vk.MemoryHostVisible) != 0;
 
-	void FreeQueued( (ulong Memory, int Heap, long Bytes, long Size) queued )
+	void FreeQueued( (MemoryBlock Block, int Heap, long Bytes) queued )
 	{
-		FreeMemory( queued.Memory );
+		FreeMemory( queued.Block );
 		if ( queued.Bytes > 0 ) System.Threading.Interlocked.Add( ref heapFreeing[queued.Heap], -queued.Bytes );
 	}
 
-	void FreeMemory( ulong memory )
+	void FreeMemory( MemoryBlock block )
 	{
+		var startFrame = frame;
+		var start = System.Diagnostics.Stopwatch.GetTimestamp();
 		using ( Owner is { } watched ? watched.Enter( "vkFreeMemory" ) : default )
-			vk.vkFreeMemory( vk.Device, memory, null );
+			vk.vkFreeMemory( vk.Device, block.Memory, null );
+		System.Threading.Interlocked.Decrement( ref liveDriverAllocations );
+
+		if ( AllocationTrace.Enabled ) AllocationTrace.Note( true, block.Size, block.TypeIndex, (byte)((block.Images ? AllocationTrace.Image : 0) | (block.Content ? AllocationTrace.Content : 0) | (block.Large ? AllocationTrace.Large : 0) | (block.Dedicated ? AllocationTrace.Dedicated : 0)), startFrame, start, System.Diagnostics.Stopwatch.GetTimestamp() - start, block.Name, block.Memory );
 	}
 
 	// Blocks' memory waiting for the driver's free on a worker (FreeBlock), and whether the worker is queued
-	readonly System.Collections.Concurrent.ConcurrentQueue<(ulong Memory, int Heap, long Bytes, long Size)> releasing = new();
+	readonly System.Collections.Concurrent.ConcurrentQueue<(MemoryBlock Block, int Heap, long Bytes)> releasing = new();
 	int releaserQueued, releasesRunning;
 	Releaser releaser;
 	long freesOnWorker;
 
 	// Hand a block's memory to the worker for the driver's free
-	void QueueRelease( (ulong Memory, int Heap, long Bytes, long Size) queued )
+	void QueueRelease( (MemoryBlock Block, int Heap, long Bytes) queued )
 	{
 		releasing.Enqueue( queued );
 		if ( System.Threading.Interlocked.Exchange( ref releaserQueued, 1 ) == 0 ) System.Threading.ThreadPool.UnsafeQueueUserWorkItem( releaser ??= new Releaser( this ), preferLocal: false );
@@ -1761,7 +1850,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 	public const double PaceSeconds = 4;
 
 	// Blocks let go that wait for their turn (PaceFrees), their count and bytes, and when the next may go (Stopwatch ticks)
-	readonly System.Collections.Concurrent.ConcurrentQueue<((ulong Memory, int Heap, long Bytes, long Size) Release, long Queued)> paced = new();
+	readonly System.Collections.Concurrent.ConcurrentQueue<((MemoryBlock Block, int Heap, long Bytes) Release, long Queued)> paced = new();
 	long pacedBytes, pacedCount, nextPacedFree;
 
 	/// <summary>Blocks let go and waiting for their paced free (<see cref="PaceFrees"/>), and their bytes.</summary>
@@ -1778,11 +1867,11 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		for ( int i = 0; i < PacedFreesPerFrame && now >= nextPacedFree && paced.TryDequeue( out var queued ); i++ )
 		{
 			var waiting = System.Threading.Interlocked.Decrement( ref pacedCount );
-			System.Threading.Interlocked.Add( ref pacedBytes, -queued.Release.Size );
+			System.Threading.Interlocked.Add( ref pacedBytes, -(long)queued.Release.Block.Size );
 			QueueRelease( queued.Release );
 
 			// The next waits for this one's share of time, less when the oldest left would wait past PaceSeconds
-			var seconds = Math.Max( 1 / PacedFreesPerSecond, queued.Release.Size / PacedBytesPerSecond );
+			var seconds = Math.Max( 1 / PacedFreesPerSecond, (long)queued.Release.Block.Size / PacedBytesPerSecond );
 			if ( waiting > 0 && paced.TryPeek( out var oldest ) )
 			{
 				var left = PaceSeconds - System.Diagnostics.Stopwatch.GetElapsedTime( oldest.Queued, now ).TotalSeconds;
@@ -1809,7 +1898,7 @@ internal sealed unsafe class MemoryAllocator : IDisposable
 		while ( paced.TryDequeue( out var queued ) )
 		{
 			System.Threading.Interlocked.Decrement( ref pacedCount );
-			System.Threading.Interlocked.Add( ref pacedBytes, -queued.Release.Size );
+			System.Threading.Interlocked.Add( ref pacedBytes, -(long)queued.Release.Block.Size );
 			QueueRelease( queued.Release );
 			any = true;
 		}

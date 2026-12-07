@@ -222,7 +222,7 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 	Vector3 _lastVelocity;
 	Vector3 _lastAngularVelocity;
 
-	[Sync]
+	[Sync, QuantizedSync]
 	private Vector3 NetworkedVelocity
 	{
 		get;
@@ -233,7 +233,7 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 		}
 	}
 
-	[Sync]
+	[Sync, QuantizedSync]
 	private Vector3 NetworkedAngularVelocity
 	{
 		get;

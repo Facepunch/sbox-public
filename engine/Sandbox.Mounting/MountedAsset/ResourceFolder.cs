@@ -94,7 +94,7 @@ public class ResourceFolder
 	/// <summary>
 	/// Add a resource loader to this directory tree, creating intermediate directories as needed
 	/// </summary>
-	internal void AddResource( ResourceLoader resource )
+	void AddResource( ResourceLoader resource, Dictionary<string, ResourceFolder> folders )
 	{
 		const string mountPrefix = "mount://";
 		var path = resource.Path.AsSpan();
@@ -110,13 +110,18 @@ public class ResourceFolder
 		if ( relativePath.IsEmpty )
 			return;
 
-		var currentDir = this;
-		while ( relativePath.IndexOf( '/' ) is var separator and >= 0 )
+		var directory = relativePath[..Math.Max( 0, relativePath.LastIndexOf( '/' ) )];
+		if ( !folders.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue( directory, out var currentDir ) )
 		{
-			var name = relativePath[..separator];
-			if ( !name.IsEmpty )
-				currentDir = currentDir.GetOrCreateChild( name );
-			relativePath = relativePath[(separator + 1)..];
+			currentDir = this;
+			while ( relativePath.IndexOf( '/' ) is var separator and >= 0 )
+			{
+				var name = relativePath[..separator];
+				if ( !name.IsEmpty )
+					currentDir = currentDir.GetOrCreateChild( name );
+				relativePath = relativePath[(separator + 1)..];
+			}
+			folders.Add( directory.ToString(), currentDir );
 		}
 
 		// Add the file to the final directory
@@ -145,10 +150,12 @@ public class ResourceFolder
 	internal static ResourceFolder BuildTree( IEnumerable<ResourceLoader> resources )
 	{
 		var root = CreateRoot();
+		// Files alongside each other reuse the resolved directory during construction.
+		var folders = new Dictionary<string, ResourceFolder>( StringComparer.OrdinalIgnoreCase ) { [""] = root };
 
 		foreach ( var resource in resources )
 		{
-			root.AddResource( resource );
+			root.AddResource( resource, folders );
 		}
 
 		return root;

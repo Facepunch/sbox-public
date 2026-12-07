@@ -17,6 +17,67 @@ public class AggregateTests : RenderGpuTest
 	const int Width = 480, Height = 300;
 	const int Boxes = 4;
 
+	[TestMethod]
+	[DataRow( false, false )]
+	[DataRow( true, false )]
+	[DataRow( true, true )]
+	public void ReversedPlaneCastsOnlyWhenTwoSided( bool gpuDriven, bool isStatic )
+	{
+		using var backend = new BackendDevice( Device ) { GpuDriven = gpuDriven };
+		var previous = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+		try
+		{
+			using var system = new RenderSystem { ParallelRecording = false };
+			using var target = ViewTarget.Create( new Vector2Int( Width, Height ), 1, TextureFormat.RGBA16161616F, TextureFormat.D32FS8, "Shadow sidedness" );
+			var material = backend.CreateMaterial( "Plane", Color.White );
+			var vertices = Quad( 100 );
+			for ( int i = 0; i < vertices.Length; i++ ) vertices[i].Position.z = 80;
+			var plane = BackendMesh.Create( backend, vertices, [2, 1, 0, 3, 2, 0], material, "Reversed plane" );
+			var receiver = BackendMesh.Create( backend, Quad( 800 ), [0, 1, 2, 0, 2, 3, 2, 1, 0, 3, 2, 0], material, "Ground" );
+			var caster = new AggregateObject( plane, [new AggregateObject.FragmentDraw
+			{
+				Transform = Matrix3x4.Identity, BoundsMin = new Vector3( -50, -50, 79 ), BoundsMax = new Vector3( 50, 50, 81 ),
+				DrawTint = Vector3.One, Args = new GpuBuffer.IndirectDrawIndexedArguments { IndexCount = 6, InstanceCount = 1 }
+			}] )
+			{ IsStatic = isStatic };
+			var world = new RenderWorld();
+			world.Lighting.SunDirection = new Vector3( 0.5f, 0.35f, -0.8f ).Normal;
+			world.Lighting.SunColor = Color.White;
+			world.Lighting.SunShadowCascades = 2;
+			world.Add( new MeshObject( receiver, Transform.Zero ) { CastShadows = false } );
+			world.Add( caster );
+			var view = new RenderView { FieldOfView = 65, ZNear = 4, ZFar = 2000, Viewport = new Rect( 0, 0, Width, Height ), Position = new Vector3( -300, -150, 300 ) };
+			view.Rotation = Rotation.LookAt( -view.Position );
+			byte[] Frame()
+			{
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				system.Render( world, view, target );
+				Device.WaitIdle();
+				var (texture, layout) = BackendDevice.Unwrap( target.Color );
+				var pixels = ReadBack( texture, layout );
+				BackendDevice.SetLayout( target.Color, ImageLayout.CopySource );
+				return pixels;
+			}
+
+			Frame();
+			var single = Frame();
+			caster.ShadowTwoSided = true;
+			var both = Frame();
+			Assert.IsTrue( Different( single, both ) > 0, "The back of the plane casts onto the receiver" );
+			caster.CastShadows = false;
+			CollectionAssert.AreEqual( single, Frame(), "Turning off shadows restores the lit receiver" );
+			caster.Visible = false;
+			CollectionAssert.AreEqual( single, Frame(), "The camera never saw the back of the plane" );
+		}
+		finally
+		{
+			Device.WaitIdle();
+			RenderHost.Current = previous;
+		}
+	}
+
 	/// <summary>
 	/// Boxes in world space in one mesh, drawn as an aggregate of one fragment each (prepass, shadows, forward), draw the
 	/// pixels the same mesh drawn as one object does, through material objects and by reflection alike, with one multi-draw

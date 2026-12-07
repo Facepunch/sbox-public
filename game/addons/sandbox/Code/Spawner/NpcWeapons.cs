@@ -39,6 +39,20 @@ public static class NpcWeapons
 		MountedPrefabs.HasTag( path, MountedPrefabs.WeaponTag ) && MountedPrefabs.Load( path ) is { } prefab
 		&& SceneUtility.GetPrefabScene( prefab )?.GetComponent<BaseCombatWeapon>( true ) is { UsableByNpcs: true };
 
+	internal static void AddOverrideOption( Sandbox.UI.Menu menu, string prefabPath )
+	{
+		if ( !IsPickable( prefabPath ) ) return;
+
+		if ( string.Equals( GamePreferences.NpcWeapon, prefabPath, StringComparison.OrdinalIgnoreCase ) )
+			menu.AddOption( "#spawner.npc_weapon_override_clear", "person_off", () => ConsoleSystem.SetValue( "sandbox.npc.weapon", "" ) );
+		else
+			menu.AddOption( "#spawner.npc_weapon_override", "person", () => ConsoleSystem.SetValue( "sandbox.npc.weapon", prefabPath ) );
+	}
+
+	static bool IsPickable( string path ) => !string.IsNullOrEmpty( path ) && (MountedPrefabs.IsListed( path )
+		? IsPickableMountedWeapon( path )
+		: ResourceLibrary.GetAll<ScriptedEntity>().Any( entity => entity.Prefab?.ResourcePath == path && IsPickableWeapon( entity ) ));
+
 	/// <summary>
 	/// Arm with the weapon a player picked instead of a random one from <see cref="BaseCombatNpc.WeaponChoices"/>, NPCs with
 	/// a fixed weapon keep it. See <see cref="Player.NpcWeapon"/>. Host only, before the NPC is network spawned.
@@ -46,14 +60,9 @@ public static class NpcWeapons
 	public static void ArmWithPicked( this BaseCombatNpc npc, Player player )
 	{
 		var path = player?.NpcWeapon;
-		if ( string.IsNullOrEmpty( path ) || npc.WeaponChoices is not { Count: > 0 } )
+		if ( npc.WeaponChoices is not { Count: > 0 } || !IsPickable( path ) )
 			return;
 
-		var pickable = MountedPrefabs.IsListed( path )
-			? IsPickableMountedWeapon( path )
-			: ResourceLibrary.GetAll<ScriptedEntity>().Any( entity => entity.Prefab?.ResourcePath == path && IsPickableWeapon( entity ) );
-
-		if ( pickable )
-			npc.ArmWith( GameObject.GetPrefab( path ) );
+		npc.ArmWith( GameObject.GetPrefab( path ) );
 	}
 }

@@ -26,7 +26,7 @@ public abstract class ControlWidget : Widget
 		ArgumentNullException.ThrowIfNull( property, "SerializedProperty" );
 
 		SerializedProperty = property;
-		ToolTip = property.Description ?? property.DisplayName;
+		ToolTip = (property.Description ?? property.DisplayName).AutoLocalize();
 		MinimumWidth = 200;
 
 		//

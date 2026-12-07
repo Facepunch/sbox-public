@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 
 namespace FilesystemTests;
@@ -46,6 +47,66 @@ public class FileSystemTest
 
 		Assert.IsTrue( fs.FileExists( "hello.txt" ) );
 		Assert.AreEqual( "hello world", fs.ReadAllText( "hello.txt" ) );
+	}
+
+	private sealed class ContendedFileSystem : Zio.FileSystems.PhysicalFileSystem
+	{
+		internal Action OnOpenFailed { get; set; }
+		internal int OpenAttempts { get; private set; }
+
+		protected override Stream OpenFileImpl( Zio.UPath path, FileMode mode, FileAccess access, FileShare share )
+		{
+			OpenAttempts++;
+
+			try
+			{
+				return base.OpenFileImpl( path, mode, access, share );
+			}
+			catch ( IOException )
+			{
+				OnOpenFailed?.Invoke();
+				throw;
+			}
+		}
+	}
+
+	/// <summary>
+	/// A writer can recover when a competing handle closes. A persistent lock leaves the existing file intact.
+	/// </summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void WriteAllTextRetriesLockedFile( bool releaseAfterFirstOpen )
+	{
+		var path = Path.GetTempFileName();
+		try
+		{
+			File.WriteAllText( path, "original" );
+			using var backend = new ContendedFileSystem();
+			var fs = new BaseFileSystem( backend );
+			var file = backend.ConvertPathFromInternal( path ).FullName;
+
+			using ( var handle = File.Open( path, FileMode.Open, FileAccess.ReadWrite, FileShare.None ) )
+			{
+				if ( releaseAfterFirstOpen )
+				{
+					backend.OnOpenFailed = handle.Dispose;
+					fs.WriteAllText( file, "updated" );
+					Assert.AreEqual( 2, backend.OpenAttempts );
+				}
+				else
+				{
+					Assert.ThrowsException<IOException>( () => fs.WriteAllText( file, "updated" ) );
+					Assert.AreEqual( 3, backend.OpenAttempts );
+				}
+			}
+
+			Assert.AreEqual( releaseAfterFirstOpen ? "updated" : "original", File.ReadAllText( path ) );
+		}
+		finally
+		{
+			File.Delete( path );
+		}
 	}
 
 	/// <summary>

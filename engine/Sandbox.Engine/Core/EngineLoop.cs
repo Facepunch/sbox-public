@@ -28,6 +28,9 @@ internal static class EngineLoop
 	internal static long LoopFrames;
 	internal static long RenderedFrames;
 
+	[ConVar( "script_log_compile_stalls", ConVarFlags.Protected, Help = "Log main-thread time spent compiling script methods on demand, once per affected frame." )]
+	internal static bool LogScriptCompileStalls { get; set; }
+
 	static readonly ProfileScope CpuFrame = new( Diagnostics.Profiler.FrameScopeName );
 	static readonly ProfileScope CpuFrameStart = new( "Engine.FrameStart" );
 	static readonly ProfileScope CpuFrameEnd = new( "Engine.FrameEnd" );
@@ -57,6 +60,9 @@ internal static class EngineLoop
 
 	internal static void RunFrame( CMaterialSystem2AppSystemDict appDict, out bool wantsQuit )
 	{
+		BorealisVulkanFrameLatency.FrameStarted();
+		bool logCompileStalls = LogScriptCompileStalls;
+		var compilationAtStart = logCompileStalls ? Breen.ScriptSystem.CurrentThreadMethodCompilationTime : default;
 		Diagnostics.Profiler.Update( frameBoundary: true );
 		if ( Application.WantsExit )
 		{
@@ -127,7 +133,6 @@ internal static class EngineLoop
 					FrameEnd();
 				}
 				using ( CpuToolsFrame.Start() ) IToolsDll.Current?.RunFrame();
-				Bootstrap.TryFinishStartup();
 			}
 			catch ( System.Exception e )
 			{
@@ -135,17 +140,48 @@ internal static class EngineLoop
 			}
 		}
 
-		Sandbox.Utility.ProfilerZones.FrameMark();
 		// The main thread's CPU time this frame, besides the wall time the timings add up to
 		MainThreadCpuTiming.AddMilliseconds( ThreadCpuTime.NowMs() - cpuAtStart );
 
-		var idleMs = framePacer.Wait( FrameRateLimit.FramesPerSecond );
+		double idleMs = 0;
+		double capWaitMs = framePacer.PlanWait( FrameRateLimit.FramesPerSecond );
 
 		// The deadline latency mode: when the render thread draws, the next frame's input waits until just in time for the GPU.
-		// Not idle time: it takes the place of the wait for the render thread later in the frame, which isn't either
-		if ( GameWindow.Current?.HandedOverFrame == Application.FrameCount ) BorealisVulkanFrameLatency.SleepBeforeInput( Application.FrameCount );
+		// Always exclude loading frames from latency history even when a frame cap is active. When both a frame cap and latency
+		// deadline want to wait, run a single sleep for whichever is longer: if the GPU deadline wins, credit Engine.LatencyWait
+		// (not idle time) and advance the frame pacer's grid to the wake time so the next frame does not run short to catch up.
+		if ( LoadingScreen.IsVisible )
+		{
+			BorealisVulkanFrameLatency.NoteLoading( Application.FrameCount );
+			idleMs = framePacer.Sleep( capWaitMs );
+		}
+		else
+		{
+			double latencyWaitMs = GameWindow.Current?.HandedOverFrame == Application.FrameCount
+				? BorealisVulkanFrameLatency.PlanSleepBeforeInput( Application.FrameCount )
+				: 0;
+
+			if ( latencyWaitMs > capWaitMs )
+			{
+				if ( BorealisVulkanFrameLatency.Sleep( latencyWaitMs ) > 0 )
+					framePacer.AdvanceToNow();
+			}
+			else
+			{
+				idleMs = framePacer.Sleep( capWaitMs );
+			}
+		}
 		PerformanceStats.Timings.Idle.AddMilliseconds( idleMs );
 		DevTools.SampleFrame( frameTimer.ElapsedMilliSeconds, idleMs );
+
+		if ( logCompileStalls )
+		{
+			var blocked = Breen.ScriptSystem.CurrentThreadMethodCompilationTime - compilationAtStart;
+			if ( blocked > TimeSpan.Zero )
+			{
+				Log.Info( $"[Breen] frame {Application.FrameCount}: {blocked.TotalMilliseconds:F3} ms compiling script methods on the main thread" );
+			}
+		}
 
 		previousTime = time;
 	}
@@ -218,7 +254,16 @@ internal static class EngineLoop
 			NativeResourceCache.Tick();
 			Game.Resources.PruneWeakIndex();
 		}
-		using ( CpuPreviews.Start() ) Mounting.MountUtility.TickPreviewRenders();
+
+		// Native skips OnClientOutput for console/headless apps; drain queued preview requests here instead.
+		if ( Application.IsHeadless )
+		{
+			using ( CpuPreviews.Start() )
+			{
+				Mounting.MountUtility.TickPreviewRenders();
+				ThumbnailRenderQueue.Shared.Tick();
+			}
+		}
 
 		//
 		// Run Tasks
@@ -319,11 +364,6 @@ internal static class EngineLoop
 		//
 		Engine.Streamer.CurrentService?.Tick();
 		RunAsyncTasks();
-
-		//
-		// Update VR
-		//
-		VRSystem.FrameEnd();
 
 		//
 		// Run threaded stuff that needed to
@@ -438,6 +478,7 @@ internal static class EngineLoop
 		// The render thread has finished the last frame (the game window's, or the editor's game view's) before anything here
 		// touches the render side or the device
 		BorealisVulkanRenderBackend.JoinRenderThread();
+		GameWindow.Current?.FinishStartupFrame();
 
 		// The frame's scene renderer, picked once, so a frame never mixes renderers
 		Rendering.SceneRenderer.BeginFrame();
@@ -452,6 +493,13 @@ internal static class EngineLoop
 
 		// Flush envmaps in their own view scope before we do any view rendering
 		Scene.RenderAllEnvmaps();
+
+		// Render queued thumbnails after JoinRenderThread so bitmap captures don't wait on the render thread
+		using ( CpuPreviews.Start() )
+		{
+			Mounting.MountUtility.TickPreviewRenders();
+			ThumbnailRenderQueue.Shared.Tick();
+		}
 
 		// UI windows own their own swap chains, they're not part of anyone's view
 		Sandbox.UI.PanelWindows.FrameAll();

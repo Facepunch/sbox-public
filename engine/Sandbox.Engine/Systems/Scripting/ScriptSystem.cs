@@ -11,13 +11,13 @@ namespace Sandbox;
 [Expose]
 public sealed partial class ScriptSystem
 {
-	// A runaway-script guard, rather than a budget for ordinary gameplay logic.
-	internal const int InstructionLimit = 10_000_000;
 	private const int CacheCapacity = 256;
 	private readonly GlobalContext _context;
 	private readonly int _threadId = Environment.CurrentManagedThreadId;
 	private readonly Breen.ScriptSystem _runtime;
 	private readonly TypeLibraryScriptResolver _resolver;
+	private readonly Dictionary<string, LinkedListNode<Breen.ScriptDocument>> _commandDocuments = new( StringComparer.Ordinal );
+	private readonly LinkedList<Breen.ScriptDocument> _recentDocuments = new();
 	private bool _disposed;
 	private bool _restoreOnTick;
 	private int _depth;
@@ -83,9 +83,21 @@ public sealed partial class ScriptSystem
 		_runtime = new( new()
 		{
 			Resolver = _resolver,
+			RequireListedEnumFields = ScriptFrameworkApi.RequiresListedEnumFields,
+			DefaultNamespaces = ["Sandbox"],
 			CacheCapacity = CacheCapacity,
 			GlobalStaticTypes = [typeof( Internal.GlobalGameNamespace )],
-			ExtensionTypes = [typeof( SandboxSystemExtensions ), typeof( Enumerable ), typeof( MathX ), typeof( SandboxGameExtensions )]
+			ExtensionTypes =
+			[
+				typeof( SandboxSystemExtensions ),
+				typeof( Enumerable ),
+				typeof( MathX ),
+				typeof( SandboxGameExtensions ),
+				typeof( System.Collections.Generic.CollectionExtensions ),
+				typeof( MemoryExtensions ),
+				typeof( System.Net.Http.Json.HttpContentJsonExtensions ),
+				typeof( System.Text.Json.JsonSerializer ),
+			]
 		} );
 		Globals = new( this );
 		_runtime.SetStore( "global", Globals.Instance );
@@ -94,18 +106,20 @@ public sealed partial class ScriptSystem
 
 	private Breen.ScriptModule CreateModule()
 	{
-		return new( _runtime, InstructionLimit, CheckAccess, assemblyOptions: new()
+		var module = new Breen.ScriptModule( _runtime, CheckAccess, assemblyOptions: new()
 		{
 			Name = "Sandbox.Game.Scripts",
 			ReuseUnchangedAssembly = true,
+			AllowAdditionalAssemblies = true,
 			CanReuseAssembly = CanReuseAssembly,
 			DeclarationAttributes = DeclarationAttributes,
 			DeclarationAttributesKey = declaration => DeclarationAttributesKey( declaration ),
 			FieldInitializerAttribute = typeof( Upgraders.InitializedByAttribute ).GetConstructor( [typeof( string )] ),
-			ValidateTypes = ValidateTypes,
 			AssemblyChanged = ReplaceAssembly,
 			TypesAdded = AddTypes
 		} );
+		module.ValidatingUpdate += ValidateUpdate;
+		return module;
 	}
 
 	private void RecoverFaultedModule()
@@ -143,10 +157,9 @@ public sealed partial class ScriptSystem
 		Module.SetStartupStore( "local", new() );
 		var result = Module.Execute( source, filePath );
 		_restoreOnTick = Module.IsFaulted;
-		if ( !Module.IsFaulted )
+		if ( !Module.IsFaulted && result.Success && Module.Assembly is null )
 		{
-			if ( result.Success && Module.Assembly is null ) UnregisterAssembly();
-			WarmMethods();
+			UnregisterAssembly();
 		}
 		return result.Success;
 	}
@@ -175,7 +188,7 @@ public sealed partial class ScriptSystem
 
 	/// <summary>
 	/// Creates a reusable script. Syntax and execution errors are reported through <see cref="Script.LastError"/>.
-	/// Binding and IL compilation occur on the first run, once arguments are available.
+	/// Scripts with the same source share a cached document. The first run compiles code for its input types.
 	/// Supply a local store to share persistent fields or preserve them across source edits.
 	/// If omitted, the script receives its own local store.
 	/// </summary>
@@ -184,9 +197,30 @@ public sealed partial class ScriptSystem
 		CheckAccess();
 		ArgumentNullException.ThrowIfNull( source );
 		locals?.CheckAccess( this );
-		var instance = Module.CreateCommand( source );
+		var instance = Module.CreateCommand( GetCommandDocument( source ) );
 		instance.SetStore( "local", (locals ?? CreateStore()).Instance );
 		return new Script( this, instance );
+	}
+
+	private Breen.ScriptDocument GetCommandDocument( string source )
+	{
+		// Breen caches compiled code by document identity. Each command still owns its arguments and locals.
+		if ( _commandDocuments.TryGetValue( source, out var node ) )
+		{
+			_recentDocuments.Remove( node );
+			_recentDocuments.AddFirst( node );
+			return node.Value;
+		}
+
+		var document = Breen.ScriptDocument.Parse( source );
+		_commandDocuments.Add( source, _recentDocuments.AddFirst( document ) );
+		if ( _commandDocuments.Count > CacheCapacity )
+		{
+			_commandDocuments.Remove( _recentDocuments.Last.Value.Source );
+			_recentDocuments.RemoveLast();
+		}
+
+		return document;
 	}
 
 	/// <summary>
@@ -195,10 +229,24 @@ public sealed partial class ScriptSystem
 	/// snapshot can be queried independently; recreate it after source, inputs or permissions change.
 	/// </summary>
 	public Script.Analysis Analyze( string source, IEnumerable<Script.Input> inputs = null )
+		=> Analyze( source, inputs, null );
+
+	internal Script.Analysis Analyze( string source, IEnumerable<Script.Input> inputs, Type receiverType )
 	{
 		CheckAccess();
 		ArgumentNullException.ThrowIfNull( source );
 		var metadata = inputs?.Select( input => input.ToBreenInput() );
+		if ( receiverType is not null )
+		{
+			var supplied = metadata?.ToArray() ?? [];
+			var receiver = new ScriptReceiverSource( source, supplied.Select( input => input.Name ) );
+			if ( receiver.HasReceiver )
+			{
+				metadata = supplied.Append( new Breen.EditorInput( receiver.InputName, receiverType ) );
+				return new Script.Analysis( Module.AnalyzeEditor( Breen.ScriptDocument.Parse( receiver.Compiled ), metadata ), receiver );
+			}
+			metadata = supplied;
+		}
 		return new Script.Analysis( Module.AnalyzeEditor( Breen.ScriptDocument.Parse( source ), metadata ) );
 	}
 
@@ -266,7 +314,7 @@ public sealed partial class ScriptSystem
 
 		if ( Module.IsFaulted ) return;
 		CheckAccess();
-		_runtime.PumpAsync( maxContinuations: 100, instructionLimit: InstructionLimit );
+		_runtime.PumpAsync( maxContinuations: 100 );
 	}
 
 	internal void Dispose()
@@ -275,11 +323,14 @@ public sealed partial class ScriptSystem
 		{
 			return;
 		}
+		DetachNetworkFiles();
 		Module.StopWarmup();
 		Module.Dispose();
 		UnregisterAssembly();
 		_libraries.Clear();
 		_parsedFiles.Clear();
+		_commandDocuments.Clear();
+		_recentDocuments.Clear();
 		_disposed = true;
 		_runtime.ClearCaches();
 	}

@@ -72,9 +72,22 @@ internal class SlangMaterialCompiler : ResourceCompiler
 			Context.AddCompileReference( shader );
 		}
 
+		// The material loads its shader when it loads, as a native one listed it: what ships the material (a package) ships the shader
+		Context.AddRuntimeReference( shader );
+
 		var compiled = MaterialCompile.Compile( material, relative, shader, inputs, file => roots.Exists( r => File.Exists( Path.Combine( r, file ) ) ), file => ImageSize( file, roots ) );
 
 		foreach ( var prerequisite in compiled.Prerequisites ) Context.AddCompiledReference( prerequisite );
+
+		// In a build job each generated texture is a source of its own, built once before every material declaring it and
+		// again only when what it's made from changes: a shader edit recompiles the material's data, not its textures
+		var root = roots[0];
+		var inBuildJob = ContentCompilerHost.InBuildJob;
+		if ( inBuildJob )
+		{
+			foreach ( var texture in compiled.Generated ) ContentCompilerHost.DeclareChildSource( Path.Combine( root, texture.Path ), Encoding.UTF8.GetBytes( texture.Definition ) );
+		}
+
 		if ( Context.Describing ) return true;
 
 		// A compiled texture the material names must be in the game tree by now (built first, as a prerequisite), as the
@@ -88,11 +101,9 @@ internal class SlangMaterialCompiler : ResourceCompiler
 			return true;
 		}
 
-		// Every generated texture, even after one fails: a build that didn't know this material's generated textures learns
-		// them all from one compile
-		var root = roots[0];
+		// Outside a build job, every generated texture, even after one fails: a compile of the material makes them all
 		var texturesCompiled = true;
-		foreach ( var texture in compiled.Generated )
+		foreach ( var texture in inBuildJob ? [] : compiled.Generated )
 		{
 			var child = Context.CreateChild( Path.Combine( root, texture.Path ) );
 			child.SetInputData( texture.Definition );
@@ -303,6 +314,13 @@ internal class SlangMaterialCompiler : ResourceCompiler
 	static uint Fingerprint( MaterialInputs inputs ) => fingerprints.GetValue( inputs, i => new StrongBox<uint>( (uint)XxHash3.HashToUInt64( JsonSerializer.SerializeToUtf8Bytes( i, fingerprintJson ) ) ) ).Value;
 
 	/// <summary>
+	/// The first part of a material's special dependency name: a material compiled before it changed (one without its shader
+	/// in its runtime references) reads as unknown, so the build compiles it again. Change it when what a material's compile
+	/// writes changes.
+	/// </summary>
+	const string DependencyVersion = "2";
+
+	/// <summary>
 	/// The name and fingerprint of a material's special dependency on its shader (<see cref="ShaderFingerprint"/>), with the
 	/// checksum of the shader's sources the fingerprint is of.
 	/// </summary>
@@ -311,7 +329,7 @@ internal class SlangMaterialCompiler : ResourceCompiler
 		var (module, checksum) = Module( modulePath, roots );
 		sources = checksum;
 		var fingerprint = Fingerprint( Inputs( module, features ) );
-		string[] parts = [modulePath, fingerprint.ToString( "x8" ), FeatureKey( features ), .. roots];
+		string[] parts = [DependencyVersion, modulePath, fingerprint.ToString( "x8" ), FeatureKey( features ), .. roots];
 		return (string.Join( '|', parts.Select( EscapeName ) ), fingerprint);
 	}
 
@@ -319,23 +337,24 @@ internal class SlangMaterialCompiler : ResourceCompiler
 	internal static string EscapeName( string part ) => part.Replace( "%", "%25" ).Replace( "|", "%7C" ).Replace( "\t", "%09" ).Replace( "\r", "%0D" ).Replace( "\n", "%0A" );
 
 	/// <summary>
-	/// The current fingerprint of a material's special dependency on its shader, named <c>module|fingerprint|features|roots...</c>
+	/// The current fingerprint of a material's special dependency on its shader, named <c>version|module|fingerprint|features|roots...</c>
 	/// (each part escaped, <see cref="EscapeName"/>) with the checksum of the shader's sources it compiled from (its file and
 	/// includes, <see cref="SourcesChecksum"/>): the fingerprint it recorded while they're still those, otherwise that of what
-	/// the material would read of the shader now. Null when it can't be read, which compiles the material again.
+	/// the material would read of the shader now. Null when it can't be read or is of another version, which compiles the
+	/// material again.
 	/// </summary>
 	internal static uint? ShaderFingerprint( uint checksum, string name )
 	{
 		var parts = name.Split( '|' ).Select( Uri.UnescapeDataString ).ToArray();
-		if ( parts.Length < 4 || !uint.TryParse( parts[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var recorded ) ) return null;
+		if ( parts.Length < 5 || parts[0] != DependencyVersion || !uint.TryParse( parts[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var recorded ) ) return null;
 
 		try
 		{
 			// Most builds see the shader as it was: its sources' times answer without reading the module again
-			var (module, sources) = Module( parts[0], [.. parts[3..]] );
+			var (module, sources) = Module( parts[1], [.. parts[4..]] );
 			if ( sources == checksum ) return recorded;
 
-			var features = parts[2].Split( ';', StringSplitOptions.RemoveEmptyEntries ).Select( f => f.Split( '=' ) ).ToDictionary( f => f[0], f => int.Parse( f[1], CultureInfo.InvariantCulture ) );
+			var features = parts[3].Split( ';', StringSplitOptions.RemoveEmptyEntries ).Select( f => f.Split( '=' ) ).ToDictionary( f => f[0], f => int.Parse( f[1], CultureInfo.InvariantCulture ) );
 			return Fingerprint( Inputs( module, features ) );
 		}
 		// Gone or unreadable: the compile says why

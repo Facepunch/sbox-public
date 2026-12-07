@@ -259,6 +259,9 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 		Assert.True( player.IsValid(), "Player invalid" );
 		Assert.True( player.PlayerData.IsValid(), $"{player.GameObject.Name}'s PlayerData invalid" );
 
+		if ( dmg.Tags.Contains( DamageTags.Fall ) )
+			player.PlayerData.AddStat( "player.fall.death" );
+
 		var source = attacker?.GetComponentInParent<IKillSource>( true );
 		var npc = source is null ? attacker?.GetComponentInParent<BaseNpc>( true ) : null;
 		if ( source == null && npc == null ) return;

@@ -30,7 +30,7 @@ public partial class Texture
 		if ( state == 0 ) return default;
 
 		var key = string.IsNullOrEmpty( name ) ? $"#{id}" : name;
-		if ( nativeHeld.TryGetValue( key, out var weak ) && weak.TryGetTarget( out var known ) && known.IsValid )
+		if ( FindNativeHeld( key ) is { } known )
 			return known;
 
 		var texture = new Texture( string.IsNullOrEmpty( name ) ? null : name, guid ) { loadedAsError = state == 2 };
@@ -38,13 +38,45 @@ public partial class Texture
 		return texture;
 	}
 
-	/// <summary>A native material's texture parameter <paramref name="param"/> (see <see cref="FromNative(string, Guid, int, long)"/>).</summary>
-	internal static Texture FromMaterial( IMaterial material, string param )
+	static Texture FindNativeHeld( ReadOnlySpan<char> key )
 	{
-		// An empty name asks the glue for the first texture (FirstTexture)
+		if ( nativeHeld.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue( key, out var weak )
+			&& weak.TryGetTarget( out var known ) && known.IsValid )
+			return known;
+
+		return null;
+	}
+
+	/// <summary>A native material's texture parameter <paramref name="param"/> (see <see cref="FromNative(string, Guid, int, long)"/>).</summary>
+	internal static unsafe Texture FromMaterial( IMaterial material, string param )
+	{
+		// Empty parameters are reserved for FromMaterialFirst.
 		if ( material.IsNull || string.IsNullOrEmpty( param ) ) return default;
-		var name = NativeGlue.Resources.GetMaterialTexture( material, param, out var guid, out var state, out var id );
-		return FromNative( name, guid, state, id );
+
+		const int nameBufferCapacity = 256;
+		Span<byte> utf8 = stackalloc byte[nameBufferCapacity];
+		Guid guid;
+		int state, length;
+		long id;
+		fixed ( byte* buffer = utf8 )
+			length = NativeGlue.Resources.GetMaterialTextureName( material, param, (IntPtr)buffer, utf8.Length, out guid, out state, out id );
+
+		if ( (uint)length <= (uint)utf8.Length )
+		{
+			if ( state == 0 ) return default;
+			// UTF-8 has no more UTF-16 characters than bytes. Look up by the same name, without allocating it on a hit.
+			Span<char> characters = stackalloc char[nameBufferCapacity];
+			var characterCount = System.Text.Encoding.UTF8.GetChars( utf8[..length], characters );
+			var name = characters[..characterCount];
+			if ( !name.IsEmpty && FindNativeHeld( name ) is { } known )
+				return known;
+
+			return FromNative( name.ToString(), guid, state, id );
+		}
+
+		// Long names retain the existing path. Use this fresh query's whole description if the material changed meanwhile.
+		var fullName = NativeGlue.Resources.GetMaterialTexture( material, param, out guid, out state, out id );
+		return FromNative( fullName, guid, state, id );
 	}
 
 	/// <summary>The texture a native attribute set holds for <paramref name="token"/> (see <see cref="FromNative(string, Guid, int, long)"/>).</summary>
@@ -241,6 +273,9 @@ public partial class Texture
 			var project = Project.FindByIdent( filepath[8..separator] );
 			var image = filepath[(separator + 1)..];
 			if ( project?.FileSystem is null || image.Contains( ':' ) || image.Split( '/' ).Contains( ".." ) ) return null;
+
+			if ( image.EndsWith( ".mp4", StringComparison.OrdinalIgnoreCase ) )
+				return TextureLoader.VideoTextureLoader.Load( project.FileSystem, image, warnOnMissing, filepath );
 
 			if ( TextureLoader.SvgLoader.IsAppropriate( image ) )
 				return TextureLoader.SvgLoader.Load( project.FileSystem, image, warnOnMissing );

@@ -35,6 +35,15 @@ public static partial class Networking
 
 	internal static void WakeThread() => _systemSet.Set();
 
+	// Set once a frame has queued its messages, so they go out now rather than after the thread's next sleep. A sleep is
+	// 15.6 ms when Windows ignores our timer resolution, like for a minimized game.
+	static readonly ManualResetEventSlim _sendsQueued = new( false, 0 );
+
+	/// <summary>
+	/// Have the network thread send what's queued now.
+	/// </summary>
+	internal static void SendQueuedNow() => _sendsQueued.Set();
+
 	internal static Lock NetworkThreadLock = new Lock();
 
 	private static void RunThread()
@@ -64,7 +73,8 @@ public static partial class Networking
 
 				Network.SteamLobbySocket.ProcessLobbyMessagesInThread();
 
-				Thread.Sleep( 1 );
+				_sendsQueued.Wait( 1 );
+				_sendsQueued.Reset();
 			}
 
 			Network.SteamLobbySocket.ProcessLobbyMessagesInThread();

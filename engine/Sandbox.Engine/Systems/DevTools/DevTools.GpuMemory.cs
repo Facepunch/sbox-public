@@ -128,14 +128,14 @@ internal sealed class GpuMemoryMap
 			if ( from.Dedicated )
 			{
 				map.DedicatedBytes += from.Size;
-				map.Dedicated.Add( new Allocation( 0, from.Size, from.Images ? Kind.RenderTarget : Kind.Buffer, null ) );
+				var only = from.Allocations.Count > 0 ? from.Allocations[0] : default;
+				map.Dedicated.Add( new Allocation( 0, from.Size, KindOf( from, only ), only.Name ) );
 				continue;
 			}
 
 			var block = new Block { Size = from.Size, Used = from.Used, LargestFree = from.LargestFree, Movable = from.Content };
-			var kind = from.Images ? Kind.Texture : Kind.Buffer;
-			foreach ( var (offset, size) in from.Allocations )
-				block.Allocations.Add( new Allocation( offset, size, kind, null ) );
+			foreach ( var a in from.Allocations )
+				block.Allocations.Add( new Allocation( a.Offset, a.Size, KindOf( from, a ), a.Name ) );
 
 			BuildRuns( block );
 			map.BlockBytes += block.Size;
@@ -147,6 +147,9 @@ internal sealed class GpuMemoryMap
 		map.Dedicated.Sort( ( a, b ) => b.Size.CompareTo( a.Size ) );
 		return map;
 	}
+
+	static Kind KindOf( Borealis.Vulkan.MemoryMapBlock block, Borealis.Vulkan.MemoryMapAllocation allocation ) =>
+		!block.Images ? Kind.Buffer : allocation.Target ? Kind.RenderTarget : Kind.Texture;
 
 	/// <summary>
 	/// A block can hold thousands of allocations, far more than there are pixels to draw them in. Join neighbours of

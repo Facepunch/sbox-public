@@ -367,6 +367,10 @@ partial class GameObjectNode : TreeNode<GameObject>
 			drag.Data.Object = new[] { Value };
 		}
 
+		// Panel windows receive the OS text payload when dragging across from the Qt hierarchy.
+		if ( drag.Data.Object is GameObject[] { Length: 1 } objects )
+			drag.Data.Text = objects[0].Id.ToString();
+
 		drag.Execute();
 
 		return true;

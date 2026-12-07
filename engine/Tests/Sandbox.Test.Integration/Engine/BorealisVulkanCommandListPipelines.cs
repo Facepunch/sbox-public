@@ -8,9 +8,9 @@ using Sandbox.Tasks;
 namespace EngineTests;
 
 /// <summary>
-/// A camera's command lists run again every frame, so on Borealis.Vulkan a draw or dispatch in one whose pipeline isn't made
-/// yet doesn't make it on the thread drawing the frame: a worker makes it and the draw is skipped meanwhile (a game's .shader
-/// has no stand-in), then it draws. Goblingeddon's first frame in the world waited a second for one.
+/// A camera's command lists run again every frame, so on Borealis.Vulkan a draw in one whose pipeline isn't made yet has it
+/// made on the builders and skips until ready rather than stalling the drawing thread; a dispatch runs in the first frame
+/// that asks, and once the builders finish the next frame draws without compiling on the drawing thread.
 /// </summary>
 [TestClass, DoNotParallelize]
 public class BorealisVulkanCommandListPipelinesTest
@@ -113,7 +113,7 @@ public class BorealisVulkanCommandListPipelinesTest
 	}
 
 	[TestMethod]
-	public void ACommandListsDrawWhosePipelineIsntMadeIsSkippedNotWaitedFor()
+	public void ACommandListsDrawWhosePipelineIsntMadeRunsInItsFirstFrame()
 	{
 		TestGraphics.Require();
 		ThreadSafe.MarkMainThread();
@@ -124,7 +124,7 @@ public class BorealisVulkanCommandListPipelinesTest
 		RenderBackend.SetDefault( borealis );
 		RenderHost.Current = new BackendRenderHost( borealis.Services );
 		CameraComponent.DrawsWaitForPipelines = false;
-		borealis.Device.SkipDrawsUntilReady = true;
+		borealis.Device.PipelinesOnBuilders = true;
 		var scene = new Scene();
 		try
 		{
@@ -195,33 +195,22 @@ public class BorealisVulkanCommandListPipelinesTest
 				camera.InitializeRendering();
 			}
 
+			var deferred = borealis.Device.DeferredPipelines;
+			Render();
+			CollectionAssert.AreEqual( new uint[] { 70, 71, 72, 73, 74, 75, 76, 77 }, Read(), "the first frame ran the dispatch" );
+			Assert.IsTrue( borealis.Device.WaitForPendingPipelines( TimeSpan.FromSeconds( 60 ) ) );
+			var after = borealis.Device.DeferredPipelines;
+			Assert.IsTrue( after.Made > deferred.Made, $"the blit's pipeline was one the builders make: {deferred} then {after}" );
+			Assert.AreEqual( 0, after.Pending );
+
+			// Made: the next frame makes nothing on the thread drawing it and skips nothing
 			var compiles = new ThreadCompiles( Environment.CurrentManagedThreadId );
 			borealis.Device.Profiler = compiles;
-			var deferred = borealis.Device.DeferredPipelines;
-
+			written.SetData( new uint[8] );
 			Render();
-			CollectionAssert.AreEqual( new uint[8], Read(), "the first frame skipped the dispatch: its variant and pipeline are made on workers" );
-
-			// Frames go on drawing while workers make the variants and pipelines, until both have run
-			var ran = false;
-			var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-			while ( !ran && stopwatch.Elapsed < TimeSpan.FromSeconds( 60 ) )
-			{
-				System.Threading.Thread.Sleep( 10 );
-				Render();
-				var after = borealis.Device.DeferredPipelines;
-				ran = Read()[7] == 77 && after.Made > deferred.Made && after.Pending == 0 && borealis.Device.ComputePipelinesQueued == 0;
-			}
-
-			Assert.IsTrue( ran, $"the dispatch ran and the blit's pipeline was made on a worker: read {string.Join( ",", Read() )}, deferred {deferred} then {borealis.Device.DeferredPipelines}, compute pipelines queued {borealis.Device.ComputePipelinesQueued}" );
-			Assert.AreEqual( 0, compiles.Made, "the thread drawing the frame made no pipeline or shader module for the list" );
-
-			// Made: the blit draws, nothing skipped
-			var skipped = borealis.Device.DeferredPipelines.SkippedDraws;
-			Render();
-			Assert.AreEqual( skipped, borealis.Device.DeferredPipelines.SkippedDraws, "the blit draws once its pipeline is made" );
 			CollectionAssert.AreEqual( new uint[] { 70, 71, 72, 73, 74, 75, 76, 77 }, Read() );
 			Assert.AreEqual( 0, compiles.Made );
+			Assert.AreEqual( after.SkippedDraws, borealis.Device.DeferredPipelines.SkippedDraws );
 			Assert.AreEqual( 0, borealis.ValidationErrors );
 		}
 		finally

@@ -11,9 +11,32 @@ public sealed class MorphState : Component
 	[Property]
 	public string SerializedMorphs { get; set; }
 
+	Voice _voice;
+	bool _talking;
+
 	protected override void OnStart()
 	{
 		Apply();
+		_voice = GameObject.FindPlayer()?.GetComponentInChildren<Voice>();
+	}
+
+	protected override void OnUpdate()
+	{
+		if ( !_voice.IsValid() ) return;
+
+		// Lipsync takes the mouth while a player talks and leaves it at rest, so put the pose back after
+		var talking = _voice.LastPlayed <= 1f;
+		if ( _talking && !talking ) Restore();
+		_talking = talking;
+	}
+
+	void Restore()
+	{
+		var smr = GameObject.GetComponentInChildren<SkinnedModelRenderer>();
+		if ( !smr.IsValid() ) return;
+
+		foreach ( var name in (smr.Morphs.Names ?? []).Where( smr.Morphs.ContainsOverride ) )
+			smr.Morphs.Set( name, smr.Morphs.Get( name ) );
 	}
 
 	/// <summary>
@@ -28,7 +51,7 @@ public sealed class MorphState : Component
 		if ( morphs is null ) return;
 
 		foreach ( var (name, val) in morphs )
-			smr.SceneModel.Morphs.Set( name, val, 0f );
+			smr.Morphs.Set( name, val, 0f );
 
 		Capture( smr );
 		BroadcastBatch( morphsJson );
@@ -46,10 +69,10 @@ public sealed class MorphState : Component
 		if ( morphs is null ) return;
 
 		foreach ( var name in smr.Morphs.Names )
-			smr.SceneModel.Morphs.Reset( name );
+			smr.Morphs.Clear( name );
 
 		foreach ( var (name, val) in morphs )
-			smr.SceneModel.Morphs.Set( name, val );
+			smr.Morphs.Set( name, val );
 
 		Capture( smr );
 		BroadcastPreset( morphsJson );
@@ -67,7 +90,7 @@ public sealed class MorphState : Component
 		if ( morphs is null ) return;
 
 		foreach ( var (name, val) in morphs )
-			smr.SceneModel.Morphs.Set( name, val, 0f );
+			smr.Morphs.Set( name, val, 0f );
 	}
 
 	[Rpc.Broadcast]
@@ -82,18 +105,19 @@ public sealed class MorphState : Component
 		if ( morphs is null ) return;
 
 		foreach ( var name in smr.Morphs.Names )
-			smr.SceneModel.Morphs.Reset( name );
+			smr.Morphs.Clear( name );
 
 		foreach ( var (name, val) in morphs )
-			smr.SceneModel.Morphs.Set( name, val );
+			smr.Morphs.Set( name, val );
 	}
 
 	/// <summary>
-	/// Snapshot all current morph values from <paramref name="smr"/> into <see cref="SerializedMorphs"/>.
+	/// Snapshot the posed morph values from <paramref name="smr"/> into <see cref="SerializedMorphs"/>.
+	/// Morphs left to animation or lipsync aren't part of the pose.
 	/// </summary>
 	public void Capture( SkinnedModelRenderer smr )
 	{
-		SerializedMorphs = Json.Serialize( smr.Morphs.Names.ToDictionary( n => n, n => smr.SceneModel?.Morphs.Get( n ) ?? 0f ) );
+		SerializedMorphs = Json.Serialize( smr.Morphs.Names.Where( smr.Morphs.ContainsOverride ).ToDictionary( n => n, smr.Morphs.Get ) );
 	}
 
 	/// <summary>
@@ -111,9 +135,9 @@ public sealed class MorphState : Component
 		if ( morphs is null ) return;
 
 		foreach ( var name in smr.Morphs.Names )
-			smr.SceneModel.Morphs.Reset( name );
+			smr.Morphs.Clear( name );
 
 		foreach ( var (name, val) in morphs )
-			smr.SceneModel.Morphs.Set( name, val );
+			smr.Morphs.Set( name, val );
 	}
 }

@@ -33,8 +33,6 @@ public class AnimationResourceGuidTests
 		foreach ( var resource in _resources.Distinct().Reverse() )
 		{
 			Game.Resources.Unregister( resource );
-			if ( resource is Model model && !model.native.IsNull )
-				NativeResourceCache.Remove( model.native.GetBindingPtr().ToInt64() );
 			resource.Destroy();
 		}
 		Project.Clear();

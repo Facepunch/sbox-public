@@ -4,8 +4,8 @@ using GpuViewConstants = Borealis.Gpu.ViewConstants;
 namespace Sandbox;
 
 /// <summary>
-/// Upscales scene colour and depth to display resolution before post processing. FSR3 and DLSS use jitter, motion vectors
-/// and a reactive mask.
+/// Upscales scene colour and depth to display resolution before post processing. FSR3 and DLSS use jitter and motion
+/// vectors.
 /// </summary>
 internal sealed class BorealisVulkanUpscaler : IDisposable
 {
@@ -19,14 +19,9 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 	static readonly StringToken FsrOutputSize = "FsrOutputSize";
 	static readonly StringToken FsrRcasAttenuation = "FsrRcasAttenuation";
 	static readonly StringToken SourceDepth = "SourceDepth";
-	static readonly StringToken ReactiveDepth = "ReactiveDepth";
-	static readonly StringToken ReactiveDepthThreshold = "ReactiveDepthThreshold";
 
 	// FSR1 works in 16x16 tiles, 64 threads each
 	const int Fsr1TileSize = 16;
-
-	// reactive_mask_generate's default: any depth nearer than the far plane in the overlays' own depth
-	const float NativeReactiveThreshold = 0.001f;
 
 	/// <summary>
 	/// Chooses the upscaling mode and render scale from the player settings. A sub-native scale without an upscaler uses a
@@ -96,7 +91,7 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 	/// <summary>The size it's upscaled to.</summary>
 	public Vector2Int DisplaySize { get; private set; }
 
-	/// <summary>Whether a temporal upscaler (FSR3, DLSS) runs this frame: the frame is jittered and draws a reactive mask.</summary>
+	/// <summary>Whether a temporal upscaler (FSR3, DLSS) runs this frame: the frame is jittered.</summary>
 	public bool IsTemporal => temporal is not null && Active is Mode.Fsr3 or Mode.Dlss;
 
 	/// <summary>Whether the scene renders single-sampled: every mode but the stretch, as native turns MSAA off for them.</summary>
@@ -111,7 +106,6 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 
 	/// <summary>Forget the last frame: the next one cuts, resetting a temporal upscaler's history, as a new view's first does.</summary>
 	internal void ForgetHistory() => cuts = default;
-	bool debugReactiveMask;
 	float sharpness;
 	int jitterIndex;
 	double lastDispatch = -1;
@@ -121,19 +115,18 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 	// Retry failed upscaler creation only after a size or settings change. Initializing the vendor library can be expensive.
 	(TemporalUpscalerKind Kind, Vector2Int Render, Vector2Int Display)? failed;
 
-	Texture output, intermediate, depth, motionVectors, reactiveMask, temporalDepth;
-	RenderTarget depthTarget, motionTarget, reactiveTarget, temporalDepthTarget;
-	static Material motionMaterial, reactiveMaterial, reactiveDebugMaterial;
+	Texture output, intermediate, depth, motionVectors, temporalDepth;
+	RenderTarget depthTarget, motionTarget, temporalDepthTarget;
+	static Material motionMaterial;
 	ComputeShader easu, rcas;
-	RenderAttributes easuAttributes, rcasAttributes, depthAttributes, reactiveAttributes;
+	RenderAttributes easuAttributes, rcasAttributes, depthAttributes;
 
 	/// <summary>
 	/// Selects render size and jitter before scene rendering. Without temporal history, FSR3 and DLSS fall back to FSR1
 	/// below native resolution and turn off at native resolution.
 	/// </summary>
-	public bool Begin( Vector2Int display, bool allowed, bool debugReactiveMask = false, bool temporalAllowed = true )
+	public bool Begin( Vector2Int display, bool allowed, bool temporalAllowed = true )
 	{
-		this.debugReactiveMask = debugReactiveMask;
 		var (mode, scale) = allowed ? Settings() : (Mode.Off, 1.0f);
 		sharpness = allowed ? settingsSharpness : 0;
 		if ( !temporalAllowed && mode is Mode.Fsr3 or Mode.Dlss )
@@ -149,7 +142,10 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 			if ( mode == Mode.Dlss && !warnedDlss )
 			{
 				warnedDlss = true;
-				Log.Warning( "DLSS (r_upscaling 4) is unavailable on this system (requires an NVIDIA GPU) - falling back to no upscaling." );
+				// An NVIDIA GPU whose DLSS didn't start says why above (Borealis.Vulkan: ...)
+				Log.Warning( TemporalUpscaler.Supports( backend.Device, TemporalUpscalerKind.Dlss )
+					? "DLSS (r_upscaling 4) couldn't start on this system - falling back to no upscaling."
+					: "DLSS (r_upscaling 4) is unavailable on this system (requires an NVIDIA GPU) - falling back to no upscaling." );
 			}
 			else if ( mode == Mode.Fsr3 && !warnedFsr3 )
 			{
@@ -287,7 +283,6 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 		if ( temporal is not null )
 		{
 			motionVectors = Target( motionVectors, RenderSize, ImageFormat.RGBA16161616F, "Borealis.Vulkan motion vectors" );
-			reactiveMask = Target( reactiveMask, RenderSize, ImageFormat.R16F, "Borealis.Vulkan reactive mask" );
 
 			// The upscalers read depth alone (FidelityFX views it as D32), where the frame's has stencil
 			if ( temporalDepth is null || temporalDepth.Width != RenderSize.x || temporalDepth.Height != RenderSize.y )
@@ -308,16 +303,7 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 				motionTarget = RenderTarget.From( motionVectors );
 			}
 
-			if ( reactiveTarget is null || reactiveTarget.ColorTarget != reactiveMask )
-			{
-				reactiveTarget?.Dispose();
-				reactiveTarget = RenderTarget.From( reactiveMask );
-			}
-
 			motionMaterial ??= Material.FromShader( "shaders/passes/frame/motion_vectors.shader" );
-			reactiveMaterial ??= Material.FromShader( "shaders/passes/frame/reactive_mask_generate.shader" );
-			reactiveAttributes ??= RenderAttributes.CreateManaged();
-			if ( debugReactiveMask ) reactiveDebugMaterial ??= Material.FromShader( "shaders/tools/debug/reactive_mask_debug.shader" );
 		}
 	}
 
@@ -348,7 +334,7 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 		if ( color is null || output is null ) return;
 
 		// The temporal inputs at the render size: camera motion from depth (through the frame's depth chain and last frame's
-		// projection) and the overlays' depth range as the reactive mask, drawn with the scene's constants
+		// projection), drawn with the scene's constants
 		var temporalReady = false;
 		if ( temporal is not null && sceneDepth is not null && motionTarget is not null )
 		{
@@ -365,16 +351,6 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 			Graphics.Viewport = renderViewport;
 			Graphics.Clear( Color.Transparent, true, false, false );
 			Graphics.Blit( motionMaterial );
-
-			// The overlays drawn again depth only, translucent ones too, as native's mask has them; without any, the frame's depth
-			// in the overlays' range (custom objects' only)
-			var overlays = frame.ReactiveDepth;
-			reactiveAttributes.Set( ReactiveDepth, overlays ?? sceneDepth );
-			reactiveAttributes.Set( ReactiveDepthThreshold, overlays is not null ? NativeReactiveThreshold : 1.0f - Borealis.GameOverlayLayer.DepthRange - 0.0001f );
-			Graphics.RenderTarget = reactiveTarget;
-			Graphics.Viewport = renderViewport;
-			Graphics.Clear( Color.Transparent, true, false, false );
-			Graphics.Blit( reactiveMaterial, reactiveAttributes );
 			temporalReady = true;
 		}
 
@@ -412,19 +388,6 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 		frame.Upscaled( output, depth, upscaledConstants, view );
 	}
 
-	/// <summary>Draws the reactive mask in red at its render resolution in the top left of the upscaled frame.</summary>
-	public void DrawReactiveMask( Rect displayViewport )
-	{
-		if ( !debugReactiveMask || !IsTemporal || reactiveMask is null || reactiveDebugMaterial is null || depthTarget is null ) return;
-		reactiveAttributes.Set( ReactiveMaskName, reactiveMask );
-		Graphics.RenderTarget = depthTarget;
-		Graphics.Viewport = displayViewport;
-		Graphics.Blit( reactiveDebugMaterial, reactiveAttributes );
-		Graphics.RenderTarget = null;
-	}
-
-	static readonly StringToken ReactiveMaskName = "ReactiveMask";
-
 	static Material depthResolve;
 	static Material DepthResolve => depthResolve ??= Material.FromShader( "shaders/passes/frame/depthresolve.shader" );
 
@@ -433,8 +396,6 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 	{
 		_ = DepthResolve;
 		motionMaterial ??= Material.FromShader( "shaders/passes/frame/motion_vectors.shader" );
-		reactiveMaterial ??= Material.FromShader( "shaders/passes/frame/reactive_mask_generate.shader" );
-		reactiveDebugMaterial ??= Material.FromShader( "shaders/tools/debug/reactive_mask_debug.shader" );
 	}
 
 	/// <summary>Made outside any block, with the rest of a frame's materials (materials can't be made while drawing).</summary>
@@ -482,7 +443,7 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 		};
 
 		resetHistory = false;
-		return backend.UpscaleTemporal( temporal, color, temporalDepth, motionVectors, reactiveMask, output, settings );
+		return backend.UpscaleTemporal( temporal, color, temporalDepth, motionVectors, output, settings );
 	}
 
 	public void Dispose()
@@ -497,15 +458,13 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 		if ( output is null && motionVectors is null ) return;
 		depthTarget?.Dispose();
 		motionTarget?.Dispose();
-		reactiveTarget?.Dispose();
 		temporalDepthTarget?.Dispose();
 		output?.Dispose();
 		intermediate?.Dispose();
 		depth?.Dispose();
 		motionVectors?.Dispose();
-		reactiveMask?.Dispose();
 		temporalDepth?.Dispose();
-		depthTarget = motionTarget = reactiveTarget = temporalDepthTarget = null;
-		output = intermediate = depth = motionVectors = reactiveMask = temporalDepth = null;
+		depthTarget = motionTarget = temporalDepthTarget = null;
+		output = intermediate = depth = motionVectors = temporalDepth = null;
 	}
 }

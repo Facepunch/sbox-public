@@ -1175,6 +1175,43 @@ public class DelegateTest : HotloadFixtureTestBase
 	}
 
 	/// <summary>
+	/// A delegate type whose <c>ref</c> parameter becomes <c>out</c> can't keep calling a method that
+	/// returns that parameter by reference, as callers assume an <c>out</c> argument can't be returned.
+	/// </summary>
+	[TestMethod]
+	public async Task RefParameterBecomesOut()
+	{
+		var result = await HotloadFixtureAsync(
+			"""
+			using System;
+
+			-public delegate ref int EchoType( ref int value );
+			+public delegate ref int EchoType( out int value );
+
+			public class RefParameterBecomesOut : IHotloadTestFixture
+			{
+				public EchoType Field;
+
+				public static ref int Echo( ref int value ) => ref value;
+
+				void IHotloadTestFixture.Test()
+				{
+			-		Field = Echo;
+			-
+					Assert.IsNotNull( Field );
+			+
+			+		Assert.ThrowsException<NotImplementedException>( () =>
+			+		{
+			+			Field( out var value );
+			+		} );
+				}
+			}
+			""" );
+
+		Assert.AreEqual( 1, result.Warnings.Count() );
+	}
+
+	/// <summary>
 	/// Tests a multicast delegate combining a field initializer lambda and a static method group.
 	/// </summary>
 	[TestMethod]

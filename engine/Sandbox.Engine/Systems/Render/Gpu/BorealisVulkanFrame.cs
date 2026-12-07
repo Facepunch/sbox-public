@@ -129,14 +129,6 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 	BackendTexture bloomObjects;
 
 	/// <summary>
-	/// The overlays' depth the scene drew for a temporal upscaler's reactive mask (<see cref="RenderSystem.ReactiveDepth"/>), or
-	/// null when it drew none.
-	/// </summary>
-	public Texture ReactiveDepth { get; private set; }
-
-	BackendTexture reactiveDepth;
-
-	/// <summary>
 	/// Each pixel's object motion the scene resolved from its ids (<see cref="RenderSystem.ObjectMotion"/>), which
 	/// <c>Motion::Get</c> reads as <c>BorealisObjectMotion</c>, or null when it resolved none.
 	/// </summary>
@@ -178,7 +170,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 	/// <summary>
 	/// Borrows the scene targets and per-view textures and copies the view constants into the frame.
 	/// </summary>
-	public void Adopt( ViewTarget target, in GpuViewConstants viewConstants, GpuTexture bloom = null, GpuTexture reactive = null, GpuTexture depthChain = null, GpuTexture motion = null )
+	public void Adopt( ViewTarget target, in GpuViewConstants viewConstants, GpuTexture bloom = null, GpuTexture depthChain = null, GpuTexture motion = null )
 	{
 		this.target = target;
 		var color = target.Resolved ?? target.Color;
@@ -188,11 +180,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 
 		if ( bloomObjects is not null && !ReferenceEquals( bloomObjects, bloom ) && bloomObjects.IsValid ) backend.ForgetBorrowed( bloomObjects.Handle );
 		bloomObjects = bloom as BackendTexture;
-		BloomObjects = bloomObjects is null ? null : FrameTexture( null, bloomObjects, new Vector2Int( bloomObjects.Width, bloomObjects.Height ), ImageFormat.RGBA1010102, depth: false );
-
-		if ( reactiveDepth is not null && !ReferenceEquals( reactiveDepth, reactive ) && reactiveDepth.IsValid ) backend.ForgetBorrowed( reactiveDepth.Handle );
-		reactiveDepth = reactive as BackendTexture;
-		ReactiveDepth = reactiveDepth is null ? null : FrameTexture( null, reactiveDepth, new Vector2Int( reactiveDepth.Width, reactiveDepth.Height ), ImageFormat.D32, depth: true );
+		BloomObjects = bloomObjects is null ? null : FrameTexture( null, bloomObjects, new Vector2Int( bloomObjects.Width, bloomObjects.Height ), ImageFormat.RGBA16161616F, depth: false );
 
 		if ( adoptedChainTexture is not null && adoptedChain.IsValid ) backend.ForgetBorrowed( adoptedChain.Handle );
 		adoptedChainTexture = null;
@@ -435,7 +423,7 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 		var idsNormals = frameAttributes.Get( IdsNormalsOnName ) is 1 ? Borrow( StageSlot.IdsNormals, frameAttributes.Get( IdsNormalsName ) as GpuTexture, ImageFormat.RGBA16161616F, depth: false, Borealis.Vulkan.ImageLayout.ShaderRead ) : default;
 		var motion = frameAttributes.Get( ObjectMotionOnName ) is 1 ? Borrow( StageSlot.ObjectMotion, frameAttributes.Get( ObjectMotionName ) as GpuTexture, ImageFormat.RGBA16161616F, depth: false, Borealis.Vulkan.ImageLayout.ShaderRead ) : default;
 
-		var bloom = Borrow( StageSlot.Bloom, target.BloomObjects, ImageFormat.RGBA1010102, depth: false, Borealis.Vulkan.ImageLayout.ShaderRead );
+		var bloom = Borrow( StageSlot.Bloom, target.BloomObjects, ImageFormat.RGBA16161616F, depth: false, Borealis.Vulkan.ImageLayout.ShaderRead );
 
 		view.Target = color.Engine is null ? null : StageTarget( color.Engine, depth.Engine );
 		view.DepthSlice = 0;
@@ -806,7 +794,6 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 		BackendDevice.SetLayout( target.Resolved ?? target.Color, backend.LayoutOf( SceneColor ) );
 		if ( target.Depth is not null ) BackendDevice.SetLayout( target.Depth, backend.LayoutOf( SceneDepth ) );
 		if ( bloomObjects is not null ) BackendDevice.SetLayout( bloomObjects, backend.LayoutOf( BloomObjects ) );
-		if ( reactiveDepth is not null ) BackendDevice.SetLayout( reactiveDepth, backend.LayoutOf( ReactiveDepth ) );
 		if ( adoptedChainTexture is not null ) BackendDevice.SetLayout( adoptedChain, backend.LayoutOf( adoptedChainTexture ) );
 		if ( objectMotion is not null ) BackendDevice.SetLayout( objectMotion, backend.LayoutOf( ObjectMotion ) );
 	}
@@ -824,9 +811,6 @@ internal sealed class BorealisVulkanFrame : IDisposable, IDeferredFrameDepth
 		if ( bloomObjects is not null ) backend.ForgetBorrowed( bloomObjects.Handle );
 		bloomObjects = null;
 		BloomObjects = null;
-		if ( reactiveDepth is not null ) backend.ForgetBorrowed( reactiveDepth.Handle );
-		reactiveDepth = null;
-		ReactiveDepth = null;
 		if ( adoptedChainTexture is not null ) backend.ForgetBorrowed( adoptedChain.Handle );
 		adoptedChainTexture = null;
 		adoptedChain = null;

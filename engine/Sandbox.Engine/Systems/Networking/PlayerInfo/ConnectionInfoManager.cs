@@ -13,7 +13,7 @@ internal class ConnectionInfoManager
 		StringTable.OnChangeOrAdd = OnTableEntryUpdated;
 		StringTable.OnRemoved = OnTableEntryRemoved;
 		StringTable.OnSnapshot = OnTableSnapshot;
-		StringTable.PostNetworkUpdate = NetworkSystem.OnConnectionInfoUpdated;
+		StringTable.PostNetworkUpdate = OnTableUpdated;
 	}
 
 	public ConnectionInfo Add( Connection connection )
@@ -28,7 +28,37 @@ internal class ConnectionInfoManager
 		return c;
 	}
 
-	void OnTableEntryUpdated( StringTable.Entry entry )
+	void OnTableEntryUpdated( StringTable.Entry entry ) => ApplyEntry( entry );
+
+	void OnTableUpdated()
+	{
+		ReportJoinsSeen();
+		NetworkSystem.OnConnectionInfoUpdated();
+	}
+
+	/// <summary>
+	/// From here on we send to them too. Once for each time the host starts letting them in, with all of the update
+	/// applied, so we name the attempt we saw.
+	/// </summary>
+	void ReportJoinsSeen()
+	{
+		foreach ( var c in All.Values )
+		{
+			if ( c.State < Connection.ChannelState.Snapshot )
+			{
+				c.SeenJoinAttempt = -1;
+				continue;
+			}
+
+			if ( c.SeenJoinAttempt == c.JoinAttempt )
+				continue;
+
+			c.SeenJoinAttempt = c.JoinAttempt;
+			NetworkSystem.OnPeerJoinSeen( c.ConnectionId, c.JoinAttempt );
+		}
+	}
+
+	void ApplyEntry( StringTable.Entry entry )
 	{
 		if ( !TryParseEntry( entry, out var id, out var key, out var isUserInfo ) )
 			return;
@@ -90,8 +120,12 @@ internal class ConnectionInfoManager
 
 		foreach ( var e in StringTable.Entries.Values )
 		{
-			OnTableEntryUpdated( e );
+			ApplyEntry( e );
 		}
+
+		// Joining ourselves, not someone they wait for
+		foreach ( var c in All.Values )
+			c.SeenJoinAttempt = c.State >= Connection.ChannelState.Snapshot ? c.JoinAttempt : -1;
 
 		NetworkSystem.OnConnectionInfoUpdated();
 	}
@@ -143,6 +177,16 @@ internal sealed class ConnectionInfo
 	public bool CanDestroyObjects { get; internal set; } = true;
 	public SteamId PartyId { get; internal set; }
 	internal Connection.ChannelState State { get; set; }
+
+	/// <summary>
+	/// Counts the times the host started letting them in, see <see cref="JoinSeenMsg"/>.
+	/// </summary>
+	internal ushort JoinAttempt { get; set; }
+
+	/// <summary>
+	/// The attempt we told the host we saw, or -1.
+	/// </summary>
+	internal int SeenJoinAttempt = -1;
 
 	internal ConnectionInfo( ConnectionInfoManager connectionInfoManager )
 	{
@@ -205,6 +249,7 @@ internal sealed class ConnectionInfo
 		UpdateStringTable( "ping", Ping );
 		UpdateStringTable( "name", Name );
 		UpdateStringTable( "state", State );
+		UpdateStringTable( "join", JoinAttempt );
 		UpdateStringTable( "steamid", SteamId );
 		UpdateStringTable( "connect", ConnectionTime );
 		UpdateStringTable( "canSpawnObjects", CanSpawnObjects );
@@ -271,6 +316,9 @@ internal sealed class ConnectionInfo
 				break;
 			case "state":
 				State = (Connection.ChannelState)value;
+				break;
+			case "join":
+				JoinAttempt = (ushort)value;
 				break;
 		}
 	}

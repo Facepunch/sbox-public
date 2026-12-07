@@ -141,13 +141,14 @@ namespace Sandbox.UI
 				else
 				{
 					size = _textBlock.Measure( width, height );
+					if ( _textBlock.NeedsFinalLayout ) SetNeedsFinalLayout();
 				}
 
 				return size;
 			}
 			catch ( System.Exception e )
 			{
-				NativeEngine.EngineGlobal.Plat_MessageBox( e.Message, e.StackTrace );
+				Log.Warning( e );
 				return default;
 			}
 		}

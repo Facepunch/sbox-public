@@ -1126,14 +1126,11 @@ public partial class BaseItemWidget : BaseScrollWidget
 	public bool SelectMove( int i )
 	{
 		var obj = Selection.FirstOrDefault();
-		if ( obj == null )
-		{
-			// select first one?
+		if ( obj == null || _items.Count == 0 )
 			return false;
-		}
 
 		var currentIndex = ItemIndex( obj );
-		var targetIndex = Math.Clamp( currentIndex + i, 0, _items.Count() - 1 );
+		var targetIndex = Math.Clamp( currentIndex + i, 0, _items.Count - 1 );
 
 		if ( targetIndex == currentIndex )
 			return false;

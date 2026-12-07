@@ -275,9 +275,9 @@ public class ScriptSystemTests
 	{
 		var resolver = new TypeLibraryScriptResolver( SharedLibrary.Value );
 		Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveType( "System.Text.StringBuilder" ) );
-		Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveType( "StringBuilder" ) );
+		Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
 		Assert.IsNull( SharedLibrary.Value.GetType( typeof( System.Text.StringBuilder ) ) );
-		Assert.IsNull( resolver.ResolveType( "System.Text.Encoding" ) );
+		Assert.IsNull( resolver.ResolveType( "System.Text.EncodingProvider" ) );
 
 		var members = new System.Collections.Generic.List<MemberInfo>();
 		resolver.GetMembers( typeof( SafeStringBuilder ), members );
@@ -297,23 +297,23 @@ public class ScriptSystemTests
 		try
 		{
 			var resolver = new TypeLibraryScriptResolver( library );
-			Assert.IsNull( resolver.ResolveType( "StringBuilder" ) );
+			Assert.IsNull( resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
 			Assert.IsNull( resolver.ResolveType( "System.Text.StringBuilder" ) );
 
 			library.AddAssembly( typeof( SafeStringBuilder ).Assembly, false );
-			Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveType( "StringBuilder" ) );
+			Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
 			Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveType( "System.Text.StringBuilder" ) );
 
 			var assembly = System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(
 				new AssemblyName( "ScriptBuilderPrecedence" ), System.Reflection.Emit.AssemblyBuilderAccess.RunAndCollect );
 			var userType = assembly.DefineDynamicModule( "Types" ).DefineType( "User.StringBuilder", TypeAttributes.Public ).CreateType();
 			resolver.IncomingAssemblies = [assembly];
-			Assert.AreSame( userType, resolver.ResolveType( "StringBuilder" ) );
+			Assert.AreSame( userType, resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
 			Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveType( "System.Text.StringBuilder" ) );
 
 			resolver.IncomingAssemblies = [];
 			library.RemoveAssembly( typeof( SafeStringBuilder ).Assembly );
-			Assert.IsNull( resolver.ResolveType( "StringBuilder" ) );
+			Assert.IsNull( resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
 			Assert.IsNull( resolver.ResolveType( "System.Text.StringBuilder" ) );
 		}
 		finally
@@ -339,15 +339,15 @@ public class ScriptSystemTests
 				typeof( AliasAttribute ).GetConstructor( [typeof( string[] )] ), [new[] { "StringBuilder", "System.Text.StringBuilder" }] ) );
 			var userType = builder.CreateType();
 			var resolver = new TypeLibraryScriptResolver( library );
-			Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveType( "StringBuilder" ) );
+			Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
 
 			library.AddAssembly( assembly, true );
-			Assert.AreSame( userType, resolver.ResolveType( "StringBuilder" ) );
+			Assert.AreSame( userType, resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
 			Assert.AreSame( userType, resolver.ResolveType( "System.Text.StringBuilder" ) );
 
 			library.GetType( userType ).Aliases[0] = "RenamedBuilder";
-			Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveType( "StringBuilder" ) );
-			Assert.AreSame( userType, resolver.ResolveType( "RenamedBuilder" ) );
+			Assert.AreSame( typeof( SafeStringBuilder ), resolver.ResolveTypeFallback( "StringBuilder", Breen.ResolveFilter.AnyType ) );
+			Assert.AreSame( userType, resolver.ResolveTypeFallback( "RenamedBuilder", Breen.ResolveFilter.AnyType ) );
 			Assert.AreSame( userType, resolver.ResolveType( "System.Text.StringBuilder" ) );
 		}
 		finally
@@ -567,11 +567,14 @@ public class ScriptSystemTests
 		Assert.IsFalse( fresh.Run() );
 	}
 
+	/// <summary>
+	/// Direct runs report runaway loops and guard recursive calls through the host.
+	/// </summary>
 	[TestMethod]
-	public void BudgetsAndReentryAreBounded()
+	public void LoopsAndReentryAreBounded()
 	{
-		var budget = Assert.ThrowsException<Script.ScriptException>( () => GlobalContext.Current.Scripting.Run<int>( "while (true) { } return 0;" ) );
-		Assert.AreEqual( "SCR_BUDGET", budget.Code );
+		var loop = Assert.ThrowsException<Script.ScriptException>( () => GlobalContext.Current.Scripting.Run<int>( "while (true) { } return 0;" ) );
+		Assert.AreEqual( "SCR_LOOP", loop.Code );
 		var host = new Host();
 		host.Recursive = GlobalContext.Current.Scripting.CreateScript( "return Host.Reenter();" );
 		host.Recursive.SetArgument( "Host", host );
@@ -767,9 +770,9 @@ public class ScriptSystemTests
 	public void AsyncTaskNamesPreserveMemberRestrictions()
 	{
 		var resolver = new TypeLibraryScriptResolver( context.TypeLibrary );
-		Assert.AreEqual( typeof( Task ), resolver.ResolveType( "Task" ) );
+		Assert.AreEqual( typeof( Task ), resolver.ResolveTypeFallback( "Task", Breen.ResolveFilter.AnyType ) );
 		Assert.AreEqual( typeof( Task ), resolver.ResolveType( "System.Threading.Tasks.Task" ) );
-		Assert.AreEqual( typeof( Task<> ), resolver.ResolveType( "Task`1" ) );
+		Assert.AreEqual( typeof( Task<> ), resolver.ResolveTypeFallback( "Task`1", Breen.ResolveFilter.AnyType ) );
 		Assert.AreEqual( typeof( Task<> ), resolver.ResolveType( "System.Threading.Tasks.Task`1" ) );
 
 		foreach ( var type in new[] { typeof( Task ), typeof( Task<> ), typeof( Task<int> ) } )

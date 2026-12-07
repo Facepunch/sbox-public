@@ -7,6 +7,7 @@ namespace Sandbox.Animation;
 /// Connections are runtime-only and are lost when the animation controller is recreated.
 /// Recording playback also discards live connections; reconnect them after playback stops if needed.
 /// </summary>
+[Expose]
 public sealed class GraphExternalSlots
 {
 	/// <summary>

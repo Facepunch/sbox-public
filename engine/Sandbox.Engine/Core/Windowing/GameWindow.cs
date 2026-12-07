@@ -86,7 +86,7 @@ internal sealed partial class GameWindow : IDisposable
 	{
 		if ( RenderBackend.Default is BorealisVulkanRenderBackend device )
 		{
-			borealis = new BorealisVulkanWindow( device, window.Handle, mode.VSync ) { Samples = SampleCount( mode.Multisample ) };
+			borealis = new BorealisVulkanWindow( device, window.Handle, WindowVSync( mode ) ) { Samples = SampleCount( mode.Multisample ) };
 
 			// Scene changes are written at the sync point, unless the game runs serially
 			// and a frame's drawing runs on the render thread while the main thread records the next one
@@ -197,11 +197,14 @@ internal sealed partial class GameWindow : IDisposable
 		// A Borealis.Vulkan swap chain follows the window's size every frame (Render); only vsync is a mode of its own
 		if ( borealis is not null )
 		{
-			borealis.SetVSync( video.VSync );
+			borealis.SetVSync( WindowVSync( video ) );
 			borealis.Samples = SampleCount( video.Multisample );
 		}
 		if ( pendingMode == video ) pendingMode = null;
 	}
+
+	/// <summary>Whether the window waits for vertical sync: never in VR, where the headset paces the frames (VRSystem.BeginRenderFrame).</summary>
+	static bool WindowVSync( VideoMode mode ) => mode.VSync && !VR.VRSystem.IsActive;
 
 	/// <summary>Samples per pixel a game window's scenes render with on Borealis.Vulkan: the setting, as the device allows it.</summary>
 	static int SampleCount( RenderMultisampleType multisample ) => Graphics.RenderMultiSampleToNum( Graphics.BestMultisampleType( multisample ) );

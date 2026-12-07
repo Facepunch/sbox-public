@@ -45,6 +45,6 @@ public class NetworkingSettings : ConfigData
 	/// The frequency at which the network system will send updates to clients. Higher is better but
 	/// you probably want to stay in the 10-60 range.
 	/// </summary>
-	public float UpdateRate { get; set; } = 30;
+	public float UpdateRate { get; set; } = 60;
 
 }

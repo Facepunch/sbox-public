@@ -107,6 +107,10 @@ public struct Glass : ISurface
 			b.Normal = i.NormalFromMap( normal.rgb );
 			o = SurfaceOutput.LerpBase( o, b, b.Opacity );
 		}
+
+		// The combiner adds indirect diffuse per unit of transmission, which reads as a milky film on glass
+		o.Transmission = 0;
+		o.ScreenReflections = false;
 	}
 
 	// Shadow opacity uses the geometric normal for the view angle.

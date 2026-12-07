@@ -1,0 +1,37 @@
+#ifndef SBOX_POST_BLOOM_H
+#define SBOX_POST_BLOOM_H
+
+float Threshold < Attribute("Threshold"); Default(1.0f); >;
+float SoftKnee < Attribute("SoftKnee"); Default(0.5f); >;
+
+float Max3( float3 c )
+{
+    return max( c.r, max( c.g, c.b ) );
+}
+
+// Guard against NaN/Inf and fp16 overflow so a single bad pixel can't poison the mip chain.
+float3 SanitizeColor( float3 c )
+{
+    return select( isfinite( c ), clamp( c, 0.0, 65504.0 ), 0.0 );
+}
+
+// Soft-knee threshold in exposure-relative space using max channel so saturated colors bloom evenly.
+// thresholdParams = ( threshold, knee, 1 / max( 4 * knee, 1e-4 ) )
+float3 SoftThreshold( float3 color, float exposure, float3 thresholdParams )
+{
+    color = SanitizeColor( color );
+    float br = Max3( color ) * exposure;
+    float soft = clamp( br - thresholdParams.x + thresholdParams.y, 0.0, 2.0 * thresholdParams.y );
+    soft = soft * soft * thresholdParams.z;
+    float contribution = max( soft, br - thresholdParams.x ) / max( br, 1e-4 );
+    return color * contribution;
+}
+
+float3 BloomThresholdParams()
+{
+    float threshold = max( Threshold, 0.0 );
+    float knee = threshold * clamp( SoftKnee, 0.0, 1.0 );
+    return float3( threshold, knee, 1.0 / max( 4.0 * knee, 1e-4 ) );
+}
+
+#endif

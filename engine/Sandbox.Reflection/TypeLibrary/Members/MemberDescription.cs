@@ -13,6 +13,19 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 	readonly TypeLibrary library;
 	internal MemberInfo MemberInfo;
 	internal DisplayInfo displayInfo;
+	internal bool HasMemberAttribute { get; private set; }
+	private int _attributeSourceLine;
+
+	/// <summary>
+	/// Whether derived types inherit this member when reflecting instance members.
+	/// </summary>
+	internal virtual bool IsInheritable => !IsStatic;
+
+	/// <summary>
+	/// Whether a derived <see cref="TypeDescription"/> can reuse this exact instance directly
+	/// without allocating a derived wrapper.
+	/// </summary>
+	internal virtual bool CanShareDirectly => !HasMemberAttribute && Attributes is not null;
 
 	/// <summary>
 	/// Whether this member has a real CLR reflection handle that can be embedded in
@@ -160,11 +173,6 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 
 		displayInfo = DisplayInfo.ForMember( x, false, Attributes );
 
-		if ( !string.IsNullOrWhiteSpace( displayInfo.ClassName ) )
-		{
-			TypeLibrary.OnClassName?.Invoke( displayInfo.ClassName );
-		}
-
 		Identity = GetIdentityHash();
 	}
 
@@ -181,19 +189,10 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 		Attributes = inherited.Attributes;
 		Tags = inherited.Tags;
 		displayInfo = inherited.displayInfo;
-
-		SourceLine = 0;
-		SourceFile = null;
-
-		foreach ( var attr in Attributes )
-		{
-			if ( attr is SourceLocationAttribute location )
-			{
-				SourceLine = location.Line;
-				SourceFile = location.Path;
-				break;
-			}
-		}
+		HasMemberAttribute = false;
+		_attributeSourceLine = inherited._attributeSourceLine;
+		SourceLine = inherited._attributeSourceLine;
+		SourceFile = inherited.SourceFile;
 
 		Identity = GetIdentityHash();
 	}
@@ -205,7 +204,7 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 	internal virtual bool CanBeSharedWith( MemberInfo member )
 	{
 		return MemberInfo is { } info && info.MetadataToken == member.MetadataToken && info.Module == member.Module
-			&& Attributes is not null && !Attributes.Any( x => x is IMemberAttribute );
+			&& Attributes is not null && !HasMemberAttribute;
 	}
 
 	/// <summary>
@@ -226,6 +225,8 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 
 		SourceLine = 0;
 		SourceFile = null;
+		_attributeSourceLine = 0;
+		HasMemberAttribute = false;
 
 		// TODO: why not inherit? we lose [RequireComponentAttribute] from base classes
 		var attributes = member.GetCustomAttributes( false );
@@ -234,6 +235,7 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 			if ( attr is IMemberAttribute ma )
 			{
 				ma.MemberDescription = this;
+				HasMemberAttribute = true;
 			}
 
 			if ( attr is TagAttribute tag )
@@ -248,6 +250,7 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 			if ( attr is SourceLocationAttribute location && SourceFile is null )
 			{
 				SourceLine = location.Line;
+				_attributeSourceLine = location.Line;
 				SourceFile = location.Path;
 			}
 

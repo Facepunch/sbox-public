@@ -10,6 +10,7 @@ Mode( Default );
 Mode( Forward );
 
 #include "sbox/post/shared.slangh"
+#include "sbox/post/bloom.slangh"
 
 struct VertexInput
 {
@@ -405,41 +406,50 @@ float4 ColorGrade( float4 originalColor )
 Texture2D BloomTexture < Attribute( "BloomTexture" ); >;
 int CompositeMode < Attribute( "CompositeMode" ); Default( 0 ); >;
 float BloomScale < Attribute( "BloomScale" ); Default( 0.0f ); >;
+float BloomSaturation < Attribute( "BloomSaturation" ); Default( 1.0f ); >;
 float3 Tint < Attribute( "Tint" ); Default3( 1.0f, 1.0f, 1.0f ); >;
 
-float3 ScreenHDR( float3 base, float3 blend )
+float3 ScreenHDR( float3 base, float3 blend, float exposure )
 {
     base = max( base, 0.0f );
     blend = max( blend, 0.0f );
-    float3 screenTerm = 1.0f - ( 1.0f - saturate( base ) ) * ( 1.0f - saturate( blend ) );
-    float3 excessBase = max( base - 1.0f, 0.0f );
-    float3 excessBlend = max( blend - 1.0f, 0.0f );
-    return screenTerm + excessBase + excessBlend;
+    // Exposure-consistent HDR rolloff: behaves like Screen near 0..1 and stays smooth and non-zero above 1.
+    return base + blend / ( 1.0f + base * exposure );
 }
 
 float4 BloomComposite( float2 vScreenUv )
 {
-    float4 baseColor = g_tColorBuffer.Sample( g_sBilinearMirror, vScreenUv.xy );
-    float4 bloom = BloomTexture.Sample( g_sBilinearMirror, vScreenUv.xy );
-    bloom.rgb *= Tint * BloomScale;
+    float4 baseColor = g_tColorBuffer.Sample( g_sBilinearClamp, vScreenUv.xy );
+    float3 bloomRaw = max( BloomTexture.Sample( g_sBilinearClamp, vScreenUv.xy ).rgb, 0.0f );
+    float3 tintedBloom = bloomRaw * Tint;
+    // Extrapolate saturation while keeping the glow from subtracting light.
+    tintedBloom = max( lerp( Luminance( tintedBloom ), tintedBloom, BloomSaturation ), 0.0f );
+    float exposure = g_flToneMapScalarLinear > 0.0f ? g_flToneMapScalarLinear : 1.0f;
 
-    float3 finalColor = 0;
+    float3 bloomContribution;
+    float3 finalColor;
     if ( CompositeMode == 0 )
     {
-        finalColor = baseColor.rgb + bloom.rgb;
+        bloomContribution = tintedBloom * BloomScale;
+        finalColor = baseColor.rgb + bloomContribution;
     }
     else if ( CompositeMode == 1 )
     {
-        finalColor = ScreenHDR( baseColor.rgb, bloom.rgb );
+        bloomContribution = tintedBloom * BloomScale;
+        finalColor = ScreenHDR( baseColor.rgb, bloomContribution, exposure );
     }
-    else // 2: Lerp by bloom luminance
+    else // 2: Energy-conserving lens scatter / blur
     {
-        float bloomLuminance = Luminance( bloom.rgb );
-        finalColor = lerp( baseColor.rgb, bloom.rgb, saturate( bloomLuminance ) );
+        float scatterWeight = saturate( BloomScale );
+        // Scatter only the energy extracted by the prefilter. Keep the rest of the scene sharp.
+        float3 extracted = SoftThreshold( baseColor.rgb, exposure, BloomThresholdParams() );
+        finalColor = baseColor.rgb + ( tintedBloom - extracted ) * scatterWeight;
+        bloomContribution = tintedBloom * scatterWeight;
     }
 
-    // Approximate bloom alpha with brightness so it bleeds fine on translucent backgrounds
-    float alpha = max( baseColor.a, Luminance( finalColor.rgb ) );
+    // Extend alpha smoothly from bloom brightness on translucent targets, clamped to [0, 1]
+    float bloomAlpha = saturate( Luminance( bloomContribution ) * exposure );
+    float alpha = saturate( max( baseColor.a, bloomAlpha ) );
 
     return float4( finalColor, alpha );
 }
@@ -455,7 +465,9 @@ float ComputeVignetteAmount( float2 uv )
 {
     float2 offset = abs( uv - VignetteCenter );
 
-    float2 aspect = float2( g_vRenderTargetSize.x / g_vRenderTargetSize.y, 1.0 );
+    // Wider than 16:9 shapes it as 16:9 does, stretched across the screen: a circle would darken the sides of an ultrawide
+    float2 size = float2( min( g_vRenderTargetSize.x, g_vRenderTargetSize.y * 16.0 / 9.0 ), g_vRenderTargetSize.y );
+    float2 aspect = size / length( size ) * ( length( float2( 16.0, 9.0 ) ) / 9.0 );
     offset *= lerp( float2( 1.0, 1.0 ), aspect, VignetteRoundness );
 
     float dist = length( offset ) * ( 0.5 + VignetteIntensity );
@@ -625,7 +637,7 @@ bool FlipY < Attribute( "FlipY" ); >;
     if ( Has( UBER_SHARPEN ) ) { color = Sharpen( uv, SharpenStrength * 25 ); tapsTonemapped = Has( UBER_OUTPUT ); }
     else if ( Has( UBER_CHROMATIC ) ) { color = ChromaticAberration( uv ); tapsTonemapped = Has( UBER_OUTPUT ); }
     else if ( Has( UBER_PIXELATE ) ) color = Pixelate( uv );
-    else if ( Has( UBER_BLOOM ) ) color = BloomComposite( ( i.vPositionSs.xy + g_vViewportOffset ) / g_vViewportSize );
+    else if ( Has( UBER_BLOOM ) ) color = BloomComposite( uv );
     else if ( Has( UBER_OUTPUT ) )
     {
         float2 src = i.vTexCoord;

@@ -3,6 +3,7 @@ namespace Sandbox.Animation;
 /// <summary>
 /// Recording and playback for a graph instance. Recordings belong to the native controller and do not survive its replacement.
 /// </summary>
+[Expose]
 public sealed class GraphRecording
 {
 	public enum UpdateKind

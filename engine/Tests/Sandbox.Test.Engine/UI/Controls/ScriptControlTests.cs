@@ -8,6 +8,33 @@ namespace UITests.Controls;
 [TestClass, DoNotParallelize]
 public class ScriptControlTests
 {
+	/// <summary>
+	/// A stray closing tag in one input's documentation preserves its text and subsequent hovers.
+	/// </summary>
+	[TestMethod]
+	public void HoverIgnoresUnmatchedClosingTags()
+	{
+		WithEditor( ( control, surface ) =>
+		{
+			control.Inputs = [
+				new( "speed", typeof( float ), "<para>Travel </summary>speed</para><para>In units per second</para>" ),
+				new( "scale", typeof( float ), "<b>Scale factor</b>" )
+			];
+			control.Source = "return speed * scale;";
+			UiTesting.Frame( surface );
+
+			string HoverText( string name )
+			{
+				control.ShowQuickInfo( control.Source.IndexOf( name, StringComparison.Ordinal ) );
+				UiTesting.Frame( surface );
+				return surface.Root.Descendants.OfType<Label>().Single( label => label.HasClass( "info-description" ) ).Text;
+			}
+
+			Assert.AreEqual( "Travel speed\nIn units per second", HoverText( "speed" ) );
+			Assert.AreEqual( "Scale factor", HoverText( "scale" ) );
+		} );
+	}
+
 	[TestMethod]
 	[DataRow( "y", false )]
 	[DataRow( "z", true )]

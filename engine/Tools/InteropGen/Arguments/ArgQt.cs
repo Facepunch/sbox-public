@@ -6,7 +6,7 @@ public class ArgQIcon : ArgString
 	{
 		code ??= Name;
 
-		return side == Side.Native ? $"FindOrCreateQIcon( {code} )" : base.ToInterop( side, code );
+		return side == Side.Native ? $"FindOrCreateQIcon( {code} )" : base.FromInterop( side, code );
 	}
 }
 
@@ -96,7 +96,7 @@ public class ArgQColor : Arg
 		if ( side == Side.Native )
 		{
 			string str = $"auto __r = {call};\n";
-			str += $"\t\treturn Vector( __r.x(), __r.y(), 0 );";
+			str += $"\t\treturn Color( __r.red(), __r.green(), __r.blue(), __r.alpha() );";
 
 			return str;
 		}
@@ -130,7 +130,7 @@ public class ArgQString : Arg
 	{
 		code ??= Name;
 
-		return side == Side.Managed ? $"(IntPtr)_str_{Name}" : $"{code}.unicode()";
+		return side == Side.Managed ? $"(IntPtr)_str_{code}" : $"{code}.unicode()";
 	}
 
 	public override string FromInterop( Side side, string code = null )

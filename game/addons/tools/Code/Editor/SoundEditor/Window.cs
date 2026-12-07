@@ -162,7 +162,7 @@ public class Window : DockWindow, IAssetEditor, AssetSystem.IEventListener
 		file.AddOption( "Save", "common/save.png", Save, "Ctrl+S" ).StatusTip = "Save";
 		file.AddOption( "Full Recompile", "refresh", () => Asset.Compile( true ) ).StatusTip = "Full Recompile";
 		file.AddSeparator();
-		file.AddOption( "Open Asset Location", "folder", () => EditorUtility.OpenFileFolder( Asset.AbsolutePath ) ).StatusTip = "Open Asset Location";
+		file.AddOption( "Open Asset Location", "folder", () => EditorUtility.OpenFolder( Asset.AbsolutePath ) ).StatusTip = "Open Asset Location";
 		file.AddSeparator();
 		file.AddOption( "Quit", null, Close, "Ctrl+Q" ).StatusTip = "Quit";
 

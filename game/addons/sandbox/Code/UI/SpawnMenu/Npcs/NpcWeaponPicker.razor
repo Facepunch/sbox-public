@@ -5,11 +5,22 @@
 
 <root>
     <UIHintLabel class="label" Text="#spawnmenu.npc.weapon" Hint="#spawnmenu.npc.weapon_hint"></UIHintLabel>
-    <UIDropdown Items=@Items Value=@GamePreferences.NpcWeapon ValueChanged=@(( object value ) => ConsoleSystem.SetValue( "sandbox.npc.weapon", value as string ?? "" ))></UIDropdown>
+    <UIDropdown @ref=Dropdown Items=@SelectedItems Value=@GamePreferences.NpcWeapon OpenPicker=@OpenPicker></UIDropdown>
 </root>
 
 @code
 {
+    UIDropdown Dropdown;
+
+    // Displaying the current selection must not enumerate every installed game's weapons.
+    List<UIDropdown.Item> SelectedItems => [new( string.IsNullOrEmpty( GamePreferences.NpcWeapon )
+        ? "#spawnmenu.npc.weapon_default"
+        : ResourceLibrary.GetAll<ScriptedEntity>().FirstOrDefault( x => x.Prefab?.ResourcePath == GamePreferences.NpcWeapon )?.Title
+            ?? MountedPrefabs.Title( GamePreferences.NpcWeapon ), GamePreferences.NpcWeapon )];
+
+    void OpenPicker() => _ = new UIDropdownList( Dropdown, Items, GamePreferences.NpcWeapon, true,
+        picked => ConsoleSystem.SetValue( "sandbox.npc.weapon", picked.Value as string ?? "" ) );
+
     List<UIDropdown.Item> Items => NpcWeapons.LoadPickableWeapons()
         .OrderBy( weapon => LocalizedText.Resolve( weapon.Title ), StringComparer.CurrentCultureIgnoreCase )
         .Select( weapon => new UIDropdown.Item( weapon.Title, weapon.PrefabPath ) )

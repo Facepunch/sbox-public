@@ -10,7 +10,6 @@ Layer0
 	//---- PBR ----
 	F_METALNESS_TEXTURE 1
 	F_SELF_ILLUM 1
-	F_SPECULAR 1
 
 	//---- Ambient Occlusion ----
 	g_flAmbientOcclusionDirectDiffuse "0.580"
@@ -33,6 +32,7 @@ Layer0
 	TextureMetalness "models/sbox/industrial/industrial_strip_light/industrial_strip_light_metal.png"
 
 	//---- Normal ----
+	g_flNormalMapScaleFactor "1.000"
 	TextureNormal "models/sbox/industrial/industrial_strip_light/industrial_strip_light_normal.png"
 
 	//---- Roughness ----
@@ -41,15 +41,14 @@ Layer0
 
 	//---- Self Illum ----
 	g_flSelfIllumAlbedoFactor "1.000"
-	g_flSelfIllumBrightness "1.000"
-	g_flSelfIllumScale "0.759"
+	g_flSelfIllumBrightness "5.819"
+	g_flSelfIllumScale "1.168"
+	g_vSelfIllumOffset "[0.000 0.000]"
 	g_vSelfIllumScrollSpeed "[0.000 0.000]"
 	g_vSelfIllumTint "[1.000000 1.000000 1.000000 1.000000]"
 	TextureSelfIllumMask "models/sbox/industrial/industrial_strip_light/industrial_strip_light_selfillum.png"
 
 	//---- Texture Coordinates ----
-	g_nScaleTexCoordUByModelScaleAxis "0"
-	g_nScaleTexCoordVByModelScaleAxis "0"
 	g_vTexCoordOffset "[0.000 0.000]"
 	g_vTexCoordScale "[1.000 1.000]"
 	g_vTexCoordScrollSpeed "[0.000 0.000]"

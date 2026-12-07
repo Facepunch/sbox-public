@@ -8,6 +8,48 @@ public class ModelPhysicsTest
 {
 	private static Model HumanModel => Model.Load( "models/citizen_human/human.vmdl" );
 
+	[DataTestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void CollisionExclusionsSurviveReenable( bool exclude )
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var builder = Model.Builder;
+		for ( int i = 0; i < 3; i++ )
+		{
+			var name = $"part{i}";
+			var position = Vector3.Forward * (10 * i);
+			builder.AddBone( name, position, Rotation.Identity );
+			builder.AddBody( 1, boneName: name ).SetBindPose( new Transform( position ) ).AddSphere( new Sphere( Vector3.Zero, 2 ) );
+		}
+		if ( exclude ) builder.AddCollisionExclusion( 0, 1 );
+
+		var physics = scene.CreateObject().AddComponent<ModelPhysics>();
+		physics.Model = builder.Create();
+		Assert.AreEqual( 3, physics.Bodies.Count );
+		Assert.AreEqual( exclude ? 1 : 0, physics.Joints.Count );
+		if ( exclude ) Assert.IsInstanceOfType<PhysicsFilter>( physics.Joints[0].Component );
+		scene.PhysicsWorld.Gravity = Vector3.Zero;
+
+		for ( int run = 0; run < 2; run++ )
+		{
+			scene.GameTick();
+			for ( int i = 0; i < 3; i++ )
+			{
+				var body = physics.Bodies[i].Component.PhysicsBody;
+				body.Position = Vector3.Forward * (10 * i);
+				if ( i > 0 ) body.BodyType = PhysicsBodyType.Static;
+			}
+			var moving = physics.Bodies[0].Component.PhysicsBody;
+			moving.Velocity = Vector3.Forward * 30;
+			for ( int i = 0; i < 120; i++ ) scene.PhysicsWorld.Step( 1f / 120 );
+			Assert.AreEqual( exclude ? 16f : 6f, moving.Position.x, 0.5f );
+			physics.Enabled = false;
+			physics.Enabled = true;
+		}
+	}
+
 	[TestMethod]
 	public void ComponentCreation()
 	{

@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace Facepunch.InteropGen;
@@ -10,9 +12,11 @@ namespace Facepunch.InteropGen;
 public class Struct
 {
 	private static readonly Regex StructParseRegex = new(
-		@"([\w.:\(\)]+)( [\s+]?(?:as|is) [\s+]?([\w.:]+))?(.+)?",
+		@"([\w.:\(\)]+)(\s+(?:as|is)\s+([\w.:]+))?(.+)?",
 		RegexOptions.IgnoreCase
 	);
+
+	private static readonly char[] NamespaceSeparators = ['.', ':'];
 
 	public string NativeName { get; set; }
 	public string NativeNamespace { get; set; }
@@ -61,18 +65,18 @@ public class Struct
 			IsPointer = type == "pointer"
 		};
 
-		if ( name.Contains( '.' ) )
+		int nativeSep = name.LastIndexOfAny( NamespaceSeparators );
+		if ( nativeSep > 0 )
 		{
-			int last = name.LastIndexOf( '.' );
-			s.NativeName = name[(last + 1)..];
-			s.NativeNamespace = name[..last].Replace( ".", "::" );
+			s.NativeName = name[nativeSep..].Trim( '.', ':' );
+			s.NativeNamespace = name[..nativeSep].Trim( '.', ':' ).Replace( ".", "::" );
 		}
 
-		if ( alias.Contains( '.' ) )
+		int managedSep = alias.LastIndexOfAny( NamespaceSeparators );
+		if ( managedSep > 0 )
 		{
-			int last = alias.LastIndexOf( '.' );
-			s.ManagedName = alias[(last + 1)..];
-			s.ManagedNamespace = alias[..last];
+			s.ManagedName = alias[managedSep..].Trim( '.', ':' );
+			s.ManagedNamespace = alias[..managedSep].Trim( '.', ':' ).Replace( "::", "." );
 		}
 
 		return s;
@@ -88,6 +92,6 @@ public class Struct
 
 	internal bool HasAttribute( string name )
 	{
-		return attr.Contains( name );
+		return attr.Contains( name, StringComparer.OrdinalIgnoreCase );
 	}
 }

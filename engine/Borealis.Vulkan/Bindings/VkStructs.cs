@@ -88,6 +88,14 @@ internal unsafe struct VkDebugUtilsObjectNameInfoEXT
 }
 
 [StructLayout( LayoutKind.Sequential )]
+internal unsafe struct VkCalibratedTimestampInfoKHR
+{
+	public VkStructureType sType;
+	public void* pNext;
+	public VkTimeDomain timeDomain;
+}
+
+[StructLayout( LayoutKind.Sequential )]
 internal unsafe struct VkDebugUtilsLabelEXT
 {
 	public VkStructureType sType;
@@ -581,6 +589,15 @@ internal unsafe struct VkMemoryAllocateInfo
 	public void* pNext;
 	public ulong allocationSize;
 	public uint memoryTypeIndex;
+}
+
+[StructLayout( LayoutKind.Sequential )]
+internal unsafe struct VkImageFormatListCreateInfo
+{
+	public VkStructureType sType;
+	public void* pNext;
+	public uint viewFormatCount;
+	public VkFormat* pViewFormats;
 }
 
 [StructLayout( LayoutKind.Sequential )]

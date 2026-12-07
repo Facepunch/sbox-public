@@ -164,14 +164,19 @@ internal static partial class Profiler
 		static readonly System.Collections.Concurrent.ConcurrentStack<PendingSpan[]> PagePool = new();
 		readonly List<PendingSpan[]> _pages = new();
 		public int Count { get; private set; }
-		public int NextAllocationBytes => Count % PageSize == 0 ? PageSize * PendingSpanBytes : 0;
+		public int NextAllocationBytes => Count == _pages.Count * PageSize ? PageSize * PendingSpanBytes : 0;
 		public ref PendingSpan this[int index] => ref _pages[index / PageSize][index % PageSize];
 
 		public void Add( PendingSpan span )
 		{
-			if ( Count % PageSize == 0 ) _pages.Add( PagePool.TryPop( out var page ) ? page : GC.AllocateUninitializedArray<PendingSpan>( PageSize ) );
+			if ( NextAllocationBytes != 0 ) _pages.Add( PagePool.TryPop( out var page ) ? page : GC.AllocateUninitializedArray<PendingSpan>( PageSize ) );
 			this[Count++] = span;
 		}
+
+		/// <summary>
+		/// Reuse the last slot when the analytic discards a short leaf scope.
+		/// </summary>
+		public void RemoveLast() => Count--;
 
 		public void Dispose()
 		{
@@ -199,6 +204,11 @@ internal static partial class Profiler
 		public long Id;
 		public uint Session;
 		public ulong Start, Deadline, DroppedAtStart;
+
+		/// <summary>
+		/// Shorter leaf calls are discarded while recording an analytic. Developer captures retain every call.
+		/// </summary>
+		public ulong MinimumSpanTicks;
 		public int Events, EventLimit, SpanCount;
 		public bool MemoryBounded;
 		public volatile bool LimitReached;
@@ -220,15 +230,12 @@ internal static partial class Profiler
 		public readonly List<(ulong Ticks, long Bytes)> FrameAllocations = new( 4096 );
 		public readonly List<RawCounters> Counters = new( 4096 );
 		public readonly List<RawGpuSpan> GpuSpans = new();
-		// Each GPU frame's first host submit and its GPU time
+		// Each GPU frame's host begin time and its GPU busy time
 		public readonly List<(ulong HostTicks, float Ms)> GpuFrameTimes = new();
-		// GpuFrame, GpuFrames and GpuReserved are SampleGpu's, which has no GPU pass source on Borealis yet (GpuPasses)
-#pragma warning disable CS0649
-		public ulong GpuFrame, GpuStopTicks;
+		public ulong GpuStopTicks;
 		public int GpuFrames, GpuFramesAtStop, GpuLost;
 		// GPU passes held for an in-memory capture, which count against its instance limit
 		public volatile int GpuReserved;
-#pragma warning restore CS0649
 		// Main thread bytes the profiler allocated at frame boundaries, left out of frame allocations
 		public long ProfilerBytes;
 		public Action FinishAfterGpu;
@@ -294,6 +301,13 @@ internal static partial class Profiler
 					ref var span = ref spans[stack[j].Index];
 					span.End = e.Ticks;
 					span.Incomplete |= j != i;
+
+					// Analytics retain slow calls. A short leaf can reuse its slot without changing any parent index.
+					if ( MinimumSpanTicks != 0 && stack[j].Index == spans.Count - 1 && e.Ticks - span.Start < MinimumSpanTicks )
+					{
+						spans.RemoveLast();
+						SpanCount--;
+					}
 				}
 				stack.RemoveRange( i, stack.Count - i );
 				break;
@@ -321,13 +335,14 @@ internal static partial class Profiler
 			throw new ArgumentOutOfRangeException( nameof( seconds ), "Capture duration must be between 0.05 and 10 seconds, or open-ended." );
 		if ( eventLimit < 2 || eventLimit > MaxEvents ) throw new ArgumentOutOfRangeException( nameof( eventLimit ) );
 
-		Scratch ??= new NativeEvent[RingCapacity];
-		ListenToLogs();
-		Drain( null ); // Discards old sessions and releases retired thread slots
-
 		int instanceLimit;
 		lock ( HistoryLock ) instanceLimit = ReserveInstances();
 		if ( instanceLimit == 0 ) throw new InvalidOperationException( "The captures open in the devtools profiler use the whole memory budget. Increase profiler_memory_mb." );
+
+		activeAnalytic?.StopProfile( "preempted" );
+		Scratch ??= new NativeEvent[RingCapacity];
+		ListenToLogs();
+		Drain( null ); // Discards old sessions and releases retired thread slots
 
 		var builder = new Builder
 		{
@@ -353,28 +368,34 @@ internal static partial class Profiler
 			throw;
 		}
 
-		builder.DroppedAtStart = Native.DroppedEvents();
-		// True whenever a native session is live, so threads claim their ring in Attach, not inside GC-suppressed Begin
-		IsRecording = true;
-		builder.Session = Native.Start();
 		_builder = builder;
-		ScopesActive = true;
-
-		if ( collector )
+		try
 		{
-			builder.Collector = new Thread( () => Collect( builder ) ) { IsBackground = true, Name = "Profiler collector" };
-			try { builder.Collector.Start(); }
-			catch
-			{
-				StopRecording();
-				_builder = null;
-				builder.GcPauses?.Dispose();
-				if ( builder.Archive is not null ) _ = Task.Run( builder.Archive.Abort );
-				throw;
-			}
+			StartRecording( builder, collector );
+		}
+		catch
+		{
+			StopRecording();
+			_builder = null;
+			builder.GcPauses?.Dispose();
+			if ( builder.Archive is not null ) _ = Task.Run( builder.Archive.Abort );
+			throw;
 		}
 
 		return builder.Completion.Task;
+	}
+
+	static void StartRecording( Builder builder, bool collector, int intervalMs = 1 )
+	{
+		builder.DroppedAtStart = Native.DroppedEvents();
+		// Threads claim their ring in Attach, before their first GC-suppressed Begin.
+		IsRecording = true;
+		builder.Session = Native.Start();
+		ScopesActive = true;
+
+		if ( !collector ) return;
+		builder.Collector = new Thread( () => Collect( builder, intervalMs ) ) { IsBackground = true, Name = "Profiler collector" };
+		builder.Collector.Start();
 	}
 
 	static void StopRecording()
@@ -384,14 +405,14 @@ internal static partial class Profiler
 		ScopesActive = Native.ScopesActive();
 	}
 
-	static void Collect( Builder builder )
+	static void Collect( Builder builder, int intervalMs )
 	{
 		try
 		{
 			while ( !builder.StopCollector.IsSet && !builder.Finished )
 			{
 				lock ( CollectorLock ) DrainMeasured( builder );
-				builder.StopCollector.Wait( 1 );
+				builder.StopCollector.Wait( intervalMs );
 			}
 		}
 		catch ( Exception e ) { builder.CollectorError = e; }
@@ -498,6 +519,7 @@ internal static partial class Profiler
 		try
 		{
 			_shuttingDown = true;
+			activeAnalytic?.StopProfile( "shutdown" );
 			StopCapture();
 			if ( _gpuDraining is { } draining )
 			{

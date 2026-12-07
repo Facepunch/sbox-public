@@ -372,7 +372,7 @@ public sealed class MeshObject : RenderObject
 	Matrix3x4[] boneMatrices = [];
 
 	/// <summary>
-	/// World-space bones by model index. Empty uses the bind pose at the object's transform.
+	/// World-space bones by model index. Empty draws its mesh rigid at the object's transform (<see cref="IsSkinned"/>).
 	/// Set <see cref="RenderObject.LocalBounds"/> to fit the pose; bones do not update bounds.
 	/// </summary>
 	public ReadOnlySpan<Transform> Bones => bones;
@@ -395,11 +395,15 @@ public sealed class MeshObject : RenderObject
 			matrices[i] = matrix;
 		}
 
+		var posed = boneMatrices.Length > 0;
 		boneMatrices = matrices;
 
 		// Set whole here: a pose written in place before it isn't taken over this one
 		posePending = false;
 		if ( changed ) Posed();
+
+		// Posed or not decides whether it's skinned (IsSkinned)
+		if ( posed != matrices.Length > 0 ) DrawChanged();
 	}
 
 	static bool SameMatrix( in Matrix3x4 a, in Matrix3x4 b ) => MemoryMarshal.AsBytes( new ReadOnlySpan<Matrix3x4>( in a ) ).SequenceEqual( MemoryMarshal.AsBytes( new ReadOnlySpan<Matrix3x4>( in b ) ) );
@@ -431,8 +435,10 @@ public sealed class MeshObject : RenderObject
 		if ( !posePending ) return;
 		posePending = false;
 		var changed = !MemoryMarshal.AsBytes( poseWritten.AsSpan() ).SequenceEqual( MemoryMarshal.AsBytes( boneMatrices.AsSpan() ) );
+		var posed = boneMatrices.Length > 0;
 		(boneMatrices, poseWritten) = (poseWritten, boneMatrices);
 		if ( changed ) Posed();
+		if ( posed != boneMatrices.Length > 0 ) DrawChanged();
 	}
 
 	/// <summary>
@@ -458,12 +464,15 @@ public sealed class MeshObject : RenderObject
 	internal ReadOnlySpan<Matrix3x4> BoneMatrices => boneMatrices;
 
 	/// <summary>
-	/// Whether it's drawn skinned, from bones - its mesh has a skeleton.
+	/// Whether it's drawn skinned, from bones: its mesh has a skeleton or morphs, and something poses, morphs or deforms it;
+	/// or its mesh is rigid and deformation volumes deform it, skinned with no weights by its transform.
+	/// One nothing does draws rigid at its transform, its vertices as they're stored, as a model placed as it is always has
+	/// (native's <c>BaseSceneObjectDesc</c>).
 	/// </summary>
 	internal bool IsSkinned
 	{
 		[MethodImpl( MethodImplOptions.AggressiveInlining )]
-		get => mesh is { IsSkinned: true };
+		get => mesh is { } drawn && (drawn.IsSkinned && (boneMatrices.Length > 0 || MorphSource is not null) || drawn.Deformable && DeformationVolumes.Length > 0);
 	}
 
 	/// <summary>

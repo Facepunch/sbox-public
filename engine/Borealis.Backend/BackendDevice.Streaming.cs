@@ -65,9 +65,13 @@ public sealed partial class BackendDevice
 	void FreeIdleReadAhead()
 	{
 		var due = Stopwatch.GetTimestamp() - (long)(ReadAheadSeconds * Stopwatch.Frequency);
-		foreach ( var entry in readMaterials )
+		// ConcurrentDictionary allocates an enumerator even when empty.
+		if ( !readMaterials.IsEmpty )
 		{
-			if ( entry.Value.ReadAt <= due ) readMaterials.TryRemove( entry );
+			foreach ( var entry in readMaterials )
+			{
+				if ( entry.Value.ReadAt <= due ) readMaterials.TryRemove( entry );
+			}
 		}
 
 		lock ( loadedTextures )
@@ -306,8 +310,8 @@ public sealed partial class BackendDevice
 	public bool CompilingShaders => CompilingStages || Gpu.DeferredPipelines.Pending > 0;
 
 	/// <summary>
-	/// <see cref="CompilingShaders"/> but for pipelines whose draws are skipped meanwhile: shader stages and surfaces being
-	/// compiled, and the compute pipelines a load queued ahead (<see cref="QueueLoadPipelines"/>).
+	/// <see cref="CompilingShaders"/> but for the pipelines the builders make: shader stages and surfaces being compiled, the
+	/// compute pipelines a load queued ahead (<see cref="QueueLoadPipelines"/>) and the parts of its materials' fallbacks.
 	/// </summary>
 	public bool CompilingStages => Passes.Compiling > 0 || (surfaces?.Compiling ?? 0) > 0 || LoadPipelinesPending;
 

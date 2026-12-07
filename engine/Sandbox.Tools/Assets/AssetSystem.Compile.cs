@@ -221,8 +221,26 @@ public static partial class AssetSystem
 		{
 			log.Trace( $"KeyValue format detected ({context.AbsolutePath}) - converting to json" );
 			var kv = EngineGlue.LoadKeyValues3( jsonString );
-			jsonString = EngineGlue.KeyValues3ToJson( kv.FindOrCreateMember( "data" ) );
-			kv.DeleteThis();
+			if ( kv.IsNull )
+			{
+				context.Fail( "Couldn't parse legacy KeyValues3 resource." );
+				return;
+			}
+
+			try
+			{
+				jsonString = EngineGlue.KeyValues3ToJson( kv.FindMember( "data" ) );
+			}
+			finally
+			{
+				kv.DeleteThis();
+			}
+
+			if ( string.IsNullOrEmpty( jsonString ) )
+			{
+				context.Fail( "Couldn't read the legacy KeyValues3 data member." );
+				return;
+			}
 		}
 
 		jsonString = await context.ScanJsonAsync( jsonString );

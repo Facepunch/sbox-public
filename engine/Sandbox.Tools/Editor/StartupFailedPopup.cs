@@ -260,7 +260,7 @@ file class DiagnosticWidget : Widget
 		menu.AddOption( $"Open in {CodeEditor.Title}", "edit", OpenInEditor );
 		if ( FilePath != null )
 		{
-			menu.AddOption( $"Show in Explorer", "drive_file_move", () => EditorUtility.OpenFileFolder( FilePath ) );
+			menu.AddOption( $"Show in Explorer", "drive_file_move", () => EditorUtility.OpenFolder( FilePath ) );
 		}
 		menu.AddSeparator();
 		menu.AddOption( $"Copy", "content_paste", () =>

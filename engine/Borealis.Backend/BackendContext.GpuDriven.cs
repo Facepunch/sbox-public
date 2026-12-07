@@ -1,6 +1,7 @@
-﻿using Borealis.Gpu;
+using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Shaders;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -14,6 +15,10 @@ namespace Borealis.Backend;
 internal sealed partial class BackendContext
 {
 	static readonly StringToken GpuDrivenConstantsName = new( "BorealisGpuDriven_t" );
+
+	// GPU-driven pipeline keys already observed ready on this context, avoiding per-batch cache.Get in steady state.
+	readonly HashSet<(ShaderVariant Variant, bool PerDraw, Format Color, Format Depth, int Samples, bool DepthOnly, bool Normals, ToolsPass Tools, OverlayStencil Stencil)> readyGpuDrivenStandIns = new();
+	long readyGpuDrivenStandInsGeneration;
 
 	/// <summary>The table slots <c>sbox/gpu_driven.slangh</c>'s <c>BorealisGpuDriven_t</c> holds (<see cref="HandFilledConstants"/>).</summary>
 	[StructLayout( LayoutKind.Sequential )]
@@ -391,6 +396,7 @@ internal sealed partial class BackendContext
 				if ( batch.TextureSize > 0 ) device.AskTextures( batch.Material, batch.TextureSize );
 
 				// A surface material: its own GPU-driven passes, in buckets of its own (BackendContext.Surfaces.cs)
+				var shadowTwoSided = batch.ShadowTwoSided && cull?.Shadow == true;
 				if ( batch.Material is SurfaceMaterial surface )
 				{
 					if ( tables.Churns( surface, null ) )
@@ -412,7 +418,7 @@ internal sealed partial class BackendContext
 						}
 
 						batchLighting[i] = lastLighting;
-						if ( SurfaceBucket( surface, shaderMode, batch.StripPixelShader || r.Color is null, batch.ObjectAttributes, lastKey, stencil, batch.Skinned, batch.VertexCache, batch.OwnAttributes, cull is null && batch.DrawIds ) is { } surfaceBucket )
+						if ( SurfaceBucket( surface, shaderMode, batch.StripPixelShader || r.Color is null, batch.ObjectAttributes, lastKey, stencil, batch.Skinned, batch.VertexCache, batch.OwnAttributes, cull is null && batch.DrawIds, shadowTwoSided ) is { } surfaceBucket )
 						{
 							surfaceBucket.Batches.Add( (surfacePooled.IndexPageSlot, i) );
 							device.Surfaces.CountGpuDriven();
@@ -471,6 +477,7 @@ internal sealed partial class BackendContext
 				comboLookup ??= name => LookupCombo( Token( name ) );
 				specializationLookup ??= name => Integer( Lookup( Token( name ) ) );
 				var variant = KeyedVariant( m, mode, gpuDriven: true, out var pending );
+				if ( shadowTwoSided ) variant = variant?.TwoSided;
 				pendingPrefix |= pending && i < prefix;
 				if ( variant?.Vertex?.Bytecode is null )
 				{
@@ -507,6 +514,51 @@ internal sealed partial class BackendContext
 				if ( device.GpuDrivenMaterialBuckets && !depthOnly && batch.OwnAttributes is null )
 				{
 					pixelMaterial = MaterialRecord( tables, m, variant.Pixel, geometry.UncompressedTangentFrame );
+				}
+
+				// While an eligible shader's GPU-driven pipeline (and generic fallback) are still building on the builders, kick
+				// off the build and leave this batch to the CPU-driven path so CompilingStandInFor draws it instead of skipping.
+				if ( device.CompilingStandIns && !device.WaitsForAllPipelines )
+				{
+					var shaderGen = device.Shaders.FilesGeneration;
+					if ( readyGpuDrivenStandInsGeneration != shaderGen )
+					{
+						readyGpuDrivenStandIns.Clear();
+						readyGpuDrivenStandInsGeneration = shaderGen;
+					}
+
+					var perDraw = pixelMaterial != 0;
+					var targetColor = noColor ? Format.Unknown : color;
+					var hasNormals = !noColor && color != Format.Unknown && r.Normals is not null;
+					var toolsPass = noColor || color == Format.Unknown ? ToolsPass.None : ToolsViewStage.ReadyPass( device.Shaders, ToolsPass );
+					var readyKey = (variant, perDraw, targetColor, depth, samples, depthOnly, hasNormals, toolsPass, stencil);
+					if ( !readyGpuDrivenStandIns.Contains( readyKey ) )
+					{
+						if ( device.Shaders.Modules?.CoveredByStandardSurface( shader ) != true )
+						{
+							readyGpuDrivenStandIns.Add( readyKey );
+						}
+						else
+						{
+							var pulledLayout = perDraw ? device.PulledLayoutMaterialPerDraw : device.PulledLayout;
+							var pipelineKey = new MaterialObjectCache.Key( m, variant, pulledLayout, targetColor, depth, samples, depthOnly, true, Normals: hasNormals, Tools: toolsPass, Stencil: stencil );
+							var materialObject = cache.Get( pipelineKey, immediate: false, (device, pulledLayout, pipelineKey, perDraw), static ( s, l ) => s.device.Pipeline( s.pipelineKey.Variant, s.pulledLayout, s.pipelineKey.Color, s.pipelineKey.Depth, s.pipelineKey.Samples, s.pipelineKey.DepthOnly, l.Sets, s.perDraw, normals: s.pipelineKey.Normals, tools: s.pipelineKey.Tools, stencil: s.pipelineKey.Stencil ) );
+							if ( Gpu.IsReady( materialObject.Pipeline ) )
+							{
+								readyGpuDrivenStandIns.Add( readyKey );
+							}
+							else
+							{
+#pragma warning disable CA2000 // The device keeps it with the material
+								if ( !cache.Fallback( materialObject.Pipeline ).IsValid && device.CompilingStandInFor( m ) is not null )
+#pragma warning restore CA2000
+								{
+									LeftCpuDriven( shader, mode, "pipeline compiling" );
+									continue;
+								}
+							}
+						}
+					}
 				}
 
 				var bucket = FindBucket( variant, batch.ObjectAttributes, lastKey, depthOnly, noColor, pixelMaterial, m, mode, stencil, batch.Skinned, batch.OwnAttributes );
@@ -947,7 +999,7 @@ internal sealed partial class BackendContext
 		var cullBatches = MemoryMarshal.Cast<uint, BatchRecord>( batchRecords );
 		var transformSlots = MemoryMarshal.Cast<byte, uint>( data.Slice( stagedTransforms, instanceFragments * 4 ) );
 		var slotsWritten = 0;
-		var movedWords = MemoryMarshal.Cast<byte, uint>( data.Slice( stagedTransforms + (movedOffset - transformSlotsOffset), filter ? totalFragments * 4 : 0 ) );
+		var movedTarget = MemoryMarshal.Cast<byte, uint>( data.Slice( stagedTransforms + (movedOffset - transformSlotsOffset), filter ? totalFragments * 4 : 0 ) );
 		var movedBase = (uint)(frameOffset + movedOffset);
 		var movedWritten = 0;
 
@@ -964,6 +1016,11 @@ internal sealed partial class BackendContext
 		// Keep the resident prefix first so its records and multi-draws form contiguous ranges. Ordered calls use
 		// stable per-fragment slots.
 		var checks = plan is null && prefixBuckets > 0 && cull.Plan is not null && UsesPlans && (compact || cull.KeepsOrder) ? new (GpuMaterial, ShaderParameters, ShaderVariant, int, int)[prefixBuckets] : null;
+
+		// A plan made here keeps a copy of its moved words, so they're written to pooled memory first and copied over after:
+		// reading them back from mapped memory, which is uncached, takes milliseconds for a list of many fragments
+		var movedScratch = checks is not null && filter ? ArrayPool<uint>.Shared.Rent( totalFragments ) : null;
+		var movedWords = movedScratch is not null ? movedScratch.AsSpan( 0, totalFragments ) : movedTarget;
 		var (prefixRecords, prefixWritten, prefixCompact, prefixRuns) = (0, 0, 0, 0);
 		try
 		{
@@ -1273,7 +1330,9 @@ internal sealed partial class BackendContext
 		}
 
 		if ( memoHits > 0 ) System.Threading.Interlocked.Add( ref device.GpuDrivenRecordMemoHits, memoHits );
+		if ( movedScratch is not null ) movedWords[..movedWritten].CopyTo( movedTarget );
 		if ( checks is not null ) KeepPlan( shaderMode, batches[..prefix], cull, color, depth, samples, totalFragments, checks, batchRecords[..(prefixRecords * (CullBatchBytes / 4))], drawn[..prefix], compacted, prefixWritten, prefixCompact, prefixRuns, filter ? movedWords : default, movedBase );
+		if ( movedScratch is not null ) ArrayPool<uint>.Shared.Return( movedScratch );
 		if ( device.GpuDrivenRecordLog is { } log )
 		{
 			lock ( log ) log.Add( batchRecords.ToArray() );
@@ -2040,7 +2099,7 @@ internal sealed partial class BackendContext
 	GpuDrivenPlan.CallKey PlanKey( StringToken shaderMode, in GpuDrivenCull cull, Format color, Format depth, int samples )
 	{
 		var (compact, _, visibility, ids, lists) = CullState( cull );
-		return new GpuDrivenPlan.CallKey( shaderMode.Value, color, depth, samples, recording.Color is null, ids, lists, visibility is not null, cull.KeepsOrder, cull.Filter, MeshletsFor( cull, ids ), MeshTasksNow( cull, compact, ids, visibility ), depth.HasStencil() ? OverlayStencil : OverlayStencil.None );
+		return new GpuDrivenPlan.CallKey( shaderMode.Value, color, depth, samples, recording.Color is null, ids, lists, visibility is not null, cull.KeepsOrder, cull.Filter, MeshletsFor( cull, ids ), MeshTasksNow( cull, compact, ids, visibility ), depth.HasStencil() ? OverlayStencil : OverlayStencil.None, cull.Shadow );
 	}
 
 	/// <summary>Plans must agree on the task-shader path because task runs have no index page.</summary>

@@ -44,7 +44,7 @@ public abstract partial class Component : Doo.IHost
 		{
 			if ( _doos[i].Doo != doo ) continue;
 
-			_doos[i].Stopped = true;
+			_doos[i].Stop();
 		}
 	}
 
@@ -57,7 +57,7 @@ public abstract partial class Component : Doo.IHost
 
 		for ( int i = _doos.Count - 1; i >= 0; i-- )
 		{
-			_doos[i].Stopped = true;
+			_doos[i].Stop();
 		}
 	}
 

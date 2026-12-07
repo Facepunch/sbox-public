@@ -93,6 +93,142 @@ public class ProfilerTests
 		Assert.AreEqual( 0, Profiler.DescribeDurations( [] ).Count );
 	}
 
+	/// <summary>
+	/// A nested CPU scope is visible in the analytic with its actual parent and no developer capture in history.
+	/// </summary>
+	[TestMethod]
+	public void AnalyticCollectsNestedScopesOnce()
+	{
+		var previous = Profiler.Latest;
+		using var analytic = new Profiler.Analytic( "test.profile", capture: true );
+		using ( Parent.Start() )
+		using ( ProfileScope.Open( "Test.Profiler.OneOff" ) )
+			Thread.Sleep( 24 );
+
+		analytic.Dispose();
+		var data = analytic.Record.Data;
+		Assert.AreEqual( "complete", data["profile_status"] );
+		var trace = System.Text.Json.JsonSerializer.SerializeToElement( data["trace"] );
+		var spans = trace.GetProperty( "spans" ).EnumerateArray().ToArray();
+		var parent = spans.Single( x => x.GetProperty( "name" ).GetString() == "Test.Profiler.Parent" );
+		var child = spans.Single( x => x.GetProperty( "name" ).GetString() == "Test.Profiler.OneOff" );
+		Assert.AreEqual( parent.GetProperty( "id" ).GetInt32(), child.GetProperty( "parent" ).GetInt32() );
+		Assert.AreEqual( "main", child.GetProperty( "lane" ).GetString() );
+		analytic.Complete( -1 );
+		Assert.IsTrue( (int)data["ms"] >= 20 );
+		Assert.AreSame( previous, Profiler.Latest );
+	}
+
+	/// <summary>
+	/// The analytic exports the longest 256 eligible calls and counts the shorter ones it omits.
+	/// </summary>
+	[TestMethod]
+	public void AnalyticExportsLongest256Calls()
+	{
+		using var analytic = new Profiler.Analytic( "test.span_limit", capture: true );
+		var start = NativeProfiler.Now();
+		var ticksPerMs = NativeProfiler.Frequency() / 1000;
+
+		for ( int ms = 20; ms < 280; ms++ )
+		{
+			analytic.Waits.Add( ($"wait.{ms}", start, start + (ulong)ms * ticksPerMs) );
+		}
+
+		analytic.Complete( 1000 );
+		var trace = System.Text.Json.JsonSerializer.SerializeToElement( analytic.Record.Data["trace"] );
+		var names = trace.GetProperty( "spans" ).EnumerateArray().Select( s => s.GetProperty( "name" ).GetString() ).ToArray();
+
+		CollectionAssert.AreEquivalent( Enumerable.Range( 24, 256 ).Select( ms => $"wait.{ms}" ).ToArray(), names );
+		Assert.AreEqual( 4, trace.GetProperty( "dropped" ).GetInt32() );
+	}
+
+	/// <summary>
+	/// Only waits that meet the configured minimum count towards the span limit and dropped count.
+	/// </summary>
+	[TestMethod]
+	public void AnalyticFiltersByDurationBeforeApplyingSpanLimit()
+	{
+		using var analytic = new Profiler.Analytic( "test.custom_limits", capture: true, maxSpans: 2, minimumSpanMs: 6 );
+		var start = NativeProfiler.Now();
+
+		for ( ulong ms = 5; ms <= 8; ms++ )
+		{
+			analytic.Waits.Add( ($"wait.{ms}", start, start + NativeProfiler.Frequency() * ms / 1000) );
+		}
+
+		analytic.Complete( 1000 );
+		var trace = System.Text.Json.JsonSerializer.SerializeToElement( analytic.Record.Data["trace"] );
+		var names = trace.GetProperty( "spans" ).EnumerateArray().Select( s => s.GetProperty( "name" ).GetString() ).ToArray();
+
+		CollectionAssert.AreEquivalent( new[] { "wait.7", "wait.8" }, names );
+		Assert.AreEqual( 1, trace.GetProperty( "dropped" ).GetInt32() );
+	}
+
+	/// <summary>
+	/// Starting a developer capture takes ownership of the native recorder until the developer stops it.
+	/// </summary>
+	[TestMethod]
+	public void DeveloperCaptureTakesPriorityOverAnalytic()
+	{
+		using var analytic = new Profiler.Analytic( "test.preempt", capture: true );
+		var capture = StartCapture( float.PositiveInfinity );
+		using ( var busy = new Profiler.Analytic( "test.busy", capture: true ) )
+			Assert.AreEqual( "busy", busy.Record.Data["profile_status"] );
+
+		analytic.Dispose();
+		Assert.AreEqual( "preempted", analytic.Record.Data["profile_status"] );
+		Assert.IsTrue( Profiler.IsRecording );
+		Profiler.StopCapture();
+		capture.GetAwaiter().GetResult();
+	}
+
+	/// <summary>
+	/// Rejecting a developer capture for lack of memory leaves the startup recorder running.
+	/// </summary>
+	[TestMethod]
+	public void RejectedDeveloperCapturePreservesAnalytic()
+	{
+		using var analytic = new Profiler.Analytic( "test.rejected", capture: true );
+		var budget = Profiler.MemoryBudgetMegabytes;
+		try
+		{
+			Profiler.MemoryBudgetMegabytes = 0;
+			Assert.ThrowsException<InvalidOperationException>( () => StartCapture() );
+		}
+		finally
+		{
+			Profiler.MemoryBudgetMegabytes = budget;
+		}
+
+		analytic.Dispose();
+		Assert.AreEqual( "complete", analytic.Record.Data["profile_status"] );
+	}
+
+	/// <summary>
+	/// A wait can cover several CPU scopes without becoming their parent or ending twice.
+	/// </summary>
+	[TestMethod]
+	public void AnalyticWaitHasItsOwnLane()
+	{
+		using var analytic = new Profiler.Analytic( "test.wait", capture: true );
+		var release = Profiler.StartAnalyticWait( "Test.Wait" );
+		using ( Parent.Start() )
+			Thread.Sleep( 24 );
+
+		release();
+		release();
+		analytic.Dispose();
+
+		var trace = System.Text.Json.JsonSerializer.SerializeToElement( analytic.Record.Data["trace"] );
+		var spans = trace.GetProperty( "spans" ).EnumerateArray().ToArray();
+		var wait = spans.Single( s => s.GetProperty( "name" ).GetString() == "Test.Wait" );
+		var cpu = spans.Single( s => s.GetProperty( "name" ).GetString() == "Test.Profiler.Parent" );
+		Assert.AreEqual( "wait", wait.GetProperty( "lane" ).GetString() );
+		Assert.AreEqual( 0, wait.GetProperty( "parent" ).GetInt32() );
+		Assert.AreEqual( 0, cpu.GetProperty( "parent" ).GetInt32() );
+		Assert.IsTrue( wait.GetProperty( "duration_ms" ).GetInt32() >= cpu.GetProperty( "duration_ms" ).GetInt32() );
+	}
+
 	[TestInitialize]
 	public void Initialize()
 	{
@@ -417,7 +553,10 @@ public class ProfilerTests
 		Profiler.Update( frameBoundary: true );
 		Assert.IsTrue( Profiler.IsRecording );
 		Profiler.StopCapture();
-		Assert.AreEqual( 1, task.GetAwaiter().GetResult().Spans.Length );
+
+		// A GC pause during the capture contributes its own span.
+		var capture = task.GetAwaiter().GetResult();
+		Assert.IsFalse( Named( capture, "Test.Profiler.Parent" ).Incomplete );
 
 		var limited = Profiler.StartCapture( float.PositiveInfinity, eventLimit: 64, collector: false );
 		for ( int i = 0; i < 1000; i++ ) { using var scope = Parent.Start(); }

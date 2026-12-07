@@ -1,0 +1,31 @@
+@import "_palette.scss";
+
+.scene-reference
+{
+	align-items: center;
+	flex-shrink: 0;
+	height: 32px;
+	padding-right: 3px;
+	background-color: $raised;
+	border: 1px solid $line;
+	border-radius: 4px;
+
+	&:hover { border-color: $text-faint; }
+	&.drop-target { border-color: $accent; background-color: $selection; }
+	.target-field { flex-grow: 1; min-width: 0; height: 100%; align-items: center; gap: 7px; padding: 0 6px; font-size: 12px; }
+	.target-field .button-right-column { flex-grow: 1; min-width: 0; }
+	.target-field .button-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.target-field .icon { color: $accent; font-size: 15px; flex-shrink: 0; }
+	.target-field.unassigned, .target-field .target-picker-icon { color: $text-muted; }
+	.target-field .target-picker-icon { font-size: 14px; }
+}
+
+.style-light .scene-reference
+{
+	background-color: $l-raised;
+	border-color: $l-line;
+	&:hover { border-color: $l-text-faint; }
+	&.drop-target { border-color: $accent-active; background-color: rgba( $accent, 0.25 ); }
+	.target-field .icon { color: $accent-active; }
+	.target-field.unassigned, .target-field .target-picker-icon { color: $l-text-muted; }
+}

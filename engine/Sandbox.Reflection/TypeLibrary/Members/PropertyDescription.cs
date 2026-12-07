@@ -13,6 +13,15 @@ public sealed class PropertyDescription : MemberDescription
 
 	internal PropertyInfo PropertyInfo => MemberInfo as PropertyInfo;
 
+	private bool _hasVisibleAccessor;
+	internal bool HasPrivateAccessor { get; private set; }
+	internal MethodInfo BaseGetDefinition { get; private set; }
+	internal MethodInfo BaseSetDefinition { get; private set; }
+
+	internal override bool IsInheritable => !IsStatic && _hasVisibleAccessor;
+
+	internal override bool CanShareDirectly => base.CanShareDirectly && !HasPrivateAccessor;
+
 	internal static PropertyDescription Create( PropertyInfo i, TypeDescription td, MemberDescription previous, PropertyDescription inherited )
 	{
 		PropertyDescription o = previous as PropertyDescription;
@@ -41,6 +50,10 @@ public sealed class PropertyDescription : MemberDescription
 
 		IsGetMethodPublic = x.GetMethod?.IsPublic ?? false;
 		IsSetMethodPublic = x.SetMethod?.IsPublic ?? false;
+		_hasVisibleAccessor = (x.GetMethod is { IsPrivate: false }) || (x.SetMethod is { IsPrivate: false });
+		HasPrivateAccessor = (x.GetMethod is { IsPrivate: true }) || (x.SetMethod is { IsPrivate: true });
+		BaseGetDefinition = x.GetMethod is { IsVirtual: true } getMethod ? getMethod.GetBaseDefinition() : null;
+		BaseSetDefinition = x.SetMethod is { IsVirtual: true } setMethod ? setMethod.GetBaseDefinition() : null;
 
 		IsSetMethodInitOnly = x.SetMethod?.ReturnParameter?.GetRequiredCustomModifiers()?.Contains( typeof( System.Runtime.CompilerServices.IsExternalInit ) ) == true;
 
@@ -60,11 +73,22 @@ public sealed class PropertyDescription : MemberDescription
 		PropertyType = inherited.PropertyType;
 		IsGetMethodPublic = inherited.IsGetMethodPublic;
 		IsSetMethodPublic = inherited.IsSetMethodPublic;
+		_hasVisibleAccessor = inherited._hasVisibleAccessor;
+		HasPrivateAccessor = inherited.HasPrivateAccessor;
+		BaseGetDefinition = inherited.BaseGetDefinition;
+		BaseSetDefinition = inherited.BaseSetDefinition;
 		IsSetMethodInitOnly = inherited.IsSetMethodInitOnly;
 		IsStatic = inherited.IsStatic;
 		IsPublic = inherited.IsPublic;
 		IsFamily = inherited.IsFamily;
 		IsIndexer = inherited.IsIndexer;
+	}
+
+	internal override void Dispose()
+	{
+		base.Dispose();
+		BaseGetDefinition = null;
+		BaseSetDefinition = null;
 	}
 
 	// A private accessor of a base property is hidden when reflected through the derived type, so only share when both see the same accessors

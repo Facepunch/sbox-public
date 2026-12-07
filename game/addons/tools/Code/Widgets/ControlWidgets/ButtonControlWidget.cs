@@ -14,16 +14,6 @@ public class ButtonControlWidget : ControlWidget
 		Layout.AddSpacingCell( 147f );
 		Layout.Margin = 2f;
 
-		var props = new List<SerializedProperty>();
-		if ( property.IsMultipleValues )
-		{
-			props = property.MultipleProperties.ToList();
-		}
-		else
-		{
-			props.Add( property );
-		}
-
 		if ( property.TryGetAttribute<ButtonAttribute>( out var attr ) )
 		{
 			var name = string.IsNullOrEmpty( attr.Title ) ? property.DisplayName : attr.Title;
@@ -37,7 +27,7 @@ public class ButtonControlWidget : ControlWidget
 				var session = SceneEditorSession.Resolve( property.GetContainingGameObject() ) ?? SceneEditorSession.Active;
 				using ( session.Scene.Push() )
 				{
-					foreach ( var prop in props )
+					foreach ( var prop in property.MultipleProperties )
 					{
 						prop.Invoke();
 					}
@@ -49,11 +39,12 @@ public class ButtonControlWidget : ControlWidget
 				m.AddOption( "Jump to code", "code", action: () => CodeEditor.OpenFile( property.SourceFile, property.SourceLine ) );
 				m.OpenAtCursor();
 			};
-			button.ToolTip = property.Description;
+
+			var requiredParameter = property.RequiredParameterName;
+			button.Enabled = requiredParameter is null;
+			button.ToolTip = requiredParameter is null ? property.Description : $"This method requires an argument for '{requiredParameter}'.";
 			button.FixedHeight = Theme.RowHeight;
 			button.HorizontalSizeMode = SizeMode.CanGrow;
-			if ( !ReadOnly )
-				button.Enabled = !ReadOnly;
 			Layout.Add( button );
 		}
 

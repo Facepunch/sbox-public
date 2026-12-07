@@ -55,14 +55,6 @@ internal partial class NativeWriter
 			WriteLine( $"// {c.ManagedNameWithNamespace}" );
 			WriteLine( "// " );
 
-			if ( !c.Native && !c.Static )
-			{
-				foreach ( string ns in c.NativeNamespace.Split( ":", StringSplitOptions.RemoveEmptyEntries ) )
-				{
-					StartBlock( $"namespace {ns}" );
-				}
-			}
-
 			foreach ( Function f in c.Functions )
 			{
 				IEnumerable<string> nativeArgs = f.Parameters.Select( x => $"{x.NativeType} {x.Name}" );
@@ -94,14 +86,6 @@ internal partial class NativeWriter
 				}
 				Write( " }" );
 				WriteLine( "" );
-			}
-
-			if ( !c.Native && !c.Static )
-			{
-				foreach ( string ns in c.NativeNamespace.Split( ":", StringSplitOptions.RemoveEmptyEntries ) )
-				{
-					EndBlock();
-				}
 			}
 
 			WriteLine();

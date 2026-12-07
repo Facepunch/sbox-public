@@ -1,7 +1,7 @@
 namespace Sandbox.Diagnostics;
 
 /// <summary>
-/// GPU profiler stats collected from the scene system timestamp manager
+/// GPU profiler stats from Borealis.Vulkan's pass timer
 /// </summary>
 public static class GpuProfilerStats
 {
@@ -151,6 +151,9 @@ public static class GpuProfilerStats
 	/// <summary>A timed GPU scope of another device's frame: a command list, or a pass or other work inside one.</summary>
 	internal readonly record struct GpuScope( string Name, bool List, double Start, double End )
 	{
+		/// <summary>Whether it ran on the compute queue.</summary>
+		public bool Compute { get; init; }
+
 		public double Ms => End - Start;
 	}
 
@@ -195,7 +198,7 @@ public static class GpuProfilerStats
 			for ( int i = 0; i < timings.Count; i++ )
 			{
 				var timing = timings[i];
-				_borealisScopes.Add( new GpuScope( timing.Name, timing.Kind == Borealis.Backend.PassTimer.ScopeKind.List, timing.Start, timing.End ) );
+				_borealisScopes.Add( new GpuScope( timing.Name, timing.Kind == Borealis.Backend.PassTimer.ScopeKind.List, timing.Start, timing.End ) { Compute = timing.Compute } );
 			}
 		}
 
@@ -232,13 +235,13 @@ public static class GpuProfilerStats
 		{
 			while ( open.Count > 0 && scopes[open[^1]].End <= scope.Start ) open.RemoveAt( open.Count - 1 );
 
-			// Under the innermost open scope that holds all of it. Lists on one queue run one after another, but another
-			// queue's list (async compute), or a list of the next frame's submitted while the last one's ran, can start inside
-			// one and end past it: nested there, its parent wouldn't contain it, and the timeline would drop the whole frame
+			// Under the innermost open scope of its queue that holds all of it. Lists on one queue run one after another, but
+			// a list of the next frame's submitted while the last one's ran can start inside one and end past it: nested there,
+			// its parent wouldn't contain it, and the timeline would drop the whole frame
 			var parent = -1;
 			for ( int k = open.Count - 1; k >= 0; k-- )
 			{
-				if ( scopes[open[k]].End < scope.End ) continue;
+				if ( scopes[open[k]].Compute != scope.Compute || scopes[open[k]].End < scope.End ) continue;
 				parent = open[k];
 				break;
 			}

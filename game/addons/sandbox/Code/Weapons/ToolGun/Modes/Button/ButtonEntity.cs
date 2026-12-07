@@ -19,7 +19,7 @@ public enum ButtonMode
 [Pip( PipCategory.Control ), Icon( "touch_app" )]
 public sealed class ButtonEntity : Component, Component.IPressable
 {
-	[Property, Sync, Hide, SignalOutput( Default = true ), Title( "#tool.signal.pressed" )]
+	[Property, Sync( SyncFlags.FromHost ), Hide, SignalOutput.Bool( Default = true ), Title( "#tool.signal.pressed" )]
 	public SignalOutput Pressed { get; set; } = new();
 
 	[Property, Sync, ClientEditable, Group( "#tool.setting.group.behavior" ), Title( "#tool.setting.mode" ), Order( 0 )]

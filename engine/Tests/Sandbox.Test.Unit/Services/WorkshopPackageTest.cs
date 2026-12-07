@@ -30,6 +30,28 @@ public class WorkshopPackageTest
 	}
 
 	/// <summary>
+	/// Only snapshots fresh enough for the install check can replace a per-item Steam request.
+	/// </summary>
+	[TestMethod]
+	public void InstallChecksRequireRecentWorkshopDetails()
+	{
+		var cache = new Storage.WorkshopItemCache();
+		var item = new Storage.QueryItem { Id = 123, Title = "Addon" };
+		var cutoff = Storage.WorkshopItemCache.OldestResponse( 30 );
+
+		cache.Store( [item], cutoff - 1 );
+		Assert.IsNotNull( cache.Find( item.Id ) );
+		Assert.IsNull( cache.Find( item.Id, cutoff ) );
+
+		cache.Store( [item], cutoff );
+		Assert.IsNotNull( cache.Find( item.Id, cutoff ) );
+		Assert.IsNull( cache.Find( 456, cutoff ) );
+
+		cache.MarkChanged( [item.Id] );
+		Assert.IsNull( cache.Find( item.Id, cutoff ) );
+	}
+
+	/// <summary>
 	/// A query already in flight or permitted to use older Steam data cannot overwrite a confirmed edit.
 	/// </summary>
 	[TestMethod]

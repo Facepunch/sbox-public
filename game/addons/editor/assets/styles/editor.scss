@@ -274,6 +274,17 @@ $control-gap: 4px;
 .iconbutton:active { background-color: $ground; transform: scale( 0.94 ); }
 .iconbutton .icon { font-size: 16px; }
 
+.iconbutton.compact
+{
+	width: 24px;
+	height: 24px;
+	border: 0;
+	border-radius: 3px;
+	background-color: transparent;
+}
+.iconbutton.compact:hover { background-color: $raised-hover; }
+.iconbutton.compact .icon { font-size: 14px; }
+
 .primarybutton
 {
 	flex-shrink: 0;
@@ -882,6 +893,8 @@ EnumControl > .buttongroup
 
 .style-light .iconbutton { background-color: $l-raised; border-color: $l-line; color: $l-text-muted; }
 .style-light .iconbutton:hover { background-color: $l-raised-hover; color: $l-text; }
+.style-light .iconbutton.compact { background-color: transparent; }
+.style-light .iconbutton.compact:hover { background-color: $l-raised-hover; }
 .style-light .iconbutton:active { background-color: $l-line; }
 .style-light .flatbutton:active { background-color: $l-line; }
 .style-light .titlebar .windowbutton:active { background-color: $l-raised-hover; }

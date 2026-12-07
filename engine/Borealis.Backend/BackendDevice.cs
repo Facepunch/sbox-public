@@ -787,6 +787,13 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	/// <summary>The plans kept for a resident list, made the first time.</summary>
 	internal GpuDrivenPlans PlansFor( object list ) => gpuDrivenPlans.GetValue( list, static _ => new() );
 
+	/// <summary>Retire a dropped list's plans, so the next frame frees their buffers (<see cref="ResidentCullState.BeginFrame"/>).</summary>
+	internal override void ReleaseResidentList( object list )
+	{
+		if ( gpuDrivenPlans.TryGetValue( list, out var plans ) ) plans.RetireAll();
+		gpuDrivenPlans.Remove( list );
+	}
+
 	/// <summary>When set, a copy of each GPU-culled call's batch records, for tests.</summary>
 	internal List<uint[]> GpuDrivenRecordLog { get; set; }
 
@@ -948,6 +955,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		Shaders.IsSlangCompiled = Borealis.Slang.ShaderFormat.IsSlangCompiledFile;
 		SlangPasses = SlangPassesByDefault;
 		Defaults = new ShaderDefaults( gpu );
+		Shaders.ModuleVariantCreated = QueueVariantGenericParts;
 
 		// Bindless buffers shaders may read: nothing animated, no pipeline texture indices
 		gpu.SetBindlessBuffer( ShaderAbi.BindlessVertexCache, Defaults.Storage );
@@ -2464,7 +2472,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	readonly ConditionalWeakTable<BackendMaterial, CompilingStandIn> compilingStandIns = new();
 
 	/// <summary>
-	/// Use the standard surface with the material's own inputs while an eligible opaque package shader compiles. Cache the
+	/// Use the standard surface with the material's own inputs while an eligible opaque shader compiles. Cache the
 	/// stand-in per material layout and retry unknown pixel state as stages compile.
 	/// </summary>
 	internal SurfaceMaterial CompilingStandInFor( BackendMaterial material )
@@ -2478,11 +2486,11 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			if ( compilingStandIns.TryGetValue( material, out known ) && known.Current( version, compiled ) ) return known.Material;
 			SurfaceMaterial made = null;
 			var decided = true;
-			if ( material.File is { } file && material.Shader is { Outdated: not null, Modes.Count: > 0 } shader && Shaders.Modules is { } modules && modules.CoveredByStandardSurface( shader ) && Surfaces.HasConversions )
+			if ( material.Shader is { Modes.Count: > 0 } shader && Shaders.Modules is { } modules && modules.CoveredByStandardSurface( shader ) && Surfaces.HasConversions )
 			{
 				var state = Shaders.PixelState( shader, shader.Modes[0].Name, material.Features );
 				if ( state is null ) decided = false;
-				else if ( !state.Translucent ) made = StandInSurface( material, file );
+				else if ( !state.Translucent ) made = StandInSurface( material );
 			}
 
 			compilingStandIns.AddOrUpdate( material, new CompilingStandIn( version, decided, compiled, made ) );
@@ -2491,16 +2499,126 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	}
 
 	/// <summary>
-	/// <paramref name="material"/>'s file drawn as the standard surface (<see cref="CompilingStandInFor"/>), each texture the
-	/// one the material binds for the shader variable the file names it for: what the material draws with, set in code or
-	/// not, rather than the file's path read again.
+	/// <paramref name="material"/> drawn as the standard surface (<see cref="CompilingStandInFor"/>), using the material's
+	/// bound 2D textures (aliasing common color/normal names when <c>g_tColor</c>/<c>g_tNormal</c> aren't bound) and values,
+	/// whether loaded from a <c>.vmat</c> file or created in code.
 	/// </summary>
-	internal SurfaceMaterial StandInSurface( BackendMaterial material, MaterialFile file )
+	internal SurfaceMaterial StandInSurface( BackendMaterial material, MaterialFile file = null )
 	{
-		var standard = new MaterialFile { Name = file.Name, Shader = CompilingStandInShader, Ints = file.Ints, Floats = file.Floats, Vectors = file.Vectors, Textures = file.Textures, IntAttributes = file.IntAttributes, ShaderVersion = file.ShaderVersion };
+		file ??= material.File;
 		var textures = material.Textures;
-		return Converted( $"{material.Name} (stand-in)", standard, loadTexture: ( variable, _ ) => variable is not null && textures.TryGetValue( variable, out var bound ) && bound is { IsValid: true } ? bound : null );
+
+		var ints = file?.Ints is { Count: > 0 } fi ? new Dictionary<string, int>( fi, StringComparer.OrdinalIgnoreCase ) : new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
+		if ( material.Shader?.Features?.StaticCombos is { Length: > 0 } combos && material.Features is { Length: > 0 } featureValues )
+		{
+			var count = Math.Min( combos.Length, featureValues.Length );
+			for ( int i = 0; i < count; i++ )
+			{
+				if ( featureValues[i] != 0 ) ints[combos[i].Name] = featureValues[i];
+			}
+		}
+
+		var floats = file?.Floats is { Count: > 0 } ff ? new Dictionary<string, float>( ff, StringComparer.OrdinalIgnoreCase ) : new Dictionary<string, float>( StringComparer.OrdinalIgnoreCase );
+		var vectors = file?.Vectors is { Count: > 0 } fv ? new Dictionary<string, float[]>( fv, StringComparer.OrdinalIgnoreCase ) : new Dictionary<string, float[]>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var (name, value) in material.CodeValues )
+		{
+			if ( value is null || value.Length == 0 ) continue;
+			if ( value.Length == 1 ) floats[name] = value[0];
+			else vectors[name] = value;
+		}
+
+		var fileTextures = file?.Textures is { Count: > 0 } ft ? new Dictionary<string, string>( ft, StringComparer.OrdinalIgnoreCase ) : new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var (name, bound) in textures )
+		{
+			if ( IsStandInTexture2D( bound ) && !fileTextures.ContainsKey( name ) ) fileTextures[name] = name;
+		}
+
+		var colorFallback = HasStandInTexture2D( textures, "g_tColor" ) ? null : FindStandInColor( textures );
+		if ( colorFallback is not null ) fileTextures["g_tColor"] = colorFallback.Name ?? "stand-in";
+		var normalFallback = HasStandInTexture2D( textures, "g_tNormal" ) ? null : FindStandInNormal( textures );
+		if ( normalFallback is not null ) fileTextures["g_tNormal"] = normalFallback.Name ?? "stand-in";
+
+		GpuTexture Load( string variable, string _ )
+		{
+			if ( variable is null ) return null;
+			if ( textures.TryGetValue( variable, out var bound ) && IsStandInTexture2D( bound ) ) return bound;
+			if ( string.Equals( variable, "g_tColor", StringComparison.OrdinalIgnoreCase ) ) return colorFallback;
+			if ( string.Equals( variable, "g_tNormal", StringComparison.OrdinalIgnoreCase ) ) return normalFallback;
+			return null;
+		}
+
+		var standard = new MaterialFile
+		{
+			Name = file?.Name ?? material.Name,
+			Shader = CompilingStandInShader,
+			Ints = ints,
+			Floats = floats,
+			Vectors = vectors,
+			Textures = fileTextures,
+			IntAttributes = file?.IntAttributes ?? new Dictionary<string, int>(),
+			ShaderVersion = file?.ShaderVersion ?? 0,
+		};
+
+#pragma warning disable CA2000 // Returned to the caller, which caches it with the material
+		if ( Converted( $"{material.Name} (stand-in)", standard, loadTexture: Load ) is { } converted ) return converted;
+#pragma warning restore CA2000
+
+		// A custom shader's feature value may fall outside complex.shader's range: retry with only safe render features.
+		var safeInts = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
+		if ( ints.TryGetValue( "F_ALPHA_TEST", out var alphaTest ) && alphaTest != 0 ) safeInts["F_ALPHA_TEST"] = 1;
+		if ( ints.TryGetValue( BackendMaterial.RenderBackfaces, out var backfaces ) && backfaces != 0 ) safeInts[BackendMaterial.RenderBackfaces] = 1;
+		var minimal = new MaterialFile
+		{
+			Name = standard.Name,
+			Shader = CompilingStandInShader,
+			Ints = safeInts,
+			Floats = floats,
+			Vectors = vectors,
+			Textures = fileTextures,
+			IntAttributes = standard.IntAttributes,
+			ShaderVersion = standard.ShaderVersion,
+		};
+		return Converted( $"{material.Name} (stand-in)", minimal, loadTexture: Load );
 	}
+
+	static bool IsStandInTexture2D( BackendTexture texture ) => texture is { IsValid: true, Dimension: TextureDimension.Texture2D, IsArray: false };
+
+	static bool HasStandInTexture2D( IReadOnlyDictionary<string, BackendTexture> textures, string name ) =>
+		textures.TryGetValue( name, out var bound ) && IsStandInTexture2D( bound );
+
+	static BackendTexture FindStandInColor( IReadOnlyDictionary<string, BackendTexture> textures )
+	{
+		BackendTexture fallback = null;
+		foreach ( var (name, texture) in textures )
+		{
+			if ( !IsStandInTexture2D( texture ) ) continue;
+			if ( (ContainsWord( name, "Color" ) || ContainsWord( name, "Albedo" ) || ContainsWord( name, "Diffuse" ) || ContainsWord( name, "Base" ))
+				&& !ContainsWord( name, "Mask" ) && !ContainsWord( name, "Tint" ) && !ContainsWord( name, "Lightmap" ) && !ContainsWord( name, "Detail" ) )
+				return texture;
+			if ( fallback is null && !IsAuxiliaryTextureName( name ) ) fallback = texture;
+		}
+
+		return fallback;
+	}
+
+	static BackendTexture FindStandInNormal( IReadOnlyDictionary<string, BackendTexture> textures )
+	{
+		foreach ( var (name, texture) in textures )
+		{
+			if ( IsStandInTexture2D( texture ) && (ContainsWord( name, "Normal" ) || ContainsWord( name, "Bump" )) ) return texture;
+		}
+
+		return null;
+	}
+
+	static bool IsAuxiliaryTextureName( string name ) =>
+		ContainsWord( name, "Normal" ) || ContainsWord( name, "Bump" ) || ContainsWord( name, "Rough" ) || ContainsWord( name, "Metal" )
+		|| ContainsWord( name, "Mask" ) || ContainsWord( name, "AO" ) || ContainsWord( name, "Spec" ) || ContainsWord( name, "Env" )
+		|| ContainsWord( name, "Lightmap" ) || ContainsWord( name, "Detail" ) || ContainsWord( name, "Flow" ) || ContainsWord( name, "Warp" )
+		|| ContainsWord( name, "Noise" ) || ContainsWord( name, "Scene" ) || ContainsWord( name, "Depth" ) || ContainsWord( name, "Shadow" )
+		|| ContainsWord( name, "Opacity" ) || ContainsWord( name, "Phong" );
+
+	static bool ContainsWord( string name, string word ) => name.Contains( word, StringComparison.OrdinalIgnoreCase );
 
 	/// <summary>A material file of a shader that sets nothing: the shader's (the surface's) defaults.</summary>
 	static MaterialFile EmptyMaterial( string shader ) => new()
@@ -2925,12 +3043,85 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		else if ( state is { StencilTest: true } ) list.SetStencilReference( (byte)state.StencilReference );
 	}
 
+	int waitForSurfacePipelines, waitForAllPipelines;
+
+	/// <summary>Whether surface pipelines should be built/waited immediately rather than deferred (e.g. during <c>RenderToBitmap</c>).</summary>
+	internal bool WaitsForSurfacePipelines => Volatile.Read( ref waitForSurfacePipelines ) > 0;
+
+	/// <summary>Whether all graphics pipelines (including custom/pass-module shaders) should be built/waited immediately.</summary>
+	internal bool WaitsForAllPipelines => Volatile.Read( ref waitForAllPipelines ) > 0;
+
+	/// <summary>
+	/// Ensure graphics pipelines asked for during a one-shot render (such as <c>RenderToBitmap</c>) aren't skipped as
+	/// unready. With <paramref name="includeCustomShaders"/> false, surface pipelines (and compiling stand-ins) build
+	/// immediately while cold custom shaders still compile in the background.
+	/// </summary>
+	public PipelineWaitScope WaitForPipelinesScope( bool includeCustomShaders )
+	{
+		Interlocked.Increment( ref waitForSurfacePipelines );
+		PassModules.WaitAllScope modules = default;
+		if ( includeCustomShaders )
+		{
+			Interlocked.Increment( ref waitForAllPipelines );
+			modules = Passes.WaitAll();
+		}
+
+		return new PipelineWaitScope( this, includeCustomShaders, modules );
+	}
+
+	/// <summary>Ends <see cref="WaitForPipelinesScope"/>.</summary>
+	public readonly struct PipelineWaitScope : IDisposable
+	{
+		readonly BackendDevice device;
+		readonly bool all;
+		readonly PassModules.WaitAllScope modules;
+
+		internal PipelineWaitScope( BackendDevice device, bool all, PassModules.WaitAllScope modules )
+		{
+			this.device = device;
+			this.all = all;
+			this.modules = modules;
+		}
+
+		/// <summary>Ends the scope.</summary>
+		public void Dispose()
+		{
+			if ( device is null ) return;
+			if ( all )
+			{
+				modules.Dispose();
+				Interlocked.Decrement( ref device.waitForAllPipelines );
+			}
+
+			Interlocked.Decrement( ref device.waitForSurfacePipelines );
+		}
+	}
+
+	/// <summary>Whether background shader compilation or deferred Vulkan pipeline building is currently in flight.</summary>
+	public bool HasPendingShaderWork => Gpu.DeferredPipelines.Pending > 0 || Passes.Compiling > 0 || Surfaces.Compiling > 0;
+
+	long ShaderProgress => (long)Gpu.DeferredPipelines.Made + Gpu.DeferredPipelines.Failed + Passes.Completed + Surfaces.ReadyVersion;
+
+	/// <summary>
+	/// Wait off the calling thread until at least one background shader or pipeline build finishes, or all pending work drains.
+	/// </summary>
+	public async System.Threading.Tasks.Task WaitForPendingShadersAsync( CancellationToken cancellation = default )
+	{
+		var before = ShaderProgress;
+		while ( HasPendingShaderWork && ShaderProgress == before )
+		{
+			cancellation.ThrowIfCancellationRequested();
+			await System.Threading.Tasks.Task.Delay( 50, cancellation ).ConfigureAwait( false );
+		}
+	}
+
 	/// <summary>
 	/// Cache the variant's pipeline for the supplied layout and targets. Mesh and instance data use streams 0 and 1.
 	/// Missing or incompatible inputs use stream 2, or stream 4 when vertex-cache IDs occupy streams 2 and 3.
 	/// </summary>
 	internal PipelineHandle Pipeline( ShaderVariant variant, VertexLayout layout, Format color, Format depth, int samples, bool depthOnly, BindingLayoutHandle[] sets = null, bool materialPerDraw = false, bool ids = false, ShaderVariant stateFrom = null, bool normals = false, ToolsPass tools = ToolsPass.None, OverlayStencil stencil = OverlayStencil.None, bool waits = false )
 	{
+		waits |= WaitsForAllPipelines;
 		normals &= color != Format.Unknown && !ids;
 		tools = ids || color == Format.Unknown ? ToolsPass.None : ToolsViewStage.ReadyPass( Shaders, tools );
 		if ( !depth.HasStencil() ) stencil = OverlayStencil.None;
@@ -3001,8 +3192,8 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 			FitOutputs( ref info, variant.Pixel );
 
-			// A draw never waits for it, skipped until workers have made it, unless it must draw
-			info.SkipUntilReady = !waits;
+			// Made on the builders, a draw drawing its generic sibling meanwhile or waiting, unless it must be made here
+			info.MadeOnBuilders = !waits;
 			using ( Zones.PipelineCreate.Start() ) pipeline = Gpu.CreateGraphicsPipeline( info );
 			pipelines[key] = pipeline;
 			if ( !waits ) AheadGeneric( key, variant, info, pipeline );
@@ -3015,20 +3206,20 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	/// Keep pixel outputs compatible with the bound targets. Preserve location 0 even without a target because
 	/// alpha-to-coverage reads its alpha.
 	/// </summary>
-	void FitOutputs( ref GraphicsPipelineInfo info, ShaderStage pixel )
+	void FitOutputs( ref GraphicsPipelineInfo info, ShaderStage pixel, bool coverage = false )
 	{
-		if ( !info.FragmentShader.IsValid || pixel is null || info.FragmentShader != pixel.Module || pixel.Reflection?.Outputs is not { Count: > 0 } outputs ) return;
+		if ( !info.FragmentShader.IsValid || pixel is null || info.FragmentShader != pixel.Module ) return;
 
 		var colors = info.ColorFormats ?? [];
 		var unused = 0u;
-		foreach ( var output in outputs )
+		foreach ( var output in pixel.Reflection?.Outputs ?? [] )
 		{
 			if ( output.Location is < 1 or >= 32 ) continue;
 			var fits = output.Location < colors.Length && colors[output.Location] != Format.Unknown && colors[output.Location].IsInteger() == (output.Kind != SpirvScalar.Float);
 			if ( !fits ) unused |= 1u << output.Location;
 		}
 
-		if ( unused != 0 ) info.FragmentShader = Shaders.ModuleWithoutOutputs( pixel, unused );
+		if ( unused != 0 || coverage ) info.FragmentShader = Shaders.ModuleWithoutOutputs( pixel, unused, coverage );
 	}
 
 	/// <summary>
@@ -3094,9 +3285,14 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 	readonly Dictionary<GenericPipelineKey, PipelineHandle> genericPipelines = new();
 
+	// Generic pass-module pipelines whose parts aren't made yet, under the pipelines' lock: linked when a draw next asks
+	readonly Dictionary<GenericPipelineKey, GraphicsPipelineInfo> unlinkedGenerics = new();
+
 	/// <summary>
-	/// Queue a generic pass-module pipeline that reads specialization values from material constants while specialized
-	/// pipelines compile. Caller holds the pipelines lock.
+	/// A generic pass-module pipeline that reads specialization values from material constants, for draws while the
+	/// specialized one is made: linked at once from its parts (<see cref="Device.LinksAtOnce"/>), never compiled whole. Until
+	/// they're made (queued here) a draw links it when it next asks (<see cref="MaterialObjectCache.Fallback"/>), and waits for
+	/// its own meanwhile. Caller holds the pipelines lock.
 	/// </summary>
 	void AheadGeneric( PipelineKey key, ShaderVariant variant, in GraphicsPipelineInfo info, PipelineHandle pipeline )
 	{
@@ -3108,12 +3304,19 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 		var generic = info with
 		{
-			VertexConstants = Generic( info.VertexConstants, vertex ),
-			FragmentConstants = Generic( info.FragmentConstants, fragment ),
-			MeshConstants = Generic( info.MeshConstants, mesh ),
-			SkipUntilReady = false,
+			VertexConstants = GenericConstants( info.VertexConstants, vertex ),
+			FragmentConstants = GenericConstants( info.FragmentConstants, fragment ),
+			MeshConstants = GenericConstants( info.MeshConstants, mesh ),
+			MadeOnBuilders = false,
 			Name = $"{info.Name} generic",
 		};
+
+		// Where a pixel shader that kills is never fast-linked, the generic one writes its coverage instead
+		if ( variant.Pixel is { } pixel && generic.FragmentShader.IsValid && Gpu.NeverFastLinks( generic.FragmentShader ) )
+		{
+			generic.FragmentShader = pixel.Module;
+			FitOutputs( ref generic, pixel, coverage: true );
+		}
 
 		var state = new HashCode();
 		state.Add( (generic.CullMode, generic.DepthClamp, generic.DepthTest, generic.DepthWrite, generic.DepthCompare, generic.StencilTest, generic.StencilReadMask, generic.StencilWriteMask) );
@@ -3127,27 +3330,99 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		}
 
 		var genericKey = new GenericPipelineKey( key with { Variant = null, StateFrom = null, Sets = null }, generic.VertexShader, generic.FragmentShader, generic.MeshShader, generic.TaskShader, state.ToHashCode() );
-		if ( !genericPipelines.TryGetValue( genericKey, out var made ) )
+		if ( genericPipelines.TryGetValue( genericKey, out var made ) || (made = LinkGeneric( genericKey, generic )).IsValid )
 		{
-			genericPipelines[genericKey] = made = Gpu.CreateGraphicsPipelineAhead( generic, 1000 );
-			System.Threading.Interlocked.Increment( ref Surfaces.genericMade );
+			MaterialCache.Generic[pipeline] = made;
+			return;
 		}
 
-		MaterialCache.Generic[pipeline] = made;
-
-		// A stage's constants with its slots' left out and their switches off
-		static SpecializationConstant[] Generic( SpecializationConstant[] constants, SpecializationConstant[] switches )
+		if ( !Gpu.FastLinks( generic ) ) return;
+		if ( unlinkedGenerics.TryAdd( genericKey, generic ) ) Gpu.QueueFallbackParts( generic );
+		MaterialCache.Unlinked[pipeline] = () =>
 		{
-			if ( switches is null ) return constants;
-			var kept = new List<SpecializationConstant>();
-			foreach ( var c in constants ?? [] )
-			{
-				if ( !Array.Exists( switches, s => s.Id == c.Id + Borealis.Slang.CompiledStage.BakedSwitchOffset ) ) kept.Add( c );
-			}
+			lock ( pipelines ) return genericPipelines.TryGetValue( genericKey, out var linked ) ? linked : unlinkedGenerics.TryGetValue( genericKey, out var unlinked ) ? LinkGeneric( genericKey, unlinked ) : default;
+		};
+	}
 
-			kept.AddRange( switches );
-			return [.. kept];
+	/// <summary>
+	/// Queue a pass-module variant's generic fallback shader parts as soon as the variant is created, so
+	/// <see cref="LinkGeneric"/> succeeds at the first draw instead of waiting.
+	/// </summary>
+	void QueueVariantGenericParts( ShaderVariant variant )
+	{
+		if ( stopLoadPipelines || !Gpu.Capabilities.PipelineLibraries || !Surfaces.GenericDraws ) return;
+		if ( variant?.Vertex?.Bytecode is null || variant.Mesh is not null ) return;
+
+		var vertexSwitches = variant.Vertex.GenericConstants;
+		var fragmentSwitches = variant.Pixel?.GenericConstants;
+		if ( vertexSwitches is null && fragmentSwitches is null ) return;
+
+		try
+		{
+			var sets = MaterialCache.LayoutOf( variant, immediate: false ).Sets;
+			var vertexConstants = GenericConstants( variant.Vertex.Constants, vertexSwitches );
+			var fragmentConstants = variant.Pixel is null ? null : GenericConstants( variant.Pixel.Constants, fragmentSwitches );
+
+			var withNormals = Surfaces.ForwardNormals;
+			var writesNormals = variant.Pixel is not null && WritesNormals( variant );
+			QueueVariantFallback( variant, sets, vertexConstants, fragmentConstants, withNormals && writesNormals, blockingLoad: true );
+			if ( writesNormals ) QueueVariantFallback( variant, sets, vertexConstants, fragmentConstants, !withNormals, blockingLoad: false );
 		}
+		catch ( Exception e ) when ( e is GpuException or ArgumentException or InvalidOperationException )
+		{
+			// Made again by the draw that needs it, which reports it
+		}
+	}
+
+	void QueueVariantFallback( ShaderVariant variant, BindingLayoutHandle[] sets, SpecializationConstant[] vertexConstants, SpecializationConstant[] fragmentConstants, bool normals, bool blockingLoad )
+	{
+		var info = new GraphicsPipelineInfo
+		{
+			VertexShader = variant.Vertex.Module,
+			VertexEntry = variant.Vertex.Bytecode.EntryPoint( ShaderProgramType.Vertex ),
+			VertexConstants = vertexConstants,
+			FragmentShader = variant.Pixel is null ? default : variant.Pixel.Module,
+			FragmentEntry = variant.Pixel?.Bytecode?.EntryPoint( ShaderProgramType.Pixel ),
+			FragmentConstants = fragmentConstants,
+			ColorFormats = [Format.RGBA16Float],
+			Sets = sets,
+			DepthClamp = !variant.State.DepthClip,
+			Name = $"{variant} generic",
+		};
+
+		if ( normals ) AddNormalsTarget( ref info, writes: true );
+		var coverage = variant.Pixel is not null && info.FragmentShader.IsValid && Gpu.NeverFastLinks( info.FragmentShader );
+		FitOutputs( ref info, variant.Pixel, coverage );
+		if ( !Gpu.FastLinks( info ) ) return;
+
+		if ( blockingLoad ) Gpu.QueueFallbackParts( info );
+		else Gpu.QueuePipelineParts( info, PipelineParts.FragmentShader, speculative: false, order: 500 );
+	}
+
+	// A stage's constants with its slots' left out and their switches off
+	static SpecializationConstant[] GenericConstants( SpecializationConstant[] constants, SpecializationConstant[] switches )
+	{
+		if ( switches is null ) return constants;
+		var kept = new List<SpecializationConstant>();
+		foreach ( var c in constants ?? [] )
+		{
+			if ( !Array.Exists( switches, s => s.Id == c.Id + Borealis.Slang.CompiledStage.BakedSwitchOffset ) ) kept.Add( c );
+		}
+
+		kept.AddRange( switches );
+		return [.. kept];
+	}
+
+	// A generic pass-module pipeline linked from its parts when they're all made; none otherwise. Under the pipelines' lock
+	PipelineHandle LinkGeneric( GenericPipelineKey key, in GraphicsPipelineInfo info )
+	{
+		if ( !Gpu.LinksAtOnce( info ) ) return default;
+		PipelineHandle made;
+		using ( Zones.PipelineCreate.Start() ) made = Gpu.CreateGraphicsPipeline( info );
+		genericPipelines[key] = made;
+		unlinkedGenerics.Remove( key );
+		System.Threading.Interlocked.Increment( ref Surfaces.genericMade );
+		return made;
 	}
 
 	internal readonly record struct PipelineKey( ShaderVariant Variant, VertexLayout Layout, Format Color, Format Depth, int Samples, bool DepthOnly, BindingLayoutHandle[] Sets = null, bool MaterialPerDraw = false, ShaderVariant StateFrom = null, bool Normals = false, ToolsPass Tools = ToolsPass.None, OverlayStencil Stencil = OverlayStencil.None, bool Waits = false );
@@ -5495,8 +5770,6 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	/// </summary>
 	public void BeginFrameServices()
 	{
-		// Pipelines for later (generic ones) wait while a load reads its content
-		Gpu.HoldPipelinesAhead = Loading || LoadingModels;
 		using ( Zones.FrameServices.Start() )
 		{
 			FrameStartDeviceWork();

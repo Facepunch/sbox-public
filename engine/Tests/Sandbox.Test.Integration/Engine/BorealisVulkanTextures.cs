@@ -1446,4 +1446,151 @@ public class BorealisVulkanTexturesTest
 		Assert.IsTrue( view.IsValid );
 		return new WeakReference( view );
 	}
+
+	/// <summary>
+	/// A pre-compiled mount thumbnail (<c>.vtex_c</c>) loaded from its mount's <c>ThumbsFileSystem</c> by
+	/// <see cref="Sandbox.TextureLoader.ThumbLoader"/> uploads directly through the backend's data path without
+	/// backend-specific mount search paths.
+	/// </summary>
+	[TestMethod]
+	public async Task CompiledMountThumbLoadsDirectlyFromThumbsFileSystem()
+	{
+		RequireVulkan();
+		var engineDir = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" );
+		if ( string.IsNullOrEmpty( engineDir ) ) Assert.Inconclusive( "FACEPUNCH_ENGINE is not set" );
+
+		var mountsDir = System.IO.Path.Combine( engineDir, "mounts" );
+		var sample = System.IO.Directory.Exists( mountsDir )
+			? System.IO.Directory.EnumerateFiles( mountsDir, "*.vtex_c", System.IO.SearchOption.AllDirectories ).FirstOrDefault()
+			: null;
+		if ( sample is null ) Assert.Inconclusive( "No compiled mount thumbnails found under game/mounts" );
+
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
+		var fs = new LocalFileSystem( System.IO.Path.GetDirectoryName( sample ) );
+		try
+		{
+			using var placeholder = Texture.Create( 1, 1 ).WithData( new byte[4] ).Finish();
+
+			using ( var compiled = await Sandbox.TextureLoader.ThumbLoader.LoadCompiledThumbAsync( fs, System.IO.Path.GetFileName( sample ) ) )
+			{
+				Assert.IsNotNull( compiled, "decoded compiled thumb" );
+				Assert.IsTrue( compiled.Width > 1 && compiled.Height > 1, $"expected thumbnail size, got {compiled.Width}x{compiled.Height}" );
+				placeholder.CopyFrom( compiled );
+			}
+
+			var handle = borealis.TextureOf( placeholder );
+			var info = borealis.Device.InfoOf( handle );
+			Assert.AreEqual( placeholder.Width, info.Width, "GPU texture width matches thumb" );
+			Assert.AreEqual( placeholder.Height, info.Height, "GPU texture height matches thumb" );
+			Assert.AreEqual( placeholder.Mips, info.Mips, "GPU texture mips match thumb" );
+			Assert.AreEqual( 0, borealis.ValidationErrors );
+		}
+		finally
+		{
+			fs.Dispose();
+		}
+	}
+
+	/// <summary>
+	/// Copying from a mipmapped runtime texture updated in place (<c>Bitmap.ToTexture( true )</c> + <c>Texture.Update</c>
+	/// + <c>placeholder.CopyFrom</c>, as <c>MountUtility</c> and <c>ThumbLoader</c> do for mounted model previews) adopts
+	/// its GPU backing even though mip generation sets <c>TSPEC_RENDER_TARGET</c>. Before, <c>AdoptNow</c> skipped it as a
+	/// render target and left the placeholder sampling uninitialized VRAM.
+	/// </summary>
+	[TestMethod]
+	public void CopyFromUpdatedMipmappedTextureAdoptsItsPixels()
+	{
+		RequireVulkan();
+		ThreadSafe.MarkMainThread();
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
+
+		const int size = 32;
+		using var blank = new Bitmap( size, size );
+		blank.Clear( Color.Transparent );
+		using var source = blank.ToTexture( true );
+		Assert.IsTrue( source.Mips > 1 && source.IsRenderTarget, "mipmapped runtime texture carries TSPEC_RENDER_TARGET" );
+
+		using var painted = new Bitmap( size, size );
+		painted.Clear( Color.Red );
+		source.Update( painted );
+		Assert.IsNull( source.InitialPixels, "Update dropped CPU pixels so CopyFrom must adopt" );
+
+		using var placeholder = Texture.Create( 1, 1 ).WithData( new byte[4] ).Finish();
+		placeholder.CopyFrom( source );
+
+		var pixels = borealis.ReadPixels( placeholder );
+		Assert.AreEqual( size * size, pixels.Length, "adopted size" );
+		Assert.AreEqual( new Color32( 255, 0, 0, 255 ), pixels[size * size / 2], "adopted updated pixels" );
+		Assert.AreEqual( 0, borealis.ValidationErrors );
+	}
+
+	/// <summary>
+	/// <see cref="SceneUtility.StartRenderModelBitmapAsync"/> renders at 2x resolution, downsamples on the GPU via linear
+	/// blit, and reads back asynchronously through <see cref="BorealisVulkanRenderBackend.PollReadbacks"/> without stalling
+	/// the calling thread on <c>gpu.Wait</c>.
+	/// </summary>
+	[TestMethod]
+	public async Task AsyncModelBitmapDownsamplesOnGpuWithoutStalling()
+	{
+		RequireVulkan();
+		ThreadSafe.MarkMainThread();
+
+		var borealis = (BorealisVulkanRenderBackend)RenderBackend.Default;
+		var errorsBefore = borealis.ValidationErrors;
+		var model = Model.Load( "models/dev/box.vmdl" );
+		Assert.IsNotNull( model );
+
+		using var bitmap = new Bitmap( 128, 128 );
+		var readback = SceneUtility.StartRenderModelBitmapAsync( model, bitmap, renderSize: new( 256, 256 ) );
+
+		for ( int i = 0; i < 200 && !readback.IsCompleted; i++ )
+		{
+			borealis.PollReadbacks();
+			if ( !readback.IsCompleted ) await Task.Delay( 10 );
+		}
+
+		Assert.IsTrue( readback.IsCompleted, "async GPU readback completed via PollReadbacks" );
+		Assert.IsTrue( await readback, "pixels written into bitmap" );
+
+		var pixels = bitmap.GetPixels();
+		var center = pixels[64 * 128 + 64];
+		var corner = pixels[0];
+		Assert.IsTrue( center.a > 0.9f && (center.r + center.g + center.b) > 0.1f, $"expected lit box at center, got {center}" );
+		Assert.IsTrue( corner.a < 0.05f, $"expected transparent background at corner, got {corner}" );
+		Assert.AreEqual( errorsBefore, borealis.ValidationErrors, "no Vulkan validation errors" );
+	}
+
+	/// <summary>
+	/// Mipmapped runtime textures (<see cref="Bitmap.ToTexture"/>) set <c>TSPEC_RENDER_TARGET</c> for mip
+	/// generation without <c>TSPEC_UAV</c>. They must not allocate bindless storage texture slots (which only have 4096
+	/// entries), while real color render targets that request <c>TSPEC_UAV</c> keep theirs.
+	/// </summary>
+	[TestMethod]
+	public void MipmappedRuntimeTextureDoesNotUseStorageSlot()
+	{
+		RequireVulkan();
+		ThreadSafe.MarkMainThread();
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
+
+		using var bitmap = new Bitmap( 32, 32 );
+		bitmap.Clear( Color.Red );
+		using var mipmapped = bitmap.ToTexture( true );
+		Assert.IsTrue( mipmapped.Mips > 1 && mipmapped.IsRenderTarget && !mipmapped.UAVAccess );
+
+		var mipHandle = borealis.TextureOf( mipmapped );
+		Assert.IsFalse( borealis.Device.InfoOf( mipHandle ).Usage.HasFlag( Borealis.Vulkan.TextureUsage.Storage ), "mipmapped bitmap texture must not allocate a storage slot" );
+		Assert.IsTrue( borealis.Device.StorageIndex( mipHandle ) < 0 );
+
+		using var placeholder = Texture.Create( 1, 1 ).WithData( new byte[4] ).Finish();
+		placeholder.CopyFrom( mipmapped );
+		var copiedHandle = borealis.TextureOf( placeholder );
+		Assert.IsFalse( borealis.Device.InfoOf( copiedHandle ).Usage.HasFlag( Borealis.Vulkan.TextureUsage.Storage ), "CopyFrom of a mipmapped bitmap texture must not allocate a storage slot" );
+		Assert.IsTrue( borealis.Device.StorageIndex( copiedHandle ) < 0 );
+
+		using var target = Texture.CreateRenderTarget().WithSize( 16, 16 ).WithFormat( ImageFormat.RGBA8888 ).Create();
+		var targetHandle = borealis.TextureOf( target );
+		Assert.IsTrue( borealis.Device.InfoOf( targetHandle ).Usage.HasFlag( Borealis.Vulkan.TextureUsage.Storage ), "color render targets with TSPEC_UAV keep storage access" );
+		Assert.IsTrue( borealis.Device.StorageIndex( targetHandle ) >= 0 );
+		Assert.AreEqual( 0, borealis.ValidationErrors );
+	}
 }

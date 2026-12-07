@@ -154,6 +154,9 @@ internal sealed unsafe class VkInstanceApi
 	public readonly delegate* unmanaged< nint, VkDeviceCreateInfo*, void*, nint*, VkResult > vkCreateDevice;
 	public readonly delegate* unmanaged< nint, byte*, nint > vkGetDeviceProcAddr;
 
+	/// <summary>VK_KHR_calibrated_timestamps and VK_EXT_calibrated_timestamps; call only for a physical device with that extension.</summary>
+	public readonly delegate* unmanaged< nint, uint*, VkTimeDomain*, VkResult > vkGetPhysicalDeviceCalibrateableTimeDomainsKHR, vkGetPhysicalDeviceCalibrateableTimeDomainsEXT;
+
 	public readonly delegate* unmanaged< nint, VkDebugUtilsMessengerCreateInfoEXT*, void*, ulong*, VkResult > vkCreateDebugUtilsMessengerEXT;
 	public readonly delegate* unmanaged< nint, ulong, void*, void > vkDestroyDebugUtilsMessengerEXT;
 	public readonly delegate* unmanaged< nint, VkDebugUtilsObjectNameInfoEXT*, VkResult > vkSetDebugUtilsObjectNameEXT;
@@ -193,6 +196,8 @@ internal sealed unsafe class VkInstanceApi
 		vkEnumerateDeviceExtensionProperties = (delegate* unmanaged< nint, byte*, uint*, VkExtensionProperties*, VkResult >)Need( "vkEnumerateDeviceExtensionProperties" );
 		vkCreateDevice = (delegate* unmanaged< nint, VkDeviceCreateInfo*, void*, nint*, VkResult >)Need( "vkCreateDevice" );
 		vkGetDeviceProcAddr = (delegate* unmanaged< nint, byte*, nint >)Need( "vkGetDeviceProcAddr" );
+		vkGetPhysicalDeviceCalibrateableTimeDomainsKHR = (delegate* unmanaged< nint, uint*, VkTimeDomain*, VkResult >)Get( "vkGetPhysicalDeviceCalibrateableTimeDomainsKHR" );
+		vkGetPhysicalDeviceCalibrateableTimeDomainsEXT = (delegate* unmanaged< nint, uint*, VkTimeDomain*, VkResult >)Get( "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT" );
 
 		vkCreateDebugUtilsMessengerEXT = (delegate* unmanaged< nint, VkDebugUtilsMessengerCreateInfoEXT*, void*, ulong*, VkResult >)Get( "vkCreateDebugUtilsMessengerEXT" );
 		vkDestroyDebugUtilsMessengerEXT = (delegate* unmanaged< nint, ulong, void*, void >)Get( "vkDestroyDebugUtilsMessengerEXT" );
@@ -359,6 +364,9 @@ internal sealed unsafe class VkDeviceApi
 	public delegate* unmanaged< nint, void*, void > vkCmdSetCheckpointNV;
 	public delegate* unmanaged< nint, uint*, VkCheckpointDataNV*, void > vkGetQueueCheckpointDataNV;
 
+	/// <summary>VK_KHR_calibrated_timestamps and VK_EXT_calibrated_timestamps, when the device was made with that extension; null otherwise.</summary>
+	public delegate* unmanaged< nint, uint, VkCalibratedTimestampInfoKHR*, ulong*, ulong*, VkResult > vkGetCalibratedTimestampsKHR, vkGetCalibratedTimestampsEXT;
+
 	/// <summary>VK_EXT_mesh_shader, when the device was made with it; null otherwise.</summary>
 	public delegate* unmanaged< nint, ulong, ulong, uint, uint, void > vkCmdDrawMeshTasksIndirectEXT;
 	public delegate* unmanaged< nint, ulong, ulong, ulong, ulong, uint, uint, void > vkCmdDrawMeshTasksIndirectCountEXT;
@@ -513,6 +521,8 @@ internal sealed unsafe class VkDeviceApi
 		vkCmdWriteBufferMarkerAMD = (delegate* unmanaged< nint, uint, ulong, ulong, uint, void >)Get( "vkCmdWriteBufferMarkerAMD" );
 		vkCmdSetCheckpointNV = (delegate* unmanaged< nint, void*, void >)Get( "vkCmdSetCheckpointNV" );
 		vkGetQueueCheckpointDataNV = (delegate* unmanaged< nint, uint*, VkCheckpointDataNV*, void >)Get( "vkGetQueueCheckpointDataNV" );
+		vkGetCalibratedTimestampsKHR = (delegate* unmanaged< nint, uint, VkCalibratedTimestampInfoKHR*, ulong*, ulong*, VkResult >)Get( "vkGetCalibratedTimestampsKHR" );
+		vkGetCalibratedTimestampsEXT = (delegate* unmanaged< nint, uint, VkCalibratedTimestampInfoKHR*, ulong*, ulong*, VkResult >)Get( "vkGetCalibratedTimestampsEXT" );
 		vkCmdDrawMeshTasksIndirectEXT = (delegate* unmanaged< nint, ulong, ulong, uint, uint, void >)Get( "vkCmdDrawMeshTasksIndirectEXT" );
 		vkCmdDrawMeshTasksIndirectCountEXT = (delegate* unmanaged< nint, ulong, ulong, ulong, ulong, uint, uint, void >)Get( "vkCmdDrawMeshTasksIndirectCountEXT" );
 		vkGetDeviceFaultInfoEXT = (delegate* unmanaged< nint, VkDeviceFaultCountsEXT*, VkDeviceFaultInfoEXT*, VkResult >)Get( "vkGetDeviceFaultInfoEXT" );

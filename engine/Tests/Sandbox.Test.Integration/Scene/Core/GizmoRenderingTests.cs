@@ -1,4 +1,5 @@
 using System;
+using Sandbox.Rendering;
 
 namespace SceneTests.Core;
 
@@ -255,5 +256,87 @@ public class GizmoRenderingTests
 			batch.Vertices.Add( new Vertex( end, Color.White ) );
 			batch.Write();
 		}
+	}
+
+	/// <summary>
+	/// A batch written for the next frame while the render thread draws the last (the editor's gizmo frame runs ahead of the
+	/// render thread's join): the frame drawing draws the buffer, count, material and primitive type it was handed over with.
+	/// Read live, a batch slot reused for another draw drew its lines as the next frame's triangles (issue 12531).
+	/// </summary>
+	[TestMethod]
+	public void ABatchRewrittenSinceAHandOverDrawsAsHandedOver()
+	{
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
+		var overlapping = RenderSync.Overlapping;
+		var world = new SceneWorld();
+		var line = Material.Load( "materials/gizmo/line.vmat" );
+		var solid = Material.Load( "materials/gizmo/solid.vmat" );
+		var batch = new VertexSceneObject( world ) { Transform = Transform.Zero };
+		try
+		{
+			RenderSync.Overlapping = true;
+			batch.State = new( Graphics.PrimitiveType.Lines, line, null, false, false, 1, Color.White );
+			Submit( 2 );
+			var handedOver = DrawOf( batch, onRenderThread: false ).Value.Buffer;
+
+			// The next frame reuses the slot for more triangles than the buffer holds, so it makes another
+			RenderSync.HandOver();
+			batch.State = new( Graphics.PrimitiveType.Triangles, solid, null, false, false, 1, Color.White );
+			Submit( 6 );
+
+			Assert.AreEqual( (line, handedOver, 2, Graphics.PrimitiveType.Lines), DrawOf( batch, onRenderThread: true ), "the frame handed over draws what it was handed over with" );
+
+			var next = DrawOf( batch, onRenderThread: false ).Value;
+			Assert.AreEqual( (solid, 6, Graphics.PrimitiveType.Triangles), (next.Material, next.Count, next.Type), "the main thread draws the next" );
+			Assert.AreNotSame( handedOver, next.Buffer );
+			Assert.IsFalse( handedOver.IsValid, "the old buffer is disposed for the main thread" );
+
+			// Emptied for the frame after: the frame handed over still draws its triangles
+			RenderSync.HandOver();
+			batch.Write();
+			Assert.AreEqual( (solid, next.Buffer, 6, Graphics.PrimitiveType.Triangles), DrawOf( batch, onRenderThread: true ) );
+			Assert.IsNull( DrawOf( batch, onRenderThread: false ), "the next frame draws nothing" );
+		}
+		finally
+		{
+			RenderSync.Overlapping = overlapping;
+			batch.Delete();
+			world.Delete();
+		}
+
+		void Submit( int count )
+		{
+			for ( var i = 0; i < count; i++ ) batch.Vertices.Add( new Vertex( new Vector3( i, 0, 0 ), Color.White ) );
+			batch.Write();
+		}
+	}
+
+	// The batch's draw as a frame records it, on the render thread or the main thread, or null if it draws nothing
+	static (Material Material, GpuBuffer Buffer, int Count, Graphics.PrimitiveType Type)? DrawOf( VertexSceneObject batch, bool onRenderThread )
+	{
+		var into = new DrawRecording();
+		var backend = new RecordingRenderBackend();
+		using var view = new RecordingFrameView { Into = into, Facts = new GameDrawExtract.ViewFacts { CubeFace = -1 } };
+		backend.Begin( into, new NativeEngine.RenderViewport( new Rect( 0, 0, 64, 64 ), 0, 1 ) );
+		RenderSync.MarkRenderThread( onRenderThread );
+		try
+		{
+			using var scope = Graphics.RecordingScope.Create( backend, view, into, SceneLayerType.Translucent, ImageFormat.RGBA16161616F, MultisampleAmount.MultisampleNone );
+			batch.RenderSceneObject();
+		}
+		finally
+		{
+			RenderSync.MarkRenderThread( false );
+			backend.End();
+		}
+
+		Material material = null;
+		foreach ( var entry in into.Entries )
+		{
+			if ( entry.Op == DrawRecording.Op.SetRenderState ) material = (Material)entry.A;
+			else if ( entry.Op == DrawRecording.Op.Draw ) return (material, (GpuBuffer)entry.A, entry.I1, (Graphics.PrimitiveType)entry.U0);
+		}
+
+		return null;
 	}
 }

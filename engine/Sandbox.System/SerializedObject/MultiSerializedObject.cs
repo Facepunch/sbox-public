@@ -96,6 +96,9 @@ class MultiSerializedProperty : SerializedProperty
 	public override bool IsField => properties.First().IsField;
 	public override bool IsMethod => properties.First().IsMethod;
 
+	/// <inheritdoc />
+	public override string RequiredParameterName => properties.Select( x => x.RequiredParameterName ).FirstOrDefault( x => x is not null );
+
 	public override IEnumerable<Attribute> GetAttributes()
 	{
 		// TODO: maybe this should be attributes that all targets share?

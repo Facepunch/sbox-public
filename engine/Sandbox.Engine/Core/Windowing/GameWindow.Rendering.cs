@@ -23,11 +23,12 @@ internal sealed partial class GameWindow
 			else
 			{
 				game.presented = game.borealis.PresentFrame();
-				if ( game.presented ) game.PresentedForLatency();
+				if ( game.presented ) game.OnPresented();
 			}
 			game.UpdateBorealisVulkanTitle();
 		}
 
+		if ( !game.handedOver ) game.FinishStartupFrame();
 		return true;
 	}
 
@@ -101,11 +102,12 @@ internal sealed partial class GameWindow
 	/// <summary>
 	/// A frame on Borealis.Vulkan: the game's and the menu's cameras draw into the window's target (<see cref="BorealisVulkanWindow.Drawing"/>),
 	/// then the overlay, in the block that copies it into the acquired image. Scene panels render into their textures first,
-	/// in blocks of their own. A minimised window draws nothing.
+	/// in blocks of their own. A minimised window draws nothing, unless a headset is fed from its frame.
 	/// </summary>
 	void RenderOnBorealisVulkan()
 	{
 		using var _ = WindowFrameTiming.Scope();
+		borealis.DrawsWhileHidden = VR.VRSystem.IsActive;
 		if ( !borealis.Update( window.PixelSize ) ) return;
 
 		Sandbox.UI.ScenePanel.RenderPending();
@@ -137,6 +139,8 @@ internal sealed partial class GameWindow
 		}
 
 		// The drawing on the render thread, which presents it, unless this frame draws here (InlineReason)
+		onStartupFramePresented = extractThrew ? null : Bootstrap.CaptureStartupMenuFrame( drawnScene );
+
 		var inline = InlineReason();
 		LastInlineReason = inline;
 		if ( inline is null && RenderBackend.Default is BorealisVulkanRenderBackend backend && backend.HandOverRenderFrame( borealis, drawFrame ??= DrawFrame ) )
@@ -162,9 +166,11 @@ internal sealed partial class GameWindow
 	/// <summary>The last frame whose drawing was handed to the render thread, for the deadline latency mode.</summary>
 	internal ulong HandedOverFrame { get; private set; }
 
-	// The window's frame was presented: the GPU's last work for it is watched for its input-to-GPU latency
-	void PresentedForLatency()
+	// Shared by inline and render-thread presentation.
+	void OnPresented()
 	{
+		if ( onStartupFramePresented is not null ) presentedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+
 		if ( RenderBackend.Default is BorealisVulkanRenderBackend backend ) BorealisVulkanFrameLatency.Presented( backend.Device, Application.FrameCount, backend.Device.LastFlushed( global::Borealis.Vulkan.QueueType.Graphics ) );
 	}
 
@@ -175,6 +181,19 @@ internal sealed partial class GameWindow
 	readonly List<CameraComponent> drawnCameras = new();
 	bool extractThrew;
 	Action drawFrame;
+
+	Action<long> onStartupFramePresented;
+	long? presentedAt;
+
+	/// <summary>
+	/// Deliver the presentation timestamp on the main thread, after an inline present or a render-thread join.
+	/// </summary>
+	internal void FinishStartupFrame()
+	{
+		if ( presentedAt is { } timestamp ) onStartupFramePresented?.Invoke( timestamp );
+		onStartupFramePresented = null;
+		presentedAt = null;
+	}
 
 	/// <summary>Why the last frame was drawn on the main thread rather than the render thread, or null if it wasn't.</summary>
 	internal static string LastInlineReason { get; private set; }
@@ -199,6 +218,8 @@ internal sealed partial class GameWindow
 		if ( !BorealisVulkanFrameThread.Enabled ) return "serial";
 		if ( !BorealisVulkanFrameThread.Draws ) return "off";
 		if ( ScreenRecorder.IsRecording() ) return "recording";
+		// The headset's frame and swap chain are driven where the frame is drawn, the main thread
+		if ( VR.VRSystem.IsActive ) return "vr";
 		return null;
 	}
 
@@ -225,11 +246,15 @@ internal sealed partial class GameWindow
 		}
 
 		BorealisVulkanFrameLatency.Drawn( Application.FrameCount, System.Diagnostics.Stopwatch.GetElapsedTime( drawStart ).TotalMilliseconds );
-		if ( borealis.PresentFrame() ) PresentedForLatency();
+		if ( borealis.PresentFrame() ) OnPresented();
 	}
 
 	void DrawWindow()
 	{
+		// A skipped or failed draw may still present a partial image. Only arm the callback after the whole draw succeeds.
+		var startup = onStartupFramePresented;
+		onStartupFramePresented = null;
+
 		// Envmap cube faces the frame's output left for its drawing, before anything draws into the window
 		BorealisVulkanFrameThread.Doing = "envmap captures";
 		Rendering.SceneRenderer.Current.DrawCaptures();
@@ -239,6 +264,10 @@ internal sealed partial class GameWindow
 		{
 			if ( !borealis.BeginFrame( Color.Black ) ) return;
 		}
+
+		// The headset's frame wraps the window's: cameras targeting an eye render into it, and it ends once the window's frame
+		// has been submitted
+		VR.VRSystem.BeginRenderFrame();
 
 		try
 		{
@@ -256,10 +285,20 @@ internal sealed partial class GameWindow
 		finally
 		{
 			BorealisVulkanFrameThread.Doing = "the overlay";
-			using ( WindowOverlayTiming.Scope() )
-				borealis.EndFrame( Graphics.RenderOverlay );
+			try
+			{
+				using ( WindowOverlayTiming.Scope() )
+					borealis.EndFrame( Graphics.RenderOverlay );
+			}
+			finally
+			{
+				VR.VRSystem.EndRenderFrame();
+			}
+
 			BorealisVulkanFrameThread.Doing = "the present";
 		}
+
+		if ( startup is not null && borealis.HasPresentableImage ) onStartupFramePresented = startup;
 	}
 
 	BorealisVulkanTitle borealisTitle;

@@ -184,11 +184,26 @@ struct HostResyncMsg
 {
 	public Guid PreviousHostId { get; set; }
 	public SnapshotMsg Snapshot { get; set; }
+	public List<string> MountedVPKs { get; set; }
+
+	/// <summary>
+	/// Load it as a joiner: what peers send waits until it's loaded, and the host lets us in after.
+	/// </summary>
+	public bool AsJoin { get; set; }
 }
 
 [Expose]
 struct HostResyncDoneMsg
 {
+	/// <summary>
+	/// Ours, from the host that let us start joining. A new host doesn't have it for anyone it didn't let in itself.
+	/// </summary>
+	public Guid HandshakeId { get; set; }
+
+	/// <summary>
+	/// A host let us in, see <see cref="Activate"/>.
+	/// </summary>
+	public bool Active { get; set; }
 }
 
 /// <summary>
@@ -238,12 +253,6 @@ public record struct NetworkFile( string Name, byte[] Content )
 
 [Expose]
 internal record struct RequestCodeArchive( string Name, ulong Checksum );
-
-[Expose]
-struct RequestMountedVPKs
-{
-	public Guid HandshakeId { get; set; }
-}
 
 [Expose]
 public struct MountedVPKsResponse
@@ -297,6 +306,20 @@ struct ClientReady
 struct Activate
 {
 	public Guid HandshakeId { get; set; }
+}
+
+/// <summary>
+/// A peer tells the host it saw someone start joining, after everything it sent before.
+/// </summary>
+[Expose]
+struct JoinSeenMsg
+{
+	public Guid ConnectionId { get; set; }
+
+	/// <summary>
+	/// Which time the host started letting them in, an answer about an earlier one doesn't count.
+	/// </summary>
+	public ushort Attempt { get; set; }
 }
 
 /// <summary>

@@ -1610,6 +1610,22 @@ public class ContentBuilderTests
 		Assert.IsFalse( BuildReportParser.WithSpecial( parsed, ["special\tx\t1"] ).Success, "malformed" );
 	}
 
+	/// <summary>A child declared beside a report is a source of its own and a read of the built one, as a native declaration is.</summary>
+	[TestMethod]
+	public void DeclaredChildBesideAReportRead()
+	{
+		var source = Path.GetFullPath( "c:/root/t_abcd1234.generated.vtex" );
+		var child = new ChildSource( source, 0x2a, [1, 2, 0xff] );
+		var parsed = BuildReportParser.Parse( ["buildreport\t1", "result\t1"], true, "" );
+		var result = BuildReportParser.WithSpecial( parsed, [BuildReportParser.SourceLine( child )] );
+		Assert.IsTrue( result.Success );
+		Assert.AreEqual( 1, result.Sources.Count );
+		Assert.AreEqual( source, result.Sources[0].Source );
+		Assert.AreEqual( 0x2au, result.Sources[0].Fingerprint );
+		CollectionAssert.AreEqual( child.Bytes, result.Sources[0].Bytes );
+		CollectionAssert.AreEqual( new[] { new PrerequisiteRead( source, null ) }, result.Prerequisites.ToArray() );
+	}
+
 	[TestMethod]
 	public void SharedOutputMustMatch()
 	{

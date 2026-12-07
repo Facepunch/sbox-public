@@ -21,6 +21,10 @@ public sealed partial class DebugOverlaySystem : GameObjectSystem<DebugOverlaySy
 		}
 
 		entries.Clear();
+		_updateMeshes.Reset( dispose: true );
+		_fixedMeshes.Reset( dispose: true );
+		ResetBatches( _updatePrimitives, dispose: true );
+		ResetBatches( _fixedPrimitives, dispose: true );
 		DeletePooledModels();
 	}
 
@@ -42,6 +46,9 @@ public sealed partial class DebugOverlaySystem : GameObjectSystem<DebugOverlaySy
 
 	void RemoveSingleFrame( bool createdDuringFixed )
 	{
+		(createdDuringFixed ? _fixedMeshes : _updateMeshes).Reset();
+		ResetBatches( createdDuringFixed ? _fixedPrimitives : _updatePrimitives );
+
 		// Models parked by the last pass that nothing drew again
 		DeletePooledModels();
 

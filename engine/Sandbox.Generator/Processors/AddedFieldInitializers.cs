@@ -52,7 +52,7 @@ partial class HotloadProcessor
 	/// <list type="bullet">
 	/// <item>A compile that succeeds is never hotloaded, such as when another assembly in its group fails.
 	/// Its added fields are compared against it in the next compile instead.</item>
-	/// <item>A script assembly that failed to rebuild is retained (see <c>Hotload.RetainedAssembly</c>) while
+	/// <item>A script assembly that failed to rebuild is retained (see <c>Hotload.RetainedAssemblies</c>) while
 	/// its package base types keep hotloading. When it finally rebuilds, its instances skip from the original
 	/// base types to the latest ones, so fields added to them in any compile but the latest are missed.</item>
 	/// </list>

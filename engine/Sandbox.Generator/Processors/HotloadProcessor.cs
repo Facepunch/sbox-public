@@ -25,7 +25,7 @@ public static partial class HotloadProcessor
 	{
 		processor.ILHotloadSupported = false;
 
-		if ( processor.LastSuccessfulCompilation is null )
+		if ( processor.Profile == CodeGenProfile.Script || processor.LastSuccessfulCompilation is null )
 		{
 			return;
 		}

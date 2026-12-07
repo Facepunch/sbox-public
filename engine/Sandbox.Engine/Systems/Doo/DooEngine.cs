@@ -35,22 +35,40 @@ public class DooEngine : GameObjectSystem<DooEngine>
 		ctx.Doo = doo;
 		ctx.Source = myComponent;
 
-		if ( c != null )
-		{
-			var config = new Configure( ctx );
-			c( config );
-		}
-
-		ctx.Task = RunDoo( ctx );
+		_ = RunDoo( ctx, c );
 	}
 
-	async Task RunDoo( RunContext ctx )
+	async Task RunDoo( RunContext ctx, Action<Configure> configure )
 	{
 		try
 		{
 			ctx.Source.OnStarted( ctx );
 
-			await RunBody( ctx, ctx.Doo.Body );
+			var receiver = ctx.Doo.Source is null ? null : ctx.Doo.GetReceiverSource();
+			if ( receiver is not null )
+				ctx.Script = Game.Scripting.CreateScript( receiver.Compiled );
+
+			configure?.Invoke( new Configure( ctx ) );
+
+			if ( ctx.Script is null )
+			{
+				await RunBody( ctx, ctx.Doo.Body );
+			}
+			else
+			{
+				foreach ( var input in ctx.Doo.Inputs )
+					input?.Bind( ctx );
+
+				if ( receiver.HasReceiver && ctx.Source is Component owner )
+					ctx.Script.SetArgument( receiver.InputName, owner );
+
+				if ( ctx.Doo.UsesLegacyEvent && ctx.Script.HasArgument( LegacyEvent.InputName ) )
+				{
+					ctx.Cancellation = new();
+					ctx.Script.SetArgument( LegacyEvent.InputName, new LegacyEvent( this, ctx ) );
+				}
+				await ctx.Script.RunEventAsync();
+			}
 		}
 		catch ( OperationCanceledException ) { }
 		catch ( Exception ex )
@@ -132,6 +150,8 @@ public class DooEngine : GameObjectSystem<DooEngine>
 
 		_globals[name] = value;
 	}
+
+	internal object GetGlobalVariable( string name ) => _globals.GetValueOrDefault( name );
 
 	internal object GetVariable( RunContext ctx, string name )
 	{
@@ -249,7 +269,7 @@ public class DooEngine : GameObjectSystem<DooEngine>
 		return null;
 	}
 
-	static float ToFloat( object o )
+	internal static float ToFloat( object o )
 	{
 		if ( o == null ) return 0;
 		if ( o is float f ) return f;
@@ -260,7 +280,7 @@ public class DooEngine : GameObjectSystem<DooEngine>
 		return 0;
 	}
 
-	static object ToType( object o, Type t )
+	internal static object ToType( object o, Type t )
 	{
 		if ( t == typeof( string ) ) return o?.ToString() ?? "";
 		if ( t == typeof( int ) ) return (int)ToFloat( o );

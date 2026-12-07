@@ -31,6 +31,15 @@ public partial class DebugOverlaySystem
 		if ( transform == default ) transform = Transform.Zero;
 		if ( color == default ) color = Color.White;
 
+		if ( duration <= 0 )
+		{
+			var batch = GetBatch( overlay );
+			Color32 tint = color;
+			batch.AddVertex( new Vertex( transform.PointToWorld( from ), tint ) );
+			batch.AddVertex( new Vertex( transform.PointToWorld( to ), tint ) );
+			return;
+		}
+
 		var so = new SceneDynamicObject( Scene.SceneWorld );
 		so.Transform = transform;
 		so.Material = LineMaterial;
@@ -48,24 +57,17 @@ public partial class DebugOverlaySystem
 	/// Draw line segments between <paramref name="vertices"/>, a pair of indices into them each, placed by
 	/// <paramref name="transform"/>, for one frame: a physics shape's outline.
 	/// </summary>
-	internal void Lines( ReadOnlySpan<Vector3> vertices, ReadOnlySpan<uint> edges, Color color, Transform transform )
+	internal void Lines( ReadOnlySpan<Vector3> vertices, ReadOnlySpan<int> edges, Color color, Transform transform )
 	{
-		var so = new SceneDynamicObject( Scene.SceneWorld );
-		so.Transform = transform;
-		so.Material = LineMaterial;
-		so.Flags.CastShadows = false;
-		so.RenderLayer = SceneRenderLayer.OverlayWithDepth;
-		so.Init( Graphics.PrimitiveType.Lines );
+		if ( edges.Length < 2 ) return;
 
-		for ( int i = 0; i + 1 < edges.Length; i += 2 )
-		{
-			uint a = edges[i], b = edges[i + 1];
-			if ( a >= (uint)vertices.Length || b >= (uint)vertices.Length ) continue;
-			so.AddVertex( new Vertex( vertices[(int)a], color ) );
-			so.AddVertex( new Vertex( vertices[(int)b], color ) );
-		}
+		using var storage = new PooledSpan<Vector3>( vertices.Length );
+		var positions = storage.Span;
+		var matrix = Matrix.FromTransform( transform );
+		for ( int i = 0; i < vertices.Length; i++ )
+			positions[i] = matrix.Transform( vertices[i] );
 
-		Add( 0, so );
+		GetBatch( false ).AddIndexedLines( positions, edges, color );
 	}
 
 	/// <summary>

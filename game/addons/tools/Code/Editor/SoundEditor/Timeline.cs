@@ -216,6 +216,12 @@ public class TimelineView : GraphicsView
 			item.Active = Time >= item.Word.StartTime && Time < item.Word.EndTime;
 		}
 
+		if ( Duration <= 0 || string.IsNullOrWhiteSpace( Sound ) )
+		{
+			Timeline.Playing = false;
+			Scrubbing = false;
+		}
+
 		if ( !Timeline.Playing )
 		{
 			SoundHandle?.Stop( 0.0f );

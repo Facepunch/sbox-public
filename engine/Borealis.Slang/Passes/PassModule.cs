@@ -78,6 +78,13 @@ public sealed partial class PassModule
 	/// <summary>Whether it describes its own shader (<see cref="Modes"/>).</summary>
 	public bool Standalone => Modes.Count > 0;
 
+	/// <summary>
+	/// Whether this module includes the engine's standard mesh vertex and pixel headers (<c>common/vertex.hlsl</c> +
+	/// <c>common/pixel.hlsl</c> or <c>sbox/vertex.slangh</c> + <c>sbox/pixel.slangh</c>), so the standard surface can stand
+	/// in for it while it compiles.
+	/// </summary>
+	public bool UsesStandardSurface { get; }
+
 	/// <summary>Whether the stage has a GPU-driven form: an engine module's <c>GpuDrivenVariant( condition )</c>, or a generated one (<see cref="GeneratesGpuDriven"/>).</summary>
 	public bool HasGpuDriven( StageKind stage ) => gpuDriven.Contains( stage );
 
@@ -97,8 +104,13 @@ public sealed partial class PassModule
 
 		// Each stage's lines, its includes' with them: what declares its combos, features and entry point
 		var missing = false;
+		var hasStandardVertex = false;
+		var hasStandardPixel = false;
 		PassPreprocessor.Includer include = ( from, name ) =>
 		{
+			var normalized = name.Replace( '\\', '/' );
+			if ( normalized.Equals( "common/vertex.hlsl", StringComparison.OrdinalIgnoreCase ) || normalized.Equals( "sbox/vertex.slangh", StringComparison.OrdinalIgnoreCase ) ) hasStandardVertex = true;
+			if ( normalized.Equals( "common/pixel.hlsl", StringComparison.OrdinalIgnoreCase ) || normalized.Equals( "sbox/pixel.slangh", StringComparison.OrdinalIgnoreCase ) ) hasStandardPixel = true;
 			var found = Include( from, name );
 			missing |= found is null;
 			return found;
@@ -106,6 +118,7 @@ public sealed partial class PassModule
 
 		var lines = new Dictionary<StageKind, List<string>>();
 		foreach ( var stage in new[] { StageKind.Vertex, StageKind.Pixel, StageKind.Compute, StageKind.Task, StageKind.Mesh } ) lines[stage] = PassPreprocessor.ActiveLines( path, StageText( stage ), ProgramValues( stage ), include );
+		UsesStandardSurface = hasStandardVertex && hasStandardPixel;
 
 		var features = new List<PassCombo>();
 		foreach ( var line in lines.Values.SelectMany( l => l ) )
@@ -508,12 +521,14 @@ public sealed partial class PassModule
 		foreach ( var folder in folders )
 		{
 			var path = System.IO.Path.GetFullPath( System.IO.Path.Combine( folder, name ) );
-			if ( PathCase.Existing( path ) is not { } full )
+			// A legacy include from the set native embeds, never the folder
+			if ( LegacyShaders.IsEmbedded( path ) )
 			{
-				// A legacy include from the set native embeds, where its folder doesn't ship
 				if ( LegacyShaders.EmbeddedText( path ) is { } embedded ) return (path, embedded);
 				continue;
 			}
+
+			if ( PathCase.Existing( path ) is not { } full ) continue;
 
 			var info = new FileInfo( full );
 			lock ( includes )

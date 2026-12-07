@@ -89,8 +89,7 @@ public class EmbeddedLegacyShadersTest
 		""";
 
 	/// <summary>
-	/// A module including legacy names compiles against engine shaders without the legacy folder: the includes come from
-	/// engine2, as in a shipped build.
+	/// A module including legacy names compiles with its includes from engine2, whatever the legacy folder on disk has.
 	/// </summary>
 	[TestMethod]
 	public void LegacyIncludesCompileWithoutTheFolder()
@@ -121,7 +120,10 @@ public class EmbeddedLegacyShadersTest
 			Directory.CreateDirectory( author );
 			var source = Path.Combine( author, "unlit.shader" );
 			File.WriteAllText( source, AuthorsModule );
-			Assert.IsFalse( Directory.Exists( Path.Combine( shaders, LegacyShaders.Folder ) ) );
+			// Whatever the folder has isn't read: a Steam install has it empty, and a broken file here would fail the compile
+			var onDisk = Path.Combine( shaders, LegacyShaders.Folder, "common", "features.hlsl" );
+			Directory.CreateDirectory( Path.GetDirectoryName( onDisk ) );
+			File.WriteAllText( onDisk, "#error the legacy folder was read\n" );
 
 			var compiler = new SlangCompiler( native, [shaders] );
 			var module = PassModule.Read( source, [shaders] );
@@ -132,6 +134,7 @@ public class EmbeddedLegacyShadersTest
 			}
 
 			Assert.AreEqual( File.ReadAllText( Path.Combine( Legacy, "common.fxc" ) ), LegacyShaders.ReadInclude( "common.fxc", [shaders] ) );
+			Assert.AreEqual( File.ReadAllText( Path.Combine( Legacy, "common", "features.hlsl" ) ), LegacyShaders.ReadInclude( "common/features.hlsl", [shaders] ) );
 		}
 		finally
 		{

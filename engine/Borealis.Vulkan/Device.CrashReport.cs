@@ -550,7 +550,7 @@ public sealed unsafe partial class Device
 		{
 			text.Append( ProgressMarkers
 				? "[breadcrumbs] none: the device has no VK_AMD_buffer_marker (see the checkpoints)\n"
-				: "[breadcrumbs] none: progress markers are off (-borealisvulkan-nomarkers, or the device has neither VK_AMD_buffer_marker nor NVIDIA's checkpoints)\n" );
+				: "[breadcrumbs] none: progress markers are off (-borealisvulkan-nomarkers, or neither AMD buffer markers (AMD devices with VK_AMD_buffer_marker only) nor NVIDIA's checkpoints are available)\n" );
 			return BreadcrumbOutcome.Unknown;
 		}
 

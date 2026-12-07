@@ -617,7 +617,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 		if ( Scene is null )
 			return;
 
-		if ( !SkipsUnmadePipelines( camera ) )
+		if ( !DrawsWithFallbacks( camera ) )
 		{
 			RenderScreenPanels( timing );
 			return;
@@ -718,15 +718,14 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 		void DrawPrepared()
 		{
 			var renderer = Rendering.SceneRenderer.Current;
-			var drawSize = _preparedSize ?? size;
 			// If the prepared target has since been disposed, don't draw into the window instead.
 			if ( _preparedTarget is { } target )
 			{
-				if ( target.IsValid ) renderer.RenderToTexture( SceneCamera, target, drawSize, default );
+				if ( target.IsValid ) renderer.RenderToTexture( SceneCamera, target, _preparedSize, default );
 				return;
 			}
 
-			SceneCamera.AddToRenderList( renderer, swapChain, drawSize );
+			SceneCamera.AddToRenderList( renderer, swapChain, _preparedSize ?? size );
 		}
 	}
 
@@ -1028,6 +1027,52 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 			try
 			{
 				SceneCamera.RenderToBitmap( targetBitmap, new ViewSetup { EnableUI = renderUI } );
+			}
+			finally
+			{
+				if ( renderUI ) ResizeUI( new Vector2( Screen.Width, Screen.Height ) );
+			}
+		}
+	}
+
+	internal void WarmupBitmapRender( Bitmap targetBitmap, Vector2 size, bool renderUI = true )
+	{
+		if ( targetBitmap == null || size.x <= 1 || size.y <= 1 || !this.IsValid() )
+			return;
+
+		using ( Scene.PushScope() )
+		{
+			if ( ThreadSafe.IsMainThread && !ThreadSafe.IsRenderThread && !Graphics.IsActive ) Graphics.Backend.FinishDrawing();
+			Scene.PrepareSceneForRendering();
+			InitializeRendering();
+			if ( renderUI ) ResizeUI( size );
+			try
+			{
+				SceneCamera.WarmupBitmapRender( targetBitmap, size, new ViewSetup { EnableUI = renderUI } );
+			}
+			finally
+			{
+				if ( renderUI ) ResizeUI( new Vector2( Screen.Width, Screen.Height ) );
+			}
+		}
+	}
+
+	internal Task<bool> StartRenderToBitmapAsync( Bitmap targetBitmap, Vector2? renderSize = null, bool renderUI = true, bool skipReadbackIfIncomplete = false, System.Threading.CancellationToken cancellation = default )
+	{
+		if ( targetBitmap == null || targetBitmap.Width <= 1 || targetBitmap.Height <= 1 || !this.IsValid() )
+			return Task.FromResult( false );
+
+		var uiSize = renderSize is { x: > 1, y: > 1 } rs ? rs : targetBitmap.Size;
+
+		using ( Scene.PushScope() )
+		{
+			if ( ThreadSafe.IsMainThread && !ThreadSafe.IsRenderThread && !Graphics.IsActive ) Graphics.Backend.FinishDrawing();
+			Scene.PrepareSceneForRendering();
+			InitializeRendering();
+			if ( renderUI ) ResizeUI( uiSize );
+			try
+			{
+				return SceneCamera.StartRenderToBitmapAsync( targetBitmap, new ViewSetup { EnableUI = renderUI }, renderSize, skipReadbackIfIncomplete, cancellation );
 			}
 			finally
 			{

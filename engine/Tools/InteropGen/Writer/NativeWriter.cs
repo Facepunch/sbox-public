@@ -181,7 +181,7 @@ internal partial class NativeWriter : BaseWriter
 				continue;
 			}
 
-			WriteLine( $"if ( sizeof( {s.NativeNameWithNamespace} ) != structSizes[{i}] ) Plat_FatalError( \"{s.NativeNameWithNamespace} is the wrong size\" );" );
+			WriteLine( $"if ( sizeof( {s.NativeNameWithNamespace} ) != structSizes[{i}] ) Plat_FatalError( \"{s.NativeNameWithNamespace} is the wrong size (native %zu, managed %d)\", sizeof( {s.NativeNameWithNamespace} ), structSizes[{i}] );" );
 
 			if ( !s.IsEnum && !s.HasAttribute( "small" ) )
 			{

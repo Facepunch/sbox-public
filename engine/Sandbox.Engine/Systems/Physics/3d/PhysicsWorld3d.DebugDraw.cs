@@ -65,16 +65,19 @@ partial class PhysicsWorld3d
 		public Rotation Rotation;
 	}
 
-	/// <summary>A shape's outline: <c>DrawShapeArgs_t</c>, segments between its vertices, a pair of indices each.</summary>
+	internal enum DebugShapeType : byte { Lines, TriangleMesh, HeightField }
+
+	/// <summary>Local-space collision geometry supplied by DrawShapeArgs_t.</summary>
 	internal unsafe struct DrawShapeArgs
 	{
 		public Vector3* Vertices;
 		public int VertexCount;
-		public uint* EdgeIndices;
-		public int EdgeCount;
+		public int* Indices;
+		public int IndexCount;
 		public Vector3 Position;
 		public Rotation Rotation;
 		public Color Color;
+		public DebugShapeType Type;
 	}
 
 	[UnmanagedFunctionPointer( CallingConvention.StdCall )]
@@ -99,8 +102,12 @@ partial class PhysicsWorld3d
 			return;
 
 		var vertices = new ReadOnlySpan<Vector3>( args->Vertices, args->VertexCount );
-		var edges = new ReadOnlySpan<uint>( args->EdgeIndices, args->EdgeCount * 2 );
-		DebugOverlay.Lines( vertices, edges, args->Color, new Transform( args->Position, args->Rotation ) );
+		var indices = new ReadOnlySpan<int>( args->Indices, args->IndexCount );
+		var transform = new Transform( args->Position, args->Rotation );
+		if ( args->Type == DebugShapeType.Lines )
+			DebugOverlay.Lines( vertices, indices, args->Color, transform );
+		else
+			DebugOverlay.DrawCollisionMesh( vertices, indices, args->Type == DebugShapeType.TriangleMesh, args->Color, transform );
 	}
 
 	private unsafe void OnDrawStringInternal( DrawStringArgs* args )
@@ -146,7 +153,7 @@ partial class PhysicsWorld3d
 		var size = args->Size;
 		var color = args->Color;
 
-		DebugOverlay.Point( position, size * 0.1f, color, 0, true );
+		DebugOverlay.Point( position, size * 0.1f, color, overlay: true );
 	}
 
 	private unsafe void OnDrawBoundsInternal( DrawBoundsArgs* args )

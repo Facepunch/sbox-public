@@ -105,7 +105,8 @@ sealed class SceneTabWidget : Widget
 
 	public void UpdateTitle( SceneEditorSession session )
 	{
-		if ( _tabs.FirstOrDefault( x => x.Session == session ) is not { } tab ) return;
+		var tab = _tabs.FirstOrDefault( x => x.Session == session );
+		if ( !tab.IsValid() ) return;
 
 		tab.UpdateGeometry();
 		tab.Update();

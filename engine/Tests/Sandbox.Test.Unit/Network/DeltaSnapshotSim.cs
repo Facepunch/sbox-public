@@ -24,6 +24,10 @@ internal sealed class SimObject : IDeltaSnapshot
 	readonly byte[][] _written;
 	public readonly Dictionary<int, byte[]> Received = new();
 	public readonly HashSet<Guid> Culled = new();
+	readonly List<int> _retired = new();
+
+	/// <summary>Turn snapshots away, like an object that isn't ready for them yet.</summary>
+	public bool Rejecting { get; set; }
 
 	readonly DeltaSnapshotSystem _system;
 
@@ -39,6 +43,9 @@ internal sealed class SimObject : IDeltaSnapshot
 
 	public bool OnSnapshot( Connection source, DeltaSnapshot snapshot )
 	{
+		if ( Rejecting )
+			return false;
+
 		foreach ( var entry in snapshot.Entries )
 			Received[entry.Slot] = entry.Value.ToArray();
 
@@ -61,6 +68,16 @@ internal sealed class SimObject : IDeltaSnapshot
 	public bool ShouldTransmit( Connection target ) => !Culled.Contains( target.Id );
 
 	/// <summary>
+	/// Put another slot where one was, so it takes the old one's entry index.
+	/// </summary>
+	public void SwapSlot( int s, int slot )
+	{
+		_retired.Add( Slots[s] );
+		Slots[s] = slot;
+		_written[s] = null;
+	}
+
+	/// <summary>
 	/// Becoming visible to a connection again forgets what it had, like NetworkObject does.
 	/// </summary>
 	public void SetCulled( Connection target, bool culled )
@@ -80,6 +97,11 @@ internal sealed class SimObject : IDeltaSnapshot
 		Local.Begin();
 		Local.SnapshotId = _system.CreateSnapshotId( Id );
 		Local.ObjectId = Id;
+
+		foreach ( var slot in _retired )
+			Local.Remove( slot );
+
+		_retired.Clear();
 
 		for ( var i = 0; i < Slots.Length; i++ )
 		{
@@ -118,6 +140,9 @@ internal sealed record SimSettings
 
 	/// <summary>Ticks between sending a message and it arriving.</summary>
 	public int LatencyTicks { get; init; } = 2;
+
+	/// <summary>Up to this many more ticks on top of the latency, so messages arrive out of order.</summary>
+	public int JitterTicks { get; init; }
 	public float Loss { get; init; }
 	public float TickSeconds { get; init; } = 1f / 30f;
 	public int Seed { get; init; } = 1234;
@@ -127,6 +152,9 @@ internal sealed record SimSettings
 
 	/// <summary>Per tick chance that an object removes or re-adds a random slot.</summary>
 	public float SlotToggleRate { get; init; }
+
+	/// <summary>Per tick chance that an object puts another slot in place of a random one.</summary>
+	public float SlotSwapRate { get; init; }
 }
 
 /// <summary>
@@ -212,6 +240,7 @@ internal sealed class DeltaSnapshotSim
 		var id = GuidFor( 1, index );
 		var slots = Enumerable.Range( 0, Settings.SlotsPerObject ).Select( s => 1000 + s * 7919 ).ToArray();
 
+		// Clients share the slots array, a swap on the host is what they check against
 		var obj = new SimObject( Host, id, slots );
 		for ( var s = 0; s < slots.Length; s++ )
 			obj.Values[s] = _valuePool[s][_random.Next( 64 )];
@@ -225,13 +254,28 @@ internal sealed class DeltaSnapshotSim
 		return obj;
 	}
 
+	/// <summary>
+	/// Destroyed everywhere at once, like NetworkObject does. Its number is given out again a second later.
+	/// </summary>
 	public void RemoveObject( SimObject obj )
 	{
 		HostObjects.Remove( obj );
 		HostLookup.Remove( obj.Id );
+		Host.ClearObject( obj.Id, obj.Local );
 
 		for ( var c = 0; c < Settings.Clients; c++ )
-			ClientObjects[c].Remove( obj.Id );
+		{
+			if ( ClientObjects[c].Remove( obj.Id, out var client ) )
+				ClientSystems[c].ClearObject( obj.Id, client.Local );
+		}
+	}
+
+	/// <summary>
+	/// Set whether a client's copy of an object turns snapshots away.
+	/// </summary>
+	public void SetRejecting( SimObject obj, int client, bool rejecting )
+	{
+		ClientObjects[client][obj.Id].Rejecting = rejecting;
 	}
 
 	// Time spent in the simulated transport, taken out of the host's measured time
@@ -280,9 +324,10 @@ internal sealed class DeltaSnapshotSim
 			return;
 
 		// Pooled so the transport's copy doesn't count as the host's allocation
+		var delay = Settings.LatencyTicks + (Settings.JitterTicks > 0 ? _random.Next( Settings.JitterTicks + 1 ) : 0);
 		var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent( data.Length );
 		data.CopyTo( buffer );
-		_inFlight.Add( new Message( _tick + Settings.LatencyTicks, client, toHost, type, buffer, data.Length ) );
+		_inFlight.Add( new Message( _tick + delay, client, toHost, type, buffer, data.Length ) );
 	}
 
 	/// <summary>
@@ -311,6 +356,17 @@ internal sealed class DeltaSnapshotSim
 			{
 				var s = _random.Next( obj.Slots.Length );
 				obj.Removed[s] = !obj.Removed[s];
+			}
+
+			if ( Settings.SlotSwapRate > 0 && _random.NextDouble() < Settings.SlotSwapRate )
+			{
+				// Back and forth between two slots, so a late value for one can land on the other
+				var s = _random.Next( obj.Slots.Length );
+				if ( !obj.Removed[s] )
+				{
+					obj.SwapSlot( s, obj.Slots[s] ^ 1 );
+					obj.Values[s] = _valuePool[s][_random.Next( 64 )];
+				}
 			}
 		}
 	}
@@ -454,7 +510,7 @@ internal sealed class DeltaSnapshotSim
 	public int Settle( int maxTicks = 300 )
 	{
 		// Lost sends are only retried once their prediction expires (0.25 s), so quiet has to outlast that
-		var needQuiet = (int)Math.Ceiling( 0.5f / Settings.TickSeconds ) + Settings.LatencyTicks * 2;
+		var needQuiet = (int)Math.Ceiling( 0.5f / Settings.TickSeconds ) + (Settings.LatencyTicks + Settings.JitterTicks) * 2;
 		var quietTicks = 0;
 
 		for ( var i = 0; i < maxTicks; i++ )

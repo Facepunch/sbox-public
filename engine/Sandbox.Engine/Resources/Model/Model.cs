@@ -33,13 +33,16 @@ public sealed partial class Model : Resource
 	{
 		if ( !native.IsNull )
 		{
-			var path = ResourcePath;
-
 			var n = native;
 			native = default;
 
 			MainThread.Queue( () =>
 			{
+				// A new wrapper may already own this binding by the time a finalizer runs here.
+				var binding = n.GetBindingPtr().ToInt64();
+				if ( NativeResourceCache.TryPeek<Model>( binding, out var cached ) && cached == this )
+					NativeResourceCache.Remove( binding );
+
 				n.DestroyStrongHandle();
 			} );
 		}

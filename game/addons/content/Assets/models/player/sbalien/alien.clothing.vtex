@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/player/sbalien/alien.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

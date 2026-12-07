@@ -74,9 +74,6 @@ internal static class ToolsViews
 	/// <summary><c>SceneCameraDebugMode.MotionVectors</c>.</summary>
 	public const int MotionVectors = 102;
 
-	/// <summary><c>SceneCameraDebugMode.ReactiveMask</c>.</summary>
-	public const int ReactiveMask = 103;
-
 	/// <summary><c>SceneCameraDebugMode.VisibilityTriangles</c>: each pixel's visibility id, a colour per triangle.</summary>
 	public const int VisibilityTriangles = 110;
 
@@ -113,7 +110,7 @@ internal static class ToolsViews
 	/// </summary>
 	public static int ShaderMode( RenderView view ) => view.ToolsVisMode switch
 	{
-		ShaderIds or QuadOverdraw or Overdraw or MotionVectors or ReactiveMask => 0,
+		ShaderIds or QuadOverdraw or Overdraw or MotionVectors => 0,
 
 		// The ids views draw over the frame unlit, which shows where nothing wrote an id
 		VisibilityTriangles or VisibilityInstances or VisibilityDraws => FullBright,

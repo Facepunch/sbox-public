@@ -393,6 +393,7 @@ internal sealed partial class SceneBridge
 		// finishes now
 		var overlaps = quick && parallel && OverlapQuickFaces && state.System.ParallelRecording;
 		state.System.FinishesWhenAsked = overlaps;
+		using var wait = !quick || CameraComponent.DrawsWaitForPipelines ? device.WaitForPipelinesScope( includeCustomShaders: true ) : default;
 		using ( new Drawing( this, prepared ) )
 			prepared.System.Render( render.World, prepared.View, faceTarget, null );
 		FinishLeftFace();

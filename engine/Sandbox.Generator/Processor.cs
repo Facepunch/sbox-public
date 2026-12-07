@@ -52,9 +52,21 @@ public class Processor
 	public bool EnableCorelibPolyfills { get; set; }
 
 	/// <summary>
-	/// Keeps wrapped property callbacks between calls. Script bindings can change while an instance is alive.
+	/// Runtime consuming the generated code. Compiled addons use C# by default.
 	/// </summary>
-	public bool CachePropertyDelegates { get; set; } = true;
+	public CodeGenProfile Profile { get; set; } = CodeGenProfile.CSharp;
+
+	/// <summary>
+	/// Reuses wrapped property delegates in C#. Script bindings must resolve the callback again after a reload.
+	/// </summary>
+	public bool CachePropertyDelegates
+	{
+		get => Profile == CodeGenProfile.CSharp && field;
+		set => field = value;
+	} = true;
+
+	internal HashSet<string> CloudProviderNames { get; private set; }
+	internal bool GenerateCloudDependencies => Profile == CodeGenProfile.CSharp && Context is null && PackageAssetResolver is not null;
 
 	public List<Diagnostic> Diagnostics = new List<Diagnostic>();
 
@@ -114,6 +126,10 @@ public class Processor
 		{
 			if ( syntaxTrees.Any() )
 			{
+				CloudProviderNames = GenerateCloudDependencies && !IgnoreDiagnostics
+					? CloudAssetProvider.GetMethodNames( compilation )
+					: null;
+
 				var sync = new Sync();
 				ConcurrentBag<Worker> workers = new();
 				ConcurrentBag<Exception> exceptions = new();

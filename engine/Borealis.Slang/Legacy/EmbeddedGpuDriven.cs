@@ -242,22 +242,41 @@ public static partial class EmbeddedGpuDriven
 	private static partial Regex UniformArray();
 
 	/// <summary>
-	/// Whether a statement starts at <paramref name="at"/>: only whitespace, comments and preprocessor lines lie between it and
-	/// the last ';', '{' or '}' before it (so a declaration split after a qualifier, "row_major\nfloat3x4 m;", isn't taken).
+	/// Whether a statement starts at <paramref name="at"/>: only whitespace, comments (line or block, such as the
+	/// <c>/* LightSim_Opacity_A: the compiled file's */</c> the converter leaves for an annotation), preprocessor lines and
+	/// whole-line annotation calls that take no ';' (<c>TextureAttribute( RepresentativeTexture, g_tX )</c>, as graph exports
+	/// write them) lie between it and the last ';', '{' or '}' before it (so a declaration split after a qualifier,
+	/// "row_major\nfloat3x4 m;", isn't taken).
 	/// </summary>
 	static bool StatementStartsAt( string text, int at )
 	{
-		var from = text.LastIndexOfAny( [';', '{', '}'], Math.Max( at - 1, 0 ) ) + 1;
+		// The last ';', '{' or '}' outside a line comment: a comment's "0 = off; set x" doesn't end the statement before it
+		var from = 0;
+		for ( var i = Math.Min( at, text.Length ) - 1; i >= 0; i-- )
+		{
+			if ( text[i] is not (';' or '{' or '}') ) continue;
+			var lineStart = text.LastIndexOf( '\n', i ) + 1;
+			if ( text.AsSpan( lineStart, i - lineStart ).Contains( "//", StringComparison.Ordinal ) ) continue;
+			from = i + 1;
+			break;
+		}
+
 		if ( at == 0 || from >= at ) return true;
-		foreach ( var line in text.AsSpan( from, at - from ).ToString().Split( '\n' ) )
+		foreach ( var line in BlockComment().Replace( text.Substring( from, at - from ), "" ).Split( '\n' ) )
 		{
 			var trimmed = line.Trim();
-			if ( trimmed.Length == 0 || trimmed.StartsWith( '#' ) || trimmed.StartsWith( "//", StringComparison.Ordinal ) ) continue;
+			if ( trimmed.Length == 0 || trimmed.StartsWith( '#' ) || trimmed.StartsWith( "//", StringComparison.Ordinal ) || AnnotationCall().IsMatch( trimmed ) ) continue;
 			return false;
 		}
 
 		return true;
 	}
+
+	[System.Text.RegularExpressions.GeneratedRegex( @"^[A-Za-z_]\w*\s*\(.*\)$" )]
+	private static partial System.Text.RegularExpressions.Regex AnnotationCall();
+
+	[System.Text.RegularExpressions.GeneratedRegex( @"/\*.*?\*/", System.Text.RegularExpressions.RegexOptions.Singleline )]
+	private static partial System.Text.RegularExpressions.Regex BlockComment();
 
 	/// <summary>Where the brace depth changes in a text, comments and strings skipped: (position, depth after it).</summary>
 	static List<(int At, int Depth)> BraceDepths( string text )
@@ -385,6 +404,9 @@ public static partial class EmbeddedGpuDriven
 	static void Lighting( StringBuilder text )
 	{
 		text.Append( "static uint s_SurfaceLightingRecord = 0;\n" );
+		// The instance's LOD fade (BorealisGpuDrivenFade), for a stage that dithers it itself: under BOREALIS_EMBEDDED_GPU_DRIVEN,
+		// BorealisLodFadeClip( s_BorealisLodFade, vPositionSs ) once its coverage is worked out; 0 (none) in its classic form
+		text.Append( "static uint s_BorealisLodFade = 0;\n" );
 		text.Append( "uint4 SurfaceLightingWords( uint offset ) { return g_bindless_VertexBuffers[g_nBorealisLighting].Load4( s_SurfaceLightingRecord + offset ); }\n" );
 		text.Append( "float4x3 SurfaceLightProbeVolumeWorldToLocal() { uint m = LightingRecord_ProbeVolumeWorldToLocal; " +
 			"return transpose( float3x4( asfloat( SurfaceLightingWords( m ) ), asfloat( SurfaceLightingWords( m + LightingRecord_ProbeVolumeWorldToLocalStride ) ), asfloat( SurfaceLightingWords( m + 2 * LightingRecord_ProbeVolumeWorldToLocalStride ) ) ) ); }\n" );
@@ -461,7 +483,7 @@ public static partial class EmbeddedGpuDriven
 		var instanceId = drawIds.Exists( d => d.Instance ) ? ", uint __bgInstanceId : SV_InstanceID" : "";
 		// A MainVs returning its position by its own semantic (float4 MainVs( ... ) : SV_Position) keeps it on the field
 		var returnSemantic = returnsSemantic.Length > 0 ? " : " + returnsSemantic : "";
-		text.Append( $"struct __BorealisVsOutput {{ nointerpolation uint Draw : BOREALIS_DRAW; nointerpolation uint2 Ids : BOREALIS_VERTEX; {returns} o{returnSemantic}; }};\n" );
+		text.Append( $"struct __BorealisVsOutput {{ nointerpolation uint Draw : BOREALIS_DRAW; nointerpolation uint2 Ids : BOREALIS_VERTEX; nointerpolation uint Fade : BOREALIS_FADE; {returns} o{returnSemantic}; }};\n" );
 		text.Append( $"[shader( \"vertex\" )] __BorealisVsOutput MainVs( uint __bgVertex : SV_VulkanVertexID, uint __bgInstance : SV_VulkanInstanceID{vertexId}{instanceId} )\n{{\n" );
 		text.Append( "\tuint2 __bgRecord = BorealisGpuDrivenInstance( __bgInstance );\n" );
 		text.Append( "\tuint4 __bgDraw = BorealisGpuDrivenDraw( __bgRecord.y );\n" );
@@ -503,6 +525,7 @@ public static partial class EmbeddedGpuDriven
 		text.Append( $"\to.o = __BorealisMainVs( {string.Join( ", ", arguments.Select( a => a.Name ) )} );\n" );
 		text.Append( "\to.Draw = __bgRecord.y;\n" );
 		text.Append( "\to.Ids = BorealisGpuDrivenIds( __bgInstance, __bgVertex );\n" );
+		text.Append( "\to.Fade = BorealisGpuDrivenFade( __bgInstance );\n" );
 		text.Append( "\treturn o;\n}\n" );
 	}
 
@@ -510,9 +533,10 @@ public static partial class EmbeddedGpuDriven
 	{
 		text.Append( $"[vk::constant_id( {MaterialPerDrawId} )] const bool __bgMaterialPerDraw = false;\n" );
 		var call = $"__BorealisMainPs( {string.Join( ", ", arguments.Select( a => a.Name ) )} )";
-		var inputs = "nointerpolation uint __bgDrawIndex : BOREALIS_DRAW, nointerpolation uint2 __bgIds : BOREALIS_VERTEX" + (parameters.Length > 0 ? ", " + parameters : "");
+		var inputs = "nointerpolation uint __bgDrawIndex : BOREALIS_DRAW, nointerpolation uint2 __bgIds : BOREALIS_VERTEX, nointerpolation uint __bgFade : BOREALIS_FADE" + (parameters.Length > 0 ? ", " + parameters : "");
 		const string fetch = "\tuint4 __bgDraw = BorealisGpuDrivenDraw( __bgDrawIndex );\n" +
 			"\ts_SurfaceLightingRecord = ( __bgDraw.w >> 8 ) * 16;\n" +
+			"\ts_BorealisLodFade = __bgFade;\n" +
 			"\t__BorealisFetchMaterial( __bgMaterialPerDraw ? g_nBorealisPixelMaterial : __bgDraw.z );\n";
 		var returnSemantic = semantic.Length > 0 ? " : " + semantic : "";
 		if ( !depth )
@@ -652,8 +676,10 @@ public static partial class EmbeddedGpuDriven
 	static bool Conditional( string text, int at )
 	{
 		var depth = 0;
-		foreach ( Match directive in Directive().Matches( text[..at] ) )
-			depth += directive.Groups["kind"].Value.StartsWith( "if", StringComparison.Ordinal ) ? 1 : directive.Groups["kind"].Value == "endif" ? -1 : 0;
+		var prefix = text.AsSpan( 0, at );
+		// Value matches have no groups; this regex ends at if/ifdef/ifndef (open) or endif (close).
+		foreach ( var directive in Directive().EnumerateMatches( prefix ) )
+			depth += prefix.Slice( directive.Index, directive.Length ).EndsWith( "endif", StringComparison.Ordinal ) ? -1 : 1;
 		return depth > 0;
 	}
 

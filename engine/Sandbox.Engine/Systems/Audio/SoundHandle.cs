@@ -455,8 +455,7 @@ public partial class SoundHandle : IValid, IDisposable
 
 		active.Remove( this );
 
-		if ( LipSync.Enabled )
-			LipSync.DisableLipSync();
+		LipSync.Release();
 	}
 
 	~SoundHandle()

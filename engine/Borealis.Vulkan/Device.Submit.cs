@@ -577,6 +577,7 @@ public sealed unsafe partial class Device
 	/// </summary>
 	void CarryRecording()
 	{
+		CommandList abandoned = null;
 		lock ( frame.Lists )
 		{
 			var kept = 0;
@@ -586,6 +587,7 @@ public sealed unsafe partial class Device
 				if ( list.Outstanding )
 				{
 					if ( list.Frame == FrameNumber ) ListsCarried++;
+					else if ( FrameNumber - list.Frame == AbandonedListFrames && ListsAbandoned++ == 0 ) abandoned = list;
 					carried.Add( list );
 					continue;
 				}
@@ -602,7 +604,21 @@ public sealed unsafe partial class Device
 			warnedCarried = true;
 			message?.Invoke( new DeviceMessage( MessageSeverity.Warning, "Borealis.Vulkan.ListCarried", $"Frame {FrameNumber} closed while '{carried[0].Name}' was recording; it will go with the frame when it is submitted. Start frames before recording into them." ) );
 		}
+
+		if ( abandoned is not null )
+		{
+			message?.Invoke( new DeviceMessage( MessageSeverity.Warning, "Borealis.Vulkan.ListAbandoned", $"'{abandoned.Name}', begun in frame {abandoned.Frame}, is still recording or unsubmitted {AbandonedListFrames} frames later: nothing destroyed since it began is freed until it is submitted or discarded." ) );
+		}
 	}
+
+	/// <summary>
+	/// Frames a list may stay its caller's (<see cref="CommandList.Outstanding"/>) before it's reported as likely abandoned:
+	/// everything destroyed after it began waits for it to be submitted or discarded.
+	/// </summary>
+	internal const ulong AbandonedListFrames = 300;
+
+	/// <summary>Lists that stayed outstanding <see cref="AbandonedListFrames"/> frames (only the first is reported), for the tests.</summary>
+	internal int ListsAbandoned { get; private set; }
 
 	/// <summary>Base target for spare upload pages per size class. Emptying a block can release the last spare.</summary>
 	internal const int KeptFreeUploadPages = 1;

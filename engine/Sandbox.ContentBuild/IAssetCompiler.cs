@@ -168,26 +168,41 @@ public static class BuildReportParser
 	}
 
 	/// <summary>
-	/// The file beside a job's report with the special dependencies its managed compiles registered in place of a read (a
-	/// material's on what it reads of its shader, rather than the shader's bytes), each with the file it stands for. The report
-	/// is native's: that read isn't an input there, and any other read of the file is.
+	/// The file beside a job's report with what its managed compiles report that native doesn't: the special dependencies
+	/// they registered in place of a read (a material's on what it reads of its shader, rather than the shader's bytes), each
+	/// with the file it stands for, and the children they declared rather than compiled (a material's generated textures).
+	/// The report is native's: that read isn't an input there, and any other read of the file is.
 	/// </summary>
 	public static string SpecialPath( string report ) => $"{report}.special";
 
 	/// <summary>A line of <see cref="SpecialPath"/>: the dependency as a report's <c>special</c> line, then the input it stands for.</summary>
 	public static string SpecialLine( SpecialDependency dependency, string covers ) => $"special\t{dependency.Compiler}\t{dependency.Data}\t{dependency.Fingerprint:x8}\t{dependency.Name}\t{covers}";
 
+	/// <summary>A line of <see cref="SpecialPath"/>: a declared child as a report's <c>source</c> line.</summary>
+	public static string SourceLine( ChildSource child ) => $"source\t{child.Source}\t{child.Fingerprint:x8}\t{Convert.ToHexString( child.Bytes )}";
+
 	/// <summary>
 	/// A result with the special dependencies of <see cref="SpecialPath"/>'s lines, and the files they stand for as
-	/// <see cref="CompileResult.Covered"/>. A line it can't read fails the job, as a report's would.
+	/// <see cref="CompileResult.Covered"/>, and the children declared there, each a read of the built one as a native
+	/// declaration is. A line it can't read fails the job, as a report's would.
 	/// </summary>
 	public static CompileResult WithSpecial( CompileResult result, IEnumerable<string> lines )
 	{
 		var special = new List<SpecialDependency>( result.Special );
 		var covered = new List<string>( result.Covered ?? [] );
+		var sources = new List<ChildSource>( result.Sources ?? [] );
+		var prerequisites = new List<PrerequisiteRead>( result.Prerequisites );
 		foreach ( var line in lines.Select( x => x.TrimEnd( '\r', '\0' ) ).Where( x => x.Length > 0 ) )
 		{
 			var f = line.Split( '\t' );
+			if ( f is ["source", _, _, _] && uint.TryParse( f[2], System.Globalization.NumberStyles.HexNumber, null, out var declared ) )
+			{
+				var source = Path.GetFullPath( f[1] );
+				sources.Add( new ChildSource( source, declared, Convert.FromHexString( f[3] ) ) );
+				prerequisites.Add( new PrerequisiteRead( source, File.Exists( source + "_c" ) ? source + "_c" : null ) );
+				continue;
+			}
+
 			if ( f is not ["special", _, _, _, _, _] || !uint.TryParse( f[2], out var data ) || !uint.TryParse( f[3], System.Globalization.NumberStyles.HexNumber, null, out var fingerprint ) )
 				return result with { Success = false, Log = $"malformed special dependency: {line}\n{result.Log}" };
 
@@ -195,7 +210,7 @@ public static class BuildReportParser
 			covered.Add( Path.GetFullPath( f[5] ) );
 		}
 
-		return result with { Special = special, Covered = covered };
+		return result with { Special = special, Covered = covered, Sources = sources, Prerequisites = prerequisites };
 	}
 
 	static bool Add<T>( List<T> list, T item )

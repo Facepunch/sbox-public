@@ -318,7 +318,7 @@ public partial class Texture
 	/// <param name="dstFormat">Pixel format to use when writing to <paramref name="dstData"/>. We only support some common formats for now.</param>
 	/// <param name="dstSize">Dimensions of destination pixel array. Matches <paramref name="srcBox"/> by default.</param>
 	[Pure]
-	public void GetPixels3D<T>( (int X, int Y, int Z, int Width, int Height, int Depth) srcBox, int mip, Span<T> dstData, ImageFormat dstFormat, (int X, int Y, int Z) dstSize = default ) where T : unmanaged
+	public unsafe void GetPixels3D<T>( (int X, int Y, int Z, int Width, int Height, int Depth) srcBox, int mip, Span<T> dstData, ImageFormat dstFormat, (int X, int Y, int Z) dstSize = default ) where T : unmanaged
 	{
 		if ( dstSize.X < 0 || dstSize.Y < 0 || dstSize.Z < 0 )
 			throw new ArgumentException( $"{nameof( dstSize )} can't be negative" );
@@ -341,21 +341,23 @@ public partial class Texture
 			throw new ArgumentException( $"{nameof( srcBox )} out of range" );
 		}
 
+		if ( dstSize.X > srcBox.Width || dstSize.Y > srcBox.Height )
+			throw new ArgumentException( $"{nameof( dstSize )} can't be larger than {nameof( srcBox )}" );
+
 		if ( !SandboxedUnsafe.IsAcceptablePod<T>() )
 			throw new ArgumentException( $"{nameof( T )} must be a POD type" );
 
 		var sliceSize = GetImageFormatSize( dstFormat, dstSize.X, dstSize.Y );
 		if ( sliceSize <= 0 )
 			throw new ArgumentException( $"{nameof( dstSize )} invalid" );
-		var sliceStride = sliceSize / Unsafe.SizeOf<T>();
 
-		for ( var z = 0; z < srcBox.Depth; ++z )
+		if ( (long)sliceSize * srcBox.Depth > (long)dstData.Length * Unsafe.SizeOf<T>() )
+			throw new ArgumentException( "Output size exceeds destination array size", nameof( dstData ) );
+
+		fixed ( T* dataPtr = dstData )
 		{
-			GetPixels(
-				(srcBox.X, srcBox.Y, srcBox.Width, srcBox.Height),
-				srcBox.Z + z, mip,
-				dstData.Slice( z * sliceStride, sliceStride ),
-				dstFormat, (dstSize.X, dstSize.Y) );
+			if ( !RenderBackend.Default.ReadPixels3D( this, srcBox, mip, (dstSize.X, dstSize.Y), (IntPtr)dataPtr, dstFormat ) )
+				throw new Exception( "Unable to read texture pixels" );
 		}
 	}
 

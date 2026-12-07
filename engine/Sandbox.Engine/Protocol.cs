@@ -8,15 +8,16 @@ public static class Protocol
 	/// <summary>
 	/// We cannot play packages with an Api version higher than this.
 	/// </summary>
-	public static int Api => 35;
+	public static int Api => 36;
 
 	/// <summary>
 	/// We cannot talk to servers or clients with a network protocol different to this.
 	/// </summary>
-	public static int Network => 1126;
+	public static int Network => 1129;
 }
 
 // Api Versions
+// 36. 03 December 2026 - SceneCameraDebugMode.ReactiveMask removed with the FSR3 reactive mask
 // 35. 30 November 2026 - Security hardening: locked readers and codecs, packages are recompiled under the new access rules
 // 34. 28 November 2026 - Security hardening: packages are recompiled under the tighter access rules
 // 33. 29 October 2026 - AG2 adds the Sandbox.Animation namespace; AssetType.AnimationGraph now selects .ag, use LegacyAnimationGraph for .vanmgrph
@@ -36,6 +37,9 @@ public static class Protocol
 
 
 // Network Versions
+// 1129. 6 December 2026 - Snapshots carry the age of fixed-step transforms
+// 1128. 3 December 2026 - Peers tell the host when they see someone joining, the host takes the joiner's snapshot after and sends what to mount with it
+// 1127. 4 December 2026 - Snapshots name objects and synced values by number once the receiver has them, with varint headers, and send transforms quantized and rigidbody velocities as half floats
 // 1126. 29 November 2026 - Shot claims carry the hit bone and the host relays bullet damage and impulses to prop owners
 // 1125. 24 November 2026 - User commands pack named actions, controller axes, aim angles, mouse movement and wheel deltas
 // 1121. 23 November 2026 - ServerInfo says whether the host is a dedicated server

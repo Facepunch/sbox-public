@@ -3,7 +3,7 @@ using NativeEngine;
 namespace Sandbox.Rendering;
 
 /// <summary>
-/// Borealis's settings from s&amp;box's convars, its profiler zones into Tracy, and its frame plans and counters into the dev tools.
+/// Borealis's settings from s&amp;box's convars, its profiler zones into profile scopes, and its frame plans and counters into the dev tools.
 /// </summary>
 internal sealed class SboxRenderHost : RenderHost
 {
@@ -54,9 +54,9 @@ internal sealed class SboxRenderHost : RenderHost
 
 	public override int OcclusionFreezes => OcclusionDebug.Freezes;
 
-	public override bool ProfilesZones => Sandbox.Utility.ProfilerZones.Enabled;
+	public override bool ProfilesZones => Sandbox.Diagnostics.Profiler.ScopesActive;
 
-	public override void BeginZone( IntPtr name, uint color ) => Sandbox.Utility.ProfilerZones.Begin( name, color );
+	public override void BeginZone( IntPtr name, uint color ) => Sandbox.Utility.ProfilerZones.Begin( name );
 
 	public override void EndZone() => Sandbox.Utility.ProfilerZones.End();
 

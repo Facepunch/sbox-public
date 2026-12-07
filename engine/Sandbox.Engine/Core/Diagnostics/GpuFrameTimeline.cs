@@ -100,7 +100,7 @@ internal sealed record GpuFrameTimeline( string FrameId, int DroppedEvents, GpuF
 				parent = -1;
 			}
 
-			events[i] = new( name, parent, "graphics", scope.Start, scope.End ) { Kind = "pass" };
+			events[i] = new( name, parent, scope.Compute ? "async-compute" : "graphics", scope.Start, scope.End ) { Kind = "pass" };
 		}
 
 		if ( !BuildPaths( events ) )
@@ -150,7 +150,9 @@ internal sealed record GpuFrameTimeline( string FrameId, int DroppedEvents, GpuF
 				var e = events[i];
 				int occurrence = occurrences.GetValueOrDefault( (e.Queue, e.Name) ) + 1;
 				occurrences[(e.Queue, e.Name)] = occurrence;
-				var path = parent.Path + "/" + Uri.EscapeDataString( e.Name ) + "#" + occurrence.ToString( System.Globalization.CultureInfo.InvariantCulture );
+				// Another queue's roots go under it, so its lists don't share paths with the graphics queue's
+				var under = parent.Parent < 0 && e.Queue != "graphics" ? "/" + Uri.EscapeDataString( e.Queue ) : parent.Path;
+				var path = under + "/" + Uri.EscapeDataString( e.Name ) + "#" + occurrence.ToString( System.Globalization.CultureInfo.InvariantCulture );
 				if ( parent.Depth > 32 || path.Length > 4096 )
 				{
 					return false;
@@ -191,6 +193,8 @@ internal sealed record GpuFrameTimeline( string FrameId, int DroppedEvents, GpuF
 		foreach ( var i in order )
 		{
 			var e = events[i];
+			// A piece of no length (a scope whose end isn't known) stays apart rather than stretching one between its neighbours
+			if ( e.EndMs <= e.StartMs ) continue;
 			var parent = e.Parent >= 0 ? into[e.Parent] : -1;
 			if ( lastChild.TryGetValue( (parent, e.Queue), out var previous ) && events[previous].Name == e.Name )
 			{

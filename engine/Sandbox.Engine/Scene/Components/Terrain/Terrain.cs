@@ -127,7 +127,9 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 
 	void Create( bool rebuildCollider )
 	{
-		if ( !Active )
+		// Not before OnEnabled, which builds it: a storage set while loading would otherwise leave a scene object that
+		// OnDisabled never removes, when something disables the terrain before it's enabled
+		if ( !Active || !IsEnabledDispatched )
 			return;
 
 		DisposeRenderResources();

@@ -29,7 +29,7 @@ internal class MountHost : IDisposable
 	public IReadOnlyCollection<BaseGameMount> All => Sources.Values;
 
 	/// <summary>
-	/// Called after a mount was mounted or shut down, whichever way it came about.
+	/// Called after a mount was enabled or disabled, including when first-use indexing fails.
 	/// </summary>
 	internal Action<BaseGameMount> MountStateChanged;
 

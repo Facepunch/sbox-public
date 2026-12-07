@@ -44,6 +44,9 @@ public struct SurfaceOutput
 	// Disable specular explicitly to remove grazing-angle Fresnel reflections, which persist even with zero specular colour.
 	public bool Specular = true;
 
+	// Off for a surface the depth prepass doesn't hold: screen-space reflections were traced from the surface behind it
+	public bool ScreenReflections = true;
+
 	// Blended additively: fog thins it, its alpha by the fog's transmittance, instead of colouring it
 	public bool Additive = false;
 
@@ -472,6 +475,8 @@ public interface ISurfaceLighting : ILayerLighting
 
 	/// Screen-space reflections at the pixel for a roughness: colour, and how much of the reflection they found.
 	float4 ScreenReflection( float roughness );
+	/// The same at a 0..1 viewport uv of its own (a reflection read along another ray than the pixel's).
+	float4 ScreenReflection( float2 uv, float roughness );
 
 	/// The environment (probes, sky) reflected about a normal at a roughness, before any specular colour.
 	float3 Environment( float3 normal, float roughness );

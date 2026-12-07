@@ -7,7 +7,7 @@ namespace Editor.MeshEditor;
 /// across the current selection or the whole scene.
 /// </summary>
 [Alias( "tools.find-replace-material-tool" )]
-public partial class FindReplaceMaterialTool : SelectionTool<MeshFace>
+public partial class FindReplaceMaterialTool : FaceSelectionTool
 {
 	readonly string _returnTool;
 
@@ -52,13 +52,10 @@ public partial class FindReplaceMaterialTool : SelectionTool<MeshFace>
 
 	readonly Dictionary<MeshComponent, List<FaceHandle>> _matches = [];
 
-	SceneDynamicObject _faceObject;
 
 	public override void OnEnabled()
 	{
 		base.OnEnabled();
-
-		CreateFaceObject();
 
 		// Default the search material to the mesh tool's active material
 		_findMaterial = Tool?.ActiveMaterial;
@@ -66,21 +63,9 @@ public partial class FindReplaceMaterialTool : SelectionTool<MeshFace>
 		RefreshMatches();
 	}
 
-	void CreateFaceObject()
-	{
-		_faceObject = new SceneDynamicObject( Scene.DebugSceneWorld );
-		_faceObject.Material = Material.Load( "materials/tools/vertex_color_translucent.vmat" );
-		_faceObject.Attributes.SetCombo( "D_DEPTH_BIAS", 1 );
-		_faceObject.Attributes.SetCombo( "D_NO_CULLING", 1 );
-		_faceObject.Flags.CastShadows = false;
-	}
-
 	public override void OnDisabled()
 	{
 		base.OnDisabled();
-
-		_faceObject?.Delete();
-		_faceObject = null;
 
 		_matches.Clear();
 	}
@@ -211,12 +196,6 @@ public partial class FindReplaceMaterialTool : SelectionTool<MeshFace>
 
 	protected void UpdateFaceSelectionAndOverlay()
 	{
-		if ( _faceObject is null || (_faceObject.IsValid() && _faceObject.World != Scene.DebugSceneWorld) )
-		{
-			_faceObject?.Delete();
-			CreateFaceObject();
-		}
-
 		var hoverFace = MeshTrace.TraceFace( out var hitPosition );
 		if ( hoverFace.IsValid() )
 			Gizmo.Hitbox.TrySetHovered( hitPosition );
@@ -226,25 +205,7 @@ public partial class FindReplaceMaterialTool : SelectionTool<MeshFace>
 
 		UpdateMoveMode();
 
-		_faceObject.Init( Graphics.PrimitiveType.Triangles );
-
-		if ( hoverFace.IsValid() )
-			AddFaceOverlay( hoverFace, Color.Green.WithAlpha( 0.1f ) );
-
-		var selectionColor = Tool.OverlaySelection ? Color.Yellow.WithAlpha( 0.1f ) : Color.Transparent;
-
-		foreach ( var face in Selection.OfType<MeshFace>() )
-			AddFaceOverlay( face, selectionColor );
-	}
-
-	void AddFaceOverlay( MeshFace face, Color color )
-	{
-		if ( !face.IsValid() ) return;
-
-		var mesh = face.Component.Mesh;
-		var vertices = mesh.CreateFace( face.Handle, face.Transform, color );
-		if ( vertices is not null )
-			_faceObject.AddVertex( vertices.AsSpan() );
+		DrawFaceOverlays( hoverFace );
 	}
 
 	public void Close()

@@ -283,7 +283,7 @@ public class PipelineTests
 		var view = system.MainPass;
 
 		var layers = system.Layers.OfType<MeshLayer>().ToArray();
-		Assert.AreEqual( 21, layers.Length, "shadow, overlay prepass, prepass, late prepass, bloom, refraction stencil, opaque, tools opaque, static overlays, decals, translucent, tools translucent, the game overlay's depth and its two colour layers, reactive depth, ordered world-space and screen-space tool overlays, the two screen overlay layers and after UI" );
+		Assert.AreEqual( 20, layers.Length, "shadow, overlay prepass, prepass, late prepass, bloom, refraction stencil, opaque, tools opaque, static overlays, decals, translucent, tools translucent, the game overlay's depth and its two colour layers, ordered world-space and screen-space tool overlays, the two screen overlay layers and after UI" );
 
 		foreach ( var layer in layers )
 		{

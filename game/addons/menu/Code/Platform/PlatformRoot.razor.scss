@@ -58,19 +58,25 @@ PlatformRoot
 			transition: opacity 0.4s ease-in;
 		}
 
-		// Overscan keeps the image edges off screen while it pans.
 		.art
 		{
 			position: absolute;
-			left: -10%;
-			top: -10%;
-			right: -10%;
-			bottom: -10%;
+			left: 0;
+			top: 0;
+			right: 0;
+			bottom: 0;
 			background-size: cover;
 			background-position: center;
 
-			// Pan and zoom at a steady speed from the first frame, reversing without snapping back.
-			animation: backdrop-drift 60s linear infinite alternate;
+			// Overscan keeps the edges of still images off screen while they pan.
+			&.still
+			{
+				left: -10%;
+				top: -10%;
+				right: -10%;
+				bottom: -10%;
+				animation: backdrop-drift 60s linear infinite alternate;
+			}
 		}
 
 		.shade

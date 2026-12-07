@@ -6,7 +6,7 @@ native accessor g_pPhysicsSystem as NativeEngine.g_pPhysicsSystem
 {
 	int NumWorlds();
 
-	IPhysicsWorld CreateWorld();
+	IPhysicsWorld CreateWorldWithThreading( bool useThreadPool );
 	void DestroyWorld( IPhysicsWorld world );
 
 	IPhysSurfacePropertyController GetSurfacePropertyController();

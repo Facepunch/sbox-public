@@ -33,6 +33,7 @@ internal sealed partial class SceneBridge
 		/// <summary>The plan of a camera's output with no frame (UI only).</summary>
 		public StagePlan FramelessPlan;
 		public Texture BitmapTarget;
+		public Texture BitmapResolveTarget;
 		public Texture LentTexture;
 		public (SceneCamera Camera, BorealisVulkanFrame Frame, bool Ui, RenderView Overlay) WindowOutput;
 		public readonly HashSet<(int, Stage)> StageFailures = new();
@@ -48,6 +49,7 @@ internal sealed partial class SceneBridge
 		{
 			View?.Dispose();
 			BitmapTarget?.Dispose();
+			BitmapResolveTarget?.Dispose();
 			LentTexture?.Dispose();
 		}
 	}
@@ -160,7 +162,9 @@ internal sealed partial class SceneBridge
 	void DrawWindowOutput()
 	{
 		var (camera, frame, ui, overlay) = Output.WindowOutput;
-		DrawOutput( camera, frame, ui, encode: true, false, false, overlay );
+		using var wait = CameraComponent.DrawsWaitForPipelines ? MirrorContent.Gpu?.WaitForPipelinesScope( includeCustomShaders: true ) : default;
+		using ( Borealis.RedrawnEveryFrame.Begin() )
+			DrawOutput( camera, frame, ui, encode: true, false, false, overlay );
 	}
 
 	/// <summary>
@@ -398,12 +402,13 @@ internal sealed partial class SceneBridge
 	/// </summary>
 	BorealisVulkanFrame RenderScene( BorealisVulkanRenderBackend backend, SceneCamera camera, Vector2 size, int samples, in ViewSetup setup, out CameraState state, bool upscale = false, bool inWindow = false, object destination = null, bool fullTarget = false, bool leads = false )
 	{
+		using var wait = CameraComponent.DrawsWaitForPipelines ? MirrorContent.Gpu?.WaitForPipelinesScope( includeCustomShaders: true ) : default;
 		// The view's viewport at the display size: the stages inside the scene's frame move it to theirs
 		var display = new Vector2Int( (int)size.x, (int)size.y );
 		var displayViewport = PixelViewport( camera, size, fullTarget );
 		state = destination is null ? StateFor( camera, setup.ViewHash ) : CaptureStateFor( camera, setup.ViewHash, destination, null, directCapture: false );
 		var upscaler = upscale ? state.GpuUpscaler ??= new BorealisVulkanUpscaler( backend ) : null;
-		var upscaling = upscaler?.Begin( display, allowed: true, debugReactiveMask: ToolsVisModeOf( camera ) == (int)SceneCameraDebugMode.ReactiveMask, temporalAllowed: !camera.DisableAntiAliasing ) ?? false;
+		var upscaling = upscaler?.Begin( display, allowed: true, temporalAllowed: !camera.DisableAntiAliasing ) ?? false;
 		upscaler?.Track( setup.Transform?.Position ?? camera.Position, setup.Transform?.Rotation ?? camera.Rotation, camera.World );
 		if ( camera.DisableAntiAliasing ) samples = 1;
 		if ( upscaling )
@@ -424,10 +429,8 @@ internal sealed partial class SceneBridge
 		// A texture camera drawn before the frame's window camera draws the sun's cascades for that one, which takes them
 		state.View.CascadesFor = leads ? LeadView( camera, state.View, render ) : null;
 
-		// A temporal upscaler's sub-pixel offset this frame, which the view's projection takes, and its reactive mask's
-		// overlays drawn depth only; neither otherwise
+		// A temporal upscaler's sub-pixel offset this frame, which the view's projection takes
 		state.View.Jitter = upscaling ? upscaler.ClipJitter : Vector2.Zero;
-		state.View.ReactiveDepth = upscaling && upscaler.IsTemporal;
 
 		// Objects' own motion resolved from the ids only for a frame whose effects are made of motion (Motion::Get): a temporal
 		// upscaler's motion vectors, motion blur. Screen-space reflections (on for every camera) read it too, for the last frame's
@@ -494,7 +497,7 @@ internal sealed partial class SceneBridge
 			camera.StagePlan = scenePlan;
 		}
 
-		frame.Adopt( state.GpuTarget, state.System.Frame.Constants, state.System.BloomObjects, state.System.ReactiveDepth, state.System.DepthChain, state.System.ObjectMotion );
+		frame.Adopt( state.GpuTarget, state.System.Frame.Constants, state.System.BloomObjects, state.System.DepthChain, state.System.ObjectMotion );
 		frame.DrewNothing = state.System.Frame.DrawsNothing;
 
 		gpuView.LayerType = SceneLayerType.Translucent;
@@ -502,9 +505,7 @@ internal sealed partial class SceneBridge
 
 		// The view's stage plan: what draws after the scene, in order, what it reads, and what the output copy takes (the
 		// tonemap, when its run is the last thing to draw in its stage: the frame keeps its HDR colour). The frame's block runs
-		// its steps; a multisampled frame resolves its depth only when one of them reads it. Not under the reactive mask's
-		// debug view, drawn over the tonemapped frame
-		var reactiveMask = upscaling && gpuView.ToolsVisMode == (int)SceneCameraDebugMode.ReactiveMask;
+		// its steps; a multisampled frame resolves its depth only when one of them reads it
 
 		using var _ = PostTiming.Scope();
 		var outerPlan = camera.StagePlan;
@@ -520,8 +521,7 @@ internal sealed partial class SceneBridge
 				{
 					Upscaling = upscaling,
 					Exposure = exposure is not null && exposureBucket >= 0,
-					ReactiveMask = reactiveMask,
-					FoldTonemap = uberMaterial is not null && !reactiveMask,
+					FoldTonemap = uberMaterial is not null,
 				}, camera );
 				if ( (plan.FrameInputs & StageInputs.Depth) != 0 ) frame.BindDepth( gpuView );
 
@@ -553,11 +553,6 @@ internal sealed partial class SceneBridge
 							if ( camera.FrameUniform && !drawnOver ) frame.CountExposure( exposure, CopiedColor( state.System.Frame.Clear, encode: false ), exposureBucket );
 							else frame.CountExposure( exposure, exposureBucket );
 							backend.EndTimed( timed );
-							break;
-
-						// Native's debug view of the reactive mask, over the frame
-						case StageStepKind.ReactiveMask:
-							upscaler.DrawReactiveMask( displayViewport );
 							break;
 					}
 				}

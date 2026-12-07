@@ -1,6 +1,7 @@
 ﻿using Editor;
 using Sandbox.Utility;
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 
 namespace Sandbox;
 
@@ -35,7 +36,7 @@ public sealed class SceneAnimationSystem : GameObjectSystem<SceneAnimationSystem
 	private readonly List<SkinnedModelRenderer> _rootRenderers = new();
 	private readonly List<SkinnedModelRenderer> _boneMergeRoots = new();
 	private readonly List<SkinnedModelRenderer> _units = new();
-	private readonly List<SkinnedModelRenderer> _physRenderers = new();
+	private readonly List<(double Time, float Delta)> _physicsSteps = new();
 
 	// The passes use one thread fewer than there are cores.
 	private static readonly int AnimationThreads = Math.Max( 1, Environment.ProcessorCount - 1 );
@@ -47,10 +48,23 @@ public sealed class SceneAnimationSystem : GameObjectSystem<SceneAnimationSystem
 	{
 		Listen( Stage.UpdateBones, 0, UpdateAnimation, "UpdateAnimation" );
 		Listen( Stage.FinishUpdate, 0, FinishUpdate, "FinishUpdate" );
-		Listen( Stage.PhysicsStep, 0, PhysicsStep, "PhysicsStep" );
+		if ( !Application.IsDedicatedServer )
+			Listen( Stage.PhysicsStep, 0, PhysicsStep, "PhysicsStep" );
 	}
 
 	internal void UpdateAnimation()
+	{
+		try
+		{
+			UpdateAnimationCore();
+		}
+		finally
+		{
+			_physicsSteps.Clear();
+		}
+	}
+
+	private void UpdateAnimationCore()
 	{
 		// Bump once per frame, before any FinishUpdate-stage consumer reads bone snapshots.
 		BoneFrame++;
@@ -350,7 +364,7 @@ public sealed class SceneAnimationSystem : GameObjectSystem<SceneAnimationSystem
 
 		bool forceBindPose = _editorForceBindPose.Count > 0 && _editorForceBindPose.Contains( renderer.RootBoneMergeTarget );
 
-		if ( renderer.AnimationUpdate( forceBindPose ) )
+		if ( renderer.AnimationUpdate( forceBindPose, CollectionsMarshal.AsSpan( _physicsSteps ) ) )
 		{
 			ChangedTransforms.Enqueue( renderer.Transform );
 		}
@@ -375,16 +389,7 @@ public sealed class SceneAnimationSystem : GameObjectSystem<SceneAnimationSystem
 
 	void PhysicsStep()
 	{
-		using var _ = PerformanceStats.Timings.Animation.Scope();
-
-		_physRenderers.Clear();
-
-		foreach ( var renderer in SkinnedRenderers.EnumerateLocked() )
-		{
-			if ( renderer.Physics != null )
-				_physRenderers.Add( renderer );
-		}
-
-		JobDispatcher.For( _physRenderers.Count, _physRenderers, static ( renderers, i ) => renderers[i].Physics.Step(), itemsPerBatch: 1, maxDegreeOfParallelism: AnimationThreads );
+		// Apply these ticks once the render frame supplies their enclosing animation samples.
+		_physicsSteps.Add( (Time.NowDouble, Time.Delta) );
 	}
 }

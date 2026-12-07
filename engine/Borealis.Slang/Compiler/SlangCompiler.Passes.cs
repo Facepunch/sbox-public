@@ -329,9 +329,9 @@ internal static class PassCache
 
 		System.Threading.Interlocked.Increment( ref Looks );
 		var info = new FileInfo( path );
-		if ( !info.Exists )
+		if ( LegacyShaders.IsEmbedded( path ) || !info.Exists )
 		{
-			// A legacy include from the set native embeds, where its folder doesn't ship: the same while the process runs
+			// A legacy include from the set native embeds, never the folder: the same while the process runs
 			lock ( fileHashes )
 			{
 				if ( fileHashes.TryGetValue( path, out var kept ) && kept.Length < 0 )

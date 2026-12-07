@@ -167,6 +167,17 @@
 					},
 				]
 			},
+			{
+				_class = "PhysicsBodyMarkupList"
+				children =
+				[
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = ""
+						mass_override = 1.8
+					},
+				]
+			},
 		]
 		model_archetype = ""
 		primary_associated_entity = ""

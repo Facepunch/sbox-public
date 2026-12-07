@@ -121,11 +121,13 @@ public abstract class SpawnlistsPage : BaseSpawnMenu
 	/// <summary>Refresh after external changes (create, etc.).</summary>
 	public void RefreshList() => Collection.Refresh();
 
+	/// <summary>
+	/// Opens a stored spawnlist as soon as the page can display it.
+	/// </summary>
 	public void SelectSpawnlist( Storage.Entry entry )
 	{
 		if ( !_spawnlistOptions.TryGetValue( entry.Id, out var option ) ) return;
-		_firstViewed = true;
-		SwitchOption( option );
+		SwitchOptionWhenReady( option );
 	}
 
 	/// <summary>

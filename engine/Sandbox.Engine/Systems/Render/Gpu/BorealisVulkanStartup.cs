@@ -19,6 +19,7 @@ internal static class BorealisVulkanStartup
 		try
 		{
 			backend = create();
+
 			setUp?.Invoke( backend );
 			WatchForUnreportedLoss();
 			return backend;

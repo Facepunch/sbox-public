@@ -7,6 +7,10 @@ namespace Sandbox.Mounting;
 [Expose]
 public static partial class Directory
 {
+	static readonly ProfileScope loadAssemblyScope = new( "Mounting.Directory.LoadAssembly" );
+	static readonly ProfileScope enrollMenuScope = new( "Menu.TypeLibrary.AddAssembly" );
+	static readonly ProfileScope enrollGameScope = new( "Game.TypeLibrary.AddAssembly" );
+
 	static MountHost _system;
 
 	/// <summary>
@@ -23,12 +27,14 @@ public static partial class Directory
 
 	internal static void LoadSources( bool loadMounts = true )
 	{
+		using var timing = ProfileScope.Open( "Mounting.Directory.LoadSources" );
+
 		// Create system first.
 		var config = new Configuration();
 		config.SteamIntegration = new SteamIntegration();
 		config.IsDedicatedServer = Application.IsDedicatedServer;
 		_system = new MountHost( config );
-		_system.MountStateChanged = mount => UpdateConsoleMembers( mount.GetType().Assembly );
+		_system.MountStateChanged = OnMountStateChanged;
 
 		if ( !loadMounts )
 			return;
@@ -39,6 +45,7 @@ public static partial class Directory
 			return;
 
 		LoadAddons();
+
 		LoadAssemblies();
 	}
 
@@ -88,6 +95,7 @@ public static partial class Directory
 		if ( projects.Count == 0 )
 			return;
 
+		GameWindow.Current?.UpdateStartupStatus( "Compiling mount projects" );
 		// :(
 		SyncContext.RunBlocking( Project.CompileAsync() );
 
@@ -95,6 +103,7 @@ public static partial class Directory
 		{
 			try
 			{
+				GameWindow.Current?.UpdateStartupStatus( $"Loading {project.Config.Title} mounts" );
 				LoadFromAddon( project );
 			}
 			catch ( System.Exception e )
@@ -127,12 +136,16 @@ public static partial class Directory
 	/// </summary>
 	static void LoadAssemblies()
 	{
+		using var timing = ProfileScope.Open( "Mounting.Directory.LoadAssemblies" );
+
 		foreach ( var folder in System.IO.Directory.EnumerateDirectories( "mounts/" ) )
 		{
 			var folderName = System.IO.Path.GetFileName( folder );
 			var assemblies = System.IO.Directory.GetFiles( folder, "*.dll" );
 			if ( assemblies.Length == 0 )
 				continue;
+
+			GameWindow.Current?.UpdateStartupStatus( $"Loading {folderName.ToTitleCase()} mounts" );
 
 			var fullPath = System.IO.Path.GetFullPath( folder );
 			var fileSystem = new LocalFileSystem( fullPath );
@@ -329,16 +342,17 @@ public static partial class Directory
 
 	/// <summary>
 	/// Mount this game if we can. Returns null if it can't be mounted, or the mount object if it can.
-	/// If we're already mounted, will just return the mount straight away.
+	/// Unlike enabling a mount in settings, this explicitly prepares its resources for use.
 	/// </summary>
 	public static async Task<BaseGameMount> Mount( string ident )
 	{
 		var source = _system.GetSource( ident );
 		if ( source is null ) return null;
-		if ( source.IsMounted ) return source;
+		if ( source.HasFailed ) return null;
 		if ( source.IsInstalled == false ) return source;
 
 		await SetMountState( ident, true );
+		if ( !await source.PrepareAsync() ) return null;
 
 		if ( !source.IsMounted ) return null;
 
@@ -362,7 +376,7 @@ public static partial class Directory
 
 		if ( source.IsMounted == mount )
 		{
-			Log.Info( $"{source.Title} is already {(mount ? "mounted" : "unmounted")}!" );
+			Log.Info( $"{source.Title} is already {(mount ? "enabled" : "disabled")}!" );
 			return;
 		}
 
@@ -376,11 +390,11 @@ public static partial class Directory
 
 		if ( source.IsMounted != mount )
 		{
-			Log.Info( $"Failed to {(mount ? "mount" : "unmount")} '{ident}'. See log for details." );
+			Log.Info( $"Failed to {(mount ? "enable" : "disable")} '{ident}'. See log for details." );
 			return;
 		}
 
-		Log.Info( $"Successfully {(mount ? "mounted" : "unmounted")} {source.Title}" );
+		Log.Info( $"Successfully {(mount ? "enabled" : "disabled")} {source.Title}" );
 	}
 
 	/// <summary>
@@ -407,14 +421,31 @@ public static partial class Directory
 			source.Config.Enabled = state;
 			WriteConfig();
 		}
+	}
 
+	static void OnMountStateChanged( BaseGameMount source )
+	{
+		// A failed first-use query can be inside an editor tree rebuild. Let that finish
+		// before notifying listeners that may rebuild the same tree.
+		if ( !ThreadSafe.IsMainThread || source.HasFailed )
+		{
+			MainThread.Queue( () => NotifyMountStateChanged( source ) );
+			return;
+		}
+
+		NotifyMountStateChanged( source );
+	}
+
+	static void NotifyMountStateChanged( BaseGameMount source )
+	{
+		UpdateConsoleMembers( source.GetType().Assembly );
 		if ( source.IsMounted )
 		{
-			IToolsDll.Current?.RunEvent<IMountEvents>( x => x.OnMountEnabled( Get( name ) ) );
+			IToolsDll.Current?.RunEvent<IMountEvents>( x => x.OnMountEnabled( source ) );
 		}
 		else
 		{
-			IToolsDll.Current?.RunEvent<IMountEvents>( x => x.OnMountDisabled( Get( name ) ) );
+			IToolsDll.Current?.RunEvent<IMountEvents>( x => x.OnMountDisabled( source ) );
 		}
 	}
 
@@ -462,6 +493,7 @@ public static partial class Directory
 			return null;
 		}
 
+		if ( !await source.PrepareAsync() ) return null;
 		var entry = source.GetByPath( filename );
 		if ( entry is null )
 		{
@@ -548,6 +580,8 @@ public static partial class Directory
 
 	static void LoadAssembly( Assembly assembly, BaseFileSystem fileSystem )
 	{
+		using var timing = loadAssemblyScope.Start( assembly.GetName().Name );
+
 		try
 		{
 			AddTypeAssembly( assembly );
@@ -608,6 +642,8 @@ public static partial class Directory
 		{
 			foreach ( var library in libraries )
 			{
+				var site = library == GlobalContext.Menu?.TypeLibrary ? enrollMenuScope : enrollGameScope;
+				using var enrollment = site.Start( assembly.GetName().Name );
 				library.AddAssembly( assembly, false );
 			}
 		}

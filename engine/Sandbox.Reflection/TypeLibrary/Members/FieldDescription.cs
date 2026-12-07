@@ -16,6 +16,8 @@ public sealed class FieldDescription : MemberDescription
 
 	internal FieldInfo FieldInfo => MemberInfo as FieldInfo;
 
+	internal override bool IsInheritable => !IsStatic && FieldInfo is { IsPrivate: false };
+
 	internal static FieldDescription Create( FieldInfo i, TypeDescription td, MemberDescription previous, FieldDescription inherited )
 	{
 		FieldDescription o = previous as FieldDescription;

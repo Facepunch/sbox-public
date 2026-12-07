@@ -57,7 +57,7 @@ public class Mangler
 
 		string str = $"{ns}_{c}_{f}".Trim( '_' );
 
-		str = Regex.Replace( str, @"[^a-z0-9\._]", "", RegexOptions.IgnoreCase );
+		str = Regex.Replace( str, @"[^a-z0-9_]", "", RegexOptions.IgnoreCase );
 
 		return str;
 	}

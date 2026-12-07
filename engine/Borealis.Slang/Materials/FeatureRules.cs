@@ -99,7 +99,8 @@ public sealed partial class FeatureRules
 		if ( IsEmpty ) return values;
 		var result = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
 		foreach ( var (name, value) in values ) result[name] = value;
-		foreach ( var feature in Features ) result.TryAdd( feature, 0 );
+		foreach ( var rule in Rules )
+			foreach ( var argument in rule.Arguments ) result.TryAdd( argument.Feature, 0 );
 		ApplyInPlace( result );
 		return result;
 	}
@@ -134,11 +135,18 @@ public sealed partial class FeatureRules
 						}
 					}
 				}
-				else if ( Set( rule.Arguments[0] ) && rule.Arguments.Skip( 1 ).Count( Set ) < rule.Count )
+				else if ( Set( rule.Arguments[0] ) )
 				{
+					var found = 0;
+					for ( int i = 1; i < rule.Arguments.Count; i++ )
+						if ( Set( rule.Arguments[i] ) ) found++;
+
 					// Requires and ChildOf: the first only with enough of the rest
-					Clear( rule.Arguments[0].Feature );
-					changed = true;
+					if ( found < rule.Count )
+					{
+						Clear( rule.Arguments[0].Feature );
+						changed = true;
+					}
 				}
 			}
 

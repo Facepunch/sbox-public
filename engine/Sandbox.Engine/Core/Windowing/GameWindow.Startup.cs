@@ -7,6 +7,16 @@ internal sealed partial class GameWindow
 	float startupProgress = -1;
 	string startupStatus = string.Empty;
 	bool startupFinished;
+
+	/// <summary>
+	/// Repaint the startup splash with the current operation at the existing progress value.
+	/// </summary>
+	internal void UpdateStartupStatus( string status )
+	{
+		if ( startupWindow is not null )
+			UpdateStartupProgress( startupProgress, status );
+	}
+
 	internal void UpdateStartupProgress( float progress, string status )
 	{
 		ThreadSafe.AssertIsMainThread();

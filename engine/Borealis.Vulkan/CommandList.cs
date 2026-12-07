@@ -192,13 +192,20 @@ public sealed unsafe class CommandList
 	/// <summary>Transient sets written since the list began, for tests.</summary>
 	internal int TransientSetsWritten { get; private set; }
 
-	// The bound graphics pipeline isn't made yet: draws are skipped
+	// The bound graphics pipeline failed to make: draws are skipped
 	bool skippingDraws;
 	PipelineHandle skippingPipeline;
 
-	/// <summary>Whether draws are being skipped: the bound pipeline is one workers are still making.</summary>
+	/// <summary>Whether draws are being skipped: the bound pipeline failed to make or is still building.</summary>
 	public bool SkippingDraws => skippingDraws;
-	int skippedDraws;
+
+	/// <summary>
+	/// Wait for deferred graphics pipelines (<see cref="GraphicsPipelineInfo.MadeOnBuilders"/>) when bound instead of
+	/// skipping draws until ready: for one-shot captures (<c>RenderToBitmap</c>, cube captures) and <c>-wait-for-shaders</c>.
+	/// </summary>
+	public bool WaitForPipelines { get; set; }
+
+	int skippedDraws, waitedPipelines;
 
 	// The dynamic render state last set (RenderStateBits), and whether any has been since the list began
 	ulong renderState;
@@ -259,7 +266,9 @@ public sealed unsafe class CommandList
 		viewSet = 0;
 		renderStateSet = false;
 		skippingDraws = false;
+		WaitForPipelines = false;
 		skippedDraws = 0;
+		waitedPipelines = 0;
 		Submitted = default;
 		endedUnsubmitted = false;
 		draws = pipelines = setBinds = scopes = barriers = fullBarriers = resumed = 0;
@@ -1346,8 +1355,15 @@ public sealed unsafe class CommandList
 		if ( record.BindPoint == Bindings.Vk.BindPointCompute ) OutsideRendering();
 		FlushBarriers( work: false );
 
-		// One workers are still making (GraphicsPipelineInfo.SkipUntilReady): its draws are skipped until another is bound
+		// One the builders are still making (GraphicsPipelineInfo.MadeOnBuilders) is waited for only when WaitForPipelines is
+		// set (one-shot captures, -wait-for-shaders); otherwise draws are skipped until ready so recording threads never stall.
 		var vkPipeline = Volatile.Read( ref record.Pipeline );
+		if ( vkPipeline == 0 && WaitForPipelines && record.BindPoint == Bindings.Vk.BindPointGraphics && !record.Failed )
+		{
+			waitedPipelines++;
+			if ( device.WaitForPipeline( pipeline ) ) vkPipeline = Volatile.Read( ref record.Pipeline );
+		}
+
 		lastBindPoint = record.BindPoint;
 		if ( vkPipeline == 0 )
 		{
@@ -1706,7 +1722,7 @@ public sealed unsafe class CommandList
 	// Work
 	//
 
-	/// <summary>Get ready for a draw; false when it's skipped, its pipeline not made yet.</summary>
+	/// <summary>Get ready for a draw; false when it's skipped, its pipeline failed to make.</summary>
 	bool BeforeDraw()
 	{
 		Recording();
@@ -1724,8 +1740,11 @@ public sealed unsafe class CommandList
 		return true;
 	}
 
-	/// <summary>Draws skipped since the list began because their pipeline wasn't made yet.</summary>
+	/// <summary>Draws skipped since the list began because their pipeline failed to make.</summary>
 	public int SkippedDraws => skippedDraws;
+
+	/// <summary>Pipelines bound since the list began that weren't made yet, which it waited for (<see cref="Device.WaitForPipeline"/>).</summary>
+	public int WaitedPipelines => waitedPipelines;
 
 	/// <summary>Draw vertices.</summary>
 	public void Draw( int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0 )

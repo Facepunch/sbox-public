@@ -17,6 +17,7 @@ internal sealed class DevToolsVramTab : DevToolsTab
 	readonly DevToolsFacts _captured;
 	readonly DevToolsGpuMemoryView _view;
 	readonly Label _hint;
+	bool _autoCaptured;
 
 	public DevToolsVramTab()
 	{
@@ -58,6 +59,13 @@ internal sealed class DevToolsVramTab : DevToolsTab
 
 	public override void Refresh( DevTools.Summary s )
 	{
+		// A first capture when the tab opens with nothing captured yet
+		if ( !_autoCaptured && Graphics.IsAvailable )
+		{
+			_autoCaptured = true;
+			if ( _view.CapturedAt <= 0 ) Capture();
+		}
+
 		var stats = FrameStats.Current;
 		var budget = GpuProfilerStats.VideoMemoryBudget;
 		var used = GpuProfilerStats.VideoMemoryUsed;
@@ -86,7 +94,7 @@ internal sealed class DevToolsVramTab : DevToolsTab
 		_captured.Set( "Blocks", $"{map.Blocks.Count}", tooltip: "Memory comes from the driver a block at a time, and a block only goes back once it's empty" );
 		_captured.Set( "In blocks", DevToolsFormat.Bytes( map.BlockBytes ), tooltip: "What the blocks hold from the driver, used or not" );
 		_captured.Set( "Unused", DevToolsFormat.Bytes( map.UnusedBytes ), wasteful ? DevTools.Severity.Warning : null, "Held in blocks with nothing allocated in it. Content is moved out of emptying blocks over a few frames, and empty blocks go back after a while" );
-		_captured.Set( "Dedicated", DevToolsFormat.Bytes( map.DedicatedBytes ), tooltip: $"{map.Dedicated.Count:N0} allocations with memory of their own, mostly render targets. Released the moment they're freed" );
+		_captured.Set( "Dedicated", DevToolsFormat.Bytes( map.DedicatedBytes ), tooltip: $"{map.Dedicated.Count:N0} allocations with memory of their own, render targets and large textures. Released the moment they're freed" );
 		_captured.Set( "Host-visible", map.HostVisible, tooltip: "Per memory heap, what the CPU can see and what of it is mapped. Video memory the CPU sees goes through the PCI BAR; system memory the GPU uses counts toward Windows' commit charge" );
 	}
 

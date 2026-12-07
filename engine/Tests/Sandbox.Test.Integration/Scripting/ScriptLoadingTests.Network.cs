@@ -61,6 +61,39 @@ public partial class ScriptLoadingTests
 	}
 
 	/// <summary>
+	/// A source-only edit sends the edited script verbatim even if its generated networking code is identical.
+	/// </summary>
+	[TestMethod]
+	public void ScriptTableSendsOnlyEditedSource()
+	{
+		const string path = "dynamic/network.csx";
+		const string source = "class TableComponent : Component { [Sync] public int Value { get; set /*one*/; } }";
+		var host = new StringTable( "Scripts", true );
+		Game.Scripting.InitializeNetworking( host, isClient: false );
+		Assert.IsTrue( Game.Scripting.LoadFiles( new Dictionary<string, string>
+		{
+			[path] = source,
+			["unchanged.csx"] = "class UnchangedScript {}"
+		} ).Success );
+
+		var client = new StringTable( "Scripts", true );
+		ExchangeScripts( host, client, snapshot: true );
+		Assert.AreEqual( source, client.Entries[path].ReadAsString() );
+
+		var received = new List<string>();
+		client.OnChangeOrAdd = entry => received.Add( entry.Name );
+		var edited = source.Replace( "/*one*/", "/*two*/" );
+		var result = Game.Scripting.LoadFile( path, edited );
+		Assert.IsTrue( result.Success );
+		Assert.IsFalse( result.Published, "The generated property has not changed." );
+
+		ExchangeScripts( host, client );
+		CollectionAssert.AreEqual( new[] { path }, received );
+		Assert.AreEqual( edited, client.Entries[path].ReadAsString() );
+		Assert.IsFalse( files.FileExists( path ) );
+	}
+
+	/// <summary>
 	/// Source injected before hosting reaches joining clients, which cannot replace or remove the host's scripts.
 	/// </summary>
 	[TestMethod]
@@ -221,6 +254,47 @@ public partial class ScriptLoadingTests
 		Assert.IsNull( Game.TypeLibrary.GetType( "NetworkCaller" ) );
 		Assert.IsNull( Game.TypeLibrary.GetType( "NetworkScriptHelper" ) );
 		Assert.AreEqual( 3, Game.Scripting.Run<int>( "return NextNetworkCount();" ) );
+	}
+
+	/// <summary>
+	/// Edits received during join load with the snapshot. A rejected live batch can be corrected by a later delta.
+	/// </summary>
+	[TestMethod]
+	public void ScriptTableRetainsReceivedEditsUntilAccepted()
+	{
+		const string path = "counter.csx";
+		const string source = "class NetworkCounter { public int Read() { return 1; } }";
+		var host = new StringTable( "Scripts", true );
+		var client = new StringTable( "Scripts", true );
+		Game.Scripting.InitializeNetworking( client, isClient: true );
+		host.SetString( path, source );
+		ExchangeScripts( host, client, snapshot: true );
+
+		host.SetString( path, source.Replace( "return 1", "return 2" ) );
+		ExchangeScripts( host, client );
+		Assert.IsNull( Game.TypeLibrary.GetType( "NetworkCounter" ) );
+		Assert.IsTrue( Game.Scripting.LoadNetworkFiles().Success );
+		Assert.AreEqual( 2, Game.Scripting.Run<int>( "return new NetworkCounter().Read();" ) );
+
+		host.SetString( path, source.Replace( "return 1", "return 3" ) );
+		host.SetString( "broken.csx", "class Broken { public int = ; }" );
+		ExchangeScripts( host, client );
+		// The network tick can clear its outgoing dirty flags before scripts apply the received entries.
+		client.ClearChanges();
+		Assert.IsFalse( Game.Scripting.LoadNetworkFiles().Success );
+		Assert.AreEqual( 2, Game.Scripting.Run<int>( "return new NetworkCounter().Read();" ) );
+
+		host.Remove( "broken.csx" );
+		host.SetString( "private.server.csx", "class PrivateOnClient {}" );
+		ExchangeScripts( host, client );
+		Assert.IsTrue( Game.Scripting.LoadNetworkFiles().Success );
+		Assert.AreEqual( 3, Game.Scripting.Run<int>( "return new NetworkCounter().Read();" ) );
+		Assert.IsNull( Game.TypeLibrary.GetType( "PrivateOnClient" ) );
+
+		host.SetString( path, source );
+		ExchangeScripts( host, client, snapshot: true );
+		Assert.IsTrue( Game.Scripting.LoadNetworkFiles().Success );
+		Assert.AreEqual( 1, Game.Scripting.Run<int>( "return new NetworkCounter().Read();" ) );
 	}
 
 	/// <summary>

@@ -37,15 +37,26 @@ public sealed partial class Device
 	/// <summary>A zone around a driver memory allocation (<c>vkAllocateMemory</c>), for <see cref="Memory.MemoryAllocator"/>.</summary>
 	internal ZoneScope AllocateMemoryZone() => Zone( ZoneAllocateMemory );
 
-	ZoneScope Zone( nint name )
+	[ThreadStatic] static string currentCompileName;
+
+	/// <summary>Name of the pipeline or shader module currently being compiled on this thread, for slow-compile diagnostics.</summary>
+	public static string CurrentCompileName => currentCompileName;
+
+	ZoneScope Zone( nint name, string detail = null )
 	{
+		var previous = currentCompileName;
+		if ( detail is not null ) currentCompileName = detail;
 		var profiler = Profiler;
 		profiler?.BeginZone( name, 0xFF8040FF );
-		return new ZoneScope( profiler );
+		return new ZoneScope( profiler, detail is not null, previous );
 	}
 
-	internal readonly struct ZoneScope( IDeviceProfiler profiler ) : IDisposable
+	internal readonly struct ZoneScope( IDeviceProfiler profiler, bool hasDetail, string previous ) : IDisposable
 	{
-		public void Dispose() => profiler?.EndZone();
+		public void Dispose()
+		{
+			profiler?.EndZone();
+			if ( hasDetail ) currentCompileName = previous;
+		}
 	}
 }

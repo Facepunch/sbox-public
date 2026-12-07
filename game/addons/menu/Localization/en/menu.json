@@ -644,6 +644,7 @@
     "menu.loading.starting_game": "Starting Game",
     "menu.maps": "Maps",
     "menu.mounts.a_mount_lets_s_box_use_the_content_of": "A mount lets s&box use the content of a game you already own. Turn one on and it reads that game straight out of its install folder, converting the models, maps, materials and sounds as they're asked for.",
+    "menu.mounts.enabled": "Enabled",
     "menu.mounts.how_it_works": "How it works",
     "menu.mounts.in_multiplayer_everyone_needs_the_game_installed_and_mounted": "In multiplayer, everyone needs the game installed and mounted too - otherwise they won't see the content.",
     "menu.mounts.in_your_library": "In your library",

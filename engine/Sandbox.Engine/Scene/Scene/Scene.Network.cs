@@ -68,8 +68,33 @@ public partial class Scene : GameObject
 			woken.MarkDirty();
 	}
 
+	/// <summary>
+	/// Networked objects made and destroyed here since a host began handing off, null when not tracking. The new
+	/// host's snapshot of the scene can be from before them. Destroyed ones with who owned them then.
+	/// </summary>
+	internal HashSet<Guid> HandoffMade { get; private set; }
+	internal Dictionary<Guid, Guid> HandoffDestroyed { get; private set; }
+
+	internal void TrackHandoff()
+	{
+		HandoffMade ??= new();
+		HandoffDestroyed ??= new();
+	}
+
+	internal void StopTrackingHandoff()
+	{
+		HandoffMade = null;
+		HandoffDestroyed = null;
+	}
+
 	internal void RegisterNetworkedObject( NetworkObject obj )
 	{
+		if ( HandoffMade is not null )
+		{
+			HandoffMade.Add( obj.GameObject.Id );
+			HandoffDestroyed.Remove( obj.GameObject.Id );
+		}
+
 		networkedObjects.Add( obj );
 		UpdateNetworkCullRegistration( obj );
 		MarkNetworkObjectDirty( obj );
@@ -83,11 +108,41 @@ public partial class Scene : GameObject
 			_cullNetworkObjects.Remove( obj );
 	}
 
+	/// <summary>
+	/// Send the changes to synced collections that are waiting for the next update. A snapshot taken after has them,
+	/// and the peer it's for would otherwise get them again after it.
+	/// </summary>
+	internal void SendPendingCollectionChanges()
+	{
+		foreach ( var obj in networkedObjects )
+		{
+			if ( obj.IsProxy && !Networking.IsHost )
+				continue;
+
+			((IDeltaSnapshot)obj).SendNetworkUpdate( true );
+		}
+
+		if ( !Networking.IsHost )
+			return;
+
+		foreach ( var gameObjectSystem in systems.Values )
+		{
+			if ( gameObjectSystem.HasSyncProperties )
+				((IDeltaSnapshot)gameObjectSystem).SendNetworkUpdate( true );
+		}
+	}
+
 	internal void UnregisterNetworkObject( NetworkObject obj )
 	{
 		// When a network object is removed, we can clean up any snapshot data.
 		var system = SceneNetworkSystem.Instance;
-		system?.DeltaSnapshots?.ClearNetworkObject( obj );
+		system?.DeltaSnapshots?.RemoveNetworkObject( obj );
+
+		if ( HandoffDestroyed is not null && networkedObjects.Remove( obj ) )
+		{
+			HandoffDestroyed[obj.GameObject.Id] = obj.Owner;
+			HandoffMade.Remove( obj.GameObject.Id );
+		}
 
 		networkedObjects.Remove( obj );
 		_cullNetworkObjects.Remove( obj );
@@ -95,13 +150,12 @@ public partial class Scene : GameObject
 	}
 
 	internal double _nextNetworkUpdate;
-	bool _sendSnapshots;
 
 	/// <summary>
-	/// Send our user command at our desired <see cref="NetworkRate"/>, and snapshots at the end of the frame.
+	/// Return the session due to send a client tick and snapshots this frame, or null between updates.
 	/// Retire destroyed pending objects even when no network system is active.
 	/// </summary>
-	internal void SceneNetworkUpdate()
+	internal SceneNetworkSystem SceneNetworkUpdate()
 	{
 		using var cpu = CpuNetworkUpdate.Start();
 		DrainWorkerThreadNetworkWakes();
@@ -113,7 +167,7 @@ public partial class Scene : GameObject
 		{
 			_dirtyNetworkObjects.RemoveAll( static obj => !obj.IsValid );
 			_awakeNetworkObjects.RemoveAll( static obj => !obj.IsValid );
-			return;
+			return null;
 		}
 
 		// The host culls what it sends by the maps' visibility: have it read before the first client needs it
@@ -125,31 +179,22 @@ public partial class Scene : GameObject
 
 		var now = RealTime.NowDouble;
 		if ( now < _nextNetworkUpdate )
-			return;
+			return null;
 
 		// Kept on a schedule, waiting a full interval from whichever frame we got to would send less often than asked
 		_nextNetworkUpdate += NetworkRate;
 		if ( _nextNetworkUpdate <= now )
 			_nextNetworkUpdate = now + NetworkRate;
 
-		SendClientTick( system );
-
-		_sendSnapshots = true;
+		return system;
 	}
 
 	/// <summary>
 	/// Send snapshots once this frame's fixed update and update have run, so they carry this frame's state.
 	/// </summary>
-	internal void SceneNetworkSnapshots()
+	internal void SceneNetworkSnapshots( SceneNetworkSystem system )
 	{
 		using var cpu = CpuNetworkSnapshots.Start();
-		if ( !_sendSnapshots )
-			return;
-
-		_sendSnapshots = false;
-
-		if ( SceneNetworkSystem.Instance is not { } system )
-			return;
 
 		// Animation workers can wake sleeping objects after SceneNetworkUpdate has run.
 		DrainWorkerThreadNetworkWakes();
@@ -305,6 +350,13 @@ public partial class Scene : GameObject
 	{
 		var included = new HashSet<NetworkObject>();
 
+		// They drop what we sent before their snapshot, so start them over: what it leaves out gets its create once visible
+		if ( source is not null )
+		{
+			foreach ( var target in networkedObjects )
+				target.RemoveConnection( source.Id );
+		}
+
 		foreach ( var target in networkedObjects )
 		{
 			if ( !target.CanSerializeCreate( includeLocalObjects ) )
@@ -317,6 +369,16 @@ public partial class Scene : GameObject
 			{
 				AddWithAncestors( source, target, included, collection, includeLocalObjects, capture );
 			}
+		}
+
+		if ( source is null )
+			return;
+
+		// No deltas for what they don't have until they can see it
+		foreach ( var target in networkedObjects )
+		{
+			if ( !included.Contains( target ) && target.CanSerializeCreate( includeLocalObjects ) )
+				target.CullUntilVisible( source );
 		}
 	}
 

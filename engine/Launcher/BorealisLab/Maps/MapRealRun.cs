@@ -159,13 +159,13 @@ internal static class MapRealRun
 		long frameNumber = 0;
 
 		// -passes: GPU time per layer and list from timestamps around each; -pass-stats: and what each assembles and shades
-		// (which closes rendering at every layer, so the times aren't the frame's)
+		// (whose queries cost time of their own, so the times aren't the frame's)
 		// -gpucounters [selection]: hardware counters per scope after each view's timed frames, which needs the pass timer
 		// -pass-ticks: keep absolute GPU timestamps (including warm-up) to join against an external GPU trace
 		var passTicks = Args.Has( "-pass-ticks" ) ? new List<(long Frame, PassTimer.TickTiming Timing)>() : null;
 		var frameTicks = passTicks is null ? null : new List<PassTimer.TickTiming>();
 		var counters = gpu.Counters;
-		using var passTimer = Args.Has( "-passes" ) || Args.Has( "-pass-stats" ) || passTicks is not null || counters is not null ? new PassTimer( gpu, statistics: Args.Has( "-pass-stats" ) ) : null;
+		using var passTimer = Args.Has( "-passes" ) || Args.Has( "-pass-stats" ) || passTicks is not null || counters is not null ? new PassTimer( gpu, statistics: Args.Has( "-pass-stats" ) ) { SplitRendering = true } : null;
 		map.Backend.PassTimer = passTimer;
 		map.Backend.BatchSubmits = !Args.Has( "-no-batch" );
 		var counterReport = new StringBuilder();
@@ -204,7 +204,6 @@ internal static class MapRealRun
 
 		Frame RenderFrame( MapView view )
 		{
-			using var frameZone = LabTracy.Frame();
 			var f = default( Frame );
 			var t0 = Stopwatch.GetTimestamp();
 			map.Backend.BeginFrame();
@@ -692,8 +691,8 @@ internal static class MapRealRun
 		var (allPipelines, allPipelineMs) = gpu.PipelineCreation;
 		Console.WriteLine( $"Pipelines made in the whole run: {allPipelines}, {allPipelineMs:0.0} ms" );
 		if ( gpu.Capabilities.PipelineLibraries ) Console.WriteLine( $"Pipeline libraries in the whole run: {gpu.PipelineLibraryCreation}; guessed parts {gpu.PartGuesses.Made}, {gpu.PartGuesses.Used} linked, {gpu.PartGuesses.Wasted} wasted" );
-		Console.WriteLine( $"Pipelines made while their draws were skipped: {gpu.DeferredPipelines}" );
-		Console.WriteLine( $"Generic surface pipelines (asked for, draws, frames): {map.Backend.Surfaces.Generic}; misses {map.Backend.Surfaces.GenericMisses}; made ahead {gpu.PipelinesAhead}" );
+		Console.WriteLine( $"Pipelines made on the builders: {gpu.DeferredPipelines}" );
+		Console.WriteLine( $"Generic surface pipelines (asked for, draws, frames): {map.Backend.Surfaces.Generic}; misses {map.Backend.Surfaces.GenericMisses}" );
 		gpu.WaitIdle();
 		if ( censusFolder is not null ) File.WriteAllText( Path.Combine( censusFolder, "census.md" ), censusReport.ToString() );
 		Directory.CreateDirectory( options.Output );

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ManagedDir Condition="'$(ManagedDir)' == ''">$(MSBuildThisFileDirectory)../../../game/bin/managed</ManagedDir>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <SelfContained>false</SelfContained>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compile the exact DLLs selected by the engine build, including its Roslyn version. -->
+    <ScriptRuntimeFile Include="Breen.dll;Microsoft.CodeAnalysis.dll;Microsoft.CodeAnalysis.CSharp.dll" />
+    <Reference Include="@(ScriptRuntimeFile->'$(ManagedDir)/%(Identity)')" Private="true" />
+    <PublishReadyToRunExclude Include="$(AssemblyName).dll" />
+  </ItemGroup>
+  <Target Name="StageScriptRuntime" AfterTargets="Publish">
+    <Copy SourceFiles="@(ScriptRuntimeFile->'$(PublishDir)/%(Identity)')" DestinationFolder="$(ManagedDir)" />
+  </Target>
+</Project>

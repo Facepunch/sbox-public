@@ -26,7 +26,7 @@ public struct AssetContextMenu
 	public Menu Menu;
 
 	/// <summary>
-	/// The panel that opened the context menu.
+	/// The asset list that opened the menu, or null for a native asset menu.
 	/// </summary>
 	public AssetList AssetList;
 }
@@ -254,7 +254,7 @@ public partial class AssetList
 			SelectedList = new List<AssetEntry>() { new AssetEntry( asset ) },
 			ScreenPosition = Application.CursorPosition,
 			Menu = menu,
-			AssetList = null // hope this doesn't break everything for no reason
+			AssetList = null
 		};
 
 		EditorEvent.Run( "asset.contextmenu", ac );
@@ -285,7 +285,7 @@ public partial class AssetList
 				else
 				{
 					e.Menu.AddOption( count == 1 ? "Open" : $"Open {count} files", "open_in_new",
-					() => e.SelectedList.ForEach( x => EditorUtility.OpenFolder( x.FileInfo.FullName ) ) );
+					() => e.SelectedList.ForEach( x => EditorUtility.OpenFile( x.FileInfo.FullName ) ) );
 				}
 			}
 		}
@@ -310,12 +310,12 @@ public partial class AssetList
 			}
 		}
 
-		var absolutePath = asset?.AbsolutePath ?? entry.AbsolutePath.Replace( '\\', '/' ).ToLower();
+		var absolutePath = entry.AbsolutePath;
 		var relativePath = asset?.RelativePath ?? System.IO.Path.GetRelativePath( Project.Current.GetAssetsPath(), absolutePath ).Replace( '\\', '/' ).ToLower();
 
 		if ( asset is null || !asset.IsProcedural )
 		{
-			e.Menu.AddOption( $"Show in Explorer", "drive_file_move", () => EditorUtility.OpenFileFolder( absolutePath ) );
+			e.Menu.AddOption( $"Show in Explorer", "drive_file_move", () => EditorUtility.OpenFolder( absolutePath ) );
 		}
 
 		if ( asset?.Package != null )
@@ -607,17 +607,10 @@ public partial class AssetList
 			e.Menu.AddOption( $"Duplicate", "file_copy", action: () => OpenDuplicateFlyout( entry, e.ScreenPosition ), shortcut: "editor.duplicate" );
 		}
 
-		if ( asset is null || !asset.IsProcedural )
+		if ( e.AssetList is { } list && asset?.IsProcedural != true )
 		{
-
-			e.Menu.AddOption( count > 1 ? $"Delete ({count})" : "Delete", "delete", () =>
-				{
-					e.AssetList.DeleteAsset();
-				},
-			"editor.delete"
-			);
-
-			e.Menu.AddOption( $"Rename", "edit", action: () => e.AssetList.OpenRenameFlyout( entry, e.ScreenPosition ), shortcut: "editor.rename" );
+			e.Menu.AddOption( count > 1 ? $"Delete ({count})" : "Delete", "delete", list.DeleteAsset, "editor.delete" );
+			e.Menu.AddOption( "Rename", "edit", () => list.OpenRenameFlyout( entry, e.ScreenPosition ), "editor.rename" );
 		}
 
 		if ( asset is not null )

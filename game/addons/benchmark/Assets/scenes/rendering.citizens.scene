@@ -62,7 +62,7 @@
         {
           "__type": "Sandbox.ModelRenderer",
           "__guid": "53c4c7a3-92bd-471b-bdc1-be76bb43f7d1",
-          "BodyGroups": 149761,
+          "BodyGroups": 2396161,
           "Model": "models/citizen_human/human.vmdl",
           "RenderType": "On",
           "Tint": "1,1,1,1"

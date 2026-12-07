@@ -17,6 +17,7 @@ namespace Sandbox.Animation;
 /// var graph = builder.Create( blend );
 /// </code>
 /// </example>
+[Expose]
 public sealed partial class GraphBuilder
 {
 	/// <summary>

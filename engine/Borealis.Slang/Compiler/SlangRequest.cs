@@ -103,11 +103,12 @@ internal sealed unsafe class SlangRequest : IDisposable
 	string Load( string path )
 	{
 		var full = Path.GetFullPath( path );
-		if ( PathCase.Existing( full ) is { } existing ) full = existing;
-		else if ( LegacyShaders.EmbeddedText( full ) is not null )
+		if ( LegacyShaders.IsEmbedded( full ) )
 		{
-			// A legacy include, from the set native embeds where its folder doesn't ship
+			// A legacy include, from the set native embeds, never the folder
+			if ( LegacyShaders.EmbeddedText( full ) is null ) return null;
 		}
+		else if ( PathCase.Existing( full ) is { } existing ) full = existing;
 		else
 		{
 			// Imports find x.slang, a module; a Slang x.shader is found too (a surface's instance unit imports its own shader this way)

@@ -875,10 +875,10 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 			return keep;
 		}
 
-		// A mesh without LODs draws its only one, or a generated level of it when it's rigid
+		// A mesh without LODs draws its only one, or a generated level of it when it's rigid and isn't deformed
 		if ( model.LodCount > 1 ) keep.Flags |= KeptFlags.Lods;
 		else if ( !shadow && mesh.DrawnLod != 0 ) mesh.DrawnLod = 0;
-		if ( model.LodCount == 1 && model.Geometry is not null && !model.IsSkinned && mesh.MorphSource is null ) keep.Flags |= KeptFlags.Levels;
+		if ( model.LodCount == 1 && model.Geometry is not null && !model.IsSkinned && !mesh.IsSkinned && mesh.MorphSource is null ) keep.Flags |= KeptFlags.Levels;
 
 		if ( mesh.NeedsLightProbe ) keep.Flags |= KeptFlags.NeedsProbe;
 		return keep;

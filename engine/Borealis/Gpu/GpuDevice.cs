@@ -126,6 +126,12 @@ public abstract class GpuDevice
 	internal virtual bool DrawsAggregatesResident => false;
 
 	/// <summary>
+	/// The caller dropped a resident list it passed as <see cref="Gpu.GpuContext.GpuDrivenCull.Plan"/> and won't draw it again:
+	/// free what the device made of it now, rather than once the list is collected.
+	/// </summary>
+	internal virtual void ReleaseResidentList( object list ) { }
+
+	/// <summary>
 	/// Whether, drawing aggregates resident, static meshes join their lists too (<see cref="Gpu.GpuContext.ResidentMeshes"/>):
 	/// the GPU culls them and picks their LODs, and views don't prepare them.
 	/// </summary>

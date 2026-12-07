@@ -11,14 +11,13 @@
 {
 	UIResourceGrid
 	{
-		flex-direction: row;
-		flex-wrap: wrap;
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
 		align-content: flex-start;
 		flex-grow: 1;
-		max-height: 237px;
-		padding: 1px;
+		padding: 3px;
 		margin: 0px 0px 20px 0px;
-		gap: 1px;
+		gap: 3px;
 		border: 1px solid $ui-control-border;
 		overflow: hidden;
 		@include ui-scroll;
@@ -26,41 +25,29 @@
 
 		&.scrolls
 		{
+			max-height: 278px;
 			overflow-y: scroll;
+			scrollbar-gutter: stable;
 		}
 
 		&.empty
 		{
 			height: 40px;
 		}
-
-		.thumb
-		{
-			width: 100%;
-			height: 100%;
-			background-size: cover;
-			background-position: center;
-			background-repeat: no-repeat;
-		}
 	}
 
 	UIResourceGrid .resource-cell
 	{
-		width: 45px;
-		height: 46px;
-		flex-shrink: 0;
-		padding: 1px;
+		width: 100%;
+		aspect-ratio: 1;
+		align-self: flex-start;
 		background-color: $ui-resource-preview-bg;
-		border: 1px solid transparent;
+		background-size: cover;
+		background-position: center;
+		background-repeat: no-repeat;
 		border-radius: $ui-menu-radius;
 		overflow: hidden;
 		cursor: pointer;
-
-		&:hover
-		{
-			border-color: $ui-control-border-hover;
-			sound-in: ui.hover;
-		}
 
 		&:active
 		{
@@ -68,13 +55,8 @@
 		}
 
 		// thumbnail still streaming in, see ThumbnailLoader
-		&.thumb-loading .thumb
+		&.thumb-loading
 		{
-			margin: 18%;
-			width: auto;
-			height: auto;
-			flex-grow: 1;
-			border-radius: 4px;
 			background-color: rgba( 128, 128, 128, 0.18 );
 			animation: resource-thumb-pulse 1.2s ease-in-out infinite;
 		}
@@ -82,12 +64,14 @@
 		&.selected
 		{
 			background-color: $ui-selected-bg;
-			border-color: $ui-blue;
+			background-tint: rgba( white, 0.75 );
+			outline: 1px solid $ui-blue;
+		}
 
-			.thumb
-			{
-				opacity: 0.75; // make thumbnail semi-transparent so it blends with blue color
-			}
+		&:hover
+		{
+			outline: 2px solid $ui-blue;
+			sound-in: ui.hover;
 		}
 	}
 
@@ -96,8 +80,6 @@
 		margin-bottom: 0;
 		border-color: $ui-field-border;
 		border-radius: $ui-menu-radius;
-
-		.thumb { background-size: contain; }
 	}
 }
 

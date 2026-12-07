@@ -592,7 +592,7 @@ internal sealed class MaterialObject
 	void BindPipeline( CommandList list, ref PipelineHandle bound )
 	{
 		var pipeline = Pipeline;
-		if ( !cache.Generic.IsEmpty && !cache.Gpu.IsReady( pipeline ) && cache.Generic.TryGetValue( pipeline, out var generic ) && cache.Gpu.IsReady( generic ) )
+		if ( !cache.Gpu.IsReady( pipeline ) && cache.Fallback( pipeline ) is { IsValid: true } generic )
 		{
 			pipeline = generic;
 			System.Threading.Interlocked.Increment( ref cache.GenericBinds );
@@ -670,7 +670,14 @@ internal sealed class MaterialObject
 		public Resolved ForStructure( long structure, int count )
 		{
 			var held = leaves ??= new Resolved[count];
-			var keys = leafKeys ??= [.. Enumerable.Repeat( -1L, count )];
+			var keys = leafKeys;
+			if ( keys is null )
+			{
+				keys = new long[count];
+				Array.Fill( keys, -1L );
+				leafKeys = keys;
+			}
+
 			var at = Array.IndexOf( keys, structure );
 			if ( at >= 0 ) return held[at];
 
@@ -768,7 +775,12 @@ internal sealed class MaterialObject
 
 		lock ( sets )
 		{
-			if ( slot >= contexts.Length ) contexts = [.. contexts, .. new Resolved[Math.Max( slot + 1 - contexts.Length, 4 )]];
+			if ( slot >= contexts.Length )
+			{
+				var additionalSlots = Math.Max( slot + 1 - contexts.Length, 4 );
+				Array.Resize( ref contexts, contexts.Length + additionalSlots );
+			}
+
 			return contexts[slot] ??= new Resolved();
 		}
 	}
@@ -1071,6 +1083,20 @@ internal sealed class MaterialObjectCache : IDisposable
 
 	/// <summary>Pass modules' pipelines' generic siblings (<see cref="BackendDevice"/>'s <c>AheadGeneric</c>), by pipeline.</summary>
 	public readonly System.Collections.Concurrent.ConcurrentDictionary<PipelineHandle, PipelineHandle> Generic = new();
+
+	/// <summary>Pass modules' pipelines whose generic sibling isn't linked yet: what links it once its parts are made, by pipeline.</summary>
+	public readonly System.Collections.Concurrent.ConcurrentDictionary<PipelineHandle, Func<PipelineHandle>> Unlinked = new();
+
+	/// <summary>A pipeline's generic sibling, linked now if its parts are made (<see cref="Unlinked"/>); none otherwise.</summary>
+	public PipelineHandle Fallback( PipelineHandle pipeline )
+	{
+		if ( Generic.IsEmpty && Unlinked.IsEmpty ) return default;
+		if ( Generic.TryGetValue( pipeline, out var made ) ) return made;
+		if ( !Unlinked.TryGetValue( pipeline, out var link ) || !(made = link()).IsValid ) return default;
+		Generic[pipeline] = made;
+		Unlinked.TryRemove( pipeline, out _ );
+		return made;
+	}
 
 	/// <summary>Binds of a generic sibling in a pipeline's place.</summary>
 	public long GenericBinds;

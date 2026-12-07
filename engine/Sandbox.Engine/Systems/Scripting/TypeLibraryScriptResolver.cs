@@ -1,3 +1,4 @@
+using Breen;
 using Sandbox.Internal;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -28,6 +29,7 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 			incomingTypes = types;
 			incomingAssemblies = value;
 			typeNames = null;
+			attributeNames = null;
 			indexedCatalog = null;
 		}
 	}
@@ -79,22 +81,55 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 	}
 
 	/// <summary>
-	/// Resolves registered CLR and C# names, including nested types relative to their registered outer type.
+	/// Resolves an exact CLR name, C# name, or explicit host alias before Breen tries imports.
 	/// </summary>
-	public Type ResolveType( string name )
+	public Type ResolveType( string name, ResolveFilter filter = ResolveFilter.AnyType )
 	{
-		if ( ResolveGeneratedType( name ) is { } generated ) return generated;
+		if ( ResolveGeneratedType( name, filter ) is { } generated )
+		{
+			return generated;
+		}
 
 		// Networking attributes must use the same C# names as code generation.
 		// A catalog alias could otherwise attach the attribute without generating its wrapper.
-		var type = ResolveCatalogType( name );
-		return IsNetworkingAttribute( type ) || IsHardBlocked( type ) ? null : type;
+		var names = GetTypeNames( library.GetTypes( (Type)null ), filter );
+		var type = names.FindExact( name ) ?? names.FindExplicitAlias( name );
+		if ( filter == ResolveFilter.AnyType && type is null && name.Contains( '.' ) )
+		{
+			type = ResolveCompatibilityType( names, name );
+		}
+		return IsNetworkingAttribute( type ) || IsHardBlocked( type ) ? null : RedirectFrameworkType( type );
 	}
 
-	private Type ResolveCatalogType( string name )
+	/// <summary>
+	/// Selects the catalog index for this filter before resolving short names or diagnosing ambiguity.
+	/// </summary>
+	public Type ResolveTypeFallback( string name, ResolveFilter filter = ResolveFilter.AnyType )
+	{
+		var type = ResolveCatalogType( name, filter );
+		return IsNetworkingAttribute( type ) || IsHardBlocked( type ) ? null : RedirectFrameworkType( type );
+	}
+
+	// Match the addon compiler when scripts construct a reader from a stream.
+	private static Type RedirectFrameworkType( Type type )
+	{
+		if ( type == typeof( System.IO.BinaryReader ) )
+		{
+			return typeof( SafeBinaryReader );
+		}
+
+		if ( type == typeof( System.IO.StreamReader ) )
+		{
+			return typeof( SafeStreamReader );
+		}
+
+		return type;
+	}
+
+	private Type ResolveCatalogType( string name, ResolveFilter filter )
 	{
 		var catalog = library.GetTypes( (Type)null );
-		var names = GetTypeNames( catalog );
+		var names = GetTypeNames( catalog, filter );
 		if ( names.Find( name ) is { } exact )
 		{
 			return exact;
@@ -103,14 +138,6 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 		if ( names.FindCatalogName( name ) is { } alias )
 		{
 			return alias;
-		}
-
-		// Match the addon compiler's redirect only while the safe wrapper is registered.
-		// User type names and live catalog aliases take precedence over these compatibility names.
-		if ( name is "StringBuilder" or "System.Text.StringBuilder"
-			&& names.Find( typeof( SafeStringBuilder ).FullName ) == typeof( SafeStringBuilder ) )
-		{
-			return typeof( SafeStringBuilder );
 		}
 
 		// Resolve the outer name first, then walk only its registered public nested types.
@@ -136,54 +163,27 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 			return owner;
 		}
 
+		// Compatibility names here identify ordinary CLR types. Generated attributes were resolved by exact name.
+		return filter == ResolveFilter.AnyType ? ResolveCompatibilityType( names, name ) : null;
+	}
+
+	private static Type ResolveCompatibilityType( TypeNameIndex names, string name )
+	{
+		// Match the addon compiler's redirect only while the safe wrapper is registered.
+		if ( name is "StringBuilder" or "System.Text.StringBuilder" && names.FindExact( typeof( SafeStringBuilder ).FullName ) == typeof( SafeStringBuilder ) )
+		{
+			return typeof( SafeStringBuilder );
+		}
+
 		// Callback, async and catch declarations need these types, but their members and constructors
 		// still require catalog approval. In particular, naming Exception must not expose TargetSite.
 		return name switch
 		{
-			"Action" or "System.Action" => typeof( Action ),
-			"Action`1" or "System.Action`1" => typeof( Action<> ),
-			"Func`1" or "System.Func`1" => typeof( Func<> ),
-			"Func`2" or "System.Func`2" => typeof( Func<,> ),
 			"Exception" or "System.Exception" => typeof( Exception ),
 			"Task" or "System.Threading.Tasks.Task" => typeof( Task ),
 			"Task`1" or "System.Threading.Tasks.Task`1" => typeof( Task<> ),
 			_ => null
 		};
-	}
-
-	/// <summary>
-	/// Exact CLR or C# names win, followed by top-level simple names, nested names and catalog aliases.
-	/// </summary>
-	static Type ResolveNamedType( string name, IEnumerable<Type> types )
-	{
-		// Scripts use C# type names. An editor alias such as "color" must not shadow Color.
-		Type topLevel = null;
-		Type nested = null;
-		foreach ( var type in types )
-		{
-			if ( type.FullName == name || MatchesCSharpName( type.FullName, name ) )
-			{
-				return type;
-			}
-
-			if ( type.Name != name )
-			{
-				continue;
-			}
-
-			// Keep scanning: a later exact name wins over either simple-name fallback.
-			// A nested Script.Input must not displace the ordinary top-level Input API.
-			if ( type.IsNested )
-			{
-				nested ??= type;
-			}
-			else
-			{
-				topLevel ??= type;
-			}
-		}
-
-		return topLevel ?? nested;
 	}
 
 	/// <summary>
@@ -214,8 +214,10 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 
 	/// <inheritdoc />
 	public IEnumerable<Breen.EditorType> GetTypes() => library.GetTypes()
-		.OrderBy( type => type.Name, StringComparer.Ordinal )
-		.Select( type => type.ToBreenEditorType() );
+		.Select( type => type.ToBreenEditorType() )
+		.Concat( ScriptFrameworkApi.Types.Select( type => new Breen.EditorType( type.Name, RedirectFrameworkType( type ) ) ) )
+		.DistinctBy( entry => entry.Type )
+		.OrderBy( entry => entry.Name, StringComparer.Ordinal );
 
 	// Reflected member suggestions are derived by Breen from the same catalog used for execution.
 	IEnumerable<Breen.EditorMember> Breen.IEditorMetadata.GetMembers( Type type, bool isStatic ) => [];
@@ -226,11 +228,12 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 	public void GetMembers( Type type, List<MemberInfo> members )
 	{
 		GetGeneratedMembers( type, members );
+		ScriptFrameworkApi.AddMembers( type, members );
+
 		// These are callback contracts, not reflected runtime APIs. Grant only closed, safe Invoke
 		// signatures without registering Delegate's reflection members or pointer constructors.
 		var definition = type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type;
-		if ( !type.ContainsGenericParameters && (definition == typeof( Action ) || definition == typeof( Action<> )
-			|| definition == typeof( Func<> ) || definition == typeof( Func<,> )) )
+		if ( !type.ContainsGenericParameters && ScriptFrameworkApi.CallbackTypes.Contains( definition ) )
 		{
 			var invoke = type.GetMethod( nameof( Action.Invoke ) );
 			if ( IsScriptSafe( invoke ) && !members.Contains( invoke ) )
@@ -254,11 +257,11 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 		}
 
 		var directMembers = GetExposedMembers( contract ).Where( IsPublicMember )
-			.Concat( objectMethods ).Select( MemberKey ).ToHashSet();
+			.Concat( members ).Concat( objectMethods ).Select( MemberKey ).ToHashSet();
 		var interfaceProperties = new HashSet<(MethodInfo Getter, MethodInfo Setter)>();
 		foreach ( var owner in type.GetInterfaces().Prepend( contract ) )
 		{
-			foreach ( var member in GetExposedMembers( owner ).Where( IsPublicMember ) )
+			foreach ( var member in GetExposedMembers( owner, type ).Where( IsPublicMember ) )
 			{
 				// A concrete public API wins over an interface member with the same name, as in C#.
 				// Explicit interface implementations remain available when there is no direct API.
@@ -293,7 +296,9 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 
 		foreach ( var method in objectMethods )
 		{
-			if ( !members.Contains( method ) )
+			// A framework contract may already supply the virtual slot (e.g. EqualityComparer<T>.Equals).
+			// Calling the base declaration dispatches to the same override on this receiver.
+			if ( !members.Contains( method ) && !(method.IsVirtual && HasVirtualSlot( members, method.GetBaseDefinition() )) )
 			{
 				members.Add( method );
 			}
@@ -344,9 +349,9 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 	/// <summary>
 	/// Reads ordinary catalog members or the incoming CLR members awaiting registration.
 	/// </summary>
-	private IEnumerable<MemberInfo> GetExposedMembers( Type type ) => IsIncoming( type )
+	private IEnumerable<MemberInfo> GetExposedMembers( Type type, Type receiver = null ) => IsIncoming( type )
 		? GetIncomingMembers( type )
-		: library.GetType( type )?.Members.Select( member => member.MemberInfo ) ?? [];
+		: library.GetType( type )?.Members.Select( member => member.MemberInfo ) ?? ScriptFrameworkApi.GetInterfaceMembers( type, receiver );
 
 	/// <summary>
 	/// Applies the registered catalog's visibility rules without constructing attributes or registering types.
@@ -360,9 +365,19 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 
 			if ( !IsIncoming( member.DeclaringType ) )
 			{
-				if ( library.GetType( member.DeclaringType )?.Members.Any( registered => registered.MemberInfo.HasSameMetadataDefinitionAs( member ) ) == true )
+				var registered = library.GetType( member.DeclaringType )?.Members.FirstOrDefault( x => x.MemberInfo.HasSameMetadataDefinitionAs( member ) );
+				if ( registered is not null )
 				{
-					yield return member;
+					// GetType resolves a constructed base to its open definition. That catalog
+					// approves the member, but its signature can still contain unbound parameters.
+					if ( registered.CanShareDirectly && registered.MemberInfo.DeclaringType == member.DeclaringType )
+					{
+						yield return registered.MemberInfo;
+					}
+					else
+					{
+						yield return registered.HasMemberAttribute ? member : FirstInheritedView( type, member );
+					}
 				}
 				continue;
 			}
@@ -375,8 +390,51 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 				if ( method.IsSpecialName && MethodDescription.ClassifyOperator( method ) == OperatorKind.None ) continue;
 			}
 
+			if ( member.DeclaringType != type )
+			{
+				var declaringMember = member.DeclaringType.GetMemberWithSameMetadataDefinitionAs( member );
+				bool shareDirectly = !member.DeclaringType.IsGenericType &&
+					declaringMember is not PropertyInfo { GetMethod.IsPrivate: true } and not PropertyInfo { SetMethod.IsPrivate: true };
+				if ( !declaringMember.GetCustomAttributes( false ).Any( a => a is IMemberAttribute ) )
+				{
+					yield return shareDirectly ? declaringMember : FirstInheritedView( type, member );
+					continue;
+				}
+			}
+
 			yield return member;
 		}
+	}
+
+	/// <summary>
+	/// TypeDescription reflects a closed generic base through its first subclass. The same happens
+	/// when a private accessor disappears. Further subclasses share that inherited view.
+	/// </summary>
+	private static MemberInfo FirstInheritedView( Type type, MemberInfo member )
+	{
+		var first = type;
+		while ( first.BaseType is { IsGenericType: false } parent && parent != member.DeclaringType )
+		{
+			first = parent;
+		}
+
+		if ( first == type ) return member;
+
+		return first.GetMember( member.Name, member.MemberType, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance )
+			.FirstOrDefault( candidate => candidate.HasSameMetadataDefinitionAs( member ) ) ?? member;
+	}
+
+	private static bool HasVirtualSlot( List<MemberInfo> members, MethodInfo slot )
+	{
+		foreach ( var member in members )
+		{
+			if ( member is MethodInfo { IsVirtual: true } method && method.GetBaseDefinition() == slot )
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private static bool IsPublicMember( MemberInfo member ) => member switch

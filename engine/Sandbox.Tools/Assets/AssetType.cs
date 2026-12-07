@@ -6,6 +6,9 @@ namespace Editor;
 
 public class AssetType
 {
+	static readonly ProfileScope UpdateCustomTypesScope = new( "AssetType.UpdateCustomTypes" );
+	static readonly ProfileScope ImportCustomTypeFilesScope = new( "AssetType.ImportCustomTypeFiles" );
+
 	internal static Dictionary<int, AssetType> AssetTypeCache = new Dictionary<int, AssetType>();
 
 	TypeDescription _typeDescription;
@@ -361,6 +364,8 @@ public class AssetType
 	/// </summary>
 	internal static bool UpdateCustomTypes()
 	{
+		using var timing = UpdateCustomTypesScope.Start();
+
 		bool bChanged = false;
 		foreach ( var t in EditorTypeLibrary.GetTypesWithAttribute<AssetTypeAttribute>() )
 		{
@@ -399,6 +404,8 @@ public class AssetType
 
 	internal static void ImportCustomTypeFiles()
 	{
+		using var timing = ImportCustomTypeFilesScope.Start();
+
 		var sw = Stopwatch.StartNew();
 
 		// Looked up once per extension: FromExtension searches every type for one that isn't an asset

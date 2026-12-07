@@ -353,7 +353,7 @@ public partial class SceneViewportWidget : Widget
 		}
 
 		_activeCamera.DebugMode = State.RenderMode;
-		_activeCamera.WireframeMode = State.WireframeMode;
+		_activeCamera.WireframeMode = State.WireframeMode || Use2DWireframe;
 		_activeCamera.CustomSize = Renderer.Size * DpiScale;
 		_activeCamera.RenderExcludeTags.Set( "editor_mesh", Use2DWireframe );
 		_activeCamera.RenderExcludeTags.Set( "editor_wireframe", !Use2DWireframe );

@@ -14,6 +14,8 @@ internal static partial class Api
 		if ( Application.IsStandalone )
 			return;
 
+		using var timing = ProfileScope.Open( "Api.Init" );
+
 #pragma warning disable CA2000 // Dispose objects before losing scope
 		// Backend/HttpClient will take over ownership/disposal of this handler
 		Sandbox.Backend.Initialize( new CachingHandler() );

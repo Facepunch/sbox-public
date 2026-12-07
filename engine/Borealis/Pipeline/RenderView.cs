@@ -63,12 +63,6 @@ public sealed class RenderView
 	internal Vector2 Jitter { get; set; }
 
 	/// <summary>
-	/// Draw the overlays again in depth mode for a temporal upscaler's reactive mask (<see cref="ReactiveDepthLayer"/>), into
-	/// <see cref="RenderSystem.ReactiveDepth"/>, as native's standard pipeline does while FSR3 or DLSS runs.
-	/// </summary>
-	internal bool ReactiveDepth { get; set; }
-
-	/// <summary>
 	/// Something this frame is made of its motion (<c>Motion::Get</c>: motion blur, a temporal upscaler's motion vectors): only
 	/// then the ids resolve each pixel's object motion (<see cref="IdsNormalsLayer"/>), and without it the
 	/// frame records none of that work.

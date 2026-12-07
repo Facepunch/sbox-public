@@ -744,6 +744,24 @@ internal abstract partial class PhysicsBodyInternal : IValid
 	Transform stepTransform;
 	double stepTime;
 
+	// Carry fixed-step history through the same rigid motion as the simulated body.
+	internal void Rebase( Transform delta )
+	{
+		var velocity = Velocity;
+		var angularVelocity = AngularVelocity;
+		Transform = delta.ToWorld( Transform );
+		Velocity = delta.Rotation * velocity;
+		AngularVelocity = delta.Rotation * angularVelocity;
+
+		if ( stepTime > 0 )
+		{
+			prevStepTransform = delta.ToWorld( prevStepTransform );
+			stepTransform = delta.ToWorld( stepTransform );
+		}
+	}
+
+	static readonly ProfileScope CpuBodyEvents = new( "Physics.OnActive.BodyEvents" );
+
 	/// <summary>
 	/// Called on each active body after a "step"
 	/// </summary>
@@ -757,8 +775,9 @@ internal abstract partial class PhysicsBodyInternal : IValid
 
 		Dirty();
 
-		if ( World is PhysicsWorld3d world3d )
+		if ( World is PhysicsWorld3d world3d && (wentOutOfBounds || fellAsleep) )
 		{
+			using var cpu = CpuBodyEvents.Start();
 			if ( wentOutOfBounds )
 				world3d.OnBodyOutOfBounds?.Invoke( Owner );
 
@@ -832,7 +851,9 @@ internal abstract partial class PhysicsBodyInternal : IValid
 
 	internal void AddJoint( Joint joint )
 	{
-		Joints.Add( joint );
+		// Collision filters suppress contacts without physically attaching the bodies.
+		if ( joint is not PhysicsFilter )
+			Joints.Add( joint );
 	}
 
 	internal void RemoveJoint( Joint joint )

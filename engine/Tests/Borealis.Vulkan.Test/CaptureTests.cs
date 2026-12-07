@@ -239,13 +239,13 @@ public class CaptureTests : RenderGpuTest
 	/// <summary>
 	/// The view's clear at the middle of its viewport and the texture's own texel in a corner outside it, read back from a
 	/// texture rendered into over that viewport with <paramref name="samples"/> samples: one frame, of an empty world, by a
-	/// device of its own (none of its pipelines made yet), whose draws skip pipelines still being made when
-	/// <paramref name="skipDraws"/>, with the camera's attributes tinting by <paramref name="cameraTint"/> when given. With
-	/// <paramref name="holdBuilders"/> the device's workers make no pipeline meanwhile, so one a draw skips for stays unmade;
+	/// device of its own (none of its pipelines made yet), its pipelines made on the builders and waited for where drawn when
+	/// <paramref name="onBuilders"/>, with the camera's attributes tinting by <paramref name="cameraTint"/> when given. With
+	/// <paramref name="holdBuilders"/> the device's builders make no pipeline meanwhile, so the draws make those they wait for;
 	/// with <paramref name="unseen"/> the frame is drawn unseen, its shaders' stages compiling in the background from an empty
 	/// cache, so a draw whose stages still compile is skipped.
 	/// </summary>
-	((float R, float G, float B) Inside, (float R, float G, float B) Outside) RenderClear( int samples, bool skipDraws, Color clear, Color sentinel, Vector4? cameraTint = null, bool holdBuilders = false, bool unseen = false )
+	((float R, float G, float B) Inside, (float R, float G, float B) Outside) RenderClear( int samples, bool onBuilders, Color clear, Color sentinel, Vector4? cameraTint = null, bool holdBuilders = false, bool unseen = false )
 	{
 		const int size = 64;
 		using var backend = new BackendDevice( Device );
@@ -259,9 +259,9 @@ public class CaptureTests : RenderGpuTest
 		}
 
 		var previousHost = RenderHost.Current;
-		var previousSkip = Device.SkipDrawsUntilReady;
+		var previousOnBuilders = Device.PipelinesOnBuilders;
 		RenderHost.Current = new BackendRenderHost( backend );
-		Device.SkipDrawsUntilReady = skipDraws;
+		Device.PipelinesOnBuilders = onBuilders;
 		try
 		{
 			using var system = new RenderSystem { ParallelRecording = false, DrawSky = false };
@@ -311,7 +311,7 @@ public class CaptureTests : RenderGpuTest
 		finally
 		{
 			Device.WaitIdle();
-			Device.SkipDrawsUntilReady = previousSkip;
+			Device.PipelinesOnBuilders = previousOnBuilders;
 			RenderHost.Current = previousHost;
 			if ( Directory.Exists( cache ) ) Directory.Delete( cache, true );
 		}
@@ -331,8 +331,8 @@ public class CaptureTests : RenderGpuTest
 	{
 		var clear = new Color( 0.2f, 0.4f, 0.6f, 1 );
 		var sentinel = new Color( 0.75f, 0.5f, 0.25f, 1 );
-		var cleared = RenderClear( 1, skipDraws: false, clear, sentinel ).Inside;
-		var (inside, outside) = RenderClear( 4, skipDraws: true, clear, sentinel, holdBuilders: true );
+		var cleared = RenderClear( 1, onBuilders: false, clear, sentinel ).Inside;
+		var (inside, outside) = RenderClear( 4, onBuilders: true, clear, sentinel, holdBuilders: true );
 		AssertNear( cleared, inside, "the frame's clear in the viewport, as one sample has it" );
 		AssertNear( (sentinel.r, sentinel.g, sentinel.b), outside, "the texture's own texel outside it" );
 	}
@@ -347,8 +347,8 @@ public class CaptureTests : RenderGpuTest
 	{
 		var clear = new Color( 0.2f, 0.4f, 0.6f, 1 );
 		var sentinel = new Color( 0.75f, 0.5f, 0.25f, 1 );
-		var cleared = RenderClear( 1, skipDraws: false, clear, sentinel ).Inside;
-		var (inside, outside) = RenderClear( 4, skipDraws: true, clear, sentinel, unseen: true );
+		var cleared = RenderClear( 1, onBuilders: false, clear, sentinel ).Inside;
+		var (inside, outside) = RenderClear( 4, onBuilders: true, clear, sentinel, unseen: true );
 		AssertNear( cleared, inside, "the frame's clear in the viewport, as one sample has it" );
 		AssertNear( (sentinel.r, sentinel.g, sentinel.b), outside, "the texture's own texel outside it" );
 	}
@@ -363,9 +363,9 @@ public class CaptureTests : RenderGpuTest
 		var clear = new Color( 0.2f, 0.4f, 0.6f, 1 );
 		var sentinel = new Color( 0.75f, 0.5f, 0.25f, 1 );
 		var tinted = new Vector4( 0.25f, 1, 0.5f, 1 );
-		var cleared = RenderClear( 1, skipDraws: false, clear, sentinel ).Inside;
-		var single = RenderClear( 1, skipDraws: false, clear, sentinel, tinted ).Inside;
-		var multisampled = RenderClear( 4, skipDraws: false, clear, sentinel, tinted ).Inside;
+		var cleared = RenderClear( 1, onBuilders: false, clear, sentinel ).Inside;
+		var single = RenderClear( 1, onBuilders: false, clear, sentinel, tinted ).Inside;
+		var multisampled = RenderClear( 4, onBuilders: false, clear, sentinel, tinted ).Inside;
 		AssertNear( cleared, single, "one sample" );
 		AssertNear( cleared, multisampled, "four samples" );
 	}

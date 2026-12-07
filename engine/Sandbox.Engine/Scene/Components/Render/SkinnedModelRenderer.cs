@@ -116,7 +116,7 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 	/// </summary>
 	bool HasBonePhysics()
 	{
-		return !Scene.IsEditor && Model.IsValid() && Model.Physics is { Parts.Count: > 0, Joints.Count: > 0 };
+		return !Application.IsDedicatedServer && !Scene.IsEditor && Model.IsValid() && Model.Physics is { Parts.Count: > 0, Joints.Count: > 0 };
 	}
 
 	private void AddBoneMergeChild( SkinnedModelRenderer newChild )
@@ -495,7 +495,7 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 		return true;
 	}
 
-	internal bool AnimationUpdate( bool previewBindPose = false )
+	internal bool AnimationUpdate( bool previewBindPose = false, ReadOnlySpan<(double Time, float Delta)> physicsSteps = default )
 	{
 		if ( !SceneModel.IsValid() )
 			return false;
@@ -530,7 +530,7 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 			else
 			{
 				// Update physics bones if they exist.
-				Physics?.Update();
+				Physics?.Update( physicsSteps );
 
 				if ( Scene.IsEditor && !CanUpdateInEditor() )
 				{
@@ -711,6 +711,8 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 
 			so.Transform = parent.Transform;
 			so.MergeBones( parent );
+			if ( child.Physics is { } physics )
+				physics.LastMergeTransform = so.Transform;
 
 			// Updated bones, transform is no longer dirty.
 			child._transformDirty = false;

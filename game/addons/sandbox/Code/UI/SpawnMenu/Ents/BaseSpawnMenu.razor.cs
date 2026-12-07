@@ -79,6 +79,7 @@ public partial class BaseSpawnMenu : Panel
 	}
 
 	protected bool _firstViewed;
+	string _initialOptionKey;
 	readonly RealTimeSince _created = 0;
 	internal Tab MenuTab { get; set; }
 
@@ -94,14 +95,35 @@ public partial class BaseSpawnMenu : Panel
 		if ( !Switcher.IsValid() ) return;
 
 		_firstViewed = true;
-		SwitchOption( AllOptions().FirstOrDefault( x => x.PanelCreator != null || x.Panel != null ) );
+		var requested = _initialOptionKey is null ? null : FindOptionByKey( _initialOptionKey );
+		_initialOptionKey = null;
+		SwitchOption( requested ?? AllOptions().FirstOrDefault( x => x.PanelCreator != null || x.Panel != null ) );
 	}
 
+	/// <summary>
+	/// Opens the requested option, remembering its key if the page has yet to render.
+	/// </summary>
+	protected void SwitchOptionWhenReady( SpawnMenuOption option )
+	{
+		if ( !Switcher.IsValid() )
+		{
+			_initialOptionKey = option.Key;
+			_firstViewed = false;
+			return;
+		}
+
+		_initialOptionKey = null;
+		_firstViewed = true;
+		SwitchOption( option );
+	}
 
 	protected virtual void Rebuild()
 	{
 
 	}
+
+	/// <summary>Refresh the visible tree after an option's children finish loading.</summary>
+	protected void RefreshTree() => Tree.Refresh();
 
 	protected virtual void OnMenuHeader( Panel header )
 	{
@@ -121,19 +143,13 @@ public partial class BaseSpawnMenu : Panel
 	/// </summary>
 	protected void AddMountedSections( string tag, Func<ScriptedEntity, bool> where )
 	{
-		MountedPrefabs.Learn();
-
 		var sections = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
-
-		foreach ( var prefab in MountedPrefabs.WithTag( tag ) )
-			if ( MountedPrefabs.GameTitle( prefab.Path ) is { Length: > 0 } title && Sandbox.Mounting.MountUtility.TryParse( prefab.Path, out string ident ) )
-				sections.TryAdd( title, ident );
 
 		foreach ( var entity in ResourceLibrary.GetAll<ScriptedEntity>().Where( e => !string.IsNullOrEmpty( e.RequiredMount ) && !e.IsRemote && e.IsMountAvailable && where( e ) ) )
 			if ( SpawnMenuCategory.Section( entity.Category ) is { Length: > 0 } title )
 				sections.TryAdd( title, entity.RequiredMount );
 
-		foreach ( var mount in MountedPrefabs.Unmounted( tag ) )
+		foreach ( var mount in MountedPrefabs.Available( tag ) )
 			sections.TryAdd( mount.Title, mount.Ident );
 
 		if ( sections.Count == 0 ) return;
@@ -144,7 +160,7 @@ public partial class BaseSpawnMenu : Panel
 		{
 			var mounted = Sandbox.Mounting.Directory.Get( ident )?.IsMounted == true;
 			var option = mounted
-				? AddOption( "extension", section, () => new MountedEntityList { Game = section, Tag = tag, Where = where } )
+				? AddOption( "extension", section, () => new MountedEntityList { Ident = ident, Game = section, Tag = tag, Where = where } )
 				: AddOption( "extension", section, () => new MountGamePanel { Ident = ident, Mounted = RebuildOptions } );
 
 			option.Key = $"mounted:{section}";
@@ -167,7 +183,7 @@ public partial class BaseSpawnMenu : Panel
 		Rebuild();
 		Tree.Refresh();
 
-		if ( AllOptions().FirstOrDefault( x => x.Key == key && (x.PanelCreator != null || x.Panel != null) ) is { } again )
+		if ( FindOptionByKey( key ) is { } again )
 			SwitchOption( again );
 
 		StateHasChanged();
@@ -266,6 +282,9 @@ public partial class BaseSpawnMenu : Panel
 			foreach ( var child in o.Children ) yield return child;
 		}
 	}
+
+	SpawnMenuOption FindOptionByKey( string key ) =>
+		AllOptions().FirstOrDefault( x => x.Key == key && (x.PanelCreator != null || x.Panel != null) );
 
 	public void RemoveOption( SpawnMenuOption o )
 	{

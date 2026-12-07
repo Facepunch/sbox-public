@@ -28,14 +28,17 @@ internal class NetworkTransforms : NetworkTable<Transform>
 
 	protected override void WriteSnapshot( int slot, LocalSnapshotState state )
 	{
+		Span<byte> encoded = stackalloc byte[Math.Max( SnapshotWire.MaxPositionSize, SnapshotWire.MaxRotationSize )];
+
 		foreach ( var (key, transform) in Table )
 		{
 			UpdateComponentHashes( key );
 
 			var hashes = _componentHashes[key];
 
-			state.AddCached( _snapshotCache, hashes.Position, transform.Position, LocalSnapshotState.HashFlags.All );
-			state.AddCached( _snapshotCache, hashes.Rotation, transform.Rotation, LocalSnapshotState.HashFlags.All );
+			// At the precision of a network object's own transform, see SnapshotWire. Physics bodies are in world space, no parent scale makes the steps bigger
+			state.AddEncoded( _snapshotCache, hashes.Position, encoded[..SnapshotWire.WritePosition( encoded, transform.Position )], LocalSnapshotState.HashFlags.All );
+			state.AddEncoded( _snapshotCache, hashes.Rotation, encoded[..SnapshotWire.WriteRotation( encoded, transform.Rotation )], LocalSnapshotState.HashFlags.All );
 			state.AddCached( _snapshotCache, hashes.Scale, transform.Scale, LocalSnapshotState.HashFlags.All );
 		}
 	}
@@ -50,15 +53,15 @@ internal class NetworkTransforms : NetworkTable<Transform>
 			var transform = Get( key );
 			var didTransformChange = false;
 
-			if ( snapshot.TryGetValue<Vector3>( hashes.Position, out var position ) )
+			if ( snapshot.TryGetBytes( hashes.Position, out var position ) )
 			{
-				transform.Position = position;
+				transform.Position = SnapshotWire.ReadPosition( position );
 				didTransformChange = true;
 			}
 
-			if ( snapshot.TryGetValue<Rotation>( hashes.Rotation, out var rotation ) )
+			if ( snapshot.TryGetBytes( hashes.Rotation, out var rotation ) )
 			{
-				transform.Rotation = rotation;
+				transform.Rotation = SnapshotWire.ReadRotation( rotation );
 				didTransformChange = true;
 			}
 

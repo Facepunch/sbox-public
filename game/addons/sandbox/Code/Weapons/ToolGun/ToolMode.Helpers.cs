@@ -57,10 +57,7 @@ public abstract partial class ToolMode
 		/// </summary>
 		public Transform GetWeldFrame( Transform placement )
 		{
-			var collider = GameObject.GetComponent<Collider>();
-			var body = collider?.Rigidbody?.PhysicsBody ?? collider?.KeyframeBody;
-			var frame = body?.Transform ?? GameObject.WorldTransform.WithScale( 1 );
-			return frame.ToLocal( placement );
+			return Joint.GetBodyLocalFrame( GameObject, placement );
 		}
 
 		/// <summary>

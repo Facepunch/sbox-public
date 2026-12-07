@@ -273,7 +273,8 @@ public sealed unsafe partial class Device
 		var layout = PipelineLayout( info.Sets, graphics: true );
 		if ( info.MeshShader.IsValid && !Capabilities.MeshShaders ) throw new InvalidOperationException( $"{info.Name}: the device has no mesh shaders" );
 		// Optimised links can be as expensive as compilation, so eligible draws defer them to builders.
-		if ( info.SkipUntilReady && SkipDrawsUntilReady && !(UsesLibraries( info ) && PartsReady( info, layout ) && !LinksOptimisedAtOnce( info )) ) return Defer( info, layout );
+		// When the shader parts are already made, linking (and making any uncached vertex-input / output state part) is fast.
+		if ( info.MadeOnBuilders && PipelinesOnBuilders && !(UsesLibraries( info ) && ShaderPartsReady( info, layout ) && !LinksOptimisedAtOnce( info )) ) return Defer( info, layout );
 
 		var (pipeline, parts, optimised) = BuildGraphicsPipeline( info, layout, timeLink: true, out _ );
 
@@ -299,7 +300,7 @@ public sealed unsafe partial class Device
 		LinkedParts parts = null;
 		var optimised = false;
 		started = System.Diagnostics.Stopwatch.GetTimestamp();
-		using ( Zone( ZonePipeline ) )
+		using ( Zone( ZonePipeline, info.Name ) )
 		{
 			if ( MakesWholeAtOnce( info, layout ) )
 			{
@@ -347,7 +348,7 @@ public sealed unsafe partial class Device
 	{
 		if ( !UsesLibraries( info ) ) return;
 		var layout = PipelineLayout( info.Sets, graphics: true );
-		using ( Zone( ZonePipeline ) )
+		using ( Zone( ZonePipeline, info.Name ) )
 		{
 			if ( (parts & PipelineParts.PreRasterization) != 0 ) Part( PipelineParts.PreRasterization, info, layout, use: false, guess );
 			if ( (parts & PipelineParts.FragmentShader) != 0 ) Part( PipelineParts.FragmentShader, info, layout, use: false, guess );

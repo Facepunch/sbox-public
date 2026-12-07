@@ -554,6 +554,16 @@ public static partial class MenuUtility
 	/// once the startup screen has faded. Dispose the returned hold once it's there.
 	/// </summary>
 	public static IDisposable HoldStartupScreen( string status ) => StartupScreen.HoldFor( status );
+
+	/// <summary>
+	/// The engine is waiting for the first usable platform menu frame.
+	/// </summary>
+	public static bool WaitingForStartupMenu => Bootstrap.StartupMenu is not null;
+
+	/// <summary>
+	/// The platform dock is visible and accepts input on this frame, subject to the startup splash.
+	/// </summary>
+	public static void MarkStartupMenuFrame() => Bootstrap.StartupMenu?.ShellReady( Application.FrameCount );
 }
 
 /// <summary>

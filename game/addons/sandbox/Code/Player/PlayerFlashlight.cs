@@ -43,6 +43,11 @@ public sealed class PlayerFlashlight : Component
 				Toggle();
 			}
 		}
+	}
+
+	protected override void OnPreRender()
+	{
+		if ( !_player.IsValid() ) return;
 
 		var eye = _player.EyeTransform;
 		WorldTransform = eye.ToWorld( _localOffset );

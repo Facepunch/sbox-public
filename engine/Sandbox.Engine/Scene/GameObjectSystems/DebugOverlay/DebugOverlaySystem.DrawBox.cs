@@ -16,6 +16,25 @@ public partial class DebugOverlaySystem
 		if ( transform == default ) transform = Transform.Zero;
 		if ( color == default ) color = Color.White;
 
+		if ( duration <= 0 && transform == Transform.Zero )
+		{
+			AddBox( GetBatch( overlay ), box, color );
+			return;
+		}
+
+		var so = new SceneDynamicObject( Scene.SceneWorld );
+		so.Transform = transform;
+		so.Material = LineMaterial;
+		so.Flags.CastShadows = false;
+		so.RenderLayer = overlay ? SceneRenderLayer.OverlayWithoutDepth : SceneRenderLayer.OverlayWithDepth;
+		so.Init( Graphics.PrimitiveType.Lines );
+
+		AddBox( so, box, color );
+		Add( duration, so );
+	}
+
+	static void AddBox( SceneDynamicObject so, BBox box, Color32 color )
+	{
 		var c0 = new Vector3( box.Mins.x, box.Mins.y, box.Mins.z );
 		var c1 = new Vector3( box.Maxs.x, box.Mins.y, box.Mins.z );
 		var c2 = new Vector3( box.Maxs.x, box.Maxs.y, box.Mins.z );
@@ -25,13 +44,6 @@ public partial class DebugOverlaySystem
 		var c6 = new Vector3( box.Maxs.x, box.Maxs.y, box.Maxs.z );
 		var c7 = new Vector3( box.Mins.x, box.Maxs.y, box.Maxs.z );
 
-		var so = new SceneDynamicObject( Scene.SceneWorld );
-		so.Transform = transform;
-		so.Material = LineMaterial;
-		so.Flags.CastShadows = false;
-		so.RenderLayer = overlay ? SceneRenderLayer.OverlayWithoutDepth : SceneRenderLayer.OverlayWithDepth;
-		so.Init( Graphics.PrimitiveType.Lines );
-
 		so.AddVertex( new Vertex( c0, color ) );
 		so.AddVertex( new Vertex( c1, color ) );
 		so.AddVertex( new Vertex( c1, color ) );
@@ -56,7 +68,5 @@ public partial class DebugOverlaySystem
 		so.AddVertex( new Vertex( c7, color ) );
 		so.AddVertex( new Vertex( c7, color ) );
 		so.AddVertex( new Vertex( c4, color ) );
-
-		Add( duration, so );
 	}
 }

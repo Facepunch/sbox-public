@@ -4,8 +4,8 @@ using System.Threading;
 namespace Sandbox.Diagnostics;
 
 /// <summary>
-/// A named region for profiler captures. Declare one as a static readonly field and time work with <c>using var scope = Scope.Start();</c>.
-/// Name a fixed operation, not an object. Costs a flag check while nothing profiles.
+/// A named region for profiler captures. Use <see cref="Open"/> for one-off work.
+/// For repeated work, keep a static readonly scope and call <see cref="Start()"/> to reuse its registration.
 /// </summary>
 public sealed class ProfileScope
 {
@@ -13,6 +13,9 @@ public sealed class ProfileScope
 	readonly int _line;
 	int _id;
 
+	/// <summary>
+	/// Define a reusable scope for a fixed operation at the caller's source location.
+	/// </summary>
 	public ProfileScope( string name, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0 )
 	{
 		ArgumentException.ThrowIfNullOrEmpty( name );
@@ -22,46 +25,27 @@ public sealed class ProfileScope
 		_line = line;
 	}
 
-	/// <summary>Begin a scope on this thread. Never carry it across an await or to another thread.</summary>
-	[MethodImpl( MethodImplOptions.AggressiveInlining )]
-	public Instance Start()
+	/// <summary>
+	/// Time a one-off operation on this thread. The scope is allocated only while profiling.
+	/// Dispose the returned instance before awaiting or switching threads.
+	/// </summary>
+	public static Instance Open( string name, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0 )
 	{
-		if ( !Profiler.ScopesActive ) return Sandbox.Utility.ProfilerZones.Tracy ? new( 0, TracyBegin() ) : default;
-		return new( Begin( null ), Sandbox.Utility.ProfilerZones.Tracy && TracyBegin() );
+		if ( !Profiler.ScopesActive ) return default;
+		return new ProfileScope( name, file, line ).Start();
 	}
-
-	/// <summary>Begin a scope with a short label for this instance, like the object it works on. Labels are interned, so keep their variety small.</summary>
-	[MethodImpl( MethodImplOptions.AggressiveInlining )]
-	internal Instance Start( string label )
-	{
-		if ( !Profiler.ScopesActive ) return Sandbox.Utility.ProfilerZones.Tracy ? new( 0, TracyBegin() ) : default;
-		return new( Begin( label ), Sandbox.Utility.ProfilerZones.Tracy && TracyBegin() );
-	}
-
-	// The scope's name as UTF-8 for the -tracy client, made once: Tracy keeps the pointer
-	System.IntPtr _tracyName;
-	const string TimingsPrefix = "Timings.";
 
 	/// <summary>
-	/// With <c>-tracy</c> (<see cref="Sandbox.Utility.ProfilerZones.Tracy"/>), the scope as a zone of that client too: the
-	/// engine's native profiler has no Tracy of its own on every platform, so without this its scopes (the frame's phases,
-	/// <see cref="PerformanceStats.Timings"/>) wouldn't show beside Borealis's zones.
+	/// Begin a scope on this thread. Never carry it across an await or to another thread.
 	/// </summary>
-	bool TracyBegin()
-	{
-		var name = Volatile.Read( ref _tracyName );
-		if ( name == System.IntPtr.Zero )
-		{
-			// A timing's zone under its own name ("RunFrame", not "Timings.RunFrame"), as Tracy has always shown it
-			var made = System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8( _name.StartsWith( TimingsPrefix, StringComparison.Ordinal ) ? _name[TimingsPrefix.Length..] : _name );
-			name = Interlocked.CompareExchange( ref _tracyName, made, System.IntPtr.Zero );
-			if ( name == System.IntPtr.Zero ) name = made;
-			else System.Runtime.InteropServices.Marshal.FreeCoTaskMem( made );
-		}
+	[MethodImpl( MethodImplOptions.AggressiveInlining )]
+	public Instance Start() => Start( null );
 
-		Sandbox.Utility.ProfilerZones.Begin( name, 0xA0A0A0FF );
-		return true;
-	}
+	/// <summary>
+	/// Begin a scope with a short label for this instance, like the object it works on. Labels are interned, so keep their variety small.
+	/// </summary>
+	[MethodImpl( MethodImplOptions.AggressiveInlining )]
+	internal Instance Start( string label ) => Profiler.ScopesActive ? new( Begin( label ) ) : default;
 
 	/// <summary>
 	/// Begin a scope on this thread for a caller that can't hold an <see cref="Instance"/>, like a zone opened and closed by
@@ -104,17 +88,10 @@ public sealed class ProfileScope
 	public ref struct Instance
 	{
 		ulong _token;
-		bool _tracy;
-		internal Instance( ulong token, bool tracy = false ) { _token = token; _tracy = tracy; }
+		internal Instance( ulong token ) { _token = token; }
 		[MethodImpl( MethodImplOptions.AggressiveInlining )]
 		public void Dispose()
 		{
-			if ( _tracy )
-			{
-				_tracy = false;
-				Sandbox.Utility.ProfilerZones.End();
-			}
-
 			if ( _token == 0 ) return;
 			NativeEngine.Profiler.End( _token );
 			_token = 0;

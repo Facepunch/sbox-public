@@ -1,7 +1,30 @@
+using System.IO;
+
 namespace Editor;
 
 public partial class AssetBrowser
 {
+	/// <summary>
+	/// Copies or moves a dropped file, skipping it if the destination is already occupied.
+	/// </summary>
+	internal static void DropFile( string source, string destination, DropAction action )
+	{
+		if ( System.IO.Path.GetFullPath( source ) == System.IO.Path.GetFullPath( destination ) )
+			return;
+
+		try
+		{
+			if ( action == DropAction.Copy )
+				File.Copy( source, destination );
+			else
+				File.Move( source, destination );
+		}
+		catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException && System.IO.Path.Exists( destination ) )
+		{
+			Log.Warning( $"Couldn't drop '{source}' onto '{destination}': {e.Message}" );
+		}
+	}
+
 	/// <summary>
 	/// Gets the closest open <see cref="Project"/> to the current focused widget
 	/// </summary>

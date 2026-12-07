@@ -8,7 +8,42 @@ public abstract partial class Connection
 	/// Messages to this peer go up to the host, which passes them on. For peers we have no direct route to, and
 	/// clients in a lobby until their direct route works.
 	/// </summary>
-	internal virtual bool RoutesThroughHost => !HasDirectRoute && Id != Guid.Empty && System is { IsHost: false } && !IsHost;
+	internal virtual bool RoutesThroughHost => (!HasDirectRoute || IsJoiningPeer) && Id != Guid.Empty && System is { IsHost: false } && !IsHost;
+
+	/// <summary>
+	/// A peer that isn't in yet gets what we send through the host, which passes it on in the order it handles it,
+	/// so it can tell what its snapshot already has. The direct route opens once it's in, and once we are: until then
+	/// the peer's answer to <see cref="OpenDirectRoute"/> wouldn't reach us.
+	/// </summary>
+	bool IsJoiningPeer => State < ChannelState.Connected || Local?.State < ChannelState.Connected;
+
+	bool _directRouteWaitsForJoin;
+
+	/// <summary>
+	/// Close the direct route while the peer joins, and open it again after, see <see cref="IsJoiningPeer"/>.
+	/// </summary>
+	internal void UpdateJoinRoute()
+	{
+		if ( Id == Guid.Empty || System is not { IsHost: false } || IsHost )
+			return;
+
+		if ( IsJoiningPeer )
+		{
+			if ( !HasDirectRoute )
+				return;
+
+			CloseDirectRoute();
+			_directRouteWaitsForJoin = true;
+
+			// What waited on the route goes now, so nothing sent from here waits behind it
+			FlushPendingSends();
+		}
+		else if ( _directRouteWaitsForJoin )
+		{
+			OpenDirectRoute();
+			_directRouteWaitsForJoin = !HasDirectRoute;
+		}
+	}
 
 	/// <summary>
 	/// Can the transport reach this peer directly, see <see cref="OpenDirectRoute"/>.
@@ -36,7 +71,7 @@ public abstract partial class Connection
 	/// </summary>
 	internal void OpenDirectRoute()
 	{
-		if ( HasDirectRoute || HasPendingSends || _timeUntilDirectRetry > 0 )
+		if ( HasDirectRoute || HasPendingSends || _timeUntilDirectRetry > 0 || IsJoiningPeer )
 			return;
 
 		var relayed = RoutesThroughHost;
@@ -66,6 +101,7 @@ public abstract partial class Connection
 	internal void CloseDirectRoute()
 	{
 		HasDirectRoute = false;
+		_directRouteWaitsForJoin = false;
 		ReleaseDirectRouteBarrier();
 	}
 

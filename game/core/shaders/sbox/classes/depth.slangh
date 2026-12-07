@@ -8,7 +8,14 @@ struct Depth
 {
 	static float Get( float2 screenPosition )
 	{
-		return g_tDepthChain.Load( int3( screenPosition, 0 ) ).r;
+		float depth = g_tDepthChain.Load( int3( screenPosition, 0 ) ).r;
+
+		// Viewmodels draw in the nearest 1%; remap them back to the view's range, where the prepass has them.
+		const float DEPTH_RANGE_GAME_OVERLAYS = 1.0 - 0.01f;
+		if ( depth > DEPTH_RANGE_GAME_OVERLAYS )
+			depth = RemapValClamped( depth, DEPTH_RANGE_GAME_OVERLAYS, 1.0, g_flViewportMinZ, g_flViewportMaxZ );
+
+		return depth;
 	}
 
 	// Normalizes a depth value to the range [0, 1] based on the viewport's min and max Z values.

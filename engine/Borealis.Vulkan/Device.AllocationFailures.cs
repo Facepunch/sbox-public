@@ -51,7 +51,7 @@ public sealed unsafe partial class Device
 			text.Append( $"  heap {heap.Index} ({(heap.DeviceLocal ? "device local" : "host")}): driver {heap.Usage / 1048576.0:F0} MiB used of {heap.Budget / 1048576.0:F0} MiB budget, {heap.Size / 1048576.0:F0} MiB heap; Borealis.Vulkan {heap.Reserved / 1048576.0:F0} MiB reserved holding {heap.Used / 1048576.0:F0} MiB\n" );
 		}
 
-		text.Append( $"  allocator: {Allocator.DriverAllocations} driver allocations, {Allocator.DriverFrees} frees, {Allocator.SystemFallbackBytes >> 20} MiB in system memory after video memory ran out, upload pages {Interlocked.Read( ref UploadPageBytes ) >> 20} MiB\n" );
+		text.Append( $"  allocator: {Allocator.DriverAllocations} driver allocations, {Allocator.DriverFrees} frees, {Allocator.LiveDriverAllocations} alive (peak {Allocator.PeakDriverAllocations}) of {Limits.maxMemoryAllocationCount} allowed, {Allocator.SystemFallbackBytes >> 20} MiB in system memory after video memory ran out, upload pages {Interlocked.Read( ref UploadPageBytes ) >> 20} MiB\n" );
 
 		var behind = 0;
 		for ( var frame = FrameNumber; frame > 0 && behind < 64 && !IsFrameComplete( frame - 1 ); frame-- ) behind++;

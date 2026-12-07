@@ -377,10 +377,11 @@ public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent
 		&& program.Pass( BackendContext.DepthTranslucentPass ) is null;
 
 	/// <summary>
-	/// Once its program has compiled: whether its module declares <c>BoolAttribute( AnimatesVertices, true )</c> for its feature
-	/// values (<see cref="Attribute"/>).
+	/// Whether its module declares <c>BoolAttribute( AnimatesVertices, true )</c> for its feature values (<see cref="Attribute"/>).
+	/// Known from the start: <see cref="Attribute"/> reads its <c>.shader</c> material and its module's declarations, not its
+	/// program, so a material nothing draws (a LOD that's never near enough) doesn't leave its objects asked each frame.
 	/// </summary>
-	public override bool? AnimatesVertices => Program is { Stale: false } ? Attribute( "AnimatesVertices", false ) : null;
+	public override bool? AnimatesVertices => Attribute( "AnimatesVertices", false );
 
 	/// <summary>
 	/// Once its program has compiled: whether its module declares <c>BoolAttribute( ReadsSunShadowsOffSurfaces, true )</c>

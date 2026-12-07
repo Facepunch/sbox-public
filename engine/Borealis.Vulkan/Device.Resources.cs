@@ -128,14 +128,11 @@ internal struct PipelineRecord
 	/// <summary>Its optimised link has replaced the fast one.</summary>
 	public bool Optimised;
 
-	/// <summary>Workers are making it (<see cref="GraphicsPipelineInfo.SkipUntilReady"/>): <see cref="Pipeline"/> is 0 until then.</summary>
+	/// <summary>The builders are making it (<see cref="GraphicsPipelineInfo.MadeOnBuilders"/>): <see cref="Pipeline"/> is 0 until then.</summary>
 	public bool Pending;
 
-	/// <summary>
-	/// One more than the device frame a draw last skipped it in while it was pending (<see cref="Device.CountSkippedDraw"/>), 0
-	/// for none: the builders take the pending pipeline drawn most recently first.
-	/// </summary>
-	public long LastSkipped;
+	/// <summary>Making it failed (reported once, by name): draws waiting for it stop, and its draws are skipped.</summary>
+	public bool Failed;
 
 	/// <summary>Its name (its shader and variant), for the device-loss report's pipelines in flight.</summary>
 	public string Name;
@@ -298,7 +295,7 @@ public sealed unsafe partial class Device
 			Allocation memory = default;
 			try
 			{
-				memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
+				using ( AllocationTrace.For( info.Name ) ) memory = Allocator.Allocate( requirements, info.Memory, image: false, content: info.Content );
 				using ( BindingMemory( VkObjectType.Buffer, info.Name, memory ) ) Vk.vkBindBufferMemory( Vk.Device, buffer, memory.Memory, memory.Offset ).Check( "vkBindBufferMemory" );
 				if ( bufferAddresses ) NoteBufferAddress( buffer, info.Name, info.Size, memory );
 			}
@@ -398,6 +395,11 @@ public sealed unsafe partial class Device
 				pQueueFamilyIndices = families,
 			};
 
+			// Mutable only between its linear and sRGB forms: listed, drivers can keep it compressed
+			var viewFormats = stackalloc VkFormat[] { desc.Format.Linear().ToVk(), desc.Format.Srgb().ToVk() };
+			var formatList = new VkImageFormatListCreateInfo { sType = VkStructureType.ImageFormatListCreateInfo, viewFormatCount = 2, pViewFormats = viewFormats };
+			if ( srgbPair ) create.pNext = &formatList;
+
 			using ( Enter( "vkCreateImage" ) ) Vk.vkCreateImage( Vk.Device, &create, null, &image ).Check( $"vkCreateImage ({desc.Name}, {desc.Format} {desc.Width}x{desc.Height})" );
 
 			VkMemoryRequirements requirements;
@@ -406,7 +408,7 @@ public sealed unsafe partial class Device
 			try
 			{
 				var target = (desc.Usage & (TextureUsage.ColorTarget | TextureUsage.DepthTarget | TextureUsage.Storage)) != 0;
-				memory = Allocator.Allocate( requirements, MemoryLocation.Device, image: true, target, desc.Content );
+				using ( AllocationTrace.For( desc.Name ) ) memory = Allocator.Allocate( requirements, MemoryLocation.Device, image: true, target, desc.Content );
 				using ( BindingMemory( VkObjectType.Image, desc.Name, memory ) ) Vk.vkBindImageMemory( Vk.Device, image, memory.Memory, memory.Offset ).Check( "vkBindImageMemory" );
 			}
 			catch ( Exception e )
@@ -469,6 +471,34 @@ public sealed unsafe partial class Device
 		var handle = new TextureHandle( index, generation );
 		Allocator.SetOwner( memory, OwnerOf( handle ) );
 		return handle;
+	}
+
+	/// <summary>
+	/// Register a 2D, single-layer colour image owned by an external API, with its Vulkan format. Its description must
+	/// match the image. The image can be used as a colour target or for copies, but not sampled or used as storage.
+	/// Layouts are not tracked; callers must provide explicit barriers and obey the owner's synchronisation rules.
+	/// </summary>
+	public TextureHandle AddExternalImage( ulong image, in TextureInfo info, int vkFormat )
+	{
+		if ( image == 0 ) throw new ArgumentException( "The external image must not be null", nameof( image ) );
+		if ( (VkFormat)vkFormat == VkFormat.Undefined ) throw new ArgumentException( "The external image format must not be undefined", nameof( vkFormat ) );
+		ArgumentOutOfRangeException.ThrowIfLessThan( info.Width, 1 );
+		ArgumentOutOfRangeException.ThrowIfLessThan( info.Height, 1 );
+		if ( info.Dimension != TextureDimension.Texture2D || info.Depth != 1 || info.Layers != 1 || info.Mips < 1 || info.Samples < 1 || info.Format.IsDepth() )
+			throw new ArgumentException( "The external image must be a 2D, single-layer colour image", nameof( info ) );
+		if ( (info.Usage & (TextureUsage.Sampled | TextureUsage.Storage | TextureUsage.DepthTarget)) != 0 )
+			throw new ArgumentException( "External images cannot be sampled, used as storage or as depth targets", nameof( info ) );
+		return AddExternalTexture( image, info, (VkFormat)vkFormat );
+	}
+
+	/// <summary>
+	/// Unregister an external image and destroy its attachment views, without destroying the image. The caller must
+	/// ensure the GPU has finished all work using it and its views before calling this method.
+	/// </summary>
+	public void RemoveExternalImage( TextureHandle texture )
+	{
+		if ( !Get( texture ).External ) throw new ArgumentException( "The texture is not an external image", nameof( texture ) );
+		RemoveExternalTexture( texture );
 	}
 
 	/// <summary>
@@ -1002,7 +1032,7 @@ public sealed unsafe partial class Device
 		{
 			var info = new VkShaderModuleCreateInfo { sType = VkStructureType.ShaderModuleCreateInfo, codeSize = (nuint)spirv.Length, pCode = (uint*)code };
 			ulong module;
-			using ( Zone( ZoneShaderModule ) ) Vk.vkCreateShaderModule( Vk.Device, &info, null, &module ).Check( $"vkCreateShaderModule ({name})" );
+			using ( Zone( ZoneShaderModule, name ) ) Vk.vkCreateShaderModule( Vk.Device, &info, null, &module ).Check( $"vkCreateShaderModule ({name})" );
 			SetName( VkObjectType.ShaderModule, module, name );
 			aftermath?.AddShader( spirv, name );
 
@@ -1063,14 +1093,16 @@ public sealed unsafe partial class Device
 	}
 
 	/// <summary>
-	/// Graphics layouts need independent sets when pipeline libraries are enabled, even for whole pipelines,
-	/// because AMD drivers otherwise misread push constants. Vulkan forbids that flag on compute layouts.
+	/// Graphics layouts use independent sets when pipeline libraries are enabled on non-NVIDIA devices, even for whole
+	/// pipelines, because AMD drivers otherwise misread push constants. Borealis passes the same full layout to every
+	/// shader library, so independent sets aren't required by Vulkan, and NVIDIA R615+ drivers mis-rank per-draw sets
+	/// against task-visible bindless/view sets when the flag is set. Vulkan forbids that flag on compute layouts.
 	/// </summary>
 	internal ulong PipelineLayout( BindingLayoutHandle[] sets, bool graphics )
 	{
 		if ( sets is { Length: > ShaderAbi.BindlessSet } ) throw new ArgumentException( $"Sets 0 to {ShaderAbi.BindlessSet - 1} are the pipeline's; set {ShaderAbi.BindlessSet} is the bindless table" );
 
-		var metadata = new PipelineSetLayouts( SetLayoutOf( sets, 0 ), SetLayoutOf( sets, 1 ), SetLayoutOf( sets, 2 ), SetLayoutOf( sets, 3 ), graphics && pipelineLibraries );
+		var metadata = new PipelineSetLayouts( SetLayoutOf( sets, 0 ), SetLayoutOf( sets, 1 ), SetLayoutOf( sets, 2 ), SetLayoutOf( sets, 3 ), graphics && independentSets );
 		var key = (Sets: (metadata.First.Handle, metadata.Second.Handle, metadata.Third.Handle, metadata.Fourth.Handle), metadata.Independent, PushStages: graphics ? StageAll : ComputePushStages);
 		PipelineLayoutSetsRead?.Invoke();
 		lock ( pipelineLayouts )
@@ -1126,7 +1158,7 @@ public sealed unsafe partial class Device
 		var pipeline = line is null ? 0 : TakeComputeAhead( line );
 		if ( pipeline == 0 )
 		{
-			using ( Zone( ZonePipeline ) ) pipeline = MakeCompute( info, layout );
+			using ( Zone( ZonePipeline, info.Name ) ) pipeline = MakeCompute( info, layout );
 			Interlocked.Add( ref computeTicks, System.Diagnostics.Stopwatch.GetTimestamp() - started );
 			Interlocked.Increment( ref computeMade );
 		}
@@ -1624,7 +1656,7 @@ public sealed unsafe partial class Device
 
 	/// <summary>
 	/// Destroy a shader module. Pipelines made from it keep working; one still waiting to be made from it on the builder
-	/// threads (<see cref="GraphicsPipelineInfo.SkipUntilReady"/>) fails, reported once, unless it's destroyed first.
+	/// threads (<see cref="GraphicsPipelineInfo.MadeOnBuilders"/>) fails, reported once, unless it's destroyed first.
 	/// </summary>
 	public void Destroy( ShaderHandle shader )
 	{

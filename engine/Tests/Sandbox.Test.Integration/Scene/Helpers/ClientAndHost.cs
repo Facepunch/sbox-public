@@ -48,6 +48,9 @@ internal sealed class ClientAndHost : IDisposable
 		_hostSystem.OnConnected( Client );
 		_hostSystem.AddConnection( Client, remoteUserData );
 
+		// Both start connected, so the client skips the handshake the host started
+		Client.Messages.Clear();
+
 		Host.State = Connection.ChannelState.Connected;
 		Client.State = Connection.ChannelState.Connected;
 	}

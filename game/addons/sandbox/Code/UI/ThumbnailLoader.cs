@@ -131,12 +131,14 @@ public static class ThumbnailLoader
 		try
 		{
 			if ( path.StartsWith( "thumb:", StringComparison.OrdinalIgnoreCase ) && path.EndsWith( ".sent", StringComparison.OrdinalIgnoreCase )
-				&& ResourceLibrary.Get<ScriptedEntity>( path[6..] )?.RequiredMount is { Length: > 0 } mount )
+				&& ResourceLibrary.Get<ScriptedEntity>( path[6..] ) is { RequiredMount.Length: > 0 } entity )
 			{
-				await Sandbox.Mounting.Directory.Mount( mount );
+				texture = await entity.LoadMountedIconAsync();
 			}
-
-			texture = await Texture.LoadAsync( path );
+			else
+			{
+				texture = await Texture.LoadAsync( path );
+			}
 		}
 		catch ( Exception e )
 		{

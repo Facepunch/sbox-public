@@ -147,6 +147,27 @@
 				]
 			},
 			{
+				_class = "PhysicsBodyMarkupList"
+				children =
+				[
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "root"
+						mass_override = 0.65
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "handle_L"
+						mass_override = 0.08
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "handle_R"
+						mass_override = 0.08
+					},
+				]
+			},
+			{
 				_class = "RenderMeshList"
 				children = 
 				[

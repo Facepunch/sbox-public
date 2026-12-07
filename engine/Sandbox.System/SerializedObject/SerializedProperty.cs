@@ -487,7 +487,12 @@ public abstract partial class SerializedProperty : IValid
 	}
 
 	/// <summary>
-	/// If is method
+	/// The first parameter that needs an argument when invoking this method, or null if all arguments can be omitted.
+	/// </summary>
+	public virtual string RequiredParameterName => null;
+
+	/// <summary>
+	/// Invokes a serialized method without supplying arguments.
 	/// </summary>
 	public virtual void Invoke()
 	{

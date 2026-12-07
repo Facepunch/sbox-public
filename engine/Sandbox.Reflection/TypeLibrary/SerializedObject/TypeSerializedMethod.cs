@@ -7,6 +7,11 @@ class TypeSerializedMethod : SerializedProperty
 
 	public override bool IsMethod => true;
 
+	/// <inheritdoc />
+	public override string RequiredParameterName => method.Parameters.FirstOrDefault( x => !x.HasDefaultValue ) is { } parameter
+		? parameter.Name ?? $"#{parameter.Position + 1}"
+		: null;
+
 	public override SerializedObject Parent => typeSerializedObject;
 	public override string DisplayName => method.Title;
 	public override string Name => method.Name;

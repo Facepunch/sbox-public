@@ -120,14 +120,7 @@ internal static class MirrorContent
 		RenderMesh mesh;
 		if ( gpu.AsyncModels )
 		{
-			var read = runtimeReads.GetValue( model, m =>
-			{
-				var weak = new WeakReference<Model>( m );
-				var started = gpu.ReadModelAsync( external => weak.TryGetTarget( out var alive ) && !alive.native.IsNull ? alive.ReadRenderModel( external ) : null,
-					SceneObject.ModelDraws.For( m ).Draws, static ( draws, mesh, draw ) => RuntimeDrawSource( draws, mesh, draw ) is not null );
-				lock ( readOrder ) readOrder.Enqueue( (weak, started, System.Diagnostics.Stopwatch.GetTimestamp()) );
-				return started;
-			} );
+			var read = runtimeReads.TryGetValue( model, out var waiting ) ? waiting : StartRuntimeRead( model, gpu );
 			mesh = gpu.MakeModel( read, model, CreateRuntimeMesh, out pending );
 			if ( pending ) return null;
 			runtimeReads.Remove( model );
@@ -139,6 +132,19 @@ internal static class MirrorContent
 		runtimeMeshes.AddOrUpdate( model, new RuntimeModel( mesh ) );
 		if ( mesh is not null ) gpu.TrackModel( mesh );
 		return mesh;
+	}
+
+	// Keep the factory closure on the cache-miss path.
+	static System.Threading.Tasks.Task<ModelFile> StartRuntimeRead( Model model, BackendDevice gpu )
+	{
+		return runtimeReads.GetValue( model, m =>
+		{
+			var weak = new WeakReference<Model>( m );
+			var started = gpu.ReadModelAsync( external => weak.TryGetTarget( out var alive ) && !alive.native.IsNull ? alive.ReadRenderModel( external ) : null,
+				SceneObject.ModelDraws.For( m ).Draws, static ( draws, mesh, draw ) => RuntimeDrawSource( draws, mesh, draw ) is not null );
+			lock ( readOrder ) readOrder.Enqueue( (weak, started, System.Diagnostics.Stopwatch.GetTimestamp()) );
+			return started;
+		} );
 	}
 
 	static RenderMesh CreateRuntimeMesh( BackendDevice gpu, ModelFile file, Model model )
@@ -381,7 +387,8 @@ internal static class MirrorContent
 	{
 		var values = new Dictionary<string, float[]>( StringComparer.OrdinalIgnoreCase );
 		var textures = new Dictionary<string, GpuTexture>( StringComparer.OrdinalIgnoreCase );
-		foreach ( var (name, value) in set ?? new Dictionary<string, object>() )
+		if ( set is null ) return (values, textures);
+		foreach ( var (name, value) in set )
 		{
 			if ( value is Vector4 v ) values[name] = [v.x, v.y, v.z, v.w];
 			else if ( value is int i ) values[name] = [i, 0, 0, 0];

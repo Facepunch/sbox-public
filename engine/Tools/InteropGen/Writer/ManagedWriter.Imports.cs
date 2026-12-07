@@ -10,6 +10,9 @@ internal partial class ManagedWriter
 	/// </summary>
 	private const string InternalNative = "__N";
 
+	private static string FunctionPointerCheck( string slot ) =>
+		$"if ( {slot} == null ) Sandbox.Interop.ThrowNullFunctionPointer(); ";
+
 	private static string SelfNullCheck( string className, string memberName )
 	{
 		return $"if ( self == IntPtr.Zero ) Sandbox.Interop.ThrowNullSelf( \"{className}\", \"{memberName}\" );";
@@ -99,7 +102,7 @@ internal partial class ManagedWriter
 
 			foreach ( Function f in c.Functions )
 			{
-				WriteFunction( c, f, read_only );
+				WriteFunction( c, f, read_only, destruct );
 			}
 
 			foreach ( Variable v in c.Variables )
@@ -179,8 +182,10 @@ internal partial class ManagedWriter
 		WriteLine( "// Converting to/from base classes (important if multiple inheritence, because they won't be the same pointer)" );
 		while ( bc != null )
 		{
-			WriteLine( $"static public implicit operator {bc.ManagedNameWithNamespace}( {c.ManagedName} value ) => {InternalNative}.To_{bc.ManagedName}_From_{c.ManagedName}( value );" );
-			WriteLine( $"static public explicit operator {c.ManagedName}( {bc.ManagedNameWithNamespace} value ) => {InternalNative}.From_{bc.ManagedName}_To_{c.ManagedName}( value );" );
+			var toBase = $"{InternalNative}.To_{bc.ManagedName}_From_{c.ManagedName}";
+			var fromBase = $"{InternalNative}.From_{bc.ManagedName}_To_{c.ManagedName}";
+			WriteLine( $"static public implicit operator {bc.ManagedNameWithNamespace}( {c.ManagedName} value ) {{ {FunctionPointerCheck( toBase )}return {toBase}( value ); }}" );
+			WriteLine( $"static public explicit operator {c.ManagedName}( {bc.ManagedNameWithNamespace} value ) {{ {FunctionPointerCheck( fromBase )}return {fromBase}( value ); }}" );
 			bc = bc.BaseClass;
 		}
 		WriteLine();
@@ -190,7 +195,7 @@ internal partial class ManagedWriter
 	/// One method wrapper: null-check, marshal the arguments, call through the function pointer and
 	/// unmarshal the return value.
 	/// </summary>
-	private void WriteFunction( Class c, Function f, string read_only )
+	private void WriteFunction( Class c, Function f, string read_only, bool destruct )
 	{
 		string st = (c.Accessor || c.Static || f.Static) ? "static " : read_only;
 
@@ -222,15 +227,14 @@ internal partial class ManagedWriter
 			{
 				Write( SelfNullCheck( c.ManagedName, f.Name ) );
 			}
-			else
-			{
-				Write( $"if ( {InternalNative}.{f.MangledName} == null ) Sandbox.Interop.ThrowNullFunctionPointer();" );
-			}
+
+			var slot = $"{InternalNative}.{f.MangledName}";
+			Write( FunctionPointerCheck( slot ) );
 
 			IEnumerable<string> nativeArgs = c.SelfArg( false, f.Static ).Concat( f.Parameters ).Select( x => x.ToInterop( Side.Managed ) );
 			string args = $"{string.Join( ", ", nativeArgs )}";
 
-			string call = $"{InternalNative}.{f.MangledName}( {args} )";
+			string call = $"{slot}( {args} )";
 
 			if ( f.HasReturn )
 			{
@@ -250,7 +254,12 @@ internal partial class ManagedWriter
 			// If we're a class and deleting our target, lets also nullify the pointer
 			if ( f.Special.Contains( "delete" ) && read_only == "" )
 			{
-				call = $"try {{ {call} }} finally {{ self = default; }} ";
+				string suppress = (destruct && f.Name == "Dispose") ? " GC.SuppressFinalize( this );" : "";
+				call = $"try {{ {call} }} finally {{ self = default;{suppress} }} ";
+			}
+			else if ( destruct && f.Name == "Dispose" )
+			{
+				call = $"try {{ {call} }} finally {{ GC.SuppressFinalize( this ); }} ";
 			}
 
 			Write( call );
@@ -276,7 +285,9 @@ internal partial class ManagedWriter
 					Write( SelfNullCheck( c.ManagedName, f.Name ) );
 				}
 
-				string call = $"{InternalNative}.Get__{f.MangledName}( {args} )";
+				var slot = $"{InternalNative}.Get__{f.MangledName}";
+				Write( FunctionPointerCheck( slot ) );
+				string call = $"{slot}( {args} )";
 
 				call = f.Return.FromInterop( Side.Managed, call );
 				call = f.Return.ReturnWrapCall( call, Side.Managed );
@@ -298,7 +309,9 @@ internal partial class ManagedWriter
 					Write( SelfNullCheck( c.ManagedName, f.Name ) );
 				}
 
-				string call = $"{InternalNative}.Set__{f.MangledName}( {args}{f.Return.ToInterop( Side.Managed )} );";
+				var slot = $"{InternalNative}.Set__{f.MangledName}";
+				Write( FunctionPointerCheck( slot ) );
+				string call = $"{slot}( {args}{f.Return.ToInterop( Side.Managed )} );";
 				call = f.Return.WrapFunctionCall( call, Side.Managed );
 				Write( call );
 

@@ -323,7 +323,12 @@ internal sealed partial class BackendContext
 		lock ( views )
 		{
 			if ( views.TryGetValue( mip, out var view ) ) return view;
-			view = Gpu.CreateView( texture.Handle, new TextureViewInfo { Dimension = TextureDimension.Texture2D, BaseMip = mip, MipCount = 1, LayerCount = 1 } );
+			// A cube or array mip is a 2D array over all its layers (faces), as the texture's own storage view is
+			var info = Gpu.InfoOf( texture.Handle );
+			var layered = info.Dimension is TextureDimension.TextureCube or TextureDimension.TextureCubeArray or TextureDimension.Texture2DArray;
+			view = Gpu.CreateView( texture.Handle, layered
+				? new TextureViewInfo { Dimension = TextureDimension.Texture2DArray, BaseMip = mip, MipCount = 1, LayerCount = GraphicsContext.LayersOf( info ) }
+				: new TextureViewInfo { Dimension = TextureDimension.Texture2D, BaseMip = mip, MipCount = 1, LayerCount = 1 } );
 			views[mip] = view;
 			texture.Lease?.Adopt( view );
 			return view;

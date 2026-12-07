@@ -58,21 +58,26 @@ public abstract class SelectionTool( MeshTool tool ) : EditorTool
 
 	internal void OnPivotChanged() => Tool?.MoveMode?.OnBegin( this );
 
+	UndoSystem _subscribedUndo;
+
 	protected void SubscribeUndo()
 	{
 		UnsubscribeUndo();
 
-		Undo.OnUndo += OnUndoRedo;
-		Undo.OnRedo += OnUndoRedo;
+		_subscribedUndo = Manager.CurrentSession.UndoSystem;
+		_subscribedUndo.OnUndo += OnUndoRedo;
+		_subscribedUndo.OnRedo += OnUndoRedo;
 	}
 
 	protected void UnsubscribeUndo()
 	{
-		Undo.OnUndo -= OnUndoRedo;
-		Undo.OnRedo -= OnUndoRedo;
-	}
+		if ( _subscribedUndo is null )
+			return;
 
-	UndoSystem Undo => SceneEditorSession.Active.UndoSystem;
+		_subscribedUndo.OnUndo -= OnUndoRedo;
+		_subscribedUndo.OnRedo -= OnUndoRedo;
+		_subscribedUndo = null;
+	}
 
 	void OnUndoRedo( UndoSystem.Entry _ )
 	{
@@ -403,14 +408,20 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 	{
 		UpdateOverlaySelection();
 		UpdateSelectionGeometry();
-		_selectedRenderable ??= new ToolRenderable( RenderSelection );
 		if ( _selectedHashMarks.Count > 0 )
 			_hashRenderable ??= new ToolRenderable( RenderHashMarks ) { ViewDependent = true };
-		_selectedRenderable.Update( Gizmo.World );
+		UpdateSelectionRenderable( Gizmo.World );
 		_hashRenderable?.Update( Gizmo.World, _selectedHashMarks.Count > 0 ? new ToolRenderView( Gizmo.Camera ) : default );
 	}
 
-	private void OnSelectionGeometryChanged()
+	protected void UpdateSelectionRenderable( SceneWorld world )
+	{
+		UpdateOverlaySelection();
+		_selectedRenderable ??= new ToolRenderable( RenderSelection );
+		_selectedRenderable.Update( world );
+	}
+
+	protected void OnSelectionGeometryChanged()
 	{
 		_selectionGeometryDirty = true;
 		_selectedRenderable?.MarkDirty();
@@ -450,7 +461,7 @@ public abstract class SelectionTool<T>( MeshTool tool ) : SelectionTool( tool ) 
 		_selectionGeometryDirty = false;
 	}
 
-	private void RenderSelection( ToolRenderContext context )
+	protected virtual void RenderSelection( ToolRenderContext context )
 	{
 		context.RenderOrder = 10;
 		context.Color = Color.White;

@@ -199,7 +199,9 @@ internal sealed partial class BackendContext : GpuContext
 			// A segment with a list of its own may record while others do: its layouts are its own until it's submitted
 			var queue = AsyncCompute && Gpu.Capabilities.AsyncCompute ? QueueType.Compute : QueueType.Graphics;
 			recording = session ??= new Session();
-			recording.Reset( Gpu.BeginCommandList( queue, frame is null ? "Borealis frame" : "Borealis segment" ), ownLayouts: frame is not null );
+			var cmd = Gpu.BeginCommandList( queue, frame is null ? "Borealis frame" : "Borealis segment" );
+			cmd.WaitForPipelines = device.WaitsForAllPipelines;
+			recording.Reset( cmd, ownLayouts: frame is not null );
 			if ( frame is null && device.FrameStartTimestamp is { } stamp )
 			{
 				device.FrameStartTimestamp = null;
@@ -992,7 +994,7 @@ internal sealed partial class BackendContext : GpuContext
 	}
 
 	/// <summary>As <see cref="LayoutBarrier"/>, for one mip of the first layer.</summary>
-	Borealis.Vulkan.TextureBarrier MipBarrier( TextureHandle texture, int mip, ImageLayout from, ImageLayout to ) => LayoutBarrier( texture, from, to ) with { BaseMip = mip, MipCount = 1, LayerCount = 1 };
+	Borealis.Vulkan.TextureBarrier MipBarrier( TextureHandle texture, int mip, ImageLayout from, ImageLayout to ) => LayoutBarrier( texture, from, to ) with { BaseMip = mip, MipCount = 1, LayerCount = 0 };
 
 	static PipelineStage Map( GpuStage stage )
 	{
@@ -1139,7 +1141,7 @@ internal sealed partial class BackendContext : GpuContext
 
 		// Statistics queries begin and end outside rendering here, so the scope can't straddle one; an outer scope counts for the ones inside
 		var count = timer.Statistics && recording.Counting < 0;
-		if ( count ) CloseScope();
+		if ( count || timer.SplitRendering && !timer.ListsOnly ) CloseScope();
 		var timed = timer.Begin( List, name, PassTimer.ScopeKind.Pass, count );
 		if ( count && timer.Counts( timed ) ) recording.Counting = timed;
 		if ( timed >= 0 && drawScopes < 0 && BackendDevice.DrawScopesLayer is { } layer && name == layer ) drawScopes = timed;
@@ -1159,6 +1161,7 @@ internal sealed partial class BackendContext : GpuContext
 				CloseScope();
 				recording.Counting = -1;
 			}
+			else if ( timed >= 0 && timer.SplitRendering ) CloseScope();
 
 			timer.End( List, timed );
 		}

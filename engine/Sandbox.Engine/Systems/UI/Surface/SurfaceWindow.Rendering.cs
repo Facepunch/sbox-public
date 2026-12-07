@@ -1,6 +1,5 @@
 using NativeEngine;
 using System;
-using System.Diagnostics;
 
 namespace Sandbox.UI;
 
@@ -74,14 +73,7 @@ internal partial class SurfaceWindow
 
 		try
 		{
-			var profile = !IsShown && Sandbox.Utility.CommandLine.HasSwitch( "-startup-profile" ) ? Stopwatch.StartNew() : null;
-			var simulated = SimulateFrame();
-			if ( profile is not null )
-			{
-				Log.Info( $"Startup profile (panel): {Title} layout and commands {profile.Elapsed.TotalMilliseconds:F3} ms" );
-			}
-
-			if ( simulated )
+			if ( SimulateFrame() )
 			{
 				// Scene panels queue their render during simulate - fill them in before we draw,
 				// otherwise a panel that just resized draws a texture with nothing in it yet.
@@ -198,14 +190,8 @@ internal partial class SurfaceWindow
 
 	void DrawFrame()
 	{
-		var profile = !IsShown && Sandbox.Utility.CommandLine.HasSwitch( "-startup-profile" ) ? Stopwatch.StartNew() : null;
-
 		// The whole frame on Borealis.Vulkan; without it there's nothing to draw on
 		_borealis?.Present( BackgroundColor, ClearsBackground, Surface.Render );
-		if ( profile is not null )
-		{
-			Log.Info( $"Startup profile (panel): {Title} present call {profile.Elapsed.TotalMilliseconds:F3} ms" );
-		}
 
 		// A window is created hidden so the user never sees it blank at the wrong size - the
 		// first drawn frame is when it appears. Anything asked of it before now, like being

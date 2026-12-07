@@ -139,6 +139,7 @@ void OpaqueFadeDepth( float flOpacity, float2 vPositionSs )
 // The combiner sets this flag before lighting when it drops specular contributions, including cubemaps and dynamic
 // reflections.
 static bool s_bSpecularDropped = false;
+static bool s_bScreenReflectionsDropped = false;
 
 /// Returns unshadowed diffuse, specular and transmission terms before applying the light colour. flNDotL is clamped to zero.
 void ComputeDiffuseAndSpecularTerms( out float3 o_vDiffuseTerm, out float3 o_vSpecularTerm, out float3 o_vTransmissiveTerm,
@@ -592,8 +593,7 @@ void ComputeBakedLighting( inout LightingTerms_t o, const FinalCombinerInput_t f
 	float4 vStrengths;
 	if ( LightmappedLight::UsesLightmaps() )
 	{
-		float3 vUvw = float3( f.vLightmapUV, 0 );
-		LightmappedLight::Decode( Tex2DArrayS( LightMap( 0 ), g_sPointClamp, vUvw ), Tex2DArrayS( LightMap( 1 ), g_sTrilinearClamp, vUvw ), vIndices, vStrengths );
+		LightmappedLight::Init( f.vLightmapUV, vIndices, vStrengths );
 	}
 	else
 	{
@@ -883,7 +883,7 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
 			break;
 	}
 
-	if ( DynamicReflections::IsEnabled() && !s_bSpecularDropped )
+	if ( DynamicReflections::IsEnabled() && !s_bSpecularDropped && !s_bScreenReflectionsDropped )
 	{
 		float4 vReflection = DynamicReflections::Sample( vPositionSs.xy, vSqrtRoughness.x );
 		float flConfidence = vReflection.a;

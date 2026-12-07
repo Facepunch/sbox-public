@@ -15,7 +15,7 @@ public partial class Model
 			return null;
 
 		var instanceId = native.GetBindingPtr().ToInt64();
-		if ( NativeResourceCache.TryGetValue<Model>( instanceId, out var model ) )
+		if ( NativeResourceCache.TryGetValue<Model>( instanceId, out var model ) && model.IsValid )
 		{
 			// If we're using a cached one we don't need this handle, we'll leak
 			native.DestroyStrongHandle();

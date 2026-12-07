@@ -35,6 +35,9 @@ internal enum StageInputs : byte
 	/// </summary>
 	SunShadows = 16,
 
+	/// <summary>A stencil in the frame's depth: a draw whose material tests or writes stencil (<see cref="MaterialStencil"/>).</summary>
+	Stencil = 32,
+
 	/// <summary>What something that can't be told may read: as before inputs were planned.</summary>
 	Unknown = Color | Depth | Normals,
 }
@@ -76,9 +79,6 @@ internal enum StageStepKind : byte
 
 	/// <summary>Auto exposure counting the frame's luminance.</summary>
 	Exposure,
-
-	/// <summary>The reactive mask debug view, over the tonemapped frame.</summary>
-	ReactiveMask,
 
 	/// <summary>The frame copied into the output, with the tonemap and first run of post processing it took (<see cref="StagePlan.OutputEffects"/>).</summary>
 	OutputCopy,
@@ -193,9 +193,9 @@ internal sealed class StagePlan
 	/// <summary>What a view's frame looks like, for <see cref="ResolveFrame"/>.</summary>
 	public struct FrameSetup
 	{
-		public bool Upscaling, Exposure, ReactiveMask;
+		public bool Upscaling, Exposure;
 
-		/// <summary>The output copy may draw the tonemap (the uber post shader is there, no debug view needs it in its stage).</summary>
+		/// <summary>The output copy may draw the tonemap (the uber post shader is there).</summary>
 		public bool FoldTonemap;
 	}
 
@@ -278,7 +278,6 @@ internal sealed class StagePlan
 		// The tonemap drawn by the output copy when its run is the last thing to draw in its stage
 		OutputTonemap = stages.DeferredTonemap( setup.FoldTonemap );
 		AddStage( stages, Stage.Tonemapping, StageSection.Frame, StageColour.LinearHdr, true, OutputTonemap is not null ? "tonemap drawn by the output copy" : null );
-		Add( StageStepKind.ReactiveMask, StageSection.Frame, StageColour.LinearHdr, StageInputs.None, setup.ReactiveMask, setup.ReactiveMask, setup.ReactiveMask ? null : "debug view off" );
 
 		outputStart = count;
 		FrameInputs = Union( FrameSteps );
@@ -454,6 +453,19 @@ internal static class MaterialSunShadows
 
 		return s.Reads ? StageInputs.SunShadows : StageInputs.None;
 	}
+}
+
+/// <summary>
+/// Whether a material tests or writes stencil: what a recorded draw with it needs (<see cref="StageInputs.Stencil"/>).
+/// </summary>
+internal static class MaterialStencil
+{
+	/// <summary>The render backend's answer for a material; none without one.</summary>
+	internal static Func<Material, bool> Resolve { get; set; }
+
+	/// <summary><see cref="StageInputs.Stencil"/> if <paramref name="material"/> tests or writes stencil, else none.</summary>
+	public static StageInputs Of( Material material )
+		=> material is not null && Resolve?.Invoke( material ) == true ? StageInputs.Stencil : StageInputs.None;
 }
 
 /// <summary>

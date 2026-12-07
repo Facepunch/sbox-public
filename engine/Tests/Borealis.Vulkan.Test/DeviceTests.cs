@@ -968,13 +968,13 @@ public class DeviceTests : GpuTest
 
 	/// <summary>
 	/// The memory map lists every block the allocator holds with what's allocated in it, in address order: its blocks add up to
-	/// what the device reserved and uses, and a new buffer is in one of them.
+	/// what the device reserved and uses, and a new buffer is in one of them under its name.
 	/// </summary>
 	[TestMethod]
 	public void TheMemoryMapListsWhatIsAllocated()
 	{
 		Device.BeginFrame();
-		var buffer = Device.CreateBuffer( new BufferInfo { Size = 1 << 20, Usage = BufferUsage.Storage } );
+		var buffer = Device.CreateBuffer( new BufferInfo { Size = 1 << 20, Usage = BufferUsage.Storage, Name = "memory map test" } );
 
 		var map = Device.MemoryMap();
 		var (reserved, used) = Device.MemoryUsage;
@@ -987,7 +987,7 @@ public class DeviceTests : GpuTest
 				Assert.IsTrue( block.Allocations[i].Offset >= block.Allocations[i - 1].Offset + block.Allocations[i - 1].Size, "in address order, not overlapping" );
 		}
 
-		Assert.IsTrue( map.Any( x => !x.Images && x.Allocations.Any( a => a.Size >= 1 << 20 ) ), "the buffer is in a buffer block" );
+		Assert.IsTrue( map.Any( x => !x.Images && x.Allocations.Any( a => a.Size >= 1 << 20 && a.Name == "memory map test" ) ), "the buffer is in a buffer block, named" );
 		Device.Destroy( buffer );
 	}
 

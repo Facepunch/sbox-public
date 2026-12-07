@@ -255,6 +255,7 @@ public sealed partial class PlayerInventory : BaseInventoryComponent, Local.IPla
 		if ( Player.IsLocalPlayer )
 		{
 			GameObject.PlaySound( justAmmo ? AmmoPickupSound : GunPickupSound );
+			if ( !justAmmo ) AddWeaponPickupNotice( weapon );
 			Global.IPlayerEvents.Post( e => e.OnPlayerPickup( new PlayerPickupEvent { Player = Player, Weapon = weapon, Slot = weapon.Slot } ) );
 		}
 	}

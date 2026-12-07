@@ -33,6 +33,8 @@ internal partial class NetworkSystem
 	{
 		if ( !msg.Source.IsHost ) return;
 
+		var progress = msg.Source.Id == _pendingHostId ? MigrationProgress() : default;
+
 		var tableName = msg.Data.Read<string>();
 
 		var table = tables.FirstOrDefault( x => x.Name == tableName );
@@ -53,7 +55,16 @@ internal partial class NetworkSystem
 		{
 			table.ReadUpdate( msg.Data );
 		}
+
+		// The new host moved someone on, it's getting there
+		if ( msg.Source.Id == _pendingHostId && MigrationProgress() != progress )
+			_timeSincePendingHost = 0;
 	}
+
+	/// <summary>
+	/// Changes as the host takes connections in and through their states, not with pings and the like.
+	/// </summary>
+	(int, int) MigrationProgress() => (ConnectionInfo.All.Count, ConnectionInfo.All.Values.Sum( c => (int)c.State ));
 
 	public void SendTableUpdates()
 	{

@@ -124,14 +124,13 @@
 		get
 		{
 			if ( busyLabel is not null ) return busyLabel;
-			if ( Mount.IsMounted ) return $"{Mount.Resources.Count:N0} assets ready to use";
+			if ( Mount.IsMounted ) return "#menu.mounts.enabled";
 
 			return "#menu.mounts.ready_to_mount";
 		}
 	}
 
-	// Reading a whole game's worth of files takes seconds, so the card has to show it's working -
-	// otherwise it reads as "off" and you click again and queue the opposite operation.
+	// Keep the toggle stable while enabling or releasing the mount's resources.
 	async void Toggle()
 	{
 		if ( IsBusy ) return;
@@ -190,5 +189,5 @@
 		Mount.OpenSteamInstall();
 	}
 
-	protected override int BuildHash() => HashCode.Combine( Mount.IsInstalled, Mount.IsMounted, Mount.Resources.Count, busyLabel, Global.IsApiConnected );
+	protected override int BuildHash() => HashCode.Combine( Mount.IsInstalled, Mount.IsMounted, busyLabel, Global.IsApiConnected );
 }

@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -11,12 +12,12 @@ namespace Facepunch.InteropGen;
 public class Class
 {
 	private static readonly Regex ClassParseRegex = new(
-		@"([\w<>\*.:\(\)]+)( [\s+]?as [\s+]?([\w.:]+))?(.+)?",
+		@"([\w<>\*.:\(\)]+)(\s+as\s+([\w.:]+))?(.+)?",
 		RegexOptions.IgnoreCase
 	);
 
 	private static readonly Regex ExtraParseRegex = new(
-		@"[\s+]?: [\s+]?([\w.:]+)",
+		@"\s*:\s*([\w.:]+)",
 		RegexOptions.IgnoreCase
 	);
 
@@ -159,7 +160,7 @@ public class Class
 
 	internal bool HasAttribute( string name )
 	{
-		return Attributes.Contains( name );
+		return Attributes.Contains( name, StringComparer.OrdinalIgnoreCase );
 	}
 
 	internal int NativeOrder()
@@ -226,8 +227,13 @@ public class Class
 	}
 
 	public bool IsHandleType => Attributes.Any( x => x.StartsWith( "Handle:" ) );
-	public bool IsChildHandleType => BaseClass != null && BaseClass.IsHandleType;
+	public bool IsChildHandleType => BaseClasses.Any( x => x.IsHandleType );
 	public string HandleIndex => Attributes.First( x => x.StartsWith( "Handle:" ) )["Handle:".Length..];
+
+	/// <summary>
+	/// Gets the managed handle index declared by this class or its nearest handle ancestor.
+	/// </summary>
+	public string EffectiveHandleIndex => IsHandleType ? HandleIndex : BaseClasses.First( x => x.IsHandleType ).HandleIndex;
 
 	public bool IsResourceHandle => Attributes.Any( x => x.StartsWith( "ResourceHandle:" ) );
 	public string ResourceHandleName => Attributes.First( x => x.StartsWith( "ResourceHandle:" ) )["ResourceHandle:".Length..];

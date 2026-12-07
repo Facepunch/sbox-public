@@ -2,9 +2,17 @@
 
 public partial class DebugOverlaySystem
 {
+	Material PointMaterial => field ??= Material.Load( "materials/gizmo/sprite.vmat" );
+
 	internal void Point( Vector3 position, float size, Color color = new Color(), float duration = 0, bool overlay = false )
 	{
 		if ( color == default ) color = Color.White;
+
+		if ( duration <= 0 )
+		{
+			GetBatch( overlay, points: true ).AddVertex( new Vertex( position, new Vector4( size, size, 1, 0 ), color ) );
+			return;
+		}
 
 		Add( duration, new PointSceneObject( Scene.SceneWorld, size )
 		{

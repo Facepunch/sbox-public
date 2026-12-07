@@ -224,9 +224,10 @@ internal static partial class DevTools
 		// A managed layer recorded in pieces is one pass (GpuFrameTimeline.MergePieces). Native's passes stay apart: the
 		// same pass in each shadow cascade is its own
 		var passes = FrameStats.Current.Managed.Renders > 0 ? GpuFrameTimeline.MergePieces( events ) : events;
+		// A child of no length (a scope whose end isn't known) takes none of its parent's time, so the parent stays a leaf
 		var hasChild = new bool[passes.Length];
 		for ( int i = 0; i < passes.Length; i++ )
-			if ( passes[i].Kind == "pass" && passes[i].Parent >= 0 ) hasChild[passes[i].Parent] = true;
+			if ( passes[i].Kind == "pass" && passes[i].Parent >= 0 && passes[i].EndMs > passes[i].StartMs ) hasChild[passes[i].Parent] = true;
 
 		// What kind of work each pass is, for colour: its own name's, else what it's in. Parents come first
 		var kinds = new PassKind[passes.Length];
@@ -389,14 +390,15 @@ internal static partial class DevTools
 	}
 
 	/// <summary>
-	/// How long a queue had any leaf pass running - the union of their spans, so overlaps count once.
+	/// How long a queue had any pass running - the union of its outermost spans, which hold the rest, so overlaps count once
+	/// and a parent's time outside its children counts too.
 	/// </summary>
 	static float Busy( List<GpuSpan> spans, bool async )
 	{
 		float busy = 0, end = float.MinValue;
 		foreach ( var s in spans )
 		{
-			if ( s.Async != async || !s.Leaf ) continue;
+			if ( s.Async != async || s.Depth != 0 ) continue;
 			if ( s.StartMs >= end ) { busy += s.Ms; end = s.EndMs; }
 			else if ( s.EndMs > end ) { busy += s.EndMs - end; end = s.EndMs; }
 		}

@@ -1,7 +1,6 @@
 ﻿using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using System.Collections.Immutable;
 using System.Linq;
 
 namespace Sandbox.Generator;
@@ -10,10 +9,8 @@ static class StringTokenUpgrader
 {
 	static bool IsValidTarget( IParameterSymbol symbol )
 	{
-		// If this parameter a StringToken?
 		if ( symbol.Type.Name == "StringToken" ) return true;
 
-		// Does this parameter have a tag?
 		foreach ( var attr in symbol.GetAttributes() )
 		{
 			if ( "global::Sandbox.StringToken.ConvertAttribute" == attr.AttributeClass.FullName() )
@@ -23,59 +20,41 @@ static class StringTokenUpgrader
 		return false;
 	}
 
-	internal static void VisitInvocation( ref InvocationExpressionSyntax node, Location location, ImmutableArray<ISymbol> symbols, Worker worker )
+	internal static InvocationExpressionSyntax RewriteInvocation( InvocationExpressionSyntax node, IMethodSymbol method, bool preserveSourceTrivia )
 	{
-		ISymbol symbol = symbols.OfType<IMethodSymbol>().FirstOrDefault();
+		var arguments = node.ArgumentList.Arguments;
+		ArgumentSyntax[] replacements = null;
 
-		if ( symbol is null )
-			return;
-
-		if ( symbol is not IMethodSymbol methodSymbol )
-			return;
-
-		if ( node.ArgumentList.Arguments.Count == 0 ) return;
-
-		bool changes = false;
-		ArgumentSyntax[] newArgs = new ArgumentSyntax[node.ArgumentList.Arguments.Count];
-
-		for ( int i = 0; i < node.ArgumentList.Arguments.Count; i++ )
+		for ( int i = 0; i < arguments.Count && i < method.Parameters.Length; i++ )
 		{
-			newArgs[i] = node.ArgumentList.Arguments[i];
-			if ( i >= methodSymbol.Parameters.Length ) continue;
-
-			var param = methodSymbol.Parameters[i];
-
-			if ( newArgs[i].Expression is not LiteralExpressionSyntax stringLiteral || stringLiteral.Kind() != SyntaxKind.StringLiteralExpression )
+			if ( arguments[i].Expression is not LiteralExpressionSyntax literal || !literal.IsKind( SyntaxKind.StringLiteralExpression ) )
 				continue;
 
-			if ( !IsValidTarget( param ) ) continue;
+			if ( !IsValidTarget( method.Parameters[i] ) ) continue;
 
-			var text = stringLiteral.Token.ValueText;
+			var text = literal.Token.ValueText;
 			var hash = text.MurmurHash2( true );
+			// Scripts keep authored line breaks, including those inside multiline string literals.
+			var tokenText = preserveSourceTrivia ? literal.WithoutTrivia()
+				: SyntaxFactory.LiteralExpression( SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal( text ) );
+			var tokenArguments = SyntaxFactory.SeparatedList<ArgumentSyntax>( new[]
+			{
+				SyntaxFactory.Argument( tokenText ),
+				SyntaxFactory.Argument( SyntaxFactory.LiteralExpression( SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal( hash ) ) )
+			} );
 
-			//Console.WriteLine( $"{text}=>{hash}" );
+			var call = SyntaxFactory.InvocationExpression(
+				SyntaxFactory.ParseExpression( "global::Sandbox.StringToken.Literal" ), SyntaxFactory.ArgumentList( tokenArguments ) );
 
-			var newArg = SyntaxFactory.Argument(
-				 SyntaxFactory.InvocationExpression(
-					 SyntaxFactory.ParseExpression( "global::Sandbox.StringToken.Literal" ) )
-				 .WithArgumentList(
-					 SyntaxFactory.ArgumentList(
-						 SyntaxFactory.SeparatedList<ArgumentSyntax>( new[]
-						 {
-							 SyntaxFactory.Argument( SyntaxFactory.LiteralExpression( SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal( text ) ) ),
-							 SyntaxFactory.Argument( SyntaxFactory.LiteralExpression( SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal( hash ) ) )
-						 }
-							 ) ) ) );
-
-			newArgs[i] = newArg;
-
-			//worker.AddedCode += $"[assembly:Sandbox.StringToken( \"{stringLiteral}\" )]\n";
-			changes = true;
+			replacements ??= arguments.ToArray();
+			replacements[i] = preserveSourceTrivia ? arguments[i].WithExpression( call.WithTriviaFrom( literal ) ) : SyntaxFactory.Argument( call );
 		}
 
-		if ( changes )
-		{
-			node = node.WithArgumentList( node.ArgumentList.WithArguments( SyntaxFactory.SeparatedList( newArgs ) ) );
-		}
+		if ( replacements is null ) return node;
+
+		var result = preserveSourceTrivia
+			? SyntaxFactory.SeparatedList( replacements, arguments.GetSeparators() )
+			: SyntaxFactory.SeparatedList( replacements );
+		return node.WithArgumentList( node.ArgumentList.WithArguments( result ) );
 	}
 }

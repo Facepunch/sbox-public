@@ -11,6 +11,64 @@ public class InterpolationTests
 
 	const float Speed = 100;
 
+	/// <summary>
+	/// A value that travels alongside the transform on the same snapshot timeline.
+	/// </summary>
+	public sealed class MotionSample : Component
+	{
+		/// <summary>
+		/// Distance travelled by the owner in simulation time.
+		/// </summary>
+		[Sync( SyncFlags.Interpolate )]
+		public float Distance { get; set; }
+	}
+
+	/// <summary>
+	/// Directly connected clients keep exchanging snapshots while the host is stalled.
+	/// The next heartbeat pulls both clocks back, leaving buffered poses in the future.
+	/// </summary>
+	[TestMethod]
+	public void HostHitchDoesNotFreezePeerInterpolation()
+	{
+		using var sim = new NetSimulation( new NetSimSettings { Mesh = true } );
+		var owner = sim.Join();
+		var viewer = sim.Join();
+		var mover = sim.As( owner, () =>
+		{
+			var go = new GameObject( true, "mover" );
+			var sample = go.Components.Create<MotionSample>();
+			go.NetworkSpawn();
+			return sample;
+		} );
+
+		var start = sim.Now;
+		float Distance() => (float)((sim.Now - start) * Speed);
+		void Move()
+		{
+			mover.Distance = Distance();
+			mover.WorldPosition = Vector3.Forward * mover.Distance;
+		}
+
+		using var hook = owner.Scene.AddHook( GameObjectSystem.Stage.StartUpdate, 0, Move, nameof( InterpolationTests ), nameof( Move ) );
+		sim.RunSeconds( 3 );
+		sim.Host.Paused = true;
+		sim.RunSeconds( 5 );
+		sim.Host.Paused = false;
+
+		var before = viewer.Scene.TimeNow;
+		sim.RunSeconds( 0.25f );
+		Assert.IsTrue( viewer.Scene.TimeNow < before - 2, "Expected the host heartbeat to rewind the viewer's clock" );
+
+		sim.As( viewer, () =>
+		{
+			var sample = viewer.Scene.Directory.FindByGuid( mover.GameObject.Id ).Components.Get<MotionSample>();
+			// Allow the link and the full adaptive interpolation window.
+			var tolerance = Speed * (sim.Transport.Settings.LatencySeconds + 0.1f + (float)Frame);
+			Assert.AreEqual( Distance(), sample.WorldPosition.x, tolerance, "Transform stayed on the old clock" );
+			Assert.AreEqual( Distance(), sample.Distance, tolerance, "Sync property stayed on the old clock" );
+		} );
+	}
+
 	internal record struct Seen( double DelaySeconds, double Stalls );
 
 	/// <summary>
@@ -26,30 +84,33 @@ public class InterpolationTests
 			return go.Id;
 		} );
 
-		var x = 0f;
-		float SeenBy( SimPeer peer ) => sim.As( peer, () => Game.ActiveScene.Directory.FindByGuid( id ).WorldPosition.x );
-		void Move() => sim.As( owner, () => Game.ActiveScene.Directory.FindByGuid( id ).WorldPosition = new Vector3( x += Speed * sim.FrameTime, 0, 0 ) );
+		// Compare against continuous motion at the viewer's frame time, even between owner frames.
+		var start = sim.Now;
+		float Position() => (float)((sim.Now - start) * Speed);
+		void Move() => owner.Scene.Directory.FindByGuid( id ).WorldPosition = new Vector3( Position(), 0, 0 );
 
-		sim.Run( (int)(2 * sim.Settings.FrameRate), _ => Move() );
+		using var move = owner.Scene.AddHook( GameObjectSystem.Stage.StartUpdate, 0, Move, nameof( InterpolationTests ), nameof( Move ) );
+		sim.RunSeconds( 2 );
 
 		var delay = 0.0;
 		var stalls = 0;
-		var frames = (int)(seconds * sim.Settings.FrameRate);
+		var frames = 0;
 		var last = float.NaN;
 
-		for ( var i = 0; i < frames; i++ )
+		void Observe()
 		{
-			Move();
-			sim.Step();
-
-			var seen = SeenBy( viewer );
-			delay += (x - seen) / Speed;
+			var seen = viewer.Scene.Directory.FindByGuid( id ).WorldPosition.x;
+			delay += (Position() - seen) / Speed;
+			frames++;
 
 			if ( seen == last )
 				stalls++;
 
 			last = seen;
 		}
+
+		using var observe = viewer.Scene.AddHook( GameObjectSystem.Stage.FinishUpdate, 0, Observe, nameof( InterpolationTests ), nameof( Observe ) );
+		sim.RunSeconds( seconds );
 
 		return new Seen( delay / frames, stalls / (double)frames );
 	}
@@ -163,20 +224,34 @@ public class InterpolationTests
 	}
 
 	/// <summary>
-	/// net_interp_time still fixes the buffer.
+	/// A fixed buffer adds to delivery time regardless of the viewer's frame length.
 	/// </summary>
 	[TestMethod]
-	public void FixedInterpolationTime()
+	[DataRow( 60f, 60f )]
+	[DataRow( 60f, 144f )]
+	[DataRow( 144f, 60f )]
+	public void FixedInterpolationTime( float hostRate, float clientRate )
 	{
 		Networking.InterpolationTimeOverride = 0.1f;
 
 		try
 		{
-			using var sim = Start( 0, 0 );
-			var a = sim.Join();
+			using var sim = new NetSimulation( new NetSimSettings
+			{
+				FrameRate = hostRate,
+				ClientFrameRate = clientRate,
+				Link = new SimLinkSettings { LatencySeconds = 0.05f }
+			} );
+			var viewer = sim.Join();
 
-			var seen = Measure( sim, sim.Host, a );
-			Assert.AreEqual( 0.05 + 0.1 - Frame, seen.DelaySeconds, 0.002 );
+			var seen = Measure( sim, sim.Host, viewer );
+
+			// At 60 Hz the link takes exactly three frames. With mismatched rates a packet
+			// can spend up to one more frame waiting for the viewer to process it.
+			var expected = sim.Transport.Settings.LatencySeconds + Networking.InterpolationTimeOverride;
+			var receiveWait = hostRate == clientRate ? 0 : 1.0 / clientRate;
+			Assert.IsTrue( seen.DelaySeconds >= expected - 0.002 && seen.DelaySeconds <= expected + receiveWait + 0.002,
+				$"Viewer is {seen.DelaySeconds * 1000:F1} ms behind at {hostRate} → {clientRate} fps" );
 		}
 		finally
 		{
@@ -211,6 +286,7 @@ public class InterpolationTests
 		sim.Run( (int)(fps * 10), _ => Move() );
 
 		var perSecond = sim.Host.Sent.ByType[Sandbox.Network.InternalMessageType.DeltaSnapshotCluster].Messages / 10.0;
-		Assert.AreEqual( ProjectSettings.Networking.UpdateRate, perSecond, 0.5, $"{fps} fps" );
+		// At most one a frame
+		Assert.AreEqual( MathF.Min( ProjectSettings.Networking.UpdateRate, fps ), perSecond, 0.5, $"{fps} fps" );
 	}
 }

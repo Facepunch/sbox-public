@@ -4,14 +4,22 @@ using Sandbox.Network;
 
 namespace NetSim;
 
+/// <summary>
+/// Controls frame scheduling, randomization and the network between simulated peers.
+/// </summary>
 internal record NetSimSettings
 {
 	public int Seed { get; init; } = 1;
 
 	/// <summary>
-	/// Frames per second every peer runs at.
+	/// Host frames per second. Clients share the host's frames by default.
 	/// </summary>
 	public float FrameRate { get; init; } = 60;
+
+	/// <summary>
+	/// Set this to run clients on their own frame schedule, with independent frame jitter.
+	/// </summary>
+	public float? ClientFrameRate { get; init; }
 
 	/// <summary>
 	/// How much each frame's length varies around the average, as a fraction of it, like a real frame rate.
@@ -39,7 +47,15 @@ internal sealed class NetSimulation : IDisposable
 	public List<SimPeer> Clients { get; } = new();
 	public SimGameInstance GameInstance { get; }
 	public double Now { get; private set; } = 1000;
+
+	/// <summary>
+	/// Duration of the host frame, in seconds.
+	/// </summary>
 	public float FrameTime { get; private set; }
+
+	/// <summary>
+	/// Number of host frames stepped.
+	/// </summary>
 	public int Frame { get; private set; }
 
 	internal static NetSimulation Current { get; private set; }
@@ -49,6 +65,7 @@ internal sealed class NetSimulation : IDisposable
 	// Ids end up in the traffic and change how it compresses, so they come from the seed like everything else
 	readonly Random _ids;
 	readonly Random _frames;
+	double _nextClientFrame;
 
 	public Guid NewId()
 	{
@@ -60,13 +77,29 @@ internal sealed class NetSimulation : IDisposable
 	readonly IGameInstanceDll _previousGame;
 	readonly TypeLibrary _typeLibrary;
 
+	/// <summary>
+	/// Start a host on a simulated clock. Clients join through <see cref="Join"/>.
+	/// </summary>
 	public NetSimulation( NetSimSettings settings = null )
 	{
 		Settings = settings ?? new NetSimSettings();
+
+		if ( !float.IsFinite( Settings.FrameRate ) || Settings.FrameRate <= 0 )
+			throw new ArgumentOutOfRangeException( nameof( settings ), "Host frame rate must be positive and finite." );
+
+		if ( Settings.ClientFrameRate is float rate && (!float.IsFinite( rate ) || rate <= 0) )
+			throw new ArgumentOutOfRangeException( nameof( settings ), "Client frame rate must be positive and finite." );
+
+		if ( Settings.FrameTimeJitter is not (>= 0 and < 1) )
+			throw new ArgumentOutOfRangeException( nameof( settings ), "Frame jitter must be in [0, 1)." );
+
 		Transport = new SimTransport( this, Settings.Seed ) { Settings = Settings.Link };
 		_ids = new Random( Settings.Seed );
 		_frames = new Random( Settings.Seed );
 		FrameTime = 1f / Settings.FrameRate;
+
+		if ( Settings.ClientFrameRate is float clientRate )
+			_nextClientFrame = Now + FrameDuration( clientRate );
 
 		RealTime.SimulatedNow = Now;
 		Current = this;
@@ -87,7 +120,7 @@ internal sealed class NetSimulation : IDisposable
 
 	SimPeer CreatePeer( string name, bool isHost )
 	{
-		var peer = new SimPeer( name, isHost, NewId() );
+		var peer = new SimPeer( name, isHost, NewId() ) { LastFrameTime = Now };
 		peer.Scene = new Scene();
 
 		using ( peer.Enter() )
@@ -174,25 +207,51 @@ internal sealed class NetSimulation : IDisposable
 	}
 
 	/// <summary>
-	/// Advance the clock by one frame: deliver what's due, then run a frame on every peer.
+	/// Advance one host frame, running all client frames due in that interval.
+	/// Peers at the same time receive packets together, then the host runs first.
 	/// </summary>
 	public void Step()
 	{
 		Frame++;
-		FrameTime = 1f / Settings.FrameRate * (1 + Settings.FrameTimeJitter * (float)(_frames.NextDouble() * 2 - 1));
-		Now += FrameTime;
+		var delta = FrameDuration( Settings.FrameRate );
+		FrameTime = (float)delta;
+		var end = Now + delta;
+
+		if ( Settings.ClientFrameRate is null )
+			_nextClientFrame = end;
+
+		// Allow for rounding when the two schedules land on the same frame.
+		const double tolerance = 1e-9;
+		while ( _nextClientFrame < end - tolerance )
+		{
+			AdvanceTo( _nextClientFrame );
+			RunClients();
+		}
+
+		AdvanceTo( end );
+		RunFrame( Host );
+
+		if ( _nextClientFrame <= end + tolerance )
+			RunClients();
+	}
+
+	double FrameDuration( float rate ) => (1 + Settings.FrameTimeJitter * (_frames.NextDouble() * 2 - 1)) / rate;
+
+	void AdvanceTo( double time )
+	{
+		Now = time;
 		RealTime.SimulatedNow = Now;
 
 		Transport.DeliverDue();
+	}
 
-		if ( !Host.Paused )
-			RunFrame( Host );
-
+	void RunClients()
+	{
 		foreach ( var client in Clients )
-		{
-			if ( !client.Paused )
-				RunFrame( client );
-		}
+			RunFrame( client );
+
+		if ( Settings.ClientFrameRate is float rate )
+			_nextClientFrame = Now + FrameDuration( rate );
 	}
 
 	public void Run( int frames, Action<int> beforeFrame = null )
@@ -211,7 +270,18 @@ internal sealed class NetSimulation : IDisposable
 	/// </summary>
 	void RunFrame( SimPeer peer )
 	{
+		if ( peer.Paused ) return;
+
 		using var scope = peer.Enter();
+
+		RealTime.Delta = RealTime.FrameDelta( Now - peer.LastFrameTime );
+		peer.LastFrameTime = Now;
+
+		// GameInstanceDll.Tick advances the scene clock before timestamping incoming snapshots.
+		var scene = Game.ActiveScene;
+		scene.UpdateTime( RealTime.Delta );
+		scene.SyncServerTime();
+		Time.Update( scene.TimeNow, scene.TimeDelta );
 
 		peer.Sent.SentThisFrame.Clear();
 		var transportBefore = Transport.TransportTicks;
@@ -227,8 +297,9 @@ internal sealed class NetSimulation : IDisposable
 		system.SendHeartbeat();
 		system.SendHostStats();
 
-		// Joining replaces the scene with the host's snapshot
-		Game.ActiveScene?.GameTick( FrameTime );
+		// Joining can replace the scene during the network tick.
+		if ( scene.IsValid() )
+			scene.GameTick( 0 );
 
 		system.SendTableUpdates();
 

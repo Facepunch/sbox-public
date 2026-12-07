@@ -124,7 +124,7 @@ internal partial class NativeWriter
 
 				string pre = AccessPrefix( c, f.Static );
 
-				if ( c.IsResourceHandle )
+				if ( c.IsResourceHandle && !f.Static )
 				{
 					string strongHandle = $"{c.ResourceHandleName}Strong";
 					WriteLine( $"{strongHandle}* __handle = ({strongHandle}*)self;" );
@@ -164,11 +164,39 @@ internal partial class NativeWriter
 
 		StartBlock( $"{f.Return.DelegateType( Side.Native, Dir.Outgoing )} _Get__{f.MangledName}( {nativeArgS} )" );
 		{
-			string functionCall = $"{AccessPrefix( c, f.Static )}{f.Name}";
+			WriteLine( "CALL_FROM_MANAGED_START();" );
 
-			functionCall = f.Return.ToInterop( Side.Native, functionCall );
-			functionCall = f.Return.ReturnWrapCall( functionCall, Side.Native );
-			WriteLine( $"{functionCall}" );
+			if ( Skip.ShouldStubFunction( c ) )
+			{
+				WriteLine( $"// Stubbed implementation for {c.ManagedName}::{f.Name}" );
+				WriteLine( $"return {f.Return.DefaultValue};" );
+			}
+			else
+			{
+				if ( c.Accessor )
+				{
+					WriteLine( $"Assert( {c.NativeNameWithNamespace} );" );
+				}
+
+				string pre = AccessPrefix( c, f.Static );
+				if ( c.IsResourceHandle && !f.Static )
+				{
+					string strongHandle = $"{c.ResourceHandleName}Strong";
+					WriteLine( $"{strongHandle}* __handle = ({strongHandle}*)self;" );
+					WriteLine( $"if ( __handle == nullptr || !__handle->HasData() ) return {f.Return.DefaultValue};" );
+					WriteLine( $"{c.NativeNameWithNamespace}* __self = const_cast<{c.NativeNameWithNamespace}*>( __handle->GetData() );" );
+					WriteLine( $"if ( __self == nullptr ) return {f.Return.DefaultValue};" );
+					pre = "__self->";
+				}
+
+				string functionCall = $"{pre}{f.Name}";
+
+				functionCall = f.Return.ToInterop( Side.Native, functionCall );
+				functionCall = f.Return.ReturnWrapCall( functionCall, Side.Native );
+				WriteLine( $"{functionCall}" );
+			}
+
+			WriteLine( "CALL_FROM_MANAGED_END();" );
 		}
 		EndBlock();
 
@@ -179,9 +207,36 @@ internal partial class NativeWriter
 
 		StartBlock( $"void _Set__{f.MangledName}( {nativeArgS}{f.Return.DelegateType( Side.Native, Dir.Incoming )} value )" );
 		{
-			string functionCall = $"{AccessPrefix( c, f.Static )}{f.Name} = {f.Return.FromInterop( Side.Native, "value" )}";
+			WriteLine( "CALL_FROM_MANAGED_START();" );
 
-			WriteLine( $"{functionCall};" );
+			if ( Skip.ShouldStubFunction( c ) )
+			{
+				WriteLine( $"// Stubbed implementation for {c.ManagedName}::{f.Name}" );
+			}
+			else
+			{
+				if ( c.Accessor )
+				{
+					WriteLine( $"Assert( {c.NativeNameWithNamespace} );" );
+				}
+
+				string pre = AccessPrefix( c, f.Static );
+				if ( c.IsResourceHandle && !f.Static )
+				{
+					string strongHandle = $"{c.ResourceHandleName}Strong";
+					WriteLine( $"{strongHandle}* __handle = ({strongHandle}*)self;" );
+					WriteLine( "if ( __handle == nullptr || !__handle->HasData() ) return;" );
+					WriteLine( $"{c.NativeNameWithNamespace}* __self = const_cast<{c.NativeNameWithNamespace}*>( __handle->GetData() );" );
+					WriteLine( "if ( __self == nullptr ) return;" );
+					pre = "__self->";
+				}
+
+				string functionCall = $"{pre}{f.Name} = {f.Return.FromInterop( Side.Native, "value" )}";
+
+				WriteLine( $"{functionCall};" );
+			}
+
+			WriteLine( "CALL_FROM_MANAGED_END();" );
 		}
 		EndBlock();
 	}

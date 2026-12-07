@@ -146,6 +146,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		public BufferHandle Buffer;
 		public int Size;
 		public AsyncGPUReadback.BufferReadDelegate Callback;
+		public Action OnDrop;
 
 		// The submission it's in, once known; a lent block's isn't until its lender submits, after the device frame it was in
 		public SyncPoint Done;
@@ -279,7 +280,11 @@ internal sealed partial class BorealisVulkanRenderBackend
 		runningReadbacks.Wait();
 		runningReadbacks.Dispose();
 
-		foreach ( var readback in pendingReadbacks.Concat( blockReadbacks ).Concat( uploadReadbacks ) ) gpu.Destroy( readback.Buffer );
+		foreach ( var readback in pendingReadbacks.Concat( blockReadbacks ).Concat( uploadReadbacks ) )
+		{
+			readback.OnDrop?.Invoke();
+			gpu.Destroy( readback.Buffer );
+		}
 		pendingReadbacks.Clear();
 		blockReadbacks.Clear();
 		uploadReadbacks.Clear();

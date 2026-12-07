@@ -104,6 +104,11 @@ public abstract partial class GameNetworkSystem : IDisposable
 	internal virtual bool CanSnapshot => true;
 
 	/// <summary>
+	/// Whether the message creates, changes or destroys networked objects.
+	/// </summary>
+	internal virtual bool ChangesObjects( object msg ) => false;
+
+	/// <summary>
 	/// We're already the host; load the previous host's snapshot.
 	/// </summary>
 	public virtual Task BecomeHostAsync( Connection previousHost, SnapshotMsg snapshot )
@@ -243,11 +248,13 @@ public abstract partial class GameNetworkSystem : IDisposable
 	public void AddHandler<T>( Action<T, Connection, Guid> handler )
 	{
 		NetworkSystem.AddHandler<T>( handler );
+		NetworkSystem.AddGameHandler<T>();
 	}
 
 	public void AddHandler<T>( Func<T, Connection, Guid, Task> handler )
 	{
 		NetworkSystem.AddHandler<T>( handler );
+		NetworkSystem.AddGameHandler<T>();
 	}
 
 	public void AddHandler<T>( Action<T, Connection> handler )
