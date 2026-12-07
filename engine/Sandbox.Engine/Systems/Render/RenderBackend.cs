@@ -92,7 +92,7 @@ internal abstract class RenderBackend
 	/// <summary>
 	/// Read a box of one mip of a volume texture, as this device holds it, into <paramref name="data"/> as
 	/// <paramref name="format"/>: a slice after another, each <paramref name="destination"/> texels. Waits for the GPU.
-	/// False when it can. A device that copies a whole volume to read a slice should read the box in one copy.
+	/// False when it can't. A device that copies a whole volume to read a slice should read the box in one copy.
 	/// </summary>
 	public virtual bool ReadPixels3D( Texture texture, (int X, int Y, int Z, int Width, int Height, int Depth) source, int mip, (int Width, int Height) destination, IntPtr data, ImageFormat format )
 	{

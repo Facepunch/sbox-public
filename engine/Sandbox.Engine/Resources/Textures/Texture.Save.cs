@@ -72,7 +72,6 @@ public partial class Texture
 				var readFormat = hdr ? ImageFormat.RGBA16161616F : ImageFormat.RGBA8888;
 				var premultiplied = Flags.HasFlag( TextureFlags.PremultipliedAlpha );
 				var sliceBytes = GetImageFormatSize( readFormat, sliceWidth, sliceHeight );
-				var scratch = premultiplied ? new byte[sliceBytes] : null;
 
 				// One read of the volume's mip. A read a slice copies the whole volume each time
 				var volume = new byte[(long)sliceBytes * sliceCount];
@@ -81,9 +80,7 @@ public partial class Texture
 				for ( int z = 0; z < sliceCount; z++ )
 				{
 					var slice = new Bitmap( sliceWidth, sliceHeight, hdr );
-					var pixels = scratch is null ? slice.GetBuffer() : scratch.AsSpan();
-					volume.AsSpan( z * sliceBytes, sliceBytes ).CopyTo( pixels );
-					if ( premultiplied ) slice.SetPixelData( pixels, premultiplied: true );
+					slice.SetPixelData( volume.AsSpan( z * sliceBytes, sliceBytes ), premultiplied );
 					writer.SetTexture( slice, mip, z );
 				}
 			}
