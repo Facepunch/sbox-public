@@ -1469,12 +1469,13 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		return LoadOnce( path, streamed: StreamTextures, hold: collectingTextures is not null );
 	}
 
-	GpuTexture LoadOnce( string path, bool streamed, bool hold = false )
+	GpuTexture LoadOnce( string path, bool streamed, bool hold = false, bool held = false )
 	{
 		lock ( loadedTextures )
 		{
-			// Held by the material being made for a model's draws (ModelMaterial), else pinned for good
-			if ( !string.IsNullOrEmpty( path ) )
+			// Held by the material being made for a model's draws (ModelMaterial), else pinned for good. Not counted again when
+			// held: a held texture made again
+			if ( !string.IsNullOrEmpty( path ) && !held )
 			{
 				if ( !textureLives.TryGetValue( path, out var life ) ) textureLives[path] = life = new ContentLife();
 				if ( hold ) life.Holders++;
@@ -1902,6 +1903,32 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	public int MapLightmapsReleased { get; private set; }
 
 	/// <summary>
+	/// Let go of the texture loaded at <paramref name="path"/> after its file was written over, so the next load reads the new
+	/// file. A holder keeps its hold: <see cref="HeldTexture"/> makes the texture again from the file.
+	/// </summary>
+	public void ForgetTexture( string path )
+	{
+		if ( string.IsNullOrEmpty( path ) ) return;
+
+		GpuTexture forgotten;
+		lock ( loadedTextures )
+		{
+#pragma warning disable CA2000 // Disposed below, or by the last view holding it (ReleaseViewHold)
+			if ( !loadedTextures.Remove( path, out forgotten ) ) return;
+#pragma warning restore CA2000
+			if ( textureLives.TryGetValue( path, out var life ) )
+			{
+				life.Pinned = false;
+				if ( life.Holders == 0 ) textureLives.Remove( path );
+			}
+
+			if ( !LetGoOfLoaded( forgotten ) ) forgotten = null;
+		}
+
+		forgotten?.Dispose();
+	}
+
+	/// <summary>
 	/// Release the map's lightmaps and other path-loaded textures after its last world goes away. A later world can load
 	/// them again.
 	/// </summary>
@@ -2221,6 +2248,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		lock ( loadedTextures )
 		{
 			if ( loadedTextures.TryGetValue( path, out var texture ) ) return texture;
+
+			// Forgotten while held (ForgetTexture): made again from its file, still held once
+			if ( textureLives.TryGetValue( path, out var life ) && life.Holders > 0 ) return LoadOnce( path, streamed: false, held: true );
 		}
 
 		return HoldTexture( path );

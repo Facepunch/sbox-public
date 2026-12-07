@@ -192,6 +192,7 @@ public partial class Texture : Resource, IDisposable
 
 		sheetRead = false;
 
+		RenderBackend.Default.ForgetFile( FilePath() );
 		RenderBackend.Default.Release( this );
 		RenderBackend.ReleaseEverywhere( this );
 
