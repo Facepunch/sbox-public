@@ -737,6 +737,7 @@ struct SurfaceLighting : ISurfaceLighting
 	}
 
 	float4 ScreenReflection( float roughness ) { return DynamicReflections::Sample( Pixel.vPositionSs.xy - g_vViewportOffset.xy, sqrt( saturate( roughness ) ) ); }
+	float4 ScreenReflection( float2 uv, float roughness ) { return DynamicReflections::Sample( uv * g_vViewportSize, sqrt( saturate( roughness ) ) ); }
 	float3 Environment( float3 normal, float roughness ) { return EnvMap::From( PositionWs(), Pixel.vPositionSs, normal, float2( roughness, roughness ) ); }
 	bool FogEnabled() { return g_bFogEnabled; }
 	float3 Fog( float3 color ) { return Fog::Apply( PositionWs(), color ); }

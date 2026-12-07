@@ -278,7 +278,8 @@ float WaterFresnel( float cosine )
 #if ( S_MODE_DEPTH )
 	return ForwardOut( DepthNormals::Output( m.Normal, m.Roughness, 1 ), 0 );
 #else
-	uint normals = ForwardNormalsPack( m.Normal, m.Roughness );
+	// Screen-space reflections trace the mean plane, a mirror view the wave ray reads below
+	uint normals = ForwardNormalsPack( underwater ? -SurfaceNormal : SurfaceNormal, max( 0.001, g_fRoughness ) );
 	float3 view = WaterSurfaceToEye( m.WorldPosition );
 	float2 distortion = Vector3WsToVs( normal - SurfaceNormal ).xy * float2( 0.1, -0.1 );
 
@@ -313,7 +314,9 @@ float WaterFresnel( float cosine )
 		// The environment fills any missing sample coverage.
 		if ( ReflectionMode != REFLECTION_MODE_PLANAR || !WaterHasPlanarReflection() )
 		{
-			float4 screen = DynamicReflections::Sample( i.vPositionSs.xy - g_vViewportOffset, sqrt( saturate( m.Roughness ) ) );
+			float4 mirrored = Position4WsToPs( float4( reflect( reflect( -view, m.Normal ), SurfaceNormal ), 0 ) );
+			float2 screenUv = mirrored.w > 0.0001 ? mirrored.xy / mirrored.w * float2( 0.5, -0.5 ) + 0.5 : uv;
+			float4 screen = DynamicReflections::Sample( screenUv * g_vViewportSize, sqrt( saturate( m.Roughness ) ) );
 			captureWeight = saturate( screen.a );
 			capturedReflection = screen.rgb * captureWeight;
 		}
