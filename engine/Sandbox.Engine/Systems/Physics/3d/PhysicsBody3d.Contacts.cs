@@ -4,6 +4,8 @@ namespace Sandbox;
 
 internal sealed partial class PhysicsBody3d
 {
+	static readonly ProfileScope CpuCollisionSounds = new( "Physics.OnActive.CollisionSounds" );
+
 	internal override void OnActive( in Transform transform, in Vector3 linearVelocity, in Vector3 angularVelocity, bool fellAsleep, bool wentOutOfBounds )
 	{
 		base.OnActive( transform, linearVelocity, angularVelocity, fellAsleep, wentOutOfBounds );
@@ -11,6 +13,7 @@ internal sealed partial class PhysicsBody3d
 		if ( fellAsleep || wentOutOfBounds || !IsValid || BodyType != PhysicsBodyType.Dynamic )
 			return;
 
+		using var cpu = CpuCollisionSounds.Start();
 		CollisionSoundSystem.Get( World.Scene )?.OnBodyActive( this, linearVelocity, angularVelocity );
 	}
 
