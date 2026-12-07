@@ -69,11 +69,11 @@ public class InterpolationTests
 		} );
 	}
 
-	internal record struct Seen( double DelaySeconds, double Stalls );
+	internal record struct Seen( double DelaySeconds, double Stalls, double SpeedSpread );
 
 	/// <summary>
 	/// The owner moves an object at a constant speed. Returns how far behind the viewer sees it on average, in seconds,
-	/// and the share of frames it didn't move there.
+	/// the share of frames it didn't move there, and how much its speed varies between two frames that both moved.
 	/// </summary>
 	internal static Seen Measure( NetSimulation sim, SimPeer owner, SimPeer viewer, float seconds = 10 )
 	{
@@ -96,6 +96,8 @@ public class InterpolationTests
 		var stalls = 0;
 		var frames = 0;
 		var last = float.NaN;
+		var lastMoved = false;
+		var speeds = new List<double>();
 
 		void Observe()
 		{
@@ -105,14 +107,19 @@ public class InterpolationTests
 
 			if ( seen == last )
 				stalls++;
+			else if ( lastMoved )
+				speeds.Add( (seen - last) / RealTime.Delta );
 
+			lastMoved = seen != last && !float.IsNaN( last );
 			last = seen;
 		}
 
 		using var observe = viewer.Scene.AddHook( GameObjectSystem.Stage.FinishUpdate, 0, Observe, nameof( InterpolationTests ), nameof( Observe ) );
 		sim.RunSeconds( seconds );
 
-		return new Seen( delay / frames, stalls / (double)frames );
+		var mean = speeds.Average();
+		var spread = Math.Sqrt( speeds.Average( s => (s - mean) * (s - mean) ) ) / mean;
+		return new Seen( delay / frames, stalls / (double)frames, spread );
 	}
 
 	static NetSimulation Start( float loss, float jitter ) =>
@@ -178,6 +185,60 @@ public class InterpolationTests
 		var clean = Measure( sim, a, b );
 		Console.WriteLine( $"then clean: {clean.DelaySeconds * 1000:F0} ms behind, {clean.Stalls:P1} frames stalled" );
 		Assert.IsTrue( clean.DelaySeconds < 0.1 + 1.0 / 30 + Frame + 0.002, $"{clean.DelaySeconds * 1000:F0} ms behind" );
+	}
+
+	/// <summary>
+	/// A ~150 ping route that stalls a few times a second, holding what was sent meanwhile, like busy Steam routes.
+	/// </summary>
+	internal static SimLinkSettings HiccupLink( float perSecond, float seconds = 0.06f ) =>
+		new() { LatencySeconds = 0.075f, JitterSeconds = 0.005f, HiccupsPerSecond = perSecond, HiccupSeconds = seconds };
+
+	/// <summary>
+	/// The buffer covers most update gaps rather than every stall, so on a link that stalls three times a second it
+	/// stays well under the cap and accepts the odd stalled frame.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 1 )]
+	[DataRow( 2 )]
+	[DataRow( 3 )]
+	public void HiccupLinkBuffersMostGaps( int seed )
+	{
+		using var sim = new NetSimulation( new NetSimSettings { Seed = seed, Link = HiccupLink( 3 ) } );
+		var a = sim.Join();
+
+		var seen = Measure( sim, sim.Host, a, 20 );
+		Console.WriteLine( $"3 hiccups/s: {seen.DelaySeconds * 1000:F0} ms behind, {seen.Stalls:P1} frames stalled" );
+
+		Assert.IsTrue( seen.DelaySeconds < 0.075 + 0.06, $"{seen.DelaySeconds * 1000:F0} ms behind" );
+		Assert.IsTrue( seen.Stalls < 0.03, $"{seen.Stalls:P1} frames stalled" );
+	}
+
+	/// <summary>
+	/// Run with SBOX_NETSIM_BENCH=1 to compare frame delay and stalls on links that stall a few times a second.
+	/// Each row averages five seeds.
+	/// </summary>
+	[TestMethod]
+	public void HiccupLinkBenchmark()
+	{
+		if ( Environment.GetEnvironmentVariable( "SBOX_NETSIM_BENCH" ) != "1" )
+			Assert.Inconclusive( "set SBOX_NETSIM_BENCH=1" );
+
+		Console.WriteLine( "hiccups/s, hiccup ms, owner, ms behind, stalled frames, speed CV" );
+
+		foreach ( var (perSecond, seconds) in new[] { (0f, 0f), (1f, 0.06f), (3f, 0.06f), (6f, 0.06f), (3f, 0.1f) } )
+			foreach ( var throughHost in new[] { false, true } )
+			{
+				var runs = new List<Seen>();
+				for ( var seed = 1; seed <= 5; seed++ )
+				{
+					using var sim = new NetSimulation( new NetSimSettings { Seed = seed, Link = HiccupLink( perSecond, seconds ) } );
+					var a = sim.Join();
+					runs.Add( throughHost ? Measure( sim, a, sim.Join(), 20 ) : Measure( sim, sim.Host, a, 20 ) );
+				}
+
+				Console.WriteLine( $"{perSecond} {seconds * 1000} {(throughHost ? "client" : "host")} " +
+					$"{runs.Average( r => r.DelaySeconds ) * 1000:F1} {runs.Average( r => r.Stalls ):P2} {runs.Average( r => r.SpeedSpread ):P2}" );
+			}
 	}
 
 	/// <summary>

@@ -191,7 +191,30 @@ public class TransformTimingTests
 		}
 	}
 
-	static Motion MeasureFixedMotion( int host, int viewer, int latency, int jitter, float loss )
+	/// <summary>
+	/// Run with SBOX_NETSIM_BENCH=1 to compare fixed-step motion on links that stall a few times a second.
+	/// </summary>
+	[TestMethod]
+	public void FixedMotionHiccupBenchmark()
+	{
+		if ( Environment.GetEnvironmentVariable( "SBOX_NETSIM_BENCH" ) != "1" )
+			Assert.Inconclusive( "set SBOX_NETSIM_BENCH=1" );
+
+		Console.WriteLine( "Host/client fps, hiccups/s, hiccup ms, mean ms, p95 ms, speed CV, stalls" );
+
+		foreach ( var (host, viewer) in new[] { (60, 144), (144, 144) } )
+			foreach ( var (perSecond, seconds) in new[] { (0f, 0f), (1f, 0.06f), (3f, 0.06f), (6f, 0.06f), (3f, 0.1f) } )
+			{
+				var motion = MeasureFixedMotion( host, viewer, InterpolationTests.HiccupLink( perSecond, seconds ) );
+				Console.WriteLine( $"{host}/{viewer} {perSecond} {seconds * 1000} {motion.MeanAge * 1000:F2} {motion.P95Age * 1000:F2} " +
+					$"{motion.SpeedSpread:P2} {motion.Stalls:P3}" );
+			}
+	}
+
+	static Motion MeasureFixedMotion( int host, int viewer, int latency, int jitter, float loss ) =>
+		MeasureFixedMotion( host, viewer, new SimLinkSettings { LatencySeconds = latency / 1000f, JitterSeconds = jitter / 1000f, Loss = loss } );
+
+	static Motion MeasureFixedMotion( int host, int viewer, SimLinkSettings link )
 	{
 		var runs = new List<Motion>();
 		for ( int seed = 1; seed <= 5; seed++ )
@@ -201,7 +224,7 @@ public class TransformTimingTests
 				Seed = seed,
 				FrameRate = host,
 				ClientFrameRate = viewer,
-				Link = new SimLinkSettings { LatencySeconds = latency / 1000f, JitterSeconds = jitter / 1000f, Loss = loss }
+				Link = link
 			} );
 
 			sim.Host.Headless = host == 60;

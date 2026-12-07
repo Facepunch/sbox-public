@@ -20,6 +20,7 @@ internal sealed class SnapshotClock
 		var (sentAt, age) = SnapshotWire.UnpackTime( packed );
 		var sample = now - sentAt;
 		var interpolation = Networking.InterpolationTime;
+		var lastOffset = _clockOffset;
 
 		// Follow the quickest delivery so jitter makes packets late, never early.
 		// Drift slowly towards longer trips, but reset after a large clock or route change.
@@ -43,16 +44,24 @@ internal sealed class SnapshotClock
 		if ( firstPacket || dt < 0 )
 		{
 			if ( firstPacket )
-				_frames = _steps = new PlaybackDelay( max );
+			{
+				_frames = new PlaybackDelay( max, new WaitWindow() );
+				_steps = new PlaybackDelay( max, null );
+			}
 
-			_frames.Restart( local, now );
+			_frames.Restart( sentAt, now );
 			_steps.Restart( step, now );
 			dt = 0;
 		}
 
+		// Frame waits are measured against the current offset. Move the stored ones with it so a route change,
+		// or a stall that briefly pushed the offset up, isn't counted twice.
+		if ( !double.IsNaN( lastOffset ) )
+			_frames.MoveWaits( lastOffset - _clockOffset );
+
 		// Measure every packet, even when quantization suppressed a pose at a reversal.
-		// Compare steps on the sender clock so offset drift can't create a new step.
-		var frameDelay = _frames.Update( local, now, dt, max );
+		// Compare on the sender clock so offset drift can't create a new step.
+		var frameDelay = _frames.Update( sentAt, now, dt, max, 0, _clockOffset );
 		var stepDelay = _steps.Update( step, now, dt, max, Game.ActiveScene?.FixedDelta ?? 0, _clockOffset );
 
 		// Both buffers already query at now - InterpolationTime.
@@ -60,18 +69,17 @@ internal sealed class SnapshotClock
 	}
 
 	/// <summary>
-	/// Track how long the previous sample needed to last and ease playback towards that delay.
+	/// Track how long the previous sample needed to last and ease playback towards that delay. Frames cover a
+	/// percentile of recent waits and accept the odd stall for a shorter buffer. Fixed steps cover the peak:
+	/// their playback speed changes too slowly to recover from a stall unseen.
 	/// </summary>
-	struct PlaybackDelay( double initial )
+	struct PlaybackDelay( double initial, WaitWindow waits )
 	{
 		const double SafetyMargin = 0.002;
-		const double HoldSeconds = 3;
-		const double DecaySeconds = 1.5;
 
 		double _newest;
 		double _delay = initial;
 		double _target = initial;
-		double _holdUntil;
 
 		double _windowEnd;
 		double _peak;
@@ -80,10 +88,12 @@ internal sealed class SnapshotClock
 		internal void Restart( double time, double now )
 		{
 			_newest = time;
-			_holdUntil = now;
 			_windowEnd = _peak = 0;
 			_hasWindow = false;
+			waits?.Clear();
 		}
+
+		internal readonly void MoveWaits( double amount ) => waits.Move( amount );
 
 		internal double Update( double time, double now, double dt, double max, double step = 0, double offset = 0 )
 		{
@@ -105,7 +115,8 @@ internal sealed class SnapshotClock
 				}
 				else
 				{
-					ObserveFrame( elapsed + SafetyMargin, now, dt );
+					waits.Add( now, elapsed + SafetyMargin );
+					_target = waits.Percentile90();
 				}
 			}
 
@@ -115,19 +126,6 @@ internal sealed class SnapshotClock
 			var rate = step > 0 ? 0.02 : (goal > _delay ? 0.2 : 0.05);
 			_delay += Math.Clamp( goal - _delay, -dt * rate, dt * rate );
 			return _delay;
-		}
-
-		void ObserveFrame( double wait, double now, double dt )
-		{
-			if ( wait >= _target )
-			{
-				_target = wait;
-				_holdUntil = now + HoldSeconds;
-			}
-			else if ( now >= _holdUntil )
-			{
-				_target += (wait - _target) * (1 - Math.Exp( -dt / DecaySeconds ));
-			}
 		}
 
 		// Learn the initial delay in one second, then adjust less often to avoid
@@ -157,6 +155,48 @@ internal sealed class SnapshotClock
 			_hasWindow = true;
 			_peak = 0;
 			_windowEnd = now + 1.5;
+		}
+	}
+
+	/// <summary>
+	/// Waits from the last two seconds. Moving them all is one addition.
+	/// </summary>
+	sealed class WaitWindow
+	{
+		const double Seconds = 2;
+		const int Capacity = 256;
+
+		readonly double[] _times = new double[Capacity];
+		readonly double[] _waits = new double[Capacity];
+		readonly double[] _sorted = new double[Capacity];
+		int _first, _count;
+		double _moved;
+
+		internal void Clear() => _first = _count = 0;
+		internal void Move( double amount ) => _moved += amount;
+
+		internal void Add( double now, double wait )
+		{
+			while ( _count > 0 && (_count == Capacity || _times[_first] < now - Seconds) )
+			{
+				_first = (_first + 1) % Capacity;
+				_count--;
+			}
+
+			var i = (_first + _count++) % Capacity;
+			_times[i] = now;
+			_waits[i] = wait - _moved;
+		}
+
+		internal double Percentile90()
+		{
+			var sorted = _sorted.AsSpan( 0, _count );
+			for ( var i = 0; i < _count; i++ )
+				sorted[i] = _waits[(_first + i) % Capacity];
+
+			sorted.Sort();
+			var rank = (int)Math.Ceiling( _count * 0.9 ) - 1;
+			return sorted[Math.Clamp( rank, 0, _count - 1 )] + _moved;
 		}
 	}
 }
