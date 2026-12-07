@@ -787,6 +787,13 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	/// <summary>The plans kept for a resident list, made the first time.</summary>
 	internal GpuDrivenPlans PlansFor( object list ) => gpuDrivenPlans.GetValue( list, static _ => new() );
 
+	/// <summary>Retire a dropped list's plans, so the next frame frees their buffers (<see cref="ResidentCullState.BeginFrame"/>).</summary>
+	internal override void ReleaseResidentList( object list )
+	{
+		if ( gpuDrivenPlans.TryGetValue( list, out var plans ) ) plans.RetireAll();
+		gpuDrivenPlans.Remove( list );
+	}
+
 	/// <summary>When set, a copy of each GPU-culled call's batch records, for tests.</summary>
 	internal List<uint[]> GpuDrivenRecordLog { get; set; }
 
