@@ -1,0 +1,767 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc30:version{8c2d7a91-9c42-4bf0-883a-5a3b1762d4f1} -->
+{
+	rootNode =
+	{
+		_class = "RootNode"
+		children =
+		[
+			{
+				_class = "MaterialGroupList"
+				children =
+				[
+					{
+						_class = "DefaultMaterialGroup"
+						remaps =
+						[
+							{
+								from = "spring_rider.vmat"
+								to = "models/sbox/playground/spring_rider/materials/spring_rider.vmat"
+							},
+							{
+								from = "models/sbox/playground/spring_rider/spring_rider.vmat"
+								to = "models/sbox/playground/spring_rider/materials/spring_rider.vmat"
+							},
+						]
+						use_global_default = true
+						global_default_material = "models/sbox/playground/spring_rider/materials/spring_rider.vmat"
+					},
+				]
+			},
+			{
+				_class = "RenderMeshList"
+				children =
+				[
+					{
+						_class = "RenderMeshFile"
+						name = "spring_rider_LOD0"
+						filename = "models/sbox/playground/spring_rider/spring_rider.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 1.0
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter =
+						{
+							exclude_by_default = false
+							exception_list = [  ]
+						}
+					},
+				]
+			},
+			{
+				_class = "PhysicsShapeList"
+				children =
+				[
+					{
+						_class = "PhysicsShapeHull"
+						name = "base_plate"
+						parent_bone = "mount"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						recenter_on_parent_bone = false
+						offset_origin = [ 0.0, 0.0, 0.0 ]
+						offset_angles = [ 0.0, 0.0, 0.0 ]
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						hull_vertices =
+						[
+							[ -6.9488, -5.9055, 0.0 ],
+							[ -6.9488, -5.9055, 0.3406 ],
+							[ -6.9488, -4.5883, 0.0 ],
+							[ -6.9488, -4.5883, 0.3406 ],
+							[ -6.9488, -3.8532, 0.5528 ],
+							[ -6.9488, -3.8532, 0.8934 ],
+							[ -6.9488, 3.8532, 0.5528 ],
+							[ -6.9488, 3.8532, 0.8934 ],
+							[ -6.9488, 4.5883, 0.0 ],
+							[ -6.9488, 4.5883, 0.3406 ],
+							[ -6.9488, 5.9055, 0.0 ],
+							[ -6.9488, 5.9055, 0.3406 ],
+							[ 0.1688, -0.9842, 0.8934 ],
+							[ 0.1688, 0.9843, 0.8934 ],
+							[ 3.9652, -0.9842, 0.8934 ],
+							[ 3.9652, 0.9843, 0.8934 ],
+							[ 4.5866, -5.9055, 0.0 ],
+							[ 4.5866, -5.9055, 0.3406 ],
+							[ 4.5866, -4.5883, 0.0 ],
+							[ 4.5866, -4.5883, 0.3406 ],
+							[ 4.5866, -3.8532, 0.5528 ],
+							[ 4.5866, -3.8532, 0.8934 ],
+							[ 4.5866, 3.8532, 0.5528 ],
+							[ 4.5866, 3.8532, 0.8934 ],
+							[ 4.5866, 4.5883, 0.0 ],
+							[ 4.5866, 4.5883, 0.3406 ],
+							[ 4.5866, 5.9055, 0.0 ],
+							[ 4.5866, 5.9055, 0.3406 ],
+						]
+					},
+					{
+						_class = "PhysicsShapeHull"
+						name = "lower_clamp"
+						parent_bone = "mount"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						recenter_on_parent_bone = false
+						offset_origin = [ 0.0, 0.0, 0.0 ]
+						offset_angles = [ 0.0, 0.0, 0.0 ]
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						hull_vertices =
+						[
+							[ 1.1354, -0.9842, 2.3756 ],
+							[ 1.1354, 0.9843, 2.3756 ],
+							[ 3.1039, -0.9842, 2.3756 ],
+							[ 3.1039, 0.9843, 2.3756 ],
+							[ 1.1354, -0.9842, 0.8934 ],
+							[ 1.1354, 0.9843, 0.8934 ],
+							[ 3.1039, -0.9842, 0.8934 ],
+							[ 3.1039, 0.9843, 0.8934 ],
+						]
+					},
+					{
+						_class = "PhysicsShapeHull"
+						name = "top_plate"
+						parent_bone = "horse"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						recenter_on_parent_bone = false
+						offset_origin = [ 0.0, 0.0, 0.0 ]
+						offset_angles = [ 0.0, 0.0, 0.0 ]
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						hull_vertices =
+						[
+							[ -6.1023, -4.1339, 12.3463 ],
+							[ -6.1023, -4.1339, 12.8119 ],
+							[ -6.1023, 0.0, 12.3463 ],
+							[ -6.1023, 0.0, 12.8119 ],
+							[ -6.1023, 4.1339, 12.3463 ],
+							[ -6.1023, 4.1339, 12.8119 ],
+							[ -5.7086, -4.5276, 12.3463 ],
+							[ -5.7086, -4.5276, 12.8119 ],
+							[ -5.7086, 0.0, 12.3463 ],
+							[ -5.7086, 0.0, 12.8119 ],
+							[ -5.7086, 4.5276, 12.3463 ],
+							[ -5.7086, 4.5276, 12.8119 ],
+							[ 0.5752, -0.9843, 12.3463 ],
+							[ 0.5752, 0.0, 12.3463 ],
+							[ 0.5752, 0.9843, 12.3463 ],
+							[ 3.3465, -4.5276, 12.3463 ],
+							[ 3.3465, -4.5276, 12.8119 ],
+							[ 3.3465, 0.0, 12.8119 ],
+							[ 3.3465, 4.5276, 12.3463 ],
+							[ 3.3465, 4.5276, 12.8119 ],
+							[ 3.7402, -4.1339, 12.3463 ],
+							[ 3.7402, -4.1339, 12.8119 ],
+							[ 3.7402, -0.9843, 12.3497 ],
+							[ 3.7402, 0.0, 12.3486 ],
+							[ 3.7402, 0.0, 12.8119 ],
+							[ 3.7402, 0.9843, 12.3497 ],
+							[ 3.7402, 4.1339, 12.3463 ],
+							[ 3.7402, 4.1339, 12.8119 ],
+						]
+					},
+					{
+						_class = "PhysicsShapeHull"
+						name = "upper_clamp"
+						parent_bone = "horse"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						recenter_on_parent_bone = false
+						offset_origin = [ 0.0, 0.0, 0.0 ]
+						offset_angles = [ 0.0, 0.0, 0.0 ]
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						hull_vertices =
+						[
+							[ 1.1354, -0.9843, 10.941 ],
+							[ 1.1354, 0.0, 10.941 ],
+							[ 1.1354, 0.9843, 10.941 ],
+							[ 3.1039, -0.9843, 10.941 ],
+							[ 3.1039, 0.0, 10.941 ],
+							[ 3.1039, 0.9843, 10.941 ],
+							[ 1.1354, -0.9843, 12.346 ],
+							[ 1.1354, 0.0, 12.346 ],
+							[ 1.1354, 0.9843, 12.346 ],
+							[ 3.1039, -0.9843, 12.346 ],
+							[ 3.1039, 0.0, 12.346 ],
+							[ 3.1039, 0.9843, 12.346 ],
+						]
+					},
+					{
+						_class = "PhysicsShapeHull"
+						name = "seat"
+						parent_bone = "horse"
+						surface_prop = "plastic"
+						collision_tags = "solid"
+						recenter_on_parent_bone = false
+						offset_origin = [ 0.0, 0.0, 0.0 ]
+						offset_angles = [ 0.0, 0.0, 0.0 ]
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						hull_vertices =
+						[
+							[ -7.6922, -4.9957, 22.903601 ],
+							[ -7.6922, -4.9957, 23.928499 ],
+							[ -7.6922, 4.9957, 22.903601 ],
+							[ -7.6922, 4.9957, 23.928499 ],
+							[ 3.7091, -4.9957, 22.903601 ],
+							[ 3.7091, -4.9957, 23.928499 ],
+							[ 3.7091, 4.9957, 22.903601 ],
+							[ 3.7091, 4.9957, 23.928499 ],
+						]
+					},
+					{
+						_class = "PhysicsShapeHull"
+						name = "handle"
+						parent_bone = "horse"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						recenter_on_parent_bone = false
+						offset_origin = [ 0.0, 0.0, 0.0 ]
+						offset_angles = [ 0.0, 0.0, 0.0 ]
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						hull_vertices =
+						[
+							[ 8.968, -8.2677, 26.818199 ],
+							[ 8.968, 0.0, 26.818199 ],
+							[ 8.968, 8.2677, 26.818199 ],
+							[ 8.9914, -8.2677, 26.6467 ],
+							[ 8.9914, -8.2677, 26.9897 ],
+							[ 8.9914, 0.0, 26.6467 ],
+							[ 8.9914, 0.0, 26.9897 ],
+							[ 8.9914, 8.2677, 26.6467 ],
+							[ 8.9914, 8.2677, 26.9897 ],
+							[ 9.0733, -8.2677, 26.494301 ],
+							[ 9.0733, -8.2677, 27.1422 ],
+							[ 9.0733, 0.0, 26.494301 ],
+							[ 9.0733, 0.0, 27.1422 ],
+							[ 9.0733, 8.2677, 26.494301 ],
+							[ 9.0733, 8.2677, 27.1422 ],
+							[ 9.193, -8.2677, 26.369301 ],
+							[ 9.193, -8.2677, 27.2672 ],
+							[ 9.193, 0.0, 26.369301 ],
+							[ 9.193, 0.0, 27.2672 ],
+							[ 9.193, 8.2677, 26.369301 ],
+							[ 9.193, 8.2677, 27.2672 ],
+							[ 9.3489, -8.2677, 26.294001 ],
+							[ 9.3489, -8.2677, 27.3424 ],
+							[ 9.3489, 0.0, 26.294001 ],
+							[ 9.3489, 0.0, 27.3424 ],
+							[ 9.3489, 8.2677, 26.294001 ],
+							[ 9.3489, 8.2677, 27.3424 ],
+							[ 9.5192, -8.2677, 26.2633 ],
+							[ 9.5192, -8.2677, 27.373199 ],
+							[ 9.5192, 0.0, 26.2633 ],
+							[ 9.5192, 0.0, 27.373199 ],
+							[ 9.5192, 8.2677, 26.2633 ],
+							[ 9.5192, 8.2677, 27.373199 ],
+							[ 9.6895, -8.2677, 26.294001 ],
+							[ 9.6895, -8.2677, 27.3424 ],
+							[ 9.6895, 0.0, 26.294001 ],
+							[ 9.6895, 0.0, 27.3424 ],
+							[ 9.6895, 8.2677, 26.294001 ],
+							[ 9.6895, 8.2677, 27.3424 ],
+							[ 9.8454, -8.2677, 26.369301 ],
+							[ 9.8454, -8.2677, 27.2672 ],
+							[ 9.8454, 0.0, 26.369301 ],
+							[ 9.8454, 0.0, 27.2672 ],
+							[ 9.8454, 8.2677, 26.369301 ],
+							[ 9.8454, 8.2677, 27.2672 ],
+							[ 9.9651, -8.2677, 26.494301 ],
+							[ 9.9651, -8.2677, 27.1422 ],
+							[ 9.9651, 0.0, 26.494301 ],
+							[ 9.9651, 0.0, 27.1422 ],
+							[ 9.9651, 8.2677, 26.494301 ],
+							[ 9.9651, 8.2677, 27.1422 ],
+							[ 10.047, -8.2677, 26.6467 ],
+							[ 10.047, -8.2677, 26.9897 ],
+							[ 10.047, 0.0, 26.6467 ],
+							[ 10.047, 0.0, 26.9897 ],
+							[ 10.047, 8.2677, 26.6467 ],
+							[ 10.047, 8.2677, 26.9897 ],
+							[ 10.0704, -8.2677, 26.818199 ],
+							[ 10.0704, 0.0, 26.818199 ],
+							[ 10.0704, 8.2677, 26.818199 ],
+						]
+					},
+					{
+						_class = "PhysicsShapeHull"
+						name = "side_l_rear"
+						parent_bone = "horse"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						recenter_on_parent_bone = false
+						offset_origin = [ 0.0, 0.0, 0.0 ]
+						offset_angles = [ 0.0, 0.0, 0.0 ]
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						hull_vertices =
+						[
+							[ -14.6692, 2.9233, 17.9734 ],
+							[ -14.6692, 4.1555, 17.9734 ],
+							[ -14.6612, 2.9233, 16.139601 ],
+							[ -14.6612, 4.1555, 16.139601 ],
+							[ -14.4032, 2.9233, 14.8699 ],
+							[ -14.4032, 4.1555, 14.8699 ],
+							[ -14.2725, 2.9233, 20.089899 ],
+							[ -14.2725, 4.1555, 20.089899 ],
+							[ -13.6792, 2.9233, 13.7935 ],
+							[ -13.6792, 4.1555, 13.7935 ],
+							[ -13.4732, 2.9233, 21.6182 ],
+							[ -13.4732, 4.1555, 21.6182 ],
+							[ -12.5997, 2.9233, 13.0742 ],
+							[ -12.5997, 4.1555, 13.0742 ],
+							[ -12.4574, 2.9233, 22.8981 ],
+							[ -12.4574, 4.1555, 22.8981 ],
+							[ -11.3289, 2.9233, 12.8217 ],
+							[ -11.3289, 4.1555, 12.8217 ],
+							[ -11.0399, 2.9233, 23.9405 ],
+							[ -11.0399, 4.1555, 23.9405 ],
+							[ -9.3541, 2.9233, 24.466801 ],
+							[ -9.3541, 4.1555, 24.466801 ],
+							[ -7.7352, 2.9233, 22.958 ],
+							[ -7.7352, 2.9233, 24.6145 ],
+							[ -7.7352, 4.1555, 22.958 ],
+							[ -7.7352, 4.1555, 24.6145 ],
+							[ -7.7352, 2.9233, 12.8217 ],
+							[ -7.7352, 4.1555, 12.8217 ],
+						]
+					},
+					{
+						_class = "PhysicsShapeHull"
+						name = "side_l_mid"
+						parent_bone = "horse"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						recenter_on_parent_bone = false
+						offset_origin = [ 0.0, 0.0, 0.0 ]
+						offset_angles = [ 0.0, 0.0, 0.0 ]
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						hull_vertices =
+						[
+							[ -7.7352, 2.9233, 12.8217 ],
+							[ -7.7352, 2.9233, 22.958 ],
+							[ -7.7352, 4.1555, 12.8217 ],
+							[ -7.7352, 4.1555, 22.958 ],
+							[ 3.7675, 2.9233, 12.8217 ],
+							[ 3.7675, 2.9233, 22.958 ],
+							[ 3.7675, 4.1555, 12.8217 ],
+							[ 3.7675, 4.1555, 22.958 ],
+						]
+					},
+					{
+						_class = "PhysicsShapeHull"
+						name = "side_l_front"
+						parent_bone = "horse"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						recenter_on_parent_bone = false
+						offset_origin = [ 0.0, 0.0, 0.0 ]
+						offset_angles = [ 0.0, 0.0, 0.0 ]
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						hull_vertices =
+						[
+							[ 3.7675, 2.9233, 22.958 ],
+							[ 3.7675, 2.9233, 24.6145 ],
+							[ 3.7675, 4.1555, 22.958 ],
+							[ 3.7675, 4.1555, 24.6145 ],
+							[ 4.5071, 2.9233, 12.8217 ],
+							[ 4.5071, 4.1555, 12.8217 ],
+							[ 6.3907, 2.9233, 13.1048 ],
+							[ 6.3907, 4.1555, 13.1048 ],
+							[ 6.8961, 2.9233, 28.468399 ],
+							[ 6.8961, 4.1555, 28.468399 ],
+							[ 8.0409, 2.9233, 13.7281 ],
+							[ 8.0409, 4.1555, 13.7281 ],
+							[ 8.1537, 2.9233, 29.466299 ],
+							[ 8.1537, 4.1555, 29.466299 ],
+							[ 9.1948, 2.9233, 14.7738 ],
+							[ 9.1948, 4.1555, 14.7738 ],
+							[ 9.5558, 2.9233, 29.762899 ],
+							[ 9.5558, 4.1555, 29.762899 ],
+							[ 10.0771, 2.9233, 16.1565 ],
+							[ 10.0771, 4.1555, 16.1565 ],
+							[ 10.7736, 2.9233, 17.8522 ],
+							[ 10.7736, 4.1555, 17.8522 ],
+							[ 11.1441, 2.9233, 29.5207 ],
+							[ 11.1441, 4.1555, 29.5207 ],
+							[ 12.5249, 2.9233, 28.5865 ],
+							[ 12.5249, 4.1555, 28.5865 ],
+							[ 13.1451, 2.9233, 27.324499 ],
+							[ 13.1451, 4.1555, 27.324499 ],
+							[ 13.22, 2.9233, 25.8517 ],
+							[ 13.22, 4.1555, 25.8517 ],
+							[ 3.7675, 2.9233, 12.8217 ],
+							[ 3.7675, 4.1555, 12.8217 ],
+						]
+					},
+					{
+						_class = "PhysicsShapeHull"
+						name = "side_r_rear"
+						parent_bone = "horse"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						recenter_on_parent_bone = false
+						offset_origin = [ 0.0, 0.0, 0.0 ]
+						offset_angles = [ 0.0, 0.0, 0.0 ]
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						hull_vertices =
+						[
+							[ -14.6692, -4.1555, 17.9734 ],
+							[ -14.6692, -2.9233, 17.9734 ],
+							[ -14.6612, -4.1555, 16.139601 ],
+							[ -14.6612, -2.9233, 16.139601 ],
+							[ -14.4032, -4.1555, 14.8699 ],
+							[ -14.4032, -2.9233, 14.8699 ],
+							[ -14.2725, -4.1555, 20.089899 ],
+							[ -14.2725, -2.9233, 20.089899 ],
+							[ -13.6792, -4.1555, 13.7935 ],
+							[ -13.6792, -2.9233, 13.7935 ],
+							[ -13.4732, -4.1555, 21.6182 ],
+							[ -13.4732, -2.9233, 21.6182 ],
+							[ -12.5997, -4.1555, 13.0742 ],
+							[ -12.5997, -2.9233, 13.0742 ],
+							[ -12.4574, -4.1555, 22.8981 ],
+							[ -12.4574, -2.9233, 22.8981 ],
+							[ -11.3289, -4.1555, 12.8217 ],
+							[ -11.3289, -2.9233, 12.8217 ],
+							[ -11.0399, -4.1555, 23.9405 ],
+							[ -11.0399, -2.9233, 23.9405 ],
+							[ -9.3541, -4.1555, 24.466801 ],
+							[ -9.3541, -2.9233, 24.466801 ],
+							[ -7.7352, -4.1555, 22.958 ],
+							[ -7.7352, -4.1555, 24.6145 ],
+							[ -7.7352, -2.9233, 22.958 ],
+							[ -7.7352, -2.9233, 24.6145 ],
+							[ -7.7352, -4.1555, 12.8217 ],
+							[ -7.7352, -2.9233, 12.8217 ],
+						]
+					},
+					{
+						_class = "PhysicsShapeHull"
+						name = "side_r_mid"
+						parent_bone = "horse"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						recenter_on_parent_bone = false
+						offset_origin = [ 0.0, 0.0, 0.0 ]
+						offset_angles = [ 0.0, 0.0, 0.0 ]
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						hull_vertices =
+						[
+							[ -7.7352, -4.1555, 12.8217 ],
+							[ -7.7352, -4.1555, 22.958 ],
+							[ -7.7352, -2.9233, 12.8217 ],
+							[ -7.7352, -2.9233, 22.958 ],
+							[ 3.7675, -4.1555, 12.8217 ],
+							[ 3.7675, -4.1555, 22.958 ],
+							[ 3.7675, -2.9233, 12.8217 ],
+							[ 3.7675, -2.9233, 22.958 ],
+						]
+					},
+					{
+						_class = "PhysicsShapeHull"
+						name = "side_r_front"
+						parent_bone = "horse"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						recenter_on_parent_bone = false
+						offset_origin = [ 0.0, 0.0, 0.0 ]
+						offset_angles = [ 0.0, 0.0, 0.0 ]
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						hull_vertices =
+						[
+							[ 3.7675, -4.1555, 22.958 ],
+							[ 3.7675, -4.1555, 24.6145 ],
+							[ 3.7675, -2.9233, 22.958 ],
+							[ 3.7675, -2.9233, 24.6145 ],
+							[ 4.5071, -4.1555, 12.8217 ],
+							[ 4.5071, -2.9233, 12.8217 ],
+							[ 6.3907, -4.1555, 13.1048 ],
+							[ 6.3907, -2.9233, 13.1048 ],
+							[ 6.8961, -4.1555, 28.468399 ],
+							[ 6.8961, -2.9233, 28.468399 ],
+							[ 8.0409, -4.1555, 13.7281 ],
+							[ 8.0409, -2.9233, 13.7281 ],
+							[ 8.1537, -4.1555, 29.466299 ],
+							[ 8.1537, -2.9233, 29.466299 ],
+							[ 9.1948, -4.1555, 14.7738 ],
+							[ 9.1948, -2.9233, 14.7738 ],
+							[ 9.5558, -4.1555, 29.762899 ],
+							[ 9.5558, -2.9233, 29.762899 ],
+							[ 10.0771, -4.1555, 16.1565 ],
+							[ 10.0771, -2.9233, 16.1565 ],
+							[ 10.7736, -4.1555, 17.8522 ],
+							[ 10.7736, -2.9233, 17.8522 ],
+							[ 11.1441, -4.1555, 29.5207 ],
+							[ 11.1441, -2.9233, 29.5207 ],
+							[ 12.5249, -4.1555, 28.5865 ],
+							[ 12.5249, -2.9233, 28.5865 ],
+							[ 13.1451, -4.1555, 27.324499 ],
+							[ 13.1451, -2.9233, 27.324499 ],
+							[ 13.22, -4.1555, 25.8517 ],
+							[ 13.22, -2.9233, 25.8517 ],
+							[ 3.7675, -4.1555, 12.8217 ],
+							[ 3.7675, -2.9233, 12.8217 ],
+						]
+					},
+					{
+						_class = "PhysicsShapeHull"
+						name = "footrest"
+						parent_bone = "horse"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						recenter_on_parent_bone = false
+						offset_origin = [ 0.0, 0.0, 0.0 ]
+						offset_angles = [ 0.0, 0.0, 0.0 ]
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						hull_vertices =
+						[
+							[ 0.5927, -8.2677, 15.4051 ],
+							[ 0.6161, -8.2677, 15.2336 ],
+							[ 0.6161, -8.2677, 15.5766 ],
+							[ 0.698, -8.2677, 15.0811 ],
+							[ 0.698, -8.2677, 15.7291 ],
+							[ 0.8177, -8.2677, 14.9561 ],
+							[ 0.8177, -8.2677, 15.854 ],
+							[ 0.9735, -8.2677, 14.8809 ],
+							[ 0.9735, -8.2677, 15.9293 ],
+							[ 1.1439, -8.2677, 14.8501 ],
+							[ 1.1439, -8.2677, 15.96 ],
+							[ 1.3142, -8.2677, 14.8809 ],
+							[ 1.3142, -8.2677, 15.9293 ],
+							[ 1.4701, -8.2677, 14.9561 ],
+							[ 1.4701, -8.2677, 15.854 ],
+							[ 1.5898, -8.2677, 15.0811 ],
+							[ 1.5898, -8.2677, 15.7291 ],
+							[ 1.6717, -8.2677, 15.2336 ],
+							[ 1.6717, -8.2677, 15.5766 ],
+							[ 1.6951, -8.2677, 15.4051 ],
+							[ 0.5927, 8.2677, 15.4051 ],
+							[ 0.6161, 8.2677, 15.2336 ],
+							[ 0.6161, 8.2677, 15.5766 ],
+							[ 0.698, 8.2677, 15.0811 ],
+							[ 0.698, 8.2677, 15.7291 ],
+							[ 0.8177, 8.2677, 14.9561 ],
+							[ 0.8177, 8.2677, 15.854 ],
+							[ 0.9735, 8.2677, 14.8809 ],
+							[ 0.9735, 8.2677, 15.9293 ],
+							[ 1.1439, 8.2677, 14.8501 ],
+							[ 1.1439, 8.2677, 15.96 ],
+							[ 1.3142, 8.2677, 14.8809 ],
+							[ 1.3142, 8.2677, 15.9293 ],
+							[ 1.4701, 8.2677, 14.9561 ],
+							[ 1.4701, 8.2677, 15.854 ],
+							[ 1.5898, 8.2677, 15.0811 ],
+							[ 1.5898, 8.2677, 15.7291 ],
+							[ 1.6717, 8.2677, 15.2336 ],
+							[ 1.6717, 8.2677, 15.5766 ],
+							[ 1.6951, 8.2677, 15.4051 ],
+						]
+					},
+					{
+						_class = "PhysicsShapeCapsule"
+						name = "spring_collision"
+						parent_bone = "horse"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						radius = 2.7
+						point0 = [ 0.0, 0.0, -9.9921 ]
+						point1 = [ 0.0, 0.0, -1.9921 ]
+					},
+				]
+			},
+			{
+				_class = "PhysicsBodyMarkupList"
+				children =
+				[
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "mount"
+						mass_override = 5.1616
+						inertia_scale = 1.0
+						linear_damping = 0.04
+						angular_damping = 0.15
+						use_mass_center_override = true
+						mass_center_override = [ 0.0, 0.0, 0.0 ]
+						gravity_scale = 1.0
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "horse"
+						mass_override = 20.431499
+						inertia_scale = 1.0
+						linear_damping = 0.04
+						angular_damping = 0.15
+						use_mass_center_override = false
+						mass_center_override = [ 0.0, 0.0, 0.0 ]
+						gravity_scale = 1.0
+					},
+				]
+			},
+			{
+				_class = "PhysicsJointList"
+				children =
+				[
+					{
+						_class = "PhysicsJointWeld"
+						name = "mount_horse"
+						parent_body = "mount"
+						child_body = "horse"
+						anchor_origin = [ 0.0, 0.0, 0.90945 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = false
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 1.0
+						max_force = 0.0
+						angular_frequency = 4.0
+						angular_damping_ratio = 0.32
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointConical"
+						name = "mount_horse_travel"
+						parent_body = "mount"
+						child_body = "horse"
+						anchor_origin = [ 0.0, 0.0, 0.90945 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = false
+						linear_strength = 0.0
+						angular_strength = 0.0
+						friction = 0.02
+						enable_swing_limit = true
+						swing_limit = 28.0
+						swing_offset_angle = [ 0.0, 0.0, 0.0 ]
+						enable_twist_limit = true
+						min_twist_angle = -28.0
+						max_twist_angle = 28.0
+					},
+				]
+			},
+			{
+				_class = "BoneMarkupList"
+				bone_cull_type = "None"
+			},
+			{
+				_class = "LODGroupList"
+				children =
+				[
+					{
+						_class = "LODGroup"
+						switch_threshold = 0.0
+						auto_simplify_mode = 0
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes =
+						[
+							"spring_rider_LOD0",
+						]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 20.0
+						auto_simplify_mode = 1
+						auto_reduction = 0.5999
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = true
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = [  ]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 40.0
+						auto_simplify_mode = 1
+						auto_reduction = 0.5369
+						auto_max_error = 0.0
+						auto_lock_border_vertices = false
+						auto_permissive_simplification = true
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = true
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = [  ]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 75.0
+						auto_simplify_mode = 1
+						auto_reduction = 0.45
+						auto_max_error = 0.0
+						auto_lock_border_vertices = false
+						auto_permissive_simplification = true
+						auto_protect_uv_seams = false
+						auto_regularize = 1
+						auto_prune_isolated_components = true
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = [  ]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 112.0
+						auto_simplify_mode = 1
+						auto_reduction = 0.4
+						auto_max_error = 0.0
+						auto_lock_border_vertices = false
+						auto_permissive_simplification = true
+						auto_protect_uv_seams = false
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = [  ]
+						material_culls = [  ]
+					},
+				]
+			},
+		]
+		model_archetype = "physics_prop_model"
+		primary_associated_entity = "prop_physics"
+		anim_graph_name = ""
+		animation_graph_name = resource:""
+		skeleton_name = resource:""
+		base_model_name = ""
+	}
+}

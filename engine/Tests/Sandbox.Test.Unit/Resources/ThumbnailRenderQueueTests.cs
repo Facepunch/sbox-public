@@ -91,9 +91,18 @@ public class ThumbnailRenderQueueTests
 	{
 		var queue = new ThumbnailRenderQueue();
 		var captured = QueueAndCancel( queue );
-		GC.Collect();
-		GC.WaitForPendingFinalizers();
-		GC.Collect();
+
+		// GetResult can return while the cancellation continuation still holds the render on its stack.
+		for ( int attempt = 0; attempt < 5 && (captured.Render.IsAlive || captured.Context.IsAlive); attempt++ )
+		{
+			if ( attempt > 0 )
+				Thread.Sleep( 1 );
+
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			GC.Collect();
+		}
+
 		Assert.IsFalse( captured.Render.IsAlive, "The queue must release the cancelled render closure." );
 		Assert.IsFalse( captured.Context.IsAlive, "The queue must release the cancelled execution context." );
 		GC.KeepAlive( queue );

@@ -76,14 +76,25 @@ internal sealed class GameStartupWindow : IDisposable
 
 	internal GameStartupWindow( string title )
 	{
+		using var timing = ProfileScope.Open( "GameStartupWindow" );
+
 		ThreadSafe.AssertIsMainThread();
 		if ( OperatingSystem.IsLinux() ) Sdl.SetHint( "SDL_VIDEO_X11_NET_WM_PING", "0" );
 
 		standalone = Application.IsStandalone;
-		var mode = GameWindow.VideoMode.FromCommandLine( RenderSettings.Instance );
-		var requested = mode.Window;
+		GameWindow.WindowMode requested;
+		using ( ProfileScope.Open( "GameStartupWindow.VideoMode" ) )
+		{
+			requested = GameWindow.VideoMode.FromCommandLine( RenderSettings.Instance ).Window;
+		}
+
 		var borderless = requested.Fullscreen || requested.Borderless;
-		var bounds = SdlDisplay.GetBounds( SdlDisplay.Primary, usable: !borderless );
+		Rect bounds;
+		using ( ProfileScope.Open( "SdlDisplay.GetBounds" ) )
+		{
+			bounds = SdlDisplay.GetBounds( SdlDisplay.Primary, usable: !borderless );
+		}
+
 		if ( bounds.Width <= 0 || bounds.Height <= 0 )
 			throw new InvalidOperationException( "Couldn't determine primary display bounds for the startup window" );
 
@@ -92,7 +103,11 @@ internal sealed class GameStartupWindow : IDisposable
 		var height = Math.Max( (int)size.y, 1 );
 		var flags = Sdl.WindowFlags.Hidden | (borderless ? Sdl.WindowFlags.Borderless : Sdl.WindowFlags.Resizable);
 
-		Handle = Sdl.CreateStartupWindow( title, width, height, flags );
+		using ( ProfileScope.Open( "Sdl.CreateStartupWindow" ) )
+		{
+			Handle = Sdl.CreateStartupWindow( title, width, height, flags );
+		}
+
 		if ( Handle == IntPtr.Zero )
 			throw new InvalidOperationException( $"Couldn't create the startup SDL window: {Sdl.GetError()}" );
 
@@ -103,32 +118,70 @@ internal sealed class GameStartupWindow : IDisposable
 			if ( CommandLine.HasSwitch( "-x" ) ) x = CommandLine.GetSwitchInt( "-x", x );
 			if ( CommandLine.HasSwitch( "-y" ) ) y = CommandLine.GetSwitchInt( "-y", y );
 
-			SdlWindow.WarnIfFailed( Sdl.SetWindowPosition( Handle, x, y ) );
-			SdlWindow.Check( Sdl.SetWindowBordered( Handle, !borderless ) );
-			SdlWindow.Check( Sdl.SetWindowResizable( Handle, true ) );
-			SdlWindow.WarnIfFailed( Sdl.SyncWindow( Handle ) );
-			var (red, green, blue) = standalone ? ((byte)0, (byte)0, (byte)0) : ((byte)27, (byte)36, (byte)51);
-			if ( !Sdl.FillWindowColor( Handle, red, green, blue, 255 ) )
+			using ( ProfileScope.Open( "GameStartupWindow.Configure" ) )
 			{
-				Log.Warning( $"Couldn't fill the startup window: {Sdl.GetError()}" );
-				drawFailed = true;
-				return;
+				SdlWindow.WarnIfFailed( Sdl.SetWindowPosition( Handle, x, y ) );
+				SdlWindow.Check( Sdl.SetWindowBordered( Handle, !borderless ) );
+				SdlWindow.Check( Sdl.SetWindowResizable( Handle, true ) );
+			}
+
+			using ( ProfileScope.Open( "Sdl.SyncWindow (configured)" ) )
+			{
+				SdlWindow.WarnIfFailed( Sdl.SyncWindow( Handle ) );
+			}
+
+			using ( ProfileScope.Open( "Sdl.FillWindowColor" ) )
+			{
+				var (red, green, blue) = standalone ? ((byte)0, (byte)0, (byte)0) : ((byte)27, (byte)36, (byte)51);
+				if ( !Sdl.FillWindowColor( Handle, red, green, blue, 255 ) )
+				{
+					Log.Warning( $"Couldn't fill the startup window: {Sdl.GetError()}" );
+					drawFailed = true;
+					return;
+				}
 			}
 
 			softwareSurfaceAvailable = true;
-			logo = LoadBitmap( LogoPath, "startup logo", warnIfMissing: !standalone );
-			if ( !standalone ) backdrop = LoadBitmap( BackdropPath, "startup backdrop" );
+
+			using ( ProfileScope.Open( "GameStartupWindow.LoadLogo" ) )
+			{
+				logo = LoadBitmap( LogoPath, "startup logo", warnIfMissing: !standalone );
+			}
+
+			if ( !standalone )
+			{
+				using var load = ProfileScope.Open( "GameStartupWindow.LoadBackdrop" );
+				backdrop = LoadBitmap( BackdropPath, "startup backdrop" );
+			}
 
 			// Composed while hidden and drawn the moment it's shown, so Windows' open animation plays with the splash
 			// in it rather than a blank white window
-			UpdateProgress( 0, status );
-			SdlWindow.Check( Sdl.ShowWindow( Handle ) );
-			Draw();
-			SdlWindow.WarnIfFailed( Sdl.SyncWindow( Handle ) );
+			using ( ProfileScope.Open( "GameStartupWindow.UpdateProgress" ) )
+			{
+				UpdateProgress( 0, status );
+			}
+
+			using ( ProfileScope.Open( "Sdl.ShowWindow" ) )
+			{
+				SdlWindow.Check( Sdl.ShowWindow( Handle ) );
+			}
+
+			using ( ProfileScope.Open( "GameStartupWindow.Draw" ) )
+			{
+				Draw();
+			}
+
+			using ( ProfileScope.Open( "Sdl.SyncWindow (shown)" ) )
+			{
+				SdlWindow.WarnIfFailed( Sdl.SyncWindow( Handle ) );
+			}
 
 			if ( !isOpen ) return;
 
-			StartAnimating();
+			using ( ProfileScope.Open( "GameStartupWindow.StartAnimating" ) )
+			{
+				StartAnimating();
+			}
 		}
 		catch
 		{

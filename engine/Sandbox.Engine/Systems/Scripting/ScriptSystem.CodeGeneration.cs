@@ -43,6 +43,11 @@ public sealed partial class ScriptSystem
 	private static Dictionary<string, ParsedScriptSource> ParseScriptFiles( Dictionary<string, string> sources,
 		Dictionary<string, ParsedScriptSource> previousFiles, CancellationToken token = default )
 	{
+		if ( !sources.Values.Any( source => TypeLibraryScriptResolver.MayContainNetworkingAttribute( source ) ) )
+		{
+			return new Dictionary<string, ParsedScriptSource>( StringComparer.Ordinal );
+		}
+
 		var parsed = new Dictionary<string, ParsedScriptSource>( sources.Count, StringComparer.Ordinal );
 		List<(string Path, string Source)> toParse = null;
 		foreach ( var (path, source) in sources )
@@ -70,15 +75,10 @@ public sealed partial class ScriptSystem
 	}
 
 	/// <summary>
-	/// Shares authored syntax with Breen. Rewritten networking sources and generated files
-	/// must use the text that will actually be published.
+	/// Parses published script source text directly with Breen's native parser.
 	/// </summary>
 	private static Breen.ScriptDocument CreateFileDocument( string path, string source, Dictionary<string, ParsedScriptSource> parsed )
-	{
-		return parsed.TryGetValue( path, out var authored ) && ReferenceEquals( source, authored.Source )
-			? Breen.ScriptDocument.FromSyntaxTree( authored.Root.SyntaxTree )
-			: Breen.ScriptDocument.Parse( source, path );
-	}
+		=> Breen.ScriptDocument.Parse( source, path );
 
 	internal static ParsedScriptSource ParseOneScriptFile( string path, string source, CancellationToken token )
 	{

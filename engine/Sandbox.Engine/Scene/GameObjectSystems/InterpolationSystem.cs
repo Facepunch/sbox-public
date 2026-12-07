@@ -37,6 +37,25 @@ sealed class InterpolationSystem : GameObjectSystem<InterpolationSystem>
 		_list.Remove( go );
 	}
 
+	/// <summary>
+	/// Keep the last received values and discard history dated on the previous clock.
+	/// Synced properties can also live on disabled components and scene systems.
+	/// </summary>
+	internal void OnClockRewind()
+	{
+		foreach ( var component in Scene.Directory.AllComponents )
+			component.ClearInterpolatedVars();
+
+		foreach ( var system in Scene.GetSystems() )
+			system.ClearInterpolatedVars();
+
+		foreach ( var go in _list.EnumerateLocked( true ) )
+		{
+			if ( go.IsValid() )
+				go.Transform.ClearLocalInterpolation();
+		}
+	}
+
 	private void Update()
 	{
 		var now = Time.NowDouble;

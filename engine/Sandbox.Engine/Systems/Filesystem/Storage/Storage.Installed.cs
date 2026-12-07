@@ -202,13 +202,37 @@ public static partial class Storage
 	}
 
 	/// <summary>
+	/// Fetch current timestamps together before mounting addons in order. A missing or expired
+	/// response falls back to the regular install check, including after a local edit.
+	/// </summary>
+	internal static async Task PrefetchInstallDetailsAsync( IReadOnlyList<QueryItem> addons, CancellationToken token )
+	{
+		if ( addons.Count < 2 || !IsSteamOnline() ) return;
+
+		var oldest = WorkshopItemCache.OldestResponse( OutdatedCheckAge );
+		var ids = addons.Where( x => ItemsById.Find( x.Id, oldest ) is null ).Select( x => x.Id ).ToArray();
+		if ( ids.Length < 2 ) return;
+
+		try
+		{
+			// Steam's cache age counts toward the 30 second limit, so request a fresh batch.
+			await QueryFilesAsync( ids, token, 0 );
+		}
+		catch ( Exception e ) when ( e is not OperationCanceledException and not OutOfMemoryException )
+		{
+			Log.Warning( e, "Couldn't prefetch Workshop addon details" );
+		}
+	}
+
+	/// <summary>
 	/// Consults Workshop details only when Steam considers the installed copy current.
 	/// </summary>
 	static async Task<bool> NeedsDownloadAsync( InstallInfo info, CancellationToken token )
 	{
 		if ( info.IsDownloading || info.NeedsDownload() ) return true;
 
-		var latest = await GetItemAsync( info.PublishedFileId, token, OutdatedCheckAge );
+		var latest = ItemsById.Find( info.PublishedFileId, WorkshopItemCache.OldestResponse( OutdatedCheckAge ) )
+			?? await GetItemAsync( info.PublishedFileId, token, OutdatedCheckAge );
 		return info.NeedsDownload( latest );
 	}
 

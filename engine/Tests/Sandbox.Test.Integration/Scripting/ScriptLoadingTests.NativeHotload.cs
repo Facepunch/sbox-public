@@ -256,7 +256,7 @@ public partial class ScriptLoadingTests
 	/// Two ordinary CLR assembly generations model a compiled user component base without
 	/// involving script metadata or changing the integration test's own assembly.
 	/// </summary>
-	private static Type EmitNativeScriptBase( int version, bool conflicting = false, bool missingInitializer = false, bool portable = false )
+	private static Type EmitNativeScriptBase( int version, bool conflicting = false, bool missingInitializer = false, bool portable = false, bool genericParent = false, bool postProcess = false )
 	{
 		var name = new AssemblyName( "ScriptNativeBaseFixture" )
 		{
@@ -269,7 +269,25 @@ public partial class ScriptLoadingTests
 		{
 			module.DefineType( "NativeDerivedScript", TypeAttributes.Public ).CreateType();
 		}
-		var type = module.DefineType( "NativeScriptBase", TypeAttributes.Public, typeof( Component ) );
+		var parent = typeof( Component );
+		if ( genericParent )
+		{
+			var generic = module.DefineType( "StepBase", TypeAttributes.Public, parent );
+			generic.DefineGenericParameters( "T" );
+			generic.DefineDefaultConstructor( MethodAttributes.Public );
+			generic.DefineMethod( "BeforeStep", MethodAttributes.Family | MethodAttributes.Virtual, typeof( void ), Type.EmptyTypes )
+				.GetILGenerator().Emit( OpCodes.Ret );
+			parent = generic.CreateType().MakeGenericType( typeof( int ) );
+		}
+
+		var type = module.DefineType( "NativeScriptBase", TypeAttributes.Public, parent );
+		if ( postProcess )
+		{
+			// Like Sandbox's PostProcessPass, the package closes a generic engine base over itself.
+			type.SetParent( typeof( BasePostProcess<> ).MakeGenericType( type ) );
+			type.DefineMethod( "Render", MethodAttributes.Public | MethodAttributes.Virtual, typeof( void ), Type.EmptyTypes )
+				.GetILGenerator().Emit( OpCodes.Ret );
+		}
 		type.DefineDefaultConstructor( MethodAttributes.Public );
 		// Supply explicit initializers because this emitted assembly has no Cecil image. The retained value
 		// must survive a conflicting package without being reset to the initializer's default of 7.

@@ -146,7 +146,10 @@ public sealed partial class ScriptSystem
 			{
 				input.token.ThrowIfCancellationRequested();
 				var (path, source) = input.files[i];
-				input.documents[i] = CreateFileDocument( path, source, input.parsed );
+				var document = CreateFileDocument( path, source, input.parsed );
+
+				document.PrepareDeclarations();
+				input.documents[i] = document;
 			}, itemsPerBatch: 1 );
 			return new( sources, parsed, references, generated, files.Select( ( file, i ) => (file.Key, Document: documents[i]) )
 				.ToDictionary( file => file.Key, file => file.Document, StringComparer.Ordinal ) );

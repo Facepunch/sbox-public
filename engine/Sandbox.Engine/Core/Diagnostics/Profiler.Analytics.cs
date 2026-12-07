@@ -5,6 +5,9 @@ namespace Sandbox.Diagnostics;
 
 internal static partial class Profiler
 {
+	const int DefaultMaxSpans = 256;
+	const int DefaultMinimumSpanMs = 10;
+
 	static Analytic activeAnalytic;
 
 	/// <summary>
@@ -27,15 +30,18 @@ internal static partial class Profiler
 	}
 
 	/// <summary>
-	/// Record CPU scopes on all threads and submit the longest completed calls when disposed on the main thread.
+	/// Record CPU scopes on all threads and submit up to <paramref name="maxSpans"/> of the longest
+	/// completed scopes and waits lasting at least <paramref name="minimumSpanMs"/> milliseconds.
+	/// Dispose on the main thread. Set the minimum to zero to include all positive durations.
 	/// Supply an elapsed clock when the event starts before the profiler can attach, as at process startup.
 	/// </summary>
-	internal static Analytic StartAnalytic( string name, Func<int> elapsed = null, string origin = "scope" )
-		=> new( name, Api.Events.Enabled, elapsed, origin );
+	internal static Analytic StartAnalytic( string name, Func<int> elapsed = null, string origin = "scope",
+		int maxSpans = DefaultMaxSpans, int minimumSpanMs = DefaultMinimumSpanMs )
+		=> new( name, Api.Events.Enabled, elapsed, origin, maxSpans, minimumSpanMs );
 
 	internal sealed class Analytic : IDisposable
 	{
-		const int MaxSpans = 256;
+		readonly int maxSpans;
 		readonly Func<int> elapsed;
 		readonly string origin;
 		readonly ulong mainThread;
@@ -49,8 +55,13 @@ internal static partial class Profiler
 		// Callers may export labels for their own known sites. Other labels can contain filenames or player content.
 		internal Func<string, string> LabelField { get; set; }
 
-		internal Analytic( string name, bool capture, Func<int> elapsed = null, string origin = "scope" )
+		internal Analytic( string name, bool capture, Func<int> elapsed = null, string origin = "scope",
+			int maxSpans = DefaultMaxSpans, int minimumSpanMs = DefaultMinimumSpanMs )
 		{
+			ArgumentOutOfRangeException.ThrowIfNegativeOrZero( maxSpans );
+			ArgumentOutOfRangeException.ThrowIfNegative( minimumSpanMs );
+
+			this.maxSpans = maxSpans;
 			Record = new( name );
 			var timer = FastTimer.StartNew();
 			this.elapsed = elapsed ?? (() => (int)timer.ElapsedMilliSeconds);
@@ -76,7 +87,7 @@ internal static partial class Profiler
 			{
 				Start = Native.Now(),
 				EventLimit = MaxEvents,
-				MinimumSpanTicks = Native.Frequency() / 100,
+				MinimumSpanTicks = Native.Frequency() * (ulong)minimumSpanMs / 1000,
 				PendingBudgetBytes = 32 * 1024 * 1024
 			};
 
@@ -157,7 +168,7 @@ internal static partial class Profiler
 
 				eligible++;
 				var call = (thread, index, start, end);
-				if ( longest.Count < MaxSpans ) longest.Enqueue( call, ticks );
+				if ( longest.Count < maxSpans ) longest.Enqueue( call, ticks );
 				else longest.EnqueueDequeue( call, ticks );
 			}
 

@@ -208,8 +208,8 @@ public static partial class Networking
 	internal static float InterpolationTimeOverride { get; set; }
 
 	/// <summary>
-	/// Interpolation reads this far back. Snapshot times are shifted so each sender's updates show after its own delay,
-	/// see <see cref="Sandbox.Network.DeltaSnapshotSystem.ConnectionData.ToLocalTime"/>.
+	/// Interpolation reads this far back. <see cref="SnapshotClock"/> shifts sample times
+	/// to apply each sender's frame and fixed-step delays.
 	/// </summary>
 	internal static float InterpolationTime => InterpolationTimeOverride > 0 ? InterpolationTimeOverride : 2f / ProjectSettings.Networking.UpdateRate.Clamp( 1, 500 );
 

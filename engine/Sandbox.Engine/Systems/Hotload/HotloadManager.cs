@@ -399,6 +399,8 @@ internal static class HotloadExtensions
 		{
 			hotload.AddUpgraders( typeof( TypeLibrary ).Assembly );
 			hotload.AddUpgrader<ScriptValueUpgrader>();
+			hotload.AddUpgrader<ScriptRuntimeUpgrader>();
+			hotload.CanReadStatics = Breen.ScriptMigration.CanReadStatics;
 		}
 
 		/// <summary>
@@ -447,13 +449,6 @@ internal static class HotloadExtensions
 			skipUpgrader.AddSkippedType<ExceptionDispatchInfo>();
 			skipUpgrader.AddSkippedType<NodeLibrary>();
 			skipUpgrader.AddSkippedType<NodeDefinition>();
-
-			// Compiler plans are rebuilt on binding invalidation. Runtime stores still migrate normally.
-
-			foreach ( var type in Breen.ScriptSystem.CompilationCacheTypes )
-			{
-				skipUpgrader.AddSkippedType( type );
-			}
 
 			// These are safe to skip for speed.
 

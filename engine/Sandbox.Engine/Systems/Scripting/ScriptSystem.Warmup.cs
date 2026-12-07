@@ -29,7 +29,8 @@ public sealed partial class ScriptSystem
 			CheckContextAccess();
 			try
 			{
-				await Module.WarmupAllMethodsAsync( token, LoadingScreen.IsVisible ? YieldLoadingFrame : null );
+				// Capture the published generation on its owning thread before scheduling the work.
+				await Task.Run( Module.CreateMethodWarmup( token ) );
 				break;
 			}
 			catch ( OperationCanceledException ) when ( !token.IsCancellationRequested && !IsDisposed )
@@ -54,31 +55,5 @@ public sealed partial class ScriptSystem
 			}
 		}
 		Log.Info( $"Prepared script methods in {elapsed.Elapsed.TotalSeconds:F2}s across {Application.FrameCount - frame} loading frames ({errors} errors)" );
-	}
-
-	/// <summary>
-	/// Resumes binding at the next engine frame start, including while the game scene is still loading.
-	/// </summary>
-	private static Task YieldLoadingFrame( CancellationToken token ) => FrameStartWaiters.Next().WaitAsync( token );
-
-	/// <summary>
-	/// Starts the shared interpreter for publications made during play.
-	/// </summary>
-	private void WarmMethods()
-	{
-		var warming = Module.WarmupAsync();
-		if ( warming.IsCompletedSuccessfully || warming.IsCanceled )
-		{
-			return;
-		}
-
-		// This observer retains no game context, instance or generation. Normal execution still reports
-		// the original compilation failure if the affected method is called.
-		using ( ExecutionContext.SuppressFlow() )
-		{
-			_ = warming.ContinueWith( static task => Log.Warning( $"Script method warmup failed: {task.Exception}" ),
-				CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-				TaskScheduler.Default );
-		}
 	}
 }

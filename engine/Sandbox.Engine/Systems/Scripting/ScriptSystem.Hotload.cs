@@ -10,8 +10,10 @@ public sealed partial class ScriptSystem
 	/// </summary>
 	internal IDisposable PrepareHotload( IReadOnlyList<Assembly> incoming, HotloadManager manager )
 	{
+		var upgrader = manager.Hotload.GetUpgrader<ScriptRuntimeUpgrader>();
 		var bindings = new Sandbox.Utility.DisposeAction( () =>
 		{
+			upgrader.Reset();
 			manager.Hotload.RetainedAssemblies = null;
 			_resolver.IncomingAssemblies = [];
 			_runtime.InvalidateBindings();
@@ -26,9 +28,15 @@ public sealed partial class ScriptSystem
 			if ( !incoming.Any( assembly => _registeredAssemblies.Any( image => image.GetReferencedAssemblies()
 				.Any( reference => reference.Name == assembly.GetName().Name ) ) ) )
 			{
-				return null;
+				// Even unrelated packages invalidate binding versions. Keep live captures without
+				// publishing new CLR types or replaying startup.
+				if ( incoming.Count == 0 ) return null;
+
+				upgrader.Prepare( Module );
+				return new Sandbox.Utility.DisposeAction( upgrader.Reset );
 			}
 
+			upgrader.Prepare( Module );
 			_resolver.IncomingAssemblies = incoming;
 			_runtime.InvalidateBindings();
 			// Retain file ownership and captured state while rebuilding against incoming C# types.
@@ -51,6 +59,7 @@ public sealed partial class ScriptSystem
 		catch ( Exception e ) when ( e is not OutOfMemoryException )
 		{
 			// A live script can still use its old C# base until a compatible edit lets us rebuild it.
+			upgrader.Reset();
 			manager.Hotload.RetainedAssemblies = _registeredAssemblies;
 			Log.Warning( e, "Couldn't rebuild scripts against the incoming package. Keeping the previous script types." );
 			return bindings;

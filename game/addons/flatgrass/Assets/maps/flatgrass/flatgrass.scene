@@ -180,8 +180,8 @@
                   "FogMode": "Enabled",
                   "FogStrength": 1,
                   "IncludeStaticShadowCasters": true,
-                  "Intensity": 1,
-                  "LightColor": "2,1.92558,1.72093,1",
+                  "Intensity": 1.5,
+                  "LightColor": "2,2,2,1",
                   "MixedShadows": true,
                   "OnComponentDestroy": null,
                   "OnComponentDisabled": null,
@@ -191,71 +191,12 @@
                   "OnComponentUpdate": null,
                   "ShadowBias": 0.0005,
                   "ShadowCascadeCount": 4,
-                  "ShadowCascadeSplitRatio": 0.6346749,
+                  "ShadowCascadeSplitRatio": 0.95,
                   "ShadowHardness": 0.65,
                   "Shadows": true,
-                  "SkyColor": "0.4,0.5451,0.67059,1",
-                  "Temperature": 6500,
+                  "SkyColor": "0,0,0,0",
+                  "Temperature": 5950,
                   "Visualizer": {}
-                }
-              ],
-              "Children": []
-            },
-            {
-              "__guid": "e1a53449-71f2-4018-a04a-eb3b0e7b1459",
-              "__version": 2,
-              "Flags": 0,
-              "Name": "DDGI (1)",
-              "Position": "544,-608,192",
-              "Rotation": "0,0,0,1",
-              "Scale": "1,1,1",
-              "Tags": "",
-              "Enabled": false,
-              "NetworkMode": 2,
-              "NetworkFlags": 0,
-              "NetworkOrphaned": 0,
-              "NetworkTransmit": true,
-              "OwnerTransfer": 1,
-              "Components": [
-                {
-                  "__type": "Sandbox.IndirectLightVolume",
-                  "__guid": "b76348db-1d86-4012-8c55-1866a3537415",
-                  "__enabled": true,
-                  "Flags": 0,
-                  "__version": 2,
-                  "BakeVersion": 1,
-                  "BlendDistance": 119.21194,
-                  "Bounds": {
-                    "Mins": "-896,-960,-213.297256",
-                    "Maxs": "896,832,448"
-                  },
-                  "DistanceTexture": {
-                    "Id": "8f767453-3429-402e-aaaa-847e7bf6fcf5",
-                    "Path": "maps/flatgrass/flatgrass_scene_data/ddgi/9vqj5l81/distance.vtex"
-                  },
-                  "InsideGeometry": "Deactivate",
-                  "IrradianceTexture": {
-                    "Id": "a0bdd474-2c5f-4d75-840f-146f7041605b",
-                    "Path": "maps/flatgrass/flatgrass_scene_data/ddgi/9vqj5l81/irradiance.vtex"
-                  },
-                  "NormalBias": 27.794561,
-                  "OnComponentDestroy": null,
-                  "OnComponentDisabled": null,
-                  "OnComponentEnabled": null,
-                  "OnComponentFixedUpdate": null,
-                  "OnComponentStart": null,
-                  "OnComponentUpdate": null,
-                  "ProbeDensity": 12,
-                  "RelocationTexture": {
-                    "Id": "34854317-140c-4406-bd79-707843e60f8f",
-                    "Path": "maps/flatgrass/flatgrass_scene_data/ddgi/9vqj5l81/relocation.vtex"
-                  },
-                  "RenderExcludeTags": "clipping",
-                  "RuntimeContrast": 0.9,
-                  "RuntimeIntensity": 0.95522386,
-                  "RuntimeSaturation": 1,
-                  "RuntimeTint": "1,1,1,1",
-                  "ViewBias": 5
                 }
               ],
               "Children": []
@@ -300,7 +241,7 @@
                   "__guid": "cb8d87dc-7204-45ca-b957-cc7afd247b39",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "22fd3f40-3342-4137-9689-9515a2439771",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/fv81y4u2.vtex"
@@ -355,7 +296,7 @@
                   "__guid": "8d04f24b-963c-4fb9-9030-6af6cd938352",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "fa4cb9c6-32c9-4d3c-9a2b-51cb1df599ba",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/kpj1djjf.vtex"
@@ -410,7 +351,7 @@
                   "__guid": "50dea121-b623-45f8-899b-b4ebd1449e94",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "6c7a9ec4-1234-4cf5-bd94-2d292aa255db",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/4ej76bb8.vtex"
@@ -465,7 +406,7 @@
                   "__guid": "c087dc14-a401-45a0-96f5-6f6558f5e9c1",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "9aaad132-adab-4678-9794-89675c572c8b",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/f1klgmcv.vtex"
@@ -520,7 +461,7 @@
                   "__guid": "11fe2ffe-2482-494c-b971-cce29d2d10c9",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "545d7e30-e812-46ef-9bed-3fda4a018adb",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/wlcy97fi.vtex"
@@ -575,7 +516,7 @@
                   "__guid": "6078c464-15e5-4ecb-a2a5-3c1c9eb836f8",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "2a3d1bcd-221b-43f1-a628-5e9dcdb6fdbc",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/76451p5m.vtex"
@@ -630,7 +571,7 @@
                   "__guid": "d03e57a3-ce04-4daf-bd75-96712dc402b5",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "e2257525-12e7-4eb8-a79a-87b7404861c5",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/pk4fykym.vtex"
@@ -685,7 +626,7 @@
                   "__guid": "6e7df300-02c8-469f-8b72-b4d67c58a06b",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "b011e9d8-61d4-493c-b880-817ab18a1edb",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/ngfx245u.vtex"
@@ -740,7 +681,7 @@
                   "__guid": "f0771b8a-1b81-4317-b9a8-3ea641c604d2",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "1acd9a72-b793-4d97-85e4-019ff60f5271",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/6jdk3q73.vtex"
@@ -795,7 +736,7 @@
                   "__guid": "a2fd95bd-83a3-4df3-b52e-2408eb9a75b8",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "c439b9aa-1ca1-4651-9770-b7858f845896",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/e70a5d2q.vtex"
@@ -850,7 +791,7 @@
                   "__guid": "36a66d14-223b-4877-918f-837b120633f0",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "46d18f3f-d031-4a68-9cab-7fa906e6a668",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/014r5arq.vtex"
@@ -905,7 +846,7 @@
                   "__guid": "c2d0bd2b-d986-42d0-a624-41b4d311db1b",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "e9b27ea8-5794-4a6d-b9a9-78e55f2b2524",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/cqotoj0l.vtex"
@@ -960,7 +901,7 @@
                   "__guid": "5c7a243b-d816-4039-bb33-9a7bcd66aebb",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "6b690daa-f0fe-4fa3-8b0d-54d7b1c8ae3c",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/qdq8g9ex.vtex"
@@ -1015,7 +956,7 @@
                   "__guid": "79f8fd43-0246-4f84-9dee-d76d3ad10ff0",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "11476a4a-ad02-4db5-b587-16c426477310",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/ax2fj7gu.vtex"
@@ -1070,7 +1011,7 @@
                   "__guid": "feede0e8-bc5f-48d4-a0c8-3f23c5a1d6e8",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "c8aff9c8-72d2-439c-a2c1-b16cc6b18020",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/3p74d2xk.vtex"
@@ -1125,7 +1066,7 @@
                   "__guid": "a011fcb2-528e-495e-b16d-5493934b80b2",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "94fdd1e5-d2f8-43d1-9d1f-49dac51dc829",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/jbec6fkc.vtex"
@@ -1180,7 +1121,7 @@
                   "__guid": "0b895829-406d-4d06-a9c0-1814855145e6",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "6dd13706-e738-486a-a296-61be1a6d8bc6",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/h0e2e34a.vtex"
@@ -1235,7 +1176,7 @@
                   "__guid": "1c9b9283-1133-4654-b697-9e0a5ff24d7b",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "d91267c9-2b86-400e-a965-b7a3b84d1376",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/gja4nq9e.vtex"
@@ -1290,7 +1231,7 @@
                   "__guid": "843a9d5a-8067-4e14-bafd-065c92d8602a",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "27e17346-a166-480e-b5db-3a2863158845",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/zoddyquc.vtex"
@@ -1345,7 +1286,7 @@
                   "__guid": "5161dce6-0151-4176-bf93-0410ff6c941f",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "45f285ab-9086-466e-af13-0577cc7f4bf5",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/cx2egult.vtex"
@@ -1400,7 +1341,7 @@
                   "__guid": "ffc1d672-c1a7-420c-87c6-03ad63d8b4b0",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "7ec09ea7-ce3c-4e30-9d56-a066b8feceb6",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/v293umhn.vtex"
@@ -1455,7 +1396,7 @@
                   "__guid": "fb39580d-5fe3-4fec-8bb9-aee7ef5bb81f",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "93e661b9-2a1b-491b-a026-f7580e522fe1",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/dx5htepf.vtex"
@@ -1510,7 +1451,7 @@
                   "__guid": "af6fdebe-3526-4aab-afca-fb28ef66f13e",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "8762c2d9-8ca2-4830-9fd6-289377c81f85",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/4jkde6s1.vtex"
@@ -1565,7 +1506,7 @@
                   "__guid": "ece46815-6e39-4c3e-83cf-601f7375f49d",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "bb9575f4-083f-497e-90ec-b2140d4d789a",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/n04akyp5.vtex"
@@ -1620,7 +1561,7 @@
                   "__guid": "5c6fa28c-f590-4d2a-b3ab-c4aa65dc076a",
                   "__enabled": true,
                   "Flags": 0,
-                  "__version": 1,
+                  "__version": 2,
                   "BakedTexture": {
                     "Id": "3d472311-c19b-4b91-a1af-4a36457edcd4",
                     "Path": "maps/flatgrass/flatgrass_scene_data/envmap/nwy0oszf.vtex"
@@ -1824,12 +1765,12 @@
               "Attenuation": 1,
               "BakeLightIndex": -1,
               "ConeInner": 70,
-              "ConeOuter": 80,
+              "ConeOuter": 73.71951,
               "Contribution": "Diffuse, Specular, Transmissive",
               "Cookie": null,
               "FogMode": "Disabled",
               "FogStrength": 1,
-              "Intensity": 1,
+              "Intensity": 0.14227642,
               "LightColor": "1.3706,1.47059,1.5,1",
               "MixedShadows": false,
               "OnComponentDestroy": null,
@@ -1841,7 +1782,7 @@
               "Radius": 500,
               "ShadowBias": 0.0005,
               "ShadowHardness": 0,
-              "Shadows": true,
+              "Shadows": false,
               "Temperature": 6500
             }
           ],
@@ -79909,12 +79850,12 @@
               ],
               "Children": [
                 {
-                  "__guid": "89eff447-535a-419d-9917-05c0ad91ee6a",
+                  "__guid": "a29a2f53-1c30-48d9-b3ca-977863984e16",
                   "__version": 2,
                   "Flags": 0,
                   "Name": "Spot Light",
-                  "Position": "0,9.61650812E-07,11",
-                  "Rotation": "-1.54543098E-08,-0.707106709,7.50589635E-08,0.707106829",
+                  "Position": "1.08807373,-6.01013417E-05,11.0000916",
+                  "Rotation": "-4.5256634E-08,-0.707106709,1.34663594E-07,0.707106888",
                   "Scale": "1,1,1",
                   "Tags": "light_spot,light",
                   "Enabled": true,
@@ -79926,7 +79867,7 @@
                   "Components": [
                     {
                       "__type": "Sandbox.SpotLight",
-                      "__guid": "4dcaef87-679c-407a-ac39-578fe9256f01",
+                      "__guid": "cd4aa9d7-3e2c-4ec2-8406-6043d4622968",
                       "__enabled": true,
                       "Flags": 0,
                       "__version": 1,
@@ -79970,14 +79911,14 @@
                       "AnimationTimeOffset": 0,
                       "Attenuation": 1.9137931,
                       "BakeLightIndex": 1,
-                      "ConeInner": 70,
-                      "ConeOuter": 85,
+                      "ConeInner": 22.5,
+                      "ConeOuter": 74.085365,
                       "Contribution": "Diffuse, Specular, Transmissive",
                       "Cookie": null,
                       "FogMode": "Enabled",
                       "FogStrength": 1,
-                      "Intensity": 1,
-                      "LightColor": "0.90196,0.81569,0.71765,1",
+                      "Intensity": 1.605691,
+                      "LightColor": "1,1,1,1",
                       "MixedShadows": false,
                       "OnComponentDestroy": null,
                       "OnComponentDisabled": null,
@@ -79989,7 +79930,7 @@
                       "ShadowBias": 0.0005,
                       "ShadowHardness": 0,
                       "Shadows": true,
-                      "Temperature": 6500
+                      "Temperature": 8713.414
                     }
                   ],
                   "Children": []
@@ -80144,7 +80085,7 @@
                         }
                       ],
                       "AnimationDuration": 2,
-                      "AnimationEnabled": false,
+                      "AnimationEnabled": true,
                       "AnimationGradient": {
                         "blend": "Linear",
                         "color": [
@@ -80160,14 +80101,14 @@
                       "AnimationTimeOffset": 0,
                       "Attenuation": 1.9137931,
                       "BakeLightIndex": 2,
-                      "ConeInner": 70,
-                      "ConeOuter": 85,
+                      "ConeInner": 4.207317,
+                      "ConeOuter": 53.597565,
                       "Contribution": "Diffuse, Specular, Transmissive",
                       "Cookie": null,
                       "FogMode": "Enabled",
                       "FogStrength": 1,
-                      "Intensity": 1,
-                      "LightColor": "0.90196,0.81569,0.71765,1",
+                      "Intensity": 1.3211381,
+                      "LightColor": "1,1,1,1",
                       "MixedShadows": false,
                       "OnComponentDestroy": null,
                       "OnComponentDisabled": null,
@@ -80179,7 +80120,7 @@
                       "ShadowBias": 0.0005,
                       "ShadowHardness": 0,
                       "Shadows": true,
-                      "Temperature": 6500
+                      "Temperature": 8713.414
                     }
                   ],
                   "Children": []
@@ -82574,7 +82515,7 @@
               "Scale": "1,1,1",
               "Tags": "",
               "Enabled": true,
-              "NetworkMode": 2,
+              "NetworkMode": 1,
               "NetworkFlags": 0,
               "NetworkOrphaned": 0,
               "NetworkTransmit": true,
@@ -82717,7 +82658,7 @@
               "Scale": "1,1,1",
               "Tags": "",
               "Enabled": true,
-              "NetworkMode": 2,
+              "NetworkMode": 1,
               "NetworkFlags": 0,
               "NetworkOrphaned": 0,
               "NetworkTransmit": true,
@@ -110586,7 +110527,7 @@
           },
           "Handshake": 0,
           "IndicesTexture": {
-            "Id": "5d54eba0-30c4-4b0d-a40e-0b55255f8fc4",
+            "Id": "19b938b5-1af7-4768-a851-ac7be8727c42",
             "Path": "maps/flatgrass/flatgrass_scene_data/lightmaps/probe_indices0.vtex"
           },
           "OnComponentDestroy": null,
@@ -110597,11 +110538,11 @@
           "OnComponentUpdate": null,
           "Priority": 0,
           "ScalarsTexture": {
-            "Id": "247b0aa9-3b6a-4db4-bd48-f3f23f51206c",
+            "Id": "2fec2899-bdb2-4483-832b-e6ea4a266be5",
             "Path": "maps/flatgrass/flatgrass_scene_data/lightmaps/probe_strengths0.vtex"
           },
           "Texture": {
-            "Id": "53e2a71f-d755-4f9d-8849-a77ad4b36e71",
+            "Id": "21f3125f-3440-4fb9-bf16-7669f6825c1f",
             "Path": "maps/flatgrass/flatgrass_scene_data/lightmaps/probes0.vtex"
           }
         }
@@ -110649,19 +110590,19 @@
       "LuxelSize": 1.5434778,
       "Textures": {
         "Indices": {
-          "Id": "aaa9554c-9259-4305-8a6d-9339e871aa61",
+          "Id": "84d0d32f-d292-4410-b5b8-c9fd42bb3010",
           "Path": "maps/flatgrass/flatgrass_scene_data/lightmaps/indices.vtex"
         },
         "Strengths": {
-          "Id": "3042016c-dbc3-4d21-b8f5-fc855adc46dc",
+          "Id": "72e052b1-e45f-4956-90cb-6bb0580c449c",
           "Path": "maps/flatgrass/flatgrass_scene_data/lightmaps/strengths.vtex"
         },
         "Irradiance": {
-          "Id": "e9324531-d75c-42f2-94ac-5d64ce7f18f4",
+          "Id": "46657f0c-43cf-4c7c-85f2-78034976665b",
           "Path": "maps/flatgrass/flatgrass_scene_data/lightmaps/irradiance.vtex"
         },
         "Direction": {
-          "Id": "bf379296-95da-4789-880b-5887e408dfb0",
+          "Id": "646665ba-4aec-44af-a89a-587ce3eab3e6",
           "Path": "maps/flatgrass/flatgrass_scene_data/lightmaps/direction.vtex"
         }
       },
@@ -110670,7 +110611,7 @@
     "GameObjectSystems": {
       "Sandbox.Clutter.ClutterGridSystem": {
         "Storage": {
-          "$blob": "64db792e-5935-8fbc-8cfa-050cd49fa7fd",
+          "$blob": "91eee243-c65c-8086-a4bb-6778a76b101e",
           "$refs": []
         }
       },

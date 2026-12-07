@@ -285,7 +285,7 @@ public class DeltaSnapshotTests
 		Assert.AreEqual( ExpectedWireHash, sim.WireHash, $"wire output changed: {sim.WireHash:X16}" );
 	}
 
-	const ulong ExpectedWireHash = 0x968364A36BF6448EUL;
+	const ulong ExpectedWireHash = 0xE90BE69B2BB57DD3UL;
 
 	/// <summary>
 	/// Host cost per network tick for a busy server. Set SBOX_NET_BENCH=1 to run.

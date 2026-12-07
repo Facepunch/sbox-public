@@ -157,10 +157,9 @@ public sealed partial class ScriptSystem
 		Module.SetStartupStore( "local", new() );
 		var result = Module.Execute( source, filePath );
 		_restoreOnTick = Module.IsFaulted;
-		if ( !Module.IsFaulted )
+		if ( !Module.IsFaulted && result.Success && Module.Assembly is null )
 		{
-			if ( result.Success && Module.Assembly is null ) UnregisterAssembly();
-			WarmMethods();
+			UnregisterAssembly();
 		}
 		return result.Success;
 	}

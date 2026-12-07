@@ -140,6 +140,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 		var gpu = GpuDevice.Create( new DeviceOptions
 		{
+			Profiler = new TraceZones(),
 			ApplicationName = source2Names ? "Sbox" : "Borealis",
 			EngineName = source2Names ? "Source2" : "Borealis",
 			Validation = validation || gpuAssisted || syncValidation || gpuAssistedDescriptors,
@@ -163,7 +164,6 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			OptionalDeviceExtensions = frames ? Borealis.Backend.Upscalers.TemporalUpscaler.DlssDeviceExtensions : null,
 		} );
 
-		gpu.Profiler = new TraceZones();
 		Borealis.Source2.Compression.Meshopt.Profiler = gpu.Profiler;
 
 		// Streamed textures' new images swapped in at most once a second, as each swap waits for the GPU
@@ -1154,6 +1154,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			{
 				var finished = list;
 				list = null;
+
+				// A wait on the submit lock can run queued continuations. Graphics is still active here,
+				// but a compute dispatch from a continuation would have no list to record into.
+				using var noContext = NoSyncContext.Enter();
 
 				// Batch the list with the next queue submission, unless it recorded an async readback that should start on the GPU now.
 				var submitted = lent ? default : presentTo is null && services.BatchSubmits && blockReadbacks.Count == 0 ? gpu.SubmitLater( finished ) : gpu.Submit( finished, default, presentTo );

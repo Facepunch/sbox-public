@@ -409,8 +409,15 @@ namespace Sandbox
 			}
 		}
 
+		/// <summary>
+		/// Lets a runtime keep lazy static storage cold. Checked each walk, even for cached fields.
+		/// </summary>
+		public Func<Type, bool> CanReadStatics { get; set; }
+
 		internal void UpdateReferencesInType( Type t, FieldInfo[] staticFields )
 		{
+			if ( CanReadStatics?.Invoke( t ) == false ) return;
+
 			var subType = GetNewType( t );
 
 			// Ignore removed types

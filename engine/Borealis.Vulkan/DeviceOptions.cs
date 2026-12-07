@@ -5,6 +5,11 @@ namespace Borealis.Vulkan;
 /// </summary>
 public sealed class DeviceOptions
 {
+	/// <summary>
+	/// Optional profiler for device creation and subsequent device operations.
+	/// </summary>
+	public IDeviceProfiler Profiler { get; init; }
+
 	/// <summary>The application's name, which drivers and tools see.</summary>
 	public string ApplicationName { get; init; } = "Borealis";
 

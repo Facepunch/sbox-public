@@ -200,7 +200,6 @@ public sealed partial class ScriptSystem
 					var result = Module.RunStartup( publication, path );
 					if ( result.Error is { } error ) _fileStartupErrors[path] = error.ToEngineError();
 				}
-				WarmMethods();
 			}
 
 			if ( Module.Assembly is null && Module.Diagnostics.Count == 0 && _fileStartupErrors.Count == 0 )

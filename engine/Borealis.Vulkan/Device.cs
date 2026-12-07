@@ -81,8 +81,13 @@ public sealed unsafe partial class Device : IDisposable
 
 	Device( DeviceOptions options )
 	{
+		Profiler = options.Profiler;
+		using var timing = Enter( "Device" );
+
 		try
 		{
+			using var loader = Enter( "Load Vulkan" );
+
 			if ( options.FailStartupForTests == "loader" ) throw new GpuException( "No Vulkan loader was found (simulated for a test)" );
 			VkGlobal.Load();
 		}
@@ -217,9 +222,12 @@ public sealed unsafe partial class Device : IDisposable
 		};
 
 		nint instance = 0;
-		var created = options.FailStartupForTests == "instance" ? VkResult.ErrorIncompatibleDriver : VkGlobal.vkCreateInstance( &instanceInfo, null, &instance );
-		if ( created != VkResult.Success ) throw new GpuException( "vkCreateInstance", created ) { Stage = "instance" };
-		Instance = new VkInstanceApi( instance );
+		using ( Enter( "Create Instance" ) )
+		{
+			var created = options.FailStartupForTests == "instance" ? VkResult.ErrorIncompatibleDriver : VkGlobal.vkCreateInstance( &instanceInfo, null, &instance );
+			if ( created != VkResult.Success ) throw new GpuException( "vkCreateInstance", created ) { Stage = "instance" };
+			Instance = new VkInstanceApi( instance );
+		}
 
 		if ( debugUtils && Instance.vkCreateDebugUtilsMessengerEXT != null )
 		{
@@ -292,9 +300,13 @@ public sealed unsafe partial class Device : IDisposable
 			// VK_DRIVER_ID_AMD_PROPRIETARY and _AMD_OPEN_SOURCE: fast links draw what a pixel shader discards
 			LinksDiscardsOptimised = pipelineLibraries && driver.driverID is 1 or 2 && Environment.GetEnvironmentVariable( "BOREALIS_DISCARD_FAST_LINKS" ) != "1";
 
-			Allocator = new MemoryAllocator( Vk, memory, Adapter.Integrated ) { Owner = this, BudgetLimit = options.MemoryBudgetBytes, SpareSeconds = MemoryAllocator.DeviceSpareSeconds, RelaxedSpareSeconds = MemoryAllocator.DeviceRelaxedSpareSeconds, DeviceAddresses = BufferAddresses, OwnBigContentImages = MemoryAllocator.BigContentImagesOwn, MakeDrainBlocksAhead = MemoryAllocator.DrainBlocksAheadDefault, SparesFreedPerTrim = MemoryAllocator.DeviceSparesFreedPerTrim, PaceFrees = MemoryAllocator.DevicePacesFrees, ReuseImageAllocations = MemoryAllocator.ImageAllocationReuse };
-			Allocator.Warn = text => message?.Invoke( new DeviceMessage( MessageSeverity.Warning, "Borealis.Vulkan.MemoryBudget", text ) );
-			RefreshMemoryBudget();
+			using ( Enter( "Create Memory Allocator" ) )
+			{
+				Allocator = new MemoryAllocator( Vk, memory, Adapter.Integrated ) { Owner = this, BudgetLimit = options.MemoryBudgetBytes, SpareSeconds = MemoryAllocator.DeviceSpareSeconds, RelaxedSpareSeconds = MemoryAllocator.DeviceRelaxedSpareSeconds, DeviceAddresses = BufferAddresses, OwnBigContentImages = MemoryAllocator.BigContentImagesOwn, MakeDrainBlocksAhead = MemoryAllocator.DrainBlocksAheadDefault, SparesFreedPerTrim = MemoryAllocator.DeviceSparesFreedPerTrim, PaceFrees = MemoryAllocator.DevicePacesFrees, ReuseImageAllocations = MemoryAllocator.ImageAllocationReuse };
+				Allocator.Warn = text => message?.Invoke( new DeviceMessage( MessageSeverity.Warning, "Borealis.Vulkan.MemoryBudget", text ) );
+				RefreshMemoryBudget();
+			}
+
 			if ( options.MemoryBudgetBytes > 0 ) message?.Invoke( new DeviceMessage( MessageSeverity.Warning, "Borealis.Vulkan.MemoryBudget", $"video memory budget capped at {options.MemoryBudgetBytes >> 20} MiB" ) );
 
 			StorageBuffersPerLayout = StorageBufferLimit( indexing );
@@ -332,19 +344,30 @@ public sealed unsafe partial class Device : IDisposable
 					&& subgroupSizes.minSubgroupSize <= 32 && subgroupSizes.maxSubgroupSize >= 32,
 			};
 
-			Bindless = new BindlessTable( this, bindlessTextures, bindlessSamplers, bindlessStorage, RawBuffersFor( StorageBuffersPerLayout ), features.storageBufferUpdateAfterBind );
+			using ( Enter( "Create Bindless Table" ) )
+			{
+				Bindless = new BindlessTable( this, bindlessTextures, bindlessSamplers, bindlessStorage, RawBuffersFor( StorageBuffersPerLayout ), features.storageBufferUpdateAfterBind );
+			}
+
 			fixedStorageBuffers = Bindless.BufferCount + FixedSingleBuffers;
 			if ( options.PipelineCacheFolder is { } folder ) pipelineCachePath = PipelineCacheFile.PathFor( folder, properties.vendorID, properties.deviceID, properties.driverVersion, new ReadOnlySpan<byte>( properties.pipelineCacheUUID, 16 ) );
-			string cacheProblem = null;
-			var cacheData = pipelineCachePath is null ? null : PipelineCacheFile.Load( pipelineCachePath, out cacheProblem );
-			if ( cacheProblem is not null ) CacheUnusable( "pipeline_cache", "PipelineCacheFile.Load", cacheProblem );
-			CreatePipelineCache( cacheData ?? options.PipelineCacheData, fromFile: cacheData is not null );
-			CreateFrames();
-			CreateMarkers( options.ProgressMarkers );
-			CreateDefaultViewSet();
-			CreateBindlessDefaults();
-			CreateIndirectCounts( driver.driverID, features.drawIndirectCount );
-			LoadPartManifest( options );
+
+			byte[] cacheData = null;
+			if ( pipelineCachePath is not null )
+			{
+				using var load = Enter( "Load Pipeline Cache" );
+				cacheData = PipelineCacheFile.Load( pipelineCachePath, out var cacheProblem );
+				if ( cacheProblem is not null ) CacheUnusable( "pipeline_cache", "PipelineCacheFile.Load", cacheProblem );
+			}
+
+			using ( Enter( "Create Pipeline Cache" ) ) CreatePipelineCache( cacheData ?? options.PipelineCacheData, fromFile: cacheData is not null );
+			using ( Enter( "Create Frames" ) ) CreateFrames();
+			using ( Enter( "Create Markers" ) ) CreateMarkers( options.ProgressMarkers );
+			using ( Enter( "Create Default View Set" ) ) CreateDefaultViewSet();
+			using ( Enter( "Create Bindless Defaults" ) ) CreateBindlessDefaults();
+			using ( Enter( "Create Indirect Counts" ) ) CreateIndirectCounts( driver.driverID, features.drawIndirectCount );
+			using ( Enter( "Load Part Manifest" ) ) LoadPartManifest( options );
+
 			if ( options.HangWatch ) StartWatch();
 			if ( countersPrepared ) OpenCounters( counterSelection );
 		}
@@ -464,6 +487,8 @@ public sealed unsafe partial class Device : IDisposable
 
 	nint ChooseAdapter( string preferred, out VkPhysicalDeviceProperties chosen )
 	{
+		using var timing = Enter( "Choose Adapter" );
+
 		uint count;
 		Instance.vkEnumeratePhysicalDevices( Instance.Instance, &count, null ).Check( "vkEnumeratePhysicalDevices" );
 		var devices = new nint[count];
@@ -601,6 +626,8 @@ public sealed unsafe partial class Device : IDisposable
 
 	VkDeviceApi CreateLogicalDevice( DeviceOptions options, out Features enabled, out bool asyncCompute )
 	{
+		using var timing = Enter( "Create Logical Device" );
+
 		uint familyCount;
 		Instance.vkGetPhysicalDeviceQueueFamilyProperties( PhysicalDevice, &familyCount, null );
 		var families = new VkQueueFamilyProperties[familyCount];
@@ -830,7 +857,11 @@ public sealed unsafe partial class Device : IDisposable
 		};
 
 		nint device = 0;
-		using ( InCall( "vkCreateDevice"u8 ) ) (options.FailStartupForTests == "device" ? VkResult.ErrorInitializationFailed : Instance.vkCreateDevice( PhysicalDevice, &info, null, &device )).Check( "vkCreateDevice" );
+		using ( Enter( "vkCreateDevice" ) )
+		using ( InCall( "vkCreateDevice"u8 ) )
+		{
+			(options.FailStartupForTests == "device" ? VkResult.ErrorInitializationFailed : Instance.vkCreateDevice( PhysicalDevice, &info, null, &device )).Check( "vkCreateDevice" );
+		}
 
 		VkDeviceApi vk;
 		try

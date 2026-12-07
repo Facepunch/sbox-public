@@ -368,7 +368,16 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 				var registered = library.GetType( member.DeclaringType )?.Members.FirstOrDefault( x => x.MemberInfo.HasSameMetadataDefinitionAs( member ) );
 				if ( registered is not null )
 				{
-					yield return registered.CanShareDirectly ? registered.MemberInfo : member;
+					// GetType resolves a constructed base to its open definition. That catalog
+					// approves the member, but its signature can still contain unbound parameters.
+					if ( registered.CanShareDirectly && registered.MemberInfo.DeclaringType == member.DeclaringType )
+					{
+						yield return registered.MemberInfo;
+					}
+					else
+					{
+						yield return registered.HasMemberAttribute ? member : FirstInheritedView( type, member );
+					}
 				}
 				continue;
 			}
@@ -384,18 +393,35 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 			if ( member.DeclaringType != type )
 			{
 				var declaringMember = member.DeclaringType.GetMemberWithSameMetadataDefinitionAs( member );
-				bool shareDirectly = declaringMember is not PropertyInfo dp
-					|| ((dp.GetMethod is null) == (((PropertyInfo)member).GetMethod is null)
-						&& (dp.SetMethod is null) == (((PropertyInfo)member).SetMethod is null));
-				if ( shareDirectly && !declaringMember.GetCustomAttributes( false ).Any( a => a is IMemberAttribute ) )
+				bool shareDirectly = !member.DeclaringType.IsGenericType &&
+					declaringMember is not PropertyInfo { GetMethod.IsPrivate: true } and not PropertyInfo { SetMethod.IsPrivate: true };
+				if ( !declaringMember.GetCustomAttributes( false ).Any( a => a is IMemberAttribute ) )
 				{
-					yield return declaringMember;
+					yield return shareDirectly ? declaringMember : FirstInheritedView( type, member );
 					continue;
 				}
 			}
 
 			yield return member;
 		}
+	}
+
+	/// <summary>
+	/// TypeDescription reflects a closed generic base through its first subclass. The same happens
+	/// when a private accessor disappears. Further subclasses share that inherited view.
+	/// </summary>
+	private static MemberInfo FirstInheritedView( Type type, MemberInfo member )
+	{
+		var first = type;
+		while ( first.BaseType is { IsGenericType: false } parent && parent != member.DeclaringType )
+		{
+			first = parent;
+		}
+
+		if ( first == type ) return member;
+
+		return first.GetMember( member.Name, member.MemberType, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance )
+			.FirstOrDefault( candidate => candidate.HasSameMetadataDefinitionAs( member ) ) ?? member;
 	}
 
 	private static bool HasVirtualSlot( List<MemberInfo> members, MethodInfo slot )

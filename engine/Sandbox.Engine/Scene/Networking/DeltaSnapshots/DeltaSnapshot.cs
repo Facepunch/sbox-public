@@ -37,9 +37,20 @@ internal class DeltaSnapshot : IObjectPoolEvent
 	public readonly Dictionary<int, SnapshotDataEntry> Lookup = new();
 
 	/// <summary>
-	/// When the sender took it, on our clock.
+	/// Playback time for frame updates and synced properties, on our clock.
 	/// </summary>
 	public double Time { get; set; }
+
+	/// <summary>
+	/// Playback time for the transform, selected from the packet's frame or fixed step.
+	/// </summary>
+	internal double TransformTime { get; private set; }
+
+	internal void SetTime( SnapshotClock.PacketTime time, bool fixedTransform )
+	{
+		Time = time.Frame;
+		TransformTime = fixedTransform ? time.Step : time.Frame;
+	}
 
 	/// <summary>
 	/// Add a serialized value to the specified slot.

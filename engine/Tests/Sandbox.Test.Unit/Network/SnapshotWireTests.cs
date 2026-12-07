@@ -7,6 +7,21 @@ namespace NetworkTests;
 [TestClass]
 public class SnapshotWireTests
 {
+	/// <summary>
+	/// Preserve packet timing and sub-frame pose age even on a long-running server.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 0.0, 0.0 )]
+	[DataRow( 0.016666667, 0.016666667 )]
+	[DataRow( 12345678.123456, 0.019999 )]
+	[DataRow( 34560000.75, 0.75 )]
+	public void PacketAndStepTimesRoundTrip( double sent, double age )
+	{
+		var time = SnapshotWire.UnpackTime( SnapshotWire.PackTime( sent, sent - age ) );
+		Assert.AreEqual( sent, time.Sent, 0.000001 );
+		Assert.AreEqual( age, time.StepAge, 0.000008 );
+	}
+
 	[TestMethod]
 	[DataRow( 0u, 1 )]
 	[DataRow( 127u, 1 )]

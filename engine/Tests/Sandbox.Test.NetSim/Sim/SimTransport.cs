@@ -30,6 +30,11 @@ internal sealed class SimTrafficStats
 	public long Repeats;
 	public readonly HashSet<ulong> SentThisFrame = new();
 	public long Dropped;
+
+	/// <summary>
+	/// Bytes the sender put on the link that the simulated network discarded.
+	/// </summary>
+	public long DroppedBytes;
 	public readonly Dictionary<InternalMessageType, (long Bytes, long Messages, long Uncompressed)> ByType = new();
 
 	public void Add( InternalMessageType type, int bytes, int uncompressed )
@@ -42,7 +47,7 @@ internal sealed class SimTrafficStats
 
 	public void Clear()
 	{
-		Bytes = Messages = Dropped = 0;
+		Bytes = Messages = Dropped = DroppedBytes = 0;
 		ByType.Clear();
 	}
 }
@@ -173,6 +178,7 @@ internal sealed class SimTransport
 		{
 			SendLog?.Add( $"{_sim.Frame} {from} {type} {uncompressed} lost" );
 			stats.Dropped++;
+			stats.DroppedBytes += data.Length;
 			TransportTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
 			return;
 		}

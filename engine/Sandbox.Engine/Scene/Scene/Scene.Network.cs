@@ -150,13 +150,12 @@ public partial class Scene : GameObject
 	}
 
 	internal double _nextNetworkUpdate;
-	bool _sendSnapshots;
 
 	/// <summary>
-	/// Send our user command at our desired <see cref="NetworkRate"/>, and snapshots at the end of the frame.
+	/// Return the session due to send a client tick and snapshots this frame, or null between updates.
 	/// Retire destroyed pending objects even when no network system is active.
 	/// </summary>
-	internal void SceneNetworkUpdate()
+	internal SceneNetworkSystem SceneNetworkUpdate()
 	{
 		using var cpu = CpuNetworkUpdate.Start();
 		DrainWorkerThreadNetworkWakes();
@@ -168,7 +167,7 @@ public partial class Scene : GameObject
 		{
 			_dirtyNetworkObjects.RemoveAll( static obj => !obj.IsValid );
 			_awakeNetworkObjects.RemoveAll( static obj => !obj.IsValid );
-			return;
+			return null;
 		}
 
 		// The host culls what it sends by the maps' visibility: have it read before the first client needs it
@@ -180,31 +179,22 @@ public partial class Scene : GameObject
 
 		var now = RealTime.NowDouble;
 		if ( now < _nextNetworkUpdate )
-			return;
+			return null;
 
 		// Kept on a schedule, waiting a full interval from whichever frame we got to would send less often than asked
 		_nextNetworkUpdate += NetworkRate;
 		if ( _nextNetworkUpdate <= now )
 			_nextNetworkUpdate = now + NetworkRate;
 
-		SendClientTick( system );
-
-		_sendSnapshots = true;
+		return system;
 	}
 
 	/// <summary>
 	/// Send snapshots once this frame's fixed update and update have run, so they carry this frame's state.
 	/// </summary>
-	internal void SceneNetworkSnapshots()
+	internal void SceneNetworkSnapshots( SceneNetworkSystem system )
 	{
 		using var cpu = CpuNetworkSnapshots.Start();
-		if ( !_sendSnapshots )
-			return;
-
-		_sendSnapshots = false;
-
-		if ( SceneNetworkSystem.Instance is not { } system )
-			return;
 
 		// Animation workers can wake sleeping objects after SceneNetworkUpdate has run.
 		DrainWorkerThreadNetworkWakes();

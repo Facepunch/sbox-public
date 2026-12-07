@@ -9,6 +9,8 @@ public abstract partial class GameObjectSystem : IDeltaSnapshot
 	private readonly Dictionary<string, IInterpolatedSyncVar> InterpolatedVars = new();
 	private NetworkTable dataTable = new();
 
+	internal void ClearInterpolatedVars() => InterpolatedVars.Clear();
+
 	private Guid _id;
 	public Guid Id
 	{

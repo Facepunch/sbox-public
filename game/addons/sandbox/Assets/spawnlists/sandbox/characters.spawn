@@ -70,6 +70,11 @@
     },
     {
       "Kind": "Item",
+      "Title": "Alien",
+      "Prefab": "entities/characters/alien.prefab"
+    },
+    {
+      "Kind": "Item",
       "Title": "Chef",
       "Prefab": "entities/characters/chef.prefab"
     },

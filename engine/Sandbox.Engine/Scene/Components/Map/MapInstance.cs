@@ -392,6 +392,11 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 			{
 				go.NetworkSpawn();
 			}
+			else if ( go.NetworkMode == NetworkMode.Snapshot )
+			{
+				// Map content loads after the scene's recursive network spawn.
+				go.NetworkSpawnRecursive( null );
+			}
 		}
 
 		// Apply scene-level GameObjectSystems data (e.g. painted clutter) to the host scene.

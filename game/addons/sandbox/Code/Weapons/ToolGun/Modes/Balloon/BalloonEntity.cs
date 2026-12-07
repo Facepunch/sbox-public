@@ -4,6 +4,26 @@ public sealed class BalloonEntity : Component, Component.IDamageable
 	[Property] public SoundEvent PopSound { get; set; }
 	[RequireComponent] public Prop Prop { get; set; }
 
+	/// <summary>
+	/// Original mass in kilograms used to calibrate this balloon's lift.
+	/// Leave zero to use the model's normal gravity behavior.
+	/// </summary>
+	[Property]
+	public float LiftReferenceMass { get; set; }
+
+	protected override void OnFixedUpdate()
+	{
+		if ( IsProxy || LiftReferenceMass <= 0f ) return;
+		if ( !Components.TryGet<PhysicalProperties>( out var properties ) ) return;
+		if ( !Components.TryGet<Rigidbody>( out var body ) ) return;
+
+		// Keep the tool setting unscaled for copying and duplication. The model
+		// supplies the negative gravity multiplier, and F = m * g * scale.
+		var mass = body.Mass;
+		if ( mass > 0f )
+			body.GravityScale = properties.GravityScale * LiftReferenceMass / mass;
+	}
+
 	void IDamageable.OnDamage( in DamageInfo damage )
 	{
 		if ( IsProxy ) return;
