@@ -1,0 +1,28 @@
+{
+  "guid": "12eaee58-00fc-0000-2001-000000000000",
+  "publish": {
+    "Enabled": false,
+    "ProjectConfig": {
+      "Title": "Shipping Container 1 Teal",
+      "Type": "material",
+      "Org": "local",
+      "OrgTitle": null,
+      "Ident": "shippingcontainer1teal",
+      "Schema": 0,
+      "IncludeSourceFiles": false,
+      "Resources": null,
+      "PublishUsedAssetsOnly": false,
+      "PackageReferences": null,
+      "EditorReferences": [],
+      "Mounts": null,
+      "IsStandaloneOnly": false,
+      "AI": {
+        "EnableMcpCommunication": true
+      },
+      "Metadata": {
+        "SingleAssetSource": "models/sbox/warehouse/shipping_container/materials/shipping_container_1_teal.vmat"
+      }
+    },
+    "HammerAutoPackageReferences": null
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "guid": "1a5cafe2-8d57-463f-9a30-8b62d2d3a1ea",
+  "publish": {
+    "Enabled": false,
+    "ProjectConfig": {
+      "Title": "Shipping Container 2 Green",
+      "Type": "material",
+      "Org": "local",
+      "OrgTitle": null,
+      "Ident": "shippingcontainer2green",
+      "Schema": 0,
+      "IncludeSourceFiles": false,
+      "Resources": null,
+      "PublishUsedAssetsOnly": false,
+      "PackageReferences": null,
+      "EditorReferences": [],
+      "Mounts": null,
+      "IsStandaloneOnly": false,
+      "AI": {
+        "EnableMcpCommunication": true
+      },
+      "Metadata": {
+        "SingleAssetSource": "models/sbox/warehouse/shipping_container/materials/shipping_container_2_green.vmat"
+      }
+    },
+    "HammerAutoPackageReferences": null
+  }
+}

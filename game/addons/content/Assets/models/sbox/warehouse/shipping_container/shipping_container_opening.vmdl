@@ -1,13 +1,13 @@
 <!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc30:version{8c2d7a91-9c42-4bf0-883a-5a3b1762d4f1} -->
 {
-	rootNode =
+	rootNode = 
 	{
 		_class = "RootNode"
-		children =
+		children = 
 		[
 			{
 				_class = "LODGroupList"
-				children =
+				children = 
 				[
 					{
 						_class = "LODGroup"
@@ -22,7 +22,7 @@
 						auto_prune_isolated_components = false
 						auto_strip_vertex_color = false
 						auto_material_culling_enabled = false
-						meshes =
+						meshes = 
 						[
 							"body",
 							"door_1",
@@ -82,16 +82,16 @@
 			},
 			{
 				_class = "MaterialGroupList"
-				children =
+				children = 
 				[
 					{
 						_class = "DefaultMaterialGroup"
 						name = "default"
-						remaps =
+						remaps = 
 						[
 							{
 								from = "shipping_container_combined.vmat"
-								to = "models/sbox/warehouse/shipping_container/materials/shipping_container.vmat"
+								to = "models/sbox/warehouse/shipping_container/materials/shipping_container_combined.vmat"
 							},
 						]
 						use_global_default = false
@@ -101,12 +101,12 @@
 			},
 			{
 				_class = "RenderMeshList"
-				children =
+				children = 
 				[
 					{
 						_class = "RenderMeshFile"
 						name = "body"
-						filename = "models/sbox/warehouse/shipping_container/shipping_container.fbx"
+						filename = "models/sbox/warehouse/shipping_container/shipping_container_opening.fbx"
 						import_translation = [ 0.0, 0.0, 0.0 ]
 						import_rotation = [ 0.0, 0.0, 0.0 ]
 						import_scale = 1.0
@@ -114,10 +114,10 @@
 						align_origin_y_type = "None"
 						align_origin_z_type = "None"
 						parent_bone = "body"
-						import_filter =
+						import_filter = 
 						{
 							exclude_by_default = true
-							exception_list =
+							exception_list = 
 							[
 								"shipping_containeropening_",
 							]
@@ -126,7 +126,7 @@
 					{
 						_class = "RenderMeshFile"
 						name = "door_1"
-						filename = "models/sbox/warehouse/shipping_container/shipping_container.fbx"
+						filename = "models/sbox/warehouse/shipping_container/shipping_container_opening.fbx"
 						import_translation = [ -137.869003, 47.516998, -56.173 ]
 						import_rotation = [ 0.0, 0.0, 0.0 ]
 						import_scale = 1.0
@@ -134,10 +134,10 @@
 						align_origin_y_type = "None"
 						align_origin_z_type = "None"
 						parent_bone = "door_1"
-						import_filter =
+						import_filter = 
 						{
 							exclude_by_default = true
-							exception_list =
+							exception_list = 
 							[
 								"shipping_containeropening_door1_lod0",
 							]
@@ -146,7 +146,7 @@
 					{
 						_class = "RenderMeshFile"
 						name = "door_2"
-						filename = "models/sbox/warehouse/shipping_container/shipping_container.fbx"
+						filename = "models/sbox/warehouse/shipping_container/shipping_container_opening.fbx"
 						import_translation = [ -137.983994, -47.215, -56.173 ]
 						import_rotation = [ 0.0, 0.0, 0.0 ]
 						import_scale = 1.0
@@ -154,10 +154,10 @@
 						align_origin_y_type = "None"
 						align_origin_z_type = "None"
 						parent_bone = "door_2"
-						import_filter =
+						import_filter = 
 						{
 							exclude_by_default = true
-							exception_list =
+							exception_list = 
 							[
 								"shipping_containeropening_door2_lod0",
 							]
@@ -167,7 +167,7 @@
 			},
 			{
 				_class = "Skeleton"
-				children =
+				children = 
 				[
 					{
 						_class = "Bone"
@@ -194,7 +194,7 @@
 			},
 			{
 				_class = "PhysicsShapeList"
-				children =
+				children = 
 				[
 					{
 						_class = "PhysicsShapeBox"
@@ -272,7 +272,7 @@
 			},
 			{
 				_class = "PhysicsJointList"
-				children =
+				children = 
 				[
 					{
 						_class = "PhysicsJointRevolute"
@@ -306,7 +306,7 @@
 			},
 			{
 				_class = "PhysicsBodyMarkupList"
-				children =
+				children = 
 				[
 					{
 						_class = "PhysicsBodyMarkup"

@@ -1,0 +1,22 @@
+{
+  "publish": {
+    "Enabled": true,
+    "ProjectConfig": {
+      "Title": "Shipping Container 02",
+      "Type": "model",
+      "Org": "facepunch",
+      "Ident": "shippingcontainer02",
+      "Schema": 0,
+      "IncludeSourceFiles": false,
+      "Resources": null,
+      "PackageReferences": null,
+      "EditorReferences": null,
+      "Mounts": null,
+      "IsStandaloneOnly": false,
+      "Metadata": {
+        "SingleAssetSource": "models/sbox/warehouse/shipping_container/shipping_container_02.vmdl"
+      }
+    }
+  },
+  "guid": "0ab3eb58-00fc-0000-0c01-000000000000"
+}
