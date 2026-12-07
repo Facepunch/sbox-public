@@ -127,7 +127,7 @@ $front-grain-opacity: 0.033;
 
 	.section-label
 	{
-		@include platform-section-label;
+		@include platform-group-title;
 	}
 
 	// More rows than fit is normal, so the list scrolls rather than clipping them away.
@@ -152,12 +152,6 @@ $front-grain-opacity: 0.033;
 		align-items: center;
 		flex-shrink: 0;
 		gap: 10px;
-	}
-
-	.row-body
-	{
-		flex-shrink: 1;
-		min-width: 0;
 	}
 }
 
@@ -368,7 +362,7 @@ $front-grain-opacity: 0.033;
 
 		.section-label
 		{
-			@include platform-section-label;
+			@include platform-group-title;
 		}
 
 		icon
@@ -400,18 +394,6 @@ $front-grain-opacity: 0.033;
 	.note icon
 	{
 		color: $front-tertiary;
-	}
-
-	// More specific than the .block label rule above, which would otherwise take the
-	// link's colour off it.
-	.block .docs-link
-	{
-		@include front-text-link;
-
-		font-size: 12.5px;
-		font-weight: 600;
-		flex-shrink: 0;
-		margin-left: 30px;
 	}
 }
 
@@ -466,7 +448,7 @@ $front-grain-opacity: 0.033;
 		// A megaphone and the label - picked out from the white title under it rather than just more white
 		.eyebrow
 		{
-			@include platform-section-label;
+			@include platform-eyebrow;
 		}
 
 		// "3 months ago" in a little pill, with a clock

@@ -20,6 +20,7 @@ public class PipPanel : Panel
 	bool _selected;
 	PipWirePort _inputSource;
 	bool _connectedInputsOnly;
+	GameObject _group;
 	Panel _pickArea;
 	float _pickAreaScale;
 	Vector2? _drawPosition;
@@ -271,7 +272,10 @@ public class PipPanel : Panel
 			option.Discovered = option is PipWirePort { ConnectedToSelection: true };
 
 		if ( _selected || _inputSource is not null )
+		{
+			DiscoverGroups();
 			DiscoverOptions( Target );
+		}
 
 		for ( int i = _options.Count - 1; i >= 0; i-- )
 		{
@@ -336,6 +340,7 @@ public class PipPanel : Panel
 					_options.Add( option );
 				}
 
+				option.Anchor = _groupChip;
 				option.Caption.Text = LocalizedText.Resolve( property.Title ?? property.Name );
 				option.Discovered = true;
 			}
@@ -344,8 +349,97 @@ public class PipPanel : Panel
 		// Child components belong to this pip until another selectable object starts.
 		foreach ( var child in obj.Children )
 		{
-			if ( (child.Active || _inputSource is not null) && child.NetworkMode != NetworkMode.Object && Parent is PipOverlay overlay && !overlay.HasPip( child ) )
+			if ( !OwnsChild( child ) ) continue;
+			if ( obj == Target && _groups.Count > 0 )
+			{
+				if ( child != _group ) continue;
+				_groupChip = _options.Find( x => x is PipGroupOption g && g.Group == child ) as PipGroupOption;
 				DiscoverOptions( child );
+				_groupChip = null;
+				continue;
+			}
+
+			DiscoverOptions( child );
+		}
+	}
+
+	bool OwnsChild( GameObject child ) => (child.Active || _inputSource is not null) && child.NetworkMode != NetworkMode.Object && Parent is PipOverlay overlay && !overlay.HasPip( child );
+
+	readonly List<GameObject> _groups = [];
+	PipGroupOption _groupChip;
+
+	/// <summary>
+	/// With several children carrying ports (a bus full of seats), show a chip per child and only the picked one's ports.
+	/// </summary>
+	void DiscoverGroups()
+	{
+		_groups.Clear();
+
+		// Dragging a wire on - every child's inputs can take it, there's no chip to pick one
+		if ( !_selected ) return;
+
+		var firsts = new List<Component>();
+		foreach ( var child in Target.Children )
+		{
+			if ( !OwnsChild( child ) || FindPortComponent( child ) is not { } first ) continue;
+			_groups.Add( child );
+			firsts.Add( first );
+		}
+
+		if ( _groups.Count < 2 )
+		{
+			_groups.Clear();
+			_group = null;
+			return;
+		}
+
+		if ( !_groups.Contains( _group ) ) _group = null;
+
+		var counts = new Dictionary<string, int>();
+		for ( int i = 0; i < _groups.Count; i++ )
+		{
+			var child = _groups[i];
+			var name = LocalizedText.Resolve( child.Name );
+			var shared = _groups.Count( x => x.Name == child.Name ) > 1;
+			counts[name] = counts.GetValueOrDefault( name ) + 1;
+
+			var option = _options.Find( x => x is PipGroupOption g && g.Group == child ) as PipGroupOption;
+			if ( option is null )
+			{
+				option = new PipGroupOption( this, firsts[i], child );
+				_options.Add( option );
+			}
+
+			option.Caption.Text = shared ? $"{name} {counts[name]}" : name;
+			option.SetClass( "on", child == _group );
+			option.Discovered = true;
+		}
+	}
+
+	Component FindPortComponent( GameObject obj )
+	{
+		foreach ( var component in obj.Components.GetAll() )
+		{
+			if ( component.Active && (SignalSystem.GetOutputs( component ).Any() || SignalSystem.GetInputs( component ).Any()) )
+				return component;
+		}
+
+		foreach ( var child in obj.Children )
+		{
+			if ( OwnsChild( child ) && FindPortComponent( child ) is { } found )
+				return found;
+		}
+
+		return null;
+	}
+
+	internal void SelectGroup( GameObject group )
+	{
+		_group = _group == group ? null : group;
+		RefreshOptions();
+		foreach ( var option in _options )
+		{
+			if ( option is PipWirePort port ) port.RefreshWires();
 		}
 	}
 
@@ -371,6 +465,7 @@ public class PipPanel : Panel
 		}
 
 		option.Port = port;
+		option.Anchor = _groupChip;
 		option.Caption.Text = LocalizedText.Resolve( port.Title );
 		option.Discovered = true;
 		return option;

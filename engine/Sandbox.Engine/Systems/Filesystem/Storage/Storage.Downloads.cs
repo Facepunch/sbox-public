@@ -51,15 +51,16 @@ public static partial class Storage
 		if ( result == Result.OK )
 			End( id, null );
 		else
-			FailDownload( id, Explain( result ) );
+			FailDownload( id, Explain( result ), result );
 	}
 
 	/// <summary>
 	/// A download didn't work out - say so, and why
 	/// </summary>
-	static void FailDownload( ulong id, Failure failure )
+	static void FailDownload( ulong id, Failure failure, Result? result = null )
 	{
-		Log.Warning( $"Workshop item {id} didn't download: {failure.Message} - {failure.Help}" );
+		var code = result is { } r ? $" (Steam result {r} / {(int)r})" : "";
+		Log.Warning( $"Workshop item {id} didn't download: {failure.Message} - {failure.Help}{code}" );
 		End( id, failure );
 	}
 

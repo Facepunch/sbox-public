@@ -23,11 +23,6 @@ public sealed class RewardCard : Component
 	public Vector3 TargetPosition { get; set; }
 
 	/// <summary>
-	/// The target rotation this card should face (generally toward camera).
-	/// </summary>
-	public Rotation TargetRotation { get; set; }
-
-	/// <summary>
 	/// Callback when this card is clicked (selected/deselected).
 	/// </summary>
 	public Action<RewardCard> OnClicked { get; set; }
@@ -35,10 +30,6 @@ public sealed class RewardCard : Component
 	// Spring physics for position
 	[Property] public float PositionStiffness { get; set; } = 120f;
 	[Property] public float PositionDamping { get; set; } = 14f;
-
-	// Spring physics for rotation
-	[Property] public float RotationStiffness { get; set; } = 80f;
-	[Property] public float RotationDamping { get; set; } = 10f;
 
 	// Idle rotation wobble
 	[Property] public float IdleRotationSpeed { get; set; } = 0.8f;

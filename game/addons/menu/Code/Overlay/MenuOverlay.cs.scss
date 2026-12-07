@@ -132,19 +132,6 @@ MenuOverlay
 			padding-right: 16px;
 		}
 
-		&.has-subtitle
-		{
-			flex-direction: column;
-			justify-content: center;
-			align-items: flex-start;
-
-			.subtitle
-			{
-				font-size: 13px;
-				color: $platform-muted;
-			}
-		}
-
 		&.has-options
 		{
 			height: 120px;

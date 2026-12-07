@@ -4,7 +4,7 @@ using Sandbox.UI;
 namespace MenuProject;
 
 /// <summary>
-/// The party view and its floating window, available throughout the menu.
+/// The party view and its window, available throughout the menu.
 /// </summary>
 [StyleSheet( "PartyDeck.razor.scss" )]
 public partial class PartyDeck : Panel
@@ -25,9 +25,9 @@ public partial class PartyDeck : Panel
 	const float WindowWidth = 384;
 
 	/// <summary>
-	/// The floating window owned and configured by this party view.
+	/// Its window - pinned over the dock's party button, not moved by anything else
 	/// </summary>
-	public FloatingWindow Window { get; private set; }
+	public Panel Window { get; private set; }
 
 	float? cornerBottom;
 	bool windowVisible;
@@ -68,7 +68,7 @@ public partial class PartyDeck : Panel
 		Current = show ? this : null;
 		// Kept up while there's a window at all - on its way out it fades rather than vanishing, and the frame between the
 		// party going and the window starting to go mustn't blink it off and back on
-		var hasWindow = Children.Any( x => x is FloatingWindow );
+		var hasWindow = Children.Any( x => x.HasClass( "party-window" ) );
 		Style.Display = show || hasWindow ? DisplayMode.Flex : DisplayMode.None;
 
 		// Unseen till it's pinned over the dock, then fades up into place - not a frame of it wherever it was before
@@ -77,7 +77,7 @@ public partial class PartyDeck : Panel
 
 		EaseHeight();
 
-		if ( show && Window.IsValid() && !Window.IsMinimized && !Window.IsAnimating )
+		if ( show && Window.IsValid() )
 		{
 			PinOverDock();
 		}
@@ -136,7 +136,8 @@ public partial class PartyDeck : Panel
 		var button = PlatformAnchor.Box.Rect;
 		var left = Math.Clamp( button.Center.x - width / 2, bounds.Left, Math.Max( bounds.Left, bounds.Right - width ) );
 		var top = button.Top - Platform.Dock.PopupOffset * PlatformAnchor.ScaleToScreen - height;
-		Window.MoveTo( new Vector2( left, top ) );
+		Window.Style.Left = Length.Pixels( (left - Box.Rect.Left) * ScaleFromScreen );
+		Window.Style.Top = Length.Pixels( (top - Box.Rect.Top) * ScaleFromScreen );
 
 		if ( !Window.HasClass( "pinned" ) )
 		{
@@ -200,7 +201,7 @@ public partial class PartyDeck : Panel
 		var toastLeft = screen.Right - corner.Box.Rect.Width;
 
 		// A window moved away from the right edge no longer needs space above the toasts.
-		if ( InParty && Window is { IsMinimized: false } && rect.Width > 0 && rect.Right > toastLeft )
+		if ( InParty && rect.Width > 0 && rect.Right > toastLeft )
 		{
 			bottom = MathF.Round( (screen.Bottom - rect.Top) * corner.ScaleFromScreen + 12 );
 		}

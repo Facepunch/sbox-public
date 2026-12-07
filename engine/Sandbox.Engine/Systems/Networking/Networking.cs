@@ -645,7 +645,10 @@ public static partial class Networking
 		}
 
 		if ( token.IsCancellationRequested )
+		{
+			socket.Dispose();
 			return false;
+		}
 
 		net.AddSocket( socket );
 		AddLocalListenSocket( net );

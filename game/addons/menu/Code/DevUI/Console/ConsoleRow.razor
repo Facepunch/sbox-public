@@ -43,6 +43,9 @@
     {
         base.OnMouseDown(e);
 
+        // Kept from the list, so it doesn't drag-scroll while a selection's made - the console clears the last one
+        if ( e.MouseButton == MouseButtons.Left ) Ancestors.OfType<Console>().FirstOrDefault()?.ClearSelection();
+
         e.StopPropagation();
     }
 

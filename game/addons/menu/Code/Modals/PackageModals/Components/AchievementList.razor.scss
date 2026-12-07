@@ -1,6 +1,16 @@
 @import "/styles/_theme.scss";
 @import "/Platform/_platform.scss";
 
+// A neutral card a step up from the page, a faint edge round it - the summary and every row
+@mixin achievement-card
+{
+	border-radius: $front-radius;
+	background: linear-gradient( 180deg, $front-card-top, $front-card-bottom );
+	border: $front-border-width solid $front-border;
+	font-family: $platform-font;
+	color: $platform-text;
+}
+
 // The Achievements tab - scoped under it all, stylesheets are global (the old .progress and .score
 // reached into everything else in the menu)
 AchievementList
@@ -9,7 +19,6 @@ AchievementList
 	flex-grow: 1;
 	flex-shrink: 0;
 	overflow: scroll;
-	padding: 24px 24px 64px 24px;
 	gap: 20px;
 	font-family: $front-font;
 
@@ -33,7 +42,7 @@ AchievementList
 		flex-grow: 1;
 		height: 6px;
 		border-radius: 999px;
-		background-color: rgba( 255, 255, 255, 0.08 );
+		background-color: rgba( 255, 255, 255, 0.06 );
 		overflow: hidden;
 	}
 
@@ -43,7 +52,7 @@ AchievementList
 
 	.summary
 	{
-		@include platform-surface;
+		@include achievement-card;
 		flex-direction: row;
 		flex-shrink: 0;
 		align-items: center;
@@ -127,7 +136,7 @@ AchievementList
 
 		.group-title
 		{
-			@include platform-section-label;
+			@include platform-group-title;
 		}
 
 		.group-count
@@ -141,33 +150,29 @@ AchievementList
 		}
 	}
 
-	// The rows as one list in one box, hairlines between them
+	// A card each, a little apart - no lines between
 	.rows
 	{
-		@include platform-surface;
+		flex-direction: column;
 		flex-shrink: 0;
-		overflow: hidden;
+		gap: 6px;
 	}
 
 	.row
 	{
+		@include achievement-card;
 		flex-direction: row;
 		flex-shrink: 0;
 		align-items: center;
 		gap: 14px;
 		padding: 12px 16px;
-		border-bottom: 0.5px solid $platform-hairline;
-
-		&:last-child
-		{
-			border-bottom-width: 0;
-		}
 	}
 
 	// Locked - the picture greyed, the words still readable (not the whole row faded out)
 	.icon
 	{
 		@include platform-tile( 20px, 44px );
+		background-color: rgba( 255, 255, 255, 0.05 );
 		position: relative;
 		background-size: cover;
 		background-position: center;
@@ -232,18 +237,19 @@ AchievementList
 		gap: 2px;
 	}
 
-	.name
+	// Under the row, so GameDetailShelf's own .name (its title, 24px) doesn't win over it
+	.row .name
 	{
-		font-size: 13.5px;
+		font-size: 14.5px;
 		font-weight: 700;
-		color: $platform-text;
+		color: $front-heading;
 	}
 
 	.description
 	{
 		font-size: 12.5px;
 		font-weight: 500;
-		color: $platform-muted;
+		color: $front-secondary;
 	}
 
 	.progress
@@ -288,10 +294,11 @@ AchievementList
 	.score
 	{
 		@include platform-chip;
+		background-color: rgba( 255, 255, 255, 0.05 );
 		font-family: Inter;
 		font-size: 11.5px;
 		font-weight: 600;
-		color: $platform-text;
+		color: $front-secondary;
 	}
 
 	.when, .rarity
@@ -308,9 +315,12 @@ AchievementList
 		color: #b39a6a;
 	}
 
-	// Got - full colour, the name bright, the points in gold
+	// Got - full colour, a touch of gold through the card, the points in gold
 	.row.got
 	{
+		background: linear-gradient( 180deg, rgba( 52, 44, 28, 0.97 ), $front-card-bottom );
+		border-color: rgba( $front-trophy, 0.3 );
+
 		.icon
 		{
 			filter: none;
@@ -318,6 +328,7 @@ AchievementList
 
 		.score
 		{
+			background-color: rgba( $front-trophy, 0.15 );
 			color: #ffd980;
 		}
 	}

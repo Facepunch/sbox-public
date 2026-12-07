@@ -17,25 +17,6 @@
     public int QueuedCount => PendingQueue.Count( x => x.Content.IsValid() );
 
     /// <summary>
-    /// Queues a simple toast with a title, message, and icon.
-    /// </summary>
-    /// <param name="title">The notification's primary message.</param>
-    /// <param name="message">Supporting detail displayed beneath the title.</param>
-    /// <param name="icon">Optional Material icon.</param>
-    /// <param name="duration">Seconds to display the toast once it reaches the front of the queue.</param>
-    public Panel QueueToast(string title, string message, string icon = null, float duration = 4f)
-    {
-        var toast = new Toast()
-        {
-            Title = title,
-            Message = message,
-            Icon = icon
-        };
-
-        return Queue(toast, duration);
-    }
-
-    /// <summary>
     /// Show a panel immediately, dismissing any previously shown panels.
     /// </summary>
     public Panel Show(Panel content, float duration = 4f, bool clickToDismiss = true)
