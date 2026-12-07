@@ -1,0 +1,31 @@
+{
+  "tags": [
+    "ModelMaterial"
+  ],
+  "guid": "33a6e360-3992-412a-b7de-5fd527dd17b2",
+  "publish": {
+    "Enabled": false,
+    "ProjectConfig": {
+      "Title": "Gas Cylinder Tall Explosive",
+      "Type": "material",
+      "Org": "local",
+      "OrgTitle": null,
+      "Ident": "gas_cylinder_tall_explosive",
+      "Schema": 0,
+      "IncludeSourceFiles": false,
+      "Resources": null,
+      "PublishUsedAssetsOnly": false,
+      "PackageReferences": null,
+      "EditorReferences": [],
+      "Mounts": null,
+      "IsStandaloneOnly": false,
+      "AI": {
+        "EnableMcpCommunication": true
+      },
+      "Metadata": {
+        "SingleAssetSource": "models/sbox/industrial/gas_cylinder_tall/materials/gas_cylinder_tall_explosive.vmat"
+      }
+    },
+    "HammerAutoPackageReferences": null
+  }
+}

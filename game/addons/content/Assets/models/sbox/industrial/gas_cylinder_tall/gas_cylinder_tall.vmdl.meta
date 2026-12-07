@@ -1,3 +1,33 @@
 {
-  "guid": "0f26ebe8-00fc-0000-d600-000000000000"
+  "guid": "0f26ebe8-00fc-0000-d600-000000000000",
+  "publish": {
+    "Enabled": true,
+    "ProjectConfig": {
+      "Title": "Gas Cylinder Large",
+      "Type": "model",
+      "Org": "facepunch",
+      "OrgTitle": null,
+      "Ident": "gascylinder_tall",
+      "Schema": 0,
+      "IncludeSourceFiles": false,
+      "Resources": null,
+      "PublishUsedAssetsOnly": false,
+      "PackageReferences": null,
+      "EditorReferences": [],
+      "Mounts": null,
+      "IsStandaloneOnly": false,
+      "AI": {
+        "EnableMcpCommunication": true
+      },
+      "Metadata": {
+        "SingleAssetSource": "models/sbox/industrial/gas_cylinder_tall/gas_cylinder_tall.vmdl",
+        "Summary": "",
+        "Description": "A tall red gas cylinder",
+        "Public": true,
+        "ReplaceTags": "gas cylinder breakable prop",
+        "AssetLicense": "CC0"
+      }
+    },
+    "HammerAutoPackageReferences": null
+  }
 }
