@@ -341,16 +341,18 @@ public partial class Texture
 			throw new ArgumentException( $"{nameof( srcBox )} out of range" );
 		}
 
+		if ( dstSize.X > srcBox.Width || dstSize.Y > srcBox.Height )
+			throw new ArgumentException( $"{nameof( dstSize )} can't be larger than {nameof( srcBox )}" );
+
 		if ( !SandboxedUnsafe.IsAcceptablePod<T>() )
 			throw new ArgumentException( $"{nameof( T )} must be a POD type" );
 
 		var sliceSize = GetImageFormatSize( dstFormat, dstSize.X, dstSize.Y );
 		if ( sliceSize <= 0 )
 			throw new ArgumentException( $"{nameof( dstSize )} invalid" );
-		var sliceStride = sliceSize / Unsafe.SizeOf<T>();
 
-		if ( (long)sliceStride * srcBox.Depth > dstData.Length )
-			throw new ArgumentException( $"Output size exceeds destination array size", nameof( dstData ) );
+		if ( (long)sliceSize * srcBox.Depth > (long)dstData.Length * Unsafe.SizeOf<T>() )
+			throw new ArgumentException( "Output size exceeds destination array size", nameof( dstData ) );
 
 		fixed ( T* dataPtr = dstData )
 		{

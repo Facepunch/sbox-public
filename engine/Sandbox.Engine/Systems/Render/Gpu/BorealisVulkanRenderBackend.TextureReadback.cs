@@ -85,11 +85,12 @@ internal sealed partial class BorealisVulkanRenderBackend
 			return base.ReadPixels3D( texture, source, mip, destination, data, format );
 
 		if ( list is not null ) return false;
+		if ( source.Width != destination.Width || source.Height != destination.Height ) return false;
 
 		var pixel = NativeEngine.ImageLoader.GetMemRequired( 1, 1, 1, 1, format );
 		var slices = Math.Max( info.Depth >> mip, 1 );
 		int width = Math.Max( info.Width >> mip, 1 ), height = Math.Max( info.Height >> mip, 1 );
-		if ( pixel <= 0 || mip >= info.Mips || ReadFormatOf( info.Format ) is not { } read ) return false;
+		if ( pixel <= 0 || mip < 0 || mip >= info.Mips || ReadFormatOf( info.Format ) is not { } read ) return false;
 		if ( source.X < 0 || source.Y < 0 || source.Z < 0 || source.X + source.Width > width || source.Y + source.Height > height || source.Z + source.Depth > slices ) return false;
 		if ( ReadbackBytes( info, mip ) is not { } size ) return false;
 
