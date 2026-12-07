@@ -49,7 +49,7 @@ public partial class ModelRenderer
 			return _lightmapModel = null;
 
 		// The same unwrap until the model, its body, scale or the luxel size changes, or the model is reloaded
-		var geometry = LightmapGeometry.Unwrap( Model, BodyGroups, LightmapLod, WorldScale, baked.LuxelSize );
+		var geometry = LightmapGeometry.Unwrap( Model, BodyGroups, LightmapLod, WorldScale, baked.LuxelSize, baked.Layout );
 		var key = (geometry, LightmapOffset.Value, MaterialGroup);
 		if ( _lightmapModel is not null && key.Equals( _lightmapKey ) )
 			return _lightmapModel;

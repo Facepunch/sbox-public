@@ -27,6 +27,9 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 		// A luxel across and down the surface
 		[FieldOffset( 32 )] public Vector3 Du;
+
+		// 1 for a chart under a luxel across
+		[FieldOffset( 44 )] public float Thin;
 		[FieldOffset( 48 )] public Vector3 Dv;
 	}
 
@@ -250,8 +253,8 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 				var sizes = new Vector2Int[meshCharts.Length + litInfo.Length];
 
-				Parallel.For( 0, meshCharts.Length, i => sizes[i] = LightmapUnwrap.Size( meshCharts[i], luxel ) );
-				Parallel.For( 0, litInfo.Length, i => sizes[meshCharts.Length + i] = LightmapGeometry.Size( litInfo[i].Model, litInfo[i].BodyGroups, litInfo[i].LightmapLod, litInfo[i].WorldScale, luxel ) );
+				Parallel.For( 0, meshCharts.Length, i => sizes[i] = LightmapUnwrap.Size( meshCharts[i], luxel, LightmapUnwrap.Layout ) );
+				Parallel.For( 0, litInfo.Length, i => sizes[meshCharts.Length + i] = LightmapGeometry.Size( litInfo[i].Model, litInfo[i].BodyGroups, litInfo[i].LightmapLod, litInfo[i].WorldScale, luxel, LightmapUnwrap.Layout ) );
 
 				var packed = LightmapUnwrap.ShelfPack( sizes, out var packedSize );
 				if ( packedSize.x <= maxSize && packedSize.y <= maxSize && (long)packedSize.x * packedSize.y <= MaxLuxels ) (luxelSize, corners, size) = (luxel, packed, packedSize);
@@ -268,7 +271,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 			if ( luxelSize == float.MaxValue ) return;
 
 			geometry = new LightmapGeometry.Draw[litInfo.Length][];
-			Parallel.For( 0, litInfo.Length, i => geometry[i] = LightmapGeometry.Unwrap( litInfo[i].Model, litInfo[i].BodyGroups, litInfo[i].LightmapLod, litInfo[i].WorldScale, luxelSize ) );
+			Parallel.For( 0, litInfo.Length, i => geometry[i] = LightmapGeometry.Unwrap( litInfo[i].Model, litInfo[i].BodyGroups, litInfo[i].LightmapLod, litInfo[i].WorldScale, luxelSize, LightmapUnwrap.Layout ) );
 		}, cancel.Token );
 
 		// Stopped while that ran, the scene may have moved on
@@ -350,6 +353,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 			}
 		}
 
+		Layout = LightmapUnwrap.Layout;
 		LuxelSize = luxelSize;
 
 		for ( int m = 0; m < meshes.Length; m++ )
@@ -383,7 +387,24 @@ public sealed partial class BakedLightmap : ISceneCompile
 		}
 
 		// Placing luxels and building the BVH don't touch each other's data, so they run at once
-		var rasterized = System.Threading.Tasks.Task.Run( () => { foreach ( var (a, b, c) in toRasterize ) Rasterize( a, b, c, size, nearest, slots, luxels, tangents, sources ); }, cancel.Token );
+		var rasterized = System.Threading.Tasks.Task.Run( () =>
+		{
+			// A chart under a luxel across has no area in the lightmap, so it's lit from its triangles in space
+			var thin = new List<(BakeVertex A, BakeVertex B, BakeVertex C)>();
+
+			foreach ( var (a, b, c) in toRasterize )
+			{
+				if ( a.Uv.y == b.Uv.y && b.Uv.y == c.Uv.y ) thin.Add( (a, b, c) );
+				else Rasterize( a, b, c, size, nearest, slots, luxels, tangents, sources );
+			}
+
+			// The first to claim a luxel keeps it, so the largest triangle of a chart owns it
+			thin.Sort( ( x, y ) => Vector3.Cross( y.B.Position - y.A.Position, y.C.Position - y.A.Position ).LengthSquared
+				.CompareTo( Vector3.Cross( x.B.Position - x.A.Position, x.C.Position - x.A.Position ).LengthSquared ) );
+
+			foreach ( var (a, b, c) in thin )
+				RasterizeThin( a, b, c, luxelSize, size, nearest, slots, luxels, tangents, sources );
+		}, cancel.Token );
 		using var bvh = await System.Threading.Tasks.Task.Run( () => new Bvh( CollectionsMarshal.AsSpan( vertices ) ), cancel.Token );
 		await rasterized;
 		cancel.Token.ThrowIfCancellationRequested();
@@ -933,21 +954,112 @@ public sealed partial class BakedLightmap : ISceneCompile
 				};
 
 				var tangent = ta * weights.x + tb * weights.y + tc * weights.z;
-
-				if ( slots[pixel] < 0 )
-				{
-					slots[pixel] = luxels.Count;
-					luxels.Add( luxel );
-					tangents.Add( tangent );
-					sources.Add( source );
-				}
-				else
-				{
-					luxels[slots[pixel]] = luxel;
-					tangents[slots[pixel]] = tangent;
-					sources[slots[pixel]] = source;
-				}
+				Store( pixel, luxel, tangent, source, slots, luxels, tangents, sources );
 			}
+		}
+	}
+
+	static void Store( int pixel, Luxel luxel, Vector4 tangent, int source, int[] slots, List<Luxel> luxels, List<Vector4> tangents, List<int> sources )
+	{
+		if ( slots[pixel] < 0 )
+		{
+			slots[pixel] = luxels.Count;
+			luxels.Add( luxel );
+			tangents.Add( tangent );
+			sources.Add( source );
+		}
+		else
+		{
+			luxels[slots[pixel]] = luxel;
+			tangents[slots[pixel]] = tangent;
+			sources[slots[pixel]] = source;
+		}
+	}
+
+	/// <summary>
+	/// Give a triangle of a chart one luxel high, or one luxel in all, its luxels. The chart has no area in the lightmap,
+	/// so each luxel is lit from the middle of the line across the triangle where it lies.
+	/// </summary>
+	static void RasterizeThin( BakeVertex a, BakeVertex b, BakeVertex c, float luxelSize, Vector2Int size, float[] nearest, int[] slots, List<Luxel> luxels, List<Vector4> tangents, List<int> sources )
+	{
+		var (pa, na, ta, ua) = a;
+		var (pb, nb, tb, ub) = b;
+		var (pc, nc, tc, uc) = c;
+
+		var y = (int)MathF.Floor( ua.y );
+		if ( y < 0 || y >= size.y ) return;
+
+		var min = MathF.Min( ua.x, MathF.Min( ub.x, uc.x ) );
+		var max = MathF.Max( ua.x, MathF.Max( ub.x, uc.x ) );
+
+		var cross = Vector3.Cross( pb - pa, pc - pa );
+		var face = cross.Normal;
+		if ( Vector3.Dot( face, na + nb + nc ) < 0 ) face = -face;
+
+		// The way the row runs over the surface. A chart that is one point in the lightmap has none, so along an edge
+		var along = (ub.x - ua.x) * Vector3.Cross( cross, pa - pc ) + (uc.x - ua.x) * Vector3.Cross( cross, pb - pa );
+		var du = (max > min ? along.Normal : (pb - pa).Normal) * luxelSize;
+		var dv = Vector3.Cross( face, du );
+
+		var x0 = Math.Max( 0, (int)MathF.Floor( min - 0.5f ) );
+		var x1 = Math.Min( size.x - 1, (int)MathF.Floor( max + 0.5f ) );
+
+		for ( int x = x0; x <= x1; x++ )
+		{
+			var pixel = y * size.x + x;
+			var centre = x + 0.5f;
+			var u = Math.Clamp( centre, min, max );
+			var distance = MathF.Abs( centre - u );
+
+			// A bilinear tap along the row reaches a luxel less than one away. The row above and below are never tapped
+			if ( distance >= 1 || distance >= nearest[pixel] ) continue;
+			nearest[pixel] = distance;
+
+			var source = -1;
+			if ( distance > 0 )
+			{
+				var sx = (int)MathF.Floor( u + (u - centre) / distance * 0.75f );
+				if ( sx >= 0 && sx < size.x ) source = y * size.x + sx;
+			}
+
+			var weights = Across( u, ua.x, ub.x, uc.x );
+
+			var luxel = new Luxel
+			{
+				Position = pa * weights.x + pb * weights.y + pc * weights.z,
+				Normal = (na * weights.x + nb * weights.y + nc * weights.z) is var normal && normal.LengthSquared > 1e-6f ? normal.Normal : face,
+				Du = du,
+				Dv = dv,
+				Pixel = (uint)(x | y << 16),
+				Thin = 1,
+			};
+
+			Store( pixel, luxel, ta * weights.x + tb * weights.y + tc * weights.z, source, slots, luxels, tangents, sources );
+		}
+	}
+
+	/// <summary>
+	/// Barycentric weights of the middle of the line across a triangle where its lightmap u is <paramref name="u"/>.
+	/// All three equal is a chart one luxel across, so its centroid.
+	/// </summary>
+	internal static Vector3 Across( float u, float ua, float ub, float uc )
+	{
+		var sum = Vector3.Zero;
+		var hits = 0;
+
+		Edge( ua, ub, new Vector3( 1, 0, 0 ), new Vector3( 0, 1, 0 ) );
+		Edge( ub, uc, new Vector3( 0, 1, 0 ), new Vector3( 0, 0, 1 ) );
+		Edge( uc, ua, new Vector3( 0, 0, 1 ), new Vector3( 1, 0, 0 ) );
+
+		return hits > 0 ? sum / hits : new Vector3( 1 / 3f );
+
+		void Edge( float from, float to, Vector3 fromWeights, Vector3 toWeights )
+		{
+			if ( from == to || (u - from) * (u - to) > 0 ) return;
+
+			var t = (u - from) / (to - from);
+			sum += fromWeights * (1 - t) + toWeights * t;
+			hits++;
 		}
 	}
 

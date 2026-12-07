@@ -2,10 +2,14 @@ namespace Sandbox.Rendering;
 
 /// <summary>
 /// Lightmap coordinates for any triangles. Neighbours facing nearly the same way share a flat chart, so a wall of many
-/// faces is one chart with no seams, and the charts are packed in rows with a luxel of padding around each.
+/// faces is one chart with no seams, and the charts are packed in rows with a luxel of padding around each. A chart
+/// under a luxel takes one luxel with no padding.
 /// </summary>
 internal static class LightmapUnwrap
 {
+	// Layout 0 pads every chart, layout 1 gives a chart no more than a luxel down one row with no padding there, and one no more than a luxel across a single luxel
+	public const int Layout = 1;
+
 	// Within 45 degrees of the triangle a chart grew from, so nothing is stretched by more than 1.41
 	const float ChartCone = 0.7071f;
 
@@ -18,15 +22,20 @@ internal static class LightmapUnwrap
 	/// <summary>
 	/// Where each corner is in the lightmap, in luxels of a size, and the size the charts fill.
 	/// </summary>
-	public static Vector2[] Pack( Charts charts, float luxelSize, out Vector2Int size )
+	public static Vector2[] Pack( Charts charts, float luxelSize, int layout, out Vector2Int size )
 	{
-		var placed = ShelfPack( Sizes( charts, luxelSize ), out size );
+		var sizes = Sizes( charts, luxelSize, layout );
+		var placed = ShelfPack( sizes, out size );
 		var uvs = new Vector2[charts.Uvs.Length];
 
 		for ( int i = 0; i < uvs.Length; i++ )
 		{
 			var chart = charts.Chart[i / 3];
-			if ( chart >= 0 ) uvs[i] = charts.Uvs[i] / luxelSize + new Vector2( 1, 1 ) + placed[chart];
+			if ( chart < 0 ) continue;
+
+			var uv = charts.Uvs[i] / luxelSize + new Vector2( 1, 1 );
+			uv = new Vector2( sizes[chart].x == 1 ? 0.5f : uv.x, sizes[chart].y == 1 ? 0.5f : uv.y );
+			uvs[i] = uv + placed[chart];
 		}
 
 		return uvs;
@@ -35,14 +44,20 @@ internal static class LightmapUnwrap
 	/// <summary>
 	/// The size charts fill in luxels of a size, without placing any corner.
 	/// </summary>
-	public static Vector2Int Size( Charts charts, float luxelSize )
+	public static Vector2Int Size( Charts charts, float luxelSize, int layout )
 	{
-		ShelfPack( Sizes( charts, luxelSize ), out var size );
+		ShelfPack( Sizes( charts, luxelSize, layout ), out var size );
 		return size;
 	}
 
-	static Vector2Int[] Sizes( Charts charts, float luxelSize ) => Array.ConvertAll( charts.Extents,
-		x => new Vector2Int( (int)MathF.Ceiling( x.x / luxelSize ) + 2, (int)MathF.Ceiling( x.y / luxelSize ) + 2 ) );
+	static Vector2Int[] Sizes( Charts charts, float luxelSize, int layout ) => Array.ConvertAll( charts.Extents, x =>
+	{
+		var across = (int)MathF.Ceiling( x.x / luxelSize );
+		var down = (int)MathF.Ceiling( x.y / luxelSize );
+
+		if ( layout == 0 || down > 1 ) return new Vector2Int( across + 2, down + 2 );
+		return across > 1 ? new Vector2Int( across + 2, 1 ) : new Vector2Int( 1, 1 );
+	} );
 
 	/// <summary>
 	/// Split triangles, three corners each in the units a luxel is measured in, into charts. It's the slow part of

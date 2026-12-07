@@ -93,6 +93,12 @@ public sealed partial class BakedLightmap
 	public float LuxelSize { get; set { field = value; Refresh(); } }
 
 	/// <summary>
+	/// How the last bake sized and placed charts. A bake saved before there was more than one way reads 0.
+	/// </summary>
+	[Property, Hide]
+	public int Layout { get; set { field = value; Refresh(); } }
+
+	/// <summary>
 	/// The textures the last bake made. Every mesh and model with a place in the lightmap is lit from them.
 	/// </summary>
 	[Property, Hide]

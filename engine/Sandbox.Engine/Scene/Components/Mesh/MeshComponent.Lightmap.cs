@@ -16,7 +16,7 @@ public sealed partial class MeshComponent
 	// The mesh is rebuilt for it on its next update
 	internal void UpdateLightmap()
 	{
-		Mesh?.SetLightmap( Lightmap?.LuxelSize ?? 0, LightmapOffset ?? default, WorldScale );
+		Mesh?.SetLightmap( Lightmap?.LuxelSize ?? 0, Lightmap?.Layout ?? 0, LightmapOffset ?? default, WorldScale );
 
 		if ( !_sceneObject.IsValid() ) return;
 
