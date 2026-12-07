@@ -150,4 +150,24 @@ public class GenericFormTests
 		Assert.AreEqual( "}", lines[first + 8] );
 		Assert.AreEqual( "#if D_B", lines[first + 9] );
 	}
+
+	/// <summary>Every declaration on a line in a branch is hoisted, not just the first (Facepunch/sbox-public#12516).</summary>
+	[TestMethod]
+	public void DeclarationsSharingALineAreAllHoisted()
+	{
+		const string text = "DynamicCombo( D_A, 0..1, Sys( ALL ) );\nfloat4 Main( float x )\n{\n#if D_A\n\tfloat a; float2 b; a = x;\n#else\n\tfloat a; float2 b; a = 0;\n#endif\n\treturn a + b.x;\n}\n";
+		var form = GenericCombos.Transform( text, ["D_A"], [] );
+		Assert.IsNotNull( form );
+		CollectionAssert.AreEqual( new[] { "D_A" }, form.Value.Runtime.ToArray() );
+		var lines = form.Value.Text.Split( '\n' );
+		var first = Array.IndexOf( lines, "#line 1" ) + 1;
+		Assert.AreEqual( "float a; float2 b; if ( bool( D_A ) ) {", lines[first + 3] );
+		Assert.AreEqual( "\ta = x;", lines[first + 4] );
+		Assert.AreEqual( "\ta = 0;", lines[first + 6] );
+
+		// A statement after an initializer would stay in the block: the combo stays keyed
+		const string initialized = "DynamicCombo( D_A, 0..1, Sys( ALL ) );\nfloat4 Main( float x )\n{\n#if D_A\n\tfloat a = x; float2 b;\n#else\n\tfloat a = 0; float2 b;\n#endif\n\treturn a + b.x;\n}\n";
+		form = GenericCombos.Transform( initialized, ["D_A"], [] );
+		Assert.IsTrue( form is null || !form.Value.Runtime.Contains( "D_A" ) );
+	}
 }
