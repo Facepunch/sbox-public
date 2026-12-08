@@ -96,6 +96,8 @@ public sealed class MaterialTool : ToolMode
 
 		foreach ( var renderer in root.GetComponentsInChildren<ModelRenderer>() )
 		{
+			if ( renderer.GameObject.FindPlayer().IsValid() ) continue;
+
 			renderer.MaterialOverride = material;
 			renderer.GameObject.Network?.Refresh();
 		}
