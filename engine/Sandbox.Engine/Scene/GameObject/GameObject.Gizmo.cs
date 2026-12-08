@@ -189,10 +189,7 @@ public partial class GameObject
 			return;
 		}
 
-		BuildGizmoDetails();
-		HasGizmoHandle = false;
-		if ( Children.Count == 0 && _handle is null && !HasActiveGizmoComponents() && !Flags.Contains( GameObjectFlags.Bone )
-			&& !ReferenceEquals( Gizmo.Active.current.HoveredObject, this ) ) return;
+		if ( !NeedsGizmoPass() ) return;
 
 		var parentTx = Gizmo.Transform;
 
@@ -240,7 +237,9 @@ public partial class GameObject
 				if ( i >= Children.Count ) continue;
 				var child = Children[i];
 				if ( child is null ) { Children.RemoveAt( i ); continue; }
-				// This object is active and not hidden, so only the child's own state is left - Active and Tags.Has walk every ancestor
+				// Nearly every object of a big scene is a leaf with nothing to draw: drop it before the hidden checks, whose tag lookups
+				// are the costly part. Otherwise this object is active and not hidden, so only the child's own state is left - Active and Tags.Has walk every ancestor
+				if ( !child.NeedsGizmoPass() ) continue;
 				if ( !child.Enabled || child.IsNetworkCulled || child.Flags.Contains( GameObjectFlags.Hidden ) || child.Tags.Has( "hidden", false ) ) continue;
 				try { child.DrawGizmos( true ); }
 				catch ( System.Exception e ) { Log.Warning( e, $"Exception when calling DrawGizmos on {child}" ); }
@@ -259,6 +258,17 @@ public partial class GameObject
 				if ( go.Flags.Contains( GameObjectFlags.Hidden ) || go.Tags.Has( "hidden" ) ) return false;
 			return true;
 		}
+	}
+
+	/// <summary>
+	/// False when the object draws nothing and has no children to walk: no handle, no active gizmo component, not a bone, not hovered.
+	/// </summary>
+	bool NeedsGizmoPass()
+	{
+		BuildGizmoDetails();
+		HasGizmoHandle = false;
+		return Children.Count > 0 || _handle is not null || HasActiveGizmoComponents() || Flags.Contains( GameObjectFlags.Bone )
+			|| ReferenceEquals( Gizmo.Active.current.HoveredObject, this );
 	}
 
 	bool HasActiveGizmoComponents()
