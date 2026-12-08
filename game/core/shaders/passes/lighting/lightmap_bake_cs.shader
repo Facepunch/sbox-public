@@ -76,7 +76,8 @@ float g_flOcclusionDistance < Attribute( "OcclusionDistance" ); >;
 
 int g_nLuxelOffset < Attribute( "LuxelOffset" ); >;
 int g_nLuxelCount < Attribute( "LuxelCount" ); >;
-int g_nLightCount < Attribute( "LightCount" ); >;
+int g_nLightCount < Attribute( "LightCount" ); >;	// The lights a luxel's channels address, first in Lights
+int g_nLightTotal < Attribute( "LightTotal" ); >;	// And the static lights past them, which are baked into the irradiance
 int g_nLightmapWidth < Attribute( "LightmapWidth" ); >;
 int g_nLightmapHeight < Attribute( "LightmapHeight" ); >;
 int g_nPass < Attribute( "Pass" ); >;
@@ -189,24 +190,50 @@ float Visibility( uint nLight, float3 vPosition, float3 vToLight, float flDistan
 	return Bvh::Occluded( vPosition, vRay / flLength, flLength - RAY_BIAS ) ? 0.0 : 1.0;
 }
 
-// What every static light gives a surface, before its albedo
-float3 DirectLight( float3 vPosition, float3 vNormal, inout uint nState )
+float LightLuminance( float3 vColour )
 {
-	float3 vLight = float3( 0.0, 0.0, 0.0 );
+	return dot( vColour, float3( 0.2126, 0.7152, 0.0722 ) );
+}
 
-	for ( int l = 0; l < g_nLightCount; l++ )
+// What one of the lights from nFirst to nEnd gives a surface, before its albedo. It's picked by how much each gives here, as
+// vrad picks from its light importance tree, so a hit costs one shadow ray however many lights there are. Weighted by the
+// chance it was picked, the average over passes is all of them
+float3 SampleLights( int nFirst, int nEnd, float3 vPosition, float3 vNormal, inout uint nState )
+{
+	float flTotal = 0.0;
+	int nChosen = -1;
+	float3 vChosenToLight = float3( 0.0, 0.0, 1.0 );
+	float flChosenDistance = 0.0;
+
+	for ( int l = nFirst; l < nEnd; l++ )
 	{
 		float3 vToLight;
 		float flDistance;
 		const float flStrength = Attenuation( l, vPosition, vToLight, flDistance );
-		const float flNDotL = dot( vNormal, vToLight );
-		if ( flStrength <= 0.0 || flNDotL <= 0.0 )
+		const float flWeight = LightLuminance( Lights[l].Color ) * flStrength * max( 0.0, dot( vNormal, vToLight ) );
+		if ( flWeight <= 0.0 )
 			continue;
 
-		vLight += Lights[l].Color * ( flStrength * flNDotL * Visibility( l, vPosition, vToLight, flDistance, float2( Random( nState ), Random( nState ) ) * 2.0 - 1.0 ) );
+		flTotal += flWeight;
+		if ( Random( nState ) * flTotal < flWeight )
+		{
+			nChosen = l;
+			vChosenToLight = vToLight;
+			flChosenDistance = flDistance;
+		}
 	}
 
-	return vLight;
+	if ( nChosen < 0 )
+		return float3( 0.0, 0.0, 0.0 );
+
+	const float flVisible = Visibility( nChosen, vPosition, vChosenToLight, flChosenDistance, float2( Random( nState ), Random( nState ) ) * 2.0 - 1.0 );
+	return Lights[nChosen].Color * ( flTotal * flVisible / LightLuminance( Lights[nChosen].Color ) );
+}
+
+// What every static light gives a surface, before its albedo
+float3 DirectLight( float3 vPosition, float3 vNormal, inout uint nState )
+{
+	return SampleLights( 0, g_nLightTotal, vPosition, vNormal, nState );
 }
 
 // Reuse accumulated static-light strengths at lightmapped hits. Trace the lights directly if the hit has no baked luxel
@@ -555,6 +582,8 @@ void TakeFromBeside( uint nThread, bool bInside, inout float3 vGlow, inout float
 	}
 
 	TakeFromBeside( nThread, bBack && bSurface, vGlow, vAlbedo, nSlot, vLit, vStrengths );
+	// The static lights with no channel give a luxel their light here, into every layer: it reaches it with no bounce at all
+	const float3 vExtra = SampleLights( g_nLightCount, g_nLightTotal, vOrigin, luxel.Normal, nState );
 	float3 vRadiance = vGlow;
 
 	OutStrengths[nLuxel] += vStrengths;
@@ -565,11 +594,11 @@ void TakeFromBeside( uint nThread, bool bInside, inout float3 vGlow, inout float
 	for ( int b = 0; b < g_nBounces; b++ )
 	{
 		const uint nLayer = (uint)b * (uint)g_nLuxelCount;
-		OutBounces[nLayer + nLuxel] += float4( vRadiance, 0.0 );
+		OutBounces[nLayer + nLuxel] += float4( vRadiance + vExtra, 0.0 );
 		vRadiance = vGlow + vAlbedo * ( vLit + ( nSlot >= 0 ? OutBounces[nLayer + nSlot].rgb / float( g_nPass ) : float3( 0.0, 0.0, 0.0 ) ) );
 	}
 
-	OutIrradiance[nLuxel] += float4( vRadiance, bSurface ? flOpen : float( bBack ) );
+	OutIrradiance[nLuxel] += float4( vRadiance + vExtra, bSurface ? flOpen : float( bBack ) );
 	const float flBrightness = dot( vRadiance, float3( 0.2126, 0.7152, 0.0722 ) );
 	OutDirection[nLuxel] += float4( vFirst * flBrightness, flBrightness * flBrightness );
 }

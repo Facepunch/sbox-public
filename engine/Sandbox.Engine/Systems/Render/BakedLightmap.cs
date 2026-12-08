@@ -113,7 +113,7 @@ public sealed partial class BakedLightmap
 			Refresh();
 			foreach ( var light in Scene.GetAll<Light>() )
 			{
-				if ( light.BakeLightIndex >= 0 )
+				if ( light.BakeLightIndex >= 0 || light.BakedIntoIrradiance )
 					light.UpdateBakedLightIndex();
 			}
 
