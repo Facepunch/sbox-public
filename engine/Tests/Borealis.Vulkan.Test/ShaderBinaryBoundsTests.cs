@@ -13,7 +13,7 @@ public class ShaderBinaryBoundsTests
 {
 	static byte[] Entry( Action<BinaryWriter> payload ) => ShaderCacheFile.Write( "key", [], payload );
 
-	static bool ReadStage( byte[] entry, out CompiledPassStage stage )
+	static bool ReadStage( ReadOnlyMemory<byte> entry, out CompiledPassStage stage )
 		=> ShaderCacheFile.TryRead( entry, "key", x => x, ( r, dependencies ) => ShaderBinary.ReadPassStage( r, dependencies, false ), out stage );
 
 	static bool ReadShader( byte[] entry, out CompiledShader shader )
@@ -69,6 +69,29 @@ public class ShaderBinaryBoundsTests
 		var cut = entry[..(at + 4 + length / 2)];
 		BitConverter.GetBytes( length / 2 ).CopyTo( cut, at );
 		Assert.IsFalse( ReadStage( cut, out _ ) );
+	}
+
+	/// <summary>An entry cut off anywhere, header or payload, misses rather than throws.</summary>
+	[TestMethod]
+	public void EntriesCutAnywhereMiss()
+	{
+		var entry = Entry( w => ShaderBinary.WritePassStage( w, new CompiledPassStage { Stage = Stage(), ThreadGroupSize = (8, 8, 1) } ) );
+		for ( int i = 0; i < entry.Length; i++ )
+			Assert.IsFalse( ReadStage( entry.AsMemory( 0, i ), out _ ), $"cut to {i} of {entry.Length} bytes" );
+	}
+
+	/// <summary>An entry in the middle of a larger buffer (as a <see cref="SlangOutput"/> holds them) reads only its own bytes.</summary>
+	[TestMethod]
+	public void EntriesWithinALargerBufferLoad()
+	{
+		var entry = Entry( w => ShaderBinary.WritePassStage( w, new CompiledPassStage { Stage = Stage(), ThreadGroupSize = (8, 8, 1) } ) );
+		var buffer = new byte[entry.Length + 64];
+		Array.Fill( buffer, (byte)0xCD );
+		entry.CopyTo( buffer, 32 );
+
+		Assert.IsTrue( ReadStage( buffer.AsMemory( 32, entry.Length ), out var stage ) );
+		CollectionAssert.AreEqual( Stage().Spirv, stage.Stage.Spirv );
+		Assert.IsFalse( ReadStage( buffer.AsMemory( 32, entry.Length - 1 ), out _ ), "one byte short" );
 	}
 
 	[TestMethod]

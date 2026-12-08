@@ -70,9 +70,18 @@ internal static class Bootstrap
 		Application.Initialize( appDict.IsDedicatedServer(), appDict.IsConsoleApp(), appDict.IsInToolsMode(), appDict.IsInTestMode(), EngineGlobal.IsRetail() );
 		InitFileSystem( rootFolder ?? EngineGlobal.GetGameRootFolder() );
 		DLLImportResolver.SetupResolvers();
+		Compiler.Profile = OpenCompilerScope;
 
 		if ( startupTimestamp != 0 && Api.Events.Enabled && !Application.IsEditor && !Application.IsHeadless && !Application.IsDedicatedServer && !Application.IsBenchmark && !Application.IsUnitTest )
 			StartupMenu = new StartupMenuTiming();
+	}
+
+	static DisposeAction OpenCompilerScope( string name, string file, int line )
+	{
+		if ( !Sandbox.Diagnostics.Profiler.ScopesActive ) return default;
+		return EndOnDispose( new ProfileScope( name, file, line ).BeginToken() );
+
+		static DisposeAction EndOnDispose( ulong token ) => new( () => ProfileScope.End( token ) );
 	}
 
 	static Task preparedTypeLibraries;

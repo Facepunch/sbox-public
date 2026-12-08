@@ -12,6 +12,11 @@ public sealed partial class PlayerData : Component
 	/// </summary>
 	[Sync( SyncFlags.FromHost )] public NetList<string> Permissions { get; set; } = new();
 
+	/// <summary>
+	/// The weapons this player last carried, for Re-equip Last. Host only, kept for this game.
+	/// </summary>
+	internal string LastLoadout { get; set; }
+
 	protected override void OnStart()
 	{
 		// runs on join, after a host change and after loading a save

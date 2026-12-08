@@ -12,6 +12,11 @@ public partial class Package
 	public ulong WorkshopId => GetCachedMeta<ulong>( "WorkshopId", 0 );
 
 	/// <summary>
+	/// The Workshop item ID of the package with this ident, or 0 if it isn't on the Workshop or we don't have its full info.
+	/// </summary>
+	internal static ulong GetWorkshopId( string ident ) => TryGetCached( ident, out var package, false ) ? package.WorkshopId : 0;
+
+	/// <summary>
 	/// Are this package's files installed from its Steam Workshop item, rather than downloaded from the backend?
 	/// Only games and addons - clothing has a workshop item too, but its files are on the backend.
 	/// </summary>

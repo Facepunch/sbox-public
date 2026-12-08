@@ -12,28 +12,31 @@ partial class Compiler
 	private const string CompilerExtraPath = Sandbox.Generator.Processor.CompilerExtraPath;
 
 	/// <summary>
-	/// Collect all of the code that should compiled into this assembly
+	/// Collect the C# and Razor files for this assembly.
 	/// </summary>
-	private void GetSyntaxTree( CodeArchive archive, CSharpParseOptions options )
+	private List<CodeArchive.SourceFile> CollectSourceFiles( CodeArchive archive, CSharpParseOptions options )
 	{
+		var sources = new List<CodeArchive.SourceFile>();
 		try
 		{
 			foreach ( var location in SourceLocations )
 			{
-				CollectFromFilesystem( location, archive, options );
+				CollectFromFilesystem( location, archive, sources, options );
 			}
 		}
 		catch ( System.Exception e )
 		{
 			Log.Warning( e, e.Message );
 		}
+
+		return sources;
 	}
 
-	private SyntaxTree GetGeneratedCode( CSharpParseOptions options )
+	private CodeArchive.SourceFile GetGeneratedSource()
 	{
 		var source = GeneratedCode.ToString().ReplaceLineEndings( "\n" );
 		source += "\n[assembly: System.Runtime.Versioning.TargetFramework( \".NETCoreApp,Version=v9.0\", FrameworkDisplayName = \".NET 9.0\" )]";
-		return CSharpSyntaxTree.ParseText( source, options, CompilerExtraPath, Encoding.UTF8 );
+		return new( CompilerExtraPath, source );
 	}
 
 	/// <summary>
@@ -94,7 +97,7 @@ partial class Compiler
 		return null;
 	}
 
-	void CollectFromFilesystem( BaseFileSystem filesystem, CodeArchive targetArchive, CSharpParseOptions options )
+	void CollectFromFilesystem( BaseFileSystem filesystem, CodeArchive targetArchive, List<CodeArchive.SourceFile> sources, CSharpParseOptions options )
 	{
 		var files = filesystem.FindFile( "/", "*.*", true );
 
@@ -141,62 +144,39 @@ partial class Compiler
 				physicalPath = localPath;
 			}
 
-			if ( localPath.EndsWith( ".razor", StringComparison.OrdinalIgnoreCase ) )
+			if ( isAdditionalFile )
 			{
 				lock ( targetArchive.AdditionalFiles )
 				{
 					targetArchive.AdditionalFiles.Add( new CodeArchive.AdditionalFile( contents, localPath ) );
 				}
 				targetArchive.FileHashMap[localPath] = hash;
+				return;
 			}
 
-			if ( localPath.EndsWith( ".cs", StringComparison.OrdinalIgnoreCase ) )
+			var directive = GetReplacementDirective( localPath );
+			if ( !string.IsNullOrEmpty( directive ) )
+				contents = $"#if {directive}\r\n{contents}\r\n#endif";
+
+			targetArchive.FileHashMap[physicalPath] = hash;
+			SyntaxTree tree = null;
+			if ( string.IsNullOrEmpty( directive ) && oldTrees?.TryGetValue( physicalPath, out var existing ) == true )
 			{
-				var sourceText = SourceText.From( contents, Encoding.UTF8 );
+				tree = incrementalState.FileHashMap.TryGetValue( physicalPath, out var oldHash ) && oldHash == hash
+					? existing
+					: existing.WithChangedText( SourceText.From( contents, Encoding.UTF8 ) );
+			}
+			else if ( options is not null )
+			{
+				tree = CSharpSyntaxTree.ParseText( contents, options, physicalPath, Encoding.UTF8 );
+				if ( _config.StripDisabledTextTrivia )
+					tree = StripDisabledTextTrivia( tree );
+			}
 
-				// Get base parse options
-				var fileOptions = options;
-
-				// Create syntax tree with file-specific options
-				SyntaxTree tree;
-				if ( oldTrees?.TryGetValue( physicalPath, out var existing ) ?? false )
-				{
-					if ( incrementalState.FileHashMap.TryGetValue( physicalPath, out var oldHash ) && oldHash == hash )
-					{
-						// unchanged since last compile, reuse the existing tree
-						tree = existing;
-					}
-					else
-					{
-						// file content changed, create a new tree with the modified text
-						tree = existing.WithChangedText( sourceText );
-					}
-				}
-				else
-				{
-					tree = CSharpSyntaxTree.ParseText( text: sourceText, options: fileOptions, path: physicalPath );
-
-					if ( _config.StripDisabledTextTrivia )
-						tree = StripDisabledTextTrivia( tree );
-				}
-
-				// Handle replacements if needed
-				var directive = GetReplacementDirective( localPath );
-				if ( !string.IsNullOrEmpty( directive ) )
-				{
-					var wrappedText = $"#if {directive}\r\n{sourceText}\r\n#endif";
-					var wrappedSourceText = SourceText.From( wrappedText, Encoding.UTF8 );
-					tree = CSharpSyntaxTree.ParseText( wrappedSourceText, fileOptions, physicalPath );
-
-					if ( _config.StripDisabledTextTrivia )
-						tree = StripDisabledTextTrivia( tree );
-				}
-
-				lock ( targetArchive.SyntaxTrees )
-				{
-					targetArchive.SyntaxTrees.Add( tree );
-				}
-				targetArchive.FileHashMap[physicalPath] = hash;
+			var file = tree is null ? new CodeArchive.SourceFile( physicalPath, contents ) : CodeArchive.SourceFile.FromTree( tree );
+			lock ( sources )
+			{
+				sources.Add( file );
 			}
 		} );
 	}

@@ -187,6 +187,12 @@ public static class Application
 	internal static string GameIdent { get; set; }
 
 	/// <summary>
+	/// The running game's Workshop item ID, which the backend's game services (stats, leaderboards, achievements,
+	/// database) know it by. 0 if no game is running or it isn't on the Workshop - it gets no services.
+	/// </summary>
+	internal static ulong GameId => GamePackage?.WorkshopId ?? 0;
+
+	/// <summary>
 	/// The map the running game launched on, or null if it launched without one.
 	/// </summary>
 	internal static MapReference Map { get; set; }

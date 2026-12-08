@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Intruder Alarm 1",
       "Type": "model",
@@ -14,7 +14,6 @@
       "Mounts": null,
       "IsStandaloneOnly": false,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/intruder_alarm_1/intruder_alarm_1.vmdl",
         "Summary": "",
         "Description": "An intruder alarm, usually put on shop facades",
         "Public": true,

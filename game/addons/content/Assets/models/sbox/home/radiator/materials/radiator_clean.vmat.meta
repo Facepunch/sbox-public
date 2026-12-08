@@ -6,6 +6,7 @@
       "Title": "Radiator Clean",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "radiatorclean",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/home/radiator/materials/radiator_clean.vmat"
       }
     },
     "HammerAutoPackageReferences": null

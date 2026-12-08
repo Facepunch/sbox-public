@@ -382,6 +382,11 @@ public static partial class Json
 	private static bool scriptDeserializationDisabled;
 
 	/// <summary>
+	/// Whether deferred values must be validated before the current untrusted read completes.
+	/// </summary>
+	internal static bool IsScriptDeserializationDisabled => scriptDeserializationDisabled;
+
+	/// <summary>
 	/// Throws if we're in a <see cref="DisableScriptDeserialization"/> block.
 	/// </summary>
 	internal static void AssertCanDeserializeScripts()

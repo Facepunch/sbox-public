@@ -776,20 +776,6 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 
 		if ( !Application.IsDedicatedServer && !Application.IsStandalone )
 		{
-			// Get the stats ready
-			var s = Sandbox.Services.Stats.GetGlobalStats( ident );
-			if ( !s.IsRefreshing )
-			{
-				_ = s.Refresh();
-			}
-
-			// get the local stats too
-			var playerStats = Sandbox.Services.Stats.GetLocalPlayerStats( ident );
-			if ( !playerStats.IsRefreshing )
-			{
-				_ = playerStats.Refresh();
-			}
-
 			await Task.Yield();
 			LoadingScreen.Title ??= "Loading..";
 
@@ -803,6 +789,20 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 					LoadingScreen.Media = package.LoadingScreen.MediaUrl;
 					LoadingScreen.Package = package;
 				}
+			}
+
+			// Get the stats ready. They find the game by its Workshop ID, so this needs the fetched package.
+			var s = Sandbox.Services.Stats.GetGlobalStats( ident );
+			if ( !s.IsRefreshing )
+			{
+				_ = s.Refresh();
+			}
+
+			// get the local stats too
+			var playerStats = Sandbox.Services.Stats.GetLocalPlayerStats( ident );
+			if ( !playerStats.IsRefreshing )
+			{
+				_ = playerStats.Refresh();
 			}
 		}
 

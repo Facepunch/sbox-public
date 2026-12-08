@@ -562,7 +562,7 @@ public partial class Scene : GameObject
 		if ( onMainThread )
 		{
 			BorealisVulkanRenderBackend.JoinRenderThread();
-			TakeRenderSnapshots();
+			CaptureRenderSnapshots();
 			Signal( GameObjectSystem.Stage.PrepareRender );
 		}
 

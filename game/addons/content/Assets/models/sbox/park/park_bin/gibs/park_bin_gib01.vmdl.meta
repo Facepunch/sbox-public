@@ -19,8 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/park/park_bin/gibs/park_bin_gib01.vmdl",
-        "ParentPackage": "facepunch.sbox_content"
       }
     }
   }

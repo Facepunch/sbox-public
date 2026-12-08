@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Wiring Junction Small",
       "Type": "model",
@@ -14,7 +14,6 @@
       "Mounts": null,
       "IsStandaloneOnly": false,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/wiring/wiring_junction_small.vmdl",
         "Summary": "",
         "Description": "",
         "Public": true,

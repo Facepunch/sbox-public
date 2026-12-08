@@ -461,7 +461,8 @@ internal static partial class PackageManager
 
 					// Create a compiler for it
 					var compiler = group.GetOrCreateCompiler( archive.CompilerName );
-					compiler.UpdateFromArchive( archive );
+					Project.ConfigureAssemblyCache( compiler );
+					compiler.UpdateFromArchive( archive, bytes );
 					LoadingScreen.Subtitle = System.IO.Path.GetFileName( file );
 					await Task.Yield();
 				}

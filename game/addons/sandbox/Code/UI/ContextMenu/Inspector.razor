@@ -74,12 +74,12 @@
 
         SelectObject( target );
 
-        var ev = new IContextMenuEvent.Event( target );
-        Scene.RunEvent<IContextMenuEvent>( listener => listener.PopulateContextMenu( ev ) );
-        if ( !ev.Options.Any() ) return;
-
-        var menu = new Sandbox.UI.Menu();
-        ev.Populate( menu );
+        var menu = ContextMenuProviders.Build( target );
+        if ( !menu.HasOptions )
+        {
+            menu.Delete( true );
+            return;
+        }
 
         menu.Open( this, Popup.PositionMode.UnderMouse );
     }

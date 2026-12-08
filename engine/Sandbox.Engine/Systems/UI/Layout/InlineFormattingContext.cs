@@ -212,7 +212,8 @@ internal sealed class InlineFormattingContext : IInlineContent, IDisposable
 				bool space = rune.Value is ' ' or '\t' or '\r' or '\n' or '\f';
 				if ( !space || !previousSpace )
 				{
-					text.Append( space ? " " : rune.ToString() );
+					if ( space ) text.Append( ' ' );
+					else text.Append( rune );
 					mapping.Add( (offset, end) );
 				}
 				else if ( mapping.Count > 0 )

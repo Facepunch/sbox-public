@@ -53,7 +53,11 @@ public partial class CompilerTest
 
 		using var producer = new CompileGroup( "Cache producer" );
 		var source = producer.CreateCompiler( "test", codePath, settings );
+		source.UseAbsoluteSourcePaths = false;
+		source.PrepareCacheKey = true;
 		Assert.IsTrue( await producer.BuildAsync(), producer.BuildResult.BuildDiagnosticsString() );
+
+		var key = source.Output.CacheKey;
 
 		// Simulate a DLL stamped by a build process that had already compiled more assemblies.
 		var cachedVersion = new System.Version( 0, 0, source.Output.Version.Build + 5, 0 );
@@ -64,14 +68,24 @@ public partial class CompilerTest
 
 		using var client = new CompileGroup( "Cache consumer" );
 		var local = client.CreateCompiler( "test", codePath, settings );
-		local.LoadCachedAssembly = ( _, _ ) => cachedBytes;
-		Assert.IsTrue( await client.BuildAsync(), client.BuildResult.BuildDiagnosticsString() );
-		Assert.AreSame( cachedBytes, local.Output.AssemblyData );
-		Assert.AreEqual( cachedVersion, local.Output.Version );
+		local.UseAbsoluteSourcePaths = false;
+		var root = Directory.CreateTempSubdirectory();
+		try
+		{
+			AssemblyDiskCache.Write( root.FullName, key, cachedBytes );
+			local.DiskCache = new AssemblyDiskCache( root.FullName, null );
+			Assert.IsTrue( await client.BuildAsync(), client.BuildResult.BuildDiagnosticsString() );
+			CollectionAssert.AreEqual( cachedBytes, local.Output.AssemblyData );
+			Assert.AreEqual( cachedVersion, local.Output.Version );
 
-		local.MarkForRecompile();
-		Assert.IsTrue( await client.BuildAsync(), client.BuildResult.BuildDiagnosticsString() );
-		Assert.IsTrue( local.Output.Version > cachedVersion );
+			local.MarkForRecompile();
+			Assert.IsTrue( await client.BuildAsync(), client.BuildResult.BuildDiagnosticsString() );
+			Assert.IsTrue( local.Output.Version > cachedVersion );
+		}
+		finally
+		{
+			root.Delete( true );
+		}
 	}
 
 	/// <summary>

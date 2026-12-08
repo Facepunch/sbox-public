@@ -25,14 +25,14 @@ internal static partial class Api
 		[Obsolete( "This is obsolete. Just flush now." )]
 		public static Task FlushWithBookmarkAsync( string package, bool useBookmark, CancellationToken token )
 		{
-			return FlushAsync( package, token );
+			return FlushAsync( token );
 		}
 
 		/// <summary>
 		/// Flush the stats and wait until they have been ingested by the backend, 
 		/// at which point they should be available in stats and leaderboard queries.
 		/// </summary>
-		public static async Task FlushAsync( string package, CancellationToken token )
+		public static async Task FlushAsync( CancellationToken token )
 		{
 			// no pending stats, and we flushed over 5 seconds ago
 			// so seems like they should be available by now.
@@ -169,9 +169,11 @@ internal static partial class Api
 			return true;
 		}
 
-		public static void AddIncrement( string package, string statname, double value, Dictionary<string, object> data )
+		public static void AddIncrement( ulong gameId, string statname, double value, Dictionary<string, object> data )
 		{
-			if ( statname is null || statname.Length <= 0 || !IsAppropriateName( statname ) ) return;
+			if ( gameId == 0 || statname is null || statname.Length <= 0 || !IsAppropriateName( statname ) ) return;
+
+			var package = gameId.ToString();
 
 			var stat = Pending.FirstOrDefault( x => x.IsIncrement && x.Package == package && x.Name == statname && x.Session == Api.SessionId.ToString() );
 			if ( stat == null )
@@ -196,9 +198,11 @@ internal static partial class Api
 			stat.Updated = DateTime.UtcNow;
 		}
 
-		public static void SetValue( string package, string statname, double value, Dictionary<string, object> data )
+		public static void SetValue( ulong gameId, string statname, double value, Dictionary<string, object> data )
 		{
-			if ( statname is null || statname.Length <= 0 || !IsAppropriateName( statname ) ) return;
+			if ( gameId == 0 || statname is null || statname.Length <= 0 || !IsAppropriateName( statname ) ) return;
+
+			var package = gameId.ToString();
 
 			Pending.RemoveAll( x => !x.IsIncrement && x.Package == package && x.Name == statname && x.Session == Api.SessionId.ToString() );
 
@@ -228,7 +232,7 @@ internal static partial class Api
 			}
 
 			/// <summary>
-			/// The package ident (lowercase [org.package])
+			/// The game's Workshop ID
 			/// </summary>
 			public string Package { get; set; }
 

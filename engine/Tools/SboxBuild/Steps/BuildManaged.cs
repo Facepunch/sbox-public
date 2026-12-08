@@ -119,7 +119,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 
 				if ( configuration == BuildConfiguration.Retail && OperatingSystem.IsWindows() )
 				{
-					BuildDisplay.Status( "Precompile the script runtime and C# parser" );
+					BuildDisplay.Status( "Publish ReadyToRun assemblies" );
 					var artifacts = Path.Combine( publishRoot, "script-runtime" );
 					if ( !Utility.RunDotnetCommand( engineDir,
 						$"publish Tools/ScriptRuntimeImages/ScriptRuntimeImages.csproj -c Release -r {launcherRid} --artifacts-path \"{artifacts}\"" ) )

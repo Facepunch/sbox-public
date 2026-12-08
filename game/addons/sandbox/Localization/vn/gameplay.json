@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Tạo trong thế giới",
     "spawner.duplication": "Nhân bản",
     "save.loading": "Đang tải bản lưu...",
-    "signal.link": "Liên kết",
-    "signal.cancel_link": "Hủy liên kết",
     "signal.linked": "Đã nối {source}: {output} với {target}: {input}",
     "signal.unlinked": "Đã ngắt {source}: {output} khỏi {target}: {input}",
     "server.limit.props": "Số đạo cụ tối đa mỗi người chơi",

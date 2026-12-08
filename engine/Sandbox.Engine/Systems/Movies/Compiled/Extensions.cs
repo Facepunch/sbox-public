@@ -136,10 +136,12 @@ public static class CompiledClipExtensions
 	/// </summary>
 	public static T Sample<T>( this IReadOnlyList<T> samples, MovieTime time, int sampleRate, IInterpolator<T>? interpolator )
 	{
+		// Before the first sample. Checked first: the frame maths can overflow near MovieTime.MinValue.
+		if ( time.IsNegative ) return samples[0];
+
 		var i0 = time.GetFrameIndex( sampleRate, out var remainder );
 		var i1 = i0 + 1;
 
-		if ( i0 < 0 ) return samples[0];
 		if ( i1 >= samples.Count ) return samples[^1];
 
 		var x0 = samples[i0];

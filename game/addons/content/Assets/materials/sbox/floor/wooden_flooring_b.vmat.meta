@@ -1,11 +1,12 @@
 {
   "guid": "0ab3eb58-00fc-0000-0401-000000000000",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Wooden Flooring b",
       "Type": "material",
       "Org": "facepunch",
+      "OrgTitle": null,
       "Ident": "woodenflooringb",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "materials/sbox/floor/wooden_flooring_b.vmat"
       }
     },
     "HammerAutoPackageReferences": null

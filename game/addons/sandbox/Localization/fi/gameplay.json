@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Luo maailmaan",
     "spawner.duplication": "Kopiointi",
     "save.loading": "Ladataan tallennusta...",
-    "signal.link": "Yhdistä",
-    "signal.cancel_link": "Peruuta yhdistäminen",
     "signal.linked": "Yhdistetty {source}: {output} kohteeseen {target}: {input}",
     "signal.unlinked": "Irrotettu {source}: {output} kohteesta {target}: {input}",
     "server.limit.props": "Enintään esineitä pelaajaa kohti",

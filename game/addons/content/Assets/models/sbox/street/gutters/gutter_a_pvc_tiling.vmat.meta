@@ -6,6 +6,7 @@
       "Title": "Gutter A Pvc Tiling",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "gutterapvctiling",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/gutters/gutter_a_pvc_tiling.vmat"
       }
     },
     "HammerAutoPackageReferences": null

@@ -298,6 +298,37 @@ public class WorkshopPackageTest
 	}
 
 	/// <summary>
+	/// Backend services know the running game by its Workshop ID. A game without one gets no services.
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	public void GameIdIsRunningGameWorkshopId()
+	{
+		static RemotePackage Game( string meta ) => new()
+		{
+			Org = new Package.Organization { Ident = "test" },
+			Ident = "game",
+			TypeName = "game",
+			Version = new PackageRevision { Meta = meta }
+		};
+
+		try
+		{
+			Assert.AreEqual( 0UL, Application.GameId );
+
+			Application.GamePackage = Game( "{\"WorkshopId\":1234}" );
+			Assert.AreEqual( 1234UL, Application.GameId );
+
+			Application.GamePackage = Game( "{}" );
+			Assert.AreEqual( 0UL, Application.GameId );
+		}
+		finally
+		{
+			Application.GamePackage = null;
+		}
+	}
+
+	/// <summary>
 	/// Published addons use Steam for their content, including when the package type uses different casing.
 	/// </summary>
 	[TestMethod]

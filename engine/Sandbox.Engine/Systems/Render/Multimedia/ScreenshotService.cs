@@ -156,8 +156,13 @@ internal static class ScreenshotService
 			return;
 		}
 
+		if ( Rendering.SceneRenderer.Current == Rendering.SceneRenderer.None )
+		{
+			Log.Warning( "No renderer available for high-res screenshot." );
+			return;
+		}
+
 		Bitmap captureBitmap = null;
-		RenderTarget renderTarget = null;
 		var previousCustomSize = camera.CustomSize;
 		var previousScreenSize = Screen.Size;
 		var screenSizeChanged = previousScreenSize != requestedSize;
@@ -173,25 +178,9 @@ internal static class ScreenshotService
 
 			ResizeUI( camera, requestedSize );
 
-			renderTarget = RenderTarget.GetEngineTemporary( width, height, ImageFormat.Default, ImageFormat.Default, RenderSettings.Instance.AntiAliasQuality, 1, "HighResScreenshot" );
-			if ( renderTarget is null )
-			{
-				Log.Warning( "Failed to create render target for high-res screenshot." );
-				return;
-			}
-
-			if ( !camera.RenderToTexture( renderTarget.ColorTarget ) )
-			{
-				Log.Warning( "Camera failed to render to texture for high-res screenshot." );
-				return;
-			}
-
-			captureBitmap = renderTarget.ColorTarget.GetBitmap( 0 );
-			if ( captureBitmap is null || !captureBitmap.IsValid )
-			{
-				Log.Warning( "Failed to read pixels from render target for high-res screenshot." );
-				return;
-			}
+			// Use the renderer's bitmap capture path, including its GPU resolve and readback.
+			captureBitmap = new Bitmap( width, height );
+			camera.RenderToBitmap( captureBitmap );
 
 			var filePath = ScreenCaptureUtility.GenerateScreenshotFilename( "png" );
 			var directory = Path.GetDirectoryName( filePath );
@@ -213,8 +202,6 @@ internal static class ScreenshotService
 		finally
 		{
 			camera.CustomSize = previousCustomSize;
-
-			renderTarget?.Dispose();
 
 			captureBitmap?.Dispose();
 

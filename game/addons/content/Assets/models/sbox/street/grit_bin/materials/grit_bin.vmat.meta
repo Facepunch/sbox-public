@@ -20,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/grit_bin/materials/grit_bin.vmat"
       }
     },
     "HammerAutoPackageReferences": null

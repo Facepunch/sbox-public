@@ -26,7 +26,7 @@ internal sealed partial class SceneBridge
 	/// render (<see cref="RenderIntoTexture"/>) into an 8-bit target the bitmap's size, unflipped, then read back and written
 	/// into the bitmap, waiting for the GPU as native does. What it draws loads before it renders, as native's does, rather
 	/// than asynchronously as the game window's models do. Inside a render block it renders as a child view does, without the
-	/// camera's stages (<see cref="RenderBitmapInBlock"/>).
+	/// camera's stages (<see cref="RenderBitmapInBlock"/>). A target bigger than 4096x4096 is freed once read back.
 	/// </summary>
 	public void RenderToBitmap( SceneCamera camera, Bitmap bitmap, in ViewSetup setup )
 	{
@@ -35,18 +35,25 @@ internal sealed partial class SceneBridge
 		var size = bitmap.Size;
 		if ( size.x <= 1 || size.y <= 1 ) return;
 
-		if ( Graphics.IsActive )
+		try
 		{
-			var target = EnsureBitmapTarget( ref Output.BitmapTarget, size, "Borealis.Vulkan bitmap" );
-			var view = setup;
-			view.FlipX = null;
-			view.FlipY = null;
-			RunWithBitmapScope( () => RenderBitmapInBlock( camera, bitmap, target, view ) );
-			return;
-		}
+			if ( Graphics.IsActive )
+			{
+				var target = EnsureBitmapTarget( ref Output.BitmapTarget, size, "Borealis.Vulkan bitmap" );
+				var view = setup;
+				view.FlipX = null;
+				view.FlipY = null;
+				RunWithBitmapScope( () => RenderBitmapInBlock( camera, bitmap, target, view ) );
+				return;
+			}
 
-		if ( !RenderBitmapTarget( gpu, camera, size, setup, bitmap, out var bitmapTarget, out _ ) ) return;
-		Write( bitmap, gpu.ReadPixels( bitmapTarget ) );
+			if ( RenderBitmapTarget( gpu, camera, size, setup, bitmap, out var bitmapTarget, out _ ) )
+				Write( bitmap, gpu.ReadPixels( bitmapTarget ) );
+		}
+		finally
+		{
+			FreeLargeBitmapTarget();
+		}
 	}
 
 	/// <summary>
@@ -99,6 +106,22 @@ internal sealed partial class SceneBridge
 
 		Write( bitmap, bytes );
 		return true;
+	}
+
+	/// <summary>Pixels above which the bitmap target is freed once read back rather than kept for the next bitmap render.</summary>
+	const long MaxKeptBitmapPixels = 4096 * 4096;
+
+	/// <summary>
+	/// Free the bitmap target when it's bigger than <see cref="MaxKeptBitmapPixels"/> (a high-res screenshot), so it isn't
+	/// held for the rest of the session.
+	/// </summary>
+	void FreeLargeBitmapTarget()
+	{
+		var output = Output;
+		if ( output.BitmapTarget is not { } target || (long)target.Width * target.Height <= MaxKeptBitmapPixels ) return;
+
+		target.Dispose();
+		output.BitmapTarget = null;
 	}
 
 	static Texture EnsureBitmapTarget( ref Texture slot, Vector2 size, string name )

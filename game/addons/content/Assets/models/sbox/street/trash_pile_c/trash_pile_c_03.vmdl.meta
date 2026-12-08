@@ -1,7 +1,7 @@
 {
   "publish": {
     "Allowed": true,
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Trash Pile c 3",
       "Type": "model",
@@ -18,7 +18,6 @@
       "PackageReferences": null,
       "EditorReferences": null,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/trash_pile_c/trash_pile_c_03.vmdl"
       }
     }
   },

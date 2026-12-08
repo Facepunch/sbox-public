@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "In der Welt erzeugen",
     "spawner.duplication": "Duplikation",
     "save.loading": "Spielstand wird geladen...",
-    "signal.link": "Verknüpfen",
-    "signal.cancel_link": "Verknüpfung abbrechen",
     "signal.linked": "{source}: {output} mit {target}: {input} verknüpft",
     "signal.unlinked": "{source}: {output} von {target}: {input} getrennt",
     "server.limit.props": "Maximale Objekte pro Spieler",

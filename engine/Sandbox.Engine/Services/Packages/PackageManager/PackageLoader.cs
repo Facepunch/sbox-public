@@ -440,7 +440,10 @@ internal sealed partial class PackageLoader : IDisposable
 		if ( dllBytes is not null )
 		{
 			PackageManager.AssemblyResolver.AddAssembly( dllBytes, assemblyName );
-			loaded.Assembly = LoadContext.LoadWithEmbeds( dllBytes, false );
+			using ( ProfileScope.Open( "Package.LoadAssemblyImage" ) )
+			{
+				loaded.Assembly = LoadContext.LoadWithEmbeds( dllBytes, false );
+			}
 			PackageManager.AssemblyResolver.TrackLoadedImage( loaded.Assembly, dllBytes );
 			loaded.Version = loaded.Assembly?.GetName().Version;
 			loaded.Name = loaded.Assembly?.GetName().Name;

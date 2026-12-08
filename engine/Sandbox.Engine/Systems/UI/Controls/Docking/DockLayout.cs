@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Text.Unicode;
 
 namespace Sandbox.UI;
 
@@ -104,13 +105,8 @@ internal sealed class DockLayout
 	public void Dock( string id, string relativeTo = null, DockPosition position = DockPosition.Center, float fraction = 0.5f, int tabIndex = -1 )
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace( id );
-		for ( var i = 0; i < id.Length; i++ )
-		{
-			if ( !char.IsSurrogate( id[i] ) ) continue;
-			if ( !char.IsSurrogatePair( id, i ) )
-				throw new ArgumentException( "Panel IDs must contain valid Unicode.", nameof( id ) );
-			i++;
-		}
+		if ( !Utf16.IsValid( id ) )
+			throw new ArgumentException( "Panel IDs must contain valid Unicode.", nameof( id ) );
 		if ( !Enum.IsDefined( position ) )
 			throw new ArgumentOutOfRangeException( nameof( position ) );
 		ValidateFraction( fraction );

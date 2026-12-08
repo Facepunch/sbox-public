@@ -1053,6 +1053,8 @@ public sealed partial class ShaderDrawer : IDisposable
 		featureKeys.Clear();
 		idsLayouts.Clear();
 		ReleasePass();
+		if ( !ownsCache ) cache?.ReleaseSlot( bindings.Slot );
+		bindings.Slot = -1;
 		if ( ownsCache ) cache?.Dispose();
 		cache = null;
 	}

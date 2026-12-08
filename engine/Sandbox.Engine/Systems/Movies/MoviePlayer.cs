@@ -180,7 +180,9 @@ public sealed partial class MoviePlayer : Component
 	{
 		if ( !IsPlaying ) return;
 
-		_position += MovieTime.FromSeconds( Time.Delta * TimeScale );
+		// Saturate: without a positive clip duration the position never rewinds.
+		var ticks = (long)_position.Ticks + MovieTime.FromSeconds( Time.Delta * TimeScale ).Ticks;
+		_position = MovieTime.FromTicks( (int)Math.Clamp( ticks, int.MinValue, int.MaxValue ) );
 
 		if ( Clip?.Duration is { IsPositive: true } duration && _position >= duration )
 		{

@@ -1,14 +1,16 @@
-﻿using Sandbox;
+using Sandbox;
 using Sandbox.Tasks;
 using System;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 
 namespace Facepunch.ProjectBuild;
 
 class Program
 {
+	/// <summary>
+	/// Builds a project for distribution or seeds the shipped assembly cache.
+	/// </summary>
 	[STAThread]
 	public static int Main( string[] args )
 	{
@@ -20,10 +22,25 @@ class Program
 			outputPath = Path.GetFullPath( outputPath );
 		}
 
-		Project.DisableAssemblyCache = true;
-		Project.SkipEditorCompilation = Array.IndexOf( args, "--runtime-only" ) >= 0;
+		var seed = Array.IndexOf( args, "--seed-cache" ) >= 0;
+		Project.SkipEditorCompilation = seed || Array.IndexOf( args, "--runtime-only" ) >= 0;
+		if ( seed && outputPath is null )
+		{
+			Console.Error.WriteLine( "ProjectBuild: supply --out for a seed or run SboxBuild build-addons --seed-only to publish the bundled cache." );
+			return 1;
+		}
+
 		using var appSystem = new ToolAppSystem();
-		return BuildProject( Path.GetFullPath( projectPath ), outputPath );
+		if ( !Application.IsEditor )
+			throw new InvalidOperationException( "ProjectBuild requires tool mode so every dependency compiles from source." );
+
+		projectPath = Path.GetFullPath( projectPath );
+		if ( outputPath is null && Project.IsBundledProjectPath( projectPath ) )
+		{
+			Console.Error.WriteLine( "ProjectBuild: run SboxBuild build-addons --seed-only for bundled projects, or specify an output directory." );
+			return 1;
+		}
+		return BuildProject( projectPath, outputPath, seed );
 	}
 
 	static string GetArgument( string[] args, string name )
@@ -35,7 +52,7 @@ class Program
 	/// <summary>
 	/// Compiles a project in Release and writes its assemblies into <paramref name="outputPath"/>.
 	/// </summary>
-	static int BuildProject( string projectPath, string outputPath = null )
+	static int BuildProject( string projectPath, string outputPath, bool seed )
 	{
 		var project = Project.AddFromFile( projectPath );
 		outputPath ??= Path.Combine( project.GetRootPath(), ".bin" );
@@ -52,6 +69,9 @@ class Program
 			ReleaseMode = Compiler.ReleaseMode.Release
 		};
 		compiler.SetConfiguration( settings );
+		compiler.PrepareCacheKey = seed;
+		if ( compiler.PrepareCacheKey )
+			compiler.UseAbsoluteSourcePaths = false;
 
 		bool success = SyncContext.RunBlocking( Project.CompileAsync() );
 		if ( !success )
@@ -60,56 +80,28 @@ class Program
 			return 1;
 		}
 
-		if ( project.IsBundledGame() )
-			WriteBundledGameCache( project, outputPath );
-		else if ( !CopyCompilerOutput( project, outputPath ) )
+		if ( seed && compiler.Output.CacheKey is null )
+		{
+			Console.Error.WriteLine( $"ProjectBuild: could not identify the build inputs for {compiler.AssemblyName}" );
 			return 1;
+		}
+
+		if ( seed )
+		{
+			AssemblyDiskCache.Write( outputPath, compiler.Output.CacheKey, compiler.Output.AssemblyData );
+		}
+		else if ( !CopyCompilerOutput( project, outputPath ) )
+		{
+			return 1;
+		}
 
 		Console.WriteLine( $"ProjectBuild: compiled to {outputPath}" );
 		return 0;
 	}
 
-	static void WriteBundledGameCache( Project project, string outputPath )
-	{
-		var compiler = project.Compiler;
-		var archive = compiler.Output.Archive.Serialize();
-		var directory = SyncContext.RunBlocking( project.GetBuiltGameAssemblyCachePathAsync( outputPath, archive ) );
-		var archiveName = $"{compiler.AssemblyName}.cll";
-		var assemblyName = $"{compiler.AssemblyName}.dll";
-
-		System.IO.Directory.CreateDirectory( outputPath );
-		using var cacheLock = new FileStream( Path.Combine( outputPath, $"{compiler.AssemblyName}.lock" ),
-			FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose );
-		System.IO.Directory.CreateDirectory( directory );
-		Project.WriteCacheFile( Path.Combine( directory, assemblyName ), path => File.WriteAllBytes( path, compiler.Output.AssemblyData ) );
-		Project.WriteCacheFile( Path.Combine( directory, archiveName ), path => File.WriteAllBytes( path, archive ) );
-
-		foreach ( var previous in new DirectoryInfo( outputPath ).EnumerateDirectories() )
-		{
-			if ( previous.FullName == directory || !Regex.IsMatch( previous.Name, "^[0-9a-f]{16}-[0-9a-f]{16}$" ) ||
-				previous.Attributes.HasFlag( FileAttributes.ReparsePoint ) )
-				continue;
-
-			var previousArchive = Path.Combine( previous.FullName, archiveName );
-			var previousAssembly = Path.Combine( previous.FullName, assemblyName );
-			if ( !File.Exists( previousArchive ) && !File.Exists( previousAssembly ) )
-				continue;
-
-			try
-			{
-				File.Delete( previousArchive );
-				File.Delete( previousAssembly );
-				if ( !previous.EnumerateFileSystemInfos().Any() )
-					previous.Delete();
-			}
-			catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
-			{
-				Console.Error.WriteLine( $"ProjectBuild: could not remove old cache files from {previous.FullName}: {e.Message}" );
-			}
-		}
-	}
-
-	/// <summary>Copies a project's assemblies to its .bin. False when there were none.</summary>
+	/// <summary>
+	/// Copies a project's assemblies to the requested output directory.
+	/// </summary>
 	static bool CopyCompilerOutput( Project project, string outputPath )
 	{
 		var copied = 0;

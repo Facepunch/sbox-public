@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Petrol Can",
       "Type": "model",
@@ -14,7 +14,6 @@
       "Mounts": null,
       "IsStandaloneOnly": false,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/petrol_can/petrol_can_01.vmdl",
         "Summary": "Explosive petrol can",
         "Description": "Container for carrying petrol. Explodes when damaged.",
         "Public": true,

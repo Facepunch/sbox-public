@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/magnum/materials/v_magnum.vmat"
       }
     }
   }

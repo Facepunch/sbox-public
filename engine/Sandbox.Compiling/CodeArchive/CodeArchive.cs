@@ -2,6 +2,7 @@
 using Microsoft.CodeAnalysis.CSharp;
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Sandbox;
 
@@ -17,10 +18,38 @@ public class CodeArchive
 	/// </summary>
 	public Compiler.Configuration Configuration { get; set; }
 
+	internal readonly record struct SourceFile( string FilePath, string Text, SyntaxTree Tree = null )
+	{
+		internal static SourceFile FromTree( SyntaxTree tree ) => new( tree.FilePath, tree.GetText().ToString(), tree );
+
+		internal SyntaxTree GetTree( CSharpParseOptions options ) => Tree ?? CSharpSyntaxTree.ParseText( Text, options, FilePath, Encoding.UTF8 );
+	}
+
+	volatile List<SourceFile> _sourceFiles;
+	Lazy<List<SyntaxTree>> _syntaxTrees = new( () => [] );
+
+	internal void SetSourceFiles( List<SourceFile> files, CSharpParseOptions options )
+	{
+		files.Sort( CompareSourceOrder );
+		_sourceFiles = files;
+		var configuration = Configuration;
+
+		// Reuse trees parsed during collection. A cache lookup only needs the captured text.
+		_syntaxTrees = new( () =>
+		{
+			var parseOptions = options ?? configuration.GetParseOptions();
+			var trees = new SyntaxTree[files.Count];
+			Parallel.For( 0, files.Count, i => trees[i] = files[i].GetTree( parseOptions ) );
+
+			_sourceFiles = null;
+			return [.. trees];
+		} );
+	}
+
 	/// <summary>
 	/// The syntax trees that should be compiled
 	/// </summary>
-	public List<SyntaxTree> SyntaxTrees { get; } = new();
+	public List<SyntaxTree> SyntaxTrees => _syntaxTrees.Value;
 
 	/// <summary>
 	/// Hashes of source files, used for incremental compiles. Not serialized right now.
@@ -78,25 +107,28 @@ public class CodeArchive
 	/// </summary>
 	public byte[] Serialize()
 	{
+		using var scope = Compiler.Profile?.Invoke( "Compiler.SerializeArchive" );
 		using var bs = ByteStream.Create( 128 );
 
 		bs.Write( "GMCA" ); // gmod code archive
 		bs.Write( Version ); // version
 
 		bs.Write( CompilerName );
-		bs.Write( JsonSerializer.Serialize( Configuration ) );
-		bs.Write( JsonSerializer.Serialize( References.Order( StringComparer.Ordinal ) ) );
+		var json = CodeArchiveJson.Default;
+		bs.WriteArray( JsonSerializer.SerializeToUtf8Bytes( Configuration, json.Configuration ) );
+		bs.WriteArray( JsonSerializer.SerializeToUtf8Bytes( References.Order( StringComparer.Ordinal ).ToArray(), json.StringArray ) );
 
-		var trees = SyntaxTrees.ToList();
-		trees.Sort( CompareSourceOrder );
+		// Once the public tree list has been accessed it can be edited by the caller.
+		var files = _sourceFiles?.ToList() ?? SyntaxTrees.Select( SourceFile.FromTree ).ToList();
+		files.Sort( CompareSourceOrder );
 
 		var fileMap = new Dictionary<string, string>();
-		var sources = new List<AdditionalFile>( trees.Count );
+		var sources = new List<AdditionalFile>( files.Count );
 		var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
-		foreach ( var tree in trees )
+		foreach ( var file in files )
 		{
-			var localPath = SourcePath( tree );
-			var path = tree.FilePath == Generator.Processor.CompilerExtraPath ? tree.FilePath : localPath;
+			var localPath = SourcePath( file.FilePath );
+			var path = file.FilePath == Generator.Processor.CompilerExtraPath ? file.FilePath : localPath;
 			if ( !seen.Add( path ) )
 			{
 				// Two source roots can contain the same filename. Keep a distinct tree path for Roslyn.
@@ -106,13 +138,17 @@ public class CodeArchive
 			if ( path != localPath )
 				fileMap.Add( path, localPath );
 
-			sources.Add( new( tree.GetText().ToString(), path ) );
+			sources.Add( new( file.Text, path ) );
 		}
 
-		var razor = AdditionalFiles.Select( file => file with { LocalPath = PortablePath( file.LocalPath ) } );
-		bs.Write( JsonSerializer.Serialize( sources ) );
-		bs.Write( JsonSerializer.Serialize( razor.OrderBy( file => file.LocalPath, StringComparer.Ordinal ).ThenBy( file => file.Text, StringComparer.Ordinal ) ) );
-		bs.Write( JsonSerializer.Serialize( fileMap ) );
+		var additional = AdditionalFiles.Select( file => file with { LocalPath = PortablePath( file.LocalPath ) } )
+			.OrderBy( file => file.LocalPath, StringComparer.Ordinal )
+			.ThenBy( file => file.Text, StringComparer.Ordinal )
+			.ToList();
+
+		bs.WriteArray( JsonSerializer.SerializeToUtf8Bytes( sources, json.ListAdditionalFile ) );
+		bs.WriteArray( JsonSerializer.SerializeToUtf8Bytes( additional, json.ListAdditionalFile ) );
+		bs.WriteArray( JsonSerializer.SerializeToUtf8Bytes( fileMap, json.DictionaryStringString ) );
 
 		using var compressedBs = bs.Compress();
 		var bytes = compressedBs.ToArray();
@@ -121,13 +157,13 @@ public class CodeArchive
 	}
 
 	// Partial type initializers depend on tree order. Use the same order for local builds and archives.
-	internal int CompareSourceOrder( SyntaxTree a, SyntaxTree b )
+	int CompareSourceOrder( SourceFile a, SourceFile b )
 	{
-		var order = string.CompareOrdinal( SourcePath( a ), SourcePath( b ) );
-		return order != 0 ? order : string.CompareOrdinal( a.GetText().ToString(), b.GetText().ToString() );
+		var order = string.CompareOrdinal( SourcePath( a.FilePath ), SourcePath( b.FilePath ) );
+		return order != 0 ? order : string.CompareOrdinal( a.Text, b.Text );
 	}
 
-	string SourcePath( SyntaxTree tree ) => PortablePath( FileMap.GetValueOrDefault( tree.FilePath, tree.FilePath ) );
+	string SourcePath( string path ) => PortablePath( FileMap.GetValueOrDefault( path, path ) );
 
 	static string PortablePath( string path )
 	{
@@ -206,3 +242,10 @@ public class CodeArchive
 		}
 	}
 }
+
+[JsonSourceGenerationOptions( GenerationMode = JsonSourceGenerationMode.Serialization )]
+[JsonSerializable( typeof( Compiler.Configuration ) )]
+[JsonSerializable( typeof( string[] ) )]
+[JsonSerializable( typeof( List<CodeArchive.AdditionalFile> ) )]
+[JsonSerializable( typeof( Dictionary<string, string> ) )]
+internal partial class CodeArchiveJson : JsonSerializerContext { }

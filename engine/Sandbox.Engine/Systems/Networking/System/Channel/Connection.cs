@@ -701,19 +701,13 @@ public abstract partial class Connection : BytePack.ISerializer
 		}
 
 		// Steam might take a sec to verify the inventory proof...
-		var deadline = global::System.DateTime.UtcNow.AddSeconds( 5 );
-		while ( result.IsPending() && global::System.DateTime.UtcNow < deadline )
-		{
-			await Task.Delay( 10 );
-		}
-
-		if ( !result.IsOk() )
+		if ( await Services.Inventory.ReadItemsAsync( result, global::System.TimeSpan.FromSeconds( 5 ) ) is not { } items )
 		{
 			Log.Warning( $"Connection {Name}: inventory result not OK after deserialization" );
 			return;
 		}
 
-		_verifiedInventoryItems = Services.Inventory.ReadItems( result ).Select( x => x.DefinitionId ).ToHashSet();
+		_verifiedInventoryItems = items.Select( x => x.DefinitionId ).ToHashSet();
 	}
 
 	/// <summary>

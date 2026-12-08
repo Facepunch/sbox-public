@@ -51,6 +51,7 @@
     "spawnmenu.inspect.drive": "Drive",
     "spawnmenu.inspect.delete": "Delete",
     "spawnmenu.inspect.break": "Break",
+    "spawnmenu.inspect.unbreakable": "Unbreakable",
     "spawnmenu.inspect.axis_lock": "Axis Lock",
     "spawnmenu.inspect.lock_pitch": "Lock Pitch",
     "spawnmenu.inspect.lock_yaw": "Lock Yaw",

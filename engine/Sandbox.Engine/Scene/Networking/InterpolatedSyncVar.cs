@@ -25,6 +25,11 @@ internal interface IInterpolatedSyncVar
 	/// Query the interpolated value at the provided time.
 	/// </summary>
 	public object Query( double time );
+
+	/// <summary>
+	/// True when no values have been buffered, so there's nothing to query.
+	/// </summary>
+	public bool IsEmpty { get; }
 }
 
 /// <summary>
@@ -36,6 +41,8 @@ internal class InterpolatedSyncVar<T>( IInterpolator<T> interpolator ) : IInterp
 	object IInterpolatedSyncVar.Query( double time ) => Query( time );
 
 	private readonly InterpolationBuffer<T> _buffer = new( interpolator );
+
+	bool IInterpolatedSyncVar.IsEmpty => _buffer.IsEmpty;
 
 	/// <summary>
 	/// Query the value at the specified time.

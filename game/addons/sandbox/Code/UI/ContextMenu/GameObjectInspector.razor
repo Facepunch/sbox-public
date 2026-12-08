@@ -42,8 +42,8 @@
                         var currentGroup = Renderers[0].MaterialGroup ?? MaterialGroups[0];
                         <div class="material-row skin-row">
                             <label>#spawnmenu.inspect.skin</label>
-                            <UIDropdown class="inspector-field" Items=@MaterialGroups.Select( group => new UIDropdown.Item( group, group ) ).ToList()
-                                        Value=@currentGroup ValueChanged=@((object value) => SetMaterialGroup( (string)value )) Tokenize=@false></UIDropdown>
+                            <DropDown class="menu-control inspector-field" Options=@MaterialGroups.Select( group => new Option( group, group ) ).ToList()
+                                        Value=@currentGroup ValueChanged=@((string value) => SetMaterialGroup( value )) Tokenize=@false></DropDown>
                         </div>
                     }
 
@@ -93,8 +93,8 @@
                             var partName = part.Name;
                             <div class="material-row">
                                 <label>@partName</label>
-                                <UIDropdown class="inspector-field" Items=@(part.Choices.Select( ( choice, i ) => new UIDropdown.Item( ChoiceTitle( choice ), i ) ).ToList())
-                                            Value=@(Renderers[0].GetBodyGroup( part.Index )) ValueChanged=@((object value) => SetBodyGroup( partName, (int)value )) Tokenize=@false></UIDropdown>
+                                <DropDown class="menu-control inspector-field" Options=@(part.Choices.Select( ( choice, i ) => new Option( ChoiceTitle( choice ), i ) ).ToList())
+                                            Value=@(Renderers[0].GetBodyGroup( part.Index )) ValueChanged=@((string value) => SetBodyGroup( partName, int.Parse( value ) )) Tokenize=@false></DropDown>
                             </div>
                         }
                     }

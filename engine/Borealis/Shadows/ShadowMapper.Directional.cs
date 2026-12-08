@@ -106,9 +106,14 @@ internal partial class ShadowMapper
 	/// </summary>
 	static bool SameView( in ShadowViewInfo fit, in ShadowViewInfo view )
 		=> fit.ProjectionToView == view.ProjectionToView && fit.ViewToWorldRotation == view.ViewToWorldRotation
-			&& fit.CameraPosition == view.CameraPosition && fit.ViewportSize == view.ViewportSize && fit.SubWorlds == view.SubWorlds
-			&& SameTags( fit.RenderTags ?? [], view.RenderTags ?? [] ) && SameTags( fit.ExcludeTags ?? [], view.ExcludeTags ?? [] )
+			&& fit.CameraPosition == view.CameraPosition && fit.ViewportSize == view.ViewportSize && SameCasters( fit, view )
 			&& fit.RootState.Equals( view.RootState );
+
+	/// <summary>
+	/// Whether two views draw the same shadow casters: the same sub-worlds, render tags and exclude tags.
+	/// </summary>
+	static bool SameCasters( in ShadowViewInfo a, in ShadowViewInfo b )
+		=> a.SubWorlds == b.SubWorlds && SameTags( a.RenderTags ?? [], b.RenderTags ?? [] ) && SameTags( a.ExcludeTags ?? [], b.ExcludeTags ?? [] );
 
 	/// <summary>
 	/// Whether a view clipped by a plane (a refraction, <see cref="ShadowViewInfo.SharesCascades"/>) sees within
@@ -452,9 +457,11 @@ internal partial class ShadowMapper
 		Span<Cascade> cascades = stackalloc Cascade[numCascades];
 
 		// Fit to the lead view drawn after this one when there is one, as a later view takes another's: when this one is no
-		// bigger and within the lead's outer cascade. Else to this view
+		// bigger and within the lead's outer cascade. The lead must keep the same casters: a UI-only tag filter would
+		// otherwise remove the world camera's shadows. Else fit to this view.
 		var leading = false;
-		if ( HasLead && !View.IsReflection && View.ViewportSize.x * View.ViewportSize.y <= Lead.ViewportSize.x * Lead.ViewportSize.y )
+		if ( HasLead && !View.IsReflection && View.ViewportSize.x * View.ViewportSize.y <= Lead.ViewportSize.x * Lead.ViewportSize.y
+			&& SameCasters( View, Lead ) && View.RootState.Capture == Lead.RootState.Capture )
 		{
 			var leadCount = GetCascades( cascades, Lead, rotation, numCascades, 1.0f, farClip, splitRatio, shadowmapSize, out _ );
 			var outer = leadCount > 0 ? cascades[leadCount - 1].SphereRadius : 0f;

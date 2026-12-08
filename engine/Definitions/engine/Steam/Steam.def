@@ -18,7 +18,6 @@ native enum ETextFilteringContext as Sandbox.SteamApi.TextFilteringContext;
 native enum ELobbyType as Sandbox.SteamApi.LobbyType;
 native struct Steam::Workshop::Progress as Sandbox.Services.WorkshopProgress;
 native struct Steam::Networking::ConnectionStats as Sandbox.Network.SteamConnectionStats;
-native struct SteamItemDetails_t as Sandbox.Services.InventoryItem;
 native enum Steam::Networking::SendFlags as Sandbox.NetFlags;
 native enum Steam::Friends::AvatarSize as Sandbox.SteamApi.AvatarSize;
 native enum EWorkshopVote as Sandbox.SteamApi.WorkshopVote;
@@ -272,7 +271,7 @@ native class Steam.Inventory.Result as SteamNative.InventoryResult
 	bool IsPending();
 	bool IsOk();
 
-	Sandbox.Services.InventoryItem[] GetItemData( out int count );
+	string GetItemsJson();
 
 	byte[] Serialize();
 }

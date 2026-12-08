@@ -12,3 +12,5 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Sandbox.Tools" )]
 [assembly: InternalsVisibleTo( "Sandbox.Test.Unit" )]
 [assembly: InternalsVisibleTo( "WhitelistGen" )]
+[assembly: InternalsVisibleTo( "ProjectBuild" )]
+[assembly: InternalsVisibleTo( "Sandbox.GameInstance" )]

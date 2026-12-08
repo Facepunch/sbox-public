@@ -125,7 +125,7 @@
 			@if ( PlatformRoot.CanDressUp )
 			{
 				<div class="square @(Shelf == PlatformShelf.Avatar ? "open" : "")" onclick=@( () => Root?.ToggleShelf( PlatformShelf.Avatar ) ) tooltip="Avatar">
-					<i>checkroom</i>
+					<i>emoji_people</i>
 				</div>
 			}
 
@@ -136,7 +136,7 @@
 			}
 
 			<div class="square system @(Shelf == PlatformShelf.Mounts ? "open" : "")" onclick=@( () => Root?.ToggleShelf( PlatformShelf.Mounts ) ) tooltip="Mounted games">
-				<i>videogame_asset</i>
+				<i>hive</i>
 			</div>
 
 			<div class="square system @(Root?.SettingsPage is not null ? "open" : "")" onclick=@( () => ModalSystem.Instance?.Settings() ) tooltip="Settings">

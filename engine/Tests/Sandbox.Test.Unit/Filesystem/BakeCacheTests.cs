@@ -101,7 +101,7 @@ public class BakeCacheTests
 			using ( var icon = new Bitmap( 4, 2 ) )
 			using ( var writer = new BakeCacheWriter() )
 			{
-				writer.Set( ThumbnailCache.GetBakedModelKey( model ), icon.ToPng() );
+				writer.Set( ThumbnailCache.GetBakedKey( model ), icon.ToPng() );
 				writer.Save();
 			}
 
@@ -134,17 +134,19 @@ public class BakeCacheTests
 	}
 
 	/// <summary>
-	/// Model aliases share a key while identically named models from different mounts stay distinct.
+	/// Model aliases share a key while identically named models from different mounts stay distinct. Prefabs get their own keys.
 	/// </summary>
 	[TestMethod]
 	public void ModelKeys()
 	{
-		var local = ThumbnailCache.GetBakedModelKey( "/Models\\Crate.VMDL_C" );
+		var local = ThumbnailCache.GetBakedKey( "/Models\\Crate.VMDL_C" );
 		Assert.AreEqual( $"spawnicon/model/local/{"models/crate.vmdl".Md5()}", local );
 
-		var mounted = ThumbnailCache.GetBakedModelKey( "mount://hl2/models/crate.vmdl" );
+		var mounted = ThumbnailCache.GetBakedKey( "mount://hl2/models/crate.vmdl" );
 		Assert.AreEqual( $"spawnicon/model/mount/{"mount://hl2/models/crate.vmdl".Md5()}", mounted );
-		Assert.AreNotEqual( mounted, ThumbnailCache.GetBakedModelKey( "mount://css/models/crate.vmdl" ) );
-		Assert.IsNull( ThumbnailCache.GetBakedModelKey( "models/crate.prefab" ) );
+		Assert.AreNotEqual( mounted, ThumbnailCache.GetBakedKey( "mount://css/models/crate.vmdl" ) );
+		Assert.AreEqual( $"spawnicon/prefab/local/{"entities/crate.prefab".Md5()}", ThumbnailCache.GetBakedKey( "entities/crate.prefab" ) );
+		Assert.AreEqual( $"spawnicon/entity/local/{"entities/chair.sent".Md5()}", ThumbnailCache.GetBakedKey( "entities/chair.sent" ) );
+		Assert.IsNull( ThumbnailCache.GetBakedKey( "materials/crate.vmat" ) );
 	}
 }

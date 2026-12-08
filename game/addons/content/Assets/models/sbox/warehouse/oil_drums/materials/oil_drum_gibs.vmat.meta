@@ -9,6 +9,7 @@
       "Title": "Oil Drum Gibs",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "oildrumgibs",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -22,7 +23,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/warehouse/oil_drums/materials/oil_drum_gibs.vmat"
       }
     },
     "HammerAutoPackageReferences": null

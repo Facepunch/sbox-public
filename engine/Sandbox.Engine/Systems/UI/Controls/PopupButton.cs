@@ -20,6 +20,11 @@ namespace Sandbox.UI
 		/// </summary>
 		protected Popup Popup;
 
+		/// <summary>
+		/// Whether the popup is showing.
+		/// </summary>
+		protected bool IsOpen => Popup.IsValid() && !Popup.IsDeleting;
+
 		public PopupButton()
 		{
 			AddClass( "popupbutton" );
@@ -28,6 +33,12 @@ namespace Sandbox.UI
 		protected override void OnClick( MousePanelEvent e )
 		{
 			base.OnClick( e );
+
+			if ( IsOpen )
+			{
+				Popup.Delete();
+				return;
+			}
 
 			Open();
 		}
@@ -41,8 +52,8 @@ namespace Sandbox.UI
 		{
 			base.Tick();
 
-			SetClass( "open", Popup.IsValid() && !Popup.IsDeleting );
-			SetClass( "active", Popup.IsValid() && !Popup.IsDeleting );
+			SetClass( "open", IsOpen );
+			SetClass( "active", IsOpen );
 
 			if ( Popup.IsValid() )
 			{

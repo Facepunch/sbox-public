@@ -1,4 +1,4 @@
-﻿using Sandbox.Engine;
+using Sandbox.Engine;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -187,7 +187,7 @@ public sealed partial class Project
 	{
 		if ( string.IsNullOrWhiteSpace( path ) ) return null;
 
-		if ( !path.EndsWith( ".sbproj" ) )
+		if ( !path.EndsWith( ".sbproj", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal ) )
 			path = System.IO.Path.Combine( path, ".sbproj" );
 
 		return System.IO.Path.GetFullPath( path );

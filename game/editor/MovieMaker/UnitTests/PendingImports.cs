@@ -1,4 +1,5 @@
 using Sandbox.MovieMaker;
+using System.Text.Json;
 
 namespace Editor.MovieMaker.Test;
 
@@ -89,9 +90,9 @@ public class PendingImports
 
 		track.PendingBlock = new PendingSequenceBlock( PendingTimeRange, "Capture" );
 
-		var snapshot = project.Snapshot();
+		var snapshot = project.Serialize();
 
-		Assert.IsFalse( snapshot.Tracks.ContainsKey( track.Id ) );
+		Assert.IsNull( snapshot["Tracks"]?[track.Id.ToString()] );
 	}
 
 	/// <summary>
@@ -106,6 +107,6 @@ public class PendingImports
 		track.PendingBlock = new PendingSequenceBlock( PendingTimeRange, "Capture" );
 
 		Assert.AreEqual( PendingTimeRange.End, project.Duration );
-		Assert.AreEqual( MovieTime.Zero, project.Snapshot().Duration );
+		Assert.AreEqual( MovieTime.Zero, project.Serialize()["Duration"].Deserialize<MovieTime>( EditorJsonOptions ) );
 	}
 }

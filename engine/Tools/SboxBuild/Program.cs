@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.CommandLine;
 using System.CommandLine.Invocation;
@@ -341,7 +341,9 @@ internal class Program
 	private static void AddBuildAddonsCommand( RootCommand rootCommand )
 	{
 		var cmd = new Command( "build-addons", "Build addons and menu" );
-		cmd.SetHandler( () => { Environment.ExitCode = (int)new BuildAddons().Run(); } );
+		var seedOnly = new Option<bool>( "--seed-only", "Only rebuild the shipped addon DLL cache." );
+		cmd.AddOption( seedOnly );
+		cmd.SetHandler( ( bool onlySeeds ) => { Environment.ExitCode = (int)new BuildAddons().Run( onlySeeds ); }, seedOnly );
 		rootCommand.Add( cmd );
 	}
 
@@ -559,4 +561,3 @@ internal class Program
 	}
 
 }
-
