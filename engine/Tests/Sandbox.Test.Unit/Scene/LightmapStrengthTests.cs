@@ -14,7 +14,7 @@ public class LightmapStrengthTests
 	public void NormalizesEachLightsStrengths()
 	{
 		const uint empty = 0xFFFFFFFF;
-		uint Indices( uint c0, uint c1, uint c2 ) => 0xFF000000u | c0 | (c1 << 8) | (c2 << 16);
+		static uint Indices( uint c0, uint c1, uint c2 ) => 0xFF000000u | c0 | (c1 << 8) | (c2 << 16);
 		var indices = new[] { Indices( 0, 1, 2 ), Indices( 1, 0, 2 ), empty };
 		var strengths = new[] { new Vector4( 4e-4f, 2.0f, 2.64f, 0 ), new Vector4( 4.0f, 2e-4f, 2e-3f, 0 ), new Vector4( 9, 9, 9, 9 ) };
 
