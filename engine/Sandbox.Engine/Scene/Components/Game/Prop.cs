@@ -677,6 +677,8 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 					gib.Tags.Add( tag );
 				}
 
+				gib.Tags.Add( "debris" );
+
 				var c = gib.Components.Create<Gib>( false );
 				c.InheritedMaterialOverride = materialOverride;
 				c.InheritedSurface = surface;
@@ -690,7 +692,7 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 
 				if ( breakModel.IsClientOnly )
 				{
-					gib.Tags.Add( "debris", "clientside" ); // no physics interactions
+					gib.Tags.Add( "clientside" );
 					gib.Flags |= GameObjectFlags.NotNetworked; // every peer makes its own, keep them out of snapshots
 				}
 				else if ( Networking.IsHost )
