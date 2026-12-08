@@ -117,8 +117,18 @@ internal partial class ShadowMapper
 	/// </summary>
 	static bool SameFrustum( in ShadowViewInfo fit, in ShadowViewInfo view )
 		=> view.SharesCascades && fit.CameraPosition == view.CameraPosition && fit.ViewToWorldRotation == view.ViewToWorldRotation
-			&& fit.RootState.FieldOfView == view.RootState.FieldOfView
-			&& fit.ViewportSize.x * view.ViewportSize.y == view.ViewportSize.x * fit.ViewportSize.y;
+			&& fit.RootState.FieldOfView == view.RootState.FieldOfView && SameAspect( fit.ViewportSize, view.ViewportSize );
+
+	/// <summary>
+	/// Whether two viewports have the same aspect, as a downsampled capture keeps its view's: truncating each side to whole
+	/// pixels moves it by less than a pixel, so the aspect's cross term is off by less than the larger dimension.
+	/// </summary>
+	static bool SameAspect( Vector2 a, Vector2 b )
+	{
+		var cross = MathF.Abs( a.x * b.y - b.x * a.y );
+		var largest = MathF.Max( MathF.Max( a.x, a.y ), MathF.Max( b.x, b.y ) );
+		return cross <= largest;
+	}
 
 	/// <summary>
 	/// Sun cascades cull casters, and the last picks LODs, by the cascade's own texel size instead of the main view's
