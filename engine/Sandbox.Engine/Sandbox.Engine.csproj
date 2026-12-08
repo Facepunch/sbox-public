@@ -38,6 +38,7 @@
 		<PackageReference Include="Azure.Messaging.WebPubSub.Client" Version="1.0.0" />
 		<PackageReference Include="System.Numerics.Tensors" Version="11.0.0" />
 		<PackageReference Include="Mono.Cecil" Version="0.11.6" />
+		<PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
 	</ItemGroup>
 
 	<ItemGroup>

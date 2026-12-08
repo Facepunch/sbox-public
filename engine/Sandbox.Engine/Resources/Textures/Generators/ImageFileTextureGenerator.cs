@@ -27,7 +27,7 @@ public class ImageFileGenerator : TextureGenerator
 	public int MaxSize { get; set; } = 4096;
 
 	/// <summary>
-	/// Store the image losslessly, without block compression or mips. For pixel art and UI that compression artifacts would spoil;
+	/// Store the image losslessly, without block compression. For pixel art and UI that compression artifacts would spoil;
 	/// otherwise the texture is compressed, which is much smaller on disk and in memory.
 	/// </summary>
 	public bool Lossless { get; set; }
