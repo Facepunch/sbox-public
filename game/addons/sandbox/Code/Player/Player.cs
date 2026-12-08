@@ -195,6 +195,9 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 			}
 		}
 
+		if ( IsProxy && GetComponent<NoclipMoveMode>( true ) is { } noclip )
+			noclip.Enabled = IsNoclipping;
+
 		if ( IsLocalPlayer )
 		{
 			UpdateSeatedWeapons();
