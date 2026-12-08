@@ -95,10 +95,7 @@ partial class CollisionSoundSystem
 
 			var otherVelocity = other.IsValid() ? other.GetVelocityAtPoint( contact.Point ) : Vector3.Zero;
 			var bodyVelAtPoint = rotating ? body.GetVelocityAtPoint( contact.Point ) : linearVelocity;
-			var surfaceVelocity = body3d.GetSurfaceVelocity( contact.SelfSurfaceIndex );
-			if ( other.IsValid() && other._body is PhysicsBody3d otherBody3d )
-				surfaceVelocity -= otherBody3d.GetSurfaceVelocity( contact.OtherSurfaceIndex );
-			var relative = bodyVelAtPoint - otherVelocity - surfaceVelocity;
+			var relative = bodyVelAtPoint - otherVelocity - contact.SurfaceVelocity;
 			var slipSquared = (relative - contact.Normal * Vector3.Dot( relative, contact.Normal )).LengthSquared;
 			if ( slipSquared <= SlipEpsilon * SlipEpsilon )
 				continue;
