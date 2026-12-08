@@ -106,7 +106,8 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 	/// </summary>
 	void ICollection.CopyTo( Array array, int index )
 	{
-		(_dictionary as ICollection).CopyTo( array, index );
+		// ObservableDictionary isn't an ICollection: copy as a Dictionary does, to pairs, entries or objects
+		((ICollection)new Dictionary<TKey, TValue>( _dictionary )).CopyTo( array, index );
 	}
 
 	/// <summary>
@@ -250,7 +251,18 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 	/// </summary>
 	IDictionaryEnumerator IDictionary.GetEnumerator()
 	{
-		return ((IDictionary)_dictionary).GetEnumerator();
+		// ObservableDictionary is only a generic dictionary
+		return new DictionaryEnumerator( _dictionary.GetEnumerator() );
+	}
+
+	sealed class DictionaryEnumerator( IEnumerator<KeyValuePair<TKey, TValue>> pairs ) : IDictionaryEnumerator
+	{
+		public DictionaryEntry Entry => new( pairs.Current.Key, pairs.Current.Value );
+		public object Key => pairs.Current.Key;
+		public object Value => pairs.Current.Value;
+		public object Current => Entry;
+		public bool MoveNext() => pairs.MoveNext();
+		public void Reset() => pairs.Reset();
 	}
 
 	/// <summary>

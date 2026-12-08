@@ -10,9 +10,11 @@ public partial class DebugOverlaySystem
 		if ( transform == default ) transform = Transform.Zero;
 		if ( color == default ) color = Color.White;
 
-		// Reuse single-frame models drawn without a custom pose.
-		var pooled = duration <= 0 && localBoneTransforms == null && model is not null;
-		var so = pooled ? TakePooledModel( model ) : null;
+		// Reuse single-frame models. One drawn with a custom pose is posed again below, and only reused for posed draws
+		var posed = localBoneTransforms != null;
+		var pooled = duration <= 0 && model is not null;
+		var so = pooled ? TakePooledModel( model, posed ) : null;
+		var reused = so is not null;
 		if ( so is null )
 		{
 			so = new SceneModel( Scene.SceneWorld, model, transform );
@@ -26,8 +28,8 @@ public partial class DebugOverlaySystem
 			{
 				so.Transform = transform;
 
-				// Skinned meshes draw from world-space bones. Move those with the preview.
-				if ( model.BoneCount > 0 )
+				// Skinned meshes draw from world-space bones. Move those with the preview (a posed draw's update does)
+				if ( !posed && model.BoneCount > 0 )
 					so.FinishBoneUpdate();
 			}
 		}
@@ -36,13 +38,14 @@ public partial class DebugOverlaySystem
 		so.ColorTint = color;
 		so.RenderLayer = overlay ? SceneRenderLayer.OverlayWithoutDepth : SceneRenderLayer.Default;
 
-		if ( localBoneTransforms != null )
+		if ( posed )
 		{
-			so.Update( 0.1f, () =>
+			// A reused model doesn't advance: it stays as a new one is, its animation (face, events) where the first update left it
+			so.Update( reused ? 0f : 0.1f, (so, localBoneTransforms), static s =>
 			{
-				for ( int i = 0; i < localBoneTransforms.Length; i++ )
+				for ( int i = 0; i < s.localBoneTransforms.Length; i++ )
 				{
-					so.SetParentSpaceBone( i, localBoneTransforms[i] );
+					s.so.SetParentSpaceBone( i, s.localBoneTransforms[i] );
 				}
 			} );
 		}
@@ -50,6 +53,6 @@ public partial class DebugOverlaySystem
 		if ( materialOveride is not null )
 			so.SetMaterialOverride( materialOveride );
 
-		Add( duration, so, pooled );
+		Add( duration, so, pooled, posed );
 	}
 }
