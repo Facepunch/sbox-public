@@ -42,7 +42,7 @@ public static class RagdollPush
 		if ( damage.Tags.Contains( DamageTags.Explosion ) && damage.Origin != Vector3.Zero )
 		{
 			var dist = (position - damage.Origin).Length;
-			var strength = MathX.Remap( dist, 0, 512, explosionMin, explosionMax, true );
+			var strength = MathX.Remap( dist, 0, 512, explosionMax, explosionMin, true );
 			var dir = ((position - damage.Origin).Normal + Vector3.Up).Normal;
 
 			return dir * strength;
@@ -144,23 +144,22 @@ public static class RagdollPush
 	{
 		if ( !physics.IsValid() ) return;
 
+		var parts = physics.Bodies.Select( x => x.Component ).Where( x => x.IsValid() ).ToList();
+		var mass = parts.Sum( x => x.Mass );
+		if ( mass <= 0 ) return;
+
 		if ( propMass > 0 )
-		{
-			var ragdollMass = physics.Bodies.Sum( x => x.Component.IsValid() ? x.Component.Mass : 0 );
-			velocity *= propMass / (propMass + ragdollMass);
-		}
+			velocity *= propMass / (propMass + mass);
 
 		if ( velocity.Length < 1 ) return;
 
-		foreach ( var body in physics.Bodies )
-		{
-			var rb = body.Component;
-			if ( !rb.IsValid() ) continue;
+		var center = parts.Aggregate( Vector3.Zero, ( sum, x ) => sum + x.WorldPosition * x.Mass ) / mass;
 
-			// physics impacts have no origin
-			var direction = origin == Vector3.Zero ? velocity.Normal : Vector3.Direction( origin, rb.WorldPosition );
-			rb.ApplyImpulse( direction * velocity.Length * rb.Mass );
-		}
+		// Thrown whole, tumbling as if pushed on the side facing the blast. Physics impacts have no origin.
+		var spin = origin == Vector3.Zero ? Vector3.Zero : (origin - center).Normal.Cross( velocity ) / 200f;
+
+		foreach ( var rb in parts )
+			rb.ApplyImpulse( (velocity + spin.Cross( rb.WorldPosition - center )) * rb.Mass );
 	}
 
 	static Vector3? GetImpactVelocity( in DamageInfo damage, Vector3 position, Rigidbody prop )
