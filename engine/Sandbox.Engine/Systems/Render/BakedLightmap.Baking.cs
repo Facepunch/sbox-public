@@ -485,12 +485,30 @@ public sealed partial class BakedLightmap : ISceneCompile
 		// A luxel holds four lights, the sun one of them. Past that two share a channel and only the stronger shows
 		var crowded = every.Length > 0 ? PackLights( every, lights.Length, lightBuffer, bakeLightBuffer ) : 0;
 
+		// Around every luxel and every surface a ray can hit, wider by what the prepare stage moves a luxel out. A point outside
+		// loops over every light
+		var gridMin = new Vector3( float.MaxValue );
+		var gridMax = new Vector3( float.MinValue );
+		foreach ( var v in CollectionsMarshal.AsSpan( vertices ) ) (gridMin, gridMax) = (Vector3.Min( gridMin, v ), Vector3.Max( gridMax, v ));
+		foreach ( var x in placed ) (gridMin, gridMax) = (Vector3.Min( gridMin, x.Position ), Vector3.Max( gridMax, x.Position ));
+		var grid = BuildLightGrid( every.Select( x => x is DirectionalLight ? (Vector3.Zero, float.PositiveInfinity) : (x.SceneObject.Position, x.SceneObject.Radius + 1.0f) ).ToArray(),
+			new BBox( gridMin - new Vector3( luxelSize * 2 ), gridMax + new Vector3( luxelSize * 2 ) ) );
+		using var lightCellBuffer = new GpuBuffer<int>( grid.Starts.Length );
+		lightCellBuffer.SetData( grid.Starts.AsSpan() );
+		using var lightListBuffer = new GpuBuffer<int>( Math.Max( 1, grid.Lights.Length ) );
+		if ( grid.Lights.Length > 0 ) lightListBuffer.SetData( grid.Lights.AsSpan() );
+
 		var shader = new ComputeShader( "shaders/passes/lighting/lightmap_bake_cs.shader" );
 		var attributes = shader.Attributes;
 		bvh.Bind( attributes );
 		attributes.Set( "Luxels", luxelBuffer );
 		attributes.Set( "Lights", lightBuffer );
 		attributes.Set( "BakeLights", bakeLightBuffer );
+		attributes.Set( "LightCells", lightCellBuffer );
+		attributes.Set( "LightList", lightListBuffer );
+		attributes.Set( "LightGridMin", grid.Min );
+		attributes.Set( "LightGridCell", grid.Cell );
+		attributes.Set( "LightGridSize", grid.Size );
 		attributes.Set( "OutStrengths", strengthBuffer );
 		attributes.Set( "OutIrradiance", irradianceBuffer );
 		attributes.Set( "OutDirection", directionBuffer );
@@ -583,9 +601,9 @@ public sealed partial class BakedLightmap : ISceneCompile
 		int pass = 0, next = 0;
 
 		// The frame time above is the CPU's, and the GPU can fall far behind it without showing there: a frame's work that runs past the
-		// driver's timeout loses the device. A luxel loops over every light past the channels each pass and over all of them at a bounce,
-		// so with hundreds of lights fewer are traced a frame
-		var mostAFrame = Math.Max( 1 << 12, (1 << 22) / Math.Max( 1, every.Length / 2 ) ) & ~63;
+		// driver's timeout loses the device. A luxel loops over the lights in its cell of the grid each pass and at a bounce, so with
+		// hundreds of lights in one place fewer are traced a frame
+		var mostAFrame = Math.Max( 1 << 12, (1 << 22) / Math.Max( 1, grid.MostInACell / 2 ) ) & ~63;
 
 		// What's traced so far into the textures, every luxel each time
 		void Resolve()
@@ -741,6 +759,72 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 	// How many static lights past the 255 a luxel's channels address are baked into its irradiance
 	const int MaxIrradianceLights = 1024;
+
+	/// <summary>
+	/// A grid over the bake with, in each cell, the lights whose reach overlaps it, so a luxel loops over the lights near it
+	/// rather than all of them, as vrad keeps its lights in a tree. A cell's lights are <c>Lights[Starts[cell]..Starts[cell + 1]]</c>.
+	/// </summary>
+	internal readonly record struct LightGrid( Vector3 Min, float Cell, Vector3Int Size, int[] Starts, int[] Lights, int MostInACell );
+
+	// Cells along the bake's longest side
+	const int LightGridCells = 32;
+
+	/// <summary>
+	/// Put each light in the cells its reach, a sphere, overlaps. An infinite radius, the sun's, is in every cell.
+	/// </summary>
+	internal static LightGrid BuildLightGrid( (Vector3 Center, float Radius)[] reaches, BBox bounds )
+	{
+		var extent = bounds.Size;
+		var cell = MathF.Max( MathF.Max( extent.x, MathF.Max( extent.y, extent.z ) ) / LightGridCells, 1.0f );
+		var size = new Vector3Int( Math.Max( 1, (int)MathF.Ceiling( extent.x / cell ) ), Math.Max( 1, (int)MathF.Ceiling( extent.y / cell ) ), Math.Max( 1, (int)MathF.Ceiling( extent.z / cell ) ) );
+		var starts = new int[size.x * size.y * size.z + 1];
+
+		// The cells from lo to hi each light covers, false if it reaches none
+		bool Range( int r, out Vector3Int lo, out Vector3Int hi )
+		{
+			var (centre, radius) = reaches[r];
+			(lo, hi) = (default, size - 1);
+			if ( float.IsPositiveInfinity( radius ) ) return true;
+
+			var low = (centre - new Vector3( radius ) - bounds.Mins) / cell;
+			var high = (centre + new Vector3( radius ) - bounds.Mins) / cell;
+			if ( high.x < 0 || high.y < 0 || high.z < 0 || low.x >= size.x || low.y >= size.y || low.z >= size.z ) return false;
+
+			lo = new Vector3Int( Math.Max( 0, (int)MathF.Floor( low.x ) ), Math.Max( 0, (int)MathF.Floor( low.y ) ), Math.Max( 0, (int)MathF.Floor( low.z ) ) );
+			hi = new Vector3Int( Math.Min( size.x - 1, (int)MathF.Floor( high.x ) ), Math.Min( size.y - 1, (int)MathF.Floor( high.y ) ), Math.Min( size.z - 1, (int)MathF.Floor( high.z ) ) );
+			return true;
+		}
+
+		// Count each cell's lights after its start, sum them into starts, then fill each cell from its start
+		for ( int r = 0; r < reaches.Length; r++ )
+		{
+			if ( !Range( r, out var lo, out var hi ) ) continue;
+			for ( int z = lo.z; z <= hi.z; z++ )
+				for ( int y = lo.y; y <= hi.y; y++ )
+					for ( int x = lo.x; x <= hi.x; x++ )
+						starts[(z * size.y + y) * size.x + x + 1]++;
+		}
+
+		var most = 0;
+		for ( int c = 0; c < starts.Length - 1; c++ )
+		{
+			most = Math.Max( most, starts[c + 1] );
+			starts[c + 1] += starts[c];
+		}
+
+		var lights = new int[starts[^1]];
+		var fill = starts[..^1];
+		for ( int r = 0; r < reaches.Length; r++ )
+		{
+			if ( !Range( r, out var lo, out var hi ) ) continue;
+			for ( int z = lo.z; z <= hi.z; z++ )
+				for ( int y = lo.y; y <= hi.y; y++ )
+					for ( int x = lo.x; x <= hi.x; x++ )
+						lights[fill[(z * size.y + y) * size.x + x]++] = r;
+		}
+
+		return new LightGrid( bounds.Mins, cell, size, starts, lights, most );
+	}
 
 	// How much a light gives, to choose the ones the channels address when there are more than they can: how far it reaches times how bright it is
 	static float Influence( Light light )

@@ -78,6 +78,11 @@ int g_nLuxelOffset < Attribute( "LuxelOffset" ); >;
 int g_nLuxelCount < Attribute( "LuxelCount" ); >;
 int g_nLightCount < Attribute( "LightCount" ); >;	// The lights a luxel's channels address, first in Lights
 int g_nLightTotal < Attribute( "LightTotal" ); >;	// And the static lights past them, which are baked into the irradiance
+StructuredBuffer<int> LightCells < Attribute( "LightCells" ); >;	// Each cell's first entry in LightList, then one past the last cell's
+StructuredBuffer<int> LightList < Attribute( "LightList" ); >;	// The lights whose reach overlaps each cell
+float3 g_vLightGridMin < Attribute( "LightGridMin" ); >;
+float g_flLightGridCell < Attribute( "LightGridCell" ); >;
+int3 g_vLightGridSize < Attribute( "LightGridSize" ); >;
 int g_nLightmapWidth < Attribute( "LightmapWidth" ); >;
 int g_nLightmapHeight < Attribute( "LightmapHeight" ); >;
 int g_nPass < Attribute( "Pass" ); >;
@@ -197,7 +202,7 @@ float LightLuminance( float3 vColour )
 
 // What one of the lights from nFirst to nEnd gives a surface, before its albedo. It's picked by how much each gives here, as
 // vrad picks from its light importance tree, so a hit costs one shadow ray however many lights there are. Weighted by the
-// chance it was picked, the average over passes is all of them
+// chance it was picked, the average over passes is all of them. Only the lights in the point's cell of the grid can reach it
 float3 SampleLights( int nFirst, int nEnd, float3 vPosition, float3 vNormal, inout uint nState )
 {
 	float flTotal = 0.0;
@@ -205,8 +210,18 @@ float3 SampleLights( int nFirst, int nEnd, float3 vPosition, float3 vNormal, ino
 	float3 vChosenToLight = float3( 0.0, 0.0, 1.0 );
 	float flChosenDistance = 0.0;
 
-	for ( int l = nFirst; l < nEnd; l++ )
+	const int3 vCell = int3( floor( ( vPosition - g_vLightGridMin ) / g_flLightGridCell ) );
+	const bool bInGrid = all( vCell >= 0 ) && all( vCell < g_vLightGridSize );
+	const int nCell = ( vCell.z * g_vLightGridSize.y + vCell.y ) * g_vLightGridSize.x + vCell.x;
+	const int nStart = bInGrid ? LightCells[nCell] : 0;
+	const int nCount = bInGrid ? LightCells[nCell + 1] - nStart : g_nLightTotal;
+
+	for ( int i = 0; i < nCount; i++ )
 	{
+		const int l = bInGrid ? LightList[nStart + i] : i;
+		if ( l < nFirst || l >= nEnd )
+			continue;
+
 		float3 vToLight;
 		float flDistance;
 		const float flStrength = Attenuation( l, vPosition, vToLight, flDistance );
