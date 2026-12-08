@@ -227,6 +227,33 @@ public static partial class Game
 		}
 
 		/// <summary>
+		/// Show a player's card where the mouse is - who they are and what they're up to, with ways to invite,
+		/// add them as a friend, or mute their voice (see <see cref="Platform.VoiceChat.IsMuted(Connection)"/>).
+		/// Games can't mute players themselves, so this is how a scoreboard should let people do it.
+		/// Only one is open at a time - showing another replaces it. Close it with <see cref="ClosePlayerCard"/>.
+		/// </summary>
+		public static void ShowPlayerCard( SteamId steamid )
+		{
+			// The real cursor - the menu's own idea of where the mouse is goes stale while the game's UI has it
+			var position = InputRouter.MouseCursorPosition;
+
+			using var scope = GlobalContext.MenuScope();
+
+			IModalSystem.Current?.PlayerCard( steamid, position );
+		}
+
+		/// <summary>
+		/// Close the card <see cref="ShowPlayerCard"/> opened, if it's still open - when what it was opened from goes
+		/// away, like a scoreboard that's only up while a key is held.
+		/// </summary>
+		public static void ClosePlayerCard()
+		{
+			using var scope = GlobalContext.MenuScope();
+
+			IModalSystem.Current?.ClosePlayerCard();
+		}
+
+		/// <summary>
 		/// Open a modal that shows a list of players currently in the game
 		/// </summary>
 		public static void ShowPlayerList()

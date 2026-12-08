@@ -189,7 +189,7 @@ internal sealed class VoiceChatSystem : GameObjectSystem<VoiceChatSystem>
 	{
 		if ( !IsActive ) return;
 		if ( Application.IsHeadless ) return;
-		if ( source != Connection.Local && new Friend( source.SteamId ).IsBlocked ) return;
+		if ( VoiceChat.IsMuted( source ) ) return;
 
 		var speaker = voice is null ? PlayToEveryone( source, packet ) : voice.Play( packet );
 

@@ -113,6 +113,44 @@ FriendCard.popup-panel
 			}
 		}
 
+		// Muting them, in the top right corner over their citizen - red while they're muted, and no way to unmute
+		// someone you've blocked on Steam
+		.mute
+		{
+			@include platform-tool( 26px, 14px );
+			position: absolute;
+			right: 10px;
+			top: 10px;
+			z-index: 10;
+			width: 26px;
+
+			i
+			{
+				font-family: "Material Symbols Outlined";
+			}
+
+			&:hover
+			{
+				sound-in: "ui.button.over";
+			}
+
+			&.muted
+			{
+				background-color: $platform-danger;
+
+				i
+				{
+					color: #ffffff;
+				}
+			}
+
+			&.locked
+			{
+				cursor: default;
+				opacity: 0.6;
+			}
+		}
+
 		// The whole card wide, so long names can run on over their citizen before they get cut off - a
 		// fixed width, since the name needs a real one to ellipsize against or it collapses to nothing
 		.who

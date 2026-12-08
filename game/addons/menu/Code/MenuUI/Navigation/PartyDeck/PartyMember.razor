@@ -5,7 +5,7 @@
 @implements PartyRoom.IEventListener
 @namespace MenuProject
 
-<root class="@(IsTalking ? "talking" : "") @StatusClass" tooltip=@StatusTooltip>
+<root class="@(IsTalking ? "talking" : "") @(IsMuted ? "muted" : "") @StatusClass" tooltip=@StatusTooltip>
 
 	@* No status ring - everyone here's in s&box *@
 	<Avatar UserId="@((long)Friend.Id)" ShowStatus="@false" />
@@ -13,6 +13,12 @@
 	@if (IsOwner)
 	{
 		<div class="crown">👑</div>
+	}
+
+	@* Muted - on the corner opposite their status *@
+	@if ( IsMuted )
+	{
+		<div class="muted-badge"><icon>volume_off</icon></div>
 	}
 
 	@* What they're up to, at a glance - download progress, in the game, stuck *@
@@ -68,14 +74,19 @@
 		PartyRoom.JoinStage.Connecting => $"{Name} - joining",
 		PartyRoom.JoinStage.Connected => $"{Name} - in game",
 		PartyRoom.JoinStage.Failed => $"{Name} - couldn't join",
-		_ => Name
+		_ => IsMuted ? $"{Name} - muted" : Name
 	};
 
 	public bool IsOwner => PartyView.Owner.Id == Friend.Id;
 
 	public bool IsTalking => PartyView.IsMemberTalking( Friend );
 
-	protected override int BuildHash() => System.HashCode.Combine( IsOwner, IsTalking, Status );
+	/// <summary>
+	/// We've muted them, so we won't hear them talk.
+	/// </summary>
+	public bool IsMuted => !Friend.IsMe && MenuUtility.IsVoiceMuted( Friend.Id );
+
+	protected override int BuildHash() => System.HashCode.Combine( IsOwner, IsTalking, IsMuted, Status );
 
 	//
 	// A bounce when their status changes - finished downloading, joined, fell over - so your eye

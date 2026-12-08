@@ -150,14 +150,14 @@
 				opacity: 0.5;
 			}
 
-			.mute-btn
+			.mute-column
 			{
-				@include ui-header-button;
-				height: $ui-menu-control-height;
-				font-size: 18px;
+				align-items: center;
+				justify-content: center;
 
-				&.muted
+				.muted
 				{
+					font-size: 18px;
 					color: $ui-danger;
 				}
 			}

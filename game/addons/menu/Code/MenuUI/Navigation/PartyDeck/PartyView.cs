@@ -174,6 +174,9 @@ public static class PartyView
 
 	internal static bool IsMemberTalking( Friend member )
 	{
+		// We don't hear muted members - mocked ones included
+		if ( !member.IsMe && MenuUtility.IsVoiceMuted( member.Id ) ) return false;
+
 		return IsMocking
 			? member.IsMe ? mockSendVoice < 0.1f : MockIsMemberTalking( member )
 			: Party?.IsMemberTalking( member ) ?? false;

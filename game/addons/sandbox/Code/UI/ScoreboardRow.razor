@@ -1,5 +1,6 @@
 @using Sandbox;
 @using Sandbox.UI;
+@using Sandbox.Platform;
 @inherits Panel
 
 <root class="row player">
@@ -8,23 +9,19 @@
 	{
 		var steamId = Connection.SteamId;
 		var data = PlayerData.For( Connection );
-		bool isMuted = SandboxVoice.IsMuted( steamId );
 
 		<img class="avatar-column" src="avatar:@steamId" />
 		<label class="name">@Connection.DisplayName</label>
 		<label class="stat">@(data?.Kills ?? 0)</label>
 		<label class="stat">@(data?.Deaths ?? 0)</label>
 		<label class="stat">@(Connection.Ping.CeilToInt())</label>
-		@if ( Connection != Connection.Local )
-		{
-			<div class="mute-column mute-btn @(isMuted ? "muted" : "")" onclick="@( () => SandboxVoice.Mute( steamId ) )">
-				<i>@(isMuted ? "volume_off" : "volume_up")</i>
-			</div>
-		}
-		else
-		{
-			<div class="mute-column"></div>
-		}
+		@* Muting's done from their player card - click the row *@
+		<div class="mute-column">
+			@if ( VoiceChat.IsMuted( Connection ) )
+			{
+				<i class="muted">volume_off</i>
+			}
+		</div>
 	}
 
 </root>
@@ -49,7 +46,19 @@
     {
         if ( Connection is null ) return 0;
         var data = PlayerData.For( Connection );
-        return System.HashCode.Combine( Connection.DisplayName, data?.Kills ?? 0, data?.Deaths ?? 0, Connection.Ping );
+        return System.HashCode.Combine( Connection.DisplayName, data?.Kills ?? 0, data?.Deaths ?? 0, Connection.Ping, VoiceChat.IsMuted( Connection ) );
+    }
+
+    /// <summary>
+    /// Their player card, to see who they are and mute them - games can't mute players themselves.
+    /// </summary>
+    protected override void OnClick( MousePanelEvent e )
+    {
+        if ( Connection is null ) return;
+        if ( Connection.SteamId.AccountType != SteamId.AccountTypes.Individual ) return;
+
+        e.StopPropagation();
+        Game.Overlay.ShowPlayerCard( Connection.SteamId );
     }
 
     protected override void OnRightClick( MousePanelEvent e )
@@ -70,17 +79,11 @@
             Notices.AddNotice( "copy_all", Color.Cyan, Game.Language.GetPhrase( "spawnmenu.utility.copied_steam_id", new() { { "name", Connection.DisplayName } } ), 5 );
         } );
 
-		if ( Connection != Connection.Local )
+		if ( Connection != Connection.Local && Permissions.Has( Connection.Local, Permissions.Admin ) )
 		{
-			bool isMuted = SandboxVoice.IsMuted( steamId );
-			menu.AddOption( isMuted ? "#ui.scoreboard.unmute" : "#ui.scoreboard.mute", isMuted ? "volume_up" : "volume_off", () => SandboxVoice.Mute( steamId ) );
-
-			if ( Permissions.Has( Connection.Local, Permissions.Admin ) )
-			{
-				menu.AddSeparator();
-				menu.AddOption( "#ui.scoreboard.kick", "person_remove", () => GameManager.RpcKickPlayer( Connection ) );
-				menu.AddOption( "#ui.scoreboard.ban", "gavel", () => BanSystem.RpcBanPlayer( Connection ) );
-			}
+			menu.AddSeparator();
+			menu.AddOption( "#ui.scoreboard.kick", "person_remove", () => GameManager.RpcKickPlayer( Connection ) );
+			menu.AddOption( "#ui.scoreboard.ban", "gavel", () => BanSystem.RpcBanPlayer( Connection ) );
 		}
 
 		e.StopPropagation();

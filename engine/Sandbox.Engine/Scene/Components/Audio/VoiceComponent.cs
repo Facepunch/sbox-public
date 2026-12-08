@@ -203,6 +203,7 @@ public class Voice : Component
 
 	/// <summary>
 	/// Whether we want to hear voice from a particular connection.
+	/// Players the local player has muted (<see cref="VoiceChat.IsMuted(Connection)"/>) are never heard.
 	/// </summary>
 	protected virtual bool ShouldHearVoice( Connection connection )
 	{
