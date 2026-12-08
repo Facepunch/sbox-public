@@ -106,14 +106,34 @@ public sealed partial class SceneWorld : IHandle
 		{
 			lock ( InternalSceneObjects )
 			{
-				return _sceneObjects ??= Array.AsReadOnly( InternalSceneObjects.Where( x => x.IsValid() ).ToArray() );
+				return _sceneObjects ??= Array.AsReadOnly( SceneObjectArray );
 			}
 		}
 	}
 
+	/// <summary>
+	/// The valid objects, kept until one is made or deleted. Never written to once made: safe to walk on any thread
+	/// without the lock.
+	/// </summary>
+	internal SceneObject[] SceneObjectArray
+	{
+		get
+		{
+			lock ( InternalSceneObjects )
+			{
+				return _sceneObjectArray ??= InternalSceneObjects.Where( x => x.IsValid() ).ToArray();
+			}
+		}
+	}
+
+	SceneObject[] _sceneObjectArray;
 	System.Collections.ObjectModel.ReadOnlyCollection<SceneObject> _sceneObjects;
 
-	internal void InvalidateSceneObjects() => _sceneObjects = null;
+	internal void InvalidateSceneObjects()
+	{
+		_sceneObjects = null;
+		_sceneObjectArray = null;
+	}
 
 	/// <summary>
 	/// Controls gradient fog settings.
