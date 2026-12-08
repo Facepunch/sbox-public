@@ -149,7 +149,7 @@ internal sealed class GpuDrivenTables : IDisposable
 			var buffer = gpu.CreateBuffer( new BufferInfo { Size = next, Usage = BufferUsage.Storage, Memory = MemoryLocation.Upload, Name = name } );
 			if ( Buffer.IsValid )
 			{
-				gpu.Map( Buffer )[..(int)Used].CopyTo( gpu.Map( buffer ) );
+				gpu.CopyMapped( Buffer, buffer, (int)Used );
 				retired.Add( (Buffer, gpu.FrameNumber) );
 			}
 

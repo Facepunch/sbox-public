@@ -1,6 +1,7 @@
 using Borealis.Vulkan.Memory;
 using Borealis.Vulkan.Bindings;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.X86;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -323,6 +324,46 @@ public sealed unsafe partial class Device
 		ref var record = ref Get( buffer );
 		if ( record.Memory.Mapped == 0 ) throw new InvalidOperationException( $"Buffer {record.Name} is in {record.Location} memory, which isn't mappable" );
 		return new Span<byte>( (void*)record.Memory.Mapped, (int)record.Size );
+	}
+
+	/// <summary>Copy a prefix between mapped buffers on the CPU. The caller synchronizes access to both buffers.</summary>
+	public void CopyMapped( BufferHandle source, BufferHandle destination, int bytes )
+	{
+		var from = Map( source )[..bytes];
+		var to = Map( destination )[..bytes];
+		if ( source == destination ) return;
+
+		fixed ( byte* src = from, dst = to )
+		{
+			if ( Sse41.IsSupported && bytes >= 64 && ((nuint)src & 63) == 0 )
+			{
+				var flags = Allocator.MemoryProperties.Type( Get( source ).Memory.Block.TypeIndex ).propertyFlags;
+				if ( (flags & Bindings.Vk.MemoryHostCached) == 0 )
+				{
+					// Ordinary reads from write-combined upload memory can stall on each load.
+					// Read a whole cache line with streaming loads before writing it out.
+					Sse2.MemoryFence();
+					int i = 0;
+					for ( ; i <= bytes - 64; i += 64 )
+					{
+						var a = Sse41.LoadAlignedVector128NonTemporal( src + i );
+						var b = Sse41.LoadAlignedVector128NonTemporal( src + i + 16 );
+						var c = Sse41.LoadAlignedVector128NonTemporal( src + i + 32 );
+						var d = Sse41.LoadAlignedVector128NonTemporal( src + i + 48 );
+						Sse2.Store( dst + i, a );
+						Sse2.Store( dst + i + 16, b );
+						Sse2.Store( dst + i + 32, c );
+						Sse2.Store( dst + i + 48, d );
+					}
+
+					from[i..].CopyTo( to[i..] );
+					Sse2.MemoryFence();
+					return;
+				}
+			}
+		}
+
+		from.CopyTo( to );
 	}
 
 	/// <summary>A buffer's size in bytes.</summary>
