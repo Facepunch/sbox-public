@@ -148,7 +148,7 @@ namespace Sandbox.UI
 			}
 			catch ( System.Exception e )
 			{
-				NativeEngine.EngineGlobal.Plat_MessageBox( e.Message, e.StackTrace );
+				Log.Warning( e );
 				return default;
 			}
 		}

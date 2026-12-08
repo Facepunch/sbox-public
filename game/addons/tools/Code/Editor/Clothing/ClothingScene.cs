@@ -238,13 +238,11 @@ public class ClothingScene
 			Clothing.IconSetup.IconModes.Foot => new Angles( 15, 150, 0 ),
 			Clothing.IconSetup.IconModes.Wrist => new Angles( 15, itemRenderers.Any( FrameLeftHand ) ? 220 : 130, 45 ),
 			Clothing.IconSetup.IconModes.Ear => new Angles( 5, 150, 0 ),
+			Clothing.IconSetup.IconModes.Back => new Angles( 5, 25, 0 ),
 			Clothing.IconSetup.IconModes.Chest or Clothing.IconSetup.IconModes.Head or Clothing.IconSetup.IconModes.Eyes
 				or Clothing.IconSetup.IconModes.Mouth => new Angles( 5, 160, 0 ),
 			_ => fullOutfit || GetBodyRegion() is not null ? new Angles( 5, 160, 0 ) : new Angles( Pitch, 180 - Yaw, 0 )
 		};
-
-		if ( IsWorkshopModel( "finish skins/tactical backpack/models/tactical_backpack_black.vmdl" ) )
-			angles = new Angles( 5, 25, 0 );
 
 		if ( IsWorkshopModel( "pirate_hook/pirate_hook_m_human.vmdl" ) )
 			angles = new Angles( 15, 230, 45 );
@@ -294,6 +292,9 @@ public class ClothingScene
 
 		if ( IsWorkshopModel( "models/citizen_clothes/trousers/fanny_pack/fanny_pack_male_black.vmdl" ) )
 			return Clothing.IconSetup.IconModes.Generic;
+
+		if ( IsWorkshopModel( "finish skins/tactical backpack/models/tactical_backpack_black.vmdl" ) )
+			return Clothing.IconSetup.IconModes.Back;
 
 		if ( iconSetup.Mode is not (Clothing.IconSetup.IconModes.Generic or Clothing.IconSetup.IconModes.CitizenSkin) )
 			return iconSetup.Mode;
@@ -346,9 +347,6 @@ public class ClothingScene
 
 		if ( IsWorkshopModel( "models/citizen_clothes/trousers/fanny_pack/fanny_pack_male_black.vmdl" ) )
 			return BBox.FromPositionAndSize( new Vector3( 2, 0, 37 ), new Vector3( 0, 17.5f, 12 ) );
-
-		if ( IsWorkshopModel( "finish skins/tactical backpack/models/tactical_backpack_black.vmdl" ) )
-			return null;
 
 		var mode = GetFramingMode();
 		if ( clothing is null || IsFullOutfit( mode ) || mode is not (Clothing.IconSetup.IconModes.Generic or Clothing.IconSetup.IconModes.Chest) )

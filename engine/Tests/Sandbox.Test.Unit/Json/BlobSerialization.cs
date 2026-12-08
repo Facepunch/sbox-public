@@ -1,3 +1,4 @@
+using Sandbox.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -465,6 +466,127 @@ public class BlobSerializationTest
 		}
 
 		Assert.AreNotEqual( node1.ToJsonString(), node2.ToJsonString(), "Different blob content must produce different $blob references" );
+	}
+
+	[TestMethod]
+	public void BlobCapture_BlobFromMountedFile_IsReferencedNotSent()
+	{
+		// Arrange: a mounted scene holding one blob, loaded from that file
+		var context = Sandbox.Engine.GlobalContext.Current;
+		var previous = context.FileMount;
+		var files = new MemoryFileSystem();
+		context.FileMount = files;
+
+		try
+		{
+			JsonNode mapNode;
+			using ( var saved = BlobDataSerializer.Capture() )
+			{
+				mapNode = Json.ToNode( new TestBlob { IntValue = 10, StringValue = "FromMap" } );
+				files.WriteAllBytes( "/maps/test.scene_d", saved.ToByteArray() );
+			}
+
+			using ( BlobDataSerializer.LoadFrom( "maps/test.scene_c" ) )
+			{
+				Assert.IsNotNull( Json.FromNode( mapNode, typeof( TestBlob ) ) );
+			}
+
+			// Act: snapshot the unchanged map blob alongside one that only exists at runtime
+			JsonNode unchangedNode, runtimeNode;
+			byte[] wire;
+			int sent;
+			List<string> sources;
+			using ( var capture = BlobDataSerializer.Capture( referenceMounted: true ) )
+			{
+				unchangedNode = Json.ToNode( new TestBlob { IntValue = 10, StringValue = "FromMap" } );
+				runtimeNode = Json.ToNode( new TestBlob { IntValue = 99, StringValue = "Runtime" } );
+				wire = capture.ToByteArray();
+				sent = capture.Detach().Length;
+				sources = capture.Sources;
+			}
+
+			// Assert: only the runtime blob is sent, and the receiver reads the other from its mount
+			Assert.AreEqual( 1, sent );
+			CollectionAssert.AreEqual( new[] { "maps/test.scene" }, sources );
+
+			using ( BlobDataSerializer.LoadFromMemory( wire, sources ) )
+			{
+				var unchanged = Json.FromNode( unchangedNode, typeof( TestBlob ) ) as TestBlob;
+				var runtime = Json.FromNode( runtimeNode, typeof( TestBlob ) ) as TestBlob;
+
+				Assert.AreEqual( "FromMap", unchanged?.StringValue );
+				Assert.AreEqual( "Runtime", runtime?.StringValue );
+			}
+
+			using ( BlobDataSerializer.LoadFromMemory( wire, ["C:/outside/test.scene"] ) )
+			{
+				Assert.IsNull( Json.FromNode( unchangedNode, typeof( TestBlob ) ), "A source that isn't mounted must not resolve" );
+			}
+		}
+		finally
+		{
+			context.FileMount = previous;
+		}
+	}
+
+	[TestMethod]
+	public void BlobLoad_ReferencedBlobNotInMountedFile_WarnsOnce()
+	{
+		// Arrange: our copy of the file the sender named holds a different blob to theirs
+		var context = Sandbox.Engine.GlobalContext.Current;
+		var previous = context.FileMount;
+		var files = new MemoryFileSystem();
+		context.FileMount = files;
+
+		var warnings = new List<string>();
+		void OnLog( LogEvent entry )
+		{
+			if ( entry.Level == LogLevel.Warn && entry.Message.Contains( "mismatch.scene" ) ) warnings.Add( entry.Message );
+		}
+
+		var wasEnabled = Logging.Enabled;
+		Logging.Enabled = true;
+		Logging.OnEmitted += OnLog;
+
+		try
+		{
+			JsonNode missingA, missingB;
+			using ( BlobDataSerializer.Capture() )
+			{
+				missingA = Json.ToNode( new TestBlob { IntValue = 4, StringValue = "TheirsA" } );
+				missingB = Json.ToNode( new TestBlob { IntValue = 5, StringValue = "TheirsB" } );
+			}
+
+			using ( var saved = BlobDataSerializer.Capture() )
+			{
+				Json.ToNode( new TestBlob { IntValue = 6, StringValue = "Ours" } );
+				files.WriteAllBytes( "/maps/mismatch.scene_d", saved.ToByteArray() );
+			}
+
+			// Act: read blobs that were neither sent nor in the file, with and without a named file
+			using ( BlobDataSerializer.LoadFromMemory( null ) )
+			{
+				Assert.IsNull( Json.FromNode( missingA, typeof( TestBlob ) ) );
+			}
+
+			Assert.AreEqual( 0, warnings.Count, "A context with no sources has nothing to report" );
+
+			using ( BlobDataSerializer.LoadFromMemory( null, ["maps/mismatch.scene"] ) )
+			{
+				Assert.IsNull( Json.FromNode( missingA, typeof( TestBlob ) ) );
+				Assert.IsNull( Json.FromNode( missingB, typeof( TestBlob ) ) );
+			}
+
+			// Assert: one warning for the load, naming the file
+			Assert.AreEqual( 1, warnings.Count );
+			StringAssert.Contains( warnings[0], "maps/mismatch.scene" );
+		}
+		finally
+		{
+			Logging.OnEmitted -= OnLog;
+			Logging.Enabled = wasEnabled;
+			context.FileMount = previous;
+		}
 	}
 }
 

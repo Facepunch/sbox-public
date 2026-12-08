@@ -48,18 +48,6 @@
     [Parameter] public Package Package { get; set; }
 
     /// <summary>
-    /// Legacy option for the removed review button.
-    /// </summary>
-    [Obsolete( "Written package reviews are no longer supported." )]
-    [Parameter] public bool ShowReviews { get; set; }
-
-    /// <summary>
-    /// Legacy option for the removed review score.
-    /// </summary>
-    [Obsolete( "Written package reviews are no longer supported." )]
-    [Parameter] public bool ShowReviewScore { get; set; }
-
-    /// <summary>
     /// What the Steam Workshop says about it, for a package on the workshop - its votes are its item's. Null while it's being asked.
     /// </summary>
     [Parameter] public Storage.QueryItem Workshop { get; set; }

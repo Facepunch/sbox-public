@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 using Sandbox.Network;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
@@ -101,7 +101,6 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	/// </summary>
 	public ushort SnapshotVersion => LocalSnapshotState.Version;
 
-	bool _clearInterpolationFlag;
 	bool _hasNetworkDestroyed;
 	bool _initialized;
 
@@ -224,34 +223,6 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		GameObject = default;
 	}
 
-	internal void ClearInterpolation()
-	{
-		ClearStep();
-
-		if ( IsProxy ) return;
-		_clearInterpolationFlag = true;
-		MarkDirty();
-	}
-
-	/// <summary>
-	/// Only changes to locally authored, synchronized transform channels need a new snapshot.
-	/// Interpolated poses and inherited world transforms are not replicated state.
-	/// </summary>
-	internal void MarkTransformDirty( in Transform previous, in Transform value )
-	{
-		if ( IsProxy ) return;
-		if ( HasSyncedTransformChange( previous, value ) )
-			MarkDirty();
-	}
-
-	private bool HasSyncedTransformChange( in Transform previous, in Transform value )
-	{
-		var flags = GameObject.Network.Flags;
-		return ((flags & NetworkFlags.NoPositionSync) == 0 && !previous.Position.Equals( value.Position ))
-			|| ((flags & NetworkFlags.NoRotationSync) == 0 && !previous.Rotation.Equals( value.Rotation ))
-			|| ((flags & NetworkFlags.NoScaleSync) == 0 && !previous.Scale.Equals( value.Scale ));
-	}
-
 	/// <summary>
 	/// Whether this object is in the scene's pending network update set.
 	/// </summary>
@@ -309,51 +280,6 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		GameObject.Scene.MarkNetworkObjectDirty( this );
 	}
 
-	// Fixed update moves us a step at a time, we send where the owner shows us in between like local interpolation does
-	Transform _stepFrom;
-	double _stepStart;
-	double _stepEnd;
-
-	internal void ClearStep() => _stepEnd = 0;
-
-	/// <summary>
-	/// <paramref name="stepped"/> is whether the owner interpolates to it, otherwise it snaps there.
-	/// </summary>
-	internal void OnLocalTransformSet( in Transform from, in Transform to, bool stepped )
-	{
-		if ( stepped )
-		{
-			if ( _stepStart != Time.NowDouble )
-			{
-				_stepFrom = from;
-				_stepStart = Time.NowDouble;
-				_stepEnd = Time.NowDouble + Time.Delta;
-			}
-
-			return;
-		}
-
-		if ( from.Position != to.Position ) _stepFrom.Position = to.Position;
-		if ( from.Rotation != to.Rotation ) _stepFrom.Rotation = to.Rotation;
-		if ( from.Scale != to.Scale ) _stepFrom.Scale = to.Scale;
-	}
-
-	/// <summary>
-	/// Our local transform at <paramref name="time"/>, between the last fixed update step's start and its target.
-	/// </summary>
-	internal Transform SampleLocal( double time )
-	{
-		var target = GameObject.Transform.TargetLocal;
-		if ( IsProxy || time >= _stepEnd || GameObject.Flags.Contains( GameObjectFlags.NoInterpolation ) )
-			return target;
-
-		var t = (float)Math.Clamp( (time - _stepStart) / (_stepEnd - _stepStart), 0, 1 );
-		return new Transform(
-			Vector3.Lerp( _stepFrom.Position, target.Position, t ),
-			Rotation.Slerp( _stepFrom.Rotation, target.Rotation, t ),
-			Vector3.Lerp( _stepFrom.Scale, target.Scale, t ) );
-	}
-
 	internal bool CanDropOwnership( Connection source )
 	{
 		// Conna: accept all requests for now. In future, maybe we can do something with INetworkListener?
@@ -405,7 +331,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	// values are sent again once it has the refresh.
 	LocalSnapshotState WriteRefreshSnapshot()
 	{
-		// Transforms are sampled at the send time, which is from the last send otherwise
+		// A refresh can run between sends. Capture the current frame and physics step.
 		SceneNetworkSystem.Instance?.DeltaSnapshots.UpdateTime();
 
 		LocalSnapshotState.Version++;
@@ -826,69 +752,30 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		return go.Scene.IsBBoxVisibleToConnection( target, worldBounds );
 	}
 
-	private const int SnapshotPositionSlot = 1;
-	private const int SnapshotRotationSlot = 2;
-	private const int SnapshotScaleSlot = 3;
-	private const int SnapshotInterpolationSlot = 4;
 	private const int SnapshotEnabledSlot = 5;
 
 	LocalSnapshotState IDeltaSnapshot.WriteSnapshotState() => WriteSnapshotState();
-
-	/// <summary>
-	/// How far a step of our local position goes in the world. A scaled up parent scales up the error.
-	/// </summary>
-	float PositionScale()
-	{
-		if ( GameObject.Parent is not { } parent || parent is Scene )
-			return 1;
-
-		var scale = parent.WorldScale;
-		return MathF.Max( MathF.Abs( scale.x ), MathF.Max( MathF.Abs( scale.y ), MathF.Abs( scale.z ) ) );
-	}
 
 	private LocalSnapshotState WriteSnapshotState()
 	{
 		var system = SceneNetworkSystem.Instance;
 		if ( system is null ) return null;
 
-		var flags = GameObject.Network.Flags;
-
 		LocalSnapshotState.Begin();
 		LocalSnapshotState.SnapshotId = system.DeltaSnapshots.CreateSnapshotId( Id );
 		LocalSnapshotState.ParentId = GameObject.Parent is null or Scene ? Guid.Empty : GameObject.Parent.Id;
 		LocalSnapshotState.ObjectId = Id;
-		LocalSnapshotState.Flags = flags;
+		LocalSnapshotState.Flags = GameObject.Network.Flags;
 
 		if ( !IsProxy )
 		{
-			var tx = SampleLocal( system.DeltaSnapshots.SendTime );
-
-			Span<byte> encoded = stackalloc byte[Math.Max( SnapshotWire.MaxPositionSize, SnapshotWire.MaxRotationSize )];
-
-			if ( (flags & NetworkFlags.NoPositionSync) == 0 )
-				LocalSnapshotState.AddEncoded( _snapshotCache, SnapshotPositionSlot, encoded[..SnapshotWire.WritePosition( encoded, tx.Position, PositionScale() )], LocalSnapshotState.HashFlags.All );
-			else
-				LocalSnapshotState.Remove( SnapshotPositionSlot );
-
-			if ( (flags & NetworkFlags.NoRotationSync) == 0 )
-				LocalSnapshotState.AddEncoded( _snapshotCache, SnapshotRotationSlot, encoded[..SnapshotWire.WriteRotation( encoded, tx.Rotation )], LocalSnapshotState.HashFlags.All );
-			else
-				LocalSnapshotState.Remove( SnapshotRotationSlot );
-
-			if ( (flags & NetworkFlags.NoScaleSync) == 0 )
-				LocalSnapshotState.AddCached( _snapshotCache, SnapshotScaleSlot, tx.Scale, LocalSnapshotState.HashFlags.All );
-			else
-				LocalSnapshotState.Remove( SnapshotScaleSlot );
-
-			LocalSnapshotState.AddCached( _snapshotCache, SnapshotInterpolationSlot, _clearInterpolationFlag );
+			WriteTransform( system.DeltaSnapshots.SendTime, system.DeltaSnapshots.FixedTime );
 			LocalSnapshotState.AddCached( _snapshotCache, SnapshotEnabledSlot, GameObject.Enabled );
 		}
 
 		if ( dataTable.QueryValues() )
 			ExtendDormancyGrace();
 		dataTable.WriteSnapshotState( LocalSnapshotState );
-
-		_clearInterpolationFlag = false;
 
 		return LocalSnapshotState;
 	}
@@ -1134,43 +1021,14 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 	{
 		// Don't process this if the source connection does not have control, and they
 		// are not the host.
-		if ( !HasControl( source ) && !source.IsHost )
+		var hasControl = HasControl( source );
+		if ( !hasControl && !source.IsHost )
 			return false;
 
-		// Conna: only what we regard as the owner can modify this shit.
-		if ( HasControl( source ) )
+		// The host can update synced properties on an object controlled by another peer.
+		if ( hasControl )
 		{
-			snapshot.TryGetValue<bool>( SnapshotInterpolationSlot, out var clearInterpolation );
-
-			var didTransformChange = false;
-			var transform = GameObject.Transform.TargetLocal;
-
-			if ( snapshot.TryGetBytes( SnapshotPositionSlot, out var position ) )
-			{
-				didTransformChange = true;
-				transform.Position = SnapshotWire.ReadPosition( position );
-			}
-
-			if ( snapshot.TryGetBytes( SnapshotRotationSlot, out var rotation ) )
-			{
-				didTransformChange = true;
-				transform.Rotation = SnapshotWire.ReadRotation( rotation );
-			}
-
-			if ( snapshot.TryGetValue<Vector3>( SnapshotScaleSlot, out var scale ) )
-			{
-				didTransformChange = true;
-				transform.Scale = scale;
-			}
-
-			if ( didTransformChange )
-			{
-				GameObject.Transform.FromNetwork( transform, clearInterpolation, snapshot.Time );
-			}
-			else if ( clearInterpolation )
-			{
-				GameObject.Transform.ClearLocalInterpolation();
-			}
+			ReadTransform( snapshot );
 
 			if ( snapshot.TryGetValue<bool>( SnapshotEnabledSlot, out var enabled ) )
 			{

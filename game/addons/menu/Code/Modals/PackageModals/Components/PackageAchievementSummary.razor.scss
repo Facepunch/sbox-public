@@ -1,34 +1,8 @@
 @import "/styles/_theme.scss";
 @import "/Platform/_platform.scss";
 
-// The card that wraps the achievements section in the sidebar
-Card.achievements-card
-{
-    cursor: pointer;
-
-    &:hover
-    {
-        sound-in: "ui.button.over";
-    }
-
-    &:active { sound-in: "ui.button.press"; }
-}
-
-.active Card.achievements-card
-{
-    cursor: default;
-}
-
-AchievementSummary
-{
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-}
-
 // Heading on top, icons under it across the full width
-PackageAchievementSummary.with-header
+PackageAchievementSummary
 {
     flex-direction: column;
     align-items: stretch;

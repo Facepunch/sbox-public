@@ -7,6 +7,7 @@ using Sandbox.UI;
 using Sandbox.Utility;
 using Sandbox.SteamApi;
 using System;
+using Profiler = Sandbox.Diagnostics.Profiler;
 using IMenuSystem = Sandbox.Internal.IMenuSystem;
 using IModalSystem = Sandbox.Modals.IModalSystem;
 
@@ -31,8 +32,13 @@ internal sealed partial class MenuDll : IMenuDll
 	/// </summary>
 	public static ExpirableSynchronizationContext AsyncContext { get; } = new ExpirableSynchronizationContext( false );
 
+	/// <summary>
+	/// Set up the menu context, file mounts and package enroller.
+	/// </summary>
 	public void Bootstrap()
 	{
+		using var timing = ProfileScope.Open( "MenuDll.Bootstrap" );
+
 		using var scope = EnterScope();
 
 		GlobalContext.Current.Reset();
@@ -145,8 +151,7 @@ internal sealed partial class MenuDll : IMenuDll
 		// We shouldn't actually have anything to compile on retail
 		await Project.CompileAsync();
 
-		using ( ProfileScope.Open( "menu.enroll" ) )
-			Enroller.LoadPackage( "local.menu" );
+		Enroller.LoadPackage( "local.menu" );
 
 		if ( IMenuSystem.Current != null )
 		{
@@ -154,28 +159,27 @@ internal sealed partial class MenuDll : IMenuDll
 			return;
 		}
 
-		{
-			using var tx = Sandbox.Engine.Bootstrap.StartupTiming?.ScopeTimer( "Menu - Fonts" );
-			FontManager.Instance.LoadAll( FileSystem.Mounted );
-		}
+		FontManager.Instance.LoadAll( FileSystem.Mounted );
 
 		if ( !Application.IsEditor )
 		{
-			using ( Sandbox.Engine.Bootstrap.StartupTiming?.ScopeTimer( "Menu - Resources" ) )
-				await LoadResourcesAsync();
+			await LoadResourcesAsync();
 		}
 
 		// The account request has been in flight since the start of Initialize, so loading resources hides most of its latency.
 		if ( AccountUpdateTask is not null )
 		{
-			using var tx = Sandbox.Engine.Bootstrap.StartupTiming?.ScopeTimer( "Menu - Account Update Task" );
+			using var wait = new DisposeAction( Profiler.StartAnalyticWait( "await AccountUpdateTask" ) );
 			await AccountUpdateTask;
 		}
 
 		if ( !string.IsNullOrWhiteSpace( AccountInformation.AvatarJson ) )
 			Avatar.AvatarJson = AccountInformation.AvatarJson;
 
-		IMenuSystem.Current = GlobalContext.Menu.TypeLibrary.Create<IMenuSystem>( "MenuSystem", true );
+		using ( ProfileScope.Open( "TypeLibrary.Create<IMenuSystem>" ) )
+		{
+			IMenuSystem.Current = GlobalContext.Menu.TypeLibrary.Create<IMenuSystem>( "MenuSystem", true );
+		}
 
 		if ( IMenuSystem.Current == null )
 		{
@@ -269,11 +273,13 @@ internal sealed partial class MenuDll : IMenuDll
 
 	async Task LoadResourcesAsync()
 	{
+		using var timing = new DisposeAction( Profiler.StartAnalyticWait( "MenuDll.LoadResourcesAsync" ) );
+
 		// Listing the files doesn't depend on the resource database, so overlap it with the rescan.
 		var fileSystem = FileSystem.Mounted;
 		var files = Task.Run( () =>
 		{
-			using var worker = ProfileScope.Open( "resources.list_files" );
+			using var worker = ProfileScope.Open( "BaseFileSystem.FindFile" );
 			return fileSystem.FindFile( "/", "*", true ).ToList();
 		} );
 

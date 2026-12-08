@@ -25,8 +25,6 @@ public partial class Texture
 		bool isCubemap = desc.m_nFlags.HasFlag( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_CUBE_TEXTURE );
 		bool isVolume = desc.m_nFlags.HasFlag( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_VOLUME_TEXTURE );
 
-		int numFaces = isCubemap ? 6 : 1;
-
 		int width = Desc.m_nWidth;
 		int height = Desc.m_nHeight;
 		int depth = Desc.m_nDepth; // For vtex format, depth is slice count for volumes or 1 for cubemaps
@@ -37,13 +35,6 @@ public partial class Texture
 			diskFormat = VTexWriter.RuntimeToVTEX_Format( formatOverride.Value ) ?? VTexWriter.VTEX_Format_t.VTEX_FORMAT_RGBA8888;
 		else
 			diskFormat = default; // will be calculated after SetTexture
-
-		// PNG format only supports a single mip level
-		bool isPngFormat = diskFormat == VTexWriter.VTEX_Format_t.VTEX_FORMAT_PNG_RGBA8888
-						|| diskFormat == VTexWriter.VTEX_Format_t.VTEX_FORMAT_PNG_DXT5;
-
-		if ( isPngFormat )
-			mipCount = 1;
 
 		var writer = new VTexWriter();
 
@@ -71,14 +62,16 @@ public partial class Texture
 				var hdr = ImageFormat == ImageFormat.RGBA16161616F;
 				var readFormat = hdr ? ImageFormat.RGBA16161616F : ImageFormat.RGBA8888;
 				var premultiplied = Flags.HasFlag( TextureFlags.PremultipliedAlpha );
-				var scratch = premultiplied ? new byte[GetImageFormatSize( readFormat, sliceWidth, sliceHeight )] : null;
+				var sliceBytes = GetImageFormatSize( readFormat, sliceWidth, sliceHeight );
+
+				// One read of the volume's mip. A read a slice copies the whole volume each time
+				var volume = new byte[(long)sliceBytes * sliceCount];
+				GetPixels3D( (0, 0, 0, sliceWidth, sliceHeight, sliceCount), mip, volume.AsSpan(), readFormat );
 
 				for ( int z = 0; z < sliceCount; z++ )
 				{
 					var slice = new Bitmap( sliceWidth, sliceHeight, hdr );
-					var pixels = scratch is null ? slice.GetBuffer() : scratch.AsSpan();
-					GetPixels( (0, 0, sliceWidth, sliceHeight), z, mip, pixels, readFormat );
-					if ( premultiplied ) slice.SetPixelData( pixels, premultiplied: true );
+					slice.SetPixelData( volume.AsSpan( z * sliceBytes, sliceBytes ), premultiplied );
 					writer.SetTexture( slice, mip, z );
 				}
 			}
@@ -102,7 +95,7 @@ public partial class Texture
 		if ( isVolume )
 			flags |= VTexWriter.VTEX_Flags_t.VTEX_FLAG_VOLUME_TEXTURE;
 
-		if ( desc.m_nFlags.HasFlag( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_NO_LOD ) || isPngFormat )
+		if ( desc.m_nFlags.HasFlag( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_NO_LOD ) )
 			flags |= VTexWriter.VTEX_Flags_t.VTEX_FLAG_NO_LOD;
 
 		writer.Header.Flags = flags;
@@ -112,21 +105,8 @@ public partial class Texture
 		else
 			writer.CalculateFormat();
 
-		var vtexData = writer.GetData();
 		var streamingData = writer.GetStreamingData();
-
-		// Calculate expected size for validation (cubemaps need size * 6)
-		var outputFormat = VTexWriter.VTEX_FormatToRuntime( writer.Header.Format );
-
-		if ( !VTexWriter.IsCompressedOnDisk( writer.Header.Format ) )
-		{
-			var expectedSize = NativeEngine.ImageLoader.GetMemRequired( width, height, depth, mipCount, outputFormat ) * numFaces;
-
-			if ( streamingData.Length != expectedSize )
-			{
-				Log.Warning( $"SaveToVtex: Size mismatch for {width}x{height}x{depth} {writer.Header.Format}! Got {streamingData.Length} bytes but expected {expectedSize}" );
-			}
-		}
+		var vtexData = writer.GetData();
 
 		// Write Source 2 resource container format
 		var resource = new ResourceWriter();

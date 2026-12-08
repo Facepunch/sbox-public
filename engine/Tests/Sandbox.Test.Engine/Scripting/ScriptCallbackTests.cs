@@ -57,6 +57,12 @@ public class ScriptCallbackTests
 	[DataRow( "Func<object> callback=()=>\"value\"; return callback().Equals(\"value\") ? 42 : 0;" )]
 	[DataRow( "Func<string> source=()=>\"value\"; Func<object> callback=source; return callback().Equals(\"value\") ? 42 : 0;" )]
 	[DataRow( "var result=0; Action<object> source=value=>{result=42;}; Action<string> callback=source; callback(\"value\"); return result;" )]
+	[DataRow( "int n=0; Action<int,int> f=(a,b)=>{n=a+b;}; f(40,2); return n;" )]
+	[DataRow( "int n=0; Action<int,int,int> f=(a,b,c)=>{n=a+b+c;}; f(39,2,1); return n;" )]
+	[DataRow( "Func<int,int,int> f=(a,b)=>a+b; return f(40,2);" )]
+	[DataRow( "Func<int,int,int,int> f=(a,b,c)=>a+b+c; return f(39,2,1);" )]
+	[DataRow( "Predicate<int> f=x=>x==42; return f(42) ? 42 : 0;" )]
+	[DataRow( "Comparison<int> f=(a,b)=>a-b; return f(43,1);" )]
 	public void ScriptsUseApprovedCallbackContracts( string source )
 	{
 		var script = Game.Scripting.CreateScript( source );
@@ -71,6 +77,12 @@ public class ScriptCallbackTests
 	[DataRow( typeof( Action<int> ) )]
 	[DataRow( typeof( Func<int> ) )]
 	[DataRow( typeof( Func<int, string> ) )]
+	[DataRow( typeof( Action<int, int> ) )]
+	[DataRow( typeof( Action<int, int, int> ) )]
+	[DataRow( typeof( Func<int, int, int> ) )]
+	[DataRow( typeof( Func<int, int, int, int> ) )]
+	[DataRow( typeof( Predicate<int> ) )]
+	[DataRow( typeof( Comparison<int> ) )]
 	public void CallbackMetadataContainsOnlyApprovedMembers( Type type )
 	{
 		var members = new List<MemberInfo>();
@@ -87,7 +99,7 @@ public class ScriptCallbackTests
 	[TestMethod]
 	public void UnsupportedCallbackSignaturesHaveNoInvoke()
 	{
-		foreach ( var type in new[] { typeof( Action<> ), typeof( Func<> ), typeof( Func<,> ), typeof( Action<int, int> ), typeof( Func<int, int, int> ), typeof( Predicate<int> ), typeof( Action<Span<int>> ), typeof( Func<Span<int>> ), typeof( Func<Span<int>, int> ), typeof( Func<int, Span<int>> ) } )
+		foreach ( var type in new[] { typeof( Action<> ), typeof( Func<> ), typeof( Func<,> ), typeof( Action<int, int, int, int> ), typeof( Func<int, int, int, int, int> ), typeof( Predicate<Span<int>> ), typeof( Action<Span<int>> ), typeof( Func<Span<int>> ), typeof( Func<Span<int>, int> ), typeof( Func<int, Span<int>> ) } )
 		{
 			var members = new List<MemberInfo>();
 			new TypeLibraryScriptResolver( Game.TypeLibrary ).GetMembers( type, members );
@@ -102,8 +114,8 @@ public class ScriptCallbackTests
 	[DataRow( "Func<System.IO.FileInfo> callback = null;" )]
 	[DataRow( "Func<MissingType> callback = null;" )]
 	[DataRow( "Func<List<System.Reflection.MethodInfo>> callback = null;" )]
-	[DataRow( "Action<int,int> callback = (a,b)=>{};" )]
-	[DataRow( "Func<int,int,int> callback = (a,b)=>a+b;" )]
+	[DataRow( "Action<int,int,int,int> callback = (a,b,c,d)=>{};" )]
+	[DataRow( "Func<int,int,int,int,int> callback = (a,b,c,d)=>a+b+c+d;" )]
 	[DataRow( "System.Func<int> callback=()=>\"wrong\"; return callback();" )]
 	[DataRow( "System.Action<int> callback=()=>{}; callback(1);" )]
 	[DataRow( "System.Func<int> callback=()=>1; return callback.Method;" )]

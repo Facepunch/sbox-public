@@ -746,7 +746,11 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	internal override long LightingFreeKey( ShaderParameters attributes ) => attributes is BackendParameters parameters ? parameters.LightingFreeKey : base.LightingFreeKey( attributes );
 
 	/// <summary>The resident cull's calls and assignments of the view.</summary>
-	internal override void ReleaseView( object view ) => ResidentCulls.ForgetView( view );
+	internal override void ReleaseView( object view )
+	{
+		ResidentCulls.ForgetView( view );
+		ReleaseVisibility( view );
+	}
 
 	/// <summary>A resident owner's fragment records and its draws' (tinted records, each mesh's draw records), for reuse.</summary>
 	internal override void ReleaseResident( object owner )
@@ -786,6 +790,13 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 	/// <summary>The plans kept for a resident list, made the first time.</summary>
 	internal GpuDrivenPlans PlansFor( object list ) => gpuDrivenPlans.GetValue( list, static _ => new() );
+
+	/// <summary>Retire a dropped list's plans, so the next frame frees their buffers (<see cref="ResidentCullState.BeginFrame"/>).</summary>
+	internal override void ReleaseResidentList( object list )
+	{
+		if ( gpuDrivenPlans.TryGetValue( list, out var plans ) ) plans.RetireAll();
+		gpuDrivenPlans.Remove( list );
+	}
 
 	/// <summary>When set, a copy of each GPU-culled call's batch records, for tests.</summary>
 	internal List<uint[]> GpuDrivenRecordLog { get; set; }
@@ -3957,6 +3968,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		/// <summary>Whether its buffers and targets are made, which <see cref="VisibilityFor"/> sets last, under its lock.</summary>
 		public volatile bool Ready;
 
+		/// <summary>Its view was released (<see cref="ReleaseView"/>): workers still making its buffers destroy them instead.</summary>
+		public bool Released;
+
 		/// <summary>
 		/// Indices each of <see cref="Compacted"/> holds, cursor included: room for a triangle per sample of the view's depth
 		/// target (only triangles a sample shows are compacted), at most <see cref="VisibilityCompactedIndices"/>.
@@ -4443,7 +4457,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 
 		lock ( visibilityViews )
 		{
-			if ( state.PrepassCompacted.IsValid )
+			if ( state.PrepassCompacted.IsValid || state.Released )
 			{
 				foreach ( var made in (BufferHandle[])[stamps, jobs, compacted16, buffer] ) Gpu.Destroy( made );
 				return state.PrepassCompacted;
@@ -4601,6 +4615,25 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		state.EmptySince = 0;
 	}
 
+	// A released view's visibility resources, freed now rather than when the GC collects the view: short-lived views (a
+	// ScenePanel per grid cell, a thumbnail per icon) otherwise pile up tens of MB each until the next collection
+	void ReleaseVisibility( object view )
+	{
+		lock ( visibilityViews )
+		{
+			if ( !visibilityViews.TryGetValue( view, out var state ) )
+			{
+				if ( !visibilityMaking.Contains( view ) ) return;
+				state = visibilityViews.GetValue( view, newVisibilityView ??= NewVisibilityView );
+			}
+
+			state.Released = true;
+			FreeVisibility( state );
+			GC.SuppressFinalize( state );
+			VisibilityViewsFreed++;
+		}
+	}
+
 	void FreeRetiredVisibility()
 	{
 		if ( retiredVisibility.IsEmpty ) return;
@@ -4654,7 +4687,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			return made;
 		}
 
-		if ( !make && made is not { Ready: true } ) return null;
+		if ( !make && made is not { Ready: true } || made is { Released: true } ) return null;
 
 		// Let go for asking nothing: drawn plainly for a while, then made again to look once more
 		if ( made is { Ready: false, PlainSince: > 0 } plain )
@@ -4679,6 +4712,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		lock ( visibilityViews )
 		{
 			var state = visibilityViews.GetValue( view, newVisibilityView ??= NewVisibilityView );
+			if ( state.Released ) return null;
 			if ( !state.Mask.IsValid )
 			{
 				var (mask, maskBits) = VisibilityMask();
@@ -4788,9 +4822,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			lock ( visibilityViews )
 			{
 				state = visibilityViews.GetValue( view, newVisibilityView ??= NewVisibilityView );
-				if ( state.Ready || state.Mask.IsValid )
+				if ( state.Ready || state.Mask.IsValid || state.Released )
 				{
-					// Another caller installed the resources first.
+					// Another caller installed the resources first, or the view was released meanwhile.
 					foreach ( var made in (BufferHandle[])[mask, stamps, buffer, dirty, demand] ) Gpu.Destroy( made );
 					if ( idsCalls.IsValid ) Gpu.Destroy( idsCalls );
 					return;

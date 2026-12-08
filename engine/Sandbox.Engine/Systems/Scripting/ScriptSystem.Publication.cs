@@ -10,9 +10,9 @@ namespace Sandbox;
 public sealed partial class ScriptSystem
 {
 	private readonly HashSet<TypeLibrary> _libraries = new();
-	private Assembly _assembly;
+	private Assembly[] _registeredAssemblies = [];
 	// Registration can throw before the hotloader sees the new assembly. Keep its actual outgoing generation.
-	private Assembly _watchedAssembly;
+	private Assembly[] _watchedAssemblies = [];
 	private bool _publishingAssembly;
 	private static readonly ConstructorInfo SourceLocationConstructor = typeof( SourceLocationAttribute ).GetConstructor( [typeof( string ), typeof( int )] );
 	private static readonly ConstructorInfo DescriptionConstructor = typeof( DescriptionAttribute ).GetConstructor( [typeof( string )] );
@@ -137,7 +137,7 @@ public sealed partial class ScriptSystem
 
 		bool hasIncoming = _resolver.IncomingAssemblies.Count > 0;
 		// Appended types still need validation when publication reuses the previous assembly.
-		bool skipAttributeScan = !ReferenceEquals( update.Assembly, _assembly ) && HasNoCodeGeneratorAttributes( update.Assembly );
+		bool skipAttributeScan = !_registeredAssemblies.Contains( update.Assembly ) && HasNoCodeGeneratorAttributes( update.Assembly );
 
 		HashSet<string> existingNames = null;
 		if ( update.Types.Count > 4 )
@@ -147,7 +147,10 @@ public sealed partial class ScriptSystem
 			{
 				foreach ( var existing in library.GetTypes() )
 				{
-					if ( existing.TargetType.Assembly == _assembly ) continue;
+					if ( _registeredAssemblies.Contains( existing.TargetType.Assembly ) )
+					{
+						continue;
+					}
 					if ( existing.FullName is not null ) existingNames.Add( existing.FullName );
 					foreach ( var alias in existing.Aliases ) existingNames.Add( alias );
 				}
@@ -166,7 +169,7 @@ public sealed partial class ScriptSystem
 				foreach ( var library in _libraries )
 				{
 					var existing = library.GetType( type.FullName, exactFullName: true );
-					if ( existing is not null && existing.TargetType.Assembly != _assembly )
+					if ( existing is not null && !_registeredAssemblies.Contains( existing.TargetType.Assembly ) )
 					{
 						throw new InvalidOperationException( $"A type named '{type.FullName}' is already registered." );
 					}
@@ -189,68 +192,86 @@ public sealed partial class ScriptSystem
 		}
 	}
 
-	private void UnregisterAssembly()
+	private void RemoveRegisteredAssemblies()
 	{
-		if ( _assembly is null ) return;
-
 		foreach ( var library in _libraries )
 		{
-			library.RemoveAssembly( _assembly );
+			foreach ( var assembly in _registeredAssemblies )
+			{
+				library.RemoveAssembly( assembly );
+			}
 		}
-		if ( _watchedAssembly is not null )
+		_registeredAssemblies = [];
+	}
+
+	private void UnregisterAssembly()
+	{
+		RemoveRegisteredAssemblies();
+		if ( _watchedAssemblies.Length > 0 )
 		{
-			_context.ReplaceScriptAssembly( _watchedAssembly, null );
-			_watchedAssembly = null;
+			_context.ReplaceScriptAssembly( _watchedAssemblies, null );
+			_watchedAssemblies = [];
 		}
-		_assembly = null;
 	}
 
 	/// <summary>
-	/// Registers types that more scripts added to the current assembly. Nothing was replaced, so there is
-	/// nothing to migrate: the types that were already there are the same types.
+	/// Publishes new types without migrating live instances. A separate image also needs to be
+	/// watched so a subsequent replacement can migrate its instances and static fields.
 	/// </summary>
 	private void AddTypes( IReadOnlyList<Type> types )
 	{
+		if ( types.Count == 0 )
+		{
+			return;
+		}
+
+		var assembly = types[0].Assembly;
+		if ( !_registeredAssemblies.Contains( assembly ) )
+		{
+			// Catalog IDs must survive consolidation into the primary assembly and match a client
+			// that received all files in one publication.
+			TypeDescription.SetIdentityAssemblyName( assembly, _registeredAssemblies[0].GetName().Name );
+			// An exception during registration can still leave some types visible to a library.
+			_registeredAssemblies = [.. _registeredAssemblies, assembly];
+		}
 		foreach ( var library in _libraries )
 		{
 			library.AddTypes( types, true );
 		}
-		// Names that resolved to nothing a moment ago now resolve to these types.
+		if ( !_watchedAssemblies.Contains( assembly ) )
+		{
+			var error = _context.ReplaceScriptAssembly( [], assembly );
+			_watchedAssemblies = [.. _watchedAssemblies, assembly];
+			if ( error is not null )
+			{
+				ExceptionDispatchInfo.Throw( error );
+			}
+		}
 		Module.InvalidateAssemblyBindings();
 	}
 
 	/// <summary>
-	/// Replaces the real CLR assembly through ordinary hotload before executing startup code.
-	/// TypeLibrary discovers members and attributes through its existing assembly registration path.
+	/// Registers the replacement before migration so static initializers can find their own types.
+	/// Recovery uses the images actually queued to the hotloader, even after a partial publication.
 	/// </summary>
 	private void ReplaceAssembly( Assembly previous, Assembly incoming )
 	{
-		// A fresh module can replace an assembly left by an interrupted publication.
-		previous ??= _assembly;
-		foreach ( var library in _libraries )
-		{
-			if ( previous is not null )
-			{
-				library.RemoveAssembly( previous );
-			}
-		}
-
-		_assembly = incoming;
+		RemoveRegisteredAssemblies();
+		_registeredAssemblies = [incoming];
 		_publishingAssembly = true;
 		try
 		{
-			// Register the incoming types before the swap. Migration can run a script type's static
-			// initializer, by creating an instance or carrying a static value across, and that
-			// initializer must be able to find its own type in the type library.
 			foreach ( var library in _libraries )
 			{
 				library.AddAssembly( incoming, true );
 			}
 
-			var migrationError = _context.ReplaceScriptAssembly( _watchedAssembly, incoming );
-			_watchedAssembly = incoming;
-			// Recovery must replace the queued generation even if migration stopped before walking its references.
-			if ( migrationError is not null ) ExceptionDispatchInfo.Throw( migrationError );
+			var migrationError = _context.ReplaceScriptAssembly( _watchedAssemblies, incoming );
+			_watchedAssemblies = _registeredAssemblies;
+			if ( migrationError is not null )
+			{
+				ExceptionDispatchInfo.Throw( migrationError );
+			}
 		}
 		finally
 		{

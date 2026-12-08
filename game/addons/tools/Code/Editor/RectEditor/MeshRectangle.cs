@@ -621,7 +621,7 @@ public partial class Document
 			var worldMappingWidth = material.Attributes.GetInt( "WorldMappingWidth", 0 );
 			var worldMappingHeight = material.Attributes.GetInt( "WorldMappingHeight", 0 );
 
-			var texture = material.FirstTexture;
+			var texture = material.FirstTexture ?? material.GetTexture( "g_tColor" );
 			if ( texture == null )
 			{
 				if ( worldMappingWidth > 0 && worldMappingHeight > 0 )

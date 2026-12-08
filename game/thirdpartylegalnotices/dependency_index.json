@@ -206,6 +206,20 @@
 			]
 		},
 		{
+			"Name": "ZstdSharp",
+			"Comment": "Managed port of the Zstandard (Zstd) compression library.",
+			"UsedBy": [
+				"Sandbox.Engine"
+			],
+			"License": "MIT",
+			"ProjectUrl": "https://github.com/oleg-st/ZstdSharp",
+			"Version": "0.9.1",
+			"Linkage": "dynamic",
+			"Copyright": [
+				"2021 Oleg Stepanischev"
+			]
+		},
+		{
 			"Name": "meshoptimizer",
 			"Comment": "Mesh optimization and compression routines.",
 			"UsedBy": [
@@ -848,6 +862,19 @@
 			"Copyright": [
 				"2019 Sentry",
 				"Functional Software, Inc."
+			]
+		},
+		{
+			"Name": "OpenXR",
+			"Comment": "Khronos OpenXR runtime loader (openxr_loader.dll).",
+			"UsedBy": [
+				"engine2"
+			],
+			"License": "Apache-2.0",
+			"ProjectUrl": "https://github.com/KhronosGroup/OpenXR-SDK/",
+			"Linkage": "dynamic",
+			"Copyright": [
+				"The Khronos Group Inc."
 			]
 		},
 		{

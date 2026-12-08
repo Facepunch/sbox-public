@@ -84,7 +84,7 @@ public class StandardFeatureRuleTests
 	];
 
 	/// <summary>The features complex declared that standard doesn't do (no Feature line in its block).</summary>
-	static readonly HashSet<string> NotDone = ["F_ANISOTROPIC_GLOSS", "F_RETRO_REFLECTIVE", "F_ENABLE_NORMAL_SELF_SHADOW", "F_USE_BENT_NORMALS", "F_DIFFUSE_WRAP", "F_CLOTH_SHADING", "F_PARALLAX_OCCLUSION"];
+	static readonly HashSet<string> NotDone = ["F_RETRO_REFLECTIVE", "F_ENABLE_NORMAL_SELF_SHADOW", "F_USE_BENT_NORMALS", "F_DIFFUSE_WRAP", "F_CLOTH_SHADING", "F_PARALLAX_OCCLUSION"];
 
 	internal static PassModule Standard()
 	{

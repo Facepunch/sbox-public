@@ -210,6 +210,7 @@ native static class Steam.Networking.Messages as SteamNative.NetworkingMessages
 	static void* GetMessageData( void* message, out int size, out HSteamNetConnection connection, out ulong steamId );
 	static void ReleaseMessages( void* messages, int count );
 	static Steam::Networking::ConnectionStats GetConnectionStats( ulong steamId );
+	static string GetRelayPOP( ulong steamId, out string remotePOP );
 }
 
 native static class Steam.Networking.Sockets as SteamNative.NetworkingSockets
@@ -233,6 +234,7 @@ native static class Steam.Networking.Sockets as SteamNative.NetworkingSockets
 
 	static bool IsAvailable();
 	static Steam::Networking::ConnectionStats GetConnectionStats( HSteamNetConnection handle );
+	static string GetRelayPOP( HSteamNetConnection handle, out string remotePOP );
 	static bool Initialize( int timeoutSeconds, bool dedicatedServer );
 }
 
@@ -242,6 +244,7 @@ native static class Steam.Networking.Utils as SteamNative.NetworkingUtils
 	static ESteamNetworkingAvailability GetRelayNetworkStatus( out string detail );
 	static void* AllocateMessage( HSteamNetConnection connection, byte[] payload, Steam::Networking::SendFlags flags );
 
+	static bool SetSendRate( int bytesPerSecond );
 	static bool SetSimulatedNetworkConditions( int latencyMs, int lossPercent );
 	static string GetLocalPingLocationString();
 	static int EstimatePingFromLocationString( string locationString );

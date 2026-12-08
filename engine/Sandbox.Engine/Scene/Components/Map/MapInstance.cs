@@ -350,7 +350,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 
 		foreach ( var cubemap in Scene.GetAllComponents<EnvmapProbe>() )
 		{
-			if ( cubemap.IsValid() )
+			if ( cubemap.IsValid() && cubemap.Mode == EnvmapProbe.EnvmapProbeMode.Realtime )
 			{
 				cubemap.Dirty = true;
 			}
@@ -391,6 +391,11 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 			if ( go.NetworkMode == NetworkMode.Object )
 			{
 				go.NetworkSpawn();
+			}
+			else if ( go.NetworkMode == NetworkMode.Snapshot )
+			{
+				// Map content loads after the scene's recursive network spawn.
+				go.NetworkSpawnRecursive( null );
 			}
 		}
 

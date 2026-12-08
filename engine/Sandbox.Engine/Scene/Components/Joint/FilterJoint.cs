@@ -1,91 +1,27 @@
 ﻿namespace Sandbox;
 
+/// <summary>Suppresses collisions between two bodies while <see cref="Joint.EnableCollision"/> is off (the default).</summary>
 [Expose]
 [Title( "Physics Filter" )]
 [Category( "Physics" )]
 [Icon( "do_not_touch" )]
-public sealed class PhysicsFilter : Component
+public sealed class PhysicsFilter : Joint
 {
-	PhysicsJoint _joint;
-	bool _started;
-
-	/// <summary>
-	/// The other body to ignore collisions with.
-	/// </summary>
-	[Property]
-	public GameObject Body
+	protected override PhysicsJoint CreateJoint( PhysicsPoint point1, PhysicsPoint point2 )
 	{
-		get => field;
-		set
-		{
-			if ( value == field )
-				return;
+		var joint = PhysicsJoint.CreateFilter( point1.Body, point2.Body );
+		if ( joint.IsValid() )
+			point1.Body.ResetProxy();
 
-			field = value;
-
-			CreateJoint();
-		}
+		return joint;
 	}
 
-	protected override void OnStart()
+	protected override void DestroyJoint()
 	{
-		_started = true;
-		CreateJoint();
-	}
-
-	protected override void OnEnabled()
-	{
-		CreateJoint();
-	}
-
-	protected override void OnDisabled()
-	{
-		DestroyJoint();
-	}
-
-	protected override void OnDestroy()
-	{
-		_started = false;
-		DestroyJoint();
-	}
-
-	void DestroyJoint()
-	{
-		if ( !_joint.IsValid() )
-			return;
-
-		var body = _joint.Body1;
-
-		_joint.Remove();
-		_joint = null;
+		var body = Body1;
+		base.DestroyJoint();
 
 		if ( body.IsValid() )
 			body.ResetProxy();
-	}
-
-	void CreateJoint()
-	{
-		if ( !_started || !Active )
-			return;
-
-		DestroyJoint();
-
-		var body1 = Joint.FindPhysicsBody( GameObject, GameObject );
-		if ( !body1.IsValid() )
-			return;
-
-		var body2 = Joint.FindPhysicsBody( Body, Body );
-		if ( !body2.IsValid() )
-			body2 = Scene?.PhysicsWorld?.Body;
-
-		if ( !body2.IsValid() )
-			return;
-
-		_joint = PhysicsJoint.CreateFilter( body1, body2 );
-
-		if ( _joint.IsValid() )
-		{
-			body1.ResetProxy();
-		}
 	}
 }

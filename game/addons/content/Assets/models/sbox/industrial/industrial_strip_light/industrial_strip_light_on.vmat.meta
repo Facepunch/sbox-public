@@ -6,6 +6,7 @@
       "Title": "Industrial Strip Light On",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "industrialstriplighton",
       "Schema": 0,
       "IncludeSourceFiles": false,

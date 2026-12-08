@@ -120,6 +120,51 @@ public class ProfilerTests
 	}
 
 	/// <summary>
+	/// The analytic exports the longest 256 eligible calls and counts the shorter ones it omits.
+	/// </summary>
+	[TestMethod]
+	public void AnalyticExportsLongest256Calls()
+	{
+		using var analytic = new Profiler.Analytic( "test.span_limit", capture: true );
+		var start = NativeProfiler.Now();
+		var ticksPerMs = NativeProfiler.Frequency() / 1000;
+
+		for ( int ms = 20; ms < 280; ms++ )
+		{
+			analytic.Waits.Add( ($"wait.{ms}", start, start + (ulong)ms * ticksPerMs) );
+		}
+
+		analytic.Complete( 1000 );
+		var trace = System.Text.Json.JsonSerializer.SerializeToElement( analytic.Record.Data["trace"] );
+		var names = trace.GetProperty( "spans" ).EnumerateArray().Select( s => s.GetProperty( "name" ).GetString() ).ToArray();
+
+		CollectionAssert.AreEquivalent( Enumerable.Range( 24, 256 ).Select( ms => $"wait.{ms}" ).ToArray(), names );
+		Assert.AreEqual( 4, trace.GetProperty( "dropped" ).GetInt32() );
+	}
+
+	/// <summary>
+	/// Only waits that meet the configured minimum count towards the span limit and dropped count.
+	/// </summary>
+	[TestMethod]
+	public void AnalyticFiltersByDurationBeforeApplyingSpanLimit()
+	{
+		using var analytic = new Profiler.Analytic( "test.custom_limits", capture: true, maxSpans: 2, minimumSpanMs: 6 );
+		var start = NativeProfiler.Now();
+
+		for ( ulong ms = 5; ms <= 8; ms++ )
+		{
+			analytic.Waits.Add( ($"wait.{ms}", start, start + NativeProfiler.Frequency() * ms / 1000) );
+		}
+
+		analytic.Complete( 1000 );
+		var trace = System.Text.Json.JsonSerializer.SerializeToElement( analytic.Record.Data["trace"] );
+		var names = trace.GetProperty( "spans" ).EnumerateArray().Select( s => s.GetProperty( "name" ).GetString() ).ToArray();
+
+		CollectionAssert.AreEquivalent( new[] { "wait.7", "wait.8" }, names );
+		Assert.AreEqual( 1, trace.GetProperty( "dropped" ).GetInt32() );
+	}
+
+	/// <summary>
 	/// Starting a developer capture takes ownership of the native recorder until the developer stops it.
 	/// </summary>
 	[TestMethod]

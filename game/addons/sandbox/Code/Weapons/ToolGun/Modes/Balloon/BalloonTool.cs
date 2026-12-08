@@ -117,6 +117,9 @@ public sealed class BalloonTool : EntityPlacementTool<BalloonEntity>
 		var input = withRope ? ToolInput.Primary : ToolInput.Secondary;
 		if ( !ShouldPlace( point, forceNew, input, existing => UpdateBalloon( existing, spawnTint ) ) ) return;
 
+		var player = Player;
+		if ( player?.Undo is not { } undoStack ) return;
+
 		var go = thrusterPrefab.GetScene().Clone( global::Transform.Zero, startEnabled: false );
 		go.Tags.Add( "removable" );
 		go.WorldTransform = Rigid && withRope ? tx.WithPosition( tx.Position + Vector3.Up * Length ) : tx;
@@ -161,11 +164,11 @@ public sealed class BalloonTool : EntityPlacementTool<BalloonEntity>
 
 		Track( go );
 
-		var undo = Player.Undo.Create();
+		var undo = undoStack.Create();
 		undo.Name = "#tool.name.balloon";
 		undo.Add( go );
 
-		Player.PlayerData?.AddStat( "tool.balloon.place" );
+		player.PlayerData?.AddStat( "tool.balloon.place" );
 
 		FirePostToolAction( input );
 	}

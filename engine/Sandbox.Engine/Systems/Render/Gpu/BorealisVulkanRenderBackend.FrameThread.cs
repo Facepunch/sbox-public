@@ -258,9 +258,12 @@ internal sealed partial class BorealisVulkanRenderBackend
 	void WaitForDrawing()
 	{
 		MainWaits++;
+		var waitStart = ThreadSafe.IsMainThread ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 		using ( Sandbox.Rendering.RenderSync.RenderWait() )
 		using ( MainWaitTiming.Scope() )
 			BorealisVulkanFrameThread.WaitWithoutSyncContext( drawn, LongWait, "render", ref warnedLongWait );
+		if ( waitStart != 0 )
+			BorealisVulkanFrameLatency.Joined( Application.FrameCount, System.Diagnostics.Stopwatch.GetElapsedTime( waitStart ).TotalMilliseconds );
 	}
 
 	static readonly TimeSpan LongWait = TimeSpan.FromSeconds( 5 );

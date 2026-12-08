@@ -14,7 +14,7 @@ namespace Sandbox.Mounting;
 //
 public static partial class Directory
 {
-	static readonly ProfileScope startConfiguredMount = new( "mount.start_configured" );
+	static readonly ProfileScope startConfiguredMount = new( "Mounting.Directory.SetMountState" );
 
 	static readonly JsonSerializerOptions ConfigJsonOptions = new( JsonSerializerOptions.Default )
 	{

@@ -107,6 +107,27 @@ public class MaterialCompileTests
 		Assert.AreEqual( 1f, input.Default[0] );
 	}
 
+	/// <summary>
+	/// A standard material with anisotropic gloss makes the u and v roughness texture its surface reads, and a normal map of
+	/// the normal alone, as complex.shader did; without it the normal map keeps the roughness in its blue.
+	/// </summary>
+	[TestMethod]
+	public void StandardAnisotropicGlossMakesItsRoughnessTexture()
+	{
+		var module = Module( "standard" );
+
+		var plain = MaterialInputs.Read( module, new Dictionary<string, int>() );
+		Assert.IsFalse( plain.Textures.Any( t => t.Name == "g_tAnisoGloss" ) );
+		Assert.AreEqual( "BC7", plain.Textures.Single( t => t.Name == "g_tNormal" ).Format );
+
+		var aniso = MaterialInputs.Read( module, new Dictionary<string, int> { ["F_ANISOTROPIC_GLOSS"] = 1 } );
+		var gloss = aniso.Textures.Single( t => t.Name == "g_tAnisoGloss" );
+		Assert.AreEqual( "ATI2N", gloss.Format );
+		Assert.AreEqual( "AnisoRoughness_RG", gloss.Channels.Single().Algorithm );
+		CollectionAssert.AreEqual( new[] { "TextureNormal", "TextureRoughness" }, gloss.Channels.Single().Inputs.ToArray() );
+		Assert.AreEqual( "ATI2N", aniso.Textures.Single( t => t.Name == "g_tNormal" ).Format );
+	}
+
 	/// <summary>A material's values typed as KeyValues types them, in both <c>.vmat</c> spellings, and its attribute blocks.</summary>
 	[TestMethod]
 	public void MaterialTextIsTypedAsKeyValues()

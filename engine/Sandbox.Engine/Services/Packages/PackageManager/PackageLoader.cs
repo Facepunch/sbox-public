@@ -20,7 +20,7 @@ internal sealed partial class PackageLoader : IDisposable
 	private ILHotload ILHotload { get; set; }
 	internal HotloadManager HotloadManager { get; private set; }
 	private bool retryPackageMigration;
-	private Assembly retainedScriptAssembly;
+	private Assembly[] retainedScriptAssemblies;
 	private List<LoadedAssembly> IncomingThisHotload { get; } = new();
 
 	/// <summary>
@@ -78,7 +78,7 @@ internal sealed partial class PackageLoader : IDisposable
 
 		OnAfterHotload = null;
 		retryPackageMigration = false;
-		retainedScriptAssembly = null;
+		retainedScriptAssemblies = null;
 
 		Loaded.Clear();
 		Loaded = null;
@@ -732,7 +732,7 @@ internal sealed partial class PackageLoader : IDisposable
 	/// A pending package replacement includes the script change in its next swap.
 	/// </summary>
 	/// <returns>The migration error if the replacement was queued but its reference walk was interrupted.</returns>
-	internal Exception ReplaceScriptAssembly( Assembly previous, Assembly incoming )
+	internal Exception ReplaceScriptAssembly( Assembly[] previous, Assembly incoming )
 	{
 		if ( HotloadManager is null )
 		{
@@ -741,10 +741,10 @@ internal sealed partial class PackageLoader : IDisposable
 			throw new ObjectDisposedException( nameof( PackageLoader ) );
 		}
 
-		HotloadManager.Replace( previous, incoming );
+		HotloadManager.ReplaceScriptAssemblies( previous, incoming );
 
 		// If a package is changing too, Tick rebuilds script dependencies and migrates both changes together.
-		if ( previous is null || incoming is null || IncomingThisHotload.Count > 0 || retryPackageMigration )
+		if ( previous.Length == 0 || incoming is null || IncomingThisHotload.Count > 0 || retryPackageMigration )
 		{
 			return null;
 		}
@@ -798,8 +798,11 @@ internal sealed partial class PackageLoader : IDisposable
 			}
 
 			var hotload = HotloadManager.Hotload;
-			if ( scripts is null ) hotload.RetainedAssembly = retainedScriptAssembly;
-			retainedScriptAssembly = null;
+			if ( scripts is null )
+			{
+				hotload.RetainedAssemblies = retainedScriptAssemblies;
+			}
+			retainedScriptAssemblies = null;
 			retryPackageMigration = false;
 
 			try
@@ -816,14 +819,14 @@ internal sealed partial class PackageLoader : IDisposable
 				// Retry an unconsumed batch once, with the same script generation retained during the walk.
 				if ( hotload.GetOutgoingAssemblies().Length > 0 )
 				{
-					retainedScriptAssembly = hotload.RetainedAssembly;
+					retainedScriptAssemblies = hotload.RetainedAssemblies;
 					retryPackageMigration = batch.Length > 0;
 				}
 				log.Warning( e, "Package hotload was incomplete. The replacement packages are available." );
 			}
 			finally
 			{
-				hotload.RetainedAssembly = null;
+				hotload.RetainedAssemblies = null;
 			}
 		}
 	}

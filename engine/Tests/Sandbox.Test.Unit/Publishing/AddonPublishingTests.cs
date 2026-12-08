@@ -95,6 +95,11 @@ public class AddonPublishingTests
 		Assert.ThrowsException<Exception>( () => publisher.CompleteWorkshopUpload( 0 ) );
 		Assert.AreEqual( 123UL, publisher.WorkshopTargetItemId );
 		Assert.AreEqual( 123UL, await ProjectPublisher.GetWorkshopItemIdAsync( project ) );
+		Assert.AreEqual( 123UL, ProjectPublisher.GetSavedWorkshopItemId( project ), "the publisher window updates the item" );
+
+		// A standalone-only project has no workshop type, but its window still updates the item it saved
+		project.Config.IsStandaloneOnly = true;
+		Assert.AreEqual( 123UL, ProjectPublisher.GetSavedWorkshopItemId( project ) );
 	}
 
 	/// <summary>

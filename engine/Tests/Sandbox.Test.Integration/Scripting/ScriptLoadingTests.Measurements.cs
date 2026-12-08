@@ -353,7 +353,10 @@ public partial class ScriptLoadingTests
 					context.ReplaceScriptAssembly = ( prev, incoming ) =>
 					{
 						if ( incoming is not null ) assemblyPublications++;
-						if ( prev is not null && incoming is not null ) hotloadSwaps++;
+						if ( prev.Length > 0 && incoming is not null )
+						{
+							hotloadSwaps++;
+						}
 						return innerReplace( prev, incoming );
 					};
 

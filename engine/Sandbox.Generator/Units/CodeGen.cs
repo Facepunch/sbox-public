@@ -554,19 +554,25 @@ namespace Sandbox.Generator
 						IdentifierName( $"__{symbol.Name}__Attrs" ) )
 				};
 
-				var parameterStructExpr =
-					ObjectCreationExpression( wrappedType )
-						.WithInitializer(
-							InitializerExpression(
-								SyntaxKind.ObjectInitializerExpression,
-								SeparatedList( wrappedInitializerExpressions ) ) );
-
-				var callbackExpr = ParseExpression( callbackName );
-				var argList = ArgumentList(
-					SingletonSeparatedList(
-						Argument( parameterStructExpr ) ) );
-
-				var invocation = InvocationExpression( callbackExpr, argList );
+				InvocationExpressionSyntax invocation;
+				if ( master.IsScript && !symbol.IsStatic && !isStaticCallback && callbackName == "__sync_GetValue"
+					&& symbol.Type.TypeKind != TypeKind.Dynamic
+					&& (directGetterBody is FieldExpressionSyntax or BlockSyntax or ThrowExpressionSyntax || master.Processor.CachePropertyDelegates)
+					&& HasNativeGetterBridge( master, typeToInvokeOn, attribute.AttributeClass ) )
+				{
+					// Keep the source getter and metadata expressions in their original evaluation order.
+					var callback = GenericName( Identifier( callbackName ),
+						TypeArgumentList( SingletonSeparatedList( ParseTypeName( propertyType ) ) ) );
+					var arguments = wrappedInitializerExpressions.Cast<AssignmentExpressionSyntax>().Select( field => Argument( field.Right ) );
+					invocation = InvocationExpression( callback, ArgumentList( SeparatedList( arguments ) ) );
+				}
+				else
+				{
+					var wrapper = ObjectCreationExpression( wrappedType ).WithInitializer(
+						InitializerExpression( SyntaxKind.ObjectInitializerExpression, SeparatedList( wrappedInitializerExpressions ) ) );
+					invocation = InvocationExpression( ParseExpression( callbackName ),
+						ArgumentList( SingletonSeparatedList( Argument( wrapper ) ) ) );
+				}
 
 				var returnTypeSyntax = ParseTypeName( propertyType );
 
@@ -1165,6 +1171,60 @@ namespace Sandbox.Generator
 			}
 
 			return false;
+		}
+
+		/// <summary>
+		/// A script or game class can hide the generated hook. Keep the original wrapper whenever it does.
+		/// </summary>
+		private static bool HasNativeGetterBridge( Worker master, INamedTypeSymbol type, INamedTypeSymbol attribute )
+		{
+			var symbols = SymbolEqualityComparer.Default;
+			var sync = master.GetOrCreateTypeByMetadataName( "Sandbox.SyncAttribute" );
+			if ( sync is null || sync.ContainingAssembly.Name != "Sandbox.Engine"
+				|| symbols.Equals( sync.ContainingAssembly, master.Compilation.Assembly ) || !symbols.Equals( attribute, sync ) )
+			{
+				return false;
+			}
+
+			for ( var owner = type; owner is not null; owner = owner.BaseType )
+			{
+				var methods = owner.GetMembers( "__sync_GetValue" );
+				if ( methods.IsEmpty )
+				{
+					continue;
+				}
+
+				if ( !symbols.Equals( owner.ContainingAssembly, sync.ContainingAssembly )
+					|| !(symbols.Equals( owner, master.GetOrCreateTypeByMetadataName( "Sandbox.Component" ) )
+						|| symbols.Equals( owner, master.GetOrCreateTypeByMetadataName( "Sandbox.GameObject" ) )
+						|| symbols.Equals( owner, master.GetOrCreateTypeByMetadataName( "Sandbox.GameObjectSystem" ) )) )
+				{
+					return false;
+				}
+
+				return methods.OfType<IMethodSymbol>().Any( method => IsNativeGetterBridge( method, master ) );
+			}
+
+			return false;
+		}
+
+		private static bool IsNativeGetterBridge( IMethodSymbol method, Worker master )
+		{
+			if ( method.Arity != 1 || method.IsStatic || method.DeclaredAccessibility != Accessibility.Protected
+				|| method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 7
+				|| method.Parameters.Any( parameter => parameter.RefKind != RefKind.None ) )
+			{
+				return false;
+			}
+
+			var parameters = method.Parameters;
+			var valueType = method.TypeParameters[0];
+			var symbols = SymbolEqualityComparer.Default;
+			return symbols.Equals( method.ReturnType, valueType ) && symbols.Equals( parameters[0].Type, valueType )
+				&& parameters[1].Type.SpecialType == SpecialType.System_Object && parameters[2].Type.SpecialType == SpecialType.System_Boolean
+				&& parameters[3].Type.SpecialType == SpecialType.System_String && parameters[4].Type.SpecialType == SpecialType.System_String
+				&& parameters[5].Type.SpecialType == SpecialType.System_Int32 && parameters[6].Type is IArrayTypeSymbol { IsSZArray: true } attributes
+				&& symbols.Equals( attributes.ElementType, master.GetOrCreateTypeByMetadataName( "System.Attribute" ) );
 		}
 
 		private static bool ValidateGetterCallback( INamedTypeSymbol containingType, INamedTypeSymbol parent, string methodName, bool isStatic, ITypeSymbol propertyType )

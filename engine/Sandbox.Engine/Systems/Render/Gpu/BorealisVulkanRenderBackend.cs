@@ -18,6 +18,12 @@ using RenderViewport = NativeEngine.RenderViewport;
 namespace Sandbox;
 
 /// <summary>
+/// What an external runtime, such as OpenXR, needs of the device: instance and device extensions, and the GPU to use, given
+/// the new <c>VkInstance</c>.
+/// </summary>
+internal sealed record VulkanDeviceRequirements( IReadOnlyList<string> InstanceExtensions, IReadOnlyList<string> DeviceExtensions, Func<nint, nint> PhysicalDevice );
+
+/// <summary>
 /// Records engine graphics calls into Borealis command lists. Engine textures and buffers acquire a backing on first use,
 /// which the backend releases when the resource or the backend is disposed.
 /// </summary>
@@ -132,12 +138,16 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 	/// <summary>
 	/// Creates a device for engine drawing. Source 2 application and engine names select the matching driver profile,
-	/// which affects trilinear filtering on some drivers.
+	/// which affects trilinear filtering on some drivers. <paramref name="required"/> is what an external runtime needs of
+	/// the device.
 	/// </summary>
-	public static BorealisVulkanRenderBackend Create( bool validation = false, Action<DeviceMessage> message = null, bool source2Names = true, bool presentation = false, bool frames = false, bool markers = false, string pipelineCacheFolder = null, bool gpuAssisted = false, bool syncValidation = false, bool gpuAssistedDescriptors = false, bool passMarkers = false, bool gpuDiagnostics = false, string crashDumpFolder = null )
+	public static BorealisVulkanRenderBackend Create( bool validation = false, Action<DeviceMessage> message = null, bool source2Names = true, bool presentation = false, bool frames = false, bool markers = false, string pipelineCacheFolder = null, bool gpuAssisted = false, bool syncValidation = false, bool gpuAssistedDescriptors = false, bool passMarkers = false, bool gpuDiagnostics = false, string crashDumpFolder = null, VulkanDeviceRequirements required = null )
 	{
+		using var timing = ProfileScope.Open( "BorealisVulkanRenderBackend.Create" );
+
 		var gpu = GpuDevice.Create( new DeviceOptions
 		{
+			Profiler = new TraceZones(),
 			ApplicationName = source2Names ? "Sbox" : "Borealis",
 			EngineName = source2Names ? "Source2" : "Borealis",
 			Validation = validation || gpuAssisted || syncValidation || gpuAssistedDescriptors,
@@ -153,6 +163,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			PipelineCacheFolder = pipelineCacheFolder,
 			Message = message,
 
+			InstanceExtensions = required?.InstanceExtensions,
+			DeviceExtensions = required?.DeviceExtensions,
+			RequiredPhysicalDevice = required?.PhysicalDevice,
+
 			CrashReporter = frames ? BorealisVulkanCrashReports.Instance : null,
 			GpuDiagnostics = gpuDiagnostics,
 			CrashDumpFolder = crashDumpFolder,
@@ -161,7 +175,6 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 			OptionalDeviceExtensions = frames ? Borealis.Backend.Upscalers.TemporalUpscaler.DlssDeviceExtensions : null,
 		} );
 
-		gpu.Profiler = new TraceZones();
 		Borealis.Source2.Compression.Meshopt.Profiler = gpu.Profiler;
 
 		// Streamed textures' new images swapped in at most once a second, as each swap waits for the GPU
@@ -881,6 +894,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 
 		// What command lists record their blits and dispatches reading (StageInputs.SunShadows), from the shader files this reads
 		MaterialSunShadows.Resolve = ReadsSunShadowsOffSurfaces;
+		MaterialStencil.Resolve = NeedsStencil;
 
 		// The frame's pipeline textures (ambient occlusion's and reflections' results) by bindless index, 0 for none: what
 		// Source 2's scene system keeps per frame (PipelineTextureSlot)
@@ -1153,6 +1167,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				var finished = list;
 				list = null;
 
+				// A wait on the submit lock can run queued continuations. Graphics is still active here,
+				// but a compute dispatch from a continuation would have no list to record into.
+				using var noContext = NoSyncContext.Enter();
+
 				// Batch the list with the next queue submission, unless it recorded an async readback that should start on the GPU now.
 				var submitted = lent ? default : presentTo is null && services.BatchSubmits && blockReadbacks.Count == 0 ? gpu.SubmitLater( finished ) : gpu.Submit( finished, default, presentTo );
 				SubmittedReadbacks( blockReadbacks, submitted );
@@ -1266,6 +1284,24 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		_ = Recording;
 		context.CopyToPresent( TextureOf( source ), swapChain.Current );
 		presentTo = swapChain;
+	}
+
+	/// <summary>
+	/// Copy two eye textures side by side over an image owned outside the device (an OpenXR swap chain's, just acquired), in
+	/// the block being recorded, leaving it a colour target. The eyes have to be copy compatible with the image.
+	/// </summary>
+	internal void CopyEyesToExternal( Texture left, Texture right, TextureHandle image )
+	{
+		_ = Recording;
+		ReadOnlySpan<(TextureHandle, int, int)> eyes = [(TextureOf( left ), 0, 0), (TextureOf( right ), left.Width, 0)];
+		context.CopyToExternal( image, ImageLayout.ColorTarget, eyes );
+	}
+
+	/// <summary>Blit <paramref name="from"/> of <paramref name="source"/> into <paramref name="to"/> of <paramref name="destination"/>, in the block being recorded.</summary>
+	internal void BlitTexture( Texture source, (int X, int Y, int Width, int Height) from, Texture destination, (int X, int Y, int Width, int Height) to )
+	{
+		_ = Recording;
+		context.Blit( TextureOf( source ), from, TextureOf( destination ), to );
 	}
 
 	/// <summary>The last map whose content was added, excluding its 3D skybox.</summary>
@@ -1776,7 +1812,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 				info.Dimension = TextureDimension.Texture2DArray;
 			}
 			var depth = info.Format.IsDepth();
-			if ( !depth && samples == 1 ) info.Usage |= TextureUsage.Storage;
+			// Mipmapped runtime images (Bitmap.ToTexture) carry TSPEC_RENDER_TARGET for mip generation
+			// without TSPEC_UAV; only allocate a bindless storage slot when compute UAV access was requested.
+			if ( !depth && samples == 1 && texture.Desc.m_nFlags.Contains( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_UAV ) ) info.Usage |= TextureUsage.Storage;
 			handle = gpu.CreateTexture( info );
 
 			// A target made with pixels - an image whose mips Source 2 generates, or one made for compute - starts with them
@@ -3893,6 +3931,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	{
 		System.Threading.Interlocked.Exchange( ref pipelineCacheSave, null )?.Wait();
 		if ( MaterialSunShadows.Resolve?.Target == this ) MaterialSunShadows.Resolve = null;
+		if ( MaterialStencil.Resolve?.Target == this ) MaterialStencil.Resolve = null;
 		BaseFileSystem.FileWritten -= shaderFileWritten;
 		StopFrameThread();
 		BorealisVulkanFrameLatency.Forget( gpu );

@@ -226,7 +226,7 @@ public sealed partial class RenderSystem : IDisposable
 	void GiveStencil( RenderFrame skyFrame )
 	{
 		if ( Device is not { KnowsStencilUse: true } ) return;
-		if ( !stencil && (overlayPrepass?.IsNeeded( frame ) == true || meshes.WantsStencil( mainPass ) || (skyFrame is not null && skybox.meshes.WantsStencil( skyFrame.MainPass ))) ) stencil = true;
+		if ( !stencil && (overlayPrepass?.IsNeeded( frame ) == true || meshes.WantsStencil( mainPass ) || frame.Stages is { NeedsStencil: true } || (skyFrame is not null && skybox.meshes.WantsStencil( skyFrame.MainPass ))) ) stencil = true;
 		if ( !stencil || frame.Output.Target is not { } target || target.Depth?.Format.HasStencil() != false ) return;
 
 		// A flipped view draws with the view's depth through a target of its own

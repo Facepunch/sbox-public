@@ -31,6 +31,10 @@ public partial class ResourceSystem
 	/// network deserialization when a resource hasn't been loaded on the client yet.
 	private Dictionary<ulong, string> PathIndex { get; } = new();
 
+	/// Maps blob id → the mounted file it was read from. Ids are content hashes, so a peer with that file
+	/// mounted has the same bytes and a network snapshot can name the file instead of sending them.
+	internal Dictionary<Guid, string> BlobFiles { get; } = new();
+
 	// Used to register resources path for use in networking
 	internal void RegisterPath( string path )
 	{
@@ -708,11 +712,10 @@ public partial class ResourceSystem
 				}
 			}
 
-			//
-			// garry: wtf is this for? maps?
-			//
-			if ( Application.IsDedicatedServer )
+			if ( Application.GamePackage is LocalPackage { Project.IsServerProject: true } )
 			{
+				// dedi running an .sbproj: AddNewServerPackages' detection (and all of CloudAsset) is editor-only
+				// so naively register ALL required cloud assets for clients to fetch so they're covered (sucks)
 				InstallReferences( se );
 			}
 
@@ -927,13 +930,19 @@ public static class ResourceLibrary
 	/// <summary>
 	/// Render a thumbnail for this resource
 	/// </summary>
+	/// <remarks>
+	/// Rendering waits for an engine frame. Await this task; blocking the engine thread prevents it from completing.
+	/// </remarks>
+	/// <exception cref="OperationCanceledException">The owning context resets or shuts down before rendering completes.</exception>
 	public static async Task<Bitmap> GetThumbnail( string path, int width = 256, int height = 256 )
 	{
+		var cancellation = GlobalContext.Current.CancellationTokenSource?.Token ?? default;
 		var resource = await ResourceLibrary.LoadAsync<Resource>( path );
 		if ( resource is null ) return default;
 
-		// try to render it
-		return resource.RenderThumbnail( new() { Width = width, Height = height } );
+		return await ThumbnailRenderQueue.Shared.RunAsync( () => resource.IsValid()
+			? resource.RenderThumbnail( new() { Width = width, Height = height } ) : null,
+			cancellation );
 	}
 
 	/// <summary>
@@ -950,7 +959,7 @@ public static class ResourceLibrary
 		if ( texture is { IsLoaded: false } )
 			texture = await Texture.LoadAsync( $"thumb:{path}" );
 
-		return !ct.IsCancellationRequested && TextureLoader.ThumbLoader.Render( resource, texture, new ThumbnailCache( path ), rebuild: true );
+		return !ct.IsCancellationRequested && await TextureLoader.ThumbLoader.RenderAsync( resource, texture, new ThumbnailCache( path ), rebuild: true, cancellation: ct );
 	}
 
 	public interface IEventListener

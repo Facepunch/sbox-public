@@ -9,6 +9,8 @@ public abstract partial class GameObjectSystem : IDeltaSnapshot
 	private readonly Dictionary<string, IInterpolatedSyncVar> InterpolatedVars = new();
 	private NetworkTable dataTable = new();
 
+	internal void ClearInterpolatedVars() => InterpolatedVars.Clear();
+
 	private Guid _id;
 	public Guid Id
 	{
@@ -128,6 +130,16 @@ public abstract partial class GameObjectSystem : IDeltaSnapshot
 		{
 			Log.Error( e, $"Exception when setting {p.TypeName}.{p.PropertyName} - {e.Message}" );
 		}
+	}
+
+	/// <summary>
+	/// Reads the original network getter from a script frame containing ordinary values.
+	/// </summary>
+	[EditorBrowsable( EditorBrowsableState.Never )]
+	protected T __sync_GetValue<T>( T value, object owner, bool isStatic, string typeName,
+		string propertyName, int memberIdent, Attribute[] attributes )
+	{
+		return __sync_GetValue( ScriptNetworkGetter.Create( value, owner, isStatic, typeName, propertyName, memberIdent, attributes ) );
 	}
 
 	[EditorBrowsable( EditorBrowsableState.Never )]

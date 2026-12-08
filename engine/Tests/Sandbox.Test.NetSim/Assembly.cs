@@ -16,20 +16,33 @@ namespace NetSim;
 [TestClass]
 public class TestInit
 {
+	internal static bool NativePhysics => Environment.GetEnvironmentVariable( "SBOX_NETSIM_PHYSICS" ) == "1";
+	static TestAppSystem _app;
+
+	/// <summary>
+	/// The rigidbody benchmark needs the native physics system. Ordinary NetSim tests
+	/// only load interop and keep their lightweight startup.
+	/// </summary>
 	[AssemblyInitialize]
 	public static void AssemblyInitialize( TestContext context )
 	{
-		var gameFolder = TestAppSystem.GameFolder();
+		if ( NativePhysics )
+		{
+			_app = new TestAppSystem();
+			_app.Init();
+			if ( Surface.All.Count == 0 )
+				Surface.All[0] = new Surface();
+		}
+		else
+		{
+			var gameFolder = TestAppSystem.GameFolder();
+			Environment.CurrentDirectory = gameFolder;
+			NetCore.InitializeInterop( gameFolder );
+			Api.Init();
+			System.IO.Directory.CreateDirectory( ".source2/" );
+			Application.IsUnitTest = true;
+		}
 
-		Environment.CurrentDirectory = gameFolder;
-
-		NetCore.InitializeInterop( gameFolder );
-
-		Api.Init();
-
-		System.IO.Directory.CreateDirectory( ".source2/" );
-
-		Application.IsUnitTest = true;
 		GlobalContext.Current.TypeLibrary = new TypeLibrary();
 		GlobalContext.Current.UISystem = new UISystem();
 
@@ -41,4 +54,10 @@ public class TestInit
 		GlobalContext.Current.TypeLibrary.AddAssembly( typeof( Facepunch.ActionGraphs.ActionGraph ).Assembly, false );
 		GlobalContext.Current.TypeLibrary.AddAssembly( typeof( TestInit ).Assembly, true );
 	}
+
+	/// <summary>
+	/// Release the native physics world and engine after the benchmark.
+	/// </summary>
+	[AssemblyCleanup]
+	public static void Cleanup() => _app?.Shutdown();
 }

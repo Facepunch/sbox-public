@@ -6,6 +6,43 @@ namespace HotloadTests;
 [TestClass]
 public class ReflectionTest : HotloadFixtureTestBase
 {
+	/// <summary>
+	/// A closure used only by an expression tree has no lambda method to identify its scope.
+	/// Its reflected type can be dropped when the expression is removed.
+	/// </summary>
+	[TestMethod]
+	public async Task RemovedExpressionTreeClosureType()
+	{
+		await HotloadFixtureAsync(
+			"""
+			using System;
+			using System.Linq.Expressions;
+
+			public class Receiver : IHotloadTestFixture
+			{
+				private Type ClosureType;
+				private Type SurvivingClosureType;
+
+				private static Type GetSurvivingClosureType( int value )
+				{
+					Func<int> read = () => value;
+					return read.Target.GetType();
+				}
+
+				void IHotloadTestFixture.Test()
+				{
+			-		int value = 42;
+			-		Expression<Func<int>> capture = () => value;
+			-		ClosureType = ((MemberExpression)capture.Body).Member.DeclaringType;
+			-		Assert.IsNotNull( ClosureType );
+			-		SurvivingClosureType = GetSurvivingClosureType( 1 );
+			+		Assert.IsNull( ClosureType );
+			+		Assert.AreEqual( GetSurvivingClosureType( 1 ), SurvivingClosureType );
+				}
+			}
+			""" );
+	}
+
 	[TestMethod]
 	public async Task ReflectionMembers()
 	{

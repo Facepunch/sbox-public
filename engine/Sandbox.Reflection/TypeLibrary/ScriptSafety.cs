@@ -7,36 +7,51 @@ namespace Sandbox;
 /// </summary>
 internal static class ScriptSafety
 {
-	public static bool IsScriptSafe( MemberInfo member ) => !HasPointerInSignature( member ) && member switch
+	/// <summary>
+	/// Checks the return type and parameters without materializing the parameter list more than once.
+	/// </summary>
+	public static bool IsScriptSafe( MemberInfo member ) => member switch
 	{
-		// A stack-only value returned by value cannot refer to a call temporary when the method takes no
-		// by-reference or stack-only arguments and is not called on a value-type receiver. A generic
-		// parameter that allows ref structs counts as stack-only: the result could hold the argument.
-		// Property accessors stay excluded: a stack-only property usually exposes the receiver's own
-		// storage. So do callbacks, whose target is unknown.
-		MethodInfo method when IsRefStruct( method.ReturnType ) && !method.ReturnType.IsByRef
-			=> !method.IsSpecialName && (method.IsStatic || !method.DeclaringType.IsValueType)
-				&& !typeof( Delegate ).IsAssignableFrom( method.DeclaringType )
-				&& method.GetParameters().All( p => !p.ParameterType.IsByRef && !IsRefStruct( p.ParameterType ) && !AllowsRefStruct( p.ParameterType ) ),
-		// Constructing a stack-only type returns it, which could hold a by-reference argument.
-		ConstructorInfo constructor when constructor.DeclaringType.IsByRefLike => false,
-		MethodBase method => (method is not MethodInfo info || !IsRefLike( info.ReturnType ))
-			&& method.GetParameters().All( p => !IsRefStruct( p.ParameterType ) ),
-		PropertyInfo property => !IsRefLike( property.PropertyType )
-			&& property.GetIndexParameters().All( p => !IsRefStruct( p.ParameterType ) ),
-		FieldInfo field => !IsRefLike( field.FieldType ),
+		MethodInfo method => IsSafeMethod( method ),
+		ConstructorInfo constructor => !constructor.DeclaringType.IsByRefLike && HasSafeParameters( constructor.GetParameters() ),
+		MethodBase method => HasSafeParameters( method.GetParameters() ),
+		PropertyInfo property => IsSafeValue( property.PropertyType ) && HasSafeParameters( property.GetIndexParameters() ),
+		FieldInfo field => IsSafeValue( field.FieldType ),
 		_ => true
 	};
 
-	static bool HasPointerInSignature( MemberInfo member ) => member switch
+	private static bool IsSafeMethod( MethodInfo method )
 	{
-		MethodBase method => (method is MethodInfo info && IsPointerLike( info.ReturnType ))
-			|| method.GetParameters().Any( p => IsPointerLike( p.ParameterType ) ),
-		PropertyInfo property => IsPointerLike( property.PropertyType )
-			|| property.GetIndexParameters().Any( p => IsPointerLike( p.ParameterType ) ),
-		FieldInfo field => IsPointerLike( field.FieldType ),
-		_ => false
-	};
+		var result = method.ReturnType;
+		if ( result.IsByRef || IsPointerLike( result ) )
+		{
+			return false;
+		}
+
+		// A borrowed result must be independent of the receiver and argument temporaries.
+		// Accessors and callbacks cannot make that guarantee.
+		if ( result.IsByRefLike && (method.IsSpecialName || (!method.IsStatic && method.DeclaringType.IsValueType)
+			|| typeof( Delegate ).IsAssignableFrom( method.DeclaringType )) )
+		{
+			return false;
+		}
+
+		return HasSafeParameters( method.GetParameters(), result.IsByRefLike );
+	}
+
+	private static bool HasSafeParameters( ParameterInfo[] parameters, bool borrowedResult = false )
+	{
+		foreach ( var parameter in parameters )
+		{
+			var type = parameter.ParameterType;
+			if ( IsPointerLike( type ) || IsRefStruct( type ) || (borrowedResult && (type.IsByRef || AllowsRefStruct( type ))) )
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
 
 	/// <summary>
 	/// Pointers and function pointers, including as array or by-reference element types.
@@ -54,7 +69,7 @@ internal static class ScriptSafety
 		return type.IsFunctionPointer;
 	}
 
-	static bool IsRefLike( Type type ) => type.IsByRef || IsRefStruct( type );
+	private static bool IsSafeValue( Type type ) => !type.IsByRef && !type.IsByRefLike && !IsPointerLike( type );
 
 	static bool IsRefStruct( Type type ) => (type.IsByRef ? type.GetElementType() : type).IsByRefLike;
 

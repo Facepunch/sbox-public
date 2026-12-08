@@ -7,9 +7,9 @@ namespace Sandbox.Mounting;
 [Expose]
 public static partial class Directory
 {
-	static readonly ProfileScope registerScope = new( "mount.register_sources" );
-	static readonly ProfileScope enrollMenuScope = new( "mount.enroll_menu_types" );
-	static readonly ProfileScope enrollGameScope = new( "mount.enroll_game_types" );
+	static readonly ProfileScope loadAssemblyScope = new( "Mounting.Directory.LoadAssembly" );
+	static readonly ProfileScope enrollMenuScope = new( "Menu.TypeLibrary.AddAssembly" );
+	static readonly ProfileScope enrollGameScope = new( "Game.TypeLibrary.AddAssembly" );
 
 	static MountHost _system;
 
@@ -27,6 +27,8 @@ public static partial class Directory
 
 	internal static void LoadSources( bool loadMounts = true )
 	{
+		using var timing = ProfileScope.Open( "Mounting.Directory.LoadSources" );
+
 		// Create system first.
 		var config = new Configuration();
 		config.SteamIntegration = new SteamIntegration();
@@ -44,8 +46,7 @@ public static partial class Directory
 
 		LoadAddons();
 
-		using ( ProfileScope.Open( "mount.load_assemblies" ) )
-			LoadAssemblies();
+		LoadAssemblies();
 	}
 
 	//
@@ -135,6 +136,8 @@ public static partial class Directory
 	/// </summary>
 	static void LoadAssemblies()
 	{
+		using var timing = ProfileScope.Open( "Mounting.Directory.LoadAssemblies" );
+
 		foreach ( var folder in System.IO.Directory.EnumerateDirectories( "mounts/" ) )
 		{
 			var folderName = System.IO.Path.GetFileName( folder );
@@ -349,7 +352,7 @@ public static partial class Directory
 		if ( source.IsInstalled == false ) return source;
 
 		await SetMountState( ident, true );
-		source.EnsureResources();
+		if ( !await source.PrepareAsync() ) return null;
 
 		if ( !source.IsMounted ) return null;
 
@@ -490,6 +493,7 @@ public static partial class Directory
 			return null;
 		}
 
+		if ( !await source.PrepareAsync() ) return null;
 		var entry = source.GetByPath( filename );
 		if ( entry is null )
 		{
@@ -576,6 +580,8 @@ public static partial class Directory
 
 	static void LoadAssembly( Assembly assembly, BaseFileSystem fileSystem )
 	{
+		using var timing = loadAssemblyScope.Start( assembly.GetName().Name );
+
 		try
 		{
 			AddTypeAssembly( assembly );
@@ -588,7 +594,6 @@ public static partial class Directory
 
 		try
 		{
-			using var registration = registerScope.Start( assembly.GetName().Name );
 			AddAssembly( assembly, fileSystem );
 		}
 		catch

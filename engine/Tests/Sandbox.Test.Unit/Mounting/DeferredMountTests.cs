@@ -7,7 +7,7 @@ using ResourceLoader = Sandbox.Mounting.ResourceLoader;
 
 namespace Mounting;
 
-[TestClass]
+[TestClass, DoNotParallelize]
 public class DeferredMountTests
 {
 	const string Path = "mount://deferred/models/example.vmdl";
@@ -52,6 +52,136 @@ public class DeferredMountTests
 			if ( Complete is not null ) await Complete();
 			IsMounted = !FailResult;
 		}
+	}
+
+	[TestMethod]
+	[Timeout( 10000 )]
+	public async Task PreparationReturnsImmediatelyAndSharesOneCompleteIndex()
+	{
+		using var entered = new ManualResetEventSlim();
+		var release = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
+		var mount = new TestMount { AddSecond = true, Complete = () => { entered.Set(); return release.Task; } };
+		await mount.MountInternal();
+		var pending = mount.PrepareAsync();
+		try
+		{
+			Assert.IsTrue( entered.Wait( 5000 ) );
+			Assert.IsFalse( pending.IsCompleted, "The caller can continue while Mount is still running." );
+			Assert.AreSame( pending, mount.PrepareAsync(), "Concurrent callers share the in-flight preparation." );
+		}
+		finally { release.TrySetResult(); }
+		Assert.IsTrue( await pending.WaitAsync( TimeSpan.FromSeconds( 5 ) ) );
+		Assert.IsTrue( await mount.PrepareAsync() );
+		Assert.AreEqual( 1, mount.Registrations );
+		Assert.AreEqual( 2, mount.Resources.Count );
+		Assert.AreEqual( 2, mount.RootFolder.GetAllFilesRecursive().Count() );
+		mount.ShutdownInternal();
+	}
+
+	[TestMethod]
+	public async Task PreparationDoesNotEnableMountsAndCanRetryAfterFailure()
+	{
+		var mount = new TestMount { Fail = true };
+		Assert.IsFalse( await mount.PrepareAsync() );
+		Assert.AreEqual( 0, mount.Registrations );
+		await mount.MountInternal();
+		Assert.IsFalse( await mount.PrepareAsync() );
+		Assert.IsTrue( mount.Entry.WasShutdown );
+		Assert.IsFalse( await mount.PrepareAsync() );
+		Assert.AreEqual( 1, mount.Registrations );
+		mount.Fail = false;
+		await mount.MountInternal();
+		Assert.IsTrue( await mount.PrepareAsync() );
+		Assert.AreEqual( 2, mount.Registrations );
+		mount.ShutdownInternal();
+	}
+
+	[TestMethod]
+	[Timeout( 10000 )]
+	public async Task QueuedPreparationDoesNotIndexAReenabledMount()
+	{
+		using var entered = new CountdownEvent( 2 );
+		var release = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
+		var blockers = Enumerable.Range( 0, 2 ).Select( _ => new TestMount { Complete = () => { entered.Signal(); return release.Task; } } ).ToArray();
+		foreach ( var blocker in blockers ) await blocker.MountInternal();
+		var running = blockers.Select( x => x.PrepareAsync() ).ToArray();
+		var mount = new TestMount();
+		Task<bool> obsolete = null;
+		try
+		{
+			Assert.IsTrue( entered.Wait( 5000 ) );
+			await mount.MountInternal();
+			obsolete = mount.PrepareAsync();
+			Assert.IsFalse( obsolete.IsCompleted );
+			mount.ShutdownInternal();
+			await mount.MountInternal();
+		}
+		finally { release.TrySetResult(); }
+		Assert.IsFalse( await obsolete.WaitAsync( TimeSpan.FromSeconds( 5 ) ) );
+		Assert.AreEqual( 0, mount.Registrations, "An old request must not prepare a new enable/refresh lifecycle." );
+		Assert.IsTrue( await mount.PrepareAsync() );
+		Assert.AreEqual( 1, mount.Registrations );
+		await Task.WhenAll( running );
+		foreach ( var blocker in blockers ) blocker.ShutdownInternal();
+		mount.ShutdownInternal();
+	}
+
+	[TestMethod]
+	[Timeout( 10000 )]
+	public async Task PreparationCanAwaitItselfAndQueuedDependenciesWhenAllSlotsAreBusy()
+	{
+		using var entered = new CountdownEvent( 2 );
+		var release = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
+		var dependency = new TestMount();
+		dependency.Complete = async () =>
+		{
+			Assert.IsTrue( await Task.Run( () => dependency.PrepareAsync() ) );
+			Assert.AreSame( dependency.Entry, dependency.GetByPath( Path ) );
+		};
+		await dependency.MountInternal();
+		var mounts = Enumerable.Range( 0, 2 ).Select( _ => new TestMount
+		{
+			Complete = async () =>
+		{
+			entered.Signal();
+			await release.Task;
+			Assert.IsTrue( await dependency.PrepareAsync() );
+		}
+		} ).ToArray();
+		foreach ( var mount in mounts ) await mount.MountInternal();
+		var running = mounts.Select( x => x.PrepareAsync() ).ToArray();
+		Task<bool> queued = null;
+		try
+		{
+			Assert.IsTrue( entered.Wait( 5000 ) );
+			queued = dependency.PrepareAsync();
+			Assert.IsFalse( queued.IsCompleted );
+		}
+		finally { release.TrySetResult(); }
+		Assert.IsTrue( (await Task.WhenAll( running.Append( queued ) ).WaitAsync( TimeSpan.FromSeconds( 5 ) )).All( x => x ) );
+		Assert.AreEqual( 1, dependency.Registrations );
+		foreach ( var mount in mounts ) mount.ShutdownInternal();
+		dependency.ShutdownInternal();
+	}
+
+	[TestMethod]
+	public async Task ShippedThumbnailLookupDoesNotPrepareTheMount()
+	{
+		var files = new MemoryFileSystem();
+		var mount = new TestMount();
+		mount.Register( files );
+		await mount.MountInternal();
+		var hash = "models/example.vmdl".Md5()[..16];
+		mount.ThumbsFileSystem.WriteAllText( $"{hash}.vtex_c", "thumbnail" );
+		var expected = $"{hash}.vtex_c";
+		Assert.AreEqual( expected, Sandbox.TextureLoader.ThumbLoader.GetShippedThumbnailPath( mount, Path ) );
+		Assert.AreEqual( expected, Sandbox.TextureLoader.ThumbLoader.GetShippedThumbnailPath( mount, Path.ToUpperInvariant() + "_c" ) );
+		Assert.IsNull( Sandbox.TextureLoader.ThumbLoader.GetShippedThumbnailPath( mount, "mount://deferred/models/missing.vmdl" ) );
+		Assert.IsNull( Sandbox.TextureLoader.ThumbLoader.GetShippedThumbnailPath( mount, "mount://other/models/example.vmdl" ) );
+		Assert.AreEqual( 0, mount.Registrations );
+		mount.ShutdownInternal();
+		mount.Unregister();
+		files.Dispose();
 	}
 
 	[TestMethod]

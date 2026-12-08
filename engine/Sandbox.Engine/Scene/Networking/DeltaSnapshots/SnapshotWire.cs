@@ -8,6 +8,33 @@ namespace Sandbox.Network;
 /// </summary>
 internal static class SnapshotWire
 {
+	// Keep the eight-byte packet timestamp. Signed 48-bit microseconds cover over
+	// four years of game time. All fixed poses share the same sub-second step age.
+	internal static long PackTime( double sent, double step )
+	{
+		var micros = (long)Math.Round( sent * 1_000_000 );
+		var age = (ushort)Math.Round( Math.Clamp( sent - step, 0, 1 ) * ushort.MaxValue );
+		return (micros << 16) | age;
+	}
+
+	internal static (double Sent, double StepAge) UnpackTime( long packed )
+	{
+		return ((packed >> 16) / 1_000_000.0, (ushort)packed / (double)ushort.MaxValue);
+	}
+
+	// Both individual snapshots and clusters use the low bit of the entry count
+	// to select the completed step for this object's transform. Other slots use send time.
+	internal static void WriteEntryCount( ref ByteStream writer, int count, bool fixedTransform )
+	{
+		WriteVarUInt( ref writer, (uint)count << 1 | (fixedTransform ? 1u : 0u) );
+	}
+
+	internal static (uint Count, bool FixedTransform) ReadEntryCount( ref ByteStream reader )
+	{
+		var header = ReadVarUInt( ref reader );
+		return (header >> 1, (header & 1) != 0);
+	}
+
 	public static void WriteVarUInt( ref ByteStream writer, uint value )
 	{
 		while ( value >= 0x80 )

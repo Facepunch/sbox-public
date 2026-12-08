@@ -526,6 +526,12 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 		return new GpuContext.GpuDrivenBatch( material, batch.Aggregate.Mesh, draws[0], attributes, strip, batch.FirstArg, batch.Count, transforms.AggregateFirstInstance( batch.ObjectIndex ), batch.Triangles, batch.Aggregate, TextureSize: batch.TextureSize, ShadowTwoSided: batch.Aggregate.ShadowTwoSided );
 	}
 
+	/// <summary>Views this many pixels or fewer (thumbnails, UI scene panels) draw without GPU-driven visibility. Tests set 0.</summary>
+	internal static int SmallViewPixels { get; set; } = 512 * 512;
+
+	// Visibility costs a view tens of MB whatever its size (the mask and stamps cover every owner), more than a small view saves
+	static bool SmallView( ViewPass view ) => view.View.Viewport.Width * view.View.Viewport.Height <= SmallViewPixels;
+
 	/// <summary>Per-view parameters for GPU fragment culling.</summary>
 	GpuContext.GpuDrivenCull CullFor( ViewPass view, bool depth, object plan, int planVersion, int planBatches )
 	{
@@ -553,9 +559,9 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 			Shadow = view.IsShadow,
 			View = view,
 			// Capture faces would consume visibility runs needed by other views. Skyboxes use the runs to reduce overdraw.
-			Ids = depth && !view.IsShadow && !view.View.Capture,
+			Ids = depth && !view.IsShadow && !view.View.Capture && !SmallView( view ),
 			// Nor in a geometric debug view: its tools pass draws every triangle, not only those that own a sample
-			Visibility = !depth && !view.IsShadow && !view.View.Capture && ToolsViews.PassOf( view.View ) == ToolsPass.None,
+			Visibility = !depth && !view.IsShadow && !view.View.Capture && !SmallView( view ) && ToolsViews.PassOf( view.View ) == ToolsPass.None,
 			Plan = plan,
 			PlanVersion = planVersion,
 			PlanBatches = planBatches,

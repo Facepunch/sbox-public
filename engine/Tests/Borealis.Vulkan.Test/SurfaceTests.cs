@@ -4581,6 +4581,137 @@ public class SurfaceTests : GpuTest
 		return bright;
 	}
 
+	/// <summary>
+	/// When an extracted standalone <c>.shader_c</c> updates only an included header (e.g. removing a static combo) while
+	/// the root <c>.shader</c> stays identical, <see cref="PassModules"/> must invalidate any cached <see cref="PassModule"/>
+	/// and hit the updated offline archive without runtime compiles. <see cref="PassModules.Prewarm"/> must also skip stale
+	/// <c>stages.txt</c> combo keys and unmapped <c>borealisslangsource</c> paths.
+	/// </summary>
+	[TestMethod]
+	public void ExtractedIncludeUpdateInvalidatesCachedModuleAndPrewarmSkipsStaleCombos()
+	{
+		Compiler();
+		var folder = Path.Combine( Path.GetTempPath(), "borealis-extracted-include-test-" + Guid.NewGuid().ToString( "N" ) );
+		var src = Path.Combine( folder, "src" );
+		var pkg = Path.Combine( folder, "pkg" );
+		var cache = Path.Combine( folder, "cache" );
+		Directory.CreateDirectory( src );
+		Directory.CreateDirectory( pkg );
+		Directory.CreateDirectory( cache );
+		string extractedDir = null;
+		try
+		{
+			var bin = EngineFolders.NativeIn( Path.GetDirectoryName( Core ) );
+			var shaders = Path.Combine( Core, "shaders" );
+			var shaderPath = Path.Combine( src, "inc_update.shader" );
+			var headerPath = Path.Combine( src, "inc_combos.hlsl" );
+			var shaderText = """
+				#include "sbox/pass.slangh"
+				Mode( Forward );
+				Feature( F_OLD, 0..1, "Test" );
+				struct VS_INPUT { float3 vPositionSs : POSITION < Semantic( PosXyz ); >; };
+				struct PS_INPUT { float4 vPositionPs : SV_Position; };
+				#if ( PROGRAM == VFX_PROGRAM_VS )
+				[shader( "vertex" )] PS_INPUT MainVs( const VS_INPUT i ) { PS_INPUT o; o.vPositionPs = float4( i.vPositionSs, 1 ); return o; }
+				#endif
+				#if ( PROGRAM == VFX_PROGRAM_PS )
+				#include "inc_combos.hlsl"
+				[shader( "pixel" )] float4 MainPs( PS_INPUT i ) : SV_Target0 { return float4( 1, 0, 0, 1 ); }
+				#endif
+				""";
+			File.WriteAllText( shaderPath, shaderText );
+			File.WriteAllText( headerPath, "StaticCombo( S_OLD, F_OLD, Sys( ALL ) );\n" );
+
+			// Offline compile v1 (header declares S_OLD) and copy to published package folder.
+			var log = new List<string>();
+			var compiler = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "offline1" ), UseOffline = false };
+			Assert.AreEqual( OfflineResult.Compiled, compiler.CompileOfflineAsync( shaderPath, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			var published = Path.Combine( pkg, "inc_update.shader_c" );
+			File.Copy( SlangOutput.PathOf( shaderPath ), published, overwrite: true );
+
+			using var device = new BackendDevice( Device );
+			device.Passes.CacheFolder = cache;
+			device.Passes.UseOffline = true;
+			device.Passes.CompileInBackground = false;
+			var runtimeLogs = new List<string>();
+			device.Passes.Info = runtimeLogs.Add;
+
+			// Load v1: ModuleBeside extracts and caches the module with S_OLD.
+			var v1 = device.Passes.DescribeStandalone( published );
+			Assert.IsNotNull( v1 );
+			Assert.IsTrue( v1[ShaderProgramType.Pixel].StaticCombos.Any( c => c.Name == "S_OLD" ), "v1 exposes S_OLD" );
+
+			// Update only the included header (remove S_OLD), recompile v2 offline, overwrite published .shader_c.
+			File.WriteAllText( headerPath, "// S_OLD removed\n" );
+			var compiler2 = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "offline2" ), UseOffline = false };
+			Assert.AreEqual( OfflineResult.Compiled, compiler2.CompileOfflineAsync( shaderPath, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			File.Copy( SlangOutput.PathOf( shaderPath ), published, overwrite: true );
+
+			// Re-extract via SlangOutput.SourceOf (simulating mounting/loading updated .shader_c); cached PassModule must invalidate.
+			var extracted = SlangOutput.SourceOf( published, Path.Combine( Path.GetDirectoryName( Core ), ".source2", "borealisslangsource" ), out var problem );
+			Assert.IsNotNull( extracted, problem );
+			extractedDir = Path.GetDirectoryName( extracted );
+
+			var v2 = device.Passes.DescribeStandalone( published );
+			Assert.IsNotNull( v2 );
+			Assert.IsFalse( v2[ShaderProgramType.Pixel].StaticCombos.Any( c => c.Name == "S_OLD" ), "v2 must reload updated include without S_OLD" );
+
+			// Compiling v2 must hit the precompiled offline archive with zero runtime compiles.
+			var program = device.Passes.Compile( v2, v2.Modes[0], [0], null, null );
+			Assert.IsNotNull( program );
+			Assert.IsFalse( runtimeLogs.Any( l => l.Contains( "run-time shader compile", StringComparison.Ordinal ) ),
+				$"Expected offline archive hit, got runtime compiles: {string.Join( "; ", runtimeLogs )}" );
+
+			// Prewarm with a stale combo key (S_OLD=0) on the updated loose shader must skip it instead of compiling a ghost variant.
+			var prewarmCache = Path.Combine( folder, "prewarm-cache" );
+			Directory.CreateDirectory( prewarmCache );
+			File.WriteAllText( Path.Combine( prewarmCache, PassModules.StagesFile ), $"{SlangCompiler.Version}\t1\n1\t{Path.GetFullPath( shaderPath )}\tPixel\tS_OLD=0\n" );
+			using var device2 = new BackendDevice( Device );
+			device2.Passes.CacheFolder = prewarmCache;
+			device2.Passes.UseOffline = false;
+			device2.Passes.CompileInBackground = true;
+			Assert.IsTrue( device2.Passes.Prewarm().Wait( TimeSpan.FromMinutes( 1 ) ) );
+			Assert.AreEqual( 0, device2.Passes.ReadAhead, "stale S_OLD=0 key must not be prewarmed" );
+
+			// An implicit bare mode (Mode( Depth );) whose S_MODE_DEPTH is declared only in Pixel still propagates
+			// S_MODE_DEPTH=1 to the Vertex stage key via Describe/AskedValues; Prewarm must accept it.
+			var implicitPath = Path.Combine( src, "implicit_depth.shader" );
+			File.WriteAllText( implicitPath, """
+				#include "sbox/pass.slangh"
+				Mode( Forward );
+				Mode( Depth );
+				struct VS_INPUT { float3 vPositionSs : POSITION < Semantic( PosXyz ); >; };
+				struct PS_INPUT { float4 vPositionPs : SV_Position; };
+				#if ( PROGRAM == VFX_PROGRAM_VS )
+				[shader( "vertex" )] PS_INPUT MainVs( const VS_INPUT i ) { PS_INPUT o; o.vPositionPs = float4( i.vPositionSs, 1 ); return o; }
+				#endif
+				#if ( PROGRAM == VFX_PROGRAM_PS )
+				StaticCombo( S_MODE_DEPTH, 0..1, Sys( ALL ) );
+				[shader( "pixel" )] float4 MainPs( PS_INPUT i ) : SV_Target0 { return float4( S_MODE_DEPTH, 0, 0, 1 ); }
+				#endif
+				""" );
+			var implicitCache = Path.Combine( folder, "implicit-cache" );
+			Directory.CreateDirectory( implicitCache );
+			File.WriteAllText( Path.Combine( implicitCache, PassModules.StagesFile ), $"{SlangCompiler.Version}\t1\n1\t{Path.GetFullPath( implicitPath )}\tVertex\tS_MODE_DEPTH=1\n" );
+			using var device3 = new BackendDevice( Device );
+			device3.Passes.CacheFolder = implicitCache;
+			device3.Passes.UseOffline = false;
+			device3.Passes.CompileInBackground = true;
+			Assert.IsTrue( device3.Passes.Prewarm().Wait( TimeSpan.FromMinutes( 1 ) ) );
+			Assert.AreEqual( 1, device3.Passes.ReadAhead, "implicit cross-stage S_MODE_DEPTH=1 vertex key must be prewarmed" );
+		}
+		finally
+		{
+			try { Directory.Delete( folder, true ); }
+			catch { }
+			if ( extractedDir is not null )
+			{
+				try { Directory.Delete( extractedDir, true ); }
+				catch { }
+			}
+		}
+	}
+
 	static int Lit( byte[] rgb )
 	{
 		var lit = 0;

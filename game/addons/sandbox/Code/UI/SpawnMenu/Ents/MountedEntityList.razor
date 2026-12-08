@@ -3,9 +3,15 @@
 @inherits Panel
 @namespace Sandbox
 
-@if ( Loading || Failed )
+@if ( Failed )
 {
-    <SpawnMenuEmptyState Icon=@(Loading ? "hourglass_top" : "error_outline") Title=@Sandbox.Game.Language.GetPhrase( Loading ? "spawnmenu.mount.mounting" : "spawnmenu.mount.failed", new() { { "game", Game } } ) />
+    <MountGamePanel Ident=@Ident Mounted=@Reload />
+    return;
+}
+
+@if ( Loading )
+{
+    <SpawnMenuEmptyState Icon="hourglass_top" Title=@Sandbox.Game.Language.GetPhrase( "spawnmenu.mount.mounting", new() { { "game", Game } } ) />
     return;
 }
 
@@ -52,14 +58,28 @@
     }
 
     List<Entry> Items = [];
-    bool Loading;
+    bool Loading = true;
     bool Failed;
     int queryVersion;
     (string Ident, string Tag, Func<ScriptedEntity, bool> Where) previous;
 
+    void Reload()
+    {
+        previous = default;
+        _ = OnParametersSetAsync();
+    }
+
+    protected override void OnVisibilityChanged()
+    {
+        base.OnVisibilityChanged();
+        if ( IsVisible ) Reload();
+        else queryVersion++;
+    }
+
     protected override async Task OnParametersSetAsync()
     {
         var parameters = (Ident, Tag, Where);
+        if ( !IsVisible ) return;
         if ( previous == parameters ) return;
         previous = parameters;
         var version = ++queryVersion;
@@ -67,13 +87,13 @@
         Failed = false;
         StateHasChanged();
 
-        // Show the loading state before first-use indexing takes the calling thread.
-        await GameTask.DelayRealtime( 50 );
+        var source = Sandbox.Mounting.Directory.Get( Ident );
+        var ready = source is not null && await source.PrepareAsync();
         if ( !this.IsValid() || version != queryVersion ) return;
 
-        MountedPrefabs.Learn( Ident );
+        if ( ready ) MountedPrefabs.Learn( Ident );
         Loading = false;
-        Failed = Sandbox.Mounting.Directory.Get( Ident )?.IsMounted != true;
+        Failed = !ready || !source.IsMounted;
         if ( Failed )
         {
             StateHasChanged();

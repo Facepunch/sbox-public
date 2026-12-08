@@ -595,6 +595,7 @@
           "Flags": 0,
           "BackgroundColor": "0.33333,0.46275,0.52157,1",
           "ClearFlags": "All",
+          "DisableAntiAliasing": false,
           "EnablePostProcessing": true,
           "FieldOfView": 60,
           "FovAxis": "Horizontal",
@@ -655,15 +656,18 @@
           "__enabled": true,
           "Flags": 0,
           "__version": 1,
-          "Mode": "Screen",
+          "Mode": "Additive",
           "OnComponentDestroy": null,
           "OnComponentDisabled": null,
           "OnComponentEnabled": null,
           "OnComponentFixedUpdate": null,
           "OnComponentStart": null,
           "OnComponentUpdate": null,
-          "Strength": 0.5,
-          "Threshold": 1.85,
+          "Saturation": 1.5,
+          "Scatter": 0.7,
+          "SoftKnee": 0.5,
+          "Strength": 0.33,
+          "Threshold": 0,
           "Tint": "1,1,1,1"
         },
         {
@@ -743,6 +747,10 @@
       "AgentRadius": 16,
       "AgentStepSize": 18,
       "AgentMaxSlope": 40,
+      "GenerateLinks": false,
+      "AgentMaxDrop": 192,
+      "AgentMaxJumpDistance": 250,
+      "AgentMaxJumpHeight": 80,
       "ExcludedBodies": "",
       "IncludedBodies": "",
       "DeferGeneration": false,
@@ -751,7 +759,7 @@
     "GameObjectSystems": {
       "Sandbox.Clutter.ClutterGridSystem": {
         "Storage": {
-          "$blob": "64db792e-5935-8fbc-8cfa-050cd49fa7fd",
+          "$blob": "91eee243-c65c-8086-a4bb-6778a76b101e",
           "$refs": []
         }
       },

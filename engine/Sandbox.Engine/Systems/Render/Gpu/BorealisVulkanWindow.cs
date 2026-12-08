@@ -41,6 +41,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 		if ( native.Kind == Borealis.Sdl.SdlNativeWindow.Kinds.Cocoa )
 		{
 			metalLayer = CocoaMetalLayer.ForWindow( native.Window );
+			metalLayer.Fit( sdl.PixelDensity );
 			surface = SurfaceSource.Metal( metalLayer.Layer );
 		}
 		else
@@ -236,12 +237,14 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 	};
 
 	/// <summary>
-	/// Match the window's size in pixels. False while it's zero-sized, with nothing to draw.
+	/// Match the window's size in pixels. False while it's zero-sized, with nothing to draw, unless it
+	/// <see cref="DrawsWhileHidden"/>.
 	/// </summary>
 	public bool Update( Vector2 pixelSize )
 	{
 		// The frame thread is done with the swap chain before it's looked at (it acquires ahead, HandOverFrame)
 		if ( backend.FrameAhead ) backend.FollowFrame();
+		hidden = false;
 		if ( acquiredAhead )
 		{
 			// An image acquired ahead is drawn at the size it has: minimised, with an empty frame, so it's presented; a new
@@ -251,7 +254,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 				acquiredAhead = false;
 				resizeWanted = true;
 				if ( target is not null ) Draw( backend, target, Color.Black, true, static () => { }, swapChain );
-				return false;
+				return DrawHidden();
 			}
 
 			if ( pixelSize != Size ) resizeWanted = true;
@@ -260,7 +263,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 
 		// Minimised: the frame thread doesn't acquire for the window until it has a size again
 		resizeWanted = pixelSize.x < 1 || pixelSize.y < 1;
-		if ( resizeWanted ) return false;
+		if ( resizeWanted ) return DrawHidden();
 
 		// Apply a pending vsync change once the acquired image has been presented.
 		if ( presentModeWanted && swapChain is not null && !swapChain.Current.IsValid )
@@ -286,7 +289,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 		if ( pixelSize == Size && target is not null ) return true;
 
 		if ( pixelSize != Size ) swapChain?.Resize( (int)pixelSize.x, (int)pixelSize.y );
-		metalLayer?.Fit();
+		metalLayer?.Fit( sdl?.PixelDensity );
 		Size = pixelSize;
 		target?.Dispose();
 		target = Texture.CreateRenderTarget().WithSize( (int)pixelSize.x, (int)pixelSize.y ).WithFormat( ImageFormat.RGBA8888 ).Create( "Borealis.Vulkan window" );
@@ -388,14 +391,15 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 		using var rendererAllocations = Borealis.RendererAllocations.Measure();
 		if ( target is null ) return false;
 		if ( drawing is not null ) throw new InvalidOperationException( "A window frame is already drawing on this thread." );
-		if ( swapChain is not null ) backend.BeforeAcquire( swapChain );
+		if ( swapChain is not null && !hidden ) backend.BeforeAcquire( swapChain );
 		else backend.FollowFrame();
 		try
 		{
-			// Acquired on the frame thread while the game ran (AcquireAhead), or now
+			// Acquired on the frame thread while the game ran (AcquireAhead), or now. Without an image a window that draws while
+			// hidden draws the frame all the same, unshown
 			var ahead = acquiredAhead;
 			acquiredAhead = false;
-			if ( !ahead && swapChain is not null && !swapChain.Acquire( out _ ) ) return false;
+			if ( !ahead && swapChain is not null && !hidden && !swapChain.Acquire( out _ ) && !DrawsWhileHidden ) return false;
 		}
 		catch ( GpuException e ) when ( e.IsDeviceLost )
 		{
@@ -430,6 +434,17 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 
 	// An image the frame thread acquired for the next frame, and a size or vsync change that waits for a frame without one
 	bool acquiredAhead, resizeWanted, presentModeWanted;
+
+	/// <summary>
+	/// Keep drawing frames while the window can't show them (minimised, or without an image to draw into), at the last size
+	/// and unpresented, for something else fed from the frame: a headset.
+	/// </summary>
+	public bool DrawsWhileHidden { get; set; }
+
+	// This frame is drawn while hidden (DrawsWhileHidden)
+	bool hidden;
+
+	bool DrawHidden() => hidden = DrawsWhileHidden && target is not null;
 
 	/// <summary>Whether the frame thread holds an image it acquired for the next frame, for the tests.</summary>
 	internal bool AcquiredAhead => acquiredAhead;

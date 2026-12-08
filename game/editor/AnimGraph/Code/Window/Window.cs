@@ -348,7 +348,7 @@ public partial class Window : DockWindow, IAssetEditor
 		if ( _asset?.GetSourceFile( true ) is not { Length: > 0 } path )
 			return;
 
-		EditorUtility.OpenFileFolder( path );
+		EditorUtility.OpenFolder( path );
 	}
 
 	private bool Save( string path )

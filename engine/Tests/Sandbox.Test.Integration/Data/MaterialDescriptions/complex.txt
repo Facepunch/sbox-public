@@ -777,3 +777,35 @@ attribute	ShadowFastPath	type=bool	value=1 0 0 0
 == F_TRANSMISSIVE_BACKFACE_NDOTL=1 F_SECONDARY_UV=1
 +variable	TextureTransmissiveColor	type=sampler2D	register=7	source=0	ui=Texture	group=Transmission	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=color	file=	colorspace=1	bits=8	processor=
 +variable	g_bUseSecondaryUvForAmbientOcclusion	type=bool	register=1	source=0	ui=CheckBox	group=Ambient Occlusion/100	step=0	fdefault=1 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
+# F_ANISOTROPIC_GLOSS states: written by hand from complex.shader's source, where the feature only changes how the normal
+# and roughness pack (AnisoRoughness_RG), so each adds nothing to the state it's paired with
+== F_ANISOTROPIC_GLOSS=1
+== F_ANISOTROPIC_GLOSS=1 F_DO_NOT_CAST_SHADOWS=1
+== F_ANISOTROPIC_GLOSS=1 F_RENDER_BACKFACES=1
+== F_ANISOTROPIC_GLOSS=1 F_MORPH_SUPPORTED=1
+== F_ALPHA_TEST=1 F_ANISOTROPIC_GLOSS=1
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flAlphaTestReference	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=0.5 0 0 0	fmin=0.01 0 0 0	fmax=0.99 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=0 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flAntiAliasedEdgeStrength	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	alphatest	type=bool	value=1 0 0 0
+== F_ANISOTROPIC_GLOSS=1 F_TRANSLUCENT=1
++variable	TextureTranslucency	type=sampler2D	register=7	source=0	ui=Texture	group=Translucent,15	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=trans	file=	colorspace=0	bits=8	processor=
++variable	g_flOpacityScale	type=float	register=3	source=0	ui=Slider	group=Translucent	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++attribute	translucent	type=bool	value=1 0 0 0
+== F_ANISOTROPIC_GLOSS=1 F_TINT_MASK=1
++variable	TextureTintMask	type=sampler2D	register=7	source=0	ui=Texture	group=Color	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=mask	file=	colorspace=0	bits=8	processor=
+== F_ANISOTROPIC_GLOSS=1 F_SELF_ILLUM=1
++variable	TextureSelfIllumMask	type=sampler2D	register=7	source=0	ui=Texture	group=Self Illum,60/10	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=selfillum	file=	colorspace=1	bits=8	processor=
++variable	g_flSelfIllumAlbedoFactor	type=float	register=3	source=0	ui=Slider	group=Self Illum/50	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumBrightness	type=float	register=3	source=0	ui=Slider	group=Self Illum	step=0	fdefault=0 0 0 0	fmin=-10 0 0 0	fmax=10 1 1 1	idefault=0 0 0 0	imin=-10 0 0 0	imax=10 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_flSelfIllumScale	type=float	register=3	source=0	ui=Slider	group=Self Illum/30	step=0	fdefault=1 0 0 0	fmin=0 0 0 0	fmax=16 1 1 1	idefault=1 0 0 0	imin=0 0 0 0	imax=16 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumOffset	type=float2	register=3	source=0	ui=VectorText	group=Self Illum/35	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumScrollSpeed	type=float2	register=3	source=0	ui=VectorText	group=Self Illum/40	step=0	fdefault=0 0 0 0	fmin=-10 -10 0 0	fmax=10 10 1 1	idefault=0 0 0 0	imin=-10 -10 0 0	imax=10 10 1 1	ending=	file=	colorspace=0	bits=-1	processor=
++variable	g_vSelfIllumTint	type=float3	register=3	source=0	ui=Color	group=Self Illum/20	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
+== F_ANISOTROPIC_GLOSS=1 F_METALNESS_TEXTURE=1
++variable	TextureMetalness	type=sampler2D	register=7	source=0	ui=Texture	group=Metalness,27/10	step=0	fdefault=0 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=0 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=metal	file=	colorspace=0	bits=8	processor=
+-variable	g_flMetalness	type=float	register=3	source=0	ui=Slider	group=Metalness,27/20	step=0	fdefault=0 0 0 0	fmin=0 0 0 0	fmax=1 1 1 1	idefault=0 0 0 0	imin=0 0 0 0	imax=1 1 1 1	ending=	file=	colorspace=0	bits=-1	processor=
+== F_ANISOTROPIC_GLOSS=1 F_TRANSMISSIVE_BACKFACE_NDOTL=1
++variable	TextureTransmissiveColor	type=sampler2D	register=7	source=0	ui=Texture	group=Transmission	step=0	fdefault=1 1 1 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 1 1 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=color	file=	colorspace=1	bits=8	processor=
+== F_ANISOTROPIC_GLOSS=1 F_SECONDARY_UV=1
++variable	g_bUseSecondaryUvForAmbientOcclusion	type=bool	register=1	source=0	ui=CheckBox	group=Ambient Occlusion/100	step=0	fdefault=1 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=

@@ -2,7 +2,7 @@
 
 namespace Facepunch.Steps;
 
-internal class BuildManaged( bool clean = false )
+internal class BuildManaged( bool clean, BuildConfiguration configuration )
 {
 	internal ExitCode Run() => BuildDisplay.Run( "Build managed code", () =>
 	{
@@ -15,7 +15,7 @@ internal class BuildManaged( bool clean = false )
 			if ( clean )
 			{
 				BuildDisplay.Status( "Clean managed projects" );
-				if ( !Utility.RunDotnetCommand( engineDir, "clean" ) )
+				if ( !Utility.RunDotnetCommand( engineDir, "clean -c Release Sandbox-Engine.slnx" ) )
 					return ExitCode.Failure;
 			}
 			else
@@ -115,6 +115,17 @@ internal class BuildManaged( bool clean = false )
 					var extension = OperatingSystem.IsWindows() ? ".exe" : "";
 					File.Copy( Path.Combine( output, name + extension ), Path.Combine( rootDir, "game", name + extension ), true );
 					BuildDisplay.Progress( ++completedLaunchers, launcherProjects.Length );
+				}
+
+				if ( configuration == BuildConfiguration.Retail && OperatingSystem.IsWindows() )
+				{
+					BuildDisplay.Status( "Precompile the script runtime and C# parser" );
+					var artifacts = Path.Combine( publishRoot, "script-runtime" );
+					if ( !Utility.RunDotnetCommand( engineDir,
+						$"publish Tools/ScriptRuntimeImages/ScriptRuntimeImages.csproj -c Release -r {launcherRid} --artifacts-path \"{artifacts}\"" ) )
+					{
+						return ExitCode.Failure;
+					}
 				}
 
 				Directory.Delete( publishRoot, true );
@@ -284,11 +295,11 @@ internal class BuildManaged( bool clean = false )
 		var framework = Path.Combine( dotnetRoot, "shared", "Microsoft.NETCore.App" );
 		var source = Directory.Exists( framework )
 			? Directory.GetDirectories( framework )
-				// TryParse, not the constructor: prerelease folder names (10.0.0-rc.1.25451.107) are not a
+				// TryParse, not the constructor: prerelease folder names (11.0.0-rc.1.26425.128) are not a
 				// Version and would throw out of the whole enumeration rather than fall through to the
 				// error below.
 				.Select( d => Version.TryParse( Path.GetFileName( d ), out var v ) ? new { Dir = d, Version = v } : null )
-				.Where( x => x is not null && x.Version.Major == 10 )
+				.Where( x => x is not null && x.Version.Major == 11 )
 				.OrderBy( x => x.Version )
 				.LastOrDefault()
 				?.Dir

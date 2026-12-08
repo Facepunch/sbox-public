@@ -56,7 +56,7 @@
         </div>
         <label class="name">@Shorten( Item?.Title ?? Local?.Title, 26 )</label>
         <div class="by-row">
-            <label class="by">@Shorten( By, 32 )</label>
+            <label class="by @(Item?.Owner is not null ? "link" : "")" tooltip="@(Item?.Owner is not null ? "See their games" : null)" onclick=@ShowAuthor>@Shorten( By, 32 )</label>
             @if ( MenuHelpers.IsVerified( Item ) )
             {
                 <i class="verified" tooltip="Verified by Facepunch">verified</i>
@@ -180,6 +180,17 @@
         }
 
         OnPicked?.Invoke( game );
+    }
+
+    /// <summary>
+    /// Browse everything its publisher has made
+    /// </summary>
+    void ShowAuthor( PanelEvent e )
+    {
+        if ( Item?.Owner is not { } owner ) return;
+
+        e.StopPropagation();
+        PlatformRoot.Instance?.BrowseAuthor( owner.Id, Item.OwnerName );
     }
 
     /// <summary>

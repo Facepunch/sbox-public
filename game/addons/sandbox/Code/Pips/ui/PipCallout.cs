@@ -13,7 +13,7 @@ internal class PipCallout : Panel
 	internal const float RowGap = 6f;
 	Vector2? _drawPosition;
 
-	internal Rect Bounds { get; private set; }
+	internal Rect Bounds { get; set; }
 	internal Label Caption { get; }
 
 	internal PipCallout( PipPanel pip, string style ) : base( pip )
@@ -26,18 +26,25 @@ internal class PipCallout : Panel
 	internal Rect Place( PipPanel pip, Vector2 viewport, List<Rect> occupied )
 	{
 		var size = Box.Rect.Size * ScaleFromScreen;
-		var bounds = FindBounds( pip, Side, size, size.y + RowGap, viewport, occupied );
+		var bounds = FindBounds( pip, Side, size, size.y + RowGap, viewport, occupied, (this as PipOption)?.Anchor );
 		PlaceAt( pip, bounds );
 		return bounds;
 	}
 
-	internal static Rect FindBounds( PipPanel pip, Placement side, Vector2 size, float rowHeight, Vector2 viewport, List<Rect> occupied )
+	internal static Rect FindBounds( PipPanel pip, Placement side, Vector2 size, float rowHeight, Vector2 viewport, List<Rect> occupied, PipGroupOption anchor = null )
 	{
 		var center = pip.Center;
+		var distance = pip.Radius + Gap;
+		if ( anchor.IsValid() && anchor.Bounds.Width > 0 )
+		{
+			// Ports of a picked child come out of its chip, not the pip.
+			center = anchor.Bounds.Center;
+			distance = anchor.Bounds.Width * 0.5f + Gap;
+		}
+
 		var best = default( Rect );
 		var bestScore = float.MaxValue;
 		var maxPosition = Vector2.Max( Vector2.Zero, viewport - size );
-		var distance = pip.Radius + Gap;
 		var x = side switch
 		{
 			Placement.Left => center.x - distance - size.x,
@@ -98,6 +105,21 @@ internal abstract class PipOption : PipCallout
 	internal Component Component { get; }
 	internal bool Discovered { get; set; }
 
+	/// <summary>
+	/// The child chip this option hangs off, when it belongs to a picked child.
+	/// </summary>
+	internal PipGroupOption Anchor
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+			// Its old spot belongs to the old anchor - don't draw it there until it's placed again.
+			Bounds = default;
+		}
+	}
+
 	protected PipOption( PipPanel pip, Component component ) : base( pip, "pip-option" )
 	{
 		Component = component;
@@ -132,6 +154,25 @@ internal sealed class PipToggleOption : PipOption
 	{
 		if ( Component.IsValid() && Component.Active )
 			GameManager.TogglePipProperty( Component, Property.Name );
+	}
+}
+
+/// <summary>
+/// Picks which child object's ports a crowded pip shows.
+/// </summary>
+internal sealed class PipGroupOption : PipOption
+{
+	internal GameObject Group { get; }
+
+	internal PipGroupOption( PipPanel pip, Component component, GameObject group ) : base( pip, component )
+	{
+		Group = group;
+		AddClass( "group" );
+	}
+
+	internal override void Activate()
+	{
+		if ( Parent is PipPanel pip ) pip.SelectGroup( Group );
 	}
 }
 

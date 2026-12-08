@@ -1,0 +1,47 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterialGroup": "default",
+  "HumanSkinTags": "",
+  "AllowedSlots": "All",
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "Title": "Broken Hardhat",
+  "Subtitle": null,
+  "Type": "Clothing",
+  "Category": "Hat",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/hat/broken_hardhat/broken_hardhat.vmdl",
+  "HumanAltFemaleModel": "models/clothing/hat/broken_hardhat/broken_hardhat.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": "None",
+  "HideBody": 0,
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 939809,
+  "Icon": {
+    "Path": "models/clothing/hat/broken_hardhat/broken_hardhat.clothing.vtex",
+    "Mode": "Generic",
+    "UsePositionOffset": false,
+    "PositionOffset": "0,0,0"
+  },
+  "__references": [],
+  "__version": 0
+}

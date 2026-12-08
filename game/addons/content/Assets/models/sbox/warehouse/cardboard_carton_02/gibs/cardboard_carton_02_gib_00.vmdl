@@ -129,6 +129,52 @@
 				]
 			},
 			{
+				_class = "PhysicsBodyMarkupList"
+				children =
+				[
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "wall_right"
+						mass_override = 0.15
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "bottom_flap_right"
+						mass_override = 0.1
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "top_flap_right"
+						mass_override = 0.1
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "wall_back"
+						mass_override = 0.15
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "wall_left"
+						mass_override = 0.15
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "bottom_flap_left"
+						mass_override = 0.1
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "top_flap_left"
+						mass_override = 0.1
+					},
+					{
+						_class = "PhysicsBodyMarkup"
+						target_body = "wall_front"
+						mass_override = 0.15
+					},
+				]
+			},
+			{
 				_class = "Skeleton"
 				children = 
 				[

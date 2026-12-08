@@ -115,7 +115,8 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 
 	protected override bool DirectoryExistsImpl( UPath path )
 	{
-		foreach ( var file in Files.Keys )
+		// Enumerated live: Keys would lock every bucket and copy all of them, once per lookup through each newer mount
+		foreach ( var (file, _) in files )
 		{
 			// A file itself is not a directory, nor is a prefix such as shader.shader of shader.shader_c.
 			if ( file.FullName.Length > path.FullName.Length && file.IsInDirectory( path, true, StringComparison.OrdinalIgnoreCase ) ) return true;
@@ -128,12 +129,10 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 	{
 		var sp = SearchPattern.Parse( ref path, ref searchPattern );
 
-		var files = searchTarget == SearchTarget.Directory ? Files.Keys
-				.Select( x => x.GetDirectory() )
-				.Distinct()
-				.Where( x => x != path ) : Files.Keys;
+		var paths = files.Select( static x => x.Key );
+		if ( searchTarget == SearchTarget.Directory ) paths = paths.Select( x => x.GetDirectory() ).Distinct().Where( x => x != path );
 
-		return files.Where( x => sp.Match( x ) && x.IsInDirectory( path, searchOption == SearchOption.AllDirectories ) );
+		return paths.Where( x => sp.Match( x ) && x.IsInDirectory( path, searchOption == SearchOption.AllDirectories ) );
 	}
 
 	protected override bool FileExistsImpl( UPath path )
@@ -257,6 +256,6 @@ file class UPathComparer : IEqualityComparer<UPath>
 
 	public int GetHashCode( [DisallowNull] UPath obj )
 	{
-		return obj.FullName?.ToLowerInvariant().GetHashCode() ?? 0;
+		return obj.FullName is { } name ? StringComparer.OrdinalIgnoreCase.GetHashCode( name ) : 0;
 	}
 }

@@ -72,6 +72,65 @@ public class ScriptFileSystemTests
 	}
 
 	/// <summary>
+	/// Appending through the scoped filesystem preserves the bytes already written.
+	/// </summary>
+	[TestMethod]
+	public void ScriptsCanAppendToGameData()
+	{
+		data.WriteAllBytes( "events.bin", [1] );
+		Assert.IsTrue( Run<bool>( """
+			var stream = FileSystem.Data.OpenWrite("events.bin", System.IO.FileMode.Append);
+			stream.WriteByte((byte)2);
+			stream.Dispose();
+			return true;
+			""" ) );
+		CollectionAssert.AreEqual( new byte[] { 1, 2 }, data.ReadAllBytes( "events.bin" ).ToArray() );
+	}
+
+	/// <summary>
+	/// Copies a synchronous binary file read to an array the script can return.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void ScriptsCanCopyFileBytes( bool empty )
+	{
+		byte[] expected = empty ? [] : [0x00, 0x80, 0xFF];
+		data.WriteAllBytes( "bytes.bin", expected );
+
+		var script = Game.Scripting.CreateScript( "return FileSystem.Data.ReadAllBytes(path).ToArray();" );
+		var actual = script.With( "path", "bytes.bin" ).RunAndReturn<byte[]>();
+		Assert.IsNull( script.LastError, script.LastError?.Message );
+		CollectionAssert.AreEqual( expected, actual );
+	}
+
+	/// <summary>
+	/// Mutable and read-only byte spans expose the size and contents of the visible slice.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 0 )]
+	[DataRow( 2 )]
+	public void ScriptsCanInspectByteSpans( int length )
+	{
+		byte[] buffer = [1, 2, 3, 4];
+		var span = buffer.AsSpan( 1, length );
+		ReadOnlySpan<byte> readOnly = span;
+		var script = Game.Scripting.CreateScript( """
+			if ( bytes.Length != length || bytes.IsEmpty != (length == 0) )
+			{
+				return null;
+			}
+			return bytes.ToArray();
+			""" );
+		var expected = span.ToArray();
+		var mutableCopy = script.With( "bytes", span ).With( "length", length ).RunAndReturn<byte[]>();
+		CollectionAssert.AreEqual( expected, mutableCopy, script.LastError?.Message );
+
+		var readOnlyCopy = script.With( "bytes", readOnly ).With( "length", length ).RunAndReturn<byte[]>();
+		CollectionAssert.AreEqual( expected, readOnlyCopy, script.LastError?.Message );
+	}
+
+	/// <summary>
 	/// Saved files survive reopening both the physical filesystem and the scripting context.
 	/// </summary>
 	[TestMethod]
@@ -243,5 +302,16 @@ public class ScriptFileSystemTests
 		var result = script.RunAndReturn<T>();
 		Assert.IsNull( script.LastError, script.LastError?.Message );
 		return result;
+	}
+
+	/// <summary>
+	/// FileSystem.Data can feed the encoding without an intermediate byte array.
+	/// </summary>
+	[TestMethod]
+	public void ScriptsDecodeFileBytesDirectly()
+	{
+		data.WriteAllBytes( "text.bin", "café ☃"u8.ToArray() );
+		var script = Game.Scripting.CreateScript( "return System.Text.Encoding.UTF8.GetString(FileSystem.Data.ReadAllBytes(path));" );
+		Assert.AreEqual( "café ☃", script.With( "path", "text.bin" ).RunAndReturn<string>(), script.LastError?.Message );
 	}
 }

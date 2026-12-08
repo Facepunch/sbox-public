@@ -64,7 +64,7 @@ public sealed partial class DebugOverlaySystem : GameObjectSystem<DebugOverlaySy
 
 			if ( entry.Pooled && entry.sceneObject is SceneModel model && model.IsValid() && model.Model is not null )
 			{
-				ParkModel( model );
+				ParkModel( model, entry.Posed );
 				entry.sceneObject = null;
 			}
 

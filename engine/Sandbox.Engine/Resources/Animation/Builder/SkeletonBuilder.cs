@@ -1,5 +1,6 @@
 namespace Sandbox.Animation;
 
+[Expose]
 public sealed class SkeletonBuilder
 {
 	private readonly List<(string Name, int Parent, Transform Transform)> bones = [];

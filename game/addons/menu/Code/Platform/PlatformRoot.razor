@@ -422,6 +422,20 @@
     }
 
     /// <summary>
+    /// Browse the games <paramref name="author"/> has published.
+    /// </summary>
+    public void BrowseAuthor( SteamId author, string name )
+    {
+        if ( author.ValueUnsigned == 0 ) return;
+
+        LeaveSettings( () =>
+        {
+            PutAway();
+            Shelves?.Show( PlatformShelf.BrowseFor( null, null, author, name ) );
+        } );
+    }
+
+    /// <summary>
     /// Bring settings up on a category (empty for its first), or put it away if it's up and no category's asked for
     /// </summary>
     public void ToggleSettings( string category = "" )

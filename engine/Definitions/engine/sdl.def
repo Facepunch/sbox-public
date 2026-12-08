@@ -193,6 +193,7 @@ native static class globalSdl as NativeEngine.Sdl
 	void ShowSaveFileDialog( CastTo[SDL_DialogFileCallback] IntPtr callback, CastTo[void*] IntPtr userdata, CastTo[SDL_Window*] IntPtr window, CastTo[SDL_DialogFileFilter*] IntPtr filters, int filterCount, CastTo[char*] IntPtr defaultPath );
 
 	// Platform extensions
+	string GetPathDriveType( string path );
 	bool SetWindowExternalDropTarget( CastTo[SDL_Window*] IntPtr window, CastTo[SDL_ExternalDropCallbacks*] IntPtr callbacks );
 	int BeginExternalDrag( CastTo[SDL_Window*] IntPtr window, string files, string text );
 	void SetWindowMouseTransparent( CastTo[SDL_Window*] IntPtr window, bool transparent );

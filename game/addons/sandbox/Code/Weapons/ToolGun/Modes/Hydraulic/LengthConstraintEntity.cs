@@ -233,6 +233,8 @@ public sealed class LengthConstraintEntity : Component, IPlayerControllable
 		Joint.MinLength = jointLength;
 		Joint.MaxLength = jointLength;
 
+		var body = Joint.Body;
+
 		if ( GetComponent<CapsuleCollider>() is CapsuleCollider capsule )
 		{
 			if ( capsule != _configuredCapsule )
@@ -246,15 +248,19 @@ public sealed class LengthConstraintEntity : Component, IPlayerControllable
 
 			var capsuleTransform = capsule.WorldTransform;
 			capsule.Start = capsuleTransform.PointToLocal( Joint.GameObject.WorldPosition );
-			capsule.End = capsuleTransform.PointToLocal( Joint.Body.WorldPosition );
+
+			if ( body.IsValid() && !body.IsDestroyed )
+			{
+				capsule.End = capsuleTransform.PointToLocal( body.WorldPosition );
+			}
 		}
 
-		if ( renderer.IsValid() )
+		if ( renderer.IsValid() && body.IsValid() && !body.IsDestroyed )
 		{
 			renderer.CreateBoneObjects = true;
 
 			var a = Joint.GameObject.WorldPosition;
-			var line = Joint.Body.WorldPosition - a;
+			var line = body.WorldPosition - a;
 			var lineRotation = Rotation.LookAt( line, WorldRotation.Up );
 			var direction = line.Normal;
 			var len = line.Length - MinLength;

@@ -50,8 +50,11 @@ internal sealed class PlayerObserver : Component
 
 	private void RotateAround( Component target )
 	{
+		if ( !target.Components.TryGet( out SkinnedModelRenderer renderer ) )
+			return;
+
 		// Find the corpse eyes
-		if ( target.Components.Get<SkinnedModelRenderer>().TryGetBoneTransform( "pelvis", out var tx ) )
+		if ( renderer.TryGetBoneTransform( "pelvis", out var tx ) )
 		{
 			tx.Position += Vector3.Up * 25;
 		}

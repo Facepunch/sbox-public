@@ -23,15 +23,20 @@ internal static class BorealisVulkanFrameLatency
 	const int Ring = 64;
 	const int Window = 16;
 	const double MarginMs = 1;
+	const double GpuPeriodPercentile = 0.25;
+	const double CpuWorkPercentile = 0.8;
 
 	// Input and GPU completion timestamps are Stopwatch ticks. Durations are elapsed milliseconds, with join waits excluded from handover.
 	static readonly long[] inputAt = new long[Ring];
 	static readonly ulong[] inputFrame = new ulong[Ring];
+	static readonly double[] preInputMs = new double[Ring];
 	static readonly double[] handOverMs = new double[Ring];
 	static readonly double[] joinMs = new double[Ring];
 	static readonly double[] drawMs = new double[Ring];
 	static readonly long[] gpuEndAt = new long[Ring];
 	static readonly ulong[] gpuEndFrame = new ulong[Ring];
+	static long frameStartAt;
+	static double preInputJoinMs;
 	static ulong lastGpuFrame;
 	static readonly Lock gpuEnds = new();
 
@@ -97,18 +102,34 @@ internal static class BorealisVulkanFrameLatency
 
 	static double Ms( long ticks ) => ticks * 1000.0 / Stopwatch.Frequency;
 
+	/// <summary>On the main thread, at the start of a loop iteration (right after any previous-frame wait).</summary>
+	internal static void FrameStarted() => FrameStarted( Stopwatch.GetTimestamp() );
+
+	internal static void FrameStarted( long at )
+	{
+		frameStartAt = at;
+		preInputJoinMs = 0;
+	}
+
 	/// <summary>On the main thread, just before the frame samples input.</summary>
-	internal static void InputSampled( ulong frame )
+	internal static void InputSampled( ulong frame ) => InputSampled( frame, Stopwatch.GetTimestamp() );
+
+	internal static void InputSampled( ulong frame, long at )
 	{
 		var i = (int)(frame % Ring);
+		var started = frameStartAt;
+		var preJoin = preInputJoinMs;
+		frameStartAt = 0;
+		preInputJoinMs = 0;
 
 		// The watcher reads both when the GPU finishes the frame (GpuFinished)
 		lock ( gpuEnds )
 		{
-			inputAt[i] = Stopwatch.GetTimestamp();
+			inputAt[i] = at;
 			inputFrame[i] = frame;
 		}
 
+		preInputMs[i] = started > 0 && at > started ? Math.Clamp( Ms( at - started ) - preJoin, 0, 50 ) : 0;
 		handOverMs[i] = 0;
 		joinMs[i] = 0;
 		drawMs[i] = 0;
@@ -117,15 +138,23 @@ internal static class BorealisVulkanFrameLatency
 	/// <summary>On the main thread: it waited <paramref name="ms"/> to join the render thread in <paramref name="frame"/>.</summary>
 	internal static void Joined( ulong frame, double ms )
 	{
+		if ( frameStartAt > 0 )
+		{
+			preInputJoinMs += ms;
+			return;
+		}
+
 		var i = (int)(frame % Ring);
 		if ( inputFrame[i] == frame ) joinMs[i] += ms;
 	}
 
 	/// <summary>Records main-thread work from input to handover, excluding time spent waiting for the render thread.</summary>
-	internal static void HandedOver( ulong frame )
+	internal static void HandedOver( ulong frame ) => HandedOver( frame, Stopwatch.GetTimestamp() );
+
+	internal static void HandedOver( ulong frame, long at )
 	{
 		var i = (int)(frame % Ring);
-		if ( inputFrame[i] == frame ) handOverMs[i] = Math.Max( Ms( Stopwatch.GetTimestamp() - inputAt[i] ) - joinMs[i], 0.01 );
+		if ( inputFrame[i] == frame ) handOverMs[i] = Math.Max( Ms( at - inputAt[i] ) - joinMs[i], 0.01 );
 	}
 
 	/// <summary>On the render thread: it drew the frame in <paramref name="ms"/>.</summary>
@@ -235,41 +264,58 @@ internal static class BorealisVulkanFrameLatency
 		LatencyTiming.AddMillisecondsFromAnyThread( ms );
 	}
 
-	/// <summary>Sleeps before input until the predicted deadline and returns the elapsed time in milliseconds.</summary>
-	internal static double SleepBeforeInput( ulong handedOver )
+	/// <summary>Returns planned milliseconds to sleep before input, or 0 if deadline mode is off or no sleep is needed.</summary>
+	internal static double PlanSleepBeforeInput( ulong handedOver )
 	{
 		if ( !DeadlineMode || Volatile.Read( ref watcher ) is null ) return 0;
 
-		var now = Stopwatch.GetTimestamp();
-		var sleep = PlannedSleep( handedOver, now, LoadingScreen.IsVisible, (RenderBackend.Default as BorealisVulkanRenderBackend)?.GpuBusyMs );
-		if ( sleep < 0.1 ) return 0;
+		var backend = RenderBackend.Default as BorealisVulkanRenderBackend;
+		var sleep = PlannedSleep( handedOver, Stopwatch.GetTimestamp(), LoadingScreen.IsVisible, backend?.GpuBusyMs, backend?.Device.FramesInFlight ?? 2 );
+		return sleep < 0.1 ? 0 : sleep;
+	}
 
-		using ( SleepScope.Start() ) Sdl.DelayPrecise( (ulong)(sleep * 1_000_000) );
+	/// <summary>Sleeps for <paramref name="sleepMs"/> under the latency-wait scope and returns actual elapsed milliseconds.</summary>
+	internal static double Sleep( double sleepMs )
+	{
+		if ( sleepMs < 0.1 ) return 0;
+
+		var now = Stopwatch.GetTimestamp();
+		using ( SleepScope.Start() ) Sdl.DelayPrecise( (ulong)(sleepMs * 1_000_000) );
 		var slept = Ms( Stopwatch.GetTimestamp() - now );
 		SleepTiming.AddMilliseconds( slept );
 		Slept++;
 		return slept;
 	}
 
+	/// <summary>Sleeps before input until the predicted deadline and returns the elapsed time in milliseconds.</summary>
+	internal static double SleepBeforeInput( ulong handedOver ) => Sleep( PlanSleepBeforeInput( handedOver ) );
+
 	// Loading frames would skew the predicted GPU period.
 	static ulong firstSteady;
 
+	/// <summary>Marks <paramref name="frame"/> as drawn behind a loading screen so loading-era timings never feed future sleeps.</summary>
+	internal static void NoteLoading( ulong frame )
+	{
+		if ( frame + 1 > firstSteady ) firstSteady = frame + 1;
+	}
+
 	/// <summary>
 	/// Returns milliseconds to delay input, leaving time for CPU work before the predicted GPU completion.
-	/// Cap the delay at recent GPU busy time so slow CPU frames cannot inflate the next delay.
+	/// Bounds projected GPU frame time by recent GPU busy time so idle gaps, caps, or vsync cannot inflate the next delay.
 	/// </summary>
-	internal static double PlannedSleep( ulong handedOver, long now, bool loading, double? gpuBusyMs = null )
+	internal static double PlannedSleep( ulong handedOver, long now, bool loading, double? gpuBusyMs = null, int maxInFlight = 2 )
 	{
 		if ( loading )
 		{
-			firstSteady = handedOver + 1;
+			NoteLoading( handedOver );
 			return 0;
 		}
 
 		Span<double> periods = stackalloc double[Window];
+		Span<double> preInputs = stackalloc double[Window];
 		Span<double> handOvers = stackalloc double[Window];
 		Span<double> draws = stackalloc double[Window];
-		int p = 0, h = 0, d = 0;
+		int p = 0, pre = 0, h = 0, d = 0;
 		ulong lastFrame;
 		long lastEnd;
 		lock ( gpuEnds )
@@ -290,17 +336,32 @@ internal static class BorealisVulkanFrameLatency
 		{
 			var i = (int)(f % Ring);
 			if ( inputFrame[i] != f ) break;
+			if ( preInputMs[i] > 0 ) preInputs[pre++] = preInputMs[i];
 			if ( handOverMs[i] > 0 ) handOvers[h++] = handOverMs[i];
 			if ( drawMs[i] > 0 ) draws[d++] = drawMs[i];
 		}
 
 		if ( p < Window / 2 || h < Window / 2 || d < Window / 2 || handedOver <= lastFrame ) return 0;
 
-		// Predict GPU completion from the median interval between finished frames.
-		var period = Percentile( periods[..p], 0.5 );
-		var end = Ms( lastEnd ) + (handedOver - lastFrame) * period;
-		var deadline = end - Percentile( handOvers[..h], 0.5 ) - Percentile( draws[..d], 0.5 ) - MarginMs;
-		return Math.Max( Math.Min( Math.Min( deadline - Ms( now ), period ), gpuBusyMs ?? period ), 0 );
+		var inFlight = handedOver - lastFrame;
+		// More frames than FramesInFlight cannot legitimately be unfinished on the GPU: the watcher thread is just behind,
+		// so projecting from its stale timestamp would overestimate the deadline and oversleep.
+		if ( maxInFlight > 0 && inFlight > (ulong)maxInFlight ) return 0;
+
+		// Use the lower quartile of GPU completion intervals, capped by measured GPU busy time so GPU idle gaps
+		// (from caps, vsync, CPU stalls, or a drop in GPU load) cannot feed back into longer sleeps.
+		// Preserve an explicit 0 ms measurement as a 0 ms sleep budget; only null means unavailable.
+		var period = Percentile( periods[..p], GpuPeriodPercentile );
+		var gpuPeriod = gpuBusyMs is { } busy ? Math.Min( period, Math.Max( busy, 0 ) ) : period;
+
+		// Use a conservative high percentile for CPU and render-thread work so normal jitter does not starve the GPU.
+		var cpuPre = pre >= Window / 2 ? Percentile( preInputs[..pre], CpuWorkPercentile ) : 0;
+		var cpuHandOver = Percentile( handOvers[..h], CpuWorkPercentile );
+		var cpuDraw = Percentile( draws[..d], CpuWorkPercentile );
+
+		var end = Ms( lastEnd ) + inFlight * gpuPeriod;
+		var deadline = end - cpuPre - cpuHandOver - cpuDraw - MarginMs;
+		return Math.Max( Math.Min( deadline - Ms( now ), gpuPeriod ), 0 );
 	}
 
 	/// <summary>Forget every frame timed, for the tests.</summary>
@@ -312,6 +373,12 @@ internal static class BorealisVulkanFrameLatency
 			Array.Clear( gpuEndFrame );
 			lastGpuFrame = 0;
 		}
+		Array.Clear( preInputMs );
+		Array.Clear( handOverMs );
+		Array.Clear( joinMs );
+		Array.Clear( drawMs );
+		frameStartAt = 0;
+		preInputJoinMs = 0;
 		firstSteady = 0;
 	}
 

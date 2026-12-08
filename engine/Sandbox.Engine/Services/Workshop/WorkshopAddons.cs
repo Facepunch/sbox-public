@@ -37,6 +37,7 @@ internal static class WorkshopAddons
 			addons.Add( item );
 		}
 
+		await Storage.PrefetchInstallDetailsAsync( addons, token );
 		return addons.ToArray();
 	}
 

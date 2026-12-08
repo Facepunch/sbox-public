@@ -35,7 +35,7 @@ internal class Document
 	public bool BackwardCompatibility = true;
 
 	/// <summary>
-	/// Defines if non closed nodes will be checked at the end of parsing. Default is true.
+	/// Checks for unmatched opening and closing tags. Defaults to true.
 	/// </summary>
 	public bool OptionCheckSyntax = true;
 
@@ -209,6 +209,9 @@ internal class Document
 		// find last node of this kind
 		if ( prev == null )
 		{
+			if ( !OptionCheckSyntax )
+				return;
+
 			throw new System.Exception( "Couldn't find previous tag" );
 		}
 

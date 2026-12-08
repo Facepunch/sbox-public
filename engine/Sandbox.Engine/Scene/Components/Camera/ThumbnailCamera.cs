@@ -76,6 +76,94 @@ public sealed class ThumbnailCamera : Component
 		Render( prefab, bitmap, PrefabView( prefab ), FieldOfView, FitToBounds, Padding, Zoom, Focus, previewModel );
 	}
 
+	internal Task<bool> RenderAsync( PrefabFile prefab, Bitmap bitmap, Model previewModel, Vector2? renderSize = null, System.Threading.CancellationToken cancellation = default )
+	{
+		return RenderAsync( prefab, bitmap, PrefabView( prefab ), FieldOfView, FitToBounds, Padding, Zoom, Focus, previewModel, renderSize, cancellation );
+	}
+
+	internal static async Task<bool> RenderAsync( PrefabFile prefab, Bitmap bitmap, Transform view, float fieldOfView, bool fit, float padding, float zoom, Vector2 focus, Model previewModel, Vector2? renderSize = null, System.Threading.CancellationToken cancellation = default )
+	{
+		var drawSize = renderSize is { x: > 1, y: > 1 } rs ? rs : bitmap.Size;
+
+		var (readback, bounds, cameraPos, cameraRot) = await ThumbnailRenderQueue.Shared.RunAsync( () =>
+			StartRenderPass( prefab, bitmap, view, fieldOfView, fit, padding, zoom, focus, previewModel, drawSize, positionOverride: null, cancellation ), cancellation );
+
+		if ( !await readback )
+			return false;
+
+		if ( !fit || Rendering.SceneRenderer.CurrentBitmapScope is { Incomplete: true } )
+			return true;
+
+		// A tilted, cropped prefab rarely sits in the middle of the frame its box does - centre what
+		// actually rendered, top to bottom, and render again
+		if ( VerticalOffset( bitmap ) is not { } offset )
+			return true;
+
+		var depth = Vector3.Dot( bounds.Center - cameraPos, cameraRot.Forward );
+		var unitsPerPixel = 2f * depth * MathF.Tan( fieldOfView * 0.5f * MathF.PI / 180f ) / bitmap.Width;
+		var shiftedPos = cameraPos - cameraRot.Up * offset * unitsPerPixel;
+
+		var secondReadback = await ThumbnailRenderQueue.Shared.RunAsync( () =>
+			StartRenderPass( prefab, bitmap, view, fieldOfView, fit: false, padding, zoom, focus, previewModel, drawSize, positionOverride: shiftedPos, cancellation ).Readback, cancellation );
+
+		return await secondReadback;
+	}
+
+	static (Task<bool> Readback, BBox Bounds, Vector3 Position, Rotation Rotation) StartRenderPass( PrefabFile prefab, Bitmap bitmap, Transform view, float fieldOfView, bool fit, float padding, float zoom, Vector2 focus, Model previewModel, Vector2 drawSize, Vector3? positionOverride, System.Threading.CancellationToken cancellation )
+	{
+		var scene = Scene.CreateEditorScene();
+
+		try
+		{
+			using var scope = scene.Push();
+			var (camera, bounds) = SetupScene( prefab, view, fieldOfView, fit, padding, zoom, focus, previewModel, drawSize.x / drawSize.y, positionOverride );
+
+			scene.EditorTick( 0, 0 );
+
+			var readback = camera.StartRenderToBitmapAsync( bitmap, drawSize, renderUI: false, skipReadbackIfIncomplete: false, cancellation );
+			return (readback, bounds, camera.WorldPosition, camera.WorldRotation);
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	static (CameraComponent Camera, BBox Bounds) SetupScene( PrefabFile prefab, Transform view, float fieldOfView, bool fit, float padding, float zoom, Vector2 focus, Model previewModel, float aspect, Vector3? positionOverride = null )
+	{
+		var root = GameObject.Clone( prefab, new CloneConfig { Transform = global::Transform.Zero, StartEnabled = true } );
+		if ( previewModel is not null )
+		{
+			var renderers = root.GetComponentsInChildren<ModelRenderer>( true ).ToArray();
+			var target = renderers.FirstOrDefault( x => x.Model is null );
+			if ( target is null && renderers.Length == 0 )
+				target = root.AddComponent<ModelRenderer>();
+
+			if ( target.IsValid() )
+			{
+				target.Model = previewModel;
+				target.Enabled = true;
+				for ( var go = target.GameObject; go != root; go = go.Parent )
+					go.Enabled = true;
+			}
+		}
+
+		var bounds = root.GetBounds();
+
+		var camera = new GameObject( true, "camera" ).Components.Create<CameraComponent>();
+		camera.WorldTransform = root.WorldTransform.ToWorld( view );
+		camera.FieldOfView = fieldOfView;
+
+		if ( positionOverride is { } overridden )
+			camera.WorldPosition = overridden;
+		else if ( fit )
+			camera.WorldPosition = FitPosition( bounds, camera.WorldRotation, fieldOfView, padding, zoom, focus, aspect );
+
+		SceneUtility.AddThumbnailLights( camera.WorldRotation, bounds, withRim: root.GetComponentsInChildren<ModelRenderer>().Any() );
+		camera.BackgroundColor = Color.Transparent;
+		return (camera, bounds);
+	}
+
 	internal static void Render( PrefabFile prefab, Bitmap bitmap, Transform view, float fieldOfView, bool fit, float padding, float zoom, Vector2 focus, Model previewModel )
 	{
 		// An editor scene, so nothing in the prefab thinks it's live gameplay (random loadouts etc.)
@@ -84,34 +172,9 @@ public sealed class ThumbnailCamera : Component
 		try
 		{
 			using var scope = scene.Push();
-			var root = GameObject.Clone( prefab, new CloneConfig { Transform = global::Transform.Zero, StartEnabled = true } );
-			if ( previewModel is not null )
-			{
-				var renderers = root.GetComponentsInChildren<ModelRenderer>( true ).ToArray();
-				var target = renderers.FirstOrDefault( x => x.Model is null );
-				if ( target is null && renderers.Length == 0 )
-					target = root.AddComponent<ModelRenderer>();
+			var (camera, bounds) = SetupScene( prefab, view, fieldOfView, fit, padding, zoom, focus, previewModel, bitmap.Width / (float)bitmap.Height );
 
-				if ( target.IsValid() )
-				{
-					target.Model = previewModel;
-					target.Enabled = true;
-					for ( var go = target.GameObject; go != root; go = go.Parent )
-						go.Enabled = true;
-				}
-			}
-
-			var bounds = root.GetBounds();
-
-			var camera = new GameObject( true, "camera" ).Components.Create<CameraComponent>();
-			camera.WorldTransform = root.WorldTransform.ToWorld( view );
-			camera.FieldOfView = fieldOfView;
-
-			if ( fit )
-				camera.WorldPosition = FitPosition( bounds, camera.WorldRotation, fieldOfView, padding, zoom, focus, bitmap.Width / (float)bitmap.Height );
-
-			SceneUtility.AddThumbnailLights( camera.WorldRotation, bounds );
-			camera.BackgroundColor = Color.Transparent;
+			scene.EditorTick( 0, 0 );
 
 			camera.RenderToBitmap( bitmap );
 

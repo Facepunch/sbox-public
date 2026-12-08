@@ -25,12 +25,6 @@ public class ShoppingCart
 		Items.Add( item );
 	}
 
-	public void RemoveAllFromCart( Sandbox.Services.Inventory.ItemDefinition item )
-	{
-		Items.RemoveAll( x => x.Id == item.Id );
-		checkoutEntries?.RemoveAll( x => x.Id == item.Id );
-	}
-
 	public void RemoveFromCart( Sandbox.Services.Inventory.ItemDefinition item )
 	{
 		// Removes the first entry, which is one being checked out if there are any left

@@ -41,6 +41,9 @@ internal static class BlobDataSerializer
 		var data = SerializeBlob( blob );
 		var guid = DeriveContentGuid( data );
 
+		if ( _current.TryReference( guid ) )
+			return guid;
+
 		_current.Blobs[guid] = new RegisteredBlob( blob, data );
 		return guid;
 	}
@@ -96,7 +99,10 @@ internal static class BlobDataSerializer
 		// Fall back to pre-existing binary data loaded from file
 		var binaryData = _current.BinaryData;
 		if ( binaryData == null || !binaryData.TryGetValue( guid, out var blobData ) )
+		{
+			_current.WarnMissing( guid );
 			return null;
+		}
 
 		if ( Activator.CreateInstance( expectedType ) is not BlobData instance )
 			return null;
@@ -179,7 +185,7 @@ internal static class BlobDataSerializer
 		}
 	}
 
-	private static Dictionary<Guid, byte[]> ParseFile( ReadOnlySpan<byte> data )
+	internal static Dictionary<Guid, byte[]> ParseFile( ReadOnlySpan<byte> data )
 	{
 		var result = new Dictionary<Guid, byte[]>();
 		if ( data.Length == 0 ) return result;
@@ -227,10 +233,12 @@ internal static class BlobDataSerializer
 
 	/// <summary>
 	/// Create a blob serialization context for capturing blobs.
+	/// With <paramref name="referenceMounted"/>, blobs that are in a mounted file are left out and
+	/// the file is listed in <see cref="BlobContext.Sources"/> for the reader to load them from.
 	/// </summary>
-	public static BlobContext Capture()
+	public static BlobContext Capture( bool referenceMounted = false )
 	{
-		var context = new BlobContext( _current );
+		var context = new BlobContext( _current ) { Sources = referenceMounted ? [] : null };
 		_current = context;
 		return context;
 	}
@@ -268,12 +276,32 @@ internal static class BlobDataSerializer
 	}
 
 	/// <summary>
-	/// Create a blob deserialization context from in-memory data.
+	/// Create a blob deserialization context from in-memory data, plus the blobs of the mounted
+	/// files in <paramref name="sources"/> - see <see cref="BlobContext.Sources"/>.
 	/// </summary>
-	public static BlobContext LoadFromMemory( ReadOnlySpan<byte> data )
+	public static BlobContext LoadFromMemory( ReadOnlySpan<byte> data, List<string> sources = null )
 	{
 		var binaryData = data.Length > 0 ? ParseFile( data ) : null;
-		var context = new BlobContext( _current, binaryData );
+		List<string> loaded = null;
+
+		foreach ( var source in sources ?? [] )
+		{
+			// The path comes from the host: only ever look for it in the mounted filesystems.
+			if ( ResolveBlobData( source, mountedOnly: true ) is not { } mounted )
+			{
+				Log.Warning( $"Blob source '{source}' isn't mounted" );
+				continue;
+			}
+
+			binaryData ??= new();
+			foreach ( var blob in mounted )
+				binaryData.TryAdd( blob.Key, blob.Value );
+
+			loaded ??= [];
+			loaded.Add( source );
+		}
+
+		var context = new BlobContext( _current, binaryData ) { LoadedSources = loaded };
 		_current = context;
 		return context;
 	}
@@ -307,7 +335,7 @@ internal static class BlobDataSerializer
 	/// Finds and parses the blob table for a resource, searching all relevant filesystems and file variations.
 	/// Checks both "_d" sidecar and compiled "_c" files, with disk fallback if needed (for published resources).
 	/// </summary>
-	private static Dictionary<Guid, byte[]> ResolveBlobData( string filePath )
+	private static Dictionary<Guid, byte[]> ResolveBlobData( string filePath, bool mountedOnly = false )
 	{
 		if ( string.IsNullOrEmpty( filePath ) )
 			return null;
@@ -331,16 +359,19 @@ internal static class BlobDataSerializer
 
 			// The "_d" sidecar is already stored in the blob-file format.
 			if ( fs.FileExists( sidecarPath ) )
-				return ParseFile( fs.ReadAllBytes( sidecarPath ) );
+				return Remember( filePath, ParseFile( fs.ReadAllBytes( sidecarPath ) ) );
 
 			// Otherwise pull the compiled blob block out of the compiled resource.
 			if ( fs.FileExists( compiledPath ) )
 			{
 				var blockData = Game.Resources.ReadCompiledResourceBlock( CompiledBlobName, fs.ReadAllBytes( compiledPath ) );
 				if ( blockData != null )
-					return ParseFile( blockData );
+					return Remember( filePath, ParseFile( blockData ) );
 			}
 		}
+
+		if ( mountedOnly )
+			return null;
 
 		// Final fallback: a loose sidecar on raw disk (e.g. freshly saved in the editor and not
 		// yet visible through a mounted filesystem).
@@ -348,6 +379,21 @@ internal static class BlobDataSerializer
 			return ParseFile( File.ReadAllBytes( sidecarPath ) );
 
 		return null;
+	}
+
+	private static Dictionary<Guid, byte[]> Remember( string filePath, Dictionary<Guid, byte[]> blobs )
+	{
+		foreach ( var id in blobs.Keys )
+			Game.Resources.BlobFiles[id] = filePath;
+
+		return blobs;
+	}
+
+	private static bool IsMounted( string filePath )
+	{
+		return Exists( FileSystem.Mounted ) || Exists( PackageManager.MountedFileSystem );
+
+		bool Exists( BaseFileSystem fs ) => fs is not null && (fs.FileExists( filePath + "_d" ) || fs.FileExists( filePath + "_c" ));
 	}
 
 	/// <summary>
@@ -361,6 +407,48 @@ internal static class BlobDataSerializer
 		private readonly BlobContext _previous;
 
 		internal Dictionary<Guid, byte[]> BinaryData => _binaryData ??= _resolveBinaryData?.Invoke() ?? new();
+
+		/// <summary>
+		/// The mounted files holding the blobs this capture left out. Null unless capturing with referenceMounted.
+		/// </summary>
+		internal List<string> Sources { get; init; }
+
+		/// <summary>
+		/// The mounted files this context read blobs from, on top of its own data. Null unless loaded with sources.
+		/// </summary>
+		internal List<string> LoadedSources { get; init; }
+
+		private bool _warnedMissing;
+
+		/// <summary>
+		/// True if this capture leaves the blob out, because a file that's still mounted has it.
+		/// </summary>
+		internal bool TryReference( Guid id )
+		{
+			if ( Sources is null || !Game.Resources.BlobFiles.TryGetValue( id, out var source ) )
+				return false;
+
+			if ( Sources.Contains( source ) )
+				return true;
+
+			if ( !IsMounted( source ) )
+				return false;
+
+			Sources.Add( source );
+			return true;
+		}
+
+		/// <summary>
+		/// A blob the sender left out isn't in the files it named, so our copy of one differs from theirs.
+		/// </summary>
+		internal void WarnMissing( Guid id )
+		{
+			if ( _warnedMissing || LoadedSources is null )
+				return;
+
+			_warnedMissing = true;
+			Log.Warning( $"Blob {id} wasn't sent and isn't in '{string.Join( "', '", LoadedSources )}' - a mounted file doesn't match the sender's" );
+		}
 
 		internal BlobContext( BlobContext previous, Dictionary<Guid, byte[]> binaryData = null )
 		{

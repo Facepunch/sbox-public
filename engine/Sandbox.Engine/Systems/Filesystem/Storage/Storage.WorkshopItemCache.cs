@@ -9,13 +9,14 @@ public static partial class Storage
 	/// </summary>
 	internal sealed class WorkshopItemCache
 	{
-		readonly Dictionary<ulong, (QueryItem Item, long ChangedAt)> entries = new();
+		readonly Dictionary<ulong, (QueryItem Item, long ChangedAt, long OldestResponse)> entries = new();
 
-		internal QueryItem Find( ulong id )
+		internal QueryItem Find( ulong id, long oldest = long.MinValue )
 		{
 			lock ( entries )
 			{
-				return entries.GetValueOrDefault( id ).Item;
+				var entry = entries.GetValueOrDefault( id );
+				return entry.OldestResponse >= oldest ? entry.Item : null;
 			}
 		}
 
@@ -25,7 +26,7 @@ public static partial class Storage
 			{
 				var now = Stopwatch.GetTimestamp();
 				foreach ( var id in ids )
-					entries[id] = (null, now);
+					entries[id] = (null, now, 0);
 			}
 		}
 
@@ -69,7 +70,7 @@ public static partial class Storage
 					}
 					else
 					{
-						entries[item.Id] = (string.IsNullOrEmpty( item.Title ) ? null : item.Copy(), changed);
+						entries[item.Id] = (string.IsNullOrEmpty( item.Title ) ? null : item.Copy(), changed, oldest);
 					}
 				}
 			}

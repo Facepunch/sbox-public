@@ -382,6 +382,10 @@ partial class SkinnedModelRenderer
 
 					joint = ballJoint;
 				}
+				else if ( jointDesc.Type == PhysicsGroupDescription.JointType.Filter )
+				{
+					joint = PhysicsJoint.CreateFilter( point1.Body, point2.Body );
+				}
 				else if ( jointDesc.Type == PhysicsGroupDescription.JointType.Fixed )
 				{
 					var fixedJoint = PhysicsJoint.CreateFixed( point1, point2 );

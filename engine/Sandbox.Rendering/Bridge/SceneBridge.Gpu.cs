@@ -162,7 +162,9 @@ internal sealed partial class SceneBridge
 	void DrawWindowOutput()
 	{
 		var (camera, frame, ui, overlay) = Output.WindowOutput;
-		DrawOutput( camera, frame, ui, encode: true, false, false, overlay );
+		using var wait = CameraComponent.DrawsWaitForPipelines ? MirrorContent.Gpu?.WaitForPipelinesScope( includeCustomShaders: true ) : default;
+		using ( Borealis.RedrawnEveryFrame.Begin() )
+			DrawOutput( camera, frame, ui, encode: true, false, false, overlay );
 	}
 
 	/// <summary>

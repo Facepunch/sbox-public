@@ -260,9 +260,6 @@ namespace Sandbox
 			}
 
 			var oldScopeMethod = FindScopeMethod( oldDeclaringType, null, oldName.Ordinal1 );
-
-			Assert.NotNull( oldScopeMethod );
-
 			var newScopeMethod = GetNewInstance( oldScopeMethod ) as MethodBase;
 
 			if ( newScopeMethod == null )

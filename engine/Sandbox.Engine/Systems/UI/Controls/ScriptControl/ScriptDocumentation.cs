@@ -14,8 +14,12 @@ internal static class ScriptDocumentation
 		{
 			return "";
 		}
+
+		var document = new Document { OptionCheckSyntax = false };
+		document.LoadHtml( description );
+
 		var text = new StringBuilder();
-		Append( INode.Parse( description ), text );
+		Append( document.DocumentNode, text );
 		return text.ToString().Trim();
 	}
 

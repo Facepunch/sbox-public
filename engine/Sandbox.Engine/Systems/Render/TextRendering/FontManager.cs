@@ -11,6 +11,7 @@ namespace Sandbox;
 internal class FontManager : FontMapper, ICharacterMatcher
 {
 	public static readonly FontManager Instance = new();
+	static readonly ProfileScope LoadAllScope = new( "FontManager.LoadAll" );
 
 	/// <summary>
 	/// One loaded font file. Menu fonts survive a game's Clear.
@@ -62,6 +63,8 @@ internal class FontManager : FontMapper, ICharacterMatcher
 	/// </summary>
 	public void LoadAll( BaseFileSystem fileSystem )
 	{
+		using var scope = LoadAllScope.Start();
+
 		lock ( _cache )
 		{
 			// new fonts can replace fallbacks and best-matches

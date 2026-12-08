@@ -375,9 +375,23 @@ public sealed class TypeDescription : ISourceLineProvider
 		library = lib;
 	}
 
+	// A script can span multiple CLR images while keeping one serialized type identity.
+	private static readonly ConditionalWeakTable<Assembly, string> IdentityAssemblyNames = new();
+
+	internal static void SetIdentityAssemblyName( Assembly image, string name )
+	{
+		IdentityAssemblyNames.AddOrUpdate( image, name );
+	}
+
+	internal static string GetIdentityAssemblyAlias( Assembly image )
+	{
+		return IdentityAssemblyNames.TryGetValue( image, out var name ) ? name : null;
+	}
+
 	internal static int GetTypeIdentity( Type type )
 	{
-		return $"{type.FullName},{type.Assembly.FullName.Split( "," ).FirstOrDefault()}".FastHash();
+		var name = GetIdentityAssemblyAlias( type.Assembly ) ?? type.Assembly.FullName.Split( "," ).FirstOrDefault();
+		return $"{type.FullName},{name}".FastHash();
 	}
 
 	/// <summary>

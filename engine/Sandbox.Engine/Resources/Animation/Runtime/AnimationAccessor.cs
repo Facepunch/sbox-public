@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Sandbox.Animation;
 
+[Expose]
 public enum GraphValueKind : byte
 {
 	Unknown,

@@ -502,6 +502,16 @@ public partial class GameObject
 		p.Setter( p.Value );
 	}
 
+	/// <summary>
+	/// Reads the original network getter from a script frame containing ordinary values.
+	/// </summary>
+	[EditorBrowsable( EditorBrowsableState.Never )]
+	protected T __sync_GetValue<T>( T value, object owner, bool isStatic, string typeName,
+		string propertyName, int memberIdent, Attribute[] attributes )
+	{
+		return __sync_GetValue( ScriptNetworkGetter.Create( value, owner, isStatic, typeName, propertyName, memberIdent, attributes ) );
+	}
+
 	[EditorBrowsable( EditorBrowsableState.Never )]
 	protected T __sync_GetValue<T>( WrappedPropertyGet<T> p )
 	{

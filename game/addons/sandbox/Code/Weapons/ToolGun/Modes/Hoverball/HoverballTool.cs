@@ -88,6 +88,8 @@ public sealed class HoverballTool : ToolMode
 		if ( hoverballPrefab == null )
 			return;
 
+		if ( Player?.Undo is not { } undoStack ) return;
+
 		var go = hoverballPrefab.GetScene().Clone( global::Transform.Zero, startEnabled: false );
 		go.Tags.Add( "removable" );
 		go.Tags.Add( "constraint" );
@@ -114,7 +116,7 @@ public sealed class HoverballTool : ToolMode
 
 		Track( go );
 
-		var undo = Player.Undo.Create();
+		var undo = undoStack.Create();
 		undo.Name = "#tool.name.hoverball";
 		undo.Icon = "orbit";
 		undo.Add( go );

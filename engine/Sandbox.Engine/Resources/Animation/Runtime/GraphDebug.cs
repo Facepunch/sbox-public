@@ -1,6 +1,7 @@
 namespace Sandbox.Animation;
 
 /// <summary>Live graph inspection. Node indices refer to the currently compiled graph; invalid indices return false.</summary>
+[Expose]
 public sealed class GraphDebug
 {
 	[Flags]

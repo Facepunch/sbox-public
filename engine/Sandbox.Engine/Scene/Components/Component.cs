@@ -85,6 +85,9 @@ public abstract partial class Component : IJsonConvert, IComponentLister, IValid
 	bool _enabled = false;
 	bool _onEnabled = false;
 
+	/// <summary>Whether <see cref="OnEnabled"/> has run since the component last became enabled.</summary>
+	internal bool IsEnabledDispatched => _onEnabled;
+
 	/// <summary>
 	/// <para>
 	/// The enable state of this <see cref="Component"/>.

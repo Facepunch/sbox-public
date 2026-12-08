@@ -49,6 +49,15 @@ partial class StandaloneExporter
 
 		// Config files
 		"cfg/*",
+
+		// Shader sources: a compiled shader is only current while its sources and includes are there to hash, and the
+		// engine recompiles a stale one from them
+		"shaders/**/*.shader",
+		"shaders/**/*.slang",
+		"shaders/**/*.slangh",
+		"shaders/**/*.hlsl",
+		"shaders/**/*.fxc",
+		"shaders/**/*.h",
 	];
 
 	/// <summary>

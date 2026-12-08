@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace ContentBuild;
@@ -116,6 +117,22 @@ public class ManagedCompilerTests
 	}
 
 	/// <summary>
+	/// A material loads its shader with it, so the shader is in its RERL: a package publishing the material by its
+	/// references (a map) ships the shader too.
+	/// </summary>
+	[TestMethod]
+	public void AMaterialLoadsItsShaderWithIt()
+	{
+		using var fx = new ContentFixture();
+		Sources.WriteTga( fx, "materials/m_color.tga", 4, 4 );
+		fx.Write( "materials/m.vmat", Sources.Material( "shaders/unlit.shader", ["TextureColor", "materials/m_color.tga"] ) );
+		Built( fx, null );
+
+		var runtime = RuntimeReferences( fx.Read( "materials/m.vmat_c" ) );
+		CollectionAssert.Contains( runtime, "shaders/unlit.shader", string.Join( ", ", runtime ) );
+	}
+
+	/// <summary>
 	/// A build cancelled while a compile runs (its generated texture already made): its worker is ended, nothing of the
 	/// compile is published, and the same compiler builds the next request in a new worker.
 	/// </summary>
@@ -224,12 +241,18 @@ public class ManagedCompilerTests
 				pattern.SetPixel( x, y, new Color32( (byte)(x * 36), (byte)(y * 36), 128, (byte)((x + y) * 18) ) );
 		Directory.CreateDirectory( Path.GetDirectoryName( fx.Path( "textures/pattern.png" ) ) );
 		File.WriteAllBytes( fx.Path( "textures/pattern.png" ), pattern.ToPng() );
+		using var smooth = new Bitmap( 256, 256 );
+		for ( var y = 0; y < 256; y++ )
+			for ( var x = 0; x < 256; x++ )
+				smooth.SetPixel( x, y, new Color32( (byte)(x / 32 * 36), (byte)(y / 32 * 36), 128, 255 ) );
+		File.WriteAllBytes( fx.Path( "textures/smooth.png" ), smooth.ToPng() );
 		fx.Write( "textures/cookie.svg", """<svg xmlns="http://www.w3.org/2000/svg" width="12" height="6"><rect width="12" height="6" fill="red"/></svg>""" );
 		var text = Sandbox.Json.Serialize( new TextRendering.Scope( "A", Color.White, 14 ) );
 		fx.Write( "graphs/g.fxg", $$"""
 			{
 				"Cookie": { "$compiler": "texture", "$source": "imagefile", "data": { "FilePath": "textures/cookie.svg" } },
 				"Photo": { "$compiler": "texture", "$source": "imagefile", "data": { "FilePath": "textures/pattern.png" } },
+				"Smooth": { "$compiler": "texture", "$source": "imagefile", "data": { "FilePath": "textures/smooth.png" } },
 				"Ramp": { "$compiler": "texture", "$source": "gradientlinear", "data": { "Size": "8,8", "Angle": 30 } },
 				"Letter": { "$compiler": "texture", "$source": "text", "data": { "Size": "15,15", "TextScope": {{text}} } },
 				"Disc": { "$compiler": "texture", "$source": "gradientradial", "data": { "Size": "8,8" } },
@@ -241,13 +264,22 @@ public class ManagedCompilerTests
 
 		var report = Built( fx, compilers );
 		var generated = Path.Combine( fx.Parent, "transient", "textures", "generated" );
-		(int Width, int Height, int Mips, byte[] Data) Output( string generator, int width ) =>
-			Directory.GetFiles( Path.Combine( generated, generator ), "*.vtex_c" ).Select( x => Texture( File.ReadAllBytes( x ) ) ).Single( x => x.Width == width );
+		byte[] CompiledFile( string generator, int width ) =>
+			Directory.GetFiles( Path.Combine( generated, generator ), "*.vtex_c" ).Select( File.ReadAllBytes ).Single( x => Texture( x ).Width == width );
+		(int Width, int Height, int Mips, byte[] Data) Output( string generator, int width ) => Texture( CompiledFile( generator, width ) );
 		var image = Output( "imagefile", 8 );
 		var cookie = Output( "imagefile", 12 );
-		Assert.AreEqual( (12, 6, 1), (cookie.Width, cookie.Height, cookie.Mips) );
-		using var cookiePixels = Bitmap.CreateFromBytes( cookie.Data );
-		Assert.AreEqual( new Color32( 255, 0, 0, 255 ), cookiePixels.GetPixels32()[0] );
+		Assert.AreEqual( (12, 6, 3), (cookie.Width, cookie.Height, cookie.Mips) );
+		Assert.AreEqual( new Color32( 255, 0, 0, 255 ), MemoryMarshal.Cast<byte, Color32>( cookie.Data.AsSpan( cookie.Data.Length - 12 * 6 * 4 ) )[0] );
+
+		// Lossless and large enough: raw RGBA mips, the large ones Zstd compressed, read back whole by the runtime's reader
+		var smoothFile = CompiledFile( "imagefile", 256 );
+		var smoothRead = Borealis.Source2.Materials.TextureFile.Read( smoothFile, 0 );
+		Assert.AreEqual( 9, smoothRead.Mips );
+		Assert.IsTrue( Texture( smoothFile ).Data.Length < 256 * 256 * 4, "the largest mip is stored compressed" );
+		CollectionAssert.AreEqual( MemoryMarshal.AsBytes( smooth.GetPixels32().AsSpan() ).ToArray(), smoothRead.MipData[0] );
+		for ( var mip = 1; mip < 9; mip++ )
+			Assert.AreEqual( (256 >> mip) * (256 >> mip) * 4, smoothRead.MipData[mip].Length, $"mip {mip}" );
 
 		var gradient = Output( "gradientlinear", 8 );
 		var letter = Output( "text", 15 );
@@ -281,10 +313,10 @@ public class ManagedCompilerTests
 		for ( var i = 3; i < largest.Length; i += 4 ) if ( largest[i] > 0 ) inked++;
 		Assert.IsTrue( inked is > 4 and < 15 * 15, $"{inked} texels of the letter have ink" );
 
-		// Lossless PNG, one level, the image's own pixels
-		Assert.AreEqual( (8, 8, 1), (image.Width, image.Height, image.Mips), report.Log.ToString() );
-		using var decoded = Bitmap.CreateFromBytes( image.Data );
-		CollectionAssert.AreEqual( pattern.GetPixels32(), decoded.GetPixels32() );
+		// Lossless, every level, the largest the image's own pixels
+		Assert.AreEqual( (8, 8, 4), (image.Width, image.Height, image.Mips), report.Log.ToString() );
+		Assert.AreEqual( (1 + 4 + 16 + 64) * 4, image.Data.Length );
+		CollectionAssert.AreEqual( pattern.GetPixels32(), MemoryMarshal.Cast<byte, Color32>( image.Data.AsSpan( image.Data.Length - 8 * 8 * 4 ) ).ToArray() );
 
 		// Too small to compress: RGBA, smallest level first, every level down to 1x1, each the mean of the 2x2 above it as
 		// the GPU blits an sRGB texture: colour in linear light, alpha as it is

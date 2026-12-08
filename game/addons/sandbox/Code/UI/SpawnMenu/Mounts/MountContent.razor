@@ -4,16 +4,22 @@
 @namespace Sandbox
 @inherits Panel
 
-@if ( mount is null || !mount.IsMounted )
+@if ( Loading && !hasListed )
 {
-	<root>
-		<SpawnMenuEmptyState Icon="extension" Title="#spawnmenu.mounts.error" Subtitle="#spawnmenu.empty.mount_unavailable" />
-	</root>
+	<SpawnMenuEmptyState Icon="hourglass_top" Title=@Game.Language.GetPhrase( "spawnmenu.mount.mounting", new() { { "game", mount?.Title ?? Ident } } ) />
 	return;
 }
 
-@{
-	var models = GetData().ToArray();
+@if ( mount is null )
+{
+	<SpawnMenuEmptyState Icon="extension" Title="#spawnmenu.mounts.error" Subtitle="#spawnmenu.empty.mount_unavailable" />
+	return;
+}
+
+@if ( Failed )
+{
+	<MountGamePanel Ident=@Ident Mounted=@OnMounted />
+	return;
 }
 
 <SpawnMenuContent>
@@ -23,7 +29,7 @@
 				<SpawnMenuFilter Query:bind="@Filter" />
 			</Left>
 			<Right>
-				<label class="mount-count">@Game.Language.GetPhrase( "ui.mounts.item_count", new() { { "mount", Folder?.Name ?? mount.Title }, { "count", models.Length } } )</label>
+				<label class="mount-count">@(Loading ? "…" : Game.Language.GetPhrase( "ui.mounts.item_count", new() { { "mount", Folder?.Name ?? mount.Title }, { "count", models.Length } } ))</label>
 			</Right>
 		</SpawnMenuToolbar>
 	</Header>
@@ -48,34 +54,104 @@
 
 @code
 {
-    public string Ident { get; set; }
-    public string Filter { get; set; }
+	public string Ident { get; set; }
+	public string Filter
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+			Reload();
+		}
+	}
 
 	/// <summary>
 	/// Show the models in this folder and everything under it. Null shows the whole mount.
 	/// </summary>
 	public ResourceFolder Folder { get; set; }
+	public Action Mounted { get; set; }
 
-    BaseGameMount mount;
+	BaseGameMount mount;
+	ResourceLoader[] models = [];
+	bool Loading = true;
+	bool Failed;
+	bool hasListed;
+	int queryVersion;
+	(BaseGameMount Source, ResourceFolder Folder, string Filter)? requested;
 
-	protected override int BuildHash() => HashCode.Combine(Ident, Folder, Filter);
+	protected override int BuildHash() => HashCode.Combine( Ident, Folder, Filter, Loading, Failed, hasListed, models );
 
-    protected override void OnParametersSet()
-    {
-        mount = Sandbox.Mounting.Directory.Get( Ident );
-    }
+	protected override Task OnParametersSetAsync() => LoadItemsAsync();
 
-    IEnumerable<object> GetData()
-    {
-		var q = (Folder?.GetAllFilesRecursive().Where( x => x.Type == ResourceType.Model ) ?? mount.GetAll( ResourceType.Model ))
-					.Where( x => !x.Flags.Contains( Sandbox.Mounting.ResourceFlags.DeveloperOnly ) && !SpawnMenuModels.IsViewModelPath( x.Path ) );
-
-		if ( !string.IsNullOrWhiteSpace( Filter ) )
+	protected override void OnVisibilityChanged()
+	{
+		base.OnVisibilityChanged();
+		if ( IsVisible ) Reload();
+		else
 		{
-			q = q.Where( x => x.Path.Contains( Filter, StringComparison.OrdinalIgnoreCase ) );
+			queryVersion++;
+			requested = null;
 		}
+	}
 
-		return q;
-    }
+	void Reload()
+	{
+		requested = null;
+		_ = LoadItemsAsync();
+	}
+
+	void OnMounted()
+	{
+		Mounted?.Invoke();
+		Reload();
+	}
+
+	async Task LoadItemsAsync()
+	{
+		if ( !IsVisible ) return;
+		var source = Sandbox.Mounting.Directory.Get( Ident );
+		var folder = Folder;
+		var filter = Filter;
+		if ( requested == (source, folder, filter) ) return;
+		requested = (source, folder, filter);
+		var version = ++queryVersion;
+		if ( source != mount ) hasListed = false;
+		mount = source;
+		Loading = true;
+		Failed = false;
+		StateHasChanged();
+
+		try
+		{
+			// Coalesce search input before scanning a large model list.
+			if ( !string.IsNullOrWhiteSpace( filter ) ) await GameTask.DelayRealtime( 100 );
+			if ( !this.IsValid() || version != queryVersion ) return;
+			var ready = source is not null && await source.PrepareAsync();
+			if ( !this.IsValid() || version != queryVersion ) return;
+			var result = ready ? await GameTask.RunInThreadAsync( () =>
+			{
+				// Use the current index, even if this folder panel survived a mount refresh.
+				var prefix = folder is null ? null : $"{folder.Path}/";
+				var files = source.GetAll( ResourceType.Model ).Where( x => prefix is null || x.RelativePath.StartsWith( prefix, StringComparison.OrdinalIgnoreCase ) );
+				return files.Where( x => !x.Flags.Contains( ResourceFlags.DeveloperOnly ) && !SpawnMenuModels.IsViewModelPath( x.Path ) )
+					.Where( x => string.IsNullOrWhiteSpace( filter ) || x.Path.Contains( filter, StringComparison.OrdinalIgnoreCase ) ).ToArray();
+			} ) : [];
+			if ( !this.IsValid() || version != queryVersion ) return;
+			models = result;
+			hasListed = true;
+			Failed = !ready || !source.IsMounted;
+		}
+		catch ( OperationCanceledException ) { return; }
+		catch ( Exception e )
+		{
+			if ( !this.IsValid() || version != queryVersion ) return;
+			Log.Warning( e, $"Couldn't list mount '{Ident}'." );
+			Failed = true;
+		}
+		if ( !this.IsValid() || version != queryVersion ) return;
+		Loading = false;
+		StateHasChanged();
+	}
 
 }

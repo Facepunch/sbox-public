@@ -499,10 +499,7 @@ public sealed class CitizenPreview : Panel
 				// parameters - put the pose back so the entry animation plays
 				Pose( renderer );
 
-				// Taller people need the camera a little higher - a rough guess, and all we've got unless
-				// we're framing on their head, which takes over once they're posed
-				var height = clothing.Height.Remap( 0, 1, 0.8f, 1.2f, true );
-				cameraObject.WorldPosition = new Vector3( CameraDistance, CameraSide, CameraHeight * height );
+				cameraObject.WorldPosition = new Vector3( CameraDistance, CameraSide, CameraHeight );
 				cameraObject.WorldRotation = Rotation.FromYaw( 180 );
 				_camera = cameraObject;
 

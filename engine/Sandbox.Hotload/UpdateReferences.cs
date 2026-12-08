@@ -167,7 +167,11 @@ namespace Sandbox
 			{
 				if ( !_watchedAssemblies.TryGetValue( outgoing, out var filter ) ) continue;
 				UnwatchAssembly( outgoing );
-				if ( incoming is not null ) WatchAssembly( incoming, filter );
+				// A teardown queued after this replacement removed its destination from New.
+				if ( incoming is not null && New.Contains( incoming ) )
+				{
+					WatchAssembly( incoming, filter );
+				}
 			}
 
 			foreach ( var assembly in New )
@@ -405,8 +409,15 @@ namespace Sandbox
 			}
 		}
 
+		/// <summary>
+		/// Lets a runtime keep lazy static storage cold. Checked each walk, even for cached fields.
+		/// </summary>
+		public Func<Type, bool> CanReadStatics { get; set; }
+
 		internal void UpdateReferencesInType( Type t, FieldInfo[] staticFields )
 		{
+			if ( CanReadStatics?.Invoke( t ) == false ) return;
+
 			var subType = GetNewType( t );
 
 			// Ignore removed types
@@ -446,7 +457,7 @@ namespace Sandbox
 					continue;
 				}
 
-				if ( curVal is null ) continue;
+				if ( curVal is null || Upgraders.UpgraderGroup.IsRuntimeContinuation( curVal ) ) continue;
 
 				if ( staticField.TryGetBackedProperty( out var staticProperty ) )
 				{
@@ -537,7 +548,7 @@ namespace Sandbox
 		/// <summary>
 		/// Keeps the last usable script types alive during a swap when rebuilding their assembly failed.
 		/// </summary>
-		public Assembly RetainedAssembly { get; set; }
+		public Assembly[] RetainedAssemblies { get; set; }
 
 		// A retained script still derives from the original package types. Remember exactly where those
 		// assemblies went so their instance fields can migrate when the script eventually rebuilds.
@@ -547,7 +558,8 @@ namespace Sandbox
 		private void PrepareRetainedDependencies()
 		{
 			ConditionalWeakTable<Assembly, Assembly> dependencies = null;
-			if ( RetainedAssembly is { } script && !Swaps.ContainsKey( script ) )
+			// Additive images share the primary's dependency history. The entire group is replaced together.
+			if ( RetainedAssemblies is [var script, ..] && !Swaps.ContainsKey( script ) )
 			{
 				dependencies = RetainedDependencies.GetOrCreateValue( script );
 
@@ -587,7 +599,11 @@ namespace Sandbox
 		private bool ValidateNewType( Type newType )
 		{
 			// The retained script generation may still use an outgoing base, including when a queued edit points to it.
-			if ( newType.Assembly == RetainedAssembly && !Swaps.ContainsKey( newType.Assembly ) ) return true;
+			if ( RetainedAssemblies is not null && Array.IndexOf( RetainedAssemblies, newType.Assembly ) >= 0
+				&& !Swaps.ContainsKey( newType.Assembly ) )
+			{
+				return true;
+			}
 
 			foreach ( var interfaceType in newType.GetInterfaces() )
 			{

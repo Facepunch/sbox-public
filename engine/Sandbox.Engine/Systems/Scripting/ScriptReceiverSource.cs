@@ -10,7 +10,7 @@ namespace Sandbox;
 /// </summary>
 internal sealed class ScriptReceiverSource
 {
-	private static readonly CSharpParseOptions ParseOptions = new( LanguageVersion.CSharp14, kind: SourceCodeKind.Script );
+	private static readonly CSharpParseOptions ParseOptions = new( LanguageVersion.CSharp15, kind: SourceCodeKind.Script );
 	private readonly int[] originalStarts;
 	private readonly int[] compiledStarts;
 	private readonly int extra;

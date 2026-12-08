@@ -428,6 +428,35 @@ public class MeshComponentBuildTests
 		}
 	}
 
+	/// <summary>
+	/// Re-enabling a clean mesh restores rendering and collision if its cached model was destroyed.
+	/// </summary>
+	[TestMethod]
+	public void ReenableRebuildsDestroyedModel()
+	{
+		var scene = Scene.CreateEditorScene();
+		try
+		{
+			using var scope = scene.Push();
+			var component = scene.CreateObject().AddComponent<MeshComponent>();
+			component.Mesh = CreateBox();
+			component.Enabled = false;
+			var binding = component.Model.native.GetBindingPtr().ToInt64();
+			component.Model.Destroy();
+
+			Assert.IsFalse( NativeResourceCache.TryPeek<Model>( binding, out _ ), "A new model can reuse the destroyed model's binding." );
+			component.Enabled = true;
+
+			Assert.IsTrue( component.Model.IsValid() );
+			AssertCollision( component, MeshComponent.CollisionType.Mesh );
+			Assert.IsTrue( scene.SceneWorld.SceneObjects.Any( x => x.Component == component && x.IsValid() ) );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	[TestMethod]
 	public void UnpaintedMeshReleasesVertexData()
 	{

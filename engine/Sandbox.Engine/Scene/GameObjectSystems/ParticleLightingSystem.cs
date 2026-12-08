@@ -130,12 +130,12 @@ internal sealed class ParticleLightingSystem : GameObjectSystem<ParticleLighting
 		return null;
 	}
 
-	bool Component.IRenderThread.DrawsAt( CameraComponent camera, Sandbox.Rendering.Stage stage ) => stage == Sandbox.Rendering.Stage.AfterOpaque && drawnBounds is not null;
+	bool Component.IRenderThread.DrawsAt( CameraComponent camera, Sandbox.Rendering.Stage stage ) => stage == Sandbox.Rendering.Stage.AfterDepthPrepass && drawnBounds is not null;
 
 	void Component.IRenderThread.OnRenderStage( CameraComponent camera, Sandbox.Rendering.Stage stage )
 	{
-		// After the shadow maps and light clusters, before translucency
-		if ( stage != Sandbox.Rendering.Stage.AfterOpaque || drawnBounds is not { } bounds || DrawnFroxels( camera ) is not { } f )
+		// After the shadow maps and light clusters, before the opaque pass: opaque lit sprites draw there, and would otherwise read last frame's
+		if ( stage != Sandbox.Rendering.Stage.AfterDepthPrepass || drawnBounds is not { } bounds || DrawnFroxels( camera ) is not { } f )
 			return;
 
 		var frustum = Graphics.ViewFrustum;

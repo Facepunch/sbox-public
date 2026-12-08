@@ -475,6 +475,26 @@ void SurfaceLightHook( float3 direction, float3 color, float attenuation, float 
 /// Set per pipeline when an opaque object's tint alpha is below one.
 [vk::constant_id( 3 )] const bool kSurfaceOpaqueFade = false;
 
+/// A fading object's dither without multisampling: keeps its opacity's share of pixels, as standard_pixel_processing does.
+void SurfaceFadeDither( float opacity, float2 positionSs )
+{
+	OpaqueFadeDepth( ( opacity + 0.5 + 1.0 / 255.0 ) * 0.5, positionSs );
+}
+
+/// The alpha test with the output's cutoff: returns the opacity for alpha to coverage and clips the pixel below it.
+float SurfaceAlphaTest( SurfaceOutput s, float opacity, float2 uv )
+{
+#ifdef MATERIAL_ALPHA_TEXTURE
+	float2 size = float2( TextureDimensions2DS( MATERIAL_ALPHA_TEXTURE, 0 ) );
+#else
+	float2 size = float2( 1.0, 1.0 );
+#endif
+	float alpha = AdjustOpacityForAlphaToCoverage( opacity, s.AlphaTestReference, s.AntiAliasedEdgeStrength, uv * s.OpacityUvScale, size );
+	// Discard after evaluating derivatives for alpha coverage.
+	clip( min( opacity - 1.0 / 255.0, alpha - 0.000001 ) );
+	return alpha;
+}
+
 /// Shade as complex.shader does (vr_shared_standard_ps_code.fxc, then the final combiner): decals, the alpha test with the
 /// output's cutoff, the lighting through PS_FinalCombinerDoLighting (emission and transmission after the light loops, the
 /// output's direct-light occlusion), the surface's Light terms, then fog and tools visualisation. Coverage is clipped
@@ -492,20 +512,10 @@ float4 SurfaceShadeCombiner( PixelInput i, SurfaceOutput s, uint opacityTexture,
 #endif
 
 #if ( S_ALPHA_TEST )
-	{
-		float raw = m.Opacity;
-	#ifdef MATERIAL_ALPHA_TEXTURE
-		float2 size = float2( TextureDimensions2DS( MATERIAL_ALPHA_TEXTURE, 0 ) );
-	#else
-		float2 size = float2( 1.0, 1.0 );
-	#endif
-		m.Opacity = AdjustOpacityForAlphaToCoverage( m.Opacity, s.AlphaTestReference, s.AntiAliasedEdgeStrength, m.TextureCoords.xy * s.OpacityUvScale, size );
-		// Discard after evaluating derivatives for alpha coverage.
-		clip( min( raw - 1.0 / 255.0, m.Opacity - 0.000001 ) );
-	}
+	m.Opacity = SurfaceAlphaTest( s, m.Opacity, m.TextureCoords.xy );
 #elif ( !S_TRANSLUCENT )
 	// A fading object (D_OPAQUE_FADE): dithered by its opacity without multisampling, alpha to coverage with it
-	if ( kSurfaceOpaqueFade && g_nMSAASampleCount == 1 ) OpaqueFadeDepth( ( m.Opacity + 0.5 + 1.0 / 255.0 ) * 0.5, i.vPositionSs.xy );
+	if ( kSurfaceOpaqueFade && g_nMSAASampleCount == 1 ) SurfaceFadeDither( m.Opacity, i.vPositionSs.xy );
 #endif
 
 	s_SurfaceBackfaceTransmission = s.BackfaceTransmission;
@@ -727,6 +737,7 @@ struct SurfaceLighting : ISurfaceLighting
 	}
 
 	float4 ScreenReflection( float roughness ) { return DynamicReflections::Sample( Pixel.vPositionSs.xy - g_vViewportOffset.xy, sqrt( saturate( roughness ) ) ); }
+	float4 ScreenReflection( float2 uv, float roughness ) { return DynamicReflections::Sample( uv * g_vViewportSize, sqrt( saturate( roughness ) ) ); }
 	float3 Environment( float3 normal, float roughness ) { return EnvMap::From( PositionWs(), Pixel.vPositionSs, normal, float2( roughness, roughness ) ); }
 	bool FogEnabled() { return g_bFogEnabled; }
 	float3 Fog( float3 color ) { return Fog::Apply( PositionWs(), color ); }
@@ -737,6 +748,24 @@ struct SurfaceLighting : ISurfaceLighting
 	float3 ViewToWorld( float3 direction ) { return Vector3VsToWs( direction ); }
 	float2 ViewportUv() { return CalculateViewportUv( Pixel.vPositionSs.xy ); }
 };
+
+#if ( defined( SURFACE_SHADE_LAYERS ) || defined( SURFACE_SHADE ) ) && !( S_MODE_DEPTH )
+/// The alpha of a surface that lights itself: the alpha test as the depth pass applies it, a fading object's coverage, else
+/// the alpha given.
+float SurfaceOwnAlpha( PixelInput i, SurfacePixelInput input, SurfaceOutput s, float alpha )
+{
+#if ( S_ALPHA_TEST )
+	alpha = SurfaceAlphaTest( s, s.Opacity, input.Uv );
+#elif !( S_TRANSLUCENT )
+	if ( kSurfaceOpaqueFade )
+	{
+		if ( g_nMSAASampleCount == 1 ) SurfaceFadeDither( s.Opacity, i.vPositionSs.xy );
+		else alpha = OpaqueFade( s.Opacity, i.vPositionSs );
+	}
+#endif
+	return alpha;
+}
+#endif
 
 #if defined( SURFACE_SHADE_LAYERS ) && !( S_MODE_DEPTH )
 /// Forward for a surface that lights its own layers (ShadeLayers): it lights and mixes them, then the alpha test or a
@@ -752,26 +781,10 @@ float4 SurfaceForwardLayers( PixelInput i, SurfaceType surface, SurfacePixelInpu
 	s_SurfaceOpacityTexture = opacityTexture;
 	bool spread = alphaTest && g_nMSAASampleCount > 1;
 	if ( s.Coverage < 1.0 ) clip( s.Coverage - ( spread ? 1.0 / 255.0 : 0.5 ) );
-	float alpha = 1.0;
-#if ( S_ALPHA_TEST )
-	{
-	#ifdef MATERIAL_ALPHA_TEXTURE
-		float2 size = float2( TextureDimensions2DS( MATERIAL_ALPHA_TEXTURE, 0 ) );
-	#else
-		float2 size = float2( 1.0, 1.0 );
-	#endif
-		alpha = AdjustOpacityForAlphaToCoverage( s.Opacity, s.AlphaTestReference, s.AntiAliasedEdgeStrength, input.Uv * s.OpacityUvScale, size );
-		clip( min( s.Opacity - 1.0 / 255.0, alpha - 0.000001 ) );
-	}
-#elif ( S_TRANSLUCENT )
-	alpha = s.Opacity;
+#if ( S_TRANSLUCENT )
+	float alpha = SurfaceOwnAlpha( i, input, s, s.Opacity );
 #else
-	// A fading object (D_OPAQUE_FADE): dithered without multisampling, its noisy fade as alpha to coverage with it
-	if ( kSurfaceOpaqueFade )
-	{
-		if ( g_nMSAASampleCount == 1 ) OpaqueFadeDepth( s.Opacity, i.vPositionSs.xy );
-		else alpha = OpaqueFade( s.Opacity, i.vPositionSs );
-	}
+	float alpha = SurfaceOwnAlpha( i, input, s, 1.0 );
 #endif
 
 	if ( g_bFogEnabled && s.Fog ) lit = Fog::Apply( input.Position, lit );
@@ -788,8 +801,8 @@ float4 SurfaceForwardLayers( PixelInput i, SurfaceType surface, SurfacePixelInpu
 #endif
 
 #if defined( SURFACE_SHADE ) && !( S_MODE_DEPTH )
-/// Forward for a surface that shades itself (Shade): its Shade returns the lit, fogged colour; then the alpha test, the
-/// tools' views and wireframe.
+/// Forward for a surface that shades itself (Shade): its Shade returns the lit, fogged colour; then the alpha test or a
+/// fading object's coverage, the tools' views and wireframe.
 float4 SurfaceForwardShaded( PixelInput i, SurfaceType surface, SurfacePixelInput input, uint opacityTexture, bool alphaTest )
 {
 	SurfaceLighting lighting = SurfaceLighting::Make( i, input );
@@ -800,13 +813,7 @@ float4 SurfaceForwardShaded( PixelInput i, SurfaceType surface, SurfacePixelInpu
 	s_SurfaceOpacityTexture = opacityTexture;
 	bool spread = alphaTest && g_nMSAASampleCount > 1;
 	if ( s.Coverage < 1.0 ) clip( s.Coverage - ( spread ? 1.0 / 255.0 : 0.5 ) );
-#if ( S_ALPHA_TEST )
-	{
-		ClassicMaterial m = ToClassicMaterial( i, s );
-		AdjustAlphaToCoverage( m );
-		color.a = m.Opacity;
-	}
-#endif
+	color.a = SurfaceOwnAlpha( i, input, s, color.a );
 
 	[branch]
 	if ( ToolsVis::WantsToolsVis() )

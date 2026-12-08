@@ -26,6 +26,11 @@
         <div class="details" @ref="Output" AllowChildSelection="true" AcceptsFocus="true">
             <label class="text">@entry.Message</label>
 
+            @if ( !string.IsNullOrEmpty( cause ) )
+            {
+                <label class="text cause">@cause</label>
+            }
+
             @* A line down the frames, a dot on it each - the first, where it happened, in its level's colour *@
             @if ( frames.Count > 0 )
             {
@@ -65,6 +70,11 @@
 
     List<Frame> frames = new();
 
+    /// <summary>
+    /// The exceptions in its stack - "Type: message", an inner one's after it - when they say more than its message
+    /// </summary>
+    string cause;
+
     string LevelClass => entry.Level switch { LogLevel.Error => "error", LogLevel.Warn => "warn", _ => "info" };
     string LevelIcon => entry.Level switch { LogLevel.Error => "error", LogLevel.Warn => "warning", _ => "info" };
     string LevelName => entry.Level switch { LogLevel.Error => "Error", LogLevel.Warn => "Warning", LogLevel.Trace => "Trace", _ => "Info" };
@@ -92,7 +102,7 @@
     {
         entry = e;
         visible = true;
-        frames = Parse( e.Stack );
+        frames = Parse( e.Stack, e.Message, out cause );
         StateHasChanged();
         UnselectAllInChildren();
 
@@ -103,15 +113,24 @@
     /// <summary>
     /// The frames with their source - "at Namespace.Type.Method(Args) in C:\path\File.cs:line 12" read as Type.Method
     /// and File.cs:12. The rest (the engine's, the runtime's) left off, and a frame the same as the one before it.
+    /// The lines that aren't frames are its exceptions, in <paramref name="cause"/> - unless one only repeats its message.
     /// </summary>
-    static List<Frame> Parse( string stack )
+    static List<Frame> Parse( string stack, string message, out string cause )
     {
         var list = new List<Frame>();
+        cause = null;
         if ( string.IsNullOrWhiteSpace( stack ) ) return list;
+
+        var causes = new List<string>();
 
         foreach ( var line in stack.Split( '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries ) )
         {
-            if ( !line.StartsWith( "at " ) ) continue;
+            if ( !line.StartsWith( "at " ) )
+            {
+                if ( line.StartsWith( "--- " ) || line == message || line.EndsWith( $": {message}" ) ) continue;
+                causes.Add( line.StartsWith( "---> " ) ? line[5..] : line );
+                continue;
+            }
 
             var halves = line[3..].Split( " in ", 2 );
             if ( halves.Length < 2 || halves[1].Split( ":line ", 2 ) is not [var path, var number] ) continue;
@@ -123,6 +142,7 @@
             if ( list.Count == 0 || list[^1] != frame ) list.Add( frame );
         }
 
+        if ( causes.Count > 0 ) cause = string.Join( "\n", causes );
         return list;
     }
 

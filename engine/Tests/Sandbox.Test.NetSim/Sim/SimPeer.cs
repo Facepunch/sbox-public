@@ -79,6 +79,8 @@ internal sealed class SimPeer
 	public long FrameTicks;
 	public long FrameAllocatedBytes;
 
+	internal double LastFrameTime;
+
 	public SimPeer( string name, bool isHost, Guid id )
 	{
 		Name = name;
@@ -104,6 +106,7 @@ internal sealed class SimPeer
 		readonly SynchronizationContext _previousSync;
 		readonly Scene _previousScene;
 		readonly bool _previousHeadless;
+		readonly float _previousDelta;
 		ScenePushScope _scene;
 
 		public PeerScope( SimPeer peer )
@@ -116,6 +119,7 @@ internal sealed class SimPeer
 			_previousSync = SynchronizationContext.Current;
 			_previousScene = Game.ActiveScene;
 			_previousHeadless = Application.IsHeadless;
+			_previousDelta = RealTime.Delta;
 
 			Current = peer;
 			Networking.System = peer.System;
@@ -147,6 +151,7 @@ internal sealed class SimPeer
 			Connection.Local = _previousLocal;
 			SynchronizationContext.SetSynchronizationContext( _previousSync );
 			IsHeadless.SetValue( null, _previousHeadless );
+			RealTime.Delta = _previousDelta;
 		}
 
 		static readonly System.Reflection.PropertyInfo IsHeadless = typeof( Application ).GetProperty( nameof( Application.IsHeadless ) );

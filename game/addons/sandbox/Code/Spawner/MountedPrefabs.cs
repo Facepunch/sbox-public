@@ -55,6 +55,13 @@ public static class MountedPrefabs
 		.Where( x => x.Available && !Without.Contains( $"{x.Ident}/{tag}" ) );
 
 	/// <summary>
+	/// Installed, unmounted games that may offer prefabs with this tag.
+	/// </summary>
+	[Obsolete( "Use Available(tag) and filter on !Mounted." )]
+	public static IEnumerable<MountInfo> Unmounted( string tag ) =>
+		Available( tag ).Where( x => !x.Mounted );
+
+	/// <summary>
 	/// The game a mount:// path is from, such as "Half-Life 2".
 	/// </summary>
 	public static string GameTitle( string path ) => MountUtility.TryParse( path, out string ident ) ? Directory.Get( ident )?.Title : null;

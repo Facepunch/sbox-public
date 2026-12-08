@@ -25,6 +25,13 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 	private const int MaxManifestLookbackCommits = 128;
 
 	/// <summary>
+	/// How long a download may go without receiving a byte before it's abandoned and retried.
+	/// <see cref="HttpClient.Timeout"/> stops applying once the response headers arrive, so without this
+	/// a connection that stalls mid-body holds its download slot forever.
+	/// </summary>
+	private static readonly TimeSpan ReadStallTimeout = TimeSpan.FromSeconds( 30 );
+
+	/// <summary>
 	/// Size and modification time of every file verified against its manifest hash on the last run.
 	/// An unchanged size+mtime is trusted instead of rehashing, which turns the ~10 GB verify pass into
 	/// a stat pass; that is what makes running this from a git hook on every checkout bearable.
@@ -507,8 +514,9 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 			using ( var fileStream = File.Open( temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None ) )
 			{
 				var buffer = new byte[81920];
+				using var stall = new CancellationTokenSource();
 				int read;
-				while ( (read = downloadStream.Read( buffer, 0, buffer.Length )) > 0 )
+				while ( (read = ReadWithStallTimeout( downloadStream, buffer, stall, hash )) > 0 )
 				{
 					onBytes( read );
 					fileStream.Write( buffer, 0, read );
@@ -530,6 +538,23 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 		finally
 		{
 			DeleteIfExists( temporary, message => progress.Messages.Enqueue( (true, message) ) );
+		}
+	}
+
+	/// <summary>
+	/// Reads the next chunk, failing with a <see cref="TimeoutException"/> if nothing arrives within <see cref="ReadStallTimeout"/>.
+	/// The same <paramref name="stall"/> source is rearmed for every read of a download, so the window restarts with each chunk.
+	/// </summary>
+	private static int ReadWithStallTimeout( Stream stream, byte[] buffer, CancellationTokenSource stall, string hash )
+	{
+		stall.CancelAfter( ReadStallTimeout );
+		try
+		{
+			return stream.ReadAsync( buffer, stall.Token ).AsTask().GetAwaiter().GetResult();
+		}
+		catch ( OperationCanceledException ) when ( stall.IsCancellationRequested )
+		{
+			throw new TimeoutException( $"No data received for {ReadStallTimeout.TotalSeconds:0}s while downloading artifact {hash}." );
 		}
 	}
 

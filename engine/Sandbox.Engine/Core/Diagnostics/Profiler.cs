@@ -648,9 +648,6 @@ internal static partial class Profiler
 	{
 		var start = Stopwatch.GetTimestamp();
 		Drain( builder );
-		if ( builder.MinimumSpanTicks != 0 && Native.Now() >= builder.Deadline )
-			builder.LimitReached = true;
-
 		if ( builder.LimitReached && builder.LimitEnd == 0 )
 		{
 			builder.LimitEnd = builder.RejectedTick != 0 ? builder.RejectedTick : Native.Now();

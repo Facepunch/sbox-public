@@ -109,7 +109,8 @@ internal sealed class PipOverlay : Panel
 		// Give selected controls their positions first so revealing inputs doesn't move the output under the pointer.
 		foreach ( var pip in _visible )
 		{
-			foreach ( var control in pip.Options )
+			// Child chips first, so ports hanging off them know where they are.
+			foreach ( var control in pip.Options.OrderBy( x => x is PipGroupOption ? 0 : 1 ) )
 			{
 				if ( control is PipWirePort { Port: SignalInputDescription } ) continue;
 				Place( pip, control, viewport );
@@ -549,7 +550,7 @@ internal sealed class PipOverlay : Panel
 		size.y += (inputs.Count - 1) * PipCallout.RowGap;
 
 		var step = inputs[0].Box.Rect.Height * ScaleFromScreen + PipCallout.RowGap;
-		var column = PipCallout.FindBounds( pip, PipCallout.Placement.Left, size, step, viewport, _occupied );
+		var column = PipCallout.FindBounds( pip, PipCallout.Placement.Left, size, step, viewport, _occupied, inputs[0].Anchor );
 		var position = column.Position;
 		for ( int i = 0; i < inputs.Count; i++ )
 		{
@@ -574,7 +575,15 @@ internal sealed class PipOverlay : Panel
 		{
 			if ( pip.ShowCaption ) DrawLeader( painter, pip, pip.Caption );
 			foreach ( var option in pip.Options )
-				DrawLeader( painter, pip, option );
+			{
+				if ( option.Bounds.Width <= 0 ) continue;
+				if ( option.Anchor is { } anchor && anchor.IsValid() && anchor.Bounds.Width > 0 )
+				{
+					var end = RoundedClosestPoint( option.Bounds, anchor.Bounds.Center );
+					painter.Line( RoundedClosestPoint( anchor.Bounds, end ) * ScaleToScreen, end * ScaleToScreen );
+				}
+				else DrawLeader( painter, pip, option );
+			}
 		}
 
 		// A decreasing dash offset moves the pattern from the first point toward the last.
@@ -590,6 +599,19 @@ internal sealed class PipOverlay : Panel
 			_preview.Update( _draggedOutput.SocketPosition, _wireEnd, _draggedOutput.SocketCenter, scale );
 			_preview.Draw( painter );
 		}
+	}
+
+	/// <summary>
+	/// The point on a chip's rounded edge nearest to a point outside it. Chips have 12px corners, so the
+	/// corner of their rect leaves a gap.
+	/// </summary>
+	static Vector2 RoundedClosestPoint( Rect rect, Vector2 point )
+	{
+		var radius = MathF.Min( 12f, MathF.Min( rect.Width, rect.Height ) * 0.5f );
+		var inner = rect.Shrink( radius, radius );
+		var core = inner.ClosestPoint( point );
+		var away = point - core;
+		return away.Length <= radius ? point : core + away.Normal * radius;
 	}
 
 	void DrawLeader( Painter painter, PipPanel pip, PipCallout callout )

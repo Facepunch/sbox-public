@@ -17,6 +17,8 @@ public struct Standard : ISurface
 	[Group( "Translucent" ), Feature( "F_TRANSLUCENT" ), Blend( BlendMode.Alpha )] bool UseTranslucent;
 	[Group( "Translucent" ), Feature( "F_ADDITIVE_BLEND" ), Blend( BlendMode.Additive )] bool UseAdditiveBlend;
 	[Group( "Color" ), Feature( "F_TINT_MASK" )] bool UseTintMask;
+	// Anisotropic gloss stores U and V roughness in their own texture and only the normal in the normal map's RG
+	[Group( "PBR" ), Feature( "F_ANISOTROPIC_GLOSS" )] bool UseAnisotropicGloss;
 	[Group( "Normal" ), Feature( "F_SCALE_NORMAL_MAP" )] bool UseNormalMapScale;
 	[Group( "PBR" ), Feature( "F_SELF_ILLUM" )] bool UseSelfIllum;
 	[Group( "Detail Texture" ), Feature( "F_DETAIL_TEXTURE" ), Options( "None | Mod2X | Overlay | Normals | Overlay and Normals" ), Range( 0, 4 )] int DetailMode;
@@ -30,8 +32,6 @@ public struct Standard : ISurface
 	[Source( "F_AMBIENT_OCCLUSION_TEXTURE" )] bool UseAmbientOcclusionTexture;
 	[Source( "F_SPECULAR" )] bool UseSpecular;
 	[Source( "F_UNLIT" ), Specialize] bool UseUnlit;
-	// Anisotropic gloss stores U and V roughness separately and uses only RG in the normal map.
-	[Source( "F_ANISOTROPIC_GLOSS" )] bool UseAnisotropicGloss;
 
 	// Retain these fields for material compatibility.
 	[Source( "F_PARALLAX_OCCLUSION" ), Range( 0, 0 )] int ParallaxOcclusion;

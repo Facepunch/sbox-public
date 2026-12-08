@@ -279,24 +279,27 @@ public sealed partial class DuplicatorTool : ToolMode
 			return;
 
 		var player = Player.FindForConnection( Rpc.Caller );
-		if ( player is null ) return;
+		var scene = Scene;
+		var owner = player.IsValid() ? player.Network.Owner : null;
+		if ( !DuplicatorSpawner.IsSpawnContextValid( scene, player, owner ) ) return;
 
 		var spawnData = new Global.ISpawnEvents.SpawnData
 		{
 			Spawner = currentSpawner,
 			Transform = dest,
-			Player = player.Network.Owner
+			Player = owner
 		};
 
 		using ( currentSpawner.InspectSerializedObjects() )
 		{
-			Scene.RunEvent<Global.ISpawnEvents>( x => x.OnSpawn( spawnData ) );
+			scene.RunEvent<Global.ISpawnEvents>( x => x.OnSpawn( spawnData ) );
 		}
 
-		if ( spawnData.Cancelled )
+		if ( spawnData.Cancelled || !DuplicatorSpawner.IsSpawnContextValid( scene, player, owner ) )
 			return;
 
 		var objects = await currentSpawner.Spawn( dest, player );
+		if ( !DuplicatorSpawner.IsSpawnContextValid( scene, player, owner ) ) return;
 
 		if ( objects is { Count: > 0 } )
 		{
@@ -304,11 +307,11 @@ public sealed partial class DuplicatorTool : ToolMode
 			undo.Name = "#tool.undo.duplication";
 			undo.Add( objects );
 
-			Scene.RunEvent<Global.ISpawnEvents>( x => x.OnPostSpawn( new Global.ISpawnEvents.PostSpawnData
+			scene.RunEvent<Global.ISpawnEvents>( x => x.OnPostSpawn( new Global.ISpawnEvents.PostSpawnData
 			{
 				Spawner = currentSpawner,
 				Transform = dest,
-				Player = player.Network.Owner,
+				Player = owner,
 				Objects = objects
 			} ) );
 

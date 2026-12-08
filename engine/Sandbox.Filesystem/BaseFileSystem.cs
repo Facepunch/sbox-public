@@ -280,15 +280,39 @@ public class BaseFileSystem
 	}
 
 	/// <summary>
-	/// Write the contents to the path. The file will be over-written if the file exists
+	/// Writes the contents to the path, overwriting an existing file. Briefly retries opening a locked file.
 	/// </summary>
 	public void WriteAllText( string path, string contents )
 	{
-		using ( var stream = OpenWrite( path ) )
-		using ( var writer = new System.IO.StreamWriter( stream ) )
+		using var stream = OpenTextFileForWriting( path );
+		using var writer = new StreamWriter( stream );
+		writer.Write( contents );
+	}
+
+	private Stream OpenTextFileForWriting( string path )
+	{
+		const int maxRetries = 2;
+		for ( int attempt = 0; ; attempt++ )
 		{
-			writer.Write( contents );
+			try
+			{
+				return OpenWrite( path );
+			}
+			catch ( IOException ex ) when ( attempt < maxRetries && IsFileLockError( ex ) )
+			{
+				System.Threading.Thread.Sleep( 5 );
+			}
 		}
+	}
+
+	private static bool IsFileLockError( IOException ex )
+	{
+		// Windows reports HRESULTs for ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION.
+		if ( OperatingSystem.IsWindows() )
+			return (uint)ex.HResult is 0x80070020 or 0x80070021;
+
+		// FileStream reports the native EWOULDBLOCK errno on Unix.
+		return (OperatingSystem.IsLinux() && ex.HResult == 11) || (OperatingSystem.IsMacOS() && ex.HResult == 35);
 	}
 
 	/// <summary>Publish a complete file with a same-directory rename, preserving the previous file on write failure.</summary>

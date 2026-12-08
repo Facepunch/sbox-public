@@ -182,7 +182,7 @@ internal sealed partial class AssetCompilesWindow : Panel
 		AddText( titles, System.IO.Path.GetFileName( entry.Path ), "title" );
 		AddText( titles, DisplayPath( entry.Path ), "path" );
 		header.AddChild( new PanelButton( "Open", "open_in_new", () => OpenAsset( entry.Path ) ) );
-		header.AddChild( new PanelButton( null, "folder_open", () => EditorUtility.OpenFileFolder( entry.Path ) ) { Tooltip = "Show in Explorer" } );
+		header.AddChild( new PanelButton( null, "folder_open", () => EditorUtility.OpenFolder( entry.Path ) ) { Tooltip = "Show in Explorer" } );
 
 		AddText( details, Summary( entry ), $"summary {StatusClass( entry.Status )}" );
 

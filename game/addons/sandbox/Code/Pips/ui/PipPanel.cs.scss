@@ -75,6 +75,7 @@
 
 				&.on .toggle-icon { color: #79e797; }
 				&.aimed { background-color: #34404d; border-color: white; }
+				&.group.on { background-color: #2b6fa8; border-color: white; }
 				&.wire-input, &.wire-output
 				{
 					height: 24px;

@@ -51,23 +51,12 @@ class LauncherWindow : Panel
 	public LauncherWindow( Editor.PanelWindow window )
 	{
 		Window = window;
-		var profile = Environment.GetCommandLineArgs().Contains( "-startup-profile", StringComparer.OrdinalIgnoreCase ) ? Stopwatch.StartNew() : null;
 		ProjectList = new Editor.ProjectList();
-		if ( profile is not null )
-		{
-			Log.Info( $"Startup profile (launcher): Project list {profile.Elapsed.TotalMilliseconds:F3} ms" );
-			profile.Restart();
-		}
 
 		AddClass( "editor-window" );
 		SetClass( "style-light", LauncherPreferences.LightTheme );
 		StyleSheet.Load( "/styles/editor.scss" );
 		StyleSheet.Load( "/styles/launcher.scss" );
-		if ( profile is not null )
-		{
-			Log.Info( $"Startup profile (launcher): Stylesheets {profile.Elapsed.TotalMilliseconds:F3} ms" );
-			profile.Restart();
-		}
 
 		AddBackdrop();
 		BuildSidebar();
@@ -81,10 +70,6 @@ class LauncherWindow : Panel
 		content.AddClass( "content" );
 
 		ShowHome();
-		if ( profile is not null )
-		{
-			Log.Info( $"Startup profile (launcher): Home UI {profile.Elapsed.TotalMilliseconds:F3} ms" );
-		}
 
 		// Dropping a .sbproj - or a folder holding one - adds it, same as the Add button.
 		// While the drag hovers we answer whether we'd take it - the cursor shows it, and

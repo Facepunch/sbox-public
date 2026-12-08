@@ -87,10 +87,14 @@ public class UserCallbackProfilerTests : SceneTest
 	public void QueuedWorkHasItsMethodAsParent()
 	{
 		capture = Profiler.StartCapture( 10 );
-		Task.Run( () => MainThread.Queue( QueuedWork ) ).GetAwaiter().GetResult();
+		// Pool threads can retain the main-thread marker from earlier scene tests.
+		var worker = new Thread( () => MainThread.Queue( QueuedWork ) ) { IsBackground = true };
+		worker.Start();
+		Assert.IsTrue( worker.Join( TimeSpan.FromSeconds( 5 ) ), "The worker did not enqueue its callback." );
 		MainThread.RunMainThreadQueues();
 		var result = Finish();
 		var body = result.Spans.Single( x => result.Sites.Single( s => s.Id == x.ScopeId ).Name == "Test.UserCallback.Body" );
+		Assert.IsTrue( body.Parent >= 0, "Queued work must have a callback scope as its parent." );
 		var parent = result.Spans[body.Parent];
 		StringAssert.Contains( result.Sites.Single( x => x.Id == parent.ScopeId ).Name, nameof( QueuedWork ) );
 	}

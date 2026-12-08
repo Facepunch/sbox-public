@@ -50,6 +50,12 @@ public sealed partial class BackendDevice
 		("shaders/passes/lighting/screen_space_reflections_cs.shader", [("D_PASS", 2), ("D_MSAA_NORMALS", 1)]),
 		("shaders/passes/lighting/screen_space_reflections_cs.shader", [("D_PASS", 1), ("D_MSAA_NORMALS", 0)]),
 		("shaders/passes/lighting/screen_space_reflections_cs.shader", [("D_PASS", 2), ("D_MSAA_NORMALS", 0)]),
+		// Ambient occlusion's passes at the default r_ao_quality.
+		("shaders/passes/lighting/gtao_cs.shader", [("D_PASS", 0), ("D_QUALITY", 2)]),
+		("shaders/passes/lighting/gtao_cs.shader", [("D_PASS", 1), ("D_QUALITY", 2)]),
+		("shaders/passes/lighting/gtao_cs.shader", [("D_PASS", 2), ("D_QUALITY", 2)]),
+		("shaders/passes/lighting/gtao_cs.shader", [("D_PASS", 3), ("D_QUALITY", 2)]),
+		("shaders/passes/lighting/gtao_cs.shader", [("D_PASS", 4), ("D_QUALITY", 2)]),
 	];
 
 	static readonly (string Shader, (string Name, int Value)[] Combos)[] gpuDrivenDispatches =
@@ -142,6 +148,7 @@ public sealed partial class BackendDevice
 		var gpu = Gpu;
 		var objects = MaterialCache;
 		var passes = Passes;
+		var useMaterialObjects = MaterialObjects;
 		startupPipelines = Task.Run( () =>
 		{
 			foreach ( var (path, combos, color, layout) in startupDraws )
@@ -149,7 +156,6 @@ public sealed partial class BackendDevice
 				if ( !stopLoadPipelines && library.Load( path ) is { } shader ) QueueParts( gpu, library, shader, combos, color, layout, objects );
 			}
 
-			if ( !ShaderDrawer.StandIns ) return;
 			foreach ( var path in standInShaders )
 			{
 				if ( stopLoadPipelines || library.Load( path ) is not { } shader ) continue;
@@ -160,18 +166,29 @@ public sealed partial class BackendDevice
 					{
 						// Every value of the combos the stand-in keys by, when there are few (a sprite's opaque and text); else their first
 						var standIns = 0;
-						foreach ( var combos in keyed )
+						if ( ShaderDrawer.StandIns )
 						{
-							if ( library.MakeStandIn( shader, mode.Name, name => Combo( combos, name ) ) is not { } standIn ) break;
-							ShaderDrawer.QueueStandInParts( gpu, standIn );
-							standIns++;
+							foreach ( var combos in keyed )
+							{
+								if ( library.MakeStandIn( shader, mode.Name, name => Combo( combos, name ) ) is not { } standIn ) break;
+								ShaderDrawer.QueueStandInParts( gpu, standIn );
+								standIns++;
+							}
 						}
 
-						// Its own variant with the first values, made here so its draws find it where they're drawn; its parts, where it has
-						// no stand-in to draw meanwhile
-						ShaderVariant own;
-						using ( PassModules.WaitHere() ) own = library.Variant( shader, mode.Name, [], static _ => null, static _ => null, false, out _ );
-						if ( standIns == 0 ) ShaderDrawer.QueueStandInParts( gpu, own );
+						// Its own variant(s), made here so draws find them immediately and warmed with MaterialObjectCache's
+						// layout so draws reuse the warmed parts instead of recompiling on the render thread
+						var ownCombos = standIns == 0 ? keyed : (IReadOnlyList<(string Name, int Value)[]>)[[]];
+						foreach ( var combos in ownCombos )
+						{
+							if ( stopLoadPipelines ) break;
+							ShaderVariant own;
+							using ( PassModules.WaitHere() ) own = library.Variant( shader, mode.Name, [], name => Combo( combos, name ), static _ => null, false, out _ );
+							if ( own?.Vertex?.Bytecode is null || own.Mesh is not null ) continue;
+							var sets = useMaterialObjects ? objects.LayoutOf( own, immediate: true ).Sets : null;
+							var info = ShaderDrawer.GraphicsInfo( own, Format.RGBA8Unorm, Format.Unknown, 1, null, PrimitiveTopology.TriangleList, sets, false, OverlayStencil.None );
+							gpu.WarmGraphicsPipeline( info );
+						}
 					}
 
 					library.MadeAhead( shader );
@@ -204,6 +221,9 @@ public sealed partial class BackendDevice
 
 	/// <summary>Wait for the load worker to finish queuing pipeline variants.</summary>
 	internal void WaitForLoadPipelinesQueued() => loadPipelines?.Wait();
+
+	/// <summary>Wait for the startup worker to finish queuing startup shaders and stand-ins.</summary>
+	internal void WaitForStartupPipelinesQueued() => startupPipelines?.Wait();
 
 	// Match the dispatch layout. The resident cull uses a material object only for variants with material constants.
 	void Queue( Device gpu, ShaderLibrary library, ShaderFile shader, (string Name, int Value)[] combos, MaterialObjectCache objects, MaterialObjectCache objectsWithConstants = null )

@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/trousers/lab_rats_jumpsuit/lab_rats_jumpsuit.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

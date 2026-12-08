@@ -66,7 +66,7 @@ public partial class ClothingContainer
 	/// <summary>
 	/// The avatar's height. Default is 0.5f.
 	/// </summary>
-	public float Height { get; set; } = 0.5f;
+	public float Height { get; set; } = AvatarDefaults.Height;
 
 	/// <summary>
 	/// The avatar's age. Default is 0.0f. We'll pick a skin based on this.
@@ -287,6 +287,7 @@ public partial class ClothingContainer
 	public void Deserialize( string json )
 	{
 		Clothing.Clear();
+		Height = AvatarDefaults.Height;
 		NeckSize = AvatarDefaults.NeckSize;
 		WaistSize = AvatarDefaults.WaistSize;
 		ChestSize = AvatarDefaults.ChestSize;
@@ -311,7 +312,7 @@ public partial class ClothingContainer
 			else if ( js is JsonObject jso )
 			{
 				ParseEntries( jso["Items"] as JsonArray );
-				Height = (float)(jso["Height"] ?? 1.0f);
+				Height = (float)(jso["Height"] ?? AvatarDefaults.Height);
 				DisplayName = (string)(jso["DisplayName"]);
 				Age = (float)(jso["Age"] ?? 0.0f);
 				Tint = (float)(jso["Tint"] ?? 0.0f);

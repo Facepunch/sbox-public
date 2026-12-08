@@ -354,6 +354,23 @@ internal class HotloadManager : IDisposable
 	}
 
 	/// <summary>
+	/// Queues every outgoing script image before one migration, or enrolls a new image on its own.
+	/// </summary>
+	internal void ReplaceScriptAssemblies( Assembly[] previous, Assembly incoming )
+	{
+		if ( previous.Length == 0 )
+		{
+			Replace( null, incoming );
+			return;
+		}
+
+		foreach ( var assembly in previous )
+		{
+			Replace( assembly, incoming );
+		}
+	}
+
+	/// <summary>
 	/// Lets the hotload system know that something has changed. If we detect that we are
 	/// replacing a dll (instead of just adding one) we'll queue up a swap. We should still
 	/// call this even if <paramref name="oldAssembly"/> or <paramref name="newAssembly"/>
@@ -382,6 +399,8 @@ internal static class HotloadExtensions
 		{
 			hotload.AddUpgraders( typeof( TypeLibrary ).Assembly );
 			hotload.AddUpgrader<ScriptValueUpgrader>();
+			hotload.AddUpgrader<ScriptRuntimeUpgrader>();
+			hotload.CanReadStatics = Breen.ScriptMigration.CanReadStatics;
 		}
 
 		/// <summary>
@@ -430,13 +449,6 @@ internal static class HotloadExtensions
 			skipUpgrader.AddSkippedType<ExceptionDispatchInfo>();
 			skipUpgrader.AddSkippedType<NodeLibrary>();
 			skipUpgrader.AddSkippedType<NodeDefinition>();
-
-			// Compiler plans are rebuilt on binding invalidation. Runtime stores still migrate normally.
-
-			foreach ( var type in Breen.ScriptSystem.CompilationCacheTypes )
-			{
-				skipUpgrader.AddSkippedType( type );
-			}
 
 			// These are safe to skip for speed.
 

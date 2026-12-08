@@ -41,6 +41,16 @@ internal sealed class GpuDrivenPlans
 		lock ( plans ) RetireLocked( key );
 	}
 
+	/// <summary>Retire every plan: their list was dropped.</summary>
+	public void RetireAll()
+	{
+		lock ( plans )
+		{
+			foreach ( var plan in plans ) plan.Retired = true;
+			plans.Clear();
+		}
+	}
+
 	/// <summary>The caller holds the plans lock while marking and removing stale plans.</summary>
 	void RetireLocked( in GpuDrivenPlan.CallKey key )
 	{

@@ -149,9 +149,45 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 	/// Fast lookup to check if a GameObject is already tracked by any player.
 	/// </summary>
 	private readonly HashSet<GameObject> _allTracked = new();
+	private readonly List<long> _emptyOwners = new();
+	private RealTimeSince _sincePrune;
 
 	public LimitsSystem( Scene scene ) : base( scene )
 	{
+		Listen( Stage.StartUpdate, 0, PruneDestroyed, "LimitsSystem.PruneDestroyed" );
+	}
+
+	// Unlimited categories never query Owned, and a disconnected owner might never spawn again.
+	// Release their destroyed objects too, without changing which player surviving objects count for.
+	private void PruneDestroyed()
+	{
+		if ( _sincePrune < 1 ) return;
+		_sincePrune = 0;
+
+		foreach ( var (steamId, list) in _tracked )
+		{
+			var kept = 0;
+			for ( int i = 0; i < list.Count; i++ )
+			{
+				var go = list[i];
+				if ( go.IsValid() ) list[kept++] = go;
+				else _allTracked.Remove( go );
+			}
+
+			list.RemoveRange( kept, list.Count - kept );
+			if ( kept == 0 ) _emptyOwners.Add( steamId );
+		}
+
+		foreach ( var steamId in _emptyOwners ) _tracked.Remove( steamId );
+		_emptyOwners.Clear();
+	}
+
+	public override void Dispose()
+	{
+		base.Dispose();
+		_tracked.Clear();
+		_allTracked.Clear();
+		_emptyOwners.Clear();
 	}
 
 	private void Track( long steamId, GameObject go )

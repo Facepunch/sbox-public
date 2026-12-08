@@ -5,6 +5,7 @@ namespace Sandbox.Engine;
 public static class SystemInfo
 {
 	static DriveInfo _driveInfo;
+	static readonly Lazy<string> GameDriveType = new( () => NativeEngine.Sdl.GetPathDriveType( EngineFileSystem.Root.GetFullPath( "/" ) ) );
 
 	static SystemInfo()
 	{
@@ -230,6 +231,7 @@ public static class SystemInfo
 			SystemInfo.GpuVersion,
 			GpuMb = SystemInfo.GpuMemory / (1024 * 1024),
 			RamMb = SystemInfo.TotalMemory / (1024 * 1024),
+			GameDriveType = EngineFileSystem.Root is null ? "Unknown" : GameDriveType.Value,
 			StorageSizeAvailable,
 			StorageSizeTotal,
 			OsVersion,

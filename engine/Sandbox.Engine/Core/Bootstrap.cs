@@ -19,22 +19,18 @@ internal static class Bootstrap
 
 	private static readonly Logger log = Logging.GetLogger();
 
-	internal static Api.Events.EventRecord StartupTiming;
 	internal static StartupMenuTiming StartupMenu { get; private set; }
 
 	static long startupTimestamp;
 	static TimeSpan timeBeforeClock;
-	static int? timeToWindow;
-	static int? timeToLoaded;
+	static bool loadingFinished;
 
 	internal static void StartStartupClock()
 	{
 		// The user started waiting when the process launched, not when we got here
 		using var process = Process.GetCurrentProcess();
 		timeBeforeClock = DateTime.UtcNow - process.StartTime.ToUniversalTime();
-		timeToWindow = null;
-		timeToLoaded = null;
-		StartupTiming = null;
+		loadingFinished = false;
 		StartupMenu = null;
 		startupTimestamp = Stopwatch.GetTimestamp();
 	}
@@ -47,24 +43,12 @@ internal static class Bootstrap
 	static int TimeSinceLaunchAt( long timestamp ) => startupTimestamp == 0 ? 0
 		: (int)(timeBeforeClock + Stopwatch.GetElapsedTime( startupTimestamp, timestamp )).TotalMilliseconds;
 
-	internal static void MarkStartupWindowVisible()
-	{
-		if ( startupTimestamp != 0 )
-			timeToWindow = TimeSinceLaunch;
-	}
-
-	internal static void MarkMenuReady()
-	{
-		if ( startupTimestamp != 0 )
-			StartupTiming?.SetValue( "TimeToMenu", TimeSinceLaunch );
-	}
-
 	/// <summary>
 	/// Complete client startup when the first eligible frame has been queued for presentation.
 	/// </summary>
 	internal static Action<long> CaptureStartupMenuFrame( Scene scene )
 	{
-		if ( StartupMenu is not { } menu || timeToLoaded is null ) return null;
+		if ( StartupMenu is not { } menu || !loadingFinished ) return null;
 		var bypassMenu = scene is { IsSuspended: false } && Game.InGame && !Game.IsOnMenu && !LoadingScreen.IsVisible;
 		var outcome = menu.OutcomeForFrame( Application.FrameCount, StartupScreen.IsCovering, bypassMenu );
 		if ( outcome is null ) return null;
@@ -103,15 +87,26 @@ internal static class Bootstrap
 		if ( !Application.IsInitialized || Application.IsEditor || Application.IsStandalone || Application.IsHeadless ) return;
 		if ( IMenuDll.Current?.GetType().Assembly is not { } menu || IGameInstanceDll.Current?.GetType().Assembly is not { } game ) return;
 
+		using var schedule = ProfileScope.Open( "Bootstrap.PrepareTypeLibraries.Schedule" );
+
 		preparedTypeLibraries = Task.Run( () =>
 		{
+			using var timing = ProfileScope.Open( "Bootstrap.PrepareTypeLibraries" );
+
 			var culture = Thread.CurrentThread.CurrentCulture;
 			Thread.CurrentThread.CurrentCulture = System.Globalization.CultureInfo.CreateSpecificCulture( "en-US" );
 
 			try
 			{
-				BuildTypeLibrary( GlobalContext.Menu, menu );
-				BuildTypeLibrary( GlobalContext.Game, game );
+				using ( ProfileScope.Open( "Bootstrap.BuildTypeLibrary.Menu" ) )
+				{
+					BuildTypeLibrary( GlobalContext.Menu, menu );
+				}
+
+				using ( ProfileScope.Open( "Bootstrap.BuildTypeLibrary.Game" ) )
+				{
+					BuildTypeLibrary( GlobalContext.Game, game );
+				}
 			}
 			finally
 			{
@@ -140,6 +135,7 @@ internal static class Bootstrap
 
 		try
 		{
+			using var wait = ProfileScope.Open( "Bootstrap.WaitForTypeLibraries" );
 			preparedTypeLibraries.GetAwaiter().GetResult();
 		}
 		catch ( Exception e )
@@ -169,7 +165,7 @@ internal static class Bootstrap
 
 		earlyResourceScan = Task.Run( () =>
 		{
-			using var worker = ProfileScope.Open( "resources.scan" );
+			using var worker = ProfileScope.Open( "Bootstrap.BeginResourceScan" );
 			g_pResourceSystem.InvalidateDatabase();
 		} );
 	}
@@ -192,30 +188,18 @@ internal static class Bootstrap
 	{
 		try
 		{
-			using var preinit = ProfileScope.Open( "bootstrap.preinitialize" );
+			using var preinit = ProfileScope.Open( "Bootstrap.PreInit" );
+
 			// The shader names standing for another shader (complex for standard), for materialsystem2's lookup of a shader's
 			// module, before any material loads; and the engine's shaders that moved into a folder by role, under their old names
 			foreach ( var (name, standsFor) in Borealis.Source2.Shaders.ShaderAliases.Names ) NativeEngine.MaterialSystem2.SetShaderAlias( name, standsFor );
 			foreach ( var (name, now) in Borealis.Source2.Shaders.ShaderAliases.Moved ) NativeEngine.MaterialSystem2.SetShaderAlias( name, now );
 			Borealis.Source2.Shaders.ShaderAliases.Warn = message => Log.Info( message );
 
-			initializeWindow?.Invoke();
 			InitServices();
-			using ( ProfileScope.Open( "graphics.initialize" ) )
-				Graphics.Initialize( Graphics.ProcessDraws );
+			Graphics.Initialize( Graphics.ProcessDraws );
+			initializeWindow?.Invoke();
 			GameWindow.Current?.UpdateStartupProgress( 0.16f, "Loading the engine" );
-
-
-			if ( Application.IsEditor )
-				StartupTiming = new( "StartupTiming.Editor" );
-			else if ( Application.IsHeadless || Application.IsDedicatedServer )
-				StartupTiming = new( "StartupTiming.Server" );
-			else if ( StartupProfiler.Enabled )
-				StartupTiming = new( "startup.profile" ) { Mode = "game", Version = Application.Version };
-
-			StartupTiming?.SetValue( "Launch", TimeSinceLaunch );
-			if ( timeToWindow is { } windowTime )
-				StartupTiming?.SetValue( "TimeToWindow", windowTime );
 
 			// This also calls SetSynchronizationContext
 			SyncContext.Init();
@@ -237,24 +221,19 @@ internal static class Bootstrap
 				Editor.Mcp.LogBuffer.StartCapture();
 			}
 
+			EngineFileSystem.InitializeDataFolder();
+
+			if ( !Application.IsStandalone )
 			{
-				using var timerFs = StartupTiming?.ScopeTimer( "FilesystemInit" );
+				EngineFileSystem.InitializeDownloadsFolder();
 
-				EngineFileSystem.InitializeDataFolder();
+				string assetdownloadFolder = "/assets";
+				EngineFileSystem.DownloadedFiles.CreateDirectory( assetdownloadFolder );
 
-				if ( !Application.IsStandalone )
-				{
-					EngineFileSystem.InitializeDownloadsFolder();
-
-					string assetdownloadFolder = "/assets";
-					EngineFileSystem.DownloadedFiles.CreateDirectory( assetdownloadFolder );
-
-					AssetDownloadCache.Initialize( EngineFileSystem.DownloadedFiles.GetFullPath( assetdownloadFolder ) );
-				}
+				AssetDownloadCache.Initialize( EngineFileSystem.DownloadedFiles.GetFullPath( assetdownloadFolder ) );
 			}
 
-			using ( ProfileScope.Open( "api.initialize" ) )
-				Api.Init();
+			Api.Init();
 			GameWindow.Current?.UpdateStartupProgress( 0.17f, "Loading the engine" );
 
 			if ( Application.IsStandalone )
@@ -263,22 +242,12 @@ internal static class Bootstrap
 			}
 			else
 			{
-				using ( var _ = StartupTiming?.ScopeTimer( "Menu PreInit Bootstrap" ) )
-				{
-					IMenuDll.Current?.Bootstrap();
-				}
-				using ( var _ = StartupTiming?.ScopeTimer( "Game PreInit Bootstrap" ) )
-				{
-					IGameInstanceDll.Current?.Bootstrap();
-				}
-				using ( var _ = StartupTiming?.ScopeTimer( "Tools PreInit Bootstrap" ) )
-				{
-					IToolsDll.Current?.Bootstrap();
-				}
+				IMenuDll.Current?.Bootstrap();
+				IGameInstanceDll.Current?.Bootstrap();
+				IToolsDll.Current?.Bootstrap();
 
 				if ( !Application.IsEditor )
 				{
-					using var sources = ProfileScope.Open( "mount.load_sources" );
 					Mounting.Directory.LoadSources();
 				}
 			}
@@ -339,30 +308,39 @@ internal static class Bootstrap
 	{
 		try
 		{
-			using ( var _ = StartupTiming?.ScopeTimer( "Material Preload" ) )
-				Material.Preload();
+			using var timing = ProfileScope.Open( "Bootstrap.Init" );
+
+			Material.Preload();
 			GameWindow.Current?.UpdateStartupProgress( 0.24f, "Starting the engine" );
 
-			IToolsDll.Current?.Spin();
+			if ( IToolsDll.Current is { } tools )
+			{
+				using var stage = ProfileScope.Open( "ToolsDll.Spin" );
+				tools.Spin();
+			}
 
 #pragma warning disable CS0612 // Type or member is obsolete
 
 			// Look for a command line from Steam (this is for stuff like playing from https://sbox.game/)
-			var steamCommandLine = SteamNative.Apps.GetCommandLine();
-			if ( !Application.IsHeadless && !string.IsNullOrEmpty( steamCommandLine ) )
+			using ( ProfileScope.Open( "SteamNative.Apps.GetCommandLine" ) )
 			{
-				// Any web page or a friend's rich presence can set this, so only take what opening or joining a game needs
-				CommandLine.AddSwitches( steamCommandLine, "rungame", "webreferrer", "connect", "connect_lobby" );
+				var steamCommandLine = SteamNative.Apps.GetCommandLine();
+				if ( !Application.IsHeadless && !string.IsNullOrEmpty( steamCommandLine ) )
+				{
+					// Any web page or a friend's rich presence can set this, so only take what opening or joining a game needs
+					CommandLine.AddSwitches( steamCommandLine, "rungame", "webreferrer", "connect", "connect_lobby" );
+				}
 			}
 
 #pragma warning restore CS0612 // Type or member is obsolete
 
-			using ( var _ = StartupTiming?.ScopeTimer( "Static Constructors" ) )
+			using ( ProfileScope.Open( "ReflectionUtility.RunAllStaticConstructors" ) )
 			{
 				ReflectionUtility.RunAllStaticConstructors( "Sandbox.System" );
 				ReflectionUtility.RunAllStaticConstructors( "Sandbox.Engine" );
-				Rendering.SceneRenderer.WarmUp();
 			}
+
+			Rendering.SceneRenderer.WarmUp();
 			GameWindow.Current?.UpdateStartupProgress( 0.29f, "Loading the menu" );
 
 			//log.Trace( "Bootstrap::Init" );
@@ -373,47 +351,63 @@ internal static class Bootstrap
 			// Add built in projects for game&tools
 			// Game uses menu project but shouldn't be anything else
 			// Load everything else in ToolsDll
-			using ( var _ = StartupTiming?.ScopeTimer( $"BuiltIn Projects Init" ) )
+			using ( ProfileScope.Open( "Project.InitializeBuiltIn" ) )
 			{
 				SyncContext.RunBlocking( Project.InitializeBuiltIn() );
 			}
 
 			GameWindow.Current?.UpdateStartupProgress( 0.30f, "Connecting to Steam" );
 
-			InitEngineConVars();
-			ConsoleConfig.ExecuteAutoexec();
+			using ( ProfileScope.Open( "Bootstrap.InitEngineConVars" ) )
+			{
+				InitEngineConVars();
+			}
+
+			using ( ProfileScope.Open( "ConsoleConfig.ExecuteAutoexec" ) )
+			{
+				ConsoleConfig.ExecuteAutoexec();
+			}
 
 			// After registration, or the managed half of every quality profile is dropped on the
 			// floor and shadows and post-processing sit at their code defaults.
-			Settings.RenderSettings.Instance.ApplyQualityProfiles();
+			using ( ProfileScope.Open( "RenderSettings.ApplyQualityProfiles" ) )
+			{
+				Settings.RenderSettings.Instance.ApplyQualityProfiles();
+			}
 
 			if ( IToolsDll.Current is not null )
 			{
-				using var x = StartupTiming?.ScopeTimer( $"IToolsDll Bootstrap Init" );
+				using var scope = ProfileScope.Open( "ToolsDll.Initialize" );
 				SyncContext.RunBlocking( IToolsDll.Current.Initialize() );
 			}
 
-			//
-			// Init vr system
-			//
-			VRSystem.Init();
+			using ( ProfileScope.Open( "VRSystem.Init" ) )
+			{
+				VRSystem.Init();
+			}
 
-			Screen.UpdateFromEngine();
+			using ( ProfileScope.Open( "Screen.UpdateFromEngine" ) )
+			{
+				Screen.UpdateFromEngine();
+			}
 
 			// Not in RenderSettings' constructor: SystemInfo is only filled in at the tail of SourceEngineInit.
 			if ( Graphics.IsAvailable && !Application.IsEditor )
 			{
+				using var stage = ProfileScope.Open( "RenderSettings.EnsureFirstRunPreset" );
 				Settings.RenderSettings.Instance.EnsureFirstRunPreset();
 			}
 
 			// The editor's asset system compiles shaders, nobody edits core shaders on a retail build
 			if ( Graphics.IsAvailable && !Application.IsEditor && !Application.IsRetail )
 			{
+				using var stage = ProfileScope.Open( "ShaderHotload.Watch" );
 				Sandbox.Engine.Shaders.ShaderHotload.Watch( EngineFileSystem.CoreContent );
 			}
 
 			if ( !Application.IsHeadless && !Application.IsStandalone )
 			{
+				using var stage = ProfileScope.Open( "Inventory.WaitForSteamInventoryItems" );
 				using var timeout = new CancellationTokenSource( 5000 );
 				SyncContext.RunBlocking( Services.Inventory.WaitForSteamInventoryItems( timeout.Token ) );
 			}
@@ -423,10 +417,12 @@ internal static class Bootstrap
 				// Know what's subscribed before the menu or a game asks for a package
 				if ( Application.IsDedicatedServer )
 				{
+					using var stage = ProfileScope.Open( "WorkshopServerItems.InitializeAsync" );
 					SyncContext.RunBlocking( WorkshopServerItems.InitializeAsync() );
 				}
 				else
 				{
+					using var stage = ProfileScope.Open( "Storage.InitializeSubscriptions" );
 					Storage.InitializeSubscriptions();
 				}
 			}
@@ -435,18 +431,15 @@ internal static class Bootstrap
 
 			if ( IMenuDll.Current is not null )
 			{
-				using var stage = ProfileScope.Open( "menu.bootstrap" );
-				using var x = StartupTiming?.ScopeTimer( $"MenuBootstrap" );
+				using var stage = ProfileScope.Open( "MenuDll.Initialize" );
 				SyncContext.RunBlocking( IMenuDll.Current.Initialize() );
-				MarkMenuReady();
 			}
 
 			GameWindow.Current?.UpdateStartupProgress( 0.38f, "Loading the menu" );
 
 			if ( IGameInstanceDll.Current is not null )
 			{
-				using var stage = ProfileScope.Open( "game_instance.bootstrap" );
-				using var x = StartupTiming?.ScopeTimer( $"IGameMenuDll Bootstrap" );
+				using var stage = ProfileScope.Open( "GameInstanceDll.Initialize" );
 				SyncContext.RunBlocking( IGameInstanceDll.Current.Initialize() );
 			}
 
@@ -454,6 +447,7 @@ internal static class Bootstrap
 
 			if ( SteamClient.IsValid && ErrorReporter.IsUsingSentry )
 			{
+				using var stage = ProfileScope.Open( "SentrySdk.ConfigureScope" );
 				SentrySdk.ConfigureScope( scope =>
 				{
 					scope.User = new SentryUser
@@ -466,12 +460,13 @@ internal static class Bootstrap
 
 			if ( IToolsDll.Current is not null )
 			{
-				using var x = StartupTiming?.ScopeTimer( $"Load Project" );
+				using var scope = ProfileScope.Open( "ToolsDll.LoadProject" );
 				SyncContext.RunBlocking( IToolsDll.Current.LoadProject() );
 			}
 
 			if ( !Application.IsHeadless )
 			{
+				using var stage = ProfileScope.Open( "Bootstrap.LoadingFinished" );
 				LoadingFinished();
 			}
 
@@ -479,13 +474,15 @@ internal static class Bootstrap
 			if ( CommandLine.HasSwitch( "+connect" ) )
 				Api.Activity.GameRequested( new( "invite" ) );
 
-			// Run any commands
-			foreach ( var sw in CommandLine.GetSwitches() )
+			using ( ProfileScope.Open( "Bootstrap.RunCommands" ) )
 			{
-				var cmd = ConVarSystem.Find( sw.Key );
-				if ( cmd is null || !cmd.IsConCommand ) continue;
+				foreach ( var sw in CommandLine.GetSwitches() )
+				{
+					var cmd = ConVarSystem.Find( sw.Key );
+					if ( cmd is null || !cmd.IsConCommand ) continue;
 
-				cmd.Run( sw.Value );
+					cmd.Run( sw.Value );
+				}
 			}
 
 			if ( Application.IsEditor )
@@ -493,10 +490,10 @@ internal static class Bootstrap
 				Log.Info( "Bootstrap Init Done" );
 			}
 
-			//
-			// Networking bootstrap
-			//
-			Networking.Bootstrap();
+			using ( ProfileScope.Open( "Networking.Bootstrap" ) )
+			{
+				Networking.Bootstrap();
+			}
 
 			// Local automation uses a separate same-user pipe for every process. Games opt in;
 			// editors follow the project's AI preferences, including when launched with -mcp.
@@ -504,11 +501,13 @@ internal static class Bootstrap
 				? Project.Current?.Config.AI?.EnableMcpCommunication != false
 				: CommandLine.HasSwitch( "-mcp" ) )
 			{
+				using var stage = ProfileScope.Open( "McpPipeServer.Start" );
 				Editor.Mcp.McpPipeServer.Start();
 			}
 
 			if ( Application.IsJoinLocal )
 			{
+				using var stage = ProfileScope.Open( "Bootstrap.JoinLocal" );
 				Api.Activity.GameRequested( new( "local" ) );
 				NetworkConsoleCommands.ConnectToServer( "local" );
 			}
@@ -566,47 +565,14 @@ internal static class Bootstrap
 	}
 
 	/// <summary>
-	/// Should be called when the engine has finished loading. Startup carries on until the first frames
-	/// have shown it, see <see cref="TryFinishStartup"/>.
+	/// Allow the next eligible frame to complete startup and start any requested benchmark.
 	/// </summary>
 	internal static void LoadingFinished()
 	{
-		if ( StartupMenu is not null || StartupTiming is not null )
-		{
-			timeToLoaded = TimeSinceLaunch;
-			StartupTiming?.SetValue( "package.ident", Application.GameIdent );
-		}
+		loadingFinished = true;
 
 		if ( Application.IsBenchmark )
 			BenchmarkOrchestrator.InitFromCli();
-	}
-
-	/// <summary>
-	/// Called after every frame. Startup has finished once loading has and nothing covers it any more,
-	/// as a game's startup screen stays over the menu until the menu has finished coming in.
-	/// </summary>
-	internal static void TryFinishStartup()
-	{
-		if ( StartupTiming is not { } timing || timeToLoaded is not { } loaded || StartupScreen.IsCovering )
-			return;
-
-		// Nothing should add to it once it's been submitted
-		StartupTiming = null;
-
-		var time = TimeSinceLaunch;
-		timing.SetValue( "First Frames", time - loaded );
-		timing.SetValue( "Time", time );
-		if ( Application.IsEditor || Application.IsHeadless || Application.IsDedicatedServer )
-			timing.Submit( true );
-
-		try
-		{
-			StartupProfiler.Write( timing );
-		}
-		catch ( Exception ex )
-		{
-			Log.Warning( ex, "Couldn't write startup profile" );
-		}
 	}
 
 	static void InitEngineConVars()

@@ -97,7 +97,7 @@ internal sealed class StartupScreen : RootPanel
 		roots.Insert( 0, this );
 
 		ShowProgress( BuildingMenu, "Building the menu" );
-		finishInputWait = Profiler.StartAnalyticWait( "startup.splash_blocks_input" );
+		finishInputWait = Profiler.StartAnalyticWait( nameof( StartupScreen ) );
 	}
 
 	/// <summary>

@@ -1198,6 +1198,17 @@ public sealed class GraphicsContext
 		List.CopyTextureSubresource( source, sourceMip, sourceLayer, destination, destinationMip, destinationLayer );
 	}
 
+	/// <summary>
+	/// Blit a region of <paramref name="source"/>'s mip 0 into a region of <paramref name="destination"/>'s, scaled and
+	/// converted between formats. Both are left in the copy's layouts, tracked.
+	/// </summary>
+	public void Blit( TextureHandle source, (int X, int Y, int Width, int Height) from, TextureHandle destination, (int X, int Y, int Width, int Height) to )
+	{
+		if ( source == destination ) throw new ArgumentException( "A texture can't be blitted into itself" );
+		PrepareCopy( source, destination );
+		List.Blit( source, from, destination, to, Filter.Linear );
+	}
+
 	// One mip and layer of a texture into another of it: the whole texture ready to be written, the source's mip and layer
 	// alone moved to be read for the copy and back, so the texture is left all in the tracked layout. One onto itself changes
 	// nothing
@@ -1326,6 +1337,26 @@ public sealed class GraphicsContext
 		Transition( image, ImageLayout.CopyDestination );
 		List.Blit( source, (0, 0, Math.Min( from.Width, to.Width ), Math.Min( from.Height, to.Height )), image, (0, 0, Math.Min( from.Width, to.Width ), Math.Min( from.Height, to.Height )), Filter.Nearest );
 		Transition( image, ImageLayout.Present );
+		layouts.Remove( image );
+	}
+
+	/// <summary>
+	/// Copy each source's mip 0 whole into an image owned outside the device (an OpenXR swap chain's, just acquired) at its
+	/// offset, raw: the formats have to be copy compatible. The image's contents are discarded first, so the sources should
+	/// cover it; it's left in <paramref name="leave"/> and isn't tracked after this.
+	/// </summary>
+	public void CopyToExternal( TextureHandle image, ImageLayout leave, ReadOnlySpan<(TextureHandle Source, int X, int Y)> sources )
+	{
+		EndScope();
+		foreach ( var (source, _, _) in sources ) Transition( source, ImageLayout.CopySource );
+		Track( image, ImageLayout.Undefined );
+		Transition( image, ImageLayout.CopyDestination );
+		foreach ( var (source, x, y) in sources )
+		{
+			var info = gpu.InfoOf( source );
+			List.CopyTextureRegion( source, image, 0, 0, x, y, info.Width, info.Height );
+		}
+		Transition( image, leave );
 		layouts.Remove( image );
 	}
 

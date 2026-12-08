@@ -474,6 +474,34 @@ public sealed unsafe partial class Device
 	}
 
 	/// <summary>
+	/// Register a 2D, single-layer colour image owned by an external API, with its Vulkan format. Its description must
+	/// match the image. The image can be used as a colour target or for copies, but not sampled or used as storage.
+	/// Layouts are not tracked; callers must provide explicit barriers and obey the owner's synchronisation rules.
+	/// </summary>
+	public TextureHandle AddExternalImage( ulong image, in TextureInfo info, int vkFormat )
+	{
+		if ( image == 0 ) throw new ArgumentException( "The external image must not be null", nameof( image ) );
+		if ( (VkFormat)vkFormat == VkFormat.Undefined ) throw new ArgumentException( "The external image format must not be undefined", nameof( vkFormat ) );
+		ArgumentOutOfRangeException.ThrowIfLessThan( info.Width, 1 );
+		ArgumentOutOfRangeException.ThrowIfLessThan( info.Height, 1 );
+		if ( info.Dimension != TextureDimension.Texture2D || info.Depth != 1 || info.Layers != 1 || info.Mips < 1 || info.Samples < 1 || info.Format.IsDepth() )
+			throw new ArgumentException( "The external image must be a 2D, single-layer colour image", nameof( info ) );
+		if ( (info.Usage & (TextureUsage.Sampled | TextureUsage.Storage | TextureUsage.DepthTarget)) != 0 )
+			throw new ArgumentException( "External images cannot be sampled, used as storage or as depth targets", nameof( info ) );
+		return AddExternalTexture( image, info, (VkFormat)vkFormat );
+	}
+
+	/// <summary>
+	/// Unregister an external image and destroy its attachment views, without destroying the image. The caller must
+	/// ensure the GPU has finished all work using it and its views before calling this method.
+	/// </summary>
+	public void RemoveExternalImage( TextureHandle texture )
+	{
+		if ( !Get( texture ).External ) throw new ArgumentException( "The texture is not an external image", nameof( texture ) );
+		RemoveExternalTexture( texture );
+	}
+
+	/// <summary>
 	/// A swap chain image as a texture: the swap chain owns the image, the device its views.
 	/// </summary>
 	internal TextureHandle AddExternalTexture( ulong image, in TextureInfo info, VkFormat format )
@@ -1065,14 +1093,16 @@ public sealed unsafe partial class Device
 	}
 
 	/// <summary>
-	/// Graphics layouts need independent sets when pipeline libraries are enabled, even for whole pipelines,
-	/// because AMD drivers otherwise misread push constants. Vulkan forbids that flag on compute layouts.
+	/// Graphics layouts use independent sets when pipeline libraries are enabled on non-NVIDIA devices, even for whole
+	/// pipelines, because AMD drivers otherwise misread push constants. Borealis passes the same full layout to every
+	/// shader library, so independent sets aren't required by Vulkan, and NVIDIA R615+ drivers mis-rank per-draw sets
+	/// against task-visible bindless/view sets when the flag is set. Vulkan forbids that flag on compute layouts.
 	/// </summary>
 	internal ulong PipelineLayout( BindingLayoutHandle[] sets, bool graphics )
 	{
 		if ( sets is { Length: > ShaderAbi.BindlessSet } ) throw new ArgumentException( $"Sets 0 to {ShaderAbi.BindlessSet - 1} are the pipeline's; set {ShaderAbi.BindlessSet} is the bindless table" );
 
-		var metadata = new PipelineSetLayouts( SetLayoutOf( sets, 0 ), SetLayoutOf( sets, 1 ), SetLayoutOf( sets, 2 ), SetLayoutOf( sets, 3 ), graphics && pipelineLibraries );
+		var metadata = new PipelineSetLayouts( SetLayoutOf( sets, 0 ), SetLayoutOf( sets, 1 ), SetLayoutOf( sets, 2 ), SetLayoutOf( sets, 3 ), graphics && independentSets );
 		var key = (Sets: (metadata.First.Handle, metadata.Second.Handle, metadata.Third.Handle, metadata.Fourth.Handle), metadata.Independent, PushStages: graphics ? StageAll : ComputePushStages);
 		PipelineLayoutSetsRead?.Invoke();
 		lock ( pipelineLayouts )
