@@ -403,12 +403,15 @@ internal static class GameDrawExtract
 		}
 	}
 
-	// The slots the object's flags say it draws in for a camera's own view, if it has none for it yet
+	// The slots the object's flags say it draws in for a camera's own view, if it has none for it yet: one a frame drew in the
+	// camera's own view counts whatever target that view went into (the window, a capture's texture: its Instance), and is
+	// told by this extract's hash, which the slot only takes after this
 	static void Predict( Slots slots, RenderAttributes key, int mainHash, ObjectFlags flags )
 	{
 		foreach ( var slot in slots.List )
 		{
-			if ( slot.Camera == key && slot.IsMainView ) return;
+			if ( slot.Camera != key ) continue;
+			if ( !slot.ViewKnown || slot.CubeFace < 0 && (slot.ViewHash == 0 || slot.ViewHash == mainHash) ) return;
 		}
 
 		if ( (flags & ObjectFlags.IsOpaque) != 0 ) slots.List.Add( new Slot { Camera = key, Layer = SceneLayerType.Opaque, MainHash = mainHash } );
