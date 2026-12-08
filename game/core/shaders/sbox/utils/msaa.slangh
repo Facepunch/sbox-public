@@ -4,23 +4,28 @@
 #include "sbox/classes/depth.slangh"
 struct MSAAUtils
 {
-    // A full-resolution gather uses lane offsets x=(0,1), y=(1,1), z=(1,0), w=(0,0).
+    // UV to feed a Gather on a non-MSAA full-res texture. Anchored a quarter texel off the
+    // quad boundary so the 2x2 quad selection is numerically stable, with this pixel's own
+    // texel on lane y and its up-left neighbours on x, z and w.
     static float2 GetGatherUv( float4 vPositionSs )
     {
-        return ( vPositionSs.xy ) * g_vInvViewportSize.xy;
+        return ( vPositionSs.xy - 0.25 ) * g_vInvViewportSize.xy;
     }
 
-    // At a pixel centre, lane w holds the current texel. Choose the lane closest in depth to the sample.
+    // Gets the gather lane to composite a non-MSAA texture into an MSAA buffer, for uv from GetGatherUv.
+    // This pixel's own texel (lane y), or at an MSAA edge the neighbour whose depth is closest.
     static int GetSampleIndex( float4 vPositionSs, float2 uv )
     {
-        float4 depthDiffs = abs( vPositionSs.z - g_tDepthChain.GatherRed( g_sBilinearClamp, uv ) );
+        // Viewmodels redraw in the 0.99-1 overlay slice, remap it to the actual depth range of the depth chain comparison
+        if ( g_flViewportMinZ >= 0.99 )
+            vPositionSs.z = RemapValClamped( vPositionSs.z, 0.99, 1.0, 0.02, 1.0 );
 
-        // Branchless argmin: pairwise tournament, index assembled as bit0 + 2*bit1
-        float2 sel  = step( depthDiffs.yw, depthDiffs.xz ); // winner within pairs (x,y) and (z,w)
-        float2 best = min( depthDiffs.xz, depthDiffs.yw );
-        float  pair = step( best.y, best.x );
+        float4 d = abs( vPositionSs.z - g_tDepthChain.GatherRed( g_sBilinearClamp, uv ) );
 
-        return (int)dot( float2( lerp( sel.x, sel.y, pair ), pair ), float2( 1, 2 ) );
+        // Branchless argmin, ties go to lane y
+        float2 bestD = min( d.xz, d.yw );
+        int2 bestI = d.yw <= d.xz ? int2( 1, 3 ) : int2( 0, 2 );
+        return bestD.y < bestD.x ? bestI.y : bestI.x;
     }
 
     // Samples a full-resolution single-channel texture, matching depth at MSAA edges.
