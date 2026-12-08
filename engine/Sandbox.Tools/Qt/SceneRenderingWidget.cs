@@ -563,13 +563,23 @@ public class SceneRenderingWidget : Frame
 	{
 		if ( !drawnWindow.BeginFrame( Color.Black ) ) return;
 
+		// The game's headset frame wraps the game view's, as it wraps the game window's (GameWindow.DrawWindow)
+		if ( drawsGame ) Sandbox.VR.VRSystem.BeginRenderFrame();
+
 		try
 		{
 			drawnScene.DrawRender( drawnCameras, default, drawnSize );
 		}
 		finally
 		{
-			drawnWindow.EndFrame( drawsGame ? Graphics.RenderOverlay : NoOverlay, screenshots: drawsGame );
+			try
+			{
+				drawnWindow.EndFrame( drawsGame ? Graphics.RenderOverlay : NoOverlay, screenshots: drawsGame );
+			}
+			finally
+			{
+				if ( drawsGame ) Sandbox.VR.VRSystem.EndRenderFrame();
+			}
 		}
 	}
 
