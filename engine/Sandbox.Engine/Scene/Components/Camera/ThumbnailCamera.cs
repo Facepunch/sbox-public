@@ -117,6 +117,9 @@ public sealed class ThumbnailCamera : Component
 		{
 			using var scope = scene.Push();
 			var (camera, bounds) = SetupScene( prefab, view, fieldOfView, fit, padding, zoom, focus, previewModel, drawSize.x / drawSize.y, positionOverride );
+
+			scene.EditorTick( 0, 0 );
+
 			var readback = camera.StartRenderToBitmapAsync( bitmap, drawSize, renderUI: false, skipReadbackIfIncomplete: false, cancellation );
 			return (readback, bounds, camera.WorldPosition, camera.WorldRotation);
 		}
@@ -156,7 +159,7 @@ public sealed class ThumbnailCamera : Component
 		else if ( fit )
 			camera.WorldPosition = FitPosition( bounds, camera.WorldRotation, fieldOfView, padding, zoom, focus, aspect );
 
-		SceneUtility.AddThumbnailLights( camera.WorldRotation, bounds );
+		SceneUtility.AddThumbnailLights( camera.WorldRotation, bounds, withRim: root.GetComponentsInChildren<ModelRenderer>().Any() );
 		camera.BackgroundColor = Color.Transparent;
 		return (camera, bounds);
 	}
@@ -170,6 +173,8 @@ public sealed class ThumbnailCamera : Component
 		{
 			using var scope = scene.Push();
 			var (camera, bounds) = SetupScene( prefab, view, fieldOfView, fit, padding, zoom, focus, previewModel, bitmap.Width / (float)bitmap.Height );
+
+			scene.EditorTick( 0, 0 );
 
 			camera.RenderToBitmap( bitmap );
 
