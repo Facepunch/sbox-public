@@ -67,7 +67,7 @@ internal sealed class CocoaMetalLayer : IDisposable
 	}
 
 	/// <summary>Cover the view, at the screen's pixel density.</summary>
-	public void Fit()
+	public void Fit( float? scale = null )
 	{
 		if ( layer == 0 ) return;
 
@@ -75,7 +75,8 @@ internal sealed class CocoaMetalLayer : IDisposable
 		Send( layer, sel_registerName( "setFrame:" ), bounds );
 
 		var window = Send( view, sel_registerName( "window" ) );
-		if ( window != 0 ) Send( layer, sel_registerName( "setContentsScale:" ), SendDouble( window, sel_registerName( "backingScaleFactor" ) ) );
+		if ( scale is { } s ) Send( layer, sel_registerName( "setContentsScale:" ), (double)s );
+		else if ( window != 0 ) Send( layer, sel_registerName( "setContentsScale:" ), SendDouble( window, sel_registerName( "backingScaleFactor" ) ) );
 	}
 
 	/// <summary>Take the layer off the view. The swap chain presenting to it is disposed first.</summary>

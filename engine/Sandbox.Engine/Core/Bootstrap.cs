@@ -196,9 +196,9 @@ internal static class Bootstrap
 			foreach ( var (name, now) in Borealis.Source2.Shaders.ShaderAliases.Moved ) NativeEngine.MaterialSystem2.SetShaderAlias( name, now );
 			Borealis.Source2.Shaders.ShaderAliases.Warn = message => Log.Info( message );
 
-			initializeWindow?.Invoke();
 			InitServices();
 			Graphics.Initialize( Graphics.ProcessDraws );
+			initializeWindow?.Invoke();
 			GameWindow.Current?.UpdateStartupProgress( 0.16f, "Loading the engine" );
 
 			// This also calls SetSynchronizationContext

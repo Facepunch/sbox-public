@@ -41,6 +41,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 		if ( native.Kind == Borealis.Sdl.SdlNativeWindow.Kinds.Cocoa )
 		{
 			metalLayer = CocoaMetalLayer.ForWindow( native.Window );
+			metalLayer.Fit( sdl.PixelDensity );
 			surface = SurfaceSource.Metal( metalLayer.Layer );
 		}
 		else
@@ -288,7 +289,7 @@ internal sealed partial class BorealisVulkanWindow : IDisposable
 		if ( pixelSize == Size && target is not null ) return true;
 
 		if ( pixelSize != Size ) swapChain?.Resize( (int)pixelSize.x, (int)pixelSize.y );
-		metalLayer?.Fit();
+		metalLayer?.Fit( sdl?.PixelDensity );
 		Size = pixelSize;
 		target?.Dispose();
 		target = Texture.CreateRenderTarget().WithSize( (int)pixelSize.x, (int)pixelSize.y ).WithFormat( ImageFormat.RGBA8888 ).Create( "Borealis.Vulkan window" );
