@@ -244,6 +244,9 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	[Rpc.Broadcast( NetFlags.HostOnly | NetFlags.Reliable )]
 	void CreateRagdoll( RagdollPush.Motion motion )
 	{
+		if ( Application.IsDedicatedServer )
+			return;
+
 		// Each peer builds the player corpse locally using the motion selected by the host.
 		var playerRenderer = Controller?.Renderer;
 		if ( !playerRenderer.IsValid() || !playerRenderer.Model.IsValid() )

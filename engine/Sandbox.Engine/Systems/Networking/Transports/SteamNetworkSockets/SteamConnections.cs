@@ -227,9 +227,16 @@ internal static partial class SteamNetwork
 
 		internal override void InternalClose( int closeCode, string closeReason )
 		{
+			var h = Handle;
+
 			base.InternalClose( closeCode, closeReason );
 
 			ReleaseAuthSession();
+
+			if ( h.Id != 0 )
+			{
+				Socket?.OnConnectionClosed( h, this );
+			}
 		}
 	}
 

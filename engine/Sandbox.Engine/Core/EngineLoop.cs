@@ -376,6 +376,11 @@ internal static class EngineLoop
 		//
 		Project.Tick();
 
+		if ( Application.IsHeadless )
+		{
+			SceneWorld.RunEndOfFrameDeletes();
+		}
+
 		//
 		// Free anything that needs to be disposed of at end of frame, and render targets: once the render thread has drawn
 		// the frame handed to it, when it draws one

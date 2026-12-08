@@ -439,7 +439,7 @@ internal partial class NetworkSystem
 
 		CloseSockets();
 
-		foreach ( var c in _connections )
+		foreach ( var c in _connections.ToArray() )
 		{
 			c.Close( 0, "Disconnect" );
 		}

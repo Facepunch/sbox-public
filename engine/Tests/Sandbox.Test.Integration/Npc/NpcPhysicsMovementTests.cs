@@ -74,6 +74,21 @@ public class NpcPhysicsMovementTests
 		Assert.IsTrue( npc.WorldRotation.Up.z > 0.999f, "Upright" );
 	}
 
+	// A slow walk still gets ahead of friction
+	[TestMethod]
+	public async Task WalksSlowlyAtItsSpeed()
+	{
+		var scene = await Ground();
+		using var scope = scene.Push();
+		var npc = Standing( scene, new Vector3( -300, 0, 0 ) );
+
+		Navigation( npc ).MoveTo( new Vector3( 300, 0, 0 ), 10, 60 );
+		var fastest = 0f;
+		Run( scene, () => Arrived( npc ), "arrived", ticks: 1200, each: () => fastest = MathF.Max( fastest, Body( npc ).Velocity.WithZ( 0 ).Length ) );
+
+		Assert.IsTrue( fastest > 55, $"Friction held it to {fastest} of 60" );
+	}
+
 	// Risers its box can't climb by itself: it steps up them
 	[TestMethod]
 	public async Task ClimbsStairs()
