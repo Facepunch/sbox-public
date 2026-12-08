@@ -143,6 +143,9 @@ public sealed class MultiChannelBuffer : IDisposable
 			_buffers.Get( new AudioChannel( i ) ).HardLimit();
 	}
 
+	/// <summary>Whether the device's mix is in the format a video recorder takes: stereo, 4 bytes a sample.</summary>
+	internal static bool Recordable => g_pAudioDevice.IsValid() && g_pAudioDevice.BytesPerSample() == 4 && g_pAudioDevice.ChannelCount() == 2;
+
 	/// <summary>
 	/// Send to device output
 	/// </summary>
@@ -154,7 +157,7 @@ public sealed class MultiChannelBuffer : IDisposable
 		g_pAudioDevice.SendOutput( _native );
 
 		// If we are recording a screencapture we also need to send the buffer to the movie recorder
-		if ( ScreenRecorder.IsRecording() && g_pAudioDevice.BytesPerSample() == 4 && g_pAudioDevice.ChannelCount() == 2 )
+		if ( ScreenRecorder.IsRecording() && Recordable )
 		{
 			ScreenRecorder.RecordAudioSample( _native );
 		}

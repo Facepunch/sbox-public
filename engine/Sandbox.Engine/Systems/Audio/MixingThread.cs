@@ -278,11 +278,14 @@ static class MixingThread
 		{
 			lock ( _lockObject )
 			{
-				// Reuse the current snapshot until main publishes a new one.
-				if ( (Volatile.Read( ref _readySlot ) & FreshSnapshot) != 0 )
-					_activeMixSlot = Interlocked.Exchange( ref _readySlot, _activeMixSlot ) & ~FreshSnapshot;
+				if ( _captured )
+				{
+					_silence.SendToOutput();
+					return;
+				}
 
-				Mix( _snapshots[_activeMixSlot] );
+				Mix( LatestSnapshot() );
+				_mixOutput.SendToOutput();
 			}
 		}
 		catch ( Exception e )
@@ -297,6 +300,48 @@ static class MixingThread
 		// Drain disposal queues after mixing so objects are valid for the duration of the mix.
 		DrainQueues();
 		Volatile.Write( ref _mixes, _mixes + 1 );
+	}
+
+	static bool _captured;
+	static readonly MultiChannelBuffer _silence = new( AudioEngine.ChannelCount );
+
+	/// <summary>
+	/// While a video writer records the game's sound through <see cref="MixTo"/>, the device is sent silence instead of
+	/// mixing, so every buffer of sound goes to the recording.
+	/// </summary>
+	internal static void SetCaptured( bool captured )
+	{
+		lock ( _lockObject )
+		{
+			_silence.Silence();
+			_captured = captured;
+		}
+	}
+
+	/// <summary>
+	/// Mix the next buffer to <paramref name="output"/> instead of the device, for a video writer recording the game
+	/// audio with <see cref="SetCaptured"/> on.
+	/// </summary>
+	internal static void MixTo( Action<CAudioMixDeviceBuffers> output )
+	{
+		lock ( _lockObject )
+		{
+			Mix( LatestSnapshot() );
+			output( _mixOutput._native );
+		}
+
+		DrainQueues();
+		Volatile.Write( ref _mixes, _mixes + 1 );
+	}
+
+	/// <summary>The snapshot to mix: main's newest if it published one, else the current one again. Under the lock.</summary>
+	[System.Runtime.CompilerServices.MethodImpl( System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining )]
+	static VoiceFrameSnapshot LatestSnapshot()
+	{
+		if ( (Volatile.Read( ref _readySlot ) & FreshSnapshot) != 0 )
+			_activeMixSlot = Interlocked.Exchange( ref _readySlot, _activeMixSlot ) & ~FreshSnapshot;
+
+		return _snapshots[_activeMixSlot];
 	}
 
 	static readonly MultiChannelBuffer _mixOutput = new( AudioEngine.ChannelCount );
@@ -320,7 +365,6 @@ static class MixingThread
 		_mixOutput.MixFrom( Mixer.Master.Output, snapshot.MasterVolume );
 		_limiter.Process( _mixOutput );
 		_mixOutput.HardLimit();
-		_mixOutput.SendToOutput();
 	}
 
 	/// <summary>
