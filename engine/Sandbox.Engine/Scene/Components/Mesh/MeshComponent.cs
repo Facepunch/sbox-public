@@ -237,24 +237,33 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 	void UpdateMesh( bool immediate = false )
 	{
 		// In game only a collision type change does anything, and this runs every frame for every mesh
-		if ( Scene?.IsEditor != true && (_builtMesh is null || _builtCollision == Collision) ) return;
+		var editor = Scene?.IsEditor == true;
+		if ( !editor && (_builtMesh is null || _builtCollision == Collision) ) return;
+
+		var mesh = Mesh;
+		var rebuild = (editor && (_builtMesh != mesh || mesh?.IsDirty == true)) || mesh?.IsLightmapDirty == true;
+		var collision = !rebuild && _builtMesh is not null && _builtCollision != Collision;
+		var vertexData = !rebuild && !collision && editor && mesh?.IsVertexDataDirty == true;
+
+		// Nearly every frame there is nothing to do, and the body check below is a cache miss per mesh
+		if ( !rebuild && !collision && !vertexData ) return;
 		if ( !Active || !PhysicsBody.IsValid() ) return;
 
-		if ( (Scene.IsEditor && (_builtMesh != Mesh || Mesh?.IsDirty == true)) || Mesh?.IsLightmapDirty == true )
+		if ( rebuild )
 		{
 			RebuildRenderMesh();
 		}
-		else if ( _builtMesh is not null && _builtCollision != Collision )
+		else if ( collision )
 		{
 			SetModel( _builtMesh.CreateModel( Collision ) );
 		}
-		else if ( Scene.IsEditor && Mesh?.IsVertexDataDirty == true )
+		else
 		{
 			// Publishing a paint preview creates a render model. Coalesce fast brush
 			// updates without dropping dirty vertices or delaying an explicit rebuild.
 			if ( !immediate && !_nextPaintPreview ) return;
 
-			if ( Mesh.UpdateVertexData( Model ) is { } painted )
+			if ( mesh.UpdateVertexData( Model ) is { } painted )
 			{
 				_nextPaintPreview = 1f / 60f;
 				_paintedModel = painted;
