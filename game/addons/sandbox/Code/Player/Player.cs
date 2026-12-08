@@ -77,6 +77,8 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	/// </summary>
 	public bool WantsHideHud => HiddenHud != HudElement.None;
 
+	bool IsSeatBlocked => Controller.Hovered.IsValid() && Controller.Hovered.GetComponent<ISitTarget>() is not null && IsHeld( GameObject );
+
 	/// <summary>
 	/// What pressing use would do to the thing the player is looking at, or null if there's nothing to show.
 	/// The HUD shows it below the crosshair
@@ -85,7 +87,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	{
 		get
 		{
-			if ( !Controller.IsValid() || Controller.Tooltips.Count == 0 ) return null;
+			if ( !Controller.IsValid() || Controller.Tooltips.Count == 0 || IsSeatBlocked ) return null;
 
 			var hint = Controller.Tooltips[0];
 			if ( string.IsNullOrWhiteSpace( hint.Title ) && string.IsNullOrWhiteSpace( hint.Icon ) ) return null;
@@ -422,6 +424,9 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 			return;
 
 		var seated = _cachedSeat is not null;
+
+		if ( !seated && Input.Pressed( "use" ) && IsSeatBlocked )
+			Input.Clear( "use" );
 
 		if ( seated )
 			PressSeatedGamepad();
