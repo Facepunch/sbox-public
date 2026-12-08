@@ -8,30 +8,32 @@ public class FastTextureWindow : Window
 	public MeshFace[] MeshFaces { get; private set; }
 	private List<Vector2[]> OriginalUVs { get; set; } = new();
 	private List<Material> OriginalMaterials { get; set; } = new();
-	public RectView _RectView { get; private set; }
+	public RectView _RectView => RectView;
+	private Material PreviewMaterial;
 
 	private IDisposable _undoScope;
 	private (Vector2 Min, Vector2 Max)? _savedRectBounds = null;
 
-	public FastTextureWindow() : base()
+	public FastTextureWindow() : base( isFastTextureTool: true )
 	{
 		Size = new Vector2( 700, 850 );
-		Settings.IsFastTextureTool = true;
 	}
 
 	protected override void BuildDock()
 	{
-		_RectView = new RectView( this );
-		_RectView.Layout = Layout.Column();
-		_RectView.Layout.Margin = 0;
-		_RectView.Layout.Spacing = 0;
+		RectView = new RectView( this );
+		RectView.Layout = Layout.Column();
+		RectView.Layout.Margin = 0;
+		RectView.Layout.Spacing = 0;
 
 		var toolbar = new RectViewToolbar( this );
-		_RectView.Layout.Add( toolbar );
+		RectView.Layout.Add( toolbar );
 
-		_RectView.Layout.AddStretchCell();
+		RectView.Layout.AddStretchCell();
 
-		Canvas = _RectView;
+		Canvas = RectView;
+		if ( PreviewMaterial is not null )
+			RectView.SetMaterial( PreviewMaterial );
 
 		ToolBar.Visible = false;
 		MenuBar.Visible = false;
@@ -92,7 +94,7 @@ public class FastTextureWindow : Window
 			}
 		}
 
-		Settings.FastTextureSettings.Load();
+		SetPreviewMaterial( material ?? OriginalMaterials.FirstOrDefault() );
 
 		var savedMin = Settings.FastTextureSettings.SavedRectMin;
 		var savedMax = Settings.FastTextureSettings.SavedRectMax;
@@ -130,9 +132,6 @@ public class FastTextureWindow : Window
 
 		// Restore original mapping mode (this will trigger OnMappingModeChanged which handles the rest)
 		Settings.FastTextureSettings.Mapping = originalMapping;
-
-		Settings.ReferenceMaterial = material?.ResourcePath;
-		_RectView?.SetMaterial( material );
 	}
 
 	protected override void InitRectanglesFromMeshFaces()
@@ -191,8 +190,7 @@ public class FastTextureWindow : Window
 	protected override void OnReferenceChanged( Asset asset )
 	{
 		var material = asset?.LoadResource<Material>();
-		Settings.ReferenceMaterial = material?.ResourcePath;
-		_RectView?.SetMaterial( material );
+		SetPreviewMaterial( material );
 
 		if ( MeshFaces != null )
 		{
@@ -202,6 +200,15 @@ public class FastTextureWindow : Window
 			}
 		}
 	}
+
+	private void SetPreviewMaterial( Material material )
+	{
+		PreviewMaterial = material;
+		Settings.ReferenceMaterial = material?.ResourcePath;
+		RefreshPreview();
+	}
+
+	internal void RefreshPreview() => RectView.SetMaterial( PreviewMaterial );
 
 	public override void OnFastTextureSettingsChanged()
 	{
@@ -294,7 +301,7 @@ public class FastTextureWindow : Window
 	[Shortcut( "editor.fasttexture.resetuvs", "Shift+R" )]
 	public void ResetUVs()
 	{
-		_RectView?.ResetUV();
+		RectView?.ResetUV();
 		Update();
 	}
 
@@ -343,6 +350,7 @@ public class RectViewToolbar : Widget
 		if ( Settings != null )
 		{
 			_lastScaleMode = Settings.ScaleMode;
+			_lastTiledMode = Settings.TileMode;
 			Settings.OnSettingsChanged += OnSettingsChanged;
 			Settings.OnMappingChanged += OnSettingsChanged;
 		}
@@ -497,7 +505,6 @@ public class RectViewToolbar : Widget
 
 				// Repeat Mode Segment
 				var repeatSeg = new SegmentedControl();
-				repeatSeg.Enabled = Settings.ScaleMode != ScaleMode.Fit || Settings.ScaleMode != ScaleMode.WorldScale;
 				repeatSeg.AddOption( "Aspect", "crop_free" );
 				repeatSeg.AddOption( "Repeat", "repeat" );
 
@@ -570,7 +577,7 @@ public class RectViewToolbar : Widget
 						2 => DebugMode.Normals,
 						_ => DebugMode.Default
 					};
-					Window._RectView?.SetMaterial( Material.Load( Window.Settings.ReferenceMaterial ) );
+					Window.RefreshPreview();
 				};
 
 				layout.Add( debugview );

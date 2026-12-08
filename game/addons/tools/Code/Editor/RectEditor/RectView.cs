@@ -21,7 +21,8 @@ public class RectView : Widget
 	private Document Document => Session.Document;
 
 	private Rect DrawRect;
-	internal Pixmap SourceImage;
+	internal Vector2 ImageSize { get; private set; } = new Vector2( 512 );
+	private Pixmap SourceImage;
 	private Pixmap ScaledImage;
 	private DragState DragState;
 	private Vector2 DragStartPos;
@@ -618,26 +619,21 @@ public class RectView : Widget
 	public void SetMaterial( Material material )
 	{
 		SourceImage = null;
-		ScaledImage = null;
+		var texture = material?.FirstTexture ?? material?.GetTexture( "g_tColor" );
+		ImageSize = texture?.Size ?? new Vector2( 512 );
+		if ( material is not null )
+		{
+			// The camera needs at least two pixels per axis, even for a one-pixel texture.
+			RenderMaterial( material, Vector2.Max( ImageSize, new Vector2( 2 ) ) );
+		}
 
-		if ( material is null )
-			return;
-
-		var texture = material.FirstTexture;
-		if ( texture is null )
-			return;
-
-		RenderMaterial( material, texture.Size );
-
-		if ( SourceImage is null )
-			return;
-
+		DrawRect = GetDrawRect();
 		UpdateScaledBackgroundImage();
 
 		if ( Session.Settings.IsFastTextureTool )
-		{
 			DrawRectUv();
-		}
+
+		Update();
 	}
 
 	void RenderMaterial( Material material, Vector2 size )
@@ -732,7 +728,6 @@ public class RectView : Widget
 			UvAssetRects.Add( new Rect( minUv, maxUv - minUv ) );
 		}
 
-		Update();
 	}
 
 	private void UpdateScaledBackgroundImage()
@@ -850,7 +845,7 @@ public class RectView : Widget
 	public Vector2 UVToPixel( Vector2 uv )
 	{
 		var transformedUV = (uv - ViewRect.TopLeft) / ViewRect.Size;
-		return new Vector2( (int)((transformedUV.x * DrawRect.Width) + DrawRect.Left), (int)((transformedUV.y * DrawRect.Height) + DrawRect.Top) );
+		return DrawRect.TopLeft + transformedUV * DrawRect.Size;
 	}
 
 	public Vector2 PixelToUV( Vector2 pixel )
@@ -868,10 +863,8 @@ public class RectView : Widget
 			return new Vector2( mappingWidth / spacing, mappingHeight / spacing );
 		}
 
-		var width = SourceImage is null ? 512 : System.Math.Max( (int)SourceImage.Width, 1 );
-		var height = SourceImage is null ? 512 : System.Math.Max( (int)SourceImage.Height, 1 );
 		var gridSize = Math.Max( 1, Session.Settings.GridSize );
-		return new Vector2( Math.Max( 1, width / gridSize ), Math.Max( 1, height / gridSize ) );
+		return new Vector2( Math.Max( 1, (int)ImageSize.x / gridSize ), Math.Max( 1, (int)ImageSize.y / gridSize ) );
 	}
 
 	public Document.Rectangle GetFirstRectangleUnderCursor()
@@ -1308,41 +1301,14 @@ public class RectView : Widget
 		var toolbarHeight = (int)GetToolbarHeight();
 		var topOffset = margin + toolbarHeight;
 
-		var imageSize = SourceImage is null ? 0 : SourceImage.Size;
-		var widgetWidth = System.Math.Max( (int)Width - (margin * 2), 128 );
-		var widgetHeight = System.Math.Max( (int)Height - margin - topOffset, 128 );
-		var imageWidth = System.Math.Max( (int)imageSize.x, 1 );
-		var imageHeight = System.Math.Max( (int)imageSize.y, 1 );
+		var imageSize = ImageSize;
+		var widgetWidth = Math.Max( (int)Width - margin * 2, 128 );
+		var widgetHeight = Math.Max( (int)Height - margin - topOffset, 128 );
+		var scale = Math.Min( widgetWidth / imageSize.x, widgetHeight / imageSize.y );
 
-		int drawWidth;
-		int drawHeight;
-
-		if ( (imageWidth > 0) && (imageHeight > 0) )
-		{
-			var aspect = imageWidth / (float)imageHeight;
-			var relativeWidth = (int)(widgetWidth / System.MathF.Max( aspect, 1.0f ));
-			var relativeHeight = (int)(widgetHeight * System.MathF.Min( aspect, 1.0f ));
-
-			if ( relativeWidth <= relativeHeight )
-			{
-				drawWidth = widgetWidth;
-				drawHeight = widgetWidth * imageHeight / imageWidth;
-			}
-			else
-			{
-				drawHeight = widgetHeight;
-				drawWidth = widgetHeight * imageWidth / imageHeight;
-			}
-		}
-		else
-		{
-			var drawSize = System.Math.Min( widgetWidth, widgetHeight );
-			drawHeight = drawSize;
-			drawWidth = drawSize;
-		}
-
-		drawWidth = drawWidth / drawSnapSize * drawSnapSize;
-		drawHeight = drawHeight / drawSnapSize * drawSnapSize;
+		// Snap to the drawing grid, keeping narrow atlas strips visible and pickable.
+		var drawWidth = Math.Max( 1, (int)(imageSize.x * scale / drawSnapSize) * drawSnapSize );
+		var drawHeight = Math.Max( 1, (int)(imageSize.y * scale / drawSnapSize) * drawSnapSize );
 
 		var leftOffset = margin + (widgetWidth - drawWidth) / 2;
 		var verticalOffset = topOffset + (widgetHeight - drawHeight) / 2;
