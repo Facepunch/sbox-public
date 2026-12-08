@@ -9,7 +9,7 @@ namespace CodeUpgraderTests;
 /// </summary>
 static class TestReferences
 {
-	public static ReferenceAssemblies None { get; } = new( "net10.0" );
+	public static ReferenceAssemblies None { get; } = new( "net11.0" );
 
 	public static void AddTo( SolutionState state )
 	{

@@ -295,11 +295,11 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 		var framework = Path.Combine( dotnetRoot, "shared", "Microsoft.NETCore.App" );
 		var source = Directory.Exists( framework )
 			? Directory.GetDirectories( framework )
-				// TryParse, not the constructor: prerelease folder names (10.0.0-rc.1.25451.107) are not a
+				// TryParse, not the constructor: prerelease folder names (11.0.0-rc.1.26425.128) are not a
 				// Version and would throw out of the whole enumeration rather than fall through to the
 				// error below.
 				.Select( d => Version.TryParse( Path.GetFileName( d ), out var v ) ? new { Dir = d, Version = v } : null )
-				.Where( x => x is not null && x.Version.Major == 10 )
+				.Where( x => x is not null && x.Version.Major == 11 )
 				.OrderBy( x => x.Version )
 				.LastOrDefault()
 				?.Dir

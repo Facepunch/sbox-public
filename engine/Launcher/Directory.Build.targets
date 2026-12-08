@@ -27,4 +27,17 @@
 			<FilesToBundle Remove="@(LauncherExternalAsset)" />
 		</ItemGroup>
 	</Target>
+
+	<!-- .NET 11 leaves extensionless files out of the bundle unless they're key outputs. The SDK marks the
+	     build apphost as one but not AppHostForPublishIntermediatePath, so on Linux the bundler gets no host
+	     and fails with "Must specify exactly one entry for the host binary". -->
+	<Target Name="MarkLauncherPublishAppHost"
+		AfterTargets="ComputeResolvedFilesToPublishList"
+		Condition="'$(PublishSingleFile)' == 'true' and '$(AppHostForPublishIntermediatePath)' != ''">
+		<ItemGroup>
+			<ResolvedFileToPublish Condition="'%(Identity)' == '$(AppHostForPublishIntermediatePath)'">
+				<IsKeyOutput>true</IsKeyOutput>
+			</ResolvedFileToPublish>
+		</ItemGroup>
+	</Target>
 </Project>

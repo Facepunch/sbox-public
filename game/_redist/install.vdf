@@ -2,9 +2,9 @@
 {
 	"Run Process"
 	{
-		"DotNetRuntime1000"
+		"DotNetRuntime1100"
 		{
-			"Process 1"     "%INSTALLDIR%\\_redist\\dotnet-runtime-10.0.0-win-x64.exe"
+			"Process 1"     "%INSTALLDIR%\\_redist\\dotnet-runtime-11.0.0-win-x64.exe"
 			"Command 1"     "/passive /install"
 			"NoCleanUp"     "1"
 		}

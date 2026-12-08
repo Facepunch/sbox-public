@@ -457,7 +457,7 @@ namespace Sandbox
 					continue;
 				}
 
-				if ( curVal is null ) continue;
+				if ( curVal is null || Upgraders.UpgraderGroup.IsRuntimeContinuation( curVal ) ) continue;
 
 				if ( staticField.TryGetBackedProperty( out var staticProperty ) )
 				{
