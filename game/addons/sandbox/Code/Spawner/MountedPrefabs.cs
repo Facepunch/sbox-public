@@ -24,7 +24,7 @@ public static class MountedPrefabs
 			? mount.GetAll( Sandbox.Mounting.ResourceType.PrefabFile ).Where( x => x.Tags.Contains( tag ) )
 			: [];
 
-	const string WithoutCookie = "spawnmenu.mounts.without";
+	static string WithoutCookie => $"spawnmenu.mounts.without.{Application.Version}";
 	static HashSet<string> _without;
 
 	/// <summary>
