@@ -54,6 +54,12 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 				Directory.CreateDirectory( managedDir );
 			}
 
+			// ReadyToRun images of the bin/managed IL; only a Windows Retail build makes them again.
+			// The launchers check an image matches its IL, this keeps them from piling up.
+			string readyToRunDir = Path.Combine( rootDir, "game", "bin", "win64", "managed" );
+			if ( Directory.Exists( readyToRunDir ) )
+				Directory.Delete( readyToRunDir, true );
+
 			Log.Info( "Step 5: Build Managed" );
 			BuildDisplay.Status( "Build managed engine" );
 			if ( !Utility.RunDotnetCommand( engineDir, "build -c Release Sandbox-Engine.slnx -p:TreatWarningsAsErrors=true" ) )

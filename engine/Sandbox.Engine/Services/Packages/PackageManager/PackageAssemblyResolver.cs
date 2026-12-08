@@ -157,6 +157,11 @@ sealed class PackageAssemblyResolver : IAssemblyImageResolver
 		{
 			var gamePath = Path.GetDirectoryName( GetType().Assembly.Location );
 			testPath = Path.Combine( gamePath, dllName );
+
+			// Sandbox.Engine can be a ReadyToRun image from bin/<platform>/managed, beside only the other images
+			// (LauncherEnvironment). The rest are in bin/managed.
+			if ( !File.Exists( testPath ) )
+				testPath = Path.GetFullPath( Path.Combine( gamePath, "..", "..", "managed", dllName ) );
 		}
 
 		if ( !File.Exists( testPath ) )

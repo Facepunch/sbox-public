@@ -2,6 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <ManagedDir Condition="'$(ManagedDir)' == ''">$(MSBuildThisFileDirectory)../../../game/bin/managed</ManagedDir>
+    <!-- bin/managed ships to every platform, so its IL stays. The launchers load these images in its place (LauncherEnvironment). -->
+    <ReadyToRunDir Condition="'$(ReadyToRunDir)' == ''">$(MSBuildThisFileDirectory)../../../game/bin/win64/managed</ReadyToRunDir>
     <PublishReadyToRun>true</PublishReadyToRun>
     <SelfContained>false</SelfContained>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
@@ -17,6 +19,6 @@
     <PublishReadyToRunExclude Include="@(ManagedDependency->'%(Filename)%(Extension)');$(AssemblyName).dll" />
   </ItemGroup>
   <Target Name="StageReadyToRunFiles" AfterTargets="Publish">
-    <Copy SourceFiles="@(ReadyToRunFile->'$(PublishDir)/%(Identity)')" DestinationFolder="$(ManagedDir)" />
+    <Copy SourceFiles="@(ReadyToRunFile->'$(PublishDir)/%(Identity)')" DestinationFolder="$(ReadyToRunDir)" />
   </Target>
 </Project>
