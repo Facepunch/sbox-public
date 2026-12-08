@@ -15,7 +15,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 			if ( clean )
 			{
 				BuildDisplay.Status( "Clean managed projects" );
-				if ( !Utility.RunDotnetCommand( engineDir, "clean" ) )
+				if ( !Utility.RunDotnetCommand( engineDir, "clean -c Release Sandbox-Engine.slnx" ) )
 					return ExitCode.Failure;
 			}
 			else

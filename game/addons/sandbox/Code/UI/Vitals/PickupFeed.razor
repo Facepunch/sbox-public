@@ -26,13 +26,27 @@
 
         Style.Right = Hud.MarginLength;
         Style.Bottom = Length.Pixels( Hud.VitalsTop * ScaleFromScreen );
-        Height = Hud.IsVisible( HudElement.Pickups ) && VisibleNotices().Any() ? Box.Rect.Height : 0;
+        Height = Hud.IsVisible( HudElement.Pickups ) && HasVisibleNotices() ? Box.Rect.Height : 0;
     }
 
     public override void OnDeleted()
     {
         base.OnDeleted();
         Height = 0;
+    }
+
+    bool HasVisibleNotices()
+    {
+        var inventory = Player.FindLocalPlayer()?.GetComponent<PlayerInventory>();
+        if ( !inventory.IsValid() ) return false;
+
+        var notices = inventory.PickupNotices;
+        for ( int i = 0; notices.Count > i; i++ )
+        {
+            if ( notices[i].ExpiresAt > RealTime.Now ) return true;
+        }
+
+        return false;
     }
 
     IEnumerable<PlayerInventory.PickupNotice> VisibleNotices()

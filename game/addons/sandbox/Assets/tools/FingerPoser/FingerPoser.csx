@@ -331,11 +331,11 @@ public sealed class FingerPoser : ToolMode, ICustomSettingsSheet
 	/// </summary>
 	public static BoneCollection.Bone FindHand( Model model, bool left )
 	{
-		var side = left ? "L" : "R";
 		var bones = model?.Bones;
-		return bones?.GetBone( $"hand_{side}" ) ?? bones?.GetBone( $"bip_hand_{side}" )
-			?? bones?.GetBone( $"ValveBiped.Bip01_{side}_Hand" ) ?? bones?.GetBone( $"ValveBiped_Bip01_{side}_Hand" )
-			?? bones?.GetBone( $"Bip01_{side}_Hand" );
+		return bones?.GetBone( left ? "hand_L" : "hand_R" ) ?? bones?.GetBone( left ? "bip_hand_L" : "bip_hand_R" )
+			?? bones?.GetBone( left ? "ValveBiped.Bip01_L_Hand" : "ValveBiped.Bip01_R_Hand" )
+			?? bones?.GetBone( left ? "ValveBiped_Bip01_L_Hand" : "ValveBiped_Bip01_R_Hand" )
+			?? bones?.GetBone( left ? "Bip01_L_Hand" : "Bip01_R_Hand" );
 	}
 
 	/// <summary>
@@ -344,9 +344,9 @@ public sealed class FingerPoser : ToolMode, ICustomSettingsSheet
 	public static BoneCollection.Bone FindJoint( Model model, BoneCollection.Bone hand, bool left, int finger, int joint )
 	{
 		var side = left ? "L" : "R";
-		if ( hand.IsNamed( $"hand_{side}" ) || hand.IsNamed( $"bip_hand_{side}" ) )
+		if ( hand.IsNamed( left ? "hand_L" : "hand_R" ) || hand.IsNamed( left ? "bip_hand_L" : "bip_hand_R" ) )
 		{
-			var prefix = hand.IsNamed( $"hand_{side}" ) ? "finger" : "bip";
+			var prefix = hand.IsNamed( left ? "hand_L" : "hand_R" ) ? "finger" : "bip";
 			return model.Bones.GetBone( $"{prefix}_{FingerNames[finger]}_{joint}_{side}" );
 		}
 

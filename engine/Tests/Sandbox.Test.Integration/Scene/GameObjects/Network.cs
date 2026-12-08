@@ -1220,7 +1220,14 @@ public class NetworkTest
 		var previousTasks = LoadingScreen.Tasks.ToList();
 		using var restoreTasks = new Sandbox.Utility.DisposeAction( () => LoadingScreen.UpdateLoadingTasks( previousTasks ) );
 
-		var msg = new LoadSceneSnapshotMsg { Snapshot = SnapshotMsg.Create() };
+		var loadId = Guid.NewGuid();
+		var sceneId = Game.ActiveScene.Id;
+		peers.Client.Messages.Clear();
+		peers.Client.SendMessage( new LoadSceneBeginMsg { Id = loadId, SceneId = sceneId, MountedVPKs = [] } );
+		peers.ProcessMessages();
+		Assert.IsNull( Game.ActiveScene, "The matching scene-load begin must be processed before its snapshot" );
+
+		var msg = new LoadSceneSnapshotMsg { Id = loadId, SceneId = sceneId, Snapshot = SnapshotMsg.Create() };
 		var handling = SceneNetworkSystem.Instance.OnLoadSceneSnapshotMsg( msg, peers.Host, default );
 
 		// Keep WaitForLoading inside WhenAny until we cancel the scene's task source.
