@@ -92,6 +92,9 @@ partial class Compiler
 
 			var archive = await Task.Run( () => BuildArchive( output ) );
 
+			if ( output.Diagnostics.Any( x => x.Severity == DiagnosticSeverity.Error ) )
+				return;
+
 			// Build a list of references, waiting for other compilers to finish if needed
 
 			var refs = await BuildReferencesAsync( archive );
@@ -210,7 +213,7 @@ partial class Compiler
 		//
 		// Syntax trees
 		//
-		GetSyntaxTree( archive, parseOptions );
+		GetSyntaxTree( archive, parseOptions, output );
 		AddProvidedFiles( archive );
 
 		if ( GetGeneratedCode( parseOptions ) is SyntaxTree generated )
@@ -249,6 +252,11 @@ partial class Compiler
 			.. ProcessRazorFiles(archive, output), // processed razor files
 			.. ProcessSurfaceFiles( archive ), // a typed class per Slang surface
 		];
+
+		if ( output.Diagnostics.Any( x => x.Severity == DiagnosticSeverity.Error ) )
+		{
+			return;
+		}
 
 		CSharpCompilation compiler = null;
 		var sourceUpgraded = false;
