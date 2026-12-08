@@ -665,17 +665,26 @@ public sealed partial class BakedLightmap : ISceneCompile
 	{
 		// Fit whole cells so adjacent probes are at least ProbeSpacing units apart.
 		var cells = extent / ProbeSpacing;
+		if ( !cells.IsFinite )
+			throw new InvalidOperationException( "The probe volume bounds are not finite." );
+
 		const int maxVolumeDimension = 2048;
 		var layers = fog ? 1 : ProbeAxes.Length;
-		if ( !cells.IsFinite || cells.x >= maxVolumeDimension + 1 || cells.y >= maxVolumeDimension + 1 || cells.z >= maxVolumeDimension / layers + 1 )
-			throw new InvalidOperationException( "The probe grid exceeds the volume texture dimensions. Increase Probe Spacing or reduce the volume bounds." );
-
-		var size = (Vector3Int)Vector3.Max( cells, 1 );
-		var count = (long)size.x * size.y * size.z;
 
 		// The resolve dispatch has 64 probes per group. Tracing needs six luxels per probe, including fog.
-		if ( count > 65535L * 64 || placedLuxels + count * ProbeAxes.Length > MaxLuxels )
-			throw new InvalidOperationException( "The probe grid is too large to bake. Increase Probe Spacing or reduce the volume bounds." );
+		var budget = Math.Min( 65535L * 64, (MaxLuxels - placedLuxels) / ProbeAxes.Length );
+		if ( budget < 1 )
+			throw new InvalidOperationException( "The lightmap leaves no room for light probes. Lower the Size or raise the luxel size." );
+
+		// Too big for the texture or the trace buffer: spread the same bounds over fewer probes, as Hammer caps a volume's cells
+		var requested = cells;
+		while ( cells.x >= maxVolumeDimension + 1 || cells.y >= maxVolumeDimension + 1 || cells.z >= maxVolumeDimension / layers + 1
+			|| (long)Math.Max( cells.x, 1 ) * Math.Max( cells.y, 1 ) * Math.Max( cells.z, 1 ) > budget )
+			cells *= 0.9f;
+
+		var size = (Vector3Int)Vector3.Max( cells, 1 );
+		if ( cells != requested )
+			Log.Warning( $"Lightmap: too many light probes at a spacing of {ProbeSpacing} units, using {size.x}x{size.y}x{size.z}. Raise Probe Spacing or shrink the volume to choose." );
 
 		return size;
 	}
