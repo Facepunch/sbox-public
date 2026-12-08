@@ -152,8 +152,8 @@ internal partial class ShadowMapper
 	/// <summary>
 	/// Lit shaders read each cascade's min/max depth tiles before the sun's shadow filter, and skip it where the receiver is
 	/// nearer the sun than every caster the filter reaches or behind all of them: the filter's own answer there. Off by
-	/// default: the read costs every receiver more than the few it lets through save, as the filter's own central taps
-	/// decide most receivers first (<c>SampleShadowTentCentre</c>). Cascades that drew nothing are flagged either way.
+	/// default: a lit slope's own depth varies across a tile by more than the bias, so few receivers pass. Cascades that
+	/// drew nothing are flagged either way.
 	/// </summary>
 	internal static bool CascadeTiles { get; set; }
 
