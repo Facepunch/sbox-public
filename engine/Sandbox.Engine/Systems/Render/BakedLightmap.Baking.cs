@@ -512,6 +512,12 @@ public sealed partial class BakedLightmap : ISceneCompile
 		attributes.Set( "SkyLeft", skyRotation * Vector3.Left );
 		attributes.Set( "SkyUp", skyRotation * Vector3.Up );
 
+		// What the scene's realtime ambient gives the sky's upper half, as vrad takes light_environment's sky colour: a bake lit by the sky
+		// cube alone comes out darker than the realtime lighting it replaces, and black where the sky has no cube
+		var skyAmbient = Scene.GetAll<DirectionalLight>().Aggregate( Vector3.Zero, ( sum, x ) => sum + new Vector3( x.SkyColor.r, x.SkyColor.g, x.SkyColor.b ) )
+			+ Scene.GetAll<AmbientLight>().Aggregate( Vector3.Zero, ( sum, x ) => sum + new Vector3( x.Color.r, x.Color.g, x.Color.b ) );
+		attributes.Set( "SkyAmbient", skyAmbient );
+
 		// Once, what's the same every pass. A luxel under another surface would bake black, or lit from its far side, and
 		// bleed out along the join, so it moves out to that surface's open side. Then where in each luxel it can be lit
 		// from, and the lights in its channels
