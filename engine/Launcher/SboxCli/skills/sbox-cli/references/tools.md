@@ -42,7 +42,9 @@ To profile something you trigger with other tools, wrap it in `profiler_start` a
 (0 means the latest): `profiler_frames` (slowest first, each with a `SpanIndex`), `profiler_call_tree`
 (`spanIndex`: children with self time and % of root), `profiler_scopes` (`query` by name or source
 file: percentiles and slowest instances) and `profiler_timeline` (raw instances by `threadKey`,
-`startMs`/`endMs`, `minMs`). `profiler_save`, `profiler_load` and `profiler_files` manage `.sprof`
+`startMs`/`endMs`, `minMs`). `profiler_network` lists the messages sent and received in a
+`startMs`/`endMs` window by name, count and bytes; `Network.HandleMessage` scopes, labelled by
+type, show what handling them cost. `profiler_save`, `profiler_load` and `profiler_files` manage `.sprof`
 files; `streamToDisk` writes the scopes to one past the in-memory limit, loaded in windows with `startMs`/`durationMs`.
 `profiler_compare` (`baselineId`, `candidateId`) puts two captures side by side, also loaded ones: frame stats, the profile scopes
 whose self time per frame grew or shrank most (work inside complete frames), GPU busy time, and allocation and GC changes. Record both the same way, warmed up.

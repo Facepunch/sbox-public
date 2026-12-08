@@ -141,6 +141,9 @@ internal static partial class Profiler
 		public int GpuPassesLost { get; init; }
 		// Instance labels by Span.Label; 0 is no label
 		public string[] Labels { get; init; } = [null];
+		public NetworkSample[] Network { get; init; } = [];
+		// Messages past MaxNetworkSamples
+		public int NetworkLost { get; init; }
 
 		public string LabelOf( in Span span ) => span.Label > 0 && span.Label < Labels.Length ? Labels[span.Label] : null;
 		// "Scope · label" for one instance
@@ -242,6 +245,12 @@ internal static partial class Profiler
 		// Locked: any thread logs
 		public readonly List<RawMarker> Markers = new();
 		public int MarkersLost;
+		// Locked: any thread sends and receives. Counted since NetworkFlushed, then moved to NetworkSamples at a frame boundary
+		public readonly Dictionary<NetworkKey, (int Count, long Bytes)> NetworkPending = new();
+		public readonly Lock NetworkLock = new();
+		public readonly List<NetworkSample> NetworkSamples = new( 4096 );
+		public ulong NetworkFlushed;
+		public int NetworkLost;
 		public bool FrameAllocationsDone;
 		public readonly TaskCompletionSource<Capture> Completion = new( TaskCreationOptions.RunContinuationsAsynchronously );
 
@@ -358,6 +367,7 @@ internal static partial class Profiler
 			// Set up before the capture starts, so its calibration allocation isn't recorded
 			builder.GcPauses = StartGcPauses();
 			builder.Start = Native.Now();
+			builder.NetworkFlushed = builder.Start;
 			builder.Deadline = float.IsPositiveInfinity( seconds ) ? ulong.MaxValue : builder.Start + (ulong)(seconds * Native.Frequency());
 			builder.Archive?.SetStart( builder.Start );
 		}
@@ -444,6 +454,7 @@ internal static partial class Profiler
 			var now = Native.Now();
 			if ( !builder.FrameAllocationsDone ) builder.FrameAllocations.Add( (now, allocated - builder.ProfilerBytes) );
 			SampleCounters( builder, now );
+			FlushNetwork( builder, now );
 			SampleGpu( builder );
 			builder.ProfilerBytes += GC.GetAllocatedBytesForCurrentThread() - allocated;
 			builder.FrameAllocationsDone |= builder.LimitReached;
@@ -472,6 +483,7 @@ internal static partial class Profiler
 		builder.Collector?.Join();
 		builder.StopCollector.Dispose();
 		if ( builder.RecordingEnd != 0 ) end = builder.RecordingEnd;
+		FlushNetwork( builder, end );
 		_finishing = builder;
 		_builder = null;
 
@@ -546,7 +558,7 @@ internal static partial class Profiler
 			if ( builder.Archive is not null )
 			{
 				var metadata = new Capture( builder.Id, (end - builder.Start) * clockToMs, dropped, false, 0, threads, sites, [], [] )
-				{ ThreadSpans = threads.ToDictionary( x => x.Key, _ => ArraySegment<Span>.Empty ), Labels = labels, CounterSamples = counters, MarkersLost = markersLost, Gpu = RecordedGpu( builder ) };
+				{ ThreadSpans = threads.ToDictionary( x => x.Key, _ => ArraySegment<Span>.Empty ), Labels = labels, CounterSamples = counters, MarkersLost = markersLost, Gpu = RecordedGpu( builder ), Network = builder.NetworkSamples.ToArray(), NetworkLost = builder.NetworkLost };
 				metadata = metadata with { Markers = ResolveMarkers( metadata, markers, builder.Start, end, clockToMs ) };
 				try { archiveFile = builder.Archive.Finish( metadata, end ); }
 				catch ( Exception e ) { storageError = e.Message; }
@@ -573,6 +585,8 @@ internal static partial class Profiler
 				CounterSamples = counters.Where( x => x.Ms <= capture.DurationMs + 0.001 ).ToArray(),
 				Markers = ResolveMarkers( capture, markers, builder.Start, captureEnd, clockToMs ),
 				MarkersLost = markersLost,
+				Network = builder.NetworkSamples.Where( x => x.StartMs < capture.DurationMs ).ToArray(),
+				NetworkLost = builder.NetworkLost,
 				GpuPassesLost = builder.GpuLost,
 				Overhead = new( builder.DrainCount, drains.P50Ms, drains.P95Ms, builder.MaxDrainMs, snapshotMs, Stopwatch.GetElapsedTime( start ).TotalMilliseconds )
 			};

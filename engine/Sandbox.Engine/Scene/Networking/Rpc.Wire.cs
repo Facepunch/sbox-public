@@ -2,6 +2,7 @@ using Sandbox.Engine;
 using Sandbox.Internal;
 using Sandbox.Network;
 using Sandbox.Utility;
+using System.Collections.Concurrent;
 using System.Reflection;
 
 namespace Sandbox;
@@ -21,6 +22,12 @@ public static partial class Rpc
 		System,
 		Static
 	}
+
+	// One string per method, the same both ways, so tracking a call doesn't allocate
+	static readonly ConcurrentDictionary<int, string> TrackNames = new();
+
+	static string TrackName( int identity, string type, string method ) =>
+		TrackNames.TryGetValue( identity, out var name ) ? name : TrackNames.GetOrAdd( identity, $"{type}.{method}" );
 
 	static ByteStream BeginMessage( RpcTarget target )
 	{
@@ -63,7 +70,7 @@ public static partial class Rpc
 		}
 
 		if ( NetworkDebugSystem.Current is { TracksCalls: true } debug )
-			debug.Track( $"{m.TypeName}.{m.MethodName}", bs.Length, outbound: true );
+			debug.Track( TrackName( m.MethodIdentity, m.TypeName, m.MethodName ), bs.Length, outbound: true );
 
 		if ( attribute.Mode == RpcMode.Broadcast )
 		{
@@ -193,7 +200,7 @@ public static partial class Rpc
 		using var cpu = Profiler.ScopesActive ? ProfileCallbackScopes.ForMethod( method ).Start() : default;
 
 		if ( NetworkDebugSystem.Current is { TracksCalls: true } debug )
-			debug.Track( $"{(typeDesc ?? member.TypeDescription).FullName}.{method.Name}", bs.Length, outbound: false, source );
+			debug.Track( TrackName( methodIdentity, member.TypeDescription.FullName, method.Name ), bs.Length, outbound: false, source );
 
 		using ( WithCaller( source ) )
 		{

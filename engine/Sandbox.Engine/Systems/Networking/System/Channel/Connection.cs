@@ -411,7 +411,7 @@ public abstract partial class Connection : BytePack.ISerializer
 		}
 		if ( RelayFor( flags ) && (!HasPendingSends || (flags & NetFlags.Reliable) == 0) )
 		{
-			System?.SendMulticast( [Id], Decode( encoded.Span ), flags );
+			System?.SendMulticast( [Id], Decode( encoded.Span ), flags, counted: true );
 			return;
 		}
 		if ( HasPendingSends )

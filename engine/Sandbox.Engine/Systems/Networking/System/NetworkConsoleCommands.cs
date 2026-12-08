@@ -217,7 +217,7 @@ internal static class NetworkConsoleCommands
 		stream.Write( InternalMessageType.Packed );
 		system.Serialize( new InitialSnapshotResponse { Snapshot = snapshot }, ref stream );
 		var rawBytes = stream.Length;
-		var packet = Connection.EncodePacket( stream );
+		var packet = Connection.EncodePacket( stream.ToSpan(), count: false );
 		var wireBytes = packet.Length;
 		packet.Release();
 		stream.Dispose();

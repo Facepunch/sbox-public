@@ -1,6 +1,7 @@
 using Sandbox.Engine;
 using Sandbox.Network;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Threading;
 
@@ -47,25 +48,30 @@ public static partial class Networking
 		}
 	}
 
-	private static string GetMessageCategory( ReadOnlySpan<byte> data )
+	// GetTypeByIdent scans every type
+	static readonly ConcurrentDictionary<int, string> PackedNames = new();
+
+	internal static string GetMessageCategory( ReadOnlySpan<byte> data )
 	{
 		var offset = 0;
 		var msgType = (InternalMessageType)data[offset++];
 
-		if ( msgType == InternalMessageType.Response )
+		if ( msgType is InternalMessageType.Request or InternalMessageType.Response )
 		{
-			if ( data.Length < offset + 17 ) return "Response";
+			if ( data.Length < offset + 17 ) return NetworkSystem.MessageName( msgType );
 			offset += 16;
 			msgType = (InternalMessageType)data[offset++];
 		}
 
 		if ( msgType != InternalMessageType.Packed )
-			return msgType.ToString();
+			return NetworkSystem.MessageName( msgType );
 
 		if ( data.Length < offset + 5 ) return "Packed";
 
 		var typeId = BinaryPrimitives.ReadInt32LittleEndian( data.Slice( offset + 1 ) );
-		return GlobalContext.Current.TypeLibrary?.GetTypeByIdent( typeId )?.Name ?? $"Packed_{typeId:X8}";
+		if ( PackedNames.TryGetValue( typeId, out var name ) ) return name;
+		name = GlobalContext.Current.TypeLibrary?.GetTypeByIdent( typeId )?.Name;
+		return name is null ? $"Packed_{typeId:X8}" : PackedNames.GetOrAdd( typeId, name );
 	}
 
 	internal static void FlushRecordedMessages( int writeCount = int.MaxValue )
