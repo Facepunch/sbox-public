@@ -447,13 +447,8 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 		{
 			// when first ignited, randomize the health a bit, so eventual breaks and explosions
 			// don't happen in complete unison
-			if ( Model?.Data is not null )
-			{
-				Health = Model.Data.Health * Random.Shared.Float( 0.8f, 1.2f );
-			}
-
+			Health *= Random.Shared.Float( 0.8f, 1.2f );
 			Ignite();
-			return;
 		}
 
 		OnPropTakeDamage?.Invoke( damage );
