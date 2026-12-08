@@ -765,12 +765,21 @@ public partial class SceneObject : IHandle
 		/// <summary>
 		/// Automatically sets the "FrameBufferCopyTexture" attribute within the material.
 		/// This does the same thing as Render.CopyFrameBuffer(); except automatically if
-		/// the pass allows for it.
+		/// the pass allows for it. Setting this overrides the material's request until its flags are recalculated.
 		/// </summary>
 		public bool WantsFrameBufferCopy
 		{
 			get => HasFlag( Rendering.SceneObjectFlags.WantsFrameBufferCopyTexture );
-			set => SetFlag( Rendering.SceneObjectFlags.WantsFrameBufferCopyTexture, value );
+			set
+			{
+				var firstOverride = !Object.FrameBufferCopySetInCode;
+				Object.FrameBufferCopySetInCode = true;
+
+				if ( firstOverride && WantsFrameBufferCopy == value )
+					Object.NotifyChanged( Rendering.SceneObjectChange.Flags );
+				else
+					SetFlag( Rendering.SceneObjectFlags.WantsFrameBufferCopyTexture, value );
+			}
 		}
 
 		/// <summary>

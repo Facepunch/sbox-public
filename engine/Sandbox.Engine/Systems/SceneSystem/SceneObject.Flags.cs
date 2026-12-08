@@ -33,6 +33,7 @@ public partial class SceneObject
 	/// renderer then keeps to the flag alone.
 	/// </summary>
 	internal bool LightProbeSetInCode { get; set; }
+	internal bool FrameBufferCopySetInCode { get; set; }
 
 	// The flags native's mesh instances were made with, together (m_nOriginalSceneObjectFlags), which a material change works
 	// the translucency flags out from
@@ -185,6 +186,7 @@ public partial class SceneObject
 		var controlled = ObjectFlags.MaterialSupportsShadows;
 		var overlay = false;
 		LightProbeSetInCode = false;
+		FrameBufferCopySetInCode = false;
 		int count = 0, notCastingShadows = 0;
 
 		void Add( Material material, int drawFlags )
