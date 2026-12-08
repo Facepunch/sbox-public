@@ -23,7 +23,7 @@ public sealed class LightTool : EntityPlacementTool<PointLightEntity>
 	[Property, Range( 0, 50 ), Step( 0.1f ), Title( "#entity.property.brightness" ), Description( "#entity.description.brightness" ), Group( "#entity.group.light" ), Order( 2 )]
 	public float Brightness { get; set; } = 1f;
 
-	[Property, Range( 0, 1000 ), Step( 1 ), Title( "#entity.property.radius" ), Description( "#entity.description.radius" ), Group( "#entity.group.light" ), Order( 2 )]
+	[Property, Range( 0, 10000 ), Step( 1 ), Title( "#entity.property.radius" ), Description( "#entity.description.radius" ), Group( "#entity.group.light" ), Order( 2 )]
 	public float Radius { get; set; } = 512f;
 
 	[Property, Range( 0, 16 ), Step( 0.1f ), Title( "#entity.property.attenuation" ), Description( "#entity.description.attenuation" ), Group( "#entity.group.light" ), Order( 2 )]

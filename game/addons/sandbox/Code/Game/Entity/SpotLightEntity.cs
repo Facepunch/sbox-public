@@ -32,7 +32,7 @@ public sealed class SpotLightEntity : Component, IPlayerControllable
 	/// <summary>
 	/// How far the light reaches.
 	/// </summary>
-	[Property, Title( "#entity.property.range" ), Description( "#entity.description.range" ), Range( 0, 1000 ), Step( 1 ), ClientEditable, Group( "#entity.group.light" )]
+	[Property, Title( "#entity.property.range" ), Description( "#entity.description.range" ), Range( 0, 10000 ), Step( 1 ), ClientEditable, Group( "#entity.group.light" )]
 	public float Radius { get; set { field = value; UpdateLight(); } } = 500;
 
 	/// <summary>
