@@ -187,6 +187,7 @@ public partial class SceneObject : IHandle
 			var previous = _children is null ? default : Transform;
 			_transformSet = true;
 			_transform = value;
+			_traceStamp++;
 			ThrowIfDeleted( "SetTransform" );
 			UpdateRigidBounds();
 			NotifyChanged( Rendering.SceneObjectChange.Transform );
@@ -415,6 +416,7 @@ public partial class SceneObject : IHandle
 
 			ThrowIfDeleted( "ChangeModel" );
 			_keptModel = model;
+			_traceStamp++;
 
 			// New mesh instances draw the model's materials; the override list and mesh groups stay
 			if ( ResolvesDraws ) StartResolvingDraws( model );
@@ -457,6 +459,7 @@ public partial class SceneObject : IHandle
 	void ModelReloaded()
 	{
 		if ( Model is not { } model ) return;
+		_traceStamp++;
 
 		// Native's new mesh instances draw the model's materials (no material group or mesh-instance override); the override
 		// list, per index overrides and mesh groups stay

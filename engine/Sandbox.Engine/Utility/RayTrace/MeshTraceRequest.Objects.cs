@@ -5,23 +5,20 @@ namespace Sandbox.Engine.Utility.RayTrace;
 public partial struct MeshTraceRequest
 {
 	/// <summary>
-	/// The world's objects a trace can hit: those with a model, as native's world adds an object with a model to its ray trace
-	/// environment.
+	/// Whether a trace goes on to an object's triangles: one the ray can reach (<see cref="SceneObject.TraceBounds"/>,
+	/// first, as it's the cheapest and drops nearly every object), with a model, as native's world adds an object with a
+	/// model to its ray trace environment, that passes the request's filter.
 	/// </summary>
-	readonly List<(SceneObject Object, Model Model)> ObjectsToTrace()
+	// shortcut: every object of the world is tested per ray, upgrade to a hierarchy over TraceBounds if worlds outgrow ~100k objects
+	readonly bool Candidate( SceneObject sceneObject, in MeshTraceInput r, out Model model )
 	{
-		var objects = new List<(SceneObject, Model)>();
-		lock ( targetWorld.InternalSceneObjects )
-		{
-			foreach ( var sceneObject in targetWorld.InternalSceneObjects )
-			{
-				if ( !sceneObject.IsValid() ) continue;
-				if ( sceneObject.Model is not { } model || model.native.IsNull ) continue;
-				objects.Add( (sceneObject, model) );
-			}
-		}
+		model = null;
+		if ( !SegmentHitsBox( r.start, r.end, sceneObject.TraceBounds ) ) return false;
+		if ( !sceneObject.IsValid() ) return false;
 
-		return objects;
+		model = sceneObject.Model;
+		if ( model is null || model.native.IsNull ) return false;
+		return Passes( sceneObject, r );
 	}
 
 	/// <summary>
@@ -144,9 +141,9 @@ public partial struct MeshTraceRequest
 	readonly Result? TraceObjects( in MeshTraceInput r )
 	{
 		Result? best = null;
-		foreach ( var (sceneObject, model) in ObjectsToTrace() )
+		foreach ( var sceneObject in targetWorld.SceneObjectArray )
 		{
-			if ( !Passes( sceneObject, r ) ) continue;
+			if ( !Candidate( sceneObject, r, out var model ) ) continue;
 			if ( !TraceObject( sceneObject, model, r, out var result ) ) continue;
 			if ( best is null || result.Distance < best.Value.Distance ) best = result;
 		}
@@ -162,9 +159,9 @@ public partial struct MeshTraceRequest
 	{
 		var first = into.Count;
 		var crossed = new List<(int Triangle, float T, float U, float V)>();
-		foreach ( var (sceneObject, model) in ObjectsToTrace() )
+		foreach ( var sceneObject in targetWorld.SceneObjectArray )
 		{
-			if ( !Passes( sceneObject, r ) ) continue;
+			if ( !Candidate( sceneObject, r, out var model ) ) continue;
 			if ( !ToLocal( sceneObject, model, r, out var local, out var transform ) ) continue;
 			if ( model.TraceTriangles() is not { } triangles ) continue;
 
