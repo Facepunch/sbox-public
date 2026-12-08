@@ -586,14 +586,17 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		{
 			msg.SceneData = common.SceneData;
 			msg.BlobData = common.BlobData;
+			msg.BlobSources = common.BlobSources;
 			msg.GameObjectSystems = common.GameObjectSystems;
 		}
 		else
 		{
 			using ( analytic.ScopeTimer( "SceneTime" ) )
 			{
-				using var blobs = BlobDataSerializer.Capture();
+				// Blobs the receiver already has in a mounted file (eg. the map's scene) are referenced, not sent.
+				using var blobs = BlobDataSerializer.Capture( referenceMounted: true );
 				var json = Game.ActiveScene.Serialize( includeLocalObjects ? _handoffSerializeOptions : _snapshotSerializeOptions );
+				msg.BlobSources = blobs.Sources;
 				if ( capture is null )
 				{
 					msg.SceneData = json.ToJsonString();
@@ -758,7 +761,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		var createdNetworkObjects = new List<(GameObject, ObjectCreateMsg)>();
 
 		{
-			using var blobs = BlobDataSerializer.LoadFromMemory( msg.BlobData );
+			using var blobs = BlobDataSerializer.LoadFromMemory( msg.BlobData, msg.BlobSources );
 			using var batchGroup = CallbackBatch.Batch();
 
 			if ( !string.IsNullOrWhiteSpace( msg.SceneData ) )
@@ -991,7 +994,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		var keep = new HashSet<Guid>();
 
 		using ( SuppressDestroyMessages() )
-		using ( var blobs = BlobDataSerializer.LoadFromMemory( msg.BlobData ) )
+		using ( var blobs = BlobDataSerializer.LoadFromMemory( msg.BlobData, msg.BlobSources ) )
 		using ( CallbackBatch.Batch() )
 		{
 			if ( hostOnlyObjects && !string.IsNullOrWhiteSpace( msg.SceneData ) && JsonNode.Parse( msg.SceneData )["GameObjects"] is JsonArray roots )

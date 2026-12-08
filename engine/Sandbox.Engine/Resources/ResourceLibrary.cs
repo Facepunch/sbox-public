@@ -31,6 +31,10 @@ public partial class ResourceSystem
 	/// network deserialization when a resource hasn't been loaded on the client yet.
 	private Dictionary<ulong, string> PathIndex { get; } = new();
 
+	/// Maps blob id → the mounted file it was read from. Ids are content hashes, so a peer with that file
+	/// mounted has the same bytes and a network snapshot can name the file instead of sending them.
+	internal Dictionary<Guid, string> BlobFiles { get; } = new();
+
 	// Used to register resources path for use in networking
 	internal void RegisterPath( string path )
 	{
