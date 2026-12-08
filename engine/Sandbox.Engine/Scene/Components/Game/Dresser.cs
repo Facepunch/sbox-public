@@ -68,18 +68,32 @@ public sealed partial class Dresser : Component, Component.ExecuteInEditor
 	}
 
 	/// <summary>
-	/// Should we change the height too?
+	/// Obsolete avatar height toggle. Always returns false; setting it has no effect.
 	/// </summary>
-	[Property]
-	public bool ApplyHeightScale { get; set; } = true;
+	[Obsolete( "Avatar height scaling is no longer supported. This property has no effect." ), Hide]
+	[System.ComponentModel.EditorBrowsable( System.ComponentModel.EditorBrowsableState.Never )]
+	public bool ApplyHeightScale
+	{
+		get => false;
+		set
+		{
+		}
+	}
+
+	/// <summary>
+	/// Obsolete avatar height. Always returns the neutral value; setting it has no effect.
+	/// </summary>
+	[Obsolete( "Avatar height scaling is no longer supported. This property has no effect." ), Hide]
+	[System.ComponentModel.EditorBrowsable( System.ComponentModel.EditorBrowsableState.Never )]
+	public float ManualHeight
+	{
+		get => AvatarDefaults.Height;
+		set
+		{
+		}
+	}
 
 	[Header( "Manual Attributes" )]
-	[ShowIf( "Source", ClothingSource.Manual )]
-	[Property, Range( 0, 1 )]
-	[Change( nameof( OnManualChange ) )]
-	[Sync]
-	public float ManualHeight { get; set; } = 0.5f;
-
 	[ShowIf( "Source", ClothingSource.Manual )]
 	[Property, Range( 0, 1 )]
 	[Change( nameof( OnManualChange ) )]
@@ -348,7 +362,6 @@ public sealed partial class Dresser : Component, Component.ExecuteInEditor
 
 		var rnd = new Random();
 		ManualAge = rnd.Float();
-		ManualHeight = rnd.Float();
 		ManualTint = rnd.Float();
 		EyeColor = rnd.Float();
 
@@ -406,7 +419,7 @@ public sealed partial class Dresser : Component, Component.ExecuteInEditor
 	}
 
 	/// <summary>
-	/// Called when Height, Age or Tint is changed
+	/// Called when Age or Tint is changed
 	/// </summary>
 	public void OnManualChange( float a, float b ) => UpdateAppearance();
 
@@ -424,7 +437,6 @@ public sealed partial class Dresser : Component, Component.ExecuteInEditor
 		_settingAppearance = true;
 		try
 		{
-			ManualHeight = appearance.Height;
 			ManualAge = appearance.Age;
 			ManualTint = appearance.Tint;
 			EyeColor = appearance.EyeColor;
@@ -454,7 +466,7 @@ public sealed partial class Dresser : Component, Component.ExecuteInEditor
 		entry.ItemDefinitionId != 0 ? (null, entry.ItemDefinitionId) : (entry.Clothing, 0);
 
 	/// <summary>
-	/// Applies current height, skin and eye values to the existing body and clothing.
+	/// Applies current skin and eye values to the existing body and clothing.
 	/// </summary>
 	public void UpdateAppearance()
 	{
@@ -476,13 +488,6 @@ public sealed partial class Dresser : Component, Component.ExecuteInEditor
 			return;
 		}
 
-#pragma warning disable CS0618
-		var height = ApplyHeightScale ? ManualHeight.Remap( 0, 1, 0.8f, 1.2f, true ) : 1;
-		if ( BodyTarget.Animation.Graph is not null )
-			BodyTarget.Animation.Parameters.Set( "scale_height", height, persist: true );
-		else
-			BodyTarget.Set( "scale_height", height );
-#pragma warning restore CS0618
 		BodyTarget.Attributes.Set( "skin_age", ManualAge );
 		BodyTarget.Attributes.Set( "skin_tint", ManualTint );
 		_hasSkinAttributes = true;

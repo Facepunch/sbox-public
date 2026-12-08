@@ -179,7 +179,7 @@ internal static class BlobDataSerializer
 		}
 	}
 
-	private static Dictionary<Guid, byte[]> ParseFile( ReadOnlySpan<byte> data )
+	internal static Dictionary<Guid, byte[]> ParseFile( ReadOnlySpan<byte> data )
 	{
 		var result = new Dictionary<Guid, byte[]>();
 		if ( data.Length == 0 ) return result;

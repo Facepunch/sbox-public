@@ -338,6 +338,17 @@ public abstract partial class Connection : BytePack.ISerializer
 	public virtual ConnectionStats Stats => default;
 
 	/// <summary>
+	/// The Steam relay POP this connection goes through and the peer's data center, or null if it isn't a Steam connection.
+	/// </summary>
+	internal virtual string RelayRoute => null;
+
+	internal static string DescribeRelayRoute( string relay, string remote )
+	{
+		var route = string.IsNullOrEmpty( relay ) ? "direct" : relay;
+		return string.IsNullOrEmpty( remote ) ? route : $"{route} (peer near {remote})";
+	}
+
+	/// <summary>
 	/// Send a message to this connection.
 	/// </summary>
 	public void SendMessage<T>( T t )

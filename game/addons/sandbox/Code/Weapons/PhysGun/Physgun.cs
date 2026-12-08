@@ -369,6 +369,7 @@ public partial class Physgun : Local.IPlayerEvents
 					var force = player.EyeTransform.Rotation.Forward * LaunchForce;
 					Launch( _state.Body, force );
 					PlayGravityLaunch( _state.GameObject, _state.LocalOffset );
+					PostPhysgunEvent( PhysgunAction.Launch, _state.GameObject );
 
 					_state = default;
 					_isSpinning = false;
@@ -387,7 +388,11 @@ public partial class Physgun : Local.IPlayerEvents
 				var freeze = primaryDown && (Input.Down( "attack2" ) || cursorFreeze);
 				if ( !primaryDown || freeze )
 				{
-					if ( freeze ) Freeze( _state.Body );
+					if ( freeze )
+					{
+						Freeze( _state.Body );
+						PostPhysgunEvent( PhysgunAction.Freeze, _state.GameObject );
+					}
 
 					_state = default;
 					_preventReselect = true;
@@ -467,6 +472,7 @@ public partial class Physgun : Local.IPlayerEvents
 		var force = AimTransform.Rotation.Forward * LaunchForce;
 		Launch( _state.Body, force );
 		PlayGravityLaunch( _state.GameObject, _state.LocalOffset );
+		PostPhysgunEvent( PhysgunAction.Launch, _state.GameObject );
 		_state = default;
 		_preventReselect = true;
 	}
@@ -615,8 +621,19 @@ public partial class Physgun : Local.IPlayerEvents
 
 		var go = _state.GameObject;
 		go.Root.RunEvent<IPhysgunEvent>( x => x.OnPhysgunPickup() );
+		PostPhysgunEvent( PhysgunAction.Grab, go );
 
 		if ( _state.IsValid() ) Unfreeze( _state.Body );
+	}
+
+	void PostPhysgunEvent( PhysgunAction action, GameObject target )
+	{
+		var player = Owner;
+		if ( !player.IsValid() ) return;
+
+		var e = new PlayerPhysgunEvent { Player = player, Target = target, Action = action };
+		Local.IPlayerEvents.PostToGameObject( player.GameObject, x => x.OnPhysgun( e ) );
+		Global.IPlayerEvents.Post( x => x.OnPlayerPhysgun( e ) );
 	}
 
 	Action<ViewModel> _updateViewModel;

@@ -583,10 +583,24 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 
 	internal void OnSessionFailed( SteamId steamId, SteamSessionStatus failure )
 	{
-		if ( Connections.TryGetValue( steamId, out var connection ) )
+		if ( !Connections.TryGetValue( steamId, out var connection ) )
+			return;
+
+		connection.OnSessionFailed( failure );
+		Log.Warning( $"Steam session failed in lobby {Id}, peer {steamId}: {failure}" );
+
+		// Steam starts a new session on the next send, without what the old one had in flight.
+		// A join waits on the snapshot that was in it, so it would never finish: fail it instead.
+		if ( System is null )
+			return;
+
+		if ( System.IsHost && connection.State < Connection.ChannelState.Connected )
 		{
-			connection.OnSessionFailed( failure );
-			Log.Warning( $"Steam session failed in lobby {Id}, peer {steamId}: {failure}" );
+			connection.Kick( "The connection dropped while joining. Try joining again." );
+		}
+		else if ( !System.IsHost && System.HostConnection == connection && Connection.Local.State < Connection.ChannelState.Connected )
+		{
+			System.OnServerDisconnection( (int)NetConnectionEnd.Misc_Timeout, "The connection to the host dropped while joining. Try joining again." );
 		}
 	}
 

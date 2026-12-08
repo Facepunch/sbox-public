@@ -49,7 +49,6 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	void IKillSource.OnKill( GameObject victim )
 	{
 		PlayerData.Kills++;
-		PlayerData.AddStat( victim?.GetComponent<Player>().IsValid() ?? false ? "kills" : "kills.npc" );
 	}
 
 	/// <summary>
@@ -360,7 +359,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		// Let everyone know about the death
 		//
 
-		NotifyDeath( new PlayerDiedParams() { Instigator = attacker } );
+		NotifyDeath( new PlayerDiedParams() { Instigator = attacker, Weapon = d.Weapon, Tags = d.Tags } );
 
 		// Forced holster: death isn't a voluntary switch, so addons can't veto it
 		var inventory = GetComponent<PlayerInventory>();
