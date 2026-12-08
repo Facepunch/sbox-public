@@ -34,6 +34,7 @@ struct BakeLight
 	float SunSize;	// A directional light's radius in radians, from its shadow hardness
 	float3 Fog;		// The colour it gives fog
 	uint NoShadows;	// Its shadows are off
+	float Scale;	// What its strengths are stored divided by, once traced (Light.BakeLightIndexScale)
 };
 
 // What a ray hits: the colour light bounces off it with and the light it gives off
@@ -231,7 +232,7 @@ float3 HitLight( BakeTriangle tri, float2 vBarycentrics, float3 vPosition, float
 
 		const BinnedLight light = Lights[nLight];
 		const float3 vToLight = light.Type == LightType::LightTypeDirectional ? BakeLights[nLight].ToSun : normalize( light.GetPosition() - vPosition );
-		vLight += light.Color * ( vStrengths[c] * max( 0.0, dot( vNormal, vToLight ) ) );
+		vLight += light.Color * ( BakeLights[nLight].Scale * vStrengths[c] * max( 0.0, dot( vNormal, vToLight ) ) );
 	}
 
 	return vLight;
@@ -432,7 +433,7 @@ void ResolveProbe( uint nProbe )
 		{
 			const uint nLight = ( nIndices >> ( c * 8 ) ) & 0xFFu;
 			if ( nLight < (uint)g_nLightCount )
-				vAround += BakeLights[nLight].Fog * vStrengths[c];
+				vAround += BakeLights[nLight].Fog * ( BakeLights[nLight].Scale * vStrengths[c] );
 		}
 
 		LiveFog[vCell] = float4( vAround, 1.0 );

@@ -47,11 +47,13 @@ public sealed partial class BakedLightmap : ISceneCompile
 		public float SunSize;
 		public Vector3 Fog;
 		public uint NoShadows;
+		public float Scale;
 	}
 
 	// What a bake lights and the textures it lights it from, which it writes into as it traces. A probe volume's are its
-	// ambient light, indices and strengths. With no volume they're the fog's: the light each probe scatters
-	sealed record Lightmap( LightmapTextures Textures, Light[] Lights, (LightProbeVolume Volume, Texture[] Textures)[] Probes );
+	// ambient light, indices and strengths. With no volume they're the fog's: the light each probe scatters. Each light with
+	// what its strengths were stored divided by
+	sealed record Lightmap( LightmapTextures Textures, Light[] Lights, float[] Scales, (LightProbeVolume Volume, Texture[] Textures)[] Probes );
 
 	// The bake that's running
 	CancellationTokenSource running;
@@ -142,7 +144,9 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 		foreach ( var light in Scene.GetAll<Light>() )
 		{
-			light.BakeLightIndex = Array.IndexOf( lightmap.Lights, light );
+			var index = Array.IndexOf( lightmap.Lights, light );
+			light.BakeLightIndexScale = index >= 0 ? lightmap.Scales[index] : 1.0f;
+			light.BakeLightIndex = index;
 			if ( light is not DirectionalLight sun ) continue;
 
 			sun.IncludeStaticShadowCasters = RealtimeSunShadows;
@@ -172,7 +176,10 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 		// Disabled ones too, or they'd come back with their place in a bake that's gone
 		foreach ( var light in Scene.Components.GetAll<Light>( FindMode.EverythingInSelfAndDescendants ) )
+		{
 			light.BakeLightIndex = -1;
+			light.BakeLightIndexScale = 1.0f;
+		}
 
 		(Textures, LuxelSize) = (null, 0);
 
@@ -546,7 +553,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 		// No direction, all of it ambient and open
 		lightmap = new Lightmap( new LightmapTextures( Texture.Create( size.x, size.y, ImageFormat.RGBA8888 ).WithData<uint>( texels ).Finish(), Live( 0, 0, 0, 0 ), Live( 0, 0, 0, 0 ), Live( 128 / 255f, 128 / 255f, 1, 1 ) ),
-			lights, probeSets.Select( x => (x.Volume, x.Volume is null ? [LiveVolume( x.Size, x.Size.z )] : ProbeTextures( x.Size, x.First )) ).ToArray() );
+			lights, Enumerable.Repeat( 1.0f, lights.Length ).ToArray(), probeSets.Select( x => (x.Volume, x.Volume is null ? [LiveVolume( x.Size, x.Size.z )] : ProbeTextures( x.Size, x.First )) ).ToArray() );
 
 		attributes.Set( "LiveStrengths", lightmap.Textures.Strengths );
 		attributes.Set( "LiveIrradiance", lightmap.Textures.Irradiance );
@@ -626,14 +633,15 @@ public sealed partial class BakedLightmap : ISceneCompile
 			Resolve();
 		}
 
+		var strengths = new Vector4[placed.Length];
+		strengthBuffer.GetData( strengths.AsSpan() );
+
 		if ( Denoise )
 		{
 			Report( "Denoising", pass );
-			var strengths = new Vector4[placed.Length];
 			var irradiance = new Vector4[placed.Length];
 			var direction = new Vector4[placed.Length];
 			var spread = new Vector4[placed.Length];
-			strengthBuffer.GetData( strengths.AsSpan() );
 			irradianceBuffer.GetData( irradiance.AsSpan() );
 			directionBuffer.GetData( direction.AsSpan() );
 			spreadBuffer.GetData( spread.AsSpan() );
@@ -641,9 +649,20 @@ public sealed partial class BakedLightmap : ISceneCompile
 			await System.Threading.Tasks.Task.Run( () => Blur( size, slots, nearest, placed, surfaces, luxelSize, pass, irradiance, direction, indices, strengths, spread ), cancel.Token );
 			cancel.Token.ThrowIfCancellationRequested();
 
-			strengthBuffer.SetData( strengths.AsSpan() );
 			irradianceBuffer.SetData( irradiance.AsSpan() );
 			directionBuffer.SetData( direction.AsSpan() );
+		}
+
+		var scales = NormalizeStrengths( strengths, indices, lights.Select( x => { var c = x.SceneObject.LightColor; return MathF.Max( c.r, MathF.Max( c.g, c.b ) ); } ).ToArray(), pass );
+		strengthBuffer.SetData( strengths.AsSpan() );
+		if ( lights.Length > 0 )
+		{
+			var packedLights = new BakeLight[lights.Length];
+			bakeLightBuffer.GetData( packedLights.AsSpan() );
+			for ( int l = 0; l < lights.Length; l++ )
+				packedLights[l].Scale = lightmap.Scales[l] = scales[l];
+
+			bakeLightBuffer.SetData( packedLights.AsSpan() );
 		}
 
 		Resolve();
@@ -713,13 +732,56 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 				// As the light binner packs it, so the bake reads what the renderer lights with
 				LightPacking.Pack( lights[i].SceneObject, out packed[i], out _, out _ );
-				bakeLights[i] = new BakeLight { ToSun = -lights[i].WorldRotation.Forward, Channel = (uint)channels[i], Fog = fog, SunSize = MaxSunSize * (1.0f - Math.Clamp( lights[i].ShadowHardness, 0.0f, 1.0f )), NoShadows = lights[i].Shadows ? 0u : 1u };
+				bakeLights[i] = new BakeLight { ToSun = -lights[i].WorldRotation.Forward, Channel = (uint)channels[i], Fog = fog, SunSize = MaxSunSize * (1.0f - Math.Clamp( lights[i].ShadowHardness, 0.0f, 1.0f )), NoShadows = lights[i].Shadows ? 0u : 1u, Scale = 1.0f };
 			}
 		}
 
 		lightBuffer.SetData<byte>( MemoryMarshal.AsBytes( packed.AsSpan() ) );
 		bakeLightBuffer.SetData( bakeLights.AsSpan() );
 		return crowded;
+	}
+
+	// The brightest a baked light is stored to before it clips, in its colour's units. Its strengths cut off at 1e-4 of that
+	const float MostBakedLight = 10.0f;
+
+	/// <summary>
+	/// Divide each light's strengths by a factor so they fill 0 to 1, as a map compiled by Hammer carries it in
+	/// <c>bakelightindexscale</c>, and return the factors its colour is drawn times. The factor is the most one sample of the light
+	/// gives, but no more than <see cref="MostBakedLight"/> over its <paramref name="brightness"/>: the renderer skips strengths under
+	/// 1e-4 and the saved texture keeps 8 bits, so a light whose colour holds its brightness, as an imported one with a colour of
+	/// 10000 does, lit a hard-edged patch around itself where it was still bright. Strengths over 1 then clip, next to the light.
+	/// </summary>
+	internal static float[] NormalizeStrengths( Vector4[] strengths, uint[] indices, float[] brightness, int samples )
+	{
+		var lights = brightness.Length;
+		var most = new float[lights];
+		for ( int i = 0; i < strengths.Length; i++ )
+		{
+			for ( int c = 0; c < 4; c++ )
+			{
+				var light = (int)((indices[i] >> (c * 8)) & 0xFF);
+				if ( light < lights ) most[light] = MathF.Max( most[light], strengths[i][c] );
+			}
+		}
+
+		// The strengths are sums over the samples, the factors what one sample gives at most
+		var scales = new float[lights];
+		for ( int l = 0; l < lights; l++ )
+			scales[l] = most[l] > 0.0f ? MathF.Min( most[l] / samples, MostBakedLight / MathF.Max( brightness[l], 1e-6f ) ) : 1.0f;
+
+		for ( int i = 0; i < strengths.Length; i++ )
+		{
+			var s = strengths[i];
+			for ( int c = 0; c < 4; c++ )
+			{
+				var light = (int)((indices[i] >> (c * 8)) & 0xFF);
+				if ( light < lights ) s[c] = MathF.Min( s[c] / scales[light], samples );
+			}
+
+			strengths[i] = s;
+		}
+
+		return scales;
 	}
 
 	// How far two lights' reaches run into each other, 0 if they don't
