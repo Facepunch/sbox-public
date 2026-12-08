@@ -12,7 +12,7 @@ namespace Borealis.Source2.Materials;
 /// </summary>
 public sealed class TextureFile
 {
-	const int FlagCube = 0x10, FlagVolume = 0x20, FlagArray = 0x40;
+	const int FlagNoLod = 0x8, FlagCube = 0x10, FlagVolume = 0x20, FlagArray = 0x40;
 
 	// VTEX_Format_t's PNG_RGBA8888 and PNG_DXT5: a PNG file in place of the mips
 	const int PngRgba8888 = 16, PngDxt5 = 18;
@@ -466,8 +466,8 @@ public sealed class TextureFile
 				compressedSizes = data.Slice( sizesStart, sizeCount * 4 );
 			}
 
-			TailTop = Mips - 1;
-			if ( GpuFormat == Format.Unknown || Png ) return;
+			TailTop = (flags & FlagNoLod) != 0 ? 0 : Mips - 1;
+			if ( TailTop == 0 || GpuFormat == Format.Unknown || Png ) return;
 
 			long tail = 0;
 			for ( int mip = Mips - 1; mip >= 0; mip-- )
