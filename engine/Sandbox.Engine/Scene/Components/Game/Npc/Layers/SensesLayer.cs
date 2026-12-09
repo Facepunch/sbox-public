@@ -124,7 +124,7 @@ public class SensesLayer : BaseNpcLayer
 			return false;
 
 		var distance = Npc.WorldPosition.Distance( target.WorldPosition );
-		return IsInViewCone( target, distance ) && HasLineOfSight( target );
+		return IsInViewCone( target, distance ) && HasLineOfSight( target, GetSightPoint( target ) );
 	}
 
 	/// <summary>
@@ -191,7 +191,7 @@ public class SensesLayer : BaseNpcLayer
 
 		UpdateFieldOfView();
 		if ( !IsInViewCone( delta, distance, forward, PersonalSpace, _fieldOfViewCos ) ) return;
-		var endpoint = target.CalculateEyePosition();
+		var endpoint = target.SightPoint;
 		if ( !CanScan || !target.IsLive ) return;
 		var visible = HasLineOfSight( obj, endpoint );
 		if ( !visible || !CanScan || !target.IsLive ) return;
@@ -228,10 +228,16 @@ public class SensesLayer : BaseNpcLayer
 		}
 	}
 
-	private bool HasLineOfSight( GameObject target )
+	internal static Vector3 GetSightPoint( GameObject target )
 	{
-		var targetPosition = target.GetComponent<BaseNpc>() is { } npc ? npc.EyePosition : target.GetBounds().Center;
-		return HasLineOfSight( target, targetPosition );
+		if ( target.GetComponent<BaseNpc>() is { } npc )
+			return npc.EyePosition;
+
+		// A player's render bounds include their first-person weapon and change with its lens.
+		if ( target.GetComponent<PlayerController>() is { } player )
+			return player.WorldPosition + player.BodyBox().Center * MathF.Abs( player.WorldTransform.UniformScale );
+
+		return target.GetBounds().Center;
 	}
 
 	private bool HasLineOfSight( GameObject target, Vector3 targetPosition )
