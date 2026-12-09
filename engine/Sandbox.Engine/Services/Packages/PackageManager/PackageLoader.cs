@@ -350,6 +350,10 @@ internal sealed partial class PackageLoader : IDisposable
 			var fw = ap.AssemblyFileSystem.Watch( "*.dll" );
 			fw.OnChangedFile += dllName =>
 			{
+				// Outside the editor, a DLL that appears while a game runs was written by nothing we trust
+				if ( !Application.IsEditor && Game.InGame )
+					return;
+
 				changedPackageDlls.Add( (ap, dllName) );
 			};
 			dllWatchers.Add( fw );

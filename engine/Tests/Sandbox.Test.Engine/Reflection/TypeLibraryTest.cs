@@ -134,6 +134,23 @@ public class TypeLibraryTest
 	}
 
 
+	// Game code can hold a LocalPackage as a Package, so its own public members must not be reachable
+	[TestMethod]
+	public void InternalSubtypeOfExposedTypeKeepsItsMembers()
+	{
+		var tl = new Sandbox.Internal.TypeLibrary();
+		tl.AddAssembly( typeof( Package ).Assembly, false );
+
+		var local = tl.GetType( typeof( Package ).Assembly.GetType( "Sandbox.LocalPackage", true ) );
+		Assert.IsNotNull( local );
+		Assert.IsNull( local.GetProperty( "AssemblyFileSystem" ) );
+		Assert.IsNull( local.GetProperty( "Project" ) );
+		Assert.IsNotNull( local.GetProperty( nameof( Package.Title ) ) );
+
+		var exposedInternal = tl.GetType( typeof( Package ).Assembly.GetType( "Sandbox.Platform.ChatBroadcastMsg", true ) );
+		Assert.IsNotNull( exposedInternal.GetProperty( "Message" ) );
+	}
+
 	[TestMethod]
 	public void ReusesRemovedType()
 	{
