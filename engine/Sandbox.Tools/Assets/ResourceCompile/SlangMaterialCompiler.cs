@@ -283,9 +283,12 @@ internal class SlangMaterialCompiler : ResourceCompiler
 
 	static readonly Dictionary<string, (DateTime Written, long Length, uint Checksum)> fileChecksums = new( StringComparer.OrdinalIgnoreCase );
 
-	/// <summary>A file's bytes hashed, once while its time and length stay.</summary>
+	/// <summary>A file's bytes hashed, once while its time and length stay. A legacy include native embeds is its embedded text.</summary>
 	static uint FileChecksum( string path )
 	{
+		// No file behind it (a Steam install ships the legacy folder empty): what the module read is the embedded text
+		if ( LegacyShaders.IsEmbedded( path ) ) return LegacyShaders.EmbeddedText( path ) is { } text ? (uint)XxHash3.HashToUInt64( Encoding.UTF8.GetBytes( text ) ) : 0;
+
 		var info = new FileInfo( path );
 		var written = info.LastWriteTimeUtc;
 		var length = info.Length;
