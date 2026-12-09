@@ -322,6 +322,12 @@ internal static partial class Rules
 		"System.IO.Compression/System.IO.Compression.ZipArchive*",
 		"System.IO.Compression/System.IO.Compression.ZipArchiveEntry*",
 		"System.IO.Compression/System.IO.Compression.ZipArchiveMode",
+		// Packages create the Safe* versions, which never leave zlib holding a pointer into the caller's buffer
+		"!System.IO.Compression/System.IO.Compression.DeflateStream..ctor*",
+		"!System.IO.Compression/System.IO.Compression.GZipStream..ctor*",
+		"!System.IO.Compression/System.IO.Compression.ZipArchive..ctor*",
+		"!System.IO.Compression/System.IO.Compression.ZipArchive.CreateAsync*",
+		"!System.IO.Compression/System.IO.Compression.ZipArchiveEntry.Open*",
 
 		"System.Private.CoreLib/System.Net.WebUtility*",
 		"System.Private.Uri/System.Uri*",

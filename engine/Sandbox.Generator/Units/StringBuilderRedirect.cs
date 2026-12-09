@@ -18,6 +18,9 @@ static class StringBuilderRedirect
 
 	internal static readonly NameSyntax s_safeStreamReaderName = SafeName( "SafeStreamReader" );
 	internal static readonly NameSyntax s_safeBinaryReaderName = SafeName( "SafeBinaryReader" );
+	internal static readonly NameSyntax s_safeDeflateStreamName = SafeName( "SafeDeflateStream" );
+	internal static readonly NameSyntax s_safeGZipStreamName = SafeName( "SafeGZipStream" );
+	internal static readonly NameSyntax s_safeZipArchiveName = SafeName( "SafeZipArchive" );
 
 	internal static NameSyntax SafeName( string name ) => SyntaxFactory.QualifiedName(
 		SyntaxFactory.QualifiedName(
@@ -90,6 +93,8 @@ static class StringBuilderRedirect
 		// The safe readers derive from the real ones, so only base classes and creations (ReaderRedirect) need the safe name
 		("StreamReader", "System.IO" ) when IsBaseType( node ) => s_safeStreamReaderName,
 		("BinaryReader", "System.IO" ) when IsBaseType( node ) => s_safeBinaryReaderName,
+		("DeflateStream", "System.IO.Compression" ) when IsBaseType( node ) => s_safeDeflateStreamName,
+		("GZipStream", "System.IO.Compression" ) when IsBaseType( node ) => s_safeGZipStreamName,
 		_ => null,
 	};
 }

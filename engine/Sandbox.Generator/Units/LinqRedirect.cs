@@ -6,6 +6,7 @@ namespace Sandbox.Generator;
 
 // Enumerable.Concat and the single selector SelectMany pass arrays rented from the shared ArrayPool
 // to a source's CopyTo. Addon calls go to SafeLinqExtensions, which keeps such sources away from it.
+// ZipArchiveEntry.Open hands out the framework's DeflateStream, so addon calls go to SafeZipExtensions.
 static class LinqRedirect
 {
 	// global::SafeLinqExtensions
@@ -18,6 +19,8 @@ static class LinqRedirect
 		"Concat" => "SafeConcat",
 		"SelectMany" => "SafeSelectMany",
 		"OfType" => "SafeOfType",
+		"Open" => "SafeOpen",
+		"OpenAsync" => "SafeOpenAsync",
 		_ => null,
 	};
 
@@ -64,6 +67,9 @@ static class LinqRedirect
 	private static bool IsRedirected( IMethodSymbol method )
 	{
 		method = (method?.ReducedFrom ?? method)?.OriginalDefinition;
+
+		if ( method?.ContainingType is { Name: "ZipArchiveEntry", ContainingNamespace: { Name: "Compression", ContainingNamespace: { Name: "IO", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } } } )
+			return method.Name is "Open" or "OpenAsync";
 
 		if ( method?.ContainingType is not { Name: "Enumerable", ContainingNamespace: { Name: "Linq", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } } )
 			return false;

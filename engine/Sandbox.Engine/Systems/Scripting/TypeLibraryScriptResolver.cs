@@ -110,7 +110,7 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 		return IsNetworkingAttribute( type ) || IsHardBlocked( type ) ? null : RedirectFrameworkType( type );
 	}
 
-	// Match the addon compiler when scripts construct a reader from a stream.
+	// Match the addon compiler when scripts construct a reader or a compression stream.
 	private static Type RedirectFrameworkType( Type type )
 	{
 		if ( type == typeof( System.IO.BinaryReader ) )
@@ -121,6 +121,21 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 		if ( type == typeof( System.IO.StreamReader ) )
 		{
 			return typeof( SafeStreamReader );
+		}
+
+		if ( type == typeof( System.IO.Compression.GZipStream ) )
+		{
+			return typeof( SafeGZipStream );
+		}
+
+		if ( type == typeof( System.IO.Compression.DeflateStream ) )
+		{
+			return typeof( SafeDeflateStream );
+		}
+
+		if ( type == typeof( System.IO.Compression.ZipArchive ) )
+		{
+			return typeof( SafeZipArchive );
 		}
 
 		return type;
