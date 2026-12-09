@@ -58,8 +58,9 @@ public enum HudElement
 	Notices = 1 << 9,
 
 	/// <summary>
-	/// Who is talking.
+	/// Former Sandbox list of who is talking. The platform now shows it.
 	/// </summary>
+	[Obsolete( "The platform shows who is talking." )]
 	Voices = 1 << 10,
 
 	/// <summary>

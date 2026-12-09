@@ -538,37 +538,6 @@
             }
           ],
           "Children": []
-        },
-        {
-          "__guid": "2afbe68d-fede-401c-9340-c442199842d7",
-          "__version": 2,
-          "Flags": 0,
-          "Name": "Voices",
-          "Position": "0,0,0",
-          "Rotation": "0,0,0,1",
-          "Scale": "1,1,1",
-          "Tags": "",
-          "Enabled": true,
-          "NetworkMode": 2,
-          "NetworkFlags": 0,
-          "NetworkOrphaned": 0,
-          "NetworkTransmit": true,
-          "OwnerTransfer": 1,
-          "Components": [
-            {
-              "__type": "Facepunch.UI.Voices",
-              "__guid": "2480b1ea-7599-4943-9208-086e85b62baa",
-              "__enabled": true,
-              "Flags": 0,
-              "OnComponentDestroy": null,
-              "OnComponentDisabled": null,
-              "OnComponentEnabled": null,
-              "OnComponentFixedUpdate": null,
-              "OnComponentStart": null,
-              "OnComponentUpdate": null
-            }
-          ],
-          "Children": []
         }
       ]
     },

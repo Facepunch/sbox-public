@@ -625,6 +625,14 @@ $screen-w-16x9: 1920px;
 	}
 }
 
+// A strip over the game - a chat message or someone talking, on its own, readable over anything behind it
+@mixin platform-overlay-strip
+{
+	border-radius: $platform-radius;
+	background-color: rgba( black, 0.3 );
+	backdrop-filter: blur( 10px );
+}
+
 // A shelf with nothing on it - the platform's empty (platform-empty) across the row, at least a card's height
 @mixin platform-shelf-empty
 {

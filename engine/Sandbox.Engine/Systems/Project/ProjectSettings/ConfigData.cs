@@ -20,6 +20,12 @@ public abstract class ConfigData
 	[JsonIgnore, Hide]
 	public virtual int Version => 1;
 
+	/// <summary>
+	/// The <see cref="Version"/> this config was saved at, before any upgrades. Zero if it wasn't loaded from disk.
+	/// </summary>
+	[JsonIgnore, Hide]
+	internal int LoadedVersion { get; set; }
+
 	public JsonObject Serialize()
 	{
 		OnValidate();
@@ -39,6 +45,7 @@ public abstract class ConfigData
 
 		// read schema, version etc, upgrade if needed
 		var serializedVersion = (int)(jso["__version"] ?? 1);
+		LoadedVersion = serializedVersion;
 		if ( serializedVersion < Version )
 		{
 			// Log.Warning( $"{this} needs an API update, running upgraders (from version {serializedVersion} to {Version})" );

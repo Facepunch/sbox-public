@@ -453,6 +453,12 @@ static class StartupLoadProject
 		{
 			EditorUtility.SaveProjectSettings( new PlatformSettings(), "Platform.config" );
 		}
+		else if ( EditorUtility.LoadProjectSettings<PlatformSettings>( "Platform.config" ) is { } platform && platform.LoadedVersion < platform.Version )
+		{
+			// Save at the current version, so what the editor shows is what gets published.
+			// Older ones are treated as legacy outside the editor, see PlatformSettings.LegacySpeakerList
+			EditorUtility.SaveProjectSettings( platform, "Platform.config" );
+		}
 	}
 
 	static List<string> packagesToDownload = new();
