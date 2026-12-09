@@ -777,6 +777,22 @@ internal sealed partial class PackageLoader : IDisposable
 
 		LoadPendingChanges();
 		SwapIncoming();
+		EnrollLoadedPackages();
+	}
+
+	void EnrollLoadedPackages()
+	{
+		foreach ( var enroller in Enrollers.ToArray() )
+		{
+			try
+			{
+				enroller.EnrollLoadedPackages();
+			}
+			catch ( System.Exception e )
+			{
+				Log.Warning( e, $"Error when enrolling new assemblies for {enroller.Name}" );
+			}
+		}
 	}
 
 	// Separate from Tick so its closure isn't allocated on every frame

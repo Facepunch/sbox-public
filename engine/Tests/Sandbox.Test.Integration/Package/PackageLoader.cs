@@ -121,6 +121,40 @@ public partial class PackageLoaderTest
 	}
 
 	/// <summary>
+	/// An addon opened in the editor loads its package before its Code and Editor assemblies compile. The enroller
+	/// must still pick them up once they load, unless it was told not to enroll that package.
+	/// </summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public async Task EnrollsAssembliesCompiledAfterLoadPackage( bool enrollAssemblies )
+	{
+		var binDir = "unittest/addons/spacewars/.bin";
+		if ( System.IO.Directory.Exists( binDir ) )
+			System.IO.Directory.Delete( binDir, true );
+
+		var (library, packageLoader, enroller) = Preamble();
+
+		var project = Project.AddFromFile( "unittest/addons/spacewars" );
+		await Project.SyncWithPackageManager();
+
+		enroller.LoadPackage( project.Package.FullIdent, enrollAssemblies );
+		Assert.AreEqual( 0, library.Types.Count, "Nothing compiled yet" );
+
+		Assert.IsTrue( await Project.CompileAsync(), "Project should compile" );
+		packageLoader.QueueCompiledAssemblies( Project.CompileGroup.BuildResult.Output );
+		packageLoader.Tick();
+
+		Assert.AreEqual( enrollAssemblies, library.GetType( "SpaceWarsGameManager" ) is not null );
+
+		enroller.Dispose();
+		packageLoader.Dispose();
+
+		PackageManager.UnmountAll();
+		Assert.AreEqual( 0, PackageManager.MountedFileSystem.FileCount );
+	}
+
+	/// <summary>
 	/// A disposed loader unloads the contexts its package assemblies were loaded into, not only its own: a collectible
 	/// context holds itself until it's told to unload, so each closed game's assemblies, statics and last scene stayed.
 	/// </summary>
