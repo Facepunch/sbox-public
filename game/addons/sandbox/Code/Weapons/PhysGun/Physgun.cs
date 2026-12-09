@@ -167,11 +167,6 @@ public partial class Physgun : Local.IPlayerEvents
 		/// </summary>
 		public Vector3 PullApex { get; set; }
 
-		/// <summary>
-		/// Gravity pulls only: how strongly the object is pulled, depending on how well we aim at it.
-		/// </summary>
-		public float PullStrength { get; set; }
-
 		public readonly Vector3 EndPoint
 		{
 			get
@@ -197,7 +192,41 @@ public partial class Physgun : Local.IPlayerEvents
 
 	[Sync] public GrabState _state { get; set; } = default;
 
-	[Sync] public GrabState _stateHovered { get; set; } = default;
+	/// <summary>
+	/// What we're aiming at. Whoever controls the physgun works it out in full every frame, everyone else
+	/// gets <see cref="HoveredSync"/>.
+	/// </summary>
+	public GrabState _stateHovered
+	{
+		get => IsProxy ? HoveredSync : _hovered;
+		set
+		{
+			_hovered = value;
+			HoveredSync = ToHoveredSync( value );
+		}
+	}
+
+	GrabState _hovered;
+
+	/// <summary>
+	/// The parts of <see cref="_stateHovered"/> other machines use. It leaves out everything that follows
+	/// the aim, so it only changes with the target and they aren't sent it on every camera move.
+	/// </summary>
+	[Sync] private GrabState HoveredSync { get; set; }
+
+	static GrabState ToHoveredSync( in GrabState hovered )
+	{
+		var sync = new GrabState { GameObject = hovered.GameObject, Pulling = hovered.Pulling };
+
+		// The pull force needs to know where it pulls from and to, which stay put while we're locked on.
+		if ( IsPullLock( hovered ) )
+		{
+			sync.LocalOffset = hovered.LocalOffset;
+			sync.PullApex = hovered.PullApex;
+		}
+
+		return sync;
+	}
 
 	[Sync] private Ray? CursorRay { get; set; }
 	[Sync( SyncFlags.Interpolate )] private Transform MountedAim { get; set; }
@@ -294,7 +323,7 @@ public partial class Physgun : Local.IPlayerEvents
 		{
 			var muzzle = HasOwner ? GetMuzzleTransform() : CurrentAimTransform;
 			var end = _state.EndPoint;
-			var endNormal = _stateHovered.EndNormal;
+			var endNormal = _state.EndNormal;
 
 			if ( !_state.IsValid() && HasOwner && !IsProxy )
 			{
@@ -604,7 +633,7 @@ public partial class Physgun : Local.IPlayerEvents
 	{
 		_state = default;
 		var pullLock = _stateHovered;
-		_stateHovered = default;
+		_hovered = default; // not the synced one, clearing and setting it again would send it every frame
 		var found = FindGrabbedBody( aim, pulling );
 		_stateHovered = pulling ? UpdatePullLock( pullLock, found, aim ) : found;
 

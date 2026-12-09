@@ -35,6 +35,11 @@
         <PanelHead Title=@Heading Icon="extension" Art=@PlatformMenu.Art
                    Search="Search addons for this game" OnSearch=@Typed>
             <Tools>
+                @if ( source == "subscribed" )
+                {
+                    <div class="tool" tooltip="Enable all" onclick=@( () => { _ = SetAll( loadedFor, true ); } )><i>check_circle</i></div>
+                    <div class="tool" tooltip="Disable all" onclick=@( () => { _ = SetAll( loadedFor, false ); } )><i>block</i></div>
+                }
                 <div class="tool" tooltip="Refresh" onclick=@Search><i>refresh</i></div>
                 <div class="tool" tooltip="Open Workshop" onclick=@OpenWorkshop><i>open_in_new</i></div>
             </Tools>
@@ -63,6 +68,44 @@
                         }
                     </Item>
                 </VirtualGrid>
+            }
+
+            @* Everything on or off at once, and presets of what's on - a button in the corner that comes up as a band
+               over the body's bottom, as a picked server's card does *@
+            @if ( presetsOpen )
+            {
+                <div class="band">
+                    @* The panel's own bar again - its search across it, then what there is to do as its tools *@
+                    <PanelHead Title="Presets" Icon="bookmarks" Search="Search presets" OnSearch=@( ( string text ) => { presetSearch = text?.Trim() ?? ""; } )>
+                        <Tools>
+                            <div class="tool" tooltip="Save as" onclick=@AskPresetName><i>save_as</i></div>
+                            <div class="tool" tooltip="Close" onclick=@( () => presetsOpen = false )><i>close</i></div>
+                        </Tools>
+                    </PanelHead>
+
+                    <div class="list">
+                        @foreach ( var (name, addons) in ShownPresets )
+                        {
+                            <div class="preset" @key=@name onclick=@( () => { _ = LoadPreset( loadedFor, name ); } )>
+                                <i>bookmark</i>
+                                <label class="title">@name</label>
+                                <label class="count">@(addons.Length == 1 ? "1 addon" : $"{addons.Length} addons")</label>
+                                <div class="spacer"></div>
+                                <i class="mini" tooltip="Overwrite with what's on now" onclick=@( ( PanelEvent e ) => { e.StopPropagation(); _ = SavePreset( loadedFor, name ); } )>save</i>
+                                <i class="mini delete" tooltip="Delete" onclick=@( ( PanelEvent e ) => { e.StopPropagation(); DeletePreset( name ); } )>delete</i>
+                            </div>
+                        }
+
+                        @if ( ShownPresets.Count == 0 )
+                        {
+                            <label class="none">@(presets.Count == 0 ? "No presets yet. Turn on the addons you want, then Save as." : "No presets match.")</label>
+                        }
+                    </div>
+                </div>
+            }
+            else if ( !string.IsNullOrEmpty( loadedFor ) )
+            {
+                <div class="presets-button" onclick=@OpenPresets><i>bookmarks</i><label>Presets</label></div>
             }
         </div>
 
@@ -256,6 +299,160 @@
     }
 
     /// <summary>
+    /// Everything on or off at once, and presets of what's on - saved per game
+    /// </summary>
+    void OpenPresets()
+    {
+        ReadPresets();
+        presetSearch = "";
+        presetsOpen = true;
+    }
+
+    bool presetsOpen;
+    /// <summary>
+    /// What's typed in the band's search - narrows the list down
+    /// </summary>
+    string presetSearch = "";
+
+    List<KeyValuePair<string, ulong[]>> ShownPresets => presets
+        .Where( x => string.IsNullOrEmpty( presetSearch ) || x.Key.Contains( presetSearch, StringComparison.OrdinalIgnoreCase ) )
+        .ToList();
+
+    /// <summary>
+    /// The game's presets as the band lists them - read when it opens and after each change, not every render
+    /// </summary>
+    IReadOnlyDictionary<string, ulong[]> presets = new Dictionary<string, ulong[]>();
+    int presetsVersion;
+
+    void ReadPresets()
+    {
+        presets = string.IsNullOrEmpty( loadedFor ) ? new Dictionary<string, ulong[]>() : AddonPresets.For( loadedFor );
+        presetsVersion++;
+    }
+
+    void DeletePreset( string name )
+    {
+        AddonPresets.Delete( loadedFor, name );
+        ReadPresets();
+    }
+
+    /// <summary>
+    /// What's on now, as a preset - asks what to call it
+    /// </summary>
+    void AskPresetName()
+    {
+        var game = loadedFor;
+        var modal = new MenuProject.Modals.QuestionModal
+        {
+            Title = "Save as",
+            Message = "Name this preset. It remembers which of your subscribed addons are on for this game. A preset with the same name is replaced.",
+            ConfirmText = "Save",
+            ConfirmIcon = "save_as",
+            Entry = ""
+        };
+
+        modal.OnClosed += confirmed =>
+        {
+            var name = modal.Entry?.Trim();
+            if ( !confirmed || string.IsNullOrEmpty( name ) ) return;
+            if ( name.Length > 48 ) name = name[..48].TrimEnd();
+
+            _ = SavePreset( game, name );
+        };
+
+        ModalSystem.Instance?.Open( modal );
+    }
+
+    /// <summary>
+    /// Every addon for the game that's subscribed to, not just what the page is showing. Null if Steam couldn't say.
+    /// </summary>
+    async Task<List<ulong>> SubscribedAddons( string game )
+    {
+        try
+        {
+            var result = await new Storage.Query
+            {
+                SubscribedOnly = true,
+                TagsRequired = { "addon", $"target_ident:{game}" }
+            }.RunAll();
+
+            if ( !result.Failed ) return result.Items.Select( x => x.Id ).ToList();
+        }
+        catch ( Exception e )
+        {
+            Log.Warning( e, "Couldn't list subscribed addons" );
+        }
+
+        ModalSystem.Instance?.Open( new MenuProject.Modals.QuestionModal
+        {
+            Title = "Addons",
+            Message = "Couldn't get your subscribed addons from Steam. Please try again.",
+            CancelText = null
+        } );
+
+        return null;
+    }
+
+    async Task SetAll( string game, bool enabled )
+    {
+        if ( await SubscribedAddons( game ) is not { } subscribed ) return;
+
+        MenuUtility.SetAddonsEnabled( game, subscribed, enabled );
+        if ( IsValid ) Changed();
+    }
+
+    async Task SavePreset( string game, string name )
+    {
+        if ( await SubscribedAddons( game ) is not { } subscribed ) return;
+
+        AddonPresets.Save( game, name, subscribed.Where( x => MenuUtility.IsAddonEnabled( game, x ) ) );
+        if ( IsValid && loadedFor == game ) ReadPresets();
+    }
+
+    /// <summary>
+    /// What's in the preset on, every other subscribed addon off. Ones it has that aren't subscribed any more are
+    /// offered back.
+    /// </summary>
+    async Task LoadPreset( string game, string name )
+    {
+        if ( !AddonPresets.For( game ).TryGetValue( name, out var preset ) ) return;
+        if ( await SubscribedAddons( game ) is not { } subscribed ) return;
+
+        var wanted = preset.ToHashSet();
+        MenuUtility.SetAddonsEnabled( game, subscribed.Where( x => !wanted.Contains( x ) ), false );
+        MenuUtility.SetAddonsEnabled( game, wanted, true );
+        if ( IsValid ) Changed();
+
+        var missing = wanted.Except( subscribed ).ToList();
+        if ( missing.Count == 0 ) return;
+
+        var modal = new MenuProject.Modals.QuestionModal
+        {
+            Title = "Missing addons",
+            Message = missing.Count == 1
+                ? $"You're no longer subscribed to one of the addons in \"{name}\". Subscribe to it again?"
+                : $"You're no longer subscribed to {missing.Count} of the addons in \"{name}\". Subscribe to them again?",
+            ConfirmText = "Subscribe",
+            ConfirmIcon = "add_circle_outline",
+            CancelText = "Skip"
+        };
+
+        modal.OnClosed += confirmed =>
+        {
+            if ( !confirmed ) return;
+
+            foreach ( var id in missing )
+            {
+                MenuUtility.Subscribe( id );
+            }
+
+            if ( IsValid && loadedFor == game ) Search();
+        };
+
+        ModalSystem.Instance?.Open( modal );
+    }
+
+    /// <summary>
     /// Refresh when the selected game changes and debounce searches while typing.
     /// </summary>
     public override void Tick()
@@ -269,6 +466,7 @@
             addonType = null;
             if ( source == "author" ) source = "subscribed";
             author = default;
+            ReadPresets();
             Search();
         }
         else if ( typed != query && sinceTyped > 0.35f )
@@ -277,5 +475,5 @@
         }
     }
 
-    protected override int BuildHash() => HashCode.Combine( loadedFor, source, author, addonType, string.Join( ",", PlatformMenu.AddonTypes ), found.Count, loading, error );
+    protected override int BuildHash() => HashCode.Combine( loadedFor, source, author, addonType, string.Join( ",", PlatformMenu.AddonTypes ), found.Count, loading, HashCode.Combine( error, presetsOpen, presetsVersion, presetSearch ) );
 }
