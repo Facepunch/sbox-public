@@ -67,6 +67,8 @@
     "asset.combat_npc_friendly.title": "Army Guy (Friendly)",
     "asset.scientist.title": "Scientist",
     "asset.scientist.description": "It's a fucking scientist",
+    "asset.driver.title": "Driver",
+    "asset.driver.description": "Finds a car and takes it for a drive",
     "asset.tv.title": "TV",
     "asset.tv.description": "A screen that displays a linked camera's feed. Drag a camera pip's video output to the TV's display input.",
     "asset.buggy.title": "Buggy",

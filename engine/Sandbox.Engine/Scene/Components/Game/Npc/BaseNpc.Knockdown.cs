@@ -83,14 +83,14 @@ public partial class BaseNpc : IScenePhysicsEvents
 	private TimeSince _sinceGettingUp;
 	private KnockdownStates _shownKnockdown;
 
-	private bool CanKnockdown => Networking.IsHost && CanBeHurt && KnockdownState != KnockdownStates.Down && UsesGround
+	private bool CanKnockdown => Networking.IsHost && CanBeHurt && KnockdownState != KnockdownStates.Down && !IsSeated && UsesGround
 		&& _rigidbody.IsValid() && Renderer.IsValid() && Renderer.Model?.Physics is { Parts.Count: > 1 };
 
 	void IScenePhysicsEvents.PostPhysicsStep()
 	{
 		if ( !Networking.IsHost || _dead ) return;
 
-		if ( KnockdownState == KnockdownStates.Down )
+		if ( KnockdownState == KnockdownStates.Down || IsSeated )
 			return;
 
 		var moving = _rigidbody.IsValid() && _rigidbody.MotionEnabled;

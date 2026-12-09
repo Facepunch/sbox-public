@@ -215,6 +215,12 @@ public partial class BaseNpc : Component, Component.IDamageable, BaseCombatWeapo
 			return;
 		}
 
+		if ( IsSeated )
+		{
+			UpdateSeated();
+			return;
+		}
+
 		UpdateMovement();
 		CategorizeGround();
 		UpdateAirborne();
@@ -592,6 +598,10 @@ public partial class BaseNpc : Component, Component.IDamageable, BaseCombatWeapo
 	{
 		if ( !Networking.IsHost || IsGone || _pendingDeath is not { } pending ) return;
 		_pendingDeath = null;
+
+		// Ragdoll out of the seat
+		if ( IsSeated )
+			ExitSeat();
 
 		try
 		{

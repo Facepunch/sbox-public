@@ -253,7 +253,7 @@ public partial class AnimationLayer : BaseNpcLayer
 
 	private void TurnBodyToward( Vector3 targetPosition )
 	{
-		if ( !TurnsBody || _renderer is null ) return;
+		if ( !TurnsBody || _renderer is null || Npc.IsSeated ) return;
 
 		var flatDirection = (targetPosition - Npc.WorldPosition).WithZ( 0 ).Normal;
 
