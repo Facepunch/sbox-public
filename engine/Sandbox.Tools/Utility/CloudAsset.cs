@@ -162,46 +162,29 @@ public class CloudAsset
 		}
 
 		int total = undownloaded.Length;
+		int installed = 0;
 
 		Log.Info( $"Installing {total:n0} missing cloud assets.." );
-		var tasks = undownloaded.Select( ident => InstallPackage( ident, total, token ) ).ToList();
 
-		while ( !tasks.All( x => x.IsCompleted ) )
+		await undownloaded.ForEachTaskAsync( async ident =>
 		{
-			await Task.Delay( 10, token );
-			token.ThrowIfCancellationRequested();
-		}
+			try
+			{
+				Package package = await Package.FetchAsync( ident, false );
+				if ( package == null )
+					return;
+
+				await AssetSystem.InstallAsync( package, false, null, token );
+
+				Log.Info( $"[{Interlocked.Increment( ref installed )}/{total}] '{ident}' installed." );
+			}
+			catch ( System.Exception e )
+			{
+				Log.Warning( e, $"Error installing package {ident}" );
+			}
+		}, token: token, maxRunning: 8 );
 
 		return !token.IsCancellationRequested;
-	}
-
-	static SemaphoreSlim packageDownloadSemaphore = new SemaphoreSlim( 8 );
-	static int installedPackages;
-
-	static async Task InstallPackage( string ident, int totalPackageNum, CancellationToken token )
-	{
-		try
-		{
-			await packageDownloadSemaphore.WaitAsync( token );
-
-			Package package = await Package.FetchAsync( ident, false );
-			if ( package == null )
-				return;
-
-			var asset = await AssetSystem.InstallAsync( package, false, null, token );
-
-			var i = Interlocked.Add( ref installedPackages, 1 );
-
-			Log.Info( $"[{i}/{totalPackageNum}] '{ident}' installed." );
-		}
-		catch ( System.Exception e )
-		{
-			Log.Warning( e, $"Error installing package {ident}" );
-		}
-		finally
-		{
-			packageDownloadSemaphore.Release();
-		}
 	}
 
 	internal static async Task AddNewServerPackages()

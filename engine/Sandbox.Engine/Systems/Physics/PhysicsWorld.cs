@@ -46,7 +46,7 @@ public sealed partial class PhysicsWorld : IValid
 	[Obsolete( "Use new PhysicsWorld() instead" )]
 	public static PhysicsWorld Create() => new PhysicsWorld();
 
-	public bool IsValid => _world is not null && _world.IsValid;
+	public bool IsValid => _world.IsValid();
 
 	/// <summary>
 	/// Create a new physics body in this world.

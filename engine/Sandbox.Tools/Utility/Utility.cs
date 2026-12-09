@@ -1022,31 +1022,6 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Create a TypeLibrary from a collection of assemblies
-	/// </summary>
-	/// <param name="assemblies"></param>
-	/// <returns></returns>
-	internal static TypeLibrary CreateTypeLibrary( CompilerOutput[] assemblies )
-	{
-		var library = new TypeLibrary();
-		using var packageLoader = new Sandbox.PackageLoader( "EditorTypeLibrary", typeof( GameInstanceDll ).Assembly );
-		using var enroller = packageLoader.CreateEnroller( "EditorTypeLibrary" );
-
-		enroller.OnAssemblyAdded = ( a ) =>
-		{
-			library.AddAssembly( a.Assembly, true );
-		};
-
-		foreach ( var assm in assemblies )
-		{
-			var ms = new MemoryStream( assm.AssemblyData );
-			enroller.LoadAssemblyFromStream( assm.Compiler.AssemblyName, ms );
-		}
-
-		return library;
-	}
-
-	/// <summary>
 	/// Finds a component in the scene and selects it in the editor
 	/// </summary>
 	/// <param name="component"></param>

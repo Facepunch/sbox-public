@@ -435,6 +435,40 @@ public class TerrainComponentTest
 	}
 
 	/// <summary>
+	/// Cloning in the editor deep-copies embedded storage, and the copy gets its own maps.
+	/// </summary>
+	[TestMethod]
+	public void EditorCloneCopiesEmbeddedStorageMaps()
+	{
+		var isEditor = typeof( Application ).GetProperty( nameof( Application.IsEditor ) );
+		var wasEditor = Application.IsEditor;
+		var scene = new Scene();
+		try
+		{
+			isEditor.SetValue( null, true );
+			using var sceneScope = scene.Push();
+
+			var storage = CreateSmallStorage();
+			Array.Fill( storage.HeightMap, (ushort)1234 );
+			storage.EmbeddedResource = new Sandbox.Resources.EmbeddedResource { ResourceCompiler = "embed" };
+
+			var go = scene.CreateObject();
+			go.Components.Create<Terrain>().Storage = storage;
+
+			var copy = go.Clone().Components.Get<Terrain>().Storage;
+			storage.HeightMap[0] = 1;
+
+			Assert.AreNotSame( storage, copy );
+			Assert.AreEqual( 1234, copy.HeightMap[0] );
+		}
+		finally
+		{
+			isEditor.SetValue( null, wasEditor );
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
 	/// Enabling a Terrain with a storage builds a heightfield physics shape on a static
 	/// keyframe body. The collider's local bounds come from the heightfield content: the
 	/// ground plane spans (resolution-1) x cell size on the two ground axes and the raised

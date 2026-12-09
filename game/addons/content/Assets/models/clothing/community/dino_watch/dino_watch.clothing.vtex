@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/dino_watch/dino_watch.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

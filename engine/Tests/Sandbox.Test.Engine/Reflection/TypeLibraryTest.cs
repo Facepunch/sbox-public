@@ -295,6 +295,20 @@ public class TypeLibraryTest
 		Assert.IsNull( badboy );
 	}
 
+	/// <summary>
+	/// A constraint on the type's own parameter (where T : ISelfConstrained&lt;T&gt;) accepts arguments that meet it.
+	/// </summary>
+	[TestMethod]
+	public void ObeySelfReferencingGenericConstraints()
+	{
+		var tl = new Sandbox.Internal.TypeLibrary();
+		tl.AddAssembly( ThisAssembly, true );
+
+		var type = tl.GetType( typeof( SelfConstrained<> ) );
+		Assert.IsNotNull( type.MakeGenericType( [typeof( SelfConstrainedArg )] ) );
+		Assert.IsNull( type.MakeGenericType( [typeof( TypeWrapper )] ) );
+	}
+
 	const int MarkedTypes = 32;
 
 	/// <summary>
@@ -385,3 +399,11 @@ public class ConstraintBreaker<T> : IConstraintBreaker<T> where T : unmanaged
 
 	}
 }
+
+public interface ISelfConstrained<T> where T : ISelfConstrained<T>;
+
+[Expose]
+public class SelfConstrainedArg : ISelfConstrained<SelfConstrainedArg>;
+
+[Expose]
+public class SelfConstrained<T> where T : ISelfConstrained<T>;

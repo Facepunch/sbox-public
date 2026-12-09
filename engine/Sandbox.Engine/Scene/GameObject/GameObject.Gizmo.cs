@@ -256,7 +256,7 @@ public partial class GameObject
 		{
 			if ( !Active ) return false;
 			for ( var go = this; go is not null; go = go.Parent )
-				if ( go.Flags.Contains( GameObjectFlags.Hidden ) || go.Tags.Has( "hidden" ) ) return false;
+				if ( go.Flags.Contains( GameObjectFlags.Hidden ) || go.Tags.Has( "hidden", false ) ) return false;
 			return true;
 		}
 	}

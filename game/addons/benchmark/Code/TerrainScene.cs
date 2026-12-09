@@ -30,7 +30,7 @@ public sealed class TerrainScene : Component, IBenchmarkComponent
 
 	protected override void OnEnabled()
 	{
-		if ( !Scene.GetAllComponents<BenchmarkRunner>().Any() )
+		if ( Scene.Get<BenchmarkRunner>() is null )
 			((IBenchmarkComponent)this).Start();
 	}
 
@@ -62,7 +62,7 @@ public sealed class TerrainScene : Component, IBenchmarkComponent
 
 	void IBenchmarkComponent.Start()
 	{
-		terrain = Scene.GetAllComponents<Terrain>().FirstOrDefault();
+		terrain = Scene.Get<Terrain>();
 		if ( terrain?.Storage is null )
 			return;
 

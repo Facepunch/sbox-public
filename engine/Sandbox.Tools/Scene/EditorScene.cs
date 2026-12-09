@@ -533,7 +533,7 @@ public static class EditorScene
 	[Shortcut( "editor.cut", "CTRL+X" )]
 	public static void Cut()
 	{
-		var selection = EditorScene.Selection.OfType<GameObject>().ToArray();
+		var selection = CopyableSelection();
 		if ( selection.Count() < 1 ) return;
 
 		var session = SceneEditorSession.Resolve( selection.FirstOrDefault() );
@@ -573,7 +573,7 @@ public static class EditorScene
 	{
 		var options = new GameObject.SerializeOptions();
 
-		var selection = EditorScene.Selection.OfType<GameObject>().ToArray();
+		var selection = CopyableSelection();
 		if ( !selection.Any() ) return;
 
 		var serialized = selection.Select( x =>
@@ -591,6 +591,20 @@ public static class EditorScene
 		} );
 
 		EditorUtility.Clipboard.Copy( SceneInstanceClipboard.Write( SceneEditorSession.Active.Scene, selection, serialized ) );
+	}
+
+	/// <summary>
+	/// The selected GameObjects that can go on the clipboard. NotSaved ones don't serialize.
+	/// </summary>
+	static GameObject[] CopyableSelection()
+	{
+		var selection = Selection.OfType<GameObject>().ToArray();
+		var copyable = selection.Where( x => !x.Flags.Contains( GameObjectFlags.NotSaved ) ).ToArray();
+
+		if ( copyable.Length < selection.Length )
+			Log.Warning( "GameObjects marked NotSaved can't be copied" );
+
+		return copyable;
 	}
 
 	[Shortcut( "editor.paste", "CTRL+V" )]
@@ -733,14 +747,5 @@ public static class EditorScene
 		{
 			o.WorldPosition += offset;
 		}
-	}
-
-	/// <summary>
-	/// Capture a high resolution screenshot using the active scene camera.
-	/// </summary>
-	[ConCmd( "screenshot_highres", Help = "Take a high resolution screenshot you specify the width and height" )]
-	public static void TakeHighResScreenshot( int width, int height )
-	{
-		ScreenshotService.TakeHighResScreenshot( SceneEditorSession.Active.Scene, width, height );
 	}
 }

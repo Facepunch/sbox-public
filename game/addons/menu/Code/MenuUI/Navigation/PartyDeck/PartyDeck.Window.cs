@@ -174,7 +174,7 @@ public partial class PartyDeck : Panel
 			return;
 		}
 
-		var ease = 1 - MathF.Pow( 1 - t, 3 );
+		var ease = Sandbox.Utility.Easing.CubicOut( t );
 		var rect = new Rect(
 			MathX.Lerp( from.Left, to.Left, ease ),
 			MathX.Lerp( from.Top, to.Top, ease ),

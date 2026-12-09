@@ -10,20 +10,24 @@
         </SpawnMenuToolbar>
     </Header>
     <Body>
-        @if ( Entities.Count == 0 )
+        @if ( Items.Count == 0 )
         {
             <SpawnMenuEmptyState Icon="search_off" Title="#spawnmenu.entity.no_results" Subtitle="#spawnmenu.empty.try_another_category" />
         }
         else
         {
-            <VirtualGrid @key=IconSize Items=@Entities ItemSize=@IconSize.ItemSize() class=@($"{IconSize.CssClass()} labeled-grid")>
+            <MixedVirtualGrid @key=IconSize Items=@Items ItemSize=@IconSize.ItemSize() class=@($"{IconSize.CssClass()} labeled-grid")>
                 <Item Context="item">
                     @if ( item is ScriptedEntity entry )
                     {
                         <SpawnMenuIcon Ident=@($"entity:{entry.ResourcePath}") Title=@entry.Title Developer=@entry.Developer HideText=@(IconSize == SpawnMenuIconSize.Small) Tooltip=@(IconSize == SpawnMenuIconSize.Small ? entry.Title : "") />
                     }
+                    else if ( item is SpawnlistItem heading )
+                    {
+                        <SpawnlistLayoutItem Item=@heading />
+                    }
                 </Item>
-            </VirtualGrid>
+            </MixedVirtualGrid>
         }
     </Body>
 </SpawnMenuContent>
@@ -45,7 +49,12 @@
     /// </summary>
     public Func<ScriptedEntity, bool> Where { get; set; }
 
-    List<ScriptedEntity> Entities = [];
+    /// <summary>
+    /// Split the list into titled sections, one per root category.
+    /// </summary>
+    public bool GroupByCategory { get; set; }
+
+    List<object> Items = [];
 
     SpawnMenuIconSize IconSize => SpawnMenuIconSizeExtensions.Current;
 
@@ -55,7 +64,7 @@
         set { field = value; Rebuild(); }
     }
 
-    protected override int BuildHash() => HashCode.Combine( Entities, IconSize );
+    protected override int BuildHash() => HashCode.Combine( Items, IconSize );
 
     protected override void OnParametersSet() => Rebuild();
 
@@ -81,6 +90,21 @@
             all = all.Where( e => (LocalizedText.Resolve( e.Title ) ?? "").Contains( Filter, StringComparison.CurrentCultureIgnoreCase )
                 || e.ResourcePath.Contains( Filter, StringComparison.OrdinalIgnoreCase ) );
 
-        Entities = all.OrderBy( e => LocalizedText.Resolve( e.Title ), StringComparer.CurrentCultureIgnoreCase ).ToList();
+        var sorted = all.OrderBy( e => LocalizedText.Resolve( e.Title ), StringComparer.CurrentCultureIgnoreCase );
+
+        if ( !GroupByCategory )
+        {
+            Items = [.. sorted];
+            return;
+        }
+
+        var groups = sorted.GroupBy( e => SpawnMenuCategory.Root( e.Category ), StringComparer.OrdinalIgnoreCase );
+
+        Items = [];
+        foreach ( var group in SpawnMenuCategory.OrderByCategory( groups, g => g.Key ) )
+        {
+            Items.Add( new SpawnlistItem { Kind = SpawnlistItemKind.Title, Title = LocalizedText.Resolve( SpawnMenuCategory.Title( group.Key ) ) } );
+            Items.AddRange( group );
+        }
     }
 }

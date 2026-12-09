@@ -196,6 +196,28 @@ public class MeshComponentBuildTests
 		}
 	}
 
+	/// <summary>
+	/// A prefab's root components live on the scene itself, which has no Root.
+	/// </summary>
+	[TestMethod]
+	public void MeshOnSceneObjectBuildsInEditor()
+	{
+		var scene = Scene.CreateEditorScene();
+		try
+		{
+			using var scope = scene.Push();
+
+			var mesh = scene.AddComponent<MeshComponent>();
+			mesh.Mesh = CreateBox();
+
+			Assert.IsNotNull( mesh.Model );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	[TestMethod]
 	[DataRow( true, true )]
 	[DataRow( true, false )]
@@ -583,5 +605,60 @@ public class MeshComponentBuildTests
 		Assert.AreEqual( 0, parts.Sum( p => p.Meshes.Count ) );
 		Assert.AreEqual( 0, parts.Sum( p => p.Hulls.Count ) );
 		Assert.IsTrue( model.Trace.Ray( new Vector3( 8, 8, 32 ), new Vector3( 8, 8, -16 ) ).Run().Hit );
+	}
+
+	/// <summary>
+	/// Moves its GameObject once, in fixed update, so the transform interpolates toward the new position.
+	/// </summary>
+	class FixedStepMover : Component, Sandbox.Internal.IFixedUpdateSubscriber
+	{
+		public Vector3 Target;
+
+		protected override void OnFixedUpdate()
+		{
+			WorldPosition = Target;
+		}
+	}
+
+	/// <summary>
+	/// A mesh moved in fixed update draws at the interpolated transform, not the fixed-step one.
+	/// </summary>
+	[TestMethod]
+	public void SceneObjectFollowsInterpolatedTransform()
+	{
+		var headless = typeof( Application ).GetProperty( nameof( Application.IsHeadless ) );
+		var wasHeadless = Application.IsHeadless;
+		headless.SetValue( null, false );
+
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var go = scene.CreateObject();
+
+			// A transform's first set places it without interpolating
+			go.WorldPosition = new Vector3( 1, 0, 0 );
+
+			var component = go.AddComponent<MeshComponent>( false );
+			component.Collision = MeshComponent.CollisionType.None;
+			component.Mesh = CreateBox();
+			component.Enabled = true;
+			var target = new Vector3( 1000, 0, 0 );
+			go.AddComponent<FixedStepMover>().Target = target;
+
+			// Long enough for one fixed step, short enough to land before the step's end
+			scene.GameTick( 0.03 );
+
+			var so = (SceneObject)typeof( MeshComponent ).GetField( "_sceneObject", BindingFlags.Instance | BindingFlags.NonPublic ).GetValue( component );
+			Assert.IsTrue( so.IsValid() );
+			var interpolated = go.Transform.InterpolatedWorld.Position;
+			Assert.IsTrue( interpolated.x > 1 && interpolated.x < target.x, $"Transform isn't interpolating: {interpolated}" );
+			Assert.IsTrue( so.Transform.Position.AlmostEqual( interpolated ), $"{so.Transform.Position} vs {interpolated}" );
+		}
+		finally
+		{
+			scene.Destroy();
+			headless.SetValue( null, wasHeadless );
+		}
 	}
 }

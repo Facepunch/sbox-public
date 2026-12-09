@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/hair/spiky_hair/spiky_hair_frosted_tips.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

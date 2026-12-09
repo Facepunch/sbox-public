@@ -35,6 +35,11 @@ public abstract class BaseGameMount
 	}
 
 	/// <summary>
+	/// True once this mount's resources are indexed, so reading them won't block.
+	/// </summary>
+	public bool IsIndexed => _state == MountState.Ready;
+
+	/// <summary>
 	/// True if this game is in your Steam library, whether or not it's installed. An installed
 	/// game always counts as owned. False for a mount that doesn't name a Steam app and isn't
 	/// installed, since there's nothing to ask about it.
@@ -239,6 +244,22 @@ public abstract class BaseGameMount
 		{
 			InsidePreparation.Value = false;
 			PreparationSlots.Release();
+		}
+	}
+
+	/// <summary>
+	/// Index on this thread. Dependencies it asks for run inline, as they do under <see cref="PrepareAsync"/>.
+	/// </summary>
+	internal void Index()
+	{
+		InsidePreparation.Value = true;
+		try
+		{
+			EnsureResources();
+		}
+		finally
+		{
+			InsidePreparation.Value = false;
 		}
 	}
 

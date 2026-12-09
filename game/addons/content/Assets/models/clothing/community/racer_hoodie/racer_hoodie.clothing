@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Racer Hoodie",
+  "Subtitle": null,
+  "Category": "Hoodie",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/racer_hoodie/racer_hoodie_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/racer_hoodie/racer_hoodie_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Chest",
+  "SlotsOver": "LeftArm, RightArm",
+  "HideBody": "Chest",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 596388,
+  "Icon": {
+    "Path": "models/clothing/community/racer_hoodie/racer_hoodie.clothing.vtex",
+    "Mode": "Chest",
+    "PositionOffset": "100.599991,0,0"
+  },
+  "__references": [],
+  "__version": 0
+}

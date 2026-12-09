@@ -65,7 +65,7 @@ public class GameScenePicker : Widget
 		var r = LocalRect;
 		r.Size -= 2;
 
-		var color = Color.Parse( "#df9194" ) ?? Color.White;
+		var color = Theme.Pink;
 
 		Paint.SetPen( color, 8.0f, PenStyle.Dot );
 		Paint.DrawRect( LocalRect );

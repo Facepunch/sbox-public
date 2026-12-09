@@ -645,12 +645,12 @@ public partial class ProjectPublisher
 				if ( matchAssetAliases && AssetSystem.FindByPath( absolute ) is { } asset )
 				{
 					// A compiled sidecar must not bypass an exclusion matching its source alias.
-					if ( matches.HasExclusions && !matches.Matches( AssetPaths( asset ).Where( x => !string.IsNullOrWhiteSpace( x ) ).Select( NormalizePublishPath ) ) ) continue;
+					if ( matches.HasExclusions && !matches.Matches( AssetPaths( asset ).Where( x => !string.IsNullOrWhiteSpace( x ) ).Select( ResourceRule.NormalizePath ) ) ) continue;
 					// A matching standalone file (e.g. .ogg compiled to .vsnd_c) must also ship as-is.
 					// Other compilable assets still require the source option to publish their source files.
 					var compiled = asset.GetCompiledFile();
 					if ( !IncludeSourceFiles && !IsStandaloneSourceFile( asset ) && (asset.IsCompileFailed || !string.IsNullOrEmpty( compiled ))
-						&& !string.Equals( NormalizePublishPath( relative ), string.IsNullOrEmpty( compiled ) ? null : NormalizePublishPath( compiled ), StringComparison.OrdinalIgnoreCase ) ) continue;
+						&& !string.Equals( ResourceRule.NormalizePath( relative ), string.IsNullOrEmpty( compiled ) ? null : ResourceRule.NormalizePath( compiled ), StringComparison.OrdinalIgnoreCase ) ) continue;
 				}
 				await AddFile( absolute, relative );
 			}

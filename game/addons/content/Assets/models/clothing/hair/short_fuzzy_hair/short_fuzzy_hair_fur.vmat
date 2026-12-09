@@ -1,0 +1,46 @@
+// THIS FILE IS AUTO-GENERATED
+
+Layer0
+{
+	shader "shaders/fur.shader"
+
+	//---- Rendering ----
+	F_RENDER_BACKFACES 1
+
+	AO "models/clothing/hair/short_fuzzy_hair/textures/short_fuzzy_hair_ao.png"
+	BaseColor "models/clothing/hair/short_fuzzy_hair/textures/short_fuzzy_hair_color.png"
+	FurNoise "models/clothing/shared/textures/fur_noise.png"
+	Metalness "[0.349020 0.349020 0.349020 1.000000]"
+	Normal "models/clothing/hair/short_fuzzy_hair/textures/short_fuzzy_hair_normal.png"
+	Roughness "models/clothing/hair/short_fuzzy_hair/textures/short_fuzzy_hair_rough.png"
+
+	//---- Fog ----
+	g_bFogEnabled "1"
+
+	//---- Fur ----
+	g_flMinClipFudge "0.353"
+	g_flNoiseAlbedoMultiply "1.000"
+	g_flNoiseTiling "1.267"
+
+	//---- Material ----
+	g_flAOAmount "0.145"
+	g_flNoiseAOAmount "0.756"
+
+	//---- Rim Lighting ----
+	g_bUseGeometryNormals "1"
+	g_flRimFudge "1.000"
+	g_flRimPower "10.000"
+	g_vRimColour "[0.380392 0.380392 0.380392 1.000000]"
+
+	//---- Translucent ----
+	g_flAlphaTestReference "0.540"
+	g_flAntiAliasedEdgeStrength "0.000"
+
+	//---- Vertex Colors ----
+	g_bSrgbToLinearColorSpace "0"
+
+	//---- Wind Displacement ----
+	g_flWind "0.000"
+	g_flWindFreq "0.000"
+	g_flWindNoise "0.000"
+}

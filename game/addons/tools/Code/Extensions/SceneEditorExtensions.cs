@@ -67,11 +67,6 @@ public static class SceneEditorExtensions
 		return true;
 	}
 
-	private static float RoundToNearest( float value, float step )
-	{
-		return (float)Math.Round( value / step ) * step;
-	}
-
 	public static bool IsDraggingCamera => Application.MouseButtons.HasFlag( MouseButtons.Middle );
 
 	public static bool IsPilotingCamera => Application.MouseButtons.HasFlag( MouseButtons.Right )
@@ -132,7 +127,7 @@ public static class SceneEditorExtensions
 					// Determine increment/decrement based on current speed
 					var adjustment = (currentSpeed < 5.0f) ? 0.25f :
 									   (currentSpeed < 20.0f) ? 1.0f :
-									   RoundToNearest( currentSpeed * 0.1f, 2.5f );
+									   (currentSpeed * 0.1f).SnapToGrid( 2.5f );
 
 					currentSpeed += adjustment * Math.Sign( Application.MouseWheelDelta.y );
 					currentSpeed = Math.Clamp( currentSpeed, 0.25f, 100.0f );

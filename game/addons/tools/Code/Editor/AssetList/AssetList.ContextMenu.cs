@@ -311,7 +311,7 @@ public partial class AssetList
 		}
 
 		var absolutePath = entry.AbsolutePath;
-		var relativePath = asset?.RelativePath ?? System.IO.Path.GetRelativePath( Project.Current.GetAssetsPath(), absolutePath ).Replace( '\\', '/' ).ToLower();
+		var relativePath = asset?.RelativePath ?? System.IO.Path.GetRelativePath( Project.Current.GetAssetsPath(), absolutePath ).NormalizeFilename( false );
 
 		if ( asset is null || !asset.IsProcedural )
 		{

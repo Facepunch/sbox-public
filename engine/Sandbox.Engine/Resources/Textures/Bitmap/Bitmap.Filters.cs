@@ -108,7 +108,7 @@ public partial class Bitmap
 	public void AdjustHue( float angle )
 	{
 		angle = angle % 360; // Normalize to 0-360
-		float radians = angle * (float)Math.PI / 180f;
+		float radians = angle.DegreeToRadian();
 
 		float cos = (float)Math.Cos( radians );
 		float sin = (float)Math.Sin( radians );

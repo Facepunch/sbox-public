@@ -260,7 +260,7 @@ public class WorkshopPackageTest
 	[TestMethod]
 	public void ClothingWorkshopIdDoesNotInstallFromWorkshop()
 	{
-		// Clothing publishes a WorkshopId for its steam inventory item, but its files are on the backend
+		// A clothing package's Workshop item is only a stub for its steam inventory item - its files are on the backend
 		var clothing = new RemotePackage { TypeName = "clothing", Version = new PackageRevision { Meta = "{\"WorkshopId\":1234}" } };
 
 		Assert.AreEqual( 1234UL, clothing.WorkshopId );

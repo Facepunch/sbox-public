@@ -95,7 +95,7 @@ internal sealed class BuilderBoxFlow : BuilderFlow
 		}
 		else if ( !_heightFollowsAim || BuilderPlacement.TryGetHeight( center, _plane.Normal, eyes, out aimed ) )
 		{
-			var height = Tool.OffGrid ? aimed : BuilderPlacement.Snap( aimed, grid );
+			var height = Tool.OffGrid ? aimed : aimed.SnapToGrid( grid );
 
 			if ( keepHeight )
 				height = proportional * (aimed < 0 ? -1 : 1);

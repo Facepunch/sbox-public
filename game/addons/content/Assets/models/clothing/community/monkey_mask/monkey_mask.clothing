@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Monkey Mask",
+  "Subtitle": "Halloween Mask",
+  "Category": "HeadSpecial",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/monkey_mask/monkey_mask_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/monkey_mask/monkey_mask_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Eyes, Ears, Lips, Teeth",
+  "SlotsOver": "Eyes, Ears, Lips, Teeth",
+  "HideBody": "Head",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 32773,
+  "Icon": {
+    "Path": "models/clothing/community/monkey_mask/monkey_mask.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "4.43998289,1.49011612E-08,-2.8999989"
+  },
+  "__references": [],
+  "__version": 0
+}

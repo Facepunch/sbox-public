@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/sneakers_gravity/sneakers_gravity.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

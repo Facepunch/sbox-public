@@ -1,5 +1,3 @@
-using System.Text.Json.Nodes;
-
 namespace Editor.MeshEditor;
 
 /// <summary>
@@ -115,12 +113,12 @@ public sealed class CableEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 			{
 				var localPoints = points.Select( x => component.WorldTransform.PointToLocal( ConstructionFrame.PointToWorld( x ) ) ).ToArray();
 				var serialized = cable.Serialize().AsObject();
-				serialized["Material"] = JsonNode.Parse( Json.Serialize( Tool.ActiveMaterial ) );
-				serialized["Size"] = JsonNode.Parse( Json.Serialize( Math.Max( 0.1f, Size ) ) );
-				serialized["Subdivisions"] = JsonNode.Parse( Json.Serialize( Math.Clamp( Subdivisions, 3, 32 ) ) );
-				serialized["PathDetail"] = JsonNode.Parse( Json.Serialize( Math.Clamp( PathDetail, 0, 16 ) ) );
-				serialized["Slack"] = JsonNode.Parse( Json.Serialize( Math.Clamp( Slack, -512f, 512f ) ) );
-				serialized["CapEnds"] = JsonNode.Parse( Json.Serialize( CapEnds ) );
+				serialized["Material"] = Json.ToNode( Tool.ActiveMaterial );
+				serialized["Size"] = Json.ToNode( Math.Max( 0.1f, Size ) );
+				serialized["Subdivisions"] = Json.ToNode( Math.Clamp( Subdivisions, 3, 32 ) );
+				serialized["PathDetail"] = Json.ToNode( Math.Clamp( PathDetail, 0, 16 ) );
+				serialized["Slack"] = Json.ToNode( Math.Clamp( Slack, -512f, 512f ) );
+				serialized["CapEnds"] = Json.ToNode( CapEnds );
 				cable.DeserializeImmediately( serialized );
 
 				for ( int i = 0; i < localPoints.Length; i++ )
@@ -131,8 +129,8 @@ public sealed class CableEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 					if ( cableNodeType is not null && nodeObject.Components.Create( cableNodeType ) is Component nodeComponent )
 					{
 						var nodeSerialized = nodeComponent.Serialize().AsObject();
-						nodeSerialized["RadiusScale"] = JsonNode.Parse( Json.Serialize( 1.0f ) );
-						nodeSerialized["Roll"] = JsonNode.Parse( Json.Serialize( 0.0f ) );
+						nodeSerialized["RadiusScale"] = Json.ToNode( 1.0f );
+						nodeSerialized["Roll"] = Json.ToNode( 0.0f );
 						nodeComponent.DeserializeImmediately( nodeSerialized );
 					}
 				}
@@ -317,7 +315,7 @@ public sealed class CableEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 	static float GetPathTextureSizeTexels( Material material )
 	{
 		var texture = material?.FirstTexture;
-		var size = texture is not null && texture.IsValid ? texture.Width : 0;
+		var size = texture.IsValid() ? texture.Width : 0;
 		return Math.Max( 1.0f, size );
 	}
 
@@ -439,7 +437,7 @@ public sealed class CableEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 		set
 		{
 			var clamped = Math.Clamp( value, -512f, 512f );
-			if ( MathF.Abs( field - clamped ) < 0.0001f ) return;
+			if ( field.AlmostEqual( clamped ) ) return;
 			field = clamped;
 			BuildPreview();
 		}

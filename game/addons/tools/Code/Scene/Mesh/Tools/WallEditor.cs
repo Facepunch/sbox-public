@@ -578,10 +578,7 @@ public sealed class WallEditor( PrimitiveTool tool ) : PrimitiveEditor( tool )
 			return point;
 
 		var spacing = Math.Max( 0.125f, Gizmo.Settings.GridSpacing );
-		return new Vector3(
-			MathF.Round( point.x / spacing ) * spacing,
-			MathF.Round( point.y / spacing ) * spacing,
-			MathF.Round( point.z / spacing ) * spacing );
+		return point.SnapToGrid( spacing );
 	}
 
 	bool TryGetPoint( SceneTrace trace, out Vector3 point )

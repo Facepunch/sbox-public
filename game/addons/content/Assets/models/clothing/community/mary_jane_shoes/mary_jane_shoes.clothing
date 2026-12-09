@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Mary Jane Shoes",
+  "Subtitle": null,
+  "Category": "Shoes",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/mary_jane_shoes/mary_jane_shoes_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 1,
+  "SlotsUnder": "LeftFoot, RightFoot",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 994667,
+  "Icon": {
+    "Path": "models/clothing/community/mary_jane_shoes/mary_jane_shoes.clothing.vtex",
+    "Mode": "Foot",
+    "PositionOffset": "12.5199928,0.0600000098,-0.689999998"
+  },
+  "__references": [],
+  "__version": 0
+}

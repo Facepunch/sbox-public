@@ -1,0 +1,45 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Bloody Tooth Earrings",
+  "Subtitle": null,
+  "Category": "EarringDangle",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/bloody_tooth_earrings/bloody_tooth_earrings_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/bloody_tooth_earrings/bloody_tooth_earrings_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Ears",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "DeformationMode": "None",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 132361,
+  "Icon": {
+    "Path": "models/clothing/community/bloody_tooth_earrings/bloody_tooth_earrings.clothing.vtex",
+    "Mode": "Mouth",
+    "PositionOffset": "107,3.70000005,0"
+  },
+  "__references": [],
+  "__version": 0
+}

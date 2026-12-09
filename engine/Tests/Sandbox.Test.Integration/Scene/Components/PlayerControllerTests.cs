@@ -77,10 +77,7 @@ public partial class PlayerControllerTest
 	/// </summary>
 	static void TickUntilGrounded( Scene scene, PlayerController pc, int maxTicks = 60 )
 	{
-		for ( int i = 0; i < maxTicks && !pc.IsOnGround; i++ )
-		{
-			scene.GameTick();
-		}
+		GameComponentTestUtils.TickUntil( scene, () => pc.IsOnGround, maxTicks );
 	}
 
 	static GameObject CreateStep( Scene scene, float start, float end, float height, Rotation rotation )

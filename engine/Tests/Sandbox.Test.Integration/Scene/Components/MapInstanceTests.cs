@@ -217,4 +217,32 @@ public class MapInstanceTests
 		Assert.IsNull( scene.PhysicsWorld );
 		Assert.AreEqual( count, PhysicsWorldInternal.All.Count );
 	}
+
+	/// <summary>
+	/// Fit to Scene Bounds on an indirect light volume takes in a loaded map's world.
+	/// </summary>
+	[TestMethod]
+	public void IndirectLightVolumeFitsLoadedMap()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			var mapObject = scene.CreateObject();
+			mapObject.WorldPosition = new Vector3( 4096, 0, 0 );
+			var map = mapObject.Components.Create<MapInstance>();
+			Assert.IsTrue( Load( map, "maps/error.vpk" ) );
+			Assert.IsTrue( map.Bounds.Mins.x > 2048, $"{map.Bounds}" );
+
+			var volume = scene.CreateObject().Components.Create<IndirectLightVolume>();
+			volume.ExtendToSceneBounds();
+
+			var fitted = volume.Bounds.Translate( volume.WorldPosition );
+			Assert.IsTrue( fitted.Contains( map.Bounds ), $"{fitted} doesn't contain {map.Bounds}" );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
 }

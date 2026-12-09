@@ -511,14 +511,6 @@ public static partial class MenuUtility
 		=> Task.CompletedTask;
 
 	/// <summary>
-	/// Post a report for a package
-	/// </summary>
-	public static Task PostReport( string packageIdent, Sandbox.Services.Reports.Reason reason, string content )
-	{
-		return Sandbox.Services.Reports.Post( packageIdent, reason, content );
-	}
-
-	/// <summary>
 	/// Begin linking a third-party service to the player's account (eg "Twitch"). Returns a URL
 	/// to open in a browser, where the player authorizes the service. Completion is delivered
 	/// asynchronously to <see cref="IBackendListener.OnServiceLinked"/>, so there's no need to

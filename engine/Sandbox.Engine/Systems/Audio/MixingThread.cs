@@ -183,7 +183,7 @@ static class MixingThread
 		{
 			ref readonly var vs = ref voices[i];
 			var handle = vs.Handle;
-			if ( handle is null || !handle.IsValid ) continue;
+			if ( !handle.IsValid() ) continue;
 
 			handle.Amplitude = vs.OutputAmplitude;
 			if ( vs.OutputFadeInComplete ) handle.IsFadingIn = false;

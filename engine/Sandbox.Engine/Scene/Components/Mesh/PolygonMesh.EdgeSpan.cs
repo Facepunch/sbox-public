@@ -118,7 +118,7 @@ public partial class PolygonMesh
 				}
 				else
 				{
-					var edgeParam = MathX.Clamp( (param - paramA) / (paramB - paramA), 0.0f, 1.0f );
+					var edgeParam = param.LerpInverse( paramA, paramB );
 
 					Mesh.AddVertexToEdge( hVertexA, hVertexB, edgeParam, out var hNewVertex );
 

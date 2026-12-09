@@ -366,7 +366,7 @@ public static class Discovery
 		if ( context.Surface == "search" && !string.IsNullOrWhiteSpace( context.Query ) )
 		{
 			var query = context.Query.Trim();
-			d["query"] = query[..Math.Min( query.Length, 512 )];
+			d["query"] = query.Truncate( 512 );
 		}
 		if ( context.Surface == "web" && Api.Activity.NormalizeWebReferrer( context.Referrer ) is { } host ) d["referrer"] = host;
 		if ( position >= 0 ) d["pos"] = position;

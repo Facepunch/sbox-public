@@ -292,7 +292,6 @@ sealed class RecordingModalSystem : IModalSystem
 	public void Game( string packageIdent ) { }
 	public void Map( string packageIdent ) { }
 	public void Package( string packageIdent, string page ) { }
-	public void Report( string packageIdent ) { }
 	public void FriendsList( in FriendsListModalOptions options ) { }
 	public void Server( Sandbox.Network.LobbyInformation lobby ) { }
 	public void ServerList( in ServerListConfig config ) { }

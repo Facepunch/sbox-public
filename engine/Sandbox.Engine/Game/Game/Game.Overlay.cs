@@ -98,13 +98,11 @@ public static partial class Game
 		}
 
 		/// <summary>
-		/// Opens a modal to report the specified package
+		/// Retained for addons that opened the former package report form.
 		/// </summary>
+		[Obsolete( "Package reports are no longer supported." )]
 		public static void ShowReportModal( string packageIdent )
 		{
-			using var scope = GlobalContext.MenuScope();
-
-			IModalSystem.Current?.Report( packageIdent );
 		}
 
 		/// <summary>

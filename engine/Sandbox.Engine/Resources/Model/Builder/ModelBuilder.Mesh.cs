@@ -26,7 +26,7 @@ public sealed partial class ModelBuilder
 		for ( var i = 0; i < meshes.Count; ++i )
 		{
 			var mesh = meshes[i];
-			if ( mesh == null || !mesh.IsValid )
+			if ( !mesh.IsValid() )
 				continue;
 
 			modelBuilder.AddRunTimeMesh( mesh.native, bodyGroups[i], lods[i] );
@@ -126,7 +126,7 @@ public sealed partial class ModelBuilder
 
 	private ModelBuilder AddMesh( Mesh mesh, int lodMask, ulong bodyGroupMask )
 	{
-		if ( mesh == null || !mesh.IsValid )
+		if ( !mesh.IsValid() )
 			return this;
 
 		if ( !mesh.HasVertexBuffer )
@@ -146,7 +146,7 @@ public sealed partial class ModelBuilder
 		var numMeshes = 0;
 		foreach ( var mesh in meshes )
 		{
-			if ( mesh == null || !mesh.IsValid )
+			if ( !mesh.IsValid() )
 				continue;
 
 			if ( !mesh.HasVertexBuffer )

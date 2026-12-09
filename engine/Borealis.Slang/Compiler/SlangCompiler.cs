@@ -232,7 +232,7 @@ public sealed partial class SlangCompiler
 		const string flat = "#define K 2\nfloat g_flA;\nfloat g_flB < Attribute( \"B\" ); >;\nfloat A() { return g_flA * K; }\nstruct S { float4 P : SV_Position; };\n"
 			+ "[shader( \"vertex\" )] S MainVs() { DynamicCombo( D_V, 0..1, Sys( ALL ) ); S s; s.P = A(); return s; }\n[shader( \"pixel\" )] float4 MainPs( S s ) : SV_Target0 { return g_flB; }\n";
 		foreach ( var stage in Enum.GetValues<StageKind>() ) text.Append( EntryStages.For( flat, stage ) );
-		return Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( Encoding.UTF8.GetBytes( text.ToString() ) ) )[..16];
+		return CompileCache.Hash( text.ToString() )[..16];
 	}
 
 	/// <summary>

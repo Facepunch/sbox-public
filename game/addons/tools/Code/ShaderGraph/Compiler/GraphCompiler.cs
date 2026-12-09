@@ -409,11 +409,7 @@ public sealed partial class GraphCompiler
 
 			if ( !funcResult.IsValid )
 			{
-				if ( !NodeErrors.TryGetValue( node, out var errors ) )
-				{
-					errors = new();
-					NodeErrors.Add( node, errors );
-				}
+				var errors = NodeErrors.GetOrCreate( node );
 
 				if ( funcResult.Errors is null || funcResult.Errors.Length == 0 )
 				{

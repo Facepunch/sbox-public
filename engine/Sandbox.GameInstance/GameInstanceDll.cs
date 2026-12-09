@@ -834,6 +834,8 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 				await Task.Yield();
 			}
 
+			await Mounting.Directory.IndexMounts( ( done, total ) => LoadingScreen.Title = $"Indexing Mounts ({done}/{total})", ct );
+
 			if ( !await newInstance.LoadAsync( AssemblyEnroller, ct ) )
 			{
 				if ( ct.IsCancellationRequested )
@@ -887,12 +889,6 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			//
 			if ( flags.Contains( GameLoadingFlags.Host ) )
 			{
-				if ( GlobalContext.Current.ExistingScripting is { } scripting )
-				{
-					Api.Activity.LoadStage( "scripts" );
-					await scripting.PrepareStartupMethodsAsync( ct );
-					ct.ThrowIfCancellationRequested();
-				}
 				Api.Activity.LoadStage( "scene" );
 
 				if ( !Application.IsEditor ) Game.IsPlaying = true;

@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Cardboard Tuxedo Costume",
+  "Subtitle": "Looking sharp on a tight budget",
+  "Category": "Costume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/cardboard_tuxedo_costume/cardboard_tuxedo_costume_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/cardboard_tuxedo_costume/cardboard_tuxedo_costume_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, Chest, LeftArm, RightArm, LeftWrist, RightWrist, Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin, Lips, Philtrum, Waist",
+  "SlotsOver": "HeadTop, Chest, LeftArm, RightArm, LeftWrist, RightWrist, Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin, Lips, Philtrum, Waist",
+  "HideBody": "Chest, Legs",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 182439,
+  "Icon": {
+    "Path": "models/clothing/community/cardboard_tuxedo_costume/cardboard_tuxedo_costume.clothing.vtex",
+    "Mode": "Generic",
+    "PositionOffset": "-23.5000401,0,2.90999913"
+  },
+  "__references": [],
+  "__version": 0
+}

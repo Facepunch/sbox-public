@@ -87,9 +87,9 @@ public sealed partial class Material : Resource
 			return null;
 
 		if ( shader.IsAnonymous )
-			return anonymousShaderMaterials.GetValue( shader, x => Create( $"__shader_{x.ResourcePath.NormalizeFilename( false ).Replace( "/", "_" )}.vmat", x ) );
+			return anonymousShaderMaterials.GetValue( shader, x => Create( $"__shader_{x.ResourcePath.NormalizeFilename( false, true, '_' )}.vmat", x ) );
 
-		var shaderPath = shader.ResourcePath.NormalizeFilename( false ).Replace( "/", "_" );
+		var shaderPath = shader.ResourcePath.NormalizeFilename( false, true, '_' );
 		if ( shaderMaterials.TryGetValue( shaderPath, out var material ) )
 			return material;
 

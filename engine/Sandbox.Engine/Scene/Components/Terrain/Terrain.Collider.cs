@@ -20,6 +20,35 @@ public partial class Terrain
 	private PhysicsShape _shape;
 	private int _shapeResolution;
 	private (int Revision, float Size, float Height) _shapeSource;
+	private int[] _surfaceIndices;
+
+	/// <summary>
+	/// The surface for each material slot a texel can use. Slots without a material use the terrain's surface.
+	/// </summary>
+	private int[] BuildSurfaceIndices()
+	{
+		// Texels store the base material in 5 bits
+		var indices = new int[32];
+
+		for ( int i = 0; i < indices.Length; i++ )
+			indices[i] = (Storage.Materials.ElementAtOrDefault( i )?.Surface ?? Surface)?.Index ?? -1;
+
+		return indices;
+	}
+
+	/// <summary>
+	/// The collider's surfaces are baked in when it's built, so rebuild it when the materials give different ones.
+	/// </summary>
+	private void UpdateColliderSurfaces()
+	{
+		if ( !_shape.IsValid() || Storage is null )
+			return;
+
+		if ( BuildSurfaceIndices().AsSpan().SequenceEqual( _surfaceIndices ) )
+			return;
+
+		Rebuild();
+	}
 
 	internal override Transform GetTargetTransform()
 	{
@@ -48,20 +77,13 @@ public partial class Terrain
 		var sizeScale = Storage.TerrainSize / Storage.Resolution;
 		var heightScale = Storage.TerrainHeight / ushort.MaxValue;
 
-		Span<int> surfaceIndices = stackalloc int[4];
-		surfaceIndices.Fill( Surface?.Index ?? -1 );
-		int index = 0;
-		foreach ( var material in Storage.Materials )
-		{
-			if ( index == surfaceIndices.Length ) break;
-			surfaceIndices[index++] = (material.Surface ?? Surface)?.Index ?? -1;
-		}
+		_surfaceIndices = BuildSurfaceIndices();
 
 		_shapeResolution = Storage.Resolution;
 		_shapeSource = CollisionSource;
 		if ( Physics is { IsValid: true } baked && targetBody._body is PhysicsBody3d body )
 		{
-			_shape = body.AddHeightFieldShape( baked, Storage.Resolution, sizeScale, heightScale, surfaceIndices );
+			_shape = body.AddHeightFieldShape( baked, Storage.Resolution, sizeScale, heightScale, _surfaceIndices );
 			if ( _shape.IsValid() )
 			{
 				yield return _shape;
@@ -91,7 +113,7 @@ public partial class Terrain
 				}
 			}
 
-			_shape = targetBody.AddHeightFieldShape( Storage.HeightMap, materials, Storage.Resolution, Storage.Resolution, sizeScale, heightScale, surfaceIndices.Length, surfaceIndices );
+			_shape = targetBody.AddHeightFieldShape( Storage.HeightMap, materials, Storage.Resolution, Storage.Resolution, sizeScale, heightScale, _surfaceIndices.Length, _surfaceIndices );
 		}
 		finally
 		{

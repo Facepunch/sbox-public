@@ -1,0 +1,52 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "AllowedSlots": "All",
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "Title": "Christmas Ghillie Suit",
+  "Subtitle": "Festive Ghillie Suit",
+  "Type": "Clothing",
+  "Category": "Costume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/christmas_ghillie_suit/christmas_ghillie_suit_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/christmas_ghillie_suit/christmas_ghillie_suit_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, HeadBottom, Chest, LeftArm, RightArm, LeftWrist, RightWrist, Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin, Waist",
+  "SlotsOver": "HeadTop, HeadBottom, Chest, LeftArm, RightArm, LeftWrist, RightWrist, Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin, Waist",
+  "HideBody": "Chest, Legs",
+  "DeformationMode": "Normal",
+  "AllowTintSelect": true,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0,
+        "c": "0.97209,0.83946,0.47474,1"
+      },
+      {
+        "t": 1,
+        "c": "0.87907,0.13902,0.13902,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0,
+  "SteamItemDefinitionId": 680998,
+  "Icon": {
+    "Path": "models/clothing/community/christmas_ghillie_suit/christmas_ghillie_suit.clothing.vtex",
+    "Mode": "HumanSkin",
+    "UsePositionOffset": true,
+    "PositionOffset": "95.1099777,0,1.35999966"
+  },
+  "__references": [],
+  "__version": 0
+}

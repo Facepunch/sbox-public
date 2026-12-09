@@ -298,9 +298,9 @@ internal class ToolsDll : IToolsDll
 	{
 		log.Trace( $"OnPackageInstalled: {package.Package.FullIdent} {context}" );
 
-		// A game's packages stay out of the editor, except local mount projects: the editor registers their mounts, and
-		// the game install of an open mount project enrolls the assembly it compiled after its local install.
-		if ( context == "game" && package.Package is not LocalPackage { TypeName: "mount" } ) return;
+		// A game's packages stay out of the editor, except local addon and mount projects. The game install of the open
+		// project enrolls the assemblies it compiled after its local install, and the editor registers a mount's mounts.
+		if ( context == "game" && package.Package is not LocalPackage { TypeName: "addon" or "mount" } ) return;
 
 		// only load if a tools context
 		if ( context != "tools" && context != "hammer" && package.Package is not LocalPackage ) return;

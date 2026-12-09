@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "The Hotdog Slippers",
+  "Subtitle": "Silly Slippers",
+  "Category": "Slippers",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/the_hotdog_slippers/the_hotdog_slippers_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/the_hotdog_slippers/the_hotdog_slippers_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftFoot, RightFoot",
+  "SlotsOver": "LeftFoot, RightFoot",
+  "HideBody": "Feet",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 584505,
+  "Icon": {
+    "Path": "models/clothing/community/the_hotdog_slippers/the_hotdog_slippers.clothing.vtex",
+    "Mode": "Foot",
+    "PositionOffset": "-50.390007,12.9700069,-0.499999166"
+  },
+  "__references": [],
+  "__version": 0
+}

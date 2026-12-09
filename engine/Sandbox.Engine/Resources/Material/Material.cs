@@ -1,4 +1,5 @@
 using NativeEngine;
+using Sandbox.Utility;
 
 namespace Sandbox;
 
@@ -130,12 +131,7 @@ public sealed partial class Material : Resource
 
 		// Frame end disposes it
 #pragma warning disable CA2000 // Dispose objects before losing scope
-		EngineLoop.DisposeAtFrameEnd( new CopyRelease( this ) );
+		EngineLoop.DisposeAtFrameEnd( DisposeAction.Create( Destroy ) );
 #pragma warning restore CA2000
-	}
-
-	sealed class CopyRelease( Material material ) : IDisposable
-	{
-		public void Dispose() => material.Destroy();
 	}
 }

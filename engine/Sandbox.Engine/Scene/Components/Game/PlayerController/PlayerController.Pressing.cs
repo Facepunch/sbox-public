@@ -82,7 +82,7 @@ public sealed partial class PlayerController : Component
 			return;
 		}
 
-		if ( GetDistanceFromGameObject( pressedTarget.GameObject, EyePosition ) > ReachLength )
+		if ( GetDistanceFromGameObject( pressedTarget.GameObject, EyePosition ) > ScaledReachLength )
 		{
 			keepPressing = false;
 		}
@@ -92,6 +92,11 @@ public sealed partial class PlayerController : Component
 			StopPressing();
 		}
 	}
+
+	/// <summary>
+	/// <see cref="ReachLength"/> scaled with the player.
+	/// </summary>
+	float ScaledReachLength => ReachLength * MathF.Abs( WorldTransform.UniformScale );
 
 	float GetDistanceFromGameObject( GameObject obj, Vector3 point )
 	{
@@ -231,7 +236,7 @@ public sealed partial class PlayerController : Component
 		{
 			var hits = _lookHits;
 			Scene.RunTraceAll( Scene.Trace
-							.Ray( EyePosition, EyePosition + EyeAngles.Forward * (ReachLength - f) )
+							.Ray( EyePosition, EyePosition + EyeAngles.Forward * (ScaledReachLength - f) )
 							.IgnoreGameObjectHierarchy( GameObject )
 							.Radius( f )
 							.HitTriggers(), hits );

@@ -205,7 +205,10 @@ public class MainWindow : DockWindow
 		FileSystem.Root.CreateDirectory( ".source2/temp/shadergraph" );
 		FileSystem.Root.WriteAllText( resourcePath, _generatedCode );
 		if ( _previewPath is not null && _previewPath != resourcePath && FileSystem.Root.FileExists( _previewPath ) )
+		{
 			FileSystem.Root.DeleteFile( _previewPath );
+			FileSystem.Root.DeleteFile( $"{_previewPath}.meta" );
+		}
 		_previewPath = resourcePath;
 
 		_isCompiling = true;

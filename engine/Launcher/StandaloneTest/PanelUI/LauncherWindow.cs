@@ -351,6 +351,8 @@ class LauncherWindow : Panel
 		search.Placeholder = "Search";
 		search.Icon = "search";
 		search.OnTextEdited = value => { filter = value ?? ""; RefreshProjects(); };
+		search.Text = filter;
+		search.CaretPosition = search.TextLength;
 
 		// The keyboard path is the fastest path - typing filters, Enter opens the top hit
 		search.AddEventListener( "onsubmit", () => { if ( topHit is not null ) OpenProject( topHit ); } );
@@ -966,6 +968,8 @@ class LauncherWindow : Panel
 
 				if ( project is not null )
 				{
+					// So the new project isn't hidden by the search
+					filter = "";
 					ShowHome();
 					OpenProject( project );
 					return;

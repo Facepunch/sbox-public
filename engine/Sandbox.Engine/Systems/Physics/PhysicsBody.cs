@@ -32,7 +32,7 @@ public sealed partial class PhysicsBody : IValid
 	[Obsolete( "Use world.CreateBody() instead" )]
 	public static PhysicsBody Create( PhysicsWorld world ) => world.CreateBody();
 
-	public bool IsValid => _body is not null && _body.IsValid;
+	public bool IsValid => _body.IsValid();
 
 	/// <summary>
 	/// The GameObject that created this body

@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using Sandbox.Diagnostics;
+using Sandbox.Engine;
 using Sandbox.UI;
 
 namespace SceneTests.Components;
@@ -43,6 +46,14 @@ public sealed class HudProbePanel : PanelComponent
 	/// Feeds <see cref="HashValue"/> into the render hash so tests can dirty the tree.
 	/// </summary>
 	protected override int BuildHash() => HashValue;
+}
+
+/// <summary>
+/// A PanelComponent with no stylesheet beside its class file.
+/// </summary>
+[Sandbox.Internal.ClassFileLocation( "ui/quietpanel.cs" )]
+public sealed class QuietPanel : PanelComponent
+{
 }
 
 [TestClass]
@@ -527,5 +538,49 @@ public class PanelComponentLifecycleTest
 
 		go.Destroy();
 		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// A PanelComponent without a stylesheet next to its class file doesn't warn about it.
+	/// </summary>
+	[TestMethod]
+	public void MissingStyleSheetIsQuiet()
+	{
+		var messages = new List<string>();
+		void OnMessage( LogEvent e ) => messages.Add( e.Message );
+
+		var oldTypeLibrary = Game.TypeLibrary;
+		var oldMount = GlobalContext.Current.FileMount;
+		var files = new MemoryFileSystem();
+
+		try
+		{
+			Logging.OnMessage += OnMessage;
+
+			// The type library holds the class file location, and nothing is read without a mount
+			Game.TypeLibrary = SharedTypeLibrary.EngineAndTests;
+			GlobalContext.Current.FileMount = files;
+			Assert.IsNotNull( Game.TypeLibrary.GetType<QuietPanel>() );
+
+			var scene = new Scene();
+			using var sceneScope = scene.Push();
+
+			var go = scene.CreateObject();
+			go.Components.Create<ScreenPanel>();
+			var quiet = go.Components.Create<QuietPanel>();
+
+			Assert.IsTrue( quiet.Panel.IsValid );
+			Assert.IsFalse( messages.Any( x => x.Contains( "quietpanel.cs.scss" ) ), string.Join( "\n", messages ) );
+
+			go.Destroy();
+			scene.ProcessDeletes();
+		}
+		finally
+		{
+			Game.TypeLibrary = oldTypeLibrary;
+			GlobalContext.Current.FileMount = oldMount;
+			files.Dispose();
+			Logging.OnMessage -= OnMessage;
+		}
 	}
 }

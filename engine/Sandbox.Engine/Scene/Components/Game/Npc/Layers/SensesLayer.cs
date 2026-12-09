@@ -283,7 +283,7 @@ public class SensesLayer : BaseNpcLayer
 		if ( _cachedFieldOfView != FieldOfView )
 		{
 			_cachedFieldOfView = FieldOfView;
-			_fieldOfViewCos = MathF.Cos( FieldOfView * 0.5f * MathF.PI / 180f );
+			_fieldOfViewCos = MathF.Cos( FieldOfView.DegreeToRadian() * 0.5f );
 		}
 	}
 

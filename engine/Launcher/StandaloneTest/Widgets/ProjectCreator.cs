@@ -194,7 +194,7 @@ public class ProjectCreator : Dialog
 
 		// Max 32 characters
 		if ( IdentEdit.Text.Length >= 32 )
-			IdentEdit.Text = IdentEdit.Text[..Math.Min( IdentEdit.Text.Length, 32 )];
+			IdentEdit.Text = IdentEdit.Text.Truncate( 32 );
 
 		OkayButton.Enabled = enabled;
 	}

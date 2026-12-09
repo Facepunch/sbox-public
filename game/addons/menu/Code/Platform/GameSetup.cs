@@ -152,7 +152,7 @@ public sealed partial class GameSetup
 
 		var values = new Dictionary<string, string>( saved.GameSettings ?? new(), StringComparer.OrdinalIgnoreCase );
 
-		foreach ( var setting in package.Info.GameSettings ?? new List<GameSetting>() )
+		foreach ( var setting in MenuUtility.GetGameSettings( package.FullIdent, MenuUtility.KnownWorkshopId( package ) ) ?? [] )
 		{
 			values.TryGetValue( setting.Name, out var value );
 			GameItems.Add( (setting, ItemFor( setting, value )) );
@@ -168,51 +168,46 @@ public sealed partial class GameSetup
 	}
 
 	/// <summary>
-	/// A game setting's row - its choices side by side (a dropdown past a few), an on and off, a slider
-	/// for a number with a top to it, or something to type in. Starting from what it was last time,
-	/// or the game's default.
+	/// A game setting's row - an on and off, a slider, its choices side by side (a dropdown past a few), or something
+	/// to type in. Starting from what it was last time, or the game's default.
 	/// </summary>
 	static SettingItem ItemFor( GameSetting setting, string value )
 	{
-		var title = setting.Title.ToTitleCase();
-
-		if ( HasOptions( setting ) )
-		{
-			var option = setting.Options.FirstOrDefault( x => string.Equals( x.Name, value ?? setting.Default, StringComparison.OrdinalIgnoreCase ) );
-			var picked = !string.IsNullOrEmpty( option.Name ) ? option.Name : setting.Options[0].Name ?? "";
-
-			return Loaded( new SettingItem
-			{
-				Id = setting.Name,
-				Title = title,
-				Kind = setting.Options.Count <= MaxSideBySide ? SettingKind.Options : SettingKind.Dropdown,
-				Options = setting.Options.Select( x => new Option( x.Name.ToTitleCase(), x.Name ) { Icon = x.Icon } ).ToList(),
-				Read = () => picked
-			} );
-		}
-
+		var title = string.IsNullOrEmpty( setting.Title ) ? setting.Name : setting.Title;
 		value ??= setting.Default ?? "";
 
-		if ( IsToggle( setting ) )
+		switch ( setting.Type )
 		{
-			return Loaded( new SettingItem { Id = setting.Name, Title = title, Options = OffOn, Read = () => value.ToBool() } );
-		}
+			case GameSetting.Kind.Toggle:
+				return Loaded( new SettingItem { Id = setting.Name, Title = title, Options = OffOn, Read = () => value.ToBool() } );
 
-		if ( IsNumber( setting ) && setting.Max is not null )
-		{
-			return Loaded( new SettingItem
-			{
-				Id = setting.Name,
-				Title = title,
-				Kind = SettingKind.Slider,
-				Min = setting.Min ?? 0,
-				Max = setting.Max ?? 100,
-				Step = setting.Step ?? 1,
-				Read = () => value.ToFloat()
-			} );
-		}
+			case GameSetting.Kind.Number:
+				return Loaded( new SettingItem
+				{
+					Id = setting.Name,
+					Title = title,
+					Kind = SettingKind.Slider,
+					Min = setting.Min,
+					Max = setting.Max,
+					Step = setting.Step,
+					Read = () => value.ToFloat()
+				} );
 
-		return Loaded( new SettingItem { Id = setting.Name, Title = title, Kind = SettingKind.Custom, CreateControl = TextControl, Read = () => value } );
+			case GameSetting.Kind.Choice when setting.Options is { Count: > 0 } options:
+				var picked = options.FirstOrDefault( x => string.Equals( x.Value, value, StringComparison.OrdinalIgnoreCase ) ) ?? options[0];
+
+				return Loaded( new SettingItem
+				{
+					Id = setting.Name,
+					Title = title,
+					Kind = options.Count <= MaxSideBySide ? SettingKind.Options : SettingKind.Dropdown,
+					Options = options.Select( x => new Option( string.IsNullOrEmpty( x.Title ) ? x.Value : x.Title, x.Value ) { Icon = x.Icon } ).ToList(),
+					Read = () => picked.Value
+				} );
+
+			default:
+				return Loaded( new SettingItem { Id = setting.Name, Title = title, Kind = SettingKind.Custom, CreateControl = TextControl, Read = () => value } );
+		}
 	}
 
 	/// <summary>
@@ -226,53 +221,28 @@ public sealed partial class GameSetup
 	}
 
 	/// <summary>
-	/// Just the rows of one group of the game's settings - null or "General" for the ungrouped ones.
+	/// Just the rows of one group of the game's settings - null or "General" for the ungrouped ones - in the game's order.
 	/// </summary>
 	public IEnumerable<SettingItem> ItemsIn( string group ) => GameItems
-		.Where( x => IsGeneral( group ) ? IsGeneral( x.Setting.Group ) : string.Equals( x.Setting.Group, group, StringComparison.OrdinalIgnoreCase ) )
-		.OrderBy( x => x.Item.Title, StringComparer.OrdinalIgnoreCase )
-		.ThenBy( x => x.Item.Id, StringComparer.OrdinalIgnoreCase )
+		.Where( x => GameSetting.IsGeneralGroup( group ) ? GameSetting.IsGeneralGroup( x.Setting.Group ) : string.Equals( x.Setting.Group, group, StringComparison.OrdinalIgnoreCase ) )
 		.Select( x => x.Item );
 
 	/// <summary>
-	/// The groups the game puts its settings in, other than the general one, by name.
+	/// The groups the game puts its settings in, other than the general one, in the order they first come up.
 	/// </summary>
 	public IEnumerable<string> OtherGroups => GameItems
 		.Select( x => x.Setting.Group )
-		.Where( x => !IsGeneral( x ) )
-		.Distinct( StringComparer.OrdinalIgnoreCase )
-		.OrderBy( x => x, StringComparer.OrdinalIgnoreCase );
-
-	static bool IsGeneral( string group ) => string.IsNullOrEmpty( group ) || string.Equals( group, "General", StringComparison.OrdinalIgnoreCase );
-
-	static bool HasOptions( GameSetting setting ) => setting.Options is { Count: > 0 };
+		.Where( x => !GameSetting.IsGeneralGroup( x ) )
+		.Distinct( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
-	/// A 0 or 1 with no range, or a true or false - an on and off.
+	/// A row's value as the text the game gets - a 1 or 0 for an on and off (bool and int convars both take it), a number
+	/// without trailing noise.
 	/// </summary>
-	static bool IsToggle( GameSetting setting )
-	{
-		var d = setting.Default ?? "";
-
-		if ( (d == "0" || d == "1") && setting.Min is null && setting.Max is null && setting.Step is null )
-			return true;
-
-		return bool.TryParse( d, out _ );
-	}
-
-	static bool IsNumber( GameSetting setting ) => float.TryParse( setting.Default, out _ );
-
-	/// <summary>
-	/// A row's value as the text the game gets - an on and off back the way the game wrote its default
-	/// (a 1 or a true), a number without trailing noise.
-	/// </summary>
-	static string ToText( GameSetting setting, SettingItem item )
+	static string ToText( SettingItem item )
 	{
 		if ( item.Options == OffOn )
-		{
-			var on = item.As<bool>();
-			return setting.Default is "0" or "1" ? (on ? "1" : "0") : (on ? "true" : "false");
-		}
+			return item.As<bool>() ? "1" : "0";
 
 		if ( item.Kind == SettingKind.Slider )
 			return item.FloatValue.ToString( System.Globalization.CultureInfo.InvariantCulture );
@@ -323,7 +293,7 @@ public sealed partial class GameSetup
 			ServerName = ServerName,
 			Privacy = Privacy,
 			Password = Password,
-			GameSettings = GameItems.ToDictionary( x => x.Setting.Name, x => ToText( x.Setting, x.Item ) ),
+			GameSettings = GameItems.ToDictionary( x => x.Setting.Name, x => ToText( x.Item ) ),
 		};
 
 		Game.Cookies.Set( CookieName, results );

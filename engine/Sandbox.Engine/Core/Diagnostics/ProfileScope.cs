@@ -20,7 +20,7 @@ public sealed class ProfileScope
 	{
 		ArgumentException.ThrowIfNullOrEmpty( name );
 		// Bounded so names can't bloat the process-wide scope registry or saved captures
-		_name = name.Length > 256 ? name[..256] : name;
+		_name = name.Truncate( 256 );
 		_file = file?.Length > 1024 ? file[^1024..] : file;
 		_line = line;
 	}

@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Tie (Red)",
+  "Subtitle": "A classic accessory",
+  "Category": "NecklaceSpecial",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/tie_red/tie_red_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/tie_red/tie_red_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Chin",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 273268,
+  "Icon": {
+    "Path": "models/clothing/community/tie_red/tie_red.clothing.vtex",
+    "Mode": "Chest",
+    "PositionOffset": "104.159843,-0.710001171,0.199996129"
+  },
+  "__references": [],
+  "__version": 0
+}

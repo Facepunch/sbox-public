@@ -75,7 +75,7 @@ public static partial class Game
 		/// </summary>
 		public static void Play( SoundFile track, float fade = 1.0f, bool loop = true, float volume = 1.0f )
 		{
-			if ( track is null || !track.IsValid )
+			if ( !track.IsValid() )
 			{
 				Log.Warning( "Can't play music, the sound file is invalid" );
 				return;

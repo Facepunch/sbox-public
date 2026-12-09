@@ -259,7 +259,7 @@ public class ClothingScene
 
 		// Account for depth as well as width and height, so nearer geometry cannot clip.
 		var padding = fullOutfit ? 0.96f : GetBodyRegion() is not null ? 0.94f : 0.88f;
-		var slope = MathF.Tan( Scene.Camera.FieldOfView * 0.5f * MathF.PI / 180 ) * padding;
+		var slope = MathF.Tan( Scene.Camera.FieldOfView.DegreeToRadian() * 0.5f ) * padding;
 		var distance = 1.0f;
 		foreach ( var corner in points )
 		{

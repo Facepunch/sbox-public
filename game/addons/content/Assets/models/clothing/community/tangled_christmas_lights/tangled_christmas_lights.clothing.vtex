@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/tangled_christmas_lights/tangled_christmas_lights.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

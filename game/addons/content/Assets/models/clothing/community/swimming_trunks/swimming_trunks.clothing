@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Swimming Trunks",
+  "Subtitle": "They're extremely tight",
+  "Category": "Shorts",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/swimming_trunks/swimming_trunks_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/swimming_trunks/swimming_trunks_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Groin, Waist",
+  "SlotsOver": "Groin, Waist",
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 894318,
+  "Icon": {
+    "Path": "models/clothing/community/swimming_trunks/swimming_trunks.clothing.vtex",
+    "Mode": "Chest",
+    "PositionOffset": "125.360046,-0.190000013,-15.1300097"
+  },
+  "__references": [],
+  "__version": 0
+}

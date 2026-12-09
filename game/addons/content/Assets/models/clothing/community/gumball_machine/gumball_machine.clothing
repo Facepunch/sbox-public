@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Gumball Machine",
+  "Subtitle": "This is Gumball Machine",
+  "Category": "HatCostume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/gumball_machine/gumball_machine_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/gumball_machine/gumball_machine_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, HeadBottom",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 236845,
+  "Icon": {
+    "Path": "models/clothing/community/gumball_machine/gumball_machine.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "PositionOffset": "-14.4879799,0.512000024,2.47199607"
+  },
+  "__references": [],
+  "__version": 0
+}

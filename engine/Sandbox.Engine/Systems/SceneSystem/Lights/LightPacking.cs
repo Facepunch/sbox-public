@@ -88,7 +88,7 @@ internal static class LightPacking
 				break;
 
 			case SceneLight.TypeSpot:
-				p.SpotLightInnerOuterConeCosines = new Vector4( d.ThetaDot, d.PhiDot, 1.0f / MathF.Max( 0.01f, d.ThetaDot - d.PhiDot ), MathF.Tan( d.Phi * (MathF.PI / 180.0f) ) );
+				p.SpotLightInnerOuterConeCosines = new Vector4( d.ThetaDot, d.PhiDot, 1.0f / MathF.Max( 0.01f, d.ThetaDot - d.PhiDot ), MathF.Tan( d.Phi.DegreeToRadian() ) );
 				break;
 		}
 

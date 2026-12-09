@@ -304,18 +304,26 @@ internal sealed class MemberCloner
 			return;
 		}
 
-		var clonedJson = Json.ToNode( value, _type );
+		// Blobs only serialize into a blob context. Reading them back from bytes gives the clone its own copies.
+		JsonNode clonedJson;
+		byte[] blobData;
+		using ( var capture = BlobDataSerializer.Capture() )
+		{
+			clonedJson = Json.ToNode( value, _type );
+			blobData = capture.ToByteArray();
+		}
+
 		CloneHelpers.UpdateClonedIdsInJson( clonedJson, context );
 
-		if ( targetValue is IJsonPopulator jsonPopulator )
+		using ( BlobDataSerializer.LoadFromMemory( blobData ) )
 		{
-			jsonPopulator.Deserialize( clonedJson );
-			_set?.Invoke( target, targetValue );
+			if ( targetValue is IJsonPopulator jsonPopulator )
+				jsonPopulator.Deserialize( clonedJson );
+			else
+				targetValue = Json.FromNode( clonedJson, _type );
 		}
-		else
-		{
-			_set( target, Json.FromNode( clonedJson, _type ) );
-		}
+
+		_set?.Invoke( target, targetValue );
 	}
 
 	/// <summary>

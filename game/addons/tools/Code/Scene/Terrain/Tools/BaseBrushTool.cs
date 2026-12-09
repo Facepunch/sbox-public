@@ -122,7 +122,7 @@ public abstract class BaseBrushTool : EditorTool
 			}
 			else if ( Gizmo.IsCtrlPressed && !_parent.BrushSettings.RandomRotation )
 			{
-				_parent.BrushSettings.Rotation = ((_parent.BrushSettings.Rotation + d.x * 0.5f) % 360f + 360f) % 360f;
+				_parent.BrushSettings.Rotation = (_parent.BrushSettings.Rotation + d.x * 0.5f).NormalizeDegrees();
 			}
 
 			Application.UnscaledCursorPosition = _cursorLockPosition.Value;
@@ -259,7 +259,7 @@ public abstract class BaseBrushTool : EditorTool
 			UV = paint.HitUV,
 			Strength = opacity,
 			Size = size,
-			Rotation = paint.BrushSettings.Rotation * MathF.PI / 180f,
+			Rotation = paint.BrushSettings.Rotation.DegreeToRadian(),
 			FlattenHeight = paint.FlattenHeight,
 			PlaneGradient = planeGradient,
 		} } );

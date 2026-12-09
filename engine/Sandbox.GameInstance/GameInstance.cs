@@ -544,52 +544,110 @@ internal class GameInstance : IGameInstance
 		return Application.IsDedicatedServer && !string.IsNullOrWhiteSpace( dedicatedScene ) ? dedicatedScene : gameScene;
 	}
 
-	/// <inheritdoc cref="LoadSceneAsync"/>
-	public bool LoadScene() => SyncContext.RunBlocking( LoadSceneAsync() );
+	/// <summary>
+	/// <see cref="LoadSceneAsync"/>, blocking only until the scene is built. Its loading finishes in the background.
+	/// </summary>
+	public bool LoadScene()
+	{
+		if ( !PrepareSceneToLoad() ) return true;
+		if ( GetSceneLoadOptions( out var map ) is not { } options ) return false;
+
+		var scene = Game.ActiveScene;
+		var load = scene.LoadBlocking( options );
+
+		// A newer load taking over owns the scene now. Destroyed means play stopped, not that the map failed.
+		if ( load.IsCanceled ) return scene.IsValid();
+		if ( load.Result ) return true;
+
+		OnMapFailed( map );
+		return false;
+	}
 
 	/// <summary>
 	/// Open the game's menu, selected map or configured startup scene and run its initialization events.
 	/// </summary>
 	public async Task<bool> LoadSceneAsync( CancellationToken token = default )
 	{
+		if ( !PrepareSceneToLoad() ) return true;
+		if ( GetSceneLoadOptions( out var map ) is not { } options ) return false;
+
+		if ( await LoadActiveSceneAsync( options, token ) ) return true;
+
+		OnMapFailed( map );
+		return false;
+	}
+
+	/// <summary>
+	/// Swap the active scene for an empty one. False if nothing should load into it, as a developer host or in the editor outside play.
+	/// </summary>
+	bool PrepareSceneToLoad()
+	{
 		Game.ActiveScene?.Destroy();
 		Game.ActiveScene = null;
 		Game.ActiveScene = new Scene();
 
-		// Nothing loads here, so no scene load will put the loading screen away
-		if ( IsDeveloperHost || (Application.IsEditor && !Game.IsPlaying) )
-		{
-			LoadingScreen.IsVisible = false;
+		if ( !IsDeveloperHost && !(Application.IsEditor && !Game.IsPlaying) )
 			return true;
-		}
 
+		// Nothing loads here, so no scene load will put the loading screen away
+		LoadingScreen.IsVisible = false;
+		return false;
+	}
+
+	/// <summary>
+	/// What to load: the game's menu, selected map or configured startup scene. Null if there's nothing valid to load.
+	/// </summary>
+	/// <param name="map">The selected map, if that's what loads.</param>
+	SceneLoadOptions GetSceneLoadOptions( out MapReference map )
+	{
 		var options = new SceneLoadOptions();
 		var menu = flags.Contains( GameLoadingFlags.Menu ) && !Application.IsDedicatedServer ? MenuScene : null;
 
-		if ( menu is null && Application.Map is { } map )
+		map = menu is null ? Application.Map : null;
+		if ( map is not null )
 		{
 			options.SetMap( map );
-
-			if ( await Game.ActiveScene.LoadAsync( options, token ) )
-				return true;
-
-			// The menu stops offering a map that can't be loaded.
-			using ( IMenuDll.Current?.PushScope() )
-			{
-				IMenuDll.Current?.RunEvent( "game.mapfailed", Package.FullIdent, map.Text );
-			}
-
-			return false;
+			return options;
 		}
 
 		var startupScene = menu ?? GetStartupScene();
 		if ( string.IsNullOrWhiteSpace( startupScene ) )
 		{
 			Log.Warning( "Startup Scene was not defined - can't start!" );
-			return false;
+			return null;
 		}
 
-		return options.SetScene( startupScene ) && await Game.ActiveScene.LoadAsync( options, token );
+		return options.SetScene( startupScene ) ? options : null;
+	}
+
+	/// <summary>
+	/// The menu stops offering a map that can't be loaded.
+	/// </summary>
+	void OnMapFailed( MapReference map )
+	{
+		if ( map is null ) return;
+
+		using ( IMenuDll.Current?.PushScope() )
+		{
+			IMenuDll.Current?.RunEvent( "game.mapfailed", Package.FullIdent, map.Text );
+		}
+	}
+
+	/// <summary>
+	/// Load into the active scene. A newer load taking over counts as loaded, it owns the scene now.
+	/// </summary>
+	static async Task<bool> LoadActiveSceneAsync( SceneLoadOptions options, CancellationToken token )
+	{
+		var scene = Game.ActiveScene;
+
+		try
+		{
+			return await scene.LoadAsync( options, token );
+		}
+		catch ( OperationCanceledException ) when ( !token.IsCancellationRequested && scene.IsValid() )
+		{
+			return true;
+		}
 	}
 }
 

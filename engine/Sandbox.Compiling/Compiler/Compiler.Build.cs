@@ -106,8 +106,12 @@ partial class Compiler
 
 			var useDiskCache = cache is not null && (received is null || received.Bytes is not null);
 			var checkCache = useDiskCache && Output is null;
-			var archive = received?.Archive ?? await Task.Run( () => BuildArchive( parseImmediately: !checkCache ) );
+			var archive = received?.Archive ?? await Task.Run( () => BuildArchive( parseImmediately: !checkCache, output ) );
 			output.Archive = archive;
+
+			// A source file couldn't be read
+			if ( output.Diagnostics.Any( x => x.Severity == DiagnosticSeverity.Error ) )
+				return;
 
 			// Build a list of references, waiting for other compilers to finish if needed
 
@@ -233,7 +237,7 @@ partial class Compiler
 		currentArchive = new( a, bytes );
 	}
 
-	internal CodeArchive BuildArchive( bool parseImmediately )
+	internal CodeArchive BuildArchive( bool parseImmediately, CompilerOutput output = null )
 	{
 		using var scope = Profile?.Invoke( "Compiler.BuildArchive" );
 
@@ -243,7 +247,7 @@ partial class Compiler
 		// Incremental builds reuse trees. Published builds may need to strip disabled code.
 		var parseOnRead = parseImmediately || incrementalState.HasState || _config.StripDisabledTextTrivia;
 		var parseOptions = parseOnRead ? _config.GetParseOptions() : null;
-		var files = CollectSourceFiles( archive, parseOptions );
+		var files = CollectSourceFiles( archive, parseOptions, output );
 		AddProvidedFiles( archive );
 		files.Add( GetGeneratedSource() );
 		archive.SetSourceFiles( files, parseOptions );

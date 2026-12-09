@@ -666,7 +666,7 @@ public partial class BaseNpc : IScenePhysicsEvents
 
 		// Rising before the gather quite ends, so the crouch is only passed through
 		var rise = gather * 0.7f;
-		var risen = Smooth( Math.Clamp( (_sinceGettingUp - rise) / (_getUpTime - rise), 0f, 1f ) );
+		var risen = Smooth( MathX.LerpInverse( _sinceGettingUp, rise, _getUpTime ) );
 		var pitch = Rotation.FromAxis( model.Rotation.Left, _onFront ? GetUpCrawlPitch * (1f - risen) : 0f );
 
 		// Grounded: no bone sinks below both where it lay and where it's animated, and the lowest of them touches

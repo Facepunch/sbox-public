@@ -7,7 +7,7 @@ public partial class PhysicsJoint : IValid
 {
 	internal PhysicsJointInternal _joint;
 
-	public bool IsValid => _joint is not null && _joint.IsValid;
+	public bool IsValid => _joint.IsValid();
 
 	internal PhysicsJoint() { }
 

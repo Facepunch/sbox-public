@@ -67,8 +67,8 @@ public static class MenuHelpers
 
 	static async Task PlayGameAsync( Package package, string map, string via, Panel source, bool fitChecked, Action<Package> openSetup, CancellationToken token )
 	{
-		// List results (hover cards, shelves) come without the package's meta - LaunchMode, MaxPlayers,
-		// GameSettings - so get the full package before deciding how to launch it
+		// List results (hover cards, shelves) come without the package's meta - LaunchMode, MaxPlayers - so get the
+		// full package before deciding how to launch it
 		if ( package.IsRemote )
 			package = await Package.FetchAsync( package.FullIdent, false ).WaitAsync( token ) ?? package;
 
@@ -241,7 +241,7 @@ public static class MenuHelpers
 		if ( package.Info.UsesCreateGameModal )
 			return true;
 
-		if ( package.Info.HasGameSettings )
+		if ( MenuUtility.GetGameSettings( package.FullIdent, MenuUtility.KnownWorkshopId( package ) ) is { Count: > 0 } )
 			return true;
 
 		return false;

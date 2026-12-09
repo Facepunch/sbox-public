@@ -100,21 +100,6 @@ public class SkinnedRendererTest
 	}
 
 	/// <summary>
-	/// Walks the parent chain of a GameObject to determine whether it descends from
-	/// the given ancestor.
-	/// </summary>
-	static bool IsDescendantOf( GameObject child, GameObject ancestor )
-	{
-		for ( var p = child.Parent; p is not null; p = p.Parent )
-		{
-			if ( p == ancestor )
-				return true;
-		}
-
-		return false;
-	}
-
-	/// <summary>
 	/// Picks the human's "Jump_Standing" sequence from the runtime sequence list. The
 	/// authored human animation list ships this animation (with AE_FOOTSTEP events at
 	/// frames 1 and 13), so it must be present on the compiled model.
@@ -528,7 +513,7 @@ public class SkinnedRendererTest
 		Assert.IsTrue( pelvis.IsValid() );
 		Assert.IsTrue( string.Equals( "pelvis", pelvis.Name, StringComparison.OrdinalIgnoreCase ), "Bone objects take their bone's name" );
 		Assert.IsTrue( pelvis.Flags.HasFlag( GameObjectFlags.Bone ), "Bone objects are flagged as bones" );
-		Assert.IsTrue( IsDescendantOf( pelvis, go ), "Bone objects live under the renderer's GameObject" );
+		Assert.IsTrue( go.IsDescendant( pelvis ), "Bone objects live under the renderer's GameObject" );
 
 		var bone = HumanModel.Bones.GetBone( "pelvis" );
 		Assert.IsNotNull( bone );

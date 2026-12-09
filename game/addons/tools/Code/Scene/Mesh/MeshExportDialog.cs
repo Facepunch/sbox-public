@@ -1,5 +1,3 @@
-using System.IO;
-
 namespace Editor;
 
 public static class MeshExportDialog
@@ -32,7 +30,7 @@ public static class MeshExportDialog
 		dialog.DefaultSuffix = "fbx";
 		dialog.SetNameFilter( "Binary FBX (*.fbx);;Wavefront OBJ (*.obj);;Valve DMX (*.dmx)" );
 		var name = meshes.Length == 1 ? meshes[0].GameObject.Name : "Selected Meshes";
-		dialog.SelectFile( string.Join( "_", name.Split( Path.GetInvalidFileNameChars() ) ) );
+		dialog.SelectFile( name.GetFilenameSafe() );
 		if ( !dialog.Execute() ) return;
 
 		try

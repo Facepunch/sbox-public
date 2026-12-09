@@ -43,4 +43,16 @@ public class ParseTest
 		p = new Parse( "ease-out next" );
 		Assert.AreEqual( "ease-out", p.ReadWord() );
 	}
+
+	[TestMethod]
+	public void IsAndTrySkipUseOffset()
+	{
+		var p = new Parse( "a,b" );
+		Assert.IsTrue( p.Is( ",b", 1 ) );
+		Assert.IsFalse( p.Is( "a,", 1 ) );
+
+		Assert.IsFalse( p.TrySkip( "a,", 1 ) );
+		Assert.IsTrue( p.TrySkip( ",b", 1 ) );
+		Assert.IsTrue( p.IsEnd );
+	}
 }

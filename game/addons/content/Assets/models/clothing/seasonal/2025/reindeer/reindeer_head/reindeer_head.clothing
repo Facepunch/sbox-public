@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Reindeer Head 2025",
+  "Subtitle": null,
+  "Category": "HatCostume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/seasonal/2025/reindeer/reindeer_head/reindeer_head_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/seasonal/2025/reindeer/reindeer_head/reindeer_head_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, HeadBottom",
+  "SlotsOver": "HeadTop, HeadBottom",
+  "HideBody": "Head",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 370156,
+  "Icon": {
+    "Path": "models/clothing/seasonal/2025/reindeer/reindeer_head/reindeer_head.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "-41.89999,0,-0.9899994"
+  },
+  "__references": [],
+  "__version": 0
+}

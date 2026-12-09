@@ -37,7 +37,7 @@ public class ConsoleEntry : Panel
 	{
 		Event = e;
 
-		Time.Text = Event.Time.ToString( "hh:mm:ss" );
+		Time.Text = Event.Time.ToString( "HH:mm:ss" );
 		Repeats.Text = $"[{Event.Repeats + 1}]";
 		Repeats.Style.Display = Event.Repeats > 0 ? DisplayMode.Flex : DisplayMode.None;
 		Message.Text = Event.Message;

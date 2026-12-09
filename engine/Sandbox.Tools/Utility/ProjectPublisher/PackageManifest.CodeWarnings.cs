@@ -26,8 +26,8 @@ public partial class ProjectPublisher
 
 		async Task BuildAssetReview( Project project, List<Asset> candidates, CancellationToken cancel, IEnumerable<Asset> publishedAssets )
 		{
-			var included = Assets.Select( x => NormalizePublishPath( x.Name ) ).ToHashSet( StringComparer.OrdinalIgnoreCase );
-			var includedSizes = Assets.ToDictionary( x => NormalizePublishPath( x.Name ), x => (long)x.Size, StringComparer.OrdinalIgnoreCase );
+			var included = Assets.Select( x => ResourceRule.NormalizePath( x.Name ) ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+			var includedSizes = Assets.ToDictionary( x => ResourceRule.NormalizePath( x.Name ), x => (long)x.Size, StringComparer.OrdinalIgnoreCase );
 			var rules = new ResourceRuleMatcher( publishingOptions.Resources, legacySyntax: !publishingOptions.PublishUsedAssetsOnly );
 			var excluded = new Dictionary<string, string[]>( StringComparer.OrdinalIgnoreCase );
 			var availablePaths = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
@@ -39,7 +39,7 @@ public partial class ProjectPublisher
 			{
 				cancel.ThrowIfCancellationRequested();
 				await YieldPreview( cancel );
-				var paths = AssetPaths( asset ).Where( x => !string.IsNullOrWhiteSpace( x ) ).Select( NormalizePublishPath ).Distinct().ToArray();
+				var paths = AssetPaths( asset ).Where( x => !string.IsNullOrWhiteSpace( x ) ).Select( ResourceRule.NormalizePath ).Distinct().ToArray();
 				var providedByBaseContent = shippedContentRoot is not null
 					&& (IsProvidedByBaseContent( asset.AbsolutePath ) || IsProvidedByBaseContent( asset.GetCompiledFile( true ) ));
 				foreach ( var path in paths ) assetSources.Add( path );
@@ -73,7 +73,7 @@ public partial class ProjectPublisher
 					foreach ( var file in Directory.EnumerateFiles( root, "*", SearchOption.AllDirectories ) )
 					{
 						cancel.ThrowIfCancellationRequested();
-						var path = NormalizePublishPath( Path.GetRelativePath( root, file ) );
+						var path = ResourceRule.NormalizePath( Path.GetRelativePath( root, file ) );
 						availablePaths.Add( path );
 						if ( !ResourceFileAllowed( path ) || included.Contains( path ) || assetSources.Contains( path ) || IsProvidedByBaseContent( file ) ) continue;
 						excluded[path.TrimStart( '/' )] = [path];
@@ -89,7 +89,7 @@ public partial class ProjectPublisher
 				{
 					cancel.ThrowIfCancellationRequested();
 					await YieldPreview( cancel );
-					var path = NormalizePublishPath( file.Name );
+					var path = ResourceRule.NormalizePath( file.Name );
 					// Asset aliases were evaluated together above. Rechecking a compiled filename alone
 					// would incorrectly report an override after a later source-path inclusion.
 					if ( assetSources.Contains( path ) || rules.LastMatch( path ) is not { Exclude: true } rule ) continue;
@@ -247,7 +247,7 @@ public partial class ProjectPublisher
 				};
 				if ( !IsCodeAssetPattern( pattern ) ) continue;
 				var resourceDefault = ResourceDefaultUsage( node, pattern );
-				yield return new CodeAssetPath( NormalizePublishPath( pattern ).TrimStart( '/' ), sourceFile,
+				yield return new CodeAssetPath( ReviewPath( pattern ), sourceFile,
 					node.GetLocation().GetLineSpan().StartLinePosition.Line + 1, Usage: resourceDefault,
 					Recommended: node is LiteralExpressionSyntax && pattern.IndexOfAny( ['*', '?'] ) < 0,
 					SourceLine: lines.GetLineFromPosition( node.SpanStart ).ToString().Trim() );
@@ -304,13 +304,13 @@ public partial class ProjectPublisher
 		internal static IEnumerable<ScenePublishWarning> FindSceneWarnings( IEnumerable<string> configured, IEnumerable<string> included,
 			IEnumerable<string> excluded, Func<string, bool> exists )
 		{
-			var includedPaths = included.Select( NormalizePublishPath ).ToHashSet( StringComparer.OrdinalIgnoreCase );
+			var includedPaths = included.Select( ResourceRule.NormalizePath ).ToHashSet( StringComparer.OrdinalIgnoreCase );
 			var scenes = excluded.Where( x => x.EndsWith( ".scene", StringComparison.OrdinalIgnoreCase ) )
-				.Select( NormalizePublishPath ).Distinct( StringComparer.OrdinalIgnoreCase )
+				.Select( ResourceRule.NormalizePath ).Distinct( StringComparer.OrdinalIgnoreCase )
 				.ToDictionary( x => x, _ => false, StringComparer.OrdinalIgnoreCase );
 			foreach ( var path in configured.Where( IsReferencePath ) )
 			{
-				var normalized = NormalizePublishPath( path );
+				var normalized = ResourceRule.NormalizePath( path );
 				if ( includedPaths.Contains( normalized ) || includedPaths.Contains( normalized + "_c" ) ) continue;
 				scenes[normalized] = !exists( path );
 			}
@@ -321,12 +321,12 @@ public partial class ProjectPublisher
 		internal static IEnumerable<CodeAssetWarning> FindCodeAssetWarnings( IEnumerable<CodeAssetPath> references, IReadOnlyDictionary<string, string[]> excluded )
 		{
 			// Normalize aliases once; literal paths use a lookup instead of rescanning every asset.
-			var entries = excluded.Select( x => (x.Key, Paths: x.Value.Select( NormalizePublishPath ).Distinct().ToArray()) ).ToArray();
+			var entries = excluded.Select( x => (x.Key, Paths: x.Value.Select( ResourceRule.NormalizePath ).Distinct().ToArray()) ).ToArray();
 			var exact = entries.SelectMany( x => x.Paths.Select( path => (Path: path, x.Key) ) )
 				.ToLookup( x => x.Path, x => x.Key, StringComparer.OrdinalIgnoreCase );
 			foreach ( var reference in references.OrderByDescending( x => x.Recommended ).DistinctBy( x => (x.Pattern.ToLowerInvariant(), x.Recursive) ) )
 			{
-				var pattern = NormalizePublishPath( reference.Pattern );
+				var pattern = ResourceRule.NormalizePath( reference.Pattern );
 				var directory = Path.GetDirectoryName( pattern );
 				var matches = pattern.IndexOfAny( ['*', '?'] ) < 0
 					? exact[pattern].Distinct( StringComparer.OrdinalIgnoreCase ).Order( StringComparer.OrdinalIgnoreCase ).ToArray()

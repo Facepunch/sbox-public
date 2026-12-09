@@ -427,11 +427,6 @@ public class ModalSystem : IModalSystem
 		Shelve( new BenchmarkResultModal( batchId, summaries ) );
 	}
 
-	public void Report( string packageIdent )
-	{
-		Push( new ReportModal { PackageIdent = packageIdent } );
-	}
-
 	public void Open( Panel modal )
 	{
 		Push( modal );

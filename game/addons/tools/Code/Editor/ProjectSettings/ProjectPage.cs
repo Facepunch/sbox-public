@@ -249,7 +249,7 @@ internal sealed class ProjectPage : ProjectSettingsWindow.Category
 		{
 			_selectedLicense = package.AssetLicense;
 
-			if ( LicenseDropdown is not null && LicenseDropdown.IsValid )
+			if ( LicenseDropdown.IsValid() )
 			{
 				LicenseDropdown.Update();
 			}

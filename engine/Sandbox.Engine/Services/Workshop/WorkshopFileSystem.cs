@@ -19,6 +19,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 		internal int References;
 	}
 
+	static readonly ProfileScope CpuMountFiles = new( "WorkshopFileSystem.MountFiles" );
 	static readonly Dictionary<ulong, MountedItem> mounted = new();
 	static readonly ConcurrentDictionary<ulong, SemaphoreSlim> locks = new();
 	MountedItem item;
@@ -83,6 +84,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 			var metadata = WorkshopItemMetaData.Read( folder ) ?? WorkshopItemMetaData.FromItemMetadata( await itemMetadata() );
 			token.ThrowIfCancellationRequested();
 
+			using var cpu = CpuMountFiles.Start();
 			var item = new MountedItem { Id = id, Metadata = metadata, Version = Storage.GetInstalledVersion( id ), Files = new PackageFileSystem() };
 			var redirect = item.Files.Redirect;
 			lock ( mounted ) mounted.Add( id, item );

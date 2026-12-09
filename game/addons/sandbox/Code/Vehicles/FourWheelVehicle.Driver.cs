@@ -66,7 +66,7 @@ public sealed partial class FourWheelVehicle
 	{
 		var steeringRate = RemapValClamped( carSpeed, Steering.SpeedSlow, Steering.SpeedFast,
 			Steering.SteeringRestRateSlow, Steering.SteeringRestRateFast );
-		_controls.Steering = Approach( 0, _controls.Steering, steeringRate * frameTime );
+		_controls.Steering = _controls.Steering.Approach( 0, steeringRate * frameTime );
 	}
 
 	/// <summary>
@@ -117,7 +117,7 @@ public sealed partial class FourWheelVehicle
 			steeringRate *= Steering.BrakeSteeringRateFactor;
 		}
 
-		_controls.Steering = Approach( targetSteering, _controls.Steering, steeringRate * frameTime );
+		_controls.Steering = _controls.Steering.Approach( targetSteering, steeringRate * frameTime );
 	}
 
 	private void UpdateDriverControls( DriverInput input, float frameTime )
@@ -163,7 +163,7 @@ public sealed partial class FourWheelVehicle
 			// rolling backwards: forward is the brake
 			if ( carSign < 0.0f )
 			{
-				_controls.Brake = Approach( input.Forward, _controls.Brake, frameTime * BrakeRate * BrakeBackForwardScalar );
+				_controls.Brake = _controls.Brake.Approach( input.Forward, frameTime * BrakeRate * BrakeBackForwardScalar );
 				_controls.Throttle = 0.0f;
 				throttle = false;
 			}
@@ -180,7 +180,7 @@ public sealed partial class FourWheelVehicle
 			// rolling forwards: back is the brake
 			if ( carSign > 0.0f )
 			{
-				_controls.Brake = Approach( input.Back, _controls.Brake, frameTime * BrakeRate );
+				_controls.Brake = _controls.Brake.Approach( input.Back, frameTime * BrakeRate );
 				_controls.Throttle = 0.0f;
 				throttle = false;
 			}

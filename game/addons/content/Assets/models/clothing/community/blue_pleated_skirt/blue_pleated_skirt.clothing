@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Blue Pleated Skirt",
+  "Subtitle": null,
+  "Category": "Skirt",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/blue_pleated_skirt/blue_pleated_skirt_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/blue_pleated_skirt/blue_pleated_skirt_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Groin, LeftThigh, RightThigh",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 414458,
+  "Icon": {
+    "Path": "models/clothing/community/blue_pleated_skirt/blue_pleated_skirt.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "PositionOffset": "9.03000069,1.08999932,-34.720047"
+  },
+  "__references": [],
+  "__version": 0
+}

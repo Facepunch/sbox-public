@@ -96,16 +96,6 @@ internal sealed class SpriteBatchSceneObject : SceneCustomObject
 
 		}
 
-		// Helper method to pack Color to RGBA8
-		internal static uint PackColor( Color color )
-		{
-			byte r = (byte)(color.r * 255f);
-			byte g = (byte)(color.g * 255f);
-			byte b = (byte)(color.b * 255f);
-			byte a = (byte)(color.a * 255f);
-			return (uint)(r | (g << 8) | (b << 16) | (a << 24));
-		}
-
 		// Pack fog strength and alpha cutout into a single uint
 		internal static uint PackFogAndAlphaCutout( float fogStrength, float alphaCutout )
 		{

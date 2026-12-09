@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.IO;
 using System.Text.Json.Nodes;
 using Sandbox.Hashing;
+using Sandbox.Utility;
 
 namespace Sandbox;
 
@@ -251,20 +252,9 @@ internal static class BlobDataSerializer
 	/// </summary>
 	internal static IDisposable Suppress()
 	{
-		return new SuppressScope( _current );
-	}
-
-	private sealed class SuppressScope : IDisposable
-	{
-		private readonly BlobContext _previous;
-
-		public SuppressScope( BlobContext previous )
-		{
-			_previous = previous;
-			_current = null;
-		}
-
-		public void Dispose() => _current = _previous;
+		var previous = _current;
+		_current = null;
+		return DisposeAction.Create( () => _current = previous );
 	}
 
 	/// <summary>

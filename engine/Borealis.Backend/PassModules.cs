@@ -606,7 +606,7 @@ public sealed partial class PassModules : IShaderModules
 		var stem = System.Text.RegularExpressions.Regex.Replace( Path.GetFileName( shader.Name ).Split( '.' )[0], "[^a-zA-Z0-9_]", "_" );
 		var features = (shader.Features?.StaticCombos ?? []).Select( c => (c.Name, c.Min, c.Max) );
 		var text = PassConverter.FromEmbedded( WithFeatureVariables( shader, source ), features, stem, Found( includeFolders ) );
-		var hash = Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( System.Text.Encoding.UTF8.GetBytes( text ) ), 0, 8 ).ToLowerInvariant();
+		var hash = CompileCache.Hash( text )[..16].ToLowerInvariant();
 		return ($"{stem}.{hash}.shader", text);
 	}
 

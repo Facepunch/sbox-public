@@ -21,7 +21,7 @@ public partial class ProjectPublisher
 		readonly Dictionary<string, PublishImpact> reviewImpactCache = new( StringComparer.OrdinalIgnoreCase );
 		readonly Dictionary<string, PublishImpact> reviewFootprintCache = new( StringComparer.OrdinalIgnoreCase );
 
-		static string ReviewPath( string path ) => NormalizePublishPath( path ).TrimStart( '/' );
+		static string ReviewPath( string path ) => ResourceRule.NormalizePath( path ).TrimStart( '/' );
 
 		async Task BuildReviewSizes( IEnumerable<Asset> assets, HashSet<string> included, CancellationToken cancel )
 		{

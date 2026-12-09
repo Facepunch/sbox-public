@@ -176,6 +176,45 @@ public class AddonPublishingTests
 	}
 
 	/// <summary>
+	/// Clothing's Workshop item gets compiled files only - no scripts or sources - as a microtransaction item.
+	/// </summary>
+	[TestMethod]
+	public async Task ClothingWorkshopItemHasOnlyCompiledFiles()
+	{
+		File.WriteAllText( Path.Combine( directory, "Assets", "hat.clothing_c" ), "compiled" );
+		File.WriteAllText( Path.Combine( directory, "Assets", "hat.clothing" ), "{}" );
+		project.Config.Type = "clothing";
+
+		var publisher = await ProjectPublisher.FromProject( project );
+		await publisher.PrePublish();
+
+		Assert.IsTrue( ProjectPublisher.PublishesOnlyToWorkshop( project ) );
+		CollectionAssert.AreEquivalent( new[] { "hat.clothing_c", "metadata.json" }, publisher.WorkshopFiles.Files.Select( x => x.Name ).ToArray() );
+		Assert.AreEqual( 0, publisher.Manifest.Assets.Count );
+
+		var previous = Editor.FileSystem.ProjectTemporary;
+		var temp = new LocalFileSystem( Directory.CreateDirectory( Path.Combine( directory, ".sbox" ) ).FullName );
+		Editor.FileSystem.ProjectTemporary = temp;
+		try
+		{
+			bool? microtransaction = null;
+			publisher.WorkshopSubmit = ( _, _, paid, _, _ ) =>
+			{
+				microtransaction = paid;
+				return Task.FromResult( 123UL );
+			};
+
+			await publisher.Publish();
+			Assert.AreEqual( true, microtransaction );
+		}
+		finally
+		{
+			Editor.FileSystem.ProjectTemporary = previous;
+			temp.Dispose();
+		}
+	}
+
+	/// <summary>
 	/// The shipped roots match the engine's runtime content mounts.
 	/// </summary>
 	[TestMethod]

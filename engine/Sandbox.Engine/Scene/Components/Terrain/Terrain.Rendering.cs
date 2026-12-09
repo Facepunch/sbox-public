@@ -256,10 +256,12 @@ public partial class Terrain
 	}
 
 	/// <summary>
-	/// Upload the Materials buffer, this should be called when materials are added, removed or modified.
+	/// Upload the Materials buffer and update the collider's surfaces. Call this when materials are added, removed or modified.
 	/// </summary>
 	public unsafe void UpdateMaterialsBuffer()
 	{
+		UpdateColliderSurfaces();
+
 		// No GPU, no GPU buffer..
 		if ( !Graphics.IsAvailable )
 			return;

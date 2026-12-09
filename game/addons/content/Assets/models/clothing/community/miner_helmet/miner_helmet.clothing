@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Miner Helmet",
+  "Subtitle": null,
+  "Category": "HatUniform",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/miner_helmet/miner_helmet_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/miner_helmet/miner_helmet_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 621708,
+  "Icon": {
+    "Path": "models/clothing/community/miner_helmet/miner_helmet.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "15.96,0,-0.7900001"
+  },
+  "__references": [],
+  "__version": 0
+}

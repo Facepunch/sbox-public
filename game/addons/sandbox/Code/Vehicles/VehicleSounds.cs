@@ -290,7 +290,7 @@ public sealed class VehicleSounds : Component, IPlayerControllable
 			if ( !Vehicle.ThrottleDown )
 				currentSpeed = _speedPercentage;
 
-			currentSpeed = VehicleMath.Approach( currentSpeed, _speedPercentage, Time.Delta * Gears[_soundGear.Clamp( 0, Gears.Count - 1 )].SpeedApproachFactor );
+			currentSpeed = _speedPercentage.Approach( currentSpeed, Time.Delta * Gears[_soundGear.Clamp( 0, Gears.Count - 1 )].SpeedApproachFactor );
 		}
 		_speedPercentage = currentSpeed.Clamp( 0, 1 );
 
@@ -740,7 +740,7 @@ public sealed class VehicleSounds : Component, IPlayerControllable
 
 		// heat and fuel through the pipe: builds over a few tenths of a second of hard throttle, fades once you lift
 		_overrunCharge = load
-			? _overrunCharge + (1 - _overrunCharge) * MathF.Min( 1, dt / 0.4f )
+			? _overrunCharge.LerpTo( 1, dt / 0.4f )
 			: _overrunCharge * MathF.Max( 0, 1 - dt / 0.7f );
 
 		if ( on )

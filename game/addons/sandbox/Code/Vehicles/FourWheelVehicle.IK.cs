@@ -265,7 +265,7 @@ public sealed partial class FourWheelVehicle
 		var hinge = WorldRotation.Left;
 
 		var pedal = pedalBone >= 0 && _renderer.IsValid() ? _renderer.GetBoneObject( pedalBone ) : null;
-		if ( pedal.IsValid() && IsUnder( target, pedal ) )
+		if ( pedal.IsValid() && target != pedal && target.IsAncestor( pedal ) )
 			foot = RotateAbout( foot, pedal.WorldPosition, Rotation.FromAxis( hinge, -amount * PedalTravel ) );
 
 		// positive about the car's left tips the toes down
@@ -276,16 +276,6 @@ public sealed partial class FourWheelVehicle
 	private static global::Transform RotateAbout( global::Transform tx, Vector3 pivot, Rotation rotation )
 	{
 		return new global::Transform( pivot + rotation * (tx.Position - pivot), rotation * tx.Rotation, tx.Scale );
-	}
-
-	private static bool IsUnder( GameObject child, GameObject parent )
-	{
-		for ( var go = child.Parent; go.IsValid(); go = go.Parent )
-		{
-			if ( go == parent ) return true;
-		}
-
-		return false;
 	}
 
 	private static void SetIk( SkinnedModelRenderer renderer, string ik, GameObject target )

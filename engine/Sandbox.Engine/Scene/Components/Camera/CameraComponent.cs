@@ -37,7 +37,8 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	int _priority = 1;
 
 	/// <summary>
-	/// Returns true if this is the main game camera.
+	/// Whether this camera can be <see cref="Scene.Camera"/>. Of the cameras that can, the one with the lowest
+	/// <see cref="Priority"/> is.
 	/// </summary>
 	[Property]
 	public bool IsMainCamera
@@ -51,6 +52,17 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 			_isMainCamera = value;
 			Scene.UpdateMainCamera();
 		}
+	}
+
+	/// <summary>
+	/// Whether this should be <see cref="Scene.Camera"/> rather than <paramref name="other"/>: a main camera first, then the
+	/// lowest priority.
+	/// </summary>
+	internal bool IsBetterMainCameraThan( CameraComponent other )
+	{
+		if ( other is null ) return true;
+		if ( IsMainCamera != other.IsMainCamera ) return IsMainCamera;
+		return Priority < other.Priority;
 	}
 
 	/// <summary>
@@ -83,7 +95,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	public float ZFar { get; set; } = 10000;
 
 	/// <summary>
-	/// The priority of this camera. Dictates which camera gets rendered on top of another. Higher means it'll be rendered on top.
+	/// The draw order: a higher priority draws on top, and at equal priority the main camera does.
 	/// </summary>
 	[Property, Range( 1, 16 )]
 	public int Priority
@@ -907,7 +919,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 	{
 		viewData = default;
 
-		if ( target is null || !target.IsValid )
+		if ( !target.IsValid() )
 			return false;
 
 		if ( depthTarget is not null )

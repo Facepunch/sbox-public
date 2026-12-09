@@ -688,7 +688,7 @@ public static partial class Graphics
 	[Obsolete( "Use CameraComponent.RenderToTexture" )]
 	public static bool RenderToTexture( SceneCamera camera, Texture target )
 	{
-		if ( camera is null || target is null || !target.IsValid ) return false;
+		if ( camera is null || !target.IsValid() ) return false;
 
 		if ( Game.ActiveScene is { } scene )
 		{

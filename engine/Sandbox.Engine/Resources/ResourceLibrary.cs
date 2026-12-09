@@ -656,7 +656,12 @@ public partial class ResourceSystem
 		return LoadGameResource( attr, file, fs, deferPostload, sourcePackage ) as T;
 	}
 
+	static readonly ProfileScope CpuLoadGameResource = new( "GameResource.Load" );
 	static readonly ProfileScope CpuReadCompiledResourceBytes = new( "GameResource.ReadCompiledBytes" );
+	static readonly ProfileScope CpuResolveGameResourceGuid = new( "GameResource.ResolveGuid" );
+	static readonly ProfileScope CpuDeserializeGameResource = new( "GameResource.Deserialize" );
+	static readonly ProfileScope CpuReadGameResourceSource = new( "GameResource.ReadSource" );
+	static readonly ProfileScope CpuRegisterGameResource = new( "GameResource.Register" );
 
 	/// <summary>
 	/// Loads a Gameresource from disk. Doesn't look at cache. Registers the resource if successful.
@@ -669,27 +674,71 @@ public partial class ResourceSystem
 
 		if ( !file.EndsWith( "_c" ) ) file += "_c";
 
-		Span<byte> data = null;
+		CompiledFile compiled = default;
 
 		try
 		{
 			if ( knownToExist || fs.FileExists( file ) )
-			{
-				using var read = CpuReadCompiledResourceBytes.Start();
-				data = fs.ReadAllBytes( file );
-			}
+				compiled = ReadCompiled( fs, file );
+		}
+		catch ( System.Exception ex )
+		{
+			Log.Warning( ex, $"		Error when reading {file} ({ex.Message})" );
+			return null;
+		}
 
-			if ( data.Length <= 3 )
+		return LoadGameResourceFromData( type, file, compiled, deferPostload, sourcePackage );
+	}
+
+	/// <summary>
+	/// What's read from a compiled resource before it's loaded: its bytes, its GUID (null when the path has none) and, in
+	/// the editor, its source file's hash, which spots changes made outside.
+	/// </summary>
+	internal readonly record struct CompiledFile( byte[] Data, Guid? Guid, int? SourceHash );
+
+	/// <summary>
+	/// Reads a compiled resource and resolves its GUID. Safe on any thread.
+	/// </summary>
+	internal static CompiledFile ReadCompiled( BaseFileSystem fs, string file )
+	{
+		byte[] data;
+		using ( CpuReadCompiledResourceBytes.Start() )
+		{
+			data = fs.ReadAllBytesArray( file );
+		}
+
+		Guid? guid = null;
+		using ( CpuResolveGameResourceGuid.Start() )
+		{
+			if ( g_pResourceSystem.ResolvePathToGuid( file, out var resolvedGuid ) )
+				guid = resolvedGuid;
+		}
+
+		if ( !Application.IsEditor )
+			return new CompiledFile( data, guid, null );
+
+		using var scope = CpuReadGameResourceSource.Start();
+		var sourceFile = file[..^2];
+		return new CompiledFile( data, guid, fs.FileExists( sourceFile ) ? fs.ReadAllText( sourceFile ).FastHash() : null );
+	}
+
+	/// <summary>
+	/// Loads a GameResource from what <see cref="ReadCompiled"/> read from <paramref name="file"/>. Registers the
+	/// resource if successful.
+	/// </summary>
+	internal GameResource LoadGameResourceFromData( AssetTypeAttribute type, string file, CompiledFile compiled, bool deferPostload = false, Package sourcePackage = null )
+	{
+		using var load = CpuLoadGameResource.Start( type.Extension );
+
+		try
+		{
+			if ( compiled.Data is not { Length: > 3 } )
 			{
 				Log.Warning( $"		Skipping {file} (is null)" );
 				return null;
 			}
 
-			ResourceId resourceId = file;
-			if ( g_pResourceSystem.ResolvePathToGuid( file, out Guid resolvedGuid ) )
-			{
-				resourceId.Guid = resolvedGuid;
-			}
+			var resourceId = new ResourceId { Path = file, Guid = compiled.Guid };
 
 			var se = GameResource.GetPromise( type.TargetType, resourceId );
 			if ( se is null ) return null;
@@ -700,17 +749,13 @@ public partial class ResourceSystem
 			if ( sourcePackage is not null )
 				se.Package = sourcePackage;
 
-			se.TryLoadFromData( data );
-
-			if ( Application.IsEditor )
+			using ( CpuDeserializeGameResource.Start() )
 			{
-				var sourceFilePath = file.Substring( 0, file.Length - 2 );
-				if ( fs.FileExists( sourceFilePath ) )
-				{
-					var jsonBlob = fs.ReadAllText( sourceFilePath );
-					se.LastSavedSourceHash = jsonBlob.FastHash();
-				}
+				se.TryLoadFromData( compiled.Data );
 			}
+
+			if ( compiled.SourceHash is { } hash )
+				se.LastSavedSourceHash = hash;
 
 			if ( Application.GamePackage is LocalPackage { Project.IsServerProject: true } )
 			{
@@ -719,19 +764,22 @@ public partial class ResourceSystem
 				InstallReferences( se );
 			}
 
-			if ( resourceId.Guid is Guid guid && guid != default )
+			using ( CpuRegisterGameResource.Start() )
 			{
-				AssignGuid( se, guid );
-			}
+				if ( resourceId.Guid is Guid guid && guid != default )
+				{
+					AssignGuid( se, guid );
+				}
 
-			if ( se.ResourcePath != file )
-			{
-				// if the resource was loaded from a different path than it's now on, move it to the new path
-				MoveResource( se, file );
-			}
-			else
-			{
-				Register( se );
+				if ( se.ResourcePath != file )
+				{
+					// if the resource was loaded from a different path than it's now on, move it to the new path
+					MoveResource( se, file );
+				}
+				else
+				{
+					Register( se );
+				}
 			}
 
 			if ( !deferPostload )

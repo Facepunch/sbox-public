@@ -846,7 +846,7 @@ public partial class SceneViewportWidget : Widget
 
 			Gizmo.Draw.ScreenRect( rect, Color.Transparent, default, Gizmo.Draw.Color, new Vector4( 2 ) );
 
-			var height = rect.Height * Math.Clamp( (EditorPreferences.CameraSpeed - 0.25f) / (100f - 0.25f), 0, 1 );
+			var height = rect.Height * EditorPreferences.CameraSpeed.LerpInverse( 0.25f, 100f );
 			rect.Position = rect.Position.WithY( rect.Position.y + rect.Height - height );
 			rect.Height = height;
 			rect = rect.Shrink( 2 );

@@ -405,11 +405,15 @@ public class NetworkTest
 		// Become the client
 		clientAndHost.BecomeClient();
 
+		// The local connection reads live aim, not its last sent command
+		camera.WorldRotation = Rotation.FromYaw( 45 );
+		Assert.AreEqual( Rotation.FromYaw( 45 ).Angles(), Connection.Local.AimAngles );
+
 		Input.ClearActions();
 		camera.Enabled = false;
 		Input.AddMouseMovement( -movement );
 		Input.AddMouseWheel( -wheel );
-		Assert.AreEqual( camera.WorldRotation.Angles(), Connection.Local.AimAngles );
+		Assert.IsNull( Connection.Local.AimAngles );
 
 		// Send a client tick - this will build a user command as well
 		Game.ActiveScene.SendClientTick( SceneNetworkSystem.Instance );
@@ -1290,7 +1294,7 @@ public class NetworkTest
 		clientAndHost.BecomeClient();
 		await SceneNetworkSystem.Instance.SetSnapshotAsync( snapshot );
 
-		var clientMesh = Game.ActiveScene.GetAllComponents<MeshComponent>().FirstOrDefault();
+		var clientMesh = Game.ActiveScene.Get<MeshComponent>();
 		Assert.IsNotNull( clientMesh, "MeshComponent missing on client" );
 		Assert.IsNotNull( clientMesh.Mesh, "Mesh data missing on client" );
 		Assert.AreEqual( expectedFaces, clientMesh.Mesh.FaceHandles.Count(), "Mesh geometry did not survive the snapshot" );

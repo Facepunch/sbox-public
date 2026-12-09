@@ -48,7 +48,7 @@ public class CubemapFog : Component
 		// Take it straight from the skybox if it's null
 		if ( tex is null )
 		{
-			var skybox = Scene.GetAllComponents<SkyBox2D>().FirstOrDefault();
+			var skybox = Scene.Get<SkyBox2D>();
 
 			if ( skybox.IsValid() && !skybox.Tags.HasAny( camera.RenderExcludeTags ) )
 			{

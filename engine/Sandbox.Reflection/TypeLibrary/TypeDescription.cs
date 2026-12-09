@@ -1172,12 +1172,24 @@ public sealed class TypeDescription : ISourceLineProvider
 			var constraints = param.GetGenericParameterConstraints();
 			foreach ( var constraint in constraints )
 			{
+				// Constraints using the type's own parameters (where T : IFoo<T>) are checked by the runtime below
+				if ( constraint.ContainsGenericParameters )
+					continue;
+
 				if ( !constraint.IsAssignableFrom( arg ) )
 					return null;
 			}
 		}
 
-		return TargetType.MakeGenericType( typeArgs );
+		try
+		{
+			return TargetType.MakeGenericType( typeArgs );
+		}
+		catch ( ArgumentException )
+		{
+			// An argument breaks a constraint
+			return null;
+		}
 	}
 
 

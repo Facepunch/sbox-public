@@ -134,6 +134,10 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 
 		DisposeRenderResources();
 
+		// Before the materials buffer, which would rebuild it again if the old collider's surfaces differ
+		if ( rebuildCollider )
+			Rebuild();
+
 		if ( Storage is null )
 			return;
 
@@ -145,10 +149,6 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 			UpdateTerrainBuffer();
 			UpdateMaterialsBuffer();
 		}
-
-		// Rebuild the collider
-		if ( rebuildCollider )
-			Rebuild();
 	}
 
 	protected override void DrawGizmos()

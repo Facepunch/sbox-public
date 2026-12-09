@@ -316,6 +316,9 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 	static readonly ProfileScope CpuPhysics = new( "MapInstance.LoadPhysics" );
 	static readonly ProfileScope CpuCollision = new( "MapInstance.AddCollision" );
 	static readonly ProfileScope CpuMapScene = new( "MapInstance.LoadMapScene" );
+	static readonly ProfileScope CpuReadMapScene = new( "MapInstance.ReadMapScene" );
+	static readonly ProfileScope CpuNetworkSpawn = new( "MapInstance.NetworkSpawn" );
+	static readonly ProfileScope CpuSystemOverrides = new( "MapInstance.ApplySystemOverrides" );
 
 	bool LoadWorld( string vpk )
 	{
@@ -373,7 +376,8 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 	private bool LoadMapSceneGameObjects( string mapName, string path )
 	{
 		using var cpu = CpuMapScene.Start();
-		var sceneFile = SceneFile.Load( path ) ?? Game.Resources.LoadRawGameResource( path ) as SceneFile;
+		SceneFile sceneFile;
+		using ( CpuReadMapScene.Start() ) sceneFile = SceneFile.Load( path ) ?? Game.Resources.LoadRawGameResource( path ) as SceneFile;
 		if ( sceneFile is null ) return false;
 
 		using var optionsScope = ActionGraph.PushSerializationOptions( sceneFile.SerializationOptions with { ForceUpdateCached = Scene.IsEditor } );
@@ -405,6 +409,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 				continue;
 			}
 
+			using var spawn = CpuNetworkSpawn.Start();
 			if ( go.NetworkMode == NetworkMode.Object )
 			{
 				go.NetworkSpawn();
@@ -419,6 +424,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		// Apply scene-level GameObjectSystems data (e.g. painted clutter) to the host scene.
 		if ( sceneFile.SceneProperties?["GameObjectSystems"] is { } systemsNode )
 		{
+			using var overrides = CpuSystemOverrides.Start();
 			_systemOverridesScope = Scene.ApplyTransientGameObjectSystemOverrides( systemsNode );
 
 			if ( !NoOrigin

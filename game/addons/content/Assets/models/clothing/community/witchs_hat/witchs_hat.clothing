@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Witch's Hat",
+  "Subtitle": "Halloween Costume",
+  "Category": "HatCostume",
+  "ConditionalModels": null,
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/witchs_hat/witchs_hat_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/witchs_hat/witchs_hat_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": "HeadTop",
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 967742,
+  "Icon": {
+    "Path": "models/clothing/community/witchs_hat/witchs_hat.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "-1.5799998,0,2.19000053"
+  },
+  "__references": [],
+  "__version": 0
+}

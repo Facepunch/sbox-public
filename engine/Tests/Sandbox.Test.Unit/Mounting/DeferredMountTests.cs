@@ -165,6 +165,34 @@ public class DeferredMountTests
 	}
 
 	[TestMethod]
+	[Timeout( 10000 )]
+	public async Task IndexRunsDependenciesInlineWhenAllSlotsAreBusy()
+	{
+		using var entered = new CountdownEvent( 2 );
+		var release = new TaskCompletionSource( TaskCreationOptions.RunContinuationsAsynchronously );
+		var busy = Enumerable.Range( 0, 2 ).Select( _ => new TestMount { Complete = async () => { entered.Signal(); await release.Task; } } ).ToArray();
+		foreach ( var mount in busy ) await mount.MountInternal();
+		var running = busy.Select( x => x.PrepareAsync() ).ToArray();
+
+		var dependency = new TestMount();
+		await dependency.MountInternal();
+		var indexed = new TestMount { Complete = async () => Assert.IsTrue( await dependency.PrepareAsync() ) };
+		await indexed.MountInternal();
+
+		try
+		{
+			Assert.IsTrue( entered.Wait( 5000 ) );
+			await Task.Run( indexed.Index ).WaitAsync( TimeSpan.FromSeconds( 5 ) );
+			Assert.IsTrue( indexed.IsIndexed );
+			Assert.IsTrue( dependency.IsIndexed );
+		}
+		finally { release.TrySetResult(); }
+
+		Assert.IsTrue( (await Task.WhenAll( running ).WaitAsync( TimeSpan.FromSeconds( 5 ) )).All( x => x ) );
+		foreach ( var mount in busy.Append( indexed ).Append( dependency ) ) mount.ShutdownInternal();
+	}
+
+	[TestMethod]
 	public async Task ShippedThumbnailLookupDoesNotPrepareTheMount()
 	{
 		var files = new MemoryFileSystem();

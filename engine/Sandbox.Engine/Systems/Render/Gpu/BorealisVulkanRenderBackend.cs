@@ -347,7 +347,10 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	/// </summary>
 	internal static Task RevealWhenDrawn( Scene scene ) => RevealWhenDrawn( scene, ShownFramesStillMaking(), () => EnvmapsUncaptured( scene ) );
 
-	/// <summary>Finds the active game-window camera during loading, before the scene selects its main camera.</summary>
+	/// <summary>
+	/// Finds the active game-window camera during loading, before the scene selects its main camera. Picks as
+	/// <see cref="Scene.Camera"/> does.
+	/// </summary>
 	internal static CameraComponent ShownCamera( Scene scene )
 	{
 		if ( scene.Camera is { IsValid: true, Active: true, RenderTarget: null, IsSceneEditorCamera: false } main ) return main;
@@ -356,7 +359,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		foreach ( var camera in scene.Query<CameraComponent>() )
 		{
 			if ( !camera.Active || camera.RenderTarget is not null || camera.IsSceneEditorCamera ) continue;
-			if ( best is null || (camera.IsMainCamera && !best.IsMainCamera) || (camera.IsMainCamera == best.IsMainCamera && camera.Priority > best.Priority) ) best = camera;
+			if ( camera.IsBetterMainCameraThan( best ) ) best = camera;
 		}
 
 		return best;
@@ -1664,6 +1667,18 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		}
 
 		return TextureOf( texture );
+	}
+
+	/// <summary>
+	/// The texture a readback copies for <paramref name="texture"/>: what a view drew into last, as draws read it, with the layout
+	/// that view left it in; else the engine's own backing, with no layout.
+	/// </summary>
+	(TextureHandle Handle, ImageLayout? ViewLayout) ReadSourceOf( Texture texture )
+	{
+		if ( texture.DrawnByView && RenderedInto?.Invoke( this, texture ) is BackendTexture rendered )
+			return (rendered.Handle, rendered.Layout);
+
+		return (TextureOf( texture ), null);
 	}
 
 	/// <summary>A texture attribute's binding: what a draw samples, or for a dispatch the engine's own copy.</summary>
@@ -3837,13 +3852,13 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	public byte[] ReadBytes( Texture texture, int mip = 0 )
 	{
 		FromMain();
-		var handle = TextureOf( texture );
+		var (handle, viewLayout) = ReadSourceOf( texture );
 		var info = gpu.InfoOf( handle );
 		if ( ReadbackBytes( info, mip ) is not { } size ) throw new NotSupportedException( $"Reading back {info.Width}x{info.Height}x{info.Depth} {info.Format}: past what one readback holds" );
 		var readback = AcquirePixelReadback( size, out var kept );
 		try
 		{
-			return ReadTextureToBuffer( handle, readback, mip )[..size].ToArray();
+			return ReadTextureToBuffer( handle, readback, mip, 0, viewLayout )[..size].ToArray();
 		}
 		finally
 		{

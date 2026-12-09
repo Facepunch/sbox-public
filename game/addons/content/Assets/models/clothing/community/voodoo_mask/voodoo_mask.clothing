@@ -1,0 +1,45 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Voodoo Mask",
+  "Subtitle": "No Candy, Just Pain",
+  "Category": "HeadSpecial",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/voodoo_mask/voodoo_mask_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/voodoo_mask/voodoo_mask_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, HeadBottom, Glasses",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "DeformationMode": "None",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 16161,
+  "Icon": {
+    "Path": "models/clothing/community/voodoo_mask/voodoo_mask.clothing.vtex",
+    "Mode": "Generic",
+    "PositionOffset": "663.319397,0.24999778,29.7000027"
+  },
+  "__references": [],
+  "__version": 0
+}

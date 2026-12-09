@@ -482,7 +482,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	/// </summary>
 	private void PressAnalog( string action, float value, float deadzone )
 	{
-		var amount = ((value - deadzone) / (1.0f - deadzone)).Clamp( 0.0f, 1.0f );
+		var amount = value.LerpInverse( deadzone, 1.0f );
 		if ( Input.Down( action ) )
 			amount = 1.0f;
 		else if ( amount > 0.0f )

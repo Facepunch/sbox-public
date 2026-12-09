@@ -195,10 +195,7 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 		if ( !go.IsValid() ) return;
 		if ( !_allTracked.Add( go ) ) return;
 
-		if ( !_tracked.TryGetValue( steamId, out var list ) )
-			_tracked[steamId] = list = new List<GameObject>();
-
-		list.Add( go );
+		_tracked.GetOrCreate( steamId ).Add( go );
 	}
 
 	/// <summary>

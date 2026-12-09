@@ -173,8 +173,8 @@ public static partial class Rpc
 		var method = member?.MemberInfo as MethodInfo;
 
 		// A method declared on a generic type is called on the constructed type of the target
-		if ( typeDesc is not null && method is { DeclaringType.IsGenericTypeDefinition: true } )
-			method = typeDesc.TargetType.GetInheritedConstructedGenericType( method.DeclaringType )?.GetMemberWithSameMetadataDefinitionAs( method ) as MethodInfo;
+		if ( typeDesc is not null && method is not null )
+			method = typeDesc.TargetType.GetInheritedConstructedMember( method );
 
 		if ( method is null )
 		{

@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Inflatable Dino Costume",
+  "Subtitle": "Prehistoric party animal",
+  "Category": "Costume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/inflatable_dino_costume/inflatable_dino_costume_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/inflatable_dino_costume/inflatable_dino_costume_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, HeadBottom, Chest, Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin, Ears, Waist",
+  "SlotsOver": "HeadTop, HeadBottom, Chest, Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin, Ears, Waist",
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 325708,
+  "Icon": {
+    "Path": "models/clothing/community/inflatable_dino_costume/inflatable_dino_costume.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "PositionOffset": "-28.6299992,0,-3.72000003"
+  },
+  "__references": [],
+  "__version": 0
+}

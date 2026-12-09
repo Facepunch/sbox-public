@@ -25,7 +25,8 @@
         "Description": "A tall red gas cylinder",
         "Public": true,
         "ReplaceTags": "gas cylinder breakable prop",
-        "AssetLicense": "CC0"
+        "AssetLicense": "CC0",
+        "ParentPackage": "facepunch.benchmark"
       }
     },
     "HammerAutoPackageReferences": null

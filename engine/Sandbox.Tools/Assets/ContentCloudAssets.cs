@@ -259,7 +259,7 @@ internal static class ContentCloudAssets
 	static string CloudPath( string path )
 	{
 		if ( string.IsNullOrEmpty( path ) ) return null;
-		var normalized = path.Replace( '\\', '/' ).TrimStart( '/' ).ToLowerInvariant();
+		var normalized = path.NormalizeFilename( false ).TrimStart( '/' );
 		if ( !AssetDownloadCache.IsLegalDownload( normalized ) ) return null;
 		if ( normalized.Split( '/' ).Any( part => part.Length == 0 || part[0] == '.' || part.EndsWith( '.' ) || part.EndsWith( ' ' )
 			|| part.IndexOfAny( Path.GetInvalidFileNameChars() ) >= 0 ) )

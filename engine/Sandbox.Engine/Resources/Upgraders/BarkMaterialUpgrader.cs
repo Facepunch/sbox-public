@@ -175,7 +175,7 @@ static class BarkMaterialUpgrader
 
 	static string NormalizeShaderName( string shader )
 	{
-		var name = shader?.Replace( '\\', '/' ).ToLowerInvariant() ?? "";
+		var name = shader?.NormalizeFilename( false ) ?? "";
 		if ( name.StartsWith( "shaders/" ) )
 			name = name[8..];
 

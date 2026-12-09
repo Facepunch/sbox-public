@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Lunar Trousers 2026",
+  "Subtitle": null,
+  "Category": "Trousers",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/seasonal/2026/lunar/lunar_trousers/lunar_trousers_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/seasonal/2026/lunar/lunar_trousers/lunar_trousers_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin",
+  "SlotsOver": "Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin",
+  "HideBody": "Legs",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 685220,
+  "Icon": {
+    "Path": "models/clothing/seasonal/2026/lunar/lunar_trousers/lunar_trousers.clothing.vtex",
+    "Mode": "Chest",
+    "PositionOffset": "-61.57996,0,-26.74996"
+  },
+  "__references": [],
+  "__version": 0
+}

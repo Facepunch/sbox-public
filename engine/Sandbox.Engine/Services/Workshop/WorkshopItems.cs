@@ -57,7 +57,7 @@ internal sealed class WorkshopItems
 	/// <summary>
 	/// Mounts an item under its Workshop title, so its download shows what it is.
 	/// </summary>
-	static async Task<WorkshopFileSystem> OpenAsync( ulong id, CancellationToken token )
+	internal static async Task<WorkshopFileSystem> OpenAsync( ulong id, CancellationToken token )
 	{
 		var title = (await Storage.GetItemAsync( id, token ))?.Title ?? $"Workshop item {id}";
 		return await WorkshopFileSystem.OpenAsync( id, title, token );
@@ -173,8 +173,13 @@ internal sealed class WorkshopItems
 		}
 	}
 
+	static readonly ProfileScope CpuPrepareScripts = new( "WorkshopItems.PrepareAddonScripts" );
+	static readonly ProfileScope CpuMountItem = new( "WorkshopItems.MountItem" );
+	static readonly ProfileScope CpuReloadSymlinks = new( "WorkshopItems.ReloadSymlinkedResources" );
+
 	private static Task<ScriptSystem.PreparedScriptFiles> TryPrepareAddonScripts( Storage.QueryItem[] addons, CancellationToken token )
 	{
+		using var cpu = CpuPrepareScripts.Start();
 		try
 		{
 			var scripts = Engine.GlobalContext.Game.ExistingScripting;
@@ -426,7 +431,7 @@ internal sealed class WorkshopItems
 				throw new InvalidDataException( $"Workshop item {id} is not valid {item.TypeName} content for this game." );
 
 			// Installation is only complete once the files are visible to scripts and resources.
-			item.MountedInto.Mount( mount );
+			using ( CpuMountItem.Start() ) item.MountedInto.Mount( mount );
 			return mount;
 		}
 		catch
@@ -466,6 +471,7 @@ internal sealed class WorkshopItems
 
 			if ( reloadSymlinks )
 			{
+				using var reload = CpuReloadSymlinks.Start();
 				NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 			}
 

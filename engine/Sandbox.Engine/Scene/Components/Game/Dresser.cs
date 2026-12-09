@@ -111,6 +111,9 @@ public sealed partial class Dresser : Component, Component.ExecuteInEditor
 	[Property]
 	public List<ClothingContainer.ClothingEntry> Clothing { get; set; } = [];
 
+	/// <summary>
+	/// Clothing to download and wear - Workshop item ids, or clothing package idents.
+	/// </summary>
 	[ShowIf( "Source", ClothingSource.Manual )]
 	[Property]
 	public List<string> WorkshopItems { get; set; }
@@ -175,6 +178,9 @@ public sealed partial class Dresser : Component, Component.ExecuteInEditor
 	async Task<Clothing> InstallWorkshopClothing( string ident, CancellationToken ct )
 	{
 		if ( string.IsNullOrEmpty( ident ) ) return default;
+
+		if ( ulong.TryParse( ident, out var workshopId ) )
+			return await WorkshopClothing.LoadAsync( workshopId, Sandbox.Engine.GlobalContext.Current, ct );
 
 		var package = await Package.FetchAsync( ident, false );
 		if ( package is null ) return default;

@@ -72,11 +72,18 @@ public class SceneObjectStateTests
 		{
 			var so = new SceneObject( world, Model.Cube );
 			var i = 0;
-			foreach ( var tint in new[] { Color.White, new Color( 0.5f, 0.25f, 0.1f, 0.5f ), new Color( 2.0f, 1.5f, 0.0f, 1.5f ), new Color( -0.1f, 0.999f, 0.004f, -1 ) } )
+			foreach ( var tint in new[] { Color.White, new Color( 0.5f, 0.25f, 0.1f, 0.5f ) } )
 			{
 				so.ColorTint = tint;
-				NativeGolden.Check( $"state/tint {i++}", NativeGolden.Native( so, "tint", () => NativeGolden.C( so.ColorTint ) ), 0 );
+				NativeGolden.Check( $"state/tint {i++}", NativeGolden.Native( so, "tint", () => NativeGolden.C( so.ColorTint ) ) );
 			}
+
+			// Out of native's range: a colour brighter than 1 keeps its hue, a negative channel is 0
+			so.ColorTint = new Color( 2.0f, 1.5f, 0.0f, 1.5f );
+			Assert.IsTrue( ((Vector4)so.ColorTint).AlmostEqual( new Color( 1.0f, 191 / 255.0f, 0.0f, 1.0f ), 1e-6f ), $"{so.ColorTint}" );
+
+			so.ColorTint = new Color( -0.1f, 0.999f, 0.004f, -1 );
+			Assert.IsTrue( ((Vector4)so.ColorTint).AlmostEqual( new Color( 0.0f, 1.0f, 1 / 255.0f, 0.0f ), 1e-6f ), $"{so.ColorTint}" );
 		}
 		finally
 		{

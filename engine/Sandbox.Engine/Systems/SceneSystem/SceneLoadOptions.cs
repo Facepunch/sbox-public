@@ -109,14 +109,20 @@ public class SceneLoadOptions
 		_target = target;
 
 		string extension = System.IO.Path.GetExtension( target );
-		if ( extension is ".scene" or ".vpk" )
+		if ( extension is not (".scene" or ".vpk") )
 		{
-			// this used to return wether we could load the SceneFile.
-			// that was too eager, so just check if it exists here
-			return PathExists( target );
+			Log.Warning( $"Couldn't load '{target}' - it isn't a .scene, .vpk or workshop:// target" );
+			return false;
 		}
 
-		return false;
+		// Only checks it exists - ResolveAsync loads it
+		if ( !PathExists( target ) )
+		{
+			Log.Warning( $"Couldn't find '{target}'" );
+			return false;
+		}
+
+		return true;
 	}
 
 	/// <summary>

@@ -208,7 +208,7 @@ public static class OfflineShaders
 				continue;
 			}
 
-			var key = $"{SlangCompiler.Version}|{Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( System.Text.Encoding.UTF8.GetBytes( text ) ) )}";
+			var key = $"{SlangCompiler.Version}|{CompileCache.Hash( text )}";
 			Described known;
 			lock ( descriptions ) known = descriptions.GetValueOrDefault( source );
 			if ( known is { None: true } && known.Key == key ) continue;
@@ -258,7 +258,7 @@ public static class OfflineShaders
 			text.Append( file ).Append( '|' ).Append( info.LastWriteTimeUtc.Ticks ).Append( '|' ).Append( info.Length ).Append( '\n' );
 		}
 
-		return Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( System.Text.Encoding.UTF8.GetBytes( text.ToString() ) ) );
+		return CompileCache.Hash( text.ToString() );
 	}
 
 	static readonly HashSet<string> ShaderFileExtensions = new( StringComparer.OrdinalIgnoreCase ) { ".slang", ".slangh", ".hlsl", ".shader", ".fxc" };

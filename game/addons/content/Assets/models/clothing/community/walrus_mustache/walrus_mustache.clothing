@@ -1,0 +1,68 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Walrus Mustache",
+  "Subtitle": "Soup strainer.",
+  "Category": "FacialHairMustache",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/walrus_mustache/walrus_mustache_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/walrus_mustache/walrus_mustache_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Face",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": true,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0,
+        "c": "0.19535,0.19535,0.19535,1"
+      },
+      {
+        "t": 0.14075631,
+        "c": "1,1,1,1"
+      },
+      {
+        "t": 0.3130252,
+        "c": "0.98824,0.78327,0.54902,1"
+      },
+      {
+        "t": 0.49789914,
+        "c": "0.64706,0.49281,0.41569,1"
+      },
+      {
+        "t": 0.6764706,
+        "c": "0.63922,0.22373,0,1"
+      },
+      {
+        "t": 0.8193277,
+        "c": "0.22745,0.15353,0.11373,1"
+      },
+      {
+        "t": 1,
+        "c": "0,0,0,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.117117114,
+  "SteamItemDefinitionId": 86010,
+  "Icon": {
+    "Path": "models/clothing/community/walrus_mustache/walrus_mustache.clothing.vtex",
+    "Mode": "Mouth",
+    "PositionOffset": "50.29,-0.440001,1.26"
+  },
+  "__references": [],
+  "__version": 0
+}

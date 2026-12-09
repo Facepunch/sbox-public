@@ -48,10 +48,7 @@ public partial class Material
 			return FromNative( native, name: native.IsError() ? id.Path : null );
 		}
 
-		var filename = id.Path;
-
-		if ( filename.StartsWith( '/' ) || filename.StartsWith( '\\' ) )
-			filename = filename[1..];
+		var filename = TrimLeadingSlash( id.Path );
 
 		if ( !string.IsNullOrWhiteSpace( filename ) && Directory.TryLoad( filename, out object model ) && model is Material m )
 			return m;
@@ -60,16 +57,24 @@ public partial class Material
 	}
 
 	/// <summary>
-	/// Load a material from disk. Has internal cache.
+	/// Load a material from disk without blocking while it loads. Has internal cache.
 	/// </summary>
 	/// <param name="filename">The filepath to load the material from.</param>
 	/// <returns>The loaded material, or null</returns>
 	public static async Task<Material> LoadAsync( string filename )
 	{
+		if ( Application.IsShuttingDown )
+			return null;
+
 		ThreadSafe.AssertIsMainThread();
 
-		if ( !string.IsNullOrWhiteSpace( filename ) && await Directory.TryLoadAsync( filename ) is Material m )
-			return m;
+		if ( string.IsNullOrWhiteSpace( filename ) )
+			return null;
+
+		filename = TrimLeadingSlash( filename );
+
+		if ( MountUtility.IsMountPath( filename ) )
+			return await Directory.TryLoadAsync( filename ) as Material;
 
 		using var manifest = AsyncResourceLoader.Load( filename );
 		if ( manifest is not null )
@@ -77,7 +82,22 @@ public partial class Material
 			await manifest.WaitForLoad();
 		}
 
-		return FromNative( NativeGlue.Resources.GetMaterial( filename, Guid.Empty ) );
+		if ( Application.IsShuttingDown )
+			return null;
+
+		// The manifest loaded it, so this returns straight away unless the load failed
+		return FromNative( NativeGlue.Resources.GetMaterial( filename, Guid.Empty ), filename );
+	}
+
+	/// <summary>
+	/// Drops one leading slash or backslash.
+	/// </summary>
+	static string TrimLeadingSlash( string filename )
+	{
+		if ( filename.StartsWith( '/' ) || filename.StartsWith( '\\' ) )
+			return filename[1..];
+
+		return filename;
 	}
 
 	/// <summary>

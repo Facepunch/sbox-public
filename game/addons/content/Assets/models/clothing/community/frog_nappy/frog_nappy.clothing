@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Frog Nappy",
+  "Subtitle": "Nappy with a frog design for older boys",
+  "Category": "Underpants",
+  "ConditionalModels": {},
+  "Tags": "nappy cute frog diaper green",
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/frog_nappy/frog_nappy_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/frog_nappy/frog_nappy_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Groin",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 722409,
+  "Icon": {
+    "Path": "models/clothing/community/frog_nappy/frog_nappy.clothing.vtex",
+    "Mode": "Chest",
+    "PositionOffset": "201.713409,-0.26666683,-13.3333311"
+  },
+  "__references": [],
+  "__version": 0
+}

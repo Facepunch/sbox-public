@@ -55,6 +55,8 @@ public partial class ModelRenderer
 			return _lightmapModel;
 
 		_lightmapKey = key;
-		return _lightmapModel = geometry is null ? null : LightmapGeometry.Build( geometry, LightmapOffset.Value, LightmapGeometry.MaterialSwap( Model, MaterialGroup ) );
+		_lightmapModel = geometry is null ? null : LightmapGeometry.Build( geometry, LightmapOffset.Value, LightmapGeometry.MaterialSwap( Model, MaterialGroup ) );
+		if ( _lightmapModel is not null ) _lightmapModel.TraceSource = Model;
+		return _lightmapModel;
 	}
 }

@@ -211,11 +211,15 @@ class CallbackBatch : System.IDisposable
 		throw new System.Exception( $"CallbackBatch.Add called outside of a batch for '{order}'" );
 	}
 
+	static readonly ProfileScope CpuExecute = new( "CallbackBatch.Execute" );
+
 	void Execute()
 	{
 		// Groups stay in the dictionary once made, so they say nothing about whether there's anything to run
 		if ( _queued == 0 ) return;
 		_queued = 0;
+
+		using var cpu = CpuExecute.Start( Name );
 
 		// when we execute a group (like OnEnable), it might create new gameobjects or components
 		// so we create a new batch group, which will catch those and execute them in the right order too.

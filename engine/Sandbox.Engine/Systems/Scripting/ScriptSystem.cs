@@ -126,7 +126,6 @@ public sealed partial class ScriptSystem
 	{
 		if ( !Module.IsFaulted ) return;
 
-		Module.StopWarmup();
 		Module.Dispose();
 		Module = CreateModule();
 		// Keep the authored sources and global store. The fresh module needs every named file compiled again.
@@ -153,7 +152,6 @@ public sealed partial class ScriptSystem
 		}
 		_fileLoadError = null;
 		RecoverFaultedModule();
-		Module.StopWarmup();
 		Module.SetStartupStore( "local", new() );
 		var result = Module.Execute( source, filePath );
 		_restoreOnTick = Module.IsFaulted;
@@ -324,7 +322,6 @@ public sealed partial class ScriptSystem
 			return;
 		}
 		DetachNetworkFiles();
-		Module.StopWarmup();
 		Module.Dispose();
 		UnregisterAssembly();
 		_libraries.Clear();

@@ -888,10 +888,7 @@ public partial class TextEntry : BaseControl
 			// to the edge rather than hanging outside the box
 			var visible = Box.RectInner;
 
-			caret.Left = MathF.Max( caret.Left, visible.Left );
-			caret.Top = MathF.Max( caret.Top, visible.Top );
-			caret.Right = MathF.Min( caret.Right, visible.Right );
-			caret.Bottom = MathF.Min( caret.Bottom, visible.Bottom );
+			caret = Rect.Intersect( caret, visible );
 
 			if ( caret.Width > 0 && caret.Height > 0 )
 			{
