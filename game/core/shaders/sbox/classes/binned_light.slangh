@@ -97,4 +97,18 @@ struct BinnedLight
     }
 };
 
+// A baked light's strength holds its cookie's brightness, its brightest channel (lightmap_bake_cs), and the renderer gives
+// it the cookie's hue: the two make the cookie's colour, as a light that isn't baked gets it
+float BakedCookieBrightness( float3 vCookie )
+{
+    return max( vCookie.r, max( vCookie.g, vCookie.b ) );
+}
+
+// Where the cookie is black, so is the baked strength: white there, so the lightmap's own filtering fades the light out
+float3 BakedCookieHue( float3 vCookie )
+{
+    const float flBrightness = BakedCookieBrightness( vCookie );
+    return flBrightness > 0.0f ? vCookie / flBrightness : float3( 1.0f, 1.0f, 1.0f );
+}
+
 #endif // BINNEDLIGHT_HLSL

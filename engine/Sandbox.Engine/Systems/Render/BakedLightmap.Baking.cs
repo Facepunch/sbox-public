@@ -713,6 +713,15 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 				// As the light binner packs it, so the bake reads what the renderer lights with
 				LightPacking.Pack( lights[i].SceneObject, out packed[i], out _, out _ );
+
+				// The binner gives a spot light's cookie its index (LightBinnerFeature.PackLights): the bake samples it there too
+				packed[i].Flags &= ~Borealis.Features.LightBinnerFeature.LightCookieEnabled;
+				packed[i].LightCookieTextureIndex = 0xFFFFFFFF;
+				if ( lights[i].SceneObject is SceneSpotLight { LightCookie: { } cookie } && cookie.IsValid() && !cookie.IsError )
+				{
+					packed[i].LightCookieTextureIndex = (uint)cookie.Index;
+					packed[i].Flags |= Borealis.Features.LightBinnerFeature.LightCookieEnabled;
+				}
 				bakeLights[i] = new BakeLight { ToSun = -lights[i].WorldRotation.Forward, Channel = (uint)channels[i], Fog = fog, SunSize = MaxSunSize * (1.0f - Math.Clamp( lights[i].ShadowHardness, 0.0f, 1.0f )), NoShadows = lights[i].Shadows ? 0u : 1u };
 			}
 		}
