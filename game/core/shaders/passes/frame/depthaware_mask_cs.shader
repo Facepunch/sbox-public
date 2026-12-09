@@ -31,9 +31,9 @@ float GetDepthMask(int2 vDispatchId)
     return depth;
 }
 // Reproject using the refraction surface's depth.
-float2 ReprojectDepthMask(int2 vDispatchId)
+float2 ReprojectDepthMask(int2 vDispatchId, float maskDepth)
 {
-    float flDepth = Depth::Normalize( GetDepthMask( vDispatchId ) );
+    float flDepth = Depth::Normalize( maskDepth );
 
     float3 vRay = float3(vDispatchId * g_vInvViewportSize, flDepth);
     vRay.y = 1.0 - vRay.y;
@@ -63,17 +63,20 @@ bool IsValidCoordinate(float2 vReadPos)
     float sceneDepth = g_tDepthChain.Load(int3(vDispatchId.xy, 0)).g;
 
     float maskDepth = GetDepthMask( vDispatchId );
-    
-    float2 vReadPos = ReprojectDepthMask(vDispatchId);
 
-    // Use blurred history where geometry occludes the refraction surface.
-    if (maskDepth < sceneDepth && IsValidCoordinate(vReadPos))
+    // Use blurred history where geometry occludes the refraction surface. Where nothing drew, the mask holds its clear
+    // value of 0, which every other surface is in front of.
+    [branch]
+    if (maskDepth > 0.0f && maskDepth < sceneDepth)
     {
-        float4 sourceColor = Mip[vReadPos / 2];
+        float2 vReadPos = ReprojectDepthMask(vDispatchId, maskDepth);
+        if (IsValidCoordinate(vReadPos))
+        {
+            float4 sourceColor = Mip[vReadPos / 2];
 
-        const int2 vWritePos = vDispatchId.xy;
-        Output[vWritePos] = clamp( sourceColor, 0.0f, 4.0f );
+            const int2 vWritePos = vDispatchId.xy;
+            Output[vWritePos] = clamp( sourceColor, 0.0f, 4.0f );
+        }
     }
-
 }
 

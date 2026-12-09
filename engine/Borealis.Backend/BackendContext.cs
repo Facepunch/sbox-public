@@ -1602,7 +1602,11 @@ internal sealed partial class BackendContext : GpuContext
 		FrameBufferReadArea = FrameBufferReadArea.All;
 	}
 
-	public override void EndFrameBufferReads() => frameBufferCopy = null;
+	public override void EndFrameBufferReads()
+	{
+		frameBufferCopy = null;
+		attributes.Set( FrameBufferCopyTexture, (GpuTexture)null );
+	}
 
 	public override void CopyFrameBuffer()
 	{
