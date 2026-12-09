@@ -197,6 +197,23 @@ public class CodeAccessSignatureTest
 		AssertDenied( source, "extern" );
 	}
 
+	[DataTestMethod]
+	[DataRow( "[assembly: System.Reflection.AssemblyMetadata( \"Ident\", \"facepunch.sandbox\" )]", "Ident" )]
+	[DataRow( "[assembly: System.Reflection.AssemblyMetadata( \"ident\", \"facepunch.sandbox\" )]", "ident" )]
+	[DataRow( "[assembly: System.Reflection.AssemblyMetadata( value: \"facepunch.sandbox\", key: \"Ident\" )]", "Ident" )]
+	[DataRow( "[assembly: System.Reflection.AssemblyMetadata( K.Key, \"1\" )] static class K { public const string Key = \"Engine\" + \"Version\"; }", "EngineVersion" )]
+	[DataRow( "[assembly: System.Reflection.AssemblyMetadataAttribute( \"OrgIdent\", \"facepunch\" )]", "OrgIdent" )]
+	public void ReservedAssemblyMetadata_IsDenied( string source, string key )
+	{
+		AssertDenied( source, $"System.Reflection.AssemblyMetadataAttribute( {key} )" );
+	}
+
+	[TestMethod]
+	public void OwnAssemblyMetadata_IsAllowed()
+	{
+		AssertAllowed( "[assembly: System.Reflection.AssemblyMetadata( \"Theme\", \"dark\" )]" );
+	}
+
 	[TestMethod]
 	public void RealStructLayout_Sequential_IsAllowed()
 	{

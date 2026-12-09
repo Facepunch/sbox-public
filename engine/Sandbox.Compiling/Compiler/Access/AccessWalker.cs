@@ -150,10 +150,25 @@ sealed class AccessWalker : CSharpSyntaxWalker
 				return;
 			}
 
+			if ( name == "System.Reflection.AssemblyMetadataAttribute" && ReservedMetadataKey( node ) is { } key )
+				Report( node, $"System.Reflection.AssemblyMetadataAttribute( {key} )" );
+
 			CheckType( node.Name, attrType );
 		}
 
 		VisitArguments( node );
+	}
+
+	// The engine writes these into the compiler-extra tree, so readers taking the first one would get the game's
+	static readonly HashSet<string> ReservedMetadataKeys = new( StringComparer.OrdinalIgnoreCase ) { "Ident", "AddonIdent", "OrgIdent", "EngineVersion", "EngineMinorVersion", "CompileTime" };
+
+	string ReservedMetadataKey( AttributeSyntax node )
+	{
+		if ( node.SyntaxTree.FilePath == Sandbox.Generator.Processor.CompilerExtraPath || node.ArgumentList is not { } args )
+			return null;
+
+		var key = args.Arguments.FirstOrDefault( x => x.NameColon?.Name.Identifier.ValueText == "key" ) ?? args.Arguments.FirstOrDefault( x => x.NameColon is null && x.NameEquals is null );
+		return key is not null && _model.GetConstantValue( key.Expression ).Value is string value && ReservedMetadataKeys.Contains( value ) ? value : null;
 	}
 
 	void VisitArguments( AttributeSyntax node )
