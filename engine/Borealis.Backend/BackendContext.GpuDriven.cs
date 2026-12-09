@@ -1225,7 +1225,7 @@ internal sealed partial class BackendContext
 						var epoch = tables.VisibilityEpoch;
 						var recordEpoch = tables.RecordEpoch;
 						if ( memoTaken && ReferenceEquals( kept.Material, material ) && kept.Version == version && !tables.Rings( material ) && ReferenceEquals( kept.Stages, stages ) && kept.DepthOnly == bucket.DepthOnly && kept.PixelRecord == pixelRecord
-							&& kept.VertexAttributes == vertexAttributes && kept.PixelAttributes == pixelAttributes && ReferenceEquals( kept.Owner, aggregate ) && kept.Fragments == fragmentCount
+							&& kept.VertexAttributes == vertexAttributes && kept.PixelAttributes == pixelAttributes && ReferenceEquals( kept.Owner, aggregate ) && kept.OwnerReleases == aggregate.Releases && kept.Fragments == fragmentCount
 							&& kept.Flags == flags && kept.Pooled == pooled && ReferenceEquals( kept.Layout, geometry.Layout ) && ReferenceEquals( kept.CpuDriven, bucket.CpuDriven ) && kept.Positions == positions && kept.Visibility == visible && kept.VisibilityEpoch == epoch && kept.RecordEpoch == recordEpoch )
 						{
 							memoHits++;
@@ -1257,6 +1257,7 @@ internal sealed partial class BackendContext
 								VertexAttributes = vertexAttributes,
 								PixelAttributes = pixelAttributes,
 								Owner = aggregate,
+								OwnerReleases = aggregate.Releases,
 								Fragments = fragmentCount,
 								Flags = flags,
 								Pooled = pooled,

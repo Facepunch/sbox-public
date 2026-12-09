@@ -189,6 +189,18 @@ internal sealed class AggregateObject : RenderObject
 			Changed( WorldNote.Object );
 		}
 	}
+
+	/// <summary>
+	/// Times it was taken out of its last world, which frees what the device made for it (<see cref="Release"/>): what was
+	/// kept of its records before then is stale if it's added again.
+	/// </summary>
+	internal int Releases { get; private set; }
+
+	internal void Release()
+	{
+		Releases++;
+		RenderHost.Current?.Device?.ReleaseAggregate( this );
+	}
 }
 
 /// <summary>
