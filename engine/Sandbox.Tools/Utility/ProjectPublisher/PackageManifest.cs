@@ -500,6 +500,9 @@ public partial class ProjectPublisher
 		{
 			if ( IsShippedContent( shippedContentRoot, absPath ) ) return false;
 
+			// Files from addons/local belong to their own project, which publishes them
+			if ( MountedAddons.Contains( absPath ) ) return false;
+
 			await YieldPreview();
 			if ( !System.IO.File.Exists( absPath ) )
 			{
