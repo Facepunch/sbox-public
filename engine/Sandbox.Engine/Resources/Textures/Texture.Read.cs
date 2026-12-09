@@ -57,10 +57,7 @@ public partial class Texture
 
 		if ( targetMemoryRequired <= 0 )
 		{
-			//
-			// If desc.m_nWidth and height are 0, this is probably the rendersystemempty, which is obviously a disaster
-			//
-
+			// A size of 0 means there's no GPU device to read the pixels back from
 			throw new System.Exception( $"targetMemoryRequired <= 0 ({width}x{height}x{depth} {outputFormat}): reading a texture's pixels needs a GPU device" );
 		}
 

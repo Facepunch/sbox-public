@@ -244,7 +244,6 @@ public class PanelAppSystem : AppSystem
 		{
 			loggedFirstFrame = true;
 			Phase( "First frame" );
-			_appSystem.StartBackgroundSystems();
 			SdlGamepads.Initialize();
 
 			// The backend comes up after the window is on screen, so it never costs startup

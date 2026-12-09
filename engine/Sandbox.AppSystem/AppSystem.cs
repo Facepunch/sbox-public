@@ -470,9 +470,6 @@ public class AppSystem
 				gameWindow = new GameWindow( createInfo.WindowTitle, startupWindow );
 				startupWindow = null;
 			}
-
-			// Show the startup image before services initialize, and overlap their work with pipeline-cache loading.
-			_appSystem.StartBackgroundSystems();
 		} );
 
 		if ( createInfo.Flags.HasFlag( AppSystemFlags.IsStandaloneGame ) )

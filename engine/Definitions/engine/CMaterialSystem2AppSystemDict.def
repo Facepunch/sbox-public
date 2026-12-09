@@ -10,7 +10,6 @@ native class CMaterialSystem2AppSystemDict
 	bool Init();
 	bool InitWithoutMaterialSystem();
 	bool InitFinishSetupMaterialSystem();
-	void StartBackgroundSystems();
 
 	void SuppressStartupManifestLoad( bool b );
 
@@ -18,7 +17,6 @@ native class CMaterialSystem2AppSystemDict
 	void SetModGameSubdir( string dir );
 	void SetModFromFileName( string filename, bool noExeCheck );
 	void DisableModPathCheck();
-	void SetDefaultRenderSystemOption( string system );
 
 	void SetInitializationPhase( int p );
 	int GetInitializationPhase();

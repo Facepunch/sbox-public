@@ -12,7 +12,6 @@ partial class StandaloneExporter
 		"Qt5Core.dll",
 		"Qt5Gui.dll",
 		"Qt5Widgets.dll",
-		"rendersystemdx11.dll",
 		"steamdatagram_gamecoordinator.dll",
 		"toolframework2.dll",
 		"qtadvanceddocking.dll",
