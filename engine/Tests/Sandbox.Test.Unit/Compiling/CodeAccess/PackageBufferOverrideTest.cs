@@ -161,6 +161,88 @@ public class PackageBufferOverrideTest
 		}
 	}
 
+	// Already complete, so Stream.Synchronized runs the framework's chain on this thread
+	const string ApmOverrides = """
+			public override System.IAsyncResult BeginRead( byte[] buffer, int offset, int count, System.AsyncCallback callback, object state )
+			{
+				Seen.Add( buffer );
+				return System.IO.Stream.Null.BeginRead( buffer, offset, count, callback, state );
+			}
+
+			public override int EndRead( System.IAsyncResult asyncResult ) => System.IO.Stream.Null.EndRead( asyncResult );
+
+			public override System.IAsyncResult BeginWrite( byte[] buffer, int offset, int count, System.AsyncCallback callback, object state )
+			{
+				Seen.Add( buffer );
+				return System.IO.Stream.Null.BeginWrite( buffer, offset, count, callback, state );
+			}
+
+			public override void EndWrite( System.IAsyncResult asyncResult ) => System.IO.Stream.Null.EndWrite( asyncResult );
+		""";
+
+	const string ApmProbeStream = $$"""
+		public class Probe : System.IO.Stream
+		{
+			public System.Collections.Generic.List<byte[]> Seen = new();
+
+			{{StreamMembers}}
+
+			public override int Read( byte[] buffer, int offset, int count )
+			{
+				Seen.Add( buffer );
+				return 0;
+			}
+
+			public override void Write( byte[] buffer, int offset, int count ) => Seen.Add( buffer );
+
+			{{ApmOverrides}}
+		}
+		""";
+
+	const string ApmProbeMemoryStream = $$"""
+		public class Probe : System.IO.MemoryStream
+		{
+			public System.Collections.Generic.List<byte[]> Seen = new();
+
+			{{ApmOverrides}}
+		}
+		""";
+
+	// Stream.Synchronized's async defaults rent from ArrayPool<byte>.Shared and pass the array to BeginRead and BeginWrite
+	static readonly (string Name, Action<Stream> Run)[] SynchronizedPaths =
+	[
+		( "Stream.Synchronized read", x => Stream.Synchronized( x ).CopyToAsync( Stream.Null ).GetAwaiter().GetResult() ),
+		( "Stream.Synchronized write", x => Stream.Synchronized( new MemoryStream( new byte[64] ) ).CopyToAsync( Stream.Synchronized( x ) ).GetAwaiter().GetResult() ),
+	];
+
+	[TestMethod]
+	public async Task Stream_ApmOverride_NeverGetsASharedPoolArray()
+	{
+		var package = (await Compile( "buffer.apmstream", ApmProbeStream )).GetType( "Probe" );
+		var raw = (await Compile( "buffer.rawapmstream", ApmProbeStream, whitelist: false )).GetType( "Probe" );
+
+		Assert.AreEqual( typeof( Sandbox.Internal.SafeStream ), package.BaseType );
+
+		foreach ( var (name, run) in SynchronizedPaths )
+			Assert.IsTrue( Enumerable.Range( 0, 5 ).Any( _ => GetsSharedPoolArray( raw, run ) ), $"{name} should pass a shared pool array to a stream that isn't rewritten" );
+
+		var leaks = SynchronizedPaths.Where( x => GetsSharedPoolArray( package, x.Run ) ).Select( x => x.Name ).ToArray();
+		Assert.AreEqual( 0, leaks.Length, $"Passed a shared pool array to a package stream: {string.Join( ", ", leaks )}" );
+	}
+
+	// A framework stream's subclass keeps Stream's slots, so it can't override them
+	[TestMethod]
+	public async Task FrameworkStream_ApmOverride_Is_Rejected()
+	{
+		var raw = (await Compile( "buffer.rawapmmemory", ApmProbeMemoryStream, whitelist: false )).GetType( "Probe" );
+		foreach ( var (name, run) in SynchronizedPaths )
+			Assert.IsTrue( Enumerable.Range( 0, 5 ).Any( _ => GetsSharedPoolArray( raw, run ) ), $"{name} should pass a shared pool array to a MemoryStream subclass" );
+
+		var result = CodeAccessGate.Verify( ApmProbeMemoryStream, runGenerator: true );
+		foreach ( var member in new[] { "BeginRead", "EndRead", "BeginWrite", "EndWrite" } )
+			Assert.IsTrue( result.Denied.Any( x => x.Contains( $"System.IO.Stream.{member}(" ) && x.Contains( "as an override" ) ), $"Expected the {member} override to be refused: {result}" );
+	}
+
 	[TestMethod]
 	public async Task Stream_PlainSubclass_Works()
 	{

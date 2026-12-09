@@ -50,6 +50,20 @@ public class SafeCodecCoverageTest
 	[TestMethod]
 	public void EncoderLocksEveryCodecEntry() => AssertCovered( typeof( Encoder ), typeof( SafeEncoder ) );
 
+	// The framework calls these with its own arrays and streams, so the bridge seals every one and a package override gets a game pool copy
+	[TestMethod]
+	public void StreamBridgeSealsEveryBufferEntry()
+	{
+		Type[] passed = [typeof( byte[] ), typeof( Span<byte> ), typeof( ReadOnlySpan<byte> ), typeof( Memory<byte> ), typeof( ReadOnlyMemory<byte> ), typeof( Stream ), typeof( IAsyncResult )];
+
+		var open = Virtuals( typeof( Stream ) )
+			.Where( m => m.GetParameters().Any( p => passed.Contains( p.ParameterType ) ) )
+			.Select( m => typeof( SafeStreamBridge ).GetMethod( m.Name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, m.GetParameters().Select( p => p.ParameterType ).ToArray() ) )
+			.Where( m => !m.IsFinal ).Select( Signature ).Order().ToArray();
+
+		Assert.AreEqual( 0, open.Length, $"SafeStreamBridge must seal: {string.Join( ", ", open )}" );
+	}
+
 	// Non-virtual and sealed members can't be locked by an override, each one here is denied or redirected
 	[TestMethod]
 	public void StreamReaderNonVirtualsAreKnown()

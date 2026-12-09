@@ -103,6 +103,10 @@ internal static partial class Rules
 		"System.IO.Stream.WriteAsync( System.ReadOnlyMemory`1<System.Byte>, System.Threading.CancellationToken )",
 		"System.IO.Stream.CopyTo( System.IO.Stream, System.Int32 )",
 		"System.IO.Stream.CopyToAsync( System.IO.Stream, System.Int32, System.Threading.CancellationToken )",
+		"System.IO.Stream.BeginRead( System.Byte[], System.Int32, System.Int32, System.AsyncCallback, System.Object )",
+		"System.IO.Stream.EndRead( System.IAsyncResult )",
+		"System.IO.Stream.BeginWrite( System.Byte[], System.Int32, System.Int32, System.AsyncCallback, System.Object )",
+		"System.IO.Stream.EndWrite( System.IAsyncResult )",
 
 		"System.Random.NextBytes( System.Span`1<System.Byte> )",
 

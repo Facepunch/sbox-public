@@ -78,6 +78,14 @@ public abstract class SafeStreamBridge : Stream
 	// Stream's own loops, sealed so the destination never reaches an override
 	public sealed override void CopyTo( Stream destination, int bufferSize ) => base.CopyTo( destination, bufferSize );
 	public sealed override Task CopyToAsync( Stream destination, int bufferSize, CancellationToken cancellationToken ) => base.CopyToAsync( destination, bufferSize, cancellationToken );
+
+	// Stream.Synchronized and Stream's async defaults call these with arrays rented from the shared pool
+	public sealed override IAsyncResult BeginRead( byte[] buffer, int offset, int count, AsyncCallback callback, object state ) =>
+		TaskToAsyncResult.Begin( ReadAsync( buffer, offset, count, CancellationToken.None ), callback, state );
+	public sealed override int EndRead( IAsyncResult asyncResult ) => TaskToAsyncResult.End<int>( asyncResult );
+	public sealed override IAsyncResult BeginWrite( byte[] buffer, int offset, int count, AsyncCallback callback, object state ) =>
+		TaskToAsyncResult.Begin( WriteAsync( buffer, offset, count, CancellationToken.None ), callback, state );
+	public sealed override void EndWrite( IAsyncResult asyncResult ) => TaskToAsyncResult.End( asyncResult );
 }
 
 // What a package's ": Stream" is rewritten to. Its overrides bind to these slots, which only the package and the bridge call.
@@ -136,6 +144,13 @@ public abstract class SafeStream : SafeStreamBridge
 
 	public new virtual void CopyTo( Stream destination, int bufferSize ) => base.CopyTo( destination, bufferSize );
 	public new virtual Task CopyToAsync( Stream destination, int bufferSize, CancellationToken cancellationToken ) => base.CopyToAsync( destination, bufferSize, cancellationToken );
+
+	public new virtual IAsyncResult BeginRead( byte[] buffer, int offset, int count, AsyncCallback callback, object state ) =>
+		TaskToAsyncResult.Begin( ReadAsync( buffer, offset, count, CancellationToken.None ), callback, state );
+	public new virtual int EndRead( IAsyncResult asyncResult ) => TaskToAsyncResult.End<int>( asyncResult );
+	public new virtual IAsyncResult BeginWrite( byte[] buffer, int offset, int count, AsyncCallback callback, object state ) =>
+		TaskToAsyncResult.Begin( WriteAsync( buffer, offset, count, CancellationToken.None ), callback, state );
+	public new virtual void EndWrite( IAsyncResult asyncResult ) => TaskToAsyncResult.End( asyncResult );
 
 	SemaphoreSlim asyncActive;
 
