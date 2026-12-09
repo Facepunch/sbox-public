@@ -101,6 +101,7 @@ public sealed class RopeTool : BaseConstraintToolMode
 		// the owner's pick came with the create RPC
 		RopeLook.AddLine( go1, go2, Configuration, Radius, Tint, splineInterpolation );
 
+		SetOwner( go2, go1 );
 		go2.NetworkSpawn( true, null );
 		go1.NetworkSpawn( true, null );
 

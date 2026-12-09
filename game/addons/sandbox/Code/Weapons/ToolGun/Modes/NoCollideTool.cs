@@ -22,6 +22,7 @@ public sealed class NoCollideTool : BaseConstraintToolMode
 		var joint = go.AddComponent<PhysicsFilter>();
 		joint.Body = point2.GameObject;
 
+		SetOwner( go );
 		go.NetworkSpawn();
 
 		Track( go );

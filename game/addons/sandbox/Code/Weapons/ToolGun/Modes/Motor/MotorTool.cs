@@ -92,6 +92,7 @@ public sealed class MotorTool : BaseConstraintToolMode
 		ApplyConfiguration( entity, Configuration );
 		entity.Joint = joint;
 
+		SetOwner( go2, go1 );
 		go2.NetworkSpawn( true, null );
 		go1.NetworkSpawn( true, null );
 

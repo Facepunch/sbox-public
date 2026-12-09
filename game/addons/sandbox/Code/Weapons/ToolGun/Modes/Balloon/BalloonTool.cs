@@ -153,11 +153,13 @@ public sealed class BalloonTool : EntityPlacementTool<BalloonEntity>
 			lineRenderer.Face = SceneLineObject.FaceMode.Cylinder;
 
 			SetRopeSettings( go, joint, lineRenderer );
+			SetOwner( anchor );
 			anchor.NetworkSpawn( true, null );
 		}
 
 		ApplyPhysicsProperties( go );
 
+		SetOwner( go );
 		go.NetworkSpawn( true, null );
 
 		ApplyBalloonSettings( go, spawnTint );

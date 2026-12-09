@@ -298,6 +298,33 @@ public sealed class DuplicatorSpawner : ISpawner
 			&& player.IsValid() && !player.GameObject.IsDestroyed && player.Scene == scene
 			&& owner is not null && player.Network.Owner == owner;
 
+	// A pasted wire or joint could otherwise reach into objects the paster doesn't own
+	internal static void DropOutsideReferences( JsonNode json, HashSet<Guid> own, Scene scene )
+	{
+		var outside = new List<JsonValue>();
+		CollectOutside( json, own, scene, outside );
+
+		foreach ( var value in outside )
+			value.ReplaceWith( Guid.Empty );
+	}
+
+	static void CollectOutside( JsonNode node, HashSet<Guid> own, Scene scene, List<JsonValue> outside )
+	{
+		switch ( node )
+		{
+			case JsonObject obj:
+				foreach ( var (_, child) in obj ) CollectOutside( child, own, scene, outside );
+				break;
+			case JsonArray array:
+				foreach ( var child in array ) CollectOutside( child, own, scene, outside );
+				break;
+			case JsonValue value when value.TryGetValue<Guid>( out var id ) && id != Guid.Empty && !own.Contains( id ):
+				if ( scene.Directory.FindByGuid( id ) is not null || scene.Directory.FindComponentByGuid( id ) is not null )
+					outside.Add( value );
+				break;
+		}
+	}
+
 	public async Task<List<GameObject>> Spawn( Transform transform, Player player )
 	{
 		var scene = Game.ActiveScene;
@@ -315,7 +342,8 @@ public sealed class DuplicatorSpawner : ISpawner
 
 		// Only the objects are copied: that shares their parsed text until something reads them
 		var objects = Dupe.Objects.DeepClone().AsArray();
-		SceneUtility.MakeIdGuidsUnique( new JsonObject { [nameof( DuplicationData.Objects )] = objects } );
+		var ids = SceneUtility.MakeIdGuidsUnique( new JsonObject { [nameof( DuplicationData.Objects )] = objects } );
+		DropOutsideReferences( objects, ids.Values.ToHashSet(), scene );
 
 		var results = new List<GameObject>();
 		var completed = false;

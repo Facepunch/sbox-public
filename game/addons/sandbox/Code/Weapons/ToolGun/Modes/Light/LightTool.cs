@@ -177,6 +177,7 @@ public sealed class LightTool : EntityPlacementTool<PointLightEntity>
 		settings.Joint = joint;
 		settings.Rope = rope;
 		settings.SetLength( length );
+		Ownable.Set( anchor, light.GetComponent<Ownable>()?.Owner );
 		anchor.NetworkSpawn( true, null );
 	}
 }

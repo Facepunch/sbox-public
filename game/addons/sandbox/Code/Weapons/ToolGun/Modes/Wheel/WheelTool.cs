@@ -139,6 +139,7 @@ public sealed class WheelTool : EntityPlacementTool<WheelEntity>
 
 		joint.Body = point.GameObject;
 
+		SetOwner( wheelGo );
 		wheelGo.NetworkSpawn( true, null );
 
 		Track( wheelGo );

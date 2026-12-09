@@ -375,6 +375,7 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 		var prop = tl.GetProperty( propertyName );
 		if ( prop is null ) return;
 		if ( !prop.HasAttribute<PropertyAttribute>() ) return;
+		if ( !Rpc.Caller.IsHost && !IsClientEditable( c, prop, value ) ) return;
 
 		prop.SetValue( c, value );
 
@@ -384,6 +385,35 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 		// c.GameObject.Network.Refresh( c );
 
 		c.GameObject.Network?.Refresh();
+	}
+
+	// Players only get what the context menu offers them, with a value of the property's own type
+	internal static bool IsClientEditable( Component component, PropertyDescription prop, object value )
+	{
+		var offered = prop.HasAttribute<ClientEditableAttribute>() || prop.Name switch
+		{
+			nameof( ModelRenderer.Tint ) => component is ModelRenderer or Prop,
+			nameof( ModelRenderer.RenderType ) => component is ModelRenderer,
+			nameof( Collider.Surface ) => component is Collider,
+			_ => false
+		};
+
+		if ( !offered ) return false;
+		if ( value is null ) return !prop.PropertyType.IsValueType;
+		if ( !value.GetType().IsAssignableTo( prop.PropertyType ) ) return false;
+
+		return value switch
+		{
+			float f => float.IsFinite( f ),
+			double d => double.IsFinite( d ),
+			Vector2 v => !v.IsNaN && !v.IsInfinity,
+			Vector3 v => !v.IsNaN && !v.IsInfinity,
+			Vector4 v => !v.IsNaN && !v.IsInfinity,
+			Color c => float.IsFinite( c.r ) && float.IsFinite( c.g ) && float.IsFinite( c.b ) && float.IsFinite( c.a ),
+			Angles a => float.IsFinite( a.pitch ) && float.IsFinite( a.yaw ) && float.IsFinite( a.roll ),
+			Rotation r => float.IsFinite( r.x ) && float.IsFinite( r.y ) && float.IsFinite( r.z ) && float.IsFinite( r.w ),
+			_ => true
+		};
 	}
 
 	static bool CanEditComponent( Component component, Connection caller )

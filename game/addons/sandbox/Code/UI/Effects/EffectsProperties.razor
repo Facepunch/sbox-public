@@ -58,7 +58,8 @@
 
     string GetTitle() => _selected is not null ? LocalizedText.Resolve( PostProcessManager.MenuTitle( _selected ) ) : Game.Language.GetPhrase( "spawnmenu.mode.effects" );
 
-    // the settings of every component of the effect in one sheet, changes go through the game manager
+    // the settings of every component of the effect in one sheet; the effects are the player's own, not networked,
+    // so the sheet edits them directly
     void RebuildProperties()
     {
         var props = new List<SerializedProperty>();
@@ -68,21 +69,11 @@
             foreach ( var component in _manager?.GetSelectedComponents() ?? [] )
             {
                 var so = TypeLibrary.GetSerializedObject( component );
-                so.OnPropertyChanged = OnPropertyChanged;
                 props.AddRange( so.Where( UISheet.PropertiesAndButtons ) );
             }
         }
 
         _properties = props;
-    }
-
-    void OnPropertyChanged( SerializedProperty prop )
-    {
-        foreach ( var target in prop.Parent.Targets )
-        {
-            if ( target is Component component )
-                GameManager.ChangeProperty( component, prop.Name, prop.GetValue<object>() );
-        }
     }
 
     protected override int BuildHash() => HashCode.Combine( _revision, _selected, _properties.Count, Game.Language.SelectedCode );

@@ -180,6 +180,17 @@
 		_actions.Add( new ToolActionEntry( input, name, callback, mode ) );
 	}
 
+	// Prop protection reads the owner from the first snapshot, so set it before NetworkSpawn
+	protected void SetOwner( params GameObject[] objects )
+	{
+		var owner = Player?.Network.Owner;
+		foreach ( var go in objects )
+		{
+			if ( go.IsValid() )
+				Ownable.Set( go, owner );
+		}
+	}
+
 	/// <summary>
 	/// Track a GameObject created by this tool action on the host. These are passed through
 	/// to <see cref="IToolActionEvents.PostActionData.CreatedObjects"/> when the post-event fires.
