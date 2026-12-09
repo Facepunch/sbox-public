@@ -2,7 +2,7 @@
 
 namespace Sandbox.Resources;
 
-internal sealed class VPhysWriter
+internal static class VPhysWriter
 {
 	const ushort RESOURCE_VERSION = 1;
 
@@ -24,7 +24,7 @@ internal sealed class VPhysWriter
 
 			try
 			{
-				return new VPhysWriter( physics ).Write();
+				return WriteResource( MeshGlue.SerializePhysicsDataFromAggregate( physics ) );
 			}
 			finally
 			{
@@ -37,29 +37,21 @@ internal sealed class VPhysWriter
 		}
 	}
 
-	readonly CPhysicsData _native;
-	readonly ResourceWriter _resource;
-
-	public VPhysWriter( CPhysicsData physData )
+	internal static byte[] WriteHeightField( PhysicsShape3d shape )
 	{
-		_native = physData;
+		var data = MeshGlue.SerializeHeightField( shape );
+		if ( data is not { Length: > 0 } )
+			throw new InvalidOperationException( "Could not serialize terrain collision." );
 
-		_resource = new ResourceWriter
-		{
-			ResourceVersion = RESOURCE_VERSION
-		};
+		return WriteResource( data );
 	}
 
-	public byte[] Write()
+	static byte[] WriteResource( byte[] data )
 	{
-		WriteDATABlock();
-		return _resource.ToArray();
-	}
+		var writer = new ResourceWriter { ResourceVersion = RESOURCE_VERSION };
+		if ( data is { Length: > 0 } )
+			writer.SetDataBlock( data );
 
-	void WriteDATABlock()
-	{
-		var bytes = MeshGlue.SerializePhysicsDataFromAggregate( _native );
-		if ( bytes is not { Length: > 0 } ) return;
-		_resource.SetDataBlock( bytes );
+		return writer.ToArray();
 	}
 }
