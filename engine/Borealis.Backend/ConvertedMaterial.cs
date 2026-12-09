@@ -302,11 +302,13 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 	public MaterialFile File { get; private set; }
 
 	/// <summary>
-	/// One standing in for a shader alias's material the engine's flags miss, unless the material reads no baked light from a
+	/// One whose compiled material doesn't set <c>NeedsLightProbe</c> itself, unless the material reads no baked light from a
 	/// probe (<c>UsesBakedLightingFromProbe</c> off, as its <c>.shader</c> material or module has it): a surface's own
-	/// <see cref="SurfaceMaterial.NeedsLightProbe"/> is always on.
+	/// <see cref="SurfaceMaterial.NeedsLightProbe"/> is always on. Without the attribute the engine reads the compiled shader,
+	/// which holds only flags its surface declares, not inferred ones (blendable's, glass's).
 	/// </summary>
-	internal override bool NeedsUnflaggedLightProbe => BackendMaterial.ProbeAttributeFromAlias( File ) && Attribute( "UsesBakedLightingFromProbe", true );
+	internal override bool NeedsUnflaggedLightProbe => File is { Shader.Length: > 0 } file && file.IntAttributes?.ContainsKey( "NeedsLightProbe" ) != true
+		&& Attribute( "UsesBakedLightingFromProbe", true );
 
 	/// <summary>
 	/// Checks feature ranges and blend support. When a source shader is supplied, only blend features that select
