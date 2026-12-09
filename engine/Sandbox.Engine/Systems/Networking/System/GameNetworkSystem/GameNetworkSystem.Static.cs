@@ -248,17 +248,81 @@ internal static class DedicatedServer
 		}
 	}
 
-	static string GameTags => string.Join( ",", _data.Select( kv => $"{kv.Key}:{kv.Value}" ) );
+	/// <summary>
+	/// Steam keeps at most this many bytes of game tags (k_cbMaxGameServerTags is 128 with the terminator).
+	/// </summary>
+	internal const int MaxGameTagBytes = 127;
+
+	/// <summary>Keys already warned about, so a game that keeps updating one doesn't log it every time.</summary>
+	static readonly HashSet<string> _droppedTagKeys = new();
+
+	/// <summary>The tags last given to Steam, so an update that changes nothing isn't sent again.</summary>
+	static string _sentTags;
+
+	/// <summary>
+	/// The data as Steam game tags: whole <c>key:value</c> entries in order, up to the first one that would go over
+	/// <see cref="MaxGameTagBytes"/>. That entry and the ones after it are left out and their keys added to
+	/// <paramref name="dropped"/>.
+	/// </summary>
+	internal static string FitGameTags( IEnumerable<KeyValuePair<string, string>> data, List<string> dropped )
+	{
+		var tags = new System.Text.StringBuilder();
+		var bytes = 0;
+		var full = false;
+
+		foreach ( var kv in data )
+		{
+			var entry = $"{kv.Key}:{kv.Value}";
+			var size = System.Text.Encoding.UTF8.GetByteCount( entry ) + (tags.Length > 0 ? 1 : 0);
+
+			if ( full || bytes + size > MaxGameTagBytes )
+			{
+				full = true;
+				dropped?.Add( kv.Key );
+				continue;
+			}
+
+			if ( tags.Length > 0 ) tags.Append( ',' );
+			tags.Append( entry );
+			bytes += size;
+		}
+
+		return tags.ToString();
+	}
+
+	static string GameTags
+	{
+		get
+		{
+			var dropped = new List<string>();
+			var tags = FitGameTags( _data, dropped );
+
+			foreach ( var key in dropped )
+			{
+				if ( _droppedTagKeys.Add( key ) )
+					Log.Warning( $"Server data \"{key}\" doesn't fit in Steam's {MaxGameTagBytes}-byte game tags, so server queries won't see it" );
+			}
+
+			return tags;
+		}
+	}
 
 	/// <summary>
 	/// Set data for this dedicated server. This data is used when querying or filtering servers. Uses game tags
-	/// internally, which the native wrapper limits to the Steam UTF-8 buffer size.
+	/// internally, which Steam limits to <see cref="MaxGameTagBytes"/> bytes; entries past that are left out.
 	/// </summary>
 	public static void SetData( string key, string value )
 	{
 		_data[key] = value;
-		if ( Networking.IsHost && SteamNative.GameServer.IsAvailable() )
-			SteamNative.GameServer.SetGameTags( GameTags );
+		if ( !Networking.IsHost || !SteamNative.GameServer.IsAvailable() )
+			return;
+
+		var tags = GameTags;
+		if ( tags == _sentTags )
+			return;
+
+		SteamNative.GameServer.SetGameTags( tags );
+		_sentTags = tags;
 	}
 
 	/// <summary>
@@ -326,7 +390,9 @@ internal static class DedicatedServer
 			}
 
 			var passwordProtected = Networking.System?.Access.HasPassword ?? false;
-			SteamNative.GameServer.SetAdvertisement( gameTitle, hostname, mapName, config.MaxPlayers, passwordProtected, GameTags );
+			_droppedTagKeys.Clear();
+			_sentTags = GameTags;
+			SteamNative.GameServer.SetAdvertisement( gameTitle, hostname, mapName, config.MaxPlayers, passwordProtected, _sentTags );
 
 			Networking.UpdateServerName( hostname );
 			Networking.MaxPlayers = config.MaxPlayers;
