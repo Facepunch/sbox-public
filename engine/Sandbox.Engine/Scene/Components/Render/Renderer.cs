@@ -136,7 +136,9 @@ public abstract class Renderer : Component, SceneObjectCallbacks
 		_sceneObject.CallbackTarget = this;
 
 		UpdateSceneObjectFlags();
-		RestoreRenderAttributes( obj.Attributes );
+
+		if ( _attributes is not null )
+			RestoreRenderAttributes( obj.Attributes );
 	}
 
 	/// <summary>
