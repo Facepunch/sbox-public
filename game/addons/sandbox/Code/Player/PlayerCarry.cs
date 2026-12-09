@@ -117,6 +117,9 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 			return;
 		}
 
+		// The held object was destroyed
+		if ( Held is not null ) Drop();
+
 		IsRotating = false;
 		BlockAttack();
 
@@ -351,7 +354,7 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 	/// </summary>
 	public void Drop()
 	{
-		if ( IsProxy || !IsCarrying ) return;
+		if ( IsProxy || Held is null ) return;
 
 		Held = null;
 		IsRotating = false;
