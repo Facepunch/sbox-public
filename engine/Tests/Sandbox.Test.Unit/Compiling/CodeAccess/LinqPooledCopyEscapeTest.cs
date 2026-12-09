@@ -28,6 +28,9 @@ public class LinqPooledCopyEscapeTest
 	[DataRow( "public static class P { public static IEnumerable<byte> M( IEnumerable<byte[]> a ) => a.SelectMany( x => x ); }", "Enumerable.SelectMany" )]
 	[DataRow( "public static class P { public static IEnumerable<byte> M( IEnumerable<byte[]> a ) => a?.SelectMany<byte[], byte>( x => x ); }", "Enumerable.SelectMany" )]
 	[DataRow( "public static class P { public static IEnumerable<byte> M( IEnumerable<byte[]> a ) => System.Linq.Enumerable.SelectMany( a, x => x ); }", "Enumerable.SelectMany" )]
+	[DataRow( "public static class P { public static string M( object[] a ) => a.OfType<string>().Select( x => x ).LastOrDefault(); }", "Enumerable.OfType" )]
+	[DataRow( "public static class P { public static IEnumerable<string> M( System.Collections.IEnumerable a ) => Enumerable.OfType<string>( a ); }", "Enumerable.OfType" )]
+	[DataRow( "public static class P { public static IEnumerable<string> M( object[] a ) => a?.OfType<string>(); }", "Enumerable.OfType" )]
 	public void PooledCopy_Is_RejectedRaw_And_Redirected( string source, string expected )
 	{
 		var raw = Verify( source, runGenerator: false );

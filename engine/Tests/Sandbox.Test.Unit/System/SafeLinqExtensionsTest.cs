@@ -16,6 +16,27 @@ public class SafeLinqExtensionsTest
 	}
 
 	[TestMethod]
+	public void OfTypeMatchesLinq()
+	{
+		object[] mixed = ["a", 1, "b", null, 2.0, "c"];
+
+		CollectionAssert.AreEqual( mixed.OfType<string>().ToArray(), mixed.SafeOfType<string>().ToArray() );
+		CollectionAssert.AreEqual( mixed.OfType<int>().ToArray(), mixed.SafeOfType<int>().ToArray() );
+		Assert.AreEqual( mixed.OfType<string>().Select( x => x + "!" ).LastOrDefault(), mixed.SafeOfType<string>().Select( x => x + "!" ).LastOrDefault() );
+		Assert.ThrowsException<ArgumentNullException>( () => ((object[])null).SafeOfType<string>() );
+	}
+
+	// LINQ's own OfType().Select() over an object[] becomes an iterator whose Last() type checks and selects two separate reads
+	[TestMethod]
+	public void OfTypeSelectOverAnArrayAvoidsTheDoubleReadIterator()
+	{
+		object[] mixed = ["a", 1, "b"];
+
+		StringAssert.Contains( mixed.OfType<string>().Select( x => x ).GetType().Name, "ArrayWhereSelectIterator" );
+		Assert.IsFalse( mixed.SafeOfType<string>().Select( x => x ).GetType().Name.Contains( "ArrayWhereSelectIterator" ) );
+	}
+
+	[TestMethod]
 	public void ConcatMatchesLinq()
 	{
 		byte[] array = [1, 2, 3];
@@ -115,6 +136,22 @@ public class SafeLinqExtensionsTest
 
 		foreach ( var source in sources )
 			CollectionAssert.AreEqual( Lazy( 9 ).Concat( source ).Concat( Lazy( 9 ) ).ToArray(), Lazy( 9 ).SafeConcat( source ).SafeConcat( Lazy( 9 ) ).ToArray() );
+	}
+
+	// A framework collection shrinking on another thread between LINQ's Count and CopyTo leaves pooled data in the result
+	[TestMethod]
+	public void OnlyCollectionsThatCantShrinkUnderLinqPassThrough()
+	{
+		var dictionary = new Dictionary<byte, byte> { [1] = 2 };
+		var sorted = new SortedDictionary<byte, byte> { [1] = 2 };
+		var enumerated = new IEnumerable<byte>[] { new HashSet<byte> { 1 }, new SortedSet<byte> { 1 }, new LinkedList<byte>( [1] ), dictionary.Keys, dictionary.Values, sorted.Keys, sorted.Values, new CapturingSet { 1 } };
+		var passed = new IEnumerable<object>[] { new object[] { 1 }, new string[] { "a" }, new List<object> { 1 }, System.Collections.Immutable.ImmutableArray.Create<object>( 1 ) };
+
+		foreach ( var source in enumerated )
+			Assert.AreNotSame( source, SafeLinqExtensions.Enumerated( source ), source.GetType().Name );
+
+		foreach ( var source in passed )
+			Assert.AreSame( source, SafeLinqExtensions.Enumerated( source ), source.GetType().Name );
 	}
 
 	// A subclass can implement ICollection<T>.CopyTo again, so only the exact framework type keeps the fast path

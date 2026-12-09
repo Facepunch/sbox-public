@@ -17,6 +17,7 @@ static class LinqRedirect
 	{
 		"Concat" => "SafeConcat",
 		"SelectMany" => "SafeSelectMany",
+		"OfType" => "SafeOfType",
 		_ => null,
 	};
 
@@ -69,6 +70,7 @@ static class LinqRedirect
 
 		// The other SelectMany overloads are plain iterators
 		return method.Name == "Concat"
-			|| method.Name == "SelectMany" && method.Parameters.Length == 2 && method.Parameters[1].Type is INamedTypeSymbol { Arity: 2 };
+			|| method.Name == "SelectMany" && method.Parameters.Length == 2 && method.Parameters[1].Type is INamedTypeSymbol { Arity: 2 }
+			|| method.Name == "OfType";
 	}
 }

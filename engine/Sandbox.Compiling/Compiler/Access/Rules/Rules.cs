@@ -47,6 +47,8 @@ internal static partial class Rules
 		// These copy into arrays rented from the shared ArrayPool with ICollection<T>.CopyTo, the generator sends them to SafeLinqExtensions
 		"-System.Linq.Enumerable.Concat<TSource>(*",
 		"-System.Linq.Enumerable.SelectMany<TSource,TResult>( System.Collections.Generic.IEnumerable`1<TSource>, System.Func`2<TSource,System.Collections.Generic.IEnumerable`1<TResult>> )",
+		// Its Select fast path reinterprets the selector and reads an object[] element twice, the generator sends it to SafeLinqExtensions
+		"-System.Linq.Enumerable.OfType<TResult>( System.Collections.IEnumerable )",
 	];
 
 	// Framework classes a package type may have in its base chain. Anything else the framework could call back with its internals
