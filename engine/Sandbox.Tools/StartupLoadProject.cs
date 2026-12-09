@@ -165,6 +165,7 @@ static class StartupLoadProject
 		if ( project.Config.Type is ("addon" or "mount") && !string.IsNullOrWhiteSpace( parentPackage ) )
 		{
 			Step( $"Loading parent package ({parentPackage})" );
+			AddLocalParent( parentPackage );
 			await PackageManager.InstallAsync( new PackageLoadOptions( parentPackage, "tools" ) );
 		}
 
@@ -286,6 +287,23 @@ static class StartupLoadProject
 		IAssetSystem.LoadWorkingSetsAndTags();
 
 		return true;
+	}
+
+	/// <summary>
+	/// A parent game that's also in the project list opens from disk instead of as published, so the addon
+	/// gets its editor code and libraries, and its latest changes. Installing it compiles it.
+	/// </summary>
+	static void AddLocalParent( string parentPackage )
+	{
+		if ( !Package.TryParseIdentParts( parentPackage, out var parent ) )
+			return;
+
+		var local = new ProjectList().GetAll().FirstOrDefault( x => x.Config.Type == "game"
+			&& string.Equals( x.Config.Org, parent.org, StringComparison.OrdinalIgnoreCase )
+			&& string.Equals( x.Config.Ident, parent.package, StringComparison.OrdinalIgnoreCase ) );
+
+		if ( local is not null )
+			Project.AddFromFile( local.ConfigFilePath, active: false );
 	}
 
 	static void UpdateProjectFilesystem( Project project )
