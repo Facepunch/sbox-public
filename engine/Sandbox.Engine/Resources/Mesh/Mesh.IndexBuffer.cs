@@ -266,15 +266,18 @@ namespace Sandbox
 		/// </summary>
 		public void CreateIndexBuffer( int indexCount, Span<int> data = default )
 		{
-			if ( ib.IsValid )
-				throw new InvalidOperationException( "Index buffer has already been created" );
+			lock ( Buffers )
+			{
+				if ( ib.IsValid )
+					throw new InvalidOperationException( "Index buffer has already been created" );
 
-			ib = new( indexCount, data );
+				ib = new( indexCount, data );
 
-			// The indices are ours: the render mesh only learns its draws read buffer 0
-			MeshGlue.SetMeshIndexBuffer( native );
+				// The indices are ours: the render mesh only learns its draws read buffer 0
+				MeshGlue.SetMeshIndexBuffer( native );
 
-			SetIndexRange( 0, ib.ElementCount );
+				SetIndexRange( 0, ib.ElementCount );
+			}
 		}
 
 		/// <summary>
@@ -290,7 +293,10 @@ namespace Sandbox
 		/// </summary>
 		public void SetIndexBufferData( Span<int> data, int elementOffset = 0 )
 		{
-			ib.SetData( data, elementOffset );
+			lock ( Buffers )
+			{
+				ib.SetData( data, elementOffset );
+			}
 		}
 
 		/// <summary>
@@ -298,26 +304,47 @@ namespace Sandbox
 		/// </summary>
 		public void SetIndexBufferSize( int elementCount )
 		{
-			if ( !ib.IsValid )
+			lock ( Buffers )
 			{
-				ib = new( elementCount );
+				if ( !ib.IsValid )
+				{
+					ib = new( elementCount );
+					MeshGlue.SetMeshIndexBuffer( native );
+					SetIndexRange( 0, elementCount );
+					return;
+				}
+
+				ib.SetSize( elementCount );
 				MeshGlue.SetMeshIndexBuffer( native );
-				SetIndexRange( 0, elementCount );
-				return;
+			}
+		}
+
+		// The handler runs outside the lock: the buffer's other users see it locked and refuse, and the bytes it
+		// writes to stay alive even if they are swapped out meanwhile
+		private void LockIndices( int? elementCount, int elementOffset, IndexBufferLockHandler handler )
+		{
+			Span<int> data;
+			NativeBytes bytes;
+
+			lock ( Buffers )
+			{
+				data = ib.Lock( elementCount ?? ib.ElementCount, elementOffset );
+				bytes = ib.Data;
 			}
 
-			ib.SetSize( elementCount );
-			MeshGlue.SetMeshIndexBuffer( native );
-		}
+			try
+			{
+				handler( data );
+			}
+			finally
+			{
+				lock ( Buffers )
+				{
+					ib.Unlock();
+				}
 
-		private unsafe Span<int> LockIndexBuffer( int elementCount, int elementOffset )
-		{
-			return ib.Lock( elementCount, elementOffset );
-		}
-
-		private void UnlockIndexBuffer()
-		{
-			ib.Unlock();
+				GC.KeepAlive( bytes );
+			}
 		}
 
 		public delegate void IndexBufferLockHandler( Span<int> data );
@@ -327,15 +354,7 @@ namespace Sandbox
 		/// </summary>
 		public void LockIndexBuffer( IndexBufferLockHandler handler )
 		{
-			if ( ib.IsLocked )
-				throw new InvalidOperationException( "Index buffer is already locked" );
-
-			var data = LockIndexBuffer( ib.ElementCount, 0 );
-			if ( ib.IsLocked )
-			{
-				handler( data );
-				UnlockIndexBuffer();
-			}
+			LockIndices( null, 0, handler );
 		}
 
 		/// <summary>
@@ -343,15 +362,7 @@ namespace Sandbox
 		/// </summary>
 		public void LockIndexBuffer( int elementCount, IndexBufferLockHandler handler )
 		{
-			if ( ib.IsLocked )
-				throw new InvalidOperationException( "Index buffer is already locked" );
-
-			var data = LockIndexBuffer( elementCount, 0 );
-			if ( ib.IsLocked )
-			{
-				handler( data );
-				UnlockIndexBuffer();
-			}
+			LockIndices( elementCount, 0, handler );
 		}
 
 		/// <summary>
@@ -359,15 +370,7 @@ namespace Sandbox
 		/// </summary>
 		public void LockIndexBuffer( int elementOffset, int elementCount, IndexBufferLockHandler handler )
 		{
-			if ( ib.IsLocked )
-				throw new InvalidOperationException( "Index buffer is already locked" );
-
-			var data = LockIndexBuffer( elementCount, elementOffset );
-			if ( ib.IsLocked )
-			{
-				handler( data );
-				UnlockIndexBuffer();
-			}
+			LockIndices( elementCount, elementOffset, handler );
 		}
 	}
 }
