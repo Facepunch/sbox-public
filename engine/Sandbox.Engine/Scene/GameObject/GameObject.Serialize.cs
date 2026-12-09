@@ -159,6 +159,9 @@ public partial class GameObject
 		/// Allows overriding the transform when deserializing. Will apply only to the root object.
 		/// </summary>
 		public Transform? TransformOverride { get; set; }
+
+		// For data from other players: ActionGraphs and Doo scripts in it are refused for the whole call, even when it runs after an await
+		public bool DisableScripts { get; set; }
 	}
 
 	private static readonly DeserializeOptions _defaultDeserializeOptions = new();
@@ -342,6 +345,7 @@ public partial class GameObject
 		using var cpu = CpuDeserialize.Start();
 		ArgumentNullException.ThrowIfNull( node, nameof( node ) );
 
+		using var scripts = options.DisableScripts ? Json.DisableScriptDeserialization() : default;
 		using var sceneScope = Scene.Push();
 
 		var serializedVersion = (int)(node[JsonKeys.Version] ?? 0);
@@ -1013,6 +1017,7 @@ public partial class GameObject
 			PrefabInstance.InitMappingsForNestedInstance( pendingNestedMappingId );
 		}
 
+		using var scripts = options.DisableScripts ? Json.DisableScriptDeserialization() : default;
 		using var prefabContext = PushDeserializeContext();
 
 		Components.ForEach( "PostDeserialize", true, c => c.PostDeserialize() );

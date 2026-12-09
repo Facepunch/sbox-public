@@ -340,7 +340,7 @@ public sealed class DuplicatorSpawner : ISpawner
 
 					var go = new GameObject( scene, false );
 					results.Add( go );
-					go.Deserialize( obj, new GameObject.DeserializeOptions { TransformOverride = world } );
+					go.Deserialize( obj, new GameObject.DeserializeOptions { TransformOverride = world, DisableScripts = true } );
 
 					if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
 					if ( !go.IsValid() || go.IsDestroyed ) continue;
