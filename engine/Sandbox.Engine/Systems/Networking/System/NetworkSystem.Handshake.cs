@@ -63,7 +63,6 @@ internal partial class NetworkSystem
 		var local = new LocalConnection( msg.Assigned.Id )
 		{
 			HandshakeId = msg.HandshakeId,
-			ServerLaunchMap = msg.Map,
 			State = Connection.ChannelState.LoadingServerInformation
 		};
 		Connection.Local = local;
@@ -170,6 +169,9 @@ internal partial class NetworkSystem
 		Networking.ServerName = msg.ServerName;
 		Networking.MapName = msg.MapName;
 		Networking.IsDedicatedServer = msg.IsDedicatedServer;
+
+		// start resolving the map's info/title, but don't block the handshake on it
+		Application.Map?.ResolveInfoAsync().ContinueWith( t => Log.Warning( t.Exception, "Couldn't get the map's title" ), TaskContinuationOptions.OnlyOnFaulted );
 
 		//
 		// Tell me what I need
@@ -400,22 +402,6 @@ internal partial class NetworkSystem
 		bool IsWaitingForTables() => IsCurrentClientHandshake( source, local, msg.HandshakeId )
 			&& local.State == Connection.ChannelState.Welcome;
 
-		var map = Mounting.MountUtility.IsMountPath( Networking.MapName ) ? Networking.MapName : local.ServerLaunchMap;
-		if ( Mounting.MountUtility.TryParse( map, out string ident ) )
-		{
-			// make sure the mount exists and is mounted
-			var mount = Mounting.Directory.Get( ident );
-			if ( mount is null || !mount.IsInstalled )
-			{
-				IGameInstanceDll.Current.Disconnect( $"Mount is not available: {ident}" );
-				Networking.Disconnect();
-				return;
-			}
-
-			LoadingScreen.Title = $"Mounting {mount.Title}";
-			await Mounting.Directory.Mount( ident );
-		}
-
 		if ( !IsWaitingForTables() || IGameInstanceDll.Current is not { } instance ) return;
 		LoadingScreen.Title = "Loading Network Tables";
 		var tablesLoaded = await instance.LoadNetworkTables( this );
@@ -430,14 +416,6 @@ internal partial class NetworkSystem
 		LoadingScreen.Title = "Init Game System";
 		await InitializeGameSystemAsync();
 		if ( !IsWaitingForTables() ) return;
-
-		// Mounted scenes can build physics from game resources and create assets referenced by the snapshot.
-		if ( ident is not null && SceneFile.Load( map ) is null )
-		{
-			IGameInstanceDll.Current.Disconnect( $"Map not found: {map}" );
-			Networking.Disconnect();
-			return;
-		}
 
 		log.Trace( $"Game Network System: {GameSystem}" );
 
@@ -556,6 +534,11 @@ internal partial class NetworkSystem
 			catch ( OperationCanceledException ) when ( !IsCurrentSnapshot() )
 			{
 				return;
+			}
+			catch ( DisconnectException ) when ( IsCurrentSnapshot() )
+			{
+				// disconnects with its reason - see ExceptionWrapAsync
+				throw;
 			}
 			catch ( Exception e )
 			{

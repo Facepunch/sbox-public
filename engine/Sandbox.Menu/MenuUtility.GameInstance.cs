@@ -45,14 +45,31 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
+	/// Start changing map to <paramref name="map"/>, as the map chooser has it - a path, or a Workshop item as
+	/// <c>workshop://{id}</c>.
+	/// </summary>
+	public static void ChangeMap( string map )
+	{
+		using ( GlobalContext.GameScope() )
+		{
+			_ = Game.ChangeSceneAsync( map );
+		}
+	}
+
+	/// <summary>
+	/// The map the game's on, as the map chooser has it - a path, or a Workshop item as <c>workshop://{id}</c>.
+	/// </summary>
+	public static string CurrentMap => Application.Map?.Target;
+
+	/// <summary>
 	/// Searching for a Quick Play session or joining someone else's game.
 	/// </summary>
 	public static bool IsJoining => Networking.IsJoining || _isJoiningLobby;
 
 	/// <summary>
-	/// Load a game onto its menu scene. It starts when it changes scene. Returns false without loading while
-	/// <see cref="IsJoining"/>, since loading would leave the session being joined. Leaves the modals to the caller,
-	/// which might want to keep a notice up, such as why a join failed.
+	/// Load a game onto its menu scene. It starts when it changes scene. Returns false if it didn't load - it failed, a
+	/// newer load took over, or we're <see cref="IsJoining"/>, since loading would leave the session being joined. Leaves
+	/// the modals to the caller, which might want to keep a notice up, such as why a join failed.
 	/// </summary>
 	public static async Task<bool> OpenGameMenu( string ident )
 	{
@@ -64,11 +81,10 @@ public static partial class MenuUtility
 
 		Api.Activity.GameRequested( new( "menu", ident ), replace: false );
 
-		await LoadAsync( ident, false, GameLoadingFlags.Menu );
-		return true;
+		return await LoadAsync( ident, false, GameLoadingFlags.Menu );
 	}
 
-	static async Task LoadAsync( string ident, bool allowLaunchOverride, GameLoadingFlags extraFlags = default, CancellationToken ct = default, bool solo = false )
+	static async Task<bool> LoadAsync( string ident, bool allowLaunchOverride, GameLoadingFlags extraFlags = default, CancellationToken ct = default, bool solo = false )
 	{
 		ThreadSafe.AssertIsMainThread();
 		LoadingScreen.IsVisible = true;
@@ -78,7 +94,7 @@ public static partial class MenuUtility
 		var flags = GameLoadingFlags.Host | GameLoadingFlags.Reload | extraFlags;
 		if ( Application.IsEditor ) flags |= GameLoadingFlags.Developer; // todo - is the package we're loading a local package
 
-		await IGameInstanceDll.Current.LoadGamePackageAsync( ident, flags, ct, solo );
+		return await IGameInstanceDll.Current.LoadGamePackageAsync( ident, flags, ct, solo );
 	}
 
 	static bool _isJoiningLobby;

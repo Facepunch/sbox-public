@@ -232,6 +232,9 @@ public partial class Scene : GameObject
 
 		ShutdownSystems();
 
+		// nothing's using its maps now
+		ReleaseMaps();
+
 		GC.SuppressFinalize( this );
 
 		// the lazy world properties stop creating once this is set, so tearing
@@ -616,10 +619,12 @@ public partial class Scene : GameObject
 		if ( string.IsNullOrWhiteSpace( systemScene ) )
 			return;
 
-		// additive load this scene
-		var slo = new SceneLoadOptions();
-		slo.IsSystemScene = true;
-		slo.IsAdditive = true;
+		var slo = new SceneLoadOptions()
+		{
+			IsSystemScene = true,
+			IsAdditive = true,
+			ShowLoadingScreen = false,
+		};
 		slo.SetScene( systemScene );
 		Load( slo );
 	}

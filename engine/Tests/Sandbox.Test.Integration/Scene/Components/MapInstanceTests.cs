@@ -171,6 +171,36 @@ public class MapInstanceTests
 		scene.Destroy();
 	}
 
+	static void OnLoad( MapInstance instance )
+	{
+		var method = typeof( MapInstance ).GetMethod( "OnLoad", BindingFlags.NonPublic | BindingFlags.Instance, [typeof( LoadingContext )] );
+		var task = (Task)method.Invoke( instance, [new LoadingContext()] );
+
+		Sandbox.Tasks.SyncContext.RunBlocking( Task.WhenAny( task, Task.Delay( TimeSpan.FromSeconds( 5 ) ) ) );
+		Assert.IsTrue( task.IsCompleted, "The map never finished loading" );
+
+		// its own exception, not wrapped
+		task.GetAwaiter().GetResult();
+	}
+
+	/// <summary>
+	/// We can't play without the map - a map that doesn't load fails the scene's load.
+	/// </summary>
+	[TestMethod]
+	public void MissingMapFailsTheLoad()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var instance = scene.CreateObject().Components.Create<MapInstance>();
+		instance.MapName = "maps/does_not_exist.scene";
+
+		var exception = Assert.ThrowsException<Component.SceneLoadException>( () => OnLoad( instance ) );
+		Assert.AreEqual( "Failed to load map: maps/does_not_exist.scene", exception.Message );
+
+		scene.Destroy();
+	}
+
 	/// <summary>
 	/// Touching PhysicsWorld on a destroyed scene (e.g. from an in-flight map load after Stop) used to
 	/// create a new native world that nothing ever deleted.

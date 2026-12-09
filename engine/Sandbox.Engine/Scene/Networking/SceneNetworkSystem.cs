@@ -116,7 +116,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		&& NetworkSystem.IsCurrentClientHandshake( load.Host, load.Local, load.HandshakeId );
 
 	/// <summary>
-	/// Load a scene for all other clients. This can only be called by the host.
+	/// Load a scene for all other clients. This can only be called by the host, once it knows what it's loading and
+	/// before it builds it: every client drops its scene, gets the map, and asks for ours - which they get once it's
+	/// finished loading.
 	/// </summary>
 	internal void LoadSceneBroadcast( SceneLoadOptions options )
 	{
@@ -130,8 +132,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		var loadMsg = new LoadSceneBeginMsg
 		{
-			ShowLoadingScreen = options.ShowLoadingScreen,
-			MountedVPKs = GetMapNames(),
+			Target = options.Target,
 			SceneId = Game.ActiveScene.Id,
 			Id = Guid.NewGuid()
 		};
@@ -323,9 +324,10 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	/// </summary>
 	internal async Task OnLoadSceneSnapshotMsg( LoadSceneSnapshotMsg msg, Connection connection, Guid msgId )
 	{
+		// Not by scene id: the host's scene takes its file's id as it builds, after it told us about the change
 		var load = PendingClientSceneLoad;
 		if ( !connection.IsHost || !IsCurrentSceneLoad( load ) || load.Host != connection
-			|| load.Id != msg.Id || load.SceneId != msg.SceneId || load.HasSnapshot )
+			|| load.Id != msg.Id || load.HasSnapshot )
 			return;
 
 		// Claim this snapshot before deserialization can re-enter the message handlers.
@@ -338,9 +340,12 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		// The maps sent with LoadSceneBeginMsg can be out of date, because the host's maps were still
 		// loading. Mount the final list before the snapshot creates objects that use files in them.
 		// Mount before releasing the old list, so a VPK in both stays mounted.
-		var previousVPKs = MountedVPKs;
-		MountedVPKs = MountMaps( msg.MountedVPKs );
-		previousVPKs?.Dispose();
+		SetMountedVPKs( await MountMaps( msg.MountedVPKs ) );
+
+		// Sync current map info with the host
+		Application.Map = msg.Map is null ? null : new MapReference( msg.Map );
+		if ( Application.Map is { } map )
+			await map.ResolveInfoAsync();
 
 		try
 		{
@@ -382,49 +387,35 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		if ( !IsCurrentRequest() )
 			return;
 
-		var activeScene = Game.ActiveScene;
-
-		if ( !activeScene.IsValid() || activeScene.Id != msg.SceneId )
-		{
-			PendingSceneLoads.Remove( connection.Id );
-			return;
-		}
-
-		// Don't send anything while the scene is still loading
+		// Don't send anything while the scene is still changing or loading
 		try
 		{
-			while ( IsCurrentRequest() && activeScene.IsValid() && activeScene.IsLoading )
-			{
-				if ( Game.ActiveScene != activeScene )
-					break;
-
+			while ( IsCurrentRequest() && (Game.ActiveScene?.IsLoading ?? false) )
 				await GameTask.Yield();
-			}
 		}
 		catch ( OperationCanceledException ) when ( !IsCurrentRequest() )
 		{
 			return;
 		}
 
-		// A newer request owns its pending entry, and a departed peer owns no continuation.
-		if ( !IsCurrentRequest() ) return;
-
-		if ( Game.ActiveScene != activeScene || !activeScene.IsValid() )
+		// A newer scene change has its own load id, and they'll ask again for that one - and a departed peer gets nothing
+		if ( !IsCurrentRequest() || !Game.ActiveScene.IsValid() )
 		{
-			PendingSceneLoads.Remove( connection.Id );
 			return;
 		}
 
 		connection.State = Connection.ChannelState.Snapshot;
 
 		var maps = GetMapNames();
-		SendSnapshot( connection, snapshot => new LoadSceneSnapshotMsg { SceneId = msg.SceneId, Id = msg.Id, Snapshot = snapshot, MountedVPKs = maps } );
+		var sceneId = Game.ActiveScene.Id;
+		var map = Application.Map?.Text;
+		SendSnapshot( connection, snapshot => new LoadSceneSnapshotMsg { SceneId = sceneId, Id = msg.Id, Snapshot = snapshot, MountedVPKs = maps, Map = map } );
 	}
 
 	/// <summary>
 	/// Called when the host has told us to load a new scene.
 	/// </summary>
-	private void OnLoadSceneMsg( LoadSceneBeginMsg msg, Connection connection, Guid msgId )
+	private async Task OnLoadSceneMsg( LoadSceneBeginMsg msg, Connection connection, Guid msgId )
 	{
 		var local = Connection.Local;
 		if ( !connection.IsHost || local is null || NetworkSystem.GameSystem != this
@@ -442,8 +433,13 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		if ( !Game.IsEditor )
 		{
 			LoadingScreen.IsVisible = true;
-			LoadingScreen.Title = "Loading Scene";
+			_ = MapReference.ShowLoadingTitleAsync( msg.Target, () => IsCurrentSceneLoad( load ) );
+			await LoadingScreen.WaitForIntro();
 		}
+
+		// A newer scene change came in while we waited - it's that one's to do, and it may have its scene already
+		if ( !IsCurrentSceneLoad( load ) )
+			return;
 
 		// Go ahead and destroy the scene
 		if ( Game.ActiveScene is not null )
@@ -456,8 +452,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		if ( !IsCurrentSceneLoad( load ) ) return;
 
-		MountedVPKs?.Dispose();
-		MountedVPKs = MountMaps( msg.MountedVPKs );
+		SetMountedVPKs( await MountMaps( msg.Target is { } target ? [target] : [] ) );
+
+		if ( !IsCurrentSceneLoad( load ) ) return;
 
 		// Let them know we would like a snapshot now.
 		var loadedMsg = new LoadSceneRequestSnapshotMsg { SceneId = msg.SceneId, Id = msg.Id };
@@ -498,19 +495,33 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private static List<string> GetMapNames()
 	{
-		return Game.ActiveScene.GetAllComponents<MapInstance>().Select( x => x.LoadedVpkPath ).Where( path => path is not null ).ToList();
+		List<string> maps = new List<string>();
+
+		// Mount scene?
+		if ( Mounting.MountUtility.IsMountPath( Game.ActiveScene.Source?.ResourcePath ) )
+			maps.Add( Game.ActiveScene.Source.ResourcePath );
+
+		foreach ( var inst in Game.ActiveScene.Query<MapInstance>() )
+		{
+			if ( !inst.IsLoaded ) continue;
+
+			if ( !string.IsNullOrEmpty( inst.LoadedVpkPath ) )
+				maps.Add( inst.LoadedVpkPath );
+			else if ( Mounting.MountUtility.IsMountPath( inst.MapName ) )
+				maps.Add( inst.MapName );
+		}
+
+		return maps.Distinct().ToList();
 	}
 
 	/// <summary>
 	/// Mount the VPKs from the provided server response.
 	/// </summary>
-	public override Task MountVPKs( Connection source, MountedVPKsResponse msg )
+	public override async Task MountVPKs( Connection source, MountedVPKsResponse msg )
 	{
 		// Mount any vpks early because snapshotted or networked objects can use resources within
 		// This removes it's refcount at the end because the MapInstance should take over
-		MountedVPKs?.Dispose();
-		MountedVPKs = MountMaps( msg.MountedVPKs );
-		return Task.CompletedTask;
+		SetMountedVPKs( await MountMaps( msg.MountedVPKs ) );
 	}
 
 	private static readonly GameObject.SerializeOptions _snapshotSerializeOptions = new() { SceneForNetwork = true, SkipNulls = true };
@@ -701,8 +712,42 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	}
 
 	private IDisposable MountedVPKs { get; set; }
-	private static IDisposable MountMaps( List<string> maps )
+
+	/// <summary>
+	/// Keep these mounts, releasing the ones we had. Pass them in once they're mounted, so a VPK in both stays
+	/// mounted - and handlers that overlap each release what the last one kept.
+	/// </summary>
+	private void SetMountedVPKs( IDisposable mounted )
 	{
+		var previous = MountedVPKs;
+		MountedVPKs = mounted;
+		previous?.Dispose();
+	}
+
+	/// <summary>
+	/// Mount the host's maps. Throws <see cref="DisconnectException"/> for a map we can't get - we can't play without it.
+	/// </summary>
+	private static async Task<IDisposable> MountMaps( List<string> maps )
+	{
+		// A mount scene's mount has to be mounted before the snapshot uses anything in it
+		foreach ( var map in maps ?? [] )
+		{
+			if ( !Mounting.MountUtility.TryParse( map, out var mountIdent ) )
+				continue;
+
+			var mount = Mounting.Directory.Get( mountIdent );
+			if ( mount is null || !mount.IsInstalled )
+				throw new DisconnectException( $"Mount is not available: {mountIdent}" );
+
+			LoadingScreen.Title = $"Mounting {mount.Title}";
+			await Mounting.Directory.Mount( mountIdent );
+
+			// load the scene now so that it's ready by the time we get to snapshot, which may reference
+			// procedural resources and could be out of order from the MapInstance doing its thing
+			if ( await SceneFile.LoadAsync( map ) is null )
+				throw new DisconnectException( $"Map not found: {map}" );
+		}
+
 		var vpks = (maps ?? [])
 			.Where( path => MapReference.IsAssetPath( path ) && !path.EndsWith( ".scene", StringComparison.OrdinalIgnoreCase ) )
 			.Select( path => Path.ChangeExtension( path, ".vpk" ) )
@@ -807,6 +852,10 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		if ( !isCurrent() )
 			return;
+
+		// We can't play without what it couldn't load
+		if ( scene.LoadingFailure is { } failure )
+			throw new DisconnectException( failure );
 
 		ReapplyCreateTables( createdNetworkObjects );
 
@@ -1849,8 +1898,7 @@ struct ObjectRefreshMsg
 [Expose]
 struct LoadSceneBeginMsg
 {
-	public List<string> MountedVPKs { get; set; }
-	public bool ShowLoadingScreen { get; set; }
+	public string Target { get; set; }
 	public Guid SceneId { get; set; }
 	public Guid Id { get; set; }
 }
@@ -1867,6 +1915,7 @@ struct LoadSceneSnapshotMsg
 {
 	public SnapshotMsg Snapshot { get; set; }
 	public List<string> MountedVPKs { get; set; }
+	public string Map { get; set; }
 	public Guid SceneId { get; set; }
 	public Guid Id { get; set; }
 }

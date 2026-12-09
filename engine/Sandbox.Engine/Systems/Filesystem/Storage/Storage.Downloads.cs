@@ -34,6 +34,8 @@ public static partial class Storage
 			return pending.Task;
 		}
 
+		Log.Info( $"Downloading workshop item {NameOf( id )}" );
+
 		// Find out what it's called while Steam gets going, so it has a name by the time it's coming down
 		if ( ItemsById.Find( id ) is null )
 			_ = FetchDownloadDetailsAsync( id );

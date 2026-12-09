@@ -1223,7 +1223,8 @@ public class NetworkTest
 		var loadId = Guid.NewGuid();
 		var sceneId = Game.ActiveScene.Id;
 		peers.Client.Messages.Clear();
-		peers.Client.SendMessage( new LoadSceneBeginMsg { Id = loadId, SceneId = sceneId, MountedVPKs = [] } );
+		LoadingScreen.SkipIntro();
+		peers.Client.SendMessage( new LoadSceneBeginMsg { Id = loadId, SceneId = sceneId } );
 		peers.ProcessMessages();
 		Assert.IsNull( Game.ActiveScene, "The matching scene-load begin must be processed before its snapshot" );
 

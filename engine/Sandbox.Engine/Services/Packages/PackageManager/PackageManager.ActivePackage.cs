@@ -97,7 +97,7 @@ internal static partial class PackageManager
 				options.Loading?.LoadingProgress( LoadingProgress.Create( $"Compiling {Package.Title}" ) );
 				Api.Activity.LoadStage( "compile" );
 				if ( !await CompileCodeArchive() )
-					Log.Warning( $"There were errors when compiling {Package.FullIdent}!" );
+					throw new InvalidOperationException( $"There were errors when compiling {Package.FullIdent}!" );
 			}
 			else if ( Package.TypeName == "game" )
 			{

@@ -582,7 +582,7 @@ public class SceneLoadSaveTest : SceneTest
 		var sceneFile = MakeSceneFile( "loadsave_loading_events.scene", "Loaded Object" );
 		var options = MakeOptions( sceneFile, additive: true );
 
-		options.GetSceneFile().GameObjects[0]["Name"] = "Changed Before Initialize";
+		sceneFile.GameObjects[0]["Name"] = "Changed Before Initialize";
 		Assert.IsTrue( scene.Load( options ) );
 		Assert.AreEqual( 1, scene.Directory.FindByName( "Changed Before Initialize" ).Count() );
 
@@ -612,11 +612,16 @@ public class SceneLoadSaveTest : SceneTest
 		Assert.IsFalse( options.IsAdditive );
 		Assert.IsFalse( options.DeleteEverything );
 		Assert.AreEqual( Transform.Zero, options.Offset );
-		Assert.IsNull( options.GetSceneFile() );
+		Assert.IsNull( options.Target );
 
 		var sceneFile = MakeSceneFile( "loadsave_options_defaults.scene" );
 		Assert.IsTrue( options.SetScene( sceneFile ) );
+		Assert.AreEqual( sceneFile.ResourcePath, options.Target );
+
+		// backcompat
+#pragma warning disable CS0618 // Type or member is obsolete
 		Assert.AreEqual( sceneFile, options.GetSceneFile() );
+#pragma warning restore CS0618 // Type or member is obsolete
 
 		scene.Destroy();
 	}

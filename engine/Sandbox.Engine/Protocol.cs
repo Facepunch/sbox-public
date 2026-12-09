@@ -8,15 +8,16 @@ public static class Protocol
 	/// <summary>
 	/// We cannot play packages with an Api version higher than this.
 	/// </summary>
-	public static int Api => 36;
+	public static int Api => 37;
 
 	/// <summary>
 	/// We cannot talk to servers or clients with a network protocol different to this.
 	/// </summary>
-	public static int Network => 1130;
+	public static int Network => 1131;
 }
 
 // Api Versions
+// 37. 04 December 2026 - Scene load rework
 // 36. 03 December 2026 - SceneCameraDebugMode.ReactiveMask removed with the FSR3 reactive mask
 // 35. 30 November 2026 - Security hardening: locked readers and codecs, packages are recompiled under the new access rules
 // 34. 28 November 2026 - Security hardening: packages are recompiled under the tighter access rules
@@ -37,6 +38,7 @@ public static class Protocol
 
 
 // Network Versions
+// 1131. 8 December 2026 - LoadSceneBeginMsg carries the load target; scene snapshots carry the scene's name; LoadSceneSnapshotMsg carries the host's map
 // 1130. 8 December 2026 - Snapshots reference blobs from mounted files instead of sending them
 // 1129. 6 December 2026 - Snapshots carry the age of fixed-step transforms
 // 1128. 3 December 2026 - Peers tell the host when they see someone joining, the host takes the joiner's snapshot after and sends what to mount with it

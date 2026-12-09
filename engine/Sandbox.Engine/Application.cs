@@ -193,7 +193,7 @@ public static class Application
 	internal static ulong GameId => GamePackage?.WorkshopId ?? 0;
 
 	/// <summary>
-	/// The map the running game launched on, or null if it launched without one.
+	/// The current map
 	/// </summary>
 	internal static MapReference Map { get; set; }
 
