@@ -377,7 +377,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		}
 
 		if ( createRagdoll )
-			CreateRagdoll( RagdollPush.FromDamage( d, GameObject, 1024, 2048 ) );
+			CreateRagdoll( RagdollPush.FromDamage( d, GameObject ) );
 
 		//
 		// Ghost and say goodbye to the player

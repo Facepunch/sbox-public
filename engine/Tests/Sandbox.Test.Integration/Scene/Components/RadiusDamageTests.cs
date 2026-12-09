@@ -13,12 +13,14 @@ public class RadiusDamageTests
 	{
 		public int Hits;
 		public float Amount;
+		public Vector3? Impulse;
 		public Action Callback;
 
 		public void OnDamage( in DamageInfo damage )
 		{
 			Hits++;
 			Amount = damage.Damage;
+			Impulse = damage.Impulse;
 			Callback?.Invoke();
 		}
 	}
@@ -89,6 +91,19 @@ public class RadiusDamageTests
 
 		Assert.AreEqual( 200f, body.Velocity.x, 200f * Variation );
 		Assert.AreEqual( 0f, body.Velocity.y, 1f );
+	}
+
+	[TestMethod]
+	public void DamageCarriesThePushABodyWouldGet()
+	{
+		using var scope = new Scene().Push();
+		var victim = CreateVictim( Game.ActiveScene, new Vector3( 50, 0, 0 ) );
+		var damage = new DamageInfo { Damage = 100 };
+
+		RadiusDamage.ApplyDamage( new Sphere( Vector3.Zero, 100 ), damage, occlusion: false );
+
+		Assert.AreEqual( 75f * 200f, victim.Impulse.Value.x, 75f * 200f * Variation );
+		Assert.IsNull( damage.Impulse );
 	}
 
 	[TestMethod]

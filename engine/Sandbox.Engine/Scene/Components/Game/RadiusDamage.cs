@@ -300,6 +300,7 @@ public sealed class RadiusDamage : Component
 			rb.ApplyImpulseAt( at, PushImpulse( sphere, damageAmount, rb.WorldPosition, at, scale ) );
 		}
 
+		var callerImpulse = damage.Impulse;
 		try
 		{
 			foreach ( var damageable in damageables )
@@ -313,12 +314,20 @@ public sealed class RadiusDamage : Component
 				damage.Damage = damageAmount * Falloff( sphere, component.WorldPosition.Distance( point ) );
 				damage.Origin = point;
 				damage.Position = occlusion ? traceHitPositions[targetIdx] : component.WorldPosition;
+
+				// The push a body here gets, for whatever this target becomes, such as a corpse
+				// Something parented under a target, such as a seated player, gets a person's push, not the vehicle's
+				var area = occlusion && targets[targetIdx] == component.GameObject ? pushScales[targetIdx] : 1;
+				var scale = area * Variation( occlusion ? targets[targetIdx] : component.GameObject, seed );
+				damage.Impulse = PushImpulse( sphere, damageAmount, component.WorldPosition, damage.Position, physicsForce * scale );
+
 				damageable.OnDamage( damage );
 			}
 		}
 		finally
 		{
 			damage.Damage = damageAmount;
+			damage.Impulse = callerImpulse;
 		}
 	}
 
