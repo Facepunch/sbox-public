@@ -20,6 +20,7 @@ sealed class VoiceFrameSnapshot
 	public List<BinauralEffect> AllBinaurals = new();
 	public List<DirectSoundParams> AllParams = new();
 	public float MasterVolume;
+	public long Sequence;
 
 	/// <summary>
 	/// Written by the mix thread as a release barrier after all Output* fields are set.
@@ -65,7 +66,8 @@ internal struct VoiceState
 	public Scene Scene;
 
 	public Mixer TargetMixer;
-	public float CreatedTime;
+	/// <summary>Out of its mixer's voices but maybe still heard: mixed once more, fading to silence.</summary>
+	public bool LosingVoice;
 	public int SourceOffset;
 	public int SourceCount;
 
@@ -74,6 +76,12 @@ internal struct VoiceState
 	public SoundHandle Handle;
 	public bool HasReverb;
 	public ReverbSnapshot ReverbRoom;
+
+	/// <summary>Mix thread: its fade out ended by this mix, so this buffer ramps to silence and it finishes.</summary>
+	public bool FadedOut;
+
+	/// <summary>Mix thread: a mixer mixed it this buffer.</summary>
+	public bool OutputMixed;
 
 	public float OutputAmplitude;
 	public bool OutputFadeInComplete;

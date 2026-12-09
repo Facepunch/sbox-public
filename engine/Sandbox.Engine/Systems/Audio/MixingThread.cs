@@ -42,10 +42,14 @@ static class MixingThread
 	static readonly List<DirectSoundModel> _pendingAcousticModelDisposals = new();
 	static readonly List<BinauralEffect> _pendingBinauralDisposals = new();
 
-	static List<SoundHandle> _buildVoiceList = new();
-	static List<SoundHandle> _previousVoiceOrder = new();
-	static readonly List<SoundHandle> _sortedVoiceList = new();
+	static readonly List<SoundHandle> _buildVoiceList = new();
 	static readonly Dictionary<Mixer, int> _voicesPerMixer = new( ReferenceEqualityComparer.Instance );
+
+	/// <summary>Main thread: sequence of the last snapshot built.</summary>
+	internal static long LastSnapshot { get; private set; }
+
+	/// <summary>Sequence of the last snapshot the mix thread finished.</summary>
+	static long _mixedSnapshot;
 
 	static void FlushPendingDisposals()
 	{
@@ -65,8 +69,6 @@ static class MixingThread
 		{
 			foreach ( var snapshot in _snapshots ) snapshot.Reset();
 			_buildVoiceList.Clear();
-			_previousVoiceOrder.Clear();
-			_sortedVoiceList.Clear();
 			_writableSlot = 2;
 			_readySlot = 1;
 			_activeMixSlot = 0;
@@ -93,6 +95,9 @@ static class MixingThread
 	static int _mixesSeen;
 	static long _mixesSeenAt;
 
+	/// <summary>Main thread: nothing mixed for <see cref="IdleSeconds"/>, so no voice is heard and none needs fading out.</summary>
+	static bool _notMixing;
+
 	/// <summary>
 	/// Seconds without a mix before the main thread disposes what waits for the mix. With no output device (a machine
 	/// without one, a container) <see cref="MixOneBuffer"/> never runs, so those queues never emptied: a closed game's
@@ -112,10 +117,12 @@ static class MixingThread
 		{
 			_mixesSeen = mixes;
 			_mixesSeenAt = now;
+			_notMixing = false;
 			return;
 		}
 
 		if ( now - _mixesSeenAt < IdleSeconds * System.Diagnostics.Stopwatch.Frequency ) return;
+		_notMixing = true;
 		if ( _samplerDisposalQueue.IsEmpty && _acousticModelDisposalQueue.IsEmpty && _binauralDisposalQueue.IsEmpty && _processorRemovalQueue.IsEmpty ) return;
 
 		// The lock keeps a mix that starts meanwhile from using what's disposed here
@@ -232,31 +239,43 @@ static class MixingThread
 		}
 		CollectionsMarshal.SetCount( _buildVoiceList, write );
 
-		// Reuse the newest-first order when the same voices arrive in the same order.
-		// Sort again whenever the input order changes so equal timestamps keep the existing priority.
-		if ( !CollectionsMarshal.AsSpan( _buildVoiceList ).SequenceEqual( CollectionsMarshal.AsSpan( _previousVoiceOrder ), ReferenceEqualityComparer.Instance ) )
+		var sequence = snapshot.Sequence = ++LastSnapshot;
+		foreach ( var handle in _buildVoiceList )
 		{
-			(_buildVoiceList, _previousVoiceOrder) = (_previousVoiceOrder, _buildVoiceList);
-			_sortedVoiceList.Clear();
-			_sortedVoiceList.AddRange( _previousVoiceOrder );
-			_sortedVoiceList.Sort( static ( a, b ) => b._CreatedTime.CompareTo( a._CreatedTime ) );
+			handle.UpdateVoicePriority( snapshot.Listeners, sequence );
 		}
+
+		// Loudest first, newest first between equals: a total order, so the same sounds always get the same voices.
+		_buildVoiceList.Sort( static ( a, b ) =>
+		{
+			var c = b.VoicePriority.CompareTo( a.VoicePriority );
+			return c != 0 ? c : b._createdIndex.CompareTo( a._createdIndex );
+		} );
 
 		CollectionsMarshal.SetCount( snapshot.Voices, write );
 		var voices = CollectionsMarshal.AsSpan( snapshot.Voices );
+		var mixed = Volatile.Read( ref _mixedSnapshot );
 
 		_voicesPerMixer.Clear();
 		for ( var i = 0; i < write; i++ )
 		{
-			var handle = _sortedVoiceList[i];
+			var handle = _buildVoiceList[i];
 			var mixer = handle.GetEffectiveMixer();
 			var rank = mixer is null ? int.MaxValue : _voicesPerMixer.GetValueOrDefault( mixer );
 			if ( mixer is not null ) _voicesPerMixer[mixer] = rank + 1;
 
 			if ( mixer is not null && rank < mixer.MaxVoices )
 			{
+				handle.VoiceSnapshot = sequence;
 				handle.TickForSnapshot( snapshot.RemovedListeners );
-				voices[i] = handle.BuildVoiceState( snapshot );
+				voices[i] = handle.BuildVoiceState( snapshot, false );
+			}
+			// Held a voice in a snapshot that may be mixed after the last one done, or hasn't played out its tail: fade it out
+			// instead of cutting it off.
+			else if ( mixer is not null && !_notMixing && handle.VoiceSnapshot != 0 && (handle.VoiceSnapshot >= mixed || !handle.Silent) )
+			{
+				handle.TickForSnapshot( snapshot.RemovedListeners );
+				voices[i] = handle.BuildVoiceState( snapshot, true );
 			}
 			else
 			{
@@ -331,11 +350,23 @@ static class MixingThread
 	{
 		using var _ = _sampleVoices.Start();
 
-		foreach ( var v in CollectionsMarshal.AsSpan( snapshot.Voices ) )
+		foreach ( ref var v in CollectionsMarshal.AsSpan( snapshot.Voices ) )
 		{
 			if ( v.Sampler is null ) continue;
 			v.Handle.SampleWithSeek( v.Sampler, v.Pitch, v.SourceCount != 0 );
+			v.FadedOut = v.IsFadingOut && v.FadeOutTimer;
+			v.OutputMixed = false;
+
+			if ( v.SourceCount == 0 ) PlayedUnheard( v.Handle );
 		}
+	}
+
+	/// <summary>Sampled but not heard: when it's heard again it fades in, and there's nothing to fade out.</summary>
+	static void PlayedUnheard( SoundHandle handle )
+	{
+		handle.Started = true;
+		handle.VoiceGain = 0f;
+		handle.Silent = true;
 	}
 
 	static void FinishVoices( VoiceFrameSnapshot snapshot )
@@ -348,9 +379,15 @@ static class MixingThread
 			ref var v = ref voices[i];
 			if ( v.Sampler is null ) continue;
 
+			// No mixer mixed it (muted, soloed out, loopback off): it played on unheard and has no tail to play out.
+			if ( v.SourceCount != 0 && !v.OutputMixed ) PlayedUnheard( v.Handle );
+
 			// Reverb tails ring out in the mixer's shared reverbs, the voice is done when its sound is.
 			if ( v.Sampler.ShouldContinueMixing && !v.IsFadingOut ) continue;
-			if ( v.FadeOutTimer == false ) continue;
+			if ( v.IsFadingOut ? !v.FadedOut : v.FadeOutTimer == false ) continue;
+
+			// Faded out this buffer, it plays out its effects' tails in the next one.
+			if ( v.IsFadingOut && v.OutputMixed && !v.Handle.Silent ) continue;
 
 			v.OutputFinished = true;
 		}
@@ -358,6 +395,7 @@ static class MixingThread
 		// Volatile write acts as a release barrier so Output* writes are visible to the main thread.
 		snapshot.WritebacksReady = snapshot.Voices.Count;
 		Volatile.Write( ref _completedSnapshot, snapshot );
+		Volatile.Write( ref _mixedSnapshot, snapshot.Sequence );
 	}
 }
 

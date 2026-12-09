@@ -31,6 +31,34 @@ public partial class SoundHandle : IValid, IDisposable
 	/// </summary>
 	internal readonly float _CreatedTime;
 
+	static long _created;
+
+	/// <summary>Order of creation, newest highest. Breaks ties between voices of equal priority.</summary>
+	internal readonly long _createdIndex = System.Threading.Interlocked.Increment( ref _created );
+
+	/// <summary>How loud this sound is at its loudest listener, ranked against the other sounds on its mixer for a voice.</summary>
+	internal float VoicePriority { get; private set; }
+
+	/// <summary>The last snapshot this held a voice in.</summary>
+	internal long VoiceSnapshot { get; set; }
+
+	/// <summary>Holds one of its mixer's voices in the last snapshot.</summary>
+	internal bool HasVoice => VoiceSnapshot != 0 && VoiceSnapshot == Audio.MixingThread.LastSnapshot;
+
+	bool _ranked;
+
+	/// <summary>Mix thread: sampled at least once, heard or not. Its first buffer plays as it starts, after that it fades in.</summary>
+	internal bool Started;
+
+	/// <summary>Mix thread: gain this was last mixed at, 0 once it lost its voice and was faded out.</summary>
+	internal float VoiceGain;
+
+	/// <summary>
+	/// Mix thread: faded to silence and mixed once more on silence, so the effects (binaural, filters) played out what they
+	/// carry into the next buffer. Only then can the voice stop being mixed without a click.
+	/// </summary>
+	internal volatile bool Silent = true;
+
 	/// <summary>
 	/// An empty, do nothing sound, that we can return to avoid NREs
 	/// </summary>
@@ -581,11 +609,45 @@ public partial class SoundHandle : IValid, IDisposable
 		foreach ( var handle in active ) handles.Add( handle );
 	}
 
-	internal Audio.VoiceState BuildVoiceState( Audio.VoiceFrameSnapshot snap )
+	float FadeVolume()
 	{
 		var fadeVolume = 1.0f;
 		if ( IsFadingOut ) fadeVolume *= Fadeout.EvaluateDelta( (float)TimeUntilFaded.Fraction );
 		if ( IsFadingIn ) fadeVolume *= Fadein.EvaluateDelta( (float)TimeUntilFadedIn.Fraction );
+		return fadeVolume;
+	}
+
+	/// <summary>
+	/// Rank this sound for one of its mixer's voices by how loud it is at its nearest listener. Occlusion isn't counted: it's
+	/// only simulated for sounds with a voice, so it would hold the others at whatever it was when they lost theirs. Nor is a
+	/// fade in, which would hold a new sound back until it's half way in. One that held a voice in the last snapshot, or is
+	/// new, counts 2 dB louder, so sounds of about the same loudness don't keep trading.
+	/// </summary>
+	internal void UpdateVoicePriority( List<Audio.ListenerState> listeners, long snapshot )
+	{
+		var gain = Volume;
+		if ( IsFadingOut ) gain *= Fadeout.EvaluateDelta( (float)TimeUntilFaded.Fraction );
+
+		var scene = Scene;
+		if ( !ListenLocal && scene is not null && DistanceAttenuation )
+		{
+			var loudest = 0f;
+			foreach ( var ls in listeners )
+			{
+				if ( ls.Scene != scene ) continue;
+				loudest = MathF.Max( loudest, SoundFalloff.Gain( FalloffMode, Falloff, MinDistance, Distance, Position.Distance( ls.MixTransform.Position ) ) );
+			}
+			gain *= loudest;
+		}
+
+		if ( !_ranked || VoiceSnapshot == snapshot - 1 ) gain *= 1.25f;
+		_ranked = true;
+		VoicePriority = gain;
+	}
+
+	internal Audio.VoiceState BuildVoiceState( Audio.VoiceFrameSnapshot snap, bool losingVoice )
+	{
+		var fadeVolume = FadeVolume();
 
 		var isLocal = ListenLocal || Scene is null;
 		var sourceOffset = snap.AllModels.Count;
@@ -646,7 +708,7 @@ public partial class SoundHandle : IValid, IDisposable
 			// Only a voice heard in its scene reads it: a local one would keep a scene that's gone
 			Scene = isLocal ? null : Scene,
 			TargetMixer = TargetMixer,
-			CreatedTime = _CreatedTime,
+			LosingVoice = losingVoice,
 			SourceOffset = sourceOffset,
 			SourceCount = snap.AllModels.Count - sourceOffset,
 			HasLipSync = LipSync.Enabled,
@@ -663,6 +725,9 @@ public partial class SoundHandle : IValid, IDisposable
 	/// </summary>
 	internal Audio.VoiceState BuildSampleOnlyVoiceState()
 	{
+		// One still loading needs its sampler to play on, and to finish, without a voice
+		if ( !_destroyed ) TryCreateMixer();
+
 		return new Audio.VoiceState
 		{
 			Sampler = sampler,
@@ -670,7 +735,6 @@ public partial class SoundHandle : IValid, IDisposable
 			Loopback = Loopback,
 			IsVoice = IsVoice,
 			TargetMixer = TargetMixer,
-			CreatedTime = _CreatedTime,
 			SourceOffset = 0,
 			SourceCount = 0,
 			Handle = this,

@@ -8,7 +8,6 @@ internal sealed partial class SoundSimulationSystem : GameObjectSystem<SoundSimu
 
 	readonly List<SoundHandle> _sortedHandles = new();
 	readonly List<SoundHandle> _culledHandles = new();
-	readonly Dictionary<Audio.Mixer, int> _voiceCountByMixer = new();
 
 	[ConVar( Saved = true )] internal static bool snd_simulation_enable { get; set; } = true;
 
@@ -131,24 +130,23 @@ internal sealed partial class SoundSimulationSystem : GameObjectSystem<SoundSimu
 			if ( l.Scene == Scene ) _sceneListeners.Add( l );
 		}
 
+		// Simulate the sounds the mixer gave a voice, loudest first. Both occlusion and room iterate _culledHandles, applying
+		// their own extra predicates.
 		_sortedHandles.Clear();
 		SoundHandle.GetActive( _sortedHandles );
-		_sortedHandles.Sort( static ( x, y ) => y._CreatedTime.CompareTo( x._CreatedTime ) );
 
-		// Shared per-mixer voice cap. Both occlusion and room iterate _culledHandles, applying
-		// their own extra predicates while sharing the priority/cap pass.
 		_culledHandles.Clear();
-		_voiceCountByMixer.Clear();
 		foreach ( var handle in _sortedHandles )
 		{
-			if ( !handle.IsValid || handle.Scene != Scene || handle.ListenLocal || !handle.CanBeMixed() ) continue;
-			var mixer = handle.GetEffectiveMixer();
-			if ( mixer is null ) continue;
-			_voiceCountByMixer.TryGetValue( mixer, out var count );
-			if ( count >= mixer.MaxVoices ) continue;
-			_voiceCountByMixer[mixer] = count + 1;
+			if ( !handle.HasVoice || handle.Scene != Scene || handle.ListenLocal || !handle.CanBeMixed() ) continue;
 			_culledHandles.Add( handle );
 		}
+
+		_culledHandles.Sort( static ( x, y ) =>
+		{
+			var c = y.VoicePriority.CompareTo( x.VoicePriority );
+			return c != 0 ? c : y._createdIndex.CompareTo( x._createdIndex );
+		} );
 
 		GatherOcclusionWork( world );
 		GatherRoomWork( world );
