@@ -962,7 +962,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 			}
 
 			GameObject.SetParentFromNetwork( scene.Directory.FindByGuid( message.Parent ) );
-			GameObject.NetworkRefresh( jsonObj );
+			GameObject.NetworkRefresh( jsonObj, source.IsHost );
 		}
 
 		UpdateFromRefresh( source, message.TableData, message.Snapshot );

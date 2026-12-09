@@ -1171,12 +1171,12 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		? no.FollowsHostVersion
 		: no.Owner != Connection.Local.Id && NetworkSystem.FindConnection( no.Owner ) is null;
 
-	private static readonly GameObject.DeserializeOptions _hostOnlyRefreshOptions = new() { IsRefreshing = true, IsNetworkRefresh = true, ClearAbsentFields = true };
+	private static readonly GameObject.DeserializeOptions _hostOnlyRefreshOptions = new() { IsRefreshing = true, IsNetworkRefresh = true, ClearAbsentFields = true, FromHost = true };
 
 	/// <summary>
 	/// Host-only objects from a handoff: create the ones we don't have, refresh the ones we share.
 	/// </summary>
-	static void MergeLocalObjects( Scene scene, JsonArray nodes, GameObject parent )
+	internal static void MergeLocalObjects( Scene scene, JsonArray nodes, GameObject parent )
 	{
 		foreach ( var node in nodes )
 		{
@@ -1384,6 +1384,12 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		var gameObject = scene.Directory.FindByGuid( childId.GetValue<Guid>() );
 
+		var fromHost = source.IsHost;
+
+		// The checked root's control doesn't extend to objects outside it, or to networked objects nested in it
+		if ( !fromHost && gameObject.IsValid() && (gameObject == root || !gameObject.IsAncestor( root ) || gameObject.FindNetworkRoot() != root) )
+			return;
+
 		if ( !gameObject.IsValid() )
 		{
 			gameObject = new GameObject( parentObject, false );
@@ -1405,7 +1411,8 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			{
 				IsNetworkRefresh = true,
 				IsRefreshing = true,
-				ClearAbsentFields = true
+				ClearAbsentFields = true,
+				FromHost = fromHost
 			} );
 		}
 

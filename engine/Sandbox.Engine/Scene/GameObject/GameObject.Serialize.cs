@@ -145,6 +145,9 @@ public partial class GameObject
 		/// </summary>
 		internal bool IsNetworkRefresh { get; set; }
 
+		// The host may move any object; other senders only reach what is already inside the refreshed network object
+		internal bool FromHost { get; set; }
+
 		/// <summary>
 		/// When true, component properties absent from the JSON (e.g. omitted by
 		/// <see cref="SerializeOptions.SkipNulls"/>) are explicitly cleared to null/default
@@ -559,6 +562,10 @@ public partial class GameObject
 				{
 					var guid = componentJson[Component.JsonKeys.Id].ReadAs<Guid>();
 					c = Scene.Directory.FindComponentByGuid( guid );
+
+					// A network refresh only reaches the components of the object it names
+					if ( options.IsNetworkRefresh && !options.FromHost && c is not null && c.GameObject != this )
+						continue;
 				}
 
 				// Components should be created disabled, and then enabled in deserialize
@@ -650,6 +657,10 @@ public partial class GameObject
 					var guid = jso[JsonKeys.Id].ReadAs<Guid>();
 					go = Scene.Directory.FindByGuid( guid );
 
+					// A network refresh can only move objects around inside the networked object it was sent for
+					if ( options.IsNetworkRefresh && !options.FromHost && go is not null && !IsInRefreshedObject( go ) )
+						continue;
+
 					if ( go is not null )
 					{
 						// Existing object may have been moved here from another go make sure we update the parent
@@ -690,6 +701,9 @@ public partial class GameObject
 		// Trigger OnEnabled after the GameObject has been deserialized fully, _enabled was set before, so OnAwake calls properly
 		UpdateEnabledStatus();
 	}
+
+	// Inside the refreshed object and not part of another networked object nested in it
+	bool IsInRefreshedObject( GameObject go ) => Network.RootGameObject is { } root && go != root && go.IsAncestor( root ) && go.FindNetworkRoot() is var r && (r is null || r == root);
 
 	private static bool WasProcessed( Component[] processed, int count, Component component )
 	{
