@@ -71,6 +71,8 @@ public static partial class Graphics
 			Borealis.Backend.SurfaceShaders.CompileInBackgroundByDefault = !Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" );
 			CameraComponent.DrawsWaitForPipelines = Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" );
 
+			BorealisVulkanStartup.DisableSwitchableGraphicsLayer();
+
 			// With VR on, the headset's runtime picks the GPU and adds extensions
 			_borealisVulkan = BorealisVulkanStartup.Create( () => VR.VRSystem.CreateDevice( required => BorealisVulkanRenderBackend.Create(
 				validation, LogDeviceMessage, presentation: true, frames: true, markers: markers, pipelineCacheFolder: pipelineCache,
