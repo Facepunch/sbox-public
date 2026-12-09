@@ -131,28 +131,27 @@ public class WorldPanelComponentTest
 	}
 
 	/// <summary>
-	/// With LookAtCamera set the panel rotates to face the scene's main camera
-	/// during pre-render instead of using the GameObject rotation.
+	/// With Billboard set the panel aligns to the main camera's view plane.
 	/// </summary>
 	[TestMethod]
-	public void LookAtCameraFacesMainCamera()
+	public void BillboardFacesCameraPlane()
 	{
 		var scene = new Scene();
 		using var sceneScope = scene.Push();
 
 		var camGo = scene.CreateObject();
 		camGo.WorldPosition = new Vector3( 500, 200, 100 );
+		camGo.WorldRotation = Rotation.From( 30, 160, 0 );
 		camGo.Components.Create<CameraComponent>();
 
 		var go = scene.CreateObject();
 		var wp = go.Components.Create<WorldPanel>();
 		var panel = (Sandbox.UI.WorldPanel)wp.GetPanel();
 
-		wp.LookAtCamera = true;
+		wp.Billboard = TextRenderer.BillboardMode.Always;
 		scene.GameTick();
 
-		var expected = (camGo.WorldPosition - go.WorldPosition).Normal;
-		Assert.IsTrue( Vector3.Dot( panel.Rotation.Forward, expected ) > 0.99f, "Panel should face the camera" );
+		Assert.IsTrue( Vector3.Dot( panel.Rotation.Forward, camGo.WorldRotation.Backward ) > 0.99f, "Panel should face back along the camera's view" );
 
 		go.Destroy();
 		camGo.Destroy();
@@ -255,7 +254,7 @@ public class WorldPanelComponentTest
 		var wp = go.Components.Create<WorldPanel>();
 		wp.PanelSize = new Vector2( 256, 128 );
 		wp.RenderScale = 0.5f;
-		wp.LookAtCamera = true;
+		wp.Billboard = TextRenderer.BillboardMode.YOnly;
 		wp.HorizontalAlign = WorldPanel.HAlignment.Left;
 		wp.VerticalAlign = WorldPanel.VAlignment.Bottom;
 		wp.InteractionRange = 123.0f;
@@ -273,7 +272,7 @@ public class WorldPanelComponentTest
 		Assert.IsNotNull( wp2 );
 		Assert.AreEqual( new Vector2( 256, 128 ), wp2.PanelSize );
 		Assert.AreEqual( 0.5f, wp2.RenderScale );
-		Assert.IsTrue( wp2.LookAtCamera );
+		Assert.AreEqual( TextRenderer.BillboardMode.YOnly, wp2.Billboard );
 		Assert.AreEqual( WorldPanel.HAlignment.Left, wp2.HorizontalAlign );
 		Assert.AreEqual( WorldPanel.VAlignment.Bottom, wp2.VerticalAlign );
 		Assert.AreEqual( 123.0f, wp2.InteractionRange );

@@ -129,7 +129,7 @@ public sealed class RewardCardSpawner : Component
 		// Add the WorldPanel component for rendering the card UI
 		var worldPanel = go.AddComponent<Sandbox.WorldPanel>();
 		worldPanel.PanelSize = CardPanelSize;
-		worldPanel.LookAtCamera = false;
+		worldPanel.Billboard = TextRenderer.BillboardMode.None;
 		worldPanel.RenderOptions.Game = false;
 		worldPanel.RenderOptions.Overlay = true;
 
