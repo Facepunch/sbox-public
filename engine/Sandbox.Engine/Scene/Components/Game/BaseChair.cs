@@ -85,17 +85,18 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 	[Rpc.Host]
 	private void EnterChair( PlayerController player )
 	{
-		if ( player.Network.Owner != Rpc.Caller )
+		var owner = player.Network.Owner ?? Connection.Host;
+		if ( owner != Rpc.Caller )
 			return;
 
 		if ( !CanEnter( player ) ) return;
 
-		using ( Rpc.FilterInclude( player.Network.Owner ) )
-		{
-			// TODO - when https://github.com/Facepunch/sbox/issues/3270 is done
-			// we should be able to set the parent here on the host and have it replicate
-			// rather than telling the client to parent themselves!
+		// The host can parent to a seat the player doesn't own. Replicate this before
+		// asking the owner to snap to the seat and disable their body.
+		player.GameObject.SetParent( SeatPosition ?? GameObject, true );
 
+		using ( Rpc.FilterInclude( owner ) )
+		{
 			Sit( player );
 		}
 	}
@@ -121,7 +122,8 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 	[Rpc.Host]
 	public void AskToLeave( PlayerController player )
 	{
-		if ( player.Network.Owner != Rpc.Caller )
+		var owner = player.Network.Owner ?? Connection.Host;
+		if ( owner != Rpc.Caller )
 			return;
 
 		if ( GetOccupant() != player )
