@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace Borealis;
 
 /// <summary>
-/// Per-camera froxel lighting, temporal accumulation and integration for the next frame
+/// Per-camera froxel lighting, temporal accumulation and integration resolved on the same frame
 /// (<c>CVolumetricFogRenderer</c>, scenesystem/utils/volumetricfog.cpp).
 /// </summary>
 internal sealed class VolumetricFog : IDisposable
@@ -22,7 +22,7 @@ internal sealed class VolumetricFog : IDisposable
 	const int MaxVolumes = 128;
 
 	static readonly StringToken ConstantBufferName = new( "VolumetricFogConstantBuffer_t" );
-	static readonly StringToken JitterOffsetName = new( "g_nJitterOffset" );
+	static readonly StringToken JitterOffsetName = new( "g_vJitterOffset" );
 	static readonly StringToken BakedFogCombo = new( "D_ENABLE_BAKED_FOG_TEXTURE" );
 	static readonly StringToken IblIndirectCombo = new( "D_INDIRECT_LIGHTING_FROM_IBL" );
 	static readonly StringToken PassCombo = new( "D_PASS" );
@@ -67,9 +67,7 @@ internal sealed class VolumetricFog : IDisposable
 	GpuMaterial computeShader;
 
 	uint frameOffset;
-
-	// A fixed seed makes frame-to-frame jitter reproducible.
-	Random jitter;
+	uint frameIndex;
 	int idleFrames;
 
 	float scattering, anisotropy, farClip = 1000, fadeInStart = 20, fadeInEnd = 100, indirectStrength;
@@ -88,9 +86,9 @@ internal sealed class VolumetricFog : IDisposable
 	internal bool ReadsSunShadows => Active && bakedTexture is null;
 
 	/// <summary>
-	/// Forward fog texture, or opaque black without an integrated frame (<c>GetFogVolumeTexture</c>).
+	/// Forward fog texture integrated this frame, or opaque black when fog is inactive (<c>GetFogVolumeTexture</c>).
 	/// </summary>
-	public GpuTexture FogVolumeTexture => Active && lastFogProjection.HasValue ? fogVolume : OpaqueBlack;
+	public GpuTexture FogVolumeTexture => Active ? fogVolume : OpaqueBlack;
 
 	/// <summary>
 	/// Per-device opaque black fallback (<c>SCENE_TXTR_OPAQUE_BLACK_2x2x2</c>).
@@ -182,7 +180,7 @@ internal sealed class VolumetricFog : IDisposable
 	void ResetHistory()
 	{
 		frameOffset = 0;
-		jitter = new Random( 0 );
+		frameIndex = 0;
 
 		var device = RenderHost.Current.Device;
 		device.Clear( lighting, Color.Transparent );
@@ -253,13 +251,20 @@ internal sealed class VolumetricFog : IDisposable
 	{
 		if ( !Active ) return;
 
+		var hasHistory = lastFogProjection.HasValue;
 		SetupConstants( view, volumes );
 
 		// Bind output froxels as storage through dispatch parameters. The context supplies lights, shadows and the depth
 		// chain.
 		var parameters = this.parameters ??= RenderHost.Current.Device.CreateParameters();
 
-		parameters.Set( JitterOffsetName, jitter.Next( 0, 128 ) );
+		// R3 low-discrepancy sequence (phi_3, x^4 = x + 1) animates the 256x256 blue noise across [0, 1)^3.
+		var n = frameIndex++;
+		parameters.Set( JitterOffsetName, new Vector4(
+			(float)((n * 0.8191725133961644) % 1.0),
+			(float)((n * 0.6710436067037892) % 1.0),
+			(float)((n * 0.5497004779019703) % 1.0),
+			hasHistory ? 1.0f : 0.0f ) );
 		rc.SetConstantBuffer( ConstantBufferName, constantBuffer, constants );
 		parameters.SetCombo( BakedFogCombo, bakedTexture is not null ? 1 : 0 );
 		parameters.SetCombo( IblIndirectCombo, 1 );
@@ -281,7 +286,7 @@ internal sealed class VolumetricFog : IDisposable
 			rc.EndGpuScope( scope );
 		}
 
-		// The next frame samples the integrated volume.
+		// Forward, sky and translucent passes sample the integrated volume on the same frame.
 		rc.BarrierComputeToPixelShaderRead( fogVolume );
 		frameOffset ^= 1;
 	}
