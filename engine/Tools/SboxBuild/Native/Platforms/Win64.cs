@@ -199,7 +199,7 @@ public sealed class Win64 : NativePlatform
 
 		bool incremental = !options.Retail && !options.MemoryDebug;
 
-		config.LibDirs.AddRange( [LibCommon, LibPublic] );
+		config.LibDirs.Add( LibPublic );
 		Set( config.Properties, "LinkIncremental", incremental ? "true" : "false" );
 		Set( config.Link, "TargetMachine", "MachineX64" );
 		Set( config.Link, "SubSystem", module.Kind == ModuleKind.ConsoleExe ? "Console" : "Windows" );
