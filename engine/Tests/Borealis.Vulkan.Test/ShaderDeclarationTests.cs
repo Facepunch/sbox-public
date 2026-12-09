@@ -143,6 +143,26 @@ public class ShaderDeclarationTests
 	}
 
 	/// <summary>
+	/// [ParameterKey] takes a name, and the engine adds the .vmat prefix from the field's type (g_fl, g_v, g_b, g_n, g_t). A key
+	/// written with the prefix, as the old .vmat keys were, would be saved as g_flg_flX and never get the material's value.
+	/// </summary>
+	[TestMethod]
+	public void ParameterKeyTakesTheNameWithoutItsPrefix()
+	{
+		static string Problems( string body ) => string.Join( "\n", Parse( "", body ).Problems );
+		StringAssert.Contains( Problems( "\t[ParameterKey( \"g_flBee\" )] float B;\n" ),
+			"S.B: [ParameterKey] takes the name without a g_ prefix, which the engine adds from the field's type: [ParameterKey( \"Bee\" )] keeps a .vmat value saved as g_flBee" );
+		StringAssert.Contains( Problems( "\t[ParameterKey( \"g_vTintColor\" ), Color] float3 T = 1;\n" ), "[ParameterKey( \"TintColor\" )] keeps a .vmat value saved as g_vTintColor" );
+		StringAssert.Contains( Problems( "\t[ParameterKey( \"g_flTintColor\" ), Color] float3 T = 1;\n" ), "[ParameterKey( \"TintColor\" )] keeps a .vmat value saved as g_vTintColor", "the prefix comes from the type, not from what was written" );
+		StringAssert.Contains( Problems( "\t[ParameterKey( \"g_tDetail\" )] Texture2D D;\n" ), "[ParameterKey( \"Detail\" )] keeps a .vmat value saved as g_tDetail" );
+
+		var named = Parse( "", "\t[ParameterKey( \"Bee\" )] float B;\n\t[ParameterKey( \"g_Glow\" )] float G;\n\t[ParameterKey( \"g_vertexScale\" )] float V;\n"
+			+ "\tpublic void Evaluate( SurfaceInput i, inout SurfaceOutput o ) { o.Emission = B + G + V; }\n" );
+		Assert.AreEqual( 0, named.Problems.Count, "a plain name, and names that only start like a prefix: " + string.Join( "\n", named.Problems ) );
+		Assert.AreEqual( "g_flBee", named.Material.FieldAttributes["B"].Single( a => a.Name == "Source" )[0] );
+	}
+
+	/// <summary>
 	/// The legacy material vocabulary (.vmat names, render state rules) is engine-internal: an author's module using it is told
 	/// the author form, while the engine's own shaders and generated ones (converted, ShaderGraph) keep it.
 	/// </summary>
