@@ -374,7 +374,7 @@ public struct FogSettings
 	/// <summary>
 	/// Resolve the sRGB cube or array descriptor and keep its mips resident for bindless sampling.
 	/// </summary>
-	static int GetTextureIndex( GpuTexture texture )
+	internal static int GetTextureIndex( GpuTexture texture )
 	{
 		if ( texture is null )
 			return -1;

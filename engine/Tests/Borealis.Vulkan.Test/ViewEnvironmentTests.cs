@@ -76,7 +76,7 @@ public class ViewEnvironmentTests : GpuTest
 		["ViewConstantsVRData.ReflectionEnabled"] = ("g_bOtherFxEnabled", 4),
 		["ViewConstantsVRData.Unused0"] = ("g_bOtherFxEnabled", 8),
 		["ViewConstantsVRData.Unused1"] = ("g_bOtherFxEnabled", 12),
-		["ViewConstantsVRData.Unused2"] = ("g_vAoProxyDownres", 0),
+		["ViewConstantsVRData.CubeFogTextureIndex"] = ("g_nCubeFogTextureIndex", 0),
 		["ViewConstantsVRData.Unused3"] = ("g_vXenAnimation", 0),
 		["ViewConstantsVRData.GradientFogExponent"] = ("m_vGradientFogExponents", 0),
 		["ViewConstantsVRData.GradientFogColorOpacity"] = ("g_vGradientFogColor_Opacity", 0),
@@ -163,7 +163,9 @@ public class ViewEnvironmentTests : GpuTest
 	{
 		public int VolumetricFogEnabled, GradientFogEnabled, CubemapFogEnabled, SphericalVignetteEnabled;
 		public int AmbientOcclusionProxiesEnabled, ReflectionEnabled, Unused0, Unused1;
-		public System.Numerics.Vector4 Unused2, Unused3;
+		public System.Numerics.Vector3 CubeFogTint;
+		public int CubeFogTextureIndex;
+		public System.Numerics.Vector4 Unused3;
 		public System.Numerics.Vector4 WindStrengthFreqMulHighStrength, WindDirection;
 	}
 

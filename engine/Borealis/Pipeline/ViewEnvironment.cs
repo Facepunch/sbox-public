@@ -33,7 +33,9 @@ internal sealed class ViewEnvironment : IDisposable
 	{
 		public int VolumetricFogEnabled, GradientFogEnabled, CubemapFogEnabled, SphericalVignetteEnabled;
 		public int AmbientOcclusionProxiesEnabled, ReflectionEnabled, Unused0, Unused1;
-		public Vector4 Unused2, Unused3;
+		public Vector3 CubeFogTint;
+		public int CubeFogTextureIndex;
+		public Vector4 Unused3;
 		public Vector4 WindDirection, WindStrengthFreqMulHighStrength;
 		public Vector4 InteractionProjectionOrigin, InteractionVolumeInvExtents, InteractionTriggerVolumeInvMins, InteractionTriggerVolumeWorldToVolumeScale;
 		public Vector4 GradientFogBiasAndScale, GradientFogExponent, GradientFogColorOpacity, GradientFogCullingParams;
@@ -103,11 +105,6 @@ internal sealed class ViewEnvironment : IDisposable
 		public RenderView FogView { get; init; }
 
 		/// <summary>
-		/// Main-world sun used by analytic fog, independent of the skybox world's lights.
-		/// </summary>
-		public GPUDirectionalLight FogSun { get; init; }
-
-		/// <summary>
 		/// Main-world origin in skybox space (<c>mSkyboxToWorld</c>).
 		/// </summary>
 		public Vector3 Origin { get; init; }
@@ -145,9 +142,9 @@ internal sealed class ViewEnvironment : IDisposable
 		var fogCube = SetupCubemapFog( ref vr, cubemapFog, scale, space.OffsetZ );
 		// Match CameraRenderer.Configure and native Add3DSkyboxLayers without mutating world lighting.
 		context.SetConstants( FogConstants.BufferName, (view?.Fog ?? default( FogSettings )).ToConstants( scale, space.OffsetZ, view?.Rotation.Forward ?? Vector3.Forward ) );
-		var fogSun = space.Lighting is null ? sun : space.FogSun;
-		attributes.Set( FogSunColor, fogSun.Enabled ? (Vector3)fogSun.Color : Vector3.Zero );
-		attributes.Set( FogSunDirection, -(Vector3)fogSun.Direction );
+
+		attributes.Set( FogSunColor, sun.Enabled ? (Vector3)sun.Color : Vector3.Zero );
+		attributes.Set( FogSunDirection, -(Vector3)sun.Direction );
 
 		// Bind fog or opaque black. Skybox positions map into the main world's fog volume.
 		var skyboxFog = space.Fog is not null;
@@ -251,12 +248,15 @@ internal sealed class ViewEnvironment : IDisposable
 		if ( !fog.Enabled || !GpuContext.HasData( fog.Texture ) )
 		{
 			vr.CubeFogCullingParams = new( float.PositiveInfinity, float.PositiveInfinity, 0, 0 );
+			vr.CubeFogTextureIndex = -1;
 			return null;
 		}
 
 		float start = fog.StartDistance / scale, end = fog.EndDistance / scale;
 
 		vr.CubemapFogEnabled = 1;
+		vr.CubeFogTint = new( fog.Tint.r, fog.Tint.g, fog.Tint.b );
+		vr.CubeFogTextureIndex = FogSettings.GetTextureIndex( fog.Texture );
 
 		// Native reads the transform back as a VMatrix and transposes it into the buffer
 		vr.CubeFogSkyWsToOs = Matrix.FromTransform( fog.Transform ).Transpose();
