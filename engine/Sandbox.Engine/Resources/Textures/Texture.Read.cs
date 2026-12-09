@@ -70,7 +70,10 @@ public partial class Texture
 				throw new InvalidOperationException( $"Buffer isn't big enough {bitmap.ByteCount} != {targetMemoryRequired}" );
 
 			bool premultiplied = Flags.HasFlag( TextureFlags.PremultipliedAlpha );
-			if ( premultiplied ) scratch = ArrayPool<byte>.Shared.Rent( bitmap.ByteCount );
+			if ( premultiplied )
+			{
+				scratch = RentCleared( bitmap.ByteCount );
+			}
 			var data = scratch is null ? bitmap.GetBuffer() : scratch.AsSpan( 0, bitmap.ByteCount );
 			fixed ( byte* pData = data )
 			{
@@ -507,7 +510,7 @@ public partial class Texture
 			if ( dstFormat != readFormat )
 			{
 				int dstSize = GetImageFormatSize( dstFormat, readWidth, readHeight );
-				byte[] dstBuffer = ArrayPool<byte>.Shared.Rent( dstSize );
+				byte[] dstBuffer = RentCleared( dstSize );
 				try
 				{
 					ConvertImageDataTo( readData, readFormat, dstBuffer.AsSpan(), dstFormat, readWidth, readHeight );
@@ -572,7 +575,7 @@ public partial class Texture
 		var totalBytes = checked(sliceSize * srcBox.Depth);
 
 		// Create final buffer to hold all slices
-		byte[] resultBuffer = ArrayPool<byte>.Shared.Rent( totalBytes );
+		byte[] resultBuffer = RentCleared( totalBytes );
 
 		var completedSlices = 0;
 		// Process each slice asynchronously
@@ -641,7 +644,7 @@ public partial class Texture
 			{
 				if ( dstFormat != readFormat )
 				{
-					converted = ArrayPool<byte>.Shared.Rent( bitmap.ByteCount );
+					converted = RentCleared( bitmap.ByteCount );
 					var pixels = converted.AsSpan( 0, bitmap.ByteCount );
 					ConvertImageDataTo( readData, readFormat, pixels, dstFormat, width, height );
 					bitmap.SetPixelData( pixels, premultiplied );
@@ -675,6 +678,14 @@ public partial class Texture
 	/// <summary>
 	/// Converts image data from one format to another and writes to an existing buffer.
 	/// </summary>
+	// The process-wide pool hands back old data, and any part a readback doesn't fill reaches game code
+	internal static byte[] RentCleared( int size )
+	{
+		var buffer = ArrayPool<byte>.Shared.Rent( size );
+		buffer.AsSpan( 0, size ).Clear();
+		return buffer;
+	}
+
 	internal static unsafe void ConvertImageDataTo(
 		ReadOnlySpan<byte> srcData,
 		ImageFormat srcFormat,
