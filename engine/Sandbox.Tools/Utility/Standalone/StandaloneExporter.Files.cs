@@ -18,8 +18,7 @@ partial class StandaloneExporter
 		"toolscenenodes.dll",
 		"steamclient64.dll",
 		"propertyeditor.dll",
-		"OpenImageDenoise.dll",
-		"bakedlodbuilder.dll"
+		"OpenImageDenoise.dll"
 	];
 
 	private static IEnumerable<string> GetDllFiles( string engineDir )
