@@ -103,7 +103,7 @@ public sealed class SandboxMenuInteraction : Component
 
 		if ( !Input.Suppressed )
 		{
-			if ( Input.Pressed( "reload" ) || Input.Keyboard.Pressed( "R" ) )
+			if ( Input.Pressed( "reload" ) || Input.Pressed( "undo" ) || Input.Keyboard.Pressed( "R" ) || Input.Keyboard.Pressed( "Z" ) )
 			{
 				ReleaseGrab( playReleaseSound: false );
 				MenuScene?.ResetProps();
