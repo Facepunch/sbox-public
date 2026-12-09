@@ -8,7 +8,7 @@ public static class Protocol
 	/// <summary>
 	/// We cannot play packages with an Api version higher than this.
 	/// </summary>
-	public static int Api => 37;
+	public static int Api => 38;
 
 	/// <summary>
 	/// We cannot talk to servers or clients with a network protocol different to this.
@@ -17,6 +17,7 @@ public static class Protocol
 }
 
 // Api Versions
+// 38. 09 December 2026 - Security hardening: framework base class allow-list, extern members, safe OfType and compression streams
 // 37. 04 December 2026 - Scene load rework
 // 36. 03 December 2026 - SceneCameraDebugMode.ReactiveMask removed with the FSR3 reactive mask
 // 35. 30 November 2026 - Security hardening: locked readers and codecs, packages are recompiled under the new access rules
