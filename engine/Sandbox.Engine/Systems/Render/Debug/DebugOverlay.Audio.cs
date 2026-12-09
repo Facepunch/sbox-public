@@ -28,7 +28,7 @@ internal static partial class DebugOverlay
 			_handles.Clear();
 			SoundHandle.GetActive( _handles );
 			FilterToScene( _handles, scene );
-			_handles.Sort( static ( a, b ) => a._CreatedTime.CompareTo( b._CreatedTime ) );
+			_handles.Sort( static ( a, b ) => a._createdIndex.CompareTo( b._createdIndex ) );
 
 			var listener = GetPrimaryListener( scene );
 
@@ -163,17 +163,19 @@ internal static partial class DebugOverlay
 
 		static void CountRows( Painter painter, ref Vector2 pos )
 		{
-			int total = 0, local = 0, occluded = 0, airAbs = 0;
+			int total = 0, voiceless = 0, local = 0, occluded = 0, airAbs = 0;
 
 			foreach ( var h in _handles )
 			{
 				total++;
+				if ( !h.HasVoice ) voiceless++;
 				if ( h.ListenLocal ) local++;
 				if ( h.OcclusionEnabled ) occluded++;
 				if ( h.AirAbsorption ) airAbs++;
 			}
 
 			Row( painter, ref pos, "Total", total );
+			Row( painter, ref pos, "Over Voice Limit", voiceless );
 			Row( painter, ref pos, "Listen Local", local );
 			Row( painter, ref pos, "Occlusion", occluded );
 			Row( painter, ref pos, "Air Absorption", airAbs );
@@ -327,6 +329,7 @@ internal static partial class DebugOverlay
 			if ( h.AirAbsorption ) Add( "Air Absorption" );
 			if ( h.ListenLocal ) Add( "Listen Local" );
 			if ( h.Paused ) Add( "Paused" );
+			else if ( !h.HasVoice ) Add( "No Voice" );
 			return sb.Length > 0 ? sb.ToString() : "-";
 		}
 
