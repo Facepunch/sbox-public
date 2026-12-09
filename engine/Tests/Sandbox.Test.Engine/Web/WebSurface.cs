@@ -29,6 +29,9 @@ public class WebSurfaceTest
 	[DataRow( "https://192-168-1-1.mattstevens.co.uk/", false )]
 	[DataRow( "file://blah", false )]
 	[DataRow( "https://store.steampowered.com/", false )]
+	[DataRow( "https://sbox.game/settings", false )]
+	[DataRow( "https://SBOX.GAME/", false )]
+	[DataRow( "https://api.sbox.game/", false )]
 	public void IsUriAllowed( string uri, bool shouldPass )
 	{
 		if ( shouldPass )
