@@ -98,8 +98,6 @@
     "tool.button.toggle": "Växla knapp",
     "tool.button.press": "Tryck på knapp",
     "tool.duplicator.installing": "Installerar {name}..",
-    "tool.wire.signal_input": "Signalingång på {component}.",
-    "tool.wire.signal_output": "Signalutgång på {component}.",
     "weapon.name.camera": "Kamera",
     "weapon.name.crowbar": "Kofot",
     "weapon.name.physgun": "Fysikpistol"

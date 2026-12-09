@@ -2,7 +2,7 @@
 
 native class QMainWindow as Native.QMainWindow : QWidget
 {
-	QSize iconSize() const;
+	QSize iconSize();
     void setIconSize(QSize iconSize);
 
 	QMenuBar menuBar();
@@ -27,8 +27,8 @@ native class QMainWindow as Native.QMainWindow : QWidget
     void removeToolBar( QToolBar toolbar );
     void removeToolBarBreak( QToolBar before );
 
-    QByteArray saveState(int version);
-    bool restoreState(QByteArray state);
+    byte[] saveState(int version);
+    bool restoreState( byte[] state );
 }
 
 native class CFramelessMainWindow as Native.CFramelessMainWindow : QMainWindow

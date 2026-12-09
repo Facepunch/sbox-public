@@ -1,7 +1,8 @@
 ﻿namespace Sandbox;
 
 /// <summary>
-/// When added to a method - the inspector will show a button for it.
+/// Shows a button that invokes the method in the inspector. The button is disabled
+/// if any parameter has no default value.
 /// </summary>
 [AttributeUsage( AttributeTargets.Method )]
 public class ButtonAttribute : System.Attribute

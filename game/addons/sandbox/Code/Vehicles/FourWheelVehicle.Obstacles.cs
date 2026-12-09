@@ -22,6 +22,12 @@ public sealed partial class FourWheelVehicle
 			// Sweeps starting overlapped cannot supply a useful entry contact. Probe
 			// the tyre's lateral cross-section to recover wall penetration, including
 			// overlaps introduced by steering while the vehicle is stationary.
+			// The probes all lie inside this slab; when nothing overlaps it, none of them can hit.
+			var margin = 0.1f * wheel.Scale;
+			var slab = new BBox( new Vector3( -(wheel.Radius + margin), -0.5f, -(wheel.Width * 0.5f + margin) ), new Vector3( wheel.Radius + margin, 0.5f, wheel.Width * 0.5f + margin ) );
+			var overlap = Ground( Scene.Trace.Box( slab, center, center ).Rotated( rotation ) );
+			if ( !overlap.Hit && !overlap.StartedSolid ) continue;
+
 			for ( var i = 0; i < 16; i++ )
 			{
 				var angle = i * MathF.Tau / 16;
@@ -42,6 +48,11 @@ public sealed partial class FourWheelVehicle
 		var normal = hit.Normal;
 		if ( normal.Dot( -wheel.Down ) >= MinimumGroundDot ) return;
 		var point = hit.HitPosition;
+		// Low on the tyre is something the wheel rolls onto, whatever normal the trace reports - a kerb's riser, the
+		// rim's corner on the ground. Where a contact there would push the tyre is as upward as the suspension's own.
+		var center = wheel.Top + wheel.Down * (wheel.GroundDistance - wheel.Radius);
+		var height = (point - center).Dot( -wheel.Down );
+		if ( height <= -wheel.Radius * MinimumGroundDot ) return;
 		var other = hit.Body;
 		var dynamicOther = other.IsValid() && other.BodyType == PhysicsBodyType.Dynamic;
 		var relative = PredictedVelocity( point ) - (other.IsValid() ? other.GetVelocityAtPoint( point ) : Vector3.Zero);
@@ -62,6 +73,7 @@ public sealed partial class FourWheelVehicle
 		_body.PhysicsBody.ApplyImpulseAt( point, impulse );
 		TrackImpulse( point, impulse );
 		if ( dynamicOther ) other.ApplyImpulseAt( point, -impulse );
-		ReportImpact( MathF.Max( 0, -relative.Dot( normal ) ), point );
+		// The driver feels the speed the push took off the vehicle, not how fast the tyre met the thing
+		ReportImpact( MathF.Max( 0, -relative.Dot( normal ) ), impulse.Length / _body.PhysicsBody.Mass, point );
 	}
 }

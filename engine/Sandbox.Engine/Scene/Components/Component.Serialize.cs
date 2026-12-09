@@ -1,4 +1,5 @@
-﻿using Sandbox.Engine;
+﻿using Sandbox.Diagnostics;
+using Sandbox.Engine;
 using Facepunch.ActionGraphs;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -119,6 +120,7 @@ public abstract partial class Component : BytePack.ISerializer
 		}
 
 		DeserializeFlags( node );
+		OnDeserializing( node );
 
 		if ( node.TryGetPropertyValue( JsonKeys.Snapshot, out var snapshotNode ) && this is INetworkSnapshot sw )
 		{
@@ -153,6 +155,7 @@ public abstract partial class Component : BytePack.ISerializer
 		if ( jsonData is null )
 			return;
 
+		using var cpu = Profiler.ScopesActive ? ProfileCallbackScopes.ForType( GetType(), nameof( PostDeserialize ) ).Start() : default;
 		using var sceneScope = Scene.Push();
 
 		// Inject the host object into embedded Action Graphs
@@ -167,7 +170,7 @@ public abstract partial class Component : BytePack.ISerializer
 				//
 				// Except, during a network refresh with SkipNulls, a missing key means the sender had null for
 				// that property, so we explicitly clear it.
-				if ( !jsonData.ContainsKey( field.Name ) )
+				if ( !jsonData.TryGetPropertyValue( field.Name, out var v ) )
 				{
 					if ( _clearAbsentFields )
 					{
@@ -176,8 +179,7 @@ public abstract partial class Component : BytePack.ISerializer
 					continue;
 				}
 
-				// This also includes fields that are null
-				var v = jsonData[field.Name];
+				// This also includes fields that are null.
 
 				try
 				{
@@ -275,6 +277,12 @@ public abstract partial class Component : BytePack.ISerializer
 				{
 					prop.SetValue( this, value );
 				}
+			}
+			else if ( prop.Name == nameof( ModelRenderer.BodyGroups )
+				&& prop.MemberInfo.DeclaringType == typeof( ModelRenderer )
+				&& ModelRenderer.IsRoundedBodyGroupMask( node ) )
+			{
+				prop.SetValue( this, ulong.MaxValue );
 			}
 			else
 			{

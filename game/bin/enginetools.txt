@@ -72,10 +72,8 @@
 			m_bWaitForFinish = "0"
 			m_SupportedExts = 
 			[
-				"psd",
 				"tga",
 				"pfm",
-				"tif",
 			]
 			m_bIsPrimaryTool = true
 		},

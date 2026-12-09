@@ -38,8 +38,8 @@ public partial class ScriptLoadingTests
 			AsyncPump.RunSynchronously( async () =>
 			{
 				content = await WorkshopFileSystem.OpenInstalledAsync( 7001, folder, default );
-				var first = items.LoadAsync( 7001, Workshop.ItemType.Map, caller.Token );
-				var second = items.LoadAsync( 7001, Workshop.ItemType.Map );
+				var first = items.LoadAsync( 7001, "map", caller.Token );
+				var second = items.LoadAsync( 7001, "map" );
 				caller.Cancel();
 				await AssertWorkshopRequestCancelled( first );
 				Assert.IsFalse( installToken.IsCancellationRequested );
@@ -49,7 +49,7 @@ public partial class ScriptLoadingTests
 				Assert.AreSame( content, await second );
 				Assert.IsNotNull( items.Get( 7001 ) );
 				Assert.AreEqual( "content", mounted.ReadAllText( "content.txt" ) );
-				Assert.IsNull( await items.LoadAsync( 7001, Workshop.ItemType.Addon ) );
+				Assert.IsNull( await items.LoadAsync( 7001, "addon" ) );
 				Assert.IsFalse( items.HasFailures );
 				items.RemoveRequirement( 7001 );
 				Assert.AreEqual( 0, items.StringTable.Entries.Count );
@@ -94,7 +94,7 @@ public partial class ScriptLoadingTests
 			AsyncPump.RunSynchronously( async () =>
 			{
 				content = await WorkshopFileSystem.OpenInstalledAsync( 7002, folder, default );
-				var loading = items.LoadAsync( 7002, Workshop.ItemType.Map, caller.Token );
+				var loading = items.LoadAsync( 7002, "map", caller.Token );
 				if ( clearSession )
 				{
 					items.Clear();
@@ -146,7 +146,7 @@ public partial class ScriptLoadingTests
 			AsyncPump.RunSynchronously( async () =>
 			{
 				content = await WorkshopFileSystem.OpenInstalledAsync( 7003, folder, default );
-				items.StringTable.Set( "7003", new WorkshopItems.ItemInfo { Id = 7003, Type = Workshop.ItemType.Map, ResourcesReady = true } );
+				items.StringTable.Set( "7003", new WorkshopItems.ItemInfo { Id = 7003, TypeName = "map", ResourcesReady = true } );
 				var installing = items.InstallAsync( items.StringTable.Entries["7003"] );
 				var waiting = items.WaitForDownloadsAsync();
 				Assert.IsFalse( waiting.IsCompleted );
@@ -191,7 +191,7 @@ public partial class ScriptLoadingTests
 			context.FileMount = mounted;
 			AsyncPump.RunSynchronously( async () =>
 			{
-				items.StringTable.Set( "7004", new WorkshopItems.ItemInfo { Id = 7004, Type = Workshop.ItemType.Map } );
+				items.StringTable.Set( "7004", new WorkshopItems.ItemInfo { Id = 7004, TypeName = "map" } );
 				Assert.IsTrue( await items.InstallAsync( items.StringTable.Entries["7004"] ) );
 				Assert.IsNotNull( items.Get( 7004 ) );
 
@@ -199,7 +199,7 @@ public partial class ScriptLoadingTests
 				await resourceLock.WaitAsync();
 				try
 				{
-					var loading = items.LoadAsync( 7004, Workshop.ItemType.Map, caller.Token );
+					var loading = items.LoadAsync( 7004, "map", caller.Token );
 					Assert.IsFalse( loading.IsCompleted );
 					caller.Cancel();
 					await AssertWorkshopRequestCancelled( loading );
@@ -213,7 +213,7 @@ public partial class ScriptLoadingTests
 					resourceLock.Release();
 				}
 
-				content = await items.LoadAsync( 7004, Workshop.ItemType.Map );
+				content = await items.LoadAsync( 7004, "map" );
 				Assert.IsNotNull( content );
 				Assert.IsFalse( items.HasFailures );
 				Assert.IsFalse( items.HasPending );

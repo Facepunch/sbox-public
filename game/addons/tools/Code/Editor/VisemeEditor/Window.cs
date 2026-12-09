@@ -142,11 +142,7 @@ public class Window : DockWindow
 		if ( string.IsNullOrWhiteSpace( VisemeSelected ) )
 			return;
 
-		if ( !VisemeData.TryGetValue( VisemeSelected, out var morphs ) )
-		{
-			morphs = new Dictionary<string, float>();
-			VisemeData.Add( VisemeSelected, morphs );
-		}
+		var morphs = VisemeData.GetOrCreate( VisemeSelected );
 
 		if ( value == 0 )
 		{

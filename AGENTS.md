@@ -1,6 +1,6 @@
 # s&box — notes for AI coding agents
 
-s&box is a game engine built on Valve's Source 2 with a .NET 10 managed layer on top. This repo is the
+s&box is a game engine built on Valve's Source 2 with a .NET 11 managed layer on top. This repo is the
 **managed engine, editor, and tooling** in C#. The native C++ core is not here — `Setup.bat` (`./Setup.sh` on Linux and macOS)
 downloads prebuilt native binaries into `game/bin/win64/`, and the managed side calls into them through a
 generated interop layer (never hand-edit `Interop.*.cs` or anything under `obj/.generated/`).

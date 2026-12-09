@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 
 /// <summary>
 /// Payload for spawning a duplicator contraption.
@@ -26,6 +27,35 @@ public sealed class DuplicatorSpawner : ISpawner
 	public BuilderDupe.Contents BuilderBlocks => _builderBlocks ??= ReadObjects( BuilderDupe.Read );
 	private BuilderDupe.Contents _builderBlocks;
 	private (BuilderShapeKey Key, BBox Bounds)?[] _previewBlocks;
+	private ObjectInspection _inspection;
+
+	internal IDisposable InspectSerializedObjects()
+	{
+		if ( Json is null || _inspection is not null ) return null;
+
+		var inspection = new ObjectInspection( this );
+		return Interlocked.CompareExchange( ref _inspection, inspection, null ) is null ? inspection : null;
+	}
+
+	private sealed class ObjectInspection : IDisposable
+	{
+		private readonly DuplicatorSpawner _owner;
+		private JsonDocument _document;
+		public int ThreadId { get; }
+		public JsonElement Objects => GetObjectArray( _document ??= JsonDocument.Parse( _owner.Json ) );
+
+		public ObjectInspection( DuplicatorSpawner owner )
+		{
+			_owner = owner;
+			ThreadId = Environment.CurrentManagedThreadId;
+		}
+
+		public void Dispose()
+		{
+			if ( Interlocked.CompareExchange( ref _owner._inspection, null, this ) == this )
+				_document?.Dispose();
+		}
+	}
 
 	/// <summary>
 	/// Read the dupe's objects from its JSON text. Reading <see cref="Dupe"/> itself would create a node for every value
@@ -33,9 +63,15 @@ public sealed class DuplicatorSpawner : ISpawner
 	/// </summary>
 	public T ReadObjects<T>( Func<JsonElement, T> read )
 	{
+		if ( _inspection is { } inspection && inspection.ThreadId == Environment.CurrentManagedThreadId )
+			return read( inspection.Objects );
+
 		using var document = JsonDocument.Parse( Json ?? Sandbox.Json.Serialize( Dupe ) );
-		return read( document.RootElement.TryGetProperty( nameof( DuplicationData.Objects ), out var objects ) ? objects : default );
+		return read( GetObjectArray( document ) );
 	}
+
+	private static JsonElement GetObjectArray( JsonDocument document )
+		=> document.RootElement.TryGetProperty( nameof( DuplicationData.Objects ), out var objects ) ? objects : default;
 
 	public DuplicatorSpawner( DuplicationData dupe, string json, string name = null, string icon = null )
 	{
@@ -86,7 +122,8 @@ public sealed class DuplicatorSpawner : ISpawner
 			name = entry.GetMeta<string>( "name" );
 		}
 
-		Dupe = Sandbox.Json.Deserialize<DuplicationData>( json );
+		var storedDupe = await GameTask.RunInThreadAsync( () => Sandbox.Json.Deserialize<StoredDuplication>( json ) );
+		Dupe = storedDupe?.Resolve();
 		Json = json;
 		DisplayName = LocalizedText.Literal( name ) ?? "#spawner.duplication";
 
@@ -113,6 +150,51 @@ public sealed class DuplicatorSpawner : ISpawner
 		var dupe = Sandbox.Json.Deserialize<DuplicationData>( payload.Json );
 		return new DuplicatorSpawner( dupe, payload.Json, icon: payload.Icon );
 	}
+
+	// Keep model references as data until the load resumes on the main thread.
+	private sealed record StoredDuplication( JsonArray Objects, BBox Bounds, List<StoredPreviewModel> PreviewModels, List<string> Packages )
+	{
+		public DuplicationData Resolve() => new()
+		{
+			Objects = Objects,
+			Bounds = Bounds,
+			PreviewModels = ResolvePreviewModels(),
+			Packages = Packages
+		};
+
+		private List<DuplicationData.PreviewModel> ResolvePreviewModels()
+		{
+			if ( PreviewModels is null )
+				return null;
+
+			Dictionary<string, Model> modelsByPath = null;
+			var previews = new List<DuplicationData.PreviewModel>( PreviewModels.Count );
+			foreach ( var preview in PreviewModels )
+			{
+				Model model;
+				if ( preview.Model is JsonValue value && value.TryGetValue<string>( out var path ) && path is not null )
+				{
+					modelsByPath ??= new( StringComparer.Ordinal );
+					if ( !modelsByPath.TryGetValue( path, out model ) )
+					{
+						model = Sandbox.Json.FromNode<Model>( preview.Model );
+						if ( model is { IsError: false } )
+							modelsByPath.Add( path, model );
+					}
+				}
+				else
+				{
+					model = Sandbox.Json.FromNode<Model>( preview.Model );
+				}
+
+				previews.Add( new( model, preview.Transform, preview.Bones, preview.Bounds, preview.Builder ) );
+			}
+
+			return previews;
+		}
+	}
+
+	private record struct StoredPreviewModel( JsonNode Model, Transform Transform, Transform[] Bones, BBox Bounds, BuilderRecipe Builder = null );
 
 	private record DupeInfo( string Icon, string Json );
 
@@ -201,15 +283,32 @@ public sealed class DuplicatorSpawner : ISpawner
 		Game.ActiveScene.DebugOverlay.Model( Model.Cube, transform: box, overlay: false, materialOveride: downloadingMaterial );
 	}
 
+	// Parsed scalar nodes can deserialize from their existing JSON text without writing it again.
+	private static T ReadTransformValue<T>( JsonNode node, T fallback )
+	{
+		if ( node is null ) return fallback;
+		if ( node is JsonValue value && value.TryGetValue( out JsonElement element ) )
+			return element.Deserialize<T>();
+		return node.Deserialize<T>();
+	}
+
+	// IsValid stays true until queued destruction is processed, including during spawn callbacks.
+	internal static bool IsSpawnContextValid( Scene scene, Player player, Connection owner )
+		=> scene.IsValid() && !scene.IsDestroyed && Game.ActiveScene == scene
+			&& player.IsValid() && !player.GameObject.IsDestroyed && player.Scene == scene
+			&& owner is not null && player.Network.Owner == owner;
+
 	public async Task<List<GameObject>> Spawn( Transform transform, Player player )
 	{
+		var scene = Game.ActiveScene;
+		var owner = player.IsValid() ? player.Network.Owner : null;
+		if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
+
 		if ( BuilderBlocks.Keys.Count > 0 && BuilderBuildQueue.Current is { } queue )
 		{
-			var scene = Game.ActiveScene;
 			if ( !await queue.Prewarm( BuilderBlocks.Keys ) ) return new List<GameObject>();
-			if ( !player.IsValid() || !scene.IsValid() || Game.ActiveScene != scene ) return new List<GameObject>();
+			if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
 
-			var owner = player.Network.Owner;
 			if ( !BuilderPolicy.CanBuild( owner ) ) return new List<GameObject>();
 			if ( LimitsSystem.Get( scene ) is { } limits && !limits.CheckDupeLimits( owner, this ) ) return new List<GameObject>();
 		}
@@ -219,34 +318,52 @@ public sealed class DuplicatorSpawner : ISpawner
 		SceneUtility.MakeIdGuidsUnique( new JsonObject { [nameof( DuplicationData.Objects )] = objects } );
 
 		var results = new List<GameObject>();
+		var completed = false;
 
-		using ( Game.ActiveScene.BatchGroup() )
+		try
 		{
-			foreach ( var entry in objects )
+			using ( scene.BatchGroup() )
 			{
-				if ( entry is not JsonObject obj )
-					continue;
+				foreach ( var entry in objects )
+				{
+					if ( entry is not JsonObject obj )
+						continue;
 
-				var pos = entry["Position"]?.Deserialize<Vector3>() ?? default;
-				var rot = entry["Rotation"]?.Deserialize<Rotation>() ?? Rotation.Identity;
-				var scl = entry["Scale"]?.Deserialize<Vector3>() ?? Vector3.One;
+					if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
 
-				var world = transform.ToWorld( new Transform( pos, rot ) );
-				world.Scale = scl;
+					var position = ReadTransformValue( entry["Position"], default( Vector3 ) );
+					var rotation = ReadTransformValue( entry["Rotation"], Rotation.Identity );
+					var scale = ReadTransformValue( entry["Scale"], Vector3.One );
 
-				var go = new GameObject( false );
-				go.Deserialize( obj, new GameObject.DeserializeOptions { TransformOverride = world } );
+					var world = transform.ToWorld( new Transform( position, rotation ) );
+					world.Scale = scale;
 
-				Ownable.Set( go, player.Network.Owner );
-				go.NetworkSpawn( true, null );
+					var go = new GameObject( scene, false );
+					results.Add( go );
+					go.Deserialize( obj, new GameObject.DeserializeOptions { TransformOverride = world } );
 
-				results.Add( go );
+					if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
+					if ( !go.IsValid() || go.IsDestroyed ) continue;
+
+					Ownable.Set( go, owner );
+					go.NetworkSpawn( true, null );
+				}
 			}
+
+			// Enable and network callbacks can run as the batch is disposed, after the last root.
+			if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
+			if ( BuilderBlocks.Count > 0 )
+				LimitsSystem.Get( scene )?.TrackNow( owner, results );
+
+			completed = true;
+			return results;
 		}
-
-		if ( BuilderBlocks.Count > 0 )
-			LimitsSystem.Get( Game.ActiveScene )?.TrackNow( player.Network.Owner, results );
-
-		return results;
+		finally
+		{
+			// An interrupted paste owns its partial results, including a root whose Deserialize failed.
+			if ( !completed )
+				foreach ( var go in results )
+					if ( go.IsValid() && !go.IsDestroyed ) go.Destroy();
+		}
 	}
 }

@@ -44,7 +44,7 @@ invalidates the binary pairing.
 
 ## inherit and skipall
 
-Several defs can cover overlapping native code. `tools.def` builds on `engine.def`:
+A manifest run resolves each canonical definition path once. Several defs can cover overlapping native code. `tools.def` builds on `engine.def`:
 
 ```
 ident "tools"

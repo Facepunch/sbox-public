@@ -1,7 +1,7 @@
 {
   "publish": {
     "Allowed": true,
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Airduct a transition 64x4",
       "Type": "model",
@@ -18,7 +18,6 @@
       "PackageReferences": null,
       "EditorReferences": null,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/airducts/airduct_a_transition_64x4.vmdl"
       }
     }
   },

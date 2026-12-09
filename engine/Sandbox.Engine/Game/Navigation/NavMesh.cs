@@ -63,6 +63,7 @@ public sealed partial class NavMesh : IDisposable
 		queryPool.Clear();
 		ReadLinkEnds();
 		DestroyGeneratedLinks();
+		ReleaseBuilders();
 	}
 
 	/// <summary>
@@ -108,9 +109,9 @@ public sealed partial class NavMesh : IDisposable
 	public bool IncludeKeyframedBodies { get; set; } = true;
 
 	/// <summary>
-	/// Don't include these bodies in the generation
+	/// Don't include these bodies in the generation. Bodies tagged nonav are left out by default.
 	/// </summary>
-	public TagSet ExcludedBodies { get; set; } = new();
+	public TagSet ExcludedBodies { get; set; } = new( ["nonav"] );
 
 	/// <summary>
 	/// If any, we'll only include bodies with this tag
@@ -277,11 +278,13 @@ public sealed partial class NavMesh : IDisposable
 	{
 		static float Clamp( float value, float min, float max ) => value >= min ? MathF.Min( value, max ) : min;
 
+		// No step higher than the agent
+		float height = Clamp( AgentHeight, CellHeight, 32767 * CellHeight );
 		return NavSettings.Create( new NavSettingsDesc
 		{
-			AgentHeight = Clamp( AgentHeight, CellHeight, 32767 * CellHeight ),
+			AgentHeight = height,
 			AgentRadius = Clamp( AgentRadius, 0, 127 * CellSize ),
-			AgentClimb = Clamp( AgentStepSize, 0, 32767 * CellHeight ),
+			AgentClimb = Clamp( AgentStepSize, 0, height ),
 			AgentMaxSlope = Clamp( AgentMaxSlope, 0, 90 ),
 			CellSize = CellSize,
 			CellHeight = CellHeight,
@@ -334,7 +337,9 @@ public sealed partial class NavMesh : IDisposable
 
 		Retarget();
 		UpdateBounds( world );
-		MarkDirty( CalculateMinMaxTileCoords( Bounds ) );
+		var tiles = CalculateMinMaxTileCoords( Bounds );
+		UnloadOutside( Target, tiles );
+		MarkDirty( tiles );
 
 		IsDirty = false;
 	}
@@ -402,8 +407,10 @@ public sealed partial class NavMesh : IDisposable
 			bakedTiles = null;
 			UpdateBounds( world );
 
+			var tiles = CalculateMinMaxTileCoords( Bounds );
+			UnloadOutside( Target, tiles );
 			var waiting = new List<(int X, int Y)>();
-			MarkDirty( CalculateMinMaxTileCoords( Bounds ), waiting, world: world );
+			MarkDirty( tiles, waiting, world: world );
 			await BuildTiles( world, waiting );
 		}
 		finally

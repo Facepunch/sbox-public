@@ -1,16 +1,15 @@
 using Sandbox.Physics;
 
 /// <summary>
-/// Moves a rigidbody towards a target transform through a control joint, the way the physgun holds things.
-/// Only the instance that simulates the body can move it, so run this there
+/// Moves a held rigidbody with a control joint on the instance simulating it.
 /// </summary>
 public sealed class PhysicsHold
 {
 	const float MaxLinearAcceleration = 700000.0f;
 
 	Sandbox.Physics.ControlJoint _joint;
-	PhysicsBody _body;
-	Vector3 _massCenterOffset;
+	PhysicsBody _anchor;
+	Vector3 _anchorOffset;
 
 	/// <summary>
 	/// True while there's a joint holding a body.
@@ -18,44 +17,66 @@ public sealed class PhysicsHold
 	public bool IsHolding => _joint is not null;
 
 	/// <summary>
-	/// Starts holding <paramref name="body"/> by <paramref name="grabPoint"/>, in world space. Does nothing if we're already holding.
-	/// Lower <paramref name="damping"/> follows the target more tightly, 1 is critically damped.
+	/// Grab <paramref name="body"/> at a world-space point. A damping ratio of 1 is critically damped.
+	/// Beam grabs let light bodies pivot around the grab point.
 	/// </summary>
-	public void Hold( Rigidbody body, Vector3 grabPoint, float damping = 4.0f )
+	public void Hold( Rigidbody body, Vector3 grabPoint, float damping = 4.0f, bool beam = false )
 	{
 		if ( IsHolding ) return;
 
 		var physicsBody = body.PhysicsBody;
-		_body ??= new PhysicsBody( physicsBody.World ) { BodyType = PhysicsBodyType.Keyframed, AutoSleep = false };
+		var mass = physicsBody.Mass;
+		var localGrab = body.WorldTransform.WithScale( 1.0f ).PointToLocal( grabPoint );
+		var localAnchor = beam ? localGrab : physicsBody.LocalMassCenter;
 
-		var bodyTransform = body.WorldTransform.WithScale( 1.0f );
-		_massCenterOffset = physicsBody.LocalMassCenter - bodyTransform.PointToLocal( grabPoint );
+		// Keep the grip on the hit point, but let lighter bodies turn more freely.
+		// Keep enough stiffness to rotate a light body under load.
+		var angularFrequency = beam ? Math.Clamp( mass, 12f, 32f ) : 64f;
+		var accelerationScale = beam ? 1f / MathF.Sqrt( Math.Clamp( mass, 1f, 1600f ) ) : 1f;
+		var linearFrequency = 32f * MathF.Sqrt( accelerationScale );
+		var acceleration = MaxLinearAcceleration * accelerationScale;
 
-		var point1 = new PhysicsPoint( _body );
-		var point2 = new PhysicsPoint( physicsBody, physicsBody.LocalMassCenter );
-		var maxForce = physicsBody.Mass * MaxLinearAcceleration;
+		// Start at the prop so the first move doesn't sweep from the world origin.
+		_anchorOffset = localAnchor - localGrab;
+		var transform = physicsBody.Transform;
+		_anchor = new PhysicsBody( physicsBody.World )
+		{
+			BodyType = PhysicsBodyType.Keyframed,
+			AutoSleep = false,
+			UseController = beam,
+			Transform = transform.WithPosition( transform.PointToWorld( localAnchor ) )
+		};
 
 		var inertia = physicsBody.Inertia;
-		var maxTorque = MaxLinearAcceleration * MathF.Sqrt( physicsBody.Mass * MathF.Max( inertia.x, MathF.Max( inertia.y, inertia.z ) ) );
+		var maxInertia = MathF.Max( inertia.x, MathF.Max( inertia.y, inertia.z ) );
+		var maxTorque = acceleration * MathF.Sqrt( mass * maxInertia );
 
-		_joint = PhysicsJoint.CreateControl( point1, point2 );
-		_joint.LinearSpring = new PhysicsSpring( 32, damping, maxForce );
-		_joint.AngularSpring = new PhysicsSpring( 64, damping, maxTorque );
+		_joint = PhysicsJoint.CreateControl( new PhysicsPoint( _anchor ), new PhysicsPoint( physicsBody, localAnchor ) );
+		_joint.LinearSpring = new PhysicsSpring( linearFrequency, damping, mass * acceleration );
+		_joint.AngularSpring = new PhysicsSpring( angularFrequency, damping, maxTorque );
 	}
 
+	/// <summary>
+	/// Move the anchor so the grabbed point follows the target.
+	/// </summary>
 	public void Move( Transform target )
 	{
-		if ( _body is null ) return;
-		_body.Transform = target.WithPosition( target.PointToWorld( _massCenterOffset ) );
+		if ( _anchor is null ) return;
+
+		var position = target.PointToWorld( _anchorOffset );
+		_anchor.Move( target.WithPosition( position ), Time.Delta );
 	}
 
+	/// <summary>
+	/// Remove the joint and its keyframed anchor, leaving the held body free to move.
+	/// </summary>
 	public void Release()
 	{
 		_joint?.Remove();
 		_joint = null;
 
-		_body?.Remove();
-		_body = null;
+		_anchor?.Remove();
+		_anchor = null;
 	}
 
 	public static Rotation Stabilize( Rotation rotation )

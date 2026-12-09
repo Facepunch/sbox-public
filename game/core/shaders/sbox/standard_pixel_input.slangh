@@ -1,0 +1,9 @@
+// Detail UVs precede system values in PS_INPUT. TEXCOORD14 and above are available to the shader.
+
+#if S_DETAIL_TEXTURE
+	float2 vDetailTextureCoords : TEXCOORD13;
+#endif
+
+#include "sbox/pixel_input.slangh"
+
+#define SHARED_STANDARD_PS_INPUT_DEFINED

@@ -9,6 +9,7 @@ namespace Sandbox;
 public sealed class PhysicsGroupDescription : Resource
 {
 	CPhysicsData _native;
+	internal CPhysicsData Native => _native;
 
 	public override bool IsValid => _native.IsValid;
 
@@ -132,8 +133,14 @@ public sealed class PhysicsGroupDescription : Resource
 		if ( Game.Resources.TryGet<PhysicsGroupDescription>( path, out var cached ) )
 			return cached;
 
-		return FromNative( NativeGlue.Resources.GetPhysics( path, id.Guid ?? Guid.Empty ) );
+		CPhysicsData native;
+		using ( CpuNativeLoad.Start() ) native = NativeGlue.Resources.GetPhysics( path, id.Guid ?? Guid.Empty );
+		using var cpu = CpuWrap.Start();
+		return FromNative( native );
 	}
+
+	static readonly ProfileScope CpuNativeLoad = new( "PhysicsGroupDescription.NativeLoad" );
+	static readonly ProfileScope CpuWrap = new( "PhysicsGroupDescription.Wrap" );
 
 	internal void Dispose()
 	{
@@ -224,6 +231,7 @@ public sealed class PhysicsGroupDescription : Resource
 		Hinge,
 		Slider,
 		Fixed,
+		Filter,
 	}
 
 	public sealed class Joint
@@ -239,7 +247,7 @@ public sealed class PhysicsGroupDescription : Resource
 		public Transform Frame1 => native.m_Frame1;
 		public Transform Frame2 => native.m_Frame2;
 
-		public bool EnableCollision => native.m_bEnableCollision;
+		public bool EnableCollision => Type != JointType.Filter && native.m_bEnableCollision;
 
 		public bool EnableLinearLimit => native.m_bEnableLinearLimit;
 		public bool EnableLinearMotor => native.m_bEnableLinearMotor;
@@ -292,6 +300,7 @@ public sealed class PhysicsGroupDescription : Resource
 				PhysicsJointType.SPHERICAL_JOINT or PhysicsJointType.CONICAL_JOINT or PhysicsJointType.QUAT_ORTHOTWIST_JOINT => JointType.Ball,
 				PhysicsJointType.REVOLUTE_JOINT => JointType.Hinge,
 				PhysicsJointType.PRISMATIC_JOINT => JointType.Slider,
+				PhysicsJointType.FILTER_JOINT => JointType.Filter,
 				PhysicsJointType.WELD_JOINT => JointType.Fixed,
 				_ => throw new ArgumentOutOfRangeException( nameof( type ), $"Unhandled joint type: {type}" )
 			};

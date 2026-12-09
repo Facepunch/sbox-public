@@ -2,7 +2,7 @@
   "Images": null,
   "Sequences": [
     {
-      "Source": "textures/beams/beam_generic_3.psd",
+      "Source": "textures/beams/beam_generic_3.png",
       "IsLooping": false,
       "FlipBook": false,
       "Columns": 0,

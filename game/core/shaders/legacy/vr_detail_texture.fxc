@@ -1,0 +1,2 @@
+// vr_detail_texture.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/detail_texture.slangh.
+#include "sbox/detail_texture.slangh"

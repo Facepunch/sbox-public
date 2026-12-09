@@ -20,7 +20,7 @@
         "__guid": "83139adb-598b-449c-acc2-70671e2e7c13",
         "__enabled": true,
         "Flags": 0,
-        "BodyGroups": 36896,
+        "BodyGroups": 589856,
         "Health": 0,
         "IsStatic": false,
         "MaterialGroup": "female_skin_dark",
@@ -50,7 +50,7 @@
           "Parameters": {}
         },
         "AnimationGraph": null,
-        "BodyGroups": 36896,
+        "BodyGroups": 589856,
         "BoneMergeTarget": null,
         "CreateAttachments": false,
         "CreateBoneObjects": false,

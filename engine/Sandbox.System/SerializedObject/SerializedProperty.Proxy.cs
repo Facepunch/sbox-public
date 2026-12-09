@@ -13,6 +13,10 @@ public abstract partial class SerializedProperty
 		public override bool IsProperty => ProxyTarget.IsProperty;
 		public override bool IsField => ProxyTarget.IsField;
 		public override bool IsMethod => ProxyTarget.IsMethod;
+
+		/// <inheritdoc />
+		public override string RequiredParameterName => ProxyTarget.RequiredParameterName;
+
 		public override string Name => ProxyTarget.Name;
 		public override string DisplayName => ProxyTarget.DisplayName;
 		public override string Description => ProxyTarget.Description;

@@ -353,6 +353,44 @@ public class TerrainComponentTest
 	}
 
 	/// <summary>
+	/// Clipmap settings written to an enabled terrain that has no storage yet - as a scene's terrain deserializes, its
+	/// clipmap settings before its storage - are kept without making a clipmap (which threw reading the missing storage).
+	/// Once it has storage, a setting rebuilds the clipmap it made.
+	/// </summary>
+	[TestMethod]
+	public void ClipmapSettingsBeforeStorageMakeNoClipmap()
+	{
+		TestGraphics.Require();
+
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var baseline = scene.SceneWorld.SceneObjects.Count();
+		var go = scene.CreateObject();
+		var terrain = go.Components.Create<Terrain>();
+		Assert.IsTrue( terrain.Active );
+		Assert.IsNull( terrain.Storage );
+
+		terrain.ClipMapLodLevels = 4;
+		terrain.ClipMapLodExtentTexels = 128;
+		terrain.SubdivisionFactor = 2;
+
+		Assert.AreEqual( 4, terrain.ClipMapLodLevels );
+		Assert.AreEqual( 128, terrain.ClipMapLodExtentTexels );
+		Assert.AreEqual( 2, terrain.SubdivisionFactor );
+		Assert.AreEqual( baseline, scene.SceneWorld.SceneObjects.Count(), "no clipmap without storage" );
+
+		terrain.Storage = CreateSmallStorage();
+		Assert.AreEqual( baseline + 1, scene.SceneWorld.SceneObjects.Count(), "the clipmap, once there's storage" );
+
+		terrain.ClipMapLodLevels = 5;
+		Assert.AreEqual( baseline + 1, scene.SceneWorld.SceneObjects.Count(), "a setting rebuilds the one clipmap" );
+
+		go.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
 	/// Terrain component configuration - collision switch, clipmap settings, shadow mode,
 	/// material override and inherited collider surface overrides - survives a GameObject
 	/// serialize/deserialize round trip, including the disabled state. The storage was
@@ -394,6 +432,40 @@ public class TerrainComponentTest
 
 		clone.Destroy();
 		scene.ProcessDeletes();
+	}
+
+	/// <summary>
+	/// Cloning in the editor deep-copies embedded storage, and the copy gets its own maps.
+	/// </summary>
+	[TestMethod]
+	public void EditorCloneCopiesEmbeddedStorageMaps()
+	{
+		var isEditor = typeof( Application ).GetProperty( nameof( Application.IsEditor ) );
+		var wasEditor = Application.IsEditor;
+		var scene = new Scene();
+		try
+		{
+			isEditor.SetValue( null, true );
+			using var sceneScope = scene.Push();
+
+			var storage = CreateSmallStorage();
+			Array.Fill( storage.HeightMap, (ushort)1234 );
+			storage.EmbeddedResource = new Sandbox.Resources.EmbeddedResource { ResourceCompiler = "embed" };
+
+			var go = scene.CreateObject();
+			go.Components.Create<Terrain>().Storage = storage;
+
+			var copy = go.Clone().Components.Get<Terrain>().Storage;
+			storage.HeightMap[0] = 1;
+
+			Assert.AreNotSame( storage, copy );
+			Assert.AreEqual( 1234, copy.HeightMap[0] );
+		}
+		finally
+		{
+			isEditor.SetValue( null, wasEditor );
+			scene.Destroy();
+		}
 	}
 
 	/// <summary>
@@ -805,7 +877,7 @@ public class TerrainComponentTest
 	}
 
 	/// <summary>
-	/// The local frustum test should match testing the box's eight world-space corners against the world planes.
+	/// The local cull planes should classify a box the same way the world planes classify its eight world-space corners.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "perspective" )]
@@ -819,9 +891,11 @@ public class TerrainComponentTest
 		Plane[] planes = [frustum.RightPlane, frustum.LeftPlane, frustum.TopPlane, frustum.BottomPlane, frustum.NearPlane, frustum.FarPlane];
 
 		int visible = 0, hidden = 0;
+		var localPlanes = new Plane[6];
 		foreach ( var transform in CullTransforms )
 		{
-			var local = TerrainClipmapSceneObject.ToLocal( frustum, transform );
+			TerrainClipmapCuller.ToLocalPlanes( frustum, transform, localPlanes );
+			var local = new Frustum( localPlanes[1], localPlanes[0], localPlanes[2], localPlanes[3], localPlanes[4], localPlanes[5] );
 
 			for ( int i = 0; i < 4000; i++ )
 			{
@@ -849,5 +923,53 @@ public class TerrainComponentTest
 		}
 
 		Assert.IsTrue( visible > 1000 && hidden > 1000, $"visible {visible}, hidden {hidden}" );
+	}
+
+	/// <summary>
+	/// The editor writes a terrain only when its maps changed, so every way they change has to move MapsRevision:
+	/// an edit in place, a map replaced (import), a resolution change. Reading must not.
+	/// </summary>
+	[TestMethod]
+	public void MapChangesMoveMapsRevision()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var storage = CreateSmallStorage();
+		var go = scene.CreateObject();
+		var terrain = go.Components.Create<Terrain>( false );
+		terrain.Storage = storage;
+		terrain.Enabled = true;
+
+		var region = new RectInt( 0, 0, 64, 64 );
+
+		var unchanged = storage.MapsRevision;
+		terrain.UpdateCollision( Terrain.SyncFlags.Height, region );
+		Assert.AreEqual( unchanged, storage.MapsRevision, "Updating collision doesn't change the maps" );
+
+		storage.HeightMap[^1] = ushort.MaxValue;
+		terrain.ApplyStorageChanges( Terrain.SyncFlags.Height, region );
+		Assert.AreNotEqual( unchanged, storage.MapsRevision, "An edit applied in place has to move the revision" );
+
+		var edited = storage.MapsRevision;
+		storage.HeightMap = new ushort[storage.Resolution * storage.Resolution];
+		Assert.AreNotEqual( edited, storage.MapsRevision, "Replacing the heightmap (import) has to move the revision" );
+
+		var imported = storage.MapsRevision;
+		storage.ControlMap = new uint[storage.Resolution * storage.Resolution];
+		Assert.AreNotEqual( imported, storage.MapsRevision, "Replacing the control map has to move the revision" );
+
+		var painted = storage.MapsRevision;
+		storage.SetResolution( 128 );
+		Assert.AreNotEqual( painted, storage.MapsRevision, "A resolution change reallocates the maps" );
+
+		// Reading the maps is not a change
+		var read = storage.MapsRevision;
+		_ = storage.HeightMap[0];
+		_ = storage.ControlMap[0];
+		Assert.AreEqual( read, storage.MapsRevision, "Reading the maps doesn't count as changing them" );
+
+		go.Destroy();
+		scene.ProcessDeletes();
 	}
 }

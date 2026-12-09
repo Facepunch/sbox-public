@@ -1,4 +1,4 @@
-﻿using NativeEngine;
+using NativeEngine;
 using Sandbox.Rendering;
 
 namespace Sandbox;
@@ -22,10 +22,17 @@ public sealed partial class SceneWorld : IHandle
 	internal HashSet<SceneLight> InternalSceneLights { get; } = new();
 
 	/// <summary>
-	/// Told about every change to this world's scene objects - the managed scene renderer's mirror of it, when
-	/// <c>r_managed_scene</c> is on. Null otherwise.
+	/// What this world draws as on Borealis, once a camera has drawn it: its objects make and write their own render objects
+	/// (<see cref="SceneObject.OwnsRenderObject"/>) and its lighting there. Null before, and in a process without Borealis.
 	/// </summary>
-	internal Rendering.ISceneObjectListener ChangeListener { get; set; }
+	internal Rendering.ISceneWorldRender Render { get; set; }
+
+	/// <summary>
+	/// Whether this is a native tool's world (Hammer's, ModelDoc's), polled and written by the views that draw it on the main
+	/// thread, while native keeps its objects alive: never at the sync point (<see cref="Rendering.RenderSync.Run"/>), at some
+	/// other moment in the frame, when native may have destroyed objects whose changes wait.
+	/// </summary>
+	internal bool WrittenByItsViews { get; set; }
 
 	internal event Action<SceneWorld> Destroyed;
 
@@ -57,9 +64,38 @@ public sealed partial class SceneWorld : IHandle
 		FogVolumes.RemoveAt( FogVolumes.Count - 1 );
 		FogVolumesVersion++;
 	}
+
+	internal void FogVolumeChanged() => FogVolumesVersion++;
+
+	/// <summary>
+	/// This world's culling boxes (<see cref="SceneCullingBox"/>), which hide its objects in every view of it.
+	/// <see cref="CullingBoxesVersion"/> goes up with every change.
+	/// </summary>
+	internal List<SceneCullingBox> CullingBoxes { get; } = new();
+
+	/// <summary>
+	/// Goes up whenever <see cref="CullingBoxes"/> changes, or one of them does.
+	/// </summary>
+	internal int CullingBoxesVersion { get; private set; }
+
+	internal void AddCullingBox( SceneCullingBox box )
+	{
+		CullingBoxes.Add( box );
+		CullingBoxesVersion++;
+	}
+
+	internal void RemoveCullingBox( SceneCullingBox box )
+	{
+		if ( CullingBoxes.Remove( box ) ) CullingBoxesVersion++;
+	}
+
+	internal void CullingBoxChanged() => CullingBoxesVersion++;
+
 	internal HashSet<SceneMap> InternalSceneMaps { get; set; } = new();
+
+	/// <summary>Changes whenever a map is added or removed, so a view of the world knows to look at <see cref="InternalSceneMaps"/> again.</summary>
+	internal int MapsVersion { get; private set; }
 	internal HashSet<SceneSkybox3D> InternalSkyboxWorlds { get; set; } = new();
-	internal IPVS ActivePVS { get; private set; }
 
 	/// <summary>
 	/// List of scene objects belonging to this scene world.
@@ -70,11 +106,33 @@ public sealed partial class SceneWorld : IHandle
 		{
 			lock ( InternalSceneObjects )
 			{
-				return InternalSceneObjects
-								.Where( x => x.IsValid() )
-								.ToArray(); // Ha Ha I bet no-one ever notices this
+				return _sceneObjects ??= Array.AsReadOnly( SceneObjectArray );
 			}
 		}
+	}
+
+	/// <summary>
+	/// The valid objects, kept until one is made or deleted. Never written to once made: safe to walk on any thread
+	/// without the lock.
+	/// </summary>
+	internal SceneObject[] SceneObjectArray
+	{
+		get
+		{
+			lock ( InternalSceneObjects )
+			{
+				return _sceneObjectArray ??= InternalSceneObjects.Where( x => x.IsValid() ).ToArray();
+			}
+		}
+	}
+
+	SceneObject[] _sceneObjectArray;
+	System.Collections.ObjectModel.ReadOnlyCollection<SceneObject> _sceneObjects;
+
+	internal void InvalidateSceneObjects()
+	{
+		_sceneObjects = null;
+		_sceneObjectArray = null;
 	}
 
 	/// <summary>
@@ -95,17 +153,18 @@ public sealed partial class SceneWorld : IHandle
 
 	#region IHandle
 	//
-	// A pointer to the actual native object
+	// No native world stands behind it: a native tool's world is found by the index it was registered under (ToolHandle)
 	//
-	internal ISceneWorld native;
-
-	//
-	// IHandle implementation
-	//
-	void IHandle.HandleInit( IntPtr ptr ) => OnNativeInit( ptr );
-	void IHandle.HandleDestroy() => OnNativeDestroy();
-	bool IHandle.HandleValid() => !native.IsNull;
+	void IHandle.HandleInit( IntPtr ptr ) { }
+	void IHandle.HandleDestroy() => Destroy();
+	bool IHandle.HandleValid() => _alive;
 	#endregion
+
+	/// <summary>From made until deleted.</summary>
+	bool _alive;
+
+	/// <summary>The index a native tool keeps this world by (<see cref="ForTool"/>), else 0.</summary>
+	internal int ToolHandle { get; private set; }
 
 	/// <summary>
 	/// If a world is transient, it means it was created by game code, and should
@@ -115,16 +174,22 @@ public sealed partial class SceneWorld : IHandle
 	/// </summary>
 	internal bool IsTransient { get; set; }
 
-	internal SceneWorld( HandleCreationData _ ) { }
-
 	public SceneWorld()
 	{
 		IsTransient = true;
+		_alive = true;
+		All.Add( this );
+	}
 
-		using ( var h = IHandle.MakeNextHandle( this ) )
-		{
-			CSceneSystem.CreateWorld( "World Debug Name" );
-		}
+	/// <summary>
+	/// A native tool's world (<c>IToolSceneHost::CreateWorld</c>), kept by the index native code holds
+	/// (<see cref="ToolHandle"/>) until the tool destroys it (<see cref="Destroy"/>).
+	/// </summary>
+	internal static SceneWorld ForTool()
+	{
+		var world = new SceneWorld { IsTransient = false };
+		world.ToolHandle = HandleIndex.Register( world );
+		return world;
 	}
 
 	/// <summary>
@@ -133,7 +198,16 @@ public sealed partial class SceneWorld : IHandle
 	public void Delete()
 	{
 		if ( !IsTransient ) return;
-		if ( !native.IsValid ) return;
+		Destroy();
+	}
+
+	/// <summary>
+	/// Gone, with its maps and every object still in it: <see cref="Delete"/> for a world game code made, or a native tool
+	/// destroying its world.
+	/// </summary>
+	internal void Destroy()
+	{
+		if ( !_alive ) return;
 
 		// Delete rather than detach, a map outliving its scene world would later tear down objects that are already gone
 		foreach ( var map in InternalSceneMaps.ToArray() )
@@ -143,25 +217,17 @@ public sealed partial class SceneWorld : IHandle
 
 		InternalSceneMaps.Clear();
 
-		Rendering.ManagedSceneRendering.Forget( this );
-		CSceneSystem.DestroyWorld( this );
-		native = IntPtr.Zero;
-		ActivePVS = default;
-		All.Remove( this );
-		NotifyDestroyed();
-	}
+		RunQueuedDeletes();
 
-	internal void OnNativeInit( ISceneWorld ptr )
-	{
-		All.Add( this );
-		native = ptr;
-	}
+		// Its objects go with it
+		SceneObject[] remaining;
+		lock ( InternalSceneObjects ) remaining = InternalSceneObjects.ToArray();
+		foreach ( var sceneObject in remaining ) sceneObject.Destroyed();
 
-	internal void OnNativeDestroy()
-	{
-		Rendering.ManagedSceneRendering.Forget( this );
-		native = IntPtr.Zero;
-		ActivePVS = default;
+		Rendering.SceneRenderer.Forget( this );
+		_alive = false;
+		if ( ToolHandle != 0 ) HandleIndex.Unregister( ToolHandle );
+		ToolHandle = 0;
 		All.Remove( this );
 		NotifyDestroyed();
 	}
@@ -179,53 +245,80 @@ public sealed partial class SceneWorld : IHandle
 	/// </summary>
 	public void DeletePendingObjects()
 	{
-		if ( !native.IsValid ) return;
-		native.DeleteEndOfFrameObjects();
+		if ( !_alive ) return;
+		RunQueuedDeletes();
+	}
+
+	/// <summary>Objects deleted (<see cref="SceneObject.Delete"/>) whose world's deletes haven't run yet.</summary>
+	readonly List<SceneObject> queuedDeletes = new();
+
+	internal void QueueDelete( SceneObject sceneObject )
+	{
+		lock ( queuedDeletes ) queuedDeletes.Add( sceneObject );
+		lock ( InternalSceneObjects ) InvalidateSceneObjects();
 	}
 
 	/// <summary>
-	/// Flush all system-wide queued scene object and world deletes.
-	/// Normally processed at end-of-frame by FinishRenderingViews,
-	/// but during shutdown no frame runs so we must flush manually.
+	/// Take the objects deleted since the last run out of this world and its renderer.
 	/// </summary>
-	internal static void FlushQueuedDeletes()
+	void RunQueuedDeletes()
 	{
-		CSceneSystem.PerformEndOfFrameDeletes();
+		SceneObject[] deleted;
+		lock ( queuedDeletes )
+		{
+			if ( queuedDeletes.Count == 0 ) return;
+			deleted = queuedDeletes.ToArray();
+			queuedDeletes.Clear();
+
+			// One deleted while the render thread draws the frame handed over with it stays for that frame's drawing, until the
+			// next run after it's drawn (SceneObject.DeletedEpoch)
+			if ( Rendering.RenderSync.RenderThreadDrawing )
+			{
+				var epoch = Rendering.RenderSync.Epoch;
+				int kept = 0;
+				for ( int i = 0; i < deleted.Length; i++ )
+				{
+					if ( deleted[i].DeletedEpoch == epoch ) queuedDeletes.Add( deleted[i] );
+					else deleted[kept++] = deleted[i];
+				}
+
+				if ( kept < deleted.Length ) Array.Resize( ref deleted, kept );
+			}
+		}
+
+		foreach ( var sceneObject in deleted ) sceneObject.Destroyed();
+	}
+
+	[ThreadStatic] static List<SceneWorld> deleteScratch;
+
+	/// <summary>
+	/// The frame's end: every world's deleted objects leave it, whether or not anything called <see cref="DeletePendingObjects"/>
+	/// (a native view once ran each drawn world's; nothing draws natively now, so a world nobody flushed kept them).
+	/// </summary>
+	internal static void RunEndOfFrameDeletes()
+	{
+		// Taken out while in use so a nested flush makes its own; a snapshot, as deleting may change All
+		var worlds = deleteScratch ?? new List<SceneWorld>();
+		deleteScratch = null;
+
+		foreach ( var world in All )
+		{
+			bool any;
+			lock ( world.queuedDeletes ) any = world.queuedDeletes.Count > 0;
+			if ( any ) worlds.Add( world );
+		}
+
+		foreach ( var world in worlds ) world.DeletePendingObjects();
+
+		worlds.Clear();
+		deleteScratch = worlds;
 	}
 
 	/// <summary>
-	/// This finishes any loads and actually spawns the world sceneobjects
+	/// Flush all system-wide queued scene object deletes.
+	/// Normally processed at the frame's end, but during shutdown no frame runs so we must flush manually.
 	/// </summary>
-	internal void UpdateObjectsForRendering( Vector3 eyePos = default, float farPlane = 5000.0f )
-	{
-		if ( InternalSceneMaps is null || InternalSceneMaps.Count == 0 )
-			return;
-
-		foreach ( var map in InternalSceneMaps )
-		{
-			if ( !IsFirstMapInWorldGroup( map ) )
-				continue;
-
-			g_pWorldRendererMgr.UpdateObjectsForRendering( map.WorldGroup, eyePos, 1.0f, farPlane );
-		}
-
-		// If we have a 3D skybox, update its objects too
-		foreach ( var world in InternalSkyboxWorlds )
-		{
-			world?.SkyboxWorld.UpdateObjectsForRendering( world.Origin, farPlane );
-		}
-	}
-
-	bool IsFirstMapInWorldGroup( SceneMap map )
-	{
-		foreach ( var other in InternalSceneMaps )
-		{
-			if ( other == map ) return true;
-			if ( other.WorldGroup == map.WorldGroup ) return false;
-		}
-
-		return true;
-	}
+	internal static void FlushQueuedDeletes() => RunEndOfFrameDeletes();
 
 	/// <summary>
 	/// Add a scenemap to this world
@@ -239,17 +332,8 @@ public sealed partial class SceneWorld : IHandle
 				Log.Warning( "Couldn't add sceneMap" );
 			}
 
-			// If the PVS data is valid - then apply it to this world
-			// We need to be careful that the pvs doesn't get deleted
-			// because this will be a hanging pointer. 
-			// I think it would be better to wrap it in a c# object and
-			// only delete when it gets garbage collected
-			if ( sceneMap.PVS.IsValid )
-			{
-				//Log.Info( $"{this} - SET PVS from {sceneMap}" );
-				native.SetPVS( sceneMap.PVS );
-				ActivePVS = sceneMap.PVS;
-			}
+			// No PVS is set (owner, 2026-11-18): maps don't build one
+			MapsVersion++;
 		}
 	}
 
@@ -263,14 +347,7 @@ public sealed partial class SceneWorld : IHandle
 				Log.Warning( "Couldn't remove sceneMap" );
 			}
 
-			if ( ActivePVS == sceneMap.PVS )
-			{
-				if ( !native.IsNull )
-				{
-					native.SetPVS( default );
-				}
-				ActivePVS = default;
-			}
+			MapsVersion++;
 		}
 	}
 }

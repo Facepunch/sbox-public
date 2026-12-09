@@ -312,6 +312,7 @@ internal sealed class OrientationGizmoSceneObject : SceneCustomObject
 	private List<Primitive> _build = new();
 	private List<Primitive> _render = new();
 	private readonly RenderAttributes _lineAttributes = new();
+	private Vertex[] _lineVertices = new Vertex[64];
 
 	public OrientationGizmoSceneObject( SceneWorld world ) : base( world )
 	{
@@ -335,8 +336,9 @@ internal sealed class OrientationGizmoSceneObject : SceneCustomObject
 	{
 		var primitives = _render; // snapshot the published buffer; never mutated while we enumerate it
 
-		foreach ( var p in primitives )
+		for ( int i = 0; i < primitives.Count; i++ )
 		{
+			var p = primitives[i];
 			switch ( p.Kind )
 			{
 				case PrimitiveKind.Circle:
@@ -346,7 +348,11 @@ internal sealed class OrientationGizmoSceneObject : SceneCustomObject
 					break;
 
 				case PrimitiveKind.Line:
-					DrawLine( p.A, p.B, p.Size, p.Color );
+					// Lines in a row (a dashed axis) go in one draw
+					var end = i + 1;
+					while ( end < primitives.Count && primitives[end].Kind == PrimitiveKind.Line ) end++;
+					DrawLines( primitives, i, end );
+					i = end - 1;
 					break;
 
 				case PrimitiveKind.Text:
@@ -356,19 +362,45 @@ internal sealed class OrientationGizmoSceneObject : SceneCustomObject
 		}
 	}
 
-	private void DrawLine( Vector2 start, Vector2 end, float thickness, Color color )
+	/// <summary>
+	/// The lines <paramref name="from"/> up to <paramref name="to"/> as one draw: each a quad from its start to its end, as
+	/// thick as it says, its rotation worked out here.
+	/// </summary>
+	private void DrawLines( List<Primitive> primitives, int from, int to )
 	{
-		var delta = end - start;
-		var length = delta.Length;
-		if ( length <= 0f )
+		var needed = (to - from) * 6;
+		if ( _lineVertices.Length < needed ) Array.Resize( ref _lineVertices, Math.Max( needed, _lineVertices.Length * 2 ) );
+
+		var count = 0;
+		for ( int i = from; i < to; i++ )
+		{
+			var p = primitives[i];
+			var delta = p.B - p.A;
+			var length = delta.Length;
+			if ( length <= 0f )
+				continue;
+
+			var dir = delta / length;
+			var across = dir.Perpendicular * (p.Size * 0.5f);
+			var color = p.Color.ToColor32();
+			var topLeft = new Vertex( p.A - across, new Vector2( 0, 0 ), color );
+			var topRight = new Vertex( p.B - across, new Vector2( 1, 0 ), color );
+			var bottomLeft = new Vertex( p.A + across, new Vector2( 0, 1 ), color );
+			var bottomRight = new Vertex( p.B + across, new Vector2( 1, 1 ), color );
+			_lineVertices[count++] = topLeft;
+			_lineVertices[count++] = topRight;
+			_lineVertices[count++] = bottomLeft;
+			_lineVertices[count++] = bottomLeft;
+			_lineVertices[count++] = topRight;
+			_lineVertices[count++] = bottomRight;
+		}
+
+		if ( count == 0 )
 			return;
 
-		var angle = MathF.Atan2( delta.y, delta.x ).RadianToDegree();
-		var rect = new Rect( start.x, start.y - thickness * 0.5f, length, thickness );
-
-		// Pass local attributes so the rotation/texture stay scoped to this quad and never touch global state.
+		// Local attributes, so the texture and transform stay this draw's and never touch global state
 		_lineAttributes.Set( "Texture", Texture.White );
-		_lineAttributes.Set( "TransformMat", Matrix.CreateRotationZ( angle, new Vector3( start.x, start.y, 0f ) ) );
-		Graphics.DrawQuad( rect, Material.UI.Basic, color, _lineAttributes );
+		_lineAttributes.Set( "TransformMat", Matrix.Identity );
+		Graphics.Draw( _lineVertices.AsSpan(), count, Material.UI.Basic, _lineAttributes, Graphics.PrimitiveType.Triangles );
 	}
 }

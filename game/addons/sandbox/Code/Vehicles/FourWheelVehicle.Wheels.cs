@@ -10,6 +10,9 @@ public sealed partial class FourWheelVehicle
 	// Contacts steeper than 60 degrees are obstacles, not suspension support.
 	private const float MinimumGroundDot = 0.5f;
 
+	// Angular deceleration in rad/s². A wheel spinning at 60 rad/s stops in a tenth of a second.
+	private const float HandbrakeDeceleration = 600f;
+
 	private sealed class Wheel
 	{
 		public VehicleAxleParams Axle;
@@ -37,7 +40,7 @@ public sealed partial class FourWheelVehicle
 		public float Torque;
 
 		/// <summary>
-		/// Held still by the handbrake.
+		/// The handbrake or hill-start assist is applied.
 		/// </summary>
 		public bool Locked;
 
@@ -309,10 +312,12 @@ public sealed partial class FourWheelVehicle
 		};
 	}
 
+	private static readonly string[] GroundExcludedTags = ["player"];
+
 	/// <summary>
 	/// What a wheel stands on: anything but this vehicle and players.
 	/// </summary>
-	private SceneTraceResult Ground( SceneTrace trace ) => trace.IgnoreGameObjectHierarchy( GameObject.Root ).WithoutTags( "player" ).Run();
+	private SceneTraceResult Ground( SceneTrace trace ) => trace.IgnoreGameObjectHierarchy( GameObject.Root ).WithoutTags( GroundExcludedTags ).Run();
 
 	/// <summary>
 	/// An anti-roll bar: the more one wheel of an axle is compressed than the other, the harder it pushes them back level.
@@ -408,14 +413,8 @@ public sealed partial class FourWheelVehicle
 
 		var hasTorque = _wheels.Any( w => w.Torque != 0.0f );
 		var bodyVelocity = MeasuredVelocity( _tickMassCenter ) * MetersPerInch;
-		var holdVelocity = PredictedVelocity( _tickMassCenter ) * MetersPerInch;
-		var carMass = _body.PhysicsBody.Mass;
-
-		// parked: hold still
-		var parked = bodyVelocity.Length < 0.5f * FunctionalScale && !hasTorque;
-
-		// stopping pushes are shared between the wheels on the ground, so together they stop the car without overshooting
-		var wheelsOnGround = Math.Max( 1, _wheels.Count( w => w.InContact ) );
+		var parked = bodyVelocity.Length < 0.5f * FunctionalScale && !hasTorque
+			&& _wheels.All( w => MathF.Abs( w.AngularVelocity ) * w.Radius * MetersPerInch < 0.1f * FunctionalScale );
 
 		for ( int i = 0; i < WheelCount; i++ )
 		{
@@ -423,34 +422,49 @@ public sealed partial class FourWheelVehicle
 			var maxForce = wheel.Load * wheel.Friction;
 			var axis = i / 2;
 
-			if ( wheel.Locked || parked )
+			var radius = wheel.Radius * MetersPerInch;
+			// A solid wheel has I = m r² / 2, so a tangential impulse changes its rim speed by 2 J / m.
+			var inverseRimMass = 2f / MathF.Max( wheel.Mass, 0.001f * wheel.MassScale );
+			var rimSpeed = wheel.AngularVelocity * radius;
+			var torqueImpulse = wheel.Torque * dt / radius;
+			var brakeStep = 0f;
+			if ( wheel.Locked )
+				brakeStep = HandbrakeDeceleration * FunctionalScale / wheel.Scale * radius * dt;
+			else if ( _braking )
+				brakeStep = MathF.Abs( torqueImpulse ) * inverseRimMass;
+			else
+				rimSpeed += torqueImpulse * inverseRimMass;
+
+			if ( !wheel.InContact )
 			{
-				wheel.AngularVelocity = 0.0f;
+				wheel.AngularVelocity = rimSpeed.Approach( 0f, brakeStep ) / radius;
+				wheel.AtGripLimit = false;
+				wheel.SlideSpeed = 0;
+				continue;
+			}
+
+			var ground = wheel.GroundBody;
+			var groundVelocity = ground.IsValid() ? ground.GetVelocityAtPoint( wheel.Contact ) : Vector3.Zero;
+			if ( parked && groundVelocity.LengthSquared < 0.001f )
+			{
+				wheel.AngularVelocity = 0f;
 				ApplyLockedWheelGrip( wheel, dt, maxForce, ref needed[axis] );
 				continue;
 			}
 
 			var frontDir = wheel.ProjectedForward;
-			var bodySpeed = bodyVelocity.Dot( frontDir );
-			var radius = wheel.Radius * MetersPerInch;
+			var velocity = (PredictedVelocity( wheel.Contact ) - groundVelocity) * MetersPerInch;
+			var roadSpeed = velocity.Dot( frontDir );
+			var inverseContactMass = InverseMass( wheel.Contact, frontDir, wheel.Contact, frontDir );
+			if ( ground.IsValid() && ground.BodyType == PhysicsBodyType.Dynamic )
+				inverseContactMass += InverseMass( ground, wheel.Contact, frontDir, wheel.Contact, frontDir );
 
-			wheel.AngularVelocity = bodySpeed / radius;
-
-			// Match rolling resistance to the size-scaled drive force, independently of gravity.
-			// Fade in near rest to avoid chatter.
-			var forwardForce = -wheel.Axle.RollingResistance * FunctionalScale * wheel.Load * (bodySpeed / (0.1f * FunctionalScale)).Clamp( -1.0f, 1.0f );
-
-			// A brake holds like friction: whatever it takes to stop the car, up to its strength. It never pushes the car
-			// along, and it holds against the hill as well as the speed.
-			var torqueForce = wheel.Torque / radius;
-			if ( _braking )
-			{
-				var stop = -holdVelocity.Dot( frontDir ) * carMass / dt / wheelsOnGround;
-				var strength = MathF.Abs( torqueForce );
-				torqueForce = stop.Clamp( -strength, strength );
-			}
-
-			forwardForce += torqueForce;
+			brakeStep += wheel.Axle.RollingResistance * FunctionalScale * wheel.Load * dt * inverseRimMass;
+			var inverseMass = inverseRimMass + inverseContactMass;
+			var rollingImpulse = (rimSpeed - roadSpeed) / inverseMass;
+			// Braking can move the rolling solution towards a stopped contact patch, up to the available torque.
+			var stopImpulse = -roadSpeed / inverseContactMass;
+			var forwardForce = rollingImpulse.Approach( stopImpulse, brakeStep / inverseMass ) / dt;
 
 			// both together can't be more than the tyre holds
 			var sidewaysForce = needed[axis];
@@ -466,12 +480,15 @@ public sealed partial class FourWheelVehicle
 			// what the first wheel of an axle couldn't hold, the second tries to
 			needed[axis] -= sidewaysForce;
 
-			PushAt( wheel, wheel.ProjectedAxle * (sidewaysForce * dt) );
-			PushAt( wheel, frontDir * (forwardForce * dt) );
+			var impulse = (frontDir * forwardForce + wheel.ProjectedAxle * sidewaysForce) * dt;
+			PushAt( wheel, impulse );
+			TrackImpulse( wheel.Contact, impulse * InchesPerMeter );
 
-			// How fast the tyre slides sideways - only once it has let go. A gripping tyre runs at a slip angle, and
-			// the inside and outside wheels of a turn roll at different speeds, but neither of those squeals.
-			wheel.SlideSpeed = wheel.InContact && wheel.AtGripLimit ? MathF.Abs( MeasuredVelocity( wheel.Contact ).Dot( wheel.ProjectedAxle ) ) : 0.0f;
+			// The tyre feels the opposite longitudinal impulse. Any slip left after friction persists into the next tick.
+			rimSpeed = (rimSpeed - forwardForce * dt * inverseRimMass).Approach( 0f, brakeStep );
+			wheel.AngularVelocity = rimSpeed / radius;
+			var slip = frontDir * (rimSpeed - roadSpeed) - wheel.ProjectedAxle * velocity.Dot( wheel.ProjectedAxle );
+			wheel.SlideSpeed = wheel.AtGripLimit ? slip.Length * InchesPerMeter : 0f;
 		}
 	}
 
@@ -574,7 +591,11 @@ public sealed partial class FourWheelVehicle
 	/// </summary>
 	private float InverseMass( Vector3 pointA, Vector3 dirA, Vector3 pointB, Vector3 dirB )
 	{
-		var body = _body.PhysicsBody;
+		return InverseMass( _body.PhysicsBody, pointA, dirA, pointB, dirB );
+	}
+
+	private static float InverseMass( PhysicsBody body, Vector3 pointA, Vector3 dirA, Vector3 pointB, Vector3 dirB )
+	{
 		var inertiaRotation = body.Rotation * body.InertiaRotation;
 		var inertia = body.Inertia;
 

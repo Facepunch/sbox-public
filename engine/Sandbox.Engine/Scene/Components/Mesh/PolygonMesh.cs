@@ -93,10 +93,6 @@ public sealed partial class PolygonMesh : IJsonConvert
 	private HalfEdgeData<bool> EdgeSmoothing { get; init; }
 	private HalfEdgeData<int> EdgeFlags { get; init; }
 
-	private FaceData<Vector3> TextureOriginUnused { get; init; }
-	private FaceData<Rotation> TextureRotationUnused { get; init; }
-	private FaceData<float> TextureAngleUnused { get; init; }
-
 	public VertexHandle VertexHandleFromIndex( int index ) => new( index, Topology );
 	public HalfEdgeHandle HalfEdgeHandleFromIndex( int index ) => new( index, Topology );
 	public FaceHandle FaceHandleFromIndex( int index ) => new( index, Topology );
@@ -281,10 +277,6 @@ public sealed partial class PolygonMesh : IJsonConvert
 		MaterialIndex = Topology.CreateFaceData<int>( nameof( MaterialIndex ) );
 		EdgeSmoothing = Topology.CreateHalfEdgeData<bool>( nameof( EdgeSmoothing ) );
 		EdgeFlags = Topology.CreateHalfEdgeData<int>( nameof( EdgeFlags ) );
-
-		TextureOriginUnused = Topology.CreateFaceData<Vector3>( nameof( TextureOriginUnused ) );
-		TextureRotationUnused = Topology.CreateFaceData<Rotation>( nameof( TextureRotationUnused ) );
-		TextureAngleUnused = Topology.CreateFaceData<float>( nameof( TextureAngleUnused ) );
 
 		Topology.OnCopyFaceVertexData = ( dst, src ) =>
 		{
@@ -4758,6 +4750,9 @@ public sealed partial class PolygonMesh : IJsonConvert
 		// Prune hidden entries for faces that no longer exist
 		_hiddenFaces.RemoveWhere( x => !FaceHandleFromIndex( x ).IsValid );
 
+		UpdateLightmapUvs();
+		IsLightmapDirty = false;
+
 		// Pre-compute every face normal once; ComputeFaceNormal will read from this cache
 		// instead of recomputing (which is otherwise called O(V²) times per face during triangulation).
 		CacheFaceNormals();
@@ -6223,6 +6218,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 				Normal = normal,
 				Tangent = tangent,
 				Texcoord = TextureCoord[faceEdge],
+				LightmapUv = _lightmapUvs.GetValueOrDefault( faceEdge ),
 				Blend = Blends[faceEdge],
 				SecondaryBlend = SecondaryBlends?[faceEdge] ?? default,
 				Color = Colors[faceEdge],
@@ -6302,6 +6298,17 @@ public sealed partial class PolygonMesh : IJsonConvert
 	private static float CalculateTriangleAreaUV( Vector2 a, Vector2 b, Vector2 c )
 	{
 		return 0.5f * MathF.Abs( -b.x * a.y + c.x * a.y + a.x * b.y - c.x * b.y - a.x * c.y + b.x * c.y );
+	}
+
+	/// <summary>Append the face's triangulated positions to an existing world-space triangle list.</summary>
+	public void AppendFaceVertices( FaceHandle face, Transform transform, List<Vector3> positions )
+	{
+		if ( !_meshFaces.TryGetValue( face, out var range ) ) return;
+
+		positions.EnsureCapacity( positions.Count + range.IndexCount );
+		var end = range.IndexStart + range.IndexCount;
+		for ( var i = range.IndexStart; i < end; i++ )
+			positions.Add( transform.PointToWorld( _meshVertices[_meshIndices[i]] ) );
 	}
 
 	public Vertex[] CreateFace( FaceHandle hFace, Transform transform, Color color )
@@ -6787,6 +6794,7 @@ public sealed partial class PolygonMesh : IJsonConvert
 		[VertexLayout.Normal] public Vector3 Normal = normal;
 		[VertexLayout.Tangent] public Vector4 Tangent = tangent;
 		[VertexLayout.TexCoord] public Vector2 Texcoord = texcoord;
+		[VertexLayout.TexCoord( 3 )] public Vector2 LightmapUv;
 		[VertexLayout.TexCoord( 4 )] public Color32 Blend = blend;
 		[VertexLayout.TexCoord( 5 )] public Color32 Color = color;
 		[VertexLayout.TexCoord( 6 )] public Color32 SecondaryBlend;

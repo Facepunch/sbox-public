@@ -12,10 +12,23 @@
 <root>
 	<div class="inner">
 		<div class="left">
-			<div class="pill library @(LibraryOpen ? "open" : "")" onclick=@SwitchGame tooltip="@(InstalledGames == 1 ? "1 game installed" : $"{InstalledGames} games installed")">
-				<i>sports_esports</i>
-				<label>Library</label>
-				<label class="count">@InstalledGames</label>
+			<div class="pill library @(LibraryOpen ? "open" : "")">
+				<div class="go" onclick=@SwitchGame tooltip="@(InstalledGames == 1 ? "1 game installed" : $"{InstalledGames} games installed")">
+					<i>sports_esports</i>
+					<label>Library</label>
+					<label class="count">@InstalledGames</label>
+				</div>
+				@if ( LibraryPage is { } library )
+				{
+					<div class="find" onclick=@( () => LibrarySearchEntry?.Focus() )>
+						<i>search</i>
+						<TextEntry @ref="LibrarySearchEntry" Placeholder="@SearchPlaceholder" Value=@library.Search OnTextEdited=@library.Find />
+						@if ( library.Search.Length > 0 )
+						{
+							<div class="clear" onclick=@ClearLibrarySearch tooltip="#menu.games.clear_library_search"><i>close</i></div>
+						}
+					</div>
+				}
 			</div>
 
 			@* Straight into Browse, with a search field out of its end that's ready to type in *@
@@ -26,9 +39,9 @@
 				</div>
 				@if ( DiscoverOpen )
 				{
-					<div class="find" @ref="FindBox" onclick=@( () => SearchEntry?.Focus() )>
+					<div class="find" onclick=@( () => SearchEntry?.Focus() )>
 						<i>search</i>
-						<TextEntry @ref="SearchEntry" Placeholder="Search" OnTextEdited=@Typed onsubmit=@Submit />
+						<TextEntry @ref="SearchEntry" Placeholder="@SearchPlaceholder" OnTextEdited=@Typed onsubmit=@Submit />
 					</div>
 				}
 			</div>
@@ -39,66 +52,51 @@
 			</div>
 		</div>
 
-		@* Your friends, and your party when you're in one - one button. Out of a party it's how many are on and opens
-		   your friends, where you can start a party; in one, it's the party's faces and opens its window, with how many
-		   else are on beside them opening your friends. *@
+		@* Your friends - how many are on, opening the list, where you can start a party - and once one's being set up or
+		   you're in one, the party's faces beside them, opening its window. The friends button never moves for it: the
+		   party slides out beside it, and back in when it's given up or left. *@
 		<div class="middle">
-			<div class="party @(FriendsUp ? "open" : "") @(PartyDeck.Activity() ?? "")" @ref="PartyButton">
-				@if ( Joining is { ShowGame: true } && !string.IsNullOrWhiteSpace( PartyArt ) )
-				{
-					<div class="game-art" style="background-image: url( @PartyArt );"></div>
-				}
-
-				<div class="faces" onclick=@PressFriends tooltip="@(InParty ? "Your party" : "Friends")">
-					@if ( Joining is { ShowGame: false } stage )
+			@* A place of its own, always there - one going out is moved after the ones kept while it goes, which would put it
+			   on the other side of the friends button *@
+			<div class="party-slot">
+			@if ( InParty )
+			{
+			<div class="party @(PartyUp ? "open" : "") @(PartyDeck.Activity() ?? "")" @ref="PartyButton">
+				<div class="faces" onclick=@PressParty tooltip="@(Joining?.Detail ?? "Your party")">
+					@* Still being set up - just you so far *@
+					@if ( !PartyView.Exists )
 					{
-						<div class="status-icon @(PartyDeck.Activity() ?? "")"><i>@stage.Icon</i></div>
+						<div class="face" style="background-image: url( avatar:@Game.SteamId );"></div>
 					}
 
-					@if ( InParty )
+					@foreach ( var member in ShownMembers )
 					{
-						@* Still being set up - just you so far *@
-						@if ( !PartyView.Exists )
-						{
-							<div class="face" style="background-image: url( avatar:@Game.SteamId );"></div>
-						}
-
-						@foreach ( var member in ShownMembers )
-						{
-							<PartyMember Friend=@member Status=@PartyView.StatusOf( member ) Ready=@PartyView.IsMemberReady( member ) />
-						}
-
-						@foreach ( var invited in ShownInvites )
-						{
-							<PartyPendingSeat Friend=@invited />
-						}
-
-						@if ( MoreSeats > 0 )
-						{
-							<div class="more"><label>@($"+{MoreSeats}")</label></div>
-						}
-
+						<PartyMember Friend=@member Status=@PartyView.StatusOf( member ) />
 					}
-					else
-					{
-						<i>group</i>
 
-						@if ( onlineCount > 0 )
-						{
-							<label class="count">@onlineCount</label>
-						}
+					@foreach ( var invited in ShownInvites )
+					{
+						<PartyPendingSeat Friend=@invited />
+					}
+
+					@if ( MoreSeats > 0 )
+					{
+						<div class="more"><label>@($"+{MoreSeats}")</label></div>
+					}
+					@if ( Joining is { } status )
+					{
+						<label class="join-status">@status.Title</label>
 					}
 				</div>
+			</div>
+			}
+			</div>
 
-				@if ( InParty )
+			<div class="online @(Root?.FriendsOpen == true ? "open" : "")" onclick=@Friends tooltip="Friends" @ref="OnlineButton">
+				<i>group</i>
+				@if ( onlineCount > 0 )
 				{
-					<div class="online" onclick=@PressOnline tooltip="Friends">
-						<i>group</i>
-						@if ( onlineCount > 0 )
-						{
-							<label>@onlineCount</label>
-						}
-					</div>
+					<label>@onlineCount</label>
 				}
 			</div>
 		</div>
@@ -126,9 +124,8 @@
 			@* Not in a started game - you dress up on a menu *@
 			@if ( PlatformRoot.CanDressUp )
 			{
-				<div class="square avatar @(Shelf == PlatformShelf.Avatar ? "open" : "")" onclick=@( () => Root?.ToggleShelf( PlatformShelf.Avatar ) ) tooltip="Avatar">
-					<MenuProject.MenuUI.Front.CitizenPreview AvatarJson=@AvatarJson Still=@true PlayIntro=@false Studio=@false
-						FieldOfView=@(11f) CameraDistance=@(158f) CameraHeight=@(57f) HeadOffset=@(-2f) Yaw=@(-20f) />
+				<div class="square @(Shelf == PlatformShelf.Avatar ? "open" : "")" onclick=@( () => Root?.ToggleShelf( PlatformShelf.Avatar ) ) tooltip="Avatar">
+					<i>emoji_people</i>
 				</div>
 			}
 
@@ -139,7 +136,7 @@
 			}
 
 			<div class="square system @(Shelf == PlatformShelf.Mounts ? "open" : "")" onclick=@( () => Root?.ToggleShelf( PlatformShelf.Mounts ) ) tooltip="Mounted games">
-				<i>videogame_asset</i>
+				<i>hive</i>
 			</div>
 
 			<div class="square system @(Root?.SettingsPage is not null ? "open" : "")" onclick=@( () => ModalSystem.Instance?.Settings() ) tooltip="Settings">
@@ -161,15 +158,35 @@
 
     bool LibraryOpen => Shelf == PlatformShelf.YourGames;
 
+    GameRowsShelf LibraryPage => Root?.ShelfPage as GameRowsShelf;
+    TextEntry LibrarySearchEntry;
+
+    void ClearLibrarySearch()
+    {
+        LibraryPage?.Find( "" );
+        if ( !LibrarySearchEntry.IsValid() ) return;
+        LibrarySearchEntry.Text = "";
+        LibrarySearchEntry.Focus();
+    }
+
     bool DiscoverOpen => Shelf == PlatformShelf.Browse;
 
     /// <summary>
     /// Your games - in a game too, where picking one leaves it for that one (PlatformRoot.Picked): the way out, there
     /// even when the game puts its own pause screen in front of everything
     /// </summary>
-    void SwitchGame() => Root?.ToggleShelf( PlatformShelf.YourGames );
+    void SwitchGame()
+    {
+        if ( !LibraryOpen ) RequestSearchFocus( PlatformShelf.YourGames );
+        Root?.ToggleShelf( PlatformShelf.YourGames );
+    }
 
     Panel PartyButton;
+
+    /// <summary>
+    /// Your friends - the list comes up out of it
+    /// </summary>
+    Panel OnlineButton;
     Panel DropSquare;
 
     /// <summary>
@@ -196,39 +213,27 @@
 
     static bool InParty => PartyView.Exists || PartyDeck.Drafting;
 
-    bool FriendsUp => PartyDeck.ShownOnPlatform || Root?.FriendsOpen == true;
+    /// <summary>
+    /// The party's window is up
+    /// </summary>
+    static bool PartyUp => PartyDeck.ShownOnPlatform;
 
     /// <summary>
-    /// In a party it's the party's window, otherwise your friends
+    /// The party's window, up or away
     /// </summary>
-    void PressFriends()
+    void PressParty()
     {
-        if ( !InParty )
-        {
-            Friends();
-            return;
-        }
-
         var show = !PartyDeck.ShownOnPlatform;
         if ( show ) Root?.PutAwaySide();
 
         PartyDeck.ShownOnPlatform = show;
     }
 
-    /// <summary>
-    /// Who's online beside the party's faces - your friends, rather than the party's window
-    /// </summary>
-    void PressOnline( PanelEvent e )
-    {
-        e.StopPropagation();
-        Friends();
-    }
-
     int installedGames;
     RealTimeSince gamesCounted = 10;
 
     /// <summary>
-    /// Installed games in the library, excluding recent games that are no longer downloaded.
+    /// Games installed here - local ones, and the Workshop's still downloaded (PlatformMenu.Downloaded).
     /// Recounted at most once a second as installs finish or games are removed.
     /// </summary>
     int InstalledGames
@@ -238,7 +243,7 @@
             if ( gamesCounted < 1 ) return installedGames;
 
             gamesCounted = 0;
-            installedGames = PlatformMenu.LocalGames.Count + (PlatformMenu.YourGames.Games?.Count( x => MenuUtility.IsInstalled( x.Id ) ) ?? 0);
+            installedGames = PlatformMenu.LocalGames.Count + (PlatformMenu.Downloaded.Games?.Count( x => Storage.IsInstalled( x.Id ) ) ?? 0);
             return installedGames;
         }
     }
@@ -339,14 +344,14 @@
 
         PartyDeck.PlatformAnchor = PartyButton;
         DropButton = DropSquare;
-        FriendsAnchor = PartyButton;
+        FriendsAnchor = OnlineButton;
 
         // Set up and then cancelled - put away, not up again the next time you're in a party
         if ( !PartyView.Exists && !PartyDeck.Drafting ) PartyDeck.ShownOnPlatform = false;
 
         CountFriends();
+        UpdateSearchFocus();
         UpdateSearch();
-        UpdateAvatar();
     }
 
     void ToggleDiscover()
@@ -361,18 +366,36 @@
 
         // Straight to the search, ready to type in
         root.Browse( null );
-        focusSearch = true;
+        RequestSearchFocus( PlatformShelf.Browse );
+    }
+
+    const string SearchPlaceholder = "#menu.common.search";
+    TextEntry SearchEntry;
+    string shelfToFocus;
+    RealTimeSince sinceFocusAsked;
+
+    void RequestSearchFocus( string shelf )
+    {
+        shelfToFocus = shelf;
         sinceFocusAsked = 0;
     }
 
-    /// <summary>
-    /// The search field's to be typed in as soon as it's there - it isn't till Browse is up
-    /// </summary>
-    bool focusSearch;
-    RealTimeSince sinceFocusAsked;
+    void UpdateSearchFocus()
+    {
+        if ( shelfToFocus is null ) return;
+        if ( Shelf != shelfToFocus )
+        {
+            shelfToFocus = null;
+            return;
+        }
 
-    TextEntry SearchEntry;
-    Panel FindBox;
+        var entry = LibraryOpen ? LibrarySearchEntry : SearchEntry;
+        if ( !entry.IsValid() ) return;
+
+        // The entry can lose focus while its opening animation is still laying it out.
+        if ( !entry.HasFocus ) entry.Focus();
+        if ( sinceFocusAsked > 0.4f ) shelfToFocus = null;
+    }
 
     string typed;
     RealTimeSince sinceTyped;
@@ -414,24 +437,11 @@
     void UpdateSearch()
     {
         // Put away with something typed and not searched for yet - forgotten, not searched for the next time it's up
-        if ( !SearchEntry.IsValid() )
+        if ( !DiscoverOpen || !SearchEntry.IsValid() )
         {
             typed = null;
-
-            // Not left wanting focus for the next time, if Browse never came up
-            if ( !DiscoverOpen ) focusSearch = false;
             return;
         }
-
-        // It doesn't keep focus while it's still nothing wide and unseen, sliding out - given it again till it's out
-        if ( focusSearch )
-        {
-            if ( !SearchEntry.HasFocus ) SearchEntry.Focus();
-            if ( sinceFocusAsked > 0.4f ) focusSearch = false;
-        }
-
-        // As wide as it'll be typed in from the start when it's about to be, so it comes out to there in one go
-        FindBox?.SetClass( "typing", SearchEntry.HasFocus || focusSearch );
 
         if ( typed is not null && sinceTyped > 0.4f )
         {
@@ -446,27 +456,6 @@
     }
 
     /// <summary>
-    /// The local avatar for the face on the Avatar button, rechecked every couple of seconds
-    /// </summary>
-    string AvatarJson;
-    RealTimeSince avatarChecked = 10;
-
-    void UpdateAvatar()
-    {
-        // Its button isn't there in a started game
-        if ( !PlatformRoot.CanDressUp ) return;
-
-        if ( avatarChecked < 2 ) return;
-        avatarChecked = 0;
-
-        var json = ClothingContainer.CreateFromLocalUser().Serialize();
-        if ( json == AvatarJson ) return;
-
-        AvatarJson = json;
-        StateHasChanged();
-    }
-
-    /// <summary>
     /// Your friends, up out of the dock over the Friends button
     /// </summary>
     void Friends()
@@ -476,10 +465,10 @@
     }
 
     /// <summary>
-    /// How far over one of its buttons a popup goes, to clear the dock - its buttons are 30 tall in the middle of its
-    /// 48, so 9 to its top, then a gap
+    /// How far over one of its buttons a popup goes - as high as the friends panel sits (FriendsPanel: $platform-above-dock,
+    /// 64, less the dock's 48), and the 9 from the dock's top down to its 30 tall buttons
     /// </summary>
-    internal const float PopupOffset = 18;
+    internal const float PopupOffset = 25;
 
     /// <summary>
     /// Puts a flyout's arrow (platform-flyout-arrow) under the middle of the button it came up from
@@ -510,6 +499,6 @@
     }
 
     protected override int BuildHash() => HashCode.Combine( InstalledGames, Shelf, PlatformMenu.CanSwitch, Root?.SettingsPage is not null, HashCode.Combine( PartyView.Exists, PartyDeck.Drafting, onlineCount, Root?.FriendsOpen == true ), PartyDeck.ShownOnPlatform,
-        MenuHelpers.HashOf( ShownMembers, static x => (x.Id, PartyView.StatusOf( x ), PartyView.IsMemberReady( x )) ), HashCode.Combine( MenuHelpers.HashOf( ShownInvites, static x => x.Id ),
-        Joining?.Icon, Joining?.ShowGame, PartyArt, PartyDeck.Activity(), Drop, Root?.RewardsOpen == true, HashCode.Combine( LibraryOpen, AvatarJson ) ) );
+        MenuHelpers.HashOf( ShownMembers, static x => (x.Id, PartyView.StatusOf( x )) ), HashCode.Combine( MenuHelpers.HashOf( ShownInvites, static x => x.Id ),
+        Joining?.Title, Joining?.Detail, PartyArt, PartyDeck.Activity(), Drop, Root?.RewardsOpen == true, LibraryPage?.Search ) );
 }

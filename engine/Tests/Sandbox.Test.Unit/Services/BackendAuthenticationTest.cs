@@ -204,6 +204,57 @@ public class BackendAuthenticationTest
 		Assert.AreEqual( HttpStatusCode.OK, response.StatusCode );
 		Assert.AreEqual( 3, calls );
 	}
+
+	// Refit hands the failed request to callers through ApiException.RequestMessage.
+	[TestMethod]
+	[DataRow( 200, true )]
+	[DataRow( 404, true )]
+	[DataRow( 401, true )]
+	[DataRow( 401, false )]
+	public async Task CredentialsDoNotOutliveTheSend( int status, bool refresh )
+	{
+		var session = new BackendSession( "expired", 42 );
+		var calls = 0;
+		using var handler = new BackendAuthenticationHandler( new Transport( ( request, _ ) =>
+		{
+			calls++;
+			Assert.AreEqual( $"session {session.Token}", request.Headers.Authorization.ToString() );
+			Assert.AreEqual( "42", request.Headers.GetValues( "X-User-Id" ).Single() );
+			return Task.FromResult( new HttpResponseMessage( (HttpStatusCode)status ) { RequestMessage = request } );
+		} ), () => session, () =>
+		{
+			if ( !refresh ) return Task.FromException( new InvalidOperationException( "Login failed" ) );
+
+			session = new( "renewed", 42 );
+			return Task.CompletedTask;
+		} );
+		using var client = new HttpClient( handler );
+		using var request = new HttpRequestMessage( HttpMethod.Get, "https://test/storage/record" );
+		using var response = await client.SendAsync( request );
+		Assert.AreEqual( status, (int)response.StatusCode );
+		Assert.AreEqual( status == 401 && refresh ? 2 : 1, calls );
+		Assert.AreSame( request, response.RequestMessage );
+		Assert.IsFalse( request.Headers.Contains( "Authorization" ) );
+		Assert.IsFalse( request.Headers.Contains( "X-User-Id" ) );
+	}
+
+	[TestMethod]
+	public async Task CredentialsDoNotOutliveAFailedSend()
+	{
+		var calls = 0;
+		using var handler = new BackendAuthenticationHandler( new Transport( ( request, _ ) =>
+		{
+			calls++;
+			Assert.AreEqual( "session current", request.Headers.Authorization.ToString() );
+			return Task.FromException<HttpResponseMessage>( new HttpRequestException( "Connection reset" ) );
+		} ), () => new( "current", 42 ), () => Task.CompletedTask );
+		using var client = new HttpClient( handler );
+		using var request = new HttpRequestMessage( HttpMethod.Get, "https://test/storage/record" );
+		await Assert.ThrowsExceptionAsync<HttpRequestException>( async () => await client.SendAsync( request ) );
+		Assert.AreEqual( 1, calls );
+		Assert.IsFalse( request.Headers.Contains( "Authorization" ) );
+		Assert.IsFalse( request.Headers.Contains( "X-User-Id" ) );
+	}
 }
 
 #pragma warning restore CA2000

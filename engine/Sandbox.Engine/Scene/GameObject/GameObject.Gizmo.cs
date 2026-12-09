@@ -240,7 +240,8 @@ public partial class GameObject
 				if ( i >= Children.Count ) continue;
 				var child = Children[i];
 				if ( child is null ) { Children.RemoveAt( i ); continue; }
-				if ( !child.Active || child.Flags.Contains( GameObjectFlags.Hidden ) || child.Tags.Has( "hidden" ) ) continue;
+				// This object is active and not hidden, so only the child's own state is left - Active and Tags.Has walk every ancestor
+				if ( !child.Enabled || child.IsNetworkCulled || child.Flags.Contains( GameObjectFlags.Hidden ) || child.Tags.Has( "hidden", false ) ) continue;
 				try { child.DrawGizmos( true ); }
 				catch ( System.Exception e ) { Log.Warning( e, $"Exception when calling DrawGizmos on {child}" ); }
 			}
@@ -255,7 +256,7 @@ public partial class GameObject
 		{
 			if ( !Active ) return false;
 			for ( var go = this; go is not null; go = go.Parent )
-				if ( go.Flags.Contains( GameObjectFlags.Hidden ) || go.Tags.Has( "hidden" ) ) return false;
+				if ( go.Flags.Contains( GameObjectFlags.Hidden ) || go.Tags.Has( "hidden", false ) ) return false;
 			return true;
 		}
 	}

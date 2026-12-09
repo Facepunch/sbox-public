@@ -49,37 +49,31 @@ namespace Sandbox.ActionGraphs
 			return ((MethodBase)methodDesc.MemberInfo).AreParametersActionGraphSafe();
 		}
 
+		/// <summary>
+		/// Whether an action graph can call this method or constructor. Applies the shared script
+		/// ref-safety rules to its whole signature, then the action graph specific parameter rules.
+		/// </summary>
 		public static bool AreParametersActionGraphSafe( this MethodBase methodBase )
 		{
+			if ( !ScriptSafety.IsScriptSafe( methodBase ) )
+			{
+				return false;
+			}
+
 			foreach ( var parameter in methodBase.GetParameters() )
 			{
 				var parameterType = parameter.ParameterType;
 
 				if ( parameterType.IsByRef )
 				{
+					// Only in or out, plain ref parameters aren't supported
+
 					if ( parameter.IsOut == parameter.IsIn )
 					{
 						return false;
 					}
 
 					parameterType = parameterType.GetElementType()!;
-				}
-
-				if ( parameterType.IsArray )
-				{
-					parameterType = parameterType.GetElementType()!;
-				}
-
-				if ( parameterType.IsByRefLike )
-				{
-					// ref struct (Span<> etc)
-
-					return false;
-				}
-
-				if ( parameterType.IsPointer )
-				{
-					return false;
 				}
 
 				if ( typeof( Delegate ).IsAssignableFrom( parameterType ) )
@@ -324,7 +318,7 @@ namespace Sandbox.ActionGraphs
 
 		public bool CanRead( PropertyInfo property )
 		{
-			if ( !property.CanRead )
+			if ( !property.CanRead || !ScriptSafety.IsScriptSafe( property ) )
 			{
 				return false;
 			}
@@ -344,7 +338,7 @@ namespace Sandbox.ActionGraphs
 
 		public bool CanWrite( PropertyInfo property )
 		{
-			if ( !property.CanWrite )
+			if ( !property.CanWrite || !ScriptSafety.IsScriptSafe( property ) )
 			{
 				return false;
 			}
@@ -380,7 +374,7 @@ namespace Sandbox.ActionGraphs
 
 		public bool CanRead( FieldInfo field )
 		{
-			if ( field.DeclaringType!.IsEnum )
+			if ( field.DeclaringType!.IsEnum || !ScriptSafety.IsScriptSafe( field ) )
 			{
 				return false;
 			}
@@ -448,6 +442,12 @@ namespace Sandbox.ActionGraphs
 				.Select( x => ResolveGenericTypeMember( declaringType, x ) )
 				.ToArray() ?? Array.Empty<MethodInfo>();
 		}
+
+		/// <summary>
+		/// Checked by the node library for every method node overload, including
+		/// <see cref="GetConstructors"/>, <see cref="GetMethods"/> and <see cref="INodeAttribute"/> members.
+		/// </summary>
+		public bool CanCall( MethodBase method ) => method.AreParametersActionGraphSafe();
 
 		private static T ResolveGenericTypeMember<T>( Type declaringType, T member )
 			where T : MemberInfo

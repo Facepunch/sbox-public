@@ -17,6 +17,7 @@ namespace Sandbox.Animation;
 /// var graph = builder.Create( blend );
 /// </code>
 /// </example>
+[Expose]
 public sealed partial class GraphBuilder
 {
 	/// <summary>
@@ -361,10 +362,10 @@ public sealed partial class GraphBuilder
 		var native = BuildNative( root );
 		try
 		{
-			using var buffer = native.Compile( root.Index, model ?? "", variation );
-			if ( buffer.IsNull )
+			var bytes = native.Compile( root.Index, model ?? "", variation );
+			if ( bytes is null )
 				throw new InvalidOperationException( native.GetErrorString() );
-			return buffer.ToArray();
+			return bytes;
 		}
 		finally
 		{
@@ -511,5 +512,19 @@ public sealed partial class GraphBuilder
 		{
 			native.DeleteThis();
 		}
+	}
+}
+
+static class GraphBuilderInputs
+{
+	// Enumerable.ToArray passes its result to the source's CopyTo, which could keep it and rewrite it after validation
+	internal static T[] Snapshot<T>( this IEnumerable<T> source )
+	{
+		ArgumentNullException.ThrowIfNull( source );
+
+		var list = new List<T>();
+		foreach ( var item in source )
+			list.Add( item );
+		return list.ToArray();
 	}
 }

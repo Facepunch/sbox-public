@@ -6,6 +6,7 @@
       "Title": "Couch",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "couch",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/home/sofa/materials/sofa.vmat"
       }
     },
     "HammerAutoPackageReferences": null

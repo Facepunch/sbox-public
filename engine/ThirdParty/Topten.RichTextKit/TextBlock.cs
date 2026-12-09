@@ -47,10 +47,43 @@ namespace Topten.RichTextKit
 					value = 0;
 				if ( _maxWidth != value )
 				{
+					var keep = LayoutHoldsAtMaxWidth( value );
 					_maxWidth = value;
-					InvalidateLayout();
+					if ( keep )
+						_maxWidthResolved = _noWrap && _overflow == TextOverflow.None ? float.MaxValue : (value ?? float.MaxValue);
+					else
+						InvalidateLayout();
 				}
 			}
+		}
+
+		/// <summary>
+		/// Whether laying out again at a new max width would give the current layout: it's up to date, left aligned (other
+		/// alignments place lines against the max width), with no line limit or overflow handling (which use the width to
+		/// cut lines), laid out without a width (or at this one), and every line, trailing whitespace included, fits the new
+		/// width: lines only wrap where they don't. A label measured unbounded and then laid out at its own width keeps its
+		/// layout this way.
+		/// </summary>
+		bool LayoutHoldsAtMaxWidth( float? value )
+		{
+			if ( _needsLayout || _truncated || _maxLines.HasValue || _overflow != TextOverflow.None ) return false;
+			if ( ResolveTextAlignment() != TextAlignment.Left ) return false;
+
+			var resolved = _noWrap ? float.MaxValue : (value ?? float.MaxValue);
+			if ( resolved == _maxWidthResolved ) return true;
+
+			// Only from a layout made without a width, so no line was wrapped, while every line still fits, with room to spare
+			// for rounding in the line breaker's sums
+			if ( _maxWidthResolved != float.MaxValue ) return false;
+			foreach ( var line in _lines )
+			{
+				foreach ( var run in line.RunsInternal )
+				{
+					if ( run.XCoord + run.Width + 0.5f > resolved ) return false;
+				}
+			}
+
+			return true;
 		}
 
 		/// <summary>
@@ -1096,6 +1129,7 @@ namespace Topten.RichTextKit
 
 		// Use the shared Bidi algo instance
 		Bidi _bidi = Bidi.Instance.Value;
+		readonly List<BidiRun> _bidiRuns = new();
 
 		/// <summary>
 		/// Split into runs based on directionality and style switch points
@@ -1175,7 +1209,8 @@ namespace Topten.RichTextKit
 				}
 
 				// Get the list of directional runs
-				var bidiRuns = BidiRun.CoalescLevels( resolvedLevels ).ToList();
+				var bidiRuns = _bidiRuns;
+				BidiRun.CoalesceLevels( resolvedLevels, bidiRuns );
 
 				// Split...
 				var pos = 0;
@@ -1435,7 +1470,7 @@ namespace Topten.RichTextKit
 
 		List<UnshapedRun> _unshapedRuns = new List<UnshapedRun>();
 
-		class UnshapedRun
+		struct UnshapedRun
 		{
 			public StyleRun styleRun;
 			public int start;
@@ -1446,7 +1481,7 @@ namespace Topten.RichTextKit
 			public SKTypeface asFallbackFor;
 
 			// Check if this unshaped run can be shaped with the next one
-			public bool CanShapeWith( UnshapedRun next )
+			public readonly bool CanShapeWith( in UnshapedRun next )
 			{
 				return typeface == next.typeface &&
 					   style.FontSize == next.style.FontSize &&

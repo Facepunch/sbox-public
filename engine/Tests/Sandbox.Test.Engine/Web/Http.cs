@@ -87,6 +87,17 @@ public class HttpTest
 	[DataRow( "https://localhost:8443/", "::1,127.0.0.1", true )]
 	[DataRow( "https://localhost:1337/", "::1,127.0.0.1", false )]
 	[DataRow( "http://elsewhere.example/", "8.8.8.8", true )]
+	// Hosts-file proxies point trusted hosts at a local reverse proxy, default ports only.
+	[DataRow( "https://avatars.steamstatic.com/a.jpg", "127.0.0.1", true )]
+	[DataRow( "https://images.steamusercontent.com/", "192.168.1.5", true )]
+	[DataRow( "http://cdn.sbox.game/", "::1", true )]
+	[DataRow( "https://steamstatic.com./", "127.0.0.1", true )]
+	[DataRow( "https://avatars.steamstatic.com:9222/", "127.0.0.1", false )]
+	[DataRow( "https://avatars.steamstatic.com:8443/", "127.0.0.1", false )]
+	// Look-alikes of trusted hosts stay blocked.
+	[DataRow( "https://evilsteamstatic.com/", "127.0.0.1", false )]
+	[DataRow( "https://steamstatic.com.evil.example/", "127.0.0.1", false )]
+	[DataRow( "https://other.akamaihd.net/", "127.0.0.1", false )]
 	public void IsResolvedAllowed( string uri, string addresses, bool expected )
 	{
 		var parsed = addresses.Split( ',', StringSplitOptions.RemoveEmptyEntries ).Select( IPAddress.Parse ).ToArray();

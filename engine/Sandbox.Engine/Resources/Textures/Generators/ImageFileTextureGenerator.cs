@@ -27,7 +27,7 @@ public class ImageFileGenerator : TextureGenerator
 	public int MaxSize { get; set; } = 4096;
 
 	/// <summary>
-	/// Store the image losslessly, without block compression or mips. For pixel art and UI that compression artifacts would spoil;
+	/// Store the image losslessly, without block compression. For pixel art and UI that compression artifacts would spoil;
 	/// otherwise the texture is compressed, which is much smaller on disk and in memory.
 	/// </summary>
 	public bool Lossless { get; set; }
@@ -165,15 +165,16 @@ public class ImageFileGenerator : TextureGenerator
 		var path = filePath.NormalizeFilename();
 
 		if ( string.IsNullOrEmpty( filePath ) ) return default;
-		if ( !EngineFileSystem.Mounted.FileExists( path ) )
+		var files = EngineFileSystem.Mounted;
+		if ( !files.FileExists( path ) )
 		{
 			Log.Warning( $"ImageFileGenerator could not find file: {path}" );
 			return default;
 		}
 
-		var size = EngineFileSystem.Mounted.FileSize( path );
+		var size = files.FileSize( path );
 
-		var hash = HashCode.Combine( size, filePath, cropping );
+		var hash = HashCode.Combine( files, size, files.GetLastWriteTime( path ), filePath, cropping );
 		var cached = await Task.Run( () =>
 		{
 			lock ( _cacheLock )
@@ -185,16 +186,28 @@ public class ImageFileGenerator : TextureGenerator
 		if ( cached is not null )
 			return cached;
 
-		var bytes = await EngineFileSystem.Mounted.ReadAllBytesAsync( path );
+		var extension = System.IO.Path.GetExtension( path );
+		var bytes = await files.ReadAllBytesAsync( path );
 
 		return await Task.Run( () =>
 		{
 			// Create the bitmap and crop it if needed
-			var bitmap = Bitmap.CreateFromBytes( bytes );
-			var newRect = new Rect( cropping.Left, cropping.Top, bitmap.Width - cropping.Right - cropping.Left, bitmap.Height - cropping.Bottom - cropping.Top );
-			if ( newRect.Width > 0 && newRect.Height > 0 )
+			var bitmap = extension switch
 			{
-				bitmap = bitmap.Crop( newRect.SnapToGrid() );
+				".svg" => Bitmap.CreateFromSvgString( System.Text.Encoding.UTF8.GetString( bytes ).TrimStart( '\uFEFF' ), null, null ),
+				".exr" or ".pfm" => Bitmap.CreateFromHdrBytes( bytes, extension ),
+				_ => Bitmap.CreateFromBytes( bytes ),
+			};
+
+			if ( bitmap is null )
+				throw new System.IO.InvalidDataException( $"Could not decode image '{filePath}'." );
+
+			// Only when there's cropping: a crop draws through a canvas, which loses the colour of fully transparent pixels
+			var newRect = new Rect( cropping.Left, cropping.Top, bitmap.Width - cropping.Right - cropping.Left, bitmap.Height - cropping.Bottom - cropping.Top );
+			if ( !cropping.IsNearlyZero() && newRect.Width > 0 && newRect.Height > 0 )
+			{
+				using var original = bitmap;
+				bitmap = original.Crop( newRect.SnapToGrid() );
 			}
 
 			// Cache operations only hold this lock on workers, never across an await.

@@ -1,4 +1,6 @@
+using Sandbox.Diagnostics;
 using Sandbox.Engine;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading;
 
@@ -6,6 +8,20 @@ namespace Sandbox;
 
 internal static class ResourceLoader
 {
+	internal readonly record struct ResourceMount( BaseFileSystem FileSystem, string Title = null );
+
+	private readonly record struct EnumeratedMount( BaseFileSystem FileSystem, string Title, IReadOnlyList<string> Files );
+
+	internal readonly record struct LoadOptions
+	{
+		public CancellationToken Token { get; init; }
+		public bool ReloadExisting { get; init; }
+		public Package SourcePackage { get; init; }
+		public Task<List<string>> PreEnumeratedFiles { get; init; }
+		public Func<string, bool> IncludeExtension { get; init; }
+		public Task<ScriptSystem.PreparedScriptFiles> ScriptPreparation { get; init; }
+	}
+
 	// Native resource extensions (with _c suffix) not covered by AssetTypeAttribute.
 	private static readonly HashSet<string> NativeExtensions = new( StringComparer.OrdinalIgnoreCase )
 	{
@@ -14,11 +30,12 @@ internal static class ResourceLoader
 
 	/// Registers resource paths into PathIndex without loading them, for any file whose
 	/// extension is in <paramref name="extensions"/>. Called during LoadAllGameResource.
-	private static void RegisterPaths( ReadOnlySpan<string> files, IReadOnlySet<string> extensions )
+	private static void RegisterPaths( List<string> files, HashSet<string> extensions )
 	{
+		var lookup = extensions.GetAlternateLookup<ReadOnlySpan<char>>();
 		foreach ( var file in files )
 		{
-			if ( !extensions.Contains( System.IO.Path.GetExtension( file ) ) )
+			if ( !lookup.Contains( System.IO.Path.GetExtension( file.AsSpan() ) ) )
 				continue;
 
 			// RegisterPath calls FixPath internally, which strips the _c suffix.
@@ -26,46 +43,60 @@ internal static class ResourceLoader
 		}
 	}
 
+	static readonly ProfileScope FindFilesScope = new( "ResourceLoader.FindFiles" );
+	static readonly ProfileScope RegisterPathsScope = new( "ResourceLoader.RegisterPaths" );
+	static readonly ProfileScope GetAssetTypesScope = new( "ResourceLoader.GetAssetTypes" );
+	static readonly ProfileScope LoadUncompiledScope = new( "ResourceLoader.LoadUncompiled" );
+	static readonly ProfileScope PublishScriptsScope = new( "ResourceLoader.PublishScripts" );
+	static readonly ProfileScope LoadCompiledScope = new( "ResourceLoader.LoadCompiled" );
+	static readonly ProfileScope PostLoadScope = new( "ResourceLoader.PostLoad" );
+	static readonly ProfileScope PostLoadOneScope = new( "GameResource.PostLoad" );
+
+	/// <summary>
+	/// Every file in a filesystem, or none once it's disposed. Safe on any thread.
+	/// </summary>
+	internal static List<string> ListFiles( BaseFileSystem fileSystem )
+	{
+		using var scope = FindFilesScope.Start();
+		try
+		{
+			return fileSystem.FindFile( "/", "*", true ).ToList();
+		}
+		catch ( Exception ) when ( !fileSystem.IsValid )
+		{
+			return [];
+		}
+	}
+
+	private static Dictionary<string, AssetTypeAttribute> GetAssetTypes()
+	{
+		using var scope = GetAssetTypesScope.Start();
+		return GlobalContext.Current.TypeLibrary.GetAttributes<AssetTypeAttribute>().DistinctBy( x => x.Extension )
+			.ToDictionary( x => x.RuntimeExtension, x => x, StringComparer.OrdinalIgnoreCase );
+	}
+
 	internal static void LoadAllGameResource( BaseFileSystem fileSystem, bool reloadExisting = false, Package sourcePackage = null )
 	{
-		var sw = Stopwatch.StartNew();
-		var types = GlobalContext.Current.TypeLibrary.GetAttributes<AssetTypeAttribute>().DistinctBy( x => x.Extension )
-			.ToDictionary( x => x.RuntimeExtension, x => x, StringComparer.OrdinalIgnoreCase );
+		var types = GetAssetTypes();
 
-		var allFiles = fileSystem.FindFile( "/", "*", true ).ToArray();
+		var allFiles = ListFiles( fileSystem );
 
 		// Union GameResource extensions with native-only ones so PathIndex covers everything.
 		var allExtensions = new HashSet<string>( types.Keys, StringComparer.OrdinalIgnoreCase );
 		allExtensions.UnionWith( NativeExtensions );
 
 		RegisterPaths( allFiles, allExtensions );
-		LoadUncompiledResources( fileSystem, allFiles, types, reloadExisting: reloadExisting );
+		var options = new LoadOptions { ReloadExisting = reloadExisting, SourcePackage = sourcePackage };
+		EnumeratedMount[] mounts = [new EnumeratedMount( fileSystem, null, allFiles )];
+		types = LoadUncompiledResources( mounts, types, options );
 
 		var allResources = new List<GameResource>();
+		using var compiled = new CompiledResources( mounts, types, options );
 
-		foreach ( var file in allFiles )
+		for ( int i = 0; i < compiled.Count; i++ )
 		{
-			var extension = System.IO.Path.GetExtension( file );
-
-			if ( !types.TryGetValue( extension, out var type ) )
-				continue;
-			if ( type.IsUncompiled )
-				continue;
-
-			// Skip resources that are already fully loaded - this allows calling this method
-			// multiple times (e.g. once per package) without redundant work.
-			if ( !reloadExisting && ResourceLibrary.TryGet<GameResource>( file.Trim( '/' ), out var existing ) && !existing.IsPromise )
-				continue;
-
-			try
-			{
-				var se = Game.Resources.LoadGameResource( type, file, fileSystem, true, sourcePackage, knownToExist: true );
-				if ( se != null ) allResources.Add( se );
-			}
-			catch ( Exception ex )
-			{
-				Log.Warning( ex, $"Exception when trying to load {file}" );
-			}
+			if ( compiled.LoadNext() is { } resource )
+				allResources.Add( resource );
 		}
 
 		//
@@ -75,7 +106,7 @@ internal static class ResourceLoader
 		//
 		foreach ( var resource in allResources )
 		{
-			resource.PostLoadInternal();
+			PostLoad( resource );
 		}
 
 		foreach ( var type in types )
@@ -87,64 +118,117 @@ internal static class ResourceLoader
 		// like editing an asset while the gamemode is running would?
 	}
 
-	internal static async Task LoadAllGameResourceAsync( BaseFileSystem fileSystem, CancellationToken ct = default, bool reloadExisting = false, Package sourcePackage = null, Task<List<string>> preEnumeratedFiles = null, Func<string, bool> includeExtension = null )
+	internal static Task LoadAllGameResourceAsync( BaseFileSystem fileSystem, LoadOptions options = default )
+		=> LoadAllGameResourceAsync( [new ResourceMount( fileSystem )], options );
+
+	/// <summary>
+	/// Loads resources across one or more mounted filesystems, publishing all discovered scripts in a single
+	/// CLR generation before deserializing compiled resources and running PostLoad across the batch.
+	/// </summary>
+	internal static async Task LoadAllGameResourceAsync( IReadOnlyList<ResourceMount> mounts, LoadOptions options = default )
 	{
+		if ( mounts is null || mounts.Count == 0 )
+		{
+			return;
+		}
+
+		var ct = options.Token;
 		var sw = Stopwatch.StartNew();
-		var types = GlobalContext.Current.TypeLibrary.GetAttributes<AssetTypeAttribute>().DistinctBy( x => x.Extension )
-			.ToDictionary( x => x.RuntimeExtension, x => x, StringComparer.OrdinalIgnoreCase );
+		var types = GetAssetTypes();
 
 		var allExtensions = new HashSet<string>( types.Keys, StringComparer.OrdinalIgnoreCase );
 		allExtensions.UnionWith( NativeExtensions );
+		var extensionLookup = allExtensions.GetAlternateLookup<ReadOnlySpan<char>>();
 
-		var allFiles = new List<string>();
-		var enumeratedFiles = preEnumeratedFiles is null ? fileSystem.FindFile( "/", "*", true ) : await preEnumeratedFiles;
-		foreach ( var file in enumeratedFiles )
+		// List every mount's files on workers at once
+		var listings = new Task<List<string>>[mounts.Count];
+		for ( int m = 0; m < mounts.Count; m++ )
 		{
-			ct.ThrowIfCancellationRequested();
-			allFiles.Add( file );
-			if ( allExtensions.Contains( System.IO.Path.GetExtension( file ) ) )
-				Game.Resources.RegisterPath( file );
-			if ( sw.ElapsedMilliseconds > 8 ) { LoadingScreen.Subtitle = System.IO.Path.GetFileName( file ); await Task.Yield(); sw.Restart(); }
+			var fileSystem = mounts[m].FileSystem;
+			listings[m] = mounts.Count == 1 && options.PreEnumeratedFiles is { } preEnumerated
+				? preEnumerated
+				: Task.Run( () => ListFiles( fileSystem ) );
 		}
 
-		LoadUncompiledResources( fileSystem, allFiles, types, ct, includeExtension, reloadExisting );
+		var mountFiles = new List<EnumeratedMount>( mounts.Count );
 
-		var allResources = new List<GameResource>();
-
-		for ( int i = 0; i < allFiles.Count; i++ )
+		for ( int m = 0; m < mounts.Count; m++ )
 		{
-			var file = allFiles[i];
+			var mount = mounts[m];
+			if ( mount.Title is not null )
+			{
+				LoadingScreen.Title = $"Loading {mount.Title}";
+			}
+
 			ct.ThrowIfCancellationRequested();
-			LoadProgress.Report( (double)i / allFiles.Count );
-			var extension = System.IO.Path.GetExtension( file );
-			if ( !types.TryGetValue( extension, out var type ) ) continue;
-			if ( type.IsUncompiled ) continue;
-			if ( includeExtension is not null && !includeExtension( extension ) ) continue;
+			var files = await listings[m];
 
-			// Skip resources that are already fully loaded - this allows calling this method
-			// multiple times (e.g. once per package) without redundant work.
-			if ( !reloadExisting && ResourceLibrary.TryGet<GameResource>( file.Trim( '/' ), out var existing ) && !existing.IsPromise )
-				continue;
+			using var registerFrames = new FrameSlices( RegisterPathsScope, sw );
+			foreach ( var file in files )
+			{
+				ct.ThrowIfCancellationRequested();
+				if ( extensionLookup.Contains( System.IO.Path.GetExtension( file.AsSpan() ) ) )
+					Game.Resources.RegisterPath( file );
+				if ( registerFrames.FrameIsUsed ) await registerFrames.NextFrame( System.IO.Path.GetFileName( file ) );
+			}
 
+			mountFiles.Add( new EnumeratedMount( mount.FileSystem, mount.Title, files ) );
+		}
+
+		ScriptSystem.PreparedScriptFiles preparedScripts = null;
+		if ( options.ScriptPreparation is { } preparationTask && GlobalContext.Current != GlobalContext.Menu && !GlobalContext.Current.ReceivesNetworkScripts )
+		{
 			try
 			{
-				var se = Game.Resources.LoadGameResource( type, file, fileSystem, true, sourcePackage, knownToExist: true );
-				if ( se != null ) allResources.Add( se );
+				preparedScripts = await preparationTask.WaitAsync( ct );
 			}
-			catch ( Exception ex )
+			catch ( OperationCanceledException ) when ( ct.IsCancellationRequested )
 			{
-				Log.Warning( ex, $"Exception when trying to load {file}" );
+				throw;
 			}
-
-			if ( sw.ElapsedMilliseconds > 8 ) { LoadingScreen.Subtitle = System.IO.Path.GetFileName( file ); await Task.Yield(); sw.Restart(); }
+			catch ( Exception ex ) when ( ex is not OutOfMemoryException )
+			{
+				Log.Warning( ex, "Background script preparation failed; falling back to synchronous preparation." );
+				preparedScripts = null;
+			}
+			sw.Restart();
 		}
 
+		types = LoadUncompiledResources( mountFiles, types, options, preparedScripts );
+
+		var allResources = new List<GameResource>();
+		using var compiled = new CompiledResources( mountFiles, types, options );
+		string title = null;
+
+		using var compiledFrames = new FrameSlices( LoadCompiledScope, sw );
+		for ( int i = 0; i < compiled.Count; i++ )
+		{
+			ct.ThrowIfCancellationRequested();
+			LoadProgress.Report( (double)i / compiled.Count );
+
+			if ( compiled[i].Title is { } mountTitle && mountTitle != title )
+			{
+				title = mountTitle;
+				LoadingScreen.Title = $"Loading {title}";
+			}
+
+			if ( compiled.LoadNext() is { } resource )
+				allResources.Add( resource );
+
+			if ( compiledFrames.FrameIsUsed ) await compiledFrames.NextFrame( System.IO.Path.GetFileName( compiled[i].File ) );
+		}
+
+		compiledFrames.Dispose();
+
+		using var postLoadFrames = new FrameSlices( PostLoadScope, sw );
 		foreach ( var resource in allResources )
 		{
 			ct.ThrowIfCancellationRequested();
-			resource.PostLoadInternal();
-			if ( sw.ElapsedMilliseconds > 8 ) { LoadingScreen.Subtitle = System.IO.Path.GetFileName( resource.ResourcePath ); await Task.Yield(); sw.Restart(); }
+			PostLoad( resource );
+			if ( postLoadFrames.FrameIsUsed ) await postLoadFrames.NextFrame( System.IO.Path.GetFileName( resource.ResourcePath ) );
 		}
+
+		postLoadFrames.Dispose();
 
 		LoadingScreen.Subtitle = null;
 
@@ -154,49 +238,284 @@ internal static class ResourceLoader
 
 	/// <summary>
 	/// Loads source assets before compiled resources, allowing their declarations to participate in deserialization.
-	/// Scripts publish together and execute in path order before other source assets; ordinary resource loads only read their source.
+	/// Scripts across all mounts publish together in one batch and execute in path order before other source assets;
+	/// ordinary resource loads only read their source.
 	/// </summary>
-	private static void LoadUncompiledResources( BaseFileSystem fileSystem, IEnumerable<string> files,
-		IReadOnlyDictionary<string, AssetTypeAttribute> types, CancellationToken cancellationToken = default,
-		Func<string, bool> includeExtension = null, bool reloadExisting = false )
+	private static Dictionary<string, AssetTypeAttribute> LoadUncompiledResources( IReadOnlyList<EnumeratedMount> mounts,
+		Dictionary<string, AssetTypeAttribute> types, LoadOptions options, ScriptSystem.PreparedScriptFiles awaitedPreparation = null )
 	{
+		using var scope = LoadUncompiledScope.Start();
+		var knownExtensions = types.GetAlternateLookup<ReadOnlySpan<char>>();
 		var scripts = new Dictionary<string, string>( StringComparer.Ordinal );
-		var remaining = new List<(AssetTypeAttribute Type, string Path)>();
-		foreach ( var path in files.OrderBy( path => path.EndsWith( ".csx", StringComparison.OrdinalIgnoreCase ) ? 0 : 1 )
-			.ThenBy( path => path, StringComparer.OrdinalIgnoreCase ) )
+		Dictionary<string, Stack<string>> shadowedSources = null;
+
+		// Clients receive scripts from the host. The menu never runs mounted scripts.
+		if ( GlobalContext.Current != GlobalContext.Menu && !GlobalContext.Current.ReceivesNetworkScripts )
 		{
-			cancellationToken.ThrowIfCancellationRequested();
-			var extension = System.IO.Path.GetExtension( path );
-			if ( !types.TryGetValue( extension, out var type ) || !type.IsUncompiled )
-				continue;
-			if ( includeExtension is not null && !includeExtension( extension ) )
-				continue;
-
-			if ( type.TargetType == typeof( ScriptResource ) )
+			foreach ( var mount in mounts )
 			{
-				// The menu never loads scripts. Clients get their scripts from the host's table.
-				if ( GlobalContext.Current == GlobalContext.Menu || GlobalContext.Current.ReceivesNetworkScripts )
+				foreach ( var path in mount.Files )
 				{
-					continue;
-				}
+					options.Token.ThrowIfCancellationRequested();
+					var extension = System.IO.Path.GetExtension( path.AsSpan() );
+					if ( !knownExtensions.TryGetValue( extension, out var type ) || type.TargetType != typeof( ScriptResource ) )
+						continue;
+					if ( options.IncludeExtension is not null && !options.IncludeExtension( System.IO.Path.GetExtension( path ) ) )
+						continue;
+					if ( LoadUncompiledResource( type, path, mount.FileSystem, options.ReloadExisting ) is not ScriptResource script )
+						continue;
 
-				if ( LoadUncompiledResource( type, path, fileSystem, true ) is ScriptResource script )
-				{
+					if ( scripts.TryGetValue( script.ResourcePath, out var previous ) )
+					{
+						shadowedSources ??= new( StringComparer.Ordinal );
+						if ( !shadowedSources.TryGetValue( script.ResourcePath, out var versions ) )
+						{
+							versions = new Stack<string>();
+							shadowedSources.Add( script.ResourcePath, versions );
+						}
+
+						versions.Push( previous );
+					}
+
 					scripts[script.ResourcePath] = script.Source;
 				}
 			}
-			else
+		}
+
+		if ( scripts.Count > 0 )
+		{
+			options.Token.ThrowIfCancellationRequested();
+			using ( PublishScriptsScope.Start() )
 			{
-				remaining.Add( (type, path) );
+				PublishScriptResources( scripts, removed: [], awaitedPreparation, shadowedSources );
+			}
+			types = GetAssetTypes();
+		}
+
+		// Script publication can introduce asset types in any mount. Index their paths before invoking OnLoaded.
+		var extensions = types.GetAlternateLookup<ReadOnlySpan<char>>();
+		var remaining = new List<(BaseFileSystem FileSystem, AssetTypeAttribute Type, string Path)>();
+		foreach ( var mount in mounts )
+		{
+			var sourceFiles = new List<(AssetTypeAttribute Type, string Path)>();
+			foreach ( var path in mount.Files )
+			{
+				options.Token.ThrowIfCancellationRequested();
+				var extension = System.IO.Path.GetExtension( path.AsSpan() );
+				if ( !extensions.TryGetValue( extension, out var type ) )
+					continue;
+
+				if ( !knownExtensions.ContainsKey( extension ) )
+					Game.Resources.RegisterPath( path );
+
+				if ( type.IsUncompiled && type.TargetType != typeof( ScriptResource )
+					&& (options.IncludeExtension is null || options.IncludeExtension( System.IO.Path.GetExtension( path ) )) )
+				{
+					sourceFiles.Add( (type, path) );
+				}
+			}
+
+			foreach ( var (type, path) in sourceFiles.OrderBy( file => file.Path, StringComparer.OrdinalIgnoreCase ) )
+			{
+				remaining.Add( (mount.FileSystem, type, path) );
 			}
 		}
 
-		cancellationToken.ThrowIfCancellationRequested();
-		LoadScriptResources( scripts );
-		foreach ( var (type, path) in remaining )
+		foreach ( var (fileSystem, type, path) in remaining )
 		{
-			cancellationToken.ThrowIfCancellationRequested();
-			LoadUncompiledResource( type, path, fileSystem, reloadExisting );
+			options.Token.ThrowIfCancellationRequested();
+			LoadUncompiledResource( type, path, fileSystem, options.ReloadExisting );
+		}
+
+		return types;
+	}
+
+	/// <summary>
+	/// Runs a resource's deferred PostLoad, in a profile scope labelled with its type.
+	/// </summary>
+	private static void PostLoad( GameResource resource )
+	{
+		using var scope = PostLoadOneScope.Start( resource.GetType().Name );
+		resource.PostLoadInternal();
+	}
+
+	/// <summary>
+	/// The compiled resources of some mounts, to load in order on the main thread. A reader thread reads their files
+	/// a little ahead of it. One reader, because parallel reads contend and come out slower.
+	/// </summary>
+	private sealed class CompiledResources : IDisposable
+	{
+		const int ReadAhead = 64;
+
+		public readonly record struct Entry( BaseFileSystem FileSystem, string Title, AssetTypeAttribute Type, string File );
+
+		/// <summary>
+		/// What was read for an entry, or why it couldn't be read.
+		/// </summary>
+		readonly record struct FileRead( Entry Entry, ResourceSystem.CompiledFile Compiled, Exception Error );
+
+		readonly List<Entry> _entries = [];
+		readonly bool _reloadExisting;
+		readonly Package _sourcePackage;
+		readonly BlockingCollection<FileRead> _reads = new( ReadAhead );
+		readonly CancellationTokenSource _stopReading = new();
+
+		public CompiledResources( IReadOnlyList<EnumeratedMount> mounts, Dictionary<string, AssetTypeAttribute> types, LoadOptions options )
+		{
+			_reloadExisting = options.ReloadExisting;
+			_sourcePackage = options.SourcePackage;
+			var typesByExtension = types.GetAlternateLookup<ReadOnlySpan<char>>();
+
+			foreach ( var (fileSystem, title, files) in mounts )
+			{
+				foreach ( var file in files )
+				{
+					options.Token.ThrowIfCancellationRequested();
+					if ( !typesByExtension.TryGetValue( System.IO.Path.GetExtension( file.AsSpan() ), out var type ) ) continue;
+					if ( type.IsUncompiled ) continue;
+					if ( options.IncludeExtension is not null && !options.IncludeExtension( System.IO.Path.GetExtension( file ) ) ) continue;
+					if ( ShouldSkip( file ) ) continue;
+
+					_entries.Add( new Entry( fileSystem, title, type, file ) );
+				}
+			}
+
+			if ( _entries.Count > 0 )
+				Task.Factory.StartNew( ReadAll, TaskCreationOptions.LongRunning );
+		}
+
+		public int Count => _entries.Count;
+
+		public Entry this[int index] => _entries[index];
+
+		/// <summary>
+		/// Loads the next resource in order, deferring its PostLoad. Null if it's already loaded or failed.
+		/// </summary>
+		public GameResource LoadNext()
+		{
+			var read = TakeRead();
+			var entry = read.Entry;
+
+			// A file in an earlier mount can have loaded the same path
+			if ( ShouldSkip( entry.File ) )
+				return null;
+
+			try
+			{
+				// A read off the main thread can collide with a main-thread write. Read it again here.
+				if ( read.Error is not null )
+					return Game.Resources.LoadGameResource( entry.Type, entry.File, entry.FileSystem, true, _sourcePackage, knownToExist: true );
+
+				return Game.Resources.LoadGameResourceFromData( entry.Type, entry.File, read.Compiled, true, _sourcePackage );
+			}
+			catch ( Exception ex )
+			{
+				Log.Warning( ex, $"Exception when trying to load {entry.File}" );
+				return null;
+			}
+		}
+
+		/// <summary>
+		/// Waits for the reader without a sync context, which would run the main thread's queued work mid-load.
+		/// </summary>
+		FileRead TakeRead()
+		{
+			if ( _reads.TryTake( out var read ) )
+				return read;
+
+			using var noContext = Sandbox.Tasks.SyncContext.Scope( null );
+			return _reads.Take();
+		}
+
+		/// <summary>
+		/// Whether to skip a file because it's already fully loaded, so this can run once per package without redundant
+		/// work. Never when reloading.
+		/// </summary>
+		bool ShouldSkip( string file ) => !_reloadExisting && ResourceLibrary.TryGet<GameResource>( file.Trim( '/' ), out var existing ) && !existing.IsPromise;
+
+		/// <summary>
+		/// Stops the reader thread if loading stopped early.
+		/// </summary>
+		public void Dispose() => _stopReading.Cancel();
+
+		void ReadAll()
+		{
+			try
+			{
+				foreach ( var entry in _entries )
+					_reads.Add( Read( entry ), _stopReading.Token );
+
+				_reads.CompleteAdding();
+			}
+			catch ( OperationCanceledException )
+			{
+			}
+		}
+
+		static FileRead Read( Entry entry )
+		{
+			try
+			{
+				return new FileRead( entry, ResourceSystem.ReadCompiled( entry.FileSystem, entry.File ), null );
+			}
+			catch ( Exception ex )
+			{
+				return new FileRead( entry, default, ex );
+			}
+		}
+	}
+
+	/// <summary>
+	/// Splits a loop across frames. Each frame's part gets 8ms and its own profile scope.
+	/// </summary>
+	private sealed class FrameSlices : IDisposable
+	{
+		readonly ProfileScope _scope;
+		readonly Stopwatch _frameTime;
+		ulong _token;
+
+		public FrameSlices( ProfileScope scope, Stopwatch frameTime )
+		{
+			_scope = scope;
+			_frameTime = frameTime;
+			_token = scope.BeginToken();
+		}
+
+		/// <summary>
+		/// Whether this frame's part has had its 8ms.
+		/// </summary>
+		public bool FrameIsUsed => _frameTime.ElapsedMilliseconds > 8;
+
+		/// <summary>
+		/// Ends this frame's part, shows <paramref name="subtitle"/> on the loading screen and waits for the next frame.
+		/// </summary>
+		public async Task NextFrame( string subtitle )
+		{
+			EndScope();
+			LoadingScreen.Subtitle = subtitle;
+
+			// A yield resumes in the queue pass that's running, and a frame runs several passes. Keep yielding until the next frame.
+			// Code pumping the queue outside the engine loop never advances the frame, so give up after 8 passes.
+			// Headless draws nothing, so one yield does.
+			var context = SynchronizationContext.Current as Sandbox.Tasks.ExpirableSynchronizationContext;
+			var frame = Application.FrameCount;
+			var pass = context?.Frame ?? 0;
+			do await Task.Yield();
+			while ( !Application.IsHeadless && context is not null && SynchronizationContext.Current == context && Application.FrameCount == frame && context.Frame - pass < 8 );
+
+			_frameTime.Restart();
+			_token = _scope.BeginToken();
+		}
+
+		/// <summary>
+		/// Ends the current frame's part. Safe to call twice.
+		/// </summary>
+		public void Dispose() => EndScope();
+
+		void EndScope()
+		{
+			ProfileScope.End( _token );
+			_token = 0;
 		}
 	}
 
@@ -220,15 +539,16 @@ internal static class ResourceLoader
 	/// <summary>
 	/// Keeps script context failures from stopping unrelated resource loading. Empty scans do not create a scripting context.
 	/// </summary>
-	private static void LoadScriptResources( IReadOnlyDictionary<string, string> scripts, IReadOnlyCollection<string> removed = null )
+	private static void PublishScriptResources( IReadOnlyDictionary<string, string> scripts, IReadOnlyCollection<string> removed,
+		ScriptSystem.PreparedScriptFiles prepared, Dictionary<string, Stack<string>> shadowedSources = null )
 	{
-		if ( scripts.Count == 0 && (removed is null || removed.Count == 0) )
+		if ( scripts.Count == 0 && removed.Count == 0 )
 		{
 			return;
 		}
 		try
 		{
-			Game.Scripting.LoadResourceFiles( scripts, removed );
+			Game.Scripting.LoadResourceFiles( scripts, removed, prepared, shadowedSources );
 		}
 		catch ( Exception exception )
 		{
@@ -304,7 +624,7 @@ internal static class ResourceLoader
 					removed.Add( Resource.FixPath( path ) );
 				}
 			}
-			LoadScriptResources( scripts, removed );
+			PublishScriptResources( scripts, removed, prepared: null );
 			return;
 		}
 

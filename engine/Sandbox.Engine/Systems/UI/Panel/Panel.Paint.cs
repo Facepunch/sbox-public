@@ -17,6 +17,50 @@ public partial class Panel
 			return;
 		}
 
+		// An unchanged subtree replays what it recorded last frame
+		if ( PanelRecording.Current is not { } recording || !WantsSubtreeRecording )
+		{
+			RenderRecorded( painter, ref stats );
+			return;
+		}
+
+		// A large subtree that stopped changing draws from a list of its own, which is inserted while it stays unchanged
+		if ( recording.WantsRetained( this, painter ) )
+		{
+			if ( !recording.TryInsertRetained( this, painter, ref stats ) ) RenderRetained( recording, painter, ref stats );
+			return;
+		}
+
+		if ( recording.TryReplay( this, painter, ref stats ) ) return;
+
+		var capture = recording.BeginSubtree( this, painter, in stats );
+		RenderRecorded( painter, ref stats );
+		recording.EndSubtree( this, painter, in capture, in stats );
+	}
+
+	/// <summary>
+	/// Called by Render to record this subtree into its retained list, begun where <paramref name="painter"/> draws, and
+	/// insert the list there.
+	/// </summary>
+	void RenderRetained( PanelRecording recording, Painter painter, ref RootPanel.FrameStats stats )
+	{
+		var kept = recording.BeginRetained( this, painter );
+		using ( var child = kept.Context.BeginInherited( painter.RecordingContext ) )
+		{
+			var capture = recording.BeginSubtree( this, child, in stats );
+			RenderRecorded( child, ref stats );
+			recording.EndSubtree( this, child, in capture, in stats );
+			recording.EndRetained( this, in capture );
+		}
+
+		painter.Batcher.InsertRetained( kept.List );
+	}
+
+	/// <summary>
+	/// Called by Render to record this visible panel and its children.
+	/// </summary>
+	void RenderRecorded( Painter painter, ref RootPanel.FrameStats stats )
+	{
 		stats.Panels++;
 		using var scope = EnterDestination( painter );
 		painter = scope.Painter;
@@ -70,7 +114,11 @@ public partial class Panel
 			{
 				try
 				{
-					if ( _hasDrawCallback ) OnDraw( content.Painter );
+					if ( _hasDrawCallback )
+					{
+						using var cpu = Profiler.ScopesActive ? ProfileCallbackScopes.ForType( ProfileScopeType, "OnDraw" ).Start() : default;
+						OnDraw( content.Painter );
+					}
 					LayoutTree?.DrawInlineContent( content.Painter );
 				}
 				catch ( Exception e )
@@ -78,12 +126,21 @@ public partial class Panel
 					Log.Error( e );
 				}
 			}
+
+			// Inline paragraphs draw text gathered from other panels, which nothing describes yet
+			if ( PanelRecording.Current is { } recording )
+			{
+				if ( LayoutTree.HasInlineContent ) recording.DrewUncomparable();
+				else recording.Drew( this );
+			}
 		}
 
 		if ( this is IPanelDraw custom )
 		{
+			PanelRecording.Current?.DrewUncomparable();
 			try
 			{
+				using var cpu = Profiler.ScopesActive ? ProfileCallbackScopes.ForType( ProfileScopeType, "IPanelDraw.Draw" ).Start() : default;
 				custom.Draw( painter.NativeCommands( objectSpace: true ) );
 			}
 			finally
@@ -276,11 +333,18 @@ public partial class Panel
 		// Nested clip owners each fill the same labels, but the outermost one draws their effects, under every fill
 		bool drawEffects = !HasTextClipFillAbove();
 
-		foreach ( var label in Descendants.Prepend( this ).OfType<Label>() )
-		{
-			if ( !label.IsVisible || label.VisualRoot != VisualRoot ) continue;
-			if ( !label.GetTextMask( out var texture, out var rect ) ) continue;
+		FillTextClipLabels( this, painter, in descriptor, drawEffects );
+	}
 
+	/// <summary>
+	/// Fill the background through the text mask of <paramref name="panel"/> and every label below it, in tree order.
+	/// Walks the child lists directly: this runs each frame the panel paints, and the descendant iterators allocated one
+	/// enumerator per panel in the subtree.
+	/// </summary>
+	void FillTextClipLabels( Panel panel, Painter painter, in Painter.BoxDescriptor descriptor, bool drawEffects )
+	{
+		if ( panel is Label label && label.IsVisible && label.VisualRoot == VisualRoot && label.GetTextMask( out var texture, out var rect ) )
+		{
 			// Shadows and outlines aren't part of the mask, they go under the fill like normal text
 			if ( drawEffects ) label.DrawTextEffects( painter, CachedOverrideBlendMode, CachedRenderOpacity );
 
@@ -294,6 +358,13 @@ public partial class Panel
 				BorderImage = default
 			};
 			painter.Rect( in fill );
+		}
+
+		var children = panel._children;
+		if ( children is null ) return;
+		for ( int i = 0; i < children.Count; i++ )
+		{
+			if ( children[i] is { } child ) FillTextClipLabels( child, painter, in descriptor, drawEffects );
 		}
 	}
 

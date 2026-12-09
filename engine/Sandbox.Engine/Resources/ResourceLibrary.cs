@@ -1,4 +1,5 @@
 ﻿using NativeEngine;
+using Sandbox.Diagnostics;
 using Sandbox.Engine;
 using System.Collections.Concurrent;
 using System.IO;
@@ -29,6 +30,10 @@ public partial class ResourceSystem
 	/// Populated at startup without loading anything; used as on-demand load fallback during
 	/// network deserialization when a resource hasn't been loaded on the client yet.
 	private Dictionary<ulong, string> PathIndex { get; } = new();
+
+	/// Maps blob id → the mounted file it was read from. Ids are content hashes, so a peer with that file
+	/// mounted has the same bytes and a network snapshot can name the file instead of sending them.
+	internal Dictionary<Guid, string> BlobFiles { get; } = new();
 
 	// Used to register resources path for use in networking
 	internal void RegisterPath( string path )
@@ -243,16 +248,15 @@ public partial class ResourceSystem
 
 		_lastWeakPrune = 0;
 
-		var dead = WeakIndex.Where( kvp => !kvp.Value.TryGetTarget( out _ ) ).Select( kvp => kvp.Key ).ToList();
-		foreach ( var key in dead )
+		// Dictionary allows removing the current entry while enumerating, so the sweep allocates nothing
+		foreach ( var (key, weak) in WeakIndex )
 		{
-			WeakIndex.Remove( key );
+			if ( !weak.TryGetTarget( out _ ) ) WeakIndex.Remove( key );
 		}
 
-		var deadNative = WeakIndexLong.Where( kvp => !kvp.Value.TryGetTarget( out _ ) ).Select( kvp => kvp.Key ).ToList();
-		foreach ( var key in deadNative )
+		foreach ( var (key, weak) in WeakIndexLong )
 		{
-			WeakIndexLong.Remove( key );
+			if ( !weak.TryGetTarget( out _ ) ) WeakIndexLong.Remove( key );
 		}
 	}
 
@@ -542,13 +546,10 @@ public partial class ResourceSystem
 	/// <summary>
 	/// Read compiled resource as JSON from the provided buffer.
 	/// </summary>
-	internal unsafe string ReadCompiledResourceJson( Span<byte> data )
+	internal string ReadCompiledResourceJson( ReadOnlySpan<byte> data )
 	{
-		fixed ( byte* ptr = data )
-		{
-			return EngineGlue.ReadCompiledResourceFileJson( (IntPtr)ptr, data.Length )
-				?? throw new InvalidDataException( "Compiled resource has invalid JSON data or an invalid container." );
-		}
+		return EngineGlue.ReadCompiledResourceFileJson( data )
+			?? throw new InvalidDataException( "Compiled resource has invalid JSON data or an invalid container." );
 	}
 
 	/// <summary>
@@ -655,6 +656,13 @@ public partial class ResourceSystem
 		return LoadGameResource( attr, file, fs, deferPostload, sourcePackage ) as T;
 	}
 
+	static readonly ProfileScope CpuLoadGameResource = new( "GameResource.Load" );
+	static readonly ProfileScope CpuReadCompiledResourceBytes = new( "GameResource.ReadCompiledBytes" );
+	static readonly ProfileScope CpuResolveGameResourceGuid = new( "GameResource.ResolveGuid" );
+	static readonly ProfileScope CpuDeserializeGameResource = new( "GameResource.Deserialize" );
+	static readonly ProfileScope CpuReadGameResourceSource = new( "GameResource.ReadSource" );
+	static readonly ProfileScope CpuRegisterGameResource = new( "GameResource.Register" );
+
 	/// <summary>
 	/// Loads a Gameresource from disk. Doesn't look at cache. Registers the resource if successful.
 	/// Pass <c>knownToExist</c> for files that came from a directory listing, to skip checking they exist.
@@ -666,26 +674,71 @@ public partial class ResourceSystem
 
 		if ( !file.EndsWith( "_c" ) ) file += "_c";
 
-		Span<byte> data = null;
+		CompiledFile compiled = default;
 
 		try
 		{
 			if ( knownToExist || fs.FileExists( file ) )
-			{
-				data = fs.ReadAllBytes( file );
-			}
+				compiled = ReadCompiled( fs, file );
+		}
+		catch ( System.Exception ex )
+		{
+			Log.Warning( ex, $"		Error when reading {file} ({ex.Message})" );
+			return null;
+		}
 
-			if ( data.Length <= 3 )
+		return LoadGameResourceFromData( type, file, compiled, deferPostload, sourcePackage );
+	}
+
+	/// <summary>
+	/// What's read from a compiled resource before it's loaded: its bytes, its GUID (null when the path has none) and, in
+	/// the editor, its source file's hash, which spots changes made outside.
+	/// </summary>
+	internal readonly record struct CompiledFile( byte[] Data, Guid? Guid, int? SourceHash );
+
+	/// <summary>
+	/// Reads a compiled resource and resolves its GUID. Safe on any thread.
+	/// </summary>
+	internal static CompiledFile ReadCompiled( BaseFileSystem fs, string file )
+	{
+		byte[] data;
+		using ( CpuReadCompiledResourceBytes.Start() )
+		{
+			data = fs.ReadAllBytesArray( file );
+		}
+
+		Guid? guid = null;
+		using ( CpuResolveGameResourceGuid.Start() )
+		{
+			if ( g_pResourceSystem.ResolvePathToGuid( file, out var resolvedGuid ) )
+				guid = resolvedGuid;
+		}
+
+		if ( !Application.IsEditor )
+			return new CompiledFile( data, guid, null );
+
+		using var scope = CpuReadGameResourceSource.Start();
+		var sourceFile = file[..^2];
+		return new CompiledFile( data, guid, fs.FileExists( sourceFile ) ? fs.ReadAllText( sourceFile ).FastHash() : null );
+	}
+
+	/// <summary>
+	/// Loads a GameResource from what <see cref="ReadCompiled"/> read from <paramref name="file"/>. Registers the
+	/// resource if successful.
+	/// </summary>
+	internal GameResource LoadGameResourceFromData( AssetTypeAttribute type, string file, CompiledFile compiled, bool deferPostload = false, Package sourcePackage = null )
+	{
+		using var load = CpuLoadGameResource.Start( type.Extension );
+
+		try
+		{
+			if ( compiled.Data is not { Length: > 3 } )
 			{
 				Log.Warning( $"		Skipping {file} (is null)" );
 				return null;
 			}
 
-			ResourceId resourceId = file;
-			if ( g_pResourceSystem.ResolvePathToGuid( file, out Guid resolvedGuid ) )
-			{
-				resourceId.Guid = resolvedGuid;
-			}
+			var resourceId = new ResourceId { Path = file, Guid = compiled.Guid };
 
 			var se = GameResource.GetPromise( type.TargetType, resourceId );
 			if ( se is null ) return null;
@@ -696,39 +749,37 @@ public partial class ResourceSystem
 			if ( sourcePackage is not null )
 				se.Package = sourcePackage;
 
-			se.TryLoadFromData( data );
-
-			if ( Application.IsEditor )
+			using ( CpuDeserializeGameResource.Start() )
 			{
-				var sourceFilePath = file.Substring( 0, file.Length - 2 );
-				if ( fs.FileExists( sourceFilePath ) )
-				{
-					var jsonBlob = fs.ReadAllText( sourceFilePath );
-					se.LastSavedSourceHash = jsonBlob.FastHash();
-				}
+				se.TryLoadFromData( compiled.Data );
 			}
 
-			//
-			// garry: wtf is this for? maps?
-			//
-			if ( Application.IsDedicatedServer )
+			if ( compiled.SourceHash is { } hash )
+				se.LastSavedSourceHash = hash;
+
+			if ( Application.GamePackage is LocalPackage { Project.IsServerProject: true } )
 			{
+				// dedi running an .sbproj: AddNewServerPackages' detection (and all of CloudAsset) is editor-only
+				// so naively register ALL required cloud assets for clients to fetch so they're covered (sucks)
 				InstallReferences( se );
 			}
 
-			if ( resourceId.Guid is Guid guid && guid != default )
+			using ( CpuRegisterGameResource.Start() )
 			{
-				AssignGuid( se, guid );
-			}
+				if ( resourceId.Guid is Guid guid && guid != default )
+				{
+					AssignGuid( se, guid );
+				}
 
-			if ( se.ResourcePath != file )
-			{
-				// if the resource was loaded from a different path than it's now on, move it to the new path
-				MoveResource( se, file );
-			}
-			else
-			{
-				Register( se );
+				if ( se.ResourcePath != file )
+				{
+					// if the resource was loaded from a different path than it's now on, move it to the new path
+					MoveResource( se, file );
+				}
+				else
+				{
+					Register( se );
+				}
 			}
 
 			if ( !deferPostload )
@@ -927,13 +978,36 @@ public static class ResourceLibrary
 	/// <summary>
 	/// Render a thumbnail for this resource
 	/// </summary>
+	/// <remarks>
+	/// Rendering waits for an engine frame. Await this task; blocking the engine thread prevents it from completing.
+	/// </remarks>
+	/// <exception cref="OperationCanceledException">The owning context resets or shuts down before rendering completes.</exception>
 	public static async Task<Bitmap> GetThumbnail( string path, int width = 256, int height = 256 )
 	{
+		var cancellation = GlobalContext.Current.CancellationTokenSource?.Token ?? default;
 		var resource = await ResourceLibrary.LoadAsync<Resource>( path );
 		if ( resource is null ) return default;
 
-		// try to render it
-		return resource.RenderThumbnail( new() { Width = width, Height = height } );
+		return await ThumbnailRenderQueue.Shared.RunAsync( () => resource.IsValid()
+			? resource.RenderThumbnail( new() { Width = width, Height = height } ) : null,
+			cancellation );
+	}
+
+	/// <summary>
+	/// Re-render a resource or package thumbnail, update its shared thumb: texture and save it to the local thumbnail cache.
+	/// </summary>
+	public static async Task<bool> RebuildThumbnailAsync( string path )
+	{
+		if ( string.IsNullOrWhiteSpace( path ) ) return false;
+		path = Resource.FixPath( path );
+
+		var ct = GlobalContext.Current.CancellationTokenSource?.Token ?? default;
+		var resource = TextureLoader.ThumbLoader.IsPackage( path ) ? await Cloud.Load<Resource>( path ) : await LoadAsync<Resource>( path );
+		var texture = Texture.Find( $"thumb:{path}" );
+		if ( texture is { IsLoaded: false } )
+			texture = await Texture.LoadAsync( $"thumb:{path}" );
+
+		return !ct.IsCancellationRequested && await TextureLoader.ThumbLoader.RenderAsync( resource, texture, new ThumbnailCache( path ), rebuild: true, cancellation: ct );
 	}
 
 	public interface IEventListener

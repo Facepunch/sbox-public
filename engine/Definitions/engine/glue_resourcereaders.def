@@ -1,0 +1,19 @@
+include "sbox/glue_resourcereaders.h"
+
+// Native's reading of compiled resources from their bytes, for the C# readers' tests to compare against
+native static class ResourceReaderGlue as NativeEngine.ResourceReaderGlue
+{
+	int BlockCount( void* data, int size );
+	uint BlockType( void* data, int size, int index );
+	int BlockOffset( void* data, int size, int index );
+	int BlockSize( void* data, int size, int index );
+
+	KeyValues3 LoadKV3( void* block, int size );
+
+	int TextureField( void* data, int size, int field );
+	float TextureReflectivity( void* data, int size, int component );
+	int DecompressTexture( void* data, int size, void* dst, int dstSize );
+
+	int SoundField( void* data, int size, int field );
+	int SoundArray( void* data, int size, int array, void* dst, int dstSize );
+}

@@ -57,7 +57,7 @@ partial class MotionEditMode
 		var cancelDisplay = new ToolBarItemDisplay( "Cancel", "clear", "Cancel all pending track changes.", ShortcutIdentifier: "motion-edit.clear" );
 
 		var commit = _modificationControls.AddAction( commitDisplay, CommitChanges );
-		var cancel = _modificationControls.AddAction( cancelDisplay, ClearChanges );
+		var cancel = _modificationControls.AddAction( cancelDisplay, CancelChanges );
 
 		commit.Background = Theme.Green;
 		cancel.Background = Theme.Red;
@@ -83,6 +83,57 @@ partial class MotionEditMode
 
 		DisplayAction( "clear" );
 		SelectionChanged();
+	}
+
+	/// <summary>
+	/// Discards the pending modification, and removes any tracks it created that are still empty.
+	/// </summary>
+	internal void CancelChanges()
+	{
+		if ( Modification is not { } modification ) return;
+
+		var createdTracks = modification.CreatedTracks.ToArray();
+
+		ClearChanges();
+		RemoveEmptyTracks( createdTracks );
+	}
+
+	private void RemoveEmptyTracks( IEnumerable<Guid> trackIds )
+	{
+		// Deepest first, so parents are empty once their created children are removed
+
+		var tracks = trackIds
+			.Select( Project.GetTrack )
+			.OfType<IProjectTrack>()
+			.OrderByDescending( GetDepth )
+			.ToArray();
+
+		var anyRemoved = false;
+
+		foreach ( var track in tracks )
+		{
+			if ( !track.IsEmpty ) continue;
+
+			track.Remove();
+			anyRemoved = true;
+		}
+
+		if ( !anyRemoved ) return;
+
+		Session.TrackList.Update();
+		Session.ClipModified();
+	}
+
+	private static int GetDepth( IProjectTrack track )
+	{
+		var depth = 0;
+
+		for ( var parent = track.Parent; parent is not null; parent = parent.Parent )
+		{
+			depth++;
+		}
+
+		return depth;
 	}
 
 	private void CommitChanges()

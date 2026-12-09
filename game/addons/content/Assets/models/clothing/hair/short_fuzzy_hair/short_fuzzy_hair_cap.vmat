@@ -1,0 +1,54 @@
+// THIS FILE IS AUTO-GENERATED
+
+Layer0
+{
+	shader "shaders/complex.shader"
+
+	//---- Normal ----
+	F_ENABLE_NORMAL_SELF_SHADOW 1
+	F_USE_BENT_NORMALS 1
+
+	//---- Rendering ----
+	F_RENDER_BACKFACES 1
+
+	//---- Translucent ----
+	F_ALPHA_TEST 1
+
+	//---- Ambient Occlusion ----
+	g_flAmbientOcclusionDirectDiffuse "0.908"
+	g_flAmbientOcclusionDirectSpecular "0.927"
+	TextureAmbientOcclusion "models/clothing/hair/short_fuzzy_hair/textures/short_fuzzy_hair_cap_ao.png"
+
+	//---- Color ----
+	g_flModelTintAmount "1.000"
+	g_vColorTint "[0.549020 0.549020 0.549020 0.000000]"
+	TextureColor "models/clothing/hair/short_fuzzy_hair/textures/short_fuzzy_hair_color.png"
+
+	//---- Fade ----
+	g_flFadeExponent "1.000"
+
+	//---- Fog ----
+	g_bFogEnabled "1"
+
+	//---- Metalness ----
+	g_flMetalness "0.000"
+
+	//---- Normal ----
+	g_flLightRangeForSelfShadowNormals "0.707"
+	TextureBentNormal "models/clothing/hair/short_fuzzy_hair/textures/short_fuzzy_hair_cap_bentnormal.png"
+	TextureNormal "models/clothing/hair/short_fuzzy_hair/textures/short_fuzzy_hair_normal.png"
+
+	//---- Roughness ----
+	g_flRoughnessScaleFactor "1.000"
+	TextureRoughness "models/clothing/hair/short_fuzzy_hair/textures/short_fuzzy_hair_rough.png"
+
+	//---- Texture Coordinates ----
+	g_vTexCoordOffset "[0.000 0.000]"
+	g_vTexCoordScale "[1.000 1.000]"
+	g_vTexCoordScrollSpeed "[0.000 0.000]"
+
+	//---- Translucent ----
+	g_flAlphaTestReference "0.010"
+	g_flAntiAliasedEdgeStrength "0.000"
+	TextureTranslucency "models/clothing/hair/short_fuzzy_hair/textures/short_fuzzy_hair_ao.png"
+}

@@ -1,49 +1,21 @@
-FEATURES
-{
-    #include "common/features.hlsl"
-}
+// A material shader: Evaluate says what the surface is at each pixel, and the engine lights it and draws it in every pass
+// (forward, depth, shadows). Name it in a material as shaders/<this file's name>.shader; the struct's fields are the
+// material's values and textures, which the material editor shows. See docs/reference/borealis-slang-materials.md.
+import sbox.surface.v1;
 
-MODES
+public struct NewMaterial : ISurface
 {
-    Forward();
-    Depth();
-}
+	[Group( "Color" ), Opacity] Texture2D Color;
+	[Group( "Color" ), Color] float3 Tint = 1;
+	[Group( "Roughness" ), Range( 0, 1 )] float Roughness = 1;
+	[Group( "Metalness" ), Range( 0, 1 )] float Metalness;
 
-COMMON
-{
-	#include "common/shared.hlsl"
-}
-
-struct VertexInput
-{
-	#include "common/vertexinput.hlsl"
-};
-
-struct PixelInput
-{
-	#include "common/pixelinput.hlsl"
-};
-
-VS
-{
-	#include "common/vertex.hlsl"
-
-	PixelInput MainVs( VertexInput i )
+	public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
 	{
-		PixelInput o = ProcessVertex( i );
-		// Add your vertex manipulation functions here
-		return FinalizeVertex( o );
+		float4 texel = i.Sample( Color, i.Uv );
+		o.Albedo = texel.rgb * Tint * i.VertexTint.rgb;
+		o.Opacity = texel.a;
+		o.Roughness = Roughness;
+		o.Metalness = Metalness;
 	}
-}
-
-PS
-{
-    #include "common/pixel.hlsl"
-
-	float4 MainPs( PixelInput i ) : SV_Target0
-	{
-		Material m = Material::Init( i );
-		/* m.Metalness = 1.0f; // Forces the object to be metalic */
-		return ShadingModelStandard::Shade( m );
-	}
-}
+};

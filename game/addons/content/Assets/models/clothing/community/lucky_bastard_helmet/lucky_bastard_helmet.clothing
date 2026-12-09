@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Lucky Bastard Helmet",
+  "Subtitle": "\u201cThe dead know only one thing: it is better to be alive.\u201d",
+  "Category": "HatUniform",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/lucky_bastard_helmet/lucky_bastard_helmet_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/lucky_bastard_helmet/lucky_bastard_helmet_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 265887,
+  "Icon": {
+    "Path": "models/clothing/community/lucky_bastard_helmet/lucky_bastard_helmet.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "17.97004,-0.3100001,-1.43"
+  },
+  "__references": [],
+  "__version": 0
+}

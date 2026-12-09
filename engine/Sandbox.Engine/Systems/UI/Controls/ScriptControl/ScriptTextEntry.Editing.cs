@@ -69,7 +69,7 @@ internal sealed partial class ScriptTextEntry
 		if ( !Selected && !reverse )
 		{
 			var spaces = tabSize - (Editor.Column - 1) % tabSize;
-			OnPaste( new string( ' ', spaces ) );
+			InsertText( new string( ' ', spaces ) );
 			return;
 		}
 

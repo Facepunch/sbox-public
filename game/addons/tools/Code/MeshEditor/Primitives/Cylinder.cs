@@ -9,7 +9,7 @@ namespace Editor.MeshEditor;
 internal class CylinderPrimitive : PrimitiveBuilder
 {
 	[Title( "Number of sides" ), WideMode, Description( "Controls how round the cylinder is." )]
-	public int NumberOfSides { get; set; } = 16;
+	public int NumberOfSides { get; set => field = Math.Max( value, 3 ); } = 16;
 
 	[Hide] public Vector3 Center { get; set; }
 	[Hide] public Vector3 Size { get; set; }

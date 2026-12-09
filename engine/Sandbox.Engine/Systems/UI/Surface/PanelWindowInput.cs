@@ -29,7 +29,9 @@ internal static partial class PanelWindowInput
 				return;
 			}
 
-			PanelWindows.CaptureDelta += new Vector2( dx, dy );
+			var delta = new Vector2( dx, dy );
+			PanelWindows.CaptureDelta += delta;
+			target.Surface?.System.InputEventQueue.MouseMoved( target.ToSurface( delta ) );
 			return;
 		}
 

@@ -128,7 +128,7 @@ public unsafe class GameWindowModeTests
 	[UnmanagedCallersOnly]
 	static void Destroy( IntPtr window ) { }
 	[UnmanagedCallersOnly]
-	static IntPtr GetError() => IntPtr.Zero;
+	static InteropData GetError() => default;
 	[UnmanagedCallersOnly]
 	static long GetFlags( IntPtr window ) => fullscreen ? (long)Sdl.WindowFlags.Fullscreen : 0;
 	[UnmanagedCallersOnly]

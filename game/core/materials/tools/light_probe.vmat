@@ -1,6 +1,6 @@
 "Layer0"
 {
-	"shader"		"shaders/tools_light_probe.shader_c"
+	"shader"		"shaders/tools/tools_light_probe.shader_c"
 	"Attributes"
 	{
 		"tools.toolsmaterial"		"1"

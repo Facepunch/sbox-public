@@ -25,10 +25,13 @@ internal static class EditorContentBuild
 	static bool pruneOrphans;
 	static int builtEpoch = -1;
 	static int seenEpoch;
+	static int cloudEpoch;
+	static int builtCloudEpoch;
 	static RealTimeSince sinceChange;
 	static RealTimeUntil retryAfter;
 	static HashSet<string> current = new( StringComparer.OrdinalIgnoreCase );
-	static HashSet<string> sharedOutputs = new( StringComparer.OrdinalIgnoreCase );
+	static readonly HashSet<string> failedCloudRefreshes = new( StringComparer.OrdinalIgnoreCase );
+	static HashSet<string> sharedOutputs;
 	static ResourceCompiler compiler;
 	static string compilerKey;
 	static Task incrementalBuild;
@@ -70,6 +73,8 @@ internal static class EditorContentBuild
 		cancellation?.Cancel();
 		if ( incrementalBuild is not null ) await Pumping( incrementalBuild );
 		incrementalBuild = null;
+		failedCloudRefreshes.Clear();
+		cloudEpoch++;
 
 		// ContentBuild has no engine dependency, but its editor tasks must survive play-mode context resets.
 		Sandbox.Tasks.ExpirableSynchronizationContext.AllowPersistentTaskMethods( typeof( ContentBuilder ).Assembly );
@@ -92,9 +97,9 @@ internal static class EditorContentBuild
 	}
 
 	/// <summary>
-	/// A file in another output root that a record still lists, which the orphan collector has to leave.
+	/// Whether the orphan collector must keep this file until its owners are known.
 	/// </summary>
-	public static bool IsOwned( string path ) => sharedOutputs.Contains( Path.GetFullPath( path ) );
+	public static bool IsOwned( string path ) => sharedOutputs?.Contains( Path.GetFullPath( path ) ) ?? true;
 
 	/// <summary>
 	/// A single asset the user compiles needs the roots this build holds: the build stops once its running compiles are
@@ -157,7 +162,15 @@ internal static class EditorContentBuild
 			sinceChange = 0;
 		}
 
-		if ( epoch != builtEpoch && sinceChange > Debounce && retryAfter ) incrementalBuild = Update( false );
+		if ( (epoch != builtEpoch || cloudEpoch != builtCloudEpoch) && sinceChange > Debounce && retryAfter ) incrementalBuild = Update( false );
+	}
+
+	[Event( "package.changed.installed" )]
+	static void PackageInstalled( Package _ )
+	{
+		if ( project is null || project != Project.Current || PreparedProjectRoot( project, Roots( project ) ) is null ) return;
+		cloudEpoch++;
+		sinceChange = 0;
 	}
 
 	/// <summary>
@@ -167,8 +180,10 @@ internal static class EditorContentBuild
 	static async Task Update( bool startup )
 	{
 		building = true;
+		sharedOutputs = null;
 		cancellation = new CancellationTokenSource();
 		var generation = codeGeneration;
+		var cloud = cloudEpoch;
 		IAssetSystem.SuspendOnDemandCompiles( true );
 
 		try
@@ -179,22 +194,44 @@ internal static class EditorContentBuild
 			var epoch = IAssetSystem.GetContentChangeEpoch();
 
 			var roots = Roots( project );
+			IReadOnlyList<ContentRoot> cloudRoots = roots;
+			if ( !startup && cloud != builtCloudEpoch )
+			{
+				var projectRoot = PreparedProjectRoot( project, roots );
+				cloudRoots = projectRoot is null ? [] : [projectRoot];
+			}
 
 			// A single asset compiled by the asset system holds the roots' locks, as this build does
 			IAssetSystem.SetContentRootLocks( string.Join( "\n", roots.Select( ContentBuilder.LockFile ) ) );
 
+			var readOnlyMounts = new List<(string Mod, string Path)> { ("cloud", FileSystem.Cloud.GetFullPath( "/" )) };
+			readOnlyMounts.AddRange( roots.Where( x => x.CloudAssetsDirectory is not null )
+				.Select( x => ($"build_cloud_{x.Mod}", x.CloudAssetsDirectory) ) );
+			if ( Sandbox.Application.IsRetail )
+			{
+				readOnlyMounts.AddRange( ContentRoots.Engine( EngineFileSystem.Root.GetFullPath( "/" ) )
+					.Where( x => !roots.Any( r => string.Equals( r.Path, x.Path, StringComparison.OrdinalIgnoreCase ) ) )
+					.Select( x => (x.Mod, x.Path) ) );
+			}
+
+			string lastCompiled = null;
+
 			var request = new BuildRequest
 			{
 				Roots = roots,
-				ReadOnlyMounts = Sandbox.Application.IsRetail ? ContentRoots.Engine( EngineFileSystem.Root.GetFullPath( "/" ) )
-					.Where( x => !roots.Any( r => string.Equals( r.Path, x.Path, StringComparison.OrdinalIgnoreCase ) ) )
-					.Select( x => (x.Mod, x.Path) ).ToList() : [],
+				ReadOnlyMounts = readOnlyMounts,
+				PrepareCloudAssets = cloud != builtCloudEpoch ? async token =>
+				{
+					foreach ( var root in cloudRoots ) failedCloudRefreshes.Remove( root.StateDirectory );
+					await ContentCloudAssets.Fetch( cloudRoots, onRootError: CloudRefreshFailed, token: token );
+					return true;
+				}
+				: null,
+				CanPublishCloudAssets = root => !failedCloudRefreshes.Contains( root.StateDirectory ),
 
-				// Game resources anywhere generate their textures into the open project's transient folder
+				// Compiles of engine assets publish generated textures alongside their source. The open project
+				// and its libraries use the project's transient folder.
 				OutputRoots = new Dictionary<string, string> { ["transient"] = Path.Combine( project.GetRootPath(), ".sbox", "transient" ) },
-
-				// The engine's shipped transients, which every project but the menu mounts after its own
-				OutputFallbacks = project.Config.Ident == "menu" ? new Dictionary<string, string>() : new Dictionary<string, string> { ["transient"] = EngineFileSystem.Root.GetFullPath( "addons/menu/Transients" ) },
 
 				// What each job publishes is known before the next frame runs, so its file events aren't changes
 				Published = Published,
@@ -209,7 +246,13 @@ internal static class EditorContentBuild
 					IToolsDll.Current?.Spin();
 				}
 				: null,
-				CompileProgress = startup ? progress => EditorSplashScreen.SetMessage( progress.Compiled is { } source ? $"Compiled {source} ({progress.Finished}/{progress.Total})" : $"Compiling assets ({progress.Finished}/{progress.Total})" ) : null,
+				CompileProgress = startup ? progress =>
+				{
+					// Progress also comes as compiles start, without a source: keep the last finished one up rather than flicker
+					lastCompiled = progress.Compiled ?? lastCompiled;
+					EditorSplashScreen.SetMessage( lastCompiled is { } source ? $"Compiled {source} ({progress.Finished}/{progress.Total})" : $"Compiling assets ({progress.Finished}/{progress.Total})" );
+				}
+				: progress => AssetCompiles.Track( progress, roots ),
 			};
 
 			var report = await ContentBuilder.BuildAsync( request, Compiler( request.Mounts ), cancellation.Token );
@@ -223,8 +266,13 @@ internal static class EditorContentBuild
 				return;
 			}
 
+			AssetCompiles.Settle( report, roots );
 			Publish( report, epoch );
-			if ( generation == codeGeneration ) builtEpoch = epoch;
+			if ( generation == codeGeneration )
+			{
+				builtEpoch = epoch;
+				builtCloudEpoch = cloud;
+			}
 			pruneOrphans |= report.Changed.Count > 0;
 		}
 		catch ( Exception e )
@@ -234,11 +282,19 @@ internal static class EditorContentBuild
 		}
 		finally
 		{
+			AssetCompiles.Ended();
+
 			cancellation.Dispose();
 			cancellation = null;
 			IAssetSystem.SuspendOnDemandCompiles( false );
 			building = false;
 		}
+	}
+
+	static void CloudRefreshFailed( ContentRoot root, Exception error )
+	{
+		failedCloudRefreshes.Add( root.StateDirectory );
+		Log.Warning( $"Could not refresh cloud assets for {root.Mod}: {error.Message}" );
 	}
 
 	/// <summary>
@@ -281,7 +337,7 @@ internal static class EditorContentBuild
 			IAssetSystem.SetAssetBuiltAt( source, -1 );
 
 		current = report.Current;
-		sharedOutputs = report.SharedOutputs;
+		sharedOutputs = report.CanCleanSharedOutputs ? report.SharedOutputs : null;
 
 	}
 
@@ -303,6 +359,7 @@ internal static class EditorContentBuild
 
 		if ( report.Error is not null ) Log.Warning( $"Content wasn't built: {report.Error}" );
 		else if ( report.Failed.Count > 0 || report.Blocked.Count > 0 ) Log.Warning( report.Log.ToString() );
+		foreach ( var warning in report.Warnings ) Log.Warning( warning );
 	}
 
 	/// <summary>
@@ -311,7 +368,36 @@ internal static class EditorContentBuild
 	static List<ContentRoot> Roots( Project project ) => ContentRoots.WithProjects(
 		Sandbox.Application.IsRetail ? [] : ContentRoots.Engine( EngineFileSystem.Root.GetFullPath( "/" ) ),
 		LibrarySystem.All.Select( x => x.Project ).Append( project ).Where( x => x.HasAssetsPath() )
-			.Select( x => (x.Config.FullIdent, x.GetAssetsPath(), x.GetRootPath()) ) );
+			.Select( x => (x.Config.FullIdent, x.GetAssetsPath(), x.GetRootPath()) ) )
+		.Select( x => File.Exists( x.CloudRuntimeManifest )
+			? x with { CloudAssetsDirectory = Path.Combine( x.StateDirectory, "cloud" ) }
+			: x ).ToList();
+
+	static ContentRoot PreparedProjectRoot( Project project, List<ContentRoot> roots )
+	{
+		if ( !project.HasAssetsPath() ) return null;
+		var path = Path.GetFullPath( project.GetAssetsPath() );
+		return roots.FirstOrDefault( x => x.CloudAssetsDirectory is not null && string.Equals( x.Path, path, StringComparison.OrdinalIgnoreCase ) );
+	}
+
+	internal static IEnumerable<string> BuildCloudPaths( Project project )
+	{
+		if ( project is null ) yield break;
+		foreach ( var path in Roots( project ).Select( x => x.CloudAssetsDirectory ).OfType<string>() )
+		{
+			try
+			{
+				// Mount the empty directory now so startup can refill a cleared cache in place.
+				if ( !Directory.Exists( path ) ) Directory.CreateDirectory( path );
+			}
+			catch ( Exception e ) when ( e is IOException or UnauthorizedAccessException )
+			{
+				Log.Warning( $"Could not mount cloud cache {path}: {e.Message}" );
+				continue;
+			}
+			yield return path;
+		}
+	}
 
 	/// <summary>
 	/// Hotloads so far: a hotload cancels a build that's running (none happens during a managed compile), and the next runs
@@ -331,7 +417,7 @@ internal static class EditorContentBuild
 		compilerKey = key;
 		compiler = new ResourceCompiler( null, new AssetTypeTable( EngineFileSystem.Root.GetFullPath( "bin/assettypes.txt" ) ), mounts, null )
 		{
-			InProcess = ( mode, source, staging, report, args ) => ContentCompilerHost.RunJob( mode, source, staging, report, args ),
+			InProcess = ( mode, source, input, staging, report, args ) => ContentCompilerHost.RunJob( mode, source, input, staging, report, args ),
 		};
 		return compiler;
 	}

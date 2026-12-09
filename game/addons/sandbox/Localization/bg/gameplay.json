@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Създаване в света",
     "spawner.duplication": "Копие",
     "save.loading": "Зареждане на записа...",
-    "signal.link": "Свързване",
-    "signal.cancel_link": "Отмяна на свързването",
     "signal.linked": "Свързано {source}: {output} с {target}: {input}",
     "signal.unlinked": "Прекъсната връзка между {source}: {output} и {target}: {input}",
     "server.limit.props": "Максимум предмети на играч",

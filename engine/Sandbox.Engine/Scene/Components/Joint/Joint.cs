@@ -244,6 +244,16 @@ public abstract class Joint : Component, Component.ExecuteInEditor
 	/// </summary>
 	protected abstract PhysicsJoint CreateJoint( PhysicsPoint point1, PhysicsPoint point2 );
 
+	/// <summary>
+	/// Converts a world-space attachment frame to the local space of the physics body a joint would attach to.
+	/// If the target has no physics body in its hierarchy, the joint attaches to the world.
+	/// </summary>
+	public static Transform GetBodyLocalFrame( GameObject target, Transform worldFrame )
+	{
+		var body = FindPhysicsBody( target ) ?? target?.Scene?.PhysicsWorld?.Body;
+		return body.IsValid() ? body.Transform.ToLocal( worldFrame ) : worldFrame;
+	}
+
 	internal static PhysicsBody FindPhysicsBody( GameObject go, GameObject source = null )
 	{
 		if ( go is null ) return null;

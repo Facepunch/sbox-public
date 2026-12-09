@@ -162,6 +162,32 @@ public class LocalGameResolutionTest
 	}
 
 	/// <summary>
+	/// Mounting a local addon exposes its assets even if it contains obsolete code and assembly files.
+	/// </summary>
+	[TestMethod]
+	public void MountAddonWithLegacyCode()
+	{
+		using var game = new TestGame();
+		WriteProject( game.Root, "legacyaddon", "addon", ".sbproj" );
+		var folder = Path.Combine( game.Root, "legacyaddon" );
+		Directory.CreateDirectory( Path.Combine( folder, "Assets" ) );
+		File.WriteAllText( Path.Combine( folder, "Assets", "legacy-addon.txt" ), "mounted" );
+		File.WriteAllText( Path.Combine( folder, "Code", "Legacy.cs" ), "obsolete source" );
+
+		var project = Project.AddFromFile( Path.Combine( folder, ".sbproj" ), active: false );
+		project.AssemblyFileSystem.CreateDirectory( ".bin" );
+		project.AssemblyFileSystem.WriteAllBytes( ".bin/package.local.legacyaddon.dll", [0] );
+
+#pragma warning disable CS0618 // Exercise the original game API.
+		var files = SyncContext.RunBlocking( project.Package.MountAsync( withCode: true ) );
+#pragma warning restore CS0618
+
+		Assert.IsNotNull( files );
+		Assert.AreEqual( "mounted", FileSystem.Mounted.ReadAllText( "legacy-addon.txt" ) );
+		Assert.IsFalse( project.HasCompiler );
+	}
+
+	/// <summary>
 	/// A listen host advertises its archive. Matching peers keep their assembly and older peers request the host's code.
 	/// </summary>
 	[TestMethod]
@@ -348,7 +374,7 @@ public class LocalGameResolutionTest
 			var table = game.Dll.ServerPackages.StringTable;
 			var ready = new ServerPackages.PackageInfo { ResourcesReady = true };
 			table.Set( localGame, liveUpdate ? default : ready );
-			game.Dll.WorkshopItems.StringTable.Set( mapId.ToString(), new WorkshopItems.ItemInfo { Id = mapId, Type = Workshop.ItemType.Map, ResourcesReady = true } );
+			game.Dll.WorkshopItems.StringTable.Set( mapId.ToString(), new WorkshopItems.ItemInfo { Id = mapId, TypeName = "map", ResourcesReady = true } );
 
 			// With a live update the registered game keeps the join waiting until the host marks it ready.
 			var join = liveUpdate ? game.Dll.LoadNetworkTables( system ) : null;
@@ -458,8 +484,8 @@ public class LocalGameResolutionTest
 		Assert.AreEqual( workshop || bundled ? itemId : 0, Application.Map.WorkshopId );
 		if ( bundled ) Assert.AreEqual( "map", Application.Map.Title );
 
-		// The launch map's project isn't required of clients. They mount their own copy when they launch.
-		if ( bundled ) Assert.IsFalse( game.Dll.ServerPackages.StringTable.Entries.Keys.Any( x => x.StartsWith( "local.map", StringComparison.OrdinalIgnoreCase ) ) );
+		// The launch map's project is required of clients like any other map's
+		if ( bundled ) Assert.IsTrue( game.Dll.ServerPackages.StringTable.Entries.Keys.Any( x => x.StartsWith( "local.map", StringComparison.OrdinalIgnoreCase ) ) );
 		if ( byIdent ) Assert.AreEqual( bundled ? itemId.ToString() : "local.map", LaunchArguments.Map );
 		Assert.IsNotNull( Game.ActiveScene );
 		Assert.IsTrue( FileSystem.Mounted.FileExists( primaryAsset + "_c" ) );
@@ -539,7 +565,7 @@ public class LocalGameResolutionTest
 		Assert.IsTrue( FileSystem.Mounted.FileExists( primaryAsset + "_c" ) );
 		Assert.AreEqual( 0, game.Dll.WorkshopItems.StringTable.Entries.Count );
 
-		// A map that isn't the launch map is required of clients for as long as it's loaded.
+		// A map is required of clients for as long as it's loaded.
 		Assert.IsTrue( IsRequired() );
 		first.UnloadMap();
 		Assert.IsTrue( IsRequired() );
@@ -550,6 +576,51 @@ public class LocalGameResolutionTest
 		Assert.IsTrue( IsRequired() );
 		reopened.UnloadMap();
 		Assert.IsFalse( IsRequired() );
+
+		bool IsRequired() => game.Dll.ServerPackages.StringTable.Entries.Keys.Any( x => x.StartsWith( "local.map", StringComparison.OrdinalIgnoreCase ) );
+	}
+
+	/// <summary>
+	/// Reloading the current map keeps it required of clients - the new load takes its own requirement before the
+	/// old one lets go. Destroying the scene lets it go.
+	/// </summary>
+	[TestMethod]
+	public void ReloadingCurrentMapKeepsItRequired()
+	{
+		using var game = new TestGame();
+		const string primaryAsset = "maps/scene_probe.scene";
+		const ulong itemId = 65432;
+
+		game.WriteMap( primaryAsset, itemId );
+		game.CopyAsset( "map", primaryAsset + "_c", "unittest/addons/glass_test/Assets/scenes/glass_test.scene_c" );
+		Project.AddAddonPath( game.Root );
+
+		var previousScene = Game.ActiveScene;
+		var previousMap = Application.Map;
+		var scene = new Scene();
+		Game.ActiveScene = scene;
+		using var cleanup = new DisposeAction( () =>
+		{
+			if ( scene.IsValid() ) scene.Destroy();
+			Game.ActiveScene = previousScene;
+			Application.Map = previousMap;
+		} );
+		using var sceneScope = scene.Push();
+
+		bool Load()
+		{
+			var options = new SceneLoadOptions { ShowLoadingScreen = false };
+			return options.SetScene( itemId ) && scene.Load( options );
+		}
+
+		Assert.IsTrue( Load() );
+		Assert.IsTrue( IsRequired() );
+
+		Assert.IsTrue( Load() );
+		Assert.IsTrue( IsRequired(), "Reloading the map dropped its requirement" );
+
+		scene.Destroy();
+		Assert.IsFalse( IsRequired(), "Destroying the scene kept its map required" );
 
 		bool IsRequired() => game.Dll.ServerPackages.StringTable.Entries.Keys.Any( x => x.StartsWith( "local.map", StringComparison.OrdinalIgnoreCase ) );
 	}
@@ -578,8 +649,8 @@ public class LocalGameResolutionTest
 	}
 
 	/// <summary>
-	/// A joining client needs its bundled map's assets before it can deserialize the host's scene.
-	/// A host running the bundled map advertises no Workshop download for that ID.
+	/// A joining client needs its bundled map's assets before it can deserialize the host's scene. The host requires
+	/// the map's project, like any map it loads, and advertises no Workshop download for that ID.
 	/// </summary>
 	[TestMethod]
 	public void JoiningClientMountsBundledSceneMap()
@@ -600,6 +671,9 @@ public class LocalGameResolutionTest
 
 		Assert.IsTrue( SyncContext.RunBlocking( game.Dll.LoadGamePackageAsync( "local.joingame", GameLoadingFlags.Remote | GameLoadingFlags.Reload, default ) ) );
 		game.Dll.InstallNetworkTables( system );
+
+		var mapPackage = Project.FindByIdent( "local", "map" ).Package;
+		game.Dll.ServerPackages.StringTable.Set( mapPackage.GetVersionedIdent(), new ServerPackages.PackageInfo { ResourcesReady = true } );
 		Assert.IsTrue( SyncContext.RunBlocking( game.Dll.LoadNetworkTables( system ).WaitAsync( TimeSpan.FromSeconds( 10 ) ) ) );
 
 		Assert.AreEqual( 0, game.Dll.WorkshopItems.StringTable.Entries.Count );

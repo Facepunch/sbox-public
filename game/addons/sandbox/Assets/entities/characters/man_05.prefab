@@ -20,7 +20,7 @@
         "__guid": "cd578a0b-08e4-43f7-a6c1-36d777b5510e",
         "__enabled": true,
         "Flags": 0,
-        "BodyGroups": 149776,
+        "BodyGroups": 2396176,
         "Health": 0,
         "IsStatic": false,
         "MaterialGroup": "body_05",
@@ -50,7 +50,7 @@
           "Parameters": {}
         },
         "AnimationGraph": null,
-        "BodyGroups": 149776,
+        "BodyGroups": 2396176,
         "BoneMergeTarget": null,
         "CreateAttachments": false,
         "CreateBoneObjects": false,

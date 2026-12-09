@@ -91,11 +91,11 @@ public sealed class Graph : Resource, IDisposable
 	/// anonymous - it can never be found by name, so the name is only used to identify it in
 	/// logs and profiles and doesn't have to be unique. Dispose it when you're done with it.
 	/// </summary>
-	internal static unsafe Graph Create( string name, byte[] definition )
+	internal static Graph Create( string name, ReadOnlySpan<byte> definition )
 	{
 		ThreadSafe.AssertIsMainThread();
-		fixed ( byte* data = definition )
-			return FromNative( NativeGlue.Resources.CreateCompiledAnimGraph2( name, (IntPtr)data, definition.Length ), name, procedural: true );
+
+		return FromNative( NativeGlue.Resources.CreateCompiledAnimGraph2( name, definition ), name, procedural: true );
 	}
 
 	/// <summary>

@@ -87,6 +87,11 @@ public sealed partial class FourWheelVehicle
 	[Property, Group( "Driver Sway" )] public float SwayDamping { get; set; } = 7f;
 
 	/// <summary>
+	/// How much of the sway the driver gets in their own first person view, where it moves the camera, 0 to 1.
+	/// </summary>
+	[Property, Group( "Driver Sway" ), Range( 0, 1 )] public float FirstPersonSwayScale { get; set; } = 0.25f;
+
+	/// <summary>
 	/// What the body tilts about. Empty, it's the driver's pelvis, so they stay sat on the seat.
 	/// </summary>
 	[Property, Group( "Driver Hands" )] public GameObject TiltPivot { get; set; }
@@ -260,7 +265,7 @@ public sealed partial class FourWheelVehicle
 		var hinge = WorldRotation.Left;
 
 		var pedal = pedalBone >= 0 && _renderer.IsValid() ? _renderer.GetBoneObject( pedalBone ) : null;
-		if ( pedal.IsValid() && IsUnder( target, pedal ) )
+		if ( pedal.IsValid() && target != pedal && target.IsAncestor( pedal ) )
 			foot = RotateAbout( foot, pedal.WorldPosition, Rotation.FromAxis( hinge, -amount * PedalTravel ) );
 
 		// positive about the car's left tips the toes down
@@ -271,16 +276,6 @@ public sealed partial class FourWheelVehicle
 	private static global::Transform RotateAbout( global::Transform tx, Vector3 pivot, Rotation rotation )
 	{
 		return new global::Transform( pivot + rotation * (tx.Position - pivot), rotation * tx.Rotation, tx.Scale );
-	}
-
-	private static bool IsUnder( GameObject child, GameObject parent )
-	{
-		for ( var go = child.Parent; go.IsValid(); go = go.Parent )
-		{
-			if ( go == parent ) return true;
-		}
-
-		return false;
 	}
 
 	private static void SetIk( SkinnedModelRenderer renderer, string ik, GameObject target )
@@ -314,7 +309,9 @@ public sealed partial class FourWheelVehicle
 			var root = _driver.WorldTransform;
 			var pivot = TiltPivot.IsValid() ? TiltPivot.WorldPosition : PelvisPivot( body, root );
 			// lean forward over the wheel, and sway to the side (rolling about the car's length: positive leans right)
-			var tilt = Rotation.FromAxis( WorldRotation.Forward, _sway ) * Rotation.FromAxis( WorldRotation.Left, DriverTilt );
+			// - only a little in our own first person view, where the full sway would throw the camera about
+			var sway = _driver.IsLocalPlayer && !_driver.Controller.ThirdPerson ? _sway * FirstPersonSwayScale : _sway;
+			var tilt = Rotation.FromAxis( WorldRotation.Forward, sway ) * Rotation.FromAxis( WorldRotation.Left, DriverTilt );
 
 			body.WorldTransform = new global::Transform( pivot + tilt * (root.Position - pivot), tilt * root.Rotation, body.WorldScale );
 

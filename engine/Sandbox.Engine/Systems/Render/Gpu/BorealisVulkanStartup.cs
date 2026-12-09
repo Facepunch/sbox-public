@@ -1,0 +1,99 @@
+using Borealis.Gpu;
+using Borealis.Vulkan;
+using NativeEngine;
+using System.Threading;
+
+namespace Sandbox;
+
+/// <summary>
+/// Reports GPU startup failures and the first swap-chain failure.
+/// </summary>
+internal static class BorealisVulkanStartup
+{
+	/// <summary>
+	/// Creates and sets up the backend. Startup failures are reported to the player and propagate in unit tests.
+	/// </summary>
+	public static BorealisVulkanRenderBackend Create( Func<BorealisVulkanRenderBackend> create, Action<BorealisVulkanRenderBackend> setUp = null )
+	{
+		BorealisVulkanRenderBackend backend = null;
+		try
+		{
+			backend = create();
+
+			setUp?.Invoke( backend );
+			WatchForUnreportedLoss();
+			return backend;
+		}
+		catch ( Exception e ) when ( !Application.IsUnitTest )
+		{
+			var failure = AsStartupFailure( e, backend?.Device );
+			Device.ReportStartupFailure( failure, BorealisVulkanCrashReports.Instance );
+			// Logged as text: the crash report above is its report, not one of the managed exception reporter's as well
+			Log.Error( e is GpuException ? $"Borealis.Vulkan couldn't start: {failure.Message}" : $"Borealis.Vulkan couldn't start: {e}" );
+
+			EngineGlobal.Plat_MessageBox( "Unable to Start Game", PlayerMessage( failure ) );
+			EngineGlobal.Plat_ExitProcess( 1 );
+			throw;
+		}
+	}
+
+	/// <summary>
+	/// A failure starting Borealis.Vulkan as the device's own startup failure: a <see cref="GpuException"/> with its stage as it
+	/// is; anything else at <c>loader</c> when the Vulkan library or an entry point couldn't be loaded, else at <c>setup</c>
+	/// on <paramref name="device"/>'s GPU (the backend's own setup failed once the device was made).
+	/// </summary>
+	internal static GpuException AsStartupFailure( Exception e, Device device )
+	{
+		if ( e is GpuException { Stage: not null } failure ) return failure;
+
+		var stage = e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException ? "loader" : device is null && e is GpuException ? "device" : "setup";
+		var adapter = device?.Adapter;
+		IReadOnlyList<GpuAdapterProblem> adapters = adapter is null ? [] : [new GpuAdapterProblem( adapter.Name, adapter.VendorId, adapter.DeviceId, adapter.DriverVersion, adapter.ApiVersion, e.Message )];
+		return new GpuException( e.Message, stage, adapters, e );
+	}
+
+	static string PlayerMessage( GpuException e )
+	{
+		var first = e.Adapters.Count > 0 ? e.Adapters[0] : null;
+		var text = new System.Text.StringBuilder();
+		if ( e.Stage == "loader" ) text.Append( "Your Vulkan runtime is too old to start the game: it needs Vulkan 1.3.\n\n" );
+		else if ( first is null ) text.Append( "No graphics device that can run the game was found.\n\n" );
+		else if ( e.Stage == "device" || e.Stage == "setup" ) text.Append( $"Your graphics device \"{first.Name}\" couldn't be started ({first.Missing}).\n\n" );
+		else text.Append( $"Your graphics device \"{first.Name}\" does not meet the minimum requirements to start the game.\n\n" );
+
+		foreach ( var a in e.Adapters ) text.Append( $"{a.Name} (driver {a.DriverVersion}): {a.Missing}\n" );
+		text.Append( "\nMake sure you have the latest graphics drivers installed.\nFor more information see: https://sbox.game/dev/" );
+		return text.ToString();
+	}
+
+	static int swapChainReported;
+
+	/// <summary>
+	/// Reports the first swap-chain failure while the window continues retrying.
+	/// </summary>
+	public static void SwapChainFailed( Device device, GpuException e )
+	{
+		if ( device?.CrashReporter is not { } reporter || Interlocked.Exchange( ref swapChainReported, 1 ) != 0 ) return;
+		ReportSwapChainFailure( device.Adapter, e, reporter );
+	}
+
+	/// <summary><see cref="SwapChainFailed"/>'s report, to <paramref name="reporter"/>.</summary>
+	internal static void ReportSwapChainFailure( AdapterInfo adapter, GpuException e, ICrashReporter reporter )
+	{
+		var failure = new GpuException( e.Message, "swap_chain", [new GpuAdapterProblem( adapter.Name, adapter.VendorId, adapter.DeviceId, adapter.DriverVersion, adapter.ApiVersion, e.Message )], e );
+		Device.ReportStartupFailure( failure, reporter, exiting: false );
+	}
+
+	static int watching;
+
+	/// <summary>
+	/// A device lost and not yet reported when the process ends some other way than its frame's check (an exception nothing
+	/// caught, an exit before the next frame) is reported then, as the process goes.
+	/// </summary>
+	static void WatchForUnreportedLoss()
+	{
+		if ( Interlocked.Exchange( ref watching, 1 ) != 0 ) return;
+		AppDomain.CurrentDomain.UnhandledException += ( _, _ ) => BorealisVulkanDeviceLost.ReportPending( Graphics.BorealisVulkanDevice );
+		AppDomain.CurrentDomain.ProcessExit += ( _, _ ) => BorealisVulkanDeviceLost.ReportPending( Graphics.BorealisVulkanDevice );
+	}
+}

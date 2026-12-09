@@ -2,7 +2,6 @@
 using Sandbox.Engine;
 using Sandbox.Engine.Settings;
 using Sandbox.Rendering;
-using Sandbox.VR;
 
 namespace Sandbox;
 
@@ -10,20 +9,10 @@ namespace Sandbox;
 /// Represents a camera and holds render hooks. This camera can be used to draw tool windows and scene panels.
 /// </summary>
 [Expose]
-public sealed partial class SceneCamera : IDisposable, IManagedCamera
+public sealed partial class SceneCamera : IDisposable, IManagedCamera, Rendering.IStageContents
 {
-	// Right now these are 1:1 from the engine. Our intention should be to convert
-	// these systems into systems that are configurable per camera and from addon code.
-	// For example, volumetricFog should hold the render state. The addon code should hold
-	// the volumes. Tonemapping should hold the render state for this camera only.
-	internal ToneMapping ToneMapping = Graphics.IsAvailable ? new ToneMapping() : null;
-	internal VolumetricFog VolumetricFogImpl = null;
+	// View-specific render state is owned by the scene renderer.
 	private readonly Lazy<Cmaa2Renderer> _cmaa2Renderer = new( () => new Cmaa2Renderer(), isThreadSafe: true );
-
-	/// <summary>
-	/// Last frame's depth chain, for the native renderer's occlusion culling.
-	/// </summary>
-	internal IDisposable OcclusionHistory;
 
 	/// <summary>
 	/// This is a c++ object with a ton of useful shit.
@@ -78,26 +67,21 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 	internal Action<Rendering.Stage, SceneCamera> OnRenderStageHook;
 
 	/// <summary>
-	/// Called after post-processing has completed, but before normal UI overlays.
+	/// The command list registrations the camera component that prepared this camera copied onto it for its frame
+	/// (<c>CameraComponent.TakeCommandLists</c>), which its stage hooks read.
 	/// </summary>
-	internal Action OnAfterPostProcess;
+	internal object TakenCommandLists;
 
 	/// <summary>
-	/// Whether the camera component's post processing reads the depth-normals G-buffer.
+	/// Whether this camera is being drawn once (<see cref="RenderToBitmap"/>), not every frame: its command lists and stage
+	/// events wait for pipelines they ask for rather than skipping their draws while workers make them, as nothing draws them again.
 	/// </summary>
-	internal Func<bool> WantsDepthNormalsHook;
-
-	/// <summary>
-	/// Whether something in this camera's frame reads the normals and roughness G-buffer of the depth-normals prepass
-	/// (AO, SSR). Native always draws it; the managed scene renderer only when this says so.
-	/// </summary>
-	internal bool WantsDepthNormals => (WantsDepthNormalsHook?.Invoke() ?? false) || ScreenSpaceReflections is not null;
+	internal bool RendersOnce;
 
 	/// <summary>
 	/// Queries and runs the camera component's independent effects ahead of their normal stage.
 	/// </summary>
 	internal Func<Rendering.Stage, PostProcessQueue, bool> HasEarlyPostProcessHook;
-	internal Action<Rendering.Stage, bool> ScheduleEarlyPostProcessHook;
 	internal Action<Rendering.Stage, PostProcessQueue> RenderEarlyPostProcessHook;
 
 	/// <summary>
@@ -106,7 +90,134 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 	/// </summary>
 	internal bool HasEarlyPostProcess( Rendering.Stage stage, PostProcessQueue queue ) => HasEarlyPostProcessHook?.Invoke( stage, queue ) ?? false;
 
-	internal void ScheduleEarlyPostProcess( Rendering.Stage stage, bool enabled ) => ScheduleEarlyPostProcessHook?.Invoke( stage, enabled );
+	/// <summary>
+	/// The tonemap and the first run after post processing the output copy can draw, from the camera component's post
+	/// processing (<see cref="PostProcessLayers.DeferTonemap"/>, <see cref="PostProcessLayers.OutputRun"/>), for a view's
+	/// <see cref="Rendering.StagePlan"/>.
+	/// </summary>
+	internal Func<SceneCamera, bool, PostProcessLayer> DeferTonemapHook;
+	internal Func<bool, PostProcessLayer> OutputRunHook;
+
+	/// <summary>
+	/// The plan of the view this camera is drawing on this thread (set by the renderer around the view's steps): what its
+	/// stages skip because the output copy draws it. Null outside a view's drawing.
+	/// </summary>
+	internal Rendering.StagePlan StagePlan { get; set; }
+
+	/// <summary>
+	/// The effects the output copy draws with the uber post shader, their parameters merged into <paramref name="into"/>
+	/// (none: a plain copy): what <paramref name="plan"/> gave it.
+	/// </summary>
+	internal static UberPostEffect OutputPostProcess( Rendering.StagePlan plan, RenderAttributes into ) => PostProcessLayers.OutputPostProcess( plan, into );
+
+	/// <summary>What the camera component's drawing at a stage reads (<see cref="Rendering.StageInputs"/>).</summary>
+	internal Func<SceneCamera, Rendering.Stage, Rendering.StagePlan, Rendering.StageInputs> InputsAtHook;
+
+	/// <summary>
+	/// Whether the camera component has command lists at a stage.
+	/// </summary>
+	internal Func<SceneCamera, Rendering.Stage, bool> HasCommandListsHook;
+
+	/// <summary>
+	/// Whether command lists run at <paramref name="stage"/> (<see cref="CameraComponent.AddCommandList"/>), which can draw
+	/// into the frame's colour there.
+	/// </summary>
+	internal bool HasCommandLists( Rendering.Stage stage ) => HasCommandListsHook?.Invoke( this, stage ) ?? false;
+
+	/// <summary>
+	/// Whether the camera component's stage hook would draw nothing at a stage, having left done what running it would.
+	/// </summary>
+	internal Func<SceneCamera, Rendering.Stage, bool> TrySkipStageHook;
+
+	/// <summary>
+	/// Whether <paramref name="stage"/>'s hook (<see cref="OnRenderStageHook"/>) can go unrun this frame: there's none, or
+	/// nothing would draw there (and what running it leaves done is done). A stage hook set without this one always runs.
+	/// For the stages drawn inside the scene's frame, whose hook is all that runs there.
+	/// </summary>
+	internal bool TrySkipStage( Rendering.Stage stage ) => OnRenderStageHook is null || (TrySkipStageHook?.Invoke( this, stage ) ?? false);
+
+	/// <summary>Whether the camera component's stage hook may draw at a stage (no side effects).</summary>
+	internal Func<SceneCamera, Rendering.Stage, Rendering.StagePlan, bool> MayDrawAtHook;
+
+	/// <summary>
+	/// Whether <paramref name="stage"/>'s hook may draw this frame, asked as the frame is planned: false when there's none or
+	/// nothing would draw there. A stage hook set without this one may always draw. For the stages drawn inside the scene's frame.
+	/// </summary>
+	internal bool MayDrawAt( Rendering.Stage stage ) => OnRenderStageHook is not null && (MayDrawAtHook?.Invoke( this, stage, null ) ?? true);
+
+	// What the camera's own events draw at a stage, beside its stage hook (OnRenderStage)
+	bool EventsDrawAt( Rendering.Stage stage ) => stage switch
+	{
+		Rendering.Stage.EarlyUI => OnRenderUIBeforePostProcess is not null,
+		Rendering.Stage.UI => OnRenderUI is not null,
+		Rendering.Stage.AfterPostProcess => OnRenderOverlay is not null,
+		_ => false,
+	};
+
+	// More than the camera component's own stage hook: something else (a volume's probe updater) added to it
+	bool SharedStageHook => OnRenderStageHook is { } hook && hook.HasSingleTarget == false;
+
+	/// <summary>
+	/// Whether anything may draw at <paramref name="stage"/> in the view <paramref name="plan"/> is of: its stage hook (what the
+	/// plan's output copy took left out), and the camera's UI and overlay events. For the view's plan (<see cref="Rendering.IStageContents"/>).
+	/// </summary>
+	bool Rendering.IStageContents.DrawsAt( Rendering.Stage stage, Rendering.StagePlan plan )
+		=> EventsDrawAt( stage ) || SharedStageHook || (OnRenderStageHook is not null && (MayDrawAtHook?.Invoke( this, stage, plan ) ?? true));
+
+	/// <summary>
+	/// What the drawing at <paramref name="stage"/> reads: what the camera component's lists and effects record, the UI's
+	/// backdrop filters the frame's colour, and anything that can't be told (overlays, a shared stage hook) all of it.
+	/// </summary>
+	Rendering.StageInputs Rendering.IStageContents.InputsAt( Rendering.Stage stage, Rendering.StagePlan plan )
+	{
+		var inputs = OnRenderStageHook is null ? Rendering.StageInputs.None : InputsAtHook?.Invoke( this, stage, plan ) ?? Rendering.StageInputs.Unknown;
+		if ( SharedStageHook ) inputs |= Rendering.StageInputs.Unknown;
+		if ( EventsDrawAt( stage ) ) inputs |= stage == Rendering.Stage.AfterPostProcess ? Rendering.StageInputs.Unknown : Rendering.StageInputs.Color;
+		return inputs;
+	}
+
+	static readonly Rendering.Stage[] AllStages = [Rendering.Stage.AfterDepthPrepass, Rendering.Stage.AfterOpaque, Rendering.Stage.AfterSkybox, Rendering.Stage.AfterTransparent,
+		Rendering.Stage.AfterViewmodel, Rendering.Stage.EarlyUI, Rendering.Stage.BeforePostProcess, Rendering.Stage.Tonemapping, Rendering.Stage.AfterPostProcess,
+		Rendering.Stage.UI, Rendering.Stage.AfterUI];
+
+	/// <summary>
+	/// Whether anything the camera draws at any stage this frame reads the sun's shadow maps away from the surfaces its depth
+	/// holds (<see cref="Rendering.StageInputs.SunShadows"/>: a command list's or post process's blit or dispatch of a shader that
+	/// declares it), asked as Borealis plans the view, before its receiver masks: they then keep every caster for it.
+	/// </summary>
+	internal bool ReadsSunShadowsOffSurfaces => DrawsWith( Rendering.StageInputs.SunShadows );
+
+	/// <summary>
+	/// Whether anything the camera draws at any stage this frame uses a material that tests or writes stencil
+	/// (<see cref="Rendering.StageInputs.Stencil"/>), asked as Borealis plans the view: its depth then has a stencil.
+	/// </summary>
+	internal bool NeedsStencil => DrawsWith( Rendering.StageInputs.Stencil );
+
+	bool DrawsWith( Rendering.StageInputs inputs )
+	{
+		Rendering.IStageContents contents = this;
+		foreach ( var stage in AllStages )
+		{
+			if ( contents.DrawsAt( stage, null ) && (contents.InputsAt( stage, null ) & inputs) != 0 ) return true;
+		}
+
+		return false;
+	}
+
+	PostProcessLayer Rendering.IStageContents.DeferredTonemap( bool allowed ) => DeferTonemapHook?.Invoke( this, allowed );
+
+	PostProcessLayer Rendering.IStageContents.OutputRun( bool allowed ) => OutputRunHook?.Invoke( allowed );
+
+	/// <summary>
+	/// Whether the camera component's post processing this frame reads its motion.
+	/// </summary>
+	internal Func<bool> ReadsMotionVectorsHook;
+
+	/// <summary>
+	/// Whether the camera's post processing reads its motion this frame (<c>Motion::Get</c>: motion blur), so the renderer
+	/// resolves objects' own motion for it.
+	/// </summary>
+	internal bool ReadsMotionVectors => ReadsMotionVectorsHook?.Invoke() ?? false;
 
 	/// <summary>
 	/// Run what <see cref="HasEarlyPostProcess"/> found, inside a <see cref="Graphics"/> block on the selected queue. The stage then
@@ -115,9 +226,9 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 	internal void RenderEarlyPostProcess( Rendering.Stage stage, PostProcessQueue queue ) => RenderEarlyPostProcessHook?.Invoke( stage, queue );
 
 	/// <summary>
-	/// Called when rendering the transparent pass
+	/// Compatibility property. This callback is not invoked; register an after-transparent command list instead.
 	/// </summary>
-	[Obsolete]
+	[Obsolete( "Use CameraComponent.AddCommandList at Stage.AfterTransparent." )]
 	public Action OnRenderTransparent { get; set; }
 
 	internal Action OnRenderOverlay { get; set; }
@@ -178,13 +289,10 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 		return Fog;
 	}
 
-	internal FogSetup? ResolveFogForSkybox( in ViewSetup setup )
-	{
-		if ( !CanInheritFog( setup ) )
-			return setup.Fog;
+	internal FogSetup? ResolveFogForSkybox( in ViewSetup setup ) => ResolveFogForSkybox( setup, World?.GetRenderingSkybox() );
 
-		return World?.GetRenderingSkybox()?.ResolveFog( this ) ?? Fog;
-	}
+	internal FogSetup? ResolveFogForSkybox( in ViewSetup setup, SceneSkybox3D skybox )
+		=> CanInheritFog( setup ) ? skybox?.ResolveFog( this ) ?? Fog : setup.Fog;
 
 	// ViewSetup.EnablePostprocessing controls fullscreen effects only. The camera's switch
 	// disables inherited camera fog, and explicit legacy captures keep their own fog settings.
@@ -228,29 +336,8 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 				_frustum = default;
 			}
 
-			if ( VolumetricFogImpl != null )
-			{
-				// We may have a view queued to render with this
-				EngineLoop.DisposeAtFrameEnd( VolumetricFogImpl );
-				VolumetricFogImpl = null;
-			}
-
 			if ( _cmaa2Renderer.IsValueCreated )
 				EngineLoop.DisposeAtFrameEnd( _cmaa2Renderer.Value );
-
-			if ( OcclusionHistory != null )
-			{
-				// A view queued to render may still read it
-				EngineLoop.DisposeAtFrameEnd( OcclusionHistory );
-				OcclusionHistory = null;
-			}
-
-			if ( _reflections != null )
-			{
-				// A view queued to render may still trace with it
-				EngineLoop.DisposeAtFrameEnd( _reflections );
-				_reflections = null;
-			}
 
 			// Release native CStrongHandle copies held by texture tracking
 			// in our RenderAttributes. Without this, the handles survive until
@@ -258,9 +345,17 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 			// resource system has already reported leaks.
 			Attributes?.Clear();
 
+			// What a renderer keeps for this camera's views. A finalizer can't touch it: the renderer sweeps collected cameras itself
+			if ( disposing && ThreadSafe.IsMainThread ) SceneRenderer.Forget( this );
+
 			disposedValue = true;
 		}
 	}
+
+	/// <summary>
+	/// Whether <see cref="Dispose()"/> has run.
+	/// </summary>
+	internal bool IsDisposed => disposedValue;
 
 	public void Dispose()
 	{
@@ -271,22 +366,20 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 
 	internal int _cameraId;
 
-	ScreenSpaceReflectionsPass _reflections;
+	/// <summary>Whether the camera requests screen-space reflections for its views.</summary>
+	internal bool EnableScreenSpaceReflections { get; set; }
 
 	/// <summary>
-	/// The screen-space reflections this camera's views render: part of every camera, or null when the graphics settings
-	/// turn them off (<see cref="ScreenSpaceReflectionsPass.IsEnabled"/>).
+	/// False for cameras that shouldn't trace reflections, like a <see cref="UI.ScenePanel"/>'s: UI previews are often drawn
+	/// once, so have no history to trace against, and their transparent backgrounds reflect as black.
 	/// </summary>
-	internal ScreenSpaceReflectionsPass ScreenSpaceReflections => ScreenSpaceReflectionsPass.IsEnabled ? _reflections : null;
+	internal bool WantsScreenSpaceReflections { get; set; } = true;
 
 	/// <summary>
-	/// Make the pass while reflections are on. On the main thread: it makes its shaders here, which a render job can't.
+	/// Whether the camera's views trace screen-space reflections: it requests them, wants them, and the graphics settings
+	/// leave them on.
 	/// </summary>
-	internal void UpdateScreenSpaceReflections()
-	{
-		if ( ScreenSpaceReflectionsPass.IsEnabled )
-			_reflections ??= new();
-	}
+	internal bool TracesScreenSpaceReflections => EnableScreenSpaceReflections && WantsScreenSpaceReflections && ScreenSpaceReflectionsPass.IsEnabled;
 
 	internal void InitCommon()
 	{
@@ -303,7 +396,7 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 
 		FieldOfView = 70.0f;
 
-		Tonemap = new TonemapSystem( this );
+		Tonemap = new TonemapSystem();
 		Bloom = new BloomAccessor( this );
 	}
 
@@ -427,19 +520,27 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 	}
 
 	float _fov = 90;
+	bool _verticalFov;
 
 	/// <summary>
 	/// The horizontal field of view of the Camera in degrees.
 	/// </summary>
 	public float FieldOfView
 	{
-		get => _fov;
-		set
-		{
-			if ( _fov == value ) return;
-			_fov = value;
-			FrustumDirty = true;
-		}
+		get => FieldOfViewForAspect( Size.y > 0 ? Size.x / Size.y : 1 );
+		set => SetFieldOfView( value, vertical: false );
+	}
+
+	internal float FieldOfViewForAspect( float aspect ) => _verticalFov && aspect > 0
+		? Screen.CreateVerticalFieldOfView( _fov, aspect )
+		: _fov;
+
+	internal void SetFieldOfView( float value, bool vertical )
+	{
+		if ( _fov == value && _verticalFov == vertical ) return;
+		_fov = value;
+		_verticalFov = vertical;
+		FrustumDirty = true;
 	}
 
 	float _zfar = 100000;
@@ -599,13 +700,6 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 	internal bool RenderUI { get; set; } = true;
 
 	/// <summary>
-	/// When true, rendering from this camera won't request higher mip levels from
-	/// the texture streaming system. Used by cubemap rendering to prevent envmap probes
-	/// from pulling in full-resolution textures across the entire map.
-	/// </summary>
-	internal bool ExcludeFromTextureStreaming { get; set; }
-
-	/// <summary>
 	/// Render as a tools view (<c>SVF_TOOL_VIEW</c>), as native's tools render theirs: tools materials draw in the pipeline's
 	/// ToolsUtil layers. Off by default, as every camera has been.
 	/// </summary>
@@ -662,27 +756,15 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 	/// </summary>
 	internal bool UIOnly { get; set; }
 
+	static readonly ProfileScope CpuPreRender = new( "Camera.PreRender" );
+
 	/// <summary>
 	/// Should be called before a render
 	/// </summary>
 	internal void OnPreRender( Vector2 size )
 	{
+		using var cpu = CpuPreRender.Start();
 		Size = size;
-
-		ConfigureView( default );
-	}
-
-	/// <summary>
-	/// Configure the view immediately before rendering. This will set the camera position
-	/// etc on the local camera renderer. This should be called immediately before adding
-	/// the views etc.
-	/// </summary>
-	void ConfigureView( in ViewSetup config )
-	{
-		if ( _world.IsValid() && !Graphics.IsActive )
-		{
-			_world.UpdateObjectsForRendering( Position, ZFar );
-		}
 	}
 
 	void IManagedCamera.OnRenderStage( Rendering.Stage renderStage )
@@ -692,14 +774,6 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 
 		switch ( renderStage )
 		{
-			case Rendering.Stage.AfterDepthPrepass:
-				{
-					// Light shadow-mask command lists (screen-space contact shadows) only need the
-					// full-res depth buffer, and this stage already runs per view with a valid.
-					ShadowMapperCallbacks.RenderScreenSpaceShadows();
-					break;
-				}
-
 			case Rendering.Stage.EarlyUI:
 				{
 					if ( RenderUI )
@@ -723,8 +797,9 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 		// new stuff is commandlist based, so is total thread safe
 		OnRenderStageHook?.InvokeWithWarning( renderStage, this );
 
-		if ( renderStage == Rendering.Stage.AfterPostProcess )
-			OnAfterPostProcess?.Invoke();
+		// A visibility ids view with no ids to show says so, over the frame
+		if ( renderStage == Rendering.Stage.AfterUI )
+			DebugOverlay.ToolsVisualization.DrawIdsViewNotice();
 
 		if ( renderStage == Rendering.Stage.AfterUI && IsRecordingCamera && Application.IsEditor && !Game.IsPlaying )
 		{
@@ -733,10 +808,21 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 		}
 	}
 
+	/// <summary>
+	/// CMAA2 filters a camera's own frames. Cube faces, child views and reflections draw without it.
+	/// </summary>
+	/// <summary>
+	/// The frame entering post processing is one colour: the renderer drew nothing into it (an empty scene) and nothing drew
+	/// over it since. Set by the renderer around the frame's steps. Anti-aliasing finds no edges in it, so it's skipped.
+	/// </summary>
+	internal bool FrameUniform { get; set; }
+
 	void ApplyAntiAliasing()
 	{
-		if ( !DisableAntiAliasing
-			&& RenderSettings.Instance.AntiAliasMode == AntiAliasMode.Cmaa2
+		// Nothing to smooth; what it keeps stays for the next frame that draws
+		if ( FrameUniform ) return;
+
+		if ( !DisableAntiAliasing && !Graphics.IsCapture && RenderSettings.Instance.AntiAliasMode == AntiAliasMode.Cmaa2
 			&& Graphics.ToolsVisMode == (int)SceneCameraDebugMode.Normal )
 		{
 			_cmaa2Renderer.Value.Render();
@@ -796,7 +882,7 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 			var aspect = screenSize.x / screenSize.y;
 			var posNormalized = new Vector2( (2.0f * cursorPosition.x / screenSize.x) - 1, (2.0f * cursorPosition.y / screenSize.y) - 1 ) * -1.0f;
 
-			float halfWidth = MathF.Tan( FieldOfView * MathF.PI / 360.0f );
+			float halfWidth = MathF.Tan( FieldOfViewForAspect( aspect ) * MathF.PI / 360.0f );
 			float halfHeight = halfWidth / aspect;
 
 			var ray = new Vector3( 1.0f, posNormalized.x / (1.0f / halfWidth), posNormalized.y / (1.0f / halfHeight) ) * Rotation;
@@ -900,274 +986,79 @@ public sealed partial class SceneCamera : IDisposable, IManagedCamera
 		return result;
 	}
 
-	internal void GatherVolumetricFog( RenderAttributes attributes )
-	{
-		if ( !VolumetricFog.Enabled )
-		{
-			if ( VolumetricFogImpl != null )
-			{
-				MainThread.QueueDispose( VolumetricFogImpl );
-				VolumetricFogImpl = null;
-			}
+	/// <summary>
+	/// The view a camera renders into its swap chain: keyed to the camera, as native keys a view's history (<c>ViewUniqueId</c>).
+	/// </summary>
+	internal ViewSetup MainView => new() { ViewHash = HashCode.Combine( this ) };
 
-			return;
-		}
+	// Every scene render ends in one of these. They render through the frame's renderer
+	// (SceneRenderer.Current); tools that need native's pass it by name.
 
-		if ( VolumetricFogImpl == null )
-		{
-			VolumetricFogImpl = new();
-		}
+	internal void AddToRenderList( SwapChainHandle_t swapChain, Vector2? size ) => AddToRenderList( SceneRenderer.Current, swapChain, size );
 
-		VolumetricFogImpl.Update( VolumetricFog );
-		attributes.SetPointer( "IVolumetricFog", VolumetricFogImpl.native );
-	}
-	internal void GatherTonemapper( RenderAttributes attributes )
-	{
-		attributes.SetPointer( "ITonemapSystem", Tonemap.Enabled ? ToneMapping.GetNative() : IntPtr.Zero );
-	}
+	internal void AddToRenderList( ISceneRenderer renderer, SwapChainHandle_t swapChain, Vector2? size ) => renderer.Render( this, swapChain, size, MainView );
 
-	internal void AddToRenderList( SwapChainHandle_t swapChain, Vector2? size )
-	{
-		ViewSetup setup = default;
-		setup.ViewHash = HashCode.Combine( this );
-
-		if ( WantsToRenderInStereo() )
-		{
-			RenderStereo( setup );
-		}
-		else
-		{
-			Render( swapChain, size, setup );
-		}
-	}
-
-	private bool WantsToRenderInStereo()
-	{
-		return VRSystem.IsActive && TargetEye > StereoTargetEye.None;
-	}
-
-	private void Render( SwapChainHandle_t swapChain, Vector2? size, in ViewSetup config = default )
-	{
-		if ( swapChain.self == default )
-			return;
-
-		var renderSize = size ?? Size;
-
-		if ( renderSize.x <= 0 ) return;
-		if ( renderSize.y <= 0 ) return;
-
-		OnPreRender( renderSize );
-
-		using var setup = new CameraRenderer( "RenderToSwapChain", _cameraId );
-		setup.Configure( this, config );
-		setup.Native.Render( swapChain );
-	}
-
-	internal void RenderToTexture( Texture texture, Vector2? size, in ViewSetup config )
-	{
-		if ( texture is null || texture.native.IsNull )
-			return;
-
-		var renderSize = size ?? texture.Size;
-
-		if ( renderSize.x <= 0 ) return;
-		if ( renderSize.y <= 0 ) return;
-
-		ConfigureView( in config );
-
-		using var setup = new CameraRenderer( "RenderToTexture", _cameraId );
-		setup.Configure( this, config );
-		setup.Native.RenderToTexture( texture.native, Graphics.SceneView, default );
-	}
-
+	internal void RenderToTexture( Texture texture, Vector2? size, in ViewSetup config ) => ChildRenderer.RenderToTexture( this, texture, size, config );
 
 	/// <summary>
-	/// Submit a view into colour and optional depth textures, as a child of <paramref name="parent"/> when it's valid,
-	/// and copy its resolved projection and viewport for whatever samples it.
+	/// Submit a view into colour and optional depth textures, as a child of the frame being drawn when there is one, and copy
+	/// its resolved projection and viewport for whatever samples it.
 	/// </summary>
-	internal bool RenderToTexture( Texture target, Texture depthTarget, ISceneView parent, in ViewSetup config, string name, out ViewData viewData )
-	{
-		viewData = default;
+	internal bool RenderToTexture( Texture target, Texture depthTarget, in ViewSetup config, out ViewData viewData )
+		=> ChildRenderer.RenderToTexture( this, target, depthTarget, config, out viewData );
 
-		using var setup = new CameraRenderer( name, _cameraId );
-
-		// The lock only covers reading the scene camera into this call's renderer. A top-level render
-		// waits for the whole frame inside the native call, and a child view rendered through this
-		// camera from the render thread needs the lock during that wait.
-		lock ( this )
-		{
-			setup.Configure( this, config );
-		}
-
-		//
-		// Adds the views to the scene system
-		//
-		var rendered = setup.Native.RenderToTexture( target.native, parent, depthTarget?.native ?? default );
-
-		if ( rendered )
-		{
-			var depthRange = setup.Native.RenderedDepthRange;
-			viewData = new ViewData
-			{
-				IsValid = true,
-				ProjectionToView = setup.Native.RenderedProjectionToView,
-				Viewport = setup.Native.RenderedViewport,
-				DepthRange = new Vector2( depthRange.x, depthRange.y ),
-				DepthUvScaleBias = new Vector4(
-					setup.Native.FlipX ? -1 : 1, setup.Native.FlipY ? -1 : 1,
-					setup.Native.FlipX ? 1 : 0, setup.Native.FlipY ? 1 : 0 )
-			};
-		}
-
-		setup.Native.ClearSceneWorlds();
-
-		return rendered;
-	}
+	/// <summary>
+	/// What renders a view into a texture: this frame's renderer, which renders one asked for inside a frame of its own as a
+	/// child view of it (a command list's <c>DrawView</c>, water's refraction).
+	/// </summary>
+	static ISceneRenderer ChildRenderer => SceneRenderer.Current;
 
 	internal void RenderToBitmap( Bitmap bitmap, in ViewSetup config = default )
 	{
-		if ( !bitmap.IsValid() )
-			return;
-
-		var renderSize = bitmap.Size;
-
-		if ( renderSize.x <= 1 ) return;
-		if ( renderSize.y <= 1 ) return;
-
-		OnPreRender( renderSize );
-
-		using var setup = new CameraRenderer( "RenderToBitmap", _cameraId );
-		setup.Configure( this, config );
-
-		// Game code can free the bitmap while we render, so render into memory we own
-		var width = bitmap.Width;
-		var height = bitmap.Height;
-		var bytesPerPixel = bitmap.BytesPerPixel;
-		var length = bitmap.GetBuffer().Length;
-
-		unsafe
+		var once = RendersOnce;
+		RendersOnce = true;
+		try
 		{
-			var pixels = System.Runtime.InteropServices.NativeMemory.AllocZeroed( (nuint)length );
-			try
-			{
-				setup.Native.RenderToBitmap( (IntPtr)pixels, width, height, bytesPerPixel );
-
-				if ( !bitmap.IsValid() || bitmap.Width != width || bitmap.Height != height || bitmap.BytesPerPixel != bytesPerPixel )
-					return;
-
-				new ReadOnlySpan<byte>( pixels, length ).CopyTo( bitmap.GetBuffer() );
-			}
-			finally
-			{
-				System.Runtime.InteropServices.NativeMemory.Free( pixels );
-			}
+			SceneRenderer.Current.RenderToBitmap( this, bitmap, config );
+		}
+		finally
+		{
+			RendersOnce = once;
 		}
 	}
 
+	internal void WarmupBitmapRender( Bitmap bitmap, Vector2 size, in ViewSetup config = default )
+	{
+		var once = RendersOnce;
+		RendersOnce = true;
+		try
+		{
+			SceneRenderer.Current.WarmupBitmapRender( this, bitmap, size, config );
+		}
+		finally
+		{
+			RendersOnce = once;
+		}
+	}
+
+	internal Task<bool> StartRenderToBitmapAsync( Bitmap bitmap, in ViewSetup config = default, Vector2? renderSize = null, bool skipReadbackIfIncomplete = false, System.Threading.CancellationToken cancellation = default )
+	{
+		var once = RendersOnce;
+		RendersOnce = true;
+		try
+		{
+			return SceneRenderer.Current.StartRenderToBitmapAsync( this, bitmap, config, renderSize, skipReadbackIfIncomplete, cancellation );
+		}
+		finally
+		{
+			RendersOnce = once;
+		}
+	}
 
 	/// <summary>
 	/// Renders the scene from the camera position to a cube texture, capturing all 6 directions.
 	/// </summary>
-	internal void RenderToCubeTexture( Texture texture, in ViewSetup config = default )
-	{
-		if ( texture is null || texture.native.IsNull )
-			return;
-
-		if ( texture.Depth != 6 ) throw new Exception( "Expected a texture with 6 depth slices for RenderToCubeTexture" );
-
-		var renderSize = texture.Size;
-
-		if ( renderSize.x <= 0 ) return;
-		if ( renderSize.y <= 0 ) return;
-
-		OnPreRender( renderSize );
-
-		//
-		// Adds the views to the scene system
-		//
-		using var setup = new CameraRenderer( "RenderToCubeTexture", _cameraId );
-		setup.Configure( this, config );
-		setup.Native.EnableUI = false;
-
-		// All six faces share one scene submission and one bindless descriptor set.
-		// Join an existing frame bracket when the caller already has one open.
-		bool ownsBatch = !CSceneSystem.IsRenderingViews();
-		// Standalone captures preserve the main frame's performance stats.
-		if ( ownsBatch ) CSceneSystem.BeginRenderingViews( false );
-		try
-		{
-			for ( int i = 0; i < CubeRotations.Length; i++ )
-			{
-				setup.Native.CameraRotation = (Rotation * CubeRotations[i]).Angles();
-				setup.Native.RenderToCubeTexture( texture.native, i );
-			}
-		}
-		finally
-		{
-			if ( ownsBatch )
-			{
-				CSceneSystem.FinishRenderingViews();
-				Graphics.WaitForRenderingToComplete();
-			}
-		}
-	}
-
-	private void RenderStereo( in ViewSetup config = default )
-	{
-		if ( !TargetEye.Contains( StereoTargetEye.LeftEye ) && !TargetEye.Contains( StereoTargetEye.RightEye ) )
-		{
-			Log.Warning( $"Called {nameof( RenderStereo )} but neither eyes were present in {nameof( TargetEye )}?" );
-			return;
-		}
-
-		using var setup = new CameraRenderer( "RenderStereo", _cameraId );
-		setup.Configure( this, config );
-
-		var n = setup.Native;
-
-		for ( int iEye = 0; iEye < 2; ++iEye )
-		{
-			bool isLeftEye = iEye == 0;
-			var stereoTargetEye = isLeftEye ? StereoTargetEye.LeftEye : StereoTargetEye.RightEye;
-			var eye = isLeftEye ? VREye.Left : VREye.Right;
-
-			// Check flags to see if we should render using this eye...
-			if ( !TargetEye.Contains( stereoTargetEye ) )
-				continue;
-
-			// PreRender
-			OnPreRender( VRSystem.EyeRenderTargetSize );
-
-			// Save off clip planes, used for depth submit
-			VRSystem.ClipPlanes.ZNear = ZNear;
-			VRSystem.ClipPlanes.ZFar = ZFar;
-
-			// Grab overrides for this eye
-			var transform = VRSystem.GetTransformForEye( n.CameraPosition, n.CameraRotation, eye );
-			n.CameraPosition = transform.Position;
-			n.CameraRotation = transform.Rotation;
-
-			// Save off middle eye position for things like skybox
-			n.MiddleEyePosition = Position;
-			n.MiddleEyeRotation = Rotation.Angles();
-
-			n.OverrideProjection = VRSystem.GetProjectionMatrix( ZNear, ZFar, eye );
-			n.HasOverrideProjection = true;
-
-			n.FieldOfView = 0f; // Let clip bounds drive projection
-			n.ClipSpaceBounds = VRSystem.GetClipForEye( eye );
-
-			// Render
-			var submitThisEye = WantsStereoSubmit && eye == VREye.Right;
-			n.RenderStereo( iEye, (int)VRSystem.EyeRenderTargetSize.x, (int)VRSystem.EyeRenderTargetSize.y, submitThisEye );
-		}
-
-		VRSystem.IsRendering = WantsStereoSubmit;
-
-		// Done here, clean up / reset overrides
-		n.HasOverrideProjection = false;
-		n.ClearSceneWorlds();
-	}
+	internal void RenderToCubeTexture( Texture texture, in ViewSetup config = default, CubemapRendering.GGXFilterType? filter = null ) => SceneRenderer.Current.RenderToCube( this, texture, config, filter );
 
 	/// <summary>
 	/// Allows specifying a custom projection matrix for this camera
@@ -1241,6 +1132,10 @@ public enum SceneCameraDebugMode
 	AmbientOcclusion = 14,
 	[Title( "Motion Vectors" ), Icon( "animation" )]
 	MotionVectors = 102,
-	[Title( "Reactive Mask" ), Icon( "shield" )]
-	ReactiveMask = 103,
+	[Title( "Visibility Triangles" ), Icon( "change_history" )]
+	VisibilityTriangles = 110,
+	[Title( "Visibility Instances" ), Icon( "category" )]
+	VisibilityInstances = 111,
+	[Title( "Visibility Draws" ), Icon( "view_in_ar" )]
+	VisibilityDraws = 112,
 }

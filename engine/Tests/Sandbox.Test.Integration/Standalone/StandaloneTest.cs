@@ -29,6 +29,8 @@ public class StandaloneTest
 	[TestCategory( "Slow" )]
 	public async Task ExportAndRun()
 	{
+		Missing.Windows( "a standalone export is the launcher's Windows apphost with the game in its PE resources" );
+
 		var config = new ExportConfig();
 		var tempFolderName = Guid.NewGuid().ToString();
 		config.TargetDir = Path.Combine( Path.GetTempPath(), tempFolderName, "sboxexportest" );

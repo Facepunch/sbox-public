@@ -1,0 +1,90 @@
+// In the owning view (flag 64), groups with LOD word bit 16 cross-fade for BackendDevice.LodFadeTime.
+// Dithering batches (bit 7) split pixels between the two LODs. Other batches switch halfway through the fade.
+
+#ifndef SBOX_LOD_FADE_SLANGH
+#define SBOX_LOD_FADE_SLANGH
+
+// Each slot packs current and previous LOD + 1 in bits 0-3 and 4-7, start time in bits 8-21 (1/256 s), and frame in bits
+// 22-31.
+// Time and frame match BackendDevice.LodFadeNow. A slot unseen since the previous frame starts at its target without fading.
+RWByteAddressBuffer g_LodFade < Attribute( "BorealisLodFade" ); >;
+
+// Fractional margin around a switch distance to prevent repeated fades near the threshold.
+static const float LodFadeHysteresis = 0.05;
+
+// Returns current LOD, previous LOD, undithered LOD and the new LOD's coverage out of 128.
+// All views use the same LOD camera and frame stamp so concurrent writes for a slot agree.
+uint4 LodFadeState( uint nSlot, uint nTarget, uint nNear, uint nFar, uint nNow, uint nTicks )
+{
+	uint nBytes;
+	g_LodFade.GetDimensions( nBytes );
+	if ( nTicks == 0 || nSlot >= nBytes / 4 || nSlot >= ( 1u << 24 ) || nTarget > 14 || nFar > 14 )
+		return uint4( nTarget, nTarget, nTarget, 0 );
+
+	uint nTime = nNow & 0x3fffu;
+	uint nFrame = ( nNow >> 14 ) & 0x3ffu;
+	uint nAt = nSlot * 4;
+	// Batches and passes can update the same slot concurrently.
+	uint nState;
+	g_LodFade.InterlockedOr( nAt, 0, nState );
+	bool bSeen = ( nState & 15 ) != 0 && ( ( nFrame - ( nState >> 22 ) ) & 0x3ffu ) <= 1;
+	uint nCurrent = bSeen ? ( nState & 15 ) - 1 : nTarget;
+	uint nPrevious = bSeen ? ( ( nState >> 4 ) & 15 ) - 1 : nTarget;
+	uint nElapsed = bSeen ? ( nTime - ( nState >> 8 ) ) & 0x3fffu : nTicks;
+	if ( bSeen )
+		nTarget = clamp( nCurrent, nNear, nFar );
+
+	if ( nTarget != nCurrent )
+	{
+		// Turning back mid-fade runs the same fade backwards from where it is, instead of popping
+		nElapsed = nTarget == nPrevious && nElapsed < nTicks ? nTicks - nElapsed : 0;
+		nPrevious = nCurrent;
+		nCurrent = nTarget;
+	}
+
+	// Clear the old LOD at completion so the wrapping timer cannot restart a fade.
+	// A reversal in its starting tick also completes here so all passes read back the same decision.
+	if ( nElapsed >= nTicks )
+	{
+		nPrevious = nCurrent;
+		nElapsed = 0;
+	}
+
+	uint nNew = ( nCurrent + 1 ) | ( nPrevious + 1 ) << 4 | ( ( nTime - nElapsed ) & 0x3fffu ) << 8 | nFrame << 22;
+	if ( nNew != nState )
+	{
+		// Keep an equivalent state written by another pass.
+		uint nOriginal;
+		g_LodFade.InterlockedCompareExchange( nAt, nState, nNew, nOriginal );
+	}
+
+	if ( nPrevious == nCurrent )
+		return uint4( nCurrent, nCurrent, nCurrent, 0 );
+	return uint4( nCurrent, nPrevious, nElapsed * 2 < nTicks ? nPrevious : nCurrent, clamp( nElapsed * 128 / nTicks, 1u, 127u ) );
+}
+
+// The instance transform's top byte holds the new LOD's coverage out of 128 in bits 0-6 and the old LOD flag in bit 7.
+// Zero disables dithering.
+bool LodFadeBatch( uint4 vFade, uint nBatchLod, bool bDithers, out uint nFade )
+{
+	nFade = 0;
+	if ( vFade.x == vFade.y )
+		return vFade.x == nBatchLod;
+	if ( !bDithers )
+		return vFade.z == nBatchLod;
+	if ( nBatchLod == vFade.x )
+	{
+		nFade = vFade.w;
+		return true;
+	}
+
+	nFade = 0x80 | vFade.w;
+	return nBatchLod == vFade.y;
+}
+
+bool LodFadeKeep( uint nSlot, uint nTarget, uint nNear, uint nFar, uint nBatchLod, bool bDithers, uint nNow, uint nTicks, out uint nFade )
+{
+	return LodFadeBatch( LodFadeState( nSlot, nTarget, nNear, nFar, nNow, nTicks ), nBatchLod, bDithers, nFade );
+}
+
+#endif // SBOX_LOD_FADE_SLANGH

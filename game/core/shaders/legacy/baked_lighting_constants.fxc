@@ -1,0 +1,2 @@
+// baked_lighting_constants.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/baked_lighting.slangh.
+#include "sbox/baked_lighting.slangh"

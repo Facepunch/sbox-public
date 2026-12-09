@@ -1,11 +1,11 @@
 {
   "HasHumanSkin": true,
   "HumanSkinModel": "models/citizen_human/human.vmdl",
-  "HumanSkinBodyGroups": 149761,
+  "HumanSkinBodyGroups": 2396161,
   "HumanSkinMaterialGroup": "body_01",
   "HumanSkinTags": "male",
   "AllowedSlots": "All",
-  "HumanSkinMaterial": null,
+  "HumanSkinMaterial": "models/citizen_human/bodies/male/body_mode_dark_03.vmat",
   "HumanEyesMaterial": null,
   "Title": "Human Skin 1",
   "Subtitle": "01",

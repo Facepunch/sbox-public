@@ -1,7 +1,5 @@
 ﻿namespace Facepunch.InteropGen;
 
-[TypeName( "intptr" )]
-[TypeName( "void*" )]
 public class ArgPointer : Arg
 {
 	public override string ManagedType => "IntPtr";

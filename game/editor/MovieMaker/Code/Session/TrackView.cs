@@ -486,7 +486,11 @@ public sealed partial class TrackView : IComparable<TrackView>
 	public void SetCookie<T>( string name, T value ) =>
 		TrackList.Session.SetCookie( $"{Track.Id}.{name}", value );
 
-	public void InspectProperty()
+	/// <summary>
+	/// Selects this track, and the <see cref="GameObject"/> it's bound to in the scene.
+	/// </summary>
+	/// <param name="frame">Also focus the scene camera on the selected object, like double-clicking it in the hierarchy.</param>
+	public void InspectProperty( bool frame = false )
 	{
 		Select();
 
@@ -495,6 +499,11 @@ public sealed partial class TrackView : IComparable<TrackView>
 
 		SceneEditorSession.Active.Selection.Clear();
 		SceneEditorSession.Active.Selection.Add( go );
+
+		if ( frame )
+		{
+			SceneEditorMenus.Frame();
+		}
 
 		if ( Track.Parent is not IReferenceTrack<GameObject> )
 		{
@@ -525,21 +534,7 @@ public sealed partial class TrackView : IComparable<TrackView>
 
 		while ( parent is not null && propertyPath.Length > 0 )
 		{
-			var propertyName = propertyPath;
-
-			// TODO: Hack for anim graph parameters including periods
-
-#pragma warning disable CS0618
-			if ( parent.Track.TargetType != typeof( SkinnedModelRenderer.ParameterAccessor ) && propertyPath.IndexOf( '.' ) is var index and > -1 )
-			{
-				propertyName = propertyPath[..index];
-				propertyPath = propertyPath[(index + 1)..];
-			}
-			else
-			{
-				propertyPath = string.Empty;
-			}
-#pragma warning restore CS0618
+			var propertyName = PropertyPath.PopName( parent.Track.TargetType, ref propertyPath );
 
 			parent = parent.Children.FirstOrDefault( x => x.Track.Name == propertyName );
 		}

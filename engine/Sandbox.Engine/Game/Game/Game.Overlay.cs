@@ -98,13 +98,11 @@ public static partial class Game
 		}
 
 		/// <summary>
-		/// Opens a modal to report the specified package
+		/// Retained for addons that opened the former package report form.
 		/// </summary>
+		[Obsolete( "Package reports are no longer supported." )]
 		public static void ShowReportModal( string packageIdent )
 		{
-			using var scope = GlobalContext.MenuScope();
-
-			IModalSystem.Current?.Report( packageIdent );
 		}
 
 		/// <summary>
@@ -227,6 +225,33 @@ public static partial class Game
 		}
 
 		/// <summary>
+		/// Show a player's card where the mouse is - who they are and what they're up to, with ways to invite,
+		/// add them as a friend, or mute their voice (see <see cref="Platform.VoiceChat.IsMuted(Connection)"/>).
+		/// Games can't mute players themselves, so this is how a scoreboard should let people do it.
+		/// Only one is open at a time - showing another replaces it. Close it with <see cref="ClosePlayerCard"/>.
+		/// </summary>
+		public static void ShowPlayerCard( SteamId steamid )
+		{
+			// The real cursor - the menu's own idea of where the mouse is goes stale while the game's UI has it
+			var position = InputRouter.MouseCursorPosition;
+
+			using var scope = GlobalContext.MenuScope();
+
+			IModalSystem.Current?.PlayerCard( steamid, position );
+		}
+
+		/// <summary>
+		/// Close the card <see cref="ShowPlayerCard"/> opened, if it's still open - when what it was opened from goes
+		/// away, like a scoreboard that's only up while a key is held.
+		/// </summary>
+		public static void ClosePlayerCard()
+		{
+			using var scope = GlobalContext.MenuScope();
+
+			IModalSystem.Current?.ClosePlayerCard();
+		}
+
+		/// <summary>
 		/// Open a modal that shows a list of players currently in the game
 		/// </summary>
 		public static void ShowPlayerList()
@@ -247,20 +272,20 @@ public static partial class Game
 			safe.Tags = options.Tags is null ? null : new HashSet<string>( options.Tags );
 			safe.Categories = new();
 
-			if ( options.Categories?.Keys.Except( (options.CategoryFactories ?? []).Select( x => x.Name ) ).Any() == true )
+			if ( options.Categories?.Keys.Except( (options.CategoryFactories ?? []).Select( x => x.Label ) ).Any() == true )
 				Log.Warning( "WorkshopPublish: only categories added with AddCategory are shown" );
 
 			// Only categories from AddCategory, rebuilt by the engine over our copy of the keyvalues
-			foreach ( var (name, enumType, create) in options.CategoryFactories ?? [] )
+			foreach ( var (label, enumType, create) in options.CategoryFactories ?? [] )
 			{
 				if ( UsesGameAttributes( enumType ) )
 				{
-					Log.Warning( $"WorkshopPublish: skipping category {name}, its enum uses attributes from game code" );
+					Log.Warning( $"WorkshopPublish: skipping category {label}, its enum uses attributes from game code" );
 					continue;
 				}
 
 				safe.KeyValues ??= [];
-				safe.Categories[name] = create( safe.KeyValues );
+				safe.Categories[label] = create( safe.KeyValues );
 			}
 
 			using var scope = GlobalContext.MenuScope();
@@ -331,6 +356,33 @@ public static partial class Game
 		/// Returns true if the pause menu overlay is open
 		/// </summary>
 		public bool IsPauseMenuOpen => IModalSystem.Current?.IsPauseMenuOpen ?? false;
+
+		/// <summary>
+		/// Opens a Steam Workshop item's page in the default browser, or in the Steam overlay
+		/// when <paramref name="steamOverlay"/> is true and the overlay is available.
+		/// In the editor, the page always opens in the default browser.
+		/// </summary>
+		public static void ViewWorkshopItem( long itemId, bool steamOverlay )
+		{
+			if ( itemId <= 0 )
+				return;
+
+			OpenSteamPage( Storage.GetWorkshopUrl( (ulong)itemId ), steamOverlay );
+		}
+
+		internal static void OpenSteamPage( string url, bool steamOverlay )
+		{
+			if ( Application.IsHeadless || Application.IsDedicatedServer )
+				return;
+
+			if ( steamOverlay && Sandbox.SteamApi.SteamFriends.OpenWebOverlay( url ) )
+				return;
+
+			using var browser = System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo( url )
+			{
+				UseShellExecute = true
+			} );
+		}
 
 		/// <summary>
 		/// Asks the user whether they want to open this web page in their browser.

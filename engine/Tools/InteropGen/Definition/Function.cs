@@ -12,15 +12,11 @@ namespace Facepunch.InteropGen;
 /// </summary>
 public class Function
 {
-	private static readonly Regex FunctionRegex = new(
-		@"^(static)?[\s+]?(.+?)\s+([a-zA-Z0-9_]+?)\(((.+?))?\)( const)?;(.+)?",
-		RegexOptions.IgnoreCase
-	);
+	private static readonly Regex Signature = new(
+		@"^(?<inline>inline\s+)?(?<static>static\s+)?(?<return>.+?)\s+(?<name>\w+)\((?<args>.*)\)\s*(?<const>const\s*)?(?<semicolon>;)?\s*(?<special>(?:\[(?:new|delete)\]\s*)*)$" );
 
-	private static readonly Regex InlineFunctionRegex = new(
-		@"^inline\s(static)?[\s+]?(.+?)\s+([a-zA-Z0-9_]+?)\(((.+?))?\)( const)?(.+)?",
-		RegexOptions.IgnoreCase
-	);
+	internal bool Inline { get; private set; }
+	internal string Location { get; set; }
 
 	public bool Native { get; set; }
 	public bool Static { get; set; }
@@ -41,64 +37,27 @@ public class Function
 
 	internal static Function Parse( string line )
 	{
-		Match match = FunctionRegex.Match( line.Trim() );
-		return match.Success ? FromMatch( match ) : null;
-	}
+		var match = Signature.Match( line.Split( "//", 2 )[0].Trim() );
+		if ( !match.Success )
+			return null;
 
-	/// <summary>
-	/// An inline function carries its native body inline in the .def file (parsed separately by BodyParser).
-	/// </summary>
-	internal static Function ParseInline( string line )
-	{
-		Match match = InlineFunctionRegex.Match( line.Trim() );
-		return match.Success ? FromMatch( match ) : null;
-	}
+		if ( match.Groups["const"].Success )
+			throw new FormatException( "Trailing const has no effect on an interop declaration." );
 
-	private static Function FromMatch( Match match )
-	{
-		Function f = new()
+		bool inline = match.Groups["inline"].Success;
+		if ( inline == match.Groups["semicolon"].Success )
+			throw new FormatException( "Use a body after an inline signature and a semicolon after an ordinary signature." );
+
+		return new Function
 		{
+			Inline = inline,
 			Native = true,
-			Static = match.Groups[1].Success,
-			Name = match.Groups[3].Value.Trim(),
-			Return = Arg.Parse( match.Groups[2].Value + " returnvalue" ),
-			Parameters = Arg.ParseMany( match.Groups[4].Value )
+			Static = match.Groups["static"].Success,
+			Name = match.Groups["name"].Value,
+			Return = Arg.Parse( match.Groups["return"].Value, ArgRole.Return ),
+			Parameters = Arg.ParseMany( match.Groups["args"].Value ),
+			Special = Regex.Matches( match.Groups["special"].Value, @"\w+" ).Select( x => x.Value ).ToList()
 		};
-
-		f.AddSpecial( match.Groups[7].Value );
-		return f;
-	}
-
-	/// <summary>
-	/// Parse the "[delete] [new]" style specials that can follow a function declaration.
-	/// Each token has at most one surrounding pair of brackets stripped.
-	/// </summary>
-	internal void AddSpecial( string value )
-	{
-		if ( string.IsNullOrEmpty( value ) )
-		{
-			return;
-		}
-
-		foreach ( string token in value.Split( ' ', StringSplitOptions.RemoveEmptyEntries ) )
-		{
-			string part = token;
-
-			if ( part.Length > 0 && part[0] == '[' )
-			{
-				part = part[1..];
-			}
-
-			if ( part.Length > 0 && part[^1] == ']' )
-			{
-				part = part[..^1];
-			}
-
-			if ( part.Length > 0 )
-			{
-				Special.Add( part );
-			}
-		}
 	}
 
 	internal string GetManagedName()
@@ -138,21 +97,8 @@ public class Function
 		}
 	}
 
-	public Function Copy()
-	{
-		return new Function
-		{
-			Native = Native,
-			Static = Static,
-			Name = Name,
-			Return = Return,
-			Parameters = Parameters,
-			Class = Class,
-			MangledName = MangledName,
-			Special = Special,
-			Attributes = Attributes,
-			NativeCallReplacement = NativeCallReplacement,
-			Body = Body
-		};
-	}
+	/// <summary>
+	/// Give an inherited method its own export name while sharing the resolved signature and body.
+	/// </summary>
+	public Function Copy() => (Function)MemberwiseClone();
 }

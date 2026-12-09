@@ -246,19 +246,37 @@ public struct Color32 : IEquatable<Color32>
 	/// <returns>The color parsed from the string, or null if we failed to do so.</returns>
 	public static Color32? Parse( string value )
 	{
-		string[] values = value.Split( ' ', ',' );
-		if ( values.Length == 3 || values.Length == 4 )
-		{
-			var color = White;
-			color.r = byte.Parse( values[0] );
-			color.g = byte.Parse( values[1] );
-			color.b = byte.Parse( values[2] );
+		// AsSpan treats null as empty, but this parser throws for null input.
+		if ( value is null )
+			throw new NullReferenceException();
 
-			if ( values.Length == 4 ) color.a = byte.Parse( values[3] );
-			return color;
+		return ParseComponents( value.AsSpan() );
+	}
+
+	internal static Color32? ParseComponents( ReadOnlySpan<char> text )
+	{
+		// One extra range lets us reject inputs with more than four channels.
+		Span<Range> channelRanges = stackalloc Range[5];
+		var channelCount = text.SplitAny( channelRanges, " ,", StringSplitOptions.None );
+		if ( channelCount != 3 && channelCount != 4 )
+			return null;
+
+		var redText = text[channelRanges[0]];
+		var greenText = text[channelRanges[1]];
+		var blueText = text[channelRanges[2]];
+
+		var color = White;
+		color.r = byte.Parse( redText );
+		color.g = byte.Parse( greenText );
+		color.b = byte.Parse( blueText );
+
+		if ( channelCount == 4 )
+		{
+			var alphaText = text[channelRanges[3]];
+			color.a = byte.Parse( alphaText );
 		}
 
-		return null;
+		return color;
 	}
 
 	#region equality

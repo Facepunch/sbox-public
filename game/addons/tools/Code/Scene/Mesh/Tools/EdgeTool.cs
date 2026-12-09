@@ -204,8 +204,7 @@ public sealed partial class EdgeTool( MeshTool tool ) : SelectionTool<MeshEdge>(
 			vec2 = vec2.Normal;
 
 			// Calculate angle
-			float dotProduct = Vector3.Dot( vec1, vec2 );
-			float angle = MathF.Acos( Math.Clamp( dotProduct, -1.0f, 1.0f ) ) * (180f / MathF.PI);
+			float angle = vec1.Angle( vec2 );
 
 			// Check if Alt key is pressed and flip the angle
 			var newStart = -90f;

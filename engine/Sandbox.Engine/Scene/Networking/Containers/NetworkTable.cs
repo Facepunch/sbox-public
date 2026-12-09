@@ -16,6 +16,9 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 	protected byte[] SerializedKeys { get; set; }
 	protected HashSet<int> Keys { get; set; } = new();
 
+	// Keys added since SerializedKeys was written: it's written again when a snapshot needs it, not once per key
+	bool _keysDirty;
+
 	private bool CanWriteChanges() => !Parent?.IsProxy ?? true;
 	private readonly Dictionary<int, int> _subSlotHashes = new();
 	private HashSet<int> KeysToRemove { get; set; } = [];
@@ -27,6 +30,11 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 	/// Read-only access for all entries in the network table.
 	/// </summary>
 	public IReadOnlyDictionary<int, T> Entries => Table;
+
+	/// <summary>
+	/// Enumerate the entries without boxing the dictionary enumerator.
+	/// </summary>
+	public Dictionary<int, T>.Enumerator GetEnumerator() => Table.GetEnumerator();
 
 	/// <summary>
 	/// Clear the network table.
@@ -48,6 +56,7 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 	{
 		_subSlotHashes.Clear();
 		SerializedKeys = [];
+		_keysDirty = false;
 		Table.Clear();
 		Serialized.Clear();
 		Keys.Clear();
@@ -69,15 +78,13 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 		Serialized.Remove( slot );
 		Table[slot] = value;
 
-		OnValueChanged( slot, value );
-
 		if ( Parent is INetworkWakeable networkWakeable )
 			networkWakeable.MarkDirty();
 
 		if ( !Keys.Add( slot ) )
 			return;
 
-		WriteSerializedKeys();
+		_keysDirty = true;
 		UpdateSubSlotHash( slot );
 	}
 
@@ -113,6 +120,7 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 		}
 
 		SerializedKeys = bs.ToArray();
+		_keysDirty = false;
 	}
 
 	void UpdateSubSlotHash( int slot )
@@ -180,6 +188,9 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 
 	void INetworkDeltaSnapshot.WriteSnapshotState( int slot, LocalSnapshotState snapshot )
 	{
+		if ( _keysDirty )
+			WriteSerializedKeys();
+
 		if ( SerializedKeys is not null )
 		{
 			snapshot.AddSerialized( _keysHash, SerializedKeys );
@@ -265,11 +276,12 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 	{
 		var count = data.Read<int>();
 
+		// This is a complete table, including when a refresh replaces a nonempty one.
+		// Old keys and their derived caches must not survive the new snapshot.
+		InternalClear();
+
 		if ( count <= 0 )
-		{
-			InternalClear();
 			return;
-		}
 
 		for ( var i = 0; i < count; i++ )
 		{
@@ -283,8 +295,6 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 
 			Serialized[key] = bytes;
 			Table[key] = value;
-
-			OnValueChanged( key, value );
 
 			if ( !Keys.Add( key ) )
 				continue;
@@ -308,14 +318,6 @@ internal class NetworkTable<T> : INetworkDeltaSnapshot, INetworkProperty, INetwo
 	/// Called whenever a key is removed from the table.
 	/// </summary>
 	protected virtual void OnKeyRemoved( int key )
-	{
-
-	}
-
-	/// <summary>
-	/// Called whenever a value changes in a specific slot.
-	/// </summary>
-	protected virtual void OnValueChanged( int slot, T value )
 	{
 
 	}

@@ -49,7 +49,7 @@ public partial class CanvasPanel
 	void UpdateBoxSelection()
 	{
 		var point = ScreenToCanvas( new Vector2( Math.Clamp( MousePosition.x, Viewport.Left, Viewport.Right ), Math.Clamp( MousePosition.y, Viewport.Top, Viewport.Bottom ) ) );
-		var rect = new Rect( Vector2.Min( _boxStart, point ), Vector2.Max( _boxStart, point ) - Vector2.Min( _boxStart, point ) );
+		var rect = Rect.FromPoints( _boxStart, point );
 		SelectionBox = rect;
 		var a = CanvasToScreen( rect.Position );
 		var b = CanvasToScreen( rect.Position + rect.Size );

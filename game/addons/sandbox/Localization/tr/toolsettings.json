@@ -98,8 +98,6 @@
     "tool.button.toggle": "Düğmeyi Aç/Kapat",
     "tool.button.press": "Düğmeye Bas",
     "tool.duplicator.installing": "{name} yükleniyor..",
-    "tool.wire.signal_input": "{component} üzerindeki sinyal girişi.",
-    "tool.wire.signal_output": "{component} üzerindeki sinyal çıkışı.",
     "weapon.name.camera": "Kamera",
     "weapon.name.crowbar": "Levye",
     "weapon.name.physgun": "Fizik Silahı"

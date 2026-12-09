@@ -1,8 +1,8 @@
 
 #include "animationsystem/ienumanimparameter.h"
 
-native struct CAnimVariant is NativeEngine.AnimVariant;
-native enum AnimParamType_t is NativeEngine.AnimParamType;
+native struct CAnimVariant as NativeEngine.AnimVariant;
+native enum AnimParamType_t as NativeEngine.AnimParamType;
 
 native class IAnimParameterList as NativeEngine.IAnimParameterList
 {
@@ -35,7 +35,7 @@ native class IAnimParameter as NativeEngine.IAnimParameter
 		const IEnumAnimParameter* pEnumParam = reflection_cast< const IEnumAnimParameter >( self );
 		if ( pEnumParam )
 		{
-			const CUtlVector<CUtlString> optionList = pEnumParam->GetOptionNames();
+			const auto& optionList = pEnumParam->GetOptionNames();
 			if ( nIndex >= 0 && nIndex < optionList.Count() )
 			{
 				return optionList[nIndex];

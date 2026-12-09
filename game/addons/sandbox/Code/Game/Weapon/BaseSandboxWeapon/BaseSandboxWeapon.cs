@@ -131,7 +131,7 @@ public partial class BaseSandboxWeapon : Sandbox.BaseCombatWeapon, IKillIcon, IP
 	/// <summary>
 	/// Dispatches a primary action from a connected signal.
 	/// </summary>
-	[SignalInput( Id = nameof( ShootInput ), Default = true ), Description( "#weapon.setting.primary.description" )]
+	[SignalInput.Bool( Id = nameof( ShootInput ), Default = true ), Description( "#weapon.setting.primary.description" )]
 	public void ShootSignal( SignalEvent input )
 	{
 		if ( HasOwner || !Networking.IsHost ) return;
@@ -141,7 +141,7 @@ public partial class BaseSandboxWeapon : Sandbox.BaseCombatWeapon, IKillIcon, IP
 	/// <summary>
 	/// Dispatches a secondary action from a connected signal.
 	/// </summary>
-	[SignalInput( Id = nameof( SecondaryInput ) ), Description( "#weapon.setting.secondary.description" )]
+	[SignalInput.Bool( Id = nameof( SecondaryInput ) ), Description( "#weapon.setting.secondary.description" )]
 	public void SecondarySignal( SignalEvent input )
 	{
 		if ( HasOwner || !Networking.IsHost ) return;
@@ -209,13 +209,15 @@ public partial class BaseSandboxWeapon : Sandbox.BaseCombatWeapon, IKillIcon, IP
 	/// </summary>
 	protected virtual Vector3 ViewModelOffset => Vector3.Zero;
 
+	protected virtual float CameraBoneScale => 1f;
+
 	protected override void ModifyCamera( CameraComponent camera, ref CameraView view )
 	{
 		base.ModifyCamera( camera, ref view );
 
 		_viewModelView = view;
 
-		ViewModel?.GetComponentInChildren<ViewModel>()?.UpdateCameraBone( ref view );
+		ViewModel?.GetComponentInChildren<ViewModel>()?.UpdateCameraBone( ref view, CameraBoneScale );
 	}
 
 	protected override void PlaceViewModel( CameraComponent camera, in CameraView view )

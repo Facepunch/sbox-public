@@ -159,21 +159,34 @@ public struct Angles : IEquatable<Angles>, IParsable<Angles>, IInterpolator<Angl
 		if ( string.IsNullOrWhiteSpace( str ) )
 			return false;
 
-		str = str.Trim( '[', ']', ' ', '\n', '\r', '\t', '"' );
+		return TryParseComponents( str.AsSpan(), provider, out result );
+	}
 
-		var components = str.Split( new[] { ' ', ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries );
+	// Also used by JSON readers to parse their stack buffer.
+	internal static bool TryParseComponents( ReadOnlySpan<char> text, IFormatProvider provider, out Angles result )
+	{
+		result = Angles.Zero;
+		text = text.Trim( "[] \n\r\t\"" );
 
-		if ( components.Length != 3 )
+		// One extra range lets us reject inputs with too many components.
+		Span<Range> componentRanges = stackalloc Range[4];
+		var componentCount = text.SplitAny( componentRanges, " ,;\n\r", StringSplitOptions.RemoveEmptyEntries );
+
+		if ( componentCount != 3 )
 			return false;
 
-		if ( !float.TryParse( components[0], NumberStyles.Float, provider, out float p ) ||
-			!float.TryParse( components[1], NumberStyles.Float, provider, out float y ) ||
-			!float.TryParse( components[2], NumberStyles.Float, provider, out float r ) )
+		var pitchText = text[componentRanges[0]];
+		var yawText = text[componentRanges[1]];
+		var rollText = text[componentRanges[2]];
+
+		if ( !float.TryParse( pitchText, NumberStyles.Float, provider, out float pitch ) ||
+			!float.TryParse( yawText, NumberStyles.Float, provider, out float yaw ) ||
+			!float.TryParse( rollText, NumberStyles.Float, provider, out float roll ) )
 		{
 			return false;
 		}
 
-		result = new Angles( p, y, r );
+		result = new Angles( pitch, yaw, roll );
 		return true;
 	}
 

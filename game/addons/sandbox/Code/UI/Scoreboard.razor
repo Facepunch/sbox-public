@@ -15,8 +15,7 @@
 
         <div class="section">
             <div class="title-bar">
-                <div class="avatar-column"></div>
-                <div class="name"></div>
+                <label class="name">#server.section.players</label>
                 <label class="stat">#ui.scoreboard.kills</label>
                 <label class="stat">#ui.scoreboard.deaths</label>
                 <label class="stat">#ui.scoreboard.ping</label>
@@ -62,8 +61,19 @@
 		    Input.Clear( "Score" );
 	    }
 
-	    SetClass( "visible", Input.Down( "Score" ) && Hud.IsVisible( HudElement.Scoreboard ) );
+	    var visible = Input.Down( "Score" ) && Hud.IsVisible( HudElement.Scoreboard );
+
+	    // A player card opened from a row goes away with the scoreboard
+	    if ( _visible && !visible )
+	    {
+		    Game.Overlay.ClosePlayerCard();
+	    }
+
+	    _visible = visible;
+	    SetClass( "visible", visible );
     }
+
+    bool _visible;
 
     /// <summary>
     /// update every second

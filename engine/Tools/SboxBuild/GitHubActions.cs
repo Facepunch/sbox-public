@@ -9,7 +9,7 @@ namespace Facepunch;
 /// </summary>
 internal static class GitHubActions
 {
-	internal record TestCount( string Project, int Passed, int Failed, int Skipped );
+	internal record TestCount( string Project, int Passed, int Failed, int Skipped, int Inconclusive = 0 );
 	internal record FailedTest( string Name, string Message, string Location );
 	internal record Link( string Label, string Url );
 
@@ -189,7 +189,8 @@ internal static class GitHubActions
 			var failed = counts.Sum( x => x.Failed );
 			markdown.Append( $"**{counts.Sum( x => x.Passed ):N0} passed** · " );
 			markdown.Append( failed > 0 ? $"**{failed:N0} failed**" : "0 failed" );
-			markdown.AppendLine( $" · {counts.Sum( x => x.Skipped ):N0} skipped" );
+			var inconclusive = counts.Sum( x => x.Inconclusive );
+			markdown.AppendLine( $" · {counts.Sum( x => x.Skipped ):N0} skipped{(inconclusive > 0 ? $" ({inconclusive:N0} of them inconclusive: {string.Join( ", ", counts.Where( x => x.Inconclusive > 0 ).GroupBy( x => x.Project ).Select( x => $"{x.Key} {x.Sum( y => y.Inconclusive ):N0}" ) )})" : "")}" );
 			markdown.AppendLine();
 		}
 

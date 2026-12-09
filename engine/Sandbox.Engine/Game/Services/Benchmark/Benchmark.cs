@@ -9,7 +9,7 @@ namespace Sandbox.Services;
 /// and can be used to track anything from player actions to performance metrics. They are
 /// how you submit data to leaderboards.
 /// </summary>
-public partial class BenchmarkSystem
+public partial class BenchmarkSystem : IDisposable
 {
 	private Dictionary<string, BenchmarkRecord> results { get; } = new();
 	private List<Sampler> samplers;
@@ -31,7 +31,6 @@ public partial class BenchmarkSystem
 	/// </summary>
 	public void Start( string name )
 	{
-		BenchmarkOrchestrator.EnsureTracyCaptureStarted();
 
 		// A repeat of the same test keeps the existing samplers/allocations so every repeat
 		// accumulates into one result, instead of each Finish overwriting the previous in `results`.
@@ -133,6 +132,18 @@ public partial class BenchmarkSystem
 		GC.Collect( 2, GCCollectionMode.Forced, blocking: true );
 		GC.WaitForPendingFinalizers();
 		GC.Collect( 2, GCCollectionMode.Forced, blocking: true );
+	}
+
+	/// <summary>
+	/// Stops sampling and releases the allocation tracker when a run is abandoned.
+	/// </summary>
+	public void Dispose()
+	{
+		if ( !sampling )
+			return;
+
+		sampling = false;
+		allocations.Stop();
 	}
 
 	/// <summary>

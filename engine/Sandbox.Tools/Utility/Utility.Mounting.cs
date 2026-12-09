@@ -52,18 +52,16 @@ public static partial class EditorUtility
 		/// </summary>
 		public static async Task SetMounted( string name, bool state )
 		{
-			// Update the mounted state
-			{
-				Project.Current.Config.SetMountState( name, state );
-				Project.Current.Save();
-			}
-
 			await Sandbox.Mounting.Directory.SetMountState( name, state );
 
 			if ( state && Get( name ) is { } mount )
 			{
 				AssetSystem.AddAssetsFromMount( mount );
+				if ( !mount.IsMounted ) return;
 			}
+
+			Project.Current.Config.SetMountState( name, state );
+			Project.Current.Save();
 		}
 
 		/// <summary>

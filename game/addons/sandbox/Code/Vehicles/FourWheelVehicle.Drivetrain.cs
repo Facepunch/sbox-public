@@ -125,6 +125,21 @@ public sealed partial class FourWheelVehicle
 	/// </summary>
 	private float BodySpeed() => (_body.Velocity - BodyGravity * (Time.Delta * 0.5f)).Dot( WorldRotation.Forward );
 
+	// With the tyres off the ground the speed governor follows the driven wheels.
+	private float DriveSpeed()
+	{
+		if ( _wheels.Any( w => w.InContact ) ) return _state.Speed;
+
+		float speed = 0, weight = 0;
+		foreach ( var wheel in _wheels )
+		{
+			speed += wheel.AngularVelocity * wheel.Radius * wheel.Axle.TorqueFactor;
+			weight += wheel.Axle.TorqueFactor;
+		}
+
+		return weight > 0 ? speed / weight : 0f;
+	}
+
 	private void UpdateSteering( float steering, float speed )
 	{
 		var degrees = SteeringCone( speed );
@@ -237,26 +252,14 @@ public sealed partial class FourWheelVehicle
 
 	private void UpdateHandbrake( float throttle, bool handbrake, bool powerslide )
 	{
-		// rolling the wrong way against the throttle: lock the wheels, so a hill start doesn't roll back
-		if ( !powerslide &&
-			((throttle < 0.0f && _state.Speed > ThrottleOpposingForceEpsilon * FunctionalScale) ||
-			 (throttle > 0.0f && _state.Speed < -ThrottleOpposingForceEpsilon * FunctionalScale)) )
-		{
-			handbrake = true;
-		}
+		// The hill-start assist holds grounded wheels while throttle opposes a rollback.
+		var hillHold = !powerslide && throttle * _state.Speed < 0 &&
+			MathF.Abs( _state.Speed ) > ThrottleOpposingForceEpsilon * FunctionalScale;
 
-		// in the air, locked wheels would only throw the car around
-		if ( handbrake )
+		_handbrakeOn = handbrake || (hillHold && _wheels.Any( w => w.InContact ));
+		for ( int i = 0; i < WheelCount; i++ )
 		{
-			handbrake = _wheels.Any( w => w.InContact );
-		}
-
-		if ( handbrake != _handbrakeOn )
-		{
-			_handbrakeOn = handbrake;
-
-			foreach ( var wheel in _wheels )
-				wheel.Locked = handbrake;
+			_wheels[i].Locked = (handbrake && i >= 2) || (hillHold && _wheels[i].InContact);
 		}
 	}
 
@@ -314,11 +317,12 @@ public sealed partial class FourWheelVehicle
 	{
 		UpdateGearbox( throttle );
 
-		var absSpeed = MathF.Abs( _state.Speed );
+		var driveSpeed = DriveSpeed();
+		var absSpeed = MathF.Abs( driveSpeed );
 
 		// Speed governor: over the top speed the throttle fades, and further over, the brakes come on
 		var maxSpeed = MathF.Max( 1, boosting ? BoostMaxSpeedIns : MaxSpeedIns );
-		if ( (throttle > 0) && (absSpeed > maxSpeed) )
+		if ( throttle > 0 && driveSpeed > maxSpeed )
 		{
 			var frac = absSpeed / maxSpeed;
 			if ( frac > Engine.AutobrakeSpeedGain )
@@ -330,7 +334,7 @@ public sealed partial class FourWheelVehicle
 		}
 
 		// and in reverse
-		if ( (throttle < 0) && !boosting && (absSpeed > MaxRevSpeedIns) )
+		if ( throttle < 0 && !boosting && driveSpeed < -MaxRevSpeedIns )
 		{
 			throttle *= 0.1f;
 		}
@@ -348,11 +352,6 @@ public sealed partial class FourWheelVehicle
 				GearRatio( _state.Gear ) * Engine.AxleRatio /
 				(Engine.MaxRpm * _wheelRadius * (2 * MathF.PI));
 
-			if ( _state.EngineRpm >= Engine.MaxRpm )
-			{
-				wheelForceByThrottle = 0;
-			}
-
 			for ( int i = 0; i < WheelCount; i++ )
 			{
 				var axle = AxleOf( i );
@@ -366,7 +365,11 @@ public sealed partial class FourWheelVehicle
 					boostFactor = MathF.Max( boostFactor, Engine.BoostForce * speedFactor * turnFactor );
 				}
 
-				_wheels[i].Torque = boostFactor * wheelForceByThrottle * axle.TorqueFactor * _torqueScale * _wheels[i].Radius * MetersPerInch;
+				var wheel = _wheels[i];
+				var opposingSpin = !wheel.InContact && throttle * wheel.AngularVelocity < 0f;
+				wheel.Torque = _state.EngineRpm < Engine.MaxRpm || opposingSpin
+					? boostFactor * wheelForceByThrottle * axle.TorqueFactor * _torqueScale * wheel.Radius * MetersPerInch
+					: 0f;
 			}
 		}
 		else if ( brake != 0 )
@@ -399,8 +402,6 @@ public sealed partial class FourWheelVehicle
 			{
 				SetWheelFriction( i, TireType.Normal );
 			}
-
-			_wheels[i].Locked = true;
 		}
 
 		_tireType = TireType.Normal;

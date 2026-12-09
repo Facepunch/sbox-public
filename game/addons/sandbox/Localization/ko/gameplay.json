@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "월드에 생성",
     "spawner.duplication": "복제",
     "save.loading": "저장 파일 불러오는 중...",
-    "signal.link": "연결",
-    "signal.cancel_link": "연결 취소",
     "signal.linked": "{source}: {output}을(를) {target}: {input}에 연결했습니다",
     "signal.unlinked": "{source}: {output}과(와) {target}: {input}의 연결을 해제했습니다",
     "server.limit.props": "플레이어당 최대 소품",

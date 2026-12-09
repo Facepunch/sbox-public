@@ -213,7 +213,7 @@ partial class PublishWizard
 
 			var done = Publisher.WorkshopBytesDone;
 			var total = Publisher.WorkshopBytesTotal;
-			var fraction = Published || Publisher.IsWorkshopUploaded ? 1f : total > 0 ? (float)((double)done / total).Clamp( 0, 1 ) : 0f;
+			var fraction = Published ? 1f : Publisher.WorkshopProgress ?? 0f;
 
 			Paint.SetPen( Theme.Text );
 			Paint.DrawText( r, status, TextFlag.LeftTop | TextFlag.SingleLine );

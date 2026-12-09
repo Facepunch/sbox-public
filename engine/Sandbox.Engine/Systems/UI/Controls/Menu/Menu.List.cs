@@ -135,7 +135,7 @@ public partial class Menu
 		/// layout menu in a colour picker, say - hangs off that popup, so choosing from it doesn't
 		/// close what it was opened from.
 		/// </summary>
-		protected override BasePopup ParentPopup => _owner.ParentMenu?._list ?? PopupSource?.AncestorsAndSelf.OfType<BasePopup>().FirstOrDefault();
+		protected override BasePopup ParentPopup => _owner.ParentMenu?._list ?? base.ParentPopup;
 
 		/// <summary>
 		/// Styled as if it were inside the row that opened it, wherever it's actually showing. A

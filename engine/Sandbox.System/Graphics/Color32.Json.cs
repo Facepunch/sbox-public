@@ -9,9 +9,7 @@ namespace Sandbox.Internal.JsonConvert
 		{
 			if ( reader.TokenType == JsonTokenType.String )
 			{
-				var clr = Color32.Parse( reader.GetString() );
-				if ( !clr.HasValue ) return Color32.White;
-				return clr.Value;
+				return ReadString( ref reader );
 			}
 
 			if ( reader.TokenType == JsonTokenType.StartArray )
@@ -57,9 +55,31 @@ namespace Sandbox.Internal.JsonConvert
 			return default;
 		}
 
+		private static Color32 ReadString( ref Utf8JsonReader reader )
+		{
+			// The encoded byte count bounds the decoded character count, including escaped and segmented input.
+			var encodedByteCount = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+			if ( encodedByteCount <= 256 )
+			{
+				Span<char> buffer = stackalloc char[256];
+				var charsWritten = reader.CopyString( buffer );
+				return Color32.ParseComponents( buffer[..charsWritten] ) ?? Color32.White;
+			}
+
+			return Color32.Parse( reader.GetString() ) ?? Color32.White;
+		}
+
 		public override void Write( Utf8JsonWriter writer, Color32 val, JsonSerializerOptions options )
 		{
-			writer.WriteStringValue( $"{val.r},{val.g},{val.b},{val.a}" );
+			Span<char> buffer = stackalloc char[128];
+			if ( buffer.TryWrite( null, $"{(int)val.r},{(int)val.g},{(int)val.b},{(int)val.a}", out var charsWritten ) )
+			{
+				writer.WriteStringValue( buffer[..charsWritten] );
+				return;
+			}
+
+			var formatted = $"{val.r},{val.g},{val.b},{val.a}";
+			writer.WriteStringValue( formatted.AsSpan() );
 		}
 	}
 }

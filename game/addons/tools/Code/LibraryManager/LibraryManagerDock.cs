@@ -1,5 +1,3 @@
-﻿using System.IO;
-
 namespace Editor.LibraryManager;
 
 [Dock( "Editor", "Library Manager", "extension" )]
@@ -78,7 +76,6 @@ public class LibraryManagerDock : Widget
 			row.AddStretchCell();
 
 			row.Add( new Button( "Open Folder", this ) { Icon = "folder", ToolTip = "Open Library Folder", Clicked = () => EditorUtility.OpenFolder( FileSystem.Libraries.GetFullPath( "/" ) ) } );
-			row.Add( new Button( "New Library", this ) { Icon = "add_circle", ToolTip = "Create New Library", Clicked = CreateNewLibrary } );
 		}
 
 		{
@@ -194,97 +191,17 @@ public class LibraryManagerDock : Widget
 		ListGlobal.Query = query;
 	}
 
-	void CreateNewLibrary()
-	{
-		Dialog.AskString( CreateNewLibrary, "What would you like to call your new library?", "Create", title: "Create a Library", minLength: 2 );
-	}
-
-	void CreateNewLibrary( string libraryName )
-	{
-		// make libraryName folder safe
-		var folderName = string.Concat( libraryName.Where( x => char.IsAsciiLetterOrDigit( x ) ) );
-		if ( string.IsNullOrWhiteSpace( folderName ) )
-			return;
-
-		void FinalizeLibrary( string name )
-		{
-			FileSystem.Libraries.CreateDirectory( name );
-			var dir = FileSystem.Libraries.GetFullPath( name );
-
-			CopyFolder( FileSystem.Root.GetFullPath( "templates/library.minimal" ), dir, libraryName, name.ToLower() );
-
-			_ = LibrarySystem.Add( name, default );
-		}
-
-		// Check to make sure the ident doesn't match the game's ident or any other library
-		bool sharesIdent = folderName.ToLower() == Project.Current.Package.Ident.ToLower();
-		if ( !sharesIdent ) sharesIdent = FileSystem.Libraries.FindDirectory( "", folderName )?.Count() > 0;
-		if ( sharesIdent )
-		{
-			var newIdentNum = 2;
-			var newFolderName = $"{folderName}_{newIdentNum}";
-			while ( (FileSystem.Libraries.FindDirectory( "", newFolderName )?.Count() ?? 0) > 0 )
-			{
-				newIdentNum++;
-				newFolderName = $"{folderName}_{newIdentNum}";
-			}
-			folderName = newFolderName;
-			Dialog.AskConfirm( () => { FinalizeLibrary( newFolderName ); }, $"The library cannot share it's Ident with another Package. Would you like to continue with the ident \"{newFolderName}\"?", "Error creating Library", "OK", "Cancel" );
-			return;
-		}
-
-		FinalizeLibrary( folderName );
-	}
-
-	static void CopyFolder( string sourceDir, string targetDir, string libraryName, string libraryFolder )
-	{
-		if ( sourceDir.Contains( "\\.", StringComparison.OrdinalIgnoreCase ) )
-		{
-			return;
-		}
-
-		System.IO.Directory.CreateDirectory( targetDir );
-
-		foreach ( var file in Directory.GetFiles( sourceDir ) )
-		{
-			CopyAndProcessFile( file, targetDir, libraryName, libraryFolder );
-		}
-
-		foreach ( var directory in Directory.GetDirectories( sourceDir ) )
-		{
-			CopyFolder( directory, Path.Combine( targetDir, Path.GetFileName( directory ) ), libraryName, libraryFolder );
-		}
-	}
-
-	static void CopyAndProcessFile( string file, string targetDir, string libraryName, string libraryFolder )
-	{
-		var targetname = Path.Combine( targetDir, Path.GetFileName( file ) );
-
-		// Replace $ident with our ident in file name
-		targetname = targetname.Replace( "$title", libraryName );
-		targetname = targetname.Replace( "$ident", libraryFolder );
-
-		if ( file.EndsWith( ".cs" ) || file.EndsWith( ".json" ) || file.EndsWith( ".sbproj" ) )
-		{
-			var txt = System.IO.File.ReadAllText( file );
-			txt = txt.Replace( "$title", libraryName );
-			txt = txt.Replace( "$ident", libraryFolder );
-			System.IO.File.WriteAllText( targetname, txt );
-		}
-		else
-		{
-			File.Copy( file, targetname );
-		}
-	}
-
 	[EditorEvent.Frame]
 	public void Frame()
 	{
-		if ( SetContentHash( ContentHash, 0.5f ) )
+		if ( SetContentHash( contentHash ??= ContentHash, 0.5f ) )
 		{
 			Rebuild();
 		}
 	}
+
+	// Made once: passing the method itself would make a delegate each call
+	Func<int> contentHash;
 
 	int ContentHash() => HashCode.Combine( 0 );
 

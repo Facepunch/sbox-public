@@ -32,6 +32,7 @@ internal partial class NetworkSystem
 		// Encode once so every recipient gets the same wire bytes without re-compressing per connection.
 		var encoded = Connection.EncodePacket( msg );
 		byte[][] packets = null;
+		Connection host = null;
 		_relayed.Clear();
 
 		foreach ( var c in recipients )
@@ -43,11 +44,24 @@ internal partial class NetworkSystem
 				continue;
 			}
 
+			if ( c.IsHost && !IsHost )
+			{
+				host = c;
+				continue;
+			}
+
 			c.Send( encoded, flags, ref packets );
 		}
 
+		// The host's copy goes in the same message, so it handles it as it passes it on: a joiner's snapshot it takes
+		// can't come between the two
+		if ( _relayed.Count > 0 && host is not null )
+			_relayed.Add( host );
+		else
+			host?.Send( encoded, flags, ref packets );
+
 		if ( _relayed.Count > 0 )
-			SendMulticast( _relayed, Connection.Decode( encoded.Span ), flags );
+			SendMulticast( _relayed, Connection.Decode( encoded.Span ), flags, counted: true );
 
 		_relayed.Clear();
 		encoded.Release();
@@ -116,18 +130,18 @@ internal partial class NetworkSystem
 	/// Send one message, starting with its <see cref="InternalMessageType"/>, to several peers we reach through the
 	/// host as one <see cref="InternalMessageType.Multicast"/>, rather than uploading a copy for each of them.
 	/// </summary>
-	internal void SendMulticast( List<Connection> targets, ReadOnlySpan<byte> message, NetFlags flags )
+	internal void SendMulticast( List<Connection> targets, ReadOnlySpan<byte> message, NetFlags flags, bool counted = false )
 	{
 		Span<Guid> ids = targets.Count <= 64 ? stackalloc Guid[targets.Count] : new Guid[targets.Count];
 
 		for ( var i = 0; i < targets.Count; i++ )
 			ids[i] = targets[i].Id;
 
-		SendMulticast( ids, message, flags );
+		SendMulticast( ids, message, flags, counted );
 	}
 
-	/// <inheritdoc cref="SendMulticast(List{Connection}, ReadOnlySpan{byte}, NetFlags)"/>
-	internal void SendMulticast( ReadOnlySpan<Guid> ids, ReadOnlySpan<byte> message, NetFlags flags )
+	/// <inheritdoc cref="SendMulticast(List{Connection}, ReadOnlySpan{byte}, NetFlags, bool)"/>
+	internal void SendMulticast( ReadOnlySpan<Guid> ids, ReadOnlySpan<byte> message, NetFlags flags, bool counted = false )
 	{
 		var host = Connection.Host;
 		if ( host is null or MockConnection )
@@ -137,6 +151,9 @@ internal partial class NetworkSystem
 
 			return;
 		}
+
+		// Unless it was counted when encoded for a direct send
+		if ( !counted ) Connection.RecordSent( message );
 
 		var encoded = EncodeMulticast( Connection.Local.Id, flags, ids, message );
 		host.Send( encoded, flags );

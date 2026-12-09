@@ -67,11 +67,6 @@ public static class SceneEditorExtensions
 		return true;
 	}
 
-	private static float RoundToNearest( float value, float step )
-	{
-		return (float)Math.Round( value / step ) * step;
-	}
-
 	public static bool IsDraggingCamera => Application.MouseButtons.HasFlag( MouseButtons.Middle );
 
 	public static bool IsPilotingCamera => Application.MouseButtons.HasFlag( MouseButtons.Right )
@@ -105,6 +100,9 @@ public static class SceneEditorExtensions
 			if ( lockCursor && LockCursorToCanvas( canvas ) )
 				delta = Vector2.Zero;
 
+			// Wrapping the cursor round the canvas only takes while it's hidden under XWayland
+			var hideForWrap = lockCursor && Application.CursorMovesOnlyWhenHidden;
+
 			if ( self.ControlMode != "firstperson" )
 			{
 				EditorShortcuts.ReleaseAll();
@@ -129,7 +127,7 @@ public static class SceneEditorExtensions
 					// Determine increment/decrement based on current speed
 					var adjustment = (currentSpeed < 5.0f) ? 0.25f :
 									   (currentSpeed < 20.0f) ? 1.0f :
-									   RoundToNearest( currentSpeed * 0.1f, 2.5f );
+									   (currentSpeed * 0.1f).SnapToGrid( 2.5f );
 
 					currentSpeed += adjustment * Math.Sign( Application.MouseWheelDelta.y );
 					currentSpeed = Math.Clamp( currentSpeed, 0.25f, 100.0f );
@@ -150,7 +148,7 @@ public static class SceneEditorExtensions
 				if ( !delta.IsNearZeroLength )
 					camera.WorldRotation = angles;
 
-				if ( EditorPreferences.HideRotateCursor )
+				if ( EditorPreferences.HideRotateCursor || hideForWrap )
 					canvas.Cursor = CursorShape.Blank;
 				else
 					canvas.PixmapCursor = EyeCursor;
@@ -173,7 +171,7 @@ public static class SceneEditorExtensions
 
 				camera.WorldPosition += positionChange;
 
-				if ( EditorPreferences.HidePanCursor )
+				if ( EditorPreferences.HidePanCursor || hideForWrap )
 					canvas.Cursor = CursorShape.Blank;
 				else
 					canvas.Cursor = CursorShape.ClosedHand;
@@ -200,7 +198,9 @@ public static class SceneEditorExtensions
 		}
 		else
 		{
-			canvas.Cursor = CursorShape.None;
+			// Setting it every frame would reset the cursor in Qt every frame
+			if ( canvas.Cursor != CursorShape.None )
+				canvas.Cursor = CursorShape.None;
 
 			if ( self.ControlMode != "mouse" )
 			{
@@ -297,7 +297,7 @@ public static class SceneEditorExtensions
 				distance += zoomDelta;
 			}
 
-			if ( EditorPreferences.HideOrbitCursor )
+			if ( EditorPreferences.HideOrbitCursor || Application.CursorMovesOnlyWhenHidden )
 				canvas.Cursor = CursorShape.Blank;
 			else
 				canvas.Cursor = CursorShape.SizeV;
@@ -315,7 +315,7 @@ public static class SceneEditorExtensions
 		// Shared with the scene orientation gizmo drag so both orbit identically.
 		self.OrbitCameraAroundPivot( camera, delta, ref distance );
 
-		if ( EditorPreferences.HideOrbitCursor )
+		if ( EditorPreferences.HideOrbitCursor || Application.CursorMovesOnlyWhenHidden )
 			canvas.Cursor = CursorShape.Blank;
 		else
 			canvas.Cursor = CursorShape.ClosedHand;

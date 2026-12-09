@@ -124,6 +124,29 @@ public class CollisionEventTest
 	}
 
 	/// <summary>
+	/// Each side of a collision gets the normal pointing from itself toward the other, whichever way the physics
+	/// engine's own contact normal points.
+	/// </summary>
+	[TestMethod]
+	public void CollisionNormalPointsFromSelfToOther()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var floor = CreateFloor( scene );
+		var floorProbe = floor.Components.Create<CollisionProbe>();
+		var (go, _, _) = CreateBody( scene, new Vector3( 0, 0, 20 ) );
+		var bodyProbe = go.Components.Create<CollisionProbe>();
+
+		for ( int i = 0; i < 60; i++ ) scene.GameTick();
+
+		Assert.IsTrue( bodyProbe.Starts >= 1 && floorProbe.Starts >= 1 );
+		Assert.IsTrue( bodyProbe.LastStart.Normal.z < -0.9f, $"The body's normal points down to the floor: {bodyProbe.LastStart.Normal}" );
+		Assert.IsTrue( floorProbe.LastStart.Normal.z > 0.9f, $"The floor's normal points up to the body: {floorProbe.LastStart.Normal}" );
+		Assert.AreEqual( bodyProbe.LastStart.Contact.Normal, floorProbe.LastStart.Contact.Normal, "The contact itself is shared" );
+	}
+
+	/// <summary>
 	/// OnCollisionUpdate only fires while the collision is awake: updates stop when
 	/// the body falls asleep, resume on wake, and the sleep transition raises
 	/// neither a stop nor a new start.
@@ -263,6 +286,37 @@ public class CollisionEventTest
 
 		Assert.AreEqual( 1, exits, "disabling the collider should fire the exit" );
 		Assert.IsFalse( trigger.Touching.Any() );
+	}
+
+	/// <summary>
+	/// A rigidbody disabled inside a trigger, like a player sitting in a chair on a ladder, doesn't keep
+	/// touching it after it's enabled somewhere else.
+	/// </summary>
+	[TestMethod]
+	public void RigidbodyForgetsTriggerWhenDisabled()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var triggerGo = scene.CreateObject();
+		var trigger = triggerGo.Components.Create<BoxCollider>();
+		trigger.Scale = new Vector3( 100 );
+		trigger.IsTrigger = true;
+
+		var (bodyGo, rb, bodyCollider) = CreateBody( scene, Vector3.Zero );
+		rb.Gravity = false;
+
+		for ( int i = 0; i < 5; i++ ) scene.GameTick();
+		Assert.IsTrue( rb.Touching.Contains( trigger ) );
+
+		rb.Enabled = false;
+		bodyCollider.Enabled = false;
+		bodyGo.WorldPosition = new Vector3( 1000, 0, 0 );
+		rb.Enabled = true;
+		bodyCollider.Enabled = true;
+
+		for ( int i = 0; i < 5; i++ ) scene.GameTick();
+		Assert.IsFalse( rb.Touching.Contains( trigger ) );
 	}
 
 	/// <summary>

@@ -19,13 +19,17 @@ internal sealed partial class GameWindow : IDisposable
 	WindowMode? windowMode;
 	VideoMode? pendingMode;
 	bool attached;
-	bool renderingRequested;
-	bool renderingInitialized;
 	VideoMode startupVideoMode;
+
+	// The window's swap chain on Borealis.Vulkan (docs/reference/borealis-vulkan-path.md)
+	BorealisVulkanWindow borealis;
+
+	/// <summary>The window's swap chain on Borealis.Vulkan; null in a process that doesn't draw.</summary>
+	internal BorealisVulkanWindow Borealis => borealis;
 
 	internal IntPtr Handle => window.Handle;
 
-	internal GameSurface Surface => new( window.Handle, window.SwapChain );
+	internal GameSurface Surface => new( window.Handle, borealis?.VSync );
 
 	internal string Title
 	{
@@ -80,9 +84,21 @@ internal sealed partial class GameWindow : IDisposable
 
 	void AttachSwapChain( VideoMode mode )
 	{
-		window.CreateSwapChain( "GameWindow", mode.Multisample, mode.VSync, mainWindow: true );
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend device )
+		{
+			borealis = new BorealisVulkanWindow( device, window.Handle, WindowVSync( mode ) ) { Samples = SampleCount( mode.Multisample ) };
 
-		GameWindowNative.Attach( window.Handle, window.SwapChain );
+			// Scene changes are written at the sync point, unless the game runs serially
+			// and a frame's drawing runs on the render thread while the main thread records the next one
+			if ( BorealisVulkanFrameThread.Enabled )
+			{
+				Rendering.RenderSync.DeferWrites = true;
+				Rendering.RenderSync.Overlapping = BorealisVulkanFrameThread.Draws;
+			}
+		}
+
+		// Without Borealis.Vulkan nothing draws into the window
+		GameWindowNative.Attach( window.Handle, default );
 		attached = true;
 		WarnIfFailed( Sdl.StartTextInput( window.Handle ) );
 	}
@@ -109,11 +125,16 @@ internal sealed partial class GameWindow : IDisposable
 		}
 		Screen.UpdateFromEngine();
 
-		// The splash carries on over the menu until it's ready to be seen, then fades out. Standalone games have no menu.
-		if ( splash.IsDrawable && !Application.IsStandalone ) StartupScreen.Show( splash );
+		// The splash carries on over the menu until it's ready to be seen, then fades out. An exported game has no
+		// menu: its own loading screen takes over from the splash, where the splash's bar left off.
+		if ( Application.IsStandalone )
+		{
+			StandaloneLoadingScreen.TakeOver( splash.ShownProgress );
+			splash.Dispose();
+		}
+		else if ( splash.IsDrawable ) StartupScreen.Show( splash );
 		else splash.Dispose();
 
-		if ( renderingRequested ) InitializeRendering();
 	}
 
 	static SdlWindow CreateVulkanWindow( string title, VideoMode mode )
@@ -164,15 +185,29 @@ internal sealed partial class GameWindow : IDisposable
 	{
 		if ( pendingMode is not { } video ) return;
 		ThreadSafe.AssertIsMainThread();
+
+		// The swap chain is the render thread's until it has drawn the frame handed to it
+		JoinRenderThread();
 		if ( (window.Flags & Sdl.WindowFlags.Minimized) != 0 ) return;
 		var size = window.PixelSize;
 		if ( size.x < 1 || size.y < 1 ) return;
-		window.Flush();
 
 		if ( !ApplyWindowMode( video.Window ) ) return;
-		if ( !window.UpdateSwapChain( video.Multisample, video.VSync ) ) return;
+
+		// A Borealis.Vulkan swap chain follows the window's size every frame (Render); only vsync is a mode of its own
+		if ( borealis is not null )
+		{
+			borealis.SetVSync( WindowVSync( video ) );
+			borealis.Samples = SampleCount( video.Multisample );
+		}
 		if ( pendingMode == video ) pendingMode = null;
 	}
+
+	/// <summary>Whether the window waits for vertical sync: never in VR, where the headset paces the frames (VRSystem.BeginRenderFrame).</summary>
+	static bool WindowVSync( VideoMode mode ) => mode.VSync && !VR.VRSystem.IsActive;
+
+	/// <summary>Samples per pixel a game window's scenes render with on Borealis.Vulkan: the setting, as the device allows it.</summary>
+	static int SampleCount( RenderMultisampleType multisample ) => Graphics.RenderMultiSampleToNum( Graphics.BestMultisampleType( multisample ) );
 
 	bool ApplyWindowMode( WindowMode requested )
 	{
@@ -211,6 +246,19 @@ internal sealed partial class GameWindow : IDisposable
 		return true;
 	}
 
+	/// <summary>
+	/// Let go of the engine texture the window's frames are drawn into, and the scene and cameras the last frame drew (the game's
+	/// scene, with its map's textures and models), at shutdown once no frame will be drawn, before the engine's leak check: the
+	/// window itself goes later. A frame drawn after makes them again.
+	/// </summary>
+	public void ReleaseFrameTarget()
+	{
+		JoinRenderThread();
+		drawnScene = null;
+		drawnCameras.Clear();
+		borealis?.ReleaseTarget();
+	}
+
 	public void Dispose()
 	{
 		ThreadSafe.AssertIsMainThread();
@@ -219,16 +267,15 @@ internal sealed partial class GameWindow : IDisposable
 		if ( Current == this ) Current = null;
 		startupWindow?.Detach();
 		startupWindow = null;
-		if ( renderingInitialized )
-		{
-			CSceneSystem.SetMainSwapChain( default );
-			renderingInitialized = false;
-		}
 		if ( attached )
 		{
 			GameWindowNative.Detach( window.Handle );
 			attached = false;
 		}
+
+		// Its surface goes before the window
+		borealis?.Dispose();
+		borealis = null;
 		window.Dispose();
 	}
 }

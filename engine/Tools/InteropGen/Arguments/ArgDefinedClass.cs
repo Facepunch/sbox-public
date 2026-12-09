@@ -16,7 +16,10 @@ public class ArgDefinedClass : Arg
 		Flags = flags;
 	}
 
-	public override string ManagedType => Class.IsHandleType ? $"global::{Class.HandleIndex}" : "global::" + Class.ManagedNameWithNamespace;
+	/// <inheritdoc/>
+	internal override bool ConvertsInlineReturn => Class.IsHandleType || Class.IsChildHandleType || Class.IsResourceHandle;
+
+	public override string ManagedType => (Class.IsHandleType || Class.IsChildHandleType) ? $"global::{Class.EffectiveHandleIndex}" : "global::" + Class.ManagedNameWithNamespace;
 
 
 	public override string ManagedDelegateType => "IntPtr";
@@ -46,11 +49,11 @@ public class ArgDefinedClass : Arg
 	{
 		code ??= Name;
 
-		if ( Class.IsHandleType )
+		if ( Class.IsHandleType || Class.IsChildHandleType )
 		{
 			if ( side == Side.Managed )
 			{
-				return $"Sandbox.HandleIndex.Get<{Class.HandleIndex}>( {code} )";
+				return $"Sandbox.HandleIndex.Get<{Class.EffectiveHandleIndex}>( {code} )";
 			}
 		}
 

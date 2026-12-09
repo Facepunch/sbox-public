@@ -153,6 +153,131 @@ public class ParticleEffectTest
 		Assert.IsTrue( lateCount >= 90 && lateCount <= 110, $"After 30 ticks (~1s) expected ~100 particles, got {lateCount}" );
 	}
 
+	[TestMethod]
+	[DataRow( 30 )]
+	[DataRow( 60 )]
+	[DataRow( 240 )]
+	public void RateEmission_UsesOnlyActiveTime( int stepsPerSecond )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var go = scene.CreateObject();
+		var effect = go.Components.Create<ParticleEffect>();
+		effect.Lifetime = 1;
+
+		var emitter = go.Components.Create<ParticleBoxEmitter>();
+		emitter.Loop = false;
+		emitter.Delay = 0.012f;
+		emitter.Duration = 0.0075f;
+		emitter.Burst = 2;
+		emitter.Rate = 900;
+		emitter.ResetEmitter();
+
+		for ( int i = 0; i < stepsPerSecond / 5; i++ )
+			effect.Step( 1f / stepsPerSecond );
+
+		// The first rate particle is immediate, so a 6.75-particle window emits seven plus the burst.
+		Assert.AreEqual( 9, effect.ParticleCount );
+	}
+
+	[TestMethod]
+	public void RateEmission_SlowEmitterStartsOnFirstActiveStep()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var go = scene.CreateObject();
+		var effect = go.AddComponent<ParticleEffect>();
+		var emitter = go.AddComponent<ParticleBoxEmitter>();
+		emitter.Rate = 2;
+		emitter.Burst = 0;
+		emitter.Duration = 2;
+		emitter.ResetEmitter();
+
+		effect.Step( 0.125f );
+		Assert.AreEqual( 1, effect.ParticleCount );
+		effect.Step( 0.375f );
+		Assert.AreEqual( 1, effect.ParticleCount );
+		effect.Step( 0.125f );
+		Assert.AreEqual( 2, effect.ParticleCount );
+	}
+
+	[TestMethod]
+	[DataRow( 2 )]
+	[DataRow( 4 )]
+	public void RateEmission_SamplesProgressAcrossTheActiveWindow( int capacity )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var go = scene.CreateObject();
+		var effect = go.Components.Create<ParticleEffect>();
+		effect.MaxParticles = capacity;
+		var emitter = go.Components.Create<ParticleBoxEmitter>();
+		emitter.Loop = false;
+		emitter.Delay = 0.01f;
+		emitter.Duration = 0.04f;
+		emitter.Burst = 0;
+		emitter.Rate = 100;
+		emitter.ResetEmitter();
+
+		var progress = new List<float>();
+		effect.OnParticleCreated += _ => progress.Add( emitter.Delta );
+		effect.Step( 0.06f );
+
+		Assert.AreEqual( capacity, progress.Count );
+		for ( int i = 0; i < capacity; i++ )
+			Assert.AreEqual( (i + 1f) / capacity, progress[i], 0.00001f );
+		Assert.AreEqual( 1f, emitter.Delta );
+	}
+
+	public sealed class LimitedStepEffect : ParticleEffect
+	{
+		protected override float GetSimulationDelta( float delta ) => Math.Min( delta, 0.01f );
+	}
+
+	[TestMethod]
+	public void CustomStep_DrivesEmissionAndAge()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var go = scene.CreateObject();
+		var effect = go.AddComponent<LimitedStepEffect>();
+		var emitter = go.AddComponent<ParticleBoxEmitter>();
+		emitter.Burst = 0;
+		emitter.Rate = 200;
+		emitter.ResetEmitter();
+
+		effect.Step( 0.05f );
+		Assert.AreEqual( 2, effect.ParticleCount );
+		Assert.AreEqual( 0.01f, effect.Particles[0].Age, 0.00001f );
+		effect.Paused = true;
+		effect.Step( 0.05f );
+		Assert.AreEqual( 2, effect.ParticleCount );
+		Assert.AreEqual( 0.01f, effect.Particles[0].Age, 0.00001f );
+	}
+
+	[TestMethod]
+	public void KillDuringStep_RemovesOnlyMarkedParticle()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var effect = scene.CreateObject().AddComponent<ParticleEffect>();
+		var keep = effect.Emit( Vector3.Zero, 0 );
+		var remove = effect.Emit( Vector3.Zero, 0 );
+		effect.Step( 0.01f );
+		var destroyed = new List<Particle>();
+		effect.OnParticleDestroyed += destroyed.Add;
+		effect.OnStep += ( p, _ ) =>
+		{
+			if ( p == remove ) p.Kill();
+		};
+
+		effect.Step( 0.01f );
+		effect.Step( 0.01f );
+		Assert.AreEqual( 1, effect.ParticleCount );
+		Assert.AreSame( keep, effect.Particles[0] );
+		CollectionAssert.AreEqual( new[] { remove }, destroyed );
+	}
+
 	/// <summary>
 	/// MaxParticles caps the total particle count. A burst larger than the cap stops emitting
 	/// once the effect is full, and a continuous Rate can never push the count above the cap
@@ -1144,6 +1269,7 @@ public class ParticleEffectTest
 		renderer.DepthFeather = 7;
 		renderer.CameraFadeNear = 10;
 		renderer.CameraFadeFar = 20;
+		renderer.ApparentSizeFade = new( 0.4f, 0.7f );
 
 		var particle = renderer.ParticleEffect.Emit( Vector3.Zero, 0 );
 		particle.Color = Color.White.WithAlpha( 0.5f );
@@ -1156,11 +1282,14 @@ public class ParticleEffectTest
 		Assert.AreEqual( 13, upload[0].RefractionStrength );
 		Assert.AreEqual( 63u, upload[0].TintColor >> 24 );
 		Assert.AreEqual( 7, upload[0].DepthFeather );
-		Assert.AreEqual( SpriteBatchSceneObject.SpriteData.PackCameraFade( 10, 20 ), upload[0].CameraFade );
+		Assert.AreEqual( SpriteBatchSceneObject.SpriteData.PackFadeRange( 10, 20 ), upload[0].CameraFade );
+		Assert.AreEqual( opaque ? 0u : SpriteBatchSceneObject.SpriteData.PackFadeRange( 0.4f, 0.7f ), upload[0].SizeFade );
 
 		renderer.Refraction = false;
+		renderer.ApparentSizeFade = default;
 		batched.ProcessParticlesDirectly( upload );
 		Assert.AreEqual( 0, upload[0].NormalTextureHandle );
+		Assert.AreEqual( 0u, upload[0].SizeFade );
 	}
 
 	/// <summary>

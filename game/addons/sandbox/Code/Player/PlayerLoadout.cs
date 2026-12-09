@@ -1,8 +1,7 @@
 /// <summary>
 /// Remembers the weapons a player carries and, when the server has Re-equip Last on
 /// (<see cref="ServerSettings.ReEquipLast"/>), gives them back on respawn instead of the starter items.
-/// Lives on the Player GameObject alongside PlayerInventory.
-/// Listens to inventory events to auto-save, and handles all loadout RPCs directly.
+/// Lives on the Player GameObject alongside PlayerInventory. Host only; nothing is kept between games.
 /// </summary>
 public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlayerEvents, Global.ISaveEvents
 {
@@ -10,6 +9,7 @@ public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlay
 	[RequireComponent] public PlayerInventory Inventory { get; set; }
 
 	private bool _isRestoringLoadout;
+	private bool _saveQueued;
 
 	/// <summary>
 	/// One entry in a serialized loadout: the prefab resource path.
@@ -32,21 +32,18 @@ public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlay
 		return entries.Count > 0 ? Json.Serialize( entries ) : null;
 	}
 
+	/// <summary>
+	/// Remembers the current hotbar on the player's data for Re-equip Last.
+	/// </summary>
 	public void SaveLoadout()
 	{
 		if ( _isRestoringLoadout ) return;
+		if ( !Player.PlayerData.IsValid() ) return;
 
 		var json = SerializeLoadout();
 		if ( string.IsNullOrEmpty( json ) ) return;
 
-		if ( Player.IsLocalPlayer )
-		{
-			LocalData.Set( "hotbar", json );
-		}
-		else
-		{
-			PushLoadoutToClient( json );
-		}
+		Player.PlayerData.LastLoadout = json;
 	}
 
 	public void GiveLoadoutWeapons( string json )
@@ -68,28 +65,16 @@ public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlay
 		}
 	}
 
-	[Rpc.Owner]
-	private void PushLoadoutToClient( string loadoutJson )
-	{
-		LocalData.Set( "hotbar", loadoutJson );
-	}
-
-	[Rpc.Owner]
-	private void RequestClientLoadout()
-	{
-		var json = GetSpawnLoadout();
-		if ( string.IsNullOrEmpty( json ) )
-			HostGiveStarterItems();
-		else
-			HostRestoreLoadoutFromClient( json );
-	}
-
 	/// <summary>
-	/// The saved hotbar to restore on spawn, or null for the starter items. Read on the owning client,
-	/// where the hotbar is stored; the replicated server setting decides whether it's used.
+	/// The remembered hotbar to restore on spawn, or null for the starter items.
 	/// </summary>
-	private static string GetSpawnLoadout()
-		=> ServerSettings.ReEquipLast ? LocalData.Get<string>( "hotbar" ) : null;
+	private string GetSpawnLoadout()
+	{
+		if ( !ServerSettings.ReEquipLast || !Player.PlayerData.IsValid() )
+			return null;
+
+		return Player.PlayerData.LastLoadout;
+	}
 
 	/// <summary>
 	/// Clears the current inventory, waits a frame, then gives the loadout from JSON and equips the best weapon.
@@ -133,22 +118,6 @@ public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlay
 		}
 	}
 
-	[Rpc.Host]
-	private void HostGiveStarterItems()
-	{
-		if ( Rpc.Caller != Player.Network.Owner ) return;
-
-		GiveStarterItemsIfEmpty();
-	}
-
-	[Rpc.Host]
-	private async void HostRestoreLoadoutFromClient( string loadoutJson )
-	{
-		if ( Rpc.Caller != Player.Network.Owner ) return;
-
-		await ReplaceLoadoutAsync( loadoutJson );
-	}
-
 	void Global.IPlayerEvents.OnPlayerSpawned( Player player )
 	{
 		if ( player != Player ) return;
@@ -159,12 +128,6 @@ public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlay
 
 	private async Task RestoreOnSpawnAsync()
 	{
-		if ( !Player.IsLocalPlayer )
-		{
-			RequestClientLoadout();
-			return;
-		}
-
 		var json = GetSpawnLoadout();
 		if ( !string.IsNullOrEmpty( json ) )
 		{
@@ -189,7 +152,7 @@ public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlay
 	{
 		if ( e.Cancelled ) return;
 		if ( !Networking.IsHost ) return;
-		SaveLoadout();
+		_ = SaveLoadoutAfterYield();
 	}
 
 	void Local.IPlayerEvents.OnDrop( PlayerDropEvent e )
@@ -210,13 +173,20 @@ public sealed class PlayerLoadout : Component, Local.IPlayerEvents, Global.IPlay
 	{
 		if ( e.Cancelled ) return;
 		if ( !Networking.IsHost ) return;
-		SaveLoadout();
+		_ = SaveLoadoutAfterYield();
 	}
 
 	private async Task SaveLoadoutAfterYield()
 	{
+		// Inventory events run before the change. Save the finished hotbar once per batch of changes.
+		if ( _isRestoringLoadout || _saveQueued ) return;
+
+		_saveQueued = true;
 		await Task.Yield();
-		SaveLoadout();
+		_saveQueued = false;
+
+		if ( Player.IsValid() && Inventory.IsValid() )
+			SaveLoadout();
 	}
 
 	void Global.ISaveEvents.BeforeSave( string filename )

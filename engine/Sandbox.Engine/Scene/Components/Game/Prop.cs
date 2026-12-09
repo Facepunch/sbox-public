@@ -418,6 +418,13 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 	[Sync]
 	public GameObject LastAttacker { get; set; }
 
+	bool Component.IDamageable.OnTraceAttack( in DamageInfo hit )
+	{
+		if ( IsProxy ) return false;
+		OnDamage( hit );
+		return true;
+	}
+
 	public void OnDamage( in DamageInfo damage )
 	{
 		LastAttacker = damage.Attacker;
@@ -440,13 +447,8 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 		{
 			// when first ignited, randomize the health a bit, so eventual breaks and explosions
 			// don't happen in complete unison
-			if ( Model?.Data is not null )
-			{
-				Health = Model.Data.Health * Random.Shared.Float( 0.8f, 1.2f );
-			}
-
+			Health *= Random.Shared.Float( 0.8f, 1.2f );
 			Ignite();
-			return;
 		}
 
 		OnPropTakeDamage?.Invoke( damage );
@@ -501,6 +503,9 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 	public void Kill( DamageInfo damage = null )
 	{
 		OnBreak( damage );
+		// Destroy is deferred. Clear the broken prop from subsequent traces this frame.
+		foreach ( var collider in GetComponentsInChildren<Collider>() )
+			collider.Enabled = false;
 		GameObject.Destroy();
 	}
 
@@ -522,16 +527,16 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 
 	public void CreateExplosion()
 	{
-		if ( Model?.Data.Explosive == false )
+		if ( Model?.Data is not { Explosive: true } data )
 			return;
 
-		var radius = Model.Data.ExplosionRadius;
+		var radius = data.ExplosionRadius;
 		if ( radius <= 0 ) radius = 256;
 
-		var damage = Model.Data.ExplosionDamage;
+		var damage = data.ExplosionDamage;
 		if ( damage <= 0 ) damage = 80;
 
-		var force = Model.Data.ExplosionForce;
+		var force = data.ExplosionForce;
 		if ( force <= 0 ) force = 1;
 
 		CreateScorchDecal();
@@ -672,6 +677,8 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 					gib.Tags.Add( tag );
 				}
 
+				gib.Tags.Add( "debris" );
+
 				var c = gib.Components.Create<Gib>( false );
 				c.InheritedMaterialOverride = materialOverride;
 				c.InheritedSurface = surface;
@@ -685,7 +692,7 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 
 				if ( breakModel.IsClientOnly )
 				{
-					gib.Tags.Add( "debris", "clientside" ); // no physics interactions
+					gib.Tags.Add( "clientside" );
 					gib.Flags |= GameObjectFlags.NotNetworked; // every peer makes its own, keep them out of snapshots
 				}
 				else if ( Networking.IsHost )

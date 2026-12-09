@@ -16,6 +16,8 @@ internal static partial class Rules
 		"System.Private.CoreLib/System.IAsyncDisposable*",
 
 		"System.Private.CoreLib/System.Collections.*",
+		// CopyTo writes through a pointer bounded by the length, which only this setter changes after construction
+		"!System.Private.CoreLib/System.Collections.BitArray.set_Length*",
 		"System.Collections/System.Collections.*",
 		"System.Collections.Immutable/System.Collections.Immutable.*",
 		"System.Collections.Immutable/System.Collections.Frozen.*",
@@ -25,6 +27,9 @@ internal static partial class Rules
 
 		"System.Private.CoreLib/System.Math*",
 		"System.Private.CoreLib/System.Globalization*",
+		// The ambient culture formats and loads resources for the engine and the menu too
+		"!System.Private.CoreLib/System.Globalization.CultureInfo.set_Current*",
+		"!System.Private.CoreLib/System.Globalization.CultureInfo.set_DefaultThreadCurrent*",
 
 		"System.Linq/*",
 
@@ -33,6 +38,7 @@ internal static partial class Rules
 		"System.Private.CoreLib/System.Comparison*",
 		"System.Private.CoreLib/System.IO.BinaryWriter*",
 		"System.Private.CoreLib/System.IO.BinaryReader*",
+		"!System.Private.CoreLib/System.IO.BinaryReader..ctor*", // packages create SafeBinaryReader
 		"System.Private.CoreLib/System.Activator.CreateInstance<T>()",
 		"System.Private.CoreLib/System.Guid*",
 		"System.Private.CoreLib/System.IO.MemoryStream*",
@@ -90,6 +96,19 @@ internal static partial class Rules
 		"System.Private.CoreLib/System.IO.SeekOrigin",
 
 		"System.Private.CoreLib/System.Text.*",
+		// A registered provider decodes text for the whole process from then on
+		"!System.Private.CoreLib/System.Text.Encoding.RegisterProvider(*",
+		"!System.Private.CoreLib/System.Text.EncodingProvider*",
+		"!System.Private.CoreLib/System.Text.StringBuilder*", // not thread safe, packages get SafeStringBuilder
+		// Calls racing on one codec share its fallback buffer, packages get locked ones from SafeEncoding
+		"!System.Private.CoreLib/System.Text.*Encoding.GetDecoder(*",
+		"!System.Private.CoreLib/System.Text.*Encoding.GetEncoder(*",
+		// The locked wrappers can't forward these, and their own fallback buffer isn't the one the codec uses
+		"!System.Private.CoreLib/System.Text.Decoder.set_Fallback*",
+		"!System.Private.CoreLib/System.Text.Encoder.set_Fallback*",
+		"!System.Private.CoreLib/System.Text.Decoder.get_FallbackBuffer*",
+		"!System.Private.CoreLib/System.Text.Encoder.get_FallbackBuffer*",
+		"!System.Private.CoreLib/System.Text.Encoding.CreateTranscodingStream(*", // its async reads and writes run its codecs unlocked
 		"System.Text.RegularExpressions/System.Text.RegularExpressions.*",
 
 		"System.Private.CoreLib/System.Buffers.ArrayPool*",
@@ -307,6 +326,8 @@ internal static partial class Rules
 
 		"System.Private.CoreLib/System.Net.WebUtility*",
 		"System.Private.Uri/System.Uri*",
+		// A registered parser is called for every Uri the process parses from then on
+		"!System.Private.Uri/System.UriParser.Register(*",
 
 		"System.Threading.Channels/System.Threading.Channels.*",
 		"System.ComponentModel.Primitives/System.ComponentModel.*",
@@ -336,17 +357,17 @@ internal static partial class Rules
 		"System.Private.CoreLib/System.FormattableString*",
 
 		"System.Private.CoreLib/System.IO.StreamReader",
-		"System.Private.CoreLib/System.IO.StreamReader..ctor( System.IO.Stream*", // explicitly not the string constructor
 		"System.Private.CoreLib/System.IO.StreamReader.Close()",
 		"System.Private.CoreLib/System.IO.StreamReader.Peek*",
 		"System.Private.CoreLib/System.IO.StreamReader.Read*",
 		"System.Private.CoreLib/System.IO.StreamReader.get_*",
+		// Packages create SafeStreamReader, and EndOfStream fills the buffer outside its lock
+		"!System.Private.CoreLib/System.IO.StreamReader..ctor*",
+		"!System.Private.CoreLib/System.IO.StreamReader.get_EndOfStream*",
 
 		"System.Private.CoreLib/System.IO.TextReader*",
 
 		"System.Private.CoreLib/System.IO.TextWriter*",
-
-		"System.Private.CoreLib/System.IO.StringWriter*",
 
 		"System.Private.CoreLib/System.Buffers.Binary.BinaryPrimitives*",
 
@@ -385,10 +406,11 @@ internal static partial class Rules
 		"System.Net.Http/System.Net.Http.Headers.HttpResponseHeaders*",
 		"System.Net.Http.Json/System.Net.Http.Json.JsonContent*",
 		"System.Net.Http.Json/System.Net.Http.Json.HttpContentJsonExtensions.*",
+		"!System.Net.Http.Json/System.Net.Http.Json.HttpContentJsonExtensions.ReadFromJsonAsAsyncEnumerable*", // non UTF-8 content is decoded by a transcoding stream the enumerator drives
 		"System.Net.Primitives/System.Net.HttpStatusCode",
 
 		"System.Collections.Concurrent/System.Collections.Concurrent.ConcurrentBag*",
-		"System.Collections.Concurrent/System.Collections.Concurrent.ConcurrentDictionary*",
+		"System.Private.CoreLib/System.Collections.Concurrent.ConcurrentDictionary*",
 		"System.Collections.Concurrent/System.Collections.Concurrent.BlockingCollection*",
 
 		"System.ObjectModel/System.ComponentModel.INotifyPropertyChanged*",

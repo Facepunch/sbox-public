@@ -9,7 +9,7 @@ namespace Sandbox.Upgraders
 	internal class ArrayUpgrader : Hotload.InstanceUpgrader
 	{
 		private readonly Dictionary<Type, bool> BlittableStructsCache = new Dictionary<Type, bool>();
-		private readonly Dictionary<Type, bool> ChangedStructsCache = new Dictionary<Type, bool>();
+		private readonly Dictionary<(Type Old, Type New), bool> ChangedStructsCache = new Dictionary<(Type Old, Type New), bool>();
 
 		private SkipUpgrader SkipUpgrader;
 		private AutoSkipUpgrader AutoSkipUpgrader;
@@ -123,11 +123,8 @@ namespace Sandbox.Upgraders
 					return 1;
 				}
 
-				if ( oldInst.Rank == 1 || StructArrayConverter.CanCopyHigherRankArrays )
-				{
-					BlockCopyStructArray( oldInst, newInst, oldElemType, newElemType ?? oldElemType, oldInst.Length );
-					return 1;
-				}
+				BlockCopyStructArray( oldInst, newInst, oldElemType, newElemType ?? oldElemType, oldInst.Length );
+				return 1;
 			}
 
 			var oldPath = CurrentPath;
@@ -249,11 +246,11 @@ namespace Sandbox.Upgraders
 
 					var typeInfo = newField.FieldType.GetTypeInfo();
 
-					// May contain reference to a changed type.
-					if ( typeInfo.IsByRef && !CanSkipType( newField.FieldType ) ) return true;
+					// Only value types can be bitwise copied: a reference field could have been a struct before.
+					if ( !typeInfo.IsValueType ) return true;
 
 					// Recurse for inner structs.
-					if ( typeInfo.IsValueType && !typeInfo.IsPrimitive && HasStructChanged( oldField.FieldType, newField.FieldType ) ) return true;
+					if ( !typeInfo.IsPrimitive && HasStructChanged( oldField.FieldType, newField.FieldType ) ) return true;
 				}
 
 				return false;
@@ -283,20 +280,19 @@ namespace Sandbox.Upgraders
 
 		/// <summary>
 		/// Determine if the size and field layout of a struct has changed. This should
-		/// only return true if it is safe to bitwise copy from old instances of the struct
-		/// to new instances. This will return true if the struct contains reference-type
+		/// only return false if it is safe to bitwise copy from old instances of the struct
+		/// to new instances. This will return true if either struct contains reference-type
 		/// members.
 		/// </summary>
 		private bool HasStructChanged( Type oldType, Type newType )
 		{
-			bool changed;
-			if ( ChangedStructsCache.TryGetValue( oldType, out changed ) ) return changed;
+			if ( ChangedStructsCache.TryGetValue( (oldType, newType), out var changed ) ) return changed;
 
-			if ( !IsTypeBlittable( oldType ) )
+			if ( !IsTypeBlittable( oldType ) || !IsTypeBlittable( newType ) )
 				return true; // contains reference or something
 
 			changed = HasStructChangedUncached( oldType, newType );
-			ChangedStructsCache.Add( oldType, changed );
+			ChangedStructsCache.Add( (oldType, newType), changed );
 
 #if DEBUG
 			Log( HotloadEntryType.Trace, $"HasStructChanged({oldType}): {changed}" );
@@ -326,7 +322,7 @@ namespace Sandbox.Upgraders
 			return true;
 		}
 
-		private readonly Dictionary<Type, StructArrayConverter> ConverterCache = new Dictionary<Type, StructArrayConverter>();
+		private readonly Dictionary<(Type Old, Type New), StructArrayConverter> ConverterCache = new Dictionary<(Type Old, Type New), StructArrayConverter>();
 
 		public void BlockCopyStructArray( Array oldInst, Array newInst, Type oldElemType, Type newElemType, int count )
 		{
@@ -335,11 +331,10 @@ namespace Sandbox.Upgraders
 				throw new NotImplementedException( "Block copying enum arrays isn't supported yet." );
 			}
 
-			StructArrayConverter converter;
-			if ( !ConverterCache.TryGetValue( oldElemType, out converter ) )
+			if ( !ConverterCache.TryGetValue( (oldElemType, newElemType), out var converter ) )
 			{
 				converter = StructArrayConverter.Create( oldElemType, newElemType );
-				ConverterCache.Add( oldElemType, converter );
+				ConverterCache.Add( (oldElemType, newElemType), converter );
 			}
 
 			converter.BlockCopy( oldInst, newInst, count );

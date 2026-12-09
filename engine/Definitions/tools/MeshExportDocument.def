@@ -1,0 +1,10 @@
+#include "sbox/meshexportdocument.h"
+
+native class CMeshExportDocument
+{
+	static CMeshExportDocument Create(); [new]
+	void DeleteThis(); [delete]
+	void AddMesh( string name, int vertexCount, CastTo[Vector*] void* positions, int cornerCount, CastTo[int*] void* vertices, CastTo[Vector*] void* normals, CastTo[Vector2D*] void* uvs, CastTo[Color*] void* colors );
+	void AddFaceSet( string name, int count, CastTo[int*] void* indices );
+	bool Save( string path );
+}

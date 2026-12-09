@@ -6,7 +6,8 @@ public sealed class PlayerDamageIndicators : Component, Local.IPlayerEvents
 	[RequireComponent] Player Player { get; set; }
 
 	float RadialDistanceFromCenter => 128f;
-	float RadialIndicatorLifetime => 2f;
+	float RadialIndicatorLifetime => 3f;
+	float MinIndicatorDistance => 16f;
 
 	List<(Vector3 WorldPos, TimeSince Lifetime)> radialIndicators = new();
 
@@ -36,9 +37,6 @@ public sealed class PlayerDamageIndicators : Component, Local.IPlayerEvents
 		var playerRot = Player.EyeTransform.Rotation;
 		var center = Screen.Size / 2f;
 
-		// rough approx of where the crosshair is in worldspace, makes close-up directions more easily parsable/accurate
-		var focalPoint = playerPos + playerRot.Forward * 16;
-
 		for ( int i = radialIndicators.Count - 1; i >= 0; i-- )
 		{
 			var entry = radialIndicators[i];
@@ -48,7 +46,7 @@ public sealed class PlayerDamageIndicators : Component, Local.IPlayerEvents
 				continue;
 			}
 
-			var dir = (entry.WorldPos - focalPoint).Normal;
+			var dir = (entry.WorldPos - playerPos).WithZ( 0 ).Normal;
 			var angle = -MathF.Atan2( dir.y, dir.x ) + playerRot.Angles().yaw.DegreeToRadian() - (MathF.PI / 2f);
 
 			using var indicatorScope = painter.Scope();
@@ -59,14 +57,36 @@ public sealed class PlayerDamageIndicators : Component, Local.IPlayerEvents
 			var rect = new Rect( new Vector2( RadialDistanceFromCenter * Hud.Scale, -size.y / 2 ), size );
 
 			// scale alpha based on damage dealt or something?
-			painter.Texture( RadialDamageIcon, rect, Color.Red.WithAlpha( 1f - (entry.Lifetime / RadialIndicatorLifetime) ) );
+			float a = ( 1f - Curve.EaseOut.Evaluate( entry.Lifetime / RadialIndicatorLifetime) ).Clamp( 0, 0.8f );
+			painter.Texture( RadialDamageIcon, rect, Color.Red.WithAlpha( a ) );
 		}
 	}
 
 	void Local.IPlayerEvents.OnDamage( PlayerDamageParams args )
 	{
-		if ( args.Origin == Vector3.Zero && !args.Instigator.IsValid() ) return;
-		
+		if ( args.Origin == Vector3.Zero ) return;
+		if ( !IsAttack( args ) ) return;
+
+		// a blast at our feet has no direction worth showing
+		var offset = (args.Origin - Player.EyeTransform.Position).WithZ( 0 );
+		if ( offset.Length < MinIndicatorDistance ) return;
+
 		radialIndicators.Add( (args.Origin, 0f) );
+	}
+
+	/// <summary>
+	/// Only damage from another player or an NPC points the compass.
+	/// (not falls or environmental damage)
+	/// </summary>
+	bool IsAttack( PlayerDamageParams args )
+	{
+		var instigator = args.Instigator;
+		if ( !instigator.IsValid() )
+			return false;
+
+		if ( instigator.Root == GameObject.Root )
+			return false;
+
+		return true;
 	}
 }

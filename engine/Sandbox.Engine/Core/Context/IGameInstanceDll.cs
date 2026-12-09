@@ -30,7 +30,8 @@ internal unsafe interface IGameInstanceDll
 	//
 	// Game Menu Shit
 	//
-	public Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct );
+	public Task<bool> LoadGamePackageAsync( string ident, GameLoadingFlags flags, CancellationToken ct, bool solo = false );
+	public bool IsSoloLaunch => false;
 
 	//
 	// Scene
@@ -69,11 +70,6 @@ internal unsafe interface IGameInstanceDll
 	/// Get the replicated var value from the host
 	/// </summary>
 	public bool TryGetReplicatedVarValue( string name, out string value );
-
-	/// <summary>
-	/// Load the assemblies from this package into the current game instance
-	/// </summary>
-	public Task LoadPackageAssembliesAsync( Package package );
 }
 
 [Flags]

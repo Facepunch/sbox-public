@@ -12,16 +12,13 @@
       "Resources": null,
       "PublishUsedAssetsOnly": false,
       "PackageReferences": null,
-      "EditorReferences": [
-        "eurorp.door01_right_01#12553"
-      ],
+      "EditorReferences": null,
       "Mounts": null,
       "IsStandaloneOnly": false,
       "AI": {
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/toolgun/materials/v_toolgun_glass.vmat"
       }
     }
   }

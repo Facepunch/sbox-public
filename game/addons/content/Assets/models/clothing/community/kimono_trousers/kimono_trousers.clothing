@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Kimono Trousers",
+  "Subtitle": "Wanna try me?",
+  "Category": "Trousers",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/kimono_trousers/kimono_trousers_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/kimono_trousers/kimono_trousers_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin",
+  "SlotsOver": 0,
+  "HideBody": "Legs",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 732921,
+  "Icon": {
+    "Path": "models/clothing/community/kimono_trousers/kimono_trousers.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "PositionOffset": "-47.0499992,0,-40.8100204"
+  },
+  "__references": [],
+  "__version": 0
+}

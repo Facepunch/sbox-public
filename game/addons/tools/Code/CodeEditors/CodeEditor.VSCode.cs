@@ -7,10 +7,23 @@ public class VisualStudioCode : ICodeEditor
 {
 	public void OpenFile( string path, int? line, int? column )
 	{
-		var sln = CodeEditor.FindSolutionFromPath( Path.GetDirectoryName( path ) );
-		var rootPath = Path.GetDirectoryName( sln );
+		var goTo = $"-g \"{path}:{line}:{column}\"";
+		Launch( ProjectFolder( path ) is { } folder ? $"{goTo} \"{folder}\"" : goTo );
+	}
 
-		Launch( $"-g \"{path}:{line}:{column}\" \"{rootPath}\"" );
+	/// <summary>
+	/// The folder of the solution a file is in, or null for files outside one, like core shaders.
+	/// </summary>
+	static string ProjectFolder( string path )
+	{
+		try
+		{
+			return Path.GetDirectoryName( CodeEditor.FindSolutionFromPath( Path.GetDirectoryName( path ) ) );
+		}
+		catch
+		{
+			return null;
+		}
 	}
 
 	public void OpenSolution()

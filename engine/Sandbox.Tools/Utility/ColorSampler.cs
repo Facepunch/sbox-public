@@ -133,7 +133,8 @@ internal class ColorSamplerOverlay : Widget
 
 	public Color CurrentColor()
 	{
-		Vector3 curPos = _widget.mapFromGlobal( Native.QApp.CursorPosition() );
+		// The capture is in native pixels, so sample it at the native cursor position like the zoomed grid does
+		Vector3 curPos = _widget.mapFromGlobal( Native.QApp.NativeCursorPosition() );
 		if ( curPos.x < 0 || curPos.y < 0 || curPos.x >= _pixmap.Width || curPos.y >= _pixmap.Height )
 		{
 			return Color.Black;

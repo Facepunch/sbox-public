@@ -2,7 +2,7 @@
   "Images": null,
   "Sequences": [
     {
-      "Source": "textures/particles/soft_gradient.psd",
+      "Source": "textures/particles/soft_gradient.png",
       "IsLooping": false,
       "FlipBook": false,
       "Columns": 0,

@@ -23,6 +23,7 @@ public sealed class SpawnerTool : ToolMode
 	/// The local spawner, built from <see cref="SpawnerData"/>.
 	/// </summary>
 	public ISpawner Spawner { get; private set; }
+	private string _appliedSpawnerData;
 
 	private Material _previewMaterial;
 	private Material _previewMaterialInvalid;
@@ -78,7 +79,8 @@ public sealed class SpawnerTool : ToolMode
 	public void SetSpawner( ISpawner payload )
 	{
 		Spawner = payload;
-		SpawnerData = SerializeSpawner( payload );
+		_appliedSpawnerData = SerializeSpawner( payload );
+		SpawnerData = _appliedSpawnerData;
 	}
 
 	/// <summary>
@@ -98,10 +100,16 @@ public sealed class SpawnerTool : ToolMode
 	/// </summary>
 	private void OnPayloadDataChanged()
 	{
-		Spawner = DeserializeSpawner( SpawnerData );
+		var data = SpawnerData;
+		// The host already has the payload it assigned. Received values still need a local spawner.
+		if ( data is null || data != _appliedSpawnerData )
+		{
+			Spawner = DeserializeSpawner( data );
+			_appliedSpawnerData = data;
+		}
 
-		// Only the player holding it sees the loading ring - never the host on someone else's behalf
-		if ( Player?.IsLocalPlayer == true ) CloudLoadTracker.Track( Spawner?.Loading );
+		if ( Player?.IsLocalPlayer == true && Spawner is not PropSpawner { FullIdent: not null } )
+			CloudLoadTracker.Track( Spawner?.Loading );
 	}
 
 	record SpawnerPayload( string Type, string Data, string Metadata );
@@ -287,6 +295,8 @@ public sealed class SpawnerTool : ToolMode
 		if ( player is null ) return;
 
 		var spawner = Spawner;
+		if ( spawner is PropSpawner && (!await spawner.Loading || !player.IsValid() || !this.IsValid() || spawner != Spawner) )
+			return;
 
 		var spawnData = new Global.ISpawnEvents.SpawnData
 		{
@@ -300,7 +310,9 @@ public sealed class SpawnerTool : ToolMode
 		if ( spawnData.Cancelled )
 			return;
 
-		var objects = await spawner.Spawn( transform, player );
+		var objects = spawner is PropSpawner prop
+			? await prop.SpawnAt( transform, player )
+			: await spawner.Spawn( transform, player );
 
 		if ( objects is { Count: > 0 } )
 		{

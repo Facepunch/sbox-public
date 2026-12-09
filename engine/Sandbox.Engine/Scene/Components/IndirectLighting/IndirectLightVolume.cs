@@ -477,6 +477,14 @@ public sealed partial class IndirectLightVolume : Component, Component.ExecuteIn
 				continue;
 			sceneBounds = sceneBounds.AddBBox( model.RenderBounds.Transform( mesh.WorldTransform ) );
 		}
+		foreach ( var map in Scene.GetAll<MapInstance>() )
+		{
+			// A compiled map's world has no renderer components. Bounds is empty for a scene map or one that isn't loaded.
+			var mapBounds = map.Bounds;
+			if ( mapBounds == default )
+				continue;
+			sceneBounds = sceneBounds.AddBBox( mapBounds );
+		}
 		sceneBounds = sceneBounds.Translate( -WorldPosition ).Grow( 16 );
 
 		Bounds = sceneBounds;
@@ -745,7 +753,9 @@ public sealed partial class IndirectLightVolume : Component, Component.ExecuteIn
 		return Probes[flatIndex];
 	}
 
-	[Menu( "Editor", "Scene/Bake Indirect Light Volumes", "snowing", Priority = 1100 )]
+	/// <summary>
+	/// Bake the indirect light volumes in the active editor scene.
+	/// </summary>
 	public static async Task BakeAll()
 	{
 		if ( Application.Editor is null )

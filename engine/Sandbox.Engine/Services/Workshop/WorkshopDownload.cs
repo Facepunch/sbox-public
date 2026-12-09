@@ -11,10 +11,4 @@ namespace Sandbox;
 /// <param name="Total">How much there is to come down, in bytes</param>
 /// <param name="Error">What went wrong, if it failed</param>
 /// <param name="ErrorHelp">What to do about it</param>
-public readonly record struct WorkshopDownload( ulong Id, string Title, string Thumb, long Downloaded, long Total, string Error = null, string ErrorHelp = null )
-{
-	/// <summary>
-	/// How far through it is, 0 to 1
-	/// </summary>
-	public float Fraction => Total > 0 ? (float)((double)Downloaded / Total) : 0f;
-}
+internal readonly record struct WorkshopDownload( ulong Id, string Title, string Thumb, long Downloaded, long Total, string Error = null, string ErrorHelp = null );

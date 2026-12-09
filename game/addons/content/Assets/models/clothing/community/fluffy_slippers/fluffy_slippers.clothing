@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Fluffy Slippers",
+  "Subtitle": "Extra Fluffy!",
+  "Category": "Slippers",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/fluffy_slippers/fluffy_slippers_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": "",
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftFoot, RightFoot",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 140703,
+  "Icon": {
+    "Path": "models/clothing/community/fluffy_slippers/fluffy_slippers.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "PositionOffset": "14.5800123,0.0300000217,-58.5799828"
+  },
+  "__references": [],
+  "__version": 0
+}

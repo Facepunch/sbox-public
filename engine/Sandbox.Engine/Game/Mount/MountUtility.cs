@@ -1,10 +1,12 @@
-﻿namespace Sandbox.Mounting;
+namespace Sandbox.Mounting;
 
+[Expose]
 public static class MountUtility
 {
 	static readonly Dictionary<string, Texture> _cache = new();
 	static readonly List<RenderJob> _jobs = new();
 	static readonly HashSet<RenderJob> _activeJobs = new();
+	static long _nextJobOrder;
 
 	/// <summary>
 	/// Is this a mount:// resource path? Resources behind such a path are provided by a
@@ -55,6 +57,7 @@ public static class MountUtility
 	/// <summary>
 	/// Create a preview texture for the given resource loader.
 	/// </summary>
+	[Obsolete( "Use Texture.LoadAsync with a thumb: URL instead." )]
 	public static Texture GetPreviewTexture( string loaderPath )
 	{
 		var loader = FindLoader( loaderPath );
@@ -65,6 +68,7 @@ public static class MountUtility
 	/// <summary>
 	/// Create a preview texture for the given resource loader.
 	/// </summary>
+	[Obsolete( "Use Texture.LoadAsync with a thumb: URL instead." )]
 	public static Texture GetPreviewTexture( ResourceLoader loader )
 	{
 		Assert.NotNull( loader, "loader was null" );
@@ -75,16 +79,10 @@ public static class MountUtility
 		if ( _cache.TryGetValue( path, out var cached ) )
 			return cached;
 
-		// Disk cache
 		var cache = new ThumbnailCache( path );
-		if ( cache.Load() is { } tex )
-		{
-			_cache[path] = tex;
-			return tex;
-		}
 
 		// Queue render job
-		var job = new RenderJob( path, cache );
+		var job = new RenderJob( path, cache, ++_nextJobOrder );
 		_jobs.Add( job );
 		_cache[path] = job.Texture;
 
@@ -97,7 +95,7 @@ public static class MountUtility
 
 		while ( _jobs.Count > 0 && _activeJobs.Count < 2 )
 		{
-			var job = _jobs.OrderBy( x => x.Texture.LastUsed ).First();
+			var job = _jobs.OrderBy( x => x.Texture.LastUsed ).ThenByDescending( x => x.Order ).First();
 			_jobs.Remove( job );
 
 			_activeJobs.Add( job );
@@ -107,9 +105,18 @@ public static class MountUtility
 
 	internal static void FlushCache()
 	{
+		foreach ( var job in _jobs )
+			job.Texture.IsLoaded = true;
+
 		_jobs.Clear();
 		_activeJobs.Clear();
 		_cache.Clear();
+	}
+
+	internal static void RemoveCancelledPreview( string path, Texture texture )
+	{
+		if ( _cache.TryGetValue( path, out var cached ) && ReferenceEquals( cached, texture ) )
+			_cache.Remove( path );
 	}
 
 	[ConCmd( "mount_generatethumbs", Help = "Generate a thumbnail for all scenes from a mount", Flags = ConVarFlags.Protected )]
@@ -233,20 +240,24 @@ class RenderJob
 {
 	public string Path { get; }
 	public Texture Texture { get; }
+	public long Order { get; }
 
 	Task _task;
 	readonly ThumbnailCache _cache;
+	readonly System.Threading.CancellationToken _cancellation = Engine.GlobalContext.Current.CancellationTokenSource?.Token ?? default;
 
 	public bool IsFinished => _task is null || _task.IsCompleted;
 
-	public RenderJob( string path, ThumbnailCache cache )
+	public RenderJob( string path, ThumbnailCache cache, long order )
 	{
 		_cache = cache;
 		Path = path;
+		Order = order;
 
 		using var bitmap = new Bitmap( 256, 256 );
 		bitmap.Clear( Color.Transparent );
 		Texture = bitmap.ToTexture( true );
+		Texture.IsLoaded = false;
 	}
 
 	public void Start()
@@ -256,10 +267,40 @@ class RenderJob
 
 	public async Task Run()
 	{
-		using var icon = await Model.RenderSpawnIconAsync( Path );
-		if ( icon is null ) return;
+		try
+		{
+			_cancellation.ThrowIfCancellationRequested();
+			// Disk reads and decoding must not block a UI lookup either.
+			using var cached = await _cache.LoadBitmapAsync();
+			_cancellation.ThrowIfCancellationRequested();
+			if ( cached is not null )
+			{
+				Texture.Update( cached );
+				return;
+			}
 
-		Texture.Update( icon );
-		_cache.Save( icon );
+			var (icon, complete) = await Model.RenderSpawnIconProbeAsync( Path, cancellation: _cancellation );
+			using ( icon )
+			{
+				_cancellation.ThrowIfCancellationRequested();
+				if ( icon is null ) return;
+
+				Texture.Update( icon );
+				if ( complete ) await _cache.SaveAsync( icon );
+			}
+		}
+		catch ( OperationCanceledException )
+		{
+			MountUtility.RemoveCancelledPreview( Path, Texture );
+		}
+		catch ( Exception e )
+		{
+			Texture.FailLoading( e );
+			Log.Warning( e, $"Couldn't render thumbnail '{Path}'." );
+		}
+		finally
+		{
+			Texture.IsLoaded = true;
+		}
 	}
 }

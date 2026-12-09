@@ -75,6 +75,13 @@ public class QtAppSystem
 			NativeLibrary.Free( steamApiDll );
 			steamApiDll = default;
 		}
+
+		Managed.SandboxEngine.NativeInterop.Free();
+		Managed.SourceTools.NativeInterop.Free();
+		Managed.SourceAssetSytem.NativeInterop.Free();
+		Managed.SourceHammer.NativeInterop.Free();
+		Managed.SourceModelDoc.NativeInterop.Free();
+		Managed.SourceAnimgraph.NativeInterop.Free();
 	}
 
 	protected virtual void OnShutdown()

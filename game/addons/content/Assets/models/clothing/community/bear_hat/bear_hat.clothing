@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Bear Hat",
+  "Subtitle": "Bear with me.",
+  "Category": "HatBeanie",
+  "ConditionalModels": null,
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/bear_hat/bear_hat_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/bear_hat/bear_hat_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop, Ears",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 932299,
+  "Icon": {
+    "Path": "models/clothing/community/bear_hat/bear_hat.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "14.0900087,0.450000644,-1.0799998"
+  },
+  "__references": [],
+  "__version": 0
+}

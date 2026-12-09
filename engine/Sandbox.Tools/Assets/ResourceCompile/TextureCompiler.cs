@@ -38,15 +38,10 @@ public class TextureResourceCompiler : ResourceCompiler
 		var options = new ResourceGenerator.Options { ForDisk = true, Compiler = this };
 		var texGen = generator as TextureGenerator;
 
-		// The image the generator makes on the CPU, mipped as a texture made from it would be, so this needs no render
-		// device. A generator that only makes a texture is read back from it, which does: without one (a build machine)
-		// that fails here, rather than write a texture of nothing.
+		// The image the generator makes on the CPU, mipped as a texture made from it would be. A generator that only makes a
+		// texture is read back from it: on the CPU from a compiled texture or the pixels it was made with when the process
+		// has no render device (a content worker), from the device otherwise.
 		using var image = texGen is null ? null : await texGen.CreateImage( options, default );
-		if ( image is null && !Graphics.IsAvailable )
-		{
-			Context.Fail( $"{generator.GetType().Name} makes no image of its own, and reading its texture back takes a render device" );
-			return false;
-		}
 
 		var texture = image is null ? await generator.CreateAsync( options, default ) : null;
 		if ( image is null && texture is null ) return false;
@@ -71,13 +66,6 @@ public class TextureResourceCompiler : ResourceCompiler
 		else
 			diskFormat = default; // will be calculated after SetTexture
 
-		// PNG format only supports a single mip level
-		bool isPngFormat = diskFormat == VTexWriter.VTEX_Format_t.VTEX_FORMAT_PNG_RGBA8888
-						|| diskFormat == VTexWriter.VTEX_Format_t.VTEX_FORMAT_PNG_DXT5;
-
-		if ( isPngFormat )
-			mipCount = 1;
-
 		if ( width <= 0 || height <= 0 || mipCount <= 0 ) return false;
 
 		// The writer keeps every level until it has encoded them: they're disposed after that, the image with its using
@@ -88,6 +76,12 @@ public class TextureResourceCompiler : ResourceCompiler
 			for ( var mip = 0; mip < mipCount; mip++ )
 			{
 				level = image is null ? texture.GetBitmap( mip ) : mip == 0 ? image : level.NextMip();
+				if ( level is null )
+				{
+					Context.Fail( $"{generator.GetType().Name}'s texture can't be read back here: it has no compiled file or pixels to read without a render device" );
+					return false;
+				}
+
 				if ( level != image ) levels.Add( level );
 				writer.SetTexture( level, mip );
 			}
@@ -114,7 +108,7 @@ public class TextureResourceCompiler : ResourceCompiler
 				flags |= VTexWriter.VTEX_Flags_t.VTEX_FLAG_TEXTURE_ARRAY;
 			}
 
-			if ( flagsIn.HasFlag( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_NO_LOD ) || isPngFormat )
+			if ( flagsIn.HasFlag( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_NO_LOD ) )
 			{
 				flags |= VTexWriter.VTEX_Flags_t.VTEX_FLAG_NO_LOD;
 			}
@@ -126,11 +120,10 @@ public class TextureResourceCompiler : ResourceCompiler
 			else
 				writer.CalculateFormat();
 
-			Context.Data.Write( writer.GetData() );
-
 			// Encoding owns only the captured bitmaps. Native compiler writes stay on the caller.
 			var streamingData = await Task.Run( writer.GetStreamingData );
 
+			Context.Data.Write( writer.GetData() );
 			Context.StreamingData.Write( streamingData );
 
 			return true;

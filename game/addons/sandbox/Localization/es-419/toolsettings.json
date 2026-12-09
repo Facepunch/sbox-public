@@ -98,8 +98,6 @@
     "tool.button.toggle": "Alternar botón",
     "tool.button.press": "Presionar botón",
     "tool.duplicator.installing": "Instalando {name}..",
-    "tool.wire.signal_input": "Entrada de señal en {component}.",
-    "tool.wire.signal_output": "Salida de señal en {component}.",
     "weapon.name.camera": "Cámara",
     "weapon.name.crowbar": "Palanca",
     "weapon.name.physgun": "Pistola física"

@@ -1,3 +1,5 @@
+using System.Threading;
+
 namespace Sandbox.Services;
 
 /// <summary>
@@ -10,6 +12,7 @@ namespace Sandbox.Services;
 internal static class ServiceCache
 {
 	const string CacheFolder = "/.source2/cache/services";
+	static readonly SemaphoreSlim AsyncDiskWrites = new( 1 );
 
 	// Override point for tests; production code resolves to EngineFileSystem.Root.
 	internal static BaseFileSystem FilesystemOverride;
@@ -90,6 +93,22 @@ internal static class ServiceCache
 	}
 
 	internal static void WriteDisk<T>( string cacheKey, T value )
+		=> WriteDisk( cacheKey, value, atomic: false );
+
+	internal static async Task WriteDiskAsync<T>( string cacheKey, T value )
+	{
+		await AsyncDiskWrites.WaitAsync().ConfigureAwait( false );
+		try
+		{
+			await Task.Run( () => WriteDisk( cacheKey, value, atomic: true ) ).ConfigureAwait( false );
+		}
+		finally
+		{
+			AsyncDiskWrites.Release();
+		}
+	}
+
+	static void WriteDisk<T>( string cacheKey, T value, bool atomic )
 	{
 		try
 		{
@@ -98,7 +117,11 @@ internal static class ServiceCache
 
 			fs.CreateDirectory( CacheFolder );
 			var json = System.Text.Json.JsonSerializer.Serialize( value );
-			fs.WriteAllText( GetPath( cacheKey ), json );
+			var path = GetPath( cacheKey );
+			if ( atomic )
+				fs.WriteAllTextAtomic( path, json );
+			else
+				fs.WriteAllText( path, json );
 		}
 		catch ( Exception e )
 		{

@@ -1,30 +1,27 @@
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace Sandbox.Services;
 
 /// <summary>
-/// Player-owned cloud records, organized into tables scoped to the calling package.
+/// Player-owned cloud records, organized into tables scoped to the running game.
 /// </summary>
 public static class Database
 {
 	/// <summary>
-	/// Access a database table owned by the calling package.
+	/// Access a database table owned by the running game. The game must be published to the Workshop.
 	/// Table names are case-sensitive and limited to 64 characters. Writes require a signed-in,
 	/// eligible player; public records can be read by anyone.
 	/// </summary>
-	/// <param name="table">The table name within the calling package.</param>
-	[MethodImpl( MethodImplOptions.NoInlining )]
+	/// <param name="table">The table name within the running game.</param>
 	public static Table GetTable( string table )
 	{
-		var package = AssemblyMetadata.GetPackageIdent( Assembly.GetCallingAssembly() ) ?? Application.GameIdent;
-		if ( string.IsNullOrWhiteSpace( package ) )
+		var gameId = Application.GameId;
+		if ( gameId == 0 )
 		{
-			throw new InvalidOperationException( "Database access requires a calling package or an active game." );
+			throw new InvalidOperationException( "Database access requires an active game published to the Workshop." );
 		}
 
-		return new Table( package, table, Backend.Storage ?? throw new InvalidOperationException( "The backend is not initialized." ) );
+		return new Table( Application.GameIdent, gameId, table, Backend.Storage ?? throw new InvalidOperationException( "The backend is not initialized." ) );
 	}
 
 	/// <summary>
@@ -39,6 +36,8 @@ public static class Database
 		/// </summary>
 		public string Package { get; }
 
+		readonly string gameId;
+
 		/// <summary>
 		/// The case-sensitive name of this table.
 		/// </summary>
@@ -48,9 +47,10 @@ public static class Database
 		/// Creates a handle to a package's table.
 		/// </summary>
 		/// <param name="package">The package that owns the table.</param>
+		/// <param name="gameId">The owning game's Workshop ID.</param>
 		/// <param name="name">The table name.</param>
 		/// <param name="api">The backend storage client.</param>
-		internal Table( string package, string name, ServiceApi.IStorageApi api )
+		internal Table( string package, ulong gameId, string name, ServiceApi.IStorageApi api )
 		{
 			ArgumentException.ThrowIfNullOrWhiteSpace( package );
 			ArgumentException.ThrowIfNullOrWhiteSpace( name );
@@ -60,6 +60,7 @@ public static class Database
 			}
 
 			Package = package;
+			this.gameId = gameId.ToString();
 			Name = name;
 			this.api = api;
 		}
@@ -70,7 +71,7 @@ public static class Database
 		/// <param name="id">The stable ID of the record to read.</param>
 		public async Task<Record> Get( long id )
 		{
-			return new Record( this, await Request( api.GetRecord( Package, Name, id ) ) );
+			return new Record( this, await Request( api.GetRecord( gameId, Name, id ) ) );
 		}
 
 		/// <summary>
@@ -84,7 +85,7 @@ public static class Database
 		/// <param name="isPublic">Whether other players can read this record. Defaults to false.</param>
 		public async Task<Record> Create( string key, string value, string group = null, bool isPublic = false )
 		{
-			return new Record( this, await Request( api.CreateRecord( Package, Name, new StorageCreate
+			return new Record( this, await Request( api.CreateRecord( gameId, Name, new StorageCreate
 			{
 				Key = key,
 				Value = value,
@@ -102,7 +103,7 @@ public static class Database
 		/// <param name="pageSize">The maximum number of records to return, from 1 to 100.</param>
 		public async Task<Page> List( string group = null, long cursor = 0, int pageSize = 20 )
 		{
-			var result = await Request( api.ListRecords( Package, Name, group, false, cursor, pageSize ) );
+			var result = await Request( api.ListRecords( gameId, Name, group, false, cursor, pageSize ) );
 			return CreatePage( result );
 		}
 
@@ -115,7 +116,7 @@ public static class Database
 		/// <param name="pageSize">The maximum number of records to return, from 1 to 100.</param>
 		public async Task<Page> ListOwned( string group = null, long cursor = 0, int pageSize = 20 )
 		{
-			var result = await Request( api.ListRecords( Package, Name, group, true, cursor, pageSize ) );
+			var result = await Request( api.ListRecords( gameId, Name, group, true, cursor, pageSize ) );
 			return CreatePage( result );
 		}
 
@@ -126,7 +127,7 @@ public static class Database
 		/// <param name="groups">One to 100 group labels. Duplicate labels are counted once.</param>
 		public async Task<IReadOnlyDictionary<string, GroupInfo>> GetPublicGroupInfo( params string[] groups )
 		{
-			var result = await Request( api.GetGroupSummaries( Package, Name, new StorageSummaryRequest { GroupKeys = groups } ) );
+			var result = await Request( api.GetGroupSummaries( gameId, Name, new StorageSummaryRequest { GroupKeys = groups } ) );
 			var groupsInfo = new Dictionary<string, GroupInfo>( result.Groups.Count, StringComparer.Ordinal );
 			foreach ( var group in result.Groups )
 			{
@@ -159,7 +160,7 @@ public static class Database
 		/// <param name="publicRead">Whether the updated record is publicly readable.</param>
 		internal async Task<Record> UpdateRecord( Record record, string value, bool publicRead )
 		{
-			return new Record( this, await Request( api.UpdateRecord( Package, Name, record.Id, new StorageUpdate
+			return new Record( this, await Request( api.UpdateRecord( gameId, Name, record.Id, new StorageUpdate
 			{
 				Value = value,
 				PublicRead = publicRead,
@@ -173,7 +174,7 @@ public static class Database
 		/// <param name="record">The snapshot containing the revision to delete.</param>
 		internal Task DeleteRecord( Record record )
 		{
-			return Request( api.DeleteRecord( Package, Name, record.Id, record.Revision ) );
+			return Request( api.DeleteRecord( gameId, Name, record.Id, record.Revision ) );
 		}
 	}
 

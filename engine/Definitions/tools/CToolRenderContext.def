@@ -29,7 +29,7 @@ native class CToolRenderContext
 	void Draw2DCircle( Vector2 vCenter, float fRadius, int nSegments, Color color );
 	void Draw2DCross( Vector2 ul, Vector2 lr, Color color );
 
-	void Draw2DRectangleTextured( Vector2 ul, Vector2 lr, ITexture hTexture, bool bAlpha, bool bSrgb );
+	void Draw2DRectangleTextured( Vector2 ul, Vector2 lr, string textureName, bool bAlpha, bool bSrgb );
 
 	//
 	// Handles

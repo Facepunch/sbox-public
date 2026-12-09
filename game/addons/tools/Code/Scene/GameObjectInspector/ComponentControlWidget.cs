@@ -63,12 +63,11 @@ public class ComponentControlWidget : ControlWidget
 	{
 		var rect = LocalRect.Shrink( 6, 0 );
 		var component = SerializedProperty.GetValue<Component>();
-		var type = EditorTypeLibrary.GetType( SerializedProperty.PropertyType );
+		var propertyType = SerializedProperty.PropertyType;
 
 		Paint.SetDefaultFont();
 
-		var icon = type?.Icon;
-		if ( type.IsInterface ) icon = $"data_object";
+		var icon = propertyType.IsInterface ? "data_object" : EditorTypeLibrary.GetType( propertyType )?.Icon;
 
 		if ( SerializedProperty.IsMultipleDifferentValues )
 		{
@@ -82,7 +81,7 @@ public class ComponentControlWidget : ControlWidget
 			Paint.SetPen( Theme.TextControl.WithAlpha( 0.3f ) );
 			Paint.DrawIcon( rect, icon, 14, TextFlag.LeftCenter );
 			rect.Left += 22;
-			Paint.DrawText( rect, $"None ({type?.Name})", TextFlag.LeftCenter );
+			Paint.DrawText( rect, $"None ({propertyType.Name})", TextFlag.LeftCenter );
 			Cursor = CursorShape.None;
 		}
 		else

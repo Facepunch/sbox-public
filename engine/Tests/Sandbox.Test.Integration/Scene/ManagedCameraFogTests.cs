@@ -1,6 +1,6 @@
 using Sandbox.Rendering;
-using Sandbox.SceneRenderer;
-using System.Reflection;
+using Sandbox.Rendering.Bridge;
+using Borealis;
 
 namespace SceneTests;
 
@@ -19,22 +19,21 @@ public class ManagedCameraFogTests
 		using var first = new SceneCamera { Fog = new FogSetup { Color = Color.Red } };
 		using var second = new SceneCamera();
 		var view = new RenderView();
-		var bridge = typeof( RenderView ).Assembly.GetType( "Sandbox.SceneRenderer.Bridge.SceneBridge", true );
-		var fillView = bridge.GetMethod( "FillView", BindingFlags.Static | BindingFlags.NonPublic );
+		var size = new Vector2( 1280, 720 );
 
-		fillView.Invoke( null, [view, first, new Vector2( 1280, 720 )] );
-		Assert.AreEqual( first.Fog, view.Fog );
+		SceneBridge.FillView( view, first, new ViewSetup(), size );
+		Assert.AreEqual( first.Fog.ToBorealis(), view.Fog );
 		first.Fog = new FogSetup { Color = Color.Blue };
 		Assert.AreEqual( Color.Red, view.Fog.Value.Color, "A prepared view holds its own value snapshot" );
 
-		fillView.Invoke( null, [view, second, new Vector2( 1280, 720 )] );
+		SceneBridge.FillView( view, second, new ViewSetup(), size );
 		Assert.IsNull( view.Fog, "A camera inheriting legacy fog clears the preceding override" );
 		Assert.AreEqual( Color.Blue, first.Fog.Value.Color );
 
-		fillView.Invoke( null, [view, first, new Vector2( 1280, 720 )] );
+		SceneBridge.FillView( view, first, new ViewSetup(), size );
 		Assert.AreEqual( Color.Blue, view.Fog.Value.Color );
 		first.EnablePostProcessing = false;
-		fillView.Invoke( null, [view, first, new Vector2( 1280, 720 )] );
+		SceneBridge.FillView( view, first, new ViewSetup(), size );
 		Assert.IsNull( view.Fog );
 	}
 }

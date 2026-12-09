@@ -98,8 +98,6 @@
     "tool.button.toggle": "ボタンを切り替え",
     "tool.button.press": "ボタンを押す",
     "tool.duplicator.installing": "{name}をインストール中..",
-    "tool.wire.signal_input": "{component}の信号入力。",
-    "tool.wire.signal_output": "{component}の信号出力。",
     "weapon.name.camera": "カメラ",
     "weapon.name.crowbar": "バール",
     "weapon.name.physgun": "物理ガン"

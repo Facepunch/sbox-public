@@ -1,8 +1,27 @@
 ﻿
 namespace Sandbox.UI;
 
+/// <summary>
+/// Writes text and images to the system clipboard.
+/// </summary>
 public static class Clipboard
 {
+	/// <summary>
+	/// Copies the bitmap to the system clipboard as a PNG. The caller can dispose the bitmap after the call.
+	/// </summary>
+	public static void SetBitmap( Bitmap bitmap )
+	{
+		if ( !bitmap.IsValid() )
+			return;
+
+		ThreadSafe.AssertIsMainThread();
+
+		if ( !NativeEngine.Sdl.SetClipboardBytes( "image/png", bitmap.ToPng() ) )
+		{
+			Log.Warning( $"Couldn't copy bitmap to clipboard: {NativeEngine.Sdl.GetError()}" );
+		}
+	}
+
 	/// <summary>
 	/// Sets the clipboard text
 	/// </summary>

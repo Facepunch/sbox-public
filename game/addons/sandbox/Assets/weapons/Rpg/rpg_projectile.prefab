@@ -20,6 +20,14 @@
         "__guid": "ad3b4607-3168-4c2f-bf92-0bafd424bc3e",
         "__enabled": true,
         "Flags": 0,
+        "Exhaust": {
+          "_type": "gameobject",
+          "go": "8439f86a-66fa-4b08-84af-810f4b76f932"
+        },
+        "RocketModel": {
+          "_type": "gameobject",
+          "go": "7770b397-1ee4-4456-a8e5-ebba0f22862a"
+        },
         "ExplosionDamage": 150,
         "ExplosionForce": 1.5,
         "ExplosionRadius": 256,
@@ -38,7 +46,7 @@
         "Flags": 0,
         "AngularDamping": 0,
         "EnableImpactDamage": true,
-        "EnhancedCcd": false,
+        "EnhancedCcd": true,
         "Gravity": false,
         "GravityScale": 1,
         "ImpactDamage": 0,
@@ -72,7 +80,7 @@
         "Flags": 0,
         "ColliderFlags": 0,
         "Elasticity": null,
-        "End": "-5,0,0",
+        "End": "-5.65,0,0",
         "Friction": null,
         "IsTrigger": false,
         "OnComponentDestroy": null,
@@ -85,9 +93,9 @@
         "OnObjectTriggerExit": null,
         "OnTriggerEnter": null,
         "OnTriggerExit": null,
-        "Radius": 1.4,
+        "Radius": 1.75,
         "RollingResistance": null,
-        "Start": "4.36000109,0,0",
+        "Start": "5.65,0,0",
         "Static": false,
         "Surface": null,
         "SurfaceVelocity": "0,0,0"
@@ -148,10 +156,10 @@
         "__guid": "7770b397-1ee4-4456-a8e5-ebba0f22862a",
         "__version": 2,
         "Flags": 0,
-        "Name": "Cube",
+        "Name": "Rocket",
         "Position": "0,0,0",
         "Rotation": "0,0,0,1",
-        "Scale": "0.400000006,0.400000006,0.400000006",
+        "Scale": "1,1,1",
         "Tags": "",
         "Enabled": true,
         "NetworkMode": 2,
@@ -199,7 +207,7 @@
         "Rotation": "0,0,0,1",
         "Scale": "1,1,1",
         "Tags": "",
-        "Enabled": true,
+        "Enabled": false,
         "NetworkMode": 2,
         "NetworkFlags": 0,
         "NetworkOrphaned": 0,
@@ -675,60 +683,25 @@
             "OwnerTransfer": 1,
             "Components": [
               {
-                "__type": "EnvironmentShake",
+                "__type": "Sandbox.Mapping.EnvShake",
                 "__guid": "0df95323-c5c4-4a1a-80c8-9e7184d6d9fd",
                 "__enabled": true,
                 "Flags": 0,
-                "DistanceCurve": [
-                  {
-                    "x": 0,
-                    "y": 1,
-                    "in": 0.78787863,
-                    "out": -0.78787863,
-                    "mode": "Mirrored"
-                  },
-                  {
-                    "x": 0.29141104,
-                    "y": 0.15041846,
-                    "in": 0.4924444,
-                    "out": -0.4924444,
-                    "mode": "Mirrored"
-                  },
-                  {
-                    "x": 1,
-                    "y": 0,
-                    "in": 0,
-                    "out": 0,
-                    "mode": "Mirrored"
-                  }
-                ],
-                "MaxDistance": 2048,
+                "Amplitude": 8,
+                "Duration": 5,
+                "Frequency": 600,
+                "Loop": true,
+                "On": true,
                 "OnComponentDestroy": null,
                 "OnComponentDisabled": null,
                 "OnComponentEnabled": null,
                 "OnComponentFixedUpdate": null,
                 "OnComponentStart": null,
                 "OnComponentUpdate": null,
-                "Rate": 600,
-                "Scale": "8,8,7",
-                "TimeCurve": [
-                  {
-                    "x": 0,
-                    "y": 1,
-                    "in": 0,
-                    "out": 0,
-                    "mode": "Mirrored"
-                  },
-                  {
-                    "x": 1,
-                    "y": 0,
-                    "in": 0,
-                    "out": 0,
-                    "mode": "Mirrored"
-                  }
-                ],
-                "TimeLength": 5,
-                "TimeLimited": false
+                "Radius": 2048,
+                "Rumble": false,
+                "ShakePhysics": false,
+                "ShakeView": true
               }
             ],
             "Children": []

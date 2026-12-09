@@ -81,7 +81,7 @@ public partial class FloatingWindow
 		if ( Vector2.Dot( velocity.Normal, releaseVelocity.Normal ) < 0.8f ) return;
 
 		throwVelocity = Vector2.Lerp( velocity, releaseVelocity, 0.7f );
-		if ( throwVelocity.Length > MaximumThrowSpeed ) throwVelocity = throwVelocity.Normal * MaximumThrowSpeed;
+		throwVelocity = throwVelocity.ClampLength( MaximumThrowSpeed );
 	}
 
 	void StopThrow()

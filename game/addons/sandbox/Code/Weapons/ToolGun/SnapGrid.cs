@@ -82,8 +82,6 @@ public sealed partial class SnapGrid
 	private Vector2 _cachedHalfExtents;
 	private GameObject _cachedObject;
 	private bool _hasPlane;
-	private Vertex[] _snapVertices;
-	private uint[] _snapIndices;
 
 	/// <summary>
 	/// The snapped world-space position of the highlighted corner

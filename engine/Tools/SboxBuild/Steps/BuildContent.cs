@@ -61,18 +61,33 @@ internal class BuildContent( string onlyRoot = null, bool force = false )
 			var rootsFile = Path.Combine( compilers, "roots.json" );
 			if ( !Utility.RunProcess( worker, $"-compileprojects \"{compilers}\" -addonroots \"{rootsFile}\"", gameDir ) ) return ExitCode.Failure;
 
-			var roots = JsonSerializer.Deserialize<ContentRoot[]>( File.ReadAllText( rootsFile ) );
+			var roots = JsonSerializer.Deserialize<ContentRoot[]>( File.ReadAllText( rootsFile ) )
+				.Select( root => root with { PublishTransientsWithAssets = true, CloudAssetsDirectory = Path.Combine( root.StateDirectory, "cloud" ) } ).ToArray();
+			File.WriteAllText( rootsFile, JsonSerializer.Serialize( roots ) );
 			foldersByMod = roots.ToDictionary( root => root.Mod, FolderName, StringComparer.OrdinalIgnoreCase );
 			BuildDisplay.SetStageChildren( [.. foldersByMod.Select( root => new BuildDisplay.StageRow( root.Key, root.Value ) )] );
 
+			var transient = Directory.CreateDirectory( Path.Combine( gameDir, ".source2", "contentbuild", "transient" ) ).FullName;
+			var selection = onlyRoot is null ? null : Path.TrimEndingDirectorySeparator( Path.GetFullPath( Path.Combine( gameDir, onlyRoot ) ) );
 			var request = new BuildRequest
 			{
-				Roots = roots.Select( root => root with { PublishTransientsWithAssets = root.Mod != "menu" } ).ToArray(),
+				Roots = roots,
+				ReadOnlyMounts = [.. roots.Select( ( root, index ) => ($"cloud_{index}", root.CloudAssetsDirectory) )],
 				MaxJobs = ResourceCompiler.DefaultMaxJobs,
 
-				// Only the menu publishes here. Other roots ship generated files with their own assets.
-				OutputRoots = new Dictionary<string, string> { ["transient"] = Path.Combine( gameDir, "addons", "menu", "Transients" ) },
-				Select = onlyRoot is null ? null : [Path.Combine( gameDir, onlyRoot )],
+				// Compiles stage embedded textures through this mod and publish them with the source's root.
+				OutputRoots = new Dictionary<string, string> { ["transient"] = transient },
+				PrepareCloudAssets = token =>
+				{
+					token.ThrowIfCancellationRequested();
+					BuildDisplay.Status( "Fetch cloud assets" );
+					var arguments = $"-fetchcloud \"{rootsFile}\"";
+					if ( selection is not null ) arguments += $" \"{selection}\"";
+					var fetched = Utility.RunProcess( worker, arguments, gameDir );
+					if ( fetched ) BuildDisplay.Status( "Compile" );
+					return Task.FromResult( fetched );
+				},
+				Select = selection is null ? null : [selection],
 				Force = force,
 				CompileProgress = progress =>
 				{
@@ -83,7 +98,6 @@ internal class BuildContent( string onlyRoot = null, bool force = false )
 			};
 
 			compiler = new ResourceCompiler( worker, new AssetTypeTable( Path.Combine( gameDir, "bin", "assettypes.txt" ) ), request.Mounts, compilers );
-			BuildDisplay.Status( "Compile" );
 			report = ContentBuilder.Build( request, compiler );
 		}
 		finally
@@ -93,6 +107,7 @@ internal class BuildContent( string onlyRoot = null, bool force = false )
 		}
 
 		if ( !BuildDisplay.IsActive || !report.Success ) Log.Info( report.Error ?? report.Log.ToString() );
+		foreach ( var warning in report.Warnings ) Log.Warning( warning );
 		foreach ( var (mod, folder) in foldersByMod )
 		{
 			var prefix = $"{mod}:";

@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Very Scary Terry Mask",
+  "Subtitle": "Cheap Disguise",
+  "Category": "Eyewear",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/mask/very_scary_terry_mask/very_scary_terry_mask_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/mask/very_scary_terry_mask/very_scary_terry_mask_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Eyes",
+  "SlotsOver": "Eyes",
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 482050,
+  "Icon": {
+    "Path": "models/clothing/mask/very_scary_terry_mask/very_scary_terry_mask.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "0,0,0"
+  },
+  "__references": [],
+  "__version": 0
+}

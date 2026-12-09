@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Mob Boss Pinstripe Trousers",
+  "Subtitle": null,
+  "Category": "Trousers",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/mob_boss_pinstripe_trousers/mob_boss_pinstripe_trousers_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin, Waist",
+  "SlotsOver": 0,
+  "HideBody": "Legs",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 808093,
+  "Icon": {
+    "Path": "models/clothing/community/mob_boss_pinstripe_trousers/mob_boss_pinstripe_trousers.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "PositionOffset": "-20.09994,1.860001,-41.01001"
+  },
+  "__references": [],
+  "__version": 0
+}

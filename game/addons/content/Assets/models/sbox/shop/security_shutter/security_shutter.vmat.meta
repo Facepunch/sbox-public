@@ -1,7 +1,7 @@
 {
   "guid": "02080110-0000-0000-f0e2-ce0ffc000000",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Security Shutter",
       "Type": "material",
@@ -18,7 +18,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/shop/security_shutter/security_shutter.vmat",
         "AssetLicense": "CC0"
       }
     }

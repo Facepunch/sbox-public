@@ -66,7 +66,7 @@ public sealed partial class FourWheelVehicle
 	{
 		var steeringRate = RemapValClamped( carSpeed, Steering.SpeedSlow, Steering.SpeedFast,
 			Steering.SteeringRestRateSlow, Steering.SteeringRestRateFast );
-		_controls.Steering = Approach( 0, _controls.Steering, steeringRate * frameTime );
+		_controls.Steering = _controls.Steering.Approach( 0, steeringRate * frameTime );
 	}
 
 	/// <summary>
@@ -117,13 +117,14 @@ public sealed partial class FourWheelVehicle
 			steeringRate *= Steering.BrakeSteeringRateFactor;
 		}
 
-		_controls.Steering = Approach( targetSteering, _controls.Steering, steeringRate * frameTime );
+		_controls.Steering = _controls.Steering.Approach( targetSteering, steeringRate * frameTime );
 	}
 
 	private void UpdateDriverControls( DriverInput input, float frameTime )
 	{
-		// which way we're going, if we're really going anywhere
-		var carSign = _state.Speed >= SpeedThrottleAsBrake * HandlingSpeedScale ? 1.0f : _state.Speed <= -SpeedThrottleAsBrake * HandlingSpeedScale ? -1.0f : 0.0f;
+		// On the ground the opposite pedal brakes the car. In the air it applies opposing drive torque.
+		var driveSpeed = _wheels.Any( w => w.InContact ) ? _state.Speed : 0f;
+		var carSign = driveSpeed >= SpeedThrottleAsBrake * HandlingSpeedScale ? 1.0f : driveSpeed <= -SpeedThrottleAsBrake * HandlingSpeedScale ? -1.0f : 0.0f;
 		var carSpeed = MathF.Abs( InsToMph( _state.Speed ) ) / HandlingSpeedScale;
 
 		var forward = input.Forward > 0.0f;
@@ -162,7 +163,7 @@ public sealed partial class FourWheelVehicle
 			// rolling backwards: forward is the brake
 			if ( carSign < 0.0f )
 			{
-				_controls.Brake = Approach( input.Forward, _controls.Brake, frameTime * BrakeRate * BrakeBackForwardScalar );
+				_controls.Brake = _controls.Brake.Approach( input.Forward, frameTime * BrakeRate * BrakeBackForwardScalar );
 				_controls.Throttle = 0.0f;
 				throttle = false;
 			}
@@ -179,7 +180,7 @@ public sealed partial class FourWheelVehicle
 			// rolling forwards: back is the brake
 			if ( carSign > 0.0f )
 			{
-				_controls.Brake = Approach( input.Back, _controls.Brake, frameTime * BrakeRate );
+				_controls.Brake = _controls.Brake.Approach( input.Back, frameTime * BrakeRate );
 				_controls.Throttle = 0.0f;
 				throttle = false;
 			}

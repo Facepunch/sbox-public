@@ -19,6 +19,9 @@ public static class NpcTestKit
 		public GameObject HurtBy;
 		public GameObject KilledBy;
 		public int RagdollCalls;
+		public bool DeferDeath;
+		protected override bool BeginDeathSequence( Component.IDamageable.DeathEvent death ) => DeferDeath;
+		public void EndDeathSequence() => FinishDeath();
 		public Action<Component.IDamageable.DamageEvent> Shaping;
 		public Action<Component.IDamageable.DamageEvent> Hurting;
 		public Action<Component.IDamageable.DeathEvent> Dying;
@@ -151,6 +154,31 @@ public class NpcDamageTests
 		NpcTestKit.Hurt( npc, 1 );
 		Assert.AreEqual( 1, npc.Log.Times( "die" ) );
 		Assert.IsNotNull( listener.Died );
+	}
+
+	[TestMethod]
+	public void DeferredDeathFinishesOnceWithOriginalDamageAndInstigator()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var (npc, listener) = NpcTestKit.Spawn( scene );
+		var instigator = scene.CreateObject();
+		var lethal = new DamageInfo( 500, scene.CreateObject(), null ) { Impulse = Vector3.Up * 900 };
+		npc.DeferDeath = true;
+		listener.Damaging = e => e.Instigator = instigator;
+
+		((Component.IDamageable)npc).OnDamage( lethal );
+		Assert.AreEqual( 0f, npc.Health );
+		Assert.IsNull( listener.Died );
+		Assert.IsFalse( npc.GameObject.IsDestroyed );
+		NpcTestKit.Hurt( npc, 20 );
+		npc.EndDeathSequence();
+		npc.EndDeathSequence();
+
+		Assert.AreEqual( 1, npc.Log.Times( "hurt" ) );
+		Assert.AreEqual( 1, npc.Log.Times( "died" ) );
+		Assert.AreSame( lethal, listener.Died.DamageInfo );
+		Assert.AreSame( instigator, listener.Died.Instigator );
 	}
 
 	[TestMethod]
@@ -977,6 +1005,59 @@ public class CombatNpcTests
 [TestClass]
 public class NpcLayerTests
 {
+	/// <summary>
+	/// A prefab can load its engine layers even when its addon NPC component is missing.
+	/// </summary>
+	[TestMethod]
+	public void LayersCanTickWithoutAnNpcAndPickUpAReplacement()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var go = scene.CreateObject();
+		var animation = go.Components.Create<AnimationLayer>();
+		go.Components.Create<NavigationLayer>();
+		go.Components.Create<FlyingLayer>();
+
+		var target = scene.CreateObject();
+		animation.SetLookTarget( target );
+
+		var errors = new List<string>();
+		void OnMessage( LogEvent entry )
+		{
+			if ( entry.Level == LogLevel.Error )
+				errors.Add( entry.Message );
+		}
+
+		Sandbox.Diagnostics.Logging.OnMessage += OnMessage;
+		try
+		{
+			scene.GameTick();
+			Assert.IsNull( animation.LookObject );
+
+			var npc = go.Components.Create<ProbeNpc>();
+			npc.Animation = animation;
+			scene.GameTick();
+			Assert.AreSame( target, animation.LookObject );
+
+			npc.Destroy();
+			animation.ClearLookTarget();
+			animation.SetLookTarget( target );
+			scene.GameTick();
+			Assert.IsNull( animation.LookObject );
+
+			var replacement = go.Components.Create<ProbeNpc>();
+			replacement.Animation = animation;
+			scene.GameTick();
+			Assert.AreSame( target, animation.LookObject );
+		}
+		finally
+		{
+			Sandbox.Diagnostics.Logging.OnMessage -= OnMessage;
+		}
+
+		Assert.AreEqual( 0, errors.Count, string.Join( Environment.NewLine, errors ) );
+	}
+
 	public sealed class Hurtable : Component, Component.IDamageable
 	{
 		public void OnDamage( in DamageInfo damage ) { }
@@ -1732,6 +1813,7 @@ public class NpcEnumTests
 		Assert.AreEqual( FlyingLayer.FlyingBounds.WaterOnly, Game.TypeLibrary.FromBytes<FlyingLayer.FlyingBounds>( Game.TypeLibrary.ToBytes( FlyingLayer.FlyingBounds.WaterOnly ) ) );
 		Assert.AreEqual( SensesLayer.SenseTargets.Npcs, Game.TypeLibrary.FromBytes<SensesLayer.SenseTargets>( Game.TypeLibrary.ToBytes( SensesLayer.SenseTargets.Npcs ) ) );
 		Assert.AreEqual( MovementLayer.MovementStatus.Arrived, Game.TypeLibrary.FromBytes<MovementLayer.MovementStatus>( Game.TypeLibrary.ToBytes( MovementLayer.MovementStatus.Arrived ) ) );
+		Assert.AreEqual( BaseNpc.KnockdownStates.GettingUp, Game.TypeLibrary.FromBytes<BaseNpc.KnockdownStates>( Game.TypeLibrary.ToBytes( BaseNpc.KnockdownStates.GettingUp ) ) );
 	}
 
 	[TestMethod]

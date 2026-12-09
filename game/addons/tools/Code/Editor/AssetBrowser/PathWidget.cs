@@ -267,7 +267,7 @@ public class PathWidget : Widget
 			else if ( e.RightMouseButton )
 			{
 				var menu = new Menu();
-				menu.AddOption( "Show in Explorer", "drive_file_move", action: () => EditorUtility.OpenFileFolder( TargetPath ) );
+				menu.AddOption( "Show in Explorer", "drive_file_move", action: () => EditorUtility.OpenFolder( TargetPath ) );
 				menu.AddSeparator();
 				var relativePath = RelativePath;
 				menu.AddOption( $"Copy Relative Path", "content_paste_go", action: () => EditorUtility.Clipboard.Copy( relativePath ) ).Enabled = relativePath is not null;
@@ -326,18 +326,10 @@ public class PathWidget : Widget
 					{
 						// Move Directory
 						EditorUtility.RenameDirectory( file, destinationFile );
-						DirectoryEntry.RenameMetadata( file, destinationFile );
 					}
 					else
 					{
-						// Move File
-						if ( Path.GetFullPath( file ) == Path.GetFullPath( destinationFile ) )
-							continue;
-
-						if ( ev.Action == DropAction.Copy )
-							File.Copy( file, destinationFile );
-						else
-							File.Move( file, destinationFile );
+						AssetBrowser.DropFile( file, destinationFile, ev.Action );
 					}
 				}
 				else

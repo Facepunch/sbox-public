@@ -1,6 +1,3 @@
-﻿using System.Collections.Immutable;
-using static Sandbox.Gradient;
-
 namespace Editor;
 
 /// <summary>
@@ -11,8 +8,6 @@ public class GradientPresets : ListView
 	public GradientEditorWidget GradientEditor { get; set; }
 
 	List<Gradient> userList = new();
-	List<Gradient> defaultList = new();
-
 	public record GradientPreset( Gradient gradient, bool isDefault );
 
 	string CookieName;
@@ -29,59 +24,6 @@ public class GradientPresets : ListView
 		ItemSize = new Vector2( 68, 38 );
 
 		userList = EditorCookie.Get( cookie, userList );
-
-		// defaults
-		// Sol: keeping these seperate so we can change these at whim and still play nice with user presets	
-		defaultList = new List<Gradient>()
-		{
-			// Black to White
-			new Gradient(
-				new ColorFrame(0, "#000000"), // Black
-				new ColorFrame(1, "#FFFFFF")  // White
-			) { Alphas = ImmutableList<AlphaFrame>.Empty.Add( new AlphaFrame( 0, 1 ) ).Add( new AlphaFrame( 1, 1 ) ) },
-
-			// White to Black
-			new Gradient(
-				new ColorFrame(0, "#FFFFFF"), // White
-				new ColorFrame(1, "#000000")  // Black
-			) { Alphas = ImmutableList<AlphaFrame>.Empty.Add( new AlphaFrame( 0, 1 ) ).Add( new AlphaFrame( 1, 1 ) ) },
-
-			// Sunset Gradient
-			new Gradient(
-				new ColorFrame(0, "#FF4500"), // OrangeRed
-				new ColorFrame(0.5f, "#FFD700"), // Gold
-				new ColorFrame(1, "#00008B")  // DarkBlue
-			) { Alphas = ImmutableList<AlphaFrame>.Empty.Add( new AlphaFrame( 0, 1 ) ).Add( new AlphaFrame( 1, 1 ) ) },
-
-			// Rainbow Gradient
-			new Gradient(
-				new ColorFrame(0, "#FF0000"), // Red
-				new ColorFrame(0.17f, "#FF7F00"), // Orange
-				new ColorFrame(0.33f, "#FFFF00"), // Yellow
-				new ColorFrame(0.5f, "#00FF00"), // Green
-				new ColorFrame(0.67f, "#0000FF"), // Blue
-				new ColorFrame(0.83f, "#4B0082"), // Indigo
-				new ColorFrame(1, "#8B00FF")  // Violet
-			) { Alphas = ImmutableList<AlphaFrame>.Empty.Add( new AlphaFrame( 0, 1 ) ).Add( new AlphaFrame( 1, 1 ) ) },
-
-			// Fire
-			new Gradient(
-				new ColorFrame(0, "#8B0000"), // DarkRed
-				new ColorFrame(0.33f, "#FF0000"), // Red
-				new ColorFrame(0.66f, "#FFA500"), // Orange
-				new ColorFrame(1, "#FFFF00")  // Yellow
-			) { Alphas = ImmutableList<AlphaFrame>.Empty.Add( new AlphaFrame( 0, 1 ) ).Add( new AlphaFrame( 1, 1 ) ) },
-
-			new Gradient(
-				new ColorFrame( 0, "#FFFFFF" ), // White
-				new ColorFrame( 1, "#FFFFFF" )  // White
-			) { Alphas = ImmutableList<AlphaFrame>.Empty.Add( new AlphaFrame( 0, 0 ) ).Add( new AlphaFrame( 1, 1 ) ) },
-
-			new Gradient(
-				new ColorFrame( 0, "#000000" ), // Black
-				new ColorFrame( 1, "#000000" )  // Black
-			) { Alphas = ImmutableList<AlphaFrame>.Empty.Add( new AlphaFrame( 0, 0 ) ).Add( new AlphaFrame( 1, 1 ) ) }
-		};
 
 		BuildItems();
 	}
@@ -172,7 +114,7 @@ public class GradientPresets : ListView
 
 	void BuildItems()
 	{
-		SetItems( defaultList.Select( x => new GradientPreset( x, true ) ) );
+		SetItems( Sandbox.UI.GradientStopPopup.DefaultPresets.Select( x => new GradientPreset( x, true ) ) );
 		AddItems( userList.Select( x => new GradientPreset( x, false ) ) );
 		AddItem( "add" );
 	}

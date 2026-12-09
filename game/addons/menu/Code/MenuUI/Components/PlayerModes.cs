@@ -47,9 +47,9 @@ public readonly record struct PlayerModes( bool Solo, bool Multiplayer, bool Coo
 
 	/// <summary>
 	/// From its Steam Workshop item - the tags and player counts it was published with. Unknown for an item
-	/// published before they were, see <see cref="For(Package, WorkshopItemDetails)"/>.
+	/// published before they were, see <see cref="For(Package, Storage.QueryItem)"/>.
 	/// </summary>
-	public static PlayerModes For( WorkshopItemDetails item )
+	public static PlayerModes For( Storage.QueryItem item )
 	{
 		if ( item is null ) return default;
 
@@ -63,7 +63,7 @@ public readonly record struct PlayerModes( bool Solo, bool Multiplayer, bool Coo
 	/// From its Steam Workshop item when that says, otherwise from the package - an item published before it had
 	/// the tags doesn't.
 	/// </summary>
-	public static PlayerModes For( Package package, WorkshopItemDetails workshop )
+	public static PlayerModes For( Package package, Storage.QueryItem workshop )
 	{
 		var modes = For( workshop );
 		return modes.IsUnknown && !modes.HasRecommendedPlayers ? For( package ) : modes;

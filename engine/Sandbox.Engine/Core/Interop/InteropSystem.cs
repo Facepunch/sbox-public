@@ -14,8 +14,6 @@ internal static class InteropSystem
 	static ConcurrentDictionary<uint, object> Objects = new();
 	static ConcurrentDictionary<object, uint> Address = new();
 
-	static ConcurrentQueue<uint> IndexPool = new();
-
 	static bool TryGetObject( uint addr, out object o )
 	{
 		return Objects.TryGetValue( addr, out o );
@@ -95,16 +93,25 @@ internal static class InteropSystem
 		return 0;
 	}
 
+	/// <summary>
+	/// Indices are handed out in order and wrap, so a freed one isn't reused until every other has been:
+	/// a stale handle finds nothing rather than someone else's object.
+	/// </summary>
 	static uint TakeIndex()
 	{
-		// not tested this code :0
-		if ( LastIndex >= uint.MaxValue )
-		{
-			if ( IndexPool.TryDequeue( out var val ) )
-				return val;
-		}
+		uint idx;
 
-		return LastIndex++;
+		do
+		{
+			idx = LastIndex++;
+
+			// 0 is null
+			if ( LastIndex == uint.MaxValue )
+				LastIndex = 1;
+		}
+		while ( Objects.ContainsKey( idx ) );
+
+		return idx;
 	}
 
 	public static void Alloc<T>( T obj )
@@ -163,8 +170,6 @@ internal static class InteropSystem
 		Objects.Remove( idx, out var _ );
 		Address.Remove( obj, out var _ );
 
-		IndexPool.Enqueue( idx );
-
 		// Log.Info( $"Free {obj} ({idx})" );
 	}
 
@@ -174,7 +179,6 @@ internal static class InteropSystem
 		if ( idx == 0 ) return;
 
 		Objects.Remove( idx, out var _ );
-		IndexPool.Enqueue( idx );
 
 		handle.InteropHandle = 0;
 	}
@@ -184,7 +188,7 @@ internal static class InteropSystem
 	{
 		Log.Info( $"Objects: {Objects.Count}" );
 		Log.Info( $"Address: {Address.Count}" );
-		Log.Info( $"IndexPool: {IndexPool.Count}" );
+		Log.Info( $"LastIndex: {LastIndex}" );
 	}
 
 	[ConCmd( "interopsystem_dump", ConVarFlags.Protected )]

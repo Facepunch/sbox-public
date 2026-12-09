@@ -5,6 +5,7 @@ public partial class Physgun : ScreenWeapon
 	[Property] public LineRenderer BeamRenderer { get; set; }
 	[Property] public GameObject EndPointEffectPrefab { get; set; }
 	[Property] public GameObject GrabEffectPrefab { get; set; }
+	[Property] public GameObject PuntEffectPrefab { get; set; }
 
 	// ShootInput and SecondaryInput come from BaseSandboxWeapon's seat control.
 	/// <summary>
@@ -58,8 +59,8 @@ public partial class Physgun : ScreenWeapon
 	/// <summary>
 	/// The physgun's colours when the holder hasn't picked any, what an empty <see cref="GamePreferences.PhysgunColor"/> stands for
 	/// </summary>
-	public static readonly Color DefaultBeamColor = new( 0.48f, 0.88f, 1f );
-	public static readonly Color DefaultPullColor = new( 1f, 0.8f, 0f );
+	public static Color DefaultBeamColor => new( 0.48f, 0.88f, 1f );
+	public static Color DefaultPullColor => new( 1f, 0.549f, 0f );
 
 	/// <summary>
 	/// The holder's colour for the beam, its effects, the glow and the outline - the only place they get their colour from
@@ -165,6 +166,8 @@ public partial class Physgun : ScreenWeapon
 			if ( !_grabEffect.IsValid() )
 			{
 				_grabEffect = GrabEffectPrefab.Clone( endTx );
+				if ( _grabEffect.IsValid() && _grabEffect.GetComponent<PhysgunGrabSpark>()?.Spark is { } spark )
+					GameObject.Clone( spark, new CloneConfig { Transform = endTx, StartEnabled = true } );
 			}
 
 			if ( _grabEffect.IsValid() )
@@ -307,6 +310,36 @@ public partial class Physgun : ScreenWeapon
 		}
 	}
 
+	/// <summary>
+	/// Where the beam leaves the physgun.
+	/// </summary>
+	internal Vector3 BeamOrigin => (HasOwner ? GetMuzzleTransform() : CurrentAimTransform).Position;
+
+	/// <summary>
+	/// How far a gravity punt kicks the holder's view up, in degrees.
+	/// </summary>
+	static float PuntViewPunch => 4.0f;
+
+	/// <summary>
+	/// A gravity punt flashes bolts from the muzzle that follow what it launched and kicks the holder's view.
+	/// </summary>
+	void PlayPuntEffect( GameObject target, Vector3 localOffset )
+	{
+		if ( HasOwner && Owner.IsLocalPlayer && !Owner.Controller.ThirdPerson )
+		{
+			ViewModel?.RunEvent<ViewModel>( x => x.OnAttack() );
+			Scene.Camera?.AddPunch( new Angles( -PuntViewPunch, Random.Shared.Float( -2f, 2f ), 0 ), PunchFrequency, PunchDuration );
+		}
+
+		if ( Application.IsDedicatedServer || !GamePreferences.PhysgunBeams || !PuntEffectPrefab.IsValid() || !target.IsValid() ) return;
+
+		var effect = PuntEffectPrefab.Clone( new Transform( BeamOrigin ) );
+		if ( !effect.IsValid() ) return;
+
+		PhysgunEffectColor.Apply( effect, PullColor );
+		effect.GetComponent<PhysgunPuntEffect>()?.Begin( this, target, localOffset );
+	}
+
 	private const int GraphSamples = 128;
 	private float[] _graph1 = new float[GraphSamples];
 	private float[] _graph2 = new float[GraphSamples];
@@ -348,7 +381,7 @@ public partial class Physgun : ScreenWeapon
 
 		// Fill bar
 		var fillFraction = MathF.Max( _plotValue1, _plotValue2 );
-		var normalized = ((fillFraction - 0.1f) / (0.8f - 0.1f)).Clamp( 0f, 1f );
+		var normalized = fillFraction.LerpInverse( 0.1f, 0.8f );
 		var fillWidth = barW * normalized;
 		if ( fillWidth > 0f )
 		{
@@ -490,4 +523,9 @@ public partial class Physgun : ScreenWeapon
 		so.Attributes.Set( "Band2", new Vector4( 0.48f, 0.28f, 0f, 0f ) );
 		so.Attributes.Set( "Band3", new Vector4( 0.52f, 0.32f, 0f, 0f ) );
 	}
+}
+
+internal sealed class PhysgunGrabSpark : Component
+{
+	[Property] public PrefabFile Spark { get; set; }
 }

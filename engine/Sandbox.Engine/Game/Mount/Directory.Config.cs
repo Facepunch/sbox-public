@@ -1,3 +1,4 @@
+using Sandbox.Engine;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -13,6 +14,8 @@ namespace Sandbox.Mounting;
 //
 public static partial class Directory
 {
+	static readonly ProfileScope startConfiguredMount = new( "Mounting.Directory.SetMountState" );
+
 	static readonly JsonSerializerOptions ConfigJsonOptions = new( JsonSerializerOptions.Default )
 	{
 		WriteIndented = true,
@@ -95,11 +98,17 @@ public static partial class Directory
 
 		var mounts = _system.All.Where( x => x.IsInstalled && x.Config.Enabled != false ).ToArray();
 
-		foreach ( var mount in mounts )
+		for ( int i = 0; i < mounts.Length; i++ )
 		{
+			var mount = mounts[i];
 			try
 			{
-				await Mount( mount.Ident );
+				GameWindow.Current?.UpdateStartupStatus( $"Mounting {mount.Title} ({i + 1}/{mounts.Length})" );
+				Task pending;
+				using ( startConfiguredMount.Start( mount.GetType().Assembly.GetName().Name ) )
+					pending = SetMountState( mount.Ident, true );
+
+				await pending;
 			}
 			catch ( System.Exception e )
 			{

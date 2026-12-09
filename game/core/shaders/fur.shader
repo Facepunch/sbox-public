@@ -1,190 +1,115 @@
-FEATURES
+// Legacy textures use sRGB except for FurNoise, which stores noise in its linear red channel.
+// Packed materials store fur noise in albedo alpha.
+import sbox.surface.v1;
+
+
+public struct FurVaryings
 {
-	Feature( F_NEW_TEXTURE_PACKING, 0..1 );
-	// New materials use the improved 3-texture packing; materials authored before this
-	// upgrade never stored the feature, so they keep the old 6-texture path (value 0).
-	FeatureUpgrade( F_NEW_TEXTURE_PACKING, 1 );
-	#include "common/features.hlsl"
+	public float4 Color : COLOR0;
 }
 
-MODES
+[AlphaTest, Stream( Stream.Color ), ShaderFlag( "AnimatesVertices" ), ShaderFlag( "alphatest" )]
+public struct Fur : ISurface
 {
-	Forward();
-	Depth(); 
-}
+	// common_samplers.fxc's g_sBilinearWrap, for the wind's noise
+	[Sampler( Filter.Bilinear, Address.Wrap )] SamplerState FurBilinearWrap;
 
-COMMON
-{
-	#ifndef S_ALPHA_TEST
-		#define S_ALPHA_TEST 1
-	#endif
+	typealias Varyings = FurVaryings;
 
-	#include "common/shared.hlsl"
-}
+	// ShaderCompatibility supplies F_NEW_TEXTURE_PACKING for existing materials.
+	[Source( "F_NEW_TEXTURE_PACKING" )] bool NewTexturePacking;
+	[Group( "Rendering" ), Feature( "F_RENDER_BACKFACES" ), TwoSided] bool RenderBackfaces;
 
-struct VertexInput
-{
-	#include "common/vertexinput.hlsl"
-	float4 vColor : COLOR0 < Semantic( Color ); >;
-};
+	[Group( "Material" ), Srgb, When( "NewTexturePacking" ), InputWith( "BaseColor", "Material, 10/10", "None; Default( 1 )" ), InputWith( "FurNoise", "Fur, 20/10", "None; _fur; Default( 0.5 )" ),
+		Pack( "RGB: BaseColor; A: PreserveCoverage( FurNoise )", "BC7" )] Texture2D BaseColor;   // Both packings read albedo from RGB.
+	[Group( "Material" ), When( "NewTexturePacking" ), InputWith( "Normal", "Material, 10/20", "" ), Pack( "RGB: Normal", "DXT5" )] Texture2D Normal;
+	[Group( "Material" ), When( "NewTexturePacking" ), InputWith( "Roughness", "Material, 10/30", "None" ), InputWith( "Metalness", "Material, 10/40", "None; Default( 0 )" ),
+		InputWith( "AO", "Material, 10/50", "None; _ao; Default( 1 )" ), Pack( "R: Roughness; G: Metalness; B: AO", "DXT5" )] Texture2D RMA;
 
-struct PixelInput
-{
-	#include "common/pixelinput.hlsl"
-	float4 vColor : COLOR0;
-};
+	// Legacy masks and normals use sRGB views.
+	Texture2D FurNoise;
+	[Srgb, Source( "g_tNormal" )] Texture2D LegacyNormal;
+	[Srgb] Texture2D Roughness;
+	[Srgb] Texture2D Metalness;
+	[Srgb] Texture2D AO;
 
-VS
-{
-	#include "common/vertex.hlsl"
-	#include "procedural.hlsl"
+	[Group( "Material, 10/51" ), Range( 0, 1 )] float AOAmount = 0;
+	[Group( "Material, 10/52" ), Range( 0, 1 )] float NoiseAOAmount = 0;
 
-	float g_flWindFreq 	< Default( 0.36 ); Range( 0, 100 ); UiGroup( "Wind Displacement, 80/10" ); >;
-	float g_flWindNoise < Default( 0.36 ); Range( 0, 10 ); UiGroup( "Wind Displacement, 80/10" );  >;
-	float g_flWind 		< Default( 0.36 ); Range( 0, 100 ); UiGroup( "Wind Displacement, 80/30" ); >;
+	[Group( "Fur, 20/20" ), Range( 0, 64 )] float NoiseTiling = 1;
+	[Group( "Fur, 20/21" ), Range( 0, 1 )] float NoiseAlbedoMultiply = 0;
+	[Group( "Fur, 20/22" ), Range( 0, 1 )] float MinClipFudge = 0.01;
 
-	// Check this if vertex colors on your mesh were exported in sRGB color space. By default this isn't enabled.
-	// Keep in mind that alpha channel does not get converted, this affects only RGB channels.
-	bool g_bSrgbToLinearColorSpace < UiType( CheckBox); Default( 0 ); UiGroup( "Vertex Colors, 70/10" ); >;
-	
-	PixelInput MainVs( VertexInput v )
+	[Group( "Rim Lighting, 30/10" ), Color] float3 RimColour = float3( 0.25, 0.25, 0.25 );
+	[Group( "Rim Lighting, 30/20" ), Range( 0, 10 )] float RimPower = 0.84;
+	[Group( "Rim Lighting, 30/30" ), Range( 0.01, 1 )] float RimFudge = 0.01;
+	[Group( "Rim Lighting, 30/40" )] bool UseGeometryNormals = true;
+
+	[Group( "Wind Displacement, 80/10" ), Range( 0, 100 )] float WindFreq = 0.36;
+	[Group( "Wind Displacement, 80/10" ), Range( 0, 10 )] float WindNoise = 0.36;
+	[Group( "Wind Displacement, 80/30" ), Range( 0, 100 )] float Wind = 0.36;
+
+	// Convert exported sRGB vertex colours before interpolation. Alpha stays linear.
+	[Group( "Vertex Colors, 70/10" )] bool SrgbToLinearColorSpace = false;
+
+	// The alpha test's cutoff and edge strength, handed to the output in Evaluate
+	[Group( "Translucent" ), Range( 0.01, 0.99 )] float AlphaTestReference = 0.5;
+	[Group( "Translucent" ), Range( 0, 1 )] float AntiAliasedEdgeStrength = 1;
+	[Group( "Fog", 300 )] bool FogEnabled = true;
+
+	// The mesh's colour, made linear where the material says, and the strands moved by the wind's noise by its red
+	public void Vertex( inout WorldVertexInput v, inout Varyings values )
 	{
-		PixelInput i = ProcessVertex( v );
-
-		i.vColor = select( g_bSrgbToLinearColorSpace, float4( SrgbGammaToLinear( v.vColor.rgb ), v.vColor.a ), v.vColor );
-
-		float2 vNoiseUV = i.vTextureCoords.xy * g_flWindFreq + g_flTime * 0.025 * g_flWindNoise;
-		float flNoise = g_tBlueNoise.SampleLevel( g_sBilinearWrap, vNoiseUV, 0 ).r;
-
-		float flWindDisplacement = i.vColor.r * flNoise * g_flWind;
-
-		i.vPositionWs += flWindDisplacement;
-		i.vPositionPs = Position3WsToPs( i.vPositionWs );
-		
-		return FinalizeVertex( i );
+		if ( SrgbToLinearColorSpace ) values.Color.rgb = SrgbGammaToLinear( values.Color.rgb );
+		float2 noiseUv = v.Uv * WindFreq + v.Time * 0.025 * WindNoise;
+		float noise = v.BlueNoise.SampleLevel( FurBilinearWrap, noiseUv, 0 ).r;
+		v.Position += values.Color.r * noise * Wind;
 	}
-}
 
-PS
-{
-	#include "common/pixel.hlsl"
-
-	StaticCombo( S_NEW_TEXTURE_PACKING, F_NEW_TEXTURE_PACKING, Sys( ALL ) );
-
-	RenderState( CullMode, F_RENDER_BACKFACES ? NONE : DEFAULT );
-	
-	//
-	// This is split between legacy and new packing methods, by default it'll be old one so we don't break
-	// old materials that rely on this. However I highly encourage you to enable new packing, it's more sane
-	//
-	#if !S_NEW_TEXTURE_PACKING 
-		CreateInputTexture2D( FurNoise, Linear, 8, "None", "_color", ",0/,0/0", Default4( 1.00, 1.00, 1.00, 1.00 ) );
-		CreateInputTexture2D( BaseColor, Srgb, 8, "None", "_color", ",0/,0/0", Default4( 1.00, 1.00, 1.00, 1.00 ) );
-		CreateInputTexture2D( Normal, Srgb, 8, "None", "_color", ",0/,0/0", Default4( 1.00, 1.00, 1.00, 1.00 ) );
-		CreateInputTexture2D( Roughness, Srgb, 8, "None", "_color", ",0/,0/0", Default4( 1.00, 1.00, 1.00, 1.00 ) );
-		CreateInputTexture2D( Metalness, Srgb, 8, "None", "_color", ",0/,0/0", Default4( 1.00, 1.00, 1.00, 1.00 ) );
-		CreateInputTexture2D( AO, Srgb, 8, "None", "_color", ",0/,0/0", Default4( 1.00, 1.00, 1.00, 1.00 ) );
-
-		Texture2D g_tFurNoise < Channel( RGBA, Box( FurNoise ), Linear ); OutputFormat( DXT5 ); SrgbRead( False ); >;
-		Texture2D g_tBaseColor < Channel( RGBA, Box( BaseColor ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
-		Texture2D g_tNormal < Channel( RGBA, Box( Normal ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
-		Texture2D g_tRoughness < Channel( RGBA, Box( Roughness ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
-		Texture2D g_tMetalness < Channel( RGBA, Box( Metalness ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
-		Texture2D g_tAO < Channel( RGBA, Box( AO ), Srgb ); OutputFormat( DXT5 ); SrgbRead( True ); >;
-	#else
-		CreateInputTexture2D( BaseColor, Srgb, 8, "None", "_color", "Material, 10/10", Default( 1 ) );
-		CreateInputTexture2D( Normal, Linear, 8, "NormalizeNormals", "_normal", "Material, 10/20", Default3( 0.5, 0.5, 1.0 ) );
-		CreateInputTexture2D( Roughness, Linear, 8, "None", "_rough", "Material, 10/30", Default( 0.5 ) );
-		CreateInputTexture2D( Metalness, Linear, 8, "None", "_metal", "Material, 10/40", Default( 0 ) );
-		CreateInputTexture2D( AO, Linear, 8, "None", "_ao", "Material, 10/50", Default( 1 ) );
-		CreateInputTexture2D( FurNoise, Linear, 8, "None", "_fur", "Fur, 20/10", Default( 0.5 ) );
-
-		Texture2D g_tBaseColor < Channel( RGB, Box( BaseColor ), Srgb ); Channel( A, PreserveCoverage( FurNoise ), Linear ); OutputFormat( BC7 ); SrgbRead( true ); >; 
-		Texture2D g_tNormal < Channel( RGB, Box( Normal ), Linear ); OutputFormat( DXT5 ); SrgbRead( false ); >; 
-		Texture2D g_tRMA < 
-			Channel( R, Box( Roughness ), Linear );
-			Channel( G, Box( Metalness ), Linear ); 
-			Channel( B, Box( AO ), Linear );
-			OutputFormat( DXT5 ); 
-			SrgbRead( false ); 
-		>;
-	#endif
-	
-	float g_flAOAmount 		< UiGroup( "Material, 10/51" ); Default( 0 ); Range( 0, 1 ); >;
-	float g_flNoiseAOAmount < UiGroup( "Material, 10/52" ); Default( 0 ); Range( 0, 1 ); >;
-
-	float g_flNoiseTiling 			< UiGroup( "Fur, 20/20" ); Default( 1 ); Range( 0, 64 ); >;
-	float g_flNoiseAlbedoMultiply 	< UiGroup( "Fur, 20/21" ); Default( 0 ); Range( 0, 1 ); >;
-	float g_flMinClipFudge 			< UiGroup( "Fur, 20/22" ); Default( 0.01 ); Range( 0, 1 ); >;
-
-	float3 g_vRimColour			< UiType( Color ); UiGroup( "Rim Lighting, 30/10" ); Default3( 0.25, 0.25, 0.25 ); >;
-	float g_flRimPower 			< UiGroup( "Rim Lighting, 30/20" ); Default( 0.84 ); Range( 0, 10 ); >;
-	float g_flRimFudge 			< UiGroup( "Rim Lighting, 30/30" ); Default( 0.01 ); Range( 0.01, 1 ); >;
-	bool g_bUseGeometryNormals 	< UiType( CheckBox ); UiGroup( "Rim Lighting, 30/40" ); Default( 1 ); >;
-	
-	float4 MainPs( PixelInput i ) : SV_Target0
+	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
 	{
-		// Some initials
-		Material m = Material::Init( i.vPositionWithOffsetWs, i.vPositionSs );
-		float2 vScaledUV = i.vTextureCoords.xy * g_flNoiseTiling;
+		float2 scaledUv = i.Uv * NoiseTiling;
 
-		// 
-		// Sample textures
-		//
-		#if !S_NEW_TEXTURE_PACKING
-			float flFur = g_tFurNoise.Sample( g_sAniso, vScaledUV ).r; 
-			float3 vAlbedo = g_tBaseColor.Sample( g_sAniso, i.vTextureCoords.xy ).rgb; 
-			float3 vNormal = g_tNormal.Sample( g_sAniso, i.vTextureCoords.xy ).rgb; 
-			float3 vRMA; 
-			{
-				vRMA.r = g_tRoughness.Sample( g_sAniso, i.vTextureCoords.xy ).r;
-				vRMA.g = g_tMetalness.Sample( g_sAniso, i.vTextureCoords.xy ).r;
-				vRMA.b = g_tAO.Sample( g_sAniso, i.vTextureCoords.xy ).r;
-			}
-		#else
-			float flFur = g_tBaseColor.Sample( g_sAniso, vScaledUV ).a;
-			float3 vAlbedo = g_tBaseColor.Sample( g_sAniso, i.vTextureCoords.xy ).rgb;
-			float3 vNormal = g_tNormal.Sample( g_sAniso, i.vTextureCoords.xy ).rgb; 
-			float3 vRMA = g_tRMA.Sample( g_sAniso, i.vTextureCoords.xy ).rgb; 		
-		#endif
+		float fur;
+		float3 albedo = i.Sample( BaseColor, i.Uv ).rgb;
+		float3 normal;
+		float3 rma;
+		if ( NewTexturePacking )
+		{
+			fur = i.Sample( BaseColor, scaledUv ).a;
+			normal = i.Sample( Normal, i.Uv ).rgb;
+			rma = i.Sample( RMA, i.Uv ).rgb;
+		}
+		else
+		{
+			fur = i.Sample( FurNoise, scaledUv ).r;
+			normal = i.Sample( LegacyNormal, i.Uv ).rgb;
+			rma = float3( i.Sample( Roughness, i.Uv ).r, i.Sample( Metalness, i.Uv ).r, i.Sample( AO, i.Uv ).r );
+		}
 
-		// Ambient occlusion contributors 
-		vRMA.b = lerp( 1, vRMA.b, g_flAOAmount );
-		vRMA.b = lerp( vRMA.b, vRMA.b * flFur, g_flNoiseAOAmount );	
+		rma.b = lerp( 1, rma.b, AOAmount );
+		rma.b = lerp( rma.b, rma.b * fur, NoiseAOAmount );
 
-		// Process normals
-		vNormal = DecodeNormal( vNormal );
-		vNormal = TransformNormal( vNormal, i.vNormalWs, i.vTangentUWs, i.vTangentVWs ); 
+		float3 n = TransformNormal( DecodeNormal( normal ), i.Normal, i.TangentU, i.TangentV );
 
-		// Fresnel
-		float3 vFresnelNormalSrc = select( g_bUseGeometryNormals, i.vNormalWs, vNormal );
-		float flFresnel = pow( 1.0f - dot( vFresnelNormalSrc, CalculatePositionToCameraDirWs( m.WorldPosition ) ), g_flRimPower );
-		float3 vRimColour = g_vRimColour * saturate( flFresnel / g_flRimFudge );
+		float3 fresnelNormal = UseGeometryNormals ? i.Normal : n;
+		float fresnel = pow( 1.0 - dot( fresnelNormal, i.View ), RimPower );
+		float3 rim = RimColour * saturate( fresnel / RimFudge );
 
-		// Albedo AO multiply 
-		vAlbedo = lerp( vAlbedo, vAlbedo * flFur, g_flNoiseAlbedoMultiply );
-		vAlbedo += vRimColour;
+		albedo = lerp( albedo, albedo * fur, NoiseAlbedoMultiply );
+		albedo += rim;
+		albedo *= i.VertexTint.rgb;
 
-		// Albedo tint
-		vAlbedo *= i.vVertexColor.rgb;
+		o.Albedo = albedo;
+		o.Normal = n;
+		o.Roughness = rma.r;
+		o.Metalness = rma.g;
+		o.AmbientOcclusion = rma.b;
 
-		// Finish this by setting up material slots
-		m.Albedo = vAlbedo;
-		m.Normal = vNormal;
-		m.Roughness = vRMA.r;
-		m.Metalness = vRMA.g;
-		m.AmbientOcclusion = vRMA.b;
-		
-		// Fur alpha clipping
-		float flClipFudge = flFur * ( 1 - g_flMinClipFudge ) + g_flMinClipFudge;
-		flClipFudge = flClipFudge - i.vColor.r + 0.5;
-		m.Opacity = saturate( flClipFudge );
-		
-		// for some toolvis shit
-		m.WorldTangentU = i.vTangentUWs;
-		m.WorldTangentV = i.vTangentVWs;
-        m.TextureCoords = i.vTextureCoords.xy;
-		
-		return ShadingModelStandard::Shade( i, m );
+		// The strands: the noise against the mesh's red channel
+		float clipFudge = fur * ( 1 - MinClipFudge ) + MinClipFudge;
+		o.Opacity = saturate( clipFudge - i.Varyings.Color.r + 0.5 );
+		o.AlphaTestReference = AlphaTestReference;
+		o.AntiAliasedEdgeStrength = AntiAliasedEdgeStrength;
 	}
 }

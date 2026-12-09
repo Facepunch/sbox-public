@@ -1,0 +1,25 @@
+#ifndef UI_BLUR_HLSL
+#define UI_BLUR_HLSL
+
+// Both blur() and drop-shadow() pass the full blur value as sigma in mip-0 texels.
+// The downsample_cs filters and bilinear magnification give mip L a variance of (35/12) * 4^L - 11/4.
+
+float4 GaussianBlurTexture( Texture2D tex, SamplerState s, float2 uv, float sigma, float2 invTexDim )
+{
+	if ( sigma <= 0.05 ) return tex.SampleLevel( s, uv, 0 );
+
+	float var = sigma * sigma;
+	float lod = 0.5 * log2( max( ( var + 11.0 / 4.0 ) * ( 12.0 / 35.0 ), 1.0 ) );
+	if ( lod >= 1.0 )
+		return tex.SampleLevel( s, uv, lod );
+
+	// Blending the sharp base mip with mip 1 causes ghosting. Split the variance equally between diagonal taps and the
+	// filtered mip.
+	lod = max( ( 0.5 * var - 1.0 / 6.0 ) / 8.75, 0.0 );
+	float2 d = sigma * 0.7071 * invTexDim;
+
+	return 0.25 * ( tex.SampleLevel( s, uv + float2( -d.x, -d.y ), lod ) + tex.SampleLevel( s, uv + float2( d.x, -d.y ), lod )
+	              + tex.SampleLevel( s, uv + float2( -d.x,  d.y ), lod ) + tex.SampleLevel( s, uv + float2( d.x,  d.y ), lod ) );
+}
+
+#endif // UI_BLUR_HLSL

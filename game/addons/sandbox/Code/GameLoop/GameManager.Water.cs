@@ -40,6 +40,11 @@ public partial class WaterVolume : Component, Component.ITriggerListener
 
 			body.ApplyBuoyancy( waterPlane, Time.Delta );
 		}
+
+		if ( Objects.Count > 0 )
+		{
+			Objects.RemoveWhere( static x => !x.IsValid() );
+		}
 	}
 
 	bool _wasCamUnderwater;

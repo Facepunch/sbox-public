@@ -87,6 +87,10 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 
 	internal SdlWindow Window { get; set; }
 	SceneCamera _camera;
+
+	// The swap chain and target the window presents on Borealis.Vulkan
+	// and the camera drawing into it (which then only holds the background settings)
+	BorealisVulkanWindow _borealis;
 	SceneWorld _world;
 
 	/// <summary>
@@ -113,6 +117,15 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	/// The window this one hangs off, if it's a popup.
 	/// </summary>
 	internal virtual IPanelWindow ParentWindow => null;
+
+	/// <summary>
+	/// Preference storage supplied by the application hosting this window. Popups inherit it.
+	/// </summary>
+	internal CookieContainer ControlCookies
+	{
+		get => field ?? (ParentWindow as SurfaceWindow)?.ControlCookies;
+		set;
+	}
 
 	/// <summary>
 	/// The UI running in this window. Engine machinery - tool code wants <see cref="Root"/>.
@@ -539,7 +552,6 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 		_applyingFullscreen = true;
 		try
 		{
-			Window.Flush();
 			var desktop = Fullscreen && ExclusiveFullscreen ? SdlDisplay.GetDesktopMode( SdlDisplay.ForWindow( Handle ) ) : default;
 			if ( Window.SetFullscreen( Fullscreen, desktop.Width, desktop.Height, desktop.RefreshRate ) ) return true;
 			_fullscreenPending = true;
@@ -682,7 +694,18 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	/// Does this window's present wait for the display? Changing it takes effect at the start of the
 	/// window's next frame, when the swap chain is matched to the window.
 	/// </summary>
-	public bool VSync { get; set; }
+	public bool VSync
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+
+			// The swap chain's present mode follows, deferred while it holds an acquired image
+			_borealis?.SetVSync( value );
+		}
+	}
 
 	/// <summary>
 	/// Is the window maximized?
@@ -816,7 +839,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	/// </summary>
 	internal void CreateRenderer( string name, bool vsync )
 	{
-		Window.CreateSwapChain( name, SwapChainMultisample, vsync );
+		if ( RenderBackend.Default is BorealisVulkanRenderBackend borealis ) _borealis = new BorealisVulkanWindow( borealis, Window.Handle, vsync );
 
 		_world = new SceneWorld();
 
@@ -883,6 +906,9 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 
 		var window = Window;
 		Window = null;
+		var borealis = _borealis;
+		_borealis = null;
+		borealis?.ReleaseTarget();
 
 		if ( window is null )
 			return;
@@ -891,6 +917,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 		// which needs the window it presented to still there
 		EngineLoop.DisposeAtFrameEnd( new Sandbox.Utility.DisposeAction( () =>
 		{
+			borealis?.Dispose();
 			PanelWindowInput.DetachWindow( window.Handle );
 			window.Dispose();
 		} ) );
@@ -995,26 +1022,14 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 
 	/// <summary>
 	/// The icon in the title bar and on the taskbar button. The OS scales it, so 32 or 64 pixels
-	/// square is plenty; it's copied, so the bitmap can go afterwards.
+	/// square is plenty; it's copied, so the bitmap can go afterwards. Does nothing on macOS: windows
+	/// there have no icon and SDL would replace the app's Dock icon, which <see cref="SdlWindow"/> sets.
 	/// </summary>
 	public void SetIcon( Bitmap icon )
 	{
-		if ( Handle == IntPtr.Zero || icon is null ) return;
+		if ( icon is null || OperatingSystem.IsMacOS() ) return;
 
-		var pixels = icon.GetPixels32();
-
-		unsafe
-		{
-			fixed ( Color32* p = pixels )
-			{
-				// SDL_PIXELFORMAT_RGBA32 is byte-ordered RGBA on either endian.
-				var format = Sdl.PixelFormatRgba32;
-				var surface = Sdl.CreateSurfaceFrom( icon.Width, icon.Height, format, (IntPtr)p, icon.Width * 4 );
-				if ( surface == IntPtr.Zero ) return;
-				try { Sdl.SetWindowIcon( Handle, surface ); }
-				finally { Sdl.DestroySurface( surface ); }
-			}
-		}
+		Window?.SetIcon( icon );
 	}
 
 	/// <summary>
@@ -1080,6 +1095,23 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	{
 		if ( Handle == IntPtr.Zero ) return;
 		Sdl.FlashWindow( Handle, Sdl.FlashOperation.Cancel );
+	}
+
+	/// <summary>
+	/// Update the progress bar on this window's taskbar button.
+	/// </summary>
+	/// <param name="state">How to display progress. Use <see cref="TaskbarProgressState.None"/> to clear it.</param>
+	/// <param name="value">Fraction complete from 0 to 1, used for normal, paused and error states.</param>
+	public void SetTaskbarProgress( TaskbarProgressState state, float value = 0 )
+	{
+		if ( Handle == IntPtr.Zero ) return;
+
+		if ( !Sdl.SetWindowProgressState( Handle, state ) ) return;
+
+		if ( state is TaskbarProgressState.Normal or TaskbarProgressState.Paused or TaskbarProgressState.Error )
+		{
+			Sdl.SetWindowProgressValue( Handle, value );
+		}
 	}
 
 	/// <summary>

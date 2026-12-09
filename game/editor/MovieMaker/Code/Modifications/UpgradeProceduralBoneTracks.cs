@@ -9,7 +9,7 @@ namespace Editor.MovieMaker;
 
 [MovieModification( "Upgrade Procedural Bone Tracks",
 	Description = "Convert legacy procedural bone object tracks to IK-controllable tracks.",
-	Group = "Animation",
+	Group = "Skinned Model Renderer",
 	Icon = "upgrade" )]
 public class UpgradeProceduralBoneTracks : BlendModification
 {

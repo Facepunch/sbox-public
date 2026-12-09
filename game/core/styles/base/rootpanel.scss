@@ -56,6 +56,21 @@ IconPanel, i
 		overflow-y: scroll;
 	}
 
+	&.property-textarea
+	{
+		width: 100%;
+		min-width: 0;
+		height: 148px;
+		white-space: pre-wrap;
+		overflow-y: auto;
+
+		> .content-label
+		{
+			align-self: flex-start;
+			width: 100%;
+		}
+	}
+
 	.content-label,
 	.placeholder
 	{
@@ -263,7 +278,7 @@ IconPanel, i
 	overflow: hidden;
 	cursor: pointer;
 
-	// The row is the hit target; only the expander and the rename box take the mouse themselves
+	// Row controls opt into pointer events below.
 	> * { pointer-events: none; }
 
 	.tree-expander
@@ -278,6 +293,42 @@ IconPanel, i
 	&.has-children .tree-expander { opacity: 0.6; }
 	&.has-children .tree-expander:hover { opacity: 1; }
 	&.open .tree-expander { transform: rotate( 90deg ); }
+
+	.tree-checkbox
+	{
+		align-items: center;
+		gap: 6px;
+		padding: 4px;
+		margin-right: 4px;
+		cursor: pointer;
+		pointer-events: all;
+
+		.checkmark
+		{
+			width: 15px;
+			height: 15px;
+			font-size: 13px;
+			line-height: 12px;
+			text-align: center;
+			align-items: center;
+			border: 1px solid #79818c;
+			border-radius: 3px;
+			color: transparent;
+		}
+		&.checked, &.mixed
+		{
+			.checkmark
+			{
+				background-color: #3869a6;
+				border-color: #75a2d8;
+				color: white;
+			}
+		}
+		&:hover .checkmark, &:focus .checkmark
+		{
+			border-color: white;
+		}
+	}
 
 	.tree-icon
 	{

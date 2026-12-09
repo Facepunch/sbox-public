@@ -150,6 +150,16 @@ public static partial class Gizmo
 		/// <summary>
 		/// Multiple solid triangles
 		/// </summary>
+		public void SolidTriangles( ReadOnlySpan<Vector3> positions, Material material )
+		{
+			if ( positions.Length % 3 != 0 ) throw new ArgumentException( "Triangles require triples of vertices.", nameof( positions ) );
+			if ( positions.IsEmpty ) return;
+			var so = VertexObject( Graphics.PrimitiveType.Triangles, material );
+			foreach ( var position in positions )
+				so.Vertices.Add( new Vertex( position, Color ) );
+		}
+
+		/// <summary>Draw multiple solid triangles.</summary>
 		public void SolidTriangles( in IEnumerable<Triangle> triangles )
 		{
 			if ( !triangles.Any() ) return;

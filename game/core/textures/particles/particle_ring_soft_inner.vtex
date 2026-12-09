@@ -2,7 +2,7 @@
   "Images": null,
   "Sequences": [
     {
-      "Source": "textures/particles/particle_ring_soft_inner.psd",
+      "Source": "textures/particles/particle_ring_soft_inner.png",
       "IsLooping": false,
       "FlipBook": false,
       "Columns": 0,

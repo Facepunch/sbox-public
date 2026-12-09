@@ -65,7 +65,12 @@ public abstract partial class GameNetworkSystem : IDisposable
 	/// </summary>
 	internal virtual void GetHandoffSnapshot( ref SnapshotMsg msg ) => GetSnapshot( null, ref msg );
 
+	/// <summary>
+	/// Load the scene and objects supplied by the host.
+	/// </summary>
 	public virtual Task SetSnapshotAsync( SnapshotMsg data ) => Task.CompletedTask;
+
+	internal virtual Task LoadInitialSnapshotAsync( SnapshotMsg data, Func<bool> isCurrent ) => SetSnapshotAsync( data );
 
 	public virtual Task MountVPKs( Connection source, MountedVPKsResponse msg ) => Task.CompletedTask;
 
@@ -97,6 +102,11 @@ public abstract partial class GameNetworkSystem : IDisposable
 	/// Whether a snapshot of the game can be taken right now.
 	/// </summary>
 	internal virtual bool CanSnapshot => true;
+
+	/// <summary>
+	/// Whether the message creates, changes or destroys networked objects.
+	/// </summary>
+	internal virtual bool ChangesObjects( object msg ) => false;
 
 	/// <summary>
 	/// We're already the host; load the previous host's snapshot.
@@ -238,11 +248,13 @@ public abstract partial class GameNetworkSystem : IDisposable
 	public void AddHandler<T>( Action<T, Connection, Guid> handler )
 	{
 		NetworkSystem.AddHandler<T>( handler );
+		NetworkSystem.AddGameHandler<T>();
 	}
 
 	public void AddHandler<T>( Func<T, Connection, Guid, Task> handler )
 	{
 		NetworkSystem.AddHandler<T>( handler );
+		NetworkSystem.AddGameHandler<T>();
 	}
 
 	public void AddHandler<T>( Action<T, Connection> handler )

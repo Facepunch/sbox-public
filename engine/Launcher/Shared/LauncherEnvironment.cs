@@ -1,5 +1,7 @@
 using System;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
@@ -17,6 +19,12 @@ public static class LauncherEnvironment
 	/// </summary>
 	public static string ManagedDllPath { get; set; }
 
+	/// <summary>
+	/// ReadyToRun images of some of <see cref="ManagedDllPath"/>'s assemblies, compiled for this platform. Loaded in
+	/// place of the IL when they match it. bin/managed ships to every platform, so they can't replace the IL there.
+	/// </summary>
+	public static string ReadyToRunDllPath { get; set; }
+
 	public static string PlatformName
 	{
 		get
@@ -30,6 +38,35 @@ public static class LauncherEnvironment
 			return $"{platform}{architecture}";
 		}
 	}
+
+	/// <summary>
+	/// On macOS, become the copy of this executable in its app bundle (game/sbox-dev.app, which the build makes beside
+	/// game/sbox-dev) if there is one and this isn't it: Game Mode only engages for the executable of a bundle in the games
+	/// category. Same process, same arguments. Not under a debugger, which would lose the process.
+	/// </summary>
+	public static void RelaunchInAppBundle()
+	{
+		if ( !OperatingSystem.IsMacOS() || System.Diagnostics.Debugger.IsAttached ) return;
+
+		var executable = Environment.ProcessPath;
+		if ( executable is null || executable.Contains( ".app/Contents/MacOS/", StringComparison.Ordinal ) ) return;
+
+		var name = System.IO.Path.GetFileName( executable );
+		var bundled = System.IO.Path.Combine( System.IO.Path.GetDirectoryName( executable ), $"{name}.app", "Contents", "MacOS", name );
+		if ( !System.IO.File.Exists( bundled ) ) return;
+
+		// execv wants argv null terminated: the last element stays null
+		var args = Environment.GetCommandLineArgs();
+		var argv = new string[args.Length + 1];
+		argv[0] = bundled;
+		Array.Copy( args, 1, argv, 1, args.Length - 1 );
+		execv( bundled, argv );
+
+		// Only returns if it failed: carry on as this one
+	}
+
+	[DllImport( "libc", SetLastError = true )]
+	static extern int execv( string path, string[] argv );
 
 	public static void Init()
 	{
@@ -47,6 +84,7 @@ public static class LauncherEnvironment
 
 		// this exe is in the game folder
 		ManagedDllPath = $"{GamePath}/bin/managed/";
+		ReadyToRunDllPath = $"{GamePath}/bin/{PlatformName}/managed/";
 		var nativeDllPath = $"{GamePath}/bin/{PlatformName}/";
 
 		// make the game dir our current dir
@@ -104,26 +142,41 @@ public static class LauncherEnvironment
 
 	private static Assembly CurrentDomain_AssemblyResolve( object sender, ResolveEventArgs args )
 	{
-		var trim = args.Name.Split( ',' )[0];
-
-		var name = $"{ManagedDllPath}/{trim}.dll";
-
 		// dlls with resources inside appear as a different name
-		name = name.Replace( ".resources.dll", ".dll" );
+		var file = $"{args.Name.Split( ',' )[0]}.dll".Replace( ".resources.dll", ".dll" );
 
-		// Assembly names can come from untrusted code archives, never load from outside the managed folder
-		if ( string.IsNullOrEmpty( ManagedDllPath ) )
+		var il = InFolder( ManagedDllPath, file );
+		if ( il is null || !System.IO.File.Exists( il ) )
 			return null;
 
-		name = System.IO.Path.GetFullPath( name );
-		if ( !name.StartsWith( System.IO.Path.TrimEndingDirectorySeparator( System.IO.Path.GetFullPath( ManagedDllPath ) ) + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase ) )
+		var image = InFolder( ReadyToRunDllPath, file );
+		if ( image is not null && System.IO.File.Exists( image ) && ModuleVersionId( image ) == ModuleVersionId( il ) )
+			return Assembly.LoadFrom( image );
+
+		return Assembly.LoadFrom( il );
+	}
+
+	/// <summary>
+	/// The full path of <paramref name="file"/> in <paramref name="folder"/>, or null if that's outside it.
+	/// Assembly names can come from untrusted code archives, never load from outside our folders.
+	/// </summary>
+	private static string InFolder( string folder, string file )
+	{
+		if ( string.IsNullOrEmpty( folder ) )
 			return null;
 
-		if ( System.IO.File.Exists( name ) )
-		{
-			return Assembly.LoadFrom( name );
-		}
+		var path = System.IO.Path.GetFullPath( $"{folder}/{file}" );
+		var root = System.IO.Path.TrimEndingDirectorySeparator( System.IO.Path.GetFullPath( folder ) ) + System.IO.Path.DirectorySeparatorChar;
+		return path.StartsWith( root, StringComparison.OrdinalIgnoreCase ) ? path : null;
+	}
 
-		return null;
+	/// <summary>
+	/// A ReadyToRun image keeps its IL's module version id, so a different one is an image of an older build.
+	/// </summary>
+	private static Guid ModuleVersionId( string path )
+	{
+		using var pe = new PEReader( System.IO.File.OpenRead( path ) );
+		var metadata = pe.GetMetadataReader();
+		return metadata.GetGuid( metadata.GetModuleDefinition().Mvid );
 	}
 }

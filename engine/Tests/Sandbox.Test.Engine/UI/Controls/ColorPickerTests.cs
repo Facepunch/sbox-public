@@ -214,9 +214,12 @@ public class ColorPickerTests
 		prefix.Box.Rect = new Rect( 0, 0, 20, 20 );
 		root.MousePos = new Vector2( 10, 10 );
 		MouseEvent( entry, "onmousedown" );
-		root.MousePos = new Vector2( 1010, 10 );
-		MouseEvent( entry, "onmousemove" );
+		Assert.IsTrue( entry.HasMouseCapture );
+		entry.DispatchEventImmediate( new MousePanelEvent( "onmousemove", entry, "none" ) { MouseDelta = new Vector2( 1000, 0 ) } );
+		MouseEvent( entry, "onmouseup", "mouseright" );
+		Assert.IsTrue( entry.HasMouseCapture );
 		MouseEvent( entry, "onmouseup" );
+		Assert.IsFalse( entry.HasMouseCapture );
 
 		Assert.AreNotEqual( original, target.Colour );
 		Assert.AreEqual( count, saved.Children.OfType<ColorSwatch>().Count() );

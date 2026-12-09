@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <VersionPrefix>1.0.1</VersionPrefix>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -24,7 +24,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Sandbox.Engine\Sandbox.Engine.csproj" />
-    <ProjectReference Include="..\Sandbox.Event\Sandbox.Event.csproj" />
     <ProjectReference Include="..\Sandbox.Services\Sandbox.Services.csproj" />
   </ItemGroup>
 

@@ -27,6 +27,7 @@ internal class BaseParser
 	protected Stack<string> fileStack = new();
 	protected bool Finished;
 	protected List<string> Attributes = [];
+	protected string Location { get; private set; }
 	private StringBuilder fullText;
 
 	public void Parse( Definition definition, string text, string filename )
@@ -36,20 +37,23 @@ internal class BaseParser
 		fileStack.Push( filename );
 
 		ParseText( text );
+		CleanupFinishedSubParsers();
+		if ( subParser.Count != 0 )
+			throw new InvalidDataException( $"{Location}: Missing closing brace." );
+
 		definition.FullText = fullText.ToString();
 	}
 
 	private void ParseText( string text )
 	{
-		foreach ( string line in text.Split( ['\n', '\r'], StringSplitOptions.RemoveEmptyEntries ) )
+		using var reader = new StringReader( text );
+		int lineNumber = 0;
+		while ( reader.ReadLine() is { } line )
 		{
-			if ( string.IsNullOrWhiteSpace( line ) )
-			{
-				continue;
-			}
-
-			// Skip comment lines
-			if ( line.TrimStart().StartsWith( "//", StringComparison.Ordinal ) )
+			lineNumber++;
+			var parser = ActiveParser();
+			if ( parser is not BodyParser { InsideDelimitedText: true } &&
+				(string.IsNullOrWhiteSpace( line ) || line.TrimStart().StartsWith( "//", StringComparison.Ordinal )) )
 			{
 				continue;
 			}
@@ -58,7 +62,15 @@ internal class BaseParser
 			// copying every preceding line again for each line in the include tree.
 			fullText.Append( line ).Append( '\n' );
 
-			SubParseLine( line );
+			try
+			{
+				parser.Location = Location = $"{fileStack.Peek()}({lineNumber})";
+				parser.ParseLine( line );
+			}
+			catch ( FormatException e )
+			{
+				throw new InvalidDataException( $"{fileStack.Peek()}({lineNumber}): {e.Message}", e );
+			}
 		}
 	}
 
@@ -70,17 +82,10 @@ internal class BaseParser
 		}
 	}
 
-	public void SubParseLine( string line )
+	private BaseParser ActiveParser()
 	{
 		CleanupFinishedSubParsers();
-
-		if ( subParser.Count > 0 )
-		{
-			subParser.Peek().SubParseLine( line );
-			return;
-		}
-
-		ParseLine( line );
+		return subParser.TryPeek( out var child ) ? child.ActiveParser() : this;
 	}
 
 	public virtual void ParseLine( string line )
@@ -104,7 +109,7 @@ internal class BaseParser
 			}
 		}
 
-		Log.Warning( $"Unhandled Line \"{line}\" in \"{fileStack.Peek()}\"" );
+		throw new FormatException( $"Unrecognized declaration: {line.Trim()}" );
 	}
 
 	/// <summary>

@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Security Light Mount",
       "Type": "model",
@@ -17,7 +17,6 @@
       "PackageReferences": null,
       "EditorReferences": null,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/security_light/security_light_mount.vmdl",
         "Summary": "",
         "Description": "",
         "Public": true

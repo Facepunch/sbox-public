@@ -1,7 +1,7 @@
 ﻿
-native enum Qt::AspectRatioMode is Qt.AspectRatioMode;
-native enum Qt::TransformationMode is Qt.TransformationMode;
-native enum QImage::Format is Qt.QImageFormat;
+native enum Qt::AspectRatioMode as Qt.AspectRatioMode;
+native enum Qt::TransformationMode as Qt.TransformationMode;
+native enum QImage::Format as Qt.QImageFormat;
 
 native class QPixmap as Native.QPixmap
 {

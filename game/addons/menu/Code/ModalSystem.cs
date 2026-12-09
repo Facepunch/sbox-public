@@ -29,6 +29,11 @@ public class ModalSystem : IModalSystem
 		if ( Root?.WantsMouse ?? false )
 			return true;
 
+		// The mouse stays free while a game's player card is up, so it can be used once the game's put away what it
+		// was opened from (a scoreboard, held open on a key)
+		if ( PlayerCardOpen )
+			return true;
+
 		return OpenModals.Any( x => x.WantsMouseInput() );
 	}
 
@@ -246,6 +251,12 @@ public class ModalSystem : IModalSystem
 	/// </summary>
 	public void PauseMenu()
 	{
+		if ( PlayerCardOpen )
+		{
+			ClosePlayerCard();
+			return;
+		}
+
 		OpenModals.RemoveAll( x => !x.IsValid() );
 
 		if ( OpenModals.Any() )
@@ -264,6 +275,29 @@ public class ModalSystem : IModalSystem
 	public void Player( SteamId steamid, string page = "" )
 	{
 		Shelve( new PlayerModal { Page = page, SteamId = steamid } );
+	}
+
+	/// <summary>
+	/// The card a game asked for (<see cref="Game.Overlay.ShowPlayerCard"/>), over the game on the overlay.
+	/// </summary>
+	MenuProject.MenuUI.Popups.FriendCard _playerCard;
+
+	bool PlayerCardOpen => _playerCard.IsValid() && !_playerCard.IsDeleting;
+
+	public void PlayerCard( SteamId steamid, Vector2 position )
+	{
+		ClosePlayerCard();
+
+		if ( !MenuOverlay.Instance.IsValid() ) return;
+
+		// Under the cursor - flipped above it, and kept on screen, when there's no room below
+		_playerCard = MenuProject.MenuUI.Popups.FriendCard.Show( MenuOverlay.Instance, new Friend( steamid ), Sandbox.UI.Popup.PositionMode.BelowLeft, 0, anchor: new Rect( position, 0 ) );
+	}
+
+	public void ClosePlayerCard()
+	{
+		if ( _playerCard.IsValid() ) _playerCard.Delete();
+		_playerCard = null;
 	}
 
 	public void News( Sandbox.Services.News news )
@@ -300,6 +334,24 @@ public class ModalSystem : IModalSystem
 		};
 
 		Push( _notice );
+	}
+
+	/// <summary>
+	/// A long text to read, such as a license - a notice that's wider, its text scrolling in a fixed width face.
+	/// </summary>
+	public void TextNotice( string title, string text )
+	{
+		var modal = new QuestionModal
+		{
+			Title = title,
+			Message = text,
+			ConfirmText = "#menu.common.ok",
+			CancelText = null
+		};
+
+		modal.AddClass( "text" );
+
+		Push( modal );
 	}
 
 	/// <summary>
@@ -373,11 +425,6 @@ public class ModalSystem : IModalSystem
 	public void BenchmarkResults( Guid batchId, IReadOnlyList<BenchmarkTestSummary> summaries )
 	{
 		Shelve( new BenchmarkResultModal( batchId, summaries ) );
-	}
-
-	public void Report( string packageIdent )
-	{
-		Push( new ReportModal { PackageIdent = packageIdent } );
 	}
 
 	public void Open( Panel modal )

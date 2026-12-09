@@ -9,7 +9,7 @@ public class PainterPanelTest
 	[TestMethod]
 	public void TextClippedBackgroundDrawsTheBorderOnce()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics to rasterize the text mask." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics to rasterize the text mask." );
 
 		var root = new RootPanel { PanelBounds = new Rect( 0, 0, 400, 300 ) };
 		var panel = root.AddChild<Panel>();
@@ -38,9 +38,47 @@ public class PainterPanelTest
 	}
 
 	[TestMethod]
+	public void TextMaskSurvivesTrialWidthAndRedrawsForNewText()
+	{
+		TestGraphics.Require();
+
+		var root = new RootPanel { PanelBounds = new Rect( 0, 0, 400, 300 ) };
+		var row = root.AddChild<Panel>();
+		row.Style.Width = 90;
+		var label = row.AddChild<Label>();
+		label.Style.Set( "min-width: 180px; height: 28px; font-family: Arial; font-size: 16px; background-clip: text;" );
+		label.Text = "12";
+		try
+		{
+			root.Layout();
+			var box = label.Box.RectInner;
+			Assert.IsTrue( label.GetTextMask( out var mask, out _ ) );
+			Assert.IsTrue( mask.GetPixels().Any( pixel => pixel.a > 0 ) );
+
+			// A redraw can reuse the same texture object. Clear its pixels so a redraw is observable.
+			mask.Clear( Color.Transparent );
+			row.Style.Width = 89;
+			root.Layout();
+			Assert.AreEqual( box, label.Box.RectInner );
+			Assert.IsTrue( label.GetTextMask( out mask, out _ ) );
+			Assert.IsFalse( mask.GetPixels().Any( pixel => pixel.a > 0 ), "Measuring at a new width redrew the cached mask." );
+
+			label.Text = "21";
+			root.Layout();
+			Assert.AreEqual( box, label.Box.RectInner );
+			Assert.IsTrue( label.GetTextMask( out mask, out _ ) );
+			Assert.IsTrue( mask.GetPixels().Any( pixel => pixel.a > 0 ), "Changing the text must redraw the mask." );
+		}
+		finally
+		{
+			root.Delete( true );
+		}
+	}
+
+	[TestMethod]
 	public void TextClippedBackgroundKeepsTheTextStroke()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics to rasterize the text mask." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics to rasterize the text mask." );
 
 		var root = new RootPanel { PanelBounds = new Rect( 0, 0, 400, 300 ) };
 		var panel = root.AddChild<Panel>();
@@ -58,6 +96,46 @@ public class PainterPanelTest
 			Assert.AreEqual( 2, instances.Count( x => x.BackgroundClip == (int)BackgroundClip.Text ), "The panel and the label each fill the text" );
 			Assert.IsTrue( stroke >= 0 && lastStroke < fill, "The stroke draws once, under both clipped fills" );
 			Assert.IsFalse( instances.Any( x => x.Color == Color.White ), "The glyph fill colour is replaced by the background" );
+		}
+		finally
+		{
+			root.Delete( true );
+		}
+	}
+
+	/// <summary>
+	/// A text-clipped background finds its labels without allocating, however deep they are: it runs every frame the panel
+	/// paints, and walking the subtree through Descendants made an enumerator per panel (Dark Descent's menu, 48 KB a frame).
+	/// </summary>
+	[TestMethod]
+	public void TextClippedBackgroundAllocatesNothingPerPanel()
+	{
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics to rasterize the text mask." );
+
+		var root = new RootPanel { PanelBounds = new Rect( 0, 0, 400, 300 ) };
+		var panel = root.AddChild<Panel>();
+		panel.Style.Set( "position: absolute; left: 40px; top: 30px; width: 200px; height: 80px; background-color: red;" );
+		var parent = panel;
+		for ( int i = 0; i < 64; i++ ) parent = parent.AddChild<Panel>();
+		var label = parent.AddChild<Label>();
+		label.Style.Set( "font-family: Arial; font-size: 24px;" );
+		label.Text = "Deep";
+		try
+		{
+			long Allocated()
+			{
+				root.Layout();
+				PanelDrawSnapshot.Build( root );
+				PanelDrawSnapshot.Build( root );
+				var before = GC.GetAllocatedBytesForCurrentThread();
+				PanelDrawSnapshot.Build( root );
+				return GC.GetAllocatedBytesForCurrentThread() - before;
+			}
+
+			var plain = Allocated();
+			panel.Style.Set( "background-clip: text;" );
+			var clipped = Allocated();
+			Assert.IsTrue( clipped - plain < 1024, $"{clipped - plain} bytes more to fill one label through 64 panels" );
 		}
 		finally
 		{

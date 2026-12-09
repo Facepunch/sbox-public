@@ -61,6 +61,7 @@ internal sealed class SnapshotCapture
 			Time = Snapshot.Time,
 			SceneData = SceneJson.Value,
 			BlobData = SceneBlobs?.Value ?? Snapshot.BlobData,
+			BlobSources = Snapshot.BlobSources,
 			GameObjectSystems = Snapshot.GameObjectSystems,
 			NetworkObjects = new List<object>( Snapshot.NetworkObjects.Count )
 		};

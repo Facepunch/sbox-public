@@ -13,16 +13,6 @@ internal sealed class LocalPackage : Package
 	public string ContentPath => Project.GetAssetsPath();
 
 	/// <summary>
-	/// The path to this project's code
-	/// </summary>
-	public string CodePath => Project.GetCodePath();
-
-	/// <summary>
-	/// The path to this project's localization files
-	/// </summary>
-	public string LocalizationPath => Project.GetLocalizationPath();
-
-	/// <summary>
 	/// True if this package is shipped with the game - so everyone should have it
 	/// </summary>
 	public bool IsBuiltIn => Project.IsBuiltIn;
@@ -35,6 +25,8 @@ internal sealed class LocalPackage : Package
 
 	public Compiler Compiler => Project.Compiler;
 	public Compiler EditorCompiler => Project.EditorCompiler;
+
+	internal IReadOnlyList<string> MenuBackgrounds { get; private set; }
 
 	/// <summary>
 	/// Create the local package and read its presentation from the project.
@@ -55,7 +47,7 @@ internal sealed class LocalPackage : Package
 
 	internal override IEnumerable<string> EnumerateInstallDependencies()
 	{
-		if ( Project.Config.Type is "game" or "addon" )
+		if ( Project.Config.Type is "game" or "addon" or "mount" )
 		{
 			foreach ( var library in Project.Libraries.Where( x => x.HasCodePath() || x.HasEditorPath() ) )
 			{
@@ -85,22 +77,33 @@ internal sealed class LocalPackage : Package
 			Summary = text.Split( '\n', 2 )[0].TrimEnd( '\r' );
 		}
 
-		Thumb = PresentationImage( "presentation/thumb-square.png" );
-		ThumbWide = PresentationImage( "presentation/thumb-wide.png" ) ?? Thumb;
-		ThumbTall = PresentationImage( "presentation/thumb-tall.png" ) ?? Thumb;
+		Thumb = PresentationPath( "presentation/thumb-square.png" );
+		ThumbWide = PresentationPath( "presentation/thumb-wide.png" ) ?? Thumb;
+		ThumbTall = PresentationPath( "presentation/thumb-tall.png" ) ?? Thumb;
 		VideoThumb = null;
-		Screenshots = (files?.FindFile( "presentation/screenshots" ) ?? [])
-			.Where( x => System.IO.Path.GetExtension( x ).ToLowerInvariant() is ".png" or ".jpg" or ".gif" or ".webp" or ".svg" )
-			.Order( StringComparer.OrdinalIgnoreCase )
-			.Select( x => PresentationImage( $"presentation/screenshots/{x}" ) )
+		Screenshots = ReadPresentationFiles( "presentation/screenshots" )
 			.Select( x => new Screenshot { Url = x, Thumb = x } )
 			.ToArray();
+		MenuBackgrounds = ReadPresentationFiles( "presentation/backgrounds", preferVideos: true ).ToArray();
+	}
+
+	IEnumerable<string> ReadPresentationFiles( string folder, bool preferVideos = false )
+	{
+		var files = Project.FileSystem?.FindFile( folder ).ToArray() ?? [];
+		var useVideos = preferVideos && files.Any( x => x.EndsWith( ".mp4", StringComparison.OrdinalIgnoreCase ) );
+
+		return files.Where( x => useVideos
+				? x.EndsWith( ".mp4", StringComparison.OrdinalIgnoreCase )
+				: System.IO.Path.GetExtension( x ).ToLowerInvariant() is ".png" or ".jpg" or ".gif" or ".webp" or ".svg" )
+			.Order( StringComparer.OrdinalIgnoreCase )
+			.Select( x => PresentationPath( $"{folder}/{x}" ) )
+			.Where( x => x is not null );
 	}
 
 	/// <summary>
-	/// Qualify artwork by project so two addons can use the same image filenames.
+	/// Qualify artwork by project so two addons can use the same filenames.
 	/// </summary>
-	string PresentationImage( string path )
+	string PresentationPath( string path )
 	{
 		if ( Project.FileSystem?.FileExists( path ) != true ) return null;
 

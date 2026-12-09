@@ -1,0 +1,115 @@
+@import "editor.scss";
+
+.scene-compile
+{
+	flex-direction: column;
+
+	.sidebar
+	{
+		width: 295px;
+		padding: 16px;
+		gap: 8px;
+		overflow-y: auto;
+	}
+
+	.scene-name
+	{
+		font-size: 20px;
+		font-weight: 600;
+	}
+
+	.heading
+	{
+		font-weight: 600;
+	}
+
+	.advanced, .steps, .log
+	{
+		flex-direction: column;
+	}
+
+	.advanced
+	{
+		align-items: flex-start;
+		padding: 18px;
+		gap: 8px;
+		overflow-y: auto;
+
+		.description
+		{
+			margin-bottom: 10px;
+			flex-shrink: 0;
+			white-space: normal;
+		}
+
+		.form
+		{
+			width: 100%;
+			max-width: 520px;
+			gap: 4px;
+		}
+
+		.flatbutton
+		{
+			align-self: flex-start;
+		}
+	}
+
+	.stage
+	{
+		align-items: center;
+		gap: 4px;
+
+		.checkbox
+		{
+			flex: 1;
+			min-width: 0;
+		}
+	}
+
+	.steps
+	{
+		gap: 4px;
+		flex-shrink: 0;
+	}
+
+	.steps.locked, .checkbox.unavailable, .iconbutton.disabled
+	{
+		pointer-events: none;
+		opacity: 0.55;
+	}
+
+	.field .textentry
+	{
+		width: 72px;
+	}
+
+	.diagnostics .treeview
+	{
+		flex-grow: 1;
+	}
+
+	.log
+	{
+		flex: 1;
+		min-width: 0;
+		min-height: 0;
+		padding: 10px;
+		overflow-y: auto;
+		scrollbar-width: thin;
+		scrollbar-gutter: stable;
+
+		.line
+		{
+			font-family: Consolas;
+			font-size: 12px;
+			flex-shrink: 0;
+			white-space: pre-wrap;
+		}
+	}
+
+	.footer
+	{
+		padding: 8px 16px;
+	}
+}

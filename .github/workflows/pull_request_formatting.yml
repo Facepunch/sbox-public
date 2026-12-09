@@ -1,8 +1,8 @@
 name: Formatting
 
+# Every base branch: master, and the Steam branches mirrored beside it
 on:
   pull_request:
-    branches: [ master ]
 
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Format
         run: dotnet run --project .\engine\Tools\SboxBuild\SboxBuild.csproj -- format --verify

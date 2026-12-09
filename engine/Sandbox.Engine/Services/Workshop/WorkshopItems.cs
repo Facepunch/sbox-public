@@ -17,17 +17,26 @@ internal sealed class WorkshopItems
 
 	internal struct ItemInfo
 	{
+		// The index is part of the WorkshopItems wire format. Keep the original order.
+		static readonly string[] WireTypeNames = ["map", "game", "addon"];
+
 		internal ulong Id;
-		internal Workshop.ItemType Type;
+		int typeIndex;
 		internal long Version;
 		internal bool ResourcesReady;
+
+		internal string TypeName
+		{
+			readonly get => (uint)typeIndex < WireTypeNames.Length ? WireTypeNames[typeIndex] : null;
+			init => typeIndex = Array.IndexOf( WireTypeNames, value );
+		}
 	}
 
 	sealed class Item
 	{
 		internal Task<WorkshopFileSystem> Install;
 		internal CancellationTokenSource Cancellation;
-		internal Workshop.ItemType Type;
+		internal string TypeName;
 		internal bool ResourcesLoaded;
 		internal bool Failed;
 		internal int Requirements;
@@ -42,7 +51,16 @@ internal sealed class WorkshopItems
 
 	internal WorkshopItems( Func<ulong, CancellationToken, Task<WorkshopFileSystem>> createMount = null )
 	{
-		this.createMount = createMount ?? (( id, token ) => WorkshopFileSystem.OpenAsync( id, $"Workshop item {id}", token ));
+		this.createMount = createMount ?? OpenAsync;
+	}
+
+	/// <summary>
+	/// Mounts an item under its Workshop title, so its download shows what it is.
+	/// </summary>
+	internal static async Task<WorkshopFileSystem> OpenAsync( ulong id, CancellationToken token )
+	{
+		var title = (await Storage.GetItemAsync( id, token ))?.Title ?? $"Workshop item {id}";
+		return await WorkshopFileSystem.OpenAsync( id, title, token );
 	}
 
 	/// <summary>
@@ -61,11 +79,142 @@ internal sealed class WorkshopItems
 		!items.TryGetValue( entry.Read<ItemInfo>().Id, out var item ) || item.Failed || item.Mount is null );
 
 	/// <summary>
+	/// Mounts all enabled startup addons first, then loads and publishes all of their scripts and resources
+	/// together so CLR assembly crystallization and TypeLibrary registration happen once for the batch.
+	/// </summary>
+	internal async Task LoadAddonsAsync( Storage.QueryItem[] addons, CancellationToken token )
+	{
+		ThreadSafe.AssertIsMainThread();
+		if ( addons is null || addons.Length == 0 )
+		{
+			return;
+		}
+
+		bool publish = Networking.IsHost;
+		bool loadResources = !Networking.IsClient;
+		var mounted = new List<(Item Item, ItemInfo Requirement)>( addons.Length );
+		bool committed = false;
+
+		var sessionToken = cancellation.Token;
+		using var linkedBatch = CancellationTokenSource.CreateLinkedTokenSource( token, sessionToken );
+		var batchToken = linkedBatch.Token;
+		using var preparationCancellation = CancellationTokenSource.CreateLinkedTokenSource( batchToken );
+		var preparation = loadResources ? TryPrepareAddonScripts( addons, preparationCancellation.Token ) : null;
+
+		try
+		{
+			for ( int i = 0; i < addons.Length; i++ )
+			{
+				var addon = addons[i];
+				if ( addon is null || addon.Id == 0 )
+				{
+					continue;
+				}
+
+				var requirement = new ItemInfo { Id = addon.Id, TypeName = "addon" };
+				if ( await InstallItemRequirementAsync( requirement, publish, batchToken ) is { } item )
+				{
+					mounted.Add( (item, requirement) );
+				}
+			}
+
+			if ( loadResources && mounted.Count > 0 )
+			{
+				var mountedItems = new Item[mounted.Count];
+				for ( int i = 0; i < mounted.Count; i++ )
+				{
+					mountedItems[i] = mounted[i].Item;
+				}
+
+				await LoadResourcesBatchAsync( mountedItems, batchToken, preparation, reloadSymlinks: true );
+			}
+
+			batchToken.ThrowIfCancellationRequested();
+			if ( publish )
+			{
+				foreach ( var (item, requirement) in mounted )
+				{
+					var updated = requirement;
+					updated.Version = item.Mount.Version;
+					updated.ResourcesReady = true;
+					StringTable.Set( updated.Id.ToString( CultureInfo.InvariantCulture ), updated );
+				}
+			}
+
+			committed = true;
+		}
+		catch ( OperationCanceledException ) when ( batchToken.IsCancellationRequested )
+		{
+			if ( publish ) throw;
+		}
+		catch ( Exception e )
+		{
+			foreach ( var (item, _) in mounted )
+			{
+				if ( !item.ResourcesLoaded )
+				{
+					item.Failed = true;
+				}
+			}
+
+			Log.Warning( e, "Couldn't load Workshop addon batch" );
+		}
+		finally
+		{
+			preparationCancellation.Cancel();
+
+			if ( publish && !committed )
+			{
+				foreach ( var (item, requirement) in mounted )
+				{
+					RollbackRequirement( item, requirement.Id );
+				}
+			}
+		}
+	}
+
+	static readonly ProfileScope CpuPrepareScripts = new( "WorkshopItems.PrepareAddonScripts" );
+	static readonly ProfileScope CpuMountItem = new( "WorkshopItems.MountItem" );
+	static readonly ProfileScope CpuReloadSymlinks = new( "WorkshopItems.ReloadSymlinkedResources" );
+
+	private static Task<ScriptSystem.PreparedScriptFiles> TryPrepareAddonScripts( Storage.QueryItem[] addons, CancellationToken token )
+	{
+		using var cpu = CpuPrepareScripts.Start();
+		try
+		{
+			var scripts = Engine.GlobalContext.Game.ExistingScripting;
+			if ( scripts is null || token.IsCancellationRequested || addons.Length == 0 ) return null;
+
+			var folders = new List<string>( addons.Length );
+			for ( int i = 0; i < addons.Length; i++ )
+			{
+				var item = addons[i];
+				if ( item is null || item.Id == 0 ) continue;
+
+				var info = Storage.GetInstallInfo( item.Id );
+				if ( info is not { IsInstalled: true, IsDownloading: false } || info.NeedsDownload( item ) )
+				{
+					return null;
+				}
+
+				folders.Add( info.InstallFolder );
+			}
+
+			return folders.Count > 0 ? scripts.PrepareInstalledAddonsAsync( folders, token ) : null;
+		}
+		catch ( Exception e ) when ( e is not OutOfMemoryException )
+		{
+			return null;
+		}
+	}
+
+	/// <summary>
 	/// Loads an item on the host, publishing its scripts before marking its resources ready for clients.
 	/// </summary>
-	internal async Task<WorkshopFileSystem> LoadAsync( ulong id, Workshop.ItemType type, CancellationToken token = default )
+	internal async Task<WorkshopFileSystem> LoadAsync( ulong id, string typeName, CancellationToken token = default )
 	{
-		return await InstallAsync( id, type, publish: Networking.IsHost, loadResources: !Networking.IsClient, token ) ? Get( id ) : null;
+		var requirement = new ItemInfo { Id = id, TypeName = typeName };
+		return await InstallAsync( requirement, publish: Networking.IsHost, loadResources: !Networking.IsClient, token ) ? Get( id ) : null;
 	}
 
 	/// <summary>
@@ -78,12 +227,12 @@ internal sealed class WorkshopItems
 		WorkshopFileSystem mount;
 		if ( client )
 		{
-			if ( !items.TryGetValue( id, out var item ) || item.Type != Workshop.ItemType.Map ) return default;
+			if ( !items.TryGetValue( id, out var item ) || item.TypeName != "map" ) return default;
 			mount = await item.Install.WaitAsync( token );
 		}
 		else
 		{
-			mount = await LoadAsync( id, Workshop.ItemType.Map, token );
+			mount = await LoadAsync( id, "map", token );
 		}
 		if ( mount is null || Get( id ) != mount ) return default;
 
@@ -136,15 +285,21 @@ internal sealed class WorkshopItems
 	/// </summary>
 	internal Task<bool> InstallAsync( StringTable.Entry entry, bool loadResources = false )
 	{
-		var info = entry.Read<ItemInfo>();
-		return InstallAsync( info.Id, info.Type, publish: false, loadResources, default );
+		return InstallAsync( entry.Read<ItemInfo>(), publish: false, loadResources, default );
 	}
 
-	async Task<bool> InstallAsync( ulong id, Workshop.ItemType type, bool publish, bool loadResources, CancellationToken token )
+	/// <summary>
+	/// Acquires a requirement for one item and waits for its files to mount without loading resources yet.
+	/// </summary>
+	private async Task<Item> InstallItemRequirementAsync( ItemInfo requirement, bool publish, CancellationToken token )
 	{
 		ThreadSafe.AssertIsMainThread();
+		var id = requirement.Id;
+		var typeName = requirement.TypeName;
 		ArgumentOutOfRangeException.ThrowIfZero( id );
 		token.ThrowIfCancellationRequested();
+		if ( typeName is null ) return null;
+
 		var key = id.ToString( CultureInfo.InvariantCulture );
 
 		if ( !items.TryGetValue( id, out var item ) )
@@ -152,45 +307,97 @@ internal sealed class WorkshopItems
 			item = new Item
 			{
 				Cancellation = CancellationTokenSource.CreateLinkedTokenSource( cancellation.Token ),
-				Type = type,
+				TypeName = typeName,
 				MountedInto = FileSystem.Mounted
 			};
 			item.Install = InstallItemAsync( item, id, item.Cancellation.Token );
 			items.Add( id, item );
 		}
 
-		if ( item.Type != type )
+		if ( item.TypeName != typeName )
 		{
-			Log.Warning( $"Workshop item {id} is already required as {item.Type}, not {type}." );
-			return false;
+			Log.Warning( $"Workshop item {id} is already required as {item.TypeName}, not {typeName}." );
+			return null;
 		}
 
 		using var linked = CancellationTokenSource.CreateLinkedTokenSource( token, item.Cancellation.Token );
-		token = linked.Token;
+		var linkedToken = linked.Token;
 		if ( publish && !StringTable.Entries.ContainsKey( key ) )
-			StringTable.Set( key, new ItemInfo { Id = id, Type = type } );
+			StringTable.Set( key, requirement );
 
 		if ( publish ) item.Requirements++;
+
+		bool mounted = false;
+		try
+		{
+			await item.Install.WaitAsync( linkedToken );
+			mounted = true;
+			return item;
+		}
+		catch ( OperationCanceledException ) when ( linkedToken.IsCancellationRequested )
+		{
+			if ( publish ) throw;
+			return null;
+		}
+		catch ( Exception e )
+		{
+			item.Failed = true;
+			Log.Warning( e, $"Couldn't load Workshop item {id}" );
+			return null;
+		}
+		finally
+		{
+			if ( publish && !mounted )
+			{
+				RollbackRequirement( item, id );
+			}
+		}
+	}
+
+	private void RollbackRequirement( Item item, ulong id )
+	{
+		// A cancelled old session must not remove an entry from the next game.
+		if ( items.TryGetValue( id, out var current ) && ReferenceEquals( item, current ) )
+		{
+			RemoveRequirement( id );
+			if ( item.Requirements == 0 && !item.Install.IsCompletedSuccessfully )
+			{
+				items.Remove( id );
+				Release( item );
+			}
+		}
+	}
+
+	async Task<bool> InstallAsync( ItemInfo requirement, bool publish, bool loadResources, CancellationToken token )
+	{
+		var item = await InstallItemRequirementAsync( requirement, publish, token );
+		if ( item is null ) return false;
+
+		var id = requirement.Id;
+		var key = id.ToString( CultureInfo.InvariantCulture );
+		using var linked = CancellationTokenSource.CreateLinkedTokenSource( token, item.Cancellation.Token );
+		var linkedToken = linked.Token;
 
 		bool completed = false;
 		try
 		{
-			await item.Install.WaitAsync( token );
-
 			if ( loadResources && !item.ResourcesLoaded )
 			{
-				NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
-				await LoadResourcesAsync( item, token );
+				await LoadResourcesBatchAsync( [item], linkedToken, reloadSymlinks: true );
 			}
 
-			token.ThrowIfCancellationRequested();
+			linkedToken.ThrowIfCancellationRequested();
 			if ( publish )
-				StringTable.Set( key, new ItemInfo { Id = id, Type = type, Version = item.Mount.Version, ResourcesReady = true } );
+			{
+				requirement.Version = item.Mount.Version;
+				requirement.ResourcesReady = true;
+				StringTable.Set( key, requirement );
+			}
 
 			completed = true;
 			return true;
 		}
-		catch ( OperationCanceledException ) when ( token.IsCancellationRequested )
+		catch ( OperationCanceledException ) when ( linkedToken.IsCancellationRequested )
 		{
 			if ( publish ) throw;
 			return false;
@@ -203,15 +410,9 @@ internal sealed class WorkshopItems
 		}
 		finally
 		{
-			// A cancelled old session must not remove an entry from the next game.
-			if ( publish && !completed && items.TryGetValue( id, out var current ) && ReferenceEquals( item, current ) )
+			if ( publish && !completed )
 			{
-				RemoveRequirement( id );
-				if ( item.Requirements == 0 && !item.Install.IsCompletedSuccessfully )
-				{
-					items.Remove( id );
-					Release( item );
-				}
+				RollbackRequirement( item, id );
 			}
 		}
 	}
@@ -223,14 +424,14 @@ internal sealed class WorkshopItems
 		{
 			mount = await createMount( id, token );
 			token.ThrowIfCancellationRequested();
-			var validContent = item.Type == Workshop.ItemType.Addon
-				? Workshop.IsAddonMetadataForGame( mount.Metadata, Application.GameIdent )
-				: mount.Metadata is { } metadata && string.Equals( metadata.TypeName, item.Type.ToString(), StringComparison.OrdinalIgnoreCase );
+			var validContent = item.TypeName == "addon"
+				? WorkshopAddons.IsAddonMetadataForGame( mount.Metadata, Application.GameIdent )
+				: mount.Metadata is { } metadata && string.Equals( metadata.TypeName, item.TypeName, StringComparison.OrdinalIgnoreCase );
 			if ( !validContent )
-				throw new InvalidDataException( $"Workshop item {id} is not valid {item.Type.ToString().ToLowerInvariant()} content for this game." );
+				throw new InvalidDataException( $"Workshop item {id} is not valid {item.TypeName} content for this game." );
 
 			// Installation is only complete once the files are visible to scripts and resources.
-			item.MountedInto.Mount( mount );
+			using ( CpuMountItem.Start() ) item.MountedInto.Mount( mount );
 			return mount;
 		}
 		catch
@@ -244,18 +445,60 @@ internal sealed class WorkshopItems
 		}
 	}
 
-	async Task LoadResourcesAsync( Item item, CancellationToken token )
+	async Task LoadResourcesBatchAsync( IReadOnlyList<Item> batch, CancellationToken token, Task<ScriptSystem.PreparedScriptFiles> preparation = null, bool reloadSymlinks = false )
 	{
-		await resourceLoading.WaitAsync( token );
+		using var linked = CancellationTokenSource.CreateLinkedTokenSource( token, cancellation.Token );
+		var linkedToken = linked.Token;
+
+		await resourceLoading.WaitAsync( linkedToken );
 		try
 		{
-			if ( item.ResourcesLoaded ) return;
+			var toLoad = new List<Item>( batch.Count );
+			var seen = new HashSet<Item>();
+			for ( int i = 0; i < batch.Count; i++ )
+			{
+				var item = batch[i];
+				if ( !item.ResourcesLoaded && item.Mount is not null && seen.Add( item ) )
+				{
+					toLoad.Add( item );
+				}
+			}
 
-			LoadingScreen.Title = $"Loading {item.Mount.Title}";
-			await ResourceLoader.LoadAllGameResourceAsync( item.Mount, token );
-			FontManager.Instance.LoadAll( item.Mount );
-			item.ResourcesLoaded = true;
-			item.Failed = false;
+			if ( toLoad.Count == 0 )
+			{
+				return;
+			}
+
+			if ( reloadSymlinks )
+			{
+				using var reload = CpuReloadSymlinks.Start();
+				NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			}
+
+			var mounts = new ResourceLoader.ResourceMount[toLoad.Count];
+			for ( int i = 0; i < toLoad.Count; i++ )
+			{
+				mounts[i] = new ResourceLoader.ResourceMount( toLoad[i].Mount, toLoad[i].Mount.Title );
+			}
+
+			await ResourceLoader.LoadAllGameResourceAsync( mounts, new() { Token = linkedToken, ScriptPreparation = preparation } );
+
+			for ( int i = 0; i < toLoad.Count; i++ )
+			{
+				var item = toLoad[i];
+				// Scripts and resources are already published. A bad font must leave their mount available to clients.
+				try
+				{
+					FontManager.Instance.LoadAll( item.Mount );
+				}
+				catch ( Exception e ) when ( e is not OperationCanceledException and not OutOfMemoryException )
+				{
+					Log.Warning( e, $"Couldn't load fonts from {item.Mount.Title}" );
+				}
+
+				item.ResourcesLoaded = true;
+				item.Failed = false;
+			}
 		}
 		finally
 		{
@@ -293,11 +536,19 @@ internal sealed class WorkshopItems
 	internal async Task LoadResourcesAsync()
 	{
 		var token = cancellation.Token;
+		var ready = new List<Item>();
 		foreach ( var entry in StringTable.Entries.Values.ToArray() )
 		{
 			var info = entry.Read<ItemInfo>();
-			if ( info.ResourcesReady && items.TryGetValue( info.Id, out var item ) && item.Mount is not null )
-				await LoadResourcesAsync( item, token );
+			if ( info.ResourcesReady && items.TryGetValue( info.Id, out var item ) && !item.ResourcesLoaded && item.Mount is not null )
+			{
+				ready.Add( item );
+			}
+		}
+
+		if ( ready.Count > 0 )
+		{
+			await LoadResourcesBatchAsync( ready, token );
 		}
 	}
 
@@ -309,6 +560,7 @@ internal sealed class WorkshopItems
 		var token = cancellation.Token;
 		try
 		{
+			var pendingAddons = new List<Storage.QueryItem>();
 			foreach ( var entry in StringTable.Entries.Values.ToArray() )
 			{
 				var info = entry.Read<ItemInfo>();
@@ -316,10 +568,19 @@ internal sealed class WorkshopItems
 				{
 					if ( items.TryGetValue( info.Id, out var item ) ) item.Requirements = Math.Max( item.Requirements, 1 );
 				}
+				else if ( info.TypeName == "addon" )
+				{
+					pendingAddons.Add( new Storage.QueryItem { Id = info.Id } );
+				}
 				else
 				{
-					await LoadAsync( info.Id, info.Type, token );
+					await LoadAsync( info.Id, info.TypeName, token );
 				}
+			}
+
+			if ( pendingAddons.Count > 0 )
+			{
+				await LoadAddonsAsync( pendingAddons.ToArray(), token );
 			}
 		}
 		catch ( OperationCanceledException ) when ( token.IsCancellationRequested )
@@ -342,7 +603,15 @@ internal sealed class WorkshopItems
 				names.Add( mount.Title );
 		}
 
-		return names.Count == 0 ? null : Workshop.GetVersionMismatchMessage( names );
+		return names.Count == 0 ? null : GetVersionMismatchMessage( names );
+	}
+
+	/// <summary>
+	/// Explains why a client cannot join with different installed Workshop content.
+	/// </summary>
+	internal static string GetVersionMismatchMessage( IEnumerable<string> titles )
+	{
+		return $"You can't join this server because its version of {string.Join( ", ", titles )} is different from yours. One of you has an older version - the server needs to update, or yours does.";
 	}
 
 	/// <summary>
@@ -380,7 +649,7 @@ internal sealed class WorkshopItems
 	internal ulong[] GetMountedAddonIds()
 	{
 		return items
-			.Where( x => x.Value.Type == Workshop.ItemType.Addon && !x.Value.Failed && x.Value.Mount is not null )
+			.Where( x => x.Value.TypeName == "addon" && !x.Value.Failed && x.Value.Mount is not null )
 			.Select( x => x.Key )
 			.ToArray();
 	}

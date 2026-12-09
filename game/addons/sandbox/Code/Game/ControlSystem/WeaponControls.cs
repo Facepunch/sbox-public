@@ -42,10 +42,10 @@ public sealed class WeaponControls : Component, IPlayerControllable
 		return inventory is null || !inventory.ActiveWeapon.IsValid();
 	}
 
-	[SignalInput( Id = nameof( ShootInput ), Default = true ), Description( "#weapon.setting.primary.description" )]
+	[SignalInput.Bool( Id = nameof( ShootInput ), Default = true ), Description( "#weapon.setting.primary.description" )]
 	public void ShootSignal( SignalEvent input ) => FireSignal( input, primary: true );
 
-	[SignalInput( Id = nameof( SecondaryInput ) ), Description( "#weapon.setting.secondary.description" )]
+	[SignalInput.Bool( Id = nameof( SecondaryInput ) ), Description( "#weapon.setting.secondary.description" )]
 	public void SecondarySignal( SignalEvent input ) => FireSignal( input, primary: false );
 
 	void FireSignal( SignalEvent input, bool primary )

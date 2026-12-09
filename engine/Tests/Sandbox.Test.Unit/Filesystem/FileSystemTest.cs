@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 
 namespace FilesystemTests;
@@ -5,6 +6,32 @@ namespace FilesystemTests;
 [TestClass]
 public class FileSystemTest
 {
+	/// <summary>
+	/// A folder made with its parents is found in any case afterwards, even when the parent's listing was read just
+	/// before the parents existed (on Linux, where the disk is case-sensitive and we look names up ignoring case).
+	/// </summary>
+	[TestMethod]
+	public void FolderMadeWithItsParentsIsFoundIgnoringCase()
+	{
+		var dir = Directory.CreateTempSubdirectory( "sbox-fs-case" );
+		try
+		{
+			var fs = new LocalFileSystem( dir.FullName );
+			fs.WriteAllText( "root.txt", "root" );
+			fs.CreateDirectory( "Addons/Red" );
+			fs.WriteAllText( "Addons/Red/red.txt", "Red" );
+
+			Assert.IsTrue( fs.DirectoryExists( "addons/red" ) );
+			Assert.AreEqual( "Red", fs.ReadAllText( "addons/red/red.txt" ) );
+			Assert.AreEqual( "Red", fs.CreateSubSystem( "addons/red" ).ReadAllText( "red.txt" ) );
+			fs.Dispose();
+		}
+		finally
+		{
+			dir.Delete( true );
+		}
+	}
+
 	/// <summary>
 	/// Writing then reading a text file should round-trip the content,
 	/// and existence checks should reflect the write.
@@ -20,6 +47,66 @@ public class FileSystemTest
 
 		Assert.IsTrue( fs.FileExists( "hello.txt" ) );
 		Assert.AreEqual( "hello world", fs.ReadAllText( "hello.txt" ) );
+	}
+
+	private sealed class ContendedFileSystem : Zio.FileSystems.PhysicalFileSystem
+	{
+		internal Action OnOpenFailed { get; set; }
+		internal int OpenAttempts { get; private set; }
+
+		protected override Stream OpenFileImpl( Zio.UPath path, FileMode mode, FileAccess access, FileShare share )
+		{
+			OpenAttempts++;
+
+			try
+			{
+				return base.OpenFileImpl( path, mode, access, share );
+			}
+			catch ( IOException )
+			{
+				OnOpenFailed?.Invoke();
+				throw;
+			}
+		}
+	}
+
+	/// <summary>
+	/// A writer can recover when a competing handle closes. A persistent lock leaves the existing file intact.
+	/// </summary>
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void WriteAllTextRetriesLockedFile( bool releaseAfterFirstOpen )
+	{
+		var path = Path.GetTempFileName();
+		try
+		{
+			File.WriteAllText( path, "original" );
+			using var backend = new ContendedFileSystem();
+			var fs = new BaseFileSystem( backend );
+			var file = backend.ConvertPathFromInternal( path ).FullName;
+
+			using ( var handle = File.Open( path, FileMode.Open, FileAccess.ReadWrite, FileShare.None ) )
+			{
+				if ( releaseAfterFirstOpen )
+				{
+					backend.OnOpenFailed = handle.Dispose;
+					fs.WriteAllText( file, "updated" );
+					Assert.AreEqual( 2, backend.OpenAttempts );
+				}
+				else
+				{
+					Assert.ThrowsException<IOException>( () => fs.WriteAllText( file, "updated" ) );
+					Assert.AreEqual( 3, backend.OpenAttempts );
+				}
+			}
+
+			Assert.AreEqual( releaseAfterFirstOpen ? "updated" : "original", File.ReadAllText( path ) );
+		}
+		finally
+		{
+			File.Delete( path );
+		}
 	}
 
 	/// <summary>
@@ -164,6 +251,87 @@ public class FileSystemTest
 
 		fs.WriteAllText( "crc.txt", "version two" );
 		Assert.AreNotEqual( first, fs.GetCrc( "crc.txt" ) );
+	}
+
+	/// <summary>
+	/// Paths lowercase the same on every machine. Turkish lowercases I to a dotless ı.
+	/// </summary>
+	[TestMethod]
+	public void NormalizeFilenameIgnoresTheUsersCulture()
+	{
+		var previous = System.Globalization.CultureInfo.CurrentCulture;
+		System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo( "tr-TR" );
+
+		try
+		{
+			Assert.AreEqual( "ui/icons/item.png", BaseFileSystem.NormalizeFilename( "UI\\Icons/Item.png" ) );
+		}
+		finally
+		{
+			System.Globalization.CultureInfo.CurrentCulture = previous;
+		}
+	}
+
+	/// <summary>
+	/// An aggregate finds the disk path through whichever mounted filesystem has the file, and returns null
+	/// when none does. Zio's aggregate is a read-only filesystem with no fallback, so treating it as a plain
+	/// read-only wrapper throws, which broke every stylesheet @import.
+	/// </summary>
+	[TestMethod]
+	public void GetFullPathOnAggregate()
+	{
+		var dir = Directory.CreateTempSubdirectory( "sbox-fs-fullpath" );
+		var aggregate = new AggregateFileSystem();
+		var local = new LocalFileSystem( dir.FullName );
+		try
+		{
+			Assert.IsNull( aggregate.GetFullPath( "styles/_theme.scss" ) );
+
+			local.CreateDirectory( "styles" );
+			local.WriteAllText( "styles/_theme.scss", ".a {}" );
+			aggregate.Mount( local );
+
+			AssertSamePath( Path.Combine( dir.FullName, "styles", "_theme.scss" ), aggregate.GetFullPath( "styles/_theme.scss" ) );
+			Assert.IsNull( aggregate.GetFullPath( "styles/missing.scss" ) );
+		}
+		finally
+		{
+			aggregate.Dispose();
+			local.Dispose();
+			dir.Delete( true );
+		}
+	}
+
+	/// <summary>
+	/// A read-only local filesystem, like a game install folder, and a sub filesystem both return the disk path.
+	/// </summary>
+	[TestMethod]
+	public void GetFullPathOnReadOnlyAndSubFileSystems()
+	{
+		var dir = Directory.CreateTempSubdirectory( "sbox-fs-fullpath" );
+		var readOnly = new LocalFileSystem( dir.FullName, makereadonly: true );
+		var local = new LocalFileSystem( dir.FullName );
+		try
+		{
+			var expected = Path.Combine( dir.FullName, "maps", "a.bsp" );
+			local.CreateDirectory( "maps" );
+
+			Assert.IsTrue( readOnly.IsReadOnly );
+			AssertSamePath( expected, readOnly.GetFullPath( "maps/a.bsp" ) );
+			AssertSamePath( expected, local.CreateSubSystem( "maps" ).GetFullPath( "a.bsp" ) );
+		}
+		finally
+		{
+			readOnly.Dispose();
+			local.Dispose();
+			dir.Delete( true );
+		}
+	}
+
+	static void AssertSamePath( string expected, string actual )
+	{
+		Assert.IsNotNull( actual );
+		Assert.AreEqual( Path.GetFullPath( expected ), Path.GetFullPath( actual ), ignoreCase: true );
 	}
 
 	class TestPayload

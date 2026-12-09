@@ -100,6 +100,10 @@ internal static class ErrorReporter
 			exception = exception.InnerException;
 		}
 
+		// A lost Borealis.Vulkan device is reported once, with what the GPU was doing (BorealisVulkanDeviceLost): the exceptions
+		// it throws on the way out aren't reports of their own
+		if ( exception is Borealis.Vulkan.GpuException { IsDeviceLost: true } ) return;
+
 		StackTrace stackTrace = new StackTrace( exception, true );
 
 		//
@@ -153,7 +157,12 @@ internal static class ErrorReporter
 		StackFrame[] frames = stackTrace.GetFrames();
 		if ( frames.Length == 0 ) return false;
 
-		Assembly[] assm = frames.Select( x => x?.GetMethod()?.DeclaringType?.Assembly ).Distinct().ToArray();
+		Assembly[] assm = frames
+			.Select( x => x?.GetMethod()?.DeclaringType?.Assembly )
+			.Where( x => x is not null )
+			.Distinct()
+			.ToArray();
+
 		string[] assemblies = assm.Select( x => x.GetName().Name ).ToArray();
 
 		if ( assemblies.Any( x => x.StartsWith( menuAssembly ) ) ) source = "menu";

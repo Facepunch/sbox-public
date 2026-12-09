@@ -1,14 +1,19 @@
-﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
 using System.Collections.Immutable;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Threading;
 
 namespace Sandbox;
 
 partial class Compiler
 {
-	CodeArchive _currentArchive;
+	sealed record ReceivedArchive( CodeArchive Archive, byte[] Bytes );
+	ReceivedArchive currentArchive;
+	internal AssemblyDiskCache DiskCache { get; set; }
+	internal bool PrepareCacheKey { get; set; }
 
 	/// <summary>
 	/// Task completed at the end of <see cref="BuildAsync"/>, for other compilers to await if
@@ -22,6 +27,14 @@ partial class Compiler
 	public void UpdateFromArchive( CodeArchive a )
 	{
 		SetArchive( a );
+		MarkForRecompile();
+	}
+
+	internal void UpdateFromArchive( CodeArchive archive, byte[] originalBytes )
+	{
+		// An incoming archive controls its original tree order and file map. Re-serializing normalizes
+		// those details, so identify its compile with the exact bytes that were deserialized.
+		SetArchive( archive, originalBytes );
 		MarkForRecompile();
 	}
 
@@ -80,24 +93,54 @@ partial class Compiler
 		log.Trace( "Build Start" );
 
 		var output = new CompilerOutput( this );
+		var received = currentArchive;
+		var whitelist = _config.Whitelist;
+		var fastHotload = Group.AllowFastHotload;
+		var cache = DiskCache;
 
-		Interlocked.Increment( ref compileCounter );
-
-		output.Version = Version.Parse( $"0.0.{compileCounter}.0" );
+		output.Version = new Version( 0, 0, Interlocked.Increment( ref compileCounter ), 0 );
 
 		try
 		{
 			// Do the expensive archive building on a worker thread
 
-			var archive = await Task.Run( () => BuildArchive( output ) );
+			var useDiskCache = cache is not null && (received is null || received.Bytes is not null);
+			var checkCache = useDiskCache && Output is null;
+			var archive = received?.Archive ?? await Task.Run( () => BuildArchive( parseImmediately: !checkCache, output ) );
+			output.Archive = archive;
+
+			// A source file couldn't be read
+			if ( output.Diagnostics.Any( x => x.Severity == DiagnosticSeverity.Error ) )
+				return;
 
 			// Build a list of references, waiting for other compilers to finish if needed
 
 			var refs = await BuildReferencesAsync( archive );
 
+			if ( (PrepareCacheKey || useDiskCache) && Output is null )
+			{
+				var hit = await Task.Run( () =>
+				{
+					using var scope = Profile?.Invoke( "Compiler.CacheLookup" );
+
+					if ( !TryPrepareCacheKey( output, refs, received, whitelist, fastHotload ) ) return false;
+					if ( !useDiskCache ) return false;
+					if ( cache.LoadShipped( output ) is { } shipped && TryUseCachedAssembly( output, shipped, "shipped" ) ) return true;
+					return cache.LoadLocal( output ) is { } local && TryUseCachedAssembly( output, local, "local" );
+				} );
+				if ( hit )
+					return;
+			}
+
 			// Actually compile, again on a worker thread since it's expensive
 
-			await Task.Run( () => BuildInternal( refs, output ) );
+			await Task.Run( () => BuildInternal( refs, output, received is not null, whitelist, fastHotload ) );
+			if ( useDiskCache && output.Successful && output.CacheKey is not null )
+			{
+				if ( Output is null )
+					log.Info( $"{AssemblyName} compiled after an assembly cache miss." );
+				await Task.Run( () => cache.Store( output ) );
+			}
 		}
 		catch ( System.Exception e )
 		{
@@ -114,9 +157,67 @@ partial class Compiler
 		}
 	}
 
-	void SetArchive( CodeArchive a )
+	bool TryPrepareCacheKey( CompilerOutput output, IReadOnlyList<PortableExecutableReference> references, ReceivedArchive received, bool whitelist, bool fastHotload )
 	{
-		_currentArchive = a;
+		// CallerFilePath and embedded symbols contain the source paths, so absolute-path builds are keyed by them
+		var absolutePaths = received is null && UseAbsoluteSourcePaths ? output.Archive.FileMap : null;
+
+		try
+		{
+			output.CacheKey = CodeArchiveCacheKey.Create( received?.Bytes ?? output.GetArchiveBytes(), AssemblyName, whitelist, output.Archive.Configuration.Unsafe, fastHotload, received is not null, references, absolutePaths );
+			return true;
+		}
+		catch ( Exception e ) when ( e is BadImageFormatException or System.IO.IOException or UnauthorizedAccessException )
+		{
+			// A reference that can't be read can't be hashed. The addon still compiles.
+			log.Trace( $"Couldn't identify {Name} for the assembly cache: {e.Message}" );
+			return false;
+		}
+	}
+
+	bool TryUseCachedAssembly( CompilerOutput output, byte[] bytes, string store )
+	{
+		try
+		{
+			using var stream = new System.IO.MemoryStream( bytes );
+			using var reader = new PEReader( stream );
+			if ( !reader.HasMetadata )
+				return false;
+
+			var metadata = reader.GetMetadataReader();
+			if ( !metadata.IsAssembly )
+				return false;
+
+			var assembly = metadata.GetAssemblyDefinition();
+			if ( !string.Equals( metadata.GetString( assembly.Name ), AssemblyName, StringComparison.Ordinal ) )
+				return false;
+
+			MetadataReference = output.MetadataReference = Microsoft.CodeAnalysis.MetadataReference.CreateFromImage( bytes );
+			output.Version = assembly.Version;
+
+			// The cache was stamped in a different process. Keep later hotload versions above it.
+			int currentVersion;
+			do
+			{
+				currentVersion = Volatile.Read( ref compileCounter );
+			}
+			while ( currentVersion < output.Version.Build &&
+				Interlocked.CompareExchange( ref compileCounter, output.Version.Build, currentVersion ) != currentVersion );
+
+			output.AssemblyData = bytes;
+			output.Successful = true;
+			_recentMetadataReferences.Add( output.Version, MetadataReference );
+			log.Info( $"{AssemblyName} loaded from the {store} assembly cache." );
+			return true;
+		}
+		catch ( BadImageFormatException )
+		{
+			return false;
+		}
+	}
+
+	void SetArchive( CodeArchive a, byte[] bytes = null )
+	{
 		_references.Clear();
 
 		foreach ( var reference in a.References.ToArray() )
@@ -132,47 +233,29 @@ partial class Compiler
 
 			_references.Add( reference );
 		}
+
+		currentArchive = new( a, bytes );
 	}
 
-	CodeArchive BuildArchive( CompilerOutput output )
+	internal CodeArchive BuildArchive( bool parseImmediately, CompilerOutput output = null )
 	{
-		if ( _currentArchive is not null )
-		{
-			output.Archive = _currentArchive;
-			return _currentArchive;
-		}
+		using var scope = Profile?.Invoke( "Compiler.BuildArchive" );
 
-		var archive = new CodeArchive();
-		archive.CompilerName = Name;
-		archive.Configuration = _config;
-		output.Archive = archive;
+		var archive = new CodeArchive { CompilerName = Name, Configuration = _config };
+		archive.References.UnionWith( _references );
 
-		var parseOptions = _config.GetParseOptions();
-
-		//
-		// References
-		//
-		foreach ( var e in _references )
-		{
-			archive.References.Add( e );
-		}
-
-		//
-		// Syntax trees
-		//
-		GetSyntaxTree( archive, parseOptions );
-
-		if ( GetGeneratedCode( parseOptions ) is SyntaxTree generated )
-		{
-			archive.SyntaxTrees.Add( generated );
-		}
-
-		archive.SyntaxTrees.Sort( archive.CompareSourceOrder );
+		// Incremental builds reuse trees. Published builds may need to strip disabled code.
+		var parseOnRead = parseImmediately || incrementalState.HasState || _config.StripDisabledTextTrivia;
+		var parseOptions = parseOnRead ? _config.GetParseOptions() : null;
+		var files = CollectSourceFiles( archive, parseOptions, output );
+		AddProvidedFiles( archive );
+		files.Add( GetGeneratedSource() );
+		archive.SetSourceFiles( files, parseOptions );
 
 		return archive;
 	}
 
-	async Task BuildInternal( IReadOnlyList<PortableExecutableReference> refs, CompilerOutput output )
+	async Task BuildInternal( IReadOnlyList<PortableExecutableReference> refs, CompilerOutput output, bool receivedArchive, bool whitelist, bool fastHotload )
 	{
 		var archive = output.Archive;
 		var releaseMode = archive.Configuration.ReleaseMode == ReleaseMode.Release;
@@ -192,17 +275,22 @@ partial class Compiler
 					.WithNullableContextOptions( conf.Nullables ? NullableContextOptions.Enable : NullableContextOptions.Disable )
 					.WithAllowUnsafe( conf.Unsafe );
 
-		List<SyntaxTree> inputSyntaxTrees =
-		[
-			.. archive.SyntaxTrees.Select( tree => StampAssembly( tree, output.Version ) ),
-			.. ProcessRazorFiles(archive, output) // processed razor files
-		];
+		List<SyntaxTree> inputSyntaxTrees;
+		using ( Profile?.Invoke( "Compiler.PrepareSyntaxTrees" ) )
+		{
+			inputSyntaxTrees =
+			[
+				.. archive.SyntaxTrees.Select( tree => StampAssembly( tree, output.Version ) ),
+				.. ProcessRazorFiles(archive, output), // processed razor files
+				.. ProcessSurfaceFiles( archive ), // a typed class per Slang surface
+			];
+		}
 
 		CSharpCompilation compiler = null;
 		var sourceUpgraded = false;
 		// Published archives need compatibility fixes in memory. Local projects apply the IDE
 		// code fix once, keeping automatic analysis and rewrites out of the hotload path.
-		if ( _currentArchive is not null )
+		if ( receivedArchive )
 		{
 			var source = CSharpCompilation.Create( AssemblyName, inputSyntaxTrees, refs, options );
 			compiler = source;
@@ -212,13 +300,15 @@ partial class Compiler
 			}
 			catch ( Exception e ) when ( e is not OperationCanceledException )
 			{
+				output.CacheKey = null;
 				log.Warning( e, "Automatic code upgrade failed; compiling the original source." );
 			}
 			sourceUpgraded = compiler != source;
 		}
 
 		List<SyntaxTree> modifiedSyntaxTrees;
-		if ( incrementalState.HasState && !sourceUpgraded )
+		// An archive update can change what an unchanged file binds to, so its rewrites must run on every file again
+		if ( incrementalState.HasState && !sourceUpgraded && !receivedArchive )
 		{
 			compiler = incrementalState.Compilation
 							.WithAssemblyName( AssemblyName )
@@ -240,13 +330,16 @@ partial class Compiler
 		}
 
 		bool ilHotloadSupported;
+		IReadOnlyDictionary<SyntaxTree, SyntaxTree> hotloadOriginalTrees;
 
 		{
-			var processor = RunGenerators( compiler, modifiedSyntaxTrees, output );
+			using var scope = Profile?.Invoke( "Compiler.RunGenerators" );
+			var processor = RunGenerators( compiler, modifiedSyntaxTrees, output, whitelist, fastHotload );
 
 			compiler = processor.Compilation;
 
 			ilHotloadSupported = processor.ILHotloadSupported;
+			hotloadOriginalTrees = processor.HotloadOriginalTrees;
 
 			// If you have any errors in codegen don't bother compiling, developer should sort it out
 			if ( processor.Diagnostics.Any( x => x.Severity == DiagnosticSeverity.Error ) )
@@ -257,8 +350,9 @@ partial class Compiler
 
 		// Runs after generators but before emit, so compiler-emitted Unsafe calls aren't mistaken for
 		// user code. No tree is exempt, including the compiler-extra one.
-		if ( _config.Whitelist )
+		if ( whitelist )
 		{
+			using var scope = Profile?.Invoke( "Compiler.CheckAccess" );
 			RunAccessWalker( compiler, output );
 
 			// Errors, fail
@@ -271,6 +365,7 @@ partial class Compiler
 		using ( var xmlStream = new System.IO.MemoryStream() )
 		using ( var peStream = new System.IO.MemoryStream() )
 		{
+			using var scope = Profile?.Invoke( "Compiler.Emit" );
 			var emitOptions = new EmitOptions()
 				.WithDebugInformationFormat( DebugInformationFormat.Embedded );
 
@@ -298,7 +393,7 @@ partial class Compiler
 		if ( sourceUpgraded )
 			incrementalState.Reset();
 		else
-			incrementalState.Update( archive, inputSyntaxTrees, compiler );
+			incrementalState.Update( archive, inputSyntaxTrees, WithHotloadOriginalTrees( compiler, hotloadOriginalTrees ) );
 
 		using ( var a_stream = new System.IO.MemoryStream( output.AssemblyData ) )
 		{
@@ -314,5 +409,19 @@ partial class Compiler
 		}
 
 		_recentMetadataReferences.Add( output.Version, MetadataReference );
+	}
+
+	/// <summary>
+	/// Code generated for hotloading purposes (field initializer methods, fast hotload markers) are only relevant for
+	/// the current compilation, so the next compile should start from the trees as they were before it was generated.
+	/// </summary>
+	private static CSharpCompilation WithHotloadOriginalTrees( CSharpCompilation compilation, IReadOnlyDictionary<SyntaxTree, SyntaxTree> originalTrees )
+	{
+		foreach ( var (generated, original) in originalTrees )
+		{
+			compilation = compilation.ReplaceSyntaxTree( generated, original );
+		}
+
+		return compilation;
 	}
 }

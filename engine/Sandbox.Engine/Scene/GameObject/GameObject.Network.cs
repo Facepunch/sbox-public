@@ -13,7 +13,14 @@ public partial class GameObject
 	/// True if this is a networked object and is owned by another client. This means that we're
 	/// not controlling this object, so shouldn't try to move it or anything.
 	/// </summary>
-	public bool IsProxy => Network.IsProxy;
+	public bool IsProxy
+	{
+		get
+		{
+			var root = NetworkRoot;
+			return root is not null && root != this ? root.IsProxy : _net?.IsProxy ?? false;
+		}
+	}
 
 	/// <summary>
 	/// If true then this object is the root of a networked object.
@@ -164,6 +171,9 @@ public partial class GameObject
 		if ( _net is not null )
 			return false;
 
+		if ( HasFlagOrParent( GameObjectFlags.NotNetworked ) )
+			return false;
+
 		var connection = Connection.Local;
 
 		if ( !connection.CanSpawnObjects )
@@ -176,6 +186,7 @@ public partial class GameObject
 		// them all in a singular message to keep any references
 		using ( SceneNetworkSystem.Instance?.NetworkSpawnBatch() )
 		{
+			var previousMode = NetworkMode;
 			NetworkMode = NetworkMode.Object;
 
 			if ( options.OwnerTransfer.HasValue )
@@ -191,7 +202,7 @@ public partial class GameObject
 				NetworkFlags = options.Flags.Value;
 
 			// Give us a network object
-			_net = new NetworkObject( this );
+			_net = new NetworkObject( this, previousMode );
 
 			// Tell all children that we're the network root
 			UpdateNetworkRoot();
@@ -200,7 +211,7 @@ public partial class GameObject
 			_net.InitializeForConnection( options.Owner, options.StartEnabled );
 		}
 
-		return true;
+		return _net is not null;
 	}
 
 	/// <summary>
@@ -255,6 +266,18 @@ public partial class GameObject
 
 	internal bool IsNetworkCulled { get; set; }
 
+	/// <summary>
+	/// A pending create was excluded from the batch, so peers have no network object to detach.
+	/// </summary>
+	internal void CancelPendingNetworkSpawn( NetworkObject pending )
+	{
+		if ( _net != pending ) return;
+
+		ClearNetworking();
+		NetworkMode = pending.ModeBeforeSpawn;
+		UpdateNetworkRoot();
+	}
+
 	void ClearNetworking()
 	{
 		if ( _net is null )
@@ -299,7 +322,7 @@ public partial class GameObject
 		// Is it the host telling us to drop ownership of this object?
 		if ( caller.IsHost )
 		{
-			ApplyOwnership( snapshotVersion, Guid.Empty );
+			ApplyOwnership( snapshotVersion, Guid.Empty, true );
 			return;
 		}
 
@@ -317,16 +340,22 @@ public partial class GameObject
 	/// Ownership changes propose a new (version, owner) and every peer keeps the greatest, the higher owner id
 	/// winning a tie. Changes that race each other arrive in a different order on each peer, but end the same everywhere.
 	/// </summary>
-	void ApplyOwnership( ushort snapshotVersion, Guid owner )
+	void ApplyOwnership( ushort snapshotVersion, Guid owner, bool fromHost = false )
 	{
 		var version = (ushort)(snapshotVersion + 1);
 		var ahead = (short)(version - _net.LocalSnapshotState.Version);
+
+		// Unless we're following the host, see NetworkObject.FollowsHostVersion
+		if ( fromHost && _net.FollowsHostVersion )
+			ahead = 1;
 
 		if ( ahead < 0 )
 			return;
 
 		if ( ahead == 0 && owner.CompareTo( _net.Owner ) <= 0 )
 			return;
+
+		_net.FollowsHostVersion = false;
 
 		_net.LocalSnapshotState.Version = version;
 		_net.Owner = owner;
@@ -397,7 +426,7 @@ public partial class GameObject
 		if ( OwnerTransfer == OwnerTransfer.Request && !caller.IsHost )
 			return;
 
-		ApplyOwnership( snapshotVersion, Rpc.CallerId );
+		ApplyOwnership( snapshotVersion, Rpc.CallerId, caller.IsHost );
 	}
 
 	/// <summary>
@@ -436,7 +465,7 @@ public partial class GameObject
 		if ( OwnerTransfer == OwnerTransfer.Request && !caller.IsHost )
 			return;
 
-		ApplyOwnership( snapshotVersion, guid );
+		ApplyOwnership( snapshotVersion, guid, caller.IsHost );
 	}
 
 	[EditorBrowsable( EditorBrowsableState.Never )]
@@ -471,6 +500,16 @@ public partial class GameObject
 			net.MarkDirty();
 
 		p.Setter( p.Value );
+	}
+
+	/// <summary>
+	/// Reads the original network getter from a script frame containing ordinary values.
+	/// </summary>
+	[EditorBrowsable( EditorBrowsableState.Never )]
+	protected T __sync_GetValue<T>( T value, object owner, bool isStatic, string typeName,
+		string propertyName, int memberIdent, Attribute[] attributes )
+	{
+		return __sync_GetValue( ScriptNetworkGetter.Create( value, owner, isStatic, typeName, propertyName, memberIdent, attributes ) );
 	}
 
 	[EditorBrowsable( EditorBrowsableState.Never )]
@@ -593,11 +632,12 @@ public partial class GameObject
 			if ( root is not null && root != this )
 				return root.Network;
 
-			__networkAccess ??= new( this );
-			return __networkAccess;
+			return LocalNetwork;
 
 		}
 	}
+
+	internal NetworkAccessor LocalNetwork => __networkAccess ??= new( this );
 
 	public NetworkAccessor RootNetwork
 	{
@@ -914,6 +954,18 @@ public partial class GameObject
 
 			go.Msg_AssignOwnership( channel.Id, snapshotVersion );
 			return true;
+		}
+
+		/// <summary>
+		/// Tell one peer who owns this, when it missed a change. It only takes an older version than its own after
+		/// clearing an orphan, see <see cref="NetworkObject.FollowsHostVersion"/>.
+		/// </summary>
+		internal void ResendOwnership( Connection to )
+		{
+			if ( go._net is null ) return;
+
+			using ( Rpc.FilterInclude( to ) )
+				go.Msg_AssignOwnership( go._net.Owner, (ushort)(SnapshotVersion - 1) );
 		}
 
 		/// <summary>

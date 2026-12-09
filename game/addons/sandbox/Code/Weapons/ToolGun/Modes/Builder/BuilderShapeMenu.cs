@@ -28,7 +28,7 @@ public sealed class BuilderShapeMenu
 	public void Move( Angles look )
 	{
 		_pointer += new Vector2( -look.yaw, look.pitch );
-		if ( _pointer.Length > Reach ) _pointer = _pointer.Normal * Reach;
+		_pointer = _pointer.ClampLength( Reach );
 
 		if ( _pointer.Length < DeadZone )
 		{
@@ -38,6 +38,6 @@ public sealed class BuilderShapeMenu
 
 		var angle = MathF.Atan2( _pointer.x, -_pointer.y ).RadianToDegree();
 		var index = (int)MathF.Round( angle / SliceAngle );
-		Hovered = Shapes[((index % Shapes.Count) + Shapes.Count) % Shapes.Count];
+		Hovered = Shapes[index.UnsignedMod( Shapes.Count )];
 	}
 }

@@ -1,6 +1,6 @@
 "Layer0"
 {
-	"shader"		"shaders/tools_sprite.shader_c"
+	"shader"		"shaders/tools/tools_sprite.shader_c"
 	"F_ALPHA_TEST"		"2"
 	"F_PER_POINT_SIZE"		"1"
 	"F_TEXTURED"		"1"

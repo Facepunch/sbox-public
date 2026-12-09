@@ -9,7 +9,11 @@ native static class Glue.Resources as NativeGlue.Resources
 	}
 
 	IMaterial GetMaterial( string name, Guid guid );
-	ITexture GetTexture( string name, Guid guid );
+	// Textures by their compiled file's name, GUID and state (0 none, 1 loaded, 2 error): managed code holds no handle
+	string LoadTexture( string name, Guid guid, out Guid foundGuid, out int state );
+	string GetMaterialTexture( IMaterial material, string param, out Guid guid, out int state, out long id );
+	int GetMaterialTextureName( IMaterial material, string param, void* buffer, int capacity, out Guid guid, out int state, out long id );
+	string GetAttributeTexture( CRenderAttributes attributes, StringToken name, out Guid guid, out int state, out long id );
 	bool IsTextureWebStreamingActive();
 	bool HasTextureWebStreamingRequests();
 	bool PrefetchTextureWebStreaming( string path, string url, int size, int generation );
@@ -22,17 +26,26 @@ native static class Glue.Resources as NativeGlue.Resources
 		if ( ResourceIsAnonymous( model.GetBinding() ) )
 			return model->GetModelName();
 
-		static thread_local CBufferString name;
+		CBufferString name;
 		model.GetResourceName( &name );
-		return name.String();
+		return name;
+	}
+
+	// A model made in code (FindOrCreateProceduralModel: a tool's meshes), with no file to read
+	inline bool IsModelProcedural( IModel model )
+	{
+		return model.GetBinding() != nullptr && ResourceIsProcedural( model.GetBinding() );
 	}
 
 	CPhysicsData GetPhysics( string name, Guid guid );
 	HAnimationGraph GetAnimationGraph( string name, Guid guid );
 	HAnimGraph2 GetAnimGraph2( string name, Guid guid );
-	HAnimGraph2 CreateCompiledAnimGraph2( string name, void* data, int size );
+	inline HAnimGraph2 CreateCompiledAnimGraph2( string name, byte[] data )
+	{
+		return Glue::Resources::CreateCompiledAnimGraph2( name, data.data, data.byteLength );
+	}
+
 	HAnimGraph2 CreateBuiltAnimGraph2( string name, AnimationGraphBuilder builder, int rootNodeIndex );
 	HAnimSkeleton GetAnimSkeleton( string name, Guid guid );
 	HAnimClip GetAnimClip( string name, Guid guid );
-	CVfx GetShader( string name, Guid guid );
 }

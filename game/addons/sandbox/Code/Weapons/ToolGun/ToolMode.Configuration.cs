@@ -8,18 +8,31 @@ public abstract partial class ToolMode
 	/// </summary>
 	protected string WriteConfiguration<T>() where T : Component
 	{
-		var tool = TypeLibrary.GetType( GetType() );
 		var json = new JsonObject();
-
-		foreach ( var property in GetConfigurable( typeof( T ) ) )
-		{
-			var setting = tool?.GetProperty( property.Name );
-			if ( setting is null || !setting.HasAttribute<PropertyAttribute>() || setting.PropertyType != property.PropertyType ) continue;
-
+		foreach ( var (setting, property) in MatchingSettings( typeof( T ) ) )
 			json[property.Name] = Json.ToNode( setting.GetValue( this ), property.PropertyType );
-		}
 
 		return json.ToJsonString();
+	}
+
+	protected void CopyConfiguration<T>( T entity ) where T : Component
+	{
+		foreach ( var (setting, property) in MatchingSettings( typeof( T ) ) )
+		{
+			if ( setting.CanWrite )
+				setting.SetValue( this, property.GetValue( entity ) );
+		}
+	}
+
+	IEnumerable<(PropertyDescription Setting, PropertyDescription Property)> MatchingSettings( Type entityType )
+	{
+		var tool = TypeLibrary.GetType( GetType() );
+		foreach ( var property in GetConfigurable( entityType ) )
+		{
+			var setting = tool?.GetProperty( property.Name );
+			if ( setting?.PropertyType == property.PropertyType && setting.HasAttribute<PropertyAttribute>() )
+				yield return (setting, property);
+		}
 	}
 
 	/// <summary>

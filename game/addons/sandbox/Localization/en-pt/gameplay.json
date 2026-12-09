@@ -24,8 +24,6 @@
   "spawner.spawn_in_world": "Spawn in World",
   "spawner.duplication": "Duplication",
   "save.loading": "Loadin' Save...",
-  "signal.link": "Link",
-  "signal.cancel_link": "Cancel Link",
   "signal.linked": "Linked {source}: {output} t' {target}: {input}",
   "signal.unlinked": "Unlinked {source}: {output} from {target}: {input}",
   "server.limit.props": "Max Props",

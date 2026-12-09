@@ -12,7 +12,10 @@ namespace Sandbox.Engine;
 [SkipHotload]
 internal sealed class GameStartupWindow : IDisposable
 {
-	const string LogoPath = "/core/materials/startup_background_color.png";
+	/// <summary>
+	/// The splash's image. An exported game's is its own startup image, and it has none without one.
+	/// </summary>
+	internal const string LogoPath = "/core/materials/startup_background_color.png";
 	const string BackdropPath = "/core/materials/startup_backdrop_color.png";
 
 	static readonly Color BarColor = new( 0.88f, 0.009f, 0.015f, 1 );
@@ -21,6 +24,10 @@ internal sealed class GameStartupWindow : IDisposable
 	/// <summary>How long the sheen takes to sweep along the bar.</summary>
 	const float SheenSeconds = 1.6f;
 
+	/// <summary>
+	/// An exported game's splash is neutral, the same as <see cref="StandaloneLoadingScreen"/> which carries it on: its
+	/// own image on black and a plain bar, without the platform's branding or status.
+	/// </summary>
 	readonly bool standalone;
 	Bitmap logo;
 	Bitmap backdrop;
@@ -69,14 +76,25 @@ internal sealed class GameStartupWindow : IDisposable
 
 	internal GameStartupWindow( string title )
 	{
+		using var timing = ProfileScope.Open( "GameStartupWindow" );
+
 		ThreadSafe.AssertIsMainThread();
 		if ( OperatingSystem.IsLinux() ) Sdl.SetHint( "SDL_VIDEO_X11_NET_WM_PING", "0" );
 
 		standalone = Application.IsStandalone;
-		var mode = GameWindow.VideoMode.FromCommandLine( RenderSettings.Instance );
-		var requested = mode.Window;
+		GameWindow.WindowMode requested;
+		using ( ProfileScope.Open( "GameStartupWindow.VideoMode" ) )
+		{
+			requested = GameWindow.VideoMode.FromCommandLine( RenderSettings.Instance ).Window;
+		}
+
 		var borderless = requested.Fullscreen || requested.Borderless;
-		var bounds = SdlDisplay.GetBounds( SdlDisplay.Primary, usable: !borderless );
+		Rect bounds;
+		using ( ProfileScope.Open( "SdlDisplay.GetBounds" ) )
+		{
+			bounds = SdlDisplay.GetBounds( SdlDisplay.Primary, usable: !borderless );
+		}
+
 		if ( bounds.Width <= 0 || bounds.Height <= 0 )
 			throw new InvalidOperationException( "Couldn't determine primary display bounds for the startup window" );
 
@@ -85,7 +103,11 @@ internal sealed class GameStartupWindow : IDisposable
 		var height = Math.Max( (int)size.y, 1 );
 		var flags = Sdl.WindowFlags.Hidden | (borderless ? Sdl.WindowFlags.Borderless : Sdl.WindowFlags.Resizable);
 
-		Handle = Sdl.CreateStartupWindow( title, width, height, flags );
+		using ( ProfileScope.Open( "Sdl.CreateStartupWindow" ) )
+		{
+			Handle = Sdl.CreateStartupWindow( title, width, height, flags );
+		}
+
 		if ( Handle == IntPtr.Zero )
 			throw new InvalidOperationException( $"Couldn't create the startup SDL window: {Sdl.GetError()}" );
 
@@ -96,32 +118,70 @@ internal sealed class GameStartupWindow : IDisposable
 			if ( CommandLine.HasSwitch( "-x" ) ) x = CommandLine.GetSwitchInt( "-x", x );
 			if ( CommandLine.HasSwitch( "-y" ) ) y = CommandLine.GetSwitchInt( "-y", y );
 
-			SdlWindow.WarnIfFailed( Sdl.SetWindowPosition( Handle, x, y ) );
-			SdlWindow.Check( Sdl.SetWindowBordered( Handle, !borderless ) );
-			SdlWindow.Check( Sdl.SetWindowResizable( Handle, true ) );
-			SdlWindow.WarnIfFailed( Sdl.SyncWindow( Handle ) );
-			if ( !Sdl.FillWindowColor( Handle, 27, 36, 51, 255 ) )
+			using ( ProfileScope.Open( "GameStartupWindow.Configure" ) )
 			{
-				Log.Warning( $"Couldn't fill the startup window: {Sdl.GetError()}" );
-				drawFailed = true;
-				return;
+				SdlWindow.WarnIfFailed( Sdl.SetWindowPosition( Handle, x, y ) );
+				SdlWindow.Check( Sdl.SetWindowBordered( Handle, !borderless ) );
+				SdlWindow.Check( Sdl.SetWindowResizable( Handle, true ) );
+			}
+
+			using ( ProfileScope.Open( "Sdl.SyncWindow (configured)" ) )
+			{
+				SdlWindow.WarnIfFailed( Sdl.SyncWindow( Handle ) );
+			}
+
+			using ( ProfileScope.Open( "Sdl.FillWindowColor" ) )
+			{
+				var (red, green, blue) = standalone ? ((byte)0, (byte)0, (byte)0) : ((byte)27, (byte)36, (byte)51);
+				if ( !Sdl.FillWindowColor( Handle, red, green, blue, 255 ) )
+				{
+					Log.Warning( $"Couldn't fill the startup window: {Sdl.GetError()}" );
+					drawFailed = true;
+					return;
+				}
 			}
 
 			softwareSurfaceAvailable = true;
-			logo = LoadBitmap( LogoPath, "startup logo" );
-			if ( !standalone ) backdrop = LoadBitmap( BackdropPath, "startup backdrop" );
+
+			using ( ProfileScope.Open( "GameStartupWindow.LoadLogo" ) )
+			{
+				logo = LoadBitmap( LogoPath, "startup logo", warnIfMissing: !standalone );
+			}
+
+			if ( !standalone )
+			{
+				using var load = ProfileScope.Open( "GameStartupWindow.LoadBackdrop" );
+				backdrop = LoadBitmap( BackdropPath, "startup backdrop" );
+			}
 
 			// Composed while hidden and drawn the moment it's shown, so Windows' open animation plays with the splash
 			// in it rather than a blank white window
-			UpdateProgress( 0, status );
-			SdlWindow.Check( Sdl.ShowWindow( Handle ) );
-			Draw();
-			SdlWindow.WarnIfFailed( Sdl.SyncWindow( Handle ) );
-			Bootstrap.MarkStartupWindowVisible();
+			using ( ProfileScope.Open( "GameStartupWindow.UpdateProgress" ) )
+			{
+				UpdateProgress( 0, status );
+			}
+
+			using ( ProfileScope.Open( "Sdl.ShowWindow" ) )
+			{
+				SdlWindow.Check( Sdl.ShowWindow( Handle ) );
+			}
+
+			using ( ProfileScope.Open( "GameStartupWindow.Draw" ) )
+			{
+				Draw();
+			}
+
+			using ( ProfileScope.Open( "Sdl.SyncWindow (shown)" ) )
+			{
+				SdlWindow.WarnIfFailed( Sdl.SyncWindow( Handle ) );
+			}
 
 			if ( !isOpen ) return;
 
-			StartAnimating();
+			using ( ProfileScope.Open( "GameStartupWindow.StartAnimating" ) )
+			{
+				StartAnimating();
+			}
 		}
 		catch
 		{
@@ -130,18 +190,18 @@ internal sealed class GameStartupWindow : IDisposable
 		}
 	}
 
-	static Bitmap LoadBitmap( string path, string label )
+	static Bitmap LoadBitmap( string path, string label, bool warnIfMissing = true )
 	{
 		try
 		{
 			if ( EngineFileSystem.Root is null || !EngineFileSystem.Root.FileExists( path ) )
 			{
-				Log.Warning( $"Startup {label} not found: {path}" );
+				if ( warnIfMissing ) Log.Warning( $"Startup {label} not found: {path}" );
 				return null;
 			}
 
 			var bitmap = Bitmap.CreateFromFile( EngineFileSystem.Root, path );
-			if ( bitmap is null || !bitmap.IsValid )
+			if ( !bitmap.IsValid() )
 			{
 				bitmap?.Dispose();
 				Log.Warning( $"Couldn't load startup {label}: {path}" );
@@ -466,12 +526,21 @@ internal sealed class GameStartupWindow : IDisposable
 
 		if ( logo is null ) return;
 
-		var scale = Math.Min( width / 1920.0f, height / 1080.0f );
-		scale = Math.Min( scale, Math.Min( width / (float)logo.Width, height / (float)logo.Height ) );
-		var logoWidth = Math.Max( 1, (int)(logo.Width * scale + 0.5f) );
-		var logoHeight = Math.Max( 1, (int)(logo.Height * scale + 0.5f) );
+		var (x, y, logoWidth, logoHeight) = LogoRect( width, height, logo.Width, logo.Height );
 		using var scaledLogo = logo.Resize( logoWidth, logoHeight );
-		background.DrawBitmap( scaledLogo, new Rect( (width - logoWidth) / 2, (height - logoHeight) / 2, logoWidth, logoHeight ) );
+		background.DrawBitmap( scaledLogo, new Rect( x, y, logoWidth, logoHeight ) );
+	}
+
+	/// <summary>
+	/// Where the logo goes: centred, at its size on a 1080p screen, and never bigger than the screen.
+	/// </summary>
+	internal static (int X, int Y, int Width, int Height) LogoRect( int width, int height, int logoWidth, int logoHeight )
+	{
+		var scale = Math.Min( width / 1920.0f, height / 1080.0f );
+		scale = Math.Min( scale, Math.Min( width / (float)logoWidth, height / (float)logoHeight ) );
+		var scaledWidth = Math.Max( 1, (int)(logoWidth * scale + 0.5f) );
+		var scaledHeight = Math.Max( 1, (int)(logoHeight * scale + 0.5f) );
+		return ((width - scaledWidth) / 2, (height - scaledHeight) / 2, scaledWidth, scaledHeight);
 	}
 
 	void PrepareBackdrop( int width, int height )
@@ -510,7 +579,7 @@ internal sealed class GameStartupWindow : IDisposable
 		return (Math.Max( 0, barY - (int)(56 * scale) ), Math.Min( height, barY + barHeight ));
 	}
 
-	static (int X, int Y, int Width, int Height) BarRect( int width, int height )
+	internal static (int X, int Y, int Width, int Height) BarRect( int width, int height )
 	{
 		var scale = UiScale( height );
 		var barWidth = Math.Clamp( (int)(320 * scale), 1, width );
@@ -523,6 +592,12 @@ internal sealed class GameStartupWindow : IDisposable
 		var scale = UiScale( height );
 		var (barX, barY, barWidth, barHeight) = BarRect( width, height );
 		var statusMaxWidth = Math.Max( 1, width - (int)(32 * scale) );
+
+		if ( standalone )
+		{
+			DrawNeutralBar( barX, barY, barWidth, barHeight );
+			return;
+		}
 
 		if ( statusImage is null || statusImageText != status || statusImageMaxWidth != statusMaxWidth || statusImageScale != scale )
 		{
@@ -567,6 +642,19 @@ internal sealed class GameStartupWindow : IDisposable
 				pixel[3] = color.a;
 			}
 		}
+	}
+
+	void DrawNeutralBar( int x, int y, int width, int height )
+	{
+		framebuffer.SetAntialias( false );
+		framebuffer.SetFill( StandaloneLoadingScreen.TrackColor );
+		framebuffer.DrawRect( new Rect( x, y, width, height ) );
+
+		var filledWidth = (int)(width * shownProgress);
+		if ( filledWidth <= 0 ) return;
+
+		framebuffer.SetFill( StandaloneLoadingScreen.BarColor );
+		framebuffer.DrawRect( new Rect( x, y, filledWidth, height ) );
 	}
 
 	void DiscardScaledBackdrop()

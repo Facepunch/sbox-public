@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/lucky_bastard_helmet/lucky_bastard_helmet.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

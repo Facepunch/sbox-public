@@ -2,5 +2,5 @@
 
 Layer0
 {
-	shader "shaders/cs_compress_dxt5.shader"
+	shader "shaders/passes/frame/cs_compress_dxt5.shader"
 }

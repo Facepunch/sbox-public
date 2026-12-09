@@ -140,7 +140,11 @@ public partial class Terrain
 			return;
 
 		field = value;
-		CreateClipmapSceneObject();
+
+		// Only a clipmap that exists is rebuilt: these are set while the component deserializes, before its storage is
+		// (enabling makes the clipmap from them then)
+		if ( _so.IsValid() )
+			CreateClipmapSceneObject();
 	}
 
 	[Property, Category( "Clipmap" ), Range( 1, 8 )]
@@ -192,7 +196,7 @@ public partial class Terrain
 				return;
 
 			_so.Flags.ExcludeGameLayer = RenderType == ShadowRenderType.ShadowsOnly;
-			_so.Flags.CastShadows = RenderType == ShadowRenderType.On || RenderType == ShadowRenderType.ShadowsOnly;
+			_so.Flags.CastShadows = RenderType != ShadowRenderType.Off;
 		}
 	}
 }

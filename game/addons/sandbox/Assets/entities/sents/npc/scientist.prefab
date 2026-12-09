@@ -415,7 +415,7 @@
           "Roll": true
         },
         "MassCenterOverride": "0,0,0",
-        "MassOverride": 0,
+        "MassOverride": 90,
         "MinImpactDamageSpeed": 500,
         "MotionEnabled": false,
         "OnComponentDestroy": null,
@@ -452,7 +452,7 @@
             "__guid": "2d981081-c1b7-4be7-b39c-529e7f3fb0f2",
             "__enabled": true,
             "Flags": 0,
-            "BodyGroups": 16386,
+            "BodyGroups": 262146,
             "BoneMergeTarget": null,
             "CreateAttachments": false,
             "CreateBoneObjects": true,

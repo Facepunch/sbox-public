@@ -2,10 +2,8 @@ using System.Runtime.CompilerServices;
 
 namespace Nav.Build;
 
-/// <summary>
-/// The solid spans the triangles rasterize to. Every column owns a fixed number of slots, so a column
-/// is found by multiplication and neighbours are read without an index.
-/// </summary>
+// The solid spans the triangles rasterize to. Every column owns a fixed number of slots, so a column
+// is found by multiplication and neighbours are read without an index.
 internal sealed class SolidField
 {
 	public int Width, Height;
@@ -13,24 +11,25 @@ internal sealed class SolidField
 
 	const int FirstCapacity = 4;
 
-	/// <summary>
-	/// Slots per column. Doubles when a column overflows, back to the first on Reset: a field with fewer
-	/// slots is smaller in the cache, and most tiles need no more.
-	/// </summary>
+	// Slots per column. Doubles when a column overflows, back to the first on Reset: a field with fewer
+	// slots is smaller in the cache, and most tiles need no more.
 	public int Capacity = FirstCapacity;
 
-	/// <summary>
-	/// min | max &lt;&lt; 16 | area &lt;&lt; 32, sorted by min inside a column, never touching each other.
-	/// </summary>
+	// min | max << 16 | area << 32, sorted by min inside a column, never touching each other.
 	public ulong[] Spans = [];
 
 	public ushort[] Counts = [];
+
+	// Set when rounding, far from the origin, bent a polygon into more points than a convex one has, and the
+	// rasterizer left the rest of its triangle out.
+	public bool Bent;
 
 	public void Reset( int width, int height )
 	{
 		Width = width;
 		Height = height;
 		SpanCount = 0;
+		Bent = false;
 		Capacity = FirstCapacity;
 		int columns = width * height;
 		if ( Counts.Length < columns ) Counts = new ushort[columns];
@@ -43,33 +42,44 @@ internal sealed class SolidField
 	public static int Area( ulong span ) => (int)(span >> 32);
 	public static ulong Pack( int min, int max, int area ) => (uint)min | ((uint)max << 16) | ((ulong)(uint)area << 32);
 
-	/// <summary>
-	/// Adds a span to a column, merging it with every span it overlaps or touches. A merged span takes the
-	/// higher area when the tops are within mergeThreshold of each other, else the new span's area.
-	/// </summary>
+	// Adds a span to a column, merging it with every span it overlaps or touches. A merged span takes the
+	// higher area when the tops are within mergeThreshold of each other, else the new span's area.
 	[MethodImpl( MethodImplOptions.AggressiveInlining )]
 	public void Add( int column, int min, int max, int area, int mergeThreshold )
 	{
-		// The first span of an empty column needs none of the merging
-		if ( Counts[column] != 0 )
+		// The first span of a column, and one above all the others that does not touch them, needs none of the
+		// merging. Columns mostly fill bottom up.
+		int count = Counts[column];
+		int at = column * Capacity + count;
+		if ( count != 0 && (count == Capacity || Max( Spans[at - 1] ) >= min) )
 		{
 			Merge( column, min, max, area, mergeThreshold );
 			return;
 		}
-		Spans[column * Capacity] = Pack( min, max, area );
-		Counts[column] = 1;
+		Spans[at] = Pack( min, max, area );
+		Counts[column] = (ushort)(count + 1);
 		SpanCount++;
 	}
 
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	void Merge( int column, int min, int max, int area, int mergeThreshold )
 	{
 		var spans = Spans;
 		int count = Counts[column];
 		int start = column * Capacity;
 
-		// first..end are the existing spans the new one swallows
-		int first = 0, end = 0;
-		for ( int i = 0; i < count; i++ )
+		// first..end are the existing spans the new one swallows. Those below it that it does not touch come
+		// first and their tops rise, so they are skipped by bisection.
+		int first = 0, high = count;
+		while ( first < high )
+		{
+			int middle = (first + high) >> 1;
+			if ( Max( spans[start + middle] ) < min ) first = middle + 1;
+			else high = middle;
+		}
+
+		int end = first;
+		for ( int i = first; i < count; i++ )
 		{
 			ulong current = spans[start + i];
 			int currentMin = Min( current ), currentMax = Max( current );
@@ -77,12 +87,6 @@ internal sealed class SolidField
 			{
 				end = i;
 				break;
-			}
-
-			if ( currentMax < min )
-			{
-				first = i + 1;
-				continue;
 			}
 
 			if ( currentMin < min ) min = currentMin;
@@ -116,6 +120,7 @@ internal sealed class SolidField
 		spans[start + first] = Pack( min, max, area );
 	}
 
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	void Grow()
 	{
 		int columns = Width * Height;

@@ -10,7 +10,7 @@ namespace SceneTests.Components;
 /// occupancy, Eject placement through the exit point scoring, the eye transform
 /// priority chain with pitch/yaw clamping, the SitMoveMode handover, and
 /// serialization. The networked entry points (Press -&gt; EnterChair, AskToLeave)
-/// are ownership-gated and out of scope.
+/// are ownership-gated; only an unowned player's enter and leave are covered.
 /// <br/><br/>
 /// Sit and Eject are [Rpc.Broadcast( NetFlags.HostOnly )] methods: the codegen
 /// wrapper routes them through Rpc.OnCallInstanceRpc, which silently skips the
@@ -177,6 +177,27 @@ public class BaseChairTest
 		Assert.IsFalse( chair.CanEnter( null ) );
 		Assert.IsTrue( chair.CanEnter( player ) );
 		Assert.IsTrue( chair.CanLeave( player ) );
+	}
+
+	/// <summary>
+	/// A player with no network owner, as in a game without a lobby, belongs to the host, so the
+	/// host can seat them and stand them up.
+	/// </summary>
+	[TestMethod]
+	public void UnownedPlayerSitsAndLeaves()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var chair = CreateChair( scene, Vector3.Zero );
+		var player = CreatePlayer( scene, new Vector3( 50, 0, 0 ) );
+		Assert.IsNull( player.Network.Owner );
+
+		Assert.IsTrue( chair.Press( new Component.IPressable.Event( player ) ) );
+		Assert.AreEqual( player, chair.GetOccupant() );
+
+		chair.AskToLeave( player );
+		Assert.IsFalse( chair.IsOccupied );
 	}
 
 	/// <summary>
@@ -376,10 +397,7 @@ public class BaseChairTest
 
 		player.GameObject.Components.Create<SitMoveMode>();
 
-		for ( int i = 0; i < 60 && !player.IsOnGround; i++ )
-		{
-			scene.GameTick();
-		}
+		GameComponentTestUtils.TickUntil( scene, () => player.IsOnGround, 60 );
 
 		Assert.IsTrue( player.IsOnGround );
 		Assert.IsTrue( player.Mode is MoveModeWalk );

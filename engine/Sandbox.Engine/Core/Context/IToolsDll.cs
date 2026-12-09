@@ -25,6 +25,12 @@ internal unsafe interface IToolsDll
 	public void OnRender();
 
 	/// <summary>
+	/// In the frame's output before the main thread joins the render thread: what the editor prepares for this frame's drawing
+	/// that doesn't need the render thread done (the scene view's editor camera, tools and gizmos), while it still draws.
+	/// </summary>
+	public void OnRenderAhead();
+
+	/// <summary>
 	/// Hides the editor cursor while the game captures relative mouse input.
 	/// </summary>
 	public void SetRelativeMouseOverride( bool relative );
@@ -49,6 +55,11 @@ internal unsafe interface IToolsDll
 	public object InspectedObject { get; set; }
 
 	/// <summary>
+	/// Gets the editor's thumbnail for a source image or authored texture, queuing a render if needed.
+	/// </summary>
+	Task<Bitmap> LoadTextureThumbnailAsync( string path, System.Threading.CancellationToken token );
+
+	/// <summary>
 	/// Is the game view visible, or is it in a tab in the background?
 	/// </summary>
 	public bool IsGameViewVisible { get; }
@@ -64,8 +75,4 @@ internal unsafe interface IToolsDll
 	/// </summary>
 	public Task OnInitializeHost();
 
-	/// <summary>
-	/// Get a thumbnail for the specified asset.Can return null if not immediately available. 
-	/// </summary>
-	Task<Bitmap> GetThumbnail( string filename );
 }

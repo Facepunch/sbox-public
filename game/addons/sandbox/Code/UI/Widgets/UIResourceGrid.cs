@@ -7,6 +7,8 @@ namespace Sandbox;
 /// </summary>
 public class UIResourceGrid : BaseControl
 {
+	const int MaxItemsWithoutScrolling = 9;
+
 	readonly List<Cell> _cells = new();
 	string _extension;
 	string _rendered;
@@ -35,9 +37,8 @@ public class UIResourceGrid : BaseControl
 		}
 
 		SetClass( "empty", _cells.Count == 0 );
+		SetClass( "scrolls", _cells.Count > MaxItemsWithoutScrolling );
 		_rendered = null;
-		_fittedWidth = 0f;
-		_fittedCount = -1;
 		UpdateSelection();
 	}
 
@@ -61,72 +62,9 @@ public class UIResourceGrid : BaseControl
 
 		if ( Property is null ) return;
 
-		FitCells();
-
 		if ( Property.As.String != _rendered )
 			UpdateSelection();
 	}
-
-	float _fittedWidth;
-	int _fittedCount = -1;
-
-	// the grid's border and padding top and bottom
-	const float Frame = 2f + 2f;
-	const float BarRoom = 9f;
-	const int Columns = 6;
-
-	// minimum/maximum amount of rows that can be displayed in a resource grid panel
-	const int MinRows = 1;
-	const int MaxRows = 5;
-
-	/// <summary>
-	/// Make sure all cells fit in grid space properly regardless of screen resolution
-	/// </summary>
-	void FitCells()
-	{
-		// inside the border, and then inside the 1px of padding each side (at least a pixel on screen)
-		var inner = Box.RectInner.Width - 2f * MathF.Max( 1f, MathF.Round( ScaleToScreen ) );
-		if ( inner <= 0f ) return;
-		if ( MathF.Abs( inner - _fittedWidth ) < 0.5f && _fittedCount == _cells.Count ) return;
-
-		_fittedWidth = inner;
-		_fittedCount = _cells.Count;
-
-		var toDesign = ScaleFromScreen;
-		var rows = (_cells.Count + Columns - 1) / Columns;
-		var shownRows = rows.Clamp( MinRows, MaxRows );
-
-		var cell = CellPixels( inner );
-		var scrolls = rows > MaxRows;
-
-		var bar = scrolls ? MathF.Round( BarRoom * ScaleToScreen ) : 0f;
-		if ( scrolls )
-			cell = CellPixels( inner - bar );
-
-		// the bar is drawn over the right edge of the grid, so its room is padding on that side
-		Style.PaddingRight = 1f + (scrolls ? BarRoom : 0f);
-
-		// the bar only shows when some of the rows are out of view
-		SetClass( "scrolls", scrolls );
-
-		// whole pixels for the gaps too, the last pixel of slack stays at the right
-		var gap = MathF.Max( 1f, MathF.Floor( (inner - bar - Columns * cell - 1f) / (Columns - 1) ) );
-		Style.ColumnGap = gap * toDesign;
-
-		// an empty grid keeps the short height of its style
-		var height = _cells.Count == 0 ? (float?)null : Frame + (shownRows * (cell * toDesign + 1f)) + (shownRows - 1);
-		Style.Height = height;
-		Style.MinHeight = height;
-		Style.MaxHeight = height;
-
-		foreach ( var c in _cells )
-		{
-			c.Style.Width = cell * toDesign;
-			c.Style.Height = cell * toDesign + 1f;
-		}
-	}
-
-	static float CellPixels( float room ) => MathF.Floor( (room - Columns) / Columns );
 
 	void UpdateSelection()
 	{
@@ -160,12 +98,10 @@ public class UIResourceGrid : BaseControl
 
 			AddClass( "resource-cell" );
 
-			_thumb = Add.Panel( "thumb" );
 			_thumbPath = $"thumb:{resource.ResourcePath}";
 			UpdateThumb();
 		}
 
-		readonly Panel _thumb;
 		string _thumbPath;
 
 		public override void Tick()
@@ -186,7 +122,7 @@ public class UIResourceGrid : BaseControl
 			SetClass( "thumb-loading", state == ThumbnailLoader.State.Loading );
 			if ( state == ThumbnailLoader.State.Loading ) return;
 
-			if ( texture.IsValid() ) _thumb.Style.SetBackgroundImage( texture );
+			if ( texture.IsValid() ) Style.SetBackgroundImage( texture );
 			_thumbPath = null;
 		}
 

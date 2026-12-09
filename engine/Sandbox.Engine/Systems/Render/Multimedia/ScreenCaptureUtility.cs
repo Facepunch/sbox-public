@@ -8,43 +8,18 @@ namespace Sandbox;
 /// </summary>
 internal static class ScreenCaptureUtility
 {
+	static readonly HashSet<string> _takenFilenames = new( StringComparer.OrdinalIgnoreCase );
+
 	/// <summary>
 	/// Captures the current scene layer for screenshots and video recording.
 	/// Call this after rendering any overlays that should appear in the capture.
 	/// </summary>
 	internal static void CaptureFrame()
 	{
-		var colorTarget = Graphics.GetColorTarget( out var owned );
-
-		if ( colorTarget.IsNull )
-			return;
-
-		try
-		{
-			if ( owned && !colorTarget.IsStrongHandleValid() )
-				return;
-
-			if ( ScreenRecorder.IsRecording() )
-			{
-				var width = (int)Graphics.Viewport.Width;
-				var height = (int)Graphics.Viewport.Height;
-
-				// Preserve the frame before the recording border is drawn.
-				using var tempRT = RenderTarget.GetEngineTemporary( width, height, Graphics.IdealColorFormat, ImageFormat.None );
-				RenderTools.CopyTexture( Graphics.Context, colorTarget, tempRT.ColorTarget.native, default, 0, 0, 0, 0, 0, 0 );
-
-				ScreenshotService.ProcessFrame( Graphics.Context, tempRT.ColorTarget.native );
-				ScreenRecorder.RecordVideoFrame( Graphics.Context, tempRT.ColorTarget.native );
-			}
-			else
-			{
-				ScreenshotService.ProcessFrame( Graphics.Context, colorTarget );
-			}
-		}
-		finally
-		{
-			if ( owned ) colorTarget.DestroyStrongHandle();
-		}
+		// A Borealis.Vulkan window's frame: recorded from the bound target before the border is drawn; screenshots come from
+		// the finished frame (BorealisVulkanWindow.EndFrame)
+		if ( Graphics.Backend is BorealisVulkanRenderBackend gpu && ScreenRecorder.IsRecording() && BorealisVulkanWindow.Drawing?.Target is { } frame )
+			ScreenRecorder.RecordVideoFrame( gpu, frame );
 	}
 
 	internal static void DrawRecordingBorder()
@@ -65,7 +40,7 @@ internal static class ScreenCaptureUtility
 	}
 
 	/// <summary>
-	/// Generates a suitable screenshot filename with timestamp
+	/// Generates a timestamped screenshot filename, numbered when that name is on disk or already handed out this session
 	/// </summary>
 	public static string GenerateScreenshotFilename( string extension, string filePath = "screenshots" )
 	{
@@ -78,23 +53,23 @@ internal static class ScreenCaptureUtility
 			extensionSeparator = ".";
 		}
 
-		// Get timestamp
 		string timestamp = DateTime.Now.ToString( "yyyy.MM.dd.HH.mm.ss" );
 
-		// Generate final filename
-		string screenshotFilename;
-		if ( !string.IsNullOrEmpty( filePath ) )
+		// Writers can open their file late (WebP on finish, the video command on its first frame), so names handed out count as taken
+		lock ( _takenFilenames )
 		{
-			screenshotFilename = Path.Combine( filePath, $"{fileName}.{timestamp}{extensionSeparator}{extension}" );
+			for ( int i = 1; ; i++ )
+			{
+				var suffix = i == 1 ? "" : $"-{i}";
+				var name = $"{fileName}.{timestamp}{suffix}{extensionSeparator}{extension}";
+				var screenshotFilename = string.IsNullOrEmpty( filePath ) ? name : Path.Combine( filePath, name );
 
-			if ( !SafePath.IsWithin( filePath, screenshotFilename ) )
-				throw new ArgumentException( $"Screenshot path escapes '{filePath}'", nameof( extension ) );
-		}
-		else
-		{
-			screenshotFilename = $"{fileName}.{timestamp}{extensionSeparator}{extension}";
-		}
+				if ( !string.IsNullOrEmpty( filePath ) && !SafePath.IsWithin( filePath, screenshotFilename ) )
+					throw new ArgumentException( $"Screenshot path escapes '{filePath}'", nameof( extension ) );
 
-		return screenshotFilename;
+				if ( !File.Exists( screenshotFilename ) && _takenFilenames.Add( screenshotFilename ) )
+					return screenshotFilename;
+			}
+		}
 	}
 }

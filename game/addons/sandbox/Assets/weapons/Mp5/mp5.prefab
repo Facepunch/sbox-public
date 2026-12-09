@@ -98,7 +98,11 @@
           "_type": "gameobject",
           "prefab": "weapons/mp5/mp5_projectile.prefab"
         },
-        "GrenadeSpeed": 1500,
+        "GrenadeLaunchSound": {
+          "Id": "a22b1b22-1d82-4ea3-88d7-1672cbca01a3",
+          "Path": "weapons/mp5/sounds/mp5_grenade_launcher_shoot.sound"
+        },
+        "GrenadeSpeed": 1000,
         "Handedness": "Both",
         "HoldBone": "hold_r",
         "HoldType": "smg",

@@ -196,6 +196,9 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 	/// </summary>
 	protected abstract IEnumerable<PhysicsShape> CreatePhysicsShapes( PhysicsBody targetBody, Transform local );
 
+	private Action<GameTransform> _transformChangedCallback;
+	private Action _proxyChangedCallback;
+
 	internal override void OnEnabledInternal()
 	{
 		Assert.IsNull( _keyframeBody, "keyframeBody should be null - OnDisabled wasn't called" );
@@ -203,8 +206,10 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 
 		UpdatePhysicsBody();
 
-		Transform.OnTransformChangedInternal += TransformChanged;
-		Transform.OnProxyChangedInternal += QueueKeyframeUpdate;
+		_transformChangedCallback = TransformChanged;
+		_proxyChangedCallback = QueueKeyframeUpdate;
+		Transform.OnTransformChangedInternal += _transformChangedCallback;
+		Transform.OnProxyChangedInternal += _proxyChangedCallback;
 		ChangeBody();
 
 		base.OnEnabledInternal();
@@ -212,8 +217,10 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 
 	internal override void OnDisabledInternal()
 	{
-		Transform.OnTransformChangedInternal -= TransformChanged;
-		Transform.OnProxyChangedInternal -= QueueKeyframeUpdate;
+		Transform.OnTransformChangedInternal -= _transformChangedCallback ?? TransformChanged;
+		Transform.OnProxyChangedInternal -= _proxyChangedCallback ?? QueueKeyframeUpdate;
+		_transformChangedCallback = null;
+		_proxyChangedCallback = null;
 
 		DisconnectBody();
 
@@ -406,7 +413,7 @@ public abstract partial class Collider : Component, Component.ExecuteInEditor, C
 				}
 				else
 				{
-					body.BodyType = Rigidbody.MotionEnabled ? PhysicsBodyType.Dynamic : PhysicsBodyType.Keyframed;
+					body.BodyType = Rigidbody.MotionEnabled && Rigidbody.ShouldSimulatePhysics ? PhysicsBodyType.Dynamic : PhysicsBodyType.Keyframed;
 					body.NavmeshBodyTypeOverride = null;
 				}
 			}

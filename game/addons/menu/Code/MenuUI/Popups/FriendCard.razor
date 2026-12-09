@@ -41,6 +41,12 @@
 			<div class="edit-avatar" tooltip="#menu.home.edit_your_avatar" onclick=@EditAvatar><i>edit</i></div>
 		}
 
+		@* Someone you could hear - in your party or your game - with a way to stop hearing them in the top corner *@
+		@if ( CanMute )
+		{
+			<div class="mute @(Muted ? "muted" : "") @(Friend.IsBlocked ? "locked" : "")" tooltip=@MuteTooltip onclick=@ToggleMute><i>@(Muted ? "volume_off" : "volume_up")</i></div>
+		}
+
 		<div class="who">
 			<div class="avatar" style="background-image: url( avatar:@Friend.Id )"></div>
 			<label class="display-name">@Friend.Name</label>
@@ -147,6 +153,17 @@
 			{
 				<div class="button done"><icon>check</icon><label>#menu.friends.invite_sent</label></div>
 			}
+			else if ( !PartyView.Exists && CanRequestJoinParty )
+			{
+				@if ( JoinRequestPending )
+				{
+					<div class="button done"><icon>hourglass_top</icon><label>#menu.friends.request_sent</label></div>
+				}
+				else
+				{
+					<div class="button primary" onmousedown=@RequestJoinParty><icon>group_add</icon><label>#menu.friends.request_to_join</label></div>
+				}
+			}
 			else if ( MenuUtility.CanInviteToParty( Friend ) )
 			{
 				<div class="button primary" onmousedown=@Invite><icon>group_add</icon><label>#menu.friends.invite_to_party</label></div>
@@ -192,11 +209,12 @@
 	}
 
 	/// <summary>
-	/// Open a card for this person beside <paramref name="source"/>.
+	/// Open a card for this person beside <paramref name="source"/> - or beside <paramref name="anchor"/>, a rect in
+	/// screen pixels, when that's given.
 	/// </summary>
-	public static FriendCard Show( Panel source, Friend friend, PositionMode mode = PositionMode.Left, float offset = 18, Panel within = null )
+	public static FriendCard Show( Panel source, Friend friend, PositionMode mode = PositionMode.Left, float offset = 18, Panel within = null, Rect? anchor = null )
 	{
-		var card = new FriendCard { Friend = friend, Within = within };
+		var card = new FriendCard { Friend = friend, Within = within, AnchorRect = anchor };
 		card.SetPositioning( source, mode, offset );
 
 		return card;
@@ -458,6 +476,9 @@
 			extras.Add( new( "person_remove", "#menu.friends.kick", Kick, true ) );
 		}
 
+		if ( CanRequestJoinParty && !ShowRequestJoinAsPrimary )
+			extras.Add( new( JoinRequestPending ? "hourglass_top" : "group_add", JoinRequestPending ? "#menu.friends.request_sent" : "#menu.friends.request_to_join", RequestJoinParty ) );
+
 		// In the game you're hosting - out of it
 		if ( !IsMe && Networking.IsHost && InMyGame is { } connection )
 			extras.Add( new( "block", "Kick from game", () => KickFromGame( connection ), true ) );
@@ -467,7 +488,7 @@
 		return extras;
 	}
 
-	int MainCount => 1 + (CanJoin || (!IsMe && (CanInviteToGame || InMyParty || Invited || MenuUtility.CanInviteToParty( Friend ))) ? 1 : 0);
+	int MainCount => 1 + (CanJoin || (!IsMe && (CanInviteToGame || InMyParty || Invited || (!PartyView.Exists && CanRequestJoinParty) || MenuUtility.CanInviteToParty( Friend ))) ? 1 : 0);
 
 	/// <summary>
 	/// Two buttons fit a row with their labels - past that, the extras get a row of their own.
@@ -610,6 +631,25 @@
 		StateHasChanged();
 	}
 
+	ulong FriendPartyId => RailPresence.Get( Friend, "party_id" ).ToULong( 0 );
+	ulong FriendPartyOwnerId => RailPresence.Get( Friend, "party_owner" ).ToULong( 0 );
+	int FriendPartySize => RailPresence.Get( Friend, "party_size" ).ToInt( 0 );
+	int FriendPartyMax => RailPresence.Get( Friend, "party_max" ).ToInt( PartyDeck.MAX_MEMBERS );
+
+	bool ShowRequestJoinAsPrimary => !CanJoin && !IsMe && !CanInviteToGame && !InMyParty && !Invited && !PartyView.Exists && CanRequestJoinParty;
+
+	bool CanRequestJoinParty => !IsMe && RailPresence.CanRequestJoinParty( FriendPartyId, FriendPartyOwnerId, FriendPartySize, FriendPartyMax, InMyParty );
+
+	bool JoinRequestPending => FriendPartyId != 0 && MenuUtility.PendingPartyJoinRequestId == FriendPartyId;
+
+	void RequestJoinParty()
+	{
+		if ( !CanRequestJoinParty || JoinRequestPending ) return;
+
+		MenuUtility.RequestJoinParty( FriendPartyId, FriendPartyOwnerId );
+		StateHasChanged();
+	}
+
 	/// <summary>
 	/// Off to the avatar editor - the card goes with it
 	/// </summary>
@@ -661,6 +701,30 @@
 		Delete();
 	}
 
+	//
+	// Muting their voice
+	//
+
+	/// <summary>
+	/// Someone whose voice could reach us - in our party, or in the game with us (or the player list's mock).
+	/// </summary>
+	bool CanMute => !IsMe && (InMyParty || MenuProject.Modals.PlayerList.Everyone.Any( x => x.SteamId == Friend.Id ));
+
+	bool Muted => MenuUtility.IsVoiceMuted( Friend.Id );
+
+	string MuteTooltip => Friend.IsBlocked ? "Muted - you've blocked them on Steam" : Muted ? "Unmute" : "Mute";
+
+	/// <summary>
+	/// Hear them, or stop - here, in other games and in the party. Blocking them on Steam mutes them for good.
+	/// </summary>
+	void ToggleMute()
+	{
+		if ( Friend.IsBlocked ) return;
+
+		MenuUtility.SetVoiceMuted( Friend.Id, !Muted );
+		StateHasChanged();
+	}
+
 	void LeaveParty()
 	{
 		PartyView.Leave();
@@ -679,7 +743,7 @@
 		Delete();
 	}
 
-	protected override int BuildHash() => HashCode.Combine( Friend, AvatarJson, GameThumb, HashCode.Combine( GameTitle, GameArt, _recent, _profileLoaded ), Invited, InMyParty, HashCode.Combine( StateText, CanManage, CanInviteToGame, _gameInvited ) );
+	protected override int BuildHash() => HashCode.Combine( Friend, AvatarJson, GameThumb, HashCode.Combine( GameTitle, GameArt, _recent, _profileLoaded ), Invited, InMyParty, HashCode.Combine( StateText, CanManage, CanInviteToGame, _gameInvited, CanMute, Muted ) );
 
 	/// <summary>
 	/// Rebuild composed text when translations change.

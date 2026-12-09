@@ -144,8 +144,8 @@ public partial class BaseNpc : Component
 	{
 		EndCurrentSchedule();
 
-		// Ending it can disable or kill us
-		if ( !CanThink )
+		// Ending it can disable or kill us, or sit us down
+		if ( !CanThink || IsSeated )
 			return;
 
 		var next = SelectSchedule();
@@ -180,6 +180,7 @@ public partial class BaseNpc : Component
 			Senses.ClearScan();
 
 		EndCurrentSchedule();
+		ClearKnockdown();
 	}
 
 	/// <summary>

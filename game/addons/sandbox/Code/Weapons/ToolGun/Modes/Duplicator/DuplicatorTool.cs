@@ -1,4 +1,4 @@
-﻿using Sandbox.UI;
+using Sandbox.UI;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -140,11 +140,10 @@ public sealed partial class DuplicatorTool : ToolMode
 		storage.SetMeta( "packages", packages.Select( x => x.FullIdent ) );
 		storage.Files.WriteAllText( "/dupe.json", data );
 
-		var bitmap = new Bitmap( 1024, 1024 );
+		using var bitmap = SandboxWorkshop.CreatePreview();
 		RenderIconToBitmap( data, bitmap );
 
-		var downscaled = bitmap.Resize( 512, 512 );
-		storage.SetThumbnail( downscaled );
+		storage.SetThumbnail( bitmap );
 		PreferredDupeId = storage.Id;
 	}
 
@@ -181,7 +180,8 @@ public sealed partial class DuplicatorTool : ToolMode
 
 		var tempDupe = DuplicationData.CreateFromObjects( builder.Objects, selectionAngle );
 
-		CopiedJson = Json.Serialize( tempDupe );
+		var json = Json.Serialize( tempDupe );
+		PublishLocalCopy( tempDupe, json );
 
 		PlayerData.For( Rpc.Caller )?.AddStat( "tool.duplicator.copy" );
 	}
@@ -194,17 +194,35 @@ public sealed partial class DuplicatorTool : ToolMode
 		if ( spawner is not null && string.Equals( _parsedJson, CopiedJson, StringComparison.Ordinal ) )
 			return;
 
-		_parsedJson = CopiedJson;
-		spawner = null;
+		ResetCopy( CopiedJson );
+		if ( !string.IsNullOrWhiteSpace( CopiedJson ) )
+			SetCopy( DuplicatorSpawner.FromJson( CopiedJson ) );
+	}
 
+	private void PublishLocalCopy( DuplicationData dupe, string json )
+	{
+		// The host just built this snapshot. The synced JSON is still needed by clients and storage.
+		if ( spawner is null || !string.Equals( _parsedJson, json, StringComparison.Ordinal ) )
+		{
+			ResetCopy( json );
+			SetCopy( new DuplicatorSpawner( dupe, json ) );
+		}
+
+		CopiedJson = json;
+	}
+
+	private void ResetCopy( string json )
+	{
+		_parsedJson = json;
+		spawner = null;
 		_rotationOffset = Rotation.Identity;
 		_spinRotation = Rotation.Identity;
 		_snapRotation = Rotation.Identity;
+	}
 
-		if ( string.IsNullOrWhiteSpace( CopiedJson ) )
-			return;
-
-		spawner = DuplicatorSpawner.FromJson( CopiedJson );
+	private void SetCopy( DuplicatorSpawner value )
+	{
+		spawner = value;
 		if ( Player?.IsLocalPlayer == true ) CloudLoadTracker.Track( spawner.Loading );
 	}
 
@@ -257,25 +275,31 @@ public sealed partial class DuplicatorTool : ToolMode
 	{
 		if ( !Rpc.Caller.IsHost && Rpc.Caller != Network.Owner ) return;
 
-		if ( spawner is null )
+		if ( spawner is not { } currentSpawner )
 			return;
 
 		var player = Player.FindForConnection( Rpc.Caller );
-		if ( player is null ) return;
+		var scene = Scene;
+		var owner = player.IsValid() ? player.Network.Owner : null;
+		if ( !DuplicatorSpawner.IsSpawnContextValid( scene, player, owner ) ) return;
 
 		var spawnData = new Global.ISpawnEvents.SpawnData
 		{
-			Spawner = spawner,
+			Spawner = currentSpawner,
 			Transform = dest,
-			Player = player.Network.Owner
+			Player = owner
 		};
 
-		Scene.RunEvent<Global.ISpawnEvents>( x => x.OnSpawn( spawnData ) );
+		using ( currentSpawner.InspectSerializedObjects() )
+		{
+			scene.RunEvent<Global.ISpawnEvents>( x => x.OnSpawn( spawnData ) );
+		}
 
-		if ( spawnData.Cancelled )
+		if ( spawnData.Cancelled || !DuplicatorSpawner.IsSpawnContextValid( scene, player, owner ) )
 			return;
 
-		var objects = await spawner.Spawn( dest, player );
+		var objects = await currentSpawner.Spawn( dest, player );
+		if ( !DuplicatorSpawner.IsSpawnContextValid( scene, player, owner ) ) return;
 
 		if ( objects is { Count: > 0 } )
 		{
@@ -283,11 +307,11 @@ public sealed partial class DuplicatorTool : ToolMode
 			undo.Name = "#tool.undo.duplication";
 			undo.Add( objects );
 
-			Scene.RunEvent<Global.ISpawnEvents>( x => x.OnPostSpawn( new Global.ISpawnEvents.PostSpawnData
+			scene.RunEvent<Global.ISpawnEvents>( x => x.OnPostSpawn( new Global.ISpawnEvents.PostSpawnData
 			{
-				Spawner = spawner,
+				Spawner = currentSpawner,
 				Transform = dest,
-				Player = player.Network.Owner,
+				Player = owner,
 				Objects = objects
 			} ) );
 

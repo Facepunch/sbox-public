@@ -1,0 +1,85 @@
+@import "editor.scss";
+
+.doo-script-editor
+{
+	.splitcontainer, .script-control { flex-grow: 1; }
+	.split-left { min-width: 174px; }
+	.event-inputs { flex-direction: column; flex-grow: 1; min-height: 0; padding: 12px; background-color: $sidebar; }
+	.inputs-area { flex-direction: column; flex-grow: 1; min-height: 0; }
+	.inputs-area.drop-target { outline: 1px solid $accent; background-color: $selection; border-radius: 3px; }
+	.heading { font-size: 14px; font-weight: 600; flex-shrink: 0; }
+	.input-list { flex-direction: column; flex-grow: 1; min-height: 0; overflow-y: scroll; gap: 2px; }
+	.symbol-line { align-items: center; flex-shrink: 0; border: 1px solid transparent; border-radius: 3px; }
+	.input-symbol { align-items: center; flex-grow: 1; min-width: 0; padding: 3px 7px; gap: 7px; }
+	.input-symbol .button-right-column { min-width: 0; }
+	.input-symbol .button-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.input-symbol .icon { font-size: 15px; color: $accent; }
+	.symbol-line:hover { background-color: $raised-hover; }
+	.symbol-line.selected { background-color: $selection; border-color: rgba( $accent, 0.3 ); }
+	.input-symbol .button-label, .input-declaration { font-family: "Cascadia Mono"; font-size: 13px; }
+	.input-details { flex-direction: column; margin-top: 8px; padding-top: 10px; gap: 4px; border-top: 1px solid $line; max-height: 72%; overflow-y: scroll; }
+	.input-caption { color: $text-muted; font-size: 11px; }
+	.input-declaration { flex-wrap: wrap; gap: 5px; flex-shrink: 0; }
+	.input-type { color: $accent; }
+	.input-help { color: $text-muted; font-size: 12px; flex-shrink: 0; }
+	.inputs-header { align-items: center; justify-content: space-between; gap: 4px; flex-shrink: 0; margin-bottom: 8px; }
+	.input-button { align-items: center; gap: 4px; padding: 3px 5px; flex-shrink: 0; border-radius: 3px; font-size: 12px; }
+	.input-button .icon { font-size: 14px; color: $accent; }
+	.input-button:hover, .setting-row .button:hover { background-color: $raised-hover; }
+	.setting-row .icon { font-size: 14px; }
+	.target-caption { margin-top: 5px; }
+	.setting-row .button-right-column { flex-grow: 1; min-width: 0; }
+	.setting-row .button-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.setting-row { align-items: center; flex-shrink: 0; gap: 6px; }
+	.setting-row > .input-caption { width: 38px; flex-shrink: 0; white-space: nowrap; }
+	.setting-row .textentry, .setting-row .button { flex-grow: 1; flex-basis: 0; min-width: 0; height: 26px; padding: 0 7px; background-color: $raised; border-radius: 3px; }
+	.setting-row .button { align-items: center; color: $accent; }
+	.remove-input:hover { color: $danger; }
+	.input-details .textentry.invalid { border-color: $danger; }
+}
+
+.script-editor
+{
+	flex-direction: column;
+
+	.splitcontainer, .treeview
+	{
+		min-height: 0;
+	}
+
+	.split-left, .split-right, .solution-explorer
+	{
+		flex-direction: column;
+		overflow: hidden;
+	}
+
+	.treeview, .solution-explorer .textentry
+	{
+		flex-grow: 1;
+	}
+
+	.editor-message
+	{
+		padding: 8px 10px;
+		flex-shrink: 0;
+		background-color: rgba( $danger, 0.22 );
+	}
+
+	.close-overlay
+	{
+		position: absolute;
+		inset: 0;
+		align-items: center;
+		justify-content: center;
+		background-color: rgba( black, 0.6 );
+	}
+
+	.close-dialog
+	{
+		flex-direction: column;
+		padding: 24px;
+		gap: 20px;
+		background-color: $surface;
+		border: 1px solid $line;
+	}
+}

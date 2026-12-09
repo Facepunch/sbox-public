@@ -11,11 +11,27 @@ public abstract partial class Component
 
 	private Dictionary<string, IInterpolatedSyncVar> InterpolatedVars;
 
+	internal void ClearInterpolatedVars() => InterpolatedVars?.Clear();
+
 	/// <summary>
 	/// True if this is a networked object and is owned by another client. This means that we're
 	/// not controlling this object, so shouldn't try to move it or anything.
 	/// </summary>
 	public bool IsProxy => GameObject.IsProxy;
+
+	/// <summary>
+	/// Whether one of this component's <see cref="SyncAttribute">[Sync]</see> properties is networked. Asked when the
+	/// property would go into its object's network table: one that doesn't stays each peer's own, to read and to
+	/// write. The answer has to be the same on every peer and never change once the object is networked, so what it
+	/// depends on is read in <see cref="OnDeserializing"/>.
+	/// </summary>
+	internal virtual bool IsSynced( string property ) => true;
+
+	/// <summary>
+	/// Called with the component's JSON as it starts to deserialize. Its properties are read later, at the end of the
+	/// batch when there is one, which is after a network table made in that batch: this is for what's needed before.
+	/// </summary>
+	internal virtual void OnDeserializing( System.Text.Json.Nodes.JsonObject node ) { }
 
 	[EditorBrowsable( EditorBrowsableState.Never )]
 	protected void __sync_SetValue<T>( in WrappedPropertySet<T> p )
@@ -90,6 +106,16 @@ public abstract partial class Component
 		}
 	}
 
+	/// <summary>
+	/// Reads the original network getter from a script frame containing ordinary values.
+	/// </summary>
+	[EditorBrowsable( EditorBrowsableState.Never )]
+	protected T __sync_GetValue<T>( T value, object owner, bool isStatic, string typeName,
+		string propertyName, int memberIdent, Attribute[] attributes )
+	{
+		return __sync_GetValue( ScriptNetworkGetter.Create( value, owner, isStatic, typeName, propertyName, memberIdent, attributes ) );
+	}
+
 	[EditorBrowsable( EditorBrowsableState.Never )]
 	protected T __sync_GetValue<T>( WrappedPropertyGet<T> p )
 	{
@@ -108,7 +134,7 @@ public abstract partial class Component
 		if ( !net.dataTable.IsRegistered( slot ) || net.dataTable.HasControl( slot ) )
 			return p.Value;
 
-		if ( InterpolatedVars is not null && InterpolatedVars.TryGetValue( p.PropertyName, out var i ) )
+		if ( InterpolatedVars is not null && InterpolatedVars.TryGetValue( p.PropertyName, out var i ) && !i.IsEmpty )
 			return (T)i.Query( Time.NowDouble );
 
 		return p.Value;

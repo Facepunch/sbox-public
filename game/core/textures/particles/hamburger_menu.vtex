@@ -2,7 +2,7 @@
   "Images": null,
   "Sequences": [
     {
-      "Source": "textures/particles/hamburger_menu.psd",
+      "Source": "textures/particles/hamburger_menu.png",
       "IsLooping": false,
       "FlipBook": false,
       "Columns": 0,

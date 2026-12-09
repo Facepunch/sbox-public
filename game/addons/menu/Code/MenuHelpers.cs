@@ -1,9 +1,9 @@
 ﻿using Sandbox;
 using Sandbox.DataModel;
-using Sandbox.Diagnostics;
 using Sandbox.Modals;
 using MenuProject.Platform;
 using MenuProject.MenuUI.Front;
+using System.Threading;
 using MenuPanel = MenuProject.UI.MenuPanel;
 
 public static class MenuHelpers
@@ -42,8 +42,7 @@ public static class MenuHelpers
 	public static void OpenAvatarEditor() => MenuProject.Platform.PlatformRoot.Instance?.OpenShelf( MenuProject.Platform.PlatformShelf.Avatar );
 
 	/// <summary>
-	/// Do we have authority to start or join games.
-	/// If we're in a party, only the party owner can start or join games.
+	/// Whether the player can start a game or join a server on behalf of the party.
 	/// </summary>
 	public static bool HasAuthority => PartyRoom.Current?.Owner.IsMe ?? true;
 
@@ -61,20 +60,25 @@ public static class MenuHelpers
 	/// <paramref name="openSetup"/>, where that's somewhere else (the platform menu's own page).
 	/// </para>
 	/// </summary>
-	public static async void PlayGame( Package package, string map = null, string via = null, Panel source = null, bool fitChecked = false, Action<Package> openSetup = null )
+	public static void PlayGame( Package package, string map = null, string via = null, Panel source = null, bool fitChecked = false, Action<Package> openSetup = null )
 	{
-		Assert.True( HasAuthority, "You do not have authority to start a game, only the party owner can do that." );
+		_ = MenuUtility.RunGameLaunch( token => PlayGameAsync( package, map, via, source, fitChecked, openSetup, token ) );
+	}
 
-		// List results (hover cards, shelves) come without the package's meta - LaunchMode, MaxPlayers,
-		// GameSettings - so get the full package before deciding how to launch it
+	static async Task PlayGameAsync( Package package, string map, string via, Panel source, bool fitChecked, Action<Package> openSetup, CancellationToken token )
+	{
+		// List results (hover cards, shelves) come without the package's meta - LaunchMode, MaxPlayers - so get the
+		// full package before deciding how to launch it
 		if ( package.IsRemote )
-			package = await Package.FetchAsync( package.FullIdent, false ) ?? package;
+			package = await Package.FetchAsync( package.FullIdent, false ).WaitAsync( token ) ?? package;
 
 		// Your party isn't what it's made for - say so, and only go on if you want to. On your own it always is, so
 		// its workshop item's only asked about for a party.
 		if ( !fitChecked && MenuProject.PlayerModes.PartySize > 1 )
 		{
-			var workshop = await MenuUtility.FetchWorkshopItemAsync( MenuUtility.KnownWorkshopId( package ) );
+			var id = MenuUtility.KnownWorkshopId( package );
+			var page = id == 0 ? null : await new Storage.Query { FileIds = [id] }.Run( token );
+			var workshop = page?.Items.FirstOrDefault();
 			if ( !ConfirmPartyFit( package, () => PlayGame( package, map, via, source, fitChecked: true, openSetup ), workshop ) )
 				return;
 		}
@@ -83,13 +87,7 @@ public static class MenuHelpers
 		if ( package.Info.IsVrOnly && !Application.IsVR )
 			return;
 
-		var party = PartyRoom.Current;
-		if ( !package.Info.IsDedicatedServerOnly && party?.IsGameSelected( package ) == true && party.SelectedGameSettings is not null )
-		{
-			if ( openSetup is not null ) openSetup( package );
-			else ModalSystem.Instance?.SetUpGame( package );
-			return;
-		}
+		var solo = IsSoloPartyLaunch( package );
 
 		// QuickPlay: try to join an existing lobby first - not for a game played on your own, whatever its launch mode
 		if ( package.Info.IsQuickPlay && !IsSingleplayer( package ) )
@@ -98,9 +96,9 @@ public static class MenuHelpers
 			ReportPlay( package, via, source );
 			via = null;
 
-			await PrepareForLoad( "#menu.games.finding_game", "#menu.games.please_wait_while_we_find_a_game_for_you_to_join" );
+			await PrepareForLoad( "#menu.games.finding_game", "#menu.games.please_wait_while_we_find_a_game_for_you_to_join", token );
 
-			if ( await MenuUtility.TryJoinLobby( package.FullIdent ) )
+			if ( await MenuUtility.TryJoinLobby( package.FullIdent, token ) )
 				return;
 
 			Log.Info( $"Couldn't join a lobby - making a game" );
@@ -128,50 +126,24 @@ public static class MenuHelpers
 		// Direct launch
 		ReportPlay( package, via, source );
 
-		await PrepareForLoad();
+		await PrepareForLoad( token: token );
 
 		map ??= package.Info.DefaultMap;
 
 		if ( PartyRoom.Current is { } currentParty ) LaunchArguments.ServerName = currentParty.Name;
 
-		if ( !string.IsNullOrWhiteSpace( map ) )
-		{
-			MenuUtility.OpenGameWithMap( package.FullIdent, map );
-		}
-		else
-		{
-			MenuUtility.OpenGame( package.FullIdent, true );
-		}
+		await MenuUtility.OpenGameAsync( package.FullIdent, map, null, solo, token );
 	}
 
-	internal static async Task StartConfiguredGame( Package package, CreateGameResults settings, PartyRoom party = null )
+	internal static Task StartConfiguredGame( Package package, CreateGameResults settings ) =>
+		MenuUtility.RunGameLaunch( token => StartConfiguredGameAsync( package, settings, token ) );
+
+	static async Task StartConfiguredGameAsync( Package package, CreateGameResults settings, CancellationToken token )
 	{
-		if ( !HasAuthority ) return;
-		var startingParty = PartyRoom.Current;
+		await PrepareForLoad( token: token );
 
-		await PrepareForLoad();
-
-		// Party membership or settings may change while the loading screen settles.
-		var serverSlots = GameSetup.ClampServerSlots( package, settings.MaxPlayers );
-		if ( PartyRoom.Current != startingParty )
-		{
-			LoadingScreen.IsVisible = false;
-			throw new InvalidOperationException( Language.GetPhrase( "menu.common.your_party_has_changed_check_the_game_setup_and" ) );
-		}
-
-		if ( party is not null && (PartyRoom.Current != party || !party.Owner.IsMe || !party.IsGameSelected( package )
-			|| party.SelectedGameSettings is not { } currentSettings || !GameSetup.SettingsEqual( settings, currentSettings )
-			|| serverSlots < party.MemberCount) )
-		{
-			LoadingScreen.IsVisible = false;
-			throw new InvalidOperationException( Language.GetPhrase( "menu.common.the_party_or_game_setup_changed_check_the_game" ) );
-		}
-
-		if ( !HasAuthority )
-		{
-			LoadingScreen.IsVisible = false;
-			return;
-		}
+		// Room for the whole party, whoever's in it by now - as far as the game goes
+		var serverSlots = GameSetup.ClampServerSlots( package, Math.Max( settings.MaxPlayers, MenuProject.PlayerModes.PartySize ) );
 
 		LaunchArguments.MaxPlayers = serverSlots;
 
@@ -180,39 +152,33 @@ public static class MenuHelpers
 
 		// A party's copy of the setup leaves the password out - it's in the leader's own
 		LaunchArguments.Password = settings.Password ?? GameSetup.GetInitialSettings( package ).Password;
-		LaunchArguments.Map = null;
-
-		if ( !string.IsNullOrEmpty( settings.Map ) )
-		{
-			MenuUtility.OpenGameWithMap( package.FullIdent, settings.Map, settings.GameSettings ?? new() );
-		}
-		else
-		{
-			MenuUtility.OpenGame( package.FullIdent, true, settings.GameSettings ?? new() );
-		}
+		await MenuUtility.OpenGameAsync( package.FullIdent, settings.Map, settings.GameSettings ?? new(), IsSoloPartyLaunch( package ), token );
 	}
 
 	/// <summary>
 	/// Whether your party's what the game's made for - true to go straight on. If it isn't, pops up why,
-	/// with Play anyway (which runs <paramref name="playAnyway"/>) and Return, and gives false. Its
+	/// with a choice to continue (which runs <paramref name="playAnyway"/>) or return, and gives false. Its
 	/// <paramref name="workshop"/> item says how it's played, for one on the workshop.
 	/// </summary>
-	public static bool ConfirmPartyFit( Package package, Action playAnyway, WorkshopItemDetails workshop = null )
+	public static bool ConfirmPartyFit( Package package, Action playAnyway, Storage.QueryItem workshop = null )
 	{
 		var size = MenuProject.PlayerModes.PartySize;
-		var modes = MenuProject.PlayerModes.For( package, workshop );
-		var (fit, why) = modes.FitFor( size );
-		if ( fit != MenuProject.PlayerModes.FitKind.Poor ) return true;
+		if ( size <= 1 ) return true;
 
-		// Short of what it's made for, or past it - singleplayer, a full lobby, more than it's for
-		var tooSmall = modes.Multiplayer && modes.RecommendedMin > size && (modes.MaxPlayers <= 0 || size <= modes.MaxPlayers);
+		var solo = IsSoloPartyLaunch( package );
+		var modes = MenuProject.PlayerModes.For( package, workshop );
+		if ( !solo && modes is { Solo: true, Multiplayer: false } ) modes = MenuProject.PlayerModes.For( package );
+		var (fit, why) = modes.FitFor( size );
+		if ( !solo && fit != MenuProject.PlayerModes.FitKind.Poor ) return true;
+
+		var tooSmall = modes.RecommendedMin > size && (modes.MaxPlayers <= 0 || size <= modes.MaxPlayers);
 
 		ModalSystem.Instance?.Open( new MenuProject.Modals.QuestionModal
 		{
 			Color = Color.Parse( "#f5a623" ) ?? Color.Orange,
-			Title = tooSmall ? "#menu.games.your_party_is_too_small" : "#menu.games.your_party_is_too_big",
-			Message = why,
-			ConfirmText = "#menu.games.play_anyway",
+			Title = solo ? "#menu.games.this_game_is_singleplayer" : tooSmall ? "#menu.games.your_party_is_too_small" : "#menu.games.your_party_is_too_big",
+			Message = solo ? "#menu.games.you_can_play_solo_and_stay_in_the_party" : why,
+			ConfirmText = solo ? "#menu.games.play_solo" : "#menu.games.play_anyway",
 			ConfirmIcon = "play_arrow",
 			CancelText = "#menu.games.return",
 			OnConfirm = playAnyway
@@ -238,7 +204,7 @@ public static class MenuHelpers
 	/// for a while, and anything still animating when it does (a modal halfway through closing)
 	/// freezes on screen until it lets go.
 	/// </summary>
-	public static async Task PrepareForLoad( string title = "#menu.common.loading_dots", string subtitle = "" )
+	public static async Task PrepareForLoad( string title = "#menu.common.loading_dots", string subtitle = "", CancellationToken token = default )
 	{
 		MenuUtility.CloseAllModals();
 
@@ -246,7 +212,8 @@ public static class MenuHelpers
 		LoadingScreen.Title = title;
 		LoadingScreen.Subtitle = subtitle;
 
-		await Task.Delay( LoadWarmUpMilliseconds );
+		await Task.Delay( LoadWarmUpMilliseconds, token );
+		token.ThrowIfCancellationRequested();
 	}
 
 	/// <summary>
@@ -255,8 +222,12 @@ public static class MenuHelpers
 	/// count says.
 	/// </summary>
 	public static bool IsSingleplayer( Package package )
+		=> package.Info.MaxPlayers <= 1 || IsSoloPartyLaunch( package );
+
+	static bool IsSoloPartyLaunch( Package package )
 	{
-		if ( package.Info.MaxPlayers <= 1 ) return true;
+		// One-player metadata opts the launch out of party follow.
+		if ( package.GetMeta( "MaxPlayers", 0 ) == 1 ) return true;
 
 		var modes = MenuProject.PlayerModes.For( package );
 		return modes.Solo && !modes.Multiplayer;
@@ -270,7 +241,7 @@ public static class MenuHelpers
 		if ( package.Info.UsesCreateGameModal )
 			return true;
 
-		if ( package.Info.HasGameSettings )
+		if ( MenuUtility.GetGameSettings( package.FullIdent, MenuUtility.KnownWorkshopId( package ) ) is { Count: > 0 } )
 			return true;
 
 		return false;
@@ -403,7 +374,7 @@ public static class MenuHelpers
 		Color = Color.Parse( "#ff5d6a" ) ?? Color.Red,
 		Title = "#menu.home.quit_to_desktop",
 		Message = "#menu.home.are_you_sure_you_want_to_close_s_box",
-		ConfirmText = "#menu.home.quit_to_desktop_sentence",
+		ConfirmText = "#menu.quit",
 		ConfirmIcon = "power_settings_new",
 		OnConfirm = () => MenuUtility.RunCommand( "quit" )
 	} );
@@ -416,7 +387,7 @@ public static class MenuHelpers
 	/// <summary>
 	/// One of ours - published by Facepunch's account, so marked verified wherever its maker's shown
 	/// </summary>
-	public static bool IsVerified( WorkshopItemDetails item ) => item?.OwnerId == VerifiedOwner;
+	public static bool IsVerified( Storage.QueryItem item ) => item?.OwnerId == VerifiedOwner;
 
 	/// <summary>
 	/// A drop's waiting in <paramref name="state"/> - one to open, or this week's earned and not over yet. The rail's

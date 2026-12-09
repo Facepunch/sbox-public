@@ -3,6 +3,7 @@
 @using Sandbox;
 @using Sandbox.UI;
 @using SboxMenu;
+@using MenuProject.Platform;
 @using System;
 
 @* Only build Workshop notes near the screen. Placeholders keep the timeline and scrollbar steady. *@
@@ -236,7 +237,7 @@
 
         _loadingNotes = true;
         var id = WorkshopId;
-        var notes = await MenuUtility.FetchWorkshopChangeNotesAsync( id, page );
+        var notes = await PlatformMenu.FetchChangeNotesAsync( id, page );
         _loadingNotes = false;
 
         // Another item's by now

@@ -105,9 +105,11 @@ public class MeleeWeapon : BaseSandboxWeapon
 			return;
 
 		// A melee thunk instead of the surface's bullet ricochet, so the impact prefab is spawned soundless.
-		shot.HitObject.PlaySound(
-			shot.Surface.SoundCollection.ImpactHard ?? shot.Surface.GetBaseSurface()?.SoundCollection.ImpactHard ?? HitSound,
-			shot.HitObject.WorldTransform.PointToLocal( shot.HitPosition ) );
+		var sound = shot.Surface?.SoundCollection.ImpactHard
+			?? shot.Surface?.GetBaseSurface()?.SoundCollection.ImpactHard
+			?? HitSound;
+
+		shot.HitObject.PlaySound( sound, shot.HitObject.WorldTransform.PointToLocal( shot.HitPosition ) );
 
 		ImpactPrefab( shot.HitObject, shot.Surface, shot.HitPosition, shot.Normal, GetShotDirection( shot ) );
 	}

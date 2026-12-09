@@ -41,6 +41,11 @@ public interface IMenuSystem
 	public void OnPartyInvite( Friend from, Action accept, Action decline ) => Question( $"{from.Name} invited you to a party!", "celebration", accept, decline );
 
 	/// <summary>
+	/// A friend is asking to join our party.
+	/// </summary>
+	public void OnPartyJoinRequest( Friend from, Action accept, Action decline ) => Question( $"{from.Name} wants to join your party!", "group_add", accept, decline );
+
+	/// <summary>
 	/// Package closed. Add a toast asking if it was cool or not
 	/// </summary>
 	public void OnPackageClosed( Package package );

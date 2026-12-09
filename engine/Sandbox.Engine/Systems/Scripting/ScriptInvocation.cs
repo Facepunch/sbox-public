@@ -50,12 +50,24 @@ public readonly ref struct ScriptInvocation<T> : IScriptInvocation where T : all
 	/// <summary>
 	/// Runs synchronously. Returns false and sets Script.LastError on failure.
 	/// </summary>
-	public bool Run( int instructionLimit = ScriptSystem.InstructionLimit ) => ScriptInvocationBuilder.Run( this, instructionLimit );
+	public bool Run() => ScriptInvocationBuilder.Run( this );
+
+	/// <summary>
+	/// Runs the script using Breen's built-in loop guard. The legacy instruction limit is ignored.
+	/// </summary>
+	[Obsolete( "Use Run() instead. Scripts use the built-in loop guard." )]
+	public bool Run( int instructionLimit ) => Run();
 
 	/// <summary>
 	/// Runs and reads the result. Returns default on failure or when no value is returned.
 	/// </summary>
-	public TResult RunAndReturn<TResult>( int instructionLimit = ScriptSystem.InstructionLimit ) => ScriptInvocationBuilder.RunAndReturn<TResult, ScriptInvocation<T>>( this, instructionLimit );
+	public TResult RunAndReturn<TResult>() => ScriptInvocationBuilder.RunAndReturn<TResult, ScriptInvocation<T>>( this );
+
+	/// <summary>
+	/// Runs the script and reads its result using Breen's built-in loop guard. The legacy instruction limit is ignored.
+	/// </summary>
+	[Obsolete( "Use RunAndReturn<T>() instead. Scripts use the built-in loop guard." )]
+	public TResult RunAndReturn<TResult>( int instructionLimit ) => RunAndReturn<TResult>();
 }
 
 /// <summary>
@@ -101,10 +113,22 @@ public readonly ref struct ScriptInvocation<TPrevious, T> : IScriptInvocation
 	/// <summary>
 	/// Runs synchronously. Returns false and sets Script.LastError on failure.
 	/// </summary>
-	public bool Run( int instructionLimit = ScriptSystem.InstructionLimit ) => ScriptInvocationBuilder.Run( this, instructionLimit );
+	public bool Run() => ScriptInvocationBuilder.Run( this );
+
+	/// <summary>
+	/// Runs the script using Breen's built-in loop guard. The legacy instruction limit is ignored.
+	/// </summary>
+	[Obsolete( "Use Run() instead. Scripts use the built-in loop guard." )]
+	public bool Run( int instructionLimit ) => Run();
 
 	/// <summary>
 	/// Runs and reads the result. Returns default on failure or when no value is returned.
 	/// </summary>
-	public TResult RunAndReturn<TResult>( int instructionLimit = ScriptSystem.InstructionLimit ) => ScriptInvocationBuilder.RunAndReturn<TResult, ScriptInvocation<TPrevious, T>>( this, instructionLimit );
+	public TResult RunAndReturn<TResult>() => ScriptInvocationBuilder.RunAndReturn<TResult, ScriptInvocation<TPrevious, T>>( this );
+
+	/// <summary>
+	/// Runs the script and reads its result using Breen's built-in loop guard. The legacy instruction limit is ignored.
+	/// </summary>
+	[Obsolete( "Use RunAndReturn<T>() instead. Scripts use the built-in loop guard." )]
+	public TResult RunAndReturn<TResult>( int instructionLimit ) => RunAndReturn<TResult>();
 }

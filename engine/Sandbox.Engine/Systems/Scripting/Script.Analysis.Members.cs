@@ -14,8 +14,8 @@ public sealed partial class Script
 		public SignatureHelp? GetSignatureHelp( int position )
 		{
 			CheckPosition( position );
-			if ( snapshot.GetSignatureHelp( position ) is not { } help ) return null;
-			return new( help.Span.ToEngineSpan(), help.Argument, Array.AsReadOnly( help.Overloads.Select( signature =>
+			if ( snapshot.GetSignatureHelp( CompiledOffset( position ) ) is not { } help ) return null;
+			return new( OriginalSpan( help.Span ), help.Argument, Array.AsReadOnly( help.Overloads.Select( signature =>
 				new Signature( signature.Text, Array.AsReadOnly( signature.Parameters.Select( span => span.ToEngineSpan() ).ToArray() ), signature.IsVariadic ) ).ToArray() ) );
 		}
 	}

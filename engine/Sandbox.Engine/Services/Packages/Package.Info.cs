@@ -1,5 +1,3 @@
-using Sandbox.DataModel;
-
 namespace Sandbox;
 
 public partial class Package
@@ -111,16 +109,6 @@ public readonly struct PackageInfo
 	/// Can this game only be played in VR?
 	/// </summary>
 	public bool IsVrOnly => _package?.GetMeta<ControlModeSettings>( "ControlModes" )?.IsVROnly ?? false;
-
-	/// <summary>
-	/// The configurable game settings shown in the create-game modal, or null if none are defined.
-	/// </summary>
-	public List<GameSetting> GameSettings => _package?.GetMeta<List<GameSetting>>( "GameSettings", null );
-
-	/// <summary>
-	/// Does this game define any configurable <see cref="GameSetting"/>s?
-	/// </summary>
-	public bool HasGameSettings => GameSettings is { Count: > 0 };
 
 	/// <summary>
 	/// The ident of this package's parent package, or null if it has none.

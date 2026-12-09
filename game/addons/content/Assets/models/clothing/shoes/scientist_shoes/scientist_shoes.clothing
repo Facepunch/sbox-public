@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Scientist Shoes",
+  "Subtitle": null,
+  "Category": "Shoes",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/shoes/scientist_shoes/scientist_shoes_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftFoot, RightFoot",
+  "SlotsOver": 0,
+  "HideBody": "Feet",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 762643,
+  "Icon": {
+    "Path": "models/clothing/shoes/scientist_shoes/scientist_shoes.clothing.vtex",
+    "Mode": "Foot",
+    "PositionOffset": "0,0,0.559999883"
+  },
+  "__references": [],
+  "__version": 0
+}

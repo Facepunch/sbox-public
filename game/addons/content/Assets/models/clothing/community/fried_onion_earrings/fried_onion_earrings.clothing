@@ -1,0 +1,45 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Fried Onion Earrings",
+  "Subtitle": "Cute earrings made from fried onions",
+  "Category": "EarringDangle",
+  "ConditionalModels": {},
+  "Tags": "earring onion cosmetic fried ring",
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/fried_onion_earrings/fried_onion_earrings_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/fried_onion_earrings/fried_onion_earrings_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Ears",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "DeformationMode": "Rigid",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 209541,
+  "Icon": {
+    "Path": "models/clothing/community/fried_onion_earrings/fried_onion_earrings.clothing.vtex",
+    "Mode": "Eyes",
+    "PositionOffset": "95.4599533,2.88666415,-2.73333216"
+  },
+  "__references": [],
+  "__version": 0
+}

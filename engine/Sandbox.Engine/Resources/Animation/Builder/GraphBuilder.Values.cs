@@ -644,7 +644,7 @@ public sealed partial class GraphBuilder
 	/// </summary>
 	public Node FloatSelector( IEnumerable<(Node Condition, float Value)> cases, float defaultValue = 0.0f, float easeTime = 0.2f, Easing easing = Easing.Linear )
 	{
-		var list = cases?.ToArray() ?? [];
+		var list = cases?.Snapshot() ?? [];
 		foreach ( var c in list )
 			Require( c.Condition, NodeKind.Bool, nameof( cases ) );
 		return AddNode( NodeKind.Float, native =>
@@ -676,7 +676,7 @@ public sealed partial class GraphBuilder
 	public Node IdCompare( Node id, IEnumerable<string> matchIds, bool mustMatch = true )
 	{
 		Require( id, NodeKind.Id );
-		var ids = matchIds?.ToArray() ?? [];
+		var ids = matchIds?.Snapshot() ?? [];
 		bool canShare = id.Index < parameters.Count && ids.Length == 1;
 		var key = (id, ids.Length == 1 ? IdString( ids[0] ) : "", mustMatch);
 		if ( canShare && parameterIdComparisons.TryGetValue( key, out var existing ) )
@@ -711,7 +711,7 @@ public sealed partial class GraphBuilder
 	public Node IdToFloat( Node id, IEnumerable<(string Id, float Value)> mapping, float defaultValue = 0.0f )
 	{
 		Require( id, NodeKind.Id );
-		var list = mapping?.ToArray() ?? [];
+		var list = mapping?.Snapshot() ?? [];
 		if ( list.Length == 0 )
 			throw new ArgumentException( "IdToFloat needs at least one mapping entry.", nameof( mapping ) );
 		return AddNode( NodeKind.Float, native =>
@@ -801,7 +801,7 @@ public sealed partial class GraphBuilder
 	/// </summary>
 	public Node IdSelect( IEnumerable<(Node Condition, string Value)> cases, string defaultValue = null )
 	{
-		var list = cases?.ToArray() ?? [];
+		var list = cases?.Snapshot() ?? [];
 		if ( list.Length == 0 )
 			throw new ArgumentException( "IdSelect needs at least one case.", nameof( cases ) );
 		foreach ( var c in list )

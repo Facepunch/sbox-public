@@ -65,8 +65,7 @@ public class CharacterController : Component
 
 	Vector3 WithoutVertical( Vector3 value )
 	{
-		var up = UpDirection;
-		return value - up * value.Dot( up );
+		return Vector3.VectorPlaneProject( value, UpDirection );
 	}
 
 	protected override void DrawGizmos()

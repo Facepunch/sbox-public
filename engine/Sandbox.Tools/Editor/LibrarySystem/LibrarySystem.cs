@@ -20,6 +20,8 @@ public static class LibrarySystem
 	/// </summary>
 	internal static void InitializeFromProject( Project project )
 	{
+		using var timing = ProfileScope.Open( "LibrarySystem.InitializeFromProject" );
+
 		LibraryFolder = System.IO.Path.Combine( project.RootDirectory.FullName, "Libraries" );
 
 		foreach ( var folder in System.IO.Directory.EnumerateDirectories( LibraryFolder ) )
@@ -84,7 +86,7 @@ public static class LibrarySystem
 				IAssetSystem.UpdateMods();
 			}
 
-			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, token );
+			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, new() { Token = token } );
 		}
 
 		// install it

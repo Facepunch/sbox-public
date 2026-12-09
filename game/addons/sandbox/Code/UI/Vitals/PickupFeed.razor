@@ -1,0 +1,55 @@
+@using Sandbox;
+@using Sandbox.UI;
+@namespace Sandbox
+@inherits Panel
+
+<root>
+    @if ( Hud.IsVisible( HudElement.Pickups ) )
+    {
+        @foreach ( var notice in VisibleNotices() )
+        {
+            <PickupRow Notice=@notice @key="notice" />
+        }
+    }
+</root>
+
+@code
+{
+    public override void Tick()
+    {
+        base.Tick();
+
+        Style.Right = Hud.MarginLength;
+        Style.Bottom = Length.Pixels( Hud.VitalsTop * ScaleFromScreen );
+    }
+
+    IEnumerable<PlayerInventory.PickupNotice> VisibleNotices()
+    {
+        var inventory = Player.FindLocalPlayer()?.GetComponent<PlayerInventory>();
+        if ( !inventory.IsValid() ) return Enumerable.Empty<PlayerInventory.PickupNotice>();
+        return inventory.PickupNotices.Where( notice => notice.ExpiresAt > RealTime.Now );
+    }
+
+    protected override int BuildHash()
+    {
+        var hash = new HashCode();
+        hash.Add( Hud.IsVisible( HudElement.Pickups ) );
+
+        var inventory = Player.FindLocalPlayer()?.GetComponent<PlayerInventory>();
+        if ( inventory.IsValid() )
+        {
+            var notices = inventory.PickupNotices;
+            for ( int i = 0; notices.Count > i; i++ )
+            {
+                var notice = notices[i];
+                if ( notice.ExpiresAt > RealTime.Now )
+                {
+                    hash.Add( notice );
+                    hash.Add( notice.Amount );
+                }
+            }
+        }
+
+        return hash.ToHashCode();
+    }
+}

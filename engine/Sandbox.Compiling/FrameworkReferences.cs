@@ -1,6 +1,7 @@
 ﻿using Microsoft.CodeAnalysis;
 using System.IO;
 using System.Reflection;
+using System.Reflection.PortableExecutable;
 
 namespace Sandbox;
 
@@ -82,8 +83,44 @@ static class FrameworkReferences
 			throw new System.Exception( $"Found assembly {name}.dll ({assembly}) - but can't find PortableExecutableReference" );
 		}
 
+		return FromFile( assembly.Location );
+	}
 
-		return MetadataReference.CreateFromFile( assembly.Location );
+	/// <summary>
+	/// A reference read from a file, with the file's time and length when it was read.
+	/// </summary>
+	sealed record FileReference( DateTime WriteTimeUtc, long Length, PortableExecutableReference Reference );
+
+	static readonly System.Collections.Concurrent.ConcurrentDictionary<string, FileReference> fileReferences = new( StringComparer.OrdinalIgnoreCase );
+
+	/// <summary>
+	/// One reference per file, shared by every compiler, since every compile looks them up. Holds only the file's metadata,
+	/// not its IL or ReadyToRun code. Read again when the file's time or length changes, after a rebuild.
+	/// </summary>
+	internal static PortableExecutableReference FromFile( string path )
+	{
+		var info = new FileInfo( path );
+		var writeTime = info.LastWriteTimeUtc;
+		var length = info.Length;
+
+		if ( fileReferences.TryGetValue( path, out var cached ) && cached.WriteTimeUtc == writeTime && cached.Length == length )
+			return cached.Reference;
+
+		var reference = ReadMetadataOnly( path );
+		fileReferences[path] = new FileReference( writeTime, length, reference );
+		return reference;
+	}
+
+	/// <summary>
+	/// A reference to a copy of the file's metadata block. Roslyn binds against metadata only, so the rest of the image is never read.
+	/// </summary>
+	static PortableExecutableReference ReadMetadataOnly( string path )
+	{
+		using var stream = File.OpenRead( path );
+#pragma warning disable CA2000 // The reference keeps the metadata for as long as it's cached
+		var module = ModuleMetadata.CreateFromStream( stream, PEStreamOptions.PrefetchMetadata | PEStreamOptions.LeaveOpen );
+		return AssemblyMetadata.Create( module ).GetReference( filePath: path );
+#pragma warning restore CA2000
 	}
 
 	private static List<string> LoadEmbeddedReferenceAssemblies()

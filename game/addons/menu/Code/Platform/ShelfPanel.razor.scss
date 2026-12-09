@@ -118,5 +118,10 @@ ShelfPanel
 		flex-direction: column;
 		flex-shrink: 0;
 		gap: 28px;
+
+		.library-empty
+		{
+			@include platform-shelf-empty;
+		}
 	}
 }

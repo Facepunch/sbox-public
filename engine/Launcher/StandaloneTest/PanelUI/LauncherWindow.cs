@@ -51,23 +51,12 @@ class LauncherWindow : Panel
 	public LauncherWindow( Editor.PanelWindow window )
 	{
 		Window = window;
-		var profile = Environment.GetCommandLineArgs().Contains( "-startup-profile", StringComparer.OrdinalIgnoreCase ) ? Stopwatch.StartNew() : null;
 		ProjectList = new Editor.ProjectList();
-		if ( profile is not null )
-		{
-			Log.Info( $"Startup profile (launcher): Project list {profile.Elapsed.TotalMilliseconds:F3} ms" );
-			profile.Restart();
-		}
 
 		AddClass( "editor-window" );
 		SetClass( "style-light", LauncherPreferences.LightTheme );
 		StyleSheet.Load( "/styles/editor.scss" );
 		StyleSheet.Load( "/styles/launcher.scss" );
-		if ( profile is not null )
-		{
-			Log.Info( $"Startup profile (launcher): Stylesheets {profile.Elapsed.TotalMilliseconds:F3} ms" );
-			profile.Restart();
-		}
 
 		AddBackdrop();
 		BuildSidebar();
@@ -81,10 +70,6 @@ class LauncherWindow : Panel
 		content.AddClass( "content" );
 
 		ShowHome();
-		if ( profile is not null )
-		{
-			Log.Info( $"Startup profile (launcher): Home UI {profile.Elapsed.TotalMilliseconds:F3} ms" );
-		}
 
 		// Dropping a .sbproj - or a folder holding one - adds it, same as the Add button.
 		// While the drag hovers we answer whether we'd take it - the cursor shows it, and
@@ -267,17 +252,9 @@ class LauncherWindow : Panel
 
 	void SetNavActive()
 	{
-		foreach ( var (p, item) in navItems )
+		foreach ( var (navPage, item) in navItems )
 		{
-			var active = p == page;
-			item.SetClass( "active", active );
-
-			var bar = item.Children.FirstOrDefault( x => x.HasClass( "bar" ) );
-
-			if ( active && bar is null )
-				item.AddChild<Panel>().AddClass( "bar" );
-			else if ( !active && bar is not null )
-				bar.Delete( true );
+			item.SetClass( "active", navPage == page );
 		}
 	}
 
@@ -374,6 +351,8 @@ class LauncherWindow : Panel
 		search.Placeholder = "Search";
 		search.Icon = "search";
 		search.OnTextEdited = value => { filter = value ?? ""; RefreshProjects(); };
+		search.Text = filter;
+		search.CaretPosition = search.TextLength;
 
 		// The keyboard path is the fastest path - typing filters, Enter opens the top hit
 		search.AddEventListener( "onsubmit", () => { if ( topHit is not null ) OpenProject( topHit ); } );
@@ -989,6 +968,8 @@ class LauncherWindow : Panel
 
 				if ( project is not null )
 				{
+					// So the new project isn't hidden by the search
+					filter = "";
 					ShowHome();
 					OpenProject( project );
 					return;

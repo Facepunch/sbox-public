@@ -43,73 +43,16 @@ public sealed partial class Dresser
 				continue;
 			}
 
-			Sandbox.Clothing clothing = default;
-
-
-			//
-			// If we're in the menu we can't just use Cloud.Load because the package and resource will be loaded
-			// in the GAME resource system instead of the menu resource system.
-			//
-			if ( isMenu )
-			{
-				clothing = GlobalContext.Menu.ResourceSystem.Get<Clothing>( def.Asset );
-
-				if ( clothing != null )
-				{
-					item.Clothing = clothing;
-					hasChanges = true;
-					continue;
-				}
-
-				var o = new PackageLoadOptions
-				{
-					PackageIdent = def.PackageIdent,
-					ContextTag = "menu",
-					CancellationToken = token
-				};
-
-				var activePackage = await PackageManager.InstallAsync( o );
-				token.ThrowIfCancellationRequested();
-
-				if ( activePackage == null )
-				{
-					Log.Warning( $"Error installing clothing package {def.PackageIdent}" );
-					continue;
-				}
-
-				var primaryasset = activePackage.Package.PrimaryAsset;
-
-				GlobalContext.Menu.FileMount.Mount( activePackage.FileSystem );
-
-				clothing = GlobalContext.Menu.ResourceSystem.LoadGameResource<Clothing>( primaryasset, activePackage.FileSystem );
-
-				// these should match - else we wno't be able to find them later
-				if ( primaryasset != def.Asset )
-				{
-					Log.Warning( $"Clothing primary assets don't match for {def.PackageIdent} ({primaryasset} vs {def.Asset})" );
-				}
-			}
-			else
-			{
-				// Cloud.Load is always going to load them in the global context, so we need to switch to that context here
-				clothing = GlobalContext.Game.ResourceSystem.Get<Clothing>( def.Asset );
-
-				if ( clothing != null )
-				{
-					item.Clothing = clothing;
-					hasChanges = true;
-					continue;
-				}
-
-				clothing = await Cloud.Load<Clothing>( def.PackageIdent );
-			}
+			// Clothing without a package is only on the Workshop
+			var clothing = string.IsNullOrEmpty( def.PackageIdent ) && def.WorkshopId != 0
+				? await WorkshopClothing.LoadAsync( def.WorkshopId, isMenu ? GlobalContext.Menu : GlobalContext.Game, token )
+				: await LoadPackageClothing( def, isMenu, token );
 
 			if ( clothing is null )
 			{
-				Log.Warning( $"Clothing from package was null: {def.PackageIdent}" );
+				Log.Warning( $"Couldn't load clothing for item definition {def.Id}" );
 				continue;
 			}
-
 
 			token.ThrowIfCancellationRequested();
 
@@ -148,6 +91,53 @@ public sealed partial class Dresser
 	}
 
 	/// <summary>
+	/// Loads an item definition's clothing from its backend package. Null if it couldn't.
+	/// </summary>
+	private static async Task<Clothing> LoadPackageClothing( Sandbox.Services.Inventory.ItemDefinition def, bool isMenu, CancellationToken token )
+	{
+		//
+		// If we're in the menu we can't just use Cloud.Load because the package and resource will be loaded
+		// in the GAME resource system instead of the menu resource system.
+		//
+		if ( !isMenu )
+		{
+			// Cloud.Load is always going to load them in the global context, so we need to switch to that context here
+			return GlobalContext.Game.ResourceSystem.Get<Clothing>( def.Asset ) ?? await Cloud.Load<Clothing>( def.PackageIdent );
+		}
+
+		if ( GlobalContext.Menu.ResourceSystem.Get<Clothing>( def.Asset ) is { } loaded )
+			return loaded;
+
+		var o = new PackageLoadOptions
+		{
+			PackageIdent = def.PackageIdent,
+			ContextTag = "menu",
+			CancellationToken = token
+		};
+
+		var activePackage = await PackageManager.InstallAsync( o );
+		token.ThrowIfCancellationRequested();
+
+		if ( activePackage == null )
+		{
+			Log.Warning( $"Error installing clothing package {def.PackageIdent}" );
+			return null;
+		}
+
+		var primaryasset = activePackage.Package.PrimaryAsset;
+
+		GlobalContext.Menu.FileMount.Mount( activePackage.FileSystem );
+
+		// these should match - else we won't be able to find them later
+		if ( primaryasset != def.Asset )
+		{
+			Log.Warning( $"Clothing primary assets don't match for {def.PackageIdent} ({primaryasset} vs {def.Asset})" );
+		}
+
+		return GlobalContext.Menu.ResourceSystem.LoadGameResource<Clothing>( primaryasset, activePackage.FileSystem );
+	}
+
+	/// <summary>
 	/// Dress a skinned model renderer with an outfit. Doesn't download missing clothing.
 	/// </summary>
 	private void ApplyClothing( ClothingContainer outfit, SkinnedModelRenderer body )
@@ -163,14 +153,14 @@ public sealed partial class Dresser
 
 		bool acceptsClothing = AllowedSlots != Sandbox.Clothing.Slots.None;
 		TagSet tags = new();
-		tags.Add( _activeBody?.BodyTags );
+		tags.Add( ActiveBody?.BodyTags );
 
 		if ( acceptsClothing )
 			tags.Add( "human" );
 
 		var set = outfit.Clothing?
 			.Where( x => IsValidClothing( x, tags ) )
-			.Where( x => !x.Clothing.ReplacesBody || x.Clothing == _activeBody )
+			.Where( x => !x.Clothing.ReplacesBody || x.Clothing == ActiveBody )
 			.ToList() ?? new();
 
 		// Body materials are shared with compatible clothing. Material-only clothing can override them.
@@ -232,7 +222,10 @@ public sealed partial class Dresser
 			if ( c.ReplacesBody )
 				continue;
 
-			var modelPath = c.GetModel( set.Select( x => x.Clothing ).Except( new[] { c } ), tags );
+			var otherGarments = c.ConditionalModels is { Count: > 0 }
+				? set.Select( entry => entry.Clothing ).Except( new[] { c } )
+				: Enumerable.Empty<Clothing>();
+			var modelPath = c.GetModel( otherGarments, tags );
 
 #pragma warning disable CS0618 // Legacy skin items replace materials instead of adding a garment.
 			if ( string.IsNullOrEmpty( modelPath ) || !string.IsNullOrEmpty( c.SkinMaterial ) )
@@ -267,11 +260,7 @@ public sealed partial class Dresser
 				r.MaterialGroup = c.MaterialGroup;
 
 			if ( c.AllowTintSelect )
-			{
-				var tintValue = entry.Tint?.Clamp( 0, 1 ) ?? c.TintDefault;
-				var tintColor = c.TintSelection.Evaluate( tintValue );
-				r.Tint = tintColor;
-			}
+				r.Tint = c.GetTintColor( entry.Tint );
 
 			go.Enabled = true;
 		}
@@ -279,10 +268,8 @@ public sealed partial class Dresser
 		//
 		// Set body groups
 		//
-		foreach ( var (name, value) in outfit.GetBodyGroups( set.Where( x => !x.Clothing.ReplacesBody ).Select( x => x.Clothing ), body.Model ) )
+		foreach ( var (name, value) in outfit.GetBodyGroups( set.Where( x => !x.Clothing.ReplacesBody ).Select( x => x.Clothing ), body.Model, hiddenOnly: true ) )
 		{
-			if ( value == 0 ) continue;
-
 			body.SetBodyGroup( name, value );
 		}
 
@@ -320,19 +307,13 @@ public sealed partial class Dresser
 	}
 
 	/// <summary>
-	/// Removes clothing and restores the body's height, material group and bodygroups.
+	/// Removes clothing and restores the body's material group and bodygroups.
 	/// </summary>
 	private static void ResetClothing( SkinnedModelRenderer body )
 	{
 		//
 		// Start with defaults
 		//
-#pragma warning disable CS0618
-		if ( body.Animation.Graph is not null )
-			body.Animation.Parameters.Set( "scale_height", 1.0f, persist: true );
-		else
-			body.Set( "scale_height", 1.0f );
-#pragma warning restore CS0618
 		body.MaterialGroup = "default";
 		body.ClearMaterialOverrides();
 		body.BodyGroups = body.Model?.Parts.DefaultMask ?? 0;
@@ -354,9 +335,9 @@ public sealed partial class Dresser
 		}
 	}
 
-	// Default underwear paths, cached to avoid repeated allocations
-	const string DefaultUnderwearPath = "models/citizen_clothes/underwear/y_front_pants/y_front_pants_white.clothing";
-	const string DefaultBraPath = "models/citizen_clothes/underwear/bra/bra_white.clothing";
+	// Default underwear paths, cached to avoid repeated allocations. Nothing references these as assets, so exports add them.
+	internal const string DefaultUnderwearPath = "models/citizen_clothes/underwear/y_front_pants/y_front_pants_white.clothing";
+	internal const string DefaultBraPath = "models/citizen_clothes/underwear/bra/bra_white.clothing";
 	static readonly Lazy<Sandbox.Clothing> DefaultUnderwear = new( () => ResourceLibrary.Get<Sandbox.Clothing>( DefaultUnderwearPath ) );
 	static readonly Lazy<Sandbox.Clothing> DefaultBra = new( () => ResourceLibrary.Get<Sandbox.Clothing>( DefaultBraPath ) );
 
@@ -411,7 +392,7 @@ public sealed partial class Dresser
 		if ( clothing.ReplacesBody )
 			return IsValidBodyReplacement( clothing );
 
-		if ( AllowedSlots == Sandbox.Clothing.Slots.None || (_activeBody is not null && !_activeBody.CanWear( clothing )) )
+		if ( AllowedSlots == Sandbox.Clothing.Slots.None || (ActiveBody is not null && !ActiveBody.CanWear( clothing )) )
 			return false;
 
 		var model = clothing.GetModel( Enumerable.Empty<Sandbox.Clothing>(), tags );

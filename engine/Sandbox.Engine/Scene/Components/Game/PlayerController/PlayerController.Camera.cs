@@ -91,12 +91,13 @@ public sealed partial class PlayerController : ICameraModifier
 
 		if ( ThirdPerson )
 		{
-			var cameraDelta = rot.Forward * -CameraOffset.x + rot.Up * CameraOffset.z + rot.Right * CameraOffset.y;
+			var scale = MathF.Abs( WorldTransform.UniformScale );
+			var cameraDelta = (rot.Forward * -CameraOffset.x + rot.Up * CameraOffset.z + rot.Right * CameraOffset.y) * scale;
 
 			// clip the camera
 			var tr = Scene.Trace.FromTo( eyePosition, eyePosition + cameraDelta )
 							.IgnoreGameObjectHierarchy( GameObject.Root )
-							.Radius( 8 )
+							.Radius( 8 * scale )
 							.WithoutTags( CameraCollisionIgnore )
 							.Run();
 
@@ -120,8 +121,13 @@ public sealed partial class PlayerController : ICameraModifier
 		view.Position = eyePosition;
 		view.Rotation = rot;
 
+		// The preference is the horizontal angle at 16:9. The camera keeps its vertical angle and widens to its own aspect,
+		// so an ultrawide sees more at the sides rather than less above and below
 		if ( UseFovFromPreferences )
-			view.FieldOfView = Preferences.FieldOfView;
+		{
+			cam.FovAxis = CameraComponent.Axis.Vertical;
+			view.FieldOfView = Screen.CreateVerticalFieldOfView( Preferences.FieldOfView, 9.0f / 16.0f );
+		}
 
 		// The active move mode reshapes the view - it doesn't join the modifier chain itself.
 		Mode?.ModifyCamera( ref view );

@@ -1,0 +1,20 @@
+@using Sandbox;
+@using Sandbox.UI;
+@inherits PanelComponent
+
+<root class="video-grid">
+    @{
+        var scene = Scene.GetAllComponents<VideoPlaybackScene>().FirstOrDefault();
+        if ( scene != null )
+        {
+            foreach ( var entry in scene.Videos )
+            {
+                <VideoCell Url="@entry.Url" Title="@entry.Title" Codec="@entry.Codec" Muted="@entry.Muted" />
+            }
+        }
+    }
+</root>
+
+@code
+{
+}

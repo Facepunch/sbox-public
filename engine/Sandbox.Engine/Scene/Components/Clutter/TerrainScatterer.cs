@@ -87,7 +87,7 @@ public class SlopeScatterer : Scatterer
 		if ( points.Length == 0 )
 			return instances;
 
-		var sceneBounds = scene.GetBounds();
+		var sceneBounds = GetSceneBounds( scene );
 		using var pooledTraces = RentGroundTraces( scene, points, sceneBounds );
 
 		foreach ( var trace in pooledTraces.Span )
@@ -277,7 +277,7 @@ public class TerrainMaterialScatterer : Scatterer
 		if ( points.Length == 0 )
 			return instances;
 
-		var sceneBounds = scene.GetBounds();
+		var sceneBounds = GetSceneBounds( scene );
 		using var pooledTraces = RentGroundTraces( scene, points, sceneBounds );
 
 		foreach ( var trace in pooledTraces.Span )
@@ -318,6 +318,10 @@ public class TerrainMaterialScatterer : Scatterer
 
 			instances.Add( CreateInstance( trace, entry ) );
 		}
+
+		// The scatterer lives on a resource: a terrain kept past this call holds its whole scene alive after it closes
+		_cachedTerrain = null;
+		_cachedTerrainObject = null;
 
 		return instances;
 	}

@@ -112,6 +112,9 @@ public partial class Particle : IDynamicFloatContext
 	[System.Obsolete( "Particles are pooled per scene" )]
 	public static Queue<Particle> Pool = new( 512 );
 
+	/// <summary>Marks an active particle for removal at the end of the simulation step. Safe to call from its update callback.</summary>
+	public void Kill() => IsDead = true;
+
 	public static Particle Create() => Create( null );
 
 	internal static Particle Create( Queue<Particle> pool )
@@ -284,6 +287,6 @@ public partial class Particle : IDynamicFloatContext
 	public float Rand( int seed = 0, [CallerLineNumber] int line = 0 )
 	{
 		int i = RandomSeed + (line * 20) + seed;
-		return Game.Random.FloatDeterministic( i );
+		return SandboxSystemExtensions.FloatDeterministic( i );
 	}
 }

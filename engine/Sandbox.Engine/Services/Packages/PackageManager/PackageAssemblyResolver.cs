@@ -16,7 +16,7 @@ sealed class PackageAssemblyResolver : IAssemblyImageResolver
 {
 	static readonly ConcurrentDictionary<AssemblyNameReference, AssemblyDefinition> GlobalAssemblyCache = new( AssemblyNameComparer.Instance );
 
-	ConcurrentDictionary<AssemblyNameReference, AssemblyDefinition> Assemblies = new( AssemblyNameComparer.Instance );
+	ConcurrentDictionary<string, AssemblyDefinition> Assemblies = new( StringComparer.OrdinalIgnoreCase );
 	readonly object packageResolveLock = new();
 
 	// Added assemblies are only read by hotload, so they're parsed when it first asks rather than on load
@@ -84,21 +84,11 @@ sealed class PackageAssemblyResolver : IAssemblyImageResolver
 		var options = new ReaderParameters { ReadingMode = ReadingMode.Immediate, InMemory = true, AssemblyResolver = this };
 		var assembly = AssemblyDefinition.ReadAssembly( stream, options );
 
-		var older = Assemblies
-			.Where( x => x.Key.Name.Equals( assembly.Name.Name, StringComparison.OrdinalIgnoreCase ) )
-			.Where( x => x.Key.Version.CompareTo( assembly.Name.Version ) < 0 )
-			.ToArray();
+		// Rejoining a cached build can lower the version. Resolve dependencies against the current image.
+		if ( Assemblies.TryGetValue( name, out var previous ) )
+			previous.Dispose();
 
-		foreach ( var entry in older )
-		{
-			if ( Assemblies.TryRemove( entry.Key, out var removed ) )
-				removed.Dispose();
-		}
-
-		if ( Assemblies.TryGetValue( assembly.Name, out var replaced ) )
-			replaced.Dispose();
-
-		Assemblies[assembly.Name] = assembly;
+		Assemblies[name] = assembly;
 	}
 
 	public AssemblyDefinition Resolve( AssemblyNameReference name )
@@ -125,7 +115,7 @@ sealed class PackageAssemblyResolver : IAssemblyImageResolver
 					var ms = new MemoryStream( bytes );
 					var options = new ReaderParameters { ReadingMode = ReadingMode.Immediate, InMemory = true, AssemblyResolver = this };
 					var assm = AssemblyDefinition.ReadAssembly( ms, options );
-					Assemblies[assm.Name] = assm;
+					Assemblies[assm.Name.Name] = assm;
 					return assm;
 				}
 			}
@@ -154,21 +144,7 @@ sealed class PackageAssemblyResolver : IAssemblyImageResolver
 		if ( Assemblies is null )
 			return false;
 
-		if ( Assemblies.TryGetValue( name, out assm ) )
-			return true;
-
-		var newestNameMatch = Assemblies
-			.Where( x => x.Key.Name.Equals( name.Name, StringComparison.OrdinalIgnoreCase ) )
-			.OrderByDescending( x => x.Key.Version )
-			.FirstOrDefault();
-
-		if ( newestNameMatch.Value != null )
-		{
-			assm = newestNameMatch.Value;
-			return true;
-		}
-
-		return false;
+		return Assemblies.TryGetValue( name.Name, out assm );
 	}
 
 	AssemblyDefinition FindAssemblyOnDisk( AssemblyNameReference name )
@@ -181,6 +157,11 @@ sealed class PackageAssemblyResolver : IAssemblyImageResolver
 		{
 			var gamePath = Path.GetDirectoryName( GetType().Assembly.Location );
 			testPath = Path.Combine( gamePath, dllName );
+
+			// Sandbox.Engine can be a ReadyToRun image from bin/<platform>/managed, beside only the other images
+			// (LauncherEnvironment). The rest are in bin/managed.
+			if ( !File.Exists( testPath ) )
+				testPath = Path.GetFullPath( Path.Combine( gamePath, "..", "..", "managed", dllName ) );
 		}
 
 		if ( !File.Exists( testPath ) )

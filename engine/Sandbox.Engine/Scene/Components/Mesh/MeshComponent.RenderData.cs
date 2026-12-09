@@ -126,7 +126,7 @@ public sealed partial class MeshComponent
 
 	void UpdateEditorRenderState()
 	{
-		var color = GameObject.Root.IsPrefabInstance ? (Color)"#6FB7C9" : Color.White;
+		var color = GameObject.IsPrefabInstance ? (Color)"#6FB7C9" : Color.White;
 		if ( _editorWireframeColor != color )
 		{
 			_editorWireframeColor = color;
@@ -168,7 +168,7 @@ public sealed partial class MeshComponent
 		context.RenderOrder = 1;
 		context.LineThickness = 2;
 		context.DrawIndexedLines( CollectionsMarshal.AsSpan( _editorPositions ), CollectionsMarshal.AsSpan( _editorEdgeIndices ) );
-		context.Color = context.Color.Darken( 0.3f ).WithAlpha( 0.1f );
+		context.Color = context.Color.Darken( 0.3f ).WithAlpha( 0.2f );
 		context.IgnoreDepth = true;
 		context.RenderOrder = 2;
 		context.LineThickness = 1;
@@ -183,7 +183,7 @@ public sealed partial class MeshComponent
 		context.IgnoreDepth = false;
 		context.RenderOrder = 3;
 		context.DrawPoints( CollectionsMarshal.AsSpan( _editorVisiblePositions ) );
-		context.Color = context.Color.Darken( 0.3f ).WithAlpha( 0.2f );
+		context.Color = context.Color.Darken( 0.3f ).WithAlpha( 0.4f );
 		context.IgnoreDepth = true;
 		context.RenderOrder = 4;
 		context.DrawPoints( CollectionsMarshal.AsSpan( _editorVisiblePositions ) );

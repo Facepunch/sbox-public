@@ -59,7 +59,10 @@ internal class SurfaceInput : PanelInput
 	Vector2 velocity;
 
 	internal override Vector2 CursorPosition => MousePosition;
-	internal override Vector2 CursorDelta => frameDelta;
+	// The window pins the cursor during capture, so its absolute position stops changing.
+	internal override Vector2 CursorDelta => PanelWindows.CaptureWindow is { } window && window.Surface == Surface
+		? window.ToSurface( PanelWindows.CaptureDelta )
+		: frameDelta;
 	internal override Vector2 CursorVelocity => velocity;
 
 	/// <summary>

@@ -9,6 +9,10 @@ public abstract partial class Component
 	{
 		void OnDamage( in DamageInfo damage );
 
+		/// <summary>Called on the host for each weapon trace. Adjust the hit before it is accumulated,
+		/// or return true to handle its damage immediately.</summary>
+		bool OnTraceAttack( in DamageInfo hit ) => false;
+
 		/// <summary>
 		/// Current health, for others to read and restore. Set it to heal. To hurt, deal damage through
 		/// <see cref="OnDamage"/> instead: setting this raises no damage events. Clamping, and what happens at
@@ -167,7 +171,11 @@ public abstract partial class Component
 			public GameObject Instigator { get; init; }
 
 			/// <summary>
-			/// The ragdoll the victim left behind, or null when it left none.
+			/// The ragdoll the victim left behind, or null when it left none. An NPC leaves its own object as the ragdoll,
+			/// so this can be the victim: it isn't destroyed after the death, only what made it an NPC is removed from it.
+			/// Its <see cref="ModelPhysics"/> is on the object with the NPC's renderer, which can be a child, so look for
+			/// it in children. Every machine ragdolls that NPC's body itself: what a listener adds to it here stays on
+			/// the host unless the listener networks it.
 			/// </summary>
 			public GameObject Ragdoll { get; init; }
 		}

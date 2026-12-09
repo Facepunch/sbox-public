@@ -4,7 +4,10 @@ namespace Sandbox.Engine.Settings;
 
 public partial class RenderSettings
 {
-	/// <summary>Quality levels a preset writes. Upscaling is a taste call; every tier uses CMAA2.</summary>
+	/// <summary>
+	/// Quality levels a preset writes. Upscaling is a taste call. Low draws without anti-aliasing (CMAA2's edge pass is a fixed
+	/// cost of about a twentieth of its frame); Medium filters 2x MSAA with CMAA2; High and Ultra take 4x MSAA alone.
+	/// </summary>
 	readonly record struct PresetValues(
 		TextureQuality Texture,
 		ShadowQuality Shadow,
@@ -17,7 +20,7 @@ public partial class RenderSettings
 
 	static PresetValues ValuesFor( GraphicsPreset preset ) => preset switch
 	{
-		GraphicsPreset.Low => new( TextureQuality.Low, ShadowQuality.Low, PostProcessQuality.Off, VolumetricFogQuality.Off, WaterQuality.Low, MultisampleAmount.MultisampleNone, AntiAliasMode.Cmaa2 ),
+		GraphicsPreset.Low => new( TextureQuality.Low, ShadowQuality.Low, PostProcessQuality.Off, VolumetricFogQuality.Off, WaterQuality.Low, MultisampleAmount.MultisampleNone, AntiAliasMode.None ),
 		GraphicsPreset.Medium => new( TextureQuality.Medium, ShadowQuality.Medium, PostProcessQuality.Low, VolumetricFogQuality.Medium, WaterQuality.Medium, MultisampleAmount.Multisample2x, AntiAliasMode.Cmaa2 ),
 		GraphicsPreset.High => new( TextureQuality.High, ShadowQuality.High, PostProcessQuality.Medium, VolumetricFogQuality.High, WaterQuality.High, MultisampleAmount.Multisample4x, AntiAliasMode.None ),
 		GraphicsPreset.Ultra => new( TextureQuality.Ultra, ShadowQuality.Ultra, PostProcessQuality.High, VolumetricFogQuality.High, WaterQuality.Ultra, MultisampleAmount.Multisample4x, AntiAliasMode.None ),

@@ -82,7 +82,7 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 				{
 					var drag = new Drag( this );
 					drag.Data.Text = asset.RelativePath;
-					drag.Data.Url = new System.Uri( "file:///" + asset.AbsolutePath );
+					drag.Data.Url = new System.Uri( asset.AbsolutePath );
 					drag.Execute();
 					return true;
 				}
@@ -96,12 +96,12 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 				if ( asset == null )
 				{
 					drag.Data.Text = ae.FileInfo.FullName;
-					drag.Data.Url = new System.Uri( "file:///" + ae.FileInfo.FullName );
+					drag.Data.Url = new System.Uri( ae.FileInfo.FullName );
 				}
 				else
 				{
 					drag.Data.Text = asset.RelativePath;
-					drag.Data.Url = new System.Uri( "file:///" + asset.AbsolutePath );
+					drag.Data.Url = new System.Uri( asset.AbsolutePath );
 				}
 
 				// Add the other selected assets too..
@@ -123,7 +123,7 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 				var directory = de.DirectoryInfo;
 
 				var drag = new Drag( this );
-				drag.Data.Url = new Uri( "file:///" + directory.FullName );
+				drag.Data.Url = new Uri( directory.FullName );
 				drag.Execute();
 
 				return true;
@@ -363,8 +363,7 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 	{
 		Paint.DrawText( item.Rect.Shrink( 32, 0, 0, 0 ), directory.Name, TextFlag.LeftCenter | TextFlag.SingleLine );
 
-		var metadata = DirectoryEntry.GetMetadata( directory.DirectoryInfo.FullName );
-		Paint.SetPen( metadata.Color );
+		Paint.SetPen( directory.Metadata.Color );
 		Paint.DrawIcon( item.Rect.Shrink( 4, 3 ), "folder", 18, TextFlag.LeftCenter );
 	}
 
@@ -711,6 +710,14 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 	}
 
 
+	[Event( "folder.metadata.changed" )]
+	void OnFolderMetadataChanged( string directory )
+	{
+		var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+		if ( Browser?.CurrentLocation is DiskLocation location && string.Equals( Directory.GetParent( directory )?.FullName, location.Path, comparison ) )
+			Refresh();
+	}
+
 	[Event( "assetsystem.newfolder" )]
 	void Refresh()
 	{
@@ -760,16 +767,10 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 					if ( Browser.CurrentLocation.Path == directory ) continue;
 					// Move Directory
 					EditorUtility.RenameDirectory( file, destinationFile );
-					DirectoryEntry.RenameMetadata( file, destinationFile );
 				}
 				else
 				{
-					// Move File
-					if ( System.IO.Path.GetFullPath( file ) == System.IO.Path.GetFullPath( destinationFile ) )
-						continue;
-
-					if ( ev.HasCtrl ) System.IO.File.Copy( file, destinationFile );
-					else System.IO.File.Move( file, destinationFile );
+					AssetBrowser.DropFile( file, destinationFile, ev.Action );
 				}
 			}
 			else
@@ -800,13 +801,19 @@ public partial class AssetList : ListView, AssetSystem.IEventListener
 				continue;
 			}
 
-			var session = SceneEditorSession.Resolve( target );
-			using var scene = session.Scene.Push();
-			using ( session.UndoScope( "Convert GameObject To Prefab" ).WithGameObjectChanges( target, GameObjectUndoFlags.All ).Push() )
+			GameObject prefabRoot;
+			if ( SceneEditorSession.Resolve( target ) is SceneEditorSession session )
 			{
-				EditorUtility.Prefabs.ConvertGameObjectToPrefab( target, location );
-				EditorUtility.InspectorObject = target;
+				prefabRoot = session.ConvertToPrefab( [target], location );
 			}
+			else
+			{
+				using var scene = target.Scene.Push();
+				prefabRoot = EditorUtility.Prefabs.ConvertGameObjectToPrefab( target, location );
+			}
+
+			if ( prefabRoot is not null )
+				EditorUtility.InspectorObject = prefabRoot;
 
 			assetListRequiresRefresh = true;
 		}

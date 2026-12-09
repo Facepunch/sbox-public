@@ -174,6 +174,45 @@ public class MeshBuildingTest
 	}
 
 	[TestMethod]
+	public async Task Bake_RegenerateAfterTheBoundsShrank_LeavesNoTileOutside()
+	{
+		// A floor at the origin and one five tiles away, baked
+		var world = new PhysicsWorld();
+		new PhysicsBody( world ).AddBoxShape( BBox.FromPositionAndSize( 0, 500 ), Rotation.Identity );
+		var farCenter = new Vector3( 5 * 1024 + 512, 512, 0 );
+		var far = new PhysicsBody( world );
+		far.AddBoxShape( BBox.FromPositionAndSize( farCenter, 500 ), Rotation.Identity );
+
+		using var source = new NavMesh();
+		Assert.IsTrue( await source.Generate( world ) );
+		var farTile = source.WorldPositionToTilePosition( farCenter );
+		var nearTile = source.WorldPositionToTilePosition( Vector3.Zero );
+		Assert.IsTrue( source.GetPolyCount( farTile ) > 0 );
+		var oldBake = await source.BakeDataToBytes();
+
+		// The far floor goes. The old bake is loaded and the mesh regenerated from the world as it is now, whose
+		// bounds no longer reach the far tile
+		far.Remove();
+		using var loaded = new NavMesh { IsEnabled = true };
+		loaded.Init();
+		await loaded.LoadFromBakedData( oldBake );
+		Assert.IsTrue( loaded.GetPolyCount( farTile ) > 0, "The old bake has the far floor" );
+		Assert.IsTrue( await loaded.Generate( world ) );
+		Assert.AreEqual( 0, loaded.GetPolyCount( farTile ) );
+		Assert.IsTrue( loaded.GetPolyCount( nearTile ) > 0 );
+
+		// Saved and loaded again, it stays gone
+		var bake = await loaded.BakeDataToBytes();
+		using var reloaded = new NavMesh { IsEnabled = true };
+		reloaded.Init();
+		await reloaded.LoadFromBakedData( bake );
+		Assert.AreEqual( 0, reloaded.GetPolyCount( farTile ) );
+		Assert.IsTrue( reloaded.GetPolyCount( nearTile ) > 0 );
+
+		world.Delete();
+	}
+
+	[TestMethod]
 	public async Task Bake_Roundtrip_PreservesNavMesh()
 	{
 		// Generate a navmesh

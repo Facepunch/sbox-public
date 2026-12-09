@@ -9,9 +9,10 @@
 <root>
     <div class="side">
         <div class="above"></div>
+        <div class="back" onclick=@Back><i>arrow_back</i><label>Back</label></div>
         <label class="heading">Addons</label>
         <div class="rail" @ref="rail">
-            @foreach ( var (key, title, icon) in Sources )
+            @foreach ( var (key, title, icon) in Tabs )
             {
                 <div class="tab @(source != key ? "" : addonType is null ? "on" : "open")" onclick=@( () => ChangeSource( key ) )>
                     <i>@icon</i><label>@title</label>
@@ -31,9 +32,14 @@
     </div>
 
     <div class="panel">
-        <PanelHead Title=@Heading Icon="extension" Art=@PlatformMenu.Art Back=@Back
+        <PanelHead Title=@Heading Icon="extension" Art=@PlatformMenu.Art
                    Search="Search addons for this game" OnSearch=@Typed>
             <Tools>
+                @if ( source == "subscribed" )
+                {
+                    <div class="tool" tooltip="Enable all" onclick=@( () => { _ = SetAll( loadedFor, true ); } )><i>check_circle</i></div>
+                    <div class="tool" tooltip="Disable all" onclick=@( () => { _ = SetAll( loadedFor, false ); } )><i>block</i></div>
+                }
                 <div class="tool" tooltip="Refresh" onclick=@Search><i>refresh</i></div>
                 <div class="tool" tooltip="Open Workshop" onclick=@OpenWorkshop><i>open_in_new</i></div>
             </Tools>
@@ -42,7 +48,7 @@
         <div class="body">
             @if ( error is not null )
             {
-                <div class="empty error"><i>error</i><label>@error</label><div class="button" onclick=@Search>Retry</div></div>
+                <div class="empty error"><i>error</i><label>@error</label><div class="button" onclick=@( () => { _ = More(); } )>Retry</div></div>
             }
             else if ( loading && found.Count == 0 )
             {
@@ -56,12 +62,50 @@
             {
                 <VirtualGrid @ref="grid" class="grid" Items=@found ItemSize=@(new Vector2( 140, 174 )) OnLastCell=@( () => { _ = More(); } )>
                     <Item Context="item">
-                        @if ( item is WorkshopItemDetails addon )
+                        @if ( item is Storage.QueryItem addon )
                         {
-                            <AddonCard Item=@addon GameIdent=@loadedFor OnChanged=@Changed />
+                            <AddonCard Item=@addon GameIdent=@loadedFor OnChanged=@Changed OnAuthor=@ShowAuthor />
                         }
                     </Item>
                 </VirtualGrid>
+            }
+
+            @* Everything on or off at once, and presets of what's on - a button in the corner that comes up as a band
+               over the body's bottom, as a picked server's card does *@
+            @if ( presetsOpen )
+            {
+                <div class="band">
+                    @* The panel's own bar again - its search across it, then what there is to do as its tools *@
+                    <PanelHead Title="Presets" Icon="bookmarks" Search="Search presets" OnSearch=@( ( string text ) => { presetSearch = text?.Trim() ?? ""; } )>
+                        <Tools>
+                            <div class="tool" tooltip="Save as" onclick=@AskPresetName><i>save_as</i></div>
+                            <div class="tool" tooltip="Close" onclick=@( () => presetsOpen = false )><i>close</i></div>
+                        </Tools>
+                    </PanelHead>
+
+                    <div class="list">
+                        @foreach ( var (name, addons) in ShownPresets )
+                        {
+                            <div class="preset" @key=@name onclick=@( () => { _ = LoadPreset( loadedFor, name ); } )>
+                                <i>bookmark</i>
+                                <label class="title">@name</label>
+                                <label class="count">@(addons.Length == 1 ? "1 addon" : $"{addons.Length} addons")</label>
+                                <div class="spacer"></div>
+                                <i class="mini" tooltip="Overwrite with what's on now" onclick=@( ( PanelEvent e ) => { e.StopPropagation(); _ = SavePreset( loadedFor, name ); } )>save</i>
+                                <i class="mini delete" tooltip="Delete" onclick=@( ( PanelEvent e ) => { e.StopPropagation(); DeletePreset( name ); } )>delete</i>
+                            </div>
+                        }
+
+                        @if ( ShownPresets.Count == 0 )
+                        {
+                            <label class="none">@(presets.Count == 0 ? "No presets yet. Turn on the addons you want, then Save as." : "No presets match.")</label>
+                        }
+                    </div>
+                </div>
+            }
+            else if ( !string.IsNullOrEmpty( loadedFor ) )
+            {
+                <div class="presets-button" onclick=@OpenPresets><i>bookmarks</i><label>Presets</label></div>
             }
         </div>
 
@@ -85,6 +129,14 @@
     string source = "subscribed";
 
     /// <summary>
+    /// Whose addons the "author" tab shows - picked by clicking an addon's creator, and on the rail until another source is
+    /// </summary>
+    SteamId author;
+    string authorName;
+
+    IEnumerable<(string Key, string Title, string Icon)> Tabs => author.ValueUnsigned == 0 ? Sources : Sources.Prepend( ("author", authorName ?? "Creator", "person") );
+
+    /// <summary>
     /// The one of the game's addon types it's narrowed to, or null for all of them
     /// </summary>
     string addonType;
@@ -94,8 +146,9 @@
     string error;
     bool loading;
     RealTimeSince sinceTyped;
-    List<WorkshopItemDetails> found = new();
-    WorkshopItemSearch pages;
+    List<Storage.QueryItem> found = new();
+    Storage.Query activeQuery;
+    Storage.QueryResult page;
     VirtualGrid grid;
     Panel rail;
 
@@ -104,11 +157,13 @@
     /// </summary>
     readonly ScrollFade railFade = new( 32 );
 
-    string Heading => addonType is null ? Sources.First( x => x.Key == source ).Title : $"{Sources.First( x => x.Key == source ).Title} · {addonType}";
+    string SourceTitle => source == "author" ? $"By {authorName ?? "creator"}" : Sources.First( x => x.Key == source ).Title;
+    string Heading => addonType is null ? SourceTitle : $"{SourceTitle} · {addonType}";
     string EmptyText => !string.IsNullOrEmpty( query ) ? "No addons match this search for this game." : source switch
     {
         "subscribed" => "You haven't subscribed to any addons for this game yet.",
         "followed" => "Creators you follow haven't made addons for this game yet.",
+        "author" => "They haven't made addons for this game.",
         _ => "No addons for this game yet.",
     };
 
@@ -123,7 +178,20 @@
     {
         source = value;
         addonType = null;
+        if ( value != "author" ) author = default;
         Search();
+    }
+
+    /// <summary>
+    /// Everything the addon's creator has made for this game
+    /// </summary>
+    void ShowAuthor( Storage.QueryItem item )
+    {
+        if ( item.Owner is not { } owner ) return;
+
+        author = owner.Id;
+        authorName = item.OwnerName;
+        ChangeSource( "author" );
     }
 
     void ChangeType( string value )
@@ -143,7 +211,25 @@
         if ( string.IsNullOrEmpty( loadedFor ) ) return;
 
         query = typed;
-        pages = MenuUtility.SearchWorkshopAddons( loadedFor, query, source, addonType );
+        activeQuery = new Storage.Query
+        {
+            TagsRequired = { "addon", $"target_ident:{loadedFor}" },
+            SearchText = query,
+            SubscribedOnly = source == "subscribed",
+            InstalledOnly = source == "downloaded",
+            FavouritedOnly = source == "favourites",
+            Author = source switch { "mine" => Game.SteamId, "author" => author, _ => default }
+        };
+        if ( !string.IsNullOrEmpty( addonType ) ) activeQuery.TagsRequired.Add( addonType );
+
+        switch ( source )
+        {
+            case "trending": activeQuery.SortOrder = Storage.SortOrder.RankedByTrend; break;
+            case "rated": activeQuery.SortOrder = Storage.SortOrder.RankedByVotesUp; break;
+            case "newest": activeQuery.SortOrder = Storage.SortOrder.RankedByPublicationDate; break;
+            case "followed": activeQuery.SortOrder = Storage.SortOrder.CreatedByFollowedUsersRankedByPublicationDate; break;
+        }
+        page = null;
         found = new();
         error = null;
         loading = false;
@@ -153,26 +239,36 @@
 
     async Task More()
     {
-        if ( loading || pages is not { HasMore: true } search ) return;
+        var search = activeQuery;
+        if ( loading || search is null || page?.HasMoreResults() == false ) return;
         loading = true;
+        error = null;
 
         try
         {
-            var items = await search.NextAsync();
-            if ( search != pages || !IsValid ) return;
+            var next = await (page is null ? search.Run() : page.GetNextResults());
+            if ( search != activeQuery || !IsValid ) return;
+            if ( next.Failed )
+            {
+                error = "Couldn't load addons. Please try again.";
+                return;
+            }
+
+            page = next;
 
             var ids = found.Select( x => x.Id ).ToHashSet();
-            found.AddRange( items.Where( x => ids.Add( x.Id ) ) );
+            found.AddRange( next.Items.Where( x => ids.Add( x.Id ) ) );
+            EnabledFirst();
         }
         catch ( Exception e )
         {
-            if ( search != pages || !IsValid ) return;
+            if ( search != activeQuery || !IsValid ) return;
             Log.Warning( e, "Couldn't load Workshop addons" );
             error = "Couldn't load addons. Please try again.";
         }
         finally
         {
-            if ( search == pages && IsValid )
+            if ( search == activeQuery && IsValid )
             {
                 loading = false;
                 StateHasChanged();
@@ -180,14 +276,180 @@
         }
     }
 
+    /// <summary>
+    /// Your own lists have the ones that are on first - the Workshop's keep its order
+    /// </summary>
+    void EnabledFirst()
+    {
+        if ( source is not ("subscribed" or "downloaded") ) return;
+
+        found = found.OrderByDescending( x => MenuUtility.IsAddonEnabled( loadedFor, x.Id ) ).ToList();
+    }
+
     void Changed()
     {
         if ( source == "subscribed" )
         {
-            found.RemoveAll( x => !MenuUtility.IsSubscribed( x.Id ) );
+            found.RemoveAll( x => !Storage.IsSubscribed( x.Id ) );
         }
 
+        EnabledFirst();
+
         StateHasChanged();
+    }
+
+    /// <summary>
+    /// Everything on or off at once, and presets of what's on - saved per game
+    /// </summary>
+    void OpenPresets()
+    {
+        ReadPresets();
+        presetSearch = "";
+        presetsOpen = true;
+    }
+
+    bool presetsOpen;
+    /// <summary>
+    /// What's typed in the band's search - narrows the list down
+    /// </summary>
+    string presetSearch = "";
+
+    List<KeyValuePair<string, ulong[]>> ShownPresets => presets
+        .Where( x => string.IsNullOrEmpty( presetSearch ) || x.Key.Contains( presetSearch, StringComparison.OrdinalIgnoreCase ) )
+        .ToList();
+
+    /// <summary>
+    /// The game's presets as the band lists them - read when it opens and after each change, not every render
+    /// </summary>
+    IReadOnlyDictionary<string, ulong[]> presets = new Dictionary<string, ulong[]>();
+    int presetsVersion;
+
+    void ReadPresets()
+    {
+        presets = string.IsNullOrEmpty( loadedFor ) ? new Dictionary<string, ulong[]>() : AddonPresets.For( loadedFor );
+        presetsVersion++;
+    }
+
+    void DeletePreset( string name )
+    {
+        AddonPresets.Delete( loadedFor, name );
+        ReadPresets();
+    }
+
+    /// <summary>
+    /// What's on now, as a preset - asks what to call it
+    /// </summary>
+    void AskPresetName()
+    {
+        var game = loadedFor;
+        var modal = new MenuProject.Modals.QuestionModal
+        {
+            Title = "Save as",
+            Message = "Name this preset. It remembers which of your subscribed addons are on for this game. A preset with the same name is replaced.",
+            ConfirmText = "Save",
+            ConfirmIcon = "save_as",
+            Entry = ""
+        };
+
+        modal.OnClosed += confirmed =>
+        {
+            var name = modal.Entry?.Trim();
+            if ( !confirmed || string.IsNullOrEmpty( name ) ) return;
+            if ( name.Length > 48 ) name = name[..48].TrimEnd();
+
+            _ = SavePreset( game, name );
+        };
+
+        ModalSystem.Instance?.Open( modal );
+    }
+
+    /// <summary>
+    /// Every addon for the game that's subscribed to, not just what the page is showing. Null if Steam couldn't say.
+    /// </summary>
+    async Task<List<ulong>> SubscribedAddons( string game )
+    {
+        try
+        {
+            var result = await new Storage.Query
+            {
+                SubscribedOnly = true,
+                TagsRequired = { "addon", $"target_ident:{game}" }
+            }.RunAll();
+
+            if ( !result.Failed ) return result.Items.Select( x => x.Id ).ToList();
+        }
+        catch ( Exception e )
+        {
+            Log.Warning( e, "Couldn't list subscribed addons" );
+        }
+
+        ModalSystem.Instance?.Open( new MenuProject.Modals.QuestionModal
+        {
+            Title = "Addons",
+            Message = "Couldn't get your subscribed addons from Steam. Please try again.",
+            CancelText = null
+        } );
+
+        return null;
+    }
+
+    async Task SetAll( string game, bool enabled )
+    {
+        if ( await SubscribedAddons( game ) is not { } subscribed ) return;
+
+        MenuUtility.SetAddonsEnabled( game, subscribed, enabled );
+        if ( IsValid ) Changed();
+    }
+
+    async Task SavePreset( string game, string name )
+    {
+        if ( await SubscribedAddons( game ) is not { } subscribed ) return;
+
+        AddonPresets.Save( game, name, subscribed.Where( x => MenuUtility.IsAddonEnabled( game, x ) ) );
+        if ( IsValid && loadedFor == game ) ReadPresets();
+    }
+
+    /// <summary>
+    /// What's in the preset on, every other subscribed addon off. Ones it has that aren't subscribed any more are
+    /// offered back.
+    /// </summary>
+    async Task LoadPreset( string game, string name )
+    {
+        if ( !AddonPresets.For( game ).TryGetValue( name, out var preset ) ) return;
+        if ( await SubscribedAddons( game ) is not { } subscribed ) return;
+
+        var wanted = preset.ToHashSet();
+        MenuUtility.SetAddonsEnabled( game, subscribed.Where( x => !wanted.Contains( x ) ), false );
+        MenuUtility.SetAddonsEnabled( game, wanted, true );
+        if ( IsValid ) Changed();
+
+        var missing = wanted.Except( subscribed ).ToList();
+        if ( missing.Count == 0 ) return;
+
+        var modal = new MenuProject.Modals.QuestionModal
+        {
+            Title = "Missing addons",
+            Message = missing.Count == 1
+                ? $"You're no longer subscribed to one of the addons in \"{name}\". Subscribe to it again?"
+                : $"You're no longer subscribed to {missing.Count} of the addons in \"{name}\". Subscribe to them again?",
+            ConfirmText = "Subscribe",
+            ConfirmIcon = "add_circle_outline",
+            CancelText = "Skip"
+        };
+
+        modal.OnClosed += confirmed =>
+        {
+            if ( !confirmed ) return;
+
+            foreach ( var id in missing )
+            {
+                MenuUtility.Subscribe( id );
+            }
+
+            if ( IsValid && loadedFor == game ) Search();
+        };
+
+        ModalSystem.Instance?.Open( modal );
     }
 
     /// <summary>
@@ -202,6 +464,9 @@
         {
             loadedFor = PlatformMenu.Ident;
             addonType = null;
+            if ( source == "author" ) source = "subscribed";
+            author = default;
+            ReadPresets();
             Search();
         }
         else if ( typed != query && sinceTyped > 0.35f )
@@ -210,5 +475,5 @@
         }
     }
 
-    protected override int BuildHash() => HashCode.Combine( loadedFor, source, addonType, string.Join( ",", PlatformMenu.AddonTypes ), found.Count, loading, error );
+    protected override int BuildHash() => HashCode.Combine( loadedFor, source, author, addonType, string.Join( ",", PlatformMenu.AddonTypes ), found.Count, loading, HashCode.Combine( error, presetsOpen, presetsVersion, presetSearch ) );
 }

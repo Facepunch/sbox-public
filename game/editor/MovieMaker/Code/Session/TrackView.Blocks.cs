@@ -40,6 +40,11 @@ partial class TrackView
 		if ( Track is ProjectSequenceTrack sequenceTrack )
 		{
 			_blocks.AddRange( sequenceTrack.Blocks );
+
+			if ( sequenceTrack.PendingBlock is { } pendingBlock )
+			{
+				_blocks.Add( pendingBlock );
+			}
 		}
 	}
 

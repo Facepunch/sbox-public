@@ -1,0 +1,11 @@
+{
+  "BaseSurface": "surfaces/metal.surface",
+  "AudioSurface": "Metal",
+  "Description": "Sandbox frag grenade",
+  "Friction": 0.9,
+  "Elasticity": 0.35,
+  "Density": 2700,
+  "RollingResistance": 0,
+  "BounceThreshold": 40,
+  "__version": 0
+}

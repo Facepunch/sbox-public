@@ -25,6 +25,11 @@ internal class LocalSnapshotState
 		public long Change;
 
 		/// <summary>
+		/// The <see cref="Change"/> it was added with. Before that its index may have stood for another slot.
+		/// </summary>
+		public long Added;
+
+		/// <summary>
 		/// Until a connection has it, it goes with every send of this object, for values that can't be read without it.
 		/// </summary>
 		public bool SendWithChanges;
@@ -81,6 +86,12 @@ internal class LocalSnapshotState
 	internal int NetIndex { get; set; } = -1;
 
 	public uint SnapshotId { get; set; }
+
+	/// <summary>
+	/// The transform belongs to the packet's fixed step. Timing alone never dirties a slot.
+	/// </summary>
+	internal bool FixedTransform { get; set; }
+
 	public ushort Version { get; set; }
 	public Guid ObjectId { get; set; }
 	public int Size { get; private set; }
@@ -156,6 +167,7 @@ internal class LocalSnapshotState
 	/// </summary>
 	public void Begin()
 	{
+		FixedTransform = false;
 		_isHashInvalid = false;
 	}
 
@@ -240,6 +252,9 @@ internal class LocalSnapshotState
 		}
 
 		entry.Change = LastChange = ++NextChange;
+		if ( entry.Added == 0 )
+			entry.Added = entry.Change;
+
 		ChangeByIndex[entry.Index] = entry.Change;
 		AckedByConnections = -1;
 
@@ -275,6 +290,19 @@ internal class LocalSnapshotState
 	public void AddCached<T>( SnapshotValueCache cache, int slot, in T value, HashFlags hashFlags = HashFlags.Default )
 	{
 		var cached = cache.GetCached( slot, value, out var isEqual );
+
+		if ( isEqual && !_isHashInvalid )
+			return;
+
+		AddSerialized( slot, cached, hashFlags );
+	}
+
+	/// <summary>
+	/// <see cref="AddCached{T}"/> for a value the caller encoded.
+	/// </summary>
+	public void AddEncoded( SnapshotValueCache cache, int slot, ReadOnlySpan<byte> value, HashFlags hashFlags = HashFlags.Default )
+	{
+		var cached = cache.GetCachedBytes( slot, value, out var isEqual );
 
 		if ( isEqual && !_isHashInvalid )
 			return;

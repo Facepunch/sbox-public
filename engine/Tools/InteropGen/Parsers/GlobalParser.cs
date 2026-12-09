@@ -11,11 +11,11 @@ namespace Facepunch.InteropGen.Parsers;
 /// native/managed class, struct, enum and pointer declarations, pushing a <see cref="ClassParser"/>
 /// for each class body.
 /// </summary>
-internal class GlobalParser : BaseParser
+internal class GlobalParser( InteropPipeline pipeline ) : BaseParser
 {
-	private static readonly Regex TypeRegex = new( @"^(static)?[\s+]?(class|accessor) [\s+]?(.+)", RegexOptions.IgnoreCase );
-	private static readonly Regex StructRegex = new( @"^(struct|enum|pointer) [\s+]?(.+)", RegexOptions.IgnoreCase );
-	private static readonly Regex NativeRegex = new( @"^(native|managed) [\s+]?(.+)", RegexOptions.IgnoreCase );
+	private static readonly Regex TypeRegex = new( @"^(?:(static)\s+)?(class|accessor)\s+(.+)", RegexOptions.IgnoreCase );
+	private static readonly Regex StructRegex = new( @"^(struct|enum|pointer)\s+(.+)", RegexOptions.IgnoreCase );
+	private static readonly Regex NativeRegex = new( @"^(native|managed)\s+(.+)", RegexOptions.IgnoreCase );
 
 	/// <summary>
 	/// The top-level .def directives: keyword → what it does with its argument.
@@ -78,7 +78,7 @@ internal class GlobalParser : BaseParser
 	/// </summary>
 	private void LoadInto( List<Definition> list, string str )
 	{
-		Definition d = InteropPipeline.Build( definition.Root + "/" + str );
+		Definition d = pipeline.Build( Path.Combine( definition.Root.FullName, str ) );
 		list.Add( d );
 	}
 
@@ -114,6 +114,10 @@ internal class GlobalParser : BaseParser
 		if ( match.Success )
 		{
 			Struct strct = Struct.Parse( isNative, match.Groups[1].Value, match.Groups[2].Value );
+			if ( strct == null )
+			{
+				throw new FormatException( $"Couldn't parse {match.Groups[1].Value} definition: {match.Groups[2].Value}" );
+			}
 
 			if ( definition.Structs.Any( x => x.NativeNameWithNamespace == strct.NativeNameWithNamespace ) )
 			{

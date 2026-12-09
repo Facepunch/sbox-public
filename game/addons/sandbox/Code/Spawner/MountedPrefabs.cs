@@ -16,41 +16,13 @@ public static class MountedPrefabs
 	/// </summary>
 	public static IEnumerable<Sandbox.Mounting.ResourceLoader> WithTag( string tag ) => Directory.GetAll()
 		.Where( x => x.Mounted )
-		.Select( x => Directory.Get( x.Ident ) )
-		.Where( x => x?.IsMounted == true )
-		.SelectMany( x => x.GetAll( Sandbox.Mounting.ResourceType.PrefabFile ) )
-		.Where( x => x.Tags.Contains( tag ) );
+		.SelectMany( x => WithTag( tag, x.Ident ) );
 
-	const string WithoutCookie = "spawnmenu.mounts.without";
-	static HashSet<string> _without;
-
-	/// <summary>
-	/// "ident/tag" for each game seen mounted without prefabs of that tag. What an unmounted game offers can't be known
-	/// until it's mounted, so this is what keeps the mount shortcut off tabs a game has nothing for.
-	/// </summary>
-	static HashSet<string> Without => _without ??= new( Game.Cookies.Get( WithoutCookie, new List<string>() ), StringComparer.OrdinalIgnoreCase );
-
-	/// <summary>
-	/// Note which tags each mounted game offers.
-	/// </summary>
-	public static void Learn()
-	{
-		var changed = false;
-		foreach ( var mount in Directory.GetAll().Where( x => x.Mounted ).Select( x => Directory.Get( x.Ident ) ).Where( x => x?.IsMounted == true ) )
-		{
-			var tags = mount.GetAll( Sandbox.Mounting.ResourceType.PrefabFile ).SelectMany( x => x.Tags ).ToHashSet( StringComparer.OrdinalIgnoreCase );
-			foreach ( var tag in new[] { NpcTag, WeaponTag, ItemTag } )
-				changed |= tags.Contains( tag ) ? Without.Remove( $"{mount.Ident}/{tag}" ) : Without.Add( $"{mount.Ident}/{tag}" );
-		}
-
-		if ( changed ) Game.Cookies.Set( WithoutCookie, Without.ToList() );
-	}
-
-	/// <summary>
-	/// Installed games that aren't mounted and may offer prefabs with this tag: all of them, less the ones seen without.
-	/// </summary>
-	public static IEnumerable<MountInfo> Unmounted( string tag ) => Directory.GetAll()
-		.Where( x => x.Available && !x.Mounted && !Without.Contains( $"{x.Ident}/{tag}" ) );
+	/// <summary>One game's prefabs, without indexing any other game.</summary>
+	public static IEnumerable<Sandbox.Mounting.ResourceLoader> WithTag( string tag, string ident ) =>
+		Directory.Get( ident ) is { IsMounted: true } mount
+			? mount.GetAll( Sandbox.Mounting.ResourceType.PrefabFile ).Where( x => x.Tags.Contains( tag ) )
+			: [];
 
 	/// <summary>
 	/// The game a mount:// path is from, such as "Half-Life 2".

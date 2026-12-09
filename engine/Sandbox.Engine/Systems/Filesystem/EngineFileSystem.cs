@@ -6,6 +6,8 @@ namespace Sandbox;
 
 internal static class EngineFileSystem
 {
+	internal static IReadOnlyList<string> BaseContentPaths { get; } = ["/core/", "/addons/citizen/Assets/", "/addons/content/Assets/"];
+
 	public static LocalFileSystem Root { get; private set; }
 	public static BaseFileSystem Config { get; private set; }
 	public static BaseFileSystem Data { get; private set; }
@@ -63,21 +65,13 @@ internal static class EngineFileSystem
 		Assets = new AggregateFileSystem();
 		CoreContent = new AggregateFileSystem();
 
-		if ( Application.IsStandalone )
+		foreach ( var path in BaseContentPaths )
 		{
-			CoreContent.CreateAndMount( Root, "/core/" );
+			CoreContent.CreateAndMount( Root, path );
+			Assets.CreateAndMount( Root, path );
 
-			Assets.CreateAndMount( Root, "/core/" );
-		}
-		else
-		{
-			CoreContent.CreateAndMount( Root, "/core/" );
-			CoreContent.CreateAndMount( Root, "/addons/citizen/Assets/" );
-			CoreContent.CreateAndMount( Root, "/addons/content/Assets/" );
-
-			Assets.CreateAndMount( Root, "/core/" );
-			Assets.CreateAndMount( Root, "/addons/citizen/Assets/" );
-			Assets.CreateAndMount( Root, "/addons/content/Assets/" );
+			// Standalone games only mount core. The exporter supplies the rest of their content.
+			if ( Application.IsStandalone ) break;
 		}
 	}
 
@@ -129,13 +123,15 @@ internal static class EngineFileSystem
 	internal static void Shutdown()
 	{
 		BakeCache.Close();
-		Root = null;
 		Config = null;
 
 		DownloadedFiles?.Dispose();
 		DownloadedFiles = null;
 
-		Root?.Dispose();
+		// The root stays usable for whoever still holds a filesystem under it (Config, the content mounts), but
+		// stops watching. On Linux every watch inside a tree shares one, and one left running on a folder that
+		// is deleted and made again goes deaf, along with the watches that join it later.
+		Root?.StopWatching();
 		Root = null;
 	}
 
@@ -144,9 +140,32 @@ internal static class EngineFileSystem
 		CoreContent.Mount( new LocalFileSystem( v ) );
 	}
 
-	internal static void AddAssetPath( string ident, string path )
+	internal static void AddAssetPath( string ident, string path, bool tail = false, IReadOnlyList<string> nativePrefixes = null )
 	{
 		(Mounted ?? Assets).Mount( new LocalFileSystem( path ) );
-		NativeEngine.FullFileSystem.AddProjectPath( "xxx", path );
+
+		if ( nativePrefixes is not null )
+		{
+			var modName = $"mod_{ident}";
+			NativeEngine.EngineGlue.AddSearchPath( path, modName, !tail );
+			NativeEngine.EngineGlue.MarkPathIDByRequestOnly( modName, true );
+			// Hammer's external map compile builds -searchpaths from PROJECT and mod_cloud.
+			NativeEngine.EngineGlue.AddSearchPath( path, "PROJECT", !tail );
+
+			foreach ( var prefix in nativePrefixes )
+			{
+				NativeEngine.EngineGlue.AddPrefixedSearchPath( path, "GAME", !tail, prefix );
+				NativeEngine.EngineGlue.AddPrefixedSearchPath( path, "CONTENT", !tail, prefix );
+			}
+		}
+		else if ( tail )
+		{
+			NativeEngine.FullFileSystem.AddCloudPath( $"mod_{ident}", path );
+			NativeEngine.EngineGlue.AddSearchPath( path, "PROJECT", false );
+		}
+		else
+		{
+			NativeEngine.FullFileSystem.AddProjectPath( ident, path );
+		}
 	}
 }

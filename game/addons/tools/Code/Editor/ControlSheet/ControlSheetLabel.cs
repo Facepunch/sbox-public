@@ -50,7 +50,7 @@ class ControlSheetLabel : Widget
 
 		var contentRect = LocalRect.Shrink( 4f );
 
-		Paint.DrawText( contentRect, Property.DisplayName, TextFlag.LeftTop );
+		Paint.DrawText( contentRect, Property.DisplayName.AutoLocalize(), TextFlag.LeftTop );
 
 		if ( !IsDraggable ) return;
 

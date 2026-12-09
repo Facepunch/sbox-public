@@ -143,6 +143,29 @@ public class RenderComponentTest
 	}
 
 	/// <summary>
+	/// A tint brighter than 1 reaches the scene object scaled to keep its hue.
+	/// </summary>
+	[TestMethod]
+	public void ModelRendererBrightTintKeepsItsHue()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var go = scene.CreateObject();
+		var mr = go.Components.Create<ModelRenderer>();
+
+		mr.Tint = new Color( 1.0f, 0.5f, 0.0f ) * 3.5f;
+
+		var tint = mr.SceneObject.ColorTint;
+		Assert.AreEqual( 1.0f, tint.r, 0.01f );
+		Assert.AreEqual( 0.5f, tint.g, 0.01f );
+		Assert.AreEqual( 0.0f, tint.b, 0.01f );
+
+		go.Destroy();
+		scene.ProcessDeletes();
+	}
+
+	/// <summary>
 	/// RenderType maps onto the scene object flags: On casts shadows in the game layer,
 	/// Off clears the shadow flag, ShadowsOnly keeps shadows but excludes the game layer,
 	/// and going back to On restores the game layer via RenderOptions.Apply.
@@ -264,7 +287,7 @@ public class RenderComponentTest
 	[TestMethod]
 	public void LineRendererVectorPointsDriveSceneObject()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics." );
 
 		var scene = new Scene();
 		using var sceneScope = scene.Push();
@@ -311,7 +334,7 @@ public class RenderComponentTest
 	[TestMethod]
 	public void LineRendererGameObjectPoints()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics." );
 
 		var scene = new Scene();
 		using var sceneScope = scene.Push();
@@ -350,7 +373,7 @@ public class RenderComponentTest
 	[TestMethod]
 	public void LineRendererPropertyPropagation()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics." );
 
 		var scene = new Scene();
 		using var sceneScope = scene.Push();
@@ -678,7 +701,7 @@ public class RenderComponentTest
 	[TestMethod]
 	public void SpriteRefractionSharesSortedBatch()
 	{
-		if ( !Graphics.IsAvailable ) Assert.Inconclusive( "Requires graphics." );
+		if ( !Graphics.IsAvailable ) Missing.Gpu( "Requires graphics." );
 
 		var scene = new Scene();
 		using var sceneScope = scene.Push();

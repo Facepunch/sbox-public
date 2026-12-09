@@ -211,42 +211,6 @@
       "Icon": null
     },
     {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/playground/balloon/balloon.vmdl",
-      "Title": "Balloon",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/playground/balloon/balloon_circle.vmdl",
-      "Title": "Balloon Circle",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/playground/balloon/balloon_heart.vmdl",
-      "Title": "Balloon Heart",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/playground/balloon/balloon_speech.vmdl",
-      "Title": "Balloon Speech",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/playground/balloon/balloon_star.vmdl",
-      "Title": "Balloon Star",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:weapons/camera/camera_film.vmdl",
-      "Title": "Film Camera",
-      "Icon": null
-    },
-    {
       "Kind": "Title",
       "Ident": null,
       "Title": "Industrial",
@@ -268,6 +232,18 @@
       "Kind": "Item",
       "Ident": "prop:models/sbox/warehouse/wooden_pallet/pallet.vmdl",
       "Title": "Wooden Pallet",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/water_drum/water_drum_01_base.vmdl",
+      "Title": "Water Drum",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/water_drum/water_drum_body.vmdl",
+      "Title": "Open Water Drum",
       "Icon": null
     },
     {
@@ -308,6 +284,12 @@
     },
     {
       "Kind": "Item",
+      "Ident": "prop:models/sbox/industrial/parts_drawers/parts_drawers.vmdl",
+      "Title": "Parts Drawers",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
       "Ident": "prop:models/sbox/industrial/corrugated_metal_panel_01/corrugated_metal_panel_01.vmdl",
       "Title": "Corrugated Metal Panel 01",
       "Icon": null
@@ -322,6 +304,66 @@
       "Kind": "Item",
       "Ident": "prop:models/sbox/industrial/corrugated_metal_panel_03/corrugated_metal_panel_03.vmdl",
       "Title": "Corrugated Metal Panel 03",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_01.vmdl",
+      "Title": "Shipping Container 01",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_02.vmdl",
+      "Title": "Shipping Container 02",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_03.vmdl",
+      "Title": "Shipping Container 03",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_04.vmdl",
+      "Title": "Shipping Container 04",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_05.vmdl",
+      "Title": "Shipping Container 05",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_06.vmdl",
+      "Title": "Shipping Container 06",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_open.vmdl",
+      "Title": "Shipping Container (Open)",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_opening.vmdl",
+      "Title": "Shipping Container (Opening Doors)",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_door_left.vmdl",
+      "Title": "Shipping Container Door Left",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/warehouse/shipping_container/shipping_container_right.vmdl",
+      "Title": "Shipping Container Door Right",
       "Icon": null
     },
     {
@@ -344,56 +386,14 @@
     },
     {
       "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/ceiling_light/ceiling_light.vmdl",
-      "Title": "Ceiling Light",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/industrial_strip_light/industrial_strip_light.vmdl",
-      "Title": "Industrial Strip Light",
+      "Ident": "prop:models/sbox/industrial/gas_cylinder_tall/gas_cylinder_tall_02.vmdl",
+      "Title": "Tall Gas Cylinder (Non-Explosive)",
       "Icon": null
     },
     {
       "Kind": "Item",
       "Ident": "prop:models/sbox/industrial/wall_light/wall_light.vmdl",
       "Title": "Industrial Wall Light",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/wall_light/wall_light_mount.vmdl",
-      "Title": "Industrial Wall Light Mount",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/wiring/wiring_junction_small.vmdl",
-      "Title": "Wiring Junction Small",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/wiring/wiring_junction_wide.vmdl",
-      "Title": "Wiring Junction Wide",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_valve_wheel.vmdl",
-      "Title": "Large Pipe Valve",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_valve_wheelsmall.vmdl",
-      "Title": "Small Pipe Valve",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_valve_lever.vmdl",
-      "Title": "Large Pipe Lever",
       "Icon": null
     },
     {
@@ -434,78 +434,6 @@
     },
     {
       "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_l.vmdl",
-      "Title": "Large Pipe 80",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_l_90long.vmdl",
-      "Title": "Large Pipe Corner A",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_l_t.vmdl",
-      "Title": "Large Pipe Tee",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_m.vmdl",
-      "Title": "Medium Pipe 80",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_m_90.vmdl",
-      "Title": "Medium Pipe Corner",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_m_t.vmdl",
-      "Title": "Medium Pipe Tee",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_s.vmdl",
-      "Title": "Small Pipe 80",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_s_90.vmdl",
-      "Title": "Small Pipe Corner",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_s_t.vmdl",
-      "Title": "Small Pipe Tee",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_thin.vmdl",
-      "Title": "Thin Pipe 80",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_thin_90.vmdl",
-      "Title": "Thin Pipe Corner",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/industrial/modular_pipe_kit/m_pipe_thin_t.vmdl",
-      "Title": "Thin Pipe Tee",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
       "Ident": "prop:models/sbox/construction/step_ladder/step_ladder_01.vmdl",
       "Title": "Step Ladder 01",
       "Icon": null
@@ -524,12 +452,6 @@
     },
     {
       "Kind": "Item",
-      "Ident": "prop:models/sbox/construction/scaffolding/scaffolding_base_a.vmdl",
-      "Title": "Scaffolding Base a",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
       "Ident": "prop:models/sbox/industrial/industrial_light/industrial_light.vmdl",
       "Title": "Industrial Light",
       "Icon": null
@@ -544,6 +466,12 @@
       "Kind": "Item",
       "Ident": "prop:models/sbox/shop/shopping_basket/shopping_basket.vmdl",
       "Title": "Shopping Basket",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/home/cafeteria_bench/cafeteria_bench.vmdl",
+      "Title": "Cafeteria Bench",
       "Icon": null
     },
     {
@@ -662,6 +590,12 @@
     },
     {
       "Kind": "Item",
+      "Ident": "prop:models/sbox/kitchen/kitchen_shelving/kitchen_shelving_01.vmdl",
+      "Title": "Kitchen Shelving 01",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
       "Ident": "prop:models/sbox/kitchen/kitchen_work_counter_03/kitchen_work_counter_03.vmdl",
       "Title": "Kitchen Work Counter 03",
       "Icon": null
@@ -764,6 +698,12 @@
     },
     {
       "Kind": "Item",
+      "Ident": "prop:models/sbox/home/single_mattress/single_mattress.vmdl",
+      "Title": "Single Mattress",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
       "Ident": "prop:models/sbox/bathroom/bathroomprops/bathroom_scales/bathroom_scales.vmdl",
       "Title": "Bathroom Scales",
       "Icon": null
@@ -772,12 +712,6 @@
       "Kind": "Item",
       "Ident": "prop:models/sbox/bathroom/bathroomprops/hand_dryer/hand_dryer.vmdl",
       "Title": "Hand Dryer",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/bathroom/bathroomprops/soap_dispenser/soap_dispenser.vmdl",
-      "Title": "Soap Dispenser",
       "Icon": null
     },
     {
@@ -796,6 +730,12 @@
       "Kind": "Item",
       "Ident": "prop:models/sbox/kitchen/beer_keg/beer_cask.vmdl",
       "Title": "Beer Cask",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/office/desk_lamp/desk_lamp.vmdl",
+      "Title": "Desk Lamp",
       "Icon": null
     },
     {
@@ -854,6 +794,12 @@
     },
     {
       "Kind": "Item",
+      "Ident": "prop:models/sbox/kitchen/kitchen_shelving/kitchen_shelving_02.vmdl",
+      "Title": "Kitchen Shelving 02",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
       "Ident": "prop:models/sbox/shop/trolley/trolley.vmdl",
       "Title": "Shopping Trolley",
       "Icon": null
@@ -890,56 +836,164 @@
     },
     {
       "Kind": "Item",
-      "Ident": "prop:models/sbox/street/cctv/cctv.vmdl",
-      "Title": "CCTV",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/street/cctv/cctv_mount.vmdl",
-      "Title": "CCTV Mount",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/street/cctv/cctv_rotating_mount.vmdl",
-      "Title": "CCTV Rotating Mount",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
       "Ident": "prop:models/sbox/street/security_light/security_light.vmdl",
       "Title": "Security Light",
       "Icon": null
     },
     {
       "Kind": "Item",
-      "Ident": "prop:models/sbox/street/security_light/security_light_mount.vmdl",
-      "Title": "Security Light Mount",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/street/intruder_alarm_1/intruder_alarm_1.vmdl",
-      "Title": "Intruder Alarm 1",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/street/intruder_alarm_2/intruder_alarm_2.vmdl",
-      "Title": "Intruder Alarm 2",
-      "Icon": null
-    },
-    {
-      "Kind": "Item",
-      "Ident": "prop:models/sbox/street/intruder_alarm_3/intruder_alarm_3.vmdl",
-      "Title": "Intruder Alarm 3",
+      "Ident": "prop:models/sbox/street/concrete_barrier/concrete_barrier.vmdl",
+      "Title": "Concrete Barrier",
       "Icon": null
     },
     {
       "Kind": "Item",
       "Ident": "prop:models/sbox/street/parking_bollard/parking_bollard.vmdl",
       "Title": "Parking Bollard",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_stop.vmdl",
+      "Title": "Stop Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_give_way.vmdl",
+      "Title": "Give Way Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_ahead_arrow.vmdl",
+      "Title": "Ahead Arrow Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_dead_end.vmdl",
+      "Title": "Dead End Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_no_entry.vmdl",
+      "Title": "No Entry Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_bike.vmdl",
+      "Title": "Bicycle Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_no_pedestrian.vmdl",
+      "Title": "No Pedestrians Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_pedestrian_crossing.vmdl",
+      "Title": "Pedestrian Crossing Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_roadworks.vmdl",
+      "Title": "Roadworks Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_no_parking_round.vmdl",
+      "Title": "No Parking (Round) Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/skip/skip.vmdl",
+      "Title": "Skip",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_no_parking_square_large.vmdl",
+      "Title": "No Parking (Large Square) Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_speed_5.vmdl",
+      "Title": "Speed Limit 5 Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_speed_20.vmdl",
+      "Title": "Speed Limit 20 Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_speed_40.vmdl",
+      "Title": "Speed Limit 40 Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_speed_50.vmdl",
+      "Title": "Speed Limit 50 Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_speed_60.vmdl",
+      "Title": "Speed Limit 60 Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_speed_70.vmdl",
+      "Title": "Speed Limit 70 Sign",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/playground/spring_rider/spring_rider.vmdl",
+      "Title": "Spring Rider",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_pole.vmdl",
+      "Title": "Sign Pole",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_plate_no_access.vmdl",
+      "Title": "No Access Sign Plate",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_plate_no_parking_square.vmdl",
+      "Title": "No Parking (Square) Sign Plate",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_plate_parking_arrow.vmdl",
+      "Title": "Parking Arrow Sign Plate",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/street_signs/sign_plate_parking_hours.vmdl",
+      "Title": "Parking Hours Sign Plate",
       "Icon": null
     },
     {
@@ -962,8 +1016,20 @@
     },
     {
       "Kind": "Item",
+      "Ident": "prop:models/sbox/street/postbox/postbox.vmdl",
+      "Title": "Postbox",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
       "Ident": "prop:models/sbox/street/street_cabinets/street_cabinet_large.vmdl",
       "Title": "Street Cabinet Large",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/grit_bin/grit_bin.vmdl",
+      "Title": "Grit Bin",
       "Icon": null
     },
     {
@@ -976,6 +1042,12 @@
       "Kind": "Item",
       "Ident": "prop:models/sbox/street/ash_bin/ash_bin_base_a.vmdl",
       "Title": "Ash Bin Base a",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/street/wheelie_bin/wheelie_bin.vmdl",
+      "Title": "Wheelie Bin",
       "Icon": null
     },
     {
@@ -1060,6 +1132,12 @@
       "Kind": "Item",
       "Ident": "prop:models/sbox/street/trash_pile_c/trash_pile_c_05.vmdl",
       "Title": "Trash Pile c 5",
+      "Icon": null
+    },
+    {
+      "Kind": "Item",
+      "Ident": "prop:models/sbox/playground/roundabout/roundabout.vmdl",
+      "Title": "Roundabout",
       "Icon": null
     },
     {

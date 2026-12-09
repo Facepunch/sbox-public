@@ -22,6 +22,7 @@
 <root>
 
     <div class="side">
+        <div class="back" onclick=@Back><i>arrow_back</i><label>Back</label></div>
         <label class="heading">Configure</label>
 
         @if ( Setup is not null )
@@ -39,7 +40,7 @@
     </div>
 
     <div class="panel">
-        <PanelHead Title="Start New Game" Icon="sports_esports" Art=@(Pages?.SetupPackage?.Thumb ?? PlatformMenu.Art) Back=@Back />
+        <PanelHead Title="Start New Game" Icon="sports_esports" Art=@(Pages?.SetupPackage?.Thumb ?? PlatformMenu.Art) />
 
         <div class="body">
 
@@ -187,12 +188,15 @@
     {
         base.Tick();
 
+        // The slots follow the party - no fewer than are in it
+        Setup?.FitParty();
+
         // The map's picture comes in once it's looked up
         if ( MapTile.IsValid() && MapTile.Style.BackgroundImage != Setup?.MapThumb )
             MapTile.Style.BackgroundImage = Setup?.MapThumb;
     }
 
-    WorkshopDownload? download;
+    (string Title, float Fraction)? download;
     bool busy;
 
     int request;
@@ -208,7 +212,8 @@
     /// <summary>
     /// Handed back rather than started, nobody's held back from it
     /// </summary>
-    string WhyNot => Pages?.OnSetUp is not null ? null : PlatformMenu.WhyCantStart( Setup?.Package );
+    string WhyNot => Pages?.OnSetUp is not null ? null
+        : PlatformMenu.WhyCantStart( Setup?.Package ) ?? (MenuUtility.IsGameLaunchInProgress ? "#menu.games.launch_in_progress" : null);
 
     bool CanStart => Setup is not null && !busy && WhyNot is null;
 
@@ -255,17 +260,16 @@
             if ( !IsValid || mine != request ) return;
             if ( full is null ) throw new InvalidOperationException( Language.GetPhrase( "menu.games.couldn_t_load_game_settings_cancel_and_try_again" ) );
 
-            await MenuUtility.InstallWorkshopItemAsync( full, x =>
+            await MenuUtility.InstallWorkshopItemAsync( full, fraction =>
             {
                 if ( !IsValid || mine != request ) return;
-                download = x;
+                download = (full.Title, fraction);
                 StateHasChanged();
             }, token );
 
             if ( !IsValid || mine != request ) return;
 
-            var shared = PartyView.IsGameSelected( full ) ? PartyView.SelectedGameSettings : null;
-            var settings = Pages?.SetupSettings ?? shared ?? GameSetup.GetInitialSettings( full, PartyView.Exists ? PartyView.MaxMembers : 0 );
+            var settings = Pages?.SetupSettings ?? GameSetup.GetInitialSettings( full, PartyView.Exists ? PartyView.MaxMembers : 0 );
 
             download = null;
             Setup = new GameSetup( full, settings );
@@ -301,11 +305,10 @@
                 return;
             }
 
-            await MenuHelpers.StartConfiguredGame( Setup.Package, Setup.Finish(), PartyRoom.Current );
+            await MenuHelpers.StartConfiguredGame( Setup.Package, Setup.Finish() );
         }
         catch ( Exception e )
         {
-            LoadingScreen.IsVisible = false;
             if ( IsValid ) Error = e.Message;
         }
         finally

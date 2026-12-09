@@ -1,4 +1,3 @@
-using Sandbox.DataModel;
 using Sandbox.Services;
 using System;
 using System.Text.Json;
@@ -60,11 +59,13 @@ public partial class ProjectPublisher
 		p.SetMetaFromAsset( asset );
 		await p.Manifest.BuildFrom( asset );
 
-		// include thumbnail!
-		var thumb = await asset.RenderThumb();
+		// include thumbnail! The cached one if there is one - rendering a scene's loads the whole scene, which
+		// stalls the editor for as long as that takes.
+		var thumbFile = AssetThumbnail.GetThumbnailFile( asset, false );
+		var thumb = System.IO.File.Exists( thumbFile ) ? await System.IO.File.ReadAllBytesAsync( thumbFile ) : (await asset.RenderThumb())?.GetPng();
 		if ( thumb is not null )
 		{
-			await p.AddFile( thumb.GetPng(), $"/{p.TargetPackageIdent}/thumb.png" );
+			await p.AddFile( thumb, p.ThumbnailPath );
 		}
 
 		if ( IsWorkshopAsset( asset ) )
@@ -76,8 +77,16 @@ public partial class ProjectPublisher
 		return p;
 	}
 
+	/// <summary>
+	/// Return true if we're not opposed to publishing this project
+	/// </summary>
+	public static bool CanPublish( Project project ) => project.Config.Type != "mount";
+
 	public static async Task<ProjectPublisher> FromProject( Project project, bool previewOnly = false, CancellationToken cancel = default )
 	{
+		if ( !CanPublish( project ) )
+			throw new InvalidOperationException( "Mount projects ship with the game and can't be published." );
+
 		// library
 		if ( project.IsSourcePublish() )
 		{
@@ -100,77 +109,10 @@ public partial class ProjectPublisher
 		}
 	}
 
-	/// <summary>
-	/// Fetch a list of game settings to be added to the project's metadata
-	/// </summary>
-	/// <param name="assemblies"></param>
-	/// <returns></returns>
-	public List<GameSetting> GetGameSettings( CompilerOutput[] assemblies )
-	{
-		var library = EditorUtility.CreateTypeLibrary( assemblies );
-		var vars = library.GetMembersWithAttribute<ConVarAttribute>()
-			.Where( x => x.Attribute is not ConCmdAttribute && x.Attribute.Flags.HasFlag( ConVarFlags.GameSetting ) );
-
-		var list = new List<GameSetting>();
-
-		foreach ( var cvar in vars )
-		{
-			var e = new GameSetting( cvar.Attribute.Name, cvar.Member.Title, cvar.Member.Group );
-
-			if ( e.Min != 0f )
-			{
-				e.Min = cvar.Attribute.Min;
-			}
-
-			if ( e.Max != 0f )
-			{
-				e.Max = cvar.Attribute.Max;
-			}
-
-			// Ranged values (min, max, step size)
-			var clampAttribute = cvar.Member.Attributes.OfType<RangeAttribute>().FirstOrDefault();
-			if ( clampAttribute is not null )
-			{
-				e.Min = clampAttribute.Min;
-				e.Max = clampAttribute.Max;
-			}
-
-			var stepAttribute = cvar.Member.Attributes.OfType<StepAttribute>().FirstOrDefault();
-			if ( stepAttribute is not null )
-			{
-				e.Step = stepAttribute.Step;
-			}
-
-			// Default values
-			if ( cvar.Member.GetCustomAttribute<DefaultValueAttribute>() is { } defaultAttribute )
-			{
-				e.Default = defaultAttribute.Value.ToString();
-			}
-			else
-			{
-				e.Default = "0";
-			}
-
-			// Enum values (for dropdown properties)
-			if ( cvar.Member is PropertyDescription prop && prop.PropertyType.IsEnum )
-			{
-				e.Options = new();
-				foreach ( var entry in library.GetEnumDescription( prop.PropertyType ) )
-				{
-					e.Options.Add( new GameSetting.Option( entry.Name, entry.Icon ) );
-				}
-			}
-
-			list.Add( e );
-		}
-
-		return list;
-	}
-
 	ProjectPublisher( Project project )
 	{
 		Project = project;
-		Manifest = new PackageManifest();
+		Manifest = new PackageManifest { WorkshopOnly = IsWorkshopOnly };
 
 		//
 		// Copy stored metadata over
@@ -209,10 +151,13 @@ public partial class ProjectPublisher
 	}
 
 	/// <summary>
-	/// Projects with the whitelist disabled are standalone only and can't be published
+	/// Mount projects and projects with the whitelist disabled (standalone only) can't be published
 	/// </summary>
 	void ThrowIfWhitelistDisabled()
 	{
+		if ( !CanPublish( Project ) )
+			throw new InvalidOperationException( "Mount projects ship with the game and can't be published." );
+
 		if ( Project.Config.IsStandaloneOnly )
 			throw new InvalidOperationException( $"This project has the whitelist disabled (Disable Whitelist in Project Settings > Game Exporting), so it can't be published to {Global.BackendTitle}." );
 	}
@@ -224,8 +169,6 @@ public partial class ProjectPublisher
 	{
 		Manifest.RequireUploadManifest();
 		ThrowIfWhitelistDisabled();
-
-		await TryWorkshopUpload();
 
 		if ( HasWorkshopUpload )
 		{
@@ -651,35 +594,7 @@ public partial class ProjectPublisher
 		return true;
 	}
 
-	/// <summary>
-	/// Try to upload this asset as a workshop file. We need to do this with some assets because we want
-	/// to publish them as paid steam inventory items - so they need to have a connection.
-	/// </summary>
-	async Task TryWorkshopUpload()
-	{
-		var asset = EditorUtility.GetAssetFromProject( Project );
-		if ( asset is null ) return;
-
-		// only clothing uploads to workshop for now
-		if ( !asset.TryLoadResource<Clothing>( out var clothing ) )
-			return;
-
-		await WorkshopUtils.UploadAsset( asset );
-
-		// look up the workshop id
-		if ( asset.MetaData.Get( "WorkshopId", 0UL ) is var id && id != 0 )
-		{
-			// Publish this info with the asset
-			SetMeta( "WorkshopId", id );
-
-			if ( WorkshopUtils.NeedsLegalAgreement() )
-			{
-				PromptLegalAgreement( id );
-			}
-		}
-	}
-
-	void PromptLegalAgreement( ulong id )
+	internal static void PromptLegalAgreement( ulong id )
 	{
 		var popup = new PopupDialogWidget( "paid" );
 
@@ -695,7 +610,7 @@ public partial class ProjectPublisher
 		{
 			Clicked = () =>
 			{
-				EditorUtility.OpenFolder( $"https://steamcommunity.com/sharedfiles/filedetails/?id={id}" );
+				EditorUtility.OpenFolder( Storage.GetWorkshopUrl( id ) );
 				popup.Destroy();
 			}
 		} );

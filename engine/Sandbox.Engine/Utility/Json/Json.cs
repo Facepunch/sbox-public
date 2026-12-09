@@ -35,9 +35,10 @@ public static partial class Json
 	/// </summary>
 	internal static void Initialize()
 	{
-		var typeLibrary = GlobalContext.Current.TypeLibrary;
+		var context = GlobalContext.Current;
+		var typeLibrary = context.TypeLibrary;
 
-		GlobalContext.Current.JsonSerializerOptions = new JsonSerializerOptions( JsonSerializerOptions.Default );
+		var options = new JsonSerializerOptions( JsonSerializerOptions.Default );
 		options.WriteIndented = true;
 		options.PropertyNameCaseInsensitive = true;
 		options.NumberHandling = JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.AllowNamedFloatingPointLiterals;
@@ -62,6 +63,7 @@ public static partial class Json
 			Game.NodeLibrary ?? throw new InvalidOperationException(
 				$"{nameof( Game.NodeLibrary )} not set when deserializing." ) );
 
+		context.JsonSerializerOptions = options;
 		BaseFileSystem.JsonSerializerOptions = options;
 
 		if ( typeLibrary is not null )
@@ -378,6 +380,11 @@ public static partial class Json
 	/// </summary>
 	[ThreadStatic]
 	private static bool scriptDeserializationDisabled;
+
+	/// <summary>
+	/// Whether deferred values must be validated before the current untrusted read completes.
+	/// </summary>
+	internal static bool IsScriptDeserializationDisabled => scriptDeserializationDisabled;
 
 	/// <summary>
 	/// Throws if we're in a <see cref="DisableScriptDeserialization"/> block.

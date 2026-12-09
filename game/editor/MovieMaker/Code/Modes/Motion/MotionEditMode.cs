@@ -154,39 +154,6 @@ public sealed partial class MotionEditMode : EditMode
 		ev.Menu.AddOption( "Insert", "keyboard_tab", Insert );
 		ev.Menu.AddOption( "Remove", "backspace", () => Delete( true ) );
 		ev.Menu.AddOption( "Clear", "delete", () => Delete( false ) );
-
-		if ( !selection.TotalTimeRange.IsEmpty )
-		{
-			ev.Menu.AddOption( "Save As Sequence..", "theaters", () =>
-			{
-				var trackViews = Session.TrackList.EditablePropertyTracks.ToArray();
-				var timeRange = selection.TotalTimeRange;
-
-				Session.Editor.SaveAsDialog( "Save As Sequence..",
-					() => Session.CreateSequence( trackViews, timeRange ),
-					result =>
-					{
-						using var historyScope = Session.History.Push( "Create Sequence" );
-
-						Session.Delete( trackViews, timeRange, false, true );
-						Session.GetOrCreateTrack( result.Resource ).AddBlock( result.StartTime, result.Resource );
-						Session.TrackList.Update();
-					} );
-			} );
-		}
-
-		AddCustomModifications( ev.Menu, selection );
-
-		if ( GetSkinnedModelRendererTrack( ev.TimelineTrack?.View ) is (_, var rTrack, { Model.AnimationCount: > 0 } renderer ) )
-		{
-			ev.Menu.AddHeading( "Skinned Model Renderer" );
-
-			var animSequenceMenu = ev.Menu.AddMenu( "Import Anim Sequence", "local_movies" );
-
-			animSequenceMenu.AddOptions( renderer.Model.AnimationNames,
-				x => string.Join( "/", x.Split( '_', '.' ) ),
-				name => ImportAnimationSequence( renderer, rTrack, selection, renderer.Model, name ) );
-		}
 	}
 
 	internal void AddClipboardContextMenu( ContextMenuEvent ev, MovieTimeRange timeRange )
@@ -207,64 +174,6 @@ public sealed partial class MotionEditMode : EditMode
 		if ( Clipboard is not null )
 		{
 			ev.Menu.AddOption( "Paste", "content_paste", () => Paste( timeRange.Start ) );
-		}
-	}
-
-	private (TrackView TrackView, ProjectReferenceTrack<SkinnedModelRenderer> Track, SkinnedModelRenderer? BoundRenderer)? GetSkinnedModelRendererTrack( TrackView? trackView )
-	{
-		while ( true )
-		{
-			if ( trackView?.Track is ProjectReferenceTrack<GameObject> )
-			{
-				trackView = trackView.Children.FirstOrDefault( x => x.Track is IReferenceTrack<SkinnedModelRenderer> );
-			}
-
-			if ( trackView is null ) return null;
-
-			if ( trackView is { Track: ProjectReferenceTrack<SkinnedModelRenderer> track, Target: ITrackReference<SkinnedModelRenderer> reference } )
-			{
-				return reference.IsBound ? (trackView, track, reference.Value) : (trackView, track, null);
-			}
-
-			trackView = trackView.Parent;
-		}
-	}
-
-	private void AddCustomModifications( Menu menu, TimeSelection selection )
-	{
-		var modificationTypes = EditorTypeLibrary
-			.GetTypesWithAttribute<MovieModificationAttribute>()
-			.OrderBy( x => x.Attribute.Order )
-			.GroupBy( x => x.Attribute.Group );
-
-		foreach ( var group in modificationTypes )
-		{
-			var firstInGroup = true;
-
-			foreach ( var (type, attribute) in group )
-			{
-				if ( type.IsAbstract || type.IsGenericType ) continue;
-
-				var dummy = (IMovieModification)Activator.CreateInstance( type.TargetType )!;
-				var canStart = dummy.CanStart( Session.TrackList, selection );
-
-				if ( !canStart ) continue;
-
-				if ( firstInGroup && group.Key is { } heading )
-				{
-					firstInGroup = false;
-
-					menu.AddHeading( heading );
-				}
-
-				menu.AddOption( attribute.Title, attribute.Icon,
-					() =>
-					{
-						var modification = SetModification( type.TargetType, selection );
-
-						modification.Start( Session.TrackList, selection );
-					} );
-			}
 		}
 	}
 

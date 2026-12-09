@@ -52,7 +52,7 @@ public sealed class MotorEntity : Component, IPlayerControllable
 	/// Emits the joint's current angle, normalized so a full turn is 1.0 — wire it into a
 	/// gauge, or into another motor's Forward/Reverse to sync two axles.
 	/// </summary>
-	[SignalOutput, Title( "#tool.signal.angleoutput" ), Description( "#tool.signal.angleoutput.description" )]
+	[Property, Sync( SyncFlags.FromHost ), Hide, SignalOutput.Analog, Title( "#tool.signal.angleoutput" ), Description( "#tool.signal.angleoutput.description" )]
 	public SignalOutput AngleOutput { get; set; } = new();
 
 	const float MaxDegreesPerSecond = 720f;

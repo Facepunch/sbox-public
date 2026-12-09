@@ -6,7 +6,7 @@ namespace MenuProject.Platform;
 /// The menu: s&amp;box opens on a game's own menu, with a dock along the bottom to
 /// switch games. A game with a <c>MenuScene</c> is loaded onto it (<see cref="MenuUtility.OpenGameMenu"/>); one
 /// without isn't loaded until it's played, and gets the default front made from its Workshop item
-/// (<see cref="GameFront"/>). Games are remembered by their Workshop id.
+/// (<see cref="GameFront"/>). Games are remembered by their Workshop id, local projects by their ident.
 /// </summary>
 public static class PlatformMenu
 {
@@ -23,6 +23,7 @@ public static class PlatformMenu
 		IsSwitching = false;
 		IsCovering = false;
 		LocalGames = [];
+		lastBackdrops.Clear();
 	}
 
 	/// <summary>
@@ -79,7 +80,7 @@ public static class PlatformMenu
 	/// What the Workshop says about the game the platform's on - its name, art, votes, owner. Null for a local
 	/// project, or until it's fetched.
 	/// </summary>
-	public static WorkshopItemDetails Details { get; private set; }
+	public static Storage.QueryItem Details { get; private set; }
 
 	/// <summary>
 	/// On a game - by its Workshop id, or a local project
@@ -92,7 +93,13 @@ public static class PlatformMenu
 
 	public static string Title => CurrentId != 0 ? Details?.Title : Current?.Title;
 
-	public static string Art => CurrentId != 0 ? Details?.Images.FirstOrDefault() ?? Details?.Thumb : Current?.Screenshots?.FirstOrDefault()?.Url ?? Current?.ThumbWide ?? Current?.Thumb;
+	public static string Art => CurrentId != 0 ? Details?.Images.FirstOrDefault() ?? Details?.Thumbnail : Current?.Screenshots?.FirstOrDefault()?.Url ?? Current?.ThumbWide ?? Current?.Thumb;
+
+	static readonly Dictionary<string, string> lastBackdrops = new( StringComparer.OrdinalIgnoreCase );
+
+	public static string BackdropArt => Current is { IsRemote: false } && lastBackdrops.TryGetValue( Current.FullIdent, out var backdrop )
+		? backdrop
+		: Art;
 
 	public static string LaunchMode => (CurrentId != 0 ? Details?.GetMeta( "LaunchMode", "default" ) : Current?.Info.LaunchMode) ?? "default";
 
@@ -150,17 +157,46 @@ public static class PlatformMenu
 	}
 
 	//
-	// Remembered by Workshop id
+	// Remembered by Workshop id - or a local project, such as the bundled Sandbox, by its ident
 	//
 
 	const string GameCookie = "platform.game";
+	const string LocalGameCookie = "platform.game.local";
 	const string RecentCookie = "platform.recent";
-	const int MaxRecent = 16;
+	const int MaxRecent = 7;
 
 	static List<ulong> Recent
 	{
-		get => Game.Cookies.Get( RecentCookie, new List<ulong>() );
+		get => Game.Cookies.Get( RecentCookie, new List<ulong>() ).Take( MaxRecent ).ToList();
 		set => Game.Cookies.Set( RecentCookie, value );
+	}
+
+	/// <summary>
+	/// The game can come out of your games - not the one you're on
+	/// </summary>
+	public static bool CanRemoveFromLibrary( ulong id ) => id != 0 && id != CurrentId;
+
+	/// <summary>
+	/// Out of your recent games - playing it again puts it back. Still under Downloaded while it's installed.
+	/// </summary>
+	public static void RemoveFromLibrary( ulong id )
+	{
+		if ( !CanRemoveFromLibrary( id ) ) return;
+
+		Recent = Recent.Where( x => x != id ).ToList();
+		YourGames.Remove( id );
+	}
+
+	/// <summary>
+	/// Off this machine - unsubscribed, or a download that was only to play let go; Steam deletes it once the game's
+	/// closed. Not the one you're on.
+	/// </summary>
+	public static void DeleteDownload( Storage.QueryItem item )
+	{
+		if ( item is null || !CanRemoveFromLibrary( item.Id ) ) return;
+
+		MenuUtility.RemoveWorkshopDownload( new WorkshopStorageItem( item, "Game", 0, Storage.IsSubscribed( item.Id ) ) );
+		Downloaded.Remove( item.Id );
 	}
 
 	static void Remember( ulong id )
@@ -168,6 +204,7 @@ public static class PlatformMenu
 		if ( id == 0 ) return;
 
 		Game.Cookies.Set( GameCookie, id );
+		Game.Cookies.Remove( LocalGameCookie );
 
 		var recent = Recent;
 		recent.Remove( id );
@@ -177,6 +214,32 @@ public static class PlatformMenu
 		// Your games has it first straight away, and fetches again for one it hadn't got - ready before it's opened
 		YourGames.MoveToFront( id );
 		_ = YourGames.RefreshAsync();
+
+		// And it's downloaded now, or will be
+		_ = Downloaded.RefreshAsync();
+	}
+
+	/// <summary>
+	/// A local project picked - opened on next time, while it's still registered, over the Workshop game picked before it
+	/// </summary>
+	static void Remember( Package local )
+	{
+		if ( local is null || local.IsRemote || !Package.TryParseIdentParts( local.FullIdent, out var ident ) ) return;
+
+		Game.Cookies.Set( LocalGameCookie, Package.FormatIdent( ident.org, ident.package ) );
+	}
+
+	/// <summary>
+	/// The local project picked last time, if it's still one of the installed games the dock offers - registered, and
+	/// not broken
+	/// </summary>
+	static Package RememberedLocal()
+	{
+		if ( !Package.TryParseIdentParts( Game.Cookies.Get<string>( LocalGameCookie, null ), out var remembered ) ) return null;
+
+		return MenuUtility.FindInstalledGames().FirstOrDefault( x => Package.TryParseIdentParts( x.FullIdent, out var ident )
+			&& string.Equals( ident.org, remembered.org, StringComparison.OrdinalIgnoreCase )
+			&& string.Equals( ident.package, remembered.package, StringComparison.OrdinalIgnoreCase ) );
 	}
 
 	//
@@ -229,6 +292,12 @@ public static class PlatformMenu
 				return;
 			}
 
+			if ( RememberedLocal() is { } rememberedLocal )
+			{
+				await Switch( rememberedLocal );
+				return;
+			}
+
 			// Existing Sandbox selections now open the bundled addon, including older Workshop cookies.
 			var remembered = Game.Cookies.Get<ulong>( GameCookie, 0 );
 			if ( remembered != 0 && remembered != 3832911306 )
@@ -271,7 +340,8 @@ public static class PlatformMenu
 		CurrentId = id;
 		Remember( id );
 
-		var details = await MenuUtility.FetchWorkshopItemAsync( id );
+		var page = await new Storage.Query { FileIds = [id] }.Run();
+		var details = page.Items.FirstOrDefault();
 		if ( CurrentId == id ) Details = details;
 	}
 
@@ -282,6 +352,7 @@ public static class PlatformMenu
 	{
 		_ = YourGames.RefreshAsync();
 		_ = Favourites.RefreshAsync();
+		_ = Downloaded.RefreshAsync();
 		_ = RefreshFavouriteIdsAsync();
 	}
 
@@ -297,7 +368,10 @@ public static class PlatformMenu
 
 	static async Task RefreshFavouriteIdsAsync()
 	{
-		FavouriteIds = await MenuUtility.FindWorkshopFavouriteIdsAsync();
+		var result = await new Storage.Query { FavouritedOnly = true }.RunAll();
+		if ( result.Failed ) return;
+
+		FavouriteIds = result.Items.Select( item => item.Id ).ToHashSet();
 	}
 
 	public static bool IsFavourite( ulong id ) => id != 0 && FavouriteIds.Contains( id );
@@ -313,12 +387,16 @@ public static class PlatformMenu
 		if ( favourite ) FavouriteIds.Add( id );
 		else FavouriteIds.Remove( id );
 
+		// Off the row straight away - the refresh below puts it back if the Workshop didn't take it
+		if ( !favourite ) Favourites.Remove( id );
+
 		if ( !await MenuUtility.FavouriteOnWorkshopAsync( id, favourite ) )
 		{
 			if ( favourite ) FavouriteIds.Remove( id );
 			else FavouriteIds.Add( id );
 
 			MenuOverlay.Instance?.BottomRight?.Queue( new MenuProject.Toast { Title = "Couldn't change your favourites", Icon = "star" } );
+			_ = Favourites.RefreshAsync();
 			return;
 		}
 
@@ -402,6 +480,8 @@ public static class PlatformMenu
 		Details = null;
 		PackageFailed = false;
 
+		Remember( package );
+
 		// Not in someone else's party, where the leader picks what's played
 		if ( HasOwnMenu( package ) && MenuHelpers.HasAuthority )
 		{
@@ -427,7 +507,8 @@ public static class PlatformMenu
 
 		Remember( id );
 
-		var details = await MenuUtility.FetchWorkshopItemAsync( id );
+		var page = await new Storage.Query { FileIds = [id] }.Run();
+		var details = page.Items.FirstOrDefault();
 		if ( CurrentId != id ) return;
 
 		// Workshop selections still use the installed game's presentation and launch settings.
@@ -480,6 +561,7 @@ public static class PlatformMenu
 	/// </summary>
 	static async Task ShowFront()
 	{
+		PickBackdrop();
 		var art = PreloadArtAsync();
 
 		if ( Game.InGame )
@@ -491,9 +573,27 @@ public static class PlatformMenu
 		await art;
 	}
 
+	static void PickBackdrop()
+	{
+		if ( Current is not { IsRemote: false } package ) return;
+
+		var backgrounds = MenuUtility.GetMenuBackgrounds( package );
+		var ident = package.FullIdent;
+		if ( backgrounds.Count == 0 )
+		{
+			lastBackdrops.Remove( ident );
+			return;
+		}
+
+		if ( backgrounds.Count > 1 && lastBackdrops.TryGetValue( ident, out var previous ) )
+			backgrounds = backgrounds.Where( background => background != previous ).ToArray();
+
+		lastBackdrops[ident] = backgrounds[Random.Shared.Next( backgrounds.Count )];
+	}
+
 	/// <summary>
 	/// Loaded onto its own menu scene. The load leaves whatever's running itself, before it starts - not closed first,
-	/// which tears down a tick later and can reset everything under the load.
+	/// which tears down a tick later and can reset everything under the load. One that can't be loaded goes back to Sandbox.
 	/// </summary>
 	static async Task OpenOwnMenu( Package package )
 	{
@@ -503,8 +603,15 @@ public static class PlatformMenu
 		// A notice stays up, such as why a join at launch failed
 		ModalSystem.Instance?.CloseAll( false, keepNotice: true );
 
-		if ( !await MenuUtility.OpenGameMenu( package.FullIdent ) ) return;
-		await WaitUntil( () => !LoadingScreen.IsVisible );
+		if ( await MenuUtility.OpenGameMenu( package.FullIdent ) )
+		{
+			await WaitUntil( () => !LoadingScreen.IsVisible );
+			return;
+		}
+
+		// Couldn't load it - not a join that took over, and not Sandbox's own, or we'd go round again
+		if ( !MenuUtility.IsJoining && package.FullIdent != MenuUtility.DefaultGameIdent )
+			await SwitchDefault();
 	}
 
 	/// <summary>
@@ -513,7 +620,7 @@ public static class PlatformMenu
 	/// </summary>
 	static async Task DownloadAsync( Package package )
 	{
-		if ( package is not { InstallsFromWorkshop: true } || MenuUtility.IsInstalled( package.WorkshopId ) ) return;
+		if ( package is not { InstallsFromWorkshop: true } || Storage.IsInstalled( package.WorkshopId ) ) return;
 
 		if ( !await MenuUtility.InstallWorkshopItemAsync( package ) )
 			Log.Warning( $"Couldn't download {package.FullIdent}" );
@@ -525,8 +632,10 @@ public static class PlatformMenu
 	/// </summary>
 	static readonly Dictionary<ulong, (Task<WorkshopChangeNotes> Task, RealTimeSince Fetched)> changeNotes = new();
 
-	internal static Task<WorkshopChangeNotes> FetchChangeNotesAsync( ulong id )
+	internal static Task<WorkshopChangeNotes> FetchChangeNotesAsync( ulong id, int page = 1 )
 	{
+		if ( page > 1 ) return MenuUtility.FetchWorkshopChangeNotesAsync( id, page );
+
 		// Still coming, or read - not one that couldn't be
 		if ( changeNotes.TryGetValue( id, out var kept ) && kept.Fetched < 600 && (!kept.Task.IsCompleted || kept.Task is { IsCompletedSuccessfully: true, Result: not null }) )
 			return kept.Task;
@@ -547,7 +656,7 @@ public static class PlatformMenu
 	/// </summary>
 	static async Task PreloadArtAsync()
 	{
-		var loads = new[] { Art }
+		var loads = new[] { BackdropArt, Art }
 			.Where( x => !string.IsNullOrWhiteSpace( x ) )
 			.Distinct()
 			.Select( x => Texture.LoadAsync( x, false ) )
@@ -601,22 +710,41 @@ public static class PlatformMenu
 	//
 
 	/// <summary>
-	/// Your games - installed local addons, then Workshop games played here lately and installed Workshop games.
+	/// Your library - installed local addons, then the Workshop games played here lately. Everything else installed is
+	/// under <see cref="Downloaded"/>.
 	/// </summary>
-	public static GameRow YourGames { get; } = new( "Your games", "sports_esports", FindYourGames );
+	public static GameRow YourGames { get; } = new( "Recents", "sports_esports", FindYourGames );
 
 	/// <summary>
 	/// The games you've favourited on the Workshop - under your recent ones, when there are any. Asked for again every time
 	/// your games are opened, as they're favourited on Steam, out of sight.
 	/// </summary>
-	public static GameRow Favourites { get; } = new( "Favourites", "star", MenuUtility.FindFavouriteWorkshopGamesAsync );
+	public static GameRow Favourites { get; } = new( "Favourites", "star", async () =>
+	{
+		var page = await new Storage.Query { FavouritedOnly = true, TagsRequired = { "game" } }.RunAll();
+		if ( page.Failed ) return null;
 
-	static async Task<WorkshopItemDetails[]> FindYourGames()
+		return page.Items.ToArray();
+	} );
+
+	/// <summary>
+	/// Every Workshop game downloaded here - under your favourites, for the ones the library's first row hasn't room for,
+	/// and those taken out of the library: it's what's on disk, whatever's in your library
+	/// </summary>
+	public static GameRow Downloaded { get; } = new( "Downloaded", "download_done", () => FindGames( [], false ) );
+
+	static Task<Storage.QueryItem[]> FindYourGames() => FindGames( Recent, true );
+
+	/// <summary>
+	/// The Workshop games - <paramref name="recent"/> first, then everything installed, or with <paramref name="onlyRecent"/>
+	/// just them - less those that are a local game already
+	/// </summary>
+	static async Task<Storage.QueryItem[]> FindGames( List<ulong> recent, bool onlyRecent )
 	{
 		LocalGames = MenuUtility.FindInstalledGames();
 
-		var games = await MenuUtility.FindYourWorkshopGamesAsync( Recent );
-		return games.Where( x => !LocalGames.Any( local => string.Equals( local.FullIdent.Split( '#' )[0],
+		var games = await MenuUtility.FindYourWorkshopGamesAsync( recent );
+		return games.Where( x => (!onlyRecent || recent.Contains( x.Id )) && !LocalGames.Any( local => string.Equals( local.FullIdent.Split( '#' )[0],
 			x.KeyValues.GetValueOrDefault( "package" ), StringComparison.OrdinalIgnoreCase ) ) ).ToArray();
 	}
 

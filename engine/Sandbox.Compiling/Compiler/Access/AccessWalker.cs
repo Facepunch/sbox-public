@@ -52,7 +52,7 @@ sealed class AccessWalker : CSharpSyntaxWalker
 		if ( node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax && _model.GetDeclaredSymbol( node ) is INamedTypeSymbol declared )
 		{
 			var declaredName = SymbolSignature.Type( declared );
-			if ( _rules.IsBlocked( declaredName ) )
+			if ( _rules.IsBlocked( declaredName ) || Rules.ReservedTypeNames.Contains( declaredName ) )
 				Report( node, declaredName );
 		}
 
@@ -176,9 +176,29 @@ sealed class AccessWalker : CSharpSyntaxWalker
 	public override void VisitBaseList( BaseListSyntax node )
 	{
 		foreach ( var t in node.Types )
-			CheckType( t.Type, _model.GetTypeInfo( t.Type ).Type );
+		{
+			var type = _model.GetTypeInfo( t.Type ).Type;
+			CheckType( t.Type, type );
+			CheckDerivable( t.Type, type );
+		}
 
 		base.VisitBaseList( node );
+	}
+
+	void CheckDerivable( SyntaxNode node, ITypeSymbol type )
+	{
+		if ( type is not { TypeKind: TypeKind.Class } )
+			return;
+
+		for ( var current = type; current is not null; current = current.BaseType )
+		{
+			var name = SymbolSignature.Type( current );
+			if ( !Gated( current ) || !Rules.NoDerive.Contains( name ) )
+				continue;
+
+			Report( node, name + " as a base class" );
+			return;
+		}
 	}
 
 	public override void VisitVariableDeclaration( VariableDeclarationSyntax node )
@@ -197,8 +217,30 @@ sealed class AccessWalker : CSharpSyntaxWalker
 	public override void VisitMethodDeclaration( MethodDeclarationSyntax node )
 	{
 		CheckType( node.ReturnType, _model.GetTypeInfo( node.ReturnType ).Type );
+		CheckOverride( node );
 		base.VisitMethodDeclaration( node );
 	}
+
+	void CheckOverride( MethodDeclarationSyntax node )
+	{
+		if ( _model.GetDeclaredSymbol( node ) is not { IsOverride: true } method )
+			return;
+
+		while ( method.OverriddenMethod is { } overridden )
+			method = overridden;
+
+		var sig = SymbolSignature.Method( method );
+		if ( Gated( method ) && Rules.NoOverride.Contains( sig ) )
+			Report( node, $"{sig} as an override, {OverrideInstead( method.ContainingType.Name )}" );
+	}
+
+	static string OverrideInstead( string type ) => type switch
+	{
+		"Stream" => "derive from System.IO.Stream by name",
+		"TextReader" => "override Read()",
+		"TextWriter" => "override the ReadOnlySpan<char> overload",
+		_ => "override the ReadOnlySpan<byte> overload",
+	};
 
 	public override void VisitObjectCreationExpression( ObjectCreationExpressionSyntax node )
 	{
@@ -476,7 +518,13 @@ sealed class AccessWalker : CSharpSyntaxWalker
 			return;
 
 		var inherited = type.BaseType?.AllInterfaces ?? [];
-		foreach ( var member in type.AllInterfaces.Except( inherited, SymbolEqualityComparer.Default ).OfType<INamedTypeSymbol>().SelectMany( i => i.GetMembers() ) )
+		var added = type.AllInterfaces.Except( inherited, SymbolEqualityComparer.Default ).OfType<INamedTypeSymbol>().ToArray();
+
+		// The base list is checked where it's written, but an allowed interface can inherit one that isn't
+		foreach ( var implied in added.Except( type.Interfaces, SymbolEqualityComparer.Default ).OfType<INamedTypeSymbol>() )
+			CheckType( node, implied );
+
+		foreach ( var member in added.SelectMany( i => i.GetMembers() ) )
 		{
 			switch ( type.FindImplementationForInterfaceMember( member ) )
 			{

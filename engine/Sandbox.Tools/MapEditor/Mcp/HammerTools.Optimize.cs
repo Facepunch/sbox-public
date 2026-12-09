@@ -546,7 +546,7 @@ internal static partial class HammerTools
 			if ( target is MapWorld world )
 			{
 				// A prefab world's own MapPathName resolves through the root document - the map placing it
-				var path = instance.TargetMapPath?.Replace( '\\', '/' ).ToLowerInvariant() ?? $"world {world.NodeId}";
+				var path = instance.TargetMapPath?.NormalizeFilename( false ) ?? $"world {world.NodeId}";
 				prefabCounts[path] = prefabCounts.GetValueOrDefault( path ) + 1;
 
 				foreach ( var child in OwnNodes( world, targets ) )
@@ -604,7 +604,7 @@ internal static partial class HammerTools
 		".prefab" => "Prefab",
 		".vpcf" => "Particle System",
 		".vsnd" or ".sound" => "Sound",
-		".vtex" or ".png" or ".jpg" or ".tga" or ".psd" => "Texture",
+		".vtex" or ".png" or ".jpg" or ".tga" => "Texture",
 		".vmap" => "Map",
 		var extension => extension.TrimStart( '.' )
 	};
@@ -809,7 +809,7 @@ internal static partial class HammerTools
 		if ( !string.IsNullOrEmpty( texture.ResourcePath ) )
 			return texture.ResourcePath;
 
-		var guid = texture.native.GetGuid();
+		var guid = texture.SourceGuid;
 
 		foreach ( var reference in materialAsset?.GetReferences( false ) ?? [] )
 		{
@@ -818,7 +818,7 @@ internal static partial class HammerTools
 
 			var candidate = Texture.Load( reference.Path, false );
 
-			if ( candidate is not null && (ReferenceEquals( candidate, texture ) || candidate.native.GetGuid() == guid) )
+			if ( candidate is not null && (ReferenceEquals( candidate, texture ) || candidate.SourceGuid == guid) )
 				return reference.Path;
 		}
 

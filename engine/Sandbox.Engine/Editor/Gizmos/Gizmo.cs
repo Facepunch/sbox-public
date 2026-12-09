@@ -409,7 +409,7 @@ public static partial class Gizmo
 		var w = quat.W.Clamp( -1.0f, 1.0f );
 
 		// Calculate angle from w component (in degrees)
-		var angle = 2.0f * MathF.Acos( w ) * 180.0f / MathF.PI;
+		var angle = (2.0f * MathF.Acos( w )).RadianToDegree();
 
 		var snappedAngle = angle.SnapToGrid( Settings.AngleSpacing );
 

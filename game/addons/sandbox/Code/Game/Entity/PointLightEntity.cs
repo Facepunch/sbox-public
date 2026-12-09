@@ -2,6 +2,7 @@
 /// A player-controlled point light.
 /// </summary>
 [Title( "#entity.name.pointlightentity" )]
+[Pip( PipCategory.Device ), Icon( "lightbulb" )]
 public sealed class PointLightEntity : Component, IPlayerControllable, Global.IControlEvents
 {
 	/// <summary>
@@ -25,25 +26,25 @@ public sealed class PointLightEntity : Component, IPlayerControllable, Global.IC
 	/// <summary>
 	/// The brightness of the light.
 	/// </summary>
-	[Property, Title( "#entity.property.brightness" ), Description( "#entity.description.brightness" ), Range( 0, 50 ), ClientEditable, Group( "#entity.group.light" )]
+	[Property, Title( "#entity.property.brightness" ), Description( "#entity.description.brightness" ), Range( 0, 50 ), Step( 0.1f ), ClientEditable, Group( "#entity.group.light" )]
 	public float Brightness { get; set { field = value; UpdateLight(); } }
 
 	/// <summary>
 	/// The radius affected by the light.
 	/// </summary>
-	[Property, Title( "#entity.property.radius" ), Description( "#entity.description.radius" ), Range( 0, 1000 ), ClientEditable, Group( "#entity.group.light" )]
+	[Property, Title( "#entity.property.radius" ), Description( "#entity.description.radius" ), Range( 0, 10000 ), Step( 1 ), ClientEditable, Group( "#entity.group.light" )]
 	public float Radius { get; set { field = value; UpdateLight(); } }
 
 	/// <summary>
 	/// How quickly the light fades with distance.
 	/// </summary>
-	[Property, Title( "#entity.property.attenuation" ), Description( "#entity.description.attenuation" ), Range( 0, 16 ), ClientEditable, Group( "#entity.group.light" )]
+	[Property, Title( "#entity.property.attenuation" ), Description( "#entity.description.attenuation" ), Range( 0, 16 ), Step( 0.1f ), ClientEditable, Group( "#entity.group.light" )]
 	public float Attenuation { get; set { field = value; UpdateLight(); } } = 2.4f;
 
 	/// <summary>
 	/// The color temperature of the light in Kelvin, 6500 is neutral white.
 	/// </summary>
-	[Property, Title( "#entity.property.temperature" ), Description( "#entity.description.temperature" ), Range( 1000, 12000 ), ClientEditable, Group( "#entity.group.light" )]
+	[Property, Title( "#entity.property.temperature" ), Description( "#entity.description.temperature" ), Range( 1000, 12000 ), Step( 1 ), ClientEditable, Group( "#entity.group.light" )]
 	[SliderGradient( "#ff4400", "#ff890e", "#ffb270", "#ffdabf", "#ffffff", "#cadbff", "#bfd4ff",
 		Positions = new float[] { 0, 1000f / 11000, 2000f / 11000, 3500f / 11000, 0.5f, 9000f / 11000, 1 } )]
 	public float Temperature { get; set { field = value; UpdateLight(); } } = 6500;
@@ -126,7 +127,7 @@ public sealed class PointLightEntity : Component, IPlayerControllable, Global.IC
 	/// <summary>
 	/// Toggles on a rising edge, or stays on while the key or signal is held.
 	/// </summary>
-	[SignalInput( Id = nameof( Toggle ), Name = "#entity.signal.light_trigger", Default = true )]
+	[SignalInput.Bool( Id = nameof( Toggle ), Name = "#entity.signal.light_trigger", Default = true )]
 	public void ToggleSignal( bool down )
 	{
 		if ( IsProxy ) return;

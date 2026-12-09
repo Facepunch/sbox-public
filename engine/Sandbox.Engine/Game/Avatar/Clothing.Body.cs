@@ -44,6 +44,13 @@ public sealed partial class Clothing
 	public string BodyMaterialGroup { get; set; } = "default";
 
 	/// <summary>
+	/// Material applied to surfaces tagged "skin" on the body and on equipped garments with exposed skin.
+	/// </summary>
+	[Group( "Player Model", Order = -50 ), Order( 3 ), Title( "Skin Material" ), ResourceType( "vmat" )]
+	[ShowIf( nameof( Type ), ClothingType.PlayerModel )]
+	public string HumanSkinMaterial { get; set; }
+
+	/// <summary>
 	/// Tags used to select garment variants, such as female.
 	/// </summary>
 	[Feature( "Advanced" ), Category( "Tags & Condition" ), Title( "Tags" )]
@@ -100,12 +107,6 @@ public sealed partial class Clothing
 	/// </summary>
 	[Obsolete( "Use BodyTags instead." ), Hide, JsonIgnore, EditorBrowsable( EditorBrowsableState.Never )]
 	public TagSet HumanSkinTags { get => BodyTags; set => BodyTags = value; }
-
-	/// <summary>
-	/// Legacy Human skin material path. Retained verbatim for existing resources and code.
-	/// </summary>
-	[Obsolete( "Use BodyMaterialGroup instead." ), Hide, EditorBrowsable( EditorBrowsableState.Never )]
-	public string HumanSkinMaterial { get; set; }
 
 	/// <summary>
 	/// Legacy Human eye material path. Retained verbatim for existing resources and code.

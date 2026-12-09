@@ -37,9 +37,10 @@ internal static class VideoTextureLoader
 		return Extensions.Contains( ext );
 	}
 
-	internal static Texture Load( BaseFileSystem filesystem, string filename, bool warnOnMissing )
+	internal static Texture Load( BaseFileSystem filesystem, string filename, bool warnOnMissing, string cacheKey = null )
 	{
-		if ( ActivePlayers.TryGetValue( filename, out var playerref ) && playerref.TryGetTarget( out var texture ) )
+		cacheKey ??= filename;
+		if ( ActivePlayers.TryGetValue( cacheKey, out var playerref ) && playerref.TryGetTarget( out var texture ) )
 		{
 			return texture;
 		}
@@ -64,7 +65,7 @@ internal static class VideoTextureLoader
 #pragma warning restore CA2000 // Dispose objects before losing scope
 		player.SetVideoOnly();
 
-		ActivePlayers[filename] = new WeakReference<Texture>( player.Texture );
+		ActivePlayers[cacheKey] = new WeakReference<Texture>( player.Texture );
 
 		player.Repeat = true;
 

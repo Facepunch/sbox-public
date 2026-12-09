@@ -42,14 +42,8 @@ public partial class ServiceApi
 		[Post( "/package/update/1/{packageIdent}" )]
 		Task<PackageDto> Update( string packageIdent, [Query] string key, [Query] string value );
 
-		[Post( "/package/reports/{packageIdent}" )]
-		Task<bool> PostReport( string packageIdent, [Query] int reasons, [Query] string comment );
-
 		[Get( "/organization/{orgIdent}" )]
 		Task<OrganizationDto> GetOrganization( string orgIdent );
-
-		[Post( "/organization/reports/{orgIdent}" )]
-		Task<bool> PostOrganizationReport( string orgIdent, [Query] int reasons, [Query] string comment );
 	}
 }
 

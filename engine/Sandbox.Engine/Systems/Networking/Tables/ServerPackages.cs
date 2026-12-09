@@ -20,6 +20,9 @@ internal class ServerPackages
 	/// </summary>
 	internal IEnumerable<StringTable.Entry> ClientRequirements => StringTable.Entries.Values.Where( IsRequiredOnClient );
 
+	internal bool HasPendingClientRequirements => ClientRequirements.Any( entry =>
+		!entry.Read<PackageInfo>().ResourcesReady || Get( entry.Name )?.IsDownloading == true );
+
 	static bool IsRequiredOnClient( StringTable.Entry entry )
 	{
 		return !entry.Name.StartsWith( "local.", StringComparison.OrdinalIgnoreCase ) || Project.FindByIdent( entry.Name ) is not null;
@@ -41,6 +44,7 @@ internal class ServerPackages
 		public bool IsDownloading;
 		public bool IsMounted;
 		public bool IsErrored;
+		internal float? DownloadFraction;
 		public PackageManager.ActivePackage activePackage;
 		private bool resourcesLoaded;
 
@@ -67,6 +71,7 @@ internal class ServerPackages
 
 			IsDownloading = true;
 			IsErrored = false;
+			DownloadFraction = null;
 			try
 			{
 				using var loading = new UpdateLoadingScreen();
@@ -120,7 +125,7 @@ internal class ServerPackages
 				LoadingScreen.Title = $"Loading {activePackage.Package.Title ?? ident}";
 				// Addon resources are part of the game's content, not individual cloud assets.
 				var sourcePackage = string.Equals( activePackage.Package.TypeName, "addon", StringComparison.OrdinalIgnoreCase ) ? null : activePackage.Package;
-				await ResourceLoader.LoadAllGameResourceAsync( activePackage.FileSystem, token, sourcePackage: sourcePackage );
+				await ResourceLoader.LoadAllGameResourceAsync( activePackage.FileSystem, new() { Token = token, SourcePackage = sourcePackage } );
 				FontManager.Instance.LoadAll( activePackage.FileSystem );
 				resourcesLoaded = true;
 			}
@@ -282,9 +287,9 @@ internal class ServerPackages
 	/// The workshop items the server has a different version of than we've installed, like Garry's Mod's map check. We
 	/// can't join with those - one of us has an older version, and the workshop only has the latest.
 	/// </summary>
-	internal List<Workshop.Item> GetMismatchedWorkshopItems()
+	internal List<Storage.QueryItem> GetMismatchedWorkshopItems()
 	{
-		var mismatched = new List<Workshop.Item>();
+		var mismatched = new List<Storage.QueryItem>();
 
 		foreach ( var entry in ClientRequirements )
 		{
@@ -293,10 +298,10 @@ internal class ServerPackages
 
 			// Each package's entry is the version of its workshop item the server has
 			var server = entry.Read<PackageInfo>().WorkshopVersion;
-			var ours = Workshop.GetInstalledVersion( package.WorkshopId );
+			var ours = Storage.GetInstalledVersion( package.WorkshopId );
 
 			if ( server != 0 && ours != 0 && server != ours )
-				mismatched.Add( new Workshop.Item { Id = package.WorkshopId, Title = package.Title } );
+				mismatched.Add( new Storage.QueryItem { Id = package.WorkshopId, Title = package.Title } );
 		}
 
 		return mismatched;
@@ -385,7 +390,7 @@ internal class ServerPackages
 			// Which version of its workshop item we've got, so clients can tell if theirs is the same
 			if ( owner is not null )
 			{
-				var version = dl.activePackage.Package is { InstallsFromWorkshop: true } package ? Workshop.GetInstalledVersion( package.WorkshopId ) : 0;
+				var version = dl.activePackage.Package is { InstallsFromWorkshop: true } package ? Storage.GetInstalledVersion( package.WorkshopId ) : 0;
 				owner.SetPackageReady( packageIdent, version );
 			}
 

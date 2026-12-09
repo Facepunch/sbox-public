@@ -54,7 +54,29 @@
 	[Parameter]
 	public Action OnView { get; set; }
 
+	/// <summary>
+	/// The Workshop map whose publisher is shown in the tooltip.
+	/// </summary>
+	[Parameter]
+	public Storage.QueryItem WorkshopMap { get; set; }
+
 	Panel ThumbnailPanel = null;
+
+	protected override void OnParametersSet()
+	{
+		if ( WorkshopMap is not null ) UpdatePublisher();
+	}
+
+	[Event( "friend.change" )]
+	void OnFriendChanged( Friend friend )
+	{
+		if ( WorkshopMap?.Owner?.Id.ValueUnsigned == friend.Id ) UpdatePublisher();
+	}
+
+	void UpdatePublisher()
+	{
+		Tooltip = WorkshopMap.OwnerName is { } owner ? $"By {owner}" : null;
+	}
 
 	protected override void OnAfterTreeRender(bool firstTime)
 	{

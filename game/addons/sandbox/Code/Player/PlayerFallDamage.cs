@@ -45,6 +45,8 @@ public class PlayerFallDamage : Component, Local.IPlayerEvents
 
 	void Local.IPlayerEvents.OnLand( float distance, Vector3 velocity )
 	{
+		if ( IsProxy ) return;
+
 		var fallSpeed = Math.Max( -velocity.z, 0f );
 
 		if ( fallSpeed <= MaxSafeFallSpeed )
@@ -55,18 +57,13 @@ public class PlayerFallDamage : Component, Local.IPlayerEvents
 			: FixedDamage;
 		if ( damageAmount < 1 ) return;
 
-		if ( Networking.IsHost && damageAmount >= Player.Health )
-			Player.PlayerData?.AddStat( "player.fall.death" );
-
 		TakeFallDamage( damageAmount );
 	}
 
-
-	[Rpc.Broadcast]
+	[Rpc.Host]
 	public void TakeFallDamage( float amount )
 	{
-		if ( !Networking.IsHost ) return;
-
+		if ( !Rpc.Caller.IsHost && Rpc.Caller != Network.Owner ) return;
 
 		if ( Player is IDamageable damage )
 		{

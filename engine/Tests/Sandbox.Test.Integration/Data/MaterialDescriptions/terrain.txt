@@ -1,0 +1,15 @@
+# The material editor description of terrain.shader's vfx compile (.../sbox-native-master/game/core/shaders/terrain.shader_c) in each feature state
+# MaterialEditorDescriptionTests checks, taken with SBOX_UPDATE_MATERIAL_DESCRIPTIONS. The no-features state (==) is whole; the others
+# list the variables and attributes they add (+) to it or drop (-) from it.
+==
+feature	F_DO_NOT_CAST_SHADOWS	min=0	max=1	group=Rendering	strings=	hidden=0	newdefault=-1
+feature	F_RENDER_BACKFACES	min=0	max=1	group=Rendering	strings=	hidden=0	newdefault=-1
+feature	F_MORPH_SUPPORTED	min=0	max=1	group=Animation	strings=	hidden=0	newdefault=-1
+variable	g_bFogEnabled	type=bool	register=1	source=0	ui=CheckBox	group=Fog,300	step=0	fdefault=1 0 0 0	fmin=-1e+09 -1e+09 -1e+09 -1e+09	fmax=1e+09 1e+09 1e+09 1e+09	idefault=1 0 0 0	imin=-999999999 -999999999 -999999999 -999999999	imax=999999999 999999999 999999999 999999999	ending=	file=	colorspace=0	bits=-1	processor=
+attribute	NeedsLightProbe	type=bool	value=1 0 0 0
+== F_DO_NOT_CAST_SHADOWS=1
+== F_RENDER_BACKFACES=1
+== F_MORPH_SUPPORTED=1
+== F_DO_NOT_CAST_SHADOWS=1 F_RENDER_BACKFACES=1
+== F_DO_NOT_CAST_SHADOWS=1 F_MORPH_SUPPORTED=1
+== F_RENDER_BACKFACES=1 F_MORPH_SUPPORTED=1

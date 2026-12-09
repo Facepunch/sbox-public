@@ -44,24 +44,45 @@ public sealed partial class PlayerController : Component
 		if ( string.IsNullOrWhiteSpace( UseButton ) )
 			return;
 
+		var pressedTarget = Pressed;
+		if ( !pressedTarget.IsValid() || pressedTarget.GameObject.IsDestroyed )
+		{
+			StopPressing();
+			return;
+		}
+
 		//DebugOverlay.Text( Pressed.WorldPosition, $"Using: {Pressed}" );
 
 		// keep pressing while use is down
 		bool keepPressing = Input.Down( UseButton );
 
 		// unless the IPressable says it wants to stop
-		if ( keepPressing && Pressed is IPressable p )
+		if ( keepPressing && pressedTarget is IPressable pressable )
 		{
 			var @event = new IPressable.Event { Ray = EyeTransform.ForwardRay, Source = this };
-			if ( p.GetTooltip( @event ) is { } tt )
+			var tooltipResult = pressable.GetTooltip( @event );
+			if ( Pressed != pressedTarget ) return;
+			if ( !pressedTarget.IsValid() || pressedTarget.GameObject.IsDestroyed )
 			{
-				tt.Pressable = p;
-				Tooltips.Add( tt );
+				StopPressing();
+				return;
 			}
-			keepPressing = p.Pressing( @event );
+			if ( tooltipResult is { } tooltip )
+			{
+				tooltip.Pressable = pressable;
+				Tooltips.Add( tooltip );
+			}
+			keepPressing = pressable.Pressing( @event );
 		}
 
-		if ( GetDistanceFromGameObject( Pressed.GameObject, EyePosition ) > ReachLength )
+		if ( Pressed != pressedTarget ) return;
+		if ( !pressedTarget.IsValid() || pressedTarget.GameObject.IsDestroyed )
+		{
+			StopPressing();
+			return;
+		}
+
+		if ( GetDistanceFromGameObject( pressedTarget.GameObject, EyePosition ) > ScaledReachLength )
 		{
 			keepPressing = false;
 		}
@@ -71,6 +92,11 @@ public sealed partial class PlayerController : Component
 			StopPressing();
 		}
 	}
+
+	/// <summary>
+	/// <see cref="ReachLength"/> scaled with the player.
+	/// </summary>
+	float ScaledReachLength => ReachLength * MathF.Abs( WorldTransform.UniformScale );
 
 	float GetDistanceFromGameObject( GameObject obj, Vector3 point )
 	{
@@ -98,14 +124,6 @@ public sealed partial class PlayerController : Component
 		SwitchHovered( TryGetLookedAt() );
 
 		//DebugOverlay.Text( Hovered.WorldPosition, $"Looking: {Hovered}" );
-
-		// If it's pressable then send an update to the hovered component every frame
-		// This is to allow things like cursors to update their position
-		if ( Hovered is IPressable p )
-		{
-			var @event = new IPressable.Event { Ray = EyeTransform.ForwardRay, Source = this };
-			p.Look( @event );
-		}
 
 		// We are pressing "use", so press our hovered component
 		if ( Input.Pressed( UseButton ) )
@@ -218,7 +236,7 @@ public sealed partial class PlayerController : Component
 		{
 			var hits = _lookHits;
 			Scene.RunTraceAll( Scene.Trace
-							.Ray( EyePosition, EyePosition + EyeAngles.Forward * (ReachLength - f) )
+							.Ray( EyePosition, EyePosition + EyeAngles.Forward * (ScaledReachLength - f) )
 							.IgnoreGameObjectHierarchy( GameObject )
 							.Radius( f )
 							.HitTriggers(), hits );

@@ -9,6 +9,46 @@ namespace SceneTests.Components;
 public class ClothingBodyTests
 {
 	/// <summary>
+	/// A player model with no clothing slots supports live tint edits. Removing it restores the renderer's original tint.
+	/// </summary>
+	[TestMethod]
+	public void PlayerModelTintFollowsAppearance()
+	{
+		var scene = new Scene();
+		try
+		{
+			using var scope = scene.Push();
+			var renderer = scene.CreateObject().AddComponent<SkinnedModelRenderer>();
+			renderer.Model = Model.Load( "models/dev/box.vmdl" );
+			renderer.Tint = Color.Green;
+			var dresser = Dresser.GetOrCreate( renderer );
+
+			var body = CreateHuman();
+			body.AllowedSlots = Clothing.Slots.None;
+			body.AllowTintSelect = true;
+			body.TintSelection = new Gradient( new Gradient.ColorFrame( 0, Color.Red ), new Gradient.ColorFrame( 1, Color.Blue ) );
+			body.TintDefault = 0;
+
+			var outfit = new ClothingContainer();
+			outfit.Add( body );
+			dresser.Apply( outfit );
+			Assert.AreEqual( Color.Red, renderer.Tint );
+
+			outfit.FindEntry( body ).Tint = 1;
+			dresser.UpdateAppearance( outfit );
+			Assert.AreEqual( Color.Blue, renderer.Tint );
+			Assert.IsFalse( renderer.GameObject.Children.Any( x => x.Tags.Has( "clothing" ) ) );
+
+			dresser.Clear();
+			Assert.AreEqual( Color.Green, renderer.Tint );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
 	/// External model changes become the restoration baseline, including while a player model is equipped.
 	/// </summary>
 	[TestMethod]
@@ -34,12 +74,13 @@ public class ClothingBodyTests
 	}
 
 	/// <summary>
-	/// Exposed skin in garments follows the body's material group, while original material-only resources still work.
+	/// Exposed skin in garments uses the player's explicit skin material, a material-only item, or the body's material group.
 	/// </summary>
 	[TestMethod]
-	[DataRow( false )]
-	[DataRow( true )]
-	public void GarmentSkinMatchesTheSelectedBodyMaterial( bool legacyOverride )
+	[DataRow( false, false )]
+	[DataRow( true, false )]
+	[DataRow( false, true )]
+	public void GarmentSkinMatchesTheSelectedBodyMaterial( bool explicitBodySkin, bool materialOnlyItem )
 	{
 		var scene = new Scene();
 		using var scope = scene.Push();
@@ -47,6 +88,9 @@ public class ClothingBodyTests
 		var dresser = Dresser.GetOrCreate( body );
 		var replacement = CreateHuman();
 		replacement.BodyMaterialGroup = "body_03";
+		const string darkSkin = "models/citizen_human/bodies/male/body_mode_dark.vmat";
+		if ( explicitBodySkin )
+			replacement.HumanSkinMaterial = darkSkin;
 		var gloves = new Clothing
 		{
 			HumanAltModel = "models/citizen_clothes/gloves/fingerless_gloves/models/fingerless_gloves_m_human.vmdl",
@@ -56,10 +100,8 @@ public class ClothingBodyTests
 		var outfit = new ClothingContainer();
 		outfit.Add( replacement );
 		outfit.Add( gloves );
-#pragma warning disable CS0618 // Original Human material-only resources do not require HasHumanSkin.
-		if ( legacyOverride )
-			outfit.Add( new Clothing { HumanSkinMaterial = "models/citizen_human/bodies/male/body_mode_dark.vmat" } );
-#pragma warning restore CS0618
+		if ( materialOnlyItem )
+			outfit.Add( new Clothing { HumanSkinMaterial = darkSkin } );
 		dresser.Apply( outfit );
 		var garment = body.GetComponentsInChildren<SkinnedModelRenderer>()
 			.Single( x => x != body && x.Model.Name == gloves.HumanAltModel );
@@ -67,9 +109,9 @@ public class ClothingBodyTests
 		// Named overrides have no public getter; inspect the renderer state consumed by ApplyMaterialOverrides.
 		var field = typeof( ModelRenderer ).GetField( "taggedMaterialOverrides", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic );
 		var overrides = (Dictionary<string, Material>)field.GetValue( garment );
-		var expected = legacyOverride ? "models/citizen_human/bodies/male/body_mode_dark.vmat" : "models/citizen_human/bodies/male/body_male_light.vmat";
+		var expected = explicitBodySkin || materialOnlyItem ? darkSkin : "models/citizen_human/bodies/male/body_male_light.vmat";
 		Assert.AreEqual( expected, overrides["skin"].Name );
-		if ( !legacyOverride )
+		if ( !explicitBodySkin && !materialOnlyItem )
 			Assert.IsNull( field.GetValue( body ), "Group-based bodies must not need skin overrides themselves" );
 	}
 
@@ -233,6 +275,65 @@ public class ClothingBodyTests
 		Assert.IsFalse( body.GameObject.Children.Any( x => x.Tags.Has( "clothing" ) ) );
 		Assert.AreEqual( -1f, body.Attributes.GetFloat( "skin_tint", -1f ), "The previous body's appearance must not leak into a custom model" );
 		Assert.AreEqual( new Vector4( -1 ), body.Attributes.GetVector4( "eye_color", new Vector4( -1 ) ) );
+	}
+
+	/// <summary>
+	/// Every human preset uses the same Head part for renderer changes and clothing while keeping its own body.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 1, 0, false, "body_01" )]
+	[DataRow( 2, 5, true, "female_body_01" )]
+	[DataRow( 3, 1, false, "body_02" )]
+	[DataRow( 4, 6, true, "female_body_02" )]
+	[DataRow( 5, 2, false, "body_03" )]
+	[DataRow( 6, 3, false, "body_04" )]
+	[DataRow( 7, 4, false, "body_05" )]
+	[DataRow( 8, 8, false, "body_06" )]
+	[DataRow( 9, 9, true, "female_body_03" )]
+	[DataRow( 10, 10, true, "female_body_04" )]
+	[DataRow( 11, 11, false, "body_07" )]
+	public void HumanSkinUsesItsHeadChoice( int skin, int choice, bool female, string materialGroup )
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		var body = scene.CreateObject().AddComponent<SkinnedModelRenderer>();
+		var dresser = Dresser.GetOrCreate( body );
+		var outfit = new ClothingContainer();
+		var citizenAssets = new LocalFileSystem( System.IO.Path.Combine( System.Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" ), "addons/citizen/Assets" ) );
+		var preset = new Clothing();
+		preset.LoadFromJson( citizenAssets.ReadAllText( $"models/citizen_clothes/body/human{skin:00}.clothing" ) );
+		outfit.Add( preset );
+		dresser.Apply( outfit );
+
+		Assert.AreEqual( materialGroup, body.MaterialGroup );
+		Assert.IsTrue( body.Model.GetMaterialGroupIndex( materialGroup ) >= 0 );
+		Assert.IsTrue( citizenAssets.FileExists( preset.HumanSkinMaterial ) );
+
+		var head = body.Model.Parts.Get( "Head" );
+		Assert.AreEqual( 1, head.Choices.Count( x => x.Mask == 0 ) );
+		var headMask = head.Choices[choice].Mask;
+		var limbMask = new[] { "Chest", "Legs", "Hands", "Feet" }
+			.Select( name => body.Model.Parts.Get( name ).Choices[female ? 1 : 0].Mask )
+			.Aggregate( 0ul, ( mask, limb ) => mask | limb );
+		Assert.AreNotEqual( 0ul, headMask );
+		Assert.AreEqual( limbMask | headMask, body.BodyGroups );
+
+		body.SetBodyGroup( "Head", 7 );
+		Assert.AreEqual( limbMask, body.BodyGroups );
+		Assert.AreEqual( 7, body.GetBodyGroup( "Head" ) );
+		body.SetBodyGroup( "Head", 0 );
+		Assert.AreEqual( limbMask | head.Choices[0].Mask, body.BodyGroups );
+		body.SetBodyGroup( "Head", choice );
+		Assert.AreEqual( limbMask | headMask, body.BodyGroups );
+
+		var cover = new Clothing { HideBody = Clothing.BodyGroups.Head };
+		outfit.Add( cover );
+		dresser.Apply( outfit );
+		Assert.AreEqual( limbMask, body.BodyGroups );
+
+		outfit.Toggle( cover );
+		dresser.Apply( outfit );
+		Assert.AreEqual( limbMask | headMask, body.BodyGroups );
 	}
 
 	/// <summary>

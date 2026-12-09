@@ -87,6 +87,12 @@ public abstract class ResourceCompileContext
 	internal abstract void Fail( string error );
 
 	/// <summary>
+	/// A named string in the compiled resource's edit data, which tools read and the game doesn't load (a material's
+	/// <c>VSInputSignature</c>, which the model compiler lays meshes out by).
+	/// </summary>
+	internal virtual void AddEditData( string name, string value ) { }
+
+	/// <summary>
 	/// Get the streaming data to write to
 	/// </summary>
 	public DataStream StreamingData { get; internal set; }
@@ -251,11 +257,19 @@ public abstract class ResourceCompileContext
 		public abstract void Write( byte[] bytes );
 
 		/// <summary>
+		/// Write the UTF-8 bytes of a counted text block, such as a resource's JSON data.
+		/// </summary>
+		public void WriteUtf8( string text )
+		{
+			Write( System.Text.Encoding.UTF8.GetBytes( text ) );
+		}
+
+		/// <summary>
 		/// Write a string with a null terminator
 		/// </summary>
 		public void Write( string strValue )
 		{
-			Write( System.Text.Encoding.UTF8.GetBytes( strValue ) );
+			WriteUtf8( strValue );
 			Write( new byte[] { 0 } );
 		}
 

@@ -4,22 +4,20 @@ namespace Sandbox.Services;
 
 public static partial class Leaderboards
 {
-	public static Board Get( string name )
-	{
-		var package = Application.GameIdent;
-		if ( package is null ) return default;
-
-		return new Board( package, name );
-	}
+	public static Board Get( string name ) => new Board( Application.GameId, name );
 
 	public class Board
 	{
-		private string package;
+		private ulong gameId;
 		private string name;
 
-		public Board( string package, string name )
+		public Board( string package, string name ) : this( Package.GetWorkshopId( package ), name )
 		{
-			this.package = package;
+		}
+
+		internal Board( ulong gameId, string name )
+		{
+			this.gameId = gameId;
 			this.name = name;
 			Entries = Array.Empty<Entry>();
 		}
@@ -91,8 +89,11 @@ public static partial class Leaderboards
 
 			try
 			{
-				var targetId = TargetSteamId != 0 ? TargetSteamId : (long)Steamworks.SteamClient.SteamId.Value;
-				var result = await Backend.Leaderboards.QueryLegacy( package, name, targetId, Group, MaxEntries );
+				var targetId = TargetSteamId != 0 ? TargetSteamId : (long)Sandbox.SteamApi.SteamClient.SteamId.Value;
+				if ( gameId == 0 )
+					return;
+
+				var result = await Backend.Leaderboards.QueryLegacy( gameId.ToString(), name, targetId, Group, MaxEntries );
 
 				if ( result is null )
 					return;

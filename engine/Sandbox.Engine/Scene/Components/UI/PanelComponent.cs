@@ -184,7 +184,8 @@ public abstract partial class PanelComponent : Component, IPanelComponent, Compo
 
 		// Add new one
 		loadedStyleSheet = path;
-		panel.StyleSheet.Load( loadedStyleSheet );
+		// The stylesheet is optional
+		panel.StyleSheet.Load( loadedStyleSheet, failSilently: true );
 	}
 
 	/// <summary>
@@ -233,6 +234,8 @@ file class CustomBuildPanel : Panel
 		this.treeChecksum = treeChecksum;
 		this.buildHash = buildHash;
 	}
+
+	internal override Type ProfileScopeType => component?.GetType() ?? GetType();
 
 	protected override void BuildRenderTree( RenderTreeBuilder v ) => treeBuilder?.Invoke( v );
 	protected override void OnAfterTreeRender( bool firstTime ) => treeRendered?.Invoke( firstTime );

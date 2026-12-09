@@ -2,9 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace Nav.Build;
 
-/// <summary>
-/// Turns the solid spans into the eroded open-space field, the part of a build that is cached.
-/// </summary>
+// Turns the solid spans into the eroded open-space field, the part of a build that is cached.
 internal sealed class FieldBuilder
 {
 	ushort[] floors = [];
@@ -13,15 +11,12 @@ internal sealed class FieldBuilder
 	byte[] distances = [];
 	readonly OpenBlocks openBlocks = new();
 
-	/// <summary>
-	/// Ceiling of each open span of the last Compact, for tests.
-	/// </summary>
+	// Ceiling of each open span of the last Compact, for tests.
 	public ushort[] Tops => tops;
 
-	/// <summary>
-	/// One pass per row: decides which solid spans can be stood on (low obstacles, clearance, ledges) and writes an
-	/// open span above each of those, then connects the row's spans to each other and to the row before.
-	/// </summary>
+	// One pass per row: decides which solid spans can be stood on (low obstacles, clearance, ledges) and writes an
+	// open span above each of those, then connects the row's spans to each other and to the row before.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	public bool Compact( SolidField solid, CompactField field, int walkableHeight, int walkableClimb, out string? error )
 	{
 		int w = solid.Width;
@@ -66,7 +61,7 @@ internal sealed class FieldBuilder
 
 	// Writes the open spans of a row from write on. Returns where the next row starts, or -1 for a column with more
 	// than 255 of them. A method of its own, as is ConnectRow: the JIT keeps more of each loop in registers.
-	[MethodImpl( MethodImplOptions.NoInlining )]
+	[MethodImpl( MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization )]
 	int WriteRow( SolidField solid, int[] index, int y, int write, int walkableHeight, int walkableClimb )
 	{
 		int w = solid.Width;
@@ -137,6 +132,7 @@ internal sealed class FieldBuilder
 	// True when the neighbour column has, at the same place in its stack, a span with the same top and the
 	// same gap above it. Level ground: nothing to fall into and nothing that changes lowest or highest, since
 	// every other gap of that column lies below the floor or above the ceiling.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	static bool SameGap( ulong[] spans, int start, int count, int next, ulong span, ulong above )
 	{
 		if ( next > count ) return false;
@@ -147,6 +143,7 @@ internal sealed class FieldBuilder
 	// False when stepping from the span into this neighbour column means a drop of more than the climb: the
 	// column is empty, open below its lowest span, or has room to stand further down than that.
 	// Otherwise the floors within the climb widen lowest and highest; too wide apart means too steep.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	static bool Reachable( ulong[] spans, int start, int count, int floor, int ceiling, int height, int climb, ref int lowest, ref int highest )
 	{
 		if ( count == 0 ) return false;
@@ -172,7 +169,7 @@ internal sealed class FieldBuilder
 
 	// Connects the spans of a row to those before them in the row and in the row below. Each span and direction is
 	// linked once, so the order does not matter.
-	[MethodImpl( MethodImplOptions.NoInlining )]
+	[MethodImpl( MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization )]
 	void ConnectRow( int[] index, int row, int w, bool south, int height, int climb )
 	{
 		for ( int column = row; column < row + w; column++ )
@@ -204,6 +201,7 @@ internal sealed class FieldBuilder
 		}
 	}
 
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	void ConnectStacks( int b, int bCount, int a, int aCount, int direction, int height, int climb )
 	{
 		int shift = direction * 6;
@@ -241,11 +239,10 @@ internal sealed class FieldBuilder
 		}
 	}
 
-	/// <summary>
-	/// Removes everything closer than radius cells to an edge: a two-pass distance transform over the
-	/// connections (2 per straight step, 3 per diagonal). The area lands in the top byte of each connection word.
-	/// Returns how many spans stay walkable.
-	/// </summary>
+	// Removes everything closer than radius cells to an edge: a two-pass distance transform over the
+	// connections (2 per straight step, 3 per diagonal). The area lands in the top byte of each connection word.
+	// Returns how many spans stay walkable.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	public int Erode( CompactField field, int radius )
 	{
 		int w = field.Width;
@@ -352,6 +349,7 @@ internal sealed class FieldBuilder
 	}
 
 	// One row stretch of the first pass: distances come in from the west and the south.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	void Forward( CompactField field, int from, int to )
 	{
 		int w = field.Width;
@@ -387,6 +385,7 @@ internal sealed class FieldBuilder
 	}
 
 	// One row stretch of the second pass, columns from high to low: distances come in from the east and the north.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	void Backward( CompactField field, int from, int to )
 	{
 		int w = field.Width;

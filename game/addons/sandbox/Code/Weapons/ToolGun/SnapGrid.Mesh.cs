@@ -1,13 +1,15 @@
+using System.Runtime.InteropServices;
+
 public sealed partial class SnapGrid
 {
 	private PhysicsBody _collisionBody;
-	private PhysicsShape[] _collisionShapes = Array.Empty<PhysicsShape>();
-	private readonly List<PhysicsShape> _shapeScratch = new();
+	private List<PhysicsShape> _collisionShapes = new();
+	private List<PhysicsShape> _shapeScratch = new();
 	private readonly List<Vertex> _surfaceVertices = new();
 	private readonly List<(Vector3 A, Vector3 B, Vector3 C, Vector3 Normal)> _surfaceTriangles = new();
-	// Reused while building the cached collision mesh of a newly hovered body
-	private readonly List<Vertex> _buildVertices = new();
-	private readonly List<uint> _buildIndices = new();
+	// Keep the triangulated positions and indices for the current collision shapes.
+	private readonly List<Vector3> _collisionVertices = new();
+	private readonly List<uint> _collisionIndices = new();
 
 	private bool BuildCollisionSurface( GameObject go, Vector3 normal )
 	{
@@ -23,35 +25,34 @@ public sealed partial class SnapGrid
 			if ( !s.IsTrigger ) _shapeScratch.Add( s );
 		}
 
-		if ( _collisionBody != body || !_collisionShapes.AsSpan().SequenceEqual( System.Runtime.InteropServices.CollectionsMarshal.AsSpan( _shapeScratch ) ) )
+		if ( _collisionBody != body || !CollectionsMarshal.AsSpan( _collisionShapes ).SequenceEqual( CollectionsMarshal.AsSpan( _shapeScratch ) ) )
 		{
-			_collisionBody = body;
-			_collisionShapes = _shapeScratch.ToArray();
-			var shapes = _collisionShapes;
-			var vertices = _buildVertices;
-			var indices = _buildIndices;
-			vertices.Clear();
-			indices.Clear();
-			foreach ( var shape in shapes )
+			_collisionBody = null;
+			_collisionVertices.Clear();
+			_collisionIndices.Clear();
+			foreach ( var shape in _shapeScratch )
 			{
 				shape.Triangulate( out var points, out var triangles );
 				if ( points is null || triangles is null ) continue;
-				var offset = (uint)vertices.Count;
-				foreach ( var p in points ) vertices.Add( new Vertex( p ) );
-				foreach ( var i in triangles ) indices.Add( i + offset );
+				var offset = (uint)_collisionVertices.Count;
+				_collisionVertices.AddRange( points );
+				foreach ( var i in triangles ) _collisionIndices.Add( i + offset );
 			}
-			_snapVertices = vertices.ToArray();
-			_snapIndices = indices.ToArray();
+			(_collisionShapes, _shapeScratch) = (_shapeScratch, _collisionShapes);
+			_collisionBody = body;
 		}
-		if ( _snapVertices is null || _snapIndices is null ) return false;
-		var triangleCount = _snapIndices.Length / 3;
+
+		var vertices = CollectionsMarshal.AsSpan( _collisionVertices );
+		var indices = CollectionsMarshal.AsSpan( _collisionIndices );
+		var triangleCount = indices.Length / 3;
+		var bodyTransform = body.Transform;
 		for ( var i = 0; i < triangleCount; i++ )
 		{
-			var ia = _snapIndices[i * 3]; var ib = _snapIndices[i * 3 + 1]; var ic = _snapIndices[i * 3 + 2];
-			if ( ia >= _snapVertices.Length || ib >= _snapVertices.Length || ic >= _snapVertices.Length ) continue;
-			var a = body.Transform.PointToWorld( _snapVertices[ia].Position );
-			var b = body.Transform.PointToWorld( _snapVertices[ib].Position );
-			var c = body.Transform.PointToWorld( _snapVertices[ic].Position );
+			var ia = indices[i * 3]; var ib = indices[i * 3 + 1]; var ic = indices[i * 3 + 2];
+			if ( ia >= vertices.Length || ib >= vertices.Length || ic >= vertices.Length ) continue;
+			var a = bodyTransform.PointToWorld( vertices[(int)ia] );
+			var b = bodyTransform.PointToWorld( vertices[(int)ib] );
+			var c = bodyTransform.PointToWorld( vertices[(int)ic] );
 			var cross = Vector3.Cross( b - a, c - a );
 			if ( cross.LengthSquared < 0.000001f ) continue;
 			var n = cross.Normal;

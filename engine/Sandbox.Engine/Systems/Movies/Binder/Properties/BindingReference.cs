@@ -51,7 +51,7 @@ public static class BindingReference
 /// <typeparam name="T">Either <see cref="GameObject"/>, or a <see cref="Component"/> type.</typeparam>
 /// <param name="TrackId">Track to look up the binding of during playback.</param>
 [Expose]
-[JsonConverter( typeof( ReferenceConverterFactory ) )]
+[JsonConverter( typeof( ReferenceConverter<> ) )]
 public readonly record struct BindingReference<T>( Guid? TrackId )
 	where T : class, IValid
 {
@@ -98,16 +98,6 @@ file sealed record BindingReferenceProperty<T>( ITrackProperty<T?> Inner ) : ITr
 	{
 		get => Inner.Value;
 		set => Inner.Value = (T?)value;
-	}
-}
-
-file sealed class ReferenceConverterFactory : JsonConverterFactory
-{
-	public override bool CanConvert( Type typeToConvert ) => BindingReference.GetUnderlyingType( typeToConvert ) is not null;
-
-	public override JsonConverter? CreateConverter( Type typeToConvert, JsonSerializerOptions options )
-	{
-		return (JsonConverter)Activator.CreateInstance( typeof( ReferenceConverter<> ).MakeGenericType( BindingReference.GetUnderlyingType( typeToConvert )! ) )!;
 	}
 }
 

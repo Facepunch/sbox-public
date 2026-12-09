@@ -11,11 +11,21 @@
 
 # Generated project files
 **/.sbox/*
+**/.bin/**/*.cll
 *.sln
 *.slnx
 *.csproj
 obj
 launchSettings.json
+
+# Cloud builds publish runtime files alongside asset outputs.
+/core/**/*.*_d
+/core/**/*.navdata
+/core/**/*.csx
+/addons/*/Assets/**/*.*_d
+/addons/*/Assets/**/*.navdata
+/addons/*/Assets/**/*.csx
+!/addons/sandbox/Assets/postprocess/**/*.csx
 
 # Runtime files
 /.source2
@@ -28,6 +38,7 @@ launchSettings.json
 /movies
 /screenshots
 /aftermath_dumps
+/imgui.ini
 /gpu_crash_dumps/
 /netmsg_samples
 /pipeline_layers.txt

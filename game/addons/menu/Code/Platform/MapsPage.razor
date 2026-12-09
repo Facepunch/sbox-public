@@ -20,21 +20,38 @@
 <root>
 
     <div class="side">
+        <div class="back" onclick=@GoBack><i>arrow_back</i><label>Back</label></div>
         <label class="heading">Maps</label>
 
         <div class="rail">
-            @foreach ( var item in Sources )
-            {
-                <div class="tab @(item.Key == source ? "on" : "")" onclick=@( () => Show( item.Key ) )>
-                    <i>@item.Icon</i>
-                    <label>@item.Title</label>
-                </div>
-            }
+            @SourceTab( Workshop, "Workshop", "public" )
+            @SourceTab( Subscribed, "Subscribed", "check_circle" )
         </div>
+
+        @{ var mounts = MountSources.ToArray(); }
+        @if ( mounts.Length > 0 )
+        {
+            <div class="mount-header" onclick=@( ( PanelEvent e ) => e.StopPropagation() )>
+                <PanelHead Search="Search mounts" OnSearch=@FilterMounts>
+                    <Heading><label class="mount-heading">Mounts</label></Heading>
+                </PanelHead>
+            </div>
+            <div class="rail mount-list" @ref="MountList" onclick=@( ( PanelEvent e ) => e.StopPropagation() )>
+                @{ var matches = MatchingMounts( mounts ); }
+                @foreach ( var item in matches )
+                {
+                    @SourceTab( item.Key, item.Title, "sports_esports" )
+                }
+                @if ( matches.Length == 0 )
+                {
+                    <label class="no-mounts">No matching mounts</label>
+                }
+            </div>
+        }
     </div>
 
     <div class="panel">
-        <PanelHead Title="Choose a Map" Icon="map" Back=@GoBack Search="Search maps" OnSearch=@Typed>
+        <PanelHead Title="Choose a Map" Icon="map" Search="Search maps" OnSearch=@Typed>
             <Tools>
                 @* What order the Workshop's come in - the one picked lit, its name its tooltip *@
                 @if ( source == Workshop )
@@ -66,8 +83,9 @@
                         @if ( item is Package local )
                         {
                             var id = local.WorkshopId.ToString();
-                            <MapTile class="@(IsSelected( id ) ? "selected" : "")" Title=@local.Title Thumb=@local.ThumbWide
-                                     OnSelect=@( () => Pick( id ) ) OnView=@( () => PlatformRoot.Instance?.ShowMap( id ) ) />
+                            var target = MenuUtility.MapTarget( local.WorkshopId );
+                            <MapTile class="@(IsSelected( target ) ? "selected" : "")" Title=@local.Title Thumb=@local.ThumbWide
+                                     OnSelect=@( () => Pick( target ) ) OnView=@( () => PlatformRoot.Instance?.ShowMap( id ) ) />
                         }
                         else if ( item is ResourceLoader scene )
                         {
@@ -76,10 +94,10 @@
                                      Thumbnail=@((scene as IThumbnailProvider)?.Thumbnail)
                                      OnSelect=@( () => Pick( scene.Path ) ) />
                         }
-                        else if ( item is WorkshopItemDetails map )
+                        else if ( item is Storage.QueryItem map )
                         {
-                            <MapTile class="@(IsSelected( MenuUtility.LaunchMapOf( map ) ) ? "selected" : "")" Title=@map.Title Thumb=@map.Thumb
-                                     Tooltip=@(map.OwnerName is { } owner ? $"By {owner}" : null) OnSelect=@( () => Pick( MenuUtility.LaunchMapOf( map ) ) )
+                            <MapTile class="@(IsSelected( MenuUtility.LaunchMapOf( map ) ) ? "selected" : "")" Title=@map.Title Thumb=@map.Thumbnail
+                                     WorkshopMap=@map OnSelect=@( () => Pick( MenuUtility.LaunchMapOf( map ) ) )
                                      OnView=@( () => PlatformRoot.Instance?.ShowWorkshopItem( map ) ) />
                         }
                     </Item>
@@ -99,8 +117,8 @@
     [Parameter] public string Selected { get; set; }
 
     /// <summary>
-    /// Given the map picked - one the game's loaded with (LaunchArguments.Map). Without it, it's one of the front's
-    /// pages, and goes back to the one that asked (FrontPages.PickMap).
+    /// Given the map picked - a mounted scene's path, or a Workshop item as workshop://{id}. Without it, it's one of the
+    /// front's pages, and goes back to the one that asked (FrontPages.PickMap).
     /// </summary>
     [Parameter] public Action<string> OnPicked { get; set; }
 
@@ -117,17 +135,26 @@
     /// </summary>
     readonly Package[] localMaps = MenuUtility.FindInstalledMaps().Where( x => x.WorkshopId != 0 ).ToArray();
 
-    record Source( string Key, string Title, string Icon );
+    RenderFragment SourceTab( string key, string title, string icon ) =>
+        @<div @key=@key class="tab @(source == key ? "on" : "")" tooltip=@title onclick=@( () => Show( key ) )>
+            <i>@icon</i><label>@title</label>
+        </div>;
+
+    record Source( string Key, string Title );
+
+    Source[] MatchingMounts( Source[] mounts )
+    {
+        var query = mountSearch.Trim();
+        return query.Length == 0 ? mounts : mounts.Where( x => x.Title.Contains( query, StringComparison.OrdinalIgnoreCase ) ).ToArray();
+    }
 
     /// <summary>
-    /// Sources with maps available to pick.
+    /// Enabled sources. Their maps are indexed only when that source is selected.
     /// </summary>
-    static IEnumerable<Source> Sources => MountDirectory.GetAll()
-        .Where( x => x.Mounted && MountMaps( x.Ident ).Any() )
+    static IEnumerable<Source> MountSources => MountDirectory.GetAll()
+        .Where( x => x.Mounted )
         .OrderBy( x => x.Title )
-        .Select( x => new Source( x.Ident, x.Title, "sports_esports" ) )
-        .Prepend( new( Subscribed, "Subscribed", "check_circle" ) )
-        .Prepend( new( Workshop, "Workshop", "public" ) );
+        .Select( x => new Source( x.Ident, x.Title ) );
 
     /// <summary>
     /// A mounted game's maps that can be picked - not its developer only ones
@@ -181,10 +208,19 @@
     static string MapTitle( ResourceLoader scene ) => (scene as ITitleProvider)?.Title is { Length: > 0 } title ? title : null;
 
     List<object> found = new();
-    WorkshopItemSearch pages;
+    Storage.Query activeQuery;
+    Storage.QueryResult page;
     bool loading;
 
     VirtualGrid Grid;
+    Panel MountList;
+    string mountSearch = "";
+
+    void FilterMounts( string text )
+    {
+        mountSearch = text ?? "";
+        if ( MountList.IsValid() ) MountList.ScrollOffset = Vector2.Zero;
+    }
 
     string typed;
     RealTimeSince sinceTyped;
@@ -212,7 +248,7 @@
     /// </summary>
     void ShowSelected()
     {
-        if ( localMaps.Any( map => IsSelected( map.WorkshopId.ToString() ) ) )
+        if ( localMaps.Any( map => IsSelected( MenuUtility.MapTarget( map.WorkshopId ) ) ) )
             Show( Subscribed );
         else if ( MountUtility.TryParse( Selected, out string ident ) && MountDirectory.Get( ident ) is { IsMounted: true } )
             Show( ident );
@@ -241,7 +277,14 @@
     /// </summary>
     void Find()
     {
-        pages = source is Workshop or Subscribed ? MenuUtility.SearchWorkshopMaps( search, sort, source == Subscribed ) : null;
+        activeQuery = source is Workshop or Subscribed ? new Storage.Query
+        {
+            SearchText = search,
+            SortOrder = sort,
+            SubscribedOnly = source == Subscribed,
+            TagsRequired = { "map" }
+        } : null;
+        page = null;
         found = source == Subscribed
             ? [.. localMaps.Where( map => map.Title.Contains( search, StringComparison.OrdinalIgnoreCase ) )]
             : [];
@@ -249,21 +292,23 @@
 
         if ( Grid.IsValid() ) Grid.ScrollOffset = Vector2.Zero;
 
-        if ( pages is not null ) _ = More();
+        if ( activeQuery is not null ) _ = More();
     }
 
     async Task More()
     {
-        if ( loading || pages is not { HasMore: true } asking ) return;
+        var asking = activeQuery;
+        if ( loading || asking is null || page?.HasMoreResults() == false ) return;
         loading = true;
 
-        var maps = await asking.NextAsync();
-        if ( asking != pages ) return;
+        var next = await (page is null ? asking.Run() : page.GetNextResults());
+        if ( asking != activeQuery || !IsValid ) return;
+        page = next;
 
-        var shown = found.OfType<WorkshopItemDetails>().Select( x => x.Id ).ToHashSet();
+        var shown = found.OfType<Storage.QueryItem>().Select( x => x.Id ).ToHashSet();
         shown.UnionWith( found.OfType<Package>().Select( x => x.WorkshopId ) );
 
-        foreach ( var map in maps )
+        foreach ( var map in next.Items )
         {
             if ( map.Id == 0 || !shown.Add( map.Id ) ) continue;
 
@@ -302,7 +347,7 @@
         base.Tick();
 
         // Searched for once the typing stops for a moment - a mounted game's straight away
-        if ( typed is not null && (pages is null || sinceTyped > 0.4f) )
+        if ( typed is not null && (activeQuery is null || sinceTyped > 0.4f) )
         {
             var changed = typed != search;
             search = typed;
@@ -314,5 +359,5 @@
         gridFade.Apply( Grid );
     }
 
-    protected override int BuildHash() => HashCode.Combine( source, sort, search, found, found.Count, loading, Selected, MountDirectory.GetAll().Count( x => x.Mounted ) );
+    protected override int BuildHash() => HashCode.Combine( source, sort, HashCode.Combine( search, mountSearch ), found, found.Count, loading, Selected, MountDirectory.GetAll().Count( x => x.Mounted ) );
 }

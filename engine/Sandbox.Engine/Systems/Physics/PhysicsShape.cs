@@ -14,7 +14,7 @@ public sealed partial class PhysicsShape : IValid
 		shape.SetOwner( this );
 	}
 
-	public bool IsValid => _shape is not null && _shape.IsValid;
+	public bool IsValid => _shape.IsValid();
 
 	/// <summary>
 	/// The physics body we belong to.

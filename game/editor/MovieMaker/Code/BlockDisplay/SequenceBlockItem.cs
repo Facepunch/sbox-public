@@ -1,5 +1,7 @@
-﻿using Sandbox.MovieMaker;
+using Sandbox.MovieMaker;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Editor.MovieMaker.BlockDisplays;
 
@@ -32,7 +34,7 @@ public sealed class SequenceBlockItem : BlockItem<ProjectSequenceBlock>, IMovieD
 	{
 		get
 		{
-			var sourceTimeRange = new MovieTimeRange( 0d, Block.Resource.GetCompiled().Duration );
+			var sourceTimeRange = new MovieTimeRange( 0d, Block.Resource.GetCompiledFromSource().Duration );
 			return new MovieTimeRange( Block.Transform * sourceTimeRange.Start, Block.Transform * sourceTimeRange.End );
 		}
 	}
@@ -110,7 +112,9 @@ public sealed class SequenceBlockItem : BlockItem<ProjectSequenceBlock>, IMovieD
 		var isSelected = !isLocked && Selected;
 		var isHovered = !isLocked && Paint.HasMouseOver;
 
-		var color = Theme.Primary.Desaturate( isLocked ? 0.25f : 0f ).Darken( isLocked ? 0.5f : isSelected ? 0f : isHovered ? 0.1f : 0.25f );
+		var (baseColor, icon) = GetAppearance();
+
+		var color = GetBackgroundColor( baseColor, isLocked, isSelected, isHovered );
 
 		PaintExtensions.PaintFilmStrip( LocalRect.Shrink( 0f, 0f, 1f, 0f ), color );
 
@@ -131,7 +135,7 @@ public sealed class SequenceBlockItem : BlockItem<ProjectSequenceBlock>, IMovieD
 		var maxX = LocalRect.Right;
 
 		Paint.ClearBrush();
-		Paint.SetPen( Theme.TextControl.Darken( isLocked ? 0.25f : 0f ) );
+		Paint.SetPen( baseColor.ReadableTextColor().Darken( isLocked ? 0.25f : 0f ) );
 
 		var textRect = new Rect( minX + 8f, LocalRect.Top, maxX - minX - 16f, LocalRect.Height );
 		var fullTimeRange = FullTimeRange;
@@ -150,8 +154,37 @@ public sealed class SequenceBlockItem : BlockItem<ProjectSequenceBlock>, IMovieD
 		}
 		else
 		{
-			TryDrawText( ref textRect, BlockTitle, icon: "movie", flags: TextFlag.LeftCenter );
+			TryDrawText( ref textRect, BlockTitle, icon: icon, flags: TextFlag.LeftCenter );
 		}
+	}
+
+	private JsonNode? _appearanceSource;
+	private (Color Color, string Icon) _appearance;
+
+	/// <summary>
+	/// Colour and icon the imported movie's project chose, read from its editor data. Cached until that changes.
+	/// </summary>
+	private (Color Color, string Icon) GetAppearance()
+	{
+		var editorData = Block.Resource.EditorData;
+
+		if ( editorData is not null && ReferenceEquals( editorData, _appearanceSource ) ) return _appearance;
+
+		_appearanceSource = editorData;
+		_appearance = (Theme.Primary, "movie");
+
+		try
+		{
+			_appearance = (
+				editorData?[nameof( MovieProject.Color )]?.Deserialize<Color>( EditorJsonOptions ) ?? Theme.Primary,
+				editorData?[nameof( MovieProject.Icon )]?.GetValue<string>() is { Length: > 0 } icon ? icon : "movie");
+		}
+		catch ( Exception ex ) when ( ex is JsonException or InvalidOperationException or FormatException )
+		{
+			// Malformed editor data, keep the defaults
+		}
+
+		return _appearance;
 	}
 
 	private MovieTime WrapTime( MovieTime time, MovieTime duration, MovieTime bias = default )
@@ -161,7 +194,12 @@ public sealed class SequenceBlockItem : BlockItem<ProjectSequenceBlock>, IMovieD
 		return time - (time + bias).GetFrameIndex( duration ) * duration;
 	}
 
-	private void TryDrawText( ref Rect rect, string text, TextFlag flags = TextFlag.Center, string? icon = null, float iconSize = 16f )
+	internal static Color GetBackgroundColor( Color baseColor, bool isLocked = false, bool isSelected = false, bool isHovered = false )
+	{
+		return baseColor.Desaturate( isLocked ? 0.25f : 0f ).Darken( isLocked ? 0.5f : isSelected ? 0f : isHovered ? 0.1f : 0.25f );
+	}
+
+	internal static void TryDrawText( ref Rect rect, string text, TextFlag flags = TextFlag.Center, string? icon = null, float iconSize = 16f )
 	{
 		var originalRect = rect;
 

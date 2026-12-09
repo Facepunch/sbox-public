@@ -2,12 +2,9 @@
 using Sandbox.Network;
 using Sandbox.Utility;
 using Sentry;
-using Steamworks;
-using Steamworks.Data;
+using Sandbox.SteamApi;
 using System.Diagnostics;
-using System.Text;
 using System.Threading;
-using Steam = NativeEngine.Steam;
 
 namespace Sandbox;
 
@@ -18,7 +15,21 @@ namespace Sandbox;
 public static partial class Networking
 {
 	internal const int ReceiveBatchSize = 32;
-	internal static NetworkSystem System;
+
+	/// <summary>
+	/// The current network session, or null. Setting one wakes the network thread, which sleeps while there's none.
+	/// </summary>
+	internal static NetworkSystem System
+	{
+		get => _system;
+		set
+		{
+			_system = value;
+			if ( value is not null ) _systemSet.Set();
+		}
+	}
+
+	static NetworkSystem _system;
 
 	[ConVar( "net_max_outgoing", ConVarFlags.Protected, Help = "Maximum outgoing messages to send per tick. 0 = unlimited." )]
 	internal static int MaxOutgoingMessagesPerTick { get; set; } = 1024;
@@ -197,16 +208,35 @@ public static partial class Networking
 	internal static float InterpolationTimeOverride { get; set; }
 
 	/// <summary>
-	/// Interpolation reads this far back. Snapshot times are shifted so each sender's updates show after its own delay,
-	/// see <see cref="Sandbox.Network.DeltaSnapshotSystem.ConnectionData.ToLocalTime"/>.
+	/// Interpolation reads this far back. <see cref="SnapshotClock"/> shifts sample times
+	/// to apply each sender's frame and fixed-step delays.
 	/// </summary>
-	internal static float InterpolationTime => InterpolationTimeOverride > 0 ? InterpolationTimeOverride : 2f / ProjectSettings.Networking.UpdateRate.Clamp( 1, 500 );
+	internal static float InterpolationTime => InterpolationTimeOverride > 0 ? InterpolationTimeOverride : 2f / UpdateRate;
+
+	/// <summary>
+	/// How many times a second the host sends snapshots and clients send their ticks. Set on the server, clients use the host's.
+	/// </summary>
+	[ConVar( "net_update_rate", ConVarFlags.Replicated | ConVarFlags.Protected, Min = 1, Max = 500, Help = "Network updates per second, set by the host and used by every client" )]
+	internal static float UpdateRateVar { get; set; } = DefaultUpdateRate;
+
+	internal const float DefaultUpdateRate = 30;
+
+	/// <summary>
+	/// <see cref="UpdateRateVar"/> as of this frame. A client's read goes through the replicated table, too slow for every
+	/// object, so it's read once a frame by <see cref="RefreshUpdateRate"/>.
+	/// </summary>
+	internal static float UpdateRate { get; private set; } = DefaultUpdateRate;
+
+	internal static void RefreshUpdateRate() => UpdateRate = UpdateRateVar.Clamp( 1, 500 );
 
 	[ConVar( "net_fakepacketloss", ConVarFlags.Protected | ConVarFlags.Cheat, Help = "Simulate packet loss in %" )]
 	internal static int FakePacketLoss { get; set; } = 0;
 
 	[ConVar( "net_fakelag", ConVarFlags.Protected | ConVarFlags.Cheat, Help = "Simulate latency in ms" )]
 	internal static int FakeLag { get; set; } = 0;
+
+	[ConVar( "net_send_rate", ConVarFlags.Protected, Help = "What each Steam connection sends at, in KiB/s. Steam doesn't measure the link, so sending faster than the other end can take loses packets." )]
+	internal static int SendRate { get; set; } = 5120;
 
 	[ConVar( "net_query_port", ConVarFlags.Protected )]
 	internal static int QueryPort { get; set; } = 27016;
@@ -308,35 +338,12 @@ public static partial class Networking
 
 	internal static void Bootstrap()
 	{
-		var utils = NativeEngine.Steam.SteamNetworkingUtils();
-		if ( !utils.IsValid ) return;
-
-		var sockets = NativeEngine.Steam.SteamNetworkingSockets();
-		if ( !sockets.IsValid ) return;
-
-		Log.Info( "Bootstrap Networking..." );
-		utils.InitializeRelayNetwork();
-
-		// conna: fuck it, let's set these to insane values.
-		var maxBufferSize = 1024 * 1024 * 64;
-		utils.SetConfig( NetConfig.SendBufferSize, maxBufferSize );
-		utils.SetConfig( NetConfig.RecvBufferSize, maxBufferSize );
-		utils.SetConfig( NetConfig.RecvMaxMessageSize, maxBufferSize );
-		utils.SetConfig( NetConfig.RecvBufferMessages, 256 * 256 );
-
-		// conna: allow 120s before a client will disconnect from a timeout.
-		utils.SetConfig( NetConfig.TimeoutConnected, ConnectionTimeout * 1000 );
-
-		// conna: when these two values are not the same, there seems to be a bug that causes the send buffer
-		// to often become clogged up and not clear properly. Ultimately resulting in heavier load and backlog.
-		// These values are ridiculous because there's no way to remove this limit. So let's just make it 1gbps.
-		utils.SetConfig( NetConfig.SendRateMin, 1024 * 1024 * 1024 );
-		utils.SetConfig( NetConfig.SendRateMax, 1024 * 1024 * 1024 );
-
-		utils.SetConfig( NetConfig.P2P_Transport_ICE_Enable, Defines.k_nSteamNetworkingConfig_P2P_Transport_ICE_Enable_All );
-		utils.SetConfig( NetConfig.P2P_STUN_ServerList, "stun.l.google.com:19302,stun1.l.google.com:19302,stun2.l.google.com:19302,stun3.l.google.com:19302,stun4.l.google.com:19302" );
-
-		sockets.StartAuthentication();
+		if ( SteamNative.NetworkingSockets.Initialize( ConnectionTimeout, Application.IsDedicatedServer ) )
+		{
+			Log.Info( "Bootstrap Networking..." );
+			_appliedNetworkConditions = null;
+			_appliedSendRate = null;
+		}
 	}
 
 	/// <summary>
@@ -352,24 +359,9 @@ public static partial class Networking
 	/// Get the status of our connection to the Steam Datagram Relay service.
 	/// </summary>
 	/// <returns></returns>
-	internal static unsafe SteamNetworkingAvailability GetSteamRelayStatus( out string debugMsg )
+	internal static SteamNetworkingAvailability GetSteamRelayStatus( out string debugMsg )
 	{
-		var utils = Steam.SteamNetworkingUtils();
-		if ( !utils.IsValid )
-		{
-			debugMsg = "SteamNetworkingUtils is not initialized";
-			return SteamNetworkingAvailability.Unknown;
-		}
-
-		var buffer = new byte[256];
-
-		fixed ( byte* ptr = buffer )
-		{
-
-			var availability = Glue.Networking.GetRelayNetworkStatus( new( ptr ) );
-			debugMsg = Encoding.UTF8.GetString( buffer ).TrimEnd( '\0' );
-			return availability;
-		}
+		return SteamNative.NetworkingUtils.GetRelayNetworkStatus( out debugMsg );
 	}
 
 	/// <summary>
@@ -383,28 +375,22 @@ public static partial class Networking
 		LocalStats = default;
 	}
 
-	private static int? OldFakePacketLoss { get; set; }
-	private static int? OldFakeLag { get; set; }
+	private static (int Latency, int Loss)? _appliedNetworkConditions;
+
 	private static void UpdateFakeLag()
 	{
-		var utils = NativeEngine.Steam.SteamNetworkingUtils();
-		if ( !utils.IsValid ) return;
+		var conditions = (FakeLag, FakePacketLoss);
+		if ( _appliedNetworkConditions != conditions && SteamNative.NetworkingUtils.SetSimulatedNetworkConditions( FakeLag, FakePacketLoss ) )
+			_appliedNetworkConditions = conditions;
+	}
 
+	private static int? _appliedSendRate;
 
-		if ( OldFakePacketLoss != FakePacketLoss )
-		{
-			var clampedPacketLoss = FakePacketLoss.Clamp( 0, 100 );
-			utils.SetConfig( NetConfig.FakePacketLoss_Send, clampedPacketLoss );
-			utils.SetConfig( NetConfig.FakePacketLoss_Recv, clampedPacketLoss );
-			OldFakePacketLoss = FakePacketLoss;
-		}
-
-		if ( OldFakeLag == FakeLag )
-			return;
-
-		utils.SetConfig( NetConfig.FakePacketLag_Send, FakeLag );
-		utils.SetConfig( NetConfig.FakePacketLag_Recv, FakeLag );
-		OldFakeLag = FakeLag;
+	private static void UpdateSendRate()
+	{
+		var rate = Math.Clamp( SendRate, 64, 1024 * 1024 );
+		if ( _appliedSendRate != rate && SteamNative.NetworkingUtils.SetSendRate( rate * 1024 ) )
+			_appliedSendRate = rate;
 	}
 
 	/// <summary>
@@ -452,10 +438,10 @@ public static partial class Networking
 	internal static void PreFrameTick()
 	{
 		UpdateFakeLag();
+		UpdateSendRate();
 
 		try
 		{
-			SteamNetwork.RunCallbacks();
 			System?.Tick();
 			System?.SendTableUpdates();
 			System?.SendHeartbeat();
@@ -466,6 +452,9 @@ public static partial class Networking
 		{
 			Log.Error( e );
 		}
+
+		// What we passed on for others, acknowledgements and the rest
+		SendQueuedNow();
 	}
 
 	internal static void PostFrameTick()
@@ -478,6 +467,9 @@ public static partial class Networking
 		{
 			Log.Error( e );
 		}
+
+		// The frame's snapshots and calls
+		SendQueuedNow();
 	}
 
 	[Obsolete( "Moved to Connection.Find" )]
@@ -533,6 +525,13 @@ public static partial class Networking
 
 		if ( IsActive )
 			return;
+
+		// The editor can resume scene play after a canceled join has unloaded the local game.
+		if ( Application.IsEditor && EngineFileSystem.ProjectSettings is null )
+		{
+			Log.Warning( "Unable to host a lobby until the editor has loaded the game's project settings." );
+			return;
+		}
 
 		lobbyCts?.Cancel();
 		lobbyCts = new();
@@ -620,10 +619,10 @@ public static partial class Networking
 			if ( token.IsCancellationRequested )
 				return false;
 
-			Log.Info( $"Server started! (SteamID: {Steam.SteamGameServer_GetSteamID()})" );
+			Log.Info( $"Server started! (SteamID: {SteamNative.GameServer.GetSteamId()})" );
 			if ( !HideAddress )
 			{
-				var publicIp = Steam.SteamGameServer().GetPublicIP();
+				var publicIp = SteamNative.GameServer.GetPublicIP();
 				Log.Info( $"\tPublic IP is {(string.IsNullOrEmpty( publicIp ) ? "unknown" : $"{publicIp}:{Port}")}" );
 			}
 
@@ -671,17 +670,40 @@ public static partial class Networking
 			if ( token.IsCancellationRequested )
 				return false;
 
-			Disconnect();
+			await DisconnectAfterLoad( ActiveSceneLoad(), token );
 			return false;
 		}
 
 		if ( token.IsCancellationRequested )
+		{
+			socket.Dispose();
 			return false;
+		}
 
 		net.AddSocket( socket );
 		AddLocalListenSocket( net );
 
 		return true;
+	}
+
+	/// <summary>
+	/// The load the active scene is in the middle of, or null. The host joins the game it hosts at a load's end
+	/// (<see cref="GameNetworkSystem.OnLoadedScene"/>), which is where a game spawns its player.
+	/// </summary>
+	static Task ActiveSceneLoad() => Game.ActiveScene is { } scene && scene.IsValid() && scene.IsLoading ? scene.WaitForLoading() : null;
+
+	/// <summary>
+	/// Disconnect after a lobby that couldn't be made, once <paramref name="load"/> (the active scene's, if it's loading) is
+	/// over. The host joins at the load's end: a lobby failing after the load leaves the host's player in the game, but
+	/// disconnecting during the load meant the host never joined and no player spawned. Which comes first is a race between
+	/// the lobby's answer and the map's load. Nothing happens if another lobby or a disconnect came meanwhile (<paramref name="token"/>).
+	/// </summary>
+	internal static async Task DisconnectAfterLoad( Task load, CancellationToken token )
+	{
+		if ( load is not null ) await Task.WhenAny( load );
+		if ( token.IsCancellationRequested ) return;
+
+		Disconnect();
 	}
 
 	/// <summary>
@@ -954,12 +976,18 @@ public static partial class Networking
 			try
 			{
 				await Task.Delay( 100, token );
+				token.ThrowIfCancellationRequested();
 			}
 			catch ( OperationCanceledException ) when ( system?.FailureReason is not null )
 			{
 				// Reporting a real failure also tears down/cancels the connection. Preserve
 				// that reason instead of mistaking the resulting cancellation for a user cancel.
 				return false;
+			}
+			catch ( OperationCanceledException ) when ( token.IsCancellationRequested )
+			{
+				if ( system is not null && ReferenceEquals( System, system ) ) Disconnect( handoffHost: false );
+				throw;
 			}
 
 			if ( system is null || !ReferenceEquals( System, system ) || system.IsDisconnected || system.FailureReason is not null )
@@ -972,14 +1000,16 @@ public static partial class Networking
 		return false;
 	}
 
-	public static async Task<bool> TryConnectSteamId( SteamId steamId, int retries = 30 )
+	public static Task<bool> TryConnectSteamId( SteamId steamId, int retries = 30 ) => TryConnectSteamId( steamId, retries, default );
+
+	internal static async Task<bool> TryConnectSteamId( SteamId steamId, int retries, CancellationToken token )
 	{
 		var request = Api.Activity.PendingRequest;
 		var result = ConnectResult.Interrupted;
 		using var joining = JoinScope();
 		try
 		{
-			result = await TryConnectSteamIdInternal( steamId, retries );
+			result = await TryConnectSteamIdInternal( steamId, retries, token );
 		}
 		finally
 		{

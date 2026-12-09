@@ -1,0 +1,48 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinMaterial": null,
+  "HumanSkinTags": null,
+  "AllowedSlots": "All",
+  "HumanEyesMaterial": null,
+  "Title": "Skull Helmet",
+  "Subtitle": "Cool skull helmet I found in the trash.",
+  "Type": "Clothing",
+  "Category": "HatCostume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/skull_helmet/skull_helmet_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/skull_helmet/skull_helmet_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": "None",
+  "HideBody": 0,
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 739954,
+  "Icon": {
+    "Path": "models/clothing/community/skull_helmet/skull_helmet.clothing.vtex",
+    "Mode": "Head",
+    "UsePositionOffset": false,
+    "PositionOffset": "12.2718096,0,-1.56680703"
+  },
+  "__references": [],
+  "__version": 0
+}

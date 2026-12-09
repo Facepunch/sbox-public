@@ -61,8 +61,6 @@ public class Voice : Component
 	/// </summary>
 	public RealTimeSince LastPlayed { get; private set; }
 
-	private RealTimeSince lipSyncRequested = float.MaxValue;
-
 	/// <summary>
 	/// Which mixer to target. Must be a descendant of the Voice mixer. Defaults to the Voice mixer if not set or invalid.
 	/// </summary>
@@ -128,17 +126,21 @@ public class Voice : Component
 		{
 			if ( IsProxy ) return false;
 			if ( !Preferences.VoiceEnabled ) return false;
+			if ( Mode == ActivateMode.Manual && !field ) return false;
 
 			// The player's Voice Mode wins: open microphone doesn't need a key, push to talk always does
 
 			return Preferences.VoiceMode switch
 			{
 				VoiceMode.Disabled => false,
-				VoiceMode.OpenMicrophone => Mode != ActivateMode.Manual || field,
+				VoiceMode.OpenMicrophone => true,
 				_ => Input.Down( PushToTalkInput )
 			};
 		}
 	}
+
+	private LipSyncContext _lipSync;
+	private RealTimeSince lipSyncRequested = float.MaxValue;
 
 	public Voice()
 	{
@@ -161,6 +163,7 @@ public class Voice : Component
 	internal override void OnDisabledInternal()
 	{
 		RemoveSpeaker();
+		ReleaseLipSync();
 
 		base.OnDisabledInternal();
 	}
@@ -168,6 +171,7 @@ public class Voice : Component
 	internal override void OnDestroyInternal()
 	{
 		RemoveSpeaker();
+		ReleaseLipSync();
 
 		base.OnDestroyInternal();
 	}
@@ -200,6 +204,7 @@ public class Voice : Component
 
 	/// <summary>
 	/// Whether we want to hear voice from a particular connection.
+	/// Players the local player has muted (<see cref="VoiceChat.IsMuted(Connection)"/>) are never heard.
 	/// </summary>
 	protected virtual bool ShouldHearVoice( Connection connection )
 	{
@@ -239,8 +244,25 @@ public class Voice : Component
 		Speaker = null;
 	}
 
+	private void ReleaseLipSync()
+	{
+		_lipSync?.Release();
+		_lipSync = null;
+	}
+
 	internal void UpdateSound()
 	{
+		// Lipsync analysis is expensive, only run it when something consumes the result.
+		// Applied every frame so toggling LipSync or late binding a Renderer affects the live voice.
+		if ( LipSync && (Renderer.IsValid() || lipSyncRequested < 1.0f) )
+		{
+			_lipSync ??= new LipSyncContext();
+		}
+		else
+		{
+			ReleaseLipSync();
+		}
+
 		if ( SoundHandle is not { IsValid: true } sound ) return;
 
 		sound.TargetMixer = TargetMixer;
@@ -251,9 +273,7 @@ public class Voice : Component
 		// If Loopback, pretend this isn't my own voice so we can always hear it
 		sound.Loopback = !IsProxy && !Loopback;
 
-		// Lipsync analysis is expensive, only run it when something consumes the result.
-		// Applied every frame so toggling LipSync or late binding a Renderer affects the live voice.
-		sound.LipSync.Enabled = LipSync && (Renderer.IsValid() || lipSyncRequested < 1.0f);
+		sound.LipSync.Use( _lipSync );
 
 		if ( WorldspacePlayback )
 		{

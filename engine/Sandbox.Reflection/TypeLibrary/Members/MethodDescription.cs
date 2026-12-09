@@ -33,14 +33,22 @@ public sealed partial class MethodDescription : MemberDescription
 	public ref readonly ParameterInfo[] Parameters => ref parameters;
 
 	ParameterInfo[] parameters;
+	private string _returnTypeName;
+	private string _parameterTypeNames;
 
-	internal static MethodDescription Create( MethodInfo i, TypeDescription td, MemberDescription previous )
+	internal MethodInfo BaseDefinition { get; private set; }
+
+	internal override bool IsInheritable => !IsStatic && methodInfo is { IsPrivate: false };
+
+	internal static MethodDescription Create( MethodInfo i, TypeDescription td, MemberDescription previous, MethodDescription inherited )
 	{
 		MethodDescription o = previous as MethodDescription;
 
 		o ??= new MethodDescription( td.library );
 		o.TypeDescription = td;
-		o.InitMethod( i );
+
+		if ( inherited is not null ) o.InitFrom( i, inherited );
+		else o.InitMethod( i );
 
 		return o;
 	}
@@ -58,8 +66,27 @@ public sealed partial class MethodDescription : MemberDescription
 		IsSpecialName = x.IsSpecialName;
 		OperatorKind = ClassifyOperator( x );
 		parameters = x.GetParameters();
+		BaseDefinition = x.IsVirtual ? x.GetBaseDefinition() : null;
+		_returnTypeName = StripGenericArity( x.ReturnType.Name );
+		_parameterTypeNames = FormatParameterTypeNames( parameters );
 
 		base.Init( x );
+	}
+
+	private void InitFrom( MemberInfo member, MethodDescription inherited )
+	{
+		IsStatic = inherited.IsStatic;
+		IsPublic = inherited.IsPublic;
+		IsFamily = inherited.IsFamily;
+		IsVirtual = inherited.IsVirtual;
+		IsSpecialName = inherited.IsSpecialName;
+		OperatorKind = inherited.OperatorKind;
+		parameters = inherited.parameters;
+		BaseDefinition = inherited.BaseDefinition;
+		_returnTypeName = inherited._returnTypeName;
+		_parameterTypeNames = inherited._parameterTypeNames;
+
+		base.InitFrom( member, inherited );
 	}
 
 	internal override void Dispose()
@@ -67,6 +94,34 @@ public sealed partial class MethodDescription : MemberDescription
 		base.Dispose();
 
 		parameters = null;
+		BaseDefinition = null;
+	}
+
+	private static string StripGenericArity( string name )
+	{
+		int arity = name.IndexOf( '`' );
+		return arity >= 0 ? name[..arity] : name;
+	}
+
+	private static string FormatParameterTypeNames( ParameterInfo[] parameters )
+	{
+		if ( parameters.Length == 0 )
+		{
+			return string.Empty;
+		}
+
+		if ( parameters.Length == 1 )
+		{
+			return StripGenericArity( parameters[0].ParameterType.Name );
+		}
+
+		var names = new string[parameters.Length];
+		for ( int i = 0; i < parameters.Length; i++ )
+		{
+			names[i] = StripGenericArity( parameters[i].ParameterType.Name );
+		}
+
+		return string.Join( ",", names );
 	}
 
 	private string GetIdentityHashString()
@@ -75,12 +130,8 @@ public sealed partial class MethodDescription : MemberDescription
 
 		// TODO: this will have conflicts for generic types with different numbers of type params
 
-		var returnTypeName = ReturnType.Name.Split( "`" ).FirstOrDefault();
-		var declaringTypeName = TypeDescription?.FullName.Split( "`" ).FirstOrDefault()?.Replace( "+", "." );
-		var methodName = Name;
-		var parameterTypes = string.Join( ",", Parameters.Select( p => p.ParameterType.Name.Split( "`" ).FirstOrDefault() ) );
-
-		return $"{returnTypeName}.{declaringTypeName}.{methodName}.{parameterTypes}";
+		var declaringTypeName = TypeDescription?.NormalizedFullName;
+		return $"{_returnTypeName}.{declaringTypeName}.{Name}.{_parameterTypeNames}";
 	}
 
 	/// <inheritdoc />
@@ -126,7 +177,7 @@ public sealed partial class MethodDescription : MemberDescription
 	/// <typeparam name="T">Delegate type</typeparam>
 	public T CreateDelegate<T>() where T : Delegate
 	{
-		ValidateDelegateSignature( typeof( T ), methodInfo );
+		DelegateSignature.Validate( typeof( T ), methodInfo );
 		return methodInfo.CreateDelegate<T>();
 	}
 
@@ -137,7 +188,7 @@ public sealed partial class MethodDescription : MemberDescription
 	/// <param name="target">Value for the first parameter / target object</param>
 	public T CreateDelegate<T>( object target ) where T : Delegate
 	{
-		ValidateDelegateSignature( typeof( T ), methodInfo );
+		DelegateSignature.Validate( typeof( T ), methodInfo );
 		return methodInfo.CreateDelegate<T>( target );
 	}
 
@@ -147,7 +198,7 @@ public sealed partial class MethodDescription : MemberDescription
 	/// <param name="delegateType">Delegate type to create</param>
 	public Delegate CreateDelegate( Type delegateType )
 	{
-		ValidateDelegateSignature( delegateType, methodInfo );
+		DelegateSignature.Validate( delegateType, methodInfo );
 		return methodInfo.CreateDelegate( delegateType );
 	}
 
@@ -158,94 +209,7 @@ public sealed partial class MethodDescription : MemberDescription
 	/// <param name="target">Value for the first parameter / target object</param>
 	public Delegate CreateDelegate( Type delegateType, object target )
 	{
-		ValidateDelegateSignature( delegateType, methodInfo );
+		DelegateSignature.Validate( delegateType, methodInfo );
 		return methodInfo.CreateDelegate( delegateType, target );
-	}
-
-	// The runtime only matches T& types, so ref kinds and lifetime annotations must agree exactly.
-	private static void ValidateDelegateSignature( Type delegateType, MethodInfo method )
-	{
-		if ( delegateType is null || method is null || !delegateType.IsSubclassOf( typeof( Delegate ) ) )
-			return;
-
-		var invoke = delegateType.GetMethod( "Invoke" );
-		if ( invoke is null )
-			return;
-
-		var delegateParams = invoke.GetParameters();
-		var methodParams = method.GetParameters();
-		var thisCount = method.IsStatic ? 0 : 1;
-		var skip = methodParams.Length + thisCount - delegateParams.Length;
-
-		if ( skip is not (0 or 1) )
-			throw new ArgumentException( $"Delegate {delegateType} does not match the parameters of {method.Name}" );
-
-		var usesRefs = IsRefLike( invoke.ReturnType ) || IsRefLike( method.ReturnType );
-
-		if ( GetRefKind( invoke.ReturnParameter ) != GetRefKind( method.ReturnParameter ) )
-			throw new ArgumentException( $"Delegate {delegateType} return ref kind does not match {method.Name}" );
-
-		for ( var i = 0; i < delegateParams.Length; i++ )
-		{
-			var delegateParam = delegateParams[i];
-			var index = i + skip - thisCount;
-			usesRefs |= IsRefLike( delegateParam.ParameterType );
-
-			if ( index < 0 )
-			{
-				var thisByRef = method.DeclaringType.IsValueType;
-				usesRefs |= thisByRef;
-
-				if ( GetRefKind( delegateParam ) != (thisByRef, false, false, false, false, false, false) )
-					throw new ArgumentException( $"Delegate {delegateType} instance parameter ref kind does not match {method.Name}" );
-
-				continue;
-			}
-
-			var methodParam = methodParams[index];
-			usesRefs |= IsRefLike( methodParam.ParameterType );
-
-			if ( GetRefKind( delegateParam ) != GetRefKind( methodParam ) )
-				throw new ArgumentException( $"Delegate {delegateType} parameter '{delegateParam.Name}' ref kind does not match {method.Name}" );
-		}
-
-		if ( usesRefs && GetRefSafetyRules( invoke.Module ) != GetRefSafetyRules( method.Module ) )
-			throw new ArgumentException( $"Delegate {delegateType} was compiled with different ref safety rules than {method.Name}" );
-	}
-
-	private static bool IsRefLike( Type type ) => type.IsByRef || type.IsByRefLike;
-
-	private static (bool ByRef, bool In, bool Out, bool ReadOnly, bool RequiresLocation, bool Scoped, bool Unscoped) GetRefKind( ParameterInfo parameter )
-	{
-		var byRef = parameter.ParameterType.IsByRef;
-		bool readOnly = false, requiresLocation = false, scoped = false, unscoped = false;
-
-		foreach ( var attribute in parameter.CustomAttributes )
-		{
-			switch ( attribute.AttributeType.FullName )
-			{
-				case "System.Runtime.CompilerServices.IsReadOnlyAttribute": readOnly = true; break;
-				case "System.Runtime.CompilerServices.RequiresLocationAttribute": requiresLocation = true; break;
-				case "System.Runtime.CompilerServices.ScopedRefAttribute": scoped = true; break;
-				case "System.Diagnostics.CodeAnalysis.UnscopedRefAttribute": unscoped = true; break;
-			}
-		}
-
-		return (byRef, byRef && parameter.IsIn, byRef && parameter.IsOut, readOnly, requiresLocation, scoped, unscoped);
-	}
-
-	private static int GetRefSafetyRules( Module module )
-	{
-		foreach ( var attribute in module.CustomAttributes )
-		{
-			if ( attribute.AttributeType.FullName == "System.Runtime.CompilerServices.RefSafetyRulesAttribute"
-				&& attribute.ConstructorArguments.Count == 1
-				&& attribute.ConstructorArguments[0].Value is int version )
-			{
-				return version;
-			}
-		}
-
-		return 0;
 	}
 }

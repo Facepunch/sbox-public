@@ -1,17 +1,16 @@
-MODES
+// A compute shader. Run it with new ComputeShader( "shaders/<this file's name>.shader" ), dispatching enough 8x8 groups to
+// cover the output: the last ones overhang it, so threads outside it return. Its globals bind by their names.
+import sbox.compute.v1;
+
+RWTexture2D<float4> Result;
+
+[numthreads( 8, 8, 1 )]
+[shader( "compute" )]
+void MainCs( uint3 id : SV_DispatchThreadID )
 {
-	Default();
-}
+	uint width, height;
+	Result.GetDimensions( width, height );
+	if ( id.x >= width || id.y >= height ) return;
 
-CS
-{
-	#include "system.fxc"
-
-	RWTexture2D<float4> Result < Attribute( "Result" ); >;
-
-	[numthreads( 8, 8, 1 )]
-	void MainCs( uint3 id : SV_DispatchThreadID )
-	{
-		Result[ id.xy ] = float4( id.x & id.y, ( id.x & 15 ) / 15.0, ( id.y & 15 ) / 15.0, 0.0 );
-	}	
+	Result[id.xy] = float4( id.x & id.y, ( id.x & 15 ) / 15.0, ( id.y & 15 ) / 15.0, 0.0 );
 }

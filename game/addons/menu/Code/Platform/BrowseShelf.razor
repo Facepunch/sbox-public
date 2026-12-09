@@ -7,8 +7,8 @@
 @inherits ShelfPage
 
 @*
-    Browse the Workshop's games - search, put them in an order, narrow them down by tag (how it's played, what it is),
-    and page through what's found. The search field lives in the dock.
+    Browse the Workshop's games - search, put them in an order, narrow them down by tag (how it's played, what it is)
+    or by who made them, and page through what's found. The search field lives in the dock.
 *@
 <root>
 
@@ -16,7 +16,7 @@
 
         <div class="options">
 
-        @if ( Tags.Count > 0 || Mine || !string.IsNullOrEmpty( Query ) )
+        @if ( Tags.Count > 0 || Mine || Subscribed || ByAuthor.ValueUnsigned != 0 || !string.IsNullOrEmpty( Query ) )
         {
             <div class="reset" onclick=@ClearAll><i>filter_alt_off</i><label>Clear filters</label></div>
         }
@@ -24,19 +24,22 @@
         <label class="what">Order</label>
         @foreach ( var order in Orders )
         {
-            @if ( order.Sort is null && string.IsNullOrEmpty( Query ) ) continue;
+            @if ( order.Sort is null && !order.Mine && !order.Subscribed && string.IsNullOrEmpty( Query ) ) continue;
 
-            <div class="option @(Sort == order.Sort ? "on" : "")" onclick=@( () => SetSort( order.Sort ) )>
+            <div class="option @(IsOn( order ) ? "on" : "")" onclick=@( () => Pick( order ) )>
                 <i>@order.Icon</i>
                 <label>@order.Title</label>
             </div>
         }
 
-        <label class="what">Show</label>
-        <div class="option check @(Mine ? "on" : "")" onclick=@ToggleMine>
-            <i>@(Mine ? "check_box" : "check_box_outline_blank")</i>
-            <label>My games</label>
-        </div>
+        @if ( ByAuthor.ValueUnsigned != 0 )
+        {
+            <label class="what">Author</label>
+            <div class="option check on" onclick=@ClearAuthor>
+                <i>check_box</i>
+                <label>@AuthorTitle</label>
+            </div>
+        }
 
         <label class="what">Players</label>
         @foreach ( var tag in MenuUtility.WorkshopPlayerTags )
@@ -64,7 +67,7 @@
 
         <div class="header">
             <i class="icon">travel_explore</i>
-            <label class="title">@(Query is null ? "Browse" : $"Results for \u201C{Query}\u201D")</label>
+            <label class="title">@(Query is null ? (ByAuthor.ValueUnsigned != 0 ? $"Games by {AuthorTitle}" : "Browse") : $"Results for \u201C{Query}\u201D")</label>
             <div class="spacer"></div>
             <div class="refresh @(loading ? "busy" : "")" onclick=@Search tooltip="Refresh"><i>refresh</i></div>
         </div>
@@ -83,14 +86,14 @@
         }
         else if ( Found.Count == 0 )
         {
-            <div class="empty"><i>search_off</i><label>Nothing found</label></div>
+            <div class="empty"><i>search_off</i><label>#menu.games.nothing_found</label></div>
         }
         else
         {
             @* Only the cards in view are made - the next page's asked for as the end comes into view *@
             <VirtualGrid @ref="Grid" class="grid" Items=@Found ItemSize=@CellSize OnLastCell=@( () => { _ = More(); } )>
                 <Item Context="item">
-                    @if ( item is WorkshopItemDetails game )
+                    @if ( item is Storage.QueryItem game )
                     {
                         <GameCard Item=@game OnPickedItem=@Pressed />
                     }
@@ -114,9 +117,20 @@
     /// </summary>
     public string SortBy { get; set; }
 
-    void Pressed( WorkshopItemDetails item ) => PlatformRoot.Instance?.ShowWorkshopItem( item );
+    /// <summary>
+    /// Whose games it starts on (a Steam ID) and their name - from its url's query, taken when it's shown
+    /// </summary>
+    public string Author { get; set; }
 
-    record Order( string Title, string Icon, Storage.SortOrder? Sort );
+    public string AuthorName { get; set; }
+
+    void Pressed( Storage.QueryItem item ) => PlatformRoot.Instance?.ShowWorkshopItem( item );
+
+    /// <summary>
+    /// One of the list to pick from - an order for everything on the Workshop, or just your own or the ones you're
+    /// subscribed to instead
+    /// </summary>
+    record Order( string Title, string Icon, Storage.SortOrder? Sort, bool Mine = false, bool Subscribed = false );
 
     static readonly Order[] Orders =
     [
@@ -128,6 +142,8 @@
         new( "Most subscribed", "favorite", Storage.SortOrder.RankedByTotalUniqueSubscriptions ),
         new( "Newest", "new_releases", Storage.SortOrder.RankedByPublicationDate ),
         new( "Recently updated", "update", Storage.SortOrder.RankedByLastUpdatedDate ),
+        new( "My games", "person", null, Mine: true ),
+        new( "Subscribed", "check_circle", null, Subscribed: true ),
     ];
 
     string Query;
@@ -141,9 +157,23 @@
     /// </summary>
     bool Mine;
 
-    List<WorkshopItemDetails> Found = new();
+    /// <summary>
+    /// Just the ones you're subscribed to
+    /// </summary>
+    bool Subscribed;
 
-    WorkshopItemSearch pages;
+    /// <summary>
+    /// Just the ones this person published - picked by clicking who made a game
+    /// </summary>
+    SteamId ByAuthor;
+    string ByName;
+
+    string AuthorTitle => ByName ?? Found.FirstOrDefault()?.OwnerName ?? "Author";
+
+    List<Storage.QueryItem> Found = new();
+
+    Storage.Query activeQuery;
+    Storage.QueryResult page;
     bool loading;
 
     VirtualGrid Grid;
@@ -165,18 +195,33 @@
     {
         Query = string.IsNullOrWhiteSpace( SearchFor ) ? null : SearchFor;
         Sort = Enum.TryParse<Storage.SortOrder>( SortBy, out var sort ) ? sort : string.IsNullOrEmpty( Query ) ? Storage.SortOrder.RankedByVote : (Storage.SortOrder?)null;
+        ByAuthor = ulong.TryParse( Author, out var author ) ? author : default;
+        ByName = string.IsNullOrWhiteSpace( AuthorName ) ? null : AuthorName;
         SearchFor = null;
         SortBy = null;
+        Author = null;
+        AuthorName = null;
 
         Tags.Clear();
         Mine = false;
+        Subscribed = false;
 
         Search();
     }
 
     void Search()
     {
-        pages = MenuUtility.SearchWorkshopGames( Query, Sort, Tags.ToArray(), Mine );
+        activeQuery = new Storage.Query
+        {
+            SearchText = Query,
+            Author = Mine ? Game.SteamId : ByAuthor,
+            SubscribedOnly = Subscribed,
+            TagsRequired = { "game" }
+        };
+        // "Mine" is its own order. Keep the previous ranking for when the user switches back.
+        if ( !Mine ) activeQuery.SortOrder = Sort ?? Storage.SortOrder.RankedByTextSearch;
+        activeQuery.TagsRequired.UnionWith( Tags );
+        page = null;
         Found = new();
         loading = false;
 
@@ -187,16 +232,16 @@
 
     async Task More()
     {
-        if ( loading || pages is not { HasMore: true } search ) return;
+        var search = activeQuery;
+        if ( loading || search is null || page?.HasMoreResults() == false ) return;
         loading = true;
 
-        var games = await search.NextAsync();
-
-        // Searched again in the meantime
-        if ( search != pages ) return;
+        var next = await (page is null ? search.Run() : page.GetNextResults());
+        if ( search != activeQuery || !IsValid ) return;
+        page = next;
 
         var shown = Found.Select( x => x.Id ).ToHashSet();
-        Found.AddRange( games.Where( x => shown.Add( x.Id ) ) );
+        Found.AddRange( next.Items.Where( x => shown.Add( x.Id ) ) );
         loading = false;
 
         StateHasChanged();
@@ -220,11 +265,21 @@
         Search();
     }
 
-    void SetSort( Storage.SortOrder? sort )
-    {
-        if ( Sort == sort ) return;
+    bool IsOn( Order order ) => order.Mine == Mine && order.Subscribed == Subscribed && (Mine || Subscribed || order.Sort == Sort);
 
-        Sort = sort;
+    void Pick( Order order )
+    {
+        if ( IsOn( order ) ) return;
+
+        Mine = order.Mine;
+        Subscribed = order.Subscribed;
+
+        // Your own games aren't someone else's
+        if ( Mine ) ClearAuthorFilter();
+
+        // Yours and your subscriptions keep the order that was picked, for when it's gone back to
+        if ( !Mine && !Subscribed ) Sort = order.Sort;
+
         Search();
     }
 
@@ -234,16 +289,24 @@
         Search();
     }
 
-    void ToggleMine()
+    void ClearAuthor()
     {
-        Mine = !Mine;
+        ClearAuthorFilter();
         Search();
+    }
+
+    void ClearAuthorFilter()
+    {
+        ByAuthor = default;
+        ByName = null;
     }
 
     void ClearAll()
     {
         Tags.Clear();
         Mine = false;
+        Subscribed = false;
+        ClearAuthorFilter();
 
         // Clearing a search searches again itself
         var searched = Query is not null;
@@ -258,5 +321,5 @@
         gridFade.Apply( Grid );
     }
 
-    protected override int ShownHash() => HashCode.Combine( Found, Found.Count, loading, Query, Sort, Mine, MenuHelpers.HashOf( Tags ) );
+    protected override int ShownHash() => HashCode.Combine( Found, Found.Count, loading, Query, Sort, HashCode.Combine( Mine, Subscribed, ByAuthor ), MenuHelpers.HashOf( Tags ) );
 }

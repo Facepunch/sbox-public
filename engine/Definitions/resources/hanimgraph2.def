@@ -7,7 +7,14 @@ native class CGraphBuilder as NativeEngine.AnimationGraphBuilder
 	static AnimationGraphBuilder Create(); [new]
 	void DeleteThis(); [delete]
 	string GetErrorString();
-	CUtlBuffer Compile( int rootNodeIndex, string model, string variation );
+	inline byte[] Compile( int rootNodeIndex, string model, string variation )
+	{
+		CUtlBuffer buffer;
+		if ( !self->Compile( rootNodeIndex, model, variation, buffer ) )
+			return {};
+
+		return InteropBytes::TakeBuffer( buffer );
+	}
 	int AddAnimation( string path, Guid guid );
 	int AddReferencedGraph( string path, Guid guid, string variation );
 
@@ -62,7 +69,7 @@ native class CGraphBuilder as NativeEngine.AnimationGraphBuilder
 
 	inline void AddParameterOption( string option )
 	{
-		self->Resource().m_parameters.Tail().m_options.AddToTail( CUtlString( option ) );
+		self->Resource().m_parameters.Tail().m_options.AddToTail( option );
 	}
 
 	inline void AddVirtualParameter( string name, int index )

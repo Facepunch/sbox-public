@@ -22,6 +22,25 @@ public partial class TextEntry : BaseControl
 	public override bool SupportsMultiEdit => true;
 
 	/// <summary>
+	/// Give text area properties the full width of the property sheet.
+	/// </summary>
+	public override bool IsWideMode => HasClass( "property-textarea" );
+
+	/// <summary>
+	/// Apply the multiline settings when this entry is bound to a text area property.
+	/// </summary>
+	public override void Rebuild()
+	{
+		base.Rebuild();
+
+		var isTextArea = Property?.HasAttribute<TextAreaAttribute>() == true;
+		if ( isTextArea == HasClass( "property-textarea" ) ) return;
+
+		Multiline = isTextArea;
+		SetClass( "property-textarea", isTextArea );
+	}
+
+	/// <summary>
 	/// Called when the text of this text entry is changed.
 	/// </summary>
 	[Parameter] public Action<string> OnTextEdited { get; set; }
@@ -270,9 +289,28 @@ public partial class TextEntry : BaseControl
 	/// </summary>
 	WhiteSpace LabelWhiteSpace => _multiline ? WhiteSpace.PreWrap : WhiteSpace.Pre;
 
-	public override void OnPaste( string text )
+	/// <inheritdoc/>
+	protected override void OnPaste( PasteEvent e )
+	{
+		if ( !CanEdit || string.IsNullOrEmpty( e.ClipboardValue ) ) return;
+
+		InsertText( e.ClipboardValue );
+		e.StopPropagation();
+	}
+
+	/// <summary>
+	/// Inserts text at the caret, replacing the selection.
+	/// </summary>
+	[Obsolete( "Call InsertText to insert text, or override OnPaste(PasteEvent) to handle clipboard events." )]
+	public override void OnPaste( string text ) => InsertText( text );
+
+	/// <summary>
+	/// Inserts text at the caret, replacing the selection. Read-only and disabled entries ignore the call.
+	/// </summary>
+	public virtual void InsertText( string text )
 	{
 		if ( !CanEdit ) return;
+
 		SetImePreview( "" );
 		var start = Label.HasSelection() ? Math.Min( Label.SelectionStart, Label.SelectionEnd ) : CaretPosition;
 		var end = Label.HasSelection() ? Math.Max( Label.SelectionStart, Label.SelectionEnd ) : start;
@@ -289,11 +327,17 @@ public partial class TextEntry : BaseControl
 		var accepted = new System.Text.StringBuilder();
 		foreach ( var rune in (text ?? "").EnumerateRunes() )
 		{
-			var character = rune.ToString();
-			if ( character.Length == 1 ? !CanEnterCharacter( character[0] ) : !CanEnterPair( character ) ) continue;
-			if ( Numeric && !CanEnterNumericCharacter( character[0], context ) ) continue;
+			if ( !rune.IsBmp )
+			{
+				if ( CanEnterPair( rune.ToString() ) ) accepted.Append( rune );
+				continue;
+			}
+
+			var character = (char)rune.Value;
+			if ( !CanEnterCharacter( character ) ) continue;
+			if ( Numeric && !CanEnterNumericCharacter( character, context ) ) continue;
 			accepted.Append( character );
-			if ( Numeric && !char.IsDigit( character[0] ) ) context += character;
+			if ( Numeric && !char.IsDigit( character ) ) context += character;
 		}
 
 		var insertion = accepted.ToString();
@@ -844,10 +888,7 @@ public partial class TextEntry : BaseControl
 			// to the edge rather than hanging outside the box
 			var visible = Box.RectInner;
 
-			caret.Left = MathF.Max( caret.Left, visible.Left );
-			caret.Top = MathF.Max( caret.Top, visible.Top );
-			caret.Right = MathF.Min( caret.Right, visible.Right );
-			caret.Bottom = MathF.Min( caret.Bottom, visible.Bottom );
+			caret = Rect.Intersect( caret, visible );
 
 			if ( caret.Width > 0 && caret.Height > 0 )
 			{
@@ -866,6 +907,13 @@ public partial class TextEntry : BaseControl
 			}
 		}
 
+	}
+
+	internal override bool TryGetDrawKey( out DrawKey key )
+	{
+		// Unfocused with nothing being dragged over it, it draws nothing; focused, its caret blinks
+		key = default;
+		return IsDrawnBy( typeof( TextEntry ) ) && !HasFocus && !(DropCaretPosition >= 0 && CanEdit);
 	}
 
 	void RealtimeEmojiReplace()

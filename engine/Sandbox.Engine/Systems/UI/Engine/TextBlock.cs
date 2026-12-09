@@ -100,7 +100,7 @@ internal sealed partial class TextBlock : IDisposable
 	Margin TextureMargin;
 
 
-	Dictionary<int, Vector2> SizeCache = new Dictionary<int, Vector2>();
+	Dictionary<(float Width, float Height), Vector2> SizeCache = new();
 	Vector2? MinContentSize;
 	(float Width, Vector2 Size)? MinContentAtWidth;
 
@@ -121,28 +121,22 @@ internal sealed partial class TextBlock : IDisposable
 		if ( !float.IsNaN( width ) ) width = width.CeilToInt();
 		if ( !float.IsNaN( height ) ) height = height.CeilToInt();
 
-		// Height only matters when text-overflow clips to it
-		var hash = HashCode.Combine( (int)width, TextOverflow != TextOverflow.None ? (int)height : 0 );
-		if ( SizeCache.TryGetValue( hash, out var size ) )
+		// Keep an unconstrained dimension (NaN) distinct from zero. Height only matters for text-overflow.
+		var key = (width, TextOverflow != TextOverflow.None ? height : float.NaN);
+		if ( SizeCache.TryGetValue( key, out var size ) )
 			return size;
 
-		Block.MaxWidth = float.IsNaN( width ) ? null : (width + 1);
-
-		if ( TextOverflow != TextOverflow.None )
-		{
-			Block.MaxHeight = float.IsNaN( height ) ? null : (height + 1);
-		}
+		Block.MaxWidth = float.IsNaN( width ) ? null : width + 1;
+		Block.MaxHeight = TextOverflow != TextOverflow.None && !float.IsNaN( height ) ? height + 1 : null;
 
 		var measuredHeight = Block.MeasuredHeight;
 
 		// The paragraph gives a trailing newline's empty line no height, but the caret can sit on it
 		if ( EndsWithNewline && Block.Lines.Count > 0 ) measuredHeight += Block.Lines[^1].Height;
 
-		var s = new Vector2( Block.MeasuredWidth.CeilToInt(), measuredHeight.CeilToInt() );
-
-		SizeCache[hash] = s;
-
-		return s;
+		size = new Vector2( Block.MeasuredWidth.CeilToInt(), measuredHeight.CeilToInt() );
+		SizeCache[key] = size;
+		return size;
 	}
 
 	/// <summary>
@@ -206,6 +200,55 @@ internal sealed partial class TextBlock : IDisposable
 		}
 
 		painter.Glyphs( Instances, blendMode, HasGradient ? GradientInfo : default );
+	}
+
+	/// <summary>
+	/// What <see cref="Draw"/> draws from, beyond the style, opacity and blend mode it's given: the laid out block, where
+	/// it's placed and the selection. Equal keys draw the same glyphs. False while the block is still waiting on its size.
+	/// </summary>
+	internal bool TryGetDrawKey( Rect textrect, out Panel.DrawKey key )
+	{
+		key = default;
+		if ( BlockSize == default && !string.IsNullOrEmpty( Text ) ) return false;
+		if ( !ui_rendertext || Block is null || BlockSize == 0 || Text.Length == 0 ) return true;
+
+		key = new Panel.DrawKey( Block, Block.LayoutVersion, textrect, GetOptions() );
+		return true;
+	}
+
+	/// <summary>
+	/// Whether <see cref="TryGetDrawKey"/> would give <paramref name="drawn"/>, a key naming a block, without building one.
+	/// </summary>
+	internal bool DrawKeyHolds( Rect textrect, in Panel.DrawKey drawn )
+	{
+		if ( !ReferenceEquals( drawn.Source, Block ) || Block is null ) return false;
+		if ( BlockSize == 0 || !ui_rendertext || string.IsNullOrEmpty( Text ) ) return false;
+		return drawn.Version == Block.LayoutVersion && drawn.Rect == textrect && OptionsAre( drawn.Options );
+	}
+
+	/// <summary>
+	/// Whether <see cref="GetOptions"/> would give <paramref name="options"/>.
+	/// </summary>
+	bool OptionsAre( in GpuFontText.Options options )
+	{
+		if ( options.Aliased != (Smooth == FontSmooth.Never) || options.HasGradient != HasGradient || options.SelectionColor != SelectionColor )
+			return false;
+
+		var selectionStart = -1;
+		var selectionEnd = -1;
+		if ( ShouldDrawSelection && (SelectionStart > 0 || SelectionEnd > 0) )
+		{
+			selectionStart = CaretToCodePointIndex( SelectionStart );
+			selectionEnd = CaretToCodePointIndex( SelectionEnd );
+		}
+
+		var expected = GpuFontText.Options.Default;
+		expected.Aliased = options.Aliased;
+		expected.SelectionColor = options.SelectionColor;
+		expected.HasGradient = options.HasGradient;
+		expected.SelectionStart = selectionStart;
+		expected.SelectionEnd = selectionEnd;
+		return expected == options;
 	}
 
 	/// <summary>
@@ -296,7 +339,7 @@ internal sealed partial class TextBlock : IDisposable
 	/// </summary>
 	internal Rect? GetInkRect( Styles currentStyle, Rect textrect )
 	{
-		if ( Block is null || needsLayout || Block.LayoutVersion != measuredLayoutVersion ) return null;
+		if ( Block is null || NeedsFinalLayout ) return null;
 
 		textrect = GetAlignedRect( currentStyle, textrect );
 		textrect.Size = textureSize;
@@ -603,6 +646,9 @@ internal sealed partial class TextBlock : IDisposable
 	bool needsLayout = true;
 	Vector2 textureSize;
 
+	// Measuring at a trial width can change the paragraph's lines even when its final box stays the same size.
+	internal bool NeedsFinalLayout => needsLayout || Block.LayoutVersion != measuredLayoutVersion;
+
 	/// <summary>
 	/// Called on layout. We should decide here if we actually need to re-lay the text out
 	/// </summary>
@@ -627,8 +673,9 @@ internal sealed partial class TextBlock : IDisposable
 		if ( Text.Length == 0 )
 			return;
 
-		if ( needsLayout )
+		if ( NeedsFinalLayout )
 		{
+			// Invalidate already dirties the text mask when the text, style or final size changes.
 			Relayout( width, height );
 			needsLayout = false;
 		}
@@ -647,6 +694,7 @@ internal sealed partial class TextBlock : IDisposable
 		else
 		{
 			Block.MaxWidth = IsInlineParagraph ? _inlineWidth : WhiteSpace is UI.WhiteSpace.NoWrap or UI.WhiteSpace.Pre ? null : (maxwidth.CeilToInt() + 1);
+			Block.MaxHeight = null;
 		}
 
 		int width = Block.MeasuredWidth.CeilToInt().Clamp( 2, 4096 );

@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/aviator_helmet/aviator_helmet.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

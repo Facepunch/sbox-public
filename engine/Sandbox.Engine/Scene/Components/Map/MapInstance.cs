@@ -1,5 +1,4 @@
 ﻿using Facepunch.ActionGraphs;
-using NativeEngine;
 using Sandbox.Clutter;
 using Sentry;
 using System.Text.Json.Nodes;
@@ -67,6 +66,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 	string loadedMapName;
 	Action releaseMapRequirement;
 	IDisposable _systemOverridesScope;
+	BakedLightmap _mapLightmap;
 
 	/// <summary>
 	/// The VPK joining clients mount before applying the scene snapshot.
@@ -133,7 +133,16 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		}
 	}
 
-	protected override Task OnLoad( LoadingContext context ) => Active ? LoadMapAsync( context ) : Task.CompletedTask;
+	protected override async Task OnLoad( LoadingContext context )
+	{
+		if ( !Active ) return;
+
+		if ( !await LoadMapAsync( context ) && !string.IsNullOrWhiteSpace( MapName ) && loadedMapName == MapName && !Scene.IsEditor )
+		{
+			// can't play without the map, sorry!
+			throw new SceneLoadException( $"Failed to load map: {MapName}" );
+		}
+	}
 
 	/// <summary>
 	/// Unload the current map.
@@ -159,6 +168,9 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		_systemOverridesScope?.Dispose();
 		_systemOverridesScope = null;
 
+		if ( _mapLightmap is not null && Scene?.Lightmap == _mapLightmap ) Scene.Lightmap = null;
+		_mapLightmap = null;
+
 		if ( GameObject.IsValid() && GameObject.Children is not null )
 		{
 			foreach ( var child in GameObject.Children )
@@ -180,7 +192,6 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		if ( hadMap )
 		{
 			OnMapUnloaded?.InvokeWithWarning();
-			g_pWorldRendererMgr.ServiceWorldRequests();
 		}
 
 		SceneMap.OnMapUpdated -= OnMapUpdated;
@@ -227,6 +238,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		using var request = new CancellationTokenSource();
 		pendingLoad = request;
 		var token = request.Token;
+		var owner = GameObject;
 		var snapshotContent = Networking.IsClient || (Scene?.IsLoadingSnapshot ?? false);
 		Action release = null;
 		bool acquired = false;
@@ -236,7 +248,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 			await mapLoadSemaphore.WaitAsync( token );
 			acquired = true;
 			_loadingSnapshotContent = snapshotContent;
-			GameObject.Flags |= GameObjectFlags.Loading;
+			owner.BeginLoading();
 
 			var map = await MapReference.ResolveAsync( mapName );
 			token.ThrowIfCancellationRequested();
@@ -288,7 +300,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 			if ( acquired )
 			{
 				_loadingSnapshotContent = false;
-				if ( GameObject.IsValid() ) GameObject.Flags &= ~GameObjectFlags.Loading;
+				owner?.EndLoading();
 				mapLoadSemaphore.Release();
 			}
 
@@ -300,8 +312,17 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		}
 	}
 
+	static readonly ProfileScope CpuLoadWorld = new( "MapInstance.LoadWorld" );
+	static readonly ProfileScope CpuPhysics = new( "MapInstance.LoadPhysics" );
+	static readonly ProfileScope CpuCollision = new( "MapInstance.AddCollision" );
+	static readonly ProfileScope CpuMapScene = new( "MapInstance.LoadMapScene" );
+	static readonly ProfileScope CpuReadMapScene = new( "MapInstance.ReadMapScene" );
+	static readonly ProfileScope CpuNetworkSpawn = new( "MapInstance.NetworkSpawn" );
+	static readonly ProfileScope CpuSystemOverrides = new( "MapInstance.ApplySystemOverrides" );
+
 	bool LoadWorld( string vpk )
 	{
+		using var cpu = CpuLoadWorld.Start();
 		var loader = new MapComponentMapLoader( this, NoOrigin ? 0 : WorldPosition );
 		loadedMap = new SceneMap( loader.World, vpk, loader );
 		if ( !loadedMap.IsValid() )
@@ -313,7 +334,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		}
 
 		var path = $"{loadedMap.MapFolder}/world_physics.vphys";
-		Physics = PhysicsGroupDescription.Load( path );
+		using ( CpuPhysics.Start() ) Physics = PhysicsGroupDescription.Load( path );
 		if ( Physics is null )
 		{
 			Log.Warning( $"Couldn't find map physics: '{path}'" );
@@ -330,7 +351,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		_mapPhysics.SetParent( GameObject, NoOrigin );
 		Collider = _mapPhysics.Components.Create<MapCollider>();
 		Collider.SetDeterministicId( $"{key}.MapCollider".ToGuid() );
-		AddCollision();
+		using ( CpuCollision.Start() ) AddCollision();
 		return true;
 	}
 
@@ -345,7 +366,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 
 		foreach ( var cubemap in Scene.GetAllComponents<EnvmapProbe>() )
 		{
-			if ( cubemap.IsValid() )
+			if ( cubemap.IsValid() && cubemap.Mode == EnvmapProbe.EnvmapProbeMode.Realtime )
 			{
 				cubemap.Dirty = true;
 			}
@@ -354,7 +375,9 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 
 	private bool LoadMapSceneGameObjects( string mapName, string path )
 	{
-		var sceneFile = SceneFile.Load( path ) ?? Game.Resources.LoadRawGameResource( path ) as SceneFile;
+		using var cpu = CpuMapScene.Start();
+		SceneFile sceneFile;
+		using ( CpuReadMapScene.Start() ) sceneFile = SceneFile.Load( path ) ?? Game.Resources.LoadRawGameResource( path ) as SceneFile;
 		if ( sceneFile is null ) return false;
 
 		using var optionsScope = ActionGraph.PushSerializationOptions( sceneFile.SerializationOptions with { ForceUpdateCached = Scene.IsEditor } );
@@ -362,6 +385,10 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		// Set up a blob context to resolve binary data in the map scene.
 		using var blobs = BlobDataSerializer.Load( sceneFile.BinaryData, path );
 		using var batchGroup = CallbackBatch.Batch();
+
+		// The editor saves Scene.Lightmap into the host scene, so the map's bake only applies in game
+		if ( !Scene.IsEditor && Scene.Lightmap is null )
+			_mapLightmap = BakedLightmap.Deserialize( Scene, sceneFile.SceneProperties?["Lightmap"] as JsonObject );
 
 		foreach ( var json in sceneFile.GameObjects )
 		{
@@ -382,15 +409,22 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 				continue;
 			}
 
+			using var spawn = CpuNetworkSpawn.Start();
 			if ( go.NetworkMode == NetworkMode.Object )
 			{
 				go.NetworkSpawn();
+			}
+			else if ( go.NetworkMode == NetworkMode.Snapshot )
+			{
+				// Map content loads after the scene's recursive network spawn.
+				go.NetworkSpawnRecursive( null );
 			}
 		}
 
 		// Apply scene-level GameObjectSystems data (e.g. painted clutter) to the host scene.
 		if ( sceneFile.SceneProperties?["GameObjectSystems"] is { } systemsNode )
 		{
+			using var overrides = CpuSystemOverrides.Start();
 			_systemOverridesScope = Scene.ApplyTransientGameObjectSystemOverrides( systemsNode );
 
 			if ( !NoOrigin
@@ -476,9 +510,9 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 	}
 
 	/// <summary>
-	/// Get the PVS of the loaded map
+	/// The loaded map, whose visibility culls what's sent to each connection; null when none is loaded.
 	/// </summary>
-	internal IPVS GetNetworkPvs() => loadedMap?.PVS ?? default;
+	internal SceneMap GetNetworkMap() => loadedMap;
 }
 
 file class MapComponentMapLoader( MapInstance map, Vector3 origin ) : SceneMapLoader( map.Scene.SceneWorld, map.Scene.PhysicsWorld, origin )

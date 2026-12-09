@@ -1,3 +1,4 @@
+using Sandbox.ContentBuild;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -22,6 +23,13 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 	private const int MaxParallelDownloads = 32;
 	private const int MaxDownloadAttempts = 3;
 	private const int MaxManifestLookbackCommits = 128;
+
+	/// <summary>
+	/// How long a download may go without receiving a byte before it's abandoned and retried.
+	/// <see cref="HttpClient.Timeout"/> stops applying once the response headers arrive, so without this
+	/// a connection that stalls mid-body holds its download slot forever.
+	/// </summary>
+	private static readonly TimeSpan ReadStallTimeout = TimeSpan.FromSeconds( 30 );
 
 	/// <summary>
 	/// Size and modification time of every file verified against its manifest hash on the last run.
@@ -108,7 +116,9 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 			}
 
 			var repoRoot = Path.TrimEndingDirectorySeparator( Path.GetFullPath( Directory.GetCurrentDirectory() ) );
-			return DownloadArtifacts( httpClient, manifest, repoRoot, IsWanted );
+			// A binaries-only restore touches no compiled assets
+			var recorded = nativeBinariesOnly ? [] : ContentRoots.RecordedOutputs( Path.Combine( repoRoot, "game" ) );
+			return DownloadArtifacts( httpClient, manifest, repoRoot, IsWanted, recorded );
 		}
 		catch ( AggregateException ex )
 		{
@@ -135,10 +145,24 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 			return true;
 
 		return (nativeBinariesOnly && artifactPath.StartsWith( "game/bin/", StringComparison.OrdinalIgnoreCase ))
-			|| (shadersOnly && artifactPath.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase ));
+			|| (shadersOnly && artifactPath.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase ) && HasSource( artifactPath ));
 	}
 
-	private static ExitCode DownloadArtifacts( HttpClient httpClient, ArtifactManifest manifest, string repoRoot, Func<string, bool> isWanted )
+	/// <summary>
+	/// Whether a seeded shader's <c>.shader</c> is in this checkout. One deleted since the build was published (a shader only
+	/// a Slang module describes now) mustn't come back as a stale <c>.shader_c</c>: materials of it would compile against
+	/// that, and the engine would take it for the shader.
+	/// </summary>
+	private static bool HasSource( string artifactPath )
+	{
+		var stem = artifactPath.EndsWith( ".gpudriven.shader_c", StringComparison.OrdinalIgnoreCase )
+			? artifactPath[..^".gpudriven.shader_c".Length]
+			: artifactPath[..^".shader_c".Length];
+		return File.Exists( Path.Combine( Directory.GetCurrentDirectory(), stem + ".shader" ) );
+	}
+
+	/// <param name="recorded">Compiled files a content build has a record of, which it keeps current itself.</param>
+	private static ExitCode DownloadArtifacts( HttpClient httpClient, ArtifactManifest manifest, string repoRoot, Func<string, bool> isWanted, HashSet<string> recorded )
 	{
 		if ( manifest.Files.Any( entry => entry is null || string.IsNullOrWhiteSpace( entry.Path ) || string.IsNullOrWhiteSpace( entry.Sha256 ) ) )
 		{
@@ -152,6 +176,7 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 		var progress = new DownloadProgress();
 		var skippedCount = 0;
 		var cachedCount = 0;
+		var compiledCount = 0;
 		var checkedCount = 0;
 		var knownState = LoadState( repoRoot );
 		var newState = new ConcurrentDictionary<string, ArtifactStateEntry>( StringComparer.OrdinalIgnoreCase );
@@ -191,10 +216,37 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 					return;
 				}
 
+				// The content build that recorded it compiles it again when its sources change; another build of it would
+				// only look modified to it. No state, so once nothing records it the next run checks it against the manifest.
+				if ( recorded.Contains( destination ) && File.Exists( destination ) )
+				{
+					Interlocked.Increment( ref compiledCount );
+					Interlocked.Increment( ref skippedCount );
+					return;
+				}
+
+				// Changed since this restore wrote it
+				if ( known is not null && IsCompiledShader( artifactPath, destination, known ) )
+				{
+					newState[entry.Path] = known;
+					Interlocked.Increment( ref compiledCount );
+					Interlocked.Increment( ref skippedCount );
+					return;
+				}
+
 				if ( FileMatchesHash( destination, entry.Sha256, message => progress.Messages.Enqueue( (true, message) ) )
 					&& (entry.Size <= 0 || new FileInfo( destination ).Length == entry.Size) )
 				{
 					newState[entry.Path] = Snapshot( entry, destination );
+					Interlocked.Increment( ref skippedCount );
+					return;
+				}
+
+				// Nothing says who wrote it (first run, or the state was lost) and it isn't the published build
+				if ( known is null && IsCompiledShader( artifactPath, destination, null ) )
+				{
+					newState[entry.Path] = NotRestored( entry );
+					Interlocked.Increment( ref compiledCount );
 					Interlocked.Increment( ref skippedCount );
 					return;
 				}
@@ -215,6 +267,8 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 		}
 		ReportMessages();
 		checking.GetAwaiter().GetResult();
+		if ( compiledCount > 0 )
+			Log.Detail( $"Kept {compiledCount} compiled file(s) the content build or shader compiler keeps current." );
 
 		if ( pending.IsEmpty )
 		{
@@ -460,8 +514,9 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 			using ( var fileStream = File.Open( temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None ) )
 			{
 				var buffer = new byte[81920];
+				using var stall = new CancellationTokenSource();
 				int read;
-				while ( (read = downloadStream.Read( buffer, 0, buffer.Length )) > 0 )
+				while ( (read = ReadWithStallTimeout( downloadStream, buffer, stall, hash )) > 0 )
 				{
 					onBytes( read );
 					fileStream.Write( buffer, 0, read );
@@ -483,6 +538,23 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 		finally
 		{
 			DeleteIfExists( temporary, message => progress.Messages.Enqueue( (true, message) ) );
+		}
+	}
+
+	/// <summary>
+	/// Reads the next chunk, failing with a <see cref="TimeoutException"/> if nothing arrives within <see cref="ReadStallTimeout"/>.
+	/// The same <paramref name="stall"/> source is rearmed for every read of a download, so the window restarts with each chunk.
+	/// </summary>
+	private static int ReadWithStallTimeout( Stream stream, byte[] buffer, CancellationTokenSource stall, string hash )
+	{
+		stall.CancelAfter( ReadStallTimeout );
+		try
+		{
+			return stream.ReadAsync( buffer, stall.Token ).AsTask().GetAwaiter().GetResult();
+		}
+		catch ( OperationCanceledException ) when ( stall.IsCancellationRequested )
+		{
+			throw new TimeoutException( $"No data received for {ReadStallTimeout.TotalSeconds:0}s while downloading artifact {hash}." );
 		}
 	}
 
@@ -568,6 +640,20 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 		return info.LastWriteTimeUtc.Ticks == known.ModifiedTicks;
 	}
 
+	/// <summary>
+	/// A compiled shader this restore didn't leave as it is: the shader compiler wrote it, and compiles it again whenever
+	/// it doesn't match its source, so it stays. Anything else compiled that no content build records has nothing to
+	/// keep it current but this restore.
+	/// </summary>
+	private static bool IsCompiledShader( string artifactPath, string destination, ArtifactStateEntry known )
+	{
+		if ( !artifactPath.EndsWith( ".shader_c", StringComparison.OrdinalIgnoreCase ) )
+			return false;
+
+		var info = new FileInfo( destination );
+		return info.Exists && (known is null || info.Length != known.Size || info.LastWriteTimeUtc.Ticks != known.ModifiedTicks);
+	}
+
 	private static ArtifactStateEntry Snapshot( ArtifactFileInfo entry, string destination )
 	{
 		var info = new FileInfo( destination );
@@ -579,6 +665,11 @@ internal class DownloadPublicArtifacts( bool nativeBinariesOnly = false, bool sh
 			ModifiedTicks = info.LastWriteTimeUtc.Ticks
 		};
 	}
+
+	/// <summary>
+	/// State for a file this restore didn't write: no file has its size, so later runs keep it without hashing it.
+	/// </summary>
+	private static ArtifactStateEntry NotRestored( ArtifactFileInfo entry ) => new() { Path = entry.Path, Sha256 = entry.Sha256, Size = -1 };
 
 	private static void SaveState( string repoRoot, string commit, IEnumerable<ArtifactStateEntry> entries )
 	{

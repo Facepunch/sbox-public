@@ -1,0 +1,54 @@
+#ifndef UI_GAMMA_HLSL
+#define UI_GAMMA_HLSL
+
+#include "sbox/math.slangh"
+
+// Gamma blending expects sRGB-encoded output. D_BLENDMODE 3 textures are premultiplied in sRGB and stay encoded through
+// blending.
+
+bool g_bUIGammaOutput < Attribute( "UIGammaOutput" ); Default( 0 ); >;
+
+// Float UI targets store gamma-encoded values when gamma blending is enabled.
+bool g_bUIFrameGrabEncoded < Attribute( "UIFrameGrabEncoded" ); Default( 0 ); >;
+
+// Panel layers use 8-bit sRGB targets, so sampling their frame grabs decodes the colour.
+bool g_bUIInPanelLayer < Attribute( "UIInPanelLayer" ); Default( 0 ); >;
+
+// HDR highlights can saturate a partly covered edge at the swapchain. Use geometric coverage here so material opacity
+// does not dim HDR highlights.
+float4 UISoftenHdrEdges( float4 vColor, float flCoverage )
+{
+	float3 vSdr = min( vColor.rgb, 1.0 );
+	vColor.rgb = lerp( vSdr, vColor.rgb, smoothstep( 0.8, 1.0, flCoverage ) );
+	return vColor;
+}
+
+float4 UIEncodeOutput( float4 vColor )
+{
+	if ( g_bUIGammaOutput )
+	{
+		vColor.rgb = SrgbLinearToGamma( vColor.rgb );
+	}
+
+	return vColor;
+}
+
+// In gamma mode, mix authored colours in sRGB to match the blend unit.
+float3 UIDecodeColor( float3 vColor )
+{
+	return g_bUIGammaOutput ? vColor : SrgbGammaToLinear( vColor );
+}
+
+// Raw sRGB premultiplied texel -> the working space for premultiplied content. Decoding to linear has to happen
+// on the straight color, so unpremultiply, decode, premultiply again.
+float4 UIPremultipliedTexel( float4 vTexel )
+{
+	if ( g_bUIGammaOutput )
+		return vTexel;
+
+	float flAlpha = max( vTexel.a, 0.0001 );
+	vTexel.rgb = SrgbGammaToLinear( vTexel.rgb / flAlpha ) * flAlpha;
+	return vTexel;
+}
+
+#endif

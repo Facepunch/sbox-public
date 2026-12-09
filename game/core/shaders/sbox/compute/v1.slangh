@@ -1,0 +1,10 @@
+// import sbox.compute.v1: what a compute module sees (docs/reference/borealis-standalone-modules.md). The compiler includes it
+// in place of the import (PassSyntax); a module never includes it itself.
+#ifndef SBOX_COMPUTE_V1_SLANGH
+#define SBOX_COMPUTE_V1_SLANGH
+
+#include "sbox/system.slangh"
+#include "sbox/view.slangh"
+#include "sbox/math.slangh"
+
+#endif

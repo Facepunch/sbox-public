@@ -5,16 +5,17 @@ using Sandbox.UI;
 [Icon( "air" )]
 [ClassName( "emittertool" )]
 [Group( "#tool.group.building" )]
-public sealed class EmitterTool : ToolMode
+public sealed class EmitterTool : EntityPlacementTool<EmitterEntity>
 {
+	private const string DefaultBaseDef = "entities/emitter/sprinkler.smemit";
+
 	public override bool UseSnapGrid => true;
-	public override IEnumerable<string> TraceIgnoreTags => IgnoreConstraintTags;
 
 	/// <summary>
 	/// The physical emitter body to spawn (model + physics).
 	/// </summary>
 	[Property, ResourceSelect( Extension = "smemit", AllowPackages = true ), Title( "#tool.setting.base" ), Description( "#tool.setting.emittertool.basedef.description" )]
-	public string BaseDef { get; set; } = "entities/emitter/basic.smemit";
+	public string BaseDef { get; set; } = DefaultBaseDef;
 
 	/// <summary>
 	/// The particle/VFX effect the emitter will produce.
@@ -22,14 +23,35 @@ public sealed class EmitterTool : ToolMode
 	[Property, ResourceSelect( Extension = "semit", AllowPackages = true ), Title( "#tool.setting.effect" ), Description( "#tool.setting.emittertool.effectdef.description" )]
 	public string EffectDef { get; set; } = "entities/particles/sparks.semit";
 
+	[Property, Title( "#entity.property.mode" ), Description( "#entity.description.mode" )]
+	public EmitMode Mode { get; set; } = EmitMode.Toggle;
+
+	[Property, Title( "#entity.property.toggleinput" ), Description( "#entity.description.toggleinput" ), Group( "#entity.group.input" )]
+	public ClientInput ToggleInput { get; set; }
+
+	[Property, Title( "#entity.property.holdinput" ), Description( "#entity.description.holdinput" ), Group( "#entity.group.input" )]
+	public ClientInput HoldInput { get; set; }
+
+	[Property, Title( "#entity.property.manualon" ), Description( "#entity.description.manualon" )]
+	public bool ManualOn { get; set; }
+
 	public override string Description => "#tool.hint.emittertool.description";
+
+	protected override void OnEnabled()
+	{
+		base.OnEnabled();
+
+		if ( string.Equals( BaseDef, "entities/emitter/basic.smemit", StringComparison.OrdinalIgnoreCase )
+			&& ResourceLibrary.Get<ScriptedEmitterModel>( BaseDef ) is null )
+			BaseDef = DefaultBaseDef;
+	}
 
 	protected override void OnStart()
 	{
 		base.OnStart();
 
-		RegisterAction( ToolInput.Primary, () => "#tool.hint.emittertool.place", OnPlace );
-		RegisterAction( ToolInput.Secondary, () => "#tool.hint.emittertool.place_no_weld", OnPlaceNoWeld );
+		RegisterPlacementAction( ToolInput.Primary, "#tool.hint.emittertool.place", OnPlace );
+		RegisterPlacementAction( ToolInput.Secondary, "#tool.hint.emittertool.place_no_weld", OnPlaceNoWeld );
 	}
 
 	void OnPlace()
@@ -45,7 +67,7 @@ public sealed class EmitterTool : ToolMode
 		placementTrans.Rotation = pos.Rotation;
 
 		var effectDef = ResourceLibrary.Get<ScriptedEmitter>( EffectDef );
-		Spawn( select, baseDef.Prefab, effectDef, placementTrans, false );
+		Spawn( select, baseDef.Prefab, effectDef, placementTrans, false, Input.Down( "run" ), WriteConfiguration<EmitterEntity>() );
 		ShootEffects( select );
 	}
 
@@ -62,17 +84,18 @@ public sealed class EmitterTool : ToolMode
 		placementTrans.Rotation = pos.Rotation;
 
 		var effectDef = ResourceLibrary.Get<ScriptedEmitter>( EffectDef );
-		Spawn( select, baseDef.Prefab, effectDef, placementTrans, true );
+		Spawn( select, baseDef.Prefab, effectDef, placementTrans, true, Input.Down( "run" ), WriteConfiguration<EmitterEntity>() );
 		ShootEffects( select );
 	}
 
-	public override void OnControl()
+	protected override void CopyPlacementSettings( EmitterEntity entity )
 	{
-		base.OnControl();
+		BaseDef = FindDefinition<ScriptedEmitterModel>( entity, x => x.Prefab ) ?? BaseDef;
+		if ( entity.Emitter is { } effect ) EffectDef = effect.ResourcePath;
+	}
 
-		var select = TraceSelect();
-		if ( !select.IsValid() ) return;
-
+	protected override void DrawPlacementPreview( SelectionPoint select )
+	{
 		var baseDef = ResourceLibrary.Get<ScriptedEmitterModel>( BaseDef );
 		if ( baseDef == null ) return;
 
@@ -84,10 +107,14 @@ public sealed class EmitterTool : ToolMode
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	public void Spawn( SelectionPoint point, PrefabFile emitterPrefab, ScriptedEmitter effect, Transform tx, bool noWeld )
+	public void Spawn( SelectionPoint point, PrefabFile emitterPrefab, ScriptedEmitter effect, Transform tx, bool noWeld, bool forceNew = false, string configuration = null )
 	{
-		if ( !CanTarget( point ) ) return;
-		if ( !FireToolAction( noWeld ? ToolInput.Secondary : ToolInput.Primary ) ) return;
+		var input = noWeld ? ToolInput.Secondary : ToolInput.Primary;
+		if ( !ShouldPlace( point, forceNew, input, existing =>
+		{
+			if ( effect is not null ) existing.Emitter = effect;
+			ApplyConfiguration( existing, configuration );
+		} ) ) return;
 
 		if ( emitterPrefab == null )
 			return;
@@ -98,6 +125,7 @@ public sealed class EmitterTool : ToolMode
 		go.WorldTransform = tx;
 
 		var emitter = go.GetComponent<EmitterEntity>( true );
+		ApplyConfiguration( emitter, configuration );
 		if ( emitter.IsValid() && effect != null )
 		{
 			emitter.Emitter = effect;
@@ -111,7 +139,7 @@ public sealed class EmitterTool : ToolMode
 		{
 			var joint = go.AddComponent<FixedJoint>();
 			joint.Attachment = Joint.AttachmentMode.LocalFrames;
-			joint.LocalFrame2 = point.GameObject.WorldTransform.WithScale( 1 ).ToLocal( tx );
+			joint.LocalFrame2 = point.GetWeldFrame( tx );
 			joint.LocalFrame1 = new Transform();
 			joint.AngularFrequency = 0;
 			joint.LinearFrequency = 0;
@@ -128,6 +156,6 @@ public sealed class EmitterTool : ToolMode
 
 		CheckContraptionStats( point.GameObject );
 
-		FirePostToolAction( noWeld ? ToolInput.Secondary : ToolInput.Primary );
+		FirePostToolAction( input );
 	}
 }

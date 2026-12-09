@@ -540,10 +540,12 @@ public partial class Package
 		foreach ( var package in EnumerateInstallDependencies() )
 			yield return package;
 
-		// A targeted addon/asset depends on its parent game - except maps
+		// A targeted addon/asset depends on its parent game - except maps and mounts
 		// Bit of a shitty edge case, but we don't want a map to load a second,
-		// DIFFERENT game when loading it in another game like Sandbox 
-		if ( !string.Equals( TypeName, "map", StringComparison.OrdinalIgnoreCase ) )
+		// DIFFERENT game when loading it in another game like Sandbox
+		// A mount's parent is only the game it's play-tested in, its code never references it
+		if ( !string.Equals( TypeName, "map", StringComparison.OrdinalIgnoreCase )
+			&& !string.Equals( TypeName, "mount", StringComparison.OrdinalIgnoreCase ) )
 		{
 			var parent = Info.ParentPackage;
 			if ( TryParseIdentParts( parent, out _ ) )

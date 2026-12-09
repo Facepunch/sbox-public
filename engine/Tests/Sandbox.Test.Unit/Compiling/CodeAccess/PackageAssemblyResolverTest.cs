@@ -71,6 +71,16 @@ public class PackageAssemblyResolverTest
 		resolver.AddAssembly( version2, "package.resolver.versioned" );
 		var newest = resolver.Resolve( version1Name );
 		Assert.AreEqual( new System.Version( 2, 0, 0, 0 ), newest.Name.Version );
+
+		// A versionless lookup after rejoining the first build must use the active package.
+		resolver.AddAssembly( version1, "package.resolver.versioned" );
+		var replay = resolver.Resolve( new AssemblyNameReference( version1Name.Name, new System.Version( 0, 0, 0, 0 ) ) );
+		Assert.AreEqual( version1Name.Version, replay.Name.Version );
+		Assert.IsNotNull( replay.MainModule.GetType( "V1" ) );
+
+		var alternate = Compile( version1Name.Name, "[assembly: System.Reflection.AssemblyVersion( \"1.0.0.0\" )] public sealed class Alternate { }" );
+		resolver.AddAssembly( alternate, version1Name.Name );
+		Assert.IsNotNull( resolver.Resolve( version1Name ).MainModule.GetType( "Alternate" ) );
 	}
 
 	/// <summary>

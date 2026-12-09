@@ -1,0 +1,61 @@
+#ifndef SBOX_DOF_APERTURE_H
+#define SBOX_DOF_APERTURE_H
+
+float4 Aperture < Attribute("Aperture"); >; // Blade count, curvature, rotation, square root of aspect.
+float ApertureArea < Attribute("ApertureArea"); >; // Diaphragm area relative to a unit disc.
+float2 InvDimensions < Attribute("InvDimensions"); >;
+
+float BladeRadius( float angle )
+{
+    float sector = 6.28318531f / Aperture.x;
+    float local = ( frac( ( angle - Aperture.z ) / sector + 0.5f ) - 0.5f ) * sector;
+    return lerp( cos( 0.5f * sector ) / cos( local ), 1.0f, Aperture.y );
+}
+
+float CatCompression( float2 uv, out float2 axis )
+{
+    float2 field = 2.0f * uv - 1.0f;
+    float distance = length( field );
+    float2 fieldPixels = field / InvDimensions;
+    axis = fieldPixels / max( length( fieldPixels ), 1e-5f );
+    return 0.75f * saturate( distance );
+}
+
+// Forward aperture map for the ring gather and inverse map for a scattered sprite.
+float2 ApertureOffset( float2 direction, float angle, float2 uv, out float areaWeight )
+{
+    float blade = BladeRadius( angle );
+    float2 p = direction * blade;
+    p *= float2( Aperture.w, rcp( Aperture.w ) );
+    float2 axis;
+    float compression = CatCompression( uv, axis );
+    float radial = dot( p, axis );
+    // Equal angular steps cover different areas after the diaphragm and cat's-eye transforms.
+    areaWeight = blade * blade * ( radial > 0.0f ? 1.0f - compression : 1.0f )
+        / ( ApertureArea * ( 1.0f - 0.5f * compression ) );
+    return p - axis * max( radial, 0.0f ) * compression;
+}
+
+float ApertureDistance( float2 p, float2 uv, out float area )
+{
+    area = 3.14159265f;
+
+    float2 axis;
+    float compression = CatCompression( uv, axis );
+    p += axis * max( dot( p, axis ), 0.0f ) * compression / ( 1.0f - compression );
+    p *= float2( rcp( Aperture.w ), Aperture.w );
+    area *= ApertureArea * ( 1.0f - 0.5f * compression );
+    return any( p != 0 ) ? length( p ) / BladeRadius( atan2( p.y, p.x ) ) : 0.0f;
+}
+
+float ApertureExtent()
+{
+    return max( Aperture.w, rcp( Aperture.w ) );
+}
+
+struct LensHighlight
+{
+    float4 positionRadius;
+    float4 energy;
+};
+#endif

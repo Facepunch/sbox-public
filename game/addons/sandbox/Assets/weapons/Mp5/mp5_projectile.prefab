@@ -7,7 +7,7 @@
     "Position": "0,0,0",
     "Rotation": "0,0,0,1",
     "Scale": "1,1,1",
-    "Tags": "",
+    "Tags": "projectile",
     "Enabled": true,
     "NetworkMode": 1,
     "NetworkFlags": 0,
@@ -20,131 +20,19 @@
         "__guid": "9b2e7c41-5d8a-4a63-b0f4-2c7e81a9d356",
         "__enabled": true,
         "Flags": 0,
-        "ExplosionDamage": 125,
-        "ExplosionForce": 1,
-        "ExplosionRadius": 200,
-        "Lifetime": 10,
+        "ExplosionDamage": 100,
+        "ExplosionForce": 1.5,
+        "ExplosionRadius": 250,
+        "SmokePrefab": {
+          "_type": "gameobject",
+          "prefab": "weapons/mp5/grenade_smoke.prefab"
+        },
         "OnComponentDestroy": null,
         "OnComponentDisabled": null,
         "OnComponentEnabled": null,
         "OnComponentFixedUpdate": null,
         "OnComponentStart": null,
         "OnComponentUpdate": null
-      },
-      {
-        "__type": "Sandbox.Rigidbody",
-        "__guid": "e1a4c6d2-3b7f-4e95-8a20-d5f9b1c37e64",
-        "__enabled": true,
-        "Flags": 0,
-        "AngularDamping": 0,
-        "EnableImpactDamage": false,
-        "EnhancedCcd": true,
-        "Gravity": true,
-        "GravityScale": 1,
-        "ImpactDamage": 0,
-        "InertiaScale": 1,
-        "LinearDamping": 0,
-        "Locking": {
-          "X": false,
-          "Y": false,
-          "Z": false,
-          "Pitch": false,
-          "Yaw": false,
-          "Roll": false
-        },
-        "MassCenterOverride": "0,0,0",
-        "MassOverride": 0,
-        "MinImpactDamageSpeed": 500,
-        "MotionEnabled": true,
-        "OnComponentDestroy": null,
-        "OnComponentDisabled": null,
-        "OnComponentEnabled": null,
-        "OnComponentFixedUpdate": null,
-        "OnComponentStart": null,
-        "OnComponentUpdate": null,
-        "OverrideMassCenter": false,
-        "RigidbodyFlags": 0,
-        "SleepThreshold": 2,
-        "StartAsleep": false
-      },
-      {
-        "__type": "Sandbox.CapsuleCollider",
-        "__guid": "7c5d2f9e-1a3b-4c86-b4e7-0f62a8d91b35",
-        "__enabled": true,
-        "Flags": 0,
-        "ColliderFlags": 0,
-        "Elasticity": null,
-        "End": "-1.39999998,0,0",
-        "Friction": null,
-        "IsTrigger": false,
-        "OnComponentDestroy": null,
-        "OnComponentDisabled": null,
-        "OnComponentEnabled": null,
-        "OnComponentFixedUpdate": null,
-        "OnComponentStart": null,
-        "OnComponentUpdate": null,
-        "OnObjectTriggerEnter": null,
-        "OnObjectTriggerExit": null,
-        "OnTriggerEnter": null,
-        "OnTriggerExit": null,
-        "Radius": 0.8,
-        "RollingResistance": null,
-        "Start": "1.39999998,0,0",
-        "Static": false,
-        "Surface": null,
-        "SurfaceVelocity": "0,0,0"
-      },
-      {
-        "__type": "Sandbox.SoundPointComponent",
-        "__guid": "a8f31b6c-2e4d-4d17-9c58-b3e07f6a2d91",
-        "__enabled": true,
-        "Flags": 0,
-        "Distance": 512,
-        "DistanceAttenuation": false,
-        "DistanceAttenuationOverride": false,
-        "Falloff": [
-          {
-            "x": 0,
-            "y": 1,
-            "in": 3.1415927,
-            "out": -3.1415927,
-            "mode": "Mirrored"
-          },
-          {
-            "x": 1,
-            "y": 0,
-            "in": 0,
-            "out": 0,
-            "mode": "Mirrored"
-          }
-        ],
-        "Force2d": false,
-        "MaxRepeatTime": 1,
-        "MinRepeatTime": 1,
-        "OcclusionEnabled": false,
-        "OcclusionOverride": false,
-        "OnComponentDestroy": null,
-        "OnComponentDisabled": null,
-        "OnComponentEnabled": null,
-        "OnComponentFixedUpdate": null,
-        "OnComponentStart": null,
-        "OnComponentUpdate": null,
-        "Pitch": 1,
-        "PlayOnStart": true,
-        "Repeat": false,
-        "ReverbEnabled": false,
-        "ReverbOverride": false,
-        "SoundEvent": {
-          "Id": "a22b1b22-1d82-4ea3-88d7-1672cbca01a3",
-          "Path": "weapons/mp5/sounds/mp5_grenade_launcher_shoot.sound"
-        },
-        "SoundOverride": false,
-        "StopOnNew": false,
-        "TargetMixer": {
-          "Name": "game",
-          "Id": "32c2b0a7-6385-4f84-9879-61e456fc6288"
-        },
-        "Volume": 1
       }
     ],
     "Children": [
@@ -155,7 +43,7 @@
         "Name": "Model",
         "Position": "0,0,0",
         "Rotation": "0,0,0,1",
-        "Scale": "1.79999995,1.79999995,1.79999995",
+        "Scale": "1,1,1",
         "Tags": "",
         "Enabled": true,
         "NetworkMode": 2,
@@ -176,8 +64,8 @@
             "MaterialOverride": null,
             "Materials": null,
             "Model": {
-              "Id": "8b12c3e6-28e5-4b8b-a44f-e88fa3d4a317",
-              "Path": "weapons/ammo/shotgunshell/shotgunshell.vmdl"
+              "Id": "f07d7a38-de4b-47fa-9efa-fa9e2be76acd",
+              "Path": "weapons/ammo/40mm_grenade/40mm_grenade.vmdl"
             },
             "OnComponentDestroy": null,
             "OnComponentDisabled": null,
@@ -192,7 +80,7 @@
               "AfterUILayer": false
             },
             "RenderType": "On",
-            "Tint": "0.42,0.47,0.33,1"
+            "Tint": "1,1,1,1"
           }
         ],
         "Children": []

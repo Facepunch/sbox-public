@@ -23,9 +23,12 @@ internal static class DLLImportResolver
 		if ( assembly.IsDynamic )
 			return;
 
-		// SetDllImportResolver throws if called twice for the same assembly
-		if ( !registeredAssemblies.Add( assembly.FullName ) )
-			return;
+		// AssemblyLoad callbacks can run concurrently. Only one caller should register each name.
+		lock ( registeredAssemblies )
+		{
+			if ( !registeredAssemblies.Add( assembly.FullName ) )
+				return;
+		}
 
 		NativeLibrary.SetDllImportResolver( assembly, ResolveFromNativePath );
 	}
@@ -60,6 +63,12 @@ internal static class DLLImportResolver
 		};
 
 		if ( NativeLibrary.TryLoad( Path.Combine( NetCore.NativeDllPath, nativeName ), out var handle ) )
+		{
+			return handle;
+		}
+
+		// Our own Linux and macOS libraries are named the usual way (libmeshopt.so)
+		if ( !OperatingSystem.IsWindows() && NativeLibrary.TryLoad( Path.Combine( NetCore.NativeDllPath, $"lib{nativeName}" ), out handle ) )
 		{
 			return handle;
 		}

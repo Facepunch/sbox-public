@@ -2,8 +2,8 @@
 
 $error-amber: #ffb43c;
 
-// The platform menu's glass in the top right, out of the way - an amber icon, then where the error came from over what
-// it said on one line. Each time it happens again it's washed amber, fading back over half a second - never blurred, so
+// The platform menu's glass in the top right, out of the way - an amber icon, then what the error said on one
+// line. Each time it happens again it's washed amber, fading back over half a second - never blurred, so
 // one that happens every frame can still be read. Gone after a while. Never in the way of a click.
 ExceptionNotification
 {
@@ -14,7 +14,7 @@ ExceptionNotification
 	flex-direction: row;
 	align-items: center;
 	gap: 12px;
-	padding: 8px 16px 8px 12px;
+	padding: 6px 14px 6px 10px;
 	border-radius: $platform-radius;
 	background-color: $platform-glass;
 	backdrop-filter: blur( 8px );
@@ -32,26 +32,10 @@ ExceptionNotification
 		color: linear-gradient( 180deg, #ffd27a, $error-amber );
 	}
 
-	.column
-	{
-		flex-direction: column;
-		flex-shrink: 1;
-		min-width: 0;
-	}
-
-	// The package it came from - small, over what it said
-	.source
-	{
-		font-size: 11px;
-		font-weight: 600;
-		color: $error-amber;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
 	.message
 	{
+		flex-shrink: 1;
+		min-width: 0;
 		font-size: 13px;
 		font-weight: 500;
 		color: $platform-text;

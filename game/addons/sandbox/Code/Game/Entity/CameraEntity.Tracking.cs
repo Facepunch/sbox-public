@@ -44,6 +44,7 @@ public sealed partial class CameraEntity
 	RealTimeSince _sinceTargetSearch = 999f;
 	CameraTrackingTarget _lastTrackingTarget;
 	float _lastTrackingRange = -1;
+	readonly HashSet<GameObject> _searchedRoots = new();
 
 	Transform PhysicalView => Feed.IsValid() ? Feed.PhysicalViewTransform : WorldTransform;
 
@@ -82,8 +83,8 @@ public sealed partial class CameraEntity
 		float speed = float.IsFinite( TrackingLerpSpeed ) ? TrackingLerpSpeed.Clamp( 0.1f, 20f ) : 5f;
 		float blend = 1f - MathF.Exp( -speed * MathF.Max( Time.Delta, 0f ) );
 
-		bool hasTarget = TryTrackingPoint( _trackingTarget, out var targetPoint, out var targetRadius )
-			&& (targetPoint - mount.Position).LengthSquared <= range * range;
+		bool hasTarget = TryTrackingPoint( _trackingTarget, ZoomToFit, out var targetPoint, out var targetRadius )
+			&& (RangePoint( _trackingTarget, targetPoint ) - mount.Position).LengthSquared <= range * range;
 		// Keep following the selected actor every frame, but avoid a full scene scan
 		// every frame for every camera. Lost/out-of-range targets are replaced immediately.
 		if ( _sinceTargetSearch >= 0.15f || _lastTrackingTarget != TrackingTarget || _lastTrackingRange != range
@@ -93,7 +94,7 @@ public sealed partial class CameraEntity
 			_sinceTargetSearch = 0;
 			_lastTrackingTarget = TrackingTarget;
 			_lastTrackingRange = range;
-			hasTarget = TryTrackingPoint( _trackingTarget, out targetPoint, out targetRadius );
+			hasTarget = TryTrackingPoint( _trackingTarget, ZoomToFit, out targetPoint, out targetRadius );
 		}
 
 		// aim at a point beside the target, in world space - above a player's head, say
@@ -169,13 +170,21 @@ public sealed partial class CameraEntity
 		// anything else physical: props, vehicles, contraptions, other cameras. One body per object, not this camera
 		if ( entities )
 		{
-			var seen = new HashSet<GameObject>();
-			foreach ( var body in Scene.GetAllComponents<Rigidbody>() )
+			var seen = _searchedRoots;
+			try
 			{
-				var root = body.GameObject.Root;
-				if ( root == GameObject.Root || !seen.Add( root ) ) continue;
-				if ( root.GetComponent<Player>() is not null || root.GetComponent<BaseNpc>() is not null ) continue;
-				Consider( body );
+				foreach ( var body in Scene.GetAllComponents<Rigidbody>() )
+				{
+					var root = body.GameObject.Root;
+					if ( root == GameObject.Root || !seen.Add( root ) ) continue;
+					if ( root.GetComponent<Player>() is not null || root.GetComponent<BaseNpc>() is not null ) continue;
+					Consider( body );
+				}
+			}
+			finally
+			{
+				// keeps its capacity for the next search, not the objects
+				seen.Clear();
 			}
 		}
 
@@ -194,13 +203,19 @@ public sealed partial class CameraEntity
 			return point.IsFinite;
 		}
 
-		return TryTrackingPoint( candidate, out point, out _ );
+		return TryTrackingPoint( candidate, false, out point, out _ );
 	}
+
+	/// <summary>
+	/// Where a kept target is measured from for range: where <see cref="TrySearchPoint"/> measures it, so a target the search
+	/// keeps picking can't leave range every frame and force a scene rescan every frame.
+	/// </summary>
+	static Vector3 RangePoint( Component target, Vector3 trackingPoint ) => target is Rigidbody body ? body.GameObject.Root.WorldPosition : trackingPoint;
 
 	/// <summary>
 	/// The point to aim at on a target, and how big it is (the radius of its bounds) for <see cref="ZoomToFit"/>.
 	/// </summary>
-	bool TryTrackingPoint( Component target, out Vector3 point, out float radius )
+	bool TryTrackingPoint( Component target, bool measureRadius, out Vector3 point, out float radius )
 	{
 		point = default;
 		radius = 0f;
@@ -210,7 +225,7 @@ public sealed partial class CameraEntity
 			case Player player when player.Health > 0 && player.Controller.IsValid():
 				// Track the player's physical eyes, never their remote camera view.
 				point = player.EyeTransform.Position;
-				radius = BoundsRadius( player.GameObject );
+				if ( measureRadius ) radius = BoundsRadius( player.GameObject );
 				break;
 			case BaseNpc npc when npc.Health > 0:
 				if ( npc.Renderer.IsValid() && npc.Renderer.GetAttachment( "eyes" ) is { } eyes )
@@ -218,13 +233,13 @@ public sealed partial class CameraEntity
 				else if ( npc.Renderer.IsValid() && npc.Renderer.Model is { } model && model.Bounds.Size.IsFinite )
 					point = npc.Renderer.WorldTransform.PointToWorld( model.Bounds.Center );
 				else point = npc.WorldPosition;
-				radius = BoundsRadius( npc.GameObject );
+				if ( measureRadius ) radius = BoundsRadius( npc.GameObject );
 				break;
 			case Rigidbody body:
 				// the middle of the whole object, not wherever its origin happens to be
 				var bounds = body.GameObject.Root.GetBounds();
 				point = bounds.Size.IsFinite && bounds.Size.LengthSquared > 0f ? bounds.Center : body.GameObject.Root.WorldPosition;
-				radius = bounds.Size.IsFinite ? bounds.Size.Length * 0.5f : 0f;
+				if ( measureRadius && bounds.Size.IsFinite ) radius = bounds.Size.Length * 0.5f;
 				break;
 			default: return false;
 		}

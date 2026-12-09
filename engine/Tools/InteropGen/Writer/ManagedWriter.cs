@@ -56,6 +56,7 @@ internal partial class ManagedWriter : BaseWriter
 
 		StartBlock( "internal unsafe static partial class NativeInterop" );
 		{
+			WriteLine( "static readonly object _initLock = new();" );
 			WriteLine( "static IntPtr _nativeLibraryHandle;" );
 			WriteLine( "static bool _initialized;" );
 			WriteLine();
@@ -68,58 +69,86 @@ internal partial class ManagedWriter : BaseWriter
 
 			StartBlock( "internal static void Initialize()" );
 			{
-				WriteLine( "if ( _initialized ) return;" );
-				WriteLine();
-
-				LoadNativeLibrary();
-				ManagedFunctionTable( imports );
-
+				StartBlock( "lock ( _initLock )" );
 				{
+					WriteLine( "if ( _initialized ) return;" );
 					WriteLine();
-					WriteLine( $"var nativeFunctions = new IntPtr[{NativeExportSlots().Count()}];" );
+
+					LoadNativeLibrary();
+					StartBlock( "try" );
+					{
+						ResolveNativeInit();
+						ManagedFunctionTable( imports );
+
+						{
+							WriteLine();
+							WriteLine( $"var nativeFunctions = new IntPtr[{NativeExportSlots().Count()}];" );
+						}
+
+						StructSizeTable();
+
+						WriteLine();
+						WriteLine();
+						WriteLine( "fixed ( void* m = managedFunctions )" );
+						WriteLine( "fixed ( void* n = nativeFunctions )" );
+						WriteLine( "fixed ( int* s = structSizes )" );
+						StartBlock( null );
+						WriteLine( $"nativeInit( {definitions.Hash}, m, n, s );" );
+						EndBlock();
+						WriteLine();
+
+						BindNativeFunctions();
+
+						WriteLine( "_nativeLibraryHandle = nativeDll;" );
+						WriteLine( "_initialized = true;" );
+					}
+					EndBlock();
+					StartBlock( "catch" );
+					{
+						WriteLine( "ClearNativeFunctions();" );
+						WriteLine( "NativeLibrary.Free( nativeDll );" );
+						WriteLine( "throw;" );
+					}
+					EndBlock();
 				}
-
-				StructSizeTable();
-
-				WriteLine();
-				WriteLine();
-				WriteLine( "fixed ( void* m = managedFunctions )" );
-				WriteLine( "fixed ( void* n = nativeFunctions )" );
-				WriteLine( "fixed ( int* s = structSizes )" );
-				StartBlock( null );
-				WriteLine( $"nativeInit( {definitions.Hash}, m, n, s );" );
 				EndBlock();
-				WriteLine();
-
-				BindNativeFunctions();
-
-				WriteLine( "_initialized = true;" );
 			}
 			EndBlock();
 
 			StartBlock( "internal static void Free()" );
 			{
-				WriteLine( "if ( _nativeLibraryHandle == IntPtr.Zero ) return;" );
-				WriteLine( "NativeLibrary.Free( _nativeLibraryHandle );" );
-				WriteLine( "_nativeLibraryHandle = IntPtr.Zero;" );
-				WriteLine( "_initialized = false;" );
+				StartBlock( "lock ( _initLock )" );
+				{
+					WriteLine( "if ( _nativeLibraryHandle == IntPtr.Zero ) return;" );
+					WriteLine( "ClearNativeFunctions();" );
+					WriteLine( "NativeLibrary.Free( _nativeLibraryHandle );" );
+					WriteLine( "_nativeLibraryHandle = IntPtr.Zero;" );
+					WriteLine( "_initialized = false;" );
+				}
+				EndBlock();
 			}
 			EndBlock();
+
+			ClearNativeFunctions();
 		}
 		EndBlock();
 	}
 
 	/// <summary>
-	/// Load the native dll and resolve its igen_* initializer into a callable delegate.
+	/// Load the native dll.
 	/// </summary>
 	private void LoadNativeLibrary()
 	{
 		WriteLine( $"var _nativeDllName = Sandbox.Interop.GetNativeLibraryName( \"{definitions.NativeDll}\" );" );
 		WriteLine( $"if ( !NativeLibrary.TryLoad( System.IO.Path.Combine( NetCore.NativeDllPath, _nativeDllName ), out var nativeDll ) )" );
 		WriteLine( $"	Sandbox.Interop.NativeAssemblyLoadFailed( _nativeDllName );" );
-		WriteLine( "_nativeLibraryHandle = nativeDll;" );
+	}
 
-		WriteLine();
+	/// <summary>
+	/// Resolve the native dll's igen_* initializer into a callable delegate.
+	/// </summary>
+	private void ResolveNativeInit()
+	{
 		WriteLine( $"IntPtr nativeInitPtr = NativeLibrary.GetExport( nativeDll, \"igen_{definitions.Ident}\" );" );
 		WriteLine( $"if ( nativeInitPtr == IntPtr.Zero ) throw new System.Exception( $\"Couldn't find igen_{definitions.Ident} in {{_nativeDllName}}\" );" );
 
@@ -140,7 +169,7 @@ internal partial class ManagedWriter : BaseWriter
 		foreach ( Function f in imports )
 		{
 			Class c = f.Class;
-			IEnumerable<string> managedArgs = c.SelfArg( false, f.Static ).Concat( f.Parameters ).Concat( new[] { f.Return } ).Where( x => x.IsRealArgument ).Select( x => $"{x.DelegateType( Side.Managed, Dir.Incoming )}" );
+			IEnumerable<string> managedArgs = c.SelfArg( false, f.Static ).Concat( f.Parameters ).Concat( new[] { f.Return } ).Select( x => $"{x.DelegateType( Side.Managed, Dir.Incoming )}" );
 			string managedArgss = $"{string.Join( ", ", managedArgs )}";
 
 			WriteLine( $"(IntPtr) (delegate* unmanaged<{managedArgss}>) &Exports.{f.MangledName}," );
@@ -207,7 +236,7 @@ internal partial class ManagedWriter : BaseWriter
 				case NativeSlotKind.Function:
 					{
 						Function f = slot.Function;
-						IEnumerable<string> managedArgs = slot.Class.SelfArg( false, f.Static ).Concat( f.Parameters ).Where( x => x.IsRealArgument ).Select( x => $"{x.DelegateType( Side.Managed, Dir.Outgoing )}" ).Concat( new[] { f.Return.DelegateType( Side.Managed, Dir.Incoming ) } );
+						IEnumerable<string> managedArgs = slot.Class.SelfArg( false, f.Static ).Concat( f.Parameters ).Select( x => $"{x.DelegateType( Side.Managed, Dir.Outgoing )}" ).Concat( new[] { f.Return.DelegateType( Side.Managed, Dir.Incoming ) } );
 						string managedArgss = $"{string.Join( ", ", managedArgs )}";
 						string nogc = f.IsNoGC ? "[SuppressGCTransition]" : "";
 
@@ -216,12 +245,18 @@ internal partial class ManagedWriter : BaseWriter
 					}
 
 				case NativeSlotKind.VariableGet:
-					WriteLine( $"{namespc}.{InternalNative}.Get__{slot.Variable.MangledName} = (delegate* unmanaged[SuppressGCTransition]<IntPtr, {slot.Variable.Return.DelegateType( Side.Managed, Dir.Incoming )}>)( nativeFunctions[{index}] );" );
-					break;
+					{
+						string getterArgs = string.Join( ", ", slot.Class.SelfArg( false, slot.Variable.Static ).Select( x => x.DelegateType( Side.Managed, Dir.Incoming ) ).Append( slot.Variable.Return.DelegateType( Side.Managed, Dir.Incoming ) ) );
+						WriteLine( $"{namespc}.{InternalNative}.Get__{slot.Variable.MangledName} = (delegate* unmanaged[SuppressGCTransition]<{getterArgs}>)( nativeFunctions[{index}] );" );
+						break;
+					}
 
 				case NativeSlotKind.VariableSet:
-					WriteLine( $"{namespc}.{InternalNative}.Set__{slot.Variable.MangledName} = (delegate* unmanaged[SuppressGCTransition]<IntPtr, {slot.Variable.Return.DelegateType( Side.Managed, Dir.Outgoing )}, void>)( nativeFunctions[{index}] );" );
-					break;
+					{
+						string setterArgs = string.Join( ", ", slot.Class.SelfArg( false, slot.Variable.Static ).Select( x => x.DelegateType( Side.Managed, Dir.Incoming ) ).Append( slot.Variable.Return.DelegateType( Side.Managed, Dir.Outgoing ) ) );
+						WriteLine( $"{namespc}.{InternalNative}.Set__{slot.Variable.MangledName} = (delegate* unmanaged[SuppressGCTransition]<{setterArgs}, void>)( nativeFunctions[{index}] );" );
+						break;
+					}
 			}
 
 			index++;
@@ -231,6 +266,48 @@ internal partial class ManagedWriter : BaseWriter
 		StartBlock( "catch ( System.Exception ___e )" );
 		{
 			WriteLine( "onError( $\"{___e.Message}\\n\\n{___e.StackTrace}\" );" );
+			WriteLine( "throw;" );
+		}
+		EndBlock();
+	}
+
+	/// <summary>
+	/// Zero every bound native function pointer before unloading the DLL so post-shutdown calls fail cleanly.
+	/// </summary>
+	private void ClearNativeFunctions()
+	{
+		StartBlock( "static void ClearNativeFunctions()" );
+		foreach ( NativeSlot slot in NativeExportSlots() )
+		{
+			if ( slot.Kind == NativeSlotKind.Error )
+			{
+				continue;
+			}
+
+			string namespc = $"{slot.Class.ManagedNamespace}.{slot.Class.ManagedName}".Trim( '.' );
+
+			switch ( slot.Kind )
+			{
+				case NativeSlotKind.CastFromTo:
+					WriteLine( $"{namespc}.{InternalNative}.From_{slot.BaseClass.ManagedName}_To_{slot.Class.ManagedName} = null;" );
+					break;
+
+				case NativeSlotKind.CastToFrom:
+					WriteLine( $"{namespc}.{InternalNative}.To_{slot.BaseClass.ManagedName}_From_{slot.Class.ManagedName} = null;" );
+					break;
+
+				case NativeSlotKind.Function:
+					WriteLine( $"{namespc}.{InternalNative}.{slot.Function.MangledName} = null;" );
+					break;
+
+				case NativeSlotKind.VariableGet:
+					WriteLine( $"{namespc}.{InternalNative}.Get__{slot.Variable.MangledName} = null;" );
+					break;
+
+				case NativeSlotKind.VariableSet:
+					WriteLine( $"{namespc}.{InternalNative}.Set__{slot.Variable.MangledName} = null;" );
+					break;
+			}
 		}
 		EndBlock();
 	}

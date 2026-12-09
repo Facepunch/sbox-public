@@ -4,7 +4,7 @@
 /// A wrapper around CAudioMixer, which is used in c++ to read from a wav etc.
 /// This has two parts. 
 /// 
-///  o Sample - reads the samples, advances the index
+///  o Sample - advances the index and reads samples when needed.
 ///  o GetSamples - returns the samples.
 ///  
 /// The reason it's coded like this is because each mix frame we read all samples, then
@@ -55,20 +55,13 @@ internal class AudioSampler : IDisposable
 	}
 
 	/// <summary>
-	/// Read samples to our internal buffer and advance the index. 
+	/// Advance the sample position and fill the internal buffer if the mixer needs the samples.
 	/// Pitch should be default 1.
 	/// </summary>
-	public void Sample( float pitch )
+	public int Sample( float pitch, bool mixSamples = true )
 	{
-		if ( !IsReadyToMix || !ShouldContinueMixing )
-		{
-			buffer.Silence();
-			return;
-		}
-
-		Assert.AreEqual( ChannelCount, _native.GetChannelCount() );
-
-		_native.ReadToBuffer( pitch, buffer._native );
+		Assert.True( _native.TrySample( pitch, buffer._native, mixSamples, out var position ), "Audio sampler channel count changed" );
+		return position;
 	}
 
 	/// <summary>

@@ -10,21 +10,32 @@ partial class FolderNode : TreeNode<LocalAssetBrowser.Location>
 
 	public bool IsPresent { get; private set; } = true;
 
-	DirectoryEntry.FolderMetadata Metadata;
+	FolderMetadata Metadata;
 
 	public FolderNode( LocalAssetBrowser.Location location ) : base( location )
 	{
 		Icon = location.Icon;
-		Metadata = DirectoryEntry.GetMetadata( Value.Path );
 
 		IsPresent = Value.IsValid();
 
 		if ( location is DiskLocation && IsPresent )
 		{
+			Metadata = FolderMetadata.Load( location.Path );
+
 			// Watched for as long as this node is alive - DirectoryWatcher holds us weakly, so
 			// there's nothing here to keep hold of or clean up
 			DirectoryWatcher.Watch( location.Path, this );
 		}
+	}
+
+	[Event( "folder.metadata.changed" )]
+	void OnMetadataChanged( string directory )
+	{
+		var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+		if ( Value is not DiskLocation || !string.Equals( Value.Path, directory, comparison ) ) return;
+
+		Metadata = FolderMetadata.Load( directory );
+		TreeView?.Update();
 	}
 
 	protected override void BuildChildren()
@@ -45,13 +56,14 @@ partial class FolderNode : TreeNode<LocalAssetBrowser.Location>
 
 		var rect = item.Rect;
 
-		Paint.SetPen( Theme.Yellow );
+		Paint.SetPen( Metadata?.Color ?? Theme.Yellow );
 		var iconRect = Paint.DrawIcon( rect, Icon, 18, TextFlag.LeftCenter );
 
-		if ( Value.ContentsIcon is not null )
+		var contentsIcon = string.IsNullOrEmpty( Metadata?.Icon ) ? Value.ContentsIcon : Metadata.Icon;
+		if ( contentsIcon is not null )
 		{
-			Paint.SetPen( Theme.Yellow );
-			Paint.DrawIcon( iconRect.Shrink( 0, 1, 0, 0 ), Value.ContentsIcon, 9, TextFlag.Center );
+			Paint.SetPen( Metadata?.Color ?? Theme.Yellow );
+			Paint.DrawIcon( iconRect.Shrink( 0, 1, 0, 0 ), contentsIcon, 9, TextFlag.Center );
 		}
 
 		rect.Left += 24;
@@ -111,7 +123,10 @@ partial class FolderNode : TreeNode<LocalAssetBrowser.Location>
 
 		var drag = new Drag( TreeView );
 		drag.Data.Text = Value.Path;
-		drag.Data.Url = new System.Uri( "file:///" + Value.Path );
+
+		// Aggregate locations (Recents, Everything) aren't disk paths
+		if ( Uri.TryCreate( Value.Path, UriKind.Absolute, out var url ) && url.IsFile )
+			drag.Data.Url = url;
 
 		drag.Execute();
 
@@ -139,18 +154,10 @@ partial class FolderNode : TreeNode<LocalAssetBrowser.Location>
 				{
 					// Move Directory
 					EditorUtility.RenameDirectory( file, destinationFile );
-					DirectoryEntry.RenameMetadata( file, destinationFile );
 				}
 				else
 				{
-					// Move File
-					if ( System.IO.Path.GetFullPath( file ) == System.IO.Path.GetFullPath( destinationFile ) )
-						continue;
-
-					if ( dropAction == DropAction.Copy )
-						System.IO.File.Copy( file, destinationFile );
-					else
-						System.IO.File.Move( file, destinationFile );
+					AssetBrowser.DropFile( file, destinationFile, dropAction );
 				}
 			}
 			else

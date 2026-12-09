@@ -18,7 +18,7 @@ internal partial class GlobalContext
 	/// Queues reference migration through the package loader after the script types are registered.
 	/// Returns a migration error if the queued swap was interrupted. An exception means queuing itself failed.
 	/// </summary>
-	internal Func<Assembly, Assembly, Exception> ReplaceScriptAssembly { get; set; }
+	internal Func<Assembly[], Assembly, Exception> ReplaceScriptAssembly { get; set; }
 
 	/// <summary>
 	/// Rebuilds existing script types before their C# dependencies migrate, without creating a scripting context.
@@ -42,6 +42,9 @@ internal partial class GlobalContext
 	/// For the resource library
 	/// </summary>
 	public ResourceSystem ResourceSystem { get; set; }
+
+	/// <summary>The reusable model preview studio, created only when this context renders a thumbnail.</summary>
+	internal ModelThumbnailRenderer ModelThumbnails { get; set; }
 
 	TypeLibrary _typeLibrary;
 
@@ -69,6 +72,7 @@ internal partial class GlobalContext
 	}
 
 	private ScriptSystem scripting;
+	internal ScriptSystem ExistingScripting => scripting;
 
 	/// <summary>
 	/// Network clients use the host's script set, even when local packages contain script source.
@@ -244,6 +248,8 @@ internal partial class GlobalContext
 	/// </summary>
 	public void Reset()
 	{
+		ModelThumbnails?.Dispose();
+		ModelThumbnails = null;
 		DisposeScripting();
 		var oldCts = CancellationTokenSource;
 
@@ -258,6 +264,9 @@ internal partial class GlobalContext
 
 		oldCts?.Dispose();
 		CancellationTokenSource = new CancellationTokenSource();
+
+		// Frame waits of the tasks just cancelled end now, not when a scene next ticks (which keeps their game alive till then)
+		Sandbox.Tasks.SyncContext.FrameStage.ReleaseCancelled();
 
 		ActiveScene = null;
 
@@ -283,6 +292,8 @@ internal partial class GlobalContext
 	/// </summary>
 	public void Shutdown()
 	{
+		ModelThumbnails?.Dispose();
+		ModelThumbnails = null;
 		DisposeScripting();
 		CancellationTokenSource?.Cancel();
 		CancellationTokenSource?.Dispose();

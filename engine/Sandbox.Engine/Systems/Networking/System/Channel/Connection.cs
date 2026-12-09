@@ -338,6 +338,17 @@ public abstract partial class Connection : BytePack.ISerializer
 	public virtual ConnectionStats Stats => default;
 
 	/// <summary>
+	/// The Steam relay POP this connection goes through and the peer's data center, or null if it isn't a Steam connection.
+	/// </summary>
+	internal virtual string RelayRoute => null;
+
+	internal static string DescribeRelayRoute( string relay, string remote )
+	{
+		var route = string.IsNullOrEmpty( relay ) ? "direct" : relay;
+		return string.IsNullOrEmpty( remote ) ? route : $"{route} (peer near {remote})";
+	}
+
+	/// <summary>
 	/// Send a message to this connection.
 	/// </summary>
 	public void SendMessage<T>( T t )
@@ -400,7 +411,7 @@ public abstract partial class Connection : BytePack.ISerializer
 		}
 		if ( RelayFor( flags ) && (!HasPendingSends || (flags & NetFlags.Reliable) == 0) )
 		{
-			System?.SendMulticast( [Id], Decode( encoded.Span ), flags );
+			System?.SendMulticast( [Id], Decode( encoded.Span ), flags, counted: true );
 			return;
 		}
 		if ( HasPendingSends )
@@ -538,7 +549,21 @@ public abstract partial class Connection : BytePack.ISerializer
 		Info?.UpdatePing( (rtt * 1000f * 0.5f).CeilToInt() );
 	}
 
-	ConnectionInfo Info => FindConnectionInfo( Id ) ?? PreInfo;
+	internal ConnectionInfo Info => FindConnectionInfo( Id ) ?? PreInfo;
+
+	/// <summary>
+	/// The host starts letting them in again. Peers that see it name the attempt, see <see cref="JoinSeenMsg"/>.
+	/// </summary>
+	internal ushort NextJoinAttempt()
+	{
+		var info = Info;
+		if ( info is null )
+			return 0;
+
+		info.JoinAttempt++;
+		info.UpdateStringTable();
+		return info.JoinAttempt;
+	}
 
 	/// <summary>
 	/// The connection info before connection is added
@@ -565,7 +590,7 @@ public abstract partial class Connection : BytePack.ISerializer
 			if ( IsDedicatedServer ) return Name;
 
 			string source = null;
-			if ( Steamworks.SteamFriends.IsInstalled )
+			if ( Sandbox.SteamApi.SteamFriends.IsInstalled )
 			{
 				var personaName = FriendInfo.DisplayName;
 				if ( !string.IsNullOrWhiteSpace( personaName ) )
@@ -668,15 +693,7 @@ public abstract partial class Connection : BytePack.ISerializer
 
 	private async Task ProcessInventoryBlobAsync( byte[] blob )
 	{
-		CSteamInventoryResult result;
-		unsafe
-		{
-			fixed ( byte* ptr = blob )
-			{
-				result = NativeEngine.SteamInventory.Deserialize( ptr, (uint)blob.Length );
-			}
-		}
-
+		using var result = SteamNative.Inventory.Deserialize( blob );
 		if ( result.IsNull )
 		{
 			Log.Warning( $"Connection {Name}: inventory blob deserialization failed" );
@@ -684,28 +701,13 @@ public abstract partial class Connection : BytePack.ISerializer
 		}
 
 		// Steam might take a sec to verify the inventory proof...
-		var deadline = global::System.DateTime.UtcNow.AddSeconds( 5 );
-		while ( result.IsPending() && global::System.DateTime.UtcNow < deadline )
-		{
-			await Task.Delay( 10 );
-		}
-
-		if ( !result.IsOk() )
+		if ( await Services.Inventory.ReadItemsAsync( result, global::System.TimeSpan.FromSeconds( 5 ) ) is not { } items )
 		{
 			Log.Warning( $"Connection {Name}: inventory result not OK after deserialization" );
-			result.Destroy();
 			return;
 		}
 
-		var items = new HashSet<int>();
-		for ( var i = 0; i < result.Count(); i++ )
-		{
-			var item = result.Get( i );
-			items.Add( (int)item.DefinitionId() );
-		}
-
-		_verifiedInventoryItems = items;
-		result.Destroy();
+		_verifiedInventoryItems = items.Select( x => x.DefinitionId ).ToHashSet();
 	}
 
 	/// <summary>

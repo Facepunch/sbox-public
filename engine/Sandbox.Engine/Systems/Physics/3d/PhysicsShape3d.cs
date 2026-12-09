@@ -378,21 +378,9 @@ internal sealed partial class PhysicsShape3d : PhysicsShapeInternal, IHandle
 	/// </summary>
 	public override void Triangulate( out Vector3[] positions, out uint[] indices )
 	{
-		var arrVectors = CUtlVectorVector.Create( 0, 0 );
-		var arrIndices = CUtlVectorUInt32.Create( 0, 0 );
-		native.GetTriangulation( arrVectors, arrIndices );
-
-		positions = new Vector3[arrVectors.Count()];
-		indices = new uint[arrIndices.Count()];
-
-		for ( var i = 0; i < positions.Length; ++i )
-			positions[i] = arrVectors.Element( i );
-
-		for ( var i = 0; i < indices.Length; ++i )
-			indices[i] = arrIndices.Element( i );
-
-		arrVectors.DeleteThis();
-		arrIndices.DeleteThis();
+		native.GetTriangulation( out positions, out indices );
+		if ( positions is null || indices is null )
+			throw new OutOfMemoryException( "Unable to copy native triangulation data." );
 	}
 
 	internal override IEnumerable<Line> GetOutline()

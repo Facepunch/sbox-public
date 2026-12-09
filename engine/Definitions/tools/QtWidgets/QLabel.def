@@ -5,7 +5,7 @@ native class QLabel as Native.QLabel : QFrame
 	static QLabel Create( qstring title, QWidget parent ); [new]
 
 	void setText( qstring text );
-	qstring text();
+	string text();
 
 	void setWordWrap(bool on);
 	bool wordWrap();
@@ -23,7 +23,7 @@ native class QLabel as Native.QLabel : QFrame
 	void setOpenExternalLinks(bool open);
 
 	bool hasSelectedText();
-	QString selectedText();
+	string selectedText();
 
 	void setTextInteractionFlags( TextInteractionFlags flags);
     TextInteractionFlags textInteractionFlags();

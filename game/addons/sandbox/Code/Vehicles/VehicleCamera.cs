@@ -147,11 +147,11 @@ public sealed class VehicleCamera : Component, ICameraModifier
 		var flat = _velocity.WithZ( 0 );
 		if ( speed > 100f * speedScale && flat.Length > 100f * speedScale )
 		{
-			var slip = AngleDelta( carYaw, Rotation.LookAt( flat ).Angles().yaw ).Clamp( -60f, 60f );
+			var slip = MathX.DeltaDegrees( carYaw, Rotation.LookAt( flat ).Angles().yaw ).Clamp( -60f, 60f );
 			targetYaw += slip * SlideFollow;
 		}
 
-		_yaw += AngleDelta( _yaw, targetYaw ) * Ease( FollowRate * (1f + speedFraction), dt );
+		_yaw += MathX.DeltaDegrees( _yaw, targetYaw ) * Ease( FollowRate * (1f + speedFraction), dt );
 
 		// a little of the slope, without the car's roll
 		var carPitch = rotation.Angles().pitch.Clamp( -30f, 30f );
@@ -169,12 +169,12 @@ public sealed class VehicleCamera : Component, ICameraModifier
 		if ( _timeSinceLook > LookResetDelay && MathF.Abs( speed ) > LookResetSpeed * 17.6f * speedScale )
 		{
 			var back = Ease( 1.5f, dt );
-			_look.yaw -= AngleDelta( 0, _look.yaw ) * back;
+			_look.yaw -= MathX.DeltaDegrees( 0, _look.yaw ) * back;
 			_look.pitch -= _look.pitch * back;
 		}
 
 		// keep it a half turn either way, however many times you've spun round
-		_look.yaw = AngleDelta( 0, _look.yaw );
+		_look.yaw = MathX.DeltaDegrees( 0, _look.yaw );
 
 		DriveDriverLook();
 
@@ -199,7 +199,7 @@ public sealed class VehicleCamera : Component, ICameraModifier
 		var position = pivot + (desired - pivot).Normal * _blocked;
 
 		// a little shake when it's flying
-		var shake = SpeedShake * scale * speedFraction * speedFraction * GamePreferences.Screenshake / 0.3f;
+		var shake = SpeedShake * scale * speedFraction * speedFraction;
 		if ( shake > 0.01f * scale )
 		{
 			var t = Time.Now * 9f;
@@ -269,8 +269,6 @@ public sealed class VehicleCamera : Component, ICameraModifier
 	}
 
 	private static float Ease( float rate, float dt ) => 1f - MathF.Exp( -rate * dt );
-
-	private static float AngleDelta( float from, float to ) => ((to - from) % 360f + 540f) % 360f - 180f;
 
 	private static float Noise( float t, float seed ) => MathF.Sin( t + seed ) * 0.6f + MathF.Sin( t * 2.3f + seed * 1.7f ) * 0.4f;
 }

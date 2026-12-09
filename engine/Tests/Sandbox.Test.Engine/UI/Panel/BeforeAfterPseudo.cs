@@ -79,6 +79,32 @@ public partial class BeforeAfterPseudoTest
 	}
 
 	/// <summary>
+	/// A generated checkmark follows its owner's checked class in both directions.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "before" )]
+	[DataRow( "after" )]
+	public void CheckmarkFollowsCheckedClass( string pseudo )
+	{
+		var root = new RootPanel { PanelBounds = new Rect( 0, 0, 200, 100 ) };
+		root.StyleSheet.Parse( $".toggle::{pseudo} {{ content: 'off'; display: none; }} .toggle.checked::{pseudo} {{ content: 'on'; }}" );
+		var toggle = root.Add.Panel( "toggle" );
+		root.Layout();
+		root.Layout();
+
+		var mark = toggle.Children.Single();
+		Assert.AreEqual( "off", mark.ComputedStyle.Content );
+
+		toggle.AddClass( "checked" );
+		root.Layout();
+		Assert.AreEqual( "on", mark.ComputedStyle.Content );
+
+		toggle.RemoveClass( "checked" );
+		root.Layout();
+		Assert.AreEqual( "off", mark.ComputedStyle.Content );
+	}
+
+	/// <summary>
 	/// Removing the class that matched the ::before / ::after rules turns the style flags off,
 	/// after which the next tick deletes the pseudo elements via deferred deletion.
 	/// </summary>

@@ -9,6 +9,9 @@ namespace Sandbox;
 /// </summary>
 public static class MainThread
 {
+	static readonly ProfileScope CpuDisposals = new( "Tasks.DisposeQueuedObjects" );
+	static readonly ProfileScope CpuActions = new( "Tasks.RunQueuedActions" );
+
 	static Channel<IDisposable> Disposables = Channel.CreateUnbounded<IDisposable>();
 	static Channel<(Action Method, GlobalContext Context)> Actions = Channel.CreateUnbounded<(Action, GlobalContext)>();
 
@@ -69,9 +72,12 @@ public static class MainThread
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		while ( Disposables.Reader.TryRead( out var disposable ) )
+		using ( CpuDisposals.Start() )
 		{
-			disposable.Dispose();
+			while ( Disposables.Reader.TryRead( out var disposable ) )
+			{
+				disposable.Dispose();
+			}
 		}
 
 		RunMainThreadQueues();
@@ -84,7 +90,8 @@ public static class MainThread
 	/// </summary>
 	public static void Queue( Action method )
 	{
-		if ( ThreadSafe.IsMainThread )
+		// The render thread counts as the main thread for rendering code, but what's queued here is the main thread's
+		if ( ThreadSafe.IsMainThread && !ThreadSafe.IsRenderThread )
 		{
 			method();
 			return;
@@ -98,13 +105,16 @@ public static class MainThread
 	/// </summary>
 	internal static void RunMainThreadQueues()
 	{
+		using var cpu = CpuActions.Start();
 		ThreadSafe.AssertIsMainThread();
 
+		var profiling = Profiler.ScopesActive;
 		while ( Actions.Reader.TryRead( out var action ) )
 		{
 			try
 			{
 				using var scope = new GlobalContext.GlobalContextScope( action.Context );
+				using var callback = profiling ? ProfileCallbackScopes.ForMethod( action.Method.Method ).Start() : default;
 				action.Method();
 			}
 			catch ( System.Exception e )

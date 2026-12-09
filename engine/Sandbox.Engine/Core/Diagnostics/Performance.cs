@@ -19,6 +19,7 @@ public static unsafe class Performance
 	public ref struct ScopeSection
 	{
 		internal Timings Source;
+		internal ProfileScope.Instance CpuSample;
 		// The scope that was open on this thread when this one opened, open again once this one closes.
 		internal Timings Outer;
 		internal FastTimer Timer;
@@ -26,10 +27,13 @@ public static unsafe class Performance
 		// GC pause time from this scope's elapsed (keeping per-system times accurate).
 		// -1 on non-main threads where attribution is unreliable.
 		internal long GcPauseTicksAtStart;
+		// How many scopes of the same timing were already open on this thread. Above zero, theirs covers this time.
+		internal int Depth;
 
 		public void Dispose()
 		{
 			Source?.ScopeFinished( this );
+			CpuSample.Dispose();
 		}
 	}
 }

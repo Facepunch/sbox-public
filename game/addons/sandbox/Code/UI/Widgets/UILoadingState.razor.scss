@@ -1,9 +1,11 @@
 @import "/UI/Theme.scss";
 
+$spinner-glyph-drop: 14px;
+
 @keyframes ui-loading-spin
 {
-	from { transform: rotate( 0deg ); }
-	to { transform: rotate( 360deg ); }
+	from { transform: rotate( 0deg ) translateY( $spinner-glyph-drop ); }
+	to { transform: rotate( 360deg ) translateY( $spinner-glyph-drop ); }
 }
 
 @mixin component-theme
@@ -20,7 +22,7 @@
 		gap: 8px;
 		text-align: center;
 		font-family: $body-font;
-		color: $ui-heading-on-gray;
+		color: $ui-text-strong;
 
 		.spinner
 		{
@@ -31,7 +33,7 @@
 			justify-content: center;
 			font-size: 72px;
 			line-height: 72px;
-			color: $ui-text-on-gray;
+			color: $ui-text-muted;
 			animation: ui-loading-spin 1.5s linear infinite;
 		}
 

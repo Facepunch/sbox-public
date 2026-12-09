@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using Sandbox.Rendering;
+using Sandbox.UI;
 using Sandbox.Volumes;
 
 namespace SceneTests.Components;
@@ -135,6 +137,8 @@ public class PostProcessingComponentTest
 		Assert.AreEqual( SceneCamera.BloomAccessor.BloomMode.Additive, bloom.Mode );
 		Assert.AreEqual( 1.0f, bloom.Strength );
 		Assert.AreEqual( 1.0f, bloom.Threshold );
+		Assert.AreEqual( 0.5f, bloom.SoftKnee );
+		Assert.AreEqual( 0.7f, bloom.Scatter );
 		Assert.AreEqual( Color.White, bloom.Tint );
 
 		var overlay = go.Components.Create<BlitOverlay>( false );
@@ -504,7 +508,7 @@ public class PostProcessingComponentTest
 			var cam = camGo.Components.Create<CameraComponent>();
 
 			Update();
-			Assert.IsNotNull( cam.SceneCamera.ScreenSpaceReflections, "A camera should render screen-space reflections by default" );
+			Assert.IsTrue( cam.SceneCamera.TracesScreenSpaceReflections, "A camera should render screen-space reflections by default" );
 			Assert.AreEqual( 0, TotalLayerCount( cam ), "Screen-space reflections aren't a post process effect" );
 			Assert.IsTrue( cam.SceneCamera.Attributes.GetBool( "NeedsDepthNormals" ), "The trace reads the depth-normals G-buffer" );
 
@@ -513,6 +517,84 @@ public class PostProcessingComponentTest
 #pragma warning restore CS0618
 			Update();
 			Assert.AreEqual( 0, TotalLayerCount( cam ), "The obsolete component should add nothing" );
+
+			void Update()
+			{
+				scene.GameTick();
+				scene.PreCameraRender();
+			}
+		}
+		finally
+		{
+			ScreenSpaceReflectionsPass.DownsampleRatio = oldRatio;
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// A list that draws a renderer draws its scene object's own materials, depth tested, into the bound target: what it reads
+	/// can't be told, so a multisampled frame binds its resolved depth for it (an occluded mesh stays hidden).
+	/// </summary>
+	[TestMethod]
+	public void DrawingARendererReadsDepth()
+	{
+		var scene = new Scene();
+		try
+		{
+			using var sceneScope = scene.Push();
+			var renderer = scene.CreateObject().Components.Create<ModelRenderer>();
+			renderer.Model = Model.Load( "models/dev/box.vmdl" );
+
+			var list = new CommandList( "draw renderer" );
+			list.DrawRenderer( renderer );
+			Assert.AreEqual( StageInputs.Unknown, list.Inputs & StageInputs.Unknown );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	/// <summary>
+	/// Without screen-space reflections (which ask for it on every camera), the camera asks for the depth-normals G-buffer
+	/// only for hooks that may read normals: a list whose blit nobody declared (every existing package's, kept conservative)
+	/// does; a list that only grabs the frame's colour, or one the engine declares colour-only (its own tint), doesn't.
+	/// </summary>
+	[TestMethod]
+	public void OnlyHooksThatMayReadNormalsKeepTheNormalsGBuffer()
+	{
+		var oldRatio = ScreenSpaceReflectionsPass.DownsampleRatio;
+		ScreenSpaceReflectionsPass.DownsampleRatio = 0;
+
+		var scene = new Scene();
+		try
+		{
+			using var sceneScope = scene.Push();
+			var cam = scene.CreateObject().Components.Create<CameraComponent>();
+
+			Update();
+			Assert.IsFalse( cam.SceneCamera.TracesScreenSpaceReflections );
+			Assert.IsFalse( cam.SceneCamera.Attributes.GetBool( "NeedsDepthNormals" ), "nothing reads normals" );
+
+			var grab = new CommandList( "grab only" );
+			grab.Attributes.GrabFrameTexture( "ColorBuffer" );
+			cam.AddCommandList( grab, Stage.BeforePostProcess );
+			Update();
+			Assert.IsFalse( cam.SceneCamera.Attributes.GetBool( "NeedsDepthNormals" ), "a colour grab reads no normals" );
+
+			var tint = new CommandList( "declared tint" ) { DeclaredInputs = StageInputs.Color };
+			tint.Attributes.GrabFrameTexture( "ColorBuffer" );
+			tint.Blit( null );
+			cam.AddCommandList( tint, Stage.BeforePostProcess );
+			Update();
+			Assert.IsFalse( cam.SceneCamera.Attributes.GetBool( "NeedsDepthNormals" ), "a tint declared colour-only reads no normals" );
+
+			var legacy = new CommandList( "a package's opaque hook" );
+			legacy.Attributes.GrabFrameTexture( "ColorBuffer" );
+			legacy.Blit( null );
+			cam.AddCommandList( legacy, Stage.BeforePostProcess );
+			Update();
+			Assert.IsTrue( cam.SceneCamera.Attributes.GetBool( "NeedsDepthNormals" ), "an undeclared blit's shader may sample normals" );
 
 			void Update()
 			{
@@ -623,6 +705,136 @@ public class PostProcessingComponentTest
 	}
 
 	/// <summary>
+	/// Clicks the switches on a menu-style volume while the camera has its own depth of field.
+	/// The camera rebuilds the blur and debug passes from the volume's settings.
+	/// </summary>
+	[TestMethod]
+	public void VolumeSwitchesOverrideCameraDepthOfField()
+	{
+		var oldEnable = PostProcessSystem.EnablePostProcess;
+		var oldQuality = DepthOfField.Quality;
+		PostProcessSystem.EnablePostProcess = true;
+		DepthOfField.Quality = 3;
+
+		try
+		{
+			var scene = new Scene();
+			using var scope = scene.Push();
+			var camera = scene.CreateObject().AddComponent<CameraComponent>();
+			var cameraEffect = camera.GameObject.AddComponent<DepthOfField>();
+			cameraEffect.BackBlur = false;
+
+			var volume = scene.CreateObject().AddComponent<PostProcessVolume>();
+			volume.SceneVolume = new SceneVolume { Type = SceneVolume.VolumeTypes.Infinite };
+			var effect = volume.GameObject.AddComponent<DepthOfField>();
+			var properties = Game.TypeLibrary.GetSerializedObject( effect );
+
+			void Click( string name )
+			{
+				var toggle = new SwitchControl { Property = properties.GetProperty( name ) };
+				toggle.DispatchEventImmediate( new MousePanelEvent( "onmousedown", toggle, "mouseleft" ) );
+				toggle.Delete( true );
+			}
+
+			int CommandCount()
+			{
+				scene.GameTick();
+				return FindLayer( camera, Stage.AfterTransparent, "Dof" )?.CommandList.GetCheckpoint() ?? 0;
+			}
+
+			var backBlur = CommandCount();
+			Assert.IsTrue( backBlur > 0 );
+
+			Click( nameof( DepthOfField.BackBlur ) );
+			Assert.AreEqual( 0, CommandCount() );
+
+			Click( nameof( DepthOfField.FrontBlur ) );
+			var frontBlur = CommandCount();
+			Assert.IsTrue( frontBlur > 0 );
+
+			Click( nameof( DepthOfField.DebugView ) );
+			var frontDebug = CommandCount();
+			Assert.IsTrue( frontDebug > 0 && frontDebug < frontBlur, "Debug View replaces the blur passes with a blit" );
+
+			Click( nameof( DepthOfField.BackBlur ) );
+			Assert.IsTrue( CommandCount() > frontDebug, "Both debug layers are drawn" );
+
+			volume.BlendWeight = 0.49f;
+			Assert.AreEqual( 0, CommandCount() );
+
+			volume.BlendWeight = 0.5f;
+			Assert.IsTrue( CommandCount() > frontDebug );
+
+			if ( Graphics.IsAvailable )
+			{
+				camera.BackgroundColor = Color.Red;
+				camera.ZFar = 32000;
+				using var target = Texture.CreateRenderTarget().WithSize( 64, 64 ).Create( "Depth of field switches" );
+
+				Color32 RenderCenter()
+				{
+					scene.GameTick();
+					scene.PreRender();
+					Assert.IsTrue( camera.RenderToTexture( target, new ViewSetup { EnablePostprocessing = true } ) );
+					Graphics.FlushGPU();
+					return target.GetPixels()[32 * 64 + 32];
+				}
+
+				var debug = RenderCenter();
+				Assert.IsTrue( debug.r > 100 && Math.Abs( debug.r - debug.g ) < 5 && Math.Abs( debug.r - debug.b ) < 5,
+					$"The far background should show the grayscale debug mask. Got {debug}." );
+
+				Click( nameof( DepthOfField.DebugView ) );
+				var blurred = RenderCenter();
+				Assert.IsTrue( blurred.r > blurred.g + 50 && blurred.r > blurred.b + 50,
+					$"Turning off Debug View should restore the red background. Got {blurred}." );
+			}
+		}
+		finally
+		{
+			PostProcessSystem.EnablePostProcess = oldEnable;
+			DepthOfField.Quality = oldQuality;
+		}
+	}
+
+	/// <summary>
+	/// Disabling DepthOfField disposes its tile buffers while the camera still holds this frame's layer (until its next
+	/// build): the layer's command list is emptied with them, so the frame doesn't run it against disposed buffers.
+	/// </summary>
+	[TestMethod]
+	public void DisabledDepthOfFieldLeavesNothingQueued()
+	{
+		var oldEnable = PostProcessSystem.EnablePostProcess;
+		var oldDofQuality = DepthOfField.Quality;
+		PostProcessSystem.EnablePostProcess = true;
+		DepthOfField.Quality = 3;
+
+		try
+		{
+			var scene = new Scene();
+			using var sceneScope = scene.Push();
+
+			var camGo = scene.CreateObject();
+			var cam = camGo.Components.Create<CameraComponent>();
+			var dof = camGo.Components.Create<DepthOfField>();
+			scene.GameTick();
+
+			var layer = FindLayer( cam, Stage.AfterTransparent, "Dof" );
+			Assert.IsNotNull( layer );
+			Assert.IsTrue( layer.CommandList.GetCheckpoint() > 0, "the layer's list holds this frame's commands" );
+
+			dof.Enabled = false;
+			Assert.AreSame( layer, FindLayer( cam, Stage.AfterTransparent, "Dof" ), "the camera keeps the layer until its next build" );
+			Assert.AreEqual( 0, layer.CommandList.GetCheckpoint(), "nothing left to run against the disposed buffers" );
+		}
+		finally
+		{
+			PostProcessSystem.EnablePostProcess = oldEnable;
+			DepthOfField.Quality = oldDofQuality;
+		}
+	}
+
+	/// <summary>
 	/// The compute-based effects also register through the same pipeline at their pinned
 	/// stages: AmbientOcclusion right after the depth prepass, DepthOfField after
 	/// transparents, Bloom before post process and ColorGrading after. Tonemapping both
@@ -672,6 +884,7 @@ public class PostProcessingComponentTest
 			var dofLayer = FindLayer( cam, Stage.AfterTransparent, "Dof" );
 			Assert.IsNotNull( dofLayer, "DoF registers after transparents" );
 			Assert.AreEqual( 100, dofLayer.Order );
+			Assert.AreEqual( StageInputs.Color | StageInputs.Depth, dofLayer.CommandList.Inputs );
 
 			var bloomLayer = FindLayer( cam, Stage.BeforePostProcess, "Bloom" );
 			Assert.IsNotNull( bloomLayer );
@@ -822,7 +1035,7 @@ public class PostProcessingComponentTest
 				using var target = Texture.CreateRenderTarget().WithSize( 128, 128 ).Create( "Bloom volume test" );
 				scene.PreRender();
 				Assert.IsTrue( camera.RenderToTexture( target, new ViewSetup { EnablePostprocessing = true } ) );
-				g_pRenderDevice.ForceFlushGPU( System.IntPtr.Zero );
+				Graphics.FlushGPU();
 				Assert.AreEqual( (int)bloom.Mode, mode );
 			}
 
@@ -1201,6 +1414,207 @@ public class PostProcessingComponentTest
 	}
 
 	/// <summary>
+	/// The standard per-pixel effects next to each other in a stage's order fold into one uber post pass: the run's first
+	/// layer holds one command list with every effect's bit and parameters, the rest none. A game's own effect between two
+	/// of them splits the run there, and an effect that reads its neighbours (chromatic aberration, pixelate) starts one.
+	/// </summary>
+	[TestMethod]
+	public void StandardEffectsFoldIntoUberPostRuns()
+	{
+		var oldEnable = PostProcessSystem.EnablePostProcess;
+		PostProcessSystem.EnablePostProcess = true;
+
+		try
+		{
+			var scene = new Scene();
+			using var sceneScope = scene.Push();
+
+			var camGo = scene.CreateObject();
+			var cam = camGo.Components.Create<CameraComponent>();
+
+			camGo.Components.Create<Sharpen>();
+			camGo.Components.Create<FilmGrain>();
+			camGo.Components.Create<ChromaticAberration>();
+			var adjust = camGo.Components.Create<ColorAdjustments>();
+			adjust.Saturation = 1.5f;
+			var grading = camGo.Components.Create<ColorGrading>();
+			grading.GradingMethod = ColorGrading.GradingType.TemperatureControl;
+			grading.ColorSpace = ColorGrading.ColorSpaceEnum.HSV;
+			camGo.Components.Create<Pixelate>();
+
+			scene.GameTick();
+
+			static int Effects( PostProcessLayer layer ) => layer.UberAttributes.GetInt( "UberEffects" );
+
+			var sharpen = FindLayer( cam, Stage.AfterPostProcess, "Sharpen" );
+			var grain = FindLayer( cam, Stage.AfterPostProcess, "FilmGrain" );
+			var ca = FindLayer( cam, Stage.AfterPostProcess, "ChromaticAberration" );
+			var adjustLayer = FindLayer( cam, Stage.AfterPostProcess, "ColorAdjustments" );
+			var gradingLayer = FindLayer( cam, Stage.AfterPostProcess, "ColorGrading" );
+			var pixelate = FindLayer( cam, Stage.AfterPostProcess, "Pixelate" );
+
+			Assert.IsNotNull( sharpen.CommandList, "Sharpen starts the first run" );
+			Assert.IsNull( grain.CommandList, "Film grain is drawn by sharpen's pass" );
+			Assert.AreEqual( (int)(UberPostEffect.Sharpen | UberPostEffect.FilmGrain), Effects( sharpen ) );
+			Assert.AreEqual( 0.1f, sharpen.UberAttributes.GetFloat( "GrainIntensity" ), 0.0001f, "The run's parameters are together" );
+
+			Assert.IsNotNull( ca.CommandList, "Chromatic aberration reads its neighbours, so starts a run" );
+			Assert.IsNull( adjustLayer.CommandList );
+			Assert.IsNull( gradingLayer.CommandList );
+			Assert.AreEqual( (int)(UberPostEffect.ChromaticAberration | UberPostEffect.ColorAdjustments | UberPostEffect.ColorGrading), Effects( ca ) );
+			Assert.AreEqual( 1.5f, ca.UberAttributes.GetFloat( "ColorSaturation" ), 0.0001f );
+			Assert.AreEqual( 1 + 4 * 2, ca.UberAttributes.GetInt( "UberGrading" ), "Grading's method and colour space" );
+
+			Assert.IsNotNull( pixelate.CommandList );
+			Assert.AreEqual( (int)UberPostEffect.Pixelate, Effects( pixelate ) );
+
+			// A game's own effect between chromatic aberration and the colour adjustments splits that run there
+			var custom = camGo.Components.Create<CustomAfterPostEffect>();
+			custom.Order = 2000;
+			scene.GameTick();
+
+			ca = FindLayer( cam, Stage.AfterPostProcess, "ChromaticAberration" );
+			adjustLayer = FindLayer( cam, Stage.AfterPostProcess, "ColorAdjustments" );
+			gradingLayer = FindLayer( cam, Stage.AfterPostProcess, "ColorGrading" );
+			Assert.IsNotNull( FindLayer( cam, Stage.AfterPostProcess, "Custom" ).CommandList );
+			Assert.AreEqual( (int)UberPostEffect.ChromaticAberration, Effects( ca ) );
+			Assert.IsNotNull( adjustLayer.CommandList, "The colour adjustments start a run after the game's effect" );
+			Assert.IsNull( gradingLayer.CommandList );
+			Assert.AreEqual( (int)(UberPostEffect.ColorAdjustments | UberPostEffect.ColorGrading), Effects( adjustLayer ) );
+
+			// Drawn in stage order: the runs, with the game's effect between them
+			var drawn = cam.PostProcess.Layers[Stage.AfterPostProcess].Where( x => x.CommandList is not null ).Select( x => x.Name ).ToArray();
+			CollectionAssert.AreEqual( new[] { "Sharpen", "ChromaticAberration", "Custom", "ColorAdjustments", "Pixelate" }, drawn );
+
+			// The tonemap is the uber pass too, alone in its stage
+			var tonemap = camGo.Components.Create<Tonemapping>();
+			tonemap.Mode = Tonemapping.TonemappingMode.AgX;
+			scene.GameTick();
+			var tonemapLayer = FindLayer( cam, Stage.Tonemapping, "Tonemapping" );
+			Assert.IsNotNull( tonemapLayer.CommandList );
+			Assert.AreEqual( (int)UberPostEffect.Tonemap, Effects( tonemapLayer ) );
+			Assert.AreEqual( (int)Tonemapping.TonemappingMode.AgX, tonemapLayer.UberAttributes.GetInt( "UberTonemap" ) );
+
+			// The vignette alone keeps its own pass, a blend over the frame
+			camGo.Components.Create<Vignette>();
+			scene.GameTick();
+			var vignette = FindLayer( cam, Stage.BeforePostProcess, "Vignette" );
+			Assert.IsNotNull( vignette.CommandList );
+			Assert.IsNull( vignette.UberAttributes, "Not drawn by the uber post pass" );
+
+			// After bloom's composite it's part of that pass, which follows bloom's own commands in its list
+			var bloom = camGo.Components.Create<Bloom>();
+			scene.GameTick();
+			var bloomLayer = FindLayer( cam, Stage.BeforePostProcess, "Bloom" );
+			vignette = FindLayer( cam, Stage.BeforePostProcess, "Vignette" );
+			Assert.IsNull( vignette.CommandList );
+			Assert.AreEqual( (int)(UberPostEffect.Bloom | UberPostEffect.Vignette), Effects( bloomLayer ) );
+			Assert.AreSame( bloomLayer.UberPrefix, bloomLayer.CommandList, "Bloom's chain, then the composite and vignette" );
+
+			// Blur between them splits the run: the vignette has its own pass again
+			camGo.Components.Create<Blur>();
+			scene.GameTick();
+			bloomLayer = FindLayer( cam, Stage.BeforePostProcess, "Bloom" );
+			vignette = FindLayer( cam, Stage.BeforePostProcess, "Vignette" );
+			Assert.AreEqual( (int)UberPostEffect.Bloom, Effects( bloomLayer ) );
+			Assert.IsNotNull( vignette.CommandList );
+		}
+		finally
+		{
+			PostProcessSystem.EnablePostProcess = oldEnable;
+		}
+	}
+
+	/// <summary>
+	/// The tonemap is left to the camera's output copy when its run is the last thing to draw in its stage, and the first
+	/// run after post processing joins it when nothing draws before it there and it doesn't read pixelate's mips. The
+	/// output's draw has both runs' parameters. The view's plan holds what it took.
+	/// </summary>
+	[TestMethod]
+	public void OutputCopyDrawsTheTonemapAndTheFirstRunAfterIt()
+	{
+		var oldEnable = PostProcessSystem.EnablePostProcess;
+		PostProcessSystem.EnablePostProcess = true;
+
+		try
+		{
+			var scene = new Scene();
+			using var sceneScope = scene.Push();
+
+			var camGo = scene.CreateObject();
+			var cam = camGo.Components.Create<CameraComponent>();
+			var tonemap = camGo.Components.Create<Tonemapping>();
+			tonemap.Mode = Tonemapping.TonemappingMode.ACES;
+			camGo.Components.Create<ChromaticAberration>();
+			var adjust = camGo.Components.Create<ColorAdjustments>();
+			adjust.Saturation = 1.5f;
+			scene.GameTick();
+
+			var layers = cam.PostProcess;
+			var into = RenderAttributes.CreateManaged();
+			var plan = new StagePlan();
+
+			// Only the tonemap
+			Assert.IsNotNull( plan.OutputTonemap = layers.DeferTonemap( true ) );
+			Assert.AreEqual( UberPostEffect.Tonemap, Output( plan, layers, false, into ) );
+			Assert.AreEqual( (int)Tonemapping.TonemappingMode.ACES, into.GetInt( "UberTonemap" ) );
+
+			// With the first run after it: chromatic aberration and the colour adjustments
+			into.Clear();
+			Assert.IsNotNull( plan.OutputTonemap = layers.DeferTonemap( true ) );
+			var effects = Output( plan, layers, true, into );
+			Assert.AreEqual( UberPostEffect.Tonemap | UberPostEffect.ChromaticAberration | UberPostEffect.ColorAdjustments, effects );
+			Assert.AreEqual( 1.5f, into.GetFloat( "ColorSaturation" ), 0.0001f, "The run's parameters with the tonemap's" );
+			Assert.AreEqual( (int)Tonemapping.TonemappingMode.ACES, into.GetInt( "UberTonemap" ) );
+
+			// Not allowed: the tonemap keeps its pass, and the run can still join a plain copy
+			into.Clear();
+			Assert.IsNull( plan.OutputTonemap = layers.DeferTonemap( false ) );
+			Assert.AreEqual( UberPostEffect.None, Output( plan, layers, false, into ) );
+			Assert.AreEqual( UberPostEffect.ChromaticAberration | UberPostEffect.ColorAdjustments, Output( plan, layers, true, into ), "The run joins a plain copy" );
+
+			// A game's effect after the tonemap in its stage reads the tonemapped frame: the tonemap keeps its pass
+			var late = camGo.Components.Create<CustomAfterPostEffect>();
+			late.Stage = Stage.Tonemapping;
+			late.Order = 10;
+			scene.GameTick();
+			Assert.IsNull( cam.PostProcess.DeferTonemap( true ) );
+			late.Destroy();
+
+			// A game's effect first after post processing draws over the copy before the run: the run keeps its pass
+			var first = camGo.Components.Create<CustomAfterPostEffect>();
+			first.Order = -10;
+			scene.GameTick();
+			layers = cam.PostProcess;
+			into.Clear();
+			Assert.IsNotNull( plan.OutputTonemap = layers.DeferTonemap( true ) );
+			Assert.AreEqual( UberPostEffect.Tonemap, Output( plan, layers, true, into ) );
+			first.Destroy();
+
+			// Pixelate reads the output's mips, so its run can't be drawn from the frame
+			camGo.Components.Create<Pixelate>();
+			adjust.Destroy();
+			cam.Components.Get<ChromaticAberration>().Destroy();
+			scene.GameTick();
+			layers = cam.PostProcess;
+			into.Clear();
+			Assert.IsNotNull( plan.OutputTonemap = layers.DeferTonemap( true ) );
+			Assert.AreEqual( UberPostEffect.Tonemap, Output( plan, layers, true, into ) );
+		}
+		finally
+		{
+			PostProcessSystem.EnablePostProcess = oldEnable;
+		}
+	}
+
+	// What the output copy draws, with the first AfterPostProcess run when withRun, as a view's plan gives it the layers
+	static UberPostEffect Output( StagePlan plan, PostProcessLayers layers, bool withRun, RenderAttributes into )
+	{
+		plan.OutputRun = layers.OutputRun( withRun );
+		return PostProcessLayers.OutputPostProcess( plan, into );
+	}
+
+	/// <summary>
 	/// The obsolete PostProcess base class manages a raw camera command list instead of
 	/// going through the PostProcessSystem: enabling creates a CommandList and adds it to
 	/// the camera, OnUpdate resets and refills it once per tick, disabling removes and
@@ -1319,3 +1733,16 @@ class LegacyPostProcessProbe : PostProcess
 }
 
 #pragma warning restore CS0618
+
+/// <summary>
+/// A game's own post process effect: a command list of its own at AfterPostProcess, at <see cref="Order"/>.
+/// </summary>
+public sealed class CustomAfterPostEffect : BasePostProcess<CustomAfterPostEffect>
+{
+	public int Order { get; set; } = 2000;
+	public Stage Stage { get; set; } = Stage.AfterPostProcess;
+
+	readonly CommandList _commandList = new( "Custom" );
+
+	public override void Render() => InsertCommandList( _commandList, Stage, Order, "Custom" );
+}

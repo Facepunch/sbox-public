@@ -142,9 +142,7 @@ public sealed partial class FourWheelVehicle
 				rig.Move( rig.Wheel[i], Vector3.Down * travel, steer );
 			}
 
-			// roll, unless the wheels are locked
-			if ( !WheelsLocked )
-				_spin[i] = (_spin[i] + (Speed / (axle.WheelRadius * VehicleScale)).RadianToDegree() * Time.Delta) % 360f;
+			_spin[i] = (_spin[i] + WheelAngularVelocity[i].RadianToDegree() * Time.Delta) % 360f;
 
 			rig.Move( rig.Spin[i], Vector3.Zero, Rotation.FromAxis( rig.Axle( i ), _spin[i] ) );
 		}
@@ -152,7 +150,11 @@ public sealed partial class FourWheelVehicle
 		_visualTravelReady = HasSuspensionState;
 
 		if ( rig.SteeringWheel >= 0 )
-			rig.Move( rig.SteeringWheel, Vector3.Zero, Rotation.FromAxis( SteeringWheelAxis, -_steerPose * SteeringWheelAngle ) );
+		{
+			var axis = SteeringWheelAxis.Normal;
+			if ( axis.LengthSquared > 0f )
+				rig.Move( rig.SteeringWheel, Vector3.Zero, Rotation.FromAxis( axis, -_steerPose * SteeringWheelAngle ) );
+		}
 
 		UpdatePedals();
 		PushPedal( rig, rig.GasPedal, _gasPedal );
@@ -251,6 +253,7 @@ public sealed partial class FourWheelVehicle
 		public readonly int[] Wheel = new int[WheelCount];
 		public readonly int[] Steer = new int[WheelCount];
 		public readonly int[] Spin = new int[WheelCount];
+		[SkipHotload] private Vector3[] _axles;
 		public int SteeringWheel;
 		public int GasPedal, BrakePedal, ClutchPedal;
 
@@ -304,7 +307,20 @@ public sealed partial class FourWheelVehicle
 		/// </summary>
 		public Vector3 Axle( int wheel )
 		{
-			var rotation = Rest[Spin[wheel]].Rotation;
+			// A hotloaded rig keeps its bind pose and can rebuild this derived data on demand.
+			if ( _axles is null )
+			{
+				var axles = new Vector3[WheelCount];
+				for ( int i = 0; i < axles.Length; i++ )
+					axles[i] = FindAxle( Rest[Spin[i]].Rotation );
+				_axles = axles;
+			}
+
+			return _axles[wheel];
+		}
+
+		private static Vector3 FindAxle( Rotation rotation )
+		{
 			var axle = new[] { rotation.Forward, rotation.Left, rotation.Up }.MaxBy( a => MathF.Abs( a.y ) );
 			return axle.y < 0 ? -axle : axle;
 		}

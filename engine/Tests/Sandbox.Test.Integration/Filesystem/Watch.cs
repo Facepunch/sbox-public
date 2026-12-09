@@ -193,4 +193,32 @@ public partial class FileSystemTest
 			Assert.IsTrue( await TickUntilChangeDetected( () => detectedChanges ), "Callbacks should have been triggered now" );
 		}
 	}
+
+	/// <summary>
+	/// A folder deleted and made again while something still watches it: a new watch there sees changes.
+	/// On Linux watches share one watcher per tree, and the old one goes quiet when its folder goes.
+	/// </summary>
+	[TestMethod]
+	public async Task WatchAFolderMadeAgain()
+	{
+		Sandbox.EngineFileSystem.Root.CreateDirectory( "Remade/UI" );
+		var first = new Sandbox.AggregateFileSystem();
+		first.CreateAndMount( Sandbox.EngineFileSystem.Root, "Remade" );
+
+		using var old = first.Watch( "/UI/hello.txt" );
+
+		System.IO.Directory.Delete( Sandbox.EngineFileSystem.Root.GetFullPath( "Remade" ), true );
+		Sandbox.EngineFileSystem.Root.CreateDirectory( "Remade/UI" );
+
+		var second = new Sandbox.AggregateFileSystem();
+		second.CreateAndMount( Sandbox.EngineFileSystem.Root, "Remade" );
+
+		using var watcher = second.Watch( "/UI/hello.txt" );
+		var detectedChanges = false;
+		watcher.OnChanges += w => detectedChanges = true;
+
+		System.IO.File.WriteAllText( Sandbox.EngineFileSystem.Root.GetFullPath( "Remade/UI/hello.txt" ), "changed" );
+
+		Assert.IsTrue( await TickUntilChangeDetected( () => detectedChanges ), "A watch on the folder made again should see its changes" );
+	}
 }

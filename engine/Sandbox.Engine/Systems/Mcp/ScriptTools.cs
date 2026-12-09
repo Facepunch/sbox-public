@@ -20,7 +20,7 @@ internal static class ScriptTools
 	/// Compile and run an async C# method body against the assemblies loaded in this process.
 	/// </summary>
 	[McpTool( "run_csharp" )]
-	[Description( "Run a trusted C# method body on the engine main thread in game scope. Supply code OR an absolute path to a UTF-8 script file. Supports await and return (object); System, System.Linq, System.Threading, System.Threading.Tasks and Sandbox are imported. Parameters exchangeDirectory and cancellationToken are available. Example: return Game.ActiveScene?.Name; Engine/editor APIs are available, with editor types fully qualified. This has full local process privileges, may mutate live state, and does not create undo steps. Cancellation is cooperative: check cancellationToken in loops. Discover this tool through search_tools." )]
+	[Description( "Run a trusted C# method body on the engine main thread in game scope. Supply code OR an absolute path to a UTF-8 script file. Supports await and return (object); System, System.Collections.Generic, System.Linq, System.Threading, System.Threading.Tasks and Sandbox are imported. Parameters exchangeDirectory and cancellationToken are available. Example: return Game.ActiveScene?.Name; Engine/editor APIs are available, with editor types fully qualified. This has full local process privileges, may mutate live state, and does not create undo steps. Cancellation is cooperative: check cancellationToken in loops. Discover this tool through search_tools." )]
 	internal static async Task<object> Run(
 		[Description( "C# method body to execute. Mutually exclusive with path." )] string code = null,
 		[Description( "Absolute path to a UTF-8 C# method body, usually in the session exchange directory." )] string path = null )
@@ -54,7 +54,8 @@ internal static class ScriptTools
 		cancellation.ThrowIfCancellationRequested();
 		using var gameScope = GlobalContext.GameScope();
 		var context = new AssemblyLoadContext( $"MCP script {Guid.NewGuid():N}", isCollectible: true );
-		context.Resolving += ( _, name ) => assemblies.FirstOrDefault( assembly => AssemblyName.ReferenceMatchesDefinition( assembly.GetName(), name ) );
+		Func<AssemblyLoadContext, AssemblyName, Assembly> resolve = ( _, name ) => assemblies.FirstOrDefault( assembly => AssemblyName.ReferenceMatchesDefinition( assembly.GetName(), name ) );
+		context.Resolving += resolve;
 
 		try
 		{
@@ -65,6 +66,8 @@ internal static class ScriptTools
 		}
 		finally
 		{
+			// The resolver names every assembly loaded when the script ran: kept by the unloading context, it held closed games' code
+			context.Resolving -= resolve;
 			context.Unload();
 		}
 	}
@@ -73,6 +76,7 @@ internal static class ScriptTools
 	{
 		var source = """
 			using System;
+			using System.Collections.Generic;
 			using System.Linq;
 			using System.Threading;
 			using System.Threading.Tasks;

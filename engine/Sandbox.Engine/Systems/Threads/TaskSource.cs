@@ -586,7 +586,7 @@ public struct TaskSource
 	/// </summary>
 	public async Task Frame()
 	{
-		await SyncContext.FrameStage.Update.Await();
+		await SyncContext.FrameStage.Update.Await( _cancellation );
 		CancelIfInvalid();
 	}
 
@@ -595,7 +595,7 @@ public struct TaskSource
 	/// </summary>
 	public async Task FrameEnd()
 	{
-		await SyncContext.FrameStage.PreRender.Await();
+		await SyncContext.FrameStage.PreRender.Await( _cancellation );
 		CancelIfInvalid();
 	}
 
@@ -604,7 +604,7 @@ public struct TaskSource
 	/// </summary>
 	public async Task FixedUpdate()
 	{
-		await SyncContext.FrameStage.FixedUpdate.Await();
+		await SyncContext.FrameStage.FixedUpdate.Await( _cancellation );
 		CancelIfInvalid();
 	}
 }

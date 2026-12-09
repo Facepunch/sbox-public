@@ -160,6 +160,34 @@ public class AsyncTaskTest
 		Assert.IsTrue( task.IsCanceled );
 	}
 
+	/// <summary>
+	/// A task waiting for the next frame when its game closes ends cancelled with the reset, though no scene ticks to
+	/// trigger the frame: before, it (and everything it held, a closed game's whole scene) waited until the next game ran.
+	/// </summary>
+	[TestMethod]
+	public void FrameWaitsEndWhenTheContextResets()
+	{
+		var frame = FrameLoopAsync( () => TaskSource.Frame() );
+		var frameEnd = FrameLoopAsync( () => TaskSource.FrameEnd() );
+		var fixedUpdate = FrameLoopAsync( () => TaskSource.FixedUpdate() );
+		SyncContext.MainThread.ProcessQueue();
+		Assert.IsFalse( frame.IsCompleted || frameEnd.IsCompleted || fixedUpdate.IsCompleted, "waiting for a frame" );
+
+		Reset();
+
+		Assert.IsTrue( frame.IsCanceled, "Frame" );
+		Assert.IsTrue( frameEnd.IsCanceled, "FrameEnd" );
+		Assert.IsTrue( fixedUpdate.IsCanceled, "FixedUpdate" );
+	}
+
+	private static async Task FrameLoopAsync( Func<Task> wait )
+	{
+		while ( !_stopZombies )
+		{
+			await wait();
+		}
+	}
+
 	private Task<string> TaskWithResultAsync()
 	{
 		return Task.FromResult( "Hello world!" );

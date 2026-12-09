@@ -2,7 +2,7 @@
   "Images": null,
   "Sequences": [
     {
-      "Source": "textures/particles/ring_wave_subtle.psd",
+      "Source": "textures/particles/ring_wave_subtle.png",
       "IsLooping": false,
       "FlipBook": false,
       "Columns": 0,

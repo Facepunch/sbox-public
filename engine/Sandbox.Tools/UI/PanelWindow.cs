@@ -399,6 +399,7 @@ public partial class PanelWindow : IDisposable
 	public PanelWindow( string title, Vector2 size, Vector2? position, bool borderless, bool vsync )
 	{
 		Core = new Hooks( this, title, size, position, borderless, vsync );
+		Core.ControlCookies = Sandbox.Internal.GlobalToolsNamespace.EditorCookie;
 		Core.Facade = this;
 	}
 
@@ -489,6 +490,9 @@ public partial class PanelWindow : IDisposable
 	/// Stop a <see cref="FlashTaskbar"/> that's still going.
 	/// </summary>
 	public void StopFlashing() => Core.StopFlashing();
+
+	/// <inheritdoc cref="SurfaceWindow.SetTaskbarProgress"/>
+	public void SetTaskbarProgress( TaskbarProgressState state, float value = 0 ) => Core.SetTaskbarProgress( state, value );
 
 	/// <summary>
 	/// A small icon over the corner of the window's taskbar button - a badge for a count, a

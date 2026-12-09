@@ -1,10 +1,10 @@
 "Layer0"
 {
-	"shader"		"shaders/tools_sprite.shader_c"
+	"shader"		"shaders/tools/tools_sprite.shader_c"
 	"F_ALPHA_TEST"		"2"
 	"F_TEXTURED"		"1"
 	"F_WORLD_SPACE_SIZE"		"1"
 	"g_flAlphaTestReference"		"0.300000"
 	"g_flUniformPointSize"		"16.000000"
-	"TextureColor"		"materials/editor/procspawn_constraint_volume_volume_distance.psd"
+	"TextureColor"		"materials/editor/procspawn_constraint_volume_volume_distance.png"
 }

@@ -98,8 +98,6 @@
     "tool.button.toggle": "Εναλλαγή κουμπιού",
     "tool.button.press": "Πάτημα κουμπιού",
     "tool.duplicator.installing": "Εγκατάσταση {name}..",
-    "tool.wire.signal_input": "Είσοδος σήματος στο {component}.",
-    "tool.wire.signal_output": "Έξοδος σήματος στο {component}.",
     "weapon.name.camera": "Κάμερα",
     "weapon.name.crowbar": "Λοστός",
     "weapon.name.physgun": "Όπλο φυσικής"

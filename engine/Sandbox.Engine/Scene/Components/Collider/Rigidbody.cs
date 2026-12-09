@@ -222,7 +222,7 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 	Vector3 _lastVelocity;
 	Vector3 _lastAngularVelocity;
 
-	[Sync]
+	[Sync, QuantizedSync]
 	private Vector3 NetworkedVelocity
 	{
 		get;
@@ -233,7 +233,7 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 		}
 	}
 
-	[Sync]
+	[Sync, QuantizedSync]
 	private Vector3 NetworkedAngularVelocity
 	{
 		get;
@@ -608,7 +608,7 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 		base.OnDisabledInternal();
 
 		// Dispose collision events last to hold onto touching for as long as possible.
-		if ( GameObject.IsDestroyed )
+		if ( !GameObject.IsDestroyed )
 		{
 			_collisionEvents?.Dispose();
 			_collisionEvents = null;
@@ -865,7 +865,7 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 	/// Returns true if this rigidbody is a networked proxy that should simulate physics
 	/// locally instead of being driven by network transform updates.
 	/// </summary>
-	bool ShouldSimulatePhysics =>
+	internal bool ShouldSimulatePhysics =>
 		!IsProxy ||
 		GameObject.NetworkMode != NetworkMode.Object ||
 		GameObject.Network?.Flags.Contains( NetworkFlags.NoTransformSync ) == true;

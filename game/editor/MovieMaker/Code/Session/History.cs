@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Collections.Immutable;
 using System.Linq;
 using Sandbox.Helpers;
@@ -147,7 +147,7 @@ internal sealed record SessionProperties(
 internal sealed record EditModeSnapshot(
 	Type Type, EditMode.ISnapshot? Data );
 internal sealed record SessionSnapshot(
-	MovieProject.Model Project,
+	System.Text.Json.Nodes.JsonNode Project,
 	EditModeSnapshot? EditMode,
 	SessionProperties Properties );
 
@@ -160,7 +160,7 @@ partial class Session
 		var timeline = Editor.TimelinePanel?.Timeline;
 
 		return new SessionSnapshot(
-			Project.Snapshot(),
+			Project.Serialize(),
 			EditMode?.Snapshot(),
 			new SessionProperties(
 				timeline?.TimeOffset,
@@ -172,7 +172,15 @@ partial class Session
 
 	internal bool Restore( SessionSnapshot snapshot )
 	{
-		Project.Restore( snapshot.Project );
+		Project.Deserialize( snapshot.Project.DeepClone() );
+
+		// Snapshots don't include placeholders for movies still being imported, so put them back
+
+		RestorePendingImports();
+
+		// Edit modes can restore previews of pending changes, which need views for restored tracks
+
+		TrackList.Update();
 
 		if ( snapshot.EditMode is { } editMode && SetEditMode( editMode.Type ) && editMode.Data is { } data )
 		{
@@ -186,8 +194,6 @@ partial class Session
 			snapshot.Properties.PixelsPerSecond ?? timeline.PixelsPerSecond );
 
 		FrameRate = snapshot.Properties.FrameRate;
-
-		TrackList.Update();
 
 		if ( snapshot.Properties.SelectedTracks is { } selected )
 		{

@@ -1,34 +1,30 @@
-//
-// Simple Terrain shader with 4 layer splat
-//
+// terrain: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
+// HEADER: Description = "Terrain";
+// HEADER: DevShader = true;
+// HEADER: DebugInfo = false;
 
-HEADER
-{
-	Description = "Terrain";
-    DevShader = true;
-    DebugInfo = false;
-}
+#include "sbox/pass.slangh"
 
-FEATURES
-{
-    // gonna go crazy the amount of shit this stuff adds and fails to compile without
-    #include "vr_common_features.fxc"
-}
+Mode( Forward );
+Mode( Depth, S_MODE_DEPTH );
 
-MODES
-{
-    Forward();
-    Depth( S_MODE_DEPTH );
-}
+// The material editor's view of the shader (docs/reference/borealis-standalone-modules.md, "Material editor")
+#if MATERIAL_INPUTS
+#include "sbox/features.slangh"
+bool g_bFogEnabled < Default( 1 ); UiGroup( "Fog,300" ); >;
+BoolAttribute( NeedsLightProbe, true );
+#endif
+#include "sbox/features.slangh"
 
-COMMON
-{
-    // Opt out of stupid shitCould
-    #define CUSTOM_MATERIAL_INPUTS
+#define CUSTOM_MATERIAL_INPUTS
 
-    #include "common/shared.hlsl"
-    #include "common/Bindless.hlsl"
-    #include "terrain/TerrainCommon.hlsl"
+#include "sbox/shared.slangh"
+#include "sbox/classes/bindless.slangh"
+    // Defer the splat include until the common terrain declarations are complete to avoid a cyclic include.
+#define TERRAIN_SPLAT_H
+#include "sbox/terrain/common.slangh"
+    #undef TERRAIN_SPLAT_H
+#include "sbox/terrain/splat.slangh"
 
     int g_nDebugView < Attribute( "DebugView" ); >;
     int g_nPreviewLayer < Attribute( "PreviewLayer" ); >;
@@ -41,7 +37,6 @@ COMMON
 
     // Hole-free terrains skip the control-map gather in the vertex shader.
     bool g_bTerrainHasHoles < Attribute( "TerrainHasHoles" ); Default( 1 ); >;
-}
 
 struct VertexInput
 {
@@ -55,22 +50,14 @@ struct PixelInput
     float3 WorldPosition : TEXCOORD1;
     uint LodLevel : COLOR0;
 
-    #if ( PROGRAM == VFX_PROGRAM_VS )
-        float4 PixelPosition : SV_Position;
-        // Positive keeps the vertex. The rasterizer cuts the triangle; the pixel shader does not discard.
-        float ClipDistance : SV_ClipDistance0;
-    #endif
-
-    #if ( PROGRAM == VFX_PROGRAM_PS )
-        float4 ScreenPosition : SV_Position;
-    #endif
+    float4 PixelPosition : SV_Position;
+    property float4 ScreenPosition { get { return PixelPosition; } }
 };
 
-VS
-{
-    #include "terrain/TerrainClipmap.hlsl"
+#include "sbox/terrain/clipmap.slangh"
 
-	PixelInput MainVs( VertexInput i )
+	// ClipDistance: positive keeps the vertex. The rasterizer cuts the triangle; the pixel shader does not discard.
+	[shader( "vertex" )] PixelInput MainVs( VertexInput i, out float ClipDistance : SV_ClipDistance0 )
 	{
         PixelInput o;
 
@@ -82,12 +69,10 @@ VS
 
         o.LocalPosition.z *= Terrain::Get().HeightScale;
 
-        // Vertex displacement, skipped in shadow passes - we want those as cheap as possible
     #if ( D_GRID == 0 )
         if ( g_bVertexDisplacement && !g_bTerrainShadowPass && Terrain::Get().ControlMapTexture != 0 )
         {
-            // Fade displacement to zero by the region's edge. Measure from a snapped centre, not the continuous
-            // camera, so the amount is fixed per vertex and the surface doesn't "breathe" up/down as you move.
+            // At a fixed terrain position, the displacement fade stays constant between camera grid snaps.
             float2 dispCenter = roundToIncrement( g_vClipCameraLocal, Terrain::Get().UnitsPerTexel * 2.0f );
             float camDist = max( abs( o.LocalPosition.x - dispCenter.x ), abs( o.LocalPosition.y - dispCenter.y ) );
             float t = saturate( camDist / g_flDisplacementFadeDist );
@@ -99,7 +84,6 @@ VS
                 float2 uv = o.LocalPosition.xy / ( texSize * Terrain::Get().UnitsPerTexel );
                 CompactTerrainMaterial controlMat = CompactTerrainMaterial::DecodeFromFloat( Terrain::GetControlMap().SampleLevel( g_sPointClamp, uv, 0 ).r );
 
-                // Sample base material displacement
                 TerrainMaterial baseMat = g_TerrainMaterials[controlMat.BaseTextureId];
                 SamplerState materialSampler = Bindless::GetSampler( Terrain::Get().samplerindex );
                 float2 baseLayerUV = ( o.LocalPosition.xy / 32.0f ) * baseMat.uvscale;
@@ -141,8 +125,7 @@ VS
         }
     #endif
 
-        // Outside the heightmap, and painted holes. Both are a signed distance so the
-        // rasterizer cuts the triangle instead of the pixel shader discarding.
+        // Signed clip distances let the rasterizer cut triangles at the heightmap edge and painted holes.
         float2 uv = Terrain::LocalToUV( o.LocalPosition.xy );
         float flKeep = min( min( uv.x, 1.0 - uv.x ), min( uv.y, 1.0 - uv.y ) );
 
@@ -162,28 +145,24 @@ VS
 
         o.WorldPosition = mul( Terrain::Get().Transform, float4( o.LocalPosition, 1.0 ) ).xyz;
         o.PixelPosition = Position3WsToPs( o.WorldPosition.xyz );
-        o.ClipDistance = flKeep;
+        ClipDistance = flKeep;
         o.LodLevel = (uint)flLodLevel;
 
 		return o;
 	}
-}
+
 
 //=========================================================================================================================
 
-PS
-{
-    DynamicCombo( D_GRID, 0..1, Sys( ALL ) );
 
-    #include "common/pixel.hlsl"
-    #include "common/material.hlsl"
-    #include "common/shadingmodel.hlsl"
+#include "sbox/pixel.slangh"
+#include "sbox/pixel_material.slangh"
+#include "sbox/shading_model.slangh"
 
-	//
-	// Main
-	//
-	float4 MainPs( PixelInput i ) : SV_Target0
+	[shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 	{
+        DynamicCombo( D_GRID, 0..1, Sys( ALL ) );
+
         float2 uv = Terrain::LocalToUV( i.LocalPosition.xy );
 
     #if ( D_GRID == 0 )
@@ -211,8 +190,6 @@ PS
         p.WorldPositionWithOffset = i.WorldPosition - g_vHighPrecisionLightingOffsetWs.xyz;
         p.ScreenPosition = i.ScreenPosition;
 
-        // The prepass only stores normal and roughness. Lighting the pixel and discarding the color
-        // was most of this pass.
     #if ( S_MODE_DEPTH )
         Decals::Apply( p.WorldPosition, p );
         return DepthNormals::Output( p.Normal, p.Roughness, p.Opacity );
@@ -220,4 +197,4 @@ PS
 
 	    return ShadingModelStandard::Shade( p );
 	}
-}
+

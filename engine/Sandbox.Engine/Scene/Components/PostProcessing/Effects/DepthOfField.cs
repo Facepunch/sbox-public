@@ -8,7 +8,7 @@ namespace Sandbox;
 [Title( "Depth Of Field" )]
 [Category( "Post Processing" )]
 [Icon( "center_focus_strong" )]
-public sealed class DepthOfField : BasePostProcess<DepthOfField>
+public sealed partial class DepthOfField : BasePostProcess<DepthOfField>
 {
 	/// <summary>
 	/// Quality scale factors: [Off, Low, Medium, High]
@@ -34,7 +34,7 @@ public sealed class DepthOfField : BasePostProcess<DepthOfField>
 
 	/// <summary>
 	/// How far from the <see cref="FocalDistance"/> something has to be, in world units, before it's fully out of focus.
-	/// Larger values give a softer, more gradual falloff. Defaults to the camera far plane.
+	/// Larger values give a more gradual falloff.
 	/// </summary>
 	[Range( 1.0f, 15000.0f )]
 	[Editor( "depth-of-field-focus-range" )]
@@ -44,196 +44,229 @@ public sealed class DepthOfField : BasePostProcess<DepthOfField>
 	/// <summary>
 	/// Should we blur what's ahead of the focal point towards us?
 	/// </summary>
-	[Property, Group( "Properties" ), Icon( "flip_to_back" )]
+	[Property, Group( "Properties" )]
 	public bool FrontBlur { get; set; } = false;
 
 	/// <summary>
 	/// Should we blur what's behind the focal point?
 	/// </summary>
-	[Property, Group( "Properties" ), Icon( "flip_to_front" )]
+	[Property, Group( "Properties" )]
 	public bool BackBlur { get; set; } = true;
 
 	/// <summary>
 	/// Visualize the circle of confusion in black and white instead of the composite.
 	/// </summary>
-	[Property, Group( "Properties" ), Icon( "bug_report" )]
+	[Property, Group( "Properties" )]
 	public bool DebugView { get; set; } = false;
 
-	CommandList command = new CommandList( "Depth Of Field" );
+	readonly CommandList command = new( "Depth Of Field" ) { DeclaredInputs = StageInputs.Color | StageInputs.Depth };
 
-	private static ComputeShader ShaderCs = new ComputeShader( "postprocess/postprocess_standard_dof_cs" );
+	private static readonly ComputeShader GatherShader = new( "postprocess/postprocess_standard_dof_cs" );
 
-	private static Material Shader = Material.FromShader( "shaders/postprocess/postprocess_standard_dof.shader" );
+	private static readonly Material CompositeMaterial = Material.FromShader( "shaders/postprocess/postprocess_standard_dof.shader" );
 
-	/// <summary>
-	/// Max classified tiles per layer. Each tile covers 32x32 full-res pixels, this covers ~8K screens.
-	/// </summary>
-	private const int TileCapacity = 32 * 1024;
+	private const int PyramidLevels = 4;
+	private const int HighlightCapacity = 32768;
+	private static readonly Material HighlightMaterial = Material.FromShader( "shaders/postprocess/postprocess_dof_highlights.shader" );
 
-	private GpuBuffer<uint> TileListBuffer;
-	private GpuBuffer<GpuBuffer.IndirectDispatchArguments> DispatchArgsBuffer;
+	// Two aligned vectors matching LensHighlight in the aperture shader.
+	private readonly record struct LensHighlight( Vector4 PositionRadius, Vector4 Energy );
 
-	private void EnsureTileBuffers()
-	{
-		// Back layer tiles at [0, TileCapacity), front layer tiles at [TileCapacity, 2 * TileCapacity)
-		TileListBuffer ??= new GpuBuffer<uint>( TileCapacity * 2, GpuBuffer.UsageFlags.Structured, "DoF_Tiles" );
-		DispatchArgsBuffer ??= new GpuBuffer<GpuBuffer.IndirectDispatchArguments>( 2, GpuBuffer.UsageFlags.Structured | GpuBuffer.UsageFlags.IndirectDrawArguments, "DoF_DispatchArgs" );
-	}
+	private GpuBuffer<LensHighlight> highlightBuffer;
+	private GpuBuffer<uint> highlightArgs;
+	private GpuBuffer<GpuBuffer.IndirectDispatchArguments> dispatchArgs;
+	// Four indirect draw arguments followed by the sprite reservation count and fill budget used.
+	private static readonly uint[] ResetHighlightArgs = [6, 0, 0, 0, 0, 0];
 
 	protected override void OnDisabled()
 	{
 		base.OnDisabled();
 
-		TileListBuffer?.Dispose();
-		TileListBuffer = null;
+		// The camera keeps this frame's layers until its next build: empty the list they hold, so it doesn't run with the
+		// buffers disposed below
+		command.Reset();
 
-		DispatchArgsBuffer?.Dispose();
-		DispatchArgsBuffer = null;
+		highlightBuffer?.Dispose();
+		highlightBuffer = null;
+		highlightArgs?.Dispose();
+		highlightArgs = null;
+
+		dispatchArgs?.Dispose();
+		dispatchArgs = null;
 	}
 
+	/// <summary>
+	/// Builds the enabled blur layers and composites them over the camera's HDR colour.
+	/// </summary>
 	public override void Render()
 	{
-		if ( Quality == 0 || (!BackBlur && !FrontBlur) )
+		if ( Quality == 0 )
+			return;
+
+		var settings = GetDiscreteSettings();
+		if ( !settings.BackBlur && !settings.FrontBlur )
 			return;
 
 		float blurSize = GetWeighted( x => x.BlurSize, 0.0f ).Clamp( 0.0f, 100.0f );
-		if ( blurSize <= 0.0f ) return;
+		if ( blurSize <= 0.0f )
+			return;
 
-		float focalDistance = GetWeighted( x => x.FocalDistance, 200.0f );
+		float focalDistance = GetWeighted( x => x.ManualFocusDistance(), 200.0f );
 		float focusRange = GetWeighted( x => x.FocusRange, 10000.0f );
 		float stepScale = StepScales[Quality.Clamp( 0, 3 )];
 
-		EnsureTileBuffers();
-
 		command.Reset();
-
-		// Reset tile counts, classify fills these in on the GPU
-		command.SetBufferData( DispatchArgsBuffer, new GpuBuffer.IndirectDispatchArguments[]
-		{
-			new() { ThreadGroupCountX = 0, ThreadGroupCountY = 1, ThreadGroupCountZ = 1 }, // Back
-			new() { ThreadGroupCountX = 0, ThreadGroupCountY = 1, ThreadGroupCountZ = 1 }, // Front
-		} );
-
-		const int downsample = 2;
-		const int tileSize = 16;
-
 		command.Attributes.SetValue( "Color", RenderValue.ColorTarget );
 		command.Attributes.SetValue( "Depth", RenderValue.DepthTarget );
 		command.Attributes.SetValue( "D_MSAA", RenderValue.MsaaCombo );
-		var FinalBack = BackBlur ? command.GetRenderTarget( "DofBack", downsample, ImageFormat.RGBA16161616F, ImageFormat.None ) : default;
-		var FinalFront = FrontBlur ? command.GetRenderTarget( "DofFront", downsample, ImageFormat.RGBA16161616F, ImageFormat.None ) : default;
-		var Vertical = command.GetRenderTarget( "DofVertical", downsample, ImageFormat.RGBA16161616F, ImageFormat.None );
-		var Diagonal = command.GetRenderTarget( "DofDiagonal", downsample, ImageFormat.RGBA16161616F, ImageFormat.None );
-
-		if ( BackBlur ) command.Clear( FinalBack, Color.Transparent );
-		if ( FrontBlur ) command.Clear( FinalFront, Color.Transparent );
-
-
-		// One texel per 16x16 half-res tile, x = back CoC, y = front CoC.
-		// Allocated a bit bigger so partial edge tiles still get a texel.
-		var TileMax = command.GetRenderTarget( "DofTileMax", (downsample * tileSize) - 1, ImageFormat.RG1616F, ImageFormat.None );
-		var TileDilated = command.GetRenderTarget( "DofTileDilated", (downsample * tileSize) - 1, ImageFormat.RG1616F, ImageFormat.None );
-
-		command.Attributes.Set( "InvDimensions", Vertical.Size, true );
-		command.Attributes.Set( "Dimensions", Vertical.Size );
 		command.Attributes.Set( "BlurSize", blurSize );
 		command.Attributes.Set( "StepScale", stepScale );
 		command.Attributes.Set( "FocusPlane", focalDistance.Clamp( 0, 16000 ) );
 		command.Attributes.Set( "FocusRange", focusRange );
-		command.Attributes.Set( "EnableBack", BackBlur );
-		command.Attributes.Set( "EnableFront", FrontBlur );
-		command.Attributes.Set( "TileCapacity", TileCapacity );
+		command.Attributes.SetCombo( "D_DEBUG_COC", settings.DebugView );
+		if ( settings.DebugView )
+		{
+			if ( settings.BackBlur )
+			{
+				command.Attributes.SetCombo( "D_DOF_TYPE", DoFTypes.BackBlur );
+				command.Blit( CompositeMaterial );
+			}
+			if ( settings.FrontBlur )
+			{
+				command.Attributes.SetCombo( "D_DOF_TYPE", DoFTypes.FrontBlur );
+				command.Blit( CompositeMaterial );
+			}
+			InsertCommandList( command, Stage.AfterTransparent, 100, "Dof" );
+			return;
+		}
 
-		//
-		// Downsample + circle of confusion + per-tile max CoC
-		//
-		// Pooled targets can be left in a read state from their previous use, writing to them
-		// as UAVs without transitioning back is undefined and corrupts on AMD
-		if ( BackBlur ) command.ResourceBarrierTransition( FinalBack, ResourceState.UnorderedAccess );
-		if ( FrontBlur ) command.ResourceBarrierTransition( FinalFront, ResourceState.UnorderedAccess );
-		command.ResourceBarrierTransition( TileMax, ResourceState.UnorderedAccess );
+		BindLens( settings.BladeCount );
 
-		command.Attributes.Set( "OutColor0", (BackBlur ? FinalBack : FinalFront).ColorTexture );
-		command.Attributes.Set( "OutColor1", (FrontBlur ? FinalFront : FinalBack).ColorTexture );
-		command.Attributes.Set( "OutTile", TileMax.ColorTexture );
+		const int downsample = 2;
+		const int tileSize = 16;
+		dispatchArgs ??= new( ResetDispatchArgs.Length, GpuBuffer.UsageFlags.Structured | GpuBuffer.UsageFlags.IndirectDrawArguments, "DoF_TilesArgs" );
+		highlightBuffer ??= new( HighlightCapacity, GpuBuffer.UsageFlags.Structured, "DoF_Highlights" );
+		highlightArgs ??= new( ResetHighlightArgs.Length, GpuBuffer.UsageFlags.Structured | GpuBuffer.UsageFlags.IndirectDrawArguments, "DoF_HighlightArgs" );
+
+		command.SetBufferData( dispatchArgs, ResetDispatchArgs );
+
+		var farLayer = settings.BackBlur ? command.GetRenderTarget( "DofBack", downsample, ImageFormat.RGBA16161616F, ImageFormat.None ) : default;
+		var nearLayer = settings.FrontBlur ? command.GetRenderTarget( "DofFront", downsample, ImageFormat.RGBA16161616F, ImageFormat.None ) : default;
+		var covered = command.GetRenderTarget( "DofCovered", downsample, ImageFormat.RGBA16161616F, ImageFormat.None, numMips: PyramidLevels );
+		var guide = command.GetRenderTarget( "DofGuide", downsample, ImageFormat.RGBA16161616F, ImageFormat.None, numMips: PyramidLevels );
+		command.AddAction( BindSmallDiscTarget );
+
+		if ( settings.BackBlur ) command.Clear( farLayer, Color.Transparent );
+		if ( settings.FrontBlur ) command.Clear( nearLayer, Color.Transparent );
+
+		// The compact list has exactly one slot per tile of the actual playback target.
+		var tileMax = command.GetTileTarget( "DofTileMax", covered, tileSize, ImageFormat.RG1616F );
+		var tileDilated = command.GetTileTarget( "DofTileDilated", covered, tileSize, ImageFormat.RG1616F );
+		var tileList = command.GetTileTarget( "DofTiles", covered, tileSize, ImageFormat.R32_UINT );
+
+		command.Attributes.Set( "InvDimensions", covered.Size, true );
+		command.Attributes.Set( "Dimensions", covered.Size );
+		command.Attributes.Set( "EnableBack", settings.BackBlur );
+		command.Attributes.Set( "EnableFront", settings.FrontBlur );
+		command.Attributes.Set( "HighlightCapacity", HighlightCapacity );
+
+		command.ResourceBarrierTransition( tileMax, ResourceState.UnorderedAccess );
+		command.Attributes.Set( "OutTile", tileMax.ColorTexture );
 		command.Attributes.SetCombo( "D_PASS", BlurPasses.CircleOfConfusion );
-		command.DispatchCompute( ShaderCs, Vertical.Size );
+		command.DispatchCompute( GatherShader, covered.Size );
+		command.ResourceBarrierTransition( tileMax, ResourceState.NonPixelShaderResource );
+		if ( settings.BackBlur ) command.ResourceBarrierTransition( farLayer, ResourceState.NonPixelShaderResource );
+		if ( settings.FrontBlur ) command.ResourceBarrierTransition( nearLayer, ResourceState.NonPixelShaderResource );
 
-		command.ResourceBarrierTransition( TileMax, ResourceState.NonPixelShaderResource );
-		if ( BackBlur ) command.ResourceBarrierTransition( FinalBack, ResourceState.NonPixelShaderResource );
-		if ( FrontBlur ) command.ResourceBarrierTransition( FinalFront, ResourceState.NonPixelShaderResource );
-
-		//
-		// Classify tiles - build the tile lists and indirect dispatch arguments so
-		// the blur only runs on tiles it can actually reach, with a correct budget
-		//
-		command.ResourceBarrierTransition( TileListBuffer, ResourceState.UnorderedAccess );
+		// Dispatch only tiles within reach of a source disc.
+		command.ResourceBarrierTransition( tileList, ResourceState.UnorderedAccess );
 
 		// From CopyDestination so the SetBufferData reset above is flushed before the classify pass atomics
-		command.ResourceBarrierTransition( DispatchArgsBuffer, ResourceState.CopyDestination, ResourceState.UnorderedAccess );
-		command.ResourceBarrierTransition( TileDilated, ResourceState.UnorderedAccess );
-		command.Attributes.Set( "TileMaxSRV", TileMax.ColorTexture );
-		command.Attributes.Set( "OutTile", TileDilated.ColorTexture );
-		command.Attributes.Set( "TileListRW", TileListBuffer );
-		command.Attributes.Set( "DispatchArgsRW", DispatchArgsBuffer );
+		command.ResourceBarrierTransition( dispatchArgs, ResourceState.CopyDestination, ResourceState.UnorderedAccess );
+		command.ResourceBarrierTransition( tileDilated, ResourceState.UnorderedAccess );
+		command.Attributes.Set( "TileMaxSRV", tileMax.ColorTexture );
+		command.Attributes.Set( "OutTile", tileDilated.ColorTexture );
+		command.Attributes.Set( "TileListRW", tileList.ColorTexture );
+		command.Attributes.Set( "DispatchArgsRW", dispatchArgs );
 		command.Attributes.SetCombo( "D_PASS", BlurPasses.Classify );
-		command.DispatchCompute( ShaderCs, TileMax.Size );
+		command.DispatchCompute( GatherShader, tileMax.Size );
 
-		command.ResourceBarrierTransition( TileListBuffer, ResourceState.UnorderedAccess, ResourceState.NonPixelShaderResource );
-		command.ResourceBarrierTransition( DispatchArgsBuffer, ResourceState.UnorderedAccess, ResourceState.IndirectArgument );
-		command.ResourceBarrierTransition( TileDilated, ResourceState.NonPixelShaderResource );
+		command.ResourceBarrierTransition( tileList, ResourceState.NonPixelShaderResource );
+		command.ResourceBarrierTransition( dispatchArgs, ResourceState.UnorderedAccess, ResourceState.IndirectArgument | ResourceState.NonPixelShaderResource );
+		command.ResourceBarrierTransition( tileDilated, ResourceState.NonPixelShaderResource );
 
-		command.Attributes.SetCombo( "D_DEBUG_COC", DebugView );
-		command.Attributes.Set( "TileList", TileListBuffer );
-		command.Attributes.Set( "TileDilatedSRV", TileDilated.ColorTexture );
+		command.Attributes.Set( "TileList", tileList.ColorTexture );
+		command.Attributes.Set( "DispatchArgs", dispatchArgs );
+		command.Attributes.Set( "TileDilatedSRV", tileDilated.ColorTexture );
 
-		//
-		// Hexagonal blur + composite, back layer first so the front layer blends over it
-		//
-		foreach ( DoFTypes type in Enum.GetValues( typeof( DoFTypes ) ) )
+		// Composite the far layer first so foreground fill sees the blurred background.
+		foreach ( var type in DoFLayers )
 		{
-			if ( !BackBlur && type == DoFTypes.BackBlur )
+			if ( !settings.BackBlur && type == DoFTypes.BackBlur )
 				continue;
 
-			if ( !FrontBlur && type == DoFTypes.FrontBlur )
+			if ( !settings.FrontBlur && type == DoFTypes.FrontBlur )
 				continue;
 
-			var target = type == DoFTypes.BackBlur ? FinalBack : FinalFront;
+			var target = type == DoFTypes.BackBlur ? farLayer : nearLayer;
 
-			command.Clear( Vertical, Color.Transparent );
-			command.Clear( Diagonal, Color.Transparent );
+			command.Clear( covered, Color.Transparent );
+			command.Clear( guide, Color.Transparent );
 
-			command.ResourceBarrierTransition( Vertical, ResourceState.UnorderedAccess );
-			command.ResourceBarrierTransition( Diagonal, ResourceState.UnorderedAccess );
+			command.ResourceBarrierTransition( covered, ResourceState.UnorderedAccess );
+			command.ResourceBarrierTransition( guide, ResourceState.UnorderedAccess );
 
+			command.Attributes.Set( "HasFarLayer", settings.BackBlur && type == DoFTypes.FrontBlur );
+			command.Attributes.Set( "FarLayer", (settings.BackBlur ? farLayer : nearLayer).ColorTexture );
 			command.Attributes.Set( "IsFront", type == DoFTypes.FrontBlur );
-			command.Attributes.Set( "ListOffset", type == DoFTypes.FrontBlur ? TileCapacity : 0 );
-			command.Attributes.Set( "FinalSRV", target.ColorTexture );
-			command.Attributes.Set( "OutColor0", Vertical.ColorTexture );
-			command.Attributes.Set( "OutColor1", Diagonal.ColorTexture );
+			command.AddAction( static () => TransitionSmallDiscTarget( ResourceState.UnorderedAccess ) );
+			command.SetBufferData( highlightArgs, ResetHighlightArgs );
+			command.ResourceBarrierTransition( highlightArgs, ResourceState.CopyDestination, ResourceState.UnorderedAccess );
+			command.ResourceBarrierTransition( highlightBuffer, ResourceState.UnorderedAccess );
+			command.Attributes.Set( "HighlightsRW", highlightBuffer );
+			command.Attributes.Set( "HighlightArgsRW", highlightArgs );
+			command.Attributes.Set( "OutColor0", covered.ColorTexture, 0 );
+			command.Attributes.Set( "OutColor1", guide.ColorTexture, 0 );
 
-			command.Attributes.SetCombo( "D_PASS", BlurPasses.DiagonalBlur );
-			command.DispatchComputeIndirect( ShaderCs, DispatchArgsBuffer, (uint)type );
+			command.Attributes.SetCombo( "D_PASS", BlurPasses.Prepare );
+			command.DispatchComputeIndirect( GatherShader, dispatchArgs, 0 );
 
-			command.ResourceBarrierTransition( Vertical, ResourceState.NonPixelShaderResource );
-			command.ResourceBarrierTransition( Diagonal, ResourceState.NonPixelShaderResource );
-
-			// The layer target was left in a read state for the diagonal pass, transition it
-			// back to writable before the hexagonal pass writes the final blur into it
+			for ( int mip = 1; mip < PyramidLevels; ++mip )
+			{
+				command.ResourceBarrierTransition( covered.ColorTexture, ResourceState.NonPixelShaderResource, mip - 1 );
+				command.ResourceBarrierTransition( guide.ColorTexture, ResourceState.NonPixelShaderResource, mip - 1 );
+				command.Attributes.Set( "CoveredLayer", covered.ColorTexture, mip - 1 );
+				command.Attributes.Set( "LayerGuide", guide.ColorTexture, mip - 1 );
+				command.Attributes.Set( "OutColor0", covered.ColorTexture, mip );
+				command.Attributes.Set( "OutColor1", guide.ColorTexture, mip );
+				command.Attributes.SetCombo( "D_PASS", BlurPasses.Downsample );
+				command.DispatchComputeMip( GatherShader, covered, mip );
+			}
+			command.ResourceBarrierTransition( covered, ResourceState.NonPixelShaderResource );
+			command.ResourceBarrierTransition( guide, ResourceState.NonPixelShaderResource );
 			command.ResourceBarrierTransition( target, ResourceState.UnorderedAccess );
 
-			command.Attributes.Set( "VerticalSRV", Vertical.ColorTexture );
-			command.Attributes.Set( "DiagonalSRV", Diagonal.ColorTexture );
+			command.Attributes.Set( "CoveredLayer", covered.ColorTexture );
+			command.Attributes.Set( "LayerGuide", guide.ColorTexture );
 			command.Attributes.Set( "OutColor0", target.ColorTexture );
 
-			command.Attributes.SetCombo( "D_PASS", BlurPasses.HexagonalBlur );
-			command.DispatchComputeIndirect( ShaderCs, DispatchArgsBuffer, (uint)type );
+			command.Attributes.SetCombo( "D_PASS", BlurPasses.Gather );
+			command.DispatchComputeIndirect( GatherShader, dispatchArgs, 0 );
 
+			command.ResourceBarrierTransition( highlightArgs, ResourceState.UnorderedAccess, ResourceState.IndirectArgument );
+			command.ResourceBarrierTransition( highlightBuffer, ResourceState.UnorderedAccess, ResourceState.NonPixelShaderResource );
+			command.Attributes.Set( "Highlights", highlightBuffer );
+			command.PushRenderTarget();
+			command.SetRenderTarget( target );
+			command.DrawInstancedIndirect( HighlightMaterial, highlightArgs );
+			command.PopRenderTarget();
+
+			command.AddAction( static () => TransitionSmallDiscTarget( ResourceState.PixelShaderResource ) );
 			command.ResourceBarrierTransition( target, ResourceState.PixelShaderResource );
 
 			command.Attributes.Set( "Final", target.ColorTexture );
 			command.Attributes.SetCombo( "D_DOF_TYPE", type );
-			command.Blit( Shader );
+			command.Blit( CompositeMaterial );
 		}
 
 		InsertCommandList( command, Stage.AfterTransparent, 100, "Dof" );
@@ -243,13 +276,40 @@ public sealed class DepthOfField : BasePostProcess<DepthOfField>
 	{
 		CircleOfConfusion,
 		Classify,
-		DiagonalBlur,
-		HexagonalBlur,
-	};
+		Prepare,
+		Gather,
+		Downsample,
+	}
 
 	private enum DoFTypes
 	{
 		BackBlur,
 		FrontBlur,
-	};
+	}
+
+	private static readonly DoFTypes[] DoFLayers = [DoFTypes.BackBlur, DoFTypes.FrontBlur];
+
+	// The single-sample composite gathers directly from the frame. Only the MSAA shader needs this target.
+	private static void BindSmallDiscTarget()
+	{
+		if ( Graphics.IdealMsaaLevel == MultisampleAmount.MultisampleNone )
+			return;
+
+		var small = RenderTarget.GetTemporary( 1, ImageFormat.RGBA16161616F, ImageFormat.None, targetName: "DofSmall" );
+		Graphics.Attributes.Set( "OutSmall", small.ColorTarget );
+		Graphics.Attributes.Set( "SmallLayer", small.ColorTarget );
+	}
+
+	private static void TransitionSmallDiscTarget( ResourceState state )
+	{
+		if ( Graphics.IdealMsaaLevel != MultisampleAmount.MultisampleNone )
+			Graphics.ResourceBarrierTransition( Graphics.Attributes.GetTexture( "SmallLayer" ), state );
+	}
+
+	// The first entry dispatches rows of tiles. The second counts active tiles before row padding.
+	private static readonly GpuBuffer.IndirectDispatchArguments[] ResetDispatchArgs =
+	[
+		new() { ThreadGroupCountZ = 1 },
+		default,
+	];
 }

@@ -1,7 +1,15 @@
 ﻿public abstract partial class ToolMode : Component, IToolInfo
 {
+	private const int MaxReusableContraptionRoots = 128;
+	private const int MaxReusableContraptionSlots = 4096;
+	private LinkedGameObjectBuilder _contraptionStatsBuilder;
+
 	public Toolgun Toolgun => GetComponent<Toolgun>();
-	public Player Player => GetComponentInParent<Player>();
+
+	/// <summary>
+	/// The player carrying this toolgun, including while the gun is holstered.
+	/// </summary>
+	public Player Player => GetComponentInParent<Player>( true );
 
 	/// <summary>
 	/// The mode should set this true or false in OnControl to indicate if the current state is valid for performing actions.
@@ -207,7 +215,7 @@
 
 	protected static bool CanTarget( SelectionPoint point ) => CanTarget( point.GameObject );
 
-	protected bool FireToolAction( ToolInput input )
+	protected bool FireToolAction( ToolInput input, bool updatingExisting = false )
 	{
 		_createdObjects.Clear();
 
@@ -215,6 +223,7 @@
 		{
 			Tool = this,
 			Input = input,
+			UpdatingExisting = updatingExisting,
 			Player = Player?.Network.Owner
 		};
 
@@ -353,14 +362,36 @@
 	[Rpc.Owner]
 	protected void CheckContraptionStats( GameObject anchor )
 	{
-		var builder = new LinkedGameObjectBuilder();
-		builder.AddConnected( anchor );
+		var builder = _contraptionStatsBuilder ?? new LinkedGameObjectBuilder { ComponentSnapshot = new() };
+		// A nested call must borrow its own workspace.
+		_contraptionStatsBuilder = null;
+		bool canReuseBuilder = false;
+		int wheels = 0, thrusters = 0, hoverballs = 0, constraints = 0, chairs = 0;
+		try
+		{
+			builder.AddConnected( anchor );
+			foreach ( var component in builder.ComponentSnapshot )
+			{
+				switch ( component )
+				{
+					case WheelEntity: wheels++; break;
+					case ThrusterEntity: thrusters++; break;
+					case HoverballEntity: hoverballs++; break;
+					case ConstraintCleanup: constraints++; break;
+					case BaseChair: chairs++; break;
+				}
+			}
 
-		var wheels = builder.Objects.Sum( o => o.GetComponentsInChildren<WheelEntity>().Count() );
-		var thrusters = builder.Objects.Sum( o => o.GetComponentsInChildren<ThrusterEntity>().Count() );
-		var hoverballs = builder.Objects.Sum( o => o.GetComponentsInChildren<HoverballEntity>().Count() );
-		var constraints = builder.Objects.Sum( o => o.GetComponentsInChildren<ConstraintCleanup>().Count() );
-		var chairs = builder.Objects.Sum( o => o.GetComponentsInChildren<BaseChair>().Count() );
+			// Keep ordinary builds warm without retaining an unusually large contraption.
+			canReuseBuilder = builder.Objects.Count <= MaxReusableContraptionRoots
+				&& builder.RetainedCapacity <= MaxReusableContraptionSlots;
+		}
+		finally
+		{
+			builder.Clear();
+			if ( canReuseBuilder && _contraptionStatsBuilder is null )
+				_contraptionStatsBuilder = builder;
+		}
 
 		Sandbox.Services.Stats.Increment( "tool.constraint.create", 1 );
 		Sandbox.Services.Stats.SetValue( "tool.contraption.wheel", wheels );

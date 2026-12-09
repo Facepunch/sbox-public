@@ -83,10 +83,13 @@ class CustomJsonContentSerializer : IHttpContentSerializer
 
 	public async Task<T> FromHttpContentAsync<T>( HttpContent content, CancellationToken cancellationToken = default )
 	{
-		var str = await content.ReadAsStringAsync();
-		if ( string.IsNullOrWhiteSpace( str ) ) return default;
+		// Read as bytes, decoding to a string goes through the process-wide encoding providers
+		ReadOnlySpan<byte> json = await content.ReadAsByteArrayAsync();
 
-		return System.Text.Json.JsonSerializer.Deserialize<T>( str, ReadOptions );
+		if ( json.StartsWith( Encoding.UTF8.Preamble ) ) json = json[Encoding.UTF8.Preamble.Length..];
+		if ( json.Trim( " \t\r\n"u8 ).IsEmpty ) return default;
+
+		return System.Text.Json.JsonSerializer.Deserialize<T>( json, ReadOptions );
 	}
 
 	public string GetFieldNameForProperty( PropertyInfo propertyInfo )

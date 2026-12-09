@@ -4,24 +4,40 @@
 @namespace MenuProject.Platform
 @inherits Panel
 
-<root class="@(Subscribed && !Enabled ? "disabled-addon" : "")" onclick=@OpenMenu onrightclick=@OpenMenu tooltip="Click for addon actions">
-    <div class="art" style=@MenuHelpers.BackgroundImage( Item.Thumb )>
-        @if ( string.IsNullOrEmpty( Item.Thumb ) )
+@*
+    An addon - its art, what it is, and on the art's corner one button for where it's at, as a game's card has them:
+    subscribed, a tick lit green when it's on in this game (its art greyed when it's off); not, a button to
+    subscribe. Unsubscribing's in its menu.
+*@
+<root class="@(Subscribed && !Enabled ? "off" : "")" onclick=@OpenMenu onrightclick=@OpenMenu>
+    <div class="art">
+        @* The picture on its own, so greying it when it's off leaves the button over it as it is *@
+        <div class="image" style=@MenuHelpers.BackgroundImage( Item.Thumbnail )></div>
+        @if ( string.IsNullOrEmpty( Item.Thumbnail ) )
         {
             <i class="placeholder">extension</i>
         }
-        <label class="size">@Item.Size.FormatBytes()</label>
+
+        <div class="actions">
+            @if ( Subscribed )
+            {
+                <div class="action active @(Enabled ? "on" : "")" tooltip=@(Enabled ? "Disable" : "Enable") onclick=@( ( PanelEvent e ) => { e.StopPropagation(); ToggleEnabled(); } )>
+                    <i class="state">check</i>
+                    <i class="hover">@(Enabled ? "close" : "check")</i>
+                </div>
+            }
+            else
+            {
+                <div class="action subscribe" tooltip="Subscribe" onclick=@( ( PanelEvent e ) => { e.StopPropagation(); ToggleSubscribed(); } )>
+                    <i>add</i>
+                </div>
+            }
+        </div>
     </div>
     <div class="info">
         <label class="title" tooltip=@Item.Title>@Item.Title</label>
-        <div class="details"><label class="author">@(Item.OwnerName ?? "Workshop creator")</label><i>thumb_up</i><label>@Item.VotesUp.ToString( "N0" )</label></div>
+        <div class="details"><label class="author @(Item.Owner is not null && OnAuthor is not null ? "link" : "")" onclick=@ShowAuthor>@(Item.OwnerName ?? "Workshop creator")</label><i>thumb_up</i><label>@Item.VotesUp.ToString( "N0" )</label></div>
     </div>
-    @if ( Subscribed )
-    {
-        <div class="toggle" tooltip=@(Enabled ? "Disable" : "Enable") onclick=@( ( PanelEvent e ) => { e.StopPropagation(); MenuUtility.SetAddonEnabled( GameIdent, Item.Id, !Enabled ); } )>
-            <i>@(Enabled ? "check_box" : "check_box_outline_blank")</i>
-        </div>
-    }
 </root>
 
 @code
@@ -29,7 +45,7 @@
     /// <summary>
     /// The addon shown on this card.
     /// </summary>
-    [Parameter] public WorkshopItemDetails Item { get; set; }
+    [Parameter] public Storage.QueryItem Item { get; set; }
 
     /// <summary>
     /// The selected game whose addon preferences this card edits.
@@ -37,11 +53,24 @@
     [Parameter] public string GameIdent { get; set; }
 
     /// <summary>
-    /// Notify the containing page after a subscription changes.
+    /// Notify the containing page after its subscription or whether it's enabled changes.
     /// </summary>
     [Parameter] public Action OnChanged { get; set; }
 
-    bool Subscribed => MenuUtility.IsSubscribed( Item.Id );
+    /// <summary>
+    /// Its creator's name was clicked - to show what else they've made
+    /// </summary>
+    [Parameter] public Action<Storage.QueryItem> OnAuthor { get; set; }
+
+    void ShowAuthor( PanelEvent e )
+    {
+        if ( Item.Owner is null || OnAuthor is null ) return;
+
+        e.StopPropagation();
+        OnAuthor( Item );
+    }
+
+    bool Subscribed => Storage.IsSubscribed( Item.Id );
     bool Enabled => MenuUtility.IsAddonEnabled( GameIdent, Item.Id );
 
     void OpenMenu()
@@ -50,13 +79,18 @@
 
         if ( Subscribed )
         {
-            menu.AddOption( Enabled ? "block" : "check_circle", Enabled ? "Disable" : "Enable",
-                () => MenuUtility.SetAddonEnabled( GameIdent, Item.Id, !Enabled ) );
+            menu.AddOption( Enabled ? "block" : "check_circle", Enabled ? "Disable" : "Enable", ToggleEnabled );
         }
 
         menu.AddOption( Subscribed ? "remove_circle_outline" : "add_circle_outline", Subscribed ? "Unsubscribe" : "Subscribe", ToggleSubscribed );
         menu.AddSpacer();
-        menu.AddOption( "open_in_new", "View on Workshop", () => MenuUtility.OpenUrl( Item.Url ) );
+        menu.AddOption( "open_in_new", "View on Workshop", () => MenuUtility.OpenUrl( Item.WorkshopUrl ) );
+    }
+
+    void ToggleEnabled()
+    {
+        MenuUtility.SetAddonEnabled( GameIdent, Item.Id, !Enabled );
+        OnChanged?.Invoke();
     }
 
     void ToggleSubscribed()
@@ -72,6 +106,12 @@
         }
 
         OnChanged?.Invoke();
+    }
+
+    [Event( "friend.change" )]
+    void OnFriendChanged( Friend friend )
+    {
+        if ( Item?.Owner?.Id.ValueUnsigned == friend.Id ) StateHasChanged();
     }
 
     protected override int BuildHash() => HashCode.Combine( Item, GameIdent, Subscribed, Enabled );

@@ -65,27 +65,6 @@ Toast
 		color: $platform-muted;
 	}
 
-	// Something to do about it, on the end - "Undo"
-	.action
-	{
-		@include platform-text-button( 30px, 12.5px, 15px );
-		@include platform-plain-label( 12.5px );
-		padding: 0 12px;
-		flex-shrink: 0;
-		margin-left: 8px;
-		color: $platform-text;
-
-		&:hover
-		{
-			sound-in: "ui.button.over";
-		}
-
-		&:active
-		{
-			sound-in: "ui.button.press";
-		}
-	}
-
 	&.loading
 	{
 		i

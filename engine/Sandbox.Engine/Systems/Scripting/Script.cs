@@ -42,19 +42,33 @@ public sealed partial class Script
 		_instance.Set( name, value );
 	}
 
-	/// <summary>Runs the script, returning false and setting LastError on failure.</summary>
-	public bool Run( int instructionLimit = ScriptSystem.InstructionLimit ) =>
-		Invoke<object, Breen.ScriptInputs>( false, out _, default, instructionLimit, false );
+	/// <summary>
+	/// Runs the script, returning false and setting LastError on failure.
+	/// </summary>
+	public bool Run() =>
+		Invoke<object, Breen.ScriptInputs>( false, out _, default, hasArguments: false );
+
+	/// <summary>
+	/// Runs the script using Breen's built-in loop guard. The legacy instruction limit is ignored.
+	/// </summary>
+	[Obsolete( "Use Run() instead. Scripts use the built-in loop guard." )]
+	public bool Run( int instructionLimit ) => Run();
 
 	/// <summary>
 	/// Runs the script and reads its result. Returns default on failure or when no value is returned.
 	/// An incompatible return type is reported through LastError.
 	/// </summary>
-	public T RunAndReturn<T>( int instructionLimit = ScriptSystem.InstructionLimit )
+	public T RunAndReturn<T>()
 	{
-		Invoke<T, Breen.ScriptInputs>( true, out var value, default, instructionLimit, false );
+		Invoke<T, Breen.ScriptInputs>( true, out var value, default, hasArguments: false );
 		return value;
 	}
+
+	/// <summary>
+	/// Runs the script and reads its result using Breen's built-in loop guard. The legacy instruction limit is ignored.
+	/// </summary>
+	[Obsolete( "Use RunAndReturn<T>() instead. Scripts use the built-in loop guard." )]
+	public T RunAndReturn<T>( int instructionLimit ) => RunAndReturn<T>();
 
 	/// <summary>
 	/// Creates a stack-only invocation with a temporary argument. Chain With to supply more arguments,
@@ -83,8 +97,24 @@ public sealed partial class Script
 		if ( _running ) throw new InvalidOperationException( "Arguments cannot be changed during execution." );
 	}
 
-	internal bool Invoke<T, TInputs>( bool readReturn, out T value, Breen.ScriptInvocation<TInputs> invocation,
-		int instructionLimit, bool hasArguments = true ) where TInputs : Breen.IScriptInputs, allows ref struct
+	// Event scripts own a fresh instance per invocation. Keep its inputs alive until the returned task finishes.
+	internal async Task RunEventAsync()
+	{
+		try
+		{
+			if ( !Invoke<object, Breen.ScriptInputs>( true, out var result, default, hasArguments: false, clearInputs: false ) )
+				throw new ScriptException( LastError.Code, LastError.Message, null );
+
+			if ( result is Task task )
+				await task;
+		}
+		finally
+		{
+			_instance.ClearInputs();
+		}
+	}
+
+	internal bool Invoke<T, TInputs>( bool readReturn, out T value, Breen.ScriptInvocation<TInputs> invocation, bool hasArguments = true, bool clearInputs = true ) where TInputs : Breen.IScriptInputs, allows ref struct
 	{
 		// A foreign thread must not touch the instance, including its cleanup and error state.
 		_system.CheckThread();
@@ -103,8 +133,7 @@ public sealed partial class Script
 		{
 			_system.Enter();
 			entered = true;
-			instructionLimit = Math.Min( instructionLimit, ScriptSystem.InstructionLimit );
-			var result = hasArguments ? invocation.Run( instructionLimit ) : _instance.Run( instructionLimit );
+			var result = hasArguments ? invocation.Run() : _instance.Run();
 			if ( !result.Success )
 			{
 				LastError = result.Error.ToEngineError();
@@ -135,7 +164,7 @@ public sealed partial class Script
 		}
 		finally
 		{
-			_instance.ClearInputs();
+			if ( clearInputs ) _instance.ClearInputs();
 			if ( entered ) _system.Exit();
 			_running = false;
 		}

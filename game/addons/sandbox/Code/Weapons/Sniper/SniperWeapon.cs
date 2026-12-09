@@ -1,9 +1,17 @@
 [Title( "M700" )]
 public sealed class SniperWeapon : BaseBulletWeapon
 {
+	[Property, Group( "Scope" )] public Vector3 AimOffset { get; set; }
 	[Property] public float ScopedFov { get; set; } = 20f;
+	[Property, Group( "Scope" ), Range( 0f, 1f )] public float ScopedCameraMotionScale { get; set; } = 0.2f;
 	[Property] public float ScopeSensitivity { get; set; } = 0.3f;
 	[Property] public SoundEvent BoltPullSound { get; set; }
+
+	// The animation graph blends into its aim pose over 0.15 seconds.
+	const float AimPoseBlendTime = 0.15f;
+	private float _aimBlend;
+	protected override Vector3 ViewModelOffset => AimOffset * _aimBlend;
+	protected override float CameraBoneScale => _isScoped && _viewModelHidden ? ScopedCameraMotionScale : 1f;
 
 	private bool _isScoped;
 	private float _mouseDelta;
@@ -90,6 +98,7 @@ public sealed class SniperWeapon : BaseBulletWeapon
 	protected override void OnDisabled()
 	{
 		base.OnDisabled();
+		_aimBlend = 0f;
 
 		if ( _isScoped )
 			SetScoped( false );
@@ -144,6 +153,10 @@ public sealed class SniperWeapon : BaseBulletWeapon
 	/// </summary>
 	protected override void ModifyCamera( CameraComponent camera, ref CameraView view )
 	{
+		_aimBlend = CanLookThroughScope
+			? (_aimBlend + (_isScoped ? 1f : -1f) * Time.Delta / AimPoseBlendTime).Clamp( 0f, 1f )
+			: 0f;
+
 		if ( _isScoped && _viewModelHidden )
 		{
 			view.FieldOfView = ScopedFov;

@@ -23,6 +23,134 @@ public class EditorStartupContentBuild
 	const string BloodColor = "decals/blood/decal_blood_splatter_01_color.png";
 
 	[TestMethod, TestCategory( "Slow" )]
+	public void EditorStartupReusesPreparedCloudInputs()
+	{
+		if ( Environment.GetEnvironmentVariable( "SBOX_EDITOR_TESTS" ) is null )
+			Assert.Inconclusive( "Opens an editor: set SBOX_EDITOR_TESTS=1 to run" );
+
+		using var shipped = new ContentFixture();
+		const string material = "materials/cbt_cloud_input.vmat";
+		shipped.CopyShipped( Sources.ImageA, "materials/color.tga" );
+		shipped.Write( material, Sources.Material( "TextureColor", "materials/color.tga" ) );
+		Assert.IsTrue( shipped.Build( new ManagedBuilder() ).Result.Success );
+
+		using var project = new EditorProject();
+		var state = ContentRoots.ProjectState( project.Dir );
+		var cloud = Path.Combine( state, "cloud" );
+		Directory.CreateDirectory( Path.Combine( cloud, "materials" ) );
+		var relative = material + "_c";
+		var cached = Path.Combine( cloud, relative );
+		File.Copy( shipped.Path( relative ), cached );
+		using var stream = File.OpenRead( cached );
+		var crc = Sandbox.Utility.Crc64.FromStreamAsync( stream ).GetAwaiter().GetResult();
+		var root = new ContentRoot( "local." + EditorProject.Ident, project.Assets, state ) { CloudAssetsDirectory = cloud };
+		File.WriteAllText( root.CloudRuntimeManifest, "[]" );
+		File.WriteAllText( Path.Combine( state, "cloud-cache.json" ), JsonSerializer.Serialize( new
+		{
+			References = Array.Empty<string>(),
+			Pinned = true,
+			RuntimeFiles = Array.Empty<string>(),
+			Files = new[] { new { Path = relative, Size = stream.Length, Crc = crc } }
+		} ) );
+		stream.Close();
+		project.Write( "models/box.vmdl", Sources.Box( material ) );
+		var cli = ManagedBuilder.Build( new BuildRequest { Roots = [root], ReadOnlyMounts = [("cloud", cloud)] } );
+		Assert.IsTrue( cli.Success, cli.Error ?? cli.Log.ToString() );
+
+		using var editor = new McpSession( Path.Combine( ContentFixture.Engine, "bin", "managed", "sbox-cli.exe" ), Path.Combine( project.Dir, $"{EditorProject.Ident}.sbproj" ) );
+		var summary = editor.Tool( "read_console", new { limit = 20, minimumLevel = "Trace", filter = $"Content local.{EditorProject.Ident}:" } );
+		StringAssert.Contains( summary, "0 compiles, 0 failed, 0 blocked" );
+		var loaded = editor.Tool( "run_csharp", new { code = $"return Material.Load( \"{material}\" )?.ResourcePath;" } );
+		StringAssert.Contains( loaded, material );
+	}
+
+	[TestMethod, TestCategory( "Slow" )]
+	public void EditorStartupBuildsWithAnUnavailableCloudCache()
+	{
+		if ( Environment.GetEnvironmentVariable( "SBOX_EDITOR_TESTS" ) is null )
+			Assert.Inconclusive( "Opens an editor: set SBOX_EDITOR_TESTS=1 to run" );
+
+		using var project = new EditorProject();
+		var state = ContentRoots.ProjectState( project.Dir );
+		var cloud = Directory.CreateDirectory( Path.Combine( state, "cloud" ) ).FullName;
+		const string unverified = "unverified-cloud-asset.txt";
+		File.WriteAllText( Path.Combine( cloud, unverified ), "unverified" );
+		File.WriteAllText( Path.Combine( state, "cloud-runtime.json" ), JsonSerializer.Serialize( new[] { unverified } ) );
+		using var lockedCache = File.Open( Path.Combine( state, "cloud-cache.json" ), FileMode.Create, FileAccess.ReadWrite, FileShare.None );
+		project.Copy( "core/sounds/ambience/stings/sting-frog-1.wav", "sounds/local.wav" );
+
+		using var editor = new McpSession( Path.Combine( ContentFixture.Engine, "bin", "managed", "sbox-cli.exe" ), Path.Combine( project.Dir, $"{EditorProject.Ident}.sbproj" ) );
+		var refresh = editor.Tool( "read_console", new { limit = 20, minimumLevel = "Trace", filter = $"Could not refresh cloud assets for local.{EditorProject.Ident}" } );
+		StringAssert.Contains( refresh, "Could not refresh cloud assets" );
+		var summary = editor.Tool( "read_console", new { limit = 20, minimumLevel = "Trace", filter = $"Content local.{EditorProject.Ident}:" } );
+		StringAssert.Contains( summary, "1 compiles, 0 failed, 0 blocked" );
+		Assert.IsTrue( File.Exists( Path.Combine( project.Assets, "sounds/local.vsnd_c" ) ) );
+		Assert.IsFalse( File.Exists( Path.Combine( project.Assets, unverified ) ) );
+	}
+
+	[TestMethod, TestCategory( "Slow" )]
+	public void EditorRestoresAndRefreshesAClearedCloudDirectory()
+	{
+		if ( Environment.GetEnvironmentVariable( "SBOX_EDITOR_TESTS" ) is null )
+			Assert.Inconclusive( "Opens an editor: set SBOX_EDITOR_TESTS=1 to run" );
+
+		using var project = new EditorProject();
+		var state = Directory.CreateDirectory( ContentRoots.ProjectState( project.Dir ) ).FullName;
+		var manifest = Path.Combine( state, "cloud-runtime.json" );
+		File.WriteAllText( manifest, """["missing.vmat_c"]""" );
+		project.Copy( "core/sounds/ambience/stings/sting-frog-1.wav", "sounds/local.wav" );
+
+		using var editor = new McpSession( Path.Combine( ContentFixture.Engine, "bin", "managed", "sbox-cli.exe" ), Path.Combine( project.Dir, $"{EditorProject.Ident}.sbproj" ) );
+		var summary = editor.Tool( "read_console", new { limit = 20, minimumLevel = "Trace", filter = $"Content local.{EditorProject.Ident}:" } );
+		StringAssert.Contains( summary, "1 compiles, 0 failed, 0 blocked" );
+		Assert.IsTrue( Directory.Exists( Path.Combine( state, "cloud" ) ) );
+		Assert.AreEqual( "[]", File.ReadAllText( manifest ) );
+
+		PublishOnPackageInstall( "// revision 1" );
+		PublishOnPackageInstall( "// revision 2" );
+
+		void PublishOnPackageInstall( string contents )
+		{
+			const string relative = "prepared.csx";
+			var cached = Path.Combine( state, "cloud", relative );
+			var published = Path.Combine( project.Assets, relative );
+			File.WriteAllText( cached, contents );
+			using ( var stream = File.OpenRead( cached ) )
+			{
+				var crc = Sandbox.Utility.Crc64.FromStreamAsync( stream ).GetAwaiter().GetResult();
+				File.WriteAllText( Path.Combine( state, "cloud-cache.json" ), JsonSerializer.Serialize( new
+				{
+					References = Array.Empty<string>(),
+					Pinned = true,
+					RuntimeFiles = new[] { relative },
+					Files = new[] { new { Path = relative, Size = stream.Length, Crc = crc } }
+				} ) );
+			}
+
+			var refreshed = editor.Tool( "run_csharp", new
+			{
+				code = $$"""
+					var builder = typeof( Editor.AssetSystem ).Assembly.GetType( "Editor.EditorContentBuild" );
+					var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+					int Epoch( string name ) => (int)builder.GetField( name, flags ).GetValue( null );
+					var before = Epoch( "cloudEpoch" );
+					Editor.EditorEvent.Run( "package.changed.installed", new Package() );
+					if ( Epoch( "cloudEpoch" ) == before ) return "package install did not request cloud refresh";
+					var elapsed = System.Diagnostics.Stopwatch.StartNew();
+					while ( elapsed.Elapsed.TotalSeconds < 90 )
+					{
+						if ( System.IO.File.Exists( @"{{published}}" ) && System.IO.File.ReadAllText( @"{{published}}" ) == "{{contents}}" )
+							return "published {{contents}}";
+						await Task.Delay( 25 );
+					}
+					return $"cloud publication timed out at epoch {Epoch( "builtCloudEpoch" )}/{Epoch( "cloudEpoch" )}";
+					"""
+			} );
+			StringAssert.Contains( refreshed, $"published {contents}" );
+		}
+	}
+
+	[TestMethod, TestCategory( "Slow" )]
 	public void ProjectBuildReadsShippedMaterialWithoutItsSourcesOrBuildRecords()
 	{
 		using var shipped = new ContentFixture();

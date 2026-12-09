@@ -68,9 +68,19 @@ public static class Application
 		set
 		{
 			Native.QApp.SetNativeCursorPosition( value );
-			lastCursorPos = UnscaledCursorPosition;
+
+			// Qt moves the cursor on macOS by posting a mouse event, which lands after this returns: read back now, the
+			// position is still the old one, and the next frame's delta would be the move itself, backwards
+			lastCursorPos = OperatingSystem.IsMacOS() ? value : UnscaledCursorPosition;
 		}
 	}
+
+	/// <summary>
+	/// Whether setting <see cref="CursorPosition"/> or <see cref="UnscaledCursorPosition"/> only moves the cursor while
+	/// it's hidden (<see cref="CursorShape.Blank"/>) over the widget it's in. True under XWayland, which otherwise leaves
+	/// it where the compositor has it: hide the cursor for as long as you keep moving it back.
+	/// </summary>
+	public static bool CursorMovesOnlyWhenHidden => XWayland.IsRunning;
 
 	/// <summary>
 	/// The cursor delta between this and previous frame.

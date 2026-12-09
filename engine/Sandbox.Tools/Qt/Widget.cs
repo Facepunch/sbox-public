@@ -1,6 +1,5 @@
 ﻿using Sandbox.UI;
 using System;
-using System.Buffers;
 
 namespace Editor
 {
@@ -768,24 +767,16 @@ namespace Editor
 			if ( count <= 0 )
 				return;
 
-			var pointers = ArrayPool<Native.QObject>.Shared.Rent( count );
+			using var pointers = new PooledSpan<Native.QObject>( count );
+			GetChildren( pointers.Span );
+			list.EnsureCapacity( list.Count + count );
 
-			try
+			for ( int i = 0; i < count; i++ )
 			{
-				GetChildren( pointers.AsSpan( 0, count ) );
-				list.EnsureCapacity( list.Count + count );
-
-				for ( int i = 0; i < count; i++ )
+				if ( FindOrCreate( pointers.Span[i] ) is Widget w && w.IsValid )
 				{
-					if ( FindOrCreate( pointers[i] ) is Widget w && w.IsValid )
-					{
-						list.Add( w );
-					}
+					list.Add( w );
 				}
-			}
-			finally
-			{
-				ArrayPool<Native.QObject>.Shared.Return( pointers );
 			}
 		}
 
@@ -940,7 +931,7 @@ namespace Editor
 		/// Serialize position and size of this widget to a string, which can then be passed to <see cref="RestoreGeometry"/>.
 		/// </summary>
 		/// <returns></returns>
-		public string SaveGeometry() => _widget.saveGeometry();
+		public string SaveGeometry() => Convert.ToBase64String( _widget.saveGeometry() ?? [] );
 
 		/// <summary>
 		/// Restore position and size previously stored via <see cref="SaveGeometry"/>.
@@ -949,10 +940,26 @@ namespace Editor
 		/// <param name="state"></param>
 		public bool RestoreGeometry( string state )
 		{
-			if ( string.IsNullOrWhiteSpace( state ) )
-				return false;
+			var bytes = DecodeLayoutState( state );
+			return bytes.Length > 0 && _widget.restoreGeometry( bytes );
+		}
 
-			return _widget.restoreGeometry( state );
+		/// <summary>
+		/// Decode a persisted Qt layout or geometry. Missing or malformed state restores as empty.
+		/// </summary>
+		private protected static byte[] DecodeLayoutState( string state )
+		{
+			if ( string.IsNullOrEmpty( state ) )
+				return [];
+
+			try
+			{
+				return Convert.FromBase64String( state );
+			}
+			catch ( FormatException )
+			{
+				return [];
+			}
 		}
 
 		/// <summary>
@@ -1173,6 +1180,11 @@ namespace Editor
 
 		int _contentHash = -1234;
 		RealTimeSince timeSinceUpdate = 10;
+
+		/// <summary>
+		/// Whether <see cref="SetContentHash(Func{int}, float)"/> would look at the hash now, without asking Qt anything.
+		/// </summary>
+		internal bool ContentHashDue( float secondsDebounce ) => timeSinceUpdate >= secondsDebounce;
 
 		/// <summary>
 		/// Call every frame/tick to redraw this Widget on content change

@@ -58,18 +58,23 @@ public enum HudElement
 	Notices = 1 << 9,
 
 	/// <summary>
-	/// Who is talking.
+	/// Former Sandbox list of who is talking. The platform now shows it.
 	/// </summary>
+	[Obsolete( "The platform shows who is talking." )]
 	Voices = 1 << 10,
 
 	/// <summary>
-	/// Recent ammo pickups above the ammo counter.
+	/// Recent weapon and ammo pickups above the ammo counter.
 	/// </summary>
-	AmmoPickups = 1 << 11,
+	Pickups = 1 << 11,
+
+	[Obsolete( "Use Pickups." )]
+	AmmoPickups = Pickups,
 
 	/// <summary>
-	/// The chat box and the recent messages.
+	/// Former Sandbox chat HUD flag. The platform now controls chat visibility.
 	/// </summary>
+	[Obsolete( "Chat visibility is controlled by the platform." )]
 	Chat = 1 << 12,
 
 	/// <summary>

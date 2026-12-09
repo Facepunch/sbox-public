@@ -67,49 +67,17 @@ public struct StringToken : IEquatable<StringToken>
 	/// </summary>
 	public static StringToken Literal( string value, uint token )
 	{
+		// Development builds keep the spelling, so a name nothing else registered (a misspelled attribute) can still be
+		// named by what reads it: the renderer's binding checks. Looked up first: an add takes a lock even when the token is
+		// there, and literals are made on every draw
+		if ( KeepLiteralNames && value is not null && !CacheReverse.ContainsKey( token ) ) CacheReverse.TryAdd( token, value );
 		return new StringToken( token );
 	}
 
-	internal static bool TryLookup( uint token, out string outVal )
-	{
-		if ( CacheReverse.TryGetValue( token, out outVal ) )
-			return true;
+	/// <summary>Whether <see cref="Literal"/> keeps each literal's spelling for reverse lookups: the engine's development builds.</summary>
+	internal static bool KeepLiteralNames { get; set; }
 
-		// If we don't find the StringToken, assume that it was passed through native
-		// (not through FindOrCreate), and try to grab it from the native database
-		//var str = NativeEngine.EngineGlue.GetStringTokenValue( token );
-		//if ( !string.IsNullOrEmpty( str ) )
-		//{
-		// Add to to the cache so next time we don't have to check again
-		//	Cache.TryAdd( str, token );
-		//	CacheReverse.TryAdd( token, str );
-		//	outVal = str;
-		//	return true;
-		//}
-
-		return false;
-	}
-
-
-	/// <summary>
-	/// A bunch of values we want to exist in the reverse lookup.
-	/// I don't know if this is still strictly needed, but we used to need these to deserialize entities properly.
-	/// </summary>
-	static string[] defaults = new[]
-	{
-		"angles", "origin", "model", "owner", "velocity", "spawnflags", "avelocity", "ownername", "disableshadows",
-		"disablereceiveshadows", "nodamageforces", "message", "gametitle", "targetname", "globalname", "rendercolor",
-		"lightgroup", "rendertocubemaps", "lightmapstatic", "rendermode", "startdisabled", "skin", "bodygroups",
-		"scale"
-	};
-
-	static StringToken()
-	{
-		foreach ( var str in defaults )
-		{
-			FindOrCreate( str );
-		}
-	}
+	internal static bool TryLookup( uint token, out string outVal ) => CacheReverse.TryGetValue( token, out outVal );
 
 	/// <summary>
 	/// To allow redirecting in the case where a class has both a string and StringToken version of a method.

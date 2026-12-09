@@ -260,9 +260,6 @@ namespace Sandbox
 			}
 
 			var oldScopeMethod = FindScopeMethod( oldDeclaringType, null, oldName.Ordinal1 );
-
-			Assert.NotNull( oldScopeMethod );
-
 			var newScopeMethod = GetNewInstance( oldScopeMethod ) as MethodBase;
 
 			if ( newScopeMethod == null )
@@ -688,8 +685,10 @@ namespace Sandbox
 				| BindingFlags.Instance | BindingFlags.Static
 				| BindingFlags.DeclaredOnly;
 
-			var xMembers = x.GetMembers( AllDeclared );
-			var yMembers = y.GetMembers( AllDeclared );
+			// Generated initializers for added fields only exist in the compile that added them
+
+			var xMembers = x.GetMembers( AllDeclared ).Where( m => !Hotload.IsAddedFieldInitializer( m ) ).ToArray();
+			var yMembers = y.GetMembers( AllDeclared ).Where( m => !Hotload.IsAddedFieldInitializer( m ) ).ToArray();
 
 			if ( xMembers.Length != yMembers.Length )
 			{

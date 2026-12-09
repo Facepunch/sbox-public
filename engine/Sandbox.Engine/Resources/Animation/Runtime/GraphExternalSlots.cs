@@ -2,11 +2,12 @@ namespace Sandbox.Animation;
 
 /// <summary>
 /// Connects graphs to named External Graph nodes in the current graph.
-/// Parent control parameters are not copied into external graphs, and this API does not expose
-/// child parameter writes. Child control parameters use their authored defaults.
+/// Child control parameters with matching names and types follow the parent during evaluation.
+/// Unmatched parameters keep their authored defaults.
 /// Connections are runtime-only and are lost when the animation controller is recreated.
 /// Recording playback also discards live connections; reconnect them after playback stops if needed.
 /// </summary>
+[Expose]
 public sealed class GraphExternalSlots
 {
 	/// <summary>

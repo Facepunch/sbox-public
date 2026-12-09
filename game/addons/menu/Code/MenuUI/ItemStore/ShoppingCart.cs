@@ -25,12 +25,6 @@ public class ShoppingCart
 		Items.Add( item );
 	}
 
-	public void RemoveAllFromCart( Sandbox.Services.Inventory.ItemDefinition item )
-	{
-		Items.RemoveAll( x => x.Id == item.Id );
-		checkoutEntries?.RemoveAll( x => x.Id == item.Id );
-	}
-
 	public void RemoveFromCart( Sandbox.Services.Inventory.ItemDefinition item )
 	{
 		// Removes the first entry, which is one being checked out if there are any left
@@ -43,7 +37,7 @@ public class ShoppingCart
 	/// <summary>
 	/// The most of one item a single checkout will take.
 	/// </summary>
-	public const int MaxPerItem = 99;
+	public const int MaxPerItem = 999;
 
 	public bool Contains( Sandbox.Services.Inventory.ItemDefinition item )
 	{
@@ -53,6 +47,17 @@ public class ShoppingCart
 	public int Count( Sandbox.Services.Inventory.ItemDefinition item )
 	{
 		return Items.Count( x => x == item );
+	}
+
+	/// <summary>
+	/// Puts exactly this many of the item in the cart, up to <see cref="MaxPerItem"/>. Zero takes it out.
+	/// </summary>
+	public void SetCount( Sandbox.Services.Inventory.ItemDefinition item, int count )
+	{
+		count = Math.Clamp( count, 0, MaxPerItem );
+
+		while ( Count( item ) < count ) AddToCart( item );
+		while ( Count( item ) > count ) RemoveFromCart( item );
 	}
 
 	public async Task CheckOut()

@@ -9,14 +9,26 @@ namespace Sandbox;
 internal sealed class WaterEffectsSystem : GameObjectSystem<WaterEffectsSystem>
 {
 	readonly List<WaterBody> _waters = [];
-	readonly List<Rigidbody> _bodies = [];
+	readonly List<Collider> _contacts = [];
+	readonly HashSet<Rigidbody> _bodies = [];
 	Dictionary<Rigidbody, BodySample> _previous = [];
 	Dictionary<Rigidbody, BodySample> _current = [];
+	readonly Dictionary<Rigidbody, float> _cooldowns = [];
 	WaterBody _listenerWater;
 	bool _listenerSampled;
 	DspVolume _dsp;
 
 	readonly record struct BodySample( BBox Bounds, Vector3 Position, WaterBody Water, float Travel, float NextSplash );
+
+	/// <summary>
+	/// Splashes created from surface crossings and wading.
+	/// </summary>
+	internal int SplashCount { get; private set; }
+
+	/// <summary>
+	/// Bodies sampled near water on the last fixed update.
+	/// </summary>
+	internal int SampleCount => _previous.Count;
 
 	public WaterEffectsSystem( Scene scene ) : base( scene )
 	{
@@ -38,23 +50,47 @@ internal sealed class WaterEffectsSystem : GameObjectSystem<WaterEffectsSystem>
 
 		CollectWater();
 		_current.Clear();
-		if ( _waters.Count > 0 )
-		{
-			_bodies.Clear();
-			Scene.GetAll( _bodies );
-			foreach ( var body in _bodies )
-			{
-				if ( !body.Active || !body.PhysicsBody.IsValid() )
-					continue;
 
-				var player = body.GetComponent<PlayerController>();
-				var sample = new BodySample( body.PhysicsBody.GetBounds(), body.WorldPosition, null, 0, 0 );
-				if ( _previous.TryGetValue( body, out var previous ) )
-					sample = UpdateBody( player, previous, sample );
-				_current[body] = sample;
-			}
-			_bodies.Clear();
+		// Only bodies touching a water volume can cross its surface or wade
+		foreach ( var water in _waters )
+			water.GetVolumeTouching( _contacts );
+		foreach ( var collider in _contacts )
+		{
+			var body = collider.IsValid() ? collider.Rigidbody : null;
+			if ( body.IsValid() )
+				_bodies.Add( body );
 		}
+		_contacts.Clear();
+
+		foreach ( var body in _bodies )
+		{
+			if ( !body.Active || body.Sleeping || !body.PhysicsBody.IsValid() )
+				continue;
+
+			var sample = new BodySample( body.PhysicsBody.GetBounds(), body.WorldPosition, null, 0, 0 );
+			if ( !_previous.TryGetValue( body, out var previous ) )
+			{
+				// Just reached the water, possibly falling in from above the volume during this step
+				var offset = body.PhysicsBody.Velocity * Time.Delta;
+				_cooldowns.Remove( body, out float next );
+				previous = new BodySample( sample.Bounds.Translate( -offset ), sample.Position - offset, null, 0, next );
+			}
+			_current[body] = UpdateBody( body.GetComponent<PlayerController>(), previous, sample );
+		}
+		_bodies.Clear();
+
+		// Keep the splash throttle for bodies that leave the water and come straight back
+		foreach ( var (body, sample) in _previous )
+		{
+			if ( sample.NextSplash > Time.Now && !_current.ContainsKey( body ) )
+				_cooldowns[body] = sample.NextSplash;
+		}
+		foreach ( var (body, next) in _cooldowns )
+		{
+			if ( next <= Time.Now )
+				_cooldowns.Remove( body );
+		}
+
 		(_previous, _current) = (_current, _previous);
 		_current.Clear();
 		_waters.Clear();
@@ -86,6 +122,7 @@ internal sealed class WaterEffectsSystem : GameObjectSystem<WaterEffectsSystem>
 		if ( entry.IsValid() && Time.Now >= previous.NextSplash )
 		{
 			entry.CreateSplash( entryPosition, entrySpeed >= 300 ? 80 : entrySpeed >= 150 ? 64 : 32 );
+			SplashCount++;
 			current = current with { NextSplash = Time.Now + 0.2f };
 		}
 		else
@@ -116,6 +153,7 @@ internal sealed class WaterEffectsSystem : GameObjectSystem<WaterEffectsSystem>
 		if ( travel >= 20 && Time.Now >= current.NextSplash )
 		{
 			surface.CreateSplash( current.Position );
+			SplashCount++;
 			travel = 0;
 			current = current with { NextSplash = Time.Now + 0.2f };
 		}
@@ -208,7 +246,9 @@ internal sealed class WaterEffectsSystem : GameObjectSystem<WaterEffectsSystem>
 	{
 		_previous.Clear();
 		_current.Clear();
+		_cooldowns.Clear();
 		_waters.Clear();
+		_contacts.Clear();
 		_bodies.Clear();
 		_listenerWater = null;
 		if ( _dsp.IsValid() )

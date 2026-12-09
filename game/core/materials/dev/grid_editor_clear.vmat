@@ -2,7 +2,7 @@
 
 Layer0
 {
-	shader "shaders/tools_generic.shader_c"
+	shader "shaders/tools/tools_generic.shader_c"
 
 	//---- 2-Sided Rendering ----
 	F_RENDER_BACKFACES 1

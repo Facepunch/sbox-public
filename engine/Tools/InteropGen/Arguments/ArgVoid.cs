@@ -1,6 +1,5 @@
 ﻿namespace Facepunch.InteropGen;
 
-[TypeName( "void" )]
 public class ArgVoid : Arg
 {
 	public override string ManagedType => "void";

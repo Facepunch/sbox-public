@@ -19,7 +19,7 @@ public class WaterMaterialRenderingTests
 	public void FogAndCausticsAreVisibleFromAbove()
 	{
 		if ( !Graphics.IsAvailable )
-			Assert.Inconclusive( "Requires SBOX_TEST_GRAPHICS=1." );
+			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
 		var scene = new Scene();
 		using var scope = scene.Push();
@@ -97,8 +97,7 @@ public class WaterMaterialRenderingTests
 						EnableUI = false,
 						EnableDebugOverlays = false
 					} ) );
-					g_pRenderDevice.Present( IntPtr.Zero );
-					g_pRenderDevice.ForceFlushGPU( IntPtr.Zero );
+					Graphics.FlushGPU();
 					EngineLoop.DrainFrameEndDisposables();
 					RenderTarget.EndOfFrame();
 					EngineLoop.RunAsyncTasks();

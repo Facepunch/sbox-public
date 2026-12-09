@@ -12,16 +12,13 @@
       "Resources": null,
       "PublishUsedAssetsOnly": false,
       "PackageReferences": null,
-      "EditorReferences": [
-        "jase.carddebris_a_02#12112"
-      ],
+      "EditorReferences": null,
       "Mounts": null,
       "IsStandaloneOnly": false,
       "AI": {
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/magnum/materials/v_magnum.vmat"
       }
     }
   }

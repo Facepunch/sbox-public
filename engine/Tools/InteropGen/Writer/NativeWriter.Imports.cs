@@ -24,7 +24,7 @@ internal partial class NativeWriter
 
 				foreach ( Function f in c.Functions )
 				{
-					IEnumerable<string> nativeArgs = c.SelfArg( true, f.Static ).Concat( f.Parameters ).Where( x => x.IsRealArgument ).Select( x => $"{x.DelegateType( Side.Native, Dir.Outgoing )} {x.Name}" );
+					IEnumerable<string> nativeArgs = c.SelfArg( true, f.Static ).Concat( f.Parameters ).Select( x => $"{x.DelegateType( Side.Native, Dir.Outgoing )} {x.Name}" );
 					string nativeArgS = string.Join( ", ", nativeArgs );
 
 					WriteLine( $"{f.Return.DelegateType( Side.Native, Dir.Outgoing )} (CC *{f.MangledName})( {nativeArgS.Trim( ',', ' ' )} ) = nullptr;" );
@@ -54,14 +54,6 @@ internal partial class NativeWriter
 			WriteLine( "// " );
 			WriteLine( $"// {c.ManagedNameWithNamespace}" );
 			WriteLine( "// " );
-
-			if ( !c.Native && !c.Static )
-			{
-				foreach ( string ns in c.NativeNamespace.Split( ":", StringSplitOptions.RemoveEmptyEntries ) )
-				{
-					StartBlock( $"namespace {ns}" );
-				}
-			}
 
 			foreach ( Function f in c.Functions )
 			{
@@ -94,14 +86,6 @@ internal partial class NativeWriter
 				}
 				Write( " }" );
 				WriteLine( "" );
-			}
-
-			if ( !c.Native && !c.Static )
-			{
-				foreach ( string ns in c.NativeNamespace.Split( ":", StringSplitOptions.RemoveEmptyEntries ) )
-				{
-					EndBlock();
-				}
 			}
 
 			WriteLine();

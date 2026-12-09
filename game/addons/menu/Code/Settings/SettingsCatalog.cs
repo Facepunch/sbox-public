@@ -17,9 +17,6 @@ public class SettingsCategory
 	public string Title { get; init; }
 	public string Icon { get; init; }
 
-	/// <summary>One line under the category's title.</summary>
-	public string Blurb { get; init; }
-
 	public bool IsCustom { get; init; }
 
 	public bool ShowPresets { get; init; }
@@ -267,15 +264,15 @@ public class SettingsCatalog
 
 	void BuildCategories()
 	{
-		Categories.Add( new() { Id = "display", Title = "#menu.settings.display", Icon = "monitor", Blurb = "#menu.settings.display.blurb" } );
-		Categories.Add( new() { Id = "graphics", Title = "#menu.settings.graphics", Icon = "auto_awesome", Blurb = "#menu.settings.graphics.blurb", ShowPresets = true } );
-		Categories.Add( new() { Id = "audio", Title = "#menu.settings.audio", Icon = "volume_up", Blurb = "#menu.settings.audio.blurb" } );
-		Categories.Add( new() { Id = "controls", Title = "#menu.settings.controls", Icon = "mouse", Blurb = "#menu.settings.controls.blurb" } );
-		Categories.Add( new() { Id = "keybinds", Title = "#menu.settings.key_binds", Icon = "keyboard", Blurb = "#menu.settings.keybinds.blurb", IsCustom = true } );
-		Categories.Add( new() { Id = "game", Title = "#menu.settings.game", Icon = "language", Blurb = "#menu.settings.game.blurb" } );
-		Categories.Add( new() { Id = "storage", Title = "#menu.settings.storage", Icon = "sd_card", Blurb = "#menu.settings.storage.blurb", IsCustom = true } );
-		Categories.Add( new() { Id = "developer", Title = "#menu.settings.developer", Icon = "build", Blurb = "#menu.settings.developer.blurb", IsCustom = false } );
-		Categories.Add( new() { Id = "about", Title = "#menu.settings.about", Icon = "info", Blurb = "#menu.settings.about.blurb", IsCustom = true } );
+		Categories.Add( new() { Id = "display", Title = "#menu.settings.display", Icon = "monitor" } );
+		Categories.Add( new() { Id = "graphics", Title = "#menu.settings.graphics", Icon = "auto_awesome", ShowPresets = true } );
+		Categories.Add( new() { Id = "audio", Title = "#menu.settings.audio", Icon = "volume_up" } );
+		Categories.Add( new() { Id = "controls", Title = "#menu.settings.controls", Icon = "mouse" } );
+		Categories.Add( new() { Id = "keybinds", Title = "#menu.settings.key_binds", Icon = "keyboard", IsCustom = true } );
+		Categories.Add( new() { Id = "game", Title = "#menu.settings.game", Icon = "language" } );
+		Categories.Add( new() { Id = "storage", Title = "#menu.settings.storage", Icon = "sd_card", IsCustom = true } );
+		Categories.Add( new() { Id = "developer", Title = "#menu.settings.developer", Icon = "build", IsCustom = false } );
+		Categories.Add( new() { Id = "about", Title = "#menu.settings.about", Icon = "info", IsCustom = true } );
 	}
 
 	static readonly List<Option> OffOn = [new( "#menu.settings.off", false ), new( "#menu.settings.on", true )];

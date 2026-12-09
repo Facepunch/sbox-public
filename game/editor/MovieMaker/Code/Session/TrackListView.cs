@@ -84,6 +84,12 @@ public sealed class TrackListView
 	private readonly HashSet<MovieResource> _oldReferences = new();
 	private readonly HashSet<MovieResource> _newReferences = new();
 
+	/// <summary>
+	/// Reference tracks in the project, so we know when the player needs to create or destroy targets for them.
+	/// </summary>
+	private readonly HashSet<Guid> _oldReferenceTracks = new();
+	private readonly HashSet<Guid> _newReferenceTracks = new();
+
 	public void Update()
 	{
 		if ( !_rootTracks.Update( Session.Project.RootTracks.Order() ) ) return;
@@ -92,11 +98,17 @@ public sealed class TrackListView
 		_tracksByGuid.Clear();
 
 		_newReferences.Clear();
+		_newReferenceTracks.Clear();
 
 		foreach ( var trackView in AllTracks )
 		{
 			_trackDict[trackView.Track] = trackView;
 			_tracksByGuid[trackView.Track.Id] = trackView;
+
+			if ( trackView.Track is IProjectReferenceTrack )
+			{
+				_newReferenceTracks.Add( trackView.Track.Id );
+			}
 
 			foreach ( var reference in trackView.Track.References )
 			{
@@ -104,10 +116,16 @@ public sealed class TrackListView
 			}
 		}
 
-		if ( !_oldReferences.SetEquals( _newReferences ) )
+		// Movies or reference tracks added / removed: create any missing targets, and destroy
+		// auto-created targets that nothing references any more
+
+		if ( !_oldReferences.SetEquals( _newReferences ) || !_oldReferenceTracks.SetEquals( _newReferenceTracks ) )
 		{
 			_oldReferences.Clear();
 			_oldReferences.UnionWith( _newReferences );
+
+			_oldReferenceTracks.Clear();
+			_oldReferenceTracks.UnionWith( _newReferenceTracks );
 
 			if ( !Session.IsRecording )
 			{

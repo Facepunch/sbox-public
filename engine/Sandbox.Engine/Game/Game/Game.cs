@@ -89,7 +89,8 @@ public static partial class Game
 	/// <summary>
 	/// Return true if we're running on a handheld device (the deck). Will always be false serverside.
 	/// </summary>
-	public static bool IsRunningOnHandheld => Steamworks.SteamClient.IsValid && Steamworks.SteamUtils.IsRunningOnSteamDeck;
+	public static bool IsRunningOnHandheld => Sandbox.SteamApi.SteamClient.IsValid
+		&& SteamNative.Utils.IsSteamRunningOnSteamDeck();
 
 	/// <summary>
 	/// A shared random that is automatically seeded on tick
@@ -260,7 +261,9 @@ public static partial class Game
 	[ConCmd( "screenshot_highres", Help = "Take a high resolution screenshot you specify the width and height" )]
 	public static void TakeHighResScreenshot( int width, int height )
 	{
-		ScreenshotService.TakeHighResScreenshot( Application.GetActiveScene(), width, height );
+		// The editor has no game scene outside play mode, so capture the edited one
+		var scene = Application.IsEditor && !IsPlaying ? Application.Editor?.Scene : Application.GetActiveScene();
+		ScreenshotService.TakeHighResScreenshot( scene, width, height );
 	}
 
 	/// <summary>

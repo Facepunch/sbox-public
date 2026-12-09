@@ -44,7 +44,7 @@ namespace Sandbox
 				var stream = e.Level == LogLevel.Error ? Console.Error : Console.Out;
 
 				Console.ForegroundColor = ConsoleColor.Cyan;
-				stream.Write( now.ToString( "hh:mm:ss " ) );
+				stream.Write( now.ToString( "HH:mm:ss " ) );
 
 				var logger = e.Logger ?? " ";
 				if ( logger.Length > 8 ) logger = logger.Substring( 0, 8 );
@@ -82,7 +82,30 @@ namespace Sandbox
 
 			var sb = new StringBuilder();
 			UnwrapException( exception, sb );
+			AppendWrapperFrames( exception, sb );
 			return sb.ToString();
+		}
+
+		/// <summary>
+		/// The root cause leads, but the exceptions wrapping it (an invocation's) hold the frames that called into it.
+		/// Add theirs after it, innermost first, as the stack continues outward.
+		/// </summary>
+		private static void AppendWrapperFrames( Exception exception, StringBuilder sb )
+		{
+			var baseException = exception.GetBaseException();
+			var wrappers = new List<Exception>();
+
+			for ( var e = exception; e is not null && e != baseException; e = e.InnerException )
+				wrappers.Add( e );
+
+			for ( var i = wrappers.Count - 1; i >= 0; i-- )
+			{
+				if ( string.IsNullOrWhiteSpace( wrappers[i].StackTrace ) )
+					continue;
+
+				sb.AppendLine( "   --- End of inner exception stack trace ---" );
+				sb.AppendLine( wrappers[i].StackTrace );
+			}
 		}
 
 		private static void UnwrapException( Exception exception, StringBuilder sb )

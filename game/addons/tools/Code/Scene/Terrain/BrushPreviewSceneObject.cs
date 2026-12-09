@@ -12,7 +12,7 @@ public class BrushPreviewSceneObject : SceneCustomObject
 	public Vector3 TerrainForward { get; set; }
 	public float BrushRotation { get; set; } = 0f;
 
-	static Material material = Material.FromShader( "shaders/terrain_brush.shader" );
+	static Material material = Material.FromShader( "shaders/tools/terrain_brush.shader" );
 
 	public BrushPreviewSceneObject( SceneWorld world ) : base( world )
 	{
@@ -34,7 +34,7 @@ public class BrushPreviewSceneObject : SceneCustomObject
 		attributes.Set( "TerrainOrigin", TerrainOrigin );
 		attributes.Set( "TerrainRight", TerrainRight );
 		attributes.Set( "TerrainForward", TerrainForward );
-		attributes.Set( "BrushRotation", BrushRotation * MathF.PI / 180f );
+		attributes.Set( "BrushRotation", BrushRotation.DegreeToRadian() );
 
 		Graphics.GrabDepthTexture( "DepthBuffer", attributes );
 

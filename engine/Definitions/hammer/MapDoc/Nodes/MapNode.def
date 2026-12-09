@@ -3,11 +3,11 @@
 
 #include "mapdoclib/alignedboxhelper.h"
 
-native enum TransformOperationMode_t is Editor.MapDoc.TransformOperationMode;
-native enum TransformFlags_t is Editor.MapDoc.TransformFlags;
-native enum MapNodeGetRootDocument_t is Editor.MapDoc.MapNodeGetRootDocument;
+native enum TransformOperationMode_t as Editor.MapDoc.TransformOperationMode;
+native enum TransformFlags_t as Editor.MapDoc.TransformFlags;
+native enum MapNodeGetRootDocument_t as Editor.MapDoc.MapNodeGetRootDocument;
 
-native struct EnumChildrenPos_t is NativeMapDoc.EnumChildrenPos;
+native struct EnumChildrenPos_t as NativeMapDoc.EnumChildrenPos;
 
 [Handle:Editor.MapDoc.MapNode]
 native class CMapNode as NativeMapDoc.CMapNode

@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Pumpkin Head 2025",
+  "Subtitle": null,
+  "Category": "HatCostume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/seasonal/2025/halloween/pumpkin_head/pumpkin_head_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/seasonal/2025/halloween/pumpkin_head/pumpkin_head_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 170833,
+  "Icon": {
+    "Path": "models/clothing/seasonal/2025/halloween/pumpkin_head/pumpkin_head.clothing.vtex",
+    "Mode": "Head",
+    "PositionOffset": "-3.833333,0,-0.4666666"
+  },
+  "__references": [],
+  "__version": 0
+}

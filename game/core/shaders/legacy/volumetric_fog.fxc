@@ -1,0 +1,2 @@
+// volumetric_fog.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/volumetric_fog.slangh.
+#include "sbox/volumetric_fog.slangh"

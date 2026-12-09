@@ -60,7 +60,7 @@
 
 		<div class="footer">
 			<Button class="clicky" @onclick=@(() => CloseModal( false ))>#menu.common.cancel</Button>
-			<Button class="clicky primary" Disabled=@(!MenuHelpers.HasAuthority) Icon="play_circle" onclick=@JoinServer>#menu.home.join_server</Button>
+			<Button class="clicky primary" Disabled=@MenuUtility.IsGameLaunchInProgress Icon="play_circle" onclick=@JoinServer>#menu.home.join_server</Button>
 		</div>
 
 	</div>
@@ -73,7 +73,7 @@
 	Package GamePackage;
 	GamePageLoad map;
 
-	string MapThumb => map?.WorkshopItem?.Thumb ?? map?.Local?.Thumb;
+	string MapThumb => map?.WorkshopItem?.Thumbnail ?? map?.Local?.Thumb;
 	string MapTitle => map?.WorkshopItem?.Title ?? map?.Local?.Title;
 
 	string BannerImage => GamePackage?.ThumbWide ?? GamePackage?.Thumb;
@@ -104,11 +104,7 @@
 		StateHasChanged();
 	}
 
-	void JoinServer()
-	{
-		MenuUtility.Connect( Server.LobbyId );
-		CloseModal( true );
-	}
+	void JoinServer() => MenuUtility.Connect( Server.LobbyId );
 
 	void OpenGameInfo()
 	{

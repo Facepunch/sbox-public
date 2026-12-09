@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Facepunch.InteropGen;
@@ -94,7 +94,7 @@ internal partial class NativeWriter
 		// That way the body can use the right named vars after converting to the proper type.
 		string varNamePrepend = f.Body != null ? "__" : "";
 
-		IEnumerable<string> nativeArgs = c.SelfArg( true, f.Static ).Concat( f.Parameters ).Where( x => x.IsRealArgument ).Select( x => $"{x.DelegateType( Side.Native, Dir.Incoming )} {varNamePrepend}{x.Name}" );
+		IEnumerable<string> nativeArgs = c.SelfArg( true, f.Static ).Concat( f.Parameters ).Select( x => $"{x.DelegateType( Side.Native, Dir.Incoming )} {varNamePrepend}{x.Name}" );
 		string nativeArgS = string.Join( ", ", nativeArgs );
 
 		StartBlock( $"{f.Return.DelegateType( Side.Native, Dir.Outgoing )} {f.MangledName}( {nativeArgS} )" );
@@ -124,7 +124,7 @@ internal partial class NativeWriter
 
 				string pre = AccessPrefix( c, f.Static );
 
-				if ( c.IsResourceHandle )
+				if ( c.IsResourceHandle && !f.Static )
 				{
 					string strongHandle = $"{c.ResourceHandleName}Strong";
 					WriteLine( $"{strongHandle}* __handle = ({strongHandle}*)self;" );
@@ -164,11 +164,39 @@ internal partial class NativeWriter
 
 		StartBlock( $"{f.Return.DelegateType( Side.Native, Dir.Outgoing )} _Get__{f.MangledName}( {nativeArgS} )" );
 		{
-			string functionCall = $"{AccessPrefix( c, f.Static )}{f.Name}";
+			WriteLine( "CALL_FROM_MANAGED_START();" );
 
-			functionCall = f.Return.ToInterop( Side.Native, functionCall );
-			functionCall = f.Return.ReturnWrapCall( functionCall, Side.Native );
-			WriteLine( $"{functionCall}" );
+			if ( Skip.ShouldStubFunction( c ) )
+			{
+				WriteLine( $"// Stubbed implementation for {c.ManagedName}::{f.Name}" );
+				WriteLine( $"return {f.Return.DefaultValue};" );
+			}
+			else
+			{
+				if ( c.Accessor )
+				{
+					WriteLine( $"Assert( {c.NativeNameWithNamespace} );" );
+				}
+
+				string pre = AccessPrefix( c, f.Static );
+				if ( c.IsResourceHandle && !f.Static )
+				{
+					string strongHandle = $"{c.ResourceHandleName}Strong";
+					WriteLine( $"{strongHandle}* __handle = ({strongHandle}*)self;" );
+					WriteLine( $"if ( __handle == nullptr || !__handle->HasData() ) return {f.Return.DefaultValue};" );
+					WriteLine( $"{c.NativeNameWithNamespace}* __self = const_cast<{c.NativeNameWithNamespace}*>( __handle->GetData() );" );
+					WriteLine( $"if ( __self == nullptr ) return {f.Return.DefaultValue};" );
+					pre = "__self->";
+				}
+
+				string functionCall = $"{pre}{f.Name}";
+
+				functionCall = f.Return.ToInterop( Side.Native, functionCall );
+				functionCall = f.Return.ReturnWrapCall( functionCall, Side.Native );
+				WriteLine( $"{functionCall}" );
+			}
+
+			WriteLine( "CALL_FROM_MANAGED_END();" );
 		}
 		EndBlock();
 
@@ -179,9 +207,36 @@ internal partial class NativeWriter
 
 		StartBlock( $"void _Set__{f.MangledName}( {nativeArgS}{f.Return.DelegateType( Side.Native, Dir.Incoming )} value )" );
 		{
-			string functionCall = $"{AccessPrefix( c, f.Static )}{f.Name} = {f.Return.FromInterop( Side.Native, "value" )}";
+			WriteLine( "CALL_FROM_MANAGED_START();" );
 
-			WriteLine( $"{functionCall};" );
+			if ( Skip.ShouldStubFunction( c ) )
+			{
+				WriteLine( $"// Stubbed implementation for {c.ManagedName}::{f.Name}" );
+			}
+			else
+			{
+				if ( c.Accessor )
+				{
+					WriteLine( $"Assert( {c.NativeNameWithNamespace} );" );
+				}
+
+				string pre = AccessPrefix( c, f.Static );
+				if ( c.IsResourceHandle && !f.Static )
+				{
+					string strongHandle = $"{c.ResourceHandleName}Strong";
+					WriteLine( $"{strongHandle}* __handle = ({strongHandle}*)self;" );
+					WriteLine( "if ( __handle == nullptr || !__handle->HasData() ) return;" );
+					WriteLine( $"{c.NativeNameWithNamespace}* __self = const_cast<{c.NativeNameWithNamespace}*>( __handle->GetData() );" );
+					WriteLine( "if ( __self == nullptr ) return;" );
+					pre = "__self->";
+				}
+
+				string functionCall = $"{pre}{f.Name} = {f.Return.FromInterop( Side.Native, "value" )}";
+
+				WriteLine( $"{functionCall};" );
+			}
+
+			WriteLine( "CALL_FROM_MANAGED_END();" );
 		}
 		EndBlock();
 	}
@@ -244,39 +299,29 @@ internal partial class NativeWriter
 				WriteLine( $"auto {arg.Name} = {arg.FromInterop( Side.Native, $"__{arg.Name}" )};" );
 			}
 
-			string body = f.Body.ToString();
-			body = body.Replace( "this->", "self->" );
-
-			//
-			// If the inline shit is returning shit, we want to try to wrap it with ToInterop and ReturnWrapCall
-			// this code below is janky and probably isn't the real solution, but it worked for what I was doing
-			//
-			if ( !f.Return.IsVoid )
+			var result = f.Return;
+			if ( result is ArgBool or ArgEnum )
 			{
-				string[] lines = body.Split( "\n" );
-
-				for ( int i = 0; i < lines.Length; i++ )
-				{
-					if ( !lines[i].Trim().StartsWith( "return " ) )
-					{
-						continue;
-					}
-
-					lines[i] = lines[i].Trim().Replace( "return ", "" ).TrimEnd( ';', '\r', '\n' );
-
-					lines[i] = f.Return.ToInterop( Side.Native, lines[i] );
-					lines[i] = f.Return.ReturnWrapCall( lines[i], Side.Native );
-				}
-
-				body = string.Join( "\n", lines );
+				// Returning by value also reads C++ bit-fields before applying the wire conversion.
+				StartBlock( $"auto __result = [&]() -> {result.NativeType}" );
+				Builder.Append( f.Body );
+				EndBlock( "();" );
+				WriteLine( result.ReturnWrapCall( result.ToInterop( Side.Native, "__result" ), Side.Native ) );
 			}
-
-			//
-			// Print the body with this-> changed to self->
-			//
-			WriteLine( $"" );
-			WriteLine( $"// Body" );
-			WriteLines( body );
+			else if ( result.ConvertsInlineReturn )
+			{
+				string wireType = result.DelegateType( Side.Native, Dir.Outgoing );
+				string convert = result.ReturnWrapCall( result.ToInterop( Side.Native, "result" ), Side.Native );
+				WriteLine( $"using Result = InteropInlineResult<{wireType}, []( auto&& result ) -> {wireType} {{ {convert} }}>;" );
+				StartBlock( "return [&]() -> Result" );
+				Builder.Append( f.Body );
+				EndBlock( "().value;" );
+			}
+			else
+			{
+				// The thunk constructs owned string and byte snapshots before body locals expire.
+				Builder.Append( f.Body );
+			}
 			return true;
 		}
 

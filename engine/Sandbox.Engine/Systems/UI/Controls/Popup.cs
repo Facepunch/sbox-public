@@ -34,6 +34,11 @@ public partial class Popup : BasePopup
 	public Panel PopupSource { get; set; }
 
 	/// <summary>
+	/// Keep the popup that opened this one visible while its options are in use.
+	/// </summary>
+	protected override BasePopup ParentPopup => PopupSource?.AncestorsAndSelf.OfType<BasePopup>().FirstOrDefault();
+
+	/// <summary>
 	/// A popup belongs to the panel that opened it, the same way its keys go there.
 	/// </summary>
 	internal override Panel FocusOwner => PopupSource.IsValid() ? PopupSource : Parent;
@@ -300,11 +305,7 @@ public partial class Popup : BasePopup
 	/// </summary>
 	public Panel AddOption( string text, Action action = null )
 	{
-		return AddChild( new Button( text, () =>
-		{
-			CloseAll();
-			action?.Invoke();
-		} ) );
+		return AddOption( text, null, action );
 	}
 
 	/// <summary>
@@ -312,7 +313,11 @@ public partial class Popup : BasePopup
 	/// </summary>
 	public Panel AddOption( string text, string icon, Action action = null )
 	{
-		return AddChild( new Button( text, icon, () => { CloseAll(); action?.Invoke(); } ) );
+		return AddChild( new Button( text, icon, () =>
+		{
+			CloseAll( ParentPopup );
+			action?.Invoke();
+		} ) );
 	}
 
 	/// <summary>

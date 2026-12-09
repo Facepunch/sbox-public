@@ -77,10 +77,7 @@ public partial class PlayerControllerTest
 	/// </summary>
 	static void TickUntilGrounded( Scene scene, PlayerController pc, int maxTicks = 60 )
 	{
-		for ( int i = 0; i < maxTicks && !pc.IsOnGround; i++ )
-		{
-			scene.GameTick();
-		}
+		GameComponentTestUtils.TickUntil( scene, () => pc.IsOnGround, maxTicks );
 	}
 
 	static GameObject CreateStep( Scene scene, float start, float end, float height, Rotation rotation )
@@ -184,6 +181,43 @@ public partial class PlayerControllerTest
 		Assert.AreEqual( RigidbodyFlags.DisableCollisionSounds, pc.Body.RigidbodyFlags );
 		Assert.IsTrue( pc.Body.CollisionEventsEnabled );
 		Assert.IsTrue( pc.Body.CollisionUpdateEventsEnabled );
+	}
+
+	/// <summary>
+	/// Grounding clears while all movement modes are disabled and resumes when walking is enabled again.
+	/// </summary>
+	[TestMethod]
+	public void GroundingRecoversAfterDisablingAllMoveModes()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var floor = CreateFloor( scene );
+		var player = CreatePlayer( scene, Vector3.Zero );
+		var physics = (IScenePhysicsEvents)player;
+		var walk = player.Mode;
+
+		physics.PostPhysicsStep();
+		Assert.AreEqual( floor, player.GroundObject );
+
+		walk.Enabled = false;
+		physics.PostPhysicsStep();
+		Assert.IsNull( player.Mode );
+
+		physics.PostPhysicsStep();
+		Assert.IsFalse( player.IsOnGround );
+		physics.PrePhysicsStep();
+
+		player.UseInputControls = true;
+		player.WishVelocity = Vector3.Forward * 100;
+		scene.GameTick();
+		Assert.AreEqual( Vector3.Zero, player.WishVelocity );
+
+		walk.Enabled = true;
+		physics.PostPhysicsStep();
+		Assert.AreSame( walk, player.Mode );
+		TickUntilGrounded( scene, player );
+		Assert.AreEqual( floor, player.GroundObject );
 	}
 
 	/// <summary>
@@ -313,6 +347,48 @@ public partial class PlayerControllerTest
 		Assert.IsTrue( go.WorldPosition.z > -1f, $"{go.WorldPosition}" );
 
 		Assert.AreEqual( 100f, pc.Headroom, 1f, "open sky above - the probe reports its full length" );
+	}
+
+	public sealed class LandingListener : Component, PlayerController.IEvents
+	{
+		public int Landings;
+		public Vector3 ImpactVelocity;
+
+		void PlayerController.IEvents.OnLanded( float distance, Vector3 impactVelocity )
+		{
+			Landings++;
+			ImpactVelocity = impactVelocity;
+		}
+	}
+
+	/// <summary>
+	/// The ground stops the body in the step it lands, so OnLanded has to report the velocity
+	/// from before the impact - fall damage reads it.
+	/// </summary>
+	[TestMethod]
+	public void LandingAfterFallReportsPreImpactVelocity()
+	{
+		// Arrange
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		CreateFloor( scene );
+		const float height = 400f;
+		var pc = CreatePlayer( scene, new Vector3( 0, 0, height ) );
+		var listener = pc.GameObject.Components.Create<LandingListener>();
+		var gravity = -scene.PhysicsWorld.Gravity.z;
+		var expectedSpeed = MathF.Sqrt( 2f * gravity * height );
+
+		// Act
+		for ( int i = 0; i < 300 && listener.Landings == 0; i++ )
+		{
+			scene.GameTick();
+		}
+
+		// Assert
+		Assert.AreEqual( 1, listener.Landings, "the fall should have ended in one landing" );
+		Assert.AreEqual( expectedSpeed, -listener.ImpactVelocity.z, expectedSpeed * 0.05f,
+			"OnLanded reports the speed from just before the impact, not after the ground stopped the body" );
 	}
 
 	/// <summary>

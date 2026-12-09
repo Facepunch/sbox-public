@@ -130,6 +130,12 @@ public struct ViewSetup
 	/// <c>r.reflections.shadows</c> is on.
 	/// </summary>
 	internal bool Reflection;
+
+	/// <summary>
+	/// The world-space plane an oblique <see cref="ProjectionMatrix"/> clips at, keeping the side its normal faces: a planar
+	/// refraction's surface. The renderer clips the view's 3D skybox at it too, so nothing on the near side draws.
+	/// </summary>
+	internal Plane? ClipPlane;
 }
 
 /// <summary>
@@ -244,7 +250,7 @@ public struct ReflectionSetup
 	public bool RenderBehind;
 
 	/// <summary>
-	/// If we can't render the reflection and this is set, we'll clear the render target to this color
+	/// Legacy fallback color. Borealis reports rejected captures through the returned view metadata.
 	/// </summary>
 	public Color? FallbackColor { get; set; }
 
@@ -274,7 +280,7 @@ public struct RefractionSetup
 	public bool RenderBehind;
 
 	/// <summary>
-	/// If we can't render the reflection and this is set, we'll clear the render target to this color
+	/// Legacy fallback color. Borealis reports rejected captures through the returned view metadata.
 	/// </summary>
 	public Color? FallbackColor { get; set; }
 

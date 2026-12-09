@@ -10,6 +10,9 @@ public sealed partial class ModelBuilder
 	private readonly HashSet<string> _groupNames = new( StringComparer.Ordinal );
 	private ulong _defaultMeshGroupMask;
 
+	/// <summary>The buffers of the meshes the model was made with, in the order Source 2's model has them.</summary>
+	private MeshBuffers[] appliedMeshes = [];
+
 	private ulong DefaultMeshGroupMask => _groupNames.Count > 0 ? _defaultMeshGroupMask : ulong.MaxValue;
 
 	private void ApplyMeshes( NativeEngine.ModelBuilder modelBuilder )
@@ -19,14 +22,18 @@ public sealed partial class ModelBuilder
 			modelBuilder.AddMeshGroup( meshGroup );
 		}
 
+		var added = new List<MeshBuffers>( meshes.Count );
 		for ( var i = 0; i < meshes.Count; ++i )
 		{
 			var mesh = meshes[i];
-			if ( mesh == null || !mesh.IsValid )
+			if ( !mesh.IsValid() )
 				continue;
 
 			modelBuilder.AddRunTimeMesh( mesh.native, bodyGroups[i], lods[i] );
+			added.Add( mesh.Buffers );
 		}
+
+		appliedMeshes = [.. added];
 
 		modelBuilder.SetDefaultMeshGroupMask( DefaultMeshGroupMask );
 	}
@@ -119,7 +126,7 @@ public sealed partial class ModelBuilder
 
 	private ModelBuilder AddMesh( Mesh mesh, int lodMask, ulong bodyGroupMask )
 	{
-		if ( mesh == null || !mesh.IsValid )
+		if ( !mesh.IsValid() )
 			return this;
 
 		if ( !mesh.HasVertexBuffer )
@@ -139,7 +146,7 @@ public sealed partial class ModelBuilder
 		var numMeshes = 0;
 		foreach ( var mesh in meshes )
 		{
-			if ( mesh == null || !mesh.IsValid )
+			if ( !mesh.IsValid() )
 				continue;
 
 			if ( !mesh.HasVertexBuffer )

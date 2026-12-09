@@ -98,8 +98,6 @@
     "tool.button.toggle": "Commuta pulsante",
     "tool.button.press": "Premi pulsante",
     "tool.duplicator.installing": "Installazione di {name}..",
-    "tool.wire.signal_input": "Ingresso di segnale su {component}.",
-    "tool.wire.signal_output": "Uscita di segnale su {component}.",
     "weapon.name.camera": "Fotocamera",
     "weapon.name.crowbar": "Piede di porco",
     "weapon.name.physgun": "Pistola fisica"

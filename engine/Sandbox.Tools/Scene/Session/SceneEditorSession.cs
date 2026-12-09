@@ -308,15 +308,17 @@ public partial class SceneEditorSession : Scene.ISceneEditorSession, AssetSystem
 			return;
 
 		var source = Scene.Source;
+		SceneFile editFile = null;
 		if ( source is SceneFile sceneFile && SceneSource.FindAsset( sceneFile ) is Asset asset && File.Exists( asset.GetSourceFile( true ) ) )
 		{
 			var file = SceneSource.LoadForEditing( asset );
 			SceneSource.TrackSource( file );
-			source = file;
+			source = editFile = file;
 		}
 
 		InitUndo();
 		Scene.Load( source );
+		if ( editFile is not null ) SceneSource.ReleaseBlobData( editFile );
 
 		Selection.Clear();
 	}
@@ -331,7 +333,29 @@ public partial class SceneEditorSession : Scene.ISceneEditorSession, AssetSystem
 		if ( UndoSystem.DocumentRevision != revision || IsUndoScopeOpen )
 			throw new InvalidOperationException( "The scene changed during compilation. Save and compile again." );
 
+		if ( SavesAsCopy )
+			throw new InvalidOperationException( "This scene isn't the project's. Save it into the project and compile again." );
+
 		Save( saveAs: false, bakeNavMesh: false );
+	}
+
+	/// <summary>
+	/// The scene is a cloud download or the target game's, so saving it makes a copy in the project.
+	/// </summary>
+	public bool SavesAsCopy => Scene.Source is not null && AssetSystem.FindByPath( Scene.Source.ResourcePath ) is Asset asset && !CanSaveInPlace( asset );
+
+	/// <summary>
+	/// Cloud downloads and the target game's files aren't the project's, so they save as a new file in it.
+	/// </summary>
+	static bool CanSaveInPlace( Asset asset )
+	{
+		if ( asset.IsCloud ) return false;
+
+		var game = Project.FindByIdent( Project.Current?.Config.GetMetaOrDefault<string>( "ParentPackage", null ) );
+		if ( game is null || game == Project.Current ) return true;
+
+		var gameRoot = game.GetRootPath().NormalizeFilename( false, false );
+		return asset.AbsolutePath?.StartsWith( gameRoot + "/", StringComparison.OrdinalIgnoreCase ) != true;
 	}
 
 	void Save( bool saveAs, bool bakeNavMesh )
@@ -343,12 +367,16 @@ public partial class SceneEditorSession : Scene.ISceneEditorSession, AssetSystem
 		if ( Scene.Source is SceneFile source )
 			SceneSource.FindAsset( source );
 
+		// Nothing to copy until it's been edited
+		if ( !saveAs && !HasUnsavedChanges && SavesAsCopy )
+			return;
+
 		bool isPrefab = Scene is PrefabScene;
 		string extension = isPrefab ? "prefab" : "scene";
 		string fileType = isPrefab ? "Prefab" : "Scene";
 
 		var saveLocation = string.Empty;
-		if ( !saveAs && Scene.Source is not null && AssetSystem.FindByPath( Scene.Source.ResourcePath ) is Asset sourceAsset )
+		if ( !saveAs && Scene.Source is not null && AssetSystem.FindByPath( Scene.Source.ResourcePath ) is Asset sourceAsset && CanSaveInPlace( sourceAsset ) )
 		{
 			saveLocation = sourceAsset.AbsolutePath;
 		}
@@ -587,6 +615,7 @@ public partial class SceneEditorSession : Scene.ISceneEditorSession, AssetSystem
 			using var _ = openingScene.Push();
 
 			openingScene.Load( sceneFile );
+			SceneSource.ReleaseBlobData( sceneFile );
 			SceneSource.TrackSource( sceneFile );
 
 			var session = new SceneEditorSession( openingScene );

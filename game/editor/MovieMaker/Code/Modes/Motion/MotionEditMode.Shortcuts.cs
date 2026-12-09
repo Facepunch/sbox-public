@@ -31,7 +31,7 @@ partial class MotionEditMode
 
 		if ( inst.HasChanges )
 		{
-			inst.ClearChanges();
+			inst.CancelChanges();
 		}
 		else if ( inst.TimeSelection is not null )
 		{

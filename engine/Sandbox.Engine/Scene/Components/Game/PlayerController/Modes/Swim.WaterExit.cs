@@ -135,7 +135,7 @@ public partial class MoveModeSwim
 	public override bool IsStandableSurface( in SceneTraceResult result )
 	{
 		var walk = GetComponent<MoveModeWalk>();
-		return result.Normal.Dot( Controller.UpDirection ) >= MathF.Cos( (walk?.GroundAngle ?? 45) * MathF.PI / 180 );
+		return result.Normal.Dot( Controller.UpDirection ) >= MathF.Cos( (walk?.GroundAngle ?? 45).DegreeToRadian() );
 	}
 
 	/// <summary>

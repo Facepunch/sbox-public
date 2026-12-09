@@ -15,9 +15,12 @@ public sealed partial class SceneModel
 	/// Update this animation. Delta is the time you want to advance, usually RealTime.Delta
 	/// </summary>
 	internal void Update( float delta, Action updateBones )
+		=> Update( delta, updateBones, static callback => callback() );
+
+	internal void Update<TState>( float delta, TState state, Action<TState> updateBones )
 	{
 		animNative.Update( delta );
-		updateBones.Invoke();
+		updateBones.Invoke( state );
 		FinishBoneUpdate();
 	}
 
@@ -51,7 +54,8 @@ public sealed partial class SceneModel
 
 		animNative.CalculateWorldSpaceBones();
 		animNative.FinishUpdate();
-		NotifyChanged( Rendering.SceneObjectChange.Bones );
+		PoseChanged();
+		BonesChanged();
 	}
 
 	/// <summary>
@@ -63,7 +67,8 @@ public sealed partial class SceneModel
 		Assert.False( parent == this );
 
 		animNative.MergeFrom( parent );
-		NotifyChanged( Rendering.SceneObjectChange.Bones );
+		PoseChanged();
+		BonesChanged();
 	}
 
 	/// <summary>
@@ -76,6 +81,6 @@ public sealed partial class SceneModel
 	internal void SetParentSpaceBone( int i, in Transform tx )
 	{
 		animNative.SetParentSpaceBone( i, tx );
-		NotifyChanged( Rendering.SceneObjectChange.Bones );
+		BonesChanged();
 	}
 }

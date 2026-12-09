@@ -35,7 +35,7 @@
         @* Who's asking - their face, with a party badge on its corner *@
         <div class="face">
             <div class="avatar" style="background-image: url( avatar:@From.Id )"></div>
-            <div class="badge"><i>celebration</i></div>
+            <div class="badge"><i>@(IsJoinRequest ? "group_add" : "celebration")</i></div>
         </div>
 
         <div class="body">
@@ -58,15 +58,20 @@
                 </div>
             }
 
-            @if ( PartyView.Exists )
+            @if ( !IsJoinRequest && PartyView.Exists )
             {
                 <label class="note">#menu.party.joining_leaves_your_party</label>
+            }
+
+            @if ( ShowMenuHint )
+            {
+                <label class="menu-hint">@MenuHint</label>
             }
         </div>
 
         <div class="actions">
             <div class="action decline" onmousedown=@( ( e ) => Decline( e ) ) tooltip="#menu.common.no_thanks_sentence"><i>close</i></div>
-            <div class="action join" onmousedown=@( ( e ) => Accept( e ) ) tooltip="#menu.party.join_their_party"><i>check</i></div>
+            <div class="action join" onmousedown=@( ( e ) => Accept( e ) ) tooltip="@(IsJoinRequest ? "#menu.friends.invite_to_party" : "#menu.party.join_their_party")"><i>check</i></div>
         </div>
 
     </div>
@@ -76,6 +81,7 @@
 @code
 {
     public Friend From { get; init; }
+    public bool IsJoinRequest { get; init; }
     internal Action OnAccept { get; init; }
     internal Action OnDecline { get; init; }
 
@@ -98,6 +104,8 @@
     {
         get
         {
+            if ( IsJoinRequest ) return null;
+
             if ( !_partyWorkedOut )
             {
                 _party = PartyOf();
@@ -111,7 +119,17 @@
     /// <summary>
     /// "invited you to their party", or to someone else's when they're not the one leading it.
     /// </summary>
-    string LineText => Party is { } party && party.Owner != From.Id ? $"invited you to {party.Title}" : "#menu.party.invited_you_to_their_party";
+    string LineText => IsJoinRequest
+        ? "#menu.party.wants_to_join_your_party"
+        : (Party is { } party && party.Owner != From.Id ? $"invited you to {party.Title}" : "#menu.party.invited_you_to_their_party");
+
+    bool ShowMenuHint => Game.InGame && !LoadingScreen.IsVisible
+        && ModalSystem.Instance?.HasModalsOpen() == false
+        && MenuSystem.Instance?.ForceCursorVisible != true;
+
+    string MenuHint => MenuCommands.GetPauseMenuShortcut() is { } key
+        ? Language.GetPhrase( "menu.party.invite_open_menu_shortcut", new() { ["key"] = key } )
+        : "#menu.party.invite_open_menu";
 
     /// <summary>
     /// Pop one up - lower middle of the screen, where questions go. Queued behind anything already
@@ -122,6 +140,11 @@
         // Its own time's kept here rather than by the area - so running out swipes just the card off,
         // like answering it does, rather than the area taking the whole thing away
         Area?.Queue( new PartyInviteToast { From = from, OnAccept = accept, OnDecline = decline }, duration: 0, clickToDismiss: false );
+    }
+
+    public static void ShowJoinRequest( Friend from, Action accept, Action decline )
+    {
+        Area?.Queue( new PartyInviteToast { From = from, IsJoinRequest = true, OnAccept = accept, OnDecline = decline }, duration: 0, clickToDismiss: false );
     }
 
     static ToastArea Area => MenuOverlay.Instance?.Top;
@@ -400,5 +423,10 @@
     /// </summary>
     static int Queued => Area?.QueuedCount ?? 0;
 
-    protected override int BuildHash() => HashCode.Combine( From.Id, PartyView.Exists, Party?.Size, Queued, _leaving, _released, Continuing, _accepted );
+    protected override int BuildHash()
+    {
+        var showMenuHint = ShowMenuHint;
+        var menuHintHash = HashCode.Combine( showMenuHint, showMenuHint ? MenuCommands.GetPauseMenuShortcut() : null );
+        return HashCode.Combine( From.Id, IsJoinRequest, PartyView.Exists, Party?.Size, Queued, _leaving, _released, HashCode.Combine( Continuing, _accepted, menuHintHash ) );
+    }
 }

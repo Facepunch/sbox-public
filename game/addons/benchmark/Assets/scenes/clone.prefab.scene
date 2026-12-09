@@ -1,0 +1,141 @@
+{
+  "__guid": "dd0a13f4-8f44-4f86-97f5-d5a2466d56f0",
+  "GameObjects": [
+    {
+      "__guid": "70e9c95e-f98e-4499-829f-3b21a90d2305",
+      "Flags": 0,
+      "Name": "Manager",
+      "Enabled": true,
+      "Components": [
+        {
+          "__type": "GridScene",
+          "__guid": "72dba24c-0e22-4aca-8f90-28b9b73545fc",
+          "DoZAxis": true,
+          "Duration": 10,
+          "Size": 10,
+          "Spacing": 200,
+          "TestName": "clone.prefab"
+        },
+        {
+          "__type": "CloneAndDelete",
+          "__guid": "1c43acd9-1dc2-486c-9d03-486abd53fd1f",
+          "Amount": 100,
+          "Prefab": {
+            "_type": "gameobject",
+            "prefab": "prefabs/medium-prefab.prefab"
+          }
+        }
+      ]
+    },
+    {
+      "__guid": "a95394ea-a676-45e7-ba6c-c3111591ec42",
+      "Flags": 0,
+      "Name": "Main Camera",
+      "Position": "-271.6589,0,0",
+      "Enabled": true,
+      "Components": [
+        {
+          "__type": "Sandbox.CameraComponent",
+          "__guid": "a0e4e368-910f-4890-99bc-ea427d739839",
+          "BackgroundColor": "0.17116,0.19087,0.2,1",
+          "ClearFlags": "All",
+          "FieldOfView": 60,
+          "IsMainCamera": true,
+          "Orthographic": false,
+          "OrthographicHeight": 1204,
+          "Priority": 1,
+          "RenderExcludeTags": "",
+          "RenderTags": "",
+          "TargetEye": "None",
+          "Viewport": "0,0,1,1",
+          "ZFar": 10000,
+          "ZNear": 10
+        },
+        {
+          "__type": "Sandbox.Bloom",
+          "__guid": "af3e7e2d-1930-450e-a158-ad3fa94e98c2",
+          "BloomColor": {
+            "color": [
+              {
+                "c": "1,1,1,1"
+              },
+              {
+                "t": 1,
+                "c": "1,1,1,1"
+              }
+            ],
+            "alpha": []
+          },
+          "BloomCurve": [
+            {
+              "y": 0.5
+            },
+            {
+              "x": 1,
+              "y": 1
+            }
+          ],
+          "Mode": "Additive",
+          "Strength": 1,
+          "Threshold": 0.5,
+          "ThresholdWidth": 0
+        }
+      ]
+    },
+    {
+      "__guid": "37095039-6c8a-4fa8-9fc0-58e06013143b",
+      "Flags": 0,
+      "Name": "Sun",
+      "Position": "-42.46508,346.9773,190.4472",
+      "Tags": "light_directional,light,skybox",
+      "Enabled": true,
+      "Components": [
+        {
+          "__type": "Sandbox.DirectionalLight",
+          "__guid": "52d4faf0-28f7-4e12-8431-685791bf9f13",
+          "__enabled": false,
+          "FogMode": "Enabled",
+          "FogStrength": 1,
+          "LightColor": "0.21036,0.23451,0.24186,1",
+          "Shadows": true,
+          "SkyColor": "0.1907,0.1907,0.1907,1"
+        },
+        {
+          "__type": "Sandbox.SkyBox2D",
+          "__guid": "309b970c-1623-40c2-8e64-33b12bea03ea",
+          "SkyIndirectLighting": true,
+          "SkyMaterial": "materials/skybox/skybox_dark_01.vmat",
+          "Tint": "1,1,1,1"
+        }
+      ]
+    }
+  ],
+  "SceneProperties": {
+    "FixedUpdateFrequency": 50,
+    "MaxFixedUpdates": 5,
+    "NetworkFrequency": 30,
+    "NetworkInterpolation": true,
+    "PhysicsSubSteps": 1,
+    "ThreadedAnimation": true,
+    "TimeScale": 1,
+    "UseFixedUpdate": true,
+    "Metadata": {},
+    "NavMesh": {
+      "Enabled": false,
+      "IncludeStaticBodies": true,
+      "IncludeKeyframedBodies": true,
+      "EditorAutoUpdate": true,
+      "AgentHeight": 64,
+      "AgentRadius": 16,
+      "AgentStepSize": 18,
+      "AgentMaxSlope": 40,
+      "ExcludedBodies": "",
+      "IncludedBodies": ""
+    }
+  },
+  "ResourceVersion": 2,
+  "Title": null,
+  "Description": null,
+  "__references": [],
+  "__version": 2
+}

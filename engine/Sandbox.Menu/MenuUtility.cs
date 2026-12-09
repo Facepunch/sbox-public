@@ -85,6 +85,17 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
+	/// Have we muted this player's voice? Players blocked on Steam are always muted, and you never are.
+	/// </summary>
+	public static bool IsVoiceMuted( SteamId id ) => Platform.VoiceChat.IsMuted( id );
+
+	/// <summary>
+	/// Mute or unmute this player's voice, in every game and in party voice chat. Remembered between sessions.
+	/// Blocking someone on Steam mutes them regardless.
+	/// </summary>
+	public static void SetVoiceMuted( SteamId id, bool muted ) => Platform.VoiceChat.SetMuted( id, muted );
+
+	/// <summary>
 	/// Collect the subtitle lines being spoken right now, from the running game's
 	/// scene (or the menu's own scene when not in a game). Used by the menu's
 	/// subtitle overlay.
@@ -158,11 +169,7 @@ public static partial class MenuUtility
 	{
 		if ( !NativeEngine.Sdl.HasClipboardText() ) return null;
 
-		var ptr = NativeEngine.Sdl.GetClipboardText();
-		var text = System.Runtime.InteropServices.Marshal.PtrToStringUTF8( ptr );
-		NativeEngine.Sdl.Free( ptr );
-
-		return text;
+		return NativeEngine.Sdl.GetClipboardText();
 	}
 
 	/// <summary>
@@ -229,7 +236,7 @@ public static partial class MenuUtility
 			//
 			if ( _friendList is null )
 			{
-				_friendList = Steamworks.SteamFriends.GetFriends().Select( x => new Friend( x ) ).ToList();
+				_friendList = Sandbox.SteamApi.SteamFriends.GetFriendIds().Select( id => new Friend( id ) ).ToList();
 			}
 
 			return _friendList;
@@ -300,6 +307,7 @@ public static partial class MenuUtility
 	/// </summary>
 	public static void CancelLoading()
 	{
+		_gameLaunch?.Cancel();
 		Api.Activity.CancelRequest( Api.Activity.PendingRequest );
 		IGameInstanceDll.Current.Disconnect();
 	}
@@ -366,9 +374,12 @@ public static partial class MenuUtility
 	/// </summary>
 	public static void Connect( ulong lobbyId )
 	{
-		CloseAllModals();
-		Api.Activity.GameRequested( new( "server" ) );
-		Networking.Connect( lobbyId );
+		_ = RunGameLaunch( async token =>
+		{
+			CloseAllModals();
+			Api.Activity.GameRequested( new( "server" ) );
+			await Networking.TryConnectSteamId( lobbyId, 30, token );
+		}, requirePartyLeader: false );
 	}
 
 	/// <summary>
@@ -444,6 +455,19 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
+	/// Ask the leader of a friend's party if you can join.
+	/// </summary>
+	public static bool RequestJoinParty( ulong partyId, ulong ownerSteamId )
+	{
+		return PartyRoom.RequestJoin( partyId, ownerSteamId );
+	}
+
+	/// <summary>
+	/// The party id we currently have an unanswered join request for, or 0 if none.
+	/// </summary>
+	public static ulong PendingPartyJoinRequestId => PartyRoom.PendingJoinRequestPartyId;
+
+	/// <summary>
 	/// The party members shared by this friend, including people outside our friends list.
 	/// Older clients may not share a roster. Requests missing Steam names as they are encountered.
 	/// </summary>
@@ -454,7 +478,7 @@ public static partial class MenuUtility
 			.Select( x => ulong.TryParse( x, out var id ) ? id : 0 ).Where( x => x != 0 ).Distinct()
 			.Select( x => new Friend( x ) ).ToArray();
 		foreach ( var member in members )
-			Steamworks.SteamFriends.RequestUserInformation( member.Id );
+			Sandbox.SteamApi.SteamFriends.RequestUserInformation( member.Id );
 		return members;
 	}
 
@@ -485,14 +509,6 @@ public static partial class MenuUtility
 	[Obsolete( "Written package reviews are no longer supported." )]
 	public static Task PostReview( string packageIdent, Sandbox.Services.Review.ReviewScore score, string content, Sandbox.Services.Review.PositiveTags positives, Sandbox.Services.Review.NegativeTags negatives )
 		=> Task.CompletedTask;
-
-	/// <summary>
-	/// Post a report for a package
-	/// </summary>
-	public static Task PostReport( string packageIdent, Sandbox.Services.Reports.Reason reason, string content )
-	{
-		return Sandbox.Services.Reports.Post( packageIdent, reason, content );
-	}
 
 	/// <summary>
 	/// Begin linking a third-party service to the player's account (eg "Twitch"). Returns a URL
@@ -541,6 +557,16 @@ public static partial class MenuUtility
 	/// once the startup screen has faded. Dispose the returned hold once it's there.
 	/// </summary>
 	public static IDisposable HoldStartupScreen( string status ) => StartupScreen.HoldFor( status );
+
+	/// <summary>
+	/// The engine is waiting for the first usable platform menu frame.
+	/// </summary>
+	public static bool WaitingForStartupMenu => Bootstrap.StartupMenu is not null;
+
+	/// <summary>
+	/// The platform dock is visible and accepts input on this frame, subject to the startup splash.
+	/// </summary>
+	public static void MarkStartupMenuFrame() => Bootstrap.StartupMenu?.ShellReady( Application.FrameCount );
 }
 
 /// <summary>
@@ -551,7 +577,7 @@ public record struct LinkedService( string Service, string Id, string Name, stri
 
 public class StoragePublish
 {
-	Ugc.UgcPublisher item;
+	Storage.Publisher item;
 
 	public ulong ItemId => item?.ItemId ?? 0;
 
@@ -571,14 +597,16 @@ public class StoragePublish
 
 	public async Task Submit()
 	{
-		if ( PublishedFileId != 0 )
+		var preview = Thumbnail?.ToPng();
+		var extension = "png";
+		if ( preview?.Length >= Storage.MaxPreviewBytes )
 		{
-			item = Sandbox.Services.Ugc.OpenItem( PublishedFileId );
+			preview = Storage.EncodePreviewJpeg( Thumbnail ) ?? throw new InvalidOperationException( "Workshop preview exceeds Steam's 1 MiB limit." );
+			extension = "jpg";
 		}
-		else
-		{
-			item = await Sandbox.Services.Ugc.CreateCommunityItem();
-		}
+
+		item = await Storage.OpenPublisherAsync( PublishedFileId )
+			?? throw new InvalidOperationException( "Couldn't create the Workshop item." );
 
 		string _imagePath = null;
 		string _dataPath = null;
@@ -605,10 +633,10 @@ public class StoragePublish
 		}
 
 		// Save thumbnail to a temp file
-		if ( Thumbnail != null )
+		if ( preview != null )
 		{
-			_imagePath = System.IO.Path.GetTempFileName() + ".png";
-			System.IO.File.WriteAllBytes( _imagePath, Thumbnail.ToPng() );
+			_imagePath = System.IO.Path.Combine( System.IO.Path.GetTempPath(), $"{Guid.NewGuid()}.{extension}" );
+			System.IO.File.WriteAllBytes( _imagePath, preview );
 			item.SetPreviewImage( _imagePath );
 		}
 

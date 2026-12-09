@@ -20,22 +20,20 @@ native static accessor g_pResourceCompilerSystem as IResourceCompilerSystem
 		return g_pResourceCompilerSystem->GenerateResourceFile( path, compileSettings );
 	}
 
-	inline CUtlBuffer GenerateResourceBytes( string path, void* pData, int size )
+	inline byte[] GenerateResourceBytes( string path, void* pData, int size )
 	{
 		CUtlBuffer inputData;
 		inputData.Put( pData, size );
 
-		CUtlBuffer* outputData = new CUtlBuffer();
-		
+		CUtlBuffer outputData;
 		ResourceCompileSettings_t compileSettings;
 		compileSettings.m_pOverrideInputData = &inputData;
-		if ( !g_pResourceCompilerSystem->GenerateResourceBytes( path, *outputData, compileSettings ) )
+		if ( !g_pResourceCompilerSystem->GenerateResourceBytes( path, outputData, compileSettings ) )
 		{
-			delete outputData;
-			return nullptr;
+			return {};
 		}
 
-		return outputData;
+		return InteropBytes::TakeBuffer( outputData );
 	}
 
 	// Compiles one asset where it is, as the editor's asset system does: what it reads first, and only what's out of date
@@ -45,7 +43,7 @@ native static accessor g_pResourceCompilerSystem as IResourceCompilerSystem
 		return g_pResourceCompilerSystem->GenerateResourceFile( path, compileSettings );
 	}
 
-	bool RunBuildJob( string mode, string source, string staging, string report, string args );
+	bool RunBuildJob( string mode, string source, string input, uint inputFingerprint, string staging, string report, string args );
 	void MountBuildJobStaging( string staging, bool mount );
 	void UnloadBuildJobs();
 	bool HasLoadedCompiledFile( string fullPath );

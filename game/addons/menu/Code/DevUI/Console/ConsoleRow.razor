@@ -5,7 +5,11 @@
 
 <root class="@classes">
     <div class="stripe"></div>
-    <div class="time">@Event.Time.ToString("hh:mm:ss")</div>
+    <div class="time">@Event.Time.ToString("HH:mm:ss")</div>
+    @if (Event.Repeats > 0)
+    {
+        <div class="repeats">[@(Event.Repeats + 1)]</div>
+    }
     <div class="message">@Event.Message</div>
 </root>
 
@@ -38,6 +42,9 @@
     protected override void OnMouseDown(MousePanelEvent e)
     {
         base.OnMouseDown(e);
+
+        // Kept from the list, so it doesn't drag-scroll while a selection's made - the console clears the last one
+        if ( e.MouseButton == MouseButtons.Left ) Ancestors.OfType<Console>().FirstOrDefault()?.ClearSelection();
 
         e.StopPropagation();
     }

@@ -12,7 +12,7 @@ namespace Sandbox;
 [Category( "Effects" )]
 [Icon( "shower" )]
 [EditorHandle( "materials/gizmo/particles.png" )]
-public sealed partial class ParticleEffect : Component, Component.ExecuteInEditor, Component.ITemporaryEffect, Component.ITintable
+public partial class ParticleEffect : Component, Component.ExecuteInEditor, Component.ITemporaryEffect, Component.ITintable
 {
 	/// <summary>
 	/// The maximum number of particles that can exist in this effect at once.
@@ -33,7 +33,7 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 	public float TimeScale { get; set; } = 1.0f;
 
 	/// <summary>
-	/// How many seconds to pre-warm this effect by when creating.
+	/// Seconds of input time to simulate on creation. Each step uses the usual time scale and simulation delta.
 	/// </summary>
 	[Property, Range( 0, 1 )]
 	public float PreWarm { get; set; } = 0.0f;
@@ -400,6 +400,10 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 	[Property]
 	public Action<Particle> OnParticleCreated { get; set; }
 
+	// Keep renderer and controller subscriptions separate from the serialized callback properties.
+	internal event Action<Particle> ParticleCreated;
+	internal event Action<Particle> ParticleDestroyed;
+
 	/// <summary>
 	/// Active particles in the effect.
 	/// Active particles are those currently being simulated and rendered.
@@ -720,7 +724,7 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 			p.Sequence = (int)SequenceId.Evaluate( p, 1051 );
 		}
 
-		if ( delta >= 1.0f )
+		if ( p.IsDead || delta >= 1.0f )
 		{
 			p.IsDead = true;
 
@@ -802,11 +806,14 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 		}
 	}
 
+	/// <summary>Adjusts a simulation step after time scaling, before emission and particle updates.</summary>
+	protected virtual float GetSimulationDelta( float delta ) => delta;
+
 	internal void PreStep( float timeDelta )
 	{
 		_maxDistance = 15;
 		_maxSize = 1;
-		_timeDelta = Paused ? 0.0f : timeDelta * TimeScale;
+		_timeDelta = Paused ? 0.0f : GetSimulationDelta( timeDelta * TimeScale );
 		_worldTx = WorldTransform;
 
 		if ( ForceSpace == SimulationSpace.Local )
@@ -832,7 +839,7 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 	{
 		// Callbacks and follower destruction can inspect or mutate Particles while a particle is released.
 		// Keep the old per-particle removal order in that case; otherwise compact in one pass.
-		bool needsIndividualRemoval = OnParticleDestroyed is not null;
+		bool needsIndividualRemoval = OnParticleDestroyed is not null || ParticleDestroyed is not null;
 		foreach ( var p in Particles )
 		{
 			if ( !p.IsDead ) continue;
@@ -901,15 +908,7 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 			DelayedParticles.RemoveAt( i );
 
 			SceneMetrics.ParticlesCreated++;
-
-			try
-			{
-				OnParticleCreated?.Invoke( p );
-			}
-			catch ( System.Exception e )
-			{
-				Log.Warning( e );
-			}
+			NotifyParticleCreated( p );
 		}
 	}
 
@@ -1097,18 +1096,30 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 		{
 			Particles.Add( p );
 			SceneMetrics.ParticlesCreated++;
-
-			try
-			{
-				OnParticleCreated?.Invoke( p );
-			}
-			catch ( System.Exception e )
-			{
-				Log.Warning( e );
-			}
+			NotifyParticleCreated( p );
 		}
 
 		return p;
+	}
+
+	void NotifyParticleCreated( Particle particle ) => NotifyParticleCallbacks( particle, OnParticleCreated, ParticleCreated );
+
+	static void NotifyParticleCallbacks( Particle particle, Action<Particle> callback, Action<Particle> listeners )
+	{
+		if ( callback is not null ) InvokeParticleCallback( callback, particle );
+		if ( listeners is not null ) InvokeParticleCallback( listeners, particle );
+	}
+
+	static void InvokeParticleCallback( Action<Particle> callback, Particle particle )
+	{
+		try
+		{
+			callback( particle );
+		}
+		catch ( System.Exception e )
+		{
+			Log.Warning( e );
+		}
 	}
 
 	public void Terminate( Particle p )
@@ -1152,14 +1163,7 @@ public sealed partial class ParticleEffect : Component, Component.ExecuteInEdito
 			p.Follower = null;
 		}
 
-		try
-		{
-			OnParticleDestroyed?.Invoke( p );
-		}
-		catch ( System.Exception e )
-		{
-			Log.Warning( e );
-		}
+		NotifyParticleCallbacks( p, OnParticleDestroyed, ParticleDestroyed );
 
 		if ( Scene?.ParticlePool is { Count: < 4096 } pool )
 			pool.Enqueue( p );

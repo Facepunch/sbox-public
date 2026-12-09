@@ -23,14 +23,9 @@ public partial class Physgun
 	{
 		if ( IsPullLock( locked ) )
 		{
-			var strength = GetPullStrength( locked, aim );
-			if ( strength > 0 )
+			if ( GetPullStrength( locked, aim ) > 0 )
 			{
-				var state = locked with
-				{
-					GrabOffset = aim.Rotation.Inverse * locked.GameObject.WorldRotation,
-					PullStrength = strength
-				};
+				var state = locked with { GrabOffset = aim.Rotation.Inverse * locked.GameObject.WorldRotation };
 
 				_rotation.Reset( state.GrabOffset );
 
@@ -41,7 +36,6 @@ public partial class Physgun
 		if ( !found.IsValid() ) return found;
 
 		found.PullApex = aim.Forward * PullConeApexDistance;
-		found.PullStrength = GetPullStrength( found, aim );
 
 		if ( IsPullLock( found ) )
 			PlayGravityLockSound();
@@ -72,17 +66,22 @@ public partial class Physgun
 	}
 
 	/// <summary>
-	/// Pulls the locked object along the cone, towards its apex.
+	/// Pulls the locked object along the cone, towards its apex. How strongly comes from the holder's aim as
+	/// we have it here, which the host gets with their input.
 	/// </summary>
 	void ApplyPullForce( GrabState state )
 	{
-		var apex = CurrentAimTransform.Position + state.PullApex;
+		var aim = CurrentAimTransform;
+		var strength = GetPullStrength( state, aim );
+		if ( strength <= 0 ) return;
+
+		var apex = aim.Position + state.PullApex;
 		var direction = (apex - state.EndPoint).Normal;
 
 		var ragdoll = GetRagdoll( state.Body );
 		if ( !ragdoll.IsValid() )
 		{
-			state.Body.ApplyForceAt( state.EndPoint, direction * state.Body.Mass * PullForce * state.PullStrength );
+			state.Body.ApplyForceAt( state.EndPoint, direction * state.Body.Mass * PullForce * strength );
 			return;
 		}
 
@@ -91,9 +90,18 @@ public partial class Physgun
 			var body = part.Component;
 			if ( !body.IsValid() || !body.MotionEnabled ) continue;
 
-			body.ApplyForce( direction * body.Mass * PullForce * state.PullStrength );
+			body.ApplyForce( direction * body.Mass * PullForce * strength );
 		}
 	}
+
+	sealed class PullSearchCandidates
+	{
+		public readonly List<(Rigidbody Body, float Distance, int Order)> Ordered = new();
+		public readonly HashSet<Rigidbody> Seen = new();
+	}
+
+	PullSearchCandidates _pullSearchCandidates;
+	bool _pullSearchCandidatesInUse;
 
 	static float PullSearchRadius => 4.0f;
 	static float PullSearchNearAimRadius => 32.0f;
@@ -120,23 +128,48 @@ public partial class Physgun
 			return null;
 
 		var point = aimTrace.EndPosition;
-		var candidates = Scene.FindInPhysics( new Sphere( point, PullSearchNearAimRadius ) )
-			.Select( x => x.GetComponent<Rigidbody>() )
-			.Where( x => CanPull( x ) && x.GameObject.Root != GameObject.Root )
-			.Distinct()
-			.OrderBy( x => x.FindClosestPoint( point ).Distance( point ) );
-
-		foreach ( var body in candidates )
+		// Trace providers can call back into this weapon; nested searches must not clear an outer search.
+		var isNestedSearch = _pullSearchCandidatesInUse;
+		var candidates = isNestedSearch ? new PullSearchCandidates() : (_pullSearchCandidates ??= new());
+		_pullSearchCandidatesInUse = true;
+		try
 		{
-			var tr = Scene.Trace.Ray( aim.Position, body.FindClosestPoint( point ) )
-				.IgnoreGameObjectHierarchy( GameObject.Root )
-				.Run();
+			foreach ( var go in Scene.FindInPhysics( new Sphere( point, PullSearchNearAimRadius ) ) )
+			{
+				var body = go.GetComponent<Rigidbody>();
+				if ( !CanPull( body ) || body.GameObject.Root == GameObject.Root || !candidates.Seen.Add( body ) ) continue;
+				var distance = body.FindClosestPoint( point ).Distance( point );
+				var discoveryOrder = candidates.Ordered.Count;
+				candidates.Ordered.Add( (body, distance, discoveryOrder) );
+			}
 
-			if ( !tr.Hit || tr.GameObject?.Root == body.GameObject.Root )
-				return body;
+			// OrderBy was stable: preserve the physics-query order when distances compare equal.
+			candidates.Ordered.Sort( static ( a, b ) =>
+			{
+				var distanceComparison = a.Distance.CompareTo( b.Distance );
+				return distanceComparison != 0 ? distanceComparison : a.Order.CompareTo( b.Order );
+			} );
+
+			foreach ( var candidate in candidates.Ordered )
+			{
+				var body = candidate.Body;
+				// Requery after earlier traces, whose custom providers may have moved a body.
+				var tr = Scene.Trace.Ray( aim.Position, body.FindClosestPoint( point ) )
+					.IgnoreGameObjectHierarchy( GameObject.Root )
+					.Run();
+
+				if ( !tr.Hit || tr.GameObject?.Root == body.GameObject.Root )
+					return body;
+			}
+
+			return null;
 		}
-
-		return null;
+		finally
+		{
+			candidates.Ordered.Clear();
+			candidates.Seen.Clear();
+			if ( !isNestedSearch ) _pullSearchCandidatesInUse = false;
+		}
 	}
 
 	/// <summary>
@@ -192,3 +225,4 @@ public partial class Physgun
 		return closest;
 	}
 }
+

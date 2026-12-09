@@ -14,6 +14,37 @@ public class TextEntryTests
 {
 	bool previousRenderText;
 
+	/// <summary>
+	/// Rebinding a text area to a plain string restores single-line editing and the normal row layout.
+	/// </summary>
+	[TestMethod]
+	public void TextAreaPropertyBinding()
+	{
+		var value = "";
+		var textArea = Game.TypeLibrary.CreateProperty<string>( "Description", () => value, v => value = v, [new TextAreaAttribute()] );
+		var title = Game.TypeLibrary.CreateProperty<string>( "Title", () => value, v => value = v );
+
+		var control = BaseControl.CreateFor( textArea );
+		try
+		{
+			Assert.AreEqual( typeof( TextEntry ), control.GetType() );
+			var entry = (TextEntry)control;
+			Assert.IsTrue( entry.Multiline );
+			Assert.IsTrue( entry.IsWideMode );
+
+			entry.InsertText( "first\nsecond" );
+			Assert.AreEqual( "first\nsecond", value );
+
+			entry.Property = title;
+			Assert.IsFalse( entry.Multiline );
+			Assert.IsFalse( entry.IsWideMode );
+		}
+		finally
+		{
+			control.Delete( true );
+		}
+	}
+
 	[TestInitialize]
 	public void DisableTextTextures()
 	{
@@ -489,10 +520,63 @@ public class TextEntryTests
 	{
 		var entry = CreateLaidOutEntry();
 
-		entry.OnPaste( "a\U0001F44Db" );
+		entry.InsertText( "a\U0001F44Db" );
 
 		Assert.AreEqual( "a\U0001F44Db", entry.Text );
 		Assert.AreEqual( 3, entry.CaretPosition );
+	}
+
+	/// <summary>
+	/// A text entry consumes a text paste once. Other formats can reach the window through the same panel tree.
+	/// </summary>
+	[TestMethod]
+	public void PasteBubblesFromChildThroughTextEntry()
+	{
+		var entry = CreateLaidOutEntry();
+		var child = entry.ContentLabel;
+		var received = new List<PanelEvent>();
+		entry.Parent.AddEventListener( "paste", received.Add );
+
+		var textPaste = new PasteEvent( "abc" ) { Target = child };
+		child.DispatchEventImmediate( textPaste );
+		Assert.IsFalse( textPaste.Propagate );
+		Assert.AreEqual( "abc", entry.Text );
+		Assert.AreEqual( 0, received.Count );
+
+		var imagePaste = new PasteEvent( null ) { Target = child };
+		child.DispatchEventImmediate( imagePaste );
+		Assert.AreEqual( 1, received.Count );
+		Assert.AreSame( imagePaste, received[0] );
+		Assert.AreSame( child, imagePaste.Target );
+		Assert.AreEqual( "abc", entry.Text );
+
+		child.AddEventListener( "paste", e => e.StopPropagation() );
+		child.DispatchEventImmediate( new PasteEvent( null ) { Target = child } );
+		Assert.AreEqual( 1, received.Count );
+
+		entry.AddEventListener( "paste", e => e.StopPropagation() );
+		entry.DispatchEventImmediate( new PasteEvent( "cancelled" ) { Target = entry } );
+		Assert.AreEqual( "abc", entry.Text );
+		Assert.AreEqual( 1, received.Count );
+	}
+
+	/// <summary>
+	/// A read-only entry forwards a routed paste to its parent and ignores a direct text insertion.
+	/// </summary>
+	[TestMethod]
+	public void ReadOnlyEntryOnlyForwardsPasteEvents()
+	{
+		var parent = CreateLaidOutEntry();
+		var child = parent.AddChild<TextEntry>();
+		child.Text = "original";
+		child.ReadOnly = true;
+
+		child.InsertText( "direct" );
+		Assert.AreEqual( "", parent.Text );
+
+		child.DispatchEventImmediate( new PasteEvent( "routed" ) { Target = child } );
+		Assert.AreEqual( "routed", parent.Text );
+		Assert.AreEqual( "original", child.Text );
 	}
 
 	[TestMethod]
@@ -501,7 +585,7 @@ public class TextEntryTests
 		var entry = CreateLaidOutEntry();
 		entry.MaxLength = 2;
 
-		entry.OnPaste( "\U0001F44D\U0001F44D\U0001F44D" );
+		entry.InsertText( "\U0001F44D\U0001F44D\U0001F44D" );
 
 		Assert.AreEqual( "\U0001F44D\U0001F44D", entry.Text );
 		Assert.AreEqual( 2, entry.TextLength );
@@ -822,7 +906,7 @@ public class TextEntryTests
 		var entry = CreateLaidOutEntry();
 
 		Type( entry, "ab" );
-		entry.OnPaste( "CD" );
+		entry.InsertText( "CD" );
 		Assert.AreEqual( "abCD", entry.Text );
 
 		entry.Undo();
@@ -985,7 +1069,7 @@ public class TextEntryTests
 		entry.OnButtonTyped( Key( "delete" ) );
 		Assert.AreEqual( "hello", entry.Text );
 
-		entry.OnPaste( "nope" );
+		entry.InsertText( "nope" );
 		Assert.AreEqual( "hello", entry.Text );
 	}
 
@@ -1095,14 +1179,27 @@ public class TextEntryTests
 		overlay.Text = text.Replace( "\r\n", "\u2029" ).Replace( '\n', '\u2029' ).HtmlEncode().Replace( "var", "<span style=\"color: blue\">var</span>" );
 		entry.FindRootPanel().Layout();
 		for ( int i = 0; i <= entry.TextLength; i++ )
-			Assert.AreEqual( label.GetCaretRect( i ), overlay.GetCaretRect( i ), $"Caret {i}" );
+			AssertSameCaret( label.GetCaretRect( i ), overlay.GetCaretRect( i ), $"Caret {i}" );
 		entry.ScrollOffset = new Vector2( 40, 20 );
 		entry.SetNeedsFinalLayout();
 		entry.FindRootPanel().Layout();
 		Assert.IsTrue( entry.ScrollOffset.x > 0 && entry.ScrollOffset.y > 0 );
 		for ( int i = 0; i <= entry.TextLength; i++ )
-			Assert.AreEqual( label.GetCaretRect( i ), overlay.GetCaretRect( i ), $"Scrolled caret {i}" );
+			AssertSameCaret( label.GetCaretRect( i ), overlay.GetCaretRect( i ), $"Scrolled caret {i}" );
 		Assert.AreEqual( text, entry.Text );
+	}
+
+	/// <summary>
+	/// The same caret to a thousandth of a pixel: the two layouts add up a line's advances in different runs, so a float
+	/// can come out a last bit apart (FreeType's advances, on Linux).
+	/// </summary>
+	static void AssertSameCaret( Rect expected, Rect actual, string message )
+	{
+		const float Tolerance = 0.001f;
+		Assert.AreEqual( expected.Left, actual.Left, Tolerance, $"{message}: {expected} vs {actual}" );
+		Assert.AreEqual( expected.Top, actual.Top, Tolerance, $"{message}: {expected} vs {actual}" );
+		Assert.AreEqual( expected.Width, actual.Width, Tolerance, $"{message}: {expected} vs {actual}" );
+		Assert.AreEqual( expected.Height, actual.Height, Tolerance, $"{message}: {expected} vs {actual}" );
 	}
 
 	const string BS = "\n";

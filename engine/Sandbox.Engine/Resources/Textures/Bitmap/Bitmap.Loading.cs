@@ -48,8 +48,6 @@ public partial class Bitmap
 	static Bitmap DecodeOtherFormats( byte[] data )
 	{
 		return CreateFromTgaBytes( data )
-			?? CreateFromPsdBytes( data )
-			?? CreateFromTifBytes( data )
 			?? CreateFromIesBytes( data );
 	}
 }

@@ -58,7 +58,8 @@ public class MountedChildLoaderTest
 		host.RegisterTypes( GetType().Assembly );
 		await host.Mount( "testgame" );
 
-		Assert.AreSame( parent, Source.GetByPath( ParentPath ) );
+		var resource = Source.GetByPath( ParentPath );
+		Assert.AreSame( parent, resource );
 	}
 
 	[TestCleanup]

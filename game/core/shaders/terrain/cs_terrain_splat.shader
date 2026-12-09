@@ -1,28 +1,16 @@
-HEADER
-{
-	DevShader = true;
-	Description = "A";
-}
+// cs_terrain_splat: a standalone module, the whole shader for Borealis.Vulkan (docs/reference/borealis-standalone-modules.md).
+// HEADER: DevShader = true;
+// HEADER: Description = "A";
 
-MODES
-{
-	Default();
-}
+#include "sbox/pass.slangh"
 
-FEATURES
-{
-}
+Mode( Default );
 
-COMMON
-{
-	#include "system.fxc" // This should always be the first include in COMMON
-}
+#include "sbox/system.slangh" // Keep first in COMMON.
 
-CS
-{
-	#include "common.fxc"
+#include "sbox/view.slangh"
     
-    #include "terrain/TerrainSplatFormat.hlsl"
+#include "sbox/terrain/splat_format.slangh"
 
 	RWTexture2D<float> ControlMap < Attribute( "ControlMap" ); >;
 	
@@ -52,7 +40,7 @@ CS
     }
 
 	[numthreads( 16, 16, 1 )]
-	void MainCs( uint nGroupIndex : SV_GroupIndex, uint3 vThreadId : SV_DispatchThreadID )
+	[shader( "compute" )] void MainCs( uint nGroupIndex : SV_GroupIndex, uint3 vThreadId : SV_DispatchThreadID )
 	{
 		float w, h;
 		ControlMap.GetDimensions( w, h );
@@ -67,10 +55,8 @@ CS
 		float brushValue = Brush.SampleLevel( g_sBilinearBorder, brushUV, 0 ) * BrushSettings[0].Strength;
 		float brushAmount = saturate( abs( brushValue ) );
 
-		// Skip if brush has no effect at this pixel
 		if ( brushAmount < 0.001 ) return;
 
-		// Decode existing material
 		CompactTerrainMaterial material = CompactTerrainMaterial::DecodeFromFloat( ControlMap.Load( texel ) );
 
 		uint paintMaterialId = (uint)BrushSettings[0].SplatChannel;
@@ -121,7 +107,6 @@ CS
 
 		material.BlendFactor = uint( saturate( overlayWeight ) * 255.0 + 0.5 );
 
-		// Write back
 		ControlMap[texel] = material.EncodeToFloat();
     }
-}
+

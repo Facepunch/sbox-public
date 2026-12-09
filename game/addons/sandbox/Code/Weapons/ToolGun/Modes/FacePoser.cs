@@ -83,6 +83,11 @@ public sealed class FacePoser : ToolMode, ICustomSettingsSheet
 	/// </summary>
 	public override string Description => "#tool.hint.faceposer.description";
 
+	/// <summary>
+	/// Players have faces too, so the trace doesn't skip them.
+	/// </summary>
+	public override IEnumerable<string> TraceIgnoreTags => [];
+
 	protected override void OnStart()
 	{
 		base.OnStart();
@@ -96,8 +101,7 @@ public sealed class FacePoser : ToolMode, ICustomSettingsSheet
 		var hit = TraceSelect();
 		if ( !hit.IsValid() || hit.IsWorld ) return;
 
-		var root = hit.GameObject.Network.RootGameObject ?? hit.GameObject.Root;
-		var face = root.GetComponentsInChildren<SkinnedModelRenderer>().FirstOrDefault( CanPose );
+		var face = FindFace( hit.GameObject );
 		if ( !face.IsValid() ) return;
 
 		FlushEdits();
@@ -127,11 +131,23 @@ public sealed class FacePoser : ToolMode, ICustomSettingsSheet
 		ShootEffects( hit );
 	}
 
+	static SkinnedModelRenderer FindFace( GameObject go )
+	{
+		// A player's face is their body, not whatever they hold
+		if ( go.FindPlayer() is { } player )
+			return CanPose( player.Controller?.Renderer ) ? player.Controller.Renderer : null;
+
+		// A seated player is under their vehicle, they get posed by aiming at them
+		var root = go.Network.RootGameObject ?? go.Root;
+		return root.GetComponentsInChildren<SkinnedModelRenderer>().FirstOrDefault( x => CanPose( x ) && !x.GameObject.FindPlayer().IsValid() );
+	}
+
 	static bool CanPose( SkinnedModelRenderer face )
 	{
 		if ( !face.IsValid() || !face.SceneModel.IsValid() || face.Model?.Morphs.Count is not > 0 || face.BoneMergeTarget.IsValid() ) return false;
+		if ( face.GameObject.FindPlayer() is { } player ) return player.Controller?.Renderer == face;
 		var root = face.GameObject.Network.RootGameObject ?? face.GameObject.Root;
-		return !root.Tags.Has( "world" ) && !root.GetComponentInParent<Player>().IsValid();
+		return !root.Tags.Has( "world" );
 	}
 
 	internal void EditMorph( SkinnedModelRenderer face, string name, float value )
@@ -162,12 +178,21 @@ public sealed class FacePoser : ToolMode, ICustomSettingsSheet
 	[Rpc.Host( NetFlags.OwnerOnly )]
 	void ApplyPose( SkinnedModelRenderer face, ToolInput input, string json, bool reset )
 	{
-		if ( !CanPose( face ) || face.IsProxy || !face.GameObject.HasAccess( Rpc.Caller ) || !FireToolAction( input ) ) return;
+		if ( !CanPose( face ) || !face.GameObject.HasAccess( Rpc.Caller ) ) return;
+		// Players own themselves, the host poses them through MorphState's broadcasts
+		if ( face.IsProxy && !face.GameObject.FindPlayer().IsValid() ) return;
+		if ( !FireToolAction( input ) ) return;
 		var weights = Json.Deserialize<Dictionary<string, float>>( json );
 		if ( weights is null || weights.Values.Any( v => !float.IsFinite( v ) ) ) return;
-		var supported = face.Morphs.Names.Where( n => reset || weights.ContainsKey( n ) )
-			.ToDictionary( n => n, n => weights.GetValueOrDefault( n ).Clamp( 0f, 1f ) );
-		var state = face.GameObject.GetOrAddComponent<MorphState>();
+		var supported = face.Morphs.Names.Where( weights.ContainsKey )
+			.ToDictionary( n => n, n => weights[n].Clamp( 0f, 1f ) );
+		var state = face.GameObject.GetComponent<MorphState>();
+		if ( !state.IsValid() )
+		{
+			// A component added after spawn only reaches clients through a refresh
+			state = face.GameObject.AddComponent<MorphState>();
+			face.GameObject.Network.Refresh( state );
+		}
 		if ( reset )
 		{
 			state.ApplyPreset( Json.Serialize( supported ) );

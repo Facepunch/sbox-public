@@ -30,6 +30,8 @@ internal class UploadBuildArtifacts
 		"bin/linuxsteamrt64/**",
 		"bin/osxarm64/**",
 		"bin/managed/**",
+		"bin/precompile/*.dll",
+		"bin/precompile/*.sha256",
 		"bin/assettypes.txt",
 		"bin/enginetools.txt",
 		"addons/**",
@@ -70,6 +72,7 @@ internal class UploadBuildArtifacts
 		"**/*.csproj",
 		"**/*.codegen",
 		"**/.intermediate/**",
+		"**/.sbox/**",
 		"**/.vs/**",
 		"**/*.code-workspace",
 		"**/unittest/**",
@@ -123,43 +126,18 @@ internal class UploadBuildArtifacts
 		"core/shaders/volumetric_fog.fxc",
 		"core/shaders/vs_decompress.fxc",
 
+		// The legacy include set old .shader code compiles against: engine2 embeds it (ShaderProc), so the files don't ship
+		"core/shaders/legacy/**",
+
+		// The private VFX sources gone from core; the names the engine's Slang shaders took since (skin.shader, ...) ship
 		"core/shaders/complex.shader",
-		"core/shaders/copytexture.shader",
-		"core/shaders/cs_compress_dxt5.shader",
-		"core/shaders/cs_volumetric_fog.shader",
-		"core/shaders/debug_show_texture.shader",
-		"core/shaders/debug_wireframe_2d.shader",
-		"core/shaders/debugoverlay_wireframe.shader",
-		"core/shaders/depth_only.shader",
-		"core/shaders/downsample_depth.shader",
-		"core/shaders/error.shader",
-		"core/shaders/eyeball.shader",
 		"core/shaders/generic.shader",
-		"core/shaders/morph_composite.shader",
 		"core/shaders/simple.shader",
-		"core/shaders/skin.shader",
-		"core/shaders/sky.shader",
-		"core/shaders/static_overlay.shader",
-		"core/shaders/tonemap_query.shader",
-		"core/shaders/tools_2d_generic.shader",
-		"core/shaders/tools_generic.shader",
-		"core/shaders/tools_light_probe.shader",
-		"core/shaders/tools_selection_outline.shader",
-		"core/shaders/tools_selection_overlay.shader",
-		"core/shaders/tools_selection_stencil_copy.shader",
-		"core/shaders/tools_shading_complexity.shader",
-		"core/shaders/tools_solid.shader",
-		"core/shaders/tools_sprite.shader",
-		"core/shaders/tools_textured_unlit.shader",
-		"core/shaders/tools_visualize_collision_mesh.shader",
-		"core/shaders/tools_visualize_tangent_frame.shader",
-		"core/shaders/tools_wireframe.shader",
-		"core/shaders/ui.shader",
-		"core/shaders/unlit.shader",
-		"core/shaders/visualize_quad_overdraw.shader",
 
 		// addons raw assets
 		"addons/**/*.tga",
+		"addons/benchmark/**/*.meta",
+		"addons/benchmark/**/*.obj",
 		"addons/content/**/*.png",
 		"addons/content/**/*.meta",
 		"addons/citizen/Assets/models/**/*_color.png",
@@ -205,13 +183,14 @@ internal class UploadBuildArtifacts
 		"bin/win64/slang.dll",
 		"bin/win64/steam_api64.dll",
 		"bin/win64/tier0.dll",
-		"bin/win64/vfx_vulkan.dll",
 
-		// Shader includes, plus the error assets the engine loads at startup
+		// Shader includes, plus the error assets the engine loads at startup (the error shader is its Slang module alone)
 		"core/shaders/**/*.fxc",
+		"core/shaders/**/*.slangh",
 		"core/shaders/**/*.hlsl",
 		"core/shaders/**/*.h",
 		"core/shaders/**/*.cpp",
+		"core/shaders/error.shader",
 		"core/shaders/error.shader_c",
 		"core/materials/error.vmat_c"
 	};
@@ -219,6 +198,13 @@ internal class UploadBuildArtifacts
 	private static readonly string[] CompilerExcludeGlobs =
 	{
 		"bin/managed/**/*.xml"
+	};
+
+	// What the compilers build has that the full build doesn't ship: ShaderCompiler runs without native, so it reads the
+	// legacy include set, which the game reads from engine2, as files
+	private static readonly string[] CompilerUnshippedGlobs =
+	{
+		"core/shaders/legacy/**"
 	};
 
 	// The engine mounts these at startup and throws if they're missing, but nothing in them is needed
@@ -303,7 +289,7 @@ internal class UploadBuildArtifacts
 	/// include/exclude globs (see <see cref="IncludeGlobs"/> / <see cref="ExcludeGlobs"/>)
 	/// to the <c>game/</c> folder.
 	/// </summary>
-	private static List<(string EntryPath, string AbsolutePath)> CollectRunnableFiles( string repoRoot )
+	internal static List<(string EntryPath, string AbsolutePath)> CollectRunnableFiles( string repoRoot )
 	{
 		var gameRoot = Path.Combine( repoRoot, "game" );
 		if ( !Directory.Exists( gameRoot ) )
@@ -339,7 +325,13 @@ internal class UploadBuildArtifacts
 			.Select( x => ToForwardSlash( Path.Combine( "game", x.Path ) ) )
 			.ToHashSet( StringComparer.OrdinalIgnoreCase );
 
-		return files.Where( x => selected.Contains( x.EntryPath ) ).ToList();
+		var unshipped = new Matcher( StringComparison.OrdinalIgnoreCase );
+		unshipped.AddIncludePatterns( CompilerUnshippedGlobs );
+		var extra = unshipped.GetResultsInFullPath( gameRoot )
+			.Select( x => (EntryPath: ToForwardSlash( Path.GetRelativePath( repoRoot, x ) ), AbsolutePath: x) )
+			.Where( x => !selected.Contains( x.EntryPath ) );
+
+		return files.Where( x => selected.Contains( x.EntryPath ) ).Concat( extra ).ToList();
 	}
 
 	/// <summary>
@@ -440,9 +432,9 @@ internal class UploadBuildArtifacts
 	/// </summary>
 	private static string GetCommit()
 	{
-		var sha = Environment.GetEnvironmentVariable( "GITHUB_SHA" );
-		if ( !string.IsNullOrWhiteSpace( sha ) )
-			return sha.Trim();
+		var sha = Utility.BuildCommit();
+		if ( sha is not null )
+			return sha;
 
 		string head = null;
 		Utility.RunProcess( "git", "rev-parse HEAD", onDataReceived: ( _, e ) =>

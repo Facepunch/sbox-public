@@ -61,6 +61,8 @@ internal static partial class DevTools
 	{
 		if ( _dockSurface is null ) return;
 
+		// The render thread may be drawing it in the frame handed over
+		if ( ThreadSafe.IsMainThread && !ThreadSafe.IsRenderThread ) Graphics.Backend.FinishDrawing();
 		_dockSurface.Dispose();
 		_dockSurface = null;
 		_dockCursor = null;
@@ -68,15 +70,17 @@ internal static partial class DevTools
 	}
 
 	/// <summary>
-	/// Draw the dock. Called from the game window's overlay pass, inside its render block.
+	/// Draw the dock. Called from the game window's overlay pass, inside its render block, on the render thread when the frame
+	/// was handed to it: it replays the command lists the dock's last layout built, as the menu's UI does.
 	/// </summary>
 	internal static void RenderGameDock()
 	{
-		if ( _dockSurface is null || !IsOpen ) return;
+		var surface = _dockSurface;
+		if ( surface is null || surface.IsDisposed || !IsOpen ) return;
 
 		// Drawn every game frame, so it's part of what the dev tools costs
 		using var _ = Timing.Scope();
-		_dockSurface.Render();
+		surface.Render();
 	}
 
 	/// <summary>
@@ -105,7 +109,7 @@ internal static partial class DevTools
 	/// <summary>
 	/// A mouse button went down or up in the game window. Returns true if the dock took it.
 	/// </summary>
-	internal static bool GameDockMouseButton( ButtonCode button, bool down, Vector2 position, KeyboardModifiers modifiers )
+	internal static bool GameDockMouseButton( ButtonCode button, bool down, int clicks, Vector2 position, KeyboardModifiers modifiers )
 	{
 		if ( _dockSurface is not { } surface ) return false;
 
@@ -128,7 +132,8 @@ internal static partial class DevTools
 		_dockButton = button;
 		surface.MouseMoved( position );
 		BasePopup.CloseAll( ((IPanel)surface.Root).GetPanelAt( position, true, true ) as Panel );
-		surface.SetMouseButton( button, true, modifiers );
+		// With the OS click count, like a popped out window, so the dock gets double clicks too
+		PanelWindowInput.DispatchMouseButton( surface, button, true, clicks, modifiers );
 		return true;
 	}
 

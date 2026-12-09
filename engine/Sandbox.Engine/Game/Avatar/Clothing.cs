@@ -239,21 +239,20 @@ public sealed partial class Clothing : GameResource
 	public SkinnedModelRenderer.DeformationModeType DeformationMode { get; set; } = SkinnedModelRenderer.DeformationModeType.Normal;
 
 	/// <summary>
-	/// Allows the wearer to choose a tint for this garment.
+	/// Allows the wearer to choose a tint for this garment or player model.
 	/// </summary>
 	[Category( "User Customization" )]
-	[ShowIf( nameof( Type ), ClothingType.Clothing )]
 	public bool AllowTintSelect { get; set; }
 
 	/// <summary>
-	/// Available garment colors, sampled using the wearer's tint selection.
+	/// Available colors, sampled using the wearer's tint selection.
 	/// </summary>
 	[Category( "User Customization" )]
 	[ShowIf( nameof( ShowTintControls ), true )]
 	public Gradient TintSelection { get; set; } = Color.White;
 
 	/// <summary>
-	/// Initial position within the garment's tint gradient.
+	/// Initial position within the tint gradient.
 	/// </summary>
 	[Category( "User Customization" )]
 	[Range( 0, 1 )]
@@ -264,7 +263,12 @@ public sealed partial class Clothing : GameResource
 	/// Whether tint controls apply to the item being authored.
 	/// </summary>
 	[Hide, JsonIgnore]
-	public bool ShowTintControls => Type == ClothingType.Clothing && AllowTintSelect;
+	public bool ShowTintControls => AllowTintSelect;
+
+	/// <summary>
+	/// Samples the palette at the wearer's selection, using the default when no tint has been chosen.
+	/// </summary>
+	internal Color GetTintColor( float? tint ) => TintSelection.Evaluate( tint?.Clamp( 0, 1 ) ?? TintDefault );
 
 	/// <summary>
 	/// The Steam Item Definition ID for this clothing item, if it's an inventory item
@@ -492,7 +496,8 @@ public sealed partial class Clothing : GameResource
 			Mouth,
 			Chest,
 			Wrist,
-			Ear
+			Ear,
+			Back
 		}
 	}
 

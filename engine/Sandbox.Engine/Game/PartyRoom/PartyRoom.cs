@@ -1,10 +1,8 @@
 using Sandbox.Engine;
 using Sandbox.Modals;
 using Sandbox.Network;
-using Steamworks;
-using Steamworks.Data;
+using Sandbox.SteamApi;
 using System.Globalization;
-using System.Text.Json;
 
 namespace Sandbox;
 
@@ -18,12 +16,12 @@ public partial class PartyRoom : ILobby
 	/// </summary>
 	public static PartyRoom Current { get; private set; }
 
-	Steamworks.Data.Lobby steamLobby;
+	Sandbox.SteamApi.Lobby steamLobby;
 
 	/// <summary>
 	/// The unique identifier of this party.
 	/// </summary>
-	public SteamId Id => steamLobby.Id.Value;
+	public SteamId Id => steamLobby.Id;
 
 	/// <summary>
 	/// The server this party is playing on, if any. This is set by the owner of the party, and read by clients to know where to connect to.
@@ -70,7 +68,7 @@ public partial class PartyRoom : ILobby
 
 	static string GetDisplayName( Lobby lobby )
 	{
-		var name = Utility.Steam.FilterChat( lobby.GetData( "name" ), new SteamId( lobby.Owner.Id.Value ) );
+		var name = Utility.Steam.FilterChat( lobby.GetData( "name" ), lobby.Owner.Id );
 		return string.IsNullOrWhiteSpace( name ) ? "Party" : name;
 	}
 
@@ -126,12 +124,26 @@ public partial class PartyRoom : ILobby
 	{
 		_join?.Dispose();
 		_join = null;
+		_joinRequests.Clear();
+
+		if ( _pendingJoinRequest.PartyId == Id.ValueUnsigned )
+			ClearPendingJoinRequest();
 
 		RemoveVoiceSpeakers();
 
 		using ( GlobalContext.MenuScope() )
 		{
 			Event.EventSystem.RunInterface<IEventListener>( x => x.OnLeftParty( Current ) );
+		}
+
+		if ( SteamNative.NetworkingMessages.IsAvailable() )
+		{
+			var localId = SteamClient.SteamId.ValueUnsigned;
+			foreach ( var memberId in steamLobby.GetMemberIds() )
+			{
+				if ( memberId != 0 && memberId != localId )
+					SteamNative.NetworkingMessages.CloseChannelWithUser( memberId, NetworkChannel );
+			}
 		}
 
 		steamLobby.Leave();
@@ -163,7 +175,7 @@ public partial class PartyRoom : ILobby
 			Log.Info( $"Party invite to {steamid} sent" );
 
 			// They'll follow us into the game we're in, private or not
-			Networking.AllowJoin( steamid );
+			if ( IGameInstanceDll.Current?.IsSoloLaunch != true ) Networking.AllowJoin( steamid );
 		}
 		else
 		{
@@ -183,11 +195,17 @@ public partial class PartyRoom : ILobby
 	/// </summary>
 	OwnerJoinState DetermineJoinState()
 	{
+		if ( IGameInstanceDll.Current?.IsSoloLaunch == true && IGameInstance.Current is { IsLoading: false } && !LoadingScreen.IsVisible )
+			return OwnerJoinState.None;
+
 		// Still connecting until the host will let the party in, or they'd race our invites and be kicked from a private game
 		var connecting = Networking.IsConnecting || !(Networking.System?.IsReadyForParty ?? true);
 
-		return DetermineJoinState( IGameInstance.Current?.IsLoading ?? LoadingScreen.IsVisible,
-			connecting, GetGameAddress(), Application.GamePackage is not null && Application.GamePackage is not LocalPackage );
+		// Only wait for a future lobby if the game hasn't declared a one-player limit.
+		var expectsLobby = Application.GamePackage is { } package && package.GetMeta( "MaxPlayers", 0 ) != 1
+			&& (package is not LocalPackage || !Game.IsOnMenu && Game.IsPlaying);
+		return DetermineJoinState( IGameInstance.Current?.IsLoading == true || LoadingScreen.IsVisible,
+			connecting, GetGameAddress(), expectsLobby );
 	}
 
 	internal static OwnerJoinState DetermineJoinState( bool loading, bool connecting, string address, bool hasGame )
@@ -209,6 +227,7 @@ public partial class PartyRoom : ILobby
 	internal void Tick()
 	{
 		TickVoice();
+		TickJoinRequests();
 
 		if ( timeSinceUpdate < 0.5f ) return;
 		timeSinceUpdate = 0;
@@ -228,8 +247,6 @@ public partial class PartyRoom : ILobby
 			steamLobby.SetData( "packagetitle", Application.GamePackage?.Title );
 
 			var state = DetermineJoinState();
-			// Back in the menu: everyone needs to ready up again for the next game.
-			if ( state == OwnerJoinState.None && JoinState != OwnerJoinState.None ) ResetReadiness();
 			steamLobby.SetData( "joinstate", state.ToString() );
 			var progress = state == OwnerJoinState.Loading ? LoadingScreen.Progress : null;
 			steamLobby.SetData( "download_fraction", progress?.Fraction.ToString( "F4", CultureInfo.InvariantCulture ) ?? "" );
@@ -264,7 +281,7 @@ public partial class PartyRoom : ILobby
 	/// </summary>
 	public static async Task<PartyRoom> Create( int maxMembers, string name, bool ispublic )
 	{
-		var lobby = await Steamworks.SteamMatchmaking.CreateLobbyAsync( ispublic ? LobbyType.Public : LobbyType.Private, maxMembers );
+		var lobby = await Sandbox.SteamApi.SteamMatchmaking.CreateLobbyAsync( ispublic ? LobbyType.Public : LobbyType.Private, maxMembers );
 
 		if ( !lobby.HasValue )
 		{
@@ -323,10 +340,10 @@ public partial class PartyRoom : ILobby
 
 	internal static async Task<bool> Join( Lobby lobby )
 	{
-		Current?.Leave();
-
 		if ( Application.IsEditor )
 			return false;
+
+		if ( Current?.Id.ValueUnsigned == lobby.Id ) return true;
 
 		var result = await lobby.Join();
 		if ( result != RoomEnter.Success )
@@ -348,6 +365,9 @@ public partial class PartyRoom : ILobby
 			return false;
 		}
 
+		// Steam can keep our current lobby active while it tries the new one.
+		if ( Current?.Id.ValueUnsigned == lobby.Id ) return true;
+		ClearPendingJoinRequest();
 		Current?.Leave();
 		Current = new PartyRoom( lobby );
 
@@ -363,20 +383,21 @@ public partial class PartyRoom : ILobby
 	/// <summary>
 	/// A list of members in this party.
 	/// </summary>
-	public IEnumerable<Friend> Members => steamLobby.Members.Select( x => new Friend( x ) );
+	public IEnumerable<Friend> Members => steamLobby.Members;
 
 	/// <summary>
 	/// The current party leader.
 	/// </summary>
 	public Friend Owner { get; private set; }
 
+	internal int OwnerRevision { get; private set; }
+
 	/// <summary>
 	/// Find open parties with space for another member.
 	/// </summary>
 	public static async Task<Entry[]> Find()
 	{
-		var found = await Steamworks.SteamMatchmaking.LobbyList
-			.FilterDistanceWorldwide()
+		var found = await Sandbox.SteamApi.SteamMatchmaking.LobbyList
 			.WithMaxResults( 1000 )
 			.WithKeyValue( "lobby_type", "party" )
 			.WithSlotsAvailable( 1 )
@@ -389,6 +410,11 @@ public partial class PartyRoom : ILobby
 	}
 
 	ulong ILobby.Id => steamLobby.Id;
+
+	// Party voice is sent member to member; friends may also open a short-lived session to ask to join.
+	bool ILobby.AcceptsSessionFrom( ulong steamId ) => steamLobby.GetMemberIds().Contains( steamId ) || CanAcceptJoinRequestFrom( steamId );
+
+	IEnumerable<ulong> ILobby.GetSessionMembers() => steamLobby.GetMemberIds().Where( id => id != SteamClient.SteamId.ValueUnsigned );
 
 	/// <summary>
 	/// What package is this party's owner playing?
@@ -410,73 +436,6 @@ public partial class PartyRoom : ILobby
 	/// </summary>
 	public bool IsGameSelected( Package package ) => package is not null && (SelectedGameIdent == package.GetVersionedIdent() || SelectedGameIdent == package.FullIdent);
 
-	string selectedGameSettingsJson;
-	CreateGameResults? selectedGameSettings;
-
-	/// <summary>
-	/// A copy of the leader's saved setup for the selected game, or null if it has not been configured.
-	/// </summary>
-	public CreateGameResults? SelectedGameSettings
-	{
-		get
-		{
-			var json = steamLobby.GetData( "selected_game_settings" );
-			if ( json != selectedGameSettingsJson )
-			{
-				selectedGameSettingsJson = json;
-				selectedGameSettings = null;
-
-				if ( !string.IsNullOrEmpty( json ) )
-				{
-					try
-					{
-						selectedGameSettings = JsonSerializer.Deserialize<CreateGameResults>( json );
-					}
-					catch ( JsonException )
-					{
-						// Keep invalid settings empty until the lobby publishes a different value.
-					}
-				}
-			}
-
-			if ( selectedGameSettings is not { } settings ) return null;
-
-			// Callers can edit their copy without changing the cached lobby settings.
-			return settings with { GameSettings = settings.GameSettings is null ? null : new( settings.GameSettings ) };
-		}
-	}
-
-	/// <summary>
-	/// Save the setup for the currently selected game. Only the leader can change it.
-	/// </summary>
-	public void ConfigureGame( string gameIdent, CreateGameResults settings )
-	{
-		if ( Current != this || !Owner.IsMe )
-		{
-			throw new InvalidOperationException( "Only the party leader can change game settings." );
-		}
-
-		if ( string.IsNullOrEmpty( gameIdent ) || gameIdent != SelectedGameIdent )
-		{
-			throw new InvalidOperationException( "The party's game has changed. Open its settings again." );
-		}
-
-		// Lobby data anyone can read. The party gets in on an invite, so they don't need the password.
-		var json = JsonSerializer.Serialize( settings with { Password = null } );
-		if ( System.Text.Encoding.UTF8.GetByteCount( json ) > 8191 )
-		{
-			throw new ArgumentException( "These game settings are too large to share with the party." );
-		}
-
-		if ( steamLobby.GetData( "selected_game_settings" ) == json ) return;
-		if ( !steamLobby.SetData( "selected_game_settings", json ) )
-		{
-			throw new InvalidOperationException( "Could not save game settings. Please try again." );
-		}
-
-		ResetReadiness();
-	}
-
 	/// <summary>
 	/// Publish the leader's choice of game. Pass null to clear the choice.
 	/// </summary>
@@ -487,14 +446,7 @@ public partial class PartyRoom : ILobby
 			throw new InvalidOperationException( "Only the party leader can choose the game." );
 		}
 
-		var ident = package?.GetVersionedIdent() ?? "";
-		if ( SelectedGameIdent != ident )
-		{
-			steamLobby.DeleteData( "selected_game_settings" );
-			ResetReadiness();
-		}
-
-		steamLobby.SetData( "selected_game", ident );
+		steamLobby.SetData( "selected_game", package?.GetVersionedIdent() ?? "" );
 		steamLobby.SetData( "selected_game_title", package?.Title ?? "" );
 	}
 
@@ -525,6 +477,11 @@ public partial class PartyRoom : ILobby
 	void ILobby.OnMemberLeave( Friend friend )
 	{
 		Log.Info( $"Party member leave {friend}" );
+		if ( SteamNative.NetworkingMessages.IsAvailable() )
+		{
+			SteamNative.NetworkingMessages.CloseChannelWithUser( friend.Id, NetworkChannel );
+		}
+
 		OnLeave?.Invoke( friend );
 
 		using ( GlobalContext.MenuScope() )
@@ -546,9 +503,10 @@ public partial class PartyRoom : ILobby
 
 	void UpdateLobbyData()
 	{
-		var previousOwner = Owner;
-		Owner = new Friend( steamLobby.Owner );
-		if ( Owner.IsMe && previousOwner.Id != Owner.Id ) ResetReadiness();
+		var owner = steamLobby.Owner;
+		if ( Owner == owner ) return;
+		Owner = owner;
+		OwnerRevision++;
 	}
 
 

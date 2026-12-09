@@ -2,7 +2,7 @@
   "Images": null,
   "Sequences": [
     {
-      "Source": "textures/particles/ring_wave_vortex.psd",
+      "Source": "textures/particles/ring_wave_vortex.png",
       "IsLooping": false,
       "FlipBook": false,
       "Columns": 0,

@@ -10,6 +10,8 @@ namespace Editor;
 /// </summary>
 public static partial class AssetSystem
 {
+	static readonly ProfileScope DeleteOrphansScope = new( "AssetSystem.DeleteOrphans" );
+
 	static Logger log = new Logger( "AssetSystem" );
 
 	[SkipHotload]
@@ -42,6 +44,8 @@ public static partial class AssetSystem
 
 	internal static void InitializeFromProject( Project project )
 	{
+		using var timing = ProfileScope.Open( "AssetSystem.InitializeFromProject" );
+
 		string path = System.IO.Path.Combine( project.GetRootPath(), ".sbox", "cloud.db" );
 		CloudDirectory = new CloudAssetDirectory( path );
 
@@ -291,8 +295,10 @@ public static partial class AssetSystem
 		// What the content build is publishing has no parent links yet
 		if ( EditorContentBuild.IsBuilding ) return;
 
+		using var timing = DeleteOrphansScope.Start();
+
 		// Only delete orphans from the current project's transient folder.
-		// Engine-shipped transients (e.g. addons/menu/Transients/) are shared
+		// Engine-shipped generated assets are shared
 		// across all projects and must not be deleted.
 		var transientRoot = FileSystem.Transient?.GetFullPath( "/" )?.NormalizeFilename( false );
 
@@ -351,8 +357,9 @@ public static partial class AssetSystem
 			return null;
 		}
 
-		var extension = gameResourceType.Extension;
-		absoluteFilename = System.IO.Path.ChangeExtension( absoluteFilename, extension );
+		var extension = $".{gameResourceType.Extension}";
+		if ( !absoluteFilename.EndsWith( extension, StringComparison.OrdinalIgnoreCase ) )
+			absoluteFilename += extension;
 
 		// try to find it first. If we find it, return it.
 		var found = AssetSystem.FindByPath( absoluteFilename );

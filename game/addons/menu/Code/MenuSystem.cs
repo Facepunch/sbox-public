@@ -10,6 +10,7 @@ using MenuProject.Overlay.Overlays;
 using MenuProject.Platform;
 using Sandbox;
 using Sandbox.Audio;
+using Sandbox.Diagnostics;
 using Sandbox.Internal;
 using Sandbox.UI.Construct;
 using Sandbox.UI.Dev;
@@ -21,10 +22,13 @@ public partial class MenuSystem : IMenuSystem
 
 	DevLayer Dev;
 
-	public Action<Package> OnPackageSelected { get; set; }
-
+	/// <summary>
+	/// Create the platform menu and its overlays on startup or menu reload.
+	/// </summary>
 	public void Init()
 	{
+		using var scope = ProfileScope.Open( "MenuSystem.Init" );
+
 		Instance = this;
 
 		// Whatever the last run was on goes, before anything that asks is made
@@ -35,8 +39,8 @@ public partial class MenuSystem : IMenuSystem
 
 		Dev = new DevLayer();
 
-		MenuUtility.SetModalSystem( new ModalSystem() );
 		MenuOverlay.Init();
+		MenuUtility.SetModalSystem( new ModalSystem() );
 
 		// Made after the overlay, so its modals, toasts and the loading screen draw over it. Straight onto a game's
 		// menu - the one given on the command line, or the one picked last time. Not in the editor, where it's only
@@ -76,6 +80,10 @@ public partial class MenuSystem : IMenuSystem
 
 	public void Shutdown()
 	{
+		// Deleting panels can resume a pending prompt or load while the overlay is coming down.
+		MenuUtility.SetModalSystem( null );
+		ModalSystem.Instance = null;
+
 		MenuProject.Multiplayer.GlobalChatService.Close();
 		gameClosingPanel?.Delete();
 		gameClosingPanel = null;
@@ -169,6 +177,11 @@ public partial class MenuSystem : IMenuSystem
 	public void OnPartyInvite( Friend from, Action accept, Action decline )
 	{
 		PartyInviteToast.Show( from, accept, decline );
+	}
+
+	public void OnPartyJoinRequest( Friend from, Action accept, Action decline )
+	{
+		PartyInviteToast.ShowJoinRequest( from, accept, decline );
 	}
 
 	public bool ForceCursorVisible => DeveloperMode.Open || ChatOverlay.IsOpen;

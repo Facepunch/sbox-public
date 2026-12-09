@@ -14,6 +14,8 @@ internal static partial class Api
 		if ( Application.IsStandalone )
 			return;
 
+		using var timing = ProfileScope.Open( "Api.Init" );
+
 #pragma warning disable CA2000 // Dispose objects before losing scope
 		// Backend/HttpClient will take over ownership/disposal of this handler
 		Sandbox.Backend.Initialize( new CachingHandler() );
@@ -56,13 +58,12 @@ internal static partial class Api
 			// Try to incldue any convars that could make a meaningful impact on performance
 
 			FpsMax = ConVarSystem.GetInt( "fps_max", 0, true ),
-			MSAA = NativeEngine.CSceneSystem.GetMainSwapChainMultisampleType(),
+			MSAA = Sandbox.Engine.Settings.RenderSettings.Instance.AntiAliasQuality.ToEngine(),
 			VolumeFogDepth = ConVarSystem.GetInt( "volume_fog_depth", 0, true ),
 			AoQuality = AmbientOcclusion.UserQuality,
 			AoResolution = AmbientOcclusion.UserResolution,
 			AoDenoisePasses = AmbientOcclusion.UserDenoisePasses,
 			ManagedSceneRenderer = Rendering.ManagedSceneRendering.Enabled,
-			ManagedAsyncCompute = Rendering.ManagedSceneRendering.AsyncCompute,
 			Application.ExceptionCount,
 
 			// Display mode, so presentation problems can be told apart by how the swapchain was set up
@@ -96,11 +97,11 @@ internal class CachingHandler : DelegatingHandler
 
 		var cacheKey = request.RequestUri.ToString();
 
-		if ( _cache.TryGetValue( cacheKey, out string cachedContent ) )
+		if ( _cache.TryGetValue( cacheKey, out byte[] cachedContent ) )
 		{
 			return new HttpResponseMessage( System.Net.HttpStatusCode.OK )
 			{
-				Content = new StringContent( cachedContent )
+				Content = new ByteArrayContent( cachedContent )
 			};
 		}
 
@@ -110,12 +111,13 @@ internal class CachingHandler : DelegatingHandler
 			// Not 202 Accepted and the like - those mean ask again, and the cached copy would come back as a 200
 			if ( response.StatusCode == System.Net.HttpStatusCode.OK )
 			{
-				var content = await response.Content.ReadAsStringAsync();
+				// Kept as bytes, decoding to a string goes through the process-wide encoding providers
+				var content = await response.Content.ReadAsByteArrayAsync();
 				_cache.Set( cacheKey, content, TimeSpan.FromMinutes( 1 ) );
 
 				return new HttpResponseMessage( System.Net.HttpStatusCode.OK )
 				{
-					Content = new StringContent( content )
+					Content = new ByteArrayContent( content )
 				};
 			}
 

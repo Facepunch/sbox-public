@@ -5,6 +5,11 @@ using System.IO;
 namespace Sandbox.Network;
 
 /// <summary>
+/// Thrown from a message handler when we can't carry on in this session. We disconnect, with this as the reason.
+/// </summary>
+internal sealed class DisconnectException( string reason ) : Exception( reason );
+
+/// <summary>
 /// A network system is a bunch of connections that people can send messages 
 /// over. Right now it can be a dedicated server, a listen server, a pure client,
 /// or a p2p system.
@@ -76,6 +81,15 @@ internal partial class NetworkSystem
 		typeMessageHandlers[(typeof( T ))] = ( o, channel, g, depth ) => handler( (T)o, channel, g, depth );
 	}
 
+	/// <summary>
+	/// A message that changes the game, which a joiner handles in order with what other peers send.
+	/// </summary>
+	internal void AddGameHandler<T>()
+	{
+		if ( TypeLibrary?.GetType<T>() is { } type )
+			_gameMessageTypes.Add( type.Identity );
+	}
+
 	internal void AddHandler<T>( Func<T, Connection, Guid, Task> handler )
 	{
 		// Async handlers yield before they could recurse, so the depth isn't theirs to pass on.
@@ -91,6 +105,11 @@ internal partial class NetworkSystem
 		{
 			await method();
 		}
+		catch ( DisconnectException e )
+		{
+			IGameInstanceDll.Current?.Disconnect( e.Message );
+			Networking.Disconnect();
+		}
 		catch ( Exception e )
 		{
 			Log.Error( e );
@@ -105,7 +124,8 @@ internal partial class NetworkSystem
 	{
 		foreach ( var socket in Sockets )
 		{
-			socket?.ProcessMessagesInThread();
+			if ( socket is not SteamLobbySocket )
+				socket?.ProcessMessagesInThread();
 		}
 
 		if ( Connection is null )
@@ -152,6 +172,9 @@ internal partial class NetworkSystem
 			}
 
 			Connection?.GetIncomingMessages( _handleIncomingMessage ??= HandleIncomingMessage );
+
+			if ( _incomingDepth == 1 )
+				DispatchEarlyMessages();
 		}
 		finally
 		{
@@ -163,6 +186,203 @@ internal partial class NetworkSystem
 		}
 	}
 
+	readonly record struct EarlyMessage( Connection Source, ConnectionInfo Info, byte[] Data, int Length, int Depth );
+
+	readonly List<EarlyMessage> _earlyMessages = new();
+	int _earlyMessageBytes;
+	bool _dispatchingEarly;
+
+	enum JoinStage
+	{
+		None,
+
+		/// <summary>
+		/// Our snapshot will have everything that came before it, so what's sent to us until then is dropped.
+		/// </summary>
+		AwaitingSnapshot,
+
+		/// <summary>
+		/// What's sent to us after the snapshot waits until we're in, then it's handled in the order it came.
+		/// </summary>
+		Loading,
+	}
+
+	JoinStage _joinStage;
+
+	/// <summary>
+	/// We're not in yet: what peers send waits, or goes, until we are.
+	/// </summary>
+	internal bool IsJoining => _joinStage != JoinStage.None;
+
+	/// <summary>
+	/// Identities of the packed messages the game system handles, see <see cref="AddGameHandler{T}"/>.
+	/// </summary>
+	readonly HashSet<int> _gameMessageTypes = new();
+
+	// What a flood of messages may cost before we're in. Past this we start joining over, with a fresh snapshot.
+	const int MaxEarlyMessageBytes = 32 * 1024 * 1024;
+
+	// What holding one costs besides its bytes, so a flood of tiny ones counts too
+	const int EarlyMessageOverhead = 64;
+
+	void HoldEarlyMessage( NetworkMessage msg )
+	{
+		var data = msg.Data.GetRemainingBytes();
+
+		var cost = data.Length + EarlyMessageOverhead;
+
+		if ( _earlyMessageBytes + cost > MaxEarlyMessageBytes )
+		{
+			Log.Warning( $"Joining again, {_earlyMessageBytes / 1024} KB of messages arrived before we finished joining" );
+			RestartHandshake();
+			return;
+		}
+
+		var copy = global::System.Buffers.ArrayPool<byte>.Shared.Rent( Math.Max( 1, data.Length ) );
+		data.CopyTo( copy );
+		_earlyMessages.Add( new EarlyMessage( msg.Source, msg.Source.Info, copy, data.Length, msg.Depth ) );
+		_earlyMessageBytes += cost;
+	}
+
+	/// <summary>
+	/// Handle the messages other peers sent before we finished joining, in the order they came, once we have.
+	/// </summary>
+	void DispatchEarlyMessages()
+	{
+		if ( _earlyMessages.Count == 0 || _joinStage != JoinStage.None )
+			return;
+
+		_dispatchingEarly = true;
+
+		try
+		{
+			for ( var i = 0; i < _earlyMessages.Count; i++ )
+			{
+				var early = _earlyMessages[i];
+
+				// Even from peers that left meanwhile, what the host did about it comes after, see SceneNetworkSystem.OnLeave
+				var msg = new NetworkMessage { Source = early.Source, Data = ByteStream.CreateReader( early.Data.AsSpan( 0, early.Length ) ), Depth = early.Depth };
+
+				// Held to what they were allowed when they sent it, not to the defaults of a peer we no longer know
+				var preInfo = early.Source.PreInfo;
+				early.Source.PreInfo = early.Info ?? preInfo;
+
+				try
+				{
+					HandleIncomingMessage( msg );
+				}
+				finally
+				{
+					early.Source.PreInfo = preInfo;
+					msg.Data.Dispose();
+					global::System.Buffers.ArrayPool<byte>.Shared.Return( early.Data );
+				}
+			}
+		}
+		finally
+		{
+			_earlyMessages.Clear();
+			_earlyMessageBytes = 0;
+			_dispatchingEarly = false;
+		}
+	}
+
+	/// <summary>
+	/// Forget what peers sent before we joined, when joining starts over with another snapshot.
+	/// </summary>
+	void ClearEarlyMessages()
+	{
+		foreach ( var early in _earlyMessages )
+			global::System.Buffers.ArrayPool<byte>.Shared.Return( early.Data );
+
+		_earlyMessages.Clear();
+		_earlyMessageBytes = 0;
+	}
+
+	/// <summary>
+	/// While we join, other peers send to us through the host, so everything comes in the order the host had it.
+	/// Returns true if the message was dropped or held for later.
+	/// </summary>
+	bool DropOrHoldWhileJoining( ref NetworkMessage msg )
+	{
+		var fromHost = msg.Source.IsHost;
+
+		if ( _joinStage == JoinStage.None && _earlyMessages.Count == 0 )
+			return !fromHost && Connection.Local.IsConnecting && !IsResynced;
+
+		var kind = GetJoinMessageKind( ref msg );
+
+		if ( fromHost && kind == JoinMessageKind.Control )
+			return false;
+
+		if ( _joinStage == JoinStage.AwaitingSnapshot || kind == JoinMessageKind.Delta )
+			return true;
+
+		HoldEarlyMessage( msg );
+		return true;
+	}
+
+	enum JoinMessageKind
+	{
+		/// <summary>
+		/// Handshake, tables, heartbeats: the host's are handled right away.
+		/// </summary>
+		Control,
+
+		/// <summary>
+		/// Sent again until acknowledged (dropping an acknowledgement just means that), replaced by the next tick, or
+		/// live like voice and stale once we're in, so not worth keeping.
+		/// </summary>
+		Delta,
+
+		/// <summary>
+		/// Changes to the scene, which have to be handled in order.
+		/// </summary>
+		Game,
+	}
+
+	JoinMessageKind GetJoinMessageKind( ref NetworkMessage msg )
+	{
+		var start = msg.Data.Position;
+
+		try
+		{
+			var type = msg.Data.Read<InternalMessageType>();
+
+			if ( type is InternalMessageType.DeltaSnapshotCluster or InternalMessageType.DeltaSnapshotAck
+				or InternalMessageType.DeltaSnapshotClusterAck or InternalMessageType.ClientTick )
+				return JoinMessageKind.Delta;
+
+			// A full snapshot goes once, reliably, with an ownership change right behind it
+			if ( type is InternalMessageType.Rpc or InternalMessageType.SetCullState or InternalMessageType.DeltaSnapshot )
+				return JoinMessageKind.Game;
+
+			if ( type == InternalMessageType.Request && msg.Data.ReadRemaining > 16 )
+			{
+				msg.Data.Read<Guid>();
+				type = msg.Data.Read<InternalMessageType>();
+			}
+
+			if ( type != InternalMessageType.Packed || msg.Data.ReadRemaining < 1 + sizeof( int ) )
+				return JoinMessageKind.Control;
+
+			var header = msg.Data.Read<BytePack.Identifier>();
+			var identity = msg.Data.Read<int>();
+
+			if ( header != BytePack.Identifier.Runtime )
+				return JoinMessageKind.Control;
+
+			if ( identity == TypeLibrary?.GetType<Platform.VoiceChatBroadcastMsg>()?.Identity )
+				return JoinMessageKind.Delta;
+
+			return _gameMessageTypes.Contains( identity ) ? JoinMessageKind.Game : JoinMessageKind.Control;
+		}
+		finally
+		{
+			msg.Data.Position = start;
+		}
+	}
+
 	MessageHandler _handleIncomingMessage;
 	readonly List<Connection> _flushing = new();
 	int _incomingDepth;
@@ -171,9 +391,10 @@ internal partial class NetworkSystem
 	/// <summary>
 	/// Don't deserialize scripts from senders we don't trust. Pushing that allocates, so while handling the incoming
 	/// messages it stays up across untrusted ones in a row, until a trusted sender's message (not one nested in
-	/// another or handled in a nested loop, those stay restricted) or the end.
+	/// another or handled in a nested loop, those stay restricted) or the end. The host's multicasts that bring other
+	/// peers' messages have nothing of their own to deserialize, so they don't count.
 	/// </summary>
-	Json.ScriptDeserializationScope DisableUntrustedScripts( Connection source, int depth )
+	Json.ScriptDeserializationScope DisableUntrustedScripts( Connection source, int depth, InternalMessageType type )
 	{
 		if ( _incomingDepth == 0 )
 			return source.CanSendScripts ? default : Json.DisableScriptDeserialization();
@@ -183,7 +404,7 @@ internal partial class NetworkSystem
 			if ( !_untrustedScope.IsActive )
 				_untrustedScope = Json.DisableScriptDeserialization();
 		}
-		else if ( depth == 0 && _incomingDepth == 1 )
+		else if ( depth == 0 && _incomingDepth == 1 && type != InternalMessageType.Multicast )
 		{
 			_untrustedScope.Dispose();
 			_untrustedScope = default;
@@ -228,19 +449,26 @@ internal partial class NetworkSystem
 		}
 	}
 
+	static readonly ProfileScope CpuReadMessage = new( "Network.ReadMessage" );
+	static readonly ProfileScope CpuHandleMessage = new( "Network.HandleMessage" );
+	// By the type byte, unknown values included
+	static readonly string[] InternalMessageNames = Enumerable.Range( 0, 256 ).Select( x => ((InternalMessageType)x).ToString() ).ToArray();
+	internal static string MessageName( InternalMessageType type ) => InternalMessageNames[(int)type];
+
 	void HandleIncomingMessageInternal( NetworkMessage msg )
 	{
-		// Conna: If this message is not from the host and we're still connecting, ignore it.
-		if ( !IsHost && !msg.Source.IsHost && Connection.Local.IsConnecting )
-		{
+		if ( !IsHost && !_dispatchingEarly && DropOrHoldWhileJoining( ref msg ) )
 			return;
-		}
+
+		var type = msg.Data.Read<InternalMessageType>();
+
+		// RPCs are counted by method, wrapped messages once unwrapped
+		if ( type is not (InternalMessageType.Rpc or InternalMessageType.Request or InternalMessageType.Response or InternalMessageType.Packed or InternalMessageType.Multicast) )
+			Profiler.RecordNetwork( Profiler.NetworkKind.Message, MessageName( type ), msg.Data.Length, false );
 
 		// Don't try to deserialize any scripts if we don't trust the sender!
 
-		using var scriptDisabledScope = DisableUntrustedScripts( msg.Source, msg.Depth );
-
-		var type = msg.Data.Read<InternalMessageType>();
+		using var scriptDisabledScope = DisableUntrustedScripts( msg.Source, msg.Depth, type );
 
 		// Until the host has let a connection in (password, privacy), it only takes handshake messages
 		var unadmitted = IsHost && !msg.Source.IsHost && msg.Source.State < Connection.ChannelState.Welcome;
@@ -248,8 +476,8 @@ internal partial class NetworkSystem
 			or InternalMessageType.Packed or InternalMessageType.Request or InternalMessageType.Response) )
 			return;
 
-		// Leaving host: only acknowledgements matter now, relayed ones included
-		if ( _isHandingOff && type is not (InternalMessageType.Packed or InternalMessageType.Multicast) )
+		// Leaving host: acknowledgements, relayed ones included, and what peers change while we announce
+		if ( IgnoresWhileLeaving( type ) && type is not (InternalMessageType.Packed or InternalMessageType.Multicast) )
 			return;
 
 		if ( type == InternalMessageType.Rpc )
@@ -331,6 +559,7 @@ internal partial class NetworkSystem
 			//
 			try
 			{
+				using var read = CpuReadMessage.Start();
 				obj = TypeLibrary.FromBytes<object>( ref msg.Data );
 			}
 			catch ( Exception e )
@@ -344,7 +573,10 @@ internal partial class NetworkSystem
 				return;
 			}
 
-			if ( _isHandingOff && obj is not HostHandoffAckMsg and not HostLeavingAckMsg )
+			var name = obj.GetType().Name;
+			Profiler.RecordNetwork( Profiler.NetworkKind.Message, name, msg.Data.Length, false );
+
+			if ( IgnoresWhileLeaving( obj ) )
 				return;
 
 			if ( responseTo != Guid.Empty )
@@ -358,6 +590,7 @@ internal partial class NetworkSystem
 
 			if ( typeMessageHandlers.TryGetValue( obj.GetType(), out var h ) )
 			{
+				using var handle = CpuHandleMessage.Start( name );
 				h( obj, msg.Source, requestGuid, msg.Depth );
 				return;
 			}

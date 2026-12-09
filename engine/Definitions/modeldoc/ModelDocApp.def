@@ -384,9 +384,6 @@ native class CModelDoc
 	/// Get the material slot names declared by this document's input meshes
 	inline string GetInputMaterials()
 	{
-		static thread_local CUtlString result;
-		result = "";
-
 		CUtlVector< CModelDocRenderMeshFile * > renderMeshFiles;
 		self->FindNodesByType( &renderMeshFiles );
 
@@ -417,6 +414,7 @@ native class CModelDoc
 			}
 		}
 
+		CBufferString result;
 		for ( int i = 0; i < materials.Count(); ++i )
 		{
 			if ( i > 0 )

@@ -101,7 +101,7 @@
         },
         "CanCancelReload": false,
         "ClipMaxSize": 1,
-        "DeployTime": 0.2,
+        "DeployTime": 0.275,
         "DisplayIcon": {
           "$compiler": "texture",
           "$source": "imagefile",
@@ -177,21 +177,21 @@
           "Path": "ammo/rocket.ammo"
         },
         "PrimaryAutomatic": true,
-        "PrimaryDelay": 2,
+        "PrimaryDelay": 0.5,
         "ProjectilePrefab": {
           "_type": "gameobject",
           "prefab": "weapons/rpg/rpg_projectile.prefab"
         },
-        "ProjectileSpeed": 1024,
+        "ProjectileSpeed": 1500,
         "PunchDuration": 0.66,
         "PunchFrequency": 0.8,
-        "PunchPitch": "-15,-18",
+        "PunchPitch": "0,0",
         "PunchRoll": "0,0",
-        "PunchYaw": "-2,2",
-        "RecoilPitch": "-0.3,-0.2",
-        "RecoilYaw": "-0.1,0.1",
+        "PunchYaw": "0,0",
+        "RecoilPitch": "0,0",
+        "RecoilYaw": "0,0",
         "ReloadStartTime": 0,
-        "ReloadTime": 4,
+        "ReloadTime": 2.2,
         "SecondaryAmmoType": null,
         "SecondaryAutomatic": false,
         "SecondaryClipSize": -1,
@@ -200,7 +200,7 @@
         "SecondaryInput": {
           "Action": null
         },
-        "ShakeAmplitude": 0.5,
+        "ShakeAmplitude": 0,
         "ShakeDuration": 1.25,
         "ShakeFrequency": 0.75,
         "ShootInput": {

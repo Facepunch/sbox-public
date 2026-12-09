@@ -9,7 +9,8 @@ namespace Nav;
 public struct NavSettings
 {
 	/// <summary>
-	/// Horizontal and vertical edge of one cell.
+	/// Horizontal and vertical edge of one cell, at most 1e15 each, with a finite inverse. A build leaves out a
+	/// triangle with a vertex more than 2^23 cells (CellSize across, CellHeight up) or 2^30 units from the origin.
 	/// </summary>
 	public float CellSize, CellHeight;
 
@@ -19,7 +20,8 @@ public struct NavSettings
 	public int TileSize;
 
 	/// <summary>
-	/// The radius is at most 127 cells wide, the height and the climb at most 32,767 cells tall.
+	/// The radius is at most 127 cells wide, the height and the climb at most 32,767 cells tall, and the
+	/// climb at most as many cells as the height.
 	/// </summary>
 	public float AgentHeight, AgentRadius, AgentClimb;
 
@@ -44,12 +46,9 @@ public struct NavSettings
 	public float MaxEdgeError;
 
 	/// <summary>
-	/// The most polygons a tile may hold, from 1 to 65,520. Create allows one for every four cells of the
-	/// tile: 16,383 at 256 cells. A tile over the limit fails to build. The limit decides
-	/// how many tiles a mesh can hold at once: a polygon id has 32 bits, the polygons of a tile take as
-	/// many as the limit needs and the rest number tiles, less the top 65,536 ids, which name links.
-	/// 16,383 polygons leave room for 262,140 tiles, 1,023 for 4,194,240. Lower it for a large world
-	/// of small or simple tiles, raise it for tiles with many floors.
+	/// The most polygons a tile may hold, from 1 to 65,520. A tile over the limit fails to build. A polygon
+	/// id has 32 bits: the polygon takes as many as the limit needs, the rest number tiles, less the top
+	/// 65,536 ids, which name links. 16,383 polygons leave room for 262,140 tiles, 1,023 for 4,194,240.
 	/// </summary>
 	public int MaxTilePolygons;
 
@@ -83,9 +82,9 @@ public struct NavSettings
 		reason = null;
 		if ( !(CellSize > 0) || !float.IsFinite( CellSize ) ) reason = "CellSize must be positive";
 		else if ( !(CellHeight > 0) || !float.IsFinite( CellHeight ) ) reason = "CellHeight must be positive";
-		// A tile is up to 1024 cells wide and 65,535 tall, and the build multiplies by the inverses
-		else if ( !float.IsFinite( CellSize * 1024 ) || !float.IsFinite( 1 / CellSize ) ) reason = "CellSize is too small or too large for a tile";
-		else if ( !float.IsFinite( CellHeight * 65535 ) || !float.IsFinite( 1 / CellHeight ) ) reason = "CellHeight is too small or too large for a tile";
+		// The build multiplies by the inverses, and BuildConfig.InReach keeps the world within 2^23 cells and 2^30 units
+		else if ( !(CellSize <= BuildConfig.MaxCellSize) || !float.IsFinite( 1 / CellSize ) ) reason = "CellSize must be at most 1e15, its inverse finite";
+		else if ( !(CellHeight <= BuildConfig.MaxCellSize) || !float.IsFinite( 1 / CellHeight ) ) reason = "CellHeight must be at most 1e15, its inverse finite";
 		else if ( TileSize < 32 || TileSize > 1024 || TileSize % 16 != 0 ) reason = "TileSize must be a multiple of 16 from 32 to 1024";
 		else if ( !(AgentHeight > 0) || !float.IsFinite( AgentHeight ) ) reason = "AgentHeight must be positive";
 		else if ( !(AgentRadius >= 0) || !float.IsFinite( AgentRadius ) ) reason = "AgentRadius must not be negative";
@@ -98,9 +97,10 @@ public struct NavSettings
 		else if ( BuildConfig.RadiusCells( this ) > BuildConfig.MaxRadiusCells ) reason = "AgentRadius is more than 127 cells";
 		else if ( BuildConfig.HeightCells( this ) > BuildConfig.MaxHeightCells ) reason = "AgentHeight is more than 32767 cells";
 		else if ( BuildConfig.ClimbCells( this ) > BuildConfig.MaxHeightCells ) reason = "AgentClimb is more than 32767 cells";
+		// A step taller than the agent: two floors of one column could both be in reach of one floor beside it
+		else if ( BuildConfig.ClimbCells( this ) > BuildConfig.HeightCells( this ) ) reason = "AgentClimb is more cells than AgentHeight";
 		return reason == null;
 	}
-
 
 	// The bits of a polygon id that number the polygon in its tile. See PolyRef.
 	internal readonly int PolyBits => 32 - BitOperations.LeadingZeroCount( (uint)MaxTilePolygons );

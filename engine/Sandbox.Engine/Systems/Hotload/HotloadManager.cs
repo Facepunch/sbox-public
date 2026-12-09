@@ -125,6 +125,10 @@ internal class HotloadManager : IDisposable
 	public bool DoSwap( Action beforeSuccess = null )
 	{
 		log.Trace( "DoSwap Start" );
+
+		// The render thread drawing a frame is joined first and stays parked until the next frame's hand-over, so nothing
+		// draws while references are swapped (docs/reference/borealis-render-thread.md)
+		Sandbox.BorealisVulkanRenderBackend.JoinRenderThread();
 		MainThread.RunQueues(); // dispose of any threaded IDisposables waiting
 
 		var timer = Stopwatch.StartNew();
@@ -350,6 +354,23 @@ internal class HotloadManager : IDisposable
 	}
 
 	/// <summary>
+	/// Queues every outgoing script image before one migration, or enrolls a new image on its own.
+	/// </summary>
+	internal void ReplaceScriptAssemblies( Assembly[] previous, Assembly incoming )
+	{
+		if ( previous.Length == 0 )
+		{
+			Replace( null, incoming );
+			return;
+		}
+
+		foreach ( var assembly in previous )
+		{
+			Replace( assembly, incoming );
+		}
+	}
+
+	/// <summary>
 	/// Lets the hotload system know that something has changed. If we detect that we are
 	/// replacing a dll (instead of just adding one) we'll queue up a swap. We should still
 	/// call this even if <paramref name="oldAssembly"/> or <paramref name="newAssembly"/>
@@ -377,6 +398,9 @@ internal static class HotloadExtensions
 		public void AddDefaultUpgraders()
 		{
 			hotload.AddUpgraders( typeof( TypeLibrary ).Assembly );
+			hotload.AddUpgrader<ScriptValueUpgrader>();
+			hotload.AddUpgrader<ScriptRuntimeUpgrader>();
+			hotload.CanReadStatics = Breen.ScriptMigration.CanReadStatics;
 		}
 
 		/// <summary>
@@ -386,7 +410,6 @@ internal static class HotloadExtensions
 		{
 			hotload.WatchAssembly( "Sandbox.Engine" );
 			hotload.WatchAssembly( "Sandbox.System" );
-			hotload.WatchAssembly( typeof( Sandbox.Internal.EventSystem ).Assembly );
 		}
 
 		/// <summary>
@@ -407,6 +430,11 @@ internal static class HotloadExtensions
 			hotload.IgnoreAssembly<NLog.Logger>();
 			hotload.IgnoreAssembly<Sentry.SentryStackFrame>();
 			hotload.IgnoreAssembly<System.Net.Http.HttpClient>();
+
+			// The runtime's sockets and pipes: their state is the runtime's own, used by its threads (the socket engine's
+			// event loop holds its event queue, so a copy left every socket in the process deaf)
+			hotload.IgnoreAssembly<System.Net.Sockets.Socket>();
+			hotload.IgnoreAssembly<System.IO.Pipes.NamedPipeServerStream>();
 			hotload.IgnoreAssembly<System.Text.RegularExpressions.Regex>();
 			hotload.IgnoreAssembly<LiteDB.LiteDatabase>();
 			hotload.IgnoreAssembly<SkiaSharp.SKBitmap>();
@@ -421,13 +449,6 @@ internal static class HotloadExtensions
 			skipUpgrader.AddSkippedType<ExceptionDispatchInfo>();
 			skipUpgrader.AddSkippedType<NodeLibrary>();
 			skipUpgrader.AddSkippedType<NodeDefinition>();
-
-			// Compiler plans are rebuilt on binding invalidation. Runtime stores still migrate normally.
-
-			foreach ( var type in Breen.ScriptSystem.CompilationCacheTypes )
-			{
-				skipUpgrader.AddSkippedType( type );
-			}
 
 			// These are safe to skip for speed.
 

@@ -4,7 +4,7 @@
 	
 	<PropertyGroup>
 		<VersionPrefix>1.0.1</VersionPrefix>
-		<TargetFramework>net10.0</TargetFramework>
+		<TargetFramework>net11.0</TargetFramework>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -13,7 +13,7 @@
 		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 		<NoWarn>1701;1702;1591;CA1416</NoWarn>
 		<OutputPath>../../game/bin/managed</OutputPath>
-		<LangVersion>14</LangVersion>
+		<LangVersion>15</LangVersion>
 		<AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>
 	</PropertyGroup>
 
@@ -25,37 +25,31 @@
 	  <TreatWarningsAsErrors>True</TreatWarningsAsErrors>
 	</PropertyGroup>
 
-	<PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
-		<DefineConstants>WIN;$(DefineConstants)</DefineConstants>
-	</PropertyGroup>
-
-	<PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
-		<DefineConstants>WIN;$(DefineConstants)</DefineConstants>
-	</PropertyGroup>
-
-	<PropertyGroup Condition="'$(OS)' != 'Windows_NT'">
-		<DefineConstants>$(DefineConstants);STEAMWORKS_POSIX</DefineConstants>
-	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Facepunch.ActionGraphs" Version="1.9.27" />
-		<PackageReference Include="Facepunch.Breen" Version="1.0.0-rc.49" />
+		<PackageReference Include="Facepunch.ActionGraphs" Version="1.9.28" />
+		<PackageReference Include="Facepunch.Breen" Version="1.0.12" />
 		<PackageReference Include="Fleck" Version="1.2.0" />
 		<PackageReference Include="LiteDB" Version="5.0.21" />
-		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
-		<PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="3.12.0-beta1.25218.8" />
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+		<PackageReference Include="Microsoft.CodeAnalysis.Analyzers" Version="5.12.0" />
 		<PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="$(MicrosoftExtensionsVersion)" />
 		<PackageReference Include="Svg.Skia" Version="2.0.0.4" />
 		<PackageReference Include="Azure.Messaging.WebPubSub.Client" Version="1.0.0" />
-		<PackageReference Include="System.Numerics.Tensors" Version="10.0.0" />
+		<PackageReference Include="System.Numerics.Tensors" Version="11.0.0" />
 		<PackageReference Include="Mono.Cecil" Version="0.11.6" />
+		<PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
 	</ItemGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="../Borealis/Borealis.csproj" />
+		<ProjectReference Include="../Borealis.Backend/Borealis.Backend.csproj" />
+		<ProjectReference Include="../Borealis.Vulkan/Borealis.Vulkan.csproj" />
+		<ProjectReference Include="../Borealis.Sdl/Borealis.Sdl.csproj" />
+		<ProjectReference Include="../Borealis.Source2/Borealis.Source2.csproj" />
 		<ProjectReference Include="../Sandbox.Mounting/Sandbox.Mounting.csproj" />
 		<ProjectReference Include="../Sandbox.CodeUpgrader/Sandbox.CodeUpgrader.csproj" />
 		<ProjectReference Include="../Sandbox.Compiling/Sandbox.Compiling.csproj" />
-		<ProjectReference Include="../Sandbox.Event/Sandbox.Event.csproj" />
 		<ProjectReference Include="../Sandbox.Filesystem/Sandbox.Filesystem.csproj" />
 		<ProjectReference Include="../Sandbox.Hotload/Sandbox.Hotload.csproj" />
 		<ProjectReference Include="../Sandbox.Layout/Sandbox.Layout.csproj" />
@@ -91,11 +85,6 @@
 			<DesignTime>True</DesignTime>
 			<AutoGen>True</AutoGen>
 		</Compile>
-        <Compile Update="Platform\VR\VRSystem.Generated.cs">
-            <DesignTime>True</DesignTime>
-            <AutoGen>True</AutoGen>
-            <DependentUpon>VRSystem.Generated.tt</DependentUpon>
-        </Compile>
 	</ItemGroup>
 
 	<ItemGroup>
@@ -103,10 +92,6 @@
 			<LastGenOutput>BaseStyles.Generated.cs</LastGenOutput>
 			<Generator>TextTemplatingFileGenerator</Generator>
 		</None>
-        <None Update="Platform\VR\VRSystem.Generated.tt">
-            <Generator>TextTemplatingFileGenerator</Generator>
-            <LastGenOutput>VRSystem.Generated.cs</LastGenOutput>
-        </None>
 	</ItemGroup>
 
 	<ItemGroup>

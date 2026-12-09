@@ -19,12 +19,15 @@ public class TestInit
 		// the engine loop. Tests that need a booted engine belong in Sandbox.Test.Integration;
 		// tests that need no native code at all belong in Sandbox.Test.Unit.
 
-		var gameFolder = System.Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE", EnvironmentVariableTarget.Process );
-		if ( gameFolder is null ) throw new Exception( "FACEPUNCH_ENGINE not found" );
+		var gameFolder = TestAppSystem.GameFolder();
 
 		Environment.CurrentDirectory = gameFolder;
 
 		NetCore.InitializeInterop( gameFolder );
+
+		// NuGet brings SkiaSharp's native library for Windows only; elsewhere it's the game's own copy in bin/<platform>, which
+		// the engine's resolver finds as the game does
+		if ( !OperatingSystem.IsWindows() ) DLLImportResolver.SetupResolvers();
 
 		Api.Init();
 

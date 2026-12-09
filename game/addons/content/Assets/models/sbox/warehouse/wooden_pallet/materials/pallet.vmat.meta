@@ -9,6 +9,7 @@
       "Title": "Pallet",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "pallet",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -22,7 +23,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/warehouse/wooden_pallet/materials/pallet.vmat"
       }
     },
     "HammerAutoPackageReferences": null

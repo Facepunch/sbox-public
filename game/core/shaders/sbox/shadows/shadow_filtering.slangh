@@ -1,0 +1,167 @@
+#ifndef SHADOWS_SHADOWFILTERING
+#define SHADOWS_SHADOWFILTERING
+
+// Filter quality is fixed per pipeline so the driver can specialize the tap count.
+int UserShadowFilterQuality < Attribute( "ShadowFilterQuality" ); Default( 0 ); SpecializedConstant(); >;
+
+SamplerComparisonState ShadowDepthPCFSampler < Filter( COMPARISON_MIN_MAG_MIP_LINEAR ); AddressU( CLAMP ); AddressV( CLAMP ); ComparisonFunc( GREATER_EQUAL ); >;
+
+// Non-comparison point sampler for raw depth fetching via Gather4 (DPCF blocker search)
+SamplerState ShadowDepthGatherSampler < Filter( MIN_MAG_MIP_POINT ); AddressU( CLAMP ); AddressV( CLAMP ); >;
+
+struct ShadowPCFInput
+{
+    Texture2D   ShadowMap;
+    float3      ShadowPos;
+    float       InvShadowMapRes;
+    float       Bias;
+    float       Hardness;
+    float2      ScreenPos;
+};
+
+//--------------------------------------------------------------------------------------------------
+// Filter disk taps, generated on a golden-angle (Vogel) spiral instead of read from tables: one loop
+// serves every tap count, nothing is indexed at runtime, and the loop needn't be unrolled to stay out
+// of local memory. Taps cover the unit disk evenly; their RMS radius is 1/sqrt(2).
+//--------------------------------------------------------------------------------------------------
+struct ShadowDisk
+{
+    float2 Direction;
+    float InvCount;
+
+    static ShadowDisk Start( float flAngle, uint nTaps )
+    {
+        ShadowDisk disk;
+        sincos( flAngle, disk.Direction.y, disk.Direction.x );
+        disk.InvCount = rcp( float( nTaps ) );
+        return disk;
+    }
+
+    [mutating]
+    float2 Next( uint i )
+    {
+        const float2 vGoldenAngle = float2( -0.7373688, 0.6754903 ); // cos and sin of pi * ( 3 - sqrt( 5 ) )
+        float2 vTap = Direction * sqrt( ( float( i ) + 0.5 ) * InvCount );
+        Direction = float2( Direction.x * vGoldenAngle.x - Direction.y * vGoldenAngle.y, Direction.x * vGoldenAngle.y + Direction.y * vGoldenAngle.x );
+        return vTap;
+    }
+};
+
+// Custom shadow filters depend on these 16 Poisson disk offsets.
+static const float2 g_vPoissonDisk16[16] =
+{
+    float2( -0.942016, -0.399062 ),
+    float2( -0.094184, -0.938988 ),
+    float2(  0.310720, -0.371712 ),
+    float2( -0.545396, -0.589939 ),
+    float2(  0.140388, -0.040836 ),
+    float2(  0.667325,  0.174626 ),
+    float2( -0.527440,  0.056346 ),
+    float2(  0.346120, -0.935218 ),
+    float2( -0.267592,  0.406868 ),
+    float2( -0.850940,  0.424726 ),
+    float2(  0.206578,  0.570748 ),
+    float2( -0.413360,  0.855142 ),
+    float2(  0.654718, -0.521624 ),
+    float2(  0.954892,  0.016536 ),
+    float2(  0.439138,  0.898128 ),
+    float2(  0.878554, -0.397416 ),
+};
+
+// Use camera-relative positions so world-space rounding does not erase the derivatives. Compute the normal before
+// divergent light loops or branches.
+// Non-pixel stages use zero receiver offset.
+float3 ComputeShadowReceiverNormal( float3 vPositionWs )
+{
+#if ( PROGRAM == VFX_PROGRAM_PS )
+    float3 vNormal = cross( ddy( vPositionWs ), ddx( vPositionWs ) );
+    float flLengthSq = dot( vNormal, vNormal );
+    return flLengthSq > 0.0f ? vNormal * rsqrt( flLengthSq ) : 0.0f;
+#else
+    return 0.0f;
+#endif
+}
+
+// Holbert 2011: offset receiver along face normal by ~PCF kernel radius in texels (kills slope acne).
+float3 ApplyShadowNormalOffset( float3 vPositionWs, float3 vNormalWs, float flTexelWorldSize, float flHardness )
+{
+    // Half-width of the SampleShadowPCF tent below: 2, 3 or 4 texels
+    const float flKernelTexels = UserShadowFilterQuality > 0 ? min( UserShadowFilterQuality, 3 ) + 1.0 : 0.0;
+    const float flRadiusTexels = flKernelTexels * rcp( max( flHardness, 1.0 ) ) + 1.0;
+    return vPositionWs + vNormalWs * ( flTexelWorldSize * flRadiusTexels );
+}
+
+//--------------------------------------------------------------------------------------------------
+// R2 quasi-random sequence (Martin Roberts 2018)
+// For the plastic constant p (the real root of x³ = x + 1), the two increments are 1/p and 1/p².
+//--------------------------------------------------------------------------------------------------
+float ShadowNoise( float2 vScreenPos )
+{
+    const float2 vAlpha = float2( 0.7548776662466927, 0.5698402909980532 );
+    return frac( 0.5 + dot( floor( vScreenPos ), vAlpha ) );
+}
+
+//--------------------------------------------------------------------------------------------------
+// Tent PCF from weighted bilinear compare taps (Castano 2013, as in Bevy and Esoterica): N x N hardware
+// 2x2 PCF taps, placed and weighted so together they filter a tent over 2N x 2N texels. Smooth and
+// noise-free: 2, 3 and 4 taps per axis give 4, 9 and 16 fetches. Soft lights (hardness below 1) spread
+// the tent over a coarser grid; hard ones (above 1) sharpen it around 0.5.
+//--------------------------------------------------------------------------------------------------
+float SampleShadowTent( ShadowPCFInput i, uint nAxisTaps )
+{
+    const float flSpread = i.Hardness > 0.0 ? max( rcp( i.Hardness ), 1.0 ) : 1.0;
+    const float flSharpen = max( i.Hardness, 1.0 );
+    const float flGrid = i.InvShadowMapRes * flSpread;
+    const float flCompareDepth = saturate( i.ShadowPos.z + i.Bias );
+    const float flTaps = float( nAxisTaps );
+
+    float2 vGridPosition = i.ShadowPos.xy / flGrid - 0.5;
+    float2 vPhase = frac( vGridPosition );
+    float2 vFloor = floor( vGridPosition );
+
+    float flVisibility = 0.0;
+    [loop]
+    for ( uint y = 0; y < nAxisTaps; y++ )
+    {
+        int cy = 2 * int( y ) + 1 - int( nAxisTaps );
+        float wy0 = flTaps - abs( float( cy ) - vPhase.y );
+        float wy1 = flTaps - abs( float( cy + 1 ) - vPhase.y );
+        float flV = ( vFloor.y + float( 2 * cy + 1 ) * 0.5 + wy1 / ( wy0 + wy1 ) ) * flGrid;
+
+        float flRow = 0.0;
+        [loop]
+        for ( uint x = 0; x < nAxisTaps; x++ )
+        {
+            int cx = 2 * int( x ) + 1 - int( nAxisTaps );
+            float wx0 = flTaps - abs( float( cx ) - vPhase.x );
+            float wx1 = flTaps - abs( float( cx + 1 ) - vPhase.x );
+            float flU = ( vFloor.x + float( 2 * cx + 1 ) * 0.5 + wx1 / ( wx0 + wx1 ) ) * flGrid;
+            flRow += ( wx0 + wx1 ) * i.ShadowMap.SampleCmpLevelZero( ShadowDepthPCFSampler, float2( flU, flV ), flCompareDepth );
+        }
+        flVisibility += ( wy0 + wy1 ) * flRow;
+    }
+
+    // The weights sum to nAxisTaps^4
+    flVisibility /= flTaps * flTaps * flTaps * flTaps;
+    return saturate( ( flVisibility - 0.5 ) * flSharpen + 0.5 );
+}
+
+//--------------------------------------------------------------------------------------------------
+// Spot light and cascade PCF. Quality 0 is one hardware 2x2 tap, then 4, 9 and 16-tap tents.
+//--------------------------------------------------------------------------------------------------
+float SampleShadowPCF( ShadowPCFInput i )
+{
+    // Compute effects don't need high quality shadows and can be very performance sensitive, so force low quality PCF for them
+    #ifdef FORCE_BILINEAR_PCF_SHADOWS_ONLY
+        return i.ShadowMap.SampleCmpLevelZero( ShadowDepthPCFSampler, i.ShadowPos.xy, saturate( i.ShadowPos.z + i.Bias ) );
+    #endif
+
+    uint filter = UserShadowFilterQuality;
+    if ( filter == 0 )
+        return i.ShadowMap.SampleCmpLevelZero( ShadowDepthPCFSampler, i.ShadowPos.xy, saturate( i.ShadowPos.z + i.Bias ) );
+
+    return SampleShadowTent( i, filter == 1 ? 2 : filter == 2 ? 3 : 4 );
+}
+
+#endif
+

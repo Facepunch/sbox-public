@@ -120,6 +120,31 @@ public partial class Table : Panel
 	readonly Dictionary<int, float> resized = new();
 	int resizes;
 
+	internal void MoveResizedWidth( int from, int to )
+	{
+		if ( resized.Count == 0 ) return;
+		var widths = resized.ToArray();
+		resized.Clear();
+		foreach ( var (index, width) in widths )
+		{
+			var moved = index;
+			if ( index == from )
+			{
+				moved = to;
+			}
+			else if ( from < index && index <= to )
+			{
+				moved--;
+			}
+			else if ( to <= index && index < from )
+			{
+				moved++;
+			}
+			resized[moved] = width;
+		}
+		resizes++;
+	}
+
 	/// <summary>
 	/// The columns, worked out from <see cref="Columns"/> and <see cref="Align"/>, and any dragged to another width -
 	/// again only when they change
@@ -295,7 +320,7 @@ public partial class Table : Panel
 	void AlignEnds()
 	{
 		// By index - it's every frame, and walking Children allocates
-		var row = FirstChild<TableRow>( FirstChild<TableBody>( this ) );
+		var row = FirstBodyRow();
 		if ( row is null || row.Box.Rect.Width <= 0 ) return;
 
 		for ( var i = 0; i < ChildrenCount; i++ )
@@ -316,6 +341,8 @@ public partial class Table : Panel
 			}
 		}
 	}
+
+	internal virtual TableRow FirstBodyRow() => FirstChild<TableRow>( FirstChild<TableBody>( this ) );
 
 	static T FirstChild<T>( Panel panel ) where T : Panel
 	{

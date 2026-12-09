@@ -9,7 +9,7 @@ namespace Editor.MeshEditor;
 internal class SpikePrimitive : PrimitiveBuilder
 {
 	[Title( "Number of sides" ), WideMode, Description( "Controls how round the base of the spike is." )]
-	public int NumberOfSides { get; set; } = 16;
+	public int NumberOfSides { get; set => field = Math.Max( value, 3 ); } = 16;
 
 	[Hide] public Vector3 Center { get; set; }
 	[Hide] public Vector3 Size { get; set; }

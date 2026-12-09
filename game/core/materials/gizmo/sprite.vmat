@@ -2,7 +2,7 @@
 
 Layer0
 {
-	shader "shaders/gizmo/gizmo_sprite.shader"
+	shader "shaders/tools/gizmo/gizmo_sprite.shader"
 
 	Attributes
 	{

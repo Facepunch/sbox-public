@@ -1,11 +1,11 @@
 ﻿#include "qcontrols/qinputbindmenu.h"
 
-native enum Qt::ShortcutContext is Editor.ShortcutContext;
+native enum Qt::ShortcutContext as Editor.ShortcutContext;
 
 native class QAction as Native.QAction : QObject
 {
     void setText(QString text);
-    QString text();
+    string text();
 
     void setIcon(QIcon icon);
 	inline void setIconFromPixmap( QPixmap icon )
@@ -15,10 +15,10 @@ native class QAction as Native.QAction : QObject
 	}
 
 	void setToolTip(QString tip);
-    QString toolTip();
+    string toolTip();
 
     void setStatusTip(QString statusTip);
-    QString statusTip();
+    string statusTip();
 
     void setSeparator(bool b);
     bool isSeparator();
@@ -48,7 +48,7 @@ native class QAction as Native.QAction : QObject
     Qt::ShortcutContext shortcutContext();
 
     void setIconText(QString text);
-    QString iconText();
+    string iconText();
 }
 
 native class CQNoDeleteWidgetAction as Native.CQNoDeleteWidgetAction : QAction
@@ -65,6 +65,6 @@ native class CAction as Native.CAction : QAction
 
 managed class Editor.Option
 {
-    public void InternalTriggered();
-    public void InternalToggled( bool b );
+    void InternalTriggered();
+    void InternalToggled( bool b );
 }

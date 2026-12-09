@@ -1,6 +1,6 @@
 "Layer0"
 {
-	"shader"		"shaders/tools_solid.shader_c"
+	"shader"		"shaders/tools/tools_solid.shader_c"
 	"F_NO_ZTEST"		"1"
 	"F_TRANSLUCENT"		"1"
 	"F_UNLIT"		"1"

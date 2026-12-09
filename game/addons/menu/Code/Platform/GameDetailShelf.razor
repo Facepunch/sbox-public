@@ -119,7 +119,7 @@
                                 }
                                 @if ( Creator is { Length: > 0 } creator )
                                 {
-                                    <div class="kv-row">
+                                    <div class="kv-row @(WorkshopItem?.Owner is not null ? "link" : "")" onclick=@ShowCreator>
                                         <label class="k">Creator</label>
                                         <label class="v link creator">@creator</label>
                                         @if ( MenuHelpers.IsVerified( WorkshopItem ) )
@@ -132,7 +132,7 @@
                                 {
                                     <div class="kv-row">
                                         <label class="k">Size</label>
-                                        <label class="v">@MenuHelpers.FormatSize( sized.Size )</label>
+                                        <label class="v">@MenuHelpers.FormatSize( (long)sized.Size )</label>
                                     </div>
                                 }
                             </div>
@@ -205,8 +205,8 @@
                             @if ( IsGame && !IsCurrent && PlatformMenu.CanChangeGame )
                             {
                                 <div class="action primary" onclick=@Switch>
-                                    <i>@(Downloaded ? "check" : "download")</i>
-                                    <label>@(Downloaded ? "Select" : "Download")</label>
+                                    <i>@(Downloaded ? "play_arrow" : "download")</i>
+                                    <label>@(Downloaded ? "Play" : "Download & Play")</label>
                                 </div>
                             }
                             else if ( IsGame )
@@ -251,7 +251,7 @@
                                 @if ( HasAchievements )
                                 {
                                     <div class="block link achievements-link" onclick=@( () => ShowPage( "achievements" ) ) tooltip="See all achievements">
-                                        <PackageAchievementSummary Package=@StatsPackage Header=@true />
+                                        <PackageAchievementSummary Package=@StatsPackage />
                                     </div>
                                 }
 
@@ -312,7 +312,7 @@
     Package StatsPackage;
     string summary;
     string previewIdent;
-    WorkshopItemDetails WorkshopItem => load?.WorkshopItem;
+    Storage.QueryItem WorkshopItem => load?.WorkshopItem;
     Package Local => Kind == "map" || load?.Local?.WorkshopId == 0 ? load?.Local : null;
     ulong WorkshopId => WorkshopItem?.Id ?? 0;
 
@@ -359,7 +359,7 @@
 
     string Title => WorkshopItem?.Title ?? Local?.Title ?? "";
 
-    string Thumb => WorkshopItem?.Thumb ?? Local?.Thumb;
+    string Thumb => WorkshopItem?.Thumbnail ?? Local?.Thumb;
 
     /// <summary>
     /// Its name a step smaller when it's long, so more of it fits on its one line - never smaller than that, cut short
@@ -373,6 +373,14 @@
     };
 
     string Creator => WorkshopItem?.OwnerName ?? Local?.Org?.Title;
+
+    /// <summary>
+    /// Everything its publisher has made, on the Workshop
+    /// </summary>
+    void ShowCreator()
+    {
+        if ( WorkshopItem?.Owner is { } owner ) PlatformRoot.Instance?.BrowseAuthor( owner.Id, WorkshopItem.OwnerName );
+    }
 
     static readonly string[] WorkshopOwnTags = ["game", "map", "Singleplayer", "Multiplayer", "Co-op", "Versus"];
 
@@ -492,9 +500,9 @@
         }
     }
 
-    bool Subscribed => MenuUtility.IsSubscribed( WorkshopId );
+    bool Subscribed => Storage.IsSubscribed( WorkshopId );
 
-    bool Downloaded => load?.Local is not null || MenuUtility.IsInstalled( WorkshopId );
+    bool Downloaded => load?.Local is not null || Storage.IsInstalled( WorkshopId );
 
     bool HasAchievements;
 
@@ -614,6 +622,12 @@
     {
         base.OnDeleted();
         if ( previewIdent is not null ) Discovery.PreviewClosed( "page", previewIdent );
+    }
+
+    [Event( "friend.change" )]
+    void OnFriendChanged( Friend friend )
+    {
+        if ( WorkshopItem?.Owner?.Id.ValueUnsigned == friend.Id ) StateHasChanged();
     }
 
     protected override int ShownHash() => HashCode.Combine( StatsPackage, Local, WorkshopItem, PageLoading, WorkshopId, IsCurrent, HashCode.Combine( PlatformMenu.CanSwitch, Subscribed, Favourited, Page, LatestChange, Downloaded, HasAchievements, HashCode.Combine( tagsOpen, measuringTags, tagsShown ) ) );

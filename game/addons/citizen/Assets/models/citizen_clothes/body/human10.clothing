@@ -1,8 +1,8 @@
 {
   "HasHumanSkin": true,
   "HumanSkinModel": "models/citizen_human/human.vmdl",
-  "HumanSkinBodyGroups": 299584,
-  "HumanSkinMaterialGroup": "female_skin_dark",
+  "HumanSkinBodyGroups": 4793344,
+  "HumanSkinMaterialGroup": "female_body_04",
   "HumanSkinTags": "female",
   "HumanSkinMaterial": "models/citizen_human/bodies/female/female_body_mode_dark.vmat",
   "HumanEyesMaterial": null,

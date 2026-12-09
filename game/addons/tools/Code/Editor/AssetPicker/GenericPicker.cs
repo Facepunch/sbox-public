@@ -59,7 +59,7 @@ public class GenericPicker : AssetPicker
 	{
 		DockManager = new DockManager( this );
 
-		AssetBrowser = new LocalAssetBrowser( DockManager, assetTypes );
+		AssetBrowser = new LocalAssetBrowser( DockManager, assetTypes, Options.HideTextureSourceImages );
 		AssetBrowser.WindowTitle = "Asset Browser";
 		AssetBrowser.SetWindowIcon( "folder" );
 
@@ -255,13 +255,9 @@ public class GenericPicker : AssetPicker
 			return false;
 
 		var primaryAssetName = package.GetCachedMeta<string>( "PrimaryAsset" );
-		string ext = Path.GetExtension( primaryAssetName );
-		if ( !AssetBrowser.FilterAssetTypes?.Any( x => ext == $".{x.FileExtension}" ) ?? false )
-		{
-			return false;
-		}
-
-		return true;
+		string ext = Path.GetExtension( primaryAssetName )?.TrimStart( '.' );
+		var types = AssetBrowser.FilterAssetTypes;
+		return types is null || types.Any( type => type.FileExtensions.Contains( ext, StringComparer.OrdinalIgnoreCase ) );
 	}
 
 	void Highlight( Asset a )

@@ -24,9 +24,9 @@ public partial class ScriptPainterTests
 	public void TypeNamesTakePriorityOverEditorAliases()
 	{
 		var resolver = new TypeLibraryScriptResolver( GlobalContext.Current.TypeLibrary );
-		Assert.AreEqual( typeof( Color ), resolver.ResolveType( "Color" ) );
+		Assert.AreEqual( typeof( Color ), resolver.ResolveTypeFallback( "Color", Breen.ResolveFilter.AnyType ) );
 		Assert.AreEqual( typeof( Painter ), resolver.ResolveType( "Sandbox.Painter" ) );
-		Assert.AreEqual( typeof( Sandbox.Resources.ColorTextureGenerator ), resolver.ResolveType( "ColorTextureGenerator" ) );
+		Assert.AreEqual( typeof( Sandbox.Resources.ColorTextureGenerator ), resolver.ResolveTypeFallback( "ColorTextureGenerator", Breen.ResolveFilter.AnyType ) );
 	}
 
 	[TestMethod]

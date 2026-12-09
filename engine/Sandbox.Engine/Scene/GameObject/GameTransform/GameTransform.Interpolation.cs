@@ -17,7 +17,7 @@ public partial class GameTransform
 	{
 		get
 		{
-			field ??= GameObject.Scene.GetSystem<InterpolationSystem>();
+			field ??= GameObject?.Scene?.GetSystem<InterpolationSystem>();
 			return field;
 		}
 	}
@@ -191,6 +191,7 @@ public partial class GameTransform
 		GameObject?._net?.ClearInterpolation();
 		Interpolate = false;
 		TransformChanged();
+		InterpolationSystem?.NotifyReset( GameObject );
 	}
 
 	[Obsolete( "Use ClearInterpolation" )]
@@ -207,6 +208,7 @@ public partial class GameTransform
 		GameObject?._net?.ClearStep();
 		Interpolate = false;
 		TransformChanged();
+		InterpolationSystem?.NotifyReset( GameObject );
 	}
 
 	void ClearInterpolationInternal()

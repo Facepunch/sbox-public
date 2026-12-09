@@ -34,16 +34,16 @@ native static class global as NativeEngine.EngineGlobal
 
 	inline string GetGameRootFolder()
 	{
-		static CPathBufferString gamePath;
+		CPathBufferString gamePath;
 		g_pFullFileSystem->GetSearchPath( "GAMEROOT", &gamePath );
-		return gamePath.String();
+		return gamePath;
 	}
 
 	inline string GetGameSearchPath()
 	{
-		static CPathBufferString gamePath;
+		CPathBufferString gamePath;
 		g_pFullFileSystem->GetSearchPathArgs( "PROJECT", &gamePath );
-		return gamePath.String();
+		return gamePath;
 	}
 
 //	int LaunchGame( CMaterialSystem2AppSystemDict appDict, string lpCmdLine, bool withClient, bool withTools );

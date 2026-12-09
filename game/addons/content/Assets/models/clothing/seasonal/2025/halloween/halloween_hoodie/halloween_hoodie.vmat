@@ -1,0 +1,52 @@
+// THIS FILE IS AUTO-GENERATED
+
+Layer0
+{
+	shader "shaders/complex.shader"
+
+	//---- PBR ----
+	F_ANISOTROPIC_GLOSS 1
+	F_METALNESS_TEXTURE 1
+	F_SPECULAR 1
+
+	//---- Translucent ----
+	F_ALPHA_TEST 1
+
+	//---- Ambient Occlusion ----
+	g_flAmbientOcclusionDirectDiffuse "0.749"
+	g_flAmbientOcclusionDirectSpecular "0.739"
+	TextureAmbientOcclusion "models/clothing/seasonal/2025/halloween/halloween_hoodie/textures/halloween_hoodie_ao.png"
+
+	//---- Color ----
+	g_flModelTintAmount "1.000"
+	g_vColorTint "[1.000000 1.000000 1.000000 0.000000]"
+	TextureColor "models/clothing/seasonal/2025/halloween/halloween_hoodie/textures/halloween_hoodie_color.png"
+
+	//---- Fade ----
+	g_flFadeExponent "1.000"
+
+	//---- Fog ----
+	g_bFogEnabled "1"
+
+	//---- Metalness ----
+	TextureMetalness "models/clothing/seasonal/2025/halloween/halloween_hoodie/textures/halloween_hoodie_metal.png"
+
+	//---- Normal ----
+	TextureNormal "models/clothing/seasonal/2025/halloween/halloween_hoodie/textures/halloween_hoodie_normal.png"
+
+	//---- Roughness ----
+	g_flRoughnessScaleFactor "1.000"
+	TextureRoughness "models/clothing/seasonal/2025/halloween/halloween_hoodie/textures/halloween_hoodie_rough.png"
+
+	//---- Texture Coordinates ----
+	g_nScaleTexCoordUByModelScaleAxis "0"
+	g_nScaleTexCoordVByModelScaleAxis "0"
+	g_vTexCoordOffset "[0.000 0.000]"
+	g_vTexCoordScale "[1.000 1.000]"
+	g_vTexCoordScrollSpeed "[0.000 0.000]"
+
+	//---- Translucent ----
+	g_flAlphaTestReference "0.500"
+	g_flAntiAliasedEdgeStrength "1.000"
+	TextureTranslucency "models/clothing/seasonal/2025/halloween/halloween_hoodie/textures/halloween_hoodie_opacity.png"
+}

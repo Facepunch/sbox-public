@@ -2,7 +2,7 @@ namespace Sandbox;
 
 /// <summary>
 /// Gerstner surface evaluation shared by gameplay queries and the wave regression tests.
-/// Keep the band weights, phase offsets and compression limit in water/waves.hlsl in sync.
+/// Keep the band weights, phase offsets and compression limit in sbox/water/waves.slangh in sync.
 /// </summary>
 internal static class WaterWaveMath
 {
@@ -14,10 +14,10 @@ internal static class WaterWaveMath
 	/// </summary>
 	internal static Vector4 BuildBand( float length, float width, float heading, float ratio, float angle )
 	{
-		float spread = angle * MathF.PI / 180;
+		float spread = angle.DegreeToRadian();
 		float along = MathF.Cos( spread ) * MathF.Tau / MathF.Max( 4, length * ratio );
 		float across = MathF.Sin( spread ) * MathF.Tau / MathF.Max( 4, width * ratio );
-		float direction = heading * MathF.PI / 180;
+		float direction = heading.DegreeToRadian();
 		var (headingSin, headingCos) = MathF.SinCos( direction );
 		float x = along * headingCos - across * headingSin;
 		float y = along * headingSin + across * headingCos;

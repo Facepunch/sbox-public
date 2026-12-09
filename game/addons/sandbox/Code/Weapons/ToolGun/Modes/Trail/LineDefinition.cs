@@ -24,6 +24,10 @@ public class LineDefinition : GameResource, IDefinitionResource
 	[Property, Group( "Material" )]
 	public BlendMode BlendMode { get; set; }
 
+	/// <summary>
+	/// Renders the line's color texture, or a white thumbnail for a line without a material.
+	/// Returns null when the material has no readable color texture.
+	/// </summary>
 	public override Bitmap RenderThumbnail( ThumbnailOptions options )
 	{
 		if ( !Material.IsValid() )
@@ -35,13 +39,12 @@ public class LineDefinition : GameResource, IDefinitionResource
 		}
 
 		var texture = Material.GetTexture( "g_tColor" );
-		if ( texture is null )return default;
+		using var source = texture?.GetBitmap();
+		if ( source is null ) return null;
 
-		var bitmap = new Bitmap( options.Width, options.Height );
+		var bitmap = new Bitmap( texture.Width, texture.Height );
 		bitmap.Clear( Color.Transparent );
-
-		bitmap = bitmap.Resize( texture.Width, texture.Height );
-		bitmap.DrawBitmap( texture.GetBitmap( 0 ), new Rect( 0, 0, texture.Width, texture.Height ) );
+		bitmap.DrawBitmap( source, bitmap.Rect );
 
 		return bitmap;
 	}

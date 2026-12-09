@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NativeEngine;
+using Sandbox.Animation;
 
 namespace SceneTests.Components;
 
@@ -10,6 +11,40 @@ namespace SceneTests.Components;
 public class SkinnedRendererTest
 {
 	private static Model HumanModel => Model.Load( "models/citizen_human/human.vmdl" );
+
+	/// <summary>
+	/// Moving a one-frame model preview moves its bones too, including when the overlay reuses the model.
+	/// </summary>
+	[TestMethod]
+	public void MovingOverlayModelMovesItsBones()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		try
+		{
+			var start = new Transform( new Vector3( 16, 32, 64 ) );
+			var end = new Transform( new Vector3( 80, 24, 96 ), Rotation.FromYaw( 90 ) );
+
+			scene.DebugOverlay.Model( HumanModel, transform: start );
+			var preview = scene.SceneWorld.SceneObjects.OfType<SceneModel>().Single();
+			var bone = start.PointToLocal( preview.GetBoneWorldTransform( 1 ).Position );
+
+			scene.GameTick();
+			scene.DebugOverlay.Model( HumanModel, transform: end );
+
+			var moved = scene.SceneWorld.SceneObjects.OfType<SceneModel>().Single( x => x.RenderingEnabled );
+			Assert.AreSame( preview, moved );
+			Assert.AreEqual( 0f, moved.GetBoneWorldTransform( 1 ).Position.Distance( end.PointToWorld( bone ) ), 0.01f );
+
+			scene.GameTick();
+			Assert.IsFalse( moved.IsValid() && moved.RenderingEnabled );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
 
 	/// <summary>
 	/// Creates a GameObject with a SkinnedModelRenderer using the human model - the
@@ -25,19 +60,43 @@ public class SkinnedRendererTest
 		return smr;
 	}
 
-	/// <summary>
-	/// Walks the parent chain of a GameObject to determine whether it descends from
-	/// the given ancestor.
-	/// </summary>
-	static bool IsDescendantOf( GameObject child, GameObject ancestor )
+	[TestMethod]
+	public void ExternalPoseFollowsItsOwnParentParameters()
 	{
-		for ( var p = child.Parent; p is not null; p = p.Parent )
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
 		{
-			if ( p == ancestor )
-				return true;
+			var skeleton = Skeleton.Load( "models/citizen_human/animgraphs/human.skel" );
+			var frame = skeleton.Bones.Select( bone => bone.LocalTransform ).ToArray();
+			var hand = skeleton.Bones.First( bone => bone.Name == "hand_R" ).Index;
+			frame[hand] = frame[hand].WithPosition( frame[hand].Position + Vector3.Up * 20 );
+			var clip = new ClipBuilder { Skeleton = skeleton }.AddFrame( frame ).AddFrame( frame ).Create();
+			var child = Graph.Builder.WithSkeleton( skeleton );
+			var weight = child.FloatParameter( "weight", 0, 1 );
+			var pose = child.Create( child.Blend( child.ReferencePose(), child.Pose( clip, new GraphBuilder.PoseSettings() ), weight ) );
+			var parent = Graph.Builder.WithSkeleton( skeleton );
+			parent.FloatParameter( "weight", 0, 1 );
+			var graph = parent.Create( parent.ExternalGraphSlot( "pose", parent.ReferencePose() ) );
+			var first = CreateHumanRenderer( scene, out _ );
+			var second = CreateHumanRenderer( scene, out _ );
+			first.Animation.Graph = second.Animation.Graph = graph;
+			first.Animation.ExternalGraphs.Connect( "pose", pose );
+			second.Animation.ExternalGraphs.Connect( "pose", pose );
+			Assert.IsTrue( first.Animation.Parameters.TrySet( "weight", 1f ) );
+			scene.GameTick();
+			Assert.IsTrue( first.TryGetBoneTransform( "hand_R", out var moved ) );
+			Assert.IsTrue( second.TryGetBoneTransform( "hand_R", out var rest ) );
+			Assert.AreEqual( 20f, moved.Position.Distance( rest.Position ), 0.1f );
+			first.Animation.ExternalGraphs.Disconnect( "pose" );
+			scene.GameTick();
+			Assert.IsTrue( first.TryGetBoneTransform( "hand_R", out var fallback ) );
+			Assert.AreEqual( 0f, fallback.Position.Distance( rest.Position ), 0.1f );
 		}
-
-		return false;
+		finally
+		{
+			scene.Destroy();
+		}
 	}
 
 	/// <summary>
@@ -454,7 +513,7 @@ public class SkinnedRendererTest
 		Assert.IsTrue( pelvis.IsValid() );
 		Assert.IsTrue( string.Equals( "pelvis", pelvis.Name, StringComparison.OrdinalIgnoreCase ), "Bone objects take their bone's name" );
 		Assert.IsTrue( pelvis.Flags.HasFlag( GameObjectFlags.Bone ), "Bone objects are flagged as bones" );
-		Assert.IsTrue( IsDescendantOf( pelvis, go ), "Bone objects live under the renderer's GameObject" );
+		Assert.IsTrue( go.IsDescendant( pelvis ), "Bone objects live under the renderer's GameObject" );
 
 		var bone = HumanModel.Bones.GetBone( "pelvis" );
 		Assert.IsNotNull( bone );

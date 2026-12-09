@@ -53,7 +53,8 @@
             PositionAnchored( Options.Anchor.Value.Panel, Options.Anchor.Value.Position, Options.Anchor.Value.Offset );
     }
 
-    static bool AnchorGone( Panel anchor ) => !anchor.IsValid() || !anchor.IsVisible || anchor.IsDeleting || anchor.Ancestors.Any( x => x.IsDeleting );
+    // Panel.IsValid, not the IValid extension, which a game's panel could reimplement
+    static bool AnchorGone( Panel anchor ) => anchor is not { IsValid: true } ||!anchor.IsVisible || anchor.IsDeleting || anchor.Ancestors.Any( x => x.IsDeleting );
 
     bool IsAnchored => Options.Anchor.HasValue && Options.Anchor.Value.Panel is { IsValid: true };
 

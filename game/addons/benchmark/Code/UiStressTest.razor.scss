@@ -1,0 +1,66 @@
+UiStressTest
+{
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	justify-content: center;
+	align-items: center;
+	font-weight: bold;
+	border-radius: 20px;
+	flex-wrap: wrap;
+
+	.box
+	{
+		background-color: #2b5b7d;
+		padding: 8px;
+		flex-grow: 1;
+		color: #a8daff;
+		border-radius: 10px;
+		border: 1px solid black;
+		box-shadow: 20px 20px 20px #000a;
+		gap: 5px;
+	}
+}
+
+
+.icon
+{
+	font-family: Material Icons;
+	opacity: 0.4;
+}
+
+.box:nth-child(155), .box:nth-child(345), .box:nth-child(745)
+{
+	animation: example;
+	animation-duration: 2s;
+	animation-iteration-count: infinite;
+	z-index: 1000;
+}
+
+.box:nth-child(745)
+{
+	position: absolute;
+	backdrop-filter: blur( 10px ) saturate( 1.1 );
+	background-color: #0001;
+	padding: 100px;
+	box-shadow: none;
+	animation-duration: 6s;
+	right: 100px;
+	bottom: 100px;
+	font-size: 80px;
+}
+
+@keyframes example
+{
+	from
+	{
+		transform: rotate( 0deg);
+	}
+
+	to
+	{
+		transform: rotate( 360deg);
+	}
+}

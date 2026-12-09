@@ -46,7 +46,7 @@ public class ScriptGameTests : SceneTests.SceneTest
 	public void GameIsRegisteredAndDiscoverable()
 	{
 		var resolver = new TypeLibraryScriptResolver( Game.TypeLibrary );
-		Assert.AreSame( typeof( Game ), resolver.ResolveType( "Game" ) );
+		Assert.AreSame( typeof( Game ), resolver.ResolveTypeFallback( "Game", Breen.ResolveFilter.AnyType ) );
 		Assert.AreSame( typeof( Game ), resolver.ResolveType( "Sandbox.Game" ) );
 		Assert.IsTrue( resolver.GetTypes().Any( type => type.Type == typeof( Game ) ) );
 
@@ -76,7 +76,7 @@ public class ScriptGameTests : SceneTests.SceneTest
 	public void PrivateGameImplementationTypesRemainUnavailable()
 	{
 		var resolver = new TypeLibraryScriptResolver( Game.TypeLibrary );
-		Assert.IsNull( resolver.ResolveType( "DuckHandle" ) );
+		Assert.IsNull( resolver.ResolveTypeFallback( "DuckHandle", Breen.ResolveFilter.AnyType ) );
 		Assert.IsNull( resolver.ResolveType( "Sandbox.Game.Music.DuckHandle" ) );
 		Assert.IsFalse( resolver.GetTypes().Any( type => type.Type.FullName == "Sandbox.Game+Music+DuckHandle" ) );
 	}
@@ -88,7 +88,7 @@ public class ScriptGameTests : SceneTests.SceneTest
 	public void PublicNestedGameApisRemainAvailable()
 	{
 		var resolver = new TypeLibraryScriptResolver( Game.TypeLibrary );
-		Assert.AreSame( typeof( Game.Music ), resolver.ResolveType( "Game.Music" ) );
+		Assert.AreSame( typeof( Game.Music ), resolver.ResolveTypeFallback( "Game.Music", Breen.ResolveFilter.AnyType ) );
 		Assert.AreSame( typeof( Game.Overlay ), resolver.ResolveType( "Sandbox.Game.Overlay" ) );
 	}
 

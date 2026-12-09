@@ -5,6 +5,10 @@ namespace Sandbox;
 
 public partial class GameObject
 {
+	static readonly ProfileScope CpuClone = new( "GameObject.Clone" );
+	static readonly ProfileScope CpuCloneHierarchy = new( "GameObject.CloneHierarchy" );
+	static readonly ProfileScope CpuCloneProperties = new( "GameObject.CloneProperties" );
+
 	// Set only during the cloning process
 	// We store this on the GameObject to avoid the need reverse lookup table during the clone process
 	private GameObject _cloneOriginal = null;
@@ -14,6 +18,7 @@ public partial class GameObject
 	/// </summary>
 	public GameObject Clone( in CloneConfig cloneConfig )
 	{
+		using var cpu = CpuClone.Start();
 		Assert.NotNull( Game.ActiveScene, "No Active Scene" );
 
 		if ( !this.IsValid() )
@@ -26,10 +31,10 @@ public partial class GameObject
 			WriteCacheReferences: true
 		) );
 
+		using var context = CloneContext.Rent( this );
 		using var batchGroup = CallbackBatch.Isolated();
 
 		// Create the entire hierarchy before copying properties, so references can resolve to clones.
-		var context = new CloneContext( new( Children.Count * 4 + Components.Count ), this );
 		var clone = new GameObject( false );
 
 		// TODO, this is here for legacy support yeet at some point
@@ -49,8 +54,8 @@ public partial class GameObject
 			cloneTransform = cloneTransform.WithRotation( cloneConfig.Transform.Rotation * LocalRotation );
 			cloneTransform = cloneTransform.WithPosition( cloneConfig.Transform.Position + LocalPosition );
 		}
-		// Initialize root clone and hierarchy
-		clone.InitClone( this, cloneTransform, enabled: false, context );
+		using ( CpuCloneHierarchy.Start() )
+			clone.InitClone( this, cloneTransform, enabled: false, context );
 
 		// Set config overrides
 		if ( cloneConfig.Parent is not null )
@@ -75,8 +80,11 @@ public partial class GameObject
 		clone.Enabled = cloneConfig.StartEnabled;
 
 		// Restore prefab state, copy properties, then run load/validation callbacks.
-		clone.PostClone( context );
-		clone.Scene.CopyInstanceLinks( this, context.OriginalIdToCloneId );
+		using ( CpuCloneProperties.Start() )
+		{
+			clone.PostClone( context );
+			clone.Scene.CopyInstanceLinks( this, context );
+		}
 
 		// Legacy support for restoring prefab vars
 		if ( prefabVariablesOverride is not null && clone.IsPrefabInstanceRoot )
@@ -176,7 +184,7 @@ public partial class GameObject
 	/// <summary>
 	/// Runs after this clone has been created by a cloned GameObject.
 	/// </summary>
-	private void PostClone( CloneContext context )
+	internal void PostClone( CloneContext context )
 	{
 		// This can happen if setting a component property creates gameobjects.
 		// But it really shouldn't, so we print a warning.
@@ -193,19 +201,13 @@ public partial class GameObject
 		{
 			// Action graph delegates deserialized by the JSON fallback bind to this GameObject, push once for all components.
 			using var targetScope = ActionGraph.PushTarget( InputDefinition.Target( typeof( GameObject ), this ) );
-			Components.ForEach( "PostClone", true, c => c.PostClone( context ) );
+			Components.ForEach( "PostClone", true, context.PostCloneComponent );
 		}
 
 		if ( Children.Count > 0 )
 		{
 			// Need to do numeric iteration because the collection can change (e.g. PropComponent adds a several new components)
-			ForEachChild( "PostClone", true, c =>
-			{
-				// should never happen
-				if ( c.IsDestroyed )
-					throw new InvalidOperationException( "Cloned GameObject was destroyed before cloning was completed" );
-				c.PostClone( context );
-			} );
+			ForEachChild( "PostClone", true, context.PostCloneChild );
 		}
 
 		// Kill temp ref

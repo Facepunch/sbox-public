@@ -38,7 +38,7 @@ public class AppSystem
 		}
 
 		// check core count, ram, os?
-		// rendersystemvulkan ends up checking gpu, driver, vram later on
+		// Borealis.Vulkan checks the GPU, driver and VRAM when it makes its device
 
 	}
 
@@ -62,12 +62,13 @@ public class AppSystem
 	}
 
 	/// <summary>
-	/// Native's rendering pipeline gets its layers from Sandbox.SceneRenderer, which also renders cameras when
-	/// <c>r_managed_scene</c> is on. It references the engine, so it's registered with it here.
+	/// Sandbox.Rendering renders cameras through Borealis on the process's Borealis.Vulkan device. It references the engine, so
+	/// it's registered with it here.
 	/// </summary>
 	protected static void InstallRenderers()
 	{
-		SceneRenderer.EngineHooks.Install();
+		Application.IsShuttingDown = false;
+		Rendering.EngineHooks.Install();
 	}
 
 	void SetupEnvironment()
@@ -81,6 +82,9 @@ public class AppSystem
 		{
 			culture.DateTimeFormat.Calendar = new GregorianCalendar();
 		}
+
+		// Read only, game code reads it too and could otherwise change it in place
+		culture = CultureInfo.ReadOnly( culture );
 
 		CultureInfo.DefaultThreadCurrentCulture = culture;
 		CultureInfo.DefaultThreadCurrentUICulture = culture;
@@ -186,6 +190,10 @@ public class AppSystem
 
 	public virtual void Shutdown()
 	{
+		// The render thread finishes the last frame handed to it and stops before anything it draws with is let go of
+		gameWindow?.StopRenderThread();
+
+		Sandbox.Diagnostics.Profiler.Shutdown();
 		startupWindow?.Dispose();
 		startupWindow = null;
 
@@ -224,6 +232,9 @@ public class AppSystem
 		SoundHandle.Shutdown();
 		DedicatedServer.Shutdown();
 
+		if ( SteamApi.SteamClient.IsValid )
+			SteamApi.SteamClient.Cleanup();
+
 		// Game and menu code can keep scenes alive in statics, along with the models and textures they draw
 		Scene.DestroyAll();
 
@@ -239,6 +250,7 @@ public class AppSystem
 
 		// Flush mount utility preview cache — holds strong refs to textures
 		Mounting.MountUtility.FlushCache();
+		ThumbnailRenderQueue.Shared.Clear();
 
 		ConsoleConfig.Shutdown();
 		ConVarSystem.ClearNativeCommands();
@@ -247,13 +259,30 @@ public class AppSystem
 		PackageManager.UnmountAll();
 
 		// Release all cached stylesheets — their Styles hold Lazy<Texture> refs
-		UI.StyleSheet.ResetStyleSheets();
+		UI.StyleSheet.ReleaseAll();
+
+		// The particle lighting's unlit texture lives as long as the process; the sweep below would only drop its reference
+		ParticleLightingSystem.Shutdown();
+
+		// Prevent static constructors triggered during the teardown sweep below from loading new resources
+		Application.IsShuttingDown = true;
 
 		// Null all static native-resource and Panel references across every assembly loaded
 		// in this AppDomain — catches engine, base addon, menu addon, game dlls, etc.
 		// Only scan assemblies that actually reference the engine assembly; anything that
 		// doesn't reference it can't possibly hold statics of Texture, Panel, etc.
 		var engineAsmName = typeof( Texture ).Assembly.GetName().Name;
+		Type[] teardownTypes =
+		[
+			typeof( Texture ),
+			typeof( GpuBuffer ),
+			typeof( Model ),
+			typeof( Material ),
+			typeof( ComputeShader ),
+			typeof( Rendering.CommandList ),
+			typeof( UI.Panel )
+		];
+
 		foreach ( var asm in AppDomain.CurrentDomain.GetAssemblies() )
 		{
 			// The engine assembly itself always qualifies
@@ -269,25 +298,15 @@ public class AppSystem
 			if ( !isEngineAsm && !isDynamic && !referencesEngine )
 				continue;
 
-			ReflectionUtility.NullStaticReferencesOfType( asm, typeof( Texture ) );
-			ReflectionUtility.NullStaticReferencesOfType( asm, typeof( GpuBuffer ) );
-			ReflectionUtility.NullStaticReferencesOfType( asm, typeof( Model ) );
-			ReflectionUtility.NullStaticReferencesOfType( asm, typeof( Material ) );
-			ReflectionUtility.NullStaticReferencesOfType( asm, typeof( ComputeShader ) );
-			ReflectionUtility.NullStaticReferencesOfType( asm, typeof( Rendering.CommandList ) );
-			ReflectionUtility.NullStaticReferencesOfType( asm, typeof( UI.Panel ) );
+			ReflectionUtility.NullStaticReferencesOfTypes( asm, teardownTypes );
 		}
 
 		Material.Shutdown();
 		TextRendering.Shutdown();
 		NativeResourceCache.ClearCache();
 
-		// Renderpipeline may hold onto native resources, clear them out
-		RenderPipeline.Shutdown();
-		ShadowMapperCallbacks.Shutdown();
-
-		// So may the managed scene renderer, if r_managed_scene loaded it
-		Rendering.ManagedSceneRendering.Shutdown();
+		// Borealis holds GPU resources on its Borealis.Vulkan device
+		Rendering.SceneRenderer.Shutdown();
 
 		// Destroy all cached render targets immediately — must happen before
 		// GlobalContext.Shutdown() so ResourceSystem is still alive for Unregister calls.
@@ -309,6 +328,10 @@ public class AppSystem
 		// will run during shutdown so these would otherwise leak.
 		EngineLoop.DrainFrameEndDisposables();
 		MainThread.RunQueues();
+
+		// No more frames: the game window's frame target goes now, not after the leak check with the window
+		gameWindow?.ReleaseFrameTarget();
+		Graphics.ReleaseFrameState();
 
 		// Run GC and finalizers to clear any resources held by managed
 		GC.Collect();
@@ -335,6 +358,13 @@ public class AppSystem
 		Graphics.Shutdown();
 		WindowInput.Shutdown();
 		SdlGamepads.Shutdown();
+
+		AsyncResourceLoader.Shutdown();
+
+		// No task continuation runs from here on: one left queued (a menu's Workshop query, say) would run in a later
+		// wait on this thread, the runtime's own at exit included, after the native dlls are unloaded
+		Tasks.SyncContext.Shutdown();
+
 		NativeEngine.EngineGlobal.SourceEngineShutdown( _appSystem, false );
 		// Qt window destruction during PreShutdown can enqueue more frame-end cleanup.
 		EngineLoop.DrainFrameEndDisposables();
@@ -379,8 +409,11 @@ public class AppSystem
 		Bootstrap.StartStartupClock();
 		InstallRenderers();
 
-		commandLine ??= System.Environment.CommandLine;
+		commandLine ??= Utility.CommandLine.CommandLineString ?? System.Environment.CommandLine;
 		commandLine = commandLine.Replace( ".dll", ".exe" ); // uck
+
+		// Sound reads wave data from memory-mapped files instead of a 256 MiB arena native commits up front (S_Init)
+		commandLine += " -memory_map_sound";
 
 		_appSystem = CMaterialSystem2AppSystemDict.Create( createInfo.ToMaterialSystem2AppSystemDictCreateInfo() );
 
@@ -449,10 +482,9 @@ public class AppSystem
 		}
 
 		Bootstrap.BeginResourceScan();
-		gameWindow?.InitializeRendering();
 		gameWindow?.UpdateStartupProgress( 0.22f, "Loading shaders" );
 		Bootstrap.Init();
-		gameWindow?.UpdateStartupProgress( 0.4f, "Building the menu" );
+		gameWindow?.UpdateStartupProgress( 0.4f, Application.IsStandalone ? "Loading the game" : "Building the menu" );
 	}
 
 	protected void SetWindowTitle( string title )

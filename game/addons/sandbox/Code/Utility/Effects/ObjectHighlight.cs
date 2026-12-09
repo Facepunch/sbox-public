@@ -9,9 +9,9 @@ public readonly record struct HighlightStyle( Color Color, Color ObscuredColor, 
 	public static HighlightStyle Selected => WithPreferences( new( Physgun.Tint( new Color( 4.7f, 10.1f, 30.6f, 1 ), GamePreferences.PhysgunColorValue ), new Color( 2.2f, 2.3f, 2.9f ) ) );
 
 	/// <summary>
-	/// Something under the inspector's cursor
+	/// An object under the pointer or crosshair, previewed before selection.
 	/// </summary>
-	public static HighlightStyle Hovered => WithPreferences( new( new Color( 2.6f, 2.0f, 0.2f, 1 ), new Color( 2.6f, 2.0f, 0.2f ) ) );
+	public static HighlightStyle Hovered => new( Color.White.WithAlpha( 0.45f ), Color.White.WithAlpha( 0.25f * GamePreferences.OutlineObscuredOpacity ), GamePreferences.OutlineWidth );
 
 	/// <summary>
 	/// The local player's outline width and how much of an outline shows through what's in front of it
@@ -28,9 +28,9 @@ public static class ObjectHighlight
 	static Material _material;
 
 	/// <summary>
-	/// The opacity-aware highlight material every sandbox outline draws with.
+	/// The highlight material every sandbox outline draws with.
 	/// </summary>
-	public static Material Material => _material ??= Material.FromShader( "shaders/postprocess/sandbox_highlight.shader" );
+	public static Material Material => _material ??= Material.FromShader( "shaders/postprocess/objecthighlight/objecthighlight.shader" );
 
 	/// <summary>
 	/// Add a hidden outline to <paramref name="host"/>, to point at things later with <see cref="Show(HighlightOutline, GameObject, HighlightStyle)"/>.

@@ -1,0 +1,4776 @@
+== legacy/Hud/sdf.hlsl
+#include "sbox/hud/sdf.slangh"
+== legacy/LightingResources.hlsl
+#ifndef LIGHTING_HLSL
+#define LIGHTING_HLSL
+#endif
+== legacy/Shadows/DirectionalLightShadow.hlsl
+#include "sbox/shadows/directional_light_shadow.slangh"
+== legacy/Shadows/Obsolete.hlsl
+#include "sbox/shadows/obsolete.slangh"
+== legacy/Shadows/ProjectedShadow.hlsl
+#include "sbox/shadows/projected_shadow.slangh"
+== legacy/Shadows/ProjectedShadowCube.hlsl
+#include "sbox/shadows/projected_shadow_cube.slangh"
+== legacy/Shadows/ShadowFiltering.hlsl
+#include "sbox/shadows/shadow_filtering.slangh"
+== legacy/ambient_cube.fxc
+#include "sbox/ambient_cube.slangh"
+== legacy/baked_lighting_constants.fxc
+#include "sbox/baked_lighting.slangh"
+== legacy/common.fxc
+#include "sbox/view.slangh"
+== legacy/common/BRDF.hlsl
+#include "sbox/brdf.slangh"
+== legacy/common/Bindless.hlsl
+#include "common/classes/Bindless.hlsl"
+== legacy/common/DDGI/DDGI.hlsl
+#include "sbox/ddgi.slangh"
+== legacy/common/GBuffer.hlsl
+#include "sbox/gbuffer.slangh"
+== legacy/common/Shadow.hlsl
+#include "sbox/shadow.slangh"
+== legacy/common/ViewEnvironment.hlsl
+#include "sbox/view_environment.slangh"
+== legacy/common/blendmode.hlsl
+#include "sbox/blend_mode.slangh"
+== legacy/common/classes/AmbientLight.hlsl
+#include "sbox/classes/ambient_light.slangh"
+== legacy/common/classes/Bindless.hlsl
+#include "sbox/classes/bindless.slangh"
+== legacy/common/classes/ClusterCulling.hlsl
+#include "sbox/classes/cluster_culling.slangh"
+== legacy/common/classes/Decals.hlsl
+#include "sbox/classes/decals.slangh"
+== legacy/common/classes/Deformation.hlsl
+#include "sbox/classes/deformation.slangh"
+== legacy/common/classes/DeformationVolume.hlsl
+#include "sbox/classes/deformation_volume.slangh"
+== legacy/common/classes/Depth.hlsl
+#include "sbox/classes/depth.slangh"
+== legacy/common/classes/DynamicReflections.hlsl
+#include "sbox/classes/dynamic_reflections.slangh"
+== legacy/common/classes/EnvMap.hlsl
+#include "sbox/classes/env_map.slangh"
+== legacy/common/classes/Fog.hlsl
+#include "sbox/classes/fog.slangh"
+== legacy/common/classes/ForwardNormals.hlsl
+#include "sbox/classes/forward_normals.slangh"
+== legacy/common/classes/Light.hlsl
+#include "sbox/classes/light.slangh"
+== legacy/common/classes/LightModulators.hlsl
+#include "sbox/classes/light_modulators.slangh"
+== legacy/common/classes/Math/AABB.hlsl
+#include "sbox/classes/math/aabb.slangh"
+== legacy/common/classes/Math/Frustum.hlsl
+#include "sbox/classes/math/frustum.slangh"
+== legacy/common/classes/Math/Plane.hlsl
+#include "sbox/classes/math/plane.slangh"
+== legacy/common/classes/Math/_math.hlsl
+#include "sbox/classes/math.slangh"
+== legacy/common/classes/Motion.hlsl
+#include "sbox/classes/motion.slangh"
+== legacy/common/classes/Normals.hlsl
+#include "sbox/classes/normals.slangh"
+== legacy/common/classes/Raytracing.hlsl
+#ifndef RAYTRACING_HLSL
+#define RAYTRACING_HLSL
+ExternalDescriptorSet RaytracingDescriptorSet Slot 0;
+RaytracingAccelerationStructure _accelStruct EXTERNAL_DESC_SET(t,RaytracingDescriptorSet,0);
+struct Raytracing{
+  static RaytracingAccelerationStructure GetAccelerationStructure(){...}
+  static float3 GetAlbedoForInstance(int instanceID){...}
+  struct Result{
+    bool Hit;
+    float3 HitPosition;
+    int HitInstanceID;
+  };
+};
+#endif
+== legacy/common/classes/ScreenSpaceAmbientOcclusion.hlsl
+#include "sbox/classes/screen_space_ambient_occlusion.slangh"
+== legacy/common/classes/ScreenSpaceTrace.hlsl
+#include "sbox/classes/screen_space_trace.slangh"
+== legacy/common/classes/Sheet.hlsl
+#include "sbox/classes/sheet.slangh"
+== legacy/common/classes/ToolsVis.hlsl
+#include "sbox/classes/tools_vis.slangh"
+== legacy/common/classes/_classes.hlsl
+#include "sbox/classes.slangh"
+== legacy/common/features.hlsl
+#include "sbox/common_features.slangh"
+== legacy/common/lightbinner.hlsl
+#include "sbox/light_binner.slangh"
+== legacy/common/material.hlsl
+#include "sbox/pixel_material.slangh"
+== legacy/common/pixel.hlsl
+#include "sbox/pixel.slangh"
+== legacy/common/pixelinput.hlsl
+#include "sbox/common_pixel_input.slangh"
+== legacy/common/shadingmodel.hlsl
+#include "sbox/shading_model.slangh"
+== legacy/common/shared.hlsl
+#include "sbox/shared.slangh"
+== legacy/common/thirdparty/XeGTAO.hlsl
+#include "sbox/thirdparty/xe_gtao.slangh"
+== legacy/common/thirdparty/bend_sss_gpu.hlsl
+#include "sbox/thirdparty/bend_sss_gpu.slangh"
+== legacy/common/thirdparty/cmaa2.hlsl
+#include "sbox/thirdparty/cmaa2.slangh"
+== legacy/common/thirdparty/envmap/coeffs_16_taps.hlsl
+#include "sbox/thirdparty/envmap/coeffs_16_taps.slangh"
+== legacy/common/thirdparty/envmap/coeffs_32_taps.hlsl
+#include "sbox/thirdparty/envmap/coeffs_32_taps.slangh"
+== legacy/common/thirdparty/envmap/coeffs_8_taps.hlsl
+#define NUM_TAPS 8
+static const float4 coeffs[7][5][6]={...};
+== legacy/common/trunk_bending.hlsl
+#ifndef TRUNK_BENDING_HLSL
+#define TRUNK_BENDING_HLSL
+void ApplyTrunkBending(inout float3 vPositionOs,float flStrength,float flSpeed,float3 vWind,float flTime){...}
+#endif
+== legacy/common/utils/MSAAUtils.hlsl
+#include "sbox/utils/msaa.slangh"
+== legacy/common/utils/Material.CommonInputs.hlsl
+#ifndef MATERIAL_COMMON_INPUTS_HLSL
+#define MATERIAL_COMMON_INPUTS_HLSL
+#include "common/utils/normal.hlsl"
+CreateInputTexture2D(TextureColor,Srgb,8,"","_color","Material,10/10",Default3(1.0,1.0,1.0));
+CreateInputTexture2D(TextureNormal,Linear,8,"NormalizeNormals","_normal","Material,10/20",Default3(0.5,0.5,1.0));
+CreateInputTexture2D(TextureRoughness,Linear,8,"","_rough","Material,10/30",Default(0.5));
+CreateInputTexture2D(TextureMetalness,Linear,8,"","_metal","Material,10/40",Default(1.0));
+CreateInputTexture2D(TextureAmbientOcclusion,Linear,8,"","_ao","Material,10/50",Default(1.0));
+CreateInputTexture2D(TextureBlendMask,Linear,8,"","_blend","Material,10/60",Default(1.0));
+CreateInputTexture2D(TextureTranslucency,Linear,8,"","_trans","Material,10/70",Default3(1.0,1.0,1.0));
+CreateInputTexture2D(TextureTintMask,Linear,8,"","_tint","Material,10/70",Default(1.0));
+float3 g_flTintColor<Default3(1.0,1.0,1.0);
+UiGroup("Material,10/90");
+UiType(Color);
+>;
+float g_flSelfIllumScale<Default(1.0);
+UiGroup("Material,10/91");
+Range(0.0,16.0);
+>;
+Texture2D g_tColor<Channel(RGB,AlphaWeighted(TextureColor,TextureTranslucency),Srgb);
+Channel(A,Box(TextureTranslucency),Linear);
+OutputFormat(BC7);
+SrgbRead(true);
+>;
+Texture2D g_tNormal<Channel(RGB,Box(TextureNormal),Linear);
+Channel(A,Box(TextureTintMask),Linear);
+OutputFormat(BC7);
+SrgbRead(false);
+>;
+Texture2D g_tRma<Channel(R,Box(TextureRoughness),Linear);
+Channel(G,Box(TextureMetalness),Linear);
+Channel(B,Box(TextureAmbientOcclusion),Linear);
+Channel(A,Box(TextureBlendMask),Linear);
+OutputFormat(BC7);
+SrgbRead(false);
+>;
+#define MATERIAL_ALPHA_TEXTURE g_tColor
+TextureAttribute(LightSim_DiffuseAlbedoTexture,g_tColor);
+TextureAttribute(RepresentativeTexture,g_tColor);
+BoolAttribute(DoNotCastShadows,F_DO_NOT_CAST_SHADOWS?true:false);
+BoolAttribute(SupportsMappingDimensions,true);
+BoolAttribute(renderbackfaces,F_RENDER_BACKFACES?true:false);
+#ifndef CUSTOM_TEXTURE_FILTERING
+SamplerState TextureFiltering<Filter((F_TEXTURE_FILTERING==0?ANISOTROPIC:(F_TEXTURE_FILTERING==1?BILINEAR:(F_TEXTURE_FILTERING==2?TRILINEAR:(F_TEXTURE_FILTERING==3?POINT:NEAREST)))));
+MaxAniso(8);
+>;
+#endif
+#endif
+== legacy/common/utils/normal.hlsl
+#include "sbox/utils/normal.slangh"
+== legacy/common/utils/normal_transform.hlsl
+#include "sbox/utils/normal_transform.slangh"
+== legacy/common/utils/triplanar.hlsl
+#ifndef PIXEL_TRIPLANNAR_H
+#define PIXEL_TRIPLANNAR_H
+float4 Tex2DTriplanar(in Texture2D texture,in SamplerState samplerState,float3 vPositionWs,float3 vNormalWs,float2 vTile=512.0f,float flBlend=1.0f,float2 vTexScale=1.0f){...}
+#ifdef COMMON_PS_INPUT_DEFINED
+float4 Tex2DTriplanar(in Texture2D texture,in SamplerState samplerState,PixelInput pixelInput,float2 vTile=512.0f,float flBlend=1.0f,float2 vTexScale=1.0f){...}
+#endif
+#endif
+== legacy/common/vertex.hlsl
+#include "sbox/vertex.slangh"
+== legacy/common/vertexinput.hlsl
+#include "sbox/common_vertex_input.slangh"
+== legacy/common_samplers.fxc
+#include "sbox/samplers.slangh"
+== legacy/descriptor_set_support.fxc
+#include "sbox/descriptor_sets.slangh"
+== legacy/encoded_normals.fxc
+#include "sbox/encoding.slangh"
+== legacy/envmap_filtering.hlsl
+#include "sbox/envmap_filtering.slangh"
+== legacy/ffd.fxc
+#include "sbox/ffd.slangh"
+== legacy/instancing.fxc
+#include "sbox/instancing.slangh"
+== legacy/light_probe_volume.fxc
+#include "sbox/light_probe_volume.slangh"
+== legacy/math_general.fxc
+#include "sbox/math.slangh"
+== legacy/morph.fxc
+#include "sbox/morph.slangh"
+== legacy/octohedral_encoding.fxc
+#include "sbox/encoding.slangh"
+== legacy/pcss.fxc
+#include "sbox/pcss.slangh"
+== legacy/postprocess/common.hlsl
+#include "sbox/post/common.slangh"
+== legacy/postprocess/functions.hlsl
+#include "sbox/post/functions.slangh"
+== legacy/postprocess/shared.hlsl
+#include "sbox/post/shared.slangh"
+== legacy/procedural.hlsl
+#include "sbox/procedural.slangh"
+== legacy/quad_overdraw_ps.fxc
+#include "sbox/quad_overdraw.slangh"
+== legacy/raytracing/intersection.hlsl
+#ifndef RAYTRACING_INTERSECT_H
+#define RAYTRACING_INTERSECT_H
+float2 IntersectBox(float3 vPosStartWS,float3 invDir,unsigned int nodeNum,float3 vMaxs,float3 vMins){...}
+float2 IntersectSphere(in float3 vOrigin,in float3 vDir,in float3 vCenter,float fRadius){...}
+#endif
+== legacy/sbox/embedded.slangh
+#ifndef SBOX_EMBEDDED_SLANGH
+#define SBOX_EMBEDDED_SLANGH
+#ifndef Translucent
+#define Translucent() BoolAttribute( translucent, true )
+#endif
+#ifndef AlphaTest
+#define AlphaTest() BoolAttribute( alphatest, true )
+#endif
+#endif
+== legacy/sbox/embedded_end.slangh
+#ifndef SBOX_EMBEDDED_END_SLANGH
+#define SBOX_EMBEDDED_END_SLANGH
+#ifdef SBOX_EMBEDDED_PCF_DISCS
+static const float2 PCFDiscSamples5[]={...};
+static const float2 PCFDiscSamples12[]={...};
+static const float2 PCFDiscSamples29[]={...};
+#endif
+#ifdef SBOX_EMBEDDED_TEXTURE_FILTERING
+#ifdef F_TEXTURE_FILTERING
+SamplerState TextureFiltering<Filter((F_TEXTURE_FILTERING==0?ANISOTROPIC:(F_TEXTURE_FILTERING==1?BILINEAR:(F_TEXTURE_FILTERING==2?TRILINEAR:(F_TEXTURE_FILTERING==3?POINT:NEAREST)))));
+MaxAniso(8);
+>;
+#else
+SamplerState TextureFiltering<Filter(ANISOTROPIC);
+MaxAniso(8);
+>;
+#endif
+#endif
+#ifdef SBOX_EMBEDDED_EXTRA_DATA_FROM_INPUT
+ExtraShaderData_t GetExtraPerInstanceShaderData(VS_INPUT i){...}
+#endif
+#ifdef SBOX_EMBEDDED_INV_PROJECT_POSITION
+float3 InvProjectPosition(float3 coord,float4x4 mat){...}
+#endif
+#ifdef SBOX_EMBEDDED_MORPH_ATLAS_WIDTH
+#if ( D_MORPH )
+uint g_nMorphTextureAtlasWidth<Attribute("MorphTextureAtlasWidth");
+>;
+#endif
+#endif
+#if defined( __SLANG__ ) || defined( SLANG )
+#ifndef __SLANG__
+#pragma sbox_slang_begin
+#endif
+#if defined( LIGHT_HLSL ) || defined( AMBIENTLIGHT_HLSL ) || defined( ENVIRONMENTMAPPING_HLSL ) || defined( DIRECTIONAL_LIGHT_SHADOW_HLSL )
+float4 EmbeddedPositionSs(float3 vPositionWs){...}
+#endif
+#ifdef LIGHT_HLSL
+extension Light{
+  static uint Count(float3 vPositionWs){...}
+  static Light From(float3 vPositionWs,uint nLightIndex,float2 vLightMapUV=0.0f){...}
+  static uint Count(float2 vPositionSs){...}
+  static Light From(float2 vPositionSs,float3 vPositionWs,uint nLightIndex,float2 vLightMapUV=0.0f){...}
+}
+#ifdef SBOX_EMBEDDED_DYNAMIC_LIGHT
+typealias DynamicLight=Light;
+#endif
+#endif
+#if defined( SBOX_EMBEDDED_LIGHT_SHADOW_FRUSTA ) && defined( BINNEDLIGHT_HLSL )
+struct EmbeddedShadowMatrices{
+  __subscript(uint nFrustum)->float4x4{...}
+}
+struct EmbeddedShadowBounds{
+  __subscript(uint nFrustum)->float4{...}
+}
+extension BinnedLight{
+  uint NumShadowFrusta(){...}
+  property EmbeddedShadowMatrices WorldToShadow{...}
+  property EmbeddedShadowBounds ShadowBounds{...}
+}
+float ComputeShadow(float3 vPositionWs,float4x4 matWorldToShadow,float4 vShadowBounds){...}
+#endif
+#if defined( SBOX_EMBEDDED_INSTANCING_MATRIX ) && defined( VR_COMMON_VS_CODE_FXC )
+float3x4 CalculateInstancingObjectToWorldMatrix(VS_INPUT i){...}
+#endif
+#ifdef SBOX_EMBEDDED_TERRAIN_SINGLE_MESH
+float3 Terrain_ClipmapSingleMesh(uint nInstance,float3 vPositionAndLod,Texture2D tHeightMap,float flUnitsPerTexel,float4x4 matTransformInv){...}
+#endif
+#ifdef AMBIENTLIGHT_HLSL
+extension AmbientLight{
+  static float3 From(float3 WorldPosition,float3 WorldNormal,float2 LightMapUV=0.0f){...}
+  static float3 FromEnvMapProbe(float3 WorldPosition,float3 WorldNormal){...}
+  static float3 From(float3 WorldPosition,float2 PositionSs,float3 WorldNormal){...}
+}
+#endif
+#ifdef ENVIRONMENTMAPPING_HLSL
+extension EnvMap{
+  static float3 From(float3 WorldPosition,float2 PositionSs,float3 WorldNormal,float2 Roughness=0.0f){...}
+}
+#endif
+#ifdef DIRECTIONAL_LIGHT_SHADOW_HLSL
+extension DirectionalLightShadow{
+  static float GetVisibility(float3 worldPosition,float2 vPositionSs){...}
+}
+#endif
+#ifdef SHADOWS_SHADOWFILTERING
+float3 ApplyShadowNormalOffset(float3 vPositionWs,float flTexelWorldSize,float flHardness){...}
+#endif
+#ifdef VR_LIGHTING_FXC
+void ComputeDirectLightingForLight(const FinalCombinerInput_t f,const BinnedLight lightData,inout float3 vDiffuse,inout float3 vSpecular,inout float3 vTransmissive){...}
+#endif
+float3 operator+(float3 a,float4 b){...}
+float3 operator+(float4 a,float3 b){...}
+void operator+=(inout float3 a,float4 b){...}
+float3 operator-(float3 a,float4 b){...}
+float3 operator-(float4 a,float3 b){...}
+void operator-=(inout float3 a,float4 b){...}
+float3 operator*(float3 a,float4 b){...}
+float3 operator*(float4 a,float3 b){...}
+void operator*=(inout float3 a,float4 b){...}
+float3 operator/(float3 a,float4 b){...}
+float3 operator/(float4 a,float3 b){...}
+void operator/=(inout float3 a,float4 b){...}
+float2 operator+(float2 a,float4 b){...}
+float2 operator+(float4 a,float2 b){...}
+void operator+=(inout float2 a,float4 b){...}
+float2 operator-(float2 a,float4 b){...}
+float2 operator-(float4 a,float2 b){...}
+void operator-=(inout float2 a,float4 b){...}
+float2 operator*(float2 a,float4 b){...}
+float2 operator*(float4 a,float2 b){...}
+void operator*=(inout float2 a,float4 b){...}
+float2 operator/(float2 a,float4 b){...}
+float2 operator/(float4 a,float2 b){...}
+void operator/=(inout float2 a,float4 b){...}
+float2 operator+(float2 a,float3 b){...}
+float2 operator+(float3 a,float2 b){...}
+void operator+=(inout float2 a,float3 b){...}
+float2 operator-(float2 a,float3 b){...}
+float2 operator-(float3 a,float2 b){...}
+void operator-=(inout float2 a,float3 b){...}
+float2 operator*(float2 a,float3 b){...}
+float2 operator*(float3 a,float2 b){...}
+void operator*=(inout float2 a,float3 b){...}
+float2 operator/(float2 a,float3 b){...}
+float2 operator/(float3 a,float2 b){...}
+void operator/=(inout float2 a,float3 b){...}
+extension vector<float,2>{
+  __implicit_conversion(900)__init(float3 v){...}
+  __implicit_conversion(900)__init(float4 v){...}
+}
+extension vector<float,3>{
+  __implicit_conversion(900)__init(float4 v){...}
+}
+extension float{
+  __implicit_conversion(950)__init(float4 v){...}
+  __implicit_conversion(950)__init(float3 v){...}
+  __implicit_conversion(950)__init(float2 v){...}
+}
+#ifdef SCREEN_SPACE_TRACE_HLSL
+extension TraceResult{
+  property float3 HitClipSpace{...}
+  property bool ValidHit{...}
+}
+#endif
+#ifdef TERRAIN_H
+extension TerrainStruct{
+  property float Resolution{...}
+}
+#endif
+#ifdef BINDLESS_H
+extension Bindless{
+  static Texture2D GetTexture2D(int nIndex,bool srgb){...}
+}
+#endif
+#ifdef DDGI_HLSL
+extension DDGI{
+  static DDGIVolume GetVolume(float3 positionWs){...}
+}
+#endif
+#if defined( SBOX_EMBEDDED_MATERIAL_FROM_SAMPLES ) && defined( COMMON_PIXEL_MATERIAL_H ) && defined( PixelInput )
+extension Material{
+  static Material From(PixelInput i,float4 vColor,float4 vNormalTs,float4 vRMA,float3 vTintColor=float3(1.0,1.0,1.0),float3 vEmission=float3(0.0,0.0,0.0)){...}
+}
+#endif
+struct EmbeddedFloat2{
+  float2 Value;
+  __implicit_conversion(500)__init(float2 v){...}
+}
+struct EmbeddedFloat3{
+  float3 Value;
+  __implicit_conversion(500)__init(float3 v){...}
+}
+float2 min(float4 a,EmbeddedFloat2 b){...}
+float2 min(EmbeddedFloat2 a,float4 b){...}
+float2 min(float3 a,EmbeddedFloat2 b){...}
+float2 min(EmbeddedFloat2 a,float3 b){...}
+float3 min(float4 a,EmbeddedFloat3 b){...}
+float3 min(EmbeddedFloat3 a,float4 b){...}
+float2 max(float4 a,EmbeddedFloat2 b){...}
+float2 max(EmbeddedFloat2 a,float4 b){...}
+float2 max(float3 a,EmbeddedFloat2 b){...}
+float2 max(EmbeddedFloat2 a,float3 b){...}
+float3 max(float4 a,EmbeddedFloat3 b){...}
+float3 max(EmbeddedFloat3 a,float4 b){...}
+#ifndef __SLANG__
+#pragma sbox_slang_end
+#endif
+#endif
+#endif
+== legacy/sbox/standins/tonemap_exempt.slangh
+#ifndef SBOX_STANDIN_TONEMAP_EXEMPT
+#define SBOX_STANDIN_TONEMAP_EXEMPT
+float4 MarkTonemapExempt(float4 vColor,float flExempt){...}
+#endif
+== legacy/sbox/standins/void_infection.slangh
+#ifndef SBOX_STANDIN_VOID_INFECTION
+#define SBOX_STANDIN_VOID_INFECTION
+void GetVoidFactors(float3 vPositionWs,float flTime,out float flVoid,out float flFog){...}
+#endif
+== legacy/sbox_pixel.fxc
+#include "sbox/pixel_states.slangh"
+== legacy/sbox_shared.fxc
+#include "sbox/shared_names.slangh"
+== legacy/sbox_vertex.fxc
+#include "sbox/vertex_common.slangh"
+== legacy/sheet_sampling.fxc
+#include "sbox/sheet.slangh"
+== legacy/sky.fxc
+#include "sbox/sky.slangh"
+== legacy/system.fxc
+#include "sbox/system.slangh"
+== legacy/terrain/TerrainClipmap.hlsl
+#include "sbox/terrain/clipmap.slangh"
+== legacy/terrain/TerrainCommon.hlsl
+#include "sbox/terrain/common.slangh"
+== legacy/terrain/TerrainNoTile.hlsl
+struct NoTileUVs{
+  float4 ofa;
+  float4 ofb;
+  float4 ofc;
+  float4 ofd;
+  float2 uva;
+  float2 uvb;
+  float2 uvc;
+  float2 uvd;
+  float2 b;
+  float2 ddxa;
+  float2 ddxb;
+  float2 ddxc;
+  float2 ddxd;
+  float2 ddya;
+  float2 ddyb;
+  float2 ddyc;
+  float2 ddyd;
+};
+float4 hash4(float2 p){...}
+float3 textureNoTile2(Texture2D tex,SamplerState sampler,in float2 uv,float v){...}
+NoTileUVs textureNoTileCalcUVs(in float2 uv){...}
+float4 textureNoTile(Texture2D tex,SamplerState sampler,in NoTileUVs ntuvs){...}
+== legacy/terrain/TerrainSplat.hlsl
+#include "sbox/terrain/splat.slangh"
+== legacy/terrain/TerrainSplatFormat.hlsl
+#include "sbox/terrain/splat_format.slangh"
+== legacy/transform_buffer.fxc
+#include "sbox/transform.slangh"
+== legacy/ui/batched_scissor.hlsl
+#include "sbox/ui/batched_scissor.slangh"
+== legacy/ui/blur.hlsl
+#include "sbox/ui/blur.slangh"
+== legacy/ui/border_style.hlsl
+#include "sbox/ui/border_style.slangh"
+== legacy/ui/common.hlsl
+#include "sbox/ui/common.slangh"
+== legacy/ui/disc_coverage.hlsl
+#include "sbox/ui/disc_coverage.slangh"
+== legacy/ui/features.hlsl
+#include "sbox/ui/features.slangh"
+== legacy/ui/gamma.hlsl
+#include "sbox/ui/gamma.slangh"
+== legacy/ui/lighting.hlsl
+#include "sbox/lighting.slangh"
+#include "sbox/ui/lighting.slangh"
+== legacy/ui/path_quad.hlsl
+#include "sbox/ui/path_quad.slangh"
+== legacy/ui/pixel.hlsl
+#include "sbox/ui/pixel.slangh"
+#if ( PROGRAM != VFX_PROGRAM_VS )
+#include "sbox/lighting.slangh"
+#endif
+== legacy/ui/rounded_rect.hlsl
+#include "sbox/ui/rounded_rect.slangh"
+== legacy/ui/scissor.hlsl
+#include "sbox/ui/scissor.slangh"
+== legacy/ui/shape_path.hlsl
+#include "sbox/ui/shape_path.slangh"
+== legacy/ui/text.hlsl
+#include "sbox/ui/text.slangh"
+== legacy/ui/vertex.hlsl
+#include "sbox/ui/vertex.slangh"
+#if ( PROGRAM != VFX_PROGRAM_PS )
+#include "sbox/lighting.slangh"
+#endif
+== legacy/volumetric_fog.fxc
+#include "sbox/volumetric_fog.slangh"
+== legacy/vr_common.fxc
+#include "sbox/shading.slangh"
+== legacy/vr_common_features.fxc
+#include "sbox/features.slangh"
+== legacy/vr_common_ps_code.fxc
+#include "sbox/final_combiner.slangh"
+== legacy/vr_common_ps_input.fxc
+#include "sbox/pixel_input.slangh"
+== legacy/vr_common_vs_code.fxc
+#include "sbox/vertex_processing.slangh"
+== legacy/vr_common_vs_input.fxc
+#include "sbox/vertex_input.slangh"
+== legacy/vr_detail_texture.fxc
+#include "sbox/detail_texture.slangh"
+== legacy/vr_environment_map.fxc
+#include "sbox/environment_map.slangh"
+== legacy/vr_lighting.fxc
+#include "sbox/lighting.slangh"
+== legacy/vr_shared_standard_features.fxc
+#include "sbox/standard_features.slangh"
+== legacy/vr_shared_standard_ps_code.fxc
+#include "sbox/standard_pixel_processing.slangh"
+== legacy/vr_shared_standard_ps_input.fxc
+#include "sbox/standard_pixel_input.slangh"
+== legacy/vr_shared_standard_vs_code.fxc
+#include "sbox/standard_vertex_processing.slangh"
+== legacy/vr_shared_standard_vs_input.fxc
+#include "sbox/standard_vertex_input.slangh"
+== legacy/vr_triplanar_blend.fxc
+#include "sbox/triplanar_blend.slangh"
+== legacy/vs_decompress.fxc
+#include "sbox/vertex_decompress.slangh"
+== legacy/water/detail.hlsl
+#include "sbox/water/detail.slangh"
+== legacy/water/lighting.hlsl
+#include "sbox/water/lighting.slangh"
+== legacy/water/overlays.hlsl
+#include "sbox/water/overlays.slangh"
+== legacy/water/particles.hlsl
+#include "sbox/water/particles.slangh"
+== legacy/water/waves.hlsl
+#include "sbox/water/waves.slangh"
+== sbox/ambient_cube.slangh
+#ifndef AMBIENT_CUBE_FXC
+#define AMBIENT_CUBE_FXC
+#include "sbox/system.slangh"
+float EvalGreyAmbientCube(float3 vNormalWs,float3 positive,float3 negative){...}
+float3 EvalRGBAmbientCubeVS(float3 vNormalWs,const float3 vAmbientCube[6]){...}
+float3 EvalRGBAmbientCubePS(float3 vNormalWs,const float3 vAmbientCube[6]){...}
+float3 EvalRGBAmbientCube(float3 vNormalWs,const float3 vAmbientCube[6]){...}
+#endif
+== sbox/baked_lighting.slangh
+#ifndef BAKED_LIGHTING_CONSTANTS_FXC
+#define BAKED_LIGHTING_CONSTANTS_FXC
+#include "sbox/system.slangh"
+#ifdef SURFACE_GPU_DRIVEN
+#include "sbox/record_offsets.slangh"
+#define g_vLightmapUvScale asfloat( SurfaceLightingWords( LightingRecord_LightmapUvScale ) )
+#define g_nLightmapTextureIndices asint( SurfaceLightingWords( LightingRecord_LightmapTextureIndices ) )
+#define g_nLightmapTextureIndices2 asint( SurfaceLightingWords( LightingRecord_SecondLightmapTextureIndices ) )
+#else
+cbuffer BakedLightingConstantBuffer_t{
+  float4 g_vLightmapUvScale;
+  int4 g_nLightmapTextureIndices;
+  int4 g_nLightmapTextureIndices2;
+};
+#endif
+#endif
+== sbox/blend_mode.slangh
+#if !defined( SBOX_PASS_SLANGH ) || ( PROGRAM != VFX_PROGRAM_VS )
+DynamicCombo(D_BLENDMODE,0..3,Sys(ALL));
+#if D_BLENDMODE == 0
+RenderState(BlendEnable,true);
+RenderState(SrcBlend,SRC_ALPHA);
+RenderState(DstBlend,INV_SRC_ALPHA);
+RenderState(BlendOp,ADD);
+RenderState(SrcBlendAlpha,ONE);
+RenderState(DstBlendAlpha,INV_SRC_ALPHA);
+RenderState(BlendOpAlpha,ADD);
+#elif D_BLENDMODE == 1
+RenderState(BlendEnable,true);
+RenderState(SrcBlend,DEST_COLOR);
+RenderState(DstBlend,ZERO);
+RenderState(BlendOp,ADD);
+RenderState(SrcBlendAlpha,ONE);
+RenderState(DstBlendAlpha,ZERO);
+RenderState(BlendOpAlpha,ADD);
+#elif D_BLENDMODE == 2
+RenderState(BlendEnable,true);
+RenderState(SrcBlend,SRC_ALPHA);
+RenderState(DstBlend,ONE);
+RenderState(BlendOp,ADD);
+RenderState(SrcBlendAlpha,ONE);
+RenderState(DstBlendAlpha,ONE);
+RenderState(BlendOpAlpha,ADD);
+#elif D_BLENDMODE == 3
+RenderState(BlendEnable,true);
+RenderState(SrcBlend,ONE);
+RenderState(DstBlend,INV_SRC_ALPHA);
+RenderState(BlendOp,ADD);
+RenderState(SrcBlendAlpha,ONE);
+RenderState(DstBlendAlpha,INV_SRC_ALPHA);
+RenderState(BlendOpAlpha,ADD);
+#endif
+#endif
+== sbox/brdf.slangh
+#ifndef BRDF_HLSL
+#define BRDF_HLSL
+Texture2D BRDFLookup<Attribute("BRDFLookup");
+>;
+float4 SampleBRDF(float2 vBRDFLookup){...}
+float2 ComputeGGXBRDF(float2 vRoughness,float flNdotL,float flNdotV,float flNdotH,float2 vPositionSs){...}
+float ComputeGGXAnisoBRDF(float2 vRoughness,float flNdotL,float flNdotV,float flNdotH,float flXdotH,float flYdotH,float flVdotH,float2 vPositionSs){...}
+float ComputeCharlieSheenBRDF(float flRoughness,float flNdotL,float flNdotV,float flNdotH){...}
+float3 CalcBRDFReflectionFactor(float flNDotV,float flRoughness,float3 vSpecularColor){...}
+float IsotropicRoughnessFromAnisotropicRoughness(float2 vRoughness){...}
+float CalculateGeometricRoughnessFactor(float3 vGeometricNormalWs){...}
+float2 AdjustRoughnessByGeometricNormal(float2 vRoughness,float3 vGeometricNormalWs){...}
+#endif
+== sbox/classes.slangh
+#include "sbox/samplers.slangh"
+#include "sbox/gbuffer.slangh"
+#include "sbox/classes/cluster_culling.slangh"
+#include "sbox/classes/light.slangh"
+#include "sbox/classes/bindless.slangh"
+#include "sbox/classes/sheet.slangh"
+#include "sbox/classes/depth.slangh"
+#include "sbox/classes/normals.slangh"
+#include "sbox/classes/fog.slangh"
+#include "sbox/classes/dynamic_reflections.slangh"
+#include "sbox/classes/screen_space_ambient_occlusion.slangh"
+#include "sbox/classes/screen_space_trace.slangh"
+#include "sbox/classes/ambient_light.slangh"
+#include "sbox/classes/env_map.slangh"
+#include "sbox/classes/tools_vis.slangh"
+#include "sbox/classes/math.slangh"
+== sbox/classes/ambient_light.slangh
+#ifndef AMBIENTLIGHT_HLSL
+#define AMBIENTLIGHT_HLSL
+#include "sbox/light_probe_volume.slangh"
+#include "sbox/environment_map.slangh"
+#include "sbox/ddgi.slangh"
+enum AmbientLightKind{
+  EnvMapProbe,LightMapProbeVolume,DDGI
+};
+struct AmbientLight{
+  static AmbientLightKind GetKind(){...}
+  static float3 FromDDGI(float3 WorldPosition,float3 WorldNormal){...}
+  static float3 FromEnvMapProbe(float3 WorldPosition,float4 PositionSs,float3 WorldNormal){...}
+  static float3 FromLightMapProbeVolume(float3 WorldPosition,float3 WorldNormal){...}
+  static float3 From(float3 WorldPosition,float4 PositionSs,float3 WorldNormal){...}
+};
+#endif
+== sbox/classes/bindless.slangh
+#ifndef BINDLESS_H
+#define BINDLESS_H
+Texture2D g_bindless_Texture2D[]EXTERNAL_DESC_SET(t,g_globalLateBoundBindlessSet,16);
+Texture2DMS<float4>g_bindless_Texture2DMS[]EXTERNAL_DESC_SET(t,g_globalLateBoundBindlessSet,16);
+Texture3D g_bindless_Texture3D[]EXTERNAL_DESC_SET(t,g_globalLateBoundBindlessSet,16);
+TextureCube g_bindless_TextureCube[]EXTERNAL_DESC_SET(t,g_globalLateBoundBindlessSet,16);
+Texture2DArray g_bindless_Texture2DArray[]EXTERNAL_DESC_SET(t,g_globalLateBoundBindlessSet,16);
+TextureCubeArray g_bindless_TextureCubeArray[]EXTERNAL_DESC_SET(t,g_globalLateBoundBindlessSet,16);
+SamplerState g_bindless_Sampler[2048]EXTERNAL_DESC_SET(s,g_globalLateBoundBindlessSet,15);
+SamplerComparisonState g_bindless_SamplerComparison[2048]EXTERNAL_DESC_SET(s,g_globalLateBoundBindlessSet,15);
+#if !defined( PROGRAM ) || PROGRAM == VFX_PROGRAM_CS
+RWTexture2D<float4>g_bindless_RWTexture2D[]EXTERNAL_DESC_SET(u,g_globalLateBoundBindlessSet,16);
+RWTexture3D<float4>g_bindless_RWTexture3D[]EXTERNAL_DESC_SET(u,g_globalLateBoundBindlessSet,16);
+RWTexture2DArray<float4>g_bindless_RWTexture2DArray[]EXTERNAL_DESC_SET(u,g_globalLateBoundBindlessSet,16);
+#endif
+StructuredBuffer<int>g_PipelineTextureIndices EXTERNAL_DESC_SET(t,g_globalLateBoundBindlessSet,14);
+int g_nPipelineTextureOffset<Attribute("PipelineTextureOffset");
+Default(0);
+>;
+bool g_bDisableScreenSpaceEffects<Attribute("DisableScreenSpaceEffects");
+Default(0);
+>;
+enum PipelineTextureSlot{
+  PipelineTextureSlotAO=0,PipelineTextureSlotSSR=1
+};
+struct UniformIndex{
+  int index;
+};
+#if defined( PROGRAM ) && PROGRAM == VFX_PROGRAM_VS && defined( BOREALIS_NO_VERTEX_WAVES ) && BOREALIS_NO_VERTEX_WAVES
+#define STAGE_HAS_WAVES 0
+#else
+#define STAGE_HAS_WAVES 1
+#endif
+struct Bindless{
+  static inline Texture2D GetTexture2D(int nIndex){...}
+  static inline Texture2DMS<float4>GetTexture2DMS(int nIndex){...}
+  static inline Texture3D GetTexture3D(int nIndex){...}
+  static inline TextureCube GetTextureCube(int nIndex){...}
+  static inline Texture2DArray GetTexture2DArray(int nIndex){...}
+  static inline TextureCubeArray GetTextureCubeArray(int nIndex){...}
+  static inline Texture2D GetTexture2D(dynamic_uniform UniformIndex nIndex){...}
+  static inline Texture2DMS<float4>GetTexture2DMS(dynamic_uniform UniformIndex nIndex){...}
+  static inline Texture3D GetTexture3D(dynamic_uniform UniformIndex nIndex){...}
+  static inline TextureCube GetTextureCube(dynamic_uniform UniformIndex nIndex){...}
+  static inline Texture2DArray GetTexture2DArray(dynamic_uniform UniformIndex nIndex){...}
+  static inline TextureCubeArray GetTextureCubeArray(dynamic_uniform UniformIndex nIndex){...}
+  static inline Texture2D GetTexture2DSrgb(int nIndex){...}
+  static inline Texture2D GetTexture2DSrgb(dynamic_uniform UniformIndex nIndex){...}
+  static inline SamplerState GetSampler(dynamic_uniform int nIndex){...}
+  static inline SamplerComparisonState GetSamplerComparison(dynamic_uniform int nIndex){...}
+  static inline SamplerState GetSamplerNonUniform(int nIndex){...}
+  static inline SamplerComparisonState GetSamplerComparisonNonUniform(int nIndex){...}
+  static inline int GetPipelineTextureIndex(dynamic_uniform PipelineTextureSlot slot){...}
+  #if !defined( PROGRAM ) || PROGRAM == VFX_PROGRAM_CS
+  static inline RWTexture2D<float4>GetRWTexture2D(dynamic_uniform int nIndex){...}
+  static inline RWTexture3D<float4>GetRWTexture3D(dynamic_uniform int nIndex){...}
+  static inline RWTexture2DArray<float4>GetRWTexture2DArray(dynamic_uniform int nIndex){...}
+  #endif
+};
+#define GetBindlessTexture2D( nIndex ) g_bindless_Texture2D[ nIndex ]
+#define GetBindlessTexture2DMS( nIndex ) g_bindless_Texture2DMS[ nIndex ]
+#define GetBindlessTexture3D( nIndex ) g_bindless_Texture3D[ nIndex ]
+#define GetBindlessTextureCube( nIndex ) g_bindless_TextureCube[ nIndex ]
+#define GetBindlessTexture2DArray( nIndex ) g_bindless_Texture2DArray[ nIndex ]
+#define GetBindlessTextureCubeArray( nIndex ) g_bindless_TextureCubeArray[ nIndex ]
+#define GetBindlessSampler( nIndex ) g_bindless_Sampler[ nIndex ]
+#define GetBindlessSamplerComparison( nIndex ) g_bindless_SamplerComparison[ nIndex ]
+#if !defined( PROGRAM ) || PROGRAM == VFX_PROGRAM_CS
+#define GetBindlessRWTexture2D( nIndex ) g_bindless_RWTexture2D[ nIndex ]
+#define GetBindlessRWTexture3D( nIndex ) g_bindless_RWTexture3D[ nIndex ]
+#define GetBindlessRWTexture2DArray( nIndex ) g_bindless_RWTexture2DArray[ nIndex ]
+#endif
+#endif
+== sbox/classes/binned_light.slangh
+#ifndef BINNEDLIGHT_HLSL
+#define BINNEDLIGHT_HLSL
+enum LightType{
+  LightTypePoint=1,LightTypeDirectional=2,LightTypeSpot=3,LightTypeRect=4
+};
+enum LightFlags{
+  Visible=0x1,DiffuseEnabled=0x2,SpecularEnabled=0x4,TransmissiveEnabled=0x8,LightCookieEnabled=0x40,IndexedLight=0x100,NoFogShadows=0x200,ExtraSun=0x400
+};
+enum LightShape{
+  LightShapeSphere=0,LightShapeCapsule=1,LightShapeRectangle=2
+};
+struct BinnedLight{
+  uint Type;
+  LightShape Shape;
+  uint Flags;
+  float4x4 LightToWorld;
+  float3 Color;
+  float LinearFalloff;
+  float QuadraticFalloff;
+  float FalloffBias;
+  float Radius;
+  float RadiusSquared;
+  float2 ShapeSize;
+  float4 SpotLightInnerOuterConeCosines;
+  float FogIntensity;
+  uint ShadowMapIndex;
+  uint LightCookieTextureIndex;
+  uint ShadowMaskTextureIndex;
+  uint LightModulatorOffset;
+  uint LightModulatorCount;
+  float3 GetPosition(){...}
+  float3 GetDirection(){...}
+  float3 GetDirectionUp(){...}
+  bool IsSpotLight(){...}
+  bool IsDiffuseEnabled(){...}
+  bool IsSpecularEnabled(){...}
+  bool IsTransmissiveEnabled(){...}
+  bool HasDynamicShadows(){...}
+  bool HasLightCookie(){...}
+  bool HasFogShadows(){...}
+  bool IsIndexedLight(){...}
+  bool IsExtraSun(){...}
+  #ifdef BINDLESS_H
+  Texture2D GetLightCookieTexture(){...}
+  float4 SampleLightCookie(float2 uv,float level=0.0f){...}
+  #endif
+  float2 GetCookieUV(float3 vPositionWs){...}
+};
+#endif
+== sbox/classes/cluster_culling.slangh
+#ifndef COMMON_CLASSES_CLUSTER_CULLING_HLSL
+#define COMMON_CLASSES_CLUSTER_CULLING_HLSL
+#include "sbox/view.slangh"
+#include "sbox/classes/bindless.slangh"
+#ifdef CLUSTERED_LIGHT_CULLING_CS
+RWStructuredBuffer<uint>ClusterItemCounts<Attribute("ClusterItemCounts");
+>;
+RWStructuredBuffer<uint>ClusterItemIndices<Attribute("ClusterItemIndices");
+>;
+#else
+StructuredBuffer<uint>ClusterItemCounts EXTERNAL_DESC_SET(t,g_viewSet,6);
+StructuredBuffer<uint>ClusterItemIndices EXTERNAL_DESC_SET(t,g_viewSet,7);
+#endif
+#include "sbox/view_environment.slangh"
+#if !STAGE_HAS_WAVES
+#define ClusterWaveBitOr( x ) ( x )
+#define ClusterWaveMin( x ) ( x )
+#else
+#define ClusterWaveBitOr( x ) WaveActiveBitOr( x )
+#define ClusterWaveMin( x ) WaveActiveMin( x )
+#endif
+enum ClusterItemType{
+  ClusterItemType_Light,ClusterItemType_EnvMap,ClusterItemType_Decal
+};
+static const uint ClusterFeature_LightModulators=1;
+static const uint ClusterFeature_Overflow=0x8000;
+static const uint ClusterFeatureShift=16;
+static const uint ClusterCountMask=0xFFFF;
+struct ClusterRange{
+  ClusterItemType Type;
+  uint Count;
+  uint BaseOffset;
+  uint Features;
+  uint Next;
+  uint End;
+  uint Pending;
+  uint Item;
+};
+static uint s_nClusterIndex=0;
+static uint4 s_vClusterIndexPosition=0;
+static bool s_bClusterIndexTaken=false;
+struct Cluster{
+  static float SliceToDepth(float slice){...}
+  static float DepthToSlice(float depth){...}
+  static uint Constant(float value){...}
+  static uint Capacity(ClusterItemType type){...}
+  static uint CountSlot(ClusterItemType type,uint flatIndex){...}
+  static uint IndexBase(ClusterItemType type,uint flatIndex){...}
+  static uint Flatten(uint3 coord){...}
+  static uint Index(float4 positionSs){...}
+  static uint ComputeIndex(float4 positionSs){...}
+  static uint Index(float2 uv,float depth){...}
+  static ClusterRange Query(ClusterItemType type,float2 uv,float depth){...}
+  static ClusterRange Query(ClusterItemType type,float4 positionSs){...}
+  static ClusterRange Query(ClusterItemType type,uint flatIndex){...}
+  static uint WaveFeatures(ClusterRange range){...}
+  static uint LoadItem(ClusterRange range,uint index){...}
+  static uint LoadPending(ClusterRange range){...}
+  static bool Next(inout ClusterRange range){...}
+  static bool Take(inout ClusterRange range){...}
+};
+#define ClusterForEach( range ) while ( Cluster::Next( range ) ) if ( Cluster::Take( range ) )
+#endif
+== sbox/classes/decals.slangh
+#ifndef DECALS_HLSL
+#define DECALS_HLSL
+#include "sbox/light_binner.slangh"
+#include "sbox/pixel_material.slangh"
+#include "sbox/utils/normal.slangh"
+#include "sbox/classes/sheet.slangh"
+#include "sbox/classes/bindless.slangh"
+#include "sbox/encoding.slangh"
+float3 RotateVector(float3 v,float4 q){...}
+struct Decal{
+  float3 WorldPosition;
+  float4 Quat;
+  float3 Scale;
+  uint2 PackedTextureID;
+  uint SortOrder;
+  uint ExclusionBitMask;
+  uint ColorTint;
+  int ExtraDataOffset;
+  float3 GetCenter(){...}
+  float GetRadius(){...}
+};
+StructuredBuffer<Decal>DecalBuffer EXTERNAL_DESC_SET(t,g_viewSet,2);
+ByteAddressBuffer DecalsExtraDataBuffer EXTERNAL_DESC_SET(t,g_viewSet,3);
+float4 UnpackColor(uint packedColor){...}
+float3 TransformPoint(Decal decal,float3 position){...}
+float3x3 QuaternionToMatrix(float4 q){...}
+float DecalAttenuation(float3 surfaceNormal,float3 decalOrientation,float attenuationFactor){...}
+static const uint NumParallaxOcclusionSteps=32;
+static const float NumParallaxOcclusionStepsRCP=1.0f/NumParallaxOcclusionSteps;
+void ParallaxOcclusion_Grad(inout float2 inoutUV,float3 vView,float3x3 matWorldToTangent,float strength,float2 uv,float2 uv_dx,float2 uv_dy,Texture2D heightTexture,SamplerState heightSampler){...}
+float3x3 DecalRotation(float4 quat){...}
+bool DecalSheetFrames(float4 data,float sequence,float time,out float4 frame0,out float4 frame1,out float blend){...}
+struct Decals{
+  static bool Resolve(Decal decal,float3 worldPosition,float3 ddxWorldPos,float3 ddyWorldPos,in out Material material){...}
+  static void Apply(float3 worldPos,in out Material material){...}
+};
+#endif
+== sbox/classes/deformation.slangh
+#ifndef COMMON_CLASSES_DEFORMATION_HLSL
+#define COMMON_CLASSES_DEFORMATION_HLSL
+DynamicCombo(D_DEFORMATION_VOLUME,0..1,Sys(ALL));
+#if D_DEFORMATION_VOLUME
+#include "sbox/classes/deformation_volume.slangh"
+StructuredBuffer<DeformationVolume>g_deformationVolumes<Attribute("DeformationVolumes");
+>;
+StructuredBuffer<float4>g_deformationAnchors<Attribute("DeformationAnchors");
+>;
+struct Deformation{
+  static void TransformFrame(float3x3 jacobian,inout float3 normal,inout float4 tangent){...}
+  static void Apply(uint volumeOffset,uint volumeCount,inout float3 position,inout float3 normal,inout float4 tangent){...}
+  static void ApplyRigid(uint volumeOffset,uint volumeCount,uint anchorOffset,uint4 bones,float4 weights,uint weightCount,inout float3 position){...}
+};
+#endif
+#endif
+== sbox/classes/deformation_volume.slangh
+#ifndef COMMON_CLASSES_DEFORMATION_VOLUME_HLSL
+#define COMMON_CLASSES_DEFORMATION_VOLUME_HLSL
+static const uint DEFORMATION_SHAPE_SPHERE=0;
+static const uint DEFORMATION_SHAPE_BOX=1;
+static const uint DEFORMATION_SHAPE_CAPSULE=2;
+static const uint DEFORMATION_SHAPE_INFINITE=1000;
+static const uint DEFORMATION_OP_INFLATE=0;
+static const uint DEFORMATION_OP_SQUASH_STRETCH=1;
+static const uint DEFORMATION_OP_TRANSFORM=2;
+static const uint DEFORMATION_OP_SUCK=3;
+static const uint DEFORMATION_OP_PROJECT=4;
+static const uint DEFORMATION_NORMAL_ACCURATE=0;
+static const uint DEFORMATION_NORMAL_SMOOTH=1;
+static const uint DEFORMATION_NORMAL_PRESERVE=2;
+struct DeformationVolume{
+  float4 modelToVolume[3];
+  float4 volumeToModel[3];
+  float4 sizeRadius;
+  float4 amountFalloff;
+  float4 weightOperation;
+  float4 centerShape;
+  float4 operationTransform[3];
+  float Distance(float3 p,out float3 gradient){...}
+  float3 ProjectToSurface(float3 p,out float3x3 jacobian){...}
+  void ConstrainToShape(float3 p,inout float3 delta,inout float3x3 derivative){...}
+  void Evaluate(float3 localPosition,out float3 delta,out float3x3 derivative,out float distance){...}
+  float3 SampleDisplacement(float3 position){...}
+};
+#endif
+== sbox/classes/depth.slangh
+#ifndef DEPTH_HLSL
+#define DEPTH_HLSL
+Texture2D g_tDepthChain<Attribute("DepthChainDownsample");
+SrgbRead(false);
+>;
+struct Depth{
+  static float Get(float2 screenPosition){...}
+  static float Normalize(float depth){...}
+  static float GetNormalized(float2 screenPosition){...}
+  static float Linearize(float depth,float2 screenPosition=-1){...}
+  static float GetLinear(float2 screenPosition){...}
+  static float3 WorldPosition(float depth,float3 direction){...}
+  static float3 GetWorldPosition(float2 screenPosition){...}
+};
+#endif
+== sbox/classes/dynamic_reflections.slangh
+#ifndef DYNAMIC_REFLECTIONS_HLSL
+#define DYNAMIC_REFLECTIONS_HLSL
+struct DynamicReflections{
+  static float4 Sample(float2 ScreenPosition,float Roughness=0.0f){...}
+  static bool IsEnabled(){...}
+};
+#endif
+== sbox/classes/env_map.slangh
+#ifndef ENVIRONMENTMAPPING_HLSL
+#define ENVIRONMENTMAPPING_HLSL
+#include "sbox/environment_map.slangh"
+#include "sbox/light_binner.slangh"
+float3 CalcParallaxReflectionCubemapLocal(float3 vPositionWs,float3 vNormalWs,uint nEnvMap);
+struct EnvMap{
+  static float3 From(float3 WorldPosition,float4 PositionSs,float3 WorldNormal,float2 Roughness=0.0f){...}
+};
+float3 CubeMapBoxProjection(float3 vReflectionCubemapLocal,float3 vPositionCubemapLocal,float3 vBoxMins,float3 vBoxMaxs,float flClamp=0.0f){...}
+float3 CubeMapSphereProjection(float3 vReflectionCubemapLocal,float3 vPositionCubemapLocal,float3 vBoxMins,float3 vBoxMaxs){...}
+float3 CubeMapProjection(float3 vReflectionCubemapLocal,float3 vPositionCubemapLocal,uint nEnvMap){...}
+float3 CalcParallaxReflectionCubemapLocal(float3 vPositionWs,float3 vNormalWs,float2 vAnisotropy,float flRetroReflectivity,float3 vTangentUWs,float3 vTangentVWs,uint nEnvMap){...}
+float3 CalcParallaxReflectionCubemapLocal(float3 vPositionWs,float3 vNormalWs,uint nEnvMap){...}
+#endif
+== sbox/classes/fog.slangh
+#ifndef FOG_HLSL
+#define FOG_HLSL
+#include "sbox/system.slangh"
+#include "sbox/shading.slangh"
+#include "sbox/samplers.slangh"
+#include "sbox/math.slangh"
+#include "sbox/volumetric_fog.slangh"
+#include "sbox/classes/bindless.slangh"
+static const int FOG_OVERLAY_MOD2X=3;
+static const int FOG_OVERLAY_MULTIPLY=5;
+static const int FOG_OVERLAY_MOD_THEN_ADD=6;
+#include "sbox/view_environment.slangh"
+struct Fog{
+  static float CalculateCubemapAmount(float3 worldPosition,float3 ray){...}
+  static float CalculateCubemapOpacity(float3 worldPosition,float3 ray){...}
+  static float4 CalculateGradient(float3 worldPosition,float3 ray){...}
+  static bool GradientAffects(float3 worldPosition,float3 ray){...}
+  static float4 CalculateCubemap(float3 worldPosition,float3 ray){...}
+  static bool CubemapAffects(float3 worldPosition,float3 ray){...}
+  static void GetRay(float3 worldPosition,out float3 origin,out float3 ray){...}
+  static float CalculateDistanceOpacity(float3 ray){...}
+  static float CalculateHeightOpacity(float height){...}
+  static float CalculateOpacity(float3 origin,float3 ray){...}
+  static float3 SampleSkyColor(float3 direction,float distance,bool height=false){...}
+  static float4 Calculate(float3 worldPosition,bool sky=false){...}
+  static float GetWeight(){...}
+  static float3 Apply(float3 worldPosition,float3 color){...}
+  static float3 Apply(float3 worldPosition,float2 screenPosition,float3 color,float strength=1){...}
+  static float3 ApplySky(float3 worldPosition,float2 screenPosition,float3 color,float3 fallbackColor){...}
+  static float3 ApplySky(float3 worldPosition,float2 screenPosition,float3 color){...}
+  static float CalculateTransmittance(float3 worldPosition,bool cull){...}
+  static float VolumetricTransmittance(float3 worldPosition,float2 screenPosition){...}
+  static float Transmittance(float3 worldPosition){...}
+  static float Transmittance(float3 worldPosition,float2 screenPosition,float strength=1){...}
+  static float ModulationTransmittance(float3 worldPosition,float2 screenPosition,float strength=1){...}
+  static float OverlayLuminance(float3 color){...}
+  static float OverlaySaturation(float3 color){...}
+  static float3 OverlayChrominance(float3 color){...}
+  static float4 ApplyOverlayLayer(float4 fog,float4 color,int mode,bool volumetric){...}
+  static float4 ApplyOverlay(float3 worldPosition,float2 screenPosition,float4 color,int mode){...}
+};
+#endif
+== sbox/classes/forward_normals.slangh
+#ifndef NORMALS_HLSL
+#define NORMALS_HLSL
+#include "sbox/classes/bindless.slangh"
+#include "sbox/classes/depth.slangh"
+int NormalsTextureIndex<Attribute("NormalsTextureIndex");
+Default(-1);
+>;
+#if D_MSAA_NORMALS
+Texture2DMS<float4>g_tNormalsGBuffer<Attribute("NormalsGBuffer");
+>;
+#else
+Texture2D<float4>g_tNormalsGBuffer<Attribute("NormalsGBuffer");
+>;
+#endif
+struct Normals{
+  static float4 Load(int2 screenPos,uint msaaSampleIndex=0){...}
+  static float3 SampleFromDepth(int2 screenPos){...}
+  static float3 Decode(float2 encoded){...}
+  static float3 Sample(int2 screenPos,uint msaaSampleIndex=0){...}
+};
+struct Roughness{
+  static float Sample(int2 screenPos,uint msaaSampleIndex=0){...}
+};
+#endif
+== sbox/classes/light.slangh
+#ifndef LIGHT_HLSL
+#define LIGHT_HLSL
+#include "sbox/shadow.slangh"
+#include "sbox/light_binner.slangh"
+#include "sbox/classes/light_modulators.slangh"
+#include "sbox/light_probe_volume.slangh"
+#include "sbox/baked_lighting.slangh"
+struct StaticLightSample{
+  int BakedIndex;
+  float Strength;
+  static StaticLightSample From(int bakedIndex,float strength){...}
+  static StaticLightSample None(){...}
+  bool IsValid(){...}
+  BinnedLight GetLightData(){...}
+};
+#ifdef SBOX_SURFACE_PASSES_SLANGH
+bool UsesBakedLightingFromProbe<Attribute("UsesBakedLightingFromProbe");
+SpecializedConstant();
+>;
+#else
+bool UsesBakedLightingFromProbe<Attribute("UsesBakedLightingFromProbe");
+>;
+#endif
+struct ProbeLight{
+  static bool UsesProbes(){...}
+  static void Init(float3 vPositionWs,out int4 indices,out float4 strengths){...}
+  static StaticLightSample Sample(float3 vPositionWs,uint subIndex){...}
+};
+#ifdef SBOX_SURFACE_PASSES_SLANGH
+bool UsesBakedLightmaps<Attribute("UsesBakedLightmaps");
+SpecializedConstant();
+>;
+#else
+bool UsesBakedLightmaps<Attribute("UsesBakedLightmaps");
+>;
+#endif
+#define LightMap(a) Bindless::GetTexture2DArray( g_nLightmapTextureIndices[a] )
+#define DIRECTIONAL_LIGHTMAP_STRENGTH 1.0f
+#define DIRECTIONAL_LIGHTMAP_MINZ 0.05
+struct LightmappedLight{
+  static bool UsesLightmaps(){...}
+  static void Decode(float4 vIndexTexel,float4 vStrengthTexel,out int4 indices,out float4 strengths){...}
+  static void Init(float2 vLightMapUV,out int4 indices,out float4 strengths){...}
+  static StaticLightSample Sample(float2 vLightMapUV,uint subIndex){...}
+};
+struct StaticLight{
+  static uint Count(){...}
+  static StaticLightSample Sample(float3 vPositionWs,float2 vLightMapUV,uint subIndex){...}
+};
+struct LightShadow{
+  static float Sun(float3 vPositionWithOffsetWs,float3 vReceiverNormalWs,float4 vPositionSs){...}
+  static bool FromSunCascades(BinnedLight lightData){...}
+  static float Visibility(BinnedLight lightData,float3 vPositionWs,float3 vReceiverNormalWs,float2 vPositionSs,float flSunVisibility,bool bLocalShadows=true){...}
+};
+struct SunLight{
+  static BinnedLight Primary(){...}
+  static bool PrimaryListed(bool bBaked){...}
+  static uint Count(bool bBaked){...}
+};
+struct Light{
+  float3 Color;
+  float3 Direction;
+  float3 Position;
+  float Attenuation;
+  float Visibility;
+  BinnedLight LightData;
+  float3 GetLightCookie(float3 vPositionWs){...}
+  float3 GetLightColor(float3 vPositionWs){...}
+  float3 GetLightColor(float3 vPositionWs,bool bModulators){...}
+  float3 GetLightPosition(){...}
+  float3 GetLightDirection(float3 vPositionWs){...}
+  float GetLightAttenuation(float3 vPositionWs){...}
+  float Shadows(float3 vPositionWs,float4 vPositionSs,float3 vReceiverNormalWs){...}
+  float Shadows(float3 vPositionWs,float4 vPositionSs){...}
+  [mutating]void Init(float3 vPositionWs,BinnedLight lightData,float4 vPositionSs,float3 vReceiverNormalWs,bool bModulators){...}
+  [mutating]void Init(float3 vPositionWs,BinnedLight lightData,float4 vPositionSs,float3 vReceiverNormalWs){...}
+  [mutating]void Init(float3 vPositionWs,BinnedLight lightData,float4 vPositionSs){...}
+  static Light From(float3 vPositionWs,float4 vPositionSs,uint nLightIndex,float2 vLightMapUV,float3 vReceiverNormalWs){...}
+  static Light From(float3 vPositionWs,float4 vPositionSs,uint nLightIndex,float2 vLightMapUV=0.0f){...}
+  static uint Count(float4 vPositionSs){...}
+  static uint CountAll(float4 vPositionSs){...}
+};
+#endif
+== sbox/classes/light_modulators.slangh
+#ifndef LIGHT_MODULATORS_HLSL
+#define LIGHT_MODULATORS_HLSL
+#include "sbox/classes/bindless.slangh"
+#include "sbox/samplers.slangh"
+#include "sbox/view.slangh"
+struct LightModulatorRectangle{
+  float3 Origin;
+  int TextureIndex;
+  float3 U;
+  float HalfWidth;
+  float3 V;
+  float HalfHeight;
+  float3 Normal;
+  int TwoSided;
+  float3 Tint;
+  float MipLevel;
+  float DistanceFeather;
+  float DistanceMipBias;
+  float2 Tiling;
+  float2 Offset;
+  float2 ScrollSpeed;
+  float2 Rotation;
+  float Contrast;
+  float Brightness;
+  int BlendMode;
+  float Strength;
+  float EdgeFeather;
+  int Effect;
+  float4 EffectParameters;
+  int WorldSizedUVs;
+  int Infinite;
+};
+StructuredBuffer<LightModulatorRectangle>LightModulatorRectangles EXTERNAL_DESC_SET(t,g_viewSet,9);
+StructuredBuffer<uint>LightModulatorCandidates EXTERNAL_DESC_SET(t,g_viewSet,10);
+uint LightModulatorRectangleCount<Attribute("LightModulatorRectangleCount");
+Default(0);
+>;
+uint LightModulatorCandidateCount<Attribute("LightModulatorCandidateCount");
+Default(0);
+>;
+bool LightModulatorsDisabled<Attribute("LightModulatorsDisabled");
+Default(0);
+>;
+float LightModulatorSunCeiling<Attribute("LightModulatorSunCeiling");
+Default(1.0e30);
+>;
+int LightModulatorsEnabled<Attribute("LightModulators_Enabled");
+Default(0);
+SpecializedConstant();
+>;
+struct LightModulators{
+  static float4 SampleTexture(LightModulatorRectangle rect,float2 uv,float mip){...}
+  static float4 SampleEffect(LightModulatorRectangle rect,float2 uv,float mip){...}
+  static float3 Sample(uint index,float3 position,float3 toLight,float distanceToLight){...}
+  static bool Active(){...}
+  static float3 Evaluate(float3 position,float3 toLight,float distanceToLight,uint first,uint count){...}
+  static float3 EvaluateSun(float3 position,float3 toLight){...}
+};
+#endif
+== sbox/classes/math.slangh
+#ifndef COMMON_CLASSES_MATH_MATH_HLSL
+#define COMMON_CLASSES_MATH_MATH_HLSL
+#include "sbox/classes/math/plane.slangh"
+#include "sbox/classes/math/aabb.slangh"
+#include "sbox/classes/math/frustum.slangh"
+#endif
+== sbox/classes/math/aabb.slangh
+#ifndef COMMON_CLASSES_MATH_AABB_HLSL
+#define COMMON_CLASSES_MATH_AABB_HLSL
+#include "sbox/classes/math/plane.slangh"
+struct AABB{
+  float3 Min;
+  float3 Max;
+  static AABB FromMinMax(float3 minValue,float3 maxValue){...}
+  static AABB FromCenterExtents(float3 center,float3 extents){...}
+  float3 Center(){...}
+  float3 Extents(){...}
+  bool ContainsPoint(float3 position){...}
+  bool OutsidePlane(Plane plane){...}
+  AABB Expand(float amount){...}
+  float3 ClosestPoint(float3 position){...}
+  float DistanceSq(float3 position){...}
+};
+#endif
+== sbox/classes/math/frustum.slangh
+#ifndef COMMON_CLASSES_MATH_FRUSTUM_HLSL
+#define COMMON_CLASSES_MATH_FRUSTUM_HLSL
+#include "sbox/view.slangh"
+#include "sbox/classes/math/plane.slangh"
+struct Frustum{
+  Plane Planes[6];
+  static Frustum FromClusterTile(uint2 tileCoord,float2 depthRange,float2 invTileCount){...}
+  bool PointInside(float3 p){...}
+  bool SphereInside(float3 center,float radius){...}
+  bool ConeInside(float3 apex,float3 dir,float3 up,float height,float outerCos){...}
+  bool AABBInside(float3 mins,float3 maxs,float4x3 worldToLocal){...}
+};
+#endif
+== sbox/classes/math/plane.slangh
+#ifndef COMMON_CLASSES_MATH_PLANE_HLSL
+#define COMMON_CLASSES_MATH_PLANE_HLSL
+#include "sbox/view.slangh"
+struct Plane{
+  float3 Normal;
+  float Distance;
+  static Plane FromPoints(float3 p0,float3 p1,float3 p2){...}
+  static Plane From(float3 p0,float3 p1,float3 p2){...}
+  static Plane FromNormal(float3 normal,float distance){...}
+  float SignedDistance(float3 p){...}
+  bool PointOutside(float3 p){...}
+  bool SphereOutside(float3 centre,float radius){...}
+  Plane TransformToLocal(float4x3 worldToLocal){...}
+  bool AABBOutside(float3 aabbMin,float3 aabbMax){...}
+  bool AABBOutside(float3 aabbMin,float3 aabbMax,float4x3 worldToLocal){...}
+  bool ConeOutside(float3 apex,float3 direction,float3 up,float height,float outerConeCosine){...}
+};
+#endif
+== sbox/classes/motion.slangh
+#ifndef MOTION_HLSL
+#define MOTION_HLSL
+#include "sbox/samplers.slangh"
+Texture2D g_tObjectMotion<Attribute("BorealisObjectMotion");
+SrgbRead(false);
+>;
+int g_nObjectMotion<Attribute("BorealisObjectMotionOn");
+Default(0);
+>;
+struct Motion{
+  static float3 GetFromWorldPosition(float3 worldPosition){...}
+  static float3 Get(float2 screenPosition){...}
+  static float4 TemporalFilter(uint2 vPositionSs,Texture2D tCurrent,Texture2D tPrev,float flBlendWeight=0.9f){...}
+};
+#endif
+== sbox/classes/normals.slangh
+#ifndef NORMALS_HLSL
+#define NORMALS_HLSL
+#include "sbox/gbuffer.slangh"
+#include "sbox/classes/bindless.slangh"
+#include "sbox/classes/depth.slangh"
+int NormalsTextureIndex<Attribute("NormalsTextureIndex");
+Default(-1);
+>;
+#if defined( D_MSAA_NORMALS )
+#if D_MSAA_NORMALS
+Texture2DMS<float4>g_tNormalsGBuffer<Attribute("NormalsGBuffer");
+>;
+#else
+Texture2D<float4>g_tNormalsGBuffer<Attribute("NormalsGBuffer");
+>;
+#endif
+#endif
+struct Normals{
+  static float4 Load(int2 screenPos,uint msaaSampleIndex=0){...}
+  static float3 SampleFromDepth(int2 screenPos){...}
+  static float3 Sample(int2 screenPos,uint msaaSampleIndex=0){...}
+};
+struct Roughness{
+  static float Sample(int2 screenPos,uint msaaSampleIndex=0){...}
+};
+#endif
+== sbox/classes/screen_space_ambient_occlusion.slangh
+#ifndef AMBIENTOCCLUSION_HLSL
+#define AMBIENTOCCLUSION_HLSL
+#include "sbox/utils/msaa.slangh"
+struct ScreenSpaceAmbientOcclusion{
+  static float Sample(float4 ScreenPosition){...}
+};
+#endif
+== sbox/classes/screen_space_trace.slangh
+#ifndef SCREEN_SPACE_TRACE_HLSL
+#define SCREEN_SPACE_TRACE_HLSL
+#include "sbox/classes/depth.slangh"
+#include "sbox/classes/normals.slangh"
+struct TraceResult{
+  float2 HitUv;
+  float Confidence;
+};
+struct ScreenSpace{
+  static float CellExit(float2 position,float2 direction,float cellSize){...}
+  static TraceResult Trace(float3 positionWs,float3 directionWs,uint maxSteps=64){...}
+};
+#endif
+== sbox/classes/sheet.slangh
+#ifndef SHEET_HLSL
+#define SHEET_HLSL
+#include "sbox/sheet.slangh"
+#include "sbox/view_environment.slangh"
+#include "sbox/classes/bindless.slangh"
+#define g_SheetTexture g_bindless_Texture2D[ g_vViewLookupIndices.x ]
+struct Sheet{
+  static bool Blended(in float4 data,in float sequence,in float time,in float2 uv,out float2 a,out float2 b,out float blend){...}
+  static float2 Single(float4 data,float sequence,float time,in float2 uv){...}
+};
+#endif
+== sbox/classes/tools_vis.slangh
+#ifndef TOOLVIS_HLSL
+#define TOOLVIS_HLSL
+#include "sbox/ambient_cube.slangh"
+#include "sbox/brdf.slangh"
+#include "sbox/light_binner.slangh"
+#ifdef S_MODE_TOOLS_VIS
+#error "Don't define S_MODE_TOOLS_VIS in your shader anymore. Remove ToolsVis() MODE and StaticCombo, it's all handled better now."
+#endif
+enum ToolsVisModes{
+  Fullbright=1,DiffuseLighting=2,SpecularLighting=3,TransmissiveLighting=4,LightingComplexity=5,ShowUVs=6,IndexedLightingCount=7,Albedo=10,Reflectivity=11,Roughness=12,Reflectance=13,DiffuseAmbientOcclusion=14,SpecularAmbientOcclusion=15,ShaderIdColor=16,CubemapReflections=17,NormalTs=20,NormalWs=21,TangentUWs=22,TangentVWs=23,BentNormalWs=25,GeometricRoughness=30,Curvature=31,EyeAndMouthMask=32,Wrinkle=33,TiledRenderingColors=50,TiledRenderingShadingComplexity=51,ObjectFlatOverlayColor=60,TextureMipUsage=70
+};
+int ToolsVisMode<Attribute("ToolsVisMode");
+Default(0);
+SpecializedConstant();
+>;
+float3 FlatOverlayColor<Attribute("FlatOverlayColor");
+Default3(1.0,0.0,1.0);
+>;
+float4 ShaderIDColor<Source(ShaderIDColor);
+>;
+float4 ShadingComplexity<Source(ShadingComplexity);
+>;
+struct ToolsVis{
+  float3 DiffuseLighting;
+  float3 SpecularLighting;
+  float3 IndirectDiffuseLighting;
+  float3 IndirectSpecularLighting;
+  float3 TransmissiveLighting;
+  static ToolsVis Init(inout float4 vColor,float3 DiffuseLighting,float3 SpecularLighting,float3 IndirectDiffuseLighting,float3 IndirectSpecularLighting,float3 TransmissiveLighting){...}
+  static bool WantsToolsVis(){...}
+  void HandleFlatOverlayColor(float3 vAlbedo,inout float4 vColor){...}
+  void HandleFullbright(inout float4 vColor,float3 vAlbedo,float3 vPositionWs,float3 vNormalWs){...}
+  void HandleDiffuseLighting(inout float4 vColor){...}
+  void HandleSpecularLighting(inout float4 vColor){...}
+  void HandleTransmissiveLighting(inout float4 vColor){...}
+  void HandleLightingComplexity(inout float4 vColor,uint nNumLights){...}
+  void HandleClusterOverflow(inout float4 vColor,ClusterRange lightRange,ClusterRange envRange,float4 PositionSs){...}
+  void HandleLightingComplexity(inout float4 vColor,float3 WorldPosition,float4 PositionSs,float3 Normal){...}
+  void HandleAlbedo(inout float4 vColor,float3 vAlbedo){...}
+  void HandleReflectivity(inout float4 vColor,float3 vAlbedo){...}
+  void HandleRoughness(inout float4 vColor,float2 vRoughness){...}
+  void HandleReflectance(inout float4 vColor,float3 vReflectance){...}
+  void HandleDiffuseAmbientOcclusion(inout float4 vColor,float3 vDiffuseAmbientOcclusion){...}
+  void HandleSpecularAmbientOcclusion(inout float4 vColor,float3 vSpecularAmbientOcclusion){...}
+  void HandleShaderIDColor(inout float4 vColor){...}
+  void HandleCubemapReflections(inout float4 vColor,float3 WorldPosition,float4 PositionSs,float3 WorldNormal){...}
+  void HandleNormalTs(inout float4 vColor,float3 vNormalTs){...}
+  void HandleNormalWs(inout float4 vColor,float3 vNormalWs){...}
+  void HandleTangentUWs(inout float4 vColor,float3 vTangentWs){...}
+  void HandleTangentVWs(inout float4 vColor,float3 vTangentWs){...}
+  void HandleBentNormalWs(inout float4 vColor,float3 vBentNormalWs){...}
+  void HandleGeometricRoughness(inout float4 vColor,float3 vGeometricNormalWs){...}
+  void HandleCurvature(inout float4 vColor,float flCurvature){...}
+  static void HandleEyeAndMouthMask(inout float4 vColor,float flEyeAndMouthMask){...}
+  void HandleWrinkle(inout float4 vColor,float flWrinkle){...}
+  void HandleTiledRenderingColors(inout float4 vColor,float3 vAlbedo,float4 PositionSs){...}
+  void ShadingComplexity(inout float4 vColor,float4 vComplexity){...}
+  void ShowUVs(inout float4 vColor,float3 vAlbedo,Texture2D tex,float2 flUVs){...}
+  void ShowMipUtilization(inout float4 vColor,float3 vAlbedo,Texture2D tex,float2 flUVs){...}
+};
+#endif
+== sbox/common_features.slangh
+#include "sbox/features.slangh"
+Feature(F_TEXTURE_FILTERING,0..4(0="Anisotropic",1="Bilinear",2="Trilinear",3="Point Sample",4="Nearest Neighbour"),"Texture Filtering");
+Feature(F_ADDITIVE_BLEND,0..1,"Blending");
+== sbox/common_pixel_input.slangh
+#if ( PROGRAM == VFX_PROGRAM_PS )
+float3 vPositionWithOffsetWs:TEXCOORD0;
+property float3 vPositionWs{...}
+#else
+float3 vPositionWs:TEXCOORD0;
+property float3 vPositionWithOffsetWs{...}
+#endif
+float3 vNormalWs:TEXCOORD1;
+float4 vTextureCoords:TEXCOORD2;
+float4 vVertexColor:TEXCOORD4;
+#if ( PS_INPUT_HAS_TANGENT_BASIS )
+float3 vTangentUWs:TEXCOORD6;
+float3 vTangentVWs:TEXCOORD7;
+#endif
+#if ( S_USE_PER_VERTEX_CURVATURE )
+float flSSSCurvature:TEXCOORD11;
+#endif
+centroid float2 vLightmapUV:TEXCOORD3;
+#if ( PROGRAM != VFX_PROGRAM_PS )
+float4 vPositionPs:SV_Position;
+property float4 vPositionSs{...}
+property bool face{...}
+#else
+float4 vPositionSs:SV_Position;
+property float4 vPositionPs{...}
+bool face:SV_IsFrontFace;
+#endif
+#ifndef COMMON_PS_INPUT_DEFINED
+#define COMMON_PS_INPUT_DEFINED
+#endif
+== sbox/common_vertex_input.slangh
+float3 vPositionOs:POSITION<Semantic(PosXyz);
+>;
+float2 vTexCoord:TEXCOORD0<Semantic(LowPrecisionUv);
+>;
+float2 vTexCoord2:TEXCOORD1<Semantic(LowPrecisionUv1);
+>;
+float4 vNormalOs:NORMAL<Semantic(OptionallyCompressedTangentFrame);
+>;
+#if ( VS_INPUT_HAS_TANGENT_BASIS )
+float4 vTangentUOs_flTangentVSign:TANGENT<Semantic(TangentU_SignV);
+>;
+#endif
+#if ( S_USE_PER_VERTEX_CURVATURE )
+float flSSSCurvature:TEXCOORD2<Semantic(Curvature);
+>;
+#endif
+#if ( D_CS_VERTEX_ANIMATION )
+float4 vBlendWeight:BLENDWEIGHT<Semantic(BlendWeight);
+>;
+float nVertexIndex:TEXCOORD14<Semantic(MorphIndex);
+>;
+float nVertexCacheIndex:TEXCOORD15<Semantic(MorphIndex);
+>;
+#endif
+uint nInstanceTransformID:TEXCOORD13<Semantic(InstanceTransformUv);
+>;
+uint nBoneIndex:BLENDINDICES<Semantic(BlendIndices);
+>;
+#if ( D_BAKED_LIGHTING_FROM_LIGHTMAP )
+float2 vLightmapUV:TEXCOORD3<Semantic(LightmapUV);
+>;
+#endif
+#ifndef COMMON_VS_INPUT_DEFINED
+#define COMMON_VS_INPUT_DEFINED
+#endif
+#ifndef SHARED_STANDARD_VS_INPUT_DEFINED
+#define SHARED_STANDARD_VS_INPUT_DEFINED
+#endif
+== sbox/ddgi.slangh
+#ifndef DDGI_HLSL
+#define DDGI_HLSL
+#include "sbox/view.slangh"
+#include "sbox/classes/bindless.slangh"
+struct DDGIVolume{
+  float4x4 WorldToProbeTransform;
+  float3 BBoxMin;
+  float3 BBoxMax;
+  float NormalBias;
+  float3 ProbeSpacing;
+  float ProbeCellDiagonal;
+  float3 ReciprocalSpacing;
+  int IrradianceTextureIndex;
+  float3 ReciprocalCountsMinusOne;
+  int DistanceTextureIndex;
+  int3 ProbeCounts;
+  int RelocationTextureIndex;
+  int BakeVersion;
+  float4x4 ProbeToWorldTransform;
+  float ViewBias;
+  float RuntimeContrast;
+  float RuntimeSaturation;
+  float RuntimeIntensity;
+  float3 RuntimeTint;
+  float BlendDistance;
+  bool IsValid(){...}
+  float3 ToProbeSpace(float3 positionWs){...}
+  float GetBlendWeight(float3 positionWs){...}
+};
+StructuredBuffer<DDGIVolume>DDGIVolumes EXTERNAL_DESC_SET(t,g_viewSet,8);
+uint DDGIVolumeCount<Attribute("DDGI_VolumeCount");
+>;
+int DDGIEnabled<Attribute("DDGI_Enabled");
+Default(0);
+SpecializedConstant();
+>;
+#define DDGISampler g_sBilinearClamp
+#define DDGI_IRRADIANCE_OCT_RESOLUTION 8
+#define DDGI_DISTANCE_OCT_RESOLUTION 16
+struct DDGI{
+  static uint TileSize(uint resolution){...}
+  static uint2 BaseCoordinate(uint2 probeXY,uint resolution){...}
+  static float2 TexelToOctahedralCoord(uint2 texelIdx,uint octResolution){...}
+  static float2 OctahedralCoordToTexel(float2 octNormalized,uint octResolution){...}
+  static float3 GetSurfaceBias(float3 surfaceNormal,float3 cameraDirection,DDGIVolume volume){...}
+  static float3 OctahedralDecode(float2 octCoord){...}
+  static float2 OctahedralEncode(float3 direction){...}
+  static float3 GetProbeRelocationOffset(in DDGIVolume volume,int3 probeIndex,out bool outActive){...}
+  static float4 SampleProbeOctahedral(in DDGIVolume volume,Texture3D tex,int3 probeIndex,float3 direction,uint octResolution){...}
+  static float3 SampleProbeIrradiance(in DDGIVolume volume,Texture3D irradianceTex,int3 probeIndex,float3 direction){...}
+  static float2 SampleProbeDistance(in DDGIVolume volume,Texture3D distanceTex,int3 probeIndex,float3 direction,float maxDistance){...}
+  static float ComputeVisibility(float distanceToSample,float2 meanVariance,bool corrected){...}
+  static bool IsEnabled(){...}
+  static float3 Evaluate(DDGIVolume volume,float3 positionWs,float3 normalWs,float3 cameraDirection=float3(0,0,0)){...}
+  static float4 EvaluateVolumes(float3 positionWs,float3 normalWs,float3 cameraDirection=float3(0,0,0)){...}
+};
+#endif
+== sbox/descriptor_sets.slangh
+#ifndef DESCRIPTOR_SET_SUPPORT_FXC
+#define DESCRIPTOR_SET_SUPPORT_FXC
+#if defined( VULKAN )
+#define EXTERNAL_DESC_SET( regType, set_slot, reg ) : register( TOKENPASTE2( regType, reg ), TOKENPASTE2( space, set_slot ) )
+#define BEGIN_PUSH_CONSTANT( name ) struct TOKENPASTE2( name, _t )
+#define END_PUSH_CONSTANT( name ) [[vk::push_constant]] TOKENPASTE2( name, _t ) name;
+#define PUSH_CONSTANT( name, member ) name.member
+#define CreateTextureCubeWithoutSampler( name ) TextureCube name
+#else
+#define EXTERNAL_DESC_SET( regType, set_slot, reg )
+#define BEGIN_PUSH_CONSTANT( name ) cbuffer name
+#define END_PUSH_CONSTANT( name )
+#define PUSH_CONSTANT( name, member ) member
+#define CreateTextureCubeWithoutSampler( name ) CreateTextureCube( name )
+#endif
+#define SBOX_SAMPLE_WITH( method, tex, sampler, coords ) tex.method( sampler, coords )
+#define SBOX_SAMPLE_WITH_1( method, tex, sampler, coords, a ) tex.method( sampler, coords, a )
+#define Tex2DS( tex, sampler, uv ) SBOX_SAMPLE_WITH( Sample, tex, sampler, ( uv ).xy )
+#define Tex2DLevelS( tex, sampler, uv, flLevel ) SBOX_SAMPLE_WITH_1( SampleLevel, tex, sampler, ( uv ).xy, flLevel )
+#define Tex2DLevelWithOffsetS( result, tex, sampler, uv, flLevel, flXOfs, flYOfs, flInvTexWidth, flInvTexHeight ) { result = tex.SampleLevel( sampler, ( uv ).xy, flLevel, int2( flXOfs, flYOfs ) ); }
+#define Tex2DCmpLevelZeroS( tex, sampler, uv, flCmp ) ( SBOX_SAMPLE_WITH_1( SampleCmpLevelZero, tex, sampler, ( uv ).xy, flCmp ).x )
+#define Tex2DArrayS( tex, sampler, uv ) SBOX_SAMPLE_WITH( Sample, tex, sampler, ( uv ).xyz )
+#define Tex2DArrayLevelS( tex, sampler, uv, flLevel ) SBOX_SAMPLE_WITH_1( SampleLevel, tex, sampler, ( uv ).xyz, flLevel )
+#define Tex3DS( tex, sampler, uv ) SBOX_SAMPLE_WITH( Sample, tex, sampler, ( uv ).xyz )
+#define Tex3DLevelS( tex, sampler, uv, flLevel ) SBOX_SAMPLE_WITH_1( SampleLevel, tex, sampler, ( uv ).xyz, flLevel )
+#define TexCubeS( tex, sampler, uv ) SBOX_SAMPLE_WITH( Sample, tex, sampler, ( uv ).xyz )
+#define PassToArgTexture2DS( name, sampler ) sampler, name
+#define PassToArgTexture2DCmpS( name, sampler ) sampler, name
+#endif
+== sbox/detail_texture.slangh
+#ifndef VR_DETAIL_TEXTURE_FXC
+#define VR_DETAIL_TEXTURE_FXC
+#include "sbox/math.slangh"
+float2 g_vDetailTexCoordScale<Default2(1.0,1.0);
+UiGroup("Detail Texture,80/30");
+>;
+float g_flDetailTexCoordRotation<Default(0.0);
+Range(0.0,360.0);
+UiGroup("Detail Texture,80/35");
+>;
+float2 g_vDetailTexCoordOffset<Default2(0.0,0.0);
+Range2(-1.0,-1.0,1.0,1.0);
+UiGroup("Detail Texture,80/40");
+>;
+static const float PI=3.14159265359f;
+float2 ComputeDetailTexCoordOffset(float2 off,float2 sc,float rotDegrees){...}
+float4 ComputeDetailTexCoordXform(float2 sc,float rotDegrees){...}
+float g_flDetailNormalStrength<Default(1.0);
+Range(0.0,1.0);
+UiGroup("Detail Texture,80/15");
+>;
+float2 CalculateDetailTextureCoordinates(float2 uv){...}
+float3 ApplyDetailNormal(float3 vNormalTs,float3 vDetailNormalTs,float flDetailMask){...}
+float3 PhotoshopOverlay(float3 vAlbedo,float3 vDetailTexel,float flDetailMask){...}
+#endif
+== sbox/encoding.slangh
+#ifndef SBOX_ENCODING_SLANGH
+#define SBOX_ENCODING_SLANGH
+#include "sbox/math.slangh"
+#ifndef ENCODED_NORMALS_FXC
+#define ENCODED_NORMALS_FXC
+float2 EncodeNormal2D(float3 n){...}
+float3 DecodeNormal2D(float2 encoded){...}
+float3 EncodeNormal(float3 n){...}
+float3 Quantize255(float3 v){...}
+float3 EncodeNormalSlow(float3 n){...}
+#endif
+#ifndef __OCTOHEDRAL_ENCODING_FXC__
+#define __OCTOHEDRAL_ENCODING_FXC__
+float2 OctohedralWrap(float2 v){...}
+float2 OctohedralEncode(float3 n){...}
+float3 OctohedralDecode(float2 f){...}
+float EncodeDiamond(float2 p){...}
+float2 DecodeDiamond(float p){...}
+float EncodeTangentDiamond(float3 normal,float3 tangent){...}
+float3 DecodeTangentDiamond(float3 normal,float diamond){...}
+static const uint kFrameAngleBits=11;
+static const uint kFrameOctahedralBits=10;
+void DecodeNormalTangentRotation_10_10_11(uint encoded,out float3 normal,out float4 tangentAndSign){...}
+uint EncodeNormal_10_10_11(float3 n){...}
+#endif
+#endif
+== sbox/environment_map.slangh
+#ifndef VR_ENVIRONMENT_MAP_FXC
+#define VR_ENVIRONMENT_MAP_FXC
+#include "sbox/system.slangh"
+#include "sbox/math.slangh"
+#include "sbox/samplers.slangh"
+#include "sbox/classes/bindless.slangh"
+float EnvMapNumLevels(TextureCube tEnvMap){...}
+float EnvMapNumLevels(uint nEnvMap){...}
+float4 SampleEnvMapLevel(float3 vReflectionDirWs,float flLevel,TextureCube tEnvMap){...}
+float4 SampleEnvMapLevel(float3 vReflectionDirWs,float flLevel,uint nEnvMap){...}
+float4 EnvMapNormalizationSH(uint nEnvMap){...}
+float4x3 EnvMapWorldToLocal(uint nEnvMap){...}
+float3 EnvMapBoxMins(uint nEnvMap){...}
+float3 EnvMapBoxMaxs(uint nEnvMap){...}
+float3 EnvMapColor(uint nEnvMap){...}
+float EnvMapFeathering(uint nEnvMap){...}
+uint EnvMapProjection(uint nEnvMap){...}
+struct EnvMapBlend{
+  float Distance;
+  float Feathering;
+  static EnvMapBlend At(uint nEnvMap,float3 vPositionLocal){...}
+  bool Reaches(){...}
+  float Coverage(){...}
+  bool Cover(inout float flCovered){...}
+};
+float3 SampleEnvironmentMapLevel(float3 vReflectionDirWs,float flLevel,uint nEnvMap){...}
+TextureCube EnvMapTexture(dynamic_uniform UniformIndex nEnvMap){...}
+#if STAGE_HAS_WAVES
+#define ClusterEnvMapTexture( nEnvMap ) EnvMapTexture( asDynamicUniform( UniformIndex( nEnvMap ) ) )
+#else
+#define ClusterEnvMapTexture( nEnvMap ) Bindless::GetTextureCube( (int)BinnedEnvMapBuffer[nEnvMap].GetCubemapIndex() )
+#endif
+float3 SampleEnvironmentMapLevel(float3 vReflectionDirWs,float flLevel,uint nEnvMap,TextureCube tEnvMap){...}
+#endif
+== sbox/envmap_filtering.slangh
+#ifndef ENVMAP_FILTERING_H
+#define ENVMAP_FILTERING_H
+TextureCube<float4>Source<Attribute("Source");
+>;
+RWTexture2DArray<float4>Destination1<Attribute("Destination1");
+>;
+RWTexture2DArray<float4>Destination2<Attribute("Destination2");
+>;
+RWTexture2DArray<float4>Destination3<Attribute("Destination3");
+>;
+RWTexture2DArray<float4>Destination4<Attribute("Destination4");
+>;
+RWTexture2DArray<float4>Destination5<Attribute("Destination5");
+>;
+RWTexture2DArray<float4>Destination6<Attribute("Destination6");
+>;
+SamplerState LinearSampler<Filter(BILINEAR);
+>;
+uint BaseResolution<Attribute("BaseResolution");
+>;
+#if D_QUALITY == 0
+#include "sbox/thirdparty/envmap/coeffs_16_taps.slangh"
+#elif D_QUALITY == 1
+#include "sbox/thirdparty/envmap/coeffs_32_taps.slangh"
+#endif
+#define NUM_MIPS 7
+float4 GetCoeff(int mip_level,int axis,int iSuperTap,int j){...}
+void get_dir(out float3 dir,in float2 uv,in int face){...}
+float3 SampleEnvironmentMapLevel(float3 vReflectionDirWs,float flLevel=0.0f){...}
+float GetComponent(float3 v,int i){...}
+void AdjustIdAndMipLevel(inout int3 id,inout int mip_level){...}
+void StoreEnvironmentMap(int3 id,int mip_level,float4 color){...}
+void FilterCubemapFast(uint3 DispatchThreadID){...}
+TextureCube DownsampleInput<Attribute("DownsampleInput");
+>;
+RWTexture2DArray<float4>DownsampleOutput<Attribute("DownsampleOutput");
+>;
+int Size<Attribute("Size");
+>;
+void get_dir_0(out float3 dir,in float u,in float v){...}
+void get_dir_1(out float3 dir,in float u,in float v){...}
+void get_dir_2(out float3 dir,in float u,in float v){...}
+void get_dir_3(out float3 dir,in float u,in float v){...}
+void get_dir_4(out float3 dir,in float u,in float v){...}
+void get_dir_5(out float3 dir,in float u,in float v){...}
+void get_dir(out float3 dir,in float u,in float v,in int face){...}
+float calcWeight(float u,float v){...}
+void DownsampleCubemap(uint3 id){...}
+#endif
+== sbox/features.slangh
+Feature(F_DO_NOT_CAST_SHADOWS,0..1,"Rendering");
+Feature(F_RENDER_BACKFACES,0..1,"Rendering");
+Feature(F_MORPH_SUPPORTED,0..1,"Animation");
+== sbox/ffd.slangh
+#ifndef FFD_FXC
+#define FFD_FXC
+#if !defined( SBOX_PASS_SLANGH ) || ( PROGRAM != VFX_PROGRAM_PS )
+DynamicCombo(D_FREEFORM_DEFORMATION,0..1,Sys(ALL));
+#if ( D_FREEFORM_DEFORMATION )
+cbuffer FFDTransforms_t{
+  float4x4 g_FFDBaseTransform;
+  float4x4 g_FFDTransform0;
+  float4x4 g_FFDTransform1;
+  float4x4 g_FFDTransform2;
+  float4x4 g_FFDTransform3;
+};
+#endif
+struct DeformationParameters_t{
+  float4 vWeight;
+  float2 vScaleFactor;
+};
+DeformationParameters_t ComputeDeformationWeight(float3 vPositionOs){...}
+#if ( D_FREEFORM_DEFORMATION )
+float3 ComputeFFDCornerTransform(float3 vPosition,float4x4 baseTransform,float flForwardScale,float flLeftScale,float2 vScaleFactor,float2 vCornerOffset){...}
+#endif
+float3 ComputeDeformedPosition(float3 vPositionOs,DeformationParameters_t params){...}
+float4x4 ComputeFFDVectorTransform(float4x4 baseTransform,float flForwardScale,float flLeftScale,float2 vScaleFactor){...}
+float3 ComputeDeformedVector(float3 vNormalOs,DeformationParameters_t params){...}
+#endif
+#endif
+== sbox/final_combiner.slangh
+#ifndef VR_COMMON_PS_CODE_FXC
+#define VR_COMMON_PS_CODE_FXC
+#include "sbox/math.slangh"
+#include "sbox/encoding.slangh"
+#include "sbox/classes/fog.slangh"
+#include "sbox/lighting.slangh"
+#include "sbox/volumetric_fog.slangh"
+#if ( S_UNLIT )
+BoolAttribute(unlit,true);
+#else
+#ifndef NEEDS_LIGHT_PROBE
+#define NEEDS_LIGHT_PROBE true
+#endif
+BoolAttribute(NeedsLightProbe,NEEDS_LIGHT_PROBE);
+#endif
+bool g_bFogEnabled<Default(1.0f);
+UiType(CheckBox);
+UiGroup("Fog,300");
+>;
+#if !defined( STENCIL_ALREADY_SET )
+RenderState(StencilEnable,true);
+RenderState(StencilPassOp,KEEP);
+RenderState(StencilFunc,NOT_EQUAL);
+RenderState(StencilRef,3);
+RenderState(StencilReadMask,1);
+RenderState(StencilWriteMask,254);
+#if defined( MATERIAL_CONTROLLED_BACKFACES )
+RenderState(BackStencilPassOp,KEEP);
+RenderState(BackStencilFunc,F_RENDER_BACKFACES?NOT_EQUAL:ALWAYS);
+#elif ( S_RENDER_BACKFACES )
+RenderState(BackStencilPassOp,KEEP);
+RenderState(BackStencilFunc,NOT_EQUAL);
+#endif
+#endif
+#if !defined( DEPTH_STATE_ALREADY_SET )
+#define DEPTH_STATE_ALREADY_SET
+RenderState(DepthEnable,true);
+RenderState(DepthWriteEnable,true);
+RenderState(DepthFunc,GREATER_EQUAL);
+#endif
+#if !defined( CULL_MODE_ALREADY_SET )
+#if defined( MATERIAL_CONTROLLED_BACKFACES )
+RenderState(CullMode,F_RENDER_BACKFACES?NONE:DEFAULT);
+#elif ( S_RENDER_BACKFACES )
+RenderState(CullMode,NONE);
+#endif
+#endif
+FinalCombinerInput_t PS_InitFinalCombiner(){...}
+#ifdef COMMON_PS_INPUT_DEFINED
+float3 PS_SboxFacingNormalWs(const PS_INPUT i){...}
+float PS_SboxCurvature(const PS_INPUT i){...}
+FinalCombinerInput_t PS_CommonProcessing(const PS_INPUT i){...}
+#if ( PS_INPUT_HAS_TANGENT_BASIS )
+void PS_CommonTransformNormal(const PS_INPUT i,inout FinalCombinerInput_t f,float3 vNormalTs){...}
+#endif
+#endif
+struct PS_OUTPUT{
+  float4 vColor:SV_Target0;
+};
+float PS_SboxLeastVisibility(float flMaterial,float flBaked,LightingTerms_t lightingTerms){...}
+float3 CalculateDiffuseAmbientOcclusion(FinalCombinerInput_t f,LightingTerms_t lightingTerms){...}
+float3 CalculateSpecularAmbientOcclusion(FinalCombinerInput_t f,LightingTerms_t lightingTerms){...}
+FinalCombinerInput_t CalculateDiffuseAndSpecularFromAlbedoAndMetalness(FinalCombinerInput_t f,float3 vAlbedo,float flMetalness){...}
+#if ( S_ANISOTROPIC_GLOSS )
+void PS_SboxPrepareAnisotropy(inout FinalCombinerInput_t f){...}
+#endif
+void PS_SboxOccludeLighting(FinalCombinerInput_t f,inout LightingTerms_t lightingTerms){...}
+PS_OUTPUT PS_FinalCombinerDoLighting(FinalCombinerInput_t f,inout LightingTerms_t lightingTerms){...}
+void PS_SboxToolsVis(FinalCombinerInput_t f,LightingTerms_t lightingTerms,inout float4 vColor){...}
+PS_OUTPUT PS_FinalCombinerDoPostProcessing(FinalCombinerInput_t f,LightingTerms_t lightingTerms,PS_OUTPUT o){...}
+PS_OUTPUT PS_FinalCombiner(FinalCombinerInput_t f){...}
+#endif
+== sbox/gbuffer.slangh
+#ifndef GBUFFER_H
+#define GBUFFER_H
+StaticCombo(S_MODE_DEPTH,0..1,Sys(ALL));
+struct DepthNormals{
+  static float4 Output(float3 normal,float roughness=1.0f,float opacity=1.0f){...}
+  static bool WantsDepthNormals(){...}
+};
+#endif
+== sbox/hud/sdf.slangh
+#ifndef HUD_SDF_HLSLI
+#define HUD_SDF_HLSLI
+float SdfLine(float2 coord,float2 a,float2 b){...}
+float SdfBox(float2 coord,float2 size){...}
+float2 InverseLerp(float2 a,float2 b,float2 v){...}
+float2 Remap(float2 iMin,float2 iMax,float2 oMin,float2 oMax,float2 v){...}
+#endif
+== sbox/instancing.slangh
+#ifndef INSTANCING_FXC
+#define INSTANCING_FXC
+#if !defined( SBOX_PASS_SLANGH ) || ( PROGRAM != VFX_PROGRAM_PS )
+#include "sbox/system.slangh"
+#include "sbox/view.slangh"
+#include "sbox/transform.slangh"
+DynamicCombo(D_CS_VERTEX_ANIMATION,0..1,Sys(PC));
+struct ExtraShaderData_t{
+  float4 vTint;
+  uint nVertexCacheOffset;
+  uint nBlendWeightCount;
+};
+float3x4 GetTransformMatrix(uint nTransformIndexID,uint nBlendIndex=0){...}
+ExtraShaderData_t GetExtraPerInstanceShaderData(uint nTransformIndexID){...}
+#endif
+#endif
+== sbox/light_binner.slangh
+#ifndef LIGHTBINNER_HLSL
+#define LIGHTBINNER_HLSL
+#include "sbox/view.slangh"
+#include "sbox/classes/bindless.slangh"
+#include "sbox/math.slangh"
+#include "sbox/samplers.slangh"
+#include "sbox/classes/binned_light.slangh"
+enum EnvMapFlags{
+  ProjectionBox,ProjectionSphere,ProjectionNoParallax
+};
+#include "sbox/view_environment.slangh"
+#define NumDynamicLights NumLights.x
+#define NumBakedIndexedLights NumLights.y
+#define NumEnvironmentMaps NumLights.z
+#define NumDecals NumLights.w
+struct BinnedEnvMap{
+  float4x3 WorldToLocal;
+  float4 BoxMins;
+  float4 BoxMaxs;
+  float4 Color;
+  float4 NormalizationSH;
+  uint4 Attributes;
+  uint GetCubemapIndex(){...}
+};
+StructuredBuffer<BinnedLight>BinnedLightBufferV2 EXTERNAL_DESC_SET(t,g_viewSet,0);
+StructuredBuffer<BinnedEnvMap>BinnedEnvMapBuffer EXTERNAL_DESC_SET(t,g_viewSet,1);
+BinnedLight DynamicLightConstantByIndex(int index){...}
+BinnedLight BakedIndexedLightConstantByIndex(int index){...}
+BinnedEnvMap EnvironmentMapConstantByIndex(int index){...}
+uint ExtraSunCount(){...}
+bool PrimarySunIndexed(){...}
+BinnedLight ExtraSunByIndex(uint index){...}
+#include "sbox/classes/cluster_culling.slangh"
+#endif
+== sbox/light_probe_volume.slangh
+#ifndef LIGHT_PROBE_VOLUME_FXC
+#define LIGHT_PROBE_VOLUME_FXC
+#include "sbox/system.slangh"
+#include "sbox/math.slangh"
+#include "sbox/ambient_cube.slangh"
+#include "sbox/view.slangh"
+#include "sbox/classes/bindless.slangh"
+#ifdef SURFACE_GPU_DRIVEN
+#include "sbox/record_offsets.slangh"
+#define MatLightProbeVolumeWorldToLocal SurfaceLightProbeVolumeWorldToLocal()
+#define LightProbeVolumeLayer0TextureMin asfloat( SurfaceLightingWords( LightingRecord_ProbeVolumeLayer0TextureMin ) )
+#define LightProbeVolumeLayer0TextureMax asfloat( SurfaceLightingWords( LightingRecord_ProbeVolumeLayer0TextureMax ) )
+#define LightProbeVolumeColor asfloat( SurfaceLightingWords( LightingRecord_ProbeVolumeColor ) )
+#define LightProbeVolumeTextureIndices asint( SurfaceLightingWords( LightingRecord_ProbeVolumeTextureIndices ) )
+#else
+cbuffer PerBatchLightProbeVolumeConstantBuffer_t:register(b2){
+  float4x3 MatLightProbeVolumeWorldToLocal;
+  float4 LightProbeVolumeLayer0TextureMin;
+  float4 LightProbeVolumeLayer0TextureMax;
+  float4 LightProbeVolumeColor;
+  int4 LightProbeVolumeTextureIndices;
+};
+#endif
+SamplerState g_sLightProbeVolumeSampler<Filter(BILINEAR);
+AddressU(CLAMP);
+AddressV(CLAMP);
+AddressW(CLAMP);
+>;
+SamplerState g_sLightProbePointSampler<Filter(POINT);
+AddressU(CLAMP);
+AddressV(CLAMP);
+AddressW(CLAMP);
+>;
+#define g_tLightProbeVolumeTexture LightProbeVolumeTextureIndices.x
+#define g_tLightProbeVolumeTextureDirectLightIndices LightProbeVolumeTextureIndices.y
+#define g_tLightProbeVolumeTextureDirectLightScalars LightProbeVolumeTextureIndices.z
+#define AtlasZScale ( LightProbeVolumeLayer0TextureMin.w > 0.0 ? LightProbeVolumeLayer0TextureMin.w : 1.0 )
+#define AtlasZOffset LightProbeVolumeLayer0TextureMax.w
+float3 LightProbeVolumeAtlasZ(float3 p){...}
+#define SampleVolume( index, coord, level ) Bindless::GetTexture3D( index ).SampleLevel( g_sLightProbeVolumeSampler, coord, level )
+#define SampleVolumeWithSampler( index, samplerName, coord, level ) Bindless::GetTexture3D( index ).SampleLevel( samplerName, coord, level )
+float3 LightProbeVolumeFirstFace(float3 vPositionWs){...}
+float3 SampleLightProbeVolume(float3 vPositionWs,float3 vNormalWs){...}
+void SampleLightProbeVolume(out float3 o_vIrradiance[6],float3 vPositionWs){...}
+float3 SampleIrradiance(float3 vIrradiance[6],float3 vNormalWs){...}
+float3 GetDirectLightProbeUVW(float3 vPositionWs){...}
+void SampleLightProbeVolumeIndexedDirectLighting(out int4 o_vDirectLightIndices,out float4 o_vDirectLightScalars,float3 vPositionWs){...}
+float GetLightProbeUVWCheckerboard(float3 vPositionWs){...}
+float4 CalculateAmbientLightDirection(float3 vPositionWs){...}
+#endif
+== sbox/lighting.slangh
+#ifndef VR_LIGHTING_FXC
+#define VR_LIGHTING_FXC
+#include "sbox/system.slangh"
+#include "sbox/samplers.slangh"
+#include "sbox/light_probe_volume.slangh"
+#include "sbox/shadows/projected_shadow.slangh"
+#include "sbox/shadows/obsolete.slangh"
+#include "sbox/light_binner.slangh"
+#include "sbox/classes/bindless.slangh"
+#define g_tBlueNoise g_bindless_Texture2D[ g_vViewLookupIndices.y ]
+#include "sbox/classes.slangh"
+#include "sbox/brdf.slangh"
+#include "sbox/ddgi.slangh"
+int NoBakedLightShadows<Attribute("NoBakedLightShadows");
+Default(0);
+SpecializedConstant();
+>;
+int NoClusteredLightShadows<Attribute("NoClusteredLightShadows");
+Default(0);
+SpecializedConstant();
+>;
+int SimpleEnvMaps<Attribute("SimpleEnvMaps");
+Default(0);
+SpecializedConstant();
+>;
+bool g_bShowLPVVoxels<Attribute("g_bShowLPVVoxels");
+>;
+#if ( S_SUBSURFACE_SCATTERING )
+#define SSS_CURVATURE_MIN ( 1.0 / 39.3701 )
+#define SSS_CURVATURE_MAX ( 1.0 / 0.393701 )
+#define SSS_CURVATURE_SCALE ( 1.0 / ( SSS_CURVATURE_MAX - SSS_CURVATURE_MIN ) )
+#define SSS_CURVATURE_BIAS ( -SSS_CURVATURE_MIN * SSS_CURVATURE_SCALE )
+#ifdef SURFACE_DIFFUSE_FALLOFF
+#define g_tDiffuseFalloff SURFACE_DIFFUSE_FALLOFF
+#else
+CreateInputTexture2D(TextureDiffuseFalloff,Srgb,8,"","_diffusewarp","Lookup Textures",Default3AndFile(0.5,0.5,0.5,"materials/default/default_skin_diffusewarp.tga"));
+Texture2D g_tDiffuseFalloff<Channel(RGB,Box(TextureDiffuseFalloff),Srgb);
+OutputFormat(RGBA8888);
+SrgbRead(false);
+>;
+#endif
+float3 g_vAmbientNormalSoftness<UiType(Color);
+Default3(1.0,0.3,0.0);
+UiGroup("Lookup Textures");
+>;
+#endif
+#define TRANSMISSIVE_WRAP 1.0
+#define TRANSMISSIVE_EXPONENT 1.0
+#define TRANSMISSIVE_WRAP_PARAMETERS float4( TRANSMISSIVE_WRAP, TRANSMISSIVE_EXPONENT, 1.0 / ( 1.0 + TRANSMISSIVE_WRAP ), ( 1.0 + TRANSMISSIVE_EXPONENT ) / ( 2.0 + 2.0 * TRANSMISSIVE_WRAP ) )
+#define TRANSMISSIVE_SHADOW_MASK_BIAS 24.0
+#ifndef S_ENABLE_NORMAL_SELF_SHADOW
+#define S_ENABLE_NORMAL_SELF_SHADOW 0
+#endif
+#ifndef S_CLOTH_SHADING
+#define S_CLOTH_SHADING 0
+#endif
+#ifndef S_TRANSMISSIVE_BACKFACE_NDOTL
+#define S_TRANSMISSIVE_BACKFACE_NDOTL 0
+#endif
+#ifndef S_TRANSMISSIVE
+#define S_TRANSMISSIVE 0
+#endif
+#ifndef S_DIFFUSE_TWO_SIDED
+#define S_DIFFUSE_TWO_SIDED 0
+#endif
+float g_flLightRangeForSelfShadowNormals<Default(0.707);
+Range(0.0,1.0);
+UiGroup("Normal");
+>;
+struct LightingTerms_t{
+  float3 vDiffuse;
+  float3 vSpecular;
+  float3 vIndirectDiffuse;
+  float3 vIndirectSpecular;
+  float3 vTransmissive;
+  float flBakedAmbientOcclusion;
+  float flDynamicAmbientOcclusion;
+};
+LightingTerms_t InitLightingTerms(){...}
+LightingTerms_t InitLightingTerms(float3 vPerVertexTransmissive){...}
+float WrapNdotL(float flNdotL,float4 vWrap){...}
+float OpaqueFade(float flOpacity,float4 vPositionSs){...}
+void OpaqueFadeDepth(float flOpacity,float2 vPositionSs){...}
+static bool s_bSpecularDropped=false;
+static bool s_bScreenReflectionsDropped=false;
+void ComputeDiffuseAndSpecularTerms(out float3 o_vDiffuseTerm,out float3 o_vSpecularTerm,out float3 o_vTransmissiveTerm,bool bDiffuse,bool bSpecular,bool bTransmissive,const FinalCombinerInput_t f,float3 vPositionToLightDirWs,float3 vPositionToCameraDirWs,float2 vDiffuseExponent,float flNDotL){...}
+void ComputeDiffuseAndSpecularTerms(out float3 o_vDiffuseTerm,out float3 o_vSpecularTerm,out float3 o_vTransmissiveTerm,bool bDiffuse,bool bSpecular,bool bTransmissive,const FinalCombinerInput_t f,float3 vPositionToLightDirWs,float3 vPositionToCameraDirWs,float2 vDiffuseExponent){...}
+float3 ComputePerVertexTransmissiveLighting(float3 vPositionWs,float3 vNormalWs,float3 vTransmissionFalloffCoefficient,float flMinThickness){...}
+float3 GetTransmissiveThicknessFromHit(const FinalCombinerInput_t f,float3 vHitPosition){...}
+float3 GetTransmissiveThickness(const FinalCombinerInput_t f,const BinnedLight lightData){...}
+float3 ShadowReceiverNormal(const FinalCombinerInput_t f){...}
+static float s_flSunShadow=1.0;
+static uint3 s_vSunShadowPosition=0;
+static bool s_bSunShadowTaken=false;
+void PrepareSunShadow(const FinalCombinerInput_t f,float3 vReceiverNormalWs,bool bBaked){...}
+void ComputeDirectLightingForLight(const FinalCombinerInput_t f,float3 vReceiverNormalWs,const BinnedLight lightData,inout float3 vDiffuse,inout float3 vSpecular,inout float3 vTransmissive,bool bBaked=false,bool bModulators=false){...}
+void ComputeDirectionalLight(const FinalCombinerInput_t f,float3 vReceiverNormalWs,inout float3 vDiffuse,inout float3 vSpecular,inout float3 vTransmissive){...}
+void ComputeExtraSuns(const FinalCombinerInput_t f,float3 vReceiverNormalWs,bool bBaked,inout float3 vDiffuse,inout float3 vSpecular,inout float3 vTransmissive){...}
+void ComputeDirectLighting(inout LightingTerms_t o,const FinalCombinerInput_t f,uint nClusterIndex,float3 vTransmissiveStart){...}
+void ComputeDirectLighting(inout LightingTerms_t o,const FinalCombinerInput_t f){...}
+void CalcBakedLightingForLight(const FinalCombinerInput_t f,float3 vReceiverNormalWs,int iLightIndex,float flStrength,inout float3 io_vDiffuse,inout float3 io_vSpecular,inout float3 io_vTransmissive){...}
+void ComputeBakedLighting(inout LightingTerms_t o,const FinalCombinerInput_t f){...}
+float NormalizeCubeBrightness(uint iCubeID,TextureCube tCube,float3 vNormalCubemapLocal,float flIsotropicRoughness,float flTargetLuminanceOfCubemap){...}
+void CalculateIndirectLighting(inout LightingTerms_t lightingTerms,const FinalCombinerInput_t f,uint nClusterIndex){...}
+void CalculateIndirectLighting(inout LightingTerms_t lightingTerms,const FinalCombinerInput_t f){...}
+float HenyeyGreenstein(float LoV,float g){...}
+#endif
+== sbox/math.slangh
+#ifndef MATH_GENERAL_FXC
+#define MATH_GENERAL_FXC
+#define SBOX_MATH_SLANGH
+#define M_PI ( 3.14159265358979323846 )
+#define M_2PI ( 6.28318530718 )
+#define MOD2X_SCALAR ( 1.992156862745098 )
+#define SMALL_FLOAT 1e-12
+float MAX(float a,float b){...}
+float MIN(float a,float b){...}
+float3 NormalizeSafe(float3 v){...}
+float2 NormalizeSafe(float2 v){...}
+float DotProduct(float3 a,float3 b){...}
+float DotClamp(float3 a,float3 b){...}
+float ClampToPositive(float v){...}
+float2 ClampToPositive(float2 v){...}
+float3 ClampToPositive(float3 v){...}
+float4 ClampToPositive(float4 v){...}
+float LinearRamp(float low,float high,float x){...}
+float fsel(float x,float whenNotNegative,float whenNegative){...}
+float RemapVal(float x,float from0,float from1,float to0,float to1){...}
+float RemapValClamped(float x,float from0,float from1,float to0,float to1){...}
+void MakeOrthonormalBasis(in float3 n,out float3 b1,out float3 b2){...}
+void GenerateOrthonormalBasisFromForwardVector(float3 forward,out float3 left,out float3 up){...}
+void VectorPerpendicularToVector(float3 v,out float3 perpendicular){...}
+float Gain(float x,float sharpness){...}
+float Bias(float x,float bias){...}
+float4 PackToColor(float4 v){...}
+float3 PackToColor(float3 v){...}
+float2 PackToColor(float2 v){...}
+float PackToColor(float v){...}
+float4 UnpackFromColor(float4 c){...}
+float3 UnpackFromColor(float3 c){...}
+float2 UnpackFromColor(float2 c){...}
+float UnpackFromColor(float c){...}
+float Luminance(float3 c){...}
+float3 SaturateColor(float3 c,float saturation){...}
+float3 RgbToHsv(float3 c){...}
+float3 HsvToRgb(float3 hsv){...}
+float LinearToGamma20(float v){...}
+float3 LinearToGamma20(float3 v){...}
+float4 LinearToGamma20(float4 v){...}
+float Gamma20ToLinear(float v){...}
+float3 Gamma20ToLinear(float3 v){...}
+float4 Gamma20ToLinear(float4 v){...}
+static const float3 kInverseGamma22={...};
+float LinearToGamma22(float v){...}
+float3 LinearToGamma22(float3 v){...}
+float4 LinearToGamma22(float4 v){...}
+float Gamma22ToLinear(float v){...}
+float3 Gamma22ToLinear(float3 v){...}
+float4 Gamma22ToLinear(float4 v){...}
+float3 SrgbGammaToLinear(float3 c){...}
+float3 SrgbLinearToGamma(float3 c){...}
+float4 RGBMEncode(float3 linearColor){...}
+float3 RGBMDecode(float4 rgbm){...}
+float2 UnpackNormal2D(float2 n){...}
+float2 PackNormal2D(float2 n){...}
+float3 UnpackNormal3D(float3 n){...}
+float3 PackNormal3D(float3 n){...}
+float3 ComputeNormalFromXY(float2 xy){...}
+float3 ComputeNormalFromRGTexture(float2 texel){...}
+float3 ComputeNormalFromDXT5Texture(float4 texel){...}
+float3 ConvertSphericalToNormal(float2 spherical){...}
+float2 ConvertNormalToSphericalRGTexture(float3 n){...}
+float3 ComputeNormalFromSphericalRGTexture(float2 texel){...}
+float4 Tex2DBicubic(Texture2D tex,float2 uv,float2 size,SamplerState linearSampler){...}
+float4 TexLatLong(SamplerState latLongSampler,Texture2D latLong,float3 direction){...}
+float3 ComputeTangentVFromSign(float3 normal,float3 tangent,float flip){...}
+float Random2D(float a,float b){...}
+float2 RotateAndScale2D(float2 p,float angle,float2 scale){...}
+float3x3 MatrixBuildRotationAboutAxisRadians(float3 axis,float angle){...}
+float3x3 MatrixBuildRotationAboutAxis(float3 axis,float degrees){...}
+float3x3 RotationMatrixFromAngles(float3 angles){...}
+#endif
+== sbox/morph.slangh
+#ifndef VR_MORPH_FXC
+#define VR_MORPH_FXC
+#include "sbox/system.slangh"
+#include "sbox/view.slangh"
+#include "sbox/math.slangh"
+#include "sbox/transform.slangh"
+Texture2D g_tCompositeMorphTextureAtlas<Attribute("CompositeMorphTextureAtlas");
+SrgbRead(false);
+Filter(MIN_MAG_MIP_POINT);
+AddressU(CLAMP);
+AddressV(CLAMP);
+>;
+float4 g_vInvCMTDims<Source(InvTextureDim);
+SourceArg(g_tCompositeMorphTextureAtlas);
+>;
+struct MorphSubrectData_t{
+  float flUOffset;
+  float flURange;
+  float flVOffset;
+  float flVRange;
+};
+#define MORPH_TEXTURE_ATLAS_WIDTH g_nMorphTextureAtlasWidth
+MorphSubrectData_t CalculateMorphSubrectData(uint nTransformIndexID){...}
+void Morph(inout float3 vPositionOs,inout float3 vNormalOs,inout float flWrinkle,uint nVertexId,MorphSubrectData_t morphSubrect){...}
+#endif
+== sbox/pcss.slangh
+#ifndef PCSS_FXC
+#define PCSS_FXC
+static const float2 g_vPoisson25[25]={...};
+static const float2 g_vPoisson64[64]={...};
+struct PCSSParams_t{
+  float4 vProjectedDepthToLinearDepth;
+  float2 vLightRadiusUv;
+  float flLightRadiusWs;
+  float flNearPlane;
+};
+float PcssTap(Texture2D tShadowMapCmp,SamplerComparisonState sShadowMapCmp,float2 vUv,float flProjectedDepth){...}
+float PCSS_ShadowPCF_25(Texture2D tShadowMapCmp,SamplerComparisonState sShadowMapCmp,float2 vUv,float flProjectedDepth,float2 vFilterRadiusUv){...}
+float PCSS_ShadowPCF_64(Texture2D tShadowMapCmp,SamplerComparisonState sShadowMapCmp,float2 vUv,float flProjectedDepth,float2 vFilterRadiusUv){...}
+#endif
+== sbox/pixel.slangh
+#ifndef COMMON_PIXEL_H
+#define COMMON_PIXEL_H
+#if ( PROGRAM != VFX_PROGRAM_VS )
+#include "sbox/pixel_states.slangh"
+#include "sbox/pixel_material.slangh"
+#include "sbox/shading_model.slangh"
+#endif
+#endif
+== sbox/pixel_input.slangh
+#if ( PROGRAM == VFX_PROGRAM_PS )
+float3 vPositionWithOffsetWs:TEXCOORD0;
+property float3 vPositionWs{...}
+#else
+float3 vPositionWs:TEXCOORD0;
+property float3 vPositionWithOffsetWs{...}
+#endif
+#if ( S_WRINKLE )
+float4 vNormalWs:TEXCOORD1;
+#else
+float3 vNormalWs:TEXCOORD1;
+#endif
+#if ( S_UV2 )
+float4 vTextureCoords:TEXCOORD2;
+#else
+float2 vTextureCoords:TEXCOORD2;
+#endif
+centroid float2 vLightmapUV:TEXCOORD3;
+float4 vVertexColor:TEXCOORD4;
+#if ( PS_INPUT_HAS_TANGENT_BASIS )
+float3 vTangentUWs:TEXCOORD6;
+float3 vTangentVWs:TEXCOORD7;
+#endif
+#if ( S_USE_PER_VERTEX_CURVATURE )
+float flSSSCurvature:TEXCOORD11;
+#endif
+#if ( PROGRAM != VFX_PROGRAM_PS )
+float4 vPositionPs:SV_Position;
+property float4 vPositionSs{...}
+property bool face{...}
+#else
+float4 vPositionSs:SV_Position;
+property float4 vPositionPs{...}
+bool face:SV_IsFrontFace;
+#endif
+#define COMMON_PS_INPUT_DEFINED
+== sbox/pixel_material.slangh
+#ifndef COMMON_PIXEL_MATERIAL_H
+#define COMMON_PIXEL_MATERIAL_H
+#include "sbox/utils/normal.slangh"
+struct Material{
+  float3 Albedo;
+  float Metalness;
+  float Roughness;
+  float3 Emission;
+  float3 Normal;
+  float TintMask;
+  float AmbientOcclusion;
+  float3 Transmission;
+  float Opacity;
+  float3 WorldPosition;
+  float3 WorldPositionWithOffset;
+  float4 ScreenPosition;
+  float3 TangentNormal;
+  float3 WorldTangentU;
+  float3 WorldTangentV;
+  float2 LightmapUV;
+  float2 TextureCoords;
+  float3 GeometricNormal;
+  static Material Init(float3 RelativeWorldPosition=0.0f,float4 ScreenPosition=0.0f){...}
+  static Material lerp(Material a,Material b,float amount){...}
+  #if defined( PixelInput )
+  static Material Init(PixelInput i){...}
+  static Material From(PixelInput i){...}
+  #endif
+};
+#endif
+== sbox/pixel_states.slangh
+#ifndef SBOX_PIXEL_H
+#define SBOX_PIXEL_H
+#if !defined( DEPTH_STATE_ALREADY_SET )
+#define DEPTH_STATE_ALREADY_SET
+RenderState(DepthEnable,true);
+RenderState(DepthFunc,GREATER_EQUAL);
+#if ( S_TRANSLUCENT )
+RenderState(DepthWriteEnable,false);
+#else
+RenderState(DepthWriteEnable,true);
+#endif
+#endif
+#if !defined( BLEND_MODE_ALREADY_SET )
+#define BLEND_MODE_ALREADY_SET
+#if ( S_TRANSLUCENT )
+RenderState(BlendEnable,true);
+RenderState(SrcBlend,SRC_ALPHA);
+#if ( S_ADDITIVE_BLEND )
+RenderState(DstBlend,ONE);
+#else
+RenderState(DstBlend,INV_SRC_ALPHA);
+#endif
+#elif ( S_ALPHA_TEST )
+RenderState(AlphaToCoverageEnable,true);
+#endif
+#endif
+#if ( D_OPAQUE_FADE )
+RenderState(AlphaToCoverageEnable,true);
+#endif
+#include "sbox/final_combiner.slangh"
+#include "sbox/samplers.slangh"
+#include "sbox/detail_texture.slangh"
+#if ( S_TRANSLUCENT )
+BoolAttribute(translucent,true);
+float g_flOpacityScale<Default(1.0);
+Range(0.0,1.0);
+UiGroup("Translucent");
+>;
+#endif
+#if ( S_ALPHA_TEST )
+BoolAttribute(alphatest,true);
+float g_flAlphaTestReference<Default(0.5);
+Range(0.01,0.99);
+UiGroup("Translucent");
+>;
+float g_flAntiAliasedEdgeStrength<Default(1.0);
+Range(0.0,1.0);
+UiGroup("Translucent");
+>;
+#endif
+#if S_RENDER_BACKFACES
+RenderState(CullMode,NONE);
+#else
+RenderState(CullMode,BACK);
+#endif
+#endif
+== sbox/post/common.slangh
+#ifndef PP_COMMON_H
+#define PP_COMMON_H
+RenderState(DepthWriteEnable,false);
+RenderState(DepthEnable,false);
+float GetLuminance(float3 vColor){...}
+float DistanceFalloff(float currentDistance,float startDistance,float endDistance,float falloffExponent){...}
+#endif
+== sbox/post/functions.slangh
+#ifndef PP_FUNCTIONS_H
+#define PP_FUNCTIONS_H
+#include "sbox/post/common.slangh"
+float3 Saturation(float3 vColor,float flSaturationAmount,bool saturateResult=true){...}
+float2 PaniniProjection(float2 vTexCoords,float flDistance){...}
+float3 MotionBlur(Texture2D tColorBuffer,SamplerState sSampler,float2 vTexCoords,float2 vVelocityVector,int sNumSamples){...}
+float3 GaussianBlur(Texture2D tColorBuffer,SamplerState sSampler,float2 vTexCoords,float2 flSize){...}
+float CircleOfConfusion(float flDepth,float flFocalLength,float flFocalDistance,float flFocalRegion,float flAperture){...}
+float3 Sharpen(Texture2D tColorBuffer,SamplerState sSampler,float3 vColor,float2 vTexCoords,float flStrength){...}
+#endif
+== sbox/post/shared.slangh
+#ifndef PP_SHARED_H
+#define PP_SHARED_H
+#include "sbox/system.slangh"
+#include "sbox/view.slangh"
+#include "sbox/shared_names.slangh"
+#endif
+== sbox/procedural.slangh
+#ifndef PROCEDURAL_H
+#define PROCEDURAL_H
+#define M_PI2 ( 6.28318530717958647692 )
+#define M_INVPI ( 0.31830988618379067154 )
+#define M_INV2PI ( 0.15915494309189533577 )
+float FuzzyNoise(float2 vUv,float2 vDot=float2(12.9898f,78.233f)){...}
+float2 FuzzyNoise2D(float2 vUv){...}
+float2 FuzzyNoiseWithOffset(float2 vUv,float flOffset){...}
+float ValueNoise(float2 vUv){...}
+#define SIMPLEX_MOD(x, m) ((x) - floor((x) * 0.0034602076124567f) * (m))
+#define SIMPLEX_PERMUTE(x) SIMPLEX_MOD( (x)*(x)*34.0f + (x), 289.0f )
+float Simplex2D(float2 vUv){...}
+#undef SIMPLEX_MOD
+#undef SIMPLEX_PERMUTE
+float VoronoiNoise(float2 vUv,float flAngleOffset,float flDensity){...}
+float Checkerboard(float2 vUv,float2 vFrequency){...}
+float Circle(float2 vUv,float fSize){...}
+float Ellipse(float2 vUv,float2 vSize){...}
+float Square(float2 vUv,float fSize){...}
+float Rect(float2 vUv,float2 fSize){...}
+float2 TileUv(float2 vUv,float2 vTile){...}
+float2 OffsetUv(float2 vUv,float2 vOffset){...}
+float2 TileAndOffsetUv(float2 vUv,float2 vTile,float2 vOffset){...}
+float2 PolarCoordinates(float2 vUv,float fRadiusScale,float fLengthScale){...}
+#endif
+== sbox/quad_overdraw.slangh
+#ifndef QUAD_OVERDRAW_FXC
+#define QUAD_OVERDRAW_FXC
+#include "sbox/system.slangh"
+#include "sbox/math.slangh"
+RWTexture2D<uint>g_tQuadOverdrawMutexUAV<Attribute("QuadOverdrawMutexUAV");
+>;
+RWTexture2D<uint>g_tQuadOverdrawUAV<Attribute("QuadOverdrawUAV");
+>;
+[earlydepthstencil]void MainPs(PS_INPUT input,uint nPrimitiveId:SV_PrimitiveID){...}
+#endif
+== sbox/record_offsets.slangh
+#ifndef SBOX_RECORD_OFFSETS_SLANGH
+#define SBOX_RECORD_OFFSETS_SLANGH
+#define DrawRecord_Size 32
+#define DrawRecord_Geometry 0
+#define DrawRecord_VertexMaterial 4
+#define DrawRecord_PixelMaterial 8
+#define DrawRecord_Flags 12
+#define DrawRecord_FirstIndex 16
+#define DrawRecord_IndexCount 20
+#define DrawRecord_BaseVertex 24
+#define DrawRecord_IndexPage 28
+#define GeometryRecord_Size 32
+#define GeometryRecord_Semantics 0
+#define GeometryRecord_SemanticsStride 4
+#define GeometryStream_Size 16
+#define GeometryStream_Page 0
+#define GeometryStream_Offset 4
+#define GeometryStream_Format 8
+#define GeometryStream_Count 12
+#define InstanceRecord_Size 8
+#define InstanceRecord_Transform 0
+#define InstanceRecord_Draw 4
+#define LightingRecord_Size 160
+#define LightingRecord_LightmapUvScale 0
+#define LightingRecord_LightmapTextureIndices 16
+#define LightingRecord_LightmapTextureIndicesStride 4
+#define LightingRecord_SecondLightmapTextureIndices 32
+#define LightingRecord_SecondLightmapTextureIndicesStride 4
+#define LightingRecord_ProbeVolumeWorldToLocal 48
+#define LightingRecord_ProbeVolumeWorldToLocalStride 16
+#define LightingRecord_ProbeVolumeLayer0TextureMin 96
+#define LightingRecord_ProbeVolumeLayer0TextureMax 112
+#define LightingRecord_ProbeVolumeColor 128
+#define LightingRecord_ProbeVolumeTextureIndices 144
+#define LightingRecord_ProbeVolumeTextureIndicesStride 4
+#define CullViewRecord_Size 176
+#define CullViewRecord_Planes 0
+#define CullViewRecord_PlanesStride 16
+#define CullViewRecord_CameraAndThreshold 96
+#define CullViewRecord_Flags 112
+#define CullViewRecord_KeepsSmallMeshes 116
+#define CullViewRecord_SettledStamp 120
+#define CullViewRecord_RestlessStamp 124
+#define CullViewRecord_LodCamera 128
+#define CullViewRecord_LodWidth 144
+#define CullViewRecord_LodTexels 148
+#define CullViewRecord_LodMode 152
+#define CullViewRecord_LodUnits 156
+#define CullViewRecord_ReceiverMask 160
+#define CullViewRecord_ReceiverMaskAt 164
+#define CullViewRecord_Reserved0 168
+#define CullViewRecord_Reserved1 172
+#define ReceiverMaskHeader_Size 80
+#define ReceiverMaskHeader_RowX 0
+#define ReceiverMaskHeader_RowY 16
+#define ReceiverMaskHeader_Sphere0 32
+#define ReceiverMaskHeader_Sphere1 48
+#define ReceiverMaskHeader_Margin 64
+#define ReceiverMaskHeader_Culls 68
+#define ReceiverMaskHeader_Reserved0 72
+#define ReceiverMaskHeader_Reserved1 76
+#define FragmentRecord_Size 32
+#define FragmentRecord_Center 0
+#define FragmentRecord_Draw 12
+#define FragmentRecord_Extents 16
+#define FragmentRecord_Instance 28
+#define ResidentMeshHeader_Size 32
+#define ResidentMeshHeader_Lods 0
+#define ResidentMeshHeader_SwitchDistances 4
+#define ResidentMeshHeader_SwitchDistancesStride 4
+#define ResidentMeshRecord_Size 32
+#define ResidentMeshRecord_Center 0
+#define ResidentMeshRecord_LodScale 12
+#define ResidentMeshRecord_Extents 16
+#define ResidentMeshRecord_Transform 28
+#define BatchRecord_Size 32
+#define BatchRecord_First 0
+#define BatchRecord_Count 4
+#define BatchRecord_Transform 8
+#define BatchRecord_Run 12
+#define BatchRecord_FirstVisibility 16
+#define BatchRecord_Moved 20
+#define BatchRecord_Flags 24
+#define BatchRecord_FirstVertexBit 28
+#define MultiDraw_Size 8
+#define MultiDraw_FirstSlot 0
+#define MultiDraw_Count 4
+#define ListedArguments_Size 16
+#define ListedArguments_GroupsX 0
+#define ListedArguments_GroupsY 4
+#define ListedArguments_GroupsZ 8
+#define ListedArguments_Entries 12
+#define ListedFragment_Size 32
+#define ListedFragment_Transform 0
+#define ListedFragment_Draw 4
+#define ListedFragment_VertexBase 8
+#define ListedFragment_Run 12
+#define ListedFragment_CompactRun 16
+#define ListedFragment_Reserved0 20
+#define ListedFragment_Reserved1 24
+#define ListedFragment_Fragment 28
+#define MeshletRun_Size 16
+#define MeshletRun_Page 0
+#define MeshletRun_First 4
+#define MeshletRun_Count 8
+#define MeshletRun_Global 12
+#define MeshletRecord_Size 32
+#define MeshletRecord_Center 0
+#define MeshletRecord_FirstTriangle 12
+#define MeshletRecord_Extents 16
+#define MeshletRecord_TriangleCount 28
+#define MeshletLocalRecord_Size 16
+#define MeshletLocalRecord_Data 0
+#define MeshletLocalRecord_Triangles 4
+#define MeshletLocalRecord_Vertices 8
+#define MeshletLocalRecord_VertexCount 12
+#define LodLevel_Size 16
+#define LodLevel_FirstIndex 0
+#define LodLevel_IndexCount 4
+#define LodLevel_Draw 8
+#define LodLevel_Reserved 12
+#define LodRecord_Size 128
+#define LodRecord_Levels 0
+#define LodRecord_Reserved 4
+#define LodRecord_Errors 8
+#define LodRecord_ErrorsStride 4
+#define LodRecord_Level 32
+#define LodRecord_LevelStride 16
+#define HiZCandidates_Size 32
+#define HiZCandidates_GroupsX 0
+#define HiZCandidates_GroupsY 4
+#define HiZCandidates_GroupsZ 8
+#define HiZCandidates_Count 12
+#define HiZCandidates_Occluded 16
+#define HiZCandidates_OccludedIndices 20
+#define HiZCandidates_CandidateIndices 24
+#define HiZCandidates_Reserved2 28
+#define HiZCandidate_Size 64
+#define HiZCandidate_Center 0
+#define HiZCandidate_Transform 12
+#define HiZCandidate_Extents 16
+#define HiZCandidate_Draw 28
+#define HiZCandidate_FirstIndex 32
+#define HiZCandidate_IndexCount 36
+#define HiZCandidate_BaseVertex 40
+#define HiZCandidate_VertexBase 44
+#define HiZCandidate_Fragment 48
+#define HiZCandidate_Run 52
+#define HiZCandidate_CompactRun 56
+#define HiZCandidate_Meshlets 60
+#define ResidentCullItem_Size 32
+#define ResidentCullItem_FirstEntry 0
+#define ResidentCullItem_Entries 4
+#define ResidentCullItem_Records 8
+#define ResidentCullItem_EntryMap 12
+#define ResidentCullItem_FirstView 16
+#define ResidentCullItem_Views 20
+#define ResidentCullItem_EntryRecords 24
+#define ResidentCullItem_Headers 28
+#define ResidentCullEntry_Size 8
+#define ResidentCullEntry_Batch 0
+#define ResidentCullEntry_Element 4
+#define ResidentCullEntryRecord_Size 48
+#define ResidentCullEntryRecord_Center 0
+#define ResidentCullEntryRecord_Transform 12
+#define ResidentCullEntryRecord_Extents 16
+#define ResidentCullEntryRecord_Draw 28
+#define ResidentCullEntryRecord_FirstIndex 32
+#define ResidentCullEntryRecord_IndexCount 36
+#define ResidentCullEntryRecord_BaseVertex 40
+#define ResidentCullEntryRecord_Last 44
+#define ResidentCullView_Size 32
+#define ResidentCullView_View 0
+#define ResidentCullView_Instances 4
+#define ResidentCullView_Commands 8
+#define ResidentCullView_Runs 12
+#define ResidentCullView_FirstInstance 16
+#define ResidentCullView_FragmentWords 20
+#define ResidentCullView_Listed 24
+#define ResidentCullView_Flags 28
+#endif
+== sbox/samplers.slangh
+#ifndef COMMON_SAMPLERS_H
+#define COMMON_SAMPLERS_H
+SamplerState g_sDefault;
+SamplerState g_sAniso<Filter(ANISOTROPIC);
+MaxAniso(8);
+>;
+SamplerState g_sBilinearClamp<Filter(BILINEAR);
+AddressU(CLAMP);
+AddressV(CLAMP);
+AddressW(CLAMP);
+>;
+SamplerState g_sBilinearWrap<Filter(BILINEAR);
+AddressU(WRAP);
+AddressV(WRAP);
+AddressW(WRAP);
+>;
+SamplerState g_sBilinearMirror<Filter(BILINEAR);
+AddressU(MIRROR);
+AddressV(MIRROR);
+AddressW(MIRROR);
+>;
+SamplerState g_sTrilinearWrap<Filter(TRILINEAR);
+AddressU(WRAP);
+AddressV(WRAP);
+AddressW(WRAP);
+>;
+SamplerState g_sTrilinearClamp<Filter(TRILINEAR);
+AddressU(CLAMP);
+AddressV(CLAMP);
+AddressW(CLAMP);
+>;
+SamplerState g_sTrilinearMirror<Filter(TRILINEAR);
+AddressU(MIRROR);
+AddressV(MIRROR);
+AddressW(MIRROR);
+>;
+SamplerState g_sTrilinearBorder<Filter(TRILINEAR);
+AddressU(BORDER);
+AddressV(BORDER);
+AddressW(BORDER);
+>;
+SamplerState g_sPointBorder<Filter(POINT);
+AddressU(CLAMP);
+AddressV(CLAMP);
+AddressW(CLAMP);
+>;
+SamplerState g_sPointClamp<Filter(POINT);
+AddressU(CLAMP);
+AddressV(CLAMP);
+AddressW(CLAMP);
+>;
+SamplerState g_sPointWrap<Filter(POINT);
+AddressU(WRAP);
+AddressV(WRAP);
+>;
+SamplerState g_sPointMirror<Filter(POINT);
+AddressU(MIRROR);
+AddressV(MIRROR);
+>;
+#endif
+== sbox/shading.slangh
+#ifndef VR_COMMON_FXC
+#define VR_COMMON_FXC
+#if defined( INSTANCING_FXC )
+#error "Missed setting format before instancing.fxc is included"
+#endif
+#include "sbox/system.slangh"
+#include "sbox/view.slangh"
+#include "sbox/math.slangh"
+#include "sbox/view_environment.slangh"
+#define g_flCubeFogOffset g_vCubeFog_Offset_Scale_Bias_Exponent.x
+#define g_flCubeFogScale g_vCubeFog_Offset_Scale_Bias_Exponent.y
+#define g_flCubeFogBias g_vCubeFog_Offset_Scale_Bias_Exponent.z
+#define g_flCubeFogExponent g_vCubeFog_Offset_Scale_Bias_Exponent.w
+#define g_flCubeFogHeightOffset g_vCubeFog_Height_Offset_Scale_Exponent_Log2Mip.x
+#define g_flCubeFogHeightScale g_vCubeFog_Height_Offset_Scale_Exponent_Log2Mip.y
+#define g_flCubeFogHeightExponent g_vCubeFog_Height_Offset_Scale_Exponent_Log2Mip.z
+#define g_flCubeMapSizeLog2 g_vCubeFog_Height_Offset_Scale_Exponent_Log2Mip.w
+#define g_bVolumetricFogEnabled g_bFogTypeEnabled.x
+#define g_bGradientFogEnabled g_bFogTypeEnabled.y
+#define g_bCubemapFogEnabled g_bFogTypeEnabled.z
+#define g_bSphericalVignetteEnabled g_bFogTypeEnabled.w
+#define g_bAmbientOcclusionProxiesEnabled g_bOtherFxEnabled.x
+#define g_flVolFogNearClipPlane g_vVolFog_VolumeScale_Shift_Near_Range.z
+#define g_flVolFogClipPlaneRange g_vVolFog_VolumeScale_Shift_Near_Range.w
+#ifndef VS_INPUT_HAS_TANGENT_BASIS
+#define VS_INPUT_HAS_TANGENT_BASIS 1
+#endif
+#ifndef PS_INPUT_HAS_TANGENT_BASIS
+#define PS_INPUT_HAS_TANGENT_BASIS 1
+#endif
+#define SUBSURFACE_SCATTERING_PREINTEGRATED 1
+#define SUBSURFACE_SCATTERING_WRAP 2
+#define SUBSURFACE_SCATTERING_DEFAULT_WRAP_PARAMETERS float4( 0.0, 1.0, 1.0, 1.0 )
+#define DEPTH_MASK_NONE float4( 0.0, 0.0, 0.0, 0.0 )
+#define DEPTH_MASK_TRANSMISSIVE float4( 0.0, 0.0, 0.0, 1.0 )
+#if ( S_UV2_CONTROLS )
+#define GetUVDefault1( bUseUv2, vTexCoord ) ( ( bUseUv2 ) ? ( vTexCoord ).zw : ( vTexCoord ).xy )
+#define GetUVDefault2( bUseUv2, vTexCoord ) ( ( bUseUv2 ) ? ( vTexCoord ).zw : ( vTexCoord ).xy )
+#elif ( S_UV2 )
+#define GetUVDefault1( bUseUv2, vTexCoord ) ( vTexCoord ).xy
+#define GetUVDefault2( bUseUv2, vTexCoord ) ( vTexCoord ).zw
+#else
+#define GetUVDefault1( bUseUv2, vTexCoord ) ( vTexCoord ).xy
+#define GetUVDefault2( bUseUv2, vTexCoord ) ( vTexCoord ).xy
+#endif
+struct FinalCombinerInput_t{
+  float3 vDiffuseColor;
+  float3 vSpecularColor;
+  float flOpacity;
+  float2 vRoughness;
+  float3 vEmissive;
+  float3 vNormalWs;
+  float flAmbientOcclusion;
+  float flFresnelExponent;
+  float flRetroReflectivity;
+  float3 vAmbientOcclusionColorBleed;
+  float flAmbientOcclusionDirectDiffuse;
+  float flAmbientOcclusionDirectSpecular;
+  float flTwoLobeSpecularRatio;
+  float3 vSSSNormalWs;
+  float flSSSCurvature;
+  float3 vSSSWrapColor;
+  float4 vSSSWrapParameters;
+  float flSSSMask;
+  float3 vTransmissiveMask;
+  float3 vTransmissiveFalloff;
+  bool bUseBentNormalsForIndirect;
+  float3 vBentNormalWs;
+  float3 vBentDiffuseNormalWs;
+  float3 vPositionWs;
+  float3 vPositionWithOffsetWs;
+  float3 vGeometricNormalWs;
+  float3 vNormalTs;
+  float3 vTangentUWs;
+  float3 vTangentVWs;
+  float2 vAnisotropy;
+  float3 vPerPixelTangentUWs;
+  float3 vPerPixelTangentVWs;
+  float flWrinkle;
+  float4 vPositionSs;
+  float2 vLightmapUV;
+  float2 vTextureCoords;
+  float3 vAlbedo;
+};
+bool IsRightSplit(float flScreenSpaceXPos,float flRatio){...}
+float MyRand(float2 v){...}
+float3 DecodeHemiOctahedronNormal(float2 vHemiOct){...}
+float CalculateMipLevel(float2 vTextureCoordinates,float2 vTextureSize){...}
+float RelativeLuminance(float3 vRGB){...}
+#ifdef S_POWER_SPECULAR_AMBIENT_OCCLUSION
+float PowerSpecularOcclusion(float3 vPositionWs,float3 vNormalWs,float flAmbientOcclusion){...}
+#else
+float PowerSpecularOcclusion(float3 vPositionWs,float3 vNormalWs,float flAmbientOcclusion){...}
+#endif
+float AdjustOpacityForAlphaToCoverage(float flOpacity,float flAlphaTestReference,float flAntiAliasedEdgeStrength,float2 vTextureCoords,float2 vAlphaTextureSize){...}
+float AdjustOpacityForAlphaToCoverage(float flOpacity,float flAlphaTestReference,float flAntiAliasedEdgeStrength,float2 vTextureCoords){...}
+float3 ComputeMatrixScale(float3x4 m){...}
+float4 QuaternionMultiplication(float4 q1,float4 q2){...}
+float3 QuaternionRotation(float3 v,float4 q){...}
+float3x3 ComputeInverseTranspose(float3x4 m){...}
+float2 PsToSs(float4 vPositionSs){...}
+#endif
+== sbox/shading_model.slangh
+#ifndef COMMON_PIXEL_SHADING_H
+#define COMMON_PIXEL_SHADING_H
+#if !defined( SBOX_PASS_SLANGH ) || ( PROGRAM != VFX_PROGRAM_VS )
+#include "sbox/pixel_material.slangh"
+#include "sbox/gbuffer.slangh"
+#include "sbox/classes/decals.slangh"
+#include "sbox/classes/fog.slangh"
+[deprecated("DoAtmospherics is obsolete,use Fog::Apply,or Fog::Transmittance for additive blending")]float4 DoAtmospherics(float3 vPositionWs,float2 vPositionSs,float4 vColor,bool bAdditiveBlending=false){...}
+float4 DoPostProcessing(const Material material,float4 color){...}
+void AdjustAlphaToCoverage(inout Material m){...}
+struct ShadingModelStandard{
+  static CombinerInput MaterialToCombinerInput(Material m){...}
+  static float4 Shade(Material m){...}
+  #if defined( COMMON_PS_INPUT_DEFINED )
+  static float4 Shade(PixelInput i,Material m){...}
+  #endif
+  static float4 DoToolsVis(inout float4 color,Material m,LightingTerms_t lightingTerms){...}
+};
+#endif
+#endif
+== sbox/shadow.slangh
+#ifndef SHADOW_HLSL
+#define SHADOW_HLSL
+#include "sbox/shadows/projected_shadow.slangh"
+#include "sbox/shadows/projected_shadow_cube.slangh"
+#include "sbox/shadows/directional_light_shadow.slangh"
+#include "sbox/shadows/obsolete.slangh"
+#endif
+== sbox/shadows/directional_light_shadow.slangh
+#ifndef DIRECTIONAL_LIGHT_SHADOW_HLSL
+#define DIRECTIONAL_LIGHT_SHADOW_HLSL
+#include "sbox/view.slangh"
+#include "sbox/classes/bindless.slangh"
+#include "sbox/shadows/shadow_filtering.slangh"
+#include "sbox/utils/msaa.slangh"
+#include "sbox/view_environment.slangh"
+int DirectionalLightDebug<Attribute("DirectionalLightDebug");
+>;
+bool DisableScreenSpaceShadows<Attribute("DisableScreenSpaceShadows");
+Default(0);
+>;
+static const float3 DebugColors[4]={...};
+float3 CascadeShadowPosition(int cascadeIndex,float3 positionWithOffsetWs){...}
+int FindCascadeWithOffset(float3 positionWithOffsetWs,out float3 posLs){...}
+int FindCascade(float3 worldPosition,out float3 posLs){...}
+float CascadeBlendWeight(int cascadeIndex,float3 positionWithOffsetWs){...}
+struct DirectionalLightShadow{
+  static float SampleCascadeWithOffset(int cascadeIndex,float3 positionWithOffsetWs,float3 normalWs,float2 screenPos){...}
+  static float SampleCascade(int cascadeIndex,float3 worldPosition,float3 normalWs,float2 screenPos){...}
+  static float SampleCascade(int cascadeIndex,float3 worldPosition,float2 screenPos){...}
+  static float SampleScreenSpaceShadow(float4 vPositionSs){...}
+  static float3 GetOccludedPosition(float3 fragPos){...}
+  static float GetVisibilityWithOffset(float3 positionWithOffsetWs,float3 normalWs,float4 vPositionSs){...}
+  static float GetVisibilityWithOffset(float3 positionWithOffsetWs,float4 vPositionSs){...}
+  static float GetVisibility(float3 worldPosition,float3 normalWs,float4 vPositionSs){...}
+  static float GetVisibility(float3 worldPosition,float4 vPositionSs){...}
+  static float3 GetDebugColor(float3 worldPosition){...}
+};
+#endif
+== sbox/shadows/obsolete.slangh
+#ifndef SHADOWS_OBSOLETE_HLSL
+#define SHADOWS_OBSOLETE_HLSL
+float CalculateDistanceFalloff(float flDistToLightSq,float linearFalloff,float quadraticFalloff,float truncation,float flMinDistance){...}
+float3 Position3WsToShadowTextureSpace(float3 vPositionWs,float4x4 matWorldToShadow){...}
+bool InsideShadowRegion(float3 vPositionTextureSpace,float4 vSpotLightShadowBounds){...}
+float ComputeShadow(float3 vPositionTextureSpace){...}
+#endif
+== sbox/shadows/projected_shadow.slangh
+#ifndef SHADOWS_PROJECTEDSHADOW_HLSL
+#define SHADOWS_PROJECTEDSHADOW_HLSL
+#include "sbox/view.slangh"
+#include "sbox/shadows/shadow_filtering.slangh"
+#include "sbox/classes/bindless.slangh"
+struct ProjectedShadowStruct{
+  float4x4 WorldToShadowMatrix;
+  uint ShadowMapTextureIndex;
+  float InvShadowMapRes;
+  float ShadowHardness;
+};
+StructuredBuffer<ProjectedShadowStruct>ProjectedShadows EXTERNAL_DESC_SET(t,g_viewSet,4);
+struct ProjectedShadow{
+  static float3 GetOccludedPosition(uint shadowIndex,float3 fragPos,float3 lightPos,float lightRadius){...}
+  static float GetVisibility(uint shadowIndex,float3 worldPosition,float3 normalWs,float2 screenPos){...}
+  static float GetSunVisibility(uint shadowIndex,float3 worldPosition,float3 normalWs,float2 screenPos){...}
+  static float GetVisibility(uint shadowIndex,float3 worldPosition,float2 screenPos){...}
+};
+#endif
+== sbox/shadows/projected_shadow_cube.slangh
+#ifndef SHADOWS_PROJECTEDCUBESHADOW_HLSL
+#define SHADOWS_PROJECTEDCUBESHADOW_HLSL
+#include "sbox/view.slangh"
+#include "sbox/shadows/shadow_filtering.slangh"
+struct ProjectedShadowCubeStruct{
+  float4x4 ShadowViewProjectionMatrices[6];
+  float3 LightPosition;
+  uint ShadowMapTextureCubeIndex;
+  float InvShadowMapRes;
+  float ShadowHardness;
+};
+StructuredBuffer<ProjectedShadowCubeStruct>ProjectedCubeShadows EXTERNAL_DESC_SET(t,g_viewSet,5);
+int GetCubemapFace(float3 lightDirection){...}
+static const float2 kShadowCubeDisk4[4]={...};
+static const float2 kShadowCubeDisk6[6]={...};
+static const float2 kShadowCubeDisk8[8]={...};
+float2 ShadowCubeDiskTap(uint i){...}
+struct ProjectedShadowCube{
+  static float3 GetOccludedPosition(uint shadowCubeIndex,float3 fragPos,float lightRadius){...}
+  static float GetVisibility(uint shadowCubeIndex,float3 worldPosition,float3 normalWs){...}
+  static float GetVisibility(uint shadowCubeIndex,float3 worldPosition){...}
+}
+#endif
+== sbox/shadows/shadow_filtering.slangh
+#ifndef SHADOWS_SHADOWFILTERING
+#define SHADOWS_SHADOWFILTERING
+int UserShadowFilterQuality<Attribute("ShadowFilterQuality");
+Default(0);
+SpecializedConstant();
+>;
+SamplerComparisonState ShadowDepthPCFSampler<Filter(COMPARISON_MIN_MAG_MIP_LINEAR);
+AddressU(CLAMP);
+AddressV(CLAMP);
+ComparisonFunc(GREATER_EQUAL);
+>;
+SamplerState ShadowDepthGatherSampler<Filter(MIN_MAG_MIP_POINT);
+AddressU(CLAMP);
+AddressV(CLAMP);
+>;
+struct ShadowPCFInput{
+  Texture2D ShadowMap;
+  float3 ShadowPos;
+  float InvShadowMapRes;
+  float Bias;
+  float Hardness;
+  float2 ScreenPos;
+};
+struct ShadowDisk{
+  float2 Direction;
+  float InvCount;
+  static ShadowDisk Start(float flAngle,uint nTaps){...}
+  [mutating]float2 Next(uint i){...}
+};
+static const float2 g_vPoissonDisk16[16]={...};
+float3 ComputeShadowReceiverNormal(float3 vPositionWs){...}
+float3 ApplyShadowNormalOffset(float3 vPositionWs,float3 vNormalWs,float flTexelWorldSize,float flHardness){...}
+float ShadowNoise(float2 vScreenPos){...}
+float SampleShadowTent(ShadowPCFInput i,uint nAxisTaps){...}
+float SampleShadowPCF(ShadowPCFInput i){...}
+#endif
+== sbox/shared.slangh
+#ifndef COMMON_SHARED_H
+#define COMMON_SHARED_H
+#include "sbox/system.slangh"
+#include "sbox/shared_names.slangh"
+#include "sbox/samplers.slangh"
+#include "sbox/classes.slangh"
+static const float ToDegrees=57.2958f;
+static const float ToRadians=0.0174533f;
+#endif
+== sbox/shared_names.slangh
+#ifndef SBOX_SHARED_H
+#define SBOX_SHARED_H
+#include "sbox/shading.slangh"
+#define VertexInput VS_INPUT
+#define PixelInput PS_INPUT
+#define GeometryInput GS_INPUT
+#define HullInput HS_INPUT
+#define DomainInput DS_INPUT
+#define VertexOutput VS_OUTPUT
+#define PixelOutput PS_OUTPUT
+#define GeometryOutput GS_OUTPUT
+#define HullOutput HS_OUTPUT
+#define DomainOutput DS_OUTPUT
+#define VertexShader VS
+#define PixelShader PS
+#define GeometryShader GS
+#define HullShader HS
+#define DomainShader DS
+#define VertexShaderFunction VS_FUNC
+#define PixelShaderFunction PS_FUNC
+#define CombinerInput FinalCombinerInput_t
+#endif
+== sbox/sheet.slangh
+#ifndef SHEET_SAMPLING_FXC
+#define SHEET_SAMPLING_FXC
+#include "sbox/system.slangh"
+#include "sbox/view.slangh"
+#include "sbox/math.slangh"
+struct SheetDataSamplerParams_t{
+  float m_flOOSheetTextureWidth;
+  float m_flOOSheetTextureHeight;
+  float m_flSheetTextureWidth;
+  float m_flSheetSequenceCount;
+  float m_flSequenceAnimationTimescale;
+  float m_flSheetTextureBaseV;
+  float m_flSequenceIndex;
+  float m_flSequenceAnimationTime;
+};
+struct SheetDataSamplerOutput_t{
+  float4 m_vFrame0Bounds;
+  float4 m_vFrame1Bounds;
+  float4 m_vNormalizedCropRect;
+  float m_flAnimationBlendValue;
+};
+float SheetTextureVCoord(in SheetDataSamplerParams_t params){...}
+SheetDataSamplerOutput_t SampleSheetData(SamplerState tSheetTexture_sampler,Texture2D tSheetTexture,in SheetDataSamplerParams_t params,bool bAnimateInFPS){...}
+float4 ComputeTexcoordsForZoomAmount(float flZoomAmount,float flAnimationBlendValue,in float4 vLocalUVs){...}
+#endif
+== sbox/sky.slangh
+#ifndef SKY_FXC
+#define SKY_FXC
+#include "sbox/system.slangh"
+cbuffer SkyConstantBuffer_t{
+  float4x3 g_matSkyOsToWs;
+  float4x3 g_matSkyWsToOs;
+};
+float3 ComputeSkyLookupInterpolant(float3 vPositionOs,bool bRenderSkyMap){...}
+float3 ExtractCameraToSkyDirFromSkyLookupInterpolant(float3 vSkyLookupInterpolant,bool bRenderSkyMap){...}
+#endif
+== sbox/standard_features.slangh
+#include "sbox/features.slangh"
+Feature(F_ALPHA_TEST,0..1,"Translucent");
+Feature(F_TRANSLUCENT,0..1,"Translucent");
+Feature(F_ADDITIVE_BLEND,0..1,"Translucent");
+FeatureRule(Allow1(F_ALPHA_TEST,F_TRANSLUCENT),"Translucent and Alpha Test are not compatible");
+FeatureRule(Requires1(F_ADDITIVE_BLEND,F_TRANSLUCENT),"Requires translucency");
+FeatureRule(Allow1(F_TRANSLUCENT,F_DO_NOT_CAST_SHADOWS),"Translucent and Do Not Cast Shadows are not compatible");
+Feature(F_TINT_MASK,0..1,"Color");
+== sbox/standard_pixel_input.slangh
+#if S_DETAIL_TEXTURE
+float2 vDetailTextureCoords:TEXCOORD13;
+#endif
+#include "sbox/pixel_input.slangh"
+#define SHARED_STANDARD_PS_INPUT_DEFINED
+== sbox/standard_pixel_processing.slangh
+#ifndef VR_SHARED_PS_CODE_FXC
+#define VR_SHARED_PS_CODE_FXC
+#ifndef S_SCALE_NORMAL_MAP
+#define S_SCALE_NORMAL_MAP 0
+#endif
+#ifndef S_USE_BENT_NORMALS
+#define S_USE_BENT_NORMALS 0
+#endif
+#ifndef S_DETAIL_TEXTURE
+#define S_DETAIL_TEXTURE 0
+#endif
+#if !defined( DEPTH_STATE_ALREADY_SET )
+#define DEPTH_STATE_ALREADY_SET
+RenderState(DepthEnable,true);
+RenderState(DepthFunc,GREATER_EQUAL);
+#if ( S_TRANSLUCENT )
+RenderState(DepthWriteEnable,false);
+#else
+RenderState(DepthWriteEnable,true);
+#endif
+#endif
+#if !defined( BLEND_MODE_ALREADY_SET )
+#define BLEND_MODE_ALREADY_SET
+#if ( S_TRANSLUCENT )
+RenderState(BlendEnable,true);
+RenderState(SrcBlend,SRC_ALPHA);
+#if ( S_ADDITIVE_BLEND )
+RenderState(DstBlend,ONE);
+#else
+RenderState(DstBlend,INV_SRC_ALPHA);
+#endif
+#elif ( S_ALPHA_TEST )
+RenderState(AlphaToCoverageEnable,true);
+#endif
+#endif
+#if ( D_OPAQUE_FADE )
+RenderState(AlphaToCoverageEnable,true);
+#endif
+#include "sbox/final_combiner.slangh"
+#include "sbox/samplers.slangh"
+#include "sbox/detail_texture.slangh"
+#define MINIMAL_MATERIAL
+#include "sbox/classes/decals.slangh"
+CreateInputTexture2D(TextureColor,Srgb,8,"","_color","Color/10",Default3(1.0,1.0,1.0));
+CreateInputTexture2D(TextureTranslucency,Linear,8,"","_trans","Translucent,15",Default3(1.0,1.0,1.0));
+#ifndef COLOR_SAMPLER_DEFINED
+#if ( S_TRANSLUCENT )
+Texture2D g_tColor<Channel(RGB,AlphaWeighted(TextureColor,TextureTranslucency),Srgb);
+Channel(A,Box(TextureTranslucency),Linear);
+OutputFormat(BC7);
+SrgbRead(true);
+>;
+#elif ( S_ALPHA_TEST )
+Texture2D g_tColor<Channel(RGB,AlphaWeighted(TextureColor,TextureTranslucency),Srgb);
+Channel(A,PreserveCoverage(TextureTranslucency),Linear);
+OutputFormat(BC7);
+SrgbRead(true);
+>;
+#elif ( S_SPECULAR && !S_METALNESS_TEXTURE )
+Texture2D g_tColor1<Channel(RGB,Box(TextureColor),Srgb);
+OutputFormat(DXT1);
+SrgbRead(true);
+>;
+#define g_tColor g_tColor1
+#else
+Texture2D g_tColor2<Channel(RGB,Box(TextureColor),Srgb);
+OutputFormat(DXT1);
+SrgbRead(true);
+>;
+#define g_tColor g_tColor2
+#endif
+#endif
+#ifdef ENABLE_NORMAL_MAPS
+CreateInputTexture2D(TextureNormal,Linear,8,"NormalizeNormals","_normal","Normal,20",Default3(0.5,0.5,1.0));
+CreateInputTexture2D(TextureBentNormal,Linear,8,"NormalizeNormals","_bentnormal","Normal/20",Default3(0.5,0.5,1.0));
+CreateInputTexture2D(TextureRoughness,Linear,8,"Inverse","_rough","Roughness,23/10",Default3(0.5,0.5,0.5));
+#if ( S_ANISOTROPIC_GLOSS )
+Texture2D g_tNormal<Channel(RG,HemiOctIsoRoughness_RG_B(TextureNormal,TextureRoughness),Linear);
+OutputFormat(ATI2N);
+SrgbRead(false);
+>;
+Texture2D g_tAnisoGloss<Channel(RG,AnisoRoughness_RG(TextureNormal,TextureRoughness),Linear);
+OutputFormat(ATI2N);
+SrgbRead(false);
+>;
+#else
+Texture2D g_tNormal<Channel(RGBA,HemiOctIsoRoughness_RG_B(TextureNormal,TextureRoughness),Linear);
+OutputFormat(BC7);
+SrgbRead(false);
+>;
+#endif
+#ifndef BENT_NORMAL_ACTIVE_IF
+#define BENT_NORMAL_ACTIVE_IF
+#endif
+Texture2D g_tBentNormal<Channel(RG,HemiOctIsoRoughness_RG_B(TextureBentNormal),Linear);
+OutputFormat(ATI2N);
+SrgbRead(false);
+BENT_NORMAL_ACTIVE_IF>;
+float g_flNormalMapScaleFactor<Default(1.0);
+Range(0.0,1.0);
+UiGroup("Normal");
+>;
+float g_flRoughnessScaleFactor<Default(1.0);
+Range(0.0,2.0);
+UiGroup("Roughness");
+>;
+#endif
+#if ( S_SELF_ILLUM )
+CreateInputTexture2D(TextureSelfIllumMask,Srgb,8,"","_selfillum","Self Illum,60/10",Default3(0.0,0.0,0.0));
+Texture2D g_tSelfIllumMask<Channel(RGB,Box(TextureSelfIllumMask),Srgb);
+OutputFormat(DXT1);
+SrgbRead(true);
+>;
+TextureAttribute(LightSim_SelfIllumMaskTexture,g_tSelfIllumMask);
+Float3Attribute(LightSim_SelfIllumTint,g_vSelfIllumTint);
+FloatAttribute(LightSim_SelfIllumScale,g_flSelfIllumScale);
+float3 g_vSelfIllumTint<UiType(Color);
+Default3(1.0,1.0,1.0);
+UiGroup("Self Illum/20");
+>;
+float g_flSelfIllumBrightness<Default(0.0);
+Range(-10.0,10.0);
+UiGroup("Self Illum");
+>;
+float g_flSelfIllumScale<Default(1.0);
+Range(0.0,16.0);
+UiGroup("Self Illum/30");
+>;
+float2 g_vSelfIllumOffset<Default2(0.0,0.0);
+UiGroup("Self Illum/35");
+>;
+float2 g_vSelfIllumScrollSpeed<Default2(0.0,0.0);
+Range2(-10.0,-10.0,10.0,10.0);
+UiGroup("Self Illum/40");
+>;
+float g_flSelfIllumAlbedoFactor<Default(1.0);
+Range(0.0,1.0);
+UiGroup("Self Illum/50");
+>;
+#endif
+#if ( S_TINT_MASK )
+CreateInputTexture2D(TextureTintMask,Linear,8,"","_mask","Color",Default3(1.0,1.0,1.0));
+Texture2D g_tTintMask<Channel(R,Box(TextureTintMask),Linear);
+OutputFormat(ATI1N);
+SrgbRead(false);
+Filter(TRILINEAR);
+>;
+TextureAttribute(LightSim_TintMaskTextureR,g_tTintMask);
+#endif
+CreateInputTexture2D(TextureAmbientOcclusion,Linear,8,"","_ao","Ambient Occlusion,40/10",Default3(1.0,1.0,1.0));
+#if !defined( AMBIENT_OCCLUSION_IN_COLOR )
+Texture2D g_tAmbientOcclusion<Channel(R,Box3(TextureAmbientOcclusion),Linear);
+OutputFormat(ATI1N);
+SrgbRead(false);
+>;
+#endif
+#if ( S_UV2_CONTROLS )
+bool g_bUseSecondaryUvForSelfIllum<Default(0.0);
+UiGroup("Self Illum/100");
+>;
+bool g_bUseSecondaryUvForTintMask<Default(0.0);
+UiGroup("Color/101");
+>;
+bool g_bUseSecondaryUvForAmbientOcclusion<Default(1.0);
+UiGroup("Ambient Occlusion/100");
+>;
+bool g_bUseSecondaryUvForDetailMask<Default(1.0);
+UiGroup("Detail Texture/180");
+>;
+#endif
+#if ( S_METALNESS_TEXTURE )
+CreateInputTexture2D(TextureMetalness,Linear,8,"","_metal","Metalness,27/10",Default3(0.0,0.0,0.0));
+#if !defined( METALNESS_IN_COLOR )
+CreateInputTexture2D(TextureRetroReflectiveMask,Linear,8,"","_mask","Retro-Reflective,29/10",Default3(1.0,1.0,1.0));
+Texture2D g_tMetalness<Channel(G,Box(TextureMetalness),Linear);
+#if ( S_RETRO_REFLECTIVE )
+Channel(R,Box(TextureRetroReflectiveMask),Linear);
+#endif
+OutputFormat(DXT1);
+SrgbRead(false);
+>;
+#endif
+#else
+float g_flMetalness<Default(0.0);
+Range(0.0,1.0);
+UiGroup("Metalness,27/20");
+>;
+float g_flRetroReflectivity<Default(1.0);
+Range(0.0,1.0);
+UiGroup("Retro-Reflective,29/20");
+>;
+#endif
+#if S_DETAIL_TEXTURE
+CreateInputTexture2D(TextureDetail,Linear,8,"Mod2XCenter","_detail","Detail Texture,80/10",Default4(1.0,1.0,1.0,1.0));
+CreateInputTexture2D(TextureNormalDetail,Linear,8,"NormalizeNormals","_normal","Detail Texture,80/10",Default3(0.5,0.5,1.0));
+CreateInputTexture2D(TextureDetailMask,Linear,8,"","_detailmask","Detail Texture,80/40",Default4(1.0,1.0,1.0,1.0));
+Texture2D g_tDetail<Channel(RGB,Box(TextureDetail),Linear);
+OutputFormat(BC7);
+SrgbRead(false);
+>;
+Texture2D g_tNormalDetail<Channel(RG,HemiOctIsoRoughness_RG_B(TextureNormalDetail),Linear);
+OutputFormat(ATI2N);
+SrgbRead(false);
+>;
+Texture2D g_tDetailMask<Channel(R,Box(TextureDetailMask),Linear);
+OutputFormat(ATI1N);
+SrgbRead(false);
+>;
+float g_flDetailBlendFactor<Default(1.0);
+Range(0.0,1.0);
+UiGroup("Detail Texture,80/20");
+>;
+float g_flDetailBlendToFull<Default(0.0);
+Range(0.0,1.0);
+UiGroup("Detail Texture,80/50");
+>;
+#endif
+CreateInputTexture2D(TextureSquishColor,Srgb,8,"","_color","Color/11",Default3(1.0,1.0,1.0));
+CreateInputTexture2D(TextureStretchColor,Srgb,8,"","_color","Color/12",Default3(1.0,1.0,1.0));
+CreateInputTexture2D(TextureSquishNormal,Linear,8,"NormalizeNormals","_normal","Normal/21",Default3(0.5,0.5,1.0));
+CreateInputTexture2D(TextureStretchNormal,Linear,8,"NormalizeNormals","_normal","Normal/22",Default3(0.5,0.5,1.0));
+CreateInputTexture2D(TextureSquishAmbientOcclusion,Linear,8,"","_ao","Ambient Occlusion/11",Default3(1.0,1.0,1.0));
+CreateInputTexture2D(TextureStretchAmbientOcclusion,Linear,8,"","_ao","Ambient Occlusion/12",Default3(1.0,1.0,1.0));
+Texture2D g_tSquishColor<Channel(RGB,Box(TextureSquishColor),Srgb);
+OutputFormat(DXT1);
+SrgbRead(true);
+>;
+Texture2D g_tStretchColor<Channel(RGB,Box(TextureStretchColor),Srgb);
+OutputFormat(DXT1);
+SrgbRead(true);
+>;
+Texture2D g_tSquishNormal<Channel(RGBA,HemiOctIsoRoughness_RG_B(TextureSquishNormal,TextureRoughness),Linear);
+OutputFormat(BC7);
+SrgbRead(false);
+>;
+Texture2D g_tStretchNormal<Channel(RGBA,HemiOctIsoRoughness_RG_B(TextureStretchNormal,TextureRoughness),Linear);
+OutputFormat(BC7);
+SrgbRead(false);
+>;
+Texture2D g_tSquishAmbientOcclusion<Channel(R,Box3(TextureSquishAmbientOcclusion),Linear);
+OutputFormat(ATI1N);
+SrgbRead(false);
+>;
+Texture2D g_tStretchAmbientOcclusion<Channel(R,Box3(TextureStretchAmbientOcclusion),Linear);
+OutputFormat(ATI1N);
+SrgbRead(false);
+>;
+#if ( S_TRANSLUCENT )
+BoolAttribute(translucent,true);
+float g_flOpacityScale<Default(1.0);
+Range(0.0,1.0);
+UiGroup("Translucent");
+>;
+#endif
+#if ( S_ALPHA_TEST )
+BoolAttribute(alphatest,true);
+float g_flAlphaTestReference<Default(0.5);
+Range(0.01,0.99);
+UiGroup("Translucent");
+>;
+float g_flAntiAliasedEdgeStrength<Default(1.0);
+Range(0.0,1.0);
+UiGroup("Translucent");
+>;
+#endif
+BoolAttribute(DoNotCastShadows,F_DO_NOT_CAST_SHADOWS?true:false);
+BoolAttribute(SupportsMappingDimensions,true);
+TextureAttribute(LightSim_DiffuseAlbedoTexture,g_tColor);
+TextureAttribute(RepresentativeTexture,g_tColor);
+BoolAttribute(renderbackfaces,F_RENDER_BACKFACES?true:false);
+BoolAttribute(ShadowFastPath,true);
+float4 SampleColorTexture(float2 vTextureCoords){...}
+#if ( S_TINT_MASK )
+float SampleTintMaskTexture(float2 vTextureCoords){...}
+#endif
+#ifdef SHARED_STANDARD_PS_INPUT_DEFINED
+float4 WrinkleTexel(Texture2D tSquish,Texture2D tStretch,SamplerState s,float2 vUv,float flWrinkle){...}
+FinalCombinerInput_t PS_SharedStandardProcessing(const PS_INPUT i){...}
+#endif
+#endif
+== sbox/standard_vertex_input.slangh
+#include "sbox/vertex_input.slangh"
+#if ( D_BAKED_LIGHTING_FROM_LIGHTMAP )
+float2 vLightmapUV:TEXCOORD3<Semantic(LightmapUV);
+>;
+#endif
+#define SHARED_STANDARD_VS_INPUT_DEFINED
+== sbox/standard_vertex_processing.slangh
+#ifndef VR_SHARED_VS_CODE_FXC
+#define VR_SHARED_VS_CODE_FXC
+#if !defined( SBOX_PASS_SLANGH ) || ( PROGRAM != VFX_PROGRAM_PS )
+#include "sbox/vertex_processing.slangh"
+#include "sbox/detail_texture.slangh"
+DynamicCombo(D_BAKED_LIGHTING_FROM_LIGHTMAP,0..1,Sys(ALL));
+float2 g_vTexCoordScale<Default2(1.0,1.0);
+Range2(0.0,0.0,100.0,100.0);
+UiGroup("Texture Coordinates,80/10");
+>;
+float2 g_vTexCoordOffset<Default2(0.0,0.0);
+Range2(-1.0,-1.0,1.0,1.0);
+UiGroup("Texture Coordinates/20");
+>;
+float2 g_vTexCoordScrollSpeed<Default2(0.0,0.0);
+Range2(-10.0,-10.0,10.0,10.0);
+UiGroup("Texture Coordinates/30");
+>;
+#if ( !S_LIQUID_SHADING && !D_NO_MODEL_TINT )
+float3 g_vColorTint<UiType(Color);
+Default3(1.0,1.0,1.0);
+UiGroup("Color,10/20");
+>;
+float g_flModelTintAmount<Default(1.0);
+Range(0.0,1.0);
+UiGroup("Color,10/30");
+>;
+float g_flFadeExponent<Default(1.0);
+Range(1.0,16.0);
+UiGroup("Fade,400/10");
+>;
+Float3Attribute(LightSim_MaterialTint,g_vColorTint);
+#endif
+#if ( S_UV2_CONTROLS )
+bool g_bUseSecondaryUvForDetailTexture<Default(1.0);
+UiGroup("Detail Texture,170");
+>;
+#endif
+#ifdef SHARED_STANDARD_VS_INPUT_DEFINED
+PS_INPUT VS_SharedStandardProcessing(const VS_INPUT i){...}
+#endif
+#endif
+#endif
+== sbox/system.slangh
+#ifndef SYSTEM_FXC
+#define SYSTEM_FXC
+#define TOKENPASTE2(x, y) x##y
+#define TOKEN_STRINGIZE( L ) #L
+#define VFX_PROGRAM_VS 1
+#define VFX_PROGRAM_PS 2
+#define VFX_PROGRAM_GS 3
+#define VFX_PROGRAM_HS 4
+#define VFX_PROGRAM_DS 5
+#define VFX_PROGRAM_CS 6
+#define VFX_PROGRAM_RS 7
+#define VFX_PROGRAM_RTX 8
+#ifndef PROGRAM
+#error PROGRAM needs to be defined!
+#endif
+#define SBOX_OWN_SAMPLER( name ) TOKENPASTE2( name, _sampler )
+#define SBOX_DECLARE_SAMPLED( samplerType, textureType, name ) samplerType SBOX_OWN_SAMPLER( name ); textureType name
+#define SBOX_PARAMETER_SAMPLED( samplerType, textureType, name ) samplerType SBOX_OWN_SAMPLER( name ), textureType name
+#define SBOX_SAMPLE( method, texture, samplerOf, coords ) texture.method( SBOX_OWN_SAMPLER( samplerOf ), coords )
+#define SBOX_SAMPLE_1( method, texture, samplerOf, coords, a ) texture.method( SBOX_OWN_SAMPLER( samplerOf ), coords, a )
+#define SBOX_SAMPLE_2( method, texture, samplerOf, coords, a, b ) texture.method( SBOX_OWN_SAMPLER( samplerOf ), coords, a, b )
+#define CreateTexture2DWithoutSampler( name ) Texture2D name
+#define CreateTexture2D( name ) SBOX_DECLARE_SAMPLED( SamplerState, Texture2D, name )
+#define CreateTexture2DInRegister( name, reg ) SBOX_DECLARE_SAMPLED( SamplerState, Texture2D, name ) : register( TOKENPASTE2( t, reg ) )
+#define CreateTexture2DCmp( name ) SBOX_DECLARE_SAMPLED( SamplerComparisonState, Texture2D, name )
+#define CreateTexture2DArrayWithoutSampler( name ) Texture2DArray name
+#define CreateTexture2DArray( name ) SBOX_DECLARE_SAMPLED( SamplerState, Texture2DArray, name )
+#define CreateTexture2DArrayCmp( name ) SBOX_DECLARE_SAMPLED( SamplerComparisonState, Texture2DArray, name )
+#define CreateTexture2DMS( name ) SamplerState SBOX_OWN_SAMPLER( name ); Texture2DMS< float > name
+#define CreateTexture2DMSArg( name, nSamples ) SamplerState SBOX_OWN_SAMPLER( name ); Texture2DMS< float, nSamples > name
+#define CreateTexture2DMSComponents( name, c ) SamplerState SBOX_OWN_SAMPLER( name ); Texture2DMS< TOKENPASTE2( float, c ) > name
+#define CreateTexture2DMSComponentsArg( name, c, nSamples ) SamplerState SBOX_OWN_SAMPLER( name ); Texture2DMS< TOKENPASTE2( float, c ), nSamples > name
+#define PassToArgTexture2D( name ) SBOX_OWN_SAMPLER( name ), name
+#define PassToArgTexture2DCmp( name ) SBOX_OWN_SAMPLER( name ), name
+#define ArgTexture2D( name ) SBOX_PARAMETER_SAMPLED( SamplerState, Texture2D, name )
+#define ArgTexture2DCmp( name ) SBOX_PARAMETER_SAMPLED( SamplerComparisonState, Texture2D, name )
+#define Tex2D( name, uv ) SBOX_SAMPLE( Sample, name, name, ( uv ).xy )
+#define Tex2DFromSampler( texturename, samplername, uv ) SBOX_SAMPLE( Sample, texturename, samplername, ( uv ).xy )
+#define Tex2DBias( name, uv, flBias ) SBOX_SAMPLE_1( SampleBias, name, name, ( uv ).xy, flBias )
+#define Tex2DBiasS( tex, sampler, uv, flBias ) tex.SampleBias( sampler, ( uv ).xy, flBias )
+#define Tex2DLevel( name, uv, flLevel ) SBOX_SAMPLE_1( SampleLevel, name, name, ( uv ).xy, flLevel )
+#define Tex2DLevelFromSampler( texturename, samplername, uv, flLevel ) SBOX_SAMPLE_1( SampleLevel, texturename, samplername, ( uv ).xy, flLevel )
+#define Tex2DGrad( name, uv, vDDX, vDDY ) SBOX_SAMPLE_2( SampleGrad, name, name, ( uv ).xy, ( vDDX ).xy, ( vDDY ).xy )
+#define Tex2DGradFromSampler( texturename, samplername, uv, vDDX, vDDY ) SBOX_SAMPLE_2( SampleGrad, texturename, samplername, ( uv ).xy, ( vDDX ).xy, ( vDDY ).xy )
+#define Tex2DCmp( name, uv, flCmp ) SBOX_SAMPLE_1( SampleCmp, name, name, ( uv ).xy, flCmp )
+#define Tex2DCmpLevelZero( name, uv, flCmp ) ( SBOX_SAMPLE_1( SampleCmpLevelZero, name, name, ( uv ).xy, flCmp ).x )
+#define Tex2DCmpLevelZeroWithOffset( result, name, uv, flCmp, flXOfs, flYOfs, flInvTexWidth, flInvTexHeight ) result = SBOX_SAMPLE_2( SampleCmpLevelZero, name, name, ( uv ).xy, flCmp, int2( flXOfs, flYOfs ) ).x
+#define Tex2DLevelWithOffset( result, name, uv, flLevel, flXOfs, flYOfs, flInvTexWidth, flInvTexHeight ) { result = SBOX_SAMPLE_2( SampleLevel, name, name, ( uv ).xy, flLevel, int2( flXOfs, flYOfs ) ); }
+#define Tex2DOffset( name, uv, nOffset, vPixelSize ) SBOX_SAMPLE_2( SampleLevel, name, name, ( uv ).xy, 0.0, ( nOffset ).xy )
+#define Tex2DMS( name, uv, nSample ) name.Load( ( uv ).xy, nSample )
+#define Tex2DLoad( name, intUV ) name.Load( intUV )
+#define Tex2DArray( name, uv ) SBOX_SAMPLE( Sample, name, name, ( uv ).xyz )
+#define Tex2DArrayFromSampler( texturename, samplername, uv ) SBOX_SAMPLE( Sample, texturename, samplername, ( uv ).xyz )
+#define Tex2DArrayLevel( name, uv, flLevel ) SBOX_SAMPLE_1( SampleLevel, name, name, ( uv ).xyz, flLevel )
+#define Tex2DArrayCmp( name, uv, flCmp ) SBOX_SAMPLE_1( SampleCmp, name, name, ( uv ).xyz, flCmp )
+#define Tex2DArrayCmpLevelZero( name, uv, flCmp ) SBOX_SAMPLE_1( SampleCmpLevelZero, name, name, ( uv ).xyz, flCmp )
+#define CreateTexture3DWithoutSampler( name ) Texture3D name
+#define CreateTexture3D( name ) SBOX_DECLARE_SAMPLED( SamplerState, Texture3D, name )
+#define Tex3D( name, uv ) SBOX_SAMPLE( Sample, name, name, ( uv ).xyz )
+#define Tex3DFromSampler( name, samplername, uv ) SBOX_SAMPLE( Sample, name, samplername, ( uv ).xyz )
+#define Tex3DLevel( name, uv, flLevel ) SBOX_SAMPLE_1( SampleLevel, name, name, ( uv ).xyz, flLevel )
+#define Tex3DLevelFromSampler( name, samplername, uv, flLevel ) SBOX_SAMPLE_1( SampleLevel, name, samplername, ( uv ).xyz, flLevel )
+#define Tex3DLoad( name, intUVWL ) name.Load( intUVWL )
+#define Tex3DLoadWithOffset( name, intUVWL, ofsUVW ) name.Load( intUVWL, ofsUVW )
+#define CreateTextureCube( name ) SBOX_DECLARE_SAMPLED( SamplerState, TextureCube, name )
+#define CreateTextureCubeArray( name ) SBOX_DECLARE_SAMPLED( SamplerState, TextureCubeArray, name )
+#define CreateTextureCubeCmp( name ) SBOX_DECLARE_SAMPLED( SamplerComparisonState, TextureCube, name )
+#define TexCube( name, uv ) SBOX_SAMPLE( Sample, name, name, ( uv ).xyz )
+#define TexCubeBias( name, uv, flBias ) SBOX_SAMPLE_1( SampleBias, name, name, ( uv ).xyz, flBias )
+#define TexCubeLevel( name, uv, flLevel ) SBOX_SAMPLE_1( SampleLevel, name, name, ( uv ).xyz, flLevel )
+#define TexCubeGrad( name, uv, vDDX, vDDY ) SBOX_SAMPLE_2( SampleGrad, name, name, ( uv ).xyz, ( vDDX ).xyz, ( vDDY ).xyz )
+#define TexCubeCmp( name, uv, flCmp ) SBOX_SAMPLE_1( SampleCmp, name, name, ( uv ).xyz, flCmp )
+#define TexCubeCmpLevelZero( name, uv, flCmp ) SBOX_SAMPLE_1( SampleCmpLevelZero, name, name, ( uv ).xyz, flCmp )
+#define TexCubeArray( name, uv ) SBOX_SAMPLE( Sample, name, name, ( uv ).xyzw )
+#define TexCubeArrayLevel( name, uv, flLevel ) SBOX_SAMPLE_1( SampleLevel, name, name, ( uv ).xyzw, flLevel )
+#define CreateAttributeTexture2DWithoutSampler( name ) Texture2D name
+#define AttributeTex2DS( name, sampler, uv ) name.Sample( sampler, ( uv ).xy )
+#define AttributeTex2DLevelS( name, sampler, uv, level ) name.SampleLevel( sampler, ( uv ).xy, level )
+#define TextureDimensions2DS( tex, nMipLevel ) TextureDimensions2D( tex, nMipLevel )
+#define TextureDimensions2DArrayS( tex, nMipLevel ) TextureDimensions2DArray( tex, nMipLevel )
+#define DECLARE_TEXTURE_DIM_VAR( tex )
+int TextureDimensions1D(Texture1D tex,int nMipLevel){...}
+int2 TextureDimensions2D(Texture2D tex,int nMipLevel){...}
+int3 TextureDimensions3D(Texture3D tex,int nMipLevel){...}
+int2 TextureDimensions2DArray(Texture2DArray tex,int nMipLevel){...}
+int TextureDimensionsCube(TextureCube tex,int nMipLevel){...}
+int TextureDimensionsCubeArray(TextureCubeArray tex,int nMipLevel){...}
+#define GSAppendVertex( streamName, v ) streamName.Append( v )
+#define GSRestartStrip( streamName ) streamName.RestartStrip()
+#define CreateInputTexture2D( _name, _inputColorSpace, _minPrecision, _imageAlgorithm, _fileExt, _uigroup, _default ) string TOKENPASTE2( g_inputTexture2D_, _name ) < string inputColorSpace = TOKEN_STRINGIZE( _inputColorSpace ); string minPrecision = TOKEN_STRINGIZE( _minPrecision ); string imageAlgorithm = _imageAlgorithm; string fileExt = _fileExt; string uigroup = _uigroup; _default; > = "";
+#define CreateInputTextureCube( _name, _inputColorSpace, _minPrecision, _imageAlgorithm, _fileExt, _uigroup, _default ) string TOKENPASTE2( g_inputTextureCube_, _name ) < string inputColorSpace = TOKEN_STRINGIZE( _inputColorSpace ); string minPrecision = TOKEN_STRINGIZE( _minPrecision ); string imageAlgorithm = _imageAlgorithm; string fileExt = _fileExt; string uigroup = _uigroup; _default; > = "";
+#define CreateInputTexture3D( _name, _inputColorSpace, _minPrecision, _imageAlgorithm, _fileExt, _uigroup, _default ) string TOKENPASTE2( g_inputTexture3D_, _name ) < string inputColorSpace = TOKEN_STRINGIZE( _inputColorSpace ); string minPrecision = TOKEN_STRINGIZE( _minPrecision ); string imageAlgorithm = _imageAlgorithm; string fileExt = _fileExt; string uigroup = _uigroup; _default; > = "";
+#define Channel( _dstChannels, _mipAlgorithm, _outputColorSpace ) string TOKENPASTE2( channelMipAlgorithm_, _dstChannels ) = TOKEN_STRINGIZE( _mipAlgorithm ); string TOKENPASTE2( channelOutputColorSpace_, _dstChannels ) = TOKEN_STRINGIZE( _outputColorSpace )
+#define OutputFormat( _format ) string outputFormat = #_format
+#define StaticCombo( comboName, range, sys, ... ) ;
+#define SpecializationCombo( comboName, range, sys ) ;
+#define DynamicCombo( comboName, range, sys ) ;
+#define DynamicComboFromFeature( comboName, range, feature, sys ) ;
+#define FeatureRule( ruleAsFunction, errorString ) ;
+#define StaticComboRule( ruleAsFunction ) ;
+#define DynamicComboRule( ruleAsFunction ) ;
+#define Source( arg1 ) string source = #arg1
+#define SourceArg( arg1 ) string sourceArg = #arg1
+#define Attribute( arg1 ) string attribute = arg1
+#define ActiveIf( condition ) string activeif = #condition
+#define SpecializedConstant() float specializedconstant = { 1 }
+#define Default( arg1 ) float default1 = { arg1 }
+#define Default1( arg1 ) float default1 = { arg1 }
+#define Default2( arg1, arg2 ) float default2[2] = { arg1, arg2 }
+#define Default3( arg1, arg2, arg3 ) float default3[3] = { arg1, arg2, arg3 }
+#define Default4( arg1, arg2, arg3, arg4 ) float default4[4] = { arg1, arg2, arg3, arg4 }
+#define DefaultFile( arg1 ) string defaultFile = arg1
+#define Default1AndFile( arg1, arg2 ) Default1( arg1 ); DefaultFile( arg2 )
+#define Default2AndFile( arg1, arg2, arg3 ) Default2( arg1, arg2 ); DefaultFile( arg3 )
+#define Default3AndFile( arg1, arg2, arg3, arg4 ) Default3( arg1, arg2, arg3 ); DefaultFile( arg4 )
+#define Default4AndFile( arg1, arg2, arg3, arg4, arg5 ) Default4( arg1, arg2, arg3, arg4 ); DefaultFile( arg5 )
+#define Range( min0, max0 ) Range1( min0, max0 )
+#define Range1( min0, max0 ) float range1[2] = { min0, max0 }
+#define Range2( min0, min1, max0, max1 ) float range2[4] = { min0, min1, max0, max1 }
+#define Range3( min0, min1, min2, max0, max1, max2 ) float range3[6] = { min0, min1, min2, max0, max1, max2 }
+#define Range4( min0, min1, min2, min3, max0, max1, max2, max3 ) float range4[8] = { min0, min1, min2, min3, max0, max1, max2, max3 }
+#define UiType( arg1 ) string uitype = #arg1
+#define UiGroup( arg1 ) string uigroup = arg1
+#define UiStep( arg1 ) float uistep = { arg1 }
+#define Filter( arg ) string SamplerState_Filter = #arg
+#define AddressU( arg ) string SamplerState_AddressU = #arg
+#define AddressV( arg ) string SamplerState_AddressV = #arg
+#define AddressW( arg ) string SamplerState_AddressW = #arg
+#define BorderColor( arg ) string SamplerState_BorderColor = #arg
+#define MipBias( flBias ) string SamplerState_MipBias = #flBias
+#define MinLOD( flLOD ) string SamplerState_MinLOD = #flLOD
+#define MaxLOD( flLOD ) string SamplerState_MaxLOD = #flLOD
+#define MaxAniso( nAniso ) string SamplerState_MaxAniso = #nAniso
+#define ComparisonFunc( arg ) string SamplerState_ComparisonFunc = #arg
+#define Fetch4( bEnable ) string SamplerState_Fetch4 = #bEnable
+#define SrgbRead( bArg ) string _SrgbRead = #bArg
+#define UvScaleVar( arg ) string _UvScaleVar = #arg
+#define Semantic( s ) string semantic = #s
+#define SBOX_NAMED_SETTING( kind, name, key, value ) string TOKENPASTE2( kind, name ) < string key = TOKEN_STRINGIZE( value ); > = "";
+#define RenderState( argName, arg ) SBOX_NAMED_SETTING( g_renderState_, argName, arg1, arg )
+#define SrgbWrite( arg ) SBOX_NAMED_SETTING( g_renderState_, SrgbWriteEnable0, arg1, arg )
+#define BoolAttribute( attributeName, val ) SBOX_NAMED_SETTING( g_boolAttr_, attributeName, value, val )
+#define FloatAttribute( attributeName, val ) SBOX_NAMED_SETTING( g_floatAttr_, attributeName, value, val )
+#define Float3Attribute( attributeName, val ) SBOX_NAMED_SETTING( g_float3Attr_, attributeName, value, val )
+#define TextureAttribute( attributeName, val ) SBOX_NAMED_SETTING( g_texAttr_, attributeName, value, val )
+#include "sbox/samplers.slangh"
+#include "sbox/descriptor_sets.slangh"
+#endif
+== sbox/terrain/clipmap.slangh
+float2 roundToIncrement(float2 value,float increment){...}
+struct TerrainMeshlet{
+  float2 BlockOffset;
+  int Level;
+  uint Pad;
+};
+StructuredBuffer<TerrainMeshlet>g_TerrainMeshlets<Attribute("TerrainMeshlets");
+>;
+float g_flClipMorphStartCells<Attribute("ClipMorphStartCells");
+>;
+float g_flClipMorphEndCells<Attribute("ClipMorphEndCells");
+>;
+float2 g_vClipCameraLocal<Attribute("ClipCameraLocal");
+>;
+float Terrain_SampleHeightLattice(Texture2D tHeightMap,float2 localXY,float latticeStep,float texSizeUnits){...}
+float3 Terrain_ClipmapMeshlet(float2 blockLocal,TerrainMeshlet meshlet,Texture2D tHeightMap,float unitsPerTexel,out float outLod){...}
+== sbox/terrain/common.slangh
+#ifndef TERRAIN_H
+#define TERRAIN_H
+#include "sbox/classes/bindless.slangh"
+#include "sbox/terrain/splat_format.slangh"
+#if PROGRAM == VFX_PROGRAM_PS
+#include "sbox/pixel_material.slangh"
+#endif
+struct TerrainStruct{
+  float4x4 Transform;
+  float4x4 TransformInv;
+  int HeightMapTexture;
+  int ControlMapTexture;
+  float UnitsPerTexel;
+  float HeightScale;
+  bool HeightBlending;
+  float HeightBlendSharpness;
+  int samplerindex;
+  int NormalMapTexture;
+};
+enum TerrainFlags{
+  NoTile=1
+};
+struct TerrainMaterial{
+  int bcr_texid;
+  int nho_texid;
+  float uvscale;
+  uint flags;
+  float metalness;
+  float heightstrength;
+  float normalstrength;
+  float displacementscale;
+  bool HasFlag(TerrainFlags flag){...}
+};
+SamplerState g_sBilinearBorder<Filter(BILINEAR);
+AddressU(BORDER);
+AddressV(BORDER);
+>;
+SamplerState g_sAnisotropic<Filter(ANISOTROPIC);
+MaxAniso(8);
+>;
+static const float TERRAIN_SPLAT_TILE_UNITS=32.0f;
+int g_nTerrainCount<Attribute("TerrainCount");
+Default(0);
+>;
+StructuredBuffer<TerrainStruct>g_Terrains<Attribute("Terrain");
+>;
+StructuredBuffer<TerrainMaterial>g_TerrainMaterials<Attribute("TerrainMaterials");
+>;
+float2 Terrain_SampleSeamlessUV(float2 uv);
+float2 Terrain_SampleSeamlessUV(float2 uv,out float2x2 uvAngle);
+#if PROGRAM == VFX_PROGRAM_PS
+Material Terrain_SplatControlQuad(float2 localPos,float2 localDdx,float2 localDdy,uint4 controlBits,float4 quadWeights);
+#endif
+float Terrain_HeightBlendWeight(float t,float baseHeight,float overlayHeight,float sharpness){...}
+struct Terrain{
+  static int Count(){...}
+  static TerrainStruct Get(){...}
+  static Texture2D GetHeightMap(){...}
+  static Texture2D GetControlMap(){...}
+  static Texture2D GetNormalMap(){...}
+  static float3 SampleNormal(float2 uv){...}
+  static float3 NormalBasis(float2 uv,out float3 tangentU,out float3 tangentV){...}
+  static float3 WorldToLocal(float3 worldPos){...}
+  static float2 LocalToUV(float2 localPos){...}
+  static float2 GetUV(float3 worldPos){...}
+  static bool IsInBounds(float3 worldPos){...}
+  static float GetHeight(float2 localPos){...}
+  static float GetWorldHeight(float3 worldPos){...}
+  static float GetDistanceToSurface(float3 worldPos){...}
+  static float GetBlendFactor(float3 worldPos,float blendLength){...}
+  static float3 SampleMaterialColor(float2 texUV,CompactTerrainMaterial material){...}
+  static float3 SampleMaterialColor(float2 texUV,CompactTerrainMaterial material,float mipLevel){...}
+  static uint4 GatherControlQuad(float2 uv,out float4 weights){...}
+  static bool FetchTerrainMaterials(float3 worldPos,out float2 texUV,out CompactTerrainMaterial mat00,out CompactTerrainMaterial mat10,out CompactTerrainMaterial mat01,out CompactTerrainMaterial mat11,out float4 weights){...}
+  static float3 SampleColor(float3 worldPos){...}
+  static float3 SampleColor(float3 worldPos,float mipLevel){...}
+  #if PROGRAM == VFX_PROGRAM_PS
+  static Material Sample(float2 localPos,bool bUseGeometricNormals=false){...}
+  static Material Sample(float3 worldPos,bool bUseGeometricNormals=false){...}
+  static Material Sample(float2 localPos,float2 localDdx,float2 localDdy,uint4 controlBits,float4 quadWeights,bool bUseGeometricNormals=false){...}
+  static void ApplyGeometricNormals(inout Material m,float2 uv){...}
+  #endif
+};
+float3 Terrain_Normal(Texture2D HeightMap,float2 uv,float maxheight,out float3 TangentU,out float3 TangentV){...}
+#if PROGRAM == VFX_PROGRAM_PS && !defined( TERRAIN_SPLAT_H )
+#include "sbox/terrain/splat.slangh"
+#endif
+float2 Terrain_SampleSeamlessUV(float2 uv,out float2x2 uvAngle){...}
+float2 Terrain_SampleSeamlessUV(float2 uv){...}
+void Terrain_ProcGrid(in float2 p,out float3 albedo,out float roughness){...}
+#ifdef COMMON_COLOR_H
+float4 Terrain_Debug(uint nDebugView,uint lodLevel,float2 uv){...}
+float4 Terrain_WireframeColor(uint lodLevel){...}
+#endif
+#endif
+== sbox/terrain/splat.slangh
+#ifndef TERRAIN_SPLAT_H
+#define TERRAIN_SPLAT_H
+#ifndef TERRAIN_H
+#include "sbox/terrain/common.slangh"
+#endif
+#if PROGRAM == VFX_PROGRAM_PS
+void Terrain_AddToStack(uint materialIndex,float weight,inout uint outIndices[4],inout float outWeights[4],inout int count){...}
+void Terrain_MergeBilinearStacks(uint indices00[4],float weights00[4],float blend00,uint indices10[4],float weights10[4],float blend10,uint indices01[4],float weights01[4],float blend01,uint indices11[4],float weights11[4],float blend11,out uint outIndices[4],out float outWeights[4]){...}
+Material Terrain_SampleLayer(TerrainMaterial mat,float2 tileUV,float2 tileDdx,float2 tileDdy,out float height){...}
+Material Terrain_SplatCompact(float2 localPos,float2 localDdx,float2 localDdy,CompactTerrainMaterial material){...}
+Material Terrain_SplatStack(float2 localPos,float2 localDdx,float2 localDdy,uint indices[4],float weights[4]){...}
+Material Terrain_SplatControlQuad(float2 localPos,float2 localDdx,float2 localDdy,uint4 controlBits,float4 quadWeights){...}
+#endif
+#endif
+== sbox/terrain/splat_format.slangh
+#ifndef TERRAIN_SPLAT_FORMAT_H
+#define TERRAIN_SPLAT_FORMAT_H
+struct SplatChannel{
+  uint MaterialIndex;
+  float Weight;
+  uint ExtraData;
+  static SplatChannel Decode(uint raw){...}
+  float Encode(){...}
+  bool IsHole(){...}
+  [mutating]void SetHole(bool isHole){...}
+};
+struct SplatPixel{
+  SplatChannel Channels[4];
+  static SplatPixel Decode(float4 pixel){...}
+  float4 Encode(){...}
+  bool IsHole(){...}
+};
+void DecodeSplatMap(float4 pixel,out uint indices[4],out float weights[4]){...}
+bool IsHoleFromSplatMap(float4 pixel){...}
+struct CompactTerrainMaterial{
+  uint BaseTextureId;
+  uint OverlayTextureId;
+  uint BlendFactor;
+  bool IsHole;
+  uint Reserved;
+  static CompactTerrainMaterial Decode(uint packed){...}
+  static CompactTerrainMaterial DecodeFromFloat(float value){...}
+  uint Encode(){...}
+  float EncodeToFloat(){...}
+  float GetNormalizedBlend(){...}
+  void GetMaterialStack(out uint indices[4],out float weights[4]){...}
+};
+#endif
+== sbox/thirdparty/bend_sss_gpu.slangh
+#pragma once
+#if defined(__HLSL_VERSION) || defined(__hlsl_dx_compiler)
+#define USE_HALF_PIXEL_OFFSET 1
+#define USE_UV_PIXEL_BIAS 1
+#endif
+struct DispatchParameters{
+  float SurfaceThickness;
+  float2 FadeFootprint;
+  float BilinearThreshold;
+  float ShadowContrast;
+  bool IgnoreEdgePixels;
+  bool UsePrecisionOffset;
+  bool BilinearSamplingOffsetMode;
+  bool DebugOutputEdgeMask;
+  bool DebugOutputThreadIndex;
+  bool DebugOutputWaveIndex;
+  float2 DepthBounds;
+  bool UseEarlyOut;
+  [mutating]void SetDefaults(){...}
+  float4 LightCoordinate;
+  int2 WaveOffset;
+  float FarDepthValue;
+  float NearDepthValue;
+  float2 InvDepthTextureSize;
+  Texture2D<float>DepthTexture;
+  RWTexture2D<float>OutputTexture;
+  SamplerState PointBorderSampler;
+};
+void WriteScreenSpaceShadow(DispatchParameters inParameters,int3 inGroupID,int inGroupThreadID);
+#if !defined(WAVE_SIZE) || !defined(SAMPLE_COUNT) || !defined(HARD_SHADOW_SAMPLES) || !defined(FADE_OUT_SAMPLES)
+#error Before including bend_sss_gpu.h, four macros must be defined to configure the shader compile: WAVE_SIZE, SAMPLE_COUNT, HARD_SHADOW_SAMPLES, and FADE_OUT_SAMPLES. See the top of this file for details.
+#else
+static bool EarlyOutPixel(DispatchParameters inParameters,int2 pixel_xy,float depth){...}
+static void ComputeWavefrontExtents(DispatchParameters inParameters,int3 inGroupID,uint inGroupThreadID,out float2 outDeltaXY,out float2 outPixelXY,out float outPixelDistance,out bool outMajorAxisX){...}
+#ifndef SAMPLE_STRIDE
+#define SAMPLE_STRIDE 1
+#endif
+#define READ_COUNT (SAMPLE_COUNT * SAMPLE_STRIDE / WAVE_SIZE + 2)
+groupshared float DepthData[READ_COUNT*WAVE_SIZE];
+groupshared uint LdsActive;
+void WriteScreenSpaceShadow(DispatchParameters inParameters,int3 inGroupID,int inGroupThreadID){...}
+#endif
+== sbox/thirdparty/cmaa2.slangh
+#ifndef __CMAA2_HLSL__
+#define __CMAA2_HLSL__
+#ifndef CMAA_PACK_SINGLE_SAMPLE_EDGE_TO_HALF_WIDTH
+#define CMAA_PACK_SINGLE_SAMPLE_EDGE_TO_HALF_WIDTH 1
+#endif
+#define CMAA2_CS_INPUT_KERNEL_SIZE_X 16
+#define CMAA2_CS_INPUT_KERNEL_SIZE_Y 16
+#ifndef __cplusplus
+#ifndef CMAA2_SUPPORT_HDR_COLOR_RANGE
+#define CMAA2_SUPPORT_HDR_COLOR_RANGE 0
+#endif
+#ifndef CMAA2_EDGE_DETECTION_LUMA_PATH
+#define CMAA2_EDGE_DETECTION_LUMA_PATH 1
+#endif
+#ifndef CMAA_MSAA_SAMPLE_COUNT
+#define CMAA_MSAA_SAMPLE_COUNT 1
+#endif
+#define CMAA2_CS_OUTPUT_KERNEL_SIZE_X (CMAA2_CS_INPUT_KERNEL_SIZE_X-2)
+#define CMAA2_CS_OUTPUT_KERNEL_SIZE_Y (CMAA2_CS_INPUT_KERNEL_SIZE_Y-2)
+#define CMAA2_PROCESS_CANDIDATES_NUM_THREADS 128
+#define CMAA2_DEFERRED_APPLY_NUM_THREADS 32
+#define CMAA2_DEFERRED_APPLY_THREADGROUP_SWAP 1
+#define CMAA2_COLLECT_EXPAND_BLEND_ITEMS 1
+#ifndef CMAA2_USE_HALF_FLOAT_PRECISION
+#define CMAA2_USE_HALF_FLOAT_PRECISION 0
+#endif
+#ifndef CMAA2_UAV_STORE_TYPED
+#error Warning - make sure correct value is set according to D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW & D3D11_FORMAT_SUPPORT2_UAV_TYPED_STORE caps for the color UAV format used in g_inoutColorWriteonly
+#define CMAA2_UAV_STORE_TYPED 1
+#endif
+#ifndef CMAA2_UAV_STORE_CONVERT_TO_SRGB
+#error Warning - make sure correct value is set according to whether manual linear->sRGB color conversion is needed when writing color output to g_inoutColorWriteonly
+#define CMAA2_UAV_STORE_CONVERT_TO_SRGB 1
+#endif
+#ifndef CMAA2_UAV_STORE_TYPED_UNORM_FLOAT
+#error Warning - make sure correct value is set according to the color UAV format used in g_inoutColorWriteonly
+#define CMAA2_UAV_STORE_TYPED_UNORM_FLOAT 1
+#endif
+#if CMAA2_UAV_STORE_TYPED
+#ifndef CMAA2_UAV_STORE_TYPED_UNORM_FLOAT
+#error When CMAA2_UAV_STORE_TYPED is set to 1, CMAA2_UAV_STORE_TYPED_UNORM_FLOAT must be set 1 if the color UAV is not a _FLOAT format or 0 if it is.
+#endif
+#else
+#ifndef CMAA2_UAV_STORE_UNTYPED_FORMAT
+#error Error - untyped format required (see FinalUAVStore function for the list)
+#endif
+#endif
+#if (CMAA2_USE_HALF_FLOAT_PRECISION != 0)
+#error this codepath needs testing - it's likely not valid anymore
+typedef min16float lpfloat;
+typedef min16float2 lpfloat2;
+typedef min16float3 lpfloat3;
+typedef min16float4 lpfloat4;
+#else
+typedef float lpfloat;
+typedef float2 lpfloat2;
+typedef float3 lpfloat3;
+typedef float4 lpfloat4;
+#endif
+static const uint c_maxLineLength=86;
+#ifndef CMAA2_EXTRA_SHARPNESS
+#define CMAA2_EXTRA_SHARPNESS 0
+#endif
+#define CMAA2_SCALE_QUALITY_WITH_MSAA 0
+#ifndef CMAA2_STATIC_QUALITY_PRESET
+#define CMAA2_STATIC_QUALITY_PRESET 2
+#endif
+#if CMAA2_STATIC_QUALITY_PRESET == 0
+#define g_CMAA2_EdgeThreshold lpfloat(0.15)
+#elif CMAA2_STATIC_QUALITY_PRESET == 1
+#define g_CMAA2_EdgeThreshold lpfloat(0.10)
+#elif CMAA2_STATIC_QUALITY_PRESET == 2
+#define g_CMAA2_EdgeThreshold lpfloat(0.07)
+#elif CMAA2_STATIC_QUALITY_PRESET == 3
+#define g_CMAA2_EdgeThreshold lpfloat(0.05)
+#else
+#error CMAA2_STATIC_QUALITY_PRESET not set?
+#endif
+#if CMAA2_EXTRA_SHARPNESS
+#define g_CMAA2_LocalContrastAdaptationAmount lpfloat(0.15)
+#define g_CMAA2_SimpleShapeBlurinessAmount lpfloat(0.07)
+#else
+#define g_CMAA2_LocalContrastAdaptationAmount lpfloat(0.05)
+#define g_CMAA2_SimpleShapeBlurinessAmount lpfloat(0.10)
+#endif
+#if CMAA_MSAA_SAMPLE_COUNT > 1
+#define CMAA_MSAA_USE_COMPLEXITY_MASK 1
+#endif
+uint PackEdges(lpfloat4 edges){...}
+uint4 UnpackEdges(uint value){...}
+lpfloat4 UnpackEdgesFlt(uint value){...}
+#if CMAA2_SUPPORT_HDR_COLOR_RANGE
+lpfloat3 CompressHdrColor(lpfloat3 color){...}
+lpfloat3 ExpandHdrColor(lpfloat3 color){...}
+#endif
+lpfloat3 LoadSourceColor(int2 pixelPos,int2 offset,int sampleIndex){...}
+bool IsPixelInBounds(int2 pixelPos){...}
+uint Pack_R11G11B10_FLOAT(float3 rgb){...}
+float3 Unpack_R11G11B10_FLOAT(uint rgb){...}
+uint Pack_R11G11B10_E4_FLOAT(float3 rgb){...}
+float3 Unpack_R11G11B10_E4_FLOAT(uint rgb){...}
+lpfloat3 InternalUnpackColor(uint packedColor){...}
+uint InternalPackColor(lpfloat3 color){...}
+static const uint CMAA2_HEAD_EMPTY=0xFFFFFFFFu;
+bool TryReserveControlIndex(uint wordIndex,uint capacity,out uint index){...}
+void StoreColorSample(int2 pixelPos,lpfloat3 color,bool isComplexShape,uint msaaSampleIndex){...}
+#if CMAA2_COLLECT_EXPAND_BLEND_ITEMS
+#define CMAA2_BLEND_ITEM_SLM_SIZE 768
+groupshared uint g_groupSharedBlendItemCount;
+groupshared uint2 g_groupSharedBlendItems[CMAA2_BLEND_ITEM_SLM_SIZE];
+#endif
+lpfloat LINEAR_to_SRGB(lpfloat val){...}
+lpfloat3 LINEAR_to_SRGB(lpfloat3 val){...}
+uint FLOAT4_to_R8G8B8A8_UNORM(lpfloat4 unpackedInput){...}
+uint FLOAT4_to_R10G10B10A2_UNORM(lpfloat4 unpackedInput){...}
+void FinalUAVStore(int2 pixelPos,lpfloat3 color){...}
+lpfloat GetActualEdgeThreshold(){...}
+lpfloat EdgeDetectColorCalcDiff(lpfloat3 colorA,lpfloat3 colorB){...}
+lpfloat3 ProcessColorForEdgeDetect(lpfloat3 color){...}
+lpfloat2 ComputeEdge(int x,int y,lpfloat3 pixelColors[3*3-1]){...}
+float RGBToLumaForEdges(float3 linearRGB){...}
+lpfloat2 ComputeEdgeLuma(int x,int y,lpfloat pixelLumas[3*3-1]){...}
+lpfloat ComputeLocalContrastV(int x,int y,in lpfloat2 neighbourhood[4][4]){...}
+lpfloat ComputeLocalContrastH(int x,int y,in lpfloat2 neighbourhood[4][4]){...}
+lpfloat4 ComputeSimpleShapeBlendValues(lpfloat4 edges,lpfloat4 edgesLeft,lpfloat4 edgesRight,lpfloat4 edgesTop,lpfloat4 edgesBottom,uniform bool dontTestShapeValidity){...}
+uint LoadEdge(int2 pixelPos,int2 offset,uint msaaSampleIndex){...}
+groupshared lpfloat4 g_groupShared2x2FracEdgesH[CMAA2_CS_INPUT_KERNEL_SIZE_X*CMAA2_CS_INPUT_KERNEL_SIZE_Y];
+groupshared lpfloat4 g_groupShared2x2FracEdgesV[CMAA2_CS_INPUT_KERNEL_SIZE_X*CMAA2_CS_INPUT_KERNEL_SIZE_Y];
+void GroupsharedLoadQuadHV(uint addr,out lpfloat2 e00,out lpfloat2 e10,out lpfloat2 e01,out lpfloat2 e11){...}
+void EdgesColor2x2CS(uint3 groupID:SV_GroupID,uint3 groupThreadID:SV_GroupThreadID){...}
+== sbox/thirdparty/envmap/coeffs_16_taps.slangh
+#define NUM_TAPS 16
+static const float4 coeffs[7][5][12]={...};
+== sbox/thirdparty/envmap/coeffs_32_taps.slangh
+#define NUM_TAPS 32
+static const float4 coeffs[7][5][24]={...};
+== sbox/thirdparty/xe_gtao.slangh
+#if defined( XE_GTAO_SHOW_NORMALS ) || defined( XE_GTAO_SHOW_EDGES ) || defined( XE_GTAO_SHOW_BENT_NORMALS )
+RWTexture2D<float4>g_outputDbgImage:register(u2);
+#endif
+#define XE_GTAO_PI (3.1415926535897932384626433832795)
+#define XE_GTAO_PI_HALF (1.5707963267948966192313216916398)
+#ifndef XE_GTAO_USE_HALF_FLOAT_PRECISION
+#define XE_GTAO_USE_HALF_FLOAT_PRECISION 0
+#endif
+#if defined(XE_GTAO_FP32_DEPTHS) && XE_GTAO_USE_HALF_FLOAT_PRECISION
+#error Using XE_GTAO_USE_HALF_FLOAT_PRECISION with 32bit depths is not supported yet unfortunately (it is possible to apply fp16 on parts not related to depth but this has not been done yet)
+#endif
+#if (XE_GTAO_USE_HALF_FLOAT_PRECISION != 0)
+#if 1
+typedef min16float lpfloat;
+typedef min16float2 lpfloat2;
+typedef min16float3 lpfloat3;
+typedef min16float4 lpfloat4;
+typedef min16float3x3 lpfloat3x3;
+#else
+typedef float16_t lpfloat;
+typedef float16_t2 lpfloat2;
+typedef float16_t3 lpfloat3;
+typedef float16_t4 lpfloat4;
+typedef float16_t3x3 lpfloat3x3;
+#endif
+#else
+typedef float lpfloat;
+typedef float2 lpfloat2;
+typedef float3 lpfloat3;
+typedef float4 lpfloat4;
+typedef float3x3 lpfloat3x3;
+#endif
+float3 XeGTAO_R11G11B10_UNORM_to_FLOAT3(uint packedInput){...}
+uint XeGTAO_FLOAT3_to_R11G11B10_UNORM(float3 unpackedInput){...}
+lpfloat4 XeGTAO_R8G8B8A8_UNORM_to_FLOAT4(uint packedInput){...}
+uint XeGTAO_FLOAT4_to_R8G8B8A8_UNORM(lpfloat4 unpackedInput){...}
+float3 XeGTAO_ComputeViewspacePosition(const float2 screenPos,const float viewspaceDepth,const GTAOConstants consts){...}
+float XeGTAO_ScreenSpaceToViewSpaceDepth(const float screenDepth,const GTAOConstants consts){...}
+lpfloat4 XeGTAO_CalculateEdges(const lpfloat centerZ,const lpfloat leftZ,const lpfloat rightZ,const lpfloat topZ,const lpfloat bottomZ){...}
+lpfloat XeGTAO_PackEdges(lpfloat4 edgesLRTB){...}
+float3 XeGTAO_CalculateNormal(const float4 edgesLRTB,float3 pixCenterPos,float3 pixLPos,float3 pixRPos,float3 pixTPos,float3 pixBPos){...}
+#ifdef XE_GTAO_SHOW_DEBUG_VIZ
+float4 DbgGetSliceColor(int slice,int sliceCount,bool mirror){...}
+#endif
+lpfloat XeGTAO_FastSqrt(float x){...}
+lpfloat XeGTAO_FastACos(lpfloat inX){...}
+uint XeGTAO_EncodeVisibilityBentNormal(lpfloat visibility,lpfloat3 bentNormal){...}
+void XeGTAO_DecodeVisibilityBentNormal(const uint packedValue,out lpfloat visibility,out lpfloat3 bentNormal){...}
+void XeGTAO_OutputWorkingTerm(const uint2 pixCoord,lpfloat visibility,lpfloat3 bentNormal,RWTexture2D<float>outWorkingAOTerm){...}
+lpfloat3x3 XeGTAO_RotFromToMatrix(lpfloat3 from,lpfloat3 to){...}
+void XeGTAO_MainPass(const uint2 pixCoord,lpfloat sliceCount,lpfloat stepsPerSlice,const lpfloat2 localNoise,lpfloat3 viewspaceNormal,const GTAOConstants consts,Texture2D<float>sourceViewspaceDepth,SamplerState depthSampler,RWTexture2D<float>outWorkingAOTerm){...}
+lpfloat XeGTAO_DepthMIPFilter(lpfloat depth0,lpfloat depth1,lpfloat depth2,lpfloat depth3,const GTAOConstants consts){...}
+lpfloat XeGTAO_ClampDepth(float depth){...}
+groupshared lpfloat g_scratchDepths[8][8];
+void XeGTAO_PrefilterDepths16x16(uint2 dispatchThreadID,uint2 groupThreadID,const GTAOConstants consts,Texture2D sourceNDCDepth,SamplerState depthSampler,RWTexture2D<float>outDepth0,RWTexture2D<float>outDepth1,RWTexture2D<float>outDepth2,RWTexture2D<float>outDepth3,RWTexture2D<float>outDepth4){...}
+lpfloat4 XeGTAO_UnpackEdges(lpfloat _packedVal){...}
+#ifdef XE_GTAO_COMPUTE_BENT_NORMALS
+typedef lpfloat4 AOTermType;
+#else
+typedef lpfloat AOTermType;
+#endif
+void XeGTAO_AddSample(AOTermType ssaoValue,lpfloat edgeValue,inout AOTermType sum,inout lpfloat sumWeight){...}
+void XeGTAO_Output(uint2 pixCoord,RWTexture2D<uint>outputTexture,AOTermType outputValue,const uniform bool finalApply){...}
+void XeGTAO_DecodeGatherPartial(const uint4 packedValue,out AOTermType outDecoded[4]){...}
+lpfloat2 XeGTAO_Denoise(const uint2 pixCoordBase,const GTAOConstants consts,Texture2D sourceAOTerm,Texture2D<float>sourceEdges,SamplerState texSampler){...}
+float3 XeGTAO_ComputeViewspaceNormal(const uint2 pixCoord,const GTAOConstants consts,Texture2D sourceNDCDepth,SamplerState depthSampler){...}
+== sbox/transform.slangh
+#ifndef TRANSFORM_BUFFER_FXC
+#define TRANSFORM_BUFFER_FXC
+#include "sbox/encoding.slangh"
+struct TransformBufferData_t{
+  row_major float3x4 transform;
+  float m_fAlpha;
+  uint m_vTintRGB888;
+  uint m_nVertexCacheOffset;
+  uint m_nBlendWeightCount;
+};
+StructuredBuffer<TransformBufferData_t>g_TransformData<Attribute("g_TransformBuffer");
+>;
+ByteAddressBuffer g_animatedVertexCache EXTERNAL_DESC_SET(t,g_globalLateBoundBindlessSet,3);
+struct CachedAnimatedVertex_t{
+  float3 vPosWs;
+  uint2 vPackedNormalTangentWs;
+  float flMorphWrinkle;
+};
+CachedAnimatedVertex_t FetchCachedVertex(uint n){...}
+void DecodeCachedVertexTangentSpace(CachedAnimatedVertex_t v,out float3 vNormal,out float3 vTangent,out float flTangentSign){...}
+#endif
+== sbox/triplanar_blend.slangh
+#ifndef VR_TRIPLANAR_BLEND_FXC
+#define VR_TRIPLANAR_BLEND_FXC
+#include "sbox/samplers.slangh"
+float g_flTriplanarScale<Default(1.0);
+Range(0.0,2048.0);
+UiGroup("Triplanar/30");
+>;
+CreateInputTexture2D(TextureNormalB,Linear,8,"NormalizeNormals","_normal","Triplanar Material,20/20",Default3(0.5,0.5,1.0));
+CreateInputTexture2D(TextureRoughnessB,Linear,8,"Inverse","_rough","Triplanar Material,20/30",Default3(0.5,0.5,0.5));
+CreateInputTexture2D(TextureAmbientOcclusionB,Linear,8,"","_ao","Triplanar Material,20/40",Default3(1.0,1.0,1.0));
+CreateInputTexture2D(TextureColorB,Srgb,8,"","_color","Triplanar Material,20/10",Default3(1.0,1.0,1.0));
+CreateInputTexture2D(TextureTriplanarMask,Linear,8,"","_mask","Triplanar Material,20/50",Default3(1.0,1.0,1.0));
+float g_flMetalnessB<Default(0.0);
+Range(0.0,1.0);
+UiGroup("Triplanar Material,20/60");
+>;
+Texture2D g_tColorB<Channel(RGB,Box(TextureColorB),Srgb);
+Channel(A,Box(TextureAmbientOcclusionB),Linear);
+OutputFormat(BC7);
+SrgbRead(true);
+>;
+Texture2D g_tNormalB<Channel(RGBA,HemiOctIsoRoughness_RG_B(TextureNormalB,TextureRoughnessB),Linear);
+OutputFormat(BC7);
+SrgbRead(false);
+>;
+Texture2D g_tTriplanarMask<Channel(R,Box(TextureTriplanarMask),Linear);
+OutputFormat(ATI1N);
+SrgbRead(false);
+>;
+float SboxTriplanarWeigh(float x,float y,float z,float3 w){...}
+float2 SboxTriplanarWeigh(float2 x,float2 y,float2 z,float3 w){...}
+float3 SboxTriplanarWeigh(float3 x,float3 y,float3 z,float3 w){...}
+float4 SboxTriplanarWeigh(float4 x,float4 y,float4 z,float3 w){...}
+float3 SboxTriplanarNormalOffsetWs(float2 vEncodedX,float2 vEncodedY,float2 vEncodedZ,float3 vBlendFactor){...}
+void CalcTriplanarUVsAndBlendFactors(out float2 vUV_X,out float2 vUV_Y,out float2 vUV_Z,out float3 vBlendFactor,float3 vPositionWs,float3 vNormalWs,float flBlendPower=16.f){...}
+void TriPlanarBlendColorNormalRoughness(float2 vUV_X,float2 vUV_Y,float2 vUV_Z,float3 vBlendFactor,float3 vNormalWs,out float3 vNormalWs_Out,out float4 vColorAO_Out,out float2 vRoughness_Out,float flBlendPower,bool bFlipY){...}
+void TriPlanarBlend(float3 vPositionWs,float3 vNormalWs,out float3 vNormalWs_Out,out float4 vColorAO_Out,out float2 vRoughness_Out,float flBlendPower=16.f,bool bFlipY=true){...}
+void TriPlanarBlendWithMask(float3 vPositionWs,float3 vNormalWs,out float3 vNormalWs_Out,out float4 vColorAO_Out,out float2 vRoughness_Out,out float flMask_Out,float flBlendPower=16.f,bool bFlipY=true){...}
+#endif
+== sbox/ui/batched_scissor.slangh
+#ifndef UI_BATCHED_SCISSOR_HLSL
+#define UI_BATCHED_SCISSOR_HLSL
+#include "sbox/ui/rounded_rect.slangh"
+struct ClipShape{
+  float4 Rect;
+  float4 RadiiH;
+  float4 RadiiV;
+  float4x4 TransformMat;
+};
+#define MAX_CLIPS 4
+struct ScissorData{
+  int Count;
+  int Invert;
+  int Next;
+  int Pad1;
+  ClipShape Clips[MAX_CLIPS];
+};
+StructuredBuffer<ScissorData>ScissorBuffer<Attribute("ScissorBuffer");
+>;
+float ScissorCoverage(int index,float2 vPanelPos){...}
+#endif
+== sbox/ui/blur.slangh
+#ifndef UI_BLUR_HLSL
+#define UI_BLUR_HLSL
+float4 GaussianBlurTexture(Texture2D tex,SamplerState s,float2 uv,float sigma,float2 invTexDim){...}
+#endif
+== sbox/ui/border_style.slangh
+#ifndef UI_BORDER_STYLE_HLSL
+#define UI_BORDER_STYLE_HLSL
+#include "sbox/ui/disc_coverage.slangh"
+#define BORDER_SOLID 0
+#define BORDER_NONE 1
+#define BORDER_HIDDEN 2
+#define BORDER_DOTTED 3
+#define BORDER_DASHED 4
+#define BORDER_DOUBLE 5
+#define BORDER_GROOVE 6
+#define BORDER_RIDGE 7
+#define BORDER_INSET 8
+#define BORDER_OUTSET 9
+float BorderEllipseLength(float2 radii,float angle){...}
+struct BorderContour{
+  float Along;
+  float Length;
+  float Across;
+  float2 Normal;
+};
+BorderContour RoundedBorderContour(float2 p,BoxInstanceData inst){...}
+float BorderPulseIntegral(float x,float duty){...}
+float BorderPattern(int style,float width,BorderContour contour,float2 pixelX,float2 pixelY){...}
+float4 ApplyBorderStyle(float4 color,int style,float width,BorderContour contour,float2 pixelX,float2 pixelY,float middle,float doubleMask,float light){...}
+float4 StyledBoxBorder(float2 p,BoxInstanceData inst){...}
+float4 StyledShapeBorder(float2 p,BoxInstanceData inst,BorderShapeData shape,float distance){...}
+#endif
+== sbox/ui/common.slangh
+#include "sbox/system.slangh"
+#include "sbox/shading.slangh"
+DynamicCombo(D_WORLDPANEL,0..1,Sys(ALL));
+DynamicCombo(D_NO_ZTEST,0..1,Sys(ALL));
+struct VS_INPUT{
+  float4 vPositionSs:POSITION<Semantic(PosXyz);
+  >;
+  float4 vColor:COLOR0<Semantic(Color);
+  >;
+  float2 vTexCoord:TEXCOORD0<Semantic(LowPrecisionUv);
+  >;
+  uint nInstanceTransformID:TEXCOORD13<Semantic(InstanceTransformUv);
+  >;
+};
+struct PS_INPUT{
+  float4 vColor:COLOR0;
+  float4 vTexCoord:TEXCOORD0;
+  float4 vPositionSs:TEXCOORD1;
+  float4 vPositionPanelSpace:TEXCOORD2;
+  float3 vPositionWs:TEXCOORD3;
+  float4 vPositionPs:SV_Position;
+};
+== sbox/ui/disc_coverage.slangh
+#ifndef UI_DISC_COVERAGE_HLSL
+#define UI_DISC_COVERAGE_HLSL
+float UIPixelWidth(float2 normal,float2 pixelX,float2 pixelY){...}
+float2 UINormal(float2 v){...}
+float UIDiscCoverage(float2 p,float width,float2 pixelX,float2 pixelY){...}
+#endif
+== sbox/ui/features.slangh
+Feature(F_BLENDMODE,0..2(0="Normal",1="Multiply",2="Lighten"),"Blend Mode");
+== sbox/ui/gamma.slangh
+#ifndef UI_GAMMA_HLSL
+#define UI_GAMMA_HLSL
+#include "sbox/math.slangh"
+bool g_bUIGammaOutput<Attribute("UIGammaOutput");
+Default(0);
+>;
+bool g_bUIFrameGrabEncoded<Attribute("UIFrameGrabEncoded");
+Default(0);
+>;
+bool g_bUIInPanelLayer<Attribute("UIInPanelLayer");
+Default(0);
+>;
+float4 UISoftenHdrEdges(float4 vColor,float flCoverage){...}
+float4 UIEncodeOutput(float4 vColor){...}
+float3 UIDecodeColor(float3 vColor){...}
+float4 UIPremultipliedTexel(float4 vTexel){...}
+#endif
+== sbox/ui/lighting.slangh
+#ifndef UI_LIGHTING_HLSL
+#define UI_LIGHTING_HLSL
+#if D_WORLDPANEL
+#include "sbox/lighting.slangh"
+#endif
+bool g_bWorldPanelLighting<Attribute("WorldPanelLighting");
+Default(0);
+>;
+float4 UI_ApplyLighting(float4 positionPs,float4 color){...}
+#endif
+== sbox/ui/path_quad.slangh
+#ifndef UI_PATH_QUAD_HLSL
+#define UI_PATH_QUAD_HLSL
+float4 PathToClip(float4 position,float4x4 transform){...}
+PixelInput PathQuad(uint index,float2 corner,BoxInstanceData inst,float4x4 transform){...}
+#endif
+== sbox/ui/pixel.slangh
+#if ( PROGRAM != VFX_PROGRAM_VS )
+#include "sbox/view.slangh"
+#include "sbox/math.slangh"
+#include "sbox/ui/scissor.slangh"
+#include "sbox/ui/gamma.slangh"
+#include "sbox/blend_mode.slangh"
+#include "sbox/ui/lighting.slangh"
+float2 BoxSize<Attribute("BoxSize");
+>;
+float2 BoxPosition<Attribute("BoxPosition");
+>;
+struct PS_OUTPUT{
+  float4 vColor:SV_Target0;
+};
+static float g_flUIClipCoverage=1.0;
+void UI_CommonProcessing_Pre(PS_INPUT i){...}
+float4 UI_ApplyClip(float4 vColor,bool bPremultiplied=false){...}
+PS_OUTPUT UI_CommonProcessing_Post(PS_INPUT i,PS_OUTPUT o,float flCoverage=1.0){...}
+#if ( D_NO_ZTEST )
+RenderState(DepthEnable,false);
+#else
+RenderState(DepthEnable,true);
+#endif
+#endif
+== sbox/ui/rounded_rect.slangh
+#ifndef ROUNDED_RECT_HLSL
+#define ROUNDED_RECT_HLSL
+float RoundedRectCornerDistance(float2 q,float2 r){...}
+float RoundedRectSdf(float2 p,float2 b,float4 radiiH,float4 radiiV){...}
+float RoundedRectSdf(float2 p,float2 b,float4 radii){...}
+float RoundedRectSdfUv(float2 uv,float2 size,float4 radiiH,float4 radiiV){...}
+float RoundedRectSdfUv(float2 uv,float2 size,float4 radii){...}
+float SdfCoverage(float d){...}
+float SdfBandCoverage(float dOuter,float dInner){...}
+float2 GaussErf(float2 x){...}
+float Gaussian(float x,float sigma){...}
+float RoundedRectCornerInset(float dy,float2 r){...}
+float2 RoundedRectRowExtent(float y,float2 b,float4 radiiH,float4 radiiV){...}
+float RoundedRectShadowRow(float x,float y,float sigma,float2 b,float4 radiiH,float4 radiiV){...}
+float RoundedRectShadow(float2 p,float2 b,float4 radiiH,float4 radiiV,float sigma){...}
+#endif
+== sbox/ui/scissor.slangh
+#include "sbox/ui/rounded_rect.slangh"
+int HasScissoring<Default(0);
+Attribute("HasScissor");
+>;
+int ScissorCount<Default(0);
+Attribute("ScissorCount");
+>;
+float4 ScissorRect0<Attribute("ScissorRect0");
+>;
+float4 ScissorRect1<Attribute("ScissorRect1");
+>;
+float4 ScissorRect2<Attribute("ScissorRect2");
+>;
+float4 ScissorRect3<Attribute("ScissorRect3");
+>;
+float4 ScissorRadiiH0<Attribute("ScissorRadiiH0");
+>;
+float4 ScissorRadiiH1<Attribute("ScissorRadiiH1");
+>;
+float4 ScissorRadiiH2<Attribute("ScissorRadiiH2");
+>;
+float4 ScissorRadiiH3<Attribute("ScissorRadiiH3");
+>;
+float4 ScissorRadiiV0<Attribute("ScissorRadiiV0");
+>;
+float4 ScissorRadiiV1<Attribute("ScissorRadiiV1");
+>;
+float4 ScissorRadiiV2<Attribute("ScissorRadiiV2");
+>;
+float4 ScissorRadiiV3<Attribute("ScissorRadiiV3");
+>;
+float4x4 ScissorMat0<Attribute("ScissorMat0");
+>;
+float4x4 ScissorMat1<Attribute("ScissorMat1");
+>;
+float4x4 ScissorMat2<Attribute("ScissorMat2");
+>;
+float4x4 ScissorMat3<Attribute("ScissorMat3");
+>;
+float4x4 TransformMat<Attribute("TransformMat");
+>;
+float ClipShapeCoverage(float2 vScreenPos,float4 vRect,float4 vRadiiH,float4 vRadiiV,float4x4 matToLayout){...}
+float SoftwareScissorCoverage(PS_INPUT i){...}
+== sbox/ui/shape_path.slangh
+#ifndef UI_SHAPE_PATH_HLSL
+#define UI_SHAPE_PATH_HLSL
+#include "sbox/ui/disc_coverage.slangh"
+#if D_POLYGON_POINTS == 1
+float PointPolygonSdf(float2 p,BorderShapeData shape,out float2 normal,float maximumDistance,bool signedDistance){...}
+#endif
+float PathBoxDistance(float2 q,out float2 normal){...}
+float PathPolygonSdf(float2 p,BorderShapeData shape,out float2 normal,float maximumDistance,bool signedDistance){...}
+float PathPolygonSdf(float2 p,BorderShapeData shape){...}
+float2 PathJoinVertex(PathPrimitiveData primitive,int index){...}
+float PathJoinDistance(float2 p,PathPrimitiveData primitive,float radius,out float2 normal){...}
+float PathPointedCapDistance(float2 p,float radius,int style,float attachmentStart,out float2 normal){...}
+float PathPointedSegmentDistance(float2 p,float segmentLength,float radius,float2 caps,out float2 normal){...}
+float PathArcDistance(float2 p,PathPrimitiveData primitive,float radius,out float2 normal){...}
+float PathRoundJoinDistance(float2 p,PathPrimitiveData primitive,float radius,out float2 normal){...}
+float SegmentCoverage(float2 q,float2 delta,float width,float2 caps,int squareCaps,float2 pixelX,float2 pixelY){...}
+float SimpleLineCoverage(BorderShapeData shape,float2 p,float2 pixelX,float2 pixelY){...}
+float PathStrokeCoverage(BorderShapeData shape,float2 p,float2 pixelX,float2 pixelY){...}
+#endif
+== sbox/ui/text.slangh
+#ifndef UI_TEXT_HLSL
+#define UI_TEXT_HLSL
+#include "sbox/ui/rounded_rect.slangh"
+struct BoxInstanceData{
+  float4 Rect;
+  float4 Color;
+  float4 BorderRadius;
+  float4 BorderRadiusV;
+  float4 BorderSize;
+  float4 BorderColorL;
+  float4 BorderColorT;
+  float4 BorderColorR;
+  float4 BorderColorB;
+  int TextureIndex;
+  int SamplerIndex;
+  int BackgroundRepeat;
+  float BackgroundAngle;
+  float4 BackgroundRect;
+  float4 BackgroundTint;
+  int BorderImageIndex;
+  int BorderImageSamplerIndex;
+  int BorderImageMode;
+  int BorderImageFill;
+  float4 BorderImageSlice;
+  float4 BorderImageTint;
+  int Flags;
+  int ScissorIndex;
+  int Mode;
+  int TransformIndex;
+  int InverseScissorIndex;
+  int TextMaskIndex;
+  int TextMaskSamplerIndex;
+  int BackgroundClip;
+  float4 BackgroundClipRect;
+  int ShapeIndex;
+};
+struct GradientData{
+  float4 StopColors[8];
+  float StopOffsets[8];
+  int Count;
+  float Angle;
+  int Type;
+  int SizeMode;
+  float2 Center;
+  int CenterUnits;
+  int Circle;
+  int StopUnits;
+  int Corner;
+};
+StructuredBuffer<float2>GlyphCurves<Attribute("GlyphCurves");
+>;
+StructuredBuffer<uint>GlyphBands<Attribute("GlyphBands");
+>;
+struct GpuFontGlyph{
+  float4 Bounds;
+  int BandOffset;
+  int BandCount;
+  int CurveStart;
+  int CurveCount;
+  int Index;
+};
+StructuredBuffer<GpuFontGlyph>GlyphTable<Attribute("GlyphTable");
+>;
+uint GpuFontRootCode(float y1,float y2,float y3){...}
+float GaussCdf(float x){...}
+float2 GpuFontSolveHoriz(float2 p1,float2 p2,float2 p3){...}
+void GpuFontRay(GpuFontGlyph glyph,float2 em,float pixelsPerEm,bool vertical,float sigma,out float cov,out float wgt,out int winding){...}
+float GpuFontCoverage(GpuFontGlyph glyph,float2 em,float pixelsPerEm){...}
+float GpuFontSignedDistance(GpuFontGlyph glyph,float2 em){...}
+#define TEXT_ALIASED 1
+float TextFootprint(float2 p){...}
+float TextBoxCoverage(float lo,float hi,float p,float ps){...}
+float TextBlurredBoxCoverage(float lo,float hi,float p,float sigma){...}
+float TextBlurSigma(float sigma,float ps){...}
+float TextLineCoverage(BoxInstanceData inst,float2 p,float ps){...}
+float TextGlyphShadow(GpuFontGlyph glyph,float2 em,float scale,float sigma,float ps){...}
+float GlyphCoverage(GpuFontGlyph glyph,float2 em,float scale,float dilate,float sigma,float ps,bool aliased){...}
+float TextCoverage(BoxInstanceData inst,float2 p,float ps){...}
+float4 EvaluateTextGradient(GradientData g,float4 rect,float2 p){...}
+#define TEXT_TILE_SIZE 16
+StructuredBuffer<BoxInstanceData>TextInstances<Attribute("TextInstances");
+>;
+StructuredBuffer<uint>TextTiles<Attribute("TextTiles");
+>;
+int TextInstanceOffset<Attribute("TextInstanceOffset");
+>;
+int TextTileOffset<Attribute("TextTileOffset");
+>;
+int TextTilesX<Attribute("TextTilesX");
+>;
+int TextWidth<Attribute("TextWidth");
+>;
+int TextHeight<Attribute("TextHeight");
+>;
+float4 TextComposite(float2 p,float ps,int instanceOffset,int tileOffset,int tilesX,int2 size,float3 baseColor){...}
+#endif
+== sbox/ui/vertex.slangh
+#if ( PROGRAM != VFX_PROGRAM_PS )
+#include "sbox/system.slangh"
+#include "sbox/view.slangh"
+#include "sbox/shading.slangh"
+#include "sbox/math.slangh"
+#include "sbox/instancing.slangh"
+#define EPSILON 0.000001
+float4 g_vViewport<Source(Viewport);
+>;
+float4x4 g_matTransform<Attribute("TransformMat");
+>;
+float4x4 LayerMat<Attribute("LayerMat");
+>;
+float4x4 g_matWorldPanel<Attribute("WorldMat");
+>;
+#if D_PAINTER_SCREENPIXELS
+float4 g_vPainterScreenViewport<Attribute("PainterScreenViewport");
+Default4(0,0,0,0);
+>;
+float4 MapPainterScreenPixels(float4 position,float4 viewport){...}
+#endif
+BoolAttribute(ui,true);
+BoolAttribute(ScreenSpaceVertices,true);
+PS_INPUT MainVs(VS_INPUT i){...}
+#endif
+== sbox/utils/msaa.slangh
+#ifndef MSAA_UTILS_HLSL
+#define MSAA_UTILS_HLSL
+#include "sbox/classes/depth.slangh"
+struct MSAAUtils{
+  static float2 GetGatherUv(float4 vPositionSs){...}
+  static int GetSampleIndex(float4 vPositionSs,float2 uv){...}
+  static float SampleRed(Texture2D tTex,float4 vPositionSs){...}
+};
+#endif
+== sbox/utils/normal.slangh
+#ifndef NORMALS_H
+#define NORMALS_H
+float3 TransformNormal(float3 vNormalTs,float3 vNormalWs,float3 vTangentUWs,float3 vTangentVWs){...}
+float3 NormalWorldToTangent(float3 vNormalWs,float3 vTangentUWs,float3 vTangentVWs){...}
+float3 NormalWorldToTangent(float3 vNormalWs,float3 vTangentUWs,float3 vTangentVWs,float3 vGeometricNormalWs){...}
+float3 DecodeNormal(float3 vEncodedNormal){...}
+#endif
+== sbox/utils/normal_transform.slangh
+#ifndef NORMAL_TRANSFORM_H
+#define NORMAL_TRANSFORM_H
+float3 TransformNormalInverseTranspose(float3 vNormal,float3x3 transform,out float flTransformSign){...}
+#endif
+== sbox/vertex.slangh
+#ifndef COMMON_VERTEX_H
+#define COMMON_VERTEX_H
+#if ( PROGRAM != VFX_PROGRAM_PS )
+#include "sbox/vertex_common.slangh"
+DynamicCombo(D_BAKED_LIGHTING_FROM_LIGHTMAP,0..1,Sys(ALL));
+#endif
+#endif
+== sbox/vertex_common.slangh
+#ifndef SBOX_VERTEX_H
+#define SBOX_VERTEX_H
+#include "sbox/vertex_processing.slangh"
+PixelInput ProcessVertex(VertexInput i){...}
+PixelInput FinalizeVertex(PixelInput i){...}
+#endif
+== sbox/vertex_decompress.slangh
+#ifndef VS_DECOMPRESS_FXC
+#define VS_DECOMPRESS_FXC
+#include "sbox/system.slangh"
+#include "sbox/view.slangh"
+#include "sbox/encoding.slangh"
+#ifdef SURFACE_GPU_DRIVEN
+#define SBOX_TANGENT_FRAME_PER_DRAW
+#elif defined( BOREALIS_GPU_DRIVEN )
+#if BOREALIS_GPU_DRIVEN
+#define SBOX_TANGENT_FRAME_PER_DRAW
+#endif
+#endif
+#ifdef SBOX_TANGENT_FRAME_PER_DRAW
+static bool g_bUncompressedTangentFrame=false;
+#else
+bool g_bUncompressedTangentFrame<Attribute("UncompressedTangentFrame");
+>;
+#endif
+void _DecompressNormal(float4 packed,out float3 normal){...}
+void _DecompressNormalTangent(float4 packed,out float3 normal,out float4 tangentAndSign){...}
+void DecompressNormal(float4 vInputNormalOs,out precise float3 o_vNormalOs){...}
+void DecompressNormalTangent(float4 vInputNormalOs,float4 vInputTangentOs,out precise float3 o_vNormalOs,out precise float4 o_vTangentUOs_flTangentVSign){...}
+#endif
+== sbox/vertex_input.slangh
+float3 vPositionOs:POSITION<Semantic(PosXyz);
+>;
+float2 vTexCoord:TEXCOORD0<Semantic(LowPrecisionUv);
+>;
+float4 vNormalOs:NORMAL<Semantic(OptionallyCompressedTangentFrame);
+>;
+#if ( S_UV2 )
+float2 vTexCoord2:TEXCOORD1<Semantic(LowPrecisionUv1);
+>;
+#endif
+#if ( VS_INPUT_HAS_TANGENT_BASIS )
+float4 vTangentUOs_flTangentVSign:TANGENT<Semantic(TangentU_SignV);
+>;
+#endif
+#if ( S_USE_PER_VERTEX_CURVATURE )
+float flSSSCurvature:TEXCOORD2<Semantic(Curvature);
+>;
+#endif
+#if ( D_CS_VERTEX_ANIMATION )
+float4 vBlendWeight:BLENDWEIGHT<Semantic(BlendWeight);
+>;
+float nVertexIndex:TEXCOORD14<Semantic(MorphIndex);
+>;
+float nVertexCacheIndex:TEXCOORD15<Semantic(MorphIndex);
+>;
+#endif
+uint nInstanceTransformID:TEXCOORD13<Semantic(InstanceTransformUv);
+>;
+uint nBoneIndex:BLENDINDICES<Semantic(BlendIndices);
+>;
+#define COMMON_VS_INPUT_DEFINED
+== sbox/vertex_processing.slangh
+#ifndef VR_COMMON_VS_CODE_FXC
+#define VR_COMMON_VS_CODE_FXC
+#if !defined( SBOX_PASS_SLANGH ) || ( PROGRAM != VFX_PROGRAM_PS )
+#include "sbox/math.slangh"
+#include "sbox/utils/normal_transform.slangh"
+#include "sbox/instancing.slangh"
+#include "sbox/vertex_decompress.slangh"
+#include "sbox/morph.slangh"
+#include "sbox/light_probe_volume.slangh"
+#include "sbox/lighting.slangh"
+BoolAttribute(CanBatchWithDynamicShaderConstants,true);
+bool g_bWrinkleOverride<Default(0.0f);
+UiType(CheckBox);
+UiGroup("Wrinkle/10");
+>;
+float g_flWrinkleOverride<Default(0.0);
+Range(-1.0,1.0);
+UiGroup("Wrinkle/20");
+>;
+#ifdef COMMON_VS_INPUT_DEFINED
+void VS_DecodeObjectSpaceNormalAndTangent(const VS_INPUT i,out float3 vNormalOs,out float4 vTangentUOs_flTangentVSign){...}
+#if ( D_CS_VERTEX_ANIMATION )
+void VS_SboxWorldFrame(const VS_INPUT i,ExtraShaderData_t extra,out float3 vPositionWs,out float3 vNormalWs,out float3 vTangentUWs,out float3 vTangentVWs){...}
+#else
+void VS_SboxWorldFrame(const VS_INPUT i,ExtraShaderData_t extra,out float3 vPositionWs,out float3 vNormalWs,out float3 vTangentUWs,out float3 vTangentVWs){...}
+#endif
+PS_INPUT VS_CommonProcessing(VS_INPUT i){...}
+PS_INPUT VS_CommonProcessing_Post(const PS_INPUT i){...}
+#endif
+#endif
+#endif
+== sbox/view.slangh
+#ifndef COMMON_FXC
+#define COMMON_FXC
+#include "sbox/system.slangh"
+ExternalDescriptorSet g_globalLateBoundBindlessSet Slot 1;
+ExternalDescriptorSet g_viewSet Slot 2;
+#ifndef PER_VIEW_CBUFFER_DESCRIPTOR_SET
+#define PER_VIEW_CBUFFER_DESCRIPTOR_SET
+#endif
+cbuffer PerViewConstantBuffer_t PER_VIEW_CBUFFER_DESCRIPTOR_SET{
+  float4x4 g_matWorldToProjection;
+  float4x4 g_matProjectionToWorld;
+  float4x4 g_matWorldToView;
+  float4x4 g_matViewToProjection;
+  float4 g_vInvProjRow3;
+  float4 g_vClipPlane0;
+  float g_flToneMapScalarLinear;
+  float g_flLightMapScalar;
+  float g_flEnvMapScalar;
+  float g_flToneMapScalarGamma;
+  float3 g_vCameraPositionWs;
+  float g_flViewportMinZ;
+  float3 g_vCameraDirWs;
+  float g_flViewportMaxZ;
+  float3 g_vCameraUpDirWs;
+  float g_flTime;
+  float3 g_vDepthPsToVsConversion;
+  float g_flNearPlane;
+  float g_flFarPlane;
+  float g_flCameraFOV;
+  float2 g_vInvViewportSize;
+  float2 g_vViewportToGBufferRatio;
+  float2 g_vMorphTextureAtlasSize;
+  float4 g_vInvGBufferSize;
+  #define g_flOOTransformTextureWidth ( g_vInvGBufferSize.z )
+  #define g_flOOTransformTextureHeight ( g_vInvGBufferSize.w )
+  float2 g_vViewportOffset;
+  float2 g_vViewportSize;
+  float2 g_vRenderTargetSize;
+  float g_flFogBlendToBackground;
+  float g_flHenyeyGreensteinCoeff;
+  float3 g_vFogColor;
+  float g_flNegFogStartOverFogRange;
+  float g_flInvFogRange;
+  float g_flFogMaxDensity;
+  float g_flFogExponent;
+  float g_flMod2xIdentity;
+  float2 g_bRoughnessParams;
+  #define g_bUseRoughnessCone ( bool( g_bRoughnessParams.x ) )
+  #define g_bUseRoughnessEllipse ( bool( g_bRoughnessParams.y ) )
+  int g_nMSAASampleCount;
+  float g_flStereoCameraIndex;
+  float3 g_vMiddleEyePositionWs;
+  float g_flPad2;
+  float4x4 g_matUnusedMultiview1[2];
+  float4 g_vUnusedMultiview2[2];
+  float4 g_vFrameBufferCopyInvSizeAndUvScale;
+  float4 g_vCameraAngles;
+  float4 g_vWorldToCameraOffset;
+  float4 g_vUnusedMultiview3[2];
+  float4 g_vPerViewConstantExtraData0;
+  float4 g_vPerViewConstantExtraData1;
+  float4 g_vPerViewConstantExtraData2;
+  float4 g_vPerViewConstantExtraData3;
+  float4x4 g_matPrevProjectionToWorld;
+  float4x4 g_matViewToScreen;
+  float4x4 g_matProjectionToView;
+  float4x4 g_matCurrFrameViewToPrevFrameProj;
+  float4 g_vRandomFloats;
+};
+bool g_bWireframeMode<Attribute("g_bWireframeMode");
+Default(0);
+>;
+float4 g_vWireframeColor<Attribute("wireframeColor");
+Default4(1,1,1,1);
+>;
+bool g_bNonDirectionalDiffuseLighting<Attribute("g_bNonDirectionalDiffuseLighting");
+Default(0);
+>;
+static const float g_flPixelCenter=0.5;
+float Blink(float flNumSeconds){...}
+float4 Position4WsToVs(float4 vPositionWs){...}
+float4 Position3WsToVs(float3 vPositionWs){...}
+float3 Vector3WsToVs(float3 vVecWs){...}
+float3 Vector3VsToWs(float3 vVecVs){...}
+float4 Position4VsToPs(float4 vPositionVs){...}
+float4 Position3VsToPs(float3 vPositionVs){...}
+float4 Position4WsToPs(float4 vPositionWs){...}
+float4 Position3WsToPs(float3 vPositionWs){...}
+float3 ToneMapLinear(float3 vColor){...}
+float3 ToneMapGamma(float3 vColor){...}
+float4 ClipSpacePositionForLightBinner(float3 vPositionWs,float4 vPositionPs){...}
+float3 Vec3WsToTs(float3 vVectorWs,float3 vNormalWs,float3 vTangentUWs,float3 vTangentVWs){...}
+float3 Vec3WsToTsNormalized(float3 vVectorWs,float3 vNormalWs,float3 vTangentUWs,float3 vTangentVWs){...}
+float3 Vec3TsToWs(float3 vVectorTs,float3 vNormalWs,float3 vTangentUWs,float3 vTangentVWs){...}
+float3 Vec3TsToWsNormalized(float3 vVectorTs,float3 vNormalWs,float3 vTangentUWs,float3 vTangentVWs){...}
+float3 CalculateCameraToPositionRayWs(float3 vPositionWs){...}
+float3 CalculateCameraToPositionDirWs(float3 vPositionWs){...}
+float3 CalculatePositionToCameraRayWs(float3 vPositionWs){...}
+float3 CalculatePositionToCameraDirWs(float3 vPositionWs){...}
+float3 CalculateCameraToPositionRayTs(float3 vPositionWs,float3 vTangentUWs,float3 vTangentVWs,float3 vNormalWs){...}
+float3 CalculateCameraToPositionDirTs(float3 vPositionWs,float3 vTangentUWs,float3 vTangentVWs,float3 vNormalWs){...}
+float3 CalculatePositionToCameraRayTs(float3 vPositionWs,float3 vTangentUWs,float3 vTangentVWs,float3 vNormalWs){...}
+float3 CalculatePositionToCameraDirTs(float3 vPositionWs,float3 vTangentUWs,float3 vTangentVWs,float3 vNormalWs){...}
+float3 CalculateCameraReflectionDirWs(float3 vPositionWs,float3 vNormalWs){...}
+float CalculateDistanceToCamera(float3 vPositionWs){...}
+float ConvertDepthPsToVs(float flDepthPs){...}
+float ConvertDepthVsToPs(float flDepthVs){...}
+float SboxCosineToCamera(float3 vPositionWs,float3 vNormalWs){...}
+float CalculateFresnel(float flFrenselReflectance,float flFresnelExponent,float3 vPositionWs,float3 vNormalWs){...}
+float CalculateNormalizedFresnel(float flFresnelReflectance,float flFresnelExponent,float3 vPositionWs,float3 vNormalWs){...}
+float CalculateFresnel(float3 vFresnelMinMaxExp,float3 vPositionWs,float3 vNormalWs){...}
+float CalculateInvFresnel(float3 vFresnelMinMaxExp,float3 vPositionWs,float3 vNormalWs){...}
+float PackSpecularExponent(float flSpecularExponent){...}
+float UnpackSpecularExponent(float flSpecularExponentPacked){...}
+float2 CalculateViewportUvFromInvSize(float2 vPositionSs,float2 vInvViewportSize){...}
+float2 CalculateViewportUv(float2 vPositionSs){...}
+float2 CalculateViewportDepthUv(float2 vPositionSs){...}
+float GetEnvMapScalar(){...}
+float GetLightMapScalar(){...}
+float3 RecoverWorldPosFromProjectedDepthAndRay(float flProjectedDepth,float3 vCameraToPositionRayWs){...}
+float3 ReprojectFromLastFrameSs(float3 vPositionWs,bool angleOnly=false){...}
+#endif
+== sbox/view_environment.slangh
+#ifndef COMMON_VIEW_ENVIRONMENT_HLSL
+#define COMMON_VIEW_ENVIRONMENT_HLSL
+#include "sbox/view.slangh"
+#define MAX_CASCADE_COUNT 4
+cbuffer ViewEnvironment EXTERNAL_DESC_SET(b,g_viewSet,0){
+  bool4 g_bFogTypeEnabled;
+  bool4 g_bOtherFxEnabled;
+  float3 g_vCubeFogTint;
+  int g_nCubeFogTextureIndex;
+  float4 g_vXenAnimation;
+  float4 g_vWindDirection;
+  float4 g_vWindStrengthFreqMulHighStrength;
+  float4 g_vInteractionProjectionOrigin;
+  float4 g_vInteractionVolumeInvExtents;
+  float4 g_vInteractionTriggerVolumeInvMins;
+  float4 g_vInteractionTriggerVolumeWorldToVolumeScale;
+  float4 g_vGradientFogBiasAndScale;
+  float4 m_vGradientFogExponents;
+  float4 g_vGradientFogColor_Opacity;
+  float4 g_vGradientFogCullingParams;
+  float4 g_vCubeFog_Offset_Scale_Bias_Exponent;
+  float4 g_vCubeFog_Height_Offset_Scale_Exponent_Log2Mip;
+  float4x4 g_matvCubeFogSkyWsToOs;
+  float4 g_vCubeFogCullingParams;
+  float4 g_vSphericalVignetteBiasAndScale;
+  float4 g_vSphericalVignetteOrigin_Exponent;
+  float4 g_vSphericalVignetteColor_Opacity;
+  float4 g_vVolFog_VolumeScale_Shift_Near_Range;
+  float4 g_vVolFogDitherScaleBias;
+  float4 g_vVolFogPostWorldToFrustumScale;
+  float4 g_vVolFogPostWorldToFrustumBias;
+  float4x4 g_mVolFogFromWorld[2];
+  float4 g_vHighPrecisionLightingOffsetWs;
+  int4 NumLights;
+  int4 BakedLightIndexMapping[256];
+  float4 AmbientLightColor;
+  float4 g_DirectionalLightColor;
+  float4 g_DirectionalLightDirection;
+  float4x4 g_DirectionalLightWorldToShadowViewMatrices[MAX_CASCADE_COUNT];
+  uint4 g_DirectionalLightShadowMapTextureIndex;
+  uint g_DirectionalLightCascadeCount;
+  float g_DirectionalLightInverseShadowMapSize;
+  uint g_DirectionalLightScreenSpaceShadowIndex;
+  uint g_DirectionalLightFlags;
+  float4 g_DirectionalLightCascadeHardness;
+  float4 g_DirectionalLightCascadeSpheres[MAX_CASCADE_COUNT];
+  float4 g_DirectionalLightShadowBias;
+  float4 ClusterCounts;
+  float4 ClusterInvCounts;
+  float4 ClusterZParams;
+  float4 ClusterScreenParams;
+  float4 ClusterCapacitiesVec;
+  float4 FogControl;
+  float4 FogDistance;
+  float4 FogHeight;
+  float3 FogColor;
+  float FogOpacityScale;
+  float4 FogHeightColor;
+  float2 FogLayerParams;
+  float2 FogSky;
+  float4 FogSkyBlurRamp;
+  float2 FogSun;
+  float2 FogHeightSky;
+  float4 FogSunSettings;
+  float2 FogSkyFormat;
+  float2 FogHeightSkyFormat;
+  int FogSkyTextureIndex;
+  int FogHeightSkyTextureIndex;
+  float FogHeightSkyShared;
+  float FogDistanceMetric;
+  float4x4 FogSkyTransform;
+  float4x4 FogHeightSkyTransform;
+  uint4 g_vViewLookupIndices;
+};
+#define g_DirectionalLightEnabled ( ( g_DirectionalLightFlags & 1 ) != 0 )
+#endif
+== sbox/volumetric_fog.slangh
+#ifndef VOLUMETRIC_FOG_FXC
+#define VOLUMETRIC_FOG_FXC
+CreateTexture3DWithoutSampler(g_tFogVolume):register(t11)<Attribute("FogVolume");
+SrgbRead(false);
+>;
+#define FOG_VOLUME_WIDTH 240
+#define FOG_VOLUME_HEIGHT 160
+#define FOG_VOLUME_DEPTH 64
+float VoxelSliceZToRealDepth(float flSliceZ){...}
+float FogFrustumDepthToVoxelSliceZ(float flDepth){...}
+#if !defined( COMPUTE_SHADER )
+float3 GetVoxelInCurrentEyeFrustum(float3 vPositionWS,float2 vPositionSs){...}
+float4 CalculateVolumetricFog(float3 vPositionWs,float2 vPositionSs){...}
+float3 ApplyVolumetricFog(float3 vColor,float3 vPositionWs,float2 vPositionSs){...}
+float GetVolumetricFogInfluence(float3 vPositionWs,float2 vPositionSs){...}
+float GetVolumetricFogAlphaBias(float3 vPositionWs,float2 vPositionSs){...}
+#endif
+#endif
+== sbox/water/detail.slangh
+#ifndef WATER_DETAIL_HLSL
+#define WATER_DETAIL_HLSL
+CreateInputTexture2D(DetailNormal,Linear,8,"","_normal","Detail,20/10",Default3(0.5,0.5,1));
+Texture2D g_tDetailNormal<Channel(RGB,Box(DetailNormal),Linear);
+OutputFormat(BC7);
+SrgbRead(false);
+>;
+float DetailScale<Default(376.988);
+Range(1,4096);
+UiGroup("Detail,20/20");
+>;
+float DetailSpeed<Default(0.607);
+Range(0,10);
+UiGroup("Detail,20/30");
+>;
+FloatAttribute(DetailSpeed,DetailSpeed);
+float DetailStrength<Default(0.156);
+Range(0,4);
+UiGroup("Detail,20/40");
+>;
+float DetailTime<Attribute("DetailTime");
+Default(0);
+>;
+SamplerState TextureFiltering<Filter(ANISOTROPIC);
+MaxAniso(8);
+>;
+static const float DetailWarp=0.35;
+static const float DetailPhaseScale=0.4;
+static const float3 DetailWeights={...};
+static const int DetailLayers=3;
+static const float2 DetailDirections[3]={...};
+float2 WaterNormalTexel(float2 uv,float2 dx,float2 dy){...}
+float2 WaterBumpSlope(float2 point){...}
+#endif
+== sbox/water/lighting.slangh
+#ifndef WATER_LIGHTING_HLSL
+#define WATER_LIGHTING_HLSL
+#include "sbox/classes/fog.slangh"
+bool RefractionHasSceneFog<Attribute("RefractionHasSceneFog");
+Default(1);
+>;
+#define REFLECTION_MODE_PLANAR 1
+#define REFLECTION_MODE_SCREEN_SPACE 2
+bool HasEnvironment<Attribute("HasEnvironment");
+Default(0);
+>;
+int ReflectionMode<Attribute("ReflectionMode");
+Default(REFLECTION_MODE_SCREEN_SPACE);
+>;
+int EnvironmentTextureIndex<Attribute("EnvironmentTextureIndex");
+>;
+int EnvironmentTextureFormat<Attribute("EnvironmentTextureFormat");
+Default(0);
+>;
+#define WATER_SKY_RGB 1
+#define WATER_SKY_YCOCG 2
+#define WATER_SKY_RGBM 4
+#define WATER_SKY_RGBMU 5
+float3 EnvironmentTint<Attribute("EnvironmentTint");
+Default3(1,1,1);
+>;
+float3 EnvironmentAxisX<Attribute("EnvironmentAxisX");
+Default3(1,0,0);
+>;
+float3 EnvironmentAxisY<Attribute("EnvironmentAxisY");
+Default3(0,1,0);
+>;
+float3 EnvironmentAxisZ<Attribute("EnvironmentAxisZ");
+Default3(0,0,1);
+>;
+float3 WaterSurfaceToEye(float3 position){...}
+float3 SampleWaterEnvironment(Material m,float3 view,float3 normal,float roughness){...}
+float4 PlanarReflectionPlane<Attribute("PlanarReflectionPlane");
+>;
+float4x4 PlanarReflectionProjectionToView<Attribute("PlanarReflectionProjectionToView");
+>;
+float4 PlanarReflectionDepthUvScaleBias<Attribute("PlanarReflectionDepthUvScaleBias");
+Default4(-1,1,1,0);
+>;
+float4 PlanarReflectionViewport<Attribute("PlanarReflectionViewport");
+Default4(0,0,1,1);
+>;
+float2 PlanarReflectionDepthRange<Attribute("PlanarReflectionDepthRange");
+Default2(0,1);
+>;
+float2 ReflectionWaterHalfSize<Attribute("ReflectionWaterHalfSize");
+>;
+bool ReflectionWaterInfinite<Attribute("ReflectionWaterInfinite");
+Default(0);
+>;
+bool WaterHasPlanarReflection(){...}
+bool WaterPlanarViewPosition(float2 colorUv,out float3 position){...}
+float WaterPlanarDistortionWeight(float2 colorUv,float surfaceDepth){...}
+bool WaterPlanarReflectionUv(float3 position,float3 view,float3 normal,out float2 uv){...}
+float WaterPlanarVisibility(float2 uv){...}
+float4 SampleWaterPlanarReflection(float2 uv){...}
+float4 WaterShade(Material m,CombinerInput input,float3 reflection,float3 capturedReflection,float capturedReflectionWeight,float fresnel,float3 transmitted,float transmittedCoverage,bool underwater){...}
+#endif
+== sbox/water/overlays.slangh
+#ifndef WATER_OVERLAYS_HLSL
+#define WATER_OVERLAYS_HLSL
+struct WaterOverlayData{
+  float4 U;
+  float4 V;
+  float4 Tint;
+  float4 Settings;
+};
+StructuredBuffer<WaterOverlayData>WaterOverlays<Attribute("WaterOverlays");
+>;
+int WaterOverlayCount<Attribute("WaterOverlayCount");
+Default(0);
+>;
+SamplerState OverlayFiltering<Filter(ANISOTROPIC);
+MaxAniso(8);
+AddressU(CLAMP);
+AddressV(CLAMP);
+>;
+float4 SampleWaterOverlays(float2 point,float3 normal,inout float roughness){...}
+#endif
+== sbox/water/particles.slangh
+#ifndef UNDERWATER_PARTICLES_HLSL
+#define UNDERWATER_PARTICLES_HLSL
+#include "sbox/classes/depth.slangh"
+float3 Origin<Attribute("Origin");
+>;
+float3 AxisX<Attribute("AxisX");
+Default3(1,0,0);
+>;
+float3 AxisY<Attribute("AxisY");
+Default3(0,1,0);
+>;
+float3 SurfaceNormal<Attribute("SurfaceNormal");
+Default3(0,0,1);
+>;
+float2 HalfSize<Attribute("HalfSize");
+>;
+#include "sbox/water/waves.slangh"
+float ParticleDensity<Attribute("ParticleDensity");
+Default(0);
+>;
+float2 ParticleSizeRange<Attribute("ParticleSizeRange");
+Default2(0.325,0.975);
+>;
+float3 ParticleColor<Attribute("ParticleColor");
+Default3(0.55,0.62,0.58);
+>;
+float ParticleTime<Attribute("ParticleTime");
+>;
+bool ParticleInfinite<Attribute("ParticleInfinite");
+Default(0);
+>;
+float ParticleWaterDepth<Attribute("ParticleWaterDepth");
+Default(1024);
+>;
+float3 ParticleFog<Attribute("ParticleFog");
+Default3(0,128,1);
+>;
+float4 SedimentHash(int3 cell){...}
+float3 SedimentRotate(float3 position,float sine,float cosine){...}
+float SedimentLayer(float3 worldEye,float3 worldRay,float sceneDistance,float2 pixelFootprint,int layer){...}
+float3 UnderwaterSediment(float3 color,float2 uv){...}
+#endif
+== sbox/water/waves.slangh
+#ifndef WATER_WAVES_HLSL
+#define WATER_WAVES_HLSL
+float WaveTime<Attribute("WaveTime");
+>;
+float WaveHeight<Attribute("WaveHeight");
+Default(0);
+>;
+float WaveSteepness<Attribute("WaveSteepness");
+Default(0.5);
+>;
+float4 Wave0<Attribute("Wave0");
+>;
+float4 Wave1<Attribute("Wave1");
+>;
+float4 Wave2<Attribute("Wave2");
+>;
+float4 Wave3<Attribute("Wave3");
+>;
+float3 WaterLocal(float3 position){...}
+float3 WaterWorld(float3 position){...}
+#define WATER_PIXEL_FADE float2( 0.5, 3 )
+#define WATER_MESH_FADE float2( 1.5708, 3.1416 )
+void WaterWaves(float2 rest,float footprint,float2 fade,out float3 offset,out float2 slope,out float3 jacobian){...}
+float WaterWaveSlopeVariance(float footprint,float2 fade){...}
+void WaterWaves(float2 rest,float footprint,out float3 offset,out float2 slope,out float3 jacobian){...}
+void WaterWaves(float2 rest,float footprint,out float3 offset,out float2 slope){...}
+void WaterWaves(float2 rest,out float3 offset,out float2 slope,out float3 jacobian){...}
+void WaterWaves(float2 rest,out float3 offset,out float2 slope){...}
+float2 WaterRestPoint(float2 point,float footprint,out float3 offset,out float2 slope){...}
+float2 WaterRestPoint(float2 point,out float3 offset,out float2 slope){...}
+float WaterHeightLowerBound(float2 point,float footprint){...}
+float WaterHeightLowerBound(float2 point){...}
+#endif

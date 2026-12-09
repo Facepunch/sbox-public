@@ -78,8 +78,10 @@ internal static class ShaderHotload
 			if ( result.Skipped )
 				return;
 
-			// Not ConsoleSystem.Run, game code can't run native commands
-			ConVarSystem.RunSingle( $"mat_reloadshaders \"{relativePath}\"" );
+			// A device of its own (Borealis.Vulkan) keeps what it loaded until it's given the new file
+			var compiledPath = absolutePath + "_c";
+			if ( RenderBackend.TakesCompiledShaders && (result.CompiledShader ?? (System.IO.File.Exists( compiledPath ) ? await System.IO.File.ReadAllBytesAsync( compiledPath ) : null)) is { } compiled )
+				RenderBackend.ShaderCompiledEverywhere( relativePath, compiled );
 			log.Info( $"Compiled {relativePath} in {timer.ElapsedMilliSeconds:n0}ms" );
 		}
 		catch ( Exception e )

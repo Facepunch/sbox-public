@@ -13,6 +13,19 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 	readonly TypeLibrary library;
 	internal MemberInfo MemberInfo;
 	internal DisplayInfo displayInfo;
+	internal bool HasMemberAttribute { get; private set; }
+	private int _attributeSourceLine;
+
+	/// <summary>
+	/// Whether derived types inherit this member when reflecting instance members.
+	/// </summary>
+	internal virtual bool IsInheritable => !IsStatic;
+
+	/// <summary>
+	/// Whether a derived <see cref="TypeDescription"/> can reuse this exact instance directly
+	/// without allocating a derived wrapper.
+	/// </summary>
+	internal virtual bool CanShareDirectly => !HasMemberAttribute && Attributes is not null;
 
 	/// <summary>
 	/// Whether this member has a real CLR reflection handle that can be embedded in
@@ -160,12 +173,38 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 
 		displayInfo = DisplayInfo.ForMember( x, false, Attributes );
 
-		if ( !string.IsNullOrWhiteSpace( displayInfo.ClassName ) )
-		{
-			TypeLibrary.OnClassName?.Invoke( displayInfo.ClassName );
-		}
+		Identity = GetIdentityHash();
+	}
+
+	/// <summary>
+	/// Take the reflection data of the base type's description of this inherited member, instead of capturing our own copies.
+	/// <see cref="TypeDescription"/>, <see cref="Identity"/> and <see cref="MemberInfo"/> stay ours: the member stays reflected
+	/// through our own type, as it is without sharing, so it equals the member reflection gives for that type (script
+	/// permissions compare members that way).
+	/// </summary>
+	protected void InitFrom( MemberInfo member, MemberDescription inherited )
+	{
+		MemberInfo = member;
+		Name = inherited.Name;
+		Attributes = inherited.Attributes;
+		Tags = inherited.Tags;
+		displayInfo = inherited.displayInfo;
+		HasMemberAttribute = false;
+		_attributeSourceLine = inherited._attributeSourceLine;
+		SourceLine = inherited._attributeSourceLine;
+		SourceFile = inherited.SourceFile;
 
 		Identity = GetIdentityHash();
+	}
+
+	/// <summary>
+	/// Whether a derived type can borrow this description's data for <paramref name="member"/>, the same member reflected through the derived type.
+	/// Not when an attribute points back at its <see cref="MemberDescription"/>.
+	/// </summary>
+	internal virtual bool CanBeSharedWith( MemberInfo member )
+	{
+		return MemberInfo is { } info && info.MetadataToken == member.MetadataToken && info.Module == member.Module
+			&& Attributes is not null && !HasMemberAttribute;
 	}
 
 	/// <summary>
@@ -186,6 +225,8 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 
 		SourceLine = 0;
 		SourceFile = null;
+		_attributeSourceLine = 0;
+		HasMemberAttribute = false;
 
 		// TODO: why not inherit? we lose [RequireComponentAttribute] from base classes
 		var attributes = member.GetCustomAttributes( false );
@@ -194,6 +235,7 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 			if ( attr is IMemberAttribute ma )
 			{
 				ma.MemberDescription = this;
+				HasMemberAttribute = true;
 			}
 
 			if ( attr is TagAttribute tag )
@@ -208,6 +250,7 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 			if ( attr is SourceLocationAttribute location && SourceFile is null )
 			{
 				SourceLine = location.Line;
+				_attributeSourceLine = location.Line;
 				SourceFile = location.Path;
 			}
 
@@ -244,13 +287,13 @@ public class MemberDescription : ISourceLineProvider, IMemberNameProvider, ITitl
 	/// <summary>
 	/// TODO - create MethodDescription?
 	/// </summary>
-	internal static MemberDescription Create( TypeDescription td, MemberInfo member, MemberDescription previous )
+	internal static MemberDescription Create( TypeDescription td, MemberInfo member, MemberDescription previous, MemberDescription inherited )
 	{
 		return member switch
 		{
-			MethodInfo mi => MethodDescription.Create( mi, td, previous ),
-			PropertyInfo pi => PropertyDescription.Create( pi, td, previous ),
-			FieldInfo fi => FieldDescription.Create( fi, td, previous ),
+			MethodInfo mi => MethodDescription.Create( mi, td, previous, inherited as MethodDescription ),
+			PropertyInfo pi => PropertyDescription.Create( pi, td, previous, inherited as PropertyDescription ),
+			FieldInfo fi => FieldDescription.Create( fi, td, previous, inherited as FieldDescription ),
 			_ => null //new MemberDescription( member ) { TypeDescription = td };
 		};
 	}

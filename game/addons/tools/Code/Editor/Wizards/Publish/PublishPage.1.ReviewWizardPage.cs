@@ -39,7 +39,7 @@ partial class PublishWizard
 
 			protected override void OnMouseClick( MouseEvent e )
 			{
-				System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo( MigrationUrl ) { UseShellExecute = true } );
+				EditorUtility.OpenFolder( MigrationUrl );
 			}
 
 			protected override void OnPaint()

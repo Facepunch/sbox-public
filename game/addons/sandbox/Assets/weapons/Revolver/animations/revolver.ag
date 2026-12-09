@@ -671,6 +671,14 @@
                 "HandleOffsets": {}
               },
               {
+                "_class": "BoolParameterNode",
+                "ParameterIdentifier": "c90e128d-541d-4cdf-baba-b95eac382657",
+                "ParameterName": "ironsights",
+                "Identifier": "3a8dd359-958e-42c3-aff4-0ddafa10c871",
+                "Position": "0,270",
+                "HandleOffsets": {}
+              },
+              {
                 "_class": "TransitionNode",
                 "Condition": {
                   "Identifier": "bdd618a6-f701-413b-8703-baa270f8b421",
@@ -703,6 +711,41 @@
                 "BoneMaskBlendInTimePercentage": 0.33,
                 "Identifier": "43c6c7fa-9f06-4756-ae0e-d79fb9e5c8d6",
                 "Position": "600,135",
+                "HandleOffsets": {}
+              },
+              {
+                "_class": "TransitionNode",
+                "Condition": {
+                  "Identifier": "3a8dd359-958e-42c3-aff4-0ddafa10c871",
+                  "Output": "Value"
+                },
+                "DurationOverride": {
+                  "Identifier": null,
+                  "Output": null
+                },
+                "TimeOffsetOverride": {
+                  "Identifier": null,
+                  "Output": null
+                },
+                "StartBoneMask": {
+                  "Identifier": null,
+                  "Output": null
+                },
+                "TargetSyncID": {
+                  "Identifier": null,
+                  "Output": null
+                },
+                "TransitionName": "Deploy to Aim",
+                "Duration": 0.2,
+                "TimeMatch": "None",
+                "TimeOffset": 0,
+                "BlendWeightEasing": "Linear",
+                "RootMotionBlend": "Blend",
+                "ClampDurationToSource": false,
+                "CanBeForced": true,
+                "BoneMaskBlendInTimePercentage": 0.33,
+                "Identifier": "beb2767d-81c0-4b2a-9296-61569346423b",
+                "Position": "600,270",
                 "HandleOffsets": {}
               }
             ]

@@ -40,7 +40,7 @@ public abstract class BasePostProcess : Component, Component.ExecuteInEditor, Co
 	/// <summary>
 	/// The default attributes for this post process. This will be used by helper functions like Blit.
 	/// </summary>
-	protected readonly RenderAttributes Attributes = new();
+	protected readonly RenderAttributes Attributes = RenderAttributes.ForRecording();
 
 	internal void Build( PostProcessContext ctx )
 	{
@@ -112,9 +112,11 @@ public abstract class BasePostProcess : Component, Component.ExecuteInEditor, Co
 	/// <summary>
 	/// Helper to do a blit with the current camera's post process
 	/// </summary>
-	protected void Blit( BlitMode blit, string debugName )
+	protected void Blit( BlitMode blit, string debugName ) => BlitLayer( blit, debugName );
+
+	PostProcessLayer BlitLayer( BlitMode blit, string debugName )
 	{
-		if ( !blit.Material.IsValid() ) return;
+		if ( !blit.Material.IsValid() ) return null;
 
 		var layer = AddLayer( blit.RenderStage, blit.Order, debugName );
 
@@ -128,8 +130,10 @@ public abstract class BasePostProcess : Component, Component.ExecuteInEditor, Co
 		}
 
 		cl.Blit( blit.Material, blit.Attributes ?? Attributes );
+		cl.DeclaredInputs = DeclaredInputs;
 
 		layer.CommandList = cl;
+		return layer;
 	}
 
 
@@ -149,12 +153,36 @@ public abstract class BasePostProcess : Component, Component.ExecuteInEditor, Co
 		AddLayer( stage, order, debugName ).CommandList = cl;
 	}
 
+	/// <summary>
+	/// Add this standard effect to the camera's post process as a part of the uber post pass, with its parameters in
+	/// <see cref="Attributes"/>. Layers next to each other in the stage's order are drawn as one pass
+	/// (<see cref="PostProcessLayers.FoldUberLayers"/>). The draw follows <c>prefix</c>, the effect's own commands (bloom's
+	/// copy and chain), when there are any.
+	/// </summary>
+	internal void AddUberEffect( UberPostEffect effect, Sandbox.Rendering.Stage stage, int order, string debugName, CommandList prefix = null )
+	{
+		var layer = AddLayer( stage, order, debugName );
+		layer.Uber = effect;
+		layer.UberSource = Attributes;
+		layer.UberPrefix = prefix;
+	}
+
+	/// <summary>
+	/// The same for an effect with a cheaper pass of its own (<paramref name="alone"/>, drawn as <see cref="Blit"/> draws it),
+	/// which it keeps when no standard effect is next to it.
+	/// </summary>
+	internal void AddUberEffect( UberPostEffect effect, BlitMode alone, string debugName )
+	{
+		if ( BlitLayer( alone, debugName ) is not { } layer ) return;
+		layer.Uber = effect;
+		layer.UberSource = Attributes;
+	}
+
 	PostProcessLayer AddLayer( Sandbox.Rendering.Stage stage, int order, string debugName )
 	{
 		var layer = context.Camera.PostProcess.CreateLayer( stage );
 		layer.Order = order;
 		layer.Name = debugName;
-		layer.NeedsDepthNormals = NeedsDepthNormals;
 		layer.EarlyQueue = stage == Sandbox.Rendering.Stage.AfterDepthPrepass ? EarlyQueue : null;
 		return layer;
 	}
@@ -168,10 +196,10 @@ public abstract class BasePostProcess : Component, Component.ExecuteInEditor, Co
 	internal virtual PostProcessQueue? EarlyQueue => null;
 
 	/// <summary>
-	/// Whether the effect reads the normals and roughness G-buffer the depth-normals prepass writes. Informational (perf hub):
-	/// both renderers draw it for any camera with post-process layers.
+	/// What this effect's blits read, declared by the engine's own effects whose shaders it knows (<see cref="CommandList.DeclaredInputs"/>);
+	/// null for any other, whose blits are taken as maybe reading normals.
 	/// </summary>
-	internal virtual bool NeedsDepthNormals => false;
+	internal virtual StageInputs? DeclaredInputs => null;
 }
 
 /// <summary>
@@ -179,6 +207,22 @@ public abstract class BasePostProcess : Component, Component.ExecuteInEditor, Co
 /// </summary>
 public abstract class BasePostProcess<T> : BasePostProcess where T : BasePostProcess
 {
+	/// <summary>
+	/// The highest-priority effect with at least half weight supplies discrete settings.
+	/// A group of lighter volumes keeps the first effect's settings.
+	/// </summary>
+	internal T GetDiscreteSettings()
+	{
+		var effects = context.Components;
+		for ( int i = effects.Count - 1; i > 0; i-- )
+		{
+			if ( effects[i].Weight >= 0.5f )
+				return (T)effects[i].Effect;
+		}
+
+		return (T)effects[0].Effect;
+	}
+
 	/// <summary>
 	/// Helper to get a weighted value from all active post process volumes
 	/// </summary>

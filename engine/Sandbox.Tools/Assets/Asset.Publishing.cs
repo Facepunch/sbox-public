@@ -114,9 +114,9 @@ public partial class Asset
 			}
 
 			//
-			// If we're publishing in an addon project, set the parent package as the addon's target
+			// If we're publishing in an addon or mount project, set the parent package as its target
 			//
-			if ( project.Config.Type == "addon" )
+			if ( project.Config.Type is "addon" or "mount" )
 			{
 				ProjectConfig.SetMeta( "ParentPackage", project.Config.GetMetaOrDefault( "ParentPackage", "" ) );
 			}

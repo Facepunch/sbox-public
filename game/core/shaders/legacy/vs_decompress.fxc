@@ -1,0 +1,2 @@
+// vs_decompress.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/vertex_decompress.slangh.
+#include "sbox/vertex_decompress.slangh"

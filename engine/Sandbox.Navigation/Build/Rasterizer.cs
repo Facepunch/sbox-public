@@ -1,10 +1,9 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Nav.Build;
 
-/// <summary>
-/// Where the field sits in the world.
-/// </summary>
+// Where the field sits in the world.
 internal struct FieldFrame
 {
 	public float MinX, MinY, MinZ;
@@ -14,22 +13,19 @@ internal struct FieldFrame
 
 internal static class Rasterizer
 {
-	public const int MaxClipVerts = 8;
+	// The most points of a polygon that is cut. A cut at most doubles them, so a buffer holds twice as many.
+	public const int MaxClipVerts = 8, ClipBuffer = MaxClipVerts * 2;
 
-	/// <summary>
-	/// Clips the triangle to every cell it touches and adds the height range of each piece as a span.
-	/// The triangle is cut into rows first, then each row into columns, and the cut points of one
-	/// cell are the inputs of the next, so the heights depend on that order.
-	/// </summary>
+	// Clips the triangle to every cell it touches and adds the height range of each piece as a span.
+	// The triangle is cut into rows first, then each row into columns, and the cut points of one
+	// cell are the inputs of the next, so the heights depend on that order.
 	public static void Triangle( SolidField field, in FieldFrame frame, Vector3 v0, Vector3 v1, Vector3 v2, int area, int mergeThreshold )
 	{
 		Triangle( field, frame, v0, v1, v2, area, mergeThreshold, field.Width, field.Height, 0, field.Width );
 	}
 
-	/// <summary>
-	/// The same into a window of the field: w by h cells whose first column is origin, in a field stride
-	/// columns wide. The frame is that of the window.
-	/// </summary>
+	// The same into a window of the field: w by h cells whose first column is origin, in a field stride
+	// columns wide. The frame is that of the window.
 	public static void Triangle( SolidField field, in FieldFrame frame, Vector3 v0, Vector3 v1, Vector3 v2, int area, int mergeThreshold, int w, int h, int origin, int stride )
 	{
 		var triangleMin = Vector3.Min( Vector3.Min( v0, v1 ), v2 );
@@ -48,11 +44,10 @@ internal static class Rasterizer
 		int flatMin = 0, flatMax = 0;
 		bool flat = FlatSpan( frame, triangleMin.Z, triangleMax.Z, w + h, out flatMin, out flatMax );
 
-		Span<Vector3> buffer = stackalloc Vector3[MaxClipVerts * 4];
-		var rest = buffer.Slice( 0, MaxClipVerts );
-		var row = buffer.Slice( MaxClipVerts, MaxClipVerts );
-		var a = buffer.Slice( MaxClipVerts * 2, MaxClipVerts );
-		var b = buffer.Slice( MaxClipVerts * 3, MaxClipVerts );
+		Span<Vector3> buffer = stackalloc Vector3[ClipBuffer * 3];
+		var rest = buffer.Slice( 0, ClipBuffer );
+		var row = buffer.Slice( ClipBuffer, ClipBuffer );
+		var a = buffer.Slice( ClipBuffer * 2, ClipBuffer );
 
 		rest[0] = v0;
 		rest[1] = v1;
@@ -67,6 +62,12 @@ internal static class Rasterizer
 			rest = a;
 			a = swap;
 
+			// More points than a convex polygon gets: rounding far from the origin bent it
+			if ( rowCount > MaxClipVerts || restCount > MaxClipVerts )
+			{
+				field.Bent = true;
+				return;
+			}
 			if ( rowCount < 3 || y < 0 ) continue;
 
 			float minX = row[0].X, maxX = row[0].X;
@@ -92,9 +93,9 @@ internal static class Rasterizer
 	// only its lowest and highest point.
 	public static void SlopedRow( SolidField field, in FieldFrame frame, Span<Vector3> row, int rowCount, int rowStart, int x0, int x1, int area, int mergeThreshold )
 	{
-		Span<Vector2> buffer = stackalloc Vector2[MaxClipVerts * 2];
-		var rest = buffer.Slice( 0, MaxClipVerts );
-		var next = buffer.Slice( MaxClipVerts, MaxClipVerts );
+		Span<Vector2> buffer = stackalloc Vector2[ClipBuffer * 2];
+		var rest = buffer.Slice( 0, ClipBuffer );
+		var next = buffer.Slice( ClipBuffer, ClipBuffer );
 		for ( int i = 0; i < rowCount; i++ ) rest[i] = new Vector2( row[i].X, row[i].Z );
 		int restCount = rowCount;
 
@@ -153,18 +154,79 @@ internal static class Rasterizer
 			next = swap;
 			restCount = nextCount;
 
-			if ( count < 3 || x < 0 ) continue;
-
-			int spanMin = Math.Clamp( (int)MathF.Floor( (min - frame.MinZ) * frame.InverseCellHeight ), 0, BuildConfig.MaxSpanHeight - 1 );
-			int spanMax = Math.Clamp( (int)MathF.Ceiling( (max - frame.MinZ) * frame.InverseCellHeight ), spanMin + 1, BuildConfig.MaxSpanHeight );
-			field.Add( rowStart + x, spanMin, spanMax, area, mergeThreshold );
+			if ( count >= 3 && x >= 0 ) AddPiece( field, frame, rowStart + x, min, max, area, mergeThreshold );
+			if ( restCount > MaxClipVerts )
+			{
+				field.Bent = true;
+				return;
+			}
+			if ( x < x1 && restCount >= 3 ) x = Across( field, frame, rest, restCount, rowStart, x, x1, area, mergeThreshold );
 		}
 	}
 
-	/// <summary>
-	/// A triangle that stays inside one cell height gives every cell the same span, so only the cells
-	/// at the ends of a row, where its outline decides whether a piece exists at all, need clipping.
-	/// </summary>
+	static void AddPiece( SolidField field, in FieldFrame frame, int column, float min, float max, int area, int mergeThreshold )
+	{
+		int spanMin = Math.Clamp( (int)MathF.Floor( (min - frame.MinZ) * frame.InverseCellHeight ), 0, BuildConfig.MaxSpanHeight - 1 );
+		int spanMax = Math.Clamp( (int)MathF.Ceiling( (max - frame.MinZ) * frame.InverseCellHeight ), spanMin + 1, BuildConfig.MaxSpanHeight );
+		field.Add( column, spanMin, spanMax, area, mergeThreshold );
+	}
+
+	// While two neighbouring points lie before the next column line and the rest after it, a column cuts only the edge
+	// into the first and the edge out of the second: cuts just those, as SlopedRow would. Returns the last column done.
+	static int Across( SolidField field, in FieldFrame frame, Span<Vector2> rest, int restCount, int rowStart, int x, int x1, int area, int mergeThreshold )
+	{
+		float cellSize = frame.CellSize;
+		float columnEnd = frame.MinX + (x + 1) * cellSize + cellSize;
+		int low = -1, high = -1, before = 0;
+		float nearest = float.PositiveInfinity;
+		for ( int i = 0; i < restCount; i++ )
+		{
+			float delta = columnEnd - rest[i].X;
+			if ( delta > 0 )
+			{
+				if ( before++ == 0 ) low = i;
+				else high = i;
+			}
+			else if ( delta < 0 ) nearest = MathF.Min( nearest, rest[i].X );
+			else return x;
+		}
+		if ( before != 2 ) return x;
+
+		// a then b in the order of the outline, from the point before a, to the point after b
+		int first, second;
+		if ( high == low + 1 ) (first, second) = (low, high);
+		else if ( low == 0 && high == restCount - 1 ) (first, second) = (high, low);
+		else return x;
+		var a = rest[first];
+		var b = rest[second];
+		var from = rest[first == 0 ? restCount - 1 : first - 1];
+		var to = rest[second + 1 == restCount ? 0 : second + 1];
+
+		while ( x < x1 )
+		{
+			columnEnd = frame.MinX + (x + 1) * cellSize + cellSize;
+			float aDelta = columnEnd - a.X, bDelta = columnEnd - b.X;
+			if ( !(columnEnd < nearest && aDelta > 0 && bDelta > 0) ) break;
+
+			float fromDelta = columnEnd - from.X;
+			float s = fromDelta / (fromDelta - aDelta);
+			var cutA = from + (a - from) * s;
+			float toDelta = columnEnd - to.X;
+			s = bDelta / (bDelta - toDelta);
+			var cutB = b + (to - b) * s;
+
+			x++;
+			AddPiece( field, frame, rowStart + x, MathF.Min( MathF.Min( cutA.Y, a.Y ), MathF.Min( b.Y, cutB.Y ) ), MathF.Max( MathF.Max( cutA.Y, a.Y ), MathF.Max( b.Y, cutB.Y ) ), area, mergeThreshold );
+			a = cutA;
+			b = cutB;
+		}
+		rest[first] = a;
+		rest[second] = b;
+		return x;
+	}
+
+	// A triangle that stays inside one cell height gives every cell the same span, so only the cells
+	// at the ends of a row, where its outline decides whether a piece exists at all, need clipping.
 	static bool FlatSpan( in FieldFrame frame, float minZ, float maxZ, int cuts, out int spanMin, out int spanMax )
 	{
 		float low = (minZ - frame.MinZ) * frame.InverseCellHeight;
@@ -195,9 +257,9 @@ internal static class Rasterizer
 	// their x alone and the cut points are not computed.
 	static void FlatRow( SolidField field, in FieldFrame frame, Span<Vector3> row, int rowCount, int rowStart, int x0, int x1, int spanMin, int spanMax, int area, int mergeThreshold )
 	{
-		Span<float> buffer = stackalloc float[MaxClipVerts * 2];
-		var rest = buffer.Slice( 0, MaxClipVerts );
-		var next = buffer.Slice( MaxClipVerts, MaxClipVerts );
+		Span<float> buffer = stackalloc float[ClipBuffer * 2];
+		var rest = buffer.Slice( 0, ClipBuffer );
+		var next = buffer.Slice( ClipBuffer, ClipBuffer );
 		for ( int i = 0; i < rowCount; i++ ) rest[i] = row[i].X;
 		int restCount = rowCount;
 
@@ -240,6 +302,11 @@ internal static class Rasterizer
 			restCount = nextCount;
 
 			if ( count >= 3 && x >= 0 ) field.Add( rowStart + x, spanMin, spanMax, area, mergeThreshold );
+			if ( restCount > MaxClipVerts )
+			{
+				field.Bent = true;
+				return;
+			}
 			x++;
 
 			// What is left is two cut points and, in one stretch, the vertices ahead. While those are two
@@ -264,6 +331,7 @@ internal static class Rasterizer
 	}
 
 	// Splits a convex polygon at y = offset. A vertex on the line goes to both sides.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	public static void DivideY( Span<Vector3> source, int count, Span<Vector3> below, out int belowCount, Span<Vector3> above, out int aboveCount, float offset )
 	{
 		int nb = 0, na = 0;

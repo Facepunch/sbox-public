@@ -1,17 +1,22 @@
-using NativeEngine;
-
 namespace Sandbox;
 
-internal sealed class SceneMeshObject : SceneObject
+/// <summary>
+/// Draws a GPU vertex buffer with an optional index buffer and one material.
+/// </summary>
+internal sealed class SceneMeshObject : SceneCustomObject
 {
-	VertexBufferHandle _vertices;
-	IndexBufferHandle _indices;
+	GpuBuffer _vertices;
+	GpuBuffer<int> _indices;
+	Action<SceneMeshObject, RenderAttributes> _draw;
+	Material _material;
+	Graphics.PrimitiveType _primitiveType;
 	BBox _localBounds;
-	int _indexStart;
-	int _indexCount;
+	int _vertexStart;
+	int _vertexCount;
 
-	public int VertexCount => _vertices.ElementCount;
-	public int IndexCount => _indices.ElementCount;
+	public int VertexCount => _vertices?.ElementCount ?? 0;
+
+	public int IndexCount => _indices?.ElementCount ?? 0;
 
 	public new BBox LocalBounds
 	{
@@ -23,11 +28,11 @@ internal sealed class SceneMeshObject : SceneObject
 		}
 	}
 
-	SceneMeshObject()
+	SceneMeshObject( SceneWorld world ) : base( world )
 	{
 	}
 
-	public static SceneMeshObject Create<T>( SceneWorld world, Material material, Graphics.PrimitiveType primitiveType, Span<T> vertices, Span<int> indices, BBox bounds ) where T : unmanaged
+	public static SceneMeshObject Create<T>( SceneWorld world, Material material, Graphics.PrimitiveType primitiveType, Span<T> vertices, BBox bounds ) where T : unmanaged
 	{
 		ThreadSafe.AssertIsMainThread();
 		ArgumentNullException.ThrowIfNull( world );
@@ -36,75 +41,77 @@ internal sealed class SceneMeshObject : SceneObject
 			throw new ArgumentException( "Scene world is not valid.", nameof( world ) );
 		SceneDynamicObject.ThrowIfUndefined( primitiveType );
 		ArgumentOutOfRangeException.ThrowIfZero( vertices.Length );
-		ArgumentOutOfRangeException.ThrowIfZero( indices.Length );
-		ValidateIndices( indices, vertices.Length );
 
-		var result = new SceneMeshObject { _localBounds = bounds, _indexCount = indices.Length };
+		var vertexBuffer = new GpuBuffer<T>( vertices.Length, GpuBuffer.UsageFlags.Vertex, "SceneMeshObject vertices" );
+		vertexBuffer.SetData( vertices );
+
+		var result = new SceneMeshObject( world )
+		{
+			_vertices = vertexBuffer,
+			_material = material,
+			_primitiveType = primitiveType,
+			_vertexCount = vertices.Length,
+			_draw = static ( o, attributes ) => Graphics.Draw( (GpuBuffer<T>)o._vertices, o._material, o._vertexStart, o._vertexCount, attributes, o._primitiveType ),
+		};
+
+		// As native's buffer object: placed at the origin, the bounds it was made with
+		result.LocalBounds = bounds;
+		return result;
+	}
+
+	public static SceneMeshObject Create<T>( SceneWorld world, Material material, Graphics.PrimitiveType primitiveType, Span<T> vertices, ReadOnlySpan<int> indices, BBox bounds ) where T : unmanaged
+	{
+		ArgumentOutOfRangeException.ThrowIfZero( indices.Length );
+		if ( vertices.IsEmpty || indices.IndexOfAnyExceptInRange( 0, vertices.Length - 1 ) >= 0 )
+			throw new ArgumentOutOfRangeException( nameof( indices ), "Index is outside the vertex buffer." );
+
+		var result = Create( world, material, primitiveType, vertices, bounds );
 		try
 		{
-			result._vertices = VertexBufferHandle.Create( vertices.Length, vertices );
-			result._indices = new IndexBufferHandle( indices.Length, indices );
-			using ( IHandle.MakeNextHandle( result ) )
-			{
-				CSceneSystem.CreateSceneObjectFromBuffers( world, result._vertices, result._indices, material.native,
-					vertices.Length, indices.Length, bounds, (RenderPrimitiveType)primitiveType );
-			}
-
-			if ( result.native.IsNull )
-				throw new InvalidOperationException( "Failed to create a mesh scene object." );
-
+			result._indices = new GpuBuffer<int>( indices.Length, GpuBuffer.UsageFlags.Index, "SceneMeshObject indices" );
+			result._indices.SetData( indices );
+			result._draw = static ( o, attributes ) => Graphics.Draw( (GpuBuffer<T>)o._vertices, o._indices, o._material, 0, o.IndexCount, attributes, o._primitiveType );
 			return result;
 		}
-		finally
+		catch
 		{
-			if ( result.native.IsNull )
-			{
-				if ( result._vertices.IsValid )
-					g_pRenderDevice.DestroyVertexBuffer( result._vertices );
-				if ( result._indices.IsValid )
-					g_pRenderDevice.DestroyIndexBuffer( result._indices );
-			}
+			result.Delete();
+			throw;
 		}
 	}
 
 	public void SetVertexBufferData<T>( Span<T> vertices ) where T : unmanaged
 	{
 		ThreadSafe.AssertIsMainThread();
-		if ( native.IsNull || !_vertices.IsValid )
+		if ( !this.IsValid() || _vertices is not GpuBuffer<T> buffer )
 			throw new InvalidOperationException( "Scene object has been deleted." );
 		if ( vertices.Length != VertexCount )
 			throw new ArgumentException( "Vertex count must match the existing buffer.", nameof( vertices ) );
 
-		_vertices.SetData( vertices );
+		buffer.SetData( vertices );
 	}
 
-	public void SetIndexBufferData( Span<int> indices )
+	public void SetVertexRange( int start, int count )
 	{
 		ThreadSafe.AssertIsMainThread();
-		if ( native.IsNull || !_indices.IsValid )
-			throw new InvalidOperationException( "Scene object has been deleted." );
-		if ( indices.Length != IndexCount )
-			throw new ArgumentException( "Index count must match the existing buffer.", nameof( indices ) );
-
-		ValidateIndices( indices, VertexCount );
-		_indices.SetData( indices );
-	}
-
-	public void SetIndexRange( int start, int count )
-	{
-		ThreadSafe.AssertIsMainThread();
-		if ( native.IsNull || !_indices.IsValid )
+		if ( !this.IsValid() || _vertices is null )
 			throw new InvalidOperationException( "Scene object has no buffer geometry." );
+		if ( _indices is not null )
+			throw new InvalidOperationException( "Cannot set a vertex range on indexed geometry." );
 		ArgumentOutOfRangeException.ThrowIfNegative( start );
 		ArgumentOutOfRangeException.ThrowIfNegative( count );
-		if ( (long)start + count > IndexCount )
-			throw new ArgumentOutOfRangeException( nameof( count ), "Index range is outside the buffer." );
-		if ( _indexStart == start && _indexCount == count )
-			return;
+		if ( (long)start + count > VertexCount )
+			throw new ArgumentOutOfRangeException( nameof( count ), "Vertex range is outside the buffer." );
 
-		native.SetBufferIndexRange( start, count );
-		_indexStart = start;
-		_indexCount = count;
+		_vertexStart = start;
+		_vertexCount = count;
+	}
+
+	/// <summary>Draw the buffers with the object's own attributes (a tool overlay's depth test and order).</summary>
+	public override void RenderSceneObject()
+	{
+		if ( _draw is null || _vertexCount <= 0 || !_material.IsValid() ) return;
+		_draw( this, CreatedAttributes?.ManagedSet ?? Graphics.Attributes );
 	}
 
 	internal override void OnTransformChanged( in Transform transform )
@@ -113,17 +120,15 @@ internal sealed class SceneMeshObject : SceneObject
 		Bounds = _localBounds.Transform( transform );
 	}
 
-	internal override void OnModelChanged()
+	internal override void Destroyed()
 	{
-		base.OnModelChanged();
-		_vertices = default;
-		_indices = default;
-	}
+		base.Destroyed();
 
-	static void ValidateIndices( ReadOnlySpan<int> indices, int vertexCount )
-	{
-		var invalid = indices.IndexOfAnyExceptInRange( 0, vertexCount - 1 );
-		if ( invalid >= 0 )
-			throw new ArgumentOutOfRangeException( nameof( indices ), indices[invalid], "Index is outside the vertex buffer." );
+		// The renderer has let go of the object by now; the buffers go with it
+		_vertices?.Dispose();
+		_indices?.Dispose();
+		_indices = null;
+		_vertices = null;
+		_draw = null;
 	}
 }

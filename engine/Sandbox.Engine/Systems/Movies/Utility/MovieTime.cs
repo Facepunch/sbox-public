@@ -189,11 +189,12 @@ public readonly struct MovieTime : IEquatable<MovieTime>, IComparable<MovieTime>
 	public static implicit operator MovieTime( double seconds ) => FromSeconds( seconds );
 
 	public static MovieTime operator +( MovieTime time ) => time;
-	public static MovieTime operator -( MovieTime time ) => FromTicks( -time._ticks );
-	public static MovieTime operator +( MovieTime a, MovieTime b ) => FromTicks( a._ticks + b._ticks );
-	public static MovieTime operator -( MovieTime a, MovieTime b ) => FromTicks( a._ticks - b._ticks );
-	public static MovieTime operator *( MovieTime time, int scale ) => FromTicks( time._ticks * scale );
-	public static MovieTime operator *( int scale, MovieTime time ) => FromTicks( time._ticks * scale );
+	// Arithmetic is checked: a time past the tick range throws instead of wrapping around.
+	public static MovieTime operator -( MovieTime time ) => FromTicks( checked(-time._ticks) );
+	public static MovieTime operator +( MovieTime a, MovieTime b ) => FromTicks( checked(a._ticks + b._ticks) );
+	public static MovieTime operator -( MovieTime a, MovieTime b ) => FromTicks( checked(a._ticks - b._ticks) );
+	public static MovieTime operator *( MovieTime time, int scale ) => FromTicks( checked(time._ticks * scale) );
+	public static MovieTime operator *( int scale, MovieTime time ) => FromTicks( checked(time._ticks * scale) );
 
 	public static bool operator ==( MovieTime a, MovieTime b ) => a._ticks == b._ticks;
 	public static bool operator !=( MovieTime a, MovieTime b ) => a._ticks != b._ticks;

@@ -154,9 +154,8 @@ public class CameraComponentExtrasTest
 	}
 
 	/// <summary>
-	/// The component pushes FieldOfView, ZNear, ZFar, Size and the orthographic
-	/// settings into its internal SceneCamera whenever the screen math APIs
-	/// refresh the camera transform.
+	/// The component copies its projection properties into the scene camera when updating the render snapshot.
+	/// Screen-space queries must not publish a projection change before that update.
 	/// </summary>
 	[TestMethod]
 	public void PropertiesPropagateToSceneCamera()
@@ -169,7 +168,7 @@ public class CameraComponentExtrasTest
 		cam.ZNear = 5;
 		cam.ZFar = 2048;
 
-		cam.PointToScreenNormal( new Vector3( 100, 0, 0 ) );
+		cam.UpdateSceneCamera( cam.SceneCamera );
 
 		Assert.AreEqual( 75f, cam.SceneCamera.FieldOfView );
 		Assert.AreEqual( 5f, cam.SceneCamera.ZNear );
@@ -181,9 +180,25 @@ public class CameraComponentExtrasTest
 		cam.OrthographicHeight = 512;
 
 		cam.PointToScreenNormal( new Vector3( 100, 0, 0 ) );
+		Assert.IsFalse( cam.SceneCamera.Ortho, "A screen-space query must not update the render snapshot." );
+		cam.UpdateSceneCamera( cam.SceneCamera );
 
 		Assert.IsTrue( cam.SceneCamera.Ortho );
 		Assert.AreEqual( 512f, cam.SceneCamera.OrthoHeight );
+	}
+
+	[TestMethod]
+	public void VerticalFieldOfViewUsesTheRenderViewportAspect()
+	{
+		using var camera = new SceneCamera { Size = new Vector2( 100, 100 ) };
+		camera.SetFieldOfView( 90, vertical: true );
+
+		Assert.AreEqual( 126.8699f, camera.FieldOfViewForAspect( 2f ), 0.001f );
+		Assert.AreEqual( 53.1301f, camera.FieldOfViewForAspect( 0.5f ), 0.001f );
+		Assert.AreEqual( 90f, camera.FieldOfView, 0.001f, "The explicitly resolved aspect does not mutate the camera." );
+
+		camera.FieldOfView = 75f;
+		Assert.AreEqual( 75f, camera.FieldOfViewForAspect( 2f ), 0.001f, "A horizontal FOV does not depend on aspect." );
 	}
 
 	/// <summary>
@@ -246,5 +261,72 @@ public class CameraComponentExtrasTest
 		go.Destroy();
 		copy.Destroy();
 		scene.ProcessDeletes();
+	}
+}
+
+/// <summary>
+/// Which camera is the scene's main camera, and the order cameras draw to the screen in.
+/// </summary>
+[TestClass]
+public class MainCameraTests
+{
+	/// <summary>
+	/// Of the main cameras, the lowest priority one is <see cref="Scene.Camera"/>.
+	/// </summary>
+	[TestMethod]
+	public void MainCameraIsTheLowestPriority()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var high = scene.CreateObject().Components.Create<CameraComponent>();
+		high.Priority = 5;
+		var low = scene.CreateObject().Components.Create<CameraComponent>();
+		low.Priority = 2;
+		var notMain = scene.CreateObject().Components.Create<CameraComponent>();
+		notMain.Priority = 1;
+		notMain.IsMainCamera = false;
+
+		Assert.AreSame( low, scene.Camera );
+	}
+
+	/// <summary>
+	/// While loading, before <see cref="Scene.Camera"/> names an active camera, the shown camera is picked the same way:
+	/// the lowest priority main camera.
+	/// </summary>
+	[TestMethod]
+	public void ShownCameraIsTheLowestPriority()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var high = scene.CreateObject().Components.Create<CameraComponent>();
+		high.Priority = 5;
+		var low = scene.CreateObject().Components.Create<CameraComponent>();
+		low.Priority = 3;
+
+		// As while loading: no main camera picked yet
+		typeof( Scene ).GetProperty( nameof( Scene.Camera ) ).SetValue( scene, null );
+
+		Assert.AreSame( low, BorealisVulkanRenderBackend.ShownCamera( scene ) );
+	}
+
+	/// <summary>
+	/// At equal priority the main camera draws last, wherever it is in the hierarchy.
+	/// </summary>
+	[TestMethod]
+	public void MainCameraDrawsOverEqualPriority()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var main = scene.CreateObject().Components.Create<CameraComponent>();
+		var other = scene.CreateObject().Components.Create<CameraComponent>();
+		other.IsMainCamera = false;
+
+		var drawn = new System.Collections.Generic.List<CameraComponent>();
+		scene.ExtractRender( drawn );
+
+		CollectionAssert.AreEqual( new[] { other, main }, drawn );
 	}
 }

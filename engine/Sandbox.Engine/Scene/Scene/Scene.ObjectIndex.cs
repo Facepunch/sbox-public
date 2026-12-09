@@ -21,7 +21,7 @@ public partial class Scene : GameObject
 	Dictionary<Type, HashSetEx<object>> objectIndex = new();
 
 	// all objects in the index
-	HashSet<object> objectsInIndex = new();
+	HashSetEx<object> objectsInIndex = new();
 
 	// Component magic
 	internal HashSetEx<Component> updateComponents = new();
@@ -79,7 +79,7 @@ public partial class Scene : GameObject
 		var ft = FastTimer.StartNew();
 
 		// copy the list
-		var temporaryHash = objectsInIndex.ToList();
+		var temporaryHash = objectsInIndex.List.ToList();
 
 		// clear the old list
 		objectsInIndex.Clear();
@@ -117,7 +117,7 @@ public partial class Scene : GameObject
 		// little bit of magic for components
 		if ( obj is Component c )
 		{
-			if ( c is IUpdateSubscriber || c.OnComponentUpdate is not null ) updateComponents.Add( c );
+			if ( (c is IUpdateSubscriber && c.UpdatesIn( this )) || c.OnComponentUpdate is not null ) updateComponents.Add( c );
 			if ( c is IFixedUpdateSubscriber || c.OnComponentFixedUpdate is not null ) fixedUpdateComponents.Add( c );
 			if ( c is IPreRenderSubscriber ) preRenderComponents.Add( c );
 		}
@@ -145,8 +145,15 @@ public partial class Scene : GameObject
 	}
 
 	// The index set for a type, or null if nothing of that type is registered.
+	// Component and GameObjectSystem aren't indexed (every object would go into one more set), so they
+	// get the set of everything, which callers filter by type.
 	internal HashSetEx<object> GetIndexSet( Type type )
-		=> objectIndex.TryGetValue( type, out var set ) && set.Count > 0 ? set : null;
+	{
+		if ( type == typeof( Component ) || type == typeof( GameObjectSystem ) )
+			return objectsInIndex.Count > 0 ? objectsInIndex : null;
+
+		return objectIndex.TryGetValue( type, out var set ) && set.Count > 0 ? set : null;
+	}
 
 	/// <summary>
 	/// Get all objects of this type. This could be a component or a GameObjectSystem, or other stuff in the future.
@@ -169,13 +176,13 @@ public partial class Scene : GameObject
 	[Pure]
 	public void GetAll<T>( List<T> target )
 	{
-		if ( !objectIndex.TryGetValue( typeof( T ), out var set ) || set.Count == 0 )
+		var set = GetIndexSet( typeof( T ) );
+		if ( set is null )
 			return;
 
 		foreach ( var e in set.EnumerateLocked() )
 		{
-			T c = (T)e;
-			if ( c is null ) continue;
+			if ( e is not T c ) continue;
 			if ( c is IValid v && !v.IsValid ) continue;
 
 			target.Add( c );
@@ -190,13 +197,13 @@ public partial class Scene : GameObject
 	[Pure]
 	public T Get<T>()
 	{
-		if ( !objectIndex.TryGetValue( typeof( T ), out var set ) || set.Count == 0 )
+		var set = GetIndexSet( typeof( T ) );
+		if ( set is null )
 			return default;
 
 		foreach ( var e in set.EnumerateLocked() )
 		{
-			T c = (T)e;
-			if ( c is null ) continue;
+			if ( e is not T c ) continue;
 			if ( c is IValid v && !v.IsValid ) continue;
 			return c;
 		}
@@ -264,8 +271,7 @@ internal struct SceneObjectEnumerator<T> : IEnumerator<T>
 
 		while ( inner.MoveNext() )
 		{
-			T c = (T)inner.Current;
-			if ( c is null ) continue;
+			if ( inner.Current is not T c ) continue;
 			if ( c is IValid v && !v.IsValid ) continue;
 
 			Current = c;

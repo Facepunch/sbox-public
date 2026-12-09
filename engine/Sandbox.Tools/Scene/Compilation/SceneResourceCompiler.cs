@@ -177,7 +177,7 @@ internal class SceneResourceCompiler : ResourceCompiler
 
 		var blobData = Convert.FromBase64String( inlineBlob?.GetValue<string>() ?? throw new JsonException( "Scene compile input is missing its binary data." ) );
 		context.AddCompileReference( context.AbsolutePath );
-		context.Data.Write( await context.ScanJsonAsync( json.ToJsonString( new JsonSerializerOptions( JsonSerializerOptions.Default ) { MaxDepth = 512 } ) ) );
+		context.Data.WriteUtf8( await context.ScanJsonAsync( json.ToJsonString( new JsonSerializerOptions( JsonSerializerOptions.Default ) { MaxDepth = 512 } ) ) );
 
 		if ( blobData.Length > 0 )
 		{

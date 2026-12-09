@@ -46,7 +46,7 @@ public sealed partial class PhysicsWorld : IValid
 	[Obsolete( "Use new PhysicsWorld() instead" )]
 	public static PhysicsWorld Create() => new PhysicsWorld();
 
-	public bool IsValid => _world is not null && _world.IsValid;
+	public bool IsValid => _world.IsValid();
 
 	/// <summary>
 	/// Create a new physics body in this world.
@@ -242,7 +242,8 @@ public sealed partial class PhysicsWorld : IValid
 	}
 
 	/// <summary>
-	/// Updates all the SceneObjects in the <see cref="DebugSceneWorld"/>, call once per tick or frame.
+	/// Draws the physics debug overlays enabled through the physics_debug_draw convars into the scene's debug overlay, call
+	/// once per tick or frame.
 	/// </summary>
 	[System.ComponentModel.EditorBrowsable( System.ComponentModel.EditorBrowsableState.Never )]
 	public void DebugDraw() => _world.DebugDraw();
@@ -287,6 +288,10 @@ public readonly unsafe struct PhysicsContact
 	public readonly Vector3 Speed;
 	public readonly Vector3 Normal;
 	public readonly float NormalSpeed;
+
+	/// <summary>
+	/// The normal impulse the contact applied over the last physics step, summed over its points and sub-steps.
+	/// </summary>
 	public readonly float Impulse;
 
 	[Expose]

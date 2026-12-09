@@ -1,4 +1,5 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿using Sandbox.Rendering;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Editor;
 
@@ -399,7 +400,7 @@ class SceneWidget : Widget
 			Camera.World = Scene.SceneWorld;
 			Camera.Worlds.Clear();
 
-			Camera.RenderToPixmap( pixmap );
+			Camera.RenderToPixmap( pixmap, new ViewSetup { EnableDebugOverlays = false } );
 		}
 
 		Update();

@@ -1,18 +1,23 @@
 //
-// The editor palette, from docs/handbook/ui-theme.md. Dark is the default; the $l- set feeds the
-// .style-light overrides at the bottom of each sheet.
+// The Panel editor uses this palette by default. The light theme uses the $l- colours.
 //
-$ground: #0c0d0f;
-$surface: #131417;
-$raised: #1a1c21;
-$raised-hover: #22252c;
-$line: #26282e;
-$text: #ffffff;
-$text-muted: #8a8f98;
-$text-faint: #6e737c;
-$accent: #3273eb;
-$accent-hover: #4c86f0;
-$accent-active: #2a62cf;
+$ground: #141718;
+$surface: #292d2e;
+$raised: #1d2021;
+$raised-hover: #353a39;
+$line: #414644;
+$text: #eff0ea;
+$text-muted: #b3bab7;
+$text-faint: #939d98;
+$accent: #80baff;
+$accent-hover: #a2cdff;
+$accent-active: #639fea;
+$brand-blue: #3273eb;
+$on-accent: #102537;
+$selection: #304c69;
+$sidebar: #202224;
+$chrome: #282b2b;
+$track: #555e5c;
 $danger: #e2314a;
 $positive: #3dbe64;
 
@@ -27,5 +32,5 @@ $l-text-faint: #8a9099;
 $l-positive: #2f9e55;
 
 // Docked tool surfaces sit above the common workspace background.
-$dock-surface: #1d1f25;
+$dock-surface: $surface;
 $dock-light-surface: $l-surface;

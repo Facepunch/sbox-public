@@ -1,5 +1,4 @@
 ﻿using Facepunch.ActionGraphs;
-using Sandbox.ActionGraphs;
 using Sandbox.Engine;
 using Sandbox.Internal;
 using Sandbox.Tasks;
@@ -50,7 +49,7 @@ public class LiveGamePackageTest
 		Assert.IsNotNull( sceneFile, "Target scene exists" );
 
 		Game.ActiveScene = new Scene();
-		Game.ActiveScene.LoadFromFile( sceneFile.ResourcePath );
+		Game.ActiveScene.Load( sceneFile.ResourcePath );
 
 		var graphs = Game.NodeLibrary.GetGraphs().ToArray();
 		var anyErrors = false;

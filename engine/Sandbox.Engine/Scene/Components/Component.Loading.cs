@@ -2,6 +2,11 @@
 
 public partial class Component
 {
+	/// <summary>
+	/// Thrown from <see cref="OnLoad(LoadingContext)"/> when we can't play without what it was loading.
+	/// </summary>
+	public class SceneLoadException( string message ) : Exception( message );
+
 	protected virtual Task OnLoad()
 	{
 		return Task.CompletedTask;
@@ -14,26 +19,59 @@ public partial class Component
 
 	private void LaunchLoader()
 	{
-		var loadContext = new LoadingContext();
-
-		loadContext.Task = OnLoad( loadContext );
-		if ( loadContext.IsCompleted )
+		// A previous callback in this batch may have destroyed the component.
+		var owner = GameObject;
+		if ( owner is null )
 			return;
 
-		loadContext.Task = WaitForLoad( loadContext.Task );
+		var scene = owner.Scene;
+		var loadContext = new LoadingContext();
 
-		GameObject.Flags |= GameObjectFlags.Loading;
-		Scene.AddLoadingTask( loadContext );
+		Task task;
+		try
+		{
+			task = OnLoad( loadContext );
+		}
+		catch ( SceneLoadException e )
+		{
+			// thrown without awaiting
+			task = Task.FromException( e );
+		}
+
+		if ( task is null || task.IsCompletedSuccessfully || task.IsCanceled )
+			return;
+
+		loadContext.Task = WaitForLoad( task, owner, loadContext );
+
+		// loading needs to hear about a failure, even one that's over already
+		if ( (!loadContext.IsCompleted || loadContext.FailReason is not null) && scene.IsValid() )
+			scene.AddLoadingTask( loadContext );
 	}
 
-	private async Task WaitForLoad( Task task )
+	private async Task WaitForLoad( Task task, GameObject owner, LoadingContext context )
 	{
-		await task;
-
-		if ( !this.IsValid() ) return;
-		if ( !GameObject.IsValid() ) return;
-
-		GameObject.Flags &= ~GameObjectFlags.Loading;
+		owner.BeginLoading();
+		try
+		{
+			await task;
+		}
+		catch ( OperationCanceledException ) when ( task.IsCanceled )
+		{
+			// Owner-bound tasks can be cancelled when the object is disabled or destroyed.
+		}
+		catch ( SceneLoadException e )
+		{
+			// we can't play without it - the scene's load fails
+			context.FailReason = e.Message;
+		}
+		catch ( Exception e )
+		{
+			Log.Error( e, $"Exception when calling 'OnLoad' on {GetType().Name}: {e.Message}" );
+		}
+		finally
+		{
+			owner.EndLoading();
+		}
 	}
 
 	internal void OnLoadInternal()

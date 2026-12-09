@@ -9,7 +9,23 @@
 public abstract class RpcAttribute : Attribute
 {
 	internal RpcMode Mode { get; set; } = RpcMode.Broadcast;
-	public NetFlags Flags { get; set; } = NetFlags.Reliable;
+	/// <summary>
+	/// Delivery and permission flags. If neither <see cref="NetFlags.Reliable"/> nor <see cref="NetFlags.Unreliable"/> is set,
+	/// the RPC is sent unreliably with <see cref="NetFlags.DiscardOnDelay"/> (which only applies to unreliable messages) and reliably otherwise.
+	/// </summary>
+	public NetFlags Flags
+	{
+		get => _flags;
+		set => _flags = WithDelivery( value );
+	}
+
+	static NetFlags WithDelivery( NetFlags flags )
+	{
+		if ( (flags & (NetFlags.Reliable | NetFlags.Unreliable)) != 0 ) return flags;
+		return flags | (flags.HasFlag( NetFlags.DiscardOnDelay ) ? NetFlags.Unreliable : NetFlags.Reliable);
+	}
+
+	NetFlags _flags = NetFlags.Reliable;
 
 	internal RpcAttribute( RpcMode mode, NetFlags flags = NetFlags.Reliable )
 	{

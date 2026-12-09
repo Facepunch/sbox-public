@@ -75,7 +75,7 @@ public sealed partial class PostProcessManager : GameObjectSystem<PostProcessMan
 
 		var root = Scene.CreateObject();
 		root.Name = "Local Post Processing";
-		root.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved;
+		root.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved | GameObjectFlags.Hidden;
 		_volume = root.AddComponent<PostProcessVolume>();
 		_volume.SceneVolume = new Sandbox.Volumes.SceneVolume { Type = Sandbox.Volumes.SceneVolume.VolumeTypes.Infinite };
 		_volume.Priority = int.MaxValue;
@@ -85,7 +85,11 @@ public sealed partial class PostProcessManager : GameObjectSystem<PostProcessMan
 	private void SpawnGo( string id, bool startEnabled )
 	{
 		var go = CreateEffect( GetLocalVolume().GameObject, id, startEnabled && !_suppressed );
-		if ( go.IsValid() ) _active[id] = go;
+		if ( !go.IsValid() ) return;
+
+		// The volume can already be in the cleanup baseline when this effect is created.
+		go.Flags |= GameObjectFlags.Hidden;
+		_active[id] = go;
 	}
 
 	/// <summary>

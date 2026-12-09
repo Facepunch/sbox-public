@@ -47,7 +47,9 @@ public sealed class ScreenPanel : Component, IRootPanelComponent
 		AfterPostProcess,
 
 		/// <summary>
-		/// Drawn before post processing, so bloom, tonemapping and color grading apply to the UI
+		/// Drawn under the post processing that runs over the finished frame (<see cref="Rendering.Stage.EarlyUI"/>): effects at
+		/// AfterPostProcess, such as a color grade there, apply to the UI. Bloom, exposure and tonemapping run before it and
+		/// don't.
 		/// </summary>
 		BeforePostProcess,
 	}

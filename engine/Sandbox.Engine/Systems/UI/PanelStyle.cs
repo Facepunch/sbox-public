@@ -78,6 +78,12 @@ public sealed class PanelStyle : Styles
 	public bool HasBeforeElement => _hasBeforeElement;
 
 	/// <summary>
+	/// Set when building the rules finds a ::before or ::after element appearing or going, which the panel's tick makes or
+	/// removes. Cleared by the root once it has woken the panel's tick.
+	/// </summary>
+	internal bool PseudoElementsChanged;
+
+	/// <summary>
 	/// This style has a ::after element available. This is signalling to the panel system that if we 
 	/// apply this style, we should also create a ::after element.
 	/// </summary>
@@ -102,15 +108,14 @@ public sealed class PanelStyle : Styles
 		}
 	}
 
-	void BuildApplicableBlocks()
+	void BuildApplicableBlocks( Panel selectorTarget )
 	{
 		_styleBlocks ??= new();
 		_styleBlocks.Clear();
 
 		// Gather only the rules indexed for our classes (plus the unindexed element/id/* rules) rather
 		// than scanning every rule. ::before/::after broadphase against their parent's classes.
-		var bp = ((IStyleTarget)panel).IsBeforeOrAfter ? panel.Parent : panel;
-		if ( bp == null ) return;
+		if ( selectorTarget == null ) return;
 
 		var seen = _seenBlocks ??= new();
 		seen.Clear();
@@ -123,7 +128,7 @@ public sealed class PanelStyle : Styles
 				if ( sheets == null ) continue;
 
 				foreach ( var sheet in sheets )
-					sheet.GatherCandidates( bp._class, panel, seen, _styleBlocks );
+					sheet.GatherCandidates( selectorTarget._class, panel, seen, _styleBlocks );
 			}
 		}
 		finally
@@ -142,17 +147,19 @@ public sealed class PanelStyle : Styles
 	{
 		activeRules?.Clear();
 
-		var hash = HashCode.Combine( panel.Id, panel.ElementName, panel.ClassHash );
+		bool isBeforeOrAfter = ((IStyleTarget)panel).IsBeforeOrAfter;
+		var selectorTarget = isBeforeOrAfter ? panel.Parent : panel;
+		var hash = selectorTarget is null ? 0 : HashCode.Combine( selectorTarget.Id, selectorTarget.ElementName, selectorTarget.ClassHash );
 		if ( _styleBlocks == null || hash != broadPhaseHash )
 		{
-			BuildApplicableBlocks();
+			BuildApplicableBlocks( selectorTarget );
 		}
 		broadPhaseHash = hash;
 
+		var hadBefore = _hasBeforeElement;
+		var hadAfter = _hasAfterElement;
 		_hasBeforeElement = false;
 		_hasAfterElement = false;
-
-		bool isBeforeOrAfter = (panel as IStyleTarget).IsBeforeOrAfter;
 
 		foreach ( var c in _styleBlocks )
 		{
@@ -190,6 +197,7 @@ public sealed class PanelStyle : Styles
 
 		rulesChanged = rulesChanged || ruleguid != ActiveRulesGuid;
 		ActiveRulesGuid = ruleguid;
+		PseudoElementsChanged |= hadBefore != _hasBeforeElement || hadAfter != _hasAfterElement;
 
 		return rulesChanged;
 	}

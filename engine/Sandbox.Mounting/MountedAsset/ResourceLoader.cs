@@ -8,6 +8,7 @@ namespace Sandbox.Mounting;
 /// <summary>
 /// A class responsible for loading a single resource. It will cache the result inside.
 /// </summary>
+[Expose]
 public abstract class ResourceLoader
 {
 	protected static readonly Logger Log = new Logger( "ResourceLoader" );
@@ -40,17 +41,31 @@ public abstract class ResourceLoader
 	/// </summary>
 	public string Path { get; private set; }
 
-	public string RelativePath { get; private set; }
+	/// <summary>
+	/// The path inside the mount, without the "mount://ident/" prefix
+	/// </summary>
+	public string RelativePath
+	{
+		get => field ??= Path[_relativeStart..];
+		private set;
+	}
 
 	/// <summary>
 	/// The filename of the asset, without extension
 	/// </summary>
-	public string Name { get; private set; }
+	public string Name
+	{
+		get => field ??= System.IO.Path.GetFileNameWithoutExtension( Path.AsSpan( _relativeStart ) ).ToString();
+		private set;
+	}
+
+	int _relativeStart;
 
 	/// <summary>
 	/// General tags. Anything you want to do that doesn't fit into the flags.
 	/// </summary>
-	public HashSet<string> Tags { get; } = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+	public HashSet<string> Tags => LazyInitializer.EnsureInitialized( ref _tags, static () => new HashSet<string>( StringComparer.OrdinalIgnoreCase ) );
+	HashSet<string> _tags;
 
 	/// <summary>
 	/// Flags allow customization of how this resource is treated by the engine.
@@ -98,7 +113,7 @@ public abstract class ResourceLoader
 			return null;
 
 		child.Parent = this;
-		child.Setup( type, $"{RelativePath}/{name}", Mount );
+		child.Setup( type, $"{Path}/{name}", _relativeStart, Mount );
 		return child;
 	}
 
@@ -108,30 +123,36 @@ public abstract class ResourceLoader
 		path = path.Replace( '\\', '/' ).Trim( '/' );
 
 		// Force an engine specific extension, if it isn't already set
-		if ( extensions.TryGetValue( type, out var extension ) && !path.EndsWith( extension, StringComparison.OrdinalIgnoreCase ) )
-			path += extension;
+		if ( !extensions.TryGetValue( type, out var extension ) || path.EndsWith( extension, StringComparison.OrdinalIgnoreCase ) )
+			extension = "";
 
-		Setup( type, path, mount );
+		const string prefix = "mount://";
+		Setup( type, string.Concat( prefix, mount.Ident, "/", path, extension ), prefix.Length + mount.Ident.Length + 1, mount );
 		Mount.RegisterFileInternal( this );
 	}
 
-	void Setup( ResourceType type, string path, BaseGameMount mount )
+	/// <summary>
+	/// Sets the full mount path. <see cref="RelativePath"/> and <see cref="Name"/> are cut from it when first read.
+	/// </summary>
+	void Setup( ResourceType type, string path, int relativeStart, BaseGameMount mount )
 	{
 		Mount = mount;
 		IsShutdown = false;
-		RelativePath = path;
-		Path = $"mount://{Mount.Ident}/{RelativePath}";
+		Path = path;
+		_relativeStart = relativeStart;
+		RelativePath = null;
+		Name = null;
 		Type = type;
-		Name = System.IO.Path.GetFileNameWithoutExtension( path );
 	}
 
 	object _cachedResult;
-	Lock _lock = new();
+	Lock _loadLock;
+	Lock LoadLock => LazyInitializer.EnsureInitialized( ref _loadLock, static () => new Lock() );
 	Task<object> _loadTask;
 
 	internal void InvalidateCachedResult( object result )
 	{
-		lock ( _lock )
+		lock ( LoadLock )
 		{
 			if ( ReferenceEquals( _cachedResult, result ) )
 				_cachedResult = null;
@@ -153,12 +174,13 @@ public abstract class ResourceLoader
 			await _loadTask;
 		}
 
-		_lock.Enter();
+		var loadLock = LoadLock;
+		loadLock.Enter();
 
 		object result = _cachedResult;
 		if ( _cachedResult is not null && (_cachedResult is not IValid v || v.IsValid) )
 		{
-			_lock.Exit();
+			loadLock.Exit();
 			return _cachedResult;
 		}
 
@@ -181,7 +203,7 @@ public abstract class ResourceLoader
 		}
 		finally
 		{
-			_lock.Exit();
+			loadLock.Exit();
 		}
 
 		_loadTask = default;
@@ -227,6 +249,7 @@ public abstract class ResourceLoader
 }
 
 
+[Expose]
 public abstract class ResourceLoader<T> : ResourceLoader where T : BaseGameMount
 {
 	public T Host => Mount as T;

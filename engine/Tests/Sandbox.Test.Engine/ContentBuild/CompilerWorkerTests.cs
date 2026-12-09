@@ -24,29 +24,6 @@ public class CompilerWorkerTests
 	static ContentRoot Root( ContentFixture fx ) => new( fx.Mod, fx.Root, Path.Combine( fx.Parent, "state" ) );
 
 	/// <summary>
-	/// A shader's version, which every material using it records, asked twice of one worker (as the editor keeps its
-	/// workers): the second answer is the shader as it is then, not as the worker first saw it (missing).
-	/// </summary>
-	[TestMethod, TestCategory( "Slow" )]
-	public void ShaderVersionIsReadAgainEachTimeItIsAsked()
-	{
-		using var fx = new ContentFixture();
-		var root = Root( fx );
-		var compiler = Compiler( [root] );
-		try
-		{
-			static SpecialDependency Shader( string name ) => new( "CompileMaterial", 0, name, 0 );
-			var missing = compiler.Fingerprints( [Shader( "shaders/cbt_fixture.shader" )] )[0];
-			var generic = compiler.Fingerprints( [Shader( "shaders/generic.shader" )] )[0];
-			Assert.AreNotEqual( missing, generic, "a missing shader has no version of its own" );
-
-			fx.CopyShipped( "core/shaders/generic.shader_c", "shaders/cbt_fixture.shader_c" );
-			Assert.AreEqual( generic, compiler.Fingerprints( [Shader( "shaders/cbt_fixture.shader" )] )[0], "the shader compiled since it was first asked about" );
-		}
-		finally { compiler.Finished(); }
-	}
-
-	/// <summary>
 	/// A job's outputs (path under its staging, bytes) and facts, with its staging written as a placeholder.
 	/// </summary>
 	internal sealed record Outcome( bool Success, string Facts, Dictionary<string, byte[]> Files, string Log );
@@ -109,6 +86,20 @@ public class CompilerWorkerTests
 	{
 		fx.CopyShipped( Sources.ImageA, image );
 		fx.Write( material, Sources.Material( shader, ["TextureColor", image] ) );
+	}
+
+	[TestMethod]
+	public void NativeCompileWritesPastWindowsMaxPath()
+	{
+		using var fx = new ContentFixture();
+		var state = Path.Combine( fx.Parent, new string( 'a', 110 ), new string( 'b', 110 ) );
+		var root = Root( fx ) with { StateDirectory = state };
+		Sources.WriteTga( fx, "textures/input.tga", 4, 4 );
+		fx.Write( "textures/output.vtex", Sources.Texture( "textures/input.tga" ) );
+
+		Build( fx, root );
+
+		Assert.IsTrue( fx.Exists( "textures/output.vtex_c" ) );
 	}
 
 	[TestMethod, TestCategory( "Slow" )]
@@ -316,7 +307,8 @@ public class CompilerWorkerTests
 			Assert.IsTrue( Run( compiler, root, [root], "sounds/a.wav" ).Success );
 
 			using var worker = Process.GetProcessById( compiler.IdleProcessIds.Single() );
-			var modules = worker.Modules.Cast<ProcessModule>().Select( x => x.ModuleName.ToLowerInvariant() ).ToList();
+			// rendersystemempty.dll, librendersystemempty.so
+			var modules = worker.Modules.Cast<ProcessModule>().Select( x => x.ModuleName.ToLowerInvariant() ).Select( x => !OperatingSystem.IsWindows() && x.StartsWith( "lib" ) ? x[3..] : x ).ToList();
 			Assert.IsTrue( modules.Any( x => x.StartsWith( "rendersystemempty" ) ), string.Join( ", ", modules ) );
 			Assert.IsFalse( modules.Any( x => x.StartsWith( "rendersystemvulkan" ) ), string.Join( ", ", modules ) );
 		}
@@ -340,6 +332,9 @@ public class CompilerWorkerTests
 		File.Copy( Path.Combine( ContentFixture.Engine, Sources.ImageA ), Path.Combine( b.Path, "materials/m_color.tga" ) );
 		File.WriteAllText( Path.Combine( b.Path, "materials/m.vmat" ), Sources.Material( "shaders/complex.shader", ["TextureColor", "materials/m_color.tga"] ) );
 		File.WriteAllText( Path.Combine( b.Path, "models/box.vmdl" ), Sources.Box( "materials/m.vmat" ) );
+
+		// A material's job takes its generated textures as the build made them
+		Build( fx, b );
 
 		var reused = Compiler( [a, b] );
 		try

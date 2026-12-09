@@ -1,4 +1,4 @@
-﻿using Sandbox.Engine;
+using Sandbox.Engine;
 using Sandbox.Network;
 using Sandbox.Utility;
 using System.IO;
@@ -22,6 +22,10 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	private int BatchNetworkSpawnCount { get; set; }
 
 	internal override bool CanSnapshot => Game.ActiveScene.IsValid() && !Game.ActiveScene.IsLoading;
+
+	internal override bool ChangesObjects( object msg ) => msg is ObjectCreateBatchMsg or ObjectCreateMsg or ObjectRefreshMsg
+		or ObjectRefreshComponentMsg or ObjectRefreshDescendantMsg or ObjectDestroyMsg or ObjectDestroyComponentMsg
+		or ObjectDestroyDescendantMsg or ObjectDetachMsg or ObjectNetworkTableMsg or SceneNetworkTableMsg;
 
 	internal SceneNetworkSystem( Internal.TypeLibrary typeLibrary, NetworkSystem system )
 	{
@@ -91,23 +95,44 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		} );
 	}
 
-	private readonly Dictionary<Guid, Guid> PendingSceneLoads = new();
+	/// <summary>
+	/// Which scene load each peer was sent, until they've loaded it.
+	/// </summary>
+	internal readonly Dictionary<Guid, Guid> PendingSceneLoads = new();
+	private ClientSceneLoad PendingClientSceneLoad;
+
+	private sealed class ClientSceneLoad( LoadSceneBeginMsg message, Connection host, Connection local )
+	{
+		public readonly Guid Id = message.Id;
+		public readonly Guid SceneId = message.SceneId;
+		public readonly Connection Host = host;
+		public readonly Connection Local = local;
+		public readonly Guid? HandshakeId = local.HandshakeId;
+		public bool HasSnapshot;
+	}
+
+	private bool IsCurrentSceneLoad( ClientSceneLoad load ) => load is not null
+		&& ReferenceEquals( PendingClientSceneLoad, load ) && NetworkSystem.GameSystem == this
+		&& NetworkSystem.IsCurrentClientHandshake( load.Host, load.Local, load.HandshakeId );
 
 	/// <summary>
-	/// Load a scene for all other clients. This can only be called by the host.
+	/// Load a scene for all other clients. This can only be called by the host, once it knows what it's loading and
+	/// before it builds it: every client drops its scene, gets the map, and asks for ours - which they get once it's
+	/// finished loading.
 	/// </summary>
 	internal void LoadSceneBroadcast( SceneLoadOptions options )
 	{
 		if ( !Networking.IsActive || !Networking.IsHost )
 			return;
 
+		var loadingLastScene = PendingSceneLoads.Count > 0 ? PendingSceneLoads.Keys.ToHashSet() : null;
+
 		// Clear all pending scene loads before we load a new scene
 		PendingSceneLoads.Clear();
 
 		var loadMsg = new LoadSceneBeginMsg
 		{
-			ShowLoadingScreen = options.ShowLoadingScreen,
-			MountedVPKs = GetMapNames(),
+			Target = options.Target,
 			SceneId = Game.ActiveScene.Id,
 			Id = Guid.NewGuid()
 		};
@@ -122,8 +147,18 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			if ( c == Connection.Local )
 				continue;
 
-			if ( c.State < Connection.ChannelState.Snapshot )
+			// Someone still loading the last scene comes along to this one, however far they got
+			var loadingLast = c.State >= Connection.ChannelState.MountVPKs && loadingLastScene?.Contains( c.Id ) == true;
+
+			if ( c.State < Connection.ChannelState.Snapshot && !loadingLast )
 				continue;
+
+			// Their join snapshot is of the old scene, and they're only in once its handshake finishes
+			if ( c.State < Connection.ChannelState.Connected && !loadingLast && !NetworkSystem.IsResyncing( c ) )
+			{
+				NetworkSystem.StartHandshake( c );
+				continue;
+			}
 
 			PendingSceneLoads[c.Id] = loadMsg.Id;
 			c.SendStream( msg );
@@ -158,61 +193,72 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private void SendNetworkSpawnBatch()
 	{
-		// Late joiners get the current scene snapshot, not these transient spawn messages.
-		if ( BatchSpawnList.Count == 0 || !HasBroadcastRecipients() )
-		{
-			BatchSpawnList.Clear();
-			return;
-		}
+		if ( BatchSpawnList.Count == 0 ) return;
 
-		// If we only have one, just send a normal message.
-		if ( BatchSpawnList.Count == 1 )
+		// Detach the pending list before serialization runs callbacks that can spawn objects.
+		var batch = BatchSpawnList;
+		BatchSpawnList = ObjectPool<List<NetworkObject>>.Get();
+		try
 		{
-			var networkObject = BatchSpawnList.FirstOrDefault();
+			batch.RemoveAll( static networkObject => !networkObject.PreparePendingCreate() );
 
-			if ( !(networkObject.GameObject?.IsDestroyed ?? true) )
+			// Late joiners receive only the current snapshot.
+			if ( batch.Count == 0 || !HasBroadcastRecipients() ) return;
+
+			if ( batch.Count == 1 )
 			{
-				Broadcast( networkObject.GetCreateMessage() );
-
+				var networkObject = batch[0];
+				var create = networkObject.GetCreateMessage();
+				if ( !networkObject.PreparePendingCreate() ) return;
+				Broadcast( create );
 				foreach ( var recipient in GetFilteredConnections() )
-				{
 					networkObject.MarkCreateMessageSent( recipient );
-				}
+				return;
 			}
 
-			BatchSpawnList.Clear();
-			return;
-		}
-
-		var msg = new ObjectCreateBatchMsg();
-		var list = new List<ObjectCreateMsg>();
-
-		foreach ( var networkObject in BatchSpawnList )
-		{
-			if ( networkObject.GameObject?.IsDestroyed ?? true )
-				continue;
-
-			list.Add( networkObject.GetCreateMessage() );
-		}
-
-		msg.CreateMsgs = list.ToArray();
-
-		Broadcast( msg );
-
-		var recipients = GetFilteredConnections().ToList();
-
-		foreach ( var networkObject in BatchSpawnList )
-		{
-			if ( networkObject.GameObject?.IsDestroyed ?? true )
-				continue;
-
-			foreach ( var recipient in recipients )
+			var creates = new ObjectCreateMsg[batch.Count];
+			var createCount = 0;
+			for ( var i = 0; i < batch.Count; i++ )
 			{
-				networkObject.MarkCreateMessageSent( recipient );
+				var networkObject = batch[i];
+				if ( !networkObject.PreparePendingCreate() ) continue;
+				creates[createCount] = networkObject.GetCreateMessage();
+				batch[createCount++] = networkObject;
+			}
+
+			// A later callback can also invalidate an object already serialized above.
+			var sendCount = 0;
+			for ( var i = 0; i < createCount; i++ )
+			{
+				var networkObject = batch[i];
+				if ( !networkObject.PreparePendingCreate() ) continue;
+				creates[sendCount] = creates[i];
+				batch[sendCount++] = networkObject;
+			}
+
+			if ( sendCount == 0 ) return;
+			if ( sendCount == 1 )
+			{
+				Broadcast( creates[0] );
+			}
+			else
+			{
+				Array.Resize( ref creates, sendCount );
+				Broadcast( new ObjectCreateBatchMsg { CreateMsgs = creates } );
+			}
+
+			var recipients = GetFilteredConnections().ToList();
+			for ( var i = 0; i < sendCount; i++ )
+			{
+				foreach ( var recipient in recipients )
+					batch[i].MarkCreateMessageSent( recipient );
 			}
 		}
-
-		BatchSpawnList.Clear();
+		finally
+		{
+			batch.Clear();
+			ObjectPool<List<NetworkObject>>.Return( batch );
+		}
 	}
 
 	/// <summary>
@@ -224,7 +270,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	internal void NetworkSpawnBroadcast( NetworkObject networkObject )
 	{
 		// We're not supposed to send spawn messages right now.
-		if ( IsSuppressingSpawnMessages || !HasBroadcastRecipients() )
+		if ( IsSuppressingSpawnMessages )
 			return;
 
 		if ( IsBatchNetworkSpawning )
@@ -233,7 +279,10 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			return;
 		}
 
-		Broadcast( networkObject.GetCreateMessage() );
+		if ( !HasBroadcastRecipients() || !networkObject.CanSerializeCreate() ) return;
+		var create = networkObject.GetCreateMessage();
+		if ( !networkObject.CanSerializeCreate() ) return;
+		Broadcast( create );
 
 		foreach ( var recipient in GetFilteredConnections() )
 		{
@@ -273,10 +322,17 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	/// <summary>
 	/// Called when the host has provided us with a snapshot for a newly loaded scene.
 	/// </summary>
-	private async Task OnLoadSceneSnapshotMsg( LoadSceneSnapshotMsg msg, Connection connection, Guid msgId )
+	internal async Task OnLoadSceneSnapshotMsg( LoadSceneSnapshotMsg msg, Connection connection, Guid msgId )
 	{
-		if ( !connection.IsHost )
+		// Not by scene id: the host's scene takes its file's id as it builds, after it told us about the change
+		var load = PendingClientSceneLoad;
+		if ( !connection.IsHost || !IsCurrentSceneLoad( load ) || load.Host != connection
+			|| load.Id != msg.Id || load.HasSnapshot )
 			return;
+
+		// Claim this snapshot before deserialization can re-enter the message handlers.
+		load.HasSnapshot = true;
+		bool IsCurrent() => IsCurrentSceneLoad( load );
 
 		NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.Snapshot, msg );
 		Diagnostics.DevTools.NetworkLog.Message( Diagnostics.DevTools.NetworkLog.Kind.Snapshot, "SceneSnapshot", msg, false, connection );
@@ -284,17 +340,31 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		// The maps sent with LoadSceneBeginMsg can be out of date, because the host's maps were still
 		// loading. Mount the final list before the snapshot creates objects that use files in them.
 		// Mount before releasing the old list, so a VPK in both stays mounted.
-		var previousVPKs = MountedVPKs;
-		MountedVPKs = MountMaps( msg.MountedVPKs );
-		previousVPKs?.Dispose();
+		SetMountedVPKs( await MountMaps( msg.MountedVPKs ) );
 
-		await SetSnapshotAsync( msg.Snapshot );
+		// Sync current map info with the host
+		Application.Map = msg.Map is null ? null : new MapReference( msg.Map );
+		if ( Application.Map is { } map )
+			await map.ResolveInfoAsync();
+
+		try
+		{
+			await ApplySnapshotAsync( msg.Snapshot, IsCurrent );
+		}
+		catch ( OperationCanceledException ) when ( !IsCurrent() )
+		{
+			// Leaving the session cancelled the scene load. There's nothing to acknowledge.
+			return;
+		}
+
+		if ( !IsCurrent() ) return;
 
 		// Let them know we have now loaded this scene.
 		var loadedMsg = new SceneLoadedMsg { SceneId = msg.SceneId, Id = msg.Id };
 		connection.SendMessage( loadedMsg, NetFlags.Reliable );
 
-		LoadingScreen.IsVisible = false;
+		if ( IsCurrent() )
+			LoadingScreen.IsVisible = false;
 	}
 
 	/// <summary>
@@ -303,64 +373,83 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	/// </summary>
 	private async Task OnLoadSceneRequestSnapshotMsg( LoadSceneRequestSnapshotMsg msg, Connection connection, Guid msgId )
 	{
+		bool IsCurrentRequest() => Networking.System == NetworkSystem && NetworkSystem.GameSystem == this
+			&& NetworkSystem.IsHost && !NetworkSystem.IsDisconnecting && !NetworkSystem.IsDisconnected
+			&& NetworkSystem.Connections.Contains( connection ) && connection.State == Connection.ChannelState.MountVPKs
+			&& PendingSceneLoads.TryGetValue( connection.Id, out var pending ) && pending == msg.Id;
+
 		// If this connection doesn't have a pending scene load with this id then bail.
-		if ( !PendingSceneLoads.TryGetValue( connection.Id, out var id ) || id != msg.Id )
+		if ( !IsCurrentRequest() )
 			return;
 
-		var activeScene = Game.ActiveScene;
-
-		if ( !activeScene.IsValid() || activeScene.Id != msg.SceneId )
+		// Don't send anything while the scene is still changing or loading
+		try
 		{
-			PendingSceneLoads.Remove( connection.Id );
+			while ( IsCurrentRequest() && (Game.ActiveScene?.IsLoading ?? false) )
+				await GameTask.Yield();
+		}
+		catch ( OperationCanceledException ) when ( !IsCurrentRequest() )
+		{
 			return;
 		}
 
-		// Don't send anything while the scene is still loading
-		while ( activeScene.IsValid() && activeScene.IsLoading )
+		// A newer scene change has its own load id, and they'll ask again for that one - and a departed peer gets nothing
+		if ( !IsCurrentRequest() || !Game.ActiveScene.IsValid() )
 		{
-			if ( Game.ActiveScene != activeScene )
-				break;
-
-			await GameTask.Yield();
-		}
-
-		if ( Game.ActiveScene != activeScene || !activeScene.IsValid() )
-		{
-			PendingSceneLoads.Remove( connection.Id );
 			return;
 		}
 
 		connection.State = Connection.ChannelState.Snapshot;
 
 		var maps = GetMapNames();
-		SendSnapshot( connection, snapshot => new LoadSceneSnapshotMsg { SceneId = msg.SceneId, Id = msg.Id, Snapshot = snapshot, MountedVPKs = maps } );
+		var sceneId = Game.ActiveScene.Id;
+		var map = Application.Map?.Text;
+		SendSnapshot( connection, snapshot => new LoadSceneSnapshotMsg { SceneId = sceneId, Id = msg.Id, Snapshot = snapshot, MountedVPKs = maps, Map = map } );
 	}
 
 	/// <summary>
 	/// Called when the host has told us to load a new scene.
 	/// </summary>
-	private void OnLoadSceneMsg( LoadSceneBeginMsg msg, Connection connection, Guid msgId )
+	private async Task OnLoadSceneMsg( LoadSceneBeginMsg msg, Connection connection, Guid msgId )
 	{
-		if ( !connection.IsHost )
+		var local = Connection.Local;
+		if ( !connection.IsHost || local is null || NetworkSystem.GameSystem != this
+			|| !NetworkSystem.IsCurrentClientHandshake( connection, local, local.HandshakeId ) )
 			return;
+
+		if ( IsCurrentSceneLoad( PendingClientSceneLoad ) && PendingClientSceneLoad.Id == msg.Id
+			&& PendingClientSceneLoad.SceneId == msg.SceneId )
+			return;
+
+		var load = PendingClientSceneLoad = new ClientSceneLoad( msg, connection, local );
 
 		// Always show the loading screen on clients when the host changes scene,
 		// so they see feedback immediately instead of a frozen frame.
 		if ( !Game.IsEditor )
 		{
 			LoadingScreen.IsVisible = true;
-			LoadingScreen.Title = "Loading Scene";
+			_ = MapReference.ShowLoadingTitleAsync( msg.Target, () => IsCurrentSceneLoad( load ) );
+			await LoadingScreen.WaitForIntro();
 		}
+
+		// A newer scene change came in while we waited - it's that one's to do, and it may have its scene already
+		if ( !IsCurrentSceneLoad( load ) )
+			return;
 
 		// Go ahead and destroy the scene
 		if ( Game.ActiveScene is not null )
 		{
-			Game.ActiveScene.Destroy();
-			Game.ActiveScene = null;
+			var previousScene = Game.ActiveScene;
+			previousScene.Destroy();
+			if ( Game.ActiveScene == previousScene )
+				Game.ActiveScene = null;
 		}
 
-		MountedVPKs?.Dispose();
-		MountedVPKs = MountMaps( msg.MountedVPKs );
+		if ( !IsCurrentSceneLoad( load ) ) return;
+
+		SetMountedVPKs( await MountMaps( msg.Target is { } target ? [target] : [] ) );
+
+		if ( !IsCurrentSceneLoad( load ) ) return;
 
 		// Let them know we would like a snapshot now.
 		var loadedMsg = new LoadSceneRequestSnapshotMsg { SceneId = msg.SceneId, Id = msg.Id };
@@ -388,6 +477,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		PendingSceneLoads.Remove( connection.Id );
 		Instance?.OnJoined( connection );
+		Networking.System?.OnSceneLoaded( connection );
 	}
 
 	/// <summary>
@@ -400,19 +490,33 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private static List<string> GetMapNames()
 	{
-		return Game.ActiveScene.GetAllComponents<MapInstance>().Select( x => x.LoadedVpkPath ).Where( path => path is not null ).ToList();
+		List<string> maps = new List<string>();
+
+		// Mount scene?
+		if ( Mounting.MountUtility.IsMountPath( Game.ActiveScene.Source?.ResourcePath ) )
+			maps.Add( Game.ActiveScene.Source.ResourcePath );
+
+		foreach ( var inst in Game.ActiveScene.Query<MapInstance>() )
+		{
+			if ( !inst.IsLoaded ) continue;
+
+			if ( !string.IsNullOrEmpty( inst.LoadedVpkPath ) )
+				maps.Add( inst.LoadedVpkPath );
+			else if ( Mounting.MountUtility.IsMountPath( inst.MapName ) )
+				maps.Add( inst.MapName );
+		}
+
+		return maps.Distinct().ToList();
 	}
 
 	/// <summary>
 	/// Mount the VPKs from the provided server response.
 	/// </summary>
-	public override Task MountVPKs( Connection source, MountedVPKsResponse msg )
+	public override async Task MountVPKs( Connection source, MountedVPKsResponse msg )
 	{
 		// Mount any vpks early because snapshotted or networked objects can use resources within
 		// This removes it's refcount at the end because the MapInstance should take over
-		MountedVPKs?.Dispose();
-		MountedVPKs = MountMaps( msg.MountedVPKs );
-		return Task.CompletedTask;
+		SetMountedVPKs( await MountMaps( msg.MountedVPKs ) );
 	}
 
 	private static readonly GameObject.SerializeOptions _snapshotSerializeOptions = new() { SceneForNetwork = true, SkipNulls = true };
@@ -454,6 +558,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	internal override SnapshotCapture CaptureSnapshot( Connection source, bool handoff = false, SnapshotCapture shared = null )
 	{
+		if ( shared is null && Game.ActiveScene.IsValid() )
+			Game.ActiveScene.SendPendingCollectionChanges();
+
 		var capture = new SnapshotCapture();
 		GetSnapshot( handoff ? null : source, ref capture.Snapshot, handoff, shared?.Snapshot, capture );
 		if ( shared is not null )
@@ -485,14 +592,17 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		{
 			msg.SceneData = common.SceneData;
 			msg.BlobData = common.BlobData;
+			msg.BlobSources = common.BlobSources;
 			msg.GameObjectSystems = common.GameObjectSystems;
 		}
 		else
 		{
 			using ( analytic.ScopeTimer( "SceneTime" ) )
 			{
-				using var blobs = BlobDataSerializer.Capture();
+				// Blobs the receiver already has in a mounted file (eg. the map's scene) are referenced, not sent.
+				using var blobs = BlobDataSerializer.Capture( referenceMounted: true );
 				var json = Game.ActiveScene.Serialize( includeLocalObjects ? _handoffSerializeOptions : _snapshotSerializeOptions );
+				msg.BlobSources = blobs.Sources;
 				if ( capture is null )
 				{
 					msg.SceneData = json.ToJsonString();
@@ -564,6 +674,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	public override void Dispose()
 	{
 		base.Dispose();
+		PendingClientSceneLoad = null;
 
 		MountedVPKs?.Dispose();
 		MountedVPKs = null;
@@ -596,20 +707,54 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	}
 
 	private IDisposable MountedVPKs { get; set; }
-	private static IDisposable MountMaps( List<string> maps )
+
+	/// <summary>
+	/// Keep these mounts, releasing the ones we had. Pass them in once they're mounted, so a VPK in both stays
+	/// mounted - and handlers that overlap each release what the last one kept.
+	/// </summary>
+	private void SetMountedVPKs( IDisposable mounted )
 	{
+		var previous = MountedVPKs;
+		MountedVPKs = mounted;
+		previous?.Dispose();
+	}
+
+	/// <summary>
+	/// Mount the host's maps. Throws <see cref="DisconnectException"/> for a map we can't get - we can't play without it.
+	/// </summary>
+	private static async Task<IDisposable> MountMaps( List<string> maps )
+	{
+		// A mount scene's mount has to be mounted before the snapshot uses anything in it
+		foreach ( var map in maps ?? [] )
+		{
+			if ( !Mounting.MountUtility.TryParse( map, out var mountIdent ) )
+				continue;
+
+			var mount = Mounting.Directory.Get( mountIdent );
+			if ( mount is null || !mount.IsInstalled )
+				throw new DisconnectException( $"Mount is not available: {mountIdent}" );
+
+			LoadingScreen.Title = $"Mounting {mount.Title}";
+			await Mounting.Directory.Mount( mountIdent );
+
+			// load the scene now so that it's ready by the time we get to snapshot, which may reference
+			// procedural resources and could be out of order from the MapInstance doing its thing
+			if ( await SceneFile.LoadAsync( map ) is null )
+				throw new DisconnectException( $"Map not found: {map}" );
+		}
+
 		var vpks = (maps ?? [])
 			.Where( path => MapReference.IsAssetPath( path ) && !path.EndsWith( ".scene", StringComparison.OrdinalIgnoreCase ) )
 			.Select( path => Path.ChangeExtension( path, ".vpk" ) )
 			.ToArray();
 
 		foreach ( var vpk in vpks )
-			g_pWorldRendererMgr.MountWorldVPK( Path.GetFileNameWithoutExtension( vpk ), vpk );
+			NativeEngine.EngineGlue.MountWorldVPK( Path.GetFileNameWithoutExtension( vpk ), vpk );
 
 		return new DisposeAction( () =>
 		{
 			foreach ( var vpk in vpks )
-				g_pWorldRendererMgr.UnmountWorldVPK( Path.GetFileNameWithoutExtension( vpk ) );
+				NativeEngine.EngineGlue.UnmountWorldVPK( Path.GetFileNameWithoutExtension( vpk ) );
 		} );
 	}
 
@@ -618,35 +763,51 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	/// <summary>
 	/// We have received a snapshot of the world.
 	/// </summary>
-	public override async Task SetSnapshotAsync( SnapshotMsg msg )
+	public override Task SetSnapshotAsync( SnapshotMsg msg ) => ApplySnapshotAsync( msg, static () => true );
+
+	internal override Task LoadInitialSnapshotAsync( SnapshotMsg msg, Func<bool> isCurrent ) => ApplySnapshotAsync( msg, isCurrent );
+
+	private async Task ApplySnapshotAsync( SnapshotMsg msg, Func<bool> isCurrent )
 	{
 		ThreadSafe.AssertIsMainThread();
+
+		if ( !isCurrent() )
+			return;
+
+		var snapshotVPKs = MountedVPKs;
 
 		// Nothing we destroy here is news to anyone
 		using ( SuppressDestroyMessages() )
 		{
-			Game.ActiveScene?.Destroy();
-			Game.ActiveScene = null;
+			var previousScene = Game.ActiveScene;
+			previousScene?.Destroy();
+
+			if ( Game.ActiveScene == previousScene )
+				Game.ActiveScene = null;
 		}
 
-		Game.ActiveScene = new();
-		using var snapshotScope = Game.ActiveScene.LoadingSnapshotScope();
-		Game.ActiveScene.StartLoading();
+		if ( !isCurrent() )
+			return;
+
+		var scene = Game.ActiveScene = new();
+		using var snapshotScope = scene.LoadingSnapshotScope();
+		// Start waiting before deserialization registers the scene's loading tasks.
+		var sceneReady = scene.StartLoading( isCurrent );
 
 		Time.Now = (float)msg.Time;
 		Time.NowDouble = msg.Time;
-		Game.ActiveScene.UpdateTimeFromHost( msg.Time );
+		scene.UpdateTimeFromHost( msg.Time );
 
 		var createdNetworkObjects = new List<(GameObject, ObjectCreateMsg)>();
 
 		{
-			using var blobs = BlobDataSerializer.LoadFromMemory( msg.BlobData );
+			using var blobs = BlobDataSerializer.LoadFromMemory( msg.BlobData, msg.BlobSources );
 			using var batchGroup = CallbackBatch.Batch();
 
 			if ( !string.IsNullOrWhiteSpace( msg.SceneData ) )
 			{
 				var sceneData = JsonNode.Parse( msg.SceneData ).AsObject();
-				Game.ActiveScene.Deserialize( sceneData, networkDeserializeOptionsCreate );
+				scene.Deserialize( sceneData, networkDeserializeOptionsCreate );
 			}
 
 			foreach ( var nwo in msg.NetworkObjects )
@@ -669,32 +830,47 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			}
 		}
 
-		ReadGameObjectSystems( Game.ActiveScene, msg );
+		if ( isCurrent() )
+			ReadGameObjectSystems( scene, msg );
 
-		MountedVPKs?.Dispose();
-		MountedVPKs = null;
-
-		LoadingScreen.Title = null;
-
-		// Wait for loading to finish
-		if ( Game.ActiveScene is not null )
+		// Deserialization can re-enter networking and supply a new set of preloaded maps.
+		if ( ReferenceEquals( MountedVPKs, snapshotVPKs ) )
 		{
-			await Game.ActiveScene.WaitForLoading();
+			MountedVPKs = null;
+			snapshotVPKs?.Dispose();
 		}
+
+		if ( isCurrent() )
+			LoadingScreen.Title = null;
+
+		await sceneReady;
+
+		if ( !isCurrent() )
+			return;
+
+		// We can't play without what it couldn't load
+		if ( scene.LoadingFailure is { } failure )
+			throw new DisconnectException( failure );
 
 		ReapplyCreateTables( createdNetworkObjects );
 
-		if ( Game.ActiveScene.IsValid() )
-		{
-			Game.ActiveScene.Signal( GameObjectSystem.Stage.SceneLoaded );
+		if ( !isCurrent() )
+			return;
 
-			Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnClientInitialize() );
+		if ( scene.IsValid() )
+		{
+			scene.Signal( GameObjectSystem.Stage.SceneLoaded );
+
+			if ( !isCurrent() )
+				return;
+
+			scene.RunEvent<ISceneStartup>( x => x.OnClientInitialize() );
 		}
 
-		Game.IsPlaying = true;
-
-		// used when connecting from the editor to display the game.
-		IToolsDll.Current?.PlayAsClient();
+		if ( isCurrent() ){
+      Game.IsPlaying = true;
+      IToolsDll.Current?.PlayAsClient();
+    }
 	}
 
 	private static void ReadGameObjectSystems( Scene scene, SnapshotMsg msg )
@@ -806,6 +982,10 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		if ( client.Id == Guid.Empty )
 			return;
 
+		// What the host does about it comes after what they sent, in the messages we hold until we're in
+		if ( NetworkSystem.IsJoining )
+			return;
+
 		DoOrphanedActions( client );
 	}
 
@@ -825,11 +1005,12 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	private async Task ChangeHostAsync( SnapshotMsg snapshot, bool hostOnlyObjects, Connection previousHost, Connection newHost, string name, Action<Component.INetworkListener> notify )
 	{
 		if ( Game.ActiveScene.IsValid() && !Game.ActiveScene.IsLoading )
-			ApplySnapshot( Game.ActiveScene, snapshot, hostOnlyObjects );
+			ApplySnapshot( Game.ActiveScene, snapshot, hostOnlyObjects, previousHost );
 		else
 			await SetSnapshotAsync( snapshot );
 
-		if ( !Networking.IsActive || !Game.ActiveScene.IsValid() )
+		// Another host took over while it loaded
+		if ( !Networking.IsActive || !Game.ActiveScene.IsValid() || (Networking.IsHost ? newHost != Connection.Local : NetworkSystem.HostConnection != newHost) )
 			return;
 
 		ResetForNewHost( previousHost, newHost );
@@ -841,7 +1022,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	/// updated or destroyed to match; everything local, and everything we own, is left alone so pending
 	/// invokes and running code survive a host change.
 	/// </summary>
-	private void ApplySnapshot( Scene scene, SnapshotMsg msg, bool hostOnlyObjects )
+	private void ApplySnapshot( Scene scene, SnapshotMsg msg, bool hostOnlyObjects, Connection previousHost )
 	{
 		ThreadSafe.AssertIsMainThread();
 		using var snapshotScope = scene.LoadingSnapshotScope();
@@ -850,12 +1031,16 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		Time.NowDouble = msg.Time;
 		scene.UpdateTimeFromHost( msg.Time );
 
+		var joining = NetworkSystem?.IsJoining == true;
+
+		var made = scene.HandoffMade;
+		var destroyed = scene.HandoffDestroyed;
 		var created = new List<(GameObject, ObjectCreateMsg)>();
-		var spawn = new List<(GameObject, ObjectCreateMsg)>();
+		var spawn = new List<(GameObject, ObjectCreateMsg, (ushort Version, Guid Owner)?)>();
 		var keep = new HashSet<Guid>();
 
 		using ( SuppressDestroyMessages() )
-		using ( var blobs = BlobDataSerializer.LoadFromMemory( msg.BlobData ) )
+		using ( var blobs = BlobDataSerializer.LoadFromMemory( msg.BlobData, msg.BlobSources ) )
 		using ( CallbackBatch.Batch() )
 		{
 			if ( hostOnlyObjects && !string.IsNullOrWhiteSpace( msg.SceneData ) && JsonNode.Parse( msg.SceneData )["GameObjects"] is JsonArray roots )
@@ -881,40 +1066,107 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 							MergeLocalObjects( scene, children, go );
 					}
 
-					// The host's copy of what we own is older than ours
-					if ( go._net?.Owner == Connection.Local.Id )
-						continue;
+					// Ownership only moves forward, a change the host hadn't seen stays. Unless we cleared it for a
+					// leaver, then the host's goes, see GameObject.ApplyOwnership
+					var ownership = go._net is { FollowsHostVersion: false } net ? CompareOwnership( net, oc ) : -1;
 
-					spawn.Add( (go, oc) );
+					// The host's copy of what we own, or another peer still here owns, can be older than ours: they send
+					// it to us themselves, and go on from what we have. A joiner's copy is only its join snapshot
+					if ( ownership >= 0 && IsPeerStillHere( go._net.Owner, previousHost, joining ) )
+					{
+						go._net.ReadHostControlled( oc );
+						continue;
+					}
+
+					spawn.Add( (go, oc, ownership > 0 ? (go._net.LocalSnapshotState.Version, go._net.Owner) : null) );
 					continue;
 				}
+
+				// Destroyed since the host began handing off, which the snapshot can be from before. Joining, only
+				// what we owned when we destroyed it: the snapshot has everyone else's
+				if ( destroyed is not null && destroyed.TryGetValue( oc.Guid, out var destroyedOwner ) && (!joining || destroyedOwner == Connection.Local.Id) )
+					continue;
 
 				blobs.Load( oc.BlobData );
 
 				go = new GameObject();
 				go.Deserialize( JsonNode.Parse( oc.JsonData ).AsObject(), networkDeserializeOptionsCreate );
 				created.Add( (go, oc) );
-				spawn.Add( (go, oc) );
+				spawn.Add( (go, oc, null) );
 			}
 
-			foreach ( var (go, oc) in spawn )
+			foreach ( var (go, oc, ownership) in spawn )
 			{
 				go.NetworkSpawnRemote( oc );
 
-				if ( go._net is not null && go._net.Owner != oc.Owner )
-					go._net.Owner = oc.Owner;
+				if ( go._net is null )
+					continue;
+
+				if ( ownership is { } kept )
+				{
+					go._net.LocalSnapshotState.Version = kept.Version;
+					go._net.Owner = kept.Owner;
+				}
+				else
+				{
+					// The host's word on who owns it, there's no orphan action left to follow
+					go._net.FollowsHostVersion = false;
+
+					if ( go._net.Owner != oc.Owner )
+						go._net.Owner = oc.Owner;
+				}
 			}
 
 			foreach ( var no in scene.networkedObjects.ToArray() )
 			{
-				if ( no.GameObject.IsValid() && !keep.Contains( no.GameObject.Id ) )
-					no.GameObject.DestroyImmediate();
+				if ( !no.GameObject.IsValid() || keep.Contains( no.GameObject.Id ) )
+					continue;
+
+				if ( made?.Contains( no.GameObject.Id ) == true && KeepsMade( no, joining ) )
+					continue;
+
+				no.GameObject.DestroyImmediate();
 			}
 		}
 
+		scene.StopTrackingHandoff();
 		ReadGameObjectSystems( scene, msg );
 		ReapplyCreateTables( created );
 	}
+
+	/// <summary>
+	/// Above 0 if our (version, owner) of it is ahead of the snapshot's, below if behind.
+	/// </summary>
+	static int CompareOwnership( NetworkObject net, ObjectCreateMsg oc )
+	{
+		var ahead = (short)(net.LocalSnapshotState.Version - oc.SnapshotVersion);
+		return ahead != 0 ? ahead : net.Owner.CompareTo( oc.Owner );
+	}
+
+	bool IsPeerStillHere( Guid id, Connection previousHost, bool joining ) => id == Connection.Local.Id
+		|| (!joining && id != Guid.Empty && id != NetworkSystem.HostConnection?.Id && id != previousHost?.Id && Connection.Find( id ) is not null);
+
+	/// <summary>
+	/// Made since the host began handing off, which the snapshot can be from before. The new host keeps it and does
+	/// leavers' orphan actions before taking resyncs. A peer drops an orphan that goes with its owner, as the host
+	/// does, and keeps the rest: the host has it or gets it from whoever made it.
+	/// Joining, only what we made or own: the snapshot has the rest.
+	/// </summary>
+	bool KeepsMade( NetworkObject no, bool joining )
+	{
+		if ( joining && no.Owner != Connection.Local.Id && no.Creator != Connection.Local.Id )
+			return false;
+
+		return Networking.IsHost || !IsOrphaned( no ) || no.GameObject.Network.NetworkOrphaned != NetworkOrphaned.Destroy;
+	}
+
+	/// <summary>
+	/// Its owner left and the host hasn't done the orphan action for us: we cleared the owner ourselves, or have no
+	/// connection to them.
+	/// </summary>
+	bool IsOrphaned( NetworkObject no ) => no.Owner == Guid.Empty
+		? no.FollowsHostVersion
+		: no.Owner != Connection.Local.Id && NetworkSystem.FindConnection( no.Owner ) is null;
 
 	private static readonly GameObject.DeserializeOptions _hostOnlyRefreshOptions = new() { IsRefreshing = true, IsNetworkRefresh = true, ClearAbsentFields = true };
 
@@ -997,6 +1249,22 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	internal void DoOrphanedActions( Connection connection )
 	{
 		Game.ActiveScene?.DoOrphanedActions( connection );
+	}
+
+	/// <summary>
+	/// Orphans of owners who left while the host handed off: the snapshot can still have them as the owner, or we
+	/// cleared it as a client and the old host never did its part.
+	/// </summary>
+	internal void DoOrphanedActionsOfLeavers()
+	{
+		var objects = Game.ActiveScene?.networkedObjects
+			.Where( IsOrphaned )
+			.ToArray();
+
+		foreach ( var o in objects ?? [] )
+		{
+			o.DoOrphanedAction();
+		}
 	}
 
 	public override IDisposable Push()
@@ -1627,8 +1895,7 @@ struct ObjectRefreshMsg
 [Expose]
 struct LoadSceneBeginMsg
 {
-	public List<string> MountedVPKs { get; set; }
-	public bool ShowLoadingScreen { get; set; }
+	public string Target { get; set; }
 	public Guid SceneId { get; set; }
 	public Guid Id { get; set; }
 }
@@ -1645,6 +1912,7 @@ struct LoadSceneSnapshotMsg
 {
 	public SnapshotMsg Snapshot { get; set; }
 	public List<string> MountedVPKs { get; set; }
+	public string Map { get; set; }
 	public Guid SceneId { get; set; }
 	public Guid Id { get; set; }
 }

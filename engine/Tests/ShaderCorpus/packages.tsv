@@ -1,0 +1,13 @@
+# The pinned package shader corpus (borealislab -package-corpus, run by SboxBuild borealis-render-tests): published
+# package .shader_c files older engines compiled, each by its content address on the CDN (the URL never changes what it
+# serves), its size and its SHA-256, drawn as the game draws them and checked against engine/Tests/GoldenTruth/PackageShaders.
+# Each file is committed in packages/<first 16 hex of its sha256>/ (LFS), so the check needs no network; the URL is where
+# it was published, used only when the fixture is missing. Every kind (cutout, outline, post, compute, decal) must be here.
+# grass_sprite's vertex stage builds the game's grass cards, so on the lab's meshes it draws nothing yet: it guards the
+# conversion against errors only, until a pinnable alpha-tested material that draws on plain meshes replaces it.
+# id	kind	path in its package	url	bytes	sha256
+grass_sprite	cutout	shaders/grass_sprite.shader_c	https://cdn.sbox.game/asset/b5717bb08a0f0de958070b435913db20.2bc1be6e5e5bdf61.shader_c	157889	2ccf556f1373f8ddbcd013549105214261baa11a9bc86335f0bd949e549b1294
+sandbox_highlight	outline	shaders/postprocess/sandbox_highlight.shader_c	https://cdn.sbox.game/asset/57a7ae751e3663553fa884a962a3b4c2.b97d6d18d19ae8ce.shader_c	73706	b13504e33860f4314e836991541cd1cb811465c4eb4de0e56ed034f483567628
+gt7_tonemap	post	apalache/shaders/postprocessing/gt7_tonemap.shader_c	https://cdn.sbox.game/asset/c091819b4e8bd41813b0211f1614440a.12e2b5bef9662b64.shader_c	53745	8baee707a39b3b9252e7b1cbfd18a2a5f131252e0e90f87b545615aab7747537
+comp_clear	compute	shaders/comp_clear.shader_c	https://cdn.sbox.game/asset/32811ec56541a7cc52a08e646c80433b.b1af70002a5a7fe5.shader_c	6670	4021646a367369950df80602cc35893bc908db2ab59b786ff114724e7d1699eb
+projected_decals	decal	shaders/projected_decals.shader_c	https://cdn.sbox.game/asset/shaders/projected_decals.shader_c.766cc1c51f34c33f	7550031	8dd8bee7d96aa7d4daf46d6ab5c9ab6fa8ba5e40bd819aa509cee5bb8e531c5b

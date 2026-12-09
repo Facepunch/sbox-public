@@ -6,10 +6,12 @@ public sealed class Mp5Weapon : BaseBulletWeapon
 	/// </summary>
 	[Property, Feature( "Grenade Launcher" )] public GameObject GrenadePrefab { get; set; }
 
+	[Property, Feature( "Grenade Launcher" )] public SoundEvent GrenadeLaunchSound { get; set; }
+
 	/// <summary>
 	/// Launch speed of the grenade.
 	/// </summary>
-	[Property, Feature( "Grenade Launcher" )] public float GrenadeSpeed { get; set; } = 1500f;
+	[Property, Feature( "Grenade Launcher" )] public float GrenadeSpeed { get; set; } = 1000f;
 
 	/// <summary>
 	/// Reserve grenades granted on first pickup - reloads top the launcher's magazine up from these.
@@ -30,11 +32,14 @@ public sealed class Mp5Weapon : BaseBulletWeapon
 		if ( !TakeSecondaryAmmo() )
 			return;
 
-		ShootEffects();
+		SetNextPrimaryFire( 0.5f );
+		TimeSinceShoot = 0;
+		AlternateEffects();
 
 		// The attack runs once on the owner - LaunchGrenade is a host RPC, so the grenade spawns
 		// exactly once, on the host.
-		LaunchGrenade( GetMuzzleTransform().Position + AimRay.Forward * 16f, AimRay.Forward );
+		var aim = AimRay;
+		LaunchGrenade( aim.Position, aim.Forward );
 	}
 
 	/// <summary>
@@ -48,23 +53,21 @@ public sealed class Mp5Weapon : BaseBulletWeapon
 		if ( !GrenadePrefab.IsValid() )
 			return;
 
-		var go = GrenadePrefab.Clone( new Transform( start, Rotation.LookAt( direction, Vector3.Up ) ) );
+		if ( !GrenadePrefab.GetComponent<ImpactGrenade>().IsValid() ) return;
 
+		var go = GrenadePrefab.Clone( new Transform( start, Rotation.LookAt( direction ) ) );
 		var grenade = go.GetComponent<ImpactGrenade>();
-		Assert.True( grenade.IsValid(), "ImpactGrenade not on grenade prefab" );
-
-		if ( Owner.IsValid() )
-			grenade.Instigator = Owner;
-		else if ( ControlContext.Player.IsValid() )
-			grenade.Instigator = ControlContext.Player;
-
-		grenade.Rigidbody.Velocity = direction * GrenadeSpeed;
-
-		// Don't collide with the weapon it launched from
-		var filter = go.AddComponent<PhysicsFilter>();
-		filter.Body = GameObject;
-
+		grenade.Launch( this, Attacker, direction * GrenadeSpeed );
 		go.NetworkSpawn();
+	}
+
+	[Rpc.Broadcast( NetFlags.OwnerOnly )]
+	void AlternateEffects()
+	{
+		PostWeaponEvent( WeaponEvents.Attack );
+		if ( Application.IsDedicatedServer ) return;
+		WeaponModel?.OnAttack();
+		if ( GrenadeLaunchSound is not null ) GameObject.PlaySound( GrenadeLaunchSound );
 	}
 
 	/// <summary>

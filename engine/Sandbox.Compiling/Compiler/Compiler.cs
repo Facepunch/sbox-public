@@ -1,5 +1,7 @@
 ﻿using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Emit;
+using Sandbox.Utility;
+using System.Runtime.CompilerServices;
 
 namespace Sandbox;
 
@@ -9,6 +11,10 @@ namespace Sandbox;
 [SkipHotload]
 public sealed partial class Compiler : IDisposable
 {
+	// The engine supplies CPU scopes. Standalone compiler tools leave this unset.
+	internal delegate DisposeAction OpenScope( string name, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0 );
+	internal static OpenScope Profile { get; set; }
+
 	private Logger log { get; set; }
 
 	/// <summary>

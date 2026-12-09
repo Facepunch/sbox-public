@@ -1,0 +1,46 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Anti-Bite Mask (Green)",
+  "Subtitle": "Don't worry, I won't bite... through the mask.",
+  "Category": "HeadSpecial",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/anti_bite_mask_green/anti_bite_mask_green_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/anti_bite_mask_green/anti_bite_mask_green_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadBottom, Face",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 969739,
+  "Icon": {
+    "Path": "models/clothing/community/anti_bite_mask_green/anti_bite_mask_green.clothing.vtex",
+    "Mode": "Mouth",
+    "UsePositionOffset": false,
+    "PositionOffset": "0,0.599999845,2.62000012"
+  },
+  "__references": [],
+  "__version": 0
+}

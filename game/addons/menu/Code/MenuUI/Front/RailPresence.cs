@@ -98,6 +98,9 @@ public static class RailPresence
 		? !friend.IsMe && !PartyMembers.Any( x => x.Id == friend.Id )
 		: MenuUtility.CanInviteToParty( friend );
 
+	public static bool CanRequestJoinParty( ulong partyId, ulong ownerId, int size, int max, bool isMine ) =>
+		!isMine && partyId != 0 && ownerId != 0 && size < max && new Friend( ownerId ).IsFriend;
+
 	/// <summary>
 	/// One made up friend - their status, and the rich presence they'd be sending.
 	/// </summary>

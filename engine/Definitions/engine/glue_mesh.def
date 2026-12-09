@@ -5,8 +5,7 @@ include "meshutils/simplifyparams.h"
 include "physics/collision_resource.h"
 include "meshutils/uvparamlscm.h"
 
-native struct SboxVertex_t is Sandbox.Vertex
-native struct VertexField_t as NativeEngine.VertexField
+native struct SboxVertex_t as Sandbox.Vertex
 native enum GenerateUVsMode_t as NativeEngine.GenerateUVsMode_t
 native enum AlignEdgeUV_t as NativeEngine.AlignEdgeUV_t
 
@@ -136,6 +135,7 @@ native class CModelBuilder as NativeEngine.ModelBuilder
 	void SetViewBounds( Vector3 mins, Vector3 maxs );
 	void SetEyePosition( Vector3 position );
 	void SetMaxEyeDeflection( float degrees );
+	static void WriteQuaternionConstraint( KeyValues3 data, string driver, string bone, CastTo[QuaternionConstraintSample_t*] void* samples, int count );
 	bool SetModelKeyValues( KeyValues3 data );
 	void SetLODSwitchDistance( int lod, float distance );
 	void AddRunTimeMesh( IMesh mesh, CastTo[MeshGroupMask_t] ulong meshGroupMask, CastTo[LODGroupMask_t] int lodGroupMask );
@@ -182,24 +182,8 @@ native static class MeshGlue as NativeEngine.MeshGlue
 
 	int AddMeshDrawCall( IMesh renderMesh, IMaterial material, int nPrimType, int startIndex, int indexCount, int startVertex, int vertexCount );
 
-	void SetMeshVertexBuffer( IMesh renderMesh, VertexBufferHandle_t hVB, void* pData, int nDataSize );
-	void SetMeshIndexBuffer( IMesh renderMesh, IndexBufferHandle_t hIB, void* pData, int nDataSize );
-
-	VertexBufferHandle_t CreateVertexBuffer( int nElementSizeInBytes, int nElementCount, string fieldNames, CastTo[VertexField_t*] void* pFields, int nFields, void* pData, int nDataSize );
-	VertexBufferHandle_t CreateVertexBuffer( int nElementCount, VertexLayout pLayout, void* pData );
-	IndexBufferHandle_t CreateIndexBuffer( int nElementCount, bool b32Bit, void* pData, int nDataSize );
-
-	void* LockVertexBuffer( VertexBufferHandle_t hVB, int nDataSize, int nDataOffset );
-	void UnlockVertexBuffer( VertexBufferHandle_t hVB, void* pData, int nDataSize, int nDataOffset );
-
-	void* LockIndexBuffer( IndexBufferHandle_t hIB, int nDataSize, int nDataOffset );
-	void UnlockIndexBuffer( IndexBufferHandle_t hIB, void* pData, int nDataSize, int nDataOffset );
-
-	void SetVertexBufferData( VertexBufferHandle_t hVB, void* pData, int nDataSize, int nDataOffset );
-	void SetIndexBufferData( IndexBufferHandle_t hIB, void* pData, int nDataSize, int nDataOffset );
-
-	VertexBufferHandle_t SetVertexBufferSize( VertexBufferHandle_t hVB, int nDataSize );
-	IndexBufferHandle_t SetIndexBufferSize( IndexBufferHandle_t hIB, int nDataSize );
+	void SetMeshVertexBuffer( IMesh renderMesh );
+	void SetMeshIndexBuffer( IMesh renderMesh );
 
 	inline int TriangulatePolygon( CastTo[Vector*] void* pPolygonVerts, int nNumVerts, CastTo[int*] void* pOutIndexList, int nMaxIndices )
 	{
@@ -223,13 +207,14 @@ native static class MeshGlue as NativeEngine.MeshGlue
 		}
 	}
 
-	CUtlBuffer SerializeMeshBuffers( IModel model, int nMesh );
-	CUtlBuffer SerializeMeshData( IModel model, int nMesh );
-	CUtlBuffer SerializeModelData( IModel model );
-	CUtlBuffer SerializePhysicsData( IModel model );
-	CUtlBuffer SerializePhysicsDataFromAggregate( CPhysicsData physData );
+	byte[] SerializeMeshBuffers( IModel model, int nMesh );
+	byte[] SerializeMeshData( IModel model, int nMesh );
+	byte[] SerializeModelData( IModel model );
+	byte[] SerializePhysicsData( IModel model );
+	byte[] SerializeHeightField( IPhysicsShape shape );
+	byte[] SerializePhysicsDataFromAggregate( CPhysicsData physData );
 
 	CPhysicsData BuildAggregateData( CPhysBodyDescArray pBodies );
 
-	void SetMeshMorphData( IMesh renderMesh, CastTo[SboxMorphDesc_t*] void* morphDescs, int numMorphs, CastTo[SboxMorphVertexDelta_t*] void* deltas, int numDeltas, string morphNames );
+	void SetMeshMorphData( IMesh renderMesh, int nVertexCount, CastTo[SboxMorphDesc_t*] void* morphDescs, int numMorphs, string morphNames );
 }

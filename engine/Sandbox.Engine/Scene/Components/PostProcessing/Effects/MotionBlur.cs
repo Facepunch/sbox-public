@@ -10,6 +10,9 @@ namespace Sandbox;
 [Icon( "animation" )]
 public sealed class MotionBlur : BasePostProcess<MotionBlur>
 {
+	/// <summary>Its shaders read the frame's colour and motion, not the view's normals.</summary>
+	internal override StageInputs? DeclaredInputs => StageInputs.Color | StageInputs.Motion;
+
 	[ConVar( "r_motionblur_scale", ConVarFlags.Saved, Help = "Enable or disable motion blur effect." )]
 	internal static float UserScale { get; set; } = 1.0f;
 
@@ -24,7 +27,7 @@ public sealed class MotionBlur : BasePostProcess<MotionBlur>
 
 		if ( scale <= 0.0f ) return;
 
-		int[] samples = [4, 8, 12, 16];
+		ReadOnlySpan<int> samples = [4, 8, 12, 16];
 
 		Attributes.Set( "standard.motionblur.scale", scale );
 		Attributes.Set( "standard.motionblur.samples", samples[Quality] );
@@ -32,5 +35,8 @@ public sealed class MotionBlur : BasePostProcess<MotionBlur>
 
 		var blit = BlitMode.WithBackbuffer( Material.Load( "materials/postprocess/standard_pass1.vmat" ), Stage.BeforePostProcess, 50, false );
 		Blit( blit, "MotionBlur" );
+
+		// It reads each pixel's motion, objects' own included
+		Camera.PostProcess.LastLayerReadsMotion();
 	}
 }

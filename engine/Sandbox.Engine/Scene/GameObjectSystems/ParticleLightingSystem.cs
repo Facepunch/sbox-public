@@ -34,17 +34,30 @@ internal sealed class ParticleLightingSystem : GameObjectSystem<ParticleLighting
 	/// <summary>
 	/// What views this doesn't light bind instead, so lit sprites in them draw unlit.
 	/// </summary>
-	internal static Texture Unlit { get; } = Texture.CreateVolume( 1, 1, 1 ).WithData( [255, 255, 255, 255] ).WithName( "particle lighting unlit" ).Finish();
+	internal static Texture Unlit { get; private set; } = Texture.CreateVolume( 1, 1, 1 ).WithData( [255, 255, 255, 255] ).WithName( "particle lighting unlit" ).Finish();
+
+	/// <summary>At the engine's shutdown, before its leak check: <see cref="Unlit"/> lives as long as the process.</summary>
+	internal static void Shutdown()
+	{
+		Unlit?.Dispose();
+		Unlit = null;
+	}
 
 	readonly Dictionary<CameraComponent, Froxels> froxels = [];
 	readonly List<CameraComponent> removed = [];
 	ComputeShader shader;
 	BBox? litBounds;
 
+	// What the frame's drawing reads (OnRenderStage), taken at its render preparation: the drawing may run on the render thread
+	// while the next frame's update changes the rest
+	readonly List<(CameraComponent Camera, Froxels Froxels)> drawn = [];
+	BBox? drawnBounds;
+
 	public ParticleLightingSystem( Scene scene ) : base( scene )
 	{
 		// After the sprites upload, which finds their bounds
 		Listen( Stage.FinishUpdate, 2, Update, "ParticleLighting" );
+		Listen( Stage.PrepareRender, 0, PrepareRender, "ParticleLighting" );
 	}
 
 	static Texture Volume( string name )
@@ -59,6 +72,7 @@ internal sealed class ParticleLightingSystem : GameObjectSystem<ParticleLighting
 		foreach ( var camera in froxels.Keys )
 			if ( !camera.IsValid() ) removed.Add( camera );
 
+		// Their textures go once a frame the render thread draws with them is done (the backend holds releases until then)
 		foreach ( var camera in removed )
 		{
 			froxels.Remove( camera, out var f );
@@ -71,28 +85,57 @@ internal sealed class ParticleLightingSystem : GameObjectSystem<ParticleLighting
 
 		if ( Debug ) DrawDebug();
 
-		shader ??= new ComputeShader( "shaders/particle_lighting_cs.shader" );
+		shader ??= new ComputeShader( "shaders/passes/lighting/particle_lighting_cs.shader" );
 
-		foreach ( var f in froxels.Values )
-			f.Current ^= 1;
-
-		foreach ( var camera in Scene.GetAllComponents<CameraComponent>() )
+		foreach ( var camera in Scene.Query<CameraComponent>() )
 		{
-			if ( camera.SceneCamera is not { } sceneCamera ) continue;
+			if ( camera.SceneCamera is null ) continue;
 
 			// The editor viewport runs the scene camera's stages, so it reads the scene camera's froxels
 			var owner = camera.IsSceneEditorCamera ? Scene.Camera ?? camera : camera;
-			if ( !froxels.TryGetValue( owner, out var f ) )
-				froxels[owner] = f = new Froxels();
-
-			sceneCamera.Attributes.Set( "ParticleLighting", f.History[f.Current] );
+			if ( !froxels.ContainsKey( owner ) )
+				froxels[owner] = new Froxels();
 		}
 	}
 
+	// At the frame's render preparation, on the main thread with nothing drawing: this frame's history, what each camera samples,
+	// and what the drawing lights
+	void PrepareRender()
+	{
+		drawn.Clear();
+		drawnBounds = litBounds;
+		if ( litBounds is null ) return;
+
+		foreach ( var (owner, f) in froxels )
+		{
+			f.Current ^= 1;
+			drawn.Add( (owner, f) );
+		}
+
+		foreach ( var camera in Scene.Query<CameraComponent>() )
+		{
+			if ( camera.SceneCamera is not { } sceneCamera ) continue;
+			var owner = camera.IsSceneEditorCamera ? Scene.Camera ?? camera : camera;
+			if ( froxels.TryGetValue( owner, out var f ) ) sceneCamera.Attributes.Set( "ParticleLighting", f.History[f.Current] );
+		}
+	}
+
+	Froxels DrawnFroxels( CameraComponent camera )
+	{
+		foreach ( var (owner, f) in drawn )
+		{
+			if ( owner == camera ) return f;
+		}
+
+		return null;
+	}
+
+	bool Component.IRenderThread.DrawsAt( CameraComponent camera, Sandbox.Rendering.Stage stage ) => stage == Sandbox.Rendering.Stage.AfterDepthPrepass && drawnBounds is not null;
+
 	void Component.IRenderThread.OnRenderStage( CameraComponent camera, Sandbox.Rendering.Stage stage )
 	{
-		// After the shadow maps and light clusters, before translucency
-		if ( stage != Sandbox.Rendering.Stage.AfterOpaque || litBounds is not { } bounds || !froxels.TryGetValue( camera, out var f ) )
+		// After the shadow maps and light clusters, before the opaque pass: opaque lit sprites draw there, and would otherwise read last frame's
+		if ( stage != Sandbox.Rendering.Stage.AfterDepthPrepass || drawnBounds is not { } bounds || DrawnFroxels( camera ) is not { } f )
 			return;
 
 		var frustum = Graphics.ViewFrustum;

@@ -18,6 +18,10 @@ public sealed class InventorySection : HudSection
 	/// </summary>
 	public bool Open { get; set; }
 
+	public Color? WarningColor { get; set; }
+
+	static readonly Color DefaultWarningColor = new( 0.9f, 0.26f, 0f );
+
 	const string IndexFont = "SandboxID"; // custom, supports only digits at the moment, don't use for anything else
 
 	const float TileWidth = 230;
@@ -38,21 +42,31 @@ public sealed class InventorySection : HudSection
 	const float ExpandDuration = 0.1f;
 	const float ContentFadeDuration = 0.05f;
 
+	const int MaxVisibleChildren = 6;
+	const float ScrollSharpness = 25;
+	const float ScrollBarWidth = 3;
+	const float ScrollBarInset = 4;
+
 	const float EmptyOpacity = 0.5f; // buckets with no weapon keep this much of their opacity
 	// flat greys that are never tinted by the HUD colour
 	static readonly Color TileColor = HudStyle.PanelColor;
 	static readonly Color HighlightTileColor = new Color( 0.29f, 0.29f, 0.29f, HudStyle.PanelColor.a ); // 4A4A4A
 	static readonly Color DimContent = Color.White.WithAlpha( 0.51f ); // icon and name of unselected slots
 
+	const float ScrollThumbOpacity = 0.25f;
+	const float ScrollTrackOpacity = 0.06f;
+
 	float _slide;
 	float[] _expand = Array.Empty<float>();
 	float[] _expandEased = Array.Empty<float>(); // _expand through the easing curve, worked out once per tick
 	float[] _contentFade = Array.Empty<float>();
+	float[] _scroll = Array.Empty<float>();
+	int[] _scrollTarget = Array.Empty<int>();
 
 	int _expandedBucket = -1;
 	BaseCombatWeapon _shownSelection;
 
-	readonly Dictionary<string, Texture> _iconCache = new();
+	static readonly Dictionary<string, Texture> _iconCache = new();
 	readonly List<List<BaseCombatWeapon>> _columns = new();
 	readonly Dictionary<string, string> _nameLabels = new();
 
@@ -64,11 +78,13 @@ public sealed class InventorySection : HudSection
 	public override void Tick()
 	{
 		var columns = ColumnCount;
-		if ( _expand.Length != columns || _expandEased.Length != columns )
+		if ( _expand.Length != columns || _expandEased.Length != columns || _scroll.Length != columns )
 		{
 			_expand = new float[columns];
 			_expandEased = new float[columns];
 			_contentFade = new float[columns];
+			_scroll = new float[columns];
+			_scrollTarget = new int[columns];
 		}
 
 		if ( Open )
@@ -78,27 +94,60 @@ public sealed class InventorySection : HudSection
 		}
 
 		// the menu is about to slide in
-		if ( Open && _slide <= 0 ) _nameLabels.Clear();
+		var opening = Open && _slide <= 0;
+		if ( opening ) _nameLabels.Clear();
 
 		var dt = RealTime.Delta;
-		_slide = Approach( _slide, Open ? 1 : 0, dt / SlideDuration );
+		_slide = _slide.Approach( Open ? 1 : 0, dt / SlideDuration );
 
 		for ( int i = 0; i < columns; i++ )
 		{
 			var expanded = i == _expandedBucket;
-			_expand[i] = Approach( _expand[i], expanded ? 1 : 0, dt / ExpandDuration );
+			_expand[i] = _expand[i].Approach( expanded ? 1 : 0, dt / ExpandDuration );
 			_expandEased[i] = Easing.QuadraticInOut( _expand[i] );
 
-			_contentFade[i] = expanded && _expand[i] >= 1 ? Approach( _contentFade[i], 1, dt / ContentFadeDuration ) : 0;
+			_contentFade[i] = expanded && _expand[i] >= 1 ? _contentFade[i].Approach( 1, dt / ContentFadeDuration ) : 0;
 		}
 
 		// nothing is drawn while the menu is shut, so skip walking the inventory for it
-		if ( Open || _slide > 0 ) RefreshColumns();
+		if ( Open || _slide > 0 )
+		{
+			RefreshColumns();
+			UpdateScroll( dt, snap: opening );
+		}
 
 		UpdateLayout();
 	}
 
-	static float Approach( float value, float target, float step ) => value < target ? MathF.Min( value + step, target ) : MathF.Max( value - step, target );
+	int VisibleChildren( int column ) => Math.Clamp( _columns[column].Count - 1, 0, MaxVisibleChildren );
+
+	void UpdateScroll( float dt, bool snap )
+	{
+		var step = 1 - MathF.Exp( -ScrollSharpness * dt );
+
+		for ( int c = 0; c < _columns.Count && c < _scroll.Length; c++ )
+		{
+			var items = _columns[c];
+			var maxFirst = Math.Max( items.Count - 1 - MaxVisibleChildren, 0 );
+			var target = _scrollTarget[c];
+
+			var index = _shownSelection.IsValid() ? items.IndexOf( _shownSelection ) : -1;
+			if ( index == 0 ) target = 0;
+			else if ( index > 0 )
+			{
+				var row = index - 1;
+				if ( row < target ) target = row;
+				else if ( row >= target + MaxVisibleChildren ) target = row - MaxVisibleChildren + 1;
+			}
+
+			target = Math.Clamp( target, 0, maxFirst );
+			_scrollTarget[c] = target;
+
+			var scroll = Math.Min( _scroll[c], maxFirst );
+			_scroll[c] = snap ? target : MathX.Lerp( scroll, target, step );
+			if ( MathF.Abs( _scroll[c] - target ) < 0.001f ) _scroll[c] = target;
+		}
+	}
 
 	void RefreshColumns()
 	{
@@ -125,9 +174,8 @@ public sealed class InventorySection : HudSection
 
 	float ColumnHeight( int column, float scale )
 	{
-		var items = Math.Max( _columns[column].Count, 1 );
 		var child = MathX.Lerp( CollapsedHeight, TileHeight, _expandEased[column] );
-		return MathX.Lerp( CollapsedTileSize, TileHeight, _expandEased[column] ) * scale + (items - 1) * (child + Gap) * scale;
+		return MathX.Lerp( CollapsedTileSize, TileHeight, _expandEased[column] ) * scale + VisibleChildren( column ) * (child + Gap) * scale;
 	}
 
 	/// <summary>
@@ -180,16 +228,35 @@ public sealed class InventorySection : HudSection
 			var head = items.Count > 0 ? items[0] : null;
 			DrawTile( painter, new Rect( x, y0, tileWidth, tileHeight ), head, c, IsHighlighted( head ), _contentFade[c], scale );
 
-			var y = y0 + tileHeight + gap;
-			for ( int i = 1; i < items.Count; i++ )
+			var visible = VisibleChildren( c );
+			if ( visible > 0 )
 			{
-				var rect = new Rect( x, y, tileWidth, childHeight );
-				if ( expand <= 0 )
-					DrawBar( painter, rect, scale );
-				else
-					DrawTile( painter, rect, items[i], -1, IsHighlighted( items[i] ), _contentFade[c], scale );
+				var pitch = childHeight + gap;
+				var list = new Rect( x, y0 + tileHeight + gap, tileWidth, visible * pitch - gap );
+				var scroll = _scroll[c];
 
-				y += childHeight + gap;
+				using ( painter.Scope() )
+				{
+					painter.Clip( list.Grow( gap, 0, gap, 0 ) );
+
+					for ( int i = 1; i < items.Count; i++ )
+					{
+						var row = i - 1 - scroll;
+						if ( row <= -1 || row >= visible ) continue;
+
+						var rect = new Rect( x, MathF.Round( list.Top + row * pitch ), tileWidth, childHeight );
+						if ( expand <= 0 )
+							DrawBar( painter, rect, scale );
+						else
+							DrawTile( painter, rect, items[i], -1, IsHighlighted( items[i] ), _contentFade[c], scale );
+					}
+				}
+
+				if ( items.Count - 1 > visible && _contentFade[c] > 0 )
+				{
+					var bucket = new Rect( x, y0, tileWidth, list.Bottom - y0 );
+					DrawScrollBar( painter, bucket, items.Count, visible + 1, scroll, _contentFade[c], scale );
+				}
 			}
 
 			x += tileWidth + gap;
@@ -197,6 +264,26 @@ public sealed class InventorySection : HudSection
 	}
 
 	bool IsHighlighted( BaseCombatWeapon weapon ) => weapon.IsValid() && weapon == _shownSelection;
+
+	void DrawScrollBar( Painter painter, Rect area, int count, int visible, float scroll, float alpha, float scale )
+	{
+		var width = MathF.Max( 1, MathF.Round( ScrollBarWidth * scale ) );
+		var inset = MathF.Round( ScrollBarInset * scale );
+		var track = new Rect( area.Right - inset - width, area.Top + inset, width, area.Height - inset * 2 );
+		if ( track.Height <= 0 ) return;
+
+		var thumbHeight = MathF.Max( track.Height * visible / count, width * 2 );
+		var travel = track.Height - thumbHeight;
+		var thumbTop = track.Top + travel * Math.Clamp( scroll / (count - visible), 0, 1 );
+		var radius = width * 0.5f;
+
+		var color = Tinted( Color.White );
+		painter.Fill = color.WithAlpha( color.a * ScrollTrackOpacity * alpha );
+		painter.Rect( track, radius );
+
+		painter.Fill = color.WithAlpha( color.a * ScrollThumbOpacity * alpha );
+		painter.Rect( new Rect( track.Left, thumbTop, width, thumbHeight ), radius );
+	}
 
 	void DrawTile( Painter painter, Rect rect, BaseCombatWeapon weapon, int index, bool highlighted, float contentAlpha, float scale )
 	{
@@ -225,9 +312,10 @@ public sealed class InventorySection : HudSection
 		using var _ = painter.Scope();
 		painter.Opacity = contentAlpha;
 
-		var glow = Glowing( Tinted( Color.White ) );
-		var iconColor = highlighted ? glow : Tinted( DimContent );
-		var nameColor = highlighted ? glow : Tinted( DimContent );
+		var content = IsDepleted( weapon ) ? WarningColor ?? DefaultWarningColor : Tinted( Color.White );
+		var glow = Glowing( content );
+		var iconColor = highlighted ? glow : content * DimContent;
+		var nameColor = highlighted ? glow : content * DimContent;
 
 		if ( GetIcon( weapon ) is { } icon && icon.Width > 0 && icon.Height > 0 )
 		{
@@ -242,6 +330,8 @@ public sealed class InventorySection : HudSection
 		painter.Text( NameLabel( weapon ), new Rect( rect.Left, rect.Top, rect.Width, rect.Height - MathF.Round( NameBottom * scale ) ) );
 	}
 
+	static bool IsDepleted( BaseCombatWeapon weapon ) => weapon.UsesAmmo && weapon.ShouldAvoid;
+
 	/// <summary>
 	/// A collapsed child slot: just a flat bar, CollapsedHeight tall.
 	/// </summary>
@@ -252,13 +342,16 @@ public sealed class InventorySection : HudSection
 
 	const string WeaponFallbackIcon = "ui/hud/weapon_icon_test.png";
 
-	Texture GetIcon( BaseCombatWeapon weapon )
+	/// <summary>
+	/// The icon a weapon shows in the HUD: its override, its display icon, or the fallback.
+	/// </summary>
+	public static Texture GetIcon( BaseCombatWeapon weapon )
 	{
 		if ( weapon is BaseSandboxWeapon { InventoryIconOverride: { Length: > 0 } icon } ) return LoadIcon( icon );
 		return weapon.DisplayIcon ?? LoadIcon( WeaponFallbackIcon );
 	}
 
-	Texture LoadIcon( string path )
+	static Texture LoadIcon( string path )
 	{
 		if ( !_iconCache.TryGetValue( path, out var texture ) )
 		{
@@ -269,7 +362,7 @@ public sealed class InventorySection : HudSection
 		return texture;
 	}
 
-	static string Localize( string text ) => !string.IsNullOrEmpty( text ) && text.StartsWith( '#' ) ? Game.Language.GetPhrase( text[1..] ) : text ?? "";
+	public static string Localize( string text ) => !string.IsNullOrEmpty( text ) && text.StartsWith( '#' ) ? Game.Language.GetPhrase( text[1..] ) : text ?? "";
 
 	// label strings are built once instead of every frame
 	static readonly string[] IndexLabels = Enumerable.Range( 1, 16 ).Select( x => x.ToString() ).ToArray();

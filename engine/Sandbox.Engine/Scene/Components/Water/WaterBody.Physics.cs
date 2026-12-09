@@ -113,6 +113,15 @@ public sealed partial class WaterBody
 	}
 
 	/// <summary>
+	/// Append the colliders touching the fluid volume.
+	/// </summary>
+	internal void GetVolumeTouching( List<Collider> result )
+	{
+		if ( _volume.IsValid() && _volume.Active )
+			_volume.GetTouching( result );
+	}
+
+	/// <summary>
 	/// Release contact and overlap references after each simulation step or when the volume is destroyed.
 	/// </summary>
 	void ClearBuoyancy()

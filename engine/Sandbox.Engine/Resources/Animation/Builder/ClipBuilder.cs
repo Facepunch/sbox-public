@@ -5,6 +5,7 @@ using System.Text.Json;
 
 namespace Sandbox.Animation;
 
+[Expose]
 public sealed class ClipBuilder
 {
 	private readonly List<Transform> transforms = [];
@@ -28,7 +29,17 @@ public sealed class ClipBuilder
 	public bool DisableInterpolation { get; set; }
 	public int FrameCount => rootMotion.Count > 0 ? rootMotion.Count : floatTracks.Count > 0 ? floatTracks[0].Values.Length : 0;
 
+	/// <summary>
+	/// Add a bone frame with no root motion.
+	/// </summary>
+	public ClipBuilder AddFrame( Transform[] boneTransforms ) => AddFrame( boneTransforms.AsSpan() );
+
 	public ClipBuilder AddFrame( ReadOnlySpan<Transform> boneTransforms ) => AddFrame( boneTransforms, Transform.Zero );
+
+	/// <summary>
+	/// Add a bone frame with root motion.
+	/// </summary>
+	public ClipBuilder AddFrame( Transform[] boneTransforms, Transform motion ) => AddFrame( boneTransforms.AsSpan(), motion );
 
 	public ClipBuilder AddFrame( ReadOnlySpan<Transform> boneTransforms, Transform motion )
 	{
@@ -49,6 +60,11 @@ public sealed class ClipBuilder
 		rootMotion.Add( motion.WithRotation( motion.Rotation.Normal ) );
 		return this;
 	}
+
+	/// <summary>
+	/// Add one sample per frame to a float channel.
+	/// </summary>
+	public ClipBuilder AddFloatChannelTrack( string set, string channel, float[] values ) => AddFloatChannelTrack( set, channel, values.AsSpan() );
 
 	/// <summary>
 	/// Add one sampled value per frame for a channel declared on the skeleton. Values are
@@ -86,6 +102,11 @@ public sealed class ClipBuilder
 		floatTracks.Add( (set, channel, values.ToArray()) );
 		return this;
 	}
+
+	/// <summary>
+	/// Add one sample per frame to a morph channel.
+	/// </summary>
+	public ClipBuilder AddMorphTrack( string name, float[] weights ) => AddMorphTrack( name, weights.AsSpan() );
 
 	/// <summary>
 	/// Add one morph weight per frame. The morph must be declared with SkeletonBuilder.AddMorphChannels.
@@ -183,22 +204,30 @@ public sealed class ClipBuilder
 		var builder = NativeEngine.AnimationClipBuilder.Create( Skeleton.native );
 		try
 		{
-			var frame = new Transform[Skeleton.BoneCount + Skeleton.BoneOffset];
-			if ( Skeleton.BoneOffset > 0 )
-				frame[0] = IsAdditive ? Transform.Zero.WithScale( 0f ) : Transform.Zero;
+			var boneOffset = Skeleton.BoneOffset;
+			var hasFrames = rootMotion.Count > 0;
+			var storedFrames = CollectionsMarshal.AsSpan( transforms );
+			var uploadBuffer = !hasFrames || boneOffset > 0 ? new Transform[Skeleton.BoneCount + boneOffset] : null;
+			if ( boneOffset > 0 )
+				uploadBuffer[0] = IsAdditive ? Transform.Zero.WithScale( 0f ) : Transform.Zero;
 
-			if ( rootMotion.Count == 0 )
+			if ( !hasFrames )
 			{
 				foreach ( var bone in Skeleton.Bones )
-					frame[bone.Index + Skeleton.BoneOffset] = IsAdditive ? Transform.Zero.WithScale( 0f ) : bone.LocalTransform;
+					uploadBuffer[bone.Index + boneOffset] = IsAdditive ? Transform.Zero.WithScale( 0f ) : bone.LocalTransform;
 			}
 			for ( var i = 0; i < FrameCount; ++i )
 			{
-				if ( rootMotion.Count > 0 )
-					CollectionsMarshal.AsSpan( transforms ).Slice( i * boneCount, boneCount ).CopyTo( frame.AsSpan( Skeleton.BoneOffset ) );
+				var frame = uploadBuffer.AsSpan();
+				if ( hasFrames )
+				{
+					var boneTransforms = storedFrames.Slice( i * boneCount, boneCount );
+					if ( boneOffset == 0 ) frame = boneTransforms;
+					else boneTransforms.CopyTo( frame[boneOffset..] );
+				}
 				fixed ( Transform* data = frame )
 				{
-					if ( !builder.AddFrame( (IntPtr)data, frame.Length, rootMotion.Count > 0 ? rootMotion[i] : Transform.Zero ) )
+					if ( !builder.AddFrame( (IntPtr)data, frame.Length, hasFrames ? rootMotion[i] : Transform.Zero ) )
 						throw new InvalidOperationException( $"Failed to add frame {i} to animation clip '{name}'." );
 				}
 			}

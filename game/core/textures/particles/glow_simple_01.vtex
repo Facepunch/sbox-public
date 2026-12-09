@@ -2,7 +2,7 @@
   "Images": null,
   "Sequences": [
     {
-      "Source": "textures/particles/glow_simple_01.psd",
+      "Source": "textures/particles/glow_simple_01.png",
       "IsLooping": false,
       "FlipBook": false,
       "Columns": 0,

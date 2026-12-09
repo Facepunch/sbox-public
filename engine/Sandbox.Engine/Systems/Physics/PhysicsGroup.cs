@@ -218,18 +218,23 @@ namespace Sandbox
 			{
 				var bodyCount = BodyCount;
 				for ( int i = 0; i < bodyCount; ++i )
-					yield return GetBody( i );
+				{
+					if ( GetBody( i ) is { } body )
+						yield return body;
+				}
 			}
 		}
 
 		/// <summary>
-		/// Returns amount of physics bodies that belong to this physics group.
+		/// Returns the number of body slots in this physics group. A removed body leaves its slot empty,
+		/// so the others keep their index and this doesn't shrink.
 		/// </summary>
 		[ActionGraphInclude]
 		public int BodyCount => native.GetBodyCount();
 
 		/// <summary>
 		/// Gets a <see cref="PhysicsBody"/> at given index within this physics group. See <see cref="BodyCount"/>.
+		/// Null for the slot of a body that was removed.
 		/// </summary>
 		/// <param name="groupIndex">Index for the body to look up, in range from 0 to <see cref="BodyCount"/>.</param>
 		[ActionGraphInclude, Pure]
@@ -253,7 +258,10 @@ namespace Sandbox
 			{
 				var jointCount = native.GetJointCount();
 				for ( int i = 0; i < jointCount; ++i )
-					yield return native.GetJointHandle( i )?.Owner;
+				{
+					if ( native.GetJointHandle( i )?.Owner is { } joint )
+						yield return joint;
+				}
 			}
 		}
 

@@ -1,10 +1,54 @@
+using ContentBuild;
 using Editor;
+using Sandbox.ContentBuild;
+using System;
+using System.IO;
+using System.Text.Json;
 
 namespace EditorTests;
 
 [TestClass]
 public class CloudAssetTest
 {
+	[TestMethod]
+	public async Task PreparedCloudCacheRechecksCrcWhenWriteTimeChanges()
+	{
+		using var fixture = new ContentFixture();
+		var state = Path.Combine( fixture.Parent, "state" );
+		var cloud = Directory.CreateDirectory( Path.Combine( state, "cloud" ) ).FullName;
+		var root = new ContentRoot( fixture.Mod, fixture.Root, state ) { CloudAssetsDirectory = cloud };
+		var cache = Path.Combine( state, "cloud-cache.json" );
+		const string relative = "cached.vmdl_c";
+		var asset = Path.Combine( cloud, relative );
+		File.WriteAllText( asset, "good" );
+		ulong crc;
+		using ( var stream = File.OpenRead( asset ) )
+			crc = await Sandbox.Utility.Crc64.FromStreamAsync( stream );
+		File.WriteAllText( cache, JsonSerializer.Serialize( new
+		{
+			References = Array.Empty<string>(),
+			Pinned = true,
+			Files = new[] { new { Path = relative, Size = 4, Crc = crc } },
+			RuntimeFiles = new[] { relative }
+		} ) );
+
+		await ContentCloudAssets.Fetch( [root] );
+		var verifiedTime = File.GetLastWriteTimeUtc( asset );
+		using ( var document = JsonDocument.Parse( File.ReadAllText( cache ) ) )
+			Assert.AreEqual( verifiedTime.Ticks, document.RootElement.GetProperty( "Files" )[0].GetProperty( "LastWriteTimeUtcTicks" ).GetInt64() );
+
+		// Any attempt to open the unchanged file for a second CRC check would fail.
+		using ( File.Open( asset, FileMode.Open, FileAccess.Read, FileShare.None ) )
+			await ContentCloudAssets.Fetch( [root] );
+		Assert.AreEqual( $"[\"{relative}\"]", File.ReadAllText( root.CloudRuntimeManifest ) );
+
+		File.WriteAllText( asset, "bad!" );
+		File.SetLastWriteTimeUtc( asset, verifiedTime.AddSeconds( 5 ) );
+		await ContentCloudAssets.Fetch( [root] );
+		Assert.IsFalse( File.Exists( asset ) );
+		Assert.AreEqual( "[]", File.ReadAllText( root.CloudRuntimeManifest ) );
+	}
+
 	/// <summary>
 	/// Multiple references to the same package should collapse to one.
 	/// </summary>
@@ -23,8 +67,8 @@ public class CloudAssetTest
 	[TestMethod]
 	public void PinnedReferenceUpgradesUnpinned()
 	{
-		var pinnedLast = CloudAsset.DeduplicateReferences( new[] { "facepunch.props", "facepunch.props#5" } );
-		var pinnedFirst = CloudAsset.DeduplicateReferences( new[] { "facepunch.props#5", "facepunch.props" } );
+		var pinnedLast = CloudAsset.DeduplicateReferences( new[] { "facepunch.props", "facepunch.Props#5" } );
+		var pinnedFirst = CloudAsset.DeduplicateReferences( new[] { "facepunch.props#5", "Facepunch.props" } );
 
 		CollectionAssert.AreEqual( new[] { "facepunch.props#5" }, pinnedLast );
 		CollectionAssert.AreEqual( new[] { "facepunch.props#5" }, pinnedFirst );

@@ -6,6 +6,7 @@
       "Title": "Industrial Wall Light On",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "industrialwalllighton",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/wall_light/wall_light_on.vmat"
       }
     },
     "HammerAutoPackageReferences": null

@@ -8,20 +8,34 @@ namespace Editor;
 public partial class ProjectPublisher
 {
 	/// <summary>
-	/// The package type whose files go in a workshop item rather than on the backend ("map", "game" or "addon"), or null
-	/// if this isn't one of those. It's the item's tag on the Workshop.
+	/// The package type whose files go in a workshop item rather than on the backend ("map", "clothing", "game" or
+	/// "addon"), or null if this isn't one of those. It's the item's tag on the Workshop.
 	/// </summary>
 	string WorkshopType;
 
 	/// <summary>
-	/// The map asset being published to a workshop item, which remembers the item's id. Null for a game or addon.
+	/// The map or clothing asset being published to a workshop item, which remembers the item's id. Null for a game or addon.
 	/// </summary>
 	Asset WorkshopAsset;
 
 	/// <summary>
 	/// The files that go in the workshop item (<see cref="GoesInWorkshop"/>). The backend only gets what <see cref="StaysOnBackend"/>.
 	/// </summary>
-	List<ProjectFile> WorkshopFiles;
+	public WorkshopContent WorkshopFiles { get; private set; }
+
+	string WorkshopTitleOverride;
+
+	internal delegate Task<ulong> SubmitWorkshopItem( ulong id, string folder, bool microtransaction, Action<Storage.Publisher> configure, string note );
+	internal SubmitWorkshopItem WorkshopSubmit { get; set; } = WorkshopUtils.Upload;
+
+	/// <summary>
+	/// Supplies the edited addon details for preparation without saving the project on preview.
+	/// </summary>
+	public void SetWorkshopDetails( string title, string[] tags )
+	{
+		WorkshopTitleOverride = title;
+		SetMeta( WorkshopTagsMetaKey, tags );
+	}
 
 	/// <summary>
 	/// The item's Steam metadata - what a query of the workshop says it is, before it's downloaded, and what
@@ -58,19 +72,19 @@ public partial class ProjectPublisher
 	/// </summary>
 	static bool IsWorkshopAsset( Asset asset )
 	{
-		return asset.Publishing.PackageType() == "map";
+		return asset.Publishing.PackageType() is "map" or "clothing";
 	}
 
 	/// <summary>
-	/// The package type whose files publishing this project puts in a workshop item - "map" for a map asset,
-	/// "game" for a game, "addon" for an addon - or null if they go on the backend
+	/// The package type whose files publishing this project puts in a workshop item - "map" or "clothing" for those
+	/// assets, "game" for a game, "addon" for an addon - or null if they go on the backend
 	/// </summary>
 	static string WorkshopTypeFor( Project project )
 	{
 		if ( project.ProjectSourceObject is Asset asset )
 			return IsWorkshopAsset( asset ) ? asset.Publishing.PackageType() : null;
 
-		return project.Config.Type is "game" or "addon" or "map" && !project.Config.IsStandaloneOnly
+		return project.Config.Type is "game" or "addon" or "map" or "clothing" && !project.Config.IsStandaloneOnly
 			? project.Config.Type
 			: null;
 	}
@@ -96,6 +110,11 @@ public partial class ProjectPublisher
 	{
 		return asset is not null ? asset.MetaData.Get( "WorkshopId", 0UL ) : project.Config.GetMetaOrDefault( "WorkshopId", 0UL );
 	}
+
+	/// <summary>
+	/// The workshop item ID kept from this project's last upload, or 0: a map's from its asset, anything else's from the project
+	/// </summary>
+	public static ulong GetSavedWorkshopItemId( Project project ) => SavedWorkshopItemId( project, project.ProjectSourceObject as Asset );
 
 	/// <summary>
 	/// The project's package as it's published on the backend, or null if it never has been. Not
@@ -133,7 +152,18 @@ public partial class ProjectPublisher
 	/// <param name="Size">How big its files are, in bytes</param>
 	/// <param name="Url">Its page on the Steam Workshop</param>
 	/// <param name="Visibility">Who can see it on the Workshop, or null if Steam couldn't find it</param>
-	public record WorkshopItemInfo( string Title, string Thumb, string Warning, DateTimeOffset Updated, long Subscriptions, long Size, string Url, Storage.Visibility? Visibility );
+	public record WorkshopItemInfo( string Title, string Thumb, string Warning, DateTimeOffset Updated, long Subscriptions, long Size, string Url, Storage.Visibility? Visibility )
+	{
+		/// <summary>
+		/// The description currently displayed on Steam.
+		/// </summary>
+		public string Description { get; init; }
+
+		/// <summary>
+		/// Existing tags to preserve when adding the asset pack tag.
+		/// </summary>
+		public IReadOnlyList<string> Tags { get; init; }
+	}
 
 	/// <summary>
 	/// Ask Steam about a workshop item - not from its cache, it might have just been published
@@ -142,8 +172,9 @@ public partial class ProjectPublisher
 	{
 		var item = await FetchWorkshopItem( id, 0 );
 
-		return new WorkshopItemInfo( item?.Title, string.IsNullOrEmpty( item?.Thumb ) ? null : item.Thumb, WarningFor( id, item ),
-			item?.Updated ?? default, item?.Subscriptions ?? 0, item?.Size ?? 0, Workshop.GetUrl( id ), item?.Visibility );
+		return new WorkshopItemInfo( item?.Title, string.IsNullOrEmpty( item?.PreviewUrl ) ? null : item.PreviewUrl, WarningFor( id, item ),
+			item?.Updated ?? default, item?.Subscriptions ?? 0, (long)(item?.Size ?? 0), Storage.GetWorkshopUrl( id ), (Storage.Visibility?)item?.Visibility )
+		{ Description = item?.Description, Tags = item?.Tags };
 	}
 
 	/// <summary>
@@ -161,12 +192,9 @@ public partial class ProjectPublisher
 	{
 		try
 		{
-			var result = await new Workshop.Query()
-				.WithTag( type )
-				.WithAuthor( Game.SteamId )
-				.RunAsync();
+			var result = await new Storage.Query { Author = Game.SteamId, TagsRequired = { type } }.RunAll();
 
-			return result.Items.Select( x => new PublishedWorkshopItem( x.Id, x.Title, string.IsNullOrEmpty( x.Thumb ) ? null : x.Thumb ) ).ToArray();
+			return result.Items.Select( x => new PublishedWorkshopItem( x.Id, x.Title, string.IsNullOrEmpty( x.PreviewUrl ) ? null : x.PreviewUrl ) ).ToArray();
 		}
 		catch ( Exception e )
 		{
@@ -175,11 +203,11 @@ public partial class ProjectPublisher
 		}
 	}
 
-	static async Task<Workshop.Item> FetchWorkshopItem( ulong id, int maxCacheAge )
+	static async Task<Storage.QueryItem> FetchWorkshopItem( ulong id, int maxCacheAge )
 	{
 		try
 		{
-			return (await Workshop.FetchAsync( [id], default, maxCacheAge )).FirstOrDefault();
+			return await Storage.GetItemAsync( id, maxCacheAge: maxCacheAge );
 		}
 		catch ( Exception e )
 		{
@@ -189,15 +217,16 @@ public partial class ProjectPublisher
 	}
 
 	/// <summary>
-	/// Why publishing to this item won't work, or null. Only an item's owner can upload to it.
+	/// Why publishing to this item might not work, or null. Someone else's item can still be published to by its
+	/// contributors, so that's worth checking rather than a dead end.
 	/// </summary>
-	static string WarningFor( ulong id, Workshop.Item item )
+	static string WarningFor( ulong id, Storage.QueryItem item )
 	{
 		if ( item?.Owner is null || item.Owner.Id == 0 )
 			return $"Couldn't find workshop item {id}. If it's been deleted or hidden, Steam won't accept the upload.";
 
 		if ( item.Owner.Id != Game.SteamId )
-			return $"Workshop item {id} belongs to {item.Owner.Name}. Only its owner can publish to it.";
+			return $"Workshop item {id} belongs to {item.Owner.Name}. Steam will only accept the upload if you're one of its contributors.";
 
 		return null;
 	}
@@ -260,7 +289,7 @@ public partial class ProjectPublisher
 
 		// If we can't see it we can't tell - leave its images alone
 		WorkshopHasImages = item?.HasImages ?? true;
-		WorkshopHasThumb = item is null || !string.IsNullOrEmpty( item.Thumb );
+		WorkshopHasThumb = item is null || item.Thumbnail is not null;
 	}
 
 	/// <summary>
@@ -287,12 +316,15 @@ public partial class ProjectPublisher
 	/// <summary>
 	/// Does this file go in the workshop item? Everything but the thumb, and of the code only the code archives
 	/// (<c>.cll</c>), so the item has everything playing it needs. Never a <c>.server.cll</c> - the item's public, and
-	/// that's the server's own code.
+	/// that's the server's own code. Clothing only gets compiled files - no scripts, sources or thumbnails.
 	/// </summary>
 	bool GoesInWorkshop( ProjectFile file )
 	{
 		if ( file == WorkshopThumb )
 			return false;
+
+		if ( WorkshopType == "clothing" )
+			return file.Name.EndsWith( "_c", StringComparison.OrdinalIgnoreCase );
 
 		if ( !IsCode( file ) )
 			return true;
@@ -315,7 +347,16 @@ public partial class ProjectPublisher
 
 		WorkshopMetadata = BuildWorkshopMetadata();
 
-		WorkshopFiles = Manifest.Assets.Where( GoesInWorkshop ).ToList();
+		var content = new WorkshopContent();
+		foreach ( var file in Manifest.Assets.Where( GoesInWorkshop ) )
+		{
+			var path = file.Name.TrimStart( '/' );
+			if ( !path.Equals( WorkshopItemMetaData.FileName, StringComparison.OrdinalIgnoreCase ) )
+				content.Add( path, file.AbsolutePath, file.Contents );
+		}
+
+		content.Add( WorkshopItemMetaData.FileName, null, System.Text.Encoding.UTF8.GetBytes( SerializeWorkshopMetadata( Meta ) ) );
+		WorkshopFiles = content;
 		Manifest.Assets.RemoveAll( x => !StaysOnBackend( x ) );
 	}
 
@@ -327,6 +368,7 @@ public partial class ProjectPublisher
 	static readonly Dictionary<string, string[]> WorkshopMetaKeys = new()
 	{
 		["map"] = ["PrimaryAsset", "ParentPackage"],
+		["clothing"] = ["PrimaryAsset"],
 		["addon"] = ["ParentPackage"],
 		["game"] = ["LaunchMode", "MaxPlayers", "MinPlayers", "RecommendedMinPlayers", "RecommendedMaxPlayers", "ControlModes", "UsesStreamerFeatures", "AllowAddons", "AddonTypes", "MapSettings"],
 	};
@@ -335,6 +377,11 @@ public partial class ProjectPublisher
 	/// The project meta key the tags picked for its workshop item are kept under
 	/// </summary>
 	public const string WorkshopTagsMetaKey = "WorkshopTags";
+
+	/// <summary>
+	/// The tag on clothing items uploaded as compiled files only
+	/// </summary>
+	public const string CompiledTag = "compiled";
 
 	/// <summary>
 	/// The tags that can be picked for a workshop item of this type ("map" or "game"). Keep them the same as the
@@ -346,7 +393,7 @@ public partial class ProjectPublisher
 	/// </remarks>
 	public static string[] WorkshopTagChoices( string type ) => type switch
 	{
-		"game" => Workshop.GameTags,
+		"game" => Storage.GameTags.ToArray(),
 		"map" => ["Arena", "City", "Deathmatch", "Horror", "Indoor", "Large", "Liminal", "Nature", "Racing", "Remake", "Roleplay", "Sandbox", "Scenic", "Small", "Space"],
 		_ => []
 	};
@@ -374,6 +421,10 @@ public partial class ProjectPublisher
 	{
 		var tags = new List<string> { WorkshopType };
 		var choices = WorkshopTagChoices( WorkshopType );
+
+		// Marks clothing uploaded as compiled files only, so it can be told apart from older uploads
+		if ( WorkshopType == "clothing" )
+			tags.Add( CompiledTag );
 
 		// Make the target searchable without fetching each item's metadata.
 		if ( WorkshopType == "addon" && Package.TryParseIdentParts( Project.Config.GetMetaOrDefault<string>( "ParentPackage", null ), out var target ) )
@@ -422,10 +473,10 @@ public partial class ProjectPublisher
 		var from = Math.Max( recommendedMin > 0 ? recommendedMin : min, 1 );
 		var to = Math.Max( recommendedMax > 0 ? recommendedMax : max, from );
 
-		if ( from <= 1 ) tags.Add( Workshop.PlayerTags[0] );
-		if ( to > 1 || coop || versus ) tags.Add( Workshop.PlayerTags[1] );
-		if ( coop ) tags.Add( Workshop.PlayerTags[2] );
-		if ( versus ) tags.Add( Workshop.PlayerTags[3] );
+		if ( from <= 1 ) tags.Add( "Singleplayer" );
+		if ( to > 1 || coop || versus ) tags.Add( "Multiplayer" );
+		if ( coop ) tags.Add( "Co-op" );
+		if ( versus ) tags.Add( "Versus" );
 
 		return tags;
 	}
@@ -467,7 +518,7 @@ public partial class ProjectPublisher
 	string SerializeWorkshopMetadata( Dictionary<string, object> meta ) => Json.Serialize( new WorkshopItemMetaData
 	{
 		PackageIdent = IsWorkshopOnly ? null : Project.Config.FullIdent,
-		Title = Project.Config.Title,
+		Title = WorkshopTitleOverride ?? Project.Config.Title,
 		TypeName = WorkshopType,
 		Meta = Json.Serialize( meta ),
 		ApiVersion = Sandbox.Engine.Protocol.Api
@@ -483,7 +534,7 @@ public partial class ProjectPublisher
 	}
 
 	WorkshopStage workshopStage;
-	Sandbox.Services.Ugc.UgcPublisher workshopItem;
+	Storage.Publisher workshopItem;
 	long workshopBytesCopied;
 
 	/// <summary>
@@ -497,9 +548,9 @@ public partial class ProjectPublisher
 	public static bool PublishesToWorkshop( Project project ) => WorkshopTypeFor( project ) is not null;
 
 	/// <summary>
-	/// Addons are identified and published entirely through Steam Workshop, without a backend package.
+	/// Addons, maps and clothing are identified and published entirely through Steam Workshop, without a backend package.
 	/// </summary>
-	public static bool PublishesOnlyToWorkshop( Project project ) => project.Config.Type is "addon" or "map";
+	public static bool PublishesOnlyToWorkshop( Project project ) => project.Config.Type is "addon" or "map" or "clothing";
 
 	/// <summary>
 	/// The workshop item this publishes to, or 0 if it'll create a new one
@@ -509,17 +560,17 @@ public partial class ProjectPublisher
 	/// <summary>
 	/// The workshop item's page on Steam, once there is one
 	/// </summary>
-	public string WorkshopUrl => HasWorkshopUpload && WorkshopItemId != 0 ? Workshop.GetUrl( WorkshopItemId ) : null;
+	public string WorkshopUrl => HasWorkshopUpload && WorkshopItemId != 0 ? Storage.GetWorkshopUrl( WorkshopItemId ) : null;
 
 	/// <summary>
 	/// How many files go in the workshop item
 	/// </summary>
-	public int WorkshopFileCount => WorkshopFiles?.Count ?? 0;
+	public int WorkshopFileCount => WorkshopFiles?.Files.Count ?? 0;
 
 	/// <summary>
 	/// The size of the files that go in the workshop item, in bytes
 	/// </summary>
-	public long WorkshopUploadSize => WorkshopFiles?.Sum( x => (long)x.Size ) ?? 0;
+	public long WorkshopUploadSize => WorkshopFiles?.Size ?? 0;
 
 	/// <summary>
 	/// Have the files gone up to the workshop? A retried publish doesn't upload them again.
@@ -535,11 +586,11 @@ public partial class ProjectPublisher
 		WorkshopStage.Media => "Getting the images",
 		WorkshopStage.Submitting => workshopItem?.Status switch
 		{
-			Sandbox.Services.Ugc.UgcPublisher.UpdateStatus.PreparingConfig => "Preparing",
-			Sandbox.Services.Ugc.UgcPublisher.UpdateStatus.PreparingContent => "Steam is preparing the files",
-			Sandbox.Services.Ugc.UgcPublisher.UpdateStatus.UploadingContent => "Uploading to Steam",
-			Sandbox.Services.Ugc.UgcPublisher.UpdateStatus.UploadingPreviewFile => "Uploading the preview image",
-			Sandbox.Services.Ugc.UgcPublisher.UpdateStatus.CommittingChanges => "Finishing up",
+			Storage.Publisher.UpdateStatus.PreparingConfig => "Preparing",
+			Storage.Publisher.UpdateStatus.PreparingContent => "Steam is preparing the files",
+			Storage.Publisher.UpdateStatus.UploadingContent => "Uploading to Steam",
+			Storage.Publisher.UpdateStatus.UploadingPreviewFile => "Uploading the preview image",
+			Storage.Publisher.UpdateStatus.CommittingChanges => "Finishing up",
 			_ => "Waiting for Steam"
 		},
 		WorkshopStage.Done => "Uploaded",
@@ -557,6 +608,17 @@ public partial class ProjectPublisher
 	public long WorkshopBytesTotal => workshopStage == WorkshopStage.Submitting ? (long)(workshopItem?.BytesTotal ?? 0) : WorkshopUploadSize;
 
 	/// <summary>
+	/// Completed fraction of the current stage, using Steam's progress during submission.
+	/// </summary>
+	public float? WorkshopProgress => workshopStage switch
+	{
+		WorkshopStage.Copying when WorkshopUploadSize > 0 => (float)workshopBytesCopied / WorkshopUploadSize,
+		WorkshopStage.Submitting => workshopItem?.UploadFraction,
+		WorkshopStage.Done => 1,
+		_ => null
+	};
+
+	/// <summary>
 	/// Upload the workshop item's files, and publish the item's id with the revision.
 	/// Throws if it fails, the revision would point at files that aren't there.
 	/// </summary>
@@ -568,12 +630,11 @@ public partial class ProjectPublisher
 		if ( WorkshopFiles is null )
 			throw new InvalidOperationException( "Call PrePublish before Publish" );
 
-		var uploadName = IsWorkshopOnly ? "addon" : TargetPackageIdent;
+		var uploadName = Guid.NewGuid().ToString( "N" );
 		var folderName = $"workshop/{uploadName}";
 		var previewName = $"workshop/{uploadName}.jpg";
 		var mediaFolderName = $"workshop/{uploadName}.media";
 
-		WorkshopUtils.DeleteTemporaryFolder( folderName );
 		FileSystem.ProjectTemporary.CreateDirectory( folderName );
 
 		var folder = FileSystem.ProjectTemporary.GetFullPath( folderName );
@@ -583,26 +644,7 @@ public partial class ProjectPublisher
 			workshopStage = WorkshopStage.Copying;
 			workshopBytesCopied = 0;
 
-			// Laid out exactly as the manifest says, the client mounts them by these paths
-			foreach ( var file in WorkshopFiles )
-			{
-				var target = Path.Combine( folder, file.Name.TrimStart( '/' ) );
-				Directory.CreateDirectory( Path.GetDirectoryName( target ) );
-
-				if ( file.Contents is not null )
-				{
-					await File.WriteAllBytesAsync( target, file.Contents, cancel );
-					workshopBytesCopied += file.Contents.Length;
-				}
-				else
-				{
-					await CopyFileAsync( file.AbsolutePath, target, cancel );
-				}
-			}
-
-			// All of the package's meta ships with it, so playing it never needs the backend's copy. Steam's metadata
-			// only has room for what's needed before it's downloaded.
-			await File.WriteAllTextAsync( Path.Combine( folder, WorkshopItemMetaData.FileName ), SerializeWorkshopMetadata( Meta ), cancel );
+			await WorkshopFiles.StageAsync( folder, cancel, bytes => workshopBytesCopied += bytes );
 
 			workshopStage = WorkshopStage.Media;
 
@@ -632,7 +674,8 @@ public partial class ProjectPublisher
 
 			var isNewItem = WorkshopItemId == 0;
 
-			var itemId = await WorkshopUtils.Upload( WorkshopItemId, folder, false, item =>
+			// Clothing is sold as Steam inventory items, which need a microtransaction item
+			var itemId = await WorkshopSubmit( WorkshopItemId, folder, WorkshopType == "clothing", item =>
 			{
 				workshopItem = item;
 
@@ -722,12 +765,12 @@ public partial class ProjectPublisher
 	{
 		if ( itemId == 0 )
 			throw new Exception( WorkshopItemId != 0
-				? $"Steam didn't accept the upload to workshop item {WorkshopItemId}. Only its owner can publish to it."
+				? $"Steam didn't accept the upload to workshop item {WorkshopItemId}. Only its owner and contributors can publish to it."
 				: $"Couldn't create a workshop item for {Project.Config.Title}." );
 
 		WorkshopItemId = itemId;
 
-		// Kept for the next publish - a map's in its asset's metadata, a game or addon's in its project
+		// Kept for the next publish - a map or clothing's in its asset's metadata, a game or addon's in its project
 		if ( WorkshopAsset is not null )
 		{
 			WorkshopAsset.MetaData.Set( "WorkshopId", itemId );
@@ -753,11 +796,6 @@ public partial class ProjectPublisher
 	/// The package as it is on the backend before this publish - where its art, screenshots and summary come from
 	/// </summary>
 	Package BackendPackage;
-
-	/// <summary>
-	/// Steam won't take a preview image bigger than this
-	/// </summary>
-	const int MaxPreviewBytes = 1024 * 1024;
 
 	/// <summary>
 	/// Download the package's screenshots on sbox.game, for the workshop item's previews. Videos are left out -
@@ -819,7 +857,7 @@ public partial class ProjectPublisher
 	/// A jpg of this image that fits Steam's preview limit - cut <paramref name="square"/> for the main one, no
 	/// wider than 1920, and the quality brought down until it's under 1MB
 	/// </summary>
-	static byte[] FitPreviewImage( byte[] image, bool square = false )
+	internal static byte[] FitPreviewImage( byte[] image, bool square = false )
 	{
 		if ( image is null || image.Length == 0 ) return null;
 
@@ -827,41 +865,7 @@ public partial class ProjectPublisher
 		if ( loaded is null ) return null;
 
 		using var cropped = square ? CropToSquare( loaded ) : null;
-		var bitmap = cropped ?? loaded;
-
-		var fitted = bitmap.Width > 1920 ? bitmap.Resize( 1920, (int)(bitmap.Height * (1920f / bitmap.Width)) ) : bitmap;
-
-		try
-		{
-			for ( var quality = 90; quality >= 40; quality -= 10 )
-			{
-				var jpg = fitted.ToJpg( quality );
-				if ( jpg.Length <= MaxPreviewBytes ) return jpg;
-			}
-
-			return null;
-		}
-		finally
-		{
-			if ( fitted != bitmap ) fitted.Dispose();
-		}
+		return Storage.EncodePreviewJpeg( cropped ?? loaded );
 	}
 
-	/// <summary>
-	/// Copy a file without holding up the editor, counting the bytes towards the upload's progress
-	/// </summary>
-	async Task CopyFileAsync( string source, string target, CancellationToken cancel )
-	{
-		var buffer = new byte[1024 * 1024];
-
-		await using var input = File.OpenRead( source );
-		await using var output = File.Create( target );
-
-		int read;
-		while ( (read = await input.ReadAsync( buffer, cancel )) > 0 )
-		{
-			await output.WriteAsync( buffer.AsMemory( 0, read ), cancel );
-			workshopBytesCopied += read;
-		}
-	}
 }

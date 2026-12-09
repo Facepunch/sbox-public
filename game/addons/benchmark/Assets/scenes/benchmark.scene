@@ -1,0 +1,151 @@
+{
+	"__guid": "8384fbde-29e9-476c-b9fe-8356bf9590a5",
+	"GameObjects": [
+		{
+			"__guid": "e1c05d3d-e9f7-46b6-8daa-cb4daa1f2734",
+			"__version": 2,
+			"Flags": 0,
+			"Name": "Scene Information",
+			"Position": "0,0,0",
+			"Rotation": "0,0,0,1",
+			"Scale": "1,1,1",
+			"Tags": "",
+			"Enabled": true,
+			"NetworkMode": 2,
+			"NetworkFlags": 0,
+			"NetworkOrphaned": 0,
+			"NetworkTransmit": true,
+			"OwnerTransfer": 1,
+			"Components": [
+				{
+					"__type": "Sandbox.SceneInformation",
+					"__guid": "f870dceb-f1e4-4b99-ba3f-4ba33e13287a",
+					"__enabled": true,
+					"Flags": 0,
+					"Author": null,
+					"Changes": "",
+					"Description": "",
+					"Group": null,
+					"OnComponentDestroy": null,
+					"OnComponentDisabled": null,
+					"OnComponentEnabled": null,
+					"OnComponentFixedUpdate": null,
+					"OnComponentStart": null,
+					"OnComponentUpdate": null,
+					"SceneTags": "",
+					"Title": "benchmark",
+					"Version": null
+				}
+			],
+			"Children": []
+		},
+		{
+			"__guid": "2b9a64de-ee79-4f2e-8085-e6382fdd108e",
+			"__version": 2,
+			"Flags": 0,
+			"Name": "Runner",
+			"Position": "149.995,149.995,-212.125",
+			"Rotation": "0,0,0,1",
+			"Scale": "1,1,1",
+			"Tags": "",
+			"Enabled": true,
+			"NetworkMode": 2,
+			"NetworkFlags": 0,
+			"NetworkOrphaned": 0,
+			"NetworkTransmit": true,
+			"OwnerTransfer": 1,
+			"Components": [
+				{
+					"__type": "BenchmarkRunner",
+					"__guid": "eac684c2-5d27-47de-9dda-dcd299e05949",
+					"__enabled": true,
+					"Flags": 0,
+					"OnComponentDestroy": null,
+					"OnComponentDisabled": null,
+					"OnComponentEnabled": null,
+					"OnComponentFixedUpdate": null,
+					"OnComponentStart": null,
+					"OnComponentUpdate": null,
+					"Playlist": [
+						"scenes/actiongraph.scene",
+						"scenes/animation.base.scene",
+						"scenes/animation.clothing.scene",
+						"scenes/audio.moving.scene",
+						"scenes/audio.static.scene",
+						"scenes/clone.gameobject.scene",
+						"scenes/clone.prefab.scene",
+						"scenes/empty.scene",
+						"scenes/game.charactercontroller.scene",
+						"scenes/media.video.playback.scene",
+						"scenes/navmesh.agents.scene",
+						"scenes/navmesh.generation.scene",
+						"scenes/network.deltasnapshots.scene",
+						"scenes/particle.basic.scene",
+						"scenes/particle.collision.scene",
+						"scenes/physics.2d.scene",
+						"scenes/physics.boxes.scene",
+						"scenes/physics.events.awake.scene",
+						"scenes/physics.events.sleeping.scene",
+						"scenes/physics.events.triggers.scene",
+						"scenes/physics.joints.scene",
+						"scenes/physics.ragdolls.scene",
+						"scenes/rendering.citizens.scene",
+						"scenes/rendering.clutter.scene",
+						"scenes/rendering.clutterscatter.scene",
+						"scenes/rendering.cubes.scene",
+						"scenes/rendering.foliage.scene",
+						"scenes/rendering.light.static.scene",
+						"scenes/rendering.light.directional.scene",
+						"scenes/rendering.light.indirect.scene",
+						"scenes/rendering.light.point.scene",
+						"scenes/rendering.light.spot.scene",
+						"scenes/rendering.light.unshadowed.scene",
+						"scenes/rendering.light.volumetricfog.scene",
+						"scenes/rendering.map.construct.scene",
+						"scenes/rendering.postprocess.ao.scene",
+						"scenes/rendering.postprocess.bloom.scene",
+						"scenes/rendering.postprocess.dof.scene",
+						"scenes/rendering.postprocess.ssr.scene",
+						"scenes/rendering.sprites.scene",
+						"scenes/rendering.terrain.scene",
+						"scenes/rendering.ui.scene",
+						"scenes/rendering.ui.text.scene"
+					]
+				}
+			],
+			"Children": []
+		}
+	],
+	"SceneProperties": {
+		"NetworkInterpolation": true,
+		"TimeScale": 1,
+		"WantsSystemScene": true,
+		"Metadata": {
+			"Title": "benchmark"
+		},
+		"NavMesh": {
+			"Enabled": false,
+			"IncludeStaticBodies": true,
+			"IncludeKeyframedBodies": true,
+			"EditorAutoUpdate": true,
+			"AgentHeight": 64,
+			"AgentRadius": 16,
+			"AgentStepSize": 18,
+			"AgentMaxSlope": 40,
+			"ExcludedBodies": "",
+			"IncludedBodies": ""
+		},
+		"GameObjectSystems": {
+			"Sandbox.Clutter.ClutterGridSystem": {
+				"Storage": {
+					"$blob": "8de2f397-abf6-4e11-a751-7af67a94ef01"
+				}
+			}
+		}
+	},
+	"ResourceVersion": 3,
+	"Title": "benchmark",
+	"Description": null,
+	"__references": [],
+	"__version": 3
+}

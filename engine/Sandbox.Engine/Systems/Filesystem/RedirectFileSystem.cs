@@ -1,4 +1,5 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using Zio;
 
@@ -9,7 +10,9 @@ namespace Sandbox.Internal;
 /// </summary>
 class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 {
-	public Dictionary<UPath, UPath> Files { get; } = new Dictionary<UPath, UPath>( UPathComparer.OrdinalIgnoreCase );
+	// MountLock serializes updates with file-check batches. Lookups can also run outside those batches.
+	readonly ConcurrentDictionary<UPath, UPath> files = new( UPathComparer.OrdinalIgnoreCase );
+	public IReadOnlyDictionary<UPath, UPath> Files => files;
 
 	public static RedirectFileSystem Create( string rootPath )
 	{
@@ -25,8 +28,10 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 	{
 		if ( disposing )
 		{
+			using var mounts = BaseFileSystem.KeepMountsStable();
+
 			// Free our reference to any symlinks
-			foreach ( var (local, target) in Files )
+			foreach ( var (local, target) in files )
 			{
 				NativeEngine.FullFileSystem.RemoveSymLink( local.FullName[1..], "GAME" );
 			}
@@ -49,10 +54,19 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 
 		//	Log.Info( $"[{localPath}] => [{absoluteTargetFile}]" );
 
-		Files[localPath] = ConvertPathFromInternal( absoluteTargetFile );
+		using var mounts = BaseFileSystem.KeepMountsStable();
+		files[localPath] = ConvertPathFromInternal( absoluteTargetFile );
 
 		// The engine wants a local path with no initial slash (which we normalize to), and an absolute path to map it to
 		NativeEngine.FullFileSystem.AddSymLink( localPath[1..], "GAME", absoluteTargetFile );
+	}
+
+	internal void RemoveRedirect( string localPath )
+	{
+		localPath = localPath.NormalizeFilename( true );
+		using var mounts = BaseFileSystem.KeepMountsStable();
+		if ( files.TryRemove( localPath, out _ ) )
+			NativeEngine.FullFileSystem.RemoveSymLink( localPath[1..], "GAME" );
 	}
 
 	/// <summary>
@@ -62,7 +76,8 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 	public void Repoint( string localPath, string absoluteTargetFile )
 	{
 		localPath = localPath.NormalizeFilename( true );
-		if ( !Files.ContainsKey( localPath ) ) return;
+		using var mounts = BaseFileSystem.KeepMountsStable();
+		if ( !files.ContainsKey( localPath ) ) return;
 
 		NativeEngine.FullFileSystem.RemoveSymLink( localPath[1..], "GAME" );
 		AddAbsFile( localPath, absoluteTargetFile );
@@ -100,20 +115,24 @@ class RedirectFileSystem : Zio.FileSystems.PhysicalFileSystem
 
 	protected override bool DirectoryExistsImpl( UPath path )
 	{
-		var str = path.ToString();
-		return Files.Any( x => x.Key.ToString().StartsWith( str, StringComparison.OrdinalIgnoreCase ) );
+		// Enumerated live: Keys would lock every bucket and copy all of them, once per lookup through each newer mount
+		foreach ( var (file, _) in files )
+		{
+			// A file itself is not a directory, nor is a prefix such as shader.shader of shader.shader_c.
+			if ( file.FullName.Length > path.FullName.Length && file.IsInDirectory( path, true, StringComparison.OrdinalIgnoreCase ) ) return true;
+		}
+
+		return false;
 	}
 
 	protected override IEnumerable<UPath> EnumeratePathsImpl( UPath path, string searchPattern, SearchOption searchOption, SearchTarget searchTarget )
 	{
 		var sp = SearchPattern.Parse( ref path, ref searchPattern );
 
-		var files = searchTarget == SearchTarget.Directory ? Files.Keys
-				.Select( x => x.GetDirectory() )
-				.Distinct()
-				.Where( x => x != path ) : Files.Keys;
+		var paths = files.Select( static x => x.Key );
+		if ( searchTarget == SearchTarget.Directory ) paths = paths.Select( x => x.GetDirectory() ).Distinct().Where( x => x != path );
 
-		return files.Where( x => sp.Match( x ) && x.IsInDirectory( path, searchOption == SearchOption.AllDirectories ) );
+		return paths.Where( x => sp.Match( x ) && x.IsInDirectory( path, searchOption == SearchOption.AllDirectories ) );
 	}
 
 	protected override bool FileExistsImpl( UPath path )
@@ -237,6 +256,6 @@ file class UPathComparer : IEqualityComparer<UPath>
 
 	public int GetHashCode( [DisallowNull] UPath obj )
 	{
-		return obj.FullName?.ToLowerInvariant().GetHashCode() ?? 0;
+		return obj.FullName is { } name ? StringComparer.OrdinalIgnoreCase.GetHashCode( name ) : 0;
 	}
 }

@@ -135,7 +135,7 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 		new( () => MaxWheels, "#limit.wheels", x => x.Has<WheelEntity>(), tool => tool is WheelTool ),
 		new( () => MaxCameras, "#limit.cameras", x => x.Has<CameraEntity>(), tool => tool is CameraTool ),
 		new( () => MaxDynamite, "#limit.dynamite", x => x.Has<DynamiteEntity>() ),
-		new( () => MaxLights, "#limit.lights", x => x.Has<PointLightEntity>() || x.Has<SpotLightEntity>(), tool => tool is LightTool { PlacingNew: true } ),
+		new( () => MaxLights, "#limit.lights", x => x.Has<PointLightEntity>() || x.Has<SpotLightEntity>(), tool => tool is LightTool ),
 		new( () => MaxNpcs, "#limit.npcs", x => x.Has<BaseNpc>() ),
 		new( () => MaxVehicles, "#limit.vehicles", x => x.Has<FourWheelVehicle>() ),
 	];
@@ -149,9 +149,45 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 	/// Fast lookup to check if a GameObject is already tracked by any player.
 	/// </summary>
 	private readonly HashSet<GameObject> _allTracked = new();
+	private readonly List<long> _emptyOwners = new();
+	private RealTimeSince _sincePrune;
 
 	public LimitsSystem( Scene scene ) : base( scene )
 	{
+		Listen( Stage.StartUpdate, 0, PruneDestroyed, "LimitsSystem.PruneDestroyed" );
+	}
+
+	// Unlimited categories never query Owned, and a disconnected owner might never spawn again.
+	// Release their destroyed objects too, without changing which player surviving objects count for.
+	private void PruneDestroyed()
+	{
+		if ( _sincePrune < 1 ) return;
+		_sincePrune = 0;
+
+		foreach ( var (steamId, list) in _tracked )
+		{
+			var kept = 0;
+			for ( int i = 0; i < list.Count; i++ )
+			{
+				var go = list[i];
+				if ( go.IsValid() ) list[kept++] = go;
+				else _allTracked.Remove( go );
+			}
+
+			list.RemoveRange( kept, list.Count - kept );
+			if ( kept == 0 ) _emptyOwners.Add( steamId );
+		}
+
+		foreach ( var steamId in _emptyOwners ) _tracked.Remove( steamId );
+		_emptyOwners.Clear();
+	}
+
+	public override void Dispose()
+	{
+		base.Dispose();
+		_tracked.Clear();
+		_allTracked.Clear();
+		_emptyOwners.Clear();
 	}
 
 	private void Track( long steamId, GameObject go )
@@ -159,10 +195,7 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 		if ( !go.IsValid() ) return;
 		if ( !_allTracked.Add( go ) ) return;
 
-		if ( !_tracked.TryGetValue( steamId, out var list ) )
-			_tracked[steamId] = list = new List<GameObject>();
-
-		list.Add( go );
+		_tracked.GetOrCreate( steamId ).Add( go );
 	}
 
 	/// <summary>
@@ -310,7 +343,7 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 
 	void IToolActionEvents.OnToolAction( IToolActionEvents.ActionData e )
 	{
-		if ( e.Input == ToolInput.Reload ) return;
+		if ( e.UpdatingExisting || e.Input == ToolInput.Reload ) return;
 		if ( e.Player is null ) return;
 
 		// a tool action places one more of whatever each limit it's listed against counts

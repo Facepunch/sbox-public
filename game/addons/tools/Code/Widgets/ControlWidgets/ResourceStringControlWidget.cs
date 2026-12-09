@@ -197,10 +197,7 @@ public class ResourceStringControlWidget : ControlWidget
 
 		picker.SetSelection( resource );
 
-		if ( SerializedProperty.TryGetAttribute<AssetHintAttribute>( out var hint ) )
-		{
-			picker.SetSearchText( hint.Pattern );
-		}
+		picker.ApplyHint( SerializedProperty );
 	}
 
 	private void UpdateFromAsset( Asset asset )

@@ -1,7 +1,7 @@
 {
   "guid": "e2f6259b-e2d3-4b19-87bc-4e7117f9c8b9",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Binbag Pile a2",
       "Type": "model",
@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/binbags/binbag_pile_a2.vmdl",
         "AssetLicense": "CC0"
       }
     },

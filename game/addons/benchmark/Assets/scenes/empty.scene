@@ -1,0 +1,79 @@
+{
+  "__guid": "79affe62-b025-4bc8-bc4d-5686a90dd4e0",
+  "GameObjects": [
+    {
+      "__guid": "768e9431-0d6b-47a0-a064-52c90372544f",
+      "Flags": 0,
+      "Name": "Manager",
+      "Position": "-2852.653,410.6905,3678.953",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkInterpolation": true,
+      "Components": [
+        {
+          "__type": "GridScene",
+          "__guid": "433be1e8-cccc-48a2-80d3-dd4c88dd9b3c",
+          "DoZAxis": false,
+          "Duration": 10,
+          "Size": 20,
+          "Spacing": 128,
+          "TestName": "empty"
+        }
+      ]
+    },
+    {
+      "__guid": "0ec8f42f-043c-453d-aedc-17196c23d721",
+      "Flags": 0,
+      "Name": "Main Camera",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkInterpolation": true,
+      "Components": [
+        {
+          "__type": "Sandbox.CameraComponent",
+          "__guid": "7a9f0dec-1160-401c-8a5b-950513beefdc",
+          "BackgroundColor": "0.33333,0.46275,0.52157,1",
+          "ClearFlags": "All",
+          "FieldOfView": 60,
+          "IsMainCamera": true,
+          "Orthographic": false,
+          "OrthographicHeight": 1204,
+          "Priority": 1,
+          "RenderExcludeTags": "",
+          "RenderTags": "",
+          "TargetEye": "None",
+          "Viewport": "0,0,1,1",
+          "ZFar": 10000,
+          "ZNear": 10
+        }
+      ]
+    }
+  ],
+  "SceneProperties": {
+    "FixedUpdateFrequency": 50,
+    "MaxFixedUpdates": 5,
+    "NetworkFrequency": 30,
+    "NetworkInterpolation": true,
+    "ThreadedAnimation": true,
+    "TimeScale": 1,
+    "UseFixedUpdate": true,
+    "NavMesh": {
+      "Enabled": false,
+      "IncludeStaticBodies": true,
+      "IncludeKeyframedBodies": true,
+      "EditorAutoUpdate": true,
+      "AgentHeight": 64,
+      "AgentRadius": 16,
+      "AgentStepSize": 18,
+      "AgentMaxSlope": 40,
+      "ExcludedBodies": "",
+      "IncludedBodies": ""
+    }
+  },
+  "Title": "Empty",
+  "Description": "",
+  "LastSaved": "2024-06-26T11:58:58.3973281\u002B01:00",
+  "ResourceVersion": 1,
+  "__references": [],
+  "__version": 1
+}

@@ -38,12 +38,15 @@ public class ScriptAccessTest
 		Assert.IsFalse( assembly.MainModule.AssemblyReferences.Any( x => x.Name == "Breen" ), "Addon IL must not reference Breen." );
 	}
 
+	/// <summary>
+	/// Direct calls into Breen compile against its API and are denied during addon access validation.
+	/// </summary>
 	[TestMethod]
 	public void DirectBreenRuntimeAccessFailsTheAccessGate()
 	{
 		var breen = MetadataReference.CreateFromFile( typeof( Breen.Script ).Assembly.Location );
 		var result = CodeAccessGate.Verify(
-			"public static class Example { public static bool Run(Breen.Script script) => script.Run(1000).Success; }",
+			"public static class Example { public static bool Run(Breen.Script script) => script.Run().Success; }",
 			extraReferences: [breen] );
 
 		Assert.IsFalse( result.EmitFailed, result.ToString() );

@@ -58,8 +58,10 @@ public partial class ScriptLoadingTests
 		try
 		{
 			System.IO.File.WriteAllText( absolutePath, "[Global] int WatchValue = 0; WatchValue = 1;" );
-			Sandbox.Tasks.AsyncPump.RunSynchronously( () => ResourceLoader.LoadAllGameResourceAsync( mounted,
-				preEnumeratedFiles: System.Threading.Tasks.Task.FromResult( new List<string> { path } ) ) );
+			Sandbox.Tasks.AsyncPump.RunSynchronously( () => ResourceLoader.LoadAllGameResourceAsync( mounted, new()
+			{
+				PreEnumeratedFiles = System.Threading.Tasks.Task.FromResult( new List<string> { path } )
+			} ) );
 			var scriptResource = Resource.Load( typeof( ScriptResource ), path ) as ScriptResource;
 			Assert.IsNotNull( scriptResource );
 			var resource = Game.Scripting;

@@ -172,6 +172,10 @@
         "PrimaryAmmoType": null,
         "PrimaryAutomatic": true,
         "PrimaryDelay": 0.1,
+        "PuntEffectPrefab": {
+          "_type": "gameobject",
+          "prefab": "weapons/physgun/effects/punt.prefab"
+        },
         "Range": 8196,
         "ReleasedSound": {
           "Id": "fe22f215-8ed0-49b4-8f4c-5596d93586a1",
@@ -317,7 +321,7 @@
             "__guid": "f3f80109-6fa0-4a11-a63e-0664044ed0b6",
             "__enabled": true,
             "Flags": 0,
-            "Additive": true,
+            "Additive": false,
             "AutoCalculateNormals": true,
             "CastShadows": false,
             "Color": {
@@ -335,7 +339,7 @@
               "alpha": []
             },
             "CylinderSegments": 12,
-            "DepthFeather": 4,
+            "DepthFeather": 0,
             "EndCap": "None",
             "Face": "Camera",
             "FogStrength": 1,
@@ -346,7 +350,7 @@
             "OnComponentFixedUpdate": null,
             "OnComponentStart": null,
             "OnComponentUpdate": null,
-            "Opaque": false,
+            "Opaque": true,
             "Points": [],
             "RenderOptions": {
               "GameLayer": true,

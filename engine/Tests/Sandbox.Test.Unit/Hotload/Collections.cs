@@ -326,6 +326,99 @@ public class CollectionTest : HotloadFixtureTestBase
 		Assert.IsFalse( result.TypeTimings.ContainsKey( "BlockCopyableStruct" ) );
 	}
 
+	/// <summary>
+	/// A struct field whose type becomes a class keeps the struct's size, but its bytes must not be
+	/// block copied, or the old field's value would become an object reference.
+	/// </summary>
+	[TestMethod]
+	public async Task StructFieldBecomesClassIsNotBlockCopied()
+	{
+		using var fixture = await CreateFixtureAsync(
+			"""
+			public struct Outer
+			{
+				public Inner In;
+			}
+
+			-public struct Inner { public long X; }
+			+public class Inner { public long X; }
+
+			public class StructFieldBecomesClassIsNotBlockCopied : IHotloadTestFixture
+			{
+				public Outer[] Array;
+
+				void IHotloadTestFixture.Test()
+				{
+			-		Array = new Outer[1];
+			-		Array[0].In.X = 0x1234;
+				}
+			}
+			""" );
+
+		await fixture.HotloadAsync( allowErrors: true );
+
+		// Read the reference's bits without dereferencing it
+		var array = (System.Array)GetField( fixture.Instance, "Array" );
+		ref var data = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference( array );
+
+		Assert.AreNotEqual( 0x1234L, System.Runtime.CompilerServices.Unsafe.ReadUnaligned<long>( ref data ) );
+	}
+
+	/// <summary>
+	/// A static readonly field is upgraded in place into its new initializer's value, which must be
+	/// the new version of the old value's type, not just something with the same field names.
+	/// </summary>
+	[TestMethod]
+	public async Task StaticReadonlyListBecomesOtherType()
+	{
+		var result = await HotloadFixtureAsync(
+			"""
+			using System;
+			using System.Collections;
+			using System.Collections.Generic;
+
+			public struct Item { public long A; }
+
+			public class LookalikeList<T> : IList
+			{
+				private object _items = new object[4];
+				private int _size;
+
+				public object Items => _items;
+
+				public int Count => _size;
+				public object this[int index] { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+				public bool IsFixedSize => false;
+				public bool IsReadOnly => false;
+				public bool IsSynchronized => false;
+				public object SyncRoot => this;
+				public int Add( object value ) => throw new NotSupportedException();
+				public void Clear() => _size = 0;
+				public bool Contains( object value ) => false;
+				public int IndexOf( object value ) => -1;
+				public void Insert( int index, object value ) => throw new NotSupportedException();
+				public void Remove( object value ) => throw new NotSupportedException();
+				public void RemoveAt( int index ) => throw new NotSupportedException();
+				public void CopyTo( Array array, int index ) { }
+				public IEnumerator GetEnumerator() => Array.Empty<object>().GetEnumerator();
+			}
+
+			public class StaticReadonlyListBecomesOtherType : IHotloadTestFixture
+			{
+			-	public static readonly List<Item> Items = new() { new Item { A = 0x1234 } };
+			+	public static readonly LookalikeList<Item> Items = new();
+
+				void IHotloadTestFixture.Test()
+				{
+			+		Assert.AreEqual( 0, Items.Count );
+			+		Assert.IsNull( ((object[])Items.Items)[0] );
+				}
+			}
+			""" );
+
+		Assert.IsTrue( result.Warnings.Any() );
+	}
+
 	[TestMethod]
 	public async Task DictionaryComparer()
 	{

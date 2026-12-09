@@ -63,14 +63,19 @@ public class RenderOptions : IJsonPopulator, IEquatable<RenderOptions>, ICloneab
 
 	internal RenderOptions Clone()
 	{
-		RenderOptions cloned = new( null )
-		{
-			Game = Game,
-			Overlay = Overlay,
-			Bloom = Bloom,
-			AfterUI = AfterUI
-		};
+		RenderOptions cloned = new( null );
+		cloned.CopyFrom( this );
 		return cloned;
+	}
+
+	internal void CopyFrom( RenderOptions source )
+	{
+		// Capture all values before invoking the target renderer's change callbacks.
+		var (game, overlay, bloom, afterUI) = (source.Game, source.Overlay, source.Bloom, source.AfterUI);
+		Game = game;
+		Overlay = overlay;
+		Bloom = bloom;
+		AfterUI = afterUI;
 	}
 
 	object ICloneable.Clone() => Clone();

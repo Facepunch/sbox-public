@@ -2,11 +2,8 @@
 using NativeEngine;
 using Sandbox.Engine;
 using Sandbox.Internal;
-using Steamworks;
-using Steamworks.Data;
+using Sandbox.SteamApi;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using System.Threading;
 
@@ -28,8 +25,13 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 
 	ulong Id => SteamLobby.Id;
 
+	// Asks Steam, not Connections, which lags behind a member who has only just joined
+	bool ILobby.AcceptsSessionFrom( ulong steamId ) => !_disposed && SteamLobby.GetMemberIds().Contains( steamId );
+
+	IEnumerable<ulong> ILobby.GetSessionMembers() => _disposed ? [] : SteamLobby.GetMemberIds().Where( id => id != SteamClient.SteamId.ValueUnsigned );
+
 	NetworkSystem System;
-	bool _disposed;
+	volatile bool _disposed;
 
 	/// <summary>
 	/// The SteamId of the owner of this lobby.
@@ -49,7 +51,7 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 	/// <summary>
 	/// Current owner of this lobby.
 	/// </summary>
-	internal Steamworks.Friend Owner;
+	internal Sandbox.Friend Owner;
 
 	/// <summary>
 	/// The underlying Steam lobby.
@@ -88,7 +90,6 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 		SteamLobby = lobby;
 
 		UpdateConnections();
-		UpdateOwnerFromLobby();
 
 		LobbyManager.Register( this );
 		((ILobby)this).OnLobbyUpdated();
@@ -209,7 +210,6 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 		while ( timeout.Elapsed.TotalSeconds < 5f )
 		{
 			if ( token.IsCancellationRequested ) break;
-			SteamNetwork.RunCallbacks();
 
 			if ( socket.ownerConnection is not null )
 				return (result.Response, socket, null);
@@ -225,6 +225,7 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 	internal override void Initialize( NetworkSystem networkSystem )
 	{
 		System = networkSystem;
+		RegisterForNetworkThread();
 
 		foreach ( var c in Connections.Values )
 		{
@@ -283,41 +284,40 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 
 	internal override void Dispose()
 	{
-		lock ( Networking.NetworkThreadLock )
+		if ( _disposed ) return;
+		_disposed = true;
+		LobbyManager.Unregister( this );
+		foreach ( var connection in Connections.Values )
 		{
-			if ( _disposed ) return;
-			_disposed = true;
-			LobbyManager.Unregister( this );
-			foreach ( var connection in Connections.Values ) connection.Dispose();
-			Connections.Clear();
-			SteamLobby.Leave();
-			OutgoingMessages.Writer.TryComplete();
-			while ( OutgoingMessages.Reader.TryRead( out var dropped ) ) dropped.Packet.Release();
-			IncomingMessages.Writer.TryComplete();
-			while ( IncomingMessages.Reader.TryRead( out _ ) ) { }
+			connection.ClosedWithLobby = true;
+			connection.Dispose();
 		}
-	}
-
-	private struct IncomingMessage
-	{
-		public ulong SteamId { get; set; }
-		public byte[] Data { get; set; }
+		Connections.Clear();
+		SteamLobby.Leave();
+		OutgoingMessages.Writer.TryComplete();
+		RegisterForNetworkThread();
+		IncomingSteamMessage.Close( IncomingMessages );
 	}
 
 	private struct OutgoingMessage
 	{
 		public SteamLobbyConnection Target { get; set; }
 		public NetPacket Packet { get; set; }
-		public int Flags { get; set; }
+		/// <summary>
+		/// Delivery options for this packet.
+		/// </summary>
+		public NetFlags Flags { get; set; }
+
+		public bool IsClose => Packet is null;
 	}
 
 	private Channel<OutgoingMessage> OutgoingMessages { get; } = Channel.CreateUnbounded<OutgoingMessage>();
-	private Channel<IncomingMessage> IncomingMessages { get; } = Channel.CreateUnbounded<IncomingMessage>();
+	private Channel<IncomingSteamMessage> IncomingMessages { get; } = Channel.CreateUnbounded<IncomingSteamMessage>();
 
 	/// <summary>
 	/// Enqueue a message to be sent on the networking thread.
 	/// </summary>
-	internal void SendMessage( SteamLobbyConnection target, NetPacket packet, int flags )
+	internal void SendMessage( SteamLobbyConnection target, NetPacket packet, NetFlags flags )
 	{
 		// Ours until the networking thread has handed it to Steam
 		packet.AddReference();
@@ -326,74 +326,43 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 			packet.Release();
 	}
 
-	/// <summary>
-	/// Process any incoming messages from Steam networking and enqueue them to be
-	/// handled by the main thread.
-	/// </summary>
-	/// <param name="net"></param>
-	/// <param name="channel"></param>
-	private unsafe void ProcessIncomingMessages( in ISteamNetworkingMessages net, int channel )
+	internal void CloseChannel( SteamLobbyConnection target )
 	{
-		var ptr = stackalloc IntPtr[Networking.ReceiveBatchSize];
-		var maxIncoming = Networking.ReceiveBatchSizePerTick;
-		var totalReceived = 0;
-
-		while ( true )
-		{
-			var count = net.ReceiveMessagesOnChannel( channel, (IntPtr)ptr, Networking.ReceiveBatchSize );
-			if ( count == 0 ) return;
-
-			for ( var i = 0; i < count; i++ )
-			{
-				var msg = Unsafe.Read<SteamNetworkMessage>( (void*)ptr[i] );
-
-				var data = GC.AllocateUninitializedArray<byte>( msg.Size );
-				Marshal.Copy( (IntPtr)msg.Data, data, 0, data.Length );
-
-				var m = new IncomingMessage
-				{
-					SteamId = msg.IdentitySteamId,
-					Data = data
-				};
-
-				IncomingMessages.Writer.TryWrite( m );
-				net.ReleaseMessage( ptr[i] );
-			}
-
-			totalReceived += count;
-
-			if ( maxIncoming > 0 && totalReceived >= maxIncoming )
-				return;
-		}
+		OutgoingMessages.Writer.TryWrite( new() { Target = target } );
 	}
 
 	/// <summary>
 	/// Send any queued outgoing messages via Steam Networking API.
 	/// </summary>
-	private unsafe void ProcessOutgoingMessage( ISteamNetworkingMessages net, in OutgoingMessage msg )
+	private unsafe void ProcessOutgoingMessage( in OutgoingMessage msg )
 	{
 		// A queued packet belongs to this connection, even if the same Steam user rejoins.
 		var target = msg.Target;
 
+		if ( msg.IsClose )
+		{
+			SteamNative.NetworkingMessages.CloseChannelWithUser( target.Friend.Id, NetworkChannel );
+			return;
+		}
+
 		// Steam copies it, so it's released whatever happens
 		try
 		{
-			if ( !target.IsValid ) return;
+			if ( !target.IsValid && !target.ClosedWithLobby ) return;
 
 			fixed ( byte* d = msg.Packet.Buffer )
 			{
-				var result = net.SendMessageToUser( target.Friend.Id, (IntPtr)d, msg.Packet.Length, msg.Flags, NetworkChannel );
-				if ( result == 1 )
+				var result = SteamNative.NetworkingMessages.SendMessageToUser( target.Friend.Id, (IntPtr)d, msg.Packet.Length, msg.Flags, NetworkChannel );
+				if ( result == Result.OK )
 				{
 					target.LastSendError = null;
 					target.MessagesSent++;
 					return;
 				}
 
-				var error = (Result)result;
-				if ( target.LastSendError != error )
-					Log.Warning( $"Steam send to {target.Friend.Id} in lobby {Id} failed: {error} ({result})." );
-				target.LastSendError = error;
+				if ( target.LastSendError != result )
+					Log.Warning( $"Steam send to {target.Friend.Id} in lobby {Id} failed: {result} ({(int)result})." );
+				target.LastSendError = result;
 			}
 		}
 		finally
@@ -402,38 +371,98 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 		}
 	}
 
-	/// <summary>
-	/// Send any queued outgoing messages and process any incoming messages to be queued for handling
-	/// on the main thread.
-	/// </summary>
+	[SkipHotload] static readonly Lock networkSocketsLock = new();
+	[SkipHotload] static volatile SteamLobbySocket[] networkSockets = [];
+
+	bool registeredForNetworkThread;
+	long lastNetworkUpdate;
+	long nextNetworkError;
+	long nextSessionPoll;
+	readonly Lock _relayLock = new();
+	(bool HasSnapshot, SteamNetworkingAvailability Status, string Detail) _relay;
+
+	void RegisterForNetworkThread()
+	{
+		if ( registeredForNetworkThread ) return;
+		registeredForNetworkThread = true;
+		lastNetworkUpdate = Stopwatch.GetTimestamp();
+		lock ( networkSocketsLock ) networkSockets = [.. networkSockets, this];
+		Networking.WakeThread();
+	}
+
+	internal static bool HasNetworkThreadSockets => networkSockets.Length > 0;
+
+	internal static void ProcessLobbyMessagesInThread()
+	{
+		foreach ( var socket in networkSockets )
+		{
+			try
+			{
+				socket.ProcessMessagesInThread();
+			}
+			catch ( Exception e )
+			{
+				var now = Stopwatch.GetTimestamp();
+				if ( now < socket.nextNetworkError ) continue;
+				socket.nextNetworkError = now + Stopwatch.Frequency;
+				Log.Error( e, "Steam lobby networking error" );
+			}
+		}
+	}
+
 	internal override void ProcessMessagesInThread()
 	{
-		if ( _disposed ) return;
-		var net = Steam.SteamNetworkingMessages();
-		if ( !net.IsValid ) return;
+		Volatile.Write( ref lastNetworkUpdate, Stopwatch.GetTimestamp() );
 
-		var maxOutgoing = Networking.MaxOutgoingMessagesPerTick;
-		var outgoingCount = 0;
-
-		while ( OutgoingMessages.Reader.TryRead( out var msg ) )
+		if ( _disposed )
 		{
-			ProcessOutgoingMessage( net, msg );
-
-			if ( maxOutgoing > 0 && ++outgoingCount >= maxOutgoing )
-				break;
+			ProcessOutgoingMessages( 0 );
+			if ( OutgoingMessages.Reader.Completion.IsCompleted )
+			{
+				lock ( networkSocketsLock ) networkSockets = [.. networkSockets.Where( socket => socket != this )];
+			}
+			return;
 		}
 
-		ProcessIncomingMessages( net, NetworkChannel );
+		if ( SteamNative.NetworkingMessages.IsAvailable() )
+		{
+			ProcessOutgoingMessages( Networking.MaxOutgoingMessagesPerTick );
+			IncomingSteamMessage.Receive( IncomingMessages.Writer, NetworkChannel, SteamNative.NetworkingMessages.ReceiveMessagesOnChannel );
+		}
+
+		PollSessions();
+	}
+
+	void ProcessOutgoingMessages( int maxOutgoing )
+	{
+		var outgoingCount = 0;
+		while ( OutgoingMessages.Reader.TryRead( out var msg ) )
+		{
+			ProcessOutgoingMessage( msg );
+			if ( maxOutgoing > 0 && ++outgoingCount >= maxOutgoing ) break;
+		}
+	}
+
+	void PollSessions()
+	{
+		var now = Stopwatch.GetTimestamp();
+		if ( now < Volatile.Read( ref nextSessionPoll ) ) return;
+		Volatile.Write( ref nextSessionPoll, now + Stopwatch.Frequency );
+
+		var isClient = System is not null && !System.IsHost;
+		foreach ( var (_, connection) in Connections ) connection.PollSession( isClient );
+		if ( !isClient ) return;
+
+		var status = Networking.GetSteamRelayStatus( out var detail );
+		lock ( _relayLock ) _relay = (true, status, detail);
 	}
 
 	internal override void GetIncomingMessages( NetworkSystem.MessageHandler handler )
 	{
 		while ( IncomingMessages.Reader.TryRead( out var msg ) )
 		{
-			if ( !Connections.TryGetValue( msg.SteamId, out var connection ) )
-				continue;
-
-			connection.OnRawPacketReceived( msg.Data, handler );
+			Connections.TryGetValue( msg.SteamId, out var connection );
+			msg.Dispatch( connection, handler );
 		}
 	}
 
@@ -444,18 +473,14 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 
 		UpdateOwnerFromLobby();
 
-		var sw = Steam.SteamMatchmaking();
-		var cc = sw.GetNumLobbyMembers( Id );
-		var list = new List<ulong>();
-
-		for ( var i = 0; i < cc; i++ )
+		var members = SteamLobby.GetMemberIds();
+		foreach ( var member in members )
 		{
-			var member = sw.GetLobbyMemberByIndex( Id, i );
-			list.Add( member );
-			AddConnection( member );
+			if ( member != 0 )
+				AddConnection( member );
 		}
 
-		var toRemove = Connections.Values.Where( x => !list.Contains( x.Friend.Id ) ).ToArray();
+		var toRemove = Connections.Values.Where( x => !members.Contains( x.Friend.Id ) ).ToArray();
 
 		foreach ( var c in toRemove )
 		{
@@ -480,6 +505,7 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 		Connections.TryAdd( v, c );
 
 		OnClientConnect?.Invoke( c );
+		Volatile.Write( ref nextSessionPoll, 0 );
 	}
 
 	RealTimeUntil timeUntilPingLocationUpdate;
@@ -494,8 +520,8 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 			return;
 
 		pingLocationOwner = Owner.Id;
-		var utils = Steam.SteamNetworkingUtils();
-		var location = utils.IsValid ? utils.GetLocalPingLocationString() : null;
+
+		var location = SteamNative.NetworkingUtils.GetLocalPingLocationString();
 		var metadata = LobbyPing.CreateMetadata( Owner.Id, location );
 
 		if ( metadata is null )
@@ -555,23 +581,34 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 		}
 	}
 
-	internal override void OnSessionFailed( SteamId steamId, int reasonCode, string reason )
+	internal void OnSessionFailed( SteamId steamId, SteamSessionStatus failure )
 	{
-		if ( Connections.TryGetValue( steamId, out var connection ) )
-		{
-			connection.OnSessionFailed( new( ConnectionState.ProblemDetectedLocally, reasonCode, reason ) );
-			Log.Warning( $"Steam session failed in lobby {Id}, peer {steamId}: {connection.SessionFailure}" );
+		if ( !Connections.TryGetValue( steamId, out var connection ) )
 			return;
-		}
 
-		Log.Warning( $"SteamLobbySocket - Invalid Network Session (Recipient: {steamId})" );
+		connection.OnSessionFailed( failure );
+		Log.Warning( $"Steam session failed in lobby {Id}, peer {steamId}: {failure}" );
+
+		// Steam starts a new session on the next send, without what the old one had in flight.
+		// A join waits on the snapshot that was in it, so it would never finish: fail it instead.
+		if ( System is null )
+			return;
+
+		if ( System.IsHost && connection.State < Connection.ChannelState.Connected )
+		{
+			connection.Kick( "The connection dropped while joining. Try joining again." );
+		}
+		else if ( !System.IsHost && System.HostConnection == connection && Connection.Local.State < Connection.ChannelState.Connected )
+		{
+			System.OnServerDisconnection( (int)NetConnectionEnd.Misc_Timeout, "The connection to the host dropped while joining. Try joining again." );
+		}
 	}
 
 	internal string DescribeConnectionFailure( double elapsed )
 	{
 		var peer = System?.HostConnection as SteamLobbyConnection ?? ownerConnection as SteamLobbyConnection;
 		var steamId = peer?.Friend.Id ?? HostSteamId;
-		var status = SteamSessionStatus.Read( steamId );
+		var status = peer?.SessionStatus ?? default;
 		// Steam may already have discarded a failed session; retain the callback's reason.
 		if ( status.State == ConnectionState.None && peer?.SessionFailure is { } failure ) status = failure;
 		var sendError = peer?.LastSendError is { } lastError
@@ -579,9 +616,15 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 		var message = status.DescribeTimeout( elapsed, sendError );
 		if ( status.Reason == 0 && peer?.SessionFailure is { Reason: not 0 } previousFailure )
 			message += $"\nLast Steam session failure ({previousFailure.Reason}): {previousFailure.Detail}";
-		var relay = Networking.GetSteamRelayStatus( out var relayDetail );
-		Log.Warning( $"Join failed: lobby {Id}, host {steamId}, relay {relay} ({relayDetail}). {message}" );
-		if ( relay != SteamNetworkingAvailability.Current ) message += $"\nSteam relay: {relay}. {relayDetail}";
+		var stalled = Stopwatch.GetElapsedTime( Volatile.Read( ref lastNetworkUpdate ) ).TotalSeconds;
+		if ( stalled >= 1 ) message += $"\nSteam networking has not answered for {stalled:0} seconds.";
+		bool hasRelaySnapshot;
+		SteamNetworkingAvailability relay;
+		string relayDetail;
+		lock ( _relayLock ) (hasRelaySnapshot, relay, relayDetail) = _relay;
+		var relayDiagnosis = hasRelaySnapshot ? $", relay {relay} ({relayDetail})" : "";
+		Log.Warning( $"Join failed: lobby {Id}, host {steamId}{relayDiagnosis}. {message}" );
+		if ( hasRelaySnapshot && relay != SteamNetworkingAvailability.Current ) message += $"\nSteam relay: {relay}. {relayDetail}";
 		return message;
 	}
 
@@ -659,10 +702,5 @@ internal class SteamLobbySocket : NetworkSocket, ILobby
 
 		Log.Info( "Lobby owner changed while connecting - restarting handshake" );
 		System.RestartHandshake();
-	}
-
-	void ILobby.OnMemberMessage( Friend friend, ByteStream stream )
-	{
-		throw new NotImplementedException();
 	}
 }

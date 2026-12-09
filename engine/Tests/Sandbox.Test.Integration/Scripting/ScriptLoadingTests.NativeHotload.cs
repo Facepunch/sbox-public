@@ -2,6 +2,7 @@ using Sandbox.Internal;
 using System;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.Loader;
 
 namespace ScriptingTests;
 
@@ -27,6 +28,12 @@ public partial class ScriptLoadingTests
 				[Property] public int ScriptValue { get; set; } = 7;
 				public NativeScriptBase NativePeer { get; set; }
 				public int ReadGeneration() { return NativeGeneration(); }
+
+				/// <summary>
+				/// Binds a method on the component to read its native generation.
+				/// </summary>
+				public System.Func<int> CaptureGeneration() { return ReadGeneration; }
+
 				static readonly object Described = Game.TypeLibrary.GetType( "NativeDerivedScript" );
 				public bool DescribedSelf() { return Described != null; }
 			}
@@ -58,7 +65,9 @@ public partial class ScriptLoadingTests
 		description.TargetType.GetProperty( "NativePeer" ).SetValue( first, second );
 		description.TargetType.GetProperty( "NativePeer" ).SetValue( second, first );
 		Assert.AreEqual( 1, description.GetMethod( "ReadGeneration" ).InvokeWithReturn<int>( first ) );
-		reloadRoots = [first, second];
+		var readGeneration = description.GetMethod( "CaptureGeneration" ).InvokeWithReturn<Func<int>>( first );
+		Assert.AreEqual( 1, readGeneration() );
+		reloadRoots = [first, second, readGeneration];
 
 		// One new field cannot be initialized on the live objects. The other fields and script types must still migrate.
 		var replacementBase = EmitNativeScriptBase( 2, missingInitializer: true );
@@ -104,6 +113,7 @@ public partial class ScriptLoadingTests
 		Assert.AreEqual( 81, description.GetProperty( "ScriptValue" ).GetValue( first ) );
 		Assert.AreEqual( 82, description.GetProperty( "ScriptValue" ).GetValue( second ) );
 		Assert.AreEqual( 2, description.GetMethod( "ReadGeneration" ).InvokeWithReturn<int>( first ) );
+		Assert.AreEqual( 2, ((Func<int>)reloadRoots[2])() );
 		Assert.IsTrue( description.GetMethod( "DescribedSelf" ).InvokeWithReturn<bool>( first ),
 			"A static initializer must find its own type in the type library after native hotload." );
 		Assert.AreEqual( 103, Game.Scripting.Run<int>( "return NextCaptured();" ),
@@ -246,18 +256,38 @@ public partial class ScriptLoadingTests
 	/// Two ordinary CLR assembly generations model a compiled user component base without
 	/// involving script metadata or changing the integration test's own assembly.
 	/// </summary>
-	private static Type EmitNativeScriptBase( int version, bool conflicting = false, bool missingInitializer = false )
+	private static Type EmitNativeScriptBase( int version, bool conflicting = false, bool missingInitializer = false, bool portable = false, bool genericParent = false, bool postProcess = false )
 	{
-		var assembly = AssemblyBuilder.DefineDynamicAssembly( new AssemblyName( "ScriptNativeBaseFixture" )
+		var name = new AssemblyName( "ScriptNativeBaseFixture" )
 		{
-			Version = new Version( version, 0 )
-		}, AssemblyBuilderAccess.RunAndCollect );
+			Version = new Version( version, 0, 0, 0 )
+		};
+		AssemblyBuilder assembly = portable ? new PersistedAssemblyBuilder( name, typeof( object ).Assembly )
+			: AssemblyBuilder.DefineDynamicAssembly( name, AssemblyBuilderAccess.RunAndCollect );
 		var module = assembly.DefineDynamicModule( "Main" );
 		if ( conflicting )
 		{
 			module.DefineType( "NativeDerivedScript", TypeAttributes.Public ).CreateType();
 		}
-		var type = module.DefineType( "NativeScriptBase", TypeAttributes.Public, typeof( Component ) );
+		var parent = typeof( Component );
+		if ( genericParent )
+		{
+			var generic = module.DefineType( "StepBase", TypeAttributes.Public, parent );
+			generic.DefineGenericParameters( "T" );
+			generic.DefineDefaultConstructor( MethodAttributes.Public );
+			generic.DefineMethod( "BeforeStep", MethodAttributes.Family | MethodAttributes.Virtual, typeof( void ), Type.EmptyTypes )
+				.GetILGenerator().Emit( OpCodes.Ret );
+			parent = generic.CreateType().MakeGenericType( typeof( int ) );
+		}
+
+		var type = module.DefineType( "NativeScriptBase", TypeAttributes.Public, parent );
+		if ( postProcess )
+		{
+			// Like Sandbox's PostProcessPass, the package closes a generic engine base over itself.
+			type.SetParent( typeof( BasePostProcess<> ).MakeGenericType( type ) );
+			type.DefineMethod( "Render", MethodAttributes.Public | MethodAttributes.Virtual, typeof( void ), Type.EmptyTypes )
+				.GetILGenerator().Emit( OpCodes.Ret );
+		}
 		type.DefineDefaultConstructor( MethodAttributes.Public );
 		// Supply explicit initializers because this emitted assembly has no Cecil image. The retained value
 		// must survive a conflicting package without being reset to the initializer's default of 7.
@@ -280,6 +310,17 @@ public partial class ScriptLoadingTests
 		var il = method.GetILGenerator();
 		il.Emit( OpCodes.Ldc_I4, version );
 		il.Emit( OpCodes.Ret );
-		return type.CreateType();
+		var result = type.CreateType();
+		if ( assembly is not PersistedAssemblyBuilder persisted )
+		{
+			return result;
+		}
+
+		using var image = new System.IO.MemoryStream();
+		persisted.Save( image );
+		image.Position = 0;
+		var loadContext = new AssemblyLoadContext( name.FullName, isCollectible: true );
+		loadContext.Resolving += ( _, reference ) => AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault( a => a.FullName == reference.FullName );
+		return loadContext.LoadFromStream( image ).GetType( type.Name );
 	}
 }

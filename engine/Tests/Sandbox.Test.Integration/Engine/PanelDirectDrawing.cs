@@ -14,8 +14,7 @@ public class PanelDirectDrawingTest
 	[TestInitialize]
 	public void RequireVulkan()
 	{
-		if ( g_pRenderDevice.GetRenderDeviceAPI() != NativeEngine.RenderDeviceAPI_t.RENDER_DEVICE_API_VULKAN )
-			Assert.Inconclusive( "Requires the Vulkan renderer." );
+		TestGraphics.Require();
 	}
 
 	sealed class ColorPanel : Panel
@@ -53,6 +52,46 @@ public class PanelDirectDrawingTest
 				points[i] = new Vector2( 32, 44 ) + new Vector2( MathF.Cos( angle ), MathF.Sin( angle ) ) * 12;
 			}
 			painter.Polygon( points );
+		}
+	}
+
+	/// <summary>
+	/// A transparent texture reveals the checkerboard inside its edges as the preview is zoomed and panned.
+	/// </summary>
+	[TestMethod]
+	public void TexturePreviewCheckerboardFollowsImageBounds()
+	{
+		var system = new UISystem();
+		var root = new RootPanel( system ) { PanelBounds = Bounds };
+		using var texture = Texture.Create( 32, 16 ).WithData( new byte[32 * 16 * 4] ).Finish();
+		try
+		{
+			var preview = root.AddChild( new TexturePreview( texture ) );
+			preview.Style.Set( "width: 64px; height: 64px;" );
+			foreach ( var label in preview.Children.OfType<Label>() )
+				label.Style.Display = DisplayMode.None;
+
+			root.Layout();
+			using var fit = Render( root );
+			var outside = fit.GetPixel( 4, 4 );
+			Assert.AreEqual( 1f, outside.a );
+			Assert.AreEqual( outside, fit.GetPixel( 12, 4 ) );
+			Assert.IsTrue( fit.GetPixel( 4, 20 ).r > outside.r );
+			Assert.AreNotEqual( fit.GetPixel( 4, 20 ), fit.GetPixel( 12, 20 ) );
+
+			preview.Zoom = 1;
+			var canvas = preview.Descendants.OfType<CanvasPanel>().Single();
+			canvas.Pan( new Vector2( 8, 8 ) );
+			root.Layout();
+			using var moved = Render( root );
+			Assert.AreEqual( outside, moved.GetPixel( 20, 36 ) );
+			Assert.AreEqual( fit.GetPixel( 4, 20 ), moved.GetPixel( 28, 36 ) );
+			Assert.AreEqual( fit.GetPixel( 12, 20 ), moved.GetPixel( 36, 36 ) );
+			Assert.AreEqual( outside, moved.GetPixel( 60, 36 ) );
+		}
+		finally
+		{
+			system.Clear();
 		}
 	}
 
@@ -420,10 +459,10 @@ public class PanelDirectDrawingTest
 				{
 					var destination = Graphics.RenderTarget;
 					var viewport = new NativeEngine.RenderViewport( new Rect( 4, 4, size - 8, size - 8 ), 0.2f, 0.8f );
-					Graphics.Context.SetViewport( viewport );
+					Graphics.Backend.SetViewport( viewport );
 					root.RenderManual();
 					Assert.AreSame( destination, Graphics.RenderTarget );
-					var restored = Graphics.Context.GetViewport();
+					var restored = Graphics.Backend.GetViewport();
 					Assert.AreEqual( viewport.Rect, restored.Rect );
 					Assert.AreEqual( viewport.MinZ, restored.MinZ );
 					Assert.AreEqual( viewport.MaxZ, restored.MaxZ );
@@ -621,7 +660,7 @@ public class PanelDirectDrawingTest
 			};
 			using var camera = new SceneCamera( "Panel replay test" ) { World = world };
 			camera.RenderToTexture( cameraTarget, null, default );
-			g_pRenderDevice.ForceFlushGPU( default );
+			Graphics.FlushGPU();
 			if ( failure is not null )
 			{
 				System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture( failure ).Throw();
@@ -640,7 +679,7 @@ public class PanelDirectDrawingTest
 		scope.Attributes.Set( "UIGammaOutput", true );
 		scope.Attributes.SetCombo( "D_NO_ZTEST", 1 );
 		Graphics.RenderTarget = RenderTarget.From( target );
-		scope.Context.Clear( Color.Transparent, true, false, false );
+		Graphics.Clear( Color.Transparent, true, false, false );
 		draw();
 	}
 }

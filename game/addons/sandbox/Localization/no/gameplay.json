@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Spawn i verden",
     "spawner.duplication": "Duplisering",
     "save.loading": "Laster lagring...",
-    "signal.link": "Koble",
-    "signal.cancel_link": "Avbryt kobling",
     "signal.linked": "Koblet {source}: {output} til {target}: {input}",
     "signal.unlinked": "Koblet {source}: {output} fra {target}: {input}",
     "server.limit.props": "Maks. rekvisitter per spiller",

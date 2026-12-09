@@ -11,6 +11,7 @@ internal sealed partial class PackageLoader : IDisposable
 	/// </summary>
 	public class Enroller : System.IDisposable
 	{
+		static readonly ProfileScope LoadPackageScope = new( "Enroller.LoadPackage" );
 
 		// TODO: do we need to handle the situation where an assembly is hotloaded, or changed
 		// in a way that means it adds other assemblies? Or will that never happen?
@@ -58,22 +59,20 @@ internal sealed partial class PackageLoader : IDisposable
 			loaded = null;
 		}
 
-		public bool LoadPackage( string packageName, bool loadAssemblies = true )
+		/// <summary>
+		/// Loads a package and its dependencies. Developer sessions enroll assemblies from the network instead.
+		/// </summary>
+		public void LoadPackage( string packageName, bool enrollAssemblies = true )
 		{
-			if ( !packageLoader.LoadPackage( packageName, true ) )
-			{
-				return false;
-			}
+			using var scope = LoadPackageScope.Start( packageName );
 
-			if ( loadAssemblies )
-			{
-				foreach ( var assm in packageLoader.GetLoadedAssemblies( packageName, true, true ) )
-				{
-					Add( assm );
-				}
-			}
+			packageLoader.LoadPackage( packageName, true );
+			if ( !enrollAssemblies ) return;
 
-			return true;
+			foreach ( var assembly in packageLoader.GetLoadedAssemblies( packageName ) )
+			{
+				Add( assembly );
+			}
 		}
 
 		public bool LoadAssemblyFromStream( string name, Stream stream )

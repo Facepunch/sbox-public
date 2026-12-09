@@ -14,7 +14,7 @@ public sealed partial class Project
 		if ( Config.Type is "game" or "menu" ) return true;
 		if ( Config.Type == "tool" ) return true;
 		if ( Config.Type == "library" ) return true;
-		if ( Config.Type == "addon" ) return true;
+		if ( Config.Type is "addon" or "mount" ) return true;
 
 		return false;
 	}
@@ -100,13 +100,13 @@ public sealed partial class Project
 				if ( Config.Ident != "toolbase" )
 					project.PackageReferences.Add( "local.toolbase" );
 			}
-			else if ( Config.Type is "game" or "menu" or "library" or "addon" )
+			else if ( Config.Type is "game" or "menu" or "library" or "addon" or "mount" )
 			{
 				project.AddAspComponentsGlobalUsing();
 				project.AddGameNamespaceGlobalStatic();
 			}
 
-			if ( Config.Type is "game" or "addon" )
+			if ( Config.Type is "game" or "addon" or "mount" )
 			{
 				AddLibrariesToProject( project );
 			}
@@ -119,7 +119,7 @@ public sealed partial class Project
 
 		ProjectInfo editorProject = null;
 
-		if ( Config.Type is "game" or "menu" or "library" or "addon" )
+		if ( Config.Type is "game" or "menu" or "library" or "addon" or "mount" )
 		{
 			//
 			// Editor project
@@ -264,7 +264,7 @@ public sealed partial class Project
 			project.References.Add( $"{reference}.dll" );
 		}
 
-		if ( Config.Type is "game" or "addon" )
+		if ( Config.Type is "game" or "addon" or "mount" )
 		{
 			// editor libraries
 			foreach ( var library in Libraries.Where( x => x.HasEditorPath() ) )
@@ -349,7 +349,6 @@ file static class ProjectExtensions
 			project.PackageReferences.Add( "shadergraph" );
 			project.PackageReferences.Add( "moviemaker" );
 			project.PackageReferences.Add( "hammer" );
-			project.PackageReferences.Add( "dooeditor" );
 		}
 
 		/// <summary>

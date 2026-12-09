@@ -40,20 +40,21 @@ internal static class Build
 
 		yield return ("Bindings", new InteropGen( skipNative: isPublicSource ).Run);
 
-		if ( !isPublicSource )
-			yield return ("Shader packing", new ShaderProc().Run);
-
 		if ( !shouldSkipNative )
 		{
 			// Public distributions skip this with the rest of the native build - they link
 			// nothing, so they need no third party binaries.
 			yield return ("Dependencies", new DownloadThirdParty().Run);
+			// The legacy shader include set, which engine2 embeds rather than it shipping as files
+			yield return ("Shader packing", new ShaderProc().Run);
 			yield return ("Solutions", new GenerateSolutions( config ).Run);
 			yield return ("Native", new BuildNative( config, clean ).Run);
 		}
 
 		if ( !skipManaged )
-			yield return ("Managed", new BuildManaged( clean ).Run);
+		{
+			yield return ("Managed", new BuildManaged( clean, config ).Run);
+		}
 	}
 
 	internal static bool IsPublicSourceDistribution()

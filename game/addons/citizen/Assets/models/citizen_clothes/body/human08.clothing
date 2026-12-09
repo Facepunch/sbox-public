@@ -1,10 +1,10 @@
 {
   "HasHumanSkin": true,
   "HumanSkinModel": "models/citizen_human/human.vmdl",
-  "HumanSkinBodyGroups": 149768,
+  "HumanSkinBodyGroups": 2396416,
   "HumanSkinMaterialGroup": "body_06",
   "HumanSkinTags": "male",
-  "HumanSkinMaterial": null,
+  "HumanSkinMaterial": "models/citizen_human/bodies/male/body_mode_dark_02.vmat",
   "HumanEyesMaterial": null,
   "Title": "Human Skin 8",
   "Subtitle": "08",

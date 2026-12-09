@@ -2,238 +2,109 @@ using Facepunch.XR;
 
 namespace Sandbox.VR;
 
-internal static unsafe partial class VRSystem
+/// <summary>
+/// The controller actions, as named in core/cfg/fpxr/actions.json.
+/// </summary>
+internal static class VRActions
 {
-	private static readonly string[] BooleanActionStrings =
-	{
-		"/actions/default/in/joystick_button",
-		"/actions/default/in/button_a",
-		"/actions/default/in/button_b"
-	};
+	public const string Trigger = "/actions/default/in/trigger";
+	public const string Grip = "/actions/default/in/grip";
+	public const string Joystick = "/actions/default/in/joystick";
+	public const string JoystickPress = "/actions/default/in/joystick_button";
+	public const string ButtonA = "/actions/default/in/button_a";
+	public const string ButtonB = "/actions/default/in/button_b";
+	public const string GripPose = "/actions/default/in/hand_pose";
+	public const string AimPose = "/actions/default/in/aim_pose";
+}
 
-	public enum BooleanAction
+/// <summary>
+/// Reading the controllers. Everything reads as inactive while there's no session.
+/// </summary>
+internal static partial class VRSystem
+{
+	internal static (float Value, bool Active) GetFloat( InputSource hand, string action )
 	{
-		JoystickPress,
-		ButtonA,
-		ButtonB
-	};
+		if ( input.IsNull || input.GetFloatActionState( action, hand, out var state ) != XRResult.Success )
+			return default;
 
-	private static readonly string[] FloatActionStrings =
-	{
-		"/actions/default/in/grip",
-		"/actions/default/in/trigger",
-	};
-
-	public enum FloatAction
-	{
-		Grip,
-		Trigger
-	};
-
-	private static readonly string[] Vector2ActionStrings =
-	{
-		"/actions/default/in/joystick",
-	};
-
-	public enum Vector2Action
-	{
-		Joystick
-	};
-
-	private static readonly string[] PoseActionStrings =
-	{
-		"/actions/default/in/hand_pose",
-		"/actions/default/in/aim_pose",
-	};
-
-	public enum PoseAction
-	{
-		/// <summary>
-		/// The grip pose - centered on the palm/grip of the controller
-		/// </summary>
-		GripPose,
-
-		/// <summary>
-		/// The aim pose - pointing forward, suitable for aiming/pointing
-		/// </summary>
-		AimPose
-	};
-
-	private static readonly string[] HapticActionStrings =
-	{
-		"/actions/default/out/vibrate_left",
-		"/actions/default/out/vibrate_right",
-	};
-
-	public enum HapticAction
-	{
-		LeftHandHaptics,
-		RightHandHaptics
-	};
-
-	internal enum TrackedControllerType
-	{
-		Unknown,
-		HTCVive,
-		HTCViveFocus3,
-		HTCViveCosmos,
-		MetaTouch,
-		ValveKnuckles,
-		WindowsMixedReality,
-		HPReverbG2,
-		Generic
+		return (state.value, state.isActive);
 	}
 
-	private static readonly Dictionary<string, TrackedControllerType> ControllerStringToTypeMap = new()
+	internal static (bool Value, bool Active) GetBool( InputSource hand, string action )
 	{
-		{ "unknown", TrackedControllerType.Unknown },
-		{ "vive_controller", TrackedControllerType.HTCVive },
-		{ "vive_focus3_controller", TrackedControllerType.HTCViveFocus3 },
-		{ "vive_cosmos_controller", TrackedControllerType.HTCViveCosmos },
-		{ "oculus_touch", TrackedControllerType.MetaTouch },
-		{ "knuckles", TrackedControllerType.ValveKnuckles },
-		{ "holographic_controller", TrackedControllerType.WindowsMixedReality },
-		{ "hpmotioncontroller", TrackedControllerType.HPReverbG2 },
-		{ "generic_tracked", TrackedControllerType.Generic },
-	};
+		if ( input.IsNull || input.GetBooleanActionState( action, hand, out var state ) != XRResult.Success )
+			return default;
 
-	internal static TrackedControllerType ControllerTypeFromString( string str )
-	{
-		if ( str == null )
-			return TrackedControllerType.Unknown;
-
-		if ( ControllerStringToTypeMap.TryGetValue( str, out var type ) )
-			return type;
-
-		return TrackedControllerType.Unknown;
+		return (state.state != 0, state.isActive);
 	}
 
-	internal enum HMDType
+	internal static (Vector2 Value, bool Active) GetVector2( InputSource hand, string action )
 	{
-		Unknown,
-		HTC,
-		Valve,
-		Oculus,
-		Pico,
-		HP,
-		WindowsMixedReality,
-		Bigscreen,
-		Pimax,
-	}
+		if ( input.IsNull || input.GetVector2ActionState( action, hand, out var state ) != XRResult.Success )
+			return default;
 
-	private static readonly Dictionary<string, HMDType> HMDStringToTypeMap = new()
-	{
-		{ "unknown", HMDType.Unknown },
-		{ "HTC", HMDType.HTC },
-		{ "Valve", HMDType.Valve },
-		{ "Oculus", HMDType.Oculus },
-		{ "Meta", HMDType.Oculus },
-		{ "Pico", HMDType.Pico },
-		{ "HP", HMDType.HP },
-		{ "WindowsMR", HMDType.WindowsMixedReality },
-		{ "Bigscreen", HMDType.Bigscreen },
-		{ "Pimax", HMDType.Pimax }
-	};
-
-	internal static HMDType GetHMDType()
-	{
-		var identifier = GetSystemName();
-
-		if ( identifier == null )
-			return HMDType.Unknown;
-
-		if ( HMDStringToTypeMap.TryGetValue( identifier, out var type ) )
-			return type;
-
-		return HMDType.Unknown;
-	}
-
-	internal static Transform GetOffsetForDeviceRole( TrackedDeviceRole role )
-	{
-		return role switch
-		{
-			TrackedDeviceRole.LeftHand => new Transform( new Vector3( 5f, -2f, -3f ), Rotation.From( 10, -10, 90 ) ),
-			TrackedDeviceRole.RightHand => new Transform( new Vector3( 5f, 2f, -3f ), Rotation.From( 10, 10, -90 ) ),
-			_ => Transform.Zero
-		};
-	}
-
-	internal static TrackedDeviceRole GetTrackedDeviceRoleForInputSource( InputSource source )
-	{
-		return source switch
-		{
-			InputSource.LeftHand => TrackedDeviceRole.LeftHand,
-			InputSource.RightHand => TrackedDeviceRole.RightHand,
-			InputSource.Head => TrackedDeviceRole.Head,
-			_ => TrackedDeviceRole.Unknown,
-		};
-	}
-
-	internal static void TriggerHapticVibration( float duration, float frequency, float amplitude, InputSource source )
-	{
-		FpxrCheck( Input.TriggerHapticVibration( duration, frequency, amplitude, source ) );
-	}
-
-	internal static InputPoseHandState GetHandPoseState( InputSource source, MotionRange motionRange )
-	{
-		FpxrCheck( Input.GetHandPoseState( source, motionRange, out var state ) );
-		return state;
+		return (new Vector2( state.x, state.y ), state.isActive);
 	}
 
 	/// <summary>
-	/// Per-finger constants for curl calculation.
-	/// minDistance/maxDistance define the range of tip-to-palm distances.
+	/// Where a hand's grip or aim pose is, or null while it isn't tracked.
 	/// </summary>
-	private readonly struct FingerCurlConstants
+	internal static Transform? LocatePose( InputSource hand, string pose )
 	{
-		public readonly float MinDistance;
-		public readonly float MaxDistance;
-		public readonly VRHandJoint TipJoint;
+		if ( input.IsNull || input.GetPoseActionState( pose, hand, out var state ) != XRResult.Success )
+			return null;
 
-		public FingerCurlConstants( float minDistance, float maxDistance, VRHandJoint tipJoint )
-		{
-			MinDistance = minDistance;
-			MaxDistance = maxDistance;
-			TipJoint = tipJoint;
-		}
+		return state.isActive ? state.pose.GetTransform() : null;
 	}
 
-	private static readonly FingerCurlConstants[] FingerConstants = new FingerCurlConstants[]
+	internal static void Vibrate( InputSource hand, float duration, float frequency, float amplitude )
 	{
-		new( 0.10922f, 0.1016f, VRHandJoint.ThumbTip ),   // Thumb
-		new( 0.14478f, 0.0508f, VRHandJoint.IndexTip ),   // Index
-		new( 0.14478f, 0.0508f, VRHandJoint.MiddleTip ),  // Middle
-		new( 0.14478f, 0.0508f, VRHandJoint.RingTip ),    // Ring
-		new( 0.11303f, 0.0889f, VRHandJoint.LittleTip ),  // Pinky
-	};
-
-	internal static float GetFingerCurl( InputSource source, FingerValue finger )
-	{
-		if ( source != InputSource.LeftHand && source != InputSource.RightHand )
-			return 0.0f;
-
-		int fingerIndex = (int)finger;
-		if ( fingerIndex < 0 || fingerIndex >= FingerConstants.Length )
-			return 0.0f;
-
-		var constants = FingerConstants[fingerIndex];
-		var handState = GetHandPoseState( source, MotionRange.Hand );
-
-		var tipPose = handState[(int)constants.TipJoint].pose;
-		var palmPose = handState[(int)VRHandJoint.Palm].pose;
-
-		float dx = tipPose.posx - palmPose.posx;
-		float dy = tipPose.posy - palmPose.posy;
-		float dz = tipPose.posz - palmPose.posz;
-		float distance = MathF.Sqrt( dx * dx + dy * dy + dz * dz );
-
-		// Remap distance to 0-1 curl value
-		float curl = (distance - constants.MinDistance) / (constants.MaxDistance - constants.MinDistance);
-		return curl;
+		if ( input.IsValid )
+			Check( input.TriggerHapticVibration( duration, frequency, amplitude, hand ) );
 	}
 
-	internal static bool HandTrackingSupported()
+	/// <summary>
+	/// Fill <paramref name="joints"/> with a hand's joints, either as the hand really is or wrapped around the controller.
+	/// Leaves them unchanged if the hand can't be found. <paramref name="tracked"/> is true when the joints come from the
+	/// hand itself rather than being made up from a controller.
+	/// </summary>
+	internal static void LocateHandJoints( InputSource hand, MotionRange range, Transform[] joints, out bool tracked )
 	{
-		return InstanceProperties.supportsHandTracking;
+		tracked = false;
+
+		if ( input.IsNull || input.GetHandPoseState( hand, range, out var state ) != XRResult.Success )
+			return;
+
+		if ( state.handPoseLevel == HandPoseLevel.Unknown )
+			return;
+
+		tracked = state.handPoseLevel == HandPoseLevel.FullyTracked;
+
+		for ( int i = 0; i < joints.Length; i++ )
+			joints[i] = state.joints[i].GetTransform();
+	}
+
+	/// <summary>
+	/// For each finger: the tip-to-palm distance in metres when open and when curled, and its tip joint.
+	/// </summary>
+	static readonly (float Open, float Curled, VRHandJoint Tip)[] FingerCurls =
+	[
+		(0.10922f, 0.1016f, VRHandJoint.ThumbTip),
+		(0.14478f, 0.0508f, VRHandJoint.IndexTip),
+		(0.14478f, 0.0508f, VRHandJoint.MiddleTip),
+		(0.14478f, 0.0508f, VRHandJoint.RingTip),
+		(0.11303f, 0.0889f, VRHandJoint.LittleTip),
+	];
+
+	/// <summary>
+	/// How curled a finger is, from 0 (open) to 1 (curled).
+	/// </summary>
+	internal static float GetFingerCurl( Transform[] joints, FingerValue finger )
+	{
+		var (open, curled, tip) = FingerCurls[(int)finger];
+		var palm = joints[(int)VRHandJoint.Palm].Position;
+		var distance = joints[(int)tip].Position.Distance( palm ).InchToMeter();
+
+		return (distance - open) / (curled - open);
 	}
 }

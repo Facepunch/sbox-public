@@ -1,0 +1,2 @@
+// vr_environment_map.fxc: the include name shaders have always used, kept for them; what it declares is ours, in sbox/environment_map.slangh.
+#include "sbox/environment_map.slangh"

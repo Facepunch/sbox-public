@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Pirate Hook",
+  "Subtitle": null,
+  "Category": "Gloves",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/pirate_hook/pirate_hook_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/pirate_hook/pirate_hook_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftHand, RightHand",
+  "SlotsOver": 0,
+  "HideBody": "Hands",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 148624,
+  "Icon": {
+    "Path": "models/clothing/community/pirate_hook/pirate_hook.clothing.vtex",
+    "Mode": "Hand",
+    "PositionOffset": "81.49001,-28.66,8.83"
+  },
+  "__references": [],
+  "__version": 0
+}

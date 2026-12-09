@@ -5,7 +5,7 @@ native enum ovrLipSyncResult as OVRLipSync.Result;
 native enum ovrLipSyncContextProvider as OVRLipSync.ContextProvider;
 native enum ovrLipSyncSignals as OVRLipSync.Signals;
 native enum ovrLipSyncAudioDataType as OVRLipSync.AudioDataType;
-native struct ovrLipSyncFrame is OVRLipSync.Frame;
+native struct ovrLipSyncFrame as OVRLipSync.Frame;
 
 [WindowsOnly]
 native static class globalOVRLipSync as NativeEngine.OVRLipSyncGlobal

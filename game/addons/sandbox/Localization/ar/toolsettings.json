@@ -98,8 +98,6 @@
     "tool.button.toggle": "تبديل الزر",
     "tool.button.press": "ضغط الزر",
     "tool.duplicator.installing": "جارٍ تثبيت {name}..",
-    "tool.wire.signal_input": "مدخل إشارة في {component}.",
-    "tool.wire.signal_output": "مخرج إشارة في {component}.",
     "weapon.name.camera": "كاميرا",
     "weapon.name.crowbar": "عتلة",
     "weapon.name.physgun": "سلاح الفيزياء"

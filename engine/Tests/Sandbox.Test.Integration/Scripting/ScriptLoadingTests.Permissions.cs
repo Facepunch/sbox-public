@@ -113,6 +113,25 @@ public partial class ScriptLoadingTests
 		Assert.AreEqual( 2, type.GetValue( component, "Value" ) );
 	}
 
+	/// <summary>
+	/// Appending a named file validates its generator contracts while preserving previously published types.
+	/// </summary>
+	[TestMethod]
+	public void AppendedFileRejectsCodeGeneratorContracts()
+	{
+		context.TypeLibrary.AddAssembly( typeof( GeneratedContractAttribute ).Assembly, false );
+		var first = Game.Scripting.LoadFile( "first.csx", "class FirstComponent : Component {}" );
+		Assert.IsTrue( first.Success, string.Join( "; ", first.Diagnostics ) );
+		var original = Game.TypeLibrary.GetType( "FirstComponent" );
+		Assert.IsNotNull( original );
+
+		var appended = Game.Scripting.LoadFile( "added.csx", "class AddedComponent : Component { [GeneratedContract] public int Value { get; set; } }" );
+		Assert.IsFalse( appended.Success );
+		Assert.IsTrue( appended.Diagnostics.Any( x => x.Message.Contains( "requires C# code generation" ) ) );
+		Assert.AreSame( original, Game.TypeLibrary.GetType( "FirstComponent" ) );
+		Assert.IsNull( Game.TypeLibrary.GetType( "AddedComponent" ) );
+	}
+
 	private Component CreateCallbackComponent( string callback )
 	{
 		LoadSource( "safety.csx", $$"""

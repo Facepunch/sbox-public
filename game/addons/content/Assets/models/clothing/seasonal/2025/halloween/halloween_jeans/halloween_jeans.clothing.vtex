@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/seasonal/2025/halloween/halloween_jeans/halloween_jeans.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

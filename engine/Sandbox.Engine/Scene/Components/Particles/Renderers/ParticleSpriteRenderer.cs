@@ -115,6 +115,10 @@ public sealed partial class ParticleSpriteRenderer : ParticleRenderer, Component
 	[Group( "Rendering" )]
 	[Property, Range( 0, 256 )] public float CameraFadeFar { get; set; } = 0.0f;
 
+	/// <summary>Fade translucent sprites in perspective views as their larger half-extent divided by camera distance from their center grows from Min to Max. Leave both at zero to disable.</summary>
+	[Group( "Rendering" )]
+	[Property] public RangedFloat ApparentSizeFade { get; set; } = new( 0, 0 );
+
 	/// <summary>
 	/// The strength of the fog effect applied to the sprite. This determines how much the sprite blends with any fog in the scene.
 	/// </summary>

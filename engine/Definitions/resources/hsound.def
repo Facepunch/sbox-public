@@ -1,6 +1,6 @@
 include "soundsystem/soundschema.h"
 
-native enum vsound_format_t is Sandbox.SoundFormat;
+native enum vsound_format_t as Sandbox.SoundFormat;
 
 [ResourceHandle:HSound]
 native class VSound_t as NativeEngine.VSound_t

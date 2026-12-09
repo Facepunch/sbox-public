@@ -1,5 +1,4 @@
 using NativeEngine;
-using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Sandbox;
@@ -35,12 +34,14 @@ public sealed partial class ModelBuilder
 			return;
 		}
 
+		// The deltas stay with the mesh (Mesh.MorphTargets); Source 2's morph set gets each morph's name and where its
+		// deltas are, for its flex controllers and rules
 		var morphNameBuilder = new StringBuilder();
 		var morphDescs = new Mesh.MorphNativeDesc[targets.Count];
-		var allDeltas = new List<MorphDelta>();
 
 		var byteOffset = 0;
 		var index = 0;
+		var startDelta = 0;
 		foreach ( var (name, deltas) in targets )
 		{
 			var byteLength = Encoding.UTF8.GetByteCount( name );
@@ -49,23 +50,21 @@ public sealed partial class ModelBuilder
 			{
 				NameOffset = byteOffset,
 				NameLength = byteLength,
-				StartDelta = allDeltas.Count,
+				StartDelta = startDelta,
 				NumDeltas = deltas.Length
 			};
 
 			morphNameBuilder.Append( name );
 			byteOffset += byteLength;
-			allDeltas.AddRange( deltas );
+			startDelta += deltas.Length;
 		}
 
-		var deltaSpan = CollectionsMarshal.AsSpan( allDeltas );
 		fixed ( Mesh.MorphNativeDesc* morphDescPointer = morphDescs )
-		fixed ( MorphDelta* deltaPointer = deltaSpan )
 		{
 			MeshGlue.SetMeshMorphData(
 				mesh.native,
+				mesh.VertexCount,
 				(IntPtr)morphDescPointer, targets.Count,
-				(IntPtr)deltaPointer, allDeltas.Count,
 				morphNameBuilder.ToString() );
 		}
 	}

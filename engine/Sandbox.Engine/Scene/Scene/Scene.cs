@@ -206,6 +206,8 @@ public partial class Scene : GameObject
 
 	internal virtual void DestroyInternal()
 	{
+		// A frame the render thread draws may be this scene's: it's drawn before the scene goes
+		if ( ThreadSafe.IsMainThread && !ThreadSafe.IsRenderThread ) BorealisVulkanRenderBackend.JoinRenderThread();
 		_all.Remove( this );
 
 		// Clearing the object index now means we can save time
@@ -230,6 +232,9 @@ public partial class Scene : GameObject
 
 		ShutdownSystems();
 
+		// nothing's using its maps now
+		ReleaseMaps();
+
 		GC.SuppressFinalize( this );
 
 		// the lazy world properties stop creating once this is set, so tearing
@@ -248,9 +253,38 @@ public partial class Scene : GameObject
 		NavMesh?.Dispose();
 		NavMesh = default;
 
+		Lightmap = null;
+
 		RenderAttributes.Clear();
 
 		DisposeListeners();
+
+		if ( this is not PrefabScene && !Application.IsUnitTest ) _ = WarnIfStillReferenced( new WeakReference( this ), Name );
+	}
+
+	/// <summary>Seconds after a scene is destroyed before a reference still holding it is reported.</summary>
+	internal const float LeakCheckSeconds = 30;
+
+	/// <summary>
+	/// A destroyed scene should go with the next collections. One still reachable long after is held by something that
+	/// outlives it - most often a static field or a static dictionary keyed by <see cref="Scene"/>, <see cref="GameObject"/>
+	/// or a component - and keeps every object, model and texture it had alive.
+	/// </summary>
+	static async System.Threading.Tasks.Task WarnIfStillReferenced( WeakReference scene, string name )
+	{
+		for ( int i = 0; i < 2; i++ )
+		{
+			await System.Threading.Tasks.Task.Delay( TimeSpan.FromSeconds( LeakCheckSeconds / 2 ) );
+			if ( !scene.IsAlive ) return;
+			GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: false );
+		}
+
+		await System.Threading.Tasks.Task.Delay( TimeSpan.FromSeconds( 5 ) );
+		if ( !scene.IsAlive ) return;
+
+		Log.Warning( $"Scene '{name}' is still referenced {LeakCheckSeconds:0} s after it was destroyed, so everything in it stays in memory. "
+			+ "Something outliving it holds it: a static field, or a static dictionary keyed by Scene, GameObject or Component. "
+			+ "Use a WeakReference or ConditionalWeakTable, or clear it in OnDestroy." );
 	}
 
 	public static Scene CreateEditorScene()
@@ -334,8 +368,8 @@ public partial class Scene : GameObject
 		HotloadObjectIndex();
 	}
 
-	static Superluminal _renderTimer = new Superluminal( "Scene.Render", Color.Cyan );
-	static Superluminal _cameraRenderTimer = new Superluminal( "Camera", Color.Cyan );
+	static readonly ProfileScope _renderTimer = new( "Scene.Render" );
+	static readonly ProfileScope _cameraRenderTimer = new( "Scene.Camera" );
 
 	internal void Render( SwapChainHandle_t swapChain, Vector2? size )
 	{
@@ -343,19 +377,21 @@ public partial class Scene : GameObject
 
 		using var _renderScope = _renderTimer.Start();
 
-		PreCameraRender();
+		PrepareSceneForRendering();
 
 		// Get all cameras sorted by render priority
 		var cameras = RentSortedCameras();
 		try
 		{
+			foreach ( var cc in cameras ) cc.InitializeRendering();
+
 			foreach ( var cc in cameras )
 			{
 				if ( cc.Active == false ) continue;
 				if ( cc.IsSceneEditorCamera ) continue;
 
 				using var _cam = _cameraRenderTimer.Start( cc.GameObject?.Name );
-				cc.AddToRenderList( swapChain, size );
+				if ( cc.PrepareForRenderList( initialize: false ) ) cc.DrawToRenderList( swapChain, size );
 			}
 		}
 		finally
@@ -364,11 +400,88 @@ public partial class Scene : GameObject
 		}
 	}
 
+	/// <summary>
+	/// On the main thread, with nothing drawing this scene, before a frame of it is prepared: the post processing the update
+	/// built for each camera becomes what its drawing reads, and the next update builds into the other set
+	/// (<see cref="CameraComponent.TakePostProcess"/>). Every path that draws the scene takes it, or a frame handed to the
+	/// render thread reads layers the next update is clearing.
+	/// </summary>
+	internal void TakePostProcess()
+	{
+		foreach ( var cc in Cameras ) cc.TakePostProcess();
+	}
+
+	/// <summary>
+	/// The game's half of a frame the game window draws (<c>GameWindow.Render</c>), on the main thread at the sync point: the
+	/// scene and camera snapshots; each camera that draws is added to <paramref name="drawn"/> in priority order. What
+	/// draws them (<see cref="DrawRender"/>) then reads only what they prepared, on whichever thread draws the frame.
+	/// </summary>
+	internal void ExtractRender( List<CameraComponent> drawn )
+	{
+		drawn.Clear();
+		if ( IsSuspended ) return;
+
+		using var _extractScope = _extractTimer.Start();
+
+		// The post processing the update built for each camera is what this frame draws; the next builds into the other set
+		TakePostProcess();
+		PrepareSceneForRendering();
+
+		var cameras = RentSortedCameras();
+		try
+		{
+			foreach ( var cc in cameras )
+			{
+				cc.InitializeRendering();
+				if ( cc.Active == false ) continue;
+				if ( cc.IsSceneEditorCamera ) continue;
+				if ( cc.PrepareForRenderList( initialize: false ) ) drawn.Add( cc );
+			}
+		}
+		finally
+		{
+			ReturnSortedCameras( cameras );
+		}
+	}
+
+	/// <summary>
+	/// Draw the cameras <see cref="ExtractRender"/> prepared, in order, into the frame being drawn: on the main thread, in the
+	/// scene's scope as <see cref="Render"/> draws them, or on the render thread, which runs no game code and doesn't push it.
+	/// </summary>
+	internal void DrawRender( List<CameraComponent> drawn, SwapChainHandle_t swapChain, Vector2? size )
+	{
+		using var _renderScope = _renderTimer.Start();
+
+		// The camera drawn into the window last leads: the texture cameras before it may draw its sun's cascades
+		CameraComponent lead = null;
+		foreach ( var cc in drawn )
+		{
+			if ( cc.IsValid() && cc.DrawsIntoWindow ) lead = cc;
+		}
+
+		Rendering.SceneRenderer.Lead = lead is null ? default : (lead.SceneCamera, lead.DrawSize( size ));
+		try
+		{
+			foreach ( var cc in drawn )
+			{
+				if ( !cc.IsValid() ) continue;
+				using var _cam = _cameraRenderTimer.Start( cc.GameObject?.Name );
+				cc.DrawToRenderList( swapChain, size );
+			}
+		}
+		finally
+		{
+			Rendering.SceneRenderer.Lead = default;
+		}
+	}
+
+	static readonly ProfileScope _extractTimer = new( "Scene.ExtractRender" );
+
 	List<CameraComponent> _sortedCameraScratch;
 
 	/// <summary>
-	/// <see cref="Cameras"/> by priority, equal priorities in set order like OrderBy. A snapshot, since
-	/// rendering a camera can add or remove cameras. A nested call gets its own list.
+	/// <see cref="Cameras"/> in draw order: by priority, then set order, with the main camera last of its priority. A snapshot,
+	/// since rendering a camera can add or remove cameras. A nested call gets its own list.
 	/// </summary>
 	List<CameraComponent> RentSortedCameras()
 	{
@@ -377,14 +490,15 @@ public partial class Scene : GameObject
 
 		foreach ( var camera in Cameras )
 		{
-			var priority = camera.Priority;
 			int i = cameras.Count;
-			while ( i > 0 && cameras[i - 1].Priority > priority ) i--;
+			while ( i > 0 && DrawsAfter( cameras[i - 1], camera ) ) i--;
 			cameras.Insert( i, camera );
 		}
 
 		return cameras;
 	}
+
+	bool DrawsAfter( CameraComponent a, CameraComponent b ) => a.Priority != b.Priority ? a.Priority > b.Priority : a == Camera;
 
 	void ReturnSortedCameras( List<CameraComponent> cameras )
 	{
@@ -403,15 +517,24 @@ public partial class Scene : GameObject
 			return;
 		}
 
-		// We pre-render envmaps, we dont need to render them parallelly in a frame anymore, this can cause transform buffers and descriptor sets to balloon in complex scenes and cause crashes.
-		foreach ( var envmap in Query<EnvmapProbe>() )
-		{
-			if ( !envmap.Dirty ) continue;
+		// The renderer is still making a loaded scene's models: they'd be missing from the capture, and every face would wait on them
+		if ( Rendering.SceneRenderer.Current.HoldsCaptures ) return;
 
-			envmap.RenderCubemap();
-			break;
-		}
+		Rendering.SceneRenderer.Current.RenderEnvmaps( this );
 	}
+
+	/// <summary>The scene's dirty envmap probes, for the renderer to choose which to capture this frame.</summary>
+	internal SceneObjectQuery<EnvmapProbe> EnvmapProbes() => Query<EnvmapProbe>();
+
+	/// <summary>Whether the scene has active envmap probes, without enumerating them (the index holds only active ones).</summary>
+	internal bool HasEnvmapProbes => GetIndexSet( typeof( EnvmapProbe ) ) is { Count: > 0 };
+
+	/// <summary>
+	/// The scene's active envmap probes as the index holds them, unfiltered (a destroyed one can be in it until it's removed),
+	/// or null for none: for a caller that looks at every probe each frame and checks its own condition first. Not to be kept,
+	/// or read while probes are added or removed.
+	/// </summary>
+	internal IReadOnlyList<object> EnvmapProbeList => GetIndexSet( typeof( EnvmapProbe ) )?.List;
 
 	/// <summary>
 	/// Cache all enabled and disabled cameras in the scene.
@@ -424,25 +547,27 @@ public partial class Scene : GameObject
 	/// </summary>
 	internal void PreCameraRender()
 	{
-		// Prepare scene-owned rendering data before cameras copy it. Child views reuse the snapshot.
-		if ( ThreadSafe.IsMainThread )
-		{
-			Signal( GameObjectSystem.Stage.PrepareRender );
-		}
-
-		// We want to initialize all cameras (enabled & disabled) incase they're used to render manually
-		// we need to make sure the SceneCamera is created etc.
+		PrepareSceneForRendering();
 		var cameras = RentSortedCameras();
 		try
 		{
-			foreach ( var cc in cameras )
-			{
-				cc.InitializeRendering();
-			}
+			foreach ( var cc in cameras ) cc.InitializeRendering();
 		}
 		finally
 		{
 			ReturnSortedCameras( cameras );
+		}
+	}
+
+	internal void PrepareSceneForRendering()
+	{
+		// Prepare scene-owned rendering data before cameras copy it. Child views reuse the snapshot.
+		var onMainThread = ThreadSafe.IsMainThread && !ThreadSafe.IsRenderThread;
+		if ( onMainThread )
+		{
+			BorealisVulkanRenderBackend.JoinRenderThread();
+			CaptureRenderSnapshots();
+			Signal( GameObjectSystem.Stage.PrepareRender );
 		}
 
 		// Alpha is used to lerp between IBL and fixed ambient light
@@ -468,6 +593,11 @@ public partial class Scene : GameObject
 		{
 			SceneWorld.AmbientLightColor = ambientLight;
 		}
+
+		// What the stage changed (a game's viewmodel bounds, modulated lights) and the ambient light are for this frame, and
+		// the frame's sync point has run: write them now, or a frame handed to the render thread draws them a frame late,
+		// after the next update has changed them again
+		if ( onMainThread ) Rendering.RenderSync.Run();
 	}
 
 	private VolumeSystem _volumeSystem;
@@ -490,12 +620,14 @@ public partial class Scene : GameObject
 		if ( string.IsNullOrWhiteSpace( systemScene ) )
 			return;
 
-		// additive load this scene
-		var slo = new SceneLoadOptions();
-		slo.IsSystemScene = true;
-		slo.IsAdditive = true;
-		slo.SetScene( systemScene );
-		Load( slo );
+		var slo = new SceneLoadOptions()
+		{
+			IsSystemScene = true,
+			IsAdditive = true,
+			ShowLoadingScreen = false,
+		};
+		if ( slo.SetScene( systemScene ) )
+			Load( slo );
 	}
 
 	/// <summary>

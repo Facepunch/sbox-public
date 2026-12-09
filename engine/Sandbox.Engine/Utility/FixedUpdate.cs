@@ -15,6 +15,8 @@ internal class FixedUpdate
 	/// </summary>
 	private long _step;
 
+	internal double StepTime => _step * Delta;
+
 	internal void Run( Action fixedUpdate, double time, int maxSteps )
 	{
 		var delta = Delta;

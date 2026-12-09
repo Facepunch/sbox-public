@@ -52,9 +52,21 @@ public class Processor
 	public bool EnableCorelibPolyfills { get; set; }
 
 	/// <summary>
-	/// Keeps wrapped property callbacks between calls. Script bindings can change while an instance is alive.
+	/// Runtime consuming the generated code. Compiled addons use C# by default.
 	/// </summary>
-	public bool CachePropertyDelegates { get; set; } = true;
+	public CodeGenProfile Profile { get; set; } = CodeGenProfile.CSharp;
+
+	/// <summary>
+	/// Reuses wrapped property delegates in C#. Script bindings must resolve the callback again after a reload.
+	/// </summary>
+	public bool CachePropertyDelegates
+	{
+		get => Profile == CodeGenProfile.CSharp && field;
+		set => field = value;
+	} = true;
+
+	internal HashSet<string> CloudProviderNames { get; private set; }
+	internal bool GenerateCloudDependencies => Profile == CodeGenProfile.CSharp && Context is null && PackageAssetResolver is not null;
 
 	public List<Diagnostic> Diagnostics = new List<Diagnostic>();
 
@@ -65,6 +77,19 @@ public class Processor
 	public bool IgnoreDiagnostics { get; set; }
 
 	public bool ILHotloadSupported { get; set; }
+
+	/// <summary>
+	/// If false, never mark this compile as supporting <c>ILHotload</c>, even if only method bodies
+	/// changed since <see cref="LastSuccessfulCompilation"/>. That's still used to find added fields.
+	/// </summary>
+	public bool AllowILHotload { get; set; } = true;
+
+	/// <summary>
+	/// Trees that <see cref="HotloadProcessor"/> generated code into for this compile only, mapped to how they were
+	/// before. That's attributes marking changed method bodies for a fast hotload, and methods initializing added
+	/// fields. The compiler should keep the original trees for the next compile, so they're compared without them.
+	/// </summary>
+	public Dictionary<SyntaxTree, SyntaxTree> HotloadOriginalTrees { get; } = new();
 
 	/// <summary>
 	/// A function that will take a package name and return the path to the asset
@@ -101,6 +126,10 @@ public class Processor
 		{
 			if ( syntaxTrees.Any() )
 			{
+				CloudProviderNames = GenerateCloudDependencies && !IgnoreDiagnostics
+					? CloudAssetProvider.GetMethodNames( compilation )
+					: null;
+
 				var sync = new Sync();
 				ConcurrentBag<Worker> workers = new();
 				ConcurrentBag<Exception> exceptions = new();
@@ -180,7 +209,7 @@ public class Processor
 
 			if ( Context == null )
 			{
-				ILHotloadProcessor.Process( this );
+				HotloadProcessor.Process( this );
 			}
 		}
 		catch ( System.Exception e )

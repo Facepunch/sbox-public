@@ -1,5 +1,3 @@
-using NativeEngine;
-
 namespace Sandbox;
 
 [Expose]
@@ -14,11 +12,12 @@ public sealed class SceneCubemap : SceneLight
 		Box = 1,
 	}
 
-	private CEnvMapSceneObject envMap;
-
-	internal SceneCubemap( HandleCreationData d ) : base( d )
-	{
-	}
+	int priority;
+	ProjectionMode projection;
+	Color tint;
+	float feathering;
+	BBox projectionBounds;
+	Texture texture;
 
 	public SceneCubemap( SceneWorld sceneWorld ) : this( sceneWorld, default, BBox.FromPositionAndSize( 0, 1000 ) )
 	{
@@ -28,95 +27,86 @@ public sealed class SceneCubemap : SceneLight
 	{
 	}
 
-	internal SceneCubemap( SceneWorld sceneWorld, Texture texture, BBox bounds, Transform transform, Color tint, float feathering, int projectionMode = 0 ) : base()
+	// Box unless asked: every probe was drawn box-projected before projection was honoured (SkyBox2D's sky probe is made here)
+	internal SceneCubemap( SceneWorld sceneWorld, Texture texture, BBox bounds, Transform transform, Color tint, float feathering, int projectionMode = (int)ProjectionMode.Box ) : base()
 	{
 		Assert.IsValid( sceneWorld );
 
-		using ( var h = IHandle.MakeNextHandle( this ) )
-		{
-			CSceneSystem.CreateEnvMap( sceneWorld, projectionMode );
-		}
+		MakeManagedLight( sceneWorld, NewDescription( TypeEnvironmentProbe ), Rendering.SceneObjectFlags.IsEnvMap | Rendering.SceneObjectFlags.IsLight | Rendering.SceneObjectFlags.IsIndirectLight );
 
-		envMap.m_vColor = tint;
-		envMap.m_flFeathering = feathering;
-		envMap.m_vBoxProjectMins = bounds.Mins;
-		envMap.m_vBoxProjectMaxs = bounds.Maxs;
+		// What native's CreateEnvMap gave a new one: the projection asked for, no texture
+		projection = (ProjectionMode)projectionMode;
+		this.tint = tint;
+		this.feathering = feathering;
+		projectionBounds = bounds;
+		if ( texture.IsValid() ) this.texture = texture;
 
 		Transform = transform;
-		envMap.CalculateBounds();
+		Calculate();
 
-		if ( texture != null && texture.native.IsValid )
-		{
-			envMap.m_hEnvMapTexture = texture.native;
-			envMap.CalculateRadianceSH();
-			envMap.CalculateNormalizationSH();
-			CSceneSystem.MarkEnvironmentMapObjectUpdated( this );
-			NotifyChanged( Rendering.SceneObjectChange.Settings );
-		}
+		if ( this.texture is not null ) NotifyChanged( Rendering.SceneObjectChange.Settings );
 	}
 
 	public int Priority
 	{
-		get => envMap.m_nRenderPriority;
+		get => priority;
 		set
 		{
 			if ( Priority == value )
 				return;
 
-			envMap.m_nRenderPriority = value;
+			priority = value;
 			RenderDirty();
 		}
 	}
 
 	public ProjectionMode Projection
 	{
-		get => envMap.m_nProjectionMode;
+		get => projection;
 		set
 		{
 			if ( Projection == value )
 				return;
 
-			envMap.m_nProjectionMode = value;
+			projection = value;
 			RenderDirty();
 		}
 	}
 
 	public Color TintColor
 	{
-		get => envMap.m_vColor;
+		get => tint;
 		set
 		{
 			if ( TintColor == value )
 				return;
 
-			envMap.m_vColor = value;
+			tint = value;
 			RenderDirty();
 		}
 	}
 
 	public float Feathering
 	{
-		get => envMap.m_flFeathering;
+		get => feathering;
 		set
 		{
 			if ( Feathering == value )
 				return;
 
-			envMap.m_flFeathering = value;
+			feathering = value;
 			RenderDirty();
 		}
 	}
 	public BBox ProjectionBounds
 	{
-		get => new BBox( envMap.m_vBoxProjectMins, envMap.m_vBoxProjectMaxs );
+		get => projectionBounds;
 		set
 		{
 			if ( ProjectionBounds == value )
 				return;
 
-			envMap.m_vBoxProjectMins = value.Mins;
-			envMap.m_vBoxProjectMaxs = value.Maxs;
-
+			projectionBounds = value;
 			RenderDirty();
 		}
 	}
@@ -130,13 +120,13 @@ public sealed class SceneCubemap : SceneLight
 
 	public Texture Texture
 	{
-		get => Texture.FromNative( envMap.m_hEnvMapTexture );
+		get => texture;
 		set
 		{
 			if ( Texture == value )
 				return;
 
-			envMap.m_hEnvMapTexture = value?.native ?? default;
+			texture = value;
 			RenderDirty();
 		}
 	}
@@ -146,25 +136,67 @@ public sealed class SceneCubemap : SceneLight
 	/// </summary>
 	public void RenderDirty()
 	{
-		envMap.CalculateBounds();
-		envMap.CalculateRadianceSH();
-		envMap.CalculateNormalizationSH();
-		CSceneSystem.MarkEnvironmentMapObjectUpdated( this );
+		Calculate();
 		RequiresUpdate = true;
+
+		// Renderers mirroring the scene read the texture and settings again (a probe's texture made anew)
+		NotifyChanged( Rendering.SceneObjectChange.Settings );
 	}
 
-	internal override void OnNativeInit( CSceneObject ptr )
+	/// <summary>
+	/// The bounds from the projection box, as <c>CEnvMapSceneObject::CalculateBounds</c> worked them out, or everywhere
+	/// (<see cref="KeepInfiniteBounds"/>).
+	/// </summary>
+	void Calculate()
 	{
-		base.OnNativeInit( ptr );
+		if ( infiniteBounds )
+		{
+			KeepFixedBounds( true );
+			return;
+		}
 
-		envMap = (CEnvMapSceneObject)ptr;
+		KeepBounds( TransformBounds( Transform, projectionBounds ) );
 	}
 
-	internal override void OnNativeDestroy()
+	bool infiniteBounds;
+
+	/// <summary>
+	/// Reflect everywhere, not only in its box (a map's default envmap in a native tool, which native gave infinite bounds).
+	/// </summary>
+	internal void KeepInfiniteBounds()
 	{
-		envMap = default;
-		base.OnNativeDestroy();
+		infiniteBounds = true;
+		Calculate();
 	}
 
 	internal bool RequiresUpdate = true;
+
+	internal override bool OwnsRenderObject => true;
+
+	internal override Borealis.RenderObject MakeRenderObject( Rendering.ISceneWorldRender render ) => new Borealis.EnvMapObject( null, default, Transform.Zero );
+
+	/// <summary>
+	/// Its placement, cube, box and blending, as native's binner packs a <c>CEnvMapSceneObject</c>.
+	/// </summary>
+	internal override void WriteRender( Borealis.RenderObject obj, Rendering.SceneObjectChange change, Rendering.ISceneWorldRender render )
+	{
+		base.WriteRender( obj, change, render );
+		if ( obj is not Borealis.EnvMapObject envMap ) return;
+
+		if ( (change & Rendering.SceneObjectChange.Transform) != 0 )
+			envMap.Transform = Transform;
+
+		if ( (change & Rendering.SceneObjectChange.Visibility) != 0 )
+			envMap.Visible = RenderingEnabled;
+
+		if ( (change & Rendering.SceneObjectChange.Settings) != 0 )
+		{
+			envMap.Cubemap = render.ProbeCube( this );
+			envMap.ProjectionBounds = ProjectionBounds;
+			envMap.Tint = TintColor;
+			envMap.Feathering = Feathering;
+			envMap.Priority = Priority;
+			envMap.Projection = Projection == ProjectionMode.Box ? Borealis.EnvMapProjection.Box : Borealis.EnvMapProjection.Sphere;
+		}
+	}
 }

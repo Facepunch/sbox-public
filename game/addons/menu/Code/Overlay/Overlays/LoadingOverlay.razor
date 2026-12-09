@@ -13,7 +13,7 @@
 *@
 <root>
 
-    @if ( Background is { } background )
+    @if ( Art is { } background )
     {
         <div class="background" style="background-image: url( @background );"></div>
     }
@@ -283,26 +283,40 @@
     }
 
     /// <summary>
-    /// The smallest share of the bar a segment's given, in percent - so a tiny package still has a
-    /// sliver to fill rather than vanishing next to a big one.
+    /// The smallest share of the bar a segment's given, in percent. Downloads smaller than this share
+    /// one segment between them - hundreds of little packages are one stretch of the bar, not a barcode.
     /// </summary>
     const float MinShare = 2f;
 
     record struct Segment( LoadingView.Download Download, float Share );
 
     /// <summary>
-    /// The bar's segments, in the order the downloads became known - each its share of the bytes, held
-    /// to at least <see cref="MinShare"/>. Laid out by flex-grow, so the gaps between them come out of
-    /// the bar's width rather than spilling over it.
+    /// The bar's segments, in the order the downloads became known - each its share of the bytes, then
+    /// one for all those under <see cref="MinShare"/>. Laid out by flex-grow, so the gaps between them
+    /// come out of the bar's width rather than spilling over it.
     /// </summary>
     static IEnumerable<Segment> Segments()
     {
         var size = BatchSize;
+        float Share( LoadingView.Download download ) => size > 0 ? (float)(download.Size / size * 100) : 100f / Batch.Count;
+
         foreach ( var download in Batch )
         {
-            var share = size > 0 ? (float)(download.Size / size * 100) : 100f / Batch.Count;
-            yield return new Segment( download, Math.Max( MinShare, share ) );
+            if ( Share( download ) >= MinShare )
+                yield return new Segment( download, Share( download ) );
         }
+
+        var small = Batch.Where( x => Share( x ) < MinShare ).ToList();
+        if ( small.Count == 0 ) yield break;
+
+        // By bytes when they're known, by downloads when they aren't - as the batch's own fraction is
+        var bytes = size > 0 ? small.Sum( x => x.Size ) : 0;
+        var fraction = bytes > 0
+            ? small.Sum( x => x.Size * Math.Clamp( x.Fraction, 0, 1 ) ) / bytes
+            : small.Average( x => Math.Clamp( x.Fraction, 0, 1 ) );
+
+        var rest = new LoadingView.Download( null, null, bytes, fraction, small.Sum( x => x.Mbps ), small.All( x => x.Complete ) );
+        yield return new Segment( rest, Math.Max( MinShare, small.Sum( Share ) ) );
     }
 
     /// <summary>
@@ -453,6 +467,18 @@
         : Package is { } package ? PackageArt.Background( package ) : null;
 
     /// <summary>
+    /// The art while the screen's up and while it fades out, then none: put away, the overlay stays, and its art (a game's
+    /// screenshot at full size, 20 MB at 2560x1440 with its mips) was kept for the whole game.
+    /// </summary>
+    string Art => _artGone ? null : Background;
+
+    /// <summary>How long after it's put away the art goes: once the fade (0.35 s) is over.</summary>
+    const float ArtSeconds = 1;
+
+    RealTimeSince _sinceVisible;
+    bool _artGone;
+
+    /// <summary>
     /// What's happening - "Downloading Sandbox", "Downloading 12 packages", "Loading Resources".
     /// While a batch is coming down it says so itself: the engine's title names whichever download
     /// reported last, which jumps about when several come down at once. The game or its map has the
@@ -573,6 +599,13 @@
                 return _hash = HashCode.Combine( _hash, _builtLoad );
             }
 
+            // Faded out: built once more without the art, which goes with its panel
+            if ( !_artGone && _sinceVisible > ArtSeconds )
+            {
+                _artGone = true;
+                return _hash = HashCode.Combine( _hash, _artGone );
+            }
+
             return _hash;
         }
 
@@ -592,6 +625,12 @@
 
     public override void Tick()
     {
+        if ( LoadingView.IsVisible )
+        {
+            _sinceVisible = 0;
+            _artGone = false;
+        }
+
         // Not while the platform menu's switching games - that shows under its own blur
         SetClass( "visible", LoadingView.IsVisible && !MenuProject.Platform.PlatformMenu.IsSwitching );        TickCompletion();
         TickSpeed();

@@ -1,4 +1,4 @@
-﻿public abstract partial class ToolMode
+public abstract partial class ToolMode
 {
 	/// <summary>
 	/// How far from the player the tool gun can select a point.
@@ -52,6 +52,15 @@
 		}
 
 		/// <summary>
+		/// Converts a placement transform to the hit body's local frame for a weld.
+		/// Terrain heightfields have their own rotated and offset physics frame.
+		/// </summary>
+		public Transform GetWeldFrame( Transform placement )
+		{
+			return Joint.GetBodyLocalFrame( GameObject, placement );
+		}
+
+		/// <summary>
 		/// Returns true if this object is a part of the static map
 		/// </summary>
 		public bool IsWorld => IsWorldObject( GameObject );
@@ -78,7 +87,7 @@
 		if ( TraceHitboxes )
 			trace = trace.UseHitboxes();
 
-		var tr = trace.Run();
+		var tr = RunSelectionTrace( trace );
 
 		var sp = new SelectionPoint
 		{
@@ -86,16 +95,17 @@
 			LocalTransform = tr.GameObject?.WorldTransform.ToLocal( new Transform( tr.EndPosition, Rotation.LookAt( tr.Normal ) ) ) ?? global::Transform.Zero
 		};
 
-		if ( sp.IsValid() )
-		{
-			// Ask the object if it allows toolgun interaction (anything can reject via IToolgunEvent)
-			var selectEvent = new IToolgunEvent.SelectEvent { User = Player.Network.Owner };
-			sp.GameObject.Root.RunEvent<IToolgunEvent>( x => x.OnToolgunSelect( selectEvent ) );
-			if ( selectEvent.Cancelled ) return default;
-		}
-
-		return sp;
+		return sp.IsValid() && !AllowsSelection( sp.GameObject, Player.Network.Owner ) ? default : sp;
 	}
+
+	internal static bool AllowsSelection( GameObject target, Connection user )
+	{
+		var selectEvent = new IToolgunEvent.SelectEvent { User = user };
+		target.Root.RunEvent<IToolgunEvent>( listener => listener.OnToolgunSelect( selectEvent ) );
+		return !selectEvent.Cancelled;
+	}
+
+	protected virtual SceneTraceResult RunSelectionTrace( SceneTrace trace ) => trace.Run();
 
 	/// <summary>
 	/// Get a SelectionPoint along the tool's aim ray.

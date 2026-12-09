@@ -2,7 +2,7 @@
   "Images": null,
   "Sequences": [
     {
-      "Source": "textures/particles/ring_wave_radial.psd",
+      "Source": "textures/particles/ring_wave_radial.png",
       "IsLooping": false,
       "FlipBook": false,
       "Columns": 0,

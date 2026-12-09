@@ -119,7 +119,7 @@ public partial class Label
 
 		_textBlock.ScrollToCaret( CaretPosition, ref caretScroll, Box.RectInner.Size );
 
-		// The parent (a multiline entry) scrolls to the caret in FinalLayout, once the text block is current
+		// Typing moves the caret before layout has measured the new text.
 		_caretIntoView = 3;
 		SetNeedsFinalLayout();
 	}
@@ -129,12 +129,13 @@ public partial class Label
 	/// </summary>
 	int _caretIntoView;
 
-	void ScrollParentToCaret()
+	void FinishCaretScroll()
 	{
 		if ( _caretIntoView <= 0 ) return;
-		if ( Parent is not { } parent || _textBlock is null ) { _caretIntoView = 0; return; }
 
-		var scrolled = parent.ScrollIntoView( GetCaretRect( CaretPosition ) );
+		_textBlock.ScrollToCaret( CaretPosition, ref caretScroll, Box.RectInner.Size );
+
+		var scrolled = Parent?.ScrollIntoView( GetCaretRect( CaretPosition ) ) == true;
 		_caretIntoView = scrolled ? _caretIntoView - 1 : 0;
 	}
 

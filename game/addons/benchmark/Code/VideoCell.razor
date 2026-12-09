@@ -1,0 +1,70 @@
+@using Sandbox;
+@using Sandbox.UI;
+@inherits Panel
+
+<root>
+    <div class="video-frame" @ref="_frame"></div>
+    <div class="video-info">
+        @if ( !string.IsNullOrEmpty( Title ) )
+        {
+            <span class="video-title">@Title</span>
+        }
+        @if ( !string.IsNullOrEmpty( Codec ) )
+        {
+            <span class="video-codec">@Codec</span>
+        }
+        @if ( _player.Width > 0 )
+        {
+            <span class="video-meta">@(_player.Width)×@(_player.Height)</span>
+        }
+    </div>
+</root>
+
+@code
+{
+    string _url;
+    public string Url
+    {
+        get => _url;
+        set
+        {
+            if ( _url == value ) return;
+            _url = value;
+            _player.Play( FileSystem.Mounted, _url );
+        }
+    }
+
+    public bool Muted  { set => _player.Muted  = value; }
+    public bool Repeat { set => _player.Repeat = value; }
+
+    public string Title { get; set; } = "";
+    public string Codec { get; set; } = "";
+
+    readonly VideoPlayer _player;
+    Panel _frame;
+
+    public VideoCell()
+    {
+        _player = new VideoPlayer { Repeat = true };
+
+        Style.Width    = Length.Percent( 50 );
+        Style.Height   = Length.Percent( 50 );
+        Style.Position = PositionMode.Relative;
+        Style.Overflow = OverflowMode.Hidden;
+    }
+
+    public override void OnDeleted()
+    {
+        _player?.Dispose();
+    }
+
+    public override void Tick()
+    {
+        base.Tick();
+
+        _player.Present();
+        _frame?.Style.SetBackgroundImage( _player.Texture );
+	}
+
+	protected override int BuildHash() => System.HashCode.Combine( _player.Width );
+}

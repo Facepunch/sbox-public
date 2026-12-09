@@ -98,8 +98,6 @@
     "tool.button.toggle": "Перемкнути кнопку",
     "tool.button.press": "Натиснути кнопку",
     "tool.duplicator.installing": "Установлення {name}..",
-    "tool.wire.signal_input": "Сигнальний вхід у {component}.",
-    "tool.wire.signal_output": "Сигнальний вихід у {component}.",
     "weapon.name.camera": "Камера",
     "weapon.name.crowbar": "Лом",
     "weapon.name.physgun": "Фізична гармата"

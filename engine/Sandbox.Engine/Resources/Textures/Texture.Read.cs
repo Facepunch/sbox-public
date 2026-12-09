@@ -14,16 +14,12 @@ public partial class Texture
 	[Pure]
 	public Color32[] GetPixels( int mip = 0 )
 	{
-		// BUG: Width/Height is on disk and not the currently streamed mip
-		//      I don't know what would break if I made Width/Height represent that instead
-		var desc = g_pRenderDevice.GetTextureDesc( native );
-
 		mip = Math.Clamp( mip, 0, Mips - 1 );
-		var d = 1 << mip;
+		var size = ReadSize( mip );
 
 		if ( Depth == 1 )
 		{
-			var rect = (X: 0, Y: 0, W: desc.m_nWidth / d, H: desc.m_nHeight / d);
+			var rect = (X: 0, Y: 0, W: size.Width, H: size.Height);
 			var data = new Color32[rect.W * rect.H];
 
 			GetPixels( rect, 0, mip, data.AsSpan(), ImageFormat.RGBA8888 );
@@ -32,7 +28,7 @@ public partial class Texture
 		}
 		else
 		{
-			var box = (X: 0, Y: 0, Z: 0, Width: desc.m_nWidth / d, Height: desc.m_nHeight / d, Depth: Depth / d);
+			var box = (X: 0, Y: 0, Z: 0, Width: size.Width, Height: size.Height, Depth: ReadSlices( mip ));
 			var data = new Color32[box.Width * box.Height * box.Depth];
 
 			GetPixels3D( box, mip, data.AsSpan(), ImageFormat.RGBA8888 );
@@ -49,14 +45,11 @@ public partial class Texture
 	{
 		if ( !IsValid ) throw new ObjectDisposedException( nameof( Texture ) );
 		mip = Math.Clamp( mip, 0, Mips - 1 );
-		var d = 1 << mip;
 
 		bool floatingPoint = ImageFormat == ImageFormat.RGBA16161616F;
 
-		var desc = g_pRenderDevice.GetTextureDesc( native );
-		var width = desc.m_nWidth / d;
-		var height = desc.m_nHeight / d;
-		var depth = Depth; // Cubes have 6 depth even though reports as only 1 in desc
+		var (width, height) = ReadSize( mip );
+		var depth = Depth == 1 ? Depth : ReadSlices( mip ); // Cubes have 6 depth even though reports as only 1 in desc
 		var outputFormat = floatingPoint ? ImageFormat.RGBA16161616F : ImageFormat.RGBA8888;
 		var targetMemoryRequired = NativeEngine.ImageLoader.GetMemRequired( width, height, depth, 1, outputFormat );
 
@@ -88,7 +81,7 @@ public partial class Texture
 				else
 				{
 					var rect = new NativeRect( 0, 0, width, height );
-					if ( !g_pRenderDevice.ReadTexturePixels( native, ref rect, 0, mip, ref rect, (IntPtr)pData, outputFormat, 0 ) )
+					if ( !RenderBackend.Default.ReadPixels( this, rect, 0, mip, rect, (IntPtr)pData, outputFormat, 0 ) )
 					{
 						bitmap.Dispose();
 						return null;
@@ -108,6 +101,14 @@ public partial class Texture
 			if ( scratch is not null ) ArrayPool<byte>.Shared.Return( scratch );
 		}
 	}
+
+	/// <summary>
+	/// A mip's size as it reads back: the texture's own, which is what the drawing device holds.
+	/// </summary>
+	internal (int Width, int Height) ReadSize( int mip ) => (Math.Max( Width >> mip, 1 ), Math.Max( Height >> mip, 1 ));
+
+	/// <summary>Slices a whole read of a mip takes: a volume's shrink with its mips, an array's layers and a cube's faces don't.</summary>
+	int ReadSlices( int mip ) => GetSliceCount( mip );
 
 	private static int GetImageFormatSize( ImageFormat format )
 	{
@@ -232,7 +233,7 @@ public partial class Texture
 
 		fixed ( T* dataPtr = dstData )
 		{
-			if ( !g_pRenderDevice.ReadTexturePixels( native, ref nativeSrcRect, slice, mip, ref nativeDstRect, (IntPtr)dataPtr, dstFormat, dstStrideBytes ) )
+			if ( !RenderBackend.Default.ReadPixels( this, nativeSrcRect, slice, mip, nativeDstRect, (IntPtr)dataPtr, dstFormat, dstStrideBytes ) )
 				throw new Exception( "Unable to read texture pixels" );
 		}
 	}
@@ -301,7 +302,7 @@ public partial class Texture
 
 		fixed ( T* dataPtr = dstData )
 		{
-			if ( !g_pRenderDevice.ReadTexturePixels( native, ref nativeSrcRect, slice, mip, ref nativeDstRect, (IntPtr)dataPtr, dstFormat, (int)strideBytes ) )
+			if ( !RenderBackend.Default.ReadPixels( this, nativeSrcRect, slice, mip, nativeDstRect, (IntPtr)dataPtr, dstFormat, (int)strideBytes ) )
 				throw new Exception( "Unable to read texture pixels" );
 		}
 	}
@@ -317,7 +318,7 @@ public partial class Texture
 	/// <param name="dstFormat">Pixel format to use when writing to <paramref name="dstData"/>. We only support some common formats for now.</param>
 	/// <param name="dstSize">Dimensions of destination pixel array. Matches <paramref name="srcBox"/> by default.</param>
 	[Pure]
-	public void GetPixels3D<T>( (int X, int Y, int Z, int Width, int Height, int Depth) srcBox, int mip, Span<T> dstData, ImageFormat dstFormat, (int X, int Y, int Z) dstSize = default ) where T : unmanaged
+	public unsafe void GetPixels3D<T>( (int X, int Y, int Z, int Width, int Height, int Depth) srcBox, int mip, Span<T> dstData, ImageFormat dstFormat, (int X, int Y, int Z) dstSize = default ) where T : unmanaged
 	{
 		if ( dstSize.X < 0 || dstSize.Y < 0 || dstSize.Z < 0 )
 			throw new ArgumentException( $"{nameof( dstSize )} can't be negative" );
@@ -340,21 +341,23 @@ public partial class Texture
 			throw new ArgumentException( $"{nameof( srcBox )} out of range" );
 		}
 
+		if ( dstSize.X > srcBox.Width || dstSize.Y > srcBox.Height )
+			throw new ArgumentException( $"{nameof( dstSize )} can't be larger than {nameof( srcBox )}" );
+
 		if ( !SandboxedUnsafe.IsAcceptablePod<T>() )
 			throw new ArgumentException( $"{nameof( T )} must be a POD type" );
 
 		var sliceSize = GetImageFormatSize( dstFormat, dstSize.X, dstSize.Y );
 		if ( sliceSize <= 0 )
 			throw new ArgumentException( $"{nameof( dstSize )} invalid" );
-		var sliceStride = sliceSize / Unsafe.SizeOf<T>();
 
-		for ( var z = 0; z < srcBox.Depth; ++z )
+		if ( (long)sliceSize * srcBox.Depth > (long)dstData.Length * Unsafe.SizeOf<T>() )
+			throw new ArgumentException( "Output size exceeds destination array size", nameof( dstData ) );
+
+		fixed ( T* dataPtr = dstData )
 		{
-			GetPixels(
-				(srcBox.X, srcBox.Y, srcBox.Width, srcBox.Height),
-				srcBox.Z + z, mip,
-				dstData.Slice( z * sliceStride, sliceStride ),
-				dstFormat, (dstSize.X, dstSize.Y) );
+			if ( !RenderBackend.Default.ReadPixels3D( this, srcBox, mip, (dstSize.X, dstSize.Y), (IntPtr)dataPtr, dstFormat ) )
+				throw new Exception( "Unable to read texture pixels" );
 		}
 	}
 
@@ -382,7 +385,7 @@ public partial class Texture
 
 		fixed ( Color32* dataPtr = data )
 		{
-			if ( !g_pRenderDevice.ReadTexturePixels( native, ref source, 0, mip, ref dest, (IntPtr)dataPtr, ImageFormat.RGBA8888, 0 ) )
+			if ( !RenderBackend.Default.ReadPixels( this, source, 0, mip, dest, (IntPtr)dataPtr, ImageFormat.RGBA8888, 0 ) )
 				return Color.Red;
 		}
 
@@ -414,7 +417,7 @@ public partial class Texture
 
 		fixed ( Color32* dataPtr = data )
 		{
-			if ( !g_pRenderDevice.ReadTexturePixels( native, ref source, (int)z, mip, ref dest, (IntPtr)dataPtr, ImageFormat.RGBA8888, 0 ) )
+			if ( !RenderBackend.Default.ReadPixels( this, source, (int)z, mip, dest, (IntPtr)dataPtr, ImageFormat.RGBA8888, 0 ) )
 				return Color.Red;
 		}
 
@@ -434,21 +437,17 @@ public partial class Texture
 	public void GetPixelsAsync( Action<ReadOnlySpan<Color32>> callback, int mip = 0 )
 	{
 		mip = Math.Clamp( mip, 0, Mips - 1 );
-		var d = 1 << mip;
-
-		var desc = g_pRenderDevice.GetTextureDesc( native );
+		var (width, height) = ReadSize( mip );
 
 		if ( Depth == 1 )
 		{
-			var width = desc.m_nWidth / d;
-			var height = desc.m_nHeight / d;
 			var rect = (X: 0, Y: 0, Width: width, Height: height);
 
 			GetPixelsAsync( callback, ImageFormat.RGBA8888, rect, 0, mip );
 		}
 		else
 		{
-			var box = (X: 0, Y: 0, Z: 0, Width: desc.m_nWidth / d, Height: desc.m_nHeight / d, Depth: Depth / d);
+			var box = (X: 0, Y: 0, Z: 0, Width: width, Height: height, Depth: ReadSlices( mip ));
 
 			GetPixelsAsync3D( callback, ImageFormat.RGBA8888, box, mip );
 		}
@@ -487,9 +486,7 @@ public partial class Texture
 
 		if ( dstFormat == ImageFormat.Default ) dstFormat = ImageFormat;
 
-		var context = g_pRenderDevice.CreateRenderContext( 0 );
-
-		context.ReadTextureAsync( this, ( readData, readFormat, readMip, readWidth, readHeight, doneWithData ) =>
+		AsyncGPUReadback.ReadTextureAsync( this, ( readData, readFormat, readMip, readWidth, readHeight, doneWithData ) =>
 		{
 			if ( dstFormat != readFormat )
 			{
@@ -514,10 +511,6 @@ public partial class Texture
 				callback( typedResult );
 			}
 		}, slice, mip, srcRect );
-
-		context.Submit();
-
-		g_pRenderDevice.ReleaseRenderContext( context );
 	}
 
 	/// <summary>
@@ -565,8 +558,6 @@ public partial class Texture
 		byte[] resultBuffer = ArrayPool<byte>.Shared.Rent( totalBytes );
 
 		var completedSlices = 0;
-		var context = g_pRenderDevice.CreateRenderContext( 0 );
-
 		// Process each slice asynchronously
 		for ( var z = 0; z < srcBox.Depth; z++ )
 		{
@@ -574,7 +565,7 @@ public partial class Texture
 			var srcRect = (srcBox.X, srcBox.Y, srcBox.Width, srcBox.Height);
 			var sliceIndex = srcBox.Z + currentZ;
 
-			context.ReadTextureAsync( this, ( readData, readFormat, readMip, readWidth, readHeight, doneWithData ) =>
+			AsyncGPUReadback.ReadTextureAsync( this, ( readData, readFormat, readMip, readWidth, readHeight, doneWithData ) =>
 			{
 				var sliceOffset = currentZ * sliceSize;
 
@@ -604,10 +595,6 @@ public partial class Texture
 				}
 			}, sliceIndex, mip, srcRect );
 		}
-
-		context.Submit();
-
-		g_pRenderDevice.ReleaseRenderContext( context );
 	}
 
 	/// <summary>
@@ -623,18 +610,13 @@ public partial class Texture
 	public void GetBitmapAsync( Action<Bitmap> callback, int mip = 0 )
 	{
 		mip = Math.Clamp( mip, 0, Mips - 1 );
-		var d = 1 << mip;
 
 		bool floatingPoint = ImageFormat == ImageFormat.RGBA16161616F;
-		var desc = g_pRenderDevice.GetTextureDesc( native );
-		var width = desc.m_nWidth / d;
-		var height = desc.m_nHeight / d;
+		var (width, height) = ReadSize( mip );
 		var dstFormat = floatingPoint ? ImageFormat.RGBA16161616F : ImageFormat.RGBA8888;
 		var premultiplied = Flags.HasFlag( TextureFlags.PremultipliedAlpha );
 
-		var context = g_pRenderDevice.CreateRenderContext( 0 );
-
-		context.ReadTextureAsync( this, ( readData, readFormat, readMip, readWidth, readHeight, doneWithData ) =>
+		AsyncGPUReadback.ReadTextureAsync( this, ( readData, readFormat, readMip, readWidth, readHeight, doneWithData ) =>
 		{
 			var bitmap = new Bitmap( width, height, floatingPoint );
 			byte[] converted = null;
@@ -665,16 +647,18 @@ public partial class Texture
 
 			callback( bitmap );
 		}, 0, mip, (0, 0, width, height) );
+	}
 
-		context.Submit();
-
-		g_pRenderDevice.ReleaseRenderContext( context );
+	// Its own class, so warning doesn't run Texture's static constructor
+	static class Unconvertible
+	{
+		internal static readonly System.Collections.Concurrent.ConcurrentDictionary<(ImageFormat, ImageFormat), bool> Warned = new();
 	}
 
 	/// <summary>
 	/// Converts image data from one format to another and writes to an existing buffer.
 	/// </summary>
-	private static unsafe void ConvertImageDataTo(
+	internal static unsafe void ConvertImageDataTo(
 		ReadOnlySpan<byte> srcData,
 		ImageFormat srcFormat,
 		Span<byte> dstBuffer,
@@ -688,11 +672,17 @@ public partial class Texture
 		fixed ( byte* srcPtr = srcData )
 		fixed ( byte* dstPtr = dstBuffer )
 		{
-			ImageLoader.ConvertImageFormat(
+			if ( !ImageLoader.ConvertImageFormat(
 				(IntPtr)srcPtr, srcFormat,
 				(IntPtr)dstPtr, dstFormat,
 				width, height,
-				0, width * GetImageFormatSize( dstFormat ) );
+				0, width * GetImageFormatSize( dstFormat ) ) )
+			{
+				// Blank rather than throw, so the readback callback still runs
+				dstBuffer.Clear();
+				if ( Unconvertible.Warned.TryAdd( (srcFormat, dstFormat), true ) )
+					Log.Warning( $"Can't convert texture readback from {srcFormat} to {dstFormat}" );
+			}
 		}
 	}
 }

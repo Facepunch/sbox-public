@@ -67,7 +67,7 @@ public sealed partial class GraphBuilder
 		settings ??= new();
 		Require( id, NodeKind.Id );
 		Optional( defaultMask, NodeKind.BoneMask );
-		var list = options?.ToArray() ?? [];
+		var list = options?.Snapshot() ?? [];
 		foreach ( var o in list )
 			Require( o.Mask, NodeKind.BoneMask, nameof( options ) );
 		return AddNode( NodeKind.BoneMask, native =>

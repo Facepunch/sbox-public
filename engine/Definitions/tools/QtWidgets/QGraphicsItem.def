@@ -32,7 +32,7 @@ native class QGraphicsItem as Native.QGraphicsItem
 	qreal zValue();
 	void setZValue(qreal z);
 
-	CastTo[(QGraphicsItem::GraphicsItemFlag)(int)] GraphicsItemFlag flags();
+	GraphicsItemFlag flags();
 	void setFlag(GraphicsItemFlag flag, bool enabled);
 
 	void stackBefore( QGraphicsItem sibling );

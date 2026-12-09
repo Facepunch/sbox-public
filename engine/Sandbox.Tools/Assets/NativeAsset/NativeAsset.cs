@@ -157,6 +157,16 @@ internal class NativeAsset : Asset
 	}
 
 	/// <summary>
+	/// Returns the input assets recorded by the compiler.
+	/// </summary>
+	public override List<Asset> GetCompileInputs()
+	{
+		var list = NativeEngine.CUtlVectorAsset.Create( 4, 4 );
+		native.GetAssetsIDependOn( list, false );
+		return GetAssetList( list, true );
+	}
+
+	/// <summary>
 	/// Returns assets that depend/use this asset.
 	/// </summary>
 	/// <param name="deep">Whether to recurse. For example, will also include maps that are using models which use this material asset, as opposed to returning just the models.</param>

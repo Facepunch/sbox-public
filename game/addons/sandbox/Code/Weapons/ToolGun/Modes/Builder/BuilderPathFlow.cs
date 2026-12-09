@@ -58,7 +58,7 @@ internal sealed class BuilderPathFlow : BuilderFlow
 
 	void TurnEnd( int steps )
 	{
-		_endTurn = ((_endTurn + steps) % EndTurns + EndTurns) % EndTurns;
+		_endTurn = (_endTurn + steps).UnsignedMod( EndTurns );
 		_refit = true;
 	}
 
@@ -134,7 +134,7 @@ internal sealed class BuilderPathFlow : BuilderFlow
 		}
 
 		_mouseRadius = Math.Clamp( _mouseRadius - Tool.Toolgun.ToolLook.pitch * RadiusPerDegree * grid, MinRadius, MaxRadius );
-		_drawRadius = Tool.OffGrid ? _mouseRadius : MathF.Max( grid, BuilderPlacement.Snap( _mouseRadius * 2, grid ) ) / 2;
+		_drawRadius = Tool.OffGrid ? _mouseRadius : MathF.Max( grid, (_mouseRadius * 2).SnapToGrid( grid ) ) / 2;
 		Tool.ShowGrid( _endPlane, grid, _end, _end );
 
 		Build();

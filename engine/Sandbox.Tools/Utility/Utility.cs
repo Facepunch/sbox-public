@@ -84,11 +84,30 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Open a folder (or url)
+	/// Opens a folder or URL. For a file, opens its containing folder and selects the file on Windows.
 	/// </summary>
 	public static void OpenFolder( string path )
 	{
-		System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo()
+		if ( File.Exists( path ) )
+		{
+			path = Path.GetFullPath( path );
+
+			if ( OperatingSystem.IsWindows() )
+			{
+				var explorer = Path.Combine( Environment.GetFolderPath( Environment.SpecialFolder.Windows ), "explorer.exe" );
+				Process.Start( explorer, $"/select,\"{path}\"" );
+				return;
+			}
+
+			path = Path.GetDirectoryName( path );
+		}
+		else if ( Path.IsPathFullyQualified( path ) && !Directory.Exists( path ) )
+		{
+			// An asset in the compile history may have been deleted or renamed.
+			path = Path.GetDirectoryName( path ) ?? path;
+		}
+
+		Process.Start( new ProcessStartInfo
 		{
 			FileName = path,
 			UseShellExecute = true,
@@ -97,7 +116,7 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Open a folder (or url)
+	/// Opens a file with its associated application.
 	/// </summary>
 	public static void OpenFile( string path )
 	{
@@ -120,16 +139,6 @@ public static partial class EditorUtility
 				Verb = "openas",
 			} );
 		}
-	}
-
-
-	/// <summary>
-	/// Open given file's folder in OS file explorer and select given file.
-	/// </summary>
-	public static void OpenFileFolder( string filepath )
-	{
-		filepath = System.IO.Path.GetFullPath( filepath );
-		System.Diagnostics.Process.Start( "explorer.exe", string.Format( "/select,\"{0}\"", filepath ) );
 	}
 
 	private static string GetDestinationPath( string source, string directory )
@@ -583,23 +592,11 @@ public static partial class EditorUtility
 		return new VideoWriter( path, config );
 	}
 
-	static bool disabledStreaming = false;
-
 	/// <summary>
-	/// Force textures to load fully when loading a model etc..
+	/// Force textures to load fully when loading a model etc.. The drawing device loads every texture whole, so there's
+	/// nothing to turn off (Source 2's empty device streams nothing).
 	/// </summary>
-	public static IDisposable DisableTextureStreaming()
-	{
-		bool prev = disabledStreaming;
-		disabledStreaming = true;
-		g_pRenderDevice.SetForcePreloadStreamingData( true );
-
-		return new DisposeAction( () =>
-		{
-			disabledStreaming = prev;
-			g_pRenderDevice.SetForcePreloadStreamingData( prev );
-		} );
-	}
+	public static IDisposable DisableTextureStreaming() => new DisposeAction( () => { } );
 
 	/// <summary>
 	/// Quit the whole engine
@@ -619,9 +616,9 @@ public static partial class EditorUtility
 	}
 
 	/// <summary>
-	/// Used for shadergraph
+	/// Used for shadergraph. Always true: Borealis.Vulkan draws on Vulkan.
 	/// </summary>
-	public static bool IsVulkan => g_pRenderDevice.GetRenderDeviceAPI() == NativeEngine.RenderDeviceAPI_t.RENDER_DEVICE_API_VULKAN;
+	public static bool IsVulkan => true;
 
 	/// <summary>
 	/// True if we're currently recording a video (using the video command, or F6)
@@ -840,13 +837,33 @@ public static partial class EditorUtility
 	/// </summary>
 	public static void RestartEditor()
 	{
-		EditorWindow.Close();
-
 		ProcessStartInfo info = new ProcessStartInfo( NetCore.GetExecutablePath( "sbox-dev" ), $"{Environment.CommandLine} -project \"{Project.Current.ConfigFilePath}\"" );
 		info.UseShellExecute = OperatingSystem.IsWindows();
 		info.CreateNoWindow = true;
 		info.WorkingDirectory = System.Environment.CurrentDirectory;
 
+		// Started once we've exited and saved our cookies, so the new editor restores the open scenes and layout.
+		// Closing can wait on the unsaved changes dialog, or be cancelled there.
+		restartOnExit = info;
+
+		EditorWindow.Close();
+	}
+
+	static ProcessStartInfo restartOnExit;
+
+	/// <summary>
+	/// Don't restart when we exit after all, because closing the editor was cancelled.
+	/// </summary>
+	internal static void CancelRestart() => restartOnExit = null;
+
+	/// <summary>
+	/// Start the new editor <see cref="RestartEditor"/> asked for, once we're exiting and have saved everything it loads.
+	/// </summary>
+	internal static void RestartIfRequested()
+	{
+		if ( restartOnExit is not { } info ) return;
+
+		restartOnExit = null;
 		Process.Start( info );
 	}
 
@@ -966,10 +983,22 @@ public static partial class EditorUtility
 
 		var path = FileSystem.Content.GetFullPath( localPath );
 
+		ShaderUpgrade.WarnIfLegacy( path, localPath );
 		var result = await ShaderCompile.Compile( path, localPath, options, token );
+
+		// A Slang .shader compiles with the project's Slang, into its SLGC .shader_c: never handed over as vfx's
+		if ( result.Slang )
+		{
+			GameSlangShaders.Changed( localPath );
+			return result;
+		}
 
 		if ( result.Success )
 		{
+			// A device of its own (Borealis.Vulkan) keeps what it loaded until it's given the new file
+			if ( RenderBackend.TakesCompiledShaders && (result.CompiledShader ?? (File.Exists( path + "_c" ) ? await File.ReadAllBytesAsync( path + "_c", token ) : null)) is { } compiled )
+				RenderBackend.ShaderCompiledEverywhere( localPath, compiled );
+
 			ConsoleSystem.Run( $"mat_reloadshaders {localPath}" );
 		}
 
@@ -990,31 +1019,6 @@ public static partial class EditorUtility
 	public static Asset GetAssetFromProject( Project project )
 	{
 		return project.ProjectSourceObject as Asset;
-	}
-
-	/// <summary>
-	/// Create a TypeLibrary from a collection of assemblies
-	/// </summary>
-	/// <param name="assemblies"></param>
-	/// <returns></returns>
-	internal static TypeLibrary CreateTypeLibrary( CompilerOutput[] assemblies )
-	{
-		var library = new TypeLibrary();
-		using var packageLoader = new Sandbox.PackageLoader( "EditorTypeLibrary", typeof( GameInstanceDll ).Assembly );
-		using var enroller = packageLoader.CreateEnroller( "EditorTypeLibrary" );
-
-		enroller.OnAssemblyAdded = ( a ) =>
-		{
-			library.AddAssembly( a.Assembly, true );
-		};
-
-		foreach ( var assm in assemblies )
-		{
-			var ms = new MemoryStream( assm.AssemblyData );
-			enroller.LoadAssemblyFromStream( assm.Compiler.AssemblyName, ms );
-		}
-
-		return library;
 	}
 
 	/// <summary>

@@ -1,10 +1,10 @@
+using System.Runtime.CompilerServices;
+
 namespace Nav.Build;
 
-/// <summary>
-/// Walks the outline of every region, simplifies it and joins the holes of a region to its outline.
-/// A vertex is four ints: x, y, height, flags. After Build the flags hold the region on the other side
-/// of the edge that starts at the vertex, plus BorderVertex and AreaBorder.
-/// </summary>
+// Walks the outline of every region, simplifies it and joins the holes of a region to its outline.
+// A vertex is four ints: x, y, height, flags. After Build the flags hold the region on the other side
+// of the edge that starts at the vertex, plus BorderVertex and AreaBorder.
 internal sealed class ContourBuilder
 {
 	public const int RegionMask = 0xFFFF;
@@ -48,16 +48,14 @@ internal sealed class ContourBuilder
 	static readonly Comparison<Hole> holeOrder = static ( a, b ) => a.MinX == b.MinX ? a.MinY.CompareTo( b.MinY ) : a.MinX.CompareTo( b.MinX );
 	static readonly Comparison<Diagonal> diagonalOrder = static ( a, b ) => a.Distance.CompareTo( b.Distance );
 
-	/// <summary>
-	/// Runs on the regions RegionBuilder.Build left in the field, with the same open blocks and border.
-	/// Vertices come out in cells from the corner of the field without its border.
-	/// </summary>
+	// Runs on the regions RegionBuilder.Build left in the field, with the same open blocks and border.
+	// Vertices come out in cells from the corner of the field without its border.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	public bool Build( CompactField field, OpenBlocks open, int border, float maxError, int maxEdgeLength, out string? error )
 	{
 		int w = field.Width;
 		int x1 = w - border, y1 = field.Height - border;
 		var index = field.Index;
-		var con = field.Con;
 		var region = field.Region;
 
 		Count = 0;
@@ -141,6 +139,7 @@ internal sealed class ContourBuilder
 		return Count == 0 || MergeHoles( field.RegionCount, out error );
 	}
 
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	void FlagColumns( CompactField field, int from, int to )
 	{
 		var index = field.Index;
@@ -301,6 +300,7 @@ internal sealed class ContourBuilder
 
 	// The highest floor of the up to four spans that meet at the corner ahead and to the right of the
 	// direction, and whether the corner sits on the border between two tiles and can be dropped later.
+	[MethodImpl( MethodImplOptions.AggressiveOptimization )]
 	static int CornerHeight( CompactField field, int column, int i, int direction, out bool borderVertex )
 	{
 		var index = field.Index;

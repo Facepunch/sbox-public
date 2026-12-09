@@ -1,0 +1,510 @@
+{
+  "__guid": "a3f1c7e2-9b04-4d6a-8e51-2c7d9f4b1a60",
+  "GameObjects": [
+    {
+      "__guid": "c5aa31c5-5021-434e-86ee-6079675bb689",
+      "__version": 2,
+      "Flags": 0,
+      "Name": "Scene Information",
+      "Position": "0,0,0",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkFlags": 0,
+      "NetworkOrphaned": 0,
+      "NetworkTransmit": true,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "Sandbox.SceneInformation",
+          "__guid": "bfbbcb8e-2283-45ea-be24-76449f977fb3",
+          "__enabled": true,
+          "Flags": 0,
+          "Author": null,
+          "Changes": null,
+          "Description": "Camera fly-through of facepunch.construct for holistic map rendering benchmarking.",
+          "Group": null,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "SceneTags": "",
+          "Title": "Map Flythrough - Construct",
+          "Version": null
+        }
+      ],
+      "Children": []
+    },
+    {
+      "__guid": "1b2c3d4e-5f60-4718-9a2b-3c4d5e6f7081",
+      "__version": 2,
+      "Flags": 0,
+      "Name": "Manager",
+      "Position": "0,0,0",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkFlags": 0,
+      "NetworkOrphaned": 0,
+      "NetworkTransmit": true,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "MapFlythroughScene",
+          "__guid": "2c3d4e5f-6071-4829-ab3c-4d5e6f708192",
+          "__enabled": true,
+          "Flags": 0,
+          "Duration": 10,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "SecondsPerLoop": 30,
+          "TestName": "rendering.map.construct",
+          "Waypoints": [
+            {
+              "_type": "gameobject",
+              "go": "a1000000-0000-4000-8000-000000000001"
+            },
+            {
+              "_type": "gameobject",
+              "go": "a1000000-0000-4000-8000-000000000002"
+            },
+            {
+              "_type": "gameobject",
+              "go": "a1000000-0000-4000-8000-000000000003"
+            },
+            {
+              "_type": "gameobject",
+              "go": "4edbc7c8-7dda-497e-859d-ec2573037a65"
+            },
+            {
+              "_type": "gameobject",
+              "go": "9c7d898c-429d-4554-891b-7948c5117331"
+            },
+            {
+              "_type": "gameobject",
+              "go": "52c318e4-623f-4852-af52-fd650e7cb9fc"
+            },
+            {
+              "_type": "gameobject",
+              "go": "a1000000-0000-4000-8000-000000000004"
+            },
+            {
+              "_type": "gameobject",
+              "go": "a1000000-0000-4000-8000-000000000005"
+            },
+            {
+              "_type": "gameobject",
+              "go": "a1000000-0000-4000-8000-000000000006"
+            },
+            {
+              "_type": "gameobject",
+              "go": "1b297547-6274-48c0-9c82-a0ffde66bdc1"
+            },
+            {
+              "_type": "gameobject",
+              "go": "36e835b3-442d-4149-9a8a-6ae1611b7d7a"
+            },
+            {
+              "_type": "gameobject",
+              "go": "30c164eb-6bea-4f8f-b01f-6151412e7b14"
+            },
+            {
+              "_type": "gameobject",
+              "go": "f5225d82-7278-4cb3-a245-032aa92c19fd"
+            }
+          ]
+        }
+      ],
+      "Children": []
+    },
+    {
+      "__guid": "a0000000-0000-4000-8000-000000000000",
+      "__version": 2,
+      "Flags": 0,
+      "Name": "Waypoints",
+      "Position": "0,0,0",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkFlags": 0,
+      "NetworkOrphaned": 0,
+      "NetworkTransmit": true,
+      "OwnerTransfer": 1,
+      "Components": [],
+      "Children": [
+        {
+          "__guid": "a1000000-0000-4000-8000-000000000001",
+          "__version": 2,
+          "Flags": 0,
+          "Name": "Waypoint 0",
+          "Position": "1671.96851,69.1457062,51.4542007",
+          "Rotation": "0,0,0,1",
+          "Scale": "1,1,1",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkFlags": 0,
+          "NetworkOrphaned": 0,
+          "NetworkTransmit": true,
+          "OwnerTransfer": 1,
+          "Components": [],
+          "Children": []
+        },
+        {
+          "__guid": "a1000000-0000-4000-8000-000000000002",
+          "__version": 2,
+          "Flags": 0,
+          "Name": "Waypoint 1",
+          "Position": "898.454712,79.5827332,58.9058647",
+          "Rotation": "0,0,0,1",
+          "Scale": "1,1,1",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkFlags": 0,
+          "NetworkOrphaned": 0,
+          "NetworkTransmit": true,
+          "OwnerTransfer": 1,
+          "Components": [],
+          "Children": []
+        },
+        {
+          "__guid": "a1000000-0000-4000-8000-000000000003",
+          "__version": 2,
+          "Flags": 0,
+          "Name": "Waypoint 2",
+          "Position": "-181.897583,39.6737671,434.727173",
+          "Rotation": "0,0,0,1",
+          "Scale": "1,1,1",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkFlags": 0,
+          "NetworkOrphaned": 0,
+          "NetworkTransmit": true,
+          "OwnerTransfer": 1,
+          "Components": [],
+          "Children": []
+        },
+        {
+          "__guid": "4edbc7c8-7dda-497e-859d-ec2573037a65",
+          "__version": 2,
+          "Flags": 0,
+          "Name": "Waypoint 2.1",
+          "Position": "-1728.88831,-157.029358,1013.08264",
+          "Rotation": "0,0,0,1",
+          "Scale": "1,1,1",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkFlags": 0,
+          "NetworkOrphaned": 0,
+          "NetworkTransmit": true,
+          "OwnerTransfer": 1,
+          "Components": [],
+          "Children": []
+        },
+        {
+          "__guid": "9c7d898c-429d-4554-891b-7948c5117331",
+          "__version": 2,
+          "Flags": 0,
+          "Name": "Waypoint 2.2",
+          "Position": "-1827.82458,-1253.74512,1115.51123",
+          "Rotation": "0,0,0,1",
+          "Scale": "1,1,1",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkFlags": 0,
+          "NetworkOrphaned": 0,
+          "NetworkTransmit": true,
+          "OwnerTransfer": 1,
+          "Components": [],
+          "Children": []
+        },
+        {
+          "__guid": "52c318e4-623f-4852-af52-fd650e7cb9fc",
+          "__version": 2,
+          "Flags": 0,
+          "Name": "Waypoint 2.3",
+          "Position": "-634.920593,-2511.85742,583.472046",
+          "Rotation": "0,0,0,1",
+          "Scale": "1,1,1",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkFlags": 0,
+          "NetworkOrphaned": 0,
+          "NetworkTransmit": true,
+          "OwnerTransfer": 1,
+          "Components": [],
+          "Children": []
+        },
+        {
+          "__guid": "a1000000-0000-4000-8000-000000000004",
+          "__version": 2,
+          "Flags": 0,
+          "Name": "Waypoint 3",
+          "Position": "-748.498047,-1487.89697,160.6586",
+          "Rotation": "0,0,0,1",
+          "Scale": "1,1,1",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkFlags": 0,
+          "NetworkOrphaned": 0,
+          "NetworkTransmit": true,
+          "OwnerTransfer": 1,
+          "Components": [],
+          "Children": []
+        },
+        {
+          "__guid": "a1000000-0000-4000-8000-000000000005",
+          "__version": 2,
+          "Flags": 0,
+          "Name": "Waypoint 4",
+          "Position": "-2055.59888,-1989.00793,70.0238419",
+          "Rotation": "0,0,0,1",
+          "Scale": "1,1,1",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkFlags": 0,
+          "NetworkOrphaned": 0,
+          "NetworkTransmit": true,
+          "OwnerTransfer": 1,
+          "Components": [],
+          "Children": []
+        },
+        {
+          "__guid": "a1000000-0000-4000-8000-000000000006",
+          "__version": 2,
+          "Flags": 0,
+          "Name": "Waypoint 5",
+          "Position": "-2058.76392,-2479.44653,-18.9416046",
+          "Rotation": "0,0,0,1",
+          "Scale": "1,1,1",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkFlags": 0,
+          "NetworkOrphaned": 0,
+          "NetworkTransmit": true,
+          "OwnerTransfer": 1,
+          "Components": [],
+          "Children": []
+        },
+        {
+          "__guid": "1b297547-6274-48c0-9c82-a0ffde66bdc1",
+          "__version": 2,
+          "Flags": 0,
+          "Name": "Waypoint 6",
+          "Position": "-2756.40723,-2479.44653,-39.5295715",
+          "Rotation": "0,0,0,1",
+          "Scale": "1,1,1",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkFlags": 0,
+          "NetworkOrphaned": 0,
+          "NetworkTransmit": true,
+          "OwnerTransfer": 1,
+          "Components": [],
+          "Children": []
+        },
+        {
+          "__guid": "36e835b3-442d-4149-9a8a-6ae1611b7d7a",
+          "__version": 2,
+          "Flags": 0,
+          "Name": "Waypoint 7",
+          "Position": "-2801.88867,-1900.20435,-183.835587",
+          "Rotation": "0,0,0,1",
+          "Scale": "1,1,1",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkFlags": 0,
+          "NetworkOrphaned": 0,
+          "NetworkTransmit": true,
+          "OwnerTransfer": 1,
+          "Components": [],
+          "Children": []
+        },
+        {
+          "__guid": "30c164eb-6bea-4f8f-b01f-6151412e7b14",
+          "__version": 2,
+          "Flags": 0,
+          "Name": "Waypoint 8",
+          "Position": "-2037.37256,-589.71875,-209.35759",
+          "Rotation": "0,0,0,1",
+          "Scale": "1,1,1",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkFlags": 0,
+          "NetworkOrphaned": 0,
+          "NetworkTransmit": true,
+          "OwnerTransfer": 1,
+          "Components": [],
+          "Children": []
+        },
+        {
+          "__guid": "f5225d82-7278-4cb3-a245-032aa92c19fd",
+          "__version": 2,
+          "Flags": 0,
+          "Name": "Waypoint 9",
+          "Position": "-1358.47742,-1767.56323,-209.357513",
+          "Rotation": "0,0,0,1",
+          "Scale": "1,1,1",
+          "Tags": "",
+          "Enabled": true,
+          "NetworkMode": 2,
+          "NetworkFlags": 0,
+          "NetworkOrphaned": 0,
+          "NetworkTransmit": true,
+          "OwnerTransfer": 1,
+          "Components": [],
+          "Children": []
+        }
+      ]
+    },
+    {
+      "__guid": "3d4e5f60-7182-493a-bc4d-5e6f708192a3",
+      "__version": 2,
+      "Flags": 0,
+      "Name": "Map",
+      "Position": "0,0,0",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkFlags": 0,
+      "NetworkOrphaned": 0,
+      "NetworkTransmit": true,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "Sandbox.MapInstance",
+          "__guid": "4e5f6071-8293-4a4b-cd5e-6f708192a3b4",
+          "__enabled": true,
+          "Flags": 0,
+          "__version": 1,
+          "EnableCollision": true,
+          "MapName": "facepunch.construct",
+          "NoOrigin": true,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "OnMapLoaded": null,
+          "OnMapUnloaded": null,
+          "UseMapFromLaunch": false
+        }
+      ],
+      "Children": []
+    },
+    {
+      "__guid": "5f607182-93a4-4b5c-de6f-708192a3b4c5",
+      "__version": 2,
+      "Flags": 0,
+      "Name": "Main Camera",
+      "Position": "0,0,0",
+      "Rotation": "0,0,0,1",
+      "Scale": "1,1,1",
+      "Tags": "",
+      "Enabled": true,
+      "NetworkMode": 2,
+      "NetworkFlags": 0,
+      "NetworkOrphaned": 0,
+      "NetworkTransmit": true,
+      "OwnerTransfer": 1,
+      "Components": [
+        {
+          "__type": "Sandbox.CameraComponent",
+          "__guid": "60718293-a4b5-4c6d-ef70-8192a3b4c5d6",
+          "__enabled": true,
+          "Flags": 0,
+          "BackgroundColor": "0.33333,0.46275,0.52157,1",
+          "ClearFlags": "All",
+          "EnablePostProcessing": true,
+          "FieldOfView": 90,
+          "FovAxis": "Vertical",
+          "IsMainCamera": true,
+          "OnComponentDestroy": null,
+          "OnComponentDisabled": null,
+          "OnComponentEnabled": null,
+          "OnComponentFixedUpdate": null,
+          "OnComponentStart": null,
+          "OnComponentUpdate": null,
+          "Orthographic": false,
+          "OrthographicHeight": 1204,
+          "PostProcessAnchor": null,
+          "Priority": 1,
+          "RenderExcludeTags": "",
+          "RenderTags": "",
+          "RenderTexture": null,
+          "TargetEye": "None",
+          "Viewport": "0,0,1,1",
+          "ZFar": 50000,
+          "ZNear": 8
+        }
+      ],
+      "Children": []
+    }
+  ],
+  "SceneProperties": {
+    "NetworkInterpolation": true,
+    "TimeScale": 1,
+    "WantsSystemScene": true,
+    "Metadata": {
+      "Title": "Map Flythrough - Construct",
+      "Description": "Camera fly-through of facepunch.construct for holistic map rendering benchmarking."
+    },
+    "NavMesh": {
+      "Enabled": false,
+      "IncludeStaticBodies": true,
+      "IncludeKeyframedBodies": true,
+      "EditorAutoUpdate": true,
+      "AgentHeight": 64,
+      "AgentRadius": 16,
+      "AgentStepSize": 18,
+      "AgentMaxSlope": 40,
+      "ExcludedBodies": "",
+      "IncludedBodies": "",
+      "DeferGeneration": false,
+      "CustomBounds": false
+    },
+    "GameObjectSystems": {
+      "Sandbox.Clutter.ClutterGridSystem": {
+        "Storage": {
+          "$blob": "f3ee24fe-95de-44b6-9c4a-5562fd284c34"
+        }
+      },
+      "Sandbox.SelectionSetsSystem": {
+        "Data": {
+          "SelectionSets": []
+        }
+      }
+    }
+  },
+  "ResourceVersion": 3,
+  "Title": "Map Flythrough - Construct",
+  "Description": "Camera fly-through of facepunch.construct for holistic map rendering benchmarking.",
+  "__references": [],
+  "__version": 3
+}

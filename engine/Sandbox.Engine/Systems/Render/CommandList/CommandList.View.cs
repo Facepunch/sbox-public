@@ -34,7 +34,7 @@ public sealed unsafe partial class CommandList
 				access.attributes.Set( entry.Token, commandList.GetViewData( entry.ViewId ).ProjectionToView );
 			}
 
-			list.AddEntry( &Execute, new Entry { Token = token, ViewId = value.Id, Object4 = this } );
+			list.AddEntry( &Execute, new Entry { Token = token, ViewId = value.Id, Object4 = this }, StageInputs.None );
 		}
 
 		/// <summary>
@@ -48,7 +48,7 @@ public sealed unsafe partial class CommandList
 				access.attributes.Set( entry.Token, commandList.GetViewData( entry.ViewId ).DepthUvScaleBias );
 			}
 
-			list.AddEntry( &Execute, new Entry { Token = token, ViewId = value.Id, Object4 = this } );
+			list.AddEntry( &Execute, new Entry { Token = token, ViewId = value.Id, Object4 = this }, StageInputs.None );
 		}
 
 		/// <summary>
@@ -62,7 +62,7 @@ public sealed unsafe partial class CommandList
 				access.attributes.Set( entry.Token, commandList.GetViewData( entry.ViewId ).Viewport );
 			}
 
-			list.AddEntry( &Execute, new Entry { Token = token, ViewId = value.Id, Object4 = this } );
+			list.AddEntry( &Execute, new Entry { Token = token, ViewId = value.Id, Object4 = this }, StageInputs.None );
 		}
 
 		/// <summary>
@@ -76,7 +76,7 @@ public sealed unsafe partial class CommandList
 				access.attributes.Set( entry.Token, commandList.GetViewData( entry.ViewId ).DepthRange );
 			}
 
-			list.AddEntry( &Execute, new Entry { Token = token, ViewId = value.Id, Object4 = this } );
+			list.AddEntry( &Execute, new Entry { Token = token, ViewId = value.Id, Object4 = this }, StageInputs.None );
 		}
 
 		/// <summary>
@@ -90,7 +90,7 @@ public sealed unsafe partial class CommandList
 				access.attributes.Set( entry.Token, commandList.GetViewData( entry.ViewId ).IsValid );
 			}
 
-			list.AddEntry( &Execute, new Entry { Token = token, ViewId = value.Id, Object4 = this } );
+			list.AddEntry( &Execute, new Entry { Token = token, ViewId = value.Id, Object4 = this }, StageInputs.None );
 		}
 	}
 }

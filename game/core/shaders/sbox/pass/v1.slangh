@@ -1,0 +1,12 @@
+// import sbox.pass.v1: what every graphics pass sees (docs/reference/borealis-standalone-modules.md). The compiler includes it in
+// place of the import (PassSyntax), with the mesh types (VertexInput, PixelInput, ProcessVertex, FinalizeVertex) or the UI
+// ones (UiInput) where the module names them; a module never includes it itself.
+#ifndef SBOX_PASS_V1_SLANGH
+#define SBOX_PASS_V1_SLANGH
+
+#include "sbox/system.slangh"
+#include "sbox/view.slangh"
+#include "sbox/math.slangh"
+#include "sbox/shared_names.slangh"
+
+#endif

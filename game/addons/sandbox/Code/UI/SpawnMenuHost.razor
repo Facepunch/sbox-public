@@ -11,7 +11,6 @@
         <div class="menu-slide">
             <PanelSwitcher @ref="PanelSwitcher"></PanelSwitcher>
         </div>
-        <div class="modal-layer" @ref="modalLayer"></div>
     </div>
 
 </root>
@@ -28,12 +27,6 @@
     public static bool IsOpen { get; private set; }
 
     PanelSwitcher PanelSwitcher = default;
-    Sandbox.UI.Panel modalLayer = default;
-
-    /// <summary>
-    /// Where <see cref="UIModal"/> windows go. They are inside the menu, so it stays up while one has focus.
-    /// </summary>
-    public static Sandbox.UI.Panel ModalLayer => Game.ActiveScene?.Get<SpawnMenuHost>()?.modalLayer;
 
     protected override void OnTreeFirstBuilt()
     {
@@ -43,15 +36,15 @@
         var root = Panel.FindRootPanel();
         root?.StyleSheet.Load( "/UI/Tooltip.scss" );
         root?.StyleSheet.Load( "/UI/ContextMenu.scss" );
-        root?.StyleSheet.Load( "/UI/Widgets/UIDropdownList.cs.scss" );
+        root?.StyleSheet.Load( "/UI/Widgets/Dropdown.scss" );
     }
 
     protected override void OnUpdate()
     {
         _selectedObjects.RemoveWhere( o => !o.IsValid() );
-        UpdateSelectionOutline();
         Panel?.FindRootPanel()?.SetClass( "sandbox-light", GamePreferences.Theme == InterfaceTheme.Light );
         UpdateSpawnMenuState();
+        UpdateSelectionOutline();
         ScanForNewModes();
 
         base.OnUpdate();
@@ -66,11 +59,27 @@
         for ( int i = 0; layer.ChildrenCount > i; i++ )
         {
             var child = layer.GetChild( i );
-            if ( child is IKeepsMenuOpen { KeepsMenuOpen: true } && child.IsValid() && !child.IsDeleting )
+            if ( !child.IsValid() || child.IsDeleting ) continue;
+
+            if ( child is IKeepsMenuOpen { KeepsMenuOpen: true } )
                 return true;
         }
 
         return false;
+    }
+
+    readonly List<IKeepsMenuOpen> _keepers = new();
+
+    internal static void KeepOpen( IKeepsMenuOpen keeper )
+    {
+        if ( Game.ActiveScene?.Get<SpawnMenuHost>() is { } host && !host._keepers.Contains( keeper ) )
+            host._keepers.Add( keeper );
+    }
+
+    bool IsHeldOpenByKeeper()
+    {
+        _keepers.RemoveAll( static keeper => !keeper.KeepsMenuOpen || keeper is Panel panel && (!panel.IsValid || panel.IsDeleting) );
+        return _keepers.Count > 0;
     }
 
     // when toggle key is enabled from settings
@@ -79,10 +88,61 @@
     readonly HashSet<GameObject> _selectedObjects = new();
     internal IReadOnlyCollection<GameObject> SelectedObjects => _selectedObjects;
     HighlightOutline _selectionOutline;
+    HighlightOutline _hoverOutline;
+    internal HighlightOutline HoverOutline => _hoverOutline ??= ObjectHighlight.Create( GameObject );
+    bool _offeredEditHint;
+
+    PipOverlay _pipOverlay;
+    internal GameObject HoveredPip => _pipOverlay?.HoveredTarget;
+    internal bool TryActivateHoveredPip() => _pipOverlay?.TryActivateHovered() == true;
+    internal bool IsScrubbing => _pipOverlay?.IsScrubbing == true;
+    internal Guid PendingMidPipId { get; set; }
+    internal PipWireMarker SelectedMarker
+    {
+        get => field.IsValid() ? field : null;
+        set
+        {
+            if ( field == value ) return;
+            if ( field.IsValid() ) field.SetSelected( false );
+            field = value;
+            field?.SetSelected( true );
+        }
+    }
+    internal bool InspectingSelection { get; set; }
+
+    static bool IsDrivingWithMenuClosed => !IsOpen && Player.FindLocalPlayer() is { } player && (player.IsDriving || player.IsDriveHolding);
+
+    protected override void OnPreRender()
+    {
+        base.OnPreRender();
+
+        // The player camera finishes moving after OnUpdate. Project and pick pips with this frame's view.
+        var context = IsOpen ? GetActiveMode() as ContextMenuHost : null;
+        if ( (context is null && (IsOpen || InspectCursor.ActiveSelectTool is null || IsDrivingWithMenuClosed)) || !Panel.IsValid() || !Scene.Camera.IsValid() )
+        {
+            _hoverOutline.Hide();
+            _pipOverlay?.Delete( true );
+            _pipOverlay = null;
+            return;
+        }
+
+        _pipOverlay ??= new PipOverlay( this );
+        _pipOverlay.Parent = context?.Inspector ?? Panel;
+        _pipOverlay.UpdatePips( context );
+
+        var hovered = HoveredPip;
+        if ( !hovered.IsValid() || _selectedObjects.Contains( hovered ) )
+        {
+            _hoverOutline.Hide();
+            return;
+        }
+
+        HoverOutline.Show( hovered, HighlightStyle.Hovered );
+    }
 
     void UpdateSelectionOutline()
     {
-        if ( _selectedObjects.Count == 0 || InspectCursor.ActiveSelectTool is null )
+        if ( _selectedObjects.Count == 0 || (InspectCursor.ActiveSelectTool is null && !InspectCursor.IsOpen) || IsDrivingWithMenuClosed )
         {
             _selectionOutline.Hide();
             return;
@@ -94,6 +154,10 @@
 
     protected override void OnDisabled()
     {
+        _pipOverlay?.Delete( true );
+        _pipOverlay = null;
+        _hoverOutline?.Destroy();
+        _hoverOutline = null;
         _selectionOutline?.Destroy();
         _selectionOutline = null;
         base.OnDisabled();
@@ -101,11 +165,40 @@
 
     internal void SelectObject( GameObject target )
     {
+        PendingMidPipId = Guid.Empty;
+        SelectedMarker = null;
         if ( !Input.Down( "run" ) || !target.IsValid() )
             _selectedObjects.Clear();
 
-        if ( target.IsValid() )
-            _selectedObjects.Add( target );
+        if ( !target.IsValid() ) return;
+
+        _selectedObjects.Add( target );
+        InspectingSelection = true;
+
+        if ( !IsOpen && !_offeredEditHint && Hints.ShowHints )
+        {
+            _offeredEditHint = true;
+            Hints.Current.Cancel( "openinspectmenu" );
+            Hints.Current.Queue( "editselection", "edit", 0 );
+        }
+
+        if ( ToolsMenu?.TabBar.Tabs.FirstOrDefault( tab => tab.UserData is ToolsTab ) is { } toolsTab )
+            ToolsMenu.TabBar.SelectTab( toolsTab );
+    }
+
+    internal void SelectMidPip( PipWireMarker marker, bool inspect = false )
+    {
+        PendingMidPipId = Guid.Empty;
+        SelectedMarker = marker;
+        InspectingSelection = true;
+        if ( inspect && !IsOpen && !marker.HasScrubs && marker.GetProperties().Count > 0 )
+        {
+            stickOpen = true;
+            SwitchMode( "ContextMenuHost", false );
+        }
+
+        if ( ToolsMenu?.TabBar.Tabs.FirstOrDefault( tab => tab.UserData is ToolsTab ) is { } toolsTab )
+            ToolsMenu.TabBar.SelectTab( toolsTab );
     }
 
     bool IsPinned => stickOpen || toggledKey is not null;
@@ -143,7 +236,8 @@
         if ( pressed is not null )
             stickOpen = false;
 
-        bool state = IsPinned || held || IsHeldOpenByPopup();
+        var heldByKeeper = IsHeldOpenByKeeper();
+        bool state = IsPinned || held || IsHeldOpenByPopup() || (lastState && heldByKeeper);
 
         if ( ToolsMenu.IsValid() )
             ToolsMenu.SetPinned( IsPinned );
@@ -156,14 +250,9 @@
             // closed
             if (!state)
             {
+                InspectingSelection = false;
                 SetClass( "switching-modes", false );
                 Popup.CloseAll();
-
-                if ( modalLayer.IsValid() )
-                {
-                    foreach ( var modal in modalLayer.Children.OfType<UIModal>().ToList() )
-                        modal.Close();
-                }
             }
 
             // opened
@@ -176,6 +265,7 @@
                 if (Input.Pressed("inspectmenu"))
                 {
                     Hints.Current.Cancel("openinspectmenu");
+                    Hints.Current.Cancel( "editselection" );
                     SwitchMode("ContextMenuHost", false);
                 }
 

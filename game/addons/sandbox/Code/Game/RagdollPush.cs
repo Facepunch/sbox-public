@@ -5,19 +5,44 @@ public static class RagdollPush
 {
 	const float MeleeKnockback = 200f;
 
-	public static Vector3 GetVelocity( in DamageInfo damage, GameObject victim, float explosionMin, float explosionMax, out float propMass )
+	internal enum Kind { Velocity, Hit, Bullet, Blast }
+
+	internal readonly record struct Motion( Kind Mode, Vector3 Vector, Vector3 Point, int Bone, float PropMass = 0 )
+	{
+		public void ApplyTo( ModelPhysics physics )
+		{
+			switch ( Mode )
+			{
+				case Kind.Bullet: ApplyBullet( physics, Vector, Bone ); break;
+				case Kind.Hit: ApplyHit( physics, Vector, Point, Bone ); break;
+				case Kind.Velocity: Apply( physics, Vector, Point, PropMass ); break;
+				case Kind.Blast: if ( physics.IsValid() && physics.Mass > 0 ) Apply( physics, Vector / physics.Mass, Point ); break;
+			}
+		}
+	}
+
+	internal static Motion FromDamage( DamageInfo damage, GameObject victim )
+	{
+		if ( damage.ImpulseOnDeath is { } volley )
+			return new( Kind.Bullet, volley.Impulse, default, volley.Bone );
+
+		// A blast pushes a corpse as it would have pushed the body
+		if ( damage.Tags.Contains( DamageTags.Explosion ) && damage.Impulse is { } blast )
+			return new( Kind.Blast, blast, damage.Origin, -1 );
+
+		var bone = damage.Hitbox?.Bone?.Index ?? -1;
+		var bullet = damage.Tags.Contains( DamageTags.Bullet ) || damage.Tags.Contains( "buckshot" );
+		if ( damage.Impulse is { } impulse )
+			return new( bullet ? Kind.Bullet : Kind.Hit, impulse, damage.Position, bone );
+
+		var velocity = GetVelocity( damage, victim, out var propMass );
+		return new( Kind.Velocity, velocity, damage.Origin, -1, propMass );
+	}
+
+	public static Vector3 GetVelocity( in DamageInfo damage, GameObject victim, out float propMass )
 	{
 		propMass = 0;
 		var position = victim.WorldPosition;
-
-		if ( damage.Tags.Contains( DamageTags.Explosion ) && damage.Origin != Vector3.Zero )
-		{
-			var dist = (position - damage.Origin).Length;
-			var strength = MathX.Remap( dist, 0, 512, explosionMin, explosionMax, true );
-			var dir = ((position - damage.Origin).Normal + Vector3.Up).Normal;
-
-			return dir * strength;
-		}
 
 		if ( damage.Tags.Contains( DamageTags.Impact ) && damage.Attacker?.GetComponent<Rigidbody>() is { } prop )
 		{
@@ -56,26 +81,79 @@ public static class RagdollPush
 		return attacker.GetComponent<Rigidbody>()?.Velocity ?? Vector3.Zero;
 	}
 
+	static void ApplyBullet( ModelPhysics physics, Vector3 impulse, int hitBone )
+	{
+		if ( !physics.IsValid() || impulse == Vector3.Zero ) return;
+		var bodies = physics.Bodies;
+		if ( bodies.Count == 0 || physics.Model is null ) return;
+		// A hitbox bone may have no rigidbody. Walk up to its nearest physics ancestor.
+		var bones = physics.Model.Bones.AllBones;
+		Rigidbody struck = null;
+		for ( int bone = hitBone; bone >= 0 && bone < bones.Count; bone = bones[bone].Parent?.Index ?? -1 )
+		{
+			struck = bodies.FirstOrDefault( part => part.Bone == bone ).Component;
+			if ( struck.IsValid() ) break;
+		}
+
+		// A trace against the NPC hull has no studio hitbox. Source defaults its force bone to zero.
+		if ( !struck.IsValid() ) struck = bodies.FirstOrDefault().Component;
+		if ( !struck.IsValid() ) return;
+
+		// Source gives the struck body the full impulse, then shares a mass-weighted push with the other bodies.
+		struck.ApplyImpulse( impulse );
+		var point = struck.WorldPosition;
+		if ( point == Vector3.Zero ) return;
+
+		var mass = MathF.Max( 1, physics.Mass );
+		foreach ( var part in bodies )
+		{
+			var body = part.Component;
+			if ( body.IsValid() && body != struck )
+				body.ApplyImpulseAt( point, impulse * (body.Mass / mass) );
+		}
+	}
+
+	static void ApplyHit( ModelPhysics physics, Vector3 impulse, Vector3 position, int bone )
+	{
+		if ( !physics.IsValid() || impulse == Vector3.Zero ) return;
+		Rigidbody closest = null;
+		float distance = float.MaxValue;
+		foreach ( var body in physics.Bodies )
+		{
+			if ( !body.Component.IsValid() ) continue;
+			if ( bone >= 0 && body.Bone == bone )
+			{
+				closest = body.Component;
+				break;
+			}
+
+			var d = body.Component.WorldPosition.DistanceSquared( position );
+			if ( d >= distance ) continue;
+			closest = body.Component;
+			distance = d;
+		}
+
+		closest?.ApplyImpulseAt( position, impulse );
+	}
+
 	public static void Apply( ModelPhysics physics, Vector3 velocity, Vector3 origin, float propMass = 0 )
 	{
 		if ( !physics.IsValid() ) return;
 
 		if ( propMass > 0 )
-		{
-			var ragdollMass = physics.Bodies.Sum( x => x.Component.IsValid() ? x.Component.Mass : 0 );
-			velocity *= propMass / (propMass + ragdollMass);
-		}
+			velocity *= propMass / (propMass + physics.Mass);
 
 		if ( velocity.Length < 1 ) return;
 
+		var center = physics.MassCenter;
+
+		// Thrown whole, tumbling as if pushed on the side facing the blast. Physics impacts have no origin.
+		var spin = origin == Vector3.Zero ? Vector3.Zero : (origin - center).Normal.Cross( velocity ) / 200f;
+
 		foreach ( var body in physics.Bodies )
 		{
-			var rb = body.Component;
-			if ( !rb.IsValid() ) continue;
-
-			// physics impacts have no origin
-			var direction = origin == Vector3.Zero ? velocity.Normal : Vector3.Direction( origin, rb.WorldPosition );
-			rb.ApplyImpulse( direction * velocity.Length * rb.Mass );
+			if ( body.Component is { IsValid: true } rb )
+				rb.ApplyImpulse( (velocity + spin.Cross( rb.WorldPosition - center )) * rb.Mass );
 		}
 	}
 

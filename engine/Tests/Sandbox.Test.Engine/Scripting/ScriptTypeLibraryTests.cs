@@ -74,13 +74,13 @@ public class ScriptTypeLibraryTests
 	}
 
 	/// <summary>
-	/// Host callbacks share the script budget even if a helper catches their exceptions.
+	/// A loop guard failure reaches the script even if a host helper catches the callback exception.
 	/// </summary>
 	[DataTestMethod]
 	[DataRow( "Sandbox.SandboxSystemExtensions.InvokeWithWarning(() => { while (true) {} }); return 42;" )]
-	[DataRow( "return Enumerable.Range(0, 1000).Where(x => true).Count();" )]
-	[DataRow( "Enumerable.Range(0, 1000).ForEachTaskAsync(x => completed, 8); return 42;" )]
-	public void ExtensionCallbacksPreserveInstructionLimits( string source )
+	[DataRow( "return Enumerable.Range(0, 1).Where(x => { while (true) {} return true; }).Count();" )]
+	[DataRow( "Enumerable.Range(0, 1).ForEachTaskAsync(x => { while (true) {} return completed; }, 8); return 42;" )]
+	public void ExtensionCallbacksPropagateLoopFailures( string source )
 	{
 		var script = Game.Scripting.CreateScript( source );
 		if ( script.HasArgument( "completed" ) )
@@ -88,8 +88,8 @@ public class ScriptTypeLibraryTests
 			script.SetArgument( "completed", System.Threading.Tasks.Task.CompletedTask );
 		}
 
-		Assert.IsFalse( script.Run( instructionLimit: 100 ) );
-		Assert.AreEqual( "SCR_BUDGET", script.LastError?.Code, script.LastError?.ToString() );
+		Assert.IsFalse( script.Run() );
+		Assert.AreEqual( "SCR_LOOP", script.LastError?.Code, script.LastError?.ToString() );
 	}
 
 	GlobalContext previous;

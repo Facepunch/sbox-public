@@ -1,6 +1,6 @@
-﻿native enum QPainter::RenderHint is Editor.RenderHints;
+﻿native enum QPainter::RenderHint as Editor.RenderHints;
 
-native enum QGraphicsView::DragMode is Editor.GraphicsView.DragTypes;
+native enum QGraphicsView::DragMode as Editor.GraphicsView.DragTypes;
 
 native class QGraphicsView as Native.QGraphicsView : QFrame
 {
@@ -28,7 +28,7 @@ native class QGraphicsView as Native.QGraphicsView : QFrame
 	ScrollbarMode verticalScrollBarPolicy();
 	void setVerticalScrollBarPolicy( ScrollbarMode m );
 
-	ViewportAnchorType transformationAnchor() const;
+	ViewportAnchorType transformationAnchor();
     void setTransformationAnchor(ViewportAnchorType anchor);
 
 	QPointF mapToScene( QPoint pos );

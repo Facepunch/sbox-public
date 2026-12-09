@@ -84,8 +84,14 @@ internal partial class NetworkSystem
 	/// Start the handshaking process with the specified client <see cref="Connection"/>.
 	/// </summary>
 	/// <param name="channel"></param>
-	void StartHandshake( Connection channel )
+	internal void StartHandshake( Connection channel )
 	{
+		RemoveFromJoinBarriers( channel );
+		_pendingResyncs.Remove( channel.Id );
+		_deferredResyncs.Remove( channel.Id );
+		_joinResyncs.Remove( channel.Id );
+		_activateAfterLoad.Remove( channel.Id );
+		(GameSystem as SceneNetworkSystem)?.PendingSceneLoads.Remove( channel.Id );
 		channel.HandshakeId = Guid.NewGuid();
 		var gameWorkshopId = Application.GamePackage is { InstallsFromWorkshop: true } game ? game.WorkshopId : 0;
 
@@ -98,7 +104,7 @@ internal partial class NetworkSystem
 			EngineVersion = 234,
 			GamePackage = Application.GamePackage?.GetVersionedIdent() ?? Application.GameIdent ?? "",
 			GameWorkshopId = gameWorkshopId,
-			GameWorkshopVersion = gameWorkshopId != 0 ? Workshop.GetInstalledVersion( gameWorkshopId ) : 0,
+			GameWorkshopVersion = gameWorkshopId != 0 ? Storage.GetInstalledVersion( gameWorkshopId ) : 0,
 			Map = Application.Map?.Text,
 			Host = new ChannelInfo { Id = Connection.Local.Id },
 			HostSteamId = Connection.Local.SteamId,
@@ -124,7 +130,13 @@ internal partial class NetworkSystem
 		if ( host is null )
 			return;
 
-		Connection.Local.State = Connection.ChannelState.Unconnected;
+		// Invalidate outstanding work immediately. The next ServerInfo supplies a new ID.
+		ClearEarlyMessages();
+		_joinStage = JoinStage.AwaitingSnapshot;
+		var local = Connection.Local;
+		local.HandshakeId = Guid.Empty;
+		local.State = Connection.ChannelState.Unconnected;
+		_activated = false;
 		host.SendMessage( new RestartHandshakeMsg() );
 	}
 
@@ -163,6 +175,8 @@ internal partial class NetworkSystem
 		var known = _connections.Remove( source );
 		_pendingLeaveAcks.Remove( source.Id );
 		_pendingResyncs.Remove( source.Id );
+		_joinResyncs.Remove( source.Id );
+		_activateAfterLoad.Remove( source.Id );
 
 		// The server channel of a star topology client
 		if ( Connection == source )
@@ -195,6 +209,9 @@ internal partial class NetworkSystem
 
 		ConnectionInfo.Remove( source.Id );
 		OnConnectionInfoUpdated();
+
+		// After the game has handled them leaving, so a snapshot this lets go has that in it
+		RemoveFromJoinBarriers( source );
 	}
 
 	/// <summary>

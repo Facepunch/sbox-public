@@ -60,36 +60,31 @@
                         {
                             <div class="game-art" style="background-image: url( @partyArt );"></div>
                         }
-                        <div class="party-main">
-                            @* What it is up top - whose, how big, what they're doing - so however many are in it, none of that moves *@
-                            <div class="party-info">
-                                @* Whose it is and what they're up to, in one line - "howie's party · Sandbox · Joinable" *@
-                                <div class="party-title">
-                                    <label class="party-name">@party.Title</label>
-                                    <label class="sep">·</label>
-                                    <label class="game">@party.Game</label>
-                                    @if ( party.Joinable is not null )
-                                    {
-                                        <label class="sep">·</label>
-                                        <label class="state">#menu.friends.joinable</label>
-                                    }
-                                </div>
-                            </div>
+                        @* Who's in it on the left, overlapping - matching a friend row's 42px height *@
+                        @{
+                            var faces = PartyFaces( party );
+                            var more = party.Size - faces.Count;
+                        }
 
-                            @* Who's in it underneath - as many faces as fit, then how many more *@
-                            @{
-                                var faces = PartyFaces( party );
-                                var more = party.Size - faces.Count;
+                        <div class="party-avatars">
+                            @foreach ( var member in faces )
+                            {
+                                <div class="avatar @(Searching && IsSearchMatch( member ) ? "match" : "")" tooltip="@member.Name" style="background-image: url( avatar:@member.Id )" onmousedown=@( ( e ) => ShowPopup( e, member ) ) />
                             }
+                            @if ( more > 0 )
+                            {
+                                <label class="more" tooltip="@MoreTooltip( party, faces )">+@more</label>
+                            }
+                        </div>
 
-                            <div class="party-avatars">
-                                @foreach ( var member in faces )
+                        <div class="party-info">
+                            <label class="party-name">@party.Title</label>
+                            <div class="party-status">
+                                <label class="game">@party.Game</label>
+                                @if ( party.Joinable is not null )
                                 {
-                                    <div class="avatar @(Searching && IsSearchMatch( member ) ? "match" : "")" tooltip="@member.Name" style="background-image: url( avatar:@member.Id )" onmousedown=@( ( e ) => ShowPopup( e, member ) ) />
-                                }
-                                @if ( more > 0 )
-                                {
-                                    <label class="more" tooltip="@MoreTooltip( party, faces )">+@more</label>
+                                    <label class="sep">·</label>
+                                    <label class="state">#menu.friends.joinable</label>
                                 }
                             </div>
                         </div>
@@ -98,6 +93,17 @@
                         @if ( party.Joinable is { } host )
                         {
                             <div class="action join" tooltip="#menu.common.join" onmousedown=@( ( e ) => Join( e, host ) )><icon>play_arrow</icon></div>
+                        }
+                        else if ( CanRequestJoinParty( party ) )
+                        {
+                            @if ( MenuUtility.PendingPartyJoinRequestId == party.PartyId )
+                            {
+                                <div class="invite pending" tooltip="#menu.friends.join_request_sent" onmousedown=@( ( e ) => e.StopPropagation() )><icon>hourglass_top</icon></div>
+                            }
+                            else
+                            {
+                                <div class="invite" tooltip="#menu.friends.request_to_join_party" onmousedown=@( ( e ) => RequestJoinParty( e, party ) )><icon>group_add</icon></div>
+                            }
                         }
                     </div>
                 }
@@ -156,20 +162,21 @@
     /// <summary>
     /// A party one or more of our friends are in, grouped by their shared party_id.
     /// </summary>
-    record PartyGroup( string Title, int Size, int Max, List<FriendRow> Members, string Game, FriendRow Joinable, bool IsMine )
+    record PartyGroup( ulong PartyId, ulong OwnerId, string Title, int Size, int Max, List<FriendRow> Members, string Game, FriendRow Joinable, bool IsMine )
     {
         // By who's in it, not which list they're in - so a refresh that changes nothing leaves the card alone
         public virtual bool Equals( PartyGroup other ) => other is not null
+            && PartyId == other.PartyId && OwnerId == other.OwnerId
             && Title == other.Title && Size == other.Size && Max == other.Max && Game == other.Game
             && Joinable == other.Joinable && IsMine == other.IsMine && Members.SequenceEqual( other.Members );
 
-        public override int GetHashCode() => HashCode.Combine( Title, Size, Max, Game, IsMine, Members.Count );
+        public override int GetHashCode() => HashCode.Combine( PartyId, OwnerId, Title, Size, Max, Game, IsMine, Members.Count );
     }
 
     /// <summary>
-    /// Most faces a party card shows before the rest become "+N" - what fits across the rail.
+    /// Most faces a party card shows before the rest become "+N" - compact overlapping stack.
     /// </summary>
-    const int MaxPartyFaces = 8;
+    const int MaxPartyFaces = 4;
 
     /// <summary>
     /// The friends to show faces for - whoever you searched for first, so they're never the ones cut off.
@@ -218,7 +225,7 @@
     /// stylesheet to match.
     /// </summary>
     const float HeadHeight = 36f;
-    const float PartyHeight = 76f;
+    const float PartyHeight = FriendHeight;
     const float FriendHeight = 42f;
 
     static float BaseHeight( object item ) => item switch
@@ -350,7 +357,7 @@
 
         // Cells on screen show some things that aren't in their items - who's got an invite pending,
         // who matched the search - so re-render them when those change
-        var cellHash = HashCode.Combine( PartyInvites.Hash, Search );
+        var cellHash = HashCode.Combine( PartyInvites.Hash, Search, MenuUtility.PendingPartyJoinRequestId );
         if ( cellHash != _cellHash )
         {
             _cellHash = cellHash;
@@ -524,6 +531,9 @@
             var isMine = group.Id == myParty;
             var host = rows.FirstOrDefault( x => x.Joinable );
 
+            var ownerId = RailPresence.Get( first, "party_owner" ).ToULong( 0 );
+            ulong.TryParse( group.Id, out var partyId );
+
             if ( isMine )
             {
                 // Our own party - we're in the lobby, so we know everyone in it, friend or not
@@ -532,7 +542,6 @@
             else
             {
                 // A friend shares their whole roster, so non-friends get faces and profile cards too.
-                var ownerId = RailPresence.Get( first, "party_owner" ).ToULong( 0 );
                 var roster = members.SelectMany( RailPresence.MembersOf ).Select( x => x.Id );
                 rows = FriendPartyGrouping.MemberIds( members.Select( x => x.Id ), roster, ownerId )
                     .Select( x => ToRow( new Friend( x ) ) ).ToList();
@@ -541,6 +550,8 @@
             size = Math.Max( size, rows.Count );
 
             parties.Add( new PartyGroup(
+                PartyId: partyId,
+                OwnerId: ownerId,
                 Title: isMine ? "#menu.home.your_party" : PartyTitle( first ),
                 Size: size,
                 Max: RailPresence.Get( first, "party_max" ).ToInt( PartyDeck.MAX_MEMBERS ),
@@ -689,6 +700,18 @@
 
         // Makes the party if there isn't one, and doesn't bother anyone real while it's mocked
         _ = PartyInvites.Invite( row.Id );
+    }
+
+    static bool CanRequestJoinParty( PartyGroup party ) =>
+        party.Joinable is null && RailPresence.CanRequestJoinParty( party.PartyId, party.OwnerId, party.Size, party.Max, party.IsMine );
+
+    void RequestJoinParty( PanelEvent e, PartyGroup party )
+    {
+        e.StopPropagation();
+        if ( !CanRequestJoinParty( party ) || MenuUtility.PendingPartyJoinRequestId == party.PartyId ) return;
+
+        Sound.Play( "ui.button.press" );
+        MenuUtility.RequestJoinParty( party.PartyId, party.OwnerId );
     }
 
     void Join( PanelEvent e, FriendRow row )

@@ -1,11 +1,11 @@
 
-native enum TextureDecodingFlags_t is NativeEngine.TextureDecodingFlags;
-native enum ImageFormat is Sandbox.ImageFormat;
-native enum RuntimeTextureSpecificationFlags_t is NativeEngine.RuntimeTextureSpecificationFlags;
-native enum RenderMultisampleType_t is NativeEngine.RenderMultisampleType;
-native enum TextureUsage_t is NativeEngine.TextureUsage;
-native enum TextureScope_t is NativeEngine.TextureScope;
-native enum TextureOnDiskCompressionType_t is NativeEngine.TextureOnDiskCompressionType;
-native enum RenderSystemAssetFileLoadMode_t is NativeEngine.RenderSystemAssetFileLoadMode;
-native enum ColorFormat_t is NativeEngine.ColorFormat;
-native enum SwapChainBuffer_t is NativeEngine.SwapChainBuffer;
+native enum TextureDecodingFlags_t as NativeEngine.TextureDecodingFlags;
+native enum ImageFormat as Sandbox.ImageFormat;
+native enum RuntimeTextureSpecificationFlags_t as NativeEngine.RuntimeTextureSpecificationFlags;
+native enum RenderMultisampleType_t as NativeEngine.RenderMultisampleType;
+native enum TextureUsage_t as NativeEngine.TextureUsage;
+native enum TextureScope_t as NativeEngine.TextureScope;
+native enum TextureOnDiskCompressionType_t as NativeEngine.TextureOnDiskCompressionType;
+native enum RenderSystemAssetFileLoadMode_t as NativeEngine.RenderSystemAssetFileLoadMode;
+native enum ColorFormat_t as NativeEngine.ColorFormat;
+native enum SwapChainBuffer_t as NativeEngine.SwapChainBuffer;

@@ -19,7 +19,11 @@ public partial class BaseCombatWeapon
 		Vector3 Position,
 		Vector3 Direction,
 		GameObject HitObject,
-		TagSet Tags );
+		TagSet Tags )
+	{
+		/// <summary>Model bone hit on the shooter’s trace. A hull hit has no bone.</summary>
+		public int? Bone { get; init; }
+	}
 
 	/// <summary>
 	/// An owning client's report of one trigger pull - every pellet that hit something, and the
@@ -53,7 +57,7 @@ public partial class BaseCombatWeapon
 			return false;
 
 		// Resolve the hitbox tags here - the host can't reconstruct the hitbox from a claim.
-		pellet = new PelletClaim( tr.StartPosition, tr.HitPosition, tr.Direction, tr.GameObject, MergeHitboxTags( tr, tags, hitboxTags ) ?? new TagSet() );
+		pellet = new PelletClaim( tr.StartPosition, tr.HitPosition, tr.Direction, tr.GameObject, MergeHitboxTags( tr, tags, hitboxTags ) ?? new TagSet() ) { Bone = tr.Hitbox?.Bone?.Index };
 		return true;
 	}
 
@@ -80,24 +84,17 @@ public partial class BaseCombatWeapon
 		if ( !OnValidateShotClaim( claim ) )
 			return;
 
+		// Resolve the owner's pellet reports through the same volley path as host traces.
+		var volley = new MultiDamage();
 		foreach ( var pellet in claim.Pellets )
 		{
-			if ( !pellet.HitObject.IsValid() )
+			if ( !pellet.HitObject.IsValid() || !pellet.Origin.IsFinite || !pellet.Position.IsFinite || !pellet.Direction.IsFinite )
 				continue;
 
-			if ( !pellet.Origin.IsFinite )
-				continue;
-
-			if ( !pellet.Position.IsFinite )
-				continue;
-
-			if ( !pellet.Direction.IsFinite )
-				continue;
-
-			// Normalized so a huge-but-finite claimed direction can't multiply the impulse past any
-			// force clamp a validator applies.
-			ApplyBulletDamage( pellet.HitObject, pellet.Origin, pellet.Position, pellet.Direction.Normal, claim.Damage, HitForce( pellet.HitObject, claim.Force ), Attacker, GameObject, pellet.Tags );
+			volley.Dispatch( new( pellet, pellet.Direction.Normal * HitForce( pellet.HitObject, claim.Force ) ), claim.Damage, Attacker, GameObject );
 		}
+
+		volley.Apply();
 	}
 
 	/// <summary>

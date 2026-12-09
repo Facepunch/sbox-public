@@ -126,6 +126,14 @@ public partial class SceneViewportWidget : Widget
 		}
 	}
 
+	protected override void OnResize()
+	{
+		base.OnResize();
+
+		if ( SceneView.IsValid() && SceneView.GetGameTarget() == this )
+			SceneView.OnGameViewResized();
+	}
+
 	protected override void OnFocus( FocusChangeReason reason )
 	{
 		base.OnFocus( reason );
@@ -345,7 +353,7 @@ public partial class SceneViewportWidget : Widget
 		}
 
 		_activeCamera.DebugMode = State.RenderMode;
-		_activeCamera.WireframeMode = State.WireframeMode;
+		_activeCamera.WireframeMode = State.WireframeMode || Use2DWireframe;
 		_activeCamera.CustomSize = Renderer.Size * DpiScale;
 		_activeCamera.RenderExcludeTags.Set( "editor_mesh", Use2DWireframe );
 		_activeCamera.RenderExcludeTags.Set( "editor_wireframe", !Use2DWireframe );
@@ -752,8 +760,6 @@ public partial class SceneViewportWidget : Widget
 
 		DrawCameraSpeedOverlay();
 		DrawOrientationGizmo();
-
-		Overlay?.Update();
 	}
 
 	/// <summary>
@@ -840,7 +846,7 @@ public partial class SceneViewportWidget : Widget
 
 			Gizmo.Draw.ScreenRect( rect, Color.Transparent, default, Gizmo.Draw.Color, new Vector4( 2 ) );
 
-			var height = rect.Height * Math.Clamp( (EditorPreferences.CameraSpeed - 0.25f) / (100f - 0.25f), 0, 1 );
+			var height = rect.Height * EditorPreferences.CameraSpeed.LerpInverse( 0.25f, 100f );
 			rect.Position = rect.Position.WithY( rect.Position.y + rect.Height - height );
 			rect.Height = height;
 			rect = rect.Shrink( 2 );

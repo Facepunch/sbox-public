@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using static Facepunch.Constants;
 
@@ -6,69 +6,28 @@ namespace Facepunch.Steps;
 
 internal class BuildAddons
 {
-	internal ExitCode Run()
+	internal ExitCode Run( bool seedOnly )
 	{
 		try
 		{
 			string rootDir = Directory.GetCurrentDirectory();
 			string gameDir = Path.Combine( rootDir, "game" );
 
-			Log.Info( "Step 1: Generate solution" );
+			if ( !seedOnly && !BuildSolution( gameDir ) ) return ExitCode.Failure;
 
-			string sboxDevPath = Path.Combine( gameDir, "sbox-dev.exe" );
-			if ( !File.Exists( sboxDevPath ) )
+			Log.Info( "Seeding the bundled addon cache" );
+
+			string projectBuildPath = Path.Combine( gameDir, "bin", "managed", "ProjectBuild" + (OperatingSystem.IsWindows() ? ".exe" : "") );
+			if ( !File.Exists( projectBuildPath ) )
 			{
-				Log.Error( $"Error: sbox-dev.exe not found at {sboxDevPath}" );
+				Log.Error( $"Error: ProjectBuild not found at {projectBuildPath}" );
 				return ExitCode.Failure;
 			}
 
-			bool gameTestSuccess = Utility.RunProcess(
-				sboxDevPath,
-				"-generatesolution",
-				gameDir
-			);
-
-			if ( !gameTestSuccess )
-			{
-				Log.Error( "Solution generation failed!" );
+			if ( !AddonCachePublisher.Build( gameDir, ( project, staging ) => Utility.RunProcess( projectBuildPath, $"--project \"{project}\" --seed-cache --out \"{staging}\"", gameDir ) ) )
 				return ExitCode.Failure;
-			}
 
-			Log.Info( "Step 2: Building Addons" );
-
-			bool addonsSuccess = Utility.RunDotnetCommand(
-				gameDir,
-				"build \"s&box.slnx\""
-			);
-
-			if ( !addonsSuccess )
-			{
-				Log.Error( "Addons build failed!" );
-				return ExitCode.Failure;
-			}
-
-			Log.Info( "Step 3: Building Menu" );
-
-			string menuBuildPath = Path.Combine( gameDir, "bin", "managed", "MenuBuild.exe" );
-			if ( !File.Exists( menuBuildPath ) )
-			{
-				Log.Error( $"Error: MenuBuild.exe not found at {menuBuildPath}" );
-				return ExitCode.Failure;
-			}
-
-			bool menuSuccess = Utility.RunProcess(
-				menuBuildPath,
-				"",
-				gameDir
-			);
-
-			if ( !menuSuccess )
-			{
-				Log.Error( "Menu build failed!" );
-				return ExitCode.Failure;
-			}
-
-			Log.Info( "Addons and Menu built successfully!" );
+			Log.Info( "Bundled addon cache built successfully." );
 			return ExitCode.Success;
 		}
 		catch ( Exception ex )
@@ -76,5 +35,44 @@ internal class BuildAddons
 			Log.Error( $"Build operations failed with error: {ex}" );
 			return ExitCode.Failure;
 		}
+	}
+
+	static bool BuildSolution( string gameDir )
+	{
+		Log.Info( "Step 1: Generate solution" );
+
+		string sboxDevPath = Path.Combine( gameDir, "sbox-dev" + (OperatingSystem.IsWindows() ? ".exe" : "") );
+		if ( !File.Exists( sboxDevPath ) )
+		{
+			Log.Error( $"Error: sbox-dev not found at {sboxDevPath}" );
+			return false;
+		}
+
+		bool gameTestSuccess = Utility.RunProcess(
+			sboxDevPath,
+			"-generatesolution",
+			gameDir
+		);
+
+		if ( !gameTestSuccess )
+		{
+			Log.Error( "Solution generation failed!" );
+			return false;
+		}
+
+		Log.Info( "Step 2: Building Addons" );
+
+		bool addonsSuccess = Utility.RunDotnetCommand(
+			gameDir,
+			"build \"s&box.slnx\""
+		);
+
+		if ( !addonsSuccess )
+		{
+			Log.Error( "Addons build failed!" );
+			return false;
+		}
+
+		return true;
 	}
 }

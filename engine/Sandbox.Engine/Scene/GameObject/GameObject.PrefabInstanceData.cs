@@ -3,6 +3,7 @@ using Sandbox.Hashing;
 using System.Buffers.Binary;
 using System.Collections.ObjectModel;
 using System.Text.Json.Nodes;
+using System.Threading;
 using static Sandbox.GameObject;
 
 internal class PrefabInstanceData
@@ -16,13 +17,36 @@ internal class PrefabInstanceData
 
 	private GameObject _instanceRoot;
 
-	private Dictionary<Guid, Guid> _instanceGuidToPrefabGuid = new();
+	// First publication and mapping updates share this lock.
+	private static readonly Lock _lookupLock = new();
+	private volatile Dictionary<Guid, Guid> _instanceGuidToPrefabGuid;
 	private Dictionary<Guid, Guid> _prefabGuidToInstanceGuid = new();
+
+	// Runtime prefab creation can use the forward mapping without looking up instance IDs.
+	private Dictionary<Guid, Guid> InstanceGuidToPrefabGuid => _instanceGuidToPrefabGuid ?? BuildReverseLookup();
+
+	private Dictionary<Guid, Guid> BuildReverseLookup()
+	{
+		lock ( _lookupLock )
+		{
+			if ( _instanceGuidToPrefabGuid is { } existing )
+				return existing;
+
+			var lookup = new Dictionary<Guid, Guid>( _prefabGuidToInstanceGuid.Count );
+			foreach ( var (prefabGuid, instanceGuid) in _prefabGuidToInstanceGuid )
+			{
+				lookup[instanceGuid] = prefabGuid;
+			}
+
+			_instanceGuidToPrefabGuid = lookup;
+			return lookup;
+		}
+	}
 
 	/// <summary>
 	/// Translate from this instances guids to prefab guids
 	/// </summary>
-	public ReadOnlyDictionary<Guid, Guid> InstanceToPrefabLookup => _instanceGuidToPrefabGuid.AsReadOnly();
+	public ReadOnlyDictionary<Guid, Guid> InstanceToPrefabLookup => InstanceGuidToPrefabGuid.AsReadOnly();
 	/// <summary>
 	/// Translate from prefab guids to this instances guids
 	/// </summary>
@@ -117,7 +141,7 @@ internal class PrefabInstanceData
 		// Only collect GUIDs belonging to this nested instance's subtree instead of
 		// copying the entire outermost dictionary — avoids large allocations and page faults.
 		var relevantInstanceGuids = GetRequiredInstanceGuids( _instanceRoot );
-		var outermostLookup = _instanceRoot.OutermostPrefabInstanceRoot.PrefabInstance._instanceGuidToPrefabGuid;
+		var outermostLookup = _instanceRoot.OutermostPrefabInstanceRoot.PrefabInstance.InstanceGuidToPrefabGuid;
 
 		var current = new Dictionary<Guid, Guid>( relevantInstanceGuids.Count );
 		foreach ( var instanceGuid in relevantInstanceGuids )
@@ -133,7 +157,7 @@ internal class PrefabInstanceData
 		// Build a mapping all the way back to the original prefab
 		while ( prefabGameObject is not PrefabCacheScene )
 		{
-			var levelLookup = prefabGameObject.OutermostPrefabInstanceRoot.PrefabInstance._instanceGuidToPrefabGuid;
+			var levelLookup = prefabGameObject.OutermostPrefabInstanceRoot.PrefabInstance.InstanceGuidToPrefabGuid;
 
 			next.Clear();
 			foreach ( var (instanceId, prefabId) in current )
@@ -193,9 +217,14 @@ internal class PrefabInstanceData
 	public void InitPatch( Json.Patch patch )
 	{
 		_patch = patch;
+		_partialPatchSource = null;
 	}
 
 	private static readonly SerializeOptions _serializeOptions = new();
+
+	// Set while the patch only reflects component-scoped refreshes: edits made outside any undo scope are
+	// missing until a full diff. Kept because the prefab may reload before then, and the diff must use the old source.
+	private Json.DiffSource _partialPatchSource;
 
 	/// <summary>
 	/// Updates the cached patch that represents differences between this instance and its source prefab.
@@ -212,6 +241,14 @@ internal class PrefabInstanceData
 			return;
 		}
 
+		var prefabScene = (PrefabCacheScene)GetPrefab( PrefabSource );
+		Assert.IsValid( prefabScene );
+
+		RefreshPatch( prefabScene.DiffSource );
+	}
+
+	private void RefreshPatch( Json.DiffSource source )
+	{
 		// Suppress any ambient blob-capture context (e.g. from an in-progress resource save higher
 		// up the call stack). The resulting patch is cached and reapplied long after that context's
 		// lifetime ends, so any embedded data (like mesh blobs) must be self-contained, not a
@@ -222,10 +259,45 @@ internal class PrefabInstanceData
 
 		RemapInstanceIdsToPrefabIds( ref instanceData );
 
-		var prefabScene = (PrefabCacheScene)GetPrefab( PrefabSource );
-		Assert.IsValid( prefabScene );
+		_patch = source.CalculateDifferences( instanceData );
+		_partialPatchSource = null;
+	}
 
-		_patch = prefabScene.CalculateDifferences( instanceData );
+	/// <summary>
+	/// Completes a pending component-scoped refresh. Call before the patch is read or applied back onto the instance.
+	/// </summary>
+	private void FlushPartialPatch()
+	{
+		if ( _partialPatchSource is { } source )
+			RefreshPatch( source );
+	}
+
+	/// <summary>
+	/// Updates the cached patch after property changes on <paramref name="components"/> only, without diffing the rest of the instance.
+	/// Falls back to a full <see cref="RefreshPatch()"/> if any of them has no counterpart in the prefab.
+	/// </summary>
+	internal void RefreshPatch( IEnumerable<Component> components )
+	{
+		// A pending source from before a prefab reload can't be mixed with the current one.
+		if ( _patch is not null && GetPrefab( PrefabSource ) is PrefabCacheScene prefabScene && (_partialPatchSource ?? prefabScene.DiffSource) == prefabScene.DiffSource )
+		{
+			// Same reason as in RefreshPatch(): the patch must hold self-contained data.
+			using var suppressBlobs = BlobDataSerializer.Suppress();
+
+			if ( components.All( c => c is not MissingComponent && c.Serialize( _serializeOptions ) is JsonObject json && TryUpdatePropertyOverrides( prefabScene, json ) ) )
+			{
+				_partialPatchSource = prefabScene.DiffSource;
+				return;
+			}
+		}
+
+		RefreshPatch();
+	}
+
+	private bool TryUpdatePropertyOverrides( PrefabCacheScene prefabScene, JsonObject json )
+	{
+		RemapInstanceIdsToPrefabIds( ref json );
+		return prefabScene.DiffSource.TryUpdatePropertyOverrides( _patch, json );
 	}
 
 	/// <summary>
@@ -236,11 +308,12 @@ internal class PrefabInstanceData
 		var newPatch = new Json.Patch();
 		if ( keepBasicGoOverridesOnRoot )
 		{
-			var rootPrefabId = _instanceGuidToPrefabGuid[_instanceRoot.Id];
+			var rootPrefabId = InstanceGuidToPrefabGuid[_instanceRoot.Id];
 			newPatch.PropertyOverrides.AddRange( _patch.PropertyOverrides.Where( x => Guid.Parse( x.Target.IdValue ) == rootPrefabId && _ignoredProperties.Contains( x.Property ) ) );
 		}
 
 		_patch = newPatch;
+		_partialPatchSource = null;
 	}
 
 	/// <summary>
@@ -335,7 +408,7 @@ internal class PrefabInstanceData
 	{
 		// We only want to ignore these basic overrides for overrides targeting the root
 		if ( !_instanceRoot.IsOutermostPrefabInstanceRoot ) return false;
-		if ( _instanceGuidToPrefabGuid.GetValueOrDefault( _instanceRoot.Id ) != propertyPrefabTargetId ) return false;
+		if ( InstanceGuidToPrefabGuid.GetValueOrDefault( _instanceRoot.Id ) != propertyPrefabTargetId ) return false;
 
 		propertyName = RemapTransformPropertyName( propertyName );
 		return _ignoredProperties.Contains( propertyName );
@@ -407,6 +480,8 @@ internal class PrefabInstanceData
 	/// </summary>
 	public void RevertPropertyChange( object owner, string propertyName )
 	{
+		FlushPartialPatch();
+
 		var targetId = FindPrefabIdForInstanceObject( owner );
 		if ( targetId == Guid.Empty ) return;
 
@@ -451,6 +526,8 @@ internal class PrefabInstanceData
 	/// </summary>
 	public void RevertComponentChanges( Component comp )
 	{
+		FlushPartialPatch();
+
 		var targetId = FindPrefabIdForInstanceObject( comp );
 
 		Patch.PropertyOverrides.RemoveAll( x => Guid.Parse( x.Target.IdValue ) == targetId );
@@ -463,6 +540,8 @@ internal class PrefabInstanceData
 	/// </summary>
 	public void UpdateGameObjectFromPrefab( GameObject go, bool revertChanges = false )
 	{
+		FlushPartialPatch();
+
 		var prefabGameObject = FindPrefabGameObjectForInstanceId( go.Id );
 		if ( prefabGameObject is null ) return;
 
@@ -496,6 +575,8 @@ internal class PrefabInstanceData
 	/// </summary>
 	public void ApplyPropertyChangeToPrefab( object owner, string propertyName )
 	{
+		FlushPartialPatch();
+
 		var targetId = FindPrefabIdForInstanceObject( owner );
 		var goId = owner is Component comp ? comp.GameObject.Id : FindInstanceId( owner );
 
@@ -542,7 +623,7 @@ internal class PrefabInstanceData
 	{
 		var instanceObjectJson = comp.Serialize();
 
-		RemapGuids( instanceObjectJson, _instanceGuidToPrefabGuid );
+		RemapGuids( instanceObjectJson, InstanceGuidToPrefabGuid );
 
 		var prefabComponent = FindPrefabComponentForInstanceId( comp.Id );
 
@@ -570,7 +651,7 @@ internal class PrefabInstanceData
 		PrepareLookupsForPrefabUpdate( instanceGameObject );
 
 		// Remap all GUIDs in the JSON to their prefab equivalents
-		RemapGuids( instanceGameObjectJson, _instanceGuidToPrefabGuid, remapAddedPrefabInstances: true );
+		RemapGuids( instanceGameObjectJson, InstanceGuidToPrefabGuid, remapAddedPrefabInstances: true );
 
 		return instanceGameObjectJson;
 	}
@@ -578,10 +659,10 @@ internal class PrefabInstanceData
 	private void PrepareLookupsForPrefabUpdate( GameObject instanceGameObject )
 	{
 		// Update the instance-to-prefab mapping with any new objects
-		AddNewObjectsToInstanceToPrefabLookup( instanceGameObject, _instanceGuidToPrefabGuid );
+		AddNewObjectsToInstanceToPrefabLookup( instanceGameObject, InstanceGuidToPrefabGuid );
 
 		// Ensure prefab-to-instance mapping is up to date
-		foreach ( var (instanceGuid, prefabGuid) in _instanceGuidToPrefabGuid )
+		foreach ( var (instanceGuid, prefabGuid) in InstanceGuidToPrefabGuid )
 		{
 			if ( !_prefabGuidToInstanceGuid.ContainsKey( prefabGuid ) )
 			{
@@ -640,7 +721,7 @@ internal class PrefabInstanceData
 			PrepareLookupsForPrefabUpdate( go.Parent );
 
 			// Remap all GUIDs in the JSON to their prefab equivalents
-			RemapGuids( instanceGameObjectJson, _instanceGuidToPrefabGuid, remapAddedPrefabInstances: true );
+			RemapGuids( instanceGameObjectJson, InstanceGuidToPrefabGuid, remapAddedPrefabInstances: true );
 		}
 		else
 		{
@@ -744,17 +825,20 @@ internal class PrefabInstanceData
 	}
 
 	/// <summary>
-	/// Creates the bidirectional GUID lookups from the provided mapping.
+	/// Update the forward mapping and any reverse lookup that has already been read.
 	/// </summary>
 	private void UpdateLookups( Dictionary<Guid, Guid> prefabToInstance )
 	{
-		_instanceGuidToPrefabGuid.Clear();
+		using var lookupScope = _lookupLock.EnterScope();
+		var reverseLookup = _instanceGuidToPrefabGuid;
+		reverseLookup?.Clear();
 		_prefabGuidToInstanceGuid.Clear();
-		_instanceGuidToPrefabGuid.EnsureCapacity( prefabToInstance.Count );
+		reverseLookup?.EnsureCapacity( prefabToInstance.Count );
 		_prefabGuidToInstanceGuid.EnsureCapacity( prefabToInstance.Count );
 		foreach ( var (prefabGuid, instanceGuid) in prefabToInstance )
 		{
-			_instanceGuidToPrefabGuid[instanceGuid] = prefabGuid;
+			if ( reverseLookup is not null )
+				reverseLookup[instanceGuid] = prefabGuid;
 			_prefabGuidToInstanceGuid[prefabGuid] = instanceGuid;
 		}
 	}
@@ -764,18 +848,23 @@ internal class PrefabInstanceData
 	/// </summary>
 	private void AdoptLookups( Dictionary<Guid, Guid> prefabToInstance )
 	{
+		using var lookupScope = _lookupLock.EnterScope();
 		_prefabGuidToInstanceGuid = prefabToInstance;
-		_instanceGuidToPrefabGuid.Clear();
-		_instanceGuidToPrefabGuid.EnsureCapacity( prefabToInstance.Count );
+		var reverseLookup = _instanceGuidToPrefabGuid;
+		if ( reverseLookup is null ) return;
+
+		// Keep any existing read-only views backed by the same dictionary.
+		reverseLookup.Clear();
+		reverseLookup.EnsureCapacity( prefabToInstance.Count );
 		foreach ( var (prefabGuid, instanceGuid) in prefabToInstance )
 		{
-			_instanceGuidToPrefabGuid[instanceGuid] = prefabGuid;
+			reverseLookup[instanceGuid] = prefabGuid;
 		}
 	}
 
 	private Component FindPrefabComponentForInstanceId( Guid instanceId )
 	{
-		var prefabGuid = _instanceGuidToPrefabGuid.GetValueOrDefault( instanceId );
+		var prefabGuid = InstanceGuidToPrefabGuid.GetValueOrDefault( instanceId );
 		if ( prefabGuid == Guid.Empty ) return null;
 
 		var prefabScene = GameObject.GetPrefab( PrefabSource );
@@ -786,7 +875,7 @@ internal class PrefabInstanceData
 
 	private GameObject FindPrefabGameObjectForInstanceId( Guid instanceId )
 	{
-		var prefabGuid = _instanceGuidToPrefabGuid.GetValueOrDefault( instanceId );
+		var prefabGuid = InstanceGuidToPrefabGuid.GetValueOrDefault( instanceId );
 		if ( prefabGuid == Guid.Empty ) return null;
 
 		var prefabScene = GameObject.GetPrefab( PrefabSource );
@@ -797,7 +886,7 @@ internal class PrefabInstanceData
 
 	private Guid FindPrefabIdForInstanceObject( object owner )
 	{
-		return _instanceGuidToPrefabGuid.GetValueOrDefault( FindInstanceId( owner ), Guid.Empty );
+		return InstanceGuidToPrefabGuid.GetValueOrDefault( FindInstanceId( owner ), Guid.Empty );
 	}
 
 	private Guid FindInstanceId( object owner )
@@ -880,12 +969,12 @@ internal class PrefabInstanceData
 
 	public void RemapInstanceIdsToPrefabIds( ref JsonNode node )
 	{
-		RemapGuids( node, _instanceGuidToPrefabGuid );
+		RemapGuids( node, InstanceGuidToPrefabGuid );
 	}
 
 	public void RemapInstanceIdsToPrefabIds( ref JsonObject node )
 	{
-		RemapGuids( node, _instanceGuidToPrefabGuid );
+		RemapGuids( node, InstanceGuidToPrefabGuid );
 	}
 
 	public void ValidatePrefabLookup()

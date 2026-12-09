@@ -1,4 +1,5 @@
 ﻿
+using System.Globalization;
 using System.Text.Json.Serialization;
 
 namespace Sandbox.Internal.JsonConvert
@@ -9,7 +10,7 @@ namespace Sandbox.Internal.JsonConvert
 		{
 			if ( reader.TokenType == JsonTokenType.String )
 			{
-				return Vector4.Parse( reader.GetString() );
+				return ReadString( ref reader );
 			}
 
 			if ( reader.TokenType == JsonTokenType.StartArray )
@@ -55,11 +56,37 @@ namespace Sandbox.Internal.JsonConvert
 			return default;
 		}
 
+		private static Color ReadString( ref Utf8JsonReader reader )
+		{
+			// The encoded byte count bounds the decoded character count, including escaped and segmented input.
+			var encodedByteCount = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+			if ( encodedByteCount <= 256 )
+			{
+				Span<char> buffer = stackalloc char[256];
+				var charsWritten = reader.CopyString( buffer );
+				if ( Vector4.TryParseComponents( buffer[..charsWritten], CultureInfo.InvariantCulture, out var value ) )
+				{
+					return value;
+				}
+
+				return default;
+			}
+
+			return Vector4.Parse( reader.GetString() );
+		}
+
 		public override void Write( Utf8JsonWriter writer, Color val, JsonSerializerOptions options )
 		{
 			// Read back with the invariant culture, a comma decimal separator would split every component in two
-			Span<char> text = stackalloc char[128];
-			writer.WriteStringValue( text.TryWrite( System.Globalization.CultureInfo.InvariantCulture, $"{val.r:0.#####},{val.g:0.#####},{val.b:0.#####},{val.a:0.#####}", out var written ) ? text[..written] : string.Create( System.Globalization.CultureInfo.InvariantCulture, $"{val.r:0.#####},{val.g:0.#####},{val.b:0.#####},{val.a:0.#####}" ) );
+			Span<char> buffer = stackalloc char[128];
+			if ( buffer.TryWrite( CultureInfo.InvariantCulture, $"{val.r:0.#####},{val.g:0.#####},{val.b:0.#####},{val.a:0.#####}", out var charsWritten ) )
+			{
+				writer.WriteStringValue( buffer[..charsWritten] );
+				return;
+			}
+
+			var formatted = string.Create( CultureInfo.InvariantCulture, $"{val.r:0.#####},{val.g:0.#####},{val.b:0.#####},{val.a:0.#####}" );
+			writer.WriteStringValue( formatted.AsSpan() );
 		}
 	}
 }

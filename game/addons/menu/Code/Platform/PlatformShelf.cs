@@ -11,7 +11,7 @@ public static class PlatformShelf
 	public const string YourGames = "/shelf/games";
 
 	/// <summary>
-	/// The Games tab browses the Workshop with the search and sort supplied by <see cref="BrowseFor"/>.
+	/// The Games tab browses the Workshop with the search, sort and author supplied by <see cref="BrowseFor"/>.
 	/// </summary>
 	public const string Browse = "/shelf/browse";
 
@@ -48,11 +48,13 @@ public static class PlatformShelf
 	/// </summary>
 	public static bool IsDetail( string url ) => url?.StartsWith( DetailPrefix ) == true;
 
-	public static string BrowseFor( string query, Storage.SortOrder? sort )
+	public static string BrowseFor( string query, Storage.SortOrder? sort, SteamId author = default, string authorName = null )
 	{
 		var args = new List<string>();
 		if ( !string.IsNullOrWhiteSpace( query ) ) args.Add( $"SearchFor={Uri.EscapeDataString( query )}" );
 		if ( sort is { } order ) args.Add( $"SortBy={order}" );
+		if ( author.ValueUnsigned != 0 ) args.Add( $"Author={author.ValueUnsigned}" );
+		if ( !string.IsNullOrWhiteSpace( authorName ) ) args.Add( $"AuthorName={Uri.EscapeDataString( authorName )}" );
 
 		return args.Count == 0 ? Browse : $"{Browse}?{string.Join( "&", args )}";
 	}

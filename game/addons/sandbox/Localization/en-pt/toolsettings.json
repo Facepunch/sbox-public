@@ -98,8 +98,6 @@
   "tool.button.toggle": "Toggle Button",
   "tool.button.press": "Press Button",
   "tool.duplicator.installing": "Installin' {name}..",
-  "tool.wire.signal_input": "Signal input on {component}.",
-  "tool.wire.signal_output": "Signal output on {component}.",
   "weapon.name.camera": "Camera",
   "weapon.name.crowbar": "Crowbar",
   "weapon.name.physgun": "Physics Gun"

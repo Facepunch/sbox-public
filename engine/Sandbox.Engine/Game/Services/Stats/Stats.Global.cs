@@ -7,39 +7,35 @@ public static partial class Stats
 	/// <summary>
 	/// Static cache of all the global stats
 	/// </summary>
-	static CaseInsensitiveDictionary<GlobalStats> _globalStats = new CaseInsensitiveDictionary<GlobalStats>();
+	static Dictionary<ulong, GlobalStats> _globalStats = new();
 
 	/// <summary>
-	/// Get the global stats for the calling package
+	/// The global stats for the running game
 	/// </summary>
-	public static GlobalStats Global
-	{
-		get
-		{
-			var package = Application.GameIdent;
-			if ( package is null ) return default;
-
-			return GetGlobalStats( package );
-		}
-	}
+	public static GlobalStats Global => GetGlobalStats( Application.GameId );
 
 	/// <summary>
-	/// Get the global stats for this package
+	/// The global stats for this package
 	/// </summary>
-	public static GlobalStats GetGlobalStats( string packageIdent )
+	public static GlobalStats GetGlobalStats( string packageIdent ) => GetGlobalStats( Package.GetWorkshopId( packageIdent ) );
+
+	/// <summary>
+	/// The global stats for the game with this Workshop ID
+	/// </summary>
+	internal static GlobalStats GetGlobalStats( ulong gameId )
 	{
-		if ( _globalStats.TryGetValue( packageIdent, out var s ) )
+		if ( _globalStats.TryGetValue( gameId, out var s ) )
 			return s;
 
-		s = new GlobalStats( packageIdent );
+		s = new GlobalStats( gameId );
 		_ = s.Refresh();
-		_globalStats[packageIdent] = s;
+		_globalStats[gameId] = s;
 		return s;
 	}
 
 	public sealed class GlobalStats : IEnumerable<GlobalStat>
 	{
-		private string _packageIdent;
+		private ulong _gameId;
 		private Dictionary<string, GlobalStat> stats = new Dictionary<string, GlobalStat>( StringComparer.OrdinalIgnoreCase );
 
 		/// <summary>
@@ -53,9 +49,9 @@ public static partial class Stats
 		public DateTime LastRefresh { get; private set; }
 
 
-		internal GlobalStats( string packageIdent )
+		internal GlobalStats( ulong gameId )
 		{
-			this._packageIdent = packageIdent;
+			_gameId = gameId;
 		}
 
 		/// <summary>
@@ -63,7 +59,7 @@ public static partial class Stats
 		/// </summary>
 		public GlobalStats Copy()
 		{
-			var pc = new GlobalStats( _packageIdent );
+			var pc = new GlobalStats( _gameId );
 			pc.LastRefresh = LastRefresh;
 
 			foreach ( var (k, v) in stats )
@@ -114,14 +110,14 @@ public static partial class Stats
 			if ( LastRefresh > DateTime.UtcNow.AddSeconds( -10 ) )
 				return;
 
-			if ( _packageIdent.StartsWith( "local." ) )
+			if ( _gameId == 0 )
 				return;
 
 			try
 			{
 				IsRefreshing = true;
 
-				var stats = await Backend.Stats.GetGlobalPackageStats( _packageIdent );
+				var stats = await Backend.Stats.GetGlobalPackageStats( _gameId.ToString() );
 				if ( stats is null ) return;
 
 				this.stats.Clear();

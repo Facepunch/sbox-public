@@ -5,10 +5,9 @@ using Sandbox.UI;
 [Icon( "tire_repair" )]
 [ClassName( "wheeltool" )]
 [Group( "#tool.group.building" )]
-public sealed class WheelTool : ToolMode
+public sealed class WheelTool : EntityPlacementTool<WheelEntity>
 {
 	public override bool UseSnapGrid => true;
-	public override IEnumerable<string> TraceIgnoreTags => IgnoreConstraintTags;
 	[Property, ResourceSelect( Extension = "wdef", AllowPackages = true ), Title( "#tool.name.wheel" )]
 	public string Definition { get; set; } = "entities/wheel/basic.wdef";
 
@@ -45,8 +44,8 @@ public sealed class WheelTool : ToolMode
 	{
 		base.OnStart();
 
-		RegisterAction( ToolInput.Primary, () => "#tool.hint.wheeltool.place", OnPlace );
-		RegisterAction( ToolInput.Secondary, () => "#tool.hint.wheeltool.toggle_axis", OnToggleAxis );
+		RegisterPlacementAction( ToolInput.Primary, "#tool.hint.wheeltool.place", OnPlace );
+		RegisterPlacementAction( ToolInput.Secondary, "#tool.hint.wheeltool.toggle_axis", OnToggleAxis );
 		RegisterAction( ToolInput.Reload, () => "#tool.hint.wheeltool.toggle_direction", OnToggleDirection );
 	}
 
@@ -69,7 +68,7 @@ public sealed class WheelTool : ToolMode
 		if ( def == null || def.Prefab?.GetScene() is not Scene scene ) return;
 
 		var placementTrans = GetPlacementTransform( select, scene );
-		SpawnWheel( select, def, placementTrans, WriteConfiguration<WheelEntity>() );
+		SpawnWheel( select, def, placementTrans, WriteConfiguration<WheelEntity>(), Input.Down( "run" ) );
 		ShootEffects( select );
 	}
 
@@ -85,13 +84,13 @@ public sealed class WheelTool : ToolMode
 		return placementTrans;
 	}
 
-	public override void OnControl()
+	protected override void CopyPlacementSettings( WheelEntity entity )
 	{
-		base.OnControl();
+		Definition = FindDefinition<WheelDefinition>( entity, x => x.Prefab ) ?? Definition;
+	}
 
-		var select = TraceSelect();
-		if ( !select.IsValid() ) return;
-
+	protected override void DrawPlacementPreview( SelectionPoint select )
+	{
 		var def = ResourceLibrary.Get<WheelDefinition>( Definition );
 		if ( def == null || def.Prefab?.GetScene() is not Scene scene ) return;
 
@@ -105,10 +104,9 @@ public sealed class WheelTool : ToolMode
 	}
 
 	[Rpc.Host( NetFlags.OwnerOnly )]
-	public void SpawnWheel( SelectionPoint point, WheelDefinition def, Transform tx, string configuration )
+	public void SpawnWheel( SelectionPoint point, WheelDefinition def, Transform tx, string configuration, bool forceNew = false )
 	{
-		if ( !CanTarget( point ) ) return;
-		if ( !FireToolAction( ToolInput.Primary ) ) return;
+		if ( !ShouldPlace( point, forceNew, ToolInput.Primary, existing => ApplyConfiguration( existing, configuration ) ) ) return;
 
 		if ( def == null || def.Prefab?.GetScene() is not Scene scene ) return;
 

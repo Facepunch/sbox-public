@@ -165,6 +165,36 @@ public class NetListTest
 		Assert.AreEqual( 1, callCount );
 	}
 
+	/// <summary>
+	/// Each kind of change reports its type, where it happened, and the values it took and gave.
+	/// </summary>
+	[TestMethod]
+	public void OnChangedDescribesEachChange()
+	{
+		using var list = new NetList<int>();
+		var events = new List<(NotifyCollectionChangedAction Type, int Index, int MovedIndex, int OldValue, int NewValue)>();
+		list.OnChanged = e => events.Add( (e.Type, e.Index, e.MovedIndex, e.OldValue, e.NewValue) );
+
+		list.Add( 10 );
+		list.Add( 20 );
+		list.Insert( 0, 5 );
+		list[1] = 11;
+		list.RemoveAt( 2 );
+		list.Remove( 5 );
+		list.Clear();
+
+		CollectionAssert.AreEqual( new[]
+		{
+			(NotifyCollectionChangedAction.Add, 0, 0, 0, 10),
+			(NotifyCollectionChangedAction.Add, 1, 1, 0, 20),
+			(NotifyCollectionChangedAction.Add, 0, 0, 0, 5),
+			(NotifyCollectionChangedAction.Replace, 1, 1, 10, 11),
+			(NotifyCollectionChangedAction.Remove, 2, -1, 20, 0),
+			(NotifyCollectionChangedAction.Remove, 0, -1, 5, 0),
+			(NotifyCollectionChangedAction.Reset, -1, -1, 0, 0),
+		}, events );
+	}
+
 	[TestMethod]
 	public void ValidAccess()
 	{

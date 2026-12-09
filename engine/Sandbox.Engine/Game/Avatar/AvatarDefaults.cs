@@ -6,6 +6,11 @@ namespace Sandbox;
 internal static class AvatarDefaults
 {
 	/// <summary>
+	/// Default avatar height, on the zero-to-one slider range.
+	/// </summary>
+	public const float Height = 0.5f;
+
+	/// <summary>
 	/// Default position on the eye colour gradient, using Citizen's brown.
 	/// </summary>
 	public const float EyeColor = 0.0f;

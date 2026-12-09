@@ -68,6 +68,18 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 	SceneCubemap _sceneObject;
 	Texture _dynamicTexture;
 	int _bouncesLeft;
+
+	/// <summary>
+	/// Whether <paramref name="frustum"/> touches this probe's influence, taken as a sphere around its bounds: anything visible
+	/// inside it can sample it. Its radius, and the sphere's centre in the world, are given back.
+	/// </summary>
+	internal bool InfluenceIn( Frustum frustum, out Vector3 center, out float radius )
+	{
+		var transform = WorldTransform;
+		center = transform.PointToWorld( Bounds.Center );
+		radius = Bounds.Size.Length * 0.5f * MathF.Max( MathF.Abs( transform.Scale.x ), MathF.Max( MathF.Abs( transform.Scale.y ), MathF.Abs( transform.Scale.z ) ) );
+		return frustum.IsInside( center, radius, true );
+	}
 	int _queuedFrames;
 	float _queuedTime;
 
@@ -82,10 +94,16 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 			if ( field == value ) return;
 
 			field = value;
+			if ( value != EnvmapProbeMode.Realtime )
+				Dirty = false;
 			UpdateSceneObject();
 		}
 	}
 
+	/// <summary>
+	/// How reflections are corrected for where they're seen from: against the probe's box, or the sphere through its corners.
+	/// Box by default, as every probe was drawn before projection was honoured, so a probe made in code looks as it did.
+	/// </summary>
 	[Property, Space]
 	public ProjectionMode Projection
 	{
@@ -97,8 +115,8 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 
 			UpdateSceneObject();
 		}
+	} = ProjectionMode.Box;
 
-	}
 	[Property]
 	public Color TintColor
 	{
@@ -411,14 +429,8 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 
 		component.Bounds = new BBox( boundsMin, boundsMax );
 		component.Feathering = feathering * 8.0f;
-		if ( kv.TypeName == "env_combined_light_probe_volume" || kv.TypeName == "env_cubemap_box" )
-		{
-			component.Projection = ProjectionMode.Box;
-		}
-		else
-		{
-			component.Projection = ProjectionMode.Sphere;
-		}
+		// Box for an env_cubemap too: native drew every map probe box-projected, whatever its entity said
+		component.Projection = ProjectionMode.Box;
 
 		//
 		// Because we don't render cubemaps in map compiled anymore, the imported texture is likely BLACK.
@@ -497,10 +509,16 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 
 	internal void RenderCubemap()
 	{
+		if ( Mode != EnvmapProbeMode.Realtime || _dynamicTexture is null )
+		{
+			Dirty = false;
+			return;
+		}
+
 		RenderCubemap( _dynamicTexture, CubemapRendering.GGXFilterType.Fast, RenderExcludeTags );
 	}
 
-	internal void RenderCubemap( Texture target, CubemapRendering.GGXFilterType filterType, TagSet excludeTags = null )
+	internal void RenderCubemap( Texture target, CubemapRendering.GGXFilterType filterType, TagSet excludeTags = null, Rendering.ISceneRenderer renderer = null )
 	{
 		if ( target is null )
 			return;
@@ -509,7 +527,7 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 
 		if ( target.UAVAccess )
 		{
-			CubemapRendering.Render( Scene.SceneWorld, target, WorldTransform.WithScale( 1 ), ZNear.Clamp( 1, ZFar ), ZFar.Clamp( ZNear, 1024 * 16 ), filterType, excludeTags );
+			CubemapRendering.Render( Scene.SceneWorld, target, WorldTransform.WithScale( 1 ), ZNear.Clamp( 1, ZFar ), ZFar.Clamp( ZNear, 1024 * 16 ), filterType, excludeTags, renderer );
 		}
 
 		// Just finished rendering, signal to component that we're done

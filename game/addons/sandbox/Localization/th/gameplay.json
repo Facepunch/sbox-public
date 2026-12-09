@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "สร้างในโลก",
     "spawner.duplication": "การคัดลอก",
     "save.loading": "กำลังโหลดบันทึก...",
-    "signal.link": "เชื่อมโยง",
-    "signal.cancel_link": "ยกเลิกการเชื่อมโยง",
     "signal.linked": "เชื่อมโยง {source}: {output} ไปยัง {target}: {input} แล้ว",
     "signal.unlinked": "ยกเลิกการเชื่อมโยง {source}: {output} จาก {target}: {input} แล้ว",
     "server.limit.props": "จำนวนพร็อพสูงสุดต่อผู้เล่น",

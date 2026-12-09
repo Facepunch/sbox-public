@@ -20,3 +20,21 @@ public static class NonSwappedHelpers
 	/// </summary>
 	public static Func<int, int> Identity { get; } = x => x;
 }
+
+/// <summary>
+/// A non-swapped base type with state that must only ever have one owner, like a native handle.
+/// </summary>
+public class NonSwappedOwner
+{
+	public int Handle;
+	public object Resource;
+}
+
+/// <summary>
+/// As <see cref="NonSwappedOwner"/>, but replaced because its type argument is swapped.
+/// </summary>
+public class NonSwappedOwner<T>
+{
+	public int Handle;
+	public T Value;
+}

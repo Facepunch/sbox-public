@@ -4,7 +4,7 @@ native struct MaterialSystem2AppSystemDictCreateInfo as NativeEngine.MaterialSys
 
 native class CMaterialSystem2AppSystemDict
 {
-	static void CMaterialSystem2AppSystemDict Create( MaterialSystem2AppSystemDictCreateInfo createInfo ); [new]
+	static CMaterialSystem2AppSystemDict Create( MaterialSystem2AppSystemDictCreateInfo createInfo ); [new]
 	void Destroy(); [delete]
 
 	bool Init();

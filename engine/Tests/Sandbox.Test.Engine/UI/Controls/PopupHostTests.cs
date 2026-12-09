@@ -77,6 +77,32 @@ public class PopupHostTest
 		Assert.AreEqual( surface.Root, popup.Parent );
 	}
 
+	/// <summary>
+	/// Choosing an interpolation mode closes its option list and keeps the surrounding editor open.
+	/// </summary>
+	[TestMethod]
+	public void SelectingDropdownOptionKeepsParentPopupOpen()
+	{
+		var source = surface.Root.AddChild<Panel>();
+		var editor = new Popup( source, Popup.PositionMode.BelowLeft, 0 );
+		var dropdown = editor.AddChild<DropDown>();
+		dropdown.Value = Gradient.BlendMode.Linear;
+		dropdown.Open();
+
+		var list = dropdown.FindPopupPanel().Children.OfType<Popup>().Single( p => p.PopupSource == dropdown );
+		var stepped = list.Children.OfType<Button>().Single( row => row.Text == "Stepped" );
+		BasePopup.CloseAll( stepped );
+		Assert.IsFalse( editor.IsDeleting );
+
+		stepped.DispatchEventImmediate( new MousePanelEvent( "onclick", stepped, "mouseleft" ) );
+		Assert.AreEqual( Gradient.BlendMode.Stepped, dropdown.Selected.Value );
+		Assert.IsTrue( list.IsDeleting );
+		Assert.IsFalse( editor.IsDeleting );
+
+		BasePopup.CloseAll( source );
+		Assert.IsTrue( editor.IsDeleting );
+	}
+
 	[TestMethod]
 	public void DeletingAPopupTellsTheHost()
 	{

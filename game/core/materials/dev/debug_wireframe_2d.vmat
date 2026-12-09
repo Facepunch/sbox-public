@@ -1,4 +1,4 @@
 "Layer0"
 {
-	"shader"		"shaders/debug_wireframe_2d.shader_c"
+	"shader"		"shaders/tools/debug/debug_wireframe_2d.shader_c"
 }

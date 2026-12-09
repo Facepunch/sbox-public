@@ -78,7 +78,7 @@
         "Identifier": "5704b32a-ad59-49b2-a2f0-226e702fd041",
         "Output": "Mask"
       },
-      "BlendMode": "Overlay",
+      "BlendMode": "ModelSpace",
       "IsSynchronized": false,
       "IgnoreEvents": false,
       "Identifier": "182733fc-1dfd-4b5c-90d4-98789c1984df",
@@ -132,7 +132,7 @@
         "Output": "Result"
       },
       "Weight": {
-        "Identifier": "97b5566e-7737-4473-92aa-4997d3d8739b",
+        "Identifier": "3d2bc47c-b115-422f-9386-16d1a6200671",
         "Output": "Result"
       },
       "ReferenceBone": "root_IK",
@@ -193,6 +193,32 @@
       "Layer": 5,
       "Identifier": "760df6eb-a840-4872-b77c-23e317fd4036",
       "Position": "-216,-24",
+      "HandleOffsets": {}
+    },
+    {
+      "_class": "FloatParameterReferenceNode",
+      "ParameterIdentifier": "88b427ff-855d-4e3d-937e-cd5ec0b4e347",
+      "ParameterName": "hold_pose_pitch_weight",
+      "Identifier": "ce947ba2-4de7-4f27-be7d-dbfee7c6b68f",
+      "Position": "350,410",
+      "HandleOffsets": {}
+    },
+    {
+      "_class": "FloatMathNode",
+      "A": {
+        "Identifier": "97b5566e-7737-4473-92aa-4997d3d8739b",
+        "Output": "Result"
+      },
+      "B": {
+        "Identifier": "ce947ba2-4de7-4f27-be7d-dbfee7c6b68f",
+        "Output": "Value"
+      },
+      "Operator": "Multiply",
+      "ValueB": 1,
+      "AbsoluteResult": false,
+      "NegateResult": false,
+      "Identifier": "3d2bc47c-b115-422f-9386-16d1a6200671",
+      "Position": "580,341",
       "HandleOffsets": {}
     }
   ],
@@ -1629,6 +1655,28 @@
       "RuntimeDefaultID": "",
       "RuntimeDefaultVector": "0,0,0",
       "DefaultFloat": 0,
+      "Min": 0,
+      "Max": 1,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "88b427ff-855d-4e3d-937e-cd5ec0b4e347",
+      "Type": "Float",
+      "Name": "hold_pose_pitch_weight",
+      "Group": "Aim",
+      "RuntimeDefaultFloat": 1,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 1,
       "Min": 0,
       "Max": 1,
       "DefaultBool": false,

@@ -1,11 +1,12 @@
 {
   "guid": "06ffbc18-00fc-0000-aa00-000000000000",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Wooden Pallet",
       "Type": "model",
       "Org": "facepunch",
+      "OrgTitle": null,
       "Ident": "pallet",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/warehouse/wooden_pallet/pallet.vmdl",
         "Summary": "",
         "Description": "A wooden pallet usually used as a transport structure for goods",
         "Public": true,

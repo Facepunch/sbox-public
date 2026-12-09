@@ -53,19 +53,25 @@ public class LoggedStackTest
 	[TestMethod]
 	public void InfoLogStackHasSourceLines()
 	{
+		// The event is global: tests running alongside log through it too, so only this test's line is kept
+		var message = $"hello {Guid.NewGuid()}";
 		LogEvent logged = default;
-		void OnEmitted( LogEvent e ) => logged = e;
+		void OnEmitted( LogEvent e )
+		{
+			if ( e.Message == message ) logged = e;
+		}
 
 		Logging.OnEmitted += OnEmitted;
 		try
 		{
-			new Logger( "LoggedStackTest" ).Info( "hello" );
+			new Logger( "LoggedStackTest" ).Info( message );
 		}
 		finally
 		{
 			Logging.OnEmitted -= OnEmitted;
 		}
 
+		Assert.AreEqual( message, logged.Message, "the test's own line was emitted" );
 		StringAssert.Contains( logged.Stack, $"{nameof( LoggedStackTest )}.cs:line " );
 		StringAssert.Contains( logged.Stack, nameof( InfoLogStackHasSourceLines ) );
 	}
@@ -114,7 +120,11 @@ public class LoggedStackTest
 		return (new WeakReference( context ), stack, withLines.ToString());
 	}
 
-	[TestMethod]
+	/// <summary>
+	/// The logged stack keeps its source lines after the package unloads. Run this alone so other tests
+	/// inspecting loaded assemblies can't keep the package alive during the collection check.
+	/// </summary>
+	[TestMethod, DoNotParallelize]
 	public void InMemoryAssemblyLinesAndUnloading()
 	{
 		var (context, stack, expected) = LogFromInMemoryPackageThenUnload();

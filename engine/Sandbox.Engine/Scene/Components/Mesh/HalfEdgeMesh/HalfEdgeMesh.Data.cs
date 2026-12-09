@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Runtime.InteropServices;
 
 namespace HalfEdgeMesh;
 
@@ -18,6 +19,7 @@ internal interface IDataStream
 {
 	internal void Allocate( int sourceIndex );
 	internal void AllocateMultiple( int count );
+	internal void Reserve( int capacity );
 }
 
 internal sealed class VertexData<TData> : ComponentData<TData> where TData : struct
@@ -43,6 +45,9 @@ internal abstract class ComponentData<T> : IEnumerable<T>, IDataStream where T :
 	IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
 	public int Count => _list.Count;
+
+	/// <summary>The values as stored, without copying. Only valid until the stream next grows.</summary>
+	internal ReadOnlySpan<T> AsSpan() => CollectionsMarshal.AsSpan( _list );
 
 	public T this[int index]
 	{
@@ -72,6 +77,8 @@ internal abstract class ComponentData<T> : IEnumerable<T>, IDataStream where T :
 		for ( var i = 0; i < count; i++ )
 			_list.Add( default );
 	}
+
+	void IDataStream.Reserve( int capacity ) => _list.EnsureCapacity( capacity );
 }
 
 internal class ComponentList<T> : IEnumerable<T>
@@ -81,6 +88,9 @@ internal class ComponentList<T> : IEnumerable<T>
 	private readonly Dictionary<string, IDataStream> _streams = new();
 
 	public int Count => _list.Count;
+
+	/// <summary>The components as stored, deallocated ones included, without copying. Only valid until the list next grows.</summary>
+	internal ReadOnlySpan<T> AsSpan() => CollectionsMarshal.AsSpan( _list );
 
 	public IEnumerator<T> GetEnumerator() => _list.GetEnumerator();
 	IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -115,6 +125,17 @@ internal class ComponentList<T> : IEnumerable<T>
 
 		foreach ( var stream in _streams.Values )
 			stream.AllocateMultiple( count );
+	}
+
+	// Exact-size lists for bulk loads; Allocate's doubling would waste up to 2x per stream.
+	public void Reserve( int count )
+	{
+		var capacity = Count + count;
+		_list.EnsureCapacity( capacity );
+		_active.EnsureCapacity( capacity );
+
+		foreach ( var stream in _streams.Values )
+			stream.Reserve( capacity );
 	}
 
 	public void Deallocate( int index )

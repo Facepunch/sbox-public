@@ -1,4 +1,4 @@
 "Layer0"
 {
-	"shader"		"shaders/ui.shader_c"
+	"shader"		"shaders/ui/ui.shader_c"
 }

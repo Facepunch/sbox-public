@@ -15,6 +15,13 @@ public partial class PackageLoaderTest
 		AssetDownloadCache.Initialize( dir );
 	}
 
+	/// <summary>A test that fails part way leaves its package mounted, and every later one would fail on it.</summary>
+	[TestCleanup]
+	public void TestCleanup()
+	{
+		PackageManager.UnmountTagged( "client" );
+	}
+
 	private (TypeLibrary TypeLibrary, Sandbox.PackageLoader PackageLoader, Sandbox.PackageLoader.Enroller Enroller) Preamble()
 	{
 		var library = new TypeLibrary();
@@ -60,13 +67,7 @@ public partial class PackageLoaderTest
 
 		Assert.AreEqual( 0, PackageManager.MountedFileSystem.FileCount, "No package files mounted" );
 
-		var downloadOptions = new PackageLoadOptions
-		{
-			PackageIdent = packageName,
-			ContextTag = "client",
-			SkipAssetDownload = true
-		};
-		var p = await PackageManager.InstallAsync( downloadOptions );
+		var p = await SteamWorkshop.Install( () => PackageManager.InstallAsync( new PackageLoadOptions( packageName, "client" ) ) );
 		Assert.IsNotNull( p, "Package should not be null" );
 
 		Assert.AreNotEqual( 0, PackageManager.MountedFileSystem.FileCount, "We have package files mounted" );
@@ -120,6 +121,32 @@ public partial class PackageLoaderTest
 	}
 
 	/// <summary>
+	/// A disposed loader unloads the contexts its package assemblies were loaded into, not only its own: a collectible
+	/// context holds itself until it's told to unload, so each closed game's assemblies, statics and last scene stayed.
+	/// </summary>
+	[TestMethod]
+	public async Task DisposedLoaderUnloadsItsPackageAssemblies()
+	{
+		var (library, packageLoader, enroller) = Preamble();
+		var project = Project.AddFromFile( "unittest/addons/spacewars" );
+		await CompileProjects();
+		enroller.LoadPackage( project.Package.FullIdent );
+
+		var gameClass = library.GetType( "SpaceWarsGameManager" );
+		Assert.IsNotNull( gameClass, "Found game class" );
+		var context = System.Runtime.Loader.AssemblyLoadContext.GetLoadContext( gameClass.TargetType.Assembly );
+		Assert.IsInstanceOfType<IsolatedAssemblyContext>( context );
+		var state = typeof( System.Runtime.Loader.AssemblyLoadContext ).GetField( "_state", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance );
+		Assert.AreEqual( "Alive", state.GetValue( context ).ToString() );
+
+		enroller.Dispose();
+		packageLoader.Dispose();
+		PackageManager.UnmountAll();
+
+		Assert.AreEqual( "Unloading", state.GetValue( context ).ToString(), "the game's assembly context unloads with its loader" );
+	}
+
+	/// <summary>
 	/// Trying to access <see cref="TypeLibrary"/> from static constructors must
 	/// throw an <see cref="InvalidOperationException"/>.
 	/// </summary>
@@ -152,6 +179,56 @@ public partial class PackageLoaderTest
 
 		PackageManager.UnmountAll();
 		Assert.AreEqual( 0, PackageManager.MountedFileSystem.FileCount );
+	}
+
+	[TestMethod]
+	public async Task MenuAddonStaysOutOfOtherLoaders()
+	{
+		var root = System.IO.Path.Combine( Environment.CurrentDirectory, "core", $"test_addons_{Guid.NewGuid():N}" );
+
+		try
+		{
+			System.IO.Directory.CreateDirectory( System.IO.Path.Combine( root, "Code" ) );
+			System.IO.File.WriteAllText( System.IO.Path.Combine( root, "Code", "MenuOnly.cs" ), "public class MenuOnly { }" );
+			System.IO.File.WriteAllText( System.IO.Path.Combine( root, ".sbproj" ), System.Text.Json.JsonSerializer.Serialize( new Sandbox.DataModel.ProjectConfig
+			{
+				Title = "Menu Loader Test",
+				Org = "local",
+				Ident = "menuloadertest",
+				Type = "menu",
+				Schema = 1
+			} ) );
+
+			var project = Project.AddFromFile( System.IO.Path.Combine( root, ".sbproj" ) );
+			await CompileProjects();
+
+			var gameLoader = new Sandbox.PackageLoader( "Game", GetType().Assembly );
+			var gameEnroller = gameLoader.CreateEnroller( "game" );
+			var enrolled = 0;
+			gameEnroller.OnAssemblyAdded = _ => enrolled++;
+
+			gameEnroller.LoadPackage( project.Package.FullIdent );
+			Assert.AreEqual( 0, enrolled, "A game loader took the menu addon" );
+
+			gameEnroller.Dispose();
+			gameLoader.Dispose();
+
+			var menuLoader = new Sandbox.PackageLoader( "Menu", GetType().Assembly ) { MenuMode = true };
+			var menuEnroller = menuLoader.CreateEnroller( "menu" );
+			menuEnroller.OnAssemblyAdded = _ => enrolled++;
+
+			menuEnroller.LoadPackage( project.Package.FullIdent );
+			Assert.AreEqual( 1, enrolled );
+
+			menuEnroller.Dispose();
+			menuLoader.Dispose();
+		}
+		finally
+		{
+			PackageManager.UnmountAll();
+			Project.Clear();
+			System.IO.Directory.Delete( root, true );
+		}
 	}
 
 	//

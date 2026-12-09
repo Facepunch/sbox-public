@@ -61,12 +61,15 @@ public sealed partial class ScriptSystem
 		ArgumentException.ThrowIfNullOrWhiteSpace( filePath );
 		ArgumentNullException.ThrowIfNull( source );
 
+		if ( _namedFiles.GetValueOrDefault( filePath ) == source )
+			return LoadSnapshot( _namedFiles );
+
 		var files = new Dictionary<string, string>( _namedFiles, StringComparer.Ordinal )
 		{
 			[filePath] = source
 		};
 
-		return LoadFiles( files, null );
+		return LoadSnapshot( files, () => SetNetworkFile( filePath, source ) );
 	}
 
 	/// <summary>
@@ -80,36 +83,62 @@ public sealed partial class ScriptSystem
 		CheckSourceAccess();
 		ArgumentException.ThrowIfNullOrWhiteSpace( filePath );
 
+		if ( !_namedFiles.ContainsKey( filePath ) )
+			return LoadSnapshot( _namedFiles );
+
 		var files = new Dictionary<string, string>( _namedFiles, StringComparer.Ordinal );
 		files.Remove( filePath );
 
-		return LoadFiles( files, null );
+		return LoadSnapshot( files, () => RemoveNetworkFile( filePath ) );
 	}
 
 	/// <summary>
 	/// Resource scans explicitly restart the supplied files, including unchanged source, while ordinary edits
 	/// preserve unchanged file state. Both paths publish one coherent declaration generation.
 	/// </summary>
-	private FileLoadResult LoadFiles( IReadOnlyDictionary<string, string> files, IReadOnlySet<string> restart )
-	{
-		var result = ApplyFiles( files, restart );
-		// A rejected edit on a fresh module can leave the accepted files waiting to be restored.
-		_restoreOnTick = Module.IsFaulted || (_compiledFiles is null && _namedFiles.Count > 0);
-		return result;
-	}
-
-	private FileLoadResult ApplyFiles( IReadOnlyDictionary<string, string> files, IReadOnlySet<string> restart )
+	private FileLoadResult LoadFiles( IReadOnlyDictionary<string, string> files, IReadOnlySet<string> restart, PreparedScriptFiles prepared = null )
 	{
 		CheckContextAccess();
 		ArgumentNullException.ThrowIfNull( files );
-		var snapshot = new Dictionary<string, string>( StringComparer.Ordinal );
+		var previous = _namedFiles;
+		var unchanged = files.Count == previous.Count;
+		var snapshot = new Dictionary<string, string>( files.Count, StringComparer.Ordinal );
 		foreach ( var (path, source) in files )
 		{
 			ArgumentException.ThrowIfNullOrWhiteSpace( path );
 			ArgumentNullException.ThrowIfNull( source );
 			snapshot.Add( path, source );
+			unchanged = unchanged && previous.GetValueOrDefault( path ) == source;
 		}
 
+		if ( unchanged )
+			return LoadSnapshot( previous, restart: restart, prepared: prepared );
+
+		return LoadSnapshot( snapshot, () =>
+		{
+			foreach ( var (path, source) in snapshot )
+			{
+				if ( previous.GetValueOrDefault( path ) != source ) SetNetworkFile( path, source );
+			}
+
+			foreach ( var path in previous.Keys )
+			{
+				if ( !snapshot.ContainsKey( path ) ) RemoveNetworkFile( path );
+			}
+		}, restart, prepared );
+	}
+
+	private FileLoadResult LoadSnapshot( Dictionary<string, string> snapshot, Action updateTable = null, IReadOnlySet<string> restart = null, PreparedScriptFiles prepared = null )
+	{
+		var result = ApplyFiles( snapshot, restart, updateTable, prepared );
+		// A rejected edit on a fresh module can leave the accepted files waiting to be restored.
+		_restoreOnTick = Module.IsFaulted || (_compiledFiles is null && _namedFiles.Count > 0);
+		return result;
+	}
+
+	private FileLoadResult ApplyFiles( Dictionary<string, string> snapshot, IReadOnlySet<string> restart, Action updateTable = null, PreparedScriptFiles prepared = null )
+	{
+		CheckContextAccess();
 		_fileLoadError = null;
 		long? revision = null;
 		try
@@ -117,20 +146,19 @@ public sealed partial class ScriptSystem
 			RecoverFaultedModule();
 			revision = Module.Revision;
 			var previousFiles = _compiledFiles ?? [];
-			var compiled = _compiledFiles is not null && snapshot.Count == _namedFiles.Count && snapshot.All( pair => _namedFiles.TryGetValue( pair.Key, out var previous ) && previous == pair.Value )
-				? _compiledFiles : GenerateFiles( snapshot );
+			var compiled = prepared?.Generated ?? (_compiledFiles is not null && snapshot == _namedFiles ? _compiledFiles : GenerateFiles( snapshot ));
 			var changes = new List<Breen.ScriptFileChange>();
-			var changedPaths = new List<string>();
+			var startupPaths = new List<string>();
 			foreach ( var (path, source) in compiled.OrderBy( x => x.Key, StringComparer.Ordinal ) )
 			{
 				var exists = previousFiles.TryGetValue( path, out var previous );
 				if ( exists && previous == source && restart?.Contains( path ) != true ) continue;
-				var document = Breen.ScriptDocument.Parse( source, path );
+				var document = prepared is null ? CreateFileDocument( path, source, _parsedFiles ) : prepared.Documents[path];
 				changes.Add( exists ? Breen.ScriptFileChange.Replace( document ) : Breen.ScriptFileChange.Add( document ) );
 				if ( snapshot.TryGetValue( path, out var authored ) && (!exists || !_namedFiles.TryGetValue( path, out var oldSource )
 					|| authored != oldSource || restart?.Contains( path ) == true) )
 				{
-					changedPaths.Add( path );
+					startupPaths.Add( path );
 				}
 			}
 
@@ -139,29 +167,38 @@ public sealed partial class ScriptSystem
 				changes.Add( Breen.ScriptFileChange.Remove( path ) );
 			}
 
+			Breen.PublishedScriptRevision publication = null;
 			if ( changes.Count > 0 )
 			{
-				Module.StopWarmup();
 				Module.SetStartupStore( "local", new() );
 				_publishingGeneratedFiles = true;
-				var publication = Module.ApplyBatch( changes );
-				_compiledFiles = compiled;
-				_namedFiles = snapshot;
-				PublishNetworkFiles( sendUpdates: true );
+				publication = Module.ApplyBatch( changes );
+			}
+
+			// The table carries the authored text, even when an edit produces identical generated code.
+			_compiledFiles = compiled;
+			_namedFiles = snapshot;
+
+			if ( prepared is not null )
+				_parsedFiles = new( prepared.ParsedSources, StringComparer.Ordinal );
+
+			if ( _networkTable is not null && !ReceivesNetworkFiles )
+			{
+				updateTable?.Invoke();
+
+				// Startup can spawn objects immediately. Clients need their script types first.
+				if ( publication is not null && _networkTable.HasChanged && _context == Engine.GlobalContext.Game )
+					Networking.System?.SendTableUpdates();
+			}
+
+			if ( publication is not null )
+			{
 				foreach ( var change in changes ) _fileStartupErrors.Remove( change.FileId );
-				foreach ( var path in changedPaths )
+				foreach ( var path in startupPaths )
 				{
 					var result = Module.RunStartup( publication, path );
 					if ( result.Error is { } error ) _fileStartupErrors[path] = error.ToEngineError();
 				}
-				WarmMethods();
-			}
-			else if ( _compiledFiles is null )
-			{
-				// The fresh module is already empty when recovery removes the last authored file.
-				_compiledFiles = compiled;
-				_namedFiles = snapshot;
-				PublishNetworkFiles( sendUpdates: true );
 			}
 
 			if ( Module.Assembly is null && Module.Diagnostics.Count == 0 && _fileStartupErrors.Count == 0 )

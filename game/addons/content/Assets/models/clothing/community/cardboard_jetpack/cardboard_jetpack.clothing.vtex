@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/cardboard_jetpack/cardboard_jetpack.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

@@ -6,7 +6,7 @@
 @inherits RootPanel
 
 @* The platform menu - a root of its own over the game. *@
-<root class="@(Visible ? "" : "hidden") @(Paging ? "paging" : "")">
+<root class="@(Visible ? "" : "hidden") @(Paging ? "paging" : "") @(Paused ? "paused" : "")">
 
     @* The next game's fades in over the one before - see UpdateBackdrops. In a panel of their own: one going out is moved
        after the ones kept, which would draw it over everything else here while it fades - and its :outro z-index keeps
@@ -15,7 +15,7 @@
         @foreach ( var backdrop in backdrops )
         {
             <div class="backdrop" @key=@backdrop.Id>
-                <div class="art" style="background-image: url( @backdrop.Art );"></div>
+                <div class="art @(backdrop.Art.EndsWith( ".mp4", StringComparison.OrdinalIgnoreCase ) ? "" : "still")" style="background-image: url( @backdrop.Art );"></div>
                 <div class="shade"></div>
                 <div class="dim"></div>
             </div>
@@ -30,13 +30,21 @@
         <GameFront @ref="Front" Paused=@Paused OnResume=@Resume />
     }
 
-    @* Clicking it - empty space round a shelf or settings - puts it away. Not over a switch, which crossfades. *@
+    @* Clicking the empty space around a shelf or settings dismisses it. The backdrop is inactive during a switch. *@
     <div class="blur @(Covered && !PlatformMenu.IsSwitching ? "on" : "")" onclick=@ClickedAway></div>
 
     @* Up for a switch - a dim if it's taking a while, all the way over a game's own scene going, and a spinner only while
-       it's downloading *@
-    <div class="veil @(PlatformMenu.IsSwitching ? "on" : "") @(PlatformMenu.IsCovering ? "cover" : "")">
+       it's downloading, with what's coming down and how far it's got under it *@
+    <div @ref="SwitchVeil" class="veil @(PlatformMenu.IsSwitching ? "on" : "") @(PlatformMenu.IsCovering ? "cover" : "")">
         <Spinner class="large @(Downloading ? "on" : "")" />
+        <div class="download @(Downloading ? "on" : "")">
+            @if ( Downloading )
+            {
+                <label class="title">@DownloadTitle</label>
+                <div class="bar"><div class="fill" style="width: @((DownloadFraction * 100).ToString( "0.##", System.Globalization.CultureInfo.InvariantCulture ))%;"></div></div>
+                <label class="amount">@DownloadAmount</label>
+            }
+        </div>
     </div>
 
     <ShelfPanel @ref="Shelves" Hidden=@PlatformMenu.IsSwitching />
@@ -121,6 +129,7 @@
     }
 
     Dock DockPanel;
+    Panel SwitchVeil;
     GameFront Front;
     FriendsPanel FriendsSide;
     RewardsPanel RewardsSide;
@@ -180,7 +189,7 @@
     {
         if ( PlatformMenu.IsSwitching ) return;
 
-        var art = ShowFront && !Paused ? PlatformMenu.Art : null;
+        var art = ShowFront && !Paused ? PlatformMenu.BackdropArt : null;
         if ( string.IsNullOrWhiteSpace( art ) )
         {
             backdrops.Clear();
@@ -201,6 +210,55 @@
     bool Covered => PlatformMenu.IsSwitching || Shelf is not null || SettingsPage is not null;
 
     static bool Downloading => PlatformMenu.IsSwitching && LoadingView.Downloads.Count > 0;
+
+    /// <summary>
+    /// What's coming down for the switch - "Downloading Sandbox", or a count once it's more than one thing
+    /// </summary>
+    static string DownloadTitle
+    {
+        get
+        {
+            var going = LoadingView.Downloads.Where( x => !x.Complete ).ToList();
+            if ( going.Count > 1 ) return $"Downloading {going.Count} packages";
+            return $"Downloading {going.FirstOrDefault().Title ?? PlatformMenu.Title ?? "game"}";
+        }
+    }
+
+    /// <summary>
+    /// How far through all of it, 0 to 1 - by bytes when they're known, by downloads when they aren't
+    /// </summary>
+    static double DownloadFraction
+    {
+        get
+        {
+            var downloads = LoadingView.Downloads;
+            if ( downloads.Count == 0 ) return 0;
+
+            var size = downloads.Sum( x => x.Size );
+            return downloads.All( x => x.Size > 0 )
+                ? downloads.Sum( x => x.Size * Math.Clamp( x.Fraction, 0, 1 ) ) / size
+                : downloads.Average( x => Math.Clamp( x.Fraction, 0, 1 ) );
+        }
+    }
+
+    /// <summary>
+    /// "120 MB of 1.1 GB · 48 Mbps" - the percentage when the sizes aren't known
+    /// </summary>
+    static string DownloadAmount
+    {
+        get
+        {
+            var downloads = LoadingView.Downloads;
+            var fraction = DownloadFraction;
+            var mbps = downloads.Where( x => !x.Complete ).Sum( x => x.Mbps );
+
+            var amount = downloads.All( x => x.Size > 0 )
+                ? $"{MenuProject.Overlay.Overlays.LoadingOverlay.SizeIn( downloads.Sum( x => x.Size ) * fraction, downloads.Sum( x => x.Size ) )} of {MenuProject.Overlay.Overlays.LoadingOverlay.Size( downloads.Sum( x => x.Size ) )}"
+                : $"{fraction * 100:0}%";
+
+            return mbps > 0 ? $"{amount} · {mbps:0} Mbps" : amount;
+        }
+    }
 
     /// <summary>
     /// The menu is up with nothing open over the front
@@ -230,18 +288,7 @@
 
             if ( Shelves.CurrentPanel is AvatarShelf avatar && avatar.BackOut() ) return;
 
-            if ( Shelves.Back() ) return;
-
-            // Opened from settings - back to them
-            if ( backToSettings is { } category )
-            {
-                // Let go first - putting the page away would forget where in settings it came from
-                backToSettings = null;
-                ToggleSettings( category );
-                return;
-            }
-
-            Shelves.Close();
+            BackFromShelf();
             return;
         }
 
@@ -312,7 +359,22 @@
     void ClickedAway()
     {
         if ( SettingsPage is not null ) CloseSettings();
+        else if ( PlatformShelf.IsDetail( Shelf ) ) BackFromShelf();
         else if ( Shelf is not null ) Shelves.Close();
+    }
+
+    void BackFromShelf()
+    {
+        if ( Shelves.Back() ) return;
+
+        if ( backToSettings is { } category )
+        {
+            backToSettings = null;
+            ToggleSettings( category );
+            return;
+        }
+
+        Shelves.Close();
     }
 
     public static bool CanDressUp => PlatformMenu.CanSwitch;
@@ -356,6 +418,20 @@
         {
             PutAway();
             Shelves?.Show( PlatformShelf.BrowseFor( query, sort ) );
+        } );
+    }
+
+    /// <summary>
+    /// Browse the games <paramref name="author"/> has published.
+    /// </summary>
+    public void BrowseAuthor( SteamId author, string name )
+    {
+        if ( author.ValueUnsigned == 0 ) return;
+
+        LeaveSettings( () =>
+        {
+            PutAway();
+            Shelves?.Show( PlatformShelf.BrowseFor( null, null, author, name ) );
         } );
     }
 
@@ -454,7 +530,7 @@
     /// <summary>
     /// Opens the details page for a Steam Workshop item.
     /// </summary>
-    public void ShowWorkshopItem( WorkshopItemDetails item )
+    public void ShowWorkshopItem( Storage.QueryItem item )
     {
         if ( item is null ) return;
 
@@ -543,14 +619,20 @@
     }
 
     /// <summary>
-    /// A game picked - switched to, or its page if it's the one the platform's on already
+    /// A game picked - switched to, or back to it if it's the one the platform's on already
     /// </summary>
     public void Picked( Package package )
     {
         if ( package is null ) return;
 
-        // Its page rather than going to it - the one on already, or in the editor, where games aren't switched
-        if ( PlatformMenu.IsCurrent( package ) || !PlatformMenu.CanChangeGame )
+        if ( PlatformMenu.IsCurrent( package ) )
+        {
+            BackToCurrent();
+            return;
+        }
+
+        // Its page rather than going to it - in the editor, where games aren't switched
+        if ( !PlatformMenu.CanChangeGame )
         {
             ShowGame( package );
             return;
@@ -564,11 +646,17 @@
     /// <summary>
     /// A game picked by its Workshop item - switched to without waiting on its package
     /// </summary>
-    public void Picked( WorkshopItemDetails item )
+    public void Picked( Storage.QueryItem item )
     {
         if ( item is null ) return;
 
-        if ( item.Id == PlatformMenu.CurrentId || !PlatformMenu.CanChangeGame )
+        if ( item.Id == PlatformMenu.CurrentId )
+        {
+            BackToCurrent();
+            return;
+        }
+
+        if ( !PlatformMenu.CanChangeGame )
         {
             ShowWorkshopItem( item );
             return;
@@ -577,6 +665,15 @@
         Shelves?.Close();
 
         SwitchWhenLeft( () => PlatformMenu.SwitchTo( item.Id ) );
+    }
+
+    /// <summary>
+    /// The game the platform's on, picked again - its shelf closed, and back into it if it's being played
+    /// </summary>
+    void BackToCurrent()
+    {
+        Shelves?.Close();
+        Resume();
     }
 
     /// <summary>
@@ -617,6 +714,19 @@
 
         UpdateBackdrops();
         UpdateSafeArea();
+
+        if ( MenuUtility.WaitingForStartupMenu )
+            CheckStartupMenuFrame();
+    }
+
+    void CheckStartupMenuFrame()
+    {
+        if ( PlatformMenu.IsSwitching || !PlatformMenu.CanSwitch || MenuUtility.IsJoining || LoadingScreen.IsVisible ) return;
+        if ( Paused || !IsVisible || HasClass( "hidden" ) ) return;
+        if ( !DockPanel.IsValid() || !DockPanel.IsVisible || DockPanel.Box.Rect.Height <= 0 ) return;
+        if ( !SwitchVeil.IsValid() || SwitchVeil.HasClass( "on" ) ) return;
+
+        MenuUtility.MarkStartupMenuFrame();
     }
 
     Rect? safeArea;
@@ -645,5 +755,5 @@
         MenuUtility.SetSafeArea( null );
     }
 
-    protected override int BuildHash() => HashCode.Combine( Visible, ShowFront, Paused, Shelf, SettingsPage, HashCode.Combine( backdrops.Count, backdropsAdded, Paging ), HashCode.Combine( PlatformMenu.IsSwitching, PlatformMenu.IsCovering, Downloading, Side, ClicksOff ) );
+    protected override int BuildHash() => HashCode.Combine( Visible, ShowFront, Paused, Shelf, SettingsPage, HashCode.Combine( backdrops.Count, backdropsAdded, Paging ), HashCode.Combine( PlatformMenu.IsSwitching, PlatformMenu.IsCovering, Downloading, Side, ClicksOff ), Downloading ? HashCode.Combine( DownloadTitle, DownloadAmount, (int)(DownloadFraction * 1000) ) : 0 );
 }

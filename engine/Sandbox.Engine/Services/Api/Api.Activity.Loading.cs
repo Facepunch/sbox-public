@@ -312,7 +312,7 @@ internal static partial class Api
 					["download_s"] = Math.Round( _downloadSeconds, 2 ),
 				};
 
-				if ( reason is not null ) data["reason"] = reason.Length > 200 ? reason[..200] : reason;
+				if ( reason is not null ) data["reason"] = reason.Truncate( 200 );
 				if ( Origin is not null ) data["origin"] = Origin.ToData();
 
 				var e = new Events.EventRecord( "game.load" );

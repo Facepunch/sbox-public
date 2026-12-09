@@ -315,7 +315,8 @@ static partial class MapSceneImporter
 			probe.Bounds = bounds;
 			probe.Priority = priority;
 			probe.Feathering = entry.GetValue( "cubemap_feathering", 0.25f ) * 8;
-			probe.Projection = entry.TypeName == "env_cubemap" ? SceneCubemap.ProjectionMode.Sphere : SceneCubemap.ProjectionMode.Box;
+			// Box for an env_cubemap too: native drew every map probe box-projected, whatever its entity said
+			probe.Projection = SceneCubemap.ProjectionMode.Box;
 			probe.UpdateStrategy = EnvmapProbe.CubemapDynamicUpdate.OnEnabled;
 			probe.ZNear = entry.GetValue( "bakenearz", 2f );
 			probe.ZFar = entry.GetValue( "bakefarz", 4096f );

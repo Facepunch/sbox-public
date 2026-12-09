@@ -423,6 +423,38 @@ public class SceneLoadSaveTest : SceneTest
 	}
 
 	/// <summary>
+	/// A compiled DATA block can include its UTF-8 terminator. The input slice supplies the container bounds.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void ReadCompiledJsonFromSlice( bool terminated )
+	{
+		const string json = "{\"title\":\"café\"}";
+		var writer = new ResourceWriter();
+		writer.SetDataBlock( Encoding.UTF8.GetBytes( terminated ? json + '\0' : json ) );
+
+		var compiled = writer.ToArray();
+		var padded = new byte[compiled.Length + 8];
+		compiled.CopyTo( padded, 4 );
+
+		Assert.AreEqual( json, Game.Resources.ReadCompiledResourceJson( padded.AsSpan( 4, compiled.Length ) ) );
+		Assert.ThrowsException<InvalidDataException>( () => Game.Resources.ReadCompiledResourceJson( padded.AsSpan( 4, compiled.Length - 1 ) ) );
+	}
+
+	/// <summary>
+	/// A null inside a counted JSON block cannot hide trailing data.
+	/// </summary>
+	[TestMethod]
+	public void RejectsEmbeddedNullInCompiledJson()
+	{
+		var writer = new ResourceWriter();
+		writer.SetDataBlock( "{}\0junk"u8.ToArray() );
+
+		Assert.ThrowsException<InvalidDataException>( () => Game.Resources.ReadCompiledResourceJson( writer.ToArray() ) );
+	}
+
+	/// <summary>
 	/// CreateSceneFile captures the scene - id, objects, component data and scene
 	/// properties like WantsSystemScene - and loading that file restores all of it.
 	/// </summary>
@@ -550,7 +582,7 @@ public class SceneLoadSaveTest : SceneTest
 		var sceneFile = MakeSceneFile( "loadsave_loading_events.scene", "Loaded Object" );
 		var options = MakeOptions( sceneFile, additive: true );
 
-		options.GetSceneFile().GameObjects[0]["Name"] = "Changed Before Initialize";
+		sceneFile.GameObjects[0]["Name"] = "Changed Before Initialize";
 		Assert.IsTrue( scene.Load( options ) );
 		Assert.AreEqual( 1, scene.Directory.FindByName( "Changed Before Initialize" ).Count() );
 
@@ -580,11 +612,16 @@ public class SceneLoadSaveTest : SceneTest
 		Assert.IsFalse( options.IsAdditive );
 		Assert.IsFalse( options.DeleteEverything );
 		Assert.AreEqual( Transform.Zero, options.Offset );
-		Assert.IsNull( options.GetSceneFile() );
+		Assert.IsNull( options.Target );
 
 		var sceneFile = MakeSceneFile( "loadsave_options_defaults.scene" );
 		Assert.IsTrue( options.SetScene( sceneFile ) );
+		Assert.AreEqual( sceneFile.ResourcePath, options.Target );
+
+		// backcompat
+#pragma warning disable CS0618 // Type or member is obsolete
 		Assert.AreEqual( sceneFile, options.GetSceneFile() );
+#pragma warning restore CS0618 // Type or member is obsolete
 
 		scene.Destroy();
 	}

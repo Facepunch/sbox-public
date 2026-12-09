@@ -363,6 +363,11 @@ public partial class PrefabInstanceTest : SceneTest
 		Assert.AreEqual( Guid.Parse( RootGuid ), toPrefab[instance.Id] );
 		Assert.AreEqual( Guid.Parse( ChildAGuid ), toPrefab[childA.Id] );
 		Assert.AreEqual( Guid.Parse( RootCompGuid ), toPrefab[rootComp.Id] );
+		// Both views must stay current after editing the instance mapping.
+		instance.PrefabInstance.RemoveHierarchyFromLookup( childB );
+		Assert.IsFalse( toInstance.ContainsKey( Guid.Parse( ChildBGuid ) ) );
+		Assert.IsFalse( toPrefab.ContainsKey( childB.Id ) );
+		Assert.AreEqual( Guid.Parse( RootGuid ), toPrefab[instance.Id] );
 	}
 
 	/// <summary>

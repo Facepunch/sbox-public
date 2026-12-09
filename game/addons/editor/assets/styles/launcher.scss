@@ -1,9 +1,17 @@
 @import "_palette.scss";
 
 //
-// The launcher's own styles - the project rows, the news rail, the creator. Everything
-// generic, and the palette variables, live in editor.scss.
+// The launcher layers its panels over news artwork. Use the darker brand palette
+// here so the artwork shows through the sidebar and cards.
 //
+$ground: #0c0d0f;
+$surface: #131417;
+$raised: #1a1c21;
+$line: #26282e;
+$accent: $brand-blue;
+$accent-hover: #4c86f0;
+$accent-active: #2a62cf;
+$on-accent: #fff;
 
 LauncherWindow
 {
@@ -12,6 +20,22 @@ LauncherWindow
 
 .editor-window { background-color: rgba( $ground, 0.72 ); }
 .style-light.editor-window { background-color: rgba( $l-ground, 0.72 ); }
+
+LauncherWindow .titlebar { background-color: transparent; }
+.editor-window:not( .style-light )
+{
+	border-color: $line;
+	.sidebar { background-color: rgba( $surface, 0.45 ); border-color: $line; }
+	.navitem.active { background-color: rgba( $accent, 0.14 ); }
+}
+
+LauncherWindow .navitem.active .icon { color: $accent; }
+LauncherWindow .switchcontrol.active .switch-frame { background-color: $accent; }
+LauncherWindow .switchcontrol.active .switch-inner { background-color: $on-accent; }
+.primarybutton:not( .disabled ) { background-color: $accent; color: $on-accent; }
+.primarybutton:not( .disabled ):hover { background-color: $accent-hover; }
+.primarybutton:not( .disabled ):active { background-color: $accent-active; }
+.header .searchbox:focus { border-color: $accent; }
 
 //
 // The background - the latest news artwork once it arrives, softened so the UI stays
@@ -280,7 +304,7 @@ LauncherWindow.dropping .projects { background-color: rgba( $accent, 0.06 ); bor
 	margin-left: 6px;
 	border-radius: 6px;
 	background-color: $accent;
-	color: #fff;
+	color: $on-accent;
 	font-size: 11px;
 	font-weight: 600;
 	opacity: 0;

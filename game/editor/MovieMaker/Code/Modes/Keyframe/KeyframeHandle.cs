@@ -300,48 +300,23 @@ public sealed class KeyframeHandle : GraphicsItem, IComparable<KeyframeHandle>, 
 
 		if ( selection.Any( x => x.View.Target.TargetType != type ) ) return;
 
-		var method = GetType()
-			.GetMethod( nameof( TryCreateValueEdit ), BindingFlags.NonPublic | BindingFlags.Instance )!
-			.MakeGenericMethod( type );
-
-		if ( method.Invoke( this, [selection] ) is not Widget widget ) return;
-
-		parent.AddWidget( widget );
+		GetType()
+			.GetMethod( nameof( TryAddValueEdit ), BindingFlags.NonPublic | BindingFlags.Instance )!
+			.MakeGenericMethod( type )
+			.Invoke( this, [parent, selection] );
 	}
 
-	private Widget? TryCreateValueEdit<T>( IReadOnlyList<KeyframeHandle> selection )
+	private Widget? TryAddValueEdit<T>( Menu parent, IReadOnlyList<KeyframeHandle> selection )
 	{
-		var selectedValue = (T)Keyframe.Value!;
-
-		var property = TypeLibrary.CreateProperty( "Value", () => selectedValue, value =>
+		return parent.TryAddValueEdit<T>( "Value", () => (T)Keyframe.Value!, value =>
 		{
-			selectedValue = value;
-
 			foreach ( var handle in selection )
 			{
 				handle.Keyframe = handle.Keyframe with { Value = value };
 			}
 
 			EditMode?.UpdateTracksFromHandles( selection );
-		}, [] );
-
-		try
-		{
-			var control = ControlSheet.CreateRow( property );
-
-			if ( control is null ) return null;
-
-			control.MaximumWidth = 320f;
-
-			((GridLayout)control.Layout).SetMinimumColumnWidth( 2, 80 );
-
-			return control;
-		}
-		catch ( Exception ex )
-		{
-			Log.Warning( ex );
-			return null;
-		}
+		} );
 	}
 
 	private void CreateInterpolationMenu( IReadOnlyList<KeyframeHandle> selection, Menu parent )

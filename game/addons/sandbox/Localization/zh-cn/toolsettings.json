@@ -98,8 +98,6 @@
     "tool.button.toggle": "切换按钮",
     "tool.button.press": "按下按钮",
     "tool.duplicator.installing": "正在安装 {name}…",
-    "tool.wire.signal_input": "{component} 的信号输入。",
-    "tool.wire.signal_output": "{component} 的信号输出。",
     "weapon.name.camera": "摄像机",
     "weapon.name.crowbar": "撬棍",
     "weapon.name.physgun": "物理枪"

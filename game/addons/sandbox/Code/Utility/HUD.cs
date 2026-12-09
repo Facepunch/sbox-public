@@ -19,11 +19,14 @@ public static class Hud
 	public static Length? MarginLength => Length.ViewWidth( MarginPercent );
 
 	/// <summary>
-	/// Space kept between the vitals and the HUD stacked above them (chat, notices, the voice list)
+	/// Space kept between the vitals and the pickup feed above them
 	/// </summary>
 	const float StackGap = 10;
 
-	public static float StackBottom
+	/// <summary>
+	/// Just above the vitals, in screen pixels from the bottom. The pickup feed sits here
+	/// </summary>
+	public static float VitalsTop
 	{
 		get
 		{

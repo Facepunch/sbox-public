@@ -59,7 +59,7 @@
         },
         "BodyCollisionTags": "playercontroller",
         "BodyHeight": 72,
-        "BodyMass": 500,
+        "BodyMass": 90,
         "BodyRadius": 16,
         "BrakePower": 1.25,
         "CameraCollisionIgnore": "",
@@ -230,6 +230,10 @@
           {
             "_type": "gameobject",
             "prefab": "weapons/crowbar/crowbar.prefab"
+          },
+          {
+            "_type": "gameobject",
+            "prefab": "weapons/usp/usp.prefab"
           },
           {
             "_type": "gameobject",
@@ -420,7 +424,7 @@
                 }
               }
             },
-            "BodyGroups": 147713,
+            "BodyGroups": 2363393,
             "BoneMergeTarget": null,
             "CreateAttachments": true,
             "CreateBoneObjects": true,
@@ -3320,11 +3324,11 @@
             "__type": "Sandbox.WorldPanel",
             "__guid": "4bc3a44d-1cb1-40d4-8533-5d6a81f03b63",
             "__enabled": true,
+            "Billboard": "Always",
             "Flags": 0,
             "HorizontalAlign": "Center",
             "InteractionRange": 1000,
             "Lighting": false,
-            "LookAtCamera": true,
             "OnComponentDestroy": null,
             "OnComponentDisabled": null,
             "OnComponentEnabled": null,

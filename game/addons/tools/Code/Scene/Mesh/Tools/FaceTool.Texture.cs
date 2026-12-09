@@ -149,8 +149,8 @@ partial class FaceTool
 		var uvA = uvs[a];
 		var dir = (uvs[b] - uvA).Normal;
 
-		var axisU = align == AlignEdgeUV.U ? dir : new Vector2( dir.y, -dir.x );
-		var axisV = align == AlignEdgeUV.U ? new Vector2( -dir.y, dir.x ) : dir;
+		var axisU = align == AlignEdgeUV.U ? dir : -dir.Perpendicular;
+		var axisV = align == AlignEdgeUV.U ? dir.Perpendicular : dir;
 
 		for ( var i = 0; i < uvs.Count; ++i )
 		{

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
+using Sandbox.Diagnostics;
 using Sandbox.Internal;
 using Sandbox.Mapping;
 using Sandbox.Network;
@@ -38,6 +39,137 @@ public class NetworkTest
 		{
 			Game.ActiveScene?.Destroy();
 			Game.ActiveScene = _oldActiveScene;
+		}
+	}
+
+	/// <summary>
+	/// Interrupt an initial snapshot at each stage and check which callbacks the client ran.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "current", 7 )]
+	[DataRow( "leaving", 0 )]
+	[DataRow( "OnDestroy", 1 )]
+	[DataRow( "receive", 2 )]
+	[DataRow( "restart", 2 )]
+	[DataRow( "cancel", 2 )]
+	[DataRow( "OnLoadingFinished", 2 )]
+	[DataRow( "AfterLoad", 3 )]
+	[DataRow( "OnStart", 4 )]
+	[DataRow( "reapply", 5 )]
+	[DataRow( "SceneLoaded", 6 )]
+	[DataRow( "OnClientInitialize", 7 )]
+	public void InitialSnapshotStartup( string scenario, int expectedStages )
+	{
+		var outgoingScene = new Scene();
+		using var scope = outgoingScene.Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeHost();
+		var obj = new GameObject();
+		var outgoing = obj.Components.Create<SnapshotStartupProbe>();
+		outgoing.SnapshotValue = true;
+		obj.NetworkSpawn( null );
+
+		var snapshot = SnapshotMsg.Create();
+		SceneNetworkSystem.Instance.GetSnapshot( null, ref snapshot );
+		peers.BecomeClient();
+		using var mainThread = Sandbox.Tasks.SyncContext.Scope( Sandbox.Tasks.SyncContext.MainThread );
+
+		var previousTitle = LoadingScreen.Title;
+		var previousInstance = IGameInstance.Current;
+		var previousSceneName = GameNetworkSystem.CurrentSceneName;
+		var wasPlaying = Game.IsPlaying;
+		string[] stages = ["OnDestroy", "receive", "AfterLoad", "OnStart", "reapply", "SceneLoaded", "OnClientInitialize"];
+		var observed = new List<string>();
+		Scene replacement = null;
+		bool loggedCancellation = false;
+
+		void OnStage( string stage )
+		{
+			observed.Add( stage );
+			if ( stage != scenario )
+				return;
+
+			Networking.Disconnect();
+			if ( stage == "OnStart" )
+				peers.BecomeHost();
+
+			if ( stage == "OnDestroy" )
+				Game.ActiveScene = replacement = new Scene();
+
+			GameNetworkSystem.CurrentSceneName = "replacement scene";
+			LoadingScreen.Title = "replacement load";
+		}
+
+		void OnLog( LogEvent entry )
+		{
+			if ( entry.Exception is OperationCanceledException )
+				loggedCancellation = true;
+		}
+
+		Logging.OnEmitted += OnLog;
+		SnapshotStartupProbe.OnStage = ( probe, stage ) =>
+		{
+			// The outgoing scene and its network copy share ids. Only the outgoing destruction starts the load.
+			if ( probe.Id == outgoing.Id && (stage != "OnDestroy" || probe == outgoing) )
+				OnStage( stage );
+		};
+		try
+		{
+			Game.IsPlaying = false;
+			if ( scenario == "OnLoadingFinished" )
+				IGameInstance.Current = new RestartOnLoadingFinished();
+
+			peers.Client.State = Connection.ChannelState.MountVPKs;
+			peers.Client.HandshakeId = Guid.NewGuid();
+			Networking.System.IsDisconnecting = scenario == "leaving";
+			var msg = new InitialSnapshotResponse { HandshakeId = peers.Client.HandshakeId, Snapshot = snapshot };
+			var loading = Networking.System.On_Handshake_Snapshot( msg, peers.Host, default );
+
+			var scene = Game.ActiveScene;
+			using var hook = scene?.AddHook( GameObjectSystem.Stage.SceneLoaded, 0, () => OnStage( "SceneLoaded" ), nameof( InitialSnapshotStartup ), "" );
+
+			if ( scenario is "restart" or "cancel" )
+				Networking.System.RestartHandshake();
+
+			if ( scenario == "cancel" )
+				scene.Enabled = false;
+
+			Sandbox.Tasks.SyncContext.RunBlocking( loading.WaitAsync( TimeSpan.FromSeconds( 5 ) ) );
+
+			CollectionAssert.AreEqual( stages[..expectedStages], observed, string.Join( ", ", observed ) );
+			Assert.AreEqual( scenario == "current", Game.IsPlaying );
+			Assert.AreEqual( scenario == "current", peers.Host.Messages.Any( x => x.Payload is ClientReady ) );
+			Assert.IsFalse( loggedCancellation );
+
+			if ( scenario == "receive" )
+				Assert.IsNull( scene.Directory.FindSystemByGuid( snapshot.GameObjectSystems.First().Id ), "A stale snapshot must not install the host's system IDs." );
+
+			if ( scenario == "OnLoadingFinished" )
+				Assert.IsTrue( peers.Host.Messages.Any( x => x.Payload is RestartHandshakeMsg ) );
+
+			if ( replacement is not null )
+				Assert.AreSame( replacement, Game.ActiveScene );
+
+			if ( stages.Contains( scenario ) )
+			{
+				Assert.AreEqual( "replacement scene", GameNetworkSystem.CurrentSceneName );
+				Assert.AreEqual( "replacement load", LoadingScreen.Title );
+			}
+		}
+		finally
+		{
+			SnapshotStartupProbe.OnStage = null;
+			IGameInstance.Current = previousInstance;
+			if ( outgoingScene.IsValid() )
+				outgoingScene.Destroy();
+
+			if ( replacement.IsValid() && replacement != Game.ActiveScene )
+				replacement.Destroy();
+
+			Logging.OnEmitted -= OnLog;
+			LoadingScreen.Title = previousTitle;
+			GameNetworkSystem.CurrentSceneName = previousSceneName;
+			Game.IsPlaying = wasPlaying;
 		}
 	}
 
@@ -198,6 +330,16 @@ public class NetworkTest
 		Assert.IsTrue( local.Scale.AlmostEqual( expected.Scale ), $"Scale was {local.Scale}" );
 	}
 
+	private sealed class ClientTickCamera : Component, ICameraModifier
+	{
+		void ICameraModifier.ModifyCamera( CameraComponent camera, ref CameraView view )
+		{
+			camera.WorldRotation = view.Rotation = Rotation.FromYaw( 90 );
+			camera.WorldPosition = view.Position = Vector3.Up * 64;
+			Input.Clear( "Forward" );
+		}
+	}
+
 	/// <summary>
 	/// Action and physical key taps, aim, and mouse deltas reach the host through client ticks.
 	/// </summary>
@@ -218,10 +360,11 @@ public class NetworkTest
 
 		Input.InputSettings = inputSettings;
 		Input.SetAction( "Jump", true );
+		Input.SetAction( "Forward", true );
 		Input.OnButton( NativeEngine.ButtonCode.KEY_K, "k", true );
 		Input.OnButton( NativeEngine.ButtonCode.KEY_K, "k", false );
 		var camera = Game.ActiveScene.CreateObject().Components.Create<CameraComponent>();
-		camera.WorldRotation = Rotation.FromYaw( 90 );
+		camera.GameObject.Components.Create<ClientTickCamera>();
 		var movement = new Vector2( 2, 3 );
 		var wheel = new Vector2( 0.75f, -0.75f );
 		Input.AddMouseMovement( new Vector2( 3, -2 ) );
@@ -229,8 +372,13 @@ public class NetworkTest
 		Input.AddMouseMovement( new Vector2( -1, 5 ) );
 		Input.AddMouseWheel( new Vector2( 0.5f, 0.25f ) );
 
-		// Send a client tick - this will build a user command as well
-		Game.ActiveScene.SendClientTick( SceneNetworkSystem.Instance );
+		// Camera setup moves the camera and consumes Forward before the command is sampled.
+		Game.ActiveScene._nextNetworkUpdate = double.NegativeInfinity;
+		Game.ActiveScene.GameTick();
+
+		Game.ActiveScene._nextNetworkUpdate = double.PositiveInfinity;
+		Game.ActiveScene.GameTick();
+		Assert.AreEqual( 1, clientAndHost.Host.Messages.Count( x => x.Type == InternalMessageType.ClientTick ) );
 
 		// Become the host
 		clientAndHost.BecomeHost();
@@ -248,18 +396,24 @@ public class NetworkTest
 		Assert.AreEqual( true, clientAndHost.Client.Down( "Jump" ) );
 		Assert.IsTrue( clientAndHost.Client.KeyPressed( "k" ) );
 		Assert.IsTrue( clientAndHost.Client.KeyDown( "k" ) );
-		Assert.AreEqual( camera.WorldRotation.Angles(), clientAndHost.Client.AimAngles );
+		Assert.IsFalse( clientAndHost.Client.Down( "Forward" ) );
+		Assert.AreEqual( Rotation.FromYaw( 90 ).Angles(), clientAndHost.Client.AimAngles );
+		Assert.AreEqual( Vector3.Up * 64, clientAndHost.Client.VisibilityOrigins[0] );
 		Assert.AreEqual( movement, clientAndHost.Client.MouseDelta );
 		Assert.AreEqual( wheel, clientAndHost.Client.MouseWheel );
 
 		// Become the client
 		clientAndHost.BecomeClient();
 
+		// The local connection reads live aim, not its last sent command
+		camera.WorldRotation = Rotation.FromYaw( 45 );
+		Assert.AreEqual( Rotation.FromYaw( 45 ).Angles(), Connection.Local.AimAngles );
+
 		Input.ClearActions();
 		camera.Enabled = false;
 		Input.AddMouseMovement( -movement );
 		Input.AddMouseWheel( -wheel );
-		Assert.AreEqual( camera.WorldRotation.Angles(), Connection.Local.AimAngles );
+		Assert.IsNull( Connection.Local.AimAngles );
 
 		// Send a client tick - this will build a user command as well
 		Game.ActiveScene.SendClientTick( SceneNetworkSystem.Instance );
@@ -1052,6 +1206,56 @@ public class NetworkTest
 		}
 	}
 
+	/// <summary>
+	/// A cancelled scene change is a load failure while its network session is live.
+	/// During or after disconnect it should finish quietly, even if another session is current.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false, false, DisplayName = "Active session" )]
+	[DataRow( true, false, DisplayName = "Shutting down" )]
+	[DataRow( false, true, DisplayName = "Disconnected and replaced" )]
+	public void SceneChangeSnapshotCancellation( bool disconnecting, bool replaced )
+	{
+		using var scope = new Scene().Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeClient();
+
+		using var mainThread = Sandbox.Tasks.SyncContext.Scope( Sandbox.Tasks.SyncContext.MainThread );
+		var previousTasks = LoadingScreen.Tasks.ToList();
+		using var restoreTasks = new Sandbox.Utility.DisposeAction( () => LoadingScreen.UpdateLoadingTasks( previousTasks ) );
+
+		var loadId = Guid.NewGuid();
+		var sceneId = Game.ActiveScene.Id;
+		peers.Client.Messages.Clear();
+		LoadingScreen.SkipIntro();
+		peers.Client.SendMessage( new LoadSceneBeginMsg { Id = loadId, SceneId = sceneId } );
+		peers.ProcessMessages();
+		Assert.IsNull( Game.ActiveScene, "The matching scene-load begin must be processed before its snapshot" );
+
+		var msg = new LoadSceneSnapshotMsg { Id = loadId, SceneId = sceneId, Snapshot = SnapshotMsg.Create() };
+		var handling = SceneNetworkSystem.Instance.OnLoadSceneSnapshotMsg( msg, peers.Host, default );
+
+		// Keep WaitForLoading inside WhenAny until we cancel the scene's task source.
+		var scene = Game.ActiveScene;
+		scene.AddLoadingTask( new LoadingContext { Task = new TaskCompletionSource().Task } );
+		Sandbox.Tasks.SyncContext.MainThread.ProcessQueue();
+		Assert.IsFalse( handling.IsCompleted );
+
+		using var disconnect = disconnecting ? Networking.DisconnectScope() : null;
+		if ( replaced )
+		{
+			Networking.Disconnect();
+			peers.BecomeHost();
+		}
+
+		scene.Enabled = false;
+		Sandbox.Tasks.SyncContext.RunBlocking( handling.WaitAsync( TimeSpan.FromSeconds( 5 ) ) );
+
+		var expected = disconnecting || replaced ? TaskStatus.RanToCompletion : TaskStatus.Canceled;
+		Assert.AreEqual( expected, handling.Status );
+		Assert.IsFalse( peers.Host.Messages.Any( x => x.Payload is SceneLoadedMsg ) );
+	}
+
 	[TestMethod]
 	public async Task NetworkedMeshSurvivesLateJoinSnapshot()
 	{
@@ -1090,7 +1294,7 @@ public class NetworkTest
 		clientAndHost.BecomeClient();
 		await SceneNetworkSystem.Instance.SetSnapshotAsync( snapshot );
 
-		var clientMesh = Game.ActiveScene.GetAllComponents<MeshComponent>().FirstOrDefault();
+		var clientMesh = Game.ActiveScene.Get<MeshComponent>();
 		Assert.IsNotNull( clientMesh, "MeshComponent missing on client" );
 		Assert.IsNotNull( clientMesh.Mesh, "Mesh data missing on client" );
 		Assert.AreEqual( expectedFaces, clientMesh.Mesh.FaceHandles.Count(), "Mesh geometry did not survive the snapshot" );
@@ -1193,6 +1397,93 @@ public class NetworkTest
 			Assert.IsTrue( receiverScene.Directory.FindByGuid( barrelId ).IsValid(), "Networked child missing on receiver" );
 			AssertReceivedMesh( receiverScene, floorId );
 		}
+	}
+
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void FlaggedPendingSpawnKeepsItsMode( bool hasRecipient )
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeHost();
+		peers.Client.State = hasRecipient ? Connection.ChannelState.Connected : Connection.ChannelState.MountVPKs;
+		Assert.AreEqual( hasRecipient, SceneNetworkSystem.Instance.HasBroadcastRecipients() );
+
+		var go = new GameObject( "Temporarily local" );
+		using ( scene.BatchGroup() )
+		{
+			Assert.IsTrue( go.NetworkSpawn() );
+			go.Flags |= GameObjectFlags.NotNetworked;
+		}
+
+		var creates = new List<object>();
+		scene.SerializeNetworkObjects( peers.Client, creates );
+		Assert.IsFalse( creates.OfType<ObjectCreateMsg>().Any( x => x.Guid == go.Id ) );
+		Assert.AreEqual( NetworkMode.Snapshot, go.NetworkMode );
+		Assert.IsFalse( go.Network.Active );
+		Assert.IsFalse( go.NetworkSpawn() );
+
+		go.Flags &= ~GameObjectFlags.NotNetworked;
+		Assert.IsTrue( go.NetworkSpawn() );
+		scene.SerializeNetworkObjects( peers.Client, creates );
+		Assert.IsTrue( creates.OfType<ObjectCreateMsg>().Any( x => x.Guid == go.Id ) );
+	}
+
+	[TestMethod]
+	public void FlaggedParentOmitsItsPendingNetworkChild()
+	{
+		using var peers = new ClientAndHost( TypeLibrary );
+		var senderScene = new Scene();
+		var receiverScene = new Scene();
+		Guid parentId, childId, survivorId;
+		using ( senderScene.Push() )
+		{
+			peers.BecomeHost();
+			var parent = new GameObject( "Temporarily local parent" ) { WorldPosition = new Vector3( 100, 200, 300 ) };
+			var child = new GameObject( parent, true, "Network child" ) { LocalPosition = new Vector3( 10, 20, 30 ), NetworkMode = NetworkMode.Object };
+			var survivor = new GameObject( "Unrelated network object" );
+			using ( senderScene.BatchGroup() )
+			{
+				Assert.IsTrue( parent.NetworkSpawn() );
+				Assert.IsTrue( survivor.NetworkSpawn() );
+				parent.Flags |= GameObjectFlags.NotNetworked;
+			}
+			parentId = parent.Id;
+			childId = child.Id;
+			survivorId = survivor.Id;
+		}
+
+		using ( receiverScene.Push() )
+		{
+			peers.BecomeClient();
+			peers.ProcessMessages();
+			Assert.IsTrue( receiverScene.Directory.FindByGuid( survivorId ).IsValid() );
+			Assert.IsFalse( receiverScene.Directory.FindByGuid( parentId ).IsValid() );
+			Assert.IsFalse( receiverScene.Directory.FindByGuid( childId ).IsValid() );
+		}
+	}
+
+	[TestMethod]
+	public void InitialSnapshotOmitsAnExistingNetworkRootFlaggedLocal()
+	{
+		var scene = new Scene();
+		using var scope = scene.Push();
+		using var peers = new ClientAndHost( TypeLibrary );
+		peers.BecomeHost();
+		var go = new GameObject( "Network root" );
+		Assert.IsTrue( go.NetworkSpawn() );
+		go.Flags |= GameObjectFlags.NotNetworked;
+
+		var creates = new List<object>();
+		scene.SerializeNetworkObjects( peers.Client, creates );
+		Assert.IsFalse( creates.OfType<ObjectCreateMsg>().Any( x => x.Guid == go.Id ) );
+		Assert.IsTrue( go.Network.Active );
+
+		go.Flags &= ~GameObjectFlags.NotNetworked;
+		scene.SerializeNetworkObjects( peers.Client, creates );
+		Assert.IsTrue( creates.OfType<ObjectCreateMsg>().Any( x => x.Guid == go.Id ) );
 	}
 
 	/// <summary>
@@ -1441,6 +1732,43 @@ public class NetworkTest
 		peers.Client.Messages.Clear();
 		go.Network.Refresh( component );
 		Assert.IsTrue( peers.Client.Messages.Any( x => x.Payload is ObjectRefreshComponentMsg ) );
+	}
+
+	private sealed class RestartOnLoadingFinished() : GameInstance( "test.game", default ), IGameInstance
+	{
+		void IGameInstance.OnLoadingFinished() => Networking.System.RestartHandshake();
+	}
+
+	private sealed class SnapshotStartupProbe : Component, ISceneLoadingEvents, ISceneStartup
+	{
+		internal static Action<SnapshotStartupProbe, string> OnStage;
+		private bool _snapshotValue;
+
+		/// <summary>
+		/// The host's value is restored after OnStart overwrites it on the client.
+		/// </summary>
+		[Sync]
+		public bool SnapshotValue
+		{
+			get => _snapshotValue;
+			set
+			{
+				_snapshotValue = value;
+				OnStage?.Invoke( this, StartCalled ? "reapply" : "receive" );
+			}
+		}
+
+		protected override void OnDestroy() => OnStage?.Invoke( this, nameof( OnDestroy ) );
+
+		protected override void OnStart()
+		{
+			_snapshotValue = false;
+			OnStage?.Invoke( this, nameof( OnStart ) );
+		}
+
+		void ISceneLoadingEvents.AfterLoad( Scene scene ) => OnStage?.Invoke( this, nameof( ISceneLoadingEvents.AfterLoad ) );
+
+		void ISceneStartup.OnClientInitialize() => OnStage?.Invoke( this, nameof( ISceneStartup.OnClientInitialize ) );
 	}
 
 	private class SerializationProbe : Component

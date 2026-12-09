@@ -3,7 +3,7 @@ namespace Sandbox.Rendering;
 /// <summary>
 /// A frame's plan as the managed scene renderer made it - which layers ran, why the rest didn't, what each made and read,
 /// and how recording split across threads - for the frame plan on the dev tools's Rendering tab (<c>DebugOverlay.ScenePlan</c>).
-/// The renderer publishes one for each frame it draws into a swap chain while something wants it (<see cref="Wanted"/>).
+/// The renderer publishes one for each frame it draws into a window while something wants it (<see cref="Wanted"/>).
 /// </summary>
 internal sealed class ManagedFramePlan
 {
@@ -28,11 +28,56 @@ internal sealed class ManagedFramePlan
 	static double publishedAt;
 
 	/// <summary>
+	/// Whether the plan last published for <paramref name="view"/> (a camera's frame drawn into a window) has no stage plan yet
+	/// (<see cref="AttachStages"/>): the renderer resolves the view's stages after Borealis publishes the frame's plan.
+	/// </summary>
+	public static bool WantsStages( object view ) => view is not null && LatestOf( view ) is { Stages: null };
+
+	/// <summary>
+	/// Give the plan last published for <paramref name="view"/> its stage plan as the bridge ran it (<see cref="StagePlan.Snapshot"/>),
+	/// so the Rendering tab shows a picked frame's own stages.
+	/// </summary>
+	public static void AttachStages( object view, string camera, StageStep[] steps )
+	{
+		var stages = new PublishedStages( camera, steps );
+		if ( LatestOf( view ) is { Stages: null } plan ) plan.Stages = stages;
+		if ( Latest is { } latest && latest.View == view && latest.Stages is null ) latest.Stages = stages;
+	}
+
+	/// <summary>
+	/// A window camera with no scene (UI only), which Borealis publishes no plan for: when a plan is due, publish one of its
+	/// own for <paramref name="view"/> with only its stage plan, so the Rendering tab shows the steps its output ran.
+	/// </summary>
+	public static void PublishOutputOnly( object view, string camera, StagePlan plan )
+	{
+		if ( view is null || !Due ) return;
+		new ManagedFramePlan { Camera = camera, View = view, Stages = new PublishedStages( camera, plan.Snapshot() ) }.Publish();
+	}
+
+	// The plan published last for a view, or null
+	static ManagedFramePlan LatestOf( object view )
+	{
+		for ( var i = 1; i <= published.Length; i++ )
+		{
+			var plan = published[(publishedNext - i + published.Length) % published.Length];
+			if ( plan is not null && plan.View == view ) return plan;
+		}
+
+		return null;
+	}
+
+	/// <summary>A camera's stage plan as the renderer ran it: written once by the render thread, then only read.</summary>
+	public sealed record PublishedStages( string Camera, StageStep[] Steps );
+
+	/// <summary>The frame's view's stage plan (<see cref="AttachStages"/>), or null when none was attached.</summary>
+	public PublishedStages Stages { get; set; }
+
+	/// <summary>
 	/// Whether to make a plan of this frame: one is wanted, and the last is <see cref="Interval"/> old.
 	/// </summary>
 	public static bool Due => Wanted && RealTime.Now - publishedAt >= Interval;
 
-	// The tag, handover time, engine frame and camera of the frames recently drawn into a swap chain, oldest overwritten
+	// The tag, handover time, engine frame and camera of the frames recently drawn into a window, oldest overwritten
 	// first, while a plan is wanted. Tags start at 1, so 0 is no tag
 	static readonly (long Tag, long Ticks, ulong Frame, object Camera)[] handedOver = new (long, long, ulong, object)[64];
 	static int handedOverNext;
@@ -52,7 +97,7 @@ internal sealed class ManagedFramePlan
 	public static long SubmitDelayTicks( object camera ) => camera is not null && submitDelays.TryGetValue( camera, out var delay ) ? delay.Value : 0;
 
 	/// <summary>
-	/// The renderer handed the frame of <paramref name="camera"/> (its view), drawn into a swap chain, over for submitting
+	/// The renderer handed the frame of <paramref name="camera"/> (its view), drawn into a window, over for submitting
 	/// at <paramref name="ticks"/>. Returns the tag to submit it with (<c>IRenderDevice::SetSubmitTag</c>), which comes
 	/// back on its GPU frame's host submits, or 0 when nothing wants plans.
 	/// </summary>

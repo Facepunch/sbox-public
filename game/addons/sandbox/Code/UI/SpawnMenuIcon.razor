@@ -207,15 +207,35 @@
         // generic spawnlist and workshop options empty if it fails.
         try
         {
-            var spawner = ISpawner.Create( Type, Path );
+            var path = Path;
+            var ident = Ident;
+            var usesThumbnail = string.Equals( Icon, $"thumb:{path}", StringComparison.OrdinalIgnoreCase );
+            var spawner = ISpawner.Create( Type, path );
             if ( spawner is not null && await spawner.Loading )
             {
-                spawner.PopulateContextMenu( menu, Ident );
+                if ( usesThumbnail && spawner is PropSpawner or MountSpawner or EntitySpawner or MountPrefabSpawner )
+                    menu.AddOption( "#spawnmenu.rerender_icon", "refresh", () => RebuildIcon( path ) );
+
+                spawner.PopulateContextMenu( menu, ident );
             }
         }
         catch
         {
         }
+    }
+
+    static async void RebuildIcon( string path )
+    {
+        try
+        {
+            if ( await ResourceLibrary.RebuildThumbnailAsync( path ) ) return;
+        }
+        catch ( Exception e )
+        {
+            Log.Warning( $"Couldn't rebuild thumbnail for '{path}': {e.Message}" );
+        }
+
+        Notices.AddNotice( "broken_image", Game.Language.GetPhrase( "spawnmenu.rerender_icon_failed" ) );
     }
 
     async Task<string> LoadDupeJson( string id, string source )

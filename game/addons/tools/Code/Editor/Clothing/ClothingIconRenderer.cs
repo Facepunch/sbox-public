@@ -47,6 +47,10 @@ public static class ClothingIconRenderer
 		preview.Scene.EditorTick( RealTime.Now - 1, 1 );
 		preview.Update();
 
+		// A texture render draws only what's already loaded; a bitmap render loads the models and shaders it draws first
+		using ( var warmUp = new Bitmap( 64, 64 ) )
+			preview.Scene.Camera.RenderToBitmap( warmUp, false );
+
 		// Alpha-tested hair needs sample coverage even when the user's MSAA is disabled.
 		// The depth target fixes the sample count; color is resolved before readback.
 		using var target = Texture.CreateRenderTarget()

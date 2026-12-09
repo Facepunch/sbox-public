@@ -84,6 +84,76 @@ public class RelayTests
 		Assert.IsFalse( CulledOn( sim, c, id ) );
 	}
 
+	static readonly Vector3 Marker = new( 1234, 5678, 9012 );
+
+	// Raw and kept on the connection it's handled as from, a peer behind the host never sends us one itself
+	static byte[] Origin()
+	{
+		var bs = ByteStream.Create( 32 );
+		bs.Write( InternalMessageType.ClientTick );
+		bs.Write( (char)1 );
+		bs.Write( Marker.x );
+		bs.Write( Marker.y );
+		bs.Write( Marker.z );
+		var bytes = bs.ToArray();
+		bs.Dispose();
+		return bytes;
+	}
+
+	[TestMethod]
+	public void RelayFromUnknownSenderIsNotHandledAsTheHost()
+	{
+		using var sim = new NetSimulation();
+		var a = sim.Join();
+		var id = Spawn( sim, sim.Host );
+
+		// What the host passes on for a peer it hasn't announced
+		sim.As( sim.Host, () =>
+		{
+			var encoded = NetworkSystem.EncodeMulticast( sim.NewId(), NetFlags.Reliable, [], Cull( id ) );
+			Route( a ).Send( encoded, NetFlags.Reliable );
+			encoded.Release();
+		} );
+
+		sim.RunSeconds( 0.5f );
+
+		Assert.IsFalse( CulledOn( sim, a, id ) );
+	}
+
+	[TestMethod]
+	public void JoinerIsAnnouncedBeforeItsMessagesAreRelayed()
+	{
+		// No latency, so all the host passes on is what it handles in the frame it lets the joiner in
+		using var sim = new NetSimulation( new NetSimSettings { Link = new SimLinkSettings { LatencySeconds = 0 } } );
+		var a = sim.Join();
+		var id = Spawn( sim, sim.Host );
+		var joiner = sim.AddClient();
+
+		bool Admitted() => sim.Host.System.Connections.OfType<SimConnection>()
+			.Any( c => c.RemotePeer == joiner && c.State >= Connection.ChannelState.Welcome );
+
+		for ( var i = 0; i < 600 && !Admitted(); i++ )
+		{
+			sim.As( joiner, () =>
+			{
+				foreach ( var message in new[] { Cull( id ), Origin() } )
+				{
+					var encoded = NetworkSystem.EncodeMulticast( Connection.Local.Id, NetFlags.Reliable, [a.Local.Id], message );
+					joiner.ToHost.Send( encoded, NetFlags.Reliable );
+					encoded.Release();
+				}
+			} );
+
+			sim.Step();
+		}
+
+		Assert.IsTrue( Admitted() );
+		sim.RunSeconds( 0.5f );
+
+		Assert.IsFalse( CulledOn( sim, a, id ), "Handled as the host" );
+		Assert.IsTrue( sim.As( a, () => Connection.Find( joiner.Local.Id )?.VisibilityOrigins.Contains( Marker ) ?? false ), "Not handled as the joiner" );
+	}
+
 	static Connection Route( SimPeer to ) => Networking.System.FindConnection( to.Local.Id );
 
 	[TestMethod]

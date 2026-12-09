@@ -80,7 +80,7 @@ public sealed partial class GraphBuilder
 		settings ??= new();
 		Optional( settings.PlayInReverse, NodeKind.Bool );
 		Optional( settings.ResetTime, NodeKind.Bool );
-		var events = settings.GraphEvents?.ToArray() ?? [];
+		var events = settings.GraphEvents?.Snapshot() ?? [];
 		return AddNode( NodeKind.Pose, native =>
 		{
 			var definition = NativeEngine.GraphClipNode.Add( native );
@@ -123,7 +123,7 @@ public sealed partial class GraphBuilder
 		settings ??= new();
 		Require( time, NodeKind.Float );
 		Optional( settings.PlayInReverse, NodeKind.Bool );
-		var events = settings.GraphEvents?.ToArray() ?? [];
+		var events = settings.GraphEvents?.Snapshot() ?? [];
 		return AddNode( NodeKind.Pose, native =>
 		{
 			var definition = NativeEngine.GraphTimeControlledClipNode.Add( native );
@@ -447,8 +447,8 @@ public sealed partial class GraphBuilder
 	{
 		ArgumentNullException.ThrowIfNull( settings );
 		Require( parameter, NodeKind.Float );
-		options = options.ToArray();
-		var weights = settings.Weights?.ToArray() ?? [];
+		options = options.Snapshot();
+		var weights = settings.Weights?.Snapshot() ?? [];
 		if ( settings.HasWeights && weights.Length != options.Count )
 			throw new ArgumentException( "ParameterizedSelector needs one weight per option.", nameof( settings ) );
 		foreach ( var option in options )
@@ -517,7 +517,7 @@ public sealed partial class GraphBuilder
 	{
 		Require( id, NodeKind.Id );
 		Optional( fallback, NodeKind.Pose );
-		var list = options?.ToArray() ?? [];
+		var list = options?.Snapshot() ?? [];
 		if ( list.Length == 0 )
 			throw new ArgumentException( "An ID-based selector needs at least one option.", nameof( options ) );
 		foreach ( var o in list )
@@ -589,7 +589,7 @@ public sealed partial class GraphBuilder
 		Optional( settings.Fallback, NodeKind.Pose );
 		if ( settings.Fallback is not null && settings.ClipsOnly )
 			RequireClip( settings.Fallback );
-		options = options.ToArray();
+		options = options.Snapshot();
 		foreach ( var option in options )
 		{
 			if ( settings.ClipsOnly )
@@ -654,7 +654,7 @@ public sealed partial class GraphBuilder
 	{
 		settings ??= new();
 		Require( target, NodeKind.Target );
-		var list = clips?.ToArray() ?? [];
+		var list = clips?.Snapshot() ?? [];
 		if ( list.Length == 0 )
 			throw new ArgumentException( "TargetSelector needs at least one clip.", nameof( clips ) );
 		foreach ( var c in list )
@@ -716,8 +716,8 @@ public sealed partial class GraphBuilder
 	public Node BlendSpace( Node parameter, IReadOnlyList<Node> sources, IReadOnlyList<(int Input0, int Input1, float Start, float End)> ranges, bool looping )
 	{
 		Require( parameter, NodeKind.Float );
-		sources = sources.ToArray();
-		ranges = ranges.ToArray();
+		sources = sources.Snapshot();
+		ranges = ranges.Snapshot();
 		foreach ( var source in sources )
 			RequirePose( source, nameof( sources ) );
 		foreach ( var range in ranges )
@@ -948,10 +948,10 @@ public sealed partial class GraphBuilder
 		ArgumentNullException.ThrowIfNull( settings );
 		Require( parameterX, NodeKind.Float );
 		Require( parameterY, NodeKind.Float );
-		var sources = settings.Sources.ToArray();
-		var positions = settings.Positions.ToArray();
-		var indices = settings.Indices.ToArray();
-		var hullIndices = settings.HullIndices.ToArray();
+		var sources = settings.Sources.Snapshot();
+		var positions = settings.Positions.Snapshot();
+		var indices = settings.Indices.Snapshot();
+		var hullIndices = settings.HullIndices.Snapshot();
 		foreach ( var source in sources )
 			RequirePose( source, nameof( settings ) );
 		if ( positions.Length != sources.Length || indices.Length % 3 != 0 )

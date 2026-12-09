@@ -1,8 +1,10 @@
-﻿using Sandbox.Network;
+using Sandbox.Network;
 using Sandbox.Tasks;
+using Sandbox.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 
 namespace Sandbox;
 
@@ -19,7 +21,7 @@ internal partial class GameInstanceDll
 	/// <summary>
 	/// Live script updates can execute once the initial assemblies, packages and script snapshot are ready.
 	/// </summary>
-	private bool NetworkScriptsReady;
+	private bool _initialNetworkScriptsPublished;
 
 	internal readonly ServerPackages ServerPackages = new();
 	internal readonly WorkshopItems WorkshopItems = new();
@@ -62,7 +64,7 @@ internal partial class GameInstanceDll
 	public void OnBecameHost()
 	{
 		Game.Scripting.InitializeNetworking( ScriptTable, isClient: false );
-		NetworkScriptsReady = false;
+		_initialNetworkScriptsPublished = false;
 		// Downloads continue in the background; joining clients wait for their readiness updates.
 		_ = ServerPackages.OnBecameHost();
 		_ = WorkshopItems.OnBecameHost();
@@ -96,9 +98,7 @@ internal partial class GameInstanceDll
 
 		if ( Networking.IsHost )
 		{
-			AddFilesToNetwork( NetworkedConfigFiles, EngineFileSystem.ProjectSettings, [".config"] );
-			AddFilesToNetwork( NetworkedLangFiles, Game.Language.FileSystem, [".json"] );
-			BuildNetworkedFiles();
+			PublishHostFileTables();
 		}
 		else if ( !DidLoadNetworkedResources )
 		{
@@ -126,16 +126,14 @@ internal partial class GameInstanceDll
 
 		if ( Networking.IsHost )
 		{
-			AddFilesToNetwork( NetworkedConfigFiles, EngineFileSystem.ProjectSettings, [".config"] );
-			AddFilesToNetwork( NetworkedLangFiles, Game.Language.FileSystem, [".json"] );
-			BuildNetworkedFiles();
+			PublishHostFileTables();
 		}
 		else if ( !DidLoadNetworkedResources )
 		{
 			MountNetworkedFiles();
 
 			LoadingScreen.Title = "Loading Resources";
-			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, reloadExisting: true );
+			await ResourceLoader.LoadAllGameResourceAsync( FileSystem.Mounted, new() { ReloadExisting = true } );
 			FontManager.Instance.LoadAll( FileSystem.Mounted );
 
 			DidLoadNetworkedResources = true;
@@ -167,27 +165,22 @@ internal partial class GameInstanceDll
 		Game.Language.Refresh();
 	}
 
-	void AddFilesToNetwork( SmallNetworkFiles target, BaseFileSystem fs, HashSet<string> validExtensions )
+	void PublishHostFileTables()
 	{
-		var files = fs.FindFile( "/", "*", true );
+		AddFilesToNetwork( NetworkedConfigFiles, EngineFileSystem.ProjectSettings, ".config" );
+		AddFilesToNetwork( NetworkedLangFiles, Game.Language.FileSystem, ".json" );
+		BuildNetworkedFiles();
+	}
 
-		foreach ( var fileName in files )
-		{
-			var extension = Path.GetExtension( fileName );
-			if ( !validExtensions.Contains( extension ) )
-				continue;
-
-			var text = fs.ReadAllBytes( fileName );
-			target.AddFile( fs, fileName, text.ToArray() );
-		}
-
+	void AddFilesToNetwork( SmallNetworkFiles target, BaseFileSystem fs, string extension )
+	{
+		// Start watching before reading, so changes during the batch still reach the live table.
 		var watcher = fs.Watch();
 		watcher.OnChanges += w =>
 		{
 			foreach ( var fileName in w.Changes )
 			{
-				var extension = Path.GetExtension( fileName );
-				if ( !validExtensions.Contains( extension ) )
+				if ( Path.GetExtension( fileName ) != extension )
 					continue;
 
 				if ( fs.FileExists( fileName ) )
@@ -203,6 +196,31 @@ internal partial class GameInstanceDll
 		};
 
 		FileWatchers.Add( watcher );
+
+		using var mounts = BaseFileSystem.KeepMountsStable();
+
+		string[] files;
+		using ( CpuListHostSettings.Start() )
+		{
+			files = fs.FindFile( "/", "*", true ).Where( file => Path.GetExtension( file ) == extension ).ToArray();
+		}
+
+		using ( CpuPrepareHostSettings.Start() )
+		{
+			if ( Application.IsEditor || files.Length <= 1 )
+			{
+				foreach ( var file in files )
+					target.AddFile( fs, file, fs.ReadAllBytes( file ).ToArray() );
+				return;
+			}
+
+			var contents = new byte[files.Length][];
+			JobDispatcher.For( files.Length, (fs, files, contents), static ( input, i ) =>
+				input.contents[i] = input.fs.ReadAllBytes( input.files[i] ).ToArray(), itemsPerBatch: 1, maxDegreeOfParallelism: HostFileReadParallelism );
+
+			for ( var i = 0; i < files.Length; i++ )
+				target.AddFile( fs, files[i], contents[i] );
+		}
 	}
 
 	/// <summary>
@@ -223,7 +241,7 @@ internal partial class GameInstanceDll
 		system.InstallTable( ServerPackages.StringTable );
 		ServerPackages.StringTable.OnChangeOrAdd = entry =>
 		{
-			if ( NetworkScriptsReady && entry.Read<ServerPackages.PackageInfo>().ResourcesReady )
+			if ( _initialNetworkScriptsPublished && entry.Read<ServerPackages.PackageInfo>().ResourcesReady )
 			{
 				// The host sent script declarations before marking these resources ready.
 				SyncContext.RunBlocking( ServerPackages.ClientInstallPackage( entry ) );
@@ -236,7 +254,7 @@ internal partial class GameInstanceDll
 		system.InstallTable( WorkshopItems.StringTable );
 		WorkshopItems.StringTable.OnChangeOrAdd = entry =>
 		{
-			if ( NetworkScriptsReady && entry.Read<WorkshopItems.ItemInfo>().ResourcesReady )
+			if ( _initialNetworkScriptsPublished && entry.Read<WorkshopItems.ItemInfo>().ResourcesReady )
 			{
 				SyncContext.RunBlocking( WorkshopItems.InstallAsync( entry, loadResources: true ) );
 			}
@@ -249,13 +267,14 @@ internal partial class GameInstanceDll
 		system.InstallTable( ScriptTable );
 		ScriptTable.PostNetworkUpdate = () =>
 		{
-			if ( NetworkScriptsReady )
+			if ( _initialNetworkScriptsPublished )
 			{
 				// As with code archives, later scene messages must wait for the declarations they use.
 				// Package downloads can still finish through the async and Steam callbacks pumped here.
 				SyncContext.RunBlocking( ServerPackages.WaitForDownloads() );
 				SyncContext.RunBlocking( WorkshopItems.WaitForDownloadsAsync() );
-				LoadNetworkScripts();
+				var result = Game.Scripting.LoadNetworkFiles();
+				if ( !result.Success ) DisconnectForScriptErrors( result );
 			}
 		};
 		system.InstallTable( NetworkedSmallFiles.StringTable );
@@ -273,9 +292,10 @@ internal partial class GameInstanceDll
 
 	void QueueCodeArchive( StringTable.Entry entry, LoadedAssembly[] installed = null )
 	{
-		var archive = new CodeArchive( entry.Data );
+		var archiveBytes = entry.Data;
+		var archive = new CodeArchive( archiveBytes );
 		var compiler = NetworkCompileGroup.GetOrCreateCompiler( archive.CompilerName );
-		var local = installed?.FirstOrDefault( a => a.Name == compiler.AssemblyName && a.CodeArchiveBytes.AsSpan().SequenceEqual( entry.Data ) );
+		var local = installed?.FirstOrDefault( a => a.Name == compiler.AssemblyName && a.CodeArchiveBytes.AsSpan().SequenceEqual( archiveBytes ) );
 		var project = (local?.Package as LocalPackage)?.Compiler;
 		if ( local?.CompiledAssemblyBytes is { } bytes
 			&& (project is null || project.Output is { Successful: true, Archive.Configuration.Whitelist: true } build && build.Version == local.Version)
@@ -285,7 +305,8 @@ internal partial class GameInstanceDll
 			return;
 		}
 
-		compiler.UpdateFromArchive( archive );
+		Project.ConfigureAssemblyCache( compiler );
+		compiler.UpdateFromArchive( archive, archiveBytes );
 	}
 
 	bool FinishLoadingCodeArchives()
@@ -323,17 +344,27 @@ internal partial class GameInstanceDll
 	}
 
 	/// <summary>
-	/// Loads assemblies and assets before executing the initial script snapshot on a joining client.
+	/// Loads the host's assemblies, scripts and resources before the initial scene snapshot.
 	/// </summary>
 	public async Task<bool> LoadNetworkTables( NetworkSystem system )
 	{
+		var host = system.HostConnection;
+		var local = Connection.Local;
+		var handshake = local?.HandshakeId;
+		var launchToken = _loadGameCts?.Token ?? default;
+		var initialNetworkFiles = NetworkedLargeFiles.Files;
+		bool IsCurrentHandshake() => !launchToken.IsCancellationRequested
+			&& system.IsCurrentClientHandshake( host, local, handshake );
+
 		NetworkCompileGroup = new CompileGroup( "server" );
 
-		// Don't hotload while we're downloading stuff!
-		using var pauseAsmLoadScope = PauseLoadingAssemblies();
+		// Prevent Tick from loading assemblies while the join does its own enrollment.
+		using var pauseAssemblyLoading = PauseLoadingAssemblies();
 
 		var loaded = AssemblyEnroller?.GetLoadedAssemblies() ?? [];
-		if ( !await CodeArchiveTable.ResolveAsync( system.HostConnection, loaded, _loadGameCts?.Token ?? default ) )
+		var archivesResolved = await CodeArchiveTable.ResolveAsync( host, loaded, launchToken );
+		if ( !IsCurrentHandshake() ) return false;
+		if ( !archivesResolved )
 		{
 			Disconnect( "Failed to download code archive." );
 			return false;
@@ -349,7 +380,9 @@ internal partial class GameInstanceDll
 
 		// We might have loaded new assemblies, here's a safe time to
 		// hotload before we start downloading again.
-		if ( !FinishLoadingCodeArchives() )
+		var codeReady = FinishLoadingCodeArchives();
+		if ( !IsCurrentHandshake() ) return false;
+		if ( !codeReady )
 		{
 			Disconnect( "Failed to compile code archives. Check log for details." );
 			return false;
@@ -358,34 +391,64 @@ internal partial class GameInstanceDll
 		// Load configs from network tables
 		UpdateConfigFromNetworkTable();
 
-		if ( !await ServerPackages.InstallAll() )
+		var scripting = Game.Scripting;
+		// Reset replaces the filesystem even if the connection itself has not changed yet.
+		bool IsCurrentJoin() => IsCurrentHandshake() && !scripting.IsDisposed
+			&& ReferenceEquals( NetworkedLargeFiles.Files, initialNetworkFiles );
+
+		using var preparationCancellation = CancellationTokenSource.CreateLinkedTokenSource( launchToken );
+		var prepareScripts = scripting.PrepareNetworkFilesAsync( preparationCancellation.Token );
+		ScriptSystem.PreparedScriptFiles scriptPreparation;
+		try
 		{
-			Disconnect( "Failed to download or load a required server package. Check the log for details." );
-			return false;
+			var packagesInstalled = await ServerPackages.InstallAll();
+			if ( !IsCurrentJoin() ) return false;
+			if ( !packagesInstalled )
+			{
+				Disconnect( "Failed to download or load a required server package. Check the log for details." );
+				return false;
+			}
+			var workshopInstalled = await WorkshopItems.InstallAllAsync();
+			if ( !IsCurrentJoin() ) return false;
+			if ( !workshopInstalled )
+			{
+				Disconnect( "Failed to download or load a required Workshop item. Check the log for details." );
+				return false;
+			}
+
+			scriptPreparation = await prepareScripts;
+		}
+		finally
+		{
+			preparationCancellation.Cancel();
 		}
 
-		if ( !await WorkshopItems.InstallAllAsync() )
-		{
-			Disconnect( "Failed to download or load a required Workshop item. Check the log for details." );
-			return false;
-		}
-
-		// Prevent a blank title between the last package install and the download queue start.
+		if ( !IsCurrentJoin() ) return false;
+		// New requirements can arrive while a different download is pending.
 		if ( string.IsNullOrWhiteSpace( LoadingScreen.Title ) )
 			LoadingScreen.Title = "Loading..";
-
-		await NetworkedLargeFiles.RunDownloadQueue( system, default );
-
-		// Requirements can arrive during either download above. Their entry callbacks start installation;
-		// wait for both ends to finish before applying the latest script snapshot without another yield.
-		while ( ServerPackages.ClientRequirements.Any( entry =>
-			!entry.Read<ServerPackages.PackageInfo>().ResourcesReady || ServerPackages.Get( entry.Name )?.IsDownloading == true ) || WorkshopItems.HasPending )
+		try
 		{
-			if ( system.IsDisconnected )
-				return false;
+			while ( NetworkedLargeFiles.HasPendingDownloads || ServerPackages.HasPendingClientRequirements || WorkshopItems.HasPending )
+			{
+				if ( !IsCurrentJoin() ) return false;
 
-			await Task.Delay( 20 );
+				if ( NetworkedLargeFiles.HasPendingDownloads )
+				{
+					await NetworkedLargeFiles.RunDownloadQueue( system, launchToken );
+				}
+				else
+				{
+					await Task.Delay( 20, launchToken );
+				}
+			}
 		}
+		catch ( OperationCanceledException ) when ( !IsCurrentJoin() )
+		{
+			return false;
+		}
+
+		if ( !IsCurrentJoin() ) return false;
 
 		if ( ServerPackages.ClientRequirements.Any( entry => ServerPackages.Get( entry.Name )?.IsMounted != true ) )
 		{
@@ -403,7 +466,7 @@ internal partial class GameInstanceDll
 		var mismatched = ServerPackages.GetMismatchedWorkshopItems();
 		if ( mismatched.Count > 0 )
 		{
-			Disconnect( Workshop.GetVersionMismatchMessage( mismatched.Select( item => item.Title ?? $"Workshop item {item.Id}" ) ) );
+			Disconnect( Sandbox.WorkshopItems.GetVersionMismatchMessage( mismatched.Select( item => item.Title ?? $"Workshop item {item.Id}" ) ) );
 			return false;
 		}
 
@@ -414,35 +477,35 @@ internal partial class GameInstanceDll
 		}
 
 		MountNetworkedFiles();
-		NetworkScriptsReady = LoadNetworkScripts();
-		if ( NetworkScriptsReady )
+		if ( !IsCurrentJoin() ) return false;
+		// Reuse preparation only if the mounted script sources and references still match.
+		var scriptLoad = scripting.LoadNetworkFiles( scriptPreparation );
+		if ( !IsCurrentJoin() ) return false;
+
+		_initialNetworkScriptsPublished = scriptLoad.Success;
+		if ( !scriptLoad.Success )
 		{
-			await ServerPackages.LoadResources();
-			await WorkshopItems.LoadResourcesAsync();
+			DisconnectForScriptErrors( scriptLoad );
+			return false;
 		}
 
-		return NetworkScriptsReady;
+		await ServerPackages.LoadResources();
+		if ( !IsCurrentJoin() ) return false;
+		await WorkshopItems.LoadResourcesAsync();
+		return IsCurrentJoin() && _initialNetworkScriptsPublished;
 	}
 
 	/// <summary>
-	/// Publishes scripts synchronously before scene messages can reference their types.
 	/// A client that cannot load the host's script set cannot safely continue deserializing its scene.
 	/// </summary>
-	private bool LoadNetworkScripts()
+	private void DisconnectForScriptErrors( ScriptSystem.FileLoadResult result )
 	{
-		var result = Game.Scripting.LoadNetworkFiles();
-		if ( result.Success )
-		{
-			return true;
-		}
-
 		foreach ( var diagnostic in result.Diagnostics )
 		{
 			Log.Warning( $"{diagnostic.FilePath}: {diagnostic}" );
 		}
 
 		Disconnect( "Failed to load server scripts. Check log for details." );
-		return false;
 	}
 
 	static string[] _interestingExtensions = new[] { "_c", ".scss", ".ttf" };
@@ -490,31 +553,37 @@ internal partial class GameInstanceDll
 		return _interestingExtensions.Any( x => filename.EndsWith( x ) );
 	}
 
-	void UpdateNetworkFile( BaseFileSystem fs, string filename )
+	string GetNetworkFileName( string filename )
 	{
 		// ignore code junk
 		if ( filename.Contains( "\\code\\obj\\", System.StringComparison.OrdinalIgnoreCase ) )
-			return;
+			return null;
 
-		if ( filename.EndsWith( "vmap" ) ) filename = Path.ChangeExtension( filename, ".vpk" );
-		else if ( !ShouldNetworkFile( filename ) )
-		{
-			return;
-		}
-
-		AddNetworkFile( fs, EngineFileSystem.Mounted, filename, NetworkedSmallFiles, NetworkedLargeFiles );
+		if ( filename.EndsWith( "vmap" ) ) return Path.ChangeExtension( filename, ".vpk" );
+		return ShouldNetworkFile( filename ) ? filename : null;
 	}
+
+	void UpdateNetworkFile( BaseFileSystem fs, string filename )
+	{
+		if ( GetNetworkFileName( filename ) is { } name )
+			AddNetworkFile( fs, EngineFileSystem.Mounted, name, NetworkedSmallFiles, NetworkedLargeFiles );
+	}
+
+	readonly record struct PreparedNetworkFile( string Name, byte[] Contents, LargeNetworkFiles.LargeFileInfo? Large );
 
 	internal static void AddNetworkFile( BaseFileSystem source, BaseFileSystem mounted, string filename,
 		SmallNetworkFiles smallFiles, LargeNetworkFiles largeFiles )
+	{
+		PublishNetworkFile( source, ReadNetworkFile( source, mounted, filename ), smallFiles, largeFiles );
+	}
+
+	static PreparedNetworkFile ReadNetworkFile( BaseFileSystem source, BaseFileSystem mounted, string filename )
 	{
 		// Native formats always go large. Only check that the candidate exists in the source;
 		// its size and checksum must come from the mount that actually serves client requests.
 		if ( ShouldUseLargeDownload( filename, 0 ) )
 		{
-			if ( !source.FileExists( filename ) ) return;
-			AddLargeFile();
-			return;
+			return source.FileExists( filename ) ? ReadLargeFile() : default;
 		}
 
 		Stream stream;
@@ -524,14 +593,14 @@ internal partial class GameInstanceDll
 		}
 		catch ( FileNotFoundException )
 		{
-			return;
+			return default;
 		}
 		catch ( DirectoryNotFoundException )
 		{
-			return;
+			return default;
 		}
 
-		if ( stream is null ) return;
+		if ( stream is null ) return default;
 		using ( stream )
 		{
 			var size = stream.Length;
@@ -539,22 +608,40 @@ internal partial class GameInstanceDll
 			{
 				var bytes = new byte[size];
 				stream.ReadExactly( bytes );
-				smallFiles.AddFile( filename, bytes );
-
-				if ( AssetDownloadCache.DebugNetworkFiles )
-					Log.Info( $"Adding Small File {filename} ({size.FormatBytes()})" );
-				return;
+				return new( filename, bytes, null );
 			}
 		}
 
-		AddLargeFile();
+		return ReadLargeFile();
 
-		void AddLargeFile()
+		PreparedNetworkFile ReadLargeFile() => new( filename, null, LargeNetworkFiles.ReadFile( mounted, filename ) );
+	}
+
+	static void PublishNetworkFile( BaseFileSystem source, PreparedNetworkFile file, SmallNetworkFiles smallFiles, LargeNetworkFiles largeFiles )
+	{
+		if ( file.Name is null ) return;
+
+		if ( file.Contents is { } bytes )
 		{
-			if ( !largeFiles.AddFile( mounted, filename ) )
-				Log.Warning( $"File '{filename}' ('{source.GetFullPath( filename )}') doesn't exist - skipping" );
+			smallFiles.AddFile( file.Name, bytes );
+			if ( AssetDownloadCache.DebugNetworkFiles )
+				Log.Info( $"Adding Small File {file.Name} ({bytes.LongLength.FormatBytes()})" );
+		}
+		else if ( file.Large is { } info )
+		{
+			largeFiles.AddFile( file.Name, info );
+		}
+		else
+		{
+			Log.Warning( $"File '{file.Name}' ('{source.GetFullPath( file.Name )}') doesn't exist - skipping" );
 		}
 	}
+
+	static readonly ProfileScope CpuListHostSettings = new( "HostFiles.ListSettings" );
+	static readonly ProfileScope CpuPrepareHostSettings = new( "HostFiles.ReadAndPublishSettings" );
+	static readonly ProfileScope CpuListHostContent = new( "HostFiles.ListContent" );
+	static readonly ProfileScope CpuPrepareHostContent = new( "HostFiles.ReadAndPublishContent" );
+	const int HostFileReadParallelism = 8;
 
 	/// <summary>
 	/// Go through our mounted files and make them available to joining clients for download
@@ -600,13 +687,6 @@ internal partial class GameInstanceDll
 
 		NetworkedFileSystem = fs;
 
-		var files = fs.FindFile( "/", "*", true );
-
-		foreach ( var file in files )
-		{
-			UpdateNetworkFile( fs, file );
-		}
-
 		var watcher = fs.Watch();
 		watcher.OnChanges += w =>
 		{
@@ -617,14 +697,42 @@ internal partial class GameInstanceDll
 		};
 
 		FileWatchers.Add( watcher );
-
+		PublishHostContentFiles( fs );
 		NetworkTransientGeneratedFiles( project );
 
-		// library transients can't be networked - large files resolve through EngineFileSystem.Mounted,
-		// and only the main project's .sbox/transient is ever mounted there
+		// Library transients can't be networked: large files resolve through EngineFileSystem.Mounted.
 
 		if ( AssetDownloadCache.DebugNetworkFiles )
 			Log.Info( $"..done in {sw.Elapsed.TotalSeconds:0.00}s" );
+	}
+
+	void PublishHostContentFiles( BaseFileSystem fs )
+	{
+		// Workers resolve the source and the mounted download winner as they read. Keep both
+		// mount graphs and redirect targets stable from enumeration through publication.
+		using var mounts = BaseFileSystem.KeepMountsStable();
+		string[] files;
+		using ( CpuListHostContent.Start() )
+		{
+			files = fs.FindFile( "/", "*", true ).Select( GetNetworkFileName ).Where( name => name is not null ).ToArray();
+		}
+
+		using ( CpuPrepareHostContent.Start() )
+		{
+			var mounted = EngineFileSystem.Mounted;
+			if ( Application.IsEditor || files.Length <= 1 )
+			{
+				foreach ( var file in files )
+					AddNetworkFile( fs, mounted, file, NetworkedSmallFiles, NetworkedLargeFiles );
+				return;
+			}
+			var contents = new PreparedNetworkFile[files.Length];
+			JobDispatcher.For( files.Length, (fs, mounted, files, contents), static ( input, i ) =>
+				input.contents[i] = ReadNetworkFile( input.fs, input.mounted, input.files[i] ), itemsPerBatch: 1, maxDegreeOfParallelism: HostFileReadParallelism );
+
+			foreach ( var file in contents )
+				PublishNetworkFile( fs, file, NetworkedSmallFiles, NetworkedLargeFiles );
+		}
 	}
 
 	/// <summary>

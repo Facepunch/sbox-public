@@ -85,6 +85,11 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 
 	public override bool Describing => _context.IsDescribeOnly();
 
+	internal override void AddEditData( string name, string value )
+	{
+		_context.AddEditData_Str( name, value );
+	}
+
 	internal override void Fail( string error )
 	{
 		Log.Error( $"{AbsolutePath}: {error}" );
@@ -105,15 +110,9 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 	public override byte[] ReadSource()
 	{
 		// read from in memory, if we have an override
-		var buffer = _context.GetOverrideData( true );
-		if ( buffer.IsValid )
-		{
-			IntPtr basePtr = buffer.Base();
-			int length = buffer.TellMaxPut();
-			byte[] data = new byte[length];
-			System.Runtime.InteropServices.Marshal.Copy( basePtr, data, 0, length );
-			return data;
-		}
+		var overrideData = _context.GetOverrideData( true );
+		if ( overrideData != null )
+			return overrideData;
 
 		for ( int i = 0; i < 10; i++ )
 		{
@@ -144,9 +143,8 @@ unsafe class ResourceCompileContextImp : ResourceCompileContext, IDisposable
 
 	internal bool TryReadOverrideInput( out byte[] data )
 	{
-		var buffer = _context.GetOverrideData( false );
-		data = buffer.IsValid ? buffer.ToArray() : null;
-		return buffer.IsValid;
+		data = _context.GetOverrideData( false );
+		return data != null;
 	}
 
 	/// <summary>

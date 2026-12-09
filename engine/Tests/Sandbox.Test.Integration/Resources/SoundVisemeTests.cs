@@ -22,7 +22,7 @@ public class SoundVisemeTests
 		var sourceSound = System.IO.Path.Combine( coreDir, "sounds", "kenney", "ui", "error_001.vsnd_c" );
 
 		if ( !System.IO.File.Exists( sourceSound ) )
-			Assert.Inconclusive( $"Shipped test sound not found: {sourceSound}" );
+			Missing.Content( $"Shipped test sound not found: {sourceSound}" );
 
 		var testName = $"rc_test_{System.Guid.NewGuid():N}";
 		var testDir = System.IO.Path.Combine( coreDir, testName );

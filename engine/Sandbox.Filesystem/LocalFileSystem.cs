@@ -20,8 +20,11 @@ internal class LocalFileSystem : BaseFileSystem
 		// windows + macos do the normal path
 		else
 		{
-			Physical = new Zio.FileSystems.PhysicalFileSystem();
+			Physical = new WatchedPhysicalFileSystem();
 		}
+
+		// A relative root is under the current directory. Zio resolves it that way on Windows and refuses it elsewhere
+		rootFolder = System.IO.Path.GetFullPath( rootFolder );
 
 		// Everything the physical filesystem hands back is in real on-disk casing, so if we root
 		// the sub filesystem below at a differently cased path then nothing underneath it comes

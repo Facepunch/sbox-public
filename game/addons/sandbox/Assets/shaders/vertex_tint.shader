@@ -1,112 +1,68 @@
-// Standard PBR material (Material.CommonInputs: color, normal, roughness, metalness, ambient occlusion, tint mask)
-// tinted by the mesh's vertex colours where the tint mask is white, so trimsheet props can colour their parts per
-// vertex while sharing one material.
+// vertex_tint: standard PBR (colour, normal, roughness, metalness, ambient occlusion, tint mask) tinted by the mesh's
+// vertex colours where the tint mask is white, so trimsheet props can colour their parts per vertex while sharing one
+// material, with a detail normal blended over the normal map. A surface: the vertex colour is its Varyings, made linear
+// per vertex and interpolated to Evaluate.
+import sbox.surface.v1;
 
-HEADER
+public struct VertexTintPaint
 {
-	Description = "Standard PBR, tinted by mesh vertex colour through the tint mask";
+	public float4 Color : COLOR0;
 }
 
-FEATURES
+[Features( FeatureSet.Common ), VertexLayout( VertexLayout.Common ), Stream( Stream.Color )]
+public struct VertexTint : ISurface
 {
-	#include "common/features.hlsl"
-}
+	typealias Varyings = VertexTintPaint;
 
-MODES
-{
-	Forward();
-	Depth( S_MODE_DEPTH );
-	ToolsShadingComplexity( "tools_shading_complexity.shader" );
-}
+	[Srgb, Input( Inputs.Color, "Material", 10, 10 ), InputSpace( Inputs.Color, ColorSpace.Srgb ), Suffix( Inputs.Color, "_color" ), InputDefault( Inputs.Color, 1.0, 1.0, 1.0 ), Pack( TextureFormat.BC7 ), Channel( Mask.RGB, Inputs.Color )] Texture2D Color;
+	[Input( Inputs.Normal, "Material", 10, 20 ), Process( Inputs.Normal, ImageOp.NormalizeNormals ), Suffix( Inputs.Normal, "_normal" ), InputDefault( Inputs.Normal, 0.5, 0.5, 1.0 ),
+		Input( Inputs.TintMask, "Material", 10, 70 ), InputSpace( Inputs.TintMask, ColorSpace.Linear ), Suffix( Inputs.TintMask, "_tint" ), InputDefault( Inputs.TintMask, 1.0 ), Pack( TextureFormat.BC7 ), Channel( Mask.RGB, Inputs.Normal ), Channel( Mask.A, Inputs.TintMask )] Texture2D Normal;
+	[Input( Inputs.NormalDetail, "Material", 10, 25 ), Process( Inputs.NormalDetail, ImageOp.NormalizeNormals ), Suffix( Inputs.NormalDetail, "_detail" ), InputDefault( Inputs.NormalDetail, 0, 0, 1 ), Pack( TextureFormat.BC7 ), Channel( Mask.RGB, Inputs.NormalDetail )] Texture2D NormalDetail;
+	[Input( Inputs.Roughness, "Material", 10, 30 ), InputSpace( Inputs.Roughness, ColorSpace.Linear ), Suffix( Inputs.Roughness, "_rough" ), InputDefault( Inputs.Roughness, 0.5 ), Input( Inputs.Metalness, "Material", 10, 40 ), InputSpace( Inputs.Metalness, ColorSpace.Linear ), Suffix( Inputs.Metalness, "_metal" ), InputDefault( Inputs.Metalness, 1.0 ),
+		Input( Inputs.AmbientOcclusion, "Material", 10, 50 ), InputSpace( Inputs.AmbientOcclusion, ColorSpace.Linear ), Suffix( Inputs.AmbientOcclusion, "_ao" ), InputDefault( Inputs.AmbientOcclusion, 1.0 ), Pack( TextureFormat.BC7 ), Channel( Mask.R, Inputs.Roughness ), Channel( Mask.G, Inputs.Metalness ), Channel( Mask.B, Inputs.AmbientOcclusion )] Texture2D Rma;
 
-COMMON
-{
-	#include "common/shared.hlsl"
-}
+	[Group( "Material", 10, 26 ), Range( 0, 1 )] float DetailIntensity = 1;
+	[Group( "Material", 10, 27 ), Range( 0.25, 8 )] float DetailScale = 2.5;
+	[Group( "Material", 10, 31 ), Range( 0, 1 )] float RoughnessScale = 1;
+	[Group( "Material", 10, 41 ), Range( 0, 1 )] float MetalnessScale = 1;
 
-struct VertexInput
-{
-	#include "common/vertexinput.hlsl"
-	float4 vColor : COLOR0 < Semantic( Color ); >;
-};
-
-struct PixelInput
-{
-	#include "common/pixelinput.hlsl"
-};
-
-VS
-{
-	#include "common/vertex.hlsl"
-
-	PixelInput MainVs( VertexInput i )
+	/// The mesh's colour, linear, as the .shader's vertex stage made it.
+	public void Vertex( inout WorldVertexInput v, inout Varyings values )
 	{
-		PixelInput o = ProcessVertex( i );
-		o.vVertexColor.rgb *= SrgbGammaToLinear( i.vColor.rgb );
-		return FinalizeVertex( o );
-	}
-}
-
-PS
-{
-	#include "common/pixel.hlsl"
-
-	CreateInputTexture2D( TextureColor, 			Srgb, 	8, "", "_color", "Material, 10/10", Default3( 1.0, 1.0, 1.0 ) );
-	CreateInputTexture2D( TextureNormal, 			Linear, 8, "NormalizeNormals", "_normal", "Material, 10/20", Default3( 0.5, 0.5, 1.0 ) );
-	CreateInputTexture2D( TextureNormalDetail, 		Linear, 8, "NormalizeNormals", "_detail", "Material, 10/25", Default3( 0, 0, 1 ) );
-	CreateInputTexture2D( TextureRoughness, 		Linear, 8, "", "_rough", "Material, 10/30", Default( 0.5 ) );
-	CreateInputTexture2D( TextureMetalness, 		Linear, 8, "", "_metal", "Material, 10/40", Default( 1.0 ) );
-	CreateInputTexture2D( TextureAmbientOcclusion, 	Linear, 8, "", "_ao", "Material, 10/50", Default( 1.0 ) );
-	CreateInputTexture2D( TextureTintMask, 			Linear, 8, "", "_tint", "Material, 10/70", Default( 1.0 ) );
-
-	Texture2D g_tColor 			< Channel( RGB, Box( TextureColor ), Srgb ); OutputFormat( BC7); SrgbRead( true ); >;
-	Texture2D g_tNormal 		< Channel( RGB, Box( TextureNormal ), Linear ); Channel( A, Box( TextureTintMask ), Linear ); OutputFormat( BC7 ); SrgbRead( false ); >;
-	Texture2D g_tNormalDetail 	< Channel( RGB, Box( TextureNormalDetail ), Linear ); OutputFormat( BC7 ); SrgbRead( false ); >;
-	Texture2D g_tRma 			< Channel( R, Box( TextureRoughness), Linear ); Channel( G, Box( TextureMetalness ), Linear ); Channel( B, Box( TextureAmbientOcclusion ), Linear ); OutputFormat( BC7 ); SrgbRead( false ); >;
-
-	float DetailIntensity 	< UiGroup( "Material, 10/26" ); Default( 1 ); Range( 0, 1 ); >; 
-	float DetailScale 		< UiGroup( "Material, 10/27" ); Default( 2.5f ); Range( 0.25, 8 ); >;
-
-	float RoughnessScale < UiGroup( "Material, 10/31" ); Default( 1 ); Range( 0, 1 ); >;
-	float MetalnessScale < UiGroup( "Material, 10/41" ); Default( 1 ); Range( 0, 1 ); >;
-
-	float3 BlendNormals( float3 n1, float3 n2 )
-	{
-		float3 t = n1.xyz*float3( 2,  2, 2) + float3(-1, -1,  0);
-		float3 u = n2.xyz*float3(-2, -2, 2) + float3( 1,  1, -1);
-		float3 r = t*dot(t, u) - u*t.z;
-
-		return normalize(r);
+		values.Color.rgb = SrgbGammaToLinear( values.Color.rgb );
 	}
 
-	// Non-decoded normals only
-	float3 AdjustNormalIntensity( float3 normal, float intensity )
+	/// Reoriented normal mapping of two tangent-space normals, both still encoded 0..1.
+	static float3 BlendNormals( float3 n1, float3 n2 )
+	{
+		float3 t = n1 * float3( 2, 2, 2 ) + float3( -1, -1, 0 );
+		float3 u = n2 * float3( -2, -2, 2 ) + float3( 1, 1, -1 );
+		return normalize( t * dot( t, u ) - u * t.z );
+	}
+
+	/// An encoded normal's xy scaled by intensity, still encoded.
+	static float3 AdjustNormalIntensity( float3 normal, float intensity )
 	{
 		normal = normal * 2 - 1;
 		normal.xy *= intensity;
-		return normal * 0.5 + 0.5; 
+		return normal * 0.5 + 0.5;
 	}
 
-	float4 MainPs( PixelInput i ) : SV_Target0
+	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
 	{
-		Material m = Material::From( i );
-		
-		float3 vColor = g_tColor.Sample( g_sAniso, i.vTextureCoords.xy ).rgb;
-		
-        float4 vNormalTs = g_tNormal.Sample( g_sAniso, i.vTextureCoords.xy ).rgba;
-        float3 vRMA = g_tRma.Sample( g_sAniso, i.vTextureCoords.xy ).rgb;
-		float3 vDetail = g_tNormalDetail.Sample( g_sAniso, i.vTextureCoords.xy * DetailScale ).rgb;
-		vDetail = AdjustNormalIntensity( vDetail, DetailIntensity );
+		float3 color = i.Sample( Color, i.Uv ).rgb;
+		float4 normal = i.Sample( Normal, i.Uv );
+		float3 rma = i.Sample( Rma, i.Uv ).rgb;
+		float3 detail = AdjustNormalIntensity( i.Sample( NormalDetail, i.Uv * DetailScale ).rgb, DetailIntensity );
 
-		float3 vFinalNormalTs = BlendNormals( vNormalTs.xyz, vDetail );
+		// The .shader's vertex colour: the object's tint by the mesh's
+		float3 tint = i.VertexTint.rgb * i.Varyings.Color.rgb;
 
-		m.Albedo = lerp( vColor, vColor * i.vVertexColor.rgb, vNormalTs.a );
-		m.Normal = TransformNormal( vFinalNormalTs, i.vNormalWs, i.vTangentUWs, i.vTangentVWs );
-		m.Roughness = vRMA.r * RoughnessScale;
-		m.Metalness = vRMA.g * MetalnessScale;
-		m.AmbientOcclusion = vRMA.b;
-		m.TintMask = vNormalTs.a;
-
-		return ShadingModelStandard::Shade( i, m );
+		o.Albedo = lerp( color, color * tint, normal.a );
+		o.Normal = TransformNormal( BlendNormals( normal.xyz, detail ), i.Normal, i.TangentU, i.TangentV );
+		o.Roughness = rma.r * RoughnessScale;
+		o.Metalness = rma.g * MetalnessScale;
+		o.AmbientOcclusion = rma.b;
+		o.TintMask = normal.a;
 	}
 }

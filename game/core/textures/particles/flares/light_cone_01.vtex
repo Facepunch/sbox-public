@@ -2,7 +2,7 @@
   "Images": null,
   "Sequences": [
     {
-      "Source": "textures/particles/flares/light_cone_01_color.psd",
+      "Source": "textures/particles/flares/light_cone_01_color.png",
       "IsLooping": false,
       "FlipBook": false,
       "Columns": 0,

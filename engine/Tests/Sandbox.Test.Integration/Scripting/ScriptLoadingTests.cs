@@ -136,8 +136,10 @@ public partial class ScriptLoadingTests
 
 		if ( asynchronous )
 		{
-			await ResourceLoader.LoadAllGameResourceAsync( files,
-				preEnumeratedFiles: Task.FromResult( new List<string> { "scripts/b.csx", "scripts/a.csx", "scripts/ignored.csx_c" } ) );
+			await ResourceLoader.LoadAllGameResourceAsync( files, new()
+			{
+				PreEnumeratedFiles = Task.FromResult( new List<string> { "scripts/b.csx", "scripts/a.csx", "scripts/ignored.csx_c" } )
+			} );
 		}
 		else
 		{

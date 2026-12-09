@@ -88,6 +88,8 @@ public sealed class HoverballTool : ToolMode
 		if ( hoverballPrefab == null )
 			return;
 
+		if ( Player?.Undo is not { } undoStack ) return;
+
 		var go = hoverballPrefab.GetScene().Clone( global::Transform.Zero, startEnabled: false );
 		go.Tags.Add( "removable" );
 		go.Tags.Add( "constraint" );
@@ -100,7 +102,7 @@ public sealed class HoverballTool : ToolMode
 		{
 			var joint = hoverball.AddComponent<FixedJoint>();
 			joint.Attachment = Joint.AttachmentMode.LocalFrames;
-			joint.LocalFrame2 = point.GameObject.WorldTransform.WithScale( 1 ).ToLocal( tx );
+			joint.LocalFrame2 = point.GetWeldFrame( tx );
 			joint.LocalFrame1 = new Transform();
 			joint.AngularFrequency = 0;
 			joint.LinearFrequency = 0;
@@ -114,7 +116,7 @@ public sealed class HoverballTool : ToolMode
 
 		Track( go );
 
-		var undo = Player.Undo.Create();
+		var undo = undoStack.Create();
 		undo.Name = "#tool.name.hoverball";
 		undo.Icon = "orbit";
 		undo.Add( go );

@@ -447,7 +447,7 @@ partial class FaceTool
 			var json = new JsonObject
 			{
 				["_type"] = ClipboardFaceDataType,
-				["_data"] = JsonNode.Parse( Json.Serialize( meshData ) )
+				["_data"] = Json.ToNode( meshData )
 			};
 
 			EditorUtility.Clipboard.Copy( json.ToJsonString() );
@@ -467,7 +467,7 @@ partial class FaceTool
 				if ( json?["_type"]?.ToString() != ClipboardFaceDataType )
 					return;
 
-				meshData = Json.Deserialize<ClipboardMeshData>( json["_data"].ToJsonString() );
+				meshData = Json.FromNode<ClipboardMeshData>( json["_data"] );
 			}
 			catch
 			{
@@ -533,7 +533,7 @@ partial class FaceTool
 				if ( json?["_type"]?.ToString() != ClipboardFaceDataType )
 					return;
 
-				meshData = Json.Deserialize<ClipboardMeshData>( json["_data"].ToJsonString() );
+				meshData = Json.FromNode<ClipboardMeshData>( json["_data"] );
 			}
 			catch
 			{

@@ -10,6 +10,14 @@ namespace Sandbox.Network;
 /// </summary>
 internal partial class NetworkSystem
 {
+	/// <summary>
+	/// Checks the identity of a client handshake independently of its current protocol stage.
+	/// </summary>
+	internal bool IsCurrentClientHandshake( Connection host, Connection local, Guid? handshakeId ) =>
+		Networking.System == this && !IsDisconnecting && !IsDisconnected
+		&& ReferenceEquals( HostConnection, host ) && ReferenceEquals( Connection.Local, local )
+		&& local?.HandshakeId == handshakeId;
+
 	void InstallHandshakeMessages()
 	{
 		AddHandler<ServerInfo>( On_Handshake_ServerInfo );
@@ -18,11 +26,11 @@ internal partial class NetworkSystem
 		AddHandler<RequestInitialSnapshot>( On_Handshake_RequestSnapshot );
 		AddHandler<InitialSnapshotResponse>( On_Handshake_Snapshot );
 		AddHandler<MountedVPKsResponse>( On_Handshake_MountedVPKs );
-		AddHandler<RequestMountedVPKs>( On_Handshake_RequestMountedVPKs );
 		AddHandler<ClientReady>( On_Handshake_ClientReady );
 		AddHandler<Activate>( On_Handshake_Activate );
 		AddHandler<RestartHandshakeMsg>( On_Handshake_Restart );
 		AddHandler<KickMsg>( On_Kick );
+		AddHandler<JoinSeenMsg>( On_JoinSeen );
 	}
 
 	/// <summary>
@@ -41,11 +49,26 @@ internal partial class NetworkSystem
 		source.HostSteamId = msg.HostSteamId;
 		source.State = Connection.ChannelState.LoadingServerInformation;
 
-		Connection.Local = new LocalConnection( msg.Assigned.Id )
+		ClearEarlyMessages();
+		_joinStage = JoinStage.AwaitingSnapshot;
+		_activated = false;
+
+		// Joining over with the host we were waiting on, no resync is coming
+		if ( _migrationPhase is MigrationPhase.WaitingForHost or MigrationPhase.ApplyingResync )
+		{
+			_pendingHostId = Guid.Empty;
+			_migrationPhase = MigrationPhase.None;
+		}
+
+		var local = new LocalConnection( msg.Assigned.Id )
 		{
 			HandshakeId = msg.HandshakeId,
 			State = Connection.ChannelState.LoadingServerInformation
 		};
+		Connection.Local = local;
+
+		bool IsLoadingServerInfo() => IsCurrentClientHandshake( source, local, msg.HandshakeId )
+			&& local.State == Connection.ChannelState.LoadingServerInformation;
 
 		//
 		// Tell the server all about ourselves
@@ -57,12 +80,18 @@ internal partial class NetworkSystem
 			return;
 		}
 
+		if ( !IsLoadingServerInfo() ) return;
+
+		// This handshake owns the loading UI, including developer joins with no package load.
+		LoadingScreen.IsVisible = true;
+
 		//
 		// sv_password - before we load anything for it
 		//
 		if ( msg.PasswordRequired )
 		{
-			var password = await GetServerPassword( msg.ServerName );
+			var password = await GetServerPassword( msg.ServerName, source, local, msg.HandshakeId );
+			if ( !IsLoadingServerInfo() ) return;
 			if ( password is null )
 				return;
 
@@ -91,6 +120,7 @@ internal partial class NetworkSystem
 				LaunchArguments.Map = msg.Map;
 
 				bool success = await IGameInstanceDll.Current.LoadGamePackageAsync( msg.GamePackage, flags, default );
+				if ( !IsLoadingServerInfo() ) return;
 				if ( !success )
 				{
 					// Failed to load the game package, we can't continue
@@ -108,11 +138,11 @@ internal partial class NetworkSystem
 						return;
 					}
 
-					var ours = Workshop.GetInstalledVersion( msg.GameWorkshopId );
+					var ours = Storage.GetInstalledVersion( msg.GameWorkshopId );
 
 					if ( msg.GameWorkshopVersion != 0 && ours != 0 && msg.GameWorkshopVersion != ours )
 					{
-						IGameInstanceDll.Current.Disconnect( Workshop.GetVersionMismatchMessage( [Application.GamePackage.Title] ) );
+						IGameInstanceDll.Current.Disconnect( WorkshopItems.GetVersionMismatchMessage( [Application.GamePackage.Title] ) );
 						Networking.Disconnect();
 						return;
 					}
@@ -140,34 +170,8 @@ internal partial class NetworkSystem
 		Networking.MapName = msg.MapName;
 		Networking.IsDedicatedServer = msg.IsDedicatedServer;
 
-		//
-		// Check any required mount for this map
-		//
-		var mountedMap = Mounting.MountUtility.IsMountPath( msg.MapName ) ? msg.MapName : msg.Map;
-		if ( Mounting.MountUtility.TryParse( mountedMap, out string ident ) )
-		{
-			// make sure the mount exists and is mounted
-			var mount = Mounting.Directory.Get( ident );
-			if ( mount is null || !mount.IsInstalled )
-			{
-				IGameInstanceDll.Current.Disconnect( $"Mount is not available: {ident}" );
-				Networking.Disconnect();
-				return;
-			}
-
-			LoadingScreen.Title = $"Mounting {mount.Title}";
-			await Mounting.Directory.Mount( ident );
-
-			// load the scene now so that it's ready by the time we get to snapshot
-			// which may/will reference procedural resources and could be out of order from the MapInstance doing it's thing (woof)
-			var scenefile = SceneFile.Load( mountedMap );
-			if ( scenefile is null )
-			{
-				IGameInstanceDll.Current.Disconnect( $"Map not found: {mountedMap}" );
-				Networking.Disconnect();
-				return;
-			}
-		}
+		// start resolving the map's info/title, but don't block the handshake on it
+		Application.Map?.ResolveInfoAsync().ContinueWith( t => Log.Warning( t.Exception, "Couldn't get the map's title" ), TaskContinuationOptions.OnlyOnFaulted );
 
 		//
 		// Tell me what I need
@@ -185,9 +189,9 @@ internal partial class NetworkSystem
 
 	/// <summary>
 	/// The password for a server that wants one: the password convar, or else we ask the player. Null if
-	/// there isn't one, and we've disconnected.
+	/// there isn't one or its handshake is no longer current.
 	/// </summary>
-	async Task<string> GetServerPassword( string serverName )
+	async Task<string> GetServerPassword( string serverName, Connection host, Connection local, Guid? handshakeId )
 	{
 		if ( !string.IsNullOrEmpty( Networking.Password ) )
 			return Networking.Password;
@@ -210,7 +214,8 @@ internal partial class NetworkSystem
 		var password = await prompt;
 
 		// Gave up on it, or went somewhere else while it was up
-		if ( !ReferenceEquals( Networking.System, this ) || IsDisconnected )
+		if ( !IsCurrentClientHandshake( host, local, handshakeId )
+			|| local.State != Connection.ChannelState.LoadingServerInformation )
 			return null;
 
 		if ( string.IsNullOrEmpty( password ) )
@@ -255,8 +260,15 @@ internal partial class NetworkSystem
 			return;
 		}
 
+		bool IsCurrentPeerHandshake( Connection.ChannelState stage = Connection.ChannelState.LoadingServerInformation ) =>
+			Networking.System == this && IsHost && !IsDisconnecting && !IsDisconnected
+			&& _connections.Contains( source ) && source.HandshakeId == msg.HandshakeId
+			&& source.State == stage;
+
 		if ( !await source.OnReceiveUserInfo( msg ) )
 			return;
+
+		if ( !IsCurrentPeerHandshake() ) return;
 
 		//
 		// Lobbies and steam network connections are trusted, so we can take the Steam Id from them,
@@ -267,13 +279,13 @@ internal partial class NetworkSystem
 			msg.SteamId = slob.Friend.Id;
 		}
 
-		source.PreInfo = new ConnectionInfo( null )
+		var pendingInfo = new ConnectionInfo( null )
 		{
 			ConnectionId = source.Id,
 			State = source.State
 		};
-
-		source.PreInfo.Update( msg );
+		source.PreInfo = pendingInfo;
+		pendingInfo.Update( msg );
 
 		Log.Info( $"{msg.Name} [{msg.SteamId}] is connecting" );
 
@@ -304,7 +316,16 @@ internal partial class NetworkSystem
 
 		var denialReason = "";
 
-		if ( GameSystem is not null && !GameSystem.AcceptConnection( source, ref denialReason ) )
+		var accepted = GameSystem?.AcceptConnection( source, ref denialReason ) ?? true;
+		if ( !IsCurrentPeerHandshake() )
+		{
+			// A game callback can remove the peer or start another handshake.
+			if ( ReferenceEquals( source.PreInfo, pendingInfo ) )
+				source.PreInfo = null;
+			return;
+		}
+
+		if ( !accepted )
 		{
 			Log.Info( $"Kicking {msg.Name} [{msg.SteamId}] - {denialReason}" );
 			source.Kick( denialReason );
@@ -351,8 +372,12 @@ internal partial class NetworkSystem
 		// everyone can look up their name etc.
 		//
 		GameSystem?.OnConnected( source );
+		if ( !IsCurrentPeerHandshake( Connection.ChannelState.Welcome ) ) return;
 
 		source.SendMessage( output );
+
+		// Now, so everyone knows them before anything they send is passed on
+		SendTableUpdates();
 	}
 
 	async Task On_Handshake_Welcome( Welcome msg, Connection source, Guid msgId )
@@ -360,21 +385,28 @@ internal partial class NetworkSystem
 		if ( !source.IsHost )
 			return;
 
-		if ( Connection.Local is null )
+		if ( Connection.Local is not LocalConnection local )
 			throw new UnauthorizedAccessException();
 
 		if ( msg.HandshakeId != Connection.Local.HandshakeId )
 			return;
 
-		if ( Connection.Local.State != Connection.ChannelState.LoadingServerInformation )
+		// The tables come first, and on a restarted handshake the connection table we already have says we're welcome
+		if ( Connection.Local.State is not (Connection.ChannelState.LoadingServerInformation or Connection.ChannelState.Welcome) )
 			throw new UnauthorizedAccessException();
 
 		Connection.Local.State = Connection.ChannelState.Welcome;
 
 		log.Trace( "Welcome!" );
 
+		bool IsWaitingForTables() => IsCurrentClientHandshake( source, local, msg.HandshakeId )
+			&& local.State == Connection.ChannelState.Welcome;
+
+		if ( !IsWaitingForTables() || IGameInstanceDll.Current is not { } instance ) return;
 		LoadingScreen.Title = "Loading Network Tables";
-		if ( !await IGameInstanceDll.Current?.LoadNetworkTables( this ) )
+		var tablesLoaded = await instance.LoadNetworkTables( this );
+		if ( !IsWaitingForTables() ) return;
+		if ( !tablesLoaded )
 		{
 			// code archive compile failed or something
 			Networking.Disconnect();
@@ -383,6 +415,7 @@ internal partial class NetworkSystem
 
 		LoadingScreen.Title = "Init Game System";
 		await InitializeGameSystemAsync();
+		if ( !IsWaitingForTables() ) return;
 
 		log.Trace( $"Game Network System: {GameSystem}" );
 
@@ -392,58 +425,12 @@ internal partial class NetworkSystem
 		//
 		LoadingScreen.Title = "Fetching Snapshot";
 
-		var output = new RequestMountedVPKs { HandshakeId = msg.HandshakeId };
-		source.SendMessage( output );
-	}
+		local.State = Connection.ChannelState.MountVPKs;
 
-	Task On_Handshake_RequestMountedVPKs( RequestMountedVPKs msg, Connection source, Guid msgId )
-	{
-		if ( !IsHost || source.IsHost )
-			return Task.CompletedTask;
-
-		if ( msg.HandshakeId != source.HandshakeId )
-			return Task.CompletedTask;
-
-		if ( source.State != Connection.ChannelState.Welcome )
-		{
-			source.Kick( $"Invalid Handshake State {source.State}" );
-			Log.Info( $"Kicking {source.Name} [{source.SteamId}] Invalid Handshake State {source.State}" );
-			return Task.CompletedTask;
-		}
-
-		var output = new MountedVPKsResponse { HandshakeId = msg.HandshakeId };
-
-		GameSystem?.GetMountedVPKs( source, ref output );
-
-		source.State = Connection.ChannelState.MountVPKs;
-		source.SendMessage( output );
-
-		return Task.CompletedTask;
-	}
-
-	async Task On_Handshake_MountedVPKs( MountedVPKsResponse msg, Connection source, Guid msgId )
-	{
-		if ( !source.IsHost )
-			return;
-
-		if ( Connection.Local is null )
-			throw new UnauthorizedAccessException();
-
-		if ( msg.HandshakeId != Connection.Local.HandshakeId )
-			return;
-
-		if ( Connection.Local.State != Connection.ChannelState.Welcome )
-			throw new UnauthorizedAccessException();
-
-		Connection.Local.State = Connection.ChannelState.MountVPKs;
-
-		await GameSystem?.MountVPKs( source, msg );
-
-		var userInfo = UserInfo.Local;
 		var output = new RequestInitialSnapshot();
 
 		output.HandshakeId = msg.HandshakeId;
-		output.UserData = userInfo.UserData;
+		output.UserData = UserInfo.Local.UserData;
 
 		source.SendMessage( output );
 	}
@@ -456,7 +443,7 @@ internal partial class NetworkSystem
 		if ( msg.HandshakeId != source.HandshakeId )
 			return Task.CompletedTask;
 
-		if ( source.State != Connection.ChannelState.MountVPKs )
+		if ( source.State != Connection.ChannelState.Welcome )
 		{
 			source.Kick( $"Invalid Handshake State {source.State}" );
 			Log.Info( $"Kicking {source.Name} [{source.SteamId}] Invalid Handshake State {source.State}" );
@@ -472,64 +459,108 @@ internal partial class NetworkSystem
 
 		log.Trace( $"[{this}] Requesting a snapshot" );
 
-		var handshakeId = source.HandshakeId;
-		if ( GameSystem is not null )
-		{
-			GameSystem.SendSnapshot( source, snapshot => new InitialSnapshotResponse { HandshakeId = handshakeId, Snapshot = snapshot } );
-		}
-		else
-		{
-			source.SendMessage( new InitialSnapshotResponse { HandshakeId = handshakeId, Snapshot = SnapshotMsg.Create() } );
-		}
+		SendSnapshotWhenSeen( source );
 		return Task.CompletedTask;
 	}
 
-	async Task On_Handshake_Snapshot( InitialSnapshotResponse msg, Connection source, Guid msgId )
+	Task _mountingVPKs = Task.CompletedTask;
+
+	/// <summary>
+	/// What the host has mounted, sent right before our snapshot, which can use what's in them.
+	/// </summary>
+	Task On_Handshake_MountedVPKs( MountedVPKsResponse msg, Connection source, Guid msgId )
+	{
+		if ( !source.IsHost || IsHost || GameSystem is null )
+			return Task.CompletedTask;
+
+		var local = Connection.Local;
+		if ( local is null || !IsCurrentClientHandshake( source, local, msg.HandshakeId )
+			|| _joinStage != JoinStage.AwaitingSnapshot )
+			return Task.CompletedTask;
+
+		_mountingVPKs = GameSystem.MountVPKs( source, msg );
+		return _mountingVPKs;
+	}
+
+	internal async Task On_Handshake_Snapshot( InitialSnapshotResponse msg, Connection source, Guid msgId )
 	{
 		NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.Snapshot, msg );
 		Sandbox.Diagnostics.DevTools.NetworkLog.Message( Sandbox.Diagnostics.DevTools.NetworkLog.Kind.Snapshot, "SceneSnapshot", msg, false, source );
 
-		if ( !source.IsHost )
+		bool IsCurrentHost() => Networking.System == this && HostConnection == source && !IsDisconnecting && !IsDisconnected;
+
+		if ( !source.IsHost || !IsCurrentHost() )
 			return;
 
-		if ( Connection.Local is null )
+		var local = Connection.Local;
+		if ( local is null )
 			throw new UnauthorizedAccessException();
 
-		if ( msg.HandshakeId != Connection.Local.HandshakeId )
+		var handshakeId = msg.HandshakeId;
+		if ( handshakeId != local.HandshakeId )
 			return;
 
-		if ( Connection.Local.State != Connection.ChannelState.MountVPKs )
+		// Our state comes from the host's connection table too, which can be a step behind or ahead of the handshake
+		if ( local.State is not (Connection.ChannelState.Welcome or Connection.ChannelState.MountVPKs or Connection.ChannelState.Snapshot) || _joinStage == JoinStage.Loading )
 			throw new UnauthorizedAccessException();
 
-		Connection.Local.State = Connection.ChannelState.Snapshot;
+		_joinStage = JoinStage.Loading;
+		local.State = Connection.ChannelState.Snapshot;
+
+		// Scene loading can outlive a disconnect, a host change or a restarted handshake.
+		bool IsCurrentSnapshot() => IsCurrentClientHandshake( source, local, handshakeId )
+			&& local.State == Connection.ChannelState.Snapshot;
 
 		LoadingScreen.Title = "Loading Snapshot";
 		Log.Trace( $"[{this}] Got a snapshot" );
+
+		if ( !IsCurrentSnapshot() )
+			return;
 
 		//
 		// Spawn the scene, which could also lead to calling OnStart, OnEnable on components
 		// which might create new network instances. So from this point we should be considered
 		// live in the game.
 		//
-		if ( GameSystem is not null )
+		if ( GameSystem is { } gameSystem )
 		{
 			try
 			{
-				await GameSystem.SetSnapshotAsync( msg.Snapshot );
+				await _mountingVPKs;
+				if ( !IsCurrentSnapshot() ) return;
+
+				await gameSystem.LoadInitialSnapshotAsync( msg.Snapshot, IsCurrentSnapshot );
+			}
+			catch ( OperationCanceledException ) when ( !IsCurrentSnapshot() )
+			{
+				return;
+			}
+			catch ( DisconnectException ) when ( IsCurrentSnapshot() )
+			{
+				// disconnects with its reason - see ExceptionWrapAsync
+				throw;
 			}
 			catch ( Exception e )
 			{
 				Log.Error( e );
-				IGameInstanceDll.Current.Disconnect( "Error Deserializing Snapshot" );
+
+				if ( IsCurrentSnapshot() )
+				{
+					IGameInstanceDll.Current.Disconnect( "Error Deserializing Snapshot" );
+				}
+
 				return;
 			}
 		}
+
+		if ( !IsCurrentSnapshot() )
+			return;
 
 		Log.Trace( $"[{this}] Finished loading snapshot" );
 
 		var output = new ClientReady
 		{
-			HandshakeId = msg.HandshakeId
+			HandshakeId = handshakeId
 		};
 
 		source.SendMessage( output );
@@ -595,6 +626,11 @@ internal partial class NetworkSystem
 		return Task.CompletedTask;
 	}
 
+	/// <summary>
+	/// A host let us in. A new one only hears it from us, see <see cref="HostResyncDoneMsg"/>.
+	/// </summary>
+	bool _activated;
+
 	Task On_Handshake_Activate( Activate msg, Connection source, Guid msgId )
 	{
 		if ( !source.IsHost )
@@ -611,6 +647,8 @@ internal partial class NetworkSystem
 		Api.Activity.LoadFinished();
 
 		Connection.Local.State = Connection.ChannelState.Connected;
+		_joinStage = JoinStage.None;
+		_activated = true;
 		Sandbox.Diagnostics.DevTools.NetworkLog.Session( "Joined", source, starts: true );
 		source.State = Connection.ChannelState.Connected;
 

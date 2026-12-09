@@ -14,7 +14,6 @@ internal static class GlobalChatService
 	internal static bool Connecting { get; private set; }
 	internal static string Error { get; private set; }
 	internal static int Revision { get; private set; }
-	internal static int InvitationRevision { get; private set; }
 	internal static bool Visible { get; private set; }
 	internal static string Draft { get; set; } = "";
 
@@ -210,7 +209,6 @@ internal static class GlobalChatService
 						? new( party.Name, party.GameTitle, party.Members, party.MaxMembers, party.IsPlaying, true, party.OwnerId, party.Package )
 						: new( invitations.GetValueOrDefault( id )?.Name, invitations.GetValueOrDefault( id )?.GameTitle, 0, 0, false, false,
 							invitations.GetValueOrDefault( id )?.OwnerId ?? 0, invitations.GetValueOrDefault( id )?.Package );
-					InvitationRevision++;
 				} ) );
 			}
 		}

@@ -2,6 +2,7 @@
 /// A player-controlled spotlight.
 /// </summary>
 [Title( "#entity.name.spotlightentity" )]
+[Pip( PipCategory.Device ), Icon( "flashlight_on" )]
 public sealed class SpotLightEntity : Component, IPlayerControllable
 {
 	/// <summary>
@@ -25,13 +26,13 @@ public sealed class SpotLightEntity : Component, IPlayerControllable
 	/// <summary>
 	/// The brightness of the light.
 	/// </summary>
-	[Property, Title( "#entity.property.brightness" ), Description( "#entity.description.brightness" ), Range( 0, 50 ), ClientEditable, Group( "#entity.group.light" )]
+	[Property, Title( "#entity.property.brightness" ), Description( "#entity.description.brightness" ), Range( 0, 50 ), Step( 0.1f ), ClientEditable, Group( "#entity.group.light" )]
 	public float Brightness { get; set { field = value; UpdateLight(); } } = 2;
 
 	/// <summary>
 	/// How far the light reaches.
 	/// </summary>
-	[Property, Title( "#entity.property.range" ), Description( "#entity.description.range" ), Range( 0, 1000 ), ClientEditable, Group( "#entity.group.light" )]
+	[Property, Title( "#entity.property.range" ), Description( "#entity.description.range" ), Range( 0, 10000 ), Step( 1 ), ClientEditable, Group( "#entity.group.light" )]
 	public float Radius { get; set { field = value; UpdateLight(); } } = 500;
 
 	/// <summary>
@@ -43,13 +44,13 @@ public sealed class SpotLightEntity : Component, IPlayerControllable
 	/// <summary>
 	/// How quickly the light fades with distance.
 	/// </summary>
-	[Property, Title( "#entity.property.attenuation" ), Description( "#entity.description.attenuation" ), Range( 0, 16 ), ClientEditable, Group( "#entity.group.light" )]
+	[Property, Title( "#entity.property.attenuation" ), Description( "#entity.description.attenuation" ), Range( 0, 16 ), Step( 0.1f ), ClientEditable, Group( "#entity.group.light" )]
 	public float Attenuation { get; set { field = value; UpdateLight(); } } = 2.4f;
 
 	/// <summary>
 	/// The color temperature of the light in Kelvin, 6500 is neutral white.
 	/// </summary>
-	[Property, Title( "#entity.property.temperature" ), Description( "#entity.description.temperature" ), Range( 1000, 12000 ), ClientEditable, Group( "#entity.group.light" )]
+	[Property, Title( "#entity.property.temperature" ), Description( "#entity.description.temperature" ), Range( 1000, 12000 ), Step( 1 ), ClientEditable, Group( "#entity.group.light" )]
 	[SliderGradient( "#ff4400", "#ff890e", "#ffb270", "#ffdabf", "#ffffff", "#cadbff", "#bfd4ff",
 		Positions = new float[] { 0, 1000f / 11000, 2000f / 11000, 3500f / 11000, 0.5f, 9000f / 11000, 1 } )]
 	public float Temperature { get; set { field = value; UpdateLight(); } } = 6500;

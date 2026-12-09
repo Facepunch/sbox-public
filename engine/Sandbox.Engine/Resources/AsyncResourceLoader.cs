@@ -2,21 +2,26 @@
 
 namespace Sandbox;
 
-//
-// This is just a test right now
-//
 class AsyncResourceLoader : IDisposable
 {
+	static readonly HashSet<HResourceManifest> liveManifests = new();
+	static int engineGeneration;
+
+	readonly int generation;
 	HResourceManifest manifest;
+
+	bool HasLiveManifest => manifest.IsValid && generation == Volatile.Read( ref engineGeneration );
 
 	AsyncResourceLoader( HResourceManifest manifest )
 	{
 		this.manifest = manifest;
+		generation = engineGeneration;
+		liveManifests.Add( manifest );
 	}
 
 	~AsyncResourceLoader()
 	{
-		if ( manifest.IsValid && !NativeEngine.g_pResourceSystem.IsShuttingDown() )
+		if ( HasLiveManifest )
 		{
 			MainThread.QueueDispose( this );
 		}
@@ -24,41 +29,48 @@ class AsyncResourceLoader : IDisposable
 
 	public async Task WaitForLoad( CancellationToken token = default )
 	{
-		// does this shit itself if the resource is missing?
-		// does it handle compiling okay?
-		while ( !NativeEngine.g_pResourceSystem.IsShuttingDown() && !NativeEngine.g_pResourceSystem.IsManifestLoaded( manifest ) )
+		while ( HasLiveManifest && !NativeEngine.g_pResourceSystem.IsShuttingDown() && !NativeEngine.g_pResourceSystem.IsManifestLoaded( manifest ) )
 		{
 			await Task.Yield();
 			token.ThrowIfCancellationRequested();
-
-			if ( NativeEngine.g_pResourceSystem.IsShuttingDown() )
-				return;
 		}
 	}
 
 	public void Dispose()
 	{
-		if ( manifest.IsValid && !NativeEngine.g_pResourceSystem.IsShuttingDown() )
+		if ( HasLiveManifest )
 		{
 			ThreadSafe.AssertIsMainThread();
-
-			NativeEngine.g_pResourceSystem.DestroyResourceManifest( manifest );
+			if ( liveManifests.Remove( manifest ) && !NativeEngine.g_pResourceSystem.IsShuttingDown() )
+				NativeEngine.g_pResourceSystem.DestroyResourceManifest( manifest );
 		}
 
 		manifest = default;
 		GC.SuppressFinalize( this );
 	}
 
-	static public AsyncResourceLoader Load( string filename )
+	internal static void Shutdown()
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		if ( NativeEngine.g_pResourceSystem.IsShuttingDown() )
-			return default;
+		// A loader or its queued disposal can survive a restart. Release its native references
+		// while the resource system still owns them, and invalidate every loader from this run.
+		Interlocked.Increment( ref engineGeneration );
+		foreach ( var manifest in liveManifests )
+		{
+			NativeEngine.g_pResourceSystem.DestroyResourceManifest( manifest );
+		}
 
+		liveManifests.Clear();
+	}
+
+	public static AsyncResourceLoader Load( string filename )
+	{
+		ThreadSafe.AssertIsMainThread();
+		if ( Application.IsShuttingDown || NativeEngine.g_pResourceSystem.IsShuttingDown() )
+			return default;
 		var manifest = NativeEngine.g_pResourceSystem.LoadResourceInManifest( filename );
 		if ( manifest.IsNull ) return default;
-
 		return new AsyncResourceLoader( manifest );
 	}
 }

@@ -15,13 +15,16 @@ public partial class Model
 			return null;
 
 		var instanceId = native.GetBindingPtr().ToInt64();
-		if ( NativeResourceCache.TryGetValue<Model>( instanceId, out var model ) )
+		if ( NativeResourceCache.TryGetValue<Model>( instanceId, out var model ) && model.IsValid )
 		{
 			// If we're using a cached one we don't need this handle, we'll leak
 			native.DestroyStrongHandle();
 
 			return model;
 		}
+
+		// Native code's models made in code (Hammer's meshes) have no file either
+		procedural |= NativeGlue.Resources.IsModelProcedural( native );
 
 		name ??= procedural ? native.GetModelName() : NativeGlue.Resources.GetModelResourceName( native );
 		model = new Model( native, name, procedural );

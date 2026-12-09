@@ -19,8 +19,12 @@ public static class Conventions
 			"tier0/keyvalues.h", "resourcefile/resourcestream.h", "resourcesystem/resourcehandletypes.h",
 			"animationsystem/animation_constants.h", "animationsystem/activity_handle.h",
 			"soundsystem/soundflags.h", "engine2/engineevents.h", "physics/interface.h",
-			"scenesystem/isceneutils.h", "tier0/basetypes_schema.h", "tier0/interpolatedvar_wrapped.h",
-			"scenesystem/sceneobject.h"] );
+			"scenesystem/scenesystem_flags.h", "modellib/model.h", "animationsystem/hsequence.h", "resourcefile/resourcetype.h", "tier0/utlstringtoken.h", "tier0/basetypes_schema.h", "tier0/interpolatedvar_wrapped.h",
+			// What scenesystem's iscenesystem.h and sceneobject.h brought in, which schema types still use
+			"tier0/utldelegate.h", "tier0/memstack.h", "appframework/iappsystem.h", "mathlib/mathlib.h", "mathlib/camera.h",
+			"rendersystem/renderdevicetypes.h", "modellib/rendermesh.h", "materialsystem2/meshbuilderbuffers.h", "materialsystem2/materialprimitivetype.h",
+			"materialsystem2/imaterial2.h", "tier0/managedhandle.h", "mathlib/ray.h", "mathlib/lightdesc.h", "rendersystem/renderattrs.h",
+			"mathlib/transform.h", "mathlib/intvector3d.h", "materialsystem2/imaterialsystem2.h", "tier0/utlhashmap.h"] );
 	}
 
 	/// <summary>Sources every engine module gets.</summary>

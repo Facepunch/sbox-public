@@ -1,0 +1,79 @@
+{
+  "HasHumanSkin": true,
+  "HumanSkinModel": "models/player/sbalien/alien.vmdl",
+  "HumanSkinMaterialGroup": "default",
+  "HumanSkinTags": "male,alien",
+  "AllowedSlots": "None",
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "Title": "Alien Player Model",
+  "Subtitle": null,
+  "Type": "PlayerModel",
+  "Category": "Skin",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": null,
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "None",
+  "SlotsOver": "None",
+  "HideBody": 0,
+  "DeformationMode": "Normal",
+  "AllowTintSelect": true,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0,
+        "c": "0.40554,0.41499,0.42326,1"
+      },
+      {
+        "t": 0,
+        "c": "0.57674,0.57674,0.57674,1"
+      },
+      {
+        "t": 0.14285715,
+        "c": "1,1,1,1"
+      },
+      {
+        "t": 0.2857143,
+        "c": "0.25131,0.7907,0.14343,1"
+      },
+      {
+        "t": 0.42857143,
+        "c": "0.17653,0.36097,0.55814,1"
+      },
+      {
+        "t": 0.5714286,
+        "c": "0.16578,0.12426,0.3022,1"
+      },
+      {
+        "t": 0.71428573,
+        "c": "0.3814,0.09579,0.09579,1"
+      },
+      {
+        "t": 0.85714287,
+        "c": "0.60465,0.2698,0.07593,1"
+      },
+      {
+        "t": 1,
+        "c": "0.71628,0.56703,0.07663,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.32025316,
+  "SteamItemDefinitionId": 493021,
+  "Icon": {
+    "Path": "models/player/sbalien/alien.clothing.vtex",
+    "Mode": "HumanSkin",
+    "UsePositionOffset": false,
+    "PositionOffset": "0,0,0"
+  },
+  "__references": [],
+  "__version": 0
+}

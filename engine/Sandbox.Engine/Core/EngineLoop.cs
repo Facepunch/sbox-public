@@ -18,16 +18,52 @@ internal static class EngineLoop
 	static double previousTime;
 	static readonly FramePacer framePacer = new();
 
+	/// <summary>
+	/// The time shaders see this frame (<c>g_flTime</c>), in seconds: the playing game's scene time, else real time.
+	/// Null before the first frame.
+	/// </summary>
+	internal static float? RenderTime { get; private set; }
+
 	// Loop iterations vs frames that actually rendered. Native skips client output when it can't present.
 	internal static long LoopFrames;
 	internal static long RenderedFrames;
 
-	static Superluminal _runFrame = new Superluminal( "RunFrame", "#4d5e73" );
-	static Superluminal _frameStart = new Superluminal( "FrameStart", "#2c3541" );
-	static Superluminal _frameEnd = new Superluminal( "FrameEnd", "#2c3541" );
+	[ConVar( "script_log_compile_stalls", ConVarFlags.Protected, Help = "Log main-thread time spent compiling script methods on demand, once per affected frame." )]
+	internal static bool LogScriptCompileStalls { get; set; }
+
+	static readonly ProfileScope CpuFrame = new( Diagnostics.Profiler.FrameScopeName );
+	static readonly ProfileScope CpuFrameStart = new( "Engine.FrameStart" );
+	static readonly ProfileScope CpuFrameEnd = new( "Engine.FrameEnd" );
+	static readonly ProfileScope CpuPerformance = new( "Engine.PerformanceStats" );
+	static readonly ProfileScope CpuOverlay = new( "Engine.DebugOverlay" );
+	static readonly ProfileScope CpuFileWatch = new( "Engine.FileWatch" );
+	static readonly ProfileScope CpuVr = new( "Engine.VR" );
+	static readonly ProfileScope CpuResources = new( "Engine.Resources" );
+	static readonly ProfileScope CpuPreviews = new( "Engine.PreviewRenders" );
+	static readonly ProfileScope CpuMenuTick = new( "Engine.MenuTick" );
+	static readonly ProfileScope CpuGameTick = new( "Engine.GameTick" );
+	static readonly ProfileScope CpuMenuLateTick = new( "Engine.MenuLateTick" );
+	static readonly ProfileScope CpuToolsTick = new( "Engine.ToolsTick" );
+	static readonly ProfileScope CpuVoice = new( "Engine.VoiceChat" );
+	static readonly ProfileScope CpuText = new( "Engine.TextRendering" );
+	static readonly ProfileScope CpuLogging = new( "Engine.Logging" );
+	static readonly ProfileScope CpuServices = new( "Engine.Services" );
+	static readonly ProfileScope CpuUi = new( "Engine.SimulateUI" );
+	static readonly ProfileScope CpuDevTools = new( "Engine.DevTools" );
+	static readonly ProfileScope CpuAudioEngine = new( "Engine.AudioEngine" );
+	static readonly ProfileScope CpuInputRouter = new( "Engine.InputRouter" );
+	static readonly ProfileScope CpuParty = new( "Engine.PartyRoom" );
+	static readonly ProfileScope CpuToolsFrame = new( "Engine.ToolsFrame" );
+	static readonly ProfileScope CpuOutput = new( "Engine.ClientOutput" );
+	static readonly ProfileScope CpuToolsRender = new( "Engine.ToolsRender" );
+	static readonly ProfileScope CpuToolsRenderAhead = new( "Engine.ToolsRenderAhead" );
 
 	internal static void RunFrame( CMaterialSystem2AppSystemDict appDict, out bool wantsQuit )
 	{
+		BorealisVulkanFrameLatency.FrameStarted();
+		bool logCompileStalls = LogScriptCompileStalls;
+		var compilationAtStart = logCompileStalls ? Breen.ScriptSystem.CurrentThreadMethodCompilationTime : default;
+		Diagnostics.Profiler.Update( frameBoundary: true );
 		if ( Application.WantsExit )
 		{
 			SoundHandle.Shutdown();
@@ -44,10 +80,12 @@ internal static class EngineLoop
 
 		double time = RealTime.NowDouble;
 		FastTimer frameTimer = FastTimer.StartNew();
+		var cpuAtStart = ThreadCpuTime.NowMs();
 
-		using ( _runFrame.Start() )
+		using ( CpuFrame.Start() )
 		{
 			Application.FrameCount++;
+			Sandbox.Diagnostics.FrameAllocations.MainFrameStart( Application.FrameCount );
 			RealTime.Update( time );
 			Time.Update( RealTime.Now, RealTime.Delta );
 
@@ -55,7 +93,7 @@ internal static class EngineLoop
 
 			try
 			{
-				using ( _frameStart.Start() )
+				using ( CpuFrameStart.Start() )
 				{
 					FrameStart();
 				}
@@ -79,6 +117,9 @@ internal static class EngineLoop
 			try
 			{
 				GameWindow.Current?.ApplyPendingMode();
+
+				// The next frame's device frame starts on the frame thread from here, while this one ends
+				GameWindow.Current?.HandOverFrame();
 			}
 			catch ( System.Exception e )
 			{
@@ -87,12 +128,11 @@ internal static class EngineLoop
 
 			try
 			{
-				using ( _frameEnd.Start() )
+				using ( CpuFrameEnd.Start() )
 				{
 					FrameEnd();
 				}
-				IToolsDll.Current?.RunFrame();
-				Bootstrap.TryFinishStartup();
+				using ( CpuToolsFrame.Start() ) IToolsDll.Current?.RunFrame();
 			}
 			catch ( System.Exception e )
 			{
@@ -100,12 +140,53 @@ internal static class EngineLoop
 			}
 		}
 
-		var idleMs = framePacer.Wait( FrameRateLimit.FramesPerSecond );
+		// The main thread's CPU time this frame, besides the wall time the timings add up to
+		MainThreadCpuTiming.AddMilliseconds( ThreadCpuTime.NowMs() - cpuAtStart );
+
+		double idleMs = 0;
+		double capWaitMs = framePacer.PlanWait( FrameRateLimit.FramesPerSecond );
+
+		// The deadline latency mode: when the render thread draws, the next frame's input waits until just in time for the GPU.
+		// Always exclude loading frames from latency history even when a frame cap is active. When both a frame cap and latency
+		// deadline want to wait, run a single sleep for whichever is longer: if the GPU deadline wins, credit Engine.LatencyWait
+		// (not idle time) and advance the frame pacer's grid to the wake time so the next frame does not run short to catch up.
+		if ( LoadingScreen.IsVisible )
+		{
+			BorealisVulkanFrameLatency.NoteLoading( Application.FrameCount );
+			idleMs = framePacer.Sleep( capWaitMs );
+		}
+		else
+		{
+			double latencyWaitMs = GameWindow.Current?.HandedOverFrame == Application.FrameCount
+				? BorealisVulkanFrameLatency.PlanSleepBeforeInput( Application.FrameCount )
+				: 0;
+
+			if ( latencyWaitMs > capWaitMs )
+			{
+				if ( BorealisVulkanFrameLatency.Sleep( latencyWaitMs ) > 0 )
+					framePacer.AdvanceToNow();
+			}
+			else
+			{
+				idleMs = framePacer.Sleep( capWaitMs );
+			}
+		}
 		PerformanceStats.Timings.Idle.AddMilliseconds( idleMs );
 		DevTools.SampleFrame( frameTimer.ElapsedMilliSeconds, idleMs );
 
+		if ( logCompileStalls )
+		{
+			var blocked = Breen.ScriptSystem.CurrentThreadMethodCompilationTime - compilationAtStart;
+			if ( blocked > TimeSpan.Zero )
+			{
+				Log.Info( $"[Breen] frame {Application.FrameCount}: {blocked.TotalMilliseconds:F3} ms compiling script methods on the main thread" );
+			}
+		}
+
 		previousTime = time;
 	}
+
+	static readonly PerformanceStats.Timings MainThreadCpuTiming = PerformanceStats.Timings.Get( "Borealis main thread CPU" );
 
 	internal static FrameRateLimit FrameRateLimit
 	{
@@ -137,19 +218,20 @@ internal static class EngineLoop
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		RunSteamCallbacks();
+		SteamNative.Runtime.RunCallbacks();
 
 		//
 		// Update performance stats (should be called every frame)
 		//
-		UpdatePerformance();
-		DebugOverlay.Draw();
+		using ( CpuPerformance.Start() ) UpdatePerformance();
+		using ( CpuOverlay.Start() ) DebugOverlay.Draw();
+		BorealisVulkanFrameLatency.InputSampled( Application.FrameCount );
 		UpdateInput();
 
 		//
 		// Dispatch callbacks for any changed files
 		//
-		FileWatch.Tick();
+		using ( CpuFileWatch.Start() ) FileWatch.Tick();
 
 		//
 		// Update any animated textures
@@ -162,28 +244,41 @@ internal static class EngineLoop
 		//
 		// Update VR
 		//
-		VRSystem.FrameStart();
+		using ( CpuVr.Start() ) VRSystem.FrameStart();
 
 		//
 		// Expire any unused resources
 		//
-		NativeResourceCache.Tick();
-		Game.Resources.PruneWeakIndex();
-		Mounting.MountUtility.TickPreviewRenders();
+		using ( CpuResources.Start() )
+		{
+			NativeResourceCache.Tick();
+			Game.Resources.PruneWeakIndex();
+		}
+
+		// Native skips OnClientOutput for console/headless apps; drain queued preview requests here instead.
+		if ( Application.IsHeadless )
+		{
+			using ( CpuPreviews.Start() )
+			{
+				Mounting.MountUtility.TickPreviewRenders();
+				ThumbnailRenderQueue.Shared.Tick();
+			}
+		}
 
 		//
 		// Run Tasks
 		//
+		FrameStartWaiters.Complete();
 		RunAsyncTasks();
 
 		//
 		// Let the context's tick
 		//
 
-		IMenuDll.Current?.Tick();
-		IGameInstanceDll.Current?.Tick();
-		IMenuDll.Current?.LateTick();
-		IToolsDll.Current?.Tick();
+		using ( CpuMenuTick.Start() ) IMenuDll.Current?.Tick();
+		using ( CpuGameTick.Start() ) IGameInstanceDll.Current?.Tick();
+		using ( CpuMenuLateTick.Start() ) IMenuDll.Current?.LateTick();
+		using ( CpuToolsTick.Start() ) IToolsDll.Current?.Tick();
 
 
 		//
@@ -198,22 +293,25 @@ internal static class EngineLoop
 		{
 			using ( IGameInstanceDll.Current?.PushScope() ?? default )
 			{
-				VoiceChat.Tick();
-				Sandbox.TextRendering.Tick();
+				using ( CpuVoice.Start() ) VoiceChat.Tick();
+				using ( CpuText.Start() ) Sandbox.TextRendering.Tick();
 			}
 		}
 
 		//
 		// If we have any queued console messages, we can print them now
 		//
-		Logging.PushQueuedMessages();
+		using ( CpuLogging.Start() ) Logging.PushQueuedMessages();
 
 		//
 		// Allow the events to push if they want
 		//
-		Api.Events.TickEvents();
-		Api.Stats.TickStats();
-		Sandbox.Services.Messaging.ProcessMessages();
+		using ( CpuServices.Start() )
+		{
+			Api.Events.TickEvents();
+			Api.Stats.TickStats();
+			Sandbox.Services.Messaging.ProcessMessages();
+		}
 
 		// Simulate UI last. This works out all the styles and shit, so we want
 		// that to be reflected right BEFORE the frame is rendered.
@@ -223,7 +321,7 @@ internal static class EngineLoop
 		}
 
 		// After the game and menu UI so it draws over them. Outside the UI scope so it doesn't count as the game's UI.
-		DevTools.Simulate();
+		using ( CpuDevTools.Start() ) DevTools.Simulate();
 
 		// Give each sound handle an opportunity to for a frame think
 		using ( PerformanceStats.Timings.Audio.Scope() )
@@ -236,22 +334,13 @@ internal static class EngineLoop
 		//
 		if ( !Application.IsHeadless )
 		{
-			Engine.InputRouter.Frame();
+			using ( CpuInputRouter.Start() ) Engine.InputRouter.Frame();
 		}
 
 		// Keep room up to date
-		PartyRoom.Current?.Tick();
+		using ( CpuParty.Start() ) PartyRoom.Current?.Tick();
 
-		Audio.AudioEngine.Tick();
-	}
-
-	/// <summary>
-	/// Let the Steam API and Steam Game Server API think
-	/// </summary>
-	internal static void RunSteamCallbacks()
-	{
-		NativeEngine.Steam.SteamGameServer_RunCallbacks();
-		NativeEngine.Steam.SteamAPI_RunCallbacks();
+		using ( CpuAudioEngine.Start() ) Audio.AudioEngine.Tick();
 	}
 
 	public static void RunAsyncTasks()
@@ -277,14 +366,6 @@ internal static class EngineLoop
 		RunAsyncTasks();
 
 		//
-		// Update VR
-		//
-		VRSystem.FrameEnd();
-
-		// Free strings allocated by interop.
-		Interop.Free();
-
-		//
 		// Run threaded stuff that needed to
 		// happen on the main thread
 		//
@@ -295,13 +376,53 @@ internal static class EngineLoop
 		//
 		Project.Tick();
 
-		//
-		// Free anything that needs to be disposed of at end of frame
-		// 
-		DrainFrameEndDisposables();
+		if ( Application.IsHeadless )
+		{
+			SceneWorld.RunEndOfFrameDeletes();
+		}
 
-		// Free render targets
-		RenderTarget.EndOfFrame();
+		//
+		// Free anything that needs to be disposed of at end of frame, and render targets: once the render thread has drawn
+		// the frame handed to it, when it draws one
+		//
+		if ( BorealisVulkanRenderBackend.DrawingOnRenderThread ) DeferFrameEndDisposals();
+		else
+		{
+			DrainFrameEndDisposables();
+			RenderTarget.EndOfFrame();
+		}
+	}
+
+	// What was queued to be disposed of before a frame was handed to the render thread, disposed once it's drawn
+	static readonly List<IDisposable> handedOverDisposals = new();
+	static bool handedOverTargets;
+
+	static void DeferFrameEndDisposals()
+	{
+		while ( FrameEndDisposables.Reader.TryRead( out var disposable ) ) handedOverDisposals.Add( disposable );
+		handedOverTargets = true;
+	}
+
+	/// <summary>
+	/// The render thread has drawn the frame handed to it (the main thread joined it): what that frame's end left to dispose of
+	/// goes now, and its render targets return to the pool.
+	/// </summary>
+	internal static void RenderThreadFrameDone()
+	{
+		// Cameras and worlds that went while it drew
+		Rendering.SceneRenderer.ForgetAfterDrawing();
+
+		if ( handedOverDisposals.Count > 0 )
+		{
+			foreach ( var disposable in handedOverDisposals ) disposable.Dispose();
+			handedOverDisposals.Clear();
+		}
+
+		if ( handedOverTargets )
+		{
+			handedOverTargets = false;
+			RenderTarget.EndOfFrame();
+		}
 	}
 
 
@@ -312,47 +433,78 @@ internal static class EngineLoop
 	}
 
 
-	static Superluminal _simulateUiGame = new Superluminal( "Simulate GameUI", "#2c3541" );
-	static Superluminal _simulateUiMenu = new Superluminal( "Simulate GameUI", "#2c3541" );
+	static readonly ProfileScope CpuGameUi = new( "Engine.SimulateGameUI" );
+	static readonly ProfileScope CpuMenuUi = new( "Engine.SimulateMenuUI" );
 
 	private static void SimulateUI()
 	{
+		using var cpu = CpuUi.Start();
 		ThreadSafe.AssertIsMainThread();
 		VideoTextureLoader.TickVideoPlayers();
 		PanelRealTime.Update();
 
-		using ( _simulateUiGame.Start() )
+		using ( CpuGameUi.Start() )
 		{
 			IGameInstanceDll.Current?.SimulateUI();
 		}
 
-		using ( _simulateUiMenu.Start() )
+		using ( CpuMenuUi.Start() )
 		{
-			IMenuDll.Current?.SimulateUI();
+			// The editor only shows the menu's UI as an overlay on a game view, so it's left alone while nothing draws it
+			MenuUISimulated = !Application.IsEditor || LoopFrames - MenuUIOverlayWanted <= 2;
+			if ( MenuUISimulated ) IMenuDll.Current?.SimulateUI();
 		}
+
+		StandaloneLoadingScreen.Tick();
 	}
 
-	static Superluminal _clientOutput = new Superluminal( "OnClientOutput", "#3a6ea5" );
-	static Superluminal _toolsRender = new Superluminal( "Tools Render", "#6e6e3a" );
+	/// <summary>
+	/// The last frame something wanted to draw the menu's UI overlay.
+	/// </summary>
+	internal static long MenuUIOverlayWanted;
+
+	/// <summary>
+	/// Whether the menu's UI was simulated this frame, so its command lists are current.
+	/// </summary>
+	internal static bool MenuUISimulated = true;
 
 	internal static void OnClientOutput()
 	{
+		using var cpu = CpuOutput.Start();
 		RenderedFrames++;
 
-		using var _outputScope = _clientOutput.Start();
+		// The editor's part of this frame that doesn't need the render thread done, while it still draws the last frame
+		if ( Application.IsEditor )
+		{
+			using ( CpuToolsRenderAhead.Start() )
+				IToolsDll.Current?.OnRenderAhead();
+		}
+
+		// The render thread has finished the last frame (the game window's, or the editor's game view's) before anything here
+		// touches the render side or the device
+		BorealisVulkanRenderBackend.JoinRenderThread();
+		GameWindow.Current?.FinishStartupFrame();
+
+		// The frame's scene renderer, picked once, so a frame never mixes renderers
+		Rendering.SceneRenderer.BeginFrame();
 
 		// Choose g_flTime before rendering, independently of temporary menu and preview scene scopes.
-		var renderTime = Game.IsPlaying && GlobalContext.Game.ActiveScene is { IsValid: true } gameScene
+		RenderTime = Game.IsPlaying && GlobalContext.Game.ActiveScene is { IsValid: true } gameScene
 			? (float)gameScene.TimeNow
 			: RealTime.Now;
 
-		CSceneSystem.SetNextRenderTime( renderTime );
+		// The sync point: the game's changes since the last frame are written into the worlds every view of this one draws
+		Rendering.RenderSync.Run();
 
 		// Flush envmaps in their own view scope before we do any view rendering
 		Scene.RenderAllEnvmaps();
 
-		// r_managed_scene_compare renders to a bitmap, which has to happen before any views are rendering
-		Rendering.ManagedSceneRendering.BeforeRenderingViews();
+		// Render queued thumbnails after JoinRenderThread so bitmap captures don't wait on the render thread
+		using ( CpuPreviews.Start() )
+		{
+			Mounting.MountUtility.TickPreviewRenders();
+			ThumbnailRenderQueue.Shared.Tick();
+		}
 
 		// UI windows own their own swap chains, they're not part of anyone's view
 		Sandbox.UI.PanelWindows.FrameAll();
@@ -362,8 +514,11 @@ internal static class EngineLoop
 		{
 			Sandbox.UI.ScenePanel.RenderPending();
 
-			using ( _toolsRender.Start() )
+			using ( CpuToolsRender.Start() )
 				IToolsDll.Current?.OnRender();
+
+			// The frame's end for deleted scene objects (the game window's Render runs them in the game)
+			SceneWorld.RunEndOfFrameDeletes();
 			return;
 		}
 

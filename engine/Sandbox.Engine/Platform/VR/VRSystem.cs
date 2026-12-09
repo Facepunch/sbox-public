@@ -1,11 +1,19 @@
 using Facepunch.XR;
-using NativeEngine;
 using Sandbox.Utility;
 using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Sandbox.VR;
 
+/// <summary>
+/// VR through OpenXR (native fpxr), rendering on the Borealis.Vulkan device.
+/// <para>
+/// With <c>-vr</c> we look for a headset before the renderer makes its device, because the runtime decides which GPU and
+/// Vulkan extensions to use (<see cref="CreateDevice"/>). The session starts once the game or menu is running.
+/// Rendering is in VRSystem.Rendering.cs, controllers in VRSystem.Input.cs. fpxr's errors are logged, and setup that fails
+/// leaves VR off. <c>-vrdebug</c> logs OpenXR's own messages too.
+/// </para>
+/// </summary>
 internal static unsafe partial class VRSystem
 {
 	public enum States
@@ -16,145 +24,129 @@ internal static unsafe partial class VRSystem
 	}
 
 	public static States State { get; private set; }
-	private static bool headsetChecked;
 	public static bool IsActive => State == States.Active;
-	internal static bool InternalIsActive() => IsActive; // For native side
-
-	private static float IPD { get; set; } = 0f;
-	public static float IPDInches => IPD;
-	public static float RefreshRate { get; private set; }
-	public static List<TrackedDevice> TrackedDevices { get; private set; }
-
-	internal static Vector2 FullRenderTargetSize { get; private set; }
-	internal static Vector2 EyeRenderTargetSize { get; private set; }
-
+	public static bool HasHeadset => instance.IsValid;
 	public static float WorldScale { get; set; } = 1.0f;
-	public static bool HasHeadset { get; set; } = false;
 
-	internal static bool IsRendering = false;
+	static readonly Logger Log = new( "OpenXR" );
 
+	static bool initialized;
+	static Instance instance;
+	static Compositor compositor;
+	static Facepunch.XR.Input input;
+
+	/// <summary>
+	/// Look for a headset, once. Called before the renderer makes its device.
+	/// </summary>
 	public static void Init()
 	{
-		if ( headsetChecked )
+		if ( initialized )
 			return;
 
-		headsetChecked = true;
+		initialized = true;
 
-		//
-		// If we've already inited, don't do it again
-		//
-		if ( IsActive )
-			return;
-
-		//
-		// Check if we actually want to init VR
-		//
 		if ( !CommandLine.HasSwitch( "-vr" ) || CommandLine.HasSwitch( "-novr" ) )
 			return;
 
-		if ( Application.IsHeadless )
+		if ( Application.IsHeadless || !OperatingSystem.IsWindows() )
 			return;
 
-		if ( Application.IsStandalone && !Standalone.Manifest.IsVRProject )
+		if ( Application.IsStandalone && Standalone.Manifest?.IsVRProject != true )
 			return;
 
-		//
-		// Check if we have a headset...
-		//
-		HasHeadset = Instance.HasHeadset();
-
-		if ( !HasHeadset )
-			return;
-
-		// All good, init
+		if ( !Instance.HasHeadset() )
 		{
-			State = States.Active;
+			Log.Info( "No headset found, VR is off" );
+			return;
+		}
 
-			CreateInstance();
-			Reset();
+		// fpxr's errors and warnings always reach the log: its calls return their failures rather than stopping the game
+		delegate* unmanaged< nint, DebugCallbackType, void > onDebug = &OnDebug;
+		ApplicationConfig.SetDebugCallback( (nint)onDebug );
+
+		var debug = CommandLine.HasSwitch( "-vrdebug" );
+		var info = new InstanceInfo { useDebugMessenger = debug };
+		Encoding.ASCII.GetBytes( "s&box", new Span<byte>( info.appName, Constants.MaxAppNameSize - 1 ) );
+		Encoding.ASCII.GetBytes( "core/cfg/fpxr/actions.json", new Span<byte>( info.actionManifestPath, Constants.MaxPathSize - 1 ) );
+
+		instance = Instance.Create( info );
+		if ( instance.IsNull )
+		{
+			Log.Warning( "Couldn't start OpenXR, VR is off" );
+			return;
+		}
+
+		State = States.Active;
+		Reset();
+	}
+
+	[UnmanagedCallersOnly]
+	static void OnDebug( nint message, DebugCallbackType type )
+	{
+		var text = Marshal.PtrToStringUTF8( message );
+
+		switch ( type )
+		{
+			case DebugCallbackType.Error:
+				Log.Error( text );
+				break;
+			case DebugCallbackType.Warning:
+				Log.Warning( text );
+				break;
+			default:
+				Log.Trace( text );
+				break;
 		}
 	}
 
-	[ConCmd( "vr_info", ConVarFlags.Protected )]
-	public static void VrInfoConCommand()
+	/// <summary>
+	/// Make the renderer's device with <paramref name="create"/>: with VR on, on the headset's GPU with what its runtime needs.
+	/// A device the headset can't have turns VR off, and the game starts flat.
+	/// </summary>
+	internal static BorealisVulkanRenderBackend CreateDevice( Func<VulkanDeviceRequirements, BorealisVulkanRenderBackend> create )
 	{
+		Init();
+
 		if ( !IsActive )
+			return create( null );
+
+		var requirements = new VulkanDeviceRequirements(
+			SplitExtensions( instance.GetRequiredInstanceExtensions() ),
+			SplitExtensions( instance.GetRequiredDeviceExtensions() ),
+			vkInstance => instance.GetVulkanPhysicalDevice( vkInstance ) );
+
+		try
 		{
-			Log.Info( "VR not initialized." );
-			return;
+			return create( requirements );
 		}
-
-		Log.Info( $"Refresh rate: {RefreshRate}Hz" );
-		Log.Info( $"Distance between eyes (IPD): {IPD} inches ({IPD.InchToMillimeter()}mm)" );
-		Log.Info( $"Render target size: {EyeRenderTargetSize}" );
-		Log.Info( $"System name: '{GetSystemName()}'" );
-		Log.Info( $"Session state: {SessionState}" );
-
-		Log.Info( $"------------------------------------------------------------------------------------------------------------------------" );
-
-		Log.Info( $"Tracked objects:" );
-
-		int i = 0;
-		foreach ( var trackedObject in Sandbox.Input.VR.TrackedObjects )
+		catch ( Borealis.Vulkan.GpuException e )
 		{
-			var device = trackedObject._trackedDevice;
-
-			if ( device.IsActive )
-			{
-				Log.Info( $"Device {i}:" );
-				Log.Info( $"\tType: {device.DeviceType}" );
-				Log.Info( $"\tRole: {device.DeviceRole}" );
-				Log.Info( $"\tIndex: {device.DeviceIndex}" );
-
-				Log.Info( $"\tPosition: {device.Transform.Position}" );
-				Log.Info( $"\tRotation: {device.Transform.Rotation.Angles()}" );
-
-				Log.Info( $"\tInput source: \"{device.InputSource}\"" );
-				Log.Info( $"\tInput source handle: {device.InputSourceHandle}" );
-
-				Log.Info( $"------------------------------------------------------------------------------------------------------------------------" );
-			}
-
-			i++;
+			Log.Warning( $"The headset's GPU can't be used ({e.Message}), so VR is off" );
+			Shutdown();
+			return create( null );
 		}
 	}
 
-	internal static void FrameStart()
+	static string[] SplitExtensions( string extensions ) => (extensions ?? "").Split( ' ', StringSplitOptions.RemoveEmptyEntries );
+
+	/// <summary>
+	/// Turn VR off for good: the renderer's device is going away, or it couldn't be made on the headset's GPU.
+	/// </summary>
+	internal static void Shutdown()
 	{
-		if ( !IsActive )
-			return;
+		DestroySession();
 
-		if ( Game.IsPlaying || Game.IsMainMenuVisible )
-		{
-			OnPlay();
+		if ( instance.IsValid )
+			instance.Destroy();
 
-			Update();
-
-			// TODO: More than just controllers.. e.g. trackers
-			// Not sure how easy this is to do nor how many people actually use them right now
-			// since the biggest platform (by far) is Quest, which doesn't support trackers
-			var leftHandDevice = new TrackedDevice( InputSource.LeftHand );
-			var rightHandDevice = new TrackedDevice( InputSource.RightHand );
-
-			VRInput.Current ??= new VRInput( leftHandDevice, rightHandDevice );
-			VRInput.Current.Update();
-		}
-		else
-		{
-			OnStop();
-		}
-	}
-
-	internal static void FrameEnd()
-	{
+		instance = default;
+		State = States.Inactive;
 	}
 
 	public static void Enable()
 	{
-		if ( IsActive )
-			return;
-
-		State = States.Active;
+		if ( HasHeadset )
+			State = States.Active;
 	}
 
 	public static void Disable()
@@ -162,219 +154,8 @@ internal static unsafe partial class VRSystem
 		if ( !IsActive )
 			return;
 
+		DestroySession();
 		State = States.Standby;
-	}
-
-	internal static void OnPlay()
-	{
-		Reset();
-		CreateCompositor();
-	}
-
-	internal static void OnStop()
-	{
-		DestroyCompositor();
-		Reset();
-	}
-
-	internal static void BeginFrame() => FrameStartInternal();
-	internal static void EndFrame() => FrameEndInternal();
-
-	internal static bool Submit( IntPtr pColorTexture, IntPtr pDepthTexture )
-	{
-		var colorTexture = new ITexture( pColorTexture );
-		var depthTexture = new ITexture( pDepthTexture );
-
-		return SubmitInternal( colorTexture, depthTexture );
-	}
-
-	internal static string GetVulkanInstanceExtensionsRequired()
-	{
-		return GetRequiredVulkanInstanceExtensions();
-	}
-
-	internal static string GetVulkanDeviceExtensionsRequired()
-	{
-		return GetRequiredVulkanDeviceExtensions();
-	}
-
-	public delegate void DebugUtilsMessengerCallback( string message, DebugCallbackType type );
-	public delegate void DebugUtilsErrorCallback( string message );
-
-	private static Logger Log = new( "OpenXR" );
-
-	private static void XrErrorCallback( string message )
-	{
-		Log.Error( $"Unhandled OpenXR exception: {message}" );
-		EngineGlobal.Plat_MessageBox( "Unhandled OpenXR exception", $"{message}" );
-		Application.Exit();
-	}
-
-	private static void XrDebugCallback( string message, DebugCallbackType type )
-	{
-		switch ( type )
-		{
-			case DebugCallbackType.Verbose:
-				Log.Trace( $"{message}" );
-				break;
-			case DebugCallbackType.Warning:
-				Log.Warning( $"{message}" );
-				break;
-			case DebugCallbackType.Error:
-				Log.Error( $"{message}" );
-				break;
-			case DebugCallbackType.Info:
-			default:
-				Log.Info( $"{message}" );
-				break;
-		}
-	}
-
-	private static Instance Instance = new();
-	private static EventManager EventManager = new();
-	private static Facepunch.XR.Input Input = new();
-	private static Compositor Compositor = new();
-	private static InstanceProperties InstanceProperties;
-
-	private static void FpxrCheck( XRResult result )
-	{
-		if ( result < XRResult.Success )
-		{
-			Log.Warning( $"Facepunch.XR: {result}" );
-		}
-	}
-
-	private static void CopyStringToBuffer( string input, byte* buffer, uint maxLength )
-	{
-		byte[] inputBytes = Encoding.ASCII.GetBytes( input );
-
-		for ( int i = 0; i < maxLength; i++ )
-		{
-			if ( i < inputBytes.Length )
-				buffer[i] = inputBytes[i];
-			else
-				buffer[i] = 0;
-		}
-	}
-
-	private static string BufferToString( byte* buffer, uint maxLength )
-	{
-		var str = new byte[maxLength];
-		for ( int i = 0; i < maxLength; i++ )
-		{
-			str[i] = buffer[i];
-		}
-
-		return Encoding.ASCII.GetString( str ).TrimEnd( '\0' );
-	}
-
-	internal static void CreateInstance()
-	{
-		if ( !HasHeadset )
-			return;
-
-		var vrDebug = CommandLine.HasSwitch( "-vrdebug" );
-		if ( vrDebug )
-		{
-			var pDebugCallback = Marshal.GetFunctionPointerForDelegate<DebugUtilsMessengerCallback>( XrDebugCallback );
-			ApplicationConfig.SetDebugCallback( pDebugCallback );
-		}
-
-		var pErrorCallback = Marshal.GetFunctionPointerForDelegate<DebugUtilsErrorCallback>( XrErrorCallback );
-		ApplicationConfig.SetErrorCallback( pErrorCallback );
-
-		var instanceInfo = new InstanceInfo()
-		{
-			graphicsApi = GraphicsAPI.Vulkan,
-			useDebugMessenger = vrDebug
-		};
-
-		CopyStringToBuffer( "s&box", instanceInfo.appName, Constants.MaxAppNameSize );
-		var manifestPath = "core/cfg/fpxr/actions.json";
-		CopyStringToBuffer( manifestPath, instanceInfo.actionManifestPath, Constants.MaxPathSize );
-
-		Instance = Instance.Create( instanceInfo );
-		InstanceProperties = Instance.GetProperties();
-	}
-
-	private static uint ReadUInt32( IntPtr ptr )
-	{
-		var signedValue = Marshal.ReadInt32( ptr );
-		return BitConverter.ToUInt32( BitConverter.GetBytes( signedValue ) );
-	}
-
-	internal static unsafe void CreateCompositor()
-	{
-		if ( Compositor.IsValid )
-			return;
-
-		var vulkanInfo = new VulkanInfo()
-		{
-			vkDevice = g_pRenderDevice.GetDeviceSpecificInfo( DeviceSpecificInfo_t.DSI_VULKAN_DEVICE ),
-			vkPhysicalDevice = g_pRenderDevice.GetDeviceSpecificInfo( DeviceSpecificInfo_t.DSI_VULKAN_PHYSICAL_DEVICE ),
-			vkInstance = g_pRenderDevice.GetDeviceSpecificInfo( DeviceSpecificInfo_t.DSI_VULKAN_INSTANCE ),
-			vkQueueIndex = 0,
-			vkQueueFamilyIndex = ReadUInt32( g_pRenderDevice.GetDeviceSpecificInfo( DeviceSpecificInfo_t.DSI_VULKAN_QUEUE_FAMILY_INDEX ) ),
-		};
-
-		Compositor = Instance.Compositor( vulkanInfo );
-		Input = Instance.Input();
-		EventManager = Compositor.EventManager();
-
-		RefreshRate = Compositor.GetDisplayRefreshRate();
-		EyeRenderTargetSize = new Vector2( Compositor.GetEyeWidth(), Compositor.GetEyeHeight() );
-		FullRenderTargetSize = new Vector2( Compositor.GetRenderTargetWidth(), Compositor.GetRenderTargetHeight() );
-
-		Log.Trace( $"Full render target dims: {FullRenderTargetSize}" );
-		Log.Trace( $"Eye render target dims: {EyeRenderTargetSize}" );
-		Log.Trace( $"Display refresh rate: {RefreshRate}Hz" );
-	}
-
-	internal static unsafe void DestroyCompositor()
-	{
-		if ( !Compositor.IsValid )
-			return;
-
-		lock ( CompositorFrameLock )
-		{
-			if ( !Compositor.IsValid )
-				return;
-
-			Compositor.Shutdown();
-			Compositor = default;
-		}
-		Compositor.Shutdown();
-		Compositor = default;
-	}
-
-	public static SessionState SessionState { get; private set; } = SessionState.Unknown;
-
-	internal static void Update()
-	{
-		if ( !Compositor.IsValid )
-			return;
-
-		if ( !EventManager.IsValid )
-			return;
-
-		if ( IsRendering )
-		{
-			FpxrCheck( Compositor.GetViewInfo( 0, out LeftEyeInfo ) );
-			FpxrCheck( Compositor.GetViewInfo( 1, out RightEyeInfo ) );
-
-			UpdateIPD();
-		}
-
-		while ( EventManager.PumpEvent( out var e ) != XRResult.NoEventsPending )
-		{
-			if ( e.type == EventType.SessionStateChanged )
-			{
-				var sessionStateChangedEventData = e.GetData<SessionStateChangedEventData>();
-				Log.Trace( $"Session state changed to: {sessionStateChangedEventData.state}" );
-
-				SessionState = sessionStateChangedEventData.state;
-			}
-		}
 	}
 
 	internal static void Reset()
@@ -382,9 +163,151 @@ internal static unsafe partial class VRSystem
 		WorldScale = 1.0f;
 	}
 
-	internal static string GetSystemName()
+	/// <summary>
+	/// Called at the start of every engine frame. Keeps the session running while the game or menu is up, handles the
+	/// runtime's events and reads the controllers.
+	/// </summary>
+	internal static void FrameStart()
 	{
-		var instanceProperties = Instance.GetProperties();
-		return BufferToString( instanceProperties.systemName, Constants.MaxSystemNameSize );
+		if ( !IsActive )
+			return;
+
+		if ( !Game.IsPlaying && !Game.IsMainMenuVisible )
+		{
+			DestroySession();
+			Reset();
+			return;
+		}
+
+		if ( compositor.IsNull && !CreateSession() )
+			return;
+
+		if ( !PumpEvents() )
+		{
+			// The user quit the session, or the runtime is shutting down
+			Log.Info( "The OpenXR runtime ended the session, VR is off" );
+			Disable();
+			return;
+		}
+
+		// The head the game places this frame's cameras from, before it reads VRInput.Head
+		cameraHead = eyesTracked ? GetHeadTransform() : null;
+		VRInput.Current ??= new VRInput( new TrackedDevice( InputSource.LeftHand ), new TrackedDevice( InputSource.RightHand ) );
+		VRInput.Current.Update();
+	}
+
+	static bool CreateSession()
+	{
+		if ( Device is not { } device )
+			return false;
+
+		var native = device.Native;
+		var info = new VulkanInfo
+		{
+			vkInstance = native.Instance,
+			vkPhysicalDevice = native.PhysicalDevice,
+			vkDevice = native.Device,
+			vkQueueIndex = native.GraphicsQueueIndex,
+			vkQueueFamilyIndex = native.GraphicsFamily,
+		};
+
+		// OpenXR can use the graphics queue while it sets up
+		var swapchain = XRResult.Error;
+		device.WithGraphicsQueue( () =>
+		{
+			compositor = instance.CreateCompositor( info );
+
+			if ( compositor.IsValid )
+				swapchain = compositor.CreateSwapchain( FormatRgba8Srgb );
+		} );
+
+		if ( compositor.IsNull )
+		{
+			Log.Warning( "Couldn't create the headset's session, VR is off" );
+			State = States.Standby;
+			return false;
+		}
+
+		input = instance.GetInput();
+
+		// Without a swap chain nothing reaches the headset: the game is better off flat
+		if ( swapchain != XRResult.Success || !RegisterSwapchainImages( device ) )
+		{
+			Log.Warning( $"Couldn't create the headset's swap chain ({swapchain}), VR is off" );
+			DestroySession();
+			State = States.Standby;
+			return false;
+		}
+
+		return true;
+	}
+
+	static void DestroySession()
+	{
+		if ( compositor.IsNull )
+			return;
+
+		if ( Device is { } device )
+		{
+			EndRenderFrame();
+
+			// The swap chain images are destroyed with the session, so the GPU must be done with them
+			device.WaitIdle();
+			ForgetSwapchainImages( device );
+			device.WithGraphicsQueue( () => compositor.Destroy() );
+		}
+		else
+		{
+			compositor.Destroy();
+		}
+
+		compositor = default;
+		input = default;
+		VRInput.Current = null;
+		ForgetEyes();
+	}
+
+	/// <summary>
+	/// Handle the runtime's events. Returns false once the runtime is done with the session.
+	/// </summary>
+	static bool PumpEvents()
+	{
+		while ( compositor.PumpEvent( out var e ) == XRResult.Success )
+		{
+			if ( e.type == EventType.InstanceLossPending )
+				return false;
+
+			if ( e.type != EventType.SessionStateChanged )
+				continue;
+
+			Log.Trace( $"Session state changed to {e.state}" );
+
+			switch ( e.state )
+			{
+				// Beginning and ending the session can use the graphics queue
+				case SessionState.Ready:
+					Device?.WithGraphicsQueue( () => Check( compositor.BeginSession() ) );
+					break;
+
+				case SessionState.Stopping:
+					Device?.WithGraphicsQueue( () => Check( compositor.EndSession() ) );
+					break;
+
+				case SessionState.Exiting:
+				case SessionState.LossPending:
+					return false;
+			}
+		}
+
+		return true;
+	}
+
+	/// <summary>
+	/// Log a failed fpxr call.
+	/// </summary>
+	static void Check( XRResult result )
+	{
+		if ( result < XRResult.Success )
+			Log.Warning( $"fpxr: {result}" );
 	}
 }

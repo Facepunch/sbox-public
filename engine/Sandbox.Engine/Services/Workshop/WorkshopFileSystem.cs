@@ -13,14 +13,14 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 	sealed class MountedItem
 	{
 		internal ulong Id;
-		internal bool CodeOnly;
 		internal WorkshopItemMetaData? Metadata;
 		internal long Version;
 		internal PackageFileSystem Files;
 		internal int References;
 	}
 
-	static readonly Dictionary<(ulong Id, bool CodeOnly), MountedItem> mounted = new();
+	static readonly ProfileScope CpuMountFiles = new( "WorkshopFileSystem.MountFiles" );
+	static readonly Dictionary<ulong, MountedItem> mounted = new();
 	static readonly ConcurrentDictionary<ulong, SemaphoreSlim> locks = new();
 	MountedItem item;
 
@@ -40,32 +40,32 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 	/// </summary>
 	internal static bool IsInUse( ulong id )
 	{
-		lock ( mounted ) return mounted.ContainsKey( (id, false) ) || mounted.ContainsKey( (id, true) );
+		lock ( mounted ) return mounted.ContainsKey( id );
 	}
 
 	/// <summary>
 	/// Downloads and mounts an item, or acquires the mount already used by another loader.
 	/// </summary>
-	internal static Task<WorkshopFileSystem> OpenAsync( ulong id, string title, CancellationToken token, ILoadingInterface loading = null, bool codeOnly = false, string ident = null )
+	internal static Task<WorkshopFileSystem> OpenAsync( ulong id, string title, CancellationToken token, ILoadingInterface loading = null, string ident = null )
 	{
-		return OpenAsync( id, title, () => Workshop.InstallContentAsync( id, title, loading, token, ident: ident ),
-			async () => (await Workshop.FetchAsync( id, token ))?.Metadata, codeOnly, token );
+		return OpenAsync( id, title, () => Storage.InstallContentAsync( id, title, loading, token, ident: ident ),
+			async () => (await Storage.GetItemAsync( id, token ))?.Metadata, token );
 	}
 
 	/// <summary>
 	/// Opens an already installed item through the same shared mount path. <paramref name="itemMetadata"/> stands in
 	/// for the item's Steam metadata.
 	/// </summary>
-	internal static Task<WorkshopFileSystem> OpenInstalledAsync( ulong id, string folder, CancellationToken token, bool codeOnly = false, string itemMetadata = null )
+	internal static Task<WorkshopFileSystem> OpenInstalledAsync( ulong id, string folder, CancellationToken token, string itemMetadata = null )
 	{
-		return OpenAsync( id, $"Workshop item {id}", () => Task.FromResult( folder ), () => Task.FromResult( itemMetadata ), codeOnly, token );
+		return OpenAsync( id, $"Workshop item {id}", () => Task.FromResult( folder ), () => Task.FromResult( itemMetadata ), token );
 	}
 
 	/// <summary>
 	/// The item's metadata comes from its <see cref="WorkshopItemMetaData.FileName"/>, or from its Steam metadata
 	/// (<paramref name="itemMetadata"/>, only asked for then) when it has none: maps published before items shipped one.
 	/// </summary>
-	static async Task<WorkshopFileSystem> OpenAsync( ulong id, string title, Func<Task<string>> install, Func<Task<string>> itemMetadata, bool codeOnly, CancellationToken token )
+	static async Task<WorkshopFileSystem> OpenAsync( ulong id, string title, Func<Task<string>> install, Func<Task<string>> itemMetadata, CancellationToken token )
 	{
 		ArgumentOutOfRangeException.ThrowIfZero( id );
 		var gate = locks.GetOrAdd( id, _ => new SemaphoreSlim( 1, 1 ) );
@@ -74,7 +74,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 		{
 			lock ( mounted )
 			{
-				if ( mounted.TryGetValue( (id, codeOnly), out var existing ) ) return new WorkshopFileSystem( existing );
+				if ( mounted.TryGetValue( id, out var existing ) ) return new WorkshopFileSystem( existing );
 			}
 
 			var folder = await install();
@@ -84,9 +84,10 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 			var metadata = WorkshopItemMetaData.Read( folder ) ?? WorkshopItemMetaData.FromItemMetadata( await itemMetadata() );
 			token.ThrowIfCancellationRequested();
 
-			var item = new MountedItem { Id = id, CodeOnly = codeOnly, Metadata = metadata, Version = Workshop.GetInstalledVersion( id ), Files = new PackageFileSystem() };
+			using var cpu = CpuMountFiles.Start();
+			var item = new MountedItem { Id = id, Metadata = metadata, Version = Storage.GetInstalledVersion( id ), Files = new PackageFileSystem() };
 			var redirect = item.Files.Redirect;
-			lock ( mounted ) mounted.Add( (id, codeOnly), item );
+			lock ( mounted ) mounted.Add( id, item );
 
 			try
 			{
@@ -94,20 +95,21 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 				{
 					token.ThrowIfCancellationRequested();
 					var path = Path.GetRelativePath( folder, file ).Replace( '\\', '/' );
-					if ( !IsContentFile( path ) || (codeOnly && !path.StartsWith( ".bin/", StringComparison.OrdinalIgnoreCase )) ) continue;
+					if ( !IsContentFile( path ) ) continue;
 
 					AssetDownloadCache.Mount( redirect, path, file );
 				}
 
-				await Engine.Shaders.ShaderUpgrade.UpgradeAsync( redirect, title, token );
+				// Its shaders an older engine compiled start compiling now, behind the loading screen; the mount doesn't wait
+				PackageShaderWarmup.Start( redirect, title );
 				token.ThrowIfCancellationRequested();
 				lock ( mounted ) return new WorkshopFileSystem( item );
 			}
 			catch
 			{
-				lock ( mounted ) mounted.Remove( (id, codeOnly) );
+				lock ( mounted ) mounted.Remove( id );
 				item.Files.Dispose();
-				Services.Ugc.OnPackagesUnmounted();
+				Storage.OnPackagesUnmounted();
 				throw;
 			}
 		}
@@ -115,6 +117,28 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 		{
 			gate.Release();
 		}
+	}
+
+	// Read only possible script inputs. The mounted resource scan remains authoritative.
+	internal static bool ReadInstalledScriptSources( string folder, Dictionary<string, string> sources, CancellationToken token )
+	{
+		token.ThrowIfCancellationRequested();
+		var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+		if ( File.GetAttributes( folder ).HasFlag( FileAttributes.ReparsePoint ) ) return false;
+
+		bool found = false;
+		foreach ( var entry in new DirectoryInfo( folder ).EnumerateFileSystemInfos( "*", options ) )
+		{
+			token.ThrowIfCancellationRequested();
+			if ( entry is not FileInfo file || !file.Extension.Equals( ".csx", StringComparison.OrdinalIgnoreCase ) ) continue;
+			var path = Path.GetRelativePath( folder, file.FullName ).Replace( Path.DirectorySeparatorChar, '/' );
+			if ( !IsContentFile( path ) ) continue;
+
+			path = Resource.FixPath( path );
+			sources[path] = new ResourceLoadContext( path, File.ReadAllBytes( file.FullName ) ).ReadSourceAsString();
+			found = true;
+		}
+		return found;
 	}
 
 	/// <summary>
@@ -141,11 +165,11 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 			released = item;
 			item = null;
 			if ( --released.References != 0 ) return;
-			mounted.Remove( (released.Id, released.CodeOnly) );
+			mounted.Remove( released.Id );
 		}
 
 		released.Files.Dispose();
 		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
-		Services.Ugc.OnPackagesUnmounted();
+		Storage.OnPackagesUnmounted();
 	}
 }
