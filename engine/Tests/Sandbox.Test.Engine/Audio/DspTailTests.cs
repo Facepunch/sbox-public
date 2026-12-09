@@ -25,7 +25,7 @@ public unsafe class DspTailTests
 		if ( effect == "room.diffuse.huge" )
 		{
 			preset.AddDiffusor( 1.0f, 3.0f, 0.15f, 0.0f );
-			preset.AddReverb( 240, 50, 12, 0.97f, 2.4f, 1600, true, 6, 2 );
+			preset.AddReverb( 240, 50, 12, 0.97f, 2.4f, 1600, true );
 		}
 		else if ( effect is "delay" or "long-delay" )
 			preset.AddDelay( Sandbox.Audio.DspPreset.DelayType.Plain, effect == "long-delay" ? 1000 : 100, 0.5f, 1,
