@@ -53,9 +53,16 @@ sealed class AccessWalker : CSharpSyntaxWalker
 		if ( node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax && _model.GetDeclaredSymbol( node ) is INamedTypeSymbol declared )
 		{
 			var declaredName = SymbolSignature.Type( declared );
-			if ( _rules.IsBlocked( declaredName ) || Rules.ReservedTypeNames.Contains( declaredName ) )
+			var compilerName = CompilerName( declared );
+			if ( _rules.IsBlocked( declaredName ) )
 				Report( node, declaredName );
+			else if ( _rules.IsBlocked( compilerName ) || Rules.ReservedTypeNames.Contains( compilerName ) )
+				Report( node, compilerName );
 		}
+
+		// An extern member binds to native code the access check never sees
+		if ( node is MemberDeclarationSyntax or LocalFunctionStatementSyntax or AccessorDeclarationSyntax && HasExtern( node ) )
+			Report( node, "extern" );
 
 		ISymbol symbol = InvokedMethod( node );
 		if ( symbol is null )
@@ -121,10 +128,11 @@ sealed class AccessWalker : CSharpSyntaxWalker
 
 		if ( attrType is not null )
 		{
-			var name = SymbolSignature.Type( attrType );
-			if ( _rules.IsBlocked( name ) )
+			var signature = SymbolSignature.Type( attrType );
+			var name = CompilerName( attrType );
+			if ( _rules.IsBlocked( signature ) || _rules.IsBlocked( name ) )
 			{
-				Report( node, name );
+				Report( node, _rules.IsBlocked( signature ) ? signature : name );
 				VisitArguments( node );
 				return;
 			}
@@ -989,6 +997,19 @@ sealed class AccessWalker : CSharpSyntaxWalker
 		var current = AccessTarget( node );
 		return current.Parent is AssignmentExpressionSyntax a && a.Left == current && a.IsKind( SyntaxKind.SubtractAssignmentExpression );
 	}
+
+	// The compiler matches well-known attributes by the dotted name without arity, where a containing class reads like a namespace
+	static string CompilerName( INamedTypeSymbol type ) => type.ContainingType is { } outer ? CompilerName( outer ) + "." + type.Name
+		: type.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() + "." + type.Name
+		: type.Name;
+
+	static bool HasExtern( SyntaxNode node ) => node switch
+	{
+		MemberDeclarationSyntax member => member.Modifiers.Any( SyntaxKind.ExternKeyword ),
+		LocalFunctionStatementSyntax local => local.Modifiers.Any( SyntaxKind.ExternKeyword ),
+		AccessorDeclarationSyntax accessor => accessor.Modifiers.Any( SyntaxKind.ExternKeyword ),
+		_ => false
+	};
 
 	bool IsExplicitLayout( AttributeSyntax node )
 	{
