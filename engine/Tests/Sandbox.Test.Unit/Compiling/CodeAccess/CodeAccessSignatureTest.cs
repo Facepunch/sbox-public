@@ -146,6 +146,8 @@ public class CodeAccessSignatureTest
 	[DataRow( "System.Runtime.CompilerServices", "MethodImplAttribute" )]
 	[DataRow( "System.Runtime.CompilerServices", "IsByRefLikeAttribute" )]
 	[DataRow( "System", "SerializableAttribute" )]
+	[DataRow( "System.Runtime.CompilerServices", "ScopedRefAttribute" )]
+	[DataRow( "System.Diagnostics.CodeAnalysis", "UnscopedRefAttribute" )]
 	public void SelfDefined_PseudoAttribute_IsDenied( string ns, string name )
 	{
 		AssertDenied( $$"""

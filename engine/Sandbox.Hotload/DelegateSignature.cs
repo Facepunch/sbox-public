@@ -67,6 +67,9 @@ internal static class DelegateSignature
 		var attributes = parameter.Member is System.Reflection.Emit.DynamicMethod ? Array.Empty<CustomAttributeData>() : parameter.CustomAttributes;
 		foreach ( var attribute in attributes )
 		{
+			if ( !IsFramework( attribute ) )
+				continue;
+
 			switch ( attribute.AttributeType.FullName )
 			{
 				case "System.Runtime.CompilerServices.IsReadOnlyAttribute": readOnly = true; break;
@@ -79,11 +82,14 @@ internal static class DelegateSignature
 		return (byRef, byRef && parameter.IsIn, byRef && parameter.IsOut, readOnly, requiresLocation, scoped, unscoped);
 	}
 
+	// Game code can declare a type with the same name, so only the runtime's own attribute counts
+	private static bool IsFramework( CustomAttributeData attribute ) => attribute.AttributeType.Assembly == typeof( object ).Assembly;
+
 	private static int GetRefSafetyRules( Module module )
 	{
 		foreach ( var attribute in module.CustomAttributes )
 		{
-			if ( attribute.AttributeType.FullName == "System.Runtime.CompilerServices.RefSafetyRulesAttribute"
+			if ( IsFramework( attribute ) && attribute.AttributeType.FullName == "System.Runtime.CompilerServices.RefSafetyRulesAttribute"
 				&& attribute.ConstructorArguments.Count == 1
 				&& attribute.ConstructorArguments[0].Value is int version )
 			{
