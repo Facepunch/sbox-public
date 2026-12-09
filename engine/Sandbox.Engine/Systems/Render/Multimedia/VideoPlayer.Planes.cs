@@ -65,7 +65,15 @@ public sealed partial class VideoPlayer
 		if ( OnTextureData is { } wants )
 		{
 			var pixels = backend.ReadPixels( Texture );
-			wants( System.Runtime.InteropServices.MemoryMarshal.AsBytes( pixels.AsSpan() ), new Vector2( width, height ) );
+			_inFrameCallback++;
+			try
+			{
+				wants( System.Runtime.InteropServices.MemoryMarshal.AsBytes( pixels.AsSpan() ), new Vector2( width, height ) );
+			}
+			finally
+			{
+				_inFrameCallback--;
+			}
 		}
 	}
 

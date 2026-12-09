@@ -371,7 +371,15 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 		var size = new Vector2( width, height );
 		var dataSpan = new ReadOnlySpan<byte>( data.ToPointer(), width * height * 4 );
 
-		OnTextureData?.Invoke( dataSpan, size );
+		_inFrameCallback++;
+		try
+		{
+			OnTextureData?.Invoke( dataSpan, size );
+		}
+		finally
+		{
+			_inFrameCallback--;
+		}
 	}
 
 	internal void OnLoadedInternal()
@@ -382,8 +390,20 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 		} );
 	}
 
+	// Frame callbacks run inside native.Update, which still uses the player after they return
+	int _inFrameCallback;
+	int _inPresent;
+	internal CVideoPlayer _destroyAfterPresent;
+
 	public void Dispose()
 	{
+		// The native player and the deferral state belong to the main thread
+		if ( !ThreadSafe.IsMainThread )
+		{
+			MainThread.QueueDispose( this );
+			return;
+		}
+
 		FreeAudio();
 
 		if ( Texture is not null )
@@ -391,7 +411,9 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 
 		if ( native.IsValid )
 		{
-			native.Destroy();
+			if ( _inFrameCallback > 0 || _inPresent > 0 ) _destroyAfterPresent = native;
+			else native.Destroy();
+
 			native = IntPtr.Zero;
 		}
 
@@ -469,6 +491,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Stop()
 	{
+		ThreadSafe.AssertIsMainThread();
 		if ( native.IsValid ) native.Stop();
 	}
 
@@ -504,7 +527,22 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Present()
 	{
-		if ( native.IsValid ) native.Update();
+		ThreadSafe.AssertIsMainThread();
+		_inPresent++;
+		try
+		{
+			if ( native.IsValid ) native.Update();
+		}
+		finally
+		{
+			_inPresent--;
+		}
+
+		if ( _inPresent == 0 && _inFrameCallback == 0 && _destroyAfterPresent.IsValid )
+		{
+			_destroyAfterPresent.Destroy();
+			_destroyAfterPresent = default;
+		}
 	}
 
 	/// <summary>
