@@ -16,6 +16,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 		internal WorkshopItemMetaData? Metadata;
 		internal long Version;
 		internal PackageFileSystem Files;
+		internal string Folder;
 		internal int References;
 	}
 
@@ -40,6 +41,24 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 	internal static bool IsInUse( ulong id )
 	{
 		lock ( mounted ) return mounted.ContainsKey( id );
+	}
+
+	/// <summary>
+	/// The folder of the mounted item holding the file at <paramref name="path"/> (a full path), or null: its shaders include
+	/// the item's other files by their content path, from there.
+	/// </summary>
+	internal static string FolderOf( string path )
+	{
+		lock ( mounted )
+		{
+			foreach ( var item in mounted.Values )
+			{
+				if ( path.Length > item.Folder.Length && path[item.Folder.Length] is '\\' or '/' && path.StartsWith( item.Folder, StringComparison.OrdinalIgnoreCase ) )
+					return item.Folder;
+			}
+		}
+
+		return null;
 	}
 
 	/// <summary>
@@ -83,7 +102,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 			var metadata = WorkshopItemMetaData.Read( folder ) ?? WorkshopItemMetaData.FromItemMetadata( await itemMetadata() );
 			token.ThrowIfCancellationRequested();
 
-			var item = new MountedItem { Id = id, Metadata = metadata, Version = Storage.GetInstalledVersion( id ), Files = new PackageFileSystem() };
+			var item = new MountedItem { Id = id, Metadata = metadata, Version = Storage.GetInstalledVersion( id ), Files = new PackageFileSystem(), Folder = Path.GetFullPath( folder ).TrimEnd( '\\', '/' ) };
 			var redirect = item.Files.Redirect;
 			lock ( mounted ) mounted.Add( id, item );
 

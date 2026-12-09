@@ -883,6 +883,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		services.Surfaces.Info = message => Log.Info( message );
 		services.Surfaces.Error = message => Log.Warning( $"Borealis.Vulkan: {message}" );
 		services.Warn = message => Log.Warning( message );
+		// Mounted Workshop items' shaders include their own headers by content path, from the item's folder
+		services.PackageRootOf = WorkshopFileSystem.FolderOf;
 #if !RETAIL
 		// Development builds check what draws and dispatches bind against their shaders, once a variant and attribute set
 		ShaderDrawer.CheckBindingsByDefault = true;

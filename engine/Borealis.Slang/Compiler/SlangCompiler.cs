@@ -135,6 +135,12 @@ public sealed partial class SlangCompiler
 	/// </summary>
 	public Func<string, bool> Unvalidated { get; init; }
 
+	/// <summary>
+	/// The root of the package a source on disk is in, for one its owner knows (a mounted Workshop item's folder): its includes
+	/// find the package's other files by their content path. Null: none, or not one of those.
+	/// </summary>
+	public Func<string, string> PackageRootOf { get; init; }
+
 	/// <summary>Whether a compile of the source at <paramref name="path"/> runs the uniformity check.</summary>
 	internal bool Validates( string path ) => ValidateUniformity && Unvalidated?.Invoke( path ) != true;
 
@@ -442,7 +448,13 @@ public sealed partial class SlangCompiler
 	}
 
 	/// <summary>Where a compile of the module at <paramref name="path"/> found what it read, for naming it in cache entries.</summary>
-	DependencyPaths Paths( string path ) => new( searchPaths, Path.GetDirectoryName( Path.GetFullPath( path ) ), SlangOutput.ExtractedRootOf( path ) );
+	DependencyPaths Paths( string path ) => new( searchPaths, Path.GetDirectoryName( Path.GetFullPath( path ) ), RootOf( path ) );
+
+	/// <summary>
+	/// The root of the package the file at <paramref name="path"/> is in: the folder its compiled file's sources were written
+	/// out to (<see cref="SlangOutput.ExtractedRootOf"/>), else what <see cref="PackageRootOf"/> says; null for neither.
+	/// </summary>
+	string RootOf( string path ) => SlangOutput.ExtractedRootOf( path ) ?? PackageRootOf?.Invoke( Path.GetFullPath( path ) );
 
 	/// <summary>
 	/// Insert the package's folders after engine includes and before mounted content roots.
@@ -456,7 +468,8 @@ public sealed partial class SlangCompiler
 		return [.. searchPaths.Take( at ), .. package, .. searchPaths.Skip( at )];
 	}
 
-	internal static IReadOnlyList<string> PackageFolders( string path ) => SlangOutput.ExtractedRootOf( path ) is { } root ? ContentFolders( [root] ).ToList() : [];
+	/// <summary>The folders a package rooted at <paramref name="root"/> finds its files in by content path; none without one.</summary>
+	internal static IReadOnlyList<string> PackageFolders( string root ) => root is null ? [] : ContentFolders( [root] ).ToList();
 
 	/// <summary>Told of every cache entry made or found, while an offline compile is made (<see cref="CompileOfflineAsync"/>).</summary>
 	Action<string, byte[], List<(string Name, string Hash)>> saved;
@@ -936,7 +949,7 @@ public sealed partial class SlangCompiler
 	(MaterialLayout Layout, SurfaceHooks Hooks, List<string> VaryingFields) ReflectMaterial( string path, ShaderDeclaration declaration, string directory, ReadFiles read )
 	{
 		using var zone = Zone( CompilePhase.Reflect );
-		using var request = Request( StageKind.Pixel, [directory], read, legacy: Legacy( path ), validateUniformity: Validates( path ), packageFolders: PackageFolders( path ) );
+		using var request = Request( StageKind.Pixel, [directory], read, legacy: Legacy( path ), validateUniformity: Validates( path ), packageFolders: PackageFolders( RootOf( path ) ) );
 		request.AddSource( path, declaration.Source );
 		request.SkipCodegen();
 		request.Compile( path );
@@ -1021,7 +1034,7 @@ public sealed partial class SlangCompiler
 	{
 		using var zone = Zone( CompilePhase.Stage );
 		Interlocked.Increment( ref stages );
-		using var request = Request( stage, [directory], read, defines, Legacy( path ), Validates( path ), PackageFolders( path ) );
+		using var request = Request( stage, [directory], read, defines, Legacy( path ), Validates( path ), PackageFolders( RootOf( path ) ) );
 		// The other stages' entries left out, and in a module with no PROGRAM conditionals what this stage doesn't use (EntryStages)
 		request.AddSource( path, EntryStages.For( source, stage, ( from, name ) => IncludeText( from, name, directory ), path ) );
 		request.AddEntryPoint( entry, stage );

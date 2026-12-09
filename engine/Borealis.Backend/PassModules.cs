@@ -271,6 +271,7 @@ public sealed partial class PassModules : IShaderModules
 				// Slang's uniformity check is a diagnostic and changes no code: off, unless asked for package shaders' modules
 				ValidateUniformity = CheckEmbeddedUniformity,
 				Unvalidated = CheckEmbeddedUniformity ? path => !IsEmbedded( path ) : null,
+				PackageRootOf = path => device.PackageRootOf?.Invoke( path ),
 			};
 		}
 	}
@@ -365,7 +366,7 @@ public sealed partial class PassModules : IShaderModules
 			text = "";
 		}
 
-		var module = ShaderDeclaration.KindOf( text ) == ShaderModuleKind.Pass ? Kept( PassModule.FromText( info.FullName, text, IncludeFolders() ) ) : null;
+		var module = ShaderDeclaration.KindOf( text ) == ShaderModuleKind.Pass ? Kept( PassModule.FromText( info.FullName, text, IncludeFolders(), device.PackageRootOf?.Invoke( info.FullName ) ) ) : null;
 		ReportNotes( Path.GetFileName( path ), text );
 		module?.ReadDerived();
 		var includes = module is null ? null : Stamps( module.StageSources() );

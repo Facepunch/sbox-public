@@ -158,7 +158,7 @@ public sealed partial class SlangCompiler
 		}
 
 		var depth = values.GetValueOrDefault( "S_MODE_DEPTH" ) != 0;
-		using var request = Request( stage, [directory], read, defines, Legacy( module.Path, module.Text ), validate, PackageFolders( module.Path ), plan is null ? null : text => EmbeddedGpuDriven.Declarations( text, plan ) );
+		using var request = Request( stage, [directory], read, defines, Legacy( module.Path, module.Text ), validate, PackageFolders( RootOf( module.Path ) ), plan is null ? null : text => EmbeddedGpuDriven.Declarations( text, plan ) );
 		var source = VfxIncludes.Rewrite( module.StageText( stage ), request.Annotations );
 		if ( plan is not null ) source = EmbeddedGpuDriven.Declarations( source, plan );
 		// A Depth mode's GPU-driven pixel stage writes ids at target 1 rather than the normals
