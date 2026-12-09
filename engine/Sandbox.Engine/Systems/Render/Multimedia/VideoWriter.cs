@@ -365,7 +365,10 @@ public sealed class VideoWriter : IDisposable
 	/// <param name="timestamp">The timestamp for the frame in microseconds. If not specified, an incremented frame count will be used.</param>
 	public unsafe bool AddFrame( Bitmap bitmap, TimeSpan? timestamp = default )
 	{
-		return AddFrame( bitmap.GetBuffer(), timestamp );
+		lock ( bitmap.Sync )
+		{
+			return AddFrame( bitmap.GetBuffer(), timestamp );
+		}
 	}
 
 	/// <summary>

@@ -11,45 +11,48 @@ public sealed partial class Bitmap
 	/// </summary>
 	internal Bitmap NextMip()
 	{
-		int sw = Width, sh = Height;
-		int dw = Math.Max( sw / 2, 1 ), dh = Math.Max( sh / 2, 1 );
-		var half = IsFloatingPoint;
-
-		var source = GetPixels();
-		if ( !half )
+		lock ( Sync )
 		{
-			for ( int i = 0; i < source.Length; i++ ) source[i] = source[i].ToLinear();
-		}
+			int sw = Width, sh = Height;
+			int dw = Math.Max( sw / 2, 1 ), dh = Math.Max( sh / 2, 1 );
+			var half = IsFloatingPoint;
 
-		var mip = new Bitmap( dw, dh, half );
-		var target = mip.GetBuffer();
-
-		for ( int y = 0; y < dh; y++ )
-		{
-			var (y0, y1, fy) = Taps( y, sh, dh );
-			for ( int x = 0; x < dw; x++ )
+			var source = GetPixels();
+			if ( !half )
 			{
-				var (x0, x1, fx) = Taps( x, sw, dw );
-				var top = Color.Lerp( source[y0 * sw + x0], source[y0 * sw + x1], fx, false );
-				var bottom = Color.Lerp( source[y1 * sw + x0], source[y1 * sw + x1], fx, false );
-				var value = Color.Lerp( top, bottom, fy, false );
-
-				var i = y * dw + x;
-				if ( half )
-				{
-					MemoryMarshal.Cast<byte, Color.Rgba16>( target )[i] = new Color.Rgba16( value );
-					continue;
-				}
-
-				var srgb = value.ToSrgb();
-				target[i * 4] = Byte( srgb.r );
-				target[i * 4 + 1] = Byte( srgb.g );
-				target[i * 4 + 2] = Byte( srgb.b );
-				target[i * 4 + 3] = Byte( srgb.a );
+				for ( int i = 0; i < source.Length; i++ ) source[i] = source[i].ToLinear();
 			}
-		}
 
-		return mip;
+			var mip = new Bitmap( dw, dh, half );
+			var target = mip.GetBuffer();
+
+			for ( int y = 0; y < dh; y++ )
+			{
+				var (y0, y1, fy) = Taps( y, sh, dh );
+				for ( int x = 0; x < dw; x++ )
+				{
+					var (x0, x1, fx) = Taps( x, sw, dw );
+					var top = Color.Lerp( source[y0 * sw + x0], source[y0 * sw + x1], fx, false );
+					var bottom = Color.Lerp( source[y1 * sw + x0], source[y1 * sw + x1], fx, false );
+					var value = Color.Lerp( top, bottom, fy, false );
+
+					var i = y * dw + x;
+					if ( half )
+					{
+						MemoryMarshal.Cast<byte, Color.Rgba16>( target )[i] = new Color.Rgba16( value );
+						continue;
+					}
+
+					var srgb = value.ToSrgb();
+					target[i * 4] = Byte( srgb.r );
+					target[i * 4 + 1] = Byte( srgb.g );
+					target[i * 4 + 2] = Byte( srgb.b );
+					target[i * 4 + 3] = Byte( srgb.a );
+				}
+			}
+
+			return mip;
+		}
 	}
 
 	static byte Byte( float value ) => (byte)Math.Clamp( MathF.Round( value * 255 ), 0, 255 );

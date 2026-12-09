@@ -111,18 +111,21 @@ internal static class ScreenshotService
 	/// </summary>
 	internal static unsafe bool CopyReadbackToBitmap( ReadOnlySpan<byte> data, ImageFormat format, int width, int height, Bitmap bitmap )
 	{
-		var buffer = bitmap.GetBuffer();
-
-		if ( format is ImageFormat.RGBA8888 or ImageFormat.RGBA8888_LINEAR )
+		lock ( bitmap.Sync )
 		{
-			data.CopyTo( buffer );
-			return true;
-		}
+			var buffer = bitmap.GetBuffer();
 
-		fixed ( byte* src = data )
-		fixed ( byte* dst = buffer )
-		{
-			return ImageLoader.ConvertImageFormat( (IntPtr)src, format, (IntPtr)dst, ImageFormat.RGBA8888, width, height, 0, width * 4 );
+			if ( format is ImageFormat.RGBA8888 or ImageFormat.RGBA8888_LINEAR )
+			{
+				data.CopyTo( buffer );
+				return true;
+			}
+
+			fixed ( byte* src = data )
+			fixed ( byte* dst = buffer )
+			{
+				return ImageLoader.ConvertImageFormat( (IntPtr)src, format, (IntPtr)dst, ImageFormat.RGBA8888, width, height, 0, width * 4 );
+			}
 		}
 	}
 

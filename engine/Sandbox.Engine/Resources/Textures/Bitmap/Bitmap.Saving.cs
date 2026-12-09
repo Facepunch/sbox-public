@@ -51,8 +51,11 @@ public partial class Bitmap
 	/// <returns>A byte array containing the image data.</returns>
 	private byte[] Encode( SKEncodedImageFormat format, int quality )
 	{
-		using var data = _bitmap.Encode( format, quality );
-		return data.ToArray();
+		lock ( Sync )
+		{
+			using var data = _bitmap.Encode( format, quality );
+			return data.ToArray();
+		}
 	}
 
 	/// <summary>
@@ -61,10 +64,13 @@ public partial class Bitmap
 	/// <param name="format">The target image format to encode to.</param>
 	public byte[] ToFormat( ImageFormat format )
 	{
-		var data = _bitmap.GetPixels();
+		lock ( Sync )
+		{
+			var data = _bitmap.GetPixels();
 
-		using var fbm = new FloatBitmap( Width, Height, ImageFormat, data, ByteCount, srgb: false );
-		return fbm.EncodeTo( format );
+			using var fbm = new FloatBitmap( Width, Height, ImageFormat, data, ByteCount, srgb: false );
+			return fbm.EncodeTo( format );
+		}
 	}
 
 }

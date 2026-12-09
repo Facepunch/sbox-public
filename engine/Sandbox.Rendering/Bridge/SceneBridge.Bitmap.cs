@@ -191,27 +191,32 @@ internal sealed partial class SceneBridge
 		=> Write( bitmap, System.Runtime.InteropServices.MemoryMarshal.AsBytes( pixels.AsSpan() ) );
 
 	/// <summary>RGBA8 bytes into a bitmap, as they are into an 8-bit one, as half floats into a float one.</summary>
-	static unsafe void Write( Bitmap bitmap, ReadOnlySpan<byte> rgba )
+	internal static unsafe void Write( Bitmap bitmap, ReadOnlySpan<byte> rgba )
 	{
-		var count = bitmap.Width * bitmap.Height;
-		if ( rgba.Length < count * 4 ) return;
-
-		var destination = bitmap.GetPointer();
-		if ( bitmap.BytesPerPixel == 4 )
+		lock ( bitmap.Sync )
 		{
-			rgba[..(count * 4)].CopyTo( new Span<byte>( destination, count * 4 ) );
-			return;
-		}
+			if ( !bitmap.IsValid ) return;
 
-		if ( bitmap.BytesPerPixel != 8 ) return;
-		var halves = new Span<Half>( destination, count * 4 );
-		for ( int i = 0; i < count; i++ )
-		{
-			var o = i * 4;
-			halves[o + 0] = (Half)(rgba[o + 0] / 255f);
-			halves[o + 1] = (Half)(rgba[o + 1] / 255f);
-			halves[o + 2] = (Half)(rgba[o + 2] / 255f);
-			halves[o + 3] = (Half)(rgba[o + 3] / 255f);
+			var count = bitmap.Width * bitmap.Height;
+			if ( rgba.Length < count * 4 ) return;
+
+			var destination = bitmap.GetPointer();
+			if ( bitmap.BytesPerPixel == 4 )
+			{
+				rgba[..(count * 4)].CopyTo( new Span<byte>( destination, count * 4 ) );
+				return;
+			}
+
+			if ( bitmap.BytesPerPixel != 8 ) return;
+			var halves = new Span<Half>( destination, count * 4 );
+			for ( int i = 0; i < count; i++ )
+			{
+				var o = i * 4;
+				halves[o + 0] = (Half)(rgba[o + 0] / 255f);
+				halves[o + 1] = (Half)(rgba[o + 1] / 255f);
+				halves[o + 2] = (Half)(rgba[o + 2] / 255f);
+				halves[o + 3] = (Half)(rgba[o + 3] / 255f);
+			}
 		}
 	}
 }

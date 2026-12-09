@@ -11,8 +11,11 @@ public partial class Bitmap
 	/// <param name="rect">The rectangle to draw.</param>
 	public void DrawRect( Rect rect )
 	{
-		var skRect = rect.ToSk();
-		_canvas.DrawRect( skRect, GetPen() );
+		lock ( Sync )
+		{
+			var skRect = rect.ToSk();
+			_canvas.DrawRect( skRect, GetPen() );
+		}
 	}
 
 	/// <summary>
@@ -24,7 +27,10 @@ public partial class Bitmap
 	/// <param name="height">The height of the rectangle.</param>
 	public void DrawRect( float x, float y, float width, float height )
 	{
-		DrawRect( new Rect( x, y, x + width, y + height ) );
+		lock ( Sync )
+		{
+			DrawRect( new Rect( x, y, x + width, y + height ) );
+		}
 	}
 
 	/// <summary>
@@ -32,11 +38,14 @@ public partial class Bitmap
 	/// </summary>
 	public void DrawRoundRect( Rect rect, Margin margins )
 	{
-		using var rounded = new SKRoundRect( rect.ToSk() );
-		rounded.SetRectRadii( rect.ToSk(), new[] { new SKPoint( margins.Left, margins.Left ), new SKPoint( margins.Top, margins.Top ), new SKPoint( margins.Right, margins.Right ), new SKPoint( margins.Bottom, margins.Bottom ) } );
+		lock ( Sync )
+		{
+			using var rounded = new SKRoundRect( rect.ToSk() );
+			rounded.SetRectRadii( rect.ToSk(), new[] { new SKPoint( margins.Left, margins.Left ), new SKPoint( margins.Top, margins.Top ), new SKPoint( margins.Right, margins.Right ), new SKPoint( margins.Bottom, margins.Bottom ) } );
 
-		var skRect = rect.ToSk();
-		_canvas.DrawRoundRect( rounded, GetPen() );
+			var skRect = rect.ToSk();
+			_canvas.DrawRoundRect( rounded, GetPen() );
+		}
 	}
 
 	/// <summary>
@@ -46,7 +55,10 @@ public partial class Bitmap
 	/// <param name="radius">The radius of the circle.</param>
 	public void DrawCircle( Vector2 center, float radius )
 	{
-		_canvas.DrawCircle( center.ToSk(), radius, GetPen() );
+		lock ( Sync )
+		{
+			_canvas.DrawCircle( center.ToSk(), radius, GetPen() );
+		}
 	}
 
 	/// <summary>
@@ -57,7 +69,10 @@ public partial class Bitmap
 	/// <param name="radius">The radius of the circle.</param>
 	public void DrawCircle( float x, float y, float radius )
 	{
-		DrawCircle( new Vector2( x, y ), radius );
+		lock ( Sync )
+		{
+			DrawCircle( new Vector2( x, y ), radius );
+		}
 	}
 
 	/// <summary>
@@ -66,17 +81,20 @@ public partial class Bitmap
 	/// <param name="points">The points of the polygon.</param>
 	public void DrawPolygon( Vector2[] points )
 	{
-		using var builder = new SKPathBuilder();
-		builder.MoveTo( points[0].ToSk() );
-
-		for ( int i = 1; i < points.Length; i++ )
+		lock ( Sync )
 		{
-			builder.LineTo( points[i].ToSk() );
-		}
+			using var builder = new SKPathBuilder();
+			builder.MoveTo( points[0].ToSk() );
 
-		builder.Close();
-		using var path = builder.Detach();
-		_canvas.DrawPath( path, GetPen() );
+			for ( int i = 1; i < points.Length; i++ )
+			{
+				builder.LineTo( points[i].ToSk() );
+			}
+
+			builder.Close();
+			using var path = builder.Detach();
+			_canvas.DrawPath( path, GetPen() );
+		}
 	}
 
 	/// <summary>
@@ -87,7 +105,10 @@ public partial class Bitmap
 	/// <param name="sweepAngle">The sweep angle of the arc, in degrees.</param>
 	public void DrawArc( Rect rect, float startAngle, float sweepAngle )
 	{
-		_canvas.DrawArc( rect.ToSk(), startAngle, sweepAngle, false, GetPen() );
+		lock ( Sync )
+		{
+			_canvas.DrawArc( rect.ToSk(), startAngle, sweepAngle, false, GetPen() );
+		}
 	}
 
 	/// <summary>
@@ -99,7 +120,10 @@ public partial class Bitmap
 	/// <param name="useCenter">If true, connects the arc endpoints to the center point, forming a pie shape.</param>
 	public void DrawArc( Rect rect, float startAngle, float sweepAngle, bool useCenter )
 	{
-		_canvas.DrawArc( rect.ToSk(), startAngle, sweepAngle, useCenter, GetPen() );
+		lock ( Sync )
+		{
+			_canvas.DrawArc( rect.ToSk(), startAngle, sweepAngle, useCenter, GetPen() );
+		}
 	}
 
 	/// <summary>
@@ -109,7 +133,15 @@ public partial class Bitmap
 	/// <param name="destRect">The destination rectangle for the drawn bitmap.</param>
 	public void DrawBitmap( Bitmap bitmap, Rect destRect )
 	{
-		_canvas.DrawBitmap( bitmap._bitmap, destRect.ToSk(), SKSamplingOptions.Default, GetPen() );
+		var (first, second) = _lockOrder <= bitmap._lockOrder ? (this, bitmap) : (bitmap, this);
+
+		lock ( first.Sync )
+		{
+			lock ( second.Sync )
+			{
+				_canvas.DrawBitmap( bitmap._bitmap, destRect.ToSk(), SKSamplingOptions.Default, GetPen() );
+			}
+		}
 	}
 
 	/// <summary>
@@ -119,7 +151,10 @@ public partial class Bitmap
 	/// <param name="end">The ending point of the line.</param>
 	public void DrawLine( Vector2 start, Vector2 end )
 	{
-		_canvas.DrawLine( start.ToSk(), end.ToSk(), GetPen() );
+		lock ( Sync )
+		{
+			_canvas.DrawLine( start.ToSk(), end.ToSk(), GetPen() );
+		}
 	}
 
 	/// <summary>
@@ -128,20 +163,23 @@ public partial class Bitmap
 	/// <param name="points">The points to connect with lines.</param>
 	public void DrawLines( params Vector2[] points )
 	{
-		if ( points == null || points.Length < 2 )
-			throw new ArgumentException( "At least two points are required to draw lines.", nameof( points ) );
-
-		var pen = GetPen();
-
-		using var builder = new SKPathBuilder();
-		builder.MoveTo( points[0].ToSk() );
-
-		for ( int i = 1; i < points.Length; i++ )
+		lock ( Sync )
 		{
-			builder.LineTo( points[i].ToSk() );
-		}
+			if ( points == null || points.Length < 2 )
+				throw new ArgumentException( "At least two points are required to draw lines.", nameof( points ) );
 
-		using var path = builder.Detach();
-		_canvas.DrawPath( path, pen );
+			var pen = GetPen();
+
+			using var builder = new SKPathBuilder();
+			builder.MoveTo( points[0].ToSk() );
+
+			for ( int i = 1; i < points.Length; i++ )
+			{
+				builder.LineTo( points[i].ToSk() );
+			}
+
+			using var path = builder.Detach();
+			_canvas.DrawPath( path, pen );
+		}
 	}
 }
