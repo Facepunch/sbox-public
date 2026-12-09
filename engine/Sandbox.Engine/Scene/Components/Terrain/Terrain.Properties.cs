@@ -127,8 +127,7 @@ public partial class Terrain
 		}
 	}
 
-	private int _clipMapLodLevelsProperty = 6;
-	private int _clipMapLodExtentTexelsProperty = 256;
+	private float _lodPixelErrorProperty = 1.0f;
 	private int _subdivisionFactorProperty = 1;
 
 	// Clamp before comparing, so out-of-range assignments compare against the stored value and don't
@@ -147,35 +146,28 @@ public partial class Terrain
 			CreateClipmapSceneObject();
 	}
 
-	[Property, Category( "Clipmap" ), Range( 1, 8 )]
-	public int ClipMapLodLevels
+	/// <summary>
+	/// How far the terrain may drift from its full-detail shape, in pixels on screen, before a finer mesh replaces it.
+	/// 1 looks the same as full detail. 2-4 draws fewer vertices, with small pops as you move. Below 1 adds detail you
+	/// will rarely see. Flat ground stays coarse and cliffs keep their detail at any distance.
+	/// </summary>
+	[Property, Category( "LOD" ), Range( 0.25f, 8.0f ), Title( "LOD Pixel Error" ), DefaultValue( 1.0f )]
+	public float LodPixelError
 	{
-		get => _clipMapLodLevelsProperty;
-		set => SetClipmapProperty( ref _clipMapLodLevelsProperty, value, 1, 8 );
-	}
-
-	[Property, Category( "Clipmap" ), Range( 16, 2048 )]
-	public int ClipMapLodExtentTexels
-	{
-		get => _clipMapLodExtentTexelsProperty;
-		set => SetClipmapProperty( ref _clipMapLodExtentTexelsProperty, value, 16, 2048 );
+		get => _lodPixelErrorProperty;
+		set => _lodPixelErrorProperty = value.Clamp( 0.25f, 8.0f );
 	}
 
 	/// <summary>
 	/// How many times to subdivide each block mesh (1 = one vertex per heightmap texel). Higher adds displacement
 	/// detail at the cost of more vertices.
 	/// </summary>
-	[Property, Category( "Clipmap" ), Range( 1, 4 ), Title( "Subdivision Factor" )]
+	[Property, Category( "LOD" ), Range( 1, 4 ), Title( "Subdivision Factor" )]
 	public int SubdivisionFactor
 	{
 		get => _subdivisionFactorProperty;
 		set => SetClipmapProperty( ref _subdivisionFactorProperty, value, 1, 4 );
 	}
-
-	/// <summary>
-	/// Size (in finest-level texels) of one instanced meshlet block.
-	/// </summary>
-	internal const int BlockSize = 4;
 
 	/// <summary>
 	/// How many of the finest LOD levels get the subdivided mesh when SubdivisionFactor > 1.

@@ -314,8 +314,7 @@ public class TerrainComponentTest
 		Assert.IsNull( terrain.Storage );
 		Assert.IsTrue( terrain.EnableCollision );
 		Assert.AreEqual( ModelRenderer.ShadowRenderType.Off, terrain.RenderType, "Terrain defaults to not casting shadows" );
-		Assert.AreEqual( 6, terrain.ClipMapLodLevels );
-		Assert.AreEqual( 256, terrain.ClipMapLodExtentTexels );
+		Assert.AreEqual( 1.0f, terrain.LodPixelError );
 		Assert.AreEqual( 1, terrain.SubdivisionFactor );
 
 		Assert.AreEqual( 0.0f, terrain.TerrainSize, "Size reads zero with no storage" );
@@ -323,15 +322,10 @@ public class TerrainComponentTest
 		terrain.TerrainSize = 5000.0f;
 		Assert.AreEqual( 0.0f, terrain.TerrainSize, "Size writes are ignored with no storage" );
 
-		terrain.ClipMapLodLevels = 0;
-		Assert.AreEqual( 1, terrain.ClipMapLodLevels, "LOD levels clamp to a minimum of 1" );
-		terrain.ClipMapLodLevels = 12;
-		Assert.AreEqual( 8, terrain.ClipMapLodLevels, "LOD levels clamp to a maximum of 8" );
-
-		terrain.ClipMapLodExtentTexels = 8;
-		Assert.AreEqual( 16, terrain.ClipMapLodExtentTexels, "Extent texels clamp to a minimum of 16" );
-		terrain.ClipMapLodExtentTexels = 4096;
-		Assert.AreEqual( 2048, terrain.ClipMapLodExtentTexels, "Extent texels clamp to a maximum of 2048" );
+		terrain.LodPixelError = 0.0f;
+		Assert.AreEqual( 0.25f, terrain.LodPixelError, "LOD pixel error clamps to a minimum of 0.25" );
+		terrain.LodPixelError = 100.0f;
+		Assert.AreEqual( 8.0f, terrain.LodPixelError, "LOD pixel error clamps to a maximum of 8" );
 
 		terrain.SubdivisionFactor = 0;
 		Assert.AreEqual( 1, terrain.SubdivisionFactor, "Subdivision factor clamps to 1..4" );
@@ -371,19 +365,17 @@ public class TerrainComponentTest
 		Assert.IsTrue( terrain.Active );
 		Assert.IsNull( terrain.Storage );
 
-		terrain.ClipMapLodLevels = 4;
-		terrain.ClipMapLodExtentTexels = 128;
+		terrain.LodPixelError = 2.0f;
 		terrain.SubdivisionFactor = 2;
 
-		Assert.AreEqual( 4, terrain.ClipMapLodLevels );
-		Assert.AreEqual( 128, terrain.ClipMapLodExtentTexels );
+		Assert.AreEqual( 2.0f, terrain.LodPixelError );
 		Assert.AreEqual( 2, terrain.SubdivisionFactor );
 		Assert.AreEqual( baseline, scene.SceneWorld.SceneObjects.Count(), "no clipmap without storage" );
 
 		terrain.Storage = CreateSmallStorage();
 		Assert.AreEqual( baseline + 1, scene.SceneWorld.SceneObjects.Count(), "the clipmap, once there's storage" );
 
-		terrain.ClipMapLodLevels = 5;
+		terrain.SubdivisionFactor = 3;
 		Assert.AreEqual( baseline + 1, scene.SceneWorld.SceneObjects.Count(), "a setting rebuilds the one clipmap" );
 
 		go.Destroy();
@@ -409,8 +401,7 @@ public class TerrainComponentTest
 		var terrain = go.Components.Create<Terrain>( false );
 		terrain.Storage = CreateSmallStorage();
 		terrain.EnableCollision = false;
-		terrain.ClipMapLodLevels = 4;
-		terrain.ClipMapLodExtentTexels = 128;
+		terrain.LodPixelError = 2.0f;
 		terrain.SubdivisionFactor = 2;
 		terrain.RenderType = ModelRenderer.ShadowRenderType.ShadowsOnly;
 		terrain.MaterialOverride = mat;
@@ -423,8 +414,7 @@ public class TerrainComponentTest
 		Assert.IsFalse( loaded.Enabled, "The disabled state should round trip" );
 		Assert.IsNull( loaded.Storage, "A pathless programmatic storage serializes as null and does not survive" );
 		Assert.IsFalse( loaded.EnableCollision );
-		Assert.AreEqual( 4, loaded.ClipMapLodLevels );
-		Assert.AreEqual( 128, loaded.ClipMapLodExtentTexels );
+		Assert.AreEqual( 2.0f, loaded.LodPixelError );
 		Assert.AreEqual( 2, loaded.SubdivisionFactor );
 		Assert.AreEqual( ModelRenderer.ShadowRenderType.ShadowsOnly, loaded.RenderType );
 		Assert.AreEqual( mat.Name, loaded.MaterialOverride?.Name, "Material override should round trip by path" );
@@ -860,7 +850,7 @@ public class TerrainComponentTest
 		var localPlanes = new Plane[6];
 		foreach ( var transform in CullTransforms )
 		{
-			TerrainClipmapCuller.ToLocalPlanes( frustum, transform, localPlanes );
+			TerrainLodSelection.ToLocalPlanes( frustum, transform, localPlanes );
 			var local = new Frustum( localPlanes[1], localPlanes[0], localPlanes[2], localPlanes[3], localPlanes[4], localPlanes[5] );
 
 			for ( int i = 0; i < 4000; i++ )

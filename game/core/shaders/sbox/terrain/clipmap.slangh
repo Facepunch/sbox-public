@@ -1,9 +1,9 @@
-// The CPU instances one BlockSize x BlockSize mesh across clipmap levels. Morphing outer vertices onto the coarser
-// lattice keeps the seams closed.
+// The CPU picks quadtree nodes by screen-space error (TerrainLodSelection.cs) and instances one block mesh per node; this
+// places a block's vertices on the heightmap. Every vertex reads the full-res heightmap where it stands, whatever its node's
+// level, so blocks that share a vertex agree on it; a block edge facing a coarser neighbour collapses onto that neighbour's.
 //
 // References:
-//   GPU Gems 2, ch. 2 - "Terrain Rendering Using GPU-Based Geometry Clipmaps"
-//   http://casual-effects.blogspot.com/2014/04/fast-terrain-rendering-with-continuous.html
+//   F. Strugar, "Continuous Distance-Dependent Level of Detail for Rendering Heightmaps" (CDLOD), 2009
 //
 
 float2 roundToIncrement( float2 value, float increment )
@@ -14,22 +14,22 @@ float2 roundToIncrement( float2 value, float increment )
 // Per-instance data. Must match TerrainClipmap.Meshlet (C#).
 struct TerrainMeshlet
 {
-    float2 BlockOffset; // lower-corner offset of the block, in level-cells, from the level center
-    int    Level;       // LOD level (0 = one vertex per texel, coarser outward)
-    uint   Pad;
+    float2 BlockOffset; // the node's lower corner, in texels
+    int    Level;       // 2^Level texels a cell
+    uint   Pad;         // bits 0-3: edges facing a coarser neighbour (-x, +x, -y, +y); 4-11: cells a side;
+                       // 12-15: that coarser neighbour's mesh subdivision
 };
 
 StructuredBuffer<TerrainMeshlet> g_TerrainMeshlets < Attribute( "TerrainMeshlets" ); >;
 
-// LOD morph band, in level-cells. Precomputed and clamped on the CPU (see CreateClipmapSceneObject).
+// The old clipmap's LOD morph band, no longer set; declared for shaders written against it.
 float g_flClipMorphStartCells < Attribute( "ClipMorphStartCells" ); >;
 float g_flClipMorphEndCells   < Attribute( "ClipMorphEndCells" ); >;
 
-// Unsnapped camera in terrain-local space. GPU geometry and CPU cull both snap this per-level with the
-// same math, so they stay aligned.
+// The camera in terrain-local space (xy), which vertex displacement fades around.
 float2 g_vClipCameraLocal < Attribute( "ClipCameraLocal" ); >;
 
-// Sample the next coarser height lattice for the LOD morph.
+// Bilinear height on a lattice of latticeStep units, from the full-res heightmap at the lattice points.
 float Terrain_SampleHeightLattice( Texture2D tHeightMap, float2 localXY, float latticeStep, float texSizeUnits )
 {
     float2 c = floor( localXY / latticeStep ) * latticeStep;
@@ -45,7 +45,7 @@ float Terrain_SampleHeightLattice( Texture2D tHeightMap, float2 localXY, float l
 }
 
 //
-//   blockLocal : block-local grid coordinate in [0, BlockSize]
+//   blockLocal : block-local grid coordinate in [0, cells a side]
 // Returns terrain-local position (xy, normalized height in z). Caller scales z by HeightScale
 // and transforms by Terrain::Get().Transform to get world space.
 //
@@ -56,33 +56,29 @@ float3 Terrain_ClipmapMeshlet(
     float unitsPerTexel,
     out float outLod )
 {
-    int level = meshlet.Level;
+    int cell = 1 << meshlet.Level;
+    int cells = (int)( ( meshlet.Pad >> 4 ) & 255u );
+    uint coarser = meshlet.Pad & 15u;
+    int neighbourDensity = max( (int)( ( meshlet.Pad >> 12 ) & 15u ), 1 );
 
-    float vertexStep = unitsPerTexel * exp2( (float)level );
+    // Positions in twelfths of a texel, as integers: a mesh subdivided 1-4 times has its vertices on that grid exactly, so
+    // blocks that share a vertex compute the very same position, however their meshes differ
+    const int Twelfths = 12;
+    int2 local = int2( round( blockLocal * Twelfths ) );
+    bool minX = local.x == 0, maxX = local.x == cells * Twelfths;
+    bool minY = local.y == 0, maxY = local.y == cells * Twelfths;
+    int2 q = int2( meshlet.BlockOffset ) * Twelfths + local * cell;
 
-    // Snap each level in two-cell increments to keep its vertices on a fixed lattice as the camera moves.
-    float increment = vertexStep * 2.0f;
-    float2 center = roundToIncrement( g_vClipCameraLocal, increment );
+    // On an edge facing a coarser neighbour, every vertex collapses onto the neighbour's own edge vertices (its cells, split
+    // by its subdivision), so the two blocks share them bit for bit. Merely placing the in-between vertices on the
+    // neighbour's edge leaves T-junctions, which the rasterizer cracks a pixel at a time.
+    int coarse = 2 * cell * Twelfths / neighbourDensity;
+    if ( ( minX && ( coarser & 1u ) != 0u ) || ( maxX && ( coarser & 2u ) != 0u ) ) q.y = q.y / coarse * coarse;
+    if ( ( minY && ( coarser & 4u ) != 0u ) || ( maxY && ( coarser & 8u ) != 0u ) ) q.x = q.x / coarse * coarse;
 
-    float2 localXY = center + ( meshlet.BlockOffset + blockLocal ) * vertexStep;
+    float2 texel = float2( q ) / Twelfths;
+    float z = tHeightMap.SampleLevel( g_sBilinearClamp, texel / TextureDimensions2D( tHeightMap, 0 ).x, 0 ).r;
 
-    float texSizeUnits = TextureDimensions2D( tHeightMap, 0 ).x * unitsPerTexel;
-
-    float zFine = tHeightMap.SampleLevel( g_sBilinearClamp, localXY / texSizeUnits, 0 ).r;
-
-    // LOD morph: the outer blocks collapse onto the next-coarser lattice so ring seams stay crack-free.
-    float morphEnd = g_flClipMorphEndCells * vertexStep;
-    float morphStart = g_flClipMorphStartCells * vertexStep;
-
-    // Measure from the continuous camera position so the morph band stays smooth when the level snaps.
-    float dist = max( abs( localXY.x - g_vClipCameraLocal.x ), abs( localXY.y - g_vClipCameraLocal.y ) );
-    float alpha = saturate( ( dist - morphStart ) / max( morphEnd - morphStart, 1e-5f ) );
-
-    // Interior vertices (alpha == 0, the vast majority) skip the 4-tap coarse sample entirely.
-    float z = zFine;
-    if ( alpha > 0.0f )
-        z = lerp( zFine, Terrain_SampleHeightLattice( tHeightMap, localXY, vertexStep * 2.0f, texSizeUnits ), alpha );
-
-    outLod = (float)level;
-    return float3( localXY, z );
+    outLod = (float)meshlet.Level;
+    return float3( texel * unitsPerTexel, z );
 }
