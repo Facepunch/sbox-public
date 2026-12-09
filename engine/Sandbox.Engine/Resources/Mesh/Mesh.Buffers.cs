@@ -15,6 +15,9 @@ internal sealed class MeshBuffers
 	public IndexBufferHandle Indices;
 	public Dictionary<string, MorphDelta[]> Morphs;
 
+	// Set under lock ( this ) once a model gave the mesh its native morph set, which is never replaced: Morphs stop changing
+	public bool MorphsPublished;
+
 	public int VertexCount => Vertices.IsValid ? Vertices.ElementCount : 0;
 	public int IndexCount => Indices.IsValid ? Indices.ElementCount : 0;
 

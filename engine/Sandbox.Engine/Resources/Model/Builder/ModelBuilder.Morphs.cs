@@ -16,7 +16,14 @@ public sealed partial class ModelBuilder
 
 	private static unsafe void SetMorphTargets( Mesh mesh )
 	{
-		var targets = mesh.MorphTargets;
+		IReadOnlyDictionary<string, MorphDelta[]> targets;
+		lock ( mesh.Buffers )
+		{
+			mesh.Buffers.MorphsPublished = true;
+			targets = mesh.MorphTargets;
+		}
+
+		if ( targets is not { Count: > 0 } ) return;
 
 		if ( !Mesh.TryGetMorphAtlasSize( mesh.VertexCount, targets.Count, out _, out _ ) )
 		{
