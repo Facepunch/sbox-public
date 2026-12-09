@@ -109,7 +109,7 @@ public static partial class Graphics
 			} );
 			RenderBackend.SetDefault( _borealisVulkan );
 			var adapter = _borealisVulkan.Device.Adapter;
-			SystemInfo.SetBorealisVulkan( adapter.Name, adapter.DriverVersion, adapter.DeviceLocalBytes, adapter.Integrated );
+			SystemInfo.SetGpu( adapter.Name, adapter.DriverVersion, adapter.DeviceLocalBytes, adapter.Integrated );
 
 			// The GPU in every native crash report, as native's renderer put it there once its device was made
 			BorealisVulkanCrashReports.Instance.UpdateGpu( adapter );
