@@ -465,7 +465,11 @@ public partial class SceneObject : IHandle
 		FlagsAtModelChange( model );
 		ModelChangedBounds();
 		NotifyChanged( Rendering.SceneObjectChange.Model );
+
+		OnModelReloaded();
 	}
+
+	internal virtual void OnModelReloaded() { }
 
 	/// <summary>
 	/// State of all bodygroups of this object's model. You might be looking for <see cref="SceneModel.SetBodyGroup"/>.
