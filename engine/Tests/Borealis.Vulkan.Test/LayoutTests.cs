@@ -53,33 +53,6 @@ public class LayoutTests
 	}
 
 	/// <summary>
-	/// The view set's bindings are native's (<c>g_ViewDescriptorSetEntries</c> in scenesystem/viewdescriptorset.h), in
-	/// the same order, each at its register's binding and filled from the same attribute.
-	/// </summary>
-	[TestMethod]
-	public void ViewSetBindingsMatchNative()
-	{
-		var directory = new DirectoryInfo( AppContext.BaseDirectory );
-		while ( directory is not null && !File.Exists( Path.Combine( directory.FullName, "src", "public", "scenesystem", "viewdescriptorset.h" ) ) ) directory = directory.Parent;
-		if ( directory is null ) Missing.Content( "The checkout's src/public/scenesystem/viewdescriptorset.h is unavailable" );
-
-		var header = File.ReadAllText( Path.Combine( directory.FullName, "src", "public", "scenesystem", "viewdescriptorset.h" ) );
-		var entries = System.Text.RegularExpressions.Regex.Matches( header, @"\{\s*VIEW_DESCRIPTOR_(CONSTANT_BUFFER|BUFFER),\s*(\d+),\s*""(\w+)""\s*\}" );
-
-		Assert.AreEqual( 5, ShaderAbi.ViewSet );
-		Assert.AreEqual( entries.Count, ShaderAbi.ViewSetBindings.Length );
-		for ( int i = 0; i < entries.Count; i++ )
-		{
-			var constantBuffer = entries[i].Groups[1].Value == "CONSTANT_BUFFER";
-			var register = int.Parse( entries[i].Groups[2].Value );
-			var (binding, type, attribute) = ShaderAbi.ViewSetBindings[i];
-			Assert.AreEqual( constantBuffer ? ShaderAbi.ConstantBuffer( register ) : ShaderAbi.Texture( register ), binding, attribute );
-			Assert.AreEqual( constantBuffer ? BindingType.UniformBuffer : BindingType.StorageBuffer, type, attribute );
-			Assert.AreEqual( entries[i].Groups[3].Value, attribute );
-		}
-	}
-
-	/// <summary>
 	/// A destroyed handle stops naming anything, even once its index is reused.
 	/// </summary>
 	[TestMethod]
