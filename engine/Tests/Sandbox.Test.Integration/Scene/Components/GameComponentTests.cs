@@ -578,11 +578,10 @@ public class TriggerDamageTest
 		var rdGo = scene.CreateObject();
 		var rd = rdGo.Components.Create<RadiusDamage>( false );
 		rd.Radius = 200f;
-		rd.DamageAmount = 0f;
+		rd.DamageAmount = 50f; // the push scales with damage
 		rd.Occlusion = false;
 		rd.Enabled = true;
 
-		// The push is a force - it integrates on the next physics step
 		scene.GameTick();
 
 		Assert.IsTrue( rb.Velocity.x > 0f, $"the body should be pushed away from the center: {rb.Velocity}" );

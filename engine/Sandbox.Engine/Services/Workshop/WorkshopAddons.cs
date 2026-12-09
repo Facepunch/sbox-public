@@ -99,4 +99,18 @@ internal static class WorkshopAddons
 		AddonSettings.Set( $"{gameIdent.ToLowerInvariant()}.{id}", enabled );
 		AddonSettings.Save();
 	}
+
+	/// <summary>
+	/// Set the enabled state of many addons and save once.
+	/// </summary>
+	internal static void SetAddonsEnabled( string gameIdent, IEnumerable<ulong> ids, bool enabled )
+	{
+		var game = gameIdent.ToLowerInvariant();
+		foreach ( var id in ids )
+		{
+			AddonSettings.Set( $"{game}.{id}", enabled );
+		}
+
+		AddonSettings.Save();
+	}
 }

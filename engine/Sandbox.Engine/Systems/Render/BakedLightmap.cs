@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace Sandbox;
 
 /// <summary>
@@ -13,6 +15,19 @@ public sealed partial class BakedLightmap
 	Scene Scene { get; }
 
 	internal BakedLightmap( Scene scene ) => Scene = scene;
+
+	// A scene loaded on top of a baked one, or a map into it, keeps that bake unless it brings its own
+	internal static BakedLightmap Deserialize( Scene scene, JsonObject json )
+	{
+		if ( json is null || (scene.Lightmap?.Textures is not null && json["Textures"] is null) ) return null;
+
+		// Older scenes could store fractional probe spacing.
+		if ( json[nameof( ProbeSpacing )] is JsonValue spacing && !spacing.TryGetValue<int>( out _ ) )
+			json[nameof( ProbeSpacing )] = Convert.ToInt32( Json.FromNode<float>( spacing ) );
+
+		Json.DeserializeToObject( scene.Lightmap = new BakedLightmap( scene ), json );
+		return scene.Lightmap;
+	}
 
 	public enum LightmapSize
 	{

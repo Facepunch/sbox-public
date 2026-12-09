@@ -48,11 +48,6 @@ public partial class Mixer
 	int _voiceCount;
 
 	/// <summary>
-	/// Reused list for sorting voices by priority. Stores (createdTime, voiceIndex) pairs.
-	/// </summary>
-	readonly List<(float CreatedTime, int Index)> _sortedVoices = new();
-
-	/// <summary>
 	/// Final mixed output buffer containing audio from all listeners.
 	/// </summary>
 	internal MultiChannelBuffer Output => _outputBuffer;
@@ -338,20 +333,14 @@ public partial class Mixer
 	/// </summary>
 	internal void MixVoices( VoiceFrameSnapshot snapshot )
 	{
-		_sortedVoices.Clear();
+		// The snapshot already gave out the voices: past the limit only voices fading out are mixed.
 		var voices = CollectionsMarshal.AsSpan( snapshot.Voices );
 		for ( var i = 0; i < voices.Length; i++ )
 		{
-			if ( ShouldPlay( in voices[i] ) ) _sortedVoices.Add( (voices[i].CreatedTime, i) );
-		}
+			if ( !ShouldPlay( in voices[i] ) ) continue;
 
-		_sortedVoices.Sort( static ( a, b ) => b.CreatedTime.CompareTo( a.CreatedTime ) );
-
-		var limit = Math.Min( _sortedVoices.Count, _maxVoices );
-		for ( var si = 0; si < limit; si++ )
-		{
-			MixVoice( snapshot, voices, _sortedVoices[si].Index );
-			Interlocked.Add( ref _voiceCount, 1 );
+			MixVoice( snapshot, voices, i );
+			if ( !voices[i].LosingVoice ) _voiceCount++;
 		}
 	}
 
@@ -458,6 +447,28 @@ public partial class Mixer
 		if ( vs.HasLipSync ) vs.LipSync.ProcessLipSync( buffer );
 		if ( vs.Loopback && !AudioEngine.VoiceLoopback ) return;
 
+		voices[voiceIndex].OutputMixed = true;
+
+		// A voice taken away or given back, or at the end of its fade out, fades over this buffer instead of cutting mid-wave.
+		// Faded out, it's mixed once more on silence to play out the effects' tails before it can be dropped.
+		var handle = vs.Handle;
+		var to = vs.LosingVoice || vs.FadedOut ? 0f : 1f;
+		var from = handle.Started ? handle.VoiceGain : to;
+		handle.Started = true;
+		var flush = from == 0f && to == 0f;
+		if ( flush )
+		{
+			if ( handle.Silent ) return;
+			samples.Silence();
+			handle.Silent = true;
+		}
+		else
+		{
+			if ( from != to ) samples.Ramp( from, to );
+			handle.VoiceGain = to;
+			handle.Silent = false;
+		}
+
 		var allModels = CollectionsMarshal.AsSpan( snapshot.AllModels );
 		var allBinaurals = CollectionsMarshal.AsSpan( snapshot.AllBinaurals );
 		var allParams = CollectionsMarshal.AsSpan( snapshot.AllParams );
@@ -502,7 +513,8 @@ public partial class Mixer
 				}
 			}
 
-			if ( source.SkipSilent( listener, volume, Occlusion, in sourceParams ) ) continue;
+			// The flush has no input, but the effects still carry the last buffer's tail
+			if ( source.SkipSilent( listener, volume, Occlusion, in sourceParams ) && !flush ) continue;
 
 			// Mono sources stay mono until the binaural effect makes them stereo.
 			var direct = DirectBuffer( samples.ChannelCount );

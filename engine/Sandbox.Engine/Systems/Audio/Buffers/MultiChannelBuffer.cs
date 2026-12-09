@@ -135,6 +135,19 @@ public sealed class MultiChannelBuffer : IDisposable
 	}
 
 	/// <summary>
+	/// Scale by a gain going in a straight line from <paramref name="from"/> to <paramref name="to"/> over the buffer.
+	/// </summary>
+	internal void Ramp( float from, float to )
+	{
+		for ( int i = 0; i < ChannelCount; i++ )
+		{
+			var span = _buffers.Get( new AudioChannel( i ) ).Buffer;
+			var step = (to - from) / span.Length;
+			for ( int s = 0; s < span.Length; s++ ) span[s] *= from + step * (s + 1);
+		}
+	}
+
+	/// <summary>
 	/// Clamp each sample to [-1, 1] across all channels to prevent digital clipping.
 	/// </summary>
 	public void HardLimit()

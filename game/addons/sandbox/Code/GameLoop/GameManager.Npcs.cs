@@ -89,7 +89,7 @@ public sealed partial class GameManager : Component.IDamageable.IEvents
 		// The NPC's own object can be the ragdoll, ragdolled on the object with its model
 		var physics = ragdoll.GetComponentInChildren<ModelPhysics>();
 		// The host applies NPC corpse motion once, before the physics state is replicated.
-		RagdollPush.FromDamage( damage, npc.GameObject, 500, 1500 ).ApplyTo( physics );
+		RagdollPush.FromDamage( damage, npc.GameObject ).ApplyTo( physics );
 
 		ragdoll.Tags.Add( "removable" );
 
