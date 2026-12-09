@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 namespace Sandbox;
@@ -29,6 +30,7 @@ public class DedicatedServerAppSystem : AppSystem
 
 		if ( overlay )
 		{
+			DisableQuickEdit();
 			Console.Clear();
 
 			console = new DedicatedServerConsole();
@@ -80,6 +82,34 @@ public class DedicatedServerAppSystem : AppSystem
 	{
 		base.Shutdown();
 	}
+
+	/// <summary>
+	/// A click in a Windows console with Quick Edit on starts a selection, and while it's there every write to the
+	/// console blocks. The main thread writes the log and the status bar, so the whole server stops until the selection
+	/// is cleared. Turn Quick Edit off for this console; Edit > Mark in the window menu can still select text.
+	/// </summary>
+	static void DisableQuickEdit()
+	{
+		if ( !OperatingSystem.IsWindows() ) return;
+
+		var input = GetStdHandle( StdInputHandle );
+		if ( !GetConsoleMode( input, out var mode ) ) return;
+
+		SetConsoleMode( input, (mode & ~EnableQuickEditMode) | EnableExtendedFlags );
+	}
+
+	const int StdInputHandle = -10;
+	const uint EnableQuickEditMode = 0x0040;
+	const uint EnableExtendedFlags = 0x0080;
+
+	[DllImport( "kernel32.dll", SetLastError = true )]
+	static extern IntPtr GetStdHandle( int nStdHandle );
+
+	[DllImport( "kernel32.dll", SetLastError = true )]
+	static extern bool GetConsoleMode( IntPtr hConsoleHandle, out uint lpMode );
+
+	[DllImport( "kernel32.dll", SetLastError = true )]
+	static extern bool SetConsoleMode( IntPtr hConsoleHandle, uint dwMode );
 
 	void PrintHelp()
 	{
