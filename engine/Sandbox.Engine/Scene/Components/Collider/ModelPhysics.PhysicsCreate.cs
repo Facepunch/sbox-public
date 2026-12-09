@@ -9,7 +9,7 @@ public sealed partial class ModelPhysics
 	private void CreatePhysics()
 	{
 		if ( !Active ) return;
-		if ( IsProxy ) return;
+		if ( IsProxy && !LocalParts ) return;
 		if ( PhysicsWereCreated ) return;
 
 		// Make sure any components we create are available immediately after.
@@ -32,24 +32,46 @@ public sealed partial class ModelPhysics
 			componentFlags |= ComponentFlags.NotEditable;
 		}
 
+		// Every peer makes its own, so none of it is sent, saved or copied
+		if ( LocalParts )
+		{
+			componentFlags |= ComponentFlags.NotNetworked | ComponentFlags.NotSaved | ComponentFlags.NotCloned;
+		}
+
 		var world = WorldTransform;
 
 		CreateParts( physics, world, componentFlags );
 		CreateJoints( physics, componentFlags );
 
+		var network = LocalParts ? null : Network;
+
 		foreach ( var body in Bodies )
 		{
 			body.Component.Enabled = true;
-			Network?.Refresh( body.Component );
+			network?.Refresh( body.Component );
 		}
 
 		foreach ( var joint in Joints )
 		{
 			joint.Component.Enabled = true;
-			Network?.Refresh( joint.Component );
+			network?.Refresh( joint.Component );
 		}
 
 		PhysicsWereCreated = true;
+		_madeParts = true;
+		_placeAtOwners = FollowsOwner;
+	}
+
+	// Whether the parts were made by this component here, rather than listed by one that was loaded or copied
+	bool _madeParts;
+
+	// A part every peer makes has the same id on each, so a reference to one finds the peer's own
+	void MarkPart( Component part, ComponentFlags flags, string kind, int index, int subIndex = 0 )
+	{
+		part.Flags |= flags;
+
+		if ( LocalParts )
+			part.SetDeterministicId( $"{Id}.Local{kind}.{index}.{subIndex}".ToGuid() );
 	}
 
 	int[] _partBodyIndex;
@@ -218,7 +240,7 @@ public sealed partial class ModelPhysics
 					localFrame2 = localFrame2.WithPosition( localFrame2.Position * scale );
 				}
 
-				joint.Flags |= jointFlags;
+				MarkPart( joint, jointFlags, "Joint", Joints.Count );
 				joint.Body = body2.Component.GameObject;
 				joint.Attachment = Sandbox.Joint.AttachmentMode.LocalFrames;
 				joint.LocalFrame1 = localFrame1.WithPosition( localFrame1.Position * body1.Component.WorldScale );
@@ -241,7 +263,22 @@ public sealed partial class ModelPhysics
 			partBones[i] = bones.GetBone( physics.Parts[i].BoneName );
 		}
 
+		var existing = LocalParts ? GameObject.GetAllObjects( false ).ToHashSet() : null;
 		var boneObjects = Model.CreateBoneObjects( GameObject, partBones );
+
+		// Bone objects made here for parts every peer makes are local too. Their ids are the same everywhere, so a
+		// reference to one, like what a client grabbed, finds the host's.
+		if ( LocalParts )
+		{
+			foreach ( var created in boneObjects.Values )
+			{
+				if ( existing.Contains( created ) ) continue;
+
+				created.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved;
+				created.SetDeterministicId( $"{GameObject.Id}.LocalBone.{created.Name}".ToGuid() );
+			}
+		}
+
 		var bodyFlags = componentFlags;
 		var colliderFlags = componentFlags;
 
@@ -280,7 +317,7 @@ public sealed partial class ModelPhysics
 			}
 
 			var body = go.AddComponent<Rigidbody>( false );
-			body.Flags |= bodyFlags;
+			MarkPart( body, bodyFlags, "Body", partIndex );
 			body.RigidbodyFlags = RigidbodyFlags;
 			body.Locking = Locking;
 			body.MotionEnabled = MotionEnabled;
@@ -294,14 +331,18 @@ public sealed partial class ModelPhysics
 			body.GravityScale = part.GravityScale;
 			body.GameObjectSource = GameObject;
 
-			BodyTransforms.Set( Bodies.Count, boneWorld );
+			if ( !FollowsOwner )
+				BodyTransforms.Set( Bodies.Count, boneWorld );
+
 			_partBodyIndex[partIndex] = Bodies.Count;
 			Bodies.Add( new Body( body, bone.Index, world.ToLocal( boneWorld ) ) );
+
+			var colliders = 0;
 
 			foreach ( var sphere in part.Spheres )
 			{
 				var collider = go.AddComponent<SphereCollider>();
-				collider.Flags |= colliderFlags;
+				MarkPart( collider, colliderFlags, "Collider", partIndex, colliders++ );
 				collider.Center = sphere.Sphere.Center;
 				collider.Radius = sphere.Sphere.Radius;
 				collider.Surface = sphere.Surface;
@@ -310,7 +351,7 @@ public sealed partial class ModelPhysics
 			foreach ( var capsule in part.Capsules )
 			{
 				var collider = go.AddComponent<CapsuleCollider>();
-				collider.Flags |= colliderFlags;
+				MarkPart( collider, colliderFlags, "Collider", partIndex, colliders++ );
 				collider.Start = capsule.Capsule.CenterA;
 				collider.End = capsule.Capsule.CenterB;
 				collider.Radius = capsule.Capsule.Radius;
@@ -320,9 +361,8 @@ public sealed partial class ModelPhysics
 			foreach ( var hull in part.Hulls )
 			{
 				var collider = go.AddComponent<HullCollider>();
-				collider.Flags |= colliderFlags;
-				collider.Type = HullCollider.PrimitiveType.Points;
-				collider.Points = hull.GetPoints().ToList();
+				MarkPart( collider, colliderFlags, "Collider", partIndex, colliders++ );
+				collider.SetModelHull( hull );
 				collider.Surface = hull.Surface;
 			}
 		}
@@ -338,12 +378,16 @@ public sealed partial class ModelPhysics
 			Renderer.ClearPhysicsBones();
 		}
 
-		BodyTransforms.Clear();
+		if ( !FollowsOwner )
+			BodyTransforms.Clear();
 
-		if ( !PhysicsWereCreated )
+		// Parts listed by a component that was loaded or copied aren't ours to destroy
+		if ( !PhysicsWereCreated || (LocalParts && !_madeParts) )
 			return;
 
 		PhysicsDestroyCount++;
+
+		var network = LocalParts || _unsent ? null : Network;
 
 		foreach ( var joint in Joints )
 		{
@@ -352,7 +396,7 @@ public sealed partial class ModelPhysics
 
 			joint.Component.Destroy();
 
-			Network?.Refresh( joint.Component );
+			network?.Refresh( joint.Component );
 		}
 
 		foreach ( var collider in GetComponentsInChildren<Collider>( true ) )
@@ -362,7 +406,7 @@ public sealed partial class ModelPhysics
 
 			collider.Destroy();
 
-			Network?.Refresh( collider );
+			network?.Refresh( collider );
 		}
 
 		foreach ( var body in Bodies )
@@ -374,14 +418,20 @@ public sealed partial class ModelPhysics
 			body.Component.GameObject.Flags &= ~GameObjectFlags.PhysicsBone;
 			body.Component.Destroy();
 
-			Network?.Refresh( body.Component );
+			network?.Refresh( body.Component );
 		}
 
-		Bodies.Clear();
-		Joints.Clear();
+		// Going unsent, the lists go with the component: emptying them would be sent
+		if ( !_unsent )
+		{
+			Bodies.Clear();
+			Joints.Clear();
+		}
+
 		_appliedJointScales = null;
 
 		PhysicsWereCreated = false;
+		_madeParts = false;
 	}
 
 	void SetJointsEnabled( bool enabled )

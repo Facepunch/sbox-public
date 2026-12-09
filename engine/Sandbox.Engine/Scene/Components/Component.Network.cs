@@ -19,6 +19,20 @@ public abstract partial class Component
 	/// </summary>
 	public bool IsProxy => GameObject.IsProxy;
 
+	/// <summary>
+	/// Whether one of this component's <see cref="SyncAttribute">[Sync]</see> properties is networked. Asked when the
+	/// property would go into its object's network table: one that doesn't stays each peer's own, to read and to
+	/// write. The answer has to be the same on every peer and never change once the object is networked, so what it
+	/// depends on is read in <see cref="OnDeserializing"/>.
+	/// </summary>
+	internal virtual bool IsSynced( string property ) => true;
+
+	/// <summary>
+	/// Called with the component's JSON as it starts to deserialize. Its properties are read later, at the end of the
+	/// batch when there is one, which is after a network table made in that batch: this is for what's needed before.
+	/// </summary>
+	internal virtual void OnDeserializing( System.Text.Json.Nodes.JsonObject node ) { }
+
 	[EditorBrowsable( EditorBrowsableState.Never )]
 	protected void __sync_SetValue<T>( in WrappedPropertySet<T> p )
 	{

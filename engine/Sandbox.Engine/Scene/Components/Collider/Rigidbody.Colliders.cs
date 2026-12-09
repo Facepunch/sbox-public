@@ -11,11 +11,32 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 	/// </summary>
 	void BroadcastToColliders()
 	{
-		foreach ( var c in GetComponentsInChildren<Collider>( false, true ) )
+		// Reused, unless a collider's change enables another body while this one is being told
+		var colliders = _broadcastScratch ?? new List<Collider>();
+		_broadcastScratch = null;
+
+		try
 		{
-			c.OnRigidBodyEnabled( this );
+			Components.GetAll( colliders, FindMode.EnabledInSelfAndDescendants );
+
+			foreach ( var c in colliders )
+			{
+				// Ours already, or a nearer body below us has it: nothing changes for it. A ragdoll's bodies are
+				// nested down its bones, so without this each one would re-check every collider below it.
+				if ( c.Rigidbody == this ) continue;
+				if ( c.Rigidbody.IsValid() && c.Rigidbody.GameObject != GameObject && GameObject.IsDescendant( c.Rigidbody.GameObject ) ) continue;
+
+				c.OnRigidBodyEnabled( this );
+			}
+		}
+		finally
+		{
+			colliders.Clear();
+			_broadcastScratch = colliders;
 		}
 	}
+
+	static List<Collider> _broadcastScratch;
 
 	/// <summary>
 	/// Tell all the colliders we're fucking off. Clear the list.

@@ -80,6 +80,9 @@ class CallbackBatch : System.IDisposable
 
 	Dictionary<CommonCallback, Group> Groups = new();
 
+	// Callbacks added since this batch last ran
+	int _queued;
+
 	static CallbackBatch GetOrCreateBatch( string debugName )
 	{
 		if ( !Pool.TryPop( out var instance ) )
@@ -156,6 +159,7 @@ class CallbackBatch : System.IDisposable
 		if ( Current is not null )
 		{
 			var group = Current.Groups.GetOrCreate( order );
+			Current._queued++;
 			group.Add( new ActionTarget( target, order, null, name, target.Scene ) );
 			return;
 		}
@@ -169,6 +173,7 @@ class CallbackBatch : System.IDisposable
 		if ( Current is not null )
 		{
 			var group = Current.Groups.GetOrCreate( order );
+			Current._queued++;
 			group.Add( new ActionTarget( target, order, null, name, target.Scene ) );
 			return;
 		}
@@ -184,6 +189,7 @@ class CallbackBatch : System.IDisposable
 		if ( Current is not null )
 		{
 			var group = Current.Groups.GetOrCreate( order );
+			Current._queued++;
 			group.Add( new ActionTarget( null, order, action, name, target.Scene ) );
 			return;
 		}
@@ -197,6 +203,7 @@ class CallbackBatch : System.IDisposable
 		if ( Current is not null )
 		{
 			var group = Current.Groups.GetOrCreate( order );
+			Current._queued++;
 			group.Add( new ActionTarget( null, order, action, name, target.Scene ) );
 			return;
 		}
@@ -206,11 +213,14 @@ class CallbackBatch : System.IDisposable
 
 	void Execute()
 	{
-		if ( Groups.Count == 0 ) return;
+		// Groups stay in the dictionary once made, so they say nothing about whether there's anything to run
+		if ( _queued == 0 ) return;
+		_queued = 0;
 
 		// when we execute a group (like OnEnable), it might create new gameobjects or components
-		// so we create a new batch group, which will catch those and execute them in the right order too
-		using var batch = CallbackBatch.Batch();
+		// so we create a new batch group, which will catch those and execute them in the right order too.
+		// Isolated, so an isolated batch inside an outer one runs them too before it's done, not the outer one.
+		using var batch = CallbackBatch.Isolated();
 
 		// Iterate over pre-sorted callbacks instead of allocating OrderBy each time
 		foreach ( var key in SortedCallbacks )
@@ -230,7 +240,7 @@ class CallbackBatch : System.IDisposable
 
 		Execute();
 
-		if ( Pool.Count < 2 )
+		if ( Pool.Count < 16 )
 		{
 			_previous = default;
 			Pool.Push( this );

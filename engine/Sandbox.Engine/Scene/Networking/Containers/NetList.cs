@@ -1,6 +1,5 @@
 ﻿using Sandbox.Engine;
 using System.Collections;
-using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 
 namespace Sandbox;
@@ -57,7 +56,8 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 	/// </summary>
 	public Action<NetListChangeEvent<T>> OnChanged;
 
-	private readonly ObservableCollection<T> _list = new();
+	// Plain storage, changes raised by hand: an observable collection boxes every item it reports
+	private readonly List<T> _list = new();
 	private readonly List<Change> _changes = new();
 
 	private int _readDepth;
@@ -74,7 +74,6 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 
 	public NetList()
 	{
-		_list.CollectionChanged += OnCollectionChanged;
 		AddResetChange();
 	}
 
@@ -173,7 +172,7 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 		if ( !CanWriteChanges() )
 			return;
 
-		_list.Clear();
+		ListClear();
 	}
 
 	/// <summary>
@@ -200,7 +199,7 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 		if ( !CanWriteChanges() )
 			return;
 
-		_list.Add( value );
+		ListAdd( value );
 	}
 
 	/// <summary>
@@ -213,7 +212,7 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 
 		foreach ( var value in collection )
 		{
-			_list.Add( value );
+			ListAdd( value );
 		}
 	}
 
@@ -222,7 +221,7 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 	/// </summary>
 	public bool Remove( T value )
 	{
-		return CanWriteChanges() && _list.Remove( value );
+		return CanWriteChanges() && ListRemove( value );
 	}
 
 	/// <summary>
@@ -278,7 +277,7 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 		if ( !CanWriteChanges() )
 			return;
 
-		_list.Insert( index, value );
+		ListInsert( index, value );
 	}
 
 	/// <summary>
@@ -289,7 +288,7 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 		if ( !CanWriteChanges() )
 			return;
 
-		_list.RemoveAt( index );
+		ListRemoveAt( index );
 	}
 
 	/// <summary>
@@ -308,7 +307,7 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 			if ( !CanWriteChanges() )
 				return;
 
-			_list[key] = value;
+			ListSet( key, value );
 		}
 	}
 
@@ -479,7 +478,7 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 		{
 			var value = ReadValue( ref data );
 			if ( ShouldDiscardReadTail( replacementWriteSerial ) ) continue;
-			_list.Add( value );
+			ListAdd( value );
 		}
 	}
 
@@ -501,17 +500,14 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 			if ( type == NotifyCollectionChangedAction.Add )
 			{
 				if ( index >= 0 && index <= _list.Count )
-					_list.Insert( index, value );
+					ListInsert( index, value );
 				else
-					_list.Add( value );
+					ListAdd( value );
 			}
 			else if ( type == NotifyCollectionChangedAction.Remove )
 			{
 				if ( index >= 0 && index < _list.Count )
-				{
-					var element = _list.ElementAt( index );
-					_list.RemoveAt( index );
-				}
+					ListRemoveAt( index );
 			}
 			else if ( type == NotifyCollectionChangedAction.Reset )
 			{
@@ -520,12 +516,12 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 			else if ( type == NotifyCollectionChangedAction.Replace )
 			{
 				if ( index >= 0 && index < _list.Count )
-					_list[index] = value;
+					ListSet( index, value );
 			}
 			else if ( type == NotifyCollectionChangedAction.Move )
 			{
 				if ( index >= 0 && index < _list.Count && movedIndex >= 0 && movedIndex < _list.Count )
-					_list.Move( index, movedIndex );
+					ListMove( index, movedIndex );
 			}
 		}
 	}
@@ -543,27 +539,64 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 		_inheritedReset = false;
 		_replacementWrittenDuringRead = false;
 		_changedDuringRead = false;
-		_list.Clear();
+		ListClear();
 	}
 
-	private void OnCollectionChanged( object sender, NotifyCollectionChangedEventArgs e )
-	{
-		var changeEvent = new NetListChangeEvent<T>
-		{
-			Type = e.Action,
-			Index = e.Action == NotifyCollectionChangedAction.Add ? e.NewStartingIndex : e.OldStartingIndex,
-			MovedIndex = e.NewStartingIndex,
-			OldValue = (e.OldItems is not null && e.OldItems.Count > 0) ? (T)e.OldItems[0] : default,
-			NewValue = (e.NewItems is not null && e.NewItems.Count > 0) ? (T)e.NewItems[0] : default
-		};
+	// The storage is only changed through these, which raise each change as the event OnChanged gets.
+	void ListAdd( T value ) => ListInsert( _list.Count, value );
 
+	void ListInsert( int index, T value )
+	{
+		_list.Insert( index, value );
+		ListChanged( new() { Type = NotifyCollectionChangedAction.Add, Index = index, MovedIndex = index, NewValue = value } );
+	}
+
+	void ListRemoveAt( int index )
+	{
+		var old = _list[index];
+		_list.RemoveAt( index );
+		ListChanged( new() { Type = NotifyCollectionChangedAction.Remove, Index = index, MovedIndex = -1, OldValue = old } );
+	}
+
+	bool ListRemove( T value )
+	{
+		var index = _list.IndexOf( value );
+		if ( index < 0 ) return false;
+
+		ListRemoveAt( index );
+		return true;
+	}
+
+	void ListSet( int index, T value )
+	{
+		var old = _list[index];
+		_list[index] = value;
+		ListChanged( new() { Type = NotifyCollectionChangedAction.Replace, Index = index, MovedIndex = index, OldValue = old, NewValue = value } );
+	}
+
+	void ListMove( int index, int movedIndex )
+	{
+		var item = _list[index];
+		_list.RemoveAt( index );
+		_list.Insert( movedIndex, item );
+		ListChanged( new() { Type = NotifyCollectionChangedAction.Move, Index = index, MovedIndex = movedIndex, OldValue = item, NewValue = item } );
+	}
+
+	void ListClear()
+	{
+		_list.Clear();
+		ListChanged( new() { Type = NotifyCollectionChangedAction.Reset, Index = -1, MovedIndex = -1 } );
+	}
+
+	private void ListChanged( NetListChangeEvent<T> e )
+	{
 		// Record this mutation before callbacks can enqueue another one.
 		RecordChange( e );
 		var wasApplying = _applyingNetworkChange;
 		_applyingNetworkChange = false;
 		try
 		{
-			OnChanged?.InvokeWithWarning( changeEvent );
+			OnChanged?.InvokeWithWarning( e );
 		}
 		finally
 		{
@@ -571,7 +604,7 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 		}
 	}
 
-	private void RecordChange( NotifyCollectionChangedEventArgs e )
+	private void RecordChange( NetListChangeEvent<T> e )
 	{
 		if ( _readDepth > 0 && _readInvalidated )
 			return;
@@ -597,33 +630,40 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 		if ( Parent is INetworkWakeable networkWakeable )
 			networkWakeable.MarkDirty();
 
+		// Not in a network table yet: it's sent whole when it first is, so keep no history of changes until then
+		if ( Parent is null && _readDepth == 0 && !_needsReset )
+		{
+			_changes.Clear();
+			_needsReset = true;
+		}
+
 		// Indexed deltas are relative to an intermediate incoming state. A single
 		// replacement, materialized when written, describes the eventual contents.
 		if ( _needsReset && _readDepth == 0 )
 			return;
 
-		if ( e.Action == NotifyCollectionChangedAction.Add )
+		if ( e.Type == NotifyCollectionChangedAction.Add )
 		{
-			var change = new Change { Index = e.NewStartingIndex, Value = (T)e.NewItems[0], Type = e.Action };
+			var change = new Change { Index = e.Index, Value = e.NewValue, Type = e.Type };
 			_changes.Add( change );
 		}
-		else if ( e.Action == NotifyCollectionChangedAction.Remove )
+		else if ( e.Type == NotifyCollectionChangedAction.Remove )
 		{
-			var change = new Change { Index = e.OldStartingIndex, Type = e.Action };
+			var change = new Change { Index = e.Index, Type = e.Type };
 			_changes.Add( change );
 		}
-		else if ( e.Action == NotifyCollectionChangedAction.Reset )
+		else if ( e.Type == NotifyCollectionChangedAction.Reset )
 		{
 			AddResetChange();
 		}
-		else if ( e.Action == NotifyCollectionChangedAction.Replace )
+		else if ( e.Type == NotifyCollectionChangedAction.Replace )
 		{
-			var change = new Change { Index = e.OldStartingIndex, Type = e.Action, Value = (T)e.NewItems[0] };
+			var change = new Change { Index = e.Index, Type = e.Type, Value = e.NewValue };
 			_changes.Add( change );
 		}
-		else if ( e.Action == NotifyCollectionChangedAction.Move )
+		else if ( e.Type == NotifyCollectionChangedAction.Move )
 		{
-			var change = new Change { Index = e.OldStartingIndex, MovedIndex = e.NewStartingIndex, Type = e.Action };
+			var change = new Change { Index = e.Index, MovedIndex = e.MovedIndex, Type = e.Type };
 			_changes.Add( change );
 		}
 	}

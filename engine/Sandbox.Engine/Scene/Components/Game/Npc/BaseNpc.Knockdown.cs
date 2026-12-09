@@ -329,6 +329,40 @@ public partial class BaseNpc : IScenePhysicsEvents
 		_shovers.Clear();
 	}
 
+	// Lets go of the ragdoll it lies in: what holds our body to it and hears its impacts goes. Returns the ragdoll,
+	// still there, or null when there's none.
+	private ModelPhysics ReleaseKnockdownRagdoll()
+	{
+		if ( _rootJoint.IsValid() ) _rootJoint.Destroy();
+		if ( _ragdollImpacts.IsValid() ) _ragdollImpacts.Destroy();
+
+		var ragdoll = _knockdownPhysics;
+		_rootJoint = null;
+		_ragdollImpacts = null;
+		_knockdownPhysics = null;
+		_pelvis = null;
+		return ragdoll.IsValid() ? ragdoll : null;
+	}
+
+	// Dying down: no longer knocked down, on the way to a ragdoll for good, which removes the one it lies in. Returns
+	// where each bone's body is and how it moves, or null when it isn't down.
+	private Dictionary<int, (Transform Transform, Vector3 Velocity, Vector3 AngularVelocity)> DropKnockdownRagdoll()
+	{
+		if ( ReleaseKnockdownRagdoll() is not { } ragdoll )
+			return null;
+
+		KnockdownState = KnockdownStates.None;
+
+		var lying = new Dictionary<int, (Transform, Vector3, Vector3)>();
+		foreach ( var body in ragdoll.Bodies )
+		{
+			if ( body.Component.IsValid() )
+				lying[body.Bone] = (body.Component.WorldTransform, body.Component.Velocity, body.Component.AngularVelocity);
+		}
+
+		return lying;
+	}
+
 	// Disabled down or getting up: let go of the ragdoll and stand where we are
 	private void ClearKnockdown()
 	{
@@ -423,10 +457,7 @@ public partial class BaseNpc : IScenePhysicsEvents
 	private void GetUp( Vector3 at )
 	{
 		var facing = GetUpFacing();
-		if ( _rootJoint.IsValid() ) _rootJoint.Destroy();
-		_rootJoint = null;
-		if ( _ragdollImpacts.IsValid() ) _ragdollImpacts.Destroy();
-		_ragdollImpacts = null;
+		var ragdoll = ReleaseKnockdownRagdoll();
 
 		// The body's own mass, mass centre and locks back, then stood up where we get up
 		if ( _rigidbody.IsValid() ) _rigidbody.UpdateBody();
@@ -435,16 +466,14 @@ public partial class BaseNpc : IScenePhysicsEvents
 		if ( _rigidbody.PhysicsBody is { IsValid: true } body )
 			body.Transform = WorldTransform.WithScale( 1f );
 
-		if ( _knockdownPhysics.IsValid() )
+		if ( ragdoll is not null )
 		{
 			// Let go of the bones now, so they're ours to ease this frame
-			_knockdownPhysics.Renderer = null;
-			_knockdownPhysics.Destroy();
+			ragdoll.Renderer = null;
+			ragdoll.Destroy();
 			if ( Renderer.IsValid() ) Network.Refresh( Renderer.GameObject );
 		}
 
-		_knockdownPhysics = null;
-		_pelvis = null;
 		KnockdownState = KnockdownStates.GettingUp;
 		_shownKnockdown = KnockdownStates.GettingUp;
 		StartGetUp();

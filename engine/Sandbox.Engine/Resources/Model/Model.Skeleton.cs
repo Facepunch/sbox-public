@@ -138,7 +138,7 @@ public partial class Model
 	/// </summary>
 	internal Dictionary<BoneCollection.Bone, GameObject> CreateBoneObjects( GameObject root, IEnumerable<BoneCollection.Bone> bones )
 	{
-		Dictionary<BoneCollection.Bone, GameObject> boneObjects = new();
+		Dictionary<BoneCollection.Bone, GameObject> boneObjects = new( bones is null ? Bones.AllBones.Count : 0 );
 		if ( !root.IsValid() ) return boneObjects;
 
 		HashSet<BoneCollection.Bone> include = null;
@@ -174,7 +174,13 @@ public partial class Model
 		var scene = root.Scene;
 		if ( !scene.IsValid() ) return;
 
-		var go = root.Children.FirstOrDefault( x => x.Name == thisBone.Name && !x.Flags.Contains( GameObjectFlags.Attachment ) );
+		GameObject go = null;
+		foreach ( var child in root.Children )
+		{
+			if ( child.Name != thisBone.Name || child.Flags.Contains( GameObjectFlags.Attachment ) ) continue;
+			go = child;
+			break;
+		}
 
 		go ??= new GameObject( root, true, thisBone.Name );
 

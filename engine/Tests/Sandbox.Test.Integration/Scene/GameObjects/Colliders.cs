@@ -486,4 +486,50 @@ public class ColliderTest
 		go.Destroy();
 		scene.ProcessDeletes();
 	}
+
+	/// <summary>
+	/// Bodies nested in a hierarchy, as a ragdoll's are down its bones: each collider belongs to the nearest enabled body
+	/// above it, whichever body is enabled last, and moves up and back as a nearer one is turned off and on.
+	/// </summary>
+	[TestMethod]
+	public void Rigidbody_NestedBodiesKeepTheirColliders()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var outer = scene.CreateObject();
+		var outerCollider = outer.Components.Create<SphereCollider>();
+		var inner = new GameObject( outer, true, "inner" );
+		var innerCollider = inner.Components.Create<SphereCollider>();
+		var below = new GameObject( inner, true, "below" );
+		var belowCollider = below.Components.Create<SphereCollider>();
+
+		var innerBody = inner.Components.Create<Rigidbody>();
+		var outerBody = outer.Components.Create<Rigidbody>();
+
+		Assert.AreEqual( outerBody, outerCollider.Rigidbody );
+		Assert.AreEqual( innerBody, innerCollider.Rigidbody, "the inner collider stays with its nearer body" );
+		Assert.AreEqual( innerBody, belowCollider.Rigidbody, "and so does the one below it" );
+		Assert.AreEqual( 2, innerBody.PhysicsBody.Shapes.Count() );
+		Assert.AreEqual( 1, outerBody.PhysicsBody.Shapes.Count() );
+
+		innerBody.Enabled = false;
+		Assert.AreEqual( outerBody, innerCollider.Rigidbody, "without the inner body they go to the outer one" );
+		Assert.AreEqual( outerBody, belowCollider.Rigidbody );
+		Assert.AreEqual( 3, outerBody.PhysicsBody.Shapes.Count() );
+
+		innerBody.Enabled = true;
+		Assert.AreEqual( innerBody, innerCollider.Rigidbody, "and come back with it" );
+		Assert.AreEqual( innerBody, belowCollider.Rigidbody );
+		Assert.AreEqual( 1, outerBody.PhysicsBody.Shapes.Count() );
+		Assert.AreEqual( 2, innerBody.PhysicsBody.Shapes.Count() );
+
+		outerBody.Enabled = false;
+		outerBody.Enabled = true;
+		Assert.AreEqual( outerBody, outerCollider.Rigidbody );
+		Assert.AreEqual( innerBody, belowCollider.Rigidbody, "the outer body coming back takes nothing from the inner" );
+
+		outer.Destroy();
+		scene.ProcessDeletes();
+	}
 }

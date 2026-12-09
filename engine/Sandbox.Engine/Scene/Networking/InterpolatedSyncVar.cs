@@ -62,7 +62,7 @@ internal class InterpolatedSyncVar<T>( IInterpolator<T> interpolator ) : IInterp
 		// When the sender took it if this came in a snapshot
 		var timed = !double.IsNaN( Network.NetworkTable.ReadTime );
 		var time = timed ? Network.NetworkTable.ReadTime : Time.NowDouble;
-		var interval = 1.0 / ProjectSettings.Networking.UpdateRate.Clamp( 1, 500 );
+		var interval = 1.0 / Networking.UpdateRate;
 
 		// Values from creation or a refresh sit on our receive time, which can be ahead of the sender's timeline
 		if ( timed && _lastUntimed && !_buffer.IsEmpty && time < _buffer.Last.Time )

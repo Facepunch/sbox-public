@@ -211,7 +211,23 @@ public static partial class Networking
 	/// Interpolation reads this far back. <see cref="SnapshotClock"/> shifts sample times
 	/// to apply each sender's frame and fixed-step delays.
 	/// </summary>
-	internal static float InterpolationTime => InterpolationTimeOverride > 0 ? InterpolationTimeOverride : 2f / ProjectSettings.Networking.UpdateRate.Clamp( 1, 500 );
+	internal static float InterpolationTime => InterpolationTimeOverride > 0 ? InterpolationTimeOverride : 2f / UpdateRate;
+
+	/// <summary>
+	/// How many times a second the host sends snapshots and clients send their ticks. Set on the server, clients use the host's.
+	/// </summary>
+	[ConVar( "net_update_rate", ConVarFlags.Replicated | ConVarFlags.Protected, Min = 1, Max = 500, Help = "Network updates per second, set by the host and used by every client" )]
+	internal static float UpdateRateVar { get; set; } = DefaultUpdateRate;
+
+	internal const float DefaultUpdateRate = 30;
+
+	/// <summary>
+	/// <see cref="UpdateRateVar"/> as of this frame. A client's read goes through the replicated table, too slow for every
+	/// object, so it's read once a frame by <see cref="RefreshUpdateRate"/>.
+	/// </summary>
+	internal static float UpdateRate { get; private set; } = DefaultUpdateRate;
+
+	internal static void RefreshUpdateRate() => UpdateRate = UpdateRateVar.Clamp( 1, 500 );
 
 	[ConVar( "net_fakepacketloss", ConVarFlags.Protected | ConVarFlags.Cheat, Help = "Simulate packet loss in %" )]
 	internal static int FakePacketLoss { get; set; } = 0;
