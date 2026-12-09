@@ -94,6 +94,8 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 			if ( field == value ) return;
 
 			field = value;
+			if ( value != EnvmapProbeMode.Realtime )
+				Dirty = false;
 			UpdateSceneObject();
 		}
 	}
@@ -507,6 +509,12 @@ public sealed partial class EnvmapProbe : Component, Component.ExecuteInEditor, 
 
 	internal void RenderCubemap()
 	{
+		if ( Mode != EnvmapProbeMode.Realtime || _dynamicTexture is null )
+		{
+			Dirty = false;
+			return;
+		}
+
 		RenderCubemap( _dynamicTexture, CubemapRendering.GGXFilterType.Fast, RenderExcludeTags );
 	}
 

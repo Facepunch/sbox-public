@@ -713,6 +713,20 @@ public partial class LightComponentTest
 		Assert.AreEqual( baseline, scene.SceneWorld.SceneObjects.OfType<SceneCubemap>().Count(), "Destroying the GameObject should remove the SceneCubemap" );
 	}
 
+	[TestMethod]
+	[DataRow( EnvmapProbe.EnvmapProbeMode.Baked )]
+	[DataRow( EnvmapProbe.EnvmapProbeMode.CustomTexture )]
+	public void RuntimeCaptureClearsDirtyPrebuiltProbe( EnvmapProbe.EnvmapProbeMode mode )
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var probe = scene.CreateObject().Components.Create<EnvmapProbe>();
+		probe.Mode = mode;
+		probe.Dirty = true;
+		probe.RenderCubemap();
+		Assert.IsFalse( probe.Dirty );
+	}
+
 	/// <summary>
 	/// Property setters on a live EnvmapProbe (tint, feathering, priority, projection mode and
 	/// bounds) write through to the SceneCubemap. In the default Baked mode the projection

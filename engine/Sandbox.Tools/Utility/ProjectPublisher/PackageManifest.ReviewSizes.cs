@@ -32,12 +32,13 @@ public partial class ProjectPublisher
 			{
 				cancel.ThrowIfCancellationRequested();
 				await YieldPreview( cancel );
-				if ( !visited.Add( asset ) || !CanPublishFile( asset ) ) continue;
+				if ( !visited.Add( asset ) || (shippedContentRoot is null && !CanPublishFile( asset )) ) continue;
 				var files = new Dictionary<string, long?>( StringComparer.OrdinalIgnoreCase );
 				var rootFiles = new Dictionary<string, long?>( StringComparer.OrdinalIgnoreCase );
 				void AddFileSize( string relative, string absolute )
 				{
-					if ( !string.IsNullOrEmpty( relative ) ) files[ReviewPath( relative )] = ReadReviewFileSize( absolute );
+					if ( !string.IsNullOrEmpty( relative ) && !IsProvidedByBaseContent( absolute ) )
+						files[ReviewPath( relative )] = ReadReviewFileSize( absolute );
 				}
 				var compiled = asset.GetCompiledFile( false );
 				AddFileSize( compiled, asset.GetCompiledFile( true ) );
@@ -48,7 +49,8 @@ public partial class ProjectPublisher
 				foreach ( var alias in new[] { asset.RelativePath, source, compiled }.Where( x => !string.IsNullOrWhiteSpace( x ) ) )
 					reviewAssetAliases.TryAdd( ReviewPath( alias ), assetPath );
 				if ( IncludeSourceFiles ) AddFileSize( source, asset.GetSourceFile( true ) );
-				else if ( (string.IsNullOrEmpty( compiled ) || IsStandaloneSourceFile( asset )) && !asset.IsCompileFailed && !string.IsNullOrEmpty( source ) && LooseFileAllowed( source, false ) )
+				else if ( (string.IsNullOrEmpty( compiled ) || IsStandaloneSourceFile( asset )) && !asset.IsCompileFailed && !string.IsNullOrEmpty( source ) && LooseFileAllowed( source, false )
+					&& !IsProvidedByBaseContent( asset.GetSourceFile( true ) ) )
 					rootFiles[ReviewPath( source )] = ReadReviewFileSize( asset.GetSourceFile( true ) );
 
 				foreach ( var file in asset.GetAdditionalGameFiles() ) AddFileSize( file, FileSystem.Mounted.GetFullPath( file ) );
@@ -60,10 +62,13 @@ public partial class ProjectPublisher
 					foreach ( var file in asset.GetInputDependencies() )
 						if ( AssetSystem.FindByPath( file ) is { } input && (IncludeSourceFiles || input.AssetType == AssetType.ImageFile) )
 						{
-							var key = $"input:{ReviewPath( input.RelativePath )}";
-							inputReferences.Add( key );
-							reviewSizeGraph[key] = new( new( StringComparer.OrdinalIgnoreCase )
-							{ [ReviewPath( input.RelativePath )] = ReadReviewFileSize( input.AbsolutePath ) }, [], IsAsset: false );
+							if ( !IsProvidedByBaseContent( input.AbsolutePath ) )
+							{
+								var key = $"input:{ReviewPath( input.RelativePath )}";
+								inputReferences.Add( key );
+								reviewSizeGraph[key] = new( new( StringComparer.OrdinalIgnoreCase )
+								{ [ReviewPath( input.RelativePath )] = ReadReviewFileSize( input.AbsolutePath ) }, [], IsAsset: false );
+							}
 							// Runtime image assets are also collected by FindAssetsToPublish.
 							if ( asset.AssetType.IsGameResource && input.AssetType == AssetType.ImageFile )
 							{
@@ -73,7 +78,7 @@ public partial class ProjectPublisher
 						}
 
 				// Never compile excluded assets or generate thumbnails for this estimate.
-				var references = asset.GetReferences( false ).Where( CanPublishFile ).ToArray();
+				var references = asset.GetReferences( false ).Where( x => shippedContentRoot is not null || CanPublishFile( x ) ).ToArray();
 				reviewSizeGraph[ReviewPath( asset.Path )] = new( files, references.Select( x => ReviewPath( x.Path ) ).Concat( inputReferences ).ToArray(),
 					asset.AssetType.HasDependencies && (!asset.IsCompiled || asset.IsCompileFailed || string.IsNullOrEmpty( compiled )), rootFiles );
 				foreach ( var reference in references ) queue.Enqueue( reference );

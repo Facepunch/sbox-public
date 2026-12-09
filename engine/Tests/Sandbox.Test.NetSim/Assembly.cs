@@ -46,6 +46,9 @@ public class TestInit
 		GlobalContext.Current.TypeLibrary = new TypeLibrary();
 		GlobalContext.Current.UISystem = new UISystem();
 
+		// Like a game's Reset - a default TaskSource is invalid, and cancels every GameTask
+		GlobalContext.Current.TaskSource = new TaskSource( 1 );
+
 		// Like Game.Local: private RPC methods (the GameObject ownership messages) must be found by identity
 		GlobalContext.Current.TypeLibrary.ShouldExposePrivateMember = m => m.HasAttribute( typeof( RpcAttribute ) );
 		GlobalContext.Current.TypeLibrary.AddIntrinsicTypes();

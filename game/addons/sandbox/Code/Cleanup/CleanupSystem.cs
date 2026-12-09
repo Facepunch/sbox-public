@@ -238,7 +238,7 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 		var objectsToRemove = new List<GameObject>();
 		var existingBaselineIds = new HashSet<Guid>();
 
-		foreach ( var go in Scene.GetAllObjects( true ) )
+		foreach ( var go in Scene.GetAllObjects( false ) )
 		{
 			if ( !go.IsValid() )
 				continue;
@@ -326,7 +326,7 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 	{
 		if ( !HasBaseline ) return;
 
-		foreach ( var go in Scene.GetAllObjects( true ).ToArray() )
+		foreach ( var go in Scene.GetAllObjects( false ).ToArray() )
 		{
 			if ( !go.IsValid() || go.IsNetworkRoot || !IsSpawned( go ) ) continue;
 
@@ -410,7 +410,7 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 	{
 		Assert.True( Networking.IsHost, "Only the host may call this method!" );
 
-		var removable = Game.ActiveScene.GetAllComponents<Ownable>()
+		var removable = Game.ActiveScene.GetComponentsInChildren<Ownable>( true )
 			.Where( o => o.Owner == caller )
 			.Select( o => o.GameObject )
 			.ToList();

@@ -97,7 +97,7 @@ internal static partial class PackageManager
 				options.Loading?.LoadingProgress( LoadingProgress.Create( $"Compiling {Package.Title}" ) );
 				Api.Activity.LoadStage( "compile" );
 				if ( !await CompileCodeArchive() )
-					Log.Warning( $"There were errors when compiling {Package.FullIdent}!" );
+					throw new InvalidOperationException( $"There were errors when compiling {Package.FullIdent}!" );
 			}
 			else if ( Package.TypeName == "game" )
 			{
@@ -461,7 +461,8 @@ internal static partial class PackageManager
 
 					// Create a compiler for it
 					var compiler = group.GetOrCreateCompiler( archive.CompilerName );
-					compiler.UpdateFromArchive( archive );
+					Project.ConfigureAssemblyCache( compiler );
+					compiler.UpdateFromArchive( archive, bytes );
 					LoadingScreen.Subtitle = System.IO.Path.GetFileName( file );
 					await Task.Yield();
 				}

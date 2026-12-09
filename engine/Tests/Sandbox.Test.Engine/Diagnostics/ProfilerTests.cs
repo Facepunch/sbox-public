@@ -1,4 +1,5 @@
 using Sandbox.Diagnostics;
+using Sandbox.Network;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -735,6 +736,70 @@ public class ProfilerTests
 			var window = Profiler.LoadCapture( capture.SourceFile, start, loaded.Frames[3].EndMs + 0.5 - start ).GetAwaiter().GetResult();
 			Assert.IsTrue( window.CounterSamples.Length is >= 1 and <= 3 );
 			Assert.IsTrue( window.CounterSamples.All( x => x.Ms >= 0 && x.Ms <= window.DurationMs ) );
+		}
+		finally { if ( path is not null ) System.IO.File.Delete( path ); }
+	}
+
+	[TestMethod]
+	public void NetworkMessagesAreCountedPerFrameAndSurviveSavingAndStreaming()
+	{
+		string path = null;
+		try
+		{
+			var task = Profiler.StartCapture( 10, collector: false, streamToDisk: true );
+			Assert.IsTrue( Profiler.RecordsNetwork );
+			for ( int i = 0; i < 4; i++ )
+			{
+				Profiler.Update( frameBoundary: true );
+				using ( ProfileScope_Frame.Start() )
+				{
+					Profiler.RecordNetwork( Profiler.NetworkKind.Message, "ObjectRefreshMsg", 50_000, false );
+					Profiler.RecordNetwork( Profiler.NetworkKind.SyncVar, "Rigidbody.Velocity", 6, false );
+					Profiler.RecordNetwork( Profiler.NetworkKind.SyncVar, "Rigidbody.Velocity", 6, false );
+					if ( i == 2 ) Connection.EncodePacket( [(byte)InternalMessageType.HeartbeatPing, .. new byte[99]] ).Release();
+					Connection.EncodePacket( [(byte)InternalMessageType.HeartbeatPong], count: false ).Release();
+					Thread.Sleep( 2 );
+				}
+			}
+			Profiler.Update( frameBoundary: true );
+			Profiler.StopCapture();
+			Profiler.RecordNetwork( Profiler.NetworkKind.Message, "AfterStop", 1, false );
+			var capture = task.GetAwaiter().GetResult();
+			Assert.IsNotNull( capture.SourceFile, capture.StorageError );
+			path = Profiler.CapturePath( capture.SourceFile );
+
+			static void AssertTotals( Profiler.Capture c )
+			{
+				var totals = Profiler.NetworkIn( c, 0, double.PositiveInfinity );
+				Assert.AreEqual( 3, totals.Length, string.Join( ", ", totals.Select( x => x.Name ) ) );
+				Assert.AreEqual( new Profiler.NetworkTotal( "ObjectRefreshMsg", Profiler.NetworkKind.Message, false, 4, 200_000 ), totals[0] );
+				Assert.AreEqual( new Profiler.NetworkTotal( "HeartbeatPing", Profiler.NetworkKind.Message, true, 1, 100 ), totals[1] );
+				Assert.AreEqual( new Profiler.NetworkTotal( "Rigidbody.Velocity", Profiler.NetworkKind.SyncVar, false, 8, 48 ), totals[2] );
+			}
+			AssertTotals( capture );
+
+			// Each frame holds the messages handled in it
+			var frame = capture.Frames[2];
+			var inFrame = Profiler.NetworkIn( capture, frame.StartMs, frame.EndMs );
+			Assert.AreEqual( 1, inFrame.Single( x => x.Name == "ObjectRefreshMsg" ).Count );
+			Assert.AreEqual( 1, inFrame.Single( x => x.Name == "HeartbeatPing" ).Count );
+			Assert.AreEqual( 1, Profiler.NetworkIn( capture, frame.StartMs + 0.1, frame.StartMs + 0.2 ).Single( x => x.Name == "ObjectRefreshMsg" ).Count );
+			Assert.IsFalse( Profiler.NetworkIn( capture, capture.Frames[1].StartMs, capture.Frames[1].EndMs ).Any( x => x.Outbound ) );
+
+			using var saved = new System.IO.MemoryStream();
+			Profiler.WriteCapture( capture, saved );
+			saved.Position = 0;
+			var reloaded = Profiler.ReadCapture( saved );
+			CollectionAssert.AreEqual( capture.Network, reloaded.Network );
+			AssertTotals( reloaded );
+
+			AssertTotals( Profiler.LoadCapture( capture.SourceFile ).GetAwaiter().GetResult() );
+
+			// A window keeps the frames inside it, on its own clock
+			var window = Profiler.LoadCapture( capture.SourceFile, frame.StartMs, frame.DurationMs ).GetAwaiter().GetResult();
+			var windowTotals = Profiler.NetworkIn( window, 0, double.PositiveInfinity );
+			Assert.AreEqual( 1, windowTotals.Single( x => x.Name == "ObjectRefreshMsg" ).Count );
+			Assert.IsTrue( window.Network.All( x => x.StartMs < window.DurationMs && x.EndMs > 0 ) );
 		}
 		finally { if ( path is not null ) System.IO.File.Delete( path ); }
 	}

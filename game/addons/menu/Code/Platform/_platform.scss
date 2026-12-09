@@ -625,6 +625,14 @@ $screen-w-16x9: 1920px;
 	}
 }
 
+// A strip over the game - a chat message or someone talking, on its own, readable over anything behind it
+@mixin platform-overlay-strip
+{
+	border-radius: $platform-radius;
+	background-color: rgba( black, 0.3 );
+	backdrop-filter: blur( 10px );
+}
+
 // A shelf with nothing on it - the platform's empty (platform-empty) across the row, at least a card's height
 @mixin platform-shelf-empty
 {
@@ -1452,20 +1460,20 @@ $screen-w-16x9: 1920px;
 	}
 }
 
-// A section's name - small blue capitals, an optional glyph before them. Markup: a label, or an icon and a label
-@mixin platform-section-label
+// Small muted capitals over a title, an optional glyph before them. Markup: a label, or an icon and a label
+@mixin platform-eyebrow
 {
 	flex-direction: row;
 	flex-shrink: 0;
 	align-items: center;
 	gap: 6px;
 	@include platform-caps;
-	color: linear-gradient( 180deg, #9cc6ff, $platform-primary );
+	color: $platform-muted;
 
 	label
 	{
 		@include platform-caps;
-		color: linear-gradient( 180deg, #9cc6ff, $platform-primary );
+		color: $platform-muted;
 	}
 
 	// Its capitals' case and spacing undone, or a glyph's ligature spells itself out
@@ -1475,7 +1483,7 @@ $screen-w-16x9: 1920px;
 		font-size: 14px;
 		text-transform: none;
 		letter-spacing: 0;
-		color: linear-gradient( 180deg, #7fb4ff, $platform-primary );
+		color: $platform-muted;
 	}
 }
 

@@ -104,11 +104,11 @@ internal sealed class GpuDrivenTables : IDisposable
 	/// </summary>
 	sealed class Table( GpuDrivenTables owner, Device gpu, string name, int initial )
 	{
-		public BufferHandle Buffer;
-		public int Slot = -1;
+		readonly GrowingTable table = new( gpu, name, initial );
 		public long Used;
-		long size;
-		readonly List<(BufferHandle Buffer, ulong Frame)> retired = new();
+
+		public BufferHandle Buffer => table.Buffer;
+		public int Slot => table.Slot;
 
 		public uint Append( ReadOnlySpan<byte> record, Stack<uint> free = null )
 		{
@@ -116,14 +116,14 @@ internal sealed class GpuDrivenTables : IDisposable
 			{
 				if ( free is not null && free.TryPop( out var reused ) )
 				{
-					record.CopyTo( gpu.Map( Buffer )[(int)reused..] );
+					table.Write( reused, record );
 					return reused;
 				}
 
 				var aligned = (record.Length + 15) & ~15;
-				if ( Buffer.IsValid == false || Used + aligned > size ) Grow( Used + aligned );
+				if ( table.Buffer.IsValid == false || Used + aligned > table.Size ) Grow( Used + aligned );
 				var offset = Used;
-				record.CopyTo( gpu.Map( Buffer )[(int)offset..] );
+				table.Write( offset, record );
 				Used += aligned;
 				return (uint)offset;
 			}
@@ -132,54 +132,29 @@ internal sealed class GpuDrivenTables : IDisposable
 		/// <summary>Read back records appended earlier, at <paramref name="offset"/>.</summary>
 		public void Read( uint offset, Span<byte> record )
 		{
-			lock ( this ) gpu.Map( Buffer ).Slice( (int)offset, record.Length ).CopyTo( record );
+			lock ( this ) table.Read( offset, record );
 		}
 
 		/// <summary>Write over records appended earlier, at <paramref name="offset"/> (a released run, reused).</summary>
 		public void Write( uint offset, ReadOnlySpan<byte> record )
 		{
-			lock ( this ) record.CopyTo( gpu.Map( Buffer )[(int)offset..] );
+			lock ( this ) table.Write( offset, record );
 		}
 
 		void Grow( long needed )
 		{
-			var next = Math.Max( initial, size * 2 );
-			while ( next < needed ) next *= 2;
-
-			var buffer = gpu.CreateBuffer( new BufferInfo { Size = next, Usage = BufferUsage.Storage, Memory = MemoryLocation.Upload, Name = name } );
-			if ( Buffer.IsValid )
-			{
-				gpu.Map( Buffer )[..(int)Used].CopyTo( gpu.Map( buffer ) );
-				retired.Add( (Buffer, gpu.FrameNumber) );
-			}
-
-			Buffer = buffer;
-			size = next;
-			Slot = gpu.BindlessIndex( buffer );
+			table.Grow( needed, Used, (long)gpu.FrameNumber );
 			Interlocked.Increment( ref owner.generation );
 		}
 
 		/// <summary>Free the buffers it grew out of <see cref="RetiredFrames"/> frames or more ago: what was recorded with them has been submitted.</summary>
 		public void FreeRetired()
 		{
-			if ( retired.Count == 0 ) return;
-			lock ( this )
-			{
-				for ( int i = retired.Count - 1; i >= 0; i-- )
-				{
-					if ( gpu.FrameNumber - retired[i].Frame < RetiredFrames ) continue;
-					gpu.Destroy( retired[i].Buffer );
-					retired.RemoveAt( i );
-				}
-			}
+			if ( table.Retired == 0 ) return;
+			lock ( this ) table.FreeRetired( (long)gpu.FrameNumber, (long)RetiredFrames );
 		}
 
-		public void Dispose()
-		{
-			if ( Buffer.IsValid ) gpu.Destroy( Buffer );
-			foreach ( var (old, _) in retired ) gpu.Destroy( old );
-			retired.Clear();
-		}
+		public void Dispose() => table.Dispose();
 	}
 
 	readonly Table geometry, draws, materials, fragments, lighting;

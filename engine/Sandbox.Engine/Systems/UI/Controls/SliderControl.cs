@@ -271,7 +271,7 @@ public class SliderControl : BaseControl
 	}
 
 	/// <summary>
-	/// When changing the value show the tooltip
+	/// When changing the value show the tooltip if the text entry is hidden.
 	/// </summary>
 	[Parameter] public bool ShowValueTooltip { get; set; } = true;
 
@@ -547,11 +547,11 @@ public class SliderControl : BaseControl
 	}
 
 	/// <summary>
-	/// The tooltip only exists while we're being dragged.
+	/// The tooltip only exists while we're being dragged without a visible text entry.
 	/// </summary>
 	void UpdateTooltip()
 	{
-		var show = HasActive && ShowValueTooltip;
+		var show = HasActive && ShowValueTooltip && !ShowTextEntry;
 
 		if ( show && tooltipPanel is null )
 		{

@@ -272,6 +272,26 @@ internal static partial class PerfTools
 		} );
 	}
 
+	[McpTool.ReadOnly( "profiler_network" )]
+	[Description( "Network messages sent and received in a capture window, most bytes first: messages by type, RPCs by method, sync vars by property. Bytes are before compression; a broadcast counts once. Sync vars break down the snapshots they came in. The Network.HandleMessage scope shows what handling each type cost." )]
+	internal static object ProfilerNetwork(
+		[Description( "Capture ID from profiler_capture. 0 for the latest." )] long captureId = 0,
+		[Description( "Window start, in ms from the start of the capture." )] double startMs = 0,
+		[Description( "Window end, in ms from the start of the capture. 0 for the end." )] double endMs = 0,
+		[Description( "How many rows each way. Default 30, max 500." )] int limit = 30 )
+	{
+		var capture = FindCapture( captureId );
+		if ( endMs <= 0 ) endMs = capture.DurationMs;
+		if ( startMs > endMs ) throw ProfilerError( $"startMs must be before endMs ({endMs:0.###})." );
+		return new { CaptureId = capture.Id, StartMs = startMs, EndMs = endMs, capture.NetworkLost, Messages = NetworkRows( Profiler.NetworkIn( capture, startMs, endMs + 0.001 ), Math.Clamp( limit, 1, 500 ) ) };
+	}
+
+	static object NetworkRows( Profiler.NetworkTotal[] totals, int limit )
+	{
+		object[] Rows( bool outbound ) => totals.Where( x => x.Outbound == outbound ).Take( limit ).Select( x => new { x.Name, Kind = x.Kind.ToString(), x.Count, x.Bytes } ).ToArray();
+		return new { Received = Rows( false ), Sent = Rows( true ) };
+	}
+
 	[McpTool( "profiler_save" )]
 	[Description( "Save a profiler capture as a .sprof file in the profiles folder, with scope names and source paths. The file is named by the time and capture ID; the result gives the name to load it by." )]
 	internal static async Task<object> ProfilerSave(

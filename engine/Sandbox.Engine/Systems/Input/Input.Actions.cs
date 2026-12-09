@@ -66,6 +66,18 @@ public static partial class Input
 	}
 
 	/// <summary>
+	/// <see cref="GetActionIndex(string)"/>, warning once per missing action name.
+	/// </summary>
+	static int GetActionIndexOrWarn( string action )
+	{
+		var index = GetActionIndex( action );
+		if ( index == -1 && !string.IsNullOrWhiteSpace( action ) && MissingActions.Add( action ) )
+			Log.Warning( $"Couldn't find Input Action called \"{action}\"" );
+
+		return index;
+	}
+
+	/// <summary>
 	/// True if escape was pressed
 	/// </summary>
 	public static bool EscapePressed
@@ -101,12 +113,8 @@ public static partial class Input
 		if ( Suppressed ) return false;
 		if ( string.IsNullOrWhiteSpace( action ) ) return false;
 
-		var index = GetActionIndex( action );
-		if ( index == -1 && MissingActions.Add( action ) )
-		{
-			Log.Warning( $"Couldn't find Input Action called \"{action}\"" );
-			return false;
-		}
+		var index = GetActionIndexOrWarn( action );
+		if ( index == -1 ) return false;
 
 		return (LastActions & (1UL << index)) != 0;
 	}
@@ -137,10 +145,10 @@ public static partial class Input
 	internal static void SetAction( InputAction action, bool down ) => SetAction( GetActionIndex( action ), down );
 
 	/// <inheritdoc cref="SetAction(int, bool)"/>
-	public static void SetAction( string action, bool down ) => SetAction( GetActionIndex( action ), down );
+	public static void SetAction( string action, bool down ) => SetAction( GetActionIndexOrWarn( action ), down );
 
 	/// <inheritdoc cref="SetLastAction(int, bool)"/>
-	public static void SetLastAction( string action, bool down ) => SetLastAction( GetActionIndex( action ), down );
+	public static void SetLastAction( string action, bool down ) => SetLastAction( GetActionIndexOrWarn( action ), down );
 
 	/// <summary>
 	/// Remove this action, so it's no longer being pressed.
@@ -148,7 +156,7 @@ public static partial class Input
 	/// <param name="action"></param>
 	public static void Clear( string action )
 	{
-		var index = GetActionIndex( action );
+		var index = GetActionIndexOrWarn( action );
 		if ( index == -1 ) return;
 
 		SetAction( index, false );
@@ -177,7 +185,7 @@ public static partial class Input
 	/// </summary>
 	public static void ReleaseAction( string name )
 	{
-		var index = GetActionIndex( name );
+		var index = GetActionIndexOrWarn( name );
 		if ( index >= 0 )
 			ReleaseActions( 1UL << index );
 	}
@@ -226,6 +234,8 @@ public static partial class Input
 	/// <param name="down"></param>
 	internal static void SetLastAction( int index, bool down )
 	{
+		if ( index == -1 ) return;
+
 		if ( down ) LastActions |= 1UL << index;
 		else LastActions &= ~(1UL << index);
 	}

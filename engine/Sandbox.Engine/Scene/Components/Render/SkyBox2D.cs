@@ -9,6 +9,9 @@ namespace Sandbox;
 [EditorHandle( "materials/gizmo/2dskybox.png" )]
 public class SkyBox2D : Component, Component.ExecuteInEditor
 {
+	// int.MaxValue here gave NaN reflections on AMD
+	const float SkyProbeSize = 2e7f;
+
 	SceneCubemap _envProbe;
 
 	[Property]
@@ -148,7 +151,7 @@ public class SkyBox2D : Component, Component.ExecuteInEditor
 		// -5 means it's of lowest priority in ordering
 		if ( SkyIndirectLighting )
 		{
-			_envProbe = new SceneCubemap( Scene.SceneWorld, SkyTexture, BBox.FromPositionAndSize( Vector3.Zero, int.MaxValue ), WorldTransform.WithScale( 1 ), Tint, 0.01f );
+			_envProbe = new SceneCubemap( Scene.SceneWorld, SkyTexture, BBox.FromPositionAndSize( Vector3.Zero, SkyProbeSize ), WorldTransform.WithScale( 1 ), Tint, 0.01f );
 			_envProbe.Tags.SetFrom( Tags );
 			_envProbe.Priority = -5;
 		}

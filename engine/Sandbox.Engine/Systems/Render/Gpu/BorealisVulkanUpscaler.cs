@@ -142,7 +142,10 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 			if ( mode == Mode.Dlss && !warnedDlss )
 			{
 				warnedDlss = true;
-				Log.Warning( "DLSS (r_upscaling 4) is unavailable on this system (requires an NVIDIA GPU) - falling back to no upscaling." );
+				// An NVIDIA GPU whose DLSS didn't start says why above (Borealis.Vulkan: ...)
+				Log.Warning( TemporalUpscaler.Supports( backend.Device, TemporalUpscalerKind.Dlss )
+					? "DLSS (r_upscaling 4) couldn't start on this system - falling back to no upscaling."
+					: "DLSS (r_upscaling 4) is unavailable on this system (requires an NVIDIA GPU) - falling back to no upscaling." );
 			}
 			else if ( mode == Mode.Fsr3 && !warnedFsr3 )
 			{

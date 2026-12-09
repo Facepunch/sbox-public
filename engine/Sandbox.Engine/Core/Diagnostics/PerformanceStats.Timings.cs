@@ -62,6 +62,18 @@ public static partial class PerformanceStats
 
 				a.Value.Flip();
 			}
+
+			ForgetOpenScopes();
+		}
+
+		/// <summary>
+		/// No scope is open across the frame flip, so any this thread still counts were never closed (or closed out of
+		/// order). Forget them, or their timing would count nothing here from now on.
+		/// </summary>
+		internal static void ForgetOpenScopes()
+		{
+			if ( _openCounts is { } counts )
+				Array.Clear( counts );
 		}
 
 		public static Timings Get( string stage, Color? color = default )
@@ -92,6 +104,26 @@ public static partial class PerformanceStats
 			Name = name;
 			Color = color;
 			_profileScope = new( $"Timings.{name}", "", 0 );
+			_index = Interlocked.Increment( ref _nextIndex ) - 1;
+		}
+
+		static int _nextIndex;
+		readonly int _index;
+
+		/// <summary>
+		/// How many scopes of each timing are open on this thread, by <see cref="_index"/>.
+		/// </summary>
+		[ThreadStatic] static int[] _openCounts;
+
+		static int[] OpenCounts( int index )
+		{
+			var counts = _openCounts;
+			if ( counts is null || counts.Length <= index )
+			{
+				Array.Resize( ref counts, Math.Max( index + 1, Math.Max( 16, (counts?.Length ?? 0) * 2 ) ) );
+				_openCounts = counts;
+			}
+			return counts;
 		}
 
 		public struct Frame
@@ -169,6 +201,7 @@ public static partial class PerformanceStats
 			return new Performance.ScopeSection()
 			{
 				Source = this,
+				Depth = OpenCounts( _index )[_index]++,
 				CpuSample = _profileScope.Start(),
 				Outer = Opened(),
 				Timer = FastTimer.StartNew(),
@@ -182,6 +215,12 @@ public static partial class PerformanceStats
 		{
 			var elapsedTicks = section.Timer.ElapsedTicks;
 			Closed( section.Outer );
+			// Back to the depth it opened at, so a scope left open inside this one can't keep the count up
+			_openCounts[_index] = section.Depth;
+
+			// The outer scope of this timing counts this time; adding it here too would count it once per level.
+			if ( section.Depth > 0 )
+				return;
 
 			// Subtract any GC pause that occurred during this scope so per-system
 			// timings aren't inflated by GC.

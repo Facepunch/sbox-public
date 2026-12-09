@@ -12,7 +12,7 @@
         <div class="back" onclick=@Back><i>arrow_back</i><label>Back</label></div>
         <label class="heading">Addons</label>
         <div class="rail" @ref="rail">
-            @foreach ( var (key, title, icon) in Sources )
+            @foreach ( var (key, title, icon) in Tabs )
             {
                 <div class="tab @(source != key ? "" : addonType is null ? "on" : "open")" onclick=@( () => ChangeSource( key ) )>
                     <i>@icon</i><label>@title</label>
@@ -59,7 +59,7 @@
                     <Item Context="item">
                         @if ( item is Storage.QueryItem addon )
                         {
-                            <AddonCard Item=@addon GameIdent=@loadedFor OnChanged=@Changed />
+                            <AddonCard Item=@addon GameIdent=@loadedFor OnChanged=@Changed OnAuthor=@ShowAuthor />
                         }
                     </Item>
                 </VirtualGrid>
@@ -86,6 +86,14 @@
     string source = "subscribed";
 
     /// <summary>
+    /// Whose addons the "author" tab shows - picked by clicking an addon's creator, and on the rail until another source is
+    /// </summary>
+    SteamId author;
+    string authorName;
+
+    IEnumerable<(string Key, string Title, string Icon)> Tabs => author.ValueUnsigned == 0 ? Sources : Sources.Prepend( ("author", authorName ?? "Creator", "person") );
+
+    /// <summary>
     /// The one of the game's addon types it's narrowed to, or null for all of them
     /// </summary>
     string addonType;
@@ -106,11 +114,13 @@
     /// </summary>
     readonly ScrollFade railFade = new( 32 );
 
-    string Heading => addonType is null ? Sources.First( x => x.Key == source ).Title : $"{Sources.First( x => x.Key == source ).Title} · {addonType}";
+    string SourceTitle => source == "author" ? $"By {authorName ?? "creator"}" : Sources.First( x => x.Key == source ).Title;
+    string Heading => addonType is null ? SourceTitle : $"{SourceTitle} · {addonType}";
     string EmptyText => !string.IsNullOrEmpty( query ) ? "No addons match this search for this game." : source switch
     {
         "subscribed" => "You haven't subscribed to any addons for this game yet.",
         "followed" => "Creators you follow haven't made addons for this game yet.",
+        "author" => "They haven't made addons for this game.",
         _ => "No addons for this game yet.",
     };
 
@@ -125,7 +135,20 @@
     {
         source = value;
         addonType = null;
+        if ( value != "author" ) author = default;
         Search();
+    }
+
+    /// <summary>
+    /// Everything the addon's creator has made for this game
+    /// </summary>
+    void ShowAuthor( Storage.QueryItem item )
+    {
+        if ( item.Owner is not { } owner ) return;
+
+        author = owner.Id;
+        authorName = item.OwnerName;
+        ChangeSource( "author" );
     }
 
     void ChangeType( string value )
@@ -152,7 +175,7 @@
             SubscribedOnly = source == "subscribed",
             InstalledOnly = source == "downloaded",
             FavouritedOnly = source == "favourites",
-            Author = source == "mine" ? Game.SteamId : default
+            Author = source switch { "mine" => Game.SteamId, "author" => author, _ => default }
         };
         if ( !string.IsNullOrEmpty( addonType ) ) activeQuery.TagsRequired.Add( addonType );
 
@@ -192,6 +215,7 @@
 
             var ids = found.Select( x => x.Id ).ToHashSet();
             found.AddRange( next.Items.Where( x => ids.Add( x.Id ) ) );
+            EnabledFirst();
         }
         catch ( Exception e )
         {
@@ -209,12 +233,24 @@
         }
     }
 
+    /// <summary>
+    /// Your own lists have the ones that are on first - the Workshop's keep its order
+    /// </summary>
+    void EnabledFirst()
+    {
+        if ( source is not ("subscribed" or "downloaded") ) return;
+
+        found = found.OrderByDescending( x => MenuUtility.IsAddonEnabled( loadedFor, x.Id ) ).ToList();
+    }
+
     void Changed()
     {
         if ( source == "subscribed" )
         {
             found.RemoveAll( x => !Storage.IsSubscribed( x.Id ) );
         }
+
+        EnabledFirst();
 
         StateHasChanged();
     }
@@ -231,6 +267,8 @@
         {
             loadedFor = PlatformMenu.Ident;
             addonType = null;
+            if ( source == "author" ) source = "subscribed";
+            author = default;
             Search();
         }
         else if ( typed != query && sinceTyped > 0.35f )
@@ -239,5 +277,5 @@
         }
     }
 
-    protected override int BuildHash() => HashCode.Combine( loadedFor, source, addonType, string.Join( ",", PlatformMenu.AddonTypes ), found.Count, loading, error );
+    protected override int BuildHash() => HashCode.Combine( loadedFor, source, author, addonType, string.Join( ",", PlatformMenu.AddonTypes ), found.Count, loading, error );
 }

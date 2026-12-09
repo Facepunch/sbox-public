@@ -1,18 +1,24 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ManagedDir Condition="'$(ManagedDir)' == ''">$(MSBuildThisFileDirectory)../../../game/bin/managed</ManagedDir>
+    <!-- bin/managed ships to every platform, so its IL stays. The launchers load these images in its place (LauncherEnvironment). -->
+    <ReadyToRunDir Condition="'$(ReadyToRunDir)' == ''">$(MSBuildThisFileDirectory)../../../game/bin/win64/managed</ReadyToRunDir>
     <PublishReadyToRun>true</PublishReadyToRun>
     <SelfContained>false</SelfContained>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <!-- Compile the exact DLLs selected by the engine build, including its Roslyn version. -->
-    <ScriptRuntimeFile Include="Breen.dll;Microsoft.CodeAnalysis.dll;Microsoft.CodeAnalysis.CSharp.dll" />
-    <Reference Include="@(ScriptRuntimeFile->'$(ManagedDir)/%(Identity)')" Private="true" />
-    <PublishReadyToRunExclude Include="$(AssemblyName).dll" />
+    <ReadyToRunFile Include="Breen.dll;Microsoft.CodeAnalysis.dll;Microsoft.CodeAnalysis.CSharp.dll" />
+    <ReadyToRunFile Include="Sandbox.Engine.dll;Sandbox.System.dll;Sandbox.Razor.dll" />
+    <ReadyToRunFile Include="Borealis.Slang.dll;Borealis.Vulkan.dll;Borealis.Backend.dll" />
+    <Reference Include="@(ReadyToRunFile->'$(ManagedDir)/%(Identity)')" Private="true" />
+    <!-- Crossgen uses the engine's other dependencies as references. Leave those DLLs unchanged. -->
+    <ManagedDependency Include="$(ManagedDir)/*.dll" Exclude="@(ReadyToRunFile->'$(ManagedDir)/%(Identity)')" />
+    <PublishReadyToRunExclude Include="@(ManagedDependency->'%(Filename)%(Extension)');$(AssemblyName).dll" />
   </ItemGroup>
-  <Target Name="StageScriptRuntime" AfterTargets="Publish">
-    <Copy SourceFiles="@(ScriptRuntimeFile->'$(PublishDir)/%(Identity)')" DestinationFolder="$(ManagedDir)" />
+  <Target Name="StageReadyToRunFiles" AfterTargets="Publish">
+    <Copy SourceFiles="@(ReadyToRunFile->'$(PublishDir)/%(Identity)')" DestinationFolder="$(ReadyToRunDir)" />
   </Target>
 </Project>

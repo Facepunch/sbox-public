@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/shotgun/materials/v_spaghellim4_c.vmat"
       }
     }
   }

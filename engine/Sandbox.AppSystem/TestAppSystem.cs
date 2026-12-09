@@ -12,7 +12,7 @@ public class TestAppSystem : AppSystem
 		var gameFolder = GameFolder();
 
 		// bin/win64/engine2.dll, bin/linuxsteamrt64/libengine2.so, ...
-		var nativeDllPath = Path.GetFullPath( Path.Combine( gameFolder, NetCore.NativeDllPath ) );
+		var nativeDllPath = Path.GetFullPath( Path.Combine( gameFolder, NetCore.DefaultNativeDllPath ) );
 		var engine2 = Path.Combine( nativeDllPath, Interop.GetNativeLibraryName( "engine2" ) );
 
 		// Some tests would set FACEPUNCH_ENGINE to a temp dir that got deleted, make it really clear if that happened
@@ -85,7 +85,7 @@ public class TestAppSystem : AppSystem
 		for ( var dir = new DirectoryInfo( directory ); dir is not null; dir = dir.Parent )
 		{
 			var game = Path.Combine( dir.FullName, "game" );
-			if ( File.Exists( Path.Combine( game, NetCore.NativeDllPath, Interop.GetNativeLibraryName( "engine2" ) ) ) ) return game;
+			if ( File.Exists( Path.Combine( game, NetCore.DefaultNativeDllPath, Interop.GetNativeLibraryName( "engine2" ) ) ) ) return game;
 		}
 
 		return null;

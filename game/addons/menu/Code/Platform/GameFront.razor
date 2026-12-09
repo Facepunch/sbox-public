@@ -34,7 +34,7 @@
         {
             @* The map browser - pick one and the game loads again on it *@
             <div class="pages">
-                <MapsPage class="navigator-body" Selected=@LaunchArguments.Map OnPicked=@ChangeMap Back=@( () => { page = null; } ) />
+                <MapsPage class="navigator-body" Selected=@MenuUtility.CurrentMap OnPicked=@ChangeMap Back=@( () => { page = null; } ) />
             </div>
         }
         else if ( Paused )
@@ -188,16 +188,14 @@
     public bool OffHome => (Paused && page is not null) || (Pages.IsValid() && Pages.OffHome);
 
     /// <summary>
-    /// The game that's loaded, loaded again on <paramref name="map"/> - whoever's in it comes along
+    /// Change map to <paramref name="map"/> and resume playing
     /// </summary>
     void ChangeMap( string map )
     {
         if ( string.IsNullOrEmpty( map ) || !CanChangeMap ) return;
-
-        LaunchArguments.Map = map;
-        Game.Load( MenuUtility.GamePackage.FullIdent, true );
-
+        
         Resume();
+        MenuUtility.ChangeMap( map );
     }
 
     void Resume() => OnResume?.Invoke();

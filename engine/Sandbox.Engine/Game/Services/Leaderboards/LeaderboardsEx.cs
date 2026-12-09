@@ -15,7 +15,7 @@ public static partial class Leaderboards
 	}
 
 	[MethodImpl( MethodImplOptions.NoInlining )]
-	public static Board2 GetFromStat( string statName ) => GetFromStat( Application.GameIdent, statName );
+	public static Board2 GetFromStat( string statName ) => new Board2( Application.GameId, statName );
 
 	public class Board2
 	{
@@ -27,10 +27,14 @@ public static partial class Leaderboards
 			set => query.Stat = value;
 		}
 
-		public Board2( string package, string name )
+		public Board2( string package, string name ) : this( Package.GetWorkshopId( package ), name )
+		{
+		}
+
+		internal Board2( ulong gameId, string name )
 		{
 			query = new LeaderboardQuery();
-			query.PackageIdent = package;
+			query.PackageIdent = gameId != 0 ? gameId.ToString() : null;
 			query.Stat = name;
 			query.Count = 30;
 
@@ -134,6 +138,9 @@ public static partial class Leaderboards
 			try
 			{
 				var targetId = TargetSteamId != 0 ? TargetSteamId : (long)Sandbox.SteamApi.SteamClient.SteamId.Value;
+				if ( query.PackageIdent is null )
+					return;
+
 				var result = await Backend.Leaderboards.Query( query.PackageIdent, query.Stat, query );
 
 				if ( result is null )

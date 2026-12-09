@@ -89,6 +89,26 @@ internal abstract class RenderBackend
 	/// </summary>
 	public abstract bool ReadPixels( Texture texture, NativeRect source, int slice, int mip, NativeRect destination, IntPtr data, ImageFormat format, int stride );
 
+	/// <summary>
+	/// Read a box of one mip of a volume texture, as this device holds it, into <paramref name="data"/> as
+	/// <paramref name="format"/>: a slice after another, each <paramref name="destination"/> texels. Waits for the GPU.
+	/// False when it can't. A device that copies a whole volume to read a slice should read the box in one copy.
+	/// </summary>
+	public virtual bool ReadPixels3D( Texture texture, (int X, int Y, int Z, int Width, int Height, int Depth) source, int mip, (int Width, int Height) destination, IntPtr data, ImageFormat format )
+	{
+		var sliceBytes = (long)NativeEngine.ImageLoader.GetMemRequired( destination.Width, destination.Height, 1, 1, format );
+		if ( sliceBytes <= 0 ) return false;
+
+		for ( int z = 0; z < source.Depth; z++ )
+		{
+			var from = new NativeRect { x = source.X, y = source.Y, w = source.Width, h = source.Height };
+			var to = new NativeRect { x = 0, y = 0, w = destination.Width, h = destination.Height };
+			if ( !ReadPixels( texture, from, source.Z + z, mip, to, data + (nint)(sliceBytes * z), format, 0 ) ) return false;
+		}
+
+		return true;
+	}
+
 	/// <summary>Copy a rectangle from one mip's bytes, converting a block-rounded mip only when necessary.</summary>
 	protected static unsafe bool CopyPixels( ReadOnlySpan<byte> bytes, ImageFormat stored, bool compressed, int width, int height,
 		NativeRect source, NativeRect destination, IntPtr data, ImageFormat format, int pixel, int stride )

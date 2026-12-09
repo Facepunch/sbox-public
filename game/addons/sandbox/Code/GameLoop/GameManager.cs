@@ -99,7 +99,7 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 	/// Fires <see cref="Global.IPlayerEvents.OnPlayerRespawning"/> first, so listeners can move or
 	/// cancel the spawn. Pass <paramref name="force"/> to skip that event - for addons that cancelled
 	/// the normal flow and now want the player in the world. Returns the new player, or null if the
-	/// connection already has one or a listener cancelled.
+	/// connection already has one, a listener cancelled, or callbacks invalidated the spawn.
 	/// </summary>
 	public Player SpawnPlayer( Connection connection, bool force = false ) => SpawnPlayer( PlayerData.For( connection ), force );
 
@@ -107,45 +107,68 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 	public Player SpawnPlayer( PlayerData playerData, bool force = false )
 	{
 		Assert.NotNull( playerData, "PlayerData is null" );
-		Assert.True( Networking.IsHost, $"Client tried to SpawnPlayer: {playerData.Network.Owner?.DisplayName}" );
+		Assert.True( Networking.IsHost, "Only the host can spawn players" );
 
-		// does this connection already have a player?
-		if ( Scene.GetAll<Player>().Any( x => x.Network.Owner == playerData.Network.Owner ) )
+		if ( !playerData.IsValid() || playerData.GameObject.IsDestroyed )
 			return null;
 
-		// Find a spawn location for this player
-		var startLocation = FindSpawnLocation().WithScale( 1 );
+		var owner = playerData.Network.Owner;
+		if ( !IsCurrentPlayerData( playerData, owner ) || FindLivePlayer( owner ).IsValid() )
+			return null;
 
-		// Fire pre-respawn event - listeners can move or cancel the spawn, unless we're forcing it
+		var startLocation = FindSpawnLocation().WithScale( 1 );
 		if ( !force )
 		{
 			var respawnEvent = new PlayerRespawnEvent { PlayerData = playerData, SpawnLocation = startLocation };
 			Global.IPlayerEvents.Post( x => x.OnPlayerRespawning( respawnEvent ) );
-
 			if ( respawnEvent.Cancelled )
 				return null;
 
 			startLocation = respawnEvent.SpawnLocation;
 		}
 
-		// Spawn this object and make the client the owner
-		var playerGo = GameObject.Clone( "/prefabs/engine/player.prefab", new CloneConfig { Name = playerData.Network.Owner?.DisplayName, StartEnabled = false, Transform = startLocation } );
+		// A listener can spawn this player itself or remove its connection/data.
+		if ( !IsCurrentPlayerData( playerData, owner ) || FindLivePlayer( owner ).IsValid() )
+			return null;
 
+		var playerGo = GameObject.Clone( "/prefabs/engine/player.prefab", new CloneConfig { Name = owner.DisplayName, StartEnabled = false, Transform = startLocation } );
 		var player = playerGo.Components.Get<Player>( true );
 		player.PlayerData = playerData;
 
-		var owner = playerData.Network.Owner;
-		playerGo.NetworkSpawn( owner );
+		bool IsCurrentSpawn() => IsCurrentPlayerData( playerData, owner ) && player.IsValid()
+			&& !playerGo.IsDestroyed && player.PlayerData == playerData && player.Network.Owner == owner;
+		Player AbandonSpawn()
+		{
+			// Only this call's new root belongs to the aborted spawn, not a replacement
+			// created by a reentrant listener.
+			if ( playerGo.IsValid() && !playerGo.IsDestroyed ) playerGo.Destroy();
+			return null;
+		}
 
-		Local.IPlayerEvents.PostToGameObject( player.GameObject, x => x.OnSpawned() );
+		if ( !IsCurrentPlayerData( playerData, owner ) || !playerGo.NetworkSpawn( owner ) || !IsCurrentSpawn() )
+			return AbandonSpawn();
+
+		Local.IPlayerEvents.PostToGameObject( playerGo, x => x.OnSpawned() );
+		if ( !IsCurrentSpawn() ) return AbandonSpawn();
+
 		Global.IPlayerEvents.Post( x => x.OnPlayerSpawned( player ) );
+		if ( !IsCurrentSpawn() ) return AbandonSpawn();
 
 		return player;
 	}
 
+	private Player FindLivePlayer( Connection owner ) => Scene.GetAll<Player>()
+		.FirstOrDefault( x => x.IsValid() && !x.GameObject.IsDestroyed && x.Network.Owner == owner );
+
+	private bool IsCurrentPlayerData( PlayerData playerData, Connection owner ) => Networking.IsHost
+		&& Scene.IsValid() && Game.ActiveScene == Scene && playerData.IsValid()
+		&& !playerData.GameObject.IsDestroyed && playerData.Scene == Scene
+		&& owner is not null && playerData.Network.Owner == owner && Connection.All.Contains( owner );
+
 	/// <summary>
 	/// Forcefully respawns a player, whether they're dead or alive. Host only. Removes their current
-	/// player object and any observer without a death, then spawns a fresh one without consulting
+	/// player object and any observer without a death. Objects queued for deletion do not block the
+	/// replacement. Spawns a fresh player without consulting
 	/// <see cref="Global.IPlayerEvents.OnPlayerRespawning"/>. This is the entry point for addons
 	/// that run their own round flow: cancel the normal respawn, then call this when it's time.
 	/// </summary>
@@ -157,7 +180,7 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 		if ( !playerData.IsValid() )
 			return null;
 
-		var existing = Player.FindForConnection( connection );
+		var existing = FindLivePlayer( connection );
 		if ( existing.IsValid() )
 		{
 			existing.GameObject.Destroy();
@@ -258,9 +281,6 @@ public sealed partial class GameManager : GameObjectSystem<GameManager>, Compone
 
 		Assert.True( player.IsValid(), "Player invalid" );
 		Assert.True( player.PlayerData.IsValid(), $"{player.GameObject.Name}'s PlayerData invalid" );
-
-		if ( dmg.Tags.Contains( DamageTags.Fall ) )
-			player.PlayerData.AddStat( "player.fall.death" );
 
 		var source = attacker?.GetComponentInParent<IKillSource>( true );
 		var npc = source is null ? attacker?.GetComponentInParent<BaseNpc>( true ) : null;

@@ -71,7 +71,7 @@ public abstract partial class Connection
 			{
 				if ( RoutesThroughHost )
 				{
-					System?.SendMulticast( [Id], Decode( prepared[0] ), pending.Flags );
+					System?.SendMulticast( [Id], Decode( prepared[0] ), pending.Flags, counted: true );
 					continue;
 				}
 
@@ -89,7 +89,7 @@ public abstract partial class Connection
 			{
 				if ( RoutesThroughHost )
 				{
-					System?.SendMulticast( [Id], Decode( data ), pending.Flags );
+					System?.SendMulticast( [Id], Decode( data ), pending.Flags, counted: true );
 					continue;
 				}
 

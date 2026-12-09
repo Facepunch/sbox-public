@@ -13,13 +13,13 @@ public partial class Scene : GameObject
 	static readonly ProfileScope CpuNetworkProbeChanges = new( "Networking.ProbeChanges" );
 	static readonly ProfileScope CpuNetworkSendSnapshots = new( "Networking.BuildAndSendSnapshots" );
 
-	[Obsolete( "Moved to ProjectSettings.Networking.UpdateRate" )]
+	[Obsolete( "The server sets the rate with the net_update_rate convar" )]
 	public float NetworkFrequency { get; set; }
 
 	/// <summary>
-	/// One divided by ProjectSettings.Networking.UpdateRate.
+	/// Seconds between network updates: one divided by the server's <c>net_update_rate</c>.
 	/// </summary>
-	public float NetworkRate => 1.0f / ProjectSettings.Networking.UpdateRate.Clamp( 1, 500 );
+	public float NetworkRate => 1.0f / Networking.UpdateRate;
 
 	internal readonly HashSet<NetworkObject> networkedObjects = new();
 	internal readonly List<NetworkObject> _dirtyNetworkObjects = new();
@@ -158,6 +158,7 @@ public partial class Scene : GameObject
 	internal SceneNetworkSystem SceneNetworkUpdate()
 	{
 		using var cpu = CpuNetworkUpdate.Start();
+		Networking.RefreshUpdateRate();
 		DrainWorkerThreadNetworkWakes();
 
 		_networkMapInstanceCache.Clear();

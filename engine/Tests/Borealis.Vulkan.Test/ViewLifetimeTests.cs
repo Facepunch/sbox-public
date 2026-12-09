@@ -44,6 +44,65 @@ public class ViewLifetimeTests : GpuTest
 	}
 
 	/// <summary>
+	/// A released view frees its set at once, without waiting for the GC: a grid of scene panels makes and drops a view per
+	/// cell as it scrolls, tens of MB each.
+	/// </summary>
+	[TestMethod]
+	public void ReleasedViewsFreeTheirVisibility()
+	{
+		using var backend = new BackendDevice( Device );
+		backend.BeginFrame();
+		var (buffers, textures) = (Device.Buffers.Count, Device.Textures.Count);
+
+		var view = new object();
+		MakeView( backend, view, TextureInfo.RenderTarget( 64, 32, Format.D32Float ) );
+		Assert.IsTrue( Device.Buffers.Count > buffers, "the view made buffers" );
+
+		backend.ReleaseView( view );
+		for ( int i = 0; i <= Device.FramesInFlight; i++ ) backend.BeginFrame();
+
+		Assert.AreEqual( 1, backend.VisibilityViewsFreed );
+		Assert.AreEqual( buffers, Device.Buffers.Count, "buffers back to before" );
+		Assert.AreEqual( textures, Device.Textures.Count, "textures back to before" );
+		Assert.IsNull( backend.VisibilityFor( view, TextureInfo.RenderTarget( 64, 32, Format.D32Float ) ), "a released view isn't made again" );
+		GC.KeepAlive( view );
+	}
+
+	/// <summary>A view released while a worker makes its set: the worker destroys what it made rather than keep it.</summary>
+	[TestMethod]
+	public void ViewReleasedWhileMadeAheadKeepsNothing()
+	{
+		using var backend = new BackendDevice( Device ) { AsyncModels = true };
+		backend.BeginFrame();
+		var (buffers, textures) = (Device.Buffers.Count, Device.Textures.Count);
+
+		using var making = new ManualResetEventSlim();
+		using var release = new ManualResetEventSlim();
+		backend.MakingVisibilityForTests = _ =>
+		{
+			making.Set();
+			release.Wait();
+		};
+
+		var view = new object();
+		var depth = TextureInfo.RenderTarget( 64, 32, Format.D32Float );
+		Assert.IsNull( backend.VisibilityFor( view, depth ), "made on a worker" );
+		Assert.IsTrue( making.Wait( 10_000 ), "the worker started" );
+
+		backend.ReleaseView( view );
+		release.Set();
+		for ( int i = 0; i < 5000 && backend.WorkItems.Running > 0; i++ ) Thread.Sleep( 1 );
+		backend.MakingVisibilityForTests = null;
+		for ( int i = 0; i <= Device.FramesInFlight; i++ ) backend.BeginFrame();
+
+		Assert.AreEqual( 0, backend.WorkItems.Running, "the worker finished" );
+		Assert.AreEqual( buffers, Device.Buffers.Count, "buffers back to before" );
+		Assert.AreEqual( textures, Device.Textures.Count, "textures back to before" );
+		Assert.IsNull( backend.VisibilityFor( view, depth ), "a released view isn't made again" );
+		GC.KeepAlive( view );
+	}
+
+	/// <summary>
 	/// A view's visibility set, prepass buffers and ids targets made with each of their allocations failing in turn, on the
 	/// frame's thread or a worker: what was made before the failure goes, so once the view is made again and dropped the
 	/// device holds what it did before.

@@ -18,11 +18,11 @@ internal partial class Project
 		sb.AppendLine( "" );
 
 		sb.AppendLine( $"	<PropertyGroup>" );
-		sb.AppendLine( $"		<TargetFramework>net10.0</TargetFramework>" );
+		sb.AppendLine( $"		<TargetFramework>net11.0</TargetFramework>" );
 		sb.AppendLine( $"		<GenerateDocumentationFile>true</GenerateDocumentationFile>" );
 		sb.AppendLine( $"		<AssemblyName>{ProjectName}</AssemblyName>" );
 		sb.AppendLine( $"		<PackageId>{ProjectName}</PackageId>" );
-		sb.AppendLine( $"		<LangVersion>14</LangVersion>" );
+		sb.AppendLine( $"		<LangVersion>15</LangVersion>" );
 		sb.AppendLine( $"		<NoWarn>{NoWarn}</NoWarn>" );
 		sb.AppendLine( $"		<WarningsAsErrors></WarningsAsErrors>" );
 		sb.AppendLine( $"		<TreatWarningsAsErrors>{TreatWarningsAsErrors}</TreatWarningsAsErrors>" );

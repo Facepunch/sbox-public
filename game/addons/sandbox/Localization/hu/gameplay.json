@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Létrehozás a világban",
     "spawner.duplication": "Másolat",
     "save.loading": "Mentés betöltése...",
-    "signal.link": "Összekapcsolás",
-    "signal.cancel_link": "Összekapcsolás megszakítása",
     "signal.linked": "Összekapcsolva: {source}: {output} → {target}: {input}",
     "signal.unlinked": "Szétkapcsolva: {source}: {output} → {target}: {input}",
     "server.limit.props": "Tárgyak korlátja játékosonként",

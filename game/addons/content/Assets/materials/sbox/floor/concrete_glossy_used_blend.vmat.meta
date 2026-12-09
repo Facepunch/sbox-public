@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Concrete Glossy Used blend",
       "Type": "material",
@@ -13,7 +13,6 @@
       "EditorReferences": null,
       "IsStandaloneOnly": false,
       "Metadata": {
-        "SingleAssetSource": "materials/sbox/floor/concrete_glossy_used_blend.vmat",
         "Summary": "",
         "Description": "",
         "Public": true

@@ -1,0 +1,28 @@
+{
+  "guid": "3af14109-0f4a-4a02-883f-aa61167f48cf",
+  "publish": {
+    "Enabled": false,
+    "ProjectConfig": {
+      "Title": "Shipping Container 2 Yellow",
+      "Type": "material",
+      "Org": "local",
+      "OrgTitle": null,
+      "Ident": "shippingcontainer2yellow",
+      "Schema": 0,
+      "IncludeSourceFiles": false,
+      "Resources": null,
+      "PublishUsedAssetsOnly": false,
+      "PackageReferences": null,
+      "EditorReferences": [],
+      "Mounts": null,
+      "IsStandaloneOnly": false,
+      "AI": {
+        "EnableMcpCommunication": true
+      },
+      "Metadata": {
+        "SingleAssetSource": "models/sbox/warehouse/shipping_container/materials/shipping_container_2_yellow.vmat"
+      }
+    },
+    "HammerAutoPackageReferences": null
+  }
+}

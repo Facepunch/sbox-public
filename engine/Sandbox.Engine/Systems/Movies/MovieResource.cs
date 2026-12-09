@@ -20,7 +20,7 @@ public interface IMovieResource
 	MovieClip? Compiled { get; set; }
 
 	/// <summary>
-	/// Editor-only data used to generate <see cref="Compiled"/>.
+	/// Authoring data used to generate <see cref="Compiled"/>.
 	/// </summary>
 	JsonNode? EditorData { get; set; }
 
@@ -31,7 +31,7 @@ public interface IMovieResource
 }
 
 /// <summary>
-/// An editor-only movie project that can be compiled into a <see cref="MovieClip"/>.
+/// An editable movie project that can be compiled into a <see cref="MovieClip"/>.
 /// </summary>
 public interface IMovieProject : IJsonPopulator
 {
@@ -65,6 +65,12 @@ public sealed class MovieResource : GameResource, IMovieResource
 	{
 		get => _editorData ??= _project?.Serialize();
 		set => _editorData = value;
+	}
+
+	protected override void OnJsonDeserialize( JsonObject node )
+	{
+		// Raw authoring JSON from an untrusted peer could be interpreted after the trust scope ends.
+		if ( Json.IsScriptDeserializationDisabled ) node.Remove( nameof( EditorData ) );
 	}
 
 	protected override void OnJsonSerialize( JsonObject node )
@@ -103,7 +109,7 @@ public sealed class MovieResource : GameResource, IMovieResource
 /// <summary>
 /// An <see cref="IMovieClip"/> embedded in a property.
 /// </summary>
-public sealed class EmbeddedMovieResource : IMovieResource
+public sealed class EmbeddedMovieResource : IMovieResource, IJsonOnDeserialized
 {
 	private MovieClip? _compiled;
 	private JsonNode? _editorData;
@@ -127,6 +133,12 @@ public sealed class EmbeddedMovieResource : IMovieResource
 	{
 		get => _editorData ??= _project?.Serialize();
 		set => _editorData = value;
+	}
+
+	void IJsonOnDeserialized.OnDeserialized()
+	{
+		// Raw authoring JSON from an untrusted peer could be interpreted after the trust scope ends.
+		if ( Json.IsScriptDeserializationDisabled ) _editorData = null;
 	}
 
 	[JsonInclude]

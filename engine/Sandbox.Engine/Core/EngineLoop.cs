@@ -254,10 +254,15 @@ internal static class EngineLoop
 			NativeResourceCache.Tick();
 			Game.Resources.PruneWeakIndex();
 		}
-		using ( CpuPreviews.Start() )
+
+		// Native skips OnClientOutput for console/headless apps; drain queued preview requests here instead.
+		if ( Application.IsHeadless )
 		{
-			ThumbnailRenderQueue.Shared.Tick();
-			Mounting.MountUtility.TickPreviewRenders();
+			using ( CpuPreviews.Start() )
+			{
+				Mounting.MountUtility.TickPreviewRenders();
+				ThumbnailRenderQueue.Shared.Tick();
+			}
 		}
 
 		//
@@ -361,11 +366,6 @@ internal static class EngineLoop
 		RunAsyncTasks();
 
 		//
-		// Update VR
-		//
-		VRSystem.FrameEnd();
-
-		//
 		// Run threaded stuff that needed to
 		// happen on the main thread
 		//
@@ -375,6 +375,11 @@ internal static class EngineLoop
 		// Trigger recompile of Project 
 		//
 		Project.Tick();
+
+		if ( Application.IsHeadless )
+		{
+			SceneWorld.RunEndOfFrameDeletes();
+		}
 
 		//
 		// Free anything that needs to be disposed of at end of frame, and render targets: once the render thread has drawn
@@ -493,6 +498,13 @@ internal static class EngineLoop
 
 		// Flush envmaps in their own view scope before we do any view rendering
 		Scene.RenderAllEnvmaps();
+
+		// Render queued thumbnails after JoinRenderThread so bitmap captures don't wait on the render thread
+		using ( CpuPreviews.Start() )
+		{
+			Mounting.MountUtility.TickPreviewRenders();
+			ThumbnailRenderQueue.Shared.Tick();
+		}
 
 		// UI windows own their own swap chains, they're not part of anyone's view
 		Sandbox.UI.PanelWindows.FrameAll();

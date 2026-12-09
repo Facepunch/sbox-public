@@ -1262,6 +1262,55 @@ public class ShadowCacheTests
 	}
 
 	/// <summary>
+	/// A texture camera keeps its own shadow casters when the following window camera filters them differently.
+	/// In particular, a UI workspace camera must not restrict the world camera's cascades to UI objects.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "render" )]
+	[DataRow( "exclude" )]
+	[DataRow( "subworld" )]
+	[DataRow( "capture" )]
+	public void TextureCameraKeepsCascadesWhenLeadFiltersDiffer( string difference )
+	{
+		var world = new RenderWorld();
+		var bodyTag = new StringToken( "body" ).Value;
+		var body = new MeshObject( null, new Transform( new Vector3( 100, 0, -20 ) ) )
+		{
+			LocalBounds = UnitBox,
+			Tags = [bodyTag],
+			HiddenInCaptures = true
+		};
+		world.Add( body );
+
+		var lead = LookingDownX();
+		var view = LookingDownX();
+		switch ( difference )
+		{
+			case "render": lead.RenderTags = [new StringToken( "ui" ).Value]; break;
+			case "exclude": lead.ExcludeTags = [bodyTag]; break;
+			case "subworld":
+				// Only the texture camera includes the caster's sub-world.
+				body.SubWorld = 1;
+				view.SubWorlds = 1;
+				break;
+			case "capture": lead.Capture = true; break;
+		}
+
+		view.Viewport = new Rect( 0, 0, 500, 500 );
+		view.CascadesFor = lead;
+		view.Update();
+
+		using var texture = new RenderSystem();
+		RenderHost.Current.NextFrame();
+		Prepare( texture, world, view );
+
+		var passes = texture.ShadowMaps.Passes.ToArray();
+		Assert.IsTrue( passes.Length > 0 );
+		Assert.IsTrue( passes.All( p => p.Root == view ), "cascades use the texture camera's caster filters" );
+		CollectionAssert.Contains( passes.SelectMany( p => p.Visible( texture.GetFeature<MeshRenderFeature>() ) ).ToArray(), body.Index );
+	}
+
+	/// <summary>
 	/// A camera's sub-worlds (another world drawn in its view, like gizmos) cast its shadows too, so a light seen by a camera
 	/// that draws one and a camera that doesn't keeps a map for each, and their cascades aren't shared.
 	/// </summary>

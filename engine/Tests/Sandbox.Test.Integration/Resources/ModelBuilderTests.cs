@@ -10,6 +10,37 @@ namespace ResourceTests;
 public class ModelBuilderTests
 {
 	[DataTestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void CollisionExclusionOnlyFiltersTheSelectedPair( bool exclude )
+	{
+		var builder = Model.Builder;
+		for ( int i = 0; i < 3; i++ )
+			builder.AddBody( 1 ).SetBindPose( new Transform( Vector3.Forward * (i * 10) ) ).AddSphere( new Sphere( Vector3.Zero, 2 ) );
+		if ( exclude ) builder.AddCollisionExclusion( 1, 0 );
+		var model = builder.Create();
+		var world = new PhysicsWorld();
+		try
+		{
+			world.Gravity = Vector3.Zero;
+			var group = world.SetupPhysicsFromModel( model, PhysicsMotionType.Dynamic );
+			for ( int i = 1; i < 3; i++ )
+			{
+				group.GetBody( i ).Position = Vector3.Forward * (i * 10);
+				group.GetBody( i ).BodyType = PhysicsBodyType.Static;
+			}
+			var moving = group.GetBody( 0 );
+			moving.Velocity = Vector3.Forward * 30;
+			for ( int i = 0; i < 120; i++ ) world.Step( 1f / 120 );
+			Assert.AreEqual( exclude ? 16f : 6f, moving.Position.x, 0.5f );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	[DataTestMethod]
 	[DataRow( 0 )]
 	[DataRow( 1 )]
 	[DataRow( 2 )]

@@ -338,6 +338,17 @@ public abstract partial class Connection : BytePack.ISerializer
 	public virtual ConnectionStats Stats => default;
 
 	/// <summary>
+	/// The Steam relay POP this connection goes through and the peer's data center, or null if it isn't a Steam connection.
+	/// </summary>
+	internal virtual string RelayRoute => null;
+
+	internal static string DescribeRelayRoute( string relay, string remote )
+	{
+		var route = string.IsNullOrEmpty( relay ) ? "direct" : relay;
+		return string.IsNullOrEmpty( remote ) ? route : $"{route} (peer near {remote})";
+	}
+
+	/// <summary>
 	/// Send a message to this connection.
 	/// </summary>
 	public void SendMessage<T>( T t )
@@ -400,7 +411,7 @@ public abstract partial class Connection : BytePack.ISerializer
 		}
 		if ( RelayFor( flags ) && (!HasPendingSends || (flags & NetFlags.Reliable) == 0) )
 		{
-			System?.SendMulticast( [Id], Decode( encoded.Span ), flags );
+			System?.SendMulticast( [Id], Decode( encoded.Span ), flags, counted: true );
 			return;
 		}
 		if ( HasPendingSends )
@@ -690,19 +701,13 @@ public abstract partial class Connection : BytePack.ISerializer
 		}
 
 		// Steam might take a sec to verify the inventory proof...
-		var deadline = global::System.DateTime.UtcNow.AddSeconds( 5 );
-		while ( result.IsPending() && global::System.DateTime.UtcNow < deadline )
-		{
-			await Task.Delay( 10 );
-		}
-
-		if ( !result.IsOk() )
+		if ( await Services.Inventory.ReadItemsAsync( result, global::System.TimeSpan.FromSeconds( 5 ) ) is not { } items )
 		{
 			Log.Warning( $"Connection {Name}: inventory result not OK after deserialization" );
 			return;
 		}
 
-		_verifiedInventoryItems = Services.Inventory.ReadItems( result ).Select( x => x.DefinitionId ).ToHashSet();
+		_verifiedInventoryItems = items.Select( x => x.DefinitionId ).ToHashSet();
 	}
 
 	/// <summary>

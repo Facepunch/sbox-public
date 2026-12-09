@@ -38,15 +38,13 @@
     "PerMapRanking": false,
     "LeaderboardType": "None",
     "CsProjName": "",
-    "StartupScene": "scenes/sandbox.scene",
     "ControlModes": {
       "Keyboard": true,
       "VR": false,
       "Gamepad": true
     },
     "LaunchMode": "Launcher",
-    "MapStartupScene": "scenes/sandbox.scene",
-    "DedicatedServerStartupScene": "scenes/sandbox.scene",
+    "StartupScene": "scenes/sandbox.scene",
     "SystemScene": "scenes/system.scene",
     "RecommendedMinPlayers": 1,
     "RecommendedMaxPlayers": 64,

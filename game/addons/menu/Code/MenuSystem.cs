@@ -22,8 +22,6 @@ public partial class MenuSystem : IMenuSystem
 
 	DevLayer Dev;
 
-	public Action<Package> OnPackageSelected { get; set; }
-
 	/// <summary>
 	/// Create the platform menu and its overlays on startup or menu reload.
 	/// </summary>

@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/warehouse/wooden_pallet/gibs/pallet_gib07.vmdl"
       }
     },
     "HammerAutoPackageReferences": null

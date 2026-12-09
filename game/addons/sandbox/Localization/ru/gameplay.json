@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Создать в мире",
     "spawner.duplication": "Дубликат",
     "save.loading": "Загрузка сохранения...",
-    "signal.link": "Связать",
-    "signal.cancel_link": "Отменить связывание",
     "signal.linked": "Связано {source}: {output} с {target}: {input}",
     "signal.unlinked": "Отсоединено {source}: {output} от {target}: {input}",
     "server.limit.props": "Максимум пропов на игрока",

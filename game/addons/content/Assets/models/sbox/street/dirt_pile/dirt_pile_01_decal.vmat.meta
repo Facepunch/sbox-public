@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Dirt Pile 01 Decal",
       "Type": "material",
@@ -12,7 +12,6 @@
       "PackageReferences": null,
       "EditorReferences": null,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/dirt_pile/dirt_pile_01_decal.vmat"
       }
     }
   },

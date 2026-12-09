@@ -27,6 +27,8 @@ public static unsafe class Performance
 		// GC pause time from this scope's elapsed (keeping per-system times accurate).
 		// -1 on non-main threads where attribution is unreliable.
 		internal long GcPauseTicksAtStart;
+		// How many scopes of the same timing were already open on this thread. Above zero, theirs covers this time.
+		internal int Depth;
 
 		public void Dispose()
 		{

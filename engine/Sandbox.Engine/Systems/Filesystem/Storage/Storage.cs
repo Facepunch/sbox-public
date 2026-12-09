@@ -17,6 +17,22 @@ public static partial class Storage
 	/// </summary>
 	internal static string GetWorkshopUrl( ulong id ) => FormattableString.Invariant( $"https://steamcommunity.com/sharedfiles/filedetails/?id={id}" );
 
+	const string WorkshopUriPrefix = "workshop://";
+
+	/// <summary>
+	/// A Workshop item's URI: <c>workshop://{id}</c>.
+	/// </summary>
+	internal static string GetWorkshopUri( ulong id ) => WorkshopUriPrefix + id;
+
+	/// <summary>
+	/// The item a <c>workshop://{id}</c> URI names.
+	/// </summary>
+	internal static bool TryParseWorkshopUri( string uri, out ulong id )
+	{
+		id = 0;
+		return uri?.StartsWith( WorkshopUriPrefix, StringComparison.Ordinal ) == true && ulong.TryParse( uri[WorkshopUriPrefix.Length..], out id ) && id != 0;
+	}
+
 	internal const int MaxPreviewBytes = 1024 * 1024;
 
 	/// <summary>

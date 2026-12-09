@@ -2853,7 +2853,6 @@ float3 ComputeShadowReceiverNormal(float3 vPositionWs){...}
 float3 ApplyShadowNormalOffset(float3 vPositionWs,float3 vNormalWs,float flTexelWorldSize,float flHardness){...}
 float ShadowNoise(float2 vScreenPos){...}
 float SampleShadowTent(ShadowPCFInput i,uint nAxisTaps){...}
-float SampleShadowTentCentre(ShadowPCFInput i){...}
 float SampleShadowPCF(ShadowPCFInput i){...}
 #endif
 == sbox/shared.slangh

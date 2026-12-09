@@ -1,6 +1,10 @@
 ﻿internal static class NetCore
 {
-	static string DefaultNativeDllPath => true switch
+	/// <summary>
+	/// The native dll folder relative to a game folder, e.g bin/win64/. <see cref="NativeDllPath"/> is made absolute once
+	/// interop initializes, so look for a game folder's native dlls with this instead.
+	/// </summary>
+	internal static string DefaultNativeDllPath => true switch
 	{
 		_ when OperatingSystem.IsWindows() => "bin/win64/",
 		_ when OperatingSystem.IsLinux() => "bin/linuxsteamrt64/",
@@ -36,6 +40,10 @@
 		// of the managed system to work with - since they can all assume CurrentDirectory is
 		// where you would expect it to be instead of in the fucking bin folder.
 		System.Environment.CurrentDirectory = gameFolder;
+
+		// NativeLibrary.TryLoad stopped resolving relative paths against the current directory in .NET 11.
+		if ( !System.IO.Path.IsPathRooted( NativeDllPath ) )
+			NativeDllPath = System.IO.Path.GetFullPath( System.IO.Path.Combine( gameFolder, NativeDllPath ) ) + System.IO.Path.DirectorySeparatorChar;
 
 		// engine is always initialized
 		Managed.SandboxEngine.NativeInterop.Initialize();

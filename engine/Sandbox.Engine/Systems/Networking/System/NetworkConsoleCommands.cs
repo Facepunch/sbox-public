@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using NativeEngine;
 using Sandbox.Engine;
 using Sandbox.Services;
@@ -138,6 +140,12 @@ internal static class NetworkConsoleCommands
 		Section( "Steam Relay" );
 		Field( "Availability", status );
 		Field( "Details", debugMsg );
+		var relays = Networking.System.ConnectionInfo.All.Values
+			.Select( x => Networking.System.FindConnection( x.ConnectionId )?.RelayRoute )
+			.Where( x => x is not null )
+			.Distinct()
+			.ToArray();
+		Field( "Relay POP", relays.Length > 0 ? string.Join( ", ", relays ) : "No connections" );
 
 		Section( "Socket Information" );
 		Field( "Network Id", Connection.Local.Id );
@@ -169,21 +177,165 @@ internal static class NetworkConsoleCommands
 			Field( "Address", connect.Address );
 			Field( "Time", connect.Time );
 			Field( "Latency", connect.Latency );
+			Field( "Relay POP", connect.RelayRoute ?? "N/A" );
 			Field( "Messages", $"{connect.MessagesSent} sent / {connect.MessagesRecieved} received" );
 		}
 
 		Section( "Player Info" );
 		var players = Networking.System.ConnectionInfo.All.Values.ToArray();
 		var nameWidth = Math.Max( 24, players.Select( x => x.Name?.Length ?? 0 ).DefaultIfEmpty( 0 ).Max() );
-		output.AppendLine( $"\t{"Name".PadRight( nameWidth )}  {"Steam Id",-17}  {"State",-24}  {"Connected For",-13}  Connection Id" );
+		output.AppendLine( $"\t{"Name".PadRight( nameWidth )}  {"Steam Id",-17}  {"State",-24}  {"Connected For",-13}  {"Connection Id",-36}  Relay POP" );
 		foreach ( var info in players )
 		{
 			var connectedMinutes = (long)Math.Max( 0, (DateTimeOffset.UtcNow - info.ConnectionTime).TotalMinutes );
-			output.AppendLine( $"\t{(info.Name ?? "").PadRight( nameWidth )}  {info.SteamId,-17}  {info.State,-24}  {connectedMinutes + "m",-13}  {info.ConnectionId}" );
+			var relay = Networking.System.FindConnection( info.ConnectionId )?.RelayRoute;
+			output.AppendLine( $"\t{(info.Name ?? "").PadRight( nameWidth )}  {info.SteamId,-17}  {info.State,-24}  {connectedMinutes + "m",-13}  {info.ConnectionId,-36}  {relay}" );
 		}
 		if ( players.Length == 0 ) output.AppendLine( "\tNone" );
 
 		Log.Info( output.ToString() );
+	}
+
+	[ConCmd( "net_dump_snapshot", ConVarFlags.Protected | ConVarFlags.Cheat, Help = "Write the snapshot a joining player would be sent to the data folder, with a size breakdown" )]
+	public static void DumpSnapshot()
+	{
+		var system = Networking.System;
+		if ( system?.GameSystem is not SceneNetworkSystem sceneSystem || !system.IsHost )
+		{
+			Log.Warning( "Host a game first, the snapshot comes from the host." );
+			return;
+		}
+
+		using var sceneScope = sceneSystem.PushScope();
+		var scene = Game.ActiveScene;
+
+		// No connection, so nothing is culled and no peer's state changes
+		var snapshot = SnapshotMsg.Create();
+		sceneSystem.GetSnapshot( null, ref snapshot );
+
+		var stream = ByteStream.Create( 1024 );
+		stream.Write( InternalMessageType.Packed );
+		system.Serialize( new InitialSnapshotResponse { Snapshot = snapshot }, ref stream );
+		var rawBytes = stream.Length;
+		var packet = Connection.EncodePacket( stream.ToSpan(), count: false );
+		var wireBytes = packet.Length;
+		packet.Release();
+		stream.Dispose();
+
+		var folder = $"snapshot_dump_{DateTime.Now:yyyyMMdd_HHmmss}";
+		FileSystem.Data.CreateDirectory( $"{folder}/objects" );
+		FileSystem.Data.WriteAllText( $"{folder}/scene.json", Indent( snapshot.SceneData ) );
+
+		var objects = new List<(string Name, Guid Id, int Json, int Blob, int Table)>();
+		foreach ( var create in snapshot.NetworkObjects.OfType<ObjectCreateMsg>() )
+		{
+			var name = scene.Directory.FindByGuid( create.Guid )?.Name ?? "Unknown";
+			objects.Add( (name, create.Guid, create.JsonData?.Length ?? 0, create.BlobData?.Length ?? 0, create.TableData?.Length ?? 0) );
+
+			var json = create.JsonData is null ? "" : Encoding.UTF8.GetString( create.JsonData );
+			var file = string.Concat( name.Select( c => char.IsLetterOrDigit( c ) ? c : '_' ) );
+			FileSystem.Data.WriteAllText( $"{folder}/objects/{objects.Count:D4}_{file}.json", Indent( json ) );
+		}
+
+		static string KB( long bytes ) => $"{bytes / 1024f:0.0} KB";
+		static int Total( (string Name, Guid Id, int Json, int Blob, int Table) o ) => o.Json + o.Blob + o.Table;
+
+		var sceneJsonBytes = Encoding.UTF8.GetByteCount( snapshot.SceneData ?? "" );
+
+		var output = new StringBuilder();
+		output.AppendLine( $"Join snapshot: {KB( wireBytes )} on the wire, {KB( rawBytes )} uncompressed" );
+		output.AppendLine( "Not culled: a joiner only gets the objects they can see, plus always transmit and snapshot objects." );
+		output.AppendLine();
+		output.AppendLine( $"{"Scene JSON",-72} {KB( sceneJsonBytes ),10}" );
+		output.AppendLine( $"{"Scene blobs",-72} {KB( snapshot.BlobData?.Length ?? 0 ),10}" );
+
+		var blobs = BlobDataSerializer.ParseFile( snapshot.BlobData );
+		var blobOwners = new Dictionary<Guid, string>();
+		if ( !string.IsNullOrEmpty( snapshot.SceneData ) )
+			FindBlobOwners( JsonNode.Parse( snapshot.SceneData ), null, null, "", blobOwners );
+		foreach ( var (id, data) in blobs.OrderByDescending( x => x.Value.Length ) )
+			output.AppendLine( $"\t{blobOwners.GetValueOrDefault( id, $"Unreferenced {id}" ),-64} {KB( data.Length ),10}" );
+
+		var systems = snapshot.GameObjectSystems
+			.Select( s => (Name: GlobalContext.Current.TypeLibrary.GetTypeByIdent( s.Type )?.Name ?? $"{s.Type:X8}",
+				Raw: (s.SnapshotData?.Length ?? 0) + (s.TableData?.Length ?? 0)) )
+			.Where( s => s.Raw > 0 )
+			.OrderByDescending( s => s.Raw )
+			.ToList();
+		output.AppendLine( $"{$"Systems ({systems.Count})",-72} {KB( systems.Sum( s => s.Raw ) ),10}" );
+		foreach ( var s in systems )
+			output.AppendLine( $"\t{s.Name,-64} {KB( s.Raw ),10}" );
+
+		output.AppendLine( $"{$"Network objects ({objects.Count})",-72} {KB( objects.Sum( Total ) ),10}" );
+		output.AppendLine( $"\t{"JSON",-64} {KB( objects.Sum( o => o.Json ) ),10}" );
+		output.AppendLine( $"\t{"Blobs",-64} {KB( objects.Sum( o => o.Blob ) ),10}" );
+		output.AppendLine( $"\t{"Tables",-64} {KB( objects.Sum( o => o.Table ) ),10}" );
+		output.AppendLine();
+		output.AppendLine( "By name:" );
+		foreach ( var group in objects.GroupBy( o => o.Name ).OrderByDescending( g => g.Sum( Total ) ).Take( 30 ) )
+			output.AppendLine( $"\t{$"{group.Key} ({group.Count()}x)",-64} {KB( group.Sum( Total ) ),10}" );
+
+		output.AppendLine();
+		output.AppendLine( "Largest:" );
+		foreach ( var o in objects.OrderByDescending( Total ).Take( 30 ) )
+			output.AppendLine( $"\t{$"{o.Name} {o.Id}",-64} {KB( Total( o ) ),10}" );
+
+		FileSystem.Data.WriteAllText( $"{folder}/summary.txt", output.ToString() );
+
+		Log.Info( output.ToString() );
+		Log.Info( $"Written to {FileSystem.Data.GetFullPath( folder )}" );
+	}
+
+	/// <summary>
+	/// Name the GameObject and component property behind each <c>$blob</c> reference in scene JSON.
+	/// </summary>
+	static void FindBlobOwners( JsonNode node, string gameObject, string component, string path, Dictionary<Guid, string> owners )
+	{
+		if ( node is JsonArray array )
+		{
+			for ( var i = 0; i < array.Count; i++ )
+				FindBlobOwners( array[i], gameObject, component, $"{path}[{i}]", owners );
+			return;
+		}
+
+		if ( node is not JsonObject obj )
+			return;
+
+		if ( obj["$blob"] is JsonValue blob && blob.TryGetValue<string>( out var blobId ) && Guid.TryParse( blobId, out var id ) )
+		{
+			owners.TryAdd( id, $"{gameObject} / {component}{path}" );
+			return;
+		}
+
+		if ( obj["__type"] is JsonValue type && type.TryGetValue<string>( out var typeName ) )
+		{
+			component = typeName;
+			path = "";
+		}
+		else if ( obj.ContainsKey( "Components" ) )
+		{
+			gameObject = obj["Name"] is JsonValue name && name.TryGetValue<string>( out var goName ) ? goName : "?";
+			component = null;
+			path = "";
+		}
+
+		foreach ( var (key, value) in obj )
+			FindBlobOwners( value, gameObject, component, $"{path}.{key}", owners );
+	}
+
+	static string Indent( string json )
+	{
+		if ( string.IsNullOrEmpty( json ) )
+			return "";
+
+		try
+		{
+			return JsonNode.Parse( json )?.ToJsonString( new JsonSerializerOptions { WriteIndented = true } ) ?? json;
+		}
+		catch ( JsonException )
+		{
+			return json;
+		}
 	}
 
 	[ConCmd( "disconnect", ConVarFlags.Protected )]

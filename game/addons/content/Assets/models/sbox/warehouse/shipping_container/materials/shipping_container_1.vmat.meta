@@ -1,0 +1,28 @@
+{
+  "guid": "1fd69755-7e57-41e3-ac8c-8b525446a377",
+  "publish": {
+    "Enabled": false,
+    "ProjectConfig": {
+      "Title": "Shipping Container 1",
+      "Type": "material",
+      "Org": "local",
+      "OrgTitle": null,
+      "Ident": "shippingcontainer1",
+      "Schema": 0,
+      "IncludeSourceFiles": false,
+      "Resources": null,
+      "PublishUsedAssetsOnly": false,
+      "PackageReferences": null,
+      "EditorReferences": [],
+      "Mounts": null,
+      "IsStandaloneOnly": false,
+      "AI": {
+        "EnableMcpCommunication": true
+      },
+      "Metadata": {
+        "SingleAssetSource": "models/sbox/warehouse/shipping_container/materials/shipping_container_1.vmat"
+      }
+    },
+    "HammerAutoPackageReferences": null
+  }
+}

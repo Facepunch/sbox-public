@@ -112,6 +112,11 @@ public partial class ProjectPublisher
 	}
 
 	/// <summary>
+	/// The workshop item ID kept from this project's last upload, or 0: a map's from its asset, anything else's from the project
+	/// </summary>
+	public static ulong GetSavedWorkshopItemId( Project project ) => SavedWorkshopItemId( project, project.ProjectSourceObject as Asset );
+
+	/// <summary>
 	/// The project's package as it's published on the backend, or null if it never has been. Not
 	/// <see cref="Package.FetchAsync(string, bool)"/>, which gives back the project's own local package.
 	/// </summary>

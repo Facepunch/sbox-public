@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "In de wereld aanmaken",
     "spawner.duplication": "Duplicatie",
     "save.loading": "Opgeslagen spel laden...",
-    "signal.link": "Verbinden",
-    "signal.cancel_link": "Verbinding annuleren",
     "signal.linked": "{source}: {output} verbonden met {target}: {input}",
     "signal.unlinked": "{source}: {output} losgekoppeld van {target}: {input}",
     "server.limit.props": "Maximumaantal objecten per speler",

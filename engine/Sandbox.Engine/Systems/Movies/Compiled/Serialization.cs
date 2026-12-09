@@ -293,24 +293,8 @@ file sealed class DeserializeHelper<T> : DeserializeHelper
 	}
 }
 
-[JsonConverter( typeof( CompiledPropertyBlockConverterFactory ) )]
+[JsonConverter( typeof( CompiledPropertyBlockConverter<> ) )]
 partial interface ICompiledPropertyBlock<T>;
-
-file sealed class CompiledPropertyBlockConverterFactory : JsonConverterFactory
-{
-	public override bool CanConvert( Type typeToConvert ) =>
-		typeToConvert.IsConstructedGenericType && typeToConvert.GetGenericTypeDefinition() == typeof( ICompiledPropertyBlock<> );
-
-	public override JsonConverter CreateConverter( Type typeToConvert, JsonSerializerOptions options )
-	{
-		var valueType = typeToConvert.GetGenericArguments()[0];
-
-		var converterType = typeof( CompiledPropertyBlockConverter<> )
-			.MakeGenericType( valueType );
-
-		return (JsonConverter)Activator.CreateInstance( converterType )!;
-	}
-}
 
 file sealed class CompiledPropertyBlockConverter<T> : JsonConverter<ICompiledPropertyBlock<T>>
 {

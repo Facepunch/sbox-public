@@ -1,4 +1,5 @@
-using Sandbox.Engine;
+﻿using Sandbox.Engine;
+using System.Threading;
 
 namespace Sandbox;
 
@@ -32,10 +33,11 @@ public static partial class Game
 	/// <returns>Whether the scene was changed successfully.</returns>
 	public static bool ChangeScene( SceneFile scene )
 	{
-		var loadOptions = new SceneLoadOptions();
-		loadOptions.SetScene( scene );
+		var options = new SceneLoadOptions();
+		if ( !options.SetScene( scene ) )
+			return false;
 
-		return ChangeScene( loadOptions );
+		return ChangeScene( options );
 	}
 
 	/// <summary>
@@ -43,14 +45,15 @@ public static partial class Game
 	/// the new scene (broadcast the scene change.) If we're in a networking
 	/// session, then only the host can change the scene.
 	/// </summary>
-	/// <param name="scenePath">The relative path to the scene to load.</param>
+	/// <param name="target">A path, or a Workshop item as <c>workshop://{id}</c>.</param>
 	/// <returns>Whether the scene was changed successfully.</returns>
-	public static bool ChangeScene( string scenePath )
+	public static bool ChangeScene( string target )
 	{
-		var loadOptions = new SceneLoadOptions();
-		loadOptions.SetScene( scenePath );
+		var options = new SceneLoadOptions();
+		if ( !options.SetScene( target ) )
+			return false;
 
-		return ChangeScene( loadOptions );
+		return ChangeScene( options );
 	}
 
 	/// <summary>
@@ -65,6 +68,19 @@ public static partial class Game
 		if ( !Networking.IsHost )
 			return false;
 
+		options.ShowLoadingScreen = true;
+
+		if ( !SyncContext.RunBlocking( options.ExistsAsync() ) )
+			return false;
+
+		Log.Info( $"Loading {options.Target}" );
+		SceneNetworkSystem.Instance?.LoadSceneBroadcast( options );
+
+		var scene = ActiveScene ??= new Scene();
+		scene.WantsSystemScene = true;
+
+		Task<bool> load;
+
 		// We don't want to send any networked messages to do with deletion or creation
 		// of GameObjects here. Because the client will destroy their scene locally
 		// anyway. This saves us sending a message for potentially 100s of objects.
@@ -72,14 +88,105 @@ public static partial class Game
 		{
 			using ( SceneNetworkSystem.SuppressDestroyMessages() )
 			{
-				if ( !ActiveScene.Load( options ) )
-					return false;
+				load = scene.LoadBlocking( options );
 			}
 		}
 
-		// Conna: We want to send a new snapshot to every client.
-		SceneNetworkSystem.Instance?.LoadSceneBroadcast( options );
+		// interrupted by another load, let that one take over
+		if ( load.IsCanceled ) return false;
+
+		if ( !load.Result )
+		{
+			Leave( $"Couldn't load {options.Target}" );
+			return false;
+		}
+
+		_ = FinishLoading();
 		return true;
+
+		// It finishes loading in the background - we can't play it if that fails
+		async Task FinishLoading()
+		{
+			await scene.WaitForLoading();
+			if ( scene.LoadingFailure is { } failure ) Leave( failure );
+		}
+	}
+
+	/// <summary>
+	/// Leave a game whose scene couldn't be loaded.
+	/// </summary>
+	static void Leave( string reason )
+	{
+		IGameInstanceDll.Current?.Disconnect( reason );
+		Networking.Disconnect();
+	}
+
+	/// <inheritdoc cref="ChangeScene(SceneFile)"/>
+	/// <param name="scene">The scene to change to</param>
+	/// <param name="token">Cancels the load</param>
+	public static async Task<bool> ChangeSceneAsync( SceneFile scene, CancellationToken token = default )
+	{
+		if ( !Networking.IsHost )
+			return false;
+
+		var options = new SceneLoadOptions();
+		options.SetScene( scene );
+
+		return await ChangeSceneAsync( options, token );
+	}
+
+	/// <inheritdoc cref="ChangeScene(string)"/>
+	/// <param name="target">A path, or a Workshop item as <c>workshop://{id}</c>.</param>
+	/// <param name="token">Cancels the load</param>
+	public static async Task<bool> ChangeSceneAsync( string target, CancellationToken token = default )
+	{
+		if ( !Networking.IsHost )
+			return false;
+
+		var options = new SceneLoadOptions();
+		options.SetScene( target );
+
+		return await ChangeSceneAsync( options, token );
+	}
+
+	/// <inheritdoc cref="ChangeScene(SceneLoadOptions)"/>
+	/// <param name="options">The <see cref="SceneLoadOptions"/> to use which also specifies which scene to load.</param>
+	/// <param name="token">Cancels the load</param>
+	public static async Task<bool> ChangeSceneAsync( SceneLoadOptions options, CancellationToken token = default )
+	{
+		if ( !Networking.IsHost )
+			return false;
+
+		options.ShowLoadingScreen = true;
+
+		if ( !await options.ExistsAsync() )
+			return false;
+
+		Log.Info( $"Loading {options.Target}" );
+		SceneNetworkSystem.Instance?.LoadSceneBroadcast( options );
+
+		var scene = ActiveScene ??= new Scene();
+		scene.WantsSystemScene = true;
+		try
+		{
+			// We don't want to send any networked messages to do with deletion or creation
+			// of GameObjects here. Because the client will destroy their scene locally anyway.
+			// saves us sending a message for potentially 100s of objects.
+			using var _ = SceneNetworkSystem.SuppressSpawnMessages();
+			using var __ = SceneNetworkSystem.SuppressDestroyMessages();
+
+			if ( await scene.LoadAsync( options, token ) )
+				return true;
+		}
+		catch ( OperationCanceledException )
+		{
+			// interrupted by another load, let that one take over - or cancelled
+			return false;
+		}
+
+		// actually failed
+		Leave( scene.LoadingFailure ?? $"Couldn't load {options.Target}" );
+		return false;
 	}
 
 	internal static void Render( SwapChainHandle_t swapChain )

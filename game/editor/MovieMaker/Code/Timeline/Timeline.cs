@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using Sandbox.MovieMaker;
 using Sandbox.UI;
 
@@ -621,7 +621,7 @@ public partial class Timeline : GraphicsView, ISnapSource
 				return;
 			}
 
-			var clip = resource.GetCompiled();
+			var clip = resource.GetCompiledFromSource();
 
 			_draggedTrack = Session.GetOrCreateTrack( resource );
 			_draggedBlock = _draggedTrack.AddBlock( (0d, clip.Duration), default, resource );

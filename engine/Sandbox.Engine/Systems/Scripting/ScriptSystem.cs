@@ -112,8 +112,8 @@ public sealed partial class ScriptSystem
 			ReuseUnchangedAssembly = true,
 			AllowAdditionalAssemblies = true,
 			CanReuseAssembly = CanReuseAssembly,
-			DeclarationAttributes = DeclarationAttributes,
-			DeclarationAttributesKey = declaration => DeclarationAttributesKey( declaration ),
+			SourceLocationAttribute = SourceLocationConstructor,
+			XmlSummaryAttribute = DescriptionConstructor,
 			FieldInitializerAttribute = typeof( Upgraders.InitializedByAttribute ).GetConstructor( [typeof( string )] ),
 			AssemblyChanged = ReplaceAssembly,
 			TypesAdded = AddTypes

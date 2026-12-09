@@ -317,19 +317,13 @@ public sealed partial class Dresser
 	}
 
 	/// <summary>
-	/// Removes clothing and restores the body's height, material group and bodygroups.
+	/// Removes clothing and restores the body's material group and bodygroups.
 	/// </summary>
 	private static void ResetClothing( SkinnedModelRenderer body )
 	{
 		//
 		// Start with defaults
 		//
-#pragma warning disable CS0618
-		if ( body.Animation.Graph is not null )
-			body.Animation.Parameters.Set( "scale_height", 1.0f, persist: true );
-		else
-			body.Set( "scale_height", 1.0f );
-#pragma warning restore CS0618
 		body.MaterialGroup = "default";
 		body.ClearMaterialOverrides();
 		body.BodyGroups = body.Model?.Parts.DefaultMask ?? 0;

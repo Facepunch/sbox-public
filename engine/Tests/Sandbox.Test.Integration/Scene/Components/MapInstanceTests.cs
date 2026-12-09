@@ -39,6 +39,40 @@ public class MapInstanceTests
 		return Sandbox.Tasks.SyncContext.RunBlocking( task.WaitAsync( TimeSpan.FromSeconds( 5 ) ) );
 	}
 
+	[TestMethod]
+	public void MapChangesOnlyRefreshRealtimeReflections()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		try
+		{
+			var map = scene.CreateObject().Components.Create<MapInstance>();
+			var baked = scene.CreateObject().Components.Create<EnvmapProbe>();
+			var custom = scene.CreateObject().Components.Create<EnvmapProbe>();
+			custom.Mode = EnvmapProbe.EnvmapProbeMode.CustomTexture;
+			var realtime = scene.CreateObject().Components.Create<EnvmapProbe>();
+			realtime.Mode = EnvmapProbe.EnvmapProbeMode.Realtime;
+
+			Assert.IsTrue( Load( map, "maps/error.vpk" ) );
+			Assert.IsFalse( baked.Dirty );
+			Assert.IsFalse( custom.Dirty );
+			Assert.IsTrue( realtime.Dirty );
+
+			realtime.Dirty = false;
+			map.UnloadMap();
+			Assert.IsFalse( baked.Dirty );
+			Assert.IsFalse( custom.Dirty );
+			Assert.IsTrue( realtime.Dirty );
+
+			realtime.Mode = EnvmapProbe.EnvmapProbeMode.CustomTexture;
+			Assert.IsFalse( realtime.Dirty );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
 	/// <summary>
 	/// A map component accepts either Hammer extension, honors a launch override, and falls back to
 	/// its configured map when the override cannot load. Only a loaded world belongs in a snapshot.
@@ -133,6 +167,36 @@ public class MapInstanceTests
 		go.Destroy();
 		scene.ProcessDeletes();
 		Assert.AreEqual( 0, SubscriptionCount( instance ) );
+
+		scene.Destroy();
+	}
+
+	static void OnLoad( MapInstance instance )
+	{
+		var method = typeof( MapInstance ).GetMethod( "OnLoad", BindingFlags.NonPublic | BindingFlags.Instance, [typeof( LoadingContext )] );
+		var task = (Task)method.Invoke( instance, [new LoadingContext()] );
+
+		Sandbox.Tasks.SyncContext.RunBlocking( Task.WhenAny( task, Task.Delay( TimeSpan.FromSeconds( 5 ) ) ) );
+		Assert.IsTrue( task.IsCompleted, "The map never finished loading" );
+
+		// its own exception, not wrapped
+		task.GetAwaiter().GetResult();
+	}
+
+	/// <summary>
+	/// We can't play without the map - a map that doesn't load fails the scene's load.
+	/// </summary>
+	[TestMethod]
+	public void MissingMapFailsTheLoad()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var instance = scene.CreateObject().Components.Create<MapInstance>();
+		instance.MapName = "maps/does_not_exist.scene";
+
+		var exception = Assert.ThrowsException<Component.SceneLoadException>( () => OnLoad( instance ) );
+		Assert.AreEqual( "Failed to load map: maps/does_not_exist.scene", exception.Message );
 
 		scene.Destroy();
 	}

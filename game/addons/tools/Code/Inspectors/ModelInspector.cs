@@ -161,10 +161,13 @@ public class ModelInspector : Widget, IAssetInspector
 	{
 		var layout = _infoGroup.Container.Layout;
 
-		layout.Add( new InfoRow( null, "scatter_plot", "Vertices", FormatNumber( meshInfo.TotalVertices ) ) );
-		layout.Add( new InfoRow( null, "change_history", "Triangles", FormatNumber( meshInfo.TotalTriangles ) ) );
-		layout.Add( new InfoRow( null, "view_in_ar", "Meshes", FormatNumber( model.MeshCount ) ) );
-		layout.Add( new InfoRow( null, "brush", "Draw Calls", FormatNumber( meshInfo.TotalDrawCalls ) ) );
+		// What draws at LOD 0, not every LOD summed
+		var lod0 = meshInfo.Meshes.Where( m => m.LodMask == 0 || (m.LodMask & 1) != 0 ).ToList();
+
+		layout.Add( new InfoRow( null, "scatter_plot", "Vertices", FormatNumber( lod0.Sum( m => m.Vertices ) ) ) );
+		layout.Add( new InfoRow( null, "change_history", "Triangles", FormatNumber( lod0.Sum( m => m.Triangles ) ) ) );
+		layout.Add( new InfoRow( null, "view_in_ar", "Meshes", FormatNumber( lod0.Count ) ) );
+		layout.Add( new InfoRow( null, "brush", "Draw Calls", FormatNumber( lod0.Sum( m => m.DrawCalls.Length ) ) ) );
 		layout.Add( new InfoRow( null, "palette", "Materials", FormatNumber( model.Materials.Length ) ) );
 
 		var size = model.RenderBounds.Size;

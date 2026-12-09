@@ -496,7 +496,8 @@ public sealed partial class Clothing : GameResource
 			Mouth,
 			Chest,
 			Wrist,
-			Ear
+			Ear,
+			Back
 		}
 	}
 

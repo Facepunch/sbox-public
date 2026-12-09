@@ -99,6 +99,7 @@ internal sealed partial class BackendContext
 			else Transition( texture, ImageLayout.ShaderRead );
 		}
 
+		BindViewSet( List );
 		drawer.Dispatch( List, variant, attributes, x, y, z );
 		recording.Pipeline = default;
 		recording.Binder = null;

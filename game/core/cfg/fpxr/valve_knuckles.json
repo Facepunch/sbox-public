@@ -1,5 +1,5 @@
 {
-  "profile": "/interaction_profiles/valve/knuckles",
+  "profile": "/interaction_profiles/valve/index_controller",
   "actions": [
     {
       "name": "grip",
@@ -29,7 +29,7 @@
       "name": "button_b",
       "localized_name": "Button B",
       "type": "boolean",
-      "paths": "/input/b/click"
+      "path": "/input/b/click"
     },
     {
       "name": "joystick_button",
@@ -41,10 +41,7 @@
       "name": "menu",
       "localized_name": "Menu",
       "type": "boolean",
-      "paths": {
-        "/user/hand/left": "/input/menu/click",
-        "/user/hand/right": "/input/system/click"
-      }
+      "path": "/input/system/click"
     },
     {
       "name": "hand_pose",

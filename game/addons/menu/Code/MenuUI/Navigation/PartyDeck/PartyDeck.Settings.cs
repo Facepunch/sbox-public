@@ -74,7 +74,6 @@ public partial class PartyDeck
 		var draft = Draft;
 		SettingsOpen = true;
 		SettingsError = null;
-		Window?.Restore();
 		StateHasChanged();
 
 		if ( createImmediately )

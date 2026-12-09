@@ -54,29 +54,9 @@ public sealed partial class ScriptSystem
 		}
 	}
 
-	/// <summary>
-	/// Includes mapped source coordinates so changing a line directive refreshes published navigation metadata.
-	/// </summary>
-	private static (string Path, int Line, string Summary) DeclarationAttributesKey( Breen.ScriptDeclarationMetadata declaration ) =>
-		(declaration.MappedFilePath, declaration.MappedLine, declaration.Summary);
-
-	/// <summary>
-	/// Emits source navigation and documentation into the same CLR metadata as authored attributes.
-	/// </summary>
-	private static void DeclarationAttributes( Breen.ScriptDeclarationMetadata declaration, Breen.ScriptAttributeWriter writer )
-	{
-		if ( !declaration.AttributeNames.Any( name => name is "Sandbox.Internal.SourceLocation" or "Sandbox.Internal.SourceLocationAttribute" ) )
-		{
-			writer.Write( SourceLocationConstructor, declaration.MappedFilePath, declaration.MappedLine );
-		}
-
-		if ( declaration.Summary is { } summary && !declaration.AttributeNames.Any( name => name is "Description" or "DescriptionAttribute"
-			or "Sandbox.Description" or "Sandbox.DescriptionAttribute" ) )
-		{
-			writer.Write( DescriptionConstructor, summary );
-		}
-	}
-
+	// Results belong to the original Type. Migrating keys can collide with an already cached
+	// incoming type and preserve stale attribute metadata across assembly generations.
+	[SkipHotload]
 	private static readonly ConditionalWeakTable<Type, object> CodeGeneratorAttributeCache = new();
 	private static readonly object BoxedTrue = true;
 	private static readonly object BoxedFalse = false;

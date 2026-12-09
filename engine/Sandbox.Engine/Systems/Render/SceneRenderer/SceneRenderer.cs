@@ -232,14 +232,14 @@ internal static class SceneRenderer
 	internal static Task WaitForPendingShadersAsync( System.Threading.CancellationToken cancellation = default )
 		=> Current.WaitForPendingShadersAsync( cancellation );
 
-	[ThreadStatic] static BitmapRenderScope currentBitmapScope;
+	static readonly System.Threading.AsyncLocal<BitmapRenderScope> currentBitmapScope = new();
 
-	/// <summary>Active non-blocking bitmap render scope on this thread, if any.</summary>
-	internal static BitmapRenderScope CurrentBitmapScope => currentBitmapScope;
+	/// <summary>Active non-blocking bitmap render scope in this execution context, if any.</summary>
+	internal static BitmapRenderScope CurrentBitmapScope => currentBitmapScope.Value;
 
 	/// <summary>
-	/// Keep cold custom shader compiles off the main thread during <c>RenderToBitmap</c> calls on this thread and track
-	/// whether any draw was skipped or fell back to a compiling stand-in (<see cref="BitmapRenderScope.Incomplete"/>).
+	/// Keep cold custom shader compiles off the main thread during <c>RenderToBitmap</c> calls in this execution context
+	/// and track whether any draw was skipped or fell back to a compiling stand-in (<see cref="BitmapRenderScope.Incomplete"/>).
 	/// </summary>
 	internal static BitmapRenderScope BeginNonBlockingBitmapRender() => new( waitForShaders: false );
 
@@ -254,15 +254,15 @@ internal static class SceneRenderer
 		internal BitmapRenderScope( bool waitForShaders )
 		{
 			WaitForShaders = waitForShaders;
-			previous = currentBitmapScope;
-			currentBitmapScope = this;
+			previous = currentBitmapScope.Value;
+			currentBitmapScope.Value = this;
 		}
 
 		public void Dispose()
 		{
 			if ( disposed ) return;
 			disposed = true;
-			currentBitmapScope = previous;
+			currentBitmapScope.Value = previous;
 		}
 	}
 

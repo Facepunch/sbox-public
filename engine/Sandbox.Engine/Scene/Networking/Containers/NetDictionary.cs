@@ -58,6 +58,18 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 	private readonly ObservableDictionary<TKey, TValue> _dictionary = new();
 	private readonly List<Change> _changes = new();
 
+	private int _readDepth;
+	private bool _applyingNetworkChange;
+	private bool _changedDuringRead;
+	private bool _readInvalidated;
+	private bool _needsReset;
+	// A completed read's replacement must remain flushable during a later additive read.
+	private bool _inheritedReset;
+	// Compared with invocation-local checkpoints; later reads never inherit an old suppression flag.
+	private ulong _replacementWriteSerial;
+	// Later input must update a replacement already sent during this active read.
+	private bool _replacementWrittenDuringRead;
+
 	bool ICollection<KeyValuePair<TKey, TValue>>.IsReadOnly => false;
 	bool IDictionary.IsReadOnly => false;
 	bool IDictionary.IsFixedSize => false;
@@ -82,6 +94,10 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 
 	public void Dispose()
 	{
+		_readInvalidated |= _readDepth > 0;
+		_needsReset = false;
+		_inheritedReset = false;
+		_replacementWrittenDuringRead = false;
 		_changes.Clear();
 	}
 
@@ -90,7 +106,8 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 	/// </summary>
 	void ICollection.CopyTo( Array array, int index )
 	{
-		(_dictionary as ICollection).CopyTo( array, index );
+		// ObservableDictionary isn't an ICollection: copy as a Dictionary does, to pairs, entries or objects
+		((ICollection)new Dictionary<TKey, TValue>( _dictionary )).CopyTo( array, index );
 	}
 
 	/// <summary>
@@ -234,7 +251,18 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 	/// </summary>
 	IDictionaryEnumerator IDictionary.GetEnumerator()
 	{
-		return ((IDictionary)_dictionary).GetEnumerator();
+		// ObservableDictionary is only a generic dictionary
+		return new DictionaryEnumerator( _dictionary.GetEnumerator() );
+	}
+
+	sealed class DictionaryEnumerator( IEnumerator<KeyValuePair<TKey, TValue>> pairs ) : IDictionaryEnumerator
+	{
+		public DictionaryEntry Entry => new( pairs.Current.Key, pairs.Current.Value );
+		public object Key => pairs.Current.Key;
+		public object Value => pairs.Current.Value;
+		public object Current => Entry;
+		public bool MoveNext() => pairs.MoveNext();
+		public void Reset() => pairs.Reset();
 	}
 
 	/// <summary>
@@ -257,30 +285,57 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 
 	void INetworkProperty.Init( int slot, INetworkProxy parent )
 	{
+		if ( _readDepth > 0 && !ReferenceEquals( Parent, parent ) )
+		{
+			_readInvalidated = true;
+			_needsReset = false;
+			_inheritedReset = false;
+			_replacementWrittenDuringRead = false;
+			_changes.Clear();
+		}
 		Parent = parent;
 	}
 
 	/// <summary>
 	/// Do we have any pending changes?
 	/// </summary>
-	bool INetworkSerializer.HasChanges => _changes.Count > 0;
+	bool INetworkSerializer.HasChanges => _inheritedReset || _needsReset || _changes.Count > 0;
 
 	/// <summary>
 	/// Write any changed items to a <see cref="ByteStream"/>.
 	/// </summary>
 	void INetworkSerializer.WriteChanged( ref ByteStream data )
 	{
+		// A previous read's replacement is already owed, even if a later callback transfers
+		// control. Otherwise keep this read's own deltas until its incoming value finishes.
+		if ( _inheritedReset || (_needsReset && _readDepth == 0) )
+		{
+			_changes.Clear();
+			AddResetChange();
+		}
+		_needsReset = false;
+		_inheritedReset = false;
+
 		try
 		{
 			// We are sending changes, not a full update. This flag indicates that.
 			data.Write( false );
 			data.Write( _changes.Count );
+			var wroteReset = false;
 
 			foreach ( var change in _changes )
 			{
 				data.Write( change.Type );
+				wroteReset |= change.Type == NotifyCollectionChangedAction.Reset;
 				WriteValue( change.Key, ref data );
 				WriteValue( change.Value, ref data );
+			}
+
+			// A complete outgoing replacement supersedes older input once this peer loses control.
+			if ( _readDepth > 0 && wroteReset )
+			{
+				_replacementWriteSerial = unchecked(_replacementWriteSerial + 1);
+				_replacementWrittenDuringRead = true;
 			}
 		}
 		catch ( Exception e )
@@ -296,22 +351,49 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 	/// </summary>
 	void INetworkSerializer.Read( ref ByteStream data )
 	{
+		var replacementWriteSerial = _replacementWriteSerial;
+		if ( _readDepth++ == 0 )
+		{
+			_changes.Clear();
+			// Additive updates do not supersede a completed read's pending replacement.
+			// An incoming full value or Reset clears it in ResetFromNetwork instead.
+			_changedDuringRead = _inheritedReset = _needsReset && CanWriteChanges();
+			_needsReset = false;
+			_readInvalidated = false;
+			_replacementWrittenDuringRead = false;
+		}
+
+		var wasApplying = _applyingNetworkChange;
+		_applyingNetworkChange = true;
 		try
 		{
 			var isFullUpdate = data.Read<bool>();
 
 			if ( isFullUpdate )
-				ReadAll( ref data );
+				ReadAll( ref data, replacementWriteSerial );
 			else
-				ReadChanged( ref data );
+				ReadChanged( ref data, replacementWriteSerial );
 		}
 		catch ( Exception e )
 		{
+			_readInvalidated = true;
+			_inheritedReset = false;
+			_replacementWrittenDuringRead = false;
 			Log.Warning( e, $"Error when reading NetDictionary - {e.Message}" );
 		}
-
-		// Clear changes whenever we read data. We don't want to keep local changes.
-		_changes.Clear();
+		finally
+		{
+			_applyingNetworkChange = wasApplying;
+			if ( --_readDepth == 0 )
+			{
+				_changes.Clear();
+				_inheritedReset = false;
+				_replacementWrittenDuringRead = false;
+				_needsReset = !_readInvalidated && _changedDuringRead && CanWriteChanges();
+				if ( _needsReset && Parent is INetworkWakeable networkWakeable )
+					networkWakeable.MarkDirty();
+			}
+		}
 	}
 
 	/// <summary>
@@ -340,9 +422,9 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 	/// <summary>
 	/// Read all changes in the dictionary as if we're building it for the first time.
 	/// </summary>
-	private void ReadAll( ref ByteStream data )
+	private void ReadAll( ref ByteStream data, ulong replacementWriteSerial )
 	{
-		_dictionary.Clear();
+		ResetFromNetwork();
 
 		var count = data.Read<int>();
 
@@ -350,6 +432,7 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 		{
 			var key = ReadValue<TKey>( ref data );
 			var value = ReadValue<TValue>( ref data );
+			if ( ShouldDiscardReadTail( replacementWriteSerial ) ) continue;
 
 			if ( key is null ) continue;
 
@@ -360,7 +443,7 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 	/// <summary>
 	/// Read any changed items from a <see cref="ByteStream"/>.
 	/// </summary>
-	private void ReadChanged( ref ByteStream data )
+	private void ReadChanged( ref ByteStream data, ulong replacementWriteSerial )
 	{
 		var count = data.Read<int>();
 
@@ -369,10 +452,11 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 			var type = data.Read<NotifyCollectionChangedAction>();
 			var key = ReadValue<TKey>( ref data );
 			var value = ReadValue<TValue>( ref data );
+			if ( ShouldDiscardReadTail( replacementWriteSerial ) ) continue;
 
 			if ( type == NotifyCollectionChangedAction.Reset )
 			{
-				_dictionary.Clear();
+				ResetFromNetwork();
 			}
 			else if ( key is null )
 			{
@@ -380,7 +464,7 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 			}
 			else if ( type == NotifyCollectionChangedAction.Add )
 			{
-				_dictionary.Add( key, value );
+				_dictionary[key] = value;
 			}
 			else if ( type == NotifyCollectionChangedAction.Remove )
 			{
@@ -391,6 +475,22 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 				_dictionary[key] = value;
 			}
 		}
+	}
+
+	// Values must be decoded before this check so following reliable fields remain aligned.
+	private bool ShouldDiscardReadTail( ulong replacementWriteSerial ) =>
+		_replacementWriteSerial != replacementWriteSerial && !CanWriteChanges();
+
+	private void ResetFromNetwork()
+	{
+		// This incoming replacement supersedes earlier callback edits. A callback
+		// invoked by Clear can establish a new obligation for the replacement.
+		_changes.Clear();
+		_needsReset = false;
+		_inheritedReset = false;
+		_replacementWrittenDuringRead = false;
+		_changedDuringRead = false;
+		_dictionary.Clear();
 	}
 
 	private void OnCollectionChanged( object sender, NotifyCollectionChangedEventArgs e )
@@ -416,16 +516,48 @@ public sealed class NetDictionary<TKey, TValue> : INetworkSerializer, INetworkRe
 
 		// Record this mutation before callbacks can enqueue another one.
 		RecordChange( e );
-		OnChanged?.InvokeWithWarning( changeEvent );
+		var wasApplying = _applyingNetworkChange;
+		_applyingNetworkChange = false;
+		try
+		{
+			OnChanged?.InvokeWithWarning( changeEvent );
+		}
+		finally
+		{
+			_applyingNetworkChange = wasApplying;
+		}
 	}
 
 	private void RecordChange( NotifyCollectionChangedEventArgs e )
 	{
+		if ( _readDepth > 0 && _readInvalidated )
+			return;
+
+		if ( _applyingNetworkChange )
+		{
+			// A callback can flush a replacement without giving up ownership. Keep later
+			// applied input flushable before another callback transfers control.
+			if ( _replacementWrittenDuringRead && CanWriteChanges() )
+				_changedDuringRead = _inheritedReset = true;
+			return;
+		}
+
 		if ( !CanWriteChanges() )
 			return;
 
+		if ( _readDepth > 0 )
+		{
+			_changedDuringRead = true;
+			_needsReset = true;
+		}
+
 		if ( Parent is INetworkWakeable networkWakeable )
 			networkWakeable.MarkDirty();
+
+		// Indexed deltas are relative to an intermediate incoming state. A single
+		// replacement, materialized when written, describes the eventual contents.
+		if ( _needsReset && _readDepth == 0 )
+			return;
 
 		if ( e.Action == NotifyCollectionChangedAction.Add )
 		{

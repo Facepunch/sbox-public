@@ -34,6 +34,10 @@ public class CompilerOutput
 	/// </summary>
 	public CodeArchive Archive { get; internal set; }
 
+	byte[] archiveBytes;
+	internal byte[] GetArchiveBytes() => archiveBytes ??= Archive.Serialize();
+	internal string CacheKey { get; set; }
+
 	/// <summary>
 	/// The [assembly].xml contents for this build
 	/// </summary>

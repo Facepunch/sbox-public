@@ -11,6 +11,46 @@
 		font-weight: 500;
 		color: $ui-text-label;
 
+		VectorControl
+		{
+			gap: 6px;
+
+			> NumberEntry
+			{
+				height: 34px;
+				padding: 0;
+				align-items: center;
+				background-color: $ui-control-bg;
+				border: 1px solid $ui-field-border;
+				border-radius: $ui-menu-radius;
+				overflow: hidden;
+
+				> .prefix-label
+				{
+					width: 22px;
+					margin: 0;
+					text-align: center;
+					background-color: transparent;
+					color: $ui-text-label;
+					border-right: 1px solid $ui-separator;
+					opacity: 1;
+				}
+
+				> .content-label
+				{
+					flex-grow: 1;
+					min-width: 0;
+					padding: 0 4px;
+					text-align: center;
+				}
+
+				&:focus
+				{
+					border-color: $ui-blue;
+				}
+			}
+		}
+
 		.switchcontrol
 		{
 			@include ui-switch;
@@ -246,7 +286,7 @@
 					@include ui-heading-text;
 				}
 
-				.header-button
+				.header-method
 				{
 					margin-left: auto;
 				}

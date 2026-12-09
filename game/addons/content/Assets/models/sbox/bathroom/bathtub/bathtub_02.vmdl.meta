@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/bathroom/bathtub/bathtub_02.vmdl"
       }
     },
     "HammerAutoPackageReferences": null

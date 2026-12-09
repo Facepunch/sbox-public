@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/mp5/materials/v_mp5_railmount.vmat"
       }
     }
   }

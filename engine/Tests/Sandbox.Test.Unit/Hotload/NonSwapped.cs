@@ -83,6 +83,60 @@ public class NonSwappedTest : HotloadFixtureTestBase
 		}
 	}
 
+	private static class SuspendedRuntimeAsyncRoots
+	{
+		public static object[] Values;
+	}
+
+	/// <summary>A stream whose reads never complete, leaving a reader suspended.</summary>
+	private sealed class PendingStream : System.IO.Stream
+	{
+		private readonly TaskCompletionSource<int> _never = new();
+		public override bool CanRead => true;
+		public override bool CanSeek => false;
+		public override bool CanWrite => false;
+		public override long Length => 0;
+		public override long Position { get; set; }
+		public override void Flush() { }
+		public override int Read( byte[] buffer, int offset, int count ) => throw new NotSupportedException();
+		public override Task<int> ReadAsync( byte[] buffer, int offset, int count, CancellationToken token ) => _never.Task;
+		public override ValueTask<int> ReadAsync( Memory<byte> buffer, CancellationToken token = default ) => new( _never.Task );
+		public override long Seek( long offset, System.IO.SeekOrigin origin ) => throw new NotSupportedException();
+		public override void SetLength( long value ) => throw new NotSupportedException();
+		public override void Write( byte[] buffer, int offset, int count ) => throw new NotSupportedException();
+	}
+
+	/// <summary>
+	/// A suspended runtime-async method in the BCL (here <see cref="System.IO.Stream.CopyToAsync(System.IO.Stream)"/>)
+	/// keeps its state in runtime-generated continuations, whose GetType() throws. Hotload passes over them.
+	/// </summary>
+	[TestMethod]
+	public async Task SuspendedRuntimeAsyncContinuations()
+	{
+		using var fixture = await CreateFixtureAsync(
+			"""
+			public class SuspendedRuntimeAsyncContinuations : IHotloadTestFixture;
+			""" );
+
+		using var source = new PendingStream();
+
+		try
+		{
+			var suspended = source.CopyToAsync( System.IO.Stream.Null );
+			Assert.IsFalse( suspended.IsCompleted );
+			SuspendedRuntimeAsyncRoots.Values = [fixture.OldInstance, suspended];
+
+			await fixture.HotloadAsync( configure: x => WatchStatics( x, typeof( SuspendedRuntimeAsyncRoots ) ) );
+
+			Assert.AreSame( fixture.Instance, SuspendedRuntimeAsyncRoots.Values[0] );
+			Assert.AreSame( suspended, SuspendedRuntimeAsyncRoots.Values[1] );
+		}
+		finally
+		{
+			SuspendedRuntimeAsyncRoots.Values = null;
+		}
+	}
+
 	/// <summary>
 	/// State declared by a non-swapped base type moves to the replacement. Something hotload can't see into may still
 	/// hold the old instance, and it must not be left as a second owner.

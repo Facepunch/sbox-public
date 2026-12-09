@@ -1,7 +1,7 @@
 {
   "guid": "0b5454e8-25da-443b-a2b1-0e96af7254ab",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "big_button",
       "Type": "model",
@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/big_button/big_button.vmdl"
       }
     },
     "HammerAutoPackageReferences": null

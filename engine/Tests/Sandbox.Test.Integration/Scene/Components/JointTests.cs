@@ -1194,7 +1194,7 @@ public class PhysicsJointTest
 
 	/// <summary>
 	/// PhysicsFilter disables collision between its body and the target: a falling box
-	/// filtered against the floor drops straight through it while an unfiltered control
+	/// filtered against the floor drops straight through it while a collision-enabled control
 	/// box comes to rest on top.
 	/// </summary>
 	[TestMethod]
@@ -1209,14 +1209,19 @@ public class PhysicsJointTest
 		floorBox.Scale = new Vector3( 1000, 1000, 20 );
 		floorBox.Static = true;
 
-		var (filtered, _) = CreateDynamicBox( scene, new Vector3( 0, 0, 30 ), gravity: true );
+		var (filtered, filteredBody) = CreateDynamicBox( scene, new Vector3( 0, 0, 30 ), gravity: true );
 		var (control, _) = CreateDynamicBox( scene, new Vector3( 200, 0, 30 ), gravity: true );
+		var allowCollision = control.Components.Create<PhysicsFilter>();
+		allowCollision.Body = floor;
+		allowCollision.EnableCollision = true;
 
 		var filter = filtered.Components.Create<PhysicsFilter>();
 		filter.Body = floor;
 
 		for ( int i = 0; i < 30; i++ ) scene.GameTick();
 
+		Assert.IsFalse( filteredBody.Joints.Contains( filter ) );
+		Assert.IsFalse( floorBox.Joints.Contains( filter ) );
 		Assert.IsTrue( filtered.WorldPosition.z < -100f, $"the filtered box should fall through the floor: {filtered.WorldPosition}" );
 		Assert.IsTrue( control.WorldPosition.z > 0f, $"the control box should rest on the floor: {control.WorldPosition}" );
 		Assert.IsTrue( control.WorldPosition.z < 20f, $"the control box should rest on the floor: {control.WorldPosition}" );

@@ -70,9 +70,18 @@ internal static class Bootstrap
 		Application.Initialize( appDict.IsDedicatedServer(), appDict.IsConsoleApp(), appDict.IsInToolsMode(), appDict.IsInTestMode(), EngineGlobal.IsRetail() );
 		InitFileSystem( rootFolder ?? EngineGlobal.GetGameRootFolder() );
 		DLLImportResolver.SetupResolvers();
+		Compiler.Profile = OpenCompilerScope;
 
 		if ( startupTimestamp != 0 && Api.Events.Enabled && !Application.IsEditor && !Application.IsHeadless && !Application.IsDedicatedServer && !Application.IsBenchmark && !Application.IsUnitTest )
 			StartupMenu = new StartupMenuTiming();
+	}
+
+	static DisposeAction OpenCompilerScope( string name, string file, int line )
+	{
+		if ( !Sandbox.Diagnostics.Profiler.ScopesActive ) return default;
+		return EndOnDispose( new ProfileScope( name, file, line ).BeginToken() );
+
+		static DisposeAction EndOnDispose( ulong token ) => new( () => ProfileScope.End( token ) );
 	}
 
 	static Task preparedTypeLibraries;
@@ -196,9 +205,9 @@ internal static class Bootstrap
 			foreach ( var (name, now) in Borealis.Source2.Shaders.ShaderAliases.Moved ) NativeEngine.MaterialSystem2.SetShaderAlias( name, now );
 			Borealis.Source2.Shaders.ShaderAliases.Warn = message => Log.Info( message );
 
-			initializeWindow?.Invoke();
 			InitServices();
 			Graphics.Initialize( Graphics.ProcessDraws );
+			initializeWindow?.Invoke();
 			GameWindow.Current?.UpdateStartupProgress( 0.16f, "Loading the engine" );
 
 			// This also calls SetSynchronizationContext

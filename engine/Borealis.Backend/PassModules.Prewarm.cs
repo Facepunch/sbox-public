@@ -41,7 +41,9 @@ public sealed partial class PassModules
 		}
 
 		// Embedded module paths depend on generated text. A compiler update can invalidate those paths.
-		var embeddedFolder = Path.GetFullPath( EmbeddedFolder ?? Path.Combine( Path.GetDirectoryName( Core ), ".source2", "borealisembedded" ) );
+		var game = Path.GetDirectoryName( Core );
+		var embeddedFolder = Path.GetFullPath( EmbeddedFolder ?? Path.Combine( game, ".source2", "borealisembedded" ) );
+		var extractedFolder = Path.GetFullPath( Path.Combine( game, ".source2", "borealisslangsource" ) );
 		if ( keptVersion != SlangCompiler.Version ) ahead.RemoveAll( a => a.Path.StartsWith( embeddedFolder, StringComparison.OrdinalIgnoreCase ) );
 		if ( ahead.Count == 0 ) return prewarming = Task.CompletedTask;
 
@@ -52,7 +54,11 @@ public sealed partial class PassModules
 			{
 				try
 				{
-					if ( !File.Exists( a.Path ) || ModuleBeside( Path.ChangeExtension( a.Path, ".shader_c" ) ) is not { } module || !module.Has( a.Kind, a.Values ) ) return;
+					// Extracted package sources have no offline archive mapping until their .shader_c is loaded and extracted;
+					// prewarming them before SourceOf runs reads stale pre-update headers and misses the archive.
+					if ( a.Path.StartsWith( extractedFolder, StringComparison.OrdinalIgnoreCase ) && SlangOutput.Of( a.Path ) is null ) return;
+					if ( !File.Exists( a.Path ) || ModuleBeside( Path.ChangeExtension( a.Path, ".shader_c" ) ) is not { } module ) return;
+					if ( !MatchesPrewarmCombos( module, a.Kind, a.Values ) || !module.Has( a.Kind, a.Values ) ) return;
 					var task = Start( module, a.Kind, a.Values, asked: false, priority: CompilePriority.Background() );
 					if ( task is null ) return;
 					System.Threading.Interlocked.Increment( ref readAhead );
@@ -64,6 +70,65 @@ public sealed partial class PassModules
 				}
 			} );
 		} );
+	}
+
+	/// <summary>
+	/// Whether a remembered <c>stages.txt</c> combo map matches the module's current combo schema for <paramref name="kind"/>,
+	/// rejecting stale keys left over after a shader edit adds or removes a combo.
+	/// </summary>
+	bool MatchesPrewarmCombos( PassModule module, StageKind kind, Dictionary<string, int> values )
+	{
+		var declared = module.Combos( kind );
+		HashSet<string> modeSettings = null;
+		foreach ( var (name, value) in values )
+		{
+			if ( name == NoVertexWaves )
+			{
+				if ( kind != StageKind.Vertex || VertexWaves || value != 1 ) return false;
+				continue;
+			}
+
+			PassCombo match = null;
+			foreach ( var combo in declared )
+			{
+				if ( combo.Name == name )
+				{
+					match = combo;
+					break;
+				}
+			}
+
+			if ( match is not null )
+			{
+				if ( value < match.Min || value > match.Max ) return false;
+				continue;
+			}
+
+			modeSettings ??= ModeSettingNames( module );
+			if ( !modeSettings.Contains( name ) ) return false;
+		}
+
+		var runtime = module.Generic( kind )?.Runtime;
+		foreach ( var combo in declared )
+		{
+			if ( values.ContainsKey( combo.Name ) ) continue;
+			if ( combo.Name == PassModule.GpuDrivenCombo ) continue;
+			if ( runtime is not null && runtime.Contains( combo.Name ) ) continue;
+			return false;
+		}
+
+		return true;
+	}
+
+	static HashSet<string> ModeSettingNames( PassModule module )
+	{
+		var names = new HashSet<string>( StringComparer.Ordinal );
+		foreach ( var mode in ResolvedModes( module ) )
+		{
+			foreach ( var (combo, _) in mode.Settings ) names.Add( combo );
+		}
+
+		return names;
 	}
 
 	/// <summary>Keep a stage a draw asked for, for the next run's <see cref="Prewarm"/>.</summary>

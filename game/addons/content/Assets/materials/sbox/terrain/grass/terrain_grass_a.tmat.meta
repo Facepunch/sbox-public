@@ -1,7 +1,7 @@
 {
   "guid": "fb08a600-7ffd-0000-7360-2d88fd7f0000",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Terrain Grass a",
       "Type": "tmat",
@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "materials/sbox/terrain/grass/terrain_grass_a.tmat"
       }
     }
   }

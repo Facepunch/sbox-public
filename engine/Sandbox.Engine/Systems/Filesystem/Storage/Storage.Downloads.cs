@@ -34,6 +34,8 @@ public static partial class Storage
 			return pending.Task;
 		}
 
+		Log.Info( $"Downloading workshop item {NameOf( id )}" );
+
 		// Find out what it's called while Steam gets going, so it has a name by the time it's coming down
 		if ( ItemsById.Find( id ) is null )
 			_ = FetchDownloadDetailsAsync( id );
@@ -51,15 +53,16 @@ public static partial class Storage
 		if ( result == Result.OK )
 			End( id, null );
 		else
-			FailDownload( id, Explain( result ) );
+			FailDownload( id, Explain( result ), result );
 	}
 
 	/// <summary>
 	/// A download didn't work out - say so, and why
 	/// </summary>
-	static void FailDownload( ulong id, Failure failure )
+	static void FailDownload( ulong id, Failure failure, Result? result = null )
 	{
-		Log.Warning( $"Workshop item {id} didn't download: {failure.Message} - {failure.Help}" );
+		var code = result is { } r ? $" (Steam result {r} / {(int)r})" : "";
+		Log.Warning( $"Workshop item {id} didn't download: {failure.Message} - {failure.Help}{code}" );
 		End( id, failure );
 	}
 

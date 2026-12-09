@@ -1,50 +1,111 @@
-﻿using Sandbox;
+using Sandbox;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Facepunch.XR;
 
-[StructLayout( LayoutKind.Sequential )]
-internal struct InputVector2ActionState
+// The types fpxr's API passes across, declared in fpxr.def. Their layouts must match src/fpxr/include/fpxr/fpxr.h exactly.
+
+internal static class Constants
 {
-	public bool isActive;
-	public float x;
-	public float y;
-	public bool changedThisFrame;
+	public const int MaxAppNameSize = 128;
+	public const int MaxPathSize = 512;
+	public const int HandJointCount = 26;
 }
 
-[StructLayout( LayoutKind.Sequential )]
-internal struct InputFloatActionState
+internal enum XRResult
 {
-	public bool isActive;
-	public float value;
-	public bool changedThisFrame;
+	InvalidViewIndex = -7,
+	PathNotFound = -6,
+	FrameNotStarted = -4,
+	ActionSetNotFound = -2,
+	ErrorOpenXR = -1,
+	Error = 0,
+	Success = 1,
+	NoEventsPending = 2,
+	NoSessionRunning = 3,
+	NoFrameStarted = 4,
 }
 
-[StructLayout( LayoutKind.Sequential )]
-internal struct InputBooleanActionState
+internal enum DebugCallbackType
 {
-	public bool isActive;
-	public uint state;
-	public bool changedThisFrame;
+	Undefined = 0,
+	Verbose = 1,
+	Info = 2,
+	Warning = 3,
+	Error = 4,
 }
 
-[StructLayout( LayoutKind.Sequential )]
-internal struct InputPoseActionState
-{
-	public bool isActive;
-
-	public TrackedDevicePose pose;
-};
-
-enum InputSource
+internal enum InputSource
 {
 	Unknown = 0,
-
 	Head = 1,
 	LeftHand = 2,
 	RightHand = 3,
-};
+}
 
+internal enum SessionState
+{
+	Unknown = 0,
+	Idle = 1,
+	Ready = 2,
+	Synchronized = 3,
+	Visible = 4,
+	Focused = 5,
+	Stopping = 6,
+	LossPending = 7,
+	Exiting = 8,
+}
+
+internal enum EventType
+{
+	Unknown = 0,
+	EventsLost = 1,
+	InstanceLossPending = 2,
+	InteractionProfileChanged = 3,
+	ReferenceSpaceChangePending = 4,
+	SessionStateChanged = 5,
+}
+
+internal enum HandPoseLevel
+{
+	Unknown = 0,
+	Controller = 1,
+	FullyTracked = 2,
+}
+
+[StructLayout( LayoutKind.Sequential )]
+internal unsafe struct InstanceInfo
+{
+	public fixed byte appName[Constants.MaxAppNameSize];
+	public bool useDebugMessenger;
+	public fixed byte actionManifestPath[Constants.MaxPathSize];
+}
+
+[StructLayout( LayoutKind.Sequential )]
+internal struct VulkanInfo
+{
+	public IntPtr vkInstance;
+	public IntPtr vkPhysicalDevice;
+	public IntPtr vkDevice;
+	public uint vkQueueIndex;
+	public uint vkQueueFamilyIndex;
+}
+
+[StructLayout( LayoutKind.Sequential )]
+internal struct Event
+{
+	public EventType type;
+
+	/// <summary>
+	/// The new state, for <see cref="EventType.SessionStateChanged"/>.
+	/// </summary>
+	public SessionState state;
+}
+
+/// <summary>
+/// A position and orientation in OpenXR's space: metres, right-handed, Y up, -Z forward.
+/// </summary>
 [StructLayout( LayoutKind.Sequential )]
 internal struct TrackedDevicePose
 {
@@ -57,124 +118,83 @@ internal struct TrackedDevicePose
 	public float rotz;
 	public float rotw;
 
-	public Transform GetTransform()
+	/// <summary>
+	/// This pose in engine space: inches, right-handed, Z up, X forward, Y left.
+	/// </summary>
+	public readonly Transform GetTransform()
 	{
-		// OpenXR uses a Cartesian right-handed coordinate system (y-up)
-		// We use a right-handed coordinate system with z-up
-		var up = posy;
-		var forward = -posz;
-		var left = -posx;
+		var position = new Vector3( -posz, -posx, posy ) * 1f.MeterToInch();
+		var rotation = new Rotation( -rotz, -rotx, roty, rotw );
 
-		var pos = new Vector3( forward, left, up ) * 1f.MeterToInch();
-
-		var rx = -rotz;
-		var ry = -rotx;
-		var rz = roty;
-		var rot = new Rotation( rx, ry, rz, rotw );
-
-		return new Transform( pos, rot, 1.0f );
+		return new Transform( position, rotation, 1.0f );
 	}
-
-	public static TrackedDevicePose FromTransform( Transform t )
-	{
-		var pose = new TrackedDevicePose();
-
-		// OpenXR uses a Cartesian right-handed coordinate system (y-up)
-		// We use a right-handed coordinate system with z-up
-		var forward = t.Position.x;
-		var left = t.Position.y;
-		var up = t.Position.z;
-
-		pose.posz = -forward * 1f.InchToMeter();
-		pose.posx = -left * 1f.InchToMeter();
-		pose.posy = up * 1f.InchToMeter();
-
-		pose.rotz = -t.Rotation.x;
-		pose.rotx = -t.Rotation.y;
-		pose.roty = t.Rotation.z;
-		pose.rotw = t.Rotation.w;
-
-		return pose;
-	}
-}
-
-internal enum HandPoseLevel
-{
-	Unknown = 0,
-	Controller = 1,
-	FullyTracked = 2
 }
 
 [StructLayout( LayoutKind.Sequential )]
-internal unsafe struct HandPoseJoint
+internal struct ViewInfo
 {
+	// Radians
+	public float fovUp;
+	public float fovDown;
+	public float fovLeft;
+	public float fovRight;
+
+	public TrackedDevicePose pose;
+
+	/// <summary>
+	/// Looking straight ahead from the origin, 45 degrees to each side.
+	/// </summary>
+	public static ViewInfo Zero => new()
+	{
+		fovUp = MathF.PI / 4,
+		fovDown = -MathF.PI / 4,
+		fovLeft = -MathF.PI / 4,
+		fovRight = MathF.PI / 4,
+		pose = new TrackedDevicePose { rotw = 1 },
+	};
+}
+
+[StructLayout( LayoutKind.Sequential )]
+internal struct InputBooleanActionState
+{
+	public bool isActive;
+	public uint state;
+	public bool changedThisFrame;
+}
+
+[StructLayout( LayoutKind.Sequential )]
+internal struct InputFloatActionState
+{
+	public bool isActive;
+	public float value;
+	public bool changedThisFrame;
+}
+
+[StructLayout( LayoutKind.Sequential )]
+internal struct InputVector2ActionState
+{
+	public bool isActive;
+	public float x;
+	public float y;
+	public bool changedThisFrame;
+}
+
+[StructLayout( LayoutKind.Sequential )]
+internal struct InputPoseActionState
+{
+	public bool isActive;
 	public TrackedDevicePose pose;
 }
 
+[InlineArray( Constants.HandJointCount )]
+internal struct HandPoseJoints
+{
+	TrackedDevicePose _joint;
+}
+
 [StructLayout( LayoutKind.Sequential )]
-internal unsafe struct InputPoseHandState
+internal struct InputPoseHandState
 {
 	public HandPoseLevel handPoseLevel;
-
-	// 26 joints
-	public HandPoseJoint joint0;
-	public HandPoseJoint joint1;
-	public HandPoseJoint joint2;
-	public HandPoseJoint joint3;
-	public HandPoseJoint joint4;
-	public HandPoseJoint joint5;
-	public HandPoseJoint joint6;
-	public HandPoseJoint joint7;
-	public HandPoseJoint joint8;
-	public HandPoseJoint joint9;
-	public HandPoseJoint joint10;
-	public HandPoseJoint joint11;
-	public HandPoseJoint joint12;
-	public HandPoseJoint joint13;
-	public HandPoseJoint joint14;
-	public HandPoseJoint joint15;
-	public HandPoseJoint joint16;
-	public HandPoseJoint joint17;
-	public HandPoseJoint joint18;
-	public HandPoseJoint joint19;
-	public HandPoseJoint joint20;
-	public HandPoseJoint joint21;
-	public HandPoseJoint joint22;
-	public HandPoseJoint joint23;
-	public HandPoseJoint joint24;
-	public HandPoseJoint joint25;
-
-	public readonly HandPoseJoint this[int index] => index switch
-	{
-		// I really really hate this - but we can't use `fixed` on non-primitive types
-		// We don't want to use an array here either because otherwise we'll make an allocation
-		// every frame
-		0 => joint0,
-		1 => joint1,
-		2 => joint2,
-		3 => joint3,
-		4 => joint4,
-		5 => joint5,
-		6 => joint6,
-		7 => joint7,
-		8 => joint8,
-		9 => joint9,
-		10 => joint10,
-		11 => joint11,
-		12 => joint12,
-		13 => joint13,
-		14 => joint14,
-		15 => joint15,
-		16 => joint16,
-		17 => joint17,
-		18 => joint18,
-		19 => joint19,
-		20 => joint20,
-		21 => joint21,
-		22 => joint22,
-		23 => joint23,
-		24 => joint24,
-		25 => joint25,
-		_ => throw new IndexOutOfRangeException()
-	};
+	public HandPoseJoints joints;
 }

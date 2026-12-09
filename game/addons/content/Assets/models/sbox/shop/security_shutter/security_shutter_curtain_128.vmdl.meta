@@ -1,6 +1,6 @@
 {
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Security Shutter Curtain 128",
       "Type": "model",
@@ -14,7 +14,6 @@
       "Mounts": null,
       "IsStandaloneOnly": false,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/shop/security_shutter/security_shutter_curtain_128.vmdl",
         "AssetLicense": "CC0"
       }
     }

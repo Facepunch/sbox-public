@@ -133,6 +133,9 @@ internal sealed partial class AggregateRenderFeature
 
 	static void ReleaseList( ResidentList list )
 	{
+		// Its plans' GPU buffers go next frame rather than whenever the list is collected
+		RenderHost.Current?.Device?.ReleaseResidentList( list );
+
 		lock ( list )
 		{
 			for ( int kind = 0; kind < 4; kind++ )

@@ -1,100 +1,52 @@
 using Sandbox.UI;
-using System.Diagnostics;
 
 namespace Sandbox;
 
-/// <summary>Virtualized, render-once thumbnails; a material change explicitly requests a new render.</summary>
-public sealed class BuilderThumbnail : ScenePanel
+/// <summary>A building piece's icon from <see cref="BuilderThumbnails"/>; a new material keeps the old render up until it's ready.</summary>
+public sealed class BuilderThumbnail : Panel
 {
 	[Parameter] public string Data { get; set; }
 	[Parameter] public Material PreviewMaterial { get; set; }
-	ModelRenderer renderer;
-	string previousData;
-	Material previousMaterial;
+
+	BuilderCatalog.Piece piece;
+	Material material;
+	Texture shown;
 	int request;
-	bool dirty;
 
 	public bool IsReady { get; private set; }
-
-	public BuilderThumbnail()
-	{
-		RenderOnce = true;
-	}
-
-	void EnsureScene()
-	{
-		if ( renderer.IsValid() ) return;
-
-		using ( RenderScene.Push() )
-		{
-			renderer = new GameObject().AddComponent<ModelRenderer>();
-			var camera = new GameObject().AddComponent<CameraComponent>();
-			camera.WorldPosition = new Vector3( 2, -3, 2 );
-			camera.WorldRotation = Rotation.LookAt( -camera.WorldPosition );
-			camera.FieldOfView = 24;
-			camera.BackgroundColor = Color.Transparent;
-			camera.ZNear = 0.01f;
-			new GameObject().AddComponent<AmbientLight>().Color = Color.White * 0.45f;
-			var light = new GameObject().AddComponent<DirectionalLight>();
-			light.WorldRotation = new Angles( 45, 25, 0 );
-			light.LightColor = Color.White * 1.5f;
-		}
-	}
 
 	protected override void OnParametersSet()
 	{
 		base.OnParametersSet();
-		if ( Data == previousData && PreviewMaterial == previousMaterial ) return;
 
-		// A new piece needs its skeleton back, a new material on the same piece keeps the old render up meanwhile
-		if ( Data != previousData ) IsReady = false;
-
-		previousData = Data;
-		previousMaterial = PreviewMaterial;
-		dirty = true;
+		var parts = (Data ?? "").Split( '|', 2 );
+		piece = BuilderCatalog.Find( parts[0] );
+		IsReady = piece is null || shown is not null;
+		material = PreviewMaterial;
+		if ( material is null && piece is not null ) LoadMaterial( parts.Length == 2 ? parts[1] : BuilderCatalog.DefaultMaterial );
 	}
 
-	public override void OnHotloaded()
+	async void LoadMaterial( string path )
 	{
-		base.OnHotloaded();
-		dirty = true;
+		int version = ++request;
+		var loaded = await BuilderSpawner.LoadMaterial( path );
+		if ( !IsValid || version != request || PreviewMaterial is not null ) return;
+
+		material = loaded;
 	}
 
 	public override void Tick()
 	{
 		base.Tick();
 
-		if ( !dirty || !IsVisible ) return;
-		if ( !ThumbnailLoader.TryTakeSlot() ) return;
+		// Asked each frame it's on screen, which keeps its icon from being let go
+		if ( piece is null || !IsVisible ) return;
 
-		var start = Stopwatch.GetTimestamp();
-		dirty = false;
-		EnsureScene();
-		UpdatePreview();
-		ThumbnailLoader.Spend( start );
-	}
+		var texture = BuilderThumbnails.Get( piece, material );
+		if ( texture == shown ) return;
 
-	async void UpdatePreview()
-	{
-		int version = ++request;
-		var parts = (Data ?? "").Split( '|', 2 );
-		if ( BuilderCatalog.Find( parts[0] ) is not { } piece )
-		{
-			IsReady = true;
-			return;
-		}
-
-		var model = BuilderGeometry.GetModel( piece );
-		var material = PreviewMaterial ?? await BuilderSpawner.LoadMaterial( parts.Length == 2 ? parts[1] : BuilderCatalog.DefaultMaterial );
-		if ( !IsValid || version != request ) return;
-
-		// set it all at once after the await, so a slow material never shows the old piece's material on the new piece
-		renderer.Model = model;
-		float scale = 1 / MathF.Max( model.Bounds.Size.Length, 1 );
-		renderer.WorldScale = scale;
-		renderer.WorldPosition = -model.Bounds.Center * scale;
-		renderer.MaterialOverride = material;
-		RenderNextFrame();
-		IsReady = true;
+		shown = texture;
+		Style.SetBackgroundImage( texture );
+		IsReady = texture is not null;
 	}
 }

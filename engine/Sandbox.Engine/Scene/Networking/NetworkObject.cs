@@ -379,6 +379,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		var system = SceneNetworkSystem.Instance;
 		if ( system is null ) return;
 		if ( go is null ) return;
+		if ( _isNetworkSpawning ) return;
 		if ( !system.HasBroadcastRecipients() )
 		{
 			MarkDirty();
@@ -438,6 +439,7 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		if ( system is null ) return;
 
 		if ( component is null ) return;
+		if ( _isNetworkSpawning ) return;
 		if ( !system.HasBroadcastRecipients() )
 		{
 			MarkDirty();
@@ -480,10 +482,12 @@ internal sealed partial class NetworkObject : IValid, IDeltaSnapshot, INetworkWa
 		}
 	}
 
+	// Nothing is sent while the object spawns: its create follows, with what a refresh would carry
 	internal void SendNetworkRefresh()
 	{
 		var system = SceneNetworkSystem.Instance;
 		if ( system is null ) return;
+		if ( _isNetworkSpawning ) return;
 		if ( !system.HasBroadcastRecipients() )
 		{
 			// Registration still happens in Network.Refresh. A later join captures the current hierarchy and table.

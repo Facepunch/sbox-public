@@ -628,6 +628,18 @@ internal partial class ShadowMapper
 	}
 
 	/// <summary>
+	/// <paramref name="depthBias"/>, a whole number of depth steps, scaled by <paramref name="scale"/> (<see cref="ComputeBiasScale"/>)
+	/// without truncating it away: a bias that isn't zero keeps at least one step its way. Truncated, the default -1 came to 0
+	/// for every spot light narrower than 45 degrees at full resolution, which then drew its 16-bit map with no constant bias
+	/// and acned whatever it lit.
+	/// </summary>
+	internal static int ScaleDepthBias( int depthBias, float scale )
+	{
+		var scaled = (int)(depthBias * scale);
+		return scaled == 0 && depthBias != 0 && scale > 0 ? Math.Sign( depthBias ) : scaled;
+	}
+
+	/// <summary>
 	/// <paramref name="worldToShadow"/>, as a shadow lookup reads it (row vectors: <c>mul( float4( p, 1 ), m )</c>), with
 	/// <paramref name="bias"/> added to the depth it compares: z/w + bias, as the sun's lookups add theirs
 	/// (<c>Light.ShadowBias</c>). In the matrix, so the shaders' records and every compiled shader reading them stay as they are.
@@ -665,7 +677,7 @@ internal partial class ShadowMapper
 			ZNear = 1.0f,
 			ZFar = light.Radius,
 			Resolution = entry.CurrentResolution,
-			DepthBias = (int)(Limits.DepthBias * bias),
+			DepthBias = ScaleDepthBias( Limits.DepthBias, bias ),
 			SlopeScaledDepthBias = Limits.SlopeScale * bias,
 		};
 	}

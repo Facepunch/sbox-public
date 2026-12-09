@@ -184,11 +184,10 @@ partial class PartyRoom
 	{
 		if ( !IsVoiceActive ) return;
 		if ( Application.IsHeadless ) return;
+		if ( VoiceChat.IsMuted( friend.Id ) ) return;
 
 		if ( !_voiceSpeakers.TryGetValue( friend, out var speaker ) )
 		{
-			if ( friend.IsBlocked ) return;
-
 			_voiceSpeakers[friend] = speaker = new VoiceChat.Speaker( isLoopback: friend.IsMe );
 		}
 

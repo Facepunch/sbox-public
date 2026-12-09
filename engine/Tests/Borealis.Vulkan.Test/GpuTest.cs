@@ -56,6 +56,9 @@ public abstract class GpuTest
 
 		// Tests check the pixels of the frames they draw: no draw is skipped for a pipeline workers are still making
 		Device.PipelinesOnBuilders = false;
+
+		// Test views are small, and most of them check GPU-driven visibility
+		Borealis.Features.AggregateRenderFeature.SmallViewPixels = 0;
 	}
 
 	[TestCleanup]

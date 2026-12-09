@@ -85,6 +85,17 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
+	/// Have we muted this player's voice? Players blocked on Steam are always muted, and you never are.
+	/// </summary>
+	public static bool IsVoiceMuted( SteamId id ) => Platform.VoiceChat.IsMuted( id );
+
+	/// <summary>
+	/// Mute or unmute this player's voice, in every game and in party voice chat. Remembered between sessions.
+	/// Blocking someone on Steam mutes them regardless.
+	/// </summary>
+	public static void SetVoiceMuted( SteamId id, bool muted ) => Platform.VoiceChat.SetMuted( id, muted );
+
+	/// <summary>
 	/// Collect the subtitle lines being spoken right now, from the running game's
 	/// scene (or the menu's own scene when not in a game). Used by the menu's
 	/// subtitle overlay.

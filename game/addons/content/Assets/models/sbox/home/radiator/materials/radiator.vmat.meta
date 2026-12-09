@@ -6,6 +6,7 @@
       "Title": "Radiator",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "radiator",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/home/radiator/materials/radiator.vmat"
       }
     },
     "HammerAutoPackageReferences": null

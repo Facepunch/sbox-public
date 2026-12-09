@@ -15,7 +15,11 @@ internal sealed class MapReference
 	internal string ShortName { get; private set; }
 	internal string ServerTag => Text?.Contains( ':' ) == false ? Text : string.Empty;
 
-	// A mounted scene opens through the game's startup scene, so it has no launch asset.
+	/// <summary>
+	/// What to load it by - a Workshop item as <c>workshop://{id}</c>, anything else as <see cref="Text"/>.
+	/// </summary>
+	internal string Target => WorkshopId != 0 ? Storage.GetWorkshopUri( WorkshopId ) : Text;
+
 	internal string Asset { get; private set; }
 	internal string Title { get; private set; }
 
@@ -23,8 +27,16 @@ internal sealed class MapReference
 	readonly string lookupIdent;
 	Action release;
 
+	internal MapReference( SceneFile scene ) : this( scene.Package is { TypeName: "map" } p ? p.FullIdent : scene.ResourcePath )
+	{
+	}
+
 	internal MapReference( string text )
 	{
+		// A Workshop item's known by its ID, as saves and handshakes have it
+		if ( Storage.TryParseWorkshopUri( text, out var workshopId ) )
+			text = workshopId.ToString();
+
 		Text = text;
 
 		if ( ulong.TryParse( text, out var id ) )
@@ -73,37 +85,26 @@ internal sealed class MapReference
 		return map;
 	}
 
-	/// <summary>
-	/// Prepare the launch map. Each peer installs its local project. Joining clients get other mounts from the host.
-	/// </summary>
-	internal async Task<bool> LaunchAsync( bool joining, BaseFileSystem gameFiles, CancellationToken token )
-	{
-		if ( LocalProject is { } project )
-		{
-			var installed = await PackageManager.InstallAsync( new PackageLoadOptions( project.FullIdent, "game", token ) { Package = project } );
-			if ( installed is null ) return false;
-
-			FileSystem.Mounted.Mount( installed.FileSystem );
-			Asset = project.PrimaryAsset;
-			Title = project.Title;
-			return true;
-		}
-
-		if ( Asset is not null ) return joining || Contains( gameFiles, Asset );
-		if ( joining ) return WorkshopId != 0 || mountIdent is not null;
-
-		var opened = await OpenAsync( token );
-		if ( opened.Asset is null ) return false;
-
-		release = opened.Release;
-		if ( mountIdent is null ) Asset = opened.Asset;
-		return true;
-	}
-
 	internal void Release()
 	{
 		release?.Invoke();
 		release = null;
+	}
+
+	/// <summary>
+	/// Open the map and keep its requirement until <see cref="Release"/> - for a scene that's loading the map's scene
+	/// or vpk itself. Null if it can't be opened.
+	/// </summary>
+	internal async Task<string> OpenAndKeepAsync( CancellationToken token )
+	{
+		Release();
+
+		var opened = await OpenAsync( token );
+		if ( opened.Asset is null ) return null;
+
+		release = opened.Release;
+		if ( mountIdent is null ) Asset = opened.Asset;
+		return opened.Asset;
 	}
 
 	/// <summary>
@@ -114,7 +115,7 @@ internal sealed class MapReference
 		if ( LocalProject is { } project )
 		{
 			var asset = project.PrimaryAsset ?? Text;
-			if ( Application.Map is { Asset: not null } launch && launch.LocalProject == project ) return (asset, null);
+			Title = project.Title;
 
 			var owner = Networking.IsHost ? ServerPackages.Current : null;
 			var ident = project.GetVersionedIdent();
@@ -136,7 +137,7 @@ internal sealed class MapReference
 			var mount = await Mounting.Directory.Mount( mountIdent );
 			if ( mount?.GetByPath( Text ) is { Type: Mounting.ResourceType.Scene } scene )
 			{
-				Title = scene.Name;
+				Title = (scene as ITitleProvider)?.Title ?? scene.Name;
 				return (scene.Path, null);
 			}
 		}
@@ -144,6 +145,38 @@ internal sealed class MapReference
 		if ( Asset is not null ) return (Asset, null);
 		Log.Warning( $"Can't load map '{Text}' - use a Workshop item ID, a map identifier, a map asset path or a mounted scene." );
 		return default;
+	}
+
+	/// <summary>
+	/// Just resolve info. Clients do this instead of the full open
+	/// </summary>
+	internal async Task ResolveInfoAsync()
+	{
+		Title ??= (await GetInfoAsync()).Title;
+	}
+
+	/// <summary>
+	/// Title the loading screen with this target's map, once it's looked up - or "Loading Scene" without one, such as a
+	/// path, which has only got its file name. Leaves it be once <paramref name="isCurrent"/> says that load's gone.
+	/// </summary>
+	internal static async Task ShowLoadingTitleAsync( string target, Func<bool> isCurrent )
+	{
+		LoadingScreen.Title = null;
+
+		string title = null;
+		if ( target is not null && new MapReference( target ) is { Asset: null } map )
+		{
+			try { await map.ResolveInfoAsync(); }
+			catch ( Exception e ) { Log.Warning( e, $"Couldn't look up {target}'s title" ); }
+
+			title = map.Title;
+		}
+
+		if ( !isCurrent() || !LoadingScreen.IsVisible ) return;
+
+		// unless loading's said what it's doing meanwhile
+		if ( title is not null ) LoadingScreen.Title = $"Loading {title}";
+		else LoadingScreen.Title ??= "Loading Scene";
 	}
 
 	/// <summary>
@@ -161,7 +194,7 @@ internal sealed class MapReference
 		if ( mountIdent is not null )
 		{
 			var meta = Mounting.Directory.GetMetadata( Text );
-			return (meta?.Name, null, meta?.Thumbnail);
+			return (meta?.Title ?? meta?.Name, null, meta?.Thumbnail);
 		}
 
 		return (Asset is null ? null : ShortName, null, null);

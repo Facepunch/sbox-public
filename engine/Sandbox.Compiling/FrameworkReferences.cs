@@ -1,6 +1,7 @@
 ﻿using Microsoft.CodeAnalysis;
 using System.IO;
 using System.Reflection;
+using System.Reflection.PortableExecutable;
 
 namespace Sandbox;
 
@@ -93,8 +94,8 @@ static class FrameworkReferences
 	static readonly System.Collections.Concurrent.ConcurrentDictionary<string, FileReference> fileReferences = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
-	/// One reference per file, shared by every compiler: each read copies the whole image (Sandbox.Engine, Roslyn, Sandbox.Tools),
-	/// and every compile looks them up. Read again when the file's time or length changes, after a rebuild.
+	/// One reference per file, shared by every compiler, since every compile looks them up. Holds only the file's metadata,
+	/// not its IL or ReadyToRun code. Read again when the file's time or length changes, after a rebuild.
 	/// </summary>
 	internal static PortableExecutableReference FromFile( string path )
 	{
@@ -105,9 +106,21 @@ static class FrameworkReferences
 		if ( fileReferences.TryGetValue( path, out var cached ) && cached.WriteTimeUtc == writeTime && cached.Length == length )
 			return cached.Reference;
 
-		var reference = MetadataReference.CreateFromFile( path );
+		var reference = ReadMetadataOnly( path );
 		fileReferences[path] = new FileReference( writeTime, length, reference );
 		return reference;
+	}
+
+	/// <summary>
+	/// A reference to a copy of the file's metadata block. Roslyn binds against metadata only, so the rest of the image is never read.
+	/// </summary>
+	static PortableExecutableReference ReadMetadataOnly( string path )
+	{
+		using var stream = File.OpenRead( path );
+#pragma warning disable CA2000 // The reference keeps the metadata for as long as it's cached
+		var module = ModuleMetadata.CreateFromStream( stream, PEStreamOptions.PrefetchMetadata | PEStreamOptions.LeaveOpen );
+		return AssemblyMetadata.Create( module ).GetReference( filePath: path );
+#pragma warning restore CA2000
 	}
 
 	private static List<string> LoadEmbeddedReferenceAssemblies()

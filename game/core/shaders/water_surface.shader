@@ -113,7 +113,14 @@ public struct Water : ISurface
 	}
 
 	/// Smaller detail bands scroll more slowly in world space.
-	float2 BumpSlope( SurfaceInput<Varyings> i, float2 point, float2 dx, float2 dy )
+	/// Toksvig: how much slope variance a filtered unit normal texel averaged away
+	float Toksvig( float3 texel )
+	{
+		float len = length( texel * 2 - 1 );
+		return max( 1 - len, 0 ) / max( len, 0.001 );
+	}
+
+	float2 BumpSlope( SurfaceInput<Varyings> i, float2 point, float2 dx, float2 dy, inout float variance )
 	{
 		float strength = clamp( DetailStrength, 0, 4 );
 		if ( !( strength > 0 ) ) return 0;
@@ -122,51 +129,68 @@ public struct Water : ISurface
 		float2 phaseOffset = 0;
 		float2 slope = 0;
 		float totalWeight = 0;
+		float lost = 0;
 		[unroll]
 		for ( int layer = 0; layer < DetailLayers; layer++ )
 		{
 			float weight = DetailWeights[layer];
 			float2 uv = ( point + phaseOffset ) / scale;
 			float2 travel = DetailDirections[layer] * DetailTime / sqrt( scale );
-			float2 first = DetailNormal.SampleGrad( WaterDetailFiltering, uv + travel, dx / scale, dy / scale ).rg - 0.5;
+			float3 firstTexel = DetailNormal.SampleGrad( WaterDetailFiltering, uv + travel, dx / scale, dy / scale ).rgb;
+			float2 first = firstTexel.rg - 0.5;
 
 			// Limit warp to avoid folding the texture. Offset the phases so the samples differ even at time
 			// zero.
 			float2 warp = first * ( DetailWarp * 0.1 * weight );
-			float2 second = DetailNormal.SampleGrad( WaterDetailFiltering, uv - travel + float2( 0.37, 0.61 ) + warp, dx / scale, dy / scale ).rg - 0.5;
+			float3 secondTexel = DetailNormal.SampleGrad( WaterDetailFiltering, uv - travel + float2( 0.37, 0.61 ) + warp, dx / scale, dy / scale ).rgb;
+			float2 second = secondTexel.rg - 0.5;
 			slope += ( first + second ) * weight;
+			lost += ( Toksvig( firstTexel ) + Toksvig( secondTexel ) ) * weight * weight;
 			phaseOffset += warp * scale * weight * DetailPhaseScale;
 			totalWeight += weight;
 			scale *= DetailPhaseScale;
 		}
 
-		return slope * ( strength * 0.3 ) / max( totalWeight, 0.001 );
+		// The texel's slope is half its normal's xy
+		float factor = strength * 0.3 / max( totalWeight, 0.001 );
+		variance += lost * factor * factor * 0.25;
+		return slope * factor;
 	}
 
-	float3 WaveNormal( SurfaceInput<Varyings> i )
+	/// The wave normal, and the roughness widened by the wave and detail slopes too small for the pixel to resolve
+	float3 WaveNormal( SurfaceInput<Varyings> i, out float roughness )
 	{
 		float3 waveOffset;
 		float2 gradient;
 		float3 jacobian;
-		WaterWaves( i.Varyings.Rest, length( abs( i.VaryingsDdx.Rest ) + abs( i.VaryingsDdy.Rest ) ), WaterPixelFade, waveOffset, gradient, jacobian );
-		gradient += BumpSlope( i, i.Varyings.Point, i.VaryingsDdx.Point, i.VaryingsDdy.Point );
-		return normalize( SurfaceNormal - AxisX * gradient.x - AxisY * gradient.y );
+		float footprint = length( abs( i.VaryingsDdx.Rest ) + abs( i.VaryingsDdy.Rest ) );
+		WaterWaves( i.Varyings.Rest, footprint, WaterPixelFade, waveOffset, gradient, jacobian );
+		float variance = WaterWaveSlopeVariance( footprint, WaterPixelFade );
+		gradient += BumpSlope( i, i.Varyings.Point, i.VaryingsDdx.Point, i.VaryingsDdy.Point, variance );
+		float alpha = max( 0.001, Roughness );
+		alpha *= alpha;
+		roughness = saturate( sqrt( sqrt( alpha * alpha + variance ) ) );
+		float3 normal = normalize( SurfaceNormal - AxisX * gradient.x - AxisY * gradient.y );
+
+		// And where the normal curves fast across pixels, as the standard model's AdjustRoughnessByGeometricNormal
+		float3 dx = ddx( normal );
+		float3 dy = ddy( normal );
+		roughness = max( roughness, pow( saturate( max( dot( dx, dx ), dot( dy, dy ) ) ), 0.333 ) );
+		return normal;
 	}
 
 	/// The alpha-tested depth pass uses opacity for sample coverage.
 	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
 	{
-		float3 normal = WaveNormal( i );
+		float3 normal = WaveNormal( i, o.Roughness );
 		o.Normal = i.Varyings.Underside > 0.5 ? -normal : normal;
-		o.Roughness = max( 0.001, Roughness );
 	}
 
 	public float4 Shade<L : ISurfaceLighting>( SurfaceInput<Varyings> i, L lighting, inout SurfaceOutput o )
 	{
 		bool underwater = i.Varyings.Underside > 0.5;
-		float3 normal = WaveNormal( i );
+		float3 normal = WaveNormal( i, o.Roughness );
 		o.Normal = underwater ? -normal : normal;
-		o.Roughness = max( 0.001, Roughness );
 		float4 overlay = SampleWaterOverlays( i.Varyings.Point, normal, o.Roughness );
 
 		float3 position = i.Position;
@@ -175,9 +199,9 @@ public struct Water : ISurface
 		float2 uv = lighting.ViewportUv();
 
 		float4 undersideReflection = 0;
-		if ( underwater && ReflectionEnabled ) undersideReflection = lighting.ScreenReflection( o.Roughness );
-		float fresnel = WaterFresnel( saturate( dot( o.Normal, view ) ), underwater );
-		float reflectedCoverage = ReflectionEnabled ? fresnel * ( underwater ? saturate( undersideReflection.a ) : 1 ) : 0;
+		if ( underwater && ReflectionEnabled ) undersideReflection = WaterScreenReflection( lighting, view, o.Normal, o.Roughness );
+		float reflectance = ReflectionEnabled ? WaterReflectance( saturate( dot( o.Normal, view ) ), o.Roughness, underwater ) : 0;
+		float reflectedCoverage = reflectance * ( underwater ? saturate( undersideReflection.a ) : 1 );
 		float transmission = HasRefractionTexture ? 1 - saturate( underwater ? UndersideOpacity : Opacity ) : 0;
 		float3 refraction = 0;
 		if ( HasRefractionTexture )
@@ -207,7 +231,7 @@ public struct Water : ISurface
 		{
 			if ( underwater || ReflectionMode != ReflectionModePlanar || !WaterHasPlanarReflection() )
 			{
-				float4 screen = underwater ? undersideReflection : lighting.ScreenReflection( lit.Roughness );
+				float4 screen = underwater ? undersideReflection : WaterScreenReflection( lighting, view, lit.Normal, lit.Roughness );
 				captureWeight = saturate( screen.a );
 				capturedReflection = screen.rgb * captureWeight;
 			}
@@ -226,24 +250,13 @@ public struct Water : ISurface
 			if ( !underwater && captureWeight < 1 ) reflection += SampleWaterEnvironment( lighting, view, lit.Normal, lit.Roughness ) * ( 1 - captureWeight );
 		}
 
+		// Next frame's screen-space reflections trace the mean plane, so the waves can't desync them (WaterScreenReflection)
+		o.Normal = underwater ? -SurfaceNormal : SurfaceNormal;
+		o.Roughness = max( 0.001, Roughness );
+
 		float3 diffuse = ( light.Diffuse * lerp( 1, light.DiffuseOcclusion, light.DirectDiffuseOcclusion ) + light.IndirectDiffuse * light.DiffuseOcclusion ) * light.DiffuseColor;
 		float3 directSpecular = underwater ? 0 : light.Specular * lerp( 1, light.SpecularOcclusion, light.DirectSpecularOcclusion );
-		float3 selectedFactor = 0;
-		if ( ReflectionEnabled )
-		{
-			// Correct Schlick Fresnel to water's dielectric Fresnel for both reflection sources. Start at the
-			// second BRDF texel centre to avoid the singularity at NdotV = 0.
-			float cosine = saturate( dot( view, lit.Normal ) );
-			float grazing = pow( 1 - cosine, 5 );
-			float waterSchlick = 0.02037 + ( 1 - 0.02037 ) * grazing;
-			float fresnelCorrection = fresnel / max( waterSchlick, 0.0001 );
-			uint brdfWidth, brdfHeight;
-			WaterBrdfLookup.GetDimensions( brdfWidth, brdfHeight );
-			float lookupCosine = max( cosine, 1.5 / brdfWidth );
-			float2 terms = WaterBrdfLookup.SampleLevel( WaterTrilinearClamp, float2( lookupCosine, dot( light.Roughness, float2( 0.5, 0.5 ) ) ), 0.0 ).rg;
-			terms *= terms;
-			selectedFactor = ( light.SpecularColor * terms.x + terms.y ) * fresnelCorrection * light.SpecularOcclusion;
-		}
+		float3 selectedFactor = reflectance * light.SpecularOcclusion;
 
 		// Emissive decals stay visible without scene lights
 		float3 indirectSpecular = reflection * selectedFactor;

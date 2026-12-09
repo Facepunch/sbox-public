@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Skapa i världen",
     "spawner.duplication": "Kopiering",
     "save.loading": "Läser in sparning...",
-    "signal.link": "Länka",
-    "signal.cancel_link": "Avbryt länkning",
     "signal.linked": "Länkade {source}: {output} till {target}: {input}",
     "signal.unlinked": "Kopplade loss {source}: {output} från {target}: {input}",
     "server.limit.props": "Max föremål per spelare",

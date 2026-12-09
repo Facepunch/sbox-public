@@ -5,7 +5,7 @@
 ///
 /// The format consists of:
 /// 1. Header (width, height, depth, format, flags, etc.)
-/// 2. Extra data blocks (not currently used)
+/// 2. Extra data blocks (compressed mip sizes, when any mip is Zstd compressed)
 /// 3. Streaming data (encoded texture pixels)
 ///    - Ordered from smallest mip to largest
 ///    - For cubemaps: each mip contains all 6 faces in order (face 0-5)
@@ -64,92 +64,89 @@ internal class VTexWriter
 		}
 	}
 
+	// Each mip's stored size, filled by GetStreamingData; null when no mip was worth compressing
+	uint[] compressedMipSizes;
+
 	/// <summary>
-	/// PNG/JPEG disk formats store exactly one 2D image — the runtime decodes a single blob.
-	/// Enforce that invariant here so we can never write a header claiming mips or faces
-	/// that the streaming data doesn't contain (the engine would read out of bounds).
+	/// The header. Call after <see cref="GetStreamingData"/>, which decides the compressed mip sizes it lists.
 	/// </summary>
-	void NormalizeCompressedDiskFormat()
-	{
-		bool isMultiImage = Header.Flags.HasFlag( VTEX_Flags_t.VTEX_FLAG_CUBE_TEXTURE )
-			|| Header.Flags.HasFlag( VTEX_Flags_t.VTEX_FLAG_VOLUME_TEXTURE )
-			|| Header.Flags.HasFlag( VTEX_Flags_t.VTEX_FLAG_TEXTURE_ARRAY );
-
-		// A PNG blob can only hold a single 2D image, store raw pixels instead
-		if ( Header.Format == VTEX_Format_t.VTEX_FORMAT_PNG_RGBA8888 && isMultiImage )
-		{
-			Header.Format = VTEX_Format_t.VTEX_FORMAT_RGBA8888;
-		}
-
-		if ( !IsCompressedOnDisk( Header.Format ) )
-			return;
-
-		Header.MipCount = 1;
-		Header.Flags |= VTEX_Flags_t.VTEX_FLAG_NO_LOD;
-		Layers.RemoveAll( x => x.Mip > 0 );
-	}
-
-	public static bool IsCompressedOnDisk( VTEX_Format_t format )
-	{
-		return format is VTEX_Format_t.VTEX_FORMAT_PNG_RGBA8888
-			or VTEX_Format_t.VTEX_FORMAT_PNG_DXT5
-			or VTEX_Format_t.VTEX_FORMAT_JPEG_RGBA8888
-			or VTEX_Format_t.VTEX_FORMAT_JPEG_DXT5;
-	}
-
 	public byte[] GetData()
 	{
-		NormalizeCompressedDiskFormat();
-
 		using var buffer = ByteStream.Create( 256 );
 		buffer.Write( Header );
 
-		buffer.Write( (int)0 ); // extra data offset
-		buffer.Write( (uint)0 ); // extra data count
+		if ( compressedMipSizes is null )
+		{
+			buffer.Write( (int)0 ); // extra data offset
+			buffer.Write( (uint)0 ); // extra data count
+			return buffer.ToArray();
+		}
+
+		buffer.Write( new CompressedMipSizeExtraData { SizeCount = (uint)compressedMipSizes.Length } );
+		buffer.WriteArray( compressedMipSizes, includeCount: false );
 
 		return buffer.ToArray();
 	}
 
+	// One VTEX_EXTRA_DATA_COMPRESSED_MIP_SIZE entry and its VTEX_CompressedMipSizeData_t; offsets are relative to their own field
+	[System.Runtime.InteropServices.StructLayout( System.Runtime.InteropServices.LayoutKind.Sequential, Pack = 1 )]
+	struct CompressedMipSizeExtraData
+	{
+		public CompressedMipSizeExtraData() { }
+
+		public int EntriesOffset = 8;
+		public uint EntryCount = 1;
+		public uint Type = 4;
+		public int DataOffset = 8;
+		public uint DataSize = 12;
+		public int Compression = 2; // VTEX_COMPRESSED_MIP_ZSTD
+		public int SizesOffset = 8;
+		public uint SizeCount = 0;
+	}
+
+	/// <summary>
+	/// Encoded mips, smallest first, each mip's faces or slices together and Zstd compressed as one frame when that saves
+	/// more than 5% and 32 KiB, as the native texture compiler stores them.
+	/// </summary>
 	public byte[] GetStreamingData()
 	{
-		NormalizeCompressedDiskFormat();
-
 		using var buffer = ByteStream.Create( 256 );
 
 		var outputFormat = VTexWriter.VTEX_FormatToRuntime( Header.Format );
-		bool isPngLossless = Header.Format == VTEX_Format_t.VTEX_FORMAT_PNG_RGBA8888;
+		var level = 9; // We used 16 before, but it ballooned compression time to 26 seconds, this is just a bit bigger but only 2 seconds on a 4096 texture
+		var sizes = new uint[Header.MipCount];
+		var anyCompressed = false;
 
 		log.Trace( $"Writing Textures: {Header.Format} / {outputFormat}" );
 
-		//
-		// Smallest mip first, then by face (for cubemaps)
-		// Layout: [mip N face 0][mip N face 1]...[mip N face 5][mip N-1 face 0]...
-		//
-		foreach ( var layer in Layers.OrderByDescending( x => x.Mip ).ThenBy( x => x.Face ) )
+		foreach ( var mip in Layers.GroupBy( x => x.Mip ).OrderByDescending( x => x.Key ) )
 		{
-			byte[] encoded;
-
-			if ( isPngLossless )
+			using var raw = ByteStream.Create( 256 );
+			foreach ( var layer in mip.OrderBy( x => x.Face ) )
 			{
-				// PNG_RGBA8888: store raw pixels as a PNG blob for lossless on-disk compression
-				encoded = layer.Bitmap.ToPng();
-			}
-			else
-			{
-				encoded = layer.Bitmap.ToFormat( outputFormat );
+				var encoded = layer.Bitmap.ToFormat( outputFormat ) ?? throw new System.Exception( $"Failed to encode mip {layer.Mip} face {layer.Face} [{layer.Bitmap.Width}x{layer.Bitmap.Height}] to {outputFormat}" );
+				raw.Write( encoded );
 			}
 
-			if ( encoded is null )
-			{
-				throw new System.Exception( $"Failed to encode mip {layer.Mip} face {layer.Face} [{layer.Bitmap.Width}x{layer.Bitmap.Height}] to {outputFormat}" );
-			}
+			var bytes = raw.ToArray();
+			var stored = bytes.Length > 32 * 1024 ? Compress( bytes, level ) : bytes;
+			if ( stored.Length * 100L < bytes.Length * 95L && stored.Length < bytes.Length - 32 * 1024 ) anyCompressed = true;
+			else stored = bytes;
 
-			log.Trace( $"Writing Bitmap: mip {layer.Mip} face {layer.Face} [{layer.Bitmap.Width}x{layer.Bitmap.Height}] [{encoded.Length}]" );
-			buffer.Write( encoded );
+			if ( mip.Key < sizes.Length ) sizes[mip.Key] = (uint)stored.Length;
+			buffer.Write( stored );
 		}
+
+		compressedMipSizes = anyCompressed ? sizes : null;
 
 		log.Trace( $"Streaming data {buffer.Length}" );
 		return buffer.ToArray();
+	}
+
+	static byte[] Compress( byte[] data, int level )
+	{
+		using var compressor = new ZstdSharp.Compressor( level );
+		return compressor.Wrap( data ).ToArray();
 	}
 
 
@@ -267,7 +264,7 @@ internal class VTexWriter
 			ImageFormat.DXT5 => VTEX_Format_t.VTEX_FORMAT_BC3,
 			ImageFormat.I8 => VTEX_Format_t.VTEX_FORMAT_I8,
 			ImageFormat.IA88 => VTEX_Format_t.VTEX_FORMAT_IA88,
-			ImageFormat.RGBA8888 => VTEX_Format_t.VTEX_FORMAT_PNG_RGBA8888, // Store as PNG for lossless compression (since RGBA8888 is uncompressed in VTEX)
+			ImageFormat.RGBA8888 => VTEX_Format_t.VTEX_FORMAT_RGBA8888,
 			ImageFormat.R16 => VTEX_Format_t.VTEX_FORMAT_R16,
 			ImageFormat.RG1616 => VTEX_Format_t.VTEX_FORMAT_RG1616,
 			ImageFormat.RGBA16161616 => VTEX_Format_t.VTEX_FORMAT_RGBA16161616,

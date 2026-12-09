@@ -86,5 +86,9 @@ public partial class BaseNpc : Component
 		Movement = GetComponent<MovementLayer>() ?? GetComponent<MovementLayer>( true );
 		_activeMover = Movement.IsValid() && Movement.Enabled ? Movement : null;
 		Speech = GetComponent<SpeechLayer>( true );
+
+		// Before it's networked, so the ragdoll goes out with it
+		if ( Networking.IsHost )
+			CarryRagdoll();
 	}
 }

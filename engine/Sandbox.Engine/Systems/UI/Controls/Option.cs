@@ -24,6 +24,11 @@ namespace Sandbox.UI
 		/// </summary>
 		public string Icon;
 
+		/// <summary>
+		/// Optional font used to preview this option in a dropdown and its selected label.
+		/// </summary>
+		public string FontFamily;
+
 		public string Subtitle;
 
 		/// <summary>

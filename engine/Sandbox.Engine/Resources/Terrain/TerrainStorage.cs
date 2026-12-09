@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
 
 namespace Sandbox;
 
@@ -132,7 +133,33 @@ public partial class TerrainStorage : GameResource
 	/// <summary>
 	/// Records a change made in place, which the setters below don't see.
 	/// </summary>
-	public void MapsChanged() => MapsRevision++;
+	public void MapsChanged()
+	{
+		MapsRevision++;
+		MapsContentId = Guid.Empty;
+	}
+
+	// The terrain file already identifies its map contents. Reuse that identity to reject stale collision.
+	internal Guid MapsContentId { get; private set; }
+
+	protected override void OnJsonDeserialize( JsonObject node ) => ReadMapsContentId( node, reloading: true );
+	protected override void OnJsonSerialize( JsonObject node ) => ReadMapsContentId( node );
+
+	internal override void WriteJsonReference( Utf8JsonWriter writer )
+	{
+		base.WriteJsonReference( writer );
+		if ( BlobDataSerializer.IsActive && EmbeddedResource is { ResourceCompiler: "embed", Data: { } data } )
+			ReadMapsContentId( data );
+	}
+
+	void ReadMapsContentId( JsonObject node, bool reloading = false )
+	{
+		var contentId = node["Maps"] is JsonObject maps && Guid.TryParse( (string)maps["$blob"], out var id ) ? id : Guid.Empty;
+		if ( MapsContentId != contentId && (reloading || MapsContentId != Guid.Empty) )
+			MapsRevision++;
+
+		MapsContentId = contentId;
+	}
 
 	[JsonIgnore, Hide]
 	public ushort[] HeightMap

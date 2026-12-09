@@ -422,6 +422,20 @@
     }
 
     /// <summary>
+    /// Browse the games <paramref name="author"/> has published.
+    /// </summary>
+    public void BrowseAuthor( SteamId author, string name )
+    {
+        if ( author.ValueUnsigned == 0 ) return;
+
+        LeaveSettings( () =>
+        {
+            PutAway();
+            Shelves?.Show( PlatformShelf.BrowseFor( null, null, author, name ) );
+        } );
+    }
+
+    /// <summary>
     /// Bring settings up on a category (empty for its first), or put it away if it's up and no category's asked for
     /// </summary>
     public void ToggleSettings( string category = "" )
@@ -605,14 +619,20 @@
     }
 
     /// <summary>
-    /// A game picked - switched to, or its page if it's the one the platform's on already
+    /// A game picked - switched to, or back to it if it's the one the platform's on already
     /// </summary>
     public void Picked( Package package )
     {
         if ( package is null ) return;
 
-        // Its page rather than going to it - the one on already, or in the editor, where games aren't switched
-        if ( PlatformMenu.IsCurrent( package ) || !PlatformMenu.CanChangeGame )
+        if ( PlatformMenu.IsCurrent( package ) )
+        {
+            BackToCurrent();
+            return;
+        }
+
+        // Its page rather than going to it - in the editor, where games aren't switched
+        if ( !PlatformMenu.CanChangeGame )
         {
             ShowGame( package );
             return;
@@ -630,7 +650,13 @@
     {
         if ( item is null ) return;
 
-        if ( item.Id == PlatformMenu.CurrentId || !PlatformMenu.CanChangeGame )
+        if ( item.Id == PlatformMenu.CurrentId )
+        {
+            BackToCurrent();
+            return;
+        }
+
+        if ( !PlatformMenu.CanChangeGame )
         {
             ShowWorkshopItem( item );
             return;
@@ -639,6 +665,15 @@
         Shelves?.Close();
 
         SwitchWhenLeft( () => PlatformMenu.SwitchTo( item.Id ) );
+    }
+
+    /// <summary>
+    /// The game the platform's on, picked again - its shelf closed, and back into it if it's being played
+    /// </summary>
+    void BackToCurrent()
+    {
+        Shelves?.Close();
+        Resume();
     }
 
     /// <summary>

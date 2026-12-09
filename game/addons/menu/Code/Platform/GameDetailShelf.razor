@@ -119,7 +119,7 @@
                                 }
                                 @if ( Creator is { Length: > 0 } creator )
                                 {
-                                    <div class="kv-row">
+                                    <div class="kv-row @(WorkshopItem?.Owner is not null ? "link" : "")" onclick=@ShowCreator>
                                         <label class="k">Creator</label>
                                         <label class="v link creator">@creator</label>
                                         @if ( MenuHelpers.IsVerified( WorkshopItem ) )
@@ -206,7 +206,7 @@
                             {
                                 <div class="action primary" onclick=@Switch>
                                     <i>@(Downloaded ? "play_arrow" : "download")</i>
-                                    <label>@(Downloaded ? "Play" : "Download")</label>
+                                    <label>@(Downloaded ? "Play" : "Download & Play")</label>
                                 </div>
                             }
                             else if ( IsGame )
@@ -251,7 +251,7 @@
                                 @if ( HasAchievements )
                                 {
                                     <div class="block link achievements-link" onclick=@( () => ShowPage( "achievements" ) ) tooltip="See all achievements">
-                                        <PackageAchievementSummary Package=@StatsPackage Header=@true />
+                                        <PackageAchievementSummary Package=@StatsPackage />
                                     </div>
                                 }
 
@@ -373,6 +373,14 @@
     };
 
     string Creator => WorkshopItem?.OwnerName ?? Local?.Org?.Title;
+
+    /// <summary>
+    /// Everything its publisher has made, on the Workshop
+    /// </summary>
+    void ShowCreator()
+    {
+        if ( WorkshopItem?.Owner is { } owner ) PlatformRoot.Instance?.BrowseAuthor( owner.Id, WorkshopItem.OwnerName );
+    }
 
     static readonly string[] WorkshopOwnTags = ["game", "map", "Singleplayer", "Multiplayer", "Co-op", "Versus"];
 

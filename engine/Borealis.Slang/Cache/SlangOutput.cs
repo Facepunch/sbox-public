@@ -476,6 +476,11 @@ public sealed class SlangOutput
 	/// <summary>The folders compiled files' package files were written to (<see cref="SourceOf"/>).</summary>
 	static readonly HashSet<string> extractedRoots = new( StringComparer.OrdinalIgnoreCase );
 
+	static long extractedGeneration;
+
+	/// <summary>Incremented whenever <see cref="SourceOf"/> writes or updates an extracted source file.</summary>
+	internal static long ExtractedGeneration => Volatile.Read( ref extractedGeneration );
+
 	/// <summary>
 	/// The folder a file of a module written out of a compiled file (<see cref="SourceOf"/>: the module, or what a compile of it
 	/// writes beside it) has its package's files under, as they were under the package's content root; null for any other
@@ -535,6 +540,7 @@ public sealed class SlangOutput
 
 		var stem = Path.GetFileNameWithoutExtension( Path.GetFileNameWithoutExtension( compiled ) );
 		var place = Path.GetFullPath( Path.Combine( folder, $"{stem}.{CompileCache.Hash( compiled.ToLowerInvariant() )[..8].ToLowerInvariant()}" ) );
+		var changed = false;
 		lock ( extracted )
 		{
 			foreach ( var (name, text) in output.sources )
@@ -547,6 +553,7 @@ public sealed class SlangOutput
 				{
 					File.WriteAllText( temporary, text );
 					Replace( temporary, file );
+					changed = true;
 				}
 				finally
 				{
@@ -557,6 +564,11 @@ public sealed class SlangOutput
 			var module = Path.GetFullPath( Path.Combine( place, output.sources[0].Name ) );
 			extracted[module] = compiled;
 			extractedRoots.Add( place );
+			if ( changed )
+			{
+				Interlocked.Increment( ref extractedGeneration );
+				SlangCompiler.SourceChanged();
+			}
 			return module;
 		}
 	}

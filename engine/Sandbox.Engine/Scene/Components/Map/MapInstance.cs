@@ -132,7 +132,16 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		}
 	}
 
-	protected override Task OnLoad( LoadingContext context ) => Active ? LoadMapAsync( context ) : Task.CompletedTask;
+	protected override async Task OnLoad( LoadingContext context )
+	{
+		if ( !Active ) return;
+
+		if ( !await LoadMapAsync( context ) && !string.IsNullOrWhiteSpace( MapName ) && loadedMapName == MapName && !Scene.IsEditor )
+		{
+			// can't play without the map, sorry!
+			throw new SceneLoadException( $"Failed to load map: {MapName}" );
+		}
+	}
 
 	/// <summary>
 	/// Unload the current map.
@@ -350,7 +359,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 
 		foreach ( var cubemap in Scene.GetAllComponents<EnvmapProbe>() )
 		{
-			if ( cubemap.IsValid() )
+			if ( cubemap.IsValid() && cubemap.Mode == EnvmapProbe.EnvmapProbeMode.Realtime )
 			{
 				cubemap.Dirty = true;
 			}

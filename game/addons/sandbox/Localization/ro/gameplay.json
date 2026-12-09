@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Creează în lume",
     "spawner.duplication": "Duplicare",
     "save.loading": "Se încarcă salvarea...",
-    "signal.link": "Conectare",
-    "signal.cancel_link": "Anulează conexiunea",
     "signal.linked": "{source}: {output} conectat la {target}: {input}",
     "signal.unlinked": "{source}: {output} deconectat de la {target}: {input}",
     "server.limit.props": "Număr maxim de obiecte per jucător",

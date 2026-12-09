@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/toolgun/materials/v_toolgun_a.vmat"
       }
     }
   }

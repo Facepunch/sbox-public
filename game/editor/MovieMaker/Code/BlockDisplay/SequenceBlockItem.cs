@@ -1,4 +1,4 @@
-﻿using Sandbox.MovieMaker;
+using Sandbox.MovieMaker;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -34,7 +34,7 @@ public sealed class SequenceBlockItem : BlockItem<ProjectSequenceBlock>, IMovieD
 	{
 		get
 		{
-			var sourceTimeRange = new MovieTimeRange( 0d, Block.Resource.GetCompiled().Duration );
+			var sourceTimeRange = new MovieTimeRange( 0d, Block.Resource.GetCompiledFromSource().Duration );
 			return new MovieTimeRange( Block.Transform * sourceTimeRange.Start, Block.Transform * sourceTimeRange.End );
 		}
 	}

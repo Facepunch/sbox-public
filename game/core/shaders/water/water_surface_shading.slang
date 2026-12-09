@@ -115,6 +115,17 @@ float WaterGridFootprintAtPoint( float2 point )
 }
 
 /// Exact dielectric Fresnel, with the critical angle and total internal reflection from below.
+/// Directional reflectance at a roughness, water's Fresnel over the lobe: what the reflection takes and transmission doesn't
+float WaterReflectance( float cosine, float roughness, bool underwater )
+{
+	uint width, height;
+	WaterBrdfLookup.GetDimensions( width, height );
+	float2 terms = WaterBrdfLookup.SampleLevel( WaterTrilinearClamp, float2( max( cosine, 1.5 / width ), roughness ), 0 ).rg;
+	terms *= terms;
+	float schlick = 0.02037 + 0.97963 * pow( 1 - cosine, 5 );
+	return saturate( ( 0.02037 * terms.x + terms.y ) * WaterFresnel( cosine, underwater ) / max( schlick, 0.0001 ) );
+}
+
 float WaterFresnel( float cosine, bool underwater )
 {
 	float eta = underwater ? 1.333 : 1 / 1.333;
@@ -202,6 +213,33 @@ bool WaterPlanarReflectionUv<L : ISurfaceLighting>( L lighting, float3 position,
 	}
 
 	return true;
+}
+
+/// Screen-space reflections trace the mean plane (Shade keeps its normal), which makes them a mirror view of the screen:
+/// the wave ray reads it where the camera looks along that ray reflected through the plane.
+float2 WaterMirrorUv<L : ISurfaceLighting>( L lighting, float3 ray, float2 fallback )
+{
+	float4 projected = lighting.ProjectDirection( reflect( ray, SurfaceNormal ) );
+	return projected.w > 0.0001 ? projected.xy / projected.w * float2( 0.5, -0.5 ) + 0.5 : fallback;
+}
+
+/// The lobe spreads the ray by about two alpha in the plane of incidence, which a grazing view stretches into streaks down the
+/// screen far longer than any mip: tent-weighted taps along it, the mip covering the narrow axis.
+float4 WaterScreenReflection<L : ISurfaceLighting>( L lighting, float3 view, float3 normal, float roughness )
+{
+	float3 ray = reflect( -view, normal );
+	float2 uv = WaterMirrorUv( lighting, ray, lighting.ViewportUv() );
+	float3 tilt = SurfaceNormal - ray * dot( SurfaceNormal, ray );
+	tilt *= 2 * roughness * roughness * rsqrt( max( dot( tilt, tilt ), 1e-8 ) );
+	float2 axis = WaterMirrorUv( lighting, normalize( ray + tilt ), uv ) - uv;
+	float4 sum = 0;
+	[unroll]
+	for ( int tap = -2; tap <= 2; tap++ )
+	{
+		float4 screen = lighting.ScreenReflection( saturate( uv + axis * ( tap * 0.5 ) ), roughness );
+		sum += float4( screen.rgb * screen.a, screen.a ) * ( 3 - abs( tap ) );
+	}
+	return float4( sum.rgb / max( sum.a, 1e-4 ), sum.a / 9 );
 }
 
 /// Whether what the capture saw at a uv is above the water there (submerged hits fade out by half an inch).

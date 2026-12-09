@@ -32,7 +32,7 @@ partial class AvatarShelf
 
 			if ( Category is null && On == Tab.Inventory )
 			{
-				Add( "Your items", "inventory_2", AvatarCatalog.All.Where( x => x.SteamItemDefinitionId is not null && AvatarCatalog.IsOwned( x ) && Matches( x ) ).OrderBy( x => x.Title ), false );
+				Add( "Your items", "inventory_2", AvatarCatalog.All.Where( x => x.SteamItemDefinitionId is not null && AvatarCatalog.IsOwned( x ) && Matches( x ) ).OrderByDescending( AvatarCatalog.LastReceived ).ThenBy( x => x.Title ), false );
 			}
 			else if ( Category is null && HasQuery )
 			{
@@ -104,13 +104,6 @@ partial class AvatarShelf
 	/// </summary>
 	Clothing Viewing;
 
-	bool Buying;
-
-	/// <summary>
-	/// Bought, and to be put on once it's yours - the inventory says so a moment after the checkout does
-	/// </summary>
-	Clothing bought;
-
 	void OpenItem( Clothing item )
 	{
 		if ( Viewing == item )
@@ -123,33 +116,6 @@ partial class AvatarShelf
 		Viewing = item;
 		Draft.Preview( item );
 		FrameOnItem( item );
-	}
-
-	async void Buy()
-	{
-		if ( Buying || Viewing is not { } item || AvatarCatalog.Definition( item ) is not { } definition ) return;
-
-		Buying = true;
-
-		try
-		{
-			if ( !await MenuUtility.Inventory.CheckOut( [definition] ) ) return;
-
-			bought = item;
-			PutDown();
-		}
-		finally
-		{
-			Buying = false;
-		}
-	}
-
-	void TickBought()
-	{
-		if ( bought is null || !AvatarCatalog.IsOwned( bought ) ) return;
-
-		if ( !Draft.IsWorn( bought ) ) Draft.Toggle( bought );
-		bought = null;
 	}
 
 	/// <summary>

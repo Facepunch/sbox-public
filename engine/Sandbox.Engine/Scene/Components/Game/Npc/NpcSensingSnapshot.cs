@@ -14,22 +14,13 @@ internal sealed class NpcSensingSnapshot
 		public float Speed;
 		public SensesLayer.SenseTargets Kind;
 		public bool IsPlayer;
-		Vector3 _eyePosition;
-		bool _hasEyePosition;
+		Vector3? _sightPoint;
 
 		public readonly bool IsLive => Object.IsValid() && (Kind != SensesLayer.SenseTargets.Npcs || (SourceNpc.IsValid() && SourceNpc.Active))
 			&& (Damageable.IsValid() && Damageable.Active
 			&& (Damageable.GameObject == Object || Damageable.GameObject.IsAncestor( Object )) || BaseNpc.IsLiveTarget( Object ));
 
-		public Vector3 CalculateEyePosition()
-		{
-			if ( !_hasEyePosition )
-			{
-				_eyePosition = Object.GetComponent<BaseNpc>() is { } npc ? npc.EyePosition : Object.GetBounds().Center;
-				_hasEyePosition = true;
-			}
-			return _eyePosition;
-		}
+		public Vector3 SightPoint => _sightPoint ??= SensesLayer.GetSightPoint( Object );
 	}
 
 	readonly List<Target> _targets = new();

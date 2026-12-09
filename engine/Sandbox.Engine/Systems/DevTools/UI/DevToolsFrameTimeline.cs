@@ -648,8 +648,9 @@ internal sealed class DevToolsFrameTimeline : Panel
 
 		var decimals = step >= 1 ? "0" : step >= 0.1f ? "0.0" : step >= 0.01f ? "0.00" : "0.000";
 		var end = T( _to );
-		for ( var t = MathF.Floor( T( _from ) / step ) * step; t <= end; t += step )
+		for ( var n = Math.Floor( T( _from ) / (double)step ); n * step <= end; n++ )
 		{
+			var t = (float)(n * step);
 			// Minor ticks between
 			painter.Fill = DevToolsStyles.Line;
 			for ( int i = 1; i < 5; i++ )
@@ -658,7 +659,7 @@ internal sealed class DevToolsFrameTimeline : Panel
 				if ( !InGap( minor ) ) painter.Rect( new Rect( ToX( minor ), top + RulerH - 3, 1, 3 ) );
 			}
 
-			if ( InGap( t ) ) continue;
+			if ( InGap( t ) ) { n = Math.Max( n, Math.Floor( _gapTo / (double)step ) - 1 ); continue; }
 			var x = ToX( t );
 			if ( x < PlotX - 1 ) continue;
 

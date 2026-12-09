@@ -8,6 +8,7 @@
 	-->
 
 	<ItemGroup>
+		<Compile Include="..\..\Tools\SboxBuild\Steps\AddonCachePublisher.cs" Link="Compiling\AddonCachePublisher.cs" />
 		<Compile Remove="Data\**\*.cs" />
 		<None Include="Data\**\*.*" CopyToOutputDirectory="Always" />
 		<EmbeddedResource Include="..\..\..\game\core\fonts\Roboto-Regular.ttf" LogicalName="Roboto-Regular.ttf" />

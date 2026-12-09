@@ -45,7 +45,7 @@
         "Flags": 0,
         "AimSpreadScale": 1,
         "CalloutRange": 1500,
-        "IdleBehaviour": "HoldPost",
+        "IdleBehaviour": "Patrol",
         "PainLines": [
           "#npc.speech.combat.pain.1",
           "#npc.speech.combat.pain.2",

@@ -60,7 +60,7 @@ public class Button : Panel, INavigationEvent
 	/// <summary>
 	/// The <see cref="Label"/> that displays <see cref="Text"/>.
 	/// </summary>
-	protected Label TextLabel;
+	protected internal Label TextLabel;
 
 	/// <summary>
 	/// The <see cref="IconPanel"/> that displays <see cref="Icon"/>.

@@ -6,6 +6,8 @@ namespace Sandbox;
 
 internal static class EngineFileSystem
 {
+	internal static IReadOnlyList<string> BaseContentPaths { get; } = ["/core/", "/addons/citizen/Assets/", "/addons/content/Assets/"];
+
 	public static LocalFileSystem Root { get; private set; }
 	public static BaseFileSystem Config { get; private set; }
 	public static BaseFileSystem Data { get; private set; }
@@ -63,21 +65,13 @@ internal static class EngineFileSystem
 		Assets = new AggregateFileSystem();
 		CoreContent = new AggregateFileSystem();
 
-		if ( Application.IsStandalone )
+		foreach ( var path in BaseContentPaths )
 		{
-			CoreContent.CreateAndMount( Root, "/core/" );
+			CoreContent.CreateAndMount( Root, path );
+			Assets.CreateAndMount( Root, path );
 
-			Assets.CreateAndMount( Root, "/core/" );
-		}
-		else
-		{
-			CoreContent.CreateAndMount( Root, "/core/" );
-			CoreContent.CreateAndMount( Root, "/addons/citizen/Assets/" );
-			CoreContent.CreateAndMount( Root, "/addons/content/Assets/" );
-
-			Assets.CreateAndMount( Root, "/core/" );
-			Assets.CreateAndMount( Root, "/addons/citizen/Assets/" );
-			Assets.CreateAndMount( Root, "/addons/content/Assets/" );
+			// Standalone games only mount core. The exporter supplies the rest of their content.
+			if ( Application.IsStandalone ) break;
 		}
 	}
 

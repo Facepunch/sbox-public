@@ -233,6 +233,10 @@
           },
           {
             "_type": "gameobject",
+            "prefab": "weapons/usp/usp.prefab"
+          },
+          {
+            "_type": "gameobject",
             "prefab": "weapons/physgun/physgun.prefab"
           },
           {

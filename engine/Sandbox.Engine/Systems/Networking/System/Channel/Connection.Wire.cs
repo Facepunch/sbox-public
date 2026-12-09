@@ -28,8 +28,10 @@ public abstract partial class Connection
 	/// Encode a message into a wire-ready packet, applying LZ4 when beneficial, into a pooled <see cref="NetPacket"/>
 	/// the caller releases. Wire format: <c>[FlagRaw][data]</c> or <c>[FlagCompressed][origLen:4][lz4data]</c>.
 	/// </summary>
-	internal static NetPacket EncodePacket( ReadOnlySpan<byte> src )
+	internal static NetPacket EncodePacket( ReadOnlySpan<byte> src, bool count = true )
 	{
+		if ( count ) RecordSent( src );
+
 		const int header = 1 + sizeof( int );
 		var compress = src.Length > MinimumCompressionByteCount;
 
@@ -55,8 +57,15 @@ public abstract partial class Connection
 		return packet;
 	}
 
-	/// <inheritdoc cref="EncodePacket(ReadOnlySpan{byte})"/>
+	/// <inheritdoc cref="EncodePacket(ReadOnlySpan{byte}, bool)"/>
 	internal static NetPacket EncodePacket( ByteStream stream ) => EncodePacket( stream.ToSpan() );
+
+	// Once per message however many peers get it. RPCs are counted by method, relays by what they carry
+	internal static void RecordSent( ReadOnlySpan<byte> message )
+	{
+		if ( Profiler.RecordsNetwork && message.Length > 0 && (InternalMessageType)message[0] is not (InternalMessageType.Rpc or InternalMessageType.Multicast) )
+			Profiler.RecordNetwork( Profiler.NetworkKind.Message, Networking.GetMessageCategory( message ), message.Length, true );
+	}
 
 	/// <summary>
 	/// Decode a wire payload (<see cref="FlagRaw"/> or <see cref="FlagCompressed"/>).

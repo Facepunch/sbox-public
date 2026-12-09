@@ -2,6 +2,11 @@
 
 public partial class Component
 {
+	/// <summary>
+	/// Thrown from <see cref="OnLoad(LoadingContext)"/> when we can't play without what it was loading.
+	/// </summary>
+	public class SceneLoadException( string message ) : Exception( message );
+
 	protected virtual Task OnLoad()
 	{
 		return Task.CompletedTask;
@@ -21,16 +26,29 @@ public partial class Component
 
 		var scene = owner.Scene;
 		var loadContext = new LoadingContext();
-		var task = OnLoad( loadContext );
+
+		Task task;
+		try
+		{
+			task = OnLoad( loadContext );
+		}
+		catch ( SceneLoadException e )
+		{
+			// thrown without awaiting
+			task = Task.FromException( e );
+		}
+
 		if ( task is null || task.IsCompletedSuccessfully || task.IsCanceled )
 			return;
 
-		loadContext.Task = WaitForLoad( task, owner );
-		if ( !loadContext.IsCompleted && scene.IsValid() )
+		loadContext.Task = WaitForLoad( task, owner, loadContext );
+
+		// loading needs to hear about a failure, even one that's over already
+		if ( (!loadContext.IsCompleted || loadContext.FailReason is not null) && scene.IsValid() )
 			scene.AddLoadingTask( loadContext );
 	}
 
-	private async Task WaitForLoad( Task task, GameObject owner )
+	private async Task WaitForLoad( Task task, GameObject owner, LoadingContext context )
 	{
 		owner.BeginLoading();
 		try
@@ -40,6 +58,11 @@ public partial class Component
 		catch ( OperationCanceledException ) when ( task.IsCanceled )
 		{
 			// Owner-bound tasks can be cancelled when the object is disabled or destroyed.
+		}
+		catch ( SceneLoadException e )
+		{
+			// we can't play without it - the scene's load fails
+			context.FailReason = e.Message;
 		}
 		catch ( Exception e )
 		{

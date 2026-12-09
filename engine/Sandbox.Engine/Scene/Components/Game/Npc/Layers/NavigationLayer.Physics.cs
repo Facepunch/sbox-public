@@ -4,6 +4,7 @@ namespace Sandbox.Npcs.Layers;
 public partial class NavigationLayer
 {
 	private const float Grip = 8f;
+	private const float MinGripSpeed = 150f;
 	private const float KnockSpeed = 80f;
 	private const float KnockTime = 0.35f;
 	private const float DropHop = 8f;
@@ -184,7 +185,8 @@ public partial class NavigationLayer
 			_frictionLoss = MathX.Lerp( _frictionLoss, lost, 0.5f );
 			var target = wishing ? _planned + _planned.Normal * _frictionLoss : default;
 
-			var maxDelta = MathF.Max( Agent.Acceleration, AgentSpeed * Grip ) * Time.Delta;
+			// Never less than a run's grip, or a slow walk doesn't get ahead of friction
+			var maxDelta = MathF.Max( Agent.Acceleration, MathF.Max( AgentSpeed, MinGripSpeed ) * Grip ) * Time.Delta;
 			relative += (target - relative).ClampLength( maxDelta );
 
 			// Standing on moving ground: settle onto it rather than creep

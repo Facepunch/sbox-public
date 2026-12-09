@@ -148,11 +148,35 @@ public sealed unsafe partial class CommandList
 		/// </summary>
 		public List<Material> Materials;
 
+		// A burst (a million sprites for a moment) can grow the payload to hundreds of MB: given back once it has been
+		// mostly unused for a while, to twice what that while needed
+		const int ShrinkPayloadBytes = 1 << 20;
+		const int ShrinkPayloadAfterClears = 300;
+		int _payloadUnderused, _payloadRecentPeak;
+
+		void ShrinkPayload()
+		{
+			if ( Payload.Length <= ShrinkPayloadBytes || (long)PayloadUsed * 4 > Payload.Length )
+			{
+				_payloadUnderused = 0;
+				_payloadRecentPeak = 0;
+				return;
+			}
+
+			_payloadRecentPeak = Math.Max( _payloadRecentPeak, PayloadUsed );
+			if ( ++_payloadUnderused < ShrinkPayloadAfterClears ) return;
+
+			Payload = new byte[Math.Max( 256, _payloadRecentPeak * 2 )];
+			_payloadUnderused = 0;
+			_payloadRecentPeak = 0;
+		}
+
 		public void Clear()
 		{
 			Entries.Clear();
 			Inputs = StageInputs.None;
 			Materials?.Clear();
+			ShrinkPayload();
 			PayloadUsed = 0;
 			ViewSetups?.Clear();
 			ReflectionSetups?.Clear();
@@ -168,7 +192,8 @@ public sealed unsafe partial class CommandList
 			Entries.AddRange( other.Entries );
 			Inputs = other.Inputs;
 			Copy( other.Materials, ref Materials );
-			if ( Payload.Length < other.PayloadUsed ) Payload = new byte[other.Payload.Length];
+			// Sized to what's used, not the other's capacity: a copy doesn't inherit a burst's peak
+			if ( Payload.Length < other.PayloadUsed ) Payload = new byte[(int)Math.Min( (uint)Array.MaxLength, System.Numerics.BitOperations.RoundUpToPowerOf2( (uint)other.PayloadUsed ) )];
 			other.Payload.AsSpan( 0, other.PayloadUsed ).CopyTo( Payload );
 			PayloadUsed = other.PayloadUsed;
 			Copy( other.ViewSetups, ref ViewSetups );
@@ -324,6 +349,13 @@ public sealed unsafe partial class CommandList
 					if ( (inputs & StageInputs.Depth) != 0 ) break;
 					inputs |= MaterialDepthUse.Of( material );
 				}
+
+				foreach ( var material in materials ) inputs |= MaterialStencil.Of( material );
+			}
+
+			if ( recorded.RendererSetups is { Count: > 0 } setups )
+			{
+				foreach ( var setup in setups ) inputs |= MaterialStencil.Of( setup.Material );
 			}
 
 			// A list whose maker says what its shaders read: normals and motion as said, the rest as recorded

@@ -216,11 +216,14 @@ public sealed partial class SkinnedModelRenderer
 			return transforms;
 		}
 
+		// Without a scene model, as on a headless peer, the bind pose where we stand
+		var model = WorldTransform;
+
 		for ( int i = 0; i < Model.BoneCount; i++ )
 		{
 			if ( world )
 			{
-				transforms[i] = SceneModel?.GetBoneWorldTransform( i ) ?? Model.GetBoneTransform( i );
+				transforms[i] = SceneModel?.GetBoneWorldTransform( i ) ?? model.ToWorld( Model.GetBoneTransform( i ) );
 			}
 			else
 			{

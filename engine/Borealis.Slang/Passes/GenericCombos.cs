@@ -316,6 +316,7 @@ public static partial class GenericCombos
 			for ( int l = branch.First; l < branch.End; l++ )
 			{
 				if ( Directive().IsMatch( lines[l] ) ) continue;
+				var lineComment = comment;
 				var text = Code( output[l], ref comment );
 				if ( text.Trim().Length > 0 ) last = text.Trim();
 				if ( level == 0 && Declaration().Match( text ) is { Success: true } declaration && !Statements.Contains( declaration.Groups["type"].Value ) )
@@ -327,10 +328,30 @@ public static partial class GenericCombos
 					if ( hoisted.TryGetValue( name, out var known ) && known != type ) return false;
 					hoisted[name] = type;
 
-					// The original line, from where the declaration starts: its initializer as an assignment, or nothing
+					// The original line, from where the declaration starts: its initializer as an assignment, or what follows it
 					var at = output[l].IndexOf( declaration.Groups["head"].Value, StringComparison.Ordinal );
 					if ( at < 0 ) return false;
-					output[l] = rest.StartsWith( '=' ) ? output[l][..at] + name + " " + output[l][(at + declaration.Groups["head"].Value.Length)..].TrimStart() : output[l][..at];
+					if ( rest.StartsWith( '=' ) )
+					{
+						// A statement after the initializer would stay in the block, and it may declare
+						var semicolon = rest.IndexOf( ';' );
+						if ( semicolon >= 0 && rest[(semicolon + 1)..].Trim().Length > 0 ) return false;
+						output[l] = output[l][..at] + name + " " + output[l][(at + declaration.Groups["head"].Value.Length)..].TrimStart();
+					}
+					else
+					{
+						// "float a; float2 b;": the next statement on the line is read again, as a line of its own
+						var end = output[l].IndexOf( ';', at + declaration.Groups["head"].Value.Length );
+						if ( end < 0 ) return false;
+						var after = output[l][(end + 1)..];
+						output[l] = output[l][..at] + after.TrimStart();
+						if ( after.Trim().Length > 0 )
+						{
+							comment = lineComment;
+							l--;
+							continue;
+						}
+					}
 				}
 
 				foreach ( var ch in text )

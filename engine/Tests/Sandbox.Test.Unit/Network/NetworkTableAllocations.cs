@@ -57,6 +57,25 @@ public class NetworkTableAllocationsTest
 		Assert.AreEqual( new Vector3( 999, 0, 0 ), table.Get( 0 ).Position );
 	}
 
+	/// <summary>
+	/// Filling a table with new keys, as a ragdoll does with its bodies, costs the table's own storage, not a copy of
+	/// every key so far for each one added.
+	/// </summary>
+	[TestMethod]
+	public void NetworkTransformsAddingKeysDoesNotRewriteThemAll()
+	{
+		const int keys = 64;
+		var table = new NetworkTransforms();
+
+		var before = GC.GetAllocatedBytesForCurrentThread();
+		for ( var i = 0; i < keys; i++ )
+			table.Set( i, new Transform( new Vector3( i, 0, 0 ) ) );
+		var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+		Assert.IsTrue( allocated < keys * 512, $"{allocated} bytes for {keys} keys" );
+		Assert.AreEqual( keys, table.Entries.Count );
+	}
+
 	[TestMethod]
 	[TestCategory( Allocations.Category )]
 	public void EnumeratingNetworkTransformsDoesNotBox()

@@ -5,7 +5,7 @@
 
 <root>
     <div class="preset-controls">
-        <UIDropdown Items=@Items Value=@SelectedId ValueChanged=@PickPreset Tokenize=@false Tooltip="#ui.tool_presets.choose" />
+        <DropDown class="menu-control" Options=@Items Value=@SelectedId ValueChanged=@PickPreset Tokenize=@false Tooltip="#ui.tool_presets.choose" />
         <UIButton Icon="edit" Tooltip="#ui.tool_presets.edit" @onclick=@EditPresets />
         <UIButton Icon="restart_alt" Tooltip="#ui.tool_presets.reset" @onclick=@ResetToDefaults />
     </div>
@@ -32,8 +32,8 @@
     int Revision;
     RealTimeSince LastCheck;
 
-    List<UIDropdown.Item> Items => new[] { new UIDropdown.Item( Game.Language.GetPhrase( "ui.tool_presets.current" ), Guid.Empty ) }
-        .Concat( Presets.Select( p => new UIDropdown.Item( p.Name + (p.Id == SelectedId && Modified ? " *" : ""), p.Id ) ) ).ToList();
+    List<Option> Items => new[] { new Option( Game.Language.GetPhrase( "ui.tool_presets.current" ), Guid.Empty ) }
+        .Concat( Presets.Select( p => new Option( p.Name + (p.Id == SelectedId && Modified ? " *" : ""), p.Id ) ) ).ToList();
 
     protected override void OnParametersSet()
     {
@@ -69,9 +69,9 @@
         StateHasChanged();
     }
 
-    void PickPreset( object value )
+    void PickPreset( string value )
     {
-        if ( !Mode.IsValid() || value is not Guid id ) return;
+        if ( !Mode.IsValid() || !Guid.TryParse( value, out var id ) ) return;
         if ( id == Guid.Empty ) { SelectedId = id; Modified = false; StateHasChanged(); return; }
         var preset = Presets.FirstOrDefault( p => p.Id == id );
         if ( preset is null ) return;

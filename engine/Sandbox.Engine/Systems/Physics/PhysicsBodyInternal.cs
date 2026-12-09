@@ -760,6 +760,8 @@ internal abstract partial class PhysicsBodyInternal : IValid
 		}
 	}
 
+	static readonly ProfileScope CpuBodyEvents = new( "Physics.OnActive.BodyEvents" );
+
 	/// <summary>
 	/// Called on each active body after a "step"
 	/// </summary>
@@ -773,8 +775,9 @@ internal abstract partial class PhysicsBodyInternal : IValid
 
 		Dirty();
 
-		if ( World is PhysicsWorld3d world3d )
+		if ( World is PhysicsWorld3d world3d && (wentOutOfBounds || fellAsleep) )
 		{
+			using var cpu = CpuBodyEvents.Start();
 			if ( wentOutOfBounds )
 				world3d.OnBodyOutOfBounds?.Invoke( Owner );
 
@@ -848,7 +851,9 @@ internal abstract partial class PhysicsBodyInternal : IValid
 
 	internal void AddJoint( Joint joint )
 	{
-		Joints.Add( joint );
+		// Collision filters suppress contacts without physically attaching the bodies.
+		if ( joint is not PhysicsFilter )
+			Joints.Add( joint );
 	}
 
 	internal void RemoveJoint( Joint joint )

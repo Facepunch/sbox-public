@@ -4,7 +4,11 @@ namespace Borealis.Vulkan;
 /// Vulkan handles and graphics queue family for external libraries. Use <c>vkGetInstanceProcAddr</c> to load
 /// additional entry points.
 /// </summary>
-public readonly record struct NativeDevice( nint Instance, nint PhysicalDevice, nint Device, nint GetInstanceProcAddr, uint GraphicsFamily );
+public readonly record struct NativeDevice( nint Instance, nint PhysicalDevice, nint Device, nint GetInstanceProcAddr, uint GraphicsFamily )
+{
+	/// <summary>Index of the graphics queue within <see cref="GraphicsFamily"/>.</summary>
+	public uint GraphicsQueueIndex => 0;
+}
 
 /// <summary>
 /// A texture's Vulkan image, its default view (every mip and layer; depth alone for a depth format) and its <c>VkFormat</c>.
@@ -21,6 +25,15 @@ public sealed unsafe partial class Device
 
 	/// <summary>The Vulkan loader's <c>vkGetInstanceProcAddr</c>, before any device is made (null without a loader).</summary>
 	public static nint LoaderProcAddr => Bindings.VkLoader.TryLoad() ? Bindings.VkLoader.InstanceProcAddr : 0;
+
+	/// <summary>
+	/// Run an external API call while excluding Vulkan calls on the graphics queue, for example OpenXR session and frame
+	/// calls. The callback must not invoke Borealis queue operations or wait for another thread doing so.
+	/// </summary>
+	public void WithGraphicsQueue( Action action )
+	{
+		lock ( graphicsQueue.HandleLock ) action();
+	}
 
 	/// <summary>A texture's Vulkan image, default view and format, for <see cref="Native"/>'s users.</summary>
 	public NativeTexture NativeOf( TextureHandle texture )

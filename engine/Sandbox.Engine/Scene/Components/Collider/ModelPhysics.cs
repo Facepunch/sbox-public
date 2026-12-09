@@ -186,7 +186,7 @@ public sealed partial class ModelPhysics : Component, IScenePhysicsEvents, IHasM
 	{
 		if ( !_onEnabled ) return;
 		if ( !Active ) return;
-		if ( IsProxy ) return;
+		if ( IsProxy && !LocalParts ) return;
 		if ( GameObject.IsDeserializing ) return;
 
 		DestroyPhysics();
@@ -434,6 +434,14 @@ public sealed partial class ModelPhysics : Component, IScenePhysicsEvents, IHasM
 	protected override void OnEnabled()
 	{
 		_onEnabled = true;
+
+		// Loaded or copied as created, listing the parts of the one it came from: every peer makes its own, here
+		if ( LocalParts && PhysicsWereCreated && !_madeParts )
+		{
+			PhysicsWereCreated = false;
+			Bodies = [];
+			Joints = [];
+		}
 
 		if ( PhysicsWereCreated )
 		{

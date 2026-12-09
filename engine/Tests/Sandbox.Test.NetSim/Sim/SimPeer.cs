@@ -132,11 +132,11 @@ internal sealed class SimPeer
 
 		public void Dispose()
 		{
-			// Loading a snapshot replaces the active scene
+			// Loading a snapshot replaces the active scene, and a scene change drops it until the snapshot comes
 			var active = Game.ActiveScene;
-			if ( active.IsValid() && active != _peer.Scene )
+			if ( active != _peer.Scene )
 			{
-				_peer.Scene = active;
+				_peer.Scene = active.IsValid() ? active : null;
 				Game.ActiveScene = _previousScene;
 			}
 
