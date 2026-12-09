@@ -8,7 +8,7 @@ Layer0
 	F_MORPH_SUPPORTED 1
 
 	//---- PBR ----
-	F_CLOTH_SHADING 1
+	F_ANISOTROPIC_GLOSS 1
 	F_TRANSMISSIVE_BACKFACE_NDOTL 1
 
 	//---- Rendering ----
@@ -24,7 +24,7 @@ Layer0
 
 	//---- Color ----
 	g_flModelTintAmount "1.000"
-	g_vColorTint "[0.831373 0.831373 0.831373 0.000000]"
+	g_vColorTint "[1.000000 1.000000 1.000000 0.000000]"
 	TextureColor "models/citizen_clothes/hair/legacy_hair/textures/straight_hair/hair_01_color.png"
 
 	//---- Fade ----
@@ -34,16 +34,15 @@ Layer0
 	g_bFogEnabled "1"
 
 	//---- Metalness ----
-	g_flMetalness "0.838"
+	g_flMetalness "0.000"
 
 	//---- Normal ----
-	g_flLightRangeForSelfShadowNormals "0.707"
 	g_flNormalMapScaleFactor "1.000"
 	TextureNormal "models/citizen_clothes/hair/legacy_hair/textures/straight_hair/hair_01_normal.png"
 
 	//---- Roughness ----
-	g_flRoughnessScaleFactor "1.000"
-	TextureRoughness "[0.150000 0.150000 0.150000 0.000000]"
+	g_flRoughnessScaleFactor "0.106"
+	TextureRoughness "models/citizen_clothes/hair/legacy_hair/Textures/straight_hair/hair_01_rough.png"
 
 	//---- Texture Coordinates ----
 	g_vTexCoordOffset "[0.000 0.000]"
@@ -51,8 +50,8 @@ Layer0
 	g_vTexCoordScrollSpeed "[0.000 0.000]"
 
 	//---- Translucent ----
-	g_flAlphaTestReference "0.518"
-	g_flAntiAliasedEdgeStrength "0.507"
+	g_flAlphaTestReference "0.024"
+	g_flAntiAliasedEdgeStrength "0.241"
 	TextureTranslucency "models/citizen_clothes/hair/legacy_hair/textures/straight_hair/hair_01_opacity.png"
 
 	//---- Transmission ----
@@ -62,8 +61,8 @@ Layer0
 	{
 		"State_0000"
 		{
-			"ThumbnailChecksum"		"0x00000000"
-			"Thumbnail"		"/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAgACADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDze3tLeSK0JVS0hIOe4AOf1ApEtIxHLM6p5cdwY8HHTcv9M1XWe5gFvIEUJChKD68En8SKYNQcwLE8ccmLg3DFx984HBx24P50rFFrUrdVvLtEhRFgjV2wuCOi/Tq4/IVTZIhEGO3LRF8++7GMfgasx/atb1C5KhRNcEyNtLYAz93r93OOueg/GKTT5/3IAQF4fMUZAO3rk9PU/wCRQIkmvIZIUh2khbbZkYHzcH+a/rVNJFjDZG8+XtQjGFJ65BHPBYdsHBB4qLgA8ZyOD6VL/o+cZcKWXkrkgY+buB16evtTAVHeCUPZzSg7fvL8rA4BboTwDnnuBnjoCS6ncqzS7j5QiHH3VHGB6cDt6n1NRuUKptBzt+b65P8ATFNBCnoG49/T+lMR/9k="
+			"ThumbnailChecksum"		"0x064E9830"
+			"Thumbnail"		"/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAgACADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDjrXSrKW30ohYWe4+9wDkCNi35EDPvUUGmWpguZ5VjEdvf+R8wAAQyJ1/DP4E1VS7vbFdPulgjEFrbs0SbiclgAzE9eWcHHpx71SXWZ2hjikWJwt215IJVysr4GAQB04PHQ7u1TZlXRq6xaWkOp38SQxLHbWokZUTkMfkA7AcyK3Geg+lV0t9MNmZJ9sbSafJOrN8u6XfsVVUe6k/iTgDgJZW994m1C92uonuFMzsGY4UEAJjP3cleDkjauPdg8PXk4sokkgaee2M0UQwrMv3gPcnceT/dIzgcMCxeajZTWVvZnLbdP2742HEnyMFOeONnbJ5x1rEM4VQjssuyHZEVAATccnIK843MPY4IOAMwnamQCr5UcjPB4Ptz29OvsanY2JdhGJljLJjeoZlG07+QQDg9OOcduhaVhXJrOe8sZfP0u4mVnjZGKYD4CAvlQSQo6hj/AHcjBHDbi6vQsMsk7N5tsIkJUjbECU2gkf7JBK9ckE8sKrytbmOHykIfy8S7um/ceV5/u7evfPHSo1YKclQ3BGDn068enWgR/9k="
 			"Material"
 			{
 				"Layer0"

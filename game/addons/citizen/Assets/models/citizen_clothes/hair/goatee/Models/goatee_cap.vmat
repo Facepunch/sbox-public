@@ -27,7 +27,6 @@ Layer0
 	g_flMetalness "0.000"
 
 	//---- Normal ----
-	g_flLightRangeForSelfShadowNormals "0.707"
 	g_flNormalMapScaleFactor "1.000"
 	TextureNormal "materials/default/default_normal.tga"
 
