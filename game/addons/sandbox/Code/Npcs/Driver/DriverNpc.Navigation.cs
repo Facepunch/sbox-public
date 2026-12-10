@@ -13,7 +13,9 @@ public sealed partial class DriverNpc
 	private TimeUntil _exploreAgain;
 	private int _exploreIndex;
 	private bool _waitingForTraffic;
-	private bool _probeTraffic;
+	private INpcDrivable _trafficVehicle;
+
+	private readonly record struct DriveProbe( float Clearance, float Road, GameObject Obstacle = null );
 
 	// Animated wheels and suspension can extend the render bounds below the road.
 	// Anchor the probes to actual ground, not the lowest animated vertex.
@@ -26,12 +28,6 @@ public sealed partial class DriverNpc
 			bounds.Mins = bounds.Mins.WithZ( ground.EndPosition.z );
 
 		return bounds;
-	}
-
-	private static bool IsTraffic( GameObject hit )
-	{
-		return hit.IsValid() && (hit.Components.GetInAncestorsOrSelf<INpcDrivable>().IsValid()
-			|| hit.Root.Tags.Has( "npc" ) || hit.Root.Tags.Has( "player" ));
 	}
 
 	private bool IsWaterAt( GameObject body, Vector3 point )
@@ -65,67 +61,81 @@ public sealed partial class DriverNpc
 		var bounds = GetDrivingBounds( body );
 		var forward = Rotation.FromYaw( body.WorldRotation.Yaw() ).Forward;
 		var previousAngle = _safeAngle;
-		var ahead = ProbeCorridor( body, bounds, forward, reach, out var road );
-		_waitingForTraffic = _probeTraffic;
-		var bestScore = DirectionScore( 0f, desired, previousAngle, ahead, road );
+		var ahead = ProbeCorridor( body, bounds, forward, reach );
+		var obstacle = ahead.Obstacle;
+		_trafficVehicle = obstacle.IsValid() ? obstacle.Components.GetInAncestorsOrSelf<INpcDrivable>() : null;
+		_waitingForTraffic = _trafficVehicle.IsValid()
+			|| (obstacle.IsValid() && (obstacle.Root.Tags.Has( "npc" ) || obstacle.Root.Tags.Has( "player" )));
+		var constrained = ahead.Clearance < reach - 150f;
+		var bestScore = DirectionScore( 0f, desired, previousAngle, ahead, constrained );
 		_safeAngle = 0f;
-		_clearance = ahead;
+		_clearance = ahead.Clearance;
 
-		// Revalidate the direction we're actually steering into, never a stale cached route.
-		if ( MathF.Abs( previousAngle ) > 1f )
-			ConsiderDirection( body, bounds, reach, previousAngle, desired, previousAngle, ref bestScore );
-
-		// Explore one alternative at a time, more often when the current trajectory is obstructed.
-		// This bounds a sensing pass to three corridors instead of an exhaustive nine-way fan.
-		if ( _exploreAgain || ahead < reach - 150f || MathF.Abs( desired ) > 15f )
+		if ( constrained )
 		{
-			_exploreAgain = Game.Random.Float( 0.7f, 0.9f );
-			var angle = ExploreAngles[_exploreIndex];
-			_exploreIndex = (_exploreIndex + 1) % ExploreAngles.Length;
-			// Try the requested heading promptly, while still exploring detours if it is blocked.
-			if ( !_roaming && (_exploreIndex & 1) == 0 && MathF.Abs( desired ) > 1f )
-				angle = desired.Clamp( -60f, 60f );
+			// Look for exits on both sides as soon as a dead end comes into view.
+			// Cycling through shallow angles first wastes most of the turning room.
+			var left = previousAngle >= 30f ? previousAngle : 70f;
+			var right = previousAngle <= -30f ? previousAngle : -70f;
+			ConsiderDirection( body, bounds, reach, left, desired, previousAngle, true, ref bestScore );
+			ConsiderDirection( body, bounds, reach, right, desired, previousAngle, true, ref bestScore );
+		}
+		else
+		{
+			if ( MathF.Abs( previousAngle ) > 1f )
+				ConsiderDirection( body, bounds, reach, previousAngle, desired, previousAngle, false, ref bestScore );
 
-			if ( MathF.Abs( angle - previousAngle ) > 1f )
-				ConsiderDirection( body, bounds, reach, angle, desired, previousAngle, ref bestScore );
+			// Open ground needs only occasional exploration. Both cases use at most three corridors.
+			if ( _exploreAgain || MathF.Abs( desired ) > 15f )
+			{
+				_exploreAgain = Game.Random.Float( 0.7f, 0.9f );
+				var angle = ExploreAngles[_exploreIndex];
+				_exploreIndex = (_exploreIndex + 1) % ExploreAngles.Length;
+				if ( !_roaming && (_exploreIndex & 1) == 0 && MathF.Abs( desired ) > 1f )
+					angle = desired.Clamp( -70f, 70f );
+
+				if ( MathF.Abs( angle - previousAngle ) > 1f )
+					ConsiderDirection( body, bounds, reach, angle, desired, previousAngle, false, ref bestScore );
+			}
 		}
 
 		// Brake for the current trajectory while the wheels turn toward the chosen corridor.
-		_clearance = MathF.Min( _clearance, ahead );
+		_clearance = MathF.Min( _clearance, ahead.Clearance );
 	}
 
-	private float DirectionScore( float angle, float desired, float previousAngle, float clearance, float road )
+	private float DirectionScore( float angle, float desired, float previousAngle, DriveProbe probe, bool constrained )
 	{
-		return clearance - MathF.Abs( angle - desired ) * 3f
-			- MathF.Abs( angle - previousAngle ) * 2f + (PrefersRoads ? road.Clamp( 0f, 1f ) * 100f : 0f);
+		// Near an obstacle, preserving the current heading matters less than finding an exit early.
+		return probe.Clearance - MathF.Abs( angle - desired ) * (constrained ? 0.8f : 3f)
+			- MathF.Abs( angle - previousAngle ) * (constrained ? 0.5f : 2f)
+			+ (PrefersRoads ? probe.Road.Clamp( 0f, 1f ) * 100f : 0f);
 	}
 
-	private void ConsiderDirection( GameObject body, BBox bounds, float reach, float angle, float desired, float previousAngle, ref float bestScore )
+	private void ConsiderDirection( GameObject body, BBox bounds, float reach, float angle, float desired, float previousAngle, bool constrained, ref float bestScore )
 	{
 		var direction = Rotation.FromYaw( body.WorldRotation.Yaw() + angle ).Forward;
-		var clearance = ProbeCorridor( body, bounds, direction, reach, out var road );
-		var score = DirectionScore( angle, desired, previousAngle, clearance, road );
+		var probe = ProbeCorridor( body, bounds, direction, reach );
+		var score = DirectionScore( angle, desired, previousAngle, probe, constrained );
 		if ( score <= bestScore )
 			return;
 
 		bestScore = score;
 		_safeAngle = angle;
-		_clearance = clearance;
+		_clearance = probe.Clearance;
 	}
 
 	/// <summary>
 	/// Sample both wheel tracks for support, slope and water, and sweep the body for obstructions.
-	/// Returns safe travel distance measured from the vehicle's leading edge.
+	/// Returns clearance from the vehicle's leading edge, road preference and the blocking object.
 	/// </summary>
-	private float ProbeDirection( GameObject body, Vector3 direction, float reach, out float road )
+	private DriveProbe ProbeDirection( GameObject body, Vector3 direction, float reach )
 	{
-		return ProbeCorridor( body, GetDrivingBounds( body ), direction, reach, out road );
+		return ProbeCorridor( body, GetDrivingBounds( body ), direction, reach );
 	}
 
-	private float ProbeCorridor( GameObject body, BBox bounds, Vector3 direction, float reach, out float road )
+	private DriveProbe ProbeCorridor( GameObject body, BBox bounds, Vector3 direction, float reach, GameObject separatingFrom = null )
 	{
-		road = 0f;
-		_probeTraffic = false;
+		var road = 0f;
 		direction = direction.WithZ( 0f ).Normal;
 		reach = MathF.Min( reach, MaxProbeDistance );
 		var halfWidth = MathF.Max( 30f, MathF.Min( bounds.Size.x, bounds.Size.y ) * 0.5f );
@@ -137,6 +147,8 @@ public sealed partial class DriverNpc
 		var waterStart = origin.WithZ( groundHeight + 12f );
 		var safe = 0f;
 		var trace = Scene.Trace.IgnoreGameObjectHierarchy( body );
+		if ( separatingFrom.IsValid() )
+			trace = trace.IgnoreGameObjectHierarchy( separatingFrom );
 		var groundTrace = trace.WithoutTags( WaterTags );
 		var waterTrace = trace.WithAnyTags( WaterTags ).HitTriggers();
 		var hullOffset = side * MathF.Max( halfWidth - 25f, 0f );
@@ -154,10 +166,7 @@ public sealed partial class DriverNpc
 				var sample = (point + side * halfWidth * lane).WithZ( groundHeight );
 				var ground = groundTrace.Ray( sample + Vector3.Up * 80f, sample - Vector3.Up * 100f ).Run();
 				if ( !ground.Hit || ground.StartedSolid || ground.Normal.z < 0.8f )
-				{
-					_probeTraffic = IsTraffic( ground.GameObject );
-					return safe;
-				}
+					return new( safe, road, ground.GameObject );
 
 				height += ground.EndPosition.z / 3f;
 				lowestGround = MathF.Min( lowestGround, ground.EndPosition.z );
@@ -175,16 +184,13 @@ public sealed partial class DriverNpc
 			// One continuous width sweep replaces three overlapping sphere sweeps.
 			var obstacle = trace.Capsule( hull, previous, end ).Run();
 			if ( obstacle.Hit || obstacle.StartedSolid )
-			{
-				_probeTraffic = IsTraffic( obstacle.GameObject );
-				return safe;
-			}
+				return new( safe, road, obstacle.GameObject );
 
 			// Check the entire wheel corridor, including water between ground samples.
 			var waterEnd = end.WithZ( lowestGround + 12f );
 			var water = waterTrace.Capsule( waterHull, waterStart, waterEnd ).Run();
 			if ( water.Hit || water.StartedSolid )
-				return safe;
+				return new( safe, road );
 
 			previous = end;
 			waterStart = waterEnd;
@@ -192,6 +198,6 @@ public sealed partial class DriverNpc
 			safe = distance - halfLength;
 		}
 
-		return safe;
+		return new( safe, road );
 	}
 }

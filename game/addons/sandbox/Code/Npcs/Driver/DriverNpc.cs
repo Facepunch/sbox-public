@@ -83,10 +83,15 @@ public sealed partial class DriverNpc : BaseNpc
 		_arriveDistance = MathF.Max( arriveDistance, 8f );
 		_roaming = false;
 		_backOuts = 0;
+		_backingOut = false;
+		_separating = false;
+		_separationPeer = null;
 		_sinceProgress = 0;
 		_sinceMoving = 0;
 		_lookAgain = 0f;
 		_progressPosition = Vehicle.IsValid() ? Vehicle.GameObject.WorldPosition : WorldPosition;
+		_jamPosition = _progressPosition;
+		_sinceJamProgress = 0f;
 	}
 
 	/// <summary>
@@ -98,6 +103,8 @@ public sealed partial class DriverNpc : BaseNpc
 		HasArrived = false;
 		_roaming = false;
 		_backingOut = false;
+		_separating = false;
+		_separationPeer = null;
 	}
 
 	protected override BaseSchedule SelectSchedule()
@@ -176,6 +183,9 @@ public sealed partial class DriverNpc : BaseNpc
 		_waitingForTraffic = false;
 		_progressPosition = Vehicle.IsValid() ? Vehicle.GameObject.WorldPosition : WorldPosition;
 		_sinceProgress = 0;
+		_jamPosition = _progressPosition;
+		_sinceJamProgress = 0f;
+		_separationAgain = Game.Random.Float( 5f, 7f );
 	}
 
 	protected override void OnSeatExit( BaseChair chair )
@@ -216,6 +226,8 @@ public sealed partial class DriverNpc : BaseNpc
 
 		if ( Destination is not { } destination || _cruiseSpeed <= 1f )
 		{
+			_separating = false;
+			_separationPeer = null;
 			Hold( vehicle, speed );
 			return;
 		}
@@ -234,8 +246,23 @@ public sealed partial class DriverNpc : BaseNpc
 			}
 
 			_backingOut = false;
+			_separating = false;
+			_separationPeer = null;
 			_sinceMoving = 0;
 			Hold( vehicle, speed );
+			return;
+		}
+
+		if ( body.WorldPosition.DistanceSquared( _jamPosition ) > 100f * 100f )
+		{
+			_jamPosition = body.WorldPosition;
+			_sinceJamProgress = 0f;
+			_separationAgain = Game.Random.Float( 5f, 7f );
+		}
+
+		if ( _separating )
+		{
+			ContinueSeparation( vehicle, speed );
 			return;
 		}
 
@@ -244,7 +271,7 @@ public sealed partial class DriverNpc : BaseNpc
 			if ( _rearCheckAgain )
 			{
 				_rearCheckAgain = Game.Random.Float( 0.18f, 0.22f );
-				_rearClearance = ProbeDirection( body, -body.WorldRotation.Forward, 250f, out _ );
+				_rearClearance = ProbeDirection( body, -body.WorldRotation.Forward, 250f ).Clearance;
 			}
 
 			if ( !_backOutDone && _rearClearance >= 150f )
@@ -265,6 +292,8 @@ public sealed partial class DriverNpc : BaseNpc
 		}
 
 		LookAhead( body, speed );
+		if ( TryTrafficSeparation( vehicle, speed ) )
+			return;
 		if ( _waitingForTraffic )
 		{
 			// A queue of healthy cars isn't a string of failed vehicles.
@@ -391,7 +420,8 @@ public sealed partial class DriverNpc : BaseNpc
 		_lookAgain = Game.Random.Float( 0.18f, 0.22f );
 
 		var rolling = MathF.Max( speed, 0f );
-		var reach = (150f + rolling * 0.8f + rolling * rolling / (2f * BrakingDeceleration)).Clamp( 900f, MaxProbeDistance );
+		var stoppingReach = 150f + rolling * 0.8f + rolling * rolling / (2f * BrakingDeceleration);
+		var reach = MathF.Max( stoppingReach, rolling * 2.5f + 300f ).Clamp( 1200f, MaxProbeDistance );
 		ChooseDirection( body, reach );
 		_blocked = _clearance < 140f;
 		if ( !_blocked )
