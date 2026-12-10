@@ -909,8 +909,9 @@ void CalculateIndirectLighting( inout LightingTerms_t lightingTerms, const Final
 	if ( vDdgi.a > 0.0f )
 		lightingTerms.vIndirectDiffuse = vDdgi.rgb + ( 1.0f - vDdgi.a ) * lightingTerms.vIndirectDiffuse;
 
-	// Indirect light through the back face
-	lightingTerms.vTransmissive += vTransmissiveMask * lightingTerms.vIndirectDiffuse;
+	// Indirect light through the back face: transmissive surfaces only, like the direct term (ComputeDiffuseAndSpecularTerms)
+	if ( S_TRANSMISSIVE_BACKFACE_NDOTL != 0 || S_TRANSMISSIVE != 0 )
+		lightingTerms.vTransmissive += vTransmissiveMask * lightingTerms.vIndirectDiffuse;
 
 	// Tools: the probe volume's voxels as a checkerboard
 	if ( UsesBakedLightingFromProbe && g_bShowLPVVoxels )
