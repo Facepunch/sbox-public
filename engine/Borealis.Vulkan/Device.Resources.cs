@@ -692,6 +692,17 @@ public sealed unsafe partial class Device
 		return MakeView( record.Image, ViewType( info.Dimension ), format, aspect, (uint)info.BaseMip, (uint)mips, (uint)info.BaseLayer, (uint)layers, usage );
 	}
 
+	/// <summary>Throw unless a copy of a mip's layers from one texture fits in the other.</summary>
+	public void CheckCopy( TextureHandle source, int sourceMip, int sourceLayer, TextureHandle destination, int destinationMip, int destinationLayer, int layers = 1 )
+	{
+		ref var src = ref Get( source );
+		ref var dst = ref Get( destination );
+		CheckRange( in src, sourceMip, 1, sourceLayer, layers );
+		CheckRange( in dst, destinationMip, 1, destinationLayer, layers );
+		if ( Math.Max( src.Info.Width >> sourceMip, 1 ) > Math.Max( dst.Info.Width >> destinationMip, 1 ) || Math.Max( src.Info.Height >> sourceMip, 1 ) > Math.Max( dst.Info.Height >> destinationMip, 1 ) )
+			throw new ArgumentOutOfRangeException( nameof( destination ), "The source mip is larger than the destination's" );
+	}
+
 	// Vulkan doesn't check a subresource range without validation layers
 	static void CheckRange( in TextureRecord record, int baseMip, int mips, int baseLayer, int layers )
 	{

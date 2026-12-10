@@ -29,4 +29,21 @@ public class SubresourceRangeTests : GpuTest
 
 		Device.CreateView( texture, new TextureViewInfo { BaseMip = 1, MipCount = 1 } );
 	}
+
+	[TestMethod]
+	public void CopiesOutsideEitherImageAreRefused()
+	{
+		var large = Texture( 64, 1 );
+		var small = Texture( 16, 1 );
+		var mipped = Texture( 64, 7, layers: 2 );
+
+		var list = Device.BeginCommandList();
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => list.CopyTexture( large, small ) );
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => list.CopyTexture( mipped, large, mip: 3 ) );
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => list.CopyTexture( mipped, mipped, mip: 0, layers: 3 ) );
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => list.CopyTextureSubresource( large, 0, 0, mipped, 7, 0 ) );
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => list.CopyTextureSubresource( mipped, 0, 2, large, 0, 0 ) );
+		Assert.ThrowsException<ArgumentOutOfRangeException>( () => list.CopyTextureSubresource( large, 0, 0, mipped, 1, 0 ) );
+		Device.Wait( Device.Submit( list ) );
+	}
 }

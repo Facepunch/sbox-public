@@ -2106,6 +2106,7 @@ public sealed unsafe class CommandList
 	/// </summary>
 	public void CopyTexture( TextureHandle source, TextureHandle destination, int mip = 0, int layers = 1 )
 	{
+		device.CheckCopy( source, mip, 0, destination, mip, 0, layers );
 		OutsideRendering();
 		FlushBarriers();
 		ref var src = ref device.Get( source );
@@ -2128,6 +2129,7 @@ public sealed unsafe class CommandList
 	/// </summary>
 	public void CopyTextureSubresource( TextureHandle source, int sourceMip, int sourceLayer, TextureHandle destination, int destinationMip, int destinationLayer )
 	{
+		device.CheckCopy( source, sourceMip, sourceLayer, destination, destinationMip, destinationLayer );
 		OutsideRendering();
 		FlushBarriers();
 		ref var src = ref device.Get( source );
