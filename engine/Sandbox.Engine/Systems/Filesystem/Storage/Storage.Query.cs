@@ -132,6 +132,17 @@ public static partial class Storage
 			return await CollectPagesAsync( await Run( token ), token );
 		}
 
+		/// <summary>
+		/// The matching items we already have details for, without asking Steam - empty if we have none yet. Only for
+		/// <see cref="SubscribedOnly"/> or <see cref="InstalledOnly"/> lists, null for anything else.
+		/// </summary>
+		internal QueryResult RunCached()
+		{
+			if ( FavouritedOnly || SelectLocalIds( subscribed, installed ) is not { } localIds ) return null;
+
+			return AccountResults( localIds.Select( id => ItemsById.Find( id )?.Copy() ).OfType<QueryItem>(), localIds );
+		}
+
 		async Task<QueryResult> RunAccountQueryAsync( CancellationToken token )
 		{
 			var localIds = SelectLocalIds( subscribed, installed );
