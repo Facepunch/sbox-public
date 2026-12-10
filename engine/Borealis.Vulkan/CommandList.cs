@@ -265,6 +265,7 @@ public sealed unsafe class CommandList
 		Array.Clear( setOffsetCounts );
 		viewSet = 0;
 		renderStateSet = false;
+		FlipFrontFace = false;
 		skippingDraws = false;
 		WaitForPipelines = false;
 		skippedDraws = 0;
@@ -1381,7 +1382,11 @@ public sealed unsafe class CommandList
 				pipelines++;
 				if ( MarkerSlot >= 0 ) device.NotePipeline( MarkerSlot, record.Name );
 			}
-			if ( record.BindPoint == Bindings.Vk.BindPointGraphics && (!renderStateSet || record.RenderState != renderState) ) SetRenderState( record.RenderState );
+			if ( record.BindPoint == Bindings.Vk.BindPointGraphics )
+			{
+				var state = FlipFrontFace ? record.RenderState ^ RenderStateBits.FrontFaceMask : record.RenderState;
+				if ( !renderStateSet || state != renderState ) SetRenderState( state );
+			}
 		}
 
 		if ( layouts[record.BindPoint] != record.Layout )
@@ -1400,6 +1405,21 @@ public sealed unsafe class CommandList
 				: 0;
 			layouts[bindPoint] = record.Layout;
 			layoutSets[bindPoint] = next;
+		}
+	}
+
+	/// <summary>
+	/// Draw with the opposite front face to the one pipelines are made with, for geometry a mirroring transform turned inside
+	/// out. Front face is dynamic, so this needs no other pipeline. Off when the list begins.
+	/// </summary>
+	public bool FlipFrontFace
+	{
+		get;
+		set
+		{
+			if ( field == value ) return;
+			field = value;
+			if ( renderStateSet ) SetRenderState( renderState ^ RenderStateBits.FrontFaceMask );
 		}
 	}
 

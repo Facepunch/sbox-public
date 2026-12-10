@@ -229,6 +229,29 @@ public sealed class MeshObject : RenderObject
 	}
 
 	/// <summary>
+	/// Whether its transform mirrors it (an odd number of negative scale axes), which reverses its triangles' winding: every
+	/// pass draws it with the opposite front face (<see cref="Gpu.GpuContext.Mirrored"/>). Not instanced with objects that
+	/// aren't mirrored, nor drawn GPU-driven or resident.
+	/// </summary>
+	public bool Mirrored
+	{
+		get;
+		private set
+		{
+			if ( field == value ) return;
+			field = value;
+			DrawChanged();
+			ShadowChanged();
+		}
+	}
+
+	private protected override void TransformChanged()
+	{
+		var scale = Transform.Scale;
+		Mirrored = scale.x < 0 ^ scale.y < 0 ^ scale.z < 0;
+	}
+
+	/// <summary>
 	/// Enable opaque draws in colour, prepass and shadows (<c>SCENEOBJECTFLAG_IS_OPAQUE</c>).
 	/// </summary>
 	public bool DrawsOpaque

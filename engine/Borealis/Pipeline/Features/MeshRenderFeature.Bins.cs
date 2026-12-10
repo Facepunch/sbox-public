@@ -34,6 +34,11 @@ internal sealed partial class MeshRenderFeature
 		public readonly bool ShadowTwoSided;
 
 		/// <summary>
+		/// Its objects' transforms mirror them (<see cref="MeshObject.Mirrored"/>): every pass draws them with the opposite front face.
+		/// </summary>
+		public readonly bool Mirrored;
+
+		/// <summary>
 		/// Its batched lists' sort key (<see cref="OpaqueKey"/>), or a custom object's.
 		/// </summary>
 		public readonly ulong Key;
@@ -86,6 +91,7 @@ internal sealed partial class MeshRenderFeature
 			Tinted = !Skinned && Mesh.HasDrawTints;
 			Callbacks = key.Callbacks;
 			ShadowTwoSided = key.ShadowTwoSided;
+			Mirrored = key.Mirrored;
 			Key = batchKey;
 			Joins = Callbacks is null;
 			Partial = Override is null && Mesh.BlendForLod( Lod ) == MeshBlend.Partial;
@@ -126,7 +132,7 @@ internal sealed partial class MeshRenderFeature
 			if ( !Partial || filter == DrawFilter.All ) return this;
 
 			ref var bin = ref filter == DrawFilter.Opaque ? ref opaque : ref translucent;
-			if ( bin is null || bin.Dropped ) bin = feature.BinFor( new BinKey( Mesh, Lod, Override, OverrideBlends, filter, Attributes, Lightmap, Probe, ReadsFrameBuffer, Deformed, Morphable, Callbacks, ShadowTwoSided, Skinned ) );
+			if ( bin is null || bin.Dropped ) bin = feature.BinFor( new BinKey( Mesh, Lod, Override, OverrideBlends, filter, Attributes, Lightmap, Probe, ReadsFrameBuffer, Deformed, Morphable, Callbacks, ShadowTwoSided, Skinned, Mirrored ) );
 			return bin;
 		}
 	}
@@ -135,16 +141,16 @@ internal sealed partial class MeshRenderFeature
 	/// What a <see cref="Bin"/> is found by: the state objects must share to instance together, compared by reference.
 	/// </summary>
 	internal readonly record struct BinKey( RenderMesh Mesh, int Lod, GpuMaterial Override, bool OverrideBlends, DrawFilter Filter, ShaderParameters Attributes,
-		ShaderParameters Lightmap, ShaderParameters Probe, bool ReadsFrameBuffer, bool Deformed, bool Morphable, DrawCallbacks Callbacks, bool ShadowTwoSided, bool Skinned )
+		ShaderParameters Lightmap, ShaderParameters Probe, bool ReadsFrameBuffer, bool Deformed, bool Morphable, DrawCallbacks Callbacks, bool ShadowTwoSided, bool Skinned, bool Mirrored )
 	{
 		public bool Equals( BinKey other ) => ReferenceEquals( Mesh, other.Mesh ) && Lod == other.Lod && ReferenceEquals( Override, other.Override ) && OverrideBlends == other.OverrideBlends
 			&& Filter == other.Filter && ReferenceEquals( Attributes, other.Attributes ) && ReferenceEquals( Lightmap, other.Lightmap ) && ReferenceEquals( Probe, other.Probe )
 			&& ReadsFrameBuffer == other.ReadsFrameBuffer && Deformed == other.Deformed && Morphable == other.Morphable && ReferenceEquals( Callbacks, other.Callbacks ) && ShadowTwoSided == other.ShadowTwoSided
-			&& Skinned == other.Skinned;
+			&& Skinned == other.Skinned && Mirrored == other.Mirrored;
 
 		public override int GetHashCode() => HashCode.Combine( RuntimeHelpers.GetHashCode( Mesh ), Lod, RuntimeHelpers.GetHashCode( Override ), RuntimeHelpers.GetHashCode( Attributes ),
 			RuntimeHelpers.GetHashCode( Lightmap ), RuntimeHelpers.GetHashCode( Probe ), RuntimeHelpers.GetHashCode( Callbacks ),
-			(int)Filter | (OverrideBlends ? 4 : 0) | (ReadsFrameBuffer ? 8 : 0) | (Deformed ? 16 : 0) | (Morphable ? 32 : 0) | (ShadowTwoSided ? 64 : 0) | (Skinned ? 128 : 0) );
+			(int)Filter | (OverrideBlends ? 4 : 0) | (ReadsFrameBuffer ? 8 : 0) | (Deformed ? 16 : 0) | (Morphable ? 32 : 0) | (ShadowTwoSided ? 64 : 0) | (Skinned ? 128 : 0) | (Mirrored ? 256 : 0) );
 	}
 
 	/// <summary>
@@ -160,7 +166,7 @@ internal sealed partial class MeshRenderFeature
 		var skinned = obj.IsSkinned;
 		var material = obj.MaterialOverride;
 		return BinFor( new BinKey( obj.Mesh, lod, material, material is not null && (obj.OverrideTranslucent || obj.OverrideAlphaTest), DrawFilter.All, obj.Attributes,
-			obj.LightmapAttributes, probe, obj.WantsFrameBufferCopy, skinned && obj.IsDeformed, obj.MorphSource is not null, obj.Callbacks, obj.ShadowTwoSided, skinned ) );
+			obj.LightmapAttributes, probe, obj.WantsFrameBufferCopy, skinned && obj.IsDeformed, obj.MorphSource is not null, obj.Callbacks, obj.ShadowTwoSided, skinned, obj.Mirrored ) );
 	}
 
 	Bin BinFor( in BinKey key )

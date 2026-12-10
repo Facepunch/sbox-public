@@ -87,6 +87,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		public bool Morphable => Bin.Morphable;
 		public DrawCallbacks Callbacks => Bin.Callbacks;
 		public bool ShadowTwoSided => Bin.ShadowTwoSided;
+		public bool Mirrored => Bin.Mirrored;
 	}
 
 	/// <summary>
@@ -669,7 +670,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 	/// <summary>
 	/// GPU-driven eligibility shared by ordinary runs and runs submitted between callbacks.
 	/// </summary>
-	static bool DrawsGpuDriven( in Run run, bool skinned, bool shadow ) => run.Custom is null && run.CullDraw < 0 && !(shadow && run.ShadowTwoSided)
+	static bool DrawsGpuDriven( in Run run, bool skinned, bool shadow ) => run.Custom is null && run.CullDraw < 0 && !run.Mirrored && !(shadow && run.ShadowTwoSided)
 		&& (skinned && run.Skinned || !run.Skinned && !run.Deformed && !run.Morphable);
 
 	/// <summary>Whether a draw <see cref="TakeGpuDriven"/> took reads the frame buffer.</summary>
@@ -1576,6 +1577,9 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		// Two-sided while drawing the shadows of objects that cast from both faces (MeshObject.ShadowTwoSided), set when it changes
 		var twoSided = false;
 
+		// The opposite front face while drawing objects their transforms mirror (MeshObject.Mirrored), set when it changes
+		var mirrored = false;
+
 		// The object whose stretch of draws is being recorded, if it has callbacks (CRenderBatchList::m_pLastCallbackBeforeObject)
 		DrawCallbacks open = null;
 
@@ -1610,6 +1614,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 
 				// Custom objects can change the vertex-cache combo. Clear it before and after their draws.
 				if ( vertexAnimation != 0 ) context.SetCombo( CsVertexAnimation, vertexAnimation = 0 );
+				if ( mirrored ) context.Mirrored = mirrored = false;
 
 				// Custom objects choose their own modes, so tool overlays retain their colours in wireframe views.
 				var tools = context.ToolsPass;
@@ -1660,6 +1665,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 			{
 				if ( vertexAnimation != 0 ) context.SetCombo( CsVertexAnimation, vertexAnimation = 0 );
 				if ( twoSided ) context.TwoSided = twoSided = false;
+				if ( mirrored ) context.Mirrored = mirrored = false;
 				context.SetObjectAttributes( null );
 				stretchEnd = DrawCallbackStretch( context, view, runs, items, i, layer, ref stats, skinnedGpuDriven, out var drawnItems );
 				if ( drawnItems > 0 )
@@ -1679,6 +1685,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 			// Two-sided casters draw whatever material they take two-sided, the depth-only one too
 			var drawsTwoSided = shadow && run.ShadowTwoSided;
 			if ( drawsTwoSided != twoSided ) context.TwoSided = twoSided = drawsTwoSided;
+			if ( run.Mirrored != mirrored ) context.Mirrored = mirrored = run.Mirrored;
 
 			var material = MaterialFor( run.Override, run.OverrideBlends, draw, depth, layer.ForceDepthFastPath, out var stripPixelShader );
 
@@ -1745,6 +1752,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		if ( open is not null ) SwitchCallbacks( context, view, layer, open, null, ref vertexAnimation );
 
 		if ( twoSided ) context.TwoSided = false;
+		if ( mirrored ) context.Mirrored = false;
 		if ( vertexAnimation != 0 ) context.SetCombo( CsVertexAnimation, 0 );
 		context.SetObjectAttributes( null );
 	}
@@ -1777,12 +1785,15 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		if ( vertexAnimation != 0 ) context.SetCombo( CsVertexAnimation, vertexAnimation = 0 );
 		context.SetObjectAttributes( null );
 
-		// What they draw had no depth drawn first
+		// What they draw had no depth drawn first, and isn't mirrored with the object drawn before it
 		var depthDrawn = context.DepthDrawnFirst;
+		var mirrored = context.Mirrored;
 		context.DepthDrawnFirst = false;
+		context.Mirrored = false;
 		if ( after ) closing.Render( context, view, layer, true );
 		if ( before ) opening.Render( context, view, layer, false );
 		context.DepthDrawnFirst = depthDrawn;
+		context.Mirrored = mirrored;
 
 		context.SetCombo( CsVertexAnimation, 0 );
 		context.RestoreBound();
