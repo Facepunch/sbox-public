@@ -42,7 +42,7 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 	public void GetBaseMembers( Type type, List<MemberInfo> members )
 	{
 		var description = library.GetType( type );
-		if ( description is null && !IsIncoming( type ) )
+		if ( (description is null && !IsIncoming( type )) || !IsDerivable( type ) )
 			return;
 
 		var start = members.Count;
@@ -496,4 +496,11 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 
 	// Compiled game code can't use these, so neither can a script, whichever catalog approved them
 	internal static bool IsDenied( MemberInfo member ) => member.DeclaringType?.Assembly.IsDynamic == false && AccessRules.Instance.IsDenied( member );
+
+	// The base classes compiled game code may have. Breen has no per-slot override approval, so a class with
+	// a slot compiled code may not override, in a signature a script can declare, isn't derivable at all
+	internal static bool IsDerivable( Type type ) => AccessRules.IsDerivable( type ) && !type
+		.GetMethods( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance )
+		.Any( method => method.IsVirtual && !method.IsFinal && (method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly)
+			&& ScriptSafety.IsScriptSafe( method ) && AccessRules.IsNoOverride( method ) );
 }

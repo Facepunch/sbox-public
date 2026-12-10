@@ -72,4 +72,27 @@ public class MemberSignatureTest
 		Assert.IsFalse( rules.IsDenied( typeof( System.Globalization.CultureInfo ).GetProperty( "InvariantCulture" ) ) );
 		Assert.IsFalse( rules.IsDenied( typeof( MemoryStream ).GetMethod( "ToArray" ) ) );
 	}
+
+	[TestMethod]
+	public void Derivation_MatchesTheCompiledCodeCheck()
+	{
+		Assert.IsTrue( AccessRules.IsDerivable( typeof( object ) ) );
+		Assert.IsTrue( AccessRules.IsDerivable( typeof( System.Random ) ) );
+		Assert.IsTrue( AccessRules.IsDerivable( typeof( System.ArgumentException ) ) );
+		Assert.IsTrue( AccessRules.IsDerivable( typeof( MemoryStream ) ) );
+		Assert.IsTrue( AccessRules.IsDerivable( typeof( List<int> ) ) );
+		Assert.IsFalse( AccessRules.IsDerivable( typeof( System.Threading.Tasks.Task ) ) );
+		Assert.IsFalse( AccessRules.IsDerivable( typeof( System.Threading.Tasks.Task<int> ) ) );
+		Assert.IsFalse( AccessRules.IsDerivable( typeof( System.Threading.SynchronizationContext ) ) );
+	}
+
+	[TestMethod]
+	public void NoOverride_FollowsTheSlotToItsRoot()
+	{
+		Assert.IsTrue( AccessRules.IsNoOverride( typeof( Stream ).GetMethod( "Read", [typeof( byte[] ), typeof( int ), typeof( int )] ) ) );
+		Assert.IsTrue( AccessRules.IsNoOverride( typeof( MemoryStream ).GetMethod( "Read", [typeof( byte[] ), typeof( int ), typeof( int )] ) ) );
+		Assert.IsTrue( AccessRules.IsNoOverride( typeof( System.Random ).GetMethod( "NextBytes", [typeof( System.Span<byte> )] ) ) );
+		Assert.IsFalse( AccessRules.IsNoOverride( typeof( System.Random ).GetMethod( "Next", System.Type.EmptyTypes ) ) );
+		Assert.IsFalse( AccessRules.IsNoOverride( typeof( Stream ).GetMethod( "ReadByte" ) ) );
+	}
 }

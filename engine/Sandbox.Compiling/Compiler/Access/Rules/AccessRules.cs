@@ -133,4 +133,39 @@ sealed class AccessRules
 		var name = type?.Assembly.GetName().Name;
 		return name is "System" or "mscorlib" or "netstandard" || name?.StartsWith( "System.", StringComparison.Ordinal ) == true ? name : null;
 	}
+
+	// The base class check compiled code gets, for a class a script derives from
+	public static bool IsDerivable( Type type )
+	{
+		for ( var current = type; current is not null; current = current.BaseType )
+		{
+			if ( FrameworkAssembly( current ) is not null && !IsDerivableFramework( current ) )
+				return false;
+		}
+
+		return true;
+	}
+
+	static bool IsDerivableFramework( Type type )
+	{
+		if ( Rules.DerivableFrameworkTypes.Contains( MemberSignature.Type( type ) ) )
+			return true;
+
+		if ( type.Namespace is { } ns && Rules.DerivableFrameworkNamespaces.Contains( ns ) )
+			return true;
+
+		for ( var current = type; current is not null; current = current.BaseType )
+		{
+			if ( Rules.DerivableFrameworkFamilies.Contains( MemberSignature.Type( current ) ) )
+				return true;
+		}
+
+		return false;
+	}
+
+	public static bool IsNoOverride( MethodInfo method )
+	{
+		var root = method.GetBaseDefinition();
+		return FrameworkAssembly( root.DeclaringType ) is not null && Rules.NoOverride.Contains( MemberSignature.Method( root ) );
+	}
 }

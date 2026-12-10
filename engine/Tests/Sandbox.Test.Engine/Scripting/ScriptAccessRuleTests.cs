@@ -7,7 +7,7 @@ using System.Reflection;
 namespace ScriptingTests;
 
 /// <summary>
-/// Scripts reach no more than compiled game code: no member its access rules deny.
+/// Scripts reach no more than compiled game code: no member its access rules deny, no base class or override it can't have.
 /// </summary>
 [TestClass, DoNotParallelize]
 public class ScriptAccessRuleTests
@@ -85,6 +85,57 @@ public class ScriptAccessRuleTests
 		Assert.AreEqual( 0, denied.Count, string.Join( "\n", denied.Distinct() ) );
 	}
 
+	/// <summary>
+	/// A script class derives only from what compiled code could, and never where it could override a slot compiled code can't.
+	/// </summary>
+	[TestMethod]
+	public void ScriptsDeriveOnlyFromWhatCompiledCodeCan()
+	{
+		var resolver = new TypeLibraryScriptResolver( Game.TypeLibrary );
+		var derivable = new List<string>();
+		foreach ( var type in CatalogTypes( Game.TypeLibrary ).Where( x => x.IsClass && !x.IsSealed && !TypeLibraryScriptResolver.IsDerivable( x ) ) )
+		{
+			var members = new List<MemberInfo>();
+			resolver.GetBaseMembers( type, members );
+			if ( members.Count > 0 )
+			{
+				derivable.Add( type.FullName );
+			}
+		}
+
+		Assert.AreEqual( 0, derivable.Count, string.Join( "\n", derivable ) );
+	}
+
+	/// <summary>
+	/// Package code can derive from a stream or reader but can't override the overloads the framework hands its pooled arrays to.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "class S : ScriptingTests.PackageStream { public override int Read(byte[] buffer, int offset, int count) => 0; } return new S() != null;" )]
+	[DataRow( "class S : ScriptingTests.PackageStream { public override void Write(byte[] buffer, int offset, int count) { } } return new S() != null;" )]
+	[DataRow( "class R : ScriptingTests.PackageReader { public override int Read(char[] buffer, int index, int count) => 0; } return new R() != null;" )]
+	public void ScriptsCannotOverrideWhereCompiledCodeCannot( string source )
+	{
+		var script = Game.Scripting.CreateScript( source );
+		Assert.IsFalse( script.Run(), source );
+		Assert.IsNotNull( script.LastError );
+	}
+
+	/// <summary>
+	/// Framework classes compiled code may derive from stay open to scripts.
+	/// </summary>
+	[TestMethod]
+	[DataRow( "class R : Random { public override int Next() => 4; } return new R().Next() == 4;" )]
+	[DataRow( "class R : ScriptingTests.PackageRandom { public override int Next() => 4; } return new R().Next() == 4;" )]
+	[DataRow( "class E : Exception { } return new E() is Exception;" )]
+	[DataRow( "class L : List<int> { } var l = new L(); l.Add(1); return l.Count == 1;" )]
+	public void ScriptsDeriveFromReviewedFrameworkClasses( string source )
+	{
+		var script = Game.Scripting.CreateScript( source );
+		var result = script.RunAndReturn<bool>();
+		Assert.IsNull( script.LastError, script.LastError?.ToString() );
+		Assert.IsTrue( result );
+	}
+
 	private static IEnumerable<Type> CatalogTypes( TypeLibrary library )
 	{
 		IEnumerable<Type> types = library.GetTypes().Select( x => x.TargetType );
@@ -96,3 +147,17 @@ public class ScriptAccessRuleTests
 	}
 }
 
+public class PackageStream : System.IO.MemoryStream
+{
+}
+
+public class PackageReader : System.IO.StringReader
+{
+	public PackageReader() : base( "" )
+	{
+	}
+}
+
+public class PackageRandom : System.Random
+{
+}
