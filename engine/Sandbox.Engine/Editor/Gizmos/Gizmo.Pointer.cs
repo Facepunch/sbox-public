@@ -23,13 +23,19 @@ public static partial class Gizmo
 		internal static bool HasActivePress => !string.IsNullOrEmpty( pressOwner?.current.PressedPath );
 		internal bool IsReportedPress => pressOwner == this && !captureHasShape && MousePressed && !cancelled;
 
-		internal void QueuePointerEvent( Inputs input )
+		/// <summary>
+		/// Queue a left button press or release with the input at that moment, so clicks shorter than a frame still register.
+		/// </summary>
+		public void QueuePointerEvent( Inputs input )
 		{
 			usesPointerEvents = true;
 			pointerEvents.Enqueue( input );
 		}
 
-		internal void CancelPointerInput()
+		/// <summary>
+		/// Drop queued pointer events and any press in progress, such as when the view loses focus.
+		/// </summary>
+		public void CancelPointerInput()
 		{
 			pointerEvents.Clear();
 			ClearPress();

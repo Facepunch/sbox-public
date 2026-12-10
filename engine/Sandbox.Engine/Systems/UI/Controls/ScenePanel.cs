@@ -66,6 +66,17 @@ namespace Sandbox.UI
 		private Scene _renderScene;
 		private bool _ownsScene;
 
+		/// <summary>
+		/// When false, the panel renders <see cref="RenderScene"/> without ticking it, for an owner that ticks it,
+		/// such as an editor scene.
+		/// </summary>
+		public bool TickScene { get; set; } = true;
+
+		/// <summary>
+		/// Gizmos drawn into this instance render with the scene.
+		/// </summary>
+		public Gizmo.Instance GizmoInstance { get; set; }
+
 		public ScenePanel()
 		{
 			_renderScene = new() { WantsSystemScene = false, IsUnlisted = true };
@@ -97,9 +108,12 @@ namespace Sandbox.UI
 			if ( !scene.IsValid() )
 				return;
 
-			using ( scene.PushScope() )
+			if ( TickScene )
 			{
-				scene.GameTick( RealTime.Delta );
+				using ( scene.PushScope() )
+				{
+					scene.GameTick( RealTime.Delta );
+				}
 			}
 
 			// Tick callbacks can delete the panel or replace its scene.
@@ -182,6 +196,10 @@ namespace Sandbox.UI
 				var wantedReflections = sceneCamera.WantsScreenSpaceReflections;
 				sceneCamera.WantsScreenSpaceReflections = false;
 
+				// The camera draws the active instance's world
+				var previousGizmo = Gizmo.Active;
+				if ( GizmoInstance is not null ) Gizmo.Active = GizmoInstance;
+
 				try
 				{
 					RenderScene.PrepareSceneForRendering();
@@ -190,6 +208,7 @@ namespace Sandbox.UI
 				}
 				finally
 				{
+					Gizmo.Active = previousGizmo;
 					sceneCamera.WantsScreenSpaceReflections = wantedReflections;
 				}
 			}

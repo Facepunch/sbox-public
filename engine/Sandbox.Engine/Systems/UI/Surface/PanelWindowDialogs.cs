@@ -12,15 +12,18 @@ internal static class PanelWindowDialogs
 {
 	static Request pending;
 
-	internal static Task<string> PickFolder( IntPtr window, string defaultPath ) => Show( window, defaultPath, null, folder: true );
-	internal static Task<string> PickOpenFile( IntPtr window, string defaultPath, string filters ) => Show( window, defaultPath, filters );
-	internal static Task<string> PickSaveFile( IntPtr window, string defaultPath, string filters ) => Show( window, defaultPath, filters, save: true );
+	internal static Task<string> PickFolder( IntPtr window, string defaultPath ) => First( Show( window, defaultPath, null, folder: true ) );
+	internal static Task<string> PickOpenFile( IntPtr window, string defaultPath, string filters ) => First( Show( window, defaultPath, filters ) );
+	internal static Task<string[]> PickOpenFiles( IntPtr window, string defaultPath, string filters ) => Show( window, defaultPath, filters, many: true );
+	internal static Task<string> PickSaveFile( IntPtr window, string defaultPath, string filters ) => First( Show( window, defaultPath, filters, save: true ) );
 
-	static unsafe Task<string> Show( IntPtr window, string defaultPath, string filters, bool folder = false, bool save = false )
+	static async Task<string> First( Task<string[]> files ) => (await files)?[0];
+
+	static unsafe Task<string[]> Show( IntPtr window, string defaultPath, string filters, bool folder = false, bool save = false, bool many = false )
 	{
 		ThreadSafe.AssertIsMainThread();
 		// Treat another request like cancellation; it must never receive the first dialog's selection.
-		if ( pending is not null ) return Task.FromResult<string>( null );
+		if ( pending is not null ) return Task.FromResult<string[]>( null );
 
 		var request = new Request( defaultPath, filters );
 		pending = request;
@@ -33,7 +36,7 @@ internal static class PanelWindowDialogs
 			else if ( save )
 				Sdl.ShowSaveFileDialog( callback, userdata, window, (IntPtr)request.Filters, request.FilterCount, request.DefaultPath );
 			else
-				Sdl.ShowOpenFileDialog( callback, userdata, window, (IntPtr)request.Filters, request.FilterCount, request.DefaultPath, false );
+				Sdl.ShowOpenFileDialog( callback, userdata, window, (IntPtr)request.Filters, request.FilterCount, request.DefaultPath, many );
 		}
 		catch
 		{
@@ -51,10 +54,14 @@ internal static class PanelWindowDialogs
 		try
 		{
 			var request = (Request)GCHandle.FromIntPtr( userdata ).Target;
-			string path = null;
+			var paths = new List<string>();
 			try
 			{
-				if ( files != IntPtr.Zero ) path = Marshal.PtrToStringUTF8( Marshal.ReadIntPtr( files ) );
+				// A null-terminated list of UTF-8 paths, or null on error
+				for ( var i = 0; files != IntPtr.Zero && Marshal.ReadIntPtr( files, i * IntPtr.Size ) is var file && file != IntPtr.Zero; i++ )
+				{
+					if ( Marshal.PtrToStringUTF8( file ) is { Length: > 0 } path ) paths.Add( path );
+				}
 			}
 			finally
 			{
@@ -62,7 +69,7 @@ internal static class PanelWindowDialogs
 				MainThread.Queue( () =>
 				{
 					pending = null;
-					request.Completion.TrySetResult( string.IsNullOrEmpty( path ) ? null : path );
+					request.Completion.TrySetResult( paths.Count > 0 ? paths.ToArray() : null );
 				} );
 			}
 		}
@@ -74,7 +81,7 @@ internal static class PanelWindowDialogs
 	/// </summary>
 	sealed unsafe class Request : IDisposable
 	{
-		internal readonly TaskCompletionSource<string> Completion = new();
+		internal readonly TaskCompletionSource<string[]> Completion = new();
 		internal GCHandle Handle;
 		internal IntPtr DefaultPath;
 		internal Sdl.DialogFileFilter* Filters;
