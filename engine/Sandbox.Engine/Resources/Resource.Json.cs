@@ -1,5 +1,6 @@
 ﻿using Sandbox.Engine;
 using Sandbox.Resources;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -131,16 +132,23 @@ public partial class Resource
 				if ( !string.IsNullOrEmpty( serializedResource.TypeName ) )
 				{
 					var type = GlobalContext.Current.TypeLibrary.GetType( serializedResource.TypeName );
-					if ( type is not null )
+					if ( type is not null && type.TargetType.IsAssignableTo( targetType ) )
 					{
 						targetType = type.TargetType;
 					}
 				}
 
+				// Prefabs and scenes load their scripts as trusted files later, so they only come from disk
+				if ( targetType.GetCustomAttribute<AssetTypeAttribute>()?.Flags.HasFlag( AssetTypeFlags.NoEmbedding ) == true )
+				{
+					Log.Warning( $"{targetType.Name} can't be embedded" );
+					return default;
+				}
+
 				var resource = System.Activator.CreateInstance( targetType ) as GameResource;
 				if ( resource is not null )
 				{
-					resource.Deserialize( serializedResource.Data );
+					resource.DeserializeEmbedded( serializedResource.Data );
 					resource.EmbeddedResource = serializedResource;
 
 					return resource;

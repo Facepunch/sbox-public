@@ -986,7 +986,10 @@ public partial class GameObject
 				return null;
 			}
 
-			return ActionGraph.PushSerializationOptions( prefabFile.SerializationOptions with
+			// Untrusted reads take the prefab's own graphs from its cache
+			if ( Json.IsScriptDeserializationDisabled ) prefabFile.GetScene();
+
+			return PushInstanceOptions( prefabFile.SerializationOptions with
 			{
 				ForceUpdateCached = false,
 				GuidMap = PrefabInstance.InstanceToPrefabLookup
@@ -997,7 +1000,7 @@ public partial class GameObject
 		{
 			var mapSourceLoc = MapSourceLocation.Get( MapSource );
 
-			return ActionGraph.PushSerializationOptions( mapSourceLoc.SerializationOptions with
+			return PushInstanceOptions( mapSourceLoc.SerializationOptions with
 			{
 				ForceUpdateCached = false,
 				GuidMap = PrefabInstance?.InstanceToPrefabLookup
@@ -1005,6 +1008,12 @@ public partial class GameObject
 		}
 
 		return null;
+	}
+
+	// A push replaces the ambient options outright, so an untrusted read keeps scripts disabled and can only name cached graphs
+	static ActionGraph.SerializationOptionsScope PushInstanceOptions( SerializationOptions options )
+	{
+		return ActionGraph.PushSerializationOptions( Json.IsScriptDeserializationDisabled ? options with { DeserializeMode = DeserializeMode.DisabledThrow } : options );
 	}
 
 	internal void PostDeserialize( DeserializeOptions options )

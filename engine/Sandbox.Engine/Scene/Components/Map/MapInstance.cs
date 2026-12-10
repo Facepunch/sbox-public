@@ -380,6 +380,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		using ( CpuReadMapScene.Start() ) sceneFile = SceneFile.Load( path ) ?? Game.Resources.LoadRawGameResource( path ) as SceneFile;
 		if ( sceneFile is null ) return false;
 
+		using var trusted = Json.AllowScriptDeserialization();
 		using var optionsScope = ActionGraph.PushSerializationOptions( sceneFile.SerializationOptions with { ForceUpdateCached = Scene.IsEditor } );
 		using var sceneScope = Scene.Push();
 		// Set up a blob context to resolve binary data in the map scene.

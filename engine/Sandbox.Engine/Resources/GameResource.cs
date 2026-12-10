@@ -385,6 +385,16 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 		}
 	}
 
+	// Embedded data is part of the payload around it, so it keeps that payload's script mode
+	internal void DeserializeEmbedded( JsonObject jso )
+	{
+		using ( ActionGraph.PushSerializationOptions( SerializationOptions with { DeserializeMode = ActionGraph.SerializationOptions.DeserializeMode } ) )
+		{
+			OnJsonDeserialize( jso );
+			Json.DeserializeToObject( this, jso );
+		}
+	}
+
 	/// <summary>
 	/// Called before deserialization, allowing optional state to be reset when its fields are absent.
 	/// </summary>
