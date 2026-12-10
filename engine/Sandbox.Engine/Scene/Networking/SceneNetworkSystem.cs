@@ -867,10 +867,11 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			scene.RunEvent<ISceneStartup>( x => x.OnClientInitialize() );
 		}
 
-		if ( isCurrent() ){
-      Game.IsPlaying = true;
-      IToolsDll.Current?.PlayAsClient();
-    }
+		if ( isCurrent() )
+		{
+			Game.IsPlaying = true;
+			IToolsDll.Current?.PlayAsClient();
+		}
 	}
 
 	private static void ReadGameObjectSystems( Scene scene, SnapshotMsg msg )
