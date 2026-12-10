@@ -417,7 +417,7 @@ public abstract partial class Connection : BytePack.ISerializer
 
 		// Each connection's copy, by what it carries
 		if ( encoded.WireName is not null )
-			Profiler.RecordNetwork( Profiler.NetworkKind.Wire, encoded.WireName, encoded.Length, true );
+			NetworkDebugSystem.TrackWire( encoded.WireName, encoded.Length, outbound: true, decoded: encoded.DecodedLength );
 
 		if ( HasPendingSends )
 		{

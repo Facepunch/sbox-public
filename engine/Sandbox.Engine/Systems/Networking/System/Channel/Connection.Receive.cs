@@ -137,7 +137,7 @@ public abstract partial class Connection
 			if ( (InternalMessageType)payload[0] == InternalMessageType.Rpc )
 				_receivedRpc = (encoded.Length, payload.Length);
 			else
-				NetworkDebugSystem.TrackWire( Networking.GetMessageCategory( payload ), encoded.Length, payload.Length );
+				NetworkDebugSystem.TrackWire( Networking.GetMessageCategory( payload ), encoded.Length, decoded: payload.Length );
 		}
 
 		using var stream = ByteStream.CreateReader( payload );

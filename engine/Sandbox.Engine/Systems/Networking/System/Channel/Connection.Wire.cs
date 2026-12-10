@@ -37,7 +37,11 @@ public abstract partial class Connection
 
 		// Big enough for the raw bytes too, in case compression doesn't help
 		var packet = NetPacket.Rent( compress ? header + LZ4.MaxCompressedSize( src.Length ) : 1 + src.Length );
-		if ( Profiler.RecordsNetwork && src.Length > 0 ) packet.WireName = Networking.GetMessageCategory( src );
+		if ( Profiler.RecordsNetwork || NetworkDebugSystem.CollectsThisFrame )
+		{
+			packet.WireName = SendingName ?? (src.Length > 0 ? Networking.GetMessageCategory( src ) : null);
+			packet.DecodedLength = src.Length;
+		}
 
 		if ( compress )
 		{
@@ -57,6 +61,12 @@ public abstract partial class Connection
 		packet.SetLength( 1 + src.Length );
 		return packet;
 	}
+
+	/// <summary>
+	/// What the message being sent from this thread is called, for its packets' <see cref="NetPacket.WireName"/>: an
+	/// RPC's method. Null names a packet by its message type.
+	/// </summary>
+	[ThreadStatic] internal static string SendingName;
 
 	/// <inheritdoc cref="EncodePacket(ReadOnlySpan{byte}, bool)"/>
 	internal static NetPacket EncodePacket( ByteStream stream ) => EncodePacket( stream.ToSpan() );

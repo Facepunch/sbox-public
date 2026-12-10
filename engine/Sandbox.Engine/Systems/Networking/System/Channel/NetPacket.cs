@@ -29,6 +29,11 @@ internal sealed class NetPacket
 	/// </summary>
 	public string WireName;
 
+	/// <summary>
+	/// The size of what it carries before it was encoded, with <see cref="WireName"/>.
+	/// </summary>
+	public int DecodedLength;
+
 	static NetPacket Get()
 	{
 		return Pool.TryDequeue( out var packet ) ? packet : new NetPacket();
@@ -45,6 +50,7 @@ internal sealed class NetPacket
 		packet._pooledBuffer = true;
 		packet._references = 1;
 		packet.WireName = null;
+		packet.DecodedLength = 0;
 		return packet;
 	}
 
@@ -59,6 +65,7 @@ internal sealed class NetPacket
 		packet._pooledBuffer = false;
 		packet._references = 1;
 		packet.WireName = null;
+		packet.DecodedLength = 0;
 		return packet;
 	}
 

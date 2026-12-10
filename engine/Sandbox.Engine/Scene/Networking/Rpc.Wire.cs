@@ -69,19 +69,29 @@ public static partial class Rpc
 			return;
 		}
 
-		if ( NetworkDebugSystem.Current is { TracksCalls: true } debug )
-			debug.Track( TrackName( m.MethodIdentity, m.TypeName, m.MethodName ), bs.Length, outbound: true );
+		var broadcast = attribute.Mode == RpcMode.Broadcast;
+		if ( !broadcast && targetId == Connection.Local.Id ) return; // don't send to ourselves
+		if ( !broadcast && targetId == Guid.Empty ) return; // don't send to no-one
 
-		if ( attribute.Mode == RpcMode.Broadcast )
+		// Counted when it goes to someone
+		if ( NetworkDebugSystem.Current is { TracksCalls: true } debug && (!broadcast || networkSystem.HasBroadcastRecipients( Filter )) )
 		{
-			networkSystem.BroadcastRaw( bs, Filter, attribute.Flags );
-			return;
+			// Its packets are named by method too
+			Connection.SendingName = TrackName( m.MethodIdentity, m.TypeName, m.MethodName );
+			debug.Track( Connection.SendingName, bs.Length, outbound: true );
 		}
 
-		if ( targetId == Connection.Local.Id ) return; // don't send to ourselves
-		if ( targetId == Guid.Empty ) return; // don't send to no-one
-
-		networkSystem.SendRaw( targetId, bs, attribute.Flags );
+		try
+		{
+			if ( broadcast )
+				networkSystem.BroadcastRaw( bs, Filter, attribute.Flags );
+			else
+				networkSystem.SendRaw( targetId, bs, attribute.Flags );
+		}
+		finally
+		{
+			Connection.SendingName = null;
+		}
 	}
 
 	/// <summary>
@@ -204,7 +214,7 @@ public static partial class Rpc
 			var name = TrackName( methodIdentity, member.TypeDescription.FullName, method.Name );
 			debug.Track( name, bs.Length, outbound: false, source );
 			var (wire, decoded) = Connection.TakeReceivedRpc();
-			NetworkDebugSystem.TrackWire( name, wire, decoded );
+			NetworkDebugSystem.TrackWire( name, wire, decoded: decoded );
 		}
 
 		using ( WithCaller( source ) )

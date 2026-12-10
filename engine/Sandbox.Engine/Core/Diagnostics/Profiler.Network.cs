@@ -7,7 +7,7 @@ namespace Sandbox.Diagnostics;
 
 internal static partial class Profiler
 {
-	// Wire is a message's compressed size, by type or received RPC method, sent once per connection. The other kinds are decoded sizes.
+	// Wire is a message's compressed size, by type or RPC method, sent once per connection. The other kinds are decoded sizes.
 	internal enum NetworkKind : byte { Message, Rpc, SyncVar, Wire }
 
 	// One name's messages between two frame boundaries, StartMs to EndMs from the capture start. A broadcast counts once.

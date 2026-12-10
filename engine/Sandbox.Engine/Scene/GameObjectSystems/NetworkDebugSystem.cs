@@ -26,6 +26,7 @@ sealed partial class NetworkDebugSystem : GameObjectSystem<NetworkDebugSystem>
 	internal Dictionary<string, MessageStats> SyncVarOutboundStats;
 	internal Dictionary<Guid, Dictionary<string, MessageStats>> SyncVarConnectionStats;
 	internal Dictionary<string, MessageStats> WireInboundStats;
+	internal Dictionary<string, MessageStats> WireOutboundStats;
 	private readonly Stopwatch _trackingTimer = new();
 
 	internal enum MessageType
@@ -107,6 +108,7 @@ sealed partial class NetworkDebugSystem : GameObjectSystem<NetworkDebugSystem>
 		SyncVarOutboundStats = null;
 		SyncVarConnectionStats = null;
 		WireInboundStats = null;
+		WireOutboundStats = null;
 		_trackingTimer.Reset();
 	}
 
@@ -122,6 +124,7 @@ sealed partial class NetworkDebugSystem : GameObjectSystem<NetworkDebugSystem>
 		SyncVarOutboundStats = new();
 		SyncVarConnectionStats = new();
 		WireInboundStats = new();
+		WireOutboundStats = new();
 		_trackingTimer.Start();
 	}
 
@@ -154,6 +157,11 @@ sealed partial class NetworkDebugSystem : GameObjectSystem<NetworkDebugSystem>
 	internal bool TracksCalls => Collects || Diagnostics.Profiler.RecordsNetwork;
 
 	internal static bool Collects => NetworkRecord || Diagnostics.DevTools.IsCollecting( "network" );
+
+	/// <summary>
+	/// <see cref="Collects"/> as of this frame, for worker threads.
+	/// </summary>
+	internal static volatile bool CollectsThisFrame;
 
 	/// <summary>
 	/// Track a network message of a known size for diagnostic purposes.
@@ -225,24 +233,26 @@ sealed partial class NetworkDebugSystem : GameObjectSystem<NetworkDebugSystem>
 	}
 
 	/// <summary>
-	/// Track the compressed size of a received message, by type or RPC method, for the profiler and the overlay.
+	/// Track the compressed size of a message and its <paramref name="decoded"/> size, by type or RPC method, for the
+	/// profiler and the overlay. Sent ones once for each connection they go to. Main thread.
 	/// </summary>
-	internal static void TrackWire( string name, int bytes, int decodedBytes )
+	internal static void TrackWire( string name, int bytes, bool outbound = false, int decoded = 0 )
 	{
 		if ( bytes <= 0 )
 			return;
 
-		Diagnostics.Profiler.RecordNetwork( Diagnostics.Profiler.NetworkKind.Wire, name, bytes, false );
+		Diagnostics.Profiler.RecordNetwork( Diagnostics.Profiler.NetworkKind.Wire, name, bytes, outbound );
 
 		if ( !Collects || Current is not { } system )
 			return;
 
 		system.EnsureInitialized();
 
-		if ( !system.WireInboundStats.TryGetValue( name, out var stat ) )
-			stat = system.WireInboundStats[name] = new();
+		var stats = outbound ? system.WireOutboundStats : system.WireInboundStats;
+		if ( !stats.TryGetValue( name, out var stat ) )
+			stat = stats[name] = new();
 
-		stat.Add( bytes, decodedBytes );
+		stat.Add( bytes, decoded );
 	}
 
 	/// <summary>
@@ -285,6 +295,8 @@ sealed partial class NetworkDebugSystem : GameObjectSystem<NetworkDebugSystem>
 
 	void Tick()
 	{
+		CollectsThisFrame = Collects;
+
 		if ( DebugCulling )
 		{
 			DrawPvs();

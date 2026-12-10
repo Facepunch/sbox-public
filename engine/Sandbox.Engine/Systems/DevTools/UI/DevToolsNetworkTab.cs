@@ -29,6 +29,7 @@ internal sealed class DevToolsNetworkTab : DevToolsTab
 	readonly DevToolsTable _peers, _objects;
 	readonly DevToolsFacts _facts;
 	readonly DevToolsSection _bandwidth, _calls;
+	readonly DropDown _callsDirection;
 
 	View _view = View.Traffic;
 	int _kindIndex, _directionIndex;
@@ -90,6 +91,15 @@ internal sealed class DevToolsNetworkTab : DevToolsTab
 		_bandwidth.Body.AddChild( new DevToolsOverlayView( DebugOverlay.NetworkGraph.Draw ) );
 		_calls = bandwidth.AddChild( new DevToolsSection( "Busiest calls" ) );
 		_calls.Body.AddChild( new DevToolsOverlayView( DebugOverlay.NetworkCalls.Draw ) );
+		_callsDirection = _calls.Head.AddChild( new DropDown() );
+		_callsDirection.Tooltip = "Hosting starts on sent, a client on received";
+		_callsDirection.Options =
+		[
+			new Option( "Received", DebugOverlay.NetworkCalls.Direction.Received ),
+			new Option( "Sent", DebugOverlay.NetworkCalls.Direction.Sent ),
+			new Option( "Both", DebugOverlay.NetworkCalls.Direction.Both ),
+		];
+		_callsDirection.ValueChanged = value => DebugOverlay.NetworkCalls.Showing = Enum.Parse<DebugOverlay.NetworkCalls.Direction>( value );
 
 		Show( View.Traffic );
 	}
@@ -187,6 +197,7 @@ internal sealed class DevToolsNetworkTab : DevToolsTab
 
 		_session.Text = !Networking.IsActive ? "Offline" : Networking.IsHost ? "Hosting" : "Connected";
 		_session.SetClass( "live", Networking.IsActive );
+		_callsDirection.Value = DebugOverlay.NetworkCalls.Shown;
 
 		if ( _view != View.Traffic || HasClass( "hidden" ) ) return;
 

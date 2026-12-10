@@ -20,7 +20,7 @@ internal sealed class DevToolsProfilerNetwork : Panel
 	{
 		_timeline = timeline;
 		_aside = section.Aside;
-		_aside.Tooltip = "Messages each frame handled, counted by name. Message sizes are decoded, before compression. A broadcast counts once. Sync var rows break down the snapshot messages they came in. Wire rows are the same messages compressed, received RPCs by method; sent ones count once per connection.";
+		_aside.Tooltip = "Messages each frame handled, counted by name. Message sizes are decoded, before compression. A broadcast counts once. Sync var rows break down the snapshot messages they came in. Wire rows are the same messages compressed, RPCs by method; sent ones count once per connection.";
 		section.Body.AddChild( this );
 		AddClass( "profiler-network" );
 		_hint = AddChild( new Label( "Record a capture in a network session to see its messages", "hint" ) );

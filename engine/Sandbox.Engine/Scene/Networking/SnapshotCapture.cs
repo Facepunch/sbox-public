@@ -31,10 +31,6 @@ internal sealed class SnapshotCapture
 			var packet = Connection.EncodePacket( stream );
 			try
 			{
-				// For the one connection it's encoded for, see Connection.Send
-				if ( packet.WireName is not null )
-					Profiler.RecordNetwork( Profiler.NetworkKind.Wire, packet.WireName, packet.Length, true );
-
 				// Keep the complete encoded message for a possible host relay. Prepare large direct-send
 				// chunks here on the worker, rather than copying the snapshot on the network frame.
 				var encoded = packet.Span.ToArray();
