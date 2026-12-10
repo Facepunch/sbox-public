@@ -23,6 +23,17 @@ internal abstract partial class PhysicsWorldInternal : IValid
 
 	public abstract bool IsValid { get; }
 
+	// Bone physics builds and steps its own world on the animation worker that owns it
+	internal bool AnyThread { get; init; }
+
+	// Hitboxes move their bodies from worker traces, which is only safe while nothing steps the world
+	internal bool QueryOnly { get; init; }
+
+	internal void AssertThread( [System.Runtime.CompilerServices.CallerMemberName] string member = "" )
+	{
+		if ( !AnyThread ) ThreadSafe.AssertIsMainThread( member );
+	}
+
 	/// <summary>
 	/// Create a new physics body in this world.
 	/// </summary>

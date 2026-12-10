@@ -175,17 +175,27 @@ public sealed class ModelHitboxes : Component, Component.ExecuteInEditor
 	{
 		if ( !Renderer.IsValid() ) return;
 
-		if ( !Renderer.WorldScale.AlmostEqual( _builtScale ) )
+		if ( NeedsRebuild )
 		{
-			Rebuild();
-			return;
+			if ( ThreadSafe.IsMainThread )
+			{
+				Rebuild();
+				return;
+			}
+
+			// Worker traces can't rebuild bodies, so they use the old hitboxes until the main thread has
+			if ( !_rebuildQueued )
+			{
+				_rebuildQueued = true;
+				MainThread.Queue( RebuildQueued );
+			}
 		}
 
 		foreach ( var hitbox in Hitboxes )
 		{
 			if ( Renderer.TryGetBoneTransform( hitbox.Bone, out var tx ) )
 			{
-				hitbox.Body.Transform = tx.WithScale( 1 );
+				hitbox.Body._body.Transform = tx.WithScale( 1 );
 			}
 		}
 	}
@@ -193,6 +203,22 @@ public sealed class ModelHitboxes : Component, Component.ExecuteInEditor
 	internal readonly List<Hitbox> Hitboxes = new();
 
 	Vector3 _builtScale = Vector3.One;
+
+	bool _rebuildQueued;
+
+	bool NeedsRebuild => Renderer.IsValid() && !Renderer.WorldScale.AlmostEqual( _builtScale );
+
+	void RebuildQueued()
+	{
+		_rebuildQueued = false;
+		if ( !IsValid || !NeedsRebuild ) return;
+
+		// Worker traces move these bodies under the system's lock
+		lock ( Scene.GetSystem<HitboxSystem>() )
+		{
+			Rebuild();
+		}
+	}
 
 	public void AddHitbox( Hitbox hitbox )
 	{

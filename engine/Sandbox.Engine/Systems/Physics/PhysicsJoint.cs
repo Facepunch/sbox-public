@@ -24,6 +24,7 @@ public partial class PhysicsJoint : IValid
 	/// </summary>
 	public void Remove()
 	{
+		_joint?.World?.AssertThread();
 		_joint?.Remove();
 	}
 
