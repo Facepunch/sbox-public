@@ -80,9 +80,10 @@ Mode( Default );
 
         float maskDepth = GetDepthMask( vDispatchId );
         
-        // Only pixels in front of the glass can use the reprojected history.
+        // Only pixels where geometry is in front of the glass can use the reprojected history. Where nothing drew, the
+        // mask holds its clear value of 0, which every other surface is in front of.
         [branch]
-        if (maskDepth < sceneDepth)
+        if (maskDepth > 0.0f && maskDepth < sceneDepth)
         {
             float2 vReadPos = ReprojectDepthMask(vDispatchId, maskDepth);
             if (IsValidCoordinate(vReadPos))
