@@ -50,7 +50,7 @@ public sealed class ObjectSpaceNormal : ShaderNode
 {
 	[Output( typeof( Vector3 ) )]
 	[Hide]
-	public static NodeResult.Func Result => ( GraphCompiler compiler ) => new( NodeResultType.Vector3 compiler.ObjectNormal, compiler.IsNotPreview );
+	public static NodeResult.Func Result => ( GraphCompiler compiler ) => new( NodeResultType.Vector3, compiler.ObjectNormal, compiler.IsNotPreview );
 }
 
 /// <summary>
