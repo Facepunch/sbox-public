@@ -18,8 +18,17 @@ namespace Editor
 			Description = description;
 		}
 
+		/// <summary>
+		/// Shows a new window of a <see cref="Widget"/> app, or calls a panel app's public static parameterless <c>Open</c>.
+		/// </summary>
 		public void Open()
 		{
+			if ( !TargetType.IsAssignableTo( typeof( Widget ) ) )
+			{
+				EditorTypeLibrary.GetType( TargetType )?.GetStaticMethod( "Open" )?.Invoke( null );
+				return;
+			}
+
 			var window = EditorTypeLibrary.Create<Widget>( TargetType );
 			window.Show();
 		}

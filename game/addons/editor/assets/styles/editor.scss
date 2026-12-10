@@ -130,6 +130,14 @@ $control-gap: 4px;
 .titlebar .windowbutton:active { background-color: $raised-hover; }
 .titlebar .windowbutton.close:hover { background-color: $danger; color: #fff; }
 
+// Borderless panel windows, matching the editor's own title bar
+PanelWindowTitleBar { background-color: $ground; }
+PanelWindowTitleBar > .app-icon { color: $accent; }
+PanelWindowTitleBar .window-title { color: $text-muted; }
+PanelWindowTitleBar > .window-button { color: $text-muted; transition: background-color 0.12s ease-out, color 0.12s ease-out; }
+PanelWindowTitleBar > .window-button:hover { background-color: $raised-hover; color: $text; }
+PanelWindowTitleBar > .window-button.close:hover { background-color: #c42b1c; color: #ffffff; }
+
 //
 // Sidebar - brand lockup, navigation, resources
 //
@@ -352,8 +360,8 @@ $control-gap: 4px;
 	flex-direction: row;
 	align-items: center;
 	border-radius: 8px;
-	background-color: $raised;
-	border: 1px solid $raised;
+	background-color: $control;
+	border: 1px solid $control;
 	pointer-events: all;
 	overflow: hidden;
 	white-space: nowrap;
@@ -392,6 +400,7 @@ ControlSheet ControlSheetRow > .left
 .editor-window, .os-popup
 {
 	.gradient-control, .curvecontrol, .colorcontrol, AssetPathControl { height: $control-height; }
+	AssetPathControl { background-color: $control; &:hover { background-color: $control-hover; } }
 	EnumControl > .dropdown, .dropdown-control > .dropdown, EnumControl > .buttongroup { min-height: $control-height; }
 
 	.gradient-control
@@ -406,8 +415,8 @@ ControlSheet ControlSheetRow > .left
 
 	.dropdown-control > .dropdown, EnumControl > .dropdown, .colorcontrol, .slidercontrol.property
 	{
-		background-color: $raised;
-		border: 1px solid $raised;
+		background-color: $control;
+		border: 1px solid $control;
 	}
 
 	.colorcontrol
@@ -417,7 +426,7 @@ ControlSheet ControlSheetRow > .left
 		> .colortextentry { height: 100%; padding: 0 4px; background-color: transparent; border: 0px; }
 	}
 
-	.dropdown-control > .dropdown:hover, EnumControl > .dropdown:hover { background-color: $raised-hover; }
+	.dropdown-control > .dropdown:hover, EnumControl > .dropdown:hover { background-color: $control-hover; }
 	.dropdown-control > .dropdown:focus, EnumControl > .dropdown:focus, .colorcontrol:focus-within { border-color: $accent; }
 
 	.slidercontrol > .inner > .track
@@ -602,7 +611,7 @@ EnumControl > .buttongroup
 .checkbox:hover { color: $text; }
 
 // The glyph hides by matching the box color - the text renderer doesn't do alpha
-.checkbox .checkmark { width: 20px; height: 20px; border-radius: 4px; border: 1px solid $line; background-color: $raised; font-size: 14px; padding-top: 2px; text-align: center; color: $raised; margin-right: 10px; }
+.checkbox .checkmark { width: 20px; height: 20px; border-radius: 4px; border: 1px solid $line; background-color: $control; font-size: 14px; padding-top: 2px; text-align: center; color: $control; margin-right: 10px; }
 .checkbox.checked .checkmark { background-color: $accent; border-color: $accent; color: $on-accent; }
 .checkbox:focus .checkmark { border-color: $accent; }
 .checkbox.checked:focus .checkmark { border-color: #ffffff; }
@@ -656,8 +665,8 @@ EnumControl > .buttongroup
 	min-width: 160px;
 	padding: 6px;
 	border-radius: 8px;
-	background-color: $raised;
-	border: 1px solid $raised;
+	background-color: $control;
+	border: 1px solid $control;
 	color: $text;
 	font-family: Poppins;
 	font-size: 12px;
@@ -665,7 +674,7 @@ EnumControl > .buttongroup
 	transition: background-color 0.12s ease-out, border-color 0.12s ease-out;
 }
 
-.dropdown:hover { background-color: $raised-hover; }
+.dropdown:hover { background-color: $control-hover; }
 .dropdown:focus { border-color: $accent; }
 
 // The icon belongs beside the text, not above it
@@ -747,18 +756,18 @@ EnumControl > .buttongroup
 // Tabs share their chrome with docking. The controls only supply layout and input.
 .tabbar
 {
-	min-height: 34px;
-	padding: 4px 4px 0 4px;
-	gap: 3px;
+	min-height: 27px;
+	padding: 3px 3px 0 3px;
+	gap: 2px;
 	background-color: $ground;
 }
 .tabbar > .tab
 {
 	position: relative;
-	padding: 4px 6px 4px 10px;
-	gap: 7px;
+	padding: 2px 4px 2px 8px;
+	gap: 6px;
 	border: 1px solid transparent;
-	border-radius: 5px 5px 0 0;
+	border-radius: 4px 4px 0 0;
 	background-color: transparent;
 	color: $text-muted;
 	cursor: pointer;
@@ -779,7 +788,7 @@ EnumControl > .buttongroup
 	}
 	&.drop-before::before { left: 0; }
 	&.drop-after::after { right: 0; }
-	> .tab-icon { font-size: 16px; }
+	> .tab-icon { font-size: 14px; }
 	> .tab-count
 	{
 		padding: 1px 5px;
@@ -791,11 +800,11 @@ EnumControl > .buttongroup
 	&.selected > .tab-count { background-color: rgba( $accent, 0.2 ); color: $accent-hover; }
 	> .tab-close
 	{
-		width: 20px;
-		height: 20px;
+		width: 18px;
+		height: 18px;
 		border-radius: 4px;
 		opacity: 0.4;
-		> .icon { font-size: 14px; }
+		> .icon { font-size: 13px; }
 		&:hover { background-color: $raised-hover; opacity: 1; }
 	}
 	&.selected > .tab-close, &:hover > .tab-close { opacity: 1; }
@@ -909,6 +918,11 @@ EnumControl > .buttongroup
 .style-light .textentry { background-color: $l-raised; border-color: $l-raised; }
 .style-light .textentry:focus { border-color: $accent; }
 .style-light .textentry iconpanel { color: $l-text-faint; }
+.style-light AssetPathControl { background-color: $l-raised; &:hover { background-color: $l-raised-hover; } }
+.style-light PanelWindowTitleBar { background-color: $l-ground; }
+.style-light PanelWindowTitleBar .window-title { color: $l-text-muted; }
+.style-light PanelWindowTitleBar > .window-button { color: $l-text-muted; }
+.style-light PanelWindowTitleBar > .window-button:hover { background-color: $l-raised-hover; color: $l-text; }
 .style-light .textentry .content-label { color: $l-text; }
 .style-light .textentry .content-label.placeholder { color: $l-text-muted; opacity: 1; }
 

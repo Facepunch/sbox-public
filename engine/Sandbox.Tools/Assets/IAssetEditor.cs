@@ -38,6 +38,10 @@ public interface IAssetEditor : IValid
 			{
 				window.Focus();
 			}
+			else if ( openEditor is Sandbox.UI.Panel panel )
+			{
+				PanelWindow.FromPanel( panel )?.Focus();
+			}
 
 			editor = openEditor;
 			return true;
@@ -62,7 +66,8 @@ public interface IAssetEditor : IValid
 
 		if ( TryOpenUsingStaticMethod( asset ) )
 		{
-			editor = null;
+			// A static opener can register the editor it opened
+			editor = OpenSingleEditors.TryGetValue( path, out openEditor ) && openEditor.IsValid ? openEditor : null;
 			return true;
 		}
 

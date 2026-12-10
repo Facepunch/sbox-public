@@ -531,6 +531,12 @@ public partial class PanelWindow : IDisposable
 	public System.Threading.Tasks.Task<string> PickOpenFile( string defaultPath = null, string filters = null ) => Core.PickOpenFile( defaultPath, filters );
 
 	/// <summary>
+	/// Ask the OS for one or more files to open. Filters as in <see cref="PickOpenFile"/>. Null on cancellation or error.
+	/// Call on the main thread. Joins any pending dialog, including another window or dialog kind.
+	/// </summary>
+	public System.Threading.Tasks.Task<string[]> PickOpenFiles( string defaultPath = null, string filters = null ) => Core.PickOpenFiles( defaultPath, filters );
+
+	/// <summary>
 	/// Ask the OS where to save a file. <paramref name="defaultPath"/> can end in a suggested
 	/// file name. Filters as in <see cref="PickOpenFile"/>. Null on cancellation or error. Call on the main thread.
 	/// Joins any pending dialog, including another window or dialog kind.

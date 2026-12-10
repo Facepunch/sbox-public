@@ -1,23 +1,26 @@
 //
-// The Panel editor uses this palette by default. The light theme uses the $l- colours.
+// The Panel editor uses this palette by default: the main editor's grays and blue (Editor.Theme).
+// The light theme uses the $l- colours.
 //
-$ground: #141718;
-$surface: #292d2e;
-$raised: #1d2021;
-$raised-hover: #353a39;
-$line: #414644;
-$text: #eff0ea;
-$text-muted: #b3bab7;
-$text-faint: #939d98;
-$accent: #80baff;
-$accent-hover: #a2cdff;
-$accent-active: #639fea;
-$brand-blue: #3273eb;
-$on-accent: #102537;
-$selection: #304c69;
-$sidebar: #202224;
-$chrome: #282b2b;
-$track: #555e5c;
+$ground: #181818;
+$surface: #2a2a2a;
+$raised: #202020;
+$raised-hover: #343434;
+$control: #181818;
+$control-hover: #222222;
+$line: #3e3e3e;
+$text: #ffffff;
+$text-muted: #b5b5b5;
+$text-faint: #979797;
+$accent: #2e70ea;
+$accent-hover: #4a86f0;
+$accent-active: #2560cc;
+$brand-blue: #2e70ea;
+$on-accent: #ffffff;
+$selection: #2c4980;
+$sidebar: #2a2a2a;
+$chrome: #2a2a2a;
+$track: #525252;
 $danger: #e2314a;
 $positive: #3dbe64;
 

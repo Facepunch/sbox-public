@@ -61,6 +61,13 @@ internal partial class SurfaceWindow
 		=> PanelWindowDialogs.PickOpenFile( Handle, defaultPath, filters );
 
 	/// <summary>
+	/// Ask the OS for one or more files to open. Filters as in <see cref="PickOpenFile"/>. Null on
+	/// cancellation or error. Call on the main thread. Joins any pending dialog, including another window or dialog kind.
+	/// </summary>
+	public System.Threading.Tasks.Task<string[]> PickOpenFiles( string defaultPath = null, string filters = null )
+		=> PanelWindowDialogs.PickOpenFiles( Handle, defaultPath, filters );
+
+	/// <summary>
 	/// Ask the OS where to save a file. <paramref name="defaultPath"/> can end in a suggested
 	/// file name. Filters as in <see cref="PickOpenFile"/>. Null on cancellation or error. Call on the main thread.
 	/// Joins any pending dialog, including another window or dialog kind.
