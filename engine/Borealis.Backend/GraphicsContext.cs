@@ -940,6 +940,7 @@ public sealed class GraphicsContext
 	/// </summary>
 	public void GenerateMips( TextureHandle texture, ShaderFile downsample, int method, int initialMip = 0 )
 	{
+		ArgumentOutOfRangeException.ThrowIfNegative( initialMip );
 		var info = gpu.InfoOf( texture );
 		EndScope();
 		Transition( texture, ImageLayout.General );
@@ -1030,6 +1031,7 @@ public sealed class GraphicsContext
 	/// </summary>
 	public void DownsampleSpd( TextureHandle texture, ShaderFile spd, int method, int initialMip = 0 )
 	{
+		ArgumentOutOfRangeException.ThrowIfNegative( initialMip );
 		var info = gpu.InfoOf( texture );
 		EndScope();
 		Transition( texture, ImageLayout.General );

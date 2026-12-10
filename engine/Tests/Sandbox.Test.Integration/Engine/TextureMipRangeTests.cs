@@ -9,6 +9,35 @@ namespace EngineTests;
 public class TextureMipRangeTests
 {
 	[TestMethod]
+	public void MipChainsStopAtOneTexel()
+	{
+		using var texture = Texture.Create( 64, 64, ImageFormat.RGBA8888 ).WithMips( 1000 ).Finish();
+		Assert.AreEqual( 7, texture.Mips );
+
+		using var odd = Texture.Create( 64, 16, ImageFormat.RGBA8888 ).WithMips( 1000 ).Finish();
+		Assert.AreEqual( 7, odd.Mips );
+	}
+
+	[TestMethod]
+	[DataRow( -32 )]
+	[DataRow( -1 )]
+	[DataRow( 2 )]
+	[DataRow( 1000 )]
+	public void GenerateMipMapsRefusesAMipTheTextureLacks( int initialMip )
+	{
+		TestGraphics.Require();
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
+		using var texture = Texture.Create( 16, 16, ImageFormat.RGBA8888 ).WithMips( 2 ).WithUAVBinding().Finish();
+
+		using ( Graphics.Scope.CreateOn( borealis ) )
+		{
+			Assert.ThrowsException<ArgumentOutOfRangeException>( () => Graphics.GenerateMipMaps( texture, Graphics.DownsampleMethod.Box, initialMip ) );
+		}
+
+		Assert.AreEqual( 0, borealis.ValidationErrors );
+	}
+
+	[TestMethod]
 	[DataRow( 2 )]
 	[DataRow( 1000 )]
 	[DataRow( int.MaxValue )]

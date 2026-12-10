@@ -31,6 +31,13 @@ public class SubresourceRangeTests : GpuTest
 	}
 
 	[TestMethod]
+	public void MipChainsStopAtOneTexel()
+	{
+		Assert.AreEqual( 7, Device.InfoOf( Texture( 64, 1000 ) ).Mips );
+		Assert.AreEqual( 3, Device.InfoOf( Texture( 64, 3 ) ).Mips );
+	}
+
+	[TestMethod]
 	public void CopiesOutsideEitherImageAreRefused()
 	{
 		var large = Texture( 64, 1 );

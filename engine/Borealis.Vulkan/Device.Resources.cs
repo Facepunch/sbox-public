@@ -352,7 +352,8 @@ public sealed unsafe partial class Device
 		var desc = info;
 		desc.Depth = Math.Max( desc.Depth, 1 );
 		desc.Layers = Math.Max( desc.Layers, 1 );
-		desc.Mips = Math.Max( desc.Mips, 1 );
+		var extent = Math.Max( Math.Max( desc.Width, desc.Height ), desc.Dimension == TextureDimension.Texture3D ? desc.Depth : 1 );
+		desc.Mips = Math.Clamp( desc.Mips, 1, System.Numerics.BitOperations.Log2( (uint)extent ) + 1 );
 		desc.Samples = Math.Max( desc.Samples, 1 );
 
 		var format = ResolveFormat( desc.Format );

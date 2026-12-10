@@ -31,7 +31,9 @@ namespace NativeEngine
 		public TextureCreationConfig_t GetWithFixes()
 		{
 			var fix = this;
-			fix.m_nNumMipLevels = Math.Max( fix.m_nNumMipLevels, (short)1 );
+			var depth = fix.m_nFlags.Contains( RuntimeTextureSpecificationFlags.TSPEC_VOLUME_TEXTURE ) ? fix.m_nDepth : 1;
+			var extent = Math.Max( Math.Max( fix.m_nWidth, fix.m_nHeight ), Math.Max( depth, (short)1 ) );
+			fix.m_nNumMipLevels = (short)Math.Clamp( fix.m_nNumMipLevels, 1, System.Numerics.BitOperations.Log2( (uint)extent ) + 1 );
 
 			bool isDepth = fix.m_nImageFormat.IsDepthFormat();
 			if ( isDepth )
