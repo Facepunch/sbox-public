@@ -229,9 +229,7 @@ public sealed class MeshObject : RenderObject
 	}
 
 	/// <summary>
-	/// Whether its transform mirrors it (an odd number of negative scale axes), which reverses its triangles' winding: every
-	/// pass draws it with the opposite front face (<see cref="Gpu.GpuContext.Mirrored"/>). Not instanced with objects that
-	/// aren't mirrored, nor drawn GPU-driven or resident.
+	/// Its scale reverses its winding, so it draws with the opposite front face.
 	/// </summary>
 	public bool Mirrored
 	{

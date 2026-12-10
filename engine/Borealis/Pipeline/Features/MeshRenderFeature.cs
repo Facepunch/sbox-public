@@ -1577,7 +1577,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		// Two-sided while drawing the shadows of objects that cast from both faces (MeshObject.ShadowTwoSided), set when it changes
 		var twoSided = false;
 
-		// The opposite front face while drawing objects their transforms mirror (MeshObject.Mirrored), set when it changes
+		// The opposite front face while drawing mirrored objects, set when it changes
 		var mirrored = false;
 
 		// The object whose stretch of draws is being recorded, if it has callbacks (CRenderBatchList::m_pLastCallbackBeforeObject)
@@ -1785,7 +1785,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 		if ( vertexAnimation != 0 ) context.SetCombo( CsVertexAnimation, vertexAnimation = 0 );
 		context.SetObjectAttributes( null );
 
-		// What they draw had no depth drawn first, and isn't mirrored with the object drawn before it
+		// What they draw had no depth drawn first and isn't mirrored
 		var depthDrawn = context.DepthDrawnFirst;
 		var mirrored = context.Mirrored;
 		context.DepthDrawnFirst = false;

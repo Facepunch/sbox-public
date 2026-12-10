@@ -34,7 +34,7 @@ internal sealed partial class MeshRenderFeature
 		public readonly bool ShadowTwoSided;
 
 		/// <summary>
-		/// Its objects' transforms mirror them (<see cref="MeshObject.Mirrored"/>): every pass draws them with the opposite front face.
+		/// Its objects are mirrored (<see cref="MeshObject.Mirrored"/>).
 		/// </summary>
 		public readonly bool Mirrored;
 

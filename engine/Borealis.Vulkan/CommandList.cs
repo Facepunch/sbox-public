@@ -1408,10 +1408,7 @@ public sealed unsafe class CommandList
 		}
 	}
 
-	/// <summary>
-	/// Draw with the opposite front face to the one pipelines are made with, for geometry a mirroring transform turned inside
-	/// out. Front face is dynamic, so this needs no other pipeline. Off when the list begins.
-	/// </summary>
+	/// <summary>Draw with the opposite front face to the pipelines', for mirrored geometry.</summary>
 	public bool FlipFrontFace
 	{
 		get;
