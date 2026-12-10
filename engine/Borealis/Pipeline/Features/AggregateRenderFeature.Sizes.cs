@@ -324,15 +324,24 @@ internal sealed class AggregateSizes : ITextureSizeSource, System.Threading.IThr
 			Array.Fill( lodScale, -1.0f, 0, lods );
 			Array.Clear( lodFallback, 0, lods );
 			var seen = false;
-			for ( int i = 0; i < placement.Centers.Length; i++ )
+			for ( int c = 0; c < placement.ClusterCenters.Length; c++ )
 			{
-				var center = placement.Centers[i];
-				var extent = placement.Extents[i];
-				if ( !frustum.Intersects( center, extent ) || sizeCull.Culls( center, extent ) ) continue;
+				// Culled by cluster first, as EmitInstances culls them
+				var containment = frustum.Classify( placement.ClusterCenters[c], placement.ClusterExtents[c] );
+				if ( containment == Culling.Containment.Outside ) continue;
 
-				var lod = lods > 1 ? MeshRenderFeature.LodOf( model, center, placement.Scales[i], camera, tanHalfFov, screenWidth ) : 0;
-				textureSizes.AccumulateObject( center, extent, ref lodScale[lod], ref lodFallback[lod], placement.Scales[i] );
-				seen = true;
+				var inside = containment == Culling.Containment.Inside;
+				var end = Math.Min( (c + 1) * InstancedMeshObject.ClusterSize, placement.Centers.Length );
+				for ( int i = c * InstancedMeshObject.ClusterSize; i < end; i++ )
+				{
+					var center = placement.Centers[i];
+					var extent = placement.Extents[i];
+					if ( (!inside && !frustum.Intersects( center, extent )) || sizeCull.Culls( center, extent ) ) continue;
+
+					var lod = lods > 1 ? MeshRenderFeature.LodOf( model, center, placement.Scales[i], camera, tanHalfFov, screenWidth ) : 0;
+					textureSizes.AccumulateObject( center, extent, ref lodScale[lod], ref lodFallback[lod], placement.Scales[i] );
+					seen = true;
+				}
 			}
 
 			if ( !seen ) continue;

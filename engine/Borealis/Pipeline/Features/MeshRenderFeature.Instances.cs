@@ -24,15 +24,40 @@ internal sealed partial class MeshRenderFeature
 
 	InstanceState[] instanceStates = [];
 
-	// Per-view scratch for grouping visible placements by LOD.
-	const byte NotDrawn = 254, LodUnknown = 255;
-	byte[] instanceDrawn = [];
+	// The world indices instanceStates holds an object at, and the world structure they were last checked against
+	readonly List<int> instanceIndices = new();
+	int instanceStructure;
+
+	// Per-view scratch for grouping visible placements by LOD: each one drawn and its LOD, in placement order.
+	const byte LodUnknown = 255;
+	int[] visiblePlacements = [];
+	byte[] visibleLods = [];
 	uint[] instanceIds = [];
 	int[] lodCounts = [], lodStarts = [];
 	float[] lodScale = [], lodFallback = [];
 
 	/// <summary>Number of placements rejected by CPU culling.</summary>
 	internal int InstancesCulled { get; private set; }
+
+	/// <summary>
+	/// Let go of instanced objects no longer at their index once the world's objects change, so a removed one isn't kept.
+	/// </summary>
+	void ForgetInstanceStates( RenderWorld world )
+	{
+		if ( ReferenceEquals( world, preparedWorld ) && world.Structure == instanceStructure ) return;
+		instanceStructure = world.Structure;
+
+		var objects = world.Objects;
+		for ( int i = instanceIndices.Count - 1; i >= 0; i-- )
+		{
+			var index = instanceIndices[i];
+			if ( index < objects.Length && ReferenceEquals( objects[index], instanceStates[index].Object ) ) continue;
+
+			instanceStates[index] = default;
+			instanceIndices[i] = instanceIndices[^1];
+			instanceIndices.RemoveAt( instanceIndices.Count - 1 );
+		}
+	}
 
 	/// <summary>
 	/// Append one opaque run per visible LOD and write the placement IDs after the view's existing IDs.
@@ -55,8 +80,13 @@ internal sealed partial class MeshRenderFeature
 
 			var placement = obj.Placed;
 			var count = placement.Centers.Length;
-			var first = FirstSlot( obj, index, world, transforms );
 			ref var state = ref instanceStates[index];
+			if ( state.Object is null )
+			{
+				instanceIndices.Add( index );
+				state.Object = obj;
+			}
+
 			var lodCount = model.LodCount;
 
 			// Texel-based shadow views choose their own LODs. Other views share root-camera LODs.
@@ -74,7 +104,12 @@ internal sealed partial class MeshRenderFeature
 				lods = state.Lods;
 			}
 
-			if ( instanceDrawn.Length < count ) instanceDrawn = new byte[Math.Max( count, instanceDrawn.Length * 2 )];
+			if ( visiblePlacements.Length < count )
+			{
+				visiblePlacements = new int[Math.Max( count, visiblePlacements.Length * 2 )];
+				visibleLods = new byte[visiblePlacements.Length];
+			}
+
 			if ( lodCounts.Length < lodCount )
 			{
 				lodCounts = new int[lodCount];
@@ -98,22 +133,14 @@ internal sealed partial class MeshRenderFeature
 				var end = Math.Min( start + InstancedMeshObject.ClusterSize, count );
 
 				var containment = frustum.Classify( clusterCenters[c], clusterExtents[c] );
-				if ( containment == Culling.Containment.Outside )
-				{
-					instanceDrawn.AsSpan( start, end - start ).Fill( NotDrawn );
-					continue;
-				}
+				if ( containment == Culling.Containment.Outside ) continue;
 
 				var inside = containment == Culling.Containment.Inside;
 				for ( int i = start; i < end; i++ )
 				{
 					var center = centers[i];
 					var extent = extents[i];
-					if ( (!inside && !frustum.Intersects( center, extent )) || size.Culls( center, extent ) || (sphere is { } s && center.Distance( s.Center ) - extent.Length > s.Radius) )
-					{
-						instanceDrawn[i] = NotDrawn;
-						continue;
-					}
+					if ( (!inside && !frustum.Intersects( center, extent )) || size.Culls( center, extent ) || (sphere is { } s && center.Distance( s.Center ) - extent.Length > s.Radius) ) continue;
 
 					var lod = 0;
 					if ( lodCount > 1 )
@@ -124,13 +151,10 @@ internal sealed partial class MeshRenderFeature
 					}
 
 					// Animated LODs draw over the shadow cache. The cache draws the remaining LODs.
-					if ( splits && !pass.DrawsLod( obj, lod ) )
-					{
-						instanceDrawn[i] = NotDrawn;
-						continue;
-					}
+					if ( splits && !pass.DrawsLod( obj, lod ) ) continue;
 
-					instanceDrawn[i] = (byte)lod;
+					visiblePlacements[drawn] = i;
+					visibleLods[drawn] = (byte)lod;
 					lodCounts[lod]++;
 					textures.AccumulateObject( center, extent, ref lodScale[lod], ref lodFallback[lod], scales[i] );
 					drawn++;
@@ -139,6 +163,9 @@ internal sealed partial class MeshRenderFeature
 
 			InstancesCulled += count - drawn;
 			if ( drawn == 0 ) continue;
+
+			// Only drawn objects keep their run, so one no view draws gives it back (TransformBuffer.SlotLifetime)
+			var first = FirstSlot( obj, index, world, transforms );
 
 			if ( instanceIds.Length < drawn ) instanceIds = new uint[Math.Max( drawn, instanceIds.Length * 2 )];
 			var at = 0;
@@ -149,9 +176,9 @@ internal sealed partial class MeshRenderFeature
 			}
 
 			var per = obj.EntriesPerInstance;
-			for ( int i = 0; i < count; i++ )
+			for ( int k = 0; k < drawn; k++ )
 			{
-				if ( instanceDrawn[i] != NotDrawn ) instanceIds[lodStarts[instanceDrawn[i]]++] = (uint)(first + i * per);
+				instanceIds[lodStarts[visibleLods[k]]++] = (uint)(first + visiblePlacements[k] * per);
 			}
 
 			at = 0;
@@ -192,7 +219,7 @@ internal sealed partial class MeshRenderFeature
 	int FirstSlot( InstancedMeshObject obj, int index, RenderWorld world, TransformBuffer transforms )
 	{
 		ref var state = ref instanceStates[index];
-		if ( ReferenceEquals( state.Object, obj ) && state.Generation == transforms.Generation ) return state.First;
+		if ( state.Generation == transforms.Generation ) return state.First;
 
 		var first = transforms.KeptRunFor( index, obj, obj.RunLength, world.EntryVersions[index], out var write );
 		if ( first >= 0 )
@@ -205,7 +232,6 @@ internal sealed partial class MeshRenderFeature
 			obj.WriteEntries( transforms, first, false );
 		}
 
-		state.Object = obj;
 		state.Generation = transforms.Generation;
 		state.First = first;
 		return first;

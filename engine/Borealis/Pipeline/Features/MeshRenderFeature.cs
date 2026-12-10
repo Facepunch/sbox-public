@@ -465,6 +465,7 @@ internal sealed partial class MeshRenderFeature : RenderFeature
 	internal override void Prepare( RenderWorld world, ViewPass pass, TransformBuffer transforms )
 	{
 		using var zone = Zones.MeshPrepare.Start();
+		ForgetInstanceStates( world );
 		preparedWorld = world;
 		var layers = pass.State<RunLists>( this );
 		layers.Clear();
