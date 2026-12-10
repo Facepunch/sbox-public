@@ -16,10 +16,16 @@ public sealed class EnterVehicleSchedule : BaseSchedule
 
 	protected override void OnStart()
 	{
-		AddTask( new MoveToTask( Vehicle.DriverSeat.GameObject, 50f ) );
+		// Finish immediately when already beside the seat; OnEnd boards after the
+		// schedule is detached, avoiding re-entrant EnterSeat/StandDown callbacks.
+		if ( !WithinReach() )
+			AddTask( new MoveToTask( Vehicle.DriverSeat.GameObject, 50f ) );
 	}
 
-	protected override bool ShouldCancel() => !Vehicle.IsValid() || !Vehicle.DriverSeat.IsValid() || Vehicle.DriverSeat.IsOccupied;
+	private bool WithinReach() => Vehicle.IsValid() && Vehicle.DriverSeat.IsValid()
+		&& Vehicle.DriverSeat.WorldPosition.DistanceSquared( Npc.WorldPosition ) <= Reach * Reach;
+
+	protected override bool ShouldCancel() => !Vehicle.IsValid() || !Vehicle.DriverSeat.IsValid() || Vehicle.DriverSeat.IsOccupied || WithinReach();
 
 	protected override void OnEnd()
 	{

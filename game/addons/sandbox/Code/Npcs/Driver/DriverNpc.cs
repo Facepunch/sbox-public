@@ -60,6 +60,7 @@ public sealed partial class DriverNpc : BaseNpc
 	private TimeUntil _rearCheckAgain;
 	private TimeUntil _vehicleSearchAgain;
 	private float _rearClearance;
+	private bool _backOutStarted;
 	private TimeSince _sinceBlocked;
 
 	private readonly Dictionary<INpcDrivable, TimeUntil> _avoidedVehicles = new();
@@ -172,6 +173,7 @@ public sealed partial class DriverNpc : BaseNpc
 		_exploreAgain = Game.Random.Float( 0f, 0.8f );
 		_exploreIndex = 0;
 		_safeAngle = 0f;
+		_waitingForTraffic = false;
 		_progressPosition = Vehicle.IsValid() ? Vehicle.GameObject.WorldPosition : WorldPosition;
 		_sinceProgress = 0;
 	}
@@ -247,6 +249,11 @@ public sealed partial class DriverNpc : BaseNpc
 
 			if ( !_backOutDone && _rearClearance >= 150f )
 			{
+				if ( !_backOutStarted )
+				{
+					_backOutStarted = true;
+					_backOuts++;
+				}
 				vehicle.SetDriverInput( 0f, speed > -100f ? 0.5f : 0f, _backOutSteer );
 				return;
 			}
@@ -258,6 +265,12 @@ public sealed partial class DriverNpc : BaseNpc
 		}
 
 		LookAhead( body, speed );
+		if ( _waitingForTraffic )
+		{
+			// A queue of healthy cars isn't a string of failed vehicles.
+			_sinceProgress = 0;
+			_backOuts = 0;
+		}
 		var steeringDistance = distance;
 		if ( AvoidsObstacles || _roaming )
 		{
@@ -305,7 +318,7 @@ public sealed partial class DriverNpc : BaseNpc
 			return;
 		}
 
-		if ( _blocked && _sinceBlocked > 2f )
+		if ( _blocked && _sinceBlocked > (_waitingForTraffic ? 5f : 2f) )
 		{
 			BackOut( angle < 0f );
 			return;
@@ -353,7 +366,7 @@ public sealed partial class DriverNpc : BaseNpc
 		_backingOut = true;
 		_backOutDone = 1.8f;
 		_backOutSteer = steerRight ? 1f : -1f;
-		_backOuts++;
+		_backOutStarted = false;
 		_rearCheckAgain = 0f;
 		_rearClearance = 0f;
 		_sinceMoving = 0;

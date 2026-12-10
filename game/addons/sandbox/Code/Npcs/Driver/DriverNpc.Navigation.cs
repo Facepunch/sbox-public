@@ -12,12 +12,33 @@ public sealed partial class DriverNpc
 	private TimeSince _sinceProgress;
 	private TimeUntil _exploreAgain;
 	private int _exploreIndex;
+	private bool _waitingForTraffic;
+	private bool _probeTraffic;
+
+	// Animated wheels and suspension can extend the render bounds below the road.
+	// Anchor the probes to actual ground, not the lowest animated vertex.
+	private BBox GetDrivingBounds( GameObject body )
+	{
+		var bounds = body.GetBounds();
+		var ground = Scene.Trace.Ray( bounds.Center, bounds.Center.WithZ( bounds.Mins.z - 120f ) )
+			.IgnoreGameObjectHierarchy( body ).WithoutTags( WaterTags ).Run();
+		if ( ground.Hit && !ground.StartedSolid && ground.Normal.z >= 0.8f )
+			bounds.Mins = bounds.Mins.WithZ( ground.EndPosition.z );
+
+		return bounds;
+	}
+
+	private static bool IsTraffic( GameObject hit )
+	{
+		return hit.IsValid() && (hit.Components.GetInAncestorsOrSelf<INpcDrivable>().IsValid()
+			|| hit.Root.Tags.Has( "npc" ) || hit.Root.Tags.Has( "player" ));
+	}
 
 	private bool IsWaterAt( GameObject body, Vector3 point )
 	{
 		var water = Scene.Trace.Ray( point, point + Vector3.Up )
 			.WithAnyTags( WaterTags ).HitTriggers()
-			.IgnoreGameObjectHierarchy( body.Root ).Run();
+			.IgnoreGameObjectHierarchy( body ).Run();
 		return water.Hit || water.StartedSolid;
 	}
 
@@ -41,10 +62,11 @@ public sealed partial class DriverNpc
 		}
 
 		// One hierarchy walk per sensing pass, shared by every corridor.
-		var bounds = body.GetBounds();
+		var bounds = GetDrivingBounds( body );
 		var forward = Rotation.FromYaw( body.WorldRotation.Yaw() ).Forward;
 		var previousAngle = _safeAngle;
 		var ahead = ProbeCorridor( body, bounds, forward, reach, out var road );
+		_waitingForTraffic = _probeTraffic;
 		var bestScore = DirectionScore( 0f, desired, previousAngle, ahead, road );
 		_safeAngle = 0f;
 		_clearance = ahead;
@@ -97,12 +119,13 @@ public sealed partial class DriverNpc
 	/// </summary>
 	private float ProbeDirection( GameObject body, Vector3 direction, float reach, out float road )
 	{
-		return ProbeCorridor( body, body.GetBounds(), direction, reach, out road );
+		return ProbeCorridor( body, GetDrivingBounds( body ), direction, reach, out road );
 	}
 
 	private float ProbeCorridor( GameObject body, BBox bounds, Vector3 direction, float reach, out float road )
 	{
 		road = 0f;
+		_probeTraffic = false;
 		direction = direction.WithZ( 0f ).Normal;
 		reach = MathF.Min( reach, MaxProbeDistance );
 		var halfWidth = MathF.Max( 30f, MathF.Min( bounds.Size.x, bounds.Size.y ) * 0.5f );
@@ -113,7 +136,7 @@ public sealed partial class DriverNpc
 		var groundHeight = bounds.Mins.z;
 		var waterStart = origin.WithZ( groundHeight + 12f );
 		var safe = 0f;
-		var trace = Scene.Trace.IgnoreGameObjectHierarchy( body.Root );
+		var trace = Scene.Trace.IgnoreGameObjectHierarchy( body );
 		var groundTrace = trace.WithoutTags( WaterTags );
 		var waterTrace = trace.WithAnyTags( WaterTags ).HitTriggers();
 		var hullOffset = side * MathF.Max( halfWidth - 25f, 0f );
@@ -131,7 +154,10 @@ public sealed partial class DriverNpc
 				var sample = (point + side * halfWidth * lane).WithZ( groundHeight );
 				var ground = groundTrace.Ray( sample + Vector3.Up * 80f, sample - Vector3.Up * 100f ).Run();
 				if ( !ground.Hit || ground.StartedSolid || ground.Normal.z < 0.8f )
+				{
+					_probeTraffic = IsTraffic( ground.GameObject );
 					return safe;
+				}
 
 				height += ground.EndPosition.z / 3f;
 				lowestGround = MathF.Min( lowestGround, ground.EndPosition.z );
@@ -149,7 +175,10 @@ public sealed partial class DriverNpc
 			// One continuous width sweep replaces three overlapping sphere sweeps.
 			var obstacle = trace.Capsule( hull, previous, end ).Run();
 			if ( obstacle.Hit || obstacle.StartedSolid )
+			{
+				_probeTraffic = IsTraffic( obstacle.GameObject );
 				return safe;
+			}
 
 			// Check the entire wheel corridor, including water between ground samples.
 			var waterEnd = end.WithZ( lowestGround + 12f );
