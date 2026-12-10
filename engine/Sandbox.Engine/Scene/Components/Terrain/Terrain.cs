@@ -188,36 +188,36 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 		normal = WorldTransform.Rotation.Up;
 		fraction = 1f;
 
-		if ( Storage is null )
+		// Read once: the native cast trusts the checked length, and a swap between reads would break it
+		var storage = Storage;
+		if ( storage?.HeightMap is not { } heightMap )
 			return false;
 
-		if ( Storage.HeightMap is null )
-			return false;
-
-		if ( Storage.Resolution <= 0 )
+		var resolution = storage.Resolution;
+		if ( resolution <= 0 )
 			throw new InvalidOperationException( "Terrain resolution must be positive." );
 
 		int resolutionSquared;
 		try
 		{
-			resolutionSquared = checked(Storage.Resolution * Storage.Resolution);
+			resolutionSquared = checked(resolution * resolution);
 		}
 		catch ( OverflowException )
 		{
 			throw new InvalidOperationException( "Terrain resolution is too large." );
 		}
 
-		if ( Storage.HeightMap.Length != resolutionSquared )
+		if ( heightMap.Length != resolutionSquared )
 			throw new InvalidOperationException( "Terrain data is invalid." );
 
-		var sizeScale = Storage.TerrainSize / Storage.Resolution;
-		var heightScale = Storage.TerrainHeight / ushort.MaxValue;
+		var sizeScale = storage.TerrainSize / resolution;
+		var heightScale = storage.TerrainHeight / ushort.MaxValue;
 		var offset = new Transform( new Vector3( 0.5f, 0.5f ) * sizeScale, Rotation.From( 0, 0, 90 ) );
 
 		// Transform ray into local space
 		ray = ray.ToLocal( WorldTransform.ToWorld( offset ) );
 
-		fixed ( ushort* heights = &Storage.HeightMap[0] )
+		fixed ( ushort* heights = &heightMap[0] )
 		{
 			if ( g_pPhysicsSystem.CastHeightField(
 				out position,
@@ -226,8 +226,8 @@ public sealed partial class Terrain : Collider, Component.ExecuteInEditor
 				ray.Position,
 				ray.ProjectSafe( distance ),
 				(IntPtr)heights,
-				Storage.Resolution,
-				Storage.Resolution,
+				resolution,
+				resolution,
 				sizeScale,
 				heightScale ) )
 			{
