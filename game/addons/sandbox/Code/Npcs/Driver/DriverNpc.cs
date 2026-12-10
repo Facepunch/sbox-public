@@ -55,7 +55,11 @@ public sealed partial class DriverNpc : BaseNpc
 	private TimeUntil _backOutDone;
 	private TimeSince _sinceMoving;
 	private TimeSince _sinceUpright;
-	private TimeSince _sinceLooked;
+	private TimeUntil _lookAgain;
+	private TimeUntil _waterCheckAgain;
+	private TimeUntil _rearCheckAgain;
+	private TimeUntil _vehicleSearchAgain;
+	private float _rearClearance;
 	private TimeSince _sinceBlocked;
 
 	private readonly Dictionary<INpcDrivable, TimeUntil> _avoidedVehicles = new();
@@ -80,7 +84,7 @@ public sealed partial class DriverNpc : BaseNpc
 		_backOuts = 0;
 		_sinceProgress = 0;
 		_sinceMoving = 0;
-		_sinceLooked = 1f;
+		_lookAgain = 0f;
 		_progressPosition = Vehicle.IsValid() ? Vehicle.GameObject.WorldPosition : WorldPosition;
 	}
 
@@ -109,12 +113,16 @@ public sealed partial class DriverNpc : BaseNpc
 
 	private INpcDrivable FindVehicle()
 	{
+		if ( !_vehicleSearchAgain )
+			return null;
+
+		_vehicleSearchAgain = Game.Random.Float( 1.5f, 2f );
 		INpcDrivable nearest = null;
 		var nearestDistance = VehicleSearchRadius * VehicleSearchRadius;
 
 		foreach ( var vehicle in Scene.GetAll<INpcDrivable>() )
 		{
-			if ( !vehicle.IsValid() || !vehicle.DriverSeat.IsValid() || vehicle.DriverSeat.IsOccupied || IsUpsideDown( vehicle ) || IsInWater( vehicle.GameObject ) )
+			if ( !vehicle.IsValid() || !vehicle.DriverSeat.IsValid() || vehicle.DriverSeat.IsOccupied || IsUpsideDown( vehicle ) )
 				continue;
 
 			if ( _avoidedVehicles.TryGetValue( vehicle, out var avoidDone ) && !avoidDone )
@@ -122,6 +130,10 @@ public sealed partial class DriverNpc : BaseNpc
 
 			var distance = vehicle.GameObject.WorldPosition.DistanceSquared( WorldPosition );
 			if ( distance >= nearestDistance )
+				continue;
+
+			// Do the physics query only after the cheap occupancy, cooldown and distance checks.
+			if ( IsInWater( vehicle.GameObject ) )
 				continue;
 
 			nearest = vehicle;
@@ -151,11 +163,14 @@ public sealed partial class DriverNpc : BaseNpc
 		Halt();
 		_blocked = false;
 		_backOuts = 0;
-		_roamOn = 1f;
+		_roamOn = Game.Random.Float( 0.5f, 1.5f );
 		_sinceMoving = 0;
 		_sinceUpright = 0;
 		_sinceBlocked = 0;
-		_sinceLooked = 1f;
+		_lookAgain = 0f;
+		_waterCheckAgain = Game.Random.Float( 0f, 0.4f );
+		_exploreAgain = Game.Random.Float( 0f, 0.8f );
+		_exploreIndex = 0;
 		_safeAngle = 0f;
 		_progressPosition = Vehicle.IsValid() ? Vehicle.GameObject.WorldPosition : WorldPosition;
 		_sinceProgress = 0;
@@ -169,6 +184,7 @@ public sealed partial class DriverNpc : BaseNpc
 
 		Vehicle = null;
 		Halt();
+		_vehicleSearchAgain = 0f;
 	}
 
 	protected override void SeatedThink()
@@ -180,10 +196,14 @@ public sealed partial class DriverNpc : BaseNpc
 		var body = vehicle.GameObject;
 		var speed = vehicle.ForwardSpeed;
 
-		if ( IsInWater( body ) )
+		if ( _waterCheckAgain )
 		{
-			AbandonVehicle( vehicle );
-			return;
+			_waterCheckAgain = Game.Random.Float( 0.35f, 0.45f );
+			if ( IsInWater( body ) )
+			{
+				AbandonVehicle( vehicle );
+				return;
+			}
 		}
 
 		if ( RightVehicle( vehicle ) )
@@ -219,7 +239,13 @@ public sealed partial class DriverNpc : BaseNpc
 
 		if ( _backingOut )
 		{
-			if ( !_backOutDone && ProbeDirection( body, -body.WorldRotation.Forward, 250f, out _ ) >= 150f )
+			if ( _rearCheckAgain )
+			{
+				_rearCheckAgain = Game.Random.Float( 0.18f, 0.22f );
+				_rearClearance = ProbeDirection( body, -body.WorldRotation.Forward, 250f, out _ );
+			}
+
+			if ( !_backOutDone && _rearClearance >= 150f )
 			{
 				vehicle.SetDriverInput( 0f, speed > -100f ? 0.5f : 0f, _backOutSteer );
 				return;
@@ -228,7 +254,7 @@ public sealed partial class DriverNpc : BaseNpc
 			_backingOut = false;
 			_sinceMoving = 0;
 
-			_sinceLooked = 1f;
+			_lookAgain = 0f;
 		}
 
 		LookAhead( body, speed );
@@ -319,7 +345,7 @@ public sealed partial class DriverNpc : BaseNpc
 	{
 		DriveTo( body.WorldPosition + body.WorldRotation.Forward * 1500f, RoamSpeed, false );
 		_roaming = true;
-		_sinceLooked = 1f;
+		_lookAgain = 0f;
 	}
 
 	private void BackOut( bool steerRight )
@@ -328,6 +354,8 @@ public sealed partial class DriverNpc : BaseNpc
 		_backOutDone = 1.8f;
 		_backOutSteer = steerRight ? 1f : -1f;
 		_backOuts++;
+		_rearCheckAgain = 0f;
+		_rearClearance = 0f;
 		_sinceMoving = 0;
 		_sinceBlocked = 0;
 		_blocked = false;
@@ -343,17 +371,15 @@ public sealed partial class DriverNpc : BaseNpc
 			return;
 		}
 
-		if ( _sinceLooked < 0.2f )
+		if ( !_lookAgain )
 			return;
 
-		_sinceLooked = 0;
+		// Desynchronize sensing even when a group of drivers is spawned together.
+		_lookAgain = Game.Random.Float( 0.18f, 0.22f );
 
 		var rolling = MathF.Max( speed, 0f );
-		var reach = MathF.Max( 900f, 150f + rolling * 0.8f + rolling * rolling / (2f * BrakingDeceleration) );
+		var reach = (150f + rolling * 0.8f + rolling * rolling / (2f * BrakingDeceleration)).Clamp( 900f, MaxProbeDistance );
 		ChooseDirection( body, reach );
-		// Also brake for the current trajectory while the wheels turn toward the chosen corridor.
-		var ahead = ProbeDirection( body, body.WorldRotation.Forward, reach, out _ );
-		_clearance = MathF.Min( _clearance, ahead );
 		_blocked = _clearance < 140f;
 		if ( !_blocked )
 			_sinceBlocked = 0;
