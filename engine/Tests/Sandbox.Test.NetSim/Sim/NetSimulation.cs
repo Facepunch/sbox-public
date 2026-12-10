@@ -278,10 +278,14 @@ internal sealed class NetSimulation : IDisposable
 		peer.LastFrameTime = Now;
 
 		// GameInstanceDll.Tick advances the scene clock before timestamping incoming snapshots.
+		// A client changing scene has none until its snapshot comes in
 		var scene = Game.ActiveScene;
-		scene.UpdateTime( RealTime.Delta );
-		scene.SyncServerTime();
-		Time.Update( scene.TimeNow, scene.TimeDelta );
+		if ( scene is not null )
+		{
+			scene.UpdateTime( RealTime.Delta );
+			scene.SyncServerTime();
+			Time.Update( scene.TimeNow, scene.TimeDelta );
+		}
 
 		peer.Sent.SentThisFrame.Clear();
 		var transportBefore = Transport.TransportTicks;

@@ -126,7 +126,7 @@ public sealed partial class MeshComponent
 
 	void UpdateEditorRenderState()
 	{
-		var color = GameObject.Root.IsPrefabInstance ? (Color)"#6FB7C9" : Color.White;
+		var color = GameObject.IsPrefabInstance ? (Color)"#6FB7C9" : Color.White;
 		if ( _editorWireframeColor != color )
 		{
 			_editorWireframeColor = color;

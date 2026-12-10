@@ -1,0 +1,48 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinMaterial": null,
+  "HumanSkinTags": null,
+  "AllowedSlots": "All",
+  "HumanEyesMaterial": null,
+  "Title": "Telecom Conspiracist Helmet",
+  "Subtitle": null,
+  "Type": "Clothing",
+  "Category": "HatCostume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/telecom_conspiracist_helmet/telecom_conspiracist_helmet_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": "HeadTop",
+  "HideBody": 0,
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 744145,
+  "Icon": {
+    "Path": "models/clothing/community/telecom_conspiracist_helmet/telecom_conspiracist_helmet.clothing.vtex",
+    "Mode": "Head",
+    "UsePositionOffset": false,
+    "PositionOffset": "4.08799219,-0.27200079,0.464000314"
+  },
+  "__references": [],
+  "__version": 0
+}

@@ -838,13 +838,7 @@ internal sealed unsafe class OverlayRegistry
 				Text = (delegate* unmanaged< IntPtr, ToolSceneViews.Text*, int >)text,
 			};
 
-			if ( !worlds.TryGetValue( world, out var list ) )
-			{
-				list = new WorldOverlays();
-				worlds[world] = list;
-			}
-
-			list.Items.Add( overlay );
+			worlds.GetOrCreate( world ).Items.Add( overlay );
 			handles[overlay.Handle] = (world, overlay);
 			return overlay.Handle;
 		}

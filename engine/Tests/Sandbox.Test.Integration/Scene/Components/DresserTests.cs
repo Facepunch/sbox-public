@@ -323,7 +323,10 @@ public class DresserTests
 		Assert.AreSame( dresser, Dresser.GetOrCreate( body ) );
 		Assert.AreEqual( 1, body.GetComponents<Dresser>( true ).Count() );
 		Assert.AreEqual( 0.8f, dresser.EyeColor );
-		Assert.AreEqual( 1f, dresser.ManualHeight );
+#pragma warning disable CS0618
+		Assert.AreEqual( 0.5f, dresser.ManualHeight );
+		Assert.IsFalse( dresser.ApplyHeightScale );
+#pragma warning restore CS0618
 		Assert.AreEqual( 1f, dresser.ManualAge );
 	}
 

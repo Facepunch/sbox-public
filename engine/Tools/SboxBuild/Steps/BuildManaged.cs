@@ -15,7 +15,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 			if ( clean )
 			{
 				BuildDisplay.Status( "Clean managed projects" );
-				if ( !Utility.RunDotnetCommand( engineDir, "clean" ) )
+				if ( !Utility.RunDotnetCommand( engineDir, "clean -c Release Sandbox-Engine.slnx" ) )
 					return ExitCode.Failure;
 			}
 			else
@@ -53,6 +53,12 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 				Log.Info( $"Directory does not exist, creating: {managedDir}" );
 				Directory.CreateDirectory( managedDir );
 			}
+
+			// ReadyToRun images of the bin/managed IL; only a Windows Retail build makes them again.
+			// The launchers check an image matches its IL, this keeps them from piling up.
+			string readyToRunDir = Path.Combine( rootDir, "game", "bin", "win64", "managed" );
+			if ( Directory.Exists( readyToRunDir ) )
+				Directory.Delete( readyToRunDir, true );
 
 			Log.Info( "Step 5: Build Managed" );
 			BuildDisplay.Status( "Build managed engine" );
@@ -119,7 +125,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 
 				if ( configuration == BuildConfiguration.Retail && OperatingSystem.IsWindows() )
 				{
-					BuildDisplay.Status( "Precompile the script runtime and C# parser" );
+					BuildDisplay.Status( "Publish ReadyToRun assemblies" );
 					var artifacts = Path.Combine( publishRoot, "script-runtime" );
 					if ( !Utility.RunDotnetCommand( engineDir,
 						$"publish Tools/ScriptRuntimeImages/ScriptRuntimeImages.csproj -c Release -r {launcherRid} --artifacts-path \"{artifacts}\"" ) )
@@ -295,11 +301,11 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 		var framework = Path.Combine( dotnetRoot, "shared", "Microsoft.NETCore.App" );
 		var source = Directory.Exists( framework )
 			? Directory.GetDirectories( framework )
-				// TryParse, not the constructor: prerelease folder names (10.0.0-rc.1.25451.107) are not a
+				// TryParse, not the constructor: prerelease folder names (11.0.0-rc.1.26425.128) are not a
 				// Version and would throw out of the whole enumeration rather than fall through to the
 				// error below.
 				.Select( d => Version.TryParse( Path.GetFileName( d ), out var v ) ? new { Dir = d, Version = v } : null )
-				.Where( x => x is not null && x.Version.Major == 10 )
+				.Where( x => x is not null && x.Version.Major == 11 )
 				.OrderBy( x => x.Version )
 				.LastOrDefault()
 				?.Dir

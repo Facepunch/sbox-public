@@ -30,6 +30,8 @@ internal class UploadBuildArtifacts
 		"bin/linuxsteamrt64/**",
 		"bin/osxarm64/**",
 		"bin/managed/**",
+		"bin/precompile/*.dll",
+		"bin/precompile/*.sha256",
 		"bin/assettypes.txt",
 		"bin/enginetools.txt",
 		"addons/**",

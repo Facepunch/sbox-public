@@ -109,7 +109,7 @@ public partial class BaseNpc : Component.ICollisionListener
 			return;
 
 		// Down, the ragdoll takes the hits
-		if ( KnockdownState == KnockdownStates.Down )
+		if ( KnockdownState == KnockdownStates.Down || IsSeated )
 			return;
 
 		if ( Movement.IsValid() )

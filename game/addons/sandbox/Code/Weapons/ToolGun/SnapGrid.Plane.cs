@@ -37,6 +37,8 @@ public sealed partial class SnapGrid
 		_sceneObj.Attributes.Set( "SnapPoint", snapPos );
 		_sceneObj.Attributes.Set( "SnapNormal", normal );
 		_sceneObj.Attributes.Set( "GridOrigin", origin );
+		_sceneObj.Attributes.Set( "CenterOrigin", origin );
+		_sceneObj.Attributes.Set( "Snapped", Snapped ? 1f : 0f );
 		_sceneObj.Attributes.Set( "BoundsOrigin", patchCenter );
 		_sceneObj.Attributes.Set( "GridRight", right );
 		_sceneObj.Attributes.Set( "GridUp", up );

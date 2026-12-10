@@ -2,17 +2,21 @@
 
 public partial class Scene : GameObject
 {
+	/// <summary>
+	/// The main camera: the lowest <see cref="CameraComponent.Priority"/> camera with <see cref="CameraComponent.IsMainCamera"/>
+	/// set, or the lowest priority camera if none is set. Null with no cameras.
+	/// </summary>
 	[ActionGraphInclude]
 	public CameraComponent Camera { get; private set; }
 
 	internal void UpdateMainCamera()
 	{
-		// Get main cameras first, then order by priority after that.
-		// So that if we don't have a main camera, it'll fallback to a shitter one
-		Camera = GetAllComponents<CameraComponent>()
-			.Where( x => x.IsSceneEditorCamera == false )
-			.OrderBy( x => x.IsMainCamera ? 0 : 1 )
-			.ThenBy( x => x.Priority )
-			.FirstOrDefault();
+		CameraComponent best = null;
+		foreach ( var camera in Query<CameraComponent>() )
+		{
+			if ( !camera.IsSceneEditorCamera && camera.IsBetterMainCameraThan( best ) ) best = camera;
+		}
+
+		Camera = best;
 	}
 }

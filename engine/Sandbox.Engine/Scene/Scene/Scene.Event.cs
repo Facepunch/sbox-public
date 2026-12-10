@@ -29,9 +29,8 @@ public partial class Scene : GameObject
 	}
 
 	/// <summary>
-	/// Run an IRenderThread event using the snapshot captured in PreRender().
-	/// Safe to call from the render thread — iterates a plain List that the main thread
-	/// does not touch until the next PreRender().
+	/// Run an IRenderThread event using the snapshot published during render preparation.
+	/// Safe to call from the render thread: the main thread only refills the list after joining rendering.
 	/// </summary>
 	internal void RunRenderThreadEvent( CameraComponent camera, Sandbox.Rendering.Stage stage, Sandbox.Rendering.StagePlan plan = null )
 	{

@@ -187,6 +187,7 @@ public partial class SceneObject : IHandle
 			var previous = _children is null ? default : Transform;
 			_transformSet = true;
 			_transform = value;
+			_traceStamp++;
 			ThrowIfDeleted( "SetTransform" );
 			UpdateRigidBounds();
 			NotifyChanged( Rendering.SceneObjectChange.Transform );
@@ -314,7 +315,7 @@ public partial class SceneObject : IHandle
 	}
 
 	/// <summary>
-	/// Color tint of this scene object.
+	/// Color tint of this scene object. Channels are kept to 0 to 1: a colour brighter than 1 is scaled down to keep its hue.
 	/// </summary>
 	public Color ColorTint
 	{
@@ -322,7 +323,9 @@ public partial class SceneObject : IHandle
 		set
 		{
 			ThrowIfDeleted( "SetTintRGBA" );
-			var tint = NativeTint( value );
+
+			// The renderer keeps the colour as bytes
+			var tint = value.ToColor32().ToColor().WithAlpha( Math.Clamp( value.a, 0.0f, 1.0f ) );
 
 			// Copies set the tint they already have every frame, and each write goes through the render object
 			if ( _tint is { } held && held == tint ) return;
@@ -330,17 +333,6 @@ public partial class SceneObject : IHandle
 			_tint = tint;
 			NotifyChanged( Rendering.SceneObjectChange.Tint );
 		}
-	}
-
-	/// <summary>
-	/// A tint as native's <c>CSceneObject::SetTintRGBA</c> keeps it and <c>GetTintRGBA</c> gives it back: colour channels as
-	/// bytes (the value times 255, cut to a byte as native's conversion cuts it, read back times 1/255 as native's build
-	/// computes the division), alpha clamped to 0 to 1.
-	/// </summary>
-	internal static Color NativeTint( Color tint )
-	{
-		static float Channel( float value ) => unchecked((byte)(int)(value * 255.0f)) * (1.0f / 255.0f);
-		return new Color( Channel( tint.r ), Channel( tint.g ), Channel( tint.b ), Math.Clamp( tint.a, 0.0f, 1.0f ) );
 	}
 
 	/// <summary>
@@ -415,6 +407,7 @@ public partial class SceneObject : IHandle
 
 			ThrowIfDeleted( "ChangeModel" );
 			_keptModel = model;
+			_traceStamp++;
 
 			// New mesh instances draw the model's materials; the override list and mesh groups stay
 			if ( ResolvesDraws ) StartResolvingDraws( model );
@@ -457,6 +450,7 @@ public partial class SceneObject : IHandle
 	void ModelReloaded()
 	{
 		if ( Model is not { } model ) return;
+		_traceStamp++;
 
 		// Native's new mesh instances draw the model's materials (no material group or mesh-instance override); the override
 		// list, per index overrides and mesh groups stay

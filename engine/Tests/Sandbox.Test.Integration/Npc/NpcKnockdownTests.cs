@@ -239,7 +239,7 @@ public class NpcKnockdownTests
 	}
 
 	[TestMethod]
-	public async Task DyingWhileDownLeavesACorpse()
+	public async Task DyingWhileDownLeavesTheRagdollAsTheCorpse()
 	{
 		var scene = await Ground();
 		using var scope = scene.Push();
@@ -248,10 +248,25 @@ public class NpcKnockdownTests
 		Ticks( scene, 20 );
 
 		var calls = npc.RagdollCalls;
+		var go = npc.GameObject;
+		var renderer = npc.Renderer;
+		var lay = renderer.GetComponent<ModelPhysics>().Bodies.MinBy( b => b.Bone ).Component.WorldPosition;
 		npc.Health = 0;
 		scene.GameTick( Tick );
-		Assert.IsFalse( npc.IsValid(), "Destroyed" );
 		Assert.AreEqual( calls + 1, npc.RagdollCalls, "Asked for a corpse" );
+		Assert.IsFalse( npc.IsValid(), "The NPC is gone" );
+		Assert.IsTrue( go.IsValid() && go.Components.GetAll<BaseNpc>( FindMode.EverythingInSelfAndDescendants ).Count() == 0, "Its body stays, without it" );
+		Assert.IsTrue( go.Tags.Has( "ragdoll" ) && !go.Tags.Has( "npc" ), "As a ragdoll" );
+		Assert.AreEqual( 1, renderer.GameObject.Components.GetAll<ModelPhysics>( FindMode.EverythingInSelf ).Count(), "Only one ragdoll" );
+
+		var physics = renderer.GetComponent<ModelPhysics>();
+		Assert.IsTrue( physics.IsValid() && physics.Bodies.Count > 1 && physics.Bodies.All( b => b.Component.IsValid() ), "With its bodies" );
+		var lies = physics.Bodies.MinBy( b => b.Bone ).Component.WorldPosition;
+		Assert.IsTrue( lies.Distance( lay ) < 16f, $"Where it lay: {lay} then, {lies} now" );
+
+		Ticks( scene, 300 );
+		Assert.IsTrue( go.IsValid() && physics.IsValid() && physics.Enabled && physics.Bodies.All( b => b.Component.IsValid() ), "It never gets up" );
+		Assert.AreEqual( 0, go.Components.GetAll<Collider>( FindMode.EverythingInSelf ).Count() + go.Components.GetAll<Rigidbody>( FindMode.EverythingInSelf ).Count(), "And has no hull" );
 	}
 
 	[TestMethod]

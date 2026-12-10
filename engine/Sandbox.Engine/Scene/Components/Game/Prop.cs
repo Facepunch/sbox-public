@@ -447,13 +447,8 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 		{
 			// when first ignited, randomize the health a bit, so eventual breaks and explosions
 			// don't happen in complete unison
-			if ( Model?.Data is not null )
-			{
-				Health = Model.Data.Health * Random.Shared.Float( 0.8f, 1.2f );
-			}
-
+			Health *= Random.Shared.Float( 0.8f, 1.2f );
 			Ignite();
-			return;
 		}
 
 		OnPropTakeDamage?.Invoke( damage );
@@ -682,6 +677,8 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 					gib.Tags.Add( tag );
 				}
 
+				gib.Tags.Add( "debris" );
+
 				var c = gib.Components.Create<Gib>( false );
 				c.InheritedMaterialOverride = materialOverride;
 				c.InheritedSurface = surface;
@@ -695,7 +692,7 @@ public class Prop : Component, Component.ExecuteInEditor, Component.IDamageable
 
 				if ( breakModel.IsClientOnly )
 				{
-					gib.Tags.Add( "debris", "clientside" ); // no physics interactions
+					gib.Tags.Add( "clientside" );
 					gib.Flags |= GameObjectFlags.NotNetworked; // every peer makes its own, keep them out of snapshots
 				}
 				else if ( Networking.IsHost )

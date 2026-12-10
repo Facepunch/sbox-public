@@ -1000,7 +1000,7 @@ internal class NetworkTable : IDisposable
 		}
 		else
 		{
-			var value = GlobalContext.Current.TypeLibrary.FromBytes<object>( ref bs );
+			var value = GlobalContext.Current.TypeLibrary.FromBytes( ref bs, entry.TargetType );
 			SetValue( slot, value );
 		}
 	}

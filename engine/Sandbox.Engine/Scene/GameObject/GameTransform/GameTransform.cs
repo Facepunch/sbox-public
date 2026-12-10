@@ -397,7 +397,7 @@ public partial class GameTransform
 		if ( !Application.IsHeadless && GameObject.Network.Interpolation && !clearInterpolation )
 		{
 			var buffer = _networkTransformBuffer ??= new( TransformState.CreateInterpolator() );
-			var interval = 1.0 / ProjectSettings.Networking.UpdateRate.Clamp( 1, 500 );
+			var interval = 1.0 / Networking.UpdateRate;
 
 			// Switching between step and frame timing can put a correction before the
 			// previous pose. Slots have already passed the snapshot freshness check.

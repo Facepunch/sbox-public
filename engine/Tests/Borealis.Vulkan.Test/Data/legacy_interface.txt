@@ -1007,18 +1007,6 @@ float3 CalcParallaxReflectionCubemapLocal(float3 vPositionWs,float3 vNormalWs,ui
 static const int FOG_OVERLAY_MOD2X=3;
 static const int FOG_OVERLAY_MULTIPLY=5;
 static const int FOG_OVERLAY_MOD_THEN_ADD=6;
-CreateTextureCubeWithoutSampler(g_fogCubemapTexture)<Attribute("CubemapFogTexture");
-SrgbRead(true);
->;
-float3 g_fogCubemapTint<Attribute("CubemapFogColor");
-Default3(1.0f,1.0f,1.0f);
->;
-float3 FogSunColor<Attribute("FogSunColor");
-Default3(0,0,0);
->;
-float3 FogSunDirection<Attribute("FogSunDirection");
-Default3(0,0,0);
->;
 #include "sbox/view_environment.slangh"
 struct Fog{
   static float CalculateCubemapAmount(float3 worldPosition,float3 ray){...}
@@ -2025,6 +2013,7 @@ float WrapNdotL(float flNdotL,float4 vWrap){...}
 float OpaqueFade(float flOpacity,float4 vPositionSs){...}
 void OpaqueFadeDepth(float flOpacity,float2 vPositionSs){...}
 static bool s_bSpecularDropped=false;
+static bool s_bScreenReflectionsDropped=false;
 void ComputeDiffuseAndSpecularTerms(out float3 o_vDiffuseTerm,out float3 o_vSpecularTerm,out float3 o_vTransmissiveTerm,bool bDiffuse,bool bSpecular,bool bTransmissive,const FinalCombinerInput_t f,float3 vPositionToLightDirWs,float3 vPositionToCameraDirWs,float2 vDiffuseExponent,float flNDotL){...}
 void ComputeDiffuseAndSpecularTerms(out float3 o_vDiffuseTerm,out float3 o_vSpecularTerm,out float3 o_vTransmissiveTerm,bool bDiffuse,bool bSpecular,bool bTransmissive,const FinalCombinerInput_t f,float3 vPositionToLightDirWs,float3 vPositionToCameraDirWs,float2 vDiffuseExponent){...}
 float3 ComputePerVertexTransmissiveLighting(float3 vPositionWs,float3 vNormalWs,float3 vTransmissionFalloffCoefficient,float flMinThickness){...}
@@ -2853,7 +2842,6 @@ float3 ComputeShadowReceiverNormal(float3 vPositionWs){...}
 float3 ApplyShadowNormalOffset(float3 vPositionWs,float3 vNormalWs,float flTexelWorldSize,float flHardness){...}
 float ShadowNoise(float2 vScreenPos){...}
 float SampleShadowTent(ShadowPCFInput i,uint nAxisTaps){...}
-float SampleShadowTentCentre(ShadowPCFInput i){...}
 float SampleShadowPCF(ShadowPCFInput i){...}
 #endif
 == sbox/shared.slangh
@@ -3263,9 +3251,11 @@ UiGroup("Fade,400/10");
 >;
 Float3Attribute(LightSim_MaterialTint,g_vColorTint);
 #endif
+#if ( S_UV2_CONTROLS )
 bool g_bUseSecondaryUvForDetailTexture<Default(1.0);
 UiGroup("Detail Texture,170");
 >;
+#endif
 #ifdef SHARED_STANDARD_VS_INPUT_DEFINED
 PS_INPUT VS_SharedStandardProcessing(const VS_INPUT i){...}
 #endif
@@ -4499,7 +4489,8 @@ float3 ReprojectFromLastFrameSs(float3 vPositionWs,bool angleOnly=false){...}
 cbuffer ViewEnvironment EXTERNAL_DESC_SET(b,g_viewSet,0){
   bool4 g_bFogTypeEnabled;
   bool4 g_bOtherFxEnabled;
-  float4 g_vAoProxyDownres;
+  float3 g_vCubeFogTint;
+  int g_nCubeFogTextureIndex;
   float4 g_vXenAnimation;
   float4 g_vWindDirection;
   float4 g_vWindStrengthFreqMulHighStrength;
@@ -4773,6 +4764,7 @@ float3 WaterWorld(float3 position){...}
 #define WATER_PIXEL_FADE float2( 0.5, 3 )
 #define WATER_MESH_FADE float2( 1.5708, 3.1416 )
 void WaterWaves(float2 rest,float footprint,float2 fade,out float3 offset,out float2 slope,out float3 jacobian){...}
+float WaterWaveSlopeVariance(float footprint,float2 fade){...}
 void WaterWaves(float2 rest,float footprint,out float3 offset,out float2 slope,out float3 jacobian){...}
 void WaterWaves(float2 rest,float footprint,out float3 offset,out float2 slope){...}
 void WaterWaves(float2 rest,out float3 offset,out float2 slope,out float3 jacobian){...}

@@ -1,7 +1,7 @@
 {
   "publish": {
     "Allowed": true,
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Airduct_a_vent_64x32",
       "Type": "model",
@@ -18,7 +18,6 @@
       "PackageReferences": null,
       "EditorReferences": null,
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/airducts/airduct_a_vent_64x32.vmdl"
       }
     }
   },

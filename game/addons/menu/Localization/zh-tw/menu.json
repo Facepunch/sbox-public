@@ -625,7 +625,6 @@
     "menu.jam.you_voted": "你已投票",
     "menu.jam.you_voted_text": "你已投票",
     "menu.jam.your_nomination": "✓ 你的提名",
-    "menu.loading.latest_update": "最新更新",
     "menu.loading.starting_game": "正在啟動遊戲",
     "menu.maps": "地圖",
     "menu.mounts.a_mount_lets_s_box_use_the_content_of": "掛載可讓 s&box 使用你已擁有的遊戲內容。開啟後，s&box 會直接讀取該遊戲的安裝資料夾，並在需要時轉換其中的模型、地圖、材質和聲音。",

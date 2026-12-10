@@ -1,0 +1,45 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Halloween 2026 Onesie",
+  "Subtitle": null,
+  "Category": "Costume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/seasonal/2026/halloween/halloween_onesie/halloween_onesie_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Chest, LeftArm, RightArm",
+  "SlotsOver": "Chest, LeftArm, RightArm",
+  "HideBody": "Chest, Legs",
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 583052,
+  "Icon": {
+    "Path": "models/clothing/seasonal/2026/halloween/halloween_onesie/halloween_onesie.clothing.vtex",
+    "Mode": "Chest",
+    "PositionOffset": "-129.29982,-0.619999826,-1.50000143"
+  },
+  "__references": [],
+  "__version": 0
+}

@@ -20,7 +20,7 @@ public class MapFilesTests
 	public async Task FindsSelectedMapInItsFileSystem( string selection, string shippedFile, bool expected )
 	{
 		var map = new MapReference( $"maps/{selection}" );
-		Assert.AreEqual( expected, await map.LaunchAsync( joining: false, FilesWith( shippedFile ), default ) );
+		Assert.AreEqual( expected, MapReference.Contains( FilesWith( shippedFile ), map.Asset ) );
 		var info = await map.GetInfoAsync();
 		Assert.AreEqual( "test", info.Title );
 		Assert.IsNull( info.Thumb );

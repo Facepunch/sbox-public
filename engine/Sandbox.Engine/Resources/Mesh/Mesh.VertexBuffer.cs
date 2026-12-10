@@ -360,7 +360,7 @@ namespace Sandbox
 			bytes.CopyTo( _data.Span[(int)dataOffset..] );
 		}
 
-		private void Unlock()
+		internal void Unlock()
 		{
 			if ( !IsValid )
 				return;
@@ -373,7 +373,7 @@ namespace Sandbox
 			_locked = false;
 		}
 
-		private Span<T> Lock<T>( int elementCount, int elementOffset )
+		internal Span<T> Lock<T>( int elementCount, int elementOffset )
 		{
 			if ( !IsValid )
 				throw new InvalidOperationException( "Vertex buffer has not been created" );
@@ -549,6 +549,7 @@ namespace Sandbox
 
 	public partial class Mesh
 	{
+		// Writes, resizes and lock state changes take lock ( Buffers )
 		private ref VertexBufferHandle vb => ref Buffers.Vertices;
 
 		/// <summary>
@@ -569,25 +570,28 @@ namespace Sandbox
 		/// </summary>
 		public unsafe void CreateVertexBuffer<T>( int vertexCount, Span<T> data = default ) where T : unmanaged
 		{
-			if ( vb.IsValid )
-				throw new Exception( "Vertex buffer has already been created" );
+			lock ( Buffers )
+			{
+				if ( vb.IsValid )
+					throw new Exception( "Vertex buffer has already been created" );
 
-			if ( !SandboxedUnsafe.IsAcceptablePod<T>() )
-				throw new ArgumentException( $"{nameof( T )} must be a POD type" );
+				if ( !SandboxedUnsafe.IsAcceptablePod<T>() )
+					throw new ArgumentException( $"{nameof( T )} must be a POD type" );
 
-			vertexType = typeof( T );
+				vertexType = typeof( T );
 
-			if ( vertexCount <= 0 )
-				return;
+				if ( vertexCount <= 0 )
+					return;
 
-			vb = VertexBufferHandle.Create( vertexCount, data );
-			if ( !vb.IsValid )
-				return;
+				vb = VertexBufferHandle.Create( vertexCount, data );
+				if ( !vb.IsValid )
+					return;
 
-			// The bytes are ours: the render mesh only learns its draws read buffer 0
-			MeshGlue.SetMeshVertexBuffer( native );
+				// The bytes are ours: the render mesh only learns its draws read buffer 0
+				MeshGlue.SetMeshVertexBuffer( native );
 
-			SetVertexRange( 0, vb.ElementCount );
+				SetVertexRange( 0, vb.ElementCount );
+			}
 		}
 
 		/// <summary>
@@ -622,26 +626,29 @@ namespace Sandbox
 		[Obsolete( $"Use CreateVertexBuffer without {nameof( layout )}, use {nameof( VertexLayout )} attributes on your vertex struct instead" )]
 		public unsafe void CreateVertexBuffer<T>( int vertexCount, VertexAttribute[] layout, Span<T> data = default ) where T : unmanaged
 		{
-			if ( vb.IsValid )
-				throw new Exception( "Vertex buffer has already been created" );
+			lock ( Buffers )
+			{
+				if ( vb.IsValid )
+					throw new Exception( "Vertex buffer has already been created" );
 
-			if ( !SandboxedUnsafe.IsAcceptablePod<T>() )
-				throw new ArgumentException( $"{nameof( T )} must be a POD type" );
+				if ( !SandboxedUnsafe.IsAcceptablePod<T>() )
+					throw new ArgumentException( $"{nameof( T )} must be a POD type" );
 
-			vertexLayout = layout;
-			vertexType = typeof( T );
+				vertexLayout = layout;
+				vertexType = typeof( T );
 
-			if ( vertexCount <= 0 )
-				return;
+				if ( vertexCount <= 0 )
+					return;
 
-			vb = VertexBufferHandle.Create( vertexCount, layout, data );
-			if ( !vb.IsValid )
-				return;
+				vb = VertexBufferHandle.Create( vertexCount, layout, data );
+				if ( !vb.IsValid )
+					return;
 
-			// The bytes are ours: the render mesh only learns its draws read buffer 0
-			MeshGlue.SetMeshVertexBuffer( native );
+				// The bytes are ours: the render mesh only learns its draws read buffer 0
+				MeshGlue.SetMeshVertexBuffer( native );
 
-			SetVertexRange( 0, vb.ElementCount );
+				SetVertexRange( 0, vb.ElementCount );
+			}
 		}
 
 		/// <summary>
@@ -657,7 +664,10 @@ namespace Sandbox
 		/// </summary>
 		public unsafe void SetVertexBufferData<T>( Span<T> data, int elementOffset = 0 ) where T : unmanaged
 		{
-			vb.SetData( data, elementOffset );
+			lock ( Buffers )
+			{
+				vb.SetData( data, elementOffset );
+			}
 		}
 
 		/// <summary>
@@ -665,39 +675,70 @@ namespace Sandbox
 		/// </summary>
 		public void SetVertexBufferSize( int elementCount )
 		{
-			if ( elementCount <= 0 )
-				throw new ArgumentException( "Vertex buffer size can't be zero" );
-
-			if ( vertexType is null ) return;
-
-			if ( vb.IsValid )
+			lock ( Buffers )
 			{
-				vb.SetSize( elementCount );
-			}
-			else if ( vertexLayout is not null && vertexLayout.Length > 0 )
-			{
-				vb = VertexBufferHandle.Create( vertexType, elementCount, vertexLayout );
-			}
-			else
-			{
-				vb = VertexBufferHandle.Create( vertexType, elementCount );
-			}
+				if ( elementCount <= 0 )
+					throw new ArgumentException( "Vertex buffer size can't be zero" );
 
-			if ( !vb.IsValid )
-				return;
+				if ( vertexType is null ) return;
 
-			MeshGlue.SetMeshVertexBuffer( native );
-			SetVertexRange( 0, elementCount );
+				if ( vb.IsValid )
+				{
+					vb.SetSize( elementCount );
+				}
+				else if ( vertexLayout is not null && vertexLayout.Length > 0 )
+				{
+					vb = VertexBufferHandle.Create( vertexType, elementCount, vertexLayout );
+				}
+				else
+				{
+					vb = VertexBufferHandle.Create( vertexType, elementCount );
+				}
+
+				if ( !vb.IsValid )
+					return;
+
+				MeshGlue.SetMeshVertexBuffer( native );
+				SetVertexRange( 0, elementCount );
+			}
 		}
 
 		public delegate void VertexBufferLockHandler<T>( Span<T> data );
+
+		// The handler runs outside the lock: the buffer's other users see it locked and refuse, and the bytes it
+		// writes to stay alive even if they are swapped out meanwhile
+		private void LockVertices<T>( int? elementCount, int elementOffset, VertexBufferLockHandler<T> handler )
+		{
+			Span<T> data;
+			NativeBytes bytes;
+
+			lock ( Buffers )
+			{
+				data = vb.Lock<T>( elementCount ?? vb.ElementCount, elementOffset );
+				bytes = vb.Data;
+			}
+
+			try
+			{
+				handler?.Invoke( data );
+			}
+			finally
+			{
+				lock ( Buffers )
+				{
+					vb.Unlock();
+				}
+
+				GC.KeepAlive( bytes );
+			}
+		}
 
 		/// <summary>
 		/// Lock all the memory in this buffer so you can write to it
 		/// </summary>
 		public void LockVertexBuffer<T>( VertexBufferLockHandler<T> handler )
 		{
-			vb.Lock<T>( ( v ) => handler?.Invoke( v ) );
+			LockVertices( null, 0, handler );
 		}
 
 		/// <summary>
@@ -705,7 +746,7 @@ namespace Sandbox
 		/// </summary>
 		public void LockVertexBuffer<T>( int elementCount, VertexBufferLockHandler<T> handler )
 		{
-			vb.Lock<T>( elementCount, ( v ) => handler?.Invoke( v ) );
+			LockVertices( elementCount, 0, handler );
 		}
 
 		/// <summary>
@@ -713,7 +754,7 @@ namespace Sandbox
 		/// </summary>
 		public void LockVertexBuffer<T>( int elementOffset, int elementCount, VertexBufferLockHandler<T> handler )
 		{
-			vb.Lock<T>( elementOffset, elementCount, ( v ) => handler?.Invoke( v ) );
+			LockVertices( elementCount, elementOffset, handler );
 		}
 	}
 }

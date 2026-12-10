@@ -22,6 +22,11 @@
 
 @code
 {
+    /// <summary>
+    /// Places the material swatches below the property label.
+    /// </summary>
+    public override bool IsWideMode => true;
+
     record struct Swatch( string Path, string Title, bool Custom );
 
     RopeMaterialsAttribute _attribute;

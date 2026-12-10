@@ -34,8 +34,8 @@ internal sealed class InputContext
 	HashSet<ButtonCode> _pressed = [];
 
 	/// <summary>
-	/// When input type changes, we capture which buttons are down to block text input until they're released
-	/// This fixes problems where you hold a key, open a UI, and the held key generates text input
+	/// Keys held when the input type changes. Their text is blocked until they're released or another key goes down,
+	/// so a held key's repeats don't type into the UI.
 	/// </summary>
 	List<ButtonCode> _blockingTextInput = [];
 
@@ -65,6 +65,18 @@ internal sealed class InputContext
 		if ( btton < ButtonCode.MOUSE_FIRST ) return false;
 		if ( btton > ButtonCode.MOUSE_LAST ) return false;
 		return true;
+	}
+
+	/// <summary>
+	/// Keys that don't repeat, so pressing one doesn't stop a held key repeating.
+	/// </summary>
+	static bool IsModifierOrLockButton( ButtonCode button )
+	{
+		return button is ButtonCode.KEY_LSHIFT or ButtonCode.KEY_RSHIFT
+			or ButtonCode.KEY_LALT or ButtonCode.KEY_RALT
+			or ButtonCode.KEY_LCONTROL or ButtonCode.KEY_RCONTROL
+			or ButtonCode.KEY_LWIN or ButtonCode.KEY_RWIN
+			or ButtonCode.KEY_CAPSLOCK or ButtonCode.KEY_NUMLOCK or ButtonCode.KEY_SCROLLLOCK;
 	}
 
 	/// <summary>
@@ -167,8 +179,7 @@ internal sealed class InputContext
 		if ( IsTrapping )
 			return;
 
-		// A button is being held that was down when we switched to UI mode
-		// so we just block text input until it's released
+		// A key held from before the focus change is still repeating
 		if ( _blockingTextInput.Any() )
 		{
 			//Log.Info( $"In_Text blocked [{text}] {string.Join( ",", _blockingTextInput )}" );
@@ -448,7 +459,14 @@ internal sealed class InputContext
 		if ( _pressed.Contains( scanButtonCode ) == down )
 			return;
 
-		if ( down ) _pressed.Add( scanButtonCode );
+		if ( down )
+		{
+			_pressed.Add( scanButtonCode );
+
+			// A new key stops the OS repeating the held ones, so the text that follows is this key's
+			if ( !IsModifierOrLockButton( scanButtonCode ) )
+				_blockingTextInput.Clear();
+		}
 		else
 		{
 			_pressed.Remove( scanButtonCode );

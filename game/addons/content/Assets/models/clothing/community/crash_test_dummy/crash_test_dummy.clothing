@@ -1,0 +1,48 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": "models/clothing/community/crash_test_dummy/crash_test_dummy_human_nohead.vmdl",
+  "HumanSkinBodyGroups": 2396288,
+  "HumanSkinMaterialGroup": "default",
+  "HumanSkinMaterial": null,
+  "HumanSkinTags": "nohead",
+  "AllowedSlots": "All",
+  "HumanEyesMaterial": null,
+  "Title": "Crash Test Dummy",
+  "Subtitle": null,
+  "Type": "Clothing",
+  "Category": "Skin",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/crash_test_dummy/crash_test_dummy_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/crash_test_dummy/crash_test_dummy_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": "",
+  "HeelHeight": 0,
+  "SlotsUnder": "Skin, HeadTop, HeadBottom, Face, Glasses, EyeBrows, Eyes, Ears, Lips, Chin, Teeth",
+  "SlotsOver": "None",
+  "HideBody": 0,
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 496279,
+  "Icon": {
+    "Path": "models/clothing/community/crash_test_dummy/crash_test_dummy.clothing.vtex",
+    "Mode": "CitizenSkin",
+    "UsePositionOffset": false,
+    "PositionOffset": "7.16005754,0.659999371,-0.25000003"
+  },
+  "__references": [],
+  "__version": 0
+}

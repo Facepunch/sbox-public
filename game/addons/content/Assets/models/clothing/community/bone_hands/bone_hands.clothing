@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Bone Hands",
+  "Subtitle": null,
+  "Category": "Gloves",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/bone_hands/bone_hands_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/bone_hands/bone_hands_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftHand, RightHand",
+  "SlotsOver": 0,
+  "HideBody": "Hands",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 199202,
+  "Icon": {
+    "Path": "models/clothing/community/bone_hands/bone_hands.clothing.vtex",
+    "Mode": "Hand",
+    "PositionOffset": "29.53,0,0"
+  },
+  "__references": [],
+  "__version": 0
+}

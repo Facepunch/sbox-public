@@ -1,0 +1,17 @@
+UIMethodControl
+{
+	flex-grow: 1;
+	flex-basis: 0px;
+	min-width: 0px;
+
+	&.header-method
+	{
+		flex-grow: 0;
+		flex-basis: auto;
+	}
+
+	> UIButton
+	{
+		flex-grow: 1;
+	}
+}

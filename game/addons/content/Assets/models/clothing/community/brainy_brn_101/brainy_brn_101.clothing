@@ -1,0 +1,46 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Brainy BRN-101",
+  "Subtitle": "BRN-101 is the newest bio-experiment designed for head replacement. *No head returns.",
+  "Category": "HeadSpecial",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/brainy_brn_101/brainy_brn_101_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/brainy_brn_101/brainy_brn_101_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Skin, HeadTop, HeadBottom, Face, Glasses, EyeBrows, Eyes, Ears, Lips, Chin, Philtrum, Teeth",
+  "SlotsOver": 0,
+  "HideBody": "Head",
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.46614584,
+  "SteamItemDefinitionId": 409746,
+  "Icon": {
+    "Path": "models/clothing/community/brainy_brn_101/brainy_brn_101.clothing.vtex",
+    "Mode": "Head",
+    "UsePositionOffset": true,
+    "PositionOffset": "27.0641956,-0.200001985,-0.176005393"
+  },
+  "__references": [],
+  "__version": 0
+}

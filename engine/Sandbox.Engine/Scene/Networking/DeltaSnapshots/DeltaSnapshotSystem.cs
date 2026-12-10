@@ -698,8 +698,9 @@ internal class DeltaSnapshotSystem
 			if ( match >= 0 ) encoded = _shared[match].Encoded;
 		}
 
+		// Counted if it's sent, see FlushCluster
 		if ( encoded is null )
-			encoded = Connection.EncodePacket( message );
+			encoded = Connection.EncodePacket( message, count: false );
 		else
 			encoded.AddReference();
 
@@ -1536,7 +1537,12 @@ internal class DeltaSnapshotSystem
 			if ( connection.RelayFor( ClusterFlags ) )
 				(shared.RelayTargets ??= _targetLists.TryPop( out var list ) ? list : new()).Add( connection );
 			else
-				connection.Send( shared.Encoded ??= TakeFitPacket( end ) ?? Connection.EncodePacket( message ), ClusterFlags );
+			{
+				if ( shared.Encoded is null && (shared.Encoded = TakeFitPacket( end )) is not null )
+					Connection.RecordSent( message );
+
+				connection.Send( shared.Encoded ??= Connection.EncodePacket( message ), ClusterFlags );
+			}
 		}
 
 		// Cluster ids wrap, so in theory an old unacknowledged one could still be here
@@ -1605,7 +1611,7 @@ internal class DeltaSnapshotSystem
 		{
 			if ( shared.RelayTargets is not null )
 			{
-				System.NetworkSystem.SendMulticast( shared.RelayTargets, shared.Bytes.AsSpan( 0, shared.Length ), ClusterFlags );
+				System.NetworkSystem.SendMulticast( shared.RelayTargets, shared.Bytes.AsSpan( 0, shared.Length ), ClusterFlags, counted: shared.Encoded is not null );
 				shared.RelayTargets.Clear();
 				_targetLists.Push( shared.RelayTargets );
 			}

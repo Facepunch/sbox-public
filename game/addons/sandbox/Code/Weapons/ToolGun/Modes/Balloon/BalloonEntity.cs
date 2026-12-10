@@ -11,11 +11,22 @@ public sealed class BalloonEntity : Component, Component.IDamageable
 	[Property]
 	public float LiftReferenceMass { get; set; }
 
+	/// <summary>
+	/// Linear and angular damping, so a knocked balloon settles instead of swinging round its rope.
+	/// </summary>
+	[Property]
+	public float AirDrag { get; set; } = 3f;
+
 	protected override void OnFixedUpdate()
 	{
-		if ( IsProxy || LiftReferenceMass <= 0f ) return;
-		if ( !Components.TryGet<PhysicalProperties>( out var properties ) ) return;
+		if ( IsProxy ) return;
 		if ( !Components.TryGet<Rigidbody>( out var body ) ) return;
+
+		if ( body.LinearDamping != AirDrag ) body.LinearDamping = AirDrag;
+		if ( body.AngularDamping != AirDrag ) body.AngularDamping = AirDrag;
+
+		if ( LiftReferenceMass <= 0f ) return;
+		if ( !Components.TryGet<PhysicalProperties>( out var properties ) ) return;
 
 		// Keep the tool setting unscaled for copying and duplication. The model
 		// supplies the negative gravity multiplier, and F = m * g * scale.

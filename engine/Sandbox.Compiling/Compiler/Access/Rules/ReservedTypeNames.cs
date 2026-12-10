@@ -4,7 +4,8 @@ namespace Sandbox;
 
 internal static partial class Rules
 {
-	// The runtime reads these by namespace and name from any assembly and turns them into layout, marshalling or type flags
+	// The runtime reads these by namespace and name from any assembly and turns them into layout, marshalling or type flags.
+	// The ref-kind ones are what delegate binding checks rely on.
 	internal static readonly HashSet<string> ReservedTypeNames =
 	[
 		"System.SerializableAttribute",
@@ -18,6 +19,11 @@ internal static partial class Rules
 		"System.Runtime.CompilerServices.InlineArrayAttribute",
 		"System.Runtime.CompilerServices.UnsafeValueTypeAttribute",
 		"System.Runtime.CompilerServices.FixedAddressValueTypeAttribute",
+		"System.Runtime.CompilerServices.ScopedRefAttribute",
+		"System.Runtime.CompilerServices.IsReadOnlyAttribute",
+		"System.Runtime.CompilerServices.RequiresLocationAttribute",
+		"System.Runtime.CompilerServices.RefSafetyRulesAttribute",
+		"System.Diagnostics.CodeAnalysis.UnscopedRefAttribute",
 		"System.Runtime.InteropServices.DllImportAttribute",
 		"System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute",
 		"System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute",

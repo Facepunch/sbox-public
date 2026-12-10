@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Utwórz w świecie",
     "spawner.duplication": "Duplikat",
     "save.loading": "Wczytywanie zapisu...",
-    "signal.link": "Połącz",
-    "signal.cancel_link": "Anuluj łączenie",
     "signal.linked": "Połączono {source}: {output} z {target}: {input}",
     "signal.unlinked": "Odłączono {source}: {output} od {target}: {input}",
     "server.limit.props": "Limit rekwizytów na gracza",

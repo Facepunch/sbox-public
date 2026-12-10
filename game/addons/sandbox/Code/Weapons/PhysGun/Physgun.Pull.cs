@@ -23,14 +23,9 @@ public partial class Physgun
 	{
 		if ( IsPullLock( locked ) )
 		{
-			var strength = GetPullStrength( locked, aim );
-			if ( strength > 0 )
+			if ( GetPullStrength( locked, aim ) > 0 )
 			{
-				var state = locked with
-				{
-					GrabOffset = aim.Rotation.Inverse * locked.GameObject.WorldRotation,
-					PullStrength = strength
-				};
+				var state = locked with { GrabOffset = aim.Rotation.Inverse * locked.GameObject.WorldRotation };
 
 				_rotation.Reset( state.GrabOffset );
 
@@ -41,7 +36,6 @@ public partial class Physgun
 		if ( !found.IsValid() ) return found;
 
 		found.PullApex = aim.Forward * PullConeApexDistance;
-		found.PullStrength = GetPullStrength( found, aim );
 
 		if ( IsPullLock( found ) )
 			PlayGravityLockSound();
@@ -72,17 +66,22 @@ public partial class Physgun
 	}
 
 	/// <summary>
-	/// Pulls the locked object along the cone, towards its apex.
+	/// Pulls the locked object along the cone, towards its apex. How strongly comes from the holder's aim as
+	/// we have it here, which the host gets with their input.
 	/// </summary>
 	void ApplyPullForce( GrabState state )
 	{
-		var apex = CurrentAimTransform.Position + state.PullApex;
+		var aim = CurrentAimTransform;
+		var strength = GetPullStrength( state, aim );
+		if ( strength <= 0 ) return;
+
+		var apex = aim.Position + state.PullApex;
 		var direction = (apex - state.EndPoint).Normal;
 
 		var ragdoll = GetRagdoll( state.Body );
 		if ( !ragdoll.IsValid() )
 		{
-			state.Body.ApplyForceAt( state.EndPoint, direction * state.Body.Mass * PullForce * state.PullStrength );
+			state.Body.ApplyForceAt( state.EndPoint, direction * state.Body.Mass * PullForce * strength );
 			return;
 		}
 
@@ -91,7 +90,7 @@ public partial class Physgun
 			var body = part.Component;
 			if ( !body.IsValid() || !body.MotionEnabled ) continue;
 
-			body.ApplyForce( direction * body.Mass * PullForce * state.PullStrength );
+			body.ApplyForce( direction * body.Mass * PullForce * strength );
 		}
 	}
 

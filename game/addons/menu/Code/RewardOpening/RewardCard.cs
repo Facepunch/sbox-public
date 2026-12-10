@@ -108,7 +108,7 @@ public sealed class RewardCard : Component
 			float t = MathF.Min( elapsed / LaunchDuration, 1f );
 
 			// Ease out cubic
-			float ease = 1f - MathF.Pow( 1f - t, 3f );
+			float ease = Sandbox.Utility.Easing.CubicOut( t );
 
 			WorldPosition = Vector3.Lerp( _startPosition, TargetPosition, ease );
 

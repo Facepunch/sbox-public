@@ -24,7 +24,8 @@ cbuffer ViewEnvironment EXTERNAL_DESC_SET( b, g_viewSet, 0 )
 	bool4		g_bFogTypeEnabled;
 	bool4		g_bOtherFxEnabled;
 
-	float4		g_vAoProxyDownres; // Unused
+	float3		g_vCubeFogTint;
+	int			g_nCubeFogTextureIndex;
 
 	float4		g_vXenAnimation; // Unused
 

@@ -77,6 +77,7 @@ LoadingOverlay
 		background-position: center;
 		background-size: cover;
 		opacity: 1;
+		// The engine holds the load this long so it comes in smoothly (LoadingScreen.IntroSeconds)
 		transition: all 0.6s ease-out;
 		filter: blur( 0px );
 		animation: loading-background-zoom 20s linear forwards;
@@ -184,7 +185,7 @@ LoadingOverlay
 	// How it's going - bottom right
 	//
 
-	// Across the bottom - the update at the left end, the card at the right, bottoms level
+	// Across the bottom - the card at the right end
 	.footer
 	{
 		position: absolute;
@@ -199,15 +200,6 @@ LoadingOverlay
 		{
 			flex-grow: 1;
 		}
-	}
-
-	// No card - straight on the art, bottom left. Its look's shared with the pause menu's latest update
-	.news
-	{
-		@include front-headline;
-
-		flex-shrink: 1;
-		max-width: 480px;
 	}
 
 	.progress

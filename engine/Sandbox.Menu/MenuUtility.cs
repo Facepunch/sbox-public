@@ -85,6 +85,17 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
+	/// Have we muted this player's voice? Players blocked on Steam are always muted, and you never are.
+	/// </summary>
+	public static bool IsVoiceMuted( SteamId id ) => Platform.VoiceChat.IsMuted( id );
+
+	/// <summary>
+	/// Mute or unmute this player's voice, in every game and in party voice chat. Remembered between sessions.
+	/// Blocking someone on Steam mutes them regardless.
+	/// </summary>
+	public static void SetVoiceMuted( SteamId id, bool muted ) => Platform.VoiceChat.SetMuted( id, muted );
+
+	/// <summary>
 	/// Collect the subtitle lines being spoken right now, from the running game's
 	/// scene (or the menu's own scene when not in a game). Used by the menu's
 	/// subtitle overlay.
@@ -498,14 +509,6 @@ public static partial class MenuUtility
 	[Obsolete( "Written package reviews are no longer supported." )]
 	public static Task PostReview( string packageIdent, Sandbox.Services.Review.ReviewScore score, string content, Sandbox.Services.Review.PositiveTags positives, Sandbox.Services.Review.NegativeTags negatives )
 		=> Task.CompletedTask;
-
-	/// <summary>
-	/// Post a report for a package
-	/// </summary>
-	public static Task PostReport( string packageIdent, Sandbox.Services.Reports.Reason reason, string content )
-	{
-		return Sandbox.Services.Reports.Post( packageIdent, reason, content );
-	}
 
 	/// <summary>
 	/// Begin linking a third-party service to the player's account (eg "Twitch"). Returns a URL

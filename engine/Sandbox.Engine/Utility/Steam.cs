@@ -56,7 +56,7 @@ public static class Steam
 		if ( Application.IsJoinLocal && Application.LocalInstanceId > 0 )
 		{
 			SteamId = BaseFakeSteamId + (ulong)Application.LocalInstanceId;
-			PersonaName = LocalInstanceNames[Random.Shared.Next( LocalInstanceNames.Length )];
+			PersonaName = Random.Shared.FromArray( LocalInstanceNames );
 		}
 		else if ( SteamNative.User.IsAvailable() )
 		{

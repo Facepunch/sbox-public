@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Number Cruncher Wristwatch",
+  "Subtitle": "Nerdy Watch",
+  "Category": "WristWatch",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/number_cruncher_wristwatch/number_cruncher_wristwatch_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/number_cruncher_wristwatch/number_cruncher_wristwatch_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftWrist",
+  "SlotsOver": "LeftWrist",
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 812563,
+  "Icon": {
+    "Path": "models/clothing/community/number_cruncher_wristwatch/number_cruncher_wristwatch.clothing.vtex",
+    "Mode": "Wrist",
+    "PositionOffset": "-9.02999115,0.93999964,0.730000138"
+  },
+  "__references": [],
+  "__version": 0
+}

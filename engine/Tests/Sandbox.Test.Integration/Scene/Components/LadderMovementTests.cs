@@ -1,5 +1,6 @@
 using Sandbox.Movement;
 using System;
+using static SceneTests.Components.GameComponentTestUtils;
 
 namespace SceneTests.Components;
 

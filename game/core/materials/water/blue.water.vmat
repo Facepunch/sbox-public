@@ -32,11 +32,9 @@ Layer0
 	SurfaceColor "[0.007843 0.262745 0.047059 0.000000]"
 
 	//---- Through-Surface Fog ----
-	WaterFogAttenuationDistance "526.000"
 	WaterFogColor "[0.007843 0.101961 0.262745 0.000000]"
 	WaterFogDepthCurve "0.623"
 	WaterFogDepthRange "[0.000 128.000]"
-	WaterFogDistance "1"
 
 	//---- Underside ----
 	UndersideColor "[0.011765 0.172549 0.262745 0.000000]"

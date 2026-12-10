@@ -230,7 +230,7 @@ public sealed partial class WaterBody : Component, Component.ExecuteInEditor
 		{
 			_captures.Reset();
 			BindEnvironment( _captures, environment );
-			_captures.AddAction( _refractionCapture.Draw );
+			_captures.AddAction( _refractionCapture.Bind );
 			_recordedEnvironment = environment;
 			CaptureRecords++;
 		}

@@ -1,8 +1,9 @@
 ﻿namespace Sandbox.Services;
 
 /// <summary>
-/// Package Reports
+/// Retained for addons that referenced the former package report reasons.
 /// </summary>
+[Obsolete( "Package reports are no longer supported." )]
 public sealed class Reports
 {
 	[Expose, Flags]
@@ -48,14 +49,4 @@ public sealed class Reports
 		/// </summary>
 		Stolen = 1 << 7
 	}
-
-	internal static async Task Post( string packageIdent, Reason reason, string content )
-	{
-		try
-		{
-			await Sandbox.Backend.Package.PostReport( packageIdent, (int)reason, content );
-		}
-		catch { }
-	}
-
 }

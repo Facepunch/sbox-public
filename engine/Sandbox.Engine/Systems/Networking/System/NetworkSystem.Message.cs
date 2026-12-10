@@ -5,6 +5,11 @@ using System.IO;
 namespace Sandbox.Network;
 
 /// <summary>
+/// Thrown from a message handler when we can't carry on in this session. We disconnect, with this as the reason.
+/// </summary>
+internal sealed class DisconnectException( string reason ) : Exception( reason );
+
+/// <summary>
 /// A network system is a bunch of connections that people can send messages 
 /// over. Right now it can be a dedicated server, a listen server, a pure client,
 /// or a p2p system.
@@ -99,6 +104,11 @@ internal partial class NetworkSystem
 		try
 		{
 			await method();
+		}
+		catch ( DisconnectException e )
+		{
+			IGameInstanceDll.Current?.Disconnect( e.Message );
+			Networking.Disconnect();
 		}
 		catch ( Exception e )
 		{
@@ -439,12 +449,22 @@ internal partial class NetworkSystem
 		}
 	}
 
+	static readonly ProfileScope CpuReadMessage = new( "Network.ReadMessage" );
+	static readonly ProfileScope CpuHandleMessage = new( "Network.HandleMessage" );
+	// By the type byte, unknown values included
+	static readonly string[] InternalMessageNames = Enumerable.Range( 0, 256 ).Select( x => ((InternalMessageType)x).ToString() ).ToArray();
+	internal static string MessageName( InternalMessageType type ) => InternalMessageNames[(int)type];
+
 	void HandleIncomingMessageInternal( NetworkMessage msg )
 	{
 		if ( !IsHost && !_dispatchingEarly && DropOrHoldWhileJoining( ref msg ) )
 			return;
 
 		var type = msg.Data.Read<InternalMessageType>();
+
+		// RPCs are counted by method, wrapped messages once unwrapped
+		if ( type is not (InternalMessageType.Rpc or InternalMessageType.Request or InternalMessageType.Response or InternalMessageType.Packed or InternalMessageType.Multicast) )
+			Profiler.RecordNetwork( Profiler.NetworkKind.Message, MessageName( type ), msg.Data.Length, false );
 
 		// Don't try to deserialize any scripts if we don't trust the sender!
 
@@ -539,7 +559,11 @@ internal partial class NetworkSystem
 			//
 			try
 			{
-				obj = TypeLibrary.FromBytes<object>( ref msg.Data );
+				using var read = CpuReadMessage.Start();
+
+				// The sender names the type, so it's only a declared type when we handle exactly that one
+				var named = TypeLibrary.PeekBytesType( ref msg.Data );
+				obj = TypeLibrary.FromBytes( ref msg.Data, named is not null && typeMessageHandlers.ContainsKey( named ) ? named : null );
 			}
 			catch ( Exception e )
 			{
@@ -551,6 +575,9 @@ internal partial class NetworkSystem
 				Log.Warning( $"Got packed null message from {msg.Source}!" );
 				return;
 			}
+
+			var name = obj.GetType().Name;
+			Profiler.RecordNetwork( Profiler.NetworkKind.Message, name, msg.Data.Length, false );
 
 			if ( IgnoresWhileLeaving( obj ) )
 				return;
@@ -566,6 +593,7 @@ internal partial class NetworkSystem
 
 			if ( typeMessageHandlers.TryGetValue( obj.GetType(), out var h ) )
 			{
+				using var handle = CpuHandleMessage.Start( name );
 				h( obj, msg.Source, requestGuid, msg.Depth );
 				return;
 			}

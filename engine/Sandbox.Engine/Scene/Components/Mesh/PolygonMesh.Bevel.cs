@@ -568,10 +568,15 @@ public partial class PolygonMesh
 			if ( hOpenEdgeLoopStart == HalfEdgeHandle.Invalid )
 				continue;
 
+			// The bevel face the hole was found from
+			var hBevelFace = Topology.GetFaceConnectedToHalfEdge( Topology.GetOppositeHalfEdge( hOpenEdgeLoopStart ) );
+
 			// Create a face to fill the open edge loop (hole) left by removing the vertex
 			AddFace( Topology.GetFullEdgeForHalfEdge( hOpenEdgeLoopStart ), out var hFaceForVertex );
 			if ( hFaceForVertex == FaceHandle.Invalid )
 				continue;
+
+			MaterialIndex[hFaceForVertex] = MaterialIndex[hBevelFace];
 
 			var pFaceInfo = new BevelVertexFaceInfo();
 			pFaceInfo.Face = hFaceForVertex;

@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Створити у світі",
     "spawner.duplication": "Дублікат",
     "save.loading": "Завантаження збереження...",
-    "signal.link": "З'єднати",
-    "signal.cancel_link": "Скасувати з'єднання",
     "signal.linked": "З'єднано {source}: {output} із {target}: {input}",
     "signal.unlinked": "Від'єднано {source}: {output} від {target}: {input}",
     "server.limit.props": "Максимум пропів на гравця",

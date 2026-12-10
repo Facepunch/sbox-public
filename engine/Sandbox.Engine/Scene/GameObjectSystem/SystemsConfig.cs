@@ -96,9 +96,7 @@ public class SystemsConfig : ConfigData
 		var typeName = GetTypeName( systemType );
 		var snapshot = JsonSerializer.SerializeToElement( value, value?.GetType() ?? typeof( object ), Json.options );
 
-		if ( !Systems.TryGetValue( typeName, out var properties ) )
-			Systems[typeName] = properties = new();
-
+		var properties = Systems.GetOrCreate( typeName );
 		properties[property.Name] = snapshot;
 	}
 }

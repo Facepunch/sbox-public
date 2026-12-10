@@ -267,7 +267,7 @@ public class ConnectionWireTest
 	/// <summary>
 	/// Minimal concrete <see cref="Connection"/> for testing receive-side logic without a real transport.
 	/// </summary>
-	private sealed class StubConnection : Connection
+	internal sealed class StubConnection : Connection
 	{
 		public override bool IsHost => false;
 		internal override void InternalSend( NetPacket packet, NetFlags flags ) { }

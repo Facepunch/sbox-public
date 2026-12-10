@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Leopard Paw Gloves",
+  "Subtitle": null,
+  "Category": "Gloves",
+  "ConditionalModels": null,
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/leopard_paw_gloves/leopard_paw_gloves_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "LeftHand, RightHand",
+  "SlotsOver": 0,
+  "HideBody": "Hands",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 98206,
+  "Icon": {
+    "Path": "models/clothing/community/leopard_paw_gloves/leopard_paw_gloves.clothing.vtex",
+    "Mode": "Hand",
+    "PositionOffset": "33.2100296,0.300012529,-0.450000316"
+  },
+  "__references": [],
+  "__version": 0
+}

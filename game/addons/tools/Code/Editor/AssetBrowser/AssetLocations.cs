@@ -186,7 +186,7 @@ public class AssetLocations : TreeView
 	}
 
 	/// <summary>
-	/// Can this folder be deleted or renamed from the sidebar? Not if it's (or contains) a project, library or base content root.
+	/// Can this folder be deleted or renamed from the sidebar? Not if it's (or contains) a project or base content root.
 	/// </summary>
 	internal static bool CanModifyFolder( DiskLocation location )
 	{

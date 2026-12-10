@@ -8,11 +8,11 @@ namespace Borealis.Source2.Materials;
 
 /// <summary>
 /// A compiled texture (<c>.vtex_c</c>) with a <c>VTEX_Header_t</c> header and mip data in smallest-first order.
-/// Each mip stores its slices together and can be raw, LZ4 or Zstandard. PNG textures generate their mip chain with a 2x2 box filter.
+/// Each mip stores its slices together and can be raw, LZ4 or Zstandard. PNG textures are one mip.
 /// </summary>
 public sealed class TextureFile
 {
-	const int FlagCube = 0x10, FlagVolume = 0x20, FlagArray = 0x40;
+	const int FlagNoLod = 0x8, FlagCube = 0x10, FlagVolume = 0x20, FlagArray = 0x40;
 
 	// VTEX_Format_t's PNG_RGBA8888 and PNG_DXT5: a PNG file in place of the mips
 	const int PngRgba8888 = 16, PngDxt5 = 18;
@@ -208,7 +208,7 @@ public sealed class TextureFile
 
 	/// <summary>
 	/// Hash stored mip bytes for <see cref="ContentHash"/> and defer separately compressed mips at or coarser than <paramref name="undecodedFrom"/>.
-	/// PNG textures decode and generate their full mip chain on read.
+	/// PNG textures decode on read.
 	/// </summary>
 	public static TextureFile ReadPooledUndecodedFrom( ContentBuffer file, int top, int undecodedFrom )
 		=> ReadOwned( file, top, undecodedFrom, hash: true );
@@ -243,7 +243,6 @@ public sealed class TextureFile
 			var (width, height, rgba) = Png.Decode( data[header.HeaderBytes..] );
 			if ( width != header.Width || height != header.Height ) throw new InvalidDataException( $"Texture's PNG is {width}x{height}, not {header.Width}x{header.Height}" );
 			mipData[0] = rgba;
-			for ( int mip = 1; mip < header.Mips; mip++ ) mipData[mip] = Halve( mipData[mip - 1], Math.Max( width >> (mip - 1), 1 ), Math.Max( height >> (mip - 1), 1 ) );
 			top = 0;
 			pooled = false;
 		}
@@ -445,9 +444,8 @@ public sealed class TextureFile
 			Slices = (Array ? Math.Max( Depth, 1 ) : 1) * (Cube ? 6 : 1);
 			GpuFormat = Png ? Format.RGBA8Unorm : FormatOf( SourceFormat );
 
-			// The PNG is the first mip, the rest made from it (all the way down where the header lists one, as Source 2 mips
-			// it on load); one image only
-			if ( Png ) Mips = Slices > 1 || Volume ? 1 : Mips > 1 ? Mips : System.Numerics.BitOperations.Log2( (uint)Math.Max( Math.Max( Width, Height ), 1 ) ) + 1;
+			// A PNG is one image and one mip, as the native loader reads it
+			if ( Png ) Mips = 1;
 
 			// Compressed mip sizes, if any
 			compressedSizes = default;
@@ -466,8 +464,8 @@ public sealed class TextureFile
 				compressedSizes = data.Slice( sizesStart, sizeCount * 4 );
 			}
 
-			TailTop = Mips - 1;
-			if ( GpuFormat == Format.Unknown || Png ) return;
+			TailTop = (flags & FlagNoLod) != 0 ? 0 : Mips - 1;
+			if ( TailTop == 0 || GpuFormat == Format.Unknown || Png ) return;
 
 			long tail = 0;
 			for ( int mip = Mips - 1; mip >= 0; mip-- )
@@ -504,26 +502,6 @@ public sealed class TextureFile
 			if ( bytes > int.MaxValue ) throw new InvalidDataException( $"Mip {mip} of {w}x{h}x{d}, {Slices} slices, is {bytes} bytes" );
 			return (int)bytes;
 		}
-	}
-
-	/// <summary>The next mip of 8-bit RGBA pixels <paramref name="width"/> by <paramref name="height"/>: each texel the average of up to 2x2.</summary>
-	static byte[] Halve( byte[] pixels, int width, int height )
-	{
-		int w = Math.Max( width >> 1, 1 ), h = Math.Max( height >> 1, 1 );
-		var mip = new byte[w * h * 4];
-		for ( int y = 0; y < h; y++ )
-		{
-			int y0 = Math.Min( y * 2, height - 1 ), y1 = Math.Min( y * 2 + 1, height - 1 );
-			for ( int x = 0; x < w; x++ )
-			{
-				int x0 = Math.Min( x * 2, width - 1 ), x1 = Math.Min( x * 2 + 1, width - 1 );
-				int a = (y0 * width + x0) * 4, b = (y0 * width + x1) * 4, c = (y1 * width + x0) * 4, d = (y1 * width + x1) * 4;
-				for ( int channel = 0; channel < 4; channel++ )
-					mip[(y * w + x) * 4 + channel] = (byte)((pixels[a + channel] + pixels[b + channel] + pixels[c + channel] + pixels[d + channel] + 2) >> 2);
-			}
-		}
-
-		return mip;
 	}
 
 	/// <summary>Read a <c>.vtex_c</c> from disk.</summary>

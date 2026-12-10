@@ -352,7 +352,8 @@ public sealed unsafe partial class Device
 		var desc = info;
 		desc.Depth = Math.Max( desc.Depth, 1 );
 		desc.Layers = Math.Max( desc.Layers, 1 );
-		desc.Mips = Math.Max( desc.Mips, 1 );
+		var extent = Math.Max( Math.Max( desc.Width, desc.Height ), desc.Dimension == TextureDimension.Texture3D ? desc.Depth : 1 );
+		desc.Mips = Math.Clamp( desc.Mips, 1, System.Numerics.BitOperations.Log2( (uint)extent ) + 1 );
 		desc.Samples = Math.Max( desc.Samples, 1 );
 
 		var format = ResolveFormat( desc.Format );
@@ -615,6 +616,7 @@ public sealed unsafe partial class Device
 	internal ulong AttachmentView( TextureHandle texture, int mip, int layer, bool srgb )
 	{
 		ref var record = ref Get( texture );
+		CheckRange( in record, mip, 1, layer, 1 );
 		var key = mip | (layer << 8) | (srgb ? 1 << 24 : 0);
 		// Made with the first: most textures are only sampled
 		var attachments = record.Attachments ?? Interlocked.CompareExchange( ref record.Attachments, new AttachmentViews(), null ) ?? record.Attachments;
@@ -675,8 +677,9 @@ public sealed unsafe partial class Device
 		var format = info.Format == Format.Unknown ? record.Info.Format.Linear().ToVk() : info.Format.ToVk();
 		if ( record.Info.Format.IsDepth() ) format = record.Format;
 
-		var mips = info.MipCount > 0 ? (uint)info.MipCount : (uint)(record.Info.Mips - info.BaseMip);
-		var layers = info.LayerCount > 0 ? (uint)info.LayerCount : (uint)(record.ArrayLayers - info.BaseLayer);
+		var mips = info.MipCount > 0 ? info.MipCount : record.Info.Mips - info.BaseMip;
+		var layers = info.LayerCount > 0 ? info.LayerCount : record.ArrayLayers - info.BaseLayer;
+		CheckRange( in record, info.BaseMip, mips, info.BaseLayer, layers );
 		var aspect = record.Info.Format.IsDepth() ? Bindings.Vk.AspectDepth : Bindings.Vk.AspectColor;
 
 		// An sRGB view of a storage texture mustn't claim storage use
@@ -687,7 +690,27 @@ public sealed unsafe partial class Device
 		}
 
 		storage = (record.Info.Usage & TextureUsage.Storage) != 0 && mips == 1 && usage == 0 && info.Dimension != TextureDimension.TextureCube;
-		return MakeView( record.Image, ViewType( info.Dimension ), format, aspect, (uint)info.BaseMip, mips, (uint)info.BaseLayer, layers, usage );
+		return MakeView( record.Image, ViewType( info.Dimension ), format, aspect, (uint)info.BaseMip, (uint)mips, (uint)info.BaseLayer, (uint)layers, usage );
+	}
+
+	/// <summary>Throw unless a copy of a mip's layers from one texture fits in the other.</summary>
+	public void CheckCopy( TextureHandle source, int sourceMip, int sourceLayer, TextureHandle destination, int destinationMip, int destinationLayer, int layers = 1 )
+	{
+		ref var src = ref Get( source );
+		ref var dst = ref Get( destination );
+		CheckRange( in src, sourceMip, 1, sourceLayer, layers );
+		CheckRange( in dst, destinationMip, 1, destinationLayer, layers );
+		if ( Math.Max( src.Info.Width >> sourceMip, 1 ) > Math.Max( dst.Info.Width >> destinationMip, 1 ) || Math.Max( src.Info.Height >> sourceMip, 1 ) > Math.Max( dst.Info.Height >> destinationMip, 1 ) )
+			throw new ArgumentOutOfRangeException( nameof( destination ), "The source mip is larger than the destination's" );
+	}
+
+	// Vulkan doesn't check a subresource range without validation layers
+	static void CheckRange( in TextureRecord record, int baseMip, int mips, int baseLayer, int layers )
+	{
+		if ( baseMip < 0 || mips < 1 || mips > Math.Max( record.Info.Mips, 1 ) - baseMip )
+			throw new ArgumentOutOfRangeException( nameof( baseMip ), $"Mips {baseMip} to {(long)baseMip + mips - 1} of a texture with {record.Info.Mips}" );
+		if ( baseLayer < 0 || layers < 1 || layers > Math.Max( record.ArrayLayers, 1 ) - baseLayer )
+			throw new ArgumentOutOfRangeException( nameof( baseLayer ), $"Layers {baseLayer} to {(long)baseLayer + layers - 1} of a texture with {record.ArrayLayers}" );
 	}
 
 	/// <summary>The texture's creation parameters.</summary>

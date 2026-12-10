@@ -41,12 +41,25 @@ public abstract class ResourceLoader
 	/// </summary>
 	public string Path { get; private set; }
 
-	public string RelativePath { get; private set; }
+	/// <summary>
+	/// The path inside the mount, without the "mount://ident/" prefix
+	/// </summary>
+	public string RelativePath
+	{
+		get => field ??= Path[_relativeStart..];
+		private set;
+	}
 
 	/// <summary>
 	/// The filename of the asset, without extension
 	/// </summary>
-	public string Name { get; private set; }
+	public string Name
+	{
+		get => field ??= System.IO.Path.GetFileNameWithoutExtension( Path.AsSpan( _relativeStart ) ).ToString();
+		private set;
+	}
+
+	int _relativeStart;
 
 	/// <summary>
 	/// General tags. Anything you want to do that doesn't fit into the flags.
@@ -100,7 +113,7 @@ public abstract class ResourceLoader
 			return null;
 
 		child.Parent = this;
-		child.Setup( type, $"{RelativePath}/{name}", Mount );
+		child.Setup( type, $"{Path}/{name}", _relativeStart, Mount );
 		return child;
 	}
 
@@ -110,21 +123,26 @@ public abstract class ResourceLoader
 		path = path.Replace( '\\', '/' ).Trim( '/' );
 
 		// Force an engine specific extension, if it isn't already set
-		if ( extensions.TryGetValue( type, out var extension ) && !path.EndsWith( extension, StringComparison.OrdinalIgnoreCase ) )
-			path += extension;
+		if ( !extensions.TryGetValue( type, out var extension ) || path.EndsWith( extension, StringComparison.OrdinalIgnoreCase ) )
+			extension = "";
 
-		Setup( type, path, mount );
+		const string prefix = "mount://";
+		Setup( type, string.Concat( prefix, mount.Ident, "/", path, extension ), prefix.Length + mount.Ident.Length + 1, mount );
 		Mount.RegisterFileInternal( this );
 	}
 
-	void Setup( ResourceType type, string path, BaseGameMount mount )
+	/// <summary>
+	/// Sets the full mount path. <see cref="RelativePath"/> and <see cref="Name"/> are cut from it when first read.
+	/// </summary>
+	void Setup( ResourceType type, string path, int relativeStart, BaseGameMount mount )
 	{
 		Mount = mount;
 		IsShutdown = false;
-		RelativePath = path;
-		Path = $"mount://{Mount.Ident}/{RelativePath}";
+		Path = path;
+		_relativeStart = relativeStart;
+		RelativePath = null;
+		Name = null;
 		Type = type;
-		Name = System.IO.Path.GetFileNameWithoutExtension( path );
 	}
 
 	object _cachedResult;

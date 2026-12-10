@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/traffic_cone/gibs/traffic_cone_gib03.vmdl"
       }
     },
     "HammerAutoPackageReferences": null

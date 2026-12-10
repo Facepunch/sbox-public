@@ -1,4 +1,5 @@
 using Sandbox.UI;
+using System.Text.Json.Nodes;
 
 namespace Sandbox;
 
@@ -14,7 +15,19 @@ public sealed class WorldPanel : Renderer, IRootPanelComponent
 	Sandbox.UI.WorldPanel worldPanel;
 
 	[Property] public float RenderScale { get; set; } = 1.0f;
-	[Property] public bool LookAtCamera { get; set; }
+
+	[Property] public TextRenderer.BillboardMode Billboard { get; set; }
+
+	[Obsolete( "Use Billboard" ), Hide, System.Text.Json.Serialization.JsonIgnore]
+	public bool LookAtCamera { get => Billboard != TextRenderer.BillboardMode.None; set => Billboard = value ? TextRenderer.BillboardMode.Always : TextRenderer.BillboardMode.None; }
+
+	[Expose, JsonUpgrader( typeof( WorldPanel ), 1 )]
+	static void Upgrader_v1( JsonObject obj )
+	{
+		if ( obj["LookAtCamera"]?.GetValue<bool>() == true )
+			obj["Billboard"] = nameof( TextRenderer.BillboardMode.Always );
+	}
+
 	[Property] public Vector2 PanelSize { get; set; } = new Vector2( 512 );
 
 	/// <summary>
@@ -141,11 +154,13 @@ public sealed class WorldPanel : Renderer, IRootPanelComponent
 		var currentRot = WorldRotation;
 		var currentScale = WorldScale;
 
-		if ( LookAtCamera && Scene.Camera is not null )
+		if ( Billboard != TextRenderer.BillboardMode.None && Scene.Camera is not null )
 		{
-			var camPos = Scene.Camera.WorldPosition;
-			var camDelta = camPos - WorldPosition;
-			currentRot = Rotation.LookAt( camDelta, Scene.Camera.WorldRotation.Up );
+			// Align to the camera plane, like sprites, so it doesn't skew off-centre
+			var camRot = Scene.Camera.WorldRotation;
+			currentRot = Billboard == TextRenderer.BillboardMode.YOnly
+				? Rotation.LookAt( Vector3.Up.Cross( camRot.Left ).Normal, Vector3.Up )
+				: Rotation.LookAt( camRot.Backward, camRot.Up );
 		}
 
 		worldPanel.Transform = WorldTransform.WithRotation( currentRot ).WithScale( currentScale * RenderScale );

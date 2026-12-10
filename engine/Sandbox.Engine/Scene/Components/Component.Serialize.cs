@@ -120,6 +120,7 @@ public abstract partial class Component : BytePack.ISerializer
 		}
 
 		DeserializeFlags( node );
+		OnDeserializing( node );
 
 		if ( node.TryGetPropertyValue( JsonKeys.Snapshot, out var snapshotNode ) && this is INetworkSnapshot sw )
 		{

@@ -133,6 +133,7 @@ public sealed class EmitterTool : EntityPlacementTool<EmitterEntity>
 
 		ApplyPhysicsProperties( go );
 
+		SetOwner( go );
 		go.NetworkSpawn( true, null );
 
 		if ( !noWeld )

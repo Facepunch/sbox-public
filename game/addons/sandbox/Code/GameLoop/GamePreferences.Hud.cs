@@ -52,13 +52,6 @@ internal static partial class GamePreferences
 	public static bool DrawInteractionHints { get; set; } = true;
 
 	/// <summary>
-	/// Draws the list of who is talking
-	/// </summary>
-	[ConVar( "sandbox.hud_voices", ConVarFlags.Saved )]
-	[Group( "Interface" )]
-	public static bool DrawVoices { get; set; } = true;
-
-	/// <summary>
 	/// Nameplates show up above player models, so you know who's standing in front of you 
 	/// </summary>
 	[ConVar( "sandbox.hud_nameplates", ConVarFlags.Saved )]
@@ -93,7 +86,6 @@ internal static partial class GamePreferences
 			if ( !DrawNotices ) hidden |= HudElement.Notices;
 			if ( !DrawKillFeed ) hidden |= HudElement.KillFeed;
 			if ( !DrawInteractionHints ) hidden |= HudElement.InteractionHints;
-			if ( !DrawVoices ) hidden |= HudElement.Voices;
 			if ( !DrawNameplates ) hidden |= HudElement.Nameplates;
 			if ( !DrawOwnerLabel ) hidden |= HudElement.OwnerLabel;
 			return hidden;

@@ -66,13 +66,6 @@ public class TextureResourceCompiler : ResourceCompiler
 		else
 			diskFormat = default; // will be calculated after SetTexture
 
-		// PNG format only supports a single mip level
-		bool isPngFormat = diskFormat == VTexWriter.VTEX_Format_t.VTEX_FORMAT_PNG_RGBA8888
-						|| diskFormat == VTexWriter.VTEX_Format_t.VTEX_FORMAT_PNG_DXT5;
-
-		if ( isPngFormat )
-			mipCount = 1;
-
 		if ( width <= 0 || height <= 0 || mipCount <= 0 ) return false;
 
 		// The writer keeps every level until it has encoded them: they're disposed after that, the image with its using
@@ -115,7 +108,7 @@ public class TextureResourceCompiler : ResourceCompiler
 				flags |= VTexWriter.VTEX_Flags_t.VTEX_FLAG_TEXTURE_ARRAY;
 			}
 
-			if ( flagsIn.HasFlag( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_NO_LOD ) || isPngFormat )
+			if ( flagsIn.HasFlag( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_NO_LOD ) )
 			{
 				flags |= VTexWriter.VTEX_Flags_t.VTEX_FLAG_NO_LOD;
 			}
@@ -127,11 +120,10 @@ public class TextureResourceCompiler : ResourceCompiler
 			else
 				writer.CalculateFormat();
 
-			Context.Data.Write( writer.GetData() );
-
 			// Encoding owns only the captured bitmaps. Native compiler writes stay on the caller.
 			var streamingData = await Task.Run( writer.GetStreamingData );
 
+			Context.Data.Write( writer.GetData() );
 			Context.StreamingData.Write( streamingData );
 
 			return true;

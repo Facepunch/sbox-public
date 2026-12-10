@@ -1,4 +1,5 @@
 @import "/styles/_chat.scss";
+@import "/Platform/_platform.scss";
 
 VoiceChatOverlay {
 	position: absolute;
@@ -8,4 +9,48 @@ VoiceChatOverlay {
 	flex-direction: column;
 	pointer-events: none;
 	z-index: -1000;
+
+	// Strips like the text chat's messages beside it, in its type. A row's background darkens from code while they talk
+	VoiceChatRow, VoiceChatPanel .overflow
+	{
+		@include platform-overlay-strip;
+		align-items: center;
+		gap: 8px;
+		padding: 4px 8px;
+		font-family: $platform-font;
+		font-size: 13px;
+		text-shadow: none;
+
+		.icon
+		{
+			font-size: 16px;
+		}
+	}
+
+	VoiceChatRow
+	{
+		.avatar
+		{
+			width: 22px;
+			height: 22px;
+			min-width: 22px;
+			min-height: 22px;
+			box-shadow: none;
+		}
+
+		.name
+		{
+			font-family: $platform-font;
+			font-size: 13px;
+			font-weight: 600;
+			color: $platform-steam-blue;
+			text-shadow: none;
+		}
+	}
+
+	VoiceChatPanel .overflow
+	{
+		font-weight: 500;
+		color: $platform-text;
+	}
 }

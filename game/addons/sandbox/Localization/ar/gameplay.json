@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "إنشاء في العالم",
     "spawner.duplication": "نسخة",
     "save.loading": "جارٍ تحميل الحفظ...",
-    "signal.link": "ربط",
-    "signal.cancel_link": "إلغاء الربط",
     "signal.linked": "تم ربط {source}: {output} بـ {target}: {input}",
     "signal.unlinked": "فُصل {source}: {output} عن {target}: {input}",
     "server.limit.props": "الحد الأقصى لـالمجسمات لكل لاعب",

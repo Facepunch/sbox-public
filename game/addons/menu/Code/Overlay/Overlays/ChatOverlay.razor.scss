@@ -28,8 +28,7 @@ ChatOverlay
 			max-width: 100%;
 			// On its own strip, as far in from its sides as from its top and bottom
 			padding: 4px 8px;
-			background-color: rgba( black, 0.3 );
-			backdrop-filter: blur( 10px );
+			@include platform-overlay-strip;
 		}
 	}
 

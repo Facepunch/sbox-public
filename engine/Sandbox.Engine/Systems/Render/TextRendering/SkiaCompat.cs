@@ -18,7 +18,7 @@ namespace Sandbox
 
 		public static Color FromSk( this in SKColor c )
 		{
-			return new Color( c.Red / 255.0f, c.Green / 255.0f, c.Blue / 255.0f, c.Alpha / 255.0f );
+			return Color.FromBytes( c.Red, c.Green, c.Blue, c.Alpha );
 		}
 
 		public static SKRect ToSk( this in Rect c )

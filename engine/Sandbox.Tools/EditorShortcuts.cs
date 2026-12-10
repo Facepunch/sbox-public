@@ -64,10 +64,7 @@ public static class EditorShortcuts
 	internal static void Register( object obj )
 	{
 		var typeKey = obj.GetType();
-		if ( !Targets.ContainsKey( typeKey ) )
-			Targets[typeKey] = new List<object>();
-
-		Targets[typeKey].Add( obj );
+		Targets.GetOrCreate( typeKey ).Add( obj );
 	}
 
 	internal static void Unregister( object obj )

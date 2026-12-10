@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/bloody_tooth_earrings/bloody_tooth_earrings.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

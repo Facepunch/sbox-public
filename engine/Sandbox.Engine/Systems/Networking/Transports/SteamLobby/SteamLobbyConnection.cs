@@ -49,6 +49,8 @@ internal unsafe class SteamLobbyConnection : Connection, IValid
 		}
 	}
 
+	internal override string RelayRoute => DescribeRelayRoute( SteamNative.NetworkingMessages.GetRelayPOP( Friend.Id, out var remote ), remote );
+
 	internal override void InternalSend( NetPacket packet, NetFlags flags )
 	{
 		Lobby.SendMessage( this, packet, flags );

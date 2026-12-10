@@ -210,7 +210,7 @@ public sealed partial class RenderSystem
 
 		// Inherit main-world ambient and scaled fog.
 		var skyFrame = skybox.frame;
-		skyFrame.Space = new ViewEnvironment.ViewSpace { Lighting = world.Lighting, Scale = sky.Scale, OffsetZ = sky.Origin.z, Fog = fog, FogView = view, FogSun = shadows.Directional, Origin = sky.Origin };
+		skyFrame.Space = new ViewEnvironment.ViewSpace { Lighting = world.Lighting, Scale = sky.Scale, OffsetZ = sky.Origin.z, Fog = fog, FogView = view, Origin = sky.Origin };
 		frame.Skybox = skyFrame;
 		lastDrewSkybox = true;
 	}

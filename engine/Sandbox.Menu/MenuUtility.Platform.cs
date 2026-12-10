@@ -71,9 +71,14 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
-	/// The Workshop item ID the map chooser passes to <see cref="LaunchArguments.Map"/>. Null for a missing item.
+	/// What the map chooser picks for a Workshop map: <c>workshop://{id}</c>. Null for a missing item.
 	/// </summary>
-	public static string LaunchMapOf( Sandbox.Storage.QueryItem map ) => map is { Id: > 0 } ? map.Id.ToString() : null;
+	public static string LaunchMapOf( Sandbox.Storage.QueryItem map ) => map is { Id: > 0 } ? MapTarget( map.Id ) : null;
+
+	/// <summary>
+	/// A Workshop map as the map chooser has it: <c>workshop://{id}</c>.
+	/// </summary>
+	public static string MapTarget( ulong workshopId ) => Sandbox.Storage.GetWorkshopUri( workshopId );
 
 	/// <summary>
 	/// Swaps a map's package ident for the Workshop item ID it's published as. Anything else comes back as it is.
@@ -97,7 +102,7 @@ public static partial class MenuUtility
 	{
 		var reference = await MapReference.ResolveAsync( map );
 		var info = await reference.GetInfoAsync();
-		return (reference.Text, info.Title, info.Thumb, info.Thumbnail);
+		return (reference.Target, info.Title, info.Thumb, info.Thumbnail);
 	}
 
 	/// <summary>

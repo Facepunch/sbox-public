@@ -75,6 +75,70 @@ public class CallbackBatchTest : SceneTest
 	}
 
 	/// <summary>
+	/// What an isolated scope's callbacks start, such as a component enabling another it adds, also runs before the
+	/// scope ends, not when the outer batch does. A ragdoll made while an explosion's OnEnabled runs needs its bodies
+	/// straight away to be posed and pushed.
+	/// </summary>
+	[TestMethod]
+	public void IsolatedFlushesWhatItsCallbacksStart()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		AddsOnEnable added = null;
+
+		using ( CallbackBatch.Batch() )
+		{
+			using ( CallbackBatch.Isolated() )
+			{
+				var go = new GameObject( false, "spawner" );
+				var spawner = go.Components.Create<AddsOnEnable>();
+				go.Enabled = true;
+				added = spawner;
+			}
+
+			Assert.IsTrue( added.Added.IsValid(), "the spawner's OnEnabled ran in the scope" );
+			Assert.AreEqual( 1, added.Added.EnabledCalls, "and so did the OnEnabled of what it added" );
+		}
+
+		Assert.AreEqual( 1, added.Added.EnabledCalls );
+	}
+
+	/// <summary>
+	/// Scopes nested a few deep, as building a ragdoll nests them (its scope, the batch running its callbacks, the
+	/// physics' own scope inside that, and the batch running those), reuse pooled batches instead of making new ones.
+	/// </summary>
+	[TestMethod]
+	public void NestedIsolatedScopesReuseTheirBatches()
+	{
+		static void Nest( int depth )
+		{
+			if ( depth == 0 ) return;
+			using ( CallbackBatch.Isolated() ) Nest( depth - 1 );
+		}
+
+		Nest( 6 );
+
+		var before = System.GC.GetAllocatedBytesForCurrentThread();
+		Nest( 6 );
+		Assert.AreEqual( 0, System.GC.GetAllocatedBytesForCurrentThread() - before );
+	}
+
+	public sealed class AddsOnEnable : Component
+	{
+		public CountsEnables Added;
+
+		protected override void OnEnabled() => Added = GameObject.Components.Create<CountsEnables>();
+	}
+
+	public sealed class CountsEnables : Component
+	{
+		public int EnabledCalls;
+
+		protected override void OnEnabled() => EnabledCalls++;
+	}
+
+	/// <summary>
 	/// A nested batch doesn't flush on its own dispose - everything flushes when the
 	/// outermost batch completes.
 	/// </summary>

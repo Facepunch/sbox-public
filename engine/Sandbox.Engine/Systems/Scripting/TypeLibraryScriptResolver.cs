@@ -42,8 +42,10 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 	public void GetBaseMembers( Type type, List<MemberInfo> members )
 	{
 		var description = library.GetType( type );
-		if ( description is null && !IsIncoming( type ) )
+		if ( (description is null && !IsIncoming( type )) || !IsDerivable( type ) )
 			return;
+
+		var start = members.Count;
 
 		members.AddRange( GetGeneratedBaseMethods( type ) );
 
@@ -60,6 +62,7 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 			|| member is PropertyInfo property
 				&& (property.GetMethod?.IsFamily == true || property.SetMethod?.IsFamily == true)
 				&& property.GetMethod?.IsPublic != true && property.SetMethod?.IsPublic != true ) );
+		RemoveDenied( members, start );
 	}
 
 	/// <summary>
@@ -110,7 +113,7 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 		return IsNetworkingAttribute( type ) || IsHardBlocked( type ) ? null : RedirectFrameworkType( type );
 	}
 
-	// Match the addon compiler when scripts construct a reader from a stream.
+	// Match the addon compiler when scripts construct a reader or a compression stream.
 	private static Type RedirectFrameworkType( Type type )
 	{
 		if ( type == typeof( System.IO.BinaryReader ) )
@@ -121,6 +124,21 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 		if ( type == typeof( System.IO.StreamReader ) )
 		{
 			return typeof( SafeStreamReader );
+		}
+
+		if ( type == typeof( System.IO.Compression.GZipStream ) )
+		{
+			return typeof( SafeGZipStream );
+		}
+
+		if ( type == typeof( System.IO.Compression.DeflateStream ) )
+		{
+			return typeof( SafeDeflateStream );
+		}
+
+		if ( type == typeof( System.IO.Compression.ZipArchive ) )
+		{
+			return typeof( SafeZipArchive );
 		}
 
 		return type;
@@ -227,6 +245,7 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 	/// </summary>
 	public void GetMembers( Type type, List<MemberInfo> members )
 	{
+		var start = members.Count;
 		GetGeneratedMembers( type, members );
 		ScriptFrameworkApi.AddMembers( type, members );
 
@@ -308,6 +327,17 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 		if ( !type.IsByRefLike && (IsIncoming( type ) || library.GetType( type ) is not null) )
 		{
 			members.AddRange( type.GetConstructors().Where( IsExposedConstructor ) );
+		}
+
+		RemoveDenied( members, start );
+	}
+
+	private static void RemoveDenied( List<MemberInfo> members, int start )
+	{
+		for ( var i = members.Count - 1; i >= start; i-- )
+		{
+			if ( IsDenied( members[i] ) )
+				members.RemoveAt( i );
 		}
 	}
 
@@ -463,4 +493,14 @@ internal sealed partial class TypeLibraryScriptResolver( TypeLibrary library ) :
 
 	// A catalog type carrying a hard-blocked name must not reach a script, whichever assembly declared it
 	internal static bool IsHardBlocked( Type type ) => type?.FullName is { } name && AccessRules.Instance.IsBlocked( name );
+
+	// Compiled game code can't use these, so neither can a script, whichever catalog approved them
+	internal static bool IsDenied( MemberInfo member ) => member.DeclaringType?.Assembly.IsDynamic == false && AccessRules.Instance.IsDenied( member );
+
+	// The base classes compiled game code may have. Breen has no per-slot override approval, so a class with
+	// a slot compiled code may not override, in a signature a script can declare, isn't derivable at all
+	internal static bool IsDerivable( Type type ) => AccessRules.IsDerivable( type ) && !type
+		.GetMethods( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance )
+		.Any( method => method.IsVirtual && !method.IsFinal && (method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly)
+			&& ScriptSafety.IsScriptSafe( method ) && AccessRules.IsNoOverride( method ) );
 }

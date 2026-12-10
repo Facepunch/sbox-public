@@ -1,11 +1,12 @@
 {
   "guid": "020800f4-0000-0000-90e8-960efc000000",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Ceiling Plaster 03 Damaged",
       "Type": "material",
       "Org": "facepunch",
+      "OrgTitle": null,
       "Ident": "ceilingplaster03",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "materials/sbox/ceiling/ceiling_plaster_03b.vmat"
       }
     },
     "HammerAutoPackageReferences": null

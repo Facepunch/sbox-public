@@ -13,7 +13,9 @@ public partial class Texture
 	/// so the saved texture can be sampled normally.
 	/// </remarks>
 	/// <param name="formatOverride">Optional format override. If null, the format is automatically determined based on texture properties.</param>
-	public byte[] SaveToVtex( ImageFormat? formatOverride = null )
+	public byte[] SaveToVtex( ImageFormat? formatOverride = null ) => SaveToVtex( formatOverride, false ).GetAwaiter().GetResult();
+
+	async Task<byte[]> SaveToVtex( ImageFormat? formatOverride, bool offThread )
 	{
 		var desc = Desc;
 
@@ -25,8 +27,6 @@ public partial class Texture
 		bool isCubemap = desc.m_nFlags.HasFlag( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_CUBE_TEXTURE );
 		bool isVolume = desc.m_nFlags.HasFlag( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_VOLUME_TEXTURE );
 
-		int numFaces = isCubemap ? 6 : 1;
-
 		int width = Desc.m_nWidth;
 		int height = Desc.m_nHeight;
 		int depth = Desc.m_nDepth; // For vtex format, depth is slice count for volumes or 1 for cubemaps
@@ -37,13 +37,6 @@ public partial class Texture
 			diskFormat = VTexWriter.RuntimeToVTEX_Format( formatOverride.Value ) ?? VTexWriter.VTEX_Format_t.VTEX_FORMAT_RGBA8888;
 		else
 			diskFormat = default; // will be calculated after SetTexture
-
-		// PNG format only supports a single mip level
-		bool isPngFormat = diskFormat == VTexWriter.VTEX_Format_t.VTEX_FORMAT_PNG_RGBA8888
-						|| diskFormat == VTexWriter.VTEX_Format_t.VTEX_FORMAT_PNG_DXT5;
-
-		if ( isPngFormat )
-			mipCount = 1;
 
 		var writer = new VTexWriter();
 
@@ -104,7 +97,7 @@ public partial class Texture
 		if ( isVolume )
 			flags |= VTexWriter.VTEX_Flags_t.VTEX_FLAG_VOLUME_TEXTURE;
 
-		if ( desc.m_nFlags.HasFlag( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_NO_LOD ) || isPngFormat )
+		if ( desc.m_nFlags.HasFlag( NativeEngine.RuntimeTextureSpecificationFlags.TSPEC_NO_LOD ) )
 			flags |= VTexWriter.VTEX_Flags_t.VTEX_FLAG_NO_LOD;
 
 		writer.Header.Flags = flags;
@@ -114,21 +107,8 @@ public partial class Texture
 		else
 			writer.CalculateFormat();
 
+		var streamingData = offThread ? await Task.Run( writer.GetStreamingData ).ConfigureAwait( false ) : writer.GetStreamingData();
 		var vtexData = writer.GetData();
-		var streamingData = writer.GetStreamingData();
-
-		// Calculate expected size for validation (cubemaps need size * 6)
-		var outputFormat = VTexWriter.VTEX_FormatToRuntime( writer.Header.Format );
-
-		if ( !VTexWriter.IsCompressedOnDisk( writer.Header.Format ) )
-		{
-			var expectedSize = NativeEngine.ImageLoader.GetMemRequired( width, height, depth, mipCount, outputFormat ) * numFaces;
-
-			if ( streamingData.Length != expectedSize )
-			{
-				Log.Warning( $"SaveToVtex: Size mismatch for {width}x{height}x{depth} {writer.Header.Format}! Got {streamingData.Length} bytes but expected {expectedSize}" );
-			}
-		}
 
 		// Write Source 2 resource container format
 		var resource = new ResourceWriter();
@@ -181,6 +161,6 @@ public partial class Texture
 	public Task<byte[]> SaveToVtexAsync( ImageFormat? format = null )
 	{
 		// The device reads its textures back through its own recording context, on the calling (main) thread
-		return Task.FromResult( SaveToVtex( format ) );
+		return SaveToVtex( format, true );
 	}
 }

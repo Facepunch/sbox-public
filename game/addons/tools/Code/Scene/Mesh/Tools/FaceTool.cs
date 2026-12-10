@@ -304,7 +304,7 @@ public sealed partial class FaceTool( MeshTool tool ) : FaceSelectionTool( tool 
 		if ( SelectByNormal )
 		{
 			mesh.ComputeFaceNormal( targetFace.Handle, out targetNormal );
-			dotThreshold = MathF.Cos( NormalThreshold * MathF.PI / 180f );
+			dotThreshold = MathF.Cos( NormalThreshold.DegreeToRadian() );
 		}
 
 		Material targetMaterial = null;

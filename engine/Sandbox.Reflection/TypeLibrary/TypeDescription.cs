@@ -331,6 +331,10 @@ public sealed class TypeDescription : ISourceLineProvider
 		if ( member.HasAttribute( typeof( ActionGraphIncludeAttribute ) ) )
 			return true;
 
+		// An internal engine type can inherit [Expose] from a public base, but its own plain public members aren't API
+		if ( !isSystemType && IsExposedOnlyByInheritance( member.DeclaringType ) && !IsAnnotated( member ) && !IsOverride( member ) )
+			return library.ShouldExposePrivateMember?.Invoke( member ) ?? false;
+
 		//
 		// Sandbox.* and intrinsic types from System.* - allow public and protected (family)
 		//
@@ -358,6 +362,19 @@ public sealed class TypeDescription : ISourceLineProvider
 
 		return library.ShouldExposePrivateMember?.Invoke( member ) ?? false;
 	}
+
+	static bool IsExposedOnlyByInheritance( Type type ) => !type.IsVisible && !DeclaresExposure( type );
+
+	// Attributes beyond the compiler's and the docs the code generator adds, such as [Property], [Sync] or [Rpc]
+	static bool IsAnnotated( MemberInfo member ) => member.CustomAttributes.Any( x => x.AttributeType.Namespace?.StartsWith( "System" ) != true
+		&& x.AttributeType != typeof( DescriptionAttribute ) && x.AttributeType != typeof( Sandbox.Internal.SourceLocationAttribute ) );
+
+	static bool IsOverride( MemberInfo member ) => (member as MethodInfo ?? (member as PropertyInfo)?.GetMethod ?? (member as PropertyInfo)?.SetMethod) is { } method
+		&& method.GetBaseDefinition().DeclaringType != method.DeclaringType;
+
+	static bool DeclaresExposure( Type type ) => System.Attribute.IsDefined( type, typeof( ExposeAttribute ), false )
+		|| System.Attribute.IsDefined( type, typeof( LibraryAttribute ), false )
+		|| (type.IsNestedPublic && DeclaresExposure( type.DeclaringType ));
 
 	internal static TypeDescription Create( TypeLibrary typeLibrary, Type type, bool dynamicAssembly, TypeDescription target )
 	{
@@ -1172,12 +1189,24 @@ public sealed class TypeDescription : ISourceLineProvider
 			var constraints = param.GetGenericParameterConstraints();
 			foreach ( var constraint in constraints )
 			{
+				// Constraints using the type's own parameters (where T : IFoo<T>) are checked by the runtime below
+				if ( constraint.ContainsGenericParameters )
+					continue;
+
 				if ( !constraint.IsAssignableFrom( arg ) )
 					return null;
 			}
 		}
 
-		return TargetType.MakeGenericType( typeArgs );
+		try
+		{
+			return TargetType.MakeGenericType( typeArgs );
+		}
+		catch ( ArgumentException )
+		{
+			// An argument breaks a constraint
+			return null;
+		}
 	}
 
 

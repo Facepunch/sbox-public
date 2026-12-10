@@ -92,7 +92,7 @@ public sealed partial class BuilderGeometry
 
 	Model Finish( BuilderShapeKey key, bool collision )
 	{
-		var raw = Bounds( triangles );
+		var raw = BBox.FromPoints( triangles );
 		var scale = Vector3.One;
 		var offset = Vector3.Zero;
 
@@ -321,21 +321,6 @@ public sealed partial class BuilderGeometry
 		}
 
 		builder.AddCollisionHull( points );
-	}
-
-	static BBox Bounds( List<Vector3> points )
-	{
-		if ( points.Count == 0 ) return default;
-
-		var mins = points[0];
-		var maxs = points[0];
-		for ( int i = 1; i < points.Count; i++ )
-		{
-			mins = mins.ComponentMin( points[i] );
-			maxs = maxs.ComponentMax( points[i] );
-		}
-
-		return new BBox( mins, maxs );
 	}
 
 	const int FrameStripJoins = (1 << 1) | (1 << 3);
@@ -688,8 +673,8 @@ public sealed partial class BuilderGeometry
 	{
 		var a = (corner - previous).Normal;
 		var b = (next - corner).Normal;
-		var normalA = new Vector2( -a.y, a.x );
-		var normalB = new Vector2( -b.y, b.x );
+		var normalA = a.Perpendicular;
+		var normalB = b.Perpendicular;
 		return corner + (normalA + normalB) * (distance / (1 + Vector2.Dot( normalA, normalB )));
 	}
 

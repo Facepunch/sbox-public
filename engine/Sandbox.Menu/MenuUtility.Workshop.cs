@@ -38,8 +38,8 @@ public static partial class MenuUtility
 	}
 
 	/// <summary>
-	/// Install this package's workshop item and take its meta from it - a game's settings are the ones it ships
-	/// with, not the backend's. <paramref name="progress"/> is told the fraction downloaded as the install progresses.
+	/// Install this package's workshop item and take its meta from it - its players, launch mode and maps are the
+	/// ones it ships with, not the backend's. <paramref name="progress"/> is told the fraction downloaded as the install progresses.
 	/// False if it isn't on the workshop, or couldn't be installed.
 	/// </summary>
 	public static async Task<bool> InstallWorkshopItemAsync( Package package, Action<float> progress = null, CancellationToken token = default )

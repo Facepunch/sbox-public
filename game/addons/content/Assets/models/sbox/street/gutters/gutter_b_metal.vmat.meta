@@ -6,6 +6,7 @@
       "Title": "Gutter B Metal",
       "Type": "material",
       "Org": "local",
+      "OrgTitle": null,
       "Ident": "gutterbmetal",
       "Schema": 0,
       "IncludeSourceFiles": false,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/street/gutters/gutter_b_metal.vmat"
       }
     },
     "HammerAutoPackageReferences": null

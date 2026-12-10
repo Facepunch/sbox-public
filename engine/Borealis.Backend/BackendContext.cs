@@ -543,6 +543,7 @@ internal sealed partial class BackendContext : GpuContext
 		cullDrawer?.Dispose();
 		readyDrawer?.Dispose();
 		cullDrawer = null;
+		readyDrawer = null;
 		skinningDrawer?.Dispose();
 		skinningDrawer = null;
 		dispatchDrawer?.Dispose();
@@ -551,6 +552,10 @@ internal sealed partial class BackendContext : GpuContext
 		residentShader = null;
 		plannedLayouts.Clear();
 		session = null;
+
+		// Its slot in every material object goes back to the cache; recording again takes a new one
+		if ( passResolver is not null ) device.MaterialCache.ReleaseSlot( passResolver.Slot );
+		passResolver = null;
 	}
 
 	//

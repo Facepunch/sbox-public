@@ -67,8 +67,7 @@ public partial class Panel
 
 		var rect = Box.Rect;
 
-		if ( pos.x < rect.Left || pos.x > rect.Right ) return false;
-		if ( pos.y < rect.Top || pos.y > rect.Bottom ) return false;
+		if ( !rect.IsInside( pos ) ) return false;
 
 		var s = ComputedStyle;
 		if ( s == null ) return false;

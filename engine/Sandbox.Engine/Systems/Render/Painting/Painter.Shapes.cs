@@ -145,22 +145,15 @@ public readonly ref partial struct Painter
 			counts[i] = sizes[i].x <= 0 ? 1 : CurveSegments( MathF.Max( sizes[i].x, sizes[i].y ), 90 ) + 1;
 			count += counts[i];
 		}
-		var rented = ArrayPool<Vector2>.Shared.Rent( count );
-		try
+		using var pointBuffer = new PooledSpan<Vector2>( count );
+		var points = pointBuffer.Span;
+		int offset = 0;
+		for ( int i = 0; i < 4; i++ )
 		{
-			var points = rented.AsSpan( 0, count );
-			int offset = 0;
-			for ( int i = 0; i < 4; i++ )
-			{
-				SampleArc( points.Slice( offset, counts[i] ), centers[i], sizes[i], 180 + i * 90, 90 );
-				offset += counts[i];
-			}
-			Path.DrawPolyline( ActiveContext, points, stroke, closed: true );
+			SampleArc( points.Slice( offset, counts[i] ), centers[i], sizes[i], 180 + i * 90, 90 );
+			offset += counts[i];
 		}
-		finally
-		{
-			ArrayPool<Vector2>.Shared.Return( rented );
-		}
+		Path.DrawPolyline( ActiveContext, points, stroke, closed: true );
 	}
 
 	/// <summary>
@@ -185,17 +178,10 @@ public readonly ref partial struct Painter
 		FillEllipse( rect, Fill );
 		if ( !HasStroke( Stroke ) ) return;
 		int count = CurveSegments( MathF.Max( radius.x, radius.y ), 360 );
-		var rented = ArrayPool<Vector2>.Shared.Rent( count );
-		try
-		{
-			var points = rented.AsSpan( 0, count );
-			SampleArc( points, rect.Center, radius, 0, 360, true );
-			Path.DrawPolyline( ActiveContext, points, Stroke, closed: true );
-		}
-		finally
-		{
-			ArrayPool<Vector2>.Shared.Return( rented );
-		}
+		using var pointBuffer = new PooledSpan<Vector2>( count );
+		var points = pointBuffer.Span;
+		SampleArc( points, rect.Center, radius, 0, 360, true );
+		Path.DrawPolyline( ActiveContext, points, Stroke, closed: true );
 	}
 
 	/// <summary>
@@ -259,21 +245,14 @@ public readonly ref partial struct Painter
 		}
 
 		int count = CurveSegments( outerRadius, sweepAngle ) + 1;
-		var rented = ArrayPool<Vector2>.Shared.Rent( count * 2 );
-		try
-		{
-			// Trace the outside forward and the inside backward to form one closed band contour.
-			// Polygon applies fill and stroke alignment to the sector, including its radial edges.
-			var points = rented.AsSpan( 0, count * 2 );
-			startAngle %= 360;
-			SampleArc( points[..count], center, new Vector2( outerRadius ), startAngle, sweepAngle );
-			SampleArc( points[count..], center, new Vector2( innerRadius ), startAngle + sweepAngle, -sweepAngle );
-			Polygon( points );
-		}
-		finally
-		{
-			ArrayPool<Vector2>.Shared.Return( rented );
-		}
+		// Trace the outside forward and the inside backward to form one closed band contour.
+		// Polygon applies fill and stroke alignment to the sector, including its radial edges.
+		using var pointBuffer = new PooledSpan<Vector2>( count * 2 );
+		var points = pointBuffer.Span;
+		startAngle %= 360;
+		SampleArc( points[..count], center, new Vector2( outerRadius ), startAngle, sweepAngle );
+		SampleArc( points[count..], center, new Vector2( innerRadius ), startAngle + sweepAngle, -sweepAngle );
+		Polygon( points );
 	}
 
 	/// <summary>
@@ -297,18 +276,11 @@ public readonly ref partial struct Painter
 			return;
 		}
 		int count = CurveSegments( radius, sweepAngle ) + 2;
-		var rented = ArrayPool<Vector2>.Shared.Rent( count );
-		try
-		{
-			var points = rented.AsSpan( 0, count );
-			points[0] = center;
-			SampleArc( points[1..], center, new Vector2( radius ), startAngle, sweepAngle );
-			Polygon( points );
-		}
-		finally
-		{
-			ArrayPool<Vector2>.Shared.Return( rented );
-		}
+		using var pointBuffer = new PooledSpan<Vector2>( count );
+		var points = pointBuffer.Span;
+		points[0] = center;
+		SampleArc( points[1..], center, new Vector2( radius ), startAngle, sweepAngle );
+		Polygon( points );
 	}
 
 	/// <summary>
@@ -409,22 +381,15 @@ public readonly ref partial struct Painter
 			|| !float.IsFinite( spikeLength ) || spikeLength < 0 || !float.IsFinite( outerRadius )
 			|| !float.IsFinite( rotation ) || points < 3 || points > 4096 ) return;
 		int count = points * 2;
-		var rented = ArrayPool<Vector2>.Shared.Rent( count );
-		try
+		using var vertexBuffer = new PooledSpan<Vector2>( count );
+		var vertices = vertexBuffer.Span;
+		float start = (rotation % 360) * MathF.PI / 180;
+		for ( int i = 0; i < count; i++ )
 		{
-			var vertices = rented.AsSpan( 0, count );
-			float start = (rotation % 360) * MathF.PI / 180;
-			for ( int i = 0; i < count; i++ )
-			{
-				float angle = start + i * MathF.Tau / count;
-				vertices[i] = center + new Vector2( MathF.Cos( angle ), MathF.Sin( angle ) ) * (i % 2 == 0 ? outerRadius : bodyRadius);
-			}
-			Polygon( vertices );
+			float angle = start + i * MathF.Tau / count;
+			vertices[i] = center + new Vector2( MathF.Cos( angle ), MathF.Sin( angle ) ) * (i % 2 == 0 ? outerRadius : bodyRadius);
 		}
-		finally
-		{
-			ArrayPool<Vector2>.Shared.Return( rented );
-		}
+		Polygon( vertices );
 	}
 
 	/// <summary>

@@ -63,7 +63,10 @@ public partial class Texture
 	/// </summary>
 	public unsafe void Update( Bitmap source )
 	{
-		UpdateInternal( source.GetBuffer(), 0, 0, 0, source.Width, source.Height, 1 );
+		lock ( source.Sync )
+		{
+			UpdateInternal( source.GetBuffer(), 0, 0, 0, source.Width, source.Height, 1 );
+		}
 	}
 
 	/// <summary>

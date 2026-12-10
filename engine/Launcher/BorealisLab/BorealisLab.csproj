@@ -7,7 +7,7 @@
 	-->
 
 	<PropertyGroup>
-		<TargetFramework>net10.0</TargetFramework>
+		<TargetFramework>net11.0</TargetFramework>
 		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 		<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -16,7 +16,7 @@
 		<CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
 		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 		<NoWarn>1701;1702;1591;NETSDK1138</NoWarn>
-		<LangVersion>14</LangVersion>
+		<LangVersion>15</LangVersion>
 		<OutputPath>..\..\..\game\bin\managed</OutputPath>
 		<OutputType>Exe</OutputType>
 		<DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>

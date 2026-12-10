@@ -27,7 +27,7 @@ public partial class DuplicatorTool
 					var world = dest.ToWorld( new Transform( pos, rot ) );
 
 					var go = new GameObject( false );
-					go.Deserialize( obj, new GameObject.DeserializeOptions { TransformOverride = world } );
+					go.Deserialize( obj, new GameObject.DeserializeOptions { TransformOverride = world, DisableScripts = true } );
 					go.NetworkSpawn( true, null );
 
 					go.Parent = root;

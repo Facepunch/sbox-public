@@ -65,6 +65,29 @@ public sealed class HullCollider : Collider
 
 	private PhysicsShape Shape;
 
+	// The model's hull these points came from, already built: used instead of building a hull from them again,
+	// unless the points are changed or scaled
+	PhysicsGroupDescription.BodyPart.HullPart _modelHull;
+	Vector3[] _modelHullPoints;
+
+	/// <summary>
+	/// Takes a model's hull part as this collider's points, and keeps the part to make the shape from.
+	/// </summary>
+	internal void SetModelHull( PhysicsGroupDescription.BodyPart.HullPart hull )
+	{
+		_modelHull = hull;
+		_modelHullPoints = hull.GetPoints().ToArray();
+		Type = PrimitiveType.Points;
+		Points = [.. _modelHullPoints];
+	}
+
+	/// <summary>Whether the shape was made from the model's own hull rather than built from <see cref="Points"/>.</summary>
+	internal bool BuiltFromModelHull { get; private set; }
+
+	PhysicsGroupDescription.BodyPart.HullPart ModelHull( Vector3 scale ) =>
+		_modelHull is not null && _modelHull.hull.IsValid && scale.AlmostEqual( Vector3.One )
+		&& Points is not null && CollectionsMarshal.AsSpan( Points ).SequenceEqual( _modelHullPoints ) ? _modelHull : null;
+
 	protected override void DrawGizmos()
 	{
 		if ( !Gizmo.IsSelected && !Gizmo.IsHovered )
@@ -161,6 +184,7 @@ public sealed class HullCollider : Collider
 		else if ( Type == PrimitiveType.Points )
 		{
 			Shape.UpdateHull( local.Position, local.Rotation, Points.Select( x => x * world.Scale ).ToArray() );
+			BuiltFromModelHull = false;
 		}
 
 		CalculateLocalBounds();
@@ -194,9 +218,15 @@ public sealed class HullCollider : Collider
 			var vertices = GetVertices( Height, Radius, Radius, Slices, Center, scale );
 			Shape = body.AddHullShape( local.Position, local.Rotation, vertices );
 		}
+		else if ( Type == PrimitiveType.Points && ModelHull( scale ) is { } hull )
+		{
+			Shape = body.AddShape( hull, local.WithScale( 1 ) );
+			BuiltFromModelHull = true;
+		}
 		else if ( Type == PrimitiveType.Points )
 		{
 			Shape = body.AddHullShape( local.Position, local.Rotation, Points.Select( x => x * scale ).ToArray() );
+			BuiltFromModelHull = false;
 		}
 		else
 		{

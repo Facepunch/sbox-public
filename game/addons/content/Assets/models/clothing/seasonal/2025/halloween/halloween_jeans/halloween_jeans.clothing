@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Halloween Jeans 2025",
+  "Subtitle": null,
+  "Category": "Jeans",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/seasonal/2025/halloween/halloween_jeans/halloween_jeans_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/seasonal/2025/halloween/halloween_jeans/halloween_jeans_male.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Groin, LeftThigh, RightThigh, LeftKnee, RightKnee, LeftShin, RightShin",
+  "SlotsOver": 0,
+  "HideBody": "Legs",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 852862,
+  "Icon": {
+    "Path": "models/clothing/seasonal/2025/halloween/halloween_jeans/halloween_jeans.clothing.vtex",
+    "Mode": "Chest",
+    "PositionOffset": "-79.6,0,-27"
+  },
+  "__references": [],
+  "__version": 0
+}

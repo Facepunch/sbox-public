@@ -63,7 +63,7 @@ partial class SkinnedModelRenderer
 			// worker that owns them, and keep the native pool available for larger rigs.
 			const int smallRigLimit = 32;
 			var useThreadPool = physics.Parts.Count > smallRigLimit || physics.Joints.Count > smallRigLimit;
-			_physicsWorld = new PhysicsWorld( new PhysicsWorld3d( useThreadPool ) )
+			_physicsWorld = new PhysicsWorld( new PhysicsWorld3d( useThreadPool ) { AnyThread = true } )
 			{
 				SleepingEnabled = true,
 				SimulationMode = PhysicsSimulationMode.Discrete,

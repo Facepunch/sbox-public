@@ -114,11 +114,42 @@ public abstract partial class Connection
 		DeliverDecoded( _chunkBuffer.AsSpan( 0, assembledLength ), handler );
 	}
 
+	// The RPC being received, for its handler to count by method. Main thread, like dispatch
+	static (int Wire, int Decoded) _receivedRpc;
+
+	/// <summary>
+	/// The compressed and decoded size of the RPC being received, once: zero for one that didn't come straight off the wire.
+	/// </summary>
+	internal static (int Wire, int Decoded) TakeReceivedRpc()
+	{
+		var sizes = _receivedRpc;
+		_receivedRpc = default;
+		return sizes;
+	}
+
 	private void DeliverDecoded( ReadOnlySpan<byte> encoded, NetworkSystem.MessageHandler handler )
 	{
 		var payload = Decode( encoded );
+
+		// Compressed size by message. An RPC's is counted by method as it's handled, see TakeReceivedRpc
+		if ( payload.Length > 0 && (Profiler.RecordsNetwork || NetworkDebugSystem.Collects) )
+		{
+			if ( (InternalMessageType)payload[0] == InternalMessageType.Rpc )
+				_receivedRpc = (encoded.Length, payload.Length);
+			else
+				NetworkDebugSystem.TrackWire( Networking.GetMessageCategory( payload ), encoded.Length, decoded: payload.Length );
+		}
+
 		using var stream = ByteStream.CreateReader( payload );
-		handler( new NetworkSystem.NetworkMessage { Source = this, Data = stream } );
+		try
+		{
+			handler( new NetworkSystem.NetworkMessage { Source = this, Data = stream } );
+		}
+		finally
+		{
+			// Unless its handler took it: an RPC held while joining or dropped mustn't leave it for one handled later
+			_receivedRpc = default;
+		}
 		MessagesRecieved++;
 	}
 }

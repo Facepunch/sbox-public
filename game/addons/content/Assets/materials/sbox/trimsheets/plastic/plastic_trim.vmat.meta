@@ -1,11 +1,12 @@
 {
   "guid": "c005de0a-aa8f-424b-896d-cbe00bf4c7fb",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "Plastic Trim",
       "Type": "material",
       "Org": "facepunch",
+      "OrgTitle": null,
       "Ident": "plastic_trim",
       "Schema": 0,
       "IncludeSourceFiles": true,
@@ -19,7 +20,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "materials/sbox/trimsheets/plastic/plastic_trim.vmat"
       }
     },
     "HammerAutoPackageReferences": null

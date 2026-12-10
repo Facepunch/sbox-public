@@ -20,7 +20,7 @@ public sealed partial class GameManager : Component.IDamageable.IEvents
 		if ( !((Target)e.Victim).IsNpc )
 			return;
 
-		e.Instigator = DamageBlame.Find( e.DamageInfo )?.GameObject ?? e.Instigator;
+		e.Instigator = DamageBlame.Find( e.DamageInfo, e.Victim )?.GameObject ?? e.Instigator;
 
 		if ( e.DamageInfo.Tags.Contains( DamageTags.Headshot ) )
 			e.AcceptedDamage *= 2f;
@@ -86,19 +86,18 @@ public sealed partial class GameManager : Component.IDamageable.IEvents
 	/// </summary>
 	static void SetUpNpcCorpse( BaseNpc npc, GameObject ragdoll, DamageInfo damage )
 	{
-		var physics = ragdoll.GetComponent<ModelPhysics>();
+		// The NPC's own object can be the ragdoll, ragdolled on the object with its model
+		var physics = ragdoll.GetComponentInChildren<ModelPhysics>();
 		// The host applies NPC corpse motion once, before the physics state is replicated.
-		RagdollPush.FromDamage( damage, npc.GameObject, 500, 1500 ).ApplyTo( physics );
+		RagdollPush.FromDamage( damage, npc.GameObject ).ApplyTo( physics );
 
 		ragdoll.Tags.Add( "removable" );
 
 		if ( npc.Components.TryGet<Ownable>( out var ownable ) )
 			Ownable.Set( ragdoll, ownable.Owner );
 
-		ragdoll.Network.Refresh();
-
-		// any of its components can run the timer
-		if ( !ServerSettings.KeepNpcCorpses && ragdoll.GetComponent<Component>() is { } timer )
+		// The ragdoll's physics runs the timer: it stays, what made the object an NPC is about to go
+		if ( !ServerSettings.KeepNpcCorpses && (physics ?? ragdoll.GetComponent<Component>()) is { } timer )
 			timer.Invoke( NpcCorpseLifetime, ragdoll.Destroy );
 	}
 

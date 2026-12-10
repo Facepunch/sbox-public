@@ -1,7 +1,7 @@
 {
   "guid": "102eecd8-00fc-0000-b400-000000000000",
   "publish": {
-    "Enabled": true,
+    "Enabled": false,
     "ProjectConfig": {
       "Title": "ViewModel USP",
       "Type": "model",
@@ -20,11 +20,9 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/usp/v_usp.vmdl",
         "Summary": "",
         "Description": "",
         "Public": true,
-        "ParentPackage": "facepunch.sandbox",
         "AssetLicense": "CC0"
       }
     },

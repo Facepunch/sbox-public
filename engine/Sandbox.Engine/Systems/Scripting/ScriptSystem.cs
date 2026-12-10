@@ -87,15 +87,18 @@ public sealed partial class ScriptSystem
 			DefaultNamespaces = ["Sandbox"],
 			CacheCapacity = CacheCapacity,
 			GlobalStaticTypes = [typeof( Internal.GlobalGameNamespace )],
+			PrimitiveMemberFilter = member => !TypeLibraryScriptResolver.IsDenied( member ),
 			ExtensionTypes =
 			[
 				typeof( SandboxSystemExtensions ),
 				typeof( Enumerable ),
+				typeof( Internal.Scripting.ScriptLinqExtensions ),
 				typeof( MathX ),
 				typeof( SandboxGameExtensions ),
 				typeof( System.Collections.Generic.CollectionExtensions ),
 				typeof( MemoryExtensions ),
 				typeof( System.Net.Http.Json.HttpContentJsonExtensions ),
+				typeof( Internal.ScriptZipExtensions ),
 				typeof( System.Text.Json.JsonSerializer ),
 			]
 		} );
@@ -112,8 +115,8 @@ public sealed partial class ScriptSystem
 			ReuseUnchangedAssembly = true,
 			AllowAdditionalAssemblies = true,
 			CanReuseAssembly = CanReuseAssembly,
-			DeclarationAttributes = DeclarationAttributes,
-			DeclarationAttributesKey = declaration => DeclarationAttributesKey( declaration ),
+			SourceLocationAttribute = SourceLocationConstructor,
+			XmlSummaryAttribute = DescriptionConstructor,
 			FieldInitializerAttribute = typeof( Upgraders.InitializedByAttribute ).GetConstructor( [typeof( string )] ),
 			AssemblyChanged = ReplaceAssembly,
 			TypesAdded = AddTypes
@@ -126,7 +129,6 @@ public sealed partial class ScriptSystem
 	{
 		if ( !Module.IsFaulted ) return;
 
-		Module.StopWarmup();
 		Module.Dispose();
 		Module = CreateModule();
 		// Keep the authored sources and global store. The fresh module needs every named file compiled again.
@@ -153,7 +155,6 @@ public sealed partial class ScriptSystem
 		}
 		_fileLoadError = null;
 		RecoverFaultedModule();
-		Module.StopWarmup();
 		Module.SetStartupStore( "local", new() );
 		var result = Module.Execute( source, filePath );
 		_restoreOnTick = Module.IsFaulted;
@@ -324,7 +325,6 @@ public sealed partial class ScriptSystem
 			return;
 		}
 		DetachNetworkFiles();
-		Module.StopWarmup();
 		Module.Dispose();
 		UnregisterAssembly();
 		_libraries.Clear();

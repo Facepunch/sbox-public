@@ -593,7 +593,7 @@ public static class PlatformMenu
 
 	/// <summary>
 	/// Loaded onto its own menu scene. The load leaves whatever's running itself, before it starts - not closed first,
-	/// which tears down a tick later and can reset everything under the load.
+	/// which tears down a tick later and can reset everything under the load. One that can't be loaded goes back to Sandbox.
 	/// </summary>
 	static async Task OpenOwnMenu( Package package )
 	{
@@ -603,8 +603,15 @@ public static class PlatformMenu
 		// A notice stays up, such as why a join at launch failed
 		ModalSystem.Instance?.CloseAll( false, keepNotice: true );
 
-		if ( !await MenuUtility.OpenGameMenu( package.FullIdent ) ) return;
-		await WaitUntil( () => !LoadingScreen.IsVisible );
+		if ( await MenuUtility.OpenGameMenu( package.FullIdent ) )
+		{
+			await WaitUntil( () => !LoadingScreen.IsVisible );
+			return;
+		}
+
+		// Couldn't load it - not a join that took over, and not Sandbox's own, or we'd go round again
+		if ( !MenuUtility.IsJoining && package.FullIdent != MenuUtility.DefaultGameIdent )
+			await SwitchDefault();
 	}
 
 	/// <summary>

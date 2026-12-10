@@ -586,13 +586,14 @@ public partial class GameObject
 	}
 
 	private static readonly DeserializeOptions _networkRefreshDeserializeOptions = new() { IsRefreshing = true, IsNetworkRefresh = true, ClearAbsentFields = true };
+	private static readonly DeserializeOptions _hostNetworkRefreshDeserializeOptions = new() { IsRefreshing = true, IsNetworkRefresh = true, ClearAbsentFields = true, FromHost = true };
 
 	/// <summary>
 	/// Update hierarchy from a network refresh.
 	/// </summary>
-	internal void NetworkRefresh( JsonObject jso )
+	internal void NetworkRefresh( JsonObject jso, bool fromHost )
 	{
-		Deserialize( jso, _networkRefreshDeserializeOptions );
+		Deserialize( jso, fromHost ? _hostNetworkRefreshDeserializeOptions : _networkRefreshDeserializeOptions );
 	}
 
 	/// <summary>

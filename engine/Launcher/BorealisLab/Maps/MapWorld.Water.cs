@@ -19,7 +19,7 @@ namespace Sandbox.BorealisLab.Maps;
 /// with the material's water shader and the attributes the component sets: the surface frame, waves, the clipmap, the sky
 /// it reflects. Its refraction is a view of the world below the surface (an oblique projection clips and culls what's
 /// above), without the water, through the material's water fog, rendered
-/// before the frame while the water is in view (<c>WaterBody.AddRefractionCapture</c>). Prefab instance patches,
+/// before the frame while the water is in view (<c>WaterBody.RefractionCapture</c>). Prefab instance patches,
 /// caustics, overlays and the underwater effects aren't applied.
 /// </summary>
 internal sealed partial class MapWorld
@@ -243,19 +243,16 @@ internal sealed partial class MapWorld
 			var depth = Vector( "WaterFogDepthRange" );
 			float end = float.IsFinite( depth.y ) ? MathF.Max( depth.y, 0 ) : 0;
 			float start = float.IsFinite( depth.x ) ? Math.Clamp( depth.x, 0, end ) : 0;
-			float attenuation = Value( "WaterFogDistance", 0 ) != 0 ? Math.Clamp( Value( "WaterFogAttenuationDistance", 0 ), 0, 4096 ) : 0;
-			if ( end <= 0 && attenuation <= 0 ) return null;
+			if ( end <= 0 ) return null;
 
 			var c = Vector( "WaterFogColor" );
 			var color = float.IsFinite( c.x + c.y + c.z ) ? new Color( c.x, c.y, c.z, 1 ) : Color.Black;
 			return new FogSettings
 			{
-				Mode = FogMode.Exponential,
 				Color = color,
-				DistanceEnabled = attenuation > 0,
-				AttenuationDistance = attenuation,
+				DistanceEnabled = false,
 				SunLightingEnabled = false,
-				HeightEnabled = end > 0,
+				HeightEnabled = true,
 				BaseHeight = origin.z - end,
 				HeightFalloff = end - start,
 				HeightExponent = Math.Clamp( Value( "WaterFogDepthCurve", 0.5f ), 0.1f, 4 ),
@@ -378,7 +375,7 @@ internal sealed partial class MapWorld
 		}
 
 		/// <summary>
-		/// <c>WaterBody.AddRefractionCapture</c>: the world below the surface without the water, from the view's camera, through
+		/// <c>WaterBody.RefractionCapture</c>: the world below the surface without the water, from the view's camera, through
 		/// the material's water fog (cleared to its colour), into a full size float target the surface samples. A material
 		/// that covers what's behind it (opacity 1) needs none.
 		/// </summary>

@@ -327,11 +327,17 @@ public partial class TextEntry : BaseControl
 		var accepted = new System.Text.StringBuilder();
 		foreach ( var rune in (text ?? "").EnumerateRunes() )
 		{
-			var character = rune.ToString();
-			if ( character.Length == 1 ? !CanEnterCharacter( character[0] ) : !CanEnterPair( character ) ) continue;
-			if ( Numeric && !CanEnterNumericCharacter( character[0], context ) ) continue;
+			if ( !rune.IsBmp )
+			{
+				if ( CanEnterPair( rune.ToString() ) ) accepted.Append( rune );
+				continue;
+			}
+
+			var character = (char)rune.Value;
+			if ( !CanEnterCharacter( character ) ) continue;
+			if ( Numeric && !CanEnterNumericCharacter( character, context ) ) continue;
 			accepted.Append( character );
-			if ( Numeric && !char.IsDigit( character[0] ) ) context += character;
+			if ( Numeric && !char.IsDigit( character ) ) context += character;
 		}
 
 		var insertion = accepted.ToString();
@@ -882,10 +888,7 @@ public partial class TextEntry : BaseControl
 			// to the edge rather than hanging outside the box
 			var visible = Box.RectInner;
 
-			caret.Left = MathF.Max( caret.Left, visible.Left );
-			caret.Top = MathF.Max( caret.Top, visible.Top );
-			caret.Right = MathF.Min( caret.Right, visible.Right );
-			caret.Bottom = MathF.Min( caret.Bottom, visible.Bottom );
+			caret = Rect.Intersect( caret, visible );
 
 			if ( caret.Width > 0 && caret.Height > 0 )
 			{

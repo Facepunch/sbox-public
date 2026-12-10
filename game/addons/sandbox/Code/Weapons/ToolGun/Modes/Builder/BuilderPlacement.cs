@@ -26,7 +26,7 @@ public readonly record struct BuilderPlane( Vector3 Origin, Vector3 Right, Vecto
 
 	float SnapAxis( float value, float grid, float min, float max )
 	{
-		var snapped = BuilderPlacement.Snap( value, grid );
+		var snapped = value.SnapToGrid( grid );
 		if ( !HasFace ) return snapped;
 
 		var middle = (min + max) * 0.5f;
@@ -64,8 +64,6 @@ public static class BuilderPlacement
 
 	public static int ClampGrid( int grid ) => Math.Clamp( grid / GridStep * GridStep, MinGrid, MaxGrid );
 
-	public static float Snap( float value, float grid ) => grid * MathF.Round( value / grid );
-
 	/// <summary>
 	/// The corner of a footprint from <paramref name="start"/> towards <paramref name="aim"/> whose sides keep the
 	/// <paramref name="ratio"/> (plane right : forward). The shorter side is a whole number of grid cells (pass 0 for off
@@ -78,7 +76,7 @@ public static class BuilderPlacement
 		var delta = aim - start;
 		var scale = MathF.Max( MathF.Abs( delta.x ) / ratio.x, MathF.Abs( delta.y ) / ratio.y );
 		var shortest = MathF.Min( ratio.x, ratio.y );
-		if ( grid > 0 ) scale = MathF.Max( grid, Snap( scale * shortest, grid ) ) / shortest;
+		if ( grid > 0 ) scale = MathF.Max( grid, (scale * shortest).SnapToGrid( grid ) ) / shortest;
 
 		var side = ratio * scale;
 		return start + new Vector2( delta.x < 0 ? -side.x : side.x, delta.y < 0 ? -side.y : side.y );

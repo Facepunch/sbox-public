@@ -19,7 +19,7 @@ public partial class Package
 		if ( achievements is not null )
 			return achievements;
 
-		achievements = new AchievementCollection( FullIdent );
+		achievements = new AchievementCollection( WorkshopId != 0 ? WorkshopId : GetWorkshopId( FullIdent ) );
 
 		try
 		{

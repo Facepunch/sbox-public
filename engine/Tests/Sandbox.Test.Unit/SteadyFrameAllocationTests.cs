@@ -225,18 +225,17 @@ public class SteadyFrameAllocationTests
 	}
 
 	/// <summary>
-	/// Achievements look up the local player's stats every second without making a key: the same stats for a package's ident
-	/// in any case.
+	/// Achievements look up the local player's stats every second without allocating.
 	/// </summary>
 	[TestMethod]
 	[TestCategory( Allocations.Category )]
 	public void PlayerStatsLookupAllocatesNothing()
 	{
-		var stats = Sandbox.Services.Stats.GetPlayerStats( "zeroalloc.test", 76561197960287930 );
-		Assert.AreSame( stats, Sandbox.Services.Stats.GetPlayerStats( "ZeroAlloc.Test", 76561197960287930 ) );
-		Assert.AreNotSame( stats, Sandbox.Services.Stats.GetPlayerStats( "zeroalloc.test", 76561197960287931 ) );
+		var stats = Sandbox.Services.Stats.GetPlayerStats( 1234UL, 76561197960287930 );
+		Assert.AreSame( stats, Sandbox.Services.Stats.GetPlayerStats( 1234UL, 76561197960287930 ) );
+		Assert.AreNotSame( stats, Sandbox.Services.Stats.GetPlayerStats( 1234UL, 76561197960287931 ) );
 
-		Allocations.AssertSettles( "the player stats lookup", () => Sandbox.Services.Stats.GetPlayerStats( "zeroalloc.test", 76561197960287930 ) );
+		Allocations.AssertSettles( "the player stats lookup", () => Sandbox.Services.Stats.GetPlayerStats( 1234UL, 76561197960287930 ) );
 	}
 
 

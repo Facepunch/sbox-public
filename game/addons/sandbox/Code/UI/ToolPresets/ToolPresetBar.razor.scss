@@ -40,8 +40,9 @@
 				height: $ui-menu-control-height;
 			}
 
-			UIDropdown
+			> DropDown.menu-control
 			{
+				height: $ui-menu-control-height;
 				flex-grow: 1;
 				min-width: 0;
 			}

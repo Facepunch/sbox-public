@@ -4,6 +4,7 @@
 public sealed class ControlSystem : GameObjectSystem<ControlSystem>
 {
 	private readonly List<(Player Player, BaseChair Seat)> _drivers = new();
+	private readonly List<BaseChair> _vacated = new();
 	private readonly HashSet<GameObject> _driven = new();
 	private readonly LinkedGameObjectBuilder _linked = new() { ComponentSnapshot = new() };
 
@@ -26,6 +27,7 @@ public sealed class ControlSystem : GameObjectSystem<ControlSystem>
 			if ( _drivers[i].Seat == seat ) return;
 
 			// A callback can eject a later driver. Clear their slot without moving anyone else's turn.
+			if ( _drivers[i].Seat is not null ) _vacated.Add( _drivers[i].Seat );
 			_drivers[i] = default;
 			break;
 		}
@@ -37,7 +39,13 @@ public sealed class ControlSystem : GameObjectSystem<ControlSystem>
 	private void OnTick()
 	{
 		_drivers.RemoveAll( static driver => driver.Player is null );
-		if ( _drivers.Count == 0 || !Networking.IsHost || Scene != Game.ActiveScene ) return;
+		if ( !Networking.IsHost || Scene != Game.ActiveScene )
+		{
+			_vacated.Clear();
+			return;
+		}
+
+		if ( _drivers.Count == 0 && _vacated.Count == 0 ) return;
 
 		try
 		{
@@ -48,11 +56,48 @@ public sealed class ControlSystem : GameObjectSystem<ControlSystem>
 				var (player, seat) = _drivers[i];
 				RunControl( player, seat );
 			}
+
+			// Seats left during a callback are released next tick.
+			count = _vacated.Count;
+			for ( var i = 0; i < count; i++ )
+				ReleaseControl( _vacated[i] );
+
+			_vacated.RemoveRange( 0, count );
 		}
 		finally
 		{
 			_driven.Clear();
 			_linked.Clear();
+		}
+	}
+
+	/// <summary>
+	/// Runs a left seat's controls once with nothing held, so inputs held while getting out don't stay on.
+	/// </summary>
+	private void ReleaseControl( BaseChair seat )
+	{
+		if ( !seat.IsValid() || seat.GameObject.IsDestroyed ) return;
+
+		_linked.Clear();
+		_linked.AddConnected( seat.GameObject );
+
+		// Another driver controls this contraption now, and their input already ran this tick.
+		foreach ( var obj in _linked.Objects )
+		{
+			if ( _driven.Contains( obj ) ) return;
+		}
+
+		foreach ( var obj in _linked.Objects )
+			_driven.Add( obj );
+
+		using var scope = ControlContext.Push( null );
+
+		foreach ( var component in _linked.ComponentSnapshot )
+		{
+			if ( !component.IsValid() || component.GameObject.IsDestroyed ) continue;
+			if ( component is not IPlayerControllable controllable ) continue;
+
+			controllable.OnControl();
 		}
 	}
 

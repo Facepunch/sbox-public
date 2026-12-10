@@ -608,7 +608,7 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 		base.OnDisabledInternal();
 
 		// Dispose collision events last to hold onto touching for as long as possible.
-		if ( GameObject.IsDestroyed )
+		if ( !GameObject.IsDestroyed )
 		{
 			_collisionEvents?.Dispose();
 			_collisionEvents = null;

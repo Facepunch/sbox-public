@@ -141,43 +141,32 @@ public partial class Scene : GameObject
 		_cameraModifierScratch.Clear();
 	}
 
-	List<IRenderThread> renderThreadEventTargets = new(), nextRenderThreadEventTargets = new();
+	List<IRenderThread> renderThreadEventTargets = new();
 
 	/// <summary>
-	/// Screen panels in draw order, captured in PreRender(). Sorted here so the render
+	/// Screen panels in draw order, captured when rendering is prepared. Sorted here so the render
 	/// thread neither walks the object index nor sorts every frame.
 	/// </summary>
 	internal List<ScreenPanel> renderScreenPanels = new();
-	List<ScreenPanel> nextScreenPanels = new();
-	bool snapshotsTaken;
 
 	internal void PreRender()
 	{
-		// Snapshot IRenderThread components on the main thread so the render thread
-		// can iterate without racing against concurrent Add/Remove in objectIndex. Into the next frame's lists: the render
-		// thread may be drawing the last frame from the others, which the extract swaps for these (TakeRenderSnapshots)
-		nextRenderThreadEventTargets.Clear();
-		GetAll( nextRenderThreadEventTargets );
-
-		nextScreenPanels.Clear();
-		GetAll( nextScreenPanels );
-		SortScreenPanels( nextScreenPanels );
-		snapshotsTaken = true;
-
 		if ( Profiler.ScopesActive ) TickComponentsProfiled( preRenderComponents, TickPhase.PreRender );
 		else foreach ( var c in preRenderComponents.EnumerateLocked() ) c.OnPreRenderInternal();
 	}
 
 	/// <summary>
-	/// At the frame's render preparation (<see cref="PreCameraRender"/>, on the main thread with nothing drawing): what
-	/// <see cref="PreRender"/> captured becomes what the frame's drawing reads.
+	/// Snapshot the <see cref="IRenderThread"/> components and screen panels the frame's drawing reads, so the render
+	/// thread never walks the object index. Only called on the main thread after the render thread has finished.
 	/// </summary>
-	void TakeRenderSnapshots()
+	void CaptureRenderSnapshots()
 	{
-		if ( !snapshotsTaken ) return;
-		snapshotsTaken = false;
-		(renderThreadEventTargets, nextRenderThreadEventTargets) = (nextRenderThreadEventTargets, renderThreadEventTargets);
-		(renderScreenPanels, nextScreenPanels) = (nextScreenPanels, renderScreenPanels);
+		renderThreadEventTargets.Clear();
+		GetAll( renderThreadEventTargets );
+
+		renderScreenPanels.Clear();
+		GetAll( renderScreenPanels );
+		SortScreenPanels( renderScreenPanels );
 	}
 
 	/// <summary>

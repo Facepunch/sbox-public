@@ -278,11 +278,7 @@ internal class EventSystem : IDisposable
 
 				log.Trace( $" {t} -> {m} - {attr}" );
 
-				if ( !Groups.TryGetValue( attr.EventName, out var group ) )
-				{
-					group = new EventList();
-					Groups.Add( attr.EventName, group );
-				}
+				var group = Groups.GetOrCreate( attr.EventName );
 
 				var eventAction = new EventAction( m )
 				{

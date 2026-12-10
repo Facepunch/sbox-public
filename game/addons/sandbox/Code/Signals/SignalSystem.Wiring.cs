@@ -1,7 +1,7 @@
 internal sealed partial class SignalSystem
 {
 	/// <summary>
-	/// One existing wire touching an object, as listed in the Unlink menu.
+	/// One existing wire between a component output and a component input.
 	/// </summary>
 	internal readonly record struct WireInfo( Component Source, string OutputId, Component Target, string InputId );
 
@@ -95,14 +95,6 @@ internal sealed partial class SignalSystem
 	}
 
 	/// <summary>
-	/// Disconnect one wire, removing the link pair that carries it (if any).
-	/// </summary>
-	internal static void Unlink( WireInfo wire )
-	{
-		UnlinkRpc( wire.Source, wire.OutputId, wire.Target, wire.InputId );
-	}
-
-	/// <summary>
 	/// Clears one socket, including wires whose other end is outside the player's view.
 	/// </summary>
 	[Rpc.Host]
@@ -127,12 +119,6 @@ internal sealed partial class SignalSystem
 					UnlinkOnHost( wire );
 			}
 		}
-	}
-
-	[Rpc.Host]
-	private static void UnlinkRpc( Component source, string outputId, Component target, string inputId )
-	{
-		UnlinkOnHost( new WireInfo( source, outputId, target, inputId ) );
 	}
 
 	private static void UnlinkOnHost( WireInfo wire )

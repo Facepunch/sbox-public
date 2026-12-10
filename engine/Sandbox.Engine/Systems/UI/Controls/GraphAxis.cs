@@ -115,7 +115,7 @@ public class GraphAxis : Panel
 	{
 		get
 		{
-			float angle = LabelRotation * MathF.PI / 180;
+			float angle = LabelRotation.DegreeToRadian();
 			float extent = Horizontal
 				? MathF.Abs( MathF.Sin( angle ) ) * LabelWidth + MathF.Abs( MathF.Cos( angle ) ) * (FontSize + 6)
 				: MathF.Abs( MathF.Cos( angle ) ) * LabelWidth + MathF.Abs( MathF.Sin( angle ) ) * (FontSize + 6);

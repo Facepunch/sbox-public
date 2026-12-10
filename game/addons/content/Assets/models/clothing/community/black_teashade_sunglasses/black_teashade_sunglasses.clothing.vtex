@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/black_teashade_sunglasses/black_teashade_sunglasses.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

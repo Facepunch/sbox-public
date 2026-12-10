@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/seasonal/2026/easter_bunny/easter_bunny_nose/easter_bunny_nose.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

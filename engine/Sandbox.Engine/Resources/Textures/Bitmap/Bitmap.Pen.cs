@@ -21,8 +21,11 @@ public partial class Bitmap
 	/// </summary>
 	public void SetAntialias( bool on )
 	{
-		var pen = GetPen();
-		pen.IsAntialias = on;
+		lock ( Sync )
+		{
+			var pen = GetPen();
+			pen.IsAntialias = on;
+		}
 	}
 
 	/// <summary>
@@ -31,9 +34,12 @@ public partial class Bitmap
 	/// <param name="blendMode">The blend mode to apply.</param>
 	public void SetBlendMode( BlendMode blendMode )
 	{
-		var pen = GetPen();
-		//	pen.BlendMode = blendMode;
-		// TODO
+		lock ( Sync )
+		{
+			var pen = GetPen();
+			//	pen.BlendMode = blendMode;
+			// TODO
+		}
 	}
 
 	/// <summary>
@@ -43,13 +49,16 @@ public partial class Bitmap
 	/// <param name="width">The width of the pen in pixels.</param>
 	public void SetPen( Color color, float width )
 	{
-		var pen = GetPen();
-		pen.Color = color.ToSk();
-		pen.ColorF = color.ToSkF();
-		pen.StrokeWidth = width;
-		pen.Style = SKPaintStyle.Stroke;
-		pen.PathEffect = null;
-		pen.Shader = default;
+		lock ( Sync )
+		{
+			var pen = GetPen();
+			pen.Color = color.ToSk();
+			pen.ColorF = color.ToSkF();
+			pen.StrokeWidth = width;
+			pen.Style = SKPaintStyle.Stroke;
+			pen.PathEffect = null;
+			pen.Shader = default;
+		}
 	}
 
 	/// <summary>
@@ -60,13 +69,16 @@ public partial class Bitmap
 	/// <param name="dashPattern">An array defining the dash pattern (e.g., [10, 5] for 10px dash, 5px gap).</param>
 	public void SetDashedPen( Color color, float width, float[] dashPattern )
 	{
-		var pen = GetPen();
-		pen.Color = color.ToSk();
-		pen.ColorF = color.ToSkF();
-		pen.StrokeWidth = width;
-		pen.Style = SKPaintStyle.Stroke;
-		pen.PathEffect = SKPathEffect.CreateDash( dashPattern, 0 );
-		pen.Shader = default;
+		lock ( Sync )
+		{
+			var pen = GetPen();
+			pen.Color = color.ToSk();
+			pen.ColorF = color.ToSkF();
+			pen.StrokeWidth = width;
+			pen.Style = SKPaintStyle.Stroke;
+			pen.PathEffect = SKPathEffect.CreateDash( dashPattern, 0 );
+			pen.Shader = default;
+		}
 	}
 
 	/// <summary>
@@ -75,12 +87,15 @@ public partial class Bitmap
 	/// <param name="color">The color to fill the shapes with.</param>
 	public void SetFill( Color color )
 	{
-		var pen = GetPen();
-		pen.Color = color.ToSk();
-		pen.ColorF = color.ToSkF();
-		pen.Style = SKPaintStyle.Fill;
-		pen.StrokeWidth = default;
-		pen.Shader = default;
+		lock ( Sync )
+		{
+			var pen = GetPen();
+			pen.Color = color.ToSk();
+			pen.ColorF = color.ToSkF();
+			pen.Style = SKPaintStyle.Fill;
+			pen.StrokeWidth = default;
+			pen.Shader = default;
+		}
 	}
 
 	static readonly float[] gradientPoints = Enumerable.Range( 0, 64 ).Select( x => x / 64.0f ).ToArray();
@@ -93,20 +108,23 @@ public partial class Bitmap
 	/// <param name="gradient">The color of the gradient.</param>
 	public void SetLinearGradient( Vector2 start, Vector2 end, Gradient gradient )
 	{
-		var pen = GetPen();
-		pen.StrokeWidth = default;
+		lock ( Sync )
+		{
+			var pen = GetPen();
+			pen.StrokeWidth = default;
 
-		using var colorSpace = SKColorSpace.CreateSrgbLinear();
+			using var colorSpace = SKColorSpace.CreateSrgbLinear();
 
-		pen.Shader = SKShader.CreateLinearGradient(
-			new SKPoint( start.x, start.y ),
-			new SKPoint( end.x, end.y ),
-			gradientPoints.Select( x => gradient.Evaluate( x ).ToSkF() ).ToArray(),
-			colorSpace,
-			gradientPoints,
-			SKShaderTileMode.Clamp
-		);
-		pen.Style = SKPaintStyle.Fill; // Gradients typically fill shapes
+			pen.Shader = SKShader.CreateLinearGradient(
+				new SKPoint( start.x, start.y ),
+				new SKPoint( end.x, end.y ),
+				gradientPoints.Select( x => gradient.Evaluate( x ).ToSkF() ).ToArray(),
+				colorSpace,
+				gradientPoints,
+				SKShaderTileMode.Clamp
+			);
+			pen.Style = SKPaintStyle.Fill; // Gradients typically fill shapes
+		}
 	}
 
 	/// <summary>
@@ -117,21 +135,24 @@ public partial class Bitmap
 	/// <param name="gradient">The color of the gradient.</param>
 	public void SetRadialGradient( Vector2 center, float radius, Gradient gradient )
 	{
-		var pen = GetPen();
-		pen.StrokeWidth = default;
+		lock ( Sync )
+		{
+			var pen = GetPen();
+			pen.StrokeWidth = default;
 
-		using var colorSpace = SKColorSpace.CreateSrgbLinear();
+			using var colorSpace = SKColorSpace.CreateSrgbLinear();
 
-		pen.Shader = SKShader.CreateRadialGradient(
-			new SKPoint( center.x, center.y ),
-			radius,
-			gradientPoints.Select( x => gradient.Evaluate( x ).ToSkF() ).ToArray(),
-			colorSpace,
-			gradientPoints,
-			SKShaderTileMode.Clamp
-		);
-		pen.IsAntialias = true;
-		pen.Style = SKPaintStyle.Fill; // Gradients typically fill shapes
+			pen.Shader = SKShader.CreateRadialGradient(
+				new SKPoint( center.x, center.y ),
+				radius,
+				gradientPoints.Select( x => gradient.Evaluate( x ).ToSkF() ).ToArray(),
+				colorSpace,
+				gradientPoints,
+				SKShaderTileMode.Clamp
+			);
+			pen.IsAntialias = true;
+			pen.Style = SKPaintStyle.Fill; // Gradients typically fill shapes
+		}
 	}
 
 }

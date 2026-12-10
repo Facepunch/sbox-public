@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Dünyada Oluştur",
     "spawner.duplication": "Kopya",
     "save.loading": "Kayıt Yükleniyor...",
-    "signal.link": "Bağla",
-    "signal.cancel_link": "Bağlamayı İptal Et",
     "signal.linked": "{source}: {output}, {target}: {input} ile bağlandı",
     "signal.unlinked": "{source}: {output}, {target}: {input} bağlantısı kesildi",
     "server.limit.props": "Oyuncu Başına Azami Nesne",

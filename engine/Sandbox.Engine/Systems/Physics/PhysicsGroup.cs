@@ -290,6 +290,7 @@ namespace Sandbox
 			var physicsWorld = native.GetWorld();
 			if ( physicsWorld is null ) return;
 
+			physicsWorld.AssertThread();
 			physicsWorld.native.DestroyAggregateInstance( this );
 		}
 	}

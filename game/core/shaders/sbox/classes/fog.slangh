@@ -23,14 +23,6 @@ static const int FOG_OVERLAY_MULTIPLY = 5;
 /// </summary>
 static const int FOG_OVERLAY_MOD_THEN_ADD = 6;
 
-CreateTextureCubeWithoutSampler( g_fogCubemapTexture ) < Attribute( "CubemapFogTexture" ); SrgbRead( true ); >;
-float3 g_fogCubemapTint < Attribute( "CubemapFogColor" ); Default3( 1.0f, 1.0f, 1.0f ); >;
-
-// The light binner selects the sun after camera fog has been packed.
-float3 FogSunColor < Attribute( "FogSunColor" ); Default3( 0, 0, 0 ); >;
-float3 FogSunDirection < Attribute( "FogSunDirection" ); Default3( 0, 0, 0 ); >;
-
-// Camera fog: FogConstants' block of the view's environment, laid out as Sandbox.Rendering.FogConstants
 #include "sbox/view_environment.slangh"
 
 struct Fog
@@ -85,11 +77,11 @@ struct Fog
 		float3 direction = normalize( mul( float4( ray, 0 ), g_matvCubeFogSkyWsToOs ).xyz );
 
 		float mip = g_flCubeMapSizeLog2 * saturate( 1 - amount * g_flCubeFogBias );
-		float4 texel = g_fogCubemapTexture.SampleLevel( g_sTrilinearClamp, direction, mip );
+		float3 color = g_bCubemapFogEnabled && g_nCubeFogTextureIndex >= 0
+			? Bindless::GetTextureCube( g_nCubeFogTextureIndex ).SampleLevel( g_sTrilinearClamp, direction, mip ).rgb * g_vCubeFogTint
+			: float3( 0, 0, 0 );
 
-		texel.rgb *= g_fogCubemapTint;
-
-		return float4( texel.rgb, saturate( amount ) );
+		return float4( color, saturate( amount ) );
 	}
 
 	/// <summary>
@@ -260,12 +252,12 @@ struct Fog
 			distanceColor = lerp( distanceColor, max( distanceColor * skyColor, float3( 0, 0, 0 ) ), FogSky.x );
 		}
 
-		if ( distanceOpacity > 0 && FogSun.x != 0 )
+		if ( distanceOpacity > 0 && FogSun.x != 0 && g_DirectionalLightEnabled )
 		{
-			float facingSun = clamp( dot( direction, FogSunDirection ), -1, 1 );
+			float facingSun = clamp( dot( direction, -g_DirectionalLightDirection.xyz ), -1, 1 );
 			float lobe = pow( 1 + FogSun.y * ( 1 - facingSun ), -1.5 );
-			float luminance = dot( FogSunColor, float3( 0.2126, 0.7152, 0.0722 ) );
-			float3 sunColor = max( lerp( luminance.xxx, FogSunColor, FogSunSettings.y ), 0 );
+			float luminance = dot( g_DirectionalLightColor.rgb, float3( 0.2126, 0.7152, 0.0722 ) );
+			float3 sunColor = max( lerp( luminance.xxx, g_DirectionalLightColor.rgb, FogSunSettings.y ), 0 );
 			// Smooth both ends of the distance fade independently of fog density.
 			float sunFade = FogSunSettings.z != 0
 				? saturate( ( distance - FogSunSettings.x ) / FogSunSettings.z )

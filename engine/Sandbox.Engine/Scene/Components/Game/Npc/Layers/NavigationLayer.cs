@@ -158,6 +158,7 @@ public partial class NavigationLayer : MovementLayer
 	private float _dropStepTime;
 	private Vector3 _traversalLastPosition;
 	private TimeSince _sinceTraversal = 10;
+	private TimeSince _sinceMoveTo = 10;
 	private TimeUntil _holdMovement;
 	private bool _moveFailed;
 
@@ -569,6 +570,7 @@ public partial class NavigationLayer : MovementLayer
 		}
 
 		Agent.MoveTo( target );
+		_sinceMoveTo = 0;
 
 		// Use the agent's resolved navmesh position so distance checks are accurate
 		if ( Agent.TargetPosition.HasValue )
@@ -706,9 +708,14 @@ public partial class NavigationLayer : MovementLayer
 			if ( distance <= StopDistance )
 				return MovementStatus.Arrived;
 
-			// The agent replans from the link exit, so it isn't navigating for a moment after a link.
+			// Routes are planned in the fixed update, which may not have run since the move was asked for.
+			// The agent also replans from a link exit, so it isn't navigating for a moment after a link.
 			if ( !Agent.IsNavigating )
-				return _sinceTraversal < 0.5f && Agent.TargetPosition.HasValue ? MovementStatus.Moving : MovementStatus.Failed;
+			{
+				var planning = Agent.IsPathPending && _sinceMoveTo < 0.5f;
+				var leftLink = _sinceTraversal < 0.5f && Agent.TargetPosition.HasValue;
+				return planning || leftLink ? MovementStatus.Moving : MovementStatus.Failed;
+			}
 
 			return MovementStatus.Moving;
 		}

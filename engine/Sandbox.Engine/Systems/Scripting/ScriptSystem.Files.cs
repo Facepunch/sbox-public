@@ -170,7 +170,6 @@ public sealed partial class ScriptSystem
 			Breen.PublishedScriptRevision publication = null;
 			if ( changes.Count > 0 )
 			{
-				Module.StopWarmup();
 				Module.SetStartupStore( "local", new() );
 				_publishingGeneratedFiles = true;
 				publication = Module.ApplyBatch( changes );

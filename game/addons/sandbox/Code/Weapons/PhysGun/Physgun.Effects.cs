@@ -381,7 +381,7 @@ public partial class Physgun : ScreenWeapon
 
 		// Fill bar
 		var fillFraction = MathF.Max( _plotValue1, _plotValue2 );
-		var normalized = ((fillFraction - 0.1f) / (0.8f - 0.1f)).Clamp( 0f, 1f );
+		var normalized = fillFraction.LerpInverse( 0.1f, 0.8f );
 		var fillWidth = barW * normalized;
 		if ( fillWidth > 0f )
 		{

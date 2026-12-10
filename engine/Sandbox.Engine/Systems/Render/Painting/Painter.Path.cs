@@ -498,8 +498,8 @@ public readonly ref partial struct Painter
 				return;
 			}
 
-			var n0 = new Vector2( -incoming.y, incoming.x ) * -MathF.Sign( cross );
-			var n1 = new Vector2( -outgoing.y, outgoing.x ) * -MathF.Sign( cross );
+			var n0 = incoming.Perpendicular * -MathF.Sign( cross );
+			var n1 = outgoing.Perpendicular * -MathF.Sign( cross );
 			var middle = (n0 + n1).Normal;
 			float denominator = Vector2.Dot( middle, n0 );
 			var miter = denominator > 0.00001f ? middle / denominator : new Vector2( float.PositiveInfinity );

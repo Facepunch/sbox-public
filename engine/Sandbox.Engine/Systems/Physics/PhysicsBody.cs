@@ -32,7 +32,13 @@ public sealed partial class PhysicsBody : IValid
 	[Obsolete( "Use world.CreateBody() instead" )]
 	public static PhysicsBody Create( PhysicsWorld world ) => world.CreateBody();
 
-	public bool IsValid => _body is not null && _body.IsValid;
+	public bool IsValid => _body.IsValid();
+
+	PhysicsBodyInternal Owned( [System.Runtime.CompilerServices.CallerMemberName] string member = "" )
+	{
+		_body.World?.AssertThread( member );
+		return _body;
+	}
 
 	/// <summary>
 	/// The GameObject that created this body
@@ -64,7 +70,7 @@ public sealed partial class PhysicsBody : IValid
 	public Vector3 Position
 	{
 		get => _body.Position;
-		set => _body.Position = value;
+		set => Owned().Position = value;
 	}
 
 	/// <summary>
@@ -78,7 +84,7 @@ public sealed partial class PhysicsBody : IValid
 	public Rotation Rotation
 	{
 		get => _body.Rotation;
-		set => _body.Rotation = value;
+		set => Owned().Rotation = value;
 	}
 
 	[Obsolete]
@@ -229,7 +235,7 @@ public sealed partial class PhysicsBody : IValid
 	public Transform Transform
 	{
 		get => _body.Transform;
-		set => _body.Transform = value;
+		set => Owned().Transform = value;
 	}
 
 	/// <summary>
@@ -248,74 +254,74 @@ public sealed partial class PhysicsBody : IValid
 	public IEnumerable<PhysicsShape> Shapes => _body.Shapes;
 
 	/// <inheritdoc cref="PhysicsBodyInternal.AddSphereShape(Vector3, float, bool)"/>
-	public PhysicsShape AddSphereShape( Vector3 center, float radius, bool rebuildMass = true ) => _body.AddSphereShape( center, radius, rebuildMass );
+	public PhysicsShape AddSphereShape( Vector3 center, float radius, bool rebuildMass = true ) => Owned().AddSphereShape( center, radius, rebuildMass );
 
 	/// <summary>
 	/// Add a sphere shape to this body.
 	/// </summary>
-	public PhysicsShape AddSphereShape( in Sphere sphere, bool rebuildMass = true ) => _body.AddSphereShape( sphere, rebuildMass );
+	public PhysicsShape AddSphereShape( in Sphere sphere, bool rebuildMass = true ) => Owned().AddSphereShape( sphere, rebuildMass );
 
 	/// <summary>
 	/// Add a capsule shape to this body.
 	/// </summary>
-	public PhysicsShape AddCapsuleShape( Vector3 center, Vector3 center2, float radius, bool rebuildMass = true ) => _body.AddCapsuleShape( center, center2, radius, rebuildMass );
+	public PhysicsShape AddCapsuleShape( Vector3 center, Vector3 center2, float radius, bool rebuildMass = true ) => Owned().AddCapsuleShape( center, center2, radius, rebuildMass );
 
 	/// <summary>
 	/// Add a box shape to this body.
 	/// </summary>
-	public PhysicsShape AddBoxShape( Vector3 position, Rotation rotation, Vector3 extent, bool rebuildMass = true ) => _body.AddBoxShape( position, rotation, extent, rebuildMass );
+	public PhysicsShape AddBoxShape( Vector3 position, Rotation rotation, Vector3 extent, bool rebuildMass = true ) => Owned().AddBoxShape( position, rotation, extent, rebuildMass );
 
 	/// <summary>
 	/// Add a box shape to this body.
 	/// </summary>
-	public PhysicsShape AddBoxShape( BBox box, Rotation rotation, bool rebuildMass = true ) => _body.AddBoxShape( box, rotation, rebuildMass );
+	public PhysicsShape AddBoxShape( BBox box, Rotation rotation, bool rebuildMass = true ) => Owned().AddBoxShape( box, rotation, rebuildMass );
 
 	/// <summary>
 	/// Add a plane shape to this body.
 	/// </summary>
-	public PhysicsShape AddPlaneShape( Vector3 center, Rotation rotation, Vector2 size, bool rebuildMass = true ) => _body.AddPlaneShape( center, rotation, size, rebuildMass );
+	public PhysicsShape AddPlaneShape( Vector3 center, Rotation rotation, Vector2 size, bool rebuildMass = true ) => Owned().AddPlaneShape( center, rotation, size, rebuildMass );
 
 	/// <inheritdoc cref="AddHullShape(Vector3, Rotation, Span{Vector3}, bool)"/>
-	public PhysicsShape AddHullShape( Vector3 position, Rotation rotation, List<Vector3> points, bool rebuildMass = true ) => _body.AddHullShape( position, rotation, points, rebuildMass );
+	public PhysicsShape AddHullShape( Vector3 position, Rotation rotation, List<Vector3> points, bool rebuildMass = true ) => Owned().AddHullShape( position, rotation, points, rebuildMass );
 
 	/// <summary>
 	/// Add a convex hull shape to this body.
 	/// </summary>
-	public PhysicsShape AddHullShape( Vector3 position, Rotation rotation, Span<Vector3> points, bool rebuildMass = true ) => _body.AddHullShape( position, rotation, points, rebuildMass );
+	public PhysicsShape AddHullShape( Vector3 position, Rotation rotation, Span<Vector3> points, bool rebuildMass = true ) => Owned().AddHullShape( position, rotation, points, rebuildMass );
 
 	/// <summary>
 	/// Add a cylinder shape to this body.
 	/// </summary>
-	public PhysicsShape AddCylinderShape( Vector3 position, Rotation rotation, float height, float radius, int slices = 16 ) => _body.AddCylinderShape( position, rotation, height, radius, slices );
+	public PhysicsShape AddCylinderShape( Vector3 position, Rotation rotation, float height, float radius, int slices = 16 ) => Owned().AddCylinderShape( position, rotation, height, radius, slices );
 
 	/// <summary>
 	/// Add a cone shape to this body.
 	/// </summary>
-	public PhysicsShape AddConeShape( Vector3 position, Rotation rotation, float height, float radius1, float radius2 = 0.0f, int slices = 16 ) => _body.AddConeShape( position, rotation, height, radius1, radius2, slices );
+	public PhysicsShape AddConeShape( Vector3 position, Rotation rotation, float height, float radius1, float radius2 = 0.0f, int slices = 16 ) => Owned().AddConeShape( position, rotation, height, radius1, radius2, slices );
 
 	/// <summary>
 	/// Add a cone shape to this body.
 	/// </summary>
-	public PhysicsShape AddConeShape( Vector3 a, Vector3 b, float radiusA, float radiusB, int slices = 16 ) => _body.AddConeShape( a, b, radiusA, radiusB, slices );
+	public PhysicsShape AddConeShape( Vector3 a, Vector3 b, float radiusA, float radiusB, int slices = 16 ) => Owned().AddConeShape( a, b, radiusA, radiusB, slices );
 
 	/// <inheritdoc cref="AddMeshShape(Span{Vector3}, Span{int})"/>
-	public PhysicsShape AddMeshShape( List<Vector3> vertices, List<int> indices ) => _body.AddMeshShape( vertices, indices );
+	public PhysicsShape AddMeshShape( List<Vector3> vertices, List<int> indices ) => Owned().AddMeshShape( vertices, indices );
 
 	/// <summary>
 	/// Adds a mesh type shape to this physics body. Mesh shapes cannot be physically simulated!
 	/// </summary>
-	public PhysicsShape AddMeshShape( Span<Vector3> vertices, Span<int> indices ) => _body.AddMeshShape( vertices, indices );
+	public PhysicsShape AddMeshShape( Span<Vector3> vertices, Span<int> indices ) => Owned().AddMeshShape( vertices, indices );
 
 	/// <summary>
 	/// Adds a heightfield shape to this physics body.
 	/// </summary>
-	public PhysicsShape AddHeightFieldShape( ushort[] heights, byte[] materials, int sizeX, int sizeY, float sizeScale, float heightScale ) => _body.AddHeightFieldShape( heights, materials, sizeX, sizeY, sizeScale, heightScale );
+	public PhysicsShape AddHeightFieldShape( ushort[] heights, byte[] materials, int sizeX, int sizeY, float sizeScale, float heightScale ) => Owned().AddHeightFieldShape( heights, materials, sizeX, sizeY, sizeScale, heightScale );
 
 	/// <summary>
 	/// Creates a heightfield from the supplied material entries, excluding any unused buffer capacity.
 	/// The native shape copies the buffers before returning.
 	/// </summary>
-	internal PhysicsShape AddHeightFieldShape( ushort[] heights, ReadOnlySpan<byte> materials, int sizeX, int sizeY, float sizeScale, float heightScale, int materialCount, ReadOnlySpan<int> surfaceIndices = default ) => _body.AddHeightFieldShape( heights, materials, sizeX, sizeY, sizeScale, heightScale, materialCount, surfaceIndices );
+	internal PhysicsShape AddHeightFieldShape( ushort[] heights, ReadOnlySpan<byte> materials, int sizeX, int sizeY, float sizeScale, float heightScale, int materialCount, ReadOnlySpan<int> surfaceIndices = default ) => Owned().AddHeightFieldShape( heights, materials, sizeX, sizeY, sizeScale, heightScale, materialCount, surfaceIndices );
 
 	[Obsolete]
 	public PhysicsShape AddCloneShape( PhysicsShape shape ) => null;
@@ -323,20 +329,20 @@ public sealed partial class PhysicsBody : IValid
 	/// <summary>
 	/// Add a shape from a physics hull
 	/// </summary>
-	public PhysicsShape AddShape( PhysicsGroupDescription.BodyPart.HullPart part, Transform transform, bool rebuildMass = true ) => _body.AddShape( part, transform, rebuildMass );
+	public PhysicsShape AddShape( PhysicsGroupDescription.BodyPart.HullPart part, Transform transform, bool rebuildMass = true ) => Owned().AddShape( part, transform, rebuildMass );
 
 	/// <summary>
 	/// Add a shape from a mesh hull
 	/// </summary>
-	public PhysicsShape AddShape( PhysicsGroupDescription.BodyPart.MeshPart part, Transform transform, bool convertToHull, bool rebuildMass = true ) => _body.AddShape( part, transform, convertToHull, rebuildMass );
+	public PhysicsShape AddShape( PhysicsGroupDescription.BodyPart.MeshPart part, Transform transform, bool convertToHull, bool rebuildMass = true ) => Owned().AddShape( part, transform, convertToHull, rebuildMass );
 
 	/// <summary>
 	/// Remove all physics shapes, but not the physics body itself.
 	/// </summary>
-	public void ClearShapes() => _body.ClearShapes();
+	public void ClearShapes() => Owned().ClearShapes();
 
 
-	internal void RemoveShape( PhysicsShape shape ) => _body.RemoveShape( shape );
+	internal void RemoveShape( PhysicsShape shape ) => Owned().RemoveShape( shape );
 
 	/// <summary>
 	/// Rebuilds mass from all shapes of this body based on their volume and physics properties.
@@ -346,7 +352,7 @@ public sealed partial class PhysicsBody : IValid
 	/// <summary>
 	/// Completely removes this physics body.
 	/// </summary>
-	public void Remove() => _body.Remove();
+	public void Remove() => Owned().Remove();
 
 	/// <summary>
 	/// Applies instant linear impulse to this body at its center of mass.
@@ -684,7 +690,7 @@ public sealed partial class PhysicsBody : IValid
 	}
 
 	internal HashSet<Joint> Joints => _body.Joints;
-	internal void AddJoint( Joint joint ) => _body.AddJoint( joint );
-	internal void RemoveJoint( Joint joint ) => _body.RemoveJoint( joint );
+	internal void AddJoint( Joint joint ) => Owned().AddJoint( joint );
+	internal void RemoveJoint( Joint joint ) => Owned().RemoveJoint( joint );
 	internal void ResetProxy() => _body.ResetProxy();
 }

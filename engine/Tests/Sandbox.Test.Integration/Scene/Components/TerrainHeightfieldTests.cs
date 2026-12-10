@@ -26,10 +26,7 @@ public class TerrainHeightfieldTests
 		try
 		{
 			using var scope = scene.Push();
-			var storage = new TerrainStorage();
-			storage.SetResolution( resolution );
-			storage.TerrainSize = resolution * 10;
-			storage.TerrainHeight = 100;
+			var storage = CreateStorage( resolution );
 			storage.Materials.Add( new TerrainMaterial { Surface = first } );
 			storage.Materials.Add( new TerrainMaterial { Surface = second } );
 			Array.Fill( storage.HeightMap, ushort.MaxValue );
@@ -94,11 +91,61 @@ public class TerrainHeightfieldTests
 		finally
 		{
 			scene.Destroy();
-			Surface.All.Remove( first.Index );
-			Surface.All.Remove( second.Index );
-			Game.Resources.Unregister( first );
-			Game.Resources.Unregister( second );
+			first.Unregister();
+			second.Unregister();
 		}
+	}
+
+	/// <summary>
+	/// Changing the material list reaches traces, including materials past the fourth.
+	/// </summary>
+	[TestMethod]
+	public void MaterialListChangesReachTraceSurfaces()
+	{
+		var scene = new Scene();
+		var first = new TestSurface();
+		var fifth = new TestSurface();
+		try
+		{
+			using var scope = scene.Push();
+			var storage = CreateStorage( 64 );
+			storage.Materials.Add( new TerrainMaterial { Surface = first } );
+			Array.Fill( storage.ControlMap, new CompactTerrainMaterial( 4, 0, 0, false ).Packed );
+
+			var terrain = scene.CreateObject().Components.Create<Terrain>();
+			terrain.Storage = storage;
+
+			var shape = terrain.Shapes[0];
+			terrain.UpdateMaterialsBuffer();
+			Assert.AreSame( shape, terrain.Shapes[0], "Unchanged surfaces don't rebuild the collider" );
+
+			for ( int i = 0; i < 3; i++ )
+				storage.Materials.Add( new TerrainMaterial { Surface = first } );
+			storage.Materials.Add( new TerrainMaterial { Surface = fifth } );
+			terrain.UpdateMaterialsBuffer();
+
+			var hit = scene.Trace.Ray( new Vector3( 320, 320, 200 ), new Vector3( 320, 320, -100 ) ).Run();
+			Assert.IsTrue( hit.Hit );
+			Assert.AreSame( fifth, hit.Surface );
+		}
+		finally
+		{
+			scene.Destroy();
+			first.Unregister();
+			fifth.Unregister();
+		}
+	}
+
+	/// <summary>
+	/// Storage of the given resolution, 10 units a texel, 100 units high.
+	/// </summary>
+	static TerrainStorage CreateStorage( int resolution )
+	{
+		var storage = new TerrainStorage();
+		storage.SetResolution( resolution );
+		storage.TerrainSize = resolution * 10;
+		storage.TerrainHeight = 100;
+		return storage;
 	}
 
 	/// <summary>
@@ -113,6 +160,15 @@ public class TerrainHeightfieldTests
 		{
 			RegisterWeakResourceId( $"surfaces/{Guid.NewGuid():N}.surface" );
 			PostLoad();
+		}
+
+		/// <summary>
+		/// Removes the surface from the surface and resource lists.
+		/// </summary>
+		public void Unregister()
+		{
+			All.Remove( Index );
+			Game.Resources.Unregister( this );
 		}
 	}
 }

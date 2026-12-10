@@ -91,7 +91,6 @@
         var ready = source is not null && await source.PrepareAsync();
         if ( !this.IsValid() || version != queryVersion ) return;
 
-        if ( ready ) MountedPrefabs.Learn( Ident );
         Loading = false;
         Failed = !ready || !source.IsMounted;
         if ( Failed )

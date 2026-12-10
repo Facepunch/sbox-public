@@ -12,7 +12,7 @@ sealed class HitboxSystem : GameObjectSystem<HitboxSystem>, GameObjectSystem.ITr
 
 	private PhysicsWorld _physicsWorld;
 
-	public PhysicsWorld PhysicsWorld => _physicsWorld ??= new PhysicsWorld();
+	public PhysicsWorld PhysicsWorld => _physicsWorld ??= new PhysicsWorld( new PhysicsWorld3d { QueryOnly = true } );
 
 	public HitboxSystem( Scene scene ) : base( scene )
 	{

@@ -111,18 +111,21 @@ internal static class ScreenshotService
 	/// </summary>
 	internal static unsafe bool CopyReadbackToBitmap( ReadOnlySpan<byte> data, ImageFormat format, int width, int height, Bitmap bitmap )
 	{
-		var buffer = bitmap.GetBuffer();
-
-		if ( format is ImageFormat.RGBA8888 or ImageFormat.RGBA8888_LINEAR )
+		lock ( bitmap.Sync )
 		{
-			data.CopyTo( buffer );
-			return true;
-		}
+			var buffer = bitmap.GetBuffer();
 
-		fixed ( byte* src = data )
-		fixed ( byte* dst = buffer )
-		{
-			return ImageLoader.ConvertImageFormat( (IntPtr)src, format, (IntPtr)dst, ImageFormat.RGBA8888, width, height, 0, width * 4 );
+			if ( format is ImageFormat.RGBA8888 or ImageFormat.RGBA8888_LINEAR )
+			{
+				data.CopyTo( buffer );
+				return true;
+			}
+
+			fixed ( byte* src = data )
+			fixed ( byte* dst = buffer )
+			{
+				return ImageLoader.ConvertImageFormat( (IntPtr)src, format, (IntPtr)dst, ImageFormat.RGBA8888, width, height, 0, width * 4 );
+			}
 		}
 	}
 
@@ -156,8 +159,13 @@ internal static class ScreenshotService
 			return;
 		}
 
+		if ( Rendering.SceneRenderer.Current == Rendering.SceneRenderer.None )
+		{
+			Log.Warning( "No renderer available for high-res screenshot." );
+			return;
+		}
+
 		Bitmap captureBitmap = null;
-		RenderTarget renderTarget = null;
 		var previousCustomSize = camera.CustomSize;
 		var previousScreenSize = Screen.Size;
 		var screenSizeChanged = previousScreenSize != requestedSize;
@@ -173,25 +181,9 @@ internal static class ScreenshotService
 
 			ResizeUI( camera, requestedSize );
 
-			renderTarget = RenderTarget.GetEngineTemporary( width, height, ImageFormat.Default, ImageFormat.Default, RenderSettings.Instance.AntiAliasQuality, 1, "HighResScreenshot" );
-			if ( renderTarget is null )
-			{
-				Log.Warning( "Failed to create render target for high-res screenshot." );
-				return;
-			}
-
-			if ( !camera.RenderToTexture( renderTarget.ColorTarget ) )
-			{
-				Log.Warning( "Camera failed to render to texture for high-res screenshot." );
-				return;
-			}
-
-			captureBitmap = renderTarget.ColorTarget.GetBitmap( 0 );
-			if ( captureBitmap is null || !captureBitmap.IsValid )
-			{
-				Log.Warning( "Failed to read pixels from render target for high-res screenshot." );
-				return;
-			}
+			// Use the renderer's bitmap capture path, including its GPU resolve and readback.
+			captureBitmap = new Bitmap( width, height );
+			camera.RenderToBitmap( captureBitmap );
 
 			var filePath = ScreenCaptureUtility.GenerateScreenshotFilename( "png" );
 			var directory = Path.GetDirectoryName( filePath );
@@ -213,8 +205,6 @@ internal static class ScreenshotService
 		finally
 		{
 			camera.CustomSize = previousCustomSize;
-
-			renderTarget?.Dispose();
 
 			captureBitmap?.Dispose();
 

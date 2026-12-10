@@ -232,6 +232,9 @@ public partial class Scene : GameObject
 
 		ShutdownSystems();
 
+		// nothing's using its maps now
+		ReleaseMaps();
+
 		GC.SuppressFinalize( this );
 
 		// the lazy world properties stop creating once this is set, so tearing
@@ -477,8 +480,8 @@ public partial class Scene : GameObject
 	List<CameraComponent> _sortedCameraScratch;
 
 	/// <summary>
-	/// <see cref="Cameras"/> by priority, equal priorities in set order like OrderBy. A snapshot, since
-	/// rendering a camera can add or remove cameras. A nested call gets its own list.
+	/// <see cref="Cameras"/> in draw order: by priority, then set order, with the main camera last of its priority. A snapshot,
+	/// since rendering a camera can add or remove cameras. A nested call gets its own list.
 	/// </summary>
 	List<CameraComponent> RentSortedCameras()
 	{
@@ -487,14 +490,15 @@ public partial class Scene : GameObject
 
 		foreach ( var camera in Cameras )
 		{
-			var priority = camera.Priority;
 			int i = cameras.Count;
-			while ( i > 0 && cameras[i - 1].Priority > priority ) i--;
+			while ( i > 0 && DrawsAfter( cameras[i - 1], camera ) ) i--;
 			cameras.Insert( i, camera );
 		}
 
 		return cameras;
 	}
+
+	bool DrawsAfter( CameraComponent a, CameraComponent b ) => a.Priority != b.Priority ? a.Priority > b.Priority : a == Camera;
 
 	void ReturnSortedCameras( List<CameraComponent> cameras )
 	{
@@ -562,7 +566,7 @@ public partial class Scene : GameObject
 		if ( onMainThread )
 		{
 			BorealisVulkanRenderBackend.JoinRenderThread();
-			TakeRenderSnapshots();
+			CaptureRenderSnapshots();
 			Signal( GameObjectSystem.Stage.PrepareRender );
 		}
 
@@ -616,12 +620,14 @@ public partial class Scene : GameObject
 		if ( string.IsNullOrWhiteSpace( systemScene ) )
 			return;
 
-		// additive load this scene
-		var slo = new SceneLoadOptions();
-		slo.IsSystemScene = true;
-		slo.IsAdditive = true;
-		slo.SetScene( systemScene );
-		Load( slo );
+		var slo = new SceneLoadOptions()
+		{
+			IsSystemScene = true,
+			IsAdditive = true,
+			ShowLoadingScreen = false,
+		};
+		if ( slo.SetScene( systemScene ) )
+			Load( slo );
 	}
 
 	/// <summary>

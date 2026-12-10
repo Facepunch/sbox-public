@@ -112,12 +112,12 @@ public sealed class Door : Component, Component.IPressable
 	Transform _startTransform;
 	Vector3 _pivotPosition;
 	Rotation _pivotRotation;
-	bool _reverseDirection;
+	[Sync] private bool _reverseDirection { get; set; }
 	GameObject _lastPresser;
 
 	/// <summary>
 	/// Builds the rotation applied to the door when opened by <paramref name="angle"/> degrees,
-	/// hinging around the pivot's up axis (defaults to world up when no pivot is set).
+	/// hinging around the pivot's up axis (defaults to parent up when no pivot is set).
 	/// </summary>
 	Rotation GetOpenRotation( float angle ) => Rotation.FromAxis( _pivotRotation.Up, angle );
 
@@ -171,11 +171,17 @@ public sealed class Door : Component, Component.IPressable
 		}
 	}
 
+	/// <summary>
+	/// World transform of the space the door moves in.
+	/// </summary>
+	Transform GetParentTransform() => Transform.IsFollowingParent() ? GameObject.Parent.WorldTransform : global::Transform.Zero;
+
 	protected override void OnStart()
 	{
 		_startTransform = Transform.Local;
-		_pivotPosition = Pivot is not null ? Pivot.WorldPosition : _startTransform.Position;
-		_pivotRotation = Pivot is not null ? Pivot.WorldRotation : Rotation.Identity;
+		var parentTransform = GetParentTransform();
+		_pivotPosition = Pivot is not null ? parentTransform.PointToLocal( Pivot.WorldPosition ) : _startTransform.Position;
+		_pivotRotation = Pivot is not null ? parentTransform.RotationToLocal( Pivot.WorldRotation ) : Rotation.Identity;
 
 		if ( StartOpen )
 		{
@@ -261,7 +267,7 @@ public sealed class Door : Component, Component.IPressable
 	void DrawAt( float f )
 	{
 		var pivotWorld = Pivot is not null ? Pivot.WorldPosition : WorldTransform.Position;
-		var pivotAxis = (Pivot is not null ? Pivot.WorldRotation : Rotation.Identity).Up;
+		var pivotAxis = (Pivot is not null ? Pivot.WorldRotation : GetParentTransform().Rotation).Up;
 		Gizmo.Transform = WorldTransform.RotateAround( pivotWorld, Rotation.FromAxis( pivotAxis, TargetAngle * f ) );
 
 		var bbox = GameObject.GetLocalBounds();
@@ -318,8 +324,9 @@ public sealed class Door : Component, Component.IPressable
 
 		if ( Mode == DoorMode.Rotating && OpenAwayFromPlayer && presser.IsValid() )
 		{
-			var doorToPlayer = (presser.WorldPosition - _pivotPosition).Normal;
-			var doorForward = Transform.Local.Rotation.Forward;
+			var presserPosition = GetParentTransform().PointToLocal( presser.WorldPosition );
+			var doorToPlayer = (presserPosition - _pivotPosition).Normal;
+			var doorForward = _startTransform.Rotation.Forward;
 
 			_reverseDirection = Vector3.Dot( doorToPlayer, doorForward ) > 0;
 		}

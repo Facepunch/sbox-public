@@ -108,6 +108,53 @@ public partial class CodeArchiveTest
 	}
 
 	/// <summary>
+	/// Archiving before parsing preserves the same sources, options and order as an immediate compile.
+	/// </summary>
+	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void ArchiveBeforeParsing( bool stripDisabled )
+	{
+		var first = new MemoryFileSystem();
+		first.WriteAllText( "Shared.cs", "class Z {}" );
+		first.WriteAllText( "Private.Server.cs", "class ServerOnly {}" );
+		first.WriteAllText( "Panel.razor", "<div>café &amp; ☀</div>" );
+		var second = new MemoryFileSystem();
+		second.WriteAllText( "Shared.cs", "class A {}" );
+
+		using var group = new CompileGroup( "Archive test" );
+		var settings = new Compiler.Configuration { StripDisabledTextTrivia = stripDisabled };
+		var compiler = group.CreateCompiler( "test", null, settings );
+		compiler.UseAbsoluteSourcePaths = false;
+		compiler.AddSourceLocation( first );
+		compiler.AddSourceLocation( second );
+
+		var eager = compiler.BuildArchive( parseImmediately: true );
+		var deferred = compiler.BuildArchive( parseImmediately: false );
+		var bytes = eager.Serialize();
+		CollectionAssert.AreEqual( bytes, deferred.Serialize() );
+
+		// Lazy parsing uses the source and compiler settings captured by the build.
+		first.WriteAllText( "Shared.cs", "class Changed {}" );
+		deferred.Configuration = new Compiler.Configuration { DefineConstants = "CHANGED" };
+		var expected = eager.SyntaxTrees.Select( tree => (tree.FilePath, tree.GetText().ToString(), tree.Options) ).ToArray();
+		var actual = deferred.SyntaxTrees.Select( tree => (tree.FilePath, tree.GetText().ToString(), tree.Options) ).ToArray();
+		CollectionAssert.AreEqual( expected, actual );
+		deferred.Configuration = settings;
+		CollectionAssert.AreEqual( bytes, deferred.Serialize() );
+
+		var loaded = new CodeArchive( bytes );
+		CollectionAssert.AreEqual( bytes, loaded.Serialize() );
+		var server = loaded.SyntaxTrees.Single( tree => tree.FilePath == "Private.Server.cs" ).GetText().ToString();
+		StringAssert.Contains( server, "#if SERVER" );
+		Assert.AreEqual( !stripDisabled, server.Contains( "ServerOnly" ) );
+
+		// Once exposed, the editable tree list is the source of truth for subsequent serializations.
+		deferred.SyntaxTrees.Clear();
+		Assert.AreEqual( 0, new CodeArchive( deferred.Serialize() ).SyntaxTrees.Count );
+	}
+
+	/// <summary>
 	/// Multiple source roots can contain the same relative filename. Both survive a deterministic round trip.
 	/// </summary>
 	[TestMethod]

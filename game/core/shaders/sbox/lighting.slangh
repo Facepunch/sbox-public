@@ -311,6 +311,16 @@ void PrepareSunShadow( const FinalCombinerInput_t f, float3 vReceiverNormalWs, b
 	if ( s_bSunShadowTaken && all( s_vSunShadowPosition == asuint( f.vPositionWithOffsetWs ) ) )
 		return;
 
+	// Skip cascade filtering on pixels facing away from the sun when diffuse and specular are both zero.
+	// Leave s_bSunShadowTaken false so multi-layer surfaces with a different normal at the same position still sample.
+#if ( !S_TRANSMISSIVE && !S_SUBSURFACE_SCATTERING && !S_DIFFUSE_TWO_SIDED && !defined( SURFACE_LIGHT_HOOK ) )
+	if ( g_DirectionalLightEnabled && S_TRANSMISSIVE_BACKFACE_NDOTL == 0 && !g_bNonDirectionalDiffuseLighting && dot( f.vNormalWs, -g_DirectionalLightDirection.xyz ) <= 0.0 )
+	{
+		s_flSunShadow = 0.0;
+		return;
+	}
+#endif
+
 	s_bSunShadowTaken = true;
 	s_vSunShadowPosition = asuint( f.vPositionWithOffsetWs );
 	s_flSunShadow = 1.0;

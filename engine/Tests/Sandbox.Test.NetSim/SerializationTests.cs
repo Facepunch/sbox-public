@@ -363,4 +363,81 @@ public class SerializationTests
 		foreach ( var peer in new[] { sim.Host, b } )
 			Assert.AreEqual( 5, Grabber( sim, peer, id ).Plain.Count, $"{peer}" );
 	}
+
+	public sealed class ListHolder : Component
+	{
+		[Sync] public NetList<int> Items { get; set; } = new();
+	}
+
+	/// <summary>
+	/// A component flagged not networked stays the peer's own when the host refreshes the object: a client can still
+	/// change what it holds, as nothing about it is sent or taken from the host.
+	/// </summary>
+	[TestMethod]
+	public void NotNetworkedComponentsStayLocalThroughARefresh()
+	{
+		using var sim = new NetSimulation();
+		var client = sim.Join();
+
+		var id = sim.As( sim.Host, () =>
+		{
+			var go = new GameObject( true, "networked" );
+			go.Components.Create<SimProp>();
+			go.NetworkSpawn( null );
+			return go.Id;
+		} );
+		sim.RunSeconds( 0.5f );
+
+		var list = sim.As( client, () =>
+		{
+			var local = client.Scene.Directory.FindByGuid( id ).Components.Create<ListHolder>( false );
+			local.Flags |= ComponentFlags.NotNetworked;
+			local.Enabled = true;
+			local.Items.Add( 1 );
+			return local;
+		} );
+
+		sim.As( sim.Host, () => sim.Host.Scene.Directory.FindByGuid( id ).Network.Refresh() );
+		sim.RunSeconds( 0.5f );
+
+		sim.As( client, () => list.Items.Add( 2 ) );
+		Assert.AreEqual( 2, sim.As( client, () => list.Items.Count ), "the client still writes its own list" );
+	}
+
+	/// <summary>
+	/// A list keeps no history of its changes before it's networked, yet clients get it exactly, and the changes
+	/// after it's networked too.
+	/// </summary>
+	[TestMethod]
+	public void ListsEditedBeforeTheyAreNetworkedArriveExactly()
+	{
+		using var sim = new NetSimulation();
+		var client = sim.Join();
+
+		var (id, holder) = sim.As( sim.Host, () =>
+		{
+			var go = new GameObject( true, "lists" );
+			var holder = go.Components.Create<ListHolder>();
+			holder.Items.Add( 1 );
+			holder.Items.Add( 2 );
+			holder.Items.Remove( 1 );
+			holder.Items.Add( 3 );
+			holder.Items.Insert( 0, 9 );
+			holder.Items[1] = 7;
+			go.NetworkSpawn( null );
+			return (go.Id, holder);
+		} );
+		sim.RunSeconds( 0.5f );
+
+		int[] Theirs() => sim.As( client, () => client.Scene.Directory.FindByGuid( id ).Components.Get<ListHolder>().Items.ToArray() );
+		CollectionAssert.AreEqual( new[] { 9, 7, 3 }, Theirs(), "as it was when it was networked" );
+
+		sim.As( sim.Host, () =>
+		{
+			holder.Items.Add( 4 );
+			holder.Items.RemoveAt( 0 );
+		} );
+		sim.RunSeconds( 0.5f );
+		CollectionAssert.AreEqual( new[] { 7, 3, 4 }, Theirs(), "and the changes after" );
+	}
 }

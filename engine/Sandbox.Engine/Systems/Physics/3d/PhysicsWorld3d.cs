@@ -139,6 +139,7 @@ internal sealed partial class PhysicsWorld3d : PhysicsWorldInternal, IHandle
 	{
 		using var cpu = CpuStep.Start();
 		Assert.True( IsTransient, "You can only step simulation of physics worlds that you create" );
+		Assert.False( QueryOnly, "This physics world can't be stepped" );
 		if ( !world.IsValid ) return;
 
 		UpdateCollisionRulesHash();

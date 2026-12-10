@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Sausage Survivors 2 T-Shirt",
+  "Subtitle": null,
+  "Category": "TShirt",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/tshirt/sausage_survivors_2_tshirt/sausage_survivors_2_tshirt_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/tshirt/sausage_survivors_2_tshirt/sausage_survivors_2_tshirt_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Chest, LeftArm, RightArm",
+  "SlotsOver": 0,
+  "HideBody": "Chest",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 646059,
+  "Icon": {
+    "Path": "models/clothing/tshirt/sausage_survivors_2_tshirt/sausage_survivors_2_tshirt.clothing.vtex",
+    "Mode": "Chest",
+    "PositionOffset": "0,0,0"
+  },
+  "__references": [],
+  "__version": 0
+}

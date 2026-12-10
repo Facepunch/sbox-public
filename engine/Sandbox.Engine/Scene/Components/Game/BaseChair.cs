@@ -26,6 +26,11 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 	[Property] public GameObject SeatPosition { get; set; }
 
 	/// <summary>
+	/// Whether a player seated here can keep their weapons out. Games read this when a player sits.
+	/// </summary>
+	[Property] public bool AllowWeapons { get; set; } = true;
+
+	/// <summary>
 	/// The sitting pose to use when a player is seated
 	/// </summary>
 	[Header( "Animation" )]
@@ -85,17 +90,18 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 	[Rpc.Host]
 	private void EnterChair( PlayerController player )
 	{
-		if ( player.Network.Owner != Rpc.Caller )
+		var owner = player.Network.Owner ?? Connection.Host;
+		if ( owner != Rpc.Caller )
 			return;
 
 		if ( !CanEnter( player ) ) return;
 
-		using ( Rpc.FilterInclude( player.Network.Owner ) )
-		{
-			// TODO - when https://github.com/Facepunch/sbox/issues/3270 is done
-			// we should be able to set the parent here on the host and have it replicate
-			// rather than telling the client to parent themselves!
+		// The host can parent to a seat the player doesn't own. Replicate this before
+		// asking the owner to snap to the seat and disable their body.
+		player.GameObject.SetParent( SeatPosition ?? GameObject, true );
 
+		using ( Rpc.FilterInclude( owner ) )
+		{
 			Sit( player );
 		}
 	}
@@ -121,7 +127,8 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 	[Rpc.Host]
 	public void AskToLeave( PlayerController player )
 	{
-		if ( player.Network.Owner != Rpc.Caller )
+		var owner = player.Network.Owner ?? Connection.Host;
+		if ( owner != Rpc.Caller )
 			return;
 
 		if ( GetOccupant() != player )
@@ -172,7 +179,7 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 		{
 			player.GameObject.SetParent( null, true );
 			player.WorldPosition = exitPoint;
-			player.EyeAngles = WorldRotation.Inverse * player.EyeAngles;
+			player.EyeAngles = WorldRotation * player.EyeAngles;
 			player.Transform.ClearInterpolation();
 		}
 	}
@@ -223,9 +230,25 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 	}
 
 	/// <summary>
-	/// Returns true if the chair is currently occupied
+	/// Returns true if the chair is currently occupied by a player or an NPC
 	/// </summary>
-	public bool IsOccupied => GetOccupant().IsValid();
+	public bool IsOccupied => GetOccupant().IsValid() || GetOccupant<Npcs.BaseNpc>().IsValid();
+
+	/// <summary>
+	/// Gets a component of whoever is sitting in the chair, such as their <see cref="PlayerController"/>,
+	/// <see cref="Npcs.BaseNpc"/> or <see cref="Component.IDamageable"/>
+	/// </summary>
+	public T GetOccupant<T>() where T : class
+	{
+		// Whoever sits is parented straight to the seat
+		foreach ( var child in (SeatPosition ?? GameObject).Children )
+		{
+			if ( child.GetComponent<T>() is { } occupant )
+				return occupant;
+		}
+
+		return null;
+	}
 
 	/// <summary>
 	/// Gets the player that is currently occupying the chair
@@ -244,31 +267,18 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 		renderer.LocalRotation = Rotation.Identity;
 
 		// Update animation parameters
+		SetSitPose( renderer, SitPose, SitHeight );
+
 #pragma warning disable CS0618
 		if ( renderer.Animation.Graph is not null )
 		{
 			var parameters = renderer.Animation.Parameters;
-			parameters.TrySet( "sit", SitPose switch
-			{
-				AnimatorSitPose.Standing => "not_sitting",
-				AnimatorSitPose.Chair => "sitting_01",
-				AnimatorSitPose.ChairForward => "sitting_02",
-				AnimatorSitPose.ChairCrossed => "sitting_03",
-				AnimatorSitPose.KneelingOpen => "sitting_ground_01",
-				AnimatorSitPose.Kneeling => "sitting_ground_02",
-				AnimatorSitPose.Ground => "sitting_ground_03",
-				AnimatorSitPose.GroundCrossed => "sitting_ground_04",
-				_ => throw new ArgumentOutOfRangeException( nameof( SitPose ) )
-			} );
-			parameters.TrySet( "sit_offset_height", SitHeight * 12.0f );
 			parameters.TrySet( "b_grounded", true );
 			parameters.TrySet( "b_swim", false );
 			parameters.TrySet( "duck", 0f );
 		}
 		else
 		{
-			renderer.Set( "sit", (int)SitPose );
-			renderer.Set( "sit_offset_height", SitHeight * 12.0f );
 			renderer.Set( "b_grounded", true );
 			renderer.Set( "b_swim", false );
 			renderer.Set( "duck", false );
@@ -282,6 +292,34 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 
 		// Clamp the eye angles
 		ClampEyes( controller );
+	}
+
+	internal static void SetSitPose( SkinnedModelRenderer renderer, AnimatorSitPose pose, float height )
+	{
+#pragma warning disable CS0618
+		if ( renderer.Animation.Graph is not null )
+		{
+			var parameters = renderer.Animation.Parameters;
+			parameters.TrySet( "sit", pose switch
+			{
+				AnimatorSitPose.Standing => "not_sitting",
+				AnimatorSitPose.Chair => "sitting_01",
+				AnimatorSitPose.ChairForward => "sitting_02",
+				AnimatorSitPose.ChairCrossed => "sitting_03",
+				AnimatorSitPose.KneelingOpen => "sitting_ground_01",
+				AnimatorSitPose.Kneeling => "sitting_ground_02",
+				AnimatorSitPose.Ground => "sitting_ground_03",
+				AnimatorSitPose.GroundCrossed => "sitting_ground_04",
+				_ => throw new ArgumentOutOfRangeException( nameof( pose ) )
+			} );
+			parameters.TrySet( "sit_offset_height", height * 12.0f );
+		}
+		else
+		{
+			renderer.Set( "sit", (int)pose );
+			renderer.Set( "sit_offset_height", height * 12.0f );
+		}
+#pragma warning restore CS0618
 	}
 
 	/// <summary>
@@ -375,7 +413,7 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 		if ( !damage.Tags.Has( "explosion" ) )
 			return;
 
-		// forward the damage to the player
-		GetOccupant()?.GetComponent<IDamageable>()?.OnDamage( damage );
+		// forward the damage to the occupant
+		GetOccupant<IDamageable>()?.OnDamage( damage );
 	}
 }

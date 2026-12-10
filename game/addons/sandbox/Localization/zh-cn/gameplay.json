@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "在世界中生成",
     "spawner.duplication": "复制",
     "save.loading": "正在加载存档…",
-    "signal.link": "连接",
-    "signal.cancel_link": "取消连接",
     "signal.linked": "已将 {source}：{output} 连接到 {target}：{input}",
     "signal.unlinked": "已断开 {source}：{output} 与 {target}：{input} 的连接",
     "server.limit.props": "每位玩家的道具上限",

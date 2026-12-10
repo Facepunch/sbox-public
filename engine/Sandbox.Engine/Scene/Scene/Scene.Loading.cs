@@ -1,4 +1,5 @@
-﻿using NativeEngine;
+using NativeEngine;
+using System.Threading;
 
 namespace Sandbox;
 
@@ -6,6 +7,18 @@ public partial class Scene : GameObject
 {
 	readonly List<LoadingContext> _loadingTasks = [];
 	Task _loadingMainTask;
+	string _loadingFailure;
+
+	/// <summary>
+	/// Why the last load failed, if a loading task threw a <see cref="Component.SceneLoadException"/>.
+	/// </summary>
+	internal string LoadingFailure => _loadingFailure;
+
+	void RemoveCompletedLoadingTasks()
+	{
+		_loadingFailure ??= _loadingTasks.FirstOrDefault( x => x.IsCompleted && x.FailReason is not null )?.FailReason;
+		_loadingTasks.RemoveAll( x => x.IsCompleted );
+	}
 
 	internal void AddLoadingTask( LoadingContext loadingTask )
 	{
@@ -14,11 +27,45 @@ public partial class Scene : GameObject
 	}
 
 	/// <summary>
-	/// Begin loading this scene and running its startup callbacks.
+	/// Start loading what's in the scene, unless we already are: wait for the loading tasks, then generate the navmesh,
+	/// fire <see cref="ISceneLoadingEvents.AfterLoad"/>, start components and let networking know.
+	/// Useful if you build the scene yourself.
 	/// </summary>
-	public void StartLoading() => StartLoading( static () => true );
+	public bool StartLoading() => StartLoadingCore( null );
 
-	internal Task StartLoading( Func<bool> isCurrent ) => _loadingMainTask ??= WaitForLoading( isCurrent );
+	/// <summary>
+	/// Start loading, unless we already are, and get the loading to wait for. It stops early once
+	/// <paramref name="isCurrent"/> says it's out of date.
+	/// </summary>
+	internal Task StartLoading( Func<bool> isCurrent )
+	{
+		StartLoadingCore( isCurrent );
+		return _loadingMainTask ?? Task.CompletedTask;
+	}
+
+	bool StartLoadingCore( Func<bool> isCurrent )
+	{
+		if ( _resolving || _loadingMainTask is { IsCompleted: false } ) return false;
+
+		_loadingFailure = null;
+
+		// a load its caller cancelled leaves its source cancelled
+		if ( _load is not { IsCancellationRequested: false } )
+			_load = new CancellationTokenSource();
+
+		_loadingMainTask = FinishLoading( _load.Token, isCurrent );
+		return true;
+	}
+
+	/// <summary>
+	/// Cancel loading. It still waits for its tasks, but never says it finished.
+	/// </summary>
+	internal void CancelLoading()
+	{
+		_load?.Cancel();
+		_load = null;
+		LoadingScreen.IsVisible = false;
+	}
 
 	/// <summary>
 	/// Whether any of the loading tasks its load waits for (components' <c>OnLoad</c>) is still running.
@@ -27,7 +74,7 @@ public partial class Scene : GameObject
 	{
 		get
 		{
-			_loadingTasks.RemoveAll( x => x.IsCompleted );
+			RemoveCompletedLoadingTasks();
 			return _loadingTasks.Count > 0;
 		}
 	}
@@ -39,8 +86,9 @@ public partial class Scene : GameObject
 	{
 		get
 		{
-			_loadingTasks.RemoveAll( x => x.IsCompleted );
+			RemoveCompletedLoadingTasks();
 
+			if ( _resolving ) return true;
 			if ( _loadingMainTask is null ) return false;
 			if ( _loadingMainTask.IsCompleted ) return false;
 
@@ -49,17 +97,20 @@ public partial class Scene : GameObject
 	}
 
 	/// <summary>
-	/// Wait for scene loading to finish
+	/// Wait for scene loading to finish - starting it, if it hasn't.
 	/// </summary>
-	internal Task WaitForLoading() => WaitForLoading( static () => true );
-
-	private async Task WaitForLoading( Func<bool> isCurrent )
+	internal Task WaitForLoading()
 	{
-		if ( _loadingMainTask is not null )
-		{
-			await _loadingMainTask;
-			return;
-		}
+		StartLoadingCore( null );
+		return _loadingMainTask ?? Task.CompletedTask;
+	}
+
+	/// <param name="cts">Cancelled when a newer load takes over.</param>
+	/// <param name="isCurrent">Says whether what this loading is for is still wanted - a snapshot from a handshake that's been replaced isn't.</param>
+	async Task FinishLoading( CancellationToken cts = default, Func<bool> isCurrent = null )
+	{
+		bool IsStale() => isCurrent?.Invoke() == false;
+		bool ShouldStop() => !IsValid || cts.IsCancellationRequested || IsStale();
 
 		var reveal = false;
 		try
@@ -69,7 +120,7 @@ public partial class Scene : GameObject
 			// wait one frame for all the tasks to build up
 			await Task.Yield();
 
-			if ( !isCurrent() )
+			if ( IsStale() )
 				return;
 
 			// wait for all the loading tasks to finish
@@ -78,16 +129,23 @@ public partial class Scene : GameObject
 				LoadingScreen.UpdateLoadingTasks( _loadingTasks );
 				await Task.WhenAny( _loadingTasks.Select( x => x.Task ) );
 
-				if ( !isCurrent() )
+				if ( IsStale() )
 					return;
 
-				_loadingTasks.RemoveAll( x => x.IsCompleted );
+				RemoveCompletedLoadingTasks();
 			}
 
 			// Remove all the tasks
 			LoadingScreen.UpdateLoadingTasks( [] );
 
-			if ( !IsValid ) return;
+			if ( ShouldStop() ) return;
+
+			// Whoever's loading decides what a failure means - see LoadingFailure
+			if ( _loadingFailure is { } failure )
+			{
+				Log.Warning( failure );
+				return;
+			}
 
 			// generated after everything is loaded; it reads the physics world alone, so it's generated while the renderer
 			// finishes what it makes below rather than after it (a cold Construct load on an RX 5700 XT: 6 s of navmesh
@@ -106,13 +164,13 @@ public partial class Scene : GameObject
 			{
 				await navMesh;
 
-				if ( !IsValid || !isCurrent() )
+				if ( ShouldStop() )
 					return;
 
 				LoadingScreen.Subtitle = "Loading Finished..";
 			}
 
-			if ( !IsValid || !isCurrent() ) return;
+			if ( ShouldStop() ) return;
 
 			//
 			// Some people are locking up forever. Need more info.
@@ -127,31 +185,31 @@ public partial class Scene : GameObject
 			// While the loading screen is still up, give back the free space the load left in the managed heap
 			if ( this is not PrefabScene ) await ClosedGameMemory.CompactAfterLoad( this, contentLoaded: true );
 
-			if ( !IsValid || !isCurrent() ) return;
+			if ( ShouldStop() ) return;
 
 			// Finish where the game ticks next, so its first tick and render are in the frame the loading screen goes in
 			if ( this is not PrefabScene ) await BorealisVulkanRenderBackend.BeforeLoadFinishes();
 
-			if ( !IsValid || !isCurrent() ) return;
+			if ( ShouldStop() ) return;
 
 			using ( Push() )
 			{
 				// tell the game instance we finished loading
 				instance?.OnLoadingFinished();
 
-				if ( !isCurrent() )
+				if ( IsStale() )
 					return;
 
 				// shoot events
 				RunEvent<ISceneLoadingEvents>( x => x.AfterLoad( this ) );
 
-				if ( !isCurrent() )
+				if ( IsStale() )
 					return;
 
 				// Run pending startups
 				RunPendingStarts();
 
-				if ( !isCurrent() )
+				if ( IsStale() )
 					return;
 
 				// Pipelines the load made go to disk: the drawing device's
@@ -168,12 +226,17 @@ public partial class Scene : GameObject
 		}
 		finally
 		{
-			_loadingMainTask = default;
-
-			if ( isCurrent() )
+			// A newer load that took over owns the screen and the main task now - and one that's out of date, or a load
+			// still resolving, leaves the screen to whatever's replacing it
+			if ( !cts.IsCancellationRequested )
 			{
-				if ( reveal ) _ = BorealisVulkanRenderBackend.RevealWhenDrawn( this );
-				else LoadingScreen.IsVisible = false;
+				_loadingMainTask = default;
+
+				if ( !IsStale() && !_resolving )
+				{
+					if ( reveal ) _ = BorealisVulkanRenderBackend.RevealWhenDrawn( this );
+					else LoadingScreen.IsVisible = false;
+				}
 			}
 		}
 	}
@@ -195,4 +258,9 @@ public class LoadingContext
 	/// The task itself
 	/// </summary>
 	internal Task Task { get; set; }
+
+	/// <summary>
+	/// Why this task failed, if it threw a <see cref="Component.SceneLoadException"/>.
+	/// </summary>
+	internal string FailReason { get; set; }
 }

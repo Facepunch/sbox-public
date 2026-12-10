@@ -1,0 +1,44 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Mob Boss Waistcoat & Shirt",
+  "Subtitle": null,
+  "Category": "Shirt",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/mob_boss_waistcoat_shirt/mob_boss_waistcoat_shirt_male.vmdl",
+  "HumanAltFemaleModel": null,
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Chest",
+  "SlotsOver": "Chest",
+  "HideBody": "Chest",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 263343,
+  "Icon": {
+    "Path": "models/clothing/community/mob_boss_waistcoat_shirt/mob_boss_waistcoat_shirt.clothing.vtex",
+    "Mode": "Chest",
+    "PositionOffset": "23.97,0.7000004,-1.53"
+  },
+  "__references": [],
+  "__version": 0
+}

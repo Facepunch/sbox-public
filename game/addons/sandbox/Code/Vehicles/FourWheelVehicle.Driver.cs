@@ -66,7 +66,7 @@ public sealed partial class FourWheelVehicle
 	{
 		var steeringRate = RemapValClamped( carSpeed, Steering.SpeedSlow, Steering.SpeedFast,
 			Steering.SteeringRestRateSlow, Steering.SteeringRestRateFast );
-		_controls.Steering = Approach( 0, _controls.Steering, steeringRate * frameTime );
+		_controls.Steering = _controls.Steering.Approach( 0, steeringRate * frameTime );
 	}
 
 	/// <summary>
@@ -117,7 +117,7 @@ public sealed partial class FourWheelVehicle
 			steeringRate *= Steering.BrakeSteeringRateFactor;
 		}
 
-		_controls.Steering = Approach( targetSteering, _controls.Steering, steeringRate * frameTime );
+		_controls.Steering = _controls.Steering.Approach( targetSteering, steeringRate * frameTime );
 	}
 
 	private void UpdateDriverControls( DriverInput input, float frameTime )
@@ -151,7 +151,13 @@ public sealed partial class FourWheelVehicle
 
 			// less throttle while turning, ramped in from a stop so it can still pull away
 			_controls.Throttle = input.Forward;
-			if ( _controls.Steering != 0 )
+
+			// On the handbrake it's a burnout: full throttle to the rear wheels whichever way the car's sliding
+			if ( input.Handbrake )
+			{
+				_controls.Brake = 0.0f;
+			}
+			else if ( _controls.Steering != 0 )
 			{
 				var throttleReduce = carSpeed < Steering.SpeedSlow
 					? RemapValClamped( carSpeed, 0, Steering.SpeedSlow, 0, Steering.TurnThrottleReduceSlow )
@@ -160,10 +166,10 @@ public sealed partial class FourWheelVehicle
 				_controls.Throttle = input.Forward * MathF.Max( 0, 1.0f - (throttleReduce * MathF.Abs( _controls.Steering )) );
 			}
 
-			// rolling backwards: forward is the brake
-			if ( carSign < 0.0f )
+			// rolling backwards: forward is the brake (not in a burnout)
+			if ( carSign < 0.0f && !input.Handbrake )
 			{
-				_controls.Brake = Approach( input.Forward, _controls.Brake, frameTime * BrakeRate * BrakeBackForwardScalar );
+				_controls.Brake = _controls.Brake.Approach( input.Forward, frameTime * BrakeRate * BrakeBackForwardScalar );
 				_controls.Throttle = 0.0f;
 				throttle = false;
 			}
@@ -180,7 +186,7 @@ public sealed partial class FourWheelVehicle
 			// rolling forwards: back is the brake
 			if ( carSign > 0.0f )
 			{
-				_controls.Brake = Approach( input.Back, _controls.Brake, frameTime * BrakeRate );
+				_controls.Brake = _controls.Brake.Approach( input.Back, frameTime * BrakeRate );
 				_controls.Throttle = 0.0f;
 				throttle = false;
 			}

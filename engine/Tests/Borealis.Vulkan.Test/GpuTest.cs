@@ -56,6 +56,9 @@ public abstract class GpuTest
 
 		// Tests check the pixels of the frames they draw: no draw is skipped for a pipeline workers are still making
 		Device.PipelinesOnBuilders = false;
+
+		// Test views are small, and most of them check GPU-driven visibility
+		Borealis.Features.AggregateRenderFeature.SmallViewPixels = 0;
 	}
 
 	[TestCleanup]
@@ -171,7 +174,7 @@ public abstract class GpuTest
 		stream.Write( typed );
 
 		var crc = new byte[4];
-		WriteBigEndian( crc, 0, Crc32( typed ) );
+		WriteBigEndian( crc, 0, Sandbox.Utility.Crc32.FromBytes( typed ) );
 		stream.Write( crc );
 	}
 
@@ -181,18 +184,6 @@ public abstract class GpuTest
 		buffer[offset + 1] = (byte)(value >> 16);
 		buffer[offset + 2] = (byte)(value >> 8);
 		buffer[offset + 3] = (byte)value;
-	}
-
-	static uint Crc32( byte[] data )
-	{
-		var crc = 0xFFFFFFFFu;
-		foreach ( var b in data )
-		{
-			crc ^= b;
-			for ( int k = 0; k < 8; k++ ) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
-		}
-
-		return ~crc;
 	}
 }
 

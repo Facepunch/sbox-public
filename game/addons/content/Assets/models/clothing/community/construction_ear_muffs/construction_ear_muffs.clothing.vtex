@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/construction_ear_muffs/construction_ear_muffs.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

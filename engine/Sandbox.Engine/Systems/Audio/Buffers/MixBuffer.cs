@@ -10,10 +10,10 @@ public sealed unsafe class MixBuffer : IDisposable
 	float* _buffer;
 	const int bufferLengthBytes = 512 * sizeof( float );
 
-	/// <summary>
-	/// If true, this buffer pointer is managed by something else
-	/// </summary>
-	bool _external;
+	// The memory is freed only once nothing can reach it, so a span taken before Dispose stays valid:
+	// our own allocation by our finalizer, a channel of a MultiChannelBuffer by its owner's
+	readonly CAudioMixBuffer _owned;
+	internal readonly MultiChannelBuffer Owner;
 
 	/// <summary>
 	/// This is locked from being disposed
@@ -22,27 +22,29 @@ public sealed unsafe class MixBuffer : IDisposable
 
 	public MixBuffer()
 	{
-		_native = CAudioMixBuffer.Create();
+		_native = _owned = CAudioMixBuffer.Create();
 		_buffer = (float*)_native.GetDataPointer();
+		GC.AddMemoryPressure( bufferLengthBytes );
 	}
 
-	internal MixBuffer( CAudioMixBuffer buffer )
+	internal MixBuffer( CAudioMixBuffer buffer, MultiChannelBuffer owner )
 	{
 		_native = buffer;
 		_buffer = (float*)_native.GetDataPointer();
-		_external = true;
+		Owner = owner;
+		GC.SuppressFinalize( this );
 	}
 
 	internal void ClearPointer()
 	{
 		_native = default;
 		_buffer = default;
-		GC.SuppressFinalize( this );
 	}
 
 	~MixBuffer()
 	{
-		Dispose();
+		MainThread.QueueDispose( _owned );
+		GC.RemoveMemoryPressure( bufferLengthBytes );
 	}
 
 	public void Dispose()
@@ -50,13 +52,6 @@ public sealed unsafe class MixBuffer : IDisposable
 		if ( _locked )
 		{
 			throw new MethodAccessException( "MixBuffer is locked, can't be disposed" );
-		}
-
-		GC.SuppressFinalize( this );
-
-		if ( !_external )
-		{
-			MainThread.QueueDispose( _native );
 		}
 
 		_native = default;
@@ -69,6 +64,7 @@ public sealed unsafe class MixBuffer : IDisposable
 	public void Silence()
 	{
 		Buffer.Clear();
+		GC.KeepAlive( this );
 	}
 
 	//
@@ -103,16 +99,26 @@ public sealed unsafe class MixBuffer : IDisposable
 	}
 
 	/// <summary>
-	/// Get direct access to the memory
+	/// Get direct access to the memory. Keep this buffer alive while using it.
 	/// </summary>
-	internal unsafe Span<float> Buffer => new Span<float>( _buffer, 512 );
+	internal unsafe Span<float> Buffer
+	{
+		get
+		{
+			var buffer = _buffer;
+			ObjectDisposedException.ThrowIf( buffer is null, this );
+			return new Span<float>( buffer, 512 );
+		}
+	}
 
 	/// <summary>
 	/// Set this buffer to this value 
 	/// </summary>
 	public void CopyFrom( MixBuffer other )
 	{
-		NativeLowLevel.Copy( (IntPtr)_buffer, (IntPtr)other._buffer, bufferLengthBytes );
+		other.Buffer.CopyTo( Buffer );
+		GC.KeepAlive( this );
+		GC.KeepAlive( other );
 	}
 
 	/// <summary>
@@ -121,12 +127,12 @@ public sealed unsafe class MixBuffer : IDisposable
 	public void MixFrom( MixBuffer other, float scale )
 	{
 		if ( scale.AlmostEqual( 1.0f, 0.001f ) )
-		{
 			Buffer.AsFloatSpan().Add( other.Buffer );
-			return;
-		}
+		else
+			Buffer.AsFloatSpan().AddScaled( other.Buffer, scale );
 
-		Buffer.AsFloatSpan().AddScaled( other.Buffer, scale );
+		GC.KeepAlive( this );
+		GC.KeepAlive( other );
 	}
 
 	/// <summary>
@@ -148,6 +154,7 @@ public sealed unsafe class MixBuffer : IDisposable
 	public void Scale( float volume )
 	{
 		Buffer.AsFloatSpan().Scale( volume );
+		GC.KeepAlive( this );
 	}
 
 	/// <summary>
@@ -161,10 +168,29 @@ public sealed unsafe class MixBuffer : IDisposable
 			if ( span[i] > 1.0f ) span[i] = 1.0f;
 			else if ( span[i] < -1.0f ) span[i] = -1.0f;
 		}
+
+		GC.KeepAlive( this );
 	}
 
-	public float LevelMax => Buffer.AsFloatSpan().Max();
-	public float LevelAvg => Buffer.AsFloatSpan().Average();
+	public float LevelMax
+	{
+		get
+		{
+			var level = Buffer.AsFloatSpan().Max();
+			GC.KeepAlive( this );
+			return level;
+		}
+	}
+
+	public float LevelAvg
+	{
+		get
+		{
+			var level = Buffer.AsFloatSpan().Average();
+			GC.KeepAlive( this );
+			return level;
+		}
+	}
 
 	public void RandomFill()
 	{
@@ -175,5 +201,7 @@ public sealed unsafe class MixBuffer : IDisposable
 		{
 			span[i] = (float)rand.NextDouble() * 100f; // Random float values
 		}
+
+		GC.KeepAlive( this );
 	}
 }

@@ -66,7 +66,7 @@ public sealed partial class SlangCompiler
 	/// <summary>
 	/// Everything an include is looked for in after its own folder: <see cref="engineFolders"/>, then each of <see cref="ContentRoots"/>
 	/// (<c>shaders</c> inside it, then it). A file in any of them can be named by a cache entry (<see cref="DependencyPaths"/>), so a
-	/// shader reading a header that sits outside its own folder (a library's, another folder's) still compiles offline.
+	/// shader reading a header that sits outside its own folder (another content root's, another folder's) still compiles offline.
 	/// </summary>
 	List<string> searchPaths
 	{
@@ -87,7 +87,7 @@ public sealed partial class SlangCompiler
 	}
 
 	/// <summary>
-	/// The content folders of the game and its libraries (their assets): searched for includes after the engine's, as the
+	/// The content folders of the game and anything else mounted (their assets): searched for includes after the engine's, as the
 	/// <c>shaders</c> folder in each (<c>postprocess/common.hlsl</c>) and the folder itself (<c>shaders/shadingmodels/x.hlsl</c>).
 	/// Set by whatever knows them (the editor: the active projects; a device: its mounted content). Replace the list to change it.
 	/// </summary>
@@ -232,7 +232,7 @@ public sealed partial class SlangCompiler
 		const string flat = "#define K 2\nfloat g_flA;\nfloat g_flB < Attribute( \"B\" ); >;\nfloat A() { return g_flA * K; }\nstruct S { float4 P : SV_Position; };\n"
 			+ "[shader( \"vertex\" )] S MainVs() { DynamicCombo( D_V, 0..1, Sys( ALL ) ); S s; s.P = A(); return s; }\n[shader( \"pixel\" )] float4 MainPs( S s ) : SV_Target0 { return g_flB; }\n";
 		foreach ( var stage in Enum.GetValues<StageKind>() ) text.Append( EntryStages.For( flat, stage ) );
-		return Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( Encoding.UTF8.GetBytes( text.ToString() ) ) )[..16];
+		return CompileCache.Hash( text.ToString() )[..16];
 	}
 
 	/// <summary>

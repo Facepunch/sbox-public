@@ -1288,10 +1288,10 @@ public class ContentBuilderTests
 		CollectionAssert.AreEqual( new[] { "core", "citizen", "content", "menu", "local.game" }, game2.Select( x => x.Mod ).ToArray() );
 		Assert.AreEqual( ContentRoots.ProjectState( other ), game2[4].StateDirectory );
 
-		// An engine root mounted as a library moves to where the library is mounted, before the project
-		var library = ContentRoots.WithProjects( engine, [("local.citizenlib", citizen.Path, Path.GetDirectoryName( citizen.Path )), ("local.game", Path.Combine( other, "Assets" ), other)] );
-		CollectionAssert.AreEqual( new[] { "core", "content", "menu", "local.citizenlib", "local.game" }, library.Select( x => x.Mod ).ToArray() );
-		Assert.AreEqual( citizen.StateDirectory, library[3].StateDirectory );
+		// An engine root opened as the project moves to the end under the project's ident, keeping its own state
+		var engineProject = ContentRoots.WithProjects( engine, [("local.citizen", citizen.Path, Path.GetDirectoryName( citizen.Path ))] );
+		CollectionAssert.AreEqual( new[] { "core", "content", "menu", "local.citizen" }, engineProject.Select( x => x.Mod ).ToArray() );
+		Assert.AreEqual( citizen.StateDirectory, engineProject[3].StateDirectory );
 	}
 
 	[TestMethod]

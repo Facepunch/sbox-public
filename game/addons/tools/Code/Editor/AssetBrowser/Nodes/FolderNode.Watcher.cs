@@ -56,13 +56,7 @@ partial class FolderNode
 				if ( !EnsureRootFor( path ) )
 					return;
 
-				if ( !Nodes.TryGetValue( path, out var forFolder ) )
-				{
-					forFolder = new List<WeakReference<FolderNode>>();
-					Nodes[path] = forFolder;
-				}
-
-				forFolder.Add( new WeakReference<FolderNode>( node ) );
+				Nodes.GetOrCreate( path ).Add( new WeakReference<FolderNode>( node ) );
 			}
 		}
 

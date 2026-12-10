@@ -184,7 +184,8 @@ public abstract partial class PanelComponent : Component, IPanelComponent, Compo
 
 		// Add new one
 		loadedStyleSheet = path;
-		panel.StyleSheet.Load( loadedStyleSheet );
+		// The stylesheet is optional
+		panel.StyleSheet.Load( loadedStyleSheet, failSilently: true );
 	}
 
 	/// <summary>

@@ -16,7 +16,7 @@ public readonly struct SyncTask : INotifyCompletion
 	internal SyncTask( ExpirableSynchronizationContext context, int frameOffset = 0, bool allowSynchronous = false, CancellationToken? cancellation = null )
 	{
 		_context = context;
-		_frame = context.Frame = frameOffset;
+		_frame = context.Frame + frameOffset;
 		_allowSynchronous = allowSynchronous;
 		_cancellation = cancellation;
 	}

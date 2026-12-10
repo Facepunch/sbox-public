@@ -246,7 +246,7 @@ public static class ShaderCorpus
 
 	static string Relative( string folder, string file ) => Path.GetRelativePath( folder, file ).Replace( '\\', '/' );
 
-	static string Hash( string text ) => Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( System.Text.Encoding.UTF8.GetBytes( text ) ), 0, 4 ).ToLowerInvariant();
+	static string Hash( string text ) => CompileCache.Hash( text )[..8].ToLowerInvariant();
 
 	/// <summary>The first error line of a compiler's messages, on one line.</summary>
 	static string First( string errors )
@@ -259,6 +259,6 @@ public static class ShaderCorpus
 		var caret = at < 0 ? null : lines.Skip( at + 1 ).TakeWhile( l => !l.Contains( "error", StringComparison.OrdinalIgnoreCase ) || l.StartsWith( '|' ) ).FirstOrDefault( l => l.StartsWith( '|' ) && l.TrimStart( '|', ' ' ).StartsWith( '^' ) );
 		if ( caret is not null ) line += ": " + caret.TrimStart( '|', ' ', '^' ).Trim();
 		line = line.Replace( '\t', ' ' );
-		return line.Length > 300 ? line[..300] : line;
+		return line.Truncate( 300 );
 	}
 }

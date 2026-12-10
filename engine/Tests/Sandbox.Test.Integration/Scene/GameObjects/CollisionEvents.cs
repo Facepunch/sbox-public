@@ -289,6 +289,37 @@ public class CollisionEventTest
 	}
 
 	/// <summary>
+	/// A rigidbody disabled inside a trigger, like a player sitting in a chair on a ladder, doesn't keep
+	/// touching it after it's enabled somewhere else.
+	/// </summary>
+	[TestMethod]
+	public void RigidbodyForgetsTriggerWhenDisabled()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var triggerGo = scene.CreateObject();
+		var trigger = triggerGo.Components.Create<BoxCollider>();
+		trigger.Scale = new Vector3( 100 );
+		trigger.IsTrigger = true;
+
+		var (bodyGo, rb, bodyCollider) = CreateBody( scene, Vector3.Zero );
+		rb.Gravity = false;
+
+		for ( int i = 0; i < 5; i++ ) scene.GameTick();
+		Assert.IsTrue( rb.Touching.Contains( trigger ) );
+
+		rb.Enabled = false;
+		bodyCollider.Enabled = false;
+		bodyGo.WorldPosition = new Vector3( 1000, 0, 0 );
+		rb.Enabled = true;
+		bodyCollider.Enabled = true;
+
+		for ( int i = 0; i < 5; i++ ) scene.GameTick();
+		Assert.IsFalse( rb.Touching.Contains( trigger ) );
+	}
+
+	/// <summary>
 	/// Every trigger touching a collider sees the exit when it's disabled, and a trigger that was
 	/// disabled first doesn't hear about it at all.
 	/// </summary>

@@ -1,0 +1,464 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc30:version{8c2d7a91-9c42-4bf0-883a-5a3b1762d4f1} -->
+{
+	rootNode = 
+	{
+		_class = "RootNode"
+		children = 
+		[
+			{
+				_class = "LODGroupList"
+				children = 
+				[
+					{
+						_class = "LODGroup"
+						switch_threshold = 0.0
+						auto_simplify_mode = 0
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = 
+						[
+							"LOD0",
+						]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 10.0
+						auto_simplify_mode = 0
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = 
+						[
+							"LOD1",
+						]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 20.0
+						auto_simplify_mode = 0
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = 
+						[
+							"LOD2",
+						]
+						material_culls = [  ]
+					},
+					{
+						_class = "LODGroup"
+						switch_threshold = 40.0
+						auto_simplify_mode = 0
+						auto_reduction = 0.5
+						auto_max_error = 0.0
+						auto_lock_border_vertices = true
+						auto_permissive_simplification = false
+						auto_protect_uv_seams = true
+						auto_regularize = 1
+						auto_prune_isolated_components = false
+						auto_strip_vertex_color = false
+						auto_material_culling_enabled = false
+						meshes = 
+						[
+							"LOD3",
+						]
+						material_culls = [  ]
+					},
+				]
+			},
+			{
+				_class = "MaterialGroupList"
+				children = 
+				[
+					{
+						_class = "DefaultMaterialGroup"
+						remaps = 
+						[
+							{
+								from = "christmas_trousers.vmat"
+								to = "models/clothing/seasonal/2025/reindeer/reindeer_trousers/reindeer_trousers.vmat"
+							},
+							{
+								from = "trousers_fur.vmat"
+								to = "models/clothing/seasonal/2025/reindeer/reindeer_trousers/reindeer_trousers_fur.vmat"
+							},
+						]
+						use_global_default = false
+						global_default_material = "materials/default.vmat"
+					},
+				]
+			},
+			{
+				_class = "RenderMeshList"
+				children = 
+				[
+					{
+						_class = "RenderMeshFile"
+						name = "LOD0"
+						filename = "models/clothing/seasonal/2025/reindeer/reindeer_trousers/reindeer_trousers_male.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 0.3937
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter = 
+						{
+							exclude_by_default = false
+							exception_list = 
+							[
+								"reindeer_trousers_LOD3",
+								"reindeer_trousers_LOD2",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "LOD1"
+						filename = "models/clothing/seasonal/2025/reindeer/reindeer_trousers/reindeer_trousers_male.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 0.3937
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter = 
+						{
+							exclude_by_default = false
+							exception_list = 
+							[
+								"tail_LOD0",
+								"trousers_fur_LOD1",
+								"tail_LOD1",
+								"reindeer_trousers_LOD2",
+								"reindeer_trousers_LOD3",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "LOD2"
+						filename = "models/clothing/seasonal/2025/reindeer/reindeer_trousers/reindeer_trousers_male.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 0.3937
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter = 
+						{
+							exclude_by_default = false
+							exception_list = 
+							[
+								"tail_LOD0",
+								"tail_LOD1",
+								"tail_LOD3",
+								"tail_LOD2",
+								"trousers_fur_LOD2",
+								"trousers_fur_LOD0",
+								"reindeer_trousers_LOD3",
+								"reindeer_trousers_LOD0",
+								"trousers_fur_LOD1",
+							]
+						}
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "LOD3"
+						filename = "models/clothing/seasonal/2025/reindeer/reindeer_trousers/reindeer_trousers_male.fbx"
+						import_translation = [ 0.0, 0.0, 0.0 ]
+						import_rotation = [ 0.0, 0.0, 0.0 ]
+						import_scale = 0.3937
+						align_origin_x_type = "None"
+						align_origin_y_type = "None"
+						align_origin_z_type = "None"
+						parent_bone = ""
+						import_filter = 
+						{
+							exclude_by_default = false
+							exception_list = 
+							[
+								"tail_LOD0",
+								"tail_LOD1",
+								"tail_LOD4",
+								"tail_LOD3",
+								"tail_LOD2",
+								"trousers_fur_LOD2",
+								"trousers_fur_LOD0",
+								"reindeer_trousers_LOD0",
+								"trousers_fur_LOD1",
+								"reindeer_trousers_LOD2",
+							]
+						}
+					},
+				]
+			},
+			{
+				_class = "PhysicsJointList"
+				children = 
+				[
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "pelvis"
+						child_body = "tail_01"
+						anchor_origin = [ 0.0, 0.0, 0.0 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = false
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 1.283
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 2.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "tail_01"
+						child_body = "tail_02"
+						anchor_origin = [ 0.0, 0.0, 0.0 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = false
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 0.0
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 0.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "tail_02"
+						child_body = "tail_03"
+						anchor_origin = [ -0.291077, -0.633609, 0.0 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = false
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 0.0
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 0.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "tail_03"
+						child_body = "tail_04"
+						anchor_origin = [ 0.0, 0.0, 0.0 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = false
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 0.0
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 0.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "pelvis"
+						child_body = "bow_trousers_01"
+						anchor_origin = [ 2.472224, -4.215933, 0.000015 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = false
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 1.283
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 2.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "bow_trousers_01"
+						child_body = "bow_trousers_L_01"
+						anchor_origin = [ 0.0, 0.0, 0.0 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = false
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 1.283
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 2.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "bow_trousers_L_01"
+						child_body = "bow_trousers_L_02"
+						anchor_origin = [ 0.0, 0.0, 0.0 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = false
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 1.283
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 2.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "bow_trousers_01"
+						child_body = "bow_trousers_R_01"
+						anchor_origin = [ 0.0, 0.0, 0.0 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = false
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 1.283
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 2.0
+						max_torque = 0.0
+					},
+					{
+						_class = "PhysicsJointWeld"
+						parent_body = "bow_trousers_R_01"
+						child_body = "bow_trousers_R_02"
+						anchor_origin = [ 0.0, 0.0, 0.0 ]
+						anchor_angles = [ 0.0, 0.0, 0.0 ]
+						collision_enabled = false
+						linear_strength = 0.0
+						angular_strength = 0.0
+						linear_freqeuncy = 0.0
+						linear_damping_ratio = 1.283
+						max_force = 0.0
+						angular_frequency = 0.0
+						angular_damping_ratio = 2.0
+						max_torque = 0.0
+					},
+				]
+			},
+			{
+				_class = "PhysicsShapeList"
+				children = 
+				[
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "tail_01"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						radius = 2.0
+						center = [ -0.450169, -0.856275, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "pelvis"
+						surface_prop = "default"
+						collision_tags = "solid"
+						radius = 4.0
+						center = [ 0.0, 0.0, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "tail_02"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						radius = 1.0
+						center = [ -0.450169, -0.856275, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "tail_03"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						radius = 1.0
+						center = [ -0.450169, -0.856275, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "tail_04"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						radius = 1.0
+						center = [ -0.450169, -0.856275, 0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "bow_trousers_01"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						radius = 1.0
+						center = [ -0.016395, 0.431102, -0.000001 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "bow_trousers_L_01"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						radius = 1.0
+						center = [ -0.016395, 0.431102, -0.000001 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "bow_trousers_L_02"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						radius = 1.0
+						center = [ -0.016395, 0.431102, -0.000001 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "bow_trousers_R_01"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						radius = 1.0
+						center = [ -0.016395, 0.000903, -0.0 ]
+					},
+					{
+						_class = "PhysicsShapeSphere"
+						parent_bone = "bow_trousers_R_02"
+						surface_prop = "metal"
+						collision_tags = "solid"
+						radius = 1.0
+						center = [ -0.016395, 0.199989, -0.000001 ]
+					},
+				]
+			},
+		]
+		model_archetype = ""
+		primary_associated_entity = ""
+		anim_graph_name = ""
+		animation_graph_name = resource:""
+		skeleton_name = resource:""
+		base_model_name = ""
+	}
+}

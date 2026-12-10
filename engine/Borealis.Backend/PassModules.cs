@@ -605,8 +605,8 @@ public sealed partial class PassModules : IShaderModules
 		// A package's file is name.hash.shader_c
 		var stem = System.Text.RegularExpressions.Regex.Replace( Path.GetFileName( shader.Name ).Split( '.' )[0], "[^a-zA-Z0-9_]", "_" );
 		var features = (shader.Features?.StaticCombos ?? []).Select( c => (c.Name, c.Min, c.Max) );
-		var text = PassConverter.FromEmbedded( source, features, stem, Found( includeFolders ) );
-		var hash = Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( System.Text.Encoding.UTF8.GetBytes( text ) ), 0, 8 ).ToLowerInvariant();
+		var text = PassConverter.FromEmbedded( WithFeatureVariables( shader, source ), features, stem, Found( includeFolders ) );
+		var hash = CompileCache.Hash( text )[..16].ToLowerInvariant();
 		return ($"{stem}.{hash}.shader", text);
 	}
 
@@ -1291,6 +1291,15 @@ public sealed partial class PassModules : IShaderModules
 		if ( gpuDriven && globals.Item1 < 0 && stage.Globals is { Size: > 0 } record ) globals = (record.Set, record.Binding, record.Size);
 
 		var members = new List<(ShaderVariable, int)>();
+		var featureProgram = kind switch
+		{
+			StageKind.Vertex or StageKind.Mesh => ShaderProgramType.Vertex,
+			StageKind.Pixel => ShaderProgramType.Pixel,
+			StageKind.Compute => ShaderProgramType.Compute,
+			_ => (ShaderProgramType?)null
+		};
+		var featureVariables = (shader.Outdated is not null && featureProgram is { } program ? FeatureVariables( shader, program ) : [])
+			.ToDictionary( v => v.Name, StringComparer.Ordinal );
 		foreach ( var member in stage.Globals?.Members ?? [] )
 		{
 			var a = member.Annotations;
@@ -1305,6 +1314,13 @@ public sealed partial class PassModules : IShaderModules
 				case "TextureDimLog2": source = VariableSource.TextureDimensionsLog2; break;
 				case "ShadingComplexity": source = VariableSource.ShadingComplexity; break;
 				case "ShaderIdColor" or "ShaderIDColor": source = VariableSource.ShaderIdColor; break;
+			}
+			if ( a?.Attribute is null && a?.Source is null && a?.SourceArg is null
+				&& member.Components == 1 && member.Kind != ScalarKind.UInt
+				&& featureVariables.TryGetValue( member.Name, out var feature ) && feature.Type == Type( member ) )
+			{
+				source = feature.Source;
+				sourceIndex = feature.SourceIndex;
 			}
 
 			// A texture-derived value names its texture by the texture's index in the stage's variables (its named resources first)

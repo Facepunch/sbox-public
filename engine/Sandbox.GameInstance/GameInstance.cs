@@ -51,7 +51,6 @@ internal class GameInstance : IGameInstance
 
 	protected PackageManager.ActivePackage activePackage;
 	protected Package _package;
-	MapReference launchedMap;
 
 	/// <summary>
 	/// Assembly that will be used set during <see cref="LoadAsync"/>.
@@ -124,8 +123,6 @@ internal class GameInstance : IGameInstance
 		Game.Resources.Clear();
 
 		Sandbox.Engine.Shaders.GameShaders.Shutdown();
-
-		launchedMap?.Release();
 
 		GameInstanceDll.Current.WorkshopItems.Clear();
 
@@ -288,24 +285,9 @@ internal class GameInstance : IGameInstance
 		var map = LaunchArguments.Map;
 		if ( !string.IsNullOrWhiteSpace( map ) )
 		{
-			// A map picked by identifier runs as the Workshop item it's published as.
-			launchedMap = await MapReference.ResolveAsync( map );
-			LaunchArguments.Map = launchedMap.Text;
-			Application.Map = launchedMap;
-			Api.Activity.LoadStage( "map" );
-
-			if ( !await launchedMap.LaunchAsync( flags.Contains( GameLoadingFlags.Remote ), GameFileSystem, token ) )
-			{
-				if ( token.IsCancellationRequested ) return false;
-
-				// The menu stops offering a map that can't be loaded.
-				using ( IMenuDll.Current?.PushScope() )
-				{
-					IMenuDll.Current?.RunEvent( "game.mapfailed", Package.FullIdent, map );
-				}
-
-				throw new Exception( $"Couldn't load the map '{map}'." );
-			}
+			// A map picked by identifier runs as the Workshop item it's published as. The startup scene load opens it.
+			Application.Map = await MapReference.ResolveAsync( map );
+			LaunchArguments.Map = Application.Map.Text;
 		}
 
 		if ( LaunchArguments.GameSettings is not null )
@@ -543,77 +525,129 @@ internal class GameInstance : IGameInstance
 		return Game.ChangeScene( MenuScene );
 	}
 
-	public bool OnSceneChange( SceneFile scene )
+	public void OnSceneChange( SceneFile scene )
 	{
 		// A game joined is its server's to move between scenes
-		if ( Application.IsDedicatedServer || IsDeveloperHost ) return false;
-		if ( flags.Contains( GameLoadingFlags.Remote ) ) return false;
-		if ( Networking.IsActive && !Networking.IsHost ) return false;
+		if ( Application.IsDedicatedServer || IsDeveloperHost ) return;
+		if ( flags.Contains( GameLoadingFlags.Remote ) ) return;
+		if ( Networking.IsActive && !Networking.IsHost ) return;
 
-		if ( IsMenuScene( scene ) )
-		{
-			// Back on its menu - nobody comes along
-			if ( Networking.IsActive )
-				Networking.Disconnect();
-
-			return false;
-		}
-
-		return IsOnMenu;
+		// Back on its menu - nobody comes along
+		if ( IsMenuScene( scene ) && Networking.IsActive )
+			Networking.Disconnect();
 	}
 
 	string GetStartupScene()
 	{
 		var gameScene = Package.GetMeta<string>( "StartupScene", "start.scene" );
-		if ( launchedMap?.Asset is { } asset )
-		{
-			if ( asset.EndsWith( ".scene", StringComparison.OrdinalIgnoreCase ) ) return asset;
-			return Package.GetMeta<string>( "MapStartupScene", null ) ?? gameScene;
-		}
-
 		var dedicatedScene = Package.GetMeta<string>( "DedicatedServerStartupScene", null );
 		return Application.IsDedicatedServer && !string.IsNullOrWhiteSpace( dedicatedScene ) ? dedicatedScene : gameScene;
 	}
 
 	/// <summary>
+	/// <see cref="LoadSceneAsync"/>, blocking only until the scene is built. Its loading finishes in the background.
+	/// </summary>
+	public bool LoadScene()
+	{
+		if ( !PrepareSceneToLoad() ) return true;
+		if ( GetSceneLoadOptions( out var map ) is not { } options ) return false;
+
+		var scene = Game.ActiveScene;
+		var load = scene.LoadBlocking( options );
+
+		// A newer load taking over owns the scene now. Destroyed means play stopped, not that the map failed.
+		if ( load.IsCanceled ) return scene.IsValid();
+		if ( load.Result ) return true;
+
+		OnMapFailed( map );
+		return false;
+	}
+
+	/// <summary>
 	/// Open the game's menu, selected map or configured startup scene and run its initialization events.
 	/// </summary>
-	public bool OpenStartupScene()
+	public async Task<bool> LoadSceneAsync( CancellationToken token = default )
+	{
+		if ( !PrepareSceneToLoad() ) return true;
+		if ( GetSceneLoadOptions( out var map ) is not { } options ) return false;
+
+		if ( await LoadActiveSceneAsync( options, token ) ) return true;
+
+		OnMapFailed( map );
+		return false;
+	}
+
+	/// <summary>
+	/// Swap the active scene for an empty one. False if nothing should load into it, as a developer host or in the editor outside play.
+	/// </summary>
+	bool PrepareSceneToLoad()
 	{
 		Game.ActiveScene?.Destroy();
 		Game.ActiveScene = null;
 		Game.ActiveScene = new Scene();
 
-		// Nothing loads here, so no scene load will put the loading screen away
-		if ( IsDeveloperHost || (Application.IsEditor && !Game.IsPlaying) )
-		{
-			LoadingScreen.IsVisible = false;
+		if ( !IsDeveloperHost && !(Application.IsEditor && !Game.IsPlaying) )
 			return true;
+
+		// Nothing loads here, so no scene load will put the loading screen away
+		LoadingScreen.IsVisible = false;
+		return false;
+	}
+
+	/// <summary>
+	/// What to load: the game's menu, selected map or configured startup scene. Null if there's nothing valid to load.
+	/// </summary>
+	/// <param name="map">The selected map, if that's what loads.</param>
+	SceneLoadOptions GetSceneLoadOptions( out MapReference map )
+	{
+		var options = new SceneLoadOptions();
+		var menu = flags.Contains( GameLoadingFlags.Menu ) && !Application.IsDedicatedServer ? MenuScene : null;
+
+		map = menu is null ? Application.Map : null;
+		if ( map is not null )
+		{
+			options.SetMap( map );
+			return options;
 		}
 
-		var menu = flags.Contains( GameLoadingFlags.Menu ) && !Application.IsDedicatedServer ? MenuScene : null;
 		var startupScene = menu ?? GetStartupScene();
 		if ( string.IsNullOrWhiteSpace( startupScene ) )
 		{
 			Log.Warning( "Startup Scene was not defined - can't start!" );
-			return false;
+			return null;
 		}
 
-		// Startup callbacks can load additional scenes into this one.
-		var options = new SceneLoadOptions { IsAdditive = true };
-		if ( !options.SetScene( startupScene ) ) return false;
+		return options.SetScene( startupScene ) ? options : null;
+	}
 
-		// Additive loading leaves Source unset. The menu needs it for Game.IsOnMenu during startup.
-		if ( menu is not null ) Game.ActiveScene.Source = options.GetSceneFile();
+	/// <summary>
+	/// The menu stops offering a map that can't be loaded.
+	/// </summary>
+	void OnMapFailed( MapReference map )
+	{
+		if ( map is null ) return;
 
-		Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnHostPreInitialize( options.GetSceneFile() ) );
-		if ( !Game.ActiveScene.Load( options ) ) return false;
+		using ( IMenuDll.Current?.PushScope() )
+		{
+			IMenuDll.Current?.RunEvent( "game.mapfailed", Package.FullIdent, map.Text );
+		}
+	}
 
-		Game.ActiveScene.AddSystemScene();
-		Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnHostInitialize() );
-		if ( !Application.IsDedicatedServer ) Game.ActiveScene.RunEvent<ISceneStartup>( x => x.OnClientInitialize() );
+	/// <summary>
+	/// Load into the active scene. A newer load taking over counts as loaded, it owns the scene now.
+	/// </summary>
+	static async Task<bool> LoadActiveSceneAsync( SceneLoadOptions options, CancellationToken token )
+	{
+		var scene = Game.ActiveScene;
 
-		return true;
+		try
+		{
+			return await scene.LoadAsync( options, token );
+		}
+		catch ( OperationCanceledException ) when ( !token.IsCancellationRequested && scene.IsValid() )
+		{
+			return true;
+		}
 	}
 }
 

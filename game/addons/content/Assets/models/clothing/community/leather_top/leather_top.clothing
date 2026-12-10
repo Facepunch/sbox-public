@@ -1,0 +1,46 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Leather Top",
+  "Subtitle": null,
+  "Category": "Tops",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/leather_top/leather_top_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/leather_top/leather_top_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Chest",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 863266,
+  "Icon": {
+    "Path": "models/clothing/community/leather_top/leather_top.clothing.vtex",
+    "Mode": "Generic",
+    "UsePositionOffset": true,
+    "PositionOffset": "34.4099922,0.539994359,2.3999989"
+  },
+  "__references": [],
+  "__version": 0
+}

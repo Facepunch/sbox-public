@@ -84,8 +84,13 @@ public sealed class PackageType
 	public static PackageType Sound => Get( "sound" );
 	public static PackageType Addon => Get( "addon" );
 	public static PackageType Collection => Get( "collection" );
-	public static PackageType Library => Get( "library" );
 	public static PackageType Prefab => Get( "prefab" );
+
+	/// <summary>
+	/// Legacy library package type. Library packages no longer exist, so this is always null.
+	/// </summary>
+	[Obsolete( "Library packages are no longer supported." )]
+	public static PackageType Library => null;
 
 	/// <summary>
 	/// Whether this package type supports asset licenses.

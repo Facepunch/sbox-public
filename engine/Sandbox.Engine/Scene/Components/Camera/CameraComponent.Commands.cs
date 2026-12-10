@@ -44,11 +44,7 @@ public sealed partial class CameraComponent : Component, Component.ExecuteInEdit
 
 		lock ( _commandListLock )
 		{
-			if ( !commandlists.TryGetValue( stage, out var list ) )
-			{
-				list = new List<CommandListEntry>();
-				commandlists[stage] = list;
-			}
+			var list = commandlists.GetOrCreate( stage );
 
 			// Keep render workers read-only, and preserve registration order for equal priorities.
 			var index = list.Count;

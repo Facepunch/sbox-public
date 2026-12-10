@@ -53,6 +53,6 @@ public partial class VROverlay
 
 	internal void UpdateTexture()
 	{
-		if ( !Visible || Texture == null || !Texture.IsValid ) return;
+		if ( !Visible || !Texture.IsValid() ) return;
 	}
 }

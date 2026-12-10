@@ -269,10 +269,18 @@ internal partial class NetworkSystem
 				target.Send( encoded, flags, ref packets );
 			}
 
-			encoded?.Release();
+			if ( encoded is not null )
+			{
+				Profiler.RecordNetwork( Profiler.NetworkKind.Message, MessageName( InternalMessageType.Multicast ), message.Length, true );
+				encoded.Release();
+			}
 		}
 
 		var forUs = targets.IndexOf( Connection.Local.Id ) >= 0 || (targets.Length == 0 && source.IsHost);
+
+		// What's for us is counted once unwrapped
+		if ( !forUs )
+			Profiler.RecordNetwork( Profiler.NetworkKind.Message, MessageName( InternalMessageType.Multicast ), message.Length, false );
 
 		if ( forUs )
 		{
@@ -298,6 +306,9 @@ internal partial class NetworkSystem
 
 		var encoded = Connection.EncodePacket( bs );
 		bs.Dispose();
+
+		// Named by what it carries
+		if ( encoded.WireName is not null && message.Length > 0 ) encoded.WireName = Connection.SendingName ?? Networking.GetMessageCategory( message );
 		return encoded;
 	}
 
@@ -431,7 +442,7 @@ internal partial class NetworkSystem
 
 		CloseSockets();
 
-		foreach ( var c in _connections )
+		foreach ( var c in _connections.ToArray() )
 		{
 			c.Close( 0, "Disconnect" );
 		}

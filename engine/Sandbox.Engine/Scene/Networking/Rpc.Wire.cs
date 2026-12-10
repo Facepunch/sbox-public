@@ -2,6 +2,7 @@ using Sandbox.Engine;
 using Sandbox.Internal;
 using Sandbox.Network;
 using Sandbox.Utility;
+using System.Collections.Concurrent;
 using System.Reflection;
 
 namespace Sandbox;
@@ -21,6 +22,12 @@ public static partial class Rpc
 		System,
 		Static
 	}
+
+	// One string per method, the same both ways, so tracking a call doesn't allocate
+	static readonly ConcurrentDictionary<int, string> TrackNames = new();
+
+	static string TrackName( int identity, string type, string method ) =>
+		TrackNames.TryGetValue( identity, out var name ) ? name : TrackNames.GetOrAdd( identity, $"{type}.{method}" );
 
 	static ByteStream BeginMessage( RpcTarget target )
 	{
@@ -62,19 +69,29 @@ public static partial class Rpc
 			return;
 		}
 
-		if ( NetworkDebugSystem.Current is { TracksCalls: true } debug )
-			debug.Track( $"{m.TypeName}.{m.MethodName}", bs.Length, outbound: true );
+		var broadcast = attribute.Mode == RpcMode.Broadcast;
+		if ( !broadcast && targetId == Connection.Local.Id ) return; // don't send to ourselves
+		if ( !broadcast && targetId == Guid.Empty ) return; // don't send to no-one
 
-		if ( attribute.Mode == RpcMode.Broadcast )
+		// Counted when it goes to someone
+		if ( NetworkDebugSystem.Current is { TracksCalls: true } debug && (!broadcast || networkSystem.HasBroadcastRecipients( Filter )) )
 		{
-			networkSystem.BroadcastRaw( bs, Filter, attribute.Flags );
-			return;
+			// Its packets are named by method too
+			Connection.SendingName = TrackName( m.MethodIdentity, m.TypeName, m.MethodName );
+			debug.Track( Connection.SendingName, bs.Length, outbound: true );
 		}
 
-		if ( targetId == Connection.Local.Id ) return; // don't send to ourselves
-		if ( targetId == Guid.Empty ) return; // don't send to no-one
-
-		networkSystem.SendRaw( targetId, bs, attribute.Flags );
+		try
+		{
+			if ( broadcast )
+				networkSystem.BroadcastRaw( bs, Filter, attribute.Flags );
+			else
+				networkSystem.SendRaw( targetId, bs, attribute.Flags );
+		}
+		finally
+		{
+			Connection.SendingName = null;
+		}
 	}
 
 	/// <summary>
@@ -166,8 +183,8 @@ public static partial class Rpc
 		var method = member?.MemberInfo as MethodInfo;
 
 		// A method declared on a generic type is called on the constructed type of the target
-		if ( typeDesc is not null && method is { DeclaringType.IsGenericTypeDefinition: true } )
-			method = typeDesc.TargetType.GetInheritedConstructedGenericType( method.DeclaringType )?.GetMemberWithSameMetadataDefinitionAs( method ) as MethodInfo;
+		if ( typeDesc is not null && method is not null )
+			method = typeDesc.TargetType.GetInheritedConstructedMember( method );
 
 		if ( method is null )
 		{
@@ -193,7 +210,12 @@ public static partial class Rpc
 		using var cpu = Profiler.ScopesActive ? ProfileCallbackScopes.ForMethod( method ).Start() : default;
 
 		if ( NetworkDebugSystem.Current is { TracksCalls: true } debug )
-			debug.Track( $"{(typeDesc ?? member.TypeDescription).FullName}.{method.Name}", bs.Length, outbound: false, source );
+		{
+			var name = TrackName( methodIdentity, member.TypeDescription.FullName, method.Name );
+			debug.Track( name, bs.Length, outbound: false, source );
+			var (wire, decoded) = Connection.TakeReceivedRpc();
+			NetworkDebugSystem.TrackWire( name, wire, decoded: decoded );
+		}
 
 		using ( WithCaller( source ) )
 		{
@@ -202,7 +224,7 @@ public static partial class Rpc
 				if ( generics is not null )
 				{
 					var genericMethod = method.MakeGenericMethod( GlobalContext.Current.TypeLibrary.FromIdentities( generics ) );
-					genericMethod.Invoke( instance, ReadArguments( ref bs, argCount ) );
+					genericMethod.Invoke( instance, ReadArguments( ref bs, method, argCount ) );
 				}
 				else if ( RpcInvoker.Get( method ) is { } invoker && invoker.ParameterCount == argCount )
 				{
@@ -210,7 +232,7 @@ public static partial class Rpc
 				}
 				else
 				{
-					method.Invoke( instance, ReadArguments( ref bs, argCount ) );
+					method.Invoke( instance, ReadArguments( ref bs, method, argCount ) );
 				}
 			}
 			catch ( Exception e )
@@ -223,12 +245,17 @@ public static partial class Rpc
 		}
 	}
 
-	static object[] ReadArguments( ref ByteStream bs, int count )
+	static object[] ReadArguments( ref ByteStream bs, MethodInfo method, int count )
 	{
+		var parameters = method.GetParameters();
 		var args = new object[count];
 
 		for ( var i = 0; i < count; i++ )
-			args[i] = GlobalContext.Current.TypeLibrary.FromBytes<object>( ref bs );
+		{
+			// The sender picks generic arguments, so those parameters aren't declared types
+			var declared = i < parameters.Length && !parameters[i].ParameterType.ContainsGenericParameters ? parameters[i].ParameterType : null;
+			args[i] = GlobalContext.Current.TypeLibrary.FromBytes( ref bs, declared );
+		}
 
 		return args;
 	}

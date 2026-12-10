@@ -132,6 +132,38 @@ public class MaterialServiceTests : GpuTest
 	}
 
 	/// <summary>
+	/// Drawers made and disposed one after another on the device's material objects reuse a few slots rather than taking
+	/// a new one each, and a reused slot draws the same pixels as the first drawer did.
+	/// </summary>
+	[TestMethod]
+	public void DisposedDrawersGiveTheirSlotBack()
+	{
+		byte[] first = null;
+		for ( int i = 0; i < 20; i++ )
+		{
+			using var shared = new ShaderDrawer( backend );
+			var context = new GraphicsContext( Device, shared, null );
+			context.Begin( Device.BeginCommandList( QueueType.Graphics, "Targets" ) );
+			var main = context.CreateTarget( Size, Size, Format.RGBA8Unorm, name: "Main" );
+			var layer = context.CreateTarget( 16, 16, Format.RGBA8Unorm, name: "Layer" );
+			var mipped = context.CreateTarget( 32, 32, Format.RGBA8Unorm, mips: 6, name: "Mipped" );
+			context.Finish();
+			Device.Submit( context.List );
+
+			Device.BeginFrame();
+			context.Begin( Device.BeginCommandList( QueueType.Graphics, "Frame" ) );
+			var pixels = Frame( context, main, layer, mipped );
+			first ??= pixels;
+			CollectionAssert.AreEqual( first, pixels, $"drawer {i} draws what the first did" );
+			Device.WaitIdle();
+			context.Release();
+		}
+
+		// A slot comes back at the first sweep after it's given back, so a drawer may take one more while the last waits
+		Assert.IsTrue( backend.MaterialCache.SlotsMade <= 3, $"20 drawers made {backend.MaterialCache.SlotsMade} slots" );
+	}
+
+	/// <summary>
 	/// A shader dispatched with more structures a frame than a material's draws keep (a mip chain's ten dispatches, each
 	/// binding its own two mips) resolves each once: the next frame's dispatches find what they resolved.
 	/// </summary>

@@ -126,13 +126,14 @@ public class Voice : Component
 		{
 			if ( IsProxy ) return false;
 			if ( !Preferences.VoiceEnabled ) return false;
+			if ( Mode == ActivateMode.Manual && !field ) return false;
 
 			// The player's Voice Mode wins: open microphone doesn't need a key, push to talk always does
 
 			return Preferences.VoiceMode switch
 			{
 				VoiceMode.Disabled => false,
-				VoiceMode.OpenMicrophone => Mode != ActivateMode.Manual || field,
+				VoiceMode.OpenMicrophone => true,
 				_ => Input.Down( PushToTalkInput )
 			};
 		}
@@ -203,6 +204,7 @@ public class Voice : Component
 
 	/// <summary>
 	/// Whether we want to hear voice from a particular connection.
+	/// Players the local player has muted (<see cref="VoiceChat.IsMuted(Connection)"/>) are never heard.
 	/// </summary>
 	protected virtual bool ShouldHearVoice( Connection connection )
 	{

@@ -146,8 +146,7 @@ public sealed class BuilderPipe
 	{
 		var a = Vector3.Forward * Reach;
 		var b = End + EndNormal * Reach;
-		var s = 1 - t;
-		return a * (3 * s * s * t) + b * (3 * s * t * t) + End * (t * t * t);
+		return Vector3.CubicBezier( Vector3.Zero, End, a, b, t );
 	}
 
 	Vector3 Derivative( float t )

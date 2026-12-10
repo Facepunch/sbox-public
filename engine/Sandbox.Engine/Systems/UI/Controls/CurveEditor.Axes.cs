@@ -111,7 +111,7 @@ public partial class CurveEditor
 	{
 		protected override Vector2 AxisMinimum => new( _editor._curves[0].TimeRange.x, _editor._curves[0].ValueRange.x );
 		protected override Vector2 AxisMaximum => new( _editor._curves[0].TimeRange.y, _editor._curves[0].ValueRange.y );
-		protected override Color AxisColor => _editor.ComputedStyle.FontColor ?? Color.White;
+		protected override Color AxisColor => _editor.ComputedStyle?.FontColor ?? Color.White;
 		public override Vector2 CanvasToAxis( Vector2 point ) => _editor.ViewUnits( point );
 		public override Vector2 AxisToCanvas( Vector2 point ) => (point - AxisMinimum) / (AxisMaximum - AxisMinimum);
 	}

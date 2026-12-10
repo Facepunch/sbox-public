@@ -84,6 +84,7 @@ public static class Explosion
 			x.PhysicsForceScale = e.ForceScale;
 			x.DamageAmount = e.Damage;
 			x.Attacker = e.Attacker.IsValid() ? e.Attacker : go;
+			x.Ignore = e.Source;
 			x.DamageTags ??= new();
 			x.DamageTags.Add( DamageTags.Explosion );
 		}, FindMode.EverythingInSelfAndDescendants );

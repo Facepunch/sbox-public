@@ -71,6 +71,8 @@ public static partial class Graphics
 			Borealis.Backend.SurfaceShaders.CompileInBackgroundByDefault = !Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" );
 			CameraComponent.DrawsWaitForPipelines = Sandbox.Utility.CommandLine.HasSwitch( "-wait-for-shaders" );
 
+			BorealisVulkanStartup.DisableSwitchableGraphicsLayer();
+
 			// With VR on, the headset's runtime picks the GPU and adds extensions
 			_borealisVulkan = BorealisVulkanStartup.Create( () => VR.VRSystem.CreateDevice( required => BorealisVulkanRenderBackend.Create(
 				validation, LogDeviceMessage, presentation: true, frames: true, markers: markers, pipelineCacheFolder: pipelineCache,
@@ -618,6 +620,8 @@ public static partial class Graphics
 		get => _state.renderTarget;
 		set
 		{
+			ThreadSafe.AssertIsMainThread();
+
 			if ( _state.renderTarget == value )
 				return;
 
@@ -667,6 +671,7 @@ public static partial class Graphics
 	/// <param name="clearStencil">Whether to clear the stencil buffer.</param>
 	public static void Clear( Color color, bool clearColor = true, bool clearDepth = true, bool clearStencil = true )
 	{
+		ThreadSafe.AssertIsMainThread();
 		Backend.Clear( color, clearColor, clearDepth, clearStencil );
 	}
 
@@ -688,7 +693,7 @@ public static partial class Graphics
 	[Obsolete( "Use CameraComponent.RenderToTexture" )]
 	public static bool RenderToTexture( SceneCamera camera, Texture target )
 	{
-		if ( camera is null || target is null || !target.IsValid ) return false;
+		if ( camera is null || !target.IsValid() ) return false;
 
 		if ( Game.ActiveScene is { } scene )
 		{
@@ -708,6 +713,7 @@ public static partial class Graphics
 	/// </summary>
 	public static void CopyTexture( Texture srcTexture, Texture dstTexture )
 	{
+		ThreadSafe.AssertIsMainThread();
 		if ( srcTexture == null ) throw new ArgumentNullException( nameof( srcTexture ) );
 		if ( dstTexture == null ) throw new ArgumentNullException( nameof( dstTexture ) );
 		if ( srcTexture.ImageFormat != dstTexture.ImageFormat ) throw new ArgumentException( "Source and destination texture format must match!" );
@@ -742,6 +748,7 @@ public static partial class Graphics
 	/// </summary>
 	public static void CopyTexture( Texture srcTexture, Texture dstTexture, int srcMipSlice = 0, int srcArraySlice = 0, int dstMipSlice = 0, int dstArraySlice = 0 )
 	{
+		ThreadSafe.AssertIsMainThread();
 		if ( srcTexture == null ) throw new ArgumentNullException( nameof( srcTexture ) );
 		if ( dstTexture == null ) throw new ArgumentNullException( nameof( dstTexture ) );
 

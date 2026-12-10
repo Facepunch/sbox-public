@@ -11,7 +11,7 @@ public static class Clipboard
 	/// </summary>
 	public static void SetBitmap( Bitmap bitmap )
 	{
-		if ( bitmap is null || !bitmap.IsValid )
+		if ( !bitmap.IsValid() )
 			return;
 
 		ThreadSafe.AssertIsMainThread();

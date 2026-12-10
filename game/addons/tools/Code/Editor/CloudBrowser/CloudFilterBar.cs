@@ -84,7 +84,7 @@ class CloudFilterPills : Widget
 	public void SetFacets( IEnumerable<Package.Facet> facets )
 	{
 		_facets = facets
-			?.Where( f => f.Entries.Any( e => e.Name is not "game" and not "library" ) )
+			?.Where( f => f.Entries.Any( e => e.Name != "game" ) )
 			.DistinctBy( f => f.Title ) // dedupe by display name — API sometimes returns two "Size" facets
 			.ToList() ?? new();
 		Update();
@@ -238,7 +238,7 @@ class CloudFilterPills : Widget
 
 		foreach ( var entry in facet.Entries )
 		{
-			if ( entry.Name is "game" or "library" ) continue;
+			if ( entry.Name == "game" ) continue;
 
 			bool included = _filters.IsIncluded( facet.Name, entry.Name );
 

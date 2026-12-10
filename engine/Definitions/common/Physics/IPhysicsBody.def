@@ -68,6 +68,8 @@ native class IPhysicsBody as NativeEngine.IPhysicsBody
 	IPhysicsShape AddMeshShape( RnMesh_t mesh, Transform xform, int nMaterialCount, PhysicsShapeSettings_t settings );
 	IPhysicsShape AddHeightFieldShape( CastTo[uint16_t*] void* pHeights, CastTo[uint8_t*] void* pMaterials, int sizeX, int sizeY, float sizeScale, float heightScale, int nMaterialCount, PhysicsShapeSettings_t settings );
 
+	IPhysicsShape AddCookedHeightFieldShape( CPhysicsData physics, int resolution, float sizeScale, float heightScale, PhysicsShapeSettings_t settings );
+
 	void RemoveShape( IPhysicsShape pShape );
 	void PurgeShapes();
 

@@ -19,7 +19,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "weapons/rpg/materials/v_rmr.vmat"
       }
     }
   }

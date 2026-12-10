@@ -110,7 +110,6 @@ public sealed class ContentWorkerAppSystem : ToolAppSystem
 			SyncContext.RunBlocking( Project.InitializeBuiltIn( syncPackageManager: false, activateAddons: rootsFile is not null ) );
 
 			if ( projectPath is not null && Project.AddFromFile( projectPath ) is null ) return false;
-			if ( rootsFile is not null ) Project.UpdateLibraryReferences();
 			initTime = sw.Elapsed;
 			sw.Restart();
 

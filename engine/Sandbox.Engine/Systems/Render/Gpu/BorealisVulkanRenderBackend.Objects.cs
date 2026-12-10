@@ -22,12 +22,18 @@ internal sealed partial class BorealisVulkanRenderBackend
 		var recording = Recording;
 		if ( obj.Mesh is not { Geometry: BackendModel model } mesh || mesh.LodCount == 0 ) return;
 
+		// A skinned object posed this frame reads its slots in the frame's transforms; anything else an entry of its own
+		var skinned = obj.IsSkinned && obj.SkinGeneration == frameTransforms.Generation && frameTransforms.Current?.Resource is BackendBuffer;
+
+		// Views skin only the LOD they draw: a shadow view may have posed another than the camera last drew. With no LOD fully
+		// posed (no vertex-cache room) it's left out, as the frame's own draws leave it, not drawn with another object's slots
 		var lod = Math.Clamp( obj.LodOverride >= 0 ? obj.LodOverride : obj.DrawnLod, 0, mesh.LodCount - 1 );
+		if ( skinned ) lod = obj.PosedLod( lod );
+		if ( lod < 0 ) return;
+
 		var draws = mesh.DrawsForLod( lod );
 		if ( draws.Length == 0 ) return;
 
-		// A skinned object posed this frame reads its slots in the frame's transforms; anything else an entry of its own
-		var skinned = obj.IsSkinned && obj.SkinGeneration == frameTransforms.Generation && frameTransforms.Current?.Resource is BackendBuffer;
 		BufferHandle transforms;
 		uint rigidSlot = 0;
 		if ( skinned )
@@ -47,7 +53,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		var ids = recording.AllocateUpload( draws.Length * sizeof( uint ), 16 );
 		var idValues = MemoryMarshal.Cast<byte, uint>( ids.Data );
 		for ( int d = 0; d < draws.Length; d++ )
-			idValues[d] = skinned ? (uint)Math.Max( obj.SkinSlots.Length > draws[d].Mesh ? obj.SkinSlots[draws[d].Mesh] : 0, 0 ) : rigidSlot;
+			idValues[d] = skinned ? (uint)obj.SkinSlots[draws[d].Mesh] : rigidSlot;
 
 		var unrolled = UnrolledOf( model );
 		var (overrideShader, overrideSurface) = material is null ? default : PrepareDraw( material );

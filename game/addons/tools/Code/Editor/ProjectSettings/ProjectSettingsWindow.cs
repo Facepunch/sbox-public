@@ -182,6 +182,7 @@ internal sealed class ProjectSettingsWindow : Window
 		{
 			AddCategoryToList( typeof( PublishingCategory ), "Project" );
 			AddCategoryToList( typeof( GameCategory ), "Project" );
+			AddCategoryToList( typeof( GameSettingsCategory ), "Project" );
 			AddCategoryToList( typeof( AddonsCategory ), "Project" );
 			AddCategoryToList( typeof( StandaloneCategory ), "Project" );
 			AddCategoryToList( typeof( SystemsPage ), "Systems" );
@@ -202,10 +203,6 @@ internal sealed class ProjectSettingsWindow : Window
 		else if ( project.Config.Type == "map" )
 		{
 			AddCategoryToList( typeof( ReferencesCategory ), "Project" );
-		}
-		else if ( project.Config.Type == "library" )
-		{
-			AddCategoryToList( typeof( CompilerCategory ), "Compiler" );
 		}
 		else if ( project.Config.Type == "tool" )
 		{

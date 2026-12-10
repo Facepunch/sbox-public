@@ -29,19 +29,26 @@ internal partial class BytePack
 			}
 		}
 
-		public override object Read( ref ByteStream bs, int depth )
+		public override object Read( ref ByteStream bs, int depth ) => Read( ref bs, depth, null );
+
+		internal override object Read( ref ByteStream bs, int depth, Type declared )
 		{
 			var len = ReadCount( ref bs );
 			var keyHandler = GetHandlerFor( ref bs );
 			var valueHandler = GetHandlerFor( ref bs );
+
+			// Keys and values have no header of their own, these handlers read them all
+			var arguments = DeclaredArguments( declared, typeof( Dictionary<,> ) );
+			keyHandler.AssertDeclared( arguments?[0] );
+			valueHandler.AssertDeclared( arguments?[1] );
 
 			var dict = (IDictionary)Activator.CreateInstance( typeof( Dictionary<,> ).MakeGenericType( keyHandler.TargetType, valueHandler.TargetType ) );
 
 			for ( int i = 0; i < len; i++ )
 			{
 				var position = bs.Position;
-				var k = keyHandler.Read( ref bs, depth + 1 );
-				var v = valueHandler.Read( ref bs, depth + 1 );
+				var k = keyHandler.Read( ref bs, depth + 1, arguments?[0] );
+				var v = valueHandler.Read( ref bs, depth + 1, arguments?[1] );
 				AssertAdvanced( ref bs, position );
 				dict.Add( k, v );
 			}

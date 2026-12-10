@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Δημιουργία στον κόσμο",
     "spawner.duplication": "Αντίγραφο",
     "save.loading": "Φόρτωση αποθήκευσης...",
-    "signal.link": "Σύνδεση",
-    "signal.cancel_link": "Ακύρωση σύνδεσης",
     "signal.linked": "Συνδέθηκε {source}: {output} με {target}: {input}",
     "signal.unlinked": "Αποσυνδέθηκε {source}: {output} από {target}: {input}",
     "server.limit.props": "Μέγιστος αριθμός αντικειμένων ανά παίκτη",

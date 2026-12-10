@@ -97,7 +97,7 @@ internal static partial class PackageManager
 				options.Loading?.LoadingProgress( LoadingProgress.Create( $"Compiling {Package.Title}" ) );
 				Api.Activity.LoadStage( "compile" );
 				if ( !await CompileCodeArchive() )
-					Log.Warning( $"There were errors when compiling {Package.FullIdent}!" );
+					throw new InvalidOperationException( $"There were errors when compiling {Package.FullIdent}!" );
 			}
 			else if ( Package.TypeName == "game" )
 			{
@@ -142,13 +142,6 @@ internal static partial class PackageManager
 
 			return ActivePackages.Except( replaced ).FirstOrDefault( x => AssemblyNames( x.AssemblyFileSystem ).Any( names.Contains ) );
 		}
-
-		bool IsOwnedByAnotherPackage( string assemblyName ) => ActivePackages.Any( x =>
-			!string.Equals( x.Package.FullIdent, Package.FullIdent, StringComparison.OrdinalIgnoreCase )
-			&& AssemblyNames( x.AssemblyFileSystem ).Contains( $"{assemblyName}.dll", StringComparer.OrdinalIgnoreCase ) );
-
-		internal bool CarriesAnOwnedAssembly( BaseFileSystem dlls ) =>
-			AssemblyNames( dlls ).Any( x => IsOwnedByAnotherPackage( System.IO.Path.GetFileNameWithoutExtension( x ) ) );
 
 		// Projects keep their assemblies under /.bin, so look anywhere like Lookup does
 		static IEnumerable<string> AssemblyNames( BaseFileSystem assemblies ) =>
@@ -212,7 +205,7 @@ internal static partial class PackageManager
 			}
 
 			AssemblyFileSystem = new AggregateFileSystem();
-			if ( Package.TypeName is not ("game" or "library" or "tool") )
+			if ( Package.TypeName is not ("game" or "tool") )
 				return;
 
 			//
@@ -244,10 +237,6 @@ internal static partial class PackageManager
 
 				if ( dllFs is null && !hasArchives )
 					throw new System.Exception( $"Couldn't get the code for '{Package.FullIdent}': {error}" );
-
-				// Backend dlls under a name another package owns would bind to its copy, so compile the archives against that instead
-				if ( dllFs is not null && hasArchives && CarriesAnOwnedAssembly( dllFs ) )
-					dllFs = null;
 			}
 			else if ( !HasCodeArchives() && HasManifestDlls() )
 			{
@@ -263,7 +252,7 @@ internal static partial class PackageManager
 		}
 
 		/// <summary>
-		/// Only games compile on the backend. Libraries and tools compile their code archives locally.
+		/// Only games compile on the backend. Tools compile their code archives locally.
 		/// </summary>
 		private bool CompilesOnBackend()
 		{
@@ -287,10 +276,10 @@ internal static partial class PackageManager
 		static readonly TimeSpan CompiledDllRetry = TimeSpan.FromSeconds( 10 );
 
 		/// <summary>
-		/// The package's dlls compiled by the backend against our engine version - its own and any libraries it bundles -
-		/// queueing the compile if nobody has asked for it yet. With <paramref name="waitForCompile"/> it keeps asking
-		/// until the compile is done, otherwise a compile that's still going counts as no dlls. Null dlls, and why, when
-		/// the compile failed, or the backend can't be reached and we haven't fetched them before.
+		/// The package's dll compiled by the backend against our engine version, queueing the compile if nobody has
+		/// asked for it yet. With <paramref name="waitForCompile"/> it keeps asking until the compile is done, otherwise
+		/// a compile that's still going counts as no dlls. Null dlls, and why, when the compile failed, or the backend
+		/// can't be reached and we haven't fetched them before.
 		/// </summary>
 		private async Task<(MemoryFileSystem Dlls, string Error)> DownloadCompiledDllAsync( bool waitForCompile, CancellationToken token )
 		{
@@ -455,20 +444,14 @@ internal static partial class PackageManager
 					// Deserialize to a code archive
 					var archive = new CodeArchive( bytes );
 
-					// Another mounted package owns this assembly, so the rest compiles against that copy through Lookup
-					if ( IsOwnedByAnotherPackage( $"package.{archive.CompilerName}" ) )
-						continue;
-
 					// Create a compiler for it
 					var compiler = group.GetOrCreateCompiler( archive.CompilerName );
-					compiler.UpdateFromArchive( archive );
+					Project.ConfigureAssemblyCache( compiler );
+					compiler.UpdateFromArchive( archive, bytes );
 					LoadingScreen.Subtitle = System.IO.Path.GetFileName( file );
 					await Task.Yield();
 				}
 			}
-
-			if ( !group.Compilers.Any() )
-				return true;
 
 			// Compile that bad boy
 			using ( analytic.ScopeTimer( "Compile" ) )

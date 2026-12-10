@@ -292,52 +292,112 @@ public sealed class DuplicatorSpawner : ISpawner
 		return node.Deserialize<T>();
 	}
 
+	// IsValid stays true until queued destruction is processed, including during spawn callbacks.
+	internal static bool IsSpawnContextValid( Scene scene, Player player, Connection owner )
+		=> scene.IsValid() && !scene.IsDestroyed && Game.ActiveScene == scene
+			&& player.IsValid() && !player.GameObject.IsDestroyed && player.Scene == scene
+			&& owner is not null && player.Network.Owner == owner;
+
+	// A pasted wire or joint could otherwise reach into objects the paster doesn't own
+	internal static void DropOutsideReferences( JsonNode json, HashSet<Guid> own, Scene scene )
+	{
+		var outside = new List<JsonValue>();
+		CollectOutside( json, own, scene, outside );
+
+		foreach ( var value in outside )
+			value.ReplaceWith( Guid.Empty );
+	}
+
+	static void CollectOutside( JsonNode node, HashSet<Guid> own, Scene scene, List<JsonValue> outside )
+	{
+		switch ( node )
+		{
+			case JsonObject obj:
+				foreach ( var (key, child) in obj )
+				{
+					// A prefab instance patch addresses the prefab's own objects by IdValue, never ours to drop
+					if ( key == "IdValue" ) continue;
+					CollectOutside( child, own, scene, outside );
+				}
+				break;
+			case JsonArray array:
+				foreach ( var child in array ) CollectOutside( child, own, scene, outside );
+				break;
+			case JsonValue value when value.TryGetValue<Guid>( out var id ) && id != Guid.Empty && !own.Contains( id ):
+				// The directory also finds objects in cached prefab scenes, which aren't anyone's to reach into
+				if ( scene.Directory.FindByGuid( id )?.Scene == scene || scene.Directory.FindComponentByGuid( id )?.Scene == scene )
+					outside.Add( value );
+				break;
+		}
+	}
+
 	public async Task<List<GameObject>> Spawn( Transform transform, Player player )
 	{
+		var scene = Game.ActiveScene;
+		var owner = player.IsValid() ? player.Network.Owner : null;
+		if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
+
 		if ( BuilderBlocks.Keys.Count > 0 && BuilderBuildQueue.Current is { } queue )
 		{
-			var scene = Game.ActiveScene;
 			if ( !await queue.Prewarm( BuilderBlocks.Keys ) ) return new List<GameObject>();
-			if ( !player.IsValid() || !scene.IsValid() || Game.ActiveScene != scene ) return new List<GameObject>();
+			if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
 
-			var owner = player.Network.Owner;
 			if ( !BuilderPolicy.CanBuild( owner ) ) return new List<GameObject>();
 			if ( LimitsSystem.Get( scene ) is { } limits && !limits.CheckDupeLimits( owner, this ) ) return new List<GameObject>();
 		}
 
 		// Only the objects are copied: that shares their parsed text until something reads them
 		var objects = Dupe.Objects.DeepClone().AsArray();
-		SceneUtility.MakeIdGuidsUnique( new JsonObject { [nameof( DuplicationData.Objects )] = objects } );
+		var ids = SceneUtility.MakeIdGuidsUnique( new JsonObject { [nameof( DuplicationData.Objects )] = objects } );
+		DropOutsideReferences( objects, ids.Values.ToHashSet(), scene );
 
 		var results = new List<GameObject>();
+		var completed = false;
 
-		using ( Game.ActiveScene.BatchGroup() )
+		try
 		{
-			foreach ( var entry in objects )
+			using ( scene.BatchGroup() )
 			{
-				if ( entry is not JsonObject obj )
-					continue;
+				foreach ( var entry in objects )
+				{
+					if ( entry is not JsonObject obj )
+						continue;
 
-				var position = ReadTransformValue( entry["Position"], default( Vector3 ) );
-				var rotation = ReadTransformValue( entry["Rotation"], Rotation.Identity );
-				var scale = ReadTransformValue( entry["Scale"], Vector3.One );
+					if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
 
-				var world = transform.ToWorld( new Transform( position, rotation ) );
-				world.Scale = scale;
+					var position = ReadTransformValue( entry["Position"], default( Vector3 ) );
+					var rotation = ReadTransformValue( entry["Rotation"], Rotation.Identity );
+					var scale = ReadTransformValue( entry["Scale"], Vector3.One );
 
-				var go = new GameObject( false );
-				go.Deserialize( obj, new GameObject.DeserializeOptions { TransformOverride = world } );
+					var world = transform.ToWorld( new Transform( position, rotation ) );
+					world.Scale = scale;
 
-				Ownable.Set( go, player.Network.Owner );
-				go.NetworkSpawn( true, null );
+					var go = new GameObject( scene, false );
+					results.Add( go );
+					go.Deserialize( obj, new GameObject.DeserializeOptions { TransformOverride = world, DisableScripts = true } );
 
-				results.Add( go );
+					if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
+					if ( !go.IsValid() || go.IsDestroyed ) continue;
+
+					Ownable.Set( go, owner );
+					go.NetworkSpawn( true, null );
+				}
 			}
+
+			// Enable and network callbacks can run as the batch is disposed, after the last root.
+			if ( !IsSpawnContextValid( scene, player, owner ) ) return new List<GameObject>();
+			if ( BuilderBlocks.Count > 0 )
+				LimitsSystem.Get( scene )?.TrackNow( owner, results );
+
+			completed = true;
+			return results;
 		}
-
-		if ( BuilderBlocks.Count > 0 )
-			LimitsSystem.Get( Game.ActiveScene )?.TrackNow( player.Network.Owner, results );
-
-		return results;
+		finally
+		{
+			// An interrupted paste owns its partial results, including a root whose Deserialize failed.
+			if ( !completed )
+				foreach ( var go in results )
+					if ( go.IsValid() && !go.IsDestroyed ) go.Destroy();
+		}
 	}
 }

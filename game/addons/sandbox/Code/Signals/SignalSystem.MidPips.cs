@@ -1,6 +1,6 @@
 internal sealed partial class SignalSystem
 {
-	readonly record struct PendingSignal( SignalOutput Output, SignalConnection Connection, SignalEvent Value );
+	readonly record struct PendingSignal( Component Source, SignalOutput Output, SignalConnection Connection, SignalEvent Value );
 
 	// The sequence number keeps a pulse's press ahead of its release when both are due on the same tick.
 	readonly PriorityQueue<PendingSignal, (double Due, long Sequence)> _delayed = new();
@@ -18,6 +18,13 @@ internal sealed partial class SignalSystem
 	static void EmitToWire( Component source, SignalOutput output, SignalConnection connection, SignalEvent value, bool idle )
 	{
 		if ( connection?.Target.IsValid() != true ) return;
+		if ( !CanDrive( source, connection.Target ) )
+		{
+			// Losing access turns off what the wire already turned on
+			if ( connection.SentActive ) SendRelease( source, output, connection );
+			return;
+		}
+
 		var signal = value;
 		var delay = 0d;
 		if ( connection.MidPips is { Count: > 0 } midPips )
@@ -31,7 +38,7 @@ internal sealed partial class SignalSystem
 		}
 
 		// An idle button can still drive a thruster continuously through an inverter.
-		var active = signal.Down || !signal.Analog.AlmostEqual( 0f );
+		var active = IsActive( signal );
 		if ( idle && !active && !connection.SentActive ) return;
 
 		// Editing an inverter can change the wire's state while the button is held.
@@ -41,12 +48,30 @@ internal sealed partial class SignalSystem
 		connection.SentActive = active;
 		if ( delay > 0 || connection.LastDue > 0 )
 		{
-			source.Scene.GetSystem<SignalSystem>().Schedule( new( output, connection, signal ), delay );
+			source.Scene.GetSystem<SignalSystem>().Schedule( new( source, output, connection, signal ), delay );
 		}
 		else
 		{
 			DeliverWire( connection, signal );
 		}
+	}
+
+	static void SendRelease( Component source, SignalOutput output, SignalConnection connection )
+	{
+		var release = new SignalEvent( 0f, false, false, connection.SentDown, null );
+		connection.SentDown = false;
+		connection.SentActive = false;
+		if ( connection.LastDue > 0 )
+			source.Scene.GetSystem<SignalSystem>().Schedule( new( source, output, connection, release ), 0 );
+		else
+			DeliverWire( connection, release );
+	}
+
+	// A wire only drives what its source's owner could change themselves
+	internal static bool CanDrive( Component source, Component target )
+	{
+		var ownable = source.GameObject.Components.Get<Ownable>( FindMode.Enabled | FindMode.Disabled | FindMode.InSelf | FindMode.InAncestors );
+		return ownable?.Owner is not { } owner || target.GameObject.HasAccess( owner );
 	}
 
 	void Schedule( PendingSignal pending, double delay )
@@ -74,15 +99,19 @@ internal sealed partial class SignalSystem
 			// A release already in flight must still arrive if its source disappears.
 			if ( !Networking.IsHost || !connection.Target.IsValid() ) continue;
 			if ( pending.Output.Connections?.Contains( connection ) != true ) continue;
+			// Access can change while a signal waits; a release, which only turns the target off, doesn't need it
+			if ( IsActive( pending.Value ) && !(pending.Source.IsValid() && CanDrive( pending.Source, connection.Target )) ) continue;
 			DeliverWire( connection, pending.Value );
 		}
 	}
+
+	static bool IsActive( SignalEvent signal ) => signal.Down || !signal.Analog.AlmostEqual( 0f );
 
 	static void DeliverWire( SignalConnection connection, SignalEvent signal )
 	{
 		if ( !TryFindInput( connection.Target, connection.Input, out var input ) ) return;
 		connection.DeliveredDown = signal.Down;
-		connection.DeliveredActive = signal.Down || !signal.Analog.AlmostEqual( 0f );
+		connection.DeliveredActive = IsActive( signal );
 		Deliver( connection.Target, input, signal );
 	}
 

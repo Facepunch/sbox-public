@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace Borealis.Slang;
@@ -340,7 +339,7 @@ public sealed class MaterialCompile
 		if ( basePath[0] == '[' ) basePath = $"{materialPath}_{texture.Name}";
 		var slash = basePath.LastIndexOf( '/' ) + 1;
 		var stem = basePath[..slash] + basePath[slash..].Replace( '.', '_' );
-		var hash = Convert.ToHexString( SHA256.HashData( Encoding.UTF8.GetBytes( definition ) ), 0, 4 ).ToLowerInvariant();
+		var hash = CompileCache.Hash( definition )[..8].ToLowerInvariant();
 		var path = $"{stem.ToLowerInvariant()}_{hash}.generated.vtex";
 		return new GeneratedTexture( path, definition );
 	}

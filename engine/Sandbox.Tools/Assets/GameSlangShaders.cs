@@ -23,11 +23,11 @@ internal static class GameSlangShaders
 
 	static string GameFolder => Path.GetFullPath( EngineFileSystem.Root.GetFullPath( "/" ) );
 
-	/// <summary>The asset folders of the active projects (the game and its libraries).</summary>
+	/// <summary>The asset folders of the active projects.</summary>
 	static IEnumerable<string> Folders() => Project.All.Where( p => p.Active && p.HasAssetsPath() ).Select( p => Path.GetFullPath( p.GetAssetsPath() ) ).Distinct( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
-	/// The game's and its libraries' content as the Slang compiler's content roots: where their shaders' includes are found, as a
+	/// The active projects' content as the Slang compiler's content roots: where their shaders' includes are found, as a
 	/// shader includes a header by its content path, and what a compile names the sources it embeds by. Every compile of a
 	/// project's shaders must see the same roots, or each rewrites the other's compiled file.
 	/// </summary>
@@ -103,7 +103,7 @@ internal static class GameSlangShaders
 			failed = 0;
 			foreach ( var folder in Folders() )
 			{
-				failed += await Task.Run( () => OfflineShaders.CompileGameShadersAsync( GameFolder, folder, message => Report( folder, message ), cancel ), cancel );
+				failed += await Task.Run( () => OfflineShaders.CompileGameShadersAsync( GameFolder, folder, Report, Finished, cancel ), cancel );
 			}
 		}
 		while ( again && !cancel.IsCancellationRequested );
@@ -111,18 +111,18 @@ internal static class GameSlangShaders
 		return failed;
 	}
 
-	static void Report( string folder, string message )
+	static void Report( string message )
 	{
-		var compiled = message.EndsWith( $": {OfflineResult.Compiled}", StringComparison.Ordinal );
-		if ( compiled ) Log.Info( message );
+		if ( message.EndsWith( $": {OfflineResult.Compiled}", StringComparison.Ordinal ) ) Log.Info( message );
 		else Log.Warning( message );
+	}
 
-		// A shader's result, "path: Compiled" or "path: Failed", goes in the compile status with those the editor compiles
-		var failed = message.EndsWith( $": {OfflineResult.Failed}", StringComparison.Ordinal );
-		if ( !compiled && !failed ) return;
-
-		var path = Path.Combine( folder, message[..message.LastIndexOf( ": ", StringComparison.Ordinal )] );
-		MainThread.Queue( () => AssetCompiles.Finished( path, failed ? "Failed to compile, see the console" : null, shader: true ) );
+	/// <summary>
+	/// A shader's result goes in the compile status with those the editor compiles, with what its compile logged.
+	/// </summary>
+	static void Finished( string path, OfflineResult result, IReadOnlyList<string> log )
+	{
+		MainThread.Queue( () => ShaderCompiles.Finished( path, result != OfflineResult.Failed, log ) );
 	}
 
 	/// <summary>A project folder's Slang files to ship: sources, headers and their offline compiles, as (absolute, relative) paths.</summary>

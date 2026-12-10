@@ -47,6 +47,9 @@ public abstract class BasePopup : Panel
 			if ( panel.StayOpen && panel.Parent is { IsValid: true } ) continue;
 			if ( floater is not null && floater.IsInChainOf( panel ) ) continue;
 
+			// A popup button toggles its own popup, so a press on the button leaves the popup to it.
+			if ( panel is Popup { PopupSource: PopupButton button } && exceptThisOne is not null && exceptThisOne.AncestorsAndSelf.Contains( button ) ) continue;
+
 			try
 			{
 				AllPopups.RemoveAll( x => ReferenceEquals( x, panel ) );

@@ -15,6 +15,11 @@ public partial class Model
 	readonly System.Threading.Lock traceLock = new();
 
 	/// <summary>
+	/// The model this one is a drawn copy of. Traces use its triangles, so every copy shares one set.
+	/// </summary>
+	internal Model TraceSource { get; set; }
+
+	/// <summary>
 	/// Compiled files for traces on Source 2's device: the game folder's content, then the process's mounted files.
 	/// </summary>
 	static readonly Lazy<ContentFiles> mountedContent = new( () =>
@@ -62,6 +67,7 @@ public partial class Model
 	/// </summary>
 	internal MapTrace.ModelTriangles TraceTriangles()
 	{
+		if ( TraceSource is { } source ) return source.TraceTriangles();
 		if ( traceTrianglesRead ) return traceTriangles;
 		lock ( traceLock )
 		{

@@ -15,6 +15,85 @@ public class SceneObjectLightmapTests
 	}
 
 	[TestMethod]
+	[DataRow( false )]
+	[DataRow( true )]
+	public void LightmappedModelRendererCanBePicked( bool transformed )
+	{
+		TestGraphics.Require();
+
+		var scene = new Scene();
+		using var scope = scene.Push();
+		try
+		{
+			scene.LightingMode = SceneLightingMode.Lightmap;
+			scene.Lightmap.LuxelSize = 4;
+			scene.Lightmap.Textures = new LightmapTextures( Texture.White, Texture.White, Texture.Black, Texture.White );
+
+			var go = scene.CreateObject();
+			go.IsStatic = true;
+			go.WorldTransform = transformed
+				? new Transform( new Vector3( 100, 200, 300 ), Rotation.From( 20, 30, 10 ), new Vector3( 2, 3, 4 ) )
+				: Transform.Zero;
+			var renderer = go.AddComponent<ModelRenderer>();
+			renderer.Model = Model.Load( "models/dev/box.vmdl" );
+			renderer.LightmapOffset = new Vector2( 16, 32 );
+
+			Assert.AreNotSame( renderer.Model, renderer.SceneObject.Model, "draws the unwrapped lightmapped copy" );
+			Assert.IsNotNull( renderer.SceneObject.Lightmap );
+
+			var bounds = renderer.Model.Bounds;
+			var from = go.WorldTransform.PointToWorld( bounds.Center.WithZ( bounds.Maxs.z + 100 ) );
+			var to = go.WorldTransform.PointToWorld( bounds.Center.WithZ( bounds.Mins.z - 100 ) );
+			var trace = scene.Trace.Ray( from, to ).UsePhysicsWorld( false );
+			trace.IncludeRenderMeshes = true;
+			trace.CullMode = 2;
+
+			var hit = trace.Run();
+			Assert.IsTrue( hit.Hit, "editor picking hits the lightmapped render mesh without a collider" );
+			Assert.AreSame( renderer, hit.Component );
+			Assert.AreSame( go, hit.GameObject );
+		}
+		finally
+		{
+			scene.Destroy();
+		}
+	}
+
+	[TestMethod]
+	public void LightmappedGeometryTracesEveryDraw()
+	{
+		TestGraphics.Require();
+
+		var material = Material.Load( "materials/default/white.vmat" );
+		var draws = Enumerable.Range( 0, 2 ).Select( i => new Sandbox.Rendering.LightmapGeometry.Draw(
+			material,
+			[
+				new Vertex { Position = new Vector3( i * 100, 0, 0 ), Normal = Vector3.Up },
+				new Vertex { Position = new Vector3( i * 100 + 32, 0, 0 ), Normal = Vector3.Up },
+				new Vertex { Position = new Vector3( i * 100, 32, 0 ), Normal = Vector3.Up }
+			],
+			[0, 1, 2], i == 1, [Vector2.Zero, Vector2.Right, Vector2.Up] ) ).ToArray();
+		var model = Sandbox.Rendering.LightmapGeometry.Build( draws, new Vector2( 16, 32 ), x => x );
+		var world = new SceneWorld();
+		try
+		{
+			var so = new SceneObject( world, model );
+			for ( int i = 0; i < draws.Length; i++ )
+			{
+				var hit = world.Trace.Ray( new Vector3( i * 100 + 8, 8, 100 ), new Vector3( i * 100 + 8, 8, -100 ) ).Run();
+				Assert.IsTrue( hit.Hit, $"draw {i} has trace geometry" );
+			}
+
+			Assert.IsFalse( world.Trace.Ray( new Vector3( 60, 8, 100 ), new Vector3( 60, 8, -100 ) ).Run().Hit,
+				"the gap between draws is not selectable" );
+		}
+		finally
+		{
+			world.Delete();
+		}
+	}
+
+	[TestMethod]
 	public void LightmappedObjectsReadTheirLightmapsAndNoProbes()
 	{
 		var world = new SceneWorld();

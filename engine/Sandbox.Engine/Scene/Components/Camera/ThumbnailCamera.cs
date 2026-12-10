@@ -51,7 +51,7 @@ public sealed class ThumbnailCamera : Component
 
 	protected override void DrawGizmos()
 	{
-		var half = GizmoDistance * MathF.Tan( FieldOfView * 0.5f * MathF.PI / 180f );
+		var half = GizmoDistance * MathF.Tan( FieldOfView.DegreeToRadian() * 0.5f );
 		var corners = new[]
 		{
 			new Vector3( GizmoDistance, half, half ),
@@ -100,7 +100,7 @@ public sealed class ThumbnailCamera : Component
 			return true;
 
 		var depth = Vector3.Dot( bounds.Center - cameraPos, cameraRot.Forward );
-		var unitsPerPixel = 2f * depth * MathF.Tan( fieldOfView * 0.5f * MathF.PI / 180f ) / bitmap.Width;
+		var unitsPerPixel = 2f * depth * MathF.Tan( fieldOfView.DegreeToRadian() * 0.5f ) / bitmap.Width;
 		var shiftedPos = cameraPos - cameraRot.Up * offset * unitsPerPixel;
 
 		var secondReadback = await ThumbnailRenderQueue.Shared.RunAsync( () =>
@@ -117,6 +117,9 @@ public sealed class ThumbnailCamera : Component
 		{
 			using var scope = scene.Push();
 			var (camera, bounds) = SetupScene( prefab, view, fieldOfView, fit, padding, zoom, focus, previewModel, drawSize.x / drawSize.y, positionOverride );
+
+			scene.EditorTick( 0, 0 );
+
 			var readback = camera.StartRenderToBitmapAsync( bitmap, drawSize, renderUI: false, skipReadbackIfIncomplete: false, cancellation );
 			return (readback, bounds, camera.WorldPosition, camera.WorldRotation);
 		}
@@ -156,7 +159,7 @@ public sealed class ThumbnailCamera : Component
 		else if ( fit )
 			camera.WorldPosition = FitPosition( bounds, camera.WorldRotation, fieldOfView, padding, zoom, focus, aspect );
 
-		SceneUtility.AddThumbnailLights( camera.WorldRotation, bounds );
+		SceneUtility.AddThumbnailLights( camera.WorldRotation, bounds, withRim: root.GetComponentsInChildren<ModelRenderer>().Any() );
 		camera.BackgroundColor = Color.Transparent;
 		return (camera, bounds);
 	}
@@ -171,6 +174,8 @@ public sealed class ThumbnailCamera : Component
 			using var scope = scene.Push();
 			var (camera, bounds) = SetupScene( prefab, view, fieldOfView, fit, padding, zoom, focus, previewModel, bitmap.Width / (float)bitmap.Height );
 
+			scene.EditorTick( 0, 0 );
+
 			camera.RenderToBitmap( bitmap );
 
 			// A tilted, cropped prefab rarely sits in the middle of the frame its box does - centre what
@@ -178,7 +183,7 @@ public sealed class ThumbnailCamera : Component
 			if ( fit && VerticalOffset( bitmap ) is { } offset )
 			{
 				var depth = Vector3.Dot( bounds.Center - camera.WorldPosition, camera.WorldRotation.Forward );
-				var unitsPerPixel = 2f * depth * MathF.Tan( fieldOfView * 0.5f * MathF.PI / 180f ) / bitmap.Width;
+				var unitsPerPixel = 2f * depth * MathF.Tan( fieldOfView.DegreeToRadian() * 0.5f ) / bitmap.Width;
 
 				camera.WorldPosition -= camera.WorldRotation.Up * offset * unitsPerPixel;
 				camera.RenderToBitmap( bitmap );
@@ -260,7 +265,7 @@ public sealed class ThumbnailCamera : Component
 		}
 
 		var extent = MathF.Max( halfWidth, halfHeight * aspect ) * (1f + padding);
-		var distance = extent / MathF.Max( zoom, 0.01f ) / MathF.Tan( fieldOfView * 0.5f * MathF.PI / 180f ) + halfDepth;
+		var distance = extent / MathF.Max( zoom, 0.01f ) / MathF.Tan( fieldOfView.DegreeToRadian() * 0.5f ) + halfDepth;
 
 		// Slide along the camera's axes without its roll - tilting the camera tilts the subject, and
 		// it should slide along the subject, not across it

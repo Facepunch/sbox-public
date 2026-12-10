@@ -287,7 +287,7 @@ public class NetworkDormancyTest
 
 		var json = go.Serialize();
 		json[GameObject.JsonKeys.AlwaysTransmit] = false;
-		go.NetworkRefresh( json );
+		go.NetworkRefresh( json, true );
 		Assert.IsFalse( go.Network.AlwaysTransmit );
 
 		for ( var i = 0; i < 60 && !go._net.IsDeltaDormant; i++ )
@@ -314,7 +314,7 @@ public class NetworkDormancyTest
 		{
 			var json = go.Serialize();
 			json[GameObject.JsonKeys.AlwaysTransmit] = true;
-			go.NetworkRefresh( json );
+			go.NetworkRefresh( json, true );
 		}
 		else
 		{

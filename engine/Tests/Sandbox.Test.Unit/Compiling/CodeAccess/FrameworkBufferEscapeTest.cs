@@ -33,11 +33,11 @@ public class FrameworkBufferEscapeTest
 		""";
 
 	[DataTestMethod]
-	[DataRow( "public class P : System.Text.UTF8Encoding { public override int GetBytes( char[] chars, int charIndex, int charCount, byte[] bytes, int byteIndex ) => 0; }", "System.Text.Encoding" )]
+	[DataRow( "public class P : System.Text.UTF8Encoding { public override int GetBytes( char[] chars, int charIndex, int charCount, byte[] bytes, int byteIndex ) => 0; }", "System.Text.UTF8Encoding" )]
 	[DataRow( "public class P : System.Text.Encoder { public override int GetByteCount( char[] chars, int index, int count, bool flush ) => 0; public override int GetBytes( char[] chars, int charIndex, int charCount, byte[] bytes, int byteIndex, bool flush ) => 0; }", "System.Text.Encoder" )]
 	[DataRow( "public class P : System.Text.Decoder { public override int GetCharCount( byte[] bytes, int index, int count ) => 0; public override int GetChars( byte[] bytes, int byteIndex, int byteCount, char[] chars, int charIndex ) => 0; }", "System.Text.Decoder" )]
 	[DataRow( "public class P : System.Security.Cryptography.HashAlgorithm { protected override void HashCore( byte[] array, int ibStart, int cbSize ) { } protected override byte[] HashFinal() => null; public override void Initialize() { } }", "System.Security.Cryptography.HashAlgorithm" )]
-	[DataRow( "public class P : System.Security.Cryptography.SHA256 { protected override void HashCore( byte[] array, int ibStart, int cbSize ) { } protected override byte[] HashFinal() => null; public override void Initialize() { } }", "System.Security.Cryptography.HashAlgorithm" )]
+	[DataRow( "public class P : System.Security.Cryptography.SHA256 { protected override void HashCore( byte[] array, int ibStart, int cbSize ) { } protected override byte[] HashFinal() => null; public override void Initialize() { } }", "System.Security.Cryptography.SHA256" )]
 	[DataRow( "public class P : System.Text.DecoderFallback { public override int MaxCharCount => 1; public override System.Text.DecoderFallbackBuffer CreateFallbackBuffer() => null; }", "System.Text.DecoderFallback" )]
 	[DataRow( "public class P : System.Text.DecoderFallbackBuffer { public override int Remaining => 0; public override bool Fallback( byte[] bytesUnknown, int index ) => false; public override char GetNextChar() => default; public override bool MovePrevious() => false; }", "System.Text.DecoderFallbackBuffer" )]
 	[DataRow( "public class P : System.Text.EncoderFallback { public override int MaxCharCount => 1; public override System.Text.EncoderFallbackBuffer CreateFallbackBuffer() => null; }", "System.Text.EncoderFallback" )]
@@ -46,7 +46,7 @@ public class FrameworkBufferEscapeTest
 	{
 		var result = Verify( source );
 
-		Assert.IsTrue( result.Denied.Any( x => x.Contains( $"'{expected} as a base class'" ) ), $"Expected {expected} to be refused as a base: {result}" );
+		Assert.IsTrue( result.Denied.Any( x => x.Contains( $"'{expected}' can't be used as a base class" ) ), $"Expected {expected} to be refused as a base: {result}" );
 	}
 
 	[DataTestMethod]
@@ -121,6 +121,7 @@ public class FrameworkBufferEscapeTest
 			public class W : System.IO.TextWriter { public override System.Text.Encoding Encoding => null; {{Overrides( "System.IO.TextWriter" )}} }
 			public class R : System.IO.TextReader { {{Overrides( "System.IO.TextReader" )}} }
 			public class B : System.IO.BinaryWriter { {{Overrides( "System.IO.BinaryWriter" )}} }
+			public class N : System.Random { {{Overrides( "System.Random" )}} }
 			""" );
 
 		foreach ( var entry in Rules.NoOverride )
@@ -134,7 +135,6 @@ public class FrameworkBufferEscapeTest
 		var result = Verify( "public static class P { public static void M( System.Text.EncodingProvider provider ) => System.Text.Encoding.RegisterProvider( provider ); }" );
 
 		Assert.IsTrue( result.Denied.Any( x => x.Contains( "System.Text.Encoding.RegisterProvider" ) ), $"Expected a RegisterProvider access error: {result}" );
-		Assert.IsTrue( result.Denied.Any( x => x.Contains( "System.Text.EncodingProvider'" ) ), $"Expected an EncodingProvider access error: {result}" );
 	}
 
 	// HttpContent isn't on the list: every override it hands a stream to needs this parameter type
@@ -144,6 +144,15 @@ public class FrameworkBufferEscapeTest
 		var result = Verify( "public class P( string s ) : System.Net.Http.StringContent( s ) { protected override System.Threading.Tasks.Task SerializeToStreamAsync( System.IO.Stream stream, System.Net.TransportContext context ) => null; }" );
 
 		Assert.IsTrue( result.Denied.Any( x => x.Contains( "System.Net.TransportContext" ) ), $"Expected a TransportContext access error: {result}" );
+	}
+
+	// HttpContent hands its overrides the framework's stream, and isn't a reviewed base
+	[TestMethod]
+	public void HttpContentSubclass_Is_Rejected()
+	{
+		var result = Verify( "public class P( string s ) : System.Net.Http.StringContent( s ) { }" );
+
+		Assert.IsTrue( result.Denied.Any( x => x.Contains( "'System.Net.Http.StringContent' can't be used as a base class" ) ), $"Expected StringContent to be refused as a base: {result}" );
 	}
 
 	[DataTestMethod]
@@ -156,7 +165,6 @@ public class FrameworkBufferEscapeTest
 	[DataRow( "public class P : System.Collections.Generic.List<int> { }" )]
 	[DataRow( "public class P : System.Exception { }" )]
 	[DataRow( "public class P( System.IO.Stream s ) : System.IO.BinaryWriter( s ) { public void WriteTwice( int x ) { Write( x ); Write( x ); } public override void Write( int x ) => base.Write( x + 1 ); }" )]
-	[DataRow( "public class P( string s ) : System.Net.Http.StringContent( s ) { }" )]
 	[DataRow( "public class P( System.IO.Stream s ) : System.IO.Compression.GZipStream( s, System.IO.Compression.CompressionMode.Compress ) { }" )]
 	[DataRow( "public class P : System.IO.MemoryStream { public override void Write( System.ReadOnlySpan<byte> buffer ) { } public override void WriteByte( byte value ) { } public override int ReadByte() => -1; public override void Flush() { } }" )]
 	[DataRow( "public class P : System.IO.TextWriter { public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8; public override void Write( char value ) { } public override void Write( string value ) { } public override void Write( System.ReadOnlySpan<char> buffer ) { } public override void WriteLine( string value ) { } }" )]

@@ -9,6 +9,7 @@ namespace Sandbox;
 public sealed class PhysicsGroupDescription : Resource
 {
 	CPhysicsData _native;
+	internal CPhysicsData Native => _native;
 
 	public override bool IsValid => _native.IsValid;
 

@@ -131,15 +131,17 @@ internal static class ScriptFrameworkApi
 
 		catalog.For( typeof( ZipArchive ) )
 			.Method( "CreateEntry", typeof( string ), typeof( CompressionLevel ) )
-			.Constructor( typeof( Stream ) )
-			.Constructor( typeof( Stream ), typeof( ZipArchiveMode ) )
-			.Constructor( typeof( Stream ), typeof( ZipArchiveMode ), typeof( bool ) )
-			.Constructor( typeof( Stream ), typeof( ZipArchiveMode ), typeof( bool ), typeof( Encoding ) )
 			.Property( "Entries" )
 			.Property( "Mode" )
 			.Method( "GetEntry", typeof( string ) )
 			.Method( "CreateEntry", typeof( string ) )
 			.Method( "Dispose" );
+
+		catalog.For( typeof( SafeZipArchive ), exposeName: false )
+			.Constructor( typeof( Stream ) )
+			.Constructor( typeof( Stream ), typeof( ZipArchiveMode ) )
+			.Constructor( typeof( Stream ), typeof( ZipArchiveMode ), typeof( bool ) )
+			.Constructor( typeof( Stream ), typeof( ZipArchiveMode ), typeof( bool ), typeof( Encoding ) );
 
 		catalog.For( typeof( ZipArchiveEntry ) )
 			.Property( "LastWriteTime" )
@@ -147,8 +149,16 @@ internal static class ScriptFrameworkApi
 			.Property( "FullName" )
 			.Property( "Length" )
 			.Property( "CompressedLength" )
-			.Method( "Open" )
 			.Method( "Delete" );
+
+		catalog.For( typeof( ScriptZipExtensions ), exposeName: false )
+			.Method( "Open", typeof( ZipArchiveEntry ) );
+
+		var source = typeof( IEnumerable<> ).MakeGenericType( Type.MakeGenericMethodParameter( 0 ) );
+		catalog.For( typeof( Internal.Scripting.ScriptLinqExtensions ), exposeName: false )
+			.GenericMethod( "Concat", source, source )
+			.GenericMethod( "SelectMany", 2, source, typeof( Func<,> ).MakeGenericType( Type.MakeGenericMethodParameter( 0 ), typeof( IEnumerable<> ).MakeGenericType( Type.MakeGenericMethodParameter( 1 ) ) ) )
+			.GenericMethod( "OfType", typeof( System.Collections.IEnumerable ) );
 
 		catalog.For( typeof( ZipArchiveMode ) )
 			.Field( "Read" )
@@ -641,18 +651,22 @@ internal static class ScriptFrameworkApi
 			.Constructor( typeof( Stream ), typeof( Encoding ), typeof( bool ), typeof( int ), typeof( bool ) );
 
 		catalog.For( typeof( GZipStream ) )
-			.Constructor( typeof( Stream ), typeof( CompressionMode ) )
-			.Constructor( typeof( Stream ), typeof( CompressionMode ), typeof( bool ) )
-			.Constructor( typeof( Stream ), typeof( CompressionLevel ) )
-			.Constructor( typeof( Stream ), typeof( CompressionLevel ), typeof( bool ) )
 			.Property( "BaseStream" );
 
-		catalog.For( typeof( DeflateStream ) )
+		catalog.For( typeof( SafeGZipStream ), exposeName: false )
 			.Constructor( typeof( Stream ), typeof( CompressionMode ) )
 			.Constructor( typeof( Stream ), typeof( CompressionMode ), typeof( bool ) )
 			.Constructor( typeof( Stream ), typeof( CompressionLevel ) )
-			.Constructor( typeof( Stream ), typeof( CompressionLevel ), typeof( bool ) )
+			.Constructor( typeof( Stream ), typeof( CompressionLevel ), typeof( bool ) );
+
+		catalog.For( typeof( DeflateStream ) )
 			.Property( "BaseStream" );
+
+		catalog.For( typeof( SafeDeflateStream ), exposeName: false )
+			.Constructor( typeof( Stream ), typeof( CompressionMode ) )
+			.Constructor( typeof( Stream ), typeof( CompressionMode ), typeof( bool ) )
+			.Constructor( typeof( Stream ), typeof( CompressionLevel ) )
+			.Constructor( typeof( Stream ), typeof( CompressionLevel ), typeof( bool ) );
 
 		catalog.For( typeof( CompressionMode ) )
 			.Field( "Compress" )

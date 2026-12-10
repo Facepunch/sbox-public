@@ -15,8 +15,8 @@ public partial class ProjectPublisher
 
 		internal static string ExclusionOverrideReason( IEnumerable<string> paths, IEnumerable<string> configured )
 		{
-			var normalized = paths.Select( NormalizePublishPath ).ToArray();
-			if ( normalized.Intersect( configured.Select( NormalizePublishPath ), StringComparer.OrdinalIgnoreCase ).Any() )
+			var normalized = paths.Select( ResourceRule.NormalizePath ).ToArray();
+			if ( normalized.Intersect( configured.Select( ResourceRule.NormalizePath ), StringComparer.OrdinalIgnoreCase ).Any() )
 				return "Referenced by a configured scene or project setting.";
 			if ( normalized.Any( IsResourcesPath ) ) return "Included by the Resources folder.";
 			return "Required by included content or automatic publishing rules.";

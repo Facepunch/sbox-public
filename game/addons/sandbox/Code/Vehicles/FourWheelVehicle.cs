@@ -12,7 +12,7 @@
 /// what they look like comes from the model's bones.
 /// </summary>
 [Title( "Four Wheel Vehicle" ), Category( "Vehicles" ), Icon( "directions_car" )]
-public sealed partial class FourWheelVehicle : Component, IPlayerControllable, IResizeConstraint
+public sealed partial class FourWheelVehicle : Component, IPlayerControllable, IResizeConstraint, INpcDrivable
 {
 	public const int WheelCount = 4;
 	public float MinimumResizeScale => 0.25f;
@@ -124,6 +124,9 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 		* MathF.Max( MathF.Abs( WorldScale.y ), 0.25f ) * MathF.Max( MathF.Abs( WorldScale.z ), 0.25f );
 	private float VehicleScale => MathF.Max( MathF.Abs( WorldScale.z ), 0.001f );
 	private bool _hasDriver;
+	private bool _npcDriving;
+	private DriverInput _npcInput;
+	private TimeSince _sinceNpcInput;
 	private bool _warnedInvalid;
 
 	private float _steerPose;
@@ -196,8 +199,8 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 	/// </summary>
 	void IPlayerControllable.OnControl()
 	{
-		// no driving with the engine off
-		if ( !_carSystemReady || !IsEngineOn ) return;
+		// no driving with the engine off, or while an NPC drives
+		if ( !_carSystemReady || !IsEngineOn || _npcDriving ) return;
 
 		// An overturned car on the ground can't drive. In flight the wheels can still spin.
 		var overturned = IsOverturned() && _wheels.Any( w => w.InContact );
@@ -211,6 +214,56 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 			Boost = Boost.Down() && !overturned,
 			Handbrake = Handbrake.Down(),
 		}, Time.Delta );
+	}
+
+	/// <inheritdoc cref="INpcDrivable.SetDriverInput"/>
+	public void SetDriverInput( float forward, float back, float steering, bool handbrake = false, bool boost = false )
+	{
+		_npcInput = new DriverInput
+		{
+			Forward = forward.Clamp( 0f, 1f ),
+			Back = back.Clamp( 0f, 1f ),
+			Steering = steering.Clamp( -1f, 1f ),
+			Handbrake = handbrake,
+			Boost = boost,
+		};
+
+		_sinceNpcInput = 0;
+	}
+
+	/// <inheritdoc cref="INpcDrivable.GetSteeringInput"/>
+	public float GetSteeringInput( float turnRadius )
+	{
+		var wheelAngle = MathF.Atan( Wheelbase / turnRadius ).RadianToDegree();
+		var cone = SteeringCone( MathF.Abs( InsToMph( _state.Speed ) ) / HandlingSpeedScale );
+		if ( cone <= 0f ) return 0f;
+
+		var amount = MathF.Pow( (MathF.Abs( wheelAngle ) / cone).Clamp( 0f, 1f ), 1f / MathF.Max( Steering.SteeringExponent, 0.01f ) );
+		return wheelAngle < 0f ? -amount : amount;
+	}
+
+	// Distance between the front and rear axles. Zero until the wheels are set up.
+	private float Wheelbase => _carSystemReady ? MathF.Abs( _wheelsRig.HardPoint( 0 ).x - _wheelsRig.HardPoint( 2 ).x ) * VehicleScale : 0f;
+
+	BaseChair INpcDrivable.DriverSeat => Seat;
+	float INpcDrivable.ForwardSpeed => Speed;
+
+	private void UpdateNpcDriver()
+	{
+		if ( !IsEngineOn ) return;
+
+		// The driver stopped working the controls (its AI is off, or it's disabled): let go of them
+		var input = _sinceNpcInput < 0.5f ? _npcInput : new DriverInput { Handbrake = true };
+
+		// An overturned car on the ground can't drive
+		if ( IsOverturned() && _wheels.Any( w => w.InContact ) )
+		{
+			input.Forward = 0f;
+			input.Back = 0f;
+			input.Boost = false;
+		}
+
+		UpdateDriverControls( input, Time.Delta );
 	}
 
 	protected override void OnFixedUpdate()
@@ -228,6 +281,9 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 		}
 
 		UpdateDriver();
+
+		if ( _npcDriving )
+			UpdateNpcDriver();
 
 		if ( !ParkedAsleep() )
 		{
@@ -306,7 +362,16 @@ public sealed partial class FourWheelVehicle : Component, IPlayerControllable, I
 	/// </summary>
 	private void UpdateDriver()
 	{
-		var occupied = Seat.IsValid() && Seat.IsOccupied;
+		var playerDriving = Seat.IsValid() && Seat.GetOccupant().IsValid();
+		var npcDriving = !playerDriving && Seat.IsValid() && Seat.GetOccupant<Sandbox.Npcs.BaseNpc>().IsValid();
+
+		if ( npcDriving != _npcDriving )
+		{
+			_npcDriving = npcDriving;
+			_npcInput = new DriverInput { Handbrake = true };
+		}
+
+		var occupied = playerDriving || npcDriving;
 		if ( occupied == _hasDriver ) return;
 
 		_hasDriver = occupied;

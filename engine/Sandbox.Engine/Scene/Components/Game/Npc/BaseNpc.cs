@@ -189,6 +189,14 @@ public partial class BaseNpc : Component, Component.IDamageable, BaseCombatWeapo
 
 	protected override void OnUpdate()
 	{
+		// Dead and left as a ragdoll: a client does to the body it shows what the host did to its own
+		if ( IsCorpse )
+		{
+			BecomeRagdoll();
+			RemoveNpc();
+			return;
+		}
+
 		UpdateKnockdownPose();
 
 		// NPCs are the host's: it thinks, moves and takes damage for them, whoever was given the object
@@ -204,6 +212,12 @@ public partial class BaseNpc : Component, Component.IDamageable, BaseCombatWeapo
 		if ( KnockdownState == KnockdownStates.Down )
 		{
 			UpdateKnockdown();
+			return;
+		}
+
+		if ( IsSeated )
+		{
+			UpdateSeated();
 			return;
 		}
 
@@ -251,59 +265,151 @@ public partial class BaseNpc : Component, Component.IDamageable, BaseCombatWeapo
 	}
 
 	/// <summary>
-	/// Spawns a networked ragdoll prop at the NPC's current position, copying the renderer and clothing,
-	/// and returns it, or null if there's nothing to ragdoll. Host only. Override to leave something else behind.
+	/// Leaves the NPC's own body behind as a ragdoll, from the pose it's in, and returns the NPC's object, or null if
+	/// there's nothing to ragdoll. Host only. The object stays, and once the death has been announced what made it an
+	/// NPC is removed from it: this component, its layers, its hull and its mover. Every machine does the same to the
+	/// body it shows, so nothing new is sent, and what's left is a ragdoll like any other.
+	/// Override to leave something else behind; the NPC's object is destroyed after the death when it isn't the ragdoll.
 	/// </summary>
 	protected virtual GameObject CreateRagdoll()
 	{
-		if ( !Networking.IsHost )
+		if ( !Networking.IsHost || !Renderer.IsValid() || Renderer.Model?.Physics is not { Parts.Count: > 0 } )
 			return null;
 
-		if ( !Renderer.IsValid() || Renderer.Model is null )
-			return null;
+		var physics = CarryRagdoll();
 
-		var go = new GameObject( false, "Ragdoll" );
-		go.Tags.Add( "ragdoll" );
-		go.WorldTransform = WorldTransform;
+		// It moves off as the body was moving
+		physics.CopyBonesFrom( Renderer, true );
+		var lying = DropKnockdownRagdoll();
 
-		var prop = go.AddComponent<Prop>();
-		prop.Model = Renderer.Model;
-		prop.BodyGroups = Renderer.BodyGroups;
-		prop.MaterialGroup = Renderer.MaterialGroup;
-		prop.Tint = Renderer.Tint;
+		BecomeRagdoll();
 
-		// The prop builds its renderer and ModelPhysics when it's enabled, which the batch defers to its end
-		using ( Scene.BatchGroup() )
+		// Knocked down, each body takes over from the one that lay there
+		if ( lying is not null )
 		{
-			go.Enabled = true;
-		}
-
-		var mainBody = go.GetComponent<SkinnedModelRenderer>();
-		var physics = go.GetComponent<ModelPhysics>();
-
-		if ( mainBody.IsValid() )
-		{
-			mainBody.CopyFrom( Renderer );
-			mainBody.UseAnimGraph = false;
-
-			foreach ( var clothing in Renderer.GameObject.Children.SelectMany( x => x.Components.GetAll<SkinnedModelRenderer>() ) )
+			foreach ( var body in physics.Bodies )
 			{
-				if ( !clothing.IsValid() ) continue;
+				if ( !body.Component.IsValid() || !lying.TryGetValue( body.Bone, out var was ) )
+					continue;
 
-				var newClothing = new GameObject( true, clothing.GameObject.Name );
-				newClothing.Parent = go;
-
-				var item = newClothing.Components.Create<SkinnedModelRenderer>();
-				item.CopyFrom( clothing );
-				item.BoneMergeTarget = mainBody;
+				body.Component.WorldTransform = was.Transform;
+				body.Component.Velocity = was.Velocity;
+				body.Component.AngularVelocity = was.AngularVelocity;
 			}
 		}
 
-		if ( physics.IsValid() )
-			physics.CopyBonesFrom( Renderer, true );
+		IsCorpse = true;
+		return GameObject;
+	}
 
-		go.NetworkSpawn( true, null );
-		return go;
+	// Dead and left as a ragdoll, which tells the clients to make theirs
+	[Sync( SyncFlags.FromHost )] private bool IsCorpse { get; set; }
+
+	/// <summary>
+	/// The ragdoll an NPC carries on its renderer from spawn, off until it dies. Every machine has it and makes its own
+	/// bodies for it, so dying sends nothing but where the host's bodies are. Added on the host, before the NPC is
+	/// networked so that it goes out with it.
+	/// </summary>
+	private ModelPhysics CarryRagdoll()
+	{
+		if ( FindRagdoll() is { } carried )
+			return carried;
+
+		if ( !Renderer.IsValid() )
+			return null;
+
+		// It takes the renderer's model when it's turned on
+		var physics = Renderer.AddComponent<ModelPhysics>( false );
+		physics.LocalParts = true;
+		physics.Renderer = Renderer;
+		physics.IgnoreRoot = true;
+
+		// Already networked, it's sent on its own
+		Network.Refresh( physics );
+
+		return physics;
+	}
+
+	// The one whose parts every machine makes, which tells it from a knockdown's on any of them
+	private ModelPhysics FindRagdoll()
+	{
+		if ( !Renderer.IsValid() )
+			return null;
+
+		foreach ( var physics in Renderer.GetComponents<ModelPhysics>( true ) )
+		{
+			if ( physics.LocalParts )
+				return physics;
+		}
+
+		return null;
+	}
+
+	/// <summary>
+	/// Ragdolls the body this machine shows, as the host did when the NPC died: it's tagged a ragdoll, its hull goes
+	/// and its ragdoll is turned on, which makes this machine's bodies from the pose it's in.
+	/// </summary>
+	private void BecomeRagdoll()
+	{
+		EndGetUp();
+
+		// No longer an NPC to anything that looks for one, and it collides as a ragdoll does
+		GameObject.Tags.Remove( "npc" );
+		GameObject.Tags.Add( "ragdoll" );
+
+		// Out of the ragdoll's way before it's made where we stand
+		RetireHull();
+
+		if ( FindRagdoll() is not { } physics )
+			return;
+
+		// Any other ragdoll on the bones, like the one it was knocked down in, goes first and for good. Every machine
+		// removes its own, so nothing is sent. Gone now, even inside a batch like a blast's, as the next is made on the same bones.
+		using ( Scene.BatchGroup() )
+		{
+			foreach ( var other in Renderer.GetComponents<ModelPhysics>( true ).ToArray() )
+			{
+				if ( other != physics )
+					other.DestroyUnsent();
+			}
+		}
+
+		// Built now too, so the death's listeners get the bodies
+		using ( Scene.BatchGroup() )
+		{
+			physics.Enabled = true;
+		}
+
+		// The bodies hold the pose now
+		Renderer.UseAnimGraph = false;
+	}
+
+	// The hull, its body and the mover go: the ragdoll is all that's left to touch
+	private void RetireHull()
+	{
+		foreach ( var collider in GetComponentsInChildren<Collider>( true ).ToArray() )
+		{
+			if ( !collider.GameObject.Flags.Contains( GameObjectFlags.PhysicsBone ) )
+				collider.Destroy();
+		}
+
+		foreach ( var body in GetComponents<Rigidbody>( true ).ToArray() )
+			body.Destroy();
+
+		foreach ( var agent in GetComponents<NavMeshAgent>( true ).ToArray() )
+			agent.Destroy();
+	}
+
+	// What made the body an NPC goes, this last. Every machine does it to its own, so nothing is sent.
+	private void RemoveNpc()
+	{
+		foreach ( var layer in GetComponents<BaseNpcLayer>( true ).ToArray() )
+			layer.Destroy();
+
+		foreach ( var animator in GetComponents<CitizenNpcAnimator>( true ).ToArray() )
+			animator.Destroy();
+
+		Destroy();
 	}
 
 	// Set when the death is committed, before anything is told about it. It never goes back.
@@ -493,6 +599,10 @@ public partial class BaseNpc : Component, Component.IDamageable, BaseCombatWeapo
 		if ( !Networking.IsHost || IsGone || _pendingDeath is not { } pending ) return;
 		_pendingDeath = null;
 
+		// Ragdoll out of the seat
+		if ( IsSeated )
+			ExitSeat();
+
 		try
 		{
 			Speech?.Stop();
@@ -506,7 +616,14 @@ public partial class BaseNpc : Component, Component.IDamageable, BaseCombatWeapo
 		var death = new IDamageable.DeathEvent { Victim = GameObject, DamageInfo = pending.DamageInfo, Instigator = pending.Instigator, Ragdoll = _ragdoll };
 		Scene?.RunEvent<IDamageable.IEvents>( x => x.OnDied( death ) );
 
-		if ( !IsValid ) return;
+		if ( IsGone ) return;
+
+		// Our own body is the ragdoll: it stays, without what made it an NPC
+		if ( _ragdoll == GameObject )
+		{
+			RemoveNpc();
+			return;
+		}
 
 		// Destruction is deferred. Retire the old hull before the corpse's first physics step.
 		if ( _ragdoll.IsValid() )
@@ -535,9 +652,10 @@ public partial class BaseNpc : Component, Component.IDamageable, BaseCombatWeapo
 	protected virtual void OnDamaged( IDamageable.DamageEvent e ) { }
 
 	/// <summary>
-	/// Called on the host, once, when the NPC dies. Spawns a ragdoll with <see cref="CreateRagdoll"/>, which is
+	/// Called on the host, once, when the NPC dies. Leaves a ragdoll with <see cref="CreateRagdoll"/>, which is
 	/// the place to change or leave out the corpse: listeners get it in <see cref="Component.IDamageable.IEvents.OnDied"/>,
-	/// which is raised after this. The NPC is destroyed once that has run, so listeners can still look at it.
+	/// which is raised after this. The NPC is removed once that has run, so listeners can still look at it: all of it,
+	/// or only this component and what else made it an NPC when its own body is the ragdoll.
 	/// Override to add NPC-specific behaviour before/after death.
 	/// </summary>
 	protected virtual void OnDeath( IDamageable.DeathEvent e )

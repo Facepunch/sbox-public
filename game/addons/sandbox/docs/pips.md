@@ -4,7 +4,7 @@ The Pips overlay lets players select and edit nearby entities with the Select to
 
 ## Connect a wire
 
-Select a pip and hover an output on its right to reveal inputs on the left of other visible pips. The name appears above the pip, with toggles and other controls below it. Hold primary fire on the output, move to an input, and release to connect them. Releasing in empty space cancels the wire. Use Undo to remove the new connection, or right-click a pip and choose Unlink.
+Select a pip and hover an output on its right to reveal inputs on the left of other visible pips. The name appears above the pip, with toggles and other controls below it. Hold primary fire on the output, move to an input, and release to connect them. Releasing in empty space cancels the wire. Use Undo to remove the new connection.
 
 Right-click an output to disconnect all wires leaving it. Right-click an input to disconnect all wires feeding it. Selecting a pip shows its inputs so you can clear one directly.
 

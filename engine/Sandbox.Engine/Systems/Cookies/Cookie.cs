@@ -26,7 +26,8 @@ public sealed class CookieContainer
 	/// The last value <see cref="Get{T}"/> parsed for each key, and the string it parsed.
 	/// </summary>
 	private readonly Dictionary<string, (string Json, object Value)> Parsed = new();
-	private Timer Timer;
+	// Hotload would follow it into the runtime's shared timer queue, and every other pending timer with it
+	[SkipHotload] private Timer Timer;
 	private string Name;
 	private BaseFileSystem FileSystem;
 	private bool NoExpiration;

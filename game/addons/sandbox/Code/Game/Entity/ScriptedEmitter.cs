@@ -31,13 +31,13 @@ public class ScriptedEmitter : GameResource, IDefinitionResource
 
 		var scene = Prefab.GetScene();
 
-		if ( scene.GetAllComponents<ModelRenderer>().Any() )
+		if ( scene.Get<ModelRenderer>() is not null )
 		{
 			context.SetPublishingDisabled( "Invalid: emitter prefab must not contain a ModelRenderer" );
 			return;
 		}
 
-		if ( scene.GetAllComponents<BaseSandboxWeapon>().Any() )
+		if ( scene.Get<BaseSandboxWeapon>() is not null )
 		{
 			context.SetPublishingDisabled( "Invalid: emitter prefab must not contain a BaseSandboxWeapon" );
 			return;

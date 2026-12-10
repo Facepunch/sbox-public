@@ -66,6 +66,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 	string loadedMapName;
 	Action releaseMapRequirement;
 	IDisposable _systemOverridesScope;
+	BakedLightmap _mapLightmap;
 
 	/// <summary>
 	/// The VPK joining clients mount before applying the scene snapshot.
@@ -132,7 +133,16 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		}
 	}
 
-	protected override Task OnLoad( LoadingContext context ) => Active ? LoadMapAsync( context ) : Task.CompletedTask;
+	protected override async Task OnLoad( LoadingContext context )
+	{
+		if ( !Active ) return;
+
+		if ( !await LoadMapAsync( context ) && !string.IsNullOrWhiteSpace( MapName ) && loadedMapName == MapName && !Scene.IsEditor )
+		{
+			// can't play without the map, sorry!
+			throw new SceneLoadException( $"Failed to load map: {MapName}" );
+		}
+	}
 
 	/// <summary>
 	/// Unload the current map.
@@ -157,6 +167,9 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 
 		_systemOverridesScope?.Dispose();
 		_systemOverridesScope = null;
+
+		if ( _mapLightmap is not null && Scene?.Lightmap == _mapLightmap ) Scene.Lightmap = null;
+		_mapLightmap = null;
 
 		if ( GameObject.IsValid() && GameObject.Children is not null )
 		{
@@ -303,6 +316,9 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 	static readonly ProfileScope CpuPhysics = new( "MapInstance.LoadPhysics" );
 	static readonly ProfileScope CpuCollision = new( "MapInstance.AddCollision" );
 	static readonly ProfileScope CpuMapScene = new( "MapInstance.LoadMapScene" );
+	static readonly ProfileScope CpuReadMapScene = new( "MapInstance.ReadMapScene" );
+	static readonly ProfileScope CpuNetworkSpawn = new( "MapInstance.NetworkSpawn" );
+	static readonly ProfileScope CpuSystemOverrides = new( "MapInstance.ApplySystemOverrides" );
 
 	bool LoadWorld( string vpk )
 	{
@@ -360,14 +376,20 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 	private bool LoadMapSceneGameObjects( string mapName, string path )
 	{
 		using var cpu = CpuMapScene.Start();
-		var sceneFile = SceneFile.Load( path ) ?? Game.Resources.LoadRawGameResource( path ) as SceneFile;
+		SceneFile sceneFile;
+		using ( CpuReadMapScene.Start() ) sceneFile = SceneFile.Load( path ) ?? Game.Resources.LoadRawGameResource( path ) as SceneFile;
 		if ( sceneFile is null ) return false;
 
+		using var trusted = Json.AllowScriptDeserialization();
 		using var optionsScope = ActionGraph.PushSerializationOptions( sceneFile.SerializationOptions with { ForceUpdateCached = Scene.IsEditor } );
 		using var sceneScope = Scene.Push();
 		// Set up a blob context to resolve binary data in the map scene.
 		using var blobs = BlobDataSerializer.Load( sceneFile.BinaryData, path );
 		using var batchGroup = CallbackBatch.Batch();
+
+		// The editor saves Scene.Lightmap into the host scene, so the map's bake only applies in game
+		if ( !Scene.IsEditor && Scene.Lightmap is null )
+			_mapLightmap = BakedLightmap.Deserialize( Scene, sceneFile.SceneProperties?["Lightmap"] as JsonObject );
 
 		foreach ( var json in sceneFile.GameObjects )
 		{
@@ -388,6 +410,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 				continue;
 			}
 
+			using var spawn = CpuNetworkSpawn.Start();
 			if ( go.NetworkMode == NetworkMode.Object )
 			{
 				go.NetworkSpawn();
@@ -402,6 +425,7 @@ public partial class MapInstance : Component, Component.ExecuteInEditor
 		// Apply scene-level GameObjectSystems data (e.g. painted clutter) to the host scene.
 		if ( sceneFile.SceneProperties?["GameObjectSystems"] is { } systemsNode )
 		{
+			using var overrides = CpuSystemOverrides.Start();
 			_systemOverridesScope = Scene.ApplyTransientGameObjectSystemOverrides( systemsNode );
 
 			if ( !NoOrigin

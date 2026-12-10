@@ -1,0 +1,48 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinMaterial": null,
+  "HumanSkinTags": null,
+  "AllowedSlots": "All",
+  "HumanEyesMaterial": null,
+  "Title": "Propane Helmet",
+  "Subtitle": "Propane Tank Helmet",
+  "Type": "Clothing",
+  "Category": "HatCostume",
+  "ConditionalModels": {},
+  "Tags": null,
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/propane_helmet/propane_helmet_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/propane_helmet/propane_helmet_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "HeadTop",
+  "SlotsOver": "HeadTop, HeadBottom, Face",
+  "HideBody": 0,
+  "DeformationMode": "Normal",
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [
+      {
+        "t": 0.5,
+        "c": "1,1,1,1"
+      }
+    ],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 32928,
+  "Icon": {
+    "Path": "models/clothing/community/propane_helmet/propane_helmet.clothing.vtex",
+    "Mode": "Head",
+    "UsePositionOffset": false,
+    "PositionOffset": "-4.9600091,-0.160000101,-0.239999995"
+  },
+  "__references": [],
+  "__version": 0
+}

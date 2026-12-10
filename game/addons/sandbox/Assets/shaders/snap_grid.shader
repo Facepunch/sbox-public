@@ -18,6 +18,7 @@ struct GridVaryings
 
 float3 GridOrigin = 0;
 float3 BoundsOrigin = 0;
+float3 CenterOrigin = 0;
 float3 GridRight = float3( 1, 0, 0 );
 float3 GridUp = float3( 0, 0, 1 );
 
@@ -35,6 +36,8 @@ float AngleStep = 0.392699;
 float PlanarSurface = 0;
 float MeshSurface = 0;
 
+float Snapped = 0;
+
 float SnapCornerX = 0;
 float SnapCornerY = 0;
 
@@ -44,23 +47,27 @@ float4 CenterLineColor = float4( 1.0, 1.0, 1.0, 0.85 );
 
 float2 HalfExtents = 48.0;
 
+// Inches the grid is drawn towards the camera, to cover the gap between a collision hull and its render mesh
+float SurfaceBias = 4.0;
+
 [shader( "vertex" )]
 GridVaryings MainVs( GridVertex i )
 {
 	GridVaryings o;
 	o.vPositionWs = i.vPositionWs;
-	o.vPositionSs = Position3WsToPs( i.vPositionWs );
 
-	// Reverse-Z: increasing depth brings the overlay in front of its mesh.
-	float flProjDepth = saturate( o.vPositionSs.z / o.vPositionSs.w );
-	float flBias = flProjDepth * 0.0001f;
-	o.vPositionSs.z += flBias * o.vPositionSs.w;
+	// The grid is built from collision triangles, which can sit inside the render mesh: draw it a fixed distance
+	// nearer along the view ray, so it stays on screen where it was but passes the depth test against the mesh
+	float3 toCamera = g_vCameraPositionWs - i.vPositionWs;
+	float cameraDistance = length( toCamera );
+	float bias = min( SurfaceBias, cameraDistance * 0.5 );
+	o.vPositionSs = Position3WsToPs( i.vPositionWs + toCamera / max( cameraDistance, 0.0001 ) * bias );
 
 	return o;
 }
 
 // Do not draw the reverse side of collision surfaces through thin props: back faces stay culled
-[Blend( BlendMode.Alpha ), NoDepthWrite, NoDepthTest]
+[Blend( BlendMode.Alpha ), NoDepthWrite]
 [shader( "pixel" )]
 float4 MainPs( GridVaryings i ) : SV_Target0
 {
@@ -143,11 +150,14 @@ float4 MainPs( GridVaryings i ) : SV_Target0
 
 	// --- Center axis lines & bounds edge lines (thicker) ---
 	// Re-use facePosDdx/ddy (already computed above in world units).
-	float2 thickLw = max( abs( facePosDdx ), abs( facePosDdy ) ) * 2.5;
+	float2 thickLw = max( abs( facePosDdx ), abs( facePosDdy ) ) * 4.0;
 
-	// Center: lines at facePos == (0, 0).
-	float centerX = saturate( ( thickLw.x - abs( facePos.x ) ) / max( thickLw.x, 0.0001 ) );
-	float centerY = saturate( ( thickLw.y - abs( facePos.y ) ) / max( thickLw.y, 0.0001 ) );
+	// Center: lines through the middle of the face (the grid origin on the world).
+	float3 centerOffset = p - CenterOrigin;
+	float2 centerPos = float2( dot( centerOffset, GridRight ), dot( centerOffset, GridUp ) );
+	float2 centerLw = thickLw * 0.65;
+	float centerX = saturate( ( centerLw.x - abs( centerPos.x ) ) / max( centerLw.x, 0.0001 ) );
+	float centerY = saturate( ( centerLw.y - abs( centerPos.y ) ) / max( centerLw.y, 0.0001 ) );
 	float centerLines = max( centerX, centerY ) * edgeFade * gridFade;
 
 	// Bounds edges: lines at facePos == ±HalfExtents.
@@ -156,14 +166,21 @@ float4 MainPs( GridVaryings i ) : SV_Target0
 	float boundsY = saturate( ( thickLw.y - boundsEdgeDist.y ) / max( thickLw.y, 0.0001 ) );
 	float boundsLines = max( boundsX, boundsY ) * (1.0 - RoundSurface) * aimFade;
 
-	float specialLines = saturate( centerLines + boundsLines ) * (1.0 - MeshSurface) + boundsLines * MeshSurface;
+	float specialLines = saturate( centerLines + boundsLines );
 	col = lerp( col, CenterLineColor, specialLines * CenterLineColor.a );
 
 	// Blue corner cross draws on top.
 	col = lerp( col, CornerColor, saturate( cross * 2.0 ) );
 
+	// Ring round the snap point while snap is held, sized to the grid with a constant line width.
+	float snapDist = length( p - SnapPoint );
+	float worldPerPixel = max( length( float2( length( ddx( p ) ), length( ddy( p ) ) ) ), 0.0001 );
+	float ring = 1.0 - saturate( abs( snapDist - CellSize * 0.35 ) / ( worldPerPixel * 1.5 ) );
+	ring *= Snapped;
+	col = lerp( col, float4( CornerColor.rgb, 1.0 ), ring );
+
 	// Keep boundary snap markers visible instead of fading them out at the edge.
-	col.a *= max( mask, max( boundsLines, cross ) );
+	col.a *= max( mask, max( boundsLines, max( cross, ring ) ) );
 
 	if ( col.a < 0.002 ) discard;
 

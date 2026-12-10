@@ -277,11 +277,7 @@ internal sealed partial class MenuDll : IMenuDll
 
 		// Listing the files doesn't depend on the resource database, so overlap it with the rescan.
 		var fileSystem = FileSystem.Mounted;
-		var files = Task.Run( () =>
-		{
-			using var worker = ProfileScope.Open( "BaseFileSystem.FindFile" );
-			return fileSystem.FindFile( "/", "*", true ).ToList();
-		} );
+		var files = Task.Run( () => ResourceLoader.ListFiles( fileSystem ) );
 
 		// The scan normally started when the native file system came up, so it is usually already finished.
 		var scan = Sandbox.Engine.Bootstrap.TakeResourceScan();

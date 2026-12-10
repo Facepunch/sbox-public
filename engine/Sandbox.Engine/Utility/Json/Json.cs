@@ -63,6 +63,12 @@ public static partial class Json
 			Game.NodeLibrary ?? throw new InvalidOperationException(
 				$"{nameof( Game.NodeLibrary )} not set when deserializing." ) );
 
+		for ( int i = 0; i < options.Converters.Count; i++ )
+		{
+			if ( options.Converters[i] is JsonConverterFactory graphs && graphs.CanConvert( typeof( ActionGraphDelegate<Action> ) ) )
+				options.Converters[i] = new TrustedGraphConverterFactory( graphs );
+		}
+
 		context.JsonSerializerOptions = options;
 		BaseFileSystem.JsonSerializerOptions = options;
 
@@ -382,6 +388,11 @@ public static partial class Json
 	private static bool scriptDeserializationDisabled;
 
 	/// <summary>
+	/// Whether deferred values must be validated before the current untrusted read completes.
+	/// </summary>
+	internal static bool IsScriptDeserializationDisabled => scriptDeserializationDisabled;
+
+	/// <summary>
 	/// Throws if we're in a <see cref="DisableScriptDeserialization"/> block.
 	/// </summary>
 	internal static void AssertCanDeserializeScripts()
@@ -407,6 +418,17 @@ public static partial class Json
 	}
 
 	static readonly SerializationOptions _scriptsDisabled = new( DeserializeMode: DeserializeMode.DisabledThrow );
+
+	// For trusted local files, such as a prefab first loaded during an untrusted read
+	internal static ScriptDeserializationScope AllowScriptDeserialization()
+	{
+		var agScope = ActionGraph.PushSerializationOptions( ActionGraph.SerializationOptions with { DeserializeMode = DeserializeMode.Enabled } );
+		var prev = scriptDeserializationDisabled;
+
+		scriptDeserializationDisabled = false;
+
+		return new ScriptDeserializationScope( agScope, prev );
+	}
 
 	/// <summary>
 	/// Returned by <see cref="DisableScriptDeserialization"/>. A struct, it wraps every message from an untrusted sender.

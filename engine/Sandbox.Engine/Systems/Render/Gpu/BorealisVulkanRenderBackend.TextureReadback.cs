@@ -26,7 +26,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		if ( list is not null ) return false;
 		if ( source.w != destination.w || source.h != destination.h || source.w <= 0 || source.h <= 0 ) return false;
 
-		var handle = TextureOf( texture );
+		var (handle, viewLayout) = ReadSourceOf( texture );
 		var info = gpu.InfoOf( handle );
 		if ( mip < 0 ) return false;
 
@@ -60,7 +60,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		var readback = AcquirePixelReadback( size, out var kept );
 		try
 		{
-			var bytes = ReadTextureToBuffer( handle, readback, mip, volume ? 0 : slice )
+			var bytes = ReadTextureToBuffer( handle, readback, mip, volume ? 0 : slice, viewLayout )
 				.Slice( (int)(volume ? sliceBytes * slice : 0), (int)sliceBytes );
 			return CopyPixels( bytes, read.Format, info.Format.IsCompressed(), width, height, source, destination, data, format, pixel, stride );
 		}
@@ -210,12 +210,18 @@ internal sealed partial class BorealisVulkanRenderBackend
 		return pixelReadback;
 	}
 
-	Span<byte> ReadTextureToBuffer( TextureHandle handle, BufferHandle readback, int mip = 0, int layer = 0 )
+	/// <summary>
+	/// Copies a mip and layer of <paramref name="handle"/> into <paramref name="readback"/> and waits for it. A texture a view
+	/// drew (<paramref name="viewLayout"/>) is left in that view's layout, where Borealis's frames expect it.
+	/// </summary>
+	Span<byte> ReadTextureToBuffer( TextureHandle handle, BufferHandle readback, int mip = 0, int layer = 0, ImageLayout? viewLayout = null )
 	{
 		SubmitUploads();
 		var copy = gpu.BeginCommandList( QueueType.Graphics, "Readback" );
 		context.Begin( copy );
+		if ( viewLayout is { } layout ) context.Track( handle, layout );
 		context.CopyToBuffer( handle, readback, mip, layer );
+		if ( viewLayout is { } restore ) context.PrepareNative( handle, restore, false );
 		context.Finish();
 		using ( Sandbox.Rendering.RenderSync.Readback( "Texture.GetPixels" ) ) gpu.Wait( gpu.Submit( copy ) );
 		return gpu.Map( readback );

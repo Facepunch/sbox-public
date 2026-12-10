@@ -183,6 +183,15 @@ internal static class ShaderCompiles
 	}
 
 	/// <summary>
+	/// A shader the project's compile compiled, or failed to (<see cref="GameSlangShaders"/>): what its compile logged.
+	/// </summary>
+	public static void Finished( string path, bool success, IReadOnlyList<string> log )
+	{
+		var (error, problems) = success ? (null, null) : Errors( log );
+		AssetCompiles.Finished( path, error, problems, shader: true );
+	}
+
+	/// <summary>
 	/// What a failed compile logged, and where the errors it found are. Null if it compiled.
 	/// </summary>
 	static (string Error, List<AssetCompiles.Problem> Problems) Errors( ShaderCompile.Results result )
@@ -192,8 +201,16 @@ internal static class ShaderCompiles
 		// Nothing compiled if it couldn't be read, and the reason is in the log
 		if ( result.Programs.Count == 0 ) return ("Couldn't read the shader, check its blocks and includes", null);
 
+		return Errors( result.Programs.Where( x => !x.Success ).SelectMany( x => x.Output ?? [] ) );
+	}
+
+	/// <summary>
+	/// What a failed compile logged, and where the errors in it are.
+	/// </summary>
+	static (string Error, List<AssetCompiles.Problem> Problems) Errors( IEnumerable<string> output )
+	{
 		// Kept as written: the marker under an error lines up with the code above it
-		var log = result.Programs.Where( x => !x.Success ).SelectMany( x => x.Output ?? [] ).Select( x => x.TrimEnd() ).Where( x => x.Length > 0 ).ToList();
+		var log = output.Select( x => x.TrimEnd() ).Where( x => x.Length > 0 ).ToList();
 		if ( log.Count == 0 ) return ("Failed to compile, see the console", null);
 
 		var problems = new List<AssetCompiles.Problem>();

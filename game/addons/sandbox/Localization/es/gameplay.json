@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Crear en el mundo",
     "spawner.duplication": "Duplicación",
     "save.loading": "Cargando partida guardada...",
-    "signal.link": "Enlazar",
-    "signal.cancel_link": "Cancelar enlace",
     "signal.linked": "{source}: {output} enlazado a {target}: {input}",
     "signal.unlinked": "{source}: {output} desenlazado de {target}: {input}",
     "server.limit.props": "Máximo de objetos por jugador",

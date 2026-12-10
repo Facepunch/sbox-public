@@ -351,6 +351,27 @@ AvatarShelf
 					@include text( 12px, 700, $platform-primary-text );
 				}
 			}
+
+			// Something in it - Add to cart's green, so it's the thing to click next
+			&.full
+			{
+				@include tinted( $platform-good * 0.65, white );
+
+				&:hover
+				{
+					background-color: $platform-good * 0.8;
+				}
+
+				.count
+				{
+					background-color: white;
+
+					label
+					{
+						color: $platform-good * 0.5;
+					}
+				}
+			}
 		}
 	}
 
@@ -533,12 +554,6 @@ AvatarShelf
 			color: $platform-primary-text;
 		}
 
-		// The shop's - priced, tried on under the pointer, not put on
-		&.locked
-		{
-			cursor: default;
-		}
-
 		.price
 		{
 			position: absolute;
@@ -550,7 +565,7 @@ AvatarShelf
 			padding: 0 6px 0 5px;
 			border-radius: $platform-radius;
 			background-color: rgba( 6, 9, 16, 0.85 );
-			@include text( 11px );
+			@include text( 11px, 700, $platform-good );
 
 			i
 			{
@@ -566,6 +581,118 @@ AvatarShelf
 				{
 					margin-left: 2px;
 					opacity: 0.75;
+				}
+			}
+		}
+	}
+
+	// Limited - big cards, three to a row: the picture over a footer with its name, time left and a green button
+	// with the price that adds it to the cart
+	.grid.wide .item
+	{
+		overflow: hidden;
+
+		// Clear of the foot
+		.icon
+		{
+			bottom: 46px;
+		}
+
+		.foot
+		{
+			position: absolute;
+			left: 0;
+			right: 0;
+			bottom: 0;
+			height: 40px;
+			align-items: center;
+			gap: 8px;
+			padding: 0 6px 0 8px;
+			background-color: rgba( 6, 9, 16, 0.45 );
+		}
+
+		.text
+		{
+			flex-grow: 1;
+			flex-shrink: 1;
+			flex-direction: column;
+			gap: 2px;
+			overflow: hidden;
+		}
+
+		.name
+		{
+			@include ellipsis;
+			@include text( 10px, 700, $platform-text );
+		}
+
+		// Plain text under the name - only filled in once it's nearly gone
+		.limited
+		{
+			position: relative;
+			left: auto;
+			right: auto;
+			top: auto;
+			align-self: flex-start;
+			height: 14px;
+			gap: 2px;
+			padding: 0;
+			background-color: transparent;
+
+			i
+			{
+				font-size: 10px;
+			}
+
+			label
+			{
+				font-size: 9px;
+			}
+
+			&.soon
+			{
+				padding: 0 7px 0 5px;
+				border-radius: $platform-pill;
+				background-color: #ffb43c;
+			}
+		}
+
+		.quick
+		{
+			flex-shrink: 0;
+			height: 20px;
+			align-items: center;
+			gap: 3px;
+			padding: 0 6px 0 5px;
+			border-radius: $platform-radius;
+			cursor: pointer;
+			@include platform-sounds;
+			@include tinted( $platform-good * 0.65, white );
+			transition: background-color 0.1s ease, transform 0.1s ease;
+
+			i
+			{
+				font-size: 12px;
+				font-variation-settings: $menu-icon-filled;
+			}
+
+			label
+			{
+				@include text( 10px, 700, white );
+			}
+
+			&:hover
+			{
+				background-color: $platform-good * 0.8;
+			}
+
+			&.in
+			{
+				background-color: $platform-primary;
+
+				&:hover
+				{
+					background-color: $platform-danger;
 				}
 			}
 		}
@@ -880,12 +1007,13 @@ AvatarShelf
 			transform: translateY( 24px );
 		}
 
+		// Picture on the left; its name along the picture's top, its chips and what to do along its bottom
 		> .card
 		{
 			flex-grow: 1;
-			align-items: center;
-			gap: 16px;
-			padding: $inset;
+			align-items: stretch;
+			gap: 20px;
+			padding: 16px 20px 16px 16px;
 			transition: opacity 0.2s ease-out;
 
 			&:intro
@@ -915,18 +1043,26 @@ AvatarShelf
 			flex-grow: 1;
 			min-width: 0;
 			flex-direction: column;
-			justify-content: center;
-			gap: 8px;
+			justify-content: space-between;
+			gap: 10px;
+			padding: 4px 0 0 0;
+
+			.heading
+			{
+				flex-direction: column;
+				min-width: 0;
+				gap: 4px;
+			}
 
 			.name
 			{
-				@include text( 18px );
+				@include text( 20px );
 				@include ellipsis;
 			}
 
 			.description
 			{
-				font-size: 12px;
+				font-size: 13px;
 				color: $platform-muted;
 				@include ellipsis;
 			}
@@ -977,7 +1113,7 @@ AvatarShelf
 			}
 		}
 
-		// Buying it, on the right, in the middle of the card's height - the server list's Join
+		// Checking out, on the right of the cart's total - the server list's Join
 		.buy
 		{
 			min-width: 170px;
@@ -987,7 +1123,6 @@ AvatarShelf
 			justify-content: center;
 			gap: 8px;
 			padding: 0 18px;
-			// Round-ended, as Add to cart under it is
 			border-radius: $platform-pill;
 			@include text( 15px, 700, white );
 			@include platform-button-primary;
@@ -1014,21 +1149,14 @@ AvatarShelf
 		{
 			flex-direction: column;
 			flex-shrink: 0;
+			justify-content: flex-end;
 			gap: $gap;
-		}
-
-		// In the cart - one less, how many, one more (CartStepper), as wide as Buy
-		.qty
-		{
-			min-width: 170px;
-			height: 34px;
-			background-color: $platform-button;
-			background-image: $platform-sheen;
 		}
 
 		.votes
 		{
 			flex-shrink: 0;
+			align-items: flex-end;
 			gap: $gap;
 		}
 
@@ -1085,6 +1213,17 @@ AvatarShelf
 			&:hover
 			{
 				background-color: $platform-good * 0.8;
+			}
+
+			// In the cart already - a lighter shade than the card, to take it out
+			&.remove
+			{
+				background-color: rgba( 255, 255, 255, 0.08 );
+
+				&:hover
+				{
+					background-color: rgba( 255, 255, 255, 0.14 );
+				}
 			}
 		}
 	}

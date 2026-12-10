@@ -9,15 +9,18 @@ public partial class Bitmap
 	/// </summary>
 	public Texture ToTexture( bool mips = true )
 	{
-		var builder = Texture.Create( Width, Height )
-					.WithFormat( ImageFormat )
-					.WithData( _bitmap.GetPixels(), _bitmap.BytesPerPixel * Width * Height );
-
-		if ( mips )
+		lock ( Sync )
 		{
-			builder = builder.WithMips();
-		}
+			var builder = Texture.Create( Width, Height )
+						.WithFormat( ImageFormat )
+						.WithData( _bitmap.GetPixels(), _bitmap.BytesPerPixel * Width * Height );
 
-		return builder.Finish();
+			if ( mips )
+			{
+				builder = builder.WithMips();
+			}
+
+			return builder.Finish();
+		}
 	}
 }

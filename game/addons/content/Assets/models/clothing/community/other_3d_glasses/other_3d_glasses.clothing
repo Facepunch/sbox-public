@@ -1,0 +1,39 @@
+{
+  "HasHumanSkin": false,
+  "HumanSkinModel": null,
+  "HumanSkinMaterial": null,
+  "HumanEyesMaterial": null,
+  "HumanSkinBodyGroups": 0,
+  "HumanSkinMaterialGroup": null,
+  "HumanSkinTags": null,
+  "Title": "Other 3D Glasses",
+  "Subtitle": "So immersive, you'll forget you're wearing them... until you try to walk through a wall.",
+  "Category": "GlassesSpecial",
+  "ConditionalModels": {},
+  "Tags": "eyewear glasses",
+  "Model": null,
+  "HumanAltModel": "models/clothing/community/other_3d_glasses/other_3d_glasses_male.vmdl",
+  "HumanAltFemaleModel": "models/clothing/community/other_3d_glasses/other_3d_glasses_female.vmdl",
+  "SkinMaterial": null,
+  "EyesMaterial": null,
+  "MaterialGroup": null,
+  "HeelHeight": 0,
+  "SlotsUnder": "Glasses",
+  "SlotsOver": 0,
+  "HideBody": 0,
+  "AllowTintSelect": false,
+  "TintSelection": {
+    "blend": "Linear",
+    "color": [],
+    "alpha": []
+  },
+  "TintDefault": 0.5,
+  "SteamItemDefinitionId": 777097,
+  "Icon": {
+    "Path": "models/clothing/community/other_3d_glasses/other_3d_glasses.clothing.vtex",
+    "Mode": "Eyes",
+    "PositionOffset": "0,0,0"
+  },
+  "__references": [],
+  "__version": 0
+}

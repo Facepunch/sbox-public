@@ -768,6 +768,29 @@ internal sealed class MaterialObject
 		return BackendContext.TextureBinding( cache.Gpu, cache.Defaults, texture, texture?.Layout ?? ImageLayout.Undefined, resource );
 	}
 
+	/// <summary>Length of the per-slot state array, for tests.</summary>
+	internal int ContextSlots => contexts.Length;
+
+	/// <summary>
+	/// Drop what released slots resolved, so a context given one of them again starts clean, and shorten the array once
+	/// most of its tail is unused.
+	/// </summary>
+	public void ForgetSlots( List<int> slots )
+	{
+		lock ( sets )
+		{
+			var states = contexts;
+			foreach ( var slot in slots )
+			{
+				if ( slot < states.Length ) states[slot] = null;
+			}
+
+			var used = states.Length;
+			while ( used > 0 && states[used - 1] is null ) used--;
+			if ( used * 2 < states.Length ) contexts = states[..used];
+		}
+	}
+
 	Resolved ContextState( int slot )
 	{
 		var states = contexts;
@@ -1176,8 +1199,40 @@ internal sealed class MaterialObjectCache : IDisposable
 		}
 	}
 
-	/// <summary>A new recording context's slot in every object.</summary>
-	public int NewSlot() => Interlocked.Increment( ref slotCount ) - 1;
+	// Slots given back by disposed contexts wait in released until a sweep clears them from every object, then sit in
+	// freeSlots to be handed out again, lowest first so the per-slot arrays stay short
+	readonly Lock slotLock = new();
+	readonly List<int> releasedSlots = new();
+	readonly List<int> forgettingSlots = new();
+	readonly SortedSet<int> freeSlots = new();
+
+	/// <summary>A new recording context's slot in every object: a given-back one if there is one, else a new one.</summary>
+	public int NewSlot()
+	{
+		lock ( slotLock )
+		{
+			if ( freeSlots.Count == 0 ) return slotCount++;
+			var slot = freeSlots.Min;
+			freeSlots.Remove( slot );
+			return slot;
+		}
+	}
+
+	/// <summary>Give back a disposed context's slot. It's handed out again after the next sweep clears it.</summary>
+	public void ReleaseSlot( int slot )
+	{
+		if ( slot < 0 ) return;
+		lock ( slotLock ) releasedSlots.Add( slot );
+	}
+
+	/// <summary>Slots made so far, whether in use or given back, for tests.</summary>
+	internal int SlotsMade
+	{
+		get
+		{
+			lock ( slotLock ) return slotCount;
+		}
+	}
 
 	readonly HashSet<uint> layerNames = new();
 	int layerNamesVersion;
@@ -1323,6 +1378,7 @@ internal sealed class MaterialObjectCache : IDisposable
 			}
 
 			retired.RemoveRange( 0, i );
+			FreeReleasedSlots();
 
 			if ( frame % 8 != 0 ) return;
 
@@ -1344,6 +1400,28 @@ internal sealed class MaterialObjectCache : IDisposable
 				}
 			}
 		}
+	}
+
+	/// <summary>Clear released slots from every object and make them free to hand out. The caller holds the sweep lock.</summary>
+	void FreeReleasedSlots()
+	{
+		lock ( slotLock )
+		{
+			if ( releasedSlots.Count == 0 ) return;
+			forgettingSlots.AddRange( releasedSlots );
+			releasedSlots.Clear();
+		}
+
+		lock ( objects ) sweeping.AddRange( allObjects );
+		foreach ( var o in sweeping ) o.ForgetSlots( forgettingSlots );
+		sweeping.Clear();
+
+		lock ( slotLock )
+		{
+			foreach ( var slot in forgettingSlots ) freeSlots.Add( slot );
+		}
+
+		forgettingSlots.Clear();
 	}
 
 	internal BindingLayoutHandle Layout( List<BindingSlot> slots )

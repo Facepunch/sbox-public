@@ -7,7 +7,7 @@ set -e
 cd -- "$(dirname -- "$0")"
 
 if ! command -v dotnet >/dev/null 2>&1; then
-    echo "The .NET 10 SDK is required but 'dotnet' was not found on PATH."
+    echo "The .NET 11 SDK is required but 'dotnet' was not found on PATH."
     echo "Install it from https://dotnet.microsoft.com/download and rerun ./Setup.sh."
     exit 1
 fi

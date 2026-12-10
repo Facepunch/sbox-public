@@ -35,7 +35,7 @@ internal static class MaterialGenerator
 		if ( AssetSystem.CoreModuleOf( shaderPath ) is { } module ) return ModuleSuffixMap( module );
 
 		var shader = Shader.Load( shaderPath );
-		if ( shader is null || !shader.IsValid )
+		if ( !shader.IsValid() )
 		{
 			Log.Warning( $"Material Generator: couldn't load shader {shaderPath}" );
 			return null;

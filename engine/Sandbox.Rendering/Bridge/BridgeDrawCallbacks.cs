@@ -44,7 +44,11 @@ internal sealed class BridgeDrawCallbacks : DrawCallbacks
 		try
 		{
 			using ( Borealis.Zones.DrawCallbacks.Start() )
+			{
+				if ( !after && Source.BeforeCallbacks is { } before && BorealisVulkanCustomDraw.Enabled && !Graphics.IsActive )
+					try { before(); } catch ( Exception e ) { if ( BorealisVulkanErrors.ShouldLog( e ) ) Log.Warning( e, $"Borealis.Vulkan: {Source}'s before-callbacks threw: {e.Message}" ); }
 				BorealisVulkanCustomDraw.Draw( context, layerType, camera, run, objectBound: false );
+			}
 		}
 		finally
 		{

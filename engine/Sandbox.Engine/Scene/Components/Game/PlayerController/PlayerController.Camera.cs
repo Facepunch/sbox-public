@@ -91,12 +91,13 @@ public sealed partial class PlayerController : ICameraModifier
 
 		if ( ThirdPerson )
 		{
-			var cameraDelta = rot.Forward * -CameraOffset.x + rot.Up * CameraOffset.z + rot.Right * CameraOffset.y;
+			var scale = MathF.Abs( WorldTransform.UniformScale );
+			var cameraDelta = (rot.Forward * -CameraOffset.x + rot.Up * CameraOffset.z + rot.Right * CameraOffset.y) * scale;
 
 			// clip the camera
 			var tr = Scene.Trace.FromTo( eyePosition, eyePosition + cameraDelta )
 							.IgnoreGameObjectHierarchy( GameObject.Root )
-							.Radius( 8 )
+							.Radius( 8 * scale )
 							.WithoutTags( CameraCollisionIgnore )
 							.Run();
 

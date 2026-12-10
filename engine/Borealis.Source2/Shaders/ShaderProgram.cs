@@ -400,7 +400,7 @@ public sealed class ShaderProgram
 		{
 			1 => source.ToArray(),
 			2 => Zstd.Decompress( source, size ),
-			3 => Zstd.Decompress( source, size, ZstdDictionary.Vfx ),
+			3 => Zstd.Decompress( source, size, Zstd.VfxDictionary ),
 			4 => Lz4.Decompress( source, size ),
 			_ => throw new InvalidDataException( $"Static combo compression {compression}" ),
 		};
@@ -439,7 +439,7 @@ public sealed class ShaderProgram
 		{
 			lock ( this )
 			{
-				return raw ??= Zstd.Decompress( data.AsSpan( offset, packedSize ), rawSize, ZstdDictionary.Vfx );
+				return raw ??= Zstd.Decompress( data.AsSpan( offset, packedSize ), rawSize, Zstd.VfxDictionary );
 			}
 		}
 	}

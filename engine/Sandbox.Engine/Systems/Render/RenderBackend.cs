@@ -115,6 +115,9 @@ internal abstract class RenderBackend
 	{
 		if ( source.x < 0 || source.y < 0 || source.x + source.w > width || source.y + source.h > height ) return false;
 
+		// A block-compressed destination has no size per texel, the row copy below would run past the caller's buffer
+		if ( ImageLoader.GetMemRequired( 4, 4, 1, 1, format ) != 16 * pixel ) return false;
+
 		int decodedWidth = compressed ? (width + 3) & ~3 : width;
 		byte[] converted = null, decoded = null;
 		try

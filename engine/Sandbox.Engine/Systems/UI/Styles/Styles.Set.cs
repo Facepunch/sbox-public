@@ -1187,6 +1187,7 @@ namespace Sandbox.UI
 			var p = new Parse( value );
 
 			shadowList.Clear();
+			shadowList.IsNone = false;
 
 			if ( p.Is( "none", 0, true ) )
 			{

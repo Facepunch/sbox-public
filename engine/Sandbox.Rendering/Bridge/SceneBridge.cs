@@ -1042,7 +1042,7 @@ internal sealed partial class SceneBridge : ISceneRenderer
 	bool RenderTexture( SceneCamera camera, Texture target, Texture depthTarget, Vector2? size, in ViewSetup setup, out ViewData viewData )
 	{
 		viewData = default;
-		if ( target is null || !target.IsValid || !camera.World.IsValid() || Gpu is not { } gpu ) return false;
+		if ( !target.IsValid() || !camera.World.IsValid() || Gpu is not { } gpu ) return false;
 		if ( depthTarget is not null && !depthTarget.IsValid ) return false;
 
 		if ( !Graphics.IsActive && depthTarget is null )

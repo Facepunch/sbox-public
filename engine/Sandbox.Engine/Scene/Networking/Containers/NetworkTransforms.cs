@@ -79,11 +79,6 @@ internal class NetworkTransforms : NetworkTable<Transform>
 		}
 	}
 
-	protected override void OnValueChanged( int slot, Transform value )
-	{
-		UpdateComponentHashes( slot );
-	}
-
 	protected override void OnCleared()
 	{
 		_componentHashes.Clear();

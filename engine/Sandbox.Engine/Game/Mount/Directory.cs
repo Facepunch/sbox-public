@@ -337,7 +337,7 @@ public static partial class Directory
 	/// </summary>
 	public static BaseGameMount Get( string ident )
 	{
-		return _system.GetSource( ident );
+		return _system?.GetSource( ident );
 	}
 
 	/// <summary>
@@ -346,7 +346,7 @@ public static partial class Directory
 	/// </summary>
 	public static async Task<BaseGameMount> Mount( string ident )
 	{
-		var source = _system.GetSource( ident );
+		var source = Get( ident );
 		if ( source is null ) return null;
 		if ( source.HasFailed ) return null;
 		if ( source.IsInstalled == false ) return source;
@@ -447,6 +447,21 @@ public static partial class Directory
 		{
 			IToolsDll.Current?.RunEvent<IMountEvents>( x => x.OnMountDisabled( source ) );
 		}
+	}
+
+	internal static bool ResourceExists( string filename )
+	{
+		if ( !MountUtility.TryParse( filename, out string sourceName ) )
+			return false;
+
+		var source = Get( sourceName );
+		if ( source is null )
+		{
+			Log.Warning( $"Couldn't find source \"{sourceName}\"" );
+			return false;
+		}
+
+		return source.GetByPath( filename ) is not null;
 	}
 
 	internal static bool TryLoad( string filename, out object resource )

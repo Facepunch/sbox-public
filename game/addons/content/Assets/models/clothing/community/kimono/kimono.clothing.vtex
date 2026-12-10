@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/kimono/kimono.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

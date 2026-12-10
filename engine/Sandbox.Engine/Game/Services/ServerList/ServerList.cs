@@ -51,6 +51,12 @@ public class ServerList : List<ServerList.Entry>, IDisposable, IWeakInteropHandl
 	}
 
 	/// <summary>
+	/// Internet queries share what Steam last told us, and only ask it for new servers once a minute. Call this when
+	/// someone asks to refresh, and the next query looks for new servers too - unless the last one only just did.
+	/// </summary>
+	public static void Invalidate() => SteamNative.ServerList.Invalidate();
+
+	/// <summary>
 	/// Adds a Steam matchmaking filter to this list.
 	/// </summary>
 	public void AddFilter( string key, string value )

@@ -427,54 +427,6 @@ $front-grain-opacity: 0.033;
 	overflow: hidden;
 }
 
-// A headline straight on art - a glyph and a blue label with how long ago in a pill, then what it's
-// called big, and a line of what it says. The loading screen's latest news, and the pause menu's latest
-// update. Markup: .news-eyebrow (.eyebrow with an icon and a label, .ago with an icon and a label),
-// .news-title, .news-summary
-@mixin front-headline
-{
-	flex-direction: column;
-	gap: 6px;
-
-	.news-eyebrow
-	{
-		flex-direction: row;
-		align-items: center;
-		gap: 6px;
-
-		// Snug on the title under it - the column's gap is for the title and summary
-		margin-bottom: -9px;
-
-		// A megaphone and the label - picked out from the white title under it rather than just more white
-		.eyebrow
-		{
-			@include platform-eyebrow;
-		}
-
-		// "3 months ago" in a little pill, with a clock
-		.ago
-		{
-			@include platform-chip;
-		}
-	}
-
-	.news-title
-	{
-		font-size: 26px;
-		font-weight: 700;
-		color: $front-heading;
-		text-shadow: 0 2px 10px rgba( 0, 0, 0, 0.75 );
-	}
-
-	.news-summary
-	{
-		font-size: 14px;
-		font-weight: 500;
-		color: $front-body;
-		text-shadow: 0 1px 6px rgba( 0, 0, 0, 0.75 );
-	}
-}
-
 // Shared menu control appearance.
 @mixin front-tabs
 {

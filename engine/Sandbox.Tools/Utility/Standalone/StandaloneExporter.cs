@@ -26,7 +26,7 @@ public partial class StandaloneExporter
 	StandaloneExporter( ExportConfig config )
 	{
 		StandaloneManifest = new StandaloneManifest();
-		PackageManifest = new PackageManifest();
+		PackageManifest = new PackageManifest { IncludeShippedContent = true };
 		_exportConfig = config;
 	}
 
@@ -262,7 +262,7 @@ public partial class StandaloneExporter
 		{
 			var file = Path.IsPathRooted( path ) ? path : Path.Combine( Project.GetAssetsPath(), path );
 			var bitmap = File.Exists( file ) ? Bitmap.CreateFromBytes( File.ReadAllBytes( file ) ) : null;
-			if ( bitmap is null || !bitmap.IsValid )
+			if ( !bitmap.IsValid() )
 				throw new InvalidOperationException( $"Couldn't read selected startup image '{path}'" );
 
 			return bitmap;
@@ -273,11 +273,11 @@ public partial class StandaloneExporter
 			path = asset.Path;
 
 		var texture = Texture.Load( path, false );
-		if ( texture is null || !texture.IsValid || texture.IsError )
+		if ( !texture.IsValid() || texture.IsError )
 			throw new InvalidOperationException( $"Couldn't load selected startup image '{path}'" );
 
 		using var textureBitmap = texture.GetBitmap();
-		if ( textureBitmap is null || !textureBitmap.IsValid )
+		if ( !textureBitmap.IsValid() )
 			throw new InvalidOperationException( $"Couldn't read selected startup image '{path}'" );
 
 		var desc = texture.Desc;

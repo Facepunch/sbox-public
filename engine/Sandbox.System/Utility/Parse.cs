@@ -644,7 +644,7 @@ namespace Sandbox
 
 			for ( int i = 0; i < len; i++ )
 			{
-				if ( !Is( v[i], i, ignorecase ) )
+				if ( !Is( v[i], offset + i, ignorecase ) )
 					return false;
 			}
 
@@ -656,15 +656,10 @@ namespace Sandbox
 		/// </summary>
 		public bool TrySkip( string v, int offset = 0, bool ignorecase = false )
 		{
-			var len = v.Length;
+			if ( !Is( v, offset, ignorecase ) )
+				return false;
 
-			for ( int i = 0; i < len; i++ )
-			{
-				if ( !Is( v[i], i, ignorecase ) )
-					return false;
-			}
-
-			Pointer += len;
+			Pointer += offset + v.Length;
 			return true;
 		}
 

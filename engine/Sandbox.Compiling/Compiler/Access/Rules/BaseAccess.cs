@@ -98,7 +98,6 @@ internal static partial class Rules
 		"System.Private.CoreLib/System.Text.*",
 		// A registered provider decodes text for the whole process from then on
 		"!System.Private.CoreLib/System.Text.Encoding.RegisterProvider(*",
-		"!System.Private.CoreLib/System.Text.EncodingProvider*",
 		"!System.Private.CoreLib/System.Text.StringBuilder*", // not thread safe, packages get SafeStringBuilder
 		// Calls racing on one codec share its fallback buffer, packages get locked ones from SafeEncoding
 		"!System.Private.CoreLib/System.Text.*Encoding.GetDecoder(*",
@@ -323,6 +322,12 @@ internal static partial class Rules
 		"System.IO.Compression/System.IO.Compression.ZipArchive*",
 		"System.IO.Compression/System.IO.Compression.ZipArchiveEntry*",
 		"System.IO.Compression/System.IO.Compression.ZipArchiveMode",
+		// Packages create the Safe* versions, which never leave zlib holding a pointer into the caller's buffer
+		"!System.IO.Compression/System.IO.Compression.DeflateStream..ctor*",
+		"!System.IO.Compression/System.IO.Compression.GZipStream..ctor*",
+		"!System.IO.Compression/System.IO.Compression.ZipArchive..ctor*",
+		"!System.IO.Compression/System.IO.Compression.ZipArchive.CreateAsync*",
+		"!System.IO.Compression/System.IO.Compression.ZipArchiveEntry.Open*",
 
 		"System.Private.CoreLib/System.Net.WebUtility*",
 		"System.Private.Uri/System.Uri*",
@@ -410,7 +415,7 @@ internal static partial class Rules
 		"System.Net.Primitives/System.Net.HttpStatusCode",
 
 		"System.Collections.Concurrent/System.Collections.Concurrent.ConcurrentBag*",
-		"System.Collections.Concurrent/System.Collections.Concurrent.ConcurrentDictionary*",
+		"System.Private.CoreLib/System.Collections.Concurrent.ConcurrentDictionary*",
 		"System.Collections.Concurrent/System.Collections.Concurrent.BlockingCollection*",
 
 		"System.ObjectModel/System.ComponentModel.INotifyPropertyChanged*",

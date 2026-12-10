@@ -38,7 +38,7 @@ internal static unsafe class ToolTexturePixels
 		try
 		{
 			var texture = Texture.Load( name, false );
-			if ( texture is null || !texture.IsValid ) return;
+			if ( !texture.IsValid() ) return;
 
 			for ( int mip = 0; mip < texture.Mips; mip++ )
 			{

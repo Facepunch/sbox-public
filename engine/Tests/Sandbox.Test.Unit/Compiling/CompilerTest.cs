@@ -53,7 +53,11 @@ public partial class CompilerTest
 
 		using var producer = new CompileGroup( "Cache producer" );
 		var source = producer.CreateCompiler( "test", codePath, settings );
+		source.UseAbsoluteSourcePaths = false;
+		source.PrepareCacheKey = true;
 		Assert.IsTrue( await producer.BuildAsync(), producer.BuildResult.BuildDiagnosticsString() );
+
+		var key = source.Output.CacheKey;
 
 		// Simulate a DLL stamped by a build process that had already compiled more assemblies.
 		var cachedVersion = new System.Version( 0, 0, source.Output.Version.Build + 5, 0 );
@@ -64,14 +68,24 @@ public partial class CompilerTest
 
 		using var client = new CompileGroup( "Cache consumer" );
 		var local = client.CreateCompiler( "test", codePath, settings );
-		local.LoadCachedAssembly = ( _, _ ) => cachedBytes;
-		Assert.IsTrue( await client.BuildAsync(), client.BuildResult.BuildDiagnosticsString() );
-		Assert.AreSame( cachedBytes, local.Output.AssemblyData );
-		Assert.AreEqual( cachedVersion, local.Output.Version );
+		local.UseAbsoluteSourcePaths = false;
+		var root = Directory.CreateTempSubdirectory();
+		try
+		{
+			AssemblyDiskCache.Write( root.FullName, key, cachedBytes );
+			local.DiskCache = new AssemblyDiskCache( root.FullName, null );
+			Assert.IsTrue( await client.BuildAsync(), client.BuildResult.BuildDiagnosticsString() );
+			CollectionAssert.AreEqual( cachedBytes, local.Output.AssemblyData );
+			Assert.AreEqual( cachedVersion, local.Output.Version );
 
-		local.MarkForRecompile();
-		Assert.IsTrue( await client.BuildAsync(), client.BuildResult.BuildDiagnosticsString() );
-		Assert.IsTrue( local.Output.Version > cachedVersion );
+			local.MarkForRecompile();
+			Assert.IsTrue( await client.BuildAsync(), client.BuildResult.BuildDiagnosticsString() );
+			Assert.IsTrue( local.Output.Version > cachedVersion );
+		}
+		finally
+		{
+			root.Delete( true );
+		}
 	}
 
 	/// <summary>
@@ -278,5 +292,47 @@ public partial class CompilerTest
 
 		// 1 editor, 1 game
 		Assert.AreEqual( 2, group.BuildResult.Output.Count() );
+	}
+
+	/// <summary>
+	/// A source file that can't be read (e.g. locked by an IDE mid-save) must not be silently left out
+	/// of the build, or hotload will swap to an assembly missing its types and null out their instances.
+	/// </summary>
+	[TestMethod]
+	public async Task UnreadableSourceFileFailsBuild()
+	{
+		var codePath = Path.Combine( Path.GetTempPath(), $"sbox_compiler_{System.Guid.NewGuid():N}" );
+		Directory.CreateDirectory( codePath );
+
+		try
+		{
+			var lockedFile = Path.Combine( codePath, "MyComponent.cs" );
+			File.WriteAllText( lockedFile, "public class MyComponent { }" );
+			File.WriteAllText( Path.Combine( codePath, "Other.cs" ), "public class Other { }" );
+
+			using var group = new CompileGroup( "Test" );
+
+			var compilerSettings = new Compiler.Configuration();
+			compilerSettings.Clean();
+
+			var compiler = group.CreateCompiler( "test", codePath, compilerSettings );
+
+			await group.BuildAsync();
+			Assert.IsTrue( group.BuildResult.Success, group.BuildResult.BuildDiagnosticsString() );
+
+			compiler.MarkForRecompile();
+
+			using ( new FileStream( lockedFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None ) )
+			{
+				await group.BuildAsync();
+			}
+
+			Assert.IsTrue( compiler.Output.Diagnostics.Any( x => x.Id == "SB1001" && x.GetMessage().Contains( "MyComponent.cs" ) ), group.BuildResult.BuildDiagnosticsString() );
+			Assert.IsFalse( group.BuildResult.Success, "Build succeeded without MyComponent.cs" );
+		}
+		finally
+		{
+			Directory.Delete( codePath, true );
+		}
 	}
 }

@@ -223,20 +223,37 @@ public sealed partial class Player : ICameraModifier
 		if ( _cachedSeat is null )
 			return;
 
+		// Until the controller sits its eyes are still in world space, and sitting resets them to the seat's forward
+		if ( Controller.Mode is not SitMoveMode )
+			return;
+
 		var seatGo = (_cachedSeat as Component).GameObject;
 		var seatPos = seatGo.WorldPosition + Vector3.Up * SeatedCameraHeight;
+		var eyeAngles = Controller.EyeTransform.Rotation.Angles().WithRoll( 0 );
 
 		if ( !_seatCameraInitialized )
 		{
 			_seatCameraInitialized = true;
 			_minCameraDistance = MathF.Max( SeatedCameraDistance, RebuildContraptionBounds( seatGo ) );
-			_seatedAngles = view.Rotation.Angles();
+			_seatedAngles = eyeAngles;
 			_lastSeatWorldPos = seatPos;
 			_smoothedDistance = _minCameraDistance;
 		}
 
-		_seatedAngles.yaw += Input.AnalogLook.yaw;
-		_seatedAngles.pitch = (_seatedAngles.pitch + Input.AnalogLook.pitch).Clamp( -89, 89 );
+		// Third person shots go where the camera looks, but the body aims where the eyes look. Only the eyes get the
+		// seat's look limits, recoil and the weapons' look changes, so with a weapon out the camera looks where the
+		// eyes do. Empty-handed it orbits the seat freely.
+		if ( GetComponent<PlayerInventory>()?.ActiveWeapon.IsValid() == true )
+		{
+			_seatedAngles = eyeAngles;
+		}
+		else
+		{
+			_seatedAngles.yaw += Input.AnalogLook.yaw;
+			_seatedAngles.pitch += Input.AnalogLook.pitch;
+		}
+
+		_seatedAngles.pitch = _seatedAngles.pitch.Clamp( -89, 89 );
 
 		// Derive velocity from position delta and add it to the target distance
 		var speed = (seatPos - _lastSeatWorldPos).Length / Time.Delta;

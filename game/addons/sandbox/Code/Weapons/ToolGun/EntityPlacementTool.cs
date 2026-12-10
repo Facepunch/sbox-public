@@ -68,7 +68,8 @@ public abstract class EntityPlacementTool<T> : ToolMode where T : Component
 		}
 
 		base.OnControl();
-		if ( point.IsValid() && !target.IsValid() ) DrawPlacementPreview( point );
+		if ( target.IsValid() ) DrawHoveredPreview( target );
+		else if ( point.IsValid() ) DrawPlacementPreview( point );
 	}
 
 	protected abstract void CopyPlacementSettings( T entity );
@@ -91,6 +92,11 @@ public abstract class EntityPlacementTool<T> : ToolMode where T : Component
 	}
 
 	protected abstract void DrawPlacementPreview( SelectionPoint point );
+
+	/// <summary>
+	/// Draws extra feedback on an existing entity while it's hovered.
+	/// </summary>
+	protected virtual void DrawHoveredPreview( T entity ) { }
 
 	protected override void OnDisabled()
 	{

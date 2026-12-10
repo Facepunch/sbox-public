@@ -48,12 +48,12 @@ public static partial class ShaderUpgrade
 	/// <summary>Whether the file is a VFX <c>.shader</c> (by its content, not its name: <see cref="ShaderFormat.Classify"/>); false when it can't be read.</summary>
 	public static bool IsLegacy( string path ) => ShaderFormat.Classify( path ) == ShaderFileKind.Vfx;
 
-	/// <summary>Folders of a project that aren't its own shaders: installed libraries (packages), build output, and dot folders (<c>.sbox</c>'s cloud and transient files).</summary>
-	static readonly HashSet<string> SkippedFolders = new( StringComparer.OrdinalIgnoreCase ) { "Libraries", "bin", "obj", "node_modules" };
+	/// <summary>Folders of a project that aren't its own shaders: build output, and dot folders (<c>.sbox</c>'s cloud and transient files).</summary>
+	static readonly HashSet<string> SkippedFolders = new( StringComparer.OrdinalIgnoreCase ) { "bin", "obj", "node_modules" };
 
 	/// <summary>
-	/// The project's own VFX <c>.shader</c> files under <paramref name="projectRoot"/>, sorted by path: not those of installed
-	/// libraries (<c>Libraries</c>), cloud packages (<c>.sbox</c>) or any other dot or build folder.
+	/// The project's own VFX <c>.shader</c> files under <paramref name="projectRoot"/>, sorted by path: not those of cloud
+	/// packages (<c>.sbox</c>) or any other dot or build folder.
 	/// </summary>
 	public static IReadOnlyList<string> FindLegacy( string projectRoot )
 	{

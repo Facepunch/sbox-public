@@ -83,8 +83,9 @@
                         @if ( item is Package local )
                         {
                             var id = local.WorkshopId.ToString();
-                            <MapTile class="@(IsSelected( id ) ? "selected" : "")" Title=@local.Title Thumb=@local.ThumbWide
-                                     OnSelect=@( () => Pick( id ) ) OnView=@( () => PlatformRoot.Instance?.ShowMap( id ) ) />
+                            var target = MenuUtility.MapTarget( local.WorkshopId );
+                            <MapTile class="@(IsSelected( target ) ? "selected" : "")" Title=@local.Title Thumb=@local.ThumbWide
+                                     OnSelect=@( () => Pick( target ) ) OnView=@( () => PlatformRoot.Instance?.ShowMap( id ) ) />
                         }
                         else if ( item is ResourceLoader scene )
                         {
@@ -116,8 +117,8 @@
     [Parameter] public string Selected { get; set; }
 
     /// <summary>
-    /// Given the map picked - one the game's loaded with (LaunchArguments.Map). Without it, it's one of the front's
-    /// pages, and goes back to the one that asked (FrontPages.PickMap).
+    /// Given the map picked - a mounted scene's path, or a Workshop item as workshop://{id}. Without it, it's one of the
+    /// front's pages, and goes back to the one that asked (FrontPages.PickMap).
     /// </summary>
     [Parameter] public Action<string> OnPicked { get; set; }
 
@@ -247,7 +248,7 @@
     /// </summary>
     void ShowSelected()
     {
-        if ( localMaps.Any( map => IsSelected( map.WorkshopId.ToString() ) ) )
+        if ( localMaps.Any( map => IsSelected( MenuUtility.MapTarget( map.WorkshopId ) ) ) )
             Show( Subscribed );
         else if ( MountUtility.TryParse( Selected, out string ident ) && MountDirectory.Get( ident ) is { IsMounted: true } )
             Show( ident );

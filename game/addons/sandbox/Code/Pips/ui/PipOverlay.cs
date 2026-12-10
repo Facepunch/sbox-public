@@ -462,7 +462,9 @@ internal sealed class PipOverlay : Panel
 		if ( e.MouseButton == MouseButtons.Left && PrimaryClick( MousePosition, marker, option ) ) return;
 		if ( e.MouseButton == MouseButtons.Right && SecondaryClick( marker, option ) ) return;
 
-		FindNearest( MousePosition )?.Inspect( inspector, e.MouseButton );
+		var nearest = FindNearest( MousePosition );
+		if ( nearest is not null ) nearest.Inspect( inspector, e.MouseButton );
+		else if ( e.MouseButton == MouseButtons.Left ) inspector.SelectObject( null );
 	}
 
 	protected override void OnMouseUp( MousePanelEvent e )

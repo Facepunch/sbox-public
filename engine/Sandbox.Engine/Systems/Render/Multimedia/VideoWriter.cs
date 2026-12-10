@@ -1,35 +1,72 @@
 using NativeEngine;
+using System.IO;
+using System.Threading;
 namespace Sandbox;
 
 /// <summary>
 /// Allows the creation of video content by encoding a sequence of frames.
 /// </summary>
+[Expose]
 public sealed class VideoWriter : IDisposable
 {
+	/// <summary>
+	/// Encoding settings. Zero frame rate and bitrate select the defaults of 60 fps and 8 Mbps.
+	/// </summary>
 	public struct Config
 	{
-		// note: keeping file save path out of this
-		// because we'll probably only want to expose that
-		// carefully, and allow other write options
-
+		/// <summary>
+		/// Source width in pixels, between 2 and 7680.
+		/// </summary>
 		public int Width;
+
+		/// <summary>
+		/// Source height in pixels, between 2 and 4320.
+		/// </summary>
 		public int Height;
+
+		/// <summary>
+		/// Frames per second, from 1 to 240, or zero for 60.
+		/// </summary>
 		public int FrameRate;
+
+		/// <summary>
+		/// Megabits per second, from 1 to 100, or zero for 8.
+		/// </summary>
 		public int Bitrate;
+
+		/// <summary>
+		/// Video codec.
+		/// </summary>
 		public Codec Codec;
+
+		/// <summary>
+		/// Output container.
+		/// </summary>
 		public Container Container;
+
+		/// <summary>
+		/// Encoding speed and quality.
+		/// </summary>
 		public EncodingPreset Preset;
+
+		/// <summary>
+		/// Audio codec.
+		/// </summary>
 		public AudioCodec AudioCodec;
+
+		/// <summary>
+		/// Whether to encode transparency when supported by the codec.
+		/// </summary>
 		public bool Transparency;
 
 		/// <summary>
-		/// Can this container support the codec.
+		/// Can this container hold the video and audio codecs.
 		/// </summary>
 		public bool IsCodecSupported()
 		{
 			// Validate codec support based on container
-#pragma warning disable CS0618 // Intentional: H264/H265 are obsolete but still accepted for backward compat
-			return Container switch
+#pragma warning disable CS0618 // Intentional: H265/VP8 are obsolete but still accepted for backward compat
+			var video = Container switch
 			{
 				Container.MP4 => Codec is Codec.AV1 or Codec.VP9 or Codec.H264 or Codec.H265,
 				Container.WebM => Codec is Codec.AV1 or Codec.VP9 or Codec.VP8,
@@ -37,12 +74,16 @@ public sealed class VideoWriter : IDisposable
 				_ => false,
 			};
 #pragma warning restore CS0618
+
+			// WebM holds Opus audio only
+			return video && !(Container == Container.WebM && AudioCodec != AudioCodec.Opus);
 		}
 
 #pragma warning disable CS0618 // Intentional: obsolete codecs still map for backward compat
 		internal string CodecName => Codec switch
 		{
-			Codec.VP8 or Codec.H264 or Codec.H265 => "av1",
+			Codec.VP8 or Codec.H265 => "av1",
+			Codec.H264 => "h264",
 			Codec.VP9 => "vp9",
 			Codec.AV1 => "av1",
 			Codec.WebP => "webp",
@@ -52,20 +93,23 @@ public sealed class VideoWriter : IDisposable
 
 		internal string AudioCodecName => AudioCodec switch
 		{
-			AudioCodec.Opus => "opus",
+			AudioCodec.AAC => "aac",
 			_ => "opus",
 		};
 
 		internal string ContainerName => Container.ToString().ToLower();
 	}
 
+	/// <summary>
+	/// Available video codecs.
+	/// </summary>
 	[Expose]
 	public enum Codec
 	{
 		/// <summary>
-		/// Obsolete: H.264 is no longer supported, if used will map to AV1 instead.
+		/// H.264 codec, encoded by Windows on the GPU where it can be, else on the CPU. Plays almost
+		/// everywhere. MP4 only. Where Windows has no H.264 encoder, AV1 is used instead.
 		/// </summary>
-		[Obsolete( "H.264 is no longer supported, use VP9 instead" )]
 		H264,
 
 		/// <summary>
@@ -129,8 +173,16 @@ public sealed class VideoWriter : IDisposable
 		/// </summary>
 		Opus,
 
+		/// <summary>
+		/// AAC, encoded by Windows. Plays almost everywhere. MP4 only. Where Windows has no AAC
+		/// encoder, Opus is used instead.
+		/// </summary>
+		AAC,
 	}
 
+	/// <summary>
+	/// Supported video containers.
+	/// </summary>
 	[Expose]
 	public enum Container
 	{
@@ -150,7 +202,12 @@ public sealed class VideoWriter : IDisposable
 		WebP,
 	}
 
+
 	private CVideoRecorder native;
+	private Task finishTask;
+
+	// Audio samples arrive on the audio thread, so native is only touched under this lock.
+	private readonly Lock _lock = new();
 
 	private readonly string path;
 	private readonly int width;
@@ -158,18 +215,55 @@ public sealed class VideoWriter : IDisposable
 	private readonly int frameRate;
 	private readonly int bitrate;
 
+	/// <summary>
+	/// Highest frame rate the encoders accept.
+	/// </summary>
+	internal const int MaxFrameRate = 240;
+
+	/// <summary>
+	/// Highest bitrate the encoders accept, in megabits per second.
+	/// </summary>
+	internal const int MaxBitrate = 100;
+
+	/// <summary>
+	/// Source width in pixels.
+	/// </summary>
 	public int Width => width;
+
+	/// <summary>
+	/// Source height in pixels.
+	/// </summary>
 	public int Height => height;
+
+	/// <summary>
+	/// The file this video is written to.
+	/// </summary>
+	public string Filename => path;
 
 	/// <summary>
 	/// Do we have space in the encoding queue for another frame?
 	/// </summary>
-	public bool ReadyForVideoFrame => native.ReadyForVideoFrame();
+	public bool ReadyForVideoFrame
+	{
+		get
+		{
+			lock ( _lock ) return native.IsValid && native.ReadyForVideoFrame();
+		}
+	}
+
+	/// <summary>
+	/// Creates a video with a unique name in the screenshots folder.
+	/// </summary>
+	public static VideoWriter Create( Config config )
+	{
+		var filename = ScreenCaptureUtility.GenerateScreenshotFilename( config.ContainerName );
+		Directory.CreateDirectory( Path.GetDirectoryName( filename ) );
+		return new VideoWriter( filename, config );
+	}
 
 	internal VideoWriter( string path, Config config )
 	{
-		if ( !config.IsCodecSupported() )
-			throw new ArgumentException( $"{config.Container} container does not support {config.Codec} codec" );
+		ValidateConfig( config );
 
 		this.path = path;
 
@@ -182,7 +276,23 @@ public sealed class VideoWriter : IDisposable
 		var audioChannels = 2;
 
 		native = CVideoRecorder.Create();
-		native.Initialize( this.path, width, height, frameRate, bitrate, audioSampleRate, audioChannels, config.CodecName, config.ContainerName, (int)config.Preset, config.AudioCodecName, config.Transparency );
+		if ( !native.Initialize( this.path, width, height, frameRate, bitrate, audioSampleRate, audioChannels, config.CodecName, config.ContainerName, (int)config.Preset, config.AudioCodecName, config.Transparency ) )
+		{
+			Dispose();
+			throw new InvalidOperationException( "Failed to initialize the video encoder." );
+		}
+	}
+
+	internal static void ValidateConfig( Config config )
+	{
+		if ( config.Width is < 2 or > 7680 ) throw new ArgumentOutOfRangeException( nameof( config.Width ) );
+		if ( config.Height is < 2 or > 4320 ) throw new ArgumentOutOfRangeException( nameof( config.Height ) );
+		if ( config.FrameRate is < 0 or > MaxFrameRate ) throw new ArgumentOutOfRangeException( nameof( config.FrameRate ) );
+		if ( config.Bitrate is < 0 or > MaxBitrate ) throw new ArgumentOutOfRangeException( nameof( config.Bitrate ) );
+		if ( !Enum.IsDefined( config.Preset ) ) throw new ArgumentOutOfRangeException( nameof( config.Preset ) );
+		if ( !Enum.IsDefined( config.AudioCodec ) ) throw new ArgumentOutOfRangeException( nameof( config.AudioCodec ) );
+		if ( !config.IsCodecSupported() )
+			throw new ArgumentException( $"{config.Container} container does not support {config.Codec} video with {config.AudioCodec} audio", nameof( config ) );
 	}
 
 	~VideoWriter()
@@ -195,32 +305,34 @@ public sealed class VideoWriter : IDisposable
 	/// </summary>
 	public void Dispose()
 	{
-		if ( native.IsValid )
+		CVideoRecorder recorder;
+		lock ( _lock )
 		{
-			native.Destroy();
+			recorder = native;
 			native = IntPtr.Zero;
 		}
 
+		if ( recorder.IsValid ) recorder.Destroy();
 		GC.SuppressFinalize( this );
 	}
-
 
 	/// <summary>
-	/// Finish creating this video. The encoder will be flushed and video finalized.
+	/// Finish creating this video. The encoder is flushed and the video finalized on a worker thread.
+	/// Further frames are rejected immediately, and calling this again returns the same task.
 	/// </summary>
-	public async Task FinishAsync()
+	public Task FinishAsync()
 	{
-		if ( !native.IsValid )
-			return;
+		lock ( _lock )
+		{
+			if ( finishTask is not null ) return finishTask;
+			if ( !native.IsValid ) return Task.CompletedTask;
 
-		GC.SuppressFinalize( this );
-
-		var n = native;
-		native = IntPtr.Zero;
-
-		await Task.Run( () => n.Destroy() );
+			var recorder = native;
+			native = IntPtr.Zero;
+			GC.SuppressFinalize( this );
+			return finishTask = Task.Run( () => recorder.Destroy() );
+		}
 	}
-
 
 	/// <summary>
 	/// Add a frame of data to be encoded. Timestamp is in microseconds. 
@@ -231,20 +343,26 @@ public sealed class VideoWriter : IDisposable
 	/// <param name="timestamp">The timestamp for the frame in microseconds. If not specified, an incremented frame count will be used.</param>
 	public unsafe bool AddFrame( ReadOnlySpan<byte> data, TimeSpan? timestamp = default )
 	{
-		if ( !native.IsValid )
-			return false;
+		if ( data.Length != width * height * 4 )
+			throw new ArgumentException( "Invalid frame data", nameof( data ) );
+
+		if ( timestamp is { Ticks: < 0 } )
+			throw new ArgumentOutOfRangeException( nameof( timestamp ) );
 
 		long mcs = (long)(timestamp?.TotalMicroseconds ?? -1);
 
-		if ( data.Length != (width * height * 4) )
-			throw new ArgumentException( $"Invalid frame data" );
-
-		fixed ( byte* dataPtr = data )
+		lock ( _lock )
 		{
-			native.AddVideoFrame( (IntPtr)dataPtr, mcs );
-		}
+			if ( !native.IsValid )
+				return false;
 
-		return true;
+			fixed ( byte* dataPtr = data )
+			{
+				native.AddVideoFrame( (IntPtr)dataPtr, mcs );
+			}
+
+			return true;
+		}
 	}
 
 	/// <summary>
@@ -256,7 +374,10 @@ public sealed class VideoWriter : IDisposable
 	/// <param name="timestamp">The timestamp for the frame in microseconds. If not specified, an incremented frame count will be used.</param>
 	public unsafe bool AddFrame( Bitmap bitmap, TimeSpan? timestamp = default )
 	{
-		return AddFrame( bitmap.GetBuffer(), timestamp );
+		lock ( bitmap.Sync )
+		{
+			return AddFrame( bitmap.GetBuffer(), timestamp );
+		}
 	}
 
 	/// <summary>
@@ -264,6 +385,9 @@ public sealed class VideoWriter : IDisposable
 	/// </summary>
 	internal void AddAudioSamples( CAudioMixDeviceBuffers buffers )
 	{
-		native.AddAudioSamples( buffers );
+		lock ( _lock )
+		{
+			if ( native.IsValid ) native.AddAudioSamples( buffers );
+		}
 	}
 }

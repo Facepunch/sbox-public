@@ -110,7 +110,7 @@ public abstract class SceneLoader<T> : ResourceLoader<T>, IThumbnailProvider, IT
 		var fixedPath = Resource.FixPath( resourcePath );
 
 		var scene = Game.Resources.GetByIdLong<SceneFile>( fixedPath.FastHash64() );
-		if ( scene is not null && scene.IsValid )
+		if ( scene.IsValid() )
 			return scene;
 
 		scene = new SceneFile();

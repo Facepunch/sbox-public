@@ -50,6 +50,12 @@ public sealed partial class BackendDevice
 		("shaders/passes/lighting/screen_space_reflections_cs.shader", [("D_PASS", 2), ("D_MSAA_NORMALS", 1)]),
 		("shaders/passes/lighting/screen_space_reflections_cs.shader", [("D_PASS", 1), ("D_MSAA_NORMALS", 0)]),
 		("shaders/passes/lighting/screen_space_reflections_cs.shader", [("D_PASS", 2), ("D_MSAA_NORMALS", 0)]),
+		// Ambient occlusion's passes at the default r_ao_quality.
+		("shaders/passes/lighting/gtao_cs.shader", [("D_PASS", 0), ("D_QUALITY", 2)]),
+		("shaders/passes/lighting/gtao_cs.shader", [("D_PASS", 1), ("D_QUALITY", 2)]),
+		("shaders/passes/lighting/gtao_cs.shader", [("D_PASS", 2), ("D_QUALITY", 2)]),
+		("shaders/passes/lighting/gtao_cs.shader", [("D_PASS", 3), ("D_QUALITY", 2)]),
+		("shaders/passes/lighting/gtao_cs.shader", [("D_PASS", 4), ("D_QUALITY", 2)]),
 	];
 
 	static readonly (string Shader, (string Name, int Value)[] Combos)[] gpuDrivenDispatches =

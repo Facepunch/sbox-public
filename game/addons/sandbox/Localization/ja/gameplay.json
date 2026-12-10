@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "ワールドにスポーン",
     "spawner.duplication": "複製",
     "save.loading": "セーブを読み込み中...",
-    "signal.link": "接続",
-    "signal.cancel_link": "接続をキャンセル",
     "signal.linked": "{source}: {output}を{target}: {input}に接続しました",
     "signal.unlinked": "{source}: {output}と{target}: {input}の接続を解除しました",
     "server.limit.props": "プレイヤーごとのプロップ上限",

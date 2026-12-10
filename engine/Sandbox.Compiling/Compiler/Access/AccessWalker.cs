@@ -23,6 +23,7 @@ sealed class AccessWalker : CSharpSyntaxWalker
 	public List<Diagnostic> Diagnostics { get; } = [];
 
 	public static readonly DiagnosticDescriptor Rule = new( "SB500", "Prohibited API", "Prohibited API '{0}' used", "Sandbox.Compiling", DiagnosticSeverity.Error, true );
+	public static readonly DiagnosticDescriptor BaseClassRule = new( "SB500", "Prohibited base class", "'{0}' can't be used as a base class by game code", "Sandbox.Compiling", DiagnosticSeverity.Error, true );
 
 	readonly SemanticModel _model;
 	readonly AccessRules _rules;
@@ -52,9 +53,16 @@ sealed class AccessWalker : CSharpSyntaxWalker
 		if ( node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax && _model.GetDeclaredSymbol( node ) is INamedTypeSymbol declared )
 		{
 			var declaredName = SymbolSignature.Type( declared );
-			if ( _rules.IsBlocked( declaredName ) || Rules.ReservedTypeNames.Contains( declaredName ) )
+			var compilerName = CompilerName( declared );
+			if ( _rules.IsBlocked( declaredName ) )
 				Report( node, declaredName );
+			else if ( _rules.IsBlocked( compilerName ) || Rules.ReservedTypeNames.Contains( compilerName ) )
+				Report( node, compilerName );
 		}
+
+		// An extern member binds to native code the access check never sees
+		if ( node is MemberDeclarationSyntax or LocalFunctionStatementSyntax or AccessorDeclarationSyntax && HasExtern( node ) )
+			Report( node, "extern" );
 
 		ISymbol symbol = InvokedMethod( node );
 		if ( symbol is null )
@@ -120,10 +128,11 @@ sealed class AccessWalker : CSharpSyntaxWalker
 
 		if ( attrType is not null )
 		{
-			var name = SymbolSignature.Type( attrType );
-			if ( _rules.IsBlocked( name ) )
+			var signature = SymbolSignature.Type( attrType );
+			var name = CompilerName( attrType );
+			if ( _rules.IsBlocked( signature ) || _rules.IsBlocked( name ) )
 			{
-				Report( node, name );
+				Report( node, _rules.IsBlocked( signature ) ? signature : name );
 				VisitArguments( node );
 				return;
 			}
@@ -141,10 +150,25 @@ sealed class AccessWalker : CSharpSyntaxWalker
 				return;
 			}
 
+			if ( name == "System.Reflection.AssemblyMetadataAttribute" && ReservedMetadataKey( node ) is { } key )
+				Report( node, $"System.Reflection.AssemblyMetadataAttribute( {key} )" );
+
 			CheckType( node.Name, attrType );
 		}
 
 		VisitArguments( node );
+	}
+
+	// The engine writes these into the compiler-extra tree, so readers taking the first one would get the game's
+	static readonly HashSet<string> ReservedMetadataKeys = new( StringComparer.OrdinalIgnoreCase ) { "Ident", "AddonIdent", "OrgIdent", "EngineVersion", "EngineMinorVersion", "CompileTime" };
+
+	string ReservedMetadataKey( AttributeSyntax node )
+	{
+		if ( node.SyntaxTree.FilePath == Sandbox.Generator.Processor.CompilerExtraPath || node.ArgumentList is not { } args )
+			return null;
+
+		var key = args.Arguments.FirstOrDefault( x => x.NameColon?.Name.Identifier.ValueText == "key" ) ?? args.Arguments.FirstOrDefault( x => x.NameColon is null && x.NameEquals is null );
+		return key is not null && _model.GetConstantValue( key.Expression ).Value is string value && ReservedMetadataKeys.Contains( value ) ? value : null;
 	}
 
 	void VisitArguments( AttributeSyntax node )
@@ -192,13 +216,32 @@ sealed class AccessWalker : CSharpSyntaxWalker
 
 		for ( var current = type; current is not null; current = current.BaseType )
 		{
-			var name = SymbolSignature.Type( current );
-			if ( !Gated( current ) || !Rules.NoDerive.Contains( name ) )
+			if ( !IsFramework( current ) || IsDerivableFramework( current ) )
 				continue;
 
-			Report( node, name + " as a base class" );
+			Report( node, SymbolSignature.Type( current ), BaseClassRule );
 			return;
 		}
+	}
+
+	static bool IsFramework( ISymbol symbol ) => symbol.ContainingAssembly?.Name is { } name
+		&& (name == "System" || name.StartsWith( "System.", System.StringComparison.Ordinal ) || name == "mscorlib" || name == "netstandard");
+
+	static bool IsDerivableFramework( ITypeSymbol type )
+	{
+		if ( Rules.DerivableFrameworkTypes.Contains( SymbolSignature.Type( type ) ) )
+			return true;
+
+		if ( type.ContainingNamespace is { } ns && Rules.DerivableFrameworkNamespaces.Contains( ns.ToDisplayString() ) )
+			return true;
+
+		for ( var current = type; current is not null; current = current.BaseType )
+		{
+			if ( Rules.DerivableFrameworkFamilies.Contains( SymbolSignature.Type( current ) ) )
+				return true;
+		}
+
+		return false;
 	}
 
 	public override void VisitVariableDeclaration( VariableDeclarationSyntax node )
@@ -970,6 +1013,19 @@ sealed class AccessWalker : CSharpSyntaxWalker
 		return current.Parent is AssignmentExpressionSyntax a && a.Left == current && a.IsKind( SyntaxKind.SubtractAssignmentExpression );
 	}
 
+	// The compiler matches well-known attributes by the dotted name without arity, where a containing class reads like a namespace
+	static string CompilerName( INamedTypeSymbol type ) => type.ContainingType is { } outer ? CompilerName( outer ) + "." + type.Name
+		: type.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() + "." + type.Name
+		: type.Name;
+
+	static bool HasExtern( SyntaxNode node ) => node switch
+	{
+		MemberDeclarationSyntax member => member.Modifiers.Any( SyntaxKind.ExternKeyword ),
+		LocalFunctionStatementSyntax local => local.Modifiers.Any( SyntaxKind.ExternKeyword ),
+		AccessorDeclarationSyntax accessor => accessor.Modifiers.Any( SyntaxKind.ExternKeyword ),
+		_ => false
+	};
+
 	bool IsExplicitLayout( AttributeSyntax node )
 	{
 		if ( node.ArgumentList?.Arguments.FirstOrDefault()?.Expression is not { } expr )
@@ -979,7 +1035,7 @@ sealed class AccessWalker : CSharpSyntaxWalker
 		return _model.GetConstantValue( expr ) is { HasValue: true, Value: System.IConvertible value } && value.ToInt64( null ) == 2;
 	}
 
-	void Report( SyntaxNode node, string name )
+	void Report( SyntaxNode node, string name, DiagnosticDescriptor rule = null )
 	{
 		_reportAttempts++;
 
@@ -987,6 +1043,6 @@ sealed class AccessWalker : CSharpSyntaxWalker
 		if ( !_seen.Add( (line, name) ) )
 			return;
 
-		Diagnostics.Add( Diagnostic.Create( Rule, node.GetLocation(), name ) );
+		Diagnostics.Add( Diagnostic.Create( rule ?? Rule, node.GetLocation(), name ) );
 	}
 }

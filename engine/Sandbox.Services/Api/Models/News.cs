@@ -8,7 +8,6 @@ public class NewsPostDto
 	public string Summary { get; set; }
 	public string Url { get; set; }
 	public Player Author { get; set; }
-	public string Package { get; set; }
 	public string Media { get; set; }
 	public string Image { get; set; }
 	public string ImageThumb { get; set; }

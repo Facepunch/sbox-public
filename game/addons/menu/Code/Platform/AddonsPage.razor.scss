@@ -95,8 +95,146 @@ AddonsPage
 			flex-grow: 1;
 			min-height: 0;
 		}
-	}
 
+		position: relative;
+
+		// In the corner over the grid - opens the band
+		.presets-button
+		{
+			@include platform-button( 34px );
+			position: absolute;
+			right: 16px;
+			bottom: 16px;
+			z-index: 20;
+			padding: 0 14px;
+			font-size: 13px;
+			font-weight: 700;
+			color: $platform-text;
+			box-shadow: 0 6px 18px rgba( 0, 0, 0, 0.45 );
+
+			i
+			{
+				font-size: 17px;
+				color: $platform-icon;
+			}
+		}
+
+		// Up from the body's bottom, as a picked server's card is (ServerTable) - but under the grid rather than over
+		// it. Out to the panel's edges, past the body's 4px padding (the platform-panel mixin).
+		.band
+		{
+			position: relative;
+			flex-shrink: 0;
+			flex-direction: column;
+			margin: 8px -4px -4px -4px;
+			border-bottom-left-radius: $platform-radius;
+			border-bottom-right-radius: $platform-radius;
+			border-top: 1px solid rgba( 255, 255, 255, 0.08 );
+			background-color: $platform-glass;
+			background-image: $platform-glass-fill;
+			box-shadow: 0 -12px 28px rgba( 0, 0, 0, 0.35 );
+			transition: opacity 0.25s ease-out, transform 0.3s ease-out;
+
+			&:intro
+			{
+				opacity: 0;
+				transform: translateY( 24px );
+			}
+
+			// The presets, one to a row - as many as fit, the rest scrolled to
+			.list
+			{
+				flex-direction: column;
+				height: 172px;
+				margin: 0 8px 8px 8px;
+				overflow-y: scroll;
+				border-radius: $platform-radius;
+				background-color: rgba( 8, 9, 12, 0.35 );
+
+				.none
+				{
+					padding: 14px 12px;
+					font-size: 13px;
+					color: $platform-muted;
+				}
+			}
+
+			// A preset - pressing it loads it, then what else can be done with it at its end
+			.preset
+			{
+				height: 34px;
+				flex-shrink: 0;
+				align-items: center;
+				gap: 8px;
+				padding: 0 8px 0 12px;
+				cursor: pointer;
+				@include platform-sounds;
+				transition: background-color 0.1s ease;
+
+				&:nth-child( even )
+				{
+					background-color: rgba( 255, 255, 255, 0.025 );
+				}
+
+				&:hover
+				{
+					background-color: rgba( 255, 255, 255, 0.08 );
+				}
+
+				> i
+				{
+					font-size: 15px;
+					color: $platform-icon;
+				}
+
+				.title
+				{
+					flex-shrink: 1;
+					min-width: 0;
+					font-size: 13px;
+					font-weight: 700;
+					color: $platform-text;
+					white-space: nowrap;
+					overflow: hidden;
+					text-overflow: ellipsis;
+				}
+
+				.count
+				{
+					flex-shrink: 0;
+					font-size: 12px;
+					color: $platform-muted;
+					white-space: nowrap;
+				}
+
+				&:hover .mini
+				{
+					opacity: 1;
+				}
+
+				.mini
+				{
+					flex-shrink: 0;
+					padding: 4px;
+					font-size: 16px;
+					color: $platform-muted;
+					// Only there on the row the mouse is over
+					opacity: 0;
+					transition: color 0.12s ease, opacity 0.1s ease;
+
+					&:hover
+					{
+						color: $platform-text;
+					}
+
+					&.delete:hover
+					{
+						color: #ff8a94;
+					}
+				}
+			}
+		}
+	}
 	.button
 	{
 		@include platform-button( 30px );

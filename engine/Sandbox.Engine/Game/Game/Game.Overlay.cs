@@ -98,13 +98,11 @@ public static partial class Game
 		}
 
 		/// <summary>
-		/// Opens a modal to report the specified package
+		/// Retained for addons that opened the former package report form.
 		/// </summary>
+		[Obsolete( "Package reports are no longer supported." )]
 		public static void ShowReportModal( string packageIdent )
 		{
-			using var scope = GlobalContext.MenuScope();
-
-			IModalSystem.Current?.Report( packageIdent );
 		}
 
 		/// <summary>
@@ -223,7 +221,37 @@ public static partial class Game
 		{
 			using var scope = GlobalContext.MenuScope();
 
-			IModalSystem.Current?.Player( steamid, page );
+			IModalSystem.Current?.Player( steamid, IsPageName( page ) ? page : "" );
+		}
+
+		// The menu opens it under the player's signed-in sbox.game profile
+		static bool IsPageName( string page ) => page is not null && page.All( c => char.IsAsciiLetterOrDigit( c ) || c is '-' or '_' );
+
+		/// <summary>
+		/// Show a player's card where the mouse is - who they are and what they're up to, with ways to invite,
+		/// add them as a friend, or mute their voice (see <see cref="Platform.VoiceChat.IsMuted(Connection)"/>).
+		/// Games can't mute players themselves, so this is how a scoreboard should let people do it.
+		/// Only one is open at a time - showing another replaces it. Close it with <see cref="ClosePlayerCard"/>.
+		/// </summary>
+		public static void ShowPlayerCard( SteamId steamid )
+		{
+			// The real cursor - the menu's own idea of where the mouse is goes stale while the game's UI has it
+			var position = InputRouter.MouseCursorPosition;
+
+			using var scope = GlobalContext.MenuScope();
+
+			IModalSystem.Current?.PlayerCard( steamid, position );
+		}
+
+		/// <summary>
+		/// Close the card <see cref="ShowPlayerCard"/> opened, if it's still open - when what it was opened from goes
+		/// away, like a scoreboard that's only up while a key is held.
+		/// </summary>
+		public static void ClosePlayerCard()
+		{
+			using var scope = GlobalContext.MenuScope();
+
+			IModalSystem.Current?.ClosePlayerCard();
 		}
 
 		/// <summary>

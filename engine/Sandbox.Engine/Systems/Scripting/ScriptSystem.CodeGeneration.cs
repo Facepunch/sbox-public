@@ -15,7 +15,7 @@ public sealed partial class ScriptSystem
 	[SkipHotload] private Dictionary<string, ParsedScriptSource> _parsedFiles = new( StringComparer.Ordinal );
 	private bool _publishingGeneratedFiles;
 	private static readonly CSharpParseOptions CompanionParseOptions = CSharpParseOptions.Default;
-	private static readonly CSharpParseOptions ScriptParseOptions = new( LanguageVersion.CSharp14, kind: SourceCodeKind.Script );
+	private static readonly CSharpParseOptions ScriptParseOptions = new( LanguageVersion.CSharp15, kind: SourceCodeKind.Script );
 
 	internal sealed record ParsedScriptSource( string Source, CompilationUnitSyntax Root, bool HasNetworkingAttributes );
 

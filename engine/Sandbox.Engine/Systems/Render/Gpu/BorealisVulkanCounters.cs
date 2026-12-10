@@ -68,7 +68,7 @@ internal static class BorealisVulkanCounters
 		foreach ( var s in results.Scopes.Take( 25 ) )
 		{
 			var gpa = results.Counters[time].Unit == GpuCounterUnit.Nanoseconds ? s.Values[time] / 1e6 : s.Values[time];
-			var name = s.Name.Length > 40 ? s.Name[..39] + "~" : s.Name;
+			var name = s.Name.Truncate( 40, "~" );
 			text.AppendLine( FormattableString.Invariant( $"{name,-40}  {gpa,10:0.000}  {(timeline.TryGetValue( s.Name, out var ms ) ? ms.ToString( "0.000", CultureInfo.InvariantCulture ) : "-"),11}" ) );
 		}
 

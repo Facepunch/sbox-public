@@ -10,6 +10,12 @@ public partial class SceneObject
 
 	internal SceneObjectCallbacks CallbackTarget;
 
+	/// <summary>
+	/// Runs before its draw callbacks open their block, where a view it renders still draws custom objects (a view rendered
+	/// inside the block skips them).
+	/// </summary>
+	internal Action BeforeCallbacks;
+
 	internal void ExecuteBefore()
 	{
 		if ( !CallbackTarget.IsValid() ) return;

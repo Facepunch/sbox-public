@@ -49,7 +49,6 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	void IKillSource.OnKill( GameObject victim )
 	{
 		PlayerData.Kills++;
-		PlayerData.AddStat( victim?.GetComponent<Player>().IsValid() ?? false ? "kills" : "kills.npc" );
 	}
 
 	/// <summary>
@@ -78,6 +77,8 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	/// </summary>
 	public bool WantsHideHud => HiddenHud != HudElement.None;
 
+	bool IsSeatBlocked => Controller.Hovered.IsValid() && Controller.Hovered.GetComponent<ISitTarget>() is not null && IsHeld( GameObject );
+
 	/// <summary>
 	/// What pressing use would do to the thing the player is looking at, or null if there's nothing to show.
 	/// The HUD shows it below the crosshair
@@ -86,7 +87,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	{
 		get
 		{
-			if ( !Controller.IsValid() || Controller.Tooltips.Count == 0 ) return null;
+			if ( !Controller.IsValid() || Controller.Tooltips.Count == 0 || IsSeatBlocked ) return null;
 
 			var hint = Controller.Tooltips[0];
 			if ( string.IsNullOrWhiteSpace( hint.Title ) && string.IsNullOrWhiteSpace( hint.Icon ) ) return null;
@@ -196,6 +197,9 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 			}
 		}
 
+		if ( IsProxy && GetComponent<NoclipMoveMode>( true ) is { } noclip )
+			noclip.Enabled = IsNoclipping;
+
 		if ( IsLocalPlayer )
 		{
 			UpdateSeatedWeapons();
@@ -245,6 +249,9 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	[Rpc.Broadcast( NetFlags.HostOnly | NetFlags.Reliable )]
 	void CreateRagdoll( RagdollPush.Motion motion )
 	{
+		if ( Application.IsDedicatedServer )
+			return;
+
 		// Each peer builds the player corpse locally using the motion selected by the host.
 		var playerRenderer = Controller?.Renderer;
 		if ( !playerRenderer.IsValid() || !playerRenderer.Model.IsValid() )
@@ -360,7 +367,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		// Let everyone know about the death
 		//
 
-		NotifyDeath( new PlayerDiedParams() { Instigator = attacker } );
+		NotifyDeath( new PlayerDiedParams() { Instigator = attacker, Weapon = d.Weapon, Tags = d.Tags } );
 
 		// Forced holster: death isn't a voluntary switch, so addons can't veto it
 		var inventory = GetComponent<PlayerInventory>();
@@ -370,7 +377,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		}
 
 		if ( createRagdoll )
-			CreateRagdoll( RagdollPush.FromDamage( d, GameObject, 1024, 2048 ) );
+			CreateRagdoll( RagdollPush.FromDamage( d, GameObject ) );
 
 		//
 		// Ghost and say goodbye to the player
@@ -417,6 +424,9 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 			return;
 
 		var seated = _cachedSeat is not null;
+
+		if ( !seated && Input.Pressed( "use" ) && IsSeatBlocked )
+			Input.Clear( "use" );
 
 		if ( seated )
 			PressSeatedGamepad();
@@ -472,7 +482,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 	/// </summary>
 	private void PressAnalog( string action, float value, float deadzone )
 	{
-		var amount = ((value - deadzone) / (1.0f - deadzone)).Clamp( 0.0f, 1.0f );
+		var amount = value.LerpInverse( deadzone, 1.0f );
 		if ( Input.Down( action ) )
 			amount = 1.0f;
 		else if ( amount > 0.0f )
@@ -584,7 +594,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		if ( !PlayerData.IsValid() ) return;
 		if ( IsSpawnProtected ) return;
 
-		var blamed = DamageBlame.Find( dmg );
+		var blamed = DamageBlame.Find( dmg, GameObject );
 
 		// with PvP off, other players can't hurt us or push us with explosions, unless a damage listener allows it
 		var pvpBlocked = !ServerSettings.AllowPvp && blamed.IsValid() && blamed != this;

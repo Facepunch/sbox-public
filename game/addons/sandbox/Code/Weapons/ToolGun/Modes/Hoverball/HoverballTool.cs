@@ -112,6 +112,7 @@ public sealed class HoverballTool : ToolMode
 
 		ApplyPhysicsProperties( go );
 
+		SetOwner( go );
 		go.NetworkSpawn( true, null );
 
 		Track( go );

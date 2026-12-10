@@ -437,30 +437,79 @@ public sealed class ShaderAttributes
 		return ReferenceEquals( mine, theirs ) || Equals( mine, theirs );
 	}
 
-	static bool SameShape( object mine, object theirs )
-	{
-		if ( IsFloats( mine ) ) return IsFloats( theirs );
-		if ( IsBytes( mine ) ) return IsBytes( theirs ) && Unsafe.As<byte[]>( mine ).Length == Unsafe.As<byte[]>( theirs ).Length;
-		return ReferenceEquals( mine, theirs ) || Equals( mine, theirs );
-	}
-
 	static int ShapeHash( int id, object value ) => HashCode.Combine( id, IsFloats( value ) ? 1 : IsBytes( value ) ? Unsafe.As<byte[]>( value ).Length : value is null ? 0 : value.GetHashCode() );
 
-	/// <summary>Same ids with the same handles; numbers and bytes need only the same ids, as constants are rewritten per draw. Combos aren't compared.</summary>
-	internal bool SameStructure( ShaderAttributes other )
+	/// <summary>Compact snapshot of the effective attribute ids and binding shapes.</summary>
+	internal sealed class Structure
 	{
-		if ( EffectiveCount() != other.EffectiveCount() ) return false;
-		foreach ( var id in set )
+		internal struct Entry
 		{
-			if ( !SameShape( slots[id], other.Get( id ) ) ) return false;
+			public int Id;
+			public int Length;
+			public object Shape;
 		}
 
+		internal Entry[] Entries = [];
+		internal int Count;
+	}
+
+	static readonly object FloatsShape = new(), BytesShape = new();
+
+	static Structure.Entry EntryOf( int id, object value )
+	{
+		if ( IsFloats( value ) ) return new Structure.Entry { Id = id, Shape = FloatsShape };
+		if ( IsBytes( value ) ) return new Structure.Entry { Id = id, Length = Unsafe.As<byte[]>( value ).Length, Shape = BytesShape };
+		return new Structure.Entry { Id = id, Shape = value };
+	}
+
+	/// <summary>Copies the effective binding shapes, reusing the destination's entry array when it fits.</summary>
+	internal void CopyStructureTo( Structure structure )
+	{
+		var count = EffectiveCount();
+		if ( structure.Entries.Length < count ) structure.Entries = new Structure.Entry[count];
+
+		var entries = structure.Entries;
+		var n = 0;
+		foreach ( var id in set ) entries[n++] = EntryOf( id, slots[id] );
 		if ( under is not null )
 		{
 			foreach ( var id in under.set )
 			{
-				if ( !Own( id ) && !SameShape( under.slots[id], other.Get( id ) ) ) return false;
+				if ( !Own( id ) ) entries[n++] = EntryOf( id, under.slots[id] );
 			}
+		}
+
+		// Release handles left by the previous copy when reusing the array.
+		if ( n < structure.Count ) Array.Clear( entries, n, structure.Count - n );
+		structure.Count = n;
+	}
+
+	bool Holds( int id ) => Own( id ) || under is not null && under.Own( id );
+
+	/// <summary>Matches ids and handles, numbers by kind, and bytes by length. Combos are ignored.</summary>
+	internal bool SameStructure( Structure structure )
+	{
+		if ( EffectiveCount() != structure.Count ) return false;
+
+		var entries = structure.Entries;
+		for ( int i = 0; i < structure.Count; i++ )
+		{
+			ref readonly var entry = ref entries[i];
+			var mine = Get( entry.Id );
+			if ( ReferenceEquals( entry.Shape, FloatsShape ) )
+			{
+				if ( !IsFloats( mine ) ) return false;
+			}
+			else if ( ReferenceEquals( entry.Shape, BytesShape ) )
+			{
+				if ( !IsBytes( mine ) || Unsafe.As<byte[]>( mine ).Length != entry.Length ) return false;
+			}
+			else if ( entry.Shape is null )
+			{
+				// Get also returns null for an unset id.
+				if ( mine is not null || !Holds( entry.Id ) ) return false;
+			}
+			else if ( !ReferenceEquals( entry.Shape, mine ) && !entry.Shape.Equals( mine ) ) return false;
 		}
 
 		return true;
@@ -1004,6 +1053,8 @@ public sealed partial class ShaderDrawer : IDisposable
 		featureKeys.Clear();
 		idsLayouts.Clear();
 		ReleasePass();
+		if ( !ownsCache ) cache?.ReleaseSlot( bindings.Slot );
+		bindings.Slot = -1;
 		if ( ownsCache ) cache?.Dispose();
 		cache = null;
 	}
@@ -1703,12 +1754,12 @@ public sealed partial class ShaderDrawer : IDisposable
 	{
 		public long Id;
 		public StructureKey Next;
-		public readonly ShaderAttributes Reference = new();
+		public readonly ShaderAttributes.Structure Snapshot = new();
 	}
 
 	readonly Dictionary<int, StructureKey> structures = new();
 
-	// Reuse evicted keys and their owned arrays when attribute handles change.
+	// Reuse evicted keys and their entry arrays when attribute handles change.
 	readonly Stack<StructureKey> spareStructures = new();
 	(ShaderAttributes Source, int Revision, long Id) lastStructure;
 
@@ -1740,7 +1791,7 @@ public sealed partial class ShaderDrawer : IDisposable
 		structures.TryGetValue( hash, out var first );
 		for ( var known = first; known is not null; known = known.Next )
 		{
-			if ( attributes.SameStructure( known.Reference ) ) return known.Id;
+			if ( attributes.SameStructure( known.Snapshot ) ) return known.Id;
 		}
 
 		if ( structures.Count >= StructuresKept )
@@ -1757,7 +1808,7 @@ public sealed partial class ShaderDrawer : IDisposable
 		if ( !spareStructures.TryPop( out var made ) ) made = new StructureKey();
 		made.Next = first;
 		made.Id = cache.NextEpoch();
-		made.Reference.CopyValuesFrom( attributes );
+		attributes.CopyStructureTo( made.Snapshot );
 		structures[hash] = made;
 		return made.Id;
 	}

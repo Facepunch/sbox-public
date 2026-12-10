@@ -7,7 +7,16 @@ internal static partial class DebugOverlay
 		private const string FontName = "Roboto Mono";
 		private const int FontWeight = 600;
 
-		private const int MaxRows = 20;
+		private const int MaxRows = 10;
+
+		internal enum Direction { Received, Sent, Both }
+
+		/// <summary>
+		/// Which way to show, or null for what matters here: sent on the host, received on a client.
+		/// </summary>
+		internal static Direction? Showing;
+
+		internal static Direction Shown => Showing ?? (Networking.IsHost ? Direction.Sent : Direction.Received);
 
 		static readonly Dictionary<string, string> ShortNames = new();
 		static readonly List<KeyValuePair<string, NetworkDebugSystem.MessageStats>> SortedStats = new( MaxRows + 1 );
@@ -31,13 +40,42 @@ internal static partial class DebugOverlay
 			if ( system is null )
 				return;
 
-			if ( DrawStats( painter, "Inbound Network Calls", system.InboundStats, ref position ) )
-				position.y += 18;
+			var shown = Shown;
 
-			DrawStats( painter, "Inbound Sync Vars", system.SyncVarInboundStats, ref position );
+			if ( shown != Direction.Sent )
+			{
+				if ( DrawStats( painter, "Received RPCs (uncompressed)", system.InboundStats, ref position ) )
+					position.y += 18;
+
+				if ( DrawStats( painter, "Received Sync Vars (uncompressed)", system.SyncVarInboundStats, ref position ) )
+					position.y += 18;
+
+				// Compressed, by RPC method or message type
+				if ( DrawStats( painter, "Received Messages (compressed)", system.WireInboundStats, ref position, saved: true ) )
+					position.y += 18;
+			}
+
+			if ( shown != Direction.Received )
+			{
+				if ( DrawStats( painter, "Sent RPCs (uncompressed)", system.OutboundStats, ref position ) )
+					position.y += 18;
+
+				if ( DrawStats( painter, "Sent Sync Vars (uncompressed)", system.SyncVarOutboundStats, ref position ) )
+					position.y += 18;
+
+				// Once for each connection, both sizes
+				DrawStats( painter, "Sent Messages (compressed, per connection)", system.WireOutboundStats, ref position, saved: true );
+			}
 		}
 
-		private static bool DrawStats( Painter painter, string title, Dictionary<string, NetworkDebugSystem.MessageStats> stats, ref Vector2 position )
+		static string Size( long bytes ) => bytes switch
+		{
+			>= 1024 * 1024 => $"{bytes / (1024f * 1024f):0.0} MB",
+			>= 1024 => $"{bytes / 1024f:0.0} KB",
+			_ => $"{bytes} B"
+		};
+
+		private static bool DrawStats( Painter painter, string title, Dictionary<string, NetworkDebugSystem.MessageStats> stats, ref Vector2 position, bool saved = false )
 		{
 			if ( stats is not { Count: > 0 } )
 				return false;
@@ -94,8 +132,12 @@ internal static partial class DebugOverlay
 			const float colKBWidth = 60f;
 			var colPercent = colKB + colKBWidth + 16f;
 			const float colPercentWidth = 60f;
-			var colBPerMsg = colPercent + colPercentWidth + 16f;
-			const float colBPerMsgWidth = 90f;
+			var colAverage = colPercent + colPercentWidth + 16f;
+			const float colAverageWidth = 70f;
+			var colPeak = colAverage + colAverageWidth + 16f;
+			const float colPeakWidth = 70f;
+			var colSaved = colPeak + colPeakWidth + 16f;
+			const float colSavedWidth = 60f;
 
 			var headerDim = Color.White;
 			var headerScope = new TextRendering.Scope( "", headerDim, 10, FontName, 700 )
@@ -111,8 +153,16 @@ internal static partial class DebugOverlay
 			DebugOverlay.DrawText( painter, headerScope, new Rect( colKB, y, colKBWidth, 12f ), TextFlag.RightCenter );
 			headerScope.Text = "SHARE";
 			DebugOverlay.DrawText( painter, headerScope, new Rect( colPercent, y, colPercentWidth, 12f ), TextFlag.RightCenter );
-			headerScope.Text = "B/MSG";
-			DebugOverlay.DrawText( painter, headerScope, new Rect( colBPerMsg, y, colBPerMsgWidth, 12f ), TextFlag.RightCenter );
+			headerScope.Text = "AVG";
+			DebugOverlay.DrawText( painter, headerScope, new Rect( colAverage, y, colAverageWidth, 12f ), TextFlag.RightCenter );
+			headerScope.Text = "MAX";
+			DebugOverlay.DrawText( painter, headerScope, new Rect( colPeak, y, colPeakWidth, 12f ), TextFlag.RightCenter );
+
+			if ( saved )
+			{
+				headerScope.Text = "SAVED";
+				DebugOverlay.DrawText( painter, headerScope, new Rect( colSaved, y, colSavedWidth, 12f ), TextFlag.RightCenter );
+			}
 
 			y += 14;
 
@@ -155,8 +205,20 @@ internal static partial class DebugOverlay
 				scope = new TextRendering.Scope( $"{pct * 100f:0.0}%", color, 11, FontName, FontWeight ) { Outline = outline };
 				DebugOverlay.DrawText( painter, scope, new Rect( colPercent, y, colPercentWidth, rowHeight ), TextFlag.RightCenter );
 
-				scope = new TextRendering.Scope( $"{stat.BytesPerMessage} B/msg", color, 11, FontName, FontWeight ) { Outline = outline };
-				DebugOverlay.DrawText( painter, scope, new Rect( colBPerMsg, y, colBPerMsgWidth, rowHeight ), TextFlag.RightCenter );
+				// Per message, over everything recorded
+				scope = new TextRendering.Scope( Size( stat.TotalCalls > 0 ? stat.TotalBytes / stat.TotalCalls : 0 ), color, 11, FontName, FontWeight ) { Outline = outline };
+				DebugOverlay.DrawText( painter, scope, new Rect( colAverage, y, colAverageWidth, rowHeight ), TextFlag.RightCenter );
+
+				scope = new TextRendering.Scope( Size( stat.PeakBytes ), color, 11, FontName, FontWeight ) { Outline = outline };
+				DebugOverlay.DrawText( painter, scope, new Rect( colPeak, y, colPeakWidth, rowHeight ), TextFlag.RightCenter );
+
+				// What compression saved over the decoded size. A dash for messages too small to compress, whose header byte saves nothing
+				if ( saved && stat.DecodedBytes > 0 )
+				{
+					var percent = (1 - stat.TotalBytes / (double)stat.DecodedBytes) * 100;
+					scope = new TextRendering.Scope( percent >= 0.5 ? $"{percent:0}%" : "-", color, 11, FontName, FontWeight ) { Outline = outline };
+					DebugOverlay.DrawText( painter, scope, new Rect( colSaved, y, colSavedWidth, rowHeight ), TextFlag.RightCenter );
+				}
 
 				y += rowHeight;
 			}

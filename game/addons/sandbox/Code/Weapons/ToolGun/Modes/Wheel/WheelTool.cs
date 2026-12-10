@@ -103,6 +103,11 @@ public sealed class WheelTool : EntityPlacementTool<WheelEntity>
 		WheelOverlay.DrawDirection( placementTrans.Position, placementTrans.Right, select.WorldTransform().Rotation.Up, overlayRadius, Reversed );
 	}
 
+	protected override void DrawHoveredPreview( WheelEntity entity )
+	{
+		entity.DrawDirection();
+	}
+
 	[Rpc.Host( NetFlags.OwnerOnly )]
 	public void SpawnWheel( SelectionPoint point, WheelDefinition def, Transform tx, string configuration, bool forceNew = false )
 	{
@@ -139,6 +144,7 @@ public sealed class WheelTool : EntityPlacementTool<WheelEntity>
 
 		joint.Body = point.GameObject;
 
+		SetOwner( wheelGo );
 		wheelGo.NetworkSpawn( true, null );
 
 		Track( wheelGo );

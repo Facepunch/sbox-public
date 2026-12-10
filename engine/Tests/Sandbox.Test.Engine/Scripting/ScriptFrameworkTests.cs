@@ -343,11 +343,15 @@ public partial class ScriptFrameworkTests
 	}
 
 	/// <summary>
-	/// Matches the C# compiler redirect for stream-backed reader constructors.
+	/// Matches the C# compiler redirect for stream-backed reader and compression constructors.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "new System.IO.BinaryReader(new System.IO.MemoryStream())", typeof( Sandbox.Internal.SafeBinaryReader ) )]
 	[DataRow( "new System.IO.StreamReader(new System.IO.MemoryStream())", typeof( Sandbox.Internal.SafeStreamReader ) )]
+	[DataRow( "new System.IO.Compression.GZipStream(new System.IO.MemoryStream(), System.IO.Compression.CompressionLevel.Fastest)", typeof( Sandbox.Internal.SafeGZipStream ) )]
+	[DataRow( "new System.IO.Compression.DeflateStream(new System.IO.MemoryStream(), System.IO.Compression.CompressionMode.Decompress)", typeof( Sandbox.Internal.SafeDeflateStream ) )]
+	[DataRow( "new System.IO.Compression.ZipArchive(new System.IO.MemoryStream(), System.IO.Compression.ZipArchiveMode.Create)", typeof( Sandbox.Internal.SafeZipArchive ) )]
+	[DataRow( "new System.IO.Compression.ZipArchive(new System.IO.MemoryStream(), System.IO.Compression.ZipArchiveMode.Create).CreateEntry(\"a\").Open()", typeof( Sandbox.Internal.EntryStream ) )]
 	public void ScriptsConstructSafeReaders( string expression, System.Type expected )
 	{
 		var script = Game.Scripting.CreateScript( $"return {expression};" );

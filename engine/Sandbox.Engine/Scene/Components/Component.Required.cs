@@ -10,6 +10,9 @@ public partial class Component
 	/// </summary>
 	void CheckRequireComponent()
 	{
+		// A destroyed GameObject finds none of its components, so creating them here can recurse forever
+		if ( GameObject.IsDestroyed ) return;
+
 		foreach ( var prop in ReflectionQueryCache.RequiredComponentMembers( GetType() ) )
 		{
 			if ( prop.PropertyType.IsAssignableTo( typeof( Component ) ) )

@@ -23,8 +23,6 @@
         "EnableMcpCommunication": true
       },
       "Metadata": {
-        "SingleAssetSource": "models/sbox/industrial/petrol_can/materials/petrol_can_02.vmat",
-        "ParentPackage": "facepunch.sandbox"
       }
     },
     "HammerAutoPackageReferences": null

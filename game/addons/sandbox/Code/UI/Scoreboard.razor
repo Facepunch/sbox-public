@@ -61,8 +61,19 @@
 		    Input.Clear( "Score" );
 	    }
 
-	    SetClass( "visible", Input.Down( "Score" ) && Hud.IsVisible( HudElement.Scoreboard ) );
+	    var visible = Input.Down( "Score" ) && Hud.IsVisible( HudElement.Scoreboard );
+
+	    // A player card opened from a row goes away with the scoreboard
+	    if ( _visible && !visible )
+	    {
+		    Game.Overlay.ClosePlayerCard();
+	    }
+
+	    _visible = visible;
+	    SetClass( "visible", visible );
     }
+
+    bool _visible;
 
     /// <summary>
     /// update every second

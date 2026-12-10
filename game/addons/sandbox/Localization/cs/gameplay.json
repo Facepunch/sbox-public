@@ -24,8 +24,6 @@
     "spawner.spawn_in_world": "Vytvořit ve světě",
     "spawner.duplication": "Duplikace",
     "save.loading": "Načítání uložené hry...",
-    "signal.link": "Propojit",
-    "signal.cancel_link": "Zrušit propojení",
     "signal.linked": "Propojeno {source}: {output} s {target}: {input}",
     "signal.unlinked": "Odpojeno {source}: {output} od {target}: {input}",
     "server.limit.props": "Maximum rekvizit na hráče",

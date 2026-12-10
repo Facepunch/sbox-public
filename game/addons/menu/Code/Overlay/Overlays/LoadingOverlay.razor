@@ -42,22 +42,8 @@
 			</div>
 		}
 
-		@* What's new in it bottom left, how the load's going bottom right *@
+		@* How the load's going bottom right *@
 		<div class="footer">
-			@if ( Package?.LatestNewsPost is { } update && !string.IsNullOrWhiteSpace( update.Title ) )
-			{
-				<div class="news">
-					<div class="news-eyebrow">
-						<div class="eyebrow"><icon>campaign</icon><label>#menu.loading.latest_update</label></div>
-						<div class="ago"><icon>schedule</icon><label>@Ago( update.Created )</label></div>
-					</div>
-					<label class="news-title">@update.Title</label>
-					@if ( !string.IsNullOrWhiteSpace( update.Summary ) )
-					{
-						<label class="news-summary">@update.Summary</label>
-					}
-				</div>
-			}
 			<div class="grow"></div>
 
 			<div class="progress card @(Completing ? "complete" : "")">
@@ -568,18 +554,6 @@
         if ( total >= 1_000_000_000 ) return $"{bytes / 1_000_000_000:0.00} GB";
         if ( total >= 1_000_000 ) return $"{bytes / 1_000_000:0} MB";
         return $"{bytes / 1_000:0} KB";
-    }
-
-    static string Ago( DateTimeOffset when )
-    {
-        var span = DateTimeOffset.UtcNow - when;
-
-        if ( span.TotalHours < 1 ) return Language.GetPhrase( "menu.common.just_now" );
-        if ( span.TotalDays < 1 ) return $"{(int)span.TotalHours}h ago";
-        if ( span.TotalDays < 2 ) return "yesterday";
-        if ( span.TotalDays < 30 ) return $"{(int)span.TotalDays} days ago";
-        if ( span.TotalDays < 365 ) return $"{(int)(span.TotalDays / 30)} months ago";
-        return when.ToLocalTime().ToString( "MMM yyyy" );
     }
 
     int _hash;

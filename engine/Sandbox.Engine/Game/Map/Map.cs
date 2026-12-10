@@ -66,6 +66,8 @@ public sealed class Map
 
 	public void Delete()
 	{
+		ThreadSafe.AssertIsMainThread();
+
 		if ( SceneMap.IsValid() )
 		{
 			SceneMap.Delete();

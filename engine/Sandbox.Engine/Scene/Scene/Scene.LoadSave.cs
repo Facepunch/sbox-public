@@ -2,59 +2,280 @@
 using Facepunch.ActionGraphs;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 
 namespace Sandbox;
 
 public partial class Scene : GameObject
 {
+	CancellationTokenSource _load;
+
 	/// <summary>
-	/// Load from the provided <see cref="SceneFile"/>. This will not load the scene for other clients in a
-	/// multiplayer session, you should instead use <see cref="Game.ChangeScene(SceneFile)"/>
-	/// if you want to bring other clients.
+	/// Bumped by each load that replaces the scene, so one still resolving knows a newer one superseded it.
 	/// </summary>
-	public virtual bool Load( GameResource resource )
+	int _loadVersion;
+
+	/// <summary>
+	/// The newest load is resolving with the loading screen up.
+	/// </summary>
+	bool _resolving;
+
+	/// <summary>
+	/// The maps loaded into this scene, kept required until a load replaces it or it's destroyed.
+	/// </summary>
+	readonly List<MapReference> _maps = [];
+
+	void ReleaseMaps()
 	{
-		if ( resource is SceneFile sf )
-		{
-			var options = new SceneLoadOptions();
+		foreach ( var map in _maps )
+			map.Release();
 
-			if ( !options.SetScene( sf ) )
-				return false;
-
-			return Load( options );
-		}
-
-		return false;
+		_maps.Clear();
 	}
 
 	/// <summary>
-	/// Load from the provided <see cref="SceneLoadOptions"/>. This will not load the scene for other clients in a
-	/// multiplayer session, you should instead use <see cref="Game.ChangeScene(SceneFile)"/>
-	/// if you want to bring other clients.
+	/// Blocking immediate load from the provided <see cref="SceneFile"/>. See <see cref="Load(SceneLoadOptions)"/>.
 	/// </summary>
-	public bool Load( SceneLoadOptions options )
+	/// <inheritdoc cref="Load(SceneLoadOptions)"/>
+	public virtual bool Load( GameResource resource )
 	{
-		var sceneFile = options.GetSceneFile();
+		var options = new SceneLoadOptions();
+		return resource is SceneFile sf && options.SetScene( sf ) && Load( options );
+	}
 
-		if ( !sceneFile.IsValid() )
+	/// <summary>
+	/// Blocking immediate load by path, or a Workshop item as <c>workshop://{id}</c>. See <see cref="Load(SceneLoadOptions)"/>.
+	/// </summary>
+	/// <param name="target">What to load, e.g. <c>"maps/world.scene"</c>, <c>"maps/world.vpk"</c> or <c>"workshop://3312345678"</c></param>
+	/// <inheritdoc cref="Load(SceneLoadOptions)"/>
+	public bool Load( string target )
+	{
+		var options = new SceneLoadOptions();
+		return options.SetScene( target ) && Load( options );
+	}
+
+	/// <summary>
+	/// Load from the provided <see cref="SceneLoadOptions"/>, blocking until the scene is built.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// This only loads the scene locally. To load it for every client in a multiplayer
+	/// session, use <see cref="Game.ChangeScene(SceneFile)"/>.
+	/// </para>
+	/// <para>
+	/// The resolving and scene build portion of the load is blocking,
+	/// but the loading screen and its tasks (eg <see cref="Component.OnLoad(LoadingContext)"/>) may continue in the background.
+	/// </para>
+	/// <para>
+	/// If you don't need to block, prefer <see cref="BeginLoad(SceneLoadOptions)"/> to start
+	/// a load, or <see cref="LoadAsync(SceneLoadOptions, CancellationToken)"/> to await the whole load and its result.
+	/// </para>
+	/// </remarks>
+	/// <returns>False if it failed to build, or a newer load took over.</returns>
+	public bool Load( SceneLoadOptions options ) => LoadBlocking( options ) is { IsCanceled: false, Result: true };
+
+	/// <summary>
+	/// <see cref="Load(SceneLoadOptions)"/>, returning the load - cancelled if a newer load took over.
+	/// </summary>
+	internal Task<bool> LoadBlocking( SceneLoadOptions options )
+	{
+		var load = LoadCore( options, waitUntilComplete: false );
+		SyncContext.RunBlocking( (Task)load );
+		return load;
+	}
+
+	/// <summary>
+	/// Start loading a scene, without waiting for it.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// This only loads the scene locally. To load it for every client in a multiplayer
+	/// session, use <see cref="Game.ChangeScene(SceneFile)"/>.
+	/// </para>
+	/// <para>
+	/// If you need to await the result, see <see cref="LoadAsync(SceneLoadOptions, CancellationToken)"/>.
+	/// </para>
+	/// </remarks>
+	public void BeginLoad( SceneLoadOptions options )
+	{
+		LoadAsync( options ).ContinueWith( t => Log.Error( t.Exception ), TaskContinuationOptions.OnlyOnFaulted );
+	}
+
+	/// <summary>
+	/// Load by path, or a Workshop item as <c>workshop://{id}</c>, awaitable until the load is complete.
+	/// This will not load the scene for other clients in a multiplayer session, see <see cref="Game.ChangeScene(SceneFile)"/>
+	/// </summary>
+	/// <param name="target">What to load, e.g. <c>"maps/world.scene"</c>, <c>"maps/world.vpk"</c> or <c>"workshop://3312345678"</c></param>
+	/// <param name="token">Cancels the load.</param>
+	/// <exception cref="OperationCanceledException">Thrown if the load is interrupted or cancelled.</exception>
+	public Task<bool> LoadAsync( string target, CancellationToken token = default )
+	{
+		var options = new SceneLoadOptions();
+		return options.SetScene( target ) ? LoadAsync( options, token ) : Task.FromResult( false );
+	}
+
+	/// <summary>
+	/// Load from the provided <see cref="SceneLoadOptions"/>, awaitable until the load is complete.
+	/// This will not load the scene for other clients in a multiplayer session, see <see cref="Game.ChangeScene(SceneFile)"/>
+	/// </summary>
+	/// <param name="options">What to load.</param>
+	/// <param name="token">Cancels the load.</param>
+	/// <exception cref="OperationCanceledException">Thrown if the load is interrupted or cancelled.</exception>
+	public Task<bool> LoadAsync( SceneLoadOptions options, CancellationToken token = default ) => LoadCore( options, waitUntilComplete: true, token );
+
+	/// <summary>
+	/// Load from the provided file name. See <see cref="Load(string)"/>.
+	/// </summary>
+	[Obsolete( "Use Load(string) instead" )]
+	public bool LoadFromFile( string filename ) => Load( filename );
+
+	async Task<bool> LoadCore( SceneLoadOptions options, bool waitUntilComplete, CancellationToken token = default )
+	{
+		// A load that replaces the scene supersedes any older one still resolving - additive loads go alongside it
+		var replaceExisting = !options.IsAdditive;
+		var version = replaceExisting ? ++_loadVersion : _loadVersion;
+		bool IsNewest() => !replaceExisting || version == _loadVersion;
+
+		var withLoadingScreen = !IsEditor && options.ShowLoadingScreen;
+
+		if ( withLoadingScreen )
 		{
-			Log.Error( "No valid Scene was found in SceneLoadOptions." );
-			return false;
+			LoadingScreen.IsVisible = true;
+			_ = MapReference.ShowLoadingTitleAsync( options.Target, IsNewest );
+			Sound.StopAll( 0.2f );
 		}
 
-		// Changing scene is how a game leaves its menu, and goes back to it
-		var startingGame = !options.IsAdditive && !options.IsSystemScene && !IsEditor && this == Game.ActiveScene
-			&& (IGameInstance.Current?.OnSceneChange( sceneFile ) ?? false);
+		// IsLoading while we resolve - and the system scene, loaded as we build, joins this load rather than finishing on its own
+		if ( replaceExisting )
+			_resolving = withLoadingScreen;
 
-		if ( sceneFile.ResourceName != null )
+		try
 		{
-			Name = sceneFile.ResourceName;
+			SceneLoadOptions.ResolvedTarget target = null;
+
+			try
+			{
+				if ( withLoadingScreen && waitUntilComplete )
+					await LoadingScreen.WaitForIntro( token );
+
+				if ( IsValid && IsNewest() )
+					target = await options.ResolveAsync( token );
+			}
+			catch ( OperationCanceledException ) when ( token.IsCancellationRequested )
+			{
+				// ends like any load that didn't build, below
+			}
+
+			if ( target is null || !target.Scene.IsValid() || !IsValid || !IsNewest() || token.IsCancellationRequested )
+			{
+				// nothing's using the map we opened for it
+				target?.Map.Release();
+
+				// Loading in progress carries on and takes the screen down itself, a newer load owns it now, and an additive load never did
+				if ( withLoadingScreen && replaceExisting && IsNewest() && _loadingMainTask is not { IsCompleted: false } )
+					LoadingScreen.IsVisible = false;
+
+				if ( !IsValid || !IsNewest() || token.IsCancellationRequested )
+					throw new OperationCanceledException( token );
+
+				return false;
+			}
+
+			if ( withLoadingScreen && target.Map.Title is { } title )
+				LoadingScreen.Title = $"Loading {title}";
+
+			// Only now do we take over from loading in progress
+			var cancel = CancellationToken.None;
+			if ( replaceExisting )
+			{
+				// nothing else would take the screen down
+				if ( !withLoadingScreen && !IsEditor && _loadingMainTask is { IsCompleted: false } )
+					LoadingScreen.IsVisible = false;
+
+				// cancelled by a newer load, or by our caller
+				_load?.Cancel();
+				_load = CancellationTokenSource.CreateLinkedTokenSource( token );
+				cancel = _load.Token;
+				_loadingMainTask = default;
+			}
+
+			BuildScene( target, options );
+
+			if ( !withLoadingScreen )
+				return true;
+
+			if ( !replaceExisting )
+			{
+				// joins the loading in progress, or starts its own
+				StartLoading();
+			}
+			else
+			{
+				_resolving = false;
+				_loadingFailure = null;
+				_loadingMainTask = FinishLoading( cancel );
+			}
+
+			if ( waitUntilComplete )
+			{
+				try
+				{
+					// loading only stops between its tasks - we don't wait for that
+					await WaitForLoading().WaitAsync( token );
+				}
+				catch ( OperationCanceledException ) when ( token.IsCancellationRequested )
+				{
+				}
+			}
+
+			// Cancelled by our caller rather than a newer load - nothing else will end the loading
+			if ( token.IsCancellationRequested && replaceExisting && IsNewest() )
+			{
+				_load?.Cancel();
+				_loadingMainTask = default;
+				LoadingScreen.IsVisible = false;
+			}
+
+			if ( !IsValid || cancel.IsCancellationRequested || token.IsCancellationRequested )
+				throw new OperationCanceledException( token );
+
+			// without waiting, it finishes in the background - and a task that threw a SceneLoadException means it didn't load
+			return !waitUntilComplete || _loadingFailure is null;
 		}
+		finally
+		{
+			// a newer load owns it now
+			if ( replaceExisting && IsNewest() )
+				_resolving = false;
+		}
+	}
+
+	private void BuildScene( SceneLoadOptions.ResolvedTarget target, SceneLoadOptions options )
+	{
+		var sceneFile = target.Scene;
+
+		var isSceneChange = !options.IsAdditive && !IsEditor && this == Game.ActiveScene;
+
+		// Changing scene is how a game goes back to its menu
+		if ( isSceneChange )
+			IGameInstance.Current?.OnSceneChange( sceneFile );
 
 		ProcessDeletes();
 
 		if ( !options.IsAdditive )
 		{
+			Name = target.Map.Title
+				?? target.Map.ShortName
+				?? sceneFile.ResourceName
+				?? System.IO.Path.GetFileNameWithoutExtension( target.Map.Asset )
+				?? Name;
+
+			// The maps the last scene opened go with it
+			ReleaseMaps();
+
+			if ( isSceneChange && target.Map.Text is not null )
+				Application.Map = target.Map;
+
 			if ( options.DeleteEverything )
 			{
 				Clear( true );
@@ -103,28 +324,20 @@ public partial class Scene : GameObject
 			}
 		}
 
-		if ( !IsEditor && options.ShowLoadingScreen )
-		{
-			StartLoading();
-			LoadingScreen.IsVisible = true;
-			LoadingScreen.Title = "Loading Scene";
-		}
+		// This scene keeps the map it opened required until it's replaced, so clients get it too
+		_maps.Add( target.Map );
 
 		RunEvent<ISceneLoadingEvents>( x => x.BeforeLoad( this, options ) );
-
-		if ( sceneFile.Id != Guid.Empty && sceneFile.Id != Id )
-		{
-			ForceChangeId( sceneFile.Id );
-			Directory.Add( this );
-		}
 
 		if ( !options.IsAdditive )
 		{
 			Source = sceneFile;
+
+			if ( sceneFile.Id != Guid.Empty && sceneFile.Id != Id )
+				Directory.ChangeSceneId( sceneFile.Id );
 		}
 
-		// The game's starting - off its menu scene by now, the same as a game launched without one
-		if ( startingGame )
+		if ( isSceneChange && Networking.IsHost )
 		{
 			RunEvent<ISceneStartup>( x => x.OnHostPreInitialize( sceneFile ) );
 		}
@@ -152,6 +365,11 @@ public partial class Scene : GameObject
 			if ( sceneFile.SceneProperties is not null )
 			{
 				DeserializeProperties( sceneFile.SceneProperties, options.IsSystemScene, loadInstances: false );
+			}
+
+			if ( target.isVPK )
+			{
+				CreateMapLoader( target.Map.Asset );
 			}
 
 			//
@@ -191,10 +409,15 @@ public partial class Scene : GameObject
 			Signal( GameObjectSystem.Stage.SceneLoaded );
 		}
 
-		if ( startingGame )
+		if ( isSceneChange && Networking.IsHost )
 		{
 			RunEvent<ISceneStartup>( x => x.OnHostInitialize() );
-			RunEvent<ISceneStartup>( x => x.OnClientInitialize() );
+
+			if ( !Application.IsDedicatedServer )
+			{
+				// non-hosts run this from the snapshot
+				RunEvent<ISceneStartup>( x => x.OnClientInitialize() );
+			}
 		}
 
 		// Drop unused definitions, including broken links recovered as ordinary objects.
@@ -202,23 +425,23 @@ public partial class Scene : GameObject
 
 		// The editor's scene has no loading screen to finish (WaitForLoading): compact what its load left once it's drawn
 		if ( IsEditor && !options.IsAdditive && this is not PrefabScene ) _ = ClosedGameMemory.CompactAfterLoad( this );
-
-		return true;
 	}
 
 	/// <summary>
-	/// Load from the provided file name. This will not load the scene for other clients in a
-	/// multiplayer session, you should instead use <see cref="Game.ChangeScene(SceneFile)"/>
-	/// if you want to bring other clients.
+	/// Create a new <see cref="MapInstance"/> to load a VPK into this scene.
 	/// </summary>
-	public bool LoadFromFile( string filename )
+	void CreateMapLoader( string mapName )
 	{
-		var options = new SceneLoadOptions();
+		var go = new GameObject( this, false, "Map" );
+		go.SetDeterministicId( $"map.{mapName}".ToGuid() );
 
-		if ( !options.SetScene( filename ) )
-			return false;
+		var map = go.Components.Create<MapInstance>( false );
+		map.MapName = mapName;
+		map.NoOrigin = true;
+		map.Enabled = true;
 
-		return Load( options );
+		go.Enabled = true;
+		go.Components.ForEach( "Loading", true, c => c.OnLoadInternal() );
 	}
 
 	public override JsonObject Serialize( SerializeOptions options = null )
@@ -233,6 +456,10 @@ public partial class Scene : GameObject
 			{ "Type", "Scene" },
 			{ "Properties", SerializeProperties() },
 		};
+
+		// Clients get the scene's name from the host, since they don't load it themselves - a scene file has its own
+		if ( options?.SceneForNetwork == true )
+			json.Add( "Name", Name );
 
 		var children = new JsonArray();
 
@@ -274,6 +501,9 @@ public partial class Scene : GameObject
 		Clear();
 
 		Lightmap = null;
+
+		if ( node["Name"]?.GetValue<string>() is { } name )
+			Name = name;
 
 		if ( node.TryGetPropertyValue( "Properties", out var props ) )
 		{
@@ -435,16 +665,7 @@ public partial class Scene : GameObject
 		if ( !isSystemScene )
 		{
 			NavMesh.Deserialize( data["NavMesh"] as JsonObject );
-
-			// A scene loaded on top of a baked one keeps that bake unless it brings its own
-			if ( data["Lightmap"] is JsonObject lightmap && (Lightmap?.Textures is null || lightmap["Textures"] is not null) )
-			{
-				// Older scenes could store fractional probe spacing.
-				if ( lightmap[nameof( BakedLightmap.ProbeSpacing )] is JsonValue spacing && !spacing.TryGetValue<int>( out _ ) )
-					lightmap[nameof( BakedLightmap.ProbeSpacing )] = Convert.ToInt32( Json.FromNode<float>( spacing ) );
-
-				Json.DeserializeToObject( Lightmap = new BakedLightmap( this ), lightmap );
-			}
+			BakedLightmap.Deserialize( this, data["Lightmap"] as JsonObject );
 		}
 	}
 

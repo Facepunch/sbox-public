@@ -48,7 +48,7 @@ internal static class IdleMemory
 		lastLook = now;
 
 		var window = EditorMainWindow.Current;
-		if ( window is null || !window.IsValid ) return;
+		if ( !window.IsValid() ) return;
 
 		// In use: focused, or the cursor moving over the unfocused window
 		var cursor = Application.UnscaledCursorPosition;

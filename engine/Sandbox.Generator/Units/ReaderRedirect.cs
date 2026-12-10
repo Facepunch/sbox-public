@@ -92,6 +92,9 @@ static class ReaderRedirect
 
 		return IsSystemIO( constructor.ContainingType, "StreamReader" ) ? StringBuilderRedirect.s_safeStreamReaderName
 			: IsSystemIO( constructor.ContainingType, "BinaryReader" ) ? StringBuilderRedirect.s_safeBinaryReaderName
+			: IsCompression( constructor.ContainingType, "DeflateStream" ) ? StringBuilderRedirect.s_safeDeflateStreamName
+			: IsCompression( constructor.ContainingType, "GZipStream" ) ? StringBuilderRedirect.s_safeGZipStreamName
+			: IsCompression( constructor.ContainingType, "ZipArchive" ) ? StringBuilderRedirect.s_safeZipArchiveName
 			: null;
 	}
 
@@ -118,6 +121,9 @@ static class ReaderRedirect
 
 		return model.GetSymbolInfo( name ).Symbol as IMethodSymbol;
 	}
+
+	private static bool IsCompression( ITypeSymbol type, string name ) =>
+		type is { ContainingNamespace: { Name: "Compression", ContainingNamespace: { Name: "IO", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } } } && type.Name == name;
 
 	private static bool IsSystemIO( ITypeSymbol type, string name ) =>
 		type is { ContainingNamespace: { Name: "IO", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } } && type.Name == name;

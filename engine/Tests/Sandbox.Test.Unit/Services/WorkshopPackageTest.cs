@@ -200,7 +200,6 @@ public class WorkshopPackageTest
 	[DataRow( "Addon", 1234, "ORG.GAME#42", true )]
 	[DataRow( "addon", 1234, "https://sbox.game/org/game", true )]
 	[DataRow( "game", 1234, "org.game", false )]
-	[DataRow( "library", 1234, "org.game", false )]
 	[DataRow( "addon", 0, "org.game", false )]
 	[DataRow( "addon", 1234, "org.other", false )]
 	[DataRow( "addon", 1234, "other.game", false )]
@@ -239,14 +238,13 @@ public class WorkshopPackageTest
 	}
 
 	/// <summary>
-	/// The publishing wizard sends addons and games to Steam while retaining the standalone and library exclusions.
+	/// The publishing wizard sends addons and games to Steam while retaining the standalone exclusion.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "addon", false, true )]
 	[DataRow( "game", false, true )]
 	[DataRow( "addon", true, false )]
 	[DataRow( "game", true, false )]
-	[DataRow( "library", false, false )]
 	public void ProjectUsesExpectedPublisher( string type, bool standaloneOnly, bool workshop )
 	{
 		var project = new Project( (string)null )
@@ -260,7 +258,7 @@ public class WorkshopPackageTest
 	[TestMethod]
 	public void ClothingWorkshopIdDoesNotInstallFromWorkshop()
 	{
-		// Clothing publishes a WorkshopId for its steam inventory item, but its files are on the backend
+		// A clothing package's Workshop item is only a stub for its steam inventory item - its files are on the backend
 		var clothing = new RemotePackage { TypeName = "clothing", Version = new PackageRevision { Meta = "{\"WorkshopId\":1234}" } };
 
 		Assert.AreEqual( 1234UL, clothing.WorkshopId );
@@ -295,6 +293,37 @@ public class WorkshopPackageTest
 		var game = new RemotePackage { TypeName = "game", Version = new PackageRevision { Meta = "{\"WorkshopId\":1234}" } };
 
 		Assert.IsTrue( game.InstallsFromWorkshop );
+	}
+
+	/// <summary>
+	/// Backend services know the running game by its Workshop ID. A game without one gets no services.
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	public void GameIdIsRunningGameWorkshopId()
+	{
+		static RemotePackage Game( string meta ) => new()
+		{
+			Org = new Package.Organization { Ident = "test" },
+			Ident = "game",
+			TypeName = "game",
+			Version = new PackageRevision { Meta = meta }
+		};
+
+		try
+		{
+			Assert.AreEqual( 0UL, Application.GameId );
+
+			Application.GamePackage = Game( "{\"WorkshopId\":1234}" );
+			Assert.AreEqual( 1234UL, Application.GameId );
+
+			Application.GamePackage = Game( "{}" );
+			Assert.AreEqual( 0UL, Application.GameId );
+		}
+		finally
+		{
+			Application.GamePackage = null;
+		}
 	}
 
 	/// <summary>

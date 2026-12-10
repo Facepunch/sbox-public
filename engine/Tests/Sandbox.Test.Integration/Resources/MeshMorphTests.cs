@@ -42,6 +42,26 @@ public class MeshMorphTests
 		CollectionAssert.AreEquivalent( new[] { "smile", "blink" }, names );
 	}
 
+	// The native morph set is made by the first model and never replaced, so later models must see the same morphs
+	[TestMethod]
+	public void MorphsCantChangeAfterAModelUsesThem()
+	{
+		var mesh = new Mesh( Material.Load( "materials/default/white.vmat" ) );
+		mesh.CreateVertexBuffer( 3, new Vertex[3].AsSpan() );
+		mesh.CreateIndexBuffer( 3, new[] { 0, 1, 2 } );
+		mesh.Bounds = new BBox( new Vector3( -16 ), new Vector3( 16 ) );
+		mesh.AddMorph( "smile", new[] { new MorphDelta( 0, Vector3.Up, Vector3.Zero ) } );
+
+		Assert.AreEqual( 1, Model.Builder.AddMesh( mesh ).Create().MorphCount );
+
+		Assert.ThrowsException<InvalidOperationException>( () => mesh.AddMorph( "blink", new[] { new MorphDelta( 1, Vector3.Up, Vector3.Zero ) } ) );
+		Assert.ThrowsException<InvalidOperationException>( () => mesh.AddMorph( "smile", new[] { new MorphDelta( 2, Vector3.Up, Vector3.Zero ) } ) );
+
+		var again = Model.Builder.AddMesh( mesh ).Create();
+		Assert.AreEqual( 1, again.MorphCount );
+		Assert.AreEqual( "smile", again.GetMorphName( 0 ) );
+	}
+
 	[TestMethod]
 	public void ModelBuilderSkipsMorphsThatExceedAtlas()
 	{

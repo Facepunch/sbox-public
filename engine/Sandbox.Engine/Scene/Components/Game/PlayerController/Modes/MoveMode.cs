@@ -81,8 +81,7 @@ public abstract partial class MoveMode : Component
 			velocity = velocity.AddClamped( wish * amount, wish.Length );
 		}
 
-		if ( velocity.Length > maxSpeed )
-			velocity = velocity.Normal * maxSpeed;
+		velocity = velocity.ClampLength( maxSpeed );
 
 		velocity += groundVelocity;
 

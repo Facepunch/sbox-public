@@ -173,6 +173,8 @@ public static class Chat
 
 	static void OnClientReceivePlayerNotification( ChatPlayerNotificationMsg msg, Connection source, Guid guid )
 	{
+		if ( source is null || !source.IsHost ) return;
+
 		var name = Connection.Find( msg.SenderId )?.Name ?? "Unknown Player";
 
 		AddText( msg.Joined
@@ -275,6 +277,8 @@ public static class Chat
 	/// </summary>
 	static void OnClientReceive( ChatBroadcastMsg msg, Connection source, Guid guid )
 	{
+		if ( source is null || !source.IsHost ) return;
+
 		var sender = Connection.Find( msg.SenderId );
 		Message( sender, msg.Message );
 	}

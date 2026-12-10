@@ -1,5 +1,3 @@
-using System.Buffers;
-
 namespace Sandbox;
 
 public readonly ref partial struct Painter
@@ -31,8 +29,8 @@ public readonly ref partial struct Painter
 			Polygon01 = new Vector4( to.x - min.x, to.y - min.y, 0, 0 )
 		} );
 		if ( !HasStroke( Stroke ) ) return;
-		float angle = MathF.Atan2( delta.y, delta.x ) * 180 / MathF.PI;
-		float tangent = MathF.Acos( Math.Clamp( (fromRadius - toRadius) / distance, -1, 1 ) ) * 180 / MathF.PI;
+		float angle = MathF.Atan2( delta.y, delta.x ).RadianToDegree();
+		float tangent = MathF.Acos( Math.Clamp( (fromRadius - toRadius) / distance, -1, 1 ) ).RadianToDegree();
 		StrokeArcPair( from, fromRadius, angle + tangent, 360 - 2 * tangent,
 			to, toRadius, angle - tangent, 2 * tangent );
 	}
@@ -72,7 +70,7 @@ public readonly ref partial struct Painter
 			Path.DrawArc( ActiveContext, cutout, cutoutRadius, 0, 360, Stroke, mask );
 			return;
 		}
-		float direction = MathF.Atan2( cutoutOffset.y, cutoutOffset.x ) * 180 / MathF.PI;
+		float direction = MathF.Atan2( cutoutOffset.y, cutoutOffset.x ).RadianToDegree();
 		float outerAngle = (float)(Math.Acos( Math.Clamp( ((double)radius * radius + (double)distance * distance - (double)cutoutRadius * cutoutRadius) / (2.0 * radius * distance), -1, 1 ) ) * 180 / Math.PI);
 		float innerAngle = (float)(Math.Acos( Math.Clamp( ((double)radius * radius - (double)distance * distance - (double)cutoutRadius * cutoutRadius) / (2.0 * cutoutRadius * distance), -1, 1 ) ) * 180 / Math.PI);
 		StrokeArcPair( center, radius, direction + outerAngle, 360 - 2 * outerAngle,
@@ -101,17 +99,13 @@ public readonly ref partial struct Painter
 		} );
 		if ( !HasStroke( Stroke ) ) return;
 		int count = CurveSegments( lobeRadius * scale, 180 ) + 1;
-		var rented = ArrayPool<Vector2>.Shared.Rent( count * 2 + 1 );
-		try
-		{
-			var points = rented.AsSpan( 0, count * 2 + 1 );
-			SampleArc( points[..count], origin + new Vector2( lobeOffset, -lobeOffset ) * scale, new Vector2( lobeRadius * scale ), 225, 180 );
-			points[count] = origin + new Vector2( 0, tip ) * scale;
-			SampleArc( points[(count + 1)..], origin + new Vector2( -lobeOffset, -lobeOffset ) * scale, new Vector2( lobeRadius * scale ), 135, 180 );
-			points[^1] = points[0];
-			Path.DrawPolyline( ActiveContext, points, Stroke, closed: true );
-		}
-		finally { ArrayPool<Vector2>.Shared.Return( rented ); }
+		using var pointBuffer = new PooledSpan<Vector2>( count * 2 + 1 );
+		var points = pointBuffer.Span;
+		SampleArc( points[..count], origin + new Vector2( lobeOffset, -lobeOffset ) * scale, new Vector2( lobeRadius * scale ), 225, 180 );
+		points[count] = origin + new Vector2( 0, tip ) * scale;
+		SampleArc( points[(count + 1)..], origin + new Vector2( -lobeOffset, -lobeOffset ) * scale, new Vector2( lobeRadius * scale ), 135, 180 );
+		points[^1] = points[0];
+		Path.DrawPolyline( ActiveContext, points, Stroke, closed: true );
 	}
 
 	/// <summary>
@@ -133,15 +127,11 @@ public readonly ref partial struct Painter
 	{
 		int countA = CurveSegments( ra, sweepA ) + 1;
 		int countB = CurveSegments( rb, sweepB ) + 1;
-		var rented = ArrayPool<Vector2>.Shared.Rent( countA + countB );
-		try
-		{
-			var points = rented.AsSpan( 0, countA + countB );
-			SampleArc( points[..countA], a, new Vector2( ra ), startA, sweepA );
-			SampleArc( points[countA..], b, new Vector2( rb ), startB, sweepB );
-			if ( sharedEndpoints ) { points[countA] = points[countA - 1]; points[^1] = points[0]; }
-			Path.DrawPolyline( ActiveContext, points, Stroke, closed: true );
-		}
-		finally { ArrayPool<Vector2>.Shared.Return( rented ); }
+		using var pointBuffer = new PooledSpan<Vector2>( countA + countB );
+		var points = pointBuffer.Span;
+		SampleArc( points[..countA], a, new Vector2( ra ), startA, sweepA );
+		SampleArc( points[countA..], b, new Vector2( rb ), startB, sweepB );
+		if ( sharedEndpoints ) { points[countA] = points[countA - 1]; points[^1] = points[0]; }
+		Path.DrawPolyline( ActiveContext, points, Stroke, closed: true );
 	}
 }

@@ -63,8 +63,7 @@ public class CombatSearchSchedule : BaseSchedule
 		_alreadySearched = lastKnown;
 
 		// Head where they were going, not just where they were
-		var lead = Combat.LastKnownVelocity.WithZ( 0 ) * LeadTime;
-		if ( lead.Length > 300f ) lead = lead.Normal * 300f;
+		var lead = (Combat.LastKnownVelocity.WithZ( 0 ) * LeadTime).ClampLength( 300f );
 		var destination = Reachable( lastKnown + lead );
 
 		// The way they were heading, or failing that, the way we were going to get here

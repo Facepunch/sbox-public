@@ -14,6 +14,7 @@ public static partial class Graphics
 	/// <param name="mip">The mip level to transition (-1 for all mips).</param>
 	public static void ResourceBarrierTransition( Texture texture, ResourceState state, int mip = -1 )
 	{
+		ThreadSafe.AssertIsMainThread();
 		ArgumentNullException.ThrowIfNull( texture );
 
 		Backend.ResourceBarrierTransition( texture, state, mip );
@@ -28,6 +29,7 @@ public static partial class Graphics
 	/// <param name="state">The new resource state for the buffer.</param>
 	public static void ResourceBarrierTransition<T>( GpuBuffer<T> buffer, ResourceState state ) where T : unmanaged
 	{
+		ThreadSafe.AssertIsMainThread();
 		ArgumentNullException.ThrowIfNull( buffer );
 		ObjectDisposedException.ThrowIf( !buffer.IsValid, buffer );
 
@@ -42,6 +44,7 @@ public static partial class Graphics
 	/// <param name="state">The new resource state for the buffer.</param>
 	public static void ResourceBarrierTransition( GpuBuffer buffer, ResourceState state )
 	{
+		ThreadSafe.AssertIsMainThread();
 		ArgumentNullException.ThrowIfNull( buffer );
 		ObjectDisposedException.ThrowIf( !buffer.IsValid, buffer );
 
@@ -58,6 +61,7 @@ public static partial class Graphics
 	/// <param name="after">The desired resource state of the buffer after the transition.</param>
 	public static void ResourceBarrierTransition<T>( GpuBuffer<T> buffer, ResourceState before, ResourceState after ) where T : unmanaged
 	{
+		ThreadSafe.AssertIsMainThread();
 		ArgumentNullException.ThrowIfNull( buffer );
 		ObjectDisposedException.ThrowIf( !buffer.IsValid, buffer );
 
@@ -73,6 +77,7 @@ public static partial class Graphics
 	/// <param name="after">The desired resource state of the buffer after the transition.</param>
 	public static void ResourceBarrierTransition( GpuBuffer buffer, ResourceState before, ResourceState after )
 	{
+		ThreadSafe.AssertIsMainThread();
 		ArgumentNullException.ThrowIfNull( buffer );
 		ObjectDisposedException.ThrowIf( !buffer.IsValid, buffer );
 
@@ -86,6 +91,7 @@ public static partial class Graphics
 	/// <param name="texture">The texture to barrier.</param>
 	public static void UavBarrier( Texture texture )
 	{
+		ThreadSafe.AssertIsMainThread();
 		ArgumentNullException.ThrowIfNull( texture );
 
 		Backend.UavBarrier( texture );
@@ -98,6 +104,7 @@ public static partial class Graphics
 	/// <param name="buffer">The buffer to barrier.</param>
 	public static void UavBarrier( GpuBuffer buffer )
 	{
+		ThreadSafe.AssertIsMainThread();
 		ArgumentNullException.ThrowIfNull( buffer );
 		ObjectDisposedException.ThrowIf( !buffer.IsValid, buffer );
 

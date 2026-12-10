@@ -211,13 +211,32 @@ public static partial class Networking
 	/// Interpolation reads this far back. <see cref="SnapshotClock"/> shifts sample times
 	/// to apply each sender's frame and fixed-step delays.
 	/// </summary>
-	internal static float InterpolationTime => InterpolationTimeOverride > 0 ? InterpolationTimeOverride : 2f / ProjectSettings.Networking.UpdateRate.Clamp( 1, 500 );
+	internal static float InterpolationTime => InterpolationTimeOverride > 0 ? InterpolationTimeOverride : 2f / UpdateRate;
+
+	/// <summary>
+	/// How many times a second the host sends snapshots and clients send their ticks. Set on the server, clients use the host's.
+	/// </summary>
+	[ConVar( "net_update_rate", ConVarFlags.Replicated | ConVarFlags.Protected, Min = 1, Max = 500, Help = "Network updates per second, set by the host and used by every client" )]
+	internal static float UpdateRateVar { get; set; } = DefaultUpdateRate;
+
+	internal const float DefaultUpdateRate = 30;
+
+	/// <summary>
+	/// <see cref="UpdateRateVar"/> as of this frame. A client's read goes through the replicated table, too slow for every
+	/// object, so it's read once a frame by <see cref="RefreshUpdateRate"/>.
+	/// </summary>
+	internal static float UpdateRate { get; private set; } = DefaultUpdateRate;
+
+	internal static void RefreshUpdateRate() => UpdateRate = UpdateRateVar.Clamp( 1, 500 );
 
 	[ConVar( "net_fakepacketloss", ConVarFlags.Protected | ConVarFlags.Cheat, Help = "Simulate packet loss in %" )]
 	internal static int FakePacketLoss { get; set; } = 0;
 
 	[ConVar( "net_fakelag", ConVarFlags.Protected | ConVarFlags.Cheat, Help = "Simulate latency in ms" )]
 	internal static int FakeLag { get; set; } = 0;
+
+	[ConVar( "net_send_rate", ConVarFlags.Protected, Help = "What each Steam connection sends at, in KiB/s. Steam doesn't measure the link, so sending faster than the other end can take loses packets." )]
+	internal static int SendRate { get; set; } = 5120;
 
 	[ConVar( "net_query_port", ConVarFlags.Protected )]
 	internal static int QueryPort { get; set; } = 27016;
@@ -323,6 +342,7 @@ public static partial class Networking
 		{
 			Log.Info( "Bootstrap Networking..." );
 			_appliedNetworkConditions = null;
+			_appliedSendRate = null;
 		}
 	}
 
@@ -362,6 +382,15 @@ public static partial class Networking
 		var conditions = (FakeLag, FakePacketLoss);
 		if ( _appliedNetworkConditions != conditions && SteamNative.NetworkingUtils.SetSimulatedNetworkConditions( FakeLag, FakePacketLoss ) )
 			_appliedNetworkConditions = conditions;
+	}
+
+	private static int? _appliedSendRate;
+
+	private static void UpdateSendRate()
+	{
+		var rate = Math.Clamp( SendRate, 64, 1024 * 1024 );
+		if ( _appliedSendRate != rate && SteamNative.NetworkingUtils.SetSendRate( rate * 1024 ) )
+			_appliedSendRate = rate;
 	}
 
 	/// <summary>
@@ -409,6 +438,7 @@ public static partial class Networking
 	internal static void PreFrameTick()
 	{
 		UpdateFakeLag();
+		UpdateSendRate();
 
 		try
 		{

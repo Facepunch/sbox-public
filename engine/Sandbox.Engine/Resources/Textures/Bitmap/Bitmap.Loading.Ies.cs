@@ -44,7 +44,7 @@ public partial class Bitmap
 				var py = (y / (float)height) * 2 - 1;
 
 				var radius = MathF.Sqrt( px * px + py * py );
-				var angle = MathF.Atan2( py, px ) * 180 / MathF.PI;
+				var angle = MathF.Atan2( py, px ).RadianToDegree();
 
 				var candela = ies.Sample2D( radius, angle );
 				candela = MathF.Max( 0, candela * brightness );
@@ -168,7 +168,7 @@ public partial class Bitmap
 			if ( radius > 1.0f ) return 0;
 
 			// Convert angle to 0-360 range
-			angleDeg = ((angleDeg % 360) + 360) % 360;
+			angleDeg = angleDeg.NormalizeDegrees();
 
 			// Mirror angles above 180 degrees back to 0-180 range
 			if ( angleDeg > 180.0f )
@@ -215,10 +215,10 @@ public partial class Bitmap
 			float c21 = Candelas[h2 * NumVertical + v1];
 			float c22 = Candelas[h2 * NumVertical + v2];
 
-			float c1 = c11 * (1 - vBlend) + c12 * vBlend;
-			float c2 = c21 * (1 - vBlend) + c22 * vBlend;
+			float c1 = MathX.Lerp( c11, c12, vBlend, false );
+			float c2 = MathX.Lerp( c21, c22, vBlend, false );
 
-			float candela = c1 * (1 - hBlend) + c2 * hBlend;
+			float candela = MathX.Lerp( c1, c2, hBlend, false );
 
 			// Apply candela multiplier
 			return candela * CandelaMultiplier;

@@ -41,13 +41,7 @@ internal sealed class Solution
 
 		var normalizedFolder = "/" + firstSegment + "/"; // required leading & trailing slash for .slnx folders
 
-		if ( !_folderProjects.TryGetValue( normalizedFolder, out var list ) )
-		{
-			list = new List<string>();
-			_folderProjects[normalizedFolder] = list;
-		}
-
-		list.Add( projectPath );
+		_folderProjects.GetOrCreate( normalizedFolder ).Add( projectPath );
 	}
 
 	public string Generate()

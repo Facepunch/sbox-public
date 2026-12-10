@@ -201,7 +201,7 @@ internal sealed class GameStartupWindow : IDisposable
 			}
 
 			var bitmap = Bitmap.CreateFromFile( EngineFileSystem.Root, path );
-			if ( bitmap is null || !bitmap.IsValid )
+			if ( !bitmap.IsValid() )
 			{
 				bitmap?.Dispose();
 				Log.Warning( $"Couldn't load startup {label}: {path}" );

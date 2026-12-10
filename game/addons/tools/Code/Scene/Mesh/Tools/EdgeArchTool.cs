@@ -274,15 +274,7 @@ public partial class EdgeArchTool( EdgeArchEdges[] edges ) : EditorTool
 	/// </summary>
 	private readonly record struct ArcCurve( Vector3 Start, Vector3 ControlA, Vector3 ControlB, Vector3 End )
 	{
-		public Vector3 Evaluate( float t )
-		{
-			var u = 1.0f - t;
-
-			return (u * u * u * Start) +
-				(3.0f * u * u * t * ControlA) +
-				(3.0f * u * t * t * ControlB) +
-				(t * t * t * End);
-		}
+		public Vector3 Evaluate( float t ) => Vector3.CubicBezier( Start, End, ControlA, ControlB, t );
 	}
 
 	/// <summary>

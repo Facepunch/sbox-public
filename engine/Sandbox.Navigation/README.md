@@ -2,7 +2,7 @@
 
 A navigation library for games: navmesh generation from triangles, a tiled mesh that can be rebuilt piece by piece
 while other threads query it, path queries, blocking and cost volumes, hand-placed links, bakes, and a crowd that
-steers agents. Plain C# on .NET 10 with no package or project references. It was written as the core of the s&box
+steers agents. Plain C# on .NET 11 with no package or project references. It was written as the core of the s&box
 navigation system and knows nothing of s&box: the engine layer lives in
 `engine/Sandbox.Engine/Game/Navigation/`.
 

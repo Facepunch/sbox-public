@@ -283,21 +283,6 @@ public abstract partial class Asset
 	/// <param name="deep">Whether to recurse up the parent chain.</param>
 	public abstract List<Asset> GetParents( bool deep );
 
-	List<Asset> GetAssetList( NativeEngine.CUtlVectorAsset v, bool free )
-	{
-		var l = new List<Asset>();
-
-		for ( int i = 0; i < v.Count(); i++ )
-		{
-			l.Add( AssetSystem.Get( v.Element( i ) ) );
-		}
-
-		if ( free )
-			v.DeleteThis();
-
-		return l;
-	}
-
 	/// <summary>
 	/// Gets additional content-side related files. This includes like .rect files for materials, all .fbx and .lxo files for models, etc.
 	/// </summary>

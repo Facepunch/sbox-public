@@ -30,7 +30,7 @@ public class PaintTextureTool : BaseBrushTool
 			UV = paint.HitUV,
 			Strength = paint.BrushSettings.Opacity * (Gizmo.IsCtrlPressed ? -1.0f : 1.0f),
 			Size = size,
-			Rotation = paint.BrushSettings.Rotation * MathF.PI / 180f,
+			Rotation = paint.BrushSettings.Rotation.DegreeToRadian(),
 			SplatChannel = SplatChannel,
 		} } );
 		cs.Attributes.Set( "BrushSettings", _brushBuffer );

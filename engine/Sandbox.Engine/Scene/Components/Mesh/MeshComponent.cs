@@ -261,7 +261,7 @@ public sealed partial class MeshComponent : Collider, ExecuteInEditor, ITintable
 	{
 		if ( _sceneObject.IsValid() )
 		{
-			_sceneObject.Transform = WorldTransform;
+			_sceneObject.Transform = Transform.InterpolatedWorld;
 		}
 		if ( Scene.IsEditor )
 		{

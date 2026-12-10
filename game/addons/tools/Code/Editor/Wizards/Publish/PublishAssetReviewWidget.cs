@@ -357,7 +357,7 @@ internal sealed class PublishAssetReviewWidget : Widget
 	void OpenScenePicker()
 	{
 		if ( !IsCurrent ) return;
-		// Pick from the manifest's project/library candidates, not unrelated cloud or mounted assets.
+		// Pick from the manifest's project candidates, not unrelated cloud or mounted assets.
 		var candidates = Manifest.ExcludedAssets.Select( ReviewAssetPath ).Where( x => x.EndsWith( ".scene", StringComparison.OrdinalIgnoreCase ) )
 			.Distinct( StringComparer.OrdinalIgnoreCase ).Order( StringComparer.OrdinalIgnoreCase )
 			.Select( x => new FileEntry( x, Impact: Manifest.GetPublishImpact( [x] ), Dependencies: Manifest.GetDependencySummary( [x] ) ) ).ToArray();

@@ -1,6 +1,4 @@
 ﻿using System;
-using System.Linq;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -8,38 +6,20 @@ namespace Sandbox
 {
 	internal abstract class StructArrayConverter : IDisposable
 	{
-		private delegate void MemmoveDelegate( ref byte dest, ref byte src, nuint len );
-
-		private static MemmoveDelegate MemmoveImpl { get; }
-
-		static StructArrayConverter()
+		/// <summary>
+		/// Copies <paramref name="len"/> bytes between two different arrays. CopyBlockUnaligned takes a uint
+		/// length, so arrays over 4GB go in chunks.
+		/// </summary>
+		protected static void CopyBytes( ref byte dst, ref byte src, nuint len )
 		{
-			try
+			while ( len > 0 )
 			{
-				var memMoveFlags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-				var memMoveArgTypes = typeof( MemmoveDelegate )
-					.GetMethod( "Invoke" )!
-					.GetParameters()
-					.Select( x => x.ParameterType )
-					.ToArray();
-
-				var memmoveNet9 = typeof( Buffer ).GetMethod( "_Memmove", memMoveFlags, memMoveArgTypes );
-				var memmoveNet7 = typeof( Buffer ).GetMethod( "Memmove", memMoveFlags, memMoveArgTypes );
-				var memmoveNet10 = typeof( Buffer ).GetMethod( "MemmoveInternal", memMoveFlags, memMoveArgTypes );
-
-				MemmoveImpl = (memmoveNet10 ?? memmoveNet9 ?? memmoveNet7)?.CreateDelegate<MemmoveDelegate>();
+				var chunk = (uint)Math.Min( len, uint.MaxValue );
+				Unsafe.CopyBlockUnaligned( ref dst, ref src, chunk );
+				dst = ref Unsafe.Add( ref dst, (nuint)chunk );
+				src = ref Unsafe.Add( ref src, (nuint)chunk );
+				len -= chunk;
 			}
-			catch
-			{
-				//
-			}
-		}
-
-		public static bool CanCopyHigherRankArrays => MemmoveImpl is not null;
-
-		protected static void Memmove( ref byte dst, ref byte src, nuint len )
-		{
-			MemmoveImpl( ref dst, ref src, len );
 		}
 
 		protected int ElementSize { get; }
@@ -115,7 +95,7 @@ namespace Sandbox
 			ref var srcDataRef = ref MemoryMarshal.GetArrayDataReference( src );
 			ref var dstDataRef = ref MemoryMarshal.GetArrayDataReference( dst );
 
-			Memmove( ref dstDataRef, ref srcDataRef, byteCount );
+			CopyBytes( ref dstDataRef, ref srcDataRef, byteCount );
 		}
 	}
 }

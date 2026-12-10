@@ -183,14 +183,15 @@ public partial struct Color : IEquatable<Color>
 	}
 
 	/// <summary>
-	/// Convert to a Color32 (a 32 bit color value)
+	/// Convert to a Color32 (a 32 bit color value). A colour brighter than 1 is scaled down to keep its hue, and negative
+	/// channels become 0.
 	/// </summary>
 	/// <param name="srgb">If true we'll convert to the srgb color space</param>
 	public readonly Color32 ToColor32( bool srgb = false )
 	{
-		var FloatR = r;
-		var FloatG = g;
-		var FloatB = b;
+		var FloatR = MathF.Max( r, 0.0f );
+		var FloatG = MathF.Max( g, 0.0f );
+		var FloatB = MathF.Max( b, 0.0f );
 		var FloatA = Math.Clamp( a, 0.0f, 1.0f );
 
 		// if it's a HDR color, normalize it

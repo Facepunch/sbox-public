@@ -35,6 +35,7 @@ public sealed class BallSocketTool : BaseConstraintToolMode
 		joint.Friction = 0.0f;
 		joint.EnableCollision = EnableCollision;
 
+		SetOwner( go2, go1 );
 		go2.NetworkSpawn();
 		go1.NetworkSpawn();
 

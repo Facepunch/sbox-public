@@ -13,7 +13,6 @@ public sealed partial class Project
 	{
 		if ( Config.Type is "game" or "menu" ) return true;
 		if ( Config.Type == "tool" ) return true;
-		if ( Config.Type == "library" ) return true;
 		if ( Config.Type is "addon" or "mount" ) return true;
 
 		return false;
@@ -41,7 +40,7 @@ public sealed partial class Project
 			projectName = Config.Ident;
 		}
 
-		string projectFolder = Config.Type == "library" ? "Libraries" : $"{Config.Type.ToTitleCase()}s";
+		string projectFolder = $"{Config.Type.ToTitleCase()}s";
 		if ( projectFolder == "Games" ) projectFolder = null;
 
 		ProjectInfo project = null;
@@ -77,7 +76,7 @@ public sealed partial class Project
 			//
 			// Server projects
 			//
-			if ( Config.Type == "game" || Config.Type == "library" )
+			if ( Config.Type == "game" )
 			{
 				var serverProject = AddServerProjectFrom( projectName, generator );
 				if ( serverProject is not null )
@@ -100,15 +99,10 @@ public sealed partial class Project
 				if ( Config.Ident != "toolbase" )
 					project.PackageReferences.Add( "local.toolbase" );
 			}
-			else if ( Config.Type is "game" or "menu" or "library" or "addon" or "mount" )
+			else if ( Config.Type is "game" or "menu" or "addon" or "mount" )
 			{
 				project.AddAspComponentsGlobalUsing();
 				project.AddGameNamespaceGlobalStatic();
-			}
-
-			if ( Config.Type is "game" or "addon" or "mount" )
-			{
-				AddLibrariesToProject( project );
 			}
 
 			if ( Config.Type == "addon" )
@@ -119,7 +113,7 @@ public sealed partial class Project
 
 		ProjectInfo editorProject = null;
 
-		if ( Config.Type is "game" or "menu" or "library" or "addon" or "mount" )
+		if ( Config.Type is "game" or "menu" or "addon" or "mount" )
 		{
 			//
 			// Editor project
@@ -148,14 +142,6 @@ public sealed partial class Project
 
 			if ( editorProject is not null )
 				testProject.PackageReferences.Add( editorProject.Name );
-		}
-	}
-
-	private void AddLibrariesToProject( ProjectInfo project )
-	{
-		foreach ( var library in Project.Libraries.Where( x => x.HasCodePath() ) )
-		{
-			project.PackageReferences.Add( library.Package.FullIdent );
 		}
 	}
 
@@ -203,15 +189,10 @@ public sealed partial class Project
 		}
 
 		// Add standard references
-		if ( Config.Type == "game" || Config.Type == "library" )
+		if ( Config.Type == "game" )
 		{
 			project.AddAspComponentsGlobalUsing();
 			project.AddGameNamespaceGlobalStatic();
-		}
-
-		if ( Config.Type == "game" )
-		{
-			AddLibrariesToProject( project );
 		}
 
 		return project;
@@ -264,15 +245,6 @@ public sealed partial class Project
 			project.References.Add( $"{reference}.dll" );
 		}
 
-		if ( Config.Type is "game" or "addon" or "mount" )
-		{
-			// editor libraries
-			foreach ( var library in Libraries.Where( x => x.HasEditorPath() ) )
-			{
-				project.PackageReferences.Add( $"{library.Package.FullIdent}.editor" );
-			}
-		}
-
 		project.AddToolAssemblyReferences();
 		project.AddToolPackageReferences();
 		project.AddToolsNamespaceGlobalStatic();
@@ -308,7 +280,7 @@ public sealed partial class Project
 	}
 
 	/// <summary>
-	/// Games read Networking.config; libraries are assumed to be used by games that migrate.
+	/// Games read Networking.config; other project types are assumed to be used by games that migrate.
 	/// </summary>
 	internal bool UsesHostMigration()
 	{

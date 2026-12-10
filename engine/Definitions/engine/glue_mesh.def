@@ -211,6 +211,7 @@ native static class MeshGlue as NativeEngine.MeshGlue
 	byte[] SerializeMeshData( IModel model, int nMesh );
 	byte[] SerializeModelData( IModel model );
 	byte[] SerializePhysicsData( IModel model );
+	byte[] SerializeHeightField( IPhysicsShape shape );
 	byte[] SerializePhysicsDataFromAggregate( CPhysicsData physData );
 
 	CPhysicsData BuildAggregateData( CPhysBodyDescArray pBodies );

@@ -119,7 +119,7 @@ public class TransformTimingTests
 		if ( Environment.GetEnvironmentVariable( "SBOX_NETSIM_BENCH" ) != "1" )
 			Assert.Inconclusive( "set SBOX_NETSIM_BENCH=1" );
 
-		Console.WriteLine( $"Physics {ProjectSettings.Physics.FixedUpdateFrequency} Hz, network {ProjectSettings.Networking.UpdateRate} Hz" );
+		Console.WriteLine( $"Physics {ProjectSettings.Physics.FixedUpdateFrequency} Hz, network {Networking.UpdateRate} Hz" );
 		Console.WriteLine( "Host/client fps, link ms, jitter ms, loss, mean ms, p95 ms, speed CV, stalls, host B/s" );
 
 		foreach ( var (host, viewer) in new[] { (60, 60), (60, 144), (144, 60), (144, 144), (45, 144) } )
@@ -191,7 +191,30 @@ public class TransformTimingTests
 		}
 	}
 
-	static Motion MeasureFixedMotion( int host, int viewer, int latency, int jitter, float loss )
+	/// <summary>
+	/// Run with SBOX_NETSIM_BENCH=1 to compare fixed-step motion on links that stall a few times a second.
+	/// </summary>
+	[TestMethod]
+	public void FixedMotionHiccupBenchmark()
+	{
+		if ( Environment.GetEnvironmentVariable( "SBOX_NETSIM_BENCH" ) != "1" )
+			Assert.Inconclusive( "set SBOX_NETSIM_BENCH=1" );
+
+		Console.WriteLine( "Host/client fps, hiccups/s, hiccup ms, mean ms, p95 ms, speed CV, stalls" );
+
+		foreach ( var (host, viewer) in new[] { (60, 144), (144, 144) } )
+			foreach ( var (perSecond, seconds) in new[] { (0f, 0f), (1f, 0.06f), (3f, 0.06f), (6f, 0.06f), (3f, 0.1f) } )
+			{
+				var motion = MeasureFixedMotion( host, viewer, InterpolationTests.HiccupLink( perSecond, seconds ) );
+				Console.WriteLine( $"{host}/{viewer} {perSecond} {seconds * 1000} {motion.MeanAge * 1000:F2} {motion.P95Age * 1000:F2} " +
+					$"{motion.SpeedSpread:P2} {motion.Stalls:P3}" );
+			}
+	}
+
+	static Motion MeasureFixedMotion( int host, int viewer, int latency, int jitter, float loss ) =>
+		MeasureFixedMotion( host, viewer, new SimLinkSettings { LatencySeconds = latency / 1000f, JitterSeconds = jitter / 1000f, Loss = loss } );
+
+	static Motion MeasureFixedMotion( int host, int viewer, SimLinkSettings link )
 	{
 		var runs = new List<Motion>();
 		for ( int seed = 1; seed <= 5; seed++ )
@@ -201,7 +224,7 @@ public class TransformTimingTests
 				Seed = seed,
 				FrameRate = host,
 				ClientFrameRate = viewer,
-				Link = new SimLinkSettings { LatencySeconds = latency / 1000f, JitterSeconds = jitter / 1000f, Loss = loss }
+				Link = link
 			} );
 
 			sim.Host.Headless = host == 60;
@@ -225,6 +248,8 @@ public class TransformTimingTests
 	[DataRow( 144 )]
 	public void FixedMotionStaysSmoothUnderLoss( int host )
 	{
+		// Its numbers are for 60 updates a second
+		using var rate = new UpdateRateScope( 60 );
 		var motion = MeasureFixedMotion( host, 144, 50, 10, 0.05f );
 		Assert.IsTrue( motion.MeanAge < 0.135, $"Mean age {motion.MeanAge * 1000:F2} ms" );
 		Assert.IsTrue( motion.SpeedSpread < 0.045, $"Speed varies by {motion.SpeedSpread:P2}" );
@@ -247,6 +272,8 @@ public class TransformTimingTests
 	[DataRow( false )]
 	public void FixedPosesKeepTheirSimulationTime( bool headless )
 	{
+		// Its numbers are for 60 updates a second
+		using var rate = new UpdateRateScope( 60 );
 		var previous = Networking.InterpolationTimeOverride;
 		Networking.InterpolationTimeOverride = 0.1f;
 
@@ -280,6 +307,8 @@ public class TransformTimingTests
 	[TestMethod]
 	public void FastClientPlaysFixedPosesWithoutStalling()
 	{
+		// Its numbers are for 60 updates a second
+		using var rate = new UpdateRateScope( 60 );
 		using var sim = new NetSimulation( new NetSimSettings
 		{
 			FrameRate = 60,
@@ -325,31 +354,23 @@ public class TransformTimingTests
 
 	static void Smooth( float fps, float frameJitter, bool headless, int updateRate, bool spinWhileMoving = false, float? clientRate = null )
 	{
-		var rate = ProjectSettings.Networking.UpdateRate;
-		ProjectSettings.Networking.UpdateRate = updateRate;
-		try
+		using var rate = new UpdateRateScope( updateRate );
+		using var sim = new NetSimulation( new NetSimSettings
 		{
-			using var sim = new NetSimulation( new NetSimSettings
-			{
-				FrameRate = fps,
-				ClientFrameRate = clientRate,
-				FrameTimeJitter = frameJitter,
-				Link = new SimLinkSettings { LatencySeconds = 0.05f }
-			} );
-			var client = sim.Join();
-			sim.Host.Headless = headless;
+			FrameRate = fps,
+			ClientFrameRate = clientRate,
+			FrameTimeJitter = frameJitter,
+			Link = new SimLinkSettings { LatencySeconds = 0.05f }
+		} );
+		var client = sim.Join();
+		sim.Host.Headless = headless;
 
-			var started = sim.Now;
-			var id = SpawnMover( sim, spinWhileMoving: spinWhileMoving );
-			sim.RunSeconds( 3 );
+		var started = sim.Now;
+		var id = SpawnMover( sim, spinWhileMoving: spinWhileMoving );
+		sim.RunSeconds( 3 );
 
-			var spread = Measure( sim, client, id, started, 6 ).SpeedSpread;
-			Assert.IsTrue( spread < 0.05, $"client sees the speed vary by {spread:P1}" );
-		}
-		finally
-		{
-			ProjectSettings.Networking.UpdateRate = rate;
-		}
+		var spread = Measure( sim, client, id, started, 6 ).SpeedSpread;
+		Assert.IsTrue( spread < 0.05, $"client sees the speed vary by {spread:P1}" );
 	}
 
 	public sealed class FixedSpawner : Component
@@ -449,20 +470,12 @@ public class TransformTimingTests
 	[DataRow( 3 )]
 	public void FrameCorrectionAfterFixedMovesArrives( int seed )
 	{
-		var rate = ProjectSettings.Networking.UpdateRate;
-		ProjectSettings.Networking.UpdateRate = 60;
-		try
-		{
-			using var sim = new NetSimulation( new NetSimSettings { Seed = seed, FrameRate = 144, FrameTimeJitter = 0.3f, Link = new SimLinkSettings { LatencySeconds = 0.05f } } );
-			var client = sim.Join();
-			var id = SpawnMover( sim, startIn: 0.5, stopIn: 1.5, correctBy: 50 );
-			sim.RunSeconds( 3 );
+		using var rate = new UpdateRateScope( 60 );
+		using var sim = new NetSimulation( new NetSimSettings { Seed = seed, FrameRate = 144, FrameTimeJitter = 0.3f, Link = new SimLinkSettings { LatencySeconds = 0.05f } } );
+		var client = sim.Join();
+		var id = SpawnMover( sim, startIn: 0.5, stopIn: 1.5, correctBy: 50 );
+		sim.RunSeconds( 3 );
 
-			AssertSameTransform( sim, client, id );
-		}
-		finally
-		{
-			ProjectSettings.Networking.UpdateRate = rate;
-		}
+		AssertSameTransform( sim, client, id );
 	}
 }

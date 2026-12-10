@@ -55,4 +55,45 @@ public class DrawerLifetimeTests : GpuTest
 		Assert.IsNull( field.GetValue( context ) );
 		Device.WaitIdle();
 	}
+
+	/// <summary>
+	/// A disposed context gives its slot in the material objects back, so views made and thrown away (thumbnails,
+	/// resized panels) don't grow every object's per-slot state.
+	/// </summary>
+	[TestMethod]
+	public void ADisposedContextsSlotIsReused()
+	{
+		using var backend = new BackendDevice( Device );
+		var cache = backend.MaterialCache;
+		var resolver = typeof( BackendContext ).GetMethod( "Resolver", BindingFlags.NonPublic | BindingFlags.Instance );
+		Assert.IsNotNull( resolver );
+
+		for ( int i = 0; i < 10; i++ )
+		{
+			var context = (BackendContext)backend.CreateContext();
+			resolver.Invoke( context, [cache] );
+			context.Dispose();
+
+			// The next frame's first epoch sweeps, freeing the slot
+			Device.BeginFrame();
+			cache.NextEpoch();
+		}
+
+		Assert.AreEqual( 1, cache.SlotsMade, "each context took the slot the one before gave back" );
+	}
+
+	/// <summary>A slot given back stays out of use until a sweep has cleared it from every object.</summary>
+	[TestMethod]
+	public void AGivenBackSlotWaitsForASweep()
+	{
+		using var backend = new BackendDevice( Device );
+		var cache = backend.MaterialCache;
+		var slot = cache.NewSlot();
+		cache.ReleaseSlot( slot );
+		Assert.AreNotEqual( slot, cache.NewSlot(), "not handed out before a sweep" );
+
+		Device.BeginFrame();
+		cache.NextEpoch();
+		Assert.AreEqual( slot, cache.NewSlot(), "handed out again after one" );
+	}
 }

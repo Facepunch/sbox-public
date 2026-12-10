@@ -405,11 +405,15 @@ public class NetworkTest
 		// Become the client
 		clientAndHost.BecomeClient();
 
+		// The local connection reads live aim, not its last sent command
+		camera.WorldRotation = Rotation.FromYaw( 45 );
+		Assert.AreEqual( Rotation.FromYaw( 45 ).Angles(), Connection.Local.AimAngles );
+
 		Input.ClearActions();
 		camera.Enabled = false;
 		Input.AddMouseMovement( -movement );
 		Input.AddMouseWheel( -wheel );
-		Assert.AreEqual( camera.WorldRotation.Angles(), Connection.Local.AimAngles );
+		Assert.IsNull( Connection.Local.AimAngles );
 
 		// Send a client tick - this will build a user command as well
 		Game.ActiveScene.SendClientTick( SceneNetworkSystem.Instance );
@@ -1220,7 +1224,15 @@ public class NetworkTest
 		var previousTasks = LoadingScreen.Tasks.ToList();
 		using var restoreTasks = new Sandbox.Utility.DisposeAction( () => LoadingScreen.UpdateLoadingTasks( previousTasks ) );
 
-		var msg = new LoadSceneSnapshotMsg { Snapshot = SnapshotMsg.Create() };
+		var loadId = Guid.NewGuid();
+		var sceneId = Game.ActiveScene.Id;
+		peers.Client.Messages.Clear();
+		LoadingScreen.SkipIntro();
+		peers.Client.SendMessage( new LoadSceneBeginMsg { Id = loadId, SceneId = sceneId } );
+		peers.ProcessMessages();
+		Assert.IsNull( Game.ActiveScene, "The matching scene-load begin must be processed before its snapshot" );
+
+		var msg = new LoadSceneSnapshotMsg { Id = loadId, SceneId = sceneId, Snapshot = SnapshotMsg.Create() };
 		var handling = SceneNetworkSystem.Instance.OnLoadSceneSnapshotMsg( msg, peers.Host, default );
 
 		// Keep WaitForLoading inside WhenAny until we cancel the scene's task source.
@@ -1282,7 +1294,7 @@ public class NetworkTest
 		clientAndHost.BecomeClient();
 		await SceneNetworkSystem.Instance.SetSnapshotAsync( snapshot );
 
-		var clientMesh = Game.ActiveScene.GetAllComponents<MeshComponent>().FirstOrDefault();
+		var clientMesh = Game.ActiveScene.Get<MeshComponent>();
 		Assert.IsNotNull( clientMesh, "MeshComponent missing on client" );
 		Assert.IsNotNull( clientMesh.Mesh, "Mesh data missing on client" );
 		Assert.AreEqual( expectedFaces, clientMesh.Mesh.FaceHandles.Count(), "Mesh geometry did not survive the snapshot" );

@@ -122,6 +122,21 @@ public class DockLayoutTest
 		Assert.AreEqual( 2, changes );
 	}
 
+	/// <summary>Panel IDs reject lone surrogates and accept surrogate pairs.</summary>
+	[TestMethod]
+	public void PanelIdsMustBeValidUnicode()
+	{
+		var layout = new DockLayout();
+		Assert.ThrowsException<ArgumentException>( () => layout.Dock( "a\uD83Db" ) );
+		Assert.ThrowsException<ArgumentException>( () => layout.Dock( "a\uDE00b" ) );
+		Assert.ThrowsException<ArgumentException>( () => layout.Dock( "a\uDE00\uD83D" ) );
+
+		layout.Dock( "a\uD83D\uDE00b" );
+		layout.Dock( "plain", "a\uD83D\uDE00b", DockPosition.Right );
+		Assert.IsNotNull( layout.FindGroup( "a\uD83D\uDE00b" ) );
+		Assert.IsNotNull( layout.FindGroup( "plain" ) );
+	}
+
 	/// <summary>Rejected moves preserve identity, order, selection and notifications.</summary>
 	[TestMethod]
 	public void InvalidMovesAreAtomic()

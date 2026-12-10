@@ -440,6 +440,8 @@ internal sealed partial class BorealisVulkanRenderBackend
 			Array.Clear( queuedBatches, 0, count );
 			Array.Clear( queuedCpuDriven, 0, count );
 			queuedCount = 0;
+			// The sink's frame context reaches the frame's whole world: holding it past the flush keeps a destroyed scene alive
+			queuedSink = default;
 			UnmarkQueued();
 			flushingGameDraws = false;
 		}
@@ -495,6 +497,7 @@ internal sealed partial class BorealisVulkanRenderBackend
 		Array.Clear( queuedBatches, 0, queuedCount );
 		Array.Clear( queuedCpuDriven, 0, queuedCount );
 		queuedCount = 0;
+		queuedSink = default;
 		UnmarkQueued();
 	}
 

@@ -31,17 +31,11 @@ public static partial class Inventory
 		using var result = SteamNative.Inventory.GetAllItems();
 		if ( result.IsNull ) return Array.Empty<Item>();
 
-		while ( result.IsPending() )
-		{
-			await Task.Delay( 10, token );
-		}
-
-		if ( !result.IsOk() ) return Array.Empty<Item>();
+		if ( await ReadItemsAsync( result, token: token ) is not { } read ) return Array.Empty<Item>();
 
 		var wasLoaded = HasLoaded;
-		var previousItems = _items;
-
-		var items = ReadItems( result ).Select( x => new Item( x.ItemId, x.DefinitionId ) ).ToList();
+		var previousIds = _items.Select( x => x.ItemId ).ToHashSet();
+		var items = read.Select( x => new Item( x ) ).ToList();
 
 		// This can run on the thread pool, so swap in a whole list rather than editing the one being read
 		CurrentBlob = result.Serialize() ?? [];
@@ -51,7 +45,7 @@ public static partial class Inventory
 		// The initial load isn't a purchase, but an already loaded empty inventory can gain new items.
 		if ( !wasLoaded ) return Array.Empty<Item>();
 
-		return items.Where( x => !previousItems.Any( y => y.ItemId == x.ItemId ) ).ToArray();
+		return items.Where( x => !previousIds.Contains( x.ItemId ) ).ToArray();
 	}
 
 	/// <summary>

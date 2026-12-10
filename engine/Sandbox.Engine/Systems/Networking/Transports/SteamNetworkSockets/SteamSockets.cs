@@ -89,10 +89,24 @@ internal static partial class SteamNetwork
 		internal void OnDisconnected( HSteamNetConnection connection )
 		{
 			if ( !Connections.Remove( connection.Id, out var c ) )
+			{
+				SteamNative.NetworkingSockets.CloseConnection( connection, 0, "Disconnect" );
 				return;
+			}
 
 			OnClientDisconnect?.Invoke( c );
 			c.Close( 0, "Disconnect" );
+		}
+
+		internal void OnConnectionClosed( HSteamNetConnection connection, SocketConnection c )
+		{
+			if ( !Connections.Remove( connection.Id, out _ ) )
+				return;
+
+			if ( !IsValid )
+				return;
+
+			OnClientDisconnect?.Invoke( c );
 		}
 
 		private Channel<OutgoingSteamMessage> OutgoingMessages { get; } = Channel.CreateUnbounded<OutgoingSteamMessage>();

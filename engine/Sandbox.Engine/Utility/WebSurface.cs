@@ -191,6 +191,9 @@ public sealed class WebSurface : IDisposable
 		"*steamusercontent.com",
 		"*steamcontent.com",
 		"*steamstatic.com",
+		// Steam's HTML surfaces share one cookie jar, so a trusted panel's sbox.game sign-in would reach game surfaces
+		"sbox.game",
+		"*.sbox.game",
 	};
 
 	/// <summary>

@@ -1,0 +1,9 @@
+{
+  "$compiler": "texture",
+  "$source": "imagefile",
+  "data": {
+    "FilePath": "models/clothing/community/dark_derby_shoes/dark_derby_shoes.clothing.png",
+    "Lossless": true
+  },
+  "compiled": null
+}

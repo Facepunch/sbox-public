@@ -26,7 +26,7 @@ internal static class SceneNodes
 	[ActionGraphNode( "scene.get.inscene" ), Pure, Title( "Get {T|Component} in Scene" ), Category( "Scene" ), Description( "Finds the first instance of an active component of a given type in the current scene." ), Icon( "travel_explore" )]
 	public static T? Find<[HasImplementation( typeof( Component ) )] T>()
 	{
-		return Game.ActiveScene.GetAllComponents<T>().FirstOrDefault();
+		return Game.ActiveScene.Get<T>();
 	}
 
 	[ActionGraphNode( "scene.getall.inscene" ), Pure, Title( "Get All {T|Component} in Scene" ), Category( "Scene" ), Description( "Finds all active components of a given type in the current scene." ), Icon( "travel_explore" )]

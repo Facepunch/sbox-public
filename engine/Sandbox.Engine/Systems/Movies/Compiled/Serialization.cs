@@ -255,30 +255,15 @@ internal sealed class OptionalTypeConverter : JsonConverter<Type?>
 
 file abstract class DeserializeHelper
 {
-	[SkipHotload]
-	private static Dictionary<Type, DeserializeHelper> Cache { get; } = new();
+	private static readonly ReflectionCache<Type, DeserializeHelper> Cache = new( static type =>
+		(DeserializeHelper)Activator.CreateInstance( typeof( DeserializeHelper<> ).MakeGenericType( type ) )! );
 
-	[SkipHotload]
-	private static Dictionary<Type, DeserializeHelper> ReferenceCache { get; } = new();
+	private static readonly ReflectionCache<Type, DeserializeHelper> ReferenceCache = new( static type =>
+		Get( typeof( BindingReference<> ).MakeGenericType( type ) ) );
 
-	public static DeserializeHelper Get( Type type )
-	{
-		if ( Cache.TryGetValue( type, out var cached ) ) return cached;
+	public static DeserializeHelper Get( Type type ) => Cache[type];
 
-		var helperType = typeof( DeserializeHelper<> )
-			.MakeGenericType( type );
-
-		return Cache[type] = (DeserializeHelper)Activator.CreateInstance( helperType )!;
-	}
-
-	public static DeserializeHelper GetReference( Type type )
-	{
-		if ( ReferenceCache.TryGetValue( type, out var cached ) ) return cached;
-
-		var referenceType = typeof( BindingReference<> ).MakeGenericType( type );
-
-		return ReferenceCache[type] = Get( referenceType );
-	}
+	public static DeserializeHelper GetReference( Type type ) => ReferenceCache[type];
 
 	public abstract ICompiledTrack DeserializePropertyTrack( TrackModel model, ICompiledTrack parent, JsonSerializerOptions? options );
 }
@@ -293,24 +278,8 @@ file sealed class DeserializeHelper<T> : DeserializeHelper
 	}
 }
 
-[JsonConverter( typeof( CompiledPropertyBlockConverterFactory ) )]
+[JsonConverter( typeof( CompiledPropertyBlockConverter<> ) )]
 partial interface ICompiledPropertyBlock<T>;
-
-file sealed class CompiledPropertyBlockConverterFactory : JsonConverterFactory
-{
-	public override bool CanConvert( Type typeToConvert ) =>
-		typeToConvert.IsConstructedGenericType && typeToConvert.GetGenericTypeDefinition() == typeof( ICompiledPropertyBlock<> );
-
-	public override JsonConverter CreateConverter( Type typeToConvert, JsonSerializerOptions options )
-	{
-		var valueType = typeToConvert.GetGenericArguments()[0];
-
-		var converterType = typeof( CompiledPropertyBlockConverter<> )
-			.MakeGenericType( valueType );
-
-		return (JsonConverter)Activator.CreateInstance( converterType )!;
-	}
-}
 
 file sealed class CompiledPropertyBlockConverter<T> : JsonConverter<ICompiledPropertyBlock<T>>
 {
