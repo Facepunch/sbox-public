@@ -191,11 +191,21 @@ public partial class BaseNpc : IScenePhysicsEvents
 		if ( _shovers.Count > 0 && IsOnGround )
 		{
 			var intended = Movement.IsValid() ? Movement.IntendedVelocity : default;
-			if ( (velocity - intended).WithZ( 0f ).Length >= KnockdownShoveSpeed )
+			var displacement = (velocity - intended).WithZ( 0f );
+			if ( displacement.Length >= KnockdownShoveSpeed )
 			{
 				var ground = GroundObject?.Root;
 				foreach ( var body in _shovers.Keys )
-					pushed |= body.IsValid && body.GameObject?.Root != ground;
+				{
+					// Being stopped by a parked prop is not being shoved by it.
+					// Require the touching body itself to move in the push direction.
+					if ( body.IsValid && body.GameObject?.Root != ground
+						&& Vector3.Dot( body.GetVelocityAtPoint( WorldPosition ), displacement.Normal ) >= KnockdownShoveSpeed )
+					{
+						pushed = true;
+						break;
+					}
+				}
 			}
 		}
 
