@@ -423,7 +423,6 @@ internal sealed unsafe partial class XRSession : IDisposable
 		if ( handle == 0 )
 			return;
 
-		XrLog.Trace( "Destroying the session" );
 		device.WithGraphicsQueue( () => xrDestroySession( handle ) );
 		handle = 0;
 	}

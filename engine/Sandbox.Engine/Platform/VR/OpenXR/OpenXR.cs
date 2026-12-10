@@ -145,7 +145,7 @@ internal enum XrHandTrackingDataSource
 	Controller = 2,
 }
 
-// The enums the structs below take, with only the values the engine uses
+// Enum values and flags the engine uses
 internal static class XrConstants
 {
 	public const int FormFactorHeadMountedDisplay = 1;
