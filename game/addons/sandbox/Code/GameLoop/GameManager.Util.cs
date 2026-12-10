@@ -46,42 +46,6 @@ public sealed partial class GameManager
 	}
 
 	/// <summary>
-	/// Kicks a player by name or Steam ID. Optionally provide a reason.
-	/// Usage: kick [name|steamid] [reason]
-	/// </summary>
-	[ConCmd( "kick" )]
-	public static void KickCommand( string target, string reason = "Kicked" )
-	{
-		if ( !Networking.IsHost ) return;
-
-		if ( ulong.TryParse( target, out var steamIdValue ) )
-		{
-			var connection = Connection.All.FirstOrDefault( c => c.SteamId == steamIdValue );
-			if ( connection is not null )
-			{
-				Current.Kick( connection, reason );
-				Log.Info( $"Kicked {connection.DisplayName}: {reason}" );
-			}
-			else
-			{
-				Log.Warning( $"Could not find player with Steam ID '{target}'" );
-			}
-			return;
-		}
-
-		var conn = FindPlayerWithName( target );
-		if ( conn is not null )
-		{
-			Current.Kick( conn, reason );
-			Log.Info( $"Kicked {conn.DisplayName}: {reason}" );
-		}
-		else
-		{
-			Log.Warning( $"Could not find player '{target}'" );
-		}
-	}
-
-	/// <summary>
 	/// Sets a replicated convar through the host. Only works for admins.
 	/// </summary>
 	public static void SetConVar( string name, bool value ) => ServerSettings.Set( name, value );
