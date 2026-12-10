@@ -56,6 +56,16 @@ internal static partial class ConVarSystem
 			_ => null,
 		};
 
+		// The command's own suggestions for its first argument
+		if ( paramIndex == paramOffset && managed.GetAutoComplete( partialArg, count ) is { Length: > 0 } values )
+		{
+			return values.Select( x =>
+			{
+				var text = x.Command.Contains( ' ' ) ? $"\"{x.Command}\"" : x.Command;
+				return x with { Command = string.IsNullOrEmpty( remainingHint ) ? $"{commandPrefix} {text}" : $"{commandPrefix} {text} {remainingHint}" };
+			} ).ToArray();
+		}
+
 		List<ConCmdAttribute.AutoCompleteResult> results = new();
 
 		if ( suggestions is not null )
