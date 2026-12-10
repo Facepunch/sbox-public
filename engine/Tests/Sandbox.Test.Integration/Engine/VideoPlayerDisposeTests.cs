@@ -32,6 +32,32 @@ public class VideoPlayerDisposeTests
 		Assert.ThrowsException<AggregateException>( () => present.Wait( 10000 ) );
 	}
 
+	// Play replaces the native decoder state that the main thread's Present and the decoder threads use
+	[TestMethod]
+	public void ControlsFromAnotherThreadThrow()
+	{
+		using var player = new VideoPlayer();
+
+		GpuWorkerThreadTests.ThrowsOffTheMainThread( "Play url", () => player.Play( "ftp://example.com/v.webm" ) );
+		GpuWorkerThreadTests.ThrowsOffTheMainThread( "Play file", () => player.Play( FileSystem.Mounted, "missing.webm" ) );
+		GpuWorkerThreadTests.ThrowsOffTheMainThread( "Resume", player.Resume );
+		GpuWorkerThreadTests.ThrowsOffTheMainThread( "Pause", player.Pause );
+		GpuWorkerThreadTests.ThrowsOffTheMainThread( "TogglePause", player.TogglePause );
+		GpuWorkerThreadTests.ThrowsOffTheMainThread( "Seek", () => player.Seek( 1 ) );
+		GpuWorkerThreadTests.ThrowsOffTheMainThread( "Repeat", () => player.Repeat = true );
+		GpuWorkerThreadTests.ThrowsOffTheMainThread( "Muted", () => player.Muted = true );
+		GpuWorkerThreadTests.ThrowsOffTheMainThread( "Spectrum", () => player.Audio.GetSpectrum() );
+	}
+
+	[TestMethod]
+	public void GettersWorkFromAnotherThread()
+	{
+		using var player = new VideoPlayer();
+
+		System.Threading.Tasks.Task.Run( () => _ = player.Duration + player.PlaybackTime + player.Width + player.Height
+			+ (player.IsPaused ? 1 : 0) + (player.HasAudio ? 1 : 0) + (player.Repeat ? 1 : 0) + (player.Muted ? 1 : 0) ).Wait();
+	}
+
 	[TestMethod]
 	public unsafe void DisposeInsideAFrameCallbackWaitsForPresent()
 	{

@@ -37,6 +37,13 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public TextureChangedDelegate OnTextureData { get; set; }
 
+	// Play replaces the decoder state that Present and the decoder threads read
+	CVideoPlayer Owned( [System.Runtime.CompilerServices.CallerMemberName] string member = "" )
+	{
+		ThreadSafe.AssertIsMainThread( member );
+		return native;
+	}
+
 	/// <summary>
 	/// Sets whether the video should loop when it reaches the end.
 	/// </summary>
@@ -45,7 +52,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 		get => native.IsValid && native.GetRepeat();
 		set
 		{
-			if ( native.IsValid ) native.SetRepeat( value );
+			if ( Owned().IsValid ) native.SetRepeat( value );
 		}
 	}
 
@@ -253,7 +260,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 
 		internal ReadOnlySpan<float> GetSpectrum()
 		{
-			if ( !Player.native.IsValid )
+			if ( !Player.Owned().IsValid )
 				return ReadOnlySpan<float>.Empty;
 
 			CUtlVectorFloat spectrumVector = CUtlVectorFloat.Create( 0, 0 );
@@ -270,7 +277,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 
 		internal float GetAmplitude()
 		{
-			return Player.native.IsValid ? Player.native.GetAmplitude() : 0.0f;
+			return Player.Owned().IsValid ? Player.native.GetAmplitude() : 0.0f;
 		}
 	}
 
@@ -279,7 +286,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	internal string GetMeta( string key )
 	{
-		return native.IsValid ? native.GetMetadata( key ) : null;
+		return Owned().IsValid ? native.GetMetadata( key ) : null;
 	}
 
 	public VideoPlayer()
@@ -428,7 +435,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Play( string url )
 	{
-		if ( !native.IsValid || string.IsNullOrWhiteSpace( url ) )
+		if ( !Owned().IsValid || string.IsNullOrWhiteSpace( url ) )
 			return;
 
 		url = url.Trim();
@@ -456,7 +463,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Play( BaseFileSystem filesystem, string path )
 	{
-		if ( !native.IsValid || string.IsNullOrWhiteSpace( path ) )
+		if ( !Owned().IsValid || string.IsNullOrWhiteSpace( path ) )
 			return;
 
 		// if it looks like a url, play it as a url
@@ -483,7 +490,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Resume()
 	{
-		if ( native.IsValid ) native.Resume();
+		if ( Owned().IsValid ) native.Resume();
 	}
 
 	/// <summary>
@@ -491,8 +498,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Stop()
 	{
-		ThreadSafe.AssertIsMainThread();
-		if ( native.IsValid ) native.Stop();
+		if ( Owned().IsValid ) native.Stop();
 	}
 
 	/// <summary>
@@ -500,7 +506,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Pause()
 	{
-		if ( native.IsValid ) native.Pause();
+		if ( Owned().IsValid ) native.Pause();
 	}
 
 	/// <summary>
@@ -508,7 +514,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void TogglePause()
 	{
-		if ( !native.IsValid ) return;
+		if ( !Owned().IsValid ) return;
 
 		if ( IsPaused ) native.Resume();
 		else native.Pause();
@@ -519,7 +525,7 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	/// </summary>
 	public void Seek( float time )
 	{
-		if ( native.IsValid ) native.Seek( time );
+		if ( Owned().IsValid ) native.Seek( time );
 	}
 
 	/// <summary>
@@ -553,12 +559,12 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 		get => native.IsValid && native.IsMuted();
 		set
 		{
-			if ( native.IsValid ) native.SetMuted( value );
+			if ( Owned().IsValid ) native.SetMuted( value );
 		}
 	}
 
 	internal void SetVideoOnly()
 	{
-		if ( native.IsValid ) native.SetVideoOnly();
+		if ( Owned().IsValid ) native.SetVideoOnly();
 	}
 }
