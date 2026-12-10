@@ -1149,14 +1149,19 @@ internal static partial class PassPreprocessor
 		// (this branch is active, some branch of this #if was taken, the enclosing block is active)
 		var stack = new Stack<(bool Active, bool Taken, bool Parent)>();
 		var active = true;
+		// A /* still open: a line that starts in one is text, never a directive, as C takes comments out before directives
+		var comment = false;
 		var all = Split( text );
 		for ( int i = 0; i < all.Length; i++ )
 		{
 			var line = all[i];
 			while ( line.EndsWith( '\\' ) && i + 1 < all.Length ) line = line[..^1] + all[++i];
 
+			var commented = comment;
+			if ( comment || line.Contains( '/' ) ) Code( line, ref comment );
+
 			var trimmed = line.AsSpan().TrimStart();
-			if ( trimmed.IsEmpty || trimmed[0] != '#' )
+			if ( commented || trimmed.IsEmpty || trimmed[0] != '#' )
 			{
 				if ( active && !(directives && CallsEmpty( line, empty )) ) lines.Add( defines.ContainsKey( EntryRenamed ) ? RenameEntries( line, defines ) : line );
 				continue;
@@ -1319,6 +1324,44 @@ internal static partial class PassPreprocessor
 		if ( comment >= 0 ) text = text[..comment];
 		var block = text.IndexOf( "/*" );
 		return block >= 0 ? text[..block] : text;
+	}
+
+	/// <summary>
+	/// A line's code without its comments and strings, appended to <paramref name="code"/> when given, following a block
+	/// comment across lines: <paramref name="comment"/> is whether one is open at the line's start, then at its end.
+	/// </summary>
+	internal static void Code( ReadOnlySpan<char> line, ref bool comment, System.Text.StringBuilder code = null )
+	{
+		for ( int c = 0; c < line.Length; c++ )
+		{
+			if ( comment )
+			{
+				if ( line[c] == '*' && c + 1 < line.Length && line[c + 1] == '/' )
+				{
+					comment = false;
+					c++;
+				}
+
+				continue;
+			}
+
+			if ( line[c] == '/' && c + 1 < line.Length && line[c + 1] == '/' ) break;
+			if ( line[c] == '/' && c + 1 < line.Length && line[c + 1] == '*' )
+			{
+				comment = true;
+				c++;
+				continue;
+			}
+
+			if ( line[c] == '"' )
+			{
+				var close = line[(c + 1)..].IndexOf( '"' );
+				c = close < 0 ? line.Length : c + 1 + close;
+				continue;
+			}
+
+			code?.Append( line[c] );
+		}
 	}
 
 	/// <summary>A directive's word as the string the switch reads, without making one; null for one it doesn't know.</summary>
