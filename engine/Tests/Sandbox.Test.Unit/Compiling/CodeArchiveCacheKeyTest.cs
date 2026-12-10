@@ -61,8 +61,8 @@ public class CodeArchiveCacheKeyTest
 	{
 		static byte[] Emit( int value, int version = 1 )
 		{
-			var tree = CSharpSyntaxTree.ParseText( $"[assembly: System.Reflection.AssemblyVersion( \"{version}.0.0.0\" )] public static class Library {{ public const int Value = {value}; }}" );
-			var compilation = CSharpCompilation.Create( "package.library", [tree], [MetadataReference.CreateFromFile( typeof( object ).Assembly.Location )],
+			var tree = CSharpSyntaxTree.ParseText( $"[assembly: System.Reflection.AssemblyVersion( \"{version}.0.0.0\" )] public static class Dependency {{ public const int Value = {value}; }}" );
+			var compilation = CSharpCompilation.Create( "package.dependency", [tree], [MetadataReference.CreateFromFile( typeof( object ).Assembly.Location )],
 				new CSharpCompilationOptions( OutputKind.DynamicallyLinkedLibrary, deterministic: true ) );
 			using var stream = new MemoryStream();
 			Assert.IsTrue( compilation.Emit( stream ).Success );
@@ -70,9 +70,9 @@ public class CodeArchiveCacheKeyTest
 		}
 
 		var bytes = Emit( 1 );
-		var reference = MetadataReference.CreateFromImage( bytes, filePath: "a/library.dll" );
-		var moved = MetadataReference.CreateFromImage( bytes, filePath: "b/library.dll" );
-		var changed = MetadataReference.CreateFromImage( Emit( 2 ), filePath: "a/library.dll" );
+		var reference = MetadataReference.CreateFromImage( bytes, filePath: "a/dependency.dll" );
+		var moved = MetadataReference.CreateFromImage( bytes, filePath: "b/dependency.dll" );
+		var changed = MetadataReference.CreateFromImage( Emit( 2 ), filePath: "a/dependency.dll" );
 		var key = Key( [1], references: [reference] );
 		Assert.AreEqual( key, Key( [1], references: [moved] ) );
 		Assert.AreNotEqual( key, Key( [1], references: [MetadataReference.CreateFromImage( Emit( 1, version: 2 ) )] ) );

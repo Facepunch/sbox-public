@@ -378,10 +378,14 @@ internal static class Bootstrap
 			}
 
 			// After registration, or the managed half of every quality profile is dropped on the
-			// floor and shadows and post-processing sit at their code defaults.
-			using ( ProfileScope.Open( "RenderSettings.ApplyQualityProfiles" ) )
+			// floor and shadows and post-processing sit at their code defaults. A dedicated server
+			// draws nothing, so it skips them; some of their convars only exist where there's a renderer.
+			if ( !Application.IsDedicatedServer )
 			{
-				Settings.RenderSettings.Instance.ApplyQualityProfiles();
+				using ( ProfileScope.Open( "RenderSettings.ApplyQualityProfiles" ) )
+				{
+					Settings.RenderSettings.Instance.ApplyQualityProfiles();
+				}
 			}
 
 			if ( IToolsDll.Current is not null )

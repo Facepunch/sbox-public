@@ -45,22 +45,6 @@ internal sealed class LocalPackage : Package
 		return Project.Config.GetMetaOrDefault( keyName, defaultValue );
 	}
 
-	internal override IEnumerable<string> EnumerateInstallDependencies()
-	{
-		if ( Project.Config.Type is "game" or "addon" or "mount" )
-		{
-			foreach ( var library in Project.Libraries.Where( x => x.HasCodePath() || x.HasEditorPath() ) )
-			{
-				yield return library.Package.FullIdent;
-			}
-		}
-
-		foreach ( var package in base.EnumerateInstallDependencies() )
-		{
-			yield return package;
-		}
-	}
-
 	/// <summary>
 	/// Read available files from the project's presentation folder, without borrowing cloud metadata.
 	/// </summary>

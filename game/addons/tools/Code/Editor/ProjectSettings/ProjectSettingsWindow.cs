@@ -204,10 +204,6 @@ internal sealed class ProjectSettingsWindow : Window
 		{
 			AddCategoryToList( typeof( ReferencesCategory ), "Project" );
 		}
-		else if ( project.Config.Type == "library" )
-		{
-			AddCategoryToList( typeof( CompilerCategory ), "Compiler" );
-		}
 		else if ( project.Config.Type == "tool" )
 		{
 			AddCategoryToList( typeof( CompilerCategory ), "Compiler" );

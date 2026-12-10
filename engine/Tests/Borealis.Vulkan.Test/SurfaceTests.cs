@@ -2612,7 +2612,7 @@ public class SurfaceTests : GpuTest
 	/// (<c>fx/tint.slangh</c>), one beside it it names plainly, one above it (<c>../tint.slangh</c>, the same file name as the
 	/// first, other symbols) and one elsewhere in the project (<c>shared/common.slangh</c>), and none of the engine's. With its
 	/// loose sources gone and another compiler's identity, the written-out tree compiles, every include finding its own file
-	/// before a mounted library's of the same path; a second run reads that compile from the cache. Its written-out source
+	/// before another content root's of the same path; a second run reads that compile from the cache. Its written-out source
 	/// compiled offline again embeds the same files, and that archive alone compiles after another update.
 	/// </summary>
 	[TestMethod]
@@ -2654,16 +2654,16 @@ public class SurfaceTests : GpuTest
 			CollectionAssert.AreEquivalent( new[] { "shaders/fx/pkg_update_rock.shader", "shaders/fx/tint.slangh", "shaders/fx/glow.slangh", "shaders/tint.slangh", "shared/common.slangh" },
 				embedded.Select( s => s.Name ).ToArray(), "the package's files, each once by its own path, and none of the engine's" );
 
-			// Published compiled alone; a player's engine is newer and mounts the package's content after a library that has a
+			// Published compiled alone; a player's engine is newer and mounts the package's content after another content root with a
 			// header of the same path with something else in it, which mustn't be the one the package's shader gets
 			var alone = Path.Combine( folder, "package", "shaders", "fx" );
 			Directory.CreateDirectory( alone );
 			File.Copy( compiled, Path.Combine( alone, Path.GetFileName( compiled ) ) );
-			var library = Path.Combine( folder, "library" );
-			Directory.CreateDirectory( Path.Combine( library, "shaders", "fx" ) );
-			File.WriteAllText( Path.Combine( library, "shaders", "fx", "tint.slangh" ), "static const float PkgLibrary = 1;\n" );
+			var other = Path.Combine( folder, "other" );
+			Directory.CreateDirectory( Path.Combine( other, "shaders", "fx" ) );
+			File.WriteAllText( Path.Combine( other, "shaders", "fx", "tint.slangh" ), "static const float PkgOther = 1;\n" );
 			lock ( identities ) identities.Remove( bin );
-			SlangCompiler.ContentRoots = [library, Path.Combine( folder, "package" )];
+			SlangCompiler.ContentRoots = [other, Path.Combine( folder, "package" )];
 			var source = SlangOutput.SourceOf( Path.Combine( alone, Path.GetFileName( compiled ) ), Path.Combine( folder, "extracted" ), out var problem );
 			Assert.IsNotNull( source, problem );
 
@@ -2691,7 +2691,7 @@ public class SurfaceTests : GpuTest
 			var elsewhere = Path.Combine( folder, "package2", "shaders", "fx" );
 			Directory.CreateDirectory( elsewhere );
 			File.Copy( second, Path.Combine( elsewhere, "pkg_update_rock.shader_c" ) );
-			SlangCompiler.ContentRoots = [library, Path.Combine( folder, "package2" )];
+			SlangCompiler.ContentRoots = [other, Path.Combine( folder, "package2" )];
 			var third = SlangOutput.SourceOf( Path.Combine( elsewhere, "pkg_update_rock.shader_c" ), Path.Combine( folder, "extracted2" ), out problem );
 			Assert.IsNotNull( third, problem );
 			Assert.AreEqual( "PkgUpdateRock", new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache4" ) }.CompileSurface( third ).Name );

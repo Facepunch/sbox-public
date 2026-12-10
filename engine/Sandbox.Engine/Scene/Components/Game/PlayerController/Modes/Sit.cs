@@ -113,4 +113,9 @@ public interface ISitTarget
 	/// Player wants to leave the chair
 	/// </summary>
 	void AskToLeave( PlayerController controller );
+
+	/// <summary>
+	/// Whether a player seated here can keep their weapons out. The engine doesn't enforce this; games read it when a player sits.
+	/// </summary>
+	bool AllowWeapons => true;
 }

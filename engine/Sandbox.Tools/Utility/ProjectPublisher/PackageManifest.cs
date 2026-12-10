@@ -201,26 +201,12 @@ public partial class ProjectPublisher
 
 			if ( project.HasCodePath() )
 				yield return project.GetCodePath();
-
-			// each library
-			foreach ( var library in LibrarySystem.All )
-			{
-				if ( library.Project.HasCodePath() )
-					yield return library.Project.GetCodePath();
-			}
 		}
 
 		IEnumerable<string> AllAssetPaths( Project project )
 		{
 			if ( project.HasAssetsPath() )
 				yield return project.GetAssetsPath();
-
-			// each library
-			foreach ( var library in LibrarySystem.All )
-			{
-				if ( library.Project.HasAssetsPath() )
-					yield return library.Project.GetAssetsPath();
-			}
 		}
 
 		internal async Task BuildFrom( Asset singleAsset, CancellationToken cancel = default )
@@ -242,25 +228,6 @@ public partial class ProjectPublisher
 
 			if ( Assets.Count == 0 )
 				Errors.Add( "No files found" );
-		}
-
-		public async Task BuildFromSource( Project addon, IProgress progress = null, CancellationToken cancel = default )
-		{
-			IsPreview = false;
-			ClearAssets();
-
-			var rootFolder = addon.RootDirectory.FullName;
-
-			this.progress = progress;
-
-			//
-			// Collect localization files
-			//
-			await IncludeFiles( rootFolder, "*", cancel, true );
-
-			cancel.ThrowIfCancellationRequested();
-
-			this.progress = null;
 		}
 
 		public string ToJson() => JsonSerializer.Serialize( this, new JsonSerializerOptions( JsonSerializerOptions.Default ) { WriteIndented = true } );

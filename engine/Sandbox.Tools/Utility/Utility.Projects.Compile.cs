@@ -41,42 +41,6 @@ public static partial class EditorUtility
 			//Log.Info( $"Code Path: {addon.GetCodePath()}" );
 
 			//
-			// Install any libraries (unless we are a library)
-			//
-			if ( project.Config.Type != "library" )
-			{
-				foreach ( var (library, references) in SortLibrariesForCompilation( Project.Libraries, logOutput ) )
-				{
-					await PackageManager.InstallAsync( new PackageLoadOptions( library.Package.FullIdent, "publish" ) );
-
-					// Compile library
-					{
-						var compileSettings = new Compiler.Configuration();
-						compileSettings.Clean();
-						compileSettings.ReleaseMode = Compiler.ReleaseMode.Release;
-
-						var libCompiler = compileGroup.CreateCompiler( library.Package.CompilerName, library.GetCodePath(), compileSettings );
-						libCompiler.UseAbsoluteSourcePaths = false;
-						libCompiler.GeneratedCode.AppendLine( "global using static Sandbox.Internal.GlobalGameNamespace;" );
-
-						// Required by razor
-						libCompiler.GeneratedCode.AppendLine( "global using Microsoft.AspNetCore.Components;" );
-						libCompiler.GeneratedCode.AppendLine( "global using Microsoft.AspNetCore.Components.Rendering;" );
-
-						foreach ( var reference in references )
-						{
-							libCompiler.AddReference( reference.Package );
-						}
-					}
-
-					// add a reference to it from the main compiler
-					{
-						compiler.AddReference( library.Package );
-					}
-				}
-			}
-
-			//
 			// If we have a parent package, add it as a reference so we can resolve the parent's types.
 			//
 			AddParentPackageReference( project, compiler, logOutput );
@@ -108,8 +72,6 @@ public static partial class EditorUtility
 
 			logOutput?.Invoke( $"Building.." );
 			await compileGroup.BuildAsync();
-
-			PackageManager.UnmountTagged( "publish" );
 
 			logOutput?.Invoke( $"Done.." );
 
@@ -172,57 +134,6 @@ public static partial class EditorUtility
 		public static Compiler ResolveCompiler( Assembly assembly )
 		{
 			return Project.ResolveCompiler( assembly );
-		}
-
-		/// <summary>
-		/// Finds the compilation order for any of the given libraries containing code,
-		/// based on which libraries reference others.
-		/// </summary>
-		private static IReadOnlyList<(Project Project, IReadOnlyList<Project> References)> SortLibrariesForCompilation( IEnumerable<Project> libraries, Action<string> logOutput )
-		{
-			libraries = libraries.Where( x => x.HasCodePath() );
-
-			var identMap = libraries
-				.DistinctBy( x => x.Package.FullIdent )
-				.ToDictionary( x => x.Package.FullIdent, x => x,
-					StringComparer.OrdinalIgnoreCase );
-
-			IReadOnlyList<Project> FindReferences( Project project )
-			{
-				return project.Package.PackageReferences
-					.Select( refName => identMap.TryGetValue( refName, out var reference ) ? reference : null )
-					.Where( x => x is not null )
-					.ToArray();
-			}
-
-			var remaining = identMap.Values
-				.Select( project => (Project: project, References: FindReferences( project )) )
-				.ToList();
-
-			var sorted = new List<(Project Project, IReadOnlyList<Project> References)>();
-			var added = new HashSet<Project>();
-
-			while ( remaining.Any() )
-			{
-				var next = remaining.MinBy(
-					x => x.References.Count( y => !added.Contains( y ) ) );
-
-				var cyclicReferences = next.References
-					.Where( y => !added.Contains( y ) )
-					.ToArray();
-
-				if ( cyclicReferences.Any() )
-				{
-					logOutput?.Invoke( $"Cyclic library dependency: {next.Project.Package.FullIdent}, " +
-						$"{string.Join( ", ", cyclicReferences.Select( x => x.Package.FullIdent ) )}" );
-				}
-
-				sorted.Add( next );
-				remaining.Remove( next );
-				added.Add( next.Project );
-			}
-
-			return sorted;
 		}
 	}
 }

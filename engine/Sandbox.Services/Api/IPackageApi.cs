@@ -164,7 +164,7 @@ public class PackageDllResult
 	public string Status { get; set; }
 
 	/// <summary>
-	/// The package's own assembly and any libraries it bundles, when Compiled
+	/// The package's assembly, when Compiled
 	/// </summary>
 	public PackageDllFile[] Dlls { get; set; }
 	public string Error { get; set; }

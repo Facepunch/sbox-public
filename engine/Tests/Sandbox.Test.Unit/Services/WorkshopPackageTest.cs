@@ -200,7 +200,6 @@ public class WorkshopPackageTest
 	[DataRow( "Addon", 1234, "ORG.GAME#42", true )]
 	[DataRow( "addon", 1234, "https://sbox.game/org/game", true )]
 	[DataRow( "game", 1234, "org.game", false )]
-	[DataRow( "library", 1234, "org.game", false )]
 	[DataRow( "addon", 0, "org.game", false )]
 	[DataRow( "addon", 1234, "org.other", false )]
 	[DataRow( "addon", 1234, "other.game", false )]
@@ -239,14 +238,13 @@ public class WorkshopPackageTest
 	}
 
 	/// <summary>
-	/// The publishing wizard sends addons and games to Steam while retaining the standalone and library exclusions.
+	/// The publishing wizard sends addons and games to Steam while retaining the standalone exclusion.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "addon", false, true )]
 	[DataRow( "game", false, true )]
 	[DataRow( "addon", true, false )]
 	[DataRow( "game", true, false )]
-	[DataRow( "library", false, false )]
 	public void ProjectUsesExpectedPublisher( string type, bool standaloneOnly, bool workshop )
 	{
 		var project = new Project( (string)null )

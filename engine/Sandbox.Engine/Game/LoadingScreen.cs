@@ -198,7 +198,7 @@ public static class LoadingScreen
 	/// cache, all at once, so <see cref="Downloads"/> knows the whole of it before the first byte comes
 	/// down. Ones that aren't packages, or are local, are skipped. With <paramref name="withReferences"/>,
 	/// everything they reference too, and everything that references - what installing them pulls in
-	/// (a game's libraries and the cloud assets it uses), less anything already installed. Package info
+	/// (the cloud assets a game uses), less anything already installed. Package info
 	/// and manifests only; nothing's downloaded. Waits at most <see cref="ReserveWait"/>.
 	/// </summary>
 	internal static async Task ReserveDownloads( IEnumerable<string> idents, System.Threading.CancellationToken token = default, bool withReferences = false )

@@ -219,7 +219,6 @@ public class ShaderUpgradeTests
 			Write( "Assets/shaders/fx/glow.shader", Vfx );
 			Write( "Assets/shaders/rock.shader", Surface );
 			Write( "Assets/shaders/old.shader.legacy", Vfx );
-			Write( "Libraries/someone.lib/shaders/lib.shader", Vfx );
 			Write( ".sbox/cloud/package/shaders/cloud.shader", Vfx );
 			Write( "Code/bin/copy.shader", Vfx );
 

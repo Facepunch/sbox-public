@@ -29,7 +29,7 @@ public partial class Project
 	int lastCompilerHash;
 
 	// anything that means we need to re-create the compiler and recompile should be here
-	int CompilerHash => HashCode.Combine( Active, Current == this, Json.SerializeAsObject( Config.GetCompileSettings() ).ToJsonString(), Config.IsStandaloneOnly, Config.Org, Config.Ident, Config.Type, string.Join( ";", PackageReferences().Concat( EditorPackageReferences() ).Select( x => x.FullIdent ) ) );
+	int CompilerHash => HashCode.Combine( Active, Current == this, Json.SerializeAsObject( Config.GetCompileSettings() ).ToJsonString(), Config.IsStandaloneOnly, Config.Org, Config.Ident, Config.Type );
 
 	/// <summary>
 	/// Set by tools that only build runtime code.
@@ -56,7 +56,7 @@ public partial class Project
 		if ( HasCodePath() )
 		{
 			var compilerSettings = Config.GetCompileSettings();
-			if ( IsRetailGameClient && Config.Type is ("game" or "menu" or "library" or "addon" or "mount") )
+			if ( IsRetailGameClient && Config.Type is ("game" or "menu" or "addon" or "mount") )
 				compilerSettings.ReleaseMode = Compiler.ReleaseMode.Release;
 
 			if ( Config.Type == "tool" )
@@ -135,11 +135,6 @@ public partial class Project
 			Compiler.GeneratedCode.AppendLine( $"[assembly: global::System.Reflection.AssemblyMetadata( \"EngineVersion\", {Engine.Protocol.Api.ToString().QuoteSafe()} )]" );
 			Compiler.GeneratedCode.AppendLine( $"[assembly: global::System.Reflection.AssemblyMetadata( \"EngineMinorVersion\", {1.ToString().QuoteSafe()} )]" );
 
-			foreach ( var reference in PackageReferences() )
-			{
-				Compiler.AddReference( reference );
-			}
-
 			foreach ( var reference in compilerSettings.DistinctAssemblyReferences )
 			{
 				Compiler.AddReference( reference );
@@ -178,37 +173,12 @@ public partial class Project
 		{
 			// update editor compiler if we're running in the editor
 
-			if ( Config.Type is "game" or "menu" or "library" or "addon" or "mount" )
+			if ( Config.Type is "game" or "menu" or "addon" or "mount" )
 			{
 				UpdateEditorCompiler();
 			}
 		}
 
-	}
-
-	IEnumerable<Package> PackageReferences()
-	{
-		if ( Config.Type is "game" or "addon" or "mount" )
-		{
-			foreach ( var library in Project.Libraries.Where( x => x.HasCodePath() ) )
-			{
-				yield return library.Package;
-			}
-		}
-	}
-
-	/// <summary>
-	/// Libraries whose editor code the editor compiler references.
-	/// </summary>
-	IEnumerable<Package> EditorPackageReferences()
-	{
-		if ( Config.Type is "game" or "addon" or "mount" )
-		{
-			foreach ( var library in Project.Libraries.Where( x => x.HasEditorPath() ) )
-			{
-				yield return library.Package;
-			}
-		}
 	}
 
 	/// <summary>
@@ -267,16 +237,6 @@ public partial class Project
 
 		EditorCompiler.GeneratedCode.AppendLine( $"global using static Sandbox.Internal.GlobalToolsNamespace;" );
 		EditorCompiler.GeneratedCode.AppendLine( $"global using static Sandbox.Internal.GlobalGameNamespace;" );
-
-		foreach ( var reference in PackageReferences() )
-		{
-			EditorCompiler.AddReference( reference );
-		}
-
-		foreach ( var reference in EditorPackageReferences() )
-		{
-			EditorCompiler.AddEditorReference( reference );
-		}
 
 		EditorCompiler.AddReference( "package.local.actiongraph" );
 		EditorCompiler.AddReference( "package.local.shadergraph" );

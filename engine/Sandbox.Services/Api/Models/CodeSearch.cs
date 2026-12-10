@@ -37,7 +37,7 @@ public class CodeSearchFile
 	public string FileName { get; set; }
 
 	/// <summary>
-	/// The package's type name, e.g. "game" or "library".
+	/// The package's type name, e.g. "game" or "tool".
 	/// </summary>
 	public string PackageType { get; set; }
 

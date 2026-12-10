@@ -10968,7 +10968,7 @@
                           {
                             "_class": "StateLayerDataNode",
                             "LayerWeight": {
-                              "Identifier": "8af95aa7-c751-439a-a7db-2f020cde19b9",
+                              "Identifier": "d24d089c-945a-4c1b-8078-b11fa88247c6",
                               "Output": "Result"
                             },
                             "RootMotionWeight": {
@@ -10980,7 +10980,7 @@
                               "Output": null
                             },
                             "Identifier": "aaf53554-6cc0-4240-8fee-6d4fe65fb28e",
-                            "Position": "960,0",
+                            "Position": "1280,0",
                             "HandleOffsets": {}
                           },
                           {
@@ -11021,8 +11021,8 @@
                             },
                             "TrueValue": 1,
                             "FalseValue": 0,
-                            "EaseTime": 0,
-                            "Easing": "Linear",
+                            "EaseTime": 0.2,
+                            "Easing": "InOutCubic",
                             "Identifier": "7f4a31ee-da41-4c6b-b176-ab407e3b0813",
                             "Position": "320,130",
                             "HandleOffsets": {}
@@ -11050,6 +11050,60 @@
                             "Value": 0,
                             "Identifier": "39e9c60c-ebdd-4b32-abd4-f1d9011032c0",
                             "Position": "0,260",
+                            "HandleOffsets": {}
+                          },
+                          {
+                            "_class": "FloatParameterNode",
+                            "ParameterIdentifier": "1cdad70f-f46e-47e6-acec-9fd9cc966061",
+                            "ParameterName": "wish_groundspeed",
+                            "Identifier": "c67b07e8-43bf-43ff-9377-67a1ee993af0",
+                            "Position": "0,390",
+                            "HandleOffsets": {}
+                          },
+                          {
+                            "_class": "FloatSpringNode",
+                            "Value": {
+                              "Identifier": "c67b07e8-43bf-43ff-9377-67a1ee993af0",
+                              "Output": "Value"
+                            },
+                            "Hertz": 3.1830988,
+                            "DampingRatio": 1,
+                            "UseStartValue": false,
+                            "StartValue": 0,
+                            "Identifier": "a9232636-fe1b-4e1c-9832-7adcc21c2696",
+                            "Position": "320,390",
+                            "HandleOffsets": {}
+                          },
+                          {
+                            "_class": "FloatRemapNode",
+                            "Value": {
+                              "Identifier": "a9232636-fe1b-4e1c-9832-7adcc21c2696",
+                              "Output": "Result"
+                            },
+                            "InputMin": 0,
+                            "InputMax": 100,
+                            "OutputMin": 0.3,
+                            "OutputMax": 1,
+                            "Identifier": "adc4d98c-e38c-460d-a1d4-1a8ece94bad0",
+                            "Position": "640,390",
+                            "HandleOffsets": {}
+                          },
+                          {
+                            "_class": "FloatMathNode",
+                            "A": {
+                              "Identifier": "8af95aa7-c751-439a-a7db-2f020cde19b9",
+                              "Output": "Result"
+                            },
+                            "B": {
+                              "Identifier": "adc4d98c-e38c-460d-a1d4-1a8ece94bad0",
+                              "Output": "Result"
+                            },
+                            "Operator": "Multiply",
+                            "ValueB": 0,
+                            "AbsoluteResult": false,
+                            "NegateResult": false,
+                            "Identifier": "d24d089c-945a-4c1b-8078-b11fa88247c6",
+                            "Position": "960,0",
                             "HandleOffsets": {}
                           }
                         ],
@@ -24655,8 +24709,8 @@
                             },
                             "TrueValue": 1,
                             "FalseValue": 0,
-                            "EaseTime": 0,
-                            "Easing": "Linear",
+                            "EaseTime": 0.2,
+                            "Easing": "InOutCubic",
                             "Identifier": "5d4d3fdb-7514-480f-8fa9-f51fe2fe79bb",
                             "Position": "320,0",
                             "HandleOffsets": {}
@@ -26911,17 +26965,10 @@
                               },
                               {
                                 "Name": "Exit",
-                                "IsExitState": false,
+                                "IsExitState": true,
                                 "Type": "BlendTree",
                                 "Events": [],
-                                "TimedEvents": [
-                                  {
-                                    "Id": "elapsed_0.25",
-                                    "Type": "TimeElapsed",
-                                    "Operator": "GreaterThanEqual",
-                                    "Time": 0.25
-                                  }
-                                ],
+                                "TimedEvents": [],
                                 "UseActualElapsedTimeInStateForTimedEvents": true,
                                 "TransitionOrder": [],
                                 "Position": "800,0",
@@ -26954,8 +27001,8 @@
                                       },
                                       "TrueValue": 1,
                                       "FalseValue": 0,
-                                      "EaseTime": 0,
-                                      "Easing": "Linear",
+                                      "EaseTime": 0.2,
+                                      "Easing": "InOutCubic",
                                       "Identifier": "77163b9c-d39e-4923-880b-a0b1a860b1ed",
                                       "Position": "320,0",
                                       "HandleOffsets": {}
@@ -27150,9 +27197,74 @@
                                       "HandleOffsets": {}
                                     },
                                     {
+                                      "_class": "StateCompletedConditionNode",
+                                      "AtClipEnd": false,
+                                      "Identifier": "005e1f1c-e459-4866-a65f-7390b7fcc8de",
+                                      "Position": "0,260",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "BoolParameterNode",
+                                      "ParameterIdentifier": "f05e1f07-aa02-456d-87bf-9c302e9adbee",
+                                      "ParameterName": "b_grounded",
+                                      "Identifier": "1b943cfc-9949-48e2-9e45-10a74cd34b81",
+                                      "Position": "0,130",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "NotNode",
+                                      "Value": {
+                                        "Identifier": "1b943cfc-9949-48e2-9e45-10a74cd34b81",
+                                        "Output": "Value"
+                                      },
+                                      "Identifier": "300f062a-b510-45b7-8a82-32d39dd53a32",
+                                      "Position": "320,130",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "AndNode",
+                                      "Conditions": [
+                                        {
+                                          "Input": {
+                                            "Identifier": "e8868659-5268-4b74-8921-7bdb0d2275ec",
+                                            "Output": "Result"
+                                          }
+                                        },
+                                        {
+                                          "Input": {
+                                            "Identifier": "1b943cfc-9949-48e2-9e45-10a74cd34b81",
+                                            "Output": "Value"
+                                          }
+                                        }
+                                      ],
+                                      "Identifier": "306a298c-2a3c-4b44-ba01-6702d2792f82",
+                                      "Position": "640,0",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "AndNode",
+                                      "Conditions": [
+                                        {
+                                          "Input": {
+                                            "Identifier": "005e1f1c-e459-4866-a65f-7390b7fcc8de",
+                                            "Output": "Result"
+                                          }
+                                        },
+                                        {
+                                          "Input": {
+                                            "Identifier": "300f062a-b510-45b7-8a82-32d39dd53a32",
+                                            "Output": "Result"
+                                          }
+                                        }
+                                      ],
+                                      "Identifier": "052c2bc0-0516-4a3e-ad93-f8e7902a9516",
+                                      "Position": "640,260",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
                                       "_class": "TransitionNode",
                                       "Condition": {
-                                        "Identifier": "e8868659-5268-4b74-8921-7bdb0d2275ec",
+                                        "Identifier": "306a298c-2a3c-4b44-ba01-6702d2792f82",
                                         "Output": "Result"
                                       },
                                       "DurationOverride": {
@@ -27181,7 +27293,42 @@
                                       "CanBeForced": true,
                                       "BoneMaskBlendInTimePercentage": 0.33,
                                       "Identifier": "0415e1a9-af0b-4ba0-886e-48cb415159ea",
-                                      "Position": "320,0",
+                                      "Position": "960,0",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "TransitionNode",
+                                      "Condition": {
+                                        "Identifier": "052c2bc0-0516-4a3e-ad93-f8e7902a9516",
+                                        "Output": "Result"
+                                      },
+                                      "DurationOverride": {
+                                        "Identifier": null,
+                                        "Output": null
+                                      },
+                                      "TimeOffsetOverride": {
+                                        "Identifier": null,
+                                        "Output": null
+                                      },
+                                      "StartBoneMask": {
+                                        "Identifier": null,
+                                        "Output": null
+                                      },
+                                      "TargetSyncID": {
+                                        "Identifier": null,
+                                        "Output": null
+                                      },
+                                      "TransitionName": "Enter to Sliding (airborne)",
+                                      "Duration": 0.7,
+                                      "TimeMatch": "None",
+                                      "TimeOffset": 0,
+                                      "BlendWeightEasing": "InOutCubic",
+                                      "RootMotionBlend": "Blend",
+                                      "ClampDurationToSource": false,
+                                      "CanBeForced": true,
+                                      "BoneMaskBlendInTimePercentage": 0.33,
+                                      "Identifier": "7d86f6e3-7968-438b-9b09-0d7679efc052",
+                                      "Position": "960,260",
                                       "HandleOffsets": {}
                                     }
                                   ],
@@ -27227,9 +27374,67 @@
                                       "HandleOffsets": {}
                                     },
                                     {
+                                      "_class": "BoolParameterNode",
+                                      "ParameterIdentifier": "f05e1f07-aa02-456d-87bf-9c302e9adbee",
+                                      "ParameterName": "b_grounded",
+                                      "Identifier": "a146ce8a-02ad-4469-b82d-31efbd30d378",
+                                      "Position": "0,260",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "NotNode",
+                                      "Value": {
+                                        "Identifier": "a146ce8a-02ad-4469-b82d-31efbd30d378",
+                                        "Output": "Value"
+                                      },
+                                      "Identifier": "937a7734-4556-47f7-8763-498794f24bb9",
+                                      "Position": "320,260",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "AndNode",
+                                      "Conditions": [
+                                        {
+                                          "Input": {
+                                            "Identifier": "3db8f69e-090c-4d2e-9ee5-2e4b93fe5cff",
+                                            "Output": "Result"
+                                          }
+                                        },
+                                        {
+                                          "Input": {
+                                            "Identifier": "a146ce8a-02ad-4469-b82d-31efbd30d378",
+                                            "Output": "Value"
+                                          }
+                                        }
+                                      ],
+                                      "Identifier": "363777c6-3d38-4ead-aded-6fdec5d3cb87",
+                                      "Position": "960,0",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "AndNode",
+                                      "Conditions": [
+                                        {
+                                          "Input": {
+                                            "Identifier": "3db8f69e-090c-4d2e-9ee5-2e4b93fe5cff",
+                                            "Output": "Result"
+                                          }
+                                        },
+                                        {
+                                          "Input": {
+                                            "Identifier": "937a7734-4556-47f7-8763-498794f24bb9",
+                                            "Output": "Result"
+                                          }
+                                        }
+                                      ],
+                                      "Identifier": "9c65e122-1a41-4814-854e-92b3076378cd",
+                                      "Position": "960,260",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
                                       "_class": "TransitionNode",
                                       "Condition": {
-                                        "Identifier": "3db8f69e-090c-4d2e-9ee5-2e4b93fe5cff",
+                                        "Identifier": "363777c6-3d38-4ead-aded-6fdec5d3cb87",
                                         "Output": "Result"
                                       },
                                       "DurationOverride": {
@@ -27248,17 +27453,52 @@
                                         "Identifier": null,
                                         "Output": null
                                       },
-                                      "TransitionName": "Sliding to Exit",
-                                      "Duration": 0.2,
-                                      "TimeMatch": "None",
-                                      "TimeOffset": 0,
+                                      "TransitionName": "Sliding to Exit (grounded)",
+                                      "Duration": 0.25,
+                                      "TimeMatch": "OffsetTimeInSeconds",
+                                      "TimeOffset": 0.065,
                                       "BlendWeightEasing": "InOutCubic",
                                       "RootMotionBlend": "Blend",
                                       "ClampDurationToSource": false,
                                       "CanBeForced": true,
                                       "BoneMaskBlendInTimePercentage": 0.33,
                                       "Identifier": "2732f505-7242-412b-b041-99a167eeb949",
-                                      "Position": "960,0",
+                                      "Position": "1280,0",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "TransitionNode",
+                                      "Condition": {
+                                        "Identifier": "9c65e122-1a41-4814-854e-92b3076378cd",
+                                        "Output": "Result"
+                                      },
+                                      "DurationOverride": {
+                                        "Identifier": null,
+                                        "Output": null
+                                      },
+                                      "TimeOffsetOverride": {
+                                        "Identifier": null,
+                                        "Output": null
+                                      },
+                                      "StartBoneMask": {
+                                        "Identifier": null,
+                                        "Output": null
+                                      },
+                                      "TargetSyncID": {
+                                        "Identifier": null,
+                                        "Output": null
+                                      },
+                                      "TransitionName": "Sliding to Exit (airborne)",
+                                      "Duration": 0.3,
+                                      "TimeMatch": "OffsetTimeInSeconds",
+                                      "TimeOffset": 0.15,
+                                      "BlendWeightEasing": "InOutCubic",
+                                      "RootMotionBlend": "Blend",
+                                      "ClampDurationToSource": false,
+                                      "CanBeForced": true,
+                                      "BoneMaskBlendInTimePercentage": 0.33,
+                                      "Identifier": "15a98f28-c6dc-42da-a3fc-ee6da0efbdf7",
+                                      "Position": "1280,260",
                                       "HandleOffsets": {}
                                     }
                                   ],
@@ -27294,44 +27534,9 @@
                                       "HandleOffsets": {}
                                     },
                                     {
-                                      "_class": "GraphEventConditionNode",
-                                      "Operator": "Or",
-                                      "LimitSearchToSourceState": true,
-                                      "IgnoreInactiveBranchEvents": false,
-                                      "Conditions": [
-                                        {
-                                          "EventId": "elapsed_0.25",
-                                          "Type": "Any"
-                                        }
-                                      ],
-                                      "Identifier": "f9d9692f-f068-4963-9e33-4884ff127f97",
-                                      "Position": "0,130",
-                                      "HandleOffsets": {}
-                                    },
-                                    {
-                                      "_class": "AndNode",
-                                      "Conditions": [
-                                        {
-                                          "Input": {
-                                            "Identifier": "794e3791-0cfa-4f85-9fe0-c85abecb05bd",
-                                            "Output": "Result"
-                                          }
-                                        },
-                                        {
-                                          "Input": {
-                                            "Identifier": "f9d9692f-f068-4963-9e33-4884ff127f97",
-                                            "Output": "Result"
-                                          }
-                                        }
-                                      ],
-                                      "Identifier": "3718a32d-27b7-48bf-846e-4bd517b0a9d6",
-                                      "Position": "640,0",
-                                      "HandleOffsets": {}
-                                    },
-                                    {
                                       "_class": "TransitionNode",
                                       "Condition": {
-                                        "Identifier": "3718a32d-27b7-48bf-846e-4bd517b0a9d6",
+                                        "Identifier": "794e3791-0cfa-4f85-9fe0-c85abecb05bd",
                                         "Output": "Result"
                                       },
                                       "DurationOverride": {
@@ -46775,7 +46980,7 @@
                                     {
                                       "_class": "StateLayerDataNode",
                                       "LayerWeight": {
-                                        "Identifier": "e2fd2862-8fe7-4bdb-9ef7-10a74d8969e3",
+                                        "Identifier": "41c85f00-36cc-4611-b449-2633e77b40e2",
                                         "Output": "Result"
                                       },
                                       "RootMotionWeight": {
@@ -46787,7 +46992,7 @@
                                         "Output": "Mask"
                                       },
                                       "Identifier": "389f799d-d880-4914-9c96-b82933258030",
-                                      "Position": "960,0",
+                                      "Position": "1280,0",
                                       "HandleOffsets": {}
                                     },
                                     {
@@ -46828,8 +47033,8 @@
                                       },
                                       "TrueValue": 1,
                                       "FalseValue": 0,
-                                      "EaseTime": 0,
-                                      "Easing": "Linear",
+                                      "EaseTime": 0.2,
+                                      "Easing": "InOutCubic",
                                       "Identifier": "6cf379ea-6bf8-4681-b098-4be417c0c3a8",
                                       "Position": "320,130",
                                       "HandleOffsets": {}
@@ -46869,6 +47074,60 @@
                                       "Overrides": [],
                                       "Identifier": "2d0a378f-f0ad-43db-bc22-1413d67587fc",
                                       "Position": "0,390",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatParameterNode",
+                                      "ParameterIdentifier": "1cdad70f-f46e-47e6-acec-9fd9cc966061",
+                                      "ParameterName": "wish_groundspeed",
+                                      "Identifier": "1280cc21-8d25-4098-8f82-f38f707edba6",
+                                      "Position": "0,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatSpringNode",
+                                      "Value": {
+                                        "Identifier": "1280cc21-8d25-4098-8f82-f38f707edba6",
+                                        "Output": "Value"
+                                      },
+                                      "Hertz": 3.1830988,
+                                      "DampingRatio": 1,
+                                      "UseStartValue": false,
+                                      "StartValue": 0,
+                                      "Identifier": "d40ee053-7959-4af5-9a64-53cc80805c83",
+                                      "Position": "320,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatRemapNode",
+                                      "Value": {
+                                        "Identifier": "d40ee053-7959-4af5-9a64-53cc80805c83",
+                                        "Output": "Result"
+                                      },
+                                      "InputMin": 0,
+                                      "InputMax": 100,
+                                      "OutputMin": 0.3,
+                                      "OutputMax": 1,
+                                      "Identifier": "984843fc-61f4-4891-a0b2-78d19381cc4c",
+                                      "Position": "640,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatMathNode",
+                                      "A": {
+                                        "Identifier": "e2fd2862-8fe7-4bdb-9ef7-10a74d8969e3",
+                                        "Output": "Result"
+                                      },
+                                      "B": {
+                                        "Identifier": "984843fc-61f4-4891-a0b2-78d19381cc4c",
+                                        "Output": "Result"
+                                      },
+                                      "Operator": "Multiply",
+                                      "ValueB": 0,
+                                      "AbsoluteResult": false,
+                                      "NegateResult": false,
+                                      "Identifier": "41c85f00-36cc-4611-b449-2633e77b40e2",
+                                      "Position": "960,0",
                                       "HandleOffsets": {}
                                     }
                                   ],
@@ -49972,7 +50231,7 @@
                                     {
                                       "_class": "StateLayerDataNode",
                                       "LayerWeight": {
-                                        "Identifier": "4fb103e3-164e-4732-8480-b8c4d8947f60",
+                                        "Identifier": "0d4b46f5-2157-4eb5-925d-fe619cd3e0f2",
                                         "Output": "Result"
                                       },
                                       "RootMotionWeight": {
@@ -49984,7 +50243,7 @@
                                         "Output": "Mask"
                                       },
                                       "Identifier": "61bc8f1c-89b6-42cc-b2d9-fc5e6b35f3c8",
-                                      "Position": "960,0",
+                                      "Position": "1280,0",
                                       "HandleOffsets": {}
                                     },
                                     {
@@ -50025,8 +50284,8 @@
                                       },
                                       "TrueValue": 1,
                                       "FalseValue": 0,
-                                      "EaseTime": 0,
-                                      "Easing": "Linear",
+                                      "EaseTime": 0.2,
+                                      "Easing": "InOutCubic",
                                       "Identifier": "2e35252b-ff6d-4997-b67c-57d122edc64f",
                                       "Position": "320,130",
                                       "HandleOffsets": {}
@@ -50066,6 +50325,60 @@
                                       "Overrides": [],
                                       "Identifier": "c58fb7a4-dda0-4188-a5a6-d041b728951a",
                                       "Position": "0,390",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatParameterNode",
+                                      "ParameterIdentifier": "1cdad70f-f46e-47e6-acec-9fd9cc966061",
+                                      "ParameterName": "wish_groundspeed",
+                                      "Identifier": "efe722bb-1ee1-46d1-9e5c-c791dbf82667",
+                                      "Position": "0,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatSpringNode",
+                                      "Value": {
+                                        "Identifier": "efe722bb-1ee1-46d1-9e5c-c791dbf82667",
+                                        "Output": "Value"
+                                      },
+                                      "Hertz": 3.1830988,
+                                      "DampingRatio": 1,
+                                      "UseStartValue": false,
+                                      "StartValue": 0,
+                                      "Identifier": "5235db65-4a2b-4aea-8ec8-3009f25c03ad",
+                                      "Position": "320,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatRemapNode",
+                                      "Value": {
+                                        "Identifier": "5235db65-4a2b-4aea-8ec8-3009f25c03ad",
+                                        "Output": "Result"
+                                      },
+                                      "InputMin": 0,
+                                      "InputMax": 100,
+                                      "OutputMin": 0.3,
+                                      "OutputMax": 1,
+                                      "Identifier": "81553bc7-1293-4c5d-9e24-be72383858de",
+                                      "Position": "640,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatMathNode",
+                                      "A": {
+                                        "Identifier": "4fb103e3-164e-4732-8480-b8c4d8947f60",
+                                        "Output": "Result"
+                                      },
+                                      "B": {
+                                        "Identifier": "81553bc7-1293-4c5d-9e24-be72383858de",
+                                        "Output": "Result"
+                                      },
+                                      "Operator": "Multiply",
+                                      "ValueB": 0,
+                                      "AbsoluteResult": false,
+                                      "NegateResult": false,
+                                      "Identifier": "0d4b46f5-2157-4eb5-925d-fe619cd3e0f2",
+                                      "Position": "960,0",
                                       "HandleOffsets": {}
                                     }
                                   ],
@@ -52016,7 +52329,7 @@
                                     {
                                       "_class": "StateLayerDataNode",
                                       "LayerWeight": {
-                                        "Identifier": "bdc1b7bb-545f-45da-8dd6-a9a8bf745eee",
+                                        "Identifier": "c02e8267-5bad-4052-99fa-1f578d091b4b",
                                         "Output": "Result"
                                       },
                                       "RootMotionWeight": {
@@ -52028,7 +52341,7 @@
                                         "Output": "Mask"
                                       },
                                       "Identifier": "d377922d-d748-4351-98c6-e2dd7b76d863",
-                                      "Position": "960,0",
+                                      "Position": "1280,0",
                                       "HandleOffsets": {}
                                     },
                                     {
@@ -52069,8 +52382,8 @@
                                       },
                                       "TrueValue": 1,
                                       "FalseValue": 0,
-                                      "EaseTime": 0,
-                                      "Easing": "Linear",
+                                      "EaseTime": 0.2,
+                                      "Easing": "InOutCubic",
                                       "Identifier": "7c71d084-432f-493d-b22e-f218f0639e70",
                                       "Position": "320,130",
                                       "HandleOffsets": {}
@@ -52110,6 +52423,60 @@
                                       "Overrides": [],
                                       "Identifier": "7ca1c7b1-8884-416a-a8db-cd1dadbbe49f",
                                       "Position": "0,390",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatParameterNode",
+                                      "ParameterIdentifier": "1cdad70f-f46e-47e6-acec-9fd9cc966061",
+                                      "ParameterName": "wish_groundspeed",
+                                      "Identifier": "ab258a0c-4e58-48bb-b284-3635b604d8f5",
+                                      "Position": "0,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatSpringNode",
+                                      "Value": {
+                                        "Identifier": "ab258a0c-4e58-48bb-b284-3635b604d8f5",
+                                        "Output": "Value"
+                                      },
+                                      "Hertz": 3.1830988,
+                                      "DampingRatio": 1,
+                                      "UseStartValue": false,
+                                      "StartValue": 0,
+                                      "Identifier": "93e3c71b-7e94-4d86-aaf4-aaa7ac9d0bb8",
+                                      "Position": "320,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatRemapNode",
+                                      "Value": {
+                                        "Identifier": "93e3c71b-7e94-4d86-aaf4-aaa7ac9d0bb8",
+                                        "Output": "Result"
+                                      },
+                                      "InputMin": 0,
+                                      "InputMax": 100,
+                                      "OutputMin": 0.3,
+                                      "OutputMax": 1,
+                                      "Identifier": "24e768bf-a56e-4f69-aa5d-00835ac7214f",
+                                      "Position": "640,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatMathNode",
+                                      "A": {
+                                        "Identifier": "bdc1b7bb-545f-45da-8dd6-a9a8bf745eee",
+                                        "Output": "Result"
+                                      },
+                                      "B": {
+                                        "Identifier": "24e768bf-a56e-4f69-aa5d-00835ac7214f",
+                                        "Output": "Result"
+                                      },
+                                      "Operator": "Multiply",
+                                      "ValueB": 0,
+                                      "AbsoluteResult": false,
+                                      "NegateResult": false,
+                                      "Identifier": "c02e8267-5bad-4052-99fa-1f578d091b4b",
+                                      "Position": "960,0",
                                       "HandleOffsets": {}
                                     }
                                   ],
@@ -52360,7 +52727,7 @@
                                           "Id": "a5019239-87d6-483c-93bb-8711e59f5aff",
                                           "Path": "models/citizen_human/animations/clips/melee_weapons_2h_attack_01.anim"
                                         },
-                                        "SpeedMultiplier": 1,
+                                        "SpeedMultiplier": 2,
                                         "StartSyncEventOffset": 0
                                       },
                                       "Overrides": [],
@@ -52557,7 +52924,7 @@
                                           "Id": "a5019239-87d6-483c-93bb-8711e59f5aff",
                                           "Path": "models/citizen_human/animations/clips/melee_weapons_2h_attack_01.anim"
                                         },
-                                        "SpeedMultiplier": 1,
+                                        "SpeedMultiplier": 2,
                                         "StartSyncEventOffset": 0
                                       },
                                       "Overrides": [],
@@ -55407,7 +55774,7 @@
                                     {
                                       "_class": "StateLayerDataNode",
                                       "LayerWeight": {
-                                        "Identifier": "f0449fff-0a4f-473c-a086-e37533c83f26",
+                                        "Identifier": "39fce69e-516e-492f-a532-0111ae7fdc41",
                                         "Output": "Result"
                                       },
                                       "RootMotionWeight": {
@@ -55419,7 +55786,7 @@
                                         "Output": "Mask"
                                       },
                                       "Identifier": "e183983c-a3e4-480a-85c2-2ea2d61f7119",
-                                      "Position": "960,0",
+                                      "Position": "1280,0",
                                       "HandleOffsets": {}
                                     },
                                     {
@@ -55460,8 +55827,8 @@
                                       },
                                       "TrueValue": 1,
                                       "FalseValue": 0,
-                                      "EaseTime": 0,
-                                      "Easing": "Linear",
+                                      "EaseTime": 0.2,
+                                      "Easing": "InOutCubic",
                                       "Identifier": "2eff6733-2ff3-4c5e-bc15-a1d42892ca7d",
                                       "Position": "320,130",
                                       "HandleOffsets": {}
@@ -55501,6 +55868,60 @@
                                       "Overrides": [],
                                       "Identifier": "90d3b933-746b-4a45-a560-c19ed7da4a10",
                                       "Position": "0,390",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatParameterNode",
+                                      "ParameterIdentifier": "1cdad70f-f46e-47e6-acec-9fd9cc966061",
+                                      "ParameterName": "wish_groundspeed",
+                                      "Identifier": "027bfd8e-faa2-4954-9833-d60f93308651",
+                                      "Position": "0,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatSpringNode",
+                                      "Value": {
+                                        "Identifier": "027bfd8e-faa2-4954-9833-d60f93308651",
+                                        "Output": "Value"
+                                      },
+                                      "Hertz": 3.1830988,
+                                      "DampingRatio": 1,
+                                      "UseStartValue": false,
+                                      "StartValue": 0,
+                                      "Identifier": "130f93e7-9c6d-4280-b7ee-f44d29ea80a1",
+                                      "Position": "320,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatRemapNode",
+                                      "Value": {
+                                        "Identifier": "130f93e7-9c6d-4280-b7ee-f44d29ea80a1",
+                                        "Output": "Result"
+                                      },
+                                      "InputMin": 0,
+                                      "InputMax": 100,
+                                      "OutputMin": 0.3,
+                                      "OutputMax": 1,
+                                      "Identifier": "9d2431bc-c006-48f0-95e2-07f9d853601d",
+                                      "Position": "640,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatMathNode",
+                                      "A": {
+                                        "Identifier": "f0449fff-0a4f-473c-a086-e37533c83f26",
+                                        "Output": "Result"
+                                      },
+                                      "B": {
+                                        "Identifier": "9d2431bc-c006-48f0-95e2-07f9d853601d",
+                                        "Output": "Result"
+                                      },
+                                      "Operator": "Multiply",
+                                      "ValueB": 0,
+                                      "AbsoluteResult": false,
+                                      "NegateResult": false,
+                                      "Identifier": "39fce69e-516e-492f-a532-0111ae7fdc41",
+                                      "Position": "960,0",
                                       "HandleOffsets": {}
                                     }
                                   ],
@@ -57479,7 +57900,7 @@
                                     {
                                       "_class": "StateLayerDataNode",
                                       "LayerWeight": {
-                                        "Identifier": "67346fb8-588b-485c-b19a-e35ab5a81083",
+                                        "Identifier": "0643a7bb-cc89-49eb-89d7-0b05372bd58a",
                                         "Output": "Result"
                                       },
                                       "RootMotionWeight": {
@@ -57491,7 +57912,7 @@
                                         "Output": "Mask"
                                       },
                                       "Identifier": "a403f431-4564-418b-9421-5b11d2b76c0b",
-                                      "Position": "960,0",
+                                      "Position": "1280,0",
                                       "HandleOffsets": {}
                                     },
                                     {
@@ -57532,8 +57953,8 @@
                                       },
                                       "TrueValue": 1,
                                       "FalseValue": 0,
-                                      "EaseTime": 0,
-                                      "Easing": "Linear",
+                                      "EaseTime": 0.2,
+                                      "Easing": "InOutCubic",
                                       "Identifier": "b2c5d1c3-6d59-4f5c-831c-ee558dc5711a",
                                       "Position": "320,130",
                                       "HandleOffsets": {}
@@ -57573,6 +57994,60 @@
                                       "Overrides": [],
                                       "Identifier": "58e43eb1-d190-4599-8d1a-4ec98e48183f",
                                       "Position": "0,390",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatParameterNode",
+                                      "ParameterIdentifier": "1cdad70f-f46e-47e6-acec-9fd9cc966061",
+                                      "ParameterName": "wish_groundspeed",
+                                      "Identifier": "b7e46412-4f61-4ba4-aeb6-c50d268e927b",
+                                      "Position": "0,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatSpringNode",
+                                      "Value": {
+                                        "Identifier": "b7e46412-4f61-4ba4-aeb6-c50d268e927b",
+                                        "Output": "Value"
+                                      },
+                                      "Hertz": 3.1830988,
+                                      "DampingRatio": 1,
+                                      "UseStartValue": false,
+                                      "StartValue": 0,
+                                      "Identifier": "2b25f010-3d78-4221-985d-d48252a06233",
+                                      "Position": "320,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatRemapNode",
+                                      "Value": {
+                                        "Identifier": "2b25f010-3d78-4221-985d-d48252a06233",
+                                        "Output": "Result"
+                                      },
+                                      "InputMin": 0,
+                                      "InputMax": 100,
+                                      "OutputMin": 0.3,
+                                      "OutputMax": 1,
+                                      "Identifier": "969a95df-364a-40b3-a90c-d74e13d2f2ee",
+                                      "Position": "640,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatMathNode",
+                                      "A": {
+                                        "Identifier": "67346fb8-588b-485c-b19a-e35ab5a81083",
+                                        "Output": "Result"
+                                      },
+                                      "B": {
+                                        "Identifier": "969a95df-364a-40b3-a90c-d74e13d2f2ee",
+                                        "Output": "Result"
+                                      },
+                                      "Operator": "Multiply",
+                                      "ValueB": 0,
+                                      "AbsoluteResult": false,
+                                      "NegateResult": false,
+                                      "Identifier": "0643a7bb-cc89-49eb-89d7-0b05372bd58a",
+                                      "Position": "960,0",
                                       "HandleOffsets": {}
                                     }
                                   ],
@@ -59877,7 +60352,7 @@
                                     {
                                       "_class": "StateLayerDataNode",
                                       "LayerWeight": {
-                                        "Identifier": "4baab45a-af23-4676-8bba-06774d8932a5",
+                                        "Identifier": "2255b614-b0f4-4013-b045-f7130be85bf2",
                                         "Output": "Result"
                                       },
                                       "RootMotionWeight": {
@@ -59889,7 +60364,7 @@
                                         "Output": "Mask"
                                       },
                                       "Identifier": "0666e369-84d5-4d92-9506-b8943660851e",
-                                      "Position": "960,0",
+                                      "Position": "1280,0",
                                       "HandleOffsets": {}
                                     },
                                     {
@@ -59930,8 +60405,8 @@
                                       },
                                       "TrueValue": 1,
                                       "FalseValue": 0,
-                                      "EaseTime": 0,
-                                      "Easing": "Linear",
+                                      "EaseTime": 0.2,
+                                      "Easing": "InOutCubic",
                                       "Identifier": "5345e635-226f-4d11-ad36-b70105e98048",
                                       "Position": "320,130",
                                       "HandleOffsets": {}
@@ -59971,6 +60446,60 @@
                                       "Overrides": [],
                                       "Identifier": "66f31330-ab4e-40b2-b59d-bf4a3e6c0bda",
                                       "Position": "0,390",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatParameterNode",
+                                      "ParameterIdentifier": "1cdad70f-f46e-47e6-acec-9fd9cc966061",
+                                      "ParameterName": "wish_groundspeed",
+                                      "Identifier": "bf90e00a-666b-4292-ac6b-3594578841d8",
+                                      "Position": "0,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatSpringNode",
+                                      "Value": {
+                                        "Identifier": "bf90e00a-666b-4292-ac6b-3594578841d8",
+                                        "Output": "Value"
+                                      },
+                                      "Hertz": 3.1830988,
+                                      "DampingRatio": 1,
+                                      "UseStartValue": false,
+                                      "StartValue": 0,
+                                      "Identifier": "a9357ed5-9e00-4a91-9ddb-e11a8aaedfe4",
+                                      "Position": "320,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatRemapNode",
+                                      "Value": {
+                                        "Identifier": "a9357ed5-9e00-4a91-9ddb-e11a8aaedfe4",
+                                        "Output": "Result"
+                                      },
+                                      "InputMin": 0,
+                                      "InputMax": 100,
+                                      "OutputMin": 0.3,
+                                      "OutputMax": 1,
+                                      "Identifier": "a73db84b-81d1-428c-854a-b8b58f1cfb62",
+                                      "Position": "640,520",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatMathNode",
+                                      "A": {
+                                        "Identifier": "4baab45a-af23-4676-8bba-06774d8932a5",
+                                        "Output": "Result"
+                                      },
+                                      "B": {
+                                        "Identifier": "a73db84b-81d1-428c-854a-b8b58f1cfb62",
+                                        "Output": "Result"
+                                      },
+                                      "Operator": "Multiply",
+                                      "ValueB": 0,
+                                      "AbsoluteResult": false,
+                                      "NegateResult": false,
+                                      "Identifier": "2255b614-b0f4-4013-b045-f7130be85bf2",
+                                      "Position": "960,0",
                                       "HandleOffsets": {}
                                     }
                                   ],
@@ -61662,8 +62191,8 @@
                   },
                   "TrueValue": 1,
                   "FalseValue": 0,
-                  "EaseTime": 0,
-                  "Easing": "Linear",
+                  "EaseTime": 0.2,
+                  "Easing": "InOutCubic",
                   "Identifier": "18e924f7-de25-43a0-aadc-6cb9357adaf1",
                   "Position": "960,329",
                   "HandleOffsets": {}

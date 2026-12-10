@@ -48,15 +48,6 @@ public interface IBackendListener
 	public readonly record struct Reaction( Guid TargetGuid, long SteamId, int Rating, string Name, string Avatar );
 
 	/// <summary>
-	/// A package or platform news post became publicly available.
-	/// </summary>
-	/// <param name="PostId">The published post's ID.</param>
-	/// <param name="PackageIdent">The package ident; platform news uses facepunch.news.</param>
-	/// <param name="Title">The post's title.</param>
-	/// <param name="Url">The post's site-relative URL.</param>
-	public readonly record struct NewsPost( Guid PostId, string PackageIdent, string Title, string Url );
-
-	/// <summary>
 	/// An achievement unlock and the player's resulting totals.
 	/// </summary>
 	public struct AchievementUnlock
@@ -244,9 +235,4 @@ public interface IBackendListener
 	/// A reaction was added to content.
 	/// </summary>
 	void OnReactionAdded( Reaction reaction ) { }
-
-	/// <summary>
-	/// A package or platform news post became publicly available.
-	/// </summary>
-	void OnNewsPublished( NewsPost post ) { }
 }

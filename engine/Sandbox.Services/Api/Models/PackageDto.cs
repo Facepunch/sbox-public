@@ -60,11 +60,6 @@ public class PackageDto
 	public Dictionary<string, object> Data { get; set; }
 
 	/// <summary>
-	/// The latest news post
-	/// </summary>
-	public NewsPostDto LatestNews { get; set; }
-
-	/// <summary>
 	/// What fraction of users got errors in the last day
 	/// </summary>
 	public float ErrorRate { get; set; }

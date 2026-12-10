@@ -114,14 +114,22 @@ public sealed class VideoExportConfig
 	[ShowIf( nameof( ShowRecommendedBitrate ), true )]
 	public int RecommendedBitrate => Math.Clamp( (int)MathF.Ceiling( (float)Resolution.x * Resolution.y * FrameRate * RecommendedBitsPerPixel / 1_000_000 ), 1, VideoWriter.MaxBitrate );
 
+	/// <summary>
+	/// The video codec. H.264 plays almost everywhere, but only goes in MP4, so a WebM export
+	/// uses AV1 instead.
+	/// </summary>
 	[Feature( "Encoding", Icon = "terminal" ), ShowIf( nameof( Mode ), ExportMode.VideoFile )]
-	public VideoWriter.Codec Codec { get; set; } = VideoWriter.Codec.AV1;
+	public VideoWriter.Codec Codec { get; set; } = VideoWriter.Codec.H264;
 
 	[Feature( "Encoding", Icon = "terminal" ), ShowIf( nameof( Mode ), ExportMode.VideoFile )]
 	public VideoWriter.EncodingPreset Preset { get; set; } = VideoWriter.EncodingPreset.Quality;
 
+	/// <summary>
+	/// The audio codec. AAC plays almost everywhere, but only goes in MP4, so a WebM export
+	/// uses Opus instead.
+	/// </summary>
 	[Feature( "Encoding", Icon = "terminal" ), ShowIf( nameof( Mode ), ExportMode.VideoFile )]
-	public VideoWriter.AudioCodec AudioCodec { get; set; } = VideoWriter.AudioCodec.Opus;
+	public VideoWriter.AudioCodec AudioCodec { get; set; } = VideoWriter.AudioCodec.AAC;
 
 	/// <summary>
 	/// Describes how long the sensor is exposed for each output frame.
@@ -140,17 +148,29 @@ public sealed class VideoExportConfig
 	[JsonIgnore, Hide]
 	public int SubFramesPerFrame => Exposure == Exposure.Instant ? 1 : Math.Max( 1, (int)MotionQuality );
 
-	public VideoWriter.Config GetVideoWriterConfig( string filePath ) => new()
+	/// <summary>
+	/// The settings for a <see cref="VideoWriter"/> writing this export to <paramref name="filePath"/>,
+	/// whose extension picks the container.
+	/// </summary>
+	public VideoWriter.Config GetVideoWriterConfig( string filePath )
 	{
-		FrameRate = FrameRate,
-		Width = Resolution.x,
-		Height = Resolution.y,
-		Bitrate = Bitrate,
-		Codec = Codec,
-		Container = GetContainerForExtension( Path.GetExtension( filePath ) ),
-		Preset = Preset,
-		AudioCodec = AudioCodec
-	};
+		var container = GetContainerForExtension( Path.GetExtension( filePath ) );
+
+		// WebM can't hold H.264 or AAC, so a .webm file gets AV1 and Opus in their place
+		var webm = container == VideoWriter.Container.WebM;
+
+		return new()
+		{
+			FrameRate = FrameRate,
+			Width = Resolution.x,
+			Height = Resolution.y,
+			Bitrate = Bitrate,
+			Codec = webm && Codec == VideoWriter.Codec.H264 ? VideoWriter.Codec.AV1 : Codec,
+			Container = container,
+			Preset = Preset,
+			AudioCodec = webm ? VideoWriter.AudioCodec.Opus : AudioCodec
+		};
+	}
 
 	private static VideoWriter.Container GetContainerForExtension( string extension )
 	{

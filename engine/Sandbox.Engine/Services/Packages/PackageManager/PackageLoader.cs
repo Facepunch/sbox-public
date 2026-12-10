@@ -147,10 +147,9 @@ internal sealed partial class PackageLoader : IDisposable
 			}
 		}
 
-		// Package order alone can load an assembly before one it references: a library whose code references its game
-		// (compiler AssemblyReferences) sorts ahead of that game, because the game depends on its libraries. Loaded
-		// first, it resolves the game by name to the previous version and keeps those stale types. Ordering the whole
-		// batch by assembly references fixes that; package order is kept wherever assemblies don't depend on each other.
+		// Package order alone can load an assembly before one it references. Loaded first, it resolves that assembly by
+		// name to the previous version and keeps those stale types. Ordering the whole batch by assembly references
+		// fixes that; package order is kept wherever assemblies don't depend on each other.
 		var batch = new List<(PackageManager.ActivePackage ap, string filename)>();
 		var orderer = new AssemblyOrderer();
 
@@ -409,7 +408,7 @@ internal sealed partial class PackageLoader : IDisposable
 		ArgumentNullException.ThrowIfNull( package );
 
 		// An assembly runs its static constructors as soon as it's added, so everything it references has to be
-		// loaded first. The filesystem lists them alphabetically, which can put a game ahead of its libraries.
+		// loaded first. The filesystem lists them alphabetically, which needn't be that order.
 		var ordered = new AssemblyOrderer();
 
 		foreach ( var assemblyName in package.AssemblyFileSystem.FindFile( "", "*.dll", true ) )

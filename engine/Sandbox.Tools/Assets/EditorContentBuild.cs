@@ -230,7 +230,7 @@ internal static class EditorContentBuild
 				CanPublishCloudAssets = root => !failedCloudRefreshes.Contains( root.StateDirectory ),
 
 				// Compiles of engine assets publish generated textures alongside their source. The open project
-				// and its libraries use the project's transient folder.
+				// uses the project's transient folder.
 				OutputRoots = new Dictionary<string, string> { ["transient"] = Path.Combine( project.GetRootPath(), ".sbox", "transient" ) },
 
 				// What each job publishes is known before the next frame runs, so its file events aren't changes
@@ -363,11 +363,11 @@ internal static class EditorContentBuild
 	}
 
 	/// <summary>
-	/// Writable roots in mount order: engine roots in development builds, then libraries and the project.
+	/// Writable roots in mount order: engine roots in development builds, then the project.
 	/// </summary>
 	static List<ContentRoot> Roots( Project project ) => ContentRoots.WithProjects(
 		Sandbox.Application.IsRetail ? [] : ContentRoots.Engine( EngineFileSystem.Root.GetFullPath( "/" ) ),
-		LibrarySystem.All.Select( x => x.Project ).Append( project ).Where( x => x.HasAssetsPath() )
+		new[] { project }.Where( x => x.HasAssetsPath() )
 			.Select( x => (x.Config.FullIdent, x.GetAssetsPath(), x.GetRootPath()) ) )
 		.Select( x => File.Exists( x.CloudRuntimeManifest )
 			? x with { CloudAssetsDirectory = Path.Combine( x.StateDirectory, "cloud" ) }

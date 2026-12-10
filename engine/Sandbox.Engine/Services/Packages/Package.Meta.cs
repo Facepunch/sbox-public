@@ -100,14 +100,4 @@ public partial class Package
 	/// Assembly name to use when building this package's code. Will be of the form "<c>package.org.ident</c>".
 	/// </summary>
 	internal string AssemblyName => $"package.{CompilerName}";
-
-	/// <summary>
-	/// Compiler name to use when building this package's editor code. Will be of the form "<c>org.ident.editor</c>".
-	/// </summary>
-	internal string EditorCompilerName => $"{CompilerName}.editor";
-
-	/// <summary>
-	/// Assembly name to use when building this package's editor code. Will be of the form "<c>package.org.ident.editor</c>".
-	/// </summary>
-	internal string EditorAssemblyName => $"package.{EditorCompilerName}";
 }

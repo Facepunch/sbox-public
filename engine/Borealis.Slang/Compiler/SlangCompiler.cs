@@ -66,7 +66,7 @@ public sealed partial class SlangCompiler
 	/// <summary>
 	/// Everything an include is looked for in after its own folder: <see cref="engineFolders"/>, then each of <see cref="ContentRoots"/>
 	/// (<c>shaders</c> inside it, then it). A file in any of them can be named by a cache entry (<see cref="DependencyPaths"/>), so a
-	/// shader reading a header that sits outside its own folder (a library's, another folder's) still compiles offline.
+	/// shader reading a header that sits outside its own folder (another content root's, another folder's) still compiles offline.
 	/// </summary>
 	List<string> searchPaths
 	{
@@ -87,7 +87,7 @@ public sealed partial class SlangCompiler
 	}
 
 	/// <summary>
-	/// The content folders of the game and its libraries (their assets): searched for includes after the engine's, as the
+	/// The content folders of the game and anything else mounted (their assets): searched for includes after the engine's, as the
 	/// <c>shaders</c> folder in each (<c>postprocess/common.hlsl</c>) and the folder itself (<c>shaders/shadingmodels/x.hlsl</c>).
 	/// Set by whatever knows them (the editor: the active projects; a device: its mounted content). Replace the list to change it.
 	/// </summary>

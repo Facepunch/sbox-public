@@ -104,7 +104,7 @@ static class StartupLoadProject
 		Assert.IsNull( Project.Current );
 
 		CurrentStep = 0;
-		TotalSteps = 16;
+		TotalSteps = 15;
 
 		// Content is built once, below; loading a resource before then must not compile it
 		IAssetSystem.SuspendOnDemandCompiles( true );
@@ -147,10 +147,6 @@ static class StartupLoadProject
 
 		Step( "Initializing asset system" );
 		AssetSystem.InitializeFromProject( project );
-
-		// Scan the project for libraries
-		Step( "Scanning libraries" );
-		LibrarySystem.InitializeFromProject( project );
 
 		//
 		// We want to load all the built in projects before anything else. This gives us a baseline.

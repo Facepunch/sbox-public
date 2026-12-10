@@ -60,13 +60,13 @@ public sealed class VideoWriter : IDisposable
 		public bool Transparency;
 
 		/// <summary>
-		/// Can this container support the codec.
+		/// Can this container hold the video and audio codecs.
 		/// </summary>
 		public bool IsCodecSupported()
 		{
 			// Validate codec support based on container
-#pragma warning disable CS0618 // Intentional: H264/H265 are obsolete but still accepted for backward compat
-			return Container switch
+#pragma warning disable CS0618 // Intentional: H265/VP8 are obsolete but still accepted for backward compat
+			var video = Container switch
 			{
 				Container.MP4 => Codec is Codec.AV1 or Codec.VP9 or Codec.H264 or Codec.H265,
 				Container.WebM => Codec is Codec.AV1 or Codec.VP9 or Codec.VP8,
@@ -74,12 +74,16 @@ public sealed class VideoWriter : IDisposable
 				_ => false,
 			};
 #pragma warning restore CS0618
+
+			// WebM holds Opus audio only
+			return video && !(Container == Container.WebM && AudioCodec != AudioCodec.Opus);
 		}
 
 #pragma warning disable CS0618 // Intentional: obsolete codecs still map for backward compat
 		internal string CodecName => Codec switch
 		{
-			Codec.VP8 or Codec.H264 or Codec.H265 => "av1",
+			Codec.VP8 or Codec.H265 => "av1",
+			Codec.H264 => "h264",
 			Codec.VP9 => "vp9",
 			Codec.AV1 => "av1",
 			Codec.WebP => "webp",
@@ -89,7 +93,7 @@ public sealed class VideoWriter : IDisposable
 
 		internal string AudioCodecName => AudioCodec switch
 		{
-			AudioCodec.Opus => "opus",
+			AudioCodec.AAC => "aac",
 			_ => "opus",
 		};
 
@@ -103,9 +107,9 @@ public sealed class VideoWriter : IDisposable
 	public enum Codec
 	{
 		/// <summary>
-		/// Obsolete: H.264 is no longer supported, if used will map to AV1 instead.
+		/// H.264 codec, encoded by Windows on the GPU where it can be, else on the CPU. Plays almost
+		/// everywhere. MP4 only. Where Windows has no H.264 encoder, AV1 is used instead.
 		/// </summary>
-		[Obsolete( "H.264 is no longer supported, use VP9 instead" )]
 		H264,
 
 		/// <summary>
@@ -169,6 +173,11 @@ public sealed class VideoWriter : IDisposable
 		/// </summary>
 		Opus,
 
+		/// <summary>
+		/// AAC, encoded by Windows. Plays almost everywhere. MP4 only. Where Windows has no AAC
+		/// encoder, Opus is used instead.
+		/// </summary>
+		AAC,
 	}
 
 	/// <summary>
@@ -283,7 +292,7 @@ public sealed class VideoWriter : IDisposable
 		if ( !Enum.IsDefined( config.Preset ) ) throw new ArgumentOutOfRangeException( nameof( config.Preset ) );
 		if ( !Enum.IsDefined( config.AudioCodec ) ) throw new ArgumentOutOfRangeException( nameof( config.AudioCodec ) );
 		if ( !config.IsCodecSupported() )
-			throw new ArgumentException( $"{config.Container} container does not support {config.Codec} codec", nameof( config ) );
+			throw new ArgumentException( $"{config.Container} container does not support {config.Codec} video with {config.AudioCodec} audio", nameof( config ) );
 	}
 
 	~VideoWriter()

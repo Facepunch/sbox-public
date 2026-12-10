@@ -23,11 +23,11 @@ internal static class GameSlangShaders
 
 	static string GameFolder => Path.GetFullPath( EngineFileSystem.Root.GetFullPath( "/" ) );
 
-	/// <summary>The asset folders of the active projects (the game and its libraries).</summary>
+	/// <summary>The asset folders of the active projects.</summary>
 	static IEnumerable<string> Folders() => Project.All.Where( p => p.Active && p.HasAssetsPath() ).Select( p => Path.GetFullPath( p.GetAssetsPath() ) ).Distinct( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>
-	/// The game's and its libraries' content as the Slang compiler's content roots: where their shaders' includes are found, as a
+	/// The active projects' content as the Slang compiler's content roots: where their shaders' includes are found, as a
 	/// shader includes a header by its content path, and what a compile names the sources it embeds by. Every compile of a
 	/// project's shaders must see the same roots, or each rewrites the other's compiled file.
 	/// </summary>

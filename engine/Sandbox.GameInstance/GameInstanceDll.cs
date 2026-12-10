@@ -66,13 +66,6 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		//
 		GlobalContext.Current.FileMount = new AggregateFileSystem();
 		{
-			if ( Application.IsEditor )
-			{
-				// If we're in the editor, also mount the cloud folder, which is where we 
-				// download resources and assets from sbox.game to.
-				FileSystem.Mounted.Mount( EngineFileSystem.LibraryContent );
-			}
-
 			FileSystem.Mounted.CreateAndMount( EngineFileSystem.Root, "/core/" );
 
 			if ( !Application.IsStandalone )

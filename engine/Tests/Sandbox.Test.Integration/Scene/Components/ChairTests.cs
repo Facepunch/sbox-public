@@ -137,6 +137,7 @@ public class BaseChairTest
 		Assert.AreEqual( 0f, chair.SitHeight );
 		Assert.AreEqual( new Vector2( -90, 70 ), chair.PitchRange );
 		Assert.AreEqual( new Vector2( -120, 120 ), chair.YawRange );
+		Assert.IsTrue( chair.AllowWeapons );
 		Assert.AreEqual( "Sit", chair.TooltipTitle );
 		Assert.AreEqual( "airline_seat_recline_normal", chair.TooltipIcon );
 		Assert.AreEqual( "", chair.TooltipDescription );
@@ -466,6 +467,7 @@ public class BaseChairTest
 		chair.SitHeight = 0.5f;
 		chair.PitchRange = new Vector2( -10, 10 );
 		chair.YawRange = new Vector2( -20, 20 );
+		chair.AllowWeapons = false;
 		chair.TooltipTitle = "Take a seat";
 		chair.TooltipIcon = "chair";
 		chair.TooltipDescription = "comfy";
@@ -478,6 +480,7 @@ public class BaseChairTest
 		Assert.AreEqual( 0.5f, loaded.SitHeight );
 		Assert.AreEqual( new Vector2( -10, 10 ), loaded.PitchRange );
 		Assert.AreEqual( new Vector2( -20, 20 ), loaded.YawRange );
+		Assert.IsFalse( loaded.AllowWeapons );
 		Assert.AreEqual( "Take a seat", loaded.TooltipTitle );
 		Assert.AreEqual( "chair", loaded.TooltipIcon );
 		Assert.AreEqual( "comfy", loaded.TooltipDescription );

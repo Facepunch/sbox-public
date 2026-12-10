@@ -107,8 +107,6 @@ public class LocalGameResolutionTest
 		try
 		{
 			WriteProject( root, "game", "game", ".sbproj", org: "installed" );
-			WriteProject( root, "unused", "library", ".sbproj", org: "installed" );
-			WriteProject( root, "game/Libraries/dependency", "library", ".sbproj", org: "installed" );
 			var codePath = Path.Combine( root, "game", "Code", "Game.cs" );
 			var code = """
 				/// <summary>
@@ -118,7 +116,6 @@ public class LocalGameResolutionTest
 				""";
 			File.WriteAllText( codePath, failFirst ? "invalid C# source" : code );
 			Project.AddAddonPath( root );
-			Project.AddAddonPath( Path.Combine( root, "game", "Libraries" ) );
 			var project = Project.All.Single( x => x.Config.Type == "game" );
 			var options = new PackageLoadOptions
 			{
@@ -131,13 +128,10 @@ public class LocalGameResolutionTest
 			{
 				var first = PackageManager.InstallAsync( options );
 				var second = PackageManager.InstallAsync( options with { PackageIdent = "installed.game#124" } );
-				var dependency = PackageManager.InstallAsync( options with { PackageIdent = "installed.dependency#125", Package = null } );
 				await Assert.ThrowsExceptionAsync<InvalidOperationException>( () => first );
 				await Assert.ThrowsExceptionAsync<InvalidOperationException>( () => second );
-				await Assert.ThrowsExceptionAsync<InvalidOperationException>( () => dependency );
 				Assert.IsFalse( project.Active );
 				Assert.IsNull( PackageManager.Find( options.PackageIdent ) );
-				Assert.IsNull( PackageManager.Find( "installed.dependency" ) );
 				File.WriteAllText( codePath, code );
 			}
 
@@ -147,8 +141,6 @@ public class LocalGameResolutionTest
 			Assert.AreSame( installed, installs[1] );
 			Assert.AreSame( project.Package, installed.Package );
 			Assert.IsTrue( project.Active );
-			Assert.IsFalse( Project.All.Single( x => x.Config.Ident == "unused" ).HasCompiler );
-			Assert.IsTrue( Project.All.Single( x => x.Config.Ident == "dependency" ).HasCompiler );
 			Assert.IsTrue( installed.AssemblyFileSystem.FileExists( ".bin/package.installed.game.dll" ) );
 			Assert.AreSame( installed, PackageManager.Find( "installed.game#123" ) );
 			Assert.AreSame( installed, await PackageManager.InstallAsync( options ) );

@@ -439,7 +439,7 @@ public class EmbeddedCompatibilityTests
 	}
 
 	/// <summary>
-	/// A package's own copy of an older system header declares common.fxc's descriptor sets (a post-process library's
+	/// A package's own copy of an older system header declares common.fxc's descriptor sets (a post-process package's
 	/// <c>Class/System.slang</c>); vfx's parser takes each once, so the package's are the engine's include.
 	/// </summary>
 	[TestMethod]
@@ -485,7 +485,7 @@ public class EmbeddedCompatibilityTests
 	}
 
 	/// <summary>
-	/// A package or library that ships a header known not to ship (<c>tonemap_exempt.hlsl</c>) keeps its own: the stand-in is
+	/// A package that ships a header known not to ship (<c>tonemap_exempt.hlsl</c>) keeps its own: the stand-in is
 	/// only for an include that isn't there, and says so in a note, so the substitution shows in the module's notes.
 	/// </summary>
 	[TestMethod]
@@ -509,7 +509,7 @@ public class EmbeddedCompatibilityTests
 	}
 
 	/// <summary>
-	/// Includes no package ships (a library's <c>tonemap_exempt.hlsl</c>, Mouse Fishing's materials; retro_shader's own
+	/// Includes no package ships (a package's <c>tonemap_exempt.hlsl</c>, Mouse Fishing's materials; retro_shader's own
 	/// <c>void_infection.hlsl</c>) are their stand-ins, so the shaders compile.
 	/// </summary>
 	[TestMethod]

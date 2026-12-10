@@ -15,11 +15,6 @@ internal static class EngineFileSystem
 	public static BaseFileSystem Mounted => GlobalContext.Current.FileMount;
 
 	/// <summary>
-	/// Content from libraries. This only exists in editor.
-	/// </summary>
-	public static BaseFileSystem LibraryContent { get; private set; }
-
-	/// <summary>
 	/// For tools, maintain a list of mounted addon content paths
 	/// </summary>
 	public static BaseFileSystem Assets { get; private set; }
@@ -57,7 +52,6 @@ internal static class EngineFileSystem
 
 		if ( Application.IsEditor )
 		{
-			LibraryContent = new AggregateFileSystem();
 			Root.CreateDirectory( "/.source2/temp" );
 			EditorTemporary = Root.CreateSubSystem( "/.source2/temp" );
 		}

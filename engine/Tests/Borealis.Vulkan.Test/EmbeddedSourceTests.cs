@@ -243,7 +243,7 @@ public class EmbeddedSourceTests : GpuTest
 	}
 
 	/// <summary>
-	/// A module made from a package's embedded source reads its includes from the content as the compiler does (a library's
+	/// A module made from a package's embedded source reads its includes from the content as the compiler does (a
 	/// header in a content root's <c>shaders</c> folder), not only the core shaders: a combo the package's header declares is
 	/// the module's, and a header the package ships stands for itself rather than a stand-in.
 	/// </summary>

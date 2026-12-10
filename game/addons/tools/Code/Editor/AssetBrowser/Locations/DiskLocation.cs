@@ -136,9 +136,6 @@ public record DiskLocation : LocalAssetBrowser.Location
 				if ( name.Equals( "properties" ) ) continue;
 			}
 
-			if ( IsRoot && name.Equals( "libraries" ) )
-				continue;
-
 			yield return new DiskLocation( dir );
 		}
 	}

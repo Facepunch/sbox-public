@@ -139,7 +139,7 @@ internal class SlangMaterialCompiler : ResourceCompiler
 
 	/// <summary>
 	/// The folders a material's files are looked for in: its own content folder first, then the other active projects' (a
-	/// game's material names a library's shader, textures and the like by their content path, as it does at run time), then
+	/// material names another project's shader, textures and the like by their content path, as it does at run time), then
 	/// the engine's core.
 	/// </summary>
 	List<string> Roots()
@@ -243,7 +243,7 @@ internal class SlangMaterialCompiler : ResourceCompiler
 				}
 			}
 
-			// Every root's folders, there or not yet: a creator's first shaders folder in front of a library's is looked in from then on
+			// Every root's folders, there or not yet: a creator's first shaders folder in front of another root's is looked in from then on
 			var folders = roots.SelectMany( r => new[] { Path.Combine( r, "shaders" ), r } ).ToList();
 			var text = File.ReadAllText( path );
 			PassModule module;

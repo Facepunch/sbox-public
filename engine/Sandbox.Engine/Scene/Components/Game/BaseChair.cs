@@ -26,6 +26,11 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 	[Property] public GameObject SeatPosition { get; set; }
 
 	/// <summary>
+	/// Whether a player seated here can keep their weapons out. Games read this when a player sits.
+	/// </summary>
+	[Property] public bool AllowWeapons { get; set; } = true;
+
+	/// <summary>
 	/// The sitting pose to use when a player is seated
 	/// </summary>
 	[Header( "Animation" )]
@@ -174,7 +179,7 @@ public partial class BaseChair : Component, Component.IPressable, Component.IDam
 		{
 			player.GameObject.SetParent( null, true );
 			player.WorldPosition = exitPoint;
-			player.EyeAngles = WorldRotation.Inverse * player.EyeAngles;
+			player.EyeAngles = WorldRotation * player.EyeAngles;
 			player.Transform.ClearInterpolation();
 		}
 	}

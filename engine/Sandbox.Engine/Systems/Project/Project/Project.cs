@@ -507,15 +507,13 @@ public sealed partial class Project
 	}
 
 	/// <summary>
-	/// Return true if this project type uploads all the source files when it's published
-	/// </summary>
-	public bool IsSourcePublish()
-	{
-		return Config.Type == "library";
-	}
-
-	/// <summary>
 	/// Whether this project can publish compiled gameplay code alongside its assets.
 	/// </summary>
-	public bool CanPublishCode() => Config.Type is "game" or "library";
+	public bool CanPublishCode() => Config.Type == "game";
+
+	/// <summary>
+	/// Legacy check for library projects, which uploaded their source when published. Always false now.
+	/// </summary>
+	[Obsolete( "Library projects are no longer supported." )]
+	public bool IsSourcePublish() => false;
 }

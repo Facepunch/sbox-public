@@ -185,7 +185,7 @@ LoadingOverlay
 	// How it's going - bottom right
 	//
 
-	// Across the bottom - the update at the left end, the card at the right, bottoms level
+	// Across the bottom - the card at the right end
 	.footer
 	{
 		position: absolute;
@@ -200,15 +200,6 @@ LoadingOverlay
 		{
 			flex-grow: 1;
 		}
-	}
-
-	// No card - straight on the art, bottom left. Its look's shared with the pause menu's latest update
-	.news
-	{
-		@include front-headline;
-
-		flex-shrink: 1;
-		max-width: 480px;
 	}
 
 	.progress

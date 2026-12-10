@@ -80,8 +80,8 @@ internal partial class GameInstanceDll
 	private bool DidLoadNetworkedResources { get; set; }
 
 	/// <summary>
-	/// What we enumerate for files to offer joining clients: the game's content plus any local
-	/// libraries. We own this so it needs disposing, the filesystems mounted into it don't.
+	/// What we enumerate for files to offer joining clients: the game's content. We own this so it
+	/// needs disposing, the filesystem mounted into it doesn't.
 	/// </summary>
 	internal AggregateFileSystem NetworkedFileSystem { get; private set; }
 
@@ -668,22 +668,8 @@ internal partial class GameInstanceDll
 		_netIncludePaths.Clear();
 		_netIncludePaths.AddRange( GetNetworkIncludePaths( project?.Config.Resources, project?.Config.PublishUsedAssetsOnly == true ) );
 
-		// a library is its own package with its own filesystem, so its assets aren't in the
-		// game's filesystem and joining clients are never told about them
-		var libraries = Project.Libraries
-			.Where( x => x.Active && x.RootDirectory is not null )
-			.ToArray();
-
 		var fs = new AggregateFileSystem();
 		fs.Mount( gameInstance.GameFileSystem );
-
-		foreach ( var library in libraries )
-		{
-			if ( PackageManager.Find( library.Package.FullIdent ) is not { } libraryPackage )
-				continue;
-
-			fs.Mount( libraryPackage.FileSystem );
-		}
 
 		NetworkedFileSystem = fs;
 
@@ -699,8 +685,6 @@ internal partial class GameInstanceDll
 		FileWatchers.Add( watcher );
 		PublishHostContentFiles( fs );
 		NetworkTransientGeneratedFiles( project );
-
-		// Library transients can't be networked: large files resolve through EngineFileSystem.Mounted.
 
 		if ( AssetDownloadCache.DebugNetworkFiles )
 			Log.Info( $"..done in {sw.Elapsed.TotalSeconds:0.00}s" );
