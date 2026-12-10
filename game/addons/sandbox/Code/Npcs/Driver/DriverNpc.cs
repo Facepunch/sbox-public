@@ -7,7 +7,7 @@ namespace Sandbox.Npcs.Driver;
 /// <see cref="DriveTo"/> sends it.
 /// </summary>
 [Title( "Driver NPC" ), Category( "NPCs" ), Icon( "airline_seat_recline_normal" )]
-public sealed class DriverNpc : BaseNpc
+public sealed partial class DriverNpc : BaseNpc
 {
 	public override string Faction => Factions.Citizen;
 
@@ -21,9 +21,14 @@ public sealed class DriverNpc : BaseNpc
 	[Property, Group( "Driving" )] public float RoamSpeed { get; set; } = 600f;
 
 	/// <summary>
-	/// Brake for players, NPCs and physics objects in the way.
+	/// Steer and brake for obstacles, water and unsupported ground.
 	/// </summary>
 	[Property, Group( "Driving" )] public bool AvoidsObstacles { get; set; } = true;
+
+	/// <summary>
+	/// Prefer road-tagged ground and road/asphalt surfaces when a safe route is available.
+	/// </summary>
+	[Property, Group( "Driving" )] public bool PrefersRoads { get; set; } = true;
 
 	public INpcDrivable Vehicle { get; private set; }
 
@@ -36,8 +41,6 @@ public sealed class DriverNpc : BaseNpc
 
 	private const float BrakingDeceleration = 260f;
 	private const float TurnSpeedFraction = 0.35f;
-	private const float RoamAhead = 600f;
-	private const float RoamStopChance = 0.06f;
 
 	private float _cruiseSpeed;
 	private bool _stopThere;
@@ -50,18 +53,16 @@ public sealed class DriverNpc : BaseNpc
 	private float _backOutSteer;
 	private int _backOuts;
 	private TimeUntil _backOutDone;
-	private TimeUntil _pushOn;
 	private TimeSince _sinceMoving;
 	private TimeSince _sinceUpright;
 	private TimeSince _sinceLooked;
 	private TimeSince _sinceBlocked;
 
-	private INpcDrivable _avoidVehicle;
-	private TimeUntil _avoidDone;
+	private readonly Dictionary<INpcDrivable, TimeUntil> _avoidedVehicles = new();
 
 	public bool GetIn( INpcDrivable vehicle )
 	{
-		return vehicle.IsValid() && vehicle.DriverSeat.IsValid() && EnterSeat( vehicle.DriverSeat );
+		return vehicle.IsValid() && vehicle.DriverSeat.IsValid() && !IsInWater( vehicle.GameObject ) && EnterSeat( vehicle.DriverSeat );
 	}
 
 	/// <summary>
@@ -77,6 +78,10 @@ public sealed class DriverNpc : BaseNpc
 		_arriveDistance = MathF.Max( arriveDistance, 8f );
 		_roaming = false;
 		_backOuts = 0;
+		_sinceProgress = 0;
+		_sinceMoving = 0;
+		_sinceLooked = 1f;
+		_progressPosition = Vehicle.IsValid() ? Vehicle.GameObject.WorldPosition : WorldPosition;
 	}
 
 	/// <summary>
@@ -109,10 +114,10 @@ public sealed class DriverNpc : BaseNpc
 
 		foreach ( var vehicle in Scene.GetAll<INpcDrivable>() )
 		{
-			if ( !vehicle.IsValid() || !vehicle.DriverSeat.IsValid() || vehicle.DriverSeat.IsOccupied || IsUpsideDown( vehicle ) )
+			if ( !vehicle.IsValid() || !vehicle.DriverSeat.IsValid() || vehicle.DriverSeat.IsOccupied || IsUpsideDown( vehicle ) || IsInWater( vehicle.GameObject ) )
 				continue;
 
-			if ( vehicle == _avoidVehicle && !_avoidDone )
+			if ( _avoidedVehicles.TryGetValue( vehicle, out var avoidDone ) && !avoidDone )
 				continue;
 
 			var distance = vehicle.GameObject.WorldPosition.DistanceSquared( WorldPosition );
@@ -128,8 +133,13 @@ public sealed class DriverNpc : BaseNpc
 
 	internal void Avoid( INpcDrivable vehicle, float seconds )
 	{
-		_avoidVehicle = vehicle;
-		_avoidDone = seconds;
+		foreach ( var entry in _avoidedVehicles.ToArray() )
+		{
+			if ( !entry.Key.IsValid() || entry.Value )
+				_avoidedVehicles.Remove( entry.Key );
+		}
+
+		_avoidedVehicles[vehicle] = seconds;
 	}
 
 	protected override void OnSeatEnter( BaseChair chair )
@@ -145,6 +155,10 @@ public sealed class DriverNpc : BaseNpc
 		_sinceMoving = 0;
 		_sinceUpright = 0;
 		_sinceBlocked = 0;
+		_sinceLooked = 1f;
+		_safeAngle = 0f;
+		_progressPosition = Vehicle.IsValid() ? Vehicle.GameObject.WorldPosition : WorldPosition;
+		_sinceProgress = 0;
 	}
 
 	protected override void OnSeatExit( BaseChair chair )
@@ -166,13 +180,19 @@ public sealed class DriverNpc : BaseNpc
 		var body = vehicle.GameObject;
 		var speed = vehicle.ForwardSpeed;
 
+		if ( IsInWater( body ) )
+		{
+			AbandonVehicle( vehicle );
+			return;
+		}
+
 		if ( RightVehicle( vehicle ) )
 			return;
 
 		if ( Roams && (Destination is null || (_roaming && HasArrived)) && _roamOn )
-			Roam( body, 0f );
+			Roam( body );
 
-		if ( Destination is not { } destination )
+		if ( Destination is not { } destination || _cruiseSpeed <= 1f )
 		{
 			Hold( vehicle, speed );
 			return;
@@ -182,12 +202,6 @@ public sealed class DriverNpc : BaseNpc
 		var local = body.WorldRotation.Inverse * (destination - body.WorldPosition);
 		var distance = local.WithZ( 0f ).Length;
 		var angle = MathF.Atan2( local.y, local.x ).RadianToDegree();
-
-		if ( _roaming && !_stopThere && distance <= RoamAhead )
-		{
-			Roam( body, 0f );
-			return;
-		}
 
 		if ( HasArrived || (_stopThere && distance <= _arriveDistance) )
 		{
@@ -205,21 +219,24 @@ public sealed class DriverNpc : BaseNpc
 
 		if ( _backingOut )
 		{
-			if ( !_backOutDone )
+			if ( !_backOutDone && ProbeDirection( body, -body.WorldRotation.Forward, 250f, out _ ) >= 150f )
 			{
-				vehicle.SetDriverInput( 0f, 1f, _backOutSteer );
+				vehicle.SetDriverInput( 0f, speed > -100f ? 0.5f : 0f, _backOutSteer );
 				return;
 			}
 
 			_backingOut = false;
 			_sinceMoving = 0;
 
-			// Keeps getting stuck: go somewhere else
-			if ( _roaming && _backOuts >= 2 )
-			{
-				Roam( body, 180f );
-				return;
-			}
+			_sinceLooked = 1f;
+		}
+
+		LookAhead( body, speed );
+		var steeringDistance = distance;
+		if ( AvoidsObstacles || _roaming )
+		{
+			angle = _safeAngle;
+			steeringDistance = MathF.Min( MathF.Max( _clearance, 150f ), 600f );
 		}
 
 		// Slow for turns, and in time to stop
@@ -227,14 +244,32 @@ public sealed class DriverNpc : BaseNpc
 		if ( _stopThere )
 			wanted = MathF.Min( wanted, MathF.Sqrt( 2f * BrakingDeceleration * MathF.Max( distance - _arriveDistance * 0.5f, 0f ) ) + 20f );
 
-		LookAhead( body, speed );
+		if ( AvoidsObstacles || _roaming )
+		{
+			// Allow for the probe interval and the vehicle's brake ramp-up.
+			var reaction = BrakingDeceleration * 0.6f;
+			var safeSpeed = MathF.Sqrt( reaction * reaction + 2f * BrakingDeceleration * MathF.Max( _clearance - 100f, 0f ) ) - reaction;
+			wanted = MathF.Min( wanted, safeSpeed );
+		}
 		if ( _blocked )
 			wanted = 0f;
+
+		// Wheel speed alone is not progress: a car can slide or rock against a wall.
+		if ( body.WorldPosition.Distance( _progressPosition ) > 350f )
+		{
+			_progressPosition = body.WorldPosition;
+			_sinceProgress = 0;
+			_backOuts = 0;
+		}
+		if ( _sinceProgress > 25f || _backOuts >= 5 )
+		{
+			AbandonVehicle( vehicle );
+			return;
+		}
 
 		if ( MathF.Abs( speed ) > 25f || wanted < 40f )
 		{
 			_sinceMoving = 0;
-			if ( MathF.Abs( speed ) > 150f ) _backOuts = 0;
 		}
 
 		// Stuck: back out steering the other way. Blocked for long: back out and go round.
@@ -244,9 +279,8 @@ public sealed class DriverNpc : BaseNpc
 			return;
 		}
 
-		if ( _blocked && _sinceBlocked > 6f )
+		if ( _blocked && _sinceBlocked > 2f )
 		{
-			_pushOn = 4f;
 			BackOut( angle < 0f );
 			return;
 		}
@@ -254,7 +288,7 @@ public sealed class DriverNpc : BaseNpc
 		// Steer around the circle through the destination, positive radius to the right
 		var radius = MathF.Abs( angle ) >= 90f
 			? (angle > 0f ? -1f : 1f)
-			: -MathF.Max( distance, 1f ) / (2f * MathF.Sin( angle.DegreeToRadian() ));
+			: -MathF.Max( steeringDistance, 1f ) / (2f * MathF.Sin( angle.DegreeToRadian() ));
 		var steering = vehicle.GetSteeringInput( radius );
 
 		if ( speed < -20f )
@@ -281,13 +315,11 @@ public sealed class DriverNpc : BaseNpc
 			vehicle.SetDriverInput( 0f, 0f, steering, true );
 	}
 
-	private void Roam( GameObject body, float turned )
+	private void Roam( GameObject body )
 	{
-		var heading = body.WorldRotation.Yaw() + turned + Game.Random.Float( -70f, 70f );
-		var point = body.WorldPosition + Rotation.FromYaw( heading ).Forward * Game.Random.Float( 1200f, 3500f );
-
-		DriveTo( Scene.NavMesh?.GetClosestPoint( point ) ?? point, RoamSpeed, Game.Random.Float() < RoamStopChance, 250f );
+		DriveTo( body.WorldPosition + body.WorldRotation.Forward * 1500f, RoamSpeed, false );
 		_roaming = true;
+		_sinceLooked = 1f;
 	}
 
 	private void BackOut( bool steerRight )
@@ -301,10 +333,10 @@ public sealed class DriverNpc : BaseNpc
 		_blocked = false;
 	}
 
-	// Anything that moves within stopping distance ahead
+	// Evaluate clear, supported corridors rather than a pedestrian navmesh destination.
 	private void LookAhead( GameObject body, float speed )
 	{
-		if ( !AvoidsObstacles || !_pushOn )
+		if ( !AvoidsObstacles && !_roaming )
 		{
 			_blocked = false;
 			_sinceBlocked = 0;
@@ -316,16 +348,13 @@ public sealed class DriverNpc : BaseNpc
 
 		_sinceLooked = 0;
 
-		var bounds = body.GetBounds();
 		var rolling = MathF.Max( speed, 0f );
-		var reach = bounds.Size.Length * 0.5f + 60f + rolling * 0.4f + rolling * rolling / (2f * BrakingDeceleration);
-
-		var tr = Scene.Trace.Sphere( 36f, bounds.Center, bounds.Center + body.WorldRotation.Forward * reach )
-			.IgnoreGameObjectHierarchy( body.Root )
-			.Run();
-
-		var hit = tr.GameObject;
-		_blocked = tr.Hit && hit.IsValid() && (hit.Root.Tags.Has( "player" ) || hit.Root.Tags.Has( "npc" ) || hit.Components.GetInAncestorsOrSelf<Rigidbody>().IsValid());
+		var reach = MathF.Max( 900f, 150f + rolling * 0.8f + rolling * rolling / (2f * BrakingDeceleration) );
+		ChooseDirection( body, reach );
+		// Also brake for the current trajectory while the wheels turn toward the chosen corridor.
+		var ahead = ProbeDirection( body, body.WorldRotation.Forward, reach, out _ );
+		_clearance = MathF.Min( _clearance, ahead );
+		_blocked = _clearance < 140f;
 		if ( !_blocked )
 			_sinceBlocked = 0;
 	}
