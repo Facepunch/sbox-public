@@ -7,6 +7,8 @@ public sealed partial class DriverNpc
 	private static readonly float[] ExploreAngles = [-15f, 15f, -30f, 30f, -45f, 45f, -60f, 60f];
 
 	private float _safeAngle;
+	private float _steeringRadius = float.PositiveInfinity;
+	private bool _passing;
 	private float _clearance;
 	private Vector3 _progressPosition;
 	private TimeSince _sinceProgress;
@@ -48,6 +50,29 @@ public sealed partial class DriverNpc
 		Avoid( vehicle, 120f );
 	}
 
+	private bool CanSeparate( GameObject body, INpcDrivable obstacle, float sign )
+	{
+		if ( !obstacle.IsValid() )
+			return false;
+
+		var direction = Rotation.FromYaw( body.WorldRotation.Yaw() ).Forward * sign;
+		var away = (body.WorldPosition - obstacle.GameObject.WorldPosition).WithZ( 0f );
+		if ( Vector3.Dot( direction, away.Normal ) < -0.01f )
+			return false;
+
+		var bounds = GetDrivingBounds( body );
+		var travel = MathF.Max( 260f, MathF.Max( bounds.Size.x, bounds.Size.y ) + 60f );
+		if ( travel > 500f || ProbeCorridor( body, bounds, direction, travel, obstacle.GameObject ).Clearance < travel - 100f )
+			return false;
+
+		// Only the touching car is omitted from the route; the whole exit must fit.
+		// Physics collisions remain enabled, and water/ground/other obstacles still block it.
+		var size = bounds.Size.WithZ( MathF.Max( bounds.Size.z - 12f, 20f ) );
+		var end = bounds.Center + direction * travel + Vector3.Up * 6f;
+		var fit = Scene.Trace.Box( size, end, end ).IgnoreGameObjectHierarchy( body ).Run();
+		return !fit.Hit && !fit.StartedSolid;
+	}
+
 	private void ChooseDirection( GameObject body, float reach )
 	{
 		var desired = 0f;
@@ -69,16 +94,22 @@ public sealed partial class DriverNpc
 		var constrained = ahead.Clearance < reach - 150f;
 		var bestScore = DirectionScore( 0f, desired, previousAngle, ahead, constrained );
 		_safeAngle = 0f;
+		_steeringRadius = float.PositiveInfinity;
 		_clearance = ahead.Clearance;
 
 		if ( constrained )
 		{
 			// Look for exits on both sides as soon as a dead end comes into view.
 			// Cycling through shallow angles first wastes most of the turning room.
-			var left = previousAngle >= 30f ? previousAngle : 70f;
-			var right = previousAngle <= -30f ? previousAngle : -70f;
-			ConsiderDirection( body, bounds, reach, left, desired, previousAngle, true, ref bestScore );
-			ConsiderDirection( body, bounds, reach, right, desired, previousAngle, true, ref bestScore );
+			var exitAngle = _recoverAttempts > 0 ? 130f : 70f;
+			var left = previousAngle >= exitAngle ? previousAngle : exitAngle;
+			var right = previousAngle <= -exitAngle ? previousAngle : -exitAngle;
+			var turnDistance = _recoverAttempts > 0 ? 250f : (ahead.Clearance * 2f).Clamp( 250f, 450f );
+			var first = previousAngle < 0f ? right : left;
+			ConsiderDirection( body, bounds, reach, first, desired, previousAngle, true, ref bestScore, turnDistance );
+			// A fully clear exit is enough; don't trace another just to compare open space.
+			if ( _clearance < reach - 100f )
+				ConsiderDirection( body, bounds, reach, previousAngle < 0f ? left : right, desired, previousAngle, true, ref bestScore, turnDistance );
 		}
 		else
 		{
@@ -99,8 +130,12 @@ public sealed partial class DriverNpc
 			}
 		}
 
-		// Brake for the current trajectory while the wheels turn toward the chosen corridor.
-		_clearance = MathF.Min( _clearance, ahead.Clearance );
+		// At speed, leave room for the wheels to respond. At low speed the checked
+		// turning path, not the blocked straight line, determines whether we can proceed.
+		var rolling = Vehicle.IsValid() ? MathF.Max( Vehicle.ForwardSpeed, 0f ) : 0f;
+		_passing = _safeAngle != 0f && ahead.Clearance < 300f;
+		if ( rolling > 150f && ahead.Clearance < 40f + rolling * 0.2f )
+			_clearance = MathF.Min( _clearance, ahead.Clearance );
 	}
 
 	private float DirectionScore( float angle, float desired, float previousAngle, DriveProbe probe, bool constrained )
@@ -111,16 +146,28 @@ public sealed partial class DriverNpc
 			+ (PrefersRoads ? probe.Road.Clamp( 0f, 1f ) * 100f : 0f);
 	}
 
-	private void ConsiderDirection( GameObject body, BBox bounds, float reach, float angle, float desired, float previousAngle, bool constrained, ref float bestScore )
+	private void ConsiderDirection( GameObject body, BBox bounds, float reach, float angle, float desired, float previousAngle, bool constrained, ref float bestScore,
+		float turnDistance = 450f )
 	{
 		var direction = Rotation.FromYaw( body.WorldRotation.Yaw() + angle ).Forward;
-		var probe = ProbeCorridor( body, bounds, direction, reach );
+		var radius = -turnDistance / (2f * MathF.Sin( angle.DegreeToRadian() ));
+		// Don't plan a tighter turn than the current vehicle can actually steer.
+		var steering = Vehicle.IsValid() ? MathF.Abs( Vehicle.GetSteeringInput( radius ) ) : 0f;
+		for ( var i = 0; i < 8 && steering >= 0.99f; i++ )
+		{
+			radius *= 1.25f;
+			steering = MathF.Abs( Vehicle.GetSteeringInput( radius ) );
+		}
+		if ( !float.IsFinite( radius ) || steering >= 0.99f )
+			return;
+		var probe = ProbeCorridor( body, bounds, direction, reach, turnRadius: radius, turnAngle: angle );
 		var score = DirectionScore( angle, desired, previousAngle, probe, constrained );
 		if ( score <= bestScore )
 			return;
 
 		bestScore = score;
 		_safeAngle = angle;
+		_steeringRadius = radius;
 		_clearance = probe.Clearance;
 	}
 
@@ -133,7 +180,8 @@ public sealed partial class DriverNpc
 		return ProbeCorridor( body, GetDrivingBounds( body ), direction, reach );
 	}
 
-	private DriveProbe ProbeCorridor( GameObject body, BBox bounds, Vector3 direction, float reach, GameObject separatingFrom = null )
+	private DriveProbe ProbeCorridor( GameObject body, BBox bounds, Vector3 direction, float reach, GameObject separatingFrom = null,
+		float turnRadius = float.PositiveInfinity, float turnAngle = 0f )
 	{
 		var road = 0f;
 		direction = direction.WithZ( 0f ).Normal;
@@ -155,10 +203,26 @@ public sealed partial class DriverNpc
 		var hull = new Capsule( -hullOffset, hullOffset, 25f );
 		var waterOffset = side * MathF.Max( halfWidth - 2f, 0f );
 		var waterHull = new Capsule( -waterOffset, waterOffset, 2f );
+		var forward = Rotation.FromYaw( body.WorldRotation.Yaw() ).Forward;
+		var left = Vector3.Cross( Vector3.Up, forward );
+		var arcLength = float.IsFinite( turnRadius ) ? MathF.Abs( turnRadius * turnAngle.DegreeToRadian() ) : 0f;
 
 		for ( var distance = halfLength + 40f; distance <= reach + halfLength; distance += 100f )
 		{
 			var point = origin + direction * distance;
+			if ( arcLength > 0f )
+			{
+				var along = MathF.Min( distance, arcLength );
+				var yaw = along / -turnRadius;
+				var tangent = forward * MathF.Cos( yaw ) + left * MathF.Sin( yaw );
+				point = origin - turnRadius * (forward * MathF.Sin( yaw ) + left * (1f - MathF.Cos( yaw )))
+					+ tangent * (distance - along);
+				side = Vector3.Cross( tangent, Vector3.Up );
+				hullOffset = side * MathF.Max( halfWidth - 25f, 0f );
+				hull = new Capsule( -hullOffset, hullOffset, 25f );
+				waterOffset = side * MathF.Max( halfWidth - 2f, 0f );
+				waterHull = new Capsule( -waterOffset, waterOffset, 2f );
+			}
 			var height = 0f;
 			var lowestGround = float.MaxValue;
 			for ( var lane = -1; lane <= 1; lane++ )

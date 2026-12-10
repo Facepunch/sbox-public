@@ -49,25 +49,26 @@ public sealed partial class DriverNpc : BaseNpc
 	private TimeUntil _roamOn;
 
 	private bool _blocked;
-	private bool _backingOut;
-	private float _backOutSteer;
-	private int _backOuts;
-	private TimeUntil _backOutDone;
-	private TimeSince _sinceMoving;
+	private int _recoverAttempts;
+	private TimeUntil _recoverAgain;
+	private float _maneuverDirection;
+	private INpcDrivable _maneuverObstacle;
+	private Vector3 _maneuverStart;
+	private TimeUntil _maneuverDone;
+	private TimeUntil _maneuverCheck;
 	private TimeSince _sinceUpright;
 	private TimeUntil _lookAgain;
 	private TimeUntil _waterCheckAgain;
-	private TimeUntil _rearCheckAgain;
 	private TimeUntil _vehicleSearchAgain;
-	private float _rearClearance;
-	private bool _backOutStarted;
-	private TimeSince _sinceBlocked;
 
 	private readonly Dictionary<INpcDrivable, TimeUntil> _avoidedVehicles = new();
+	private bool CanUseVehicle( INpcDrivable vehicle ) => EnterVehicleSchedule.CanUseVehicle( this, vehicle );
+
+	private void OnBoardingFailed( INpcDrivable vehicle ) => Avoid( vehicle, 10f );
 
 	public bool GetIn( INpcDrivable vehicle )
 	{
-		return vehicle.IsValid() && vehicle.DriverSeat.IsValid() && !IsInWater( vehicle.GameObject ) && EnterSeat( vehicle.DriverSeat );
+		return Enabled && Active && CanUseVehicle( vehicle ) && !IsInWater( vehicle.GameObject ) && EnterSeat( vehicle.DriverSeat );
 	}
 
 	/// <summary>
@@ -82,16 +83,12 @@ public sealed partial class DriverNpc : BaseNpc
 		_stopThere = stopThere;
 		_arriveDistance = MathF.Max( arriveDistance, 8f );
 		_roaming = false;
-		_backOuts = 0;
-		_backingOut = false;
-		_separating = false;
-		_separationPeer = null;
+		_recoverAttempts = 0;
+		_maneuverDirection = 0f;
+		_maneuverObstacle = null;
 		_sinceProgress = 0;
-		_sinceMoving = 0;
 		_lookAgain = 0f;
 		_progressPosition = Vehicle.IsValid() ? Vehicle.GameObject.WorldPosition : WorldPosition;
-		_jamPosition = _progressPosition;
-		_sinceJamProgress = 0f;
 	}
 
 	/// <summary>
@@ -102,9 +99,8 @@ public sealed partial class DriverNpc : BaseNpc
 		Destination = null;
 		HasArrived = false;
 		_roaming = false;
-		_backingOut = false;
-		_separating = false;
-		_separationPeer = null;
+		_maneuverDirection = 0f;
+		_maneuverObstacle = null;
 	}
 
 	protected override BaseSchedule SelectSchedule()
@@ -113,6 +109,7 @@ public sealed partial class DriverNpc : BaseNpc
 		{
 			var enter = GetSchedule<EnterVehicleSchedule>();
 			enter.Vehicle = vehicle;
+			enter.OnBoardingFailed ??= OnBoardingFailed;
 			return enter;
 		}
 
@@ -130,7 +127,7 @@ public sealed partial class DriverNpc : BaseNpc
 
 		foreach ( var vehicle in Scene.GetAll<INpcDrivable>() )
 		{
-			if ( !vehicle.IsValid() || !vehicle.DriverSeat.IsValid() || vehicle.DriverSeat.IsOccupied || IsUpsideDown( vehicle ) )
+			if ( !CanUseVehicle( vehicle ) || IsUpsideDown( vehicle ) )
 				continue;
 
 			if ( _avoidedVehicles.TryGetValue( vehicle, out var avoidDone ) && !avoidDone )
@@ -153,7 +150,7 @@ public sealed partial class DriverNpc : BaseNpc
 
 	internal void Avoid( INpcDrivable vehicle, float seconds )
 	{
-		foreach ( var entry in _avoidedVehicles.ToArray() )
+		foreach ( var entry in _avoidedVehicles )
 		{
 			if ( !entry.Key.IsValid() || entry.Value )
 				_avoidedVehicles.Remove( entry.Key );
@@ -170,11 +167,9 @@ public sealed partial class DriverNpc : BaseNpc
 
 		Halt();
 		_blocked = false;
-		_backOuts = 0;
+		_recoverAttempts = 0;
 		_roamOn = Game.Random.Float( 0.5f, 1.5f );
-		_sinceMoving = 0;
 		_sinceUpright = 0;
-		_sinceBlocked = 0;
 		_lookAgain = 0f;
 		_waterCheckAgain = Game.Random.Float( 0f, 0.4f );
 		_exploreAgain = Game.Random.Float( 0f, 0.8f );
@@ -183,9 +178,7 @@ public sealed partial class DriverNpc : BaseNpc
 		_waitingForTraffic = false;
 		_progressPosition = Vehicle.IsValid() ? Vehicle.GameObject.WorldPosition : WorldPosition;
 		_sinceProgress = 0;
-		_jamPosition = _progressPosition;
-		_sinceJamProgress = 0f;
-		_separationAgain = Game.Random.Float( 5f, 7f );
+		_recoverAgain = Game.Random.Float( 5f, 7f );
 	}
 
 	protected override void OnSeatExit( BaseChair chair )
@@ -226,8 +219,8 @@ public sealed partial class DriverNpc : BaseNpc
 
 		if ( Destination is not { } destination || _cruiseSpeed <= 1f )
 		{
-			_separating = false;
-			_separationPeer = null;
+			_maneuverDirection = 0f;
+			_maneuverObstacle = null;
 			Hold( vehicle, speed );
 			return;
 		}
@@ -245,70 +238,39 @@ public sealed partial class DriverNpc : BaseNpc
 				_roamOn = Game.Random.Float( 5f, 10f );
 			}
 
-			_backingOut = false;
-			_separating = false;
-			_separationPeer = null;
-			_sinceMoving = 0;
+			_maneuverDirection = 0f;
+			_maneuverObstacle = null;
 			Hold( vehicle, speed );
 			return;
 		}
 
-		if ( body.WorldPosition.DistanceSquared( _jamPosition ) > 100f * 100f )
+		// Reversing and returning to the same corner is not progress. Keep the
+		// anchor beyond a recovery manoeuvre so oscillation cannot reset retries.
+		if ( _maneuverDirection == 0f && speed > 100f && (_recoverAttempts == 0 || _clearance >= 900f)
+			&& body.WorldPosition.DistanceSquared( _progressPosition ) > 600f * 600f )
 		{
-			_jamPosition = body.WorldPosition;
-			_sinceJamProgress = 0f;
-			_separationAgain = Game.Random.Float( 5f, 7f );
+			_progressPosition = body.WorldPosition;
+			_sinceProgress = 0f;
+			_recoverAttempts = 0;
+			_recoverAgain = Game.Random.Float( 5f, 7f );
 		}
 
-		if ( _separating )
+		if ( _maneuverDirection != 0f )
 		{
-			ContinueSeparation( vehicle, speed );
+			ContinueManeuver( vehicle, speed );
 			return;
-		}
-
-		if ( _backingOut )
-		{
-			if ( _rearCheckAgain )
-			{
-				_rearCheckAgain = Game.Random.Float( 0.18f, 0.22f );
-				_rearClearance = ProbeDirection( body, -body.WorldRotation.Forward, 250f ).Clearance;
-			}
-
-			if ( !_backOutDone && _rearClearance >= 150f )
-			{
-				if ( !_backOutStarted )
-				{
-					_backOutStarted = true;
-					_backOuts++;
-				}
-				vehicle.SetDriverInput( 0f, speed > -100f ? 0.5f : 0f, _backOutSteer );
-				return;
-			}
-
-			_backingOut = false;
-			_sinceMoving = 0;
-
-			_lookAgain = 0f;
 		}
 
 		LookAhead( body, speed );
-		if ( TryTrafficSeparation( vehicle, speed ) )
+		if ( TryRecovery( vehicle, speed ) )
 			return;
-		if ( _waitingForTraffic )
-		{
-			// A queue of healthy cars isn't a string of failed vehicles.
-			_sinceProgress = 0;
-			_backOuts = 0;
-		}
-		var steeringDistance = distance;
 		if ( AvoidsObstacles || _roaming )
-		{
 			angle = _safeAngle;
-			steeringDistance = MathF.Min( MathF.Max( _clearance, 150f ), 600f );
-		}
 
 		// Slow for turns, and in time to stop
 		var wanted = _cruiseSpeed * MathX.Lerp( 1f, TurnSpeedFraction, ((MathF.Abs( angle ) - 6f) / 50f).Clamp( 0f, 1f ) );
+		if ( (AvoidsObstacles || _roaming) && _passing )
+			wanted = MathF.Min( wanted, 100f );
 		if ( _stopThere )
 			wanted = MathF.Min( wanted, MathF.Sqrt( 2f * BrakingDeceleration * MathF.Max( distance - _arriveDistance * 0.5f, 0f ) ) + 20f );
 
@@ -322,41 +284,10 @@ public sealed partial class DriverNpc : BaseNpc
 		if ( _blocked )
 			wanted = 0f;
 
-		// Wheel speed alone is not progress: a car can slide or rock against a wall.
-		if ( body.WorldPosition.Distance( _progressPosition ) > 350f )
-		{
-			_progressPosition = body.WorldPosition;
-			_sinceProgress = 0;
-			_backOuts = 0;
-		}
-		if ( _sinceProgress > 25f || _backOuts >= 5 )
-		{
-			AbandonVehicle( vehicle );
-			return;
-		}
-
-		if ( MathF.Abs( speed ) > 25f || wanted < 40f )
-		{
-			_sinceMoving = 0;
-		}
-
-		// Stuck: back out steering the other way. Blocked for long: back out and go round.
-		if ( _sinceMoving > 2.5f )
-		{
-			BackOut( angle >= 0f );
-			return;
-		}
-
-		if ( _blocked && _sinceBlocked > (_waitingForTraffic ? 5f : 2f) )
-		{
-			BackOut( angle < 0f );
-			return;
-		}
-
 		// Steer around the circle through the destination, positive radius to the right
-		var radius = MathF.Abs( angle ) >= 90f
+		var radius = AvoidsObstacles || _roaming ? _steeringRadius : MathF.Abs( angle ) >= 90f
 			? (angle > 0f ? -1f : 1f)
-			: -MathF.Max( steeringDistance, 1f ) / (2f * MathF.Sin( angle.DegreeToRadian() ));
+			: -MathF.Max( distance, 1f ) / (2f * MathF.Sin( angle.DegreeToRadian() ));
 		var steering = vehicle.GetSteeringInput( radius );
 
 		if ( speed < -20f )
@@ -390,17 +321,78 @@ public sealed partial class DriverNpc : BaseNpc
 		_lookAgain = 0f;
 	}
 
-	private void BackOut( bool steerRight )
+	// One bounded manoeuvre handles both backing away and separating touching cars.
+	private bool TryRecovery( INpcDrivable vehicle, float speed )
 	{
-		_backingOut = true;
-		_backOutDone = 1.8f;
-		_backOutSteer = steerRight ? 1f : -1f;
-		_backOutStarted = false;
-		_rearCheckAgain = 0f;
-		_rearClearance = 0f;
-		_sinceMoving = 0;
-		_sinceBlocked = 0;
-		_blocked = false;
+		if ( _sinceProgress > (_waitingForTraffic ? 60f : 25f) || (!_waitingForTraffic && _recoverAttempts >= 5) )
+		{
+			AbandonVehicle( vehicle );
+			return true;
+		}
+
+		if ( !_recoverAgain || _sinceProgress < 3f || MathF.Abs( speed ) > 25f )
+			return false;
+
+		_recoverAgain = Game.Random.Float( 1f, 2f );
+		var body = vehicle.GameObject;
+		var direction = -1f;
+		INpcDrivable obstacle = null;
+		if ( ProbeDirection( body, -body.WorldRotation.Forward, 300f ).Clearance < 200f )
+		{
+			obstacle = _trafficVehicle;
+			if ( !obstacle.IsValid() || MathF.Abs( obstacle.ForwardSpeed ) > 20f )
+				return false;
+
+			direction = Vector3.Dot( body.WorldPosition - obstacle.GameObject.WorldPosition, body.WorldRotation.Forward ) >= 0f ? 1f : -1f;
+			if ( !CanSeparate( body, obstacle, direction ) )
+			{
+				direction = -direction;
+				if ( !CanSeparate( body, obstacle, direction ) )
+					return false;
+			}
+		}
+
+		_maneuverDirection = direction;
+		_maneuverObstacle = obstacle;
+		_maneuverStart = body.WorldPosition;
+		_maneuverDone = MathF.Min( 4f + _recoverAttempts * 3f, 10f );
+		_maneuverCheck = 0f;
+		_recoverAttempts++;
+		ContinueManeuver( vehicle, speed );
+		return true;
+	}
+
+	private void ContinueManeuver( INpcDrivable vehicle, float speed )
+	{
+		var body = vehicle.GameObject;
+		// If the previous retreat led back into the blockage, leave more turning room.
+		var retreat = _maneuverObstacle is not null ? 220f : MathF.Min( 220f * _recoverAttempts, 600f );
+		var done = _maneuverDone || body.WorldPosition.DistanceSquared( _maneuverStart ) >= retreat * retreat;
+		if ( !done && _maneuverCheck )
+		{
+			_maneuverCheck = 0.2f;
+			done = _maneuverObstacle is not null
+				? !_maneuverObstacle.IsValid() || MathF.Abs( _maneuverObstacle.ForwardSpeed ) > 40f
+					|| !CanSeparate( body, _maneuverObstacle, _maneuverDirection )
+				: ProbeDirection( body, body.WorldRotation.Forward * _maneuverDirection, 300f ).Clearance < 200f;
+		}
+
+		if ( done )
+		{
+			_maneuverDirection = 0f;
+			_maneuverObstacle = null;
+			_recoverAgain = Game.Random.Float( 3f, 4f );
+			_lookAgain = 0f;
+			Hold( vehicle, speed );
+			return;
+		}
+
+		var moving = speed * _maneuverDirection;
+		if ( moving > 90f )
+			Hold( vehicle, speed );
+		else
+			vehicle.SetDriverInput( _maneuverDirection > 0f && moving < 70f ? 0.25f : 0f,
+				_maneuverDirection < 0f && moving < 70f ? 0.25f : 0f, 0f );
 	}
 
 	// Evaluate clear, supported corridors rather than a pedestrian navmesh destination.
@@ -409,7 +401,6 @@ public sealed partial class DriverNpc : BaseNpc
 		if ( !AvoidsObstacles && !_roaming )
 		{
 			_blocked = false;
-			_sinceBlocked = 0;
 			return;
 		}
 
@@ -424,8 +415,6 @@ public sealed partial class DriverNpc : BaseNpc
 		var reach = MathF.Max( stoppingReach, rolling * 2.5f + 300f ).Clamp( 1200f, MaxProbeDistance );
 		ChooseDirection( body, reach );
 		_blocked = _clearance < 140f;
-		if ( !_blocked )
-			_sinceBlocked = 0;
 	}
 
 	private static bool IsUpsideDown( INpcDrivable vehicle ) => vehicle.GameObject.WorldRotation.Up.z <= 0.35f;
@@ -448,7 +437,6 @@ public sealed partial class DriverNpc : BaseNpc
 			return true;
 
 		_sinceUpright = 0;
-		_sinceMoving = 0;
 
 		rigidbody.WorldPosition += Vector3.Up * 40f;
 		rigidbody.WorldRotation = Rotation.FromYaw( body.WorldRotation.Yaw() );
