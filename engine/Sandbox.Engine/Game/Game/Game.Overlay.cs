@@ -221,8 +221,11 @@ public static partial class Game
 		{
 			using var scope = GlobalContext.MenuScope();
 
-			IModalSystem.Current?.Player( steamid, page );
+			IModalSystem.Current?.Player( steamid, IsPageName( page ) ? page : "" );
 		}
+
+		// The menu opens it under the player's signed-in sbox.game profile
+		static bool IsPageName( string page ) => page is not null && page.All( c => char.IsAsciiLetterOrDigit( c ) || c is '-' or '_' );
 
 		/// <summary>
 		/// Show a player's card where the mouse is - who they are and what they're up to, with ways to invite,
