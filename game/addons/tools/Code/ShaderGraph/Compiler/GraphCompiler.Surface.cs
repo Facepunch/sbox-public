@@ -208,14 +208,14 @@ public sealed partial class GraphCompiler
 		if ( IsVs )
 			return NodeResult.Error( $"{node} reads screen-space derivatives, which only the pixel stage has: it can't feed Position Offset" );
 		UsesScreenDerivatives |= IsSurface;
-		return new NodeResult( value.Components, $"{op}( {value} )" );
+		return new NodeResult( value.ResultType, $"{op}( {value} )" );
 	}
 
 	/// <summary>
 	/// A node output from an input expression, or an error naming what isn't there when it's null (an input a surface's vertex
 	/// stage doesn't have).
 	/// </summary>
-	public NodeResult Input( ResultType resultType, string code, string what, bool constant = false )
+	public NodeResult Input( NodeResultType resultType, string code, string what, bool constant = false )
 	{
 		if ( code is null )
 			return NodeResult.Error( $"{what} isn't available in a surface's vertex stage (Position Offset)" );

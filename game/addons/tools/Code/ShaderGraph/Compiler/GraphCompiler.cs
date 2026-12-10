@@ -541,7 +541,7 @@ public sealed partial class GraphCompiler
 		if ( IsSurface )
 		{
 			var field = FieldName( name, prefix );
-			parameter.Result = new NodeResult( parameter.Result.Components, field.Name );
+			parameter.Result = new NodeResult( parameter.Result.ResultType, field.Name );
 			ShaderResult.SurfaceParameters[name] = new SurfaceParameter( field.Name, field.Source, attribName, value, min, max, isRange, isAttribute, ui, parameter.Result.Components );
 		}
 
