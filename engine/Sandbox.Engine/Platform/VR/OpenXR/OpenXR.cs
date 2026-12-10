@@ -788,7 +788,7 @@ internal unsafe struct XrDebugUtilsMessengerCreateInfoEXT
 	public void* next;
 	public ulong messageSeverities;
 	public ulong messageTypes;
-	public delegate* unmanaged<ulong, ulong, XrDebugUtilsMessengerCallbackDataEXT*, void*, uint> userCallback;
+	public delegate* unmanaged< ulong, ulong, XrDebugUtilsMessengerCallbackDataEXT*, void*, uint > userCallback;
 	public void* userData;
 
 	public XrDebugUtilsMessengerCreateInfoEXT() { }

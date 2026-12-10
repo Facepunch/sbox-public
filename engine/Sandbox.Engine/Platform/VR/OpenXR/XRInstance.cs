@@ -35,10 +35,10 @@ internal sealed unsafe partial class XRInstance : IDisposable
 	internal bool HandTracking;
 
 	// Functions of extensions, found by name
-	delegate* unmanaged<nint, ulong, XrGraphicsRequirementsVulkanKHR*, XrResult> getVulkanGraphicsRequirements;
-	delegate* unmanaged<nint, ulong, nint, nint*, XrResult> getVulkanGraphicsDevice;
-	internal delegate* unmanaged<nint, XrHandTrackerCreateInfoEXT*, nint*, XrResult> CreateHandTracker;
-	internal delegate* unmanaged<nint, XrHandJointsLocateInfoEXT*, XrHandJointLocationsEXT*, XrResult> LocateHandJoints;
+	delegate* unmanaged< nint, ulong, XrGraphicsRequirementsVulkanKHR*, XrResult > getVulkanGraphicsRequirements;
+	delegate* unmanaged< nint, ulong, nint, nint*, XrResult > getVulkanGraphicsDevice;
+	internal delegate* unmanaged< nint, XrHandTrackerCreateInfoEXT*, nint*, XrResult > CreateHandTracker;
+	internal delegate* unmanaged< nint, XrHandJointsLocateInfoEXT*, XrHandJointLocationsEXT*, XrResult > LocateHandJoints;
 
 	XRInstance() { }
 
@@ -126,8 +126,8 @@ internal sealed unsafe partial class XRInstance : IDisposable
 
 		Handle = handle;
 		HandTracking = extensions.Contains( "XR_EXT_hand_tracking" );
-		CreateHandTracker = (delegate* unmanaged<nint, XrHandTrackerCreateInfoEXT*, nint*, XrResult>)GetProc( "xrCreateHandTrackerEXT" );
-		LocateHandJoints = (delegate* unmanaged<nint, XrHandJointsLocateInfoEXT*, XrHandJointLocationsEXT*, XrResult>)GetProc( "xrLocateHandJointsEXT" );
+		CreateHandTracker = (delegate* unmanaged< nint, XrHandTrackerCreateInfoEXT*, nint*, XrResult >)GetProc( "xrCreateHandTrackerEXT" );
+		LocateHandJoints = (delegate* unmanaged< nint, XrHandJointsLocateInfoEXT*, XrHandJointLocationsEXT*, XrResult >)GetProc( "xrLocateHandJointsEXT" );
 		HandTracking &= CreateHandTracker != null && LocateHandJoints != null;
 
 		if ( debug )
@@ -139,8 +139,8 @@ internal sealed unsafe partial class XRInstance : IDisposable
 			return false;
 		}
 
-		getVulkanGraphicsRequirements = (delegate* unmanaged<nint, ulong, XrGraphicsRequirementsVulkanKHR*, XrResult>)GetProc( "xrGetVulkanGraphicsRequirementsKHR" );
-		getVulkanGraphicsDevice = (delegate* unmanaged<nint, ulong, nint, nint*, XrResult>)GetProc( "xrGetVulkanGraphicsDeviceKHR" );
+		getVulkanGraphicsRequirements = (delegate* unmanaged< nint, ulong, XrGraphicsRequirementsVulkanKHR*, XrResult >)GetProc( "xrGetVulkanGraphicsRequirementsKHR" );
+		getVulkanGraphicsDevice = (delegate* unmanaged< nint, ulong, nint, nint*, XrResult >)GetProc( "xrGetVulkanGraphicsDeviceKHR" );
 
 		InstanceExtensions = GetVulkanExtensions( "xrGetVulkanInstanceExtensionsKHR" );
 		DeviceExtensions = GetVulkanExtensions( "xrGetVulkanDeviceExtensionsKHR" );
@@ -196,7 +196,7 @@ internal sealed unsafe partial class XRInstance : IDisposable
 
 	void CreateDebugMessenger()
 	{
-		var create = (delegate* unmanaged<nint, XrDebugUtilsMessengerCreateInfoEXT*, nint*, XrResult>)GetProc( "xrCreateDebugUtilsMessengerEXT" );
+		var create = (delegate* unmanaged< nint, XrDebugUtilsMessengerCreateInfoEXT*, nint*, XrResult >)GetProc( "xrCreateDebugUtilsMessengerEXT" );
 		if ( create == null )
 			return;
 
@@ -232,7 +232,7 @@ internal sealed unsafe partial class XRInstance : IDisposable
 	/// </summary>
 	string[] GetVulkanExtensions( string function )
 	{
-		var get = (delegate* unmanaged<nint, ulong, uint, uint*, byte*, XrResult>)GetProc( function );
+		var get = (delegate* unmanaged< nint, ulong, uint, uint*, byte*, XrResult >)GetProc( function );
 		if ( get == null )
 		{
 			XrLog.Warning( $"The OpenXR runtime has no {function}" );
