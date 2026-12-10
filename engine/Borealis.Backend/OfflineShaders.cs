@@ -147,9 +147,10 @@ public static class OfflineShaders
 
 	/// <summary>
 	/// <see cref="CompileGameShaderAsync"/> for every <c>.shader</c> (Slang or VFX) under a game project's folder <paramref name="folder"/>
-	/// (its assets), a few at a time. Returns how many didn't fully compile.
+	/// (its assets), a few at a time. Returns how many didn't fully compile. <paramref name="finished"/> is told each shader
+	/// that compiled or failed, with what its compile logged: <paramref name="log"/> has every shader's lines interleaved.
 	/// </summary>
-	public static async Task<int> CompileGameShadersAsync( string game, string folder, Action<string> log, CancellationToken cancel = default )
+	public static async Task<int> CompileGameShadersAsync( string game, string folder, Action<string> log, Action<string, OfflineResult, IReadOnlyList<string>> finished = null, CancellationToken cancel = default )
 	{
 		if ( !Directory.Exists( folder ) ) return 0;
 		var sources = ModuleSources( folder ).Where( f => !IsHidden( folder, f ) ).ToList();
@@ -161,9 +162,16 @@ public static class OfflineShaders
 			await gate.WaitAsync( cancel ).ConfigureAwait( false );
 			try
 			{
-				var result = await CompileGameShaderAsync( game, s, log ).ConfigureAwait( false );
+				var lines = new List<string>();
+				var result = await CompileGameShaderAsync( game, s, line =>
+				{
+					lock ( lines ) lines.Add( line );
+					log?.Invoke( line );
+				} ).ConfigureAwait( false );
 				if ( result == OfflineResult.Failed ) Interlocked.Increment( ref failed );
-				if ( result is OfflineResult.Compiled or OfflineResult.Failed ) log?.Invoke( $"{Path.GetRelativePath( folder, s ).Replace( '\\', '/' )}: {result}" );
+				if ( result is not (OfflineResult.Compiled or OfflineResult.Failed) ) return;
+				log?.Invoke( $"{Path.GetRelativePath( folder, s ).Replace( '\\', '/' )}: {result}" );
+				finished?.Invoke( s, result, lines );
 			}
 			finally
 			{
