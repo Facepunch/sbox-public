@@ -123,6 +123,8 @@ internal static partial class Profiler
 		public string SourceFile { get; init; }
 		public double SourceOffsetMs { get; init; }
 		public double RecordedDurationMs { get; init; }
+		// Only live captures have bounds on this process's profiler clock.
+		internal (ulong Start, ulong End)? LiveTicks { get; init; }
 		public string StorageError { get; init; }
 		public string LimitReason { get; init; }
 		public Dictionary<ulong, ArraySegment<Span>> ThreadSpans { get; init; } = new();
@@ -577,6 +579,7 @@ internal static partial class Profiler
 			{
 				SourceFile = archiveFile,
 				RecordedDurationMs = (end - builder.Start) * clockToMs,
+				LiveTicks = (builder.Start, captureEnd),
 				StorageError = storageError ?? builder.Archive?.StopReason,
 				Allocations = AttributeAllocations( capture, rawAllocations, builder.Start, captureEnd, clockToMs ),
 				HasGcData = builder.GcPauses is not null,

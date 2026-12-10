@@ -484,9 +484,6 @@ internal partial class NetworkSystem
 
 	internal async Task On_Handshake_Snapshot( InitialSnapshotResponse msg, Connection source, Guid msgId )
 	{
-		NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.Snapshot, msg );
-		Sandbox.Diagnostics.DevTools.NetworkLog.Message( Sandbox.Diagnostics.DevTools.NetworkLog.Kind.Snapshot, "SceneSnapshot", msg, false, source );
-
 		bool IsCurrentHost() => Networking.System == this && HostConnection == source && !IsDisconnecting && !IsDisconnected;
 
 		if ( !source.IsHost || !IsCurrentHost() )

@@ -381,7 +381,7 @@ public abstract partial class Connection : BytePack.ISerializer
 			return;
 		}
 
-		var packet = EncodePacket( stream );
+		var packet = EncodePacket( stream.ToSpan(), peer: this );
 		Send( packet, flags );
 		packet.Release();
 	}
@@ -564,6 +564,11 @@ public abstract partial class Connection : BytePack.ISerializer
 		info.UpdateStringTable();
 		return info.JoinAttempt;
 	}
+
+	/// <summary>
+	/// Whether this connection has player info. A dedicated server doesn't.
+	/// </summary>
+	internal bool HasInfo => Info is not null;
 
 	/// <summary>
 	/// The connection info before connection is added

@@ -1,6 +1,8 @@
 using Sandbox.Engine;
+using Sandbox.Network;
 using Sandbox.Utility;
 using System.Diagnostics;
+using NetworkLog = Sandbox.Diagnostics.DevTools.NetworkLog;
 
 namespace Sandbox;
 
@@ -116,26 +118,32 @@ sealed partial class NetworkDebugSystem : GameObjectSystem<NetworkDebugSystem>
 	}
 
 	/// <summary>
-	/// Track a network message for diagnostic purposes.
+	/// Track a packed lifecycle message or reliable sync table at the same size as the profiler.
+	/// RPCs and individual sync vars have their own hooks.
 	/// </summary>
-	internal void Track<T>( string name, T message, bool outbound = false, Connection source = default )
+	internal static void TrackPackedMessage( string name, int size, bool outbound, Connection peer, Guid targetId = default )
 	{
-		if ( !Collects )
-			return;
-
-		var bs = ByteStream.Create( 256 );
-		int msgSize;
-		try
+		var category = name switch
 		{
-			GlobalContext.Current.TypeLibrary.ToBytes( message, ref bs );
-			msgSize = bs.Length;
-		}
-		finally
-		{
-			bs.Dispose();
-		}
+			nameof( ObjectCreateMsg ) or nameof( ObjectCreateBatchMsg ) => MessageType.Spawn,
+			nameof( ObjectRefreshMsg ) => MessageType.Refresh,
+			nameof( InitialSnapshotResponse ) or nameof( LoadSceneSnapshotMsg ) or nameof( HostHandoffMsg ) or nameof( HostResyncMsg ) => MessageType.Snapshot,
+			nameof( ObjectNetworkTableMsg ) or nameof( SceneNetworkTableMsg ) => MessageType.SyncVars,
+			_ => (MessageType?)null
+		};
 
-		Track( name, msgSize, outbound, source, Diagnostics.DevTools.NetworkLog.Kind.Object );
+		if ( !outbound && category is { } type )
+			Current?.Record( type, size );
+
+		if ( category is MessageType.Snapshot )
+		{
+			NetworkLog.Message( NetworkLog.Kind.Snapshot, name, size, outbound, peer, targetId );
+		}
+		else if ( category is MessageType.Spawn or MessageType.Refresh || name is nameof( ObjectDetachMsg ) or nameof( ObjectDestroyMsg ) )
+		{
+			NetworkLog.Message( NetworkLog.Kind.Object, name, size, outbound, peer, targetId );
+			Current?.CountCall( name, size, outbound, peer );
+		}
 	}
 
 	/// <summary>
@@ -143,26 +151,42 @@ sealed partial class NetworkDebugSystem : GameObjectSystem<NetworkDebugSystem>
 	/// </summary>
 	internal bool TracksCalls => Collects || Diagnostics.Profiler.RecordsNetwork;
 
-	bool Collects => NetworkRecord || Diagnostics.DevTools.IsCollecting( "network" );
+	internal static bool Collects => NetworkRecord || Diagnostics.DevTools.IsCollecting( "network" );
 
 	/// <summary>
-	/// Track a network message of a known size for diagnostic purposes.
+	/// Track an RPC and its arguments. A null peer is a broadcast.
 	/// </summary>
-	internal void Track( string name, int msgSize, bool outbound = false, Connection source = default ) => Track( name, msgSize, outbound, source, Diagnostics.DevTools.NetworkLog.Kind.Rpc );
-
-	void Track( string name, int msgSize, bool outbound, Connection source, Diagnostics.DevTools.NetworkLog.Kind kind )
+	internal void TrackRpc( string name, int msgSize, bool outbound, Connection peer, object owner, string args )
 	{
-		// Object messages reach the profiler from the dispatcher, with their wire size
-		if ( kind == Diagnostics.DevTools.NetworkLog.Kind.Rpc )
-			Diagnostics.Profiler.RecordNetwork( Diagnostics.Profiler.NetworkKind.Rpc, name, msgSize, outbound );
+		Diagnostics.Profiler.RecordNetwork( Diagnostics.Profiler.NetworkKind.Rpc, name, msgSize, outbound );
 
 		if ( !Collects )
 			return;
 
-		EnsureInitialized();
-		Diagnostics.DevTools.NetworkLog.Message( kind, name, msgSize, outbound, outbound ? null : source );
+		NetworkLog.Rpc( name, msgSize, outbound, peer, owner, args );
+		CountCall( name, msgSize, outbound, peer );
+	}
 
-		var stats = outbound ? OutboundStats : InboundStats;
+	/// <summary>
+	/// Track a broadcast RPC narrowed by <see cref="Rpc.Filter"/>.
+	/// </summary>
+	internal void TrackFilteredRpc( string name, int msgSize, IReadOnlyList<Connection> recipients, object owner, string args )
+	{
+		Diagnostics.Profiler.RecordNetwork( Diagnostics.Profiler.NetworkKind.Rpc, name, msgSize, outbound: true );
+
+		if ( !Collects )
+			return;
+
+		NetworkLog.FilteredRpc( name, msgSize, recipients, owner, args );
+		CountCall( name, msgSize, outbound: true, null );
+	}
+
+	void CountCall( string name, int msgSize, bool outbound, Connection source, bool sync = false )
+	{
+		EnsureInitialized();
+		var stats = sync
+			? outbound ? SyncVarOutboundStats : SyncVarInboundStats
+			: outbound ? OutboundStats : InboundStats;
 
 		if ( !stats.TryGetValue( name, out var stat ) )
 			stat = stats[name] = new();
@@ -172,8 +196,9 @@ sealed partial class NetworkDebugSystem : GameObjectSystem<NetworkDebugSystem>
 		// Per-connection breakdown for inbound messages
 		if ( !outbound && source is not null )
 		{
-			if ( !ConnectionStats.TryGetValue( source.Id, out var connStats ) )
-				connStats = ConnectionStats[source.Id] = new();
+			var connections = sync ? SyncVarConnectionStats : ConnectionStats;
+			if ( !connections.TryGetValue( source.Id, out var connStats ) )
+				connStats = connections[source.Id] = new();
 
 			if ( !connStats.TryGetValue( name, out var connStat ) )
 				connStat = connStats[name] = new();
@@ -185,58 +210,15 @@ sealed partial class NetworkDebugSystem : GameObjectSystem<NetworkDebugSystem>
 	/// <summary>
 	/// Track a sync var property update for diagnostic purposes.
 	/// </summary>
-	internal void TrackSync( string name, int bytes, bool outbound = false, Connection source = default )
+	internal void TrackSync( Network.NetworkTable.Entry entry, ReadOnlySpan<byte> wire, bool outbound = false, Connection source = default )
 	{
-		Diagnostics.Profiler.RecordNetwork( Diagnostics.Profiler.NetworkKind.SyncVar, name, bytes, outbound );
+		Diagnostics.Profiler.RecordNetwork( Diagnostics.Profiler.NetworkKind.SyncVar, entry.DebugName, wire.Length, outbound );
 
 		if ( !Collects )
 			return;
 
-		EnsureInitialized();
-		Diagnostics.DevTools.NetworkLog.Message( Diagnostics.DevTools.NetworkLog.Kind.SyncVar, name, bytes, outbound, outbound ? null : source );
-
-		var stats = outbound ? SyncVarOutboundStats : SyncVarInboundStats;
-
-		if ( !stats.TryGetValue( name, out var stat ) )
-			stat = stats[name] = new();
-
-		stat.Add( bytes );
-
-		if ( !outbound && source is not null )
-		{
-			if ( !SyncVarConnectionStats.TryGetValue( source.Id, out var connStats ) )
-				connStats = SyncVarConnectionStats[source.Id] = new();
-
-			if ( !connStats.TryGetValue( name, out var connStat ) )
-				connStat = connStats[name] = new();
-
-			connStat.Add( bytes );
-		}
-	}
-
-	/// <summary>
-	/// Record the size of a message by category to be added to the current tick sample. These
-	/// can be shown on a network graph.
-	/// </summary>
-	internal void Record<T>( MessageType type, T message )
-	{
-		if ( !Diagnostics.DevTools.IsCollecting( "network" ) )
-			return;
-
-		var bs = ByteStream.Create( 256 );
-		int msgSize;
-		try
-		{
-			GlobalContext.Current.TypeLibrary.ToBytes( message, ref bs );
-			msgSize = bs.Length;
-		}
-		finally
-		{
-			bs.Dispose();
-		}
-
-		if ( !_currentTick.BytesPerType.TryAdd( type, msgSize ) )
-			_currentTick.BytesPerType[type] += msgSize;
+		NetworkLog.SyncVar( entry, wire, outbound, outbound ? null : source );
+		CountCall( entry.DebugName, wire.Length, outbound, source, sync: true );
 	}
 
 	/// <summary>

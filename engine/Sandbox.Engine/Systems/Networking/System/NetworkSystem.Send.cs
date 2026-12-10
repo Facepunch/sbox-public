@@ -25,7 +25,10 @@ internal partial class NetworkSystem
 		}
 	}
 
-	void SendToRecipients( List<Connection> recipients, ByteStream msg, NetFlags flags )
+	/// <summary>
+	/// Send to recipients already collected, so a filter's predicate isn't run again.
+	/// </summary>
+	internal void SendToRecipients( List<Connection> recipients, ByteStream msg, NetFlags flags )
 	{
 		if ( recipients.Count == 0 ) return;
 
@@ -153,7 +156,7 @@ internal partial class NetworkSystem
 		}
 
 		// Unless it was counted when encoded for a direct send
-		if ( !counted ) Connection.RecordSent( message );
+		if ( !counted ) Connection.RecordSent( message, targetId: ids.Length == 1 ? ids[0] : Guid.Empty );
 
 		var encoded = EncodeMulticast( Connection.Local.Id, flags, ids, message );
 		host.Send( encoded, flags );
@@ -191,5 +194,5 @@ internal partial class NetworkSystem
 	}
 
 	/// <inheritdoc cref="GetFilteredConnections"/>
-	internal void CollectConnections( List<Connection> into, Connection.ChannelState minimumState ) => CollectRecipients( into, minimumState, null );
+	internal void CollectConnections( List<Connection> into, Connection.ChannelState minimumState, Connection.Filter? filter = null ) => CollectRecipients( into, minimumState, filter );
 }

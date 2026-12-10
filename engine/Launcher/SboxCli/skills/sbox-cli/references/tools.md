@@ -33,7 +33,10 @@ Don't open the dev tools and screenshot it. Times are ms, memory MiB.
 top CPU and GPU costs), `perf_frames`, `perf_cpu`, `perf_gpu`, `perf_memory` (`allocationSeconds`
 tracks allocations by type), `perf_vram` (the GPU allocator's blocks, emptiest first, and what
 holds the nearly empty ones), `perf_rendering`, `perf_network` (`seconds` records messages),
-`perf_ui`. The first GPU read takes about a second while timings warm up.
+`perf_ui`. `perf_net_timeline` returns per-object sync values, RPC arguments and dormancy,
+plus session traffic; pass `seconds` to collect, `transforms: true` to include transforms, and `filter` for Network Timeline filters.
+For events inside the latest profiler capture, use `ProfilerCaptureId` and `ProfilerMs` to look up the same time in `profiler_network`.
+The first GPU read takes about a second while timings warm up.
 
 Profiler captures record every instrumented C# and C++ scope on every thread, with GC pauses and
 allocation samples. `profiler_capture` (`seconds` 0.05 to 10, default 1) returns a `CaptureId`,

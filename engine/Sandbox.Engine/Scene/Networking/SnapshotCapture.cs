@@ -21,14 +21,16 @@ internal sealed class SnapshotCapture
 		objectBlobs.Add( blobs?.Detach() );
 	}
 
-	internal byte[][] Encode<T>( BytePack serializer, Func<SnapshotMsg, T> envelope, NetFlags flags )
+	internal byte[][] Encode<T>( BytePack serializer, Func<SnapshotMsg, T> envelope, NetFlags flags, string peer = null )
 	{
 		var stream = ByteStream.Create( 1024 );
 		try
 		{
 			stream.Write( InternalMessageType.Packed );
 			serializer.SerializeTo( ref stream, envelope( Materialize() ) );
-			var packet = Connection.EncodePacket( stream );
+			var message = stream.ToSpan();
+			Connection.RecordSentSnapshot( message, peer );
+			var packet = Connection.EncodePacket( message, count: false );
 			try
 			{
 				// Keep the complete encoded message for a possible host relay. Prepare large direct-send

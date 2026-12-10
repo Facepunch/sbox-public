@@ -1,4 +1,5 @@
 using Sandbox.Diagnostics;
+using Sandbox.Engine;
 using Sandbox.Network;
 using System;
 using System.Collections.Generic;
@@ -802,6 +803,55 @@ public class ProfilerTests
 			Assert.IsTrue( window.Network.All( x => x.StartMs < window.DurationMs && x.EndMs > 0 ) );
 		}
 		finally { if ( path is not null ) System.IO.File.Delete( path ); }
+	}
+
+	[TestMethod]
+	public void PreparedSnapshotTimelineAndProfilerUseTheSameNameAndBytes()
+	{
+		var library = GlobalContext.Current.TypeLibrary;
+		var snapshot = new SnapshotCapture { SceneJson = new Lazy<string>( () => new string( ' ', 32 * 1024 ) + "{}" ) };
+		var wasCapturing = DevTools.NetworkLog.Capturing;
+		var since = DevTools.NetworkLog.Timestamp;
+		var task = StartCapture();
+		int payloadSize;
+		const string peer = "Snapshot test peer";
+		try
+		{
+			DevTools.NetworkLog.Capturing = true;
+			var serializer = library.CreateDetachedSerializer( typeof( InitialSnapshotResponse ), typeof( SnapshotMsg ),
+				typeof( SnapshotMsg.GameObjectSystemData ), typeof( ObjectCreateMsg ) );
+			try
+			{
+				var packets = Task.Run( () => snapshot.Encode( serializer, s => new InitialSnapshotResponse { Snapshot = s }, NetFlags.Reliable, peer ) )
+					.GetAwaiter().GetResult();
+				payloadSize = Connection.Decode( packets[0] ).Length;
+				Assert.IsTrue( payloadSize > packets[0].Length, "The profiler counts the message before compression" );
+			}
+			finally
+			{
+				serializer.Dispose();
+			}
+		}
+		finally
+		{
+			Profiler.StopCapture();
+			DevTools.NetworkLog.Capturing = wasCapturing;
+		}
+
+		var capture = task.GetAwaiter().GetResult();
+		var events = new List<DevTools.NetworkLog.Entry>();
+		DevTools.NetworkLog.CopyTimeline( events, since );
+		var entry = events.Single( e => e.Kind == DevTools.NetworkLog.Kind.Snapshot && e.Peer == peer );
+		Assert.AreEqual( nameof( InitialSnapshotResponse ), entry.Name );
+		Assert.AreEqual( payloadSize, entry.Size );
+
+		Assert.IsTrue( capture.LiveTicks.HasValue );
+		var ticks = capture.LiveTicks.Value;
+		Assert.IsTrue( entry.Time >= ticks.Start && entry.Time < ticks.End );
+		var ms = DevTools.NetworkLog.ToSeconds( entry.Time - ticks.Start ) * 1000;
+		var message = Profiler.NetworkIn( capture, ms, ms + 0.01 ).Single( x => x.Name == entry.Name && x.Outbound );
+		Assert.AreEqual( 1, message.Count );
+		Assert.AreEqual( (long)entry.Size, message.Bytes );
 	}
 
 	static readonly Logger TestLog = new( "ProfilerTests" );
