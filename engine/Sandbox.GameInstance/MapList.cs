@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Sandbox;
 
 /// <summary>
-/// The maps <c>map</c> can load, and <c>maplist</c> to list them.
+/// The maps <c>map</c> can load - <c>maplist</c>, and completing both.
 /// </summary>
 internal static class MapList
 {
@@ -14,6 +14,7 @@ internal static class MapList
 	const int Limit = 50;
 
 	[ConCmd( "maplist", ConVarFlags.Protected, Help = "List the maps you can load with 'map', filtered by a substring or path. When there are too many, lists their folders to narrow it down." )]
+	[ConCmdAttribute.AutoCompleteProvider<AutoComplete>]
 	public static void ListMaps( string filter = null )
 	{
 		var maps = Find( filter ).ToArray();
@@ -106,6 +107,30 @@ internal static class MapList
 			var slash = target.IndexOf( '/', Math.Max( prefix.Length, top ) );
 			if ( slash >= 0 ) return target[..(slash + 1)];
 			return prefix.Length < top ? target[..top] : target;
+		}
+	}
+
+	/// <summary>
+	/// Completes <c>map</c> and <c>maplist</c> with the folders below what's typed, to go down one at a time,
+	/// then the maps in them, then maps with it anywhere in their path - so e1m1 finds the Doom map.
+	/// </summary>
+	internal class AutoComplete : ConCmdAttribute.IAutoCompleteProvider
+	{
+		public static IEnumerable<ConCmdAttribute.AutoCompleteResult> GetAutoComplete( string partial )
+		{
+			partial ??= "";
+			var maps = Find( partial ).OrderBy( x => !x.Target.StartsWith( partial, StringComparison.OrdinalIgnoreCase ) ).ToArray();
+
+			// Workshop maps are offered by themselves rather than their folder, like maplist lists them
+			var folders = GroupByFolder( maps.Where( x => !x.IsWorkshop && x.Target.StartsWith( partial, StringComparison.OrdinalIgnoreCase ) ), partial )
+				.Where( x => x.Key != x.First().Target )
+				.Select( x => new ConCmdAttribute.AutoCompleteResult { Command = x.Key, Description = $"{x.First().Source}, {x.Count()} map(s)" } );
+
+			// With nothing typed, just the Workshop maps - the rest are in the folders
+			var entries = maps.Where( x => partial.Length > 0 || x.IsWorkshop )
+				.Select( x => new ConCmdAttribute.AutoCompleteResult { Command = x.Target, Description = string.IsNullOrEmpty( x.Title ) ? x.Source : x.Title } );
+
+			return folders.Concat( entries );
 		}
 	}
 }

@@ -5,6 +5,7 @@ namespace Sandbox;
 internal partial class GameInstanceDll
 {
 	[ConCmd( "map", ConVarFlags.Protected | ConVarFlags.Admin, Help = "Load a map or scene, by path, Workshop ID or workshop://{id} - maplist lists them" )]
+	[ConCmdAttribute.AutoCompleteProvider<MapList.AutoComplete>]
 	public static async Task LoadMap( string target )
 	{
 		if ( !Game.IsPlaying || IGameInstance.Current is null )
