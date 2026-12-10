@@ -37,6 +37,7 @@ public abstract partial class Connection
 
 		// Big enough for the raw bytes too, in case compression doesn't help
 		var packet = NetPacket.Rent( compress ? header + LZ4.MaxCompressedSize( src.Length ) : 1 + src.Length );
+		if ( Profiler.RecordsNetwork && src.Length > 0 ) packet.WireName = Networking.GetMessageCategory( src );
 
 		if ( compress )
 		{

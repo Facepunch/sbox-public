@@ -770,7 +770,7 @@ public class ProfilerTests
 
 			static void AssertTotals( Profiler.Capture c )
 			{
-				var totals = Profiler.NetworkIn( c, 0, double.PositiveInfinity );
+				var totals = Profiler.NetworkIn( c, 0, double.PositiveInfinity ).Where( x => x.Kind != Profiler.NetworkKind.Wire ).ToArray();
 				Assert.AreEqual( 3, totals.Length, string.Join( ", ", totals.Select( x => x.Name ) ) );
 				Assert.AreEqual( new Profiler.NetworkTotal( "ObjectRefreshMsg", Profiler.NetworkKind.Message, false, 4, 200_000 ), totals[0] );
 				Assert.AreEqual( new Profiler.NetworkTotal( "HeartbeatPing", Profiler.NetworkKind.Message, true, 1, 100 ), totals[1] );
@@ -780,7 +780,7 @@ public class ProfilerTests
 
 			// Each frame holds the messages handled in it
 			var frame = capture.Frames[2];
-			var inFrame = Profiler.NetworkIn( capture, frame.StartMs, frame.EndMs );
+			var inFrame = Profiler.NetworkIn( capture, frame.StartMs, frame.EndMs ).Where( x => x.Kind != Profiler.NetworkKind.Wire ).ToArray();
 			Assert.AreEqual( 1, inFrame.Single( x => x.Name == "ObjectRefreshMsg" ).Count );
 			Assert.AreEqual( 1, inFrame.Single( x => x.Name == "HeartbeatPing" ).Count );
 			Assert.AreEqual( 1, Profiler.NetworkIn( capture, frame.StartMs + 0.1, frame.StartMs + 0.2 ).Single( x => x.Name == "ObjectRefreshMsg" ).Count );
@@ -802,6 +802,41 @@ public class ProfilerTests
 			Assert.IsTrue( window.Network.All( x => x.StartMs < window.DurationMs && x.EndMs > 0 ) );
 		}
 		finally { if ( path is not null ) System.IO.File.Delete( path ); }
+	}
+
+	[TestMethod]
+	public void WireBytesAreCompressedAndCountedPerConnection()
+	{
+		var task = Profiler.StartCapture( 10, collector: false );
+		byte[] wire;
+		Profiler.Update( frameBoundary: true );
+		using ( ProfileScope_Frame.Start() )
+		{
+			var message = new byte[4096];
+			message[0] = (byte)InternalMessageType.HeartbeatPing;
+			var packet = Connection.EncodePacket( message );
+			wire = packet.Span.ToArray();
+
+			// Counted for each connection it goes to
+			new NetworkTests.ConnectionWireTest.StubConnection().Send( packet, NetFlags.Reliable );
+			new NetworkTests.ConnectionWireTest.StubConnection().Send( packet, NetFlags.Reliable );
+			packet.Release();
+
+			new NetworkTests.ConnectionWireTest.StubConnection().OnRawPacketReceived( wire, _ => { } );
+		}
+		Profiler.Update( frameBoundary: true );
+		Profiler.StopCapture();
+		var capture = task.GetAwaiter().GetResult();
+
+		Assert.IsTrue( wire.Length < 4096 / 4, "Zeros compress" );
+		var totals = Profiler.NetworkIn( capture, 0, double.PositiveInfinity ).Where( x => x.Kind == Profiler.NetworkKind.Wire ).ToArray();
+		Assert.AreEqual( new Profiler.NetworkTotal( "HeartbeatPing", Profiler.NetworkKind.Wire, true, 2, wire.Length * 2 ), totals.Single( x => x.Outbound ) );
+		Assert.AreEqual( new Profiler.NetworkTotal( "HeartbeatPing", Profiler.NetworkKind.Wire, false, 1, wire.Length ), totals.Single( x => !x.Outbound ) );
+
+		using var saved = new System.IO.MemoryStream();
+		Profiler.WriteCapture( capture, saved );
+		saved.Position = 0;
+		CollectionAssert.AreEqual( capture.Network, Profiler.ReadCapture( saved ).Network );
 	}
 
 	static readonly Logger TestLog = new( "ProfilerTests" );

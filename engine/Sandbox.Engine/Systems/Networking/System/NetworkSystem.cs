@@ -306,6 +306,9 @@ internal partial class NetworkSystem
 
 		var encoded = Connection.EncodePacket( bs );
 		bs.Dispose();
+
+		// Named by what it carries
+		if ( encoded.WireName is not null && message.Length > 0 ) encoded.WireName = Networking.GetMessageCategory( message );
 		return encoded;
 	}
 

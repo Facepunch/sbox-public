@@ -200,7 +200,12 @@ public static partial class Rpc
 		using var cpu = Profiler.ScopesActive ? ProfileCallbackScopes.ForMethod( method ).Start() : default;
 
 		if ( NetworkDebugSystem.Current is { TracksCalls: true } debug )
-			debug.Track( TrackName( methodIdentity, member.TypeDescription.FullName, method.Name ), bs.Length, outbound: false, source );
+		{
+			var name = TrackName( methodIdentity, member.TypeDescription.FullName, method.Name );
+			debug.Track( name, bs.Length, outbound: false, source );
+			var (wire, decoded) = Connection.TakeReceivedRpc();
+			NetworkDebugSystem.TrackWire( name, wire, decoded );
+		}
 
 		using ( WithCaller( source ) )
 		{

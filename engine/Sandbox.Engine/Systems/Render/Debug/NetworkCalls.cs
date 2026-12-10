@@ -31,13 +31,17 @@ internal static partial class DebugOverlay
 			if ( system is null )
 				return;
 
-			if ( DrawStats( painter, "Inbound Network Calls", system.InboundStats, ref position ) )
+			if ( DrawStats( painter, "Received RPCs (uncompressed)", system.InboundStats, ref position ) )
 				position.y += 18;
 
-			DrawStats( painter, "Inbound Sync Vars", system.SyncVarInboundStats, ref position );
+			if ( DrawStats( painter, "Received Sync Vars (uncompressed)", system.SyncVarInboundStats, ref position ) )
+				position.y += 18;
+
+			// Compressed, by RPC method or message type
+			DrawStats( painter, "Received Messages (compressed)", system.WireInboundStats, ref position, saved: true );
 		}
 
-		private static bool DrawStats( Painter painter, string title, Dictionary<string, NetworkDebugSystem.MessageStats> stats, ref Vector2 position )
+		private static bool DrawStats( Painter painter, string title, Dictionary<string, NetworkDebugSystem.MessageStats> stats, ref Vector2 position, bool saved = false )
 		{
 			if ( stats is not { Count: > 0 } )
 				return false;
@@ -96,6 +100,8 @@ internal static partial class DebugOverlay
 			const float colPercentWidth = 60f;
 			var colBPerMsg = colPercent + colPercentWidth + 16f;
 			const float colBPerMsgWidth = 90f;
+			var colSaved = colBPerMsg + colBPerMsgWidth + 16f;
+			const float colSavedWidth = 60f;
 
 			var headerDim = Color.White;
 			var headerScope = new TextRendering.Scope( "", headerDim, 10, FontName, 700 )
@@ -113,6 +119,12 @@ internal static partial class DebugOverlay
 			DebugOverlay.DrawText( painter, headerScope, new Rect( colPercent, y, colPercentWidth, 12f ), TextFlag.RightCenter );
 			headerScope.Text = "B/MSG";
 			DebugOverlay.DrawText( painter, headerScope, new Rect( colBPerMsg, y, colBPerMsgWidth, 12f ), TextFlag.RightCenter );
+
+			if ( saved )
+			{
+				headerScope.Text = "SAVED";
+				DebugOverlay.DrawText( painter, headerScope, new Rect( colSaved, y, colSavedWidth, 12f ), TextFlag.RightCenter );
+			}
 
 			y += 14;
 
@@ -157,6 +169,14 @@ internal static partial class DebugOverlay
 
 				scope = new TextRendering.Scope( $"{stat.BytesPerMessage} B/msg", color, 11, FontName, FontWeight ) { Outline = outline };
 				DebugOverlay.DrawText( painter, scope, new Rect( colBPerMsg, y, colBPerMsgWidth, rowHeight ), TextFlag.RightCenter );
+
+				// What compression saved over the decoded size. A dash for messages too small to compress, whose header byte saves nothing
+				if ( saved && stat.DecodedBytes > 0 )
+				{
+					var percent = (1 - stat.TotalBytes / (double)stat.DecodedBytes) * 100;
+					scope = new TextRendering.Scope( percent >= 0.5 ? $"{percent:0}%" : "-", color, 11, FontName, FontWeight ) { Outline = outline };
+					DebugOverlay.DrawText( painter, scope, new Rect( colSaved, y, colSavedWidth, rowHeight ), TextFlag.RightCenter );
+				}
 
 				y += rowHeight;
 			}

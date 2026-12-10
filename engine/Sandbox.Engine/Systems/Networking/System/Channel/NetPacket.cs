@@ -23,6 +23,12 @@ internal sealed class NetPacket
 	public ReadOnlySpan<byte> Span => _buffer.AsSpan( 0, _length );
 	public ReadOnlyMemory<byte> Memory => _buffer.AsMemory( 0, _length );
 
+	/// <summary>
+	/// What it carries, while the profiler records network: its size is counted under this for every connection it's
+	/// sent to. Never sent itself.
+	/// </summary>
+	public string WireName;
+
 	static NetPacket Get()
 	{
 		return Pool.TryDequeue( out var packet ) ? packet : new NetPacket();
@@ -38,6 +44,7 @@ internal sealed class NetPacket
 		packet._length = capacity;
 		packet._pooledBuffer = true;
 		packet._references = 1;
+		packet.WireName = null;
 		return packet;
 	}
 
@@ -51,6 +58,7 @@ internal sealed class NetPacket
 		packet._length = data.Length;
 		packet._pooledBuffer = false;
 		packet._references = 1;
+		packet.WireName = null;
 		return packet;
 	}
 

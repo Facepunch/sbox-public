@@ -7,7 +7,8 @@ namespace Sandbox.Diagnostics;
 
 internal static partial class Profiler
 {
-	internal enum NetworkKind : byte { Message, Rpc, SyncVar }
+	// Wire is a message's compressed size, by type or received RPC method, sent once per connection. The other kinds are decoded sizes.
+	internal enum NetworkKind : byte { Message, Rpc, SyncVar, Wire }
 
 	// One name's messages between two frame boundaries, StartMs to EndMs from the capture start. A broadcast counts once.
 	internal readonly record struct NetworkSample( double StartMs, double EndMs, string Name, NetworkKind Kind, bool Outbound, int Count, long Bytes );
@@ -98,7 +99,7 @@ internal static partial class Profiler
 		for ( int i = 0; i < count; i++ )
 		{
 			var from = reader.ReadDouble(); var to = reader.ReadDouble(); var name = reader.ReadInt32(); var kind = reader.ReadByte(); var outbound = reader.ReadBoolean(); var calls = reader.ReadInt32(); var bytes = reader.ReadInt64();
-			if ( !double.IsFinite( from ) || !double.IsFinite( to ) || to < from || (uint)name >= (uint)nameCount || kind > (byte)NetworkKind.SyncVar || calls < 0 || bytes < 0 ) throw new InvalidDataException( "Invalid profiler capture network sample." );
+			if ( !double.IsFinite( from ) || !double.IsFinite( to ) || to < from || (uint)name >= (uint)nameCount || kind > (byte)NetworkKind.Wire || calls < 0 || bytes < 0 ) throw new InvalidDataException( "Invalid profiler capture network sample." );
 			var sample = new NetworkSample( from - offsetMs, to - offsetMs, names[name], (NetworkKind)kind, outbound, calls, bytes );
 			if ( Overlaps( sample, 0, durationMs ) ) samples.Add( sample );
 		}

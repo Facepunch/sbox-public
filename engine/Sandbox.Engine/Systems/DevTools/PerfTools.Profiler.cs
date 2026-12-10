@@ -273,7 +273,7 @@ internal static partial class PerfTools
 	}
 
 	[McpTool.ReadOnly( "profiler_network" )]
-	[Description( "Network messages sent and received in a capture window, most bytes first: messages by type, RPCs by method, sync vars by property. Bytes are before compression; a broadcast counts once. Sync vars break down the snapshots they came in. The Network.HandleMessage scope shows what handling each type cost." )]
+	[Description( "Network messages sent and received in a capture window, most bytes first: messages by type, RPCs by method, sync vars by property. Bytes are before compression; a broadcast counts once. Sync vars break down the snapshots they came in. Kind Wire rows are the same messages compressed, by message type, received RPCs by method; sent ones count once per connection. The Network.HandleMessage scope shows what handling each type cost." )]
 	internal static object ProfilerNetwork(
 		[Description( "Capture ID from profiler_capture. 0 for the latest." )] long captureId = 0,
 		[Description( "Window start, in ms from the start of the capture." )] double startMs = 0,
