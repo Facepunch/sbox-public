@@ -16,11 +16,9 @@ float CausticsContrast < Default( 1 ); Range( 0, 8 ); UiGroup( "Caustics,40/30" 
 float CausticsIntensity < Default( 1 ); Range( 0, 8 ); UiGroup( "Caustics,40/15" ); >;
 float CausticsScale < Default( 1 ); Range( 0.01, 16 ); UiGroup( "Caustics,40/35" ); >;
 float DetailSpeed < Default( 0.607 ); Range( 0, 10 ); UiGroup( "Detail,20/30" ); >;
-float WaterFogAttenuationDistance < Default( 128 ); Range( 1, 4096 ); UiGroup( "Through-Surface Fog,35/50" ); >;
 float3 WaterFogColor < UiType( Color ); Default3( 0.01, 0.171, 0.262 ); UiGroup( "Through-Surface Fog,35/10" ); >;
 float WaterFogDepthCurve < Default( 0.5 ); Range( 0.1, 4 ); UiGroup( "Through-Surface Fog,35/30" ); >;
 float2 WaterFogDepthRange < Default2( 0, 128 ); Range2( 0, 0, 4096, 4096 ); UiGroup( "Through-Surface Fog,35/20" ); >;
-bool WaterFogDistance < Default( 0 ); UiGroup( "Through-Surface Fog,35/40" ); >;
 float DetailScale < Default( 376.988 ); Range( 1, 4096 ); UiGroup( "Detail,20/20" ); >;
 float DetailStrength < Default( 0.156 ); Range( 0, 4 ); UiGroup( "Detail,20/40" ); >;
 float3 SurfaceColor < UiType( Color ); Default3( 0.01, 0.171, 0.262 ); UiGroup( "Surface,10/10" ); >;
@@ -221,15 +219,11 @@ float RefractionStrength < Default( 1 ); Range( 0, 10 ); UiGroup( "Refraction,30
 float3 WaterFogColor < UiType( Color ); Default3( 0.01, 0.171, 0.262 ); UiGroup( "Through-Surface Fog,35/10" ); >;
 float2 WaterFogDepthRange < Default2( 0, 128 ); Range2( 0, 0, 4096, 4096 ); UiGroup( "Through-Surface Fog,35/20" ); >;
 float WaterFogDepthCurve < Default( 0.5 ); Range( 0.1, 4 ); UiGroup( "Through-Surface Fog,35/30" ); >;
-bool WaterFogDistance < Default( 0 ); UiGroup( "Through-Surface Fog,35/40" ); >;
-float WaterFogAttenuationDistance < Default( 128 ); Range( 1, 4096 ); UiGroup( "Through-Surface Fog,35/50" ); >;
 // Retain CPU-only parameters in compiled materials, even though no GPU instruction reads them.
 Float3Attribute( WaterFogColor, WaterFogColor );
 FloatAttribute( WaterFogStart, WaterFogDepthRange.x );
 FloatAttribute( WaterFogEnd, WaterFogDepthRange.y );
 FloatAttribute( WaterFogDepthCurve, WaterFogDepthCurve );
-BoolAttribute( WaterFogDistance, WaterFogDistance );
-FloatAttribute( WaterFogAttenuationDistance, WaterFogAttenuationDistance );
 
 // The caustics projector runs separately. The texture attribute retains its texture in the compiled material.
 CreateInputTexture2D( Caustics, Linear, 8, "", "", "Caustics,40/10", Default3( 1, 1, 1 ) );
