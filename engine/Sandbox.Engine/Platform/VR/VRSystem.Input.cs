@@ -23,45 +23,22 @@ internal static class VRActions
 internal static partial class VRSystem
 {
 	internal static (float Value, bool Active) GetFloat( InputSource hand, string action )
-	{
-		if ( input.IsNull || input.GetFloatActionState( action, hand, out var state ) != XRResult.Success )
-			return default;
-
-		return (state.value, state.isActive);
-	}
+		=> session?.GetFloat( hand, action ) ?? default;
 
 	internal static (bool Value, bool Active) GetBool( InputSource hand, string action )
-	{
-		if ( input.IsNull || input.GetBooleanActionState( action, hand, out var state ) != XRResult.Success )
-			return default;
-
-		return (state.state != 0, state.isActive);
-	}
+		=> session?.GetBool( hand, action ) ?? default;
 
 	internal static (Vector2 Value, bool Active) GetVector2( InputSource hand, string action )
-	{
-		if ( input.IsNull || input.GetVector2ActionState( action, hand, out var state ) != XRResult.Success )
-			return default;
-
-		return (new Vector2( state.x, state.y ), state.isActive);
-	}
+		=> session?.GetVector2( hand, action ) ?? default;
 
 	/// <summary>
 	/// Where a hand's grip or aim pose is, or null while it isn't tracked.
 	/// </summary>
 	internal static Transform? LocatePose( InputSource hand, string pose )
-	{
-		if ( input.IsNull || input.GetPoseActionState( pose, hand, out var state ) != XRResult.Success )
-			return null;
-
-		return state.isActive ? state.pose.GetTransform() : null;
-	}
+		=> session?.LocatePose( hand, pose );
 
 	internal static void Vibrate( InputSource hand, float duration, float frequency, float amplitude )
-	{
-		if ( input.IsValid )
-			Check( input.TriggerHapticVibration( duration, frequency, amplitude, hand ) );
-	}
+		=> session?.Vibrate( hand, duration, frequency, amplitude );
 
 	/// <summary>
 	/// Fill <paramref name="joints"/> with a hand's joints, either as the hand really is or wrapped around the controller.
@@ -71,17 +48,7 @@ internal static partial class VRSystem
 	internal static void LocateHandJoints( InputSource hand, MotionRange range, Transform[] joints, out bool tracked )
 	{
 		tracked = false;
-
-		if ( input.IsNull || input.GetHandPoseState( hand, range, out var state ) != XRResult.Success )
-			return;
-
-		if ( state.handPoseLevel == HandPoseLevel.Unknown )
-			return;
-
-		tracked = state.handPoseLevel == HandPoseLevel.FullyTracked;
-
-		for ( int i = 0; i < joints.Length; i++ )
-			joints[i] = state.joints[i].GetTransform();
+		session?.LocateHandJoints( hand, range, joints, out tracked );
 	}
 
 	/// <summary>

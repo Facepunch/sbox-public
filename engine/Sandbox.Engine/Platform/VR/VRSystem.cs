@@ -1,20 +1,18 @@
 using Facepunch.XR;
 using Sandbox.Utility;
-using System.Runtime.InteropServices;
-using System.Text;
 
 namespace Sandbox.VR;
 
 /// <summary>
-/// VR through OpenXR (native fpxr), rendering on the Borealis.Vulkan device.
+/// VR through OpenXR (<see cref="XRInstance"/>, <see cref="XRSession"/>), rendering on the Borealis.Vulkan device.
 /// <para>
 /// With <c>-vr</c> we look for a headset before the renderer makes its device, because the runtime decides which GPU and
 /// Vulkan extensions to use (<see cref="CreateDevice"/>). The session starts once the game or menu is running.
-/// Rendering is in VRSystem.Rendering.cs, controllers in VRSystem.Input.cs. fpxr's errors are logged, and setup that fails
+/// Rendering is in VRSystem.Rendering.cs, controllers in VRSystem.Input.cs. OpenXR's errors are logged, and setup that fails
 /// leaves VR off. <c>-vrdebug</c> logs OpenXR's own messages too.
 /// </para>
 /// </summary>
-internal static unsafe partial class VRSystem
+internal static partial class VRSystem
 {
 	public enum States
 	{
@@ -25,15 +23,14 @@ internal static unsafe partial class VRSystem
 
 	public static States State { get; private set; }
 	public static bool IsActive => State == States.Active;
-	public static bool HasHeadset => instance.IsValid;
+	public static bool HasHeadset => instance is not null;
 	public static float WorldScale { get; set; } = 1.0f;
 
-	static readonly Logger Log = new( "OpenXR" );
+	static readonly Logger Log = OpenXR.XrLog;
 
 	static bool initialized;
-	static Instance instance;
-	static Compositor compositor;
-	static Facepunch.XR.Input input;
+	static XRInstance instance;
+	static XRSession session;
 
 	/// <summary>
 	/// Look for a headset, once. Called before the renderer makes its device.
@@ -54,23 +51,14 @@ internal static unsafe partial class VRSystem
 		if ( Application.IsStandalone && Standalone.Manifest?.IsVRProject != true )
 			return;
 
-		if ( !Instance.HasHeadset() )
+		if ( !XRInstance.HasHeadset() )
 		{
 			Log.Info( "No headset found, VR is off" );
 			return;
 		}
 
-		// fpxr's errors and warnings always reach the log: its calls return their failures rather than stopping the game
-		delegate* unmanaged< nint, DebugCallbackType, void > onDebug = &OnDebug;
-		ApplicationConfig.SetDebugCallback( (nint)onDebug );
-
-		var debug = CommandLine.HasSwitch( "-vrdebug" );
-		var info = new InstanceInfo { useDebugMessenger = debug };
-		Encoding.ASCII.GetBytes( "s&box", new Span<byte>( info.appName, Constants.MaxAppNameSize - 1 ) );
-		Encoding.ASCII.GetBytes( "core/cfg/fpxr/actions.json", new Span<byte>( info.actionManifestPath, Constants.MaxPathSize - 1 ) );
-
-		instance = Instance.Create( info );
-		if ( instance.IsNull )
+		instance = XRInstance.Create( "s&box", "cfg/fpxr/actions.json", CommandLine.HasSwitch( "-vrdebug" ) );
+		if ( instance is null )
 		{
 			Log.Warning( "Couldn't start OpenXR, VR is off" );
 			return;
@@ -78,25 +66,6 @@ internal static unsafe partial class VRSystem
 
 		State = States.Active;
 		Reset();
-	}
-
-	[UnmanagedCallersOnly]
-	static void OnDebug( nint message, DebugCallbackType type )
-	{
-		var text = Marshal.PtrToStringUTF8( message );
-
-		switch ( type )
-		{
-			case DebugCallbackType.Error:
-				Log.Error( text );
-				break;
-			case DebugCallbackType.Warning:
-				Log.Warning( text );
-				break;
-			default:
-				Log.Trace( text );
-				break;
-		}
 	}
 
 	/// <summary>
@@ -111,9 +80,9 @@ internal static unsafe partial class VRSystem
 			return create( null );
 
 		var requirements = new VulkanDeviceRequirements(
-			SplitExtensions( instance.GetRequiredInstanceExtensions() ),
-			SplitExtensions( instance.GetRequiredDeviceExtensions() ),
-			vkInstance => instance.GetVulkanPhysicalDevice( vkInstance ) );
+			instance.InstanceExtensions,
+			instance.DeviceExtensions,
+			instance.GetVulkanPhysicalDevice );
 
 		try
 		{
@@ -127,8 +96,6 @@ internal static unsafe partial class VRSystem
 		}
 	}
 
-	static string[] SplitExtensions( string extensions ) => (extensions ?? "").Split( ' ', StringSplitOptions.RemoveEmptyEntries );
-
 	/// <summary>
 	/// Turn VR off for good: the renderer's device is going away, or it couldn't be made on the headset's GPU.
 	/// </summary>
@@ -136,10 +103,8 @@ internal static unsafe partial class VRSystem
 	{
 		DestroySession();
 
-		if ( instance.IsValid )
-			instance.Destroy();
-
-		instance = default;
+		instance?.Dispose();
+		instance = null;
 		State = States.Inactive;
 	}
 
@@ -179,10 +144,10 @@ internal static unsafe partial class VRSystem
 			return;
 		}
 
-		if ( compositor.IsNull && !CreateSession() )
+		if ( session is null && !CreateSession() )
 			return;
 
-		if ( !PumpEvents() )
+		if ( !session.PollEvents() )
 		{
 			// The user quit the session, or the runtime is shutting down
 			Log.Info( "The OpenXR runtime ended the session, VR is off" );
@@ -201,50 +166,22 @@ internal static unsafe partial class VRSystem
 		if ( Device is not { } device )
 			return false;
 
-		var native = device.Native;
-		var info = new VulkanInfo
-		{
-			vkInstance = native.Instance,
-			vkPhysicalDevice = native.PhysicalDevice,
-			vkDevice = native.Device,
-			vkQueueIndex = native.GraphicsQueueIndex,
-			vkQueueFamilyIndex = native.GraphicsFamily,
-		};
+		session = XRSession.Create( instance, device, [FormatRgba8Srgb, FormatBgra8Srgb] );
 
-		// OpenXR can use the graphics queue while it sets up
-		var swapchain = XRResult.Error;
-		device.WithGraphicsQueue( () =>
-		{
-			compositor = instance.CreateCompositor( info );
-
-			if ( compositor.IsValid )
-				swapchain = compositor.CreateSwapchain( FormatRgba8Srgb );
-		} );
-
-		if ( compositor.IsNull )
+		if ( session is null )
 		{
 			Log.Warning( "Couldn't create the headset's session, VR is off" );
 			State = States.Standby;
 			return false;
 		}
 
-		input = instance.GetInput();
-
-		// Without a swap chain nothing reaches the headset: the game is better off flat
-		if ( swapchain != XRResult.Success || !RegisterSwapchainImages( device ) )
-		{
-			Log.Warning( $"Couldn't create the headset's swap chain ({swapchain}), VR is off" );
-			DestroySession();
-			State = States.Standby;
-			return false;
-		}
-
+		RegisterSwapchainImages( device );
 		return true;
 	}
 
 	static void DestroySession()
 	{
-		if ( compositor.IsNull )
+		if ( session is null )
 			return;
 
 		if ( Device is { } device )
@@ -254,60 +191,11 @@ internal static unsafe partial class VRSystem
 			// The swap chain images are destroyed with the session, so the GPU must be done with them
 			device.WaitIdle();
 			ForgetSwapchainImages( device );
-			device.WithGraphicsQueue( () => compositor.Destroy() );
-		}
-		else
-		{
-			compositor.Destroy();
 		}
 
-		compositor = default;
-		input = default;
+		session.Dispose();
+		session = null;
 		VRInput.Current = null;
 		ForgetEyes();
-	}
-
-	/// <summary>
-	/// Handle the runtime's events. Returns false once the runtime is done with the session.
-	/// </summary>
-	static bool PumpEvents()
-	{
-		while ( compositor.PumpEvent( out var e ) == XRResult.Success )
-		{
-			if ( e.type == EventType.InstanceLossPending )
-				return false;
-
-			if ( e.type != EventType.SessionStateChanged )
-				continue;
-
-			Log.Trace( $"Session state changed to {e.state}" );
-
-			switch ( e.state )
-			{
-				// Beginning and ending the session can use the graphics queue
-				case SessionState.Ready:
-					Device?.WithGraphicsQueue( () => Check( compositor.BeginSession() ) );
-					break;
-
-				case SessionState.Stopping:
-					Device?.WithGraphicsQueue( () => Check( compositor.EndSession() ) );
-					break;
-
-				case SessionState.Exiting:
-				case SessionState.LossPending:
-					return false;
-			}
-		}
-
-		return true;
-	}
-
-	/// <summary>
-	/// Log a failed fpxr call.
-	/// </summary>
-	static void Check( XRResult result )
-	{
-		if ( result < XRResult.Success )
-			Log.Warning( $"fpxr: {result}" );
 	}
 }
