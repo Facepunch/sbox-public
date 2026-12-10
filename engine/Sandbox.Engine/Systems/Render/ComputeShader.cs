@@ -93,6 +93,7 @@ public class ComputeShader
 	/// <inheritdoc cref="Dispatch"/>
 	public void DispatchWithAttributes( RenderAttributes attributes, int threadsX = 32, int threadsY = 32, int threadsZ = 32 )
 	{
+		ThreadSafe.AssertIsMainThread();
 		if ( threadsX < 1 ) throw new ArgumentException( $"Cannot be less than 1", nameof( threadsX ) );
 		if ( threadsY < 1 ) throw new ArgumentException( $"Cannot be less than 1", nameof( threadsY ) );
 		if ( threadsZ < 1 ) throw new ArgumentException( $"Cannot be less than 1", nameof( threadsZ ) );
@@ -103,6 +104,7 @@ public class ComputeShader
 	/// <inheritdoc cref="DispatchIndirect"/>
 	public void DispatchIndirectWithAttributes( RenderAttributes attributes, GpuBuffer indirectBuffer, uint indirectElementOffset = 0 )
 	{
+		ThreadSafe.AssertIsMainThread();
 		if ( !indirectBuffer.IsValid() )
 			throw new ArgumentException( $"Invalid buffer", nameof( indirectBuffer ) );
 

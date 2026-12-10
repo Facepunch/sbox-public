@@ -14,6 +14,7 @@ public partial class Texture
 	[Pure]
 	public Color32[] GetPixels( int mip = 0 )
 	{
+		ThreadSafe.AssertIsMainThread();
 		mip = Math.Clamp( mip, 0, Mips - 1 );
 		var size = ReadSize( mip );
 
@@ -43,6 +44,7 @@ public partial class Texture
 	/// </summary>
 	public unsafe Bitmap GetBitmap( int mip = 0 )
 	{
+		ThreadSafe.AssertIsMainThread();
 		if ( !IsValid ) throw new ObjectDisposedException( nameof( Texture ) );
 		mip = Math.Clamp( mip, 0, Mips - 1 );
 
@@ -195,6 +197,7 @@ public partial class Texture
 	public unsafe void GetPixels<T>( (int X, int Y, int Width, int Height) srcRect, int slice, int mip, Span<T> dstData, ImageFormat dstFormat, (int X, int Y) dstSize = default )
 		where T : unmanaged
 	{
+		ThreadSafe.AssertIsMainThread();
 		var pixelSize = Unsafe.SizeOf<T>();
 
 		if ( dstSize.X < 0 || dstSize.Y < 0 )
@@ -268,6 +271,7 @@ public partial class Texture
 	public unsafe void GetPixels<T>( (int X, int Y, int Width, int Height) srcRect, int slice, int mip, Span<T> dstData, ImageFormat dstFormat, (int X, int Y, int W, int H) dstRect, int dstStride )
 		where T : unmanaged
 	{
+		ThreadSafe.AssertIsMainThread();
 		var pixelByteSize = Unsafe.SizeOf<T>();
 
 		if ( dstRect.X < 0 || dstRect.Y < 0 || dstRect.W < 0 || dstRect.H < 0 )
@@ -336,6 +340,7 @@ public partial class Texture
 	[Pure]
 	public unsafe void GetPixels3D<T>( (int X, int Y, int Z, int Width, int Height, int Depth) srcBox, int mip, Span<T> dstData, ImageFormat dstFormat, (int X, int Y, int Z) dstSize = default ) where T : unmanaged
 	{
+		ThreadSafe.AssertIsMainThread();
 		if ( dstSize.X < 0 || dstSize.Y < 0 || dstSize.Z < 0 )
 			throw new ArgumentException( $"{nameof( dstSize )} can't be negative" );
 
@@ -385,6 +390,7 @@ public partial class Texture
 	[Pure]
 	public unsafe Color32 GetPixel( float x, float y, int mip = 0 )
 	{
+		ThreadSafe.AssertIsMainThread();
 		x = x.FloorToInt();
 		y = y.FloorToInt();
 
@@ -416,6 +422,7 @@ public partial class Texture
 	[Pure]
 	public unsafe Color32 GetPixel3D( float x, float y, float z, int mip = 0 )
 	{
+		ThreadSafe.AssertIsMainThread();
 		x = x.FloorToInt();
 		y = y.FloorToInt();
 		z = z.FloorToInt();
@@ -454,6 +461,7 @@ public partial class Texture
 	/// </remarks>
 	public void GetPixelsAsync( Action<ReadOnlySpan<Color32>> callback, int mip = 0 )
 	{
+		ThreadSafe.AssertIsMainThread();
 		mip = Math.Clamp( mip, 0, Mips - 1 );
 		var (width, height) = ReadSize( mip );
 
@@ -487,6 +495,7 @@ public partial class Texture
 	/// </remarks>
 	public void GetPixelsAsync<T>( Action<ReadOnlySpan<T>> callback, ImageFormat dstFormat = ImageFormat.Default, (int X, int Y, int Width, int Height) srcRect = default, int slice = 0, int mip = 0 ) where T : unmanaged
 	{
+		ThreadSafe.AssertIsMainThread();
 		ThrowIfMipOutOfRange( mip );
 
 		if ( srcRect.X < 0 || srcRect.Y < 0 ||
@@ -547,6 +556,7 @@ public partial class Texture
 	/// </remarks>
 	public void GetPixelsAsync3D<T>( Action<ReadOnlySpan<T>> callback, ImageFormat dstFormat = ImageFormat.Default, (int X, int Y, int Z, int Width, int Height, int Depth) srcBox = default, int mip = 0 ) where T : unmanaged
 	{
+		ThreadSafe.AssertIsMainThread();
 		// Default to full texture if not specified
 		if ( srcBox.Depth == 0 )
 			srcBox.Depth = Depth;
@@ -629,6 +639,7 @@ public partial class Texture
 	/// </remarks>
 	public void GetBitmapAsync( Action<Bitmap> callback, int mip = 0 )
 	{
+		ThreadSafe.AssertIsMainThread();
 		mip = Math.Clamp( mip, 0, Mips - 1 );
 
 		bool floatingPoint = ImageFormat == ImageFormat.RGBA16161616F;
