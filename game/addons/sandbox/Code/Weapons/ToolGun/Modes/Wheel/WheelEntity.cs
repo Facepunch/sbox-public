@@ -54,6 +54,14 @@ public sealed class WheelEntity : Component, IPlayerControllable
 
 		if ( !IsOutlined() ) return;
 
+		DrawDirection();
+	}
+
+	/// <summary>
+	/// Draws the spinning arrow showing which way the wheel drives.
+	/// </summary>
+	public void DrawDirection()
+	{
 		var joint = GetComponentInChildren<WheelJoint>();
 		if ( !joint.IsValid() || !joint.Body.IsValid() || _localAxle == Vector3.Zero ) return;
 

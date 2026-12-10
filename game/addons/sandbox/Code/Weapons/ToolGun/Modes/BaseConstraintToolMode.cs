@@ -159,7 +159,12 @@
 			toRemove.AddRange( FindConstraints( linked, go ) );
 
 		foreach ( var host in toRemove )
+		{
+			// A joint inside a networked object, like a wheel's, syncs with its owner's next refresh.
+			var owner = host.Network.RootGameObject;
 			host.Destroy();
+			if ( owner.IsValid() && owner != host ) owner.Network.Refresh();
+		}
 
 		FirePostToolAction( ToolInput.Reload );
 	}

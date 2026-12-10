@@ -33,7 +33,7 @@
         <PanelHead Title=@(PlatformMenu.IsDedicatedServerOnly ? "Find a Server" : "Find Multiplayer Game") Icon="public" Art=@PlatformMenu.Art
                    Search="Search servers or maps" OnSearch=@( ( string text ) => { search = text ?? ""; } )>
             <Tools>
-                <div class="tool @(refreshing ? "busy" : "")" onclick=@Refresh tooltip="Refresh"><i>refresh</i></div>
+                <div class="tool @(refreshing ? "busy" : "")" onclick=@RefreshNow tooltip="Refresh"><i>refresh</i></div>
             </Tools>
         </PanelHead>
 
@@ -75,7 +75,8 @@
     bool refreshing;
     string error;
     string search = "";
-    double nextRefresh;
+    bool stale = true;
+    bool wasShown;
     string loadedFor;
 
     static string Ident => PlatformMenu.Ident;
@@ -126,10 +127,19 @@
         lobbies = new();
         loaded = false;
         error = null;
-        nextRefresh = 0;
+        stale = true;
     }
 
     void Refresh() => _ = RefreshServers();
+
+    /// <summary>
+    /// They asked, so look for new servers too, not only the ones we already know
+    /// </summary>
+    void RefreshNow()
+    {
+        Sandbox.Services.ServerList.Invalidate();
+        Refresh();
+    }
 
     async Task RefreshServers()
     {
@@ -137,7 +147,7 @@
 
         var lan = Lan;
         refreshing = true;
-        nextRefresh = RealTime.Now + 30;
+        stale = false;
 
         try
         {
@@ -187,14 +197,16 @@
             loadedFor = Ident;
             lobbies = new();
             loaded = false;
-            nextRefresh = 0;
+            stale = true;
         }
 
-        // Kept current while it's the page you're on
-        if ( !HasClass( "hidden" ) && !refreshing && RealTime.Now >= nextRefresh )
-            Refresh();
+        // Looked up again each time the page is opened, not on a timer
+        var shown = !HasClass( "hidden" );
+        if ( shown && !wasShown ) stale = true;
+        wasShown = shown;
 
-        // Running on down into the dock as the shelves' panels do - not faded while a server's picked, its card's down there
+        if ( shown && stale && !refreshing )
+            Refresh();
     }
 
     protected override int BuildHash() => HashCode.Combine( Ident, search, loaded, refreshing, error, lobbies, filter, filter == "friends" ? MenuHelpers.FriendsPlaying.Key : null );

@@ -142,7 +142,8 @@ public abstract partial class ToolMode
 	/// <param name="go"></param>
 	protected void ApplyPhysicsProperties( GameObject go )
 	{
-        var model = go.GetComponentInChildren<ModelRenderer>();
+        // Tools clone their prefab disabled and apply this before enabling it.
+        var model = go.GetComponentInChildren<ModelRenderer>( true );
 
         if ( !model.IsValid() ) return;
         if ( model.Model.Physics is null ) return;
@@ -150,9 +151,11 @@ public abstract partial class ToolMode
         if ( model.Model.Physics.Parts.Count == 1 )
         {
             var part = model.Model.Physics.Parts[0];
-            var rb = go.GetComponent<Rigidbody>();
+            var rb = go.GetComponent<Rigidbody>( true );
+            if ( !rb.IsValid() ) return;
 
-            rb.MassOverride = part.Mass;
+            // A model without a mass keeps the prefab's
+            if ( part.Mass > 0f ) rb.MassOverride = part.Mass;
             rb.LinearDamping = part.LinearDamping;
             rb.AngularDamping = part.AngularDamping;
             rb.OverrideMassCenter = part.OverrideMassCenter;
@@ -160,7 +163,7 @@ public abstract partial class ToolMode
             rb.GravityScale = part.GravityScale;
 
             var props = go.GetOrAddComponent<PhysicalProperties>();
-            props.Mass = part.Mass;
+            props.Mass = rb.MassOverride;
             props.GravityScale = part.GravityScale;
         }
     }

@@ -19,7 +19,7 @@
         <PanelHead Title=@Title Icon=@(Config.MapPackageFilter is not null && Config.GamePackageFilter is null ? "map" : "public") Art=@(Shown?.Thumb ?? MenuHelpers.MapThumb( Config.MapPackageFilter ))
                    Search="Search servers or maps" OnSearch=@( ( string text ) => { search = text ?? ""; } )>
             <Tools>
-                <div class="tool @(refreshing ? "busy" : "")" onclick=@Refresh tooltip="Refresh"><i>refresh</i></div>
+                <div class="tool @(refreshing ? "busy" : "")" onclick=@RefreshNow tooltip="Refresh"><i>refresh</i></div>
                 <div class="tool" onclick=@( () => CloseModal( false ) ) tooltip="Close"><i>close</i></div>
             </Tools>
         </PanelHead>
@@ -60,7 +60,7 @@
     bool refreshing;
     string error;
     string search = "";
-    double nextRefresh;
+    bool stale = true;
 
     /// <summary>
     /// Its servers matching the search over their names and maps
@@ -78,12 +78,21 @@
 
     void Refresh() => _ = RefreshServers();
 
+    /// <summary>
+    /// They asked, so look for new servers too, not only the ones we already know
+    /// </summary>
+    void RefreshNow()
+    {
+        Sandbox.Services.ServerList.Invalidate();
+        Refresh();
+    }
+
     async Task RefreshServers()
     {
         if ( refreshing ) return;
 
         refreshing = true;
-        nextRefresh = RealTime.Now + 30;
+        stale = false;
 
         try
         {
@@ -114,7 +123,8 @@
     {
         base.Tick();
 
-        if ( !refreshing && RealTime.Now >= nextRefresh )
+        // Looked up once as it opens - the refresh button's there for more
+        if ( stale && !refreshing )
             Refresh();
     }
 

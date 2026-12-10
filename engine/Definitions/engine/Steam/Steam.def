@@ -347,6 +347,7 @@ native class Steam.Matchmaking.ServerList as SteamNative.ServerList
 
 	void StartQuery( bool lan );
 	void AddFilter( string key, string value );
+	static void Invalidate();
 }
 
 managed class Sandbox.Services.ServerList

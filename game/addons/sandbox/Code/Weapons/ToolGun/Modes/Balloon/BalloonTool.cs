@@ -145,7 +145,6 @@ public sealed class BalloonTool : EntityPlacementTool<BalloonEntity>
 			var lineRenderer = go.AddComponent<LineRenderer>();
 			lineRenderer.Points = [go, anchor];
 			lineRenderer.Width = ropeWidth;
-			lineRenderer.SplineInterpolation = 0;
 			lineRenderer.Color = Color.White;
 			lineRenderer.Lighting = true;
 			lineRenderer.CastShadows = true;
@@ -217,6 +216,9 @@ public sealed class BalloonTool : EntityPlacementTool<BalloonEntity>
 			line.Enabled = true;
 			return;
 		}
+
+		// Curve the drawn rope between its simulated points, so it bends instead of kinking
+		line.SplineInterpolation = 4;
 
 		rope ??= go.AddComponent<VerletRope>();
 		rope.Attachment = joint.Body;

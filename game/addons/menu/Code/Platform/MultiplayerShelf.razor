@@ -47,7 +47,7 @@
 
                     <div class="tool @(flat ? "open" : "")" onclick=@ToggleFlat tooltip="@(flat ? "Group servers by game" : "Every server in one list")"><i>@(flat ? "format_list_bulleted" : "view_agenda")</i></div>
 
-                    <div class="tool @(refreshing ? "busy" : "")" onclick=@Refresh tooltip="Refresh"><i>refresh</i></div>
+                    <div class="tool @(refreshing ? "busy" : "")" onclick=@RefreshNow tooltip="Refresh"><i>refresh</i></div>
                 </Tools>
             </PanelHead>
 
@@ -267,7 +267,6 @@
     bool loaded;
     bool refreshing;
     string error;
-    double nextRefresh;
 
     string scoped;
 
@@ -380,12 +379,20 @@
 
     void Refresh() => _ = RefreshGames();
 
+    /// <summary>
+    /// They asked, so look for new servers too, not only the ones we already know
+    /// </summary>
+    void RefreshNow()
+    {
+        Sandbox.Services.ServerList.Invalidate();
+        Refresh();
+    }
+
     async Task RefreshGames()
     {
         if ( refreshing ) return;
 
         refreshing = true;
-        nextRefresh = RealTime.Now + 30;
 
         try
         {
@@ -458,7 +465,13 @@
         if ( Shown != chatOpen )
         {
             chatOpen = Shown;
-            if ( chatOpen ) Chat.Open();
+            if ( chatOpen )
+            {
+                Chat.Open();
+
+                // Servers are looked up each time the shelf's opened, not on a timer
+                Refresh();
+            }
             else Chat.Close();
         }
 
@@ -479,7 +492,6 @@
             nextParties = 0;
         }
 
-        if ( RealTime.Now >= nextRefresh ) _ = RefreshGames();
         if ( RealTime.Now >= nextParties ) _ = RefreshParties();
     }
 
