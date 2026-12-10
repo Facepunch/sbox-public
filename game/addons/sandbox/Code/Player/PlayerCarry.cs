@@ -38,7 +38,15 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 	/// <summary>
 	/// The object we're carrying
 	/// </summary>
-	[Sync] public GameObject Held { get; private set; }
+	public GameObject Held
+	{
+		get => _pickup.Held;
+		private set => _pickup = _pickup with { Held = value };
+	}
+
+	readonly record struct CarryPickup( GameObject Held, int Serial );
+
+	[Sync] CarryPickup _pickup { get; set; }
 
 	public Rigidbody HeldBody => Held?.GetComponent<Rigidbody>();
 
@@ -99,6 +107,7 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 	bool _thrown;
 
 	GameObject _refused;
+	int _pickupSerial;
 	GameObject Claim => Networking.IsHost && IsProxy ? _simulated : Held;
 
 	/// <summary>
@@ -282,7 +291,7 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 		if ( !CanCarry( body ) ) return false;
 		if ( !Holster() ) return false;
 
-		Held = body.GameObject;
+		_pickup = new CarryPickup( body.GameObject, _pickup.Serial + 1 );
 
 		_grabOffset = HoldFrame.Inverse * body.WorldRotation;
 		_targetOffset = AlignRotation( _grabOffset, AlignCosine );
@@ -451,6 +460,14 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 
 	protected override void OnFixedUpdate()
 	{
+		if ( _pickupSerial != _pickup.Serial )
+		{
+			ReleaseHold();
+			_pickupSerial = _pickup.Serial;
+			_refused = null;
+			_thrown = false;
+		}
+
 		var body = HeldBody;
 
 		if ( body.IsValid() && body.PhysicsBody.IsValid() )
@@ -477,7 +494,7 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 			if ( IsProxy && (!CanCarry( body ) || !IsInReach( body )) )
 			{
 				_refused = Held;
-				RefuseCarry( Held );
+				RefuseCarry( Held, _pickup.Serial );
 				return;
 			}
 
@@ -508,10 +525,10 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 	}
 
 	[Rpc.Owner]
-	void RefuseCarry( GameObject held )
+	void RefuseCarry( GameObject held, int serial )
 	{
 		// They may have let go and picked up something else since
-		if ( Held == held ) Drop();
+		if ( Held == held && _pickup.Serial == serial ) Drop();
 	}
 
 	Transform ClampToReach( Transform target )
