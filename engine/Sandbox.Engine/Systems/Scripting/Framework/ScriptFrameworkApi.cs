@@ -154,6 +154,12 @@ internal static class ScriptFrameworkApi
 		catalog.For( typeof( ScriptZipExtensions ), exposeName: false )
 			.Method( "Open", typeof( ZipArchiveEntry ) );
 
+		var source = typeof( IEnumerable<> ).MakeGenericType( Type.MakeGenericMethodParameter( 0 ) );
+		catalog.For( typeof( Internal.Scripting.ScriptLinqExtensions ), exposeName: false )
+			.GenericMethod( "Concat", source, source )
+			.GenericMethod( "SelectMany", 2, source, typeof( Func<,> ).MakeGenericType( Type.MakeGenericMethodParameter( 0 ), typeof( IEnumerable<> ).MakeGenericType( Type.MakeGenericMethodParameter( 1 ) ) ) )
+			.GenericMethod( "OfType", typeof( System.Collections.IEnumerable ) );
+
 		catalog.For( typeof( ZipArchiveMode ) )
 			.Field( "Read" )
 			.Field( "Create" )

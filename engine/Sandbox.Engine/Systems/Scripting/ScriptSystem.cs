@@ -87,10 +87,12 @@ public sealed partial class ScriptSystem
 			DefaultNamespaces = ["Sandbox"],
 			CacheCapacity = CacheCapacity,
 			GlobalStaticTypes = [typeof( Internal.GlobalGameNamespace )],
+			PrimitiveMemberFilter = member => !TypeLibraryScriptResolver.IsDenied( member ),
 			ExtensionTypes =
 			[
 				typeof( SandboxSystemExtensions ),
 				typeof( Enumerable ),
+				typeof( Internal.Scripting.ScriptLinqExtensions ),
 				typeof( MathX ),
 				typeof( SandboxGameExtensions ),
 				typeof( System.Collections.Generic.CollectionExtensions ),
