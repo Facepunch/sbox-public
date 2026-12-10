@@ -594,7 +594,7 @@ public sealed partial class Player : Component, Component.IDamageable, PlayerCon
 		if ( !PlayerData.IsValid() ) return;
 		if ( IsSpawnProtected ) return;
 
-		var blamed = DamageBlame.Find( dmg );
+		var blamed = DamageBlame.Find( dmg, GameObject );
 
 		// with PvP off, other players can't hurt us or push us with explosions, unless a damage listener allows it
 		var pvpBlocked = !ServerSettings.AllowPvp && blamed.IsValid() && blamed != this;

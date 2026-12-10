@@ -20,7 +20,7 @@ public sealed partial class GameManager : Component.IDamageable.IEvents
 		if ( !((Target)e.Victim).IsNpc )
 			return;
 
-		e.Instigator = DamageBlame.Find( e.DamageInfo )?.GameObject ?? e.Instigator;
+		e.Instigator = DamageBlame.Find( e.DamageInfo, e.Victim )?.GameObject ?? e.Instigator;
 
 		if ( e.DamageInfo.Tags.Contains( DamageTags.Headshot ) )
 			e.AcceptedDamage *= 2f;
