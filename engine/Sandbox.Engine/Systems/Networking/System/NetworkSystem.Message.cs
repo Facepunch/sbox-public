@@ -560,7 +560,10 @@ internal partial class NetworkSystem
 			try
 			{
 				using var read = CpuReadMessage.Start();
-				obj = TypeLibrary.FromBytes<object>( ref msg.Data );
+
+				// The sender names the type, so it's only a declared type when we handle exactly that one
+				var named = TypeLibrary.PeekBytesType( ref msg.Data );
+				obj = TypeLibrary.FromBytes( ref msg.Data, named is not null && typeMessageHandlers.ContainsKey( named ) ? named : null );
 			}
 			catch ( Exception e )
 			{

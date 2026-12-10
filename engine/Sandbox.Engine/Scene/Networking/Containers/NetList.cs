@@ -670,8 +670,7 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 
 	private static T ReadValue( ref ByteStream data )
 	{
-		var value = GlobalContext.Current.TypeLibrary.FromBytes<object>( ref data );
-		return (T)value;
+		return GlobalContext.Current.TypeLibrary.FromBytes<T>( ref data );
 	}
 
 	private static void WriteValue( T value, ref ByteStream data )

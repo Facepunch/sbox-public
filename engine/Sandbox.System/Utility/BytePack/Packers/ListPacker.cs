@@ -52,8 +52,11 @@ internal partial class BytePack
 			}
 		}
 
-		public override object Read( ref ByteStream bs, int depth )
+		public override object Read( ref ByteStream bs, int depth ) => Read( ref bs, depth, null );
+
+		internal override object Read( ref ByteStream bs, int depth, Type declared )
 		{
+			var element = DeclaredArguments( declared, typeof( List<> ) )?[0];
 			var len = ReadCount( ref bs );
 			var type = bs.Read<byte>();
 
@@ -78,7 +81,7 @@ internal partial class BytePack
 				for ( int i = 0; i < len; i++ )
 				{
 					var position = bs.Position;
-					list.Add( Deserialize( ref bs, depth + 1 ) );
+					list.Add( Deserialize( ref bs, depth + 1, element ) );
 					AssertAdvanced( ref bs, position );
 				}
 
@@ -95,7 +98,7 @@ internal partial class BytePack
 				for ( int i = 0; i < len; i++ )
 				{
 					var position = bs.Position;
-					list.Add( handler.Deserialize( ref bs, depth + 1 ) );
+					list.Add( handler.Deserialize( ref bs, depth + 1, element ) );
 					AssertAdvanced( ref bs, position );
 				}
 

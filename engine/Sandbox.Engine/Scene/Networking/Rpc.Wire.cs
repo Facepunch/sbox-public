@@ -224,7 +224,7 @@ public static partial class Rpc
 				if ( generics is not null )
 				{
 					var genericMethod = method.MakeGenericMethod( GlobalContext.Current.TypeLibrary.FromIdentities( generics ) );
-					genericMethod.Invoke( instance, ReadArguments( ref bs, argCount ) );
+					genericMethod.Invoke( instance, ReadArguments( ref bs, method, argCount ) );
 				}
 				else if ( RpcInvoker.Get( method ) is { } invoker && invoker.ParameterCount == argCount )
 				{
@@ -232,7 +232,7 @@ public static partial class Rpc
 				}
 				else
 				{
-					method.Invoke( instance, ReadArguments( ref bs, argCount ) );
+					method.Invoke( instance, ReadArguments( ref bs, method, argCount ) );
 				}
 			}
 			catch ( Exception e )
@@ -245,12 +245,17 @@ public static partial class Rpc
 		}
 	}
 
-	static object[] ReadArguments( ref ByteStream bs, int count )
+	static object[] ReadArguments( ref ByteStream bs, MethodInfo method, int count )
 	{
+		var parameters = method.GetParameters();
 		var args = new object[count];
 
 		for ( var i = 0; i < count; i++ )
-			args[i] = GlobalContext.Current.TypeLibrary.FromBytes<object>( ref bs );
+		{
+			// The sender picks generic arguments, so those parameters aren't declared types
+			var declared = i < parameters.Length && !parameters[i].ParameterType.ContainsGenericParameters ? parameters[i].ParameterType : null;
+			args[i] = GlobalContext.Current.TypeLibrary.FromBytes( ref bs, declared );
+		}
 
 		return args;
 	}
