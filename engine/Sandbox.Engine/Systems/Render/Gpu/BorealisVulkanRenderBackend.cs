@@ -2800,8 +2800,9 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		var (texture, mip) = value;
 		if ( texture is null ) return;
 		loweredTextures++;
-		if ( mip < 0 ) lowered.SetById( binding.Id, BoundTextureOf( texture ) );
-		else lowered.SetById( binding.Id, context.View( BoundTextureOf( texture ), mip ) );
+		var bound = BoundTextureOf( texture );
+		if ( mip < 0 ) lowered.SetById( binding.Id, bound );
+		else lowered.SetById( binding.Id, context.View( bound, Math.Min( mip, Math.Max( gpu.InfoOf( bound ).Mips, 1 ) - 1 ) ) );
 	}
 
 	ShaderFile Require( Material material ) => ShaderOf( material ) ?? throw new NotSupportedException( $"{material} has no compiled shader Borealis.Vulkan can load" );
