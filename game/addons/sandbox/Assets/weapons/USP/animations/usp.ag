@@ -1224,16 +1224,94 @@
                 "Overrides": [],
                 "Identifier": "3dd2f223-48b3-4adf-b0d5-35463d5727f2",
                 "Position": "0,0",
+                "HandleOffsets": {},
+                "Title": "Slide lock"
+              },
+              {
+                "_class": "AnimationClipNode",
+                "Loop": false,
+                "SampleRootMotion": false,
+                "GraphEvents": [],
+                "PlayInReverse": {
+                  "Identifier": null,
+                  "Output": null
+                },
+                "ResetTime": {
+                  "Identifier": null,
+                  "Output": null
+                },
+                "DefaultVariationData": {
+                  "AnimationName": {
+                    "Id": "45bd7e05-a4d1-40c2-8525-e58f26b4bb81",
+                    "Path": "weapons/usp/animations/fire_01.anim"
+                  },
+                  "SpeedMultiplier": 1,
+                  "StartSyncEventOffset": 0
+                },
+                "Overrides": [],
+                "Identifier": "e401731a-54b6-5883-8dcc-5d38b5bc9db7",
+                "Position": "0,160",
+                "Title": "Fire kick",
+                "HandleOffsets": {}
+              },
+              {
+                "_class": "FloatParameterNode",
+                "ParameterIdentifier": "de66a725-440f-4ae4-ba0c-4f4a452cbc07",
+                "ParameterName": "ironsights_fire_scale",
+                "Identifier": "7512b3ae-7e59-5091-979f-8be543c59cbb",
+                "Position": "0,320",
+                "HandleOffsets": {}
+              },
+              {
+                "_class": "LocalLayerNode",
+                "Input": {
+                  "Identifier": "e401731a-54b6-5883-8dcc-5d38b5bc9db7",
+                  "Output": "Result"
+                },
+                "Weight": {
+                  "Identifier": "7512b3ae-7e59-5091-979f-8be543c59cbb",
+                  "Output": "Value"
+                },
+                "RootMotionWeight": {
+                  "Identifier": null,
+                  "Output": null
+                },
+                "BoneMask": {
+                  "Identifier": null,
+                  "Output": null
+                },
+                "BlendMode": "Additive",
+                "IsSynchronized": false,
+                "IgnoreEvents": false,
+                "Identifier": "31d34cca-216f-56e7-a84e-904e3114724a",
+                "Position": "320,160",
+                "HandleOffsets": {}
+              },
+              {
+                "_class": "LayerBlendNode",
+                "Base": {
+                  "Identifier": "3dd2f223-48b3-4adf-b0d5-35463d5727f2",
+                  "Output": "Result"
+                },
+                "Layers": [
+                  {
+                    "Identifier": "31d34cca-216f-56e7-a84e-904e3114724a",
+                    "Output": "Layer"
+                  }
+                ],
+                "OnlySampleBaseRootMotion": true,
+                "Identifier": "1c808342-8495-5b6b-8261-6906ebd81040",
+                "Position": "620,0",
                 "HandleOffsets": {}
               },
               {
                 "_class": "PoseResultNode",
                 "Pose": {
-                  "Identifier": "3dd2f223-48b3-4adf-b0d5-35463d5727f2",
+                  "Identifier": "1c808342-8495-5b6b-8261-6906ebd81040",
                   "Output": "Result"
                 },
                 "Identifier": "9783c275-9aa4-4b2b-a8c1-3e5c70c6afae",
-                "Position": "300,0",
+                "Position": "900,0",
                 "HandleOffsets": {}
               }
             ]
