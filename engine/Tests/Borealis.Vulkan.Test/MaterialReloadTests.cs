@@ -271,6 +271,52 @@ public class MaterialReloadTests : GpuTest
 		}
 	}
 
+	/// <summary>
+	/// A material reloaded with the compiled file the engine loaded (the material editor's in-memory compile of unsaved edits)
+	/// takes those bytes, not the file on disk, which still holds the one from before; without them, or with bytes that aren't
+	/// a material, it takes the file on disk.
+	/// </summary>
+	[TestMethod]
+	public void AReloadTakesTheFileTheEngineLoadedOverTheOneOnDisk()
+	{
+		const string path = "materials/test/in_memory_reload.vmat";
+		var game = ContentFiles.FindGame();
+		if ( game.TryRead( "materials/dev/reflectivity_10.vmat" ) is not { } onDisk || game.TryRead( "materials/dev/reflectivity_90.vmat" ) is not { } edited )
+		{
+			Missing.Content( "materials/dev/reflectivity_10.vmat and _90 aren't compiled" );
+			return;
+		}
+
+		var folder = System.IO.Path.Combine( System.IO.Path.GetTempPath(), $"borealis-in-memory-reload-{Guid.NewGuid():N}" );
+		System.IO.Directory.CreateDirectory( System.IO.Path.Combine( folder, "materials", "test" ) );
+		System.IO.File.WriteAllBytes( System.IO.Path.Combine( folder, "materials", "test", "in_memory_reload.vmat_c" ), onDisk );
+		try
+		{
+			using var backend = new BackendDevice( Device );
+			backend.Content.Add( folder );
+			if ( backend.LoadMaterial( path ) is not ConvertedMaterial converted ) { Assert.Inconclusive( "standard isn't drawn as a surface here" ); return; }
+			string Color() => (converted.Texture( "g_tColor" ) as BackendTexture)?.Name;
+			var saved = Color();
+			Assert.IsNotNull( saved );
+
+			Assert.IsTrue( backend.ReloadMaterial( path, edited ) );
+			Assert.IsNotNull( Color() );
+			Assert.AreNotEqual( saved, Color(), "the engine's bytes, not the file on disk" );
+
+			Assert.IsTrue( backend.ReloadMaterial( path, null ) );
+			Assert.AreEqual( saved, Color(), "without them, the file on disk" );
+
+			Assert.IsTrue( backend.ReloadMaterial( path, edited ) );
+			Assert.IsTrue( backend.ReloadMaterial( path, [1, 2, 3, 4] ) );
+			Assert.AreEqual( saved, Color(), "bytes that aren't a material: the file on disk" );
+			Device.WaitIdle();
+		}
+		finally
+		{
+			System.IO.Directory.Delete( folder, true );
+		}
+	}
+
 	/// <summary>A reload notice for a material that isn't loaded (the engine sends one for every reloaded path) reads nothing.</summary>
 	[TestMethod]
 	public void AReloadOfAMaterialNotLoadedReadsNothing()

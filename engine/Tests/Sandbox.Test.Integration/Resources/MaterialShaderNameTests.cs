@@ -12,6 +12,33 @@ public class MaterialShaderNameTests
 {
 	static string GameFolder => Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" );
 
+	/// <summary>
+	/// A material the engine reloads hands its compiled file whole to <see cref="Material.FileLoaded"/>, which a device reloads
+	/// from in place of the file on disk (the material editor's in-memory compile isn't on disk).
+	/// </summary>
+	[TestMethod]
+	public void AReloadedMaterialHandsItsCompiledFileWhole()
+	{
+		const string path = "materials/dev/reflectivity_10.vmat";
+		var material = Material.Load( path );
+		Assert.IsNotNull( material );
+
+		byte[] loaded = null;
+		var previous = Material.FileLoaded;
+		Material.FileLoaded += ( file, m ) => { if ( m == material ) loaded = file.ToArray(); };
+		try
+		{
+			NativeEngine.g_pResourceSystem.ReloadResource( path );
+		}
+		finally
+		{
+			Material.FileLoaded = previous;
+		}
+
+		Assert.IsNotNull( loaded, "told of the file it loaded" );
+		CollectionAssert.AreEqual( File.ReadAllBytes( Path.Combine( GameFolder, "core", path + "_c" ) ), loaded );
+	}
+
 	/// <summary>The shader a material names: its compiled file's, or what code gave it.</summary>
 	[TestMethod]
 	public void MaterialsNameTheirShaderFromTheirFileOrCode()

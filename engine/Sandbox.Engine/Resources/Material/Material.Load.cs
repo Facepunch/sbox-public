@@ -20,6 +20,19 @@ public partial class Material
 	internal static Action<Material> Reloaded;
 
 	/// <summary>
+	/// Told of a material's compiled file as the engine loads it, reloads included: what a device takes on <see cref="Reloaded"/>
+	/// rather than the file on disk, which a tool's in-memory compile (the material editor's unsaved edits) never writes. The
+	/// bytes are only valid during the call.
+	/// </summary>
+	internal static System.Buffers.ReadOnlySpanAction<byte, Material> FileLoaded;
+
+	protected internal override void OnLoaded( ResourceLoadContext context )
+	{
+		if ( FileLoaded is { } loaded && context.ReadFile() is { IsEmpty: false } file )
+			loaded( file, this );
+	}
+
+	/// <summary>
 	/// Moves on whenever the material's shader may have changed (a reload, <see cref="Shader"/> set), so what a device
 	/// read of it (<c>"shader"</c>) is read again only then.
 	/// </summary>

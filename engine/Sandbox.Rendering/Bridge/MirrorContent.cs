@@ -212,9 +212,19 @@ internal static class MirrorContent
 	// Materials whose files reloaded (Sandbox.Material.Reloaded) since ReloadMaterials last ran, by path
 	static readonly HashSet<string> reloadedMaterials = new( StringComparer.OrdinalIgnoreCase );
 
+	// The compiled files the engine loaded for materials (Sandbox.Material.FileLoaded) since then, by path, under reloadedMaterials' lock
+	static readonly Dictionary<string, byte[]> loadedMaterials = new( StringComparer.OrdinalIgnoreCase );
+
 	static MirrorContent()
 	{
 		Sandbox.Material.Reloaded += Reloaded;
+		Sandbox.Material.FileLoaded += FileLoaded;
+	}
+
+	static void FileLoaded( ReadOnlySpan<byte> file, Sandbox.Material material )
+	{
+		if ( Gpu is null || material?.FilePath is not { Length: > 0 } path ) return;
+		lock ( reloadedMaterials ) loadedMaterials[path] = file.ToArray();
 	}
 
 	static void Reloaded( Sandbox.Material material )
@@ -225,17 +235,20 @@ internal static class MirrorContent
 
 	/// <summary>
 	/// The device's copies of the materials whose files reloaded since this last ran take their files again
-	/// (<see cref="BackendDevice.ReloadMaterial"/>), which moves their <see cref="GpuMaterial.ChangedAt"/> on, so the meshes and
-	/// objects drawing them are classified again. Between frames, at a world's sync, before it looks for stale meshes.
+	/// (<see cref="BackendDevice.ReloadMaterial(string, byte[])"/>), as the engine loaded them where it told us
+	/// (<see cref="FileLoaded"/>: the material editor's in-memory compile of unsaved edits, which isn't on disk), which moves
+	/// their <see cref="GpuMaterial.ChangedAt"/> on, so the meshes and objects drawing them are classified again. Between
+	/// frames, at a world's sync, before it looks for stale meshes. Files loaded without a reload (a first load) are dropped.
 	/// </summary>
 	public static void ReloadMaterials()
 	{
 		if ( Gpu is not { } gpu ) return;
 		lock ( reloadedMaterials )
 		{
-			if ( reloadedMaterials.Count == 0 ) return;
-			foreach ( var path in reloadedMaterials ) gpu.ReloadMaterial( path );
+			if ( reloadedMaterials.Count == 0 && loadedMaterials.Count == 0 ) return;
+			foreach ( var path in reloadedMaterials ) gpu.ReloadMaterial( path, loadedMaterials.GetValueOrDefault( path ) );
 			reloadedMaterials.Clear();
+			loadedMaterials.Clear();
 		}
 	}
 

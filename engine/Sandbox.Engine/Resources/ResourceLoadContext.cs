@@ -59,6 +59,20 @@ public readonly ref struct ResourceLoadContext
 	}
 
 	/// <summary>
+	/// The compiled file whole, as the engine loaded it: its header's first field is its size. It may be on no disk (a tool's
+	/// in-memory compile, the material editor's unsaved edits). Empty for a source file. Only valid during
+	/// <see cref="Resource.OnLoaded"/>.
+	/// </summary>
+	internal unsafe ReadOnlySpan<byte> ReadFile()
+	{
+		if ( _header == IntPtr.Zero || _dataSize < sizeof( uint ) )
+			return default;
+
+		var size = Math.Min( *(uint*)_header, (uint)_dataSize );
+		return new ReadOnlySpan<byte>( (void*)_header, (int)size );
+	}
+
+	/// <summary>
 	/// Does the compiled file contain this block? Block names are four character
 	/// codes, eg "LIPS".
 	/// </summary>
