@@ -177,4 +177,45 @@ public class BorealisVulkanMaterialLifetimeTest
 		Assert.AreSame( file, borealis.MaterialFile( copy ), "and its drawer's the .shader's" );
 		return new WeakReference( copy );
 	}
+
+	/// <summary>
+	/// A value a native tool sets on a file's loaded material in place (the material editor's edits, which compile nothing) is
+	/// taken by the device's copy of it when it follows native, and so is the value set back; a value native didn't change
+	/// isn't written.
+	/// </summary>
+	[TestMethod]
+	public void AFilesMaterialTakesTheValuesNativeSetsOnIt()
+	{
+		TestGraphics.Require();
+		const string path = "materials/dev/reflectivity_10.vmat";
+		using var borealis = BorealisVulkanRenderBackend.Create( validation: true );
+		var host = Borealis.RenderHost.Current;
+		Borealis.RenderHost.Current = new DeviceHost( borealis.Services );
+		var material = Material.Load( path );
+		var before = material.native.GetVector4( "g_flMetalness" );
+		try
+		{
+			var held = borealis.Services.LoadMaterial( path );
+			float? Metalness() => held switch { ConvertedMaterial c => c.FloatValue( "g_flMetalness" ), BackendMaterial b => b.Value( "g_flMetalness" )?[0], _ => null };
+			Assert.IsNotNull( Metalness(), $"{held?.GetType().Name} has the value" );
+
+			MirrorContent.FollowNativeValues( material );
+			Assert.AreEqual( before.x, Metalness(), "unchanged" );
+
+			material.native.Set( "g_flMetalness", new Vector4( 0.75f ) );
+			MirrorContent.FollowNativeValues( material );
+			Assert.AreEqual( 0.75f, Metalness(), "native's edit" );
+
+			material.native.Set( "g_flMetalness", before );
+			MirrorContent.FollowNativeValues( material );
+			Assert.AreEqual( before.x, Metalness(), "set back" );
+		}
+		finally
+		{
+			material.native.Set( "g_flMetalness", before );
+			Borealis.RenderHost.Current = host;
+		}
+
+		Assert.AreEqual( 0, borealis.ValidationErrors );
+	}
 }

@@ -26,6 +26,12 @@ public partial class Material
 	/// </summary>
 	internal static System.Buffers.ReadOnlySpanAction<byte, Material> FileLoaded;
 
+	/// <summary>
+	/// Brings a device's copy of a file's material up to the values native holds for it, which a native tool sets in place
+	/// without compiling (the material editor's edits). Installed by the renderer; main thread.
+	/// </summary>
+	internal static Action<Material> FollowNativeValues;
+
 	protected internal override void OnLoaded( ResourceLoadContext context )
 	{
 		if ( FileLoaded is { } loaded && context.ReadFile() is { IsEmpty: false } file )

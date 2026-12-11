@@ -463,6 +463,9 @@ internal static partial class ToolSceneViews
 	/// </summary>
 	static unsafe void Setup( SceneCamera camera, ToolLights lights, ToolOverlays overlays, ToolSelection selection, ToolEnvironment environment, ToolRaytraced raytraced, ref Request request, IReadOnlyList<SceneWorld> managedWorlds )
 	{
+		// Native's tools change their materials' values in place (the material editor's edits): the device's copies follow
+		ToolSceneHost.FollowMaterials();
+
 		// The raytraced preview draws its image in place of the worlds: only the screen-space tool layers go over it
 		raytraced.Update( ref request );
 		if ( raytraced.Active ) managedWorlds = null;

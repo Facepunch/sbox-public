@@ -2199,6 +2199,12 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		}
 	}
 
+	/// <summary>The material loaded for <paramref name="path"/>, or null when none is: loads nothing.</summary>
+	public GpuMaterial LoadedMaterial( string path )
+	{
+		lock ( sharedMaterials ) return sharedMaterials.GetValueOrDefault( path );
+	}
+
 	/// <summary>A material a holder already holds (<see cref="ModelMaterial"/>), found again without counting it twice.</summary>
 	public GpuMaterial HeldMaterial( string path )
 	{
