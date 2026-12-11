@@ -5,6 +5,21 @@ namespace Editor;
 public static class SceneEditor
 {
 	/// <summary>
+	/// Trace finite water surfaces in the scene for editor viewport picking.
+	/// </summary>
+	public static bool TryTraceWaterBody( Scene scene, Ray ray, float maxDistance, out WaterBody hit, out float distance, out BBox localBounds )
+	{
+		if ( WaterBody.TryTraceEditorSurface( scene, ray, maxDistance, out hit, out distance ) )
+		{
+			localBounds = hit.EditorLocalBounds;
+			return true;
+		}
+
+		localBounds = default;
+		return false;
+	}
+
+	/// <summary>
 	/// Is there a <see cref="Component"/> type in the clipboard?
 	/// </summary>
 	public static bool HasComponentInClipboard()

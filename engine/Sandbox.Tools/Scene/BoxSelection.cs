@@ -64,6 +64,7 @@ public static class BoxSelection
 
 		static bool TryBounds( Component c, out BBox bounds )
 		{
+			if ( c is WaterBody { Ocean: true } ) { bounds = default; return false; }
 			if ( c is ModelRenderer renderer )
 			{
 				if ( renderer.BodyGroups == 0 ) { bounds = default; return false; }

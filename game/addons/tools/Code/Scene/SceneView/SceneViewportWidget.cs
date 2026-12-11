@@ -864,19 +864,34 @@ public partial class SceneViewportWidget : Widget
 		if ( session is null ) return;
 		if ( !Gizmo.Settings.Selection ) return;
 
+		var ray = Gizmo.Pressed.Any || Gizmo.WasLeftMousePressed ? Gizmo.Pressed.Ray : Gizmo.CurrentRay;
+
 		// Trace models in the scene, hover the hit one
-		var tr = session.Scene.Trace.Ray( Gizmo.Pressed.Any || Gizmo.WasLeftMousePressed ? Gizmo.Pressed.Ray : Gizmo.CurrentRay, Gizmo.RayDepth )
+		var tr = session.Scene.Trace.Ray( ray, Gizmo.RayDepth )
 					.UseRenderMeshes( true )
 					.UsePhysicsWorld( false )
 					.WithoutTags( "hidden" )
 					.Run();
 
-		if ( tr.Hit && tr.Component.IsValid() )
+		GameObject hitObject = tr.Hit && tr.Component.IsValid() ? tr.GameObject : null;
+		Component hitComponent = hitObject is not null ? tr.Component : null;
+		float hitDistance = hitObject is not null ? tr.Distance : Gizmo.RayDepth;
+		BBox waterLocalBounds = default;
+
+		if ( Gizmo.Settings.IsGizmoEnabled( typeof( WaterBody ) )
+			&& SceneEditor.TryTraceWaterBody( session.Scene, ray, hitDistance, out var water, out var waterDistance, out waterLocalBounds ) )
 		{
-			using ( Gizmo.ObjectScope( tr.GameObject, tr.GameObject.WorldTransform ) )
+			hitObject = water.GameObject;
+			hitComponent = water;
+			hitDistance = waterDistance;
+		}
+
+		if ( hitObject.IsValid() )
+		{
+			using ( Gizmo.ObjectScope( hitObject, hitObject.WorldTransform ) )
 			{
 				Gizmo.Hitbox.DepthBias = 1;
-				Gizmo.Hitbox.TrySetHovered( tr.Distance );
+				Gizmo.Hitbox.TrySetHovered( hitDistance );
 
 				// Relinquish object clicks before tools run, including gestures completed between frames.
 				// Transform controls have a different path and retain their capture.
@@ -885,10 +900,18 @@ public partial class SceneViewportWidget : Widget
 				if ( !Gizmo.IsHovered )
 					return;
 
-				if ( tr.Component is ModelRenderer mr && mr.Model is not null && !session.Selection.Contains( tr.GameObject ) )
+				if ( !session.Selection.Contains( hitObject ) )
 				{
-					Gizmo.Draw.Color = Gizmo.Colors.Active.WithAlpha( MathF.Sin( RealTime.Now * 20.0f ).Remap( -1, 1, 0.3f, 0.8f ) );
-					Gizmo.Draw.LineBBox( mr.Model.Bounds );
+					if ( hitComponent is ModelRenderer mr && mr.Model is not null )
+					{
+						Gizmo.Draw.Color = Gizmo.Colors.Active.WithAlpha( MathF.Sin( RealTime.Now * 20.0f ).Remap( -1, 1, 0.3f, 0.8f ) );
+						Gizmo.Draw.LineBBox( mr.Model.Bounds );
+					}
+					else if ( !Gizmo.Settings.GizmosEnabled && hitComponent is WaterBody )
+					{
+						Gizmo.Draw.Color = Gizmo.Colors.Active.WithAlpha( MathF.Sin( RealTime.Now * 20.0f ).Remap( -1, 1, 0.3f, 0.8f ) );
+						Gizmo.Draw.LineBBox( waterLocalBounds );
+					}
 				}
 			}
 		}
