@@ -31,6 +31,18 @@ internal static class EngineLoop
 	[ConVar( "script_log_compile_stalls", ConVarFlags.Protected, Help = "Log main-thread time spent compiling script methods on demand, once per affected frame." )]
 	internal static bool LogScriptCompileStalls { get; set; }
 
+	[ConVar( "sv_idle_fps", ConVarFlags.Protected, Min = 0, Max = 60, Help = "Frame rate of an idle dedicated server, one nobody is connected to or joining, 10 to 60. 0 keeps the usual 60." )]
+	internal static int IdleFrameRate { get; set; }
+
+	/// <summary>
+	/// A headless app runs at 60 frames a second. With no connections at all, not even one joining, it can run slower.
+	/// </summary>
+	internal static FrameRateLimit HeadlessFrameRateLimit( int? connections, int idleFrameRate )
+	{
+		var limit = new FrameRateLimit( 60, "headless" );
+		return connections == 0 ? limit.Tighten( idleFrameRate, "sv_idle_fps" ) : limit;
+	}
+
 	static readonly ProfileScope CpuFrame = new( Diagnostics.Profiler.FrameScopeName );
 	static readonly ProfileScope CpuFrameStart = new( "Engine.FrameStart" );
 	static readonly ProfileScope CpuFrameEnd = new( "Engine.FrameEnd" );
@@ -193,7 +205,7 @@ internal static class EngineLoop
 		get
 		{
 			if ( Application.IsBenchmark ) return new( -1, "benchmark" );
-			if ( Application.IsHeadless ) return new( 60, "headless" );
+			if ( Application.IsHeadless ) return HeadlessFrameRateLimit( Networking.System?.ConnectionCount, IdleFrameRate );
 
 			if ( GameSurface.Current is { } surface )
 			{
