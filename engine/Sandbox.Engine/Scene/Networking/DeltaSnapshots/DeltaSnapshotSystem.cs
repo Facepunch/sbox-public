@@ -1091,7 +1091,7 @@ internal class DeltaSnapshotSystem
 			}
 
 			var length = (int)SnapshotWire.ReadVarUInt( ref reader );
-			if ( length > 1024 * 1024 * 16 )
+			if ( length > MaxValueBytes )
 				throw new System.IO.InvalidDataException( $"Snapshot value of {length} bytes" );
 
 			reader.EnsureCanRead( length );
@@ -1405,6 +1405,7 @@ internal class DeltaSnapshotSystem
 			_oversizeMeasurements.Clear();
 			_oversizeMeasureBytes = 0;
 			FlushShared();
+			FlushReliableShared();
 		}
 
 		_nextClusterId = (ushort)(firstClusterId + clustersUsed);
@@ -1463,6 +1464,16 @@ internal class DeltaSnapshotSystem
 
 				if ( _needed.Count == 0 )
 					continue;
+
+				if ( NeedsReliable( _needed ) )
+				{
+					SplitReliable( state, _needed, _reliableEntries );
+					if ( _reliableEntries.Count > 0 )
+						SendReliably( target, state, local, _reliableEntries );
+
+					if ( _needed.Count == 0 )
+						continue;
+				}
 
 				if ( _clusterObjects.Count == 0 )
 					BeginCluster( ref writer, (ushort)(firstClusterId + clusters) );
@@ -1525,7 +1536,7 @@ internal class DeltaSnapshotSystem
 		var message = writer.ToSpan().Slice( 0, end );
 		var connection = target.Connection;
 
-		if ( SendOverride is not null || (connection is not MockConnection && System.NetworkSystem.FindConnection( connection.Id ) != connection) )
+		if ( !SendsDirect( connection ) )
 		{
 			SendMessage( connection, InternalMessageType.DeltaSnapshotCluster, message[5..], ClusterFlags );
 		}
@@ -1623,6 +1634,195 @@ internal class DeltaSnapshotSystem
 		_shared.Clear();
 	}
 
+	/// <summary>
+	/// More than this to send of one object and its values too big for a packet go in a reliable message of their own
+	/// instead of a cluster. A cluster is unreliable and lost with any of its packets, so values this big (a dupe's
+	/// JSON, a long list) would rarely arrive, or never past Steam's largest message, and go out again on every resend.
+	/// </summary>
+	internal const int ReliableObjectBytes = 64 * 1024;
+
+	/// <summary>
+	/// The biggest value a receiver reads, see <see cref="ReadSnapshot"/>. Bigger ones aren't sent at all.
+	/// </summary>
+	internal const int MaxValueBytes = 16 * 1024 * 1024;
+
+	readonly List<LocalSnapshotState.Entry> _reliableEntries = new();
+
+	static bool NeedsReliable( List<LocalSnapshotState.Entry> entries )
+	{
+		long bytes = 0;
+		foreach ( var entry in entries )
+			bytes += entry.Value?.Length ?? 0;
+
+		return bytes > ReliableObjectBytes;
+	}
+
+	/// <summary>
+	/// Move the values too big for a packet out of <paramref name="needed"/> into <paramref name="reliable"/>, the rest
+	/// still go in clusters. All of them go reliably when a key the others are read with is one. Nothing moves when no
+	/// value is that big: an object's values aren't split across clusters, so they go in one bigger than a packet, as any
+	/// object's that doesn't fit.
+	/// </summary>
+	void SplitReliable( ObjectState state, List<LocalSnapshotState.Entry> needed, List<LocalSnapshotState.Entry> reliable )
+	{
+		reliable.Clear();
+		var big = false;
+		var keys = false;
+
+		foreach ( var entry in needed )
+		{
+			var length = entry.Value?.Length ?? 0;
+			if ( length <= ClusterLimit )
+				continue;
+
+			big = true;
+
+			if ( length > MaxValueBytes )
+			{
+				// Keys the others are read with: none of them go without it, they'd be taken as theirs and dropped
+				if ( entry.SendWithChanges )
+				{
+					reliable.Clear();
+					needed.Clear();
+					return;
+				}
+
+				// Bigger than a receiver reads, so never sent. Taken as theirs, so the object settles until it changes again.
+				state.Acked[entry.Index] = entry.Change;
+				continue;
+			}
+
+			reliable.Add( entry );
+			keys |= entry.SendWithChanges;
+		}
+
+		if ( !big )
+			return;
+
+		needed.RemoveAll( x => (x.Value?.Length ?? 0) > ClusterLimit );
+
+		if ( keys )
+		{
+			reliable.AddRange( needed );
+			needed.Clear();
+			return;
+		}
+
+		// Small keys go along too: a reliable value that arrives before its keys can't be read, and isn't sent again
+		if ( reliable.Count > 0 )
+		{
+			foreach ( var entry in needed )
+			{
+				if ( entry.SendWithChanges )
+					reliable.Add( entry );
+			}
+		}
+	}
+
+	/// <summary>
+	/// Send these entries of an object to <paramref name="target"/> reliably. Steam delivers them, so they count as
+	/// theirs from here: nothing waits on an answer or sends them again. A receiver only turns one away when it doesn't
+	/// have the object any more, or across a change of its snapshot version, which comes with an ownership change or a
+	/// refresh, and both send it everything again.
+	/// </summary>
+	void SendReliably( ConnectionData target, ObjectState state, LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
+	{
+		var connection = target.Connection;
+
+		if ( SendsDirect( connection ) )
+		{
+			var shared = ShareReliable( local, entries );
+			connection.Send( shared.Encoded, NetFlags.Reliable, ref shared.Packets );
+		}
+		else
+		{
+			using var writer = WriteSnapshot( local, entries );
+			SendMessage( connection, InternalMessageType.DeltaSnapshot, writer.ToSpan(), NetFlags.Reliable );
+		}
+
+		foreach ( var entry in entries )
+		{
+			state.Sent[entry.Index] = entry.Change;
+			state.SentAt[entry.Index] = Time;
+			if ( entry.Change > state.Acked[entry.Index] )
+				state.Acked[entry.Index] = entry.Change;
+		}
+	}
+
+	/// <summary>
+	/// We send to it ourselves, rather than through a test's <see cref="SendOverride"/> or to a peer we don't know.
+	/// </summary>
+	bool SendsDirect( Connection connection ) =>
+		SendOverride is null && (connection is MockConnection || System.NetworkSystem.FindConnection( connection.Id ) == connection);
+
+	sealed class ReliableMessage
+	{
+		public LocalSnapshotState Local;
+		public uint SnapshotId;
+		public ushort Version;
+		public (int Slot, long Change)[] Entries;
+		public NetPacket Encoded;
+
+		// Its chunks, made once for every connection it goes to
+		public byte[][] Packets;
+	}
+
+	readonly List<ReliableMessage> _reliableShared = new();
+
+	/// <summary>
+	/// The encoded message for these entries. Its bytes follow from the object, its snapshot and which value of each
+	/// slot, so connections that need the same get one message, written, compressed and chunked once.
+	/// </summary>
+	ReliableMessage ShareReliable( LocalSnapshotState local, List<LocalSnapshotState.Entry> entries )
+	{
+		foreach ( var shared in _reliableShared )
+		{
+			if ( shared.Local != local || shared.SnapshotId != local.SnapshotId || shared.Version != local.Version || shared.Entries.Length != entries.Count )
+				continue;
+
+			var same = true;
+			for ( var i = 0; i < entries.Count && same; i++ )
+				same = shared.Entries[i] == (entries[i].Slot, entries[i].Change);
+
+			if ( same )
+				return shared;
+		}
+
+		using var snapshot = WriteSnapshot( local, entries );
+		var message = ByteStream.Create( snapshot.Length + 16 );
+
+		try
+		{
+			message.Write( InternalMessageType.DeltaSnapshot );
+			message.Write( snapshot.Length );
+			message.Write( snapshot.ToSpan() );
+
+			var made = new ReliableMessage
+			{
+				Local = local,
+				SnapshotId = local.SnapshotId,
+				Version = local.Version,
+				Entries = entries.Select( x => (x.Slot, x.Change) ).ToArray(),
+				Encoded = Connection.EncodePacket( message.ToSpan() ),
+			};
+
+			_reliableShared.Add( made );
+			return made;
+		}
+		finally
+		{
+			message.Dispose();
+		}
+	}
+
+	void FlushReliableShared()
+	{
+		foreach ( var shared in _reliableShared )
+			shared.Encoded.Release();
+
+		_reliableShared.Clear();
+	}
+
 	readonly List<Connection> _singleSendConnections = new();
 
 	/// <summary>
@@ -1717,7 +1917,7 @@ internal class DeltaSnapshotSystem
 		// Object id, version, snapshot id, send time, then the entries
 		var size = 16 + 2 + 4 + 8 + 5;
 		foreach ( var entry in entries )
-			size += 5 + 5 + entry.Value.Length;
+			size += 5 + 5 + (entry.Value?.Length ?? 0);
 
 		var writer = ByteStream.Create( size );
 		writer.Write( local.ObjectId );
