@@ -59,16 +59,18 @@ internal static class MapList
 		public override string ToString() => string.IsNullOrEmpty( Title ) ? Target : $"{Target}  - {Title}";
 	}
 
-	/// <summary>
-	/// The maps <c>map</c> can load: installed Workshop maps as <c>workshop://{id}</c>, then mounted games' scenes,
-	/// with <paramref name="filter"/> anywhere in their target, or a Workshop map's title, if there is one. Never waits:
-	/// Workshop maps are the ones we already have details for, and mounts only once they're indexed - one that isn't
-	/// starts indexing in the background, for next time.
-	/// </summary>
 	static IEnumerable<Entry> Find( string filter )
 	{
-		var workshop = (new Storage.Query { InstalledOnly = true, TagsRequired = { "map" } }.RunCached()?.Items ?? [])
+		// Published map projects load by their Workshop item, like the map picker's local maps
+		var local = (Project.All ?? [])
+			.Where( x => x.Config.Type == "map" && !x.Broken && x.Package.WorkshopId != 0 )
+			.Select( x => new Entry( Storage.GetWorkshopUri( x.Package.WorkshopId ), "Local", () => x.Config.Title ) );
+
+		var installed = (new Storage.Query { InstalledOnly = true, TagsRequired = { "map" } }.RunCached()?.Items ?? [])
 			.Select( x => new Entry( Storage.GetWorkshopUri( x.Id ), "Workshop", () => x.Title ) );
+
+		// A project that's also installed from the Workshop is listed once, as the project
+		var workshop = local.Concat( installed ).DistinctBy( x => x.Target );
 
 		var mounts = Mounting.Directory.GetAll()
 			.Select( x => Mounting.Directory.Get( x.Ident ) )
