@@ -259,15 +259,45 @@ public static partial class Networking
 			return;
 		}
 
-		var connection = Connection.All.FirstOrDefault( c => c.SteamId.ToString() == id || c.DisplayName.Contains( id ) );
+		if ( string.IsNullOrWhiteSpace( id ) )
+		{
+			Log.Warning( "Usage: kick <steam id or name> [reason]" );
+			return;
+		}
 
-		if ( connection is null )
+		var players = Connection.All.Where( c => c != Connection.Local );
+		var matches = FindKickTargets( players, id, c => c.SteamId.ToString(), c => c.DisplayName );
+
+		if ( matches.Count == 0 )
 		{
 			Log.Warning( "Unable to find a matching connection with that Steam Id or Display Name!" );
 			return;
 		}
 
-		connection.Kick( reason );
+		if ( matches.Count > 1 )
+		{
+			Log.Warning( $"\"{id}\" matches {matches.Count} players, kick one by Steam Id: {string.Join( ", ", matches.Select( c => $"{c.DisplayName} ({c.SteamId})" ) )}" );
+			return;
+		}
+
+		matches[0].Kick( reason );
+	}
+
+	/// <summary>
+	/// Who <c>kick</c> means by <paramref name="id"/>: a Steam Id, else a whole name, else part of a name
+	/// (names ignore case). More than one result means it's ambiguous.
+	/// </summary>
+	internal static List<T> FindKickTargets<T>( IEnumerable<T> candidates, string id, Func<T, string> steamId, Func<T, string> name )
+	{
+		var list = candidates.ToList();
+
+		var bySteamId = list.Where( c => steamId( c ) == id ).ToList();
+		if ( bySteamId.Count > 0 ) return bySteamId;
+
+		var byName = list.Where( c => string.Equals( name( c ), id, StringComparison.OrdinalIgnoreCase ) ).ToList();
+		if ( byName.Count > 0 ) return byName;
+
+		return list.Where( c => name( c )?.Contains( id, StringComparison.OrdinalIgnoreCase ) == true ).ToList();
 	}
 
 	/// <summary>
