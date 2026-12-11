@@ -87,7 +87,7 @@
     /// <summary>
     /// Paused, the game that's loaded - otherwise the platform's
     /// </summary>
-    static Package Shown => PlatformMenu.Current ?? MenuUtility.GamePackage;
+    Package Shown => Paused ? MenuUtility.GamePackage : PlatformMenu.Current;
 
     /// <summary>
     /// Paused, the loaded game's name - otherwise the platform's (<see cref="PlatformMenu.Title"/>)
@@ -97,7 +97,7 @@
     /// <summary>
     /// In a networked game that doesn't hide its player list - as the old pause menu has it (PauseHome)
     /// </summary>
-    static bool ShowPlayers => MenuProject.Modals.PlayerList.IsMocking || (Networking.IsActive && (Shown?.Info.ShowsPlayerList ?? true));
+    bool ShowPlayers => MenuProject.Modals.PlayerList.IsMocking || (Networking.IsActive && (Shown?.Info.ShowsPlayerList ?? true));
 
     FrontPages Pages;
 
