@@ -544,8 +544,8 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		try
 		{
-			using var blobs = BlobDataSerializer.Capture();
-			scene.Serialize( _snapshotSerializeOptions ).ToJsonString();
+			using var blobs = BlobDataSerializer.Capture( referenceMounted: true );
+			NetworkJson.Serialize( scene, _snapshotSerializeOptions );
 		}
 		catch ( Exception e )
 		{
@@ -606,17 +606,18 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			{
 				// Blobs the receiver already has in a mounted file (eg. the map's scene) are referenced, not sent.
 				using var blobs = BlobDataSerializer.Capture( referenceMounted: true );
-				var json = Game.ActiveScene.Serialize( includeLocalObjects ? _handoffSerializeOptions : _snapshotSerializeOptions );
+
+				// Written as text right away, so nothing in it is left for the worker to run
+				var json = NetworkJson.Serialize( Game.ActiveScene, includeLocalObjects ? _handoffSerializeOptions : _snapshotSerializeOptions );
 				msg.BlobSources = blobs.Sources;
 				if ( capture is null )
 				{
-					msg.SceneData = json.ToJsonString();
+					msg.SceneData = System.Text.Encoding.UTF8.GetString( json );
 					msg.BlobData = blobs.ToByteArray();
 				}
 				else
 				{
-					var detached = SnapshotCapture.Detach( json );
-					capture.SceneJson = new Lazy<string>( () => detached.ToJsonString() );
+					capture.SceneJson = new Lazy<string>( () => System.Text.Encoding.UTF8.GetString( json ) );
 					var detachedBlobs = blobs.Detach();
 					capture.SceneBlobs = new Lazy<byte[]>( () => BlobDataSerializer.PackBlobs( detachedBlobs ) );
 				}

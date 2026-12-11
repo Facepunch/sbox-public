@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
-using System.Text.Json.Serialization.Metadata;
 using System.Threading.Tasks;
 using Sandbox.Internal;
 using Sandbox.Network;
@@ -56,42 +53,6 @@ public class SnapshotEncodingTest
 		{
 			stream.Dispose();
 		}
-	}
-
-	sealed class MutableValue { public int Number { get; set; } }
-	sealed class CaptureConverter : JsonConverter<MutableValue>
-	{
-		public int Writes;
-		public int Thread;
-		public override MutableValue Read( ref Utf8JsonReader reader, Type type, JsonSerializerOptions options ) => throw new NotSupportedException();
-		public override void Write( Utf8JsonWriter writer, MutableValue value, JsonSerializerOptions options )
-		{
-			Writes++;
-			Thread = Environment.CurrentManagedThreadId;
-			writer.WriteNumberValue( value.Number );
-		}
-	}
-
-	[TestMethod]
-	public void CaptureDetachesCustomValuesAndRunsConvertersBeforeWorker()
-	{
-		var converter = new CaptureConverter();
-		var options = new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
-		options.Converters.Add( converter );
-		var value = new MutableValue { Number = 7 };
-		var original = new JsonObject
-		{
-			["Custom"] = JsonValue.Create( value, (JsonTypeInfo<MutableValue>)options.GetTypeInfo( typeof( MutableValue ) ) ),
-			["Nested"] = new JsonArray( 1, 2, 3 )
-		};
-		var detached = SnapshotCapture.Detach( original );
-		Assert.AreEqual( 1, converter.Writes );
-		Assert.AreEqual( Environment.CurrentManagedThreadId, converter.Thread );
-		value.Number = 99;
-		original["Nested"][0] = 99;
-		var json = Task.Run( () => detached.ToJsonString() ).GetAwaiter().GetResult();
-		Assert.AreEqual( "{\"Custom\":7,\"Nested\":[1,2,3]}", json );
-		Assert.AreEqual( 1, converter.Writes );
 	}
 
 	sealed class RecordingConnection : Connection

@@ -108,6 +108,31 @@ internal static class NetworkJson
 		}
 	}
 
+	/// <summary>
+	/// What <see cref="Scene.Serialize"/> followed by ToJsonString gives, for a join snapshot.
+	/// </summary>
+	public static byte[] Serialize( Scene scene, GameObject.SerializeOptions options )
+	{
+		// A prefab scene serializes as its root object, and a subclass may override Serialize: only the node path runs those
+		if ( scene.GetType() != typeof( Scene ) )
+			return JsonSerializer.SerializeToUtf8Bytes( scene.Serialize( options ) );
+
+		// Not the cached writers: they'd keep a whole scene's worth of buffer for the rest of the session
+		var writers = new Writers();
+		writers.Begin();
+
+		try
+		{
+			scene.WriteNetworkJsonScene( writers, options );
+			return writers.End();
+		}
+		catch ( Exception )
+		{
+			// Something threw where the nodes would have skipped just that part, they know how
+			return JsonSerializer.SerializeToUtf8Bytes( scene.Serialize( options ) );
+		}
+	}
+
 	/// <inheritdoc cref="Serialize(GameObject, GameObject.SerializeOptions)"/>
 	public static byte[] Serialize( Component component, GameObject.SerializeOptions options )
 	{
@@ -129,6 +154,39 @@ internal static class NetworkJson
 	}
 }
 
+public partial class Scene
+{
+	/// <summary>
+	/// <see cref="Serialize"/> for network options, written instead of built.
+	/// </summary>
+	internal void WriteNetworkJsonScene( NetworkJson.Writers writers, SerializeOptions options )
+	{
+		var w = writers.Writer;
+		w.WriteStartObject();
+		w.WriteString( "Type", "Scene" );
+		w.WritePropertyName( "Properties" );
+		SerializeProperties().WriteTo( w );
+
+		if ( options.SceneForNetwork )
+			w.WriteString( "Name", Name );
+
+		w.WriteStartArray( "GameObjects" );
+
+		using ( Push() )
+		using ( ActionGraph.PushTarget( NetworkJson.Target ) )
+		{
+			foreach ( var child in Children )
+			{
+				if ( child is not null && options.ShouldSave( child ) )
+					child.WriteNetworkJsonObject( writers, options );
+			}
+		}
+
+		w.WriteEndArray();
+		w.WriteEndObject();
+	}
+}
+
 public partial class GameObject
 {
 	/// <summary>
@@ -143,8 +201,16 @@ public partial class GameObject
 		WriteNetworkJsonObject( writers, options );
 	}
 
-	void WriteNetworkJsonObject( NetworkJson.Writers writers, SerializeOptions options )
+	/// <summary>
+	/// This object, already found to be saved. A subclass may override Serialize, which only the node path runs.
+	/// </summary>
+	internal void WriteNetworkJsonObject( NetworkJson.Writers writers, SerializeOptions options )
 	{
+		if ( GetType() != typeof( GameObject ) )
+		{
+			Serialize( options )?.WriteTo( writers.Writer );
+			return;
+		}
 
 		var w = writers.Writer;
 		w.WriteStartObject();
@@ -204,13 +270,6 @@ public partial class GameObject
 				if ( options.SingleNetworkObject && childIsNetworked ) continue;
 
 				if ( !options.ShouldSave( child ) ) continue;
-
-				// A subclass may override Serialize, which only the node path runs
-				if ( child.GetType() != typeof( GameObject ) )
-				{
-					child.Serialize( options )?.WriteTo( w );
-					continue;
-				}
 
 				child.WriteNetworkJsonObject( writers, options );
 			}

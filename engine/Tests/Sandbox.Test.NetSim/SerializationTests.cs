@@ -140,6 +140,53 @@ public class SerializationTests
 		} );
 	}
 
+	/// <summary>
+	/// A join snapshot's scene, written, is exactly the text the scene's node tree gives.
+	/// </summary>
+	[TestMethod]
+	public void SceneJsonMatchesNodes()
+	{
+		using var sim = new NetSimulation();
+
+		sim.As( sim.Host, () =>
+		{
+			var scene = sim.Host.Scene;
+			SerializationScene.SpawnPlayer( new Vector3( 1, 2, 3 ) );
+
+			var prop = new GameObject( true, "prop" );
+			prop.Components.Create<SimProp>();
+			prop.NetworkSpawn( null );
+
+			for ( var i = 0; i < 3; i++ )
+			{
+				var entity = new GameObject( true, $"map entity {i} \"quoted\"" );
+				entity.WorldPosition = new Vector3( i * 100.25f, -i, 0.5f );
+				entity.Tags.Add( "map" );
+				// No renderers: NetSim runs headless on Linux, where loading a model crashes
+				var stats = entity.Components.Create<SimStats>();
+				stats.DisplayName = $"entity {i}";
+				stats.Armor = i * 0.5f;
+				new GameObject( entity, true, "child" ).Components.Create<SimProp>().Tint = new Color( 0.25f, 0.5f, i );
+			}
+
+			new GameObject( true, "local" ) { NetworkMode = NetworkMode.Never };
+			new GameObject( true, "not networked" ).Flags |= GameObjectFlags.NotNetworked;
+
+			foreach ( var options in new[]
+			{
+				new GameObject.SerializeOptions { SceneForNetwork = true, SkipNulls = true },
+				new GameObject.SerializeOptions { SceneForNetwork = true, SkipNulls = true, IncludeLocalObjects = true },
+			} )
+			{
+				var writers = new NetworkJson.Writers();
+				writers.Begin();
+				scene.WriteNetworkJsonScene( writers, options );
+
+				Assert.AreEqual( scene.Serialize( options ).ToJsonString(), System.Text.Encoding.UTF8.GetString( writers.End() ) );
+			}
+		} );
+	}
+
 	[TestMethod]
 	public void PlayerPrefabCreate()
 	{
