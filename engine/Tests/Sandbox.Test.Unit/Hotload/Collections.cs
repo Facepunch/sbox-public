@@ -7,6 +7,42 @@ namespace HotloadTests;
 public class CollectionTest : HotloadFixtureTestBase
 {
 	[TestMethod]
+	public async Task DictionaryPreservesSharedKeysValuesAndCycles()
+	{
+		await HotloadFixtureAsync(
+			"""
+			using System.Collections.Generic;
+
+			public class Item
+			{
+				public int Value;
+			+	public string Added = "new";
+			}
+
+			public class DictionaryAliases : IHotloadTestFixture
+			{
+				public Item Shared;
+				public Dictionary<object, object> Dictionary;
+
+				void IHotloadTestFixture.Test()
+				{
+			-		Shared = new Item { Value = 42 };
+			-		Dictionary = new();
+			-		Dictionary.Add( Shared, Shared );
+			-		Dictionary.Add( "self", Dictionary );
+			-		Dictionary.Add( "null", null );
+					Assert.AreEqual( 3, Dictionary.Count );
+					Assert.AreSame( Shared, Dictionary[Shared] );
+					Assert.AreSame( Dictionary, Dictionary["self"] );
+					Assert.IsNull( Dictionary["null"] );
+					Assert.AreEqual( 42, Shared.Value );
+			+		Assert.AreEqual( "new", Shared.Added );
+				}
+			}
+			""" );
+	}
+
+	[TestMethod]
 	public async Task HashSetOfStructs()
 	{
 		await HotloadFixtureAsync(

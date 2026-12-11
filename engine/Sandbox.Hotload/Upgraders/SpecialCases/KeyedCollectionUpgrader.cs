@@ -38,6 +38,7 @@ internal abstract class KeyedCollectionUpgrader<TItem>( Type genericTypeDefiniti
 
 	protected abstract object? GetKey( TItem item );
 	protected abstract ICollectionWrapper Wrap( object collection );
+	protected virtual TItem UpgradeItem( TItem item ) => GetNewInstance( item );
 
 	#endregion
 
@@ -119,11 +120,9 @@ internal abstract class KeyedCollectionUpgrader<TItem>( Type genericTypeDefiniti
 		var oldWrapped = Wrap( oldInstance );
 		var newWrapped = Wrap( newInstance );
 
-		// If we're editing in-place, make a copy of the old collection
-
-		var oldItems = ReferenceEquals( oldInstance, newInstance )
-			? oldWrapped.ToArray()
-			: oldWrapped.AsEnumerable();
+		// Keep the source intact while upgrading: replacement constructors can read it.
+		// Reuse this snapshot for the upgraded items instead of allocating a second collection.
+		var upgraded = oldWrapped.ToArray();
 
 		// No other code should be running right now, but let's
 		// double-check that nothing else is adding to the collection
@@ -146,11 +145,9 @@ internal abstract class KeyedCollectionUpgrader<TItem>( Type genericTypeDefiniti
 			// of a replaced type, which runs that type's static constructor, and that code may read this
 			// very collection. It must find the old contents, not a half-filled table.
 
-			var upgraded = new List<TItem>();
-
-			foreach ( var oldItem in oldItems )
+			for ( var i = 0; i < upgraded.Length; i++ )
 			{
-				upgraded.Add( GetNewInstance( oldItem ) );
+				upgraded[i] = UpgradeItem( upgraded[i] );
 			}
 
 			newWrapped.Clear();
