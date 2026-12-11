@@ -482,7 +482,7 @@ public sealed class Door : Component, Component.IPressable
 
 		if ( IsLocked )
 		{
-			return new IPressable.Tooltip( LockedTooltipTitle, LockedTooltipIcon, LockedTooltipDescription );
+			return new IPressable.Tooltip( LockedTooltipTitle, LockedTooltipIcon, LockedTooltipDescription, Enabled: false );
 		}
 		else if ( State == DoorState.Open )
 		{
