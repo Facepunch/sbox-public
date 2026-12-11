@@ -95,10 +95,7 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 	/// </summary>
 	BaseCombatWeapon _weaponBeforeCarry;
 
-	/// <summary>
-	/// How long a client waits for the host to put away <see cref="_weaponBeforeCarry"/> before taking it as refused.
-	/// </summary>
-	const float HolsterTimeout = 1.0f;
+	bool _hostHolsters;
 
 	/// <summary>
 	/// The object our joint is moving, so we can tell it when we let go.
@@ -153,7 +150,7 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 		}
 
 		var active = Player.GetComponent<PlayerInventory>()?.ActiveWeapon;
-		if ( active.IsValid() && (active != _weaponBeforeCarry || _timeSincePickup > HolsterTimeout) )
+		if ( !_hostHolsters && active.IsValid() )
 		{
 			_weaponBeforeCarry = null;
 			Drop();
@@ -215,6 +212,7 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 	{
 		var body = HeldBody;
 		if ( !body.IsValid() || !body.MotionEnabled || !body.PhysicsBody.IsValid() ) return false;
+		if ( !HasHostAuthority( body ) ) return false;
 		if ( Player.IsSeated ) return false;
 
 		if ( Player.Controller.GroundObject?.Root == Held.Root ) return false;
@@ -254,6 +252,7 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 	{
 		if ( !AllowCarry ) return false;
 		if ( !body.IsValid() || !body.MotionEnabled || !body.PhysicsBody.IsValid() ) return false;
+		if ( !HasHostAuthority( body ) ) return false;
 
 		var go = body.GameObject;
 		if ( go.Root == GameObject.Root ) return false;
@@ -289,7 +288,10 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 	{
 		if ( IsProxy || IsCarrying ) return false;
 		if ( !CanCarry( body ) ) return false;
-		if ( !Holster() ) return false;
+
+		_hostHolsters = !Networking.IsHost && (body.IsProxy || (!body.Network.Active && !IsLocalOnly( body.GameObject )));
+		if ( _hostHolsters ) _weaponBeforeCarry = Player.GetComponent<PlayerInventory>()?.ActiveWeapon;
+		else if ( !Holster() ) return false;
 
 		_pickup = new CarryPickup( body.GameObject, _pickup.Serial + 1 );
 
@@ -300,6 +302,8 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 		_holdTarget = GetHoldTarget();
 		_timeSincePickup = 0;
 		_rotateBlocked = true;
+		_attackBlocked = true;
+		BlockAttack();
 
 		return true;
 	}
@@ -369,7 +373,8 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 		IsRotating = false;
 		_attackBlocked = true;
 
-		Unholster();
+		if ( _hostHolsters ) _weaponBeforeCarry = null;
+		else Unholster();
 	}
 
 	/// <summary>
@@ -481,20 +486,33 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 		{
 			ReleaseHold();
 			_thrown = false;
-			_refused = null;
+			if ( Networking.IsHost && IsProxy && Held.IsValid() && _refused != Held )
+			{
+				_refused = Held;
+				RefuseCarry( Held, _pickup.Serial );
+			}
 			return;
 		}
 
 		if ( _thrown ) return;
 
+		var active = Player.GetComponent<PlayerInventory>()?.ActiveWeapon;
+		if ( Networking.IsHost && IsProxy && _hold.IsHolding && active.IsValid() )
+		{
+			ReleaseHold();
+			_refused = Held;
+			RefuseCarry( Held, _pickup.Serial );
+			return;
+		}
+
 		if ( !_hold.IsHolding )
 		{
 			// The holder asked for this on their own machine, check it again before we move it for them
 			if ( _refused == Held ) return;
-			if ( IsProxy && (!CanCarry( body ) || !IsInReach( body )) )
+			if ( IsProxy && (!CanCarry( body ) || !IsInReach( body ) || (Networking.IsHost && !Holster())) )
 			{
 				_refused = Held;
-				RefuseCarry( Held, _pickup.Serial );
+				if ( Networking.IsHost ) RefuseCarry( Held, _pickup.Serial );
 				return;
 			}
 
@@ -537,6 +555,23 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 		return target.WithPosition( eye + (target.Position - eye).ClampLength( MaxReach ) );
 	}
 
+	static bool HasHostAuthority( Rigidbody body )
+	{
+		var owner = body.GameObject.Network.OwnerId;
+		return owner == Guid.Empty || owner == Connection.Host?.Id;
+	}
+
+	// Client-only props can put their rigidbodies on child objects.
+	static bool IsLocalOnly( GameObject go )
+	{
+		for ( ; go.IsValid() && go is not Sandbox.Scene; go = go.Parent )
+		{
+			if ( go.Flags.Contains( GameObjectFlags.NotNetworked ) ) return true;
+		}
+
+		return false;
+	}
+
 	static bool CanSimulate( Rigidbody body )
 	{
 		if ( !body.IsValid() ) return false;
@@ -553,6 +588,8 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 	{
 		_hold.Release();
 
+		if ( IsProxy && _weaponBeforeCarry is not null ) Unholster();
+
 		var held = _simulated;
 		_simulated = null;
 
@@ -563,6 +600,7 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 
 	protected override void OnDisabled()
 	{
+		_weaponBeforeCarry = null;
 		ReleaseHold();
 
 		if ( !IsProxy ) Held = null;
@@ -570,7 +608,6 @@ public sealed class PlayerCarry : Component, Local.IPlayerEvents
 		IsRotating = false;
 		_thrown = false;
 		_attackBlocked = false;
-		_weaponBeforeCarry = null;
 	}
 
 	void Local.IPlayerEvents.OnMove( ref bool allowMovement )
