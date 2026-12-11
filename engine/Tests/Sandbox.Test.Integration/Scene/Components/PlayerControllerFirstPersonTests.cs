@@ -4,6 +4,33 @@ namespace SceneTests.Components;
 
 public partial class PlayerControllerTest
 {
+	[TestMethod]
+	public void ThirdPersonBodyVisibilityFollowsFinalCameraView()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+		var (pc, body) = CreateFirstPersonPlayer( scene );
+		pc.ThirdPerson = true;
+		var modifier = (ICameraModifier)pc;
+
+		// A final camera close to the eyes hides the body, regardless of the boom distance.
+		modifier.PostCameraSetup( scene.Camera, new CameraView { Position = pc.EyeTransform.Position } );
+		pc.OnPreRenderInternal();
+		Assert.IsTrue( body.SceneObject.Tags.Has( "viewer" ) );
+
+		// A seated orbit camera moves it away again after the controller's camera pass.
+		modifier.PostCameraSetup( scene.Camera, new CameraView { Position = pc.EyeTransform.Position + Vector3.Backward * 200 } );
+		pc.OnPreRenderInternal();
+		Assert.IsFalse( body.SceneObject.Tags.Has( "viewer" ) );
+		Assert.AreEqual( 0, ShadowCopiesOf( scene, body ).Count );
+
+		// Composing another camera must not change the local viewer's visibility.
+		var otherCamera = scene.CreateObject().Components.Create<CameraComponent>();
+		modifier.PostCameraSetup( otherCamera, new CameraView { Position = pc.EyeTransform.Position } );
+		pc.OnPreRenderInternal();
+		Assert.IsFalse( body.SceneObject.Tags.Has( "viewer" ) );
+	}
+
 	/// <summary>
 	/// A first person player with a plain body model, a main camera and one pre-render applied.
 	/// </summary>

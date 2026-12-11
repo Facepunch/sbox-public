@@ -5,6 +5,8 @@ public sealed class HoverballMorphs : Component
 	private HoverballEntity _hoverball;
 	private SkinnedModelRenderer _renderer;
 	private Material _glowMaterialCopy;
+	private SceneModel _glowSceneModel;
+	private bool _wasBatchable;
 
 	private float _coils;
 	private float _pins;
@@ -43,9 +45,44 @@ public sealed class HoverballMorphs : Component
 		if ( GlowMaterial is not null && _renderer.IsValid() )
 		{
 			_glowMaterialCopy = GlowMaterial.CreateCopy();
-			_renderer.MaterialOverride = _glowMaterialCopy;
-			_renderer.SceneModel.Batchable = false;
 		}
+	}
+
+	protected override void OnPreRender()
+	{
+		var sceneModel = _renderer.IsValid() ? _renderer.SceneModel : null;
+		if ( _glowSceneModel != sceneModel )
+		{
+			RestoreMaterial();
+			_glowSceneModel = sceneModel;
+			if ( sceneModel.IsValid() ) _wasBatchable = sceneModel.Batchable;
+		}
+
+		if ( !sceneModel.IsValid() || _glowMaterialCopy is null ) return;
+
+		// Runtime copies cannot round-trip through network refreshes or dupes. Keep the
+		// renderer's serialized materials intact and reapply after renderer updates.
+		sceneModel.SetMaterialOverride( _glowMaterialCopy );
+		sceneModel.Batchable = false;
+	}
+
+	private void RestoreMaterial()
+	{
+		if ( _glowSceneModel.IsValid() )
+		{
+			_glowSceneModel.SetMaterialOverride( _renderer.IsValid() ? _renderer.MaterialOverride : null );
+			_glowSceneModel.Batchable = _wasBatchable;
+		}
+		_glowSceneModel = null;
+	}
+
+	protected override void OnDisabled() => RestoreMaterial();
+
+	protected override void OnDestroy()
+	{
+		RestoreMaterial();
+		_glowMaterialCopy?.ReleaseCopy();
+		_glowMaterialCopy = null;
 	}
 
 	protected override void OnUpdate()

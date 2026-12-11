@@ -353,7 +353,7 @@ public sealed partial class PlayerController : Component, BaseCombatWeapon.IEven
 	}
 
 	bool IsFirstPersonViewer => UseCameraControls && Scene.Camera.IsValid() && !IsProxy
-		&& (!ThirdPerson || _cameraDistance < 20);
+		&& (!ThirdPerson || _viewerCameraDistance < 20);
 
 	// This frame's renderers on the body, found once and shared by the visibility pass and the first person copies
 	readonly List<ModelRenderer> _bodyRenderers = new();

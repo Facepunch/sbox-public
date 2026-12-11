@@ -6,7 +6,7 @@ using System.Text.Json;
 /// Enforces configurable limits on spawning and tool usage.
 /// Maintains a per-player tracked object list populated from post-events.
 /// Limit checks iterate only the player's objects, not the entire scene.
-/// Every limit is a row in <see cref="Limits"/>, add new conditions there there.
+/// Every limit is a row in <see cref="Limits"/>, add new conditions there.
 /// </summary>
 internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpawnEvents, IToolActionEvents
 {
@@ -97,18 +97,24 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 	/// of a dupe's saved JSON, so each limit only needs saying once. A dupe's models are only loaded by the limits that
 	/// look at them.
 	/// </summary>
-	private readonly record struct LimitedObject( HashSet<Type> Types, Model PropModel, bool IsConstraint, string PropModelPath = null )
+	private readonly record struct LimitedObject( List<Type> Types, Model PropModel, bool IsConstraint, string PropModelPath = null, GameObject Object = null )
 	{
-		public bool Has<T>() => Types.Any( x => x.IsAssignableTo( typeof( T ) ) );
+		public bool Has<T>() where T : Component
+		{
+			if ( Object is not null ) return Object.GetComponent<T>( true ).IsValid();
+			foreach ( var type in Types )
+				if ( type.IsAssignableTo( typeof( T ) ) ) return true;
+			return false;
+		}
 		public bool IsRagdoll => (LoadModel()?.Physics?.Parts?.Count ?? 0) > 1;
 		public bool IsExplosive => LoadModel()?.Data?.Explosive == true;
 
 		Model LoadModel() => PropModel ?? (PropModelPath is null ? null : Model.Load( PropModelPath ));
 
 		public static LimitedObject Of( GameObject go ) => new(
-			go.Components.GetAll().Select( x => x.GetType() ).ToHashSet(),
+			null,
 			go.GetComponent<Prop>( true )?.Model,
-			go.Tags.Has( "constraint" ) );
+			go.Tags.Has( "constraint" ), Object: go );
 
 		public static LimitedObject OfProp( Model model ) => new( [typeof( Prop )], model, false );
 	}
@@ -151,16 +157,65 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 	private readonly HashSet<GameObject> _allTracked = new();
 	private readonly List<long> _emptyOwners = new();
 	private RealTimeSince _sincePrune;
+	private bool _trackingSuspended;
+
+	private static int EnabledMask()
+	{
+		int mask = 0;
+		for ( int i = 0; i < Limits.Length; i++ )
+			if ( Limits[i].Max() >= 0 ) mask |= 1 << i;
+		return mask;
+	}
+
+	// Nothing is inspected or tracked while every category is unlimited. Recover existing owned
+	// objects once a limit is enabled again.
+	private bool PrepareTracking()
+	{
+		if ( EnabledMask() == 0 )
+		{
+			if ( !_trackingSuspended )
+			{
+				_tracked.Clear();
+				_allTracked.Clear();
+				_emptyOwners.Clear();
+			}
+			_trackingSuspended = true;
+			return false;
+		}
+
+		if ( _trackingSuspended )
+		{
+			_trackingSuspended = false;
+			foreach ( var ownable in Scene.GetComponentsInChildren<Ownable>( true ) )
+				if ( ownable.Owner is { } owner ) TrackTree( (long)owner.SteamId, ownable.GameObject );
+		}
+		return true;
+	}
+
+	internal sealed class DupeLimitCounts
+	{
+		internal int Mask;
+		internal int[] Counts = new int[Limits.Length];
+	}
+
+	private static DupeLimitCounts CountsInDupe( DuplicatorSpawner dupe )
+	{
+		var mask = EnabledMask();
+		var cached = dupe.LimitCounts;
+		if ( cached is not null && (cached.Mask & mask) == mask ) return cached;
+		return dupe.LimitCounts = dupe.ReadObjects( objects => CountDupeObjects( objects, mask ) );
+	}
 
 	public LimitsSystem( Scene scene ) : base( scene )
 	{
 		Listen( Stage.StartUpdate, 0, PruneDestroyed, "LimitsSystem.PruneDestroyed" );
 	}
 
-	// Unlimited categories never query Owned, and a disconnected owner might never spawn again.
+	// A disconnected owner might never spawn again.
 	// Release their destroyed objects too, without changing which player surviving objects count for.
 	private void PruneDestroyed()
 	{
+		if ( !PrepareTracking() ) return;
 		if ( _sincePrune < 1 ) return;
 		_sincePrune = 0;
 
@@ -201,10 +256,10 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 	/// <summary>
 	/// What a player has out, pruning destroyed objects.
 	/// </summary>
-	private List<LimitedObject> Owned( long steamId )
+	private int CountOwned( long steamId, Limit limit )
 	{
-		var objects = new List<LimitedObject>();
-		if ( !_tracked.TryGetValue( steamId, out var list ) ) return objects;
+		int count = 0;
+		if ( !_tracked.TryGetValue( steamId, out var list ) ) return count;
 
 		for ( int i = list.Count - 1; i >= 0; i-- )
 		{
@@ -216,10 +271,10 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 				continue;
 			}
 
-			objects.Add( LimitedObject.Of( go ) );
+			if ( limit.Counts( LimitedObject.Of( go ) ) ) count++;
 		}
 
-		return objects;
+		return count;
 	}
 
 	/// <summary>
@@ -228,8 +283,6 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 	/// </summary>
 	private bool WouldExceed( Connection player, IEnumerable<Limit> limits, Func<Limit, int> adding )
 	{
-		List<LimitedObject> owned = null;
-
 		foreach ( var limit in limits )
 		{
 			var max = limit.Max();
@@ -238,8 +291,7 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 			var added = adding( limit );
 			if ( added <= 0 ) continue;
 
-			owned ??= Owned( (long)player.SteamId );
-			if ( owned.Count( limit.Counts ) + added <= max ) continue;
+			if ( CountOwned( (long)player.SteamId, limit ) + added <= max ) continue;
 
 			NotifyLimit( player, limit.Category, max );
 			return true;
@@ -249,11 +301,10 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 	}
 
 	/// <summary>
-	/// Everything a spawn would create, a whole dupe's worth or a single entry.
+	/// Everything a non-dupe spawn would create.
 	/// </summary>
 	private static List<LimitedObject> ObjectsIn( ISpawner spawner ) => spawner switch
 	{
-		DuplicatorSpawner dupe => dupe.ReadObjects( ObjectsInDupe ),
 		PropSpawner prop => [LimitedObject.OfProp( prop.Model )],
 		MountSpawner mount => [LimitedObject.OfProp( mount.Model )],
 		BuilderSpawner => [new LimitedObject( [typeof( BuilderProp )], null, false )],
@@ -264,20 +315,24 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 	/// <summary>
 	/// Every GameObject in a dupe, read from its saved JSON before anything is spawned.
 	/// </summary>
-	private static List<LimitedObject> ObjectsInDupe( JsonElement dupeObjects )
+	private static DupeLimitCounts CountDupeObjects( JsonElement dupeObjects, int mask )
 	{
-		var objects = new List<LimitedObject>();
+		var result = new DupeLimitCounts { Mask = mask };
+		var types = new List<Type>();
+		var resolvedTypes = new Dictionary<string, Type>();
 
 		void Read( JsonElement go )
 		{
 			if ( go.ValueKind != JsonValueKind.Object ) return;
 
-			var types = new HashSet<Type>();
+			types.Clear();
 			string model = null;
 
 			foreach ( var component in ArrayIn( go, "Components" ) )
 			{
-				var type = Text( component, "__type" ) is { } name ? TypeLibrary.GetType( name )?.TargetType : null;
+				if ( Text( component, "__type" ) is not { } name ) continue;
+				if ( !resolvedTypes.TryGetValue( name, out var type ) )
+					resolvedTypes[name] = type = TypeLibrary.GetType( name )?.TargetType;
 				if ( type is null ) continue;
 
 				types.Add( type );
@@ -285,8 +340,10 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 					model = path;
 			}
 
-			var constraint = Text( go, "Tags" )?.Split( ',' ).Any( x => x.Trim() == "constraint" ) == true;
-			objects.Add( new LimitedObject( types, null, constraint, model ) );
+			var constraint = HasConstraintTag( Text( go, "Tags" ) );
+			var item = new LimitedObject( types, null, constraint, model );
+			for ( int i = 0; i < Limits.Length; i++ )
+				if ( (mask & (1 << i)) != 0 && Limits[i].Counts( item ) ) result.Counts[i]++;
 
 			foreach ( var child in ArrayIn( go, "Children" ) )
 				Read( child );
@@ -298,7 +355,21 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 				Read( root );
 		}
 
-		return objects;
+		return result;
+	}
+
+	private static bool HasConstraintTag( string tags )
+	{
+		var remaining = tags.AsSpan();
+		while ( !remaining.IsEmpty )
+		{
+			var comma = remaining.IndexOf( ',' );
+			var tag = comma < 0 ? remaining : remaining[..comma];
+			if ( tag.Trim().SequenceEqual( "constraint".AsSpan() ) ) return true;
+			if ( comma < 0 ) break;
+			remaining = remaining[(comma + 1)..];
+		}
+		return false;
 	}
 
 	static JsonElement.ArrayEnumerator ArrayIn( JsonElement json, string name ) =>
@@ -312,9 +383,14 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 
 	void Global.ISpawnEvents.OnSpawn( Global.ISpawnEvents.SpawnData e )
 	{
-		if ( e.Player is null ) return;
+		if ( e.Player is null || !PrepareTracking() ) return;
+		if ( e.Spawner is DuplicatorSpawner dupe )
+		{
+			if ( !CheckDupeLimits( e.Player, dupe ) ) e.Cancelled = true;
+			return;
+		}
 
-		// a dupe is refused whole if what's in it would take you over any limit
+		// Refuse the whole spawn if it would take the player over any limit.
 		var spawning = ObjectsIn( e.Spawner );
 		if ( WouldExceed( e.Player, Limits, limit => spawning.Count( limit.Counts ) ) )
 			e.Cancelled = true;
@@ -322,29 +398,31 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 
 	void Global.ISpawnEvents.OnPostSpawn( Global.ISpawnEvents.PostSpawnData e )
 	{
-		if ( e.Player is null || e.Objects is null ) return;
+		if ( e.Player is null || e.Objects is null || !PrepareTracking() ) return;
 
 		var steamId = (long)e.Player.SteamId;
 
 		foreach ( var root in e.Objects )
-		{
-			if ( !root.IsValid() ) continue;
-			Track( steamId, root );
+			TrackTree( steamId, root );
+	}
 
-			// a dupe's constraints are children of the objects they join, and building blocks can be parented too, track
-			// them so they count towards their limits
-			foreach ( var go in root.GetAllObjects( true ) )
-			{
-				if ( go != root && (go.Tags.Has( "constraint" ) || go.GetComponent<BuilderProp>().IsValid()) )
-					Track( steamId, go );
-			}
+	private void TrackTree( long steamId, GameObject root )
+	{
+		if ( !root.IsValid() ) return;
+		Track( steamId, root );
+
+		// A dupe's constraints and building blocks can be children of its roots.
+		foreach ( var go in root.GetAllObjects( true ) )
+		{
+			if ( go != root && (go.Tags.Has( "constraint" ) || go.GetComponent<BuilderProp>( true ).IsValid()) )
+				Track( steamId, go );
 		}
 	}
 
 	void IToolActionEvents.OnToolAction( IToolActionEvents.ActionData e )
 	{
 		if ( e.UpdatingExisting || e.Input == ToolInput.Reload ) return;
-		if ( e.Player is null ) return;
+		if ( e.Player is null || !PrepareTracking() ) return;
 
 		// a tool action places one more of whatever each limit it's listed against counts
 		var placing = Limits.Where( x => x.PlacedBy?.Invoke( e.Tool ) == true );
@@ -354,7 +432,7 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 
 	void IToolActionEvents.OnPostToolAction( IToolActionEvents.PostActionData e )
 	{
-		if ( e.Player is null || e.CreatedObjects is not { Count: > 0 } ) return;
+		if ( e.Player is null || e.CreatedObjects is not { Count: > 0 } || !PrepareTracking() ) return;
 
 		foreach ( var go in e.CreatedObjects )
 			Track( (long)e.Player.SteamId, go );
@@ -366,7 +444,7 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 	/// </summary>
 	public bool CheckBuilderLimit( Connection player, int adding )
 	{
-		if ( player is null ) return true;
+		if ( player is null || !PrepareTracking() || MaxBuilderBlocks < 0 ) return true;
 		return !WouldExceed( player, [BuilderBlocks], _ => adding );
 	}
 
@@ -376,10 +454,10 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 	/// </summary>
 	public bool CheckDupeLimits( Connection player, DuplicatorSpawner dupe )
 	{
-		if ( player is null ) return true;
+		if ( player is null || !PrepareTracking() ) return true;
 
-		var spawning = dupe.ReadObjects( ObjectsInDupe );
-		return !WouldExceed( player, Limits, limit => spawning.Count( limit.Counts ) );
+		var counts = CountsInDupe( dupe );
+		return !WouldExceed( player, Limits, limit => counts.Counts[Array.IndexOf( Limits, limit )] );
 	}
 
 	/// <summary>
@@ -388,7 +466,7 @@ internal sealed class LimitsSystem : GameObjectSystem<LimitsSystem>, Global.ISpa
 	/// </summary>
 	public void TrackNow( Connection player, List<GameObject> objects )
 	{
-		if ( player is null || objects is null ) return;
+		if ( player is null || objects is null || !PrepareTracking() ) return;
 
 		foreach ( var go in objects )
 			Track( (long)player.SteamId, go );

@@ -28,6 +28,7 @@ public sealed class DuplicatorSpawner : ISpawner
 	private BuilderDupe.Contents _builderBlocks;
 	private (BuilderShapeKey Key, BBox Bounds)?[] _previewBlocks;
 	private ObjectInspection _inspection;
+	internal LimitsSystem.DupeLimitCounts LimitCounts { get; set; }
 
 	internal IDisposable InspectSerializedObjects()
 	{
