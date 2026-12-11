@@ -387,7 +387,7 @@ public static class SceneEditorMenus
 	[Shortcut( "editor.clear-selection", "ESC" )]
 	public static void DeselectAll()
 	{
-		if ( SceneViewWidget.Current?.Tools.CurrentTool?.CancelBoxSelection() == true ) return;
+		if ( SceneViewWidget.Current?.Tools.CurrentTool?.CancelOperation() == true ) return;
 
 		using ( SceneEditorSession.Active.UndoScope( "Deselect All" ).Push() )
 		{

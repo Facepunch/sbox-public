@@ -1,166 +1,181 @@
 namespace Editor;
 
-public sealed class ScenePositionPicker
-{
-	private readonly SceneViewportWidget viewport;
-	private readonly ColorSampler sampler = new();
-	private readonly Func<Vector3, string> previewText;
-	private readonly Action<Vector3> onPreview;
-	private readonly Action<Vector3> onPicked;
-	private readonly Action onCancelled;
-	private readonly EditorTool activeTool;
-	private readonly bool allowedGameObjectSelection;
-	private bool completed;
+/// <summary>
+/// A point picked in the scene view, and its distance along the view direction of the camera it was picked through.
+/// </summary>
+public readonly record struct ScenePoint( Vector3 Position, float ViewDepth );
 
-	public ScenePositionPicker(
-		SceneViewportWidget viewport,
-		Func<Vector3, string> previewText,
-		Action<Vector3> onPreview,
-		Action<Vector3> onPicked,
-		Action onCancelled
-	)
+/// <summary>
+/// Picks a point in a scene view with the next left click, as a tool of the scene view itself, so the click is the
+/// viewport's own input. While it runs the previous tool is put aside, and it comes back once the pick ends:
+/// picked with a left click, cancelled with Escape, or cancelled by choosing another tool.
+/// </summary>
+[EditorTool( "tools.position-picker", Hidden = true )]
+public sealed class ScenePositionPicker : EditorTool
+{
+	sealed record Request( SceneEditorSession Session, Func<ScenePoint, string> PreviewText, Action<ScenePoint> OnPreview, Action<ScenePoint> OnPicked, Action OnCancelled, string ReturnTool );
+
+	static Request current;
+
+	bool pressed;
+
+	/// <summary>
+	/// Start picking a point in the session's scene views. <paramref name="onPreview"/> follows the cursor,
+	/// then exactly one of <paramref name="onPicked"/> or <paramref name="onCancelled"/> is called.
+	/// A pick already running is cancelled first.
+	/// </summary>
+	public static void Start( SceneEditorSession session, Func<ScenePoint, string> previewText, Action<ScenePoint> onPreview, Action<ScenePoint> onPicked, Action onCancelled )
 	{
-		ArgumentNullException.ThrowIfNull( viewport );
+		ArgumentNullException.ThrowIfNull( session );
 		ArgumentNullException.ThrowIfNull( previewText );
 		ArgumentNullException.ThrowIfNull( onPreview );
 		ArgumentNullException.ThrowIfNull( onPicked );
 		ArgumentNullException.ThrowIfNull( onCancelled );
 
-		this.viewport = viewport;
-		this.previewText = previewText;
-		this.onPreview = onPreview;
-		this.onPicked = onPicked;
-		this.onCancelled = onCancelled;
+		var returnTool = current?.ReturnTool ?? EditorToolManager.CurrentModeName;
+		Cancel();
 
-		activeTool = viewport.SceneView.Tools.CurrentTool;
-		if ( activeTool is not null )
-		{
-			allowedGameObjectSelection = activeTool.AllowGameObjectSelection;
-			activeTool.AllowGameObjectSelection = false;
-		}
-
-		sampler.OnPositionPreview = Preview;
-		sampler.OnPositionPicked = Pick;
-		sampler.OnPositionPaint = Paint;
-		sampler.OnCancelled = Cancel;
-		sampler.ShowPositionPicker( () => viewport.ScreenRect );
+		current = new Request( session, previewText, onPreview, onPicked, onCancelled, returnTool );
+		EditorToolManager.SetTool( nameof( ScenePositionPicker ) );
 	}
 
-	public float GetViewDepth( Vector3 position )
+	/// <summary>
+	/// Cancel the running pick, if there is one. Returns whether there was.
+	/// </summary>
+	public static bool Cancel()
 	{
-		var camera = viewport.Renderer.Camera;
-		if ( !camera.IsValid() )
-			return 0.0f;
-
-		return Vector3.Dot( position - camera.WorldPosition, camera.WorldRotation.Forward );
-	}
-
-	private void Preview( Vector2 screenPosition )
-	{
-		viewport.GizmoInstance.Input.IsHovered = false;
-		viewport.GizmoInstance.Input.LeftMouse = false;
-
-		if ( TryGetTracePosition( screenPosition, out var trace ) )
-			onPreview( trace.HitPosition );
-	}
-
-	private bool Pick( Vector2 screenPosition )
-	{
-		if ( !TryGetTracePosition( screenPosition, out var trace ) )
+		if ( current is null )
 			return false;
 
-		Complete();
-		onPicked( trace.HitPosition );
+		End( r => r.OnCancelled() );
 		return true;
 	}
 
-	private void Paint( Vector2 screenPosition, Rect screenRect )
+	/// <summary>
+	/// End the running pick, calling <paramref name="finish"/> with it, and go back to the tool it put aside.
+	/// The tool switch disables this tool, which then has nothing left to cancel.
+	/// </summary>
+	static void End( Action<Request> finish )
 	{
-		var cursor = screenPosition - screenRect.Position;
-		var hasTarget = TryGetTracePosition( screenPosition, out var trace );
-		var label = hasTarget ? previewText( trace.HitPosition ) : "No focus target";
-
-		Editor.Paint.Antialiasing = true;
-		Editor.Paint.SetPen( Color.White.WithAlpha( 0.9f ), 2 );
-		Editor.Paint.ClearBrush();
-		Editor.Paint.DrawCircle( cursor, 7 );
-		Editor.Paint.DrawLine( cursor - Vector2.Right * 12, cursor - Vector2.Right * 4 );
-		Editor.Paint.DrawLine( cursor + Vector2.Right * 4, cursor + Vector2.Right * 12 );
-		Editor.Paint.DrawLine( cursor - Vector2.Down * 12, cursor - Vector2.Down * 4 );
-		Editor.Paint.DrawLine( cursor + Vector2.Down * 4, cursor + Vector2.Down * 12 );
-
-		var labelRect = new Rect( cursor + new Vector2( 16, 16 ), new Vector2( 120, 28 ) );
-		labelRect.Left = labelRect.Left.Clamp( 0, Math.Max( 0, screenRect.Width - labelRect.Width ) );
-		labelRect.Top = labelRect.Top.Clamp( 0, Math.Max( 0, screenRect.Height - labelRect.Height ) );
-
-		Editor.Paint.ClearPen();
-		Editor.Paint.SetBrush( Theme.SurfaceBackground.WithAlpha( 0.95f ) );
-		Editor.Paint.DrawRect( labelRect, 4 );
-		Editor.Paint.SetPen( Color.White );
-		Editor.Paint.DrawText( labelRect, label, TextFlag.Center );
-	}
-
-	private bool TryGetTracePosition( Vector2 screenPosition, out SceneTraceResult result )
-	{
-		var camera = viewport.Renderer.Camera;
-		if ( !camera.IsValid() )
-		{
-			result = default;
-			return false;
-		}
-
-		var localPosition = viewport.Renderer.FromScreen( screenPosition );
-		var ray = camera.ScreenPixelToRay( localPosition * viewport.DpiScale );
-		var rayDepth = camera.ZFar + MathF.Abs( camera.ZNear );
-		var trace = viewport.SceneView.Session.Scene.Trace.Ray( ray, rayDepth )
-			.UseRenderMeshes( true )
-			.UsePhysicsWorld( false )
-			.Run();
-
-		if ( trace.Hit )
-		{
-			result = trace;
-			return true;
-		}
-
-		var plane = new Plane( Vector3.Up, 0.0f );
-		if ( plane.TryTrace( ray, out var point, true, rayDepth ) )
-		{
-			result = default;
-			result.Hit = true;
-			result.HitPosition = point;
-			return true;
-		}
-
-		result = default;
-		return false;
-	}
-
-	private void Cancel()
-	{
-		if ( completed )
+		if ( current is not { } request )
 			return;
 
-		Complete();
-		onCancelled();
+		current = null;
+		finish?.Invoke( request );
+
+		if ( EditorToolManager.CurrentModeName == nameof( ScenePositionPicker ) )
+			EditorToolManager.SetTool( request.ReturnTool );
 	}
 
-	private void Complete()
+	static bool leftWasDown;
+
+	/// <summary>
+	/// A click anywhere other than the session's scene views cancels the pick.
+	/// </summary>
+	[EditorEvent.Frame]
+	static void CancelOnOutsideClick()
 	{
-		if ( completed )
+		var leftDown = Application.MouseButtons.Contains( MouseButtons.Left );
+		var pressed = leftDown && !leftWasDown;
+		leftWasDown = leftDown;
+
+		if ( !pressed || current is not { } request )
 			return;
 
-		completed = true;
-		viewport.GizmoInstance.Input.IsHovered = false;
-		viewport.GizmoInstance.Input.LeftMouse = false;
-		_ = RestoreSelection();
+		for ( var widget = Application.HoveredWidget; widget.IsValid(); widget = widget.Parent )
+		{
+			if ( widget is SceneViewportWidget viewport && viewport.SceneView?.Session == request.Session )
+				return;
+		}
+
+		Cancel();
 	}
 
-	private async Task RestoreSelection()
-	{
-		await Task.Delay( 100 );
+	/// <summary>
+	/// Escape cancels the pick rather than clearing the selection being edited.
+	/// </summary>
+	public override bool CancelOperation() => Cancel() || base.CancelOperation();
 
-		if ( activeTool is not null )
-			activeTool.AllowGameObjectSelection = allowedGameObjectSelection;
+	public override void OnEnabled()
+	{
+		base.OnEnabled();
+
+		AllowGameObjectSelection = false;
+		AllowContextMenu = false;
+		pressed = false;
+	}
+
+	public override void OnDisabled()
+	{
+		base.OnDisabled();
+
+		// Another tool was chosen while picking
+		End( r => r.OnCancelled() );
+	}
+
+	public override void OnUpdate()
+	{
+		if ( current is not { } request )
+		{
+			// Nothing to pick, such as after a hotload: don't keep the scene view in this tool
+			EditorToolManager.SetTool( EditorToolManager.LastModeName );
+			return;
+		}
+
+		// Sibling viewports share tools; only the one under the cursor picks
+		if ( Manager.CurrentSession != request.Session || !Manager.IsCurrentViewFocused )
+			return;
+
+		var viewport = Manager.CurrentViewport;
+		if ( !viewport.IsValid() )
+			return;
+
+		// Geometry first: the viewport's own cursor trace only hits the work plane while one is active
+		var trace = MeshTrace.Run();
+		if ( !trace.Hit && !viewport.TryGetCursorTracePosition( out trace ) )
+			return;
+
+		var point = new ScenePoint( trace.HitPosition, Vector3.Dot( trace.HitPosition - Camera.WorldPosition, Camera.WorldRotation.Forward ) );
+		request.OnPreview( point );
+		Draw( trace, request.PreviewText( point ) );
+
+		// A whole click in this view, so the release of a press that started elsewhere doesn't pick
+		if ( Gizmo.WasLeftMousePressed )
+			pressed = true;
+
+		if ( pressed && Gizmo.WasLeftMouseReleased )
+			End( r => r.OnPicked( point ) );
+	}
+
+	static void Draw( SceneTraceResult trace, string label )
+	{
+		var normal = trace.Normal.IsNearZeroLength ? Vector3.Up : trace.Normal;
+
+		using ( Gizmo.Scope( "position-picker", new Transform( trace.HitPosition, Rotation.LookAt( normal ) ) ) )
+		{
+			Gizmo.Draw.IgnoreDepth = true;
+			Gizmo.Draw.LineThickness = 2;
+			Gizmo.Draw.Color = Color.White;
+			Gizmo.Draw.LineCircle( 0, 8 );
+			Gizmo.Draw.Color = Color.White.WithAlpha( 0.4f );
+			Gizmo.Draw.LineCircle( 0, 16 );
+		}
+
+		using ( Gizmo.Scope( "position-picker-label" ) )
+		{
+			// A box beside the cursor, kept inside the view
+			var scale = Application.DpiScale;
+			var size = new Vector2( 120, 28 ) * scale;
+			var view = Gizmo.Camera.Size;
+			var position = Gizmo.CursorPosition + new Vector2( 16, 16 ) * scale;
+			position.x = position.x.Clamp( 0, MathF.Max( 0, view.x - size.x ) );
+			position.y = position.y.Clamp( 0, MathF.Max( 0, view.y - size.y ) );
+			var rect = new Rect( position, size );
+
+			Gizmo.Draw.ScreenRect( rect, Theme.SurfaceBackground.WithAlpha( 0.95f ), new Vector4( 4 * scale ) );
+
+			var text = new TextRendering.Scope( label, Color.White, 12 * scale, "Inter" );
+			Gizmo.Draw.ScreenText( text, rect.Center, TextFlag.Center );
+		}
 	}
 }
