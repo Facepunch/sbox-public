@@ -39,8 +39,20 @@ internal static class BlobDataSerializer
 
 		// The id is derived from the serialized content, so unchanged data always produces
 		// the same id - repeated saves stay byte-identical and identical blobs deduplicate.
-		var data = SerializeBlob( blob );
-		var guid = DeriveContentGuid( data );
+		// An unchanged blob that kept its bytes is taken as those, a terrain's maps aren't compressed again each time.
+		Guid guid;
+		byte[] data;
+
+		if ( blob.Unchanged is { } kept )
+		{
+			(guid, data) = (kept.Id, kept.Data);
+		}
+		else
+		{
+			data = SerializeBlob( blob );
+			guid = DeriveContentGuid( data );
+			blob.Keep( guid, data );
+		}
 
 		if ( _current.TryReference( guid ) )
 			return guid;
@@ -110,6 +122,10 @@ internal static class BlobDataSerializer
 
 		if ( !instance.TryDeferLoad( blobData ) )
 			LoadInto( instance, blobData );
+
+		// Its bytes as stored, under the id the file has them by, unless they were of an older version
+		if ( blobData.Length >= sizeof( int ) && BinaryPrimitives.ReadInt32LittleEndian( blobData ) == instance.Version )
+			instance.Keep( guid, blobData );
 
 		return instance;
 	}

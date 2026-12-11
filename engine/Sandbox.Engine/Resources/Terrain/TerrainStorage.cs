@@ -292,6 +292,16 @@ public partial class TerrainStorage : GameResource
 			set { EnsureLoaded(); _splatMap = value; }
 		}
 
+		// Compressing the maps is most of a join snapshot with a big terrain, hashing them a small part of that. Edits in
+		// place change the hash whether or not they're reported.
+		private protected override bool HashesContent => true;
+
+		private protected override ulong HashContent()
+		{
+			var heights = Sandbox.Hashing.XxHash3.HashToUInt64( MemoryMarshal.AsBytes( _heightMap.AsSpan() ) );
+			return Sandbox.Hashing.XxHash3.HashToUInt64( MemoryMarshal.AsBytes( _splatMap.AsSpan() ), (long)heights );
+		}
+
 		/// <summary>Element counts, without loading the maps.</summary>
 		public int HeightMapLength => IsLoaded ? _heightMap?.Length ?? 0 : _storedHeightMapLength;
 		public int SplatMapLength => IsLoaded ? _splatMap?.Length ?? 0 : _storedSplatMapLength;

@@ -75,6 +75,10 @@ public abstract class BlobData
 			{
 				BlobDataSerializer.LoadInto( this, data );
 				_pending = null;
+
+				// Kept as its stored bytes: what they hold is what it loaded
+				if ( _kept is { Hash: null } kept && ReferenceEquals( kept.Data, data ) )
+					_kept = kept with { Hash = HashContent() };
 			}
 		}
 	}
@@ -86,6 +90,50 @@ public abstract class BlobData
 	/// The stored data of a blob that hasn't been loaded yet - saving writes it back as is.
 	/// </summary>
 	internal byte[] PendingData => _pending;
+
+	/// <summary>
+	/// True for blobs whose data hashes far quicker than it serializes, like a terrain's compressed maps. They keep the
+	/// bytes they were loaded from or last serialized to, and saves, creates and join snapshots take those while
+	/// <see cref="HashContent"/> still matches instead of serializing the blob again. It must cover everything
+	/// <see cref="Serialize"/> writes.
+	/// </summary>
+	private protected virtual bool HashesContent => false;
+
+	/// <summary>
+	/// A hash of the data as it is now, for blobs that <see cref="HashesContent"/>. Called on loaded blobs only.
+	/// </summary>
+	private protected virtual ulong HashContent() => 0;
+
+	internal sealed record KeptData( Guid Id, byte[] Data, ulong? Hash );
+
+	volatile KeptData _kept;
+
+	/// <summary>
+	/// The kept bytes and the blob id they go by, if the data is still what they hold. See <see cref="HashesContent"/>.
+	/// </summary>
+	internal KeptData Unchanged
+	{
+		get
+		{
+			if ( !HashesContent || _kept is not { } kept )
+				return null;
+
+			// Not loaded yet, so its stored bytes are its data
+			if ( _pending is { } pending )
+				return ReferenceEquals( pending, kept.Data ) ? kept : null;
+
+			return kept.Hash is { } hash && HashContent() == hash ? kept : null;
+		}
+	}
+
+	internal void Keep( Guid id, byte[] data )
+	{
+		if ( !HashesContent )
+			return;
+
+		// A blob still waiting to load hashes once it has, see EnsureLoaded
+		_kept = new KeptData( id, data, _pending is null ? HashContent() : null );
+	}
 
 	/// <summary>
 	/// Keeps <paramref name="data"/> (version prefix + payload) to deserialize on first use, if this blob
