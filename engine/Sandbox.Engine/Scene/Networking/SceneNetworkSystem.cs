@@ -101,6 +101,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 	internal readonly Dictionary<Guid, Guid> PendingSceneLoads = new();
 	private ClientSceneLoad PendingClientSceneLoad;
 
+	// Held while a new scene's snapshot loads, as a joiner's are: reapplying the create tables would undo them
+	private List<(ObjectNetworkTableMsg Message, Connection Source)> _heldTableChanges;
+
 	private sealed class ClientSceneLoad( LoadSceneBeginMsg message, Connection host, Connection local )
 	{
 		public readonly Guid Id = message.Id;
@@ -337,6 +340,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.Snapshot, msg );
 		Diagnostics.DevTools.NetworkLog.Message( Diagnostics.DevTools.NetworkLog.Kind.Snapshot, "SceneSnapshot", msg, false, connection );
 
+		// Before anything awaits, so none that follow the snapshot are missed
+		var held = _heldTableChanges = [];
+
 		// The maps sent with LoadSceneBeginMsg can be out of date, because the host's maps were still
 		// loading. Mount the final list before the snapshot creates objects that use files in them.
 		// Mount before releasing the old list, so a VPK in both stays mounted.
@@ -355,6 +361,12 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		{
 			// Leaving the session cancelled the scene load. There's nothing to acknowledge.
 			return;
+		}
+		finally
+		{
+			// A newer load may be holding its own by now
+			if ( _heldTableChanges == held )
+				_heldTableChanges = null;
 		}
 
 		if ( !IsCurrent() ) return;
@@ -859,6 +871,7 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 			throw new DisconnectException( failure );
 
 		ReapplyCreateTables( createdNetworkObjects );
+		DispatchHeldTableChanges();
 
 		if ( !isCurrent() )
 			return;
@@ -875,6 +888,17 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 		if ( isCurrent() )
 			Game.IsPlaying = true;
+	}
+
+	private void DispatchHeldTableChanges()
+	{
+		var held = _heldTableChanges;
+		_heldTableChanges = null;
+
+		foreach ( var (message, source) in held ?? [] )
+		{
+			OnNetworkTableChanges( message, source, default );
+		}
 	}
 
 	private static void ReadGameObjectSystems( Scene scene, SnapshotMsg msg )
@@ -1662,6 +1686,12 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 
 	private void OnNetworkTableChanges( ObjectNetworkTableMsg message, Connection source, Guid msgId )
 	{
+		if ( _heldTableChanges is not null )
+		{
+			_heldTableChanges.Add( (message, source) );
+			return;
+		}
+
 		NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.SyncVars, message );
 
 		var scene = Game.ActiveScene;
