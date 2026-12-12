@@ -538,42 +538,7 @@
                     "Frames": [
                       {
                         "Texture": {
-                          "$compiler": "texture",
-                          "$source": "imagefile",
-                          "data": {
-                            "FilePath": "textures/water/splashwake1.png",
-                            "MaxSize": 4096,
-                            "ConvertHeightToNormals": false,
-                            "NormalScale": 1,
-                            "Rotate": 0,
-                            "FlipVertical": false,
-                            "FlipHorizontal": false,
-                            "Cropping": {
-                              "Left": 0,
-                              "Top": 0,
-                              "Right": 0,
-                              "Bottom": 0
-                            },
-                            "Padding": {
-                              "Left": 0,
-                              "Top": 0,
-                              "Right": 0,
-                              "Bottom": 0
-                            },
-                            "InvertColor": false,
-                            "Tint": "1,1,1,1",
-                            "Blur": 0,
-                            "Sharpen": 0,
-                            "Brightness": 1,
-                            "Contrast": 1,
-                            "Saturation": 1,
-                            "Hue": 0,
-                            "Colorize": false,
-                            "TargetColor": "0,1,0,1",
-                            "CacheToDisk": true,
-                            "FormatOverride": "RGBA8888"
-                          },
-                          "compiled": "textures/generated/imagefile/eacb779b34a3e765.vtex"
+                          "Path": "textures/water/splashwake1.vtex"
                         },
                         "BroadcastMessages": []
                       }

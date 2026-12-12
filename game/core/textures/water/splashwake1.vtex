@@ -1,0 +1,15 @@
+{
+  "Images": null,
+  "Sequences": [
+    {
+      "Source": "textures/water/splashwake1.png",
+      "IsLooping": false,
+      "FlipBook": false
+    }
+  ],
+  "InputColorSpace": "Linear",
+  "OutputFormat": "RGBA8888",
+  "OutputColorSpace": "Linear",
+  "OutputMipAlgorithm": "Box",
+  "OutputTypeString": "2D"
+}
