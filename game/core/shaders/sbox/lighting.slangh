@@ -395,8 +395,8 @@ void ComputeDirectLightingForLight( const FinalCombinerInput_t f, float3 vReceiv
 		float3 vCookieColor = vCookie.rgb * vCookie.a;
 
 		// The baked strength has the cookie's brightness already: only its hue here
-		if ( bBaked && any( vCookieColor ) )
-			vCookieColor = normalize( vCookieColor );
+		if ( bBaked )
+			vCookieColor = BakedCookieHue( vCookieColor );
 
 		vLightColor *= vCookieColor;
 		flSpot = 1.0f;

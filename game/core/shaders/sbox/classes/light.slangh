@@ -240,13 +240,15 @@ struct Light
 
     BinnedLight LightData;
 
-    float3 GetLightCookie(float3 vPositionWs)
+    // bBaked: for a strength from the bake, which has the cookie's brightness already, so only its hue
+    float3 GetLightCookie(float3 vPositionWs, bool bBaked = false)
     {
         if ( !LightData.HasLightCookie() )
             return 1.0f;
 
         float4 vSample = LightData.SampleLightCookie( LightData.GetCookieUV( vPositionWs ) );
-        return vSample.rgb * vSample.a;
+        float3 vCookie = vSample.rgb * vSample.a;
+        return bBaked ? BakedCookieHue( vCookie ) : vCookie;
     }
 
     float3 GetLightColor(float3 vPositionWs)
@@ -255,7 +257,7 @@ struct Light
     }
 
     // bModulators: whether this light may be filtered, from its cluster's features for clustered lights.
-    float3 GetLightColor(float3 vPositionWs, bool bModulators)
+    float3 GetLightColor(float3 vPositionWs, bool bModulators, bool bBaked = false)
     {
         float3 transmission = 1.0f;
         [branch]
@@ -275,7 +277,7 @@ struct Light
             }
         }
 
-        return LightData.Color * GetLightCookie(vPositionWs) * transmission;
+        return LightData.Color * GetLightCookie(vPositionWs, bBaked) * transmission;
     }
 
     float3 GetLightPosition()
@@ -335,11 +337,11 @@ struct Light
 
     // Slang requires [mutating] for methods that write their own fields. DXC ignores it.
     [mutating]
-    void Init( float3 vPositionWs, BinnedLight lightData, float4 vPositionSs, float3 vReceiverNormalWs, bool bModulators )
+    void Init( float3 vPositionWs, BinnedLight lightData, float4 vPositionSs, float3 vReceiverNormalWs, bool bModulators, bool bBaked = false )
     {
         LightData = lightData;
 
-        Color = GetLightColor( vPositionWs, bModulators );
+        Color = GetLightColor( vPositionWs, bModulators, bBaked );
         Direction = GetLightDirection( vPositionWs );
         Position = GetLightPosition();
         Attenuation = GetLightAttenuation( vPositionWs );
@@ -384,7 +386,7 @@ struct Light
             if ( !sample.IsValid() )
                 return light;
 
-            light.Init( vPositionWs, sample.GetLightData(), vPositionSs, vReceiverNormalWs );
+            light.Init( vPositionWs, sample.GetLightData(), vPositionSs, vReceiverNormalWs, LightModulators::Active(), true );
             light.Attenuation = sample.Strength;
             return light;
         }
