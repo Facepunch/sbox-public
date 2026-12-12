@@ -132,26 +132,44 @@ internal sealed class DirectSoundModel : IDisposable
 		ReverbAmount = ReverbAmount,
 	};
 
-	// Below this the direct sound can't be heard (-80 dB).
-	const float Inaudible = 1e-4f;
-	bool _silent;
+	// Gain and output must settle below -140 dB before skipping.
+	const float SilenceFloor = 1e-7f;
+	float _gainBound;
+	int _quietBuffers;
 
-	/// <summary>
-	/// True while the direct sound is too quiet to hear and its effects already settled on silence last buffer, so this
-	/// one can skip them. Coming back, the direct effect ramps up from that silence.
-	/// </summary>
 	internal bool SkipSilent( in Listener listener, float inputGain, float occlusionMultiplier, in DirectSoundParams p )
 	{
-		var distInUnits = p.Position.Distance( listener.MixTransform.Position );
-		var gain = inputGain * (p.DistanceAttenuation ? SoundFalloff.Gain( p.FalloffMode, p.Falloff, p.MinDistance, p.Distance, distInUnits ) : 1f);
+		if ( _gainBound >= SilenceFloor || _quietBuffers < 2 ) return false;
+
+		var gain = MathF.Abs( inputGain );
+		if ( p.DistanceAttenuation && gain != 0f )
+			gain *= MathF.Abs( SoundFalloff.Gain( p.FalloffMode, p.Falloff, p.MinDistance, p.Distance, p.Position.Distance( listener.MixTransform.Position ) ) );
 
 		OcclusionParams( occlusionMultiplier, in p, out var occlusion, out var txLow, out var txMid, out var txHigh );
-		gain *= occlusion + (1f - occlusion) * MathF.Max( txLow, MathF.Max( txMid, txHigh ) );
+		gain *= TransmissionGain( occlusion, txLow, txMid, txHigh );
 
-		bool silent = gain < Inaudible;
-		bool skip = silent && _silent;
-		_silent = silent;
-		return skip;
+		return gain < SilenceFloor;
+	}
+
+	internal void UpdateSilence( MultiChannelBuffer output )
+	{
+		// Quiet input doesn't imply settled gain.
+		if ( _gainBound >= SilenceFloor )
+		{
+			_quietBuffers = 0;
+			return;
+		}
+
+		for ( int i = 0; i < output.ChannelCount; i++ )
+		{
+			if ( output.Get( i ).LevelMax >= SilenceFloor )
+			{
+				_quietBuffers = 0;
+				return;
+			}
+		}
+
+		_quietBuffers = Math.Min( _quietBuffers + 1, 2 );
 	}
 
 	public void Apply( in Listener listener, MultiChannelBuffer input, MultiChannelBuffer output,
@@ -171,14 +189,18 @@ internal sealed class DirectSoundModel : IDisposable
 
 		OcclusionParams( occlusionMultiplier, in p, out var occlusion, out var txLow, out var txMid, out var txHigh );
 
-		// Always call _native.Apply to keep SA's internal gain interpolator state warm.
-		// Skipping it freezes the interpolator, causing a pop when the sound becomes audible again.
+		// Match Steam Audio's 1/4-per-buffer smoothing, advancing only when processed.
+		// Max transmission bounds the native EQ gain; air absorption only reduces it.
+		var gain = MathF.Abs( distAtten * inputGain ) * TransmissionGain( occlusion, txLow, txMid, txHigh );
+		_gainBound = _native.IsNull ? gain : _gainBound * 0.75f + gain * 0.25f;
 		_native = _native.IsNull ? CDirectEffect.Create() : _native;
 		output.Silence();
-		// Fold inputGain into distAtten so SA's GainEffect interpolates the combined gain
-		// per-sample rather than applying a coarse block-level scale that would click at frame boundaries.
+		// Smooth the combined gain per sample to avoid clicks.
 		_native.Apply( distAtten * inputGain, airLow, airMid, airHigh, occlusion, txLow, txMid, txHigh, input._native, output._native );
 	}
+
+	static float TransmissionGain( float occlusion, float txLow, float txMid, float txHigh )
+		=> occlusion + (1f - occlusion) * MathF.Max( txLow, MathF.Max( txMid, txHigh ) );
 
 	static void OcclusionParams( float occlusionMultiplier, in DirectSoundParams p, out float occlusion, out float txLow, out float txMid, out float txHigh )
 	{

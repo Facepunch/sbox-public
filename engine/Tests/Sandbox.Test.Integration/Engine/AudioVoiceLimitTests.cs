@@ -146,6 +146,7 @@ public unsafe class AudioVoiceLimitTests
 			float worst = 0, peak = 0;
 			foreach ( var x in _channels )
 			{
+				Assert.IsTrue( x.All( float.IsFinite ), "Mixed samples must be finite." );
 				var d2 = new float[x.Count];
 				for ( int i = 2; i < x.Count; i++ ) d2[i] = MathF.Abs( x[i] - 2 * x[i - 1] + x[i - 2] );
 
@@ -157,7 +158,9 @@ public unsafe class AudioVoiceLimitTests
 				{
 					peak = MathF.Max( peak, MathF.Abs( x[i] ) );
 					int lo = Math.Max( 2, i - Window ), hi = Math.Min( d2.Length, i + Window + 1 );
-					var rms = (float)Math.Sqrt( (sq[hi] - sq[lo] - d2[i] * (double)d2[i]) / (hi - lo - 1) );
+					// Clamp rounding error during silence.
+					var energy = Math.Max( 0, sq[hi] - sq[lo] - d2[i] * (double)d2[i] );
+					var rms = (float)Math.Sqrt( energy / (hi - lo - 1) );
 					var ratio = d2[i] / MathF.Max( rms, Floor );
 					worst = MathF.Max( worst, ratio );
 					if ( ratio > Spike && d2[i] > Floor ) clicks++;
@@ -257,6 +260,118 @@ public unsafe class AudioVoiceLimitTests
 		var (clicks, _, _) = meter.Result();
 		if ( cut ) Assert.IsTrue( clicks > 0, "A voice stopped dead must register as a click." );
 		else Assert.AreEqual( 0, clicks, "Steady sines must not register as clicks." );
+	}
+
+	/// <summary>
+	/// Zero and near-zero volume must resume without clicks.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 0f, 0.15 )]
+	[DataRow( 0.001f, 0.15 )]
+	[DataRow( 0f, 1.5 )]
+	[DataRow( 0.001f, 1.5 )]
+	public void LoopResumesFromSilenceWithoutClicks( float offVolume, double halfPeriodSeconds )
+	{
+		var loop = Sine( $"silence_resume_{offVolume}.vsnd", 220, 1, true );
+		RequireMixing( loop );
+
+		using var rig = new Rig( 64 );
+		rig.Mixer.Reverb = 0;
+		var h = rig.Play( loop, 0 );
+		h.Volume = 0.7f;
+		Run( rig, null, null, null, 50 );
+
+		var meter = new ClickMeter();
+		var halfPeriod = (int)Math.Round( halfPeriodSeconds / BufferSeconds );
+		Run( rig, meter, null, null, halfPeriod * 20, i =>
+		{
+			h.Volume = i / halfPeriod % 2 == 0 ? offVolume : 0.7f;
+		} );
+
+		Report( $"silence_resume_{offVolume}_{halfPeriodSeconds}", meter );
+		Assert.IsTrue( meter.Result().Peak > 0.001f, "The loop must produce audible output." );
+		Assert.AreEqual( 0, meter.Result().Clicks, "Muting and resuming a loop must not click." );
+	}
+
+	/// <summary>
+	/// Silent PCM must still let the gain settle before skipping.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 0 )]
+	[DataRow( 220 )]
+	public void SilentVoiceWaitsForGainAndTail( int hz )
+	{
+		var loop = Sine( $"silence_settle_{hz}.vsnd", hz, 1, true );
+		RequireMixing( loop );
+		using var rig = new Rig( 64 );
+		rig.Mixer.Reverb = 0;
+		var h = rig.Play( loop, 0 );
+		h.Volume = 0.7f;
+		Run( rig, null, null, null, 50 );
+
+		var model = h.GetDirectSoundModel( rig.Listener );
+		Assert.IsNotNull( model );
+		var parameters = model.GetParams();
+		h.Volume = 0;
+		rig.Step();
+		Assert.IsFalse( model.SkipSilent( rig.Listener, 0, rig.Mixer.Occlusion, in parameters ), "One buffer cannot settle the gain, even with silent PCM." );
+
+		Run( rig, null, null, null, 200 );
+		Assert.IsTrue( model.SkipSilent( rig.Listener, 0, rig.Mixer.Occlusion, in parameters ), "A settled silent voice should skip its effects." );
+		Assert.IsFalse( model.SkipSilent( rig.Listener, 0.7f, rig.Mixer.Occlusion, in parameters ), "An audible target must wake the voice immediately." );
+	}
+
+	/// <summary>
+	/// Occluded voices must sleep and resume without clicks.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 0f )]
+	[DataRow( 1e-9f )]
+	public void OccludedVoiceSleepsAndResumesWithoutClicks( float transmission )
+	{
+		var loop = Sine( $"occluded_resume_{transmission}.vsnd", 220, 1, true );
+		RequireMixing( loop );
+		using var rig = new Rig( 64 );
+		rig.Mixer.Reverb = 0;
+		rig.Mixer.Occlusion = 1;
+		var h = rig.Play( loop, 0 );
+		h.Volume = 0.7f;
+		h.OcclusionEnabled = true;
+		Run( rig, null, null, null, 50 );
+
+		var model = h.GetDirectSoundModel( rig.Listener );
+		Assert.IsNotNull( model );
+		var meter = new ClickMeter();
+		for ( int cycle = 0; cycle < 3; cycle++ )
+		{
+			model.SetInitialOcclusion( new FrequencyBands( transmission, transmission, transmission ), markTraced: true );
+			rig.Step( meter );
+			var parameters = model.GetParams();
+			Assert.IsFalse( model.SkipSilent( rig.Listener, h.Volume, rig.Mixer.Occlusion, in parameters ), "Occlusion must let the previous audible gain settle." );
+
+			Run( rig, meter, null, null, 200 );
+			parameters = model.GetParams();
+			Assert.IsTrue( model.SkipSilent( rig.Listener, h.Volume, rig.Mixer.Occlusion, in parameters ), "An occluded voice must sleep even with nonzero Volume." );
+			Assert.IsFalse( model.SkipSilent( rig.Listener, h.Volume, 0.5f, in parameters ), "Partial mixer occlusion must keep the voice audible." );
+			Assert.IsFalse( model.SkipSilent( rig.Listener, h.Volume, 0, in parameters ), "Bypassing mixer occlusion must wake the voice." );
+			parameters.OcclusionEnabled = false;
+			Assert.IsFalse( model.SkipSilent( rig.Listener, h.Volume, rig.Mixer.Occlusion, in parameters ), "Disabling voice occlusion must wake the voice." );
+			parameters.OcclusionEnabled = true;
+
+			// Each band must wake the voice.
+			foreach ( var bands in new[] { new FrequencyBands( 1, 0, 0 ), new FrequencyBands( 0, 1, 0 ), new FrequencyBands( 0, 0, 1 ) } )
+			{
+				parameters.TransmissionBands = bands;
+				Assert.IsFalse( model.SkipSilent( rig.Listener, h.Volume, rig.Mixer.Occlusion, in parameters ), "A transmitting band must wake the voice." );
+			}
+
+			model.SetInitialOcclusion( FrequencyBands.One, markTraced: true );
+			Run( rig, meter, null, null, 200 );
+		}
+
+		Report( $"occluded_resume_{transmission}", meter );
+		Assert.IsTrue( meter.Result().Peak > 0.001f, "The resumed loop must be audible." );
+		Assert.AreEqual( 0, meter.Result().Clicks, "Occlusion sleep and resume must not click." );
 	}
 
 	/// <summary>

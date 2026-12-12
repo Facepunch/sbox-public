@@ -513,8 +513,8 @@ public partial class Mixer
 				}
 			}
 
-			// The flush has no input, but the effects still carry the last buffer's tail
-			if ( source.SkipSilent( listener, volume, Occlusion, in sourceParams ) && !flush ) continue;
+			// Settle effects before skipping. Always process the final flush.
+			if ( !flush && source.SkipSilent( listener, volume, Occlusion, in sourceParams ) ) continue;
 
 			// Mono sources stay mono until the binaural effect makes them stereo.
 			var direct = DirectBuffer( samples.ChannelCount );
@@ -523,11 +523,12 @@ public partial class Mixer
 			if ( !ConvertToBinaural( allBinaurals[vs.SourceOffset + i], mixTransform, in vs, direct, mixBuffer ) )
 				mixBuffer.CopyFromUpmix( direct );
 
+			source.UpdateSilence( mixBuffer );
 			GetListenerBuffer( listener ).MixFrom( mixBuffer, 1.0f );
 		}
 	}
 
-	// Below this (-80 dB) a voice's send can't be heard, the same floor the direct sound uses.
+	// Below this (-80 dB) a voice's send can't be heard.
 	const float ReverbAudible = 1e-4f;
 
 	MultiChannelBuffer DirectBuffer( int channels )
