@@ -88,6 +88,7 @@ float3 g_vSkyTint < Attribute( "SkyTint" ); >;
 float3 g_vSkyForward < Attribute( "SkyForward" ); >;
 float3 g_vSkyLeft < Attribute( "SkyLeft" ); >;
 float3 g_vSkyUp < Attribute( "SkyUp" ); >;
+float3 g_vSkyAmbient < Attribute( "SkyAmbient" ); >;	// What the scene's realtime ambient gives the sky's upper half
 
 // Off the surface, so a ray doesn't hit the triangle it starts on
 #define RAY_BIAS 0.05
@@ -114,7 +115,7 @@ float Random( inout uint nState )
 float3 Sky( float3 vDirection )
 {
 	const float3 vLookup = float3( dot( vDirection, g_vSkyForward ), dot( vDirection, g_vSkyLeft ), dot( vDirection, g_vSkyUp ) );
-	return g_tSky.SampleLevel( g_sSky, vLookup, SKY_MIP ).rgb * g_vSkyTint;
+	return g_tSky.SampleLevel( g_sSky, vLookup, SKY_MIP ).rgb * g_vSkyTint + ( vDirection.z >= 0.0 ? g_vSkyAmbient : float3( 0.0, 0.0, 0.0 ) );
 }
 
 // Two numbers spread evenly over the passes, starting somewhere else in every luxel
