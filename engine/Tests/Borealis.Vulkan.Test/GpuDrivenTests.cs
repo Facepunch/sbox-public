@@ -3604,6 +3604,78 @@ public class GpuDrivenTests : RenderGpuTest
 	}
 
 	/// <summary>
+	/// An owner collected without being released (an aggregate whose world was let go whole, as a play session's is) has its
+	/// fragment runs retired, and reused once the frames that could read them are done; a live owner's stay. They used to
+	/// be kept for good, so the fragment table grew with every session.
+	/// </summary>
+	[TestMethod]
+	public void CollectedOwnersFragmentsAreReused()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		var live = new object();
+		var held = Fragments( tables, live );
+		var gone = Unheld( tables );
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+
+		var released = tables.FragmentRunsReleased;
+		for ( int i = 0; i < tables.FrameSlots + 2; i++ ) tables.BeginFrame();
+		Assert.AreEqual( released + 1, tables.FragmentRunsReleased, "only the collected owner's run is retired" );
+
+		var next = new object();
+		Assert.AreEqual( gone, Fragments( tables, next ), "its run is reused" );
+		Assert.AreEqual( held, Fragments( tables, live ), "the live owner keeps its run" );
+		GC.KeepAlive( live );
+		GC.KeepAlive( next );
+
+		static uint Fragments( GpuDrivenTables tables, object owner ) => tables.FragmentsOf( owner, 0, 0, 0, 0, 4, 0, static ( _, bytes ) => bytes.Clear(), releasable: true );
+
+		[System.Runtime.CompilerServices.MethodImpl( System.Runtime.CompilerServices.MethodImplOptions.NoInlining )]
+		static uint Unheld( GpuDrivenTables tables ) => Fragments( tables, new object() );
+	}
+
+	/// <summary>
+	/// An aggregate taken out of its world has its fragment runs retired at once (an AggregateRenderer makes its aggregate
+	/// again on every move, and its old one used to keep its runs for good), and one added again gets runs of its own.
+	/// </summary>
+	[TestMethod]
+	public void RemovedAggregatesFragmentsAreReleased()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var previousHost = RenderHost.Current;
+		RenderHost.Current = new BackendRenderHost( backend );
+		try
+		{
+			var tables = backend.GpuDrivenTables;
+			var (mesh, fragments) = Boxes( backend, backend.CreateMaterial( "Removed aggregate", Color.White ), 0 );
+			var aggregate = new AggregateObject( mesh, fragments );
+			var world = new RenderWorld();
+			world.Add( aggregate );
+			var first = Fragments( tables, aggregate );
+			var released = tables.FragmentRunsReleased;
+
+			world.Remove( aggregate );
+			Assert.AreEqual( released + 1, tables.FragmentRunsReleased, "its run is retired as it leaves the world" );
+			Assert.AreEqual( 1, aggregate.Releases, "and it counts as released" );
+
+			world.Add( aggregate );
+			for ( int i = 0; i < tables.FrameSlots + 2; i++ ) tables.BeginFrame();
+			var other = new object();
+			Assert.AreEqual( first, Fragments( tables, other ), "the retired run is reused" );
+			Assert.AreNotEqual( first, Fragments( tables, aggregate ), "the aggregate added again gets a run of its own" );
+			GC.KeepAlive( other );
+		}
+		finally
+		{
+			RenderHost.Current = previousHost;
+		}
+
+		static uint Fragments( GpuDrivenTables tables, object owner ) => tables.FragmentsOf( owner, 0, 0, 0, 0, 4, 0, static ( _, bytes ) => bytes.Clear(), releasable: true );
+	}
+
+	/// <summary>
 	/// Owners' room starts small and grows: an owner past it finds none this frame and looks again at the next, once the room
 	/// (and with it where the frame's mesh draws' bits start, and every view's mask) has doubled to fit; nothing else moves.
 	/// </summary>

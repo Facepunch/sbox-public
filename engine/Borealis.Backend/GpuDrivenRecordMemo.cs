@@ -44,6 +44,9 @@ internal sealed class GpuDrivenRecordMemo
 		/// <summary>The bucket's attribute hashes for its vertex and pixel stage (<see cref="BackendContext"/>'s AttributeHash).</summary>
 		public int VertexAttributes, PixelAttributes;
 		public object Owner;
+
+		/// <summary>The owner's <see cref="AggregateObject.Releases"/>: one released since gets its records again.</summary>
+		public int OwnerReleases;
 		public int Fragments;
 		public PooledGeometry Pooled;
 		public VertexLayout Layout;
