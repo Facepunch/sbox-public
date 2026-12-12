@@ -217,7 +217,7 @@ public class ConVarSystemTest
 			ConVarSystem.Members[name] = new TestCommand( name, isProtected: false );
 		}
 
-		System.Collections.Generic.List<string> Complete( string query ) => ConVarSystem.GetAutoComplete( query, consoleLimit ).Select( x => x.Command ).ToList();
+		static System.Collections.Generic.List<string> Complete( string query ) => ConVarSystem.GetAutoComplete( query, consoleLimit ).Select( x => x.Command ).ToList();
 
 		try
 		{
