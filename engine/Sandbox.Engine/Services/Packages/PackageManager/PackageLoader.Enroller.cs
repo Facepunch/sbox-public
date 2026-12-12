@@ -25,6 +25,11 @@ internal sealed partial class PackageLoader : IDisposable
 		/// </summary>
 		private HashSet<LoadedAssembly> loaded = new HashSet<LoadedAssembly>();
 
+		/// <summary>
+		/// Packages loaded with enrollAssemblies, so assemblies they compile later get enrolled too
+		/// </summary>
+		private HashSet<string> enrolledPackages = new( StringComparer.OrdinalIgnoreCase );
+
 		internal Enroller( PackageLoader loader, string name )
 		{
 			this.packageLoader = loader;
@@ -57,6 +62,7 @@ internal sealed partial class PackageLoader : IDisposable
 
 			packageLoader = null;
 			loaded = null;
+			enrolledPackages = null;
 		}
 
 		/// <summary>
@@ -69,9 +75,28 @@ internal sealed partial class PackageLoader : IDisposable
 			packageLoader.LoadPackage( packageName, true );
 			if ( !enrollAssemblies ) return;
 
+			enrolledPackages.Add( packageName );
+
 			foreach ( var assembly in packageLoader.GetLoadedAssemblies( packageName ) )
 			{
 				Add( assembly );
+			}
+		}
+
+		/// <summary>
+		/// Enroll assemblies that first loaded after their package did, e.g. a local addon's Code and Editor
+		/// assemblies compiling after the project was loaded. Replacements of enrolled assemblies come through
+		/// OnRegisterEvent instead.
+		/// </summary>
+		internal void EnrollLoadedPackages()
+		{
+			foreach ( var packageName in enrolledPackages )
+			{
+				foreach ( var assembly in packageLoader.GetLoadedAssemblies( packageName ) )
+				{
+					if ( assembly.IsFirstVersion )
+						Add( assembly );
+				}
 			}
 		}
 
