@@ -69,9 +69,10 @@ public static partial class Networking
 	/// <summary>
 	/// Set data about the current server or lobby. Other players can query this
 	/// when searching for a game. Note: for now, try to keep the key and value as short
-	/// as possible, Steam enforce a character limit on server tags, so it could be possible
-	/// to reach that limit when running a Dedicated Server. In the future we'll store this
-	/// stuff on our backend, so that won't be a problem.
+	/// as possible. On a Dedicated Server this goes into Steam's server tags, which hold 127 bytes,
+	/// and the engine's own entries already use most of that; data that doesn't fit is left out of
+	/// server queries, with a warning. In the future we'll store this stuff on our backend, so that
+	/// won't be a problem.
 	/// </summary>
 	public static void SetData( string key, string value )
 	{
