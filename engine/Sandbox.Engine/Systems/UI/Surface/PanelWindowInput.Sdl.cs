@@ -103,6 +103,15 @@ internal static partial class PanelWindowInput
 		PanelWindows.CaptureDelta = 0;
 	}
 
+	static double lastPreciseWheel = double.MinValue;
+
+	static bool IsPreciseWheel( Vector2 wheel )
+	{
+		if ( !OperatingSystem.IsMacOS() ) return false;
+		if ( wheel.x % 1 != 0 || wheel.y % 1 != 0 ) lastPreciseWheel = RealTime.NowDouble;
+		return RealTime.NowDouble - lastPreciseWheel < 0.25;
+	}
+
 	// Only marked panel windows reach here. SDL owns any strings in the event until the next poll.
 	internal static void OnEvent( IntPtr window, in Sdl.Event e )
 	{
@@ -118,8 +127,8 @@ internal static partial class PanelWindowInput
 				if ( button != ButtonCode.BUTTON_CODE_INVALID ) OnMouseButton( window, button, e.Type == Sdl.EventType.MouseButtonDown, e.Button.Clicks, SdlEvents.Modifiers( Sdl.GetModState() ) );
 				break;
 			case Sdl.EventType.MouseWheel:
-				var wheel = SdlEvents.WheelDelta( e.Wheel );
-				if ( wheel != Vector2.Zero ) OnMouseWheel( window, wheel.x, wheel.y, SdlEvents.Modifiers( Sdl.GetModState() ) );
+				var wheel = new Vector2( e.Wheel.X, e.Wheel.Y );
+				if ( wheel != Vector2.Zero ) OnMouseWheel( window, wheel.x, wheel.y, SdlEvents.Modifiers( Sdl.GetModState() ), IsPreciseWheel( wheel ) );
 				break;
 			case Sdl.EventType.KeyDown:
 			case Sdl.EventType.KeyUp:
