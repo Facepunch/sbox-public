@@ -51,7 +51,8 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 	// What a bake lights and the textures it lights it from, which it writes into as it traces. A probe volume's are its
 	// ambient light, indices and strengths. With no volume they're the fog's: the light each probe scatters
-	sealed record Lightmap( LightmapTextures Textures, Light[] Lights, (LightProbeVolume Volume, Texture[] Textures)[] Probes );
+	// The lights are the ones a luxel's channels address. The extras are static lights past what they can, baked into the irradiance
+	sealed record Lightmap( LightmapTextures Textures, Light[] Lights, Light[] Extras, (LightProbeVolume Volume, Texture[] Textures)[] Probes );
 
 	// The bake that's running
 	CancellationTokenSource running;
@@ -143,6 +144,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 		foreach ( var light in Scene.GetAll<Light>() )
 		{
 			light.BakeLightIndex = Array.IndexOf( lightmap.Lights, light );
+			light.BakedIntoIrradiance = Array.IndexOf( lightmap.Extras, light ) >= 0;
 			if ( light is not DirectionalLight sun ) continue;
 
 			sun.IncludeStaticShadowCasters = RealtimeSunShadows;
@@ -172,7 +174,10 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 		// Disabled ones too, or they'd come back with their place in a bake that's gone
 		foreach ( var light in Scene.Components.GetAll<Light>( FindMode.EverythingInSelfAndDescendants ) )
+		{
 			light.BakeLightIndex = -1;
+			light.BakedIntoIrradiance = false;
+		}
 
 		(Textures, LuxelSize) = (null, 0);
 
@@ -296,12 +301,17 @@ public sealed partial class BakedLightmap : ISceneCompile
 		// The last bake would draw wrong at its new place
 		Clear();
 
-		// The sun first, so it keeps the first channel
-		var lights = Scene.GetAll<Light>()
+		// The sun first, so it keeps the first channel, then the lights that reach furthest and brightest. A luxel's channels
+		// address 255 lights; the static ones past that are baked into its irradiance, as vrad bakes the lights it has no index for
+		var staticLights = Scene.GetAll<Light>()
 			.Where( x => x.SceneObject.IsValid() && (x is DirectionalLight || x.GameObject.IsStatic) )
 			.OrderBy( x => x is not DirectionalLight )
-			.Take( 255 )
+			.ThenByDescending( Influence )
 			.ToArray();
+
+		var lights = staticLights.Take( 255 ).ToArray();
+		var extras = staticLights.Skip( 255 ).Take( MaxIrradianceLights ).ToArray();
+		var every = lights.Concat( extras ).ToArray();
 
 		// The surfaces a ray can hit, each the colour light bounces off it with and the light it gives off: its material's,
 		// times the renderer's tint. A triangle's id is its place in them
@@ -442,8 +452,8 @@ public sealed partial class BakedLightmap : ISceneCompile
 		var lightmapped = lit.Where( ( x, i ) => geometry[i] is not null ).ToArray();
 
 		using var luxelBuffer = new GpuBuffer<Luxel>( placed.Length );
-		using var lightBuffer = new GpuBuffer( Math.Max( 1, lights.Length ), GpuLightSize );
-		using var bakeLightBuffer = new GpuBuffer<BakeLight>( Math.Max( 1, lights.Length ) );
+		using var lightBuffer = new GpuBuffer( Math.Max( 1, every.Length ), GpuLightSize );
+		using var bakeLightBuffer = new GpuBuffer<BakeLight>( Math.Max( 1, every.Length ) );
 		using var strengthBuffer = new GpuBuffer<Vector4>( placed.Length );
 		using var irradianceBuffer = new GpuBuffer<Vector4>( placed.Length );
 		using var directionBuffer = new GpuBuffer<Vector4>( placed.Length );
@@ -473,7 +483,20 @@ public sealed partial class BakedLightmap : ISceneCompile
 			surfaceBuffer.SetData( CollectionsMarshal.AsSpan( bakeSurfaces ) );
 
 		// A luxel holds four lights, the sun one of them. Past that two share a channel and only the stronger shows
-		var crowded = lights.Length > 0 ? PackLights( lights, lightBuffer, bakeLightBuffer ) : 0;
+		var crowded = every.Length > 0 ? PackLights( every, lights.Length, lightBuffer, bakeLightBuffer ) : 0;
+
+		// Around every luxel and every surface a ray can hit, wider by what the prepare stage moves a luxel out. A point outside
+		// loops over every light
+		var gridMin = new Vector3( float.MaxValue );
+		var gridMax = new Vector3( float.MinValue );
+		foreach ( var v in CollectionsMarshal.AsSpan( vertices ) ) (gridMin, gridMax) = (Vector3.Min( gridMin, v ), Vector3.Max( gridMax, v ));
+		foreach ( var x in placed ) (gridMin, gridMax) = (Vector3.Min( gridMin, x.Position ), Vector3.Max( gridMax, x.Position ));
+		var grid = BuildLightGrid( every.Select( x => x is DirectionalLight ? (Vector3.Zero, float.PositiveInfinity) : (x.SceneObject.Position, x.SceneObject.Radius + 1.0f) ).ToArray(),
+			new BBox( gridMin - new Vector3( luxelSize * 2 ), gridMax + new Vector3( luxelSize * 2 ) ) );
+		using var lightCellBuffer = new GpuBuffer<int>( grid.Starts.Length );
+		lightCellBuffer.SetData( grid.Starts.AsSpan() );
+		using var lightListBuffer = new GpuBuffer<int>( Math.Max( 1, grid.Lights.Length ) );
+		if ( grid.Lights.Length > 0 ) lightListBuffer.SetData( grid.Lights.AsSpan() );
 
 		var shader = new ComputeShader( "shaders/passes/lighting/lightmap_bake_cs.shader" );
 		var attributes = shader.Attributes;
@@ -481,6 +504,11 @@ public sealed partial class BakedLightmap : ISceneCompile
 		attributes.Set( "Luxels", luxelBuffer );
 		attributes.Set( "Lights", lightBuffer );
 		attributes.Set( "BakeLights", bakeLightBuffer );
+		attributes.Set( "LightCells", lightCellBuffer );
+		attributes.Set( "LightList", lightListBuffer );
+		attributes.Set( "LightGridMin", grid.Min );
+		attributes.Set( "LightGridCell", grid.Cell );
+		attributes.Set( "LightGridSize", grid.Size );
 		attributes.Set( "OutStrengths", strengthBuffer );
 		attributes.Set( "OutIrradiance", irradianceBuffer );
 		attributes.Set( "OutDirection", directionBuffer );
@@ -492,6 +520,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 		attributes.Set( "Bounces", Bounces );
 		attributes.Set( "LuxelCount", placed.Length );
 		attributes.Set( "LightCount", lights.Length );
+		attributes.Set( "LightTotal", every.Length );
 		attributes.Set( "Triangles", triangleBuffer );
 		attributes.Set( "Slots", slotBuffer );
 		attributes.Set( "LightmapWidth", size.x );
@@ -546,7 +575,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 
 		// No direction, all of it ambient and open
 		lightmap = new Lightmap( new LightmapTextures( Texture.Create( size.x, size.y, ImageFormat.RGBA8888 ).WithData<uint>( texels ).Finish(), Live( 0, 0, 0, 0 ), Live( 0, 0, 0, 0 ), Live( 128 / 255f, 128 / 255f, 1, 1 ) ),
-			lights, probeSets.Select( x => (x.Volume, x.Volume is null ? [LiveVolume( x.Size, x.Size.z )] : ProbeTextures( x.Size, x.First )) ).ToArray() );
+			lights, extras, probeSets.Select( x => (x.Volume, x.Volume is null ? [LiveVolume( x.Size, x.Size.z )] : ProbeTextures( x.Size, x.First )) ).ToArray() );
 
 		attributes.Set( "LiveStrengths", lightmap.Textures.Strengths );
 		attributes.Set( "LiveIrradiance", lightmap.Textures.Irradiance );
@@ -570,6 +599,11 @@ public sealed partial class BakedLightmap : ISceneCompile
 		// Luxels traced a frame: more while tracing adds under 16ms to the editor's frame, fewer when it adds more
 		var budget = 1 << 14;
 		int pass = 0, next = 0;
+
+		// The frame time above is the CPU's, and the GPU can fall far behind it without showing there: a frame's work that runs past the
+		// driver's timeout loses the device. A luxel loops over the lights in its cell of the grid each pass and at a bounce, so with
+		// hundreds of lights in one place fewer are traced a frame
+		var mostAFrame = Math.Max( 1 << 12, (1 << 22) / Math.Max( 1, grid.MostInACell / 2 ) ) & ~63;
 
 		// What's traced so far into the textures, every luxel each time
 		void Resolve()
@@ -618,7 +652,7 @@ public sealed partial class BakedLightmap : ISceneCompile
 			// Not Component.Task, which waits on scene time
 			frame.Restart();
 			await System.Threading.Tasks.Task.Delay( 1, cancel.Token );
-			budget = Math.Clamp( (int)(budget * (frame.Elapsed.TotalMilliseconds > idle + 16 ? 0.7f : 1.25f)), 1 << 12, 1 << 22 ) & ~63;
+			budget = Math.Clamp( (int)(budget * (frame.Elapsed.TotalMilliseconds > idle + 16 ? 0.7f : 1.25f)), 1 << 12, mostAFrame ) & ~63;
 
 			// Four times a second is live enough
 			if ( previewed.ElapsedMilliseconds < 250 ) continue;
@@ -684,10 +718,11 @@ public sealed partial class BakedLightmap : ISceneCompile
 	const float MaxSunSize = 0.045f;
 
 	/// <summary>
-	/// Upload the lights as the renderer packs them, with the lightmap channel each one writes to. Returns how many
-	/// had to share a channel with a light they overlap.
+	/// Upload the lights as the renderer packs them, with the lightmap channel each one writes to. Only the first
+	/// <paramref name="indexed"/> have one: the rest are baked into the irradiance. Returns how many had to share a channel
+	/// with a light they overlap.
 	/// </summary>
-	static int PackLights( Light[] lights, GpuBuffer lightBuffer, GpuBuffer<BakeLight> bakeLightBuffer )
+	static int PackLights( Light[] lights, int indexed, GpuBuffer lightBuffer, GpuBuffer<BakeLight> bakeLightBuffer )
 	{
 		var packed = new Borealis.Features.LightBinnerFeature.GpuLight[lights.Length];
 		var bakeLights = new BakeLight[lights.Length];
@@ -701,11 +736,11 @@ public sealed partial class BakedLightmap : ISceneCompile
 				// one it clashes with least
 				// Reach is a sphere, so lights that never light the same surface can still clash. Count the luxels they share to fix that
 				var clash = new float[4];
-				for ( int j = 0; j < i; j++ )
+				for ( int j = 0; j < i && i < indexed; j++ )
 					clash[channels[j]] = MathF.Max( clash[channels[j]], Overlap( lights[i], lights[j] ) );
 
-				channels[i] = Array.IndexOf( clash, clash.Min() );
-				if ( clash[channels[i]] > 0 ) crowded++;
+				channels[i] = i < indexed ? Array.IndexOf( clash, clash.Min() ) : 0;
+				if ( i < indexed && clash[channels[i]] > 0 ) crowded++;
 
 				// Over 4 pi, the phase function a light's fog goes through averages out
 				var colour = lights[i].SceneObject.LightColor;
@@ -720,6 +755,84 @@ public sealed partial class BakedLightmap : ISceneCompile
 		lightBuffer.SetData<byte>( MemoryMarshal.AsBytes( packed.AsSpan() ) );
 		bakeLightBuffer.SetData( bakeLights.AsSpan() );
 		return crowded;
+	}
+
+	// How many static lights past the 255 a luxel's channels address are baked into its irradiance
+	const int MaxIrradianceLights = 1024;
+
+	/// <summary>
+	/// A grid over the bake with, in each cell, the lights whose reach overlaps it, so a luxel loops over the lights near it
+	/// rather than all of them, as vrad keeps its lights in a tree. A cell's lights are <c>Lights[Starts[cell]..Starts[cell + 1]]</c>.
+	/// </summary>
+	internal readonly record struct LightGrid( Vector3 Min, float Cell, Vector3Int Size, int[] Starts, int[] Lights, int MostInACell );
+
+	// Cells along the bake's longest side
+	const int LightGridCells = 32;
+
+	/// <summary>
+	/// Put each light in the cells its reach, a sphere, overlaps. An infinite radius, the sun's, is in every cell.
+	/// </summary>
+	internal static LightGrid BuildLightGrid( (Vector3 Center, float Radius)[] reaches, BBox bounds )
+	{
+		var extent = bounds.Size;
+		var cell = MathF.Max( MathF.Max( extent.x, MathF.Max( extent.y, extent.z ) ) / LightGridCells, 1.0f );
+		var size = new Vector3Int( Math.Max( 1, (int)MathF.Ceiling( extent.x / cell ) ), Math.Max( 1, (int)MathF.Ceiling( extent.y / cell ) ), Math.Max( 1, (int)MathF.Ceiling( extent.z / cell ) ) );
+		var starts = new int[size.x * size.y * size.z + 1];
+
+		// The cells from lo to hi each light covers, false if it reaches none
+		bool Range( int r, out Vector3Int lo, out Vector3Int hi )
+		{
+			var (centre, radius) = reaches[r];
+			(lo, hi) = (default, size - 1);
+			if ( float.IsPositiveInfinity( radius ) ) return true;
+
+			var low = (centre - new Vector3( radius ) - bounds.Mins) / cell;
+			var high = (centre + new Vector3( radius ) - bounds.Mins) / cell;
+			if ( high.x < 0 || high.y < 0 || high.z < 0 || low.x >= size.x || low.y >= size.y || low.z >= size.z ) return false;
+
+			lo = new Vector3Int( Math.Max( 0, (int)MathF.Floor( low.x ) ), Math.Max( 0, (int)MathF.Floor( low.y ) ), Math.Max( 0, (int)MathF.Floor( low.z ) ) );
+			hi = new Vector3Int( Math.Min( size.x - 1, (int)MathF.Floor( high.x ) ), Math.Min( size.y - 1, (int)MathF.Floor( high.y ) ), Math.Min( size.z - 1, (int)MathF.Floor( high.z ) ) );
+			return true;
+		}
+
+		// Count each cell's lights after its start, sum them into starts, then fill each cell from its start
+		for ( int r = 0; r < reaches.Length; r++ )
+		{
+			if ( !Range( r, out var lo, out var hi ) ) continue;
+			for ( int z = lo.z; z <= hi.z; z++ )
+				for ( int y = lo.y; y <= hi.y; y++ )
+					for ( int x = lo.x; x <= hi.x; x++ )
+						starts[(z * size.y + y) * size.x + x + 1]++;
+		}
+
+		var most = 0;
+		for ( int c = 0; c < starts.Length - 1; c++ )
+		{
+			most = Math.Max( most, starts[c + 1] );
+			starts[c + 1] += starts[c];
+		}
+
+		var lights = new int[starts[^1]];
+		var fill = starts[..^1];
+		for ( int r = 0; r < reaches.Length; r++ )
+		{
+			if ( !Range( r, out var lo, out var hi ) ) continue;
+			for ( int z = lo.z; z <= hi.z; z++ )
+				for ( int y = lo.y; y <= hi.y; y++ )
+					for ( int x = lo.x; x <= hi.x; x++ )
+						lights[fill[(z * size.y + y) * size.x + x]++] = r;
+		}
+
+		return new LightGrid( bounds.Mins, cell, size, starts, lights, most );
+	}
+
+	// How much a light gives, to choose the ones the channels address when there are more than they can: how far it reaches times how bright it is
+	static float Influence( Light light )
+	{
+		if ( light is DirectionalLight ) return float.MaxValue;
+
+		var colour = light.SceneObject.LightColor;
+		return light.SceneObject.Radius * light.SceneObject.Radius * (colour.r * 0.2126f + colour.g * 0.7152f + colour.b * 0.0722f);
 	}
 
 	// How far two lights' reaches run into each other, 0 if they don't
