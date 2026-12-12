@@ -250,7 +250,7 @@ public static partial class Networking
 	[ConVar( "port", ConVarFlags.Protected )]
 	internal static int Port { get; set; } = 27015;
 
-	[ConCmd( "kick", ConVarFlags.Protected )]
+	[ConCmd( "kick", ConVarFlags.Protected | ConVarFlags.Admin )]
 	private static void Kick( string id, string reason = "" )
 	{
 		if ( !IsHost )
