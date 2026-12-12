@@ -187,7 +187,7 @@ public sealed partial class SlangCompiler
 		if ( plan is not null ) spirv = EmbeddedGpuDriven.MoveHeap( spirv );
 		if ( stage == StageKind.Pixel ) spirv = Spirv.MoveSet( spirv, 0, 1 );
 		CompiledStage compiled;
-		using ( Zone( CompilePhase.Describe ) ) compiled = StageReflection.Describe( stage, entry, spirv, request.ReflectionJson(), request.Annotations );
+		using ( Zone( CompilePhase.Describe ) ) compiled = StageReflection.Describe( module.Path, stage, entry, spirv, request.ReflectionJson(), request.Annotations );
 		compiled = AppendBuffers( compiled, request.Annotations );
 		if ( plan is not null ) compiled = EmbeddedGpuDriven.Describe( compiled, plan, stage, module.Path );
 		return (compiled, read.Sorted());
