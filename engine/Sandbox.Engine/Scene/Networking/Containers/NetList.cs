@@ -292,6 +292,15 @@ public sealed class NetList<T> : INetworkSerializer, INetworkReliable, INetworkP
 	}
 
 	/// <summary>
+	/// <inheritdoc cref="List{T}.Slice"/>
+	/// </summary>
+	public List<T> Slice( int start, int length )
+	{
+		// Read-only shallow copy; never recorded as a network change.
+		return _list.GetRange( start, length );
+	}
+
+	/// <summary>
 	/// <inheritdoc cref="List{T}.Count"/>
 	/// </summary>
 	public int Count => _list.Count;
