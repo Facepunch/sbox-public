@@ -40,16 +40,48 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 	static int settingsChanges;
 	static (Mode Mode, float Scale) settings;
 	static float settingsSharpness;
+	static DlssChoice settingsDlss;
+
+	/// <summary>
+	/// DLSS as the settings ask for it: NVIDIA's quality mode, or a render scale of the player's own (<c>r_dlss_scale</c>;
+	/// 0 for none, the mode is then the library's choice), and the render preset.
+	/// </summary>
+	internal readonly record struct DlssChoice( DlssMode Mode, float CustomScale, int Preset );
+
+	/// <summary>The engine's DLSS quality (<c>r_dlss_quality</c>, native's order) as NVIDIA's quality mode.</summary>
+	internal static DlssMode DlssModeOf( int quality ) => quality switch
+	{
+		0 => DlssMode.UltraPerformance,
+		1 => DlssMode.Performance,
+		2 => DlssMode.Balanced,
+		3 => DlssMode.Quality,
+		4 => DlssMode.Dlaa,
+		_ => DlssMode.Performance,
+	};
+
+	/// <summary>DLSS's settings as last read, for <see cref="Mode.Dlss"/>.</summary>
+	internal static DlssChoice DlssSettingsChoice
+	{
+		get
+		{
+			Settings();
+			return settingsDlss;
+		}
+	}
 
 	static (Mode Mode, float Scale) ReadSettings()
 	{
 		var mode = (Mode)Math.Clamp( ConVarSystem.GetInt( "r_upscaling", 0, true ), 0, (int)Mode.Dlss );
 		if ( mode == Mode.Stretch ) mode = Mode.Off;
 
+		var dlssQuality = ConVarSystem.GetInt( "r_dlss_quality", 1, true );
+		var dlssScale = DlssSettings.ScalePercent > 0 ? Math.Clamp( DlssSettings.ScalePercent / 100.0f, DlssSettings.MinScale, 1.0f ) : 0;
+		settingsDlss = new DlssChoice( dlssScale > 0 ? DlssMode.Auto : DlssModeOf( dlssQuality ), dlssScale, Math.Clamp( DlssSettings.Preset, 0, 15 ) );
+
 		var scale = mode switch
 		{
 			Mode.Fsr3 => QualityScale( ConVarSystem.GetInt( "r_fsr3_quality", 1, true ) ),
-			Mode.Dlss => QualityScale( ConVarSystem.GetInt( "r_dlss_quality", 1, true ) ),
+			Mode.Dlss => dlssScale > 0 ? dlssScale : QualityScale( dlssQuality ),
 			_ => Math.Clamp( ConVarSystem.GetFloat( "r_render_scale", 1.0f, true ), 0.4f, 1.0f ),
 		};
 
@@ -57,6 +89,7 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 		{
 			Mode.Fsr1 => Math.Clamp( ConVarSystem.GetFloat( "r_fsr_rcas_sharpness", 0.25f, true ), 0.0f, 1.0f ),
 			Mode.Fsr3 => Math.Clamp( ConVarSystem.GetFloat( "r_fsr3_sharpness", 0.5f, true ), 0.0f, 1.0f ),
+			Mode.Dlss => Math.Clamp( DlssSettings.Sharpness, 0.0f, 1.0f ),
 			_ => 0,
 		};
 
@@ -112,8 +145,16 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 	bool resetHistory;
 	static bool warnedDlss, warnedFsr3;
 
+	// The temporal upscaler recorded nothing last frame (the library failed it): it's dropped at the next Begin, and the
+	// same settings and sizes aren't tried again, so frames stop being jittered for an upscale that doesn't happen
+	bool dispatchFailed;
+
 	// Retry failed upscaler creation only after a size or settings change. Initializing the vendor library can be expensive.
-	(TemporalUpscalerKind Kind, Vector2Int Render, Vector2Int Display)? failed;
+	(TemporalUpscalerKind Kind, Vector2Int Render, Vector2Int Display, DlssOptions Options)? failed;
+
+	// NVIDIA's render size for the last DLSS quality mode and display size asked about
+	(DlssMode Mode, Vector2Int Display, Vector2Int Render, bool Found) optimal;
+	static bool describedDlss;
 
 	Texture output, intermediate, depth, motionVectors, temporalDepth;
 	RenderTarget depthTarget, motionTarget, temporalDepthTarget;
@@ -137,7 +178,16 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 		DisplaySize = display;
 		var render = new Vector2Int( Math.Max( 1, (int)(scale * display.x) ), Math.Max( 1, (int)(scale * display.y) ) );
 
-		if ( mode is Mode.Fsr3 or Mode.Dlss && !EnsureTemporal( mode, render, display ) )
+		// DLSS: NVIDIA's own render size for the quality mode where the library answers, and the mode and preset it's made with
+		var options = DlssOptions.Default;
+		if ( mode == Mode.Dlss && TemporalUpscaler.SupportsDlssOptions( backend.Device ) )
+		{
+			var dlss = settingsDlss;
+			options = new DlssOptions( dlss.Mode, dlss.Preset );
+			if ( dlss.CustomScale <= 0 && OptimalRenderSize( dlss.Mode, display, out var size ) ) render = size;
+		}
+
+		if ( mode is Mode.Fsr3 or Mode.Dlss && !EnsureTemporal( mode, render, display, options ) )
 		{
 			if ( mode == Mode.Dlss && !warnedDlss )
 			{
@@ -170,8 +220,9 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 		RenderSize = render;
 		if ( temporal is not null )
 		{
-			// Native's global mip bias, while a temporal upscaler runs: it lapses once none asks
-			backend.RequestMipBias( MipBias( scale ) );
+			// Native's global mip bias, while a temporal upscaler runs: it lapses once none asks. From the size rendered, which
+			// for DLSS can be NVIDIA's rather than the quality mode's scale
+			backend.RequestMipBias( MipBias( (float)render.x / display.x ) );
 
 			var (x, y) = temporal.Jitter( jitterIndex );
 			jitterIndex = (jitterIndex + 1) % temporal.JitterPhaseCount;
@@ -217,12 +268,36 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 		}
 	}
 
-	bool EnsureTemporal( Mode mode, Vector2Int render, Vector2Int display )
+	/// <summary>NVIDIA's render size for a DLSS quality mode at this display size, asked once per mode and size.</summary>
+	bool OptimalRenderSize( DlssMode mode, Vector2Int display, out Vector2Int render )
+	{
+		if ( optimal.Mode != mode || optimal.Display != display )
+		{
+			var found = TemporalUpscaler.TryGetOptimalRenderSize( backend.Device, mode, (display.x, display.y), out var size );
+			optimal = (mode, display, new Vector2Int( size.Width, size.Height ), found);
+		}
+
+		render = optimal.Render;
+		return optimal.Found;
+	}
+
+	bool EnsureTemporal( Mode mode, Vector2Int render, Vector2Int display, DlssOptions options )
 	{
 		var kind = mode == Mode.Dlss ? TemporalUpscalerKind.Dlss : TemporalUpscalerKind.Fsr3;
-		if ( temporal is not null && temporal.Kind == kind && temporal.RenderSize == (render.x, render.y) && temporal.DisplaySize == (display.x, display.y) ) return true;
+		if ( kind == TemporalUpscalerKind.Fsr3 ) options = DlssOptions.Default;
+		if ( dispatchFailed && temporal is not null )
+		{
+			// What failed is the context for these settings and sizes: not made again until they change
+			Log.Warning( $"Borealis.Vulkan: {temporal.Kind} failed to upscale; turning it off until the settings or the resolution change" );
+			failed = (temporal.Kind, new Vector2Int( temporal.RenderSize.Width, temporal.RenderSize.Height ), new Vector2Int( temporal.DisplaySize.Width, temporal.DisplaySize.Height ), temporal.Options);
+			dispatchFailed = false;
+			DropTemporal();
+		}
+		dispatchFailed = false;
 
-		if ( failed == (kind, render, display) ) return false;
+		if ( temporal is not null && temporal.Kind == kind && temporal.RenderSize == (render.x, render.y) && temporal.DisplaySize == (display.x, display.y) && temporal.Options == options ) return true;
+
+		if ( failed == (kind, render, display, options) ) return false;
 
 		DropTemporal();
 		TemporalUpscaler.Message ??= ( severity, text ) =>
@@ -233,7 +308,7 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 
 		try
 		{
-			temporal = TemporalUpscaler.Create( backend.Device, kind, (render.x, render.y), (display.x, display.y) );
+			temporal = TemporalUpscaler.Create( backend.Device, kind, (render.x, render.y), (display.x, display.y), options );
 		}
 		catch ( Exception e )
 		{
@@ -242,7 +317,12 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 			temporal = null;
 		}
 
-		failed = temporal is null ? (kind, render, display) : null;
+		failed = temporal is null ? (kind, render, display, options) : null;
+		if ( temporal is not null && kind == TemporalUpscalerKind.Dlss && !describedDlss )
+		{
+			describedDlss = true;
+			Log.Info( $"DLSS: {TemporalUpscaler.Description}" );
+		}
 		jitterIndex = 0;
 		lastDispatch = -1;
 		resetHistory = true;
@@ -376,7 +456,12 @@ internal sealed class BorealisVulkanUpscaler : IDisposable
 
 			case Mode.Fsr3:
 			case Mode.Dlss:
-				if ( !temporalReady || !Temporal( color, zNear, verticalFov ) ) backend.StretchBlit( color, renderViewport, output, displayViewport );
+				if ( !temporalReady ) backend.StretchBlit( color, renderViewport, output, displayViewport );
+				else if ( !Temporal( color, zNear, verticalFov ) )
+				{
+					dispatchFailed = true;
+					backend.StretchBlit( color, renderViewport, output, displayViewport );
+				}
 				break;
 
 			default:

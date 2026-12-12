@@ -26,6 +26,7 @@ public partial class RenderSettings
 		MigrateStretchUpscaling();
 		MigratePostProcessSettings();
 		RenderScale = RenderScale;
+		ApplyDlssSettings();
 
 		Config.ApplyAll( this );
 	}
@@ -197,8 +198,9 @@ public partial class RenderSettings
 
 	/// <summary>
 	/// DLSS quality preset (Ultra Performance / Performance / Balanced / Quality / DLAA), maps
-	/// to a discrete render-resolution multiplier. Only used when <see cref="UpscalerMode"/>
-	/// is <see cref="UpscalerMode.DLSS"/>. DLSS has no sharpness control.
+	/// to a render resolution: NVIDIA's for the mode where the upscaler library answers, a discrete
+	/// multiplier otherwise. <see cref="DlssQuality.Custom"/> renders at <see cref="DlssRenderScale"/>.
+	/// Only used when <see cref="UpscalerMode"/> is <see cref="UpscalerMode.DLSS"/>.
 	/// </summary>
 	public DlssQuality DlssQuality
 	{
@@ -206,10 +208,72 @@ public partial class RenderSettings
 		set
 		{
 			VideoSettings.Set<DlssQuality>( "upscaler.dlss_quality", value );
-			if ( value != DlssQuality.Off )
+			if ( value is not (DlssQuality.Off or DlssQuality.Custom) )
 				ConVarSystem.SetInt( "r_dlss_quality", (int)value, true );
+
+			ConVarSystem.SetFloat( "r_dlss_scale", value == DlssQuality.Custom ? DlssRenderScale * 100.0f : 0.0f, true );
 		}
 	}
+
+	/// <summary>
+	/// The render scale DLSS runs at with <see cref="DlssQuality.Custom"/>, from a third (NVIDIA's Ultra Performance) to 1
+	/// (native, as DLAA).
+	/// </summary>
+	public float DlssRenderScale
+	{
+		get => Math.Clamp( VideoSettings.Get<float>( "upscaler.dlss_scale", 0.75f ), DlssSettings.MinScale, 1.0f );
+		set
+		{
+			float v = Math.Clamp( value, DlssSettings.MinScale, 1.0f );
+			VideoSettings.Set<float>( "upscaler.dlss_scale", v );
+			if ( DlssQuality == DlssQuality.Custom )
+				ConVarSystem.SetFloat( "r_dlss_scale", v * 100.0f, true );
+		}
+	}
+
+	/// <summary>
+	/// Sharpening after DLSS in [0..1], with NVIDIA Image Scaling's NVSharpen: 0 is off. Only where the
+	/// upscaler library has it (<see cref="IsDlssSharpeningSupported"/>).
+	/// </summary>
+	public float DlssSharpness
+	{
+		get => Math.Clamp( VideoSettings.Get<float>( "upscaler.dlss_sharpness", 0.0f ), 0.0f, 1.0f );
+		set
+		{
+			float v = Math.Clamp( value, 0.0f, 1.0f );
+			VideoSettings.Set<float>( "upscaler.dlss_sharpness", v );
+			ConVarSystem.SetFloat( "r_dlss_sharpness", v, true );
+		}
+	}
+
+	/// <summary>
+	/// The DLSS render preset, which of NVIDIA's models runs. Only where the upscaler library takes
+	/// it (<see cref="IsDlssPresetSupported"/>).
+	/// </summary>
+	public DlssPreset DlssPreset
+	{
+		get => VideoSettings.Get<DlssPreset>( "upscaler.dlss_preset", DlssPreset.Default );
+		set
+		{
+			VideoSettings.Set<DlssPreset>( "upscaler.dlss_preset", value );
+			ConVarSystem.SetInt( "r_dlss_preset", (int)value, true );
+		}
+	}
+
+	// The stored DLSS settings into their convars, which nothing saves
+	void ApplyDlssSettings()
+	{
+		var quality = DlssQuality;
+		ConVarSystem.SetFloat( "r_dlss_scale", quality == DlssQuality.Custom ? DlssRenderScale * 100.0f : 0.0f, true );
+		ConVarSystem.SetFloat( "r_dlss_sharpness", DlssSharpness, true );
+		ConVarSystem.SetInt( "r_dlss_preset", (int)DlssPreset, true );
+	}
+
+	/// <summary>Whether DLSS takes a preset and NVIDIA's render sizes on this device (Borealis.Dlss).</summary>
+	public static bool IsDlssPresetSupported => RenderBackend.Default is BorealisVulkanRenderBackend borealis && Borealis.Backend.Upscalers.TemporalUpscaler.SupportsDlssOptions( borealis.Device );
+
+	/// <summary>Whether DLSS sharpens with NVIDIA Image Scaling on this device (Borealis.Dlss).</summary>
+	public static bool IsDlssSharpeningSupported => RenderBackend.Default is BorealisVulkanRenderBackend borealis && Borealis.Backend.Upscalers.TemporalUpscaler.SupportsDlssSharpening( borealis.Device );
 
 	/// <summary>
 	/// Returns whether the given <see cref="UpscalerMode"/> is usable on the current graphics
@@ -259,6 +323,9 @@ public partial class RenderSettings
 		Fsr3UpscalerQuality = Fsr3UpscalerQuality.Performance;
 		Fsr3Sharpness = 0.5f;
 		DlssQuality = DlssQuality.Performance;
+		DlssRenderScale = 0.75f;
+		DlssSharpness = 0.0f;
+		DlssPreset = DlssPreset.Default;
 		MotionBlurScale = 1.0f;
 
 		ApplyPreset( DetectPreset() );

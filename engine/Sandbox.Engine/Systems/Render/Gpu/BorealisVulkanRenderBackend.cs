@@ -3985,7 +3985,12 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		context.Release();
 		drawer.Dispose();
 		services.Dispose();
-		if ( ownsDevice ) gpu.Dispose();
+		if ( ownsDevice )
+		{
+			// The upscaler library's vendor state (NGX) goes while the device is there; the GPU is idle
+			Borealis.Backend.Upscalers.TemporalUpscaler.Unload( gpu );
+			gpu.Dispose();
+		}
 	}
 }
 

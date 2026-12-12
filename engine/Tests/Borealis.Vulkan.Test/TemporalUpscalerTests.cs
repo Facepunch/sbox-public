@@ -9,7 +9,8 @@ namespace BorealisVulkanTests;
 /// <summary>
 /// The temporal upscalers on a Borealis.Vulkan device (<see cref="TemporalUpscaler"/>, <c>borealis_upscalers</c>): FSR3 upscales
 /// a flat colour into its output, recorded into a list of the device's, with validation clean. DLSS isn't made on any GPU
-/// but NVIDIA's. Inconclusive where the library isn't built (not Windows).
+/// but NVIDIA's, where Borealis.Dlss (Linux) upscales with its options and sharpening. Inconclusive where the library isn't
+/// built.
 /// </summary>
 [TestClass]
 public class TemporalUpscalerTests : GpuTest
@@ -20,6 +21,7 @@ public class TemporalUpscalerTests : GpuTest
 	public void Fsr3UpscalesIntoItsOutput()
 	{
 		if ( !TemporalUpscaler.Available ) Missing.Content( "borealis_upscalers isn't built" );
+		if ( (TemporalUpscaler.Features & TemporalUpscaler.UpscalerFeatures.Fsr3) == 0 ) Assert.Inconclusive( "The upscaler library has no FSR3 (Borealis.Dlss is DLSS only)" );
 
 		// FidelityFX's Vulkan backend puts its images only in device-local memory the host can't map: without any it failed
 		// part way through making the context and left what it had made on the device. Refused before anything is made, so
@@ -97,6 +99,107 @@ public class TemporalUpscalerTests : GpuTest
 		Device.Destroy( readback );
 	}
 
+	/// <summary>
+	/// DLSS through Borealis.Dlss on an NVIDIA GPU, on a device made with the extensions NGX asks for: NVIDIA's render size
+	/// for Performance is half the display, and a context made with a mode and preset upscales a flat colour into its output
+	/// with NVIDIA Image Scaling sharpening after it. Unloading before the device goes leaves the context safe to dispose.
+	/// </summary>
+	[TestMethod]
+	[DoNotParallelize]
+	public void DlssUpscalesIntoItsOutput()
+	{
+		if ( !TemporalUpscaler.Available ) Missing.Content( "No upscaler library is built" );
+		if ( (TemporalUpscaler.Features & TemporalUpscaler.UpscalerFeatures.DlssOptions) == 0 ) Assert.Inconclusive( "The upscaler library takes no DLSS options (not Borealis.Dlss)" );
+		if ( Device.Adapter.VendorId != 0x10DE ) Assert.Inconclusive( "DLSS needs an NVIDIA GPU" );
+
+		const int Width = 1280, Height = 720;
+		var messages = new List<string>();
+		var told = TemporalUpscaler.Message;
+		TemporalUpscaler.Message = ( _, text ) =>
+		{
+			lock ( messages ) messages.Add( text );
+		};
+
+		Device gpu = null;
+		try
+		{
+			try
+			{
+				gpu = Device.Create( new DeviceOptions
+				{
+					ApplicationName = "Borealis.Vulkan.Test DLSS",
+					Presentation = false,
+					OptionalInstanceExtensions = TemporalUpscaler.DlssInstanceExtensions(),
+					OptionalDeviceExtensions = TemporalUpscaler.DlssDeviceExtensions,
+				} );
+			}
+			catch ( GpuException e )
+			{
+				Missing.Gpu( e.Message );
+			}
+
+			Assert.IsTrue( TemporalUpscaler.SupportsDlssSharpening( gpu ), "Borealis.Dlss sharpens" );
+			Assert.IsTrue( TemporalUpscaler.TryGetOptimalRenderSize( gpu, DlssMode.Performance, (Width, Height), out var render ), "NGX answers: " + string.Join( "; ", messages ) );
+			Assert.AreEqual( (Width / 2, Height / 2), render, "NVIDIA's Performance is half the display" );
+			Assert.IsFalse( TemporalUpscaler.TryGetOptimalRenderSize( gpu, DlssMode.Auto, (Width, Height), out _ ), "no size for the library's choice" );
+
+			var options = new DlssOptions( DlssMode.Performance, 11 );
+			using var upscaler = TemporalUpscaler.Create( gpu, TemporalUpscalerKind.Dlss, render, (Width, Height), options );
+			Assert.IsNotNull( upscaler, "DLSS is made: " + string.Join( "; ", messages ) );
+			Assert.AreEqual( options, upscaler.Options );
+
+			var list = gpu.BeginCommandList( QueueType.Graphics, "DLSS" );
+			var context = new GraphicsContext( gpu, null, list );
+			var color = context.CreateTarget( render.Width, render.Height, Format.RGBA16Float, name: "Colour" );
+			var motion = context.CreateTarget( render.Width, render.Height, Format.RGBA16Float, name: "Motion vectors" );
+			var output = context.CreateTarget( Width, Height, Format.RGBA16Float, name: "Output" );
+			var depthInfo = TextureInfo.RenderTarget( render.Width, render.Height, Format.D32Float, name: "Depth" );
+			depthInfo.Usage |= TextureUsage.Sampled;
+			var depth = gpu.CreateTexture( depthInfo );
+			context.Track( depth, ImageLayout.Undefined );
+
+			context.SetTarget( color );
+			context.Clear( new Vector4( 0.5f, 0.25f, 0.125f, 1 ) );
+			context.SetTarget( motion );
+			context.Clear( Vector4.Zero );
+			context.SetTarget( default, depth );
+			context.ClearDepth();
+
+			for ( var i = 0; i < 4; i++ )
+			{
+				var (x, y) = upscaler.Jitter( i );
+				var frame = new TemporalUpscaler.Frame { JitterX = x, JitterY = y, Sharpness = 0.5f, FrameTimeDeltaMs = 16.6f, CameraNear = 1, CameraFovVertical = 1.2f, Reset = i == 0 };
+				Assert.IsTrue( upscaler.Dispatch( context, color, depth, motion, output, frame ), $"frame {i}: " + string.Join( "; ", messages ) );
+			}
+
+			var readback = gpu.CreateBuffer( new BufferInfo { Size = Width * Height * 8, Memory = MemoryLocation.Readback, Name = "Readback" } );
+			context.CopyToBuffer( output, readback );
+			gpu.Wait( gpu.Submit( context.List ) );
+			var pixels = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, Half>( gpu.Map( readback ) );
+
+			// A flat colour stays flat through DLSS and NVSharpen (with auto exposure, as the engine makes it)
+			foreach ( var (px, py) in (ReadOnlySpan<(int, int)>)[(0, 0), (640, 360), (1279, 719)] )
+			{
+				var i = (py * Width + px) * 4;
+				Assert.AreEqual( 0.5f, (float)pixels[i], 0.05f, $"red at {px}, {py}" );
+				Assert.AreEqual( 0.25f, (float)pixels[i + 1], 0.05f, $"green at {px}, {py}" );
+				Assert.AreEqual( 0.125f, (float)pixels[i + 2], 0.05f, $"blue at {px}, {py}" );
+			}
+
+			gpu.WaitIdle();
+			context.Release();
+			gpu.Destroy( depth );
+			gpu.Destroy( readback );
+		}
+		finally
+		{
+			// NGX goes before the device, whether or not the test got through
+			if ( gpu is not null ) TemporalUpscaler.Unload( gpu );
+			TemporalUpscaler.Message = told;
+			gpu?.Dispose();
+		}
+	}
+
 	[TestMethod]
 	public void DlssOnlyOnNvidia()
 	{
@@ -104,7 +207,8 @@ public class TemporalUpscalerTests : GpuTest
 		if ( Device.Adapter.VendorId == 0x10DE ) Assert.Inconclusive( "An NVIDIA GPU: DLSS may run here" );
 
 		Assert.IsFalse( TemporalUpscaler.Supports( Device, TemporalUpscalerKind.Dlss ), "what the settings offer" );
-		Assert.AreEqual( Device.Adapter.HostHiddenMemory, TemporalUpscaler.Supports( Device, TemporalUpscalerKind.Fsr3 ), "FSR3 wherever the device has memory the host can't map" );
+		var hasFsr3 = (TemporalUpscaler.Features & TemporalUpscaler.UpscalerFeatures.Fsr3) != 0;
+		Assert.AreEqual( hasFsr3 && Device.Adapter.HostHiddenMemory, TemporalUpscaler.Supports( Device, TemporalUpscalerKind.Fsr3 ), "FSR3 wherever the library has it and the device has memory the host can't map" );
 		using var dlss = TemporalUpscaler.Create( Device, TemporalUpscalerKind.Dlss, (RenderSize, RenderSize), (DisplaySize, DisplaySize) );
 		Assert.IsNull( dlss );
 		Assert.AreEqual( 0, TemporalUpscaler.DlssDeviceExtensions( Device.Native.Instance, Device.Native.PhysicalDevice ).Count );
@@ -121,6 +225,7 @@ public class TemporalUpscalerTests : GpuTest
 	public void ContextsKeepTheLibraryOnTheirDevice()
 	{
 		if ( !TemporalUpscaler.Available ) Missing.Content( "borealis_upscalers isn't built" );
+		if ( (TemporalUpscaler.Features & TemporalUpscaler.UpscalerFeatures.Fsr3) == 0 ) Assert.Inconclusive( "The upscaler library has no FSR3 (Borealis.Dlss is DLSS only)" );
 		if ( !Device.Adapter.HostHiddenMemory ) Assert.Inconclusive( "FidelityFX's Vulkan backend needs device-local memory the host can't map" );
 
 		Device other = null;
