@@ -128,7 +128,7 @@ public static class Application
 	/// a compile reflecting on another thread (<c>spReflection_ToJson</c>). Once that race is fixed, idle sessions give their
 	/// memory back and this cap can go.
 	/// </summary>
-	internal const int EditorCompileThreads = 4;
+	internal const int EditorCompileThreads = 16;
 
 	internal static void Initialize( bool dedicated, bool headless, bool toolsMode, bool testMode, bool isRetail )
 	{
@@ -148,7 +148,7 @@ public static class Application
 		if ( !dedicated && !testMode && !headless && !toolsMode && BorealisVulkanFrameThread.Draws ) JobDispatcher.Workers.ReserveForRenderThread();
 
 		// The editor compiles shaders on at most EditorCompileThreads Slang sessions, before its first compile
-		if ( toolsMode ) Borealis.Slang.SlangCompiler.CompileThreads = Math.Min( Borealis.Slang.SlangCompiler.CompileThreads, EditorCompileThreads );
+		if ( toolsMode ) Borealis.Slang.SlangCompiler.CompileThreads = Math.Min( Environment.ProcessorCount, EditorCompileThreads );
 		IsBenchmark = Environment.GetEnvironmentVariable( "SBOX_MODE" ) == "BENCHMARK";
 		LocalInstanceId = CommandLine.GetSwitchInt( "+instanceid", 1 );
 	}
