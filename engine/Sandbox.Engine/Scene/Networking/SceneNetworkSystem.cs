@@ -337,15 +337,31 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		NetworkDebugSystem.Current?.Record( NetworkDebugSystem.MessageType.Snapshot, msg );
 		Diagnostics.DevTools.NetworkLog.Message( Diagnostics.DevTools.NetworkLog.Kind.Snapshot, "SceneSnapshot", msg, false, connection );
 
+		// A table update starts the download, but the snapshot can arrive before the map's files are mounted.
+		// Only wait for the host's map requirement. Local projects can also have a Workshop ID.
+		var target = msg.Map is null ? null : new MapReference( msg.Map );
+		if ( target is { WorkshopId: > 0 } && WorkshopItems.Current is { } items
+			&& items.StringTable.Entries.TryGetValue( target.Text, out var entry ) )
+		{
+			var info = entry.Read<WorkshopItems.ItemInfo>();
+			var installed = info.TypeName == "map" && info.ResourcesReady && await items.InstallAsync( entry, loadResources: true );
+			if ( !IsCurrent() ) return;
+			if ( !installed )
+				throw new DisconnectException( $"Couldn't load Workshop map {target.WorkshopId}" );
+		}
+
 		// The maps sent with LoadSceneBeginMsg can be out of date, because the host's maps were still
 		// loading. Mount the final list before the snapshot creates objects that use files in them.
 		// Mount before releasing the old list, so a VPK in both stays mounted.
 		SetMountedVPKs( await MountMaps( msg.MountedVPKs ) );
 
 		// Sync current map info with the host
-		Application.Map = msg.Map is null ? null : new MapReference( msg.Map );
+		if ( !IsCurrent() ) return;
+		Application.Map = target;
 		if ( Application.Map is { } map )
 			await map.ResolveInfoAsync();
+
+		if ( !IsCurrent() ) return;
 
 		try
 		{
@@ -405,6 +421,9 @@ public partial class SceneNetworkSystem : GameNetworkSystem
 		}
 
 		connection.State = Connection.ChannelState.Snapshot;
+
+		// Publish the final Workshop requirements before the snapshot that consumes them.
+		NetworkSystem.SendTableUpdates();
 
 		var maps = GetMapNames();
 		var sceneId = Game.ActiveScene.Id;
