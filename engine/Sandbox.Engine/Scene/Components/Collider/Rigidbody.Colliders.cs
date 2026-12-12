@@ -75,6 +75,9 @@ sealed public partial class Rigidbody : Component, Component.ExecuteInEditor, IG
 	internal void OnColliderRemoved( Collider collider )
 	{
 		Colliders.Remove( collider );
+
+		// Its shapes left our body without sending trigger exits, forget its pairs so it can enter again
+		_collisionEvents?.RemoveSelf( collider );
 	}
 
 	/// <summary>
