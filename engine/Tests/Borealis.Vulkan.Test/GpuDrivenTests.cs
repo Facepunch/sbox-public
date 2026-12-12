@@ -4832,6 +4832,172 @@ public class GpuDrivenTests : RenderGpuTest
 	}
 
 	/// <summary>
+	/// Prepassed opaque viewmodels shade in the world's forward pass as well as in GameOverlay, as native's pipeline does:
+	/// their prepass depth hides the world behind them, so without shading them in the world's pass every viewmodel sample
+	/// holds the clear colour until GameOverlay and leaks it into SSR history, AfterOpaque/AfterSkybox camera commands and
+	/// translucent frame copies. With GameOverlay removed from the pipeline, every sample in the frame (including MSAA
+	/// viewmodel silhouette edges and where a wall overlaps the viewmodel in real depth) is shaded and never holds the clear
+	/// colour.
+	/// </summary>
+	[TestMethod]
+	[DataRow( 1 )]
+	[DataRow( 4 )]
+	public void ViewmodelSamplesAreShadedBeforeGameOverlay( int samples )
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true, GpuDrivenMeshes = true };
+		var hasWhite = backend.Content.Find( "materials/default/white.vmat" ) is not null;
+		using var whiteTex = hasWhite ? null : backend.CreateTexture( new TextureDesc { Width = 1, Height = 1, Depth = 1, Format = TextureFormat.RGBA8888, Samples = 1, Mips = 1, Data = new byte[] { 255, 255, 255, 255 } }, "Viewmodel test white" );
+		using var flatNormalTex = hasWhite ? null : backend.CreateTexture( new TextureDesc { Width = 1, Height = 1, Depth = 1, Format = TextureFormat.RGBA8888, Samples = 1, Mips = 1, Data = new byte[] { 128, 128, 255, 255 } }, "Viewmodel test normal" );
+		GpuMaterial Solid( string name, Color colour )
+		{
+			var mat = backend.CreateMaterial( name, colour );
+			if ( whiteTex is not null )
+				backend.SetOnMaterial( mat, null, new Dictionary<string, GpuTexture> { ["g_tColor"] = whiteTex, ["g_tNormal"] = flatNormalTex } );
+			return mat;
+		}
+
+		static RenderWorld LitWorld()
+		{
+			var w = new RenderWorld();
+			w.Lighting.SunDirection = new Vector3( 1, -0.25f, -0.15f ).Normal;
+			w.Lighting.SunColor = new Color( 0, 3, 3 );
+			w.Lighting.AmbientColor = new Color( 0, 0.5f, 0.5f, 1 );
+			w.Lighting.SunShadowCascades = 0;
+			return w;
+		}
+
+		var backdrop = ObjectAttributeTests.BoxMesh( backend, Solid( "Viewmodel backdrop", new Color( 0, 0.4f, 0.6f ) ) );
+		var wall = ObjectAttributeTests.BoxMesh( backend, Solid( "Viewmodel overlapping wall", new Color( 0, 0.8f, 0.8f ) ) );
+		var viewmodel = ObjectAttributeTests.BoxMesh( backend, Solid( "Viewmodel opaque", new Color( 0, 1, 0 ) ) );
+
+		var backdropTx = new Transform( new Vector3( 300, 0, 0 ), Rotation.Identity, new Vector3( 0.2f, 10, 10 ) );
+		var wallTx = new Transform( new Vector3( 85, -35, 0 ), Rotation.Identity, new Vector3( 0.2f, 0.6f, 1.5f ) );
+		var vmTx = new Transform( new Vector3( 90, 0, 0 ), Rotation.From( 17, 29, 13 ), 0.35f );
+
+		var world = LitWorld();
+		world.Add( new MeshObject( backdrop, backdropTx ) );
+		world.Add( new MeshObject( wall, wallTx ) );
+		world.Add( new MeshObject( viewmodel, vmTx ) { Overlay = true } );
+
+		// Reference scenes: world without the viewmodel, and the viewmodel alone, to identify viewmodel samples, MSAA
+		// silhouette edges and wall-in-front overlap samples independently of colour.
+		var worldOnly = LitWorld();
+		worldOnly.Add( new MeshObject( backdrop, backdropTx ) );
+		worldOnly.Add( new MeshObject( wall, wallTx ) );
+
+		var vmOnlyWorld = LitWorld();
+		vmOnlyWorld.Add( new MeshObject( viewmodel, vmTx ) { Overlay = true } );
+
+		var view = new RenderView
+		{
+			Name = $"Viewmodel world forward ({samples}x)",
+			FieldOfView = 70,
+			ZNear = 4,
+			ZFar = 4000,
+			ClearColor = new Color( 1, 0, 0 ),
+			Viewport = new Rect( 0, 0, Width, Height ),
+			Position = Vector3.Zero,
+			Rotation = Rotation.LookAt( Vector3.Forward ),
+		};
+
+		var previousHost = RenderHost.Current;
+		var previousOverlayGpuDriven = Borealis.Features.MeshRenderFeature.OverlayListsGpuDriven;
+		RenderHost.Current = new BackendRenderHost( backend );
+		try
+		{
+			SampleReadback.Sample[] Reference( RenderWorld scene, string name )
+			{
+				backend.GpuDriven = false;
+				using var refTarget = ViewTarget.Create( new Vector2Int( Width, Height ), samples, TextureFormat.RGBA16161616F, TextureFormat.D32FS8, name );
+				using var refSystem = new RenderSystem { DepthPrepass = true, ParallelRecording = false };
+				refSystem.Layers = refSystem.Layers.Where( l => l is not GameOverlayLayer ).ToArray();
+				backend.BeginFrame();
+				RenderHost.Current.NextFrame();
+				refSystem.Render( scene, view, refTarget );
+				Device.WaitIdle();
+				return SampleReadback.Read( backend, refTarget, default, Width, Height, samples );
+			}
+
+			var noViewmodel = Reference( worldOnly, $"Viewmodel reference world ({samples}x)" );
+			var vmOnly = Reference( vmOnlyWorld, $"Viewmodel reference overlay ({samples}x)" );
+
+			// Samples where the wall sits in front of the viewmodel in real depth, and where the viewmodel is in front.
+			var behindWall = Enumerable.Range( 0, noViewmodel.Length ).Where( i => vmOnly[i].Depth > 0 && noViewmodel[i].Depth > vmOnly[i].Depth ).ToArray();
+			var inFront = Enumerable.Range( 0, noViewmodel.Length ).Where( i => vmOnly[i].Depth > noViewmodel[i].Depth ).ToArray();
+			Assert.IsTrue( inFront.Length > 1000, $"{samples}x: viewmodel covers visible samples ({inFront.Length})" );
+			Assert.IsTrue( behindWall.Length > 100, $"{samples}x: wall overlaps the viewmodel in real depth ({behindWall.Length})" );
+
+			if ( samples > 1 )
+			{
+				var inFrontSet = inFront.ToHashSet();
+				var edges = Enumerable.Range( 0, Width * Height ).Count( p =>
+				{
+					var hit = 0;
+					for ( int s = 0; s < samples; s++ )
+						if ( inFrontSet.Contains( p * samples + s ) ) hit++;
+					return hit > 0 && hit < samples;
+				} );
+				Assert.IsTrue( edges > 100, $"{samples}x: viewmodel has MSAA silhouette edge pixels ({edges})" );
+			}
+
+			using var target = ViewTarget.Create( new Vector2Int( Width, Height ), samples, TextureFormat.RGBA16161616F, TextureFormat.D32FS8, $"Viewmodel world forward ({samples}x)" );
+			using var system = new RenderSystem { DepthPrepass = true };
+			system.Layers = system.Layers.Where( l => l is not GameOverlayLayer ).ToArray();
+
+			foreach ( var (gpuDriven, overlayGpuDriven, parallel) in new[] { (false, false, false), (true, false, false), (true, true, false), (true, true, true) } )
+			{
+				backend.GpuDriven = gpuDriven;
+				Borealis.Features.MeshRenderFeature.OverlayListsGpuDriven = overlayGpuDriven;
+				system.ParallelRecording = parallel;
+
+				DrawCensus census = null;
+				for ( int f = 0; f < 2; f++ )
+				{
+					census = f == 1 ? new DrawCensus() : null;
+					backend.Census = census;
+					try
+					{
+						backend.BeginFrame();
+						RenderHost.Current.NextFrame();
+						system.Render( world, view, target );
+					}
+					finally
+					{
+						backend.Census = null;
+					}
+				}
+
+				Device.WaitIdle();
+				census!.Resolve( Device );
+				var sampled = SampleReadback.Read( backend, target, default, Width, Height, samples );
+				var label = $"{samples}x gpuDriven={gpuDriven} overlayGpuDriven={overlayGpuDriven} parallel={parallel}";
+
+				Assert.AreEqual( 0, Device.ValidationErrors, $"{label}: no validation errors" );
+				var opaqueDraws = census.Draws.Where( d => d.Pass.EndsWith( "Opaque Forward", StringComparison.Ordinal ) ).ToArray();
+				if ( gpuDriven && overlayGpuDriven && backend.DrawsMeshesGpuDriven )
+					Assert.IsTrue( opaqueDraws.Any( d => d.Path == DrawCensus.Path.Bucket ), $"{label}: GPU-driven overlay bucket drew in Opaque Forward" );
+				else
+					Assert.IsTrue( opaqueDraws.Any( d => d.Path == DrawCensus.Path.CpuDriven && d.Material == "Viewmodel opaque" ), $"{label}: viewmodel drew CPU-driven in Opaque Forward" );
+
+				var clearSamples = sampled.Count( s => s.R > 0.01f );
+				Assert.AreEqual( 0, clearSamples, $"{label}: no sample left at the clear colour before GameOverlay ({clearSamples} samples)" );
+
+				var unshadedVm = inFront.Count( i => sampled[i].G <= 0.02f );
+				Assert.AreEqual( 0, unshadedVm, $"{label}: every visible viewmodel sample is shaded ({unshadedVm} unshaded of {inFront.Length})" );
+
+				var unshadedOverlap = behindWall.Count( i => sampled[i].G <= 0.02f );
+				Assert.AreEqual( 0, unshadedOverlap, $"{label}: every wall-overlapping sample is shaded ({unshadedOverlap} unshaded of {behindWall.Length})" );
+			}
+		}
+		finally
+		{
+			Device.WaitIdle();
+			Borealis.Features.MeshRenderFeature.OverlayListsGpuDriven = previousOverlayGpuDriven;
+			RenderHost.Current = previousHost;
+		}
+	}
+
+	/// <summary>
 	/// The frame buffer copy's mips made a 16x16 tile a group (<see cref="BackendDevice.FrameBufferCopyTiledMips"/>) are
 	/// downsample_cs's, a texel a thread: the glass scene's frames, whose tinted glass reads them blurred, are the same pixels
 	/// either way.
