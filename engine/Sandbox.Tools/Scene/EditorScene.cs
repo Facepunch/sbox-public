@@ -341,6 +341,28 @@ public static class EditorScene
 	}
 
 	/// <summary>
+	/// Starts the scene once loading is complete when using Connect command in the editor.
+	/// </summary>
+	public static void PlayAsClient()
+	{
+		SceneEditorSession.Playing?.StopPlaying();
+
+		var scene = Game.ActiveScene;
+		if ( scene is null || !scene.IsValid() )
+			return;
+
+		var session = FindPlayableSession();
+		if ( session is null )
+			return;
+
+		if ( session.IsPlaying )
+			return;
+
+		session.SetPlaying( scene );
+		EditorEvent.Run( "scene.play" );
+	}
+
+	/// <summary>
 	/// Load the scene being played. Stops playing if it can't be loaded.
 	/// </summary>
 	static async void PlaySceneAsync( SceneEditorSession session, SceneEditorSession playableSession, Scene scene, GameObject pieSpawn )
