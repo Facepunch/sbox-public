@@ -2909,7 +2909,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	}
 
 	/// <summary>A material file, or null when it can't be read (KV3 with binary blobs isn't yet), so it draws nothing.</summary>
-	static MaterialFile ReadMaterial( byte[] data )
+	internal static MaterialFile ReadMaterial( byte[] data )
 	{
 		try
 		{

@@ -243,12 +243,28 @@ internal static class MirrorContent
 	public static void ReloadMaterials()
 	{
 		if ( Gpu is not { } gpu ) return;
+		(string Path, byte[] Compiled)[] reloaded;
 		lock ( reloadedMaterials )
 		{
 			if ( reloadedMaterials.Count == 0 && loadedMaterials.Count == 0 ) return;
-			foreach ( var path in reloadedMaterials ) gpu.ReloadMaterial( path, loadedMaterials.GetValueOrDefault( path ) );
+			reloaded = new (string, byte[])[reloadedMaterials.Count];
+			var next = 0;
+			foreach ( var path in reloadedMaterials ) reloaded[next++] = (path, loadedMaterials.GetValueOrDefault( path ));
 			reloadedMaterials.Clear();
 			loadedMaterials.Clear();
+		}
+
+		// Outside the lock: keeping a texture loads it again, which may reload other materials
+		var engine = RenderBackend.Default as BorealisVulkanRenderBackend;
+		foreach ( var (path, compiled) in reloaded )
+		{
+			// An in-memory compile's textures are compiled in memory too: the device reads them as files
+			if ( engine is not null && compiled is not null && gpu.LoadedMaterial( path ) is not null && BackendDevice.ReadMaterial( compiled ) is { } file )
+			{
+				foreach ( var texture in file.Textures.Values ) engine.KeepInMemoryFile( texture );
+			}
+
+			gpu.ReloadMaterial( path, compiled );
 		}
 	}
 

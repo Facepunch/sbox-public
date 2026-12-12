@@ -189,13 +189,16 @@ public abstract partial class Resource : IValid, IJsonConvert, BytePack.ISeriali
 	/// and hand it the file data via <see cref="OnLoaded"/>. Runs on the main
 	/// thread, fires on reloads too.
 	/// </summary>
-	internal static void OnResourceLoaded( string resourceName, IntPtr header, ulong dataSize )
+	internal static unsafe void OnResourceLoaded( string resourceName, IntPtr header, ulong dataSize )
 	{
 		if ( dataSize > int.MaxValue )
 		{
 			Log.Warning( $"Cannot read managed resource blocks from '{resourceName}': loaded data exceeds the supported size." );
 			return;
 		}
+
+		if ( readingFile is not null && string.Equals( readingFile, resourceName, StringComparison.OrdinalIgnoreCase ) )
+			readFile = new ReadOnlySpan<byte>( (void*)header, (int)dataSize ).ToArray();
 
 		// This fires from the engine frame, outside any context scope - the wrapper
 		// could be registered in either context's resource system, so check both.
@@ -204,6 +207,29 @@ public abstract partial class Resource : IValid, IJsonConvert, BytePack.ISeriali
 
 		resource?.OnLoaded( new ResourceLoadContext( resourceName, header, (int)dataSize ) );
 	}
+
+	/// <summary>
+	/// The compiled file native holds for a resource, by loading it again: one a tool compiled in memory (the material editor's
+	/// unsaved edits) is on no disk. Only its non-streaming data, which is all <see cref="OnResourceLoaded"/> is handed; null
+	/// when native has no such resource. Main thread.
+	/// </summary>
+	internal static byte[] ReadLoadedFile( string resourceName )
+	{
+		ThreadSafe.AssertIsMainThread();
+		(readingFile, readFile) = (resourceName, null);
+		try
+		{
+			NativeEngine.g_pResourceSystem.ReloadResource( resourceName );
+			return readFile;
+		}
+		finally
+		{
+			(readingFile, readFile) = (null, null);
+		}
+	}
+
+	static string readingFile;
+	static byte[] readFile;
 
 	/// <summary>
 	/// Native dataabse has updated a GUID for a resource, update this side to match.
