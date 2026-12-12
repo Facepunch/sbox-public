@@ -239,4 +239,18 @@ public class StringExtensionsTest
 		var result = input.NormalizeFilename( enforceInitialSlash, enforceLowerCase, separator );
 		Assert.AreEqual( expected, result );
 	}
+
+	/// <summary>
+	/// ConCmd arguments are converted with ToType; Guid parameters must not throw (sbox-public #4367).
+	/// </summary>
+	[TestMethod]
+	public void ToTypeGuid()
+	{
+		var guid = System.Guid.NewGuid();
+		Assert.AreEqual( guid, guid.ToString().ToType( typeof( System.Guid ) ) );
+		Assert.AreEqual( guid, guid.ToString( "B" ).ToType( typeof( System.Guid ) ) );
+		Assert.AreEqual( System.Guid.Empty, "garbage".ToType( typeof( System.Guid ) ) );
+		Assert.AreEqual( System.Guid.Empty, ((string)null).ToType( typeof( System.Guid ) ) );
+		Assert.AreEqual( guid, guid.ToString().ToType( typeof( System.Guid? ) ) );
+	}
 }

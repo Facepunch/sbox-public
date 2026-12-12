@@ -652,6 +652,7 @@ public static partial class SandboxSystemExtensions
 		if ( t == typeof( string ) ) { Value = str; return true; }
 		if ( t == typeof( ulong ) ) { Value = str.ToULong(); return true; }
 		if ( t == typeof( long ) ) { Value = str.ToLong(); return true; }
+		if ( t == typeof( Guid ) ) { Value = Guid.TryParse( str, out var guid ) ? guid : Guid.Empty; return true; }
 		if ( t == typeof( Vector2 ) ) { Value = Vector2.Parse( str ); return true; }
 		if ( t == typeof( Vector2Int ) ) { Value = Vector2Int.Parse( str ); return true; }
 		if ( t == typeof( Vector3 ) ) { Value = Vector3.Parse( str ); return true; }
