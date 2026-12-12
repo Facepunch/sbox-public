@@ -1072,6 +1072,10 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			}
 
 			project.IsServerProject = Application.IsDedicatedServer;
+
+			// Assets from addons/local, as the editor mounts them when it opens the project
+			LocalAddons.MountAll( project );
+
 			gameIdent = project.Package.FullIdent;
 		}
 
