@@ -442,10 +442,13 @@ internal sealed partial class PackageLoader : IDisposable
 
 		if ( dllBytes is not null )
 		{
+			// The runtime treats code from a sandboxed context as untrusted: everything but the local assemblies built without the access check
+			var sandboxed = !PackageManager.ActivePackages.Any( x => x.Package == package && PackageManager.ActivePackage.IsUncheckedLocalAssembly( x, assemblyName ) );
+
 			PackageManager.AssemblyResolver.AddAssembly( dllBytes, assemblyName );
 			using ( ProfileScope.Open( "Package.LoadAssemblyImage" ) )
 			{
-				loaded.Assembly = LoadContext.LoadWithEmbeds( dllBytes, false );
+				loaded.Assembly = LoadContext.LoadWithEmbeds( dllBytes, false, sandboxed );
 			}
 			PackageManager.AssemblyResolver.TrackLoadedImage( loaded.Assembly, dllBytes );
 			loaded.Version = loaded.Assembly?.GetName().Version;
@@ -554,6 +557,7 @@ internal sealed partial class PackageLoader : IDisposable
 		if ( incoming is null || outgoing is null ) return false;
 		if ( !FastHotloadEnabled ) return false;
 		if ( HasOldReferencedAssemblyUnloaded( incoming?.Assembly, outgoing?.Assembly ) ) return false;
+		if ( !SameTrust( incoming.Assembly, outgoing.Assembly ) ) return false;
 
 		var sw = Stopwatch.StartNew();
 
@@ -578,6 +582,16 @@ internal sealed partial class PackageLoader : IDisposable
 		outgoing.Version = incoming.Assembly.GetName().Version;
 		return true;
 	}
+
+	/// <summary>
+	/// Whether both assemblies' contexts are sandboxed, or neither is. Fast hotload runs the incoming code as the outgoing
+	/// assembly's, so it would run checked code as trusted, or the other way round, when a local project's access check was
+	/// turned on or off between two compiles: those reload in full.
+	/// </summary>
+	internal static bool SameTrust( Assembly incoming, Assembly outgoing ) => IsSandboxed( incoming ) == IsSandboxed( outgoing );
+
+	static bool IsSandboxed( Assembly assembly ) => assembly is not null
+		&& System.Runtime.Loader.AssemblyLoadContext.GetLoadContext( assembly ) is { } context && SandboxedLoadContext.Is( context );
 
 	/// <summary>
 	/// Return true if, between <paramref name="incoming"/> and <paramref name="outgoing"/>,

@@ -50,23 +50,30 @@ public class MemberSignatureTest
 		Assert.AreEqual( "System.Collections.Generic.Dictionary`2.TryGetValue( TKey, TValue& )", MemberSignature.Method( tryGetValue ) );
 	}
 
+	// The runtime keeps Concat's and SelectMany's pooled arrays to itself and OfType's selector on elements it type tested,
+	// so LINQ is left to the runtime; the hard blocks still reach reflected members, carve-outs included
 	[TestMethod]
-	public void HardBlockedLinq_IsDenied_AndTheRestIsNot()
+	public void HardBlocks_AreDenied_AndLinqIsNot()
 	{
 		var rules = AccessRules.Instance;
 		var linq = typeof( Enumerable ).GetMethods( BindingFlags.Public | BindingFlags.Static );
+		Assert.IsFalse( linq.Where( x => x.Name is nameof( Enumerable.Concat ) or nameof( Enumerable.SelectMany ) or nameof( Enumerable.OfType )
+			or nameof( Enumerable.Where ) or nameof( Enumerable.Select ) or nameof( Enumerable.ToList ) ).Any( rules.IsDenied ) );
 
-		Assert.IsTrue( linq.Where( x => x.Name == nameof( Enumerable.Concat ) ).All( rules.IsDenied ) );
-		Assert.IsTrue( linq.Where( x => x.Name == nameof( Enumerable.OfType ) ).All( rules.IsDenied ) );
-		Assert.AreEqual( 1, linq.Count( x => x.Name == nameof( Enumerable.SelectMany ) && rules.IsDenied( x ) ) );
-		Assert.IsFalse( linq.Where( x => x.Name is nameof( Enumerable.Where ) or nameof( Enumerable.Select ) or nameof( Enumerable.ToList ) ).Any( rules.IsDenied ) );
+		var unsafeMethods = typeof( System.Runtime.CompilerServices.Unsafe ).GetMethods( BindingFlags.Public | BindingFlags.Static );
+		Assert.IsTrue( unsafeMethods.Where( x => x.Name != "SizeOf" ).All( rules.IsDenied ) );
+		Assert.IsFalse( rules.IsDenied( typeof( System.Runtime.CompilerServices.Unsafe ).GetMethod( "SizeOf" ) ) );
+		Assert.IsTrue( typeof( System.Runtime.InteropServices.MemoryMarshal ).GetMethods().Where( x => x.Name == "CreateSpan" ).All( rules.IsDenied ) );
 	}
 
 	[TestMethod]
 	public void DenyRules_ApplyToTheirAssembly()
 	{
 		var rules = AccessRules.Instance;
-		Assert.IsTrue( rules.IsDenied( typeof( System.Buffers.ArrayPool<byte> ).GetProperty( "Shared" ) ) );
+		Assert.IsTrue( rules.IsDenied( typeof( System.Text.Encoding ).GetMethod( "RegisterProvider" ) ) );
+		Assert.IsTrue( rules.IsDenied( typeof( System.Text.Encoding ).GetMethod( "CreateTranscodingStream" ) ) );
+		// The runtime gives sandboxed code a Shared pool of its own
+		Assert.IsFalse( rules.IsDenied( typeof( System.Buffers.ArrayPool<byte> ).GetProperty( "Shared" ) ) );
 		Assert.IsTrue( rules.IsDenied( typeof( System.Globalization.CultureInfo ).GetProperty( "CurrentCulture" ) ) );
 		Assert.IsTrue( rules.IsDenied( typeof( StreamReader ).GetConstructor( [typeof( string )] ) ) );
 		Assert.IsFalse( rules.IsDenied( typeof( System.Globalization.CultureInfo ).GetProperty( "InvariantCulture" ) ) );

@@ -502,18 +502,17 @@ public class CodeAccessSignatureTest
 	public void InterfaceMappedToInheritedStatic_IsDenied()
 	{
 		AssertDenied( """
-			interface IShared { static abstract System.Buffers.ArrayPool<int> Shared { get; } }
-			class P : System.Buffers.ArrayPool<int>, IShared
+			interface ICurrent { static abstract System.Globalization.CultureInfo CurrentCulture { get; set; } }
+			class P : System.Globalization.CultureInfo, ICurrent
 			{
-				public override int[] Rent( int n ) => null;
-				public override void Return( int[] a, bool c = false ) { }
+				public P() : base( "" ) { }
 			}
 			class C
 			{
-				static System.Buffers.ArrayPool<int> Get<T>() where T : IShared => T.Shared;
-				object M() => Get<P>();
+				static void Set<T>( System.Globalization.CultureInfo culture ) where T : ICurrent => T.CurrentCulture = culture;
+				void M() => Set<P>( null );
 			}
-			""", "ArrayPool`1.get_Shared" );
+			""", "CultureInfo.set_CurrentCulture" );
 	}
 
 	[TestMethod]

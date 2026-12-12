@@ -9,6 +9,9 @@
 
 	<ItemGroup>
 		<Compile Include="..\..\Tools\SboxBuild\Steps\AddonCachePublisher.cs" Link="Compiling\AddonCachePublisher.cs" />
+		<Compile Include="..\..\Tools\SboxBuild\Steps\ReadyToRunImages.cs" Link="Build\ReadyToRunImages.cs" />
+		<Compile Include="..\..\Tools\SboxBuild\Steps\SignBatches.cs" Link="Build\SignBatches.cs" />
+		<Compile Include="..\..\Tools\SboxBuild\Steps\TreeInstall.cs" Link="Build\TreeInstall.cs" />
 		<Compile Remove="Data\**\*.cs" />
 		<None Include="Data\**\*.*" CopyToOutputDirectory="Always" />
 		<EmbeddedResource Include="..\..\..\game\core\fonts\Roboto-Regular.ttf" LogicalName="Roboto-Regular.ttf" />

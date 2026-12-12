@@ -27,6 +27,7 @@ internal static partial class DebugOverlay
 		static long _gen0Sum = 0;
 		static long _gen1Sum = 0;
 		static long _gen2Sum = 0;
+		static long _localSum = 0;
 		static long _allocBytesAtOpen = 0;
 
 		/// <summary>
@@ -41,12 +42,16 @@ internal static partial class DebugOverlay
 
 		internal static long AllocatedBytes => _openTime < 0 ? 0 : GC.GetTotalAllocatedBytes( precise: false ) - _allocBytesAtOpen;
 
-		internal static (long Gen0, long Gen1, long Gen2) Collections
+		/// <summary>
+		/// Collections since tracking started that stopped every thread, by oldest generation collected or older
+		/// (<see cref="Sandbox.Diagnostics.PerformanceStats.Gen0Collections"/>), and Satori's thread-local ones.
+		/// </summary>
+		internal static (long Gen0, long Gen1, long Gen2, long Local) Collections
 		{
 			get
 			{
 				var ls = Sandbox.Diagnostics.PerformanceStats.LastSecond;
-				return (_gen0Sum + ls.Gc0, _gen1Sum + ls.Gc1, _gen2Sum + ls.Gc2);
+				return (_gen0Sum + ls.Gc0, _gen1Sum + ls.Gc1, _gen2Sum + ls.Gc2, _localSum + ls.GcLocal);
 			}
 		}
 
@@ -71,6 +76,7 @@ internal static partial class DebugOverlay
 			_gen0Sum = 0;
 			_gen1Sum = 0;
 			_gen2Sum = 0;
+			_localSum = 0;
 			_allocBytesAtOpen = 0;
 			_accumByType.Clear();
 			_topAllocs.Clear();
@@ -118,6 +124,7 @@ internal static partial class DebugOverlay
 				_gen0Sum += ls.Gc0;
 				_gen1Sum += ls.Gc1;
 				_gen2Sum += ls.Gc2;
+				_localSum += ls.GcLocal;
 			}
 
 			var gcPause = Sandbox.Diagnostics.PerformanceStats.GcPause;

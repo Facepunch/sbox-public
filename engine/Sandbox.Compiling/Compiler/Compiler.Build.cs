@@ -334,7 +334,7 @@ partial class Compiler
 
 		{
 			using var scope = Profile?.Invoke( "Compiler.RunGenerators" );
-			var processor = RunGenerators( compiler, modifiedSyntaxTrees, output, whitelist, fastHotload );
+			var processor = RunGenerators( compiler, modifiedSyntaxTrees, output, fastHotload );
 
 			compiler = processor.Compilation;
 

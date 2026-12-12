@@ -92,13 +92,11 @@ public sealed partial class ScriptSystem
 			[
 				typeof( SandboxSystemExtensions ),
 				typeof( Enumerable ),
-				typeof( Internal.Scripting.ScriptLinqExtensions ),
 				typeof( MathX ),
 				typeof( SandboxGameExtensions ),
 				typeof( System.Collections.Generic.CollectionExtensions ),
 				typeof( MemoryExtensions ),
 				typeof( System.Net.Http.Json.HttpContentJsonExtensions ),
-				typeof( Internal.ScriptZipExtensions ),
 				typeof( System.Text.Json.JsonSerializer ),
 			]
 		} );

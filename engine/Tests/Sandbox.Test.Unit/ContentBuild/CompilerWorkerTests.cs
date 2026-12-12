@@ -12,7 +12,13 @@ namespace ContentBuild;
 [TestClass]
 public class CompilerWorkerTests
 {
-	static string Dotnet => Environment.GetEnvironmentVariable( "DOTNET_HOST_PATH" ) ?? "dotnet";
+	/// <summary>
+	/// The dotnet running these tests when it is one (SboxBuild test runs them on game/bin/dotnet's), so the workers
+	/// run on the same runtime. DOTNET_HOST_PATH is the SDK's, which dotnet test sets for itself.
+	/// </summary>
+	static string Dotnet => Path.GetFileNameWithoutExtension( Environment.ProcessPath ) == "dotnet"
+		? Environment.ProcessPath
+		: Environment.GetEnvironmentVariable( "DOTNET_HOST_PATH" ) ?? "dotnet";
 
 	/// <summary>
 	/// A console program compiled from source, to run with dotnet.

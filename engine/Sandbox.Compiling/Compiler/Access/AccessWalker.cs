@@ -269,17 +269,36 @@ sealed class AccessWalker : CSharpSyntaxWalker
 		if ( _model.GetDeclaredSymbol( node ) is not { IsOverride: true } method )
 			return;
 
+		var declaringType = method.ContainingType;
 		while ( method.OverriddenMethod is { } overridden )
 			method = overridden;
 
 		var sig = SymbolSignature.Method( method );
-		if ( Gated( method ) && Rules.NoOverride.Contains( sig ) )
-			Report( node, $"{sig} as an override, {OverrideInstead( method.ContainingType.Name )}" );
+		if ( !Gated( method ) || !Rules.NoOverride.Contains( sig ) )
+			return;
+
+		// The runtime gives a package class declared as deriving from Stream a base whose own sealed members take what
+		// trusted callers hand these, so the overrides only ever get memory of their own. A class deriving from any other
+		// stream class keeps that class's code in those slots, and the runtime refuses it at load.
+		if ( method.ContainingType.ToDisplayString() == "System.IO.Stream" && FirstTrustedBase( declaringType )?.ToDisplayString() == "System.IO.Stream" )
+			return;
+
+		Report( node, $"{sig} as an override, {OverrideInstead( method.ContainingType.Name )}" );
+	}
+
+	// The first base class that isn't package code
+	static INamedTypeSymbol FirstTrustedBase( INamedTypeSymbol type )
+	{
+		var current = type.BaseType;
+		while ( current is not null && !Gated( current ) )
+			current = current.BaseType;
+
+		return current;
 	}
 
 	static string OverrideInstead( string type ) => type switch
 	{
-		"Stream" => "derive from System.IO.Stream by name",
+		"Stream" or "MemoryStream" => "derive from System.IO.Stream itself",
 		"TextReader" => "override Read()",
 		"TextWriter" => "override the ReadOnlySpan<char> overload",
 		_ => "override the ReadOnlySpan<byte> overload",

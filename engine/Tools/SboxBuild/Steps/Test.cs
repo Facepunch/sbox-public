@@ -117,6 +117,16 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 			string engineDir = Path.Combine( rootDir, "engine" );
 			string gameDir = Path.Combine( rootDir, "game" );
 
+			// The tests run on the runtime the game does, not on the one running dotnet test
+			if ( DownloadThirdParty.RestoreRuntime() != ExitCode.Success )
+				return ExitCode.Failure;
+
+			if ( !File.Exists( DotnetHost( gameDir ) ) )
+			{
+				Log.Error( $"No .NET runtime at {DotnetHost( gameDir )}: there's no {RemoteDeps.DotnetRuntime.Name} release for {NativePlatform.Current.DirectoryName}." );
+				return ExitCode.Failure;
+			}
+
 			var chosen = Projects.Where( x => (lavapipe || !x.Lavapipe) && !(skipBorealis && x.Name.StartsWith( "Borealis.", StringComparison.Ordinal )) ).ToArray();
 			var projects = chosen.Where( x => x.Path is null || Path.Exists( Path.Combine( engineDir, x.Path ) ) ).ToArray();
 
@@ -186,6 +196,9 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		}
 	}
 
+	/// <summary>The dotnet of the runtime in game/bin/dotnet, which the test hosts run on.</summary>
+	private static string DotnetHost( string gameDir ) => Path.Combine( gameDir, "bin", "dotnet", OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet" );
+
 	/// <summary>
 	/// Runs a single test project with the environment its tier expects, collecting its output and
 	/// the duration of every test.
@@ -199,8 +212,10 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		var filterFlag = filters.Length == 0 ? string.Empty : $" --filter \"{string.Join( "&", filters )}\"";
 		// MSBuild otherwise tests a solution's projects in parallel
 		var sequentialFlag = project.Sequential ? " -m:1" : string.Empty;
-		// Run settings after the --, overriding the assembly's [Parallelize]
-		var isolatedFlag = project.Isolated ? " -- MSTest.Parallelize.Workers=1" : string.Empty;
+		// Run settings after the --. The test host runs on game/bin/dotnet's dotnet rather than the one running this:
+		// given a host path, vstest starts testhost.dll with it on every platform, never testhost.exe. An isolated
+		// project also overrides the assembly's [Parallelize]
+		var runSettings = $" -- \"RunConfiguration.DotNetHostPath={DotnetHost( gameDir )}\"{(project.Isolated ? " MSTest.Parallelize.Workers=1" : string.Empty)}";
 
 		// A test hung on Lavapipe (a fence that never signals) ends its process rather than the job's time limit
 		var hangFlag = project.Lavapipe ? " --blame-hang-timeout 15m --blame-hang-dump-type none" : string.Empty;
@@ -208,7 +223,7 @@ internal partial class Test( bool noBuild = true, string filter = null, bool lav
 		// A results file too: the console counts inconclusive tests as skipped, and only the results say which they were
 		var trx = Path.Combine( engineDir, "TestResults", "sboxbuild", $"{Regex.Replace( project.DisplayName, "[^A-Za-z0-9.]+", "-" ).Trim( '-' )}.trx" );
 		if ( File.Exists( trx ) ) File.Delete( trx );
-		var testArgs = $"test \"{project.TestPath}\" --logger \"console;verbosity=normal;consoleLoggerParameters=ErrorsOnly\" --logger \"trx;LogFileName={trx}\" -c Release{noBuildFlag}{sequentialFlag}{filterFlag}{hangFlag}{isolatedFlag}";
+		var testArgs = $"test \"{project.TestPath}\" --logger \"console;verbosity=normal;consoleLoggerParameters=ErrorsOnly\" --logger \"trx;LogFileName={trx}\" -c Release{noBuildFlag}{sequentialFlag}{filterFlag}{hangFlag}{runSettings}";
 
 		var output = new List<string>();
 		var failedTests = new List<string>();

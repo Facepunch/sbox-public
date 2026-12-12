@@ -73,8 +73,12 @@ internal sealed partial class TypeLibraryScriptResolver
 			members.AddRange( type.GetMethods( BindingFlags.Public | BindingFlags.Static ).Where( method => method.Name is "OnWrappedGet" or "OnWrappedSet" ) );
 		}
 
-		// The safe shared pool returns ArrayPool<T>, whose concrete implementation is private.
-		// Allow its buffer operations without exposing the BCL shared pool or pool factories.
+		// A script's ArrayPool<T>.Shared is the runtime's pool for sandboxed code, whose concrete type is private. Allow its
+		// buffer operations, and nothing that reaches the pool trusted code rents from or makes pools (Create)
+		if ( IsClosedArrayPool( type ) )
+		{
+			members.Add( GetSandboxedPoolProperty( type ) );
+		}
 		for ( var contract = type; contract is not null; contract = contract.BaseType )
 		{
 			if ( !contract.IsGenericType || contract.GetGenericTypeDefinition() != typeof( System.Buffers.ArrayPool<> ) ) continue;

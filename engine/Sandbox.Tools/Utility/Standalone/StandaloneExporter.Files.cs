@@ -34,6 +34,74 @@ partial class StandaloneExporter
 	}
 
 	/// <summary>
+	/// The .NET runtime in bin/dotnet, which every engine build restores and every install ships.
+	/// </summary>
+	private static IEnumerable<string> GetRuntimeFiles( string engineDir )
+	{
+		var runtime = Path.Combine( engineDir, "bin", "dotnet" );
+		if ( !Directory.Exists( runtime ) )
+			throw new DirectoryNotFoundException( $"No .NET runtime at {runtime} - build the engine, which restores it" );
+
+		var missing = MissingRuntimeFiles( runtime );
+		if ( missing.Count > 0 )
+			throw new InvalidOperationException( $"The .NET runtime at {runtime} is incomplete - build the engine, which restores it. Missing: {Summarize( missing )}" );
+
+		return Directory.EnumerateFiles( runtime, "*", SearchOption.AllDirectories );
+	}
+
+	/// <summary>
+	/// The files the runtime's restore placed in <paramref name="runtime"/> that aren't there, as the marker beside it lists them
+	/// (<c>bin/.sbox-thirdparty-dotnet-runtime</c>). Without a marker, a runtime put there by hand, nothing can be checked.
+	/// </summary>
+	internal static List<string> MissingRuntimeFiles( string runtime )
+	{
+		var marker = Path.Combine( Path.GetDirectoryName( Path.TrimEndingDirectorySeparator( runtime ) ), ".sbox-thirdparty-dotnet-runtime" );
+		if ( !File.Exists( marker ) )
+			return [];
+
+		const string folder = "bin/dotnet/";
+		return File.ReadLines( marker ).Skip( 1 )
+			.Select( line => line.Trim().Replace( '\\', '/' ) )
+			.Select( line => line.IndexOf( folder, StringComparison.OrdinalIgnoreCase ) is var at and >= 0 ? line[(at + folder.Length)..] : null )
+			.Where( relative => !string.IsNullOrEmpty( relative ) && !File.Exists( Path.Combine( runtime, relative ) ) )
+			.ToList();
+	}
+
+	/// <summary>
+	/// What an export's copy of the runtime, <paramref name="target"/>, lacks of <paramref name="source"/>: files missing or of
+	/// another length. The exported executable looks for .NET in its bin/dotnet alone, so a partial copy doesn't start.
+	/// </summary>
+	internal static List<string> RuntimeCopyProblems( string source, string target )
+	{
+		var problems = new List<string>();
+		foreach ( var file in Directory.EnumerateFiles( source, "*", SearchOption.AllDirectories ) )
+		{
+			var relative = Path.GetRelativePath( source, file );
+			var copy = new FileInfo( Path.Combine( target, relative ) );
+			if ( !copy.Exists )
+				problems.Add( $"{relative} is missing" );
+			else if ( copy.Length != new FileInfo( file ).Length )
+				problems.Add( $"{relative} is {copy.Length} bytes, not {new FileInfo( file ).Length}" );
+		}
+
+		return problems;
+	}
+
+	static string Summarize( List<string> items ) => items.Count <= 5 ? string.Join( ", ", items ) : $"{string.Join( ", ", items.Take( 5 ) )} and {items.Count - 5} more";
+
+	/// <summary>
+	/// Fails the export when its bin/dotnet isn't a complete copy of the engine's runtime.
+	/// </summary>
+	private void ValidateExportedRuntime()
+	{
+		var source = Path.Combine( Environment.CurrentDirectory, "bin", "dotnet" );
+		var target = Path.Combine( _exportConfig.TargetDir, "bin", "dotnet" );
+		var problems = RuntimeCopyProblems( source, target );
+		if ( problems.Count > 0 )
+			throw new InvalidOperationException( $"The export's .NET runtime in {target} is incomplete, so the game wouldn't start: {Summarize( problems )}" );
+	}
+
+	/// <summary>
 	/// Core files that aren't compiled resources but are read at runtime.
 	/// </summary>
 	private static string[] CoreWhitelist = [

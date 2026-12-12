@@ -30,6 +30,10 @@ internal class UploadBuildArtifacts
 		"bin/linuxsteamrt64/**",
 		"bin/osxarm64/**",
 		"bin/managed/**",
+		// Windows's .NET runtime. Linux's is in bin/dotnet-linuxsteamrt64 on the ship runner and isn't packaged: the zip is run
+		// and published on Windows (steam_branch.yml pushes the win64 and content depots from it, the public sync takes bin/<platform>
+		// and the assets), and the Linux launchers in it, which look for .NET in bin/dotnet alone, don't start from it
+		"bin/dotnet/**",
 		"bin/precompile/*.dll",
 		"bin/precompile/*.sha256",
 		"bin/assettypes.txt",
@@ -161,8 +165,9 @@ internal class UploadBuildArtifacts
 	// build's files, so anything stripped above stays stripped here.
 	private static readonly string[] CompilerIncludeGlobs =
 	{
-		// PackageBuild compiles against bin/managed, ShaderCompiler runs from it
+		// PackageBuild compiles against bin/managed, ShaderCompiler runs from it, both on the .NET runtime beside it
 		"bin/managed/**",
+		"bin/dotnet/**",
 
 		// ShaderCompiler boots the engine with the resource compiler, which needs these
 		"bin/assettypes.txt",

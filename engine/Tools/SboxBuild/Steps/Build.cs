@@ -38,12 +38,17 @@ internal static class Build
 			);
 		}
 
+		// Every build, whatever it skips: managed code builds and runs against game/bin/dotnet, and a
+		// build that skips managed (a native one, the git hooks' restore) is followed by one that doesn't.
+		// A Retail managed build also compiles ReadyToRun images, with that runtime build's crossgen2 (Windows only).
+		yield return (".NET runtime", () => DownloadThirdParty.RestoreRuntime( withCompiler: config == BuildConfiguration.Retail && !skipManaged ));
+
 		yield return ("Bindings", new InteropGen( skipNative: isPublicSource ).Run);
 
 		if ( !shouldSkipNative )
 		{
 			// Public distributions skip this with the rest of the native build - they link
-			// nothing, so they need no third party binaries.
+			// nothing, so they need no other third party binaries.
 			yield return ("Dependencies", new DownloadThirdParty().Run);
 			// The legacy shader include set, which engine2 embeds rather than it shipping as files
 			yield return ("Shader packing", new ShaderProc().Run);

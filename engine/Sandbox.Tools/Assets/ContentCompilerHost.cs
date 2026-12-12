@@ -47,8 +47,10 @@ internal static class ContentCompilerHost
 		var mounted = new AggregateFileSystem();
 		content.Mount( EngineFileSystem.CoreContent );
 		mounted.Mount( EngineFileSystem.CoreContent );
+		mountedRoots.Clear();
 		foreach ( var (mod, path) in mounts )
 		{
+			mountedRoots.Add( path );
 			var folder = new LocalFileSystem( path );
 			if ( mod == "transient" ) FileSystem.Transient = folder;
 			else content.Mount( folder );
@@ -291,7 +293,9 @@ internal static class ContentCompilerHost
 	/// On the main thread, before a job starts: whether this worker may run it. One that has loaded an older one of the
 	/// outputs published since (or is loading it) never runs another, as a job would get that, and the job runs on a new
 	/// worker. A job asked for after an output was published finds it here (<see cref="Serve"/>); one already running
-	/// started before, so the build reruns it if it read it.
+	/// started before, so the build reruns it if it read it. A texture holds nothing of the resource system's, so one an
+	/// earlier job loaded isn't loaded there: it stays known by its path until a collection frees it, and it's read again
+	/// from the published file here, as a hotload reads it, rather than handed to the job as it was.
 	/// </summary>
 	static bool Admit()
 	{
@@ -302,8 +306,36 @@ internal static class ContentCompilerHost
 			published.Clear();
 		}
 		retired |= outputs.Any( IResourceCompilerSystem.HasLoadedCompiledFile );
-		return !retired;
+		if ( retired ) return false;
+
+		foreach ( var output in outputs )
+		{
+			if ( output.EndsWith( ".vtex_c", StringComparison.OrdinalIgnoreCase ) && MountedPath( output ) is { } path )
+				Texture.Hotload( GlobalContext.Current.FileMount, path );
+		}
+		return true;
 	}
+
+	/// <summary>
+	/// A file's path in the mounts (<see cref="InitializeCompilers"/>), from the innermost root it's in, or null for one
+	/// outside them.
+	/// </summary>
+	static string MountedPath( string fullPath )
+	{
+		string path = null;
+		foreach ( var root in mountedRoots )
+		{
+			var relative = System.IO.Path.GetRelativePath( root, fullPath ).Replace( '\\', '/' );
+			if ( System.IO.Path.IsPathRooted( relative ) || relative == ".." || relative.StartsWith( "../", StringComparison.Ordinal ) ) continue;
+			if ( path is null || relative.Length < path.Length ) path = relative;
+		}
+		return path;
+	}
+
+	/// <summary>
+	/// The folders of the build's roots this worker mounts.
+	/// </summary>
+	static readonly List<string> mountedRoots = [];
 
 	/// <summary>
 	/// Outputs published since the last job started (<see cref="Admit"/>).

@@ -46,6 +46,10 @@ public class AppSystem
 	{
 		InstallRenderers();
 
+		// No collection whose pause grows with the heap while the game runs. The stock collector does its gen2s in the
+		// background. On Satori this is what turns on its low latency mode: concurrent marking except in a collection asked for
+		// as blocking, and no compaction except a gen2's incremental relocation of a few regions (a few ms) or a compacting
+		// collection asked for, such as ClosedGameMemory's.
 		GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
 		try
 		{

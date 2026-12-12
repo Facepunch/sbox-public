@@ -996,6 +996,77 @@ public class ProfilerTests
 		Assert.IsTrue( total > 0 && charged >= total * 0.9, $"{charged} of {total} bytes charged to the allocating scope" );
 	}
 
+	/// <summary>
+	/// The profiler pairs its clock with the runtime's through the allocation tick of a probe array of about 120 KB, and finds
+	/// the end of a capture's events through another of 110 KB: on either collector, every allocation of 100 KB or more must
+	/// raise a tick that reports it. Satori ticked for only every other one, and samples were then charged to the wrong scope.
+	/// </summary>
+	[TestMethod]
+	public void LargeAllocationsEachRaiseATickThatReportsThem()
+	{
+		using var listener = new AllocationTicks();
+		const int Size = 123_457, Count = 4;
+		for ( int i = 0; i < Count; i++ ) GC.KeepAlive( GC.AllocateUninitializedArray<byte>( Size ) );
+
+		var timer = System.Diagnostics.Stopwatch.StartNew();
+		while ( listener.Reporting( Size ) < Count && timer.ElapsedMilliseconds < 2000 ) Thread.Sleep( 10 );
+		Assert.AreEqual( Count, listener.Reporting( Size ), "allocation ticks that report a probe-sized array" );
+	}
+
+	sealed class AllocationTicks : System.Diagnostics.Tracing.EventListener
+	{
+		readonly List<long> _sizes = new();
+
+		public int Reporting( long size ) { lock ( _sizes ) return _sizes.Count( x => x >= size && x < size + 64 ); }
+
+		protected override void OnEventSourceCreated( System.Diagnostics.Tracing.EventSource source )
+		{
+			if ( source.Name == "Microsoft-Windows-DotNETRuntime" ) EnableEvents( source, System.Diagnostics.Tracing.EventLevel.Verbose, (System.Diagnostics.Tracing.EventKeywords)0x1 );
+		}
+
+		protected override void OnEventWritten( System.Diagnostics.Tracing.EventWrittenEventArgs e )
+		{
+			if ( e.EventSource?.Name != "Microsoft-Windows-DotNETRuntime" || e.EventId != 10 ) return;
+			var index = e.PayloadNames?.IndexOf( "ObjectSize" ) ?? -1;
+			if ( index < 0 ) return;
+			lock ( _sizes ) _sizes.Add( Convert.ToInt64( e.Payload[index] ) );
+		}
+	}
+
+	/// <summary>
+	/// Suspensions become pauses of the kind of collection they belong to. A background GC's pauses, and the pause that starts a
+	/// concurrent collection's marking on Satori (after the GC is triggered, before it starts), are background pauses; a
+	/// suspension for anything else is Runtime.Suspend, even for a GC's preparation outside one.
+	/// </summary>
+	[TestMethod]
+	public void SuspensionsAreChargedToTheirCollection()
+	{
+		const int Gc = 1, GcPrep = 6, Other = 0;
+		const int Background = 3, Suspend = 4;
+		static int Kind( Action<Profiler.GcPauseTracker> events )
+		{
+			var tracker = new Profiler.GcPauseTracker();
+			events( tracker );
+			return tracker.Pauses.Single().Kind;
+		}
+
+		// The stock collector: a blocking gen1, a background gen2's first and later pauses
+		Assert.AreEqual( 1, Kind( t => { t.SuspendBegin( 10, Gc ); t.Triggered(); t.Start( 1, 0 ); t.End( 1 ); t.RestartEnd( 20 ); } ) );
+		Assert.AreEqual( Background, Kind( t => { t.SuspendBegin( 10, Gc ); t.Triggered(); t.Start( 2, 1 ); t.RestartEnd( 20 ); } ) );
+		Assert.AreEqual( Background, Kind( t => { t.SuspendBegin( 1, Gc ); t.Start( 2, 1 ); t.RestartEnd( 2 ); t.SuspendBegin( 10, GcPrep ); t.RestartEnd( 20 ); t.Pauses.RemoveAt( 0 ); } ) );
+
+		// Satori: the concurrent collection's stack marking, then its blocking phase
+		var satori = new Profiler.GcPauseTracker();
+		satori.Triggered();
+		satori.SuspendBegin( 10, GcPrep ); satori.RestartEnd( 12 );
+		satori.SuspendBegin( 30, Gc ); satori.Start( 1, 0 ); satori.End( 1 ); satori.RestartEnd( 35 );
+		CollectionAssert.AreEqual( new[] { Background, 1 }, satori.Pauses.Select( x => x.Kind ).ToArray() );
+
+		// Not a collection's: another reason, or a GC's preparation (Satori's sum of allocated bytes) with no GC under way
+		Assert.AreEqual( Suspend, Kind( t => { t.Triggered(); t.SuspendBegin( 10, Other ); t.RestartEnd( 20 ); } ) );
+		Assert.AreEqual( Suspend, Kind( t => { t.Triggered(); t.SuspendBegin( 1, Gc ); t.Start( 1, 0 ); t.End( 1 ); t.RestartEnd( 2 ); t.SuspendBegin( 10, GcPrep ); t.RestartEnd( 20 ); t.Pauses.RemoveAt( 0 ); } ) );
+	}
+
 	[TestMethod]
 	public void BinaryCaptureRejectsTruncationBadHeadersAndInvalidParents()
 	{

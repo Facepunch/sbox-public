@@ -317,6 +317,8 @@ public partial class ScriptFrameworkTests
 	[DataRow( "return new System.Net.Http.HttpClient();" )]
 	[DataRow( "System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;" )]
 	[DataRow( "return new System.IO.StreamReader(\"file.txt\");" )]
+	[DataRow( "return new System.IO.StreamReader(\"file.txt\", System.Text.Encoding.UTF8);" )]
+	[DataRow( "return new System.IO.StreamReader(new System.IO.MemoryStream()).EndOfStream;" )]
 	[DataRow( "return System.Security.Cryptography.SHA256.Create();" )]
 	[DataRow( "return System.Enum.GetUnderlyingType(typeof(System.IO.SeekOrigin));" )]
 	[DataRow( "return System.Collections.Generic.CollectionExtensions.AsReadOnly(new Dictionary<string,int>());" )]
@@ -343,16 +345,15 @@ public partial class ScriptFrameworkTests
 	}
 
 	/// <summary>
-	/// Matches the C# compiler redirect for stream-backed reader and compression constructors.
+	/// Scripts construct the real stream-backed readers and compression types, as addon code does.
 	/// </summary>
 	[TestMethod]
-	[DataRow( "new System.IO.BinaryReader(new System.IO.MemoryStream())", typeof( Sandbox.Internal.SafeBinaryReader ) )]
-	[DataRow( "new System.IO.StreamReader(new System.IO.MemoryStream())", typeof( Sandbox.Internal.SafeStreamReader ) )]
-	[DataRow( "new System.IO.Compression.GZipStream(new System.IO.MemoryStream(), System.IO.Compression.CompressionLevel.Fastest)", typeof( Sandbox.Internal.SafeGZipStream ) )]
-	[DataRow( "new System.IO.Compression.DeflateStream(new System.IO.MemoryStream(), System.IO.Compression.CompressionMode.Decompress)", typeof( Sandbox.Internal.SafeDeflateStream ) )]
-	[DataRow( "new System.IO.Compression.ZipArchive(new System.IO.MemoryStream(), System.IO.Compression.ZipArchiveMode.Create)", typeof( Sandbox.Internal.SafeZipArchive ) )]
-	[DataRow( "new System.IO.Compression.ZipArchive(new System.IO.MemoryStream(), System.IO.Compression.ZipArchiveMode.Create).CreateEntry(\"a\").Open()", typeof( Sandbox.Internal.EntryStream ) )]
-	public void ScriptsConstructSafeReaders( string expression, System.Type expected )
+	[DataRow( "new System.IO.BinaryReader(new System.IO.MemoryStream())", typeof( System.IO.BinaryReader ) )]
+	[DataRow( "new System.IO.StreamReader(new System.IO.MemoryStream())", typeof( System.IO.StreamReader ) )]
+	[DataRow( "new System.IO.Compression.GZipStream(new System.IO.MemoryStream(), System.IO.Compression.CompressionLevel.Fastest)", typeof( System.IO.Compression.GZipStream ) )]
+	[DataRow( "new System.IO.Compression.DeflateStream(new System.IO.MemoryStream(), System.IO.Compression.CompressionMode.Decompress)", typeof( System.IO.Compression.DeflateStream ) )]
+	[DataRow( "new System.IO.Compression.ZipArchive(new System.IO.MemoryStream(), System.IO.Compression.ZipArchiveMode.Create)", typeof( System.IO.Compression.ZipArchive ) )]
+	public void ScriptsConstructReaders( string expression, System.Type expected )
 	{
 		var script = Game.Scripting.CreateScript( $"return {expression};" );
 		using var reader = script.RunAndReturn<System.IDisposable>();

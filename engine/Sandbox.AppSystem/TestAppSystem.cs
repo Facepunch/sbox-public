@@ -8,6 +8,8 @@ public class TestAppSystem : AppSystem
 {
 	public override void Init()
 	{
+		// The latency mode the game sets (AppSystem.Init). Test hosts don't get the launchers' collector settings
+		// (Launcher/Shared/LaunchShared.projitems), so they collect with the runtime's defaults otherwise.
 		GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
 		var gameFolder = GameFolder();
 

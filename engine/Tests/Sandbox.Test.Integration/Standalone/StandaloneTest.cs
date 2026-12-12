@@ -71,6 +71,14 @@ public class StandaloneTest
 					Assert.IsTrue( File.Exists( Path.Combine( config.TargetDir, "bin", "managed", file ) ), $"Export is missing bin/managed/{file}" );
 				}
 
+				// The engine's .NET runtime, which the executable looks for first, all of it
+				var runtime = Path.Combine( Environment.CurrentDirectory, "bin", "dotnet" );
+				foreach ( var file in Directory.EnumerateFiles( runtime, "*", SearchOption.AllDirectories ) )
+				{
+					var relative = Path.GetRelativePath( runtime, file );
+					Assert.IsTrue( File.Exists( Path.Combine( config.TargetDir, "bin", "dotnet", relative ) ), $"Export is missing bin/dotnet/{relative}" );
+				}
+
 				Assert.AreEqual( 1, Directory.GetFiles( config.TargetDir ).Length, $"Only the executable should sit in the export root, found: {string.Join( ", ", Directory.GetFiles( config.TargetDir ).Select( Path.GetFileName ) )}" );
 
 				var assets = Path.Combine( config.TargetDir, Standalone.GamePath );
@@ -117,11 +125,18 @@ public class StandaloneTest
 					}
 				};
 
-				// forward error output so we know why it's failed
+				// The runtime it ships, not one these variables name: a player has neither
+				foreach ( var variable in process.StartInfo.Environment.Keys.Where( x => x.StartsWith( "DOTNET_ROOT", StringComparison.OrdinalIgnoreCase ) ).ToArray() )
+					process.StartInfo.Environment.Remove( variable );
+
+				// forward error output so we know why it's failed, and note the runtime it reports (SboxStandalone/Launcher.cs)
+				const string runtimeReport = "[test-standalone] runtime: ";
+				string reportedRuntime = null;
 				process.ErrorDataReceived += ( sender, e ) =>
 				{
-					if ( e.Data != null )
-						Console.Error.WriteLine( e.Data );
+					if ( e.Data == null ) return;
+					if ( e.Data.StartsWith( runtimeReport, StringComparison.Ordinal ) ) reportedRuntime ??= e.Data[runtimeReport.Length..];
+					Console.Error.WriteLine( e.Data );
 				};
 
 				bool success = process.Start();
@@ -144,6 +159,11 @@ public class StandaloneTest
 
 				int exitCode = process.ExitCode;
 				Assert.AreEqual( 0, exitCode, $"Process exited with code {exitCode}" );
+
+				// It ran on the runtime in its own bin/dotnet, which no .NET installed on the machine can stand in for
+				Assert.IsNotNull( reportedRuntime, "The exported game didn't report its .NET runtime" );
+				var exportedRuntime = Path.GetFullPath( Path.Combine( config.TargetDir, "bin", "dotnet" ) ) + Path.DirectorySeparatorChar;
+				Assert.IsTrue( Path.GetFullPath( reportedRuntime ).StartsWith( exportedRuntime, StringComparison.OrdinalIgnoreCase ), $"The exported game ran on the .NET runtime in {reportedRuntime}, not its own in {exportedRuntime}" );
 			}
 		}
 		finally

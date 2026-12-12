@@ -32,21 +32,23 @@ public class ScriptAccessRuleTests
 	}
 
 	/// <summary>
-	/// The hard-blocked Enumerable overloads can't be named directly either.
+	/// The runtime keeps Concat's and SelectMany's pooled arrays to itself and OfType's selector on elements it type
+	/// tested, so the access rules leave them open and scripts name them directly, as compiled code does.
 	/// </summary>
 	[TestMethod]
-	[DataRow( "return System.Linq.Enumerable.Concat(new byte[1], new byte[1]).Count();" )]
-	[DataRow( "return System.Linq.Enumerable.SelectMany(new List<byte[]> { new byte[1] }, x => x).Count();" )]
-	[DataRow( "return System.Linq.Enumerable.OfType<string>(new object[] { \"a\" }).Count();" )]
-	public void BlockedEnumerableMembersAreRefused( string source )
+	[DataRow( "return System.Linq.Enumerable.Concat(new byte[1], new byte[1]).Count();", 2 )]
+	[DataRow( "return System.Linq.Enumerable.SelectMany(new List<byte[]> { new byte[1] }, x => x).Count();", 1 )]
+	[DataRow( "return System.Linq.Enumerable.OfType<string>(new object[] { \"a\" }).Count();", 1 )]
+	public void RuntimeGuardedEnumerableMembersAreOpen( string source, int expected )
 	{
 		var script = Game.Scripting.CreateScript( source );
-		Assert.IsFalse( script.Run(), source );
-		Assert.IsNotNull( script.LastError );
+		var result = script.RunAndReturn<int>();
+		Assert.IsNull( script.LastError, script.LastError?.ToString() );
+		Assert.AreEqual( expected, result );
 	}
 
 	/// <summary>
-	/// Ordinary LINQ, including the redirected overloads, keeps working.
+	/// Ordinary LINQ keeps working.
 	/// </summary>
 	[TestMethod]
 	public void ScriptsUseLinq()

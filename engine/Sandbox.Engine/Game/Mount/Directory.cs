@@ -128,7 +128,23 @@ public static partial class Directory
 			return;
 		}
 
-		LoadAssembly( Assembly.Load( result.AssemblyData ), project.FileSystem );
+		LoadAssembly( LoadProjectAssembly( project.Compiler, result.AssemblyData ), project.FileSystem );
+	}
+
+	/// <summary>
+	/// Loads the mount projects compiled here, each into a context of its own. Mounts are never unloaded.
+	/// </summary>
+	static readonly Internal.LoadContext _projectContext = new();
+
+	/// <summary>
+	/// Loads a mount project's compiled code as the editor's package loader does: code that went through the access check
+	/// is package code and goes into a sandboxed context, so the runtime treats it as untrusted. A project built without
+	/// the check stays trusted.
+	/// </summary>
+	internal static Assembly LoadProjectAssembly( Compiler compiler, byte[] assemblyData )
+	{
+		var sandboxed = compiler.GetConfiguration().Whitelist;
+		return _projectContext.LoadWithEmbeds( assemblyData, unloadOldVersions: false, sandboxed: sandboxed );
 	}
 
 	/// <summary>
@@ -183,6 +199,8 @@ public static partial class Directory
 						continue;
 					}
 
+					// Trusted, like every assembly a local project ships precompiled (ActivePackage.IsUncheckedAssembly):
+					// these come with the game install, built by SboxBuild build-mount
 					LoadAssembly( Assembly.Load( bytes ), fileSystem );
 				}
 				catch ( System.Exception e )

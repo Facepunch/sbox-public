@@ -223,7 +223,8 @@ public static partial class PerformanceStats
 				return;
 
 			// Subtract any GC pause that occurred during this scope so per-system
-			// timings aren't inflated by GC.
+			// timings aren't inflated by GC. Satori's thread-local collections aren't
+			// pauses of every thread: they stay in the time of the scope that allocated.
 			if ( section.GcPauseTicksAtStart >= 0 )
 			{
 				var elapsedMs = elapsedTicks * (1_000.0 / Stopwatch.Frequency);

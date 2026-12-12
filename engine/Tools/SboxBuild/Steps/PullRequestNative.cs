@@ -18,7 +18,9 @@ internal static class PullRequestNative
 		else if ( new DownloadPublicArtifacts( nativeBinariesOnly: true ).Run() == ExitCode.Success )
 		{
 			GitHubActions.Note( "downloaded, the PR doesn't touch native code" );
-			return ExitCode.Success;
+
+			// What the build below would have restored with the native binaries
+			return DownloadThirdParty.RestoreRuntime();
 		}
 		else
 		{

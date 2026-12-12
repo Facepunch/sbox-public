@@ -196,6 +196,8 @@ public partial class TypeLibrary
 		typeof(Guid),
 		typeof(DateTime), typeof(DateTimeKind),
 		typeof(char), typeof(string),
+		// The runtime keeps it memory-safe when calls race; only the members in WhitelistedSystemMembers
+		typeof(System.Text.StringBuilder),
 		typeof(bool),
 		typeof(byte), typeof(sbyte),
 		typeof(ushort), typeof(short),
@@ -240,9 +242,6 @@ public partial class TypeLibrary
 		typeof(Sandbox.SandboxSystemExtensions),
 		typeof(MathX),
 		typeof(StringToken),
-		// Share the addon compiler's safe builder through the normal catalog and its consumer-specific filters.
-		typeof(SafeStringBuilder),
-		typeof(Sandbox.Internal.PublicArrayPool<>),
 		typeof(BaseFileSystem),
 		typeof(Logger),
 		typeof(PropertyAttribute),
@@ -368,6 +367,9 @@ public partial class TypeLibrary
 		{ typeof(System.Threading.Tasks.Task<>), new() },
 		{ typeof(System.Threading.CancellationToken), new() { ConstructorInfo.ConstructorName, "None", "IsCancellationRequested", "CanBeCanceled", "ThrowIfCancellationRequested" } },
 		{ typeof(System.Threading.CancellationTokenSource), new() { ConstructorInfo.ConstructorName, "Token", "Cancel", "Dispose", "IsCancellationRequested" } },
+		// Building and reading text. Chunk enumeration, runes and moving chunks to another builder stay out
+		{ typeof(System.Text.StringBuilder), new() { ConstructorInfo.ConstructorName, "Length", "Capacity", "MaxCapacity", "Chars", "EnsureCapacity",
+			"ToString", "CopyTo", "Clear", "Remove", "Append", "AppendLine", "AppendFormat", "AppendJoin", "Insert", "Replace" } },
 		{ typeof(Exception), new() { ConstructorInfo.ConstructorName, "Message", "InnerException", "GetBaseException" } },
 		{ typeof(AggregateException), new() { ConstructorInfo.ConstructorName, "Message", "InnerExceptions", "GetBaseException" } }
 	};

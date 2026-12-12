@@ -316,7 +316,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 			// Start collecting what the last game left, in the background: a blocking collection of the whole heap freezes
 			// every managed thread, the audio mixer included, for a third of a second. It returns at once, so the last
 			// game's finalizers run during the next load and the native releases they queue run between its frames.
-			GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: false );
+			_ = ManagedHeap.CollectFullAsync();
 		}
 	}
 

@@ -232,6 +232,32 @@ public sealed class TypeDescription : ISourceLineProvider
 	}
 
 	/// <summary>
+	/// Pointers and function pointers anywhere in a method's parameters or return type, or a property's indexer.
+	/// </summary>
+	static bool HasPointerSignature( MemberInfo member )
+	{
+		static bool IsPointerLike( Type type )
+		{
+			while ( type.HasElementType )
+			{
+				if ( type.IsPointer ) return true;
+				type = type.GetElementType();
+			}
+
+			return type.IsFunctionPointer;
+		}
+
+		return member switch
+		{
+			MethodInfo method => IsPointerLike( method.ReturnType ) || method.GetParameters().Any( p => IsPointerLike( p.ParameterType ) ),
+			MethodBase method => method.GetParameters().Any( p => IsPointerLike( p.ParameterType ) ),
+			PropertyInfo property => IsPointerLike( property.PropertyType ) || property.GetIndexParameters().Any( p => IsPointerLike( p.ParameterType ) ),
+			FieldInfo field => IsPointerLike( field.FieldType ),
+			_ => false
+		};
+	}
+
+	/// <summary>
 	/// Applies the catalog's member policy, including constructors supplied separately by consumers.
 	/// </summary>
 	internal bool ShouldExposeMember( MemberInfo member )
@@ -268,8 +294,8 @@ public sealed class TypeDescription : ISourceLineProvider
 			if ( methodInfo.IsSpecialName && MethodDescription.ClassifyOperator( methodInfo ) == OperatorKind.None ) return false;
 			if ( methodInfo.Name == "GetType" && methodInfo.DeclaringType == typeof( object ) ) return false;
 
-			// The safe builder's string conversions are part of its API, including the substring overload.
-			if ( methodInfo.Name == "ToString" && methodInfo.DeclaringType != typeof( SafeStringBuilder ) && !IsPrimitiveToString( methodInfo ) )
+			// A builder's string conversions are part of its API, including the substring overload.
+			if ( methodInfo.Name == "ToString" && methodInfo.DeclaringType != typeof( System.Text.StringBuilder ) && !IsPrimitiveToString( methodInfo ) )
 			{
 				return false;
 			}
@@ -318,6 +344,13 @@ public sealed class TypeDescription : ISourceLineProvider
 		// If we're not a Sandbox.* assembly, we're either something like System.* or SkiaSharp.* etc.
 		// Only intrinsic types are allowed from these.
 		if ( isSystemType && !TypeLibrary.ShouldExposePublicSystemMember( member ) )
+		{
+			return false;
+		}
+
+		// MethodDescription.Invoke goes through reflection, which takes an IntPtr for a pointer parameter,
+		// so a framework member such as StringBuilder.Append( char*, int ) would read any address
+		if ( isSystemType && HasPointerSignature( member ) )
 		{
 			return false;
 		}

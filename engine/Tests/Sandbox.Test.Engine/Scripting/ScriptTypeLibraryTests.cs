@@ -58,6 +58,8 @@ public class ScriptTypeLibraryTests
 	// Breen currently needs explicit type arguments when a generic type is inferred from a lambda's return value.
 	[DataRow( "var values = new List<int> { 3, 1, 2 }; return values.OrderBy<int, int>(x => x).FirstOrDefault();", 1 )]
 	[DataRow( "return Enumerable.Range(1, 3).Sum();", 6 )]
+	// The runtime's OfType().Select() over an object[] hands the selector only an element the type test passed
+	[DataRow( "var values = new object[] { \"a\", 1, \"bc\" }; return values.OfType<string>().Select<string, int>(x => x.Length).LastOrDefault();", 2 )]
 	[DataRow( "return glyphSize.ToPixels();", 32 )]
 	[DataRow( "return \"123\".ToInt();", 123 )]
 	public void ScriptsCanCallExtensionMethods( string source, int expected )

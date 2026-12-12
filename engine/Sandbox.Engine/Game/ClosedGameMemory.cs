@@ -7,6 +7,9 @@
 /// collections a few seconds apart from 10 seconds after the close, until what's live stops shrinking, turn what the game
 /// left into free regions the collector gives back over the next seconds, without stopping the threads for more than a
 /// few milliseconds. It doesn't compact: that stops every thread while it moves what the menu keeps live, a frozen frame.
+/// On Satori a background collection is a concurrent gen2. In the low latency mode the app systems set it doesn't compact
+/// either, apart from what its incremental relocation moves within a few milliseconds, and its trimmer gives free regions
+/// back at its own pace (<see cref="ManagedHeap"/>).
 /// </summary>
 internal static class ClosedGameMemory
 {
@@ -47,22 +50,45 @@ internal static class ClosedGameMemory
 	{
 		await Task.Delay( TimeSpan.FromSeconds( Seconds ) );
 		var lastLive = long.MaxValue;
+		long fullBefore = -1;
 		for ( int step = 0; step < Steps; step++ )
 		{
 			if ( close != closes || !Game.IsMainMenuVisible || LoadingScreen.IsVisible ) return;
-			var info = GC.GetGCMemoryInfo( GCKind.Background );
-			var live = info.HeapSizeBytes - info.FragmentedBytes;
-			if ( step > 0 && live > lastLive - Threshold / 4 ) break;
-			lastLive = live;
-			BorealisVulkanRenderBackend.Breadcrumb( "background collection after a close, live MiB:", live >> 20 );
-			GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: false );
+
+			// On Satori what's live is judged only after the last step's collection ran: a request made while another collection is
+			// under way comes to nothing there, and then it's made again
+			if ( !ManagedHeap.IsSatori || fullBefore < 0 || ManagedHeap.FullCollectionRan( fullBefore ) )
+			{
+				var live = Live( GC.GetGCMemoryInfo( GCKind.Background ) );
+				if ( StoppedShrinking( lastLive, live ) ) break;
+				lastLive = live;
+				BorealisVulkanRenderBackend.Breadcrumb( "background collection after a close, live MiB:", live >> 20 );
+			}
+
+			fullBefore = ManagedHeap.RequestFullCollection();
 			NativeHeap.TrimLater();
 			await Task.Delay( TimeSpan.FromSeconds( StepSeconds ) );
 		}
 	}
 
-	/// <summary>Committed bytes not live, as of the last collection: free regions and the free space between objects.</summary>
-	internal static long Unused( GCMemoryInfo info ) => info.TotalCommittedBytes - (info.HeapSizeBytes - info.FragmentedBytes);
+	/// <summary>
+	/// Whether what's live (<paramref name="live"/>) is no longer a quarter of <see cref="Threshold"/> under what it was at the
+	/// last step (<paramref name="lastLive"/>, <see cref="long.MaxValue"/> before the first).
+	/// </summary>
+	internal static bool StoppedShrinking( long lastLive, long live ) => lastLive != long.MaxValue && live > lastLive - Threshold / 4;
+
+	/// <summary>
+	/// Bytes live after the last collection. The stock collector's heap size includes the free space between objects; Satori's
+	/// is what's live and reads no fragmentation. <see cref="GCKind.Background"/> is the stock collector's last background
+	/// collection, the kind <see cref="ReturnLater"/> starts; Satori's heap size doesn't depend on the kind.
+	/// </summary>
+	internal static long Live( GCMemoryInfo info ) => info.HeapSizeBytes - info.FragmentedBytes;
+
+	/// <summary>
+	/// Committed bytes not live, as of the last collection: free regions and the free space between objects. On Satori that
+	/// includes the free memory its trimmer keeps for the collections to come.
+	/// </summary>
+	internal static long Unused( GCMemoryInfo info ) => info.TotalCommittedBytes - Live( info );
 
 	/// <summary>
 	/// Collect aggressively if the heap keeps at least <paramref name="threshold"/> bytes committed that aren't live, so the
@@ -124,7 +150,7 @@ internal static class ClosedGameMemory
 		if ( load != loads || !scene.IsValid ) return;
 
 		if ( CompactsAfterLoad( Application.IsEditor ) ) Return( "a scene's load" );
-		else GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: false );
+		else _ = ManagedHeap.CollectFullAsync();
 		NativeHeap.TrimLater();
 		_ = SettleAfterLoad( load, new WeakReference<Scene>( scene ) );
 	}
@@ -153,11 +179,15 @@ internal static class ClosedGameMemory
 		await Task.Delay( TimeSpan.FromSeconds( SettleSeconds ) );
 		if ( !IsCurrentLoad() ) return;
 
-		GC.Collect( GC.MaxGeneration, GCCollectionMode.Forced, blocking: false );
+		var collected = ManagedHeap.CollectFullAsync();
 		NativeHeap.TrimLater();
 		if ( !SettleCompacts ) return;
 
+		// Satori's committed bytes are current, but what's live is the last finished collection's: judged while the full
+		// collection still runs, what was allocated since it counts as unused, and a compaction would stop every thread to give
+		// back little. So it's judged once that collection has finished
 		await Task.Delay( TimeSpan.FromSeconds( StepSeconds ) );
+		if ( !await collected ) return;
 		if ( !IsCurrentLoad() || Game.IsPlaying ) return;
 
 		Return( "the minute after a scene's load" );

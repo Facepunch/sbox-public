@@ -13,14 +13,15 @@ public partial class ScriptLoadingTests
 			public void Clear() { }
 			public bool Contains(byte item) => items.Contains(item);
 			public bool Remove(byte item) => false;
-			public void CopyTo(byte[] array, int index) { throw new InvalidOperationException("CopyTo was handed an array"); }
+			// Every result here holds two items: an array any larger came from the shared pool
+			public void CopyTo(byte[] array, int index) { if (array.Length > 2) throw new InvalidOperationException("CopyTo was handed a pooled array"); for (int i = 0; i < items.Count; i++) array[index + i] = items[i]; }
 			public IEnumerator<byte> GetEnumerator() => items.GetEnumerator();
 			System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => items.GetEnumerator();
 		}
 		""";
 
 	/// <summary>
-	/// LINQ fills arrays rented from the shared pool through ICollection.CopyTo. Scripts get the enumerating overloads compiled code is redirected to.
+	/// On a stock runtime LINQ fills arrays rented from the shared pool through ICollection.CopyTo. The runtime hands a script collection's CopyTo only an array of its own.
 	/// </summary>
 	[TestMethod]
 	[DataRow( "return new Bag((byte)1).Concat(new Bag((byte)2)).ToArray();" )]

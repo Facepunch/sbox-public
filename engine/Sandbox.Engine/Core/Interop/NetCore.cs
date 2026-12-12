@@ -36,6 +36,8 @@
 	/// </summary>
 	internal static void InitializeInterop( string gameFolder )
 	{
+		LogRuntime();
+
 		// make sure currentdir to the game folder. This is just to setr a baseline for the rest
 		// of the managed system to work with - since they can all assume CurrentDirectory is
 		// where you would expect it to be instead of in the fucking bin folder.
@@ -62,5 +64,26 @@
 		var exeName = OperatingSystem.IsWindows() ? "sbox.exe" : "sbox";
 		NativeEngine.EngineGlobal.Plat_SetModuleFilename( System.IO.Path.Combine( gameFolder, exeName ) );
 		NativeEngine.EngineGlobal.Plat_SetCurrentDirectory( $"{gameFolder}" );
+	}
+
+	static bool runtimeLogged;
+
+	/// <summary>
+	/// Which .NET the process runs on: its version, CoreLib's informational version (which carries the runtime's commit),
+	/// the folder CoreLib came from, and its garbage collector (<see cref="Sandbox.ManagedHeap.Collector"/>) with the latency
+	/// mode and, on Satori, the settings something set as the collector read them (<see cref="Sandbox.ManagedHeap.SatoriSettings"/>).
+	/// The launchers take a runtime staged in game/bin/dotnet over the installed one.
+	/// </summary>
+	static void LogRuntime()
+	{
+		if ( runtimeLogged ) return;
+		runtimeLogged = true;
+
+		var coreLib = typeof( object ).Assembly;
+		var version = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>( coreLib )?.InformationalVersion ?? "unknown";
+		var folder = System.IO.Path.GetDirectoryName( coreLib.Location );
+		var settings = Sandbox.ManagedHeap.SatoriSettings();
+		var gc = $"{Sandbox.ManagedHeap.Collector} ({System.Runtime.GCSettings.LatencyMode}{(settings.Length > 0 ? $"; {settings}" : "")})";
+		new Logger( "Runtime" ).Info( $"{System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}, CoreLib {version}, from {folder}, GC {gc}" );
 	}
 }

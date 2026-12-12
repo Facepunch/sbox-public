@@ -91,6 +91,8 @@ public partial class StandaloneExporter
 		Logger.Info( $"Copying files.." );
 		await CopyAllFiles();
 
+		ValidateExportedRuntime();
+
 		Logger.Info( $"Export complete!" );
 	}
 
@@ -207,6 +209,13 @@ public partial class StandaloneExporter
 
 			// Fetch all the DLLs we need to run the engine
 			QueueFrom( GetDllFiles( engineDir ) );
+
+			// And the .NET runtime they run on, which the executable looks for in bin/dotnet before an installed one: the
+			// engine's own build, with its licence and notices
+			foreach ( var file in GetRuntimeFiles( engineDir ) )
+			{
+				QueueCopy( file, Path.Combine( baseDir, Path.GetRelativePath( engineDir, file ) ), BuildStep.CopyRuntime );
+			}
 		}
 
 		//
