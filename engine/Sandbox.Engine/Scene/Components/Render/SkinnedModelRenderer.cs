@@ -449,10 +449,9 @@ public sealed partial class SkinnedModelRenderer : ModelRenderer, Component.Exec
 			if ( !_mergeCovered || HasProceduralBones() )
 				return false;
 
-			// No animgraph on the scene model, from the model or set on it
+			// GetAnimGraph returns a new native strong handle, even for models without a graph.
 			var sceneModel = SceneModel;
-			var legacyGraph = sceneModel.animNative.GetAnimGraph();
-			return (legacyGraph.IsNull || !legacyGraph.IsStrongHandleValid()) && sceneModel.animGraph2Native.IsNull;
+			return !sceneModel.HasLegacyAnimationGraph && sceneModel.animGraph2Native.IsNull;
 		}
 	}
 

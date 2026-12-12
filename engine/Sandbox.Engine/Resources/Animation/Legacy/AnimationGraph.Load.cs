@@ -30,8 +30,14 @@ public partial class AnimationGraph
 	/// </summary>
 	internal static AnimationGraph FromNative( HAnimationGraph native, string name = null )
 	{
-		if ( native.IsNull || !native.IsStrongHandleValid() )
+		if ( native.IsNull )
 			return null;
+
+		if ( !native.IsStrongHandleValid() )
+		{
+			native.DestroyStrongHandle();
+			return null;
+		}
 
 		var instanceId = native.GetBindingPtr().ToInt64();
 		if ( NativeResourceCache.TryGetValue<AnimationGraph>( instanceId, out var animgraph ) )
