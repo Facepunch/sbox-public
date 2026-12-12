@@ -157,6 +157,8 @@ internal sealed partial class BackendContext : GpuContext
 
 	public override bool TwoSided { get; set; }
 
+	public override bool Mirrored { get; set; }
+
 	public override GpuBuffer<uint> InstanceIds { get; set; }
 
 	public override OcclusionCuller Occlusion { get; set; }
@@ -230,6 +232,7 @@ internal sealed partial class BackendContext : GpuContext
 		ToolsPass = ToolsPass.None;
 		DepthDrawnFirst = false;
 		TwoSided = false;
+		Mirrored = false;
 		SetObjectAttributes( null );
 		recording.BindVersion = -1;
 		recording.Active = this;
@@ -1131,6 +1134,7 @@ internal sealed partial class BackendContext : GpuContext
 		ToolsPass = ToolsPass.None;
 		DepthDrawnFirst = false;
 		TwoSided = false;
+		Mirrored = false;
 	}
 
 	public override void SetConstants<T>( StringToken name, in T value ) => attributes.SetData( name, value );

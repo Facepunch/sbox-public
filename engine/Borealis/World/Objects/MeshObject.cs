@@ -229,6 +229,27 @@ public sealed class MeshObject : RenderObject
 	}
 
 	/// <summary>
+	/// Its scale reverses its winding, so it draws with the opposite front face.
+	/// </summary>
+	public bool Mirrored
+	{
+		get;
+		private set
+		{
+			if ( field == value ) return;
+			field = value;
+			DrawChanged();
+			ShadowChanged();
+		}
+	}
+
+	private protected override void TransformChanged()
+	{
+		var scale = Transform.Scale;
+		Mirrored = scale.x < 0 ^ scale.y < 0 ^ scale.z < 0;
+	}
+
+	/// <summary>
 	/// Enable opaque draws in colour, prepass and shadows (<c>SCENEOBJECTFLAG_IS_OPAQUE</c>).
 	/// </summary>
 	public bool DrawsOpaque
