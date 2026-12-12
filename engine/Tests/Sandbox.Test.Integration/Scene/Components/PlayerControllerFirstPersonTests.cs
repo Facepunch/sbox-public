@@ -189,4 +189,62 @@ public partial class PlayerControllerTest
 		Assert.AreEqual( ModelRenderer.ShadowRenderType.On, body.RenderType );
 		Assert.AreEqual( 0, ShadowCopiesOf( scene, body ).Count, "No shadow copies without first person shadows" );
 	}
+
+	public sealed class GameCameraOffsetMoveMode : Sandbox.Movement.MoveMode
+	{
+		public int Calls;
+
+		public override int Score( PlayerController controller ) => 1000;
+
+		public override void ModifyCamera( ref CameraView view )
+		{
+			Calls++;
+			view.Position += Vector3.Up * 10;
+		}
+	}
+
+	/// <summary>
+	/// Issue #10273: with the built-in camera feature off, the active move mode still reshapes the game's own
+	/// main camera through the real camera pipeline, without the controller writing the base view or the
+	/// camera component, and secondary cameras are left untouched.
+	/// </summary>
+	[TestMethod]
+	public void MoveModeModifiesGameCameraWithoutBuiltInCameraControls()
+	{
+		var scene = new Scene();
+		using var sceneScope = scene.Push();
+
+		var cameraGo = scene.CreateObject();
+		cameraGo.WorldPosition = new Vector3( 1, 2, 3 );
+		var camera = cameraGo.Components.Create<CameraComponent>();
+		camera.FieldOfView = 70;
+
+		var other = scene.CreateObject().Components.Create<CameraComponent>();
+		other.IsMainCamera = false;
+		other.FieldOfView = 70;
+		scene.UpdateMainCamera();
+		Assert.AreSame( camera, scene.Camera );
+		Assert.AreNotSame( other, scene.Camera );
+
+		var pc = CreatePlayer( scene, Vector3.Up * 100 );
+		pc.UseCameraControls = false;
+		var mode = pc.GameObject.Components.Create<GameCameraOffsetMoveMode>();
+		mode.Controller = pc; // codegen-free test type: wire the [RequireComponent] by hand
+		using ( Time.Scope( 0, 0.02f ) )
+			SimulateControllerPhysics( scene, pc, 0.02f );
+		Assert.AreSame( mode, pc.Mode );
+
+		mode.Calls = 0;
+		scene.GameTick();
+
+		Assert.AreSame( mode, pc.Mode );
+		Assert.AreEqual( 1, mode.Calls, "The mode reshapes the main camera once per tick without the camera feature" );
+		Assert.AreEqual( new Vector3( 1, 2, 13 ), camera.View.Position );
+		Assert.AreEqual( 70f, camera.View.FieldOfView, 0.001f, "The game's own view is otherwise untouched" );
+		Assert.AreEqual( new Vector3( 1, 2, 3 ), camera.WorldPosition, "The controller doesn't write the camera component" );
+		Assert.AreEqual( 70f, camera.FieldOfView, 0.001f );
+
+		Assert.AreEqual( Vector3.Zero, other.View.Position, "Secondary cameras aren't reshaped" );
+		Assert.AreEqual( 70f, other.View.FieldOfView, 0.001f );
+	}
 }

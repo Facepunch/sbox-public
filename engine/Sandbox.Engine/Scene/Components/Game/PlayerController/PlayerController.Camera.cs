@@ -78,10 +78,17 @@ public sealed partial class PlayerController : ICameraModifier
 	/// </summary>
 	void ICameraModifier.ModifyCamera( CameraComponent cam, ref CameraView view )
 	{
-		if ( !UseCameraControls || IsProxy ) return;
+		if ( IsProxy ) return;
 		if ( Scene.Camera != cam ) return;
 
 		UpdateEyeTransform();
+
+		// Without the built-in camera the game owns the base view, but the active move mode still reshapes it.
+		if ( !UseCameraControls )
+		{
+			Mode?.ModifyCamera( ref view );
+			return;
+		}
 
 		var rot = EyeTransform.Rotation;
 		var eyePosition = EyeTransform.Position;
