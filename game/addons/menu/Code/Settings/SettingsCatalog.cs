@@ -617,12 +617,68 @@ public class SettingsCatalog
 				new( "#menu.settings.quality", DlssQuality.Quality ),
 				new( "#menu.settings.balanced", DlssQuality.Balanced ),
 				new( "#menu.settings.performance", DlssQuality.Performance ),
-				new( "#menu.settings.ultra_performance", DlssQuality.UltraPerformance )
+				new( "#menu.settings.ultra_performance", DlssQuality.UltraPerformance ),
+				new( "#menu.settings.custom", DlssQuality.Custom )
 			],
 			IsVisible = () => StagedUpscaler == UpscalerMode.DLSS && RenderSettings.IsUpscalerModeSupported( UpscalerMode.DLSS ),
 			AppliesRenderSettings = true,
 			Read = () => Render.DlssQuality,
 			Write = value => Render.DlssQuality = ToEnum<DlssQuality>( value )
+		} );
+
+		Items.Add( new SettingItem
+		{
+			Id = "gfx.dlss_scale",
+			Category = "graphics",
+			Section = "#menu.settings.quality",
+			Title = "#menu.settings.dlss_render_scale",
+			Description = "#menu.settings.gfx.dlss_scale.description",
+			Kind = SettingKind.Slider,
+			Min = 33,
+			Max = 100,
+			NumberFormat = "0'%'",
+			IsVisible = () => StagedUpscaler == UpscalerMode.DLSS && StagedDlssQuality == DlssQuality.Custom && RenderSettings.IsUpscalerModeSupported( UpscalerMode.DLSS ),
+			AppliesRenderSettings = true,
+			Read = () => (int)MathF.Round( Render.DlssRenderScale * 100f ),
+			Write = value => Render.DlssRenderScale = ToFloat( value ) / 100f
+		} );
+
+		Items.Add( new SettingItem
+		{
+			Id = "gfx.dlss_sharpness",
+			Category = "graphics",
+			Section = "#menu.settings.quality",
+			Title = "#menu.settings.sharpness",
+			Description = "#menu.settings.gfx.dlss_sharpness.description",
+			Kind = SettingKind.Slider,
+			Max = 100,
+			NumberFormat = "0'%'",
+			IsVisible = () => StagedUpscaler == UpscalerMode.DLSS && RenderSettings.IsDlssSharpeningSupported,
+			AppliesRenderSettings = true,
+			Read = () => (int)MathF.Round( Render.DlssSharpness * 100f ),
+			Write = value => Render.DlssSharpness = ToFloat( value ) / 100f
+		} );
+
+		Items.Add( new SettingItem
+		{
+			Id = "gfx.dlss_preset",
+			Category = "graphics",
+			Section = "#menu.settings.quality",
+			Title = "#menu.settings.dlss_preset",
+			Description = "#menu.settings.gfx.dlss_preset.description",
+			Kind = SettingKind.Dropdown,
+			Options =
+			[
+				new( "#menu.settings.dlss_preset_default", DlssPreset.Default ),
+				new( "#menu.settings.dlss_preset_k", DlssPreset.K ),
+				new( "#menu.settings.dlss_preset_j", DlssPreset.J ),
+				new( "#menu.settings.dlss_preset_m", DlssPreset.M ),
+				new( "#menu.settings.dlss_preset_l", DlssPreset.L )
+			],
+			IsVisible = () => StagedUpscaler == UpscalerMode.DLSS && RenderSettings.IsDlssPresetSupported,
+			AppliesRenderSettings = true,
+			Read = () => Render.DlssPreset,
+			Write = value => Render.DlssPreset = ToEnum<DlssPreset>( value )
 		} );
 
 		Items.Add( new SettingItem
@@ -719,6 +775,9 @@ public class SettingsCatalog
 
 	/// <summary>The selected upscaler, which the rows below it follow.</summary>
 	UpscalerMode StagedUpscaler => Enum.TryParse<UpscalerMode>( Find( "gfx.upscaler" )?.Value?.ToString(), out var mode ) ? mode : UpscalerMode.Off;
+
+	/// <summary>The selected DLSS quality, which the custom render scale follows.</summary>
+	DlssQuality StagedDlssQuality => Find( "gfx.dlss_quality" )?.As<DlssQuality>() ?? DlssQuality.Performance;
 
 	/// <summary>FSR3 and DLSS do their own anti-aliasing.</summary>
 	bool StagedTemporalUpscaler => StagedUpscaler is UpscalerMode.FSR3 or UpscalerMode.DLSS;
