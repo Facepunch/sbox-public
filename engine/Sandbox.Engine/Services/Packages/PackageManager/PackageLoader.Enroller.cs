@@ -25,6 +25,8 @@ internal sealed partial class PackageLoader : IDisposable
 		/// </summary>
 		private HashSet<LoadedAssembly> loaded = new HashSet<LoadedAssembly>();
 
+		private HashSet<string> enrolledPackages = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+
 		internal Enroller( PackageLoader loader, string name )
 		{
 			this.packageLoader = loader;
@@ -57,6 +59,7 @@ internal sealed partial class PackageLoader : IDisposable
 
 			packageLoader = null;
 			loaded = null;
+			enrolledPackages = null;
 		}
 
 		/// <summary>
@@ -69,9 +72,28 @@ internal sealed partial class PackageLoader : IDisposable
 			packageLoader.LoadPackage( packageName, true );
 			if ( !enrollAssemblies ) return;
 
+			enrolledPackages.Add( packageName );
+
 			foreach ( var assembly in packageLoader.GetLoadedAssemblies( packageName ) )
 			{
 				Add( assembly );
+			}
+		}
+
+		/// <summary>
+		/// Enroll first-version assemblies from packages loaded before their code compiled.
+		/// </summary>
+		internal void EnrollLoadedPackages()
+		{
+			foreach ( var packageName in enrolledPackages.ToArray() )
+			{
+				foreach ( var assembly in packageLoader.GetLoadedAssemblies( packageName ) )
+				{
+					if ( assembly.IsFirstVersion )
+					{
+						Add( assembly );
+					}
+				}
 			}
 		}
 
