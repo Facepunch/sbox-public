@@ -105,6 +105,44 @@ public sealed partial class SceneModel
 	}
 
 	/// <summary>
+	/// Native rebuilds an instance in place when its model reloads, and the rebuilt instance poses every bone in one spot
+	/// (re-running <see cref="AnimationInstanceModelChanged"/> on it doesn't help). A new instance on the reloaded model
+	/// poses right, so the model gets one, with the settings of the old.
+	/// </summary>
+	void AnimationInstanceModelReloaded()
+	{
+		if ( !animNative.HasInstance || Model is not { } model ) return;
+
+		// shortcut: flex overrides, physics bones and sequence looping/blending aren't readable back, so they reset; carry them if a reload during play needs them
+		var old = animNative.Instance;
+		var useAnimGraph = old.GetShouldUseAnimGraph();
+		var playbackRate = old.GetPlaybackRate();
+		var lowDetail = old.IsLowDetailAnimation();
+		var sequence = old.GetSequence();
+		var sequenceCycle = old.GetSequenceCycle();
+		old.Destroy();
+
+		CreateAnimationInstance( model, Transform );
+		RegisterLegacyAnimationCallback();
+
+		var instance = animNative.Instance;
+		if ( _legacyAnimationGraph is not null ) instance.SetAnimGraph( _legacyAnimationGraph.native );
+		if ( _graphDefinition is not null ) instance.SetAnimGraph2( _graphDefinition.native );
+		instance.SetShouldUseAnimGraph( useAnimGraph );
+		instance.SetPlaybackRate( playbackRate );
+		instance.SetLowDetailAnimation( lowDetail );
+		instance.InitAnimation();
+
+		if ( !string.IsNullOrEmpty( sequence ) )
+		{
+			instance.SetSequence( sequence );
+			instance.SetSequenceCycle( sequenceCycle );
+		}
+
+		PoseChanged();
+	}
+
+	/// <summary>
 	/// The instance's pose changed: its bounds follow it.
 	/// </summary>
 	unsafe void PoseChanged()
