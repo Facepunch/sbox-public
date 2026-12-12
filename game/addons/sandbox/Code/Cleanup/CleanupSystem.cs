@@ -93,7 +93,7 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 	async Task ISceneLoadingEvents.OnLoad( Scene scene, SceneLoadOptions options, LoadingContext context )
 	{
 		// Not the editor's own scene. Not Game.IsPlaying either - a game only sets that once its startup scene's loaded
-		if ( scene.IsEditor ) return;
+		if ( scene.IsEditor || Game.IsOnMenu ) return;
 
 		// Wait for the scene's objects, and any map it loads, so they're all part of the baseline
 		if ( !await WaitForMaps() ) return;
@@ -120,7 +120,7 @@ internal sealed class CleanupSystem : GameObjectSystem<CleanupSystem>, ISceneLoa
 	void ISceneStartup.OnClientInitialize()
 	{
 		// After the scene's loading has finished, maps and all
-		if ( Networking.IsHost ) return;
+		if ( Networking.IsHost || Game.IsOnMenu ) return;
 
 		CaptureBaseline( false );
 	}

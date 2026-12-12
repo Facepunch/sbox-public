@@ -44,6 +44,7 @@
       "Gamepad": true
     },
     "LaunchMode": "Launcher",
+    "MenuScene": "scenes/menu.scene",
     "StartupScene": "scenes/sandbox.scene",
     "SystemScene": "scenes/system.scene",
     "RecommendedMinPlayers": 1,

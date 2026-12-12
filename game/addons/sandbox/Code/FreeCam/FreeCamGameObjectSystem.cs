@@ -83,6 +83,9 @@ internal sealed class FreeCamGameObjectSystem : GameObjectSystem<FreeCamGameObje
 
 	void ISceneStage.End()
 	{
+		if ( Game.IsOnMenu )
+			return;
+
 		if ( IsActive )
 		{
 			Input.Suppressed = false;
