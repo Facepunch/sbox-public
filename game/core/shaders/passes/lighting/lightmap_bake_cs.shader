@@ -22,7 +22,7 @@ struct Luxel
 	float3 Normal;
 	uint Open;		// Which quarters of it it can be lit from, a bit each: across in the first bit, down in the second
 	float3 Du;		// A luxel across the surface
-	float Unused2;
+	float Thin;		// 1 for a chart under a luxel across, lit from one line over it
 	float3 Dv;		// And a luxel down it
 	float Unused3;
 };
@@ -499,7 +499,14 @@ void TakeFromBeside( uint nThread, bool bInside, inout float3 vGlow, inout float
 
 	// Lit from elsewhere in the luxel each pass, in the quarters of it Prepare found open
 	const float2 vJitter = ( Spread( nLuxel, nState ) - 0.5 ) * ( 2 );
-	if ( ( luxel.Open >> ( ( vJitter.x < 0.0 ? 1u : 0u ) | ( vJitter.y < 0.0 ? 2u : 0u ) ) ) & 1u )
+
+	if ( luxel.Thin > 0.5 )
+	{
+		// A chart thinner than a luxel is a plank with others lying over its edges, and its one luxel stands for all of it. A ray from the surface
+		// itself would start under them and bake the whole plank in shadow, so it starts above them: what stands over the roof still shadows it
+		vOrigin += luxel.Normal * g_flLuxelSize * 0.4;
+	}
+	else if ( ( luxel.Open >> ( ( vJitter.x < 0.0 ? 1u : 0u ) | ( vJitter.y < 0.0 ? 2u : 0u ) ) ) & 1u )
 		vOrigin += luxel.Du * vJitter.x + luxel.Dv * vJitter.y;
 
 	const uint nIndices = OutIndices[nLuxel];

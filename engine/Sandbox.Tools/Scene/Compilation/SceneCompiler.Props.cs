@@ -19,7 +19,7 @@ partial class SceneCompiler
 		var lightmap = renderer.Lightmap;
 
 		var draws = lightmap is not null
-			? LightmapGeometry.Unwrap( model, renderer.BodyGroups, lod, renderer.WorldScale, lightmap.LuxelSize )
+			? LightmapGeometry.Unwrap( model, renderer.BodyGroups, lod, renderer.WorldScale, lightmap.LuxelSize, lightmap.Layout )
 			: LightmapGeometry.Read( model, renderer.BodyGroups, lod );
 
 		if ( draws is not { Length: > 0 } )
