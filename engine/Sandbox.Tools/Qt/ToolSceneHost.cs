@@ -388,6 +388,7 @@ internal static unsafe class ToolSceneHost
 			{
 				// Take the material whatever happens: native made a strong handle for us
 				var material = mesh is null || mesh->Material == IntPtr.Zero ? null : Material.FromNative( mesh->Material );
+				TrackMaterial( material );
 				MeshCalls++;
 				if ( mesh is null ) MeshesCleared++;
 				if ( !ToolMeshes.Set( handle, mesh is null ? null : ToolMeshes.Read( mesh, material ) ) ) MeshesMissed++;
@@ -462,9 +463,13 @@ internal static unsafe class ToolSceneHost
 			{
 				// Take every material native made a strong handle for, whatever happens
 				var wholeMaterial = whole == IntPtr.Zero ? null : Material.FromNative( whole );
+				TrackMaterial( wholeMaterial );
 				var byIndex = new Material[Math.Max( count, 0 )];
 				for ( int i = 0; i < byIndex.Length; i++ )
+				{
 					byIndex[i] = overrides[i] == IntPtr.Zero ? null : Material.FromNative( overrides[i] );
+					TrackMaterial( byIndex[i] );
+				}
 
 				ToolModels.SetMaterials( handle, wholeMaterial, byIndex );
 			}
@@ -640,6 +645,7 @@ internal static unsafe class ToolSceneHost
 			{
 				// Take the material whatever happens: native made a strong handle for us
 				var material = sky is null || sky->Material == IntPtr.Zero ? null : Material.FromNative( sky->Material );
+				TrackMaterial( material );
 				var sceneWorld = Sandbox.HandleIndex.Get<SceneWorld>( world );
 				if ( sceneWorld is null || sky is null ) return 0;
 
@@ -661,6 +667,7 @@ internal static unsafe class ToolSceneHost
 			lock ( Gate )
 			{
 				var material = sky is null || sky->Material == IntPtr.Zero ? null : Material.FromNative( sky->Material );
+				TrackMaterial( material );
 				if ( sky is not null ) ToolLighting.SetSky( handle, *sky, material );
 			}
 		}
@@ -683,6 +690,59 @@ internal static unsafe class ToolSceneHost
 		catch ( Exception e )
 		{
 			Log.Warning( e, $"Tool scene lighting: {e.Message}" );
+		}
+	}
+
+	// The file materials native tools gave their objects (meshes', models', skies'), weakly: native's tools change their
+	// values in place (the material editor's edits), which the device's copies follow (FollowMaterials)
+	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Material, object> trackedMaterials = new();
+	static readonly List<WeakReference<Material>> followedMaterials = new();
+	static readonly Material[] following = new Material[MaterialsFollowedPerFrame];
+	static int nextFollowed;
+	static ulong followedFrame;
+
+	/// <summary>How many of them follow native each frame: a preview's every frame, a map's in turn.</summary>
+	const int MaterialsFollowedPerFrame = 8;
+
+	static void TrackMaterial( Material material )
+	{
+		if ( material is null || string.IsNullOrEmpty( material.FilePath ) ) return;
+		lock ( followedMaterials )
+		{
+			if ( trackedMaterials.TryGetValue( material, out _ ) ) return;
+			trackedMaterials.Add( material, null );
+			followedMaterials.Add( new WeakReference<Material>( material ) );
+		}
+	}
+
+	/// <summary>
+	/// Once a frame, as a view draws: the device's copies of the materials native tools draw take the values their tools
+	/// set on them in place (<see cref="Material.FollowNativeValues"/>), a few each frame. Main thread.
+	/// </summary>
+	internal static void FollowMaterials()
+	{
+		if ( followedFrame == Sandbox.Application.FrameCount || Material.FollowNativeValues is not { } follow ) return;
+		followedFrame = Sandbox.Application.FrameCount;
+
+		var count = 0;
+		lock ( followedMaterials )
+		{
+			for ( int i = Math.Min( MaterialsFollowedPerFrame, followedMaterials.Count ); i > 0 && followedMaterials.Count > 0; i-- )
+			{
+				if ( nextFollowed >= followedMaterials.Count ) nextFollowed = 0;
+				if ( followedMaterials[nextFollowed].TryGetTarget( out var material ) && material.IsValid )
+				{
+					following[count++] = material;
+					nextFollowed++;
+				}
+				else followedMaterials.RemoveAt( nextFollowed );
+			}
+		}
+
+		for ( int i = 0; i < count; i++ )
+		{
+			follow( following[i] );
+			following[i] = null;
 		}
 	}
 

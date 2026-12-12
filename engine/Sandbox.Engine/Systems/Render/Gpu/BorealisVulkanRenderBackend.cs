@@ -827,6 +827,30 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		}
 	}
 
+	// shortcut: a crashed editor leaves its folder behind (a few textures); sweep dead processes' folders if they pile up
+	static string InMemoryFolder => inMemoryFolder ??= EngineFileSystem.Root.GetFullPath( $"/.source2/inmemory/{Environment.ProcessId}" );
+	static string inMemoryFolder;
+	static volatile bool inMemoryFiles;
+
+	/// <summary>
+	/// A compiled texture a tool compiled in memory (the material editor, for an unsaved edit) is in no folder or mount, where
+	/// the device reads its files: written out from what native holds, to this process's own folder, which the content's lookup
+	/// searches last and which goes with the backend. Nothing for a file that is found, or outside the editor. Main thread.
+	/// </summary>
+	internal void KeepInMemoryFile( string path )
+	{
+		if ( !Application.IsEditor || !ContentFiles.IsContainedName( path ) || files.Find( path ) is not null ) return;
+
+		// shortcut: native hands over only the file's non-streaming data (its first 128 KiB), so a larger texture draws its
+		// lower mips until it's saved; read the rest once the native file system's reads are bound
+		if ( Resource.ReadLoadedFile( path ) is not { Length: > 0 } data ) return;
+
+		var file = System.IO.Path.Combine( InMemoryFolder, path + "_c" );
+		System.IO.Directory.CreateDirectory( System.IO.Path.GetDirectoryName( file ) );
+		System.IO.File.WriteAllBytes( file, data );
+		inMemoryFiles = true;
+	}
+
 	/// <summary>Finds the physical path of a compiled asset in the game or menu mounts. Package files are named by hash.</summary>
 	internal static string MountedFile( string path ) => MountedFile( path, out _ );
 
@@ -861,7 +885,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		{
 			var found = MountedFile( path, out var failed );
 			if ( failed ) content.ResolveFailed();
-			return found;
+			return found ?? (inMemoryFiles ? System.IO.Path.Combine( InMemoryFolder, path ) : null);
 		};
 		files.ResolveSource = path =>
 		{
@@ -3986,6 +4010,8 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 		drawer.Dispose();
 		services.Dispose();
 		if ( ownsDevice ) gpu.Dispose();
+		if ( inMemoryFiles && System.IO.Directory.Exists( InMemoryFolder ) ) System.IO.Directory.Delete( InMemoryFolder, true );
+		inMemoryFiles = false;
 	}
 }
 

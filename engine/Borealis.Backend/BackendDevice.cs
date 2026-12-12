@@ -100,7 +100,14 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	/// Read a loaded material's compiled file (and its shader and textures) again, after it changed on disk; draws pick
 	/// the new one up. Values set in code stay. Call between frames. False when it isn't loaded.
 	/// </summary>
-	public bool ReloadMaterial( string path )
+	public bool ReloadMaterial( string path ) => ReloadMaterial( path, null );
+
+	/// <summary>
+	/// <see cref="ReloadMaterial(string)"/> from <paramref name="compiled"/>, the compiled file as the engine loaded it, where it
+	/// gave one: a tool's in-memory compile (the material editor's unsaved edits) writes nothing on disk, which still holds the
+	/// file from before. The file on disk when it's null or doesn't read as a material.
+	/// </summary>
+	public bool ReloadMaterial( string path, byte[] compiled )
 	{
 		// Asked of every reloaded material path: read only those loaded here
 		lock ( sharedMaterials )
@@ -108,7 +115,9 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 			if ( !sharedMaterials.ContainsKey( path ) ) return false;
 		}
 
-		return ReloadMaterialFrom( path, Content.TryRead( path ) is { } data ? ReadMaterial( data ) : null );
+		var file = compiled is null ? null : ReadMaterial( compiled );
+		file ??= Content.TryRead( path ) is { } data ? ReadMaterial( data ) : null;
+		return ReloadMaterialFrom( path, file );
 	}
 
 	/// <summary>
@@ -2190,6 +2199,12 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		}
 	}
 
+	/// <summary>The material loaded for <paramref name="path"/>, or null when none is: loads nothing.</summary>
+	public GpuMaterial LoadedMaterial( string path )
+	{
+		lock ( sharedMaterials ) return sharedMaterials.GetValueOrDefault( path );
+	}
+
 	/// <summary>A material a holder already holds (<see cref="ModelMaterial"/>), found again without counting it twice.</summary>
 	public GpuMaterial HeldMaterial( string path )
 	{
@@ -2894,7 +2909,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 	}
 
 	/// <summary>A material file, or null when it can't be read (KV3 with binary blobs isn't yet), so it draws nothing.</summary>
-	static MaterialFile ReadMaterial( byte[] data )
+	internal static MaterialFile ReadMaterial( byte[] data )
 	{
 		try
 		{

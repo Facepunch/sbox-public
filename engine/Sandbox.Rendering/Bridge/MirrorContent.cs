@@ -212,9 +212,19 @@ internal static class MirrorContent
 	// Materials whose files reloaded (Sandbox.Material.Reloaded) since ReloadMaterials last ran, by path
 	static readonly HashSet<string> reloadedMaterials = new( StringComparer.OrdinalIgnoreCase );
 
+	// The compiled files the engine loaded for materials (Sandbox.Material.FileLoaded) since then, by path, under reloadedMaterials' lock
+	static readonly Dictionary<string, byte[]> loadedMaterials = new( StringComparer.OrdinalIgnoreCase );
+
 	static MirrorContent()
 	{
 		Sandbox.Material.Reloaded += Reloaded;
+		Sandbox.Material.FileLoaded += FileLoaded;
+	}
+
+	static void FileLoaded( ReadOnlySpan<byte> file, Sandbox.Material material )
+	{
+		if ( Gpu is null || material?.FilePath is not { Length: > 0 } path ) return;
+		lock ( reloadedMaterials ) loadedMaterials[path] = file.ToArray();
 	}
 
 	static void Reloaded( Sandbox.Material material )
@@ -225,17 +235,108 @@ internal static class MirrorContent
 
 	/// <summary>
 	/// The device's copies of the materials whose files reloaded since this last ran take their files again
-	/// (<see cref="BackendDevice.ReloadMaterial"/>), which moves their <see cref="GpuMaterial.ChangedAt"/> on, so the meshes and
-	/// objects drawing them are classified again. Between frames, at a world's sync, before it looks for stale meshes.
+	/// (<see cref="BackendDevice.ReloadMaterial(string, byte[])"/>), as the engine loaded them where it told us
+	/// (<see cref="FileLoaded"/>: the material editor's in-memory compile of unsaved edits, which isn't on disk), which moves
+	/// their <see cref="GpuMaterial.ChangedAt"/> on, so the meshes and objects drawing them are classified again. Between
+	/// frames, at a world's sync, before it looks for stale meshes. Files loaded without a reload (a first load) are dropped.
 	/// </summary>
 	public static void ReloadMaterials()
 	{
 		if ( Gpu is not { } gpu ) return;
+		(string Path, byte[] Compiled)[] reloaded;
 		lock ( reloadedMaterials )
 		{
-			if ( reloadedMaterials.Count == 0 ) return;
-			foreach ( var path in reloadedMaterials ) gpu.ReloadMaterial( path );
+			if ( reloadedMaterials.Count == 0 && loadedMaterials.Count == 0 ) return;
+			reloaded = new (string, byte[])[reloadedMaterials.Count];
+			var next = 0;
+			foreach ( var path in reloadedMaterials ) reloaded[next++] = (path, loadedMaterials.GetValueOrDefault( path ));
 			reloadedMaterials.Clear();
+			loadedMaterials.Clear();
+		}
+
+		// Outside the lock: keeping a texture loads it again, which may reload other materials
+		var engine = RenderBackend.Default as BorealisVulkanRenderBackend;
+		foreach ( var (path, compiled) in reloaded )
+		{
+			// An in-memory compile's textures are compiled in memory too: the device reads them as files
+			if ( engine is not null && compiled is not null && gpu.LoadedMaterial( path ) is not null && BackendDevice.ReadMaterial( compiled ) is { } file )
+			{
+				foreach ( var texture in file.Textures.Values ) engine.KeepInMemoryFile( texture );
+			}
+
+			gpu.ReloadMaterial( path, compiled );
+		}
+	}
+
+	/// <summary>What a device material followed from native (<see cref="FollowNativeValues"/>) was last seen holding.</summary>
+	sealed class NativeValues
+	{
+		/// <summary>The file the device material was last taken from, and its numeric parameters' names.</summary>
+		public Borealis.Source2.Materials.MaterialFile File;
+		public string[] Names = [];
+
+		/// <summary>Each parameter's value as native held it when last seen (as the file has it, until it changes).</summary>
+		public readonly Dictionary<string, Vector4> Seen = new( StringComparer.OrdinalIgnoreCase );
+
+		/// <summary>The parameters set on the device material from native since it was last taken from its file.</summary>
+		public readonly HashSet<string> Set = new( StringComparer.OrdinalIgnoreCase );
+	}
+
+	static readonly ConditionalWeakTable<GpuMaterial, NativeValues> nativeValues = new();
+
+	/// <summary>
+	/// A file's material as a native tool edits it in place: the material editor sets each value it edits on the loaded
+	/// material (<c>IMaterialSystem2</c>) and compiles nothing, so the device's copy, if it has loaded one, takes the numeric
+	/// values native holds that changed since it last looked. A texture or feature edit is an in-memory compile, which reloads
+	/// the material (<see cref="ReloadMaterials"/>). Main thread.
+	/// </summary>
+	public static void FollowNativeValues( Sandbox.Material material )
+	{
+		if ( Gpu is not { } gpu || material is null || !material.IsValid || material.ChangedInCode || material.FilePath is not { Length: > 0 } path ) return;
+		var held = gpu.LoadedMaterial( path );
+		var file = held switch { ConvertedMaterial converted => converted.File, BackendMaterial own => own.File, _ => null };
+		if ( file is null ) return;
+
+		var values = nativeValues.GetOrCreateValue( held );
+		if ( !ReferenceEquals( values.File, file ) )
+		{
+			// Taken from its file again: it holds the file's values, but one set from native that a .shader material keeps over
+			// its file is set from native again
+			values.File = file;
+			values.Seen.Clear();
+			var names = new List<string>();
+			foreach ( var (name, value) in file.Floats ) Seen( name, new Vector4( value ) );
+			foreach ( var (name, value) in file.Vectors )
+			{
+				if ( value.Length == 4 ) Seen( name, new Vector4( value[0], value[1], value[2], value[3] ) );
+			}
+			foreach ( var (name, value) in file.Ints )
+			{
+				// A feature changes the shader's variant: an edit of one compiles
+				if ( !name.StartsWith( "F_", StringComparison.Ordinal ) ) Seen( name, new Vector4( value ) );
+			}
+
+			foreach ( var name in values.Set ) values.Seen.Remove( name );
+			values.Set.Clear();
+			values.Names = [.. names];
+
+			void Seen( string name, Vector4 value )
+			{
+				names.Add( name );
+				values.Seen[name] = value;
+			}
+		}
+
+		Span<float> components = stackalloc float[4];
+		foreach ( var name in values.Names )
+		{
+			var value = material.native.GetVector4( name );
+			if ( values.Seen.TryGetValue( name, out var seen ) && seen == value ) continue;
+
+			values.Seen[name] = value;
+			values.Set.Add( name );
+			(components[0], components[1], components[2], components[3]) = (value.x, value.y, value.z, value.w);
+			gpu.SetValueOnMaterial( held, name, components );
 		}
 	}
 
