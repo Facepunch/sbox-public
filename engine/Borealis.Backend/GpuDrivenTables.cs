@@ -1881,8 +1881,18 @@ internal sealed class GpuDrivenTables : IDisposable
 	/// <summary>Idle turns before freeing an oversized cull chunk, so a spike doesn't hold one per frame slot for long.</summary>
 	const int IdleLargeCullChunkTurns = 20;
 
-	/// <summary>Bytes of a frame chunk; one allocation that needs more gets the next power of two, so sizes that drift with visible counts reuse a chunk.</summary>
+	/// <summary>Bytes of a frame chunk; one allocation that needs more gets <see cref="OversizedChunkBytes"/>.</summary>
 	const long ChunkBytes = 4L << 20;
+
+	/// <summary>
+	/// An oversized chunk rounds up to an eighth of a power of two: sizes that drift with visible counts still reuse it, and it
+	/// wastes at most an eighth (the next power of two wasted up to half: 2 GiB for a 1.1 GiB cull).
+	/// </summary>
+	internal static long OversizedChunkBytes( long bytes )
+	{
+		var step = (long)BitOperations.RoundUpToPowerOf2( (ulong)bytes ) / 8;
+		return (bytes + step - 1) / step * step;
+	}
 
 	/// <summary>Frame chunks there are, for tests.</summary>
 	internal int FrameChunks
@@ -1995,9 +2005,11 @@ internal sealed class GpuDrivenTables : IDisposable
 			for ( int i = chunks.Count - 1; i >= 0; i-- )
 			{
 				var chunk = chunks[i];
-				chunk.IdleTurns = chunk.Used == 0 ? chunk.IdleTurns + 1 : 0;
+				// An oversized chunk under half used is idle too: what takes room in a spike's gets a chunk its own size once it goes
+				var idle = chunk.Size > ChunkBytes ? chunk.Used < chunk.Size / 2 : chunk.Used == 0;
+				chunk.IdleTurns = idle ? chunk.IdleTurns + 1 : 0;
 				chunk.Used = 0;
-				if ( i == 0 && keepFirst ) continue;
+				if ( i == 0 && keepFirst && chunk.Size == ChunkBytes ) continue;
 				var idleTurns = !keepFirst && chunk.Size > ChunkBytes ? IdleLargeCullChunkTurns : IdleChunkTurns;
 				if ( chunk.IdleTurns <= idleTurns ) continue;
 
@@ -2007,7 +2019,8 @@ internal sealed class GpuDrivenTables : IDisposable
 				gpu.Destroy( chunk.Buffer );
 			}
 
-			Volatile.Write( ref chunksByMemory.Current, chunks.Count > 0 ? chunks[0] : null );
+			// Never an oversized chunk: ordinary traffic in it would keep it from going idle
+			Volatile.Write( ref chunksByMemory.Current, chunks.Find( c => c.Size == ChunkBytes ) );
 		}
 	}
 
@@ -2023,6 +2036,7 @@ internal sealed class GpuDrivenTables : IDisposable
 	(BufferHandle Buffer, int Slot, long Offset) Allocate( int bytes, FrameChunksByMemory chunksByMemory, MemoryLocation memory )
 	{
 		var aligned = (bytes + 15L) & ~15L;
+		var oversized = aligned > ChunkBytes;
 		long offset;
 		if ( Volatile.Read( ref chunksByMemory.Current ) is { } chunk && Take( chunk, aligned, out offset ) ) return (chunk.Buffer, chunk.Slot, offset);
 
@@ -2032,18 +2046,34 @@ internal sealed class GpuDrivenTables : IDisposable
 			Chunk found = null;
 			offset = 0;
 			var chunks = chunksByMemory.Frames[frame];
-			foreach ( var c in chunks )
+			if ( oversized )
 			{
-				if ( Take( c, aligned, out offset ) )
+				// The smallest chunk with room, which leaves a spike's bigger one to go idle (oversized chunks are taken from
+				// under this lock only, so their room is as read)
+				foreach ( var c in chunks )
 				{
-					found = c;
-					break;
+					if ( c.Size - c.Used >= aligned && (found is null || c.Size < found.Size) ) found = c;
+				}
+
+				if ( found is not null ) Take( found, aligned, out offset );
+			}
+			else
+			{
+				foreach ( var c in chunks )
+				{
+					// Ordinary allocations stay out of oversized chunks, so a spike's chunk goes idle and is freed
+					if ( c.Size > ChunkBytes ) continue;
+					if ( Take( c, aligned, out offset ) )
+					{
+						found = c;
+						break;
+					}
 				}
 			}
 
 			if ( found is null )
 			{
-				var size = aligned <= ChunkBytes ? ChunkBytes : (long)BitOperations.RoundUpToPowerOf2( (ulong)aligned );
+				var size = aligned <= ChunkBytes ? ChunkBytes : OversizedChunkBytes( aligned );
 				var buffer = gpu.CreateBuffer( new BufferInfo { Size = size, Usage = BufferUsage.Storage | BufferUsage.Indirect, Memory = memory, Name = memory == MemoryLocation.Upload ? "Borealis GPU-driven frame" : "Borealis GPU-driven cull regions" } );
 				lock ( pagesLock ) owned.Add( buffer );
 				// The ids name a frame chunk's instance records by its slot in 10 bits (BorealisGpuDrivenIds)
@@ -2052,7 +2082,7 @@ internal sealed class GpuDrivenTables : IDisposable
 				Take( found, aligned, out offset );
 			}
 
-			Volatile.Write( ref chunksByMemory.Current, found );
+			if ( !oversized ) Volatile.Write( ref chunksByMemory.Current, found );
 			return (found.Buffer, found.Slot, offset);
 		}
 	}

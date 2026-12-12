@@ -3091,6 +3091,59 @@ public class GpuDrivenTests : RenderGpuTest
 		Device.WaitIdle();
 	}
 
+	/// <summary>An oversized chunk wastes at most an eighth: a 1405 MiB cull takes 1536 MiB, not the 2 GiB the next power of two was.</summary>
+	[TestMethod]
+	public void OversizedChunksRoundToAnEighth()
+	{
+		Assert.AreEqual( 1536L << 20, GpuDrivenTables.OversizedChunkBytes( 1405L << 20 ) );
+		Assert.AreEqual( 8L << 20, GpuDrivenTables.OversizedChunkBytes( 8L << 20 ), "a power of two stays" );
+		Assert.AreEqual( 5L << 20, GpuDrivenTables.OversizedChunkBytes( (4L << 20) + 16 ) );
+	}
+
+	/// <summary>
+	/// An oversized cull chunk a spike added is freed even while ordinary cull traffic goes on: that traffic takes
+	/// ordinary chunks, not room left in the oversized one (which kept a 2 GiB chunk per frame slot alive for good).
+	/// </summary>
+	[TestMethod]
+	public void OversizedCullChunkIsFreedUnderOrdinaryTraffic()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		tables.BeginFrame();
+		tables.AllocateDeviceCull( 8 << 20 );
+		for ( int f = 0; f < 3 * 30; f++ )
+		{
+			tables.BeginFrame();
+			tables.AllocateDeviceCull( 3 << 20 );
+			tables.AllocateDeviceCull( 3 << 20 );
+		}
+
+		Assert.AreEqual( 6, tables.FrameChunks, "two ordinary chunks per frame slot, the oversized one gone" );
+		Device.WaitIdle();
+	}
+
+	/// <summary>
+	/// A spike's oversized cull chunk is freed while smaller oversized allocations go on too: they leave it under half used,
+	/// so it goes idle, and then take chunks their own size (a 160 MiB region a frame would keep a 1.5 GiB chunk per frame slot).
+	/// </summary>
+	[TestMethod]
+	public void OversizedCullChunkIsFreedUnderSmallerOversizedTraffic()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		tables.BeginFrame();
+		tables.AllocateDeviceCull( 64 << 20 );
+		for ( int f = 0; f < 3 * 30; f++ )
+		{
+			tables.BeginFrame();
+			tables.AllocateDeviceCull( 8 << 20 );
+			tables.AllocateDeviceCull( 8 << 20 );
+		}
+
+		Assert.AreEqual( 6, tables.FrameChunks, "two chunks of their size per frame slot, the spike's gone" );
+		Device.WaitIdle();
+	}
+
 	/// <summary>
 	/// Draw and lighting records are found without a lock by recording threads (a lock per draw kept them waiting on each
 	/// other): threads asking for the same records at once each get the one record made for each.
