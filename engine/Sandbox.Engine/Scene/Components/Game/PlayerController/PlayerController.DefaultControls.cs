@@ -54,6 +54,7 @@ public sealed partial class PlayerController : Component
 			{
 				using var look = CpuLook.Start();
 				UpdateEyeAngles();
+				UpdateEyeTransform();
 				UpdateLookAt();
 			}
 
