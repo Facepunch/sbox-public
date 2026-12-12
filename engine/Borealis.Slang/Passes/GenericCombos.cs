@@ -369,37 +369,7 @@ public static partial class GenericCombos
 		static string Code( string line, ref bool comment )
 		{
 			var code = new StringBuilder( line.Length );
-			for ( int c = 0; c < line.Length; c++ )
-			{
-				if ( comment )
-				{
-					if ( line[c] == '*' && c + 1 < line.Length && line[c + 1] == '/' )
-					{
-						comment = false;
-						c++;
-					}
-
-					continue;
-				}
-
-				if ( line[c] == '/' && c + 1 < line.Length && line[c + 1] == '/' ) break;
-				if ( line[c] == '/' && c + 1 < line.Length && line[c + 1] == '*' )
-				{
-					comment = true;
-					c++;
-					continue;
-				}
-
-				if ( line[c] == '"' )
-				{
-					var close = line.IndexOf( '"', c + 1 );
-					c = close < 0 ? line.Length : close;
-					continue;
-				}
-
-				code.Append( line[c] );
-			}
-
+			PassPreprocessor.Code( line, ref comment, code );
 			return code.ToString();
 		}
 
