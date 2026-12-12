@@ -1,0 +1,68 @@
+// NVIDIA Image Scaling (NIS) NVSharpen, as Borealis.Dlss runs it after DLSS.
+// The algorithm is NVIDIA's (NVIDIAImageScaling/NIS/NIS_Scaler.h, MIT); this file only binds it:
+// - the constants come as push constants (the NISConfig struct, 112 bytes) instead of a uniform buffer,
+// - the output is declared rgba16f, the format of the engine's upscaled colour, so no
+//   shaderStorageImageWriteWithoutFormat is needed,
+// - DLSS's output is linear, scene-referred HDR: NIS_HDR_MODE_LINEAR, and the output isn't clamped to 12.5.
+#version 450
+#extension GL_GOOGLE_include_directive : enable
+
+#define NIS_GLSL 1
+#define NIS_SCALER 0
+#define NIS_HDR_MODE 1
+#define NIS_CLAMP_OUTPUT 0
+#define NIS_USE_HALF_PRECISION 0
+#define NIS_BLOCK_WIDTH 32
+#define NIS_BLOCK_HEIGHT 32
+#define NIS_THREAD_GROUP_SIZE 128
+
+layout( push_constant ) uniform const_buffer
+{
+	float kDetectRatio;
+	float kDetectThres;
+	float kMinContrastRatio;
+	float kRatioNorm;
+
+	float kContrastBoost;
+	float kEps;
+	float kSharpStartY;
+	float kSharpScaleY;
+
+	float kSharpStrengthMin;
+	float kSharpStrengthScale;
+	float kSharpLimitMin;
+	float kSharpLimitScale;
+
+	float kScaleX;
+	float kScaleY;
+
+	float kDstNormX;
+	float kDstNormY;
+	float kSrcNormX;
+	float kSrcNormY;
+
+	uint kInputViewportOriginX;
+	uint kInputViewportOriginY;
+	uint kInputViewportWidth;
+	uint kInputViewportHeight;
+
+	uint kOutputViewportOriginX;
+	uint kOutputViewportOriginY;
+	uint kOutputViewportWidth;
+	uint kOutputViewportHeight;
+
+	float reserved0;
+	float reserved1;
+};
+
+layout( set = 0, binding = 1 ) uniform sampler samplerLinearClamp;
+layout( set = 0, binding = 2 ) uniform texture2D in_texture;
+layout( set = 0, binding = 3, rgba16f ) uniform writeonly image2D out_texture;
+
+#include "NIS_Scaler.h"
+
+layout( local_size_x = NIS_THREAD_GROUP_SIZE ) in;
+void main()
+{
+	NVSharpen( gl_WorkGroupID.xy, gl_LocalInvocationID.x );
+}

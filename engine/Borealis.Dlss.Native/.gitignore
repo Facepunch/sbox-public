@@ -1,0 +1,10 @@
+# The repository ignores everything it doesn't list: this native library's sources
+!*.cpp
+!*.h
+!*.comp
+!*.map
+!CMakeLists.txt
+
+# Build output and the downloaded NVIDIA DLSS SDK
+build/
+.sdk/

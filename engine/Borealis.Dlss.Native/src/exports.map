@@ -1,0 +1,8 @@
+{
+	global:
+		BorealisUpscalers*;
+		BorealisDlss*;
+		BorealisFsr3*;
+	local:
+		*;
+};
