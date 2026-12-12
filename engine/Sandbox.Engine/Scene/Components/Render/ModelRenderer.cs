@@ -322,7 +322,7 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 
 			// The backup would keep pointing at lightmap constants that go with the object
 			_sceneObject?.SetLightmap();
-			BackupRenderAttributes( _sceneObject?.Attributes );
+			BackupRenderAttributes( _sceneObject?.CreatedAttributes );
 			_sceneObject?.Delete();
 			_sceneObject = null;
 			ResetDeformations();

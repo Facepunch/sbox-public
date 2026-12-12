@@ -143,8 +143,15 @@ public sealed class MeshObject : RenderObject
 		get;
 		set
 		{
-			if ( (field is null) != (value is null) ) AttributeSourceChanged( value is null ? -1 : 1 );
+			if ( (field is null) == (value is null) )
+			{
+				field = value;
+				return;
+			}
+
+			AttributeSourceChanged( value is null ? -1 : 1 );
 			field = value;
+			DrawChanged();
 		}
 	}
 

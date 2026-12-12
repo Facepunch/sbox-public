@@ -130,7 +130,7 @@ partial class ModelRenderer
 
 	private void RecreateSceneObject()
 	{
-		BackupRenderAttributes( _sceneObject.Attributes );
+		BackupRenderAttributes( _sceneObject.CreatedAttributes );
 		_sceneObject.Delete();
 		_sceneObject = CreateSceneObject( Model ?? Model.Load( "models/dev/box.vmdl" ) );
 		OnSceneObjectCreated( _sceneObject );
