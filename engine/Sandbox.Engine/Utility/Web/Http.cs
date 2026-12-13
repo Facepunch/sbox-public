@@ -51,6 +51,7 @@ public static partial class Http
 		} );
 	}
 
+	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Reliability", "CA2000", Justification = "The returned HttpClient owns and disposes the handler." )]
 	internal static HttpClient CreateClient( SocketsHttpHandler transport, int maxBufferedDecodedBytes = MaxBufferedDecodedBytes )
 	{
 		// Must be false — SocketsHttpHandler bypasses DelegatingHandler on redirects, allowing SSRF.
