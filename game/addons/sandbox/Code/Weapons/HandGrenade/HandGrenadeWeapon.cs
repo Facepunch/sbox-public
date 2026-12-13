@@ -61,10 +61,139 @@ public sealed class HandGrenadeWeapon : BaseSandboxWeapon
 
 	public override bool IsInUse() => IsCooking;
 
+	bool _throwAnimationPending;
+	SkinnedModelRenderer _animatedBody;
+	bool _wasCooking;
+	TimeSince _sinceCookEnded = 10f;
+
+	/// <summary>
+	/// The throw doesn't go through the base shot effects, so the holder's "b_attack" gesture is
+	/// raised here, on every peer, and applied by <see cref="UpdateBodyAnimations"/> for one frame.
+	/// </summary>
+	[Rpc.Broadcast]
+	void BroadcastThrowAnimation()
+	{
+		_throwAnimationPending = true;
+		_sinceThrown = 0;
+	}
+
+	/// <summary>
+	/// How long the held grenade stays hidden after a throw - it has become the projectile, and the next one appears as the
+	/// arm comes back to the hold at the end of the throw animation (like Rust).
+	/// </summary>
+	[Property, Group( "Throwing" )] public float HiddenAfterThrow { get; set; } = 0.6f;
+
+	/// <summary>
+	/// Cosmetic only: the held grenade stays in the hand until the throw animation lets go of it (frame 6 of the Rust throw).
+	/// </summary>
+	[Property, Group( "Throwing" )] public float HideAtThrowRelease { get; set; } = 0.17f;
+
+	TimeSince _sinceThrown = 10f;
+	bool _worldModelHidden;
+	bool _redeployPending;
+
+	void UpdateHeldGrenadeVisibility()
+	{
+		var hide = _sinceThrown >= HideAtThrowRelease && _sinceThrown < HiddenAfterThrow;
+		if ( hide == _worldModelHidden || !WorldModel.IsValid() ) return;
+		_worldModelHidden = hide;
+		foreach ( var r in WorldModel.Components.GetAll<ModelRenderer>( FindMode.EverythingInSelfAndDescendants ) )
+			r.Enabled = !hide;
+
+		// The next grenade comes up with the deploy animation, like Rust
+		if ( !hide ) _redeployPending = true;
+	}
+
+	protected override void UpdateBodyAnimations( SkinnedModelRenderer body )
+	{
+		base.UpdateBodyAnimations( body );
+		UpdateHeldGrenadeVisibility();
+
+		if ( _redeployPending )
+		{
+			_redeployPending = false;
+			if ( body.Animation.Graph is not null )
+				body.Animation.Parameters.TrySet( "b_deploy", true );
+			else
+				body.Set( "b_deploy", true );
+		}
+
+		// Arm cocked back while cooking (IsCooking is synced, so everyone sees it). Held a moment past the release so the
+		// graph's cook pose can't drop back to idle before the throw's b_attack takes it straight into the throw.
+		if ( _wasCooking && !IsCooking ) _sinceCookEnded = 0;
+		_wasCooking = IsCooking;
+		var cooking = IsCooking || _sinceCookEnded < 0.2f;
+		SetBodyCharge( body, cooking );
+		_animatedBody = body;
+
+		if ( !_throwAnimationPending ) return;
+		_throwAnimationPending = false;
+
+		if ( body.Animation.Graph is not null )
+			body.Animation.Parameters.TrySet( "b_attack", true );
+		else
+			body.Set( "b_attack", true );
+	}
+
+	static void SetBodyCharge( SkinnedModelRenderer body, bool charge )
+	{
+		if ( body.Animation.Graph is not null )
+			body.Animation.Parameters.TrySet( "b_charge", charge );
+		else
+			body.Set( "b_charge", charge );
+	}
+
+	/// <summary>
+	/// The grenade has left the hand (switched away, dropped or blown up): clear the cook pose from the holder's body, which
+	/// is shared with whatever they hold next, and forget any throw in progress so a re-equip starts clean.
+	/// </summary>
+	void ResetHeldState( bool clearHoldType = false )
+	{
+		// The body we last animated - by OnDestroy we're already out of the holder's hierarchy, so HolderRenderer is null.
+		// Null once holstered, so a grenade destroyed after switching away leaves the new weapon's hold type alone.
+		var stillHeld = _animatedBody.IsValid();
+		var body = stillHeld ? _animatedBody : HolderRenderer;
+		if ( body.IsValid() )
+		{
+			SetBodyCharge( body, false );
+
+			// Destroyed while still held (the base holster clears the hold type, but destroying skips it), e.g. the last
+			// grenade cooking off with nothing to switch to
+			if ( clearHoldType && stillHeld )
+			{
+				if ( body.Animation.Graph is not null )
+					body.Animation.Parameters.TrySet( "holdtype", "none" );
+				else
+					body.Set( "holdtype", "none" );
+			}
+		}
+		_animatedBody = null;
+
+		_wasCooking = false;
+		_sinceCookEnded = 10f;
+		_throwAnimationPending = false;
+		_sinceThrown = 10f;
+		_worldModelHidden = false;
+		_redeployPending = false;
+	}
+
 	protected override void OnEnabled()
 	{
 		base.OnEnabled();
 		SetNextFire( 0.5f );
+	}
+
+	protected override void OnHolstered()
+	{
+		ResetHeldState();
+		base.OnHolstered();
+	}
+
+	protected override void OnDestroy()
+	{
+		// Destroying the weapon (last grenade cooked off in hand) doesn't holster it first
+		ResetHeldState( clearHoldType: true );
+		base.OnDestroy();
 	}
 
 	public override void OnPlayerDeath( PlayerDiedParams args )
@@ -183,6 +312,7 @@ public sealed class HandGrenadeWeapon : BaseSandboxWeapon
 		var parameters = ViewModelParameters;
 		parameters?.TrySet( "throw_type", (float)CurrentThrowType );
 		parameters?.TryTrigger( "b_attack" );
+		BroadcastThrowAnimation();
 
 		SetNextFire( 1f );
 		IsThrowing = true;
