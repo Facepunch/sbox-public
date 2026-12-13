@@ -21,12 +21,14 @@ public class WaterMaterialRenderingTests
 		if ( !Graphics.IsAvailable )
 			Missing.Gpu( "Requires SBOX_TEST_GRAPHICS=1." );
 
+		int previousDownsample = WaterBody.RefractionDownsampleFactor;
 		var scene = new Scene();
 		using var scope = scene.Push();
 		using var target = Texture.CreateRenderTarget().WithSize( 256, 256 )
 			.WithFormat( ImageFormat.RGBA16161616F ).Create( "Water fog and caustics" );
 		try
 		{
+			WaterBody.RefractionDownsampleFactor = 1;
 			var camera = scene.CreateObject().Components.Create<CameraComponent>();
 			camera.WorldPosition = Vector3.Up * 256;
 			camera.WorldRotation = Rotation.LookAt( Vector3.Down, Vector3.Forward );
@@ -129,6 +131,7 @@ public class WaterMaterialRenderingTests
 		}
 		finally
 		{
+			WaterBody.RefractionDownsampleFactor = previousDownsample;
 			scene.Destroy();
 		}
 	}
