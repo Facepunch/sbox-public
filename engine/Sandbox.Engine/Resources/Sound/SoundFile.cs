@@ -227,14 +227,14 @@ public partial class SoundFile : Resource, IValid
 	}
 
 	/// <summary>
-	/// Load from PCM.
+	/// Create a sound from interleaved PCM or a self-contained encoded stream.
 	/// </summary>
-	internal static unsafe SoundFile Create( string filename, Span<byte> data, int channels, uint rate, int format, uint sampleCount, float duration, int loopStart, int loopEnd )
+	internal static unsafe SoundFile Create( string filename, ReadOnlySpan<byte> data, int channels, uint rate, int format, uint sampleCount, float duration, int loopStart, int loopEnd )
 	{
 		if ( Application.IsHeadless )
 			return null;
 
-		ValidatePcmLayout( data.Length, channels, format, sampleCount, ref loopStart, ref loopEnd );
+		ValidateSoundLayout( data.Length, channels, format, sampleCount, ref loopStart, ref loopEnd );
 
 		fixed ( byte* pData = data )
 		{
@@ -253,7 +253,7 @@ public partial class SoundFile : Resource, IValid
 		}
 	}
 
-	internal static void ValidatePcmLayout( int dataLength, int channels, int format, uint sampleCount, ref int loopStart, ref int loopEnd )
+	internal static void ValidateSoundLayout( int dataLength, int channels, int format, uint sampleCount, ref int loopStart, ref int loopEnd )
 	{
 		if ( channels is < 1 or > byte.MaxValue )
 			throw new ArgumentException( $"Unsupported channel count: {channels}" );
@@ -261,13 +261,15 @@ public partial class SoundFile : Resource, IValid
 		if ( sampleCount > int.MaxValue )
 			throw new ArgumentException( "Sample count is too large" );
 
-		// Native frame size per format: 0 = PCM16, 1 = PCM8, 3 = ADPCM (one byte per frame)
+		// MP3 and Vorbis are decoded by the mixer, so there's no fixed byte count per frame.
 		long frameSize = format switch
 		{
-			0 => channels * 2L,
-			1 => channels,
-			3 => 1,
-			_ => throw new ArgumentException( $"Unsupported format: {format}" )
+			(int)SoundFormat.PCM16 => channels * 2L,
+			(int)SoundFormat.PCM8 => channels,
+			(int)SoundFormat.ADPCM => 1,
+			(int)SoundFormat.MP3 or (int)SoundFormat.Vorbis
+				when channels <= 2 && dataLength > 0 && sampleCount > 0 && sampleCount <= int.MaxValue / (channels * 2) => 0,
+			_ => throw new ArgumentException( $"Unsupported sound layout for format {format}" )
 		};
 
 		if ( sampleCount * frameSize > dataLength )
@@ -398,6 +400,8 @@ public partial class SoundFile : Resource, IValid
 		return Create( filename, pcmData, soundData.Channels, soundData.SampleRate, format, soundData.SampleCount, soundData.Duration, loopStart, loopEnd );
 	}
 
+	internal const int MaxOpusPackets = 16384;
+
 	/// <summary>Decode mono or stereo Opus packets at 48 kHz.</summary>
 	public static SoundFile FromOpusPackets( string filename, int channels, IReadOnlyList<ReadOnlyMemory<byte>> packets )
 		=> FromOpusPackets( filename, channels, packets, 48000 );
@@ -405,9 +409,14 @@ public partial class SoundFile : Resource, IValid
 	/// <summary>Decode mono or stereo Opus packets at an output rate of 8, 12, 16, 24 or 48 kHz.
 	/// A sound can contain up to 16,384 packets, 65,535 bytes per packet, 16 MiB of encoded audio and 32 MiB of PCM.
 	/// Sounds are cached by filename. Use a separate filename for each output rate.</summary>
-	public static unsafe SoundFile FromOpusPackets( string filename, int channels, IReadOnlyList<ReadOnlyMemory<byte>> packets, int sampleRate )
+	public static SoundFile FromOpusPackets( string filename, int channels, IReadOnlyList<ReadOnlyMemory<byte>> packets, int sampleRate )
+		=> FromOpusPackets( filename, packets, new PcmOptions { Channels = channels, Rate = (uint)sampleRate }, 0, null );
+
+	internal static unsafe SoundFile FromOpusPackets( string filename, IReadOnlyList<ReadOnlyMemory<byte>> packets, PcmOptions options, int preSkip, int? sampleCount )
 	{
 		ThreadSafe.AssertIsMainThread();
+		int channels = options.Channels;
+		int sampleRate = (int)options.Rate;
 		ArgumentException.ThrowIfNullOrWhiteSpace( filename );
 		if ( filename.Contains( '\0' ) ) throw new ArgumentException( "Sound names cannot contain a null character.", nameof( filename ) );
 		ArgumentNullException.ThrowIfNull( packets );
@@ -416,7 +425,7 @@ public partial class SoundFile : Resource, IValid
 		if ( Application.IsHeadless ) return null;
 
 		int count = packets.Count;
-		if ( count is <= 0 or > 16384 ) throw new ArgumentOutOfRangeException( nameof( packets ) );
+		if ( count is <= 0 or > MaxOpusPackets ) throw new ArgumentOutOfRangeException( nameof( packets ) );
 		filename = System.IO.Path.ChangeExtension( filename.Replace( '\\', '/' ), "vsnd" );
 		if ( Loaded.TryGetValue( filename, out var cached ) ) return cached;
 
@@ -452,8 +461,13 @@ public partial class SoundFile : Resource, IValid
 				if ( bytes > maxPcmBytes - pcm.Length ) throw new ArgumentException( "Decoded sound is too large.", nameof( packets ) );
 				pcm.Write( decoded, 0, bytes );
 			}
-			uint samples = (uint)(pcm.Length / frameSize);
-			return Create( filename, pcm.GetBuffer().AsSpan( 0, (int)pcm.Length ), channels, (uint)sampleRate, 0, samples, samples / (float)sampleRate, -1, 0 );
+			int framesDecoded = (int)pcm.Length / frameSize;
+			int samples = sampleCount ?? framesDecoded;
+			if ( preSkip < 0 || samples < 0 || samples > framesDecoded - preSkip )
+				throw new System.IO.InvalidDataException( "Opus sample range exceeds decoded frames" );
+
+			var data = pcm.GetBuffer().AsSpan( preSkip * frameSize, samples * frameSize );
+			return Create( filename, data, channels, (uint)sampleRate, 0, (uint)samples, samples / (float)sampleRate, options.LoopStart, options.LoopEnd );
 		}
 		finally
 		{

@@ -1,6 +1,6 @@
 namespace Sandbox.Mounting;
 
-/// <summary>Mount compiled model, animation and surface assets from a Source 2 game's Steam installation.</summary>
+/// <summary>Mount compiled model, animation, sound and surface assets from a Source 2 game's Steam installation.</summary>
 [Expose]
 public abstract partial class Source2Mount : BaseGameMount
 {

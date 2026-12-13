@@ -50,6 +50,7 @@ public abstract partial class Source2Mount
 			"vtex_c" => ResourceType.Texture,
 			"vmat_c" => ResourceType.Material,
 			"vmdl_c" => ResourceType.Model,
+			"vsnd_c" => ResourceType.Sound,
 			"vnmclip_c" or "anim_c" => ResourceType.AnimationClip,
 			"vnmskel_c" or "skel_c" => ResourceType.AnimationSkeleton,
 			_ => null
@@ -62,6 +63,8 @@ public abstract partial class Source2Mount
 				var extension = Path.GetExtension( path.AsSpan() );
 				if ( extension.IsEmpty || ResourceKind( extension[1..] ) is not { } type ) continue;
 				if ( loose is not null && path.StartsWith( "panorama/", StringComparison.OrdinalIgnoreCase ) ) continue;
+				// VMix graphs have the same extension as sounds, but no audio stream.
+				if ( type == ResourceType.Sound && path.StartsWith( "sounds/graphs/", StringComparison.OrdinalIgnoreCase ) ) continue;
 				if ( Shadowed( path ) ) continue;
 
 				var name = extension switch
@@ -82,6 +85,7 @@ public abstract partial class Source2Mount
 				ResourceLoader loader = type switch
 				{
 					ResourceType.Model => new ModelAsset( this, path ),
+					ResourceType.Sound => new SoundAsset( this, path ),
 					ResourceType.AnimationClip or ResourceType.AnimationSkeleton => new AnimationAsset( this, path ),
 					_ => new SurfaceAsset( this, path )
 				};
