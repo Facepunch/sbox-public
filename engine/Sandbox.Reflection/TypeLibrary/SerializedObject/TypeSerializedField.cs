@@ -72,7 +72,9 @@ class TypeSerializedField : SerializedProperty
 			var targetObject = GetValue<object>( null );
 			if ( targetObject is null )
 			{
-				targetObject = Activator.CreateInstance( PropertyType );
+				targetObject = PropertyType.IsSZArray ?
+					Array.CreateInstance( PropertyType.GetElementType(), 0 ) :
+					Activator.CreateInstance( PropertyType );
 				SetValue( targetObject );
 			}
 
