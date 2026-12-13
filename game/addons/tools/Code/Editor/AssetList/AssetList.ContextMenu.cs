@@ -709,8 +709,7 @@ public partial class AssetList
 		var location = new DiskLocation( e.Target );
 		if ( location.Type is LocalAssetBrowser.LocationType.Assets or LocalAssetBrowser.LocationType.Code or LocalAssetBrowser.LocationType.Localization )
 		{
-			var menu = e.Menu.AddMenu( "New", "note_add" );
-			CreateAsset.AddOptions( menu, location );
+			CreateAsset.AddMenu( e.Menu, location, e.Menu.Close );
 			e.Menu.AddSeparator();
 		}
 	}
