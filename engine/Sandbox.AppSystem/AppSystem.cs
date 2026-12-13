@@ -126,11 +126,8 @@ public class AppSystem
 
 			Application.TryLoadVersionInfo( Environment.CurrentDirectory );
 
-			//
-			// Putting ErrorReporter.Initialize(); before Init here causes engine2.dll 
-			// to be unable to load. I dont know wtf and I spent too much time looking into it.
-			// It's finding the assemblies still, The last dll it loads is tier0.dll.
-			//
+			// Load the native runtime before managed error reporting: on Windows the managed Sentry.dll can shadow
+			// tier0's native sentry.dll dependency. NetCore keeps the native runtime loaded across engine restarts.
 
 			Init();
 

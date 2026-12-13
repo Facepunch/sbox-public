@@ -1,5 +1,9 @@
 ﻿internal static class NetCore
 {
+	// Keep the native runtime and its allocator alive for the process. On Windows this also keeps its native sentry.dll
+	// ahead of the managed Sentry.dll in the loader: after an unload, the managed assembly shadows tier0's dependency.
+	static readonly Lazy<IntPtr> nativeRuntime = new( () => System.Runtime.InteropServices.NativeLibrary.Load( System.IO.Path.Combine( NativeDllPath, Sandbox.Interop.GetNativeLibraryName( "tier0" ) ) ) );
+
 	/// <summary>
 	/// The native dll folder relative to a game folder, e.g bin/win64/. <see cref="NativeDllPath"/> is made absolute once
 	/// interop initializes, so look for a game folder's native dlls with this instead.
@@ -46,6 +50,8 @@
 		// NativeLibrary.TryLoad stopped resolving relative paths against the current directory in .NET 11.
 		if ( !System.IO.Path.IsPathRooted( NativeDllPath ) )
 			NativeDllPath = System.IO.Path.GetFullPath( System.IO.Path.Combine( gameFolder, NativeDllPath ) ) + System.IO.Path.DirectorySeparatorChar;
+
+		if ( OperatingSystem.IsWindows() ) _ = nativeRuntime.Value;
 
 		// engine is always initialized
 		Managed.SandboxEngine.NativeInterop.Initialize();
