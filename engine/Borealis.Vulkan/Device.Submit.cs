@@ -369,6 +369,17 @@ public sealed unsafe partial class Device
 	/// <summary>Which of the <see cref="FramesInFlight"/> slots the current frame uses.</summary>
 	public int FrameSlot => (int)(FrameNumber % (ulong)FramesInFlight);
 
+	/// <summary>
+	/// Wait for the previous use of a frame slot before overwriting mapped memory shared across frames.
+	/// Recording can start as soon as <see cref="FrameNumber"/> advances, before <see cref="BeginFrame"/> finishes this wait.
+	/// </summary>
+	public void WaitForFrameSlot( int slot )
+	{
+		var previous = frames[slot];
+		graphicsQueue.Wait( previous.Graphics );
+		computeQueue.Wait( previous.Compute );
+	}
+
 	/// <summary>Wait for all earlier frames without submitting work from the current frame.</summary>
 	public void WaitForEarlierFrames()
 	{
@@ -465,8 +476,7 @@ public sealed unsafe partial class Device
 		FrameSwitchedForTests?.Invoke();
 		doing = Enter( "BeginFrame: wait for the frame slot" );
 		var waitStart = Stopwatch.GetTimestamp();
-		graphicsQueue.Wait( frame.Graphics );
-		computeQueue.Wait( frame.Compute );
+		WaitForFrameSlot( FrameSlot );
 		Interlocked.Add( ref frameSlotWaitTicks, Stopwatch.GetTimestamp() - waitStart );
 		doing.Dispose();
 		doing = Enter( "BeginFrame: recycle" );
