@@ -57,8 +57,9 @@ public sealed partial class RenderSystem
 
 	/// <summary>
 	/// Run the callback after the current frame is submitted, or immediately if it has already been submitted.
+	/// If it makes the texture readable, the parent can already record draws sampling it.
 	/// </summary>
-	internal void AfterSubmit( Action<GpuTexture> action, GpuTexture texture )
+	internal void AfterSubmit( Action<GpuTexture> action, GpuTexture texture, bool makesReadable = false )
 	{
 		ArgumentNullException.ThrowIfNull( action );
 		if ( unfinished.World is null )
@@ -68,6 +69,7 @@ public sealed partial class RenderSystem
 		}
 
 		afterSubmit.Add( (action, texture) );
+		if ( makesReadable ) texture.PendingShaderRead = true;
 	}
 
 	void RunAfterSubmit()
@@ -78,8 +80,14 @@ public sealed partial class RenderSystem
 		}
 		finally
 		{
-			afterSubmit.Clear();
+			ClearAfterSubmit();
 		}
+	}
+
+	void ClearAfterSubmit()
+	{
+		foreach ( var (_, texture) in afterSubmit ) texture.PendingShaderRead = false;
+		afterSubmit.Clear();
 	}
 
 	/// <summary>

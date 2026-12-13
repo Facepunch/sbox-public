@@ -472,7 +472,8 @@ internal sealed partial class BackendContext : GpuContext
 		var local = recording?.Layouts;
 		if ( local is not null && local.TryGetValue( texture, out var known ) ) return known.Current;
 
-		var layout = PlannedLayout( texture, out var planned ) ? planned : texture.Layout;
+		var layout = texture.PendingShaderRead ? ImageLayout.ShaderRead
+			: PlannedLayout( texture, out var planned ) ? planned : texture.Layout;
 		if ( layout == ImageLayout.ShaderRead && local is not null ) local.Add( texture, (layout, layout) );
 		return layout;
 	}
