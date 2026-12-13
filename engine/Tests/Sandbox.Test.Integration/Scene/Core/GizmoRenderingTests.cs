@@ -35,6 +35,41 @@ public class GizmoRenderingTests
 	}
 
 	[TestMethod]
+	public void IsChildSelectedIsTrueWhenAChildGameObjectIsSelected()
+	{
+		var oldLibrary = Game.TypeLibrary;
+		Game.TypeLibrary = SharedTypeLibrary.EngineAndTests;
+		var scene = new Scene( true, false );
+		try
+		{
+			using var sceneScope = scene.PushScope();
+			using var gizmo = new Gizmo.Instance();
+			gizmo.Settings.GizmosEnabled = true;
+
+			var parent = scene.CreateObject();
+			var probe = parent.Components.Create<GizmoChildSelectionProbe>();
+			var child = scene.CreateObject();
+			child.SetParent( parent );
+
+			gizmo.Selection.Add( child );
+			using ( gizmo.PushScope() ) scene.DrawGizmos();
+			Assert.AreEqual( true, probe.ChildSelected, "selecting a child should report IsChildSelected on the parent" );
+			Assert.AreEqual( false, probe.Selected );
+
+			gizmo.Selection.Clear();
+			gizmo.Selection.Add( parent );
+			using ( gizmo.PushScope() ) scene.DrawGizmos();
+			Assert.AreEqual( false, probe.ChildSelected, "selecting the object itself is not a child selection" );
+			Assert.AreEqual( true, probe.Selected );
+		}
+		finally
+		{
+			scene.Destroy();
+			Game.TypeLibrary = oldLibrary;
+		}
+	}
+
+	[TestMethod]
 	public void BatchingPreservesAutomaticScopeNumbers()
 	{
 		using var instance = new Gizmo.Instance();
@@ -338,5 +373,17 @@ public class GizmoRenderingTests
 		}
 
 		return null;
+	}
+}
+
+public sealed class GizmoChildSelectionProbe : Component
+{
+	public bool? Selected;
+	public bool? ChildSelected;
+
+	protected override void DrawGizmos()
+	{
+		Selected = Gizmo.IsSelected;
+		ChildSelected = Gizmo.IsChildSelected;
 	}
 }
