@@ -500,14 +500,11 @@ public sealed partial class BakedLightmap : ISceneCompile
 		attributes.Set( "Tangents", tangentBuffer );
 
 		// A sky with no cube texture (a procedural one) lights nothing. Render the sky into a cube when one needs baking
-		var sky = Scene.GetAll<SkyBox2D>().FirstOrDefault( x => x.SkyMaterial is not null );
-		var skyTexture = sky?.SkyTexture;
-		var hasSky = skyTexture.IsValid() && !skyTexture.IsError;
-		using var noSky = hasSky ? null : Texture.CreateCube( 1, 1 ).WithData( new byte[24] ).Finish();
-		var skyRotation = hasSky ? sky.WorldRotation : Rotation.Identity;
+		var (skyTexture, skyTint, skyRotation) = ResolveSky();
+		using var noSky = skyTexture is not null ? null : Texture.CreateCube( 1, 1 ).WithData( new byte[24] ).Finish();
 
-		attributes.Set( "SkyTexture", hasSky ? skyTexture : noSky );
-		attributes.Set( "SkyTint", hasSky ? new Vector3( sky.Tint.r, sky.Tint.g, sky.Tint.b ) : Vector3.Zero );
+		attributes.Set( "SkyTexture", skyTexture ?? noSky );
+		attributes.Set( "SkyTint", skyTint );
 		attributes.Set( "SkyForward", skyRotation * Vector3.Forward );
 		attributes.Set( "SkyLeft", skyRotation * Vector3.Left );
 		attributes.Set( "SkyUp", skyRotation * Vector3.Up );
@@ -657,6 +654,24 @@ public sealed partial class BakedLightmap : ISceneCompile
 		if ( crowded > 0 )
 			Log.Warning( $"Lightmap: more than four baked lights reach the same place, the sun counted. Make some of them dynamic, shrink their radius or move them apart." );
 		Log.Info( $"Traced a {size.x}x{size.y} lightmap: {surfaces:n0} luxels of {luxelSize:0.##} units, {probeSets.Sum( x => x.Size.x * x.Size.y * x.Size.z ):n0} probes, {meshes.Length} meshes, {lightmapped.Length} of {models.Length} models, {lights.Length} lights, {vertices.Count / 3:n0} triangles, {timer.Elapsed.TotalSeconds:0.0}s" );
+	}
+
+	/// <summary>
+	/// Resolve the visible 2D sky cube texture, tint and world rotation, using the active 3D skybox world when present.
+	/// </summary>
+	internal (Texture Texture, Vector3 Tint, Rotation Rotation) ResolveSky()
+	{
+		var world = Scene?.SceneWorld;
+		if ( !world.IsValid() ) return (null, Vector3.Zero, Rotation.Identity);
+
+		var skybox = world.GetRenderingSkybox();
+		var sky = skybox is not null ? skybox.SkyboxWorld.GetSky() : world.GetSky();
+		var texture = sky?.Material?.GetTexture( "g_tSkyTexture" );
+		if ( !texture.IsValid() || texture.IsError || !texture.Desc.IsCube )
+			return (null, Vector3.Zero, Rotation.Identity);
+
+		var rotation = skybox is not null ? skybox.Rotation * sky.Transform.Rotation : sky.Transform.Rotation;
+		return (texture, new Vector3( sky.SkyTint.r, sky.SkyTint.g, sky.SkyTint.b ), rotation);
 	}
 
 	static readonly Vector3[] ProbeAxes = [Vector3.Forward, Vector3.Left, Vector3.Up, Vector3.Backward, Vector3.Right, Vector3.Down];
