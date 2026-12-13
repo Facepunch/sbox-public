@@ -3122,6 +3122,33 @@ public class GpuDrivenTests : RenderGpuTest
 		Device.WaitIdle();
 	}
 
+	/// <summary>Alternating sizes need just one chunk per slot, but two requests in the same frame need both.</summary>
+	[TestMethod]
+	public void AlternatingCullSizesReleaseTheRedundantChunk()
+	{
+		using var backend = new BackendDevice( Device ) { GpuDrivenGeometry = true };
+		var tables = backend.GpuDrivenTables;
+		for ( int turn = 0; turn < 30; turn++ )
+		{
+			for ( int slot = 0; slot < tables.FrameSlots; slot++ )
+			{
+				tables.BeginFrame();
+				tables.AllocateDeviceCull( (turn % 2 == 0 ? 9 : 11) << 20 );
+			}
+		}
+
+		Assert.AreEqual( tables.FrameSlots, tables.FrameChunks, "the larger chunk serves both sizes" );
+		for ( int frame = 0; frame < tables.FrameSlots; frame++ )
+		{
+			tables.BeginFrame();
+			var small = tables.AllocateDeviceCull( 9 << 20 );
+			var large = tables.AllocateDeviceCull( 11 << 20 );
+			Assert.AreNotEqual( small.Buffer, large.Buffer );
+		}
+
+		Device.WaitIdle();
+	}
+
 	/// <summary>
 	/// A spike's oversized cull chunk is freed while smaller oversized allocations go on too: they leave it under half used,
 	/// so it goes idle, and then take chunks their own size (a 160 MiB region a frame would keep a 1.5 GiB chunk per frame slot).

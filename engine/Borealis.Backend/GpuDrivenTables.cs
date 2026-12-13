@@ -1872,7 +1872,7 @@ internal sealed class GpuDrivenTables : IDisposable
 		public long Size;
 		public long Used;
 
-		/// <summary>Turns of its frame slot in a row it wasn't taken from: past <see cref="IdleChunkTurns"/> it's freed.</summary>
+		/// <summary>Consecutive turns of its frame slot that didn't need this chunk.</summary>
 		public int IdleTurns;
 	}
 
@@ -2003,13 +2003,25 @@ internal sealed class GpuDrivenTables : IDisposable
 		lock ( chunksByMemory )
 		{
 			var chunks = chunksByMemory.Frames[frame];
+
+			// Alternating sizes can keep two chunks alive by taking the smallest fit each turn. A larger empty
+			// chunk could have handled the smaller one's whole load, so that turn didn't need both.
+			long largestSpare = 0;
+			foreach ( var c in chunks )
+			{
+				if ( c.Used == 0 && c.Size > largestSpare ) largestSpare = c.Size;
+			}
+
 			for ( int i = chunks.Count - 1; i >= 0; i-- )
 			{
 				var chunk = chunks[i];
 				// An oversized chunk under half used is idle too: what takes room in a spike's gets a chunk its own size once it goes
 				var idle = chunk.Size > ChunkBytes ? chunk.Used < chunk.Size / 2 : chunk.Used == 0;
-				chunk.IdleTurns = idle ? chunk.IdleTurns + 1 : 0;
+				var redundant = chunk.Size > ChunkBytes && chunk.Size < largestSpare;
+				chunk.IdleTurns = idle || redundant ? chunk.IdleTurns + 1 : 0;
 				chunk.Used = 0;
+				// If demand settled on the smaller size, keep it and let the larger spare expire instead.
+				if ( !idle ) continue;
 				if ( i == 0 && keepFirst && chunk.Size == ChunkBytes ) continue;
 				var idleTurns = !keepFirst && chunk.Size > ChunkBytes ? IdleLargeCullChunkTurns : IdleChunkTurns;
 				if ( chunk.IdleTurns <= idleTurns ) continue;
