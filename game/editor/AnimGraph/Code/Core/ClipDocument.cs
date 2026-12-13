@@ -642,7 +642,7 @@ public sealed class ClipDocument : IAnimationDocument
 			set => Json[NameKey] = value ?? string.Empty;
 		}
 
-		[Property, Title( "Fire During Transitions" ), Description( "Fire from non-active branches and below the normal 50% blend-weight threshold, including Blend1D/2D inputs. Different clips can each fire their event." )]
+		[Property, Title( "Fire During Transitions" ), Description( "Fire from every input of a blend or transition, not just the heavier one. Each blended clip fires its own copy, so shared events such as footsteps can double up." )]
 		public bool FireDuringTransitions
 		{
 			get => Json["m_fireDuringTransitions"]?.GetValue<bool>() ?? false;
