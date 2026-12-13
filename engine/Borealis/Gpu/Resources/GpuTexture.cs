@@ -212,6 +212,9 @@ public abstract class GpuTexture : IDisposable
 	/// <summary>Whether the texture exists on the GPU.</summary>
 	public abstract bool IsValid { get; }
 
+	/// <summary>A deferred capture will transition this texture for sampling before its parent's draws submit.</summary>
+	internal bool PendingShaderRead;
+
 	/// <summary>Its bindless index through its linear 2D view.</summary>
 	public abstract int BindlessIndex { get; }
 

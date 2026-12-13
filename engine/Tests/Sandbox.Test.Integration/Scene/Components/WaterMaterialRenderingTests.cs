@@ -89,6 +89,7 @@ public class WaterMaterialRenderingTests
 					// Allow asynchronous graphics pipelines to finish before the readback.
 					System.Threading.Thread.Sleep( 50 );
 					EngineGlobal.SourceEnginePanelAppFrame();
+					Application.FrameCount++;
 					scene.GameTick( 0 );
 					scene.PreRender();
 					Assert.IsTrue( camera.RenderToTexture( target, new ViewSetup

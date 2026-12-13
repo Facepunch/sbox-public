@@ -670,7 +670,7 @@ public sealed partial class RenderSystem : IDisposable
 			// The cache mustn't claim maps that were never drawn
 			shadows.Abandon();
 			EndFrame( skyFrame );
-			afterSubmit.Clear();
+			ClearAfterSubmit();
 		}
 	}
 
