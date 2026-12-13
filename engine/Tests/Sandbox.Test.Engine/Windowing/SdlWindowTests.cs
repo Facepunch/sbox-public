@@ -11,7 +11,7 @@ namespace EngineTests;
 public unsafe class SdlWindowTests
 {
 	static Vector2 pixelSize;
-	static bool modeAvailable, fullscreen;
+	static bool modeAvailable, fullscreen, syncedAfterRequest;
 	static int fullscreenExits;
 	static IntPtr fullscreenMode;
 	static readonly List<string> destroyed = new();
@@ -32,6 +32,8 @@ public unsafe class SdlWindowTests
 		Assert.IsTrue( window.SetFullscreen( true ) );
 		Assert.IsTrue( fullscreen );
 		Assert.AreEqual( IntPtr.Zero, fullscreenMode );
+		Assert.AreEqual( !OperatingSystem.IsLinux(), syncedAfterRequest,
+			"Linux must not wait for a desktop fullscreen acknowledgement that Gamescope may never send." );
 	} );
 
 	[TestMethod]
@@ -41,6 +43,7 @@ public unsafe class SdlWindowTests
 		modeAvailable = true;
 		Assert.IsTrue( window.SetFullscreen( true, 1920, 1080 ) );
 		Assert.AreNotEqual( IntPtr.Zero, fullscreenMode );
+		Assert.IsTrue( syncedAfterRequest );
 
 		modeAvailable = false;
 		Assert.IsTrue( window.SetFullscreen( true, 3840, 2160 ) );
@@ -72,7 +75,7 @@ public unsafe class SdlWindowTests
 			Sdl.__N.globalSdl_SetWindowFullscreen = &SetFullscreen;
 
 			pixelSize = new Vector2( 800, 600 );
-			fullscreen = modeAvailable = false;
+			fullscreen = modeAvailable = syncedAfterRequest = false;
 			fullscreenExits = 0;
 			fullscreenMode = IntPtr.Zero;
 			destroyed.Clear();
@@ -100,7 +103,11 @@ public unsafe class SdlWindowTests
 	[UnmanagedCallersOnly]
 	static void DestroyWindow( IntPtr window ) => destroyed.Add( "window" );
 	[UnmanagedCallersOnly]
-	static int Sync( IntPtr window ) => 1;
+	static int Sync( IntPtr window )
+	{
+		syncedAfterRequest = true;
+		return 1;
+	}
 	[UnmanagedCallersOnly]
 	static uint GetDisplay( IntPtr window ) => 1;
 	[UnmanagedCallersOnly]
@@ -112,5 +119,11 @@ public unsafe class SdlWindowTests
 	[UnmanagedCallersOnly]
 	static int SetMode( IntPtr window, IntPtr mode ) { fullscreenMode = mode; return 1; }
 	[UnmanagedCallersOnly]
-	static int SetFullscreen( IntPtr window, int value ) { fullscreen = value != 0; if ( !fullscreen ) fullscreenExits++; return 1; }
+	static int SetFullscreen( IntPtr window, int value )
+	{
+		syncedAfterRequest = false;
+		fullscreen = value != 0;
+		if ( !fullscreen ) fullscreenExits++;
+		return 1;
+	}
 }

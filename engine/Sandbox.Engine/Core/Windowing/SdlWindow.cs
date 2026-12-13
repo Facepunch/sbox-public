@@ -109,8 +109,8 @@ internal sealed class SdlWindow : IDisposable
 	internal bool Sync() => WarnIfFailed( Sdl.SyncWindow( Handle ) );
 
 	/// <summary>
-	/// Apply fullscreen at a frame boundary. Zero dimensions select desktop fullscreen. A timeout
-	/// leaves the request pending; callers must retry before sizing against the restored desktop.
+	/// Apply fullscreen at a frame boundary. On Linux, desktop fullscreen (zero dimensions)
+	/// enters asynchronously. On exit, retry after a timeout before sizing against the restored desktop.
 	/// </summary>
 	internal unsafe bool SetFullscreen( bool fullscreen, int width = 0, int height = 0, float refreshRate = 0 )
 	{
@@ -125,6 +125,11 @@ internal sealed class SdlWindow : IDisposable
 			Check( Sdl.SetWindowFullscreenMode( Handle, exclusive ? (IntPtr)(&mode) : IntPtr.Zero ) );
 			// Exclusive modes can change in place, without restoring the desktop first.
 			Check( Sdl.SetWindowFullscreen( Handle, true ) );
+
+			// Some X11 window managers (including older Gamescope) honor desktop fullscreen
+			// without reporting it back. Resending it on every timeout stalls every frame.
+			// No display mode changes here, so let SDL report the actual size asynchronously.
+			if ( OperatingSystem.IsLinux() && width == 0 && height == 0 ) return true;
 		}
 		else
 		{
