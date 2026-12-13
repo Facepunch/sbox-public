@@ -36,6 +36,7 @@ public sealed partial class PlayerController : Component
 	static readonly ProfileScope CpuAnimation = new( "PlayerController.Animation" );
 	static readonly ProfileScope CpuHeadroom = new( "PlayerController.Headroom" );
 	static readonly ProfileScope CpuInputMove = new( "PlayerController.InputMove" );
+	bool _wasUsingLookControls;
 
 	protected override void OnUpdate()
 	{
@@ -50,12 +51,23 @@ public sealed partial class PlayerController : Component
 		{
 			using ( CpuPreInput.Start() ) GameObject.RunEvent<IEvents>( x => x.PreInput() );
 
-			if ( UseLookControls )
+			var useLookControls = UseInputControls && UseLookControls;
+			var stoppedLookControls = _wasUsingLookControls && !useLookControls;
+			_wasUsingLookControls = useLookControls;
+
+			if ( useLookControls )
 			{
 				using var look = CpuLook.Start();
 				UpdateEyeAngles();
 				UpdateEyeTransform();
 				UpdateLookAt();
+			}
+			else if ( stoppedLookControls )
+			{
+				// Release the old interaction once; custom controls may manage new ones while we're off.
+				Tooltips.Clear();
+				StopPressing();
+				SwitchHovered( null );
 			}
 
 			using ( CpuCameraInput.Start() ) UpdateCameraInput();
