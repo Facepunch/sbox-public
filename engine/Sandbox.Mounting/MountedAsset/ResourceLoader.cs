@@ -175,6 +175,10 @@ public abstract class ResourceLoader
 		}
 
 		var loadLock = LoadLock;
+		// A synchronous dependency can recurse before LoadAsync returns its task.
+		if ( loadLock.IsHeldByCurrentThread )
+			return null;
+
 		loadLock.Enter();
 
 		object result = _cachedResult;

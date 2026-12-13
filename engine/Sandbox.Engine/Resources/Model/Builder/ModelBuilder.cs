@@ -65,7 +65,10 @@ public sealed partial class ModelBuilder
 	/// Builds the model.
 	/// </summary>
 	/// <returns>The finished model.</returns>
-	public unsafe Model Create()
+	public Model Create() => CreateInternal( null );
+
+	// Importers can supply additional native data once the meshes and bones exist.
+	internal unsafe Model CreateInternal( Action<NativeEngine.ModelBuilder> configure )
 	{
 		ApplyMorphTargets();
 
@@ -86,6 +89,7 @@ public sealed partial class ModelBuilder
 			AddMaterialGroups( modelBuilder );
 			ApplyBones( modelBuilder );
 			ApplyHitboxes( modelBuilder );
+			configure?.Invoke( modelBuilder );
 
 			physicsBodies = CreatePhysicsBodies();
 			if ( physicsBodies.IsValid )

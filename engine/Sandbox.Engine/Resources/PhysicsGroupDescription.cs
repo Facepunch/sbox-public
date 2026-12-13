@@ -329,8 +329,8 @@ public sealed class PhysicsGroupDescription : Resource
 		}
 		public float LinearDamping => native.m_flLinearDamping;
 		public float AngularDamping => native.m_flAngularDamping;
-		public bool OverrideMassCenter => native.m_bOverrideMassCenter;
-		public Vector3 MassCenterOverride => native.m_vMassCenterOverride;
+		public bool OverrideMassCenter { get; internal set; }
+		public Vector3 MassCenterOverride { get; internal set; }
 		public float GravityScale => native.m_flGravityScale;
 
 		internal BodyPart( PhysicsGroupDescription physicsGroupDescription, string boneName, VPhysXBodyPart_t vPhysXBodyPart_t, Transform transform )
@@ -338,6 +338,8 @@ public sealed class PhysicsGroupDescription : Resource
 			Transform = transform;
 			parent = physicsGroupDescription;
 			native = vPhysXBodyPart_t;
+			OverrideMassCenter = native.m_bOverrideMassCenter;
+			MassCenterOverride = native.m_vMassCenterOverride;
 			BoneName = boneName;
 
 			for ( int i = 0; i < native.GetSphereCount(); i++ )

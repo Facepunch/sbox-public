@@ -174,10 +174,10 @@ public sealed partial class SlangCompiler
 	/// defines and passes, the generated instance and GPU-driven files, the source rewrites, reflection. A change to the
 	/// generated text alone fails <c>GeneratedCodeNeedsAVersion</c> until <see cref="GeneratedFingerprint"/> is updated here too.
 	/// </summary>
-	public const int Version = 39;
+	public const int Version = 40;
 
 	/// <summary>The <see cref="Fingerprint"/> of the generated code <see cref="Version"/> was raised for.</summary>
-	internal const string GeneratedFingerprint = "D11A49FF997A8D48";
+	internal const string GeneratedFingerprint = "21CC2A19D66AF416";
 
 	/// <summary>
 	/// A hash of what the compiler generates for fixed inputs (the Slang command lines, instance and GPU-driven files and
@@ -210,6 +210,7 @@ public sealed partial class SlangCompiler
 				var shape = new SurfaceShape( "module", "Material" )
 				{
 					Hooks = hooks,
+					UsesLightingRecord = all,
 					OpacityField = all ? "Opacity" : null,
 					Features = all ? features : null,
 					Defines = all ? [("A", "1")] : [],
@@ -668,6 +669,7 @@ public sealed partial class SlangCompiler
 		var shape = new SurfaceShape( module, material.Name )
 		{
 			Hooks = hooks,
+			UsesLightingRecord = read.Sorted().Any( file => Path.GetFileName( file ) is "baked_lighting.slangh" or "light_probe_volume.slangh" ),
 			OpacityField = layout.Fields.FirstOrDefault( f => f.Opacity )?.Access,
 			Defines = defines,
 			Features = layout.Features,
@@ -1135,7 +1137,11 @@ public sealed partial class SlangCompiler
 		foreach ( var (name, value) in shape.Defines ?? [] ) text.Append( "#define " ).Append( name ).Append( ' ' ).Append( value ).Append( '\n' );
 		text.Append( "#include \"sbox/surface_passes.slangh\"\n" );
 		// A file named like an identifier is imported by name; any other (a graph named "My Graph-2") by its file name
+		// A material using baked or probe lighting reads state set by the GPU entry for this draw. An imported
+		// module has its own scope, so compile that material in the GPU pass alongside its record accessors.
+		if ( shape.UsesLightingRecord ) text.Append( "#ifdef SURFACE_GPU_DRIVEN\n#include \"" ).Append( shape.Module ).Append( ".slang\"\n#else\n" );
 		text.Append( ModuleName().IsMatch( shape.Module ) ? $"import {shape.Module};\n\n" : $"import \"{shape.Module}.slang\";\n\n" );
+		if ( shape.UsesLightingRecord ) text.Append( "#endif\n" );
 		text.Append( "typealias SurfaceType = " ).Append( type ).Append( ";\n" );
 		text.Append( "// The hooks the surface declares, checked against their signatures\n" );
 		foreach ( var (hook, _, conformance) in HookDefines )
@@ -1325,6 +1331,8 @@ public sealed partial class SlangCompiler
 /// <summary>What a surface's instance file is generated for: its struct, the hooks it declares and what its passes need.</summary>
 internal sealed record SurfaceShape( string Module, string Type )
 {
+	public bool UsesLightingRecord { get; init; }
+
 	/// <summary>The hooks it declares.</summary>
 	public SurfaceHooks Hooks { get; init; }
 

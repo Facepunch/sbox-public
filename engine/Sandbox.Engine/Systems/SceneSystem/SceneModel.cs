@@ -226,7 +226,7 @@ public sealed partial class SceneModel : SceneObject
 		// CSceneObject::SetBodyGroup: the part's meshes out of the mask, the chosen one's in (the first for a choice past the
 		// last). A part the model doesn't have changes nothing
 		if ( Model is not { } model || model.native.IsNull ) return;
-		var part = model.native.GetBodyPartForName( name );
+		var part = model.Parts.IndexForName( name );
 		if ( part < 0 || part >= model.Parts.Count ) return;
 
 		var parts = model.Parts.All[part];

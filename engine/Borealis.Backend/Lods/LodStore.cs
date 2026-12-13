@@ -446,7 +446,7 @@ internal sealed class LodStore : IDisposable
 			foreach ( var field in vertices.Fields )
 			{
 				if ( Sets.Count == 4 || !string.Equals( field.Semantic, "TEXCOORD", StringComparison.OrdinalIgnoreCase ) || field.PerInstance ) continue;
-				if ( field.Format is not (ColorFormat.R32G32_FLOAT or ColorFormat.R16G16_FLOAT or ColorFormat.R32G32B32_FLOAT or ColorFormat.R32G32B32A32_FLOAT or ColorFormat.R16G16B16A16_FLOAT or ColorFormat.R16G16_UNORM) ) continue;
+				if ( field.Format is not (ColorFormat.R32G32_FLOAT or ColorFormat.R16G16_FLOAT or ColorFormat.R32G32B32_FLOAT or ColorFormat.R32G32B32A32_FLOAT or ColorFormat.R16G16B16A16_FLOAT or ColorFormat.R16G16_UNORM or ColorFormat.R16G16_SNORM) ) continue;
 				var set = scratch.Rent<System.Numerics.Vector2>( vertexCount );
 				Sets.Add( set );
 				for ( int v = 0; v < vertexCount; v++ ) set[v] = Coordinate( vertices, field, Offset + v );
@@ -994,12 +994,6 @@ internal sealed class LodStore : IDisposable
 	/// <summary>A vertex's texture coordinate pair.</summary>
 	static System.Numerics.Vector2 Coordinate( MeshVertexBuffer vertices, Borealis.Source2.Models.VertexField field, int vertex )
 	{
-		if ( field.Format == ColorFormat.R16G16_UNORM )
-		{
-			var at = vertices.Data.AsSpan( vertex * vertices.Stride + field.Offset );
-			return new System.Numerics.Vector2( System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian( at ), System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian( at[2..] ) ) / 65535f;
-		}
-
 		var uv = vertices.Read( field, vertex );
 		return new System.Numerics.Vector2( uv.X, uv.Y );
 	}

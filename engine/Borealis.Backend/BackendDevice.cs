@@ -1561,6 +1561,8 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		}
 	}
 
+	internal BackendTexture CreateTexture( TextureFile file, string name ) => Make( name, false, file, default, default );
+
 	BackendTexture Make( string path, bool streamed, TextureFile texture, TextureHandle image, BufferHandle staged )
 	{
 		if ( texture is null ) return null;

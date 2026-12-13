@@ -157,9 +157,8 @@ sealed class VmdlWriter
 	internal static byte[] MeshBuffersBlock( MeshBuffers mesh )
 	{
 		var (vbs, ibs) = mesh.SnapshotRenderBuffers();
-		var vb = vbs.Length > 0 ? vbs[0] : null;
 		var ib = ibs.Length > 0 ? ibs[0] : null;
-		var vbCount = vb is null ? 0 : 1;
+		var vbCount = vbs.Length;
 		var ibCount = ib is null ? 0 : 1;
 
 		static int Align4( int at ) => (at + 3) & ~3;
@@ -170,13 +169,13 @@ sealed class VmdlWriter
 		var ibArray = at;
 		at += ibCount * BufferDataSize;
 
-		var vbFields = 0;
-		var vbData = 0;
-		if ( vb is not null )
+		var offsets = new (int Fields, int Data)[vbCount];
+		for ( int i = 0; i < vbCount; i++ )
 		{
-			vbFields = at = Align4( at );
+			var vb = vbs[i];
+			offsets[i].Fields = at = Align4( at );
 			at += vb.Fields.Length * LayoutFieldSize;
-			vbData = at;
+			offsets[i].Data = at;
 			at += vb.Data.Length;
 		}
 
@@ -208,9 +207,11 @@ sealed class VmdlWriter
 		Array( span, 0, vbArray, vbCount );
 		Array( span, 8, ibArray, ibCount );
 
-		if ( vb is not null )
+		for ( int i = 0; i < vbCount; i++ )
 		{
-			Buffer( span, vbArray, vb.Count, vb.Stride, vbFields, vb.Fields.Length, vbData, vb.Data.Length );
+			var vb = vbs[i];
+			var (vbFields, vbData) = offsets[i];
+			Buffer( span, vbArray + i * BufferDataSize, vb.Count, vb.Stride, vbFields, vb.Fields.Length, vbData, vb.Data.Length );
 			for ( int f = 0; f < vb.Fields.Length; f++ )
 			{
 				var field = vb.Fields[f];
@@ -237,16 +238,108 @@ sealed class VmdlWriter
 		return block;
 	}
 
-	int WriteMDATBlock( int meshIndex )
+	unsafe int WriteMDATBlock( int meshIndex )
 	{
 		var bytes = MeshGlue.SerializeMeshData( _native, meshIndex );
-		return bytes is not { Length: > 0 } ? -1 : _resource.RegisterAdditionalBlock( RESOURCE_BLOCK_ID_MDAT, bytes );
+		if ( bytes is not { Length: > 0 } ) return -1;
+		var buffers = _model.BuilderMeshes?[meshIndex];
+		var streams = buffers?.AdditionalStreams;
+		if ( streams is { Count: > 0 } || buffers?.BonePalette is not null || buffers?.BoneWeightCount is not (null or 4) )
+		{
+			// Native serializes the primary binding. The other streams live with the mesh buffers.
+			KeyValues3 metadata;
+			fixed ( byte* p = bytes ) metadata = ResourceReaderGlue.LoadKV3( (IntPtr)p, bytes.Length );
+			try
+			{
+				var skeleton = metadata.FindMember( "m_skeleton" );
+				if ( !skeleton.IsNull )
+				{
+					if ( buffers.BoneWeightCount is int count ) skeleton.SetMemberInt( "m_nBoneWeightCount", count );
+					if ( buffers.BonePalette is { } palette ) SelectMeshBones( skeleton.FindMember( "m_bones" ), palette );
+				}
+				var objects = metadata.FindMember( "m_sceneObjects" );
+				for ( int o = 0; streams is not null && o < objects.GetArrayLength(); ++o )
+				{
+					var draws = objects.GetArrayElement( o ).FindMember( "m_drawCalls" );
+					for ( int d = 0; d < draws.GetArrayLength(); ++d )
+					{
+						var bindings = draws.GetArrayElement( d ).FindMember( "m_vertexBuffers" );
+						for ( int i = 0; i < streams.Count; ++i )
+						{
+							var binding = bindings.ArrayAddToTail();
+							binding.SetToEmptyTable();
+							binding.SetMemberInt( "m_hBuffer", i + 1 );
+							binding.SetMemberInt( "m_nBindOffsetBytes", 0 );
+						}
+					}
+				}
+				bytes = metadata.Save();
+			}
+			finally
+			{
+				metadata.DeleteThis();
+			}
+		}
+		return _resource.RegisterAdditionalBlock( RESOURCE_BLOCK_ID_MDAT, bytes );
 	}
 
-	void WriteDATABlock()
+	static void SelectMeshBones( KeyValues3 bones, int[] palette )
+	{
+		var selected = KeyValues3.Create();
+		try
+		{
+			selected.SetToEmptyArray();
+			var count = bones.GetArrayLength();
+			foreach ( var index in palette )
+			{
+				if ( index >= count || count == 0 )
+					throw new System.IO.InvalidDataException( "Mesh palette references a missing model bone" );
+				selected.ArrayAddToTail().CopyFrom( bones.GetArrayElement( Math.Max( index, 0 ) ) );
+			}
+			bones.CopyFrom( selected );
+		}
+		finally
+		{
+			selected.DeleteThis();
+		}
+	}
+
+	unsafe void WriteDATABlock()
 	{
 		var bytes = MeshGlue.SerializeModelData( _native );
 		if ( bytes is not { Length: > 0 } ) return;
+		if ( _model.BuilderMeshes is { } meshes && meshes.Any( m => m.BonePalette is not null ) )
+		{
+			KeyValues3 data;
+			fixed ( byte* p = bytes ) data = ResourceReaderGlue.LoadKV3( (IntPtr)p, bytes.Length );
+			try
+			{
+				var starts = data.FindMember( "m_remappingTableStarts" );
+				var table = data.FindMember( "m_remappingTable" );
+				// Native builder meshes use model-wide indices. Imported streams address a mesh-local palette.
+				var remapped = new List<int>();
+				for ( int i = 0; i < meshes.Length; i++ )
+				{
+					var start = starts.GetArrayElement( i );
+					var oldStart = start.GetValueInt();
+					var oldEnd = i + 1 < meshes.Length ? starts.GetArrayElement( i + 1 ).GetValueInt() : table.GetArrayLength();
+					start.SetValueInt( remapped.Count );
+					if ( meshes[i].BonePalette is { } palette )
+						remapped.AddRange( palette );
+					else
+						for ( int j = oldStart; j < oldEnd; j++ )
+							remapped.Add( table.GetArrayElement( j ).GetValueInt() );
+				}
+				table.SetToEmptyArray();
+				foreach ( var index in remapped )
+					table.ArrayAddToTail().SetValueInt( index );
+				bytes = data.Save();
+			}
+			finally
+			{
+				data.DeleteThis();
+			}
+		}
 		_resource.SetDataBlock( bytes );
 	}
 

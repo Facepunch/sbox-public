@@ -28,6 +28,37 @@ public class ModelFileTests
 		}
 	}
 
+	[TestMethod]
+	[DataRow( "worldnode000_mesh0" )]
+	[DataRow( "worldnode000_mesh_base" )]
+	public void LegacyMeshReadsInlineBuffersAndDrawMaterials( string name )
+	{
+		var archive = ContentFiles.FindGame().Roots.Select( root => Path.Combine( root, "maps", "error.vpk" ) ).FirstOrDefault( File.Exists );
+		if ( archive is null ) Missing.Content( "Core maps/error.vpk is unavailable" );
+
+		using var vpk = VpkFile.Open( archive );
+		var model = ModelFile.Read( vpk.Read( $"maps/error/{name}.vmdl_c" ), path => vpk.Read( path + "_c" ) );
+		var mesh = model.Meshes.Single();
+		CollectionAssert.AreEqual( new[] { (24, 20), (3929, 24) }, mesh.VertexBuffers.Select( b => (b.Count, b.Stride) ).ToArray() );
+		CollectionAssert.AreEqual( new[] { (36, 2), (7740, 2) }, mesh.IndexBuffers.Select( b => (b.Count, b.Size) ).ToArray() );
+		CollectionAssert.AreEquivalent( new[] { "materials/dev/reflectivity_40.vmat", "materials/dev/primary_red.vmat" },
+			mesh.DrawCalls.Select( draw => draw.Material ).Distinct().ToArray() );
+	}
+
+	[TestMethod]
+	public void SharedMeshesKeepDistinctChoicesAndIndependentGroups()
+	{
+		var groups = ModelFile.MakeBodyGroups(
+			["gloves_@0_#&default", "gloves_@1_#&hidden", "kit_@0_#&empty", "kit_@1_#&visible", "badge"],
+			[new ModelMesh { Name = "body", MeshGroupMask = 3 }, new ModelMesh { Name = "gloves", MeshGroupMask = 1 }] );
+
+		CollectionAssert.AreEqual( new[] { "gloves", "kit", "badge" }, groups.Select( g => g.Name ).ToArray() );
+		CollectionAssert.AreEqual( new[] { "default", "hidden" }, groups[0].ChoiceNames.ToArray() );
+		CollectionAssert.AreEqual( new ulong[] { 1, 2 }, groups[0].Choices.ToArray() );
+		CollectionAssert.AreEqual( new ulong[] { 4, 8 }, groups[1].Choices.ToArray() );
+		CollectionAssert.AreEqual( new ulong[] { 0, 16 }, groups[2].Choices.ToArray() );
+	}
+
 	static ModelFile Load( string path ) => Load( path, out _ );
 
 	static ModelFile Load( string path, out byte[] bytes )
@@ -77,6 +108,16 @@ public class ModelFileTests
 	{
 		var positions = new MeshVertexBuffer( 3, 16, [new VertexField( "POSITION", 0, ColorFormat.R32G32B32_FLOAT, 0, 0, false, 0 ), new VertexField( "NORMAL", 0, ColorFormat.R10G10B10A2_UNORM, 12, 0, false, 0 )], Enumerable.Range( 0, 48 ).Select( x => (byte)x ).ToArray() );
 		var paint = new MeshVertexBuffer( 4, 4, [new VertexField( "TEXCOORD", 5, ColorFormat.R8G8B8A8_UNORM, 0, 1, false, 0 )], Enumerable.Range( 100, 16 ).Select( x => (byte)x ).ToArray() );
+		var metadata = new Dictionary<string, object>
+		{
+			["m_vertexBuffers"] = new object[] { new Dictionary<string, object> { ["m_hBuffer"] = 0 }, new Dictionary<string, object> { ["m_hBuffer"] = 1 } }
+		};
+		Assert.IsTrue( MeshDrawCall.Read( metadata, [positions, paint], "mesh" ).CompressedTangentFrame );
+		Assert.IsTrue( MeshDrawCall.Read( metadata, [paint, positions], "mesh" ).CompressedTangentFrame );
+		var normals = new MeshVertexBuffer( 3, 12, [new( "NORMAL", 0, ColorFormat.R32G32B32_FLOAT, 0, 1, false, 0 )], new byte[36] );
+		Assert.IsFalse( MeshDrawCall.Read( metadata, [normals, positions], "mesh" ).CompressedTangentFrame );
+		Assert.IsTrue( MeshDrawCall.Read( metadata, [positions, normals], "mesh" ).CompressedTangentFrame );
+
 		var draws = new List<MeshDrawCall>
 		{
 			new() { IndexCount = 3, VertexBuffers = [(0, 0), (1, 4)] },

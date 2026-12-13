@@ -97,16 +97,21 @@ internal static class ModelFileGeometry
 		=> Read( buffer.Data, buffer.Stride, buffer.Fields, vertices, first, which, asDrawn );
 
 	/// <summary><see cref="Read(MeshVertexBuffer, Span{Vertex}, int, ReadOnlySpan{uint}, bool)"/> from a buffer's bytes, <paramref name="stride"/> bytes a vertex.</summary>
-	public static void Read( ReadOnlySpan<byte> bytes, int stride, VertexField[] fields, Span<Vertex> vertices, int first = 0, ReadOnlySpan<uint> which = default, bool asDrawn = false )
+	public static void Read( ReadOnlySpan<byte> bytes, int stride, VertexField[] fields, Span<Vertex> vertices, int first = 0, ReadOnlySpan<uint> which = default, bool asDrawn = false, bool initializeColor = true, (VertexField? First, VertexField? Second)? layoutUvs = null )
 	{
 		var (position, normal, tangent, color, uv0, uv1) = FieldsOf( fields, asDrawn );
+		if ( layoutUvs is { } uvs )
+		{
+			uv0 = uvs.First is { } firstUv && Array.IndexOf( fields, firstUv ) >= 0 ? firstUv : null;
+			uv1 = uvs.Second is { } secondUv && Array.IndexOf( fields, secondUv ) >= 0 ? secondUv : null;
+		}
 
 		for ( int v = 0; v < vertices.Length; v++ )
 		{
 			var source = first + (which.IsEmpty ? v : (int)which[v]);
 			var data = bytes.Slice( source * stride, stride );
 			ref var vertex = ref vertices[v];
-			vertex.Color = Color32.White;
+			if ( initializeColor ) vertex.Color = Color32.White;
 
 			if ( position is { } p && Readable( p.Format ) ) vertex.Position = Vector3Of( p.Read( data[p.Offset..] ) );
 			if ( tangent is { } t && Readable( t.Format ) ) vertex.Tangent = t.Read( data[t.Offset..] );
@@ -116,9 +121,10 @@ internal static class ModelFileGeometry
 				var packed = BinaryPrimitives.ReadUInt32LittleEndian( data[n.Offset..] );
 				switch ( n.Format )
 				{
+					case ColorFormat.R32_UINT:
 					case ColorFormat.R8G8B8A8_UNORM:
 						{
-							var (nrm, tan) = TangentFrame.UnpackLegacy( packed );
+							var (nrm, tan) = n.Format == ColorFormat.R32_UINT ? TangentFrame.UnpackOctAngle( packed ) : TangentFrame.UnpackLegacy( packed );
 							vertex.Normal = nrm;
 							vertex.Tangent = tan;
 							break;
@@ -146,8 +152,8 @@ internal static class ModelFileGeometry
 				}
 			}
 
-			if ( uv0 is { } u0 ) vertex.TexCoord0 = asDrawn ? DrawnTexCoord( u0, data ) : TexCoord( u0, data );
-			if ( uv1 is { } u1 ) vertex.TexCoord1 = asDrawn ? DrawnTexCoord( u1, data ) : TexCoord( u1, data );
+			if ( uv0 is { } u0 ) vertex.TexCoord0 = u0.Read( data[u0.Offset..] );
+			if ( uv1 is { } u1 ) vertex.TexCoord1 = u1.Read( data[u1.Offset..] );
 		}
 	}
 
@@ -211,13 +217,13 @@ internal static class ModelFileGeometry
 		if ( uv1 is not null ) streams |= VertexStreams.TexCoord1;
 
 		// A compressed tangent frame packs the tangent in with the normal
-		if ( tangent is not null || normal?.Format is ColorFormat.R8G8B8A8_UNORM or ColorFormat.R10G10B10A2_UNORM ) streams |= VertexStreams.Tangent;
+		if ( tangent is not null || normal?.PacksTangentFrame == true ) streams |= VertexStreams.Tangent;
 		return streams;
 	}
 
-	// The formats VertexField.Read decodes
+	// Scalar and vector formats used for general vertex readback.
 	static bool Readable( ColorFormat format ) => format is ColorFormat.R32_FLOAT or ColorFormat.R32G32_FLOAT or ColorFormat.R32G32B32_FLOAT or ColorFormat.R32G32B32A32_FLOAT
-		or ColorFormat.R16G16_FLOAT or ColorFormat.R16G16B16A16_FLOAT or ColorFormat.R8G8B8A8_UNORM or ColorFormat.R8G8B8A8_UINT;
+		or ColorFormat.R16G16_FLOAT or ColorFormat.R16G16B16A16_FLOAT or ColorFormat.R8G8B8A8_UNORM or ColorFormat.R8G8B8A8_SNORM or ColorFormat.R8G8B8A8_UINT;
 
 	/// <summary>
 	/// The fields a vertex is read from. Texture coordinates go as native's <c>ReadVertexStream</c> picks them: two-component
@@ -260,27 +266,13 @@ internal static class ModelFileGeometry
 		return (position, normal, tangent, color, uv0, uv1);
 	}
 
+	internal static (VertexField? First, VertexField? Second) TextureCoordinates( VertexField[] fields, bool asDrawn )
+	{
+		var layout = FieldsOf( fields, asDrawn );
+		return (layout.Uv0, layout.Uv1);
+	}
+
 	static bool TwoComponents( ColorFormat format ) => format is ColorFormat.R32G32_FLOAT or ColorFormat.R16G16_FLOAT or ColorFormat.R16G16_UNORM or ColorFormat.R16G16_SNORM or ColorFormat.R16G16_UINT or ColorFormat.R16G16_SINT or ColorFormat.R32G32_UINT or ColorFormat.R32G32_SINT;
-
-	// Native's ReadTexcoord: half or unorm pairs, else two floats
-	static Vector4 TexCoord( VertexField field, ReadOnlySpan<byte> data )
-	{
-		var at = data[field.Offset..];
-		return field.Format switch
-		{
-			ColorFormat.R16G16_FLOAT => new Vector4( (float)BinaryPrimitives.ReadHalfLittleEndian( at ), (float)BinaryPrimitives.ReadHalfLittleEndian( at[2..] ), 0, 0 ),
-			ColorFormat.R16G16_UNORM => new Vector4( BinaryPrimitives.ReadUInt16LittleEndian( at ) / 65535f, BinaryPrimitives.ReadUInt16LittleEndian( at[2..] ) / 65535f, 0, 0 ),
-			_ => new Vector4( BinaryPrimitives.ReadSingleLittleEndian( at ), BinaryPrimitives.ReadSingleLittleEndian( at[4..] ), 0, 0 ),
-		};
-	}
-
-	// A texture coordinate as a shader reads it: every component the field has
-	static Vector4 DrawnTexCoord( VertexField field, ReadOnlySpan<byte> data )
-	{
-		if ( TwoComponents( field.Format ) || !Readable( field.Format ) ) return TexCoord( field, data );
-		var value = field.Read( data[field.Offset..] );
-		return new Vector4( value.X, value.Y, value.Z, value.W );
-	}
 
 	static byte Byte( float unit ) => (byte)Math.Clamp( unit * 255f + 0.5f, 0, 255 );
 

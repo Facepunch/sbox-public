@@ -504,6 +504,37 @@ public sealed class TextureFile
 		}
 	}
 
+	/// <summary>Decode a complete chain straight into the smallest-first layout used for runtime uploads.</summary>
+	internal static byte[] ReadMipChain( byte[] bytes, out int mips )
+	{
+		var header = new Header( bytes );
+		mips = header.Mips;
+		if ( header.Png ) return Read( bytes ).MipData[0];
+		if ( header.GpuFormat == Format.Unknown ) throw new NotSupportedException( $"VTEX format {header.SourceFormat}" );
+
+		int length = 0;
+		long end = header.HeaderBytes;
+		for ( int mip = 0; mip < mips; mip++ )
+		{
+			int size = header.Size( mip ), stored = header.Stored( mip );
+			if ( header.Compression == 0 && stored < size ) throw new InvalidDataException( $"Incomplete VTEX mip {mip}" );
+			length = checked(length + size);
+			end += stored;
+		}
+		if ( end > bytes.Length ) throw new InvalidDataException( "Incomplete VTEX mip chain" );
+
+		var pixels = GC.AllocateUninitializedArray<byte>( length );
+		int source = header.HeaderBytes, destination = 0;
+		for ( int mip = mips - 1; mip >= 0; mip-- )
+		{
+			int size = header.Size( mip ), stored = header.Stored( mip );
+			Decompress( bytes.AsSpan( source, stored ), pixels.AsSpan( destination, size ), header.Compression );
+			source += stored;
+			destination += size;
+		}
+		return pixels;
+	}
+
 	/// <summary>Read a <c>.vtex_c</c> from disk.</summary>
 	public static TextureFile Load( string path ) => Read( File.ReadAllBytes( path ) );
 

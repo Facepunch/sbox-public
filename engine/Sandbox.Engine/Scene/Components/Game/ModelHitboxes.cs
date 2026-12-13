@@ -34,6 +34,21 @@ public sealed class ModelHitboxes : Component, Component.ExecuteInEditor
 		}
 	}
 
+	string _hitboxSetName;
+
+	/// <summary>The model hitbox set to use for traces. Leave empty to use the default set.</summary>
+	[Property]
+	public string HitboxSetName
+	{
+		get => _hitboxSetName;
+		set
+		{
+			if ( _hitboxSetName == value ) return;
+			_hitboxSetName = value;
+			Rebuild();
+		}
+	}
+
 	GameObject _target;
 
 	/// <summary>
@@ -106,7 +121,7 @@ public sealed class ModelHitboxes : Component, Component.ExecuteInEditor
 
 		if ( anim.Model is null ) return;
 
-		foreach ( var hb in anim.Model.HitboxSet.All )
+		foreach ( var hb in anim.Model.GetHitboxSet( HitboxSetName ).All )
 		{
 			if ( hb.Bone is null )
 				continue;
@@ -116,11 +131,11 @@ public sealed class ModelHitboxes : Component, Component.ExecuteInEditor
 			var body = system.PhysicsWorld.CreateBody( new PhysicsBodySettings
 			{
 				Position = tx.Position,
-				Rotation = tx.Rotation
+				Rotation = hb.TranslationOnly ? Rotation.Identity : tx.Rotation
 			} );
 			PhysicsShape shape = null;
 
-			var hitbox = new Hitbox( Target ?? GameObject, hb.Bone, hb.Tags, body );
+			var hitbox = new Hitbox( Target ?? GameObject, hb.Bone, hb.Tags, body ) { TranslationOnly = hb.TranslationOnly };
 
 			if ( hb.Shape is Sphere sphere )
 			{
@@ -195,6 +210,7 @@ public sealed class ModelHitboxes : Component, Component.ExecuteInEditor
 		{
 			if ( Renderer.TryGetBoneTransform( hitbox.Bone, out var tx ) )
 			{
+				if ( hitbox.TranslationOnly ) tx.Rotation = Rotation.Identity;
 				hitbox.Body._body.Transform = tx.WithScale( 1 );
 			}
 		}

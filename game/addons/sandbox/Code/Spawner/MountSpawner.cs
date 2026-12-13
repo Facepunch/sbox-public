@@ -102,10 +102,13 @@ public sealed class MountSpawner : ISpawner
 
 	public void DrawPreview( Transform transform, Material overrideMaterial )
 	{
-		var bounds = Bounds;
-		var t = transform;
-		t = new Transform( t.PointToWorld( bounds.Center ), t.Rotation, t.Scale * ( bounds.Size / 50f ) );
-		Game.ActiveScene.DebugOverlay.Model( HasModel ? Model : Model.Cube, transform: t, overlay: false, materialOveride: overrideMaterial );
+		if ( !HasModel )
+		{
+			var bounds = Bounds;
+			transform = new Transform( transform.PointToWorld( bounds.Center ), transform.Rotation, transform.Scale * ( bounds.Size / 50f ) );
+		}
+
+		Game.ActiveScene.DebugOverlay.Model( HasModel ? Model : Model.Cube, transform: transform, overlay: false, materialOveride: overrideMaterial );
 	}
 
 	public Task<List<GameObject>> Spawn( Transform transform, Player player )
@@ -120,20 +123,13 @@ public sealed class MountSpawner : ISpawner
 		var prop = go.AddComponent<Prop>();
 		prop.Model = Model;
 
-		if ( HasModel )
-		{
-			if ( (Model.Physics?.Parts?.Count ?? 0) == 0 )
-			{
-				var collider = go.AddComponent<BoxCollider>();
-				collider.Scale = bounds.Size;
-				collider.Center = bounds.Center;
-				go.AddComponent<Rigidbody>();
-			}
-		}
-		else
+		if ( !HasModel || (Model.Physics?.Parts?.Count ?? 0) == 0 )
 		{
 			var collider = go.AddComponent<BoxCollider>();
-			collider.Scale = bounds.Size;
+			// Very thin boxes can stall physics shape creation on large, flat models.
+			var size = bounds.Size;
+			var longest = MathF.Max( size.x, MathF.Max( size.y, size.z ) );
+			collider.Scale = Vector3.Max( size, MathF.Max( 0.25f, longest / 4096f ) );
 			collider.Center = bounds.Center;
 			go.AddComponent<Rigidbody>();
 		}

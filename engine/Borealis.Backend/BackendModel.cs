@@ -52,7 +52,7 @@ internal readonly record struct SkinnedVertexBuffer( BufferHandle Buffer, int Ve
 					break;
 				case "NORMAL":
 					normal = field.Offset;
-					compressed = field.Format is ColorFormat.R8G8B8A8_UNORM or ColorFormat.R10G10B10A2_UNORM;
+					compressed = field.PacksTangentFrame;
 					break;
 				case "TANGENT":
 					tangent = field.Offset;
@@ -168,6 +168,7 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 	}
 
 	Dictionary<MorphSet, BackendTexture> runtimeMorphTextures;
+	Dictionary<Borealis.Source2.Materials.TextureFile, BackendTexture> importedMorphTextures;
 
 	/// <summary>
 	/// A mesh's morph atlas texture, held by this model from the first draw that needs it: a compiled one's from the content,
@@ -175,6 +176,14 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 	/// </summary>
 	internal BackendTexture MorphTexture( MorphSet set, string meshTexture )
 	{
+		if ( set.AtlasFile is { } file )
+		{
+			var imported = importedMorphTextures ??= new();
+			if ( !imported.TryGetValue( file, out var importedTexture ) )
+				imported[file] = importedTexture = device.CreateTexture( file, set.TextureAtlas );
+			return importedTexture;
+		}
+
 		if ( set.RuntimeAtlas is not { } atlas ) return MorphTexture( set.TextureAtlas ?? meshTexture );
 
 		var textures = runtimeMorphTextures ??= new();
@@ -549,10 +558,10 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 		foreach ( var field in source.Fields )
 		{
 			var format = field.Format;
-			if ( string.Equals( field.Semantic, "NORMAL", StringComparison.OrdinalIgnoreCase ) && format == ColorFormat.R8G8B8A8_UNORM )
+			if ( field.NeedsTangentRepack )
 			{
 				data = (byte[])data.Clone();
-				format = TangentFrame.RepackLegacy( data, source.Count, source.Stride, field.Offset );
+				format = TangentFrame.Repack( data, source.Count, source.Stride, field.Offset, format );
 			}
 
 			if ( field.Usage is not { } semantic || (field with { Format = format }).VertexFormat is not { } vertexFormat || field.PerInstance ) continue;
@@ -796,6 +805,11 @@ public sealed class BackendModel : GpuMesh, IBackendGeometry, ISkinnedGeometry
 		}
 
 		runtimeMorphTextures = null;
+		if ( importedMorphTextures is not null )
+		{
+			foreach ( var texture in importedMorphTextures.Values ) texture.Dispose();
+			importedMorphTextures = null;
+		}
 		delayedMorphs = null;
 	}
 }

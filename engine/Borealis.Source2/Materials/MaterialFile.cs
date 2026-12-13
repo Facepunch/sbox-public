@@ -63,7 +63,7 @@ public sealed class MaterialFile
 	public static MaterialFile Read( byte[] data )
 	{
 		var resource = ResourceFile.Read( data );
-		if ( Kv3.Read( resource.Block( "DATA" ) ) is not Dictionary<string, object> root ) throw new InvalidDataException( "Material DATA isn't an object" );
+		var root = resource.ReadData();
 
 		var material = new MaterialFile
 		{

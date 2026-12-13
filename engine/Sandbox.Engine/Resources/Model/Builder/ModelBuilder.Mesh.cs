@@ -124,7 +124,7 @@ public sealed partial class ModelBuilder
 		return AddMesh( mesh, 1 << lod, groupMask );
 	}
 
-	private ModelBuilder AddMesh( Mesh mesh, int lodMask, ulong bodyGroupMask )
+	internal ModelBuilder AddMesh( Mesh mesh, int lodMask, ulong bodyGroupMask )
 	{
 		if ( !mesh.IsValid() )
 			return this;

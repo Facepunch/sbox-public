@@ -151,6 +151,7 @@ internal enum VkFormat
 	R16Uint = 74,
 	R16Sfloat = 76,
 	R16G16Unorm = 77,
+	R16G16Snorm = 78,
 	R16G16Sfloat = 83,
 	R16G16B16A16Unorm = 91,
 	R16G16B16A16Uint = 95,

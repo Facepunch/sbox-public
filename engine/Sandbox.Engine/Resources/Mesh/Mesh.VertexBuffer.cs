@@ -135,7 +135,7 @@ namespace Sandbox
 	/// </summary>
 	internal struct VertexBufferHandle
 	{
-		public readonly bool IsValid => _data != null && _elementType != null;
+		public readonly bool IsValid => _data != null;
 		public readonly int ElementCount => _elementCount;
 		public readonly int ElementSize => _elementSize;
 
@@ -174,6 +174,22 @@ namespace Sandbox
 			{
 				return Create( typeof( T ), vertexCount, (IntPtr)pData );
 			}
+		}
+
+		internal static VertexBufferHandle Create( MeshField[] fields, int stride, ReadOnlySpan<byte> data )
+		{
+			if ( stride <= 0 || data.IsEmpty || data.Length % stride != 0 )
+				throw new ArgumentException( "Vertex buffer data must contain whole vertices" );
+
+			var bytes = new NativeBytes( data.Length );
+			data.CopyTo( bytes.Span );
+			return new VertexBufferHandle
+			{
+				_data = bytes,
+				_fields = fields,
+				_elementCount = data.Length / stride,
+				_elementSize = stride
+			};
 		}
 
 		internal static unsafe VertexBufferHandle Create( Type type, int vertexCount, IntPtr data = default )
@@ -561,6 +577,20 @@ namespace Sandbox
 		/// Number of vertices this mesh has.
 		/// </summary>
 		public int VertexCount => HasVertexBuffer ? vb.ElementCount : 0;
+
+		internal void AddVertexStream( MeshField[] fields, int stride, ReadOnlySpan<byte> data )
+		{
+			var stream = VertexBufferHandle.Create( fields, stride, data );
+			if ( vb.IsValid )
+			{
+				(Buffers.AdditionalStreams ??= new()).Add( stream );
+				return;
+			}
+
+			vb = stream;
+			MeshGlue.SetMeshVertexBuffer( native );
+			SetVertexRange( 0, vb.ElementCount );
+		}
 
 		private VertexAttribute[] vertexLayout;
 		private Type vertexType;

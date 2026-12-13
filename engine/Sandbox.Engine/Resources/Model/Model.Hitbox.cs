@@ -42,6 +42,7 @@ public partial class HitboxSet
 		internal Box( ModelBones bones, CHitBox cHitBox )
 		{
 			Name = cHitBox.m_name;
+			TranslationOnly = cHitBox.m_bTranslationOnly;
 			SurfaceName = cHitBox.m_sSurfaceProperty;
 
 			Bone = bones.GetBone( cHitBox.m_sBoneName );
@@ -68,6 +69,7 @@ public partial class HitboxSet
 
 
 		public string Name { get; init; }
+		internal bool TranslationOnly { get; init; }
 		public string SurfaceName { get; init; }
 		public BoneCollection.Bone Bone { get; init; }
 		public ITagSet Tags { get; init; }
@@ -121,6 +123,13 @@ public partial class HitboxSet
 public partial class Model
 {
 	HitboxSet _hitboxset;
+
+	/// <summary>Gets a named hitbox set. An empty name selects the default set.</summary>
+	internal HitboxSet GetHitboxSet( string name )
+	{
+		if ( string.IsNullOrEmpty( name ) ) return HitboxSet;
+		return new HitboxSet( (ModelBones)Bones, native.FindHitboxSetByName( name, 0 ) );
+	}
 
 	/// <summary>
 	/// Access to default hitbox set of this model

@@ -51,6 +51,33 @@ public class SurfaceTests : GpuTest
 
 	static readonly string FreshCache = Path.Combine( Path.GetTempPath(), "borealis-surface-tests-" + Guid.NewGuid().ToString( "N" ) );
 
+	[TestMethod]
+	public void SurfaceReadingPerLightDataHasGpuDrivenPasses()
+	{
+		var compiler = FreshCompiler();
+		Directory.CreateDirectory( FreshCache );
+		var path = Path.Combine( FreshCache, "per_light.shader" );
+		File.WriteAllText( path, """
+			import sbox.surface.v1;
+			#include "sbox/classes/light.slangh"
+			[VertexLayout( VertexLayout.Standard )]
+			public struct PerLight : ISurface
+			{
+				public void Evaluate( SurfaceInput i, inout SurfaceOutput o ) {}
+				public float4 Shade<L : ISurfaceLighting>( SurfaceInput i, L lighting, inout SurfaceOutput o )
+				{
+					float3 color = 0;
+					for ( uint k = 0; k < Light::CountAll( i.ScreenPosition ); k++ )
+						color += Light::From( i.Position, i.ScreenPosition, k, i.Uv2, i.FaceNormal ).Color;
+					return float4( color, 1 );
+				}
+			}
+			""" );
+		var shader = compiler.CompileSurface( path );
+		Assert.IsNull( shader.GpuDrivenError, shader.GpuDrivenError );
+		Assert.IsNotNull( shader.Pass( ShaderPasses.Forward + ShaderPasses.GpuDriven + ShaderPasses.Skinned ) );
+	}
+
 	[ClassCleanup]
 	public static void RemoveFreshCache()
 	{

@@ -152,7 +152,7 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		if ( Model is null || Model.native.IsNull )
 			return;
 
-		int part = Model.native.GetBodyPartForName( name );
+		int part = Model.Parts.IndexForName( name );
 		if ( part < 0 ) return;
 
 		SetBodyGroup( part, value );
@@ -165,7 +165,7 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 	{
 		if ( Model is null || Model.native.IsNull ) return;
 
-		var partIndex = Model.native.GetBodyPartForName( name );
+		var partIndex = Model.Parts.IndexForName( name );
 		if ( partIndex < 0 ) return;
 
 		var parts = Model.Parts;
@@ -185,14 +185,7 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		if ( Model is null || Model.native.IsNull )
 			return;
 
-		ulong mask = Model.native.GetBodyPartMask( part );
-		ulong modelMask = Model.native.GetBodyPartMeshMask( part, value );
-
-		var groups = BodyGroups;
-		groups &= ~mask; // remove the whole mask
-		groups |= modelMask; // apply the chosen part flag
-
-		BodyGroups = groups;
+		BodyGroups = Model.Parts.Select( part, value, BodyGroups );
 	}
 
 	/// <summary>
@@ -203,7 +196,7 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		if ( Model is null || Model.native.IsNull )
 			throw new ArgumentException( "Invalid Model" );
 
-		return GetBodyGroup( Model.native.GetBodyPartForName( name ) );
+		return GetBodyGroup( Model.Parts.IndexForName( name ) );
 	}
 
 	/// <summary>
@@ -214,10 +207,10 @@ public partial class ModelRenderer : Renderer, ExecuteInEditor, ITintable, IMate
 		if ( Model is null || Model.native.IsNull )
 			throw new ArgumentException( "Invalid Model" );
 
-		if ( part < 0 || part >= Model.native.GetNumBodyParts() )
+		if ( part < 0 || part >= Model.Parts.Count )
 			throw new ArgumentOutOfRangeException( nameof( part ) );
 
-		return Model.native.FindMeshIndexForMask( part, BodyGroups );
+		return Model.Parts.ChoiceForMask( part, BodyGroups );
 	}
 
 	internal SceneObject _sceneObject;

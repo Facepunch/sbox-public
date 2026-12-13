@@ -89,6 +89,13 @@ public sealed class ResourceFile
 		throw new InvalidDataException( $"Resource has no {Encoding.ASCII.GetString( block )} block" );
 	}
 
+	/// <summary>Decode the structured DATA block using its embedded schema or binary KV3.</summary>
+	internal Dictionary<string, object> ReadData()
+		=> Has( "NTRO" ) ? new IntrospectionReader( this ).Read() : ReadObject( Block( "DATA" ) );
+
+	internal static Dictionary<string, object> ReadObject( ReadOnlySpan<byte> block )
+		=> Kv3.Read( block ) as Dictionary<string, object> ?? throw new InvalidDataException( "Resource block isn't an object" );
+
 	/// <summary>Read a resource from disk.</summary>
 	public static ResourceFile Load( string path ) => new( File.ReadAllBytes( path ) );
 

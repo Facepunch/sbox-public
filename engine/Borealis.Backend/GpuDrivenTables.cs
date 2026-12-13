@@ -785,6 +785,7 @@ internal sealed class GpuDrivenTables : IDisposable
 			VertexFormat.UInt3 => Make( 32, 3, 3 ),
 			VertexFormat.UInt4 => Make( 32, 4, 3 ),
 			VertexFormat.UInt1010102Norm => Make( 10, 4, 1 ),
+			VertexFormat.Short2Norm => Make( 16, 2, 2 ),
 			VertexFormat.UShort2Norm => Make( 16, 2, 1 ),
 			_ => 0,
 		};
