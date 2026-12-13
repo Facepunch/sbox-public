@@ -26,6 +26,18 @@ internal sealed partial class AggregateRenderFeature
 		/// <summary>Batches the device takes: the aggregates', then a batch per group, LOD and draw.</summary>
 		public int DeviceCount;
 
+		/// <summary>Potential outputs per view before culling: every fragment and every instance of each draw at every LOD.</summary>
+		public long CullSlots;
+
+		public void AddGroup( MeshGroup group )
+		{
+			MeshGroups.Add( group );
+			var draws = 0;
+			for ( int lod = 0; lod < group.Mesh.LodCount; lod++ ) draws += group.Mesh.DrawsForLod( lod ).Length;
+			DeviceCount += draws;
+			CullSlots += (long)draws * group.Owner.Count;
+		}
+
 		/// <summary>Whether a resident mesh reads the frame buffer copy.</summary>
 		public bool ReadsFrameBuffer;
 
@@ -54,7 +66,7 @@ internal sealed partial class AggregateRenderFeature
 		/// Instanced groups are last. These offsets and totals let <see cref="PatchInstanced"/> rebuild just that suffix.
 		/// </summary>
 		public int InstancedGroupsFrom, InstancedDeviceFrom, InstancedFragmentsFrom;
-		public long InstancedTrianglesFrom;
+		public long InstancedTrianglesFrom, InstancedCullSlotsFrom;
 
 		/// <summary>Whether the instanced groups are current for each depth kind.</summary>
 		public readonly bool[] DeviceInstanced = new bool[4];
@@ -466,7 +478,15 @@ internal sealed partial class AggregateRenderFeature
 			}
 		}
 
-		if ( resident ) state.Resident = ResidentListFor( pass, device.CullsAggregatesGpuDriven ? WorkerSize( device ) : 0 );
+		if ( resident )
+		{
+			var list = ResidentListFor( pass, device.CullsAggregatesGpuDriven ? WorkerSize( device ) : 0 );
+
+			// A local light already queries its sphere once for all faces. For large lists use those candidates
+			// rather than reserving world-sized GPU output per face (64K slots cost 1.75 MiB before meshlets).
+			const int MaxLocalShadowSlots = 64 * 1024;
+			if ( pass.LightSphere is null || list is not { CullSlots: > MaxLocalShadowSlots } ) state.Resident = list;
+		}
 		if ( state.Resident is not null )
 		{
 			lock ( residentViews ) residentViews.Add( pass );
@@ -734,6 +754,7 @@ internal sealed partial class AggregateRenderFeature
 				list.DeviceCount = list.InstancedDeviceFrom;
 				list.Triangles = list.InstancedTrianglesFrom;
 				list.Fragments = list.InstancedFragmentsFrom;
+				list.CullSlots = list.InstancedCullSlotsFrom;
 				AddInstancedGroups( list, casters, mask, casters != ResidentCasters.Main );
 				list.Version = --patchedVersion;
 				Array.Clear( list.DeviceInstanced );
@@ -1441,6 +1462,7 @@ internal sealed partial class AggregateRenderFeature
 			list.Holds[member.Index] = true;
 			list.Triangles += indices / 3;
 			list.Fragments += count;
+			list.CullSlots += fragments.Length;
 		}
 
 		list.Batches.Sort( ByKey );
@@ -1461,6 +1483,7 @@ internal sealed partial class AggregateRenderFeature
 
 		if ( meshMemberCount > 0 ) AddMeshGroups( list, casters, mask, shadow );
 		(list.InstancedGroupsFrom, list.InstancedDeviceFrom, list.InstancedTrianglesFrom, list.InstancedFragmentsFrom) = (list.MeshGroups.Count, list.DeviceCount, list.Triangles, list.Fragments);
+		list.InstancedCullSlotsFrom = list.CullSlots;
 		if ( instancedMemberCount > 0 ) AddInstancedGroups( list, casters, mask, shadow );
 		if ( meshMemberCount > 0 && !shadow && residentOverlays ) AddOverlays( list, mask );
 		residentLists[(casters, mask)] = list;
@@ -1571,9 +1594,7 @@ internal sealed partial class AggregateRenderFeature
 				};
 			}
 
-			list.MeshGroups.Add( group );
-
-			for ( int lod = 0; lod < key.Mesh.LodCount; lod++ ) list.DeviceCount += key.Mesh.DrawsForLod( lod ).Length;
+			list.AddGroup( group );
 			list.Triangles += (long)key.Mesh.TrianglesForLod( 0 ) * count;
 			list.Fragments += count;
 		}
@@ -1707,10 +1728,8 @@ internal sealed partial class AggregateRenderFeature
 			kept.Version = residentVersion;
 			var live = SplitsLods( casters ) ? obj.Animation.Animating : 0;
 			if ( kept.Group is null || kept.Group.LiveLods != live ) kept.Group = new MeshGroup { Members = [obj], Mesh = model, Owner = kept.Owner, LiveLods = live };
-			list.MeshGroups.Add( kept.Group );
+			list.AddGroup( kept.Group );
 			list.Holds[member.Index] = true;
-
-			for ( int lod = 0; lod < model.LodCount; lod++ ) list.DeviceCount += model.DrawsForLod( lod ).Length;
 			list.Triangles += (long)model.TrianglesForLod( 0 ) * placement.Centers.Length;
 			list.Fragments += placement.Centers.Length;
 		}
