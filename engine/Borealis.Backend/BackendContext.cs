@@ -692,6 +692,7 @@ internal sealed partial class BackendContext : GpuContext
 
 	internal override void Invalidate()
 	{
+		FlushClears();
 		boundValid = false;
 		ForceRebind();
 	}
