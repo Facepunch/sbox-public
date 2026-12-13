@@ -23,6 +23,8 @@ internal sealed unsafe class SlangRequest : IDisposable
 	int unit = -1;
 	bool disposed;
 
+	internal IReadOnlyList<string> SearchPaths { get; }
+
 	/// <summary>Annotations of every global the included files declared, by name.</summary>
 	public Dictionary<string, Annotations> Annotations { get; } = new( StringComparer.Ordinal );
 
@@ -34,6 +36,7 @@ internal sealed unsafe class SlangRequest : IDisposable
 	public SlangRequest( string slangDirectory, IReadOnlyList<string> searchPaths, IReadOnlyDictionary<string, string> defines, bool vertex, bool optimizeAfter, Func<string, string> load, bool validateUniformity = false )
 	{
 		this.load = load;
+		SearchPaths = searchPaths;
 		this.validateUniformity = validateUniformity;
 		using ( SlangCompiler.Zone( CompilePhase.Session ) ) session = SlangApi.Rent( slangDirectory );
 		handle = SlangApi.CreateCompileRequest( session );

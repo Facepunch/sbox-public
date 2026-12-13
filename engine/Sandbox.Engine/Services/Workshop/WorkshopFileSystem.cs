@@ -16,6 +16,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 		internal WorkshopItemMetaData? Metadata;
 		internal long Version;
 		internal PackageFileSystem Files;
+		internal string Folder;
 		internal int References;
 	}
 
@@ -23,6 +24,9 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 	static readonly Dictionary<ulong, MountedItem> mounted = new();
 	static readonly ConcurrentDictionary<ulong, SemaphoreSlim> locks = new();
 	MountedItem item;
+
+	// Publish a snapshot under the mount lock. Shader workers can read it without taking that lock.
+	static void UpdateShaderRoots() => Borealis.Slang.SlangCompiler.SetLocalIncludeRoots( mounted.Values.Select( item => item.Folder ) );
 
 	internal WorkshopItemMetaData? Metadata => item.Metadata;
 	internal long Version => item.Version;
@@ -85,9 +89,13 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 			token.ThrowIfCancellationRequested();
 
 			using var cpu = CpuMountFiles.Start();
-			var item = new MountedItem { Id = id, Metadata = metadata, Version = Storage.GetInstalledVersion( id ), Files = new PackageFileSystem() };
+			var item = new MountedItem { Id = id, Metadata = metadata, Version = Storage.GetInstalledVersion( id ), Files = new PackageFileSystem(), Folder = folder };
 			var redirect = item.Files.Redirect;
-			lock ( mounted ) mounted.Add( id, item );
+			lock ( mounted )
+			{
+				mounted.Add( id, item );
+				UpdateShaderRoots();
+			}
 
 			try
 			{
@@ -107,7 +115,11 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 			}
 			catch
 			{
-				lock ( mounted ) mounted.Remove( id );
+				lock ( mounted )
+				{
+					mounted.Remove( id );
+					UpdateShaderRoots();
+				}
 				item.Files.Dispose();
 				Storage.OnPackagesUnmounted();
 				throw;
@@ -166,6 +178,7 @@ internal sealed class WorkshopFileSystem : AggregateFileSystem, IDisposable
 			item = null;
 			if ( --released.References != 0 ) return;
 			mounted.Remove( released.Id );
+			UpdateShaderRoots();
 		}
 
 		released.Files.Dispose();

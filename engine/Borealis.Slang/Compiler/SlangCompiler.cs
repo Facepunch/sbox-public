@@ -93,6 +93,27 @@ public sealed partial class SlangCompiler
 	/// </summary>
 	public static IReadOnlyList<string> ContentRoots { get; set; } = [];
 
+	static volatile string[] localIncludeRoots = [];
+
+	/// <summary>Replace the roots that, unlike <see cref="ContentRoots"/>, supply includes only to sources inside them.</summary>
+	public static void SetLocalIncludeRoots( IEnumerable<string> roots ) =>
+		localIncludeRoots = roots.Select( r => Path.GetFullPath( r ).TrimEnd( '\\', '/' ) + Path.DirectorySeparatorChar ).ToArray();
+
+	static string LocalRoot( string path )
+	{
+		if ( SlangOutput.ExtractedRootOf( path ) is { } extracted ) return extracted;
+
+		var roots = localIncludeRoots;
+		if ( roots.Length == 0 ) return null;
+		var full = Path.GetFullPath( path );
+		foreach ( var root in roots )
+		{
+			if ( full.StartsWith( root, StringComparison.OrdinalIgnoreCase ) ) return root;
+		}
+
+		return null;
+	}
+
 	/// <summary>The include folders for <paramref name="roots"/>: each one's <c>shaders</c> folder when it has one, then the folder.</summary>
 	public static IEnumerable<string> ContentFolders( IEnumerable<string> roots )
 	{
@@ -442,7 +463,7 @@ public sealed partial class SlangCompiler
 	}
 
 	/// <summary>Where a compile of the module at <paramref name="path"/> found what it read, for naming it in cache entries.</summary>
-	DependencyPaths Paths( string path ) => new( searchPaths, Path.GetDirectoryName( Path.GetFullPath( path ) ), SlangOutput.ExtractedRootOf( path ) );
+	DependencyPaths Paths( string path ) => new( searchPaths, Path.GetDirectoryName( Path.GetFullPath( path ) ), LocalRoot( path ) );
 
 	/// <summary>
 	/// Insert the package's folders after engine includes and before mounted content roots.
@@ -456,7 +477,7 @@ public sealed partial class SlangCompiler
 		return [.. searchPaths.Take( at ), .. package, .. searchPaths.Skip( at )];
 	}
 
-	internal static IReadOnlyList<string> PackageFolders( string path ) => SlangOutput.ExtractedRootOf( path ) is { } root ? ContentFolders( [root] ).ToList() : [];
+	internal static IReadOnlyList<string> PackageFolders( string path ) => LocalRoot( path ) is { } root ? ContentFolders( [root] ).ToList() : [];
 
 	/// <summary>Told of every cache entry made or found, while an offline compile is made (<see cref="CompileOfflineAsync"/>).</summary>
 	Action<string, byte[], List<(string Name, string Hash)>> saved;
@@ -1001,10 +1022,10 @@ public sealed partial class SlangCompiler
 	/// An include's path and text as a raw module's compile finds it (beside the file including it, beside the module, then
 	/// the search paths), kept while the file is unchanged, for <see cref="EntryStages"/> to read what the module's includes name.
 	/// </summary>
-	(string Path, string Text)? IncludeText( string from, string name, string directory )
+	static (string Path, string Text)? IncludeText( string from, string name, IReadOnlyList<string> paths )
 	{
-		var here = string.IsNullOrEmpty( from ) ? directory : Path.GetDirectoryName( from );
-		foreach ( var folder in new[] { here, directory }.Concat( searchPaths ) )
+		var here = string.IsNullOrEmpty( from ) ? null : Path.GetDirectoryName( from );
+		foreach ( var folder in paths.Prepend( here ) )
 		{
 			if ( folder is null ) continue;
 			var full = Path.GetFullPath( Path.Combine( folder, name ) );
@@ -1023,7 +1044,7 @@ public sealed partial class SlangCompiler
 		Interlocked.Increment( ref stages );
 		using var request = Request( stage, [directory], read, defines, Legacy( path ), Validates( path ), PackageFolders( path ) );
 		// The other stages' entries left out, and in a module with no PROGRAM conditionals what this stage doesn't use (EntryStages)
-		request.AddSource( path, EntryStages.For( source, stage, ( from, name ) => IncludeText( from, name, directory ), path ) );
+		request.AddSource( path, EntryStages.For( source, stage, ( from, name ) => IncludeText( from, name, request.SearchPaths ), path ) );
 		request.AddEntryPoint( entry, stage );
 		request.Compile( path );
 

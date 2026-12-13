@@ -1,3 +1,5 @@
+using Borealis.Backend;
+using Borealis.Slang;
 using Sandbox.Tasks;
 using System;
 using System.Collections.Generic;
@@ -90,6 +92,42 @@ public class PackageShaderWarmupTests
 		{
 			PackageShaderWarmup.Handler = previous;
 			mount?.Dispose();
+			Directory.Delete( folder, true );
+		}
+	}
+
+	[TestMethod]
+	public void PackageShaderFindsItsOwnIncludes()
+	{
+		var folder = Directory.CreateTempSubdirectory( "sbox-workshop-includes-" ).FullName;
+		try
+		{
+			var item = Path.Combine( folder, "game" );
+			var fx = Directory.CreateDirectory( Path.Combine( item, "shaders", "fx" ) );
+			var shared = Directory.CreateDirectory( Path.Combine( item, "shaders", "shared" ) );
+			var header = Path.Combine( shared.FullName, "sky.hlsl" );
+			var source = Path.Combine( fx.FullName, "sky.shader" );
+			File.WriteAllText( header, "float4 Sky() { return 1; }\n" );
+			File.WriteAllText( source, "#include \"shared/sky.hlsl\"\n[shader( \"pixel\" )] float4 MainPs() : SV_Target0 { return Sky(); }\n" );
+
+			var game = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" );
+			var shaders = Path.Combine( game, "core", "shaders" );
+			var compiler = new SlangCompiler( EngineFolders.NativeIn( game ), [shaders] );
+			CompiledPassStage Compile( string path ) => compiler.CompilePass( PassModule.Read( path, [shaders] ), StageKind.Pixel, new Dictionary<string, int>() );
+
+			using ( var mount = SyncContext.RunBlocking( WorkshopFileSystem.OpenInstalledAsync( 7104, item, default ) ) )
+			{
+				Assert.IsTrue( Compile( source ).Dependencies.Contains( header, StringComparer.OrdinalIgnoreCase ) );
+
+				var other = Path.Combine( folder, "addon.shader" );
+				File.Copy( source, other );
+				Assert.ThrowsException<Borealis.Slang.ShaderCompileException>( () => Compile( other ) );
+			}
+
+			Assert.ThrowsException<Borealis.Slang.ShaderCompileException>( () => Compile( source ) );
+		}
+		finally
+		{
 			Directory.Delete( folder, true );
 		}
 	}
