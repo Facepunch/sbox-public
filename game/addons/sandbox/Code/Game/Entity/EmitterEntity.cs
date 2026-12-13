@@ -47,6 +47,9 @@ public sealed class EmitterEntity : Component, IPlayerControllable
 	[Property, Title( "#entity.property.holdinput" ), Description( "#entity.description.holdinput" ), ClientEditable, Group( "#entity.group.input" )]
 	public ClientInput HoldInput { get; set; }
 
+	[Property, Title( "#entity.property.repeat" ), Description( "#entity.description.repeat" ), ClientEditable, Range( 0, 10 ), Step( 0.05f )]
+	public float RepeatInterval { get; set; }
+
 	/// <summary>
 	/// Whether the emitter is currently active. Synced to all clients.
 	/// </summary>
@@ -66,7 +69,10 @@ public sealed class EmitterEntity : Component, IPlayerControllable
 	private bool _inputEmitting;
 
 	private GameObject _particleInstance;
+	private ParticleEmitter[] _emitters = [];
 	private ScriptedEmitter _lastEmitter;
+	private bool? _looping;
+	private TimeSince _sinceShot;
 
 	protected override void OnStart() { }
 
@@ -82,6 +88,27 @@ public sealed class EmitterEntity : Component, IPlayerControllable
 			SpawnParticle();
 		else if ( !IsEmitting && _particleInstance.IsValid() )
 			DestroyParticle();
+
+		if ( _particleInstance.IsValid() )
+			UpdateRepeat();
+	}
+
+	private void UpdateRepeat()
+	{
+		var loop = RepeatInterval <= 0f;
+		if ( _looping != loop )
+		{
+			_looping = loop;
+			_sinceShot = 0;
+			foreach ( var emitter in _emitters )
+				if ( emitter.IsValid() ) emitter.Loop = loop;
+		}
+
+		if ( loop || _sinceShot < RepeatInterval ) return;
+
+		_sinceShot = 0;
+		foreach ( var emitter in _emitters )
+			if ( emitter.IsValid() ) emitter.ResetEmitter();
 	}
 
 	/// <summary>
@@ -141,14 +168,21 @@ public sealed class EmitterEntity : Component, IPlayerControllable
 		_particleInstance = GameObject.Clone( Emitter.Prefab, new CloneConfig
 		{
 			Parent = GameObject,
-			Transform = new Transform( Vector3.Forward * 4f ),
+			Transform = new Transform( Vector3.Forward * 4f, Emitter.Direction == ScriptedEmitter.EffectDirection.Up ? Rotation.From( 90, 0, 0 ) : Rotation.Identity ),
 			StartEnabled = true,
 		} );
+
+		_emitters = _particleInstance.GetComponentsInChildren<ParticleEmitter>( true ).ToArray();
+		foreach ( var emitter in _emitters )
+			emitter.DestroyOnEnd = false;
+
+		_looping = null;
 	}
 
 	private void DestroyParticle()
 	{
 		_particleInstance.Destroy();
 		_particleInstance = null;
+		_emitters = [];
 	}
 }

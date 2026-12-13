@@ -16,153 +16,6 @@
     "OwnerTransfer": 1,
     "Components": [
       {
-        "__type": "Sandbox.ParticleEffect",
-        "__guid": "00ab9532-e756-419b-bef6-6b29ecee8932",
-        "__enabled": true,
-        "Flags": 0,
-        "__version": 4,
-        "Alpha": {
-          "Type": "CurveRange",
-          "Evaluation": "Life",
-          "CurveA": [
-            {
-              "x": 0,
-              "y": 0.43951613,
-              "in": 1.0515461,
-              "out": -1.0515461,
-              "mode": "Mirrored"
-            },
-            {
-              "x": 0.8760218,
-              "y": 0,
-              "in": 0.0922592,
-              "out": -0.0922592,
-              "mode": "Mirrored"
-            },
-            {
-              "x": 1,
-              "y": 0,
-              "in": 0,
-              "out": 0,
-              "mode": "Mirrored"
-            }
-          ],
-          "CurveB": [
-            {
-              "x": 0,
-              "y": 0.50403225,
-              "in": 1.1111107,
-              "out": -1.1111107,
-              "mode": "Mirrored"
-            },
-            {
-              "x": 1,
-              "y": 0.016129017,
-              "in": 0.10144934,
-              "out": -0.10144934,
-              "mode": "Mirrored"
-            }
-          ]
-        },
-        "ApplyAlpha": true,
-        "ApplyColor": true,
-        "ApplyRotation": true,
-        "ApplyShape": true,
-        "Bounce": 1,
-        "Brightness": 1,
-        "Bumpiness": 0,
-        "Collision": false,
-        "CollisionIgnore": null,
-        "CollisionPrefab": null,
-        "CollisionPrefabAlign": false,
-        "CollisionPrefabChance": 1,
-        "CollisionPrefabRotation": 0,
-        "CollisionRadius": 1,
-        "ConstantMovement": {
-          "X": 0,
-          "Y": 0,
-          "Z": 0
-        },
-        "Damping": 0,
-        "DieOnCollisionChance": 0,
-        "FollowerPrefab": null,
-        "FollowerPrefabChance": 1,
-        "FollowerPrefabKill": true,
-        "Force": false,
-        "ForceDirection": "0,0,0",
-        "ForceScale": 1,
-        "ForceSpace": "World",
-        "Friction": 1,
-        "Gradient": {
-          "Type": "Range",
-          "Evaluation": "Life",
-          "ConstantA": "1,1,1,1",
-          "ConstantB": "1,1,1,1"
-        },
-        "InitialPitch": 0,
-        "InitialRoll": 0,
-        "InitialScale": {
-          "Type": "Range",
-          "Evaluation": "Seed",
-          "Constants": "64,96,0,0"
-        },
-        "InitialVelocity": {
-          "X": 0,
-          "Y": 0,
-          "Z": 0
-        },
-        "InitialYaw": 0,
-        "Lifetime": {
-          "Type": "Range",
-          "Evaluation": "Seed",
-          "Constants": "0.5,0.699999988,0,0"
-        },
-        "LocalSpace": 0,
-        "MaxParticles": 1,
-        "OnComponentDestroy": null,
-        "OnComponentDisabled": null,
-        "OnComponentEnabled": null,
-        "OnComponentFixedUpdate": null,
-        "OnComponentStart": null,
-        "OnComponentUpdate": null,
-        "OnParticleCreated": null,
-        "OnParticleDestroyed": null,
-        "OrbitalForce": {
-          "X": 0,
-          "Y": 0,
-          "Z": 0
-        },
-        "OrbitalPull": 0,
-        "PerParticleTimeScale": 1,
-        "Pitch": 0,
-        "PreWarm": 0,
-        "PushStrength": 0,
-        "Roll": -90,
-        "Scale": 1,
-        "SequenceFitToLifetime": true,
-        "SequenceId": {
-          "Type": "Range",
-          "Evaluation": "Seed",
-          "Constants": "0,2,0,0"
-        },
-        "SequenceSpeed": 1,
-        "SequenceTime": 0,
-        "SheetSequence": true,
-        "SnapToFrame": false,
-        "StartDelay": 0,
-        "StartVelocity": 0,
-        "Stretch": {
-          "Type": "Range",
-          "Evaluation": "Seed",
-          "Constants": "-1,0,0,0"
-        },
-        "TimeScale": 1,
-        "Timing": "GameTime",
-        "Tint": "1,1,1,1",
-        "UsePrefabFeature": false,
-        "Yaw": 0
-      },
-      {
         "__type": "TemporaryEffect",
         "__guid": "0cf694db-4a84-4e13-9e41-916734990a8e",
         "__enabled": true,
@@ -176,138 +29,15 @@
         "OnComponentStart": null,
         "OnComponentUpdate": null,
         "WaitForChildEffects": true
-      },
-      {
-        "__type": "Sandbox.ParticleSphereEmitter",
-        "__guid": "1a942ca2-84db-4179-85de-202b1fa58009",
-        "__enabled": true,
-        "Flags": 0,
-        "Burst": 1,
-        "Delay": 0,
-        "DestroyOnEnd": false,
-        "DistanceBias": "1,1,1",
-        "Duration": 2,
-        "Loop": false,
-        "OnComponentDestroy": null,
-        "OnComponentDisabled": null,
-        "OnComponentEnabled": null,
-        "OnComponentFixedUpdate": null,
-        "OnComponentStart": null,
-        "OnComponentUpdate": null,
-        "OnEdge": false,
-        "OneSidedAxes": "None",
-        "Radius": 0,
-        "Rate": 0,
-        "RateOverDistance": 0,
-        "Velocity": 0
-      },
-      {
-        "__type": "Sandbox.ParticleSpriteRenderer",
-        "__guid": "61309c93-6a7c-4996-9aab-3cc42fe52a00",
-        "__enabled": true,
-        "Flags": 0,
-        "__version": 2,
-        "Additive": false,
-        "Alignment": "RotateToCamera",
-        "BlurAmount": 0.5,
-        "BlurOpacity": 0.5,
-        "BlurSpacing": 0.5,
-        "CameraFadeFar": 0,
-        "CameraFadeNear": 0,
-        "DepthFeather": 7.971015,
-        "FaceVelocity": false,
-        "FogStrength": 1,
-        "LeadingTrail": true,
-        "Lighting": true,
-        "MotionBlur": false,
-        "NormalTexture": {
-          "Id": "d9e00d5d-7f2f-4382-91df-11a706d2d992",
-          "Path": "textures/water/watersplash_bullet_nrm.vtex"
-        },
-        "OnComponentDestroy": null,
-        "OnComponentDisabled": null,
-        "OnComponentEnabled": null,
-        "OnComponentFixedUpdate": null,
-        "OnComponentStart": null,
-        "OnComponentUpdate": null,
-        "Opaque": false,
-        "PlaybackSpeed": 1,
-        "Refraction": true,
-        "RefractionStrength": {
-          "Type": "Curve",
-          "Evaluation": "Life",
-          "CurveA": {
-            "rangey": "0.969684601,64",
-            "frames": [
-              {
-                "x": 0,
-                "y": 1,
-                "in": 1,
-                "out": -1,
-                "mode": "Mirrored"
-              },
-              {
-                "x": 1,
-                "y": 0,
-                "in": 1,
-                "out": -1,
-                "mode": "Mirrored"
-              }
-            ]
-          },
-          "CurveB": {
-            "rangex": "0,0",
-            "rangey": "0,0"
-          }
-        },
-        "RenderOptions": {
-          "GameLayer": true,
-          "OverlayLayer": false,
-          "BloomLayer": false,
-          "AfterUILayer": false
-        },
-        "RotationOffset": 0,
-        "Scale": 0.5217391,
-        "Shadows": false,
-        "SortMode": "ByDistance",
-        "Sprite": {
-          "$compiler": "embed",
-          "$source": null,
-          "data": {
-            "Animations": [
-              {
-                "Name": "Default",
-                "FrameRate": 15,
-                "Origin": "0,0.512820542",
-                "LoopMode": "Loop",
-                "LoopStart": -1,
-                "LoopEnd": -1,
-                "Frames": [
-                  {
-                    "Texture": {
-                      "Id": "1b334228-b074-4214-b6f0-7a5eb70607a3",
-                      "Path": "textures/water/watersplash_bullet.vtex"
-                    },
-                    "BroadcastMessages": []
-                  }
-                ]
-              }
-            ],
-            "__references": null
-          },
-          "compiled": null
-        },
-        "StartingAnimationName": "Default",
-        "TextureFilter": "Bilinear"
       }
     ],
     "Children": [
       {
-        "__guid": "24c2fdc9-bdc1-4254-ac73-65af717ccd35",
+        "__guid": "61fcbfd4-7e01-4382-8c5e-6b1285c2257e",
         "__version": 2,
         "Flags": 0,
         "Name": "Burst",
-        "Position": "0,0,0",
+        "Position": "0,0,10.5997",
         "Rotation": "0,0,0,1",
         "Scale": "1,1,1",
         "Tags": "",
@@ -320,10 +50,10 @@
         "Components": [
           {
             "__type": "Sandbox.ParticleEffect",
-            "__guid": "98cf2442-6445-49dc-9859-13fe0d74ae62",
+            "__guid": "61efa2d8-1951-4e58-9b9e-57e7c968e73c",
             "__enabled": true,
             "Flags": 0,
-            "__version": 4,
+            "__version": 3,
             "Alpha": {
               "Type": "Curve",
               "Evaluation": "Life",
@@ -331,8 +61,8 @@
                 {
                   "x": 0,
                   "y": 1,
-                  "in": 3,
-                  "out": -3,
+                  "in": 0,
+                  "out": 0,
                   "mode": "Mirrored"
                 },
                 {
@@ -353,6 +83,11 @@
                 }
               ]
             },
+            "AngularVelocity": {
+              "X": 0,
+              "Y": 0,
+              "Z": 0
+            },
             "ApplyAlpha": true,
             "ApplyColor": true,
             "ApplyRotation": true,
@@ -366,7 +101,7 @@
             "CollisionPrefabAlign": false,
             "CollisionPrefabChance": 1,
             "CollisionPrefabRotation": 0,
-            "CollisionRadius": 1,
+            "CollisionRadius": 0.5,
             "ConstantMovement": {
               "X": 0,
               "Y": 0,
@@ -378,13 +113,17 @@
             "FollowerPrefabChance": 1,
             "FollowerPrefabKill": true,
             "Force": false,
-            "ForceDirection": "0,0,-800",
+            "ForceDirection": "0,0,-400",
             "ForceScale": 1,
             "ForceSpace": "World",
             "Friction": 1,
             "Gradient": "1,1,1,1",
             "InitialPitch": 0,
-            "InitialRoll": 0,
+            "InitialRoll": {
+              "Type": "Range",
+              "Evaluation": "Seed",
+              "Constants": "-360,360,0,0"
+            },
             "InitialScale": 1,
             "InitialVelocity": {
               "X": 0,
@@ -395,7 +134,512 @@
             "Lifetime": {
               "Type": "Range",
               "Evaluation": "Seed",
-              "Constants": "0.400000006,2,0,0"
+              "Constants": "0.100000001,0.200000003,0,0"
+            },
+            "LocalSpace": 0,
+            "MaxParticles": 5000,
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "OnParticleCreated": null,
+            "OnParticleDestroyed": null,
+            "OrbitalForce": {
+              "X": 0,
+              "Y": 0,
+              "Z": 0
+            },
+            "OrbitalPull": 0,
+            "PerParticleTimeScale": 1,
+            "Pitch": 0,
+            "PreWarm": 0,
+            "PushStrength": 0,
+            "Roll": 0,
+            "Scale": {
+              "Type": "Range",
+              "Evaluation": "Life",
+              "Constants": "15,30,0,0"
+            },
+            "SequenceFitToLifetime": false,
+            "SequenceId": {
+              "Type": "Range",
+              "Evaluation": "Seed",
+              "Constants": "0,3,0,0"
+            },
+            "SequenceSpeed": 0,
+            "SequenceTime": 1,
+            "SheetSequence": true,
+            "SnapToFrame": false,
+            "StartDelay": 0,
+            "StartVelocity": 5,
+            "Stretch": 0,
+            "TimeScale": 1.2,
+            "Timing": "GameTime",
+            "Tint": "0.74902,0.79216,0.82353,0.81961",
+            "UsePrefabFeature": false,
+            "Yaw": 0
+          },
+          {
+            "__type": "Sandbox.ParticleSpriteRenderer",
+            "__guid": "b0b3bfff-8b6e-4e77-8a59-9eacf0c9835a",
+            "__enabled": true,
+            "Flags": 0,
+            "__version": 2,
+            "Additive": false,
+            "Alignment": "LookAtCamera",
+            "BlurAmount": 0.5,
+            "BlurOpacity": 0.91,
+            "BlurSpacing": 0.73,
+            "CameraFadeFar": 0,
+            "CameraFadeNear": 0,
+            "DepthFeather": 0,
+            "FaceVelocity": false,
+            "FogStrength": 1,
+            "LeadingTrail": true,
+            "Lighting": true,
+            "MotionBlur": false,
+            "NormalTexture": null,
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "Opaque": false,
+            "PlaybackSpeed": 1,
+            "Refraction": false,
+            "RefractionStrength": 8,
+            "RenderOptions": {
+              "GameLayer": true,
+              "OverlayLayer": false,
+              "BloomLayer": false,
+              "AfterUILayer": false
+            },
+            "RotationOffset": 0,
+            "Scale": 2,
+            "Shadows": false,
+            "SortMode": "Unsorted",
+            "Sprite": {
+              "$compiler": "embed",
+              "$source": null,
+              "data": {
+                "Animations": [
+                  {
+                    "Name": "Default",
+                    "FrameRate": 15,
+                    "Origin": "0.5,0.5",
+                    "LoopMode": "Loop",
+                    "LoopStart": -1,
+                    "LoopEnd": -1,
+                    "Frames": [
+                      {
+                        "Texture": {
+                          "Id": "76f19fd0-34b6-4fc6-8991-08ec9bff5f04",
+                          "Path": "textures/particles/fluid/droplet_a.vtex"
+                        },
+                        "BroadcastMessages": []
+                      }
+                    ]
+                  }
+                ],
+                "__references": null
+              },
+              "compiled": null
+            },
+            "StartingAnimationName": "Default",
+            "StretchFadeIn": 0,
+            "StretchLengthLimits": "0,2000",
+            "StretchTime": 0.1,
+            "TextureFilter": "Bilinear",
+            "VelocityStretch": false
+          },
+          {
+            "__type": "Sandbox.ParticleSphereEmitter",
+            "__guid": "a50fdb3e-5f56-4505-8477-20c0716a5281",
+            "__enabled": true,
+            "Flags": 0,
+            "Burst": 1,
+            "Delay": 0,
+            "DestroyOnEnd": false,
+            "DistanceBias": "1,1,1",
+            "Duration": 1,
+            "LocalDirection": false,
+            "Loop": false,
+            "MinimumRadius": 0,
+            "NormalizeBias": false,
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "OnEdge": false,
+            "OneSidedAxes": "None",
+            "RadialVelocity": 0,
+            "Radius": 1.25,
+            "Rate": 0,
+            "RateOverDistance": 0,
+            "Velocity": 0.5
+          }
+        ],
+        "Children": []
+      },
+      {
+        "__guid": "3cc82b51-f100-4004-b3d5-f560dab84d31",
+        "__version": 2,
+        "Flags": 0,
+        "Name": "Impact Splash",
+        "Position": "0,0,22.1372",
+        "Rotation": "0,0,0,1",
+        "Scale": "1,1,1",
+        "Tags": "",
+        "Enabled": true,
+        "NetworkMode": 2,
+        "NetworkFlags": 0,
+        "NetworkOrphaned": 0,
+        "NetworkTransmit": true,
+        "OwnerTransfer": 1,
+        "Components": [
+          {
+            "__type": "Sandbox.ParticleEffect",
+            "__guid": "f2a91992-5f74-4e0a-9cea-0eee301bef94",
+            "__enabled": true,
+            "Flags": 0,
+            "__version": 3,
+            "Alpha": {
+              "Type": "Curve",
+              "Evaluation": "Life",
+              "CurveA": [
+                {
+                  "x": 0,
+                  "y": 1,
+                  "in": 0,
+                  "out": 0,
+                  "mode": "Mirrored"
+                },
+                {
+                  "x": 1,
+                  "y": 0,
+                  "in": 0,
+                  "out": 0,
+                  "mode": "Mirrored"
+                }
+              ],
+              "CurveB": [
+                {
+                  "x": 0.5,
+                  "y": 0.5,
+                  "in": 0,
+                  "out": 0,
+                  "mode": "Mirrored"
+                }
+              ]
+            },
+            "AngularVelocity": {
+              "X": 0,
+              "Y": 0,
+              "Z": 0
+            },
+            "ApplyAlpha": true,
+            "ApplyColor": true,
+            "ApplyRotation": true,
+            "ApplyShape": true,
+            "Bounce": 1,
+            "Brightness": 1,
+            "Bumpiness": 0,
+            "Collision": false,
+            "CollisionIgnore": null,
+            "CollisionPrefab": null,
+            "CollisionPrefabAlign": false,
+            "CollisionPrefabChance": 1,
+            "CollisionPrefabRotation": 0,
+            "CollisionRadius": 0.5,
+            "ConstantMovement": {
+              "X": 0,
+              "Y": 0,
+              "Z": 0
+            },
+            "Damping": 0,
+            "DieOnCollisionChance": 0,
+            "FollowerPrefab": null,
+            "FollowerPrefabChance": 1,
+            "FollowerPrefabKill": true,
+            "Force": false,
+            "ForceDirection": "0,0,-400",
+            "ForceScale": 1,
+            "ForceSpace": "World",
+            "Friction": 1,
+            "Gradient": "1,1,1,1",
+            "InitialPitch": 0,
+            "InitialRoll": 0,
+            "InitialScale": 1,
+            "InitialVelocity": {
+              "X": 0,
+              "Y": 0,
+              "Z": -1.25
+            },
+            "InitialYaw": 0,
+            "Lifetime": {
+              "Type": "Range",
+              "Evaluation": "Seed",
+              "Constants": "0.5,0.600000024,0,0"
+            },
+            "LocalSpace": 0,
+            "MaxParticles": 5000,
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "OnParticleCreated": null,
+            "OnParticleDestroyed": null,
+            "OrbitalForce": {
+              "X": 0,
+              "Y": 0,
+              "Z": 0
+            },
+            "OrbitalPull": 0,
+            "PerParticleTimeScale": 1,
+            "Pitch": 0,
+            "PreWarm": 0,
+            "PushStrength": 0,
+            "Roll": 90,
+            "Scale": {
+              "Type": "Range",
+              "Evaluation": "Seed",
+              "Constants": "10,12.5,0,0"
+            },
+            "SequenceFitToLifetime": false,
+            "SequenceId": 0,
+            "SequenceSpeed": {
+              "Type": "Range",
+              "Evaluation": "Seed",
+              "Constants": "1,1.5,0,0"
+            },
+            "SequenceTime": 1,
+            "SheetSequence": true,
+            "SnapToFrame": false,
+            "StartDelay": 0,
+            "StartVelocity": 0,
+            "Stretch": {
+              "Type": "Range",
+              "Evaluation": "Life",
+              "Constants": "-0.92000103,-1.20000005,0,0"
+            },
+            "TimeScale": 1.2,
+            "Timing": "GameTime",
+            "Tint": "0.74902,0.79216,0.82353,0.81961",
+            "UsePrefabFeature": false,
+            "Yaw": {
+              "Type": "Range",
+              "Evaluation": "Seed",
+              "Constants": "-180,180,0,0"
+            }
+          },
+          {
+            "__type": "Sandbox.ParticleSpriteRenderer",
+            "__guid": "93f9aaf0-0d95-4b6e-97ea-bc96ae51934c",
+            "__enabled": true,
+            "Flags": 0,
+            "__version": 2,
+            "Additive": false,
+            "Alignment": "Object",
+            "BlurAmount": 0.5,
+            "BlurOpacity": 0.91,
+            "BlurSpacing": 0.73,
+            "CameraFadeFar": 0,
+            "CameraFadeNear": 0,
+            "DepthFeather": 0,
+            "FaceVelocity": false,
+            "FogStrength": 1,
+            "LeadingTrail": true,
+            "Lighting": true,
+            "MotionBlur": false,
+            "NormalTexture": null,
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "Opaque": false,
+            "PlaybackSpeed": 1,
+            "Refraction": false,
+            "RefractionStrength": 8,
+            "RenderOptions": {
+              "GameLayer": true,
+              "OverlayLayer": false,
+              "BloomLayer": false,
+              "AfterUILayer": false
+            },
+            "RotationOffset": 0,
+            "Scale": 2,
+            "Shadows": false,
+            "SortMode": "Unsorted",
+            "Sprite": {
+              "$compiler": "embed",
+              "$source": null,
+              "data": {
+                "Animations": [
+                  {
+                    "Name": "Default",
+                    "FrameRate": 15,
+                    "Origin": "0.5,0.5",
+                    "LoopMode": "Loop",
+                    "LoopStart": -1,
+                    "LoopEnd": -1,
+                    "Frames": [
+                      {
+                        "Texture": {
+                          "Id": "e0bb1999-6f7f-4719-88dd-7a9d8f252151",
+                          "Path": "textures/particles/fluid/watersplash_bullet.vtex"
+                        },
+                        "BroadcastMessages": []
+                      }
+                    ]
+                  }
+                ],
+                "__references": null
+              },
+              "compiled": null
+            },
+            "StartingAnimationName": "Default",
+            "StretchFadeIn": 0,
+            "StretchLengthLimits": "0,2000",
+            "StretchTime": 0.1,
+            "TextureFilter": "Bilinear",
+            "VelocityStretch": false
+          },
+          {
+            "__type": "Sandbox.ParticleBoxEmitter",
+            "__guid": "0988c319-fd50-4d92-9d28-7b94d83fa647",
+            "__enabled": true,
+            "Flags": 0,
+            "Burst": 2,
+            "Delay": 0,
+            "DestroyOnEnd": false,
+            "Duration": 1,
+            "Loop": false,
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "OnEdge": false,
+            "Rate": 0,
+            "RateOverDistance": 0,
+            "Size": "0.5,0.5,0.5"
+          }
+        ],
+        "Children": []
+      },
+      {
+        "__guid": "6f781bb3-e437-4743-8e0b-27e863f32884",
+        "__version": 2,
+        "Flags": 0,
+        "Name": "Impact Surface",
+        "Position": "0,0,0",
+        "Rotation": "0,0,0,1",
+        "Scale": "1,1,1",
+        "Tags": "",
+        "Enabled": true,
+        "NetworkMode": 2,
+        "NetworkFlags": 0,
+        "NetworkOrphaned": 0,
+        "NetworkTransmit": true,
+        "OwnerTransfer": 1,
+        "Components": [
+          {
+            "__type": "Sandbox.ParticleEffect",
+            "__guid": "402ba540-9e6f-4f44-8757-26ae1b9016ce",
+            "__enabled": true,
+            "Flags": 0,
+            "__version": 3,
+            "Alpha": {
+              "Type": "Curve",
+              "Evaluation": "Life",
+              "CurveA": [
+                {
+                  "x": 0,
+                  "y": 1,
+                  "in": 0,
+                  "out": 0,
+                  "mode": "Mirrored"
+                },
+                {
+                  "x": 1,
+                  "y": 0,
+                  "in": 0,
+                  "out": 0,
+                  "mode": "Mirrored"
+                }
+              ],
+              "CurveB": [
+                {
+                  "x": 0.5,
+                  "y": 0.5,
+                  "in": 0,
+                  "out": 0,
+                  "mode": "Mirrored"
+                }
+              ]
+            },
+            "AngularVelocity": {
+              "X": 0,
+              "Y": 0,
+              "Z": 0
+            },
+            "ApplyAlpha": true,
+            "ApplyColor": true,
+            "ApplyRotation": true,
+            "ApplyShape": true,
+            "Bounce": 1,
+            "Brightness": 1,
+            "Bumpiness": 0,
+            "Collision": false,
+            "CollisionIgnore": null,
+            "CollisionPrefab": null,
+            "CollisionPrefabAlign": false,
+            "CollisionPrefabChance": 1,
+            "CollisionPrefabRotation": 0,
+            "CollisionRadius": 0.5,
+            "ConstantMovement": {
+              "X": 0,
+              "Y": 0,
+              "Z": 0
+            },
+            "Damping": 0,
+            "DieOnCollisionChance": 0,
+            "FollowerPrefab": null,
+            "FollowerPrefabChance": 1,
+            "FollowerPrefabKill": true,
+            "Force": false,
+            "ForceDirection": "0,0,-400",
+            "ForceScale": 1,
+            "ForceSpace": "World",
+            "Friction": 1,
+            "Gradient": "1,1,1,1",
+            "InitialPitch": 0,
+            "InitialRoll": {
+              "Type": "Range",
+              "Evaluation": "Seed",
+              "Constants": "0,360,0,0"
+            },
+            "InitialScale": 1,
+            "InitialVelocity": {
+              "X": 0,
+              "Y": 0,
+              "Z": 0
+            },
+            "InitialYaw": 0,
+            "Lifetime": {
+              "Type": "Range",
+              "Evaluation": "Seed",
+              "Constants": "1,1.20000005,0,0"
             },
             "LocalSpace": 0,
             "MaxParticles": 5000,
@@ -419,73 +663,28 @@
             "PushStrength": 0,
             "Roll": 0,
             "Scale": {
-              "Type": "CurveRange",
+              "Type": "Range",
               "Evaluation": "Life",
-              "CurveA": {
-                "rangey": "0,128",
-                "frames": [
-                  {
-                    "x": 0,
-                    "y": 0,
-                    "in": -2.4848492,
-                    "out": 2.4848492,
-                    "mode": "Mirrored"
-                  },
-                  {
-                    "x": 0.99434984,
-                    "y": 0.9976968,
-                    "in": 0.015873289,
-                    "out": -0.015873289,
-                    "mode": "Mirrored"
-                  }
-                ]
-              },
-              "CurveB": {
-                "rangey": "0,128",
-                "frames": [
-                  {
-                    "x": 0,
-                    "y": 0.012096703,
-                    "in": -1.3777778,
-                    "out": 1.3777778,
-                    "mode": "Mirrored"
-                  },
-                  {
-                    "x": 0.98637605,
-                    "y": 0.2859226,
-                    "in": -0.23139696,
-                    "out": 0.23139696,
-                    "mode": "Mirrored"
-                  }
-                ]
-              }
+              "Constants": "25,30,0,0"
             },
-            "SequenceFitToLifetime": false,
+            "SequenceFitToLifetime": true,
             "SequenceId": 0,
             "SequenceSpeed": 1,
-            "SequenceTime": 0,
-            "SheetSequence": false,
+            "SequenceTime": 1,
+            "SheetSequence": true,
             "SnapToFrame": false,
             "StartDelay": 0,
-            "StartVelocity": {
-              "Type": "Range",
-              "Evaluation": "Seed",
-              "Constants": "0,0,0,0"
-            },
+            "StartVelocity": 0,
             "Stretch": 0,
-            "TimeScale": 1,
+            "TimeScale": 1.2,
             "Timing": "GameTime",
-            "Tint": "1,1,1,1",
+            "Tint": "0.74902,0.79216,0.82353,0.73",
             "UsePrefabFeature": false,
-            "Yaw": {
-              "Type": "Range",
-              "Evaluation": "Seed",
-              "Constants": "0,360,0,0"
-            }
+            "Yaw": 0
           },
           {
             "__type": "Sandbox.ParticleSpriteRenderer",
-            "__guid": "66bdaf80-9e43-462d-9330-38132c33f3fb",
+            "__guid": "fef0ab82-576a-4a91-a620-2c54f6d4a194",
             "__enabled": true,
             "Flags": 0,
             "__version": 2,
@@ -496,11 +695,11 @@
             "BlurSpacing": 0.73,
             "CameraFadeFar": 0,
             "CameraFadeNear": 0,
-            "DepthFeather": 4,
+            "DepthFeather": 0,
             "FaceVelocity": false,
             "FogStrength": 1,
             "LeadingTrail": true,
-            "Lighting": false,
+            "Lighting": true,
             "MotionBlur": false,
             "NormalTexture": null,
             "OnComponentDestroy": null,
@@ -520,7 +719,7 @@
               "AfterUILayer": false
             },
             "RotationOffset": 0,
-            "Scale": 1,
+            "Scale": 2,
             "Shadows": false,
             "SortMode": "Unsorted",
             "Sprite": {
@@ -538,7 +737,300 @@
                     "Frames": [
                       {
                         "Texture": {
-                          "Path": "textures/water/splashwake1.vtex"
+                          "Id": "680e3e87-c0c7-4fef-a8db-2d330bbfd300",
+                          "Path": "textures/particles/fluid/water_splashes_mask.vtex"
+                        },
+                        "BroadcastMessages": []
+                      }
+                    ]
+                  }
+                ],
+                "__references": []
+              },
+              "compiled": null
+            },
+            "StartingAnimationName": "Default",
+            "StretchFadeIn": 0,
+            "StretchLengthLimits": "0,2000",
+            "StretchTime": 0.1,
+            "TextureFilter": "Bilinear",
+            "VelocityStretch": false
+          },
+          {
+            "__type": "Sandbox.ParticleBoxEmitter",
+            "__guid": "4a3bd092-b5bc-4011-889f-545e57e8ae4c",
+            "__enabled": true,
+            "Flags": 0,
+            "Burst": 1,
+            "Delay": 0,
+            "DestroyOnEnd": false,
+            "Duration": 1,
+            "Loop": false,
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "OnEdge": false,
+            "Rate": 0,
+            "RateOverDistance": 0,
+            "Size": "0.5,0.5,0.5"
+          }
+        ],
+        "Children": []
+      },
+      {
+        "__guid": "4101a2f5-2a0f-4897-b802-1520b5b7e0c7",
+        "__version": 2,
+        "Flags": 0,
+        "Name": "Splash",
+        "Position": "0,0,5",
+        "Rotation": "0,0,0,1",
+        "Scale": "1,1,1",
+        "Tags": "",
+        "Enabled": true,
+        "NetworkMode": 2,
+        "NetworkFlags": 0,
+        "NetworkOrphaned": 0,
+        "NetworkTransmit": true,
+        "OwnerTransfer": 1,
+        "Components": [
+          {
+            "__type": "Sandbox.ParticleEffect",
+            "__guid": "193380ac-748c-45e5-b28a-71c2b6258b64",
+            "__enabled": true,
+            "Flags": 0,
+            "__version": 3,
+            "Alpha": {
+              "Type": "Curve",
+              "Evaluation": "Life",
+              "CurveA": [
+                {
+                  "x": 0,
+                  "y": 1,
+                  "in": 0,
+                  "out": 0,
+                  "mode": "Mirrored"
+                },
+                {
+                  "x": 1,
+                  "y": 0,
+                  "in": 0,
+                  "out": 0,
+                  "mode": "Mirrored"
+                }
+              ],
+              "CurveB": [
+                {
+                  "x": 0.5,
+                  "y": 0.5,
+                  "in": 0,
+                  "out": 0,
+                  "mode": "Mirrored"
+                }
+              ]
+            },
+            "AngularVelocity": {
+              "X": 0,
+              "Y": 0,
+              "Z": 0
+            },
+            "ApplyAlpha": true,
+            "ApplyColor": true,
+            "ApplyRotation": true,
+            "ApplyShape": true,
+            "Bounce": 1,
+            "Brightness": 1,
+            "Bumpiness": 0,
+            "Collision": false,
+            "CollisionIgnore": null,
+            "CollisionPrefab": null,
+            "CollisionPrefabAlign": false,
+            "CollisionPrefabChance": 1,
+            "CollisionPrefabRotation": 0,
+            "CollisionRadius": 0.5,
+            "ConstantMovement": {
+              "X": 0,
+              "Y": 0,
+              "Z": 0
+            },
+            "Damping": 0,
+            "DieOnCollisionChance": 0,
+            "FollowerPrefab": null,
+            "FollowerPrefabChance": 1,
+            "FollowerPrefabKill": true,
+            "Force": true,
+            "ForceDirection": "0,0,25",
+            "ForceScale": {
+              "Type": "Range",
+              "Evaluation": "Life",
+              "Constants": "0.5,-5,0,0"
+            },
+            "ForceSpace": "World",
+            "Friction": 1,
+            "Gradient": "1,1,1,1",
+            "InitialPitch": 0,
+            "InitialRoll": {
+              "Type": "Range",
+              "Evaluation": "Seed",
+              "Constants": "-90,90,0,0"
+            },
+            "InitialScale": 7.5099535,
+            "InitialVelocity": {
+              "X": 0,
+              "Y": 0,
+              "Z": -2.5
+            },
+            "InitialYaw": 0,
+            "Lifetime": {
+              "Type": "Range",
+              "Evaluation": "Seed",
+              "Constants": "0.400000006,0.699999988,0,0"
+            },
+            "LocalSpace": 0,
+            "MaxParticles": 3,
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "OnParticleCreated": null,
+            "OnParticleDestroyed": null,
+            "OrbitalForce": {
+              "X": 0,
+              "Y": 0,
+              "Z": 0
+            },
+            "OrbitalPull": 0,
+            "PerParticleTimeScale": 1,
+            "Pitch": 0,
+            "PreWarm": 0,
+            "PushStrength": 0,
+            "Roll": 0,
+            "Scale": {
+              "Type": "Curve",
+              "Evaluation": "Life",
+              "CurveA": {
+                "rangey": "4,4.5",
+                "frames": [
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "in": 0,
+                    "out": 0,
+                    "mode": "Mirrored"
+                  },
+                  {
+                    "x": 0.3078125,
+                    "y": 1,
+                    "in": 0,
+                    "out": 0,
+                    "mode": "Mirrored"
+                  },
+                  {
+                    "x": 1,
+                    "y": 0.8472222,
+                    "in": 0.29032266,
+                    "out": -0.29032266,
+                    "mode": "Mirrored"
+                  }
+                ]
+              },
+              "CurveB": {
+                "rangey": "0,0.5",
+                "frames": [
+                  {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "in": 0,
+                    "out": 0,
+                    "mode": "Mirrored"
+                  }
+                ]
+              }
+            },
+            "SequenceFitToLifetime": true,
+            "SequenceId": 0,
+            "SequenceSpeed": 1,
+            "SequenceTime": 0,
+            "SheetSequence": true,
+            "SnapToFrame": false,
+            "StartDelay": 0,
+            "StartVelocity": 0,
+            "Stretch": {
+              "Type": "Range",
+              "Evaluation": "Seed",
+              "Constants": "0,0.25,0,0"
+            },
+            "TimeScale": 1.2,
+            "Timing": "GameTime",
+            "Tint": "0.74667,0.79007,0.82326,0.82",
+            "UsePrefabFeature": false,
+            "Yaw": {
+              "Type": "Range",
+              "Evaluation": "Seed",
+              "Constants": "0,20,0,0"
+            }
+          },
+          {
+            "__type": "Sandbox.ParticleSpriteRenderer",
+            "__guid": "9875fc25-3c21-4eda-ba48-f832d3742394",
+            "__enabled": true,
+            "Flags": 0,
+            "__version": 2,
+            "Additive": false,
+            "Alignment": "LookAtCamera",
+            "BlurAmount": 0.5,
+            "BlurOpacity": 0.91,
+            "BlurSpacing": 0.73,
+            "CameraFadeFar": 0,
+            "CameraFadeNear": 0,
+            "DepthFeather": 13.099999,
+            "FaceVelocity": false,
+            "FogStrength": 1,
+            "LeadingTrail": true,
+            "Lighting": true,
+            "MotionBlur": false,
+            "NormalTexture": null,
+            "OnComponentDestroy": null,
+            "OnComponentDisabled": null,
+            "OnComponentEnabled": null,
+            "OnComponentFixedUpdate": null,
+            "OnComponentStart": null,
+            "OnComponentUpdate": null,
+            "Opaque": false,
+            "PlaybackSpeed": 1,
+            "Refraction": false,
+            "RefractionStrength": 8,
+            "RenderOptions": {
+              "GameLayer": true,
+              "OverlayLayer": false,
+              "BloomLayer": false,
+              "AfterUILayer": false
+            },
+            "RotationOffset": 0,
+            "Scale": 1.212,
+            "Shadows": false,
+            "SortMode": "Unsorted",
+            "Sprite": {
+              "$compiler": "embed",
+              "$source": null,
+              "data": {
+                "Animations": [
+                  {
+                    "Name": "Default",
+                    "FrameRate": 15,
+                    "Origin": "0.5,0.5",
+                    "LoopMode": "Loop",
+                    "LoopStart": -1,
+                    "LoopEnd": -1,
+                    "Frames": [
+                      {
+                        "Texture": {
+                          "Id": "164cd8b6-c6dc-4905-a019-2a3172b0c006",
+                          "Path": "textures/particles/fluid/watersplash-1.vtex"
                         },
                         "BroadcastMessages": []
                       }
@@ -550,18 +1042,27 @@
               "compiled": null
             },
             "StartingAnimationName": "Default",
-            "TextureFilter": "Bilinear"
+            "StretchFadeIn": 0,
+            "StretchLengthLimits": "0,2000",
+            "StretchTime": 0.1,
+            "TextureFilter": "Bilinear",
+            "VelocityStretch": false
           },
           {
-            "__type": "Sandbox.ParticleSphereEmitter",
-            "__guid": "b1be854d-80da-47d8-a951-38e3794269d8",
+            "__type": "Sandbox.ParticleConeEmitter",
+            "__guid": "0fb6e803-db26-43ef-af8e-0c898861bb76",
             "__enabled": true,
             "Flags": 0,
-            "Burst": 5,
+            "Burst": 10,
+            "CenterBias": 0,
+            "CenterBiasVelocity": 0,
+            "ConeAngle": 2,
+            "ConeFar": 25,
+            "ConeNear": 0.5,
             "Delay": 0,
             "DestroyOnEnd": false,
-            "DistanceBias": "1,1,1",
-            "Duration": 2,
+            "Duration": 1,
+            "InVolume": false,
             "Loop": false,
             "OnComponentDestroy": null,
             "OnComponentDisabled": null,
@@ -570,11 +1071,10 @@
             "OnComponentStart": null,
             "OnComponentUpdate": null,
             "OnEdge": false,
-            "OneSidedAxes": "None",
-            "Radius": 3,
             "Rate": 0,
             "RateOverDistance": 0,
-            "Velocity": 0
+            "VelocityMultiplier": 0.18000035,
+            "VelocityRandom": 0
           }
         ],
         "Children": []

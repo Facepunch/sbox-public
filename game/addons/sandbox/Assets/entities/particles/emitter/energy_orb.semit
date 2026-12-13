@@ -1,0 +1,7 @@
+{
+  "Prefab": "entities/particles/emitter/fx_energy_orb.prefab",
+  "Title": "#asset.fx.energy_orb.title",
+  "Description": "",
+  "__references": [],
+  "__version": 0
+}

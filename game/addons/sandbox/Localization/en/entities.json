@@ -86,6 +86,8 @@
     "entity.description.holdinput": "The input held to keep emitting.",
     "entity.property.manualon": "Manual On",
     "entity.description.manualon": "Force the emitter on regardless of its input or mode.",
+    "entity.property.repeat": "Repeat Interval",
+    "entity.description.repeat": "Seconds between shots of the effect while emitting. 0 loops the effect on its own timing.",
     "entity.name.camera": "Camera",
     "entity.name.camera_feed": "Camera Feed",
     "entity.group.camera_tracking": "Tracking",

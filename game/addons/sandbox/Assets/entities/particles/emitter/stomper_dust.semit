@@ -1,0 +1,8 @@
+{
+  "Prefab": "entities/particles/emitter/fx_stomper_dust.prefab",
+  "Direction": "Up",
+  "Title": "#asset.fx.stomper_dust.title",
+  "Description": "",
+  "__references": [],
+  "__version": 0
+}
