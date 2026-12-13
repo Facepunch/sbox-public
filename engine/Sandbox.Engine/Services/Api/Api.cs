@@ -137,6 +137,8 @@ class BackendHttpHandler : DelegatingHandler
 		// default handler
 		InnerHandler = new HttpClientHandler()
 		{
+			AutomaticDecompression = Services.ServiceApi.ResponseCompression,
+
 			// Skip revocation checks
 			CheckCertificateRevocationList = false,
 
