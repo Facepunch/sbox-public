@@ -209,6 +209,33 @@ native class CModel as NativeEngine.IModel
 		return self->GetLODGroupSwitchDistances()[index];
 	}
 
+	inline bool GetBoneRenderBounds( string boneName, out Vector3 center, out Vector3 size )
+	{
+		*center = vec3_origin;
+		*size = vec3_origin;
+
+		for ( int i = 0; i < self->GetNumMeshes(); ++i )
+		{
+			const CRenderMesh *pMesh = self->GetMeshData( i );
+			if ( !pMesh )
+				continue;
+
+			int nBone = pMesh->m_skeleton.FindBoneIndex( boneName );
+			if ( nBone < 0 )
+				continue;
+
+			const RenderSkeletonBone_t *pBone = pMesh->m_skeleton.GetBone( nBone );
+			if ( !pBone )
+				continue;
+
+			*center = pBone->m_bbox.m_vecCenter;
+			*size = pBone->m_bbox.m_vecSize;
+			return true;
+		}
+
+		return false;
+	}
+
 	BBox GetMeshBounds();
 	BBox GetPhysicsBounds();
 	BBox GetModelRenderBounds();

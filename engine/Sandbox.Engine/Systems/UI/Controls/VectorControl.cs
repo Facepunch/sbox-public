@@ -15,6 +15,7 @@ namespace Sandbox.UI;
 [CustomEditor( typeof( Vector2Int ) )]
 [CustomEditor( typeof( Vector3 ) )]
 [CustomEditor( typeof( Vector4 ) )]
+[CustomEditor( typeof( Angles ) )]
 [StyleSheet.Inline( "vectorcontrol", Styles )]
 public partial class VectorControl : BaseControl
 {
@@ -78,10 +79,15 @@ public partial class VectorControl : BaseControl
 		// get the vector3 as a so
 		if ( Property.TryGetAsObject( out var so ) )
 		{
-			_x.Property = so.GetProperty( "x" );
-			_y.Property = so.GetProperty( "y" );
+			var angles = Property.PropertyType == typeof( Angles );
+			_x.Prefix = angles ? "P" : "X";
+			_y.Prefix = "Y";
+			_z.Prefix = angles ? "R" : "Z";
 
-			_z.Property = so.GetProperty( "z" );
+			_x.Property = so.GetProperty( angles ? "pitch" : "x" );
+			_y.Property = so.GetProperty( angles ? "yaw" : "y" );
+
+			_z.Property = so.GetProperty( angles ? "roll" : "z" );
 			_z.Style.Display = _z.Property is not null ? DisplayMode.Flex : DisplayMode.None;
 
 			_w.Property = so.GetProperty( "w" );

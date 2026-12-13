@@ -18,10 +18,11 @@ public class AssetPathControl : BaseControl
 			align-items: center;
 			flex-grow: 1;
 			min-width: 0px;
-			gap: 8px;
-			height: 32px;
-			flex-shrink: 0;
-			padding: 0px 8px;
+			gap: 6px;
+			height: 24px;
+			flex-shrink: 1;
+			padding: 0px 8px 0px 4px;
+			overflow: hidden;
 			border-radius: 8px;
 			background-color: #000a;
 			cursor: pointer;
@@ -32,7 +33,7 @@ public class AssetPathControl : BaseControl
 		}
 
 		AssetPathControl > .icon { flex-shrink: 0; font-size: 16px; color: #8a8f98; }
-		AssetPathControl > .thumb { flex-shrink: 0; width: 24px; height: 24px; border-radius: 3px; background-size: cover; background-position: center; background-color: #ffffff0d; }
+		AssetPathControl > .thumb { flex-shrink: 0; width: 18px; height: 18px; border-radius: 3px; background-size: cover; background-position: center; background-color: #ffffff0d; }
 		AssetPathControl > .name { flex-shrink: 0; font-weight: 600; white-space: nowrap; }
 		AssetPathControl > .path { flex-shrink: 1; min-width: 0px; opacity: 0.5; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 		AssetPathControl > .placeholder { flex-shrink: 1; min-width: 0px; opacity: 0.3; font-style: italic; white-space: nowrap; }
@@ -84,7 +85,12 @@ public class AssetPathControl : BaseControl
 
 		if ( asset is not null && !asset.IsDeleted )
 		{
-			Add.Panel( "thumb" ).Style.BackgroundImage = Texture.Load( $"thumb:{asset.RelativePath}" );
+			// Source files such as an .fbx have no compiled form to render a thumbnail from
+			if ( asset.CanRecompile )
+				Add.Panel( "thumb" ).Style.BackgroundImage = Texture.Load( $"thumb:{asset.RelativePath}" );
+			else
+				Add.Icon( IconFor( asset.AssetType ), "icon" );
+
 			Add.Label( asset.Name, "name" );
 			Add.Label( asset.RelativePath, "path" );
 		}

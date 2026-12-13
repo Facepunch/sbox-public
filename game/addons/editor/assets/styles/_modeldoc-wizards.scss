@@ -1,0 +1,13 @@
+// ModelDoc wizards styles, scoped under .modeldoc
+.modeldoc
+{
+	.modeldoc-bone-select .modeldoc-dialog { width: 400px; height: 560px; }
+	.modeldoc-bone-select .dialog-body { flex-grow: 1; overflow: hidden; }
+	.modeldoc-bone-select .textentry { flex-shrink: 0; }
+	.modeldoc-bone-select .bone-tree { flex-grow: 1; min-height: 0; background-color: $raised; border-radius: 3px; }
+
+	.hitbox-sets { flex-wrap: wrap; align-items: center; gap: 4px; }
+	.hitbox-sets > .label { width: 100%; }
+	.hitbox-sets > .button { padding: 0 10px; background-color: $raised; border-radius: 3px; }
+	.hitbox-sets > .button:hover { background-color: $raised-hover; }
+}
