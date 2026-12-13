@@ -106,6 +106,7 @@
         "RotateWithGround": true,
         "RotationAngleLimit": 45,
         "RotationSpeed": 1,
+        "GroundedSlideSkid": true,
         "RunByDefault": false,
         "RunSpeed": 475,
         "ShowArmsInFirstPerson": false,

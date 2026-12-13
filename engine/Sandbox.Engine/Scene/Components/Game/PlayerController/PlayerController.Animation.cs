@@ -69,6 +69,13 @@ public sealed partial class PlayerController : Component, BaseCombatWeapon.IEven
 	[Property, Feature( "Animator" )] public float RotationAngleLimit { get; set; } = 45.0f;
 	[Property, Feature( "Animator" )] public float RotationSpeed { get; set; } = 1.0f;
 
+	/// <summary>
+	/// When on, the "no input but still moving" skid only builds while on the ground. In the air momentum is kept,
+	/// so letting go of the keys mid-jump would otherwise build a full skid that all shows on landing.
+	/// Off by default so existing games animate exactly as before.
+	/// </summary>
+	[Property, Feature( "Animator" )] public bool GroundedSlideSkid { get; set; } = false;
+
 	[Property, Feature( "Animator" ), Group( "Footsteps" )] public bool EnableFootstepSounds { get; set; } = true;
 	[Property, Feature( "Animator" ), Group( "Footsteps" )] public float FootstepVolume { get; set; } = 1;
 

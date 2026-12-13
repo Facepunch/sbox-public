@@ -177,37 +177,317 @@
                                     {
                                       "_class": "PoseResultNode",
                                       "Pose": {
-                                        "Identifier": "75c14396-9ecf-4606-864e-93842cdf7402",
+                                        "Identifier": "f4f1a045-88fc-4fa9-9e08-b1556ada9ed9",
                                         "Output": "Result"
                                       },
                                       "Identifier": "e2146f0e-2379-4e46-a3b7-1f18a8acf452",
-                                      "Position": "320,0",
+                                      "Position": "960,200",
                                       "HandleOffsets": {}
                                     },
                                     {
-                                      "_class": "AnimationClipNode",
-                                      "Loop": false,
-                                      "SampleRootMotion": true,
-                                      "GraphEvents": [],
-                                      "PlayInReverse": {
-                                        "Identifier": null,
-                                        "Output": null
+                                      "_class": "FloatParameterNode",
+                                      "ParameterIdentifier": "9d052fdd-7759-4cef-81f2-aa07887bdc39",
+                                      "ParameterName": "move_y",
+                                      "Identifier": "0505eb1f-2e3c-4141-aec4-c2f425a3a90e",
+                                      "Position": "0,200",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatSpringNode",
+                                      "Value": {
+                                        "Identifier": "0505eb1f-2e3c-4141-aec4-c2f425a3a90e",
+                                        "Output": "Value"
                                       },
-                                      "ResetTime": {
-                                        "Identifier": null,
-                                        "Output": null
+                                      "Hertz": 6.3661976,
+                                      "DampingRatio": 1,
+                                      "UseStartValue": false,
+                                      "StartValue": 0,
+                                      "Identifier": "44fee1f7-c508-4559-a26b-b2ca0a7f7880",
+                                      "Position": "320,200",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatParameterNode",
+                                      "ParameterIdentifier": "60ebe735-ace6-4e66-b973-b60144987f76",
+                                      "ParameterName": "move_x",
+                                      "Identifier": "ae10ea2a-f900-420b-b222-a504e94db2dd",
+                                      "Position": "0,330",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "FloatSpringNode",
+                                      "Value": {
+                                        "Identifier": "ae10ea2a-f900-420b-b222-a504e94db2dd",
+                                        "Output": "Value"
                                       },
-                                      "DefaultVariationData": {
-                                        "AnimationName": {
-                                          "Id": "bd959088-4b6d-42d2-8328-447df06f8d4b",
-                                          "Path": "models/citizen_human/animations/clips/jump_standing.anim"
+                                      "Hertz": 6.3661976,
+                                      "DampingRatio": 1,
+                                      "UseStartValue": false,
+                                      "StartValue": 0,
+                                      "Identifier": "87c36548-0c6f-4b54-83e5-524d54e70e04",
+                                      "Position": "320,330",
+                                      "HandleOffsets": {}
+                                    },
+                                    {
+                                      "_class": "Blend2DNode",
+                                      "X": {
+                                        "Identifier": "44fee1f7-c508-4559-a26b-b2ca0a7f7880",
+                                        "Output": "Result"
+                                      },
+                                      "Y": {
+                                        "Identifier": "87c36548-0c6f-4b54-83e5-524d54e70e04",
+                                        "Output": "Result"
+                                      },
+                                      "Points": [
+                                        {
+                                          "Name": "Neutral",
+                                          "Position": "0,0",
+                                          "Graph": {
+                                            "Version": 1,
+                                            "nodes": [
+                                              {
+                                                "_class": "PoseResultNode",
+                                                "Pose": {
+                                                  "Identifier": "f37cae62-4e27-4d8b-af1a-22fe025f9420",
+                                                  "Output": "Result"
+                                                },
+                                                "Identifier": "32e30b19-8231-484b-918b-c81d44e1307f",
+                                                "Position": "320,0",
+                                                "HandleOffsets": {}
+                                              },
+                                              {
+                                                "_class": "AnimationClipNode",
+                                                "Loop": false,
+                                                "SampleRootMotion": true,
+                                                "GraphEvents": [],
+                                                "PlayInReverse": {
+                                                  "Identifier": null,
+                                                  "Output": null
+                                                },
+                                                "ResetTime": {
+                                                  "Identifier": null,
+                                                  "Output": null
+                                                },
+                                                "DefaultVariationData": {
+                                                  "AnimationName": {
+                                                    "Id": "bd959088-4b6d-42d2-8328-447df06f8d4b",
+                                                    "Path": "models/citizen_human/animations/clips/jump_standing.anim"
+                                                  },
+                                                  "SpeedMultiplier": 1,
+                                                  "StartSyncEventOffset": 0
+                                                },
+                                                "Overrides": [],
+                                                "Identifier": "f37cae62-4e27-4d8b-af1a-22fe025f9420",
+                                                "Position": "0,0",
+                                                "HandleOffsets": {}
+                                              }
+                                            ]
+                                          },
+                                          "Input": {
+                                            "Identifier": null,
+                                            "Output": null
+                                          }
                                         },
-                                        "SpeedMultiplier": 1,
-                                        "StartSyncEventOffset": 0
-                                      },
-                                      "Overrides": [],
-                                      "Identifier": "75c14396-9ecf-4606-864e-93842cdf7402",
-                                      "Position": "0,0",
+                                        {
+                                          "Name": "N",
+                                          "Position": "0,350",
+                                          "Graph": {
+                                            "Version": 1,
+                                            "nodes": [
+                                              {
+                                                "_class": "PoseResultNode",
+                                                "Pose": {
+                                                  "Identifier": "419a1a60-c9dc-4f01-8848-217cce174375",
+                                                  "Output": "Result"
+                                                },
+                                                "Identifier": "0926f7fc-7612-406f-abfd-b097d89cc248",
+                                                "Position": "320,0",
+                                                "HandleOffsets": {}
+                                              },
+                                              {
+                                                "_class": "AnimationClipNode",
+                                                "Loop": false,
+                                                "SampleRootMotion": true,
+                                                "GraphEvents": [],
+                                                "PlayInReverse": {
+                                                  "Identifier": null,
+                                                  "Output": null
+                                                },
+                                                "ResetTime": {
+                                                  "Identifier": null,
+                                                  "Output": null
+                                                },
+                                                "DefaultVariationData": {
+                                                  "AnimationName": {
+                                                    "Id": "bd959088-4b6d-42d2-8328-447df06f8d4b",
+                                                    "Path": "models/citizen_human/animations/clips/jump_standing.anim"
+                                                  },
+                                                  "SpeedMultiplier": 1,
+                                                  "StartSyncEventOffset": 0
+                                                },
+                                                "Overrides": [],
+                                                "Identifier": "419a1a60-c9dc-4f01-8848-217cce174375",
+                                                "Position": "0,0",
+                                                "HandleOffsets": {}
+                                              }
+                                            ]
+                                          },
+                                          "Input": {
+                                            "Identifier": null,
+                                            "Output": null
+                                          }
+                                        },
+                                        {
+                                          "Name": "E",
+                                          "Position": "350,0",
+                                          "Graph": {
+                                            "Version": 1,
+                                            "nodes": [
+                                              {
+                                                "_class": "PoseResultNode",
+                                                "Pose": {
+                                                  "Identifier": "d6e6fea8-913a-4e46-8d83-2f177b033238",
+                                                  "Output": "Result"
+                                                },
+                                                "Identifier": "6258962d-ad4f-4f0b-8df5-d1f3e90c7671",
+                                                "Position": "320,0",
+                                                "HandleOffsets": {}
+                                              },
+                                              {
+                                                "_class": "AnimationClipNode",
+                                                "Loop": false,
+                                                "SampleRootMotion": true,
+                                                "GraphEvents": [],
+                                                "PlayInReverse": {
+                                                  "Identifier": null,
+                                                  "Output": null
+                                                },
+                                                "ResetTime": {
+                                                  "Identifier": null,
+                                                  "Output": null
+                                                },
+                                                "DefaultVariationData": {
+                                                  "AnimationName": {
+                                                    "Id": "4ad3597d-a4e0-4645-b69b-9e831ffdaff1",
+                                                    "Path": "models/citizen_human/animations/clips/jump_standing_e.anim"
+                                                  },
+                                                  "SpeedMultiplier": 1,
+                                                  "StartSyncEventOffset": 0
+                                                },
+                                                "Overrides": [],
+                                                "Identifier": "d6e6fea8-913a-4e46-8d83-2f177b033238",
+                                                "Position": "0,0",
+                                                "HandleOffsets": {}
+                                              }
+                                            ]
+                                          },
+                                          "Input": {
+                                            "Identifier": null,
+                                            "Output": null
+                                          }
+                                        },
+                                        {
+                                          "Name": "S",
+                                          "Position": "0,-350",
+                                          "Graph": {
+                                            "Version": 1,
+                                            "nodes": [
+                                              {
+                                                "_class": "PoseResultNode",
+                                                "Pose": {
+                                                  "Identifier": "a2495a2b-4d48-4c39-b825-da9ba43c12c1",
+                                                  "Output": "Result"
+                                                },
+                                                "Identifier": "a4dbc329-e985-45b9-908b-25c2da567c60",
+                                                "Position": "320,0",
+                                                "HandleOffsets": {}
+                                              },
+                                              {
+                                                "_class": "AnimationClipNode",
+                                                "Loop": false,
+                                                "SampleRootMotion": true,
+                                                "GraphEvents": [],
+                                                "PlayInReverse": {
+                                                  "Identifier": null,
+                                                  "Output": null
+                                                },
+                                                "ResetTime": {
+                                                  "Identifier": null,
+                                                  "Output": null
+                                                },
+                                                "DefaultVariationData": {
+                                                  "AnimationName": {
+                                                    "Id": "b5ab713d-314b-4c74-847f-2227b326f098",
+                                                    "Path": "models/citizen_human/animations/clips/jump_standing_s.anim"
+                                                  },
+                                                  "SpeedMultiplier": 1,
+                                                  "StartSyncEventOffset": 0
+                                                },
+                                                "Overrides": [],
+                                                "Identifier": "a2495a2b-4d48-4c39-b825-da9ba43c12c1",
+                                                "Position": "0,0",
+                                                "HandleOffsets": {}
+                                              }
+                                            ]
+                                          },
+                                          "Input": {
+                                            "Identifier": null,
+                                            "Output": null
+                                          }
+                                        },
+                                        {
+                                          "Name": "W",
+                                          "Position": "-350,0",
+                                          "Graph": {
+                                            "Version": 1,
+                                            "nodes": [
+                                              {
+                                                "_class": "PoseResultNode",
+                                                "Pose": {
+                                                  "Identifier": "76d11545-3c6a-4c47-916e-a5dfdcdef95a",
+                                                  "Output": "Result"
+                                                },
+                                                "Identifier": "cc8c72a9-b628-4106-9bb3-d26f61545a06",
+                                                "Position": "320,0",
+                                                "HandleOffsets": {}
+                                              },
+                                              {
+                                                "_class": "AnimationClipNode",
+                                                "Loop": false,
+                                                "SampleRootMotion": true,
+                                                "GraphEvents": [],
+                                                "PlayInReverse": {
+                                                  "Identifier": null,
+                                                  "Output": null
+                                                },
+                                                "ResetTime": {
+                                                  "Identifier": null,
+                                                  "Output": null
+                                                },
+                                                "DefaultVariationData": {
+                                                  "AnimationName": {
+                                                    "Id": "98709606-6950-42ea-b949-895807652b7a",
+                                                    "Path": "models/citizen_human/animations/clips/jump_standing_w.anim"
+                                                  },
+                                                  "SpeedMultiplier": 1,
+                                                  "StartSyncEventOffset": 0
+                                                },
+                                                "Overrides": [],
+                                                "Identifier": "76d11545-3c6a-4c47-916e-a5dfdcdef95a",
+                                                "Position": "0,0",
+                                                "HandleOffsets": {}
+                                              }
+                                            ]
+                                          },
+                                          "Input": {
+                                            "Identifier": null,
+                                            "Output": null
+                                          }
+                                        }
+                                      ],
+                                      "Loop": false,
+                                      "Identifier": "f4f1a045-88fc-4fa9-9e08-b1556ada9ed9",
+                                      "Position": "640,200",
                                       "HandleOffsets": {}
                                     }
                                   ]
@@ -9624,7 +9904,7 @@
                             "Points": [
                               {
                                 "Name": "East",
-                                "Position": "1,0",
+                                "Position": "1.6667,0",
                                 "Graph": {
                                   "Version": 1,
                                   "nodes": [
@@ -9673,7 +9953,7 @@
                               },
                               {
                                 "Name": "North",
-                                "Position": "0,1",
+                                "Position": "0,1.6667",
                                 "Graph": {
                                   "Version": 1,
                                   "nodes": [
@@ -9722,7 +10002,7 @@
                               },
                               {
                                 "Name": "South",
-                                "Position": "0,-1",
+                                "Position": "0,-1.6667",
                                 "Graph": {
                                   "Version": 1,
                                   "nodes": [
@@ -9771,7 +10051,7 @@
                               },
                               {
                                 "Name": "West",
-                                "Position": "-1,0",
+                                "Position": "-1.6667,0",
                                 "Graph": {
                                   "Version": 1,
                                   "nodes": [
@@ -45640,7 +45920,7 @@
                                       "Points": [
                                         {
                                           "Name": "East",
-                                          "Position": "1,0",
+                                          "Position": "1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -45689,7 +45969,7 @@
                                         },
                                         {
                                           "Name": "North",
-                                          "Position": "0,1",
+                                          "Position": "0,1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -45738,7 +46018,7 @@
                                         },
                                         {
                                           "Name": "South",
-                                          "Position": "0,-1",
+                                          "Position": "0,-1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -45787,7 +46067,7 @@
                                         },
                                         {
                                           "Name": "West",
-                                          "Position": "-1,0",
+                                          "Position": "-1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -48892,7 +49172,7 @@
                                       "Points": [
                                         {
                                           "Name": "East",
-                                          "Position": "1,0",
+                                          "Position": "1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -48941,7 +49221,7 @@
                                         },
                                         {
                                           "Name": "North",
-                                          "Position": "0,1",
+                                          "Position": "0,1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -48990,7 +49270,7 @@
                                         },
                                         {
                                           "Name": "South",
-                                          "Position": "0,-1",
+                                          "Position": "0,-1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -49039,7 +49319,7 @@
                                         },
                                         {
                                           "Name": "West",
-                                          "Position": "-1,0",
+                                          "Position": "-1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -50991,7 +51271,7 @@
                                       "Points": [
                                         {
                                           "Name": "East",
-                                          "Position": "1,0",
+                                          "Position": "1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -51040,7 +51320,7 @@
                                         },
                                         {
                                           "Name": "North",
-                                          "Position": "0,1",
+                                          "Position": "0,1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -51089,7 +51369,7 @@
                                         },
                                         {
                                           "Name": "South",
-                                          "Position": "0,-1",
+                                          "Position": "0,-1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -51138,7 +51418,7 @@
                                         },
                                         {
                                           "Name": "West",
-                                          "Position": "-1,0",
+                                          "Position": "-1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -54437,7 +54717,7 @@
                                       "Points": [
                                         {
                                           "Name": "East",
-                                          "Position": "1,0",
+                                          "Position": "1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -54486,7 +54766,7 @@
                                         },
                                         {
                                           "Name": "North",
-                                          "Position": "0,1",
+                                          "Position": "0,1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -54535,7 +54815,7 @@
                                         },
                                         {
                                           "Name": "South",
-                                          "Position": "0,-1",
+                                          "Position": "0,-1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -54584,7 +54864,7 @@
                                         },
                                         {
                                           "Name": "West",
-                                          "Position": "-1,0",
+                                          "Position": "-1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -56564,7 +56844,7 @@
                                       "Points": [
                                         {
                                           "Name": "East",
-                                          "Position": "1,0",
+                                          "Position": "1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -56613,7 +56893,7 @@
                                         },
                                         {
                                           "Name": "North",
-                                          "Position": "0,1",
+                                          "Position": "0,1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -56662,7 +56942,7 @@
                                         },
                                         {
                                           "Name": "South",
-                                          "Position": "0,-1",
+                                          "Position": "0,-1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -56711,7 +56991,7 @@
                                         },
                                         {
                                           "Name": "West",
-                                          "Position": "-1,0",
+                                          "Position": "-1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -59017,7 +59297,7 @@
                                       "Points": [
                                         {
                                           "Name": "East",
-                                          "Position": "1,0",
+                                          "Position": "1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -59066,7 +59346,7 @@
                                         },
                                         {
                                           "Name": "North",
-                                          "Position": "0,1",
+                                          "Position": "0,1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -59115,7 +59395,7 @@
                                         },
                                         {
                                           "Name": "South",
-                                          "Position": "0,-1",
+                                          "Position": "0,-1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -59164,7 +59444,7 @@
                                         },
                                         {
                                           "Name": "West",
-                                          "Position": "-1,0",
+                                          "Position": "-1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -61482,7 +61762,7 @@
                                       "Points": [
                                         {
                                           "Name": "East",
-                                          "Position": "1,0",
+                                          "Position": "1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -61531,7 +61811,7 @@
                                         },
                                         {
                                           "Name": "North",
-                                          "Position": "0,1",
+                                          "Position": "0,1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -61580,7 +61860,7 @@
                                         },
                                         {
                                           "Name": "South",
-                                          "Position": "0,-1",
+                                          "Position": "0,-1.6667",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -61629,7 +61909,7 @@
                                         },
                                         {
                                           "Name": "West",
-                                          "Position": "-1,0",
+                                          "Position": "-1.6667,0",
                                           "Graph": {
                                             "Version": 1,
                                             "nodes": [
@@ -63198,8 +63478,8 @@
                                                 },
                                                 "DefaultVariationData": {
                                                   "AnimationName": {
-                                                    "Id": "a3e22379-d159-41b2-aa43-17d06bb6a76f",
-                                                    "Path": "models/citizen_human/animations/clips/land_standing_delta.anim"
+                                                    "Id": "8efd4920-51ed-4cca-858d-0de5a9e35bde",
+                                                    "Path": "models/citizen_human/animations/clips/land_idle_delta.anim"
                                                   },
                                                   "SpeedMultiplier": 1,
                                                   "StartSyncEventOffset": 0
@@ -63413,8 +63693,8 @@
                                                           },
                                                           "DefaultVariationData": {
                                                             "AnimationName": {
-                                                              "Id": "a3e22379-d159-41b2-aa43-17d06bb6a76f",
-                                                              "Path": "models/citizen_human/animations/clips/land_standing_delta.anim"
+                                                              "Id": "8efd4920-51ed-4cca-858d-0de5a9e35bde",
+                                                              "Path": "models/citizen_human/animations/clips/land_idle_delta.anim"
                                                             },
                                                             "SpeedMultiplier": 1,
                                                             "StartSyncEventOffset": 0
@@ -63432,7 +63712,7 @@
                                                     }
                                                   },
                                                   {
-                                                    "Name": "Land_Standing_Movement_N_delta",
+                                                    "Name": "Land_Jog_N_delta",
                                                     "Position": "0,350",
                                                     "Graph": {
                                                       "Version": 1,
@@ -63462,8 +63742,8 @@
                                                           },
                                                           "DefaultVariationData": {
                                                             "AnimationName": {
-                                                              "Id": "535f133a-1453-4183-bee0-7dc9bc888971",
-                                                              "Path": "models/citizen_human/animations/clips/land_standing_movement_n_delta.anim"
+                                                              "Id": "6aaa82fb-dfae-490f-ad85-17d378787581",
+                                                              "Path": "models/citizen_human/animations/clips/land_jog_n_delta.anim"
                                                             },
                                                             "SpeedMultiplier": 1,
                                                             "StartSyncEventOffset": 0
@@ -63481,7 +63761,7 @@
                                                     }
                                                   },
                                                   {
-                                                    "Name": "Land_Standing_Movement_E_delta",
+                                                    "Name": "Land_Jog_E_delta",
                                                     "Position": "350,0",
                                                     "Graph": {
                                                       "Version": 1,
@@ -63511,8 +63791,8 @@
                                                           },
                                                           "DefaultVariationData": {
                                                             "AnimationName": {
-                                                              "Id": "809200e2-3dc5-44e8-a7a7-ecbdc4e78e01",
-                                                              "Path": "models/citizen_human/animations/clips/land_standing_movement_e_delta.anim"
+                                                              "Id": "bd8d95a7-a8d4-45a1-aaf0-eab73f42eb28",
+                                                              "Path": "models/citizen_human/animations/clips/land_jog_e_delta.anim"
                                                             },
                                                             "SpeedMultiplier": 1,
                                                             "StartSyncEventOffset": 0
@@ -63530,7 +63810,7 @@
                                                     }
                                                   },
                                                   {
-                                                    "Name": "Land_Standing_Movement_S_delta",
+                                                    "Name": "Land_Jog_S_delta",
                                                     "Position": "0,-350",
                                                     "Graph": {
                                                       "Version": 1,
@@ -63560,8 +63840,8 @@
                                                           },
                                                           "DefaultVariationData": {
                                                             "AnimationName": {
-                                                              "Id": "2e07a47a-4577-4522-9b80-14d2e44509d7",
-                                                              "Path": "models/citizen_human/animations/clips/land_standing_movement_s_delta.anim"
+                                                              "Id": "28c9decb-9ffc-43e8-b3d3-cab38caa8aff",
+                                                              "Path": "models/citizen_human/animations/clips/land_jog_s_delta.anim"
                                                             },
                                                             "SpeedMultiplier": 1,
                                                             "StartSyncEventOffset": 0
@@ -63579,7 +63859,7 @@
                                                     }
                                                   },
                                                   {
-                                                    "Name": "Land_Standing_Movement_W_delta",
+                                                    "Name": "Land_Jog_W_delta",
                                                     "Position": "-350,0",
                                                     "Graph": {
                                                       "Version": 1,
@@ -63609,14 +63889,210 @@
                                                           },
                                                           "DefaultVariationData": {
                                                             "AnimationName": {
-                                                              "Id": "d6df33b7-fda2-4d60-aa7b-b499c37002fc",
-                                                              "Path": "models/citizen_human/animations/clips/land_standing_movement_w_delta.anim"
+                                                              "Id": "c1d2f23d-049b-4868-9a8e-1ad8007f29b7",
+                                                              "Path": "models/citizen_human/animations/clips/land_jog_w_delta.anim"
                                                             },
                                                             "SpeedMultiplier": 1,
                                                             "StartSyncEventOffset": 0
                                                           },
                                                           "Overrides": [],
                                                           "Identifier": "1a63c574-cd93-4d79-be77-5eb46c6cec9b",
+                                                          "Position": "0,0",
+                                                          "HandleOffsets": {}
+                                                        }
+                                                      ]
+                                                    },
+                                                    "Input": {
+                                                      "Identifier": null,
+                                                      "Output": null
+                                                    }
+                                                  },
+                                                  {
+                                                    "Name": "Land_Jog_NE_delta",
+                                                    "Position": "247.48,247.48",
+                                                    "Graph": {
+                                                      "Version": 1,
+                                                      "nodes": [
+                                                        {
+                                                          "_class": "PoseResultNode",
+                                                          "Pose": {
+                                                            "Identifier": "2d3195eb-2dd0-41a8-979b-3b3a02fc8a52",
+                                                            "Output": "Result"
+                                                          },
+                                                          "Identifier": "1bc26e6a-1d17-454b-88b3-298a116589ba",
+                                                          "Position": "320,0",
+                                                          "HandleOffsets": {}
+                                                        },
+                                                        {
+                                                          "_class": "AnimationClipNode",
+                                                          "Loop": false,
+                                                          "SampleRootMotion": true,
+                                                          "GraphEvents": [],
+                                                          "PlayInReverse": {
+                                                            "Identifier": null,
+                                                            "Output": null
+                                                          },
+                                                          "ResetTime": {
+                                                            "Identifier": null,
+                                                            "Output": null
+                                                          },
+                                                          "DefaultVariationData": {
+                                                            "AnimationName": {
+                                                              "Id": "de0eef14-ec9e-470e-9170-3602a42b2c68",
+                                                              "Path": "models/citizen_human/animations/clips/land_jog_ne_delta.anim"
+                                                            },
+                                                            "SpeedMultiplier": 1,
+                                                            "StartSyncEventOffset": 0
+                                                          },
+                                                          "Overrides": [],
+                                                          "Identifier": "2d3195eb-2dd0-41a8-979b-3b3a02fc8a52",
+                                                          "Position": "0,0",
+                                                          "HandleOffsets": {}
+                                                        }
+                                                      ]
+                                                    },
+                                                    "Input": {
+                                                      "Identifier": null,
+                                                      "Output": null
+                                                    }
+                                                  },
+                                                  {
+                                                    "Name": "Land_Jog_SE_delta",
+                                                    "Position": "247.48,-247.48",
+                                                    "Graph": {
+                                                      "Version": 1,
+                                                      "nodes": [
+                                                        {
+                                                          "_class": "PoseResultNode",
+                                                          "Pose": {
+                                                            "Identifier": "828610b4-0b02-4c31-9572-1a40b31746ed",
+                                                            "Output": "Result"
+                                                          },
+                                                          "Identifier": "320c0a8f-26bb-4062-9311-3cbc56984290",
+                                                          "Position": "320,0",
+                                                          "HandleOffsets": {}
+                                                        },
+                                                        {
+                                                          "_class": "AnimationClipNode",
+                                                          "Loop": false,
+                                                          "SampleRootMotion": true,
+                                                          "GraphEvents": [],
+                                                          "PlayInReverse": {
+                                                            "Identifier": null,
+                                                            "Output": null
+                                                          },
+                                                          "ResetTime": {
+                                                            "Identifier": null,
+                                                            "Output": null
+                                                          },
+                                                          "DefaultVariationData": {
+                                                            "AnimationName": {
+                                                              "Id": "447b2020-c39a-48a1-b065-ba2b5d6a6a5e",
+                                                              "Path": "models/citizen_human/animations/clips/land_jog_se_delta.anim"
+                                                            },
+                                                            "SpeedMultiplier": 1,
+                                                            "StartSyncEventOffset": 0
+                                                          },
+                                                          "Overrides": [],
+                                                          "Identifier": "828610b4-0b02-4c31-9572-1a40b31746ed",
+                                                          "Position": "0,0",
+                                                          "HandleOffsets": {}
+                                                        }
+                                                      ]
+                                                    },
+                                                    "Input": {
+                                                      "Identifier": null,
+                                                      "Output": null
+                                                    }
+                                                  },
+                                                  {
+                                                    "Name": "Land_Jog_SW_delta",
+                                                    "Position": "-247.48,-247.48",
+                                                    "Graph": {
+                                                      "Version": 1,
+                                                      "nodes": [
+                                                        {
+                                                          "_class": "PoseResultNode",
+                                                          "Pose": {
+                                                            "Identifier": "a3666a8f-fcde-4113-a595-7a1fac2b4ab6",
+                                                            "Output": "Result"
+                                                          },
+                                                          "Identifier": "cc20e0bd-fe1e-4d31-98dc-c22796ce21bb",
+                                                          "Position": "320,0",
+                                                          "HandleOffsets": {}
+                                                        },
+                                                        {
+                                                          "_class": "AnimationClipNode",
+                                                          "Loop": false,
+                                                          "SampleRootMotion": true,
+                                                          "GraphEvents": [],
+                                                          "PlayInReverse": {
+                                                            "Identifier": null,
+                                                            "Output": null
+                                                          },
+                                                          "ResetTime": {
+                                                            "Identifier": null,
+                                                            "Output": null
+                                                          },
+                                                          "DefaultVariationData": {
+                                                            "AnimationName": {
+                                                              "Id": "191b4522-d3bd-4019-8f51-042afbe24899",
+                                                              "Path": "models/citizen_human/animations/clips/land_jog_sw_delta.anim"
+                                                            },
+                                                            "SpeedMultiplier": 1,
+                                                            "StartSyncEventOffset": 0
+                                                          },
+                                                          "Overrides": [],
+                                                          "Identifier": "a3666a8f-fcde-4113-a595-7a1fac2b4ab6",
+                                                          "Position": "0,0",
+                                                          "HandleOffsets": {}
+                                                        }
+                                                      ]
+                                                    },
+                                                    "Input": {
+                                                      "Identifier": null,
+                                                      "Output": null
+                                                    }
+                                                  },
+                                                  {
+                                                    "Name": "Land_Jog_NW_delta",
+                                                    "Position": "-247.48,247.48",
+                                                    "Graph": {
+                                                      "Version": 1,
+                                                      "nodes": [
+                                                        {
+                                                          "_class": "PoseResultNode",
+                                                          "Pose": {
+                                                            "Identifier": "3b427130-5932-4e33-a494-a8f63a695276",
+                                                            "Output": "Result"
+                                                          },
+                                                          "Identifier": "e3befe87-054f-42ca-9bc1-f50a0bd80de7",
+                                                          "Position": "320,0",
+                                                          "HandleOffsets": {}
+                                                        },
+                                                        {
+                                                          "_class": "AnimationClipNode",
+                                                          "Loop": false,
+                                                          "SampleRootMotion": true,
+                                                          "GraphEvents": [],
+                                                          "PlayInReverse": {
+                                                            "Identifier": null,
+                                                            "Output": null
+                                                          },
+                                                          "ResetTime": {
+                                                            "Identifier": null,
+                                                            "Output": null
+                                                          },
+                                                          "DefaultVariationData": {
+                                                            "AnimationName": {
+                                                              "Id": "aefb379a-dbd5-41e6-a82f-2b65da95838b",
+                                                              "Path": "models/citizen_human/animations/clips/land_jog_nw_delta.anim"
+                                                            },
+                                                            "SpeedMultiplier": 1,
+                                                            "StartSyncEventOffset": 0
+                                                          },
+                                                          "Overrides": [],
+                                                          "Identifier": "3b427130-5932-4e33-a494-a8f63a695276",
                                                           "Position": "0,0",
                                                           "HandleOffsets": {}
                                                         }
@@ -63728,7 +64204,7 @@
                             },
                             "Overrides": [],
                             "Identifier": "cec703c3-2a04-43db-b8c9-962664b27465",
-                            "Position": "0,0",
+                            "Position": "-320,0",
                             "HandleOffsets": {}
                           }
                         ],
@@ -64094,7 +64570,7 @@
                 {
                   "_class": "PoseResultNode",
                   "Pose": {
-                    "Identifier": "cfd84e0e-57ce-4dd5-b449-7125d47aacc8",
+                    "Identifier": "b34c85ca-2f58-5fce-a4e9-2454216b7021",
                     "Output": "Result"
                   },
                   "Identifier": "691ffbdd-4193-4dad-a27f-daaf63dea64f",
@@ -64180,6 +64656,30 @@
                     },
                     {
                       "Identifier": "33bfe030-e85c-4c8e-8adf-135b8378e508",
+                      "Output": "Layer"
+                    },
+                    {
+                      "Identifier": "f7ded162-b2ce-5a1e-ae97-5709da8e1db2",
+                      "Output": "Layer"
+                    },
+                    {
+                      "Identifier": "c056ed08-f41f-583d-a4d5-0b0514b6c837",
+                      "Output": "Layer"
+                    },
+                    {
+                      "Identifier": "d9f949b0-578c-57c0-8015-6c1532f99889",
+                      "Output": "Layer"
+                    },
+                    {
+                      "Identifier": "4d35cddc-c2f5-5f5d-9752-e6445dee563d",
+                      "Output": "Layer"
+                    },
+                    {
+                      "Identifier": "b42e809d-ced1-5ba2-b5ae-1f320470eb5d",
+                      "Output": "Layer"
+                    },
+                    {
+                      "Identifier": "0e6d9d12-8831-5640-bec3-585f773b77e2",
                       "Output": "Layer"
                     }
                   ],
@@ -64898,6 +65398,496 @@
                   },
                   "Identifier": "d0a41fb4-85fd-437a-a93a-296a07cbbd48",
                   "Position": "0,0",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "BoneMaskNode",
+                  "BoneName": "human_shuffle_stance",
+                  "DefaultWeight": 1,
+                  "DefaultVariationData": {
+                    "MaskOverride": ""
+                  },
+                  "Overrides": [],
+                  "Identifier": "d56aaff2-eca4-5979-8a33-72c6cd71aa20",
+                  "Position": "0,1820",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "29da1d90-6d0e-538b-8849-875fd07ca23b",
+                  "ParameterName": "turn_phase",
+                  "Identifier": "42c512e6-68a3-578d-af2e-b8df23cc4825",
+                  "Position": "0,1430",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "46e40086-5caa-5ff8-b06e-e6342de464e3",
+                  "ParameterName": "turn_left",
+                  "Identifier": "85c0a8f1-6e5a-5c97-aa23-f2c9aa593c4c",
+                  "Position": "0,1560",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "AnimationPoseNode",
+                  "Time": {
+                    "Identifier": "42c512e6-68a3-578d-af2e-b8df23cc4825",
+                    "Output": "Value"
+                  },
+                  "RemapRangeStart": 0,
+                  "RemapRangeEnd": 1,
+                  "FixedTime": 0,
+                  "UseFramesAsInput": false,
+                  "DefaultVariationData": {
+                    "AnimationName": {
+                      "Id": "3c00d2ba-cf7e-411f-a9bb-586cb1e497da",
+                      "Path": "models/citizen_human/animations/clips/idle_turn_left_90.anim"
+                    },
+                    "TimeOverride": -1
+                  },
+                  "Overrides": [],
+                  "Identifier": "92478c72-c914-5ded-9562-a281e7701891",
+                  "Position": "960,1430",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "LocalLayerNode",
+                  "Input": {
+                    "Identifier": "92478c72-c914-5ded-9562-a281e7701891",
+                    "Output": "Result"
+                  },
+                  "Weight": {
+                    "Identifier": "85c0a8f1-6e5a-5c97-aa23-f2c9aa593c4c",
+                    "Output": "Value"
+                  },
+                  "RootMotionWeight": {
+                    "Identifier": null,
+                    "Output": null
+                  },
+                  "BoneMask": {
+                    "Identifier": "d56aaff2-eca4-5979-8a33-72c6cd71aa20",
+                    "Output": "Mask"
+                  },
+                  "BlendMode": "Additive",
+                  "IsSynchronized": false,
+                  "IgnoreEvents": true,
+                  "Identifier": "f7ded162-b2ce-5a1e-ae97-5709da8e1db2",
+                  "Position": "1920,260",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "9e772bb3-964f-5ed1-848b-0a8f8568e618",
+                  "ParameterName": "turn_right",
+                  "Identifier": "bb0974cf-544c-59e7-a658-66b7dc069bd8",
+                  "Position": "0,1690",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "AnimationPoseNode",
+                  "Time": {
+                    "Identifier": "42c512e6-68a3-578d-af2e-b8df23cc4825",
+                    "Output": "Value"
+                  },
+                  "RemapRangeStart": 0,
+                  "RemapRangeEnd": 1,
+                  "FixedTime": 0,
+                  "UseFramesAsInput": false,
+                  "DefaultVariationData": {
+                    "AnimationName": {
+                      "Id": "61563e6f-2dd1-4bc9-a638-6a402b064699",
+                      "Path": "models/citizen_human/animations/clips/idle_turn_right_90.anim"
+                    },
+                    "TimeOverride": -1
+                  },
+                  "Overrides": [],
+                  "Identifier": "116dc490-445c-5d1f-a540-85c1c60c554e",
+                  "Position": "960,1560",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "LocalLayerNode",
+                  "Input": {
+                    "Identifier": "116dc490-445c-5d1f-a540-85c1c60c554e",
+                    "Output": "Result"
+                  },
+                  "Weight": {
+                    "Identifier": "bb0974cf-544c-59e7-a658-66b7dc069bd8",
+                    "Output": "Value"
+                  },
+                  "RootMotionWeight": {
+                    "Identifier": null,
+                    "Output": null
+                  },
+                  "BoneMask": {
+                    "Identifier": "d56aaff2-eca4-5979-8a33-72c6cd71aa20",
+                    "Output": "Mask"
+                  },
+                  "BlendMode": "Additive",
+                  "IsSynchronized": false,
+                  "IgnoreEvents": true,
+                  "Identifier": "c056ed08-f41f-583d-a4d5-0b0514b6c837",
+                  "Position": "1920,390",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "d1207858-04d1-5bee-8bee-42a20d9e819d",
+                  "ParameterName": "turn_prev_phase",
+                  "Identifier": "1bed0386-f54e-5ed1-af68-4033845addbd",
+                  "Position": "0,2470",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "37dd19fe-34a6-5445-98e8-423624b1c461",
+                  "ParameterName": "turn_prev_left",
+                  "Identifier": "588eaf1f-a85f-5bcf-8fbe-be27deb8440b",
+                  "Position": "0,2600",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "AnimationPoseNode",
+                  "Time": {
+                    "Identifier": "1bed0386-f54e-5ed1-af68-4033845addbd",
+                    "Output": "Value"
+                  },
+                  "RemapRangeStart": 0,
+                  "RemapRangeEnd": 1,
+                  "FixedTime": 0,
+                  "UseFramesAsInput": false,
+                  "DefaultVariationData": {
+                    "AnimationName": {
+                      "Id": "3c00d2ba-cf7e-411f-a9bb-586cb1e497da",
+                      "Path": "models/citizen_human/animations/clips/idle_turn_left_90.anim"
+                    },
+                    "TimeOverride": -1
+                  },
+                  "Overrides": [],
+                  "Identifier": "3ee3f2b6-61db-5629-81da-5738e9b9ff22",
+                  "Position": "960,1950",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "LocalLayerNode",
+                  "Input": {
+                    "Identifier": "3ee3f2b6-61db-5629-81da-5738e9b9ff22",
+                    "Output": "Result"
+                  },
+                  "Weight": {
+                    "Identifier": "588eaf1f-a85f-5bcf-8fbe-be27deb8440b",
+                    "Output": "Value"
+                  },
+                  "RootMotionWeight": {
+                    "Identifier": null,
+                    "Output": null
+                  },
+                  "BoneMask": {
+                    "Identifier": "d56aaff2-eca4-5979-8a33-72c6cd71aa20",
+                    "Output": "Mask"
+                  },
+                  "BlendMode": "Additive",
+                  "IsSynchronized": false,
+                  "IgnoreEvents": true,
+                  "Identifier": "d9f949b0-578c-57c0-8015-6c1532f99889",
+                  "Position": "1920,520",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "ed2c5fda-b7eb-500d-838a-2ee7f25893f5",
+                  "ParameterName": "turn_prev_right",
+                  "Identifier": "04d89309-8f9d-5457-9cab-4eb94e5abfaa",
+                  "Position": "0,2730",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "AnimationPoseNode",
+                  "Time": {
+                    "Identifier": "1bed0386-f54e-5ed1-af68-4033845addbd",
+                    "Output": "Value"
+                  },
+                  "RemapRangeStart": 0,
+                  "RemapRangeEnd": 1,
+                  "FixedTime": 0,
+                  "UseFramesAsInput": false,
+                  "DefaultVariationData": {
+                    "AnimationName": {
+                      "Id": "61563e6f-2dd1-4bc9-a638-6a402b064699",
+                      "Path": "models/citizen_human/animations/clips/idle_turn_right_90.anim"
+                    },
+                    "TimeOverride": -1
+                  },
+                  "Overrides": [],
+                  "Identifier": "606cf7f0-4951-5a29-8bbc-b8feee3426ae",
+                  "Position": "960,2080",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "LocalLayerNode",
+                  "Input": {
+                    "Identifier": "606cf7f0-4951-5a29-8bbc-b8feee3426ae",
+                    "Output": "Result"
+                  },
+                  "Weight": {
+                    "Identifier": "04d89309-8f9d-5457-9cab-4eb94e5abfaa",
+                    "Output": "Value"
+                  },
+                  "RootMotionWeight": {
+                    "Identifier": null,
+                    "Output": null
+                  },
+                  "BoneMask": {
+                    "Identifier": "d56aaff2-eca4-5979-8a33-72c6cd71aa20",
+                    "Output": "Mask"
+                  },
+                  "BlendMode": "Additive",
+                  "IsSynchronized": false,
+                  "IgnoreEvents": true,
+                  "Identifier": "4d35cddc-c2f5-5f5d-9752-e6445dee563d",
+                  "Position": "1920,650",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "155147cb-4c59-5c42-888c-b2e8cf21cfec",
+                  "ParameterName": "spot_left_phase",
+                  "Identifier": "75897373-b973-5ba7-a5fd-ed730010950b",
+                  "Position": "0,2600",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "5e71a0cc-6078-5b75-8aa6-9f75946dba56",
+                  "ParameterName": "spot_left",
+                  "Identifier": "27274d70-33dd-5263-8867-b56f1a6f35ae",
+                  "Position": "0,2730",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "AnimationPoseNode",
+                  "Time": {
+                    "Identifier": "75897373-b973-5ba7-a5fd-ed730010950b",
+                    "Output": "Value"
+                  },
+                  "RemapRangeStart": 0,
+                  "RemapRangeEnd": 1,
+                  "FixedTime": 0,
+                  "UseFramesAsInput": false,
+                  "DefaultVariationData": {
+                    "AnimationName": {
+                      "Id": "728dd331-e8fa-4f6f-b727-6364f7ac9461",
+                      "Path": "models/citizen_human/animations/clips/idle_spot_left.anim"
+                    },
+                    "TimeOverride": -1
+                  },
+                  "Overrides": [],
+                  "Identifier": "23d61261-a5b1-58da-9d66-66b1cfa8919f",
+                  "Position": "960,2600",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "LocalLayerNode",
+                  "Input": {
+                    "Identifier": "23d61261-a5b1-58da-9d66-66b1cfa8919f",
+                    "Output": "Result"
+                  },
+                  "Weight": {
+                    "Identifier": "27274d70-33dd-5263-8867-b56f1a6f35ae",
+                    "Output": "Value"
+                  },
+                  "RootMotionWeight": {
+                    "Identifier": null,
+                    "Output": null
+                  },
+                  "BoneMask": {
+                    "Identifier": "d56aaff2-eca4-5979-8a33-72c6cd71aa20",
+                    "Output": "Mask"
+                  },
+                  "BlendMode": "Additive",
+                  "IsSynchronized": false,
+                  "IgnoreEvents": true,
+                  "Identifier": "b42e809d-ced1-5ba2-b5ae-1f320470eb5d",
+                  "Position": "1920,780",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "f479d0a2-aea3-56f2-ba2e-1c73ce5aa87f",
+                  "ParameterName": "spot_right_phase",
+                  "Identifier": "ed4275f6-636f-520f-bec0-15678ddea856",
+                  "Position": "0,2860",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "32252716-1e92-5ee0-abae-07af906f750b",
+                  "ParameterName": "spot_right",
+                  "Identifier": "e5491f8d-6f19-5c36-a746-95e4a64aa76c",
+                  "Position": "0,2990",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "AnimationPoseNode",
+                  "Time": {
+                    "Identifier": "ed4275f6-636f-520f-bec0-15678ddea856",
+                    "Output": "Value"
+                  },
+                  "RemapRangeStart": 0,
+                  "RemapRangeEnd": 1,
+                  "FixedTime": 0,
+                  "UseFramesAsInput": false,
+                  "DefaultVariationData": {
+                    "AnimationName": {
+                      "Id": "3c191d73-6116-4be8-afe2-85260822b607",
+                      "Path": "models/citizen_human/animations/clips/idle_spot_right.anim"
+                    },
+                    "TimeOverride": -1
+                  },
+                  "Overrides": [],
+                  "Identifier": "09c6a1f4-77d4-52b8-9a98-724c01f89e89",
+                  "Position": "960,2860",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "LocalLayerNode",
+                  "Input": {
+                    "Identifier": "09c6a1f4-77d4-52b8-9a98-724c01f89e89",
+                    "Output": "Result"
+                  },
+                  "Weight": {
+                    "Identifier": "e5491f8d-6f19-5c36-a746-95e4a64aa76c",
+                    "Output": "Value"
+                  },
+                  "RootMotionWeight": {
+                    "Identifier": null,
+                    "Output": null
+                  },
+                  "BoneMask": {
+                    "Identifier": "d56aaff2-eca4-5979-8a33-72c6cd71aa20",
+                    "Output": "Mask"
+                  },
+                  "BlendMode": "Additive",
+                  "IsSynchronized": false,
+                  "IgnoreEvents": true,
+                  "Identifier": "0e6d9d12-8831-5640-bec3-585f773b77e2",
+                  "Position": "1920,910",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "6dff0e5a-4bc7-55eb-8cce-5a8c60425c13",
+                  "ParameterName": "twist_chest_yaw",
+                  "Identifier": "726a6861-cfff-5667-bed1-b5422b1709c3",
+                  "Position": "2200,3200",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "5af626de-e400-5a9c-988e-0eb3ba708aa1",
+                  "ParameterName": "twist_chest_pitch",
+                  "Identifier": "edd01df6-b421-5d5c-b4c8-88de7a1256ca",
+                  "Position": "2200,3330",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "f86e1452-0774-59fc-af15-26c5b1607a12",
+                  "ParameterName": "twist_head_yaw",
+                  "Identifier": "d56b9863-c054-5c96-a414-431fc39c465e",
+                  "Position": "2200,3460",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "f6038a2e-c9f4-571a-b4a3-7b4b0d42e070",
+                  "ParameterName": "twist_head_pitch",
+                  "Identifier": "4bbd569f-33f4-51d0-8711-fbc578c89f40",
+                  "Position": "2200,3590",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "FloatParameterNode",
+                  "ParameterIdentifier": "9dabff0c-6c09-5270-9bd7-abdf6ca7e475",
+                  "ParameterName": "twist_weight",
+                  "Identifier": "e1b6a98b-490b-539b-9efc-d90ccf7e2bf3",
+                  "Position": "2200,3720",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "LookAtNode",
+                  "Input": {
+                    "Identifier": "cfd84e0e-57ce-4dd5-b449-7125d47aacc8",
+                    "Output": "Result"
+                  },
+                  "Pitch": {
+                    "Identifier": "edd01df6-b421-5d5c-b4c8-88de7a1256ca",
+                    "Output": "Value"
+                  },
+                  "Yaw": {
+                    "Identifier": "726a6861-cfff-5667-bed1-b5422b1709c3",
+                    "Output": "Value"
+                  },
+                  "Weight": {
+                    "Identifier": "e1b6a98b-490b-539b-9efc-d90ccf7e2bf3",
+                    "Output": "Value"
+                  },
+                  "ReferenceBone": "root_IK",
+                  "ReferenceAngles": "0,0,0",
+                  "Bones": [
+                    {
+                      "Bone": "spine_2",
+                      "Weight": 1.0
+                    },
+                    {
+                      "Bone": "spine_1",
+                      "Weight": 0.6
+                    },
+                    {
+                      "Bone": "spine_0",
+                      "Weight": 0.3
+                    }
+                  ],
+                  "YawLimit": 120,
+                  "PitchLimit": 60,
+                  "Identifier": "620b8f4b-7381-5712-a7fe-fd95860a47f5",
+                  "Position": "2600,3200",
+                  "HandleOffsets": {}
+                },
+                {
+                  "_class": "LookAtNode",
+                  "Input": {
+                    "Identifier": "620b8f4b-7381-5712-a7fe-fd95860a47f5",
+                    "Output": "Result"
+                  },
+                  "Pitch": {
+                    "Identifier": "4bbd569f-33f4-51d0-8711-fbc578c89f40",
+                    "Output": "Value"
+                  },
+                  "Yaw": {
+                    "Identifier": "d56b9863-c054-5c96-a414-431fc39c465e",
+                    "Output": "Value"
+                  },
+                  "Weight": {
+                    "Identifier": "e1b6a98b-490b-539b-9efc-d90ccf7e2bf3",
+                    "Output": "Value"
+                  },
+                  "ReferenceBone": "head",
+                  "ReferenceAngles": "0,90,90",
+                  "Bones": [
+                    {
+                      "Bone": "head",
+                      "Weight": 1.0
+                    },
+                    {
+                      "Bone": "neck_0",
+                      "Weight": 0.5
+                    }
+                  ],
+                  "YawLimit": 140,
+                  "PitchLimit": 80,
+                  "Identifier": "b34c85ca-2f58-5fce-a4e9-2454216b7021",
+                  "Position": "2900,3200",
                   "HandleOffsets": {}
                 }
               ]
@@ -86010,6 +87000,336 @@
       "Type": "Bool",
       "Name": "b_charge",
       "Group": "Weapon",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": 0,
+      "Max": 1,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "29da1d90-6d0e-538b-8849-875fd07ca23b",
+      "Type": "Float",
+      "Name": "turn_phase",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": 0,
+      "Max": 1,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "46e40086-5caa-5ff8-b06e-e6342de464e3",
+      "Type": "Float",
+      "Name": "turn_left",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": 0,
+      "Max": 1,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "9e772bb3-964f-5ed1-848b-0a8f8568e618",
+      "Type": "Float",
+      "Name": "turn_right",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": 0,
+      "Max": 1,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "d1207858-04d1-5bee-8bee-42a20d9e819d",
+      "Type": "Float",
+      "Name": "turn_prev_phase",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": 0,
+      "Max": 1,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "37dd19fe-34a6-5445-98e8-423624b1c461",
+      "Type": "Float",
+      "Name": "turn_prev_left",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": 0,
+      "Max": 1,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "ed2c5fda-b7eb-500d-838a-2ee7f25893f5",
+      "Type": "Float",
+      "Name": "turn_prev_right",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": 0,
+      "Max": 1,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "155147cb-4c59-5c42-888c-b2e8cf21cfec",
+      "Type": "Float",
+      "Name": "spot_left_phase",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": 0,
+      "Max": 1,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "5e71a0cc-6078-5b75-8aa6-9f75946dba56",
+      "Type": "Float",
+      "Name": "spot_left",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": 0,
+      "Max": 1,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "f479d0a2-aea3-56f2-ba2e-1c73ce5aa87f",
+      "Type": "Float",
+      "Name": "spot_right_phase",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": 0,
+      "Max": 1,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "32252716-1e92-5ee0-abae-07af906f750b",
+      "Type": "Float",
+      "Name": "spot_right",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": 0,
+      "Max": 1,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "6dff0e5a-4bc7-55eb-8cce-5a8c60425c13",
+      "Type": "Float",
+      "Name": "twist_chest_yaw",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": -180,
+      "Max": 180,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "5af626de-e400-5a9c-988e-0eb3ba708aa1",
+      "Type": "Float",
+      "Name": "twist_chest_pitch",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": -90,
+      "Max": 90,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "f86e1452-0774-59fc-af15-26c5b1607a12",
+      "Type": "Float",
+      "Name": "twist_head_yaw",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": -180,
+      "Max": 180,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "f6038a2e-c9f4-571a-b4a3-7b4b0d42e070",
+      "Type": "Float",
+      "Name": "twist_head_pitch",
+      "Group": "Movement",
+      "RuntimeDefaultFloat": 0,
+      "RuntimeDefaultBool": false,
+      "RuntimeDefaultID": "",
+      "RuntimeDefaultVector": "0,0,0",
+      "DefaultFloat": 0,
+      "Min": -90,
+      "Max": 90,
+      "DefaultBool": false,
+      "DefaultID": "",
+      "EnumTypeName": "",
+      "ExpectedValues": [],
+      "ResolvedOptions": [],
+      "DefaultVector": "0,0,0",
+      "PreviewStartTargetIsSet": false,
+      "PreviewStartTargetIsBone": false,
+      "PreviewStartBone": ""
+    },
+    {
+      "Identifier": "9dabff0c-6c09-5270-9bd7-abdf6ca7e475",
+      "Type": "Float",
+      "Name": "twist_weight",
+      "Group": "Movement",
       "RuntimeDefaultFloat": 0,
       "RuntimeDefaultBool": false,
       "RuntimeDefaultID": "",
