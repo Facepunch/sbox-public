@@ -16,6 +16,11 @@ public sealed class EnterVehicleSchedule : BaseSchedule
 	/// </summary>
 	public Action<INpcDrivable> OnBoardingFailed { get; set; }
 
+	/// <summary>
+	/// Optional boarding policy, rechecked on arrival. Defaults to entering the driver's seat.
+	/// </summary>
+	public Func<INpcDrivable, bool> TryBoardVehicle { get; set; }
+
 	private static readonly Dictionary<INpcDrivable, BaseNpc> Claims = new();
 	private bool _claimed;
 
@@ -55,7 +60,8 @@ public sealed class EnterVehicleSchedule : BaseSchedule
 			if ( !_claimed || !Npc.IsValid() || !Npc.Enabled || !Npc.Active || Npc.IsSeated || !Vehicle.IsValid() )
 				return;
 
-			if ( WithinReach() && CanUseVehicle( Npc, Vehicle ) && Npc.EnterSeat( Vehicle.DriverSeat ) )
+			if ( WithinReach() && CanUseVehicle( Npc, Vehicle )
+				&& (TryBoardVehicle?.Invoke( Vehicle ) ?? Npc.EnterSeat( Vehicle.DriverSeat )) )
 				return;
 
 			OnBoardingFailed?.Invoke( Vehicle );

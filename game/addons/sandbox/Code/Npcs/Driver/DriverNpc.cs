@@ -60,6 +60,7 @@ public sealed partial class DriverNpc : BaseNpc
 	private TimeUntil _lookAgain;
 	private TimeUntil _waterCheckAgain;
 	private TimeUntil _vehicleSearchAgain;
+	private TimeSince _sinceForwardInterrupted;
 
 	private readonly Dictionary<INpcDrivable, TimeUntil> _avoidedVehicles = new();
 	private bool CanUseVehicle( INpcDrivable vehicle ) => EnterVehicleSchedule.CanUseVehicle( this, vehicle );
@@ -110,6 +111,7 @@ public sealed partial class DriverNpc : BaseNpc
 			var enter = GetSchedule<EnterVehicleSchedule>();
 			enter.Vehicle = vehicle;
 			enter.OnBoardingFailed ??= OnBoardingFailed;
+			enter.TryBoardVehicle ??= GetIn;
 			return enter;
 		}
 
@@ -249,10 +251,12 @@ public sealed partial class DriverNpc : BaseNpc
 		}
 
 		// Allow progress at turn-limited cruise speeds, including slow scripted drives.
-		// Recovery still needs a clear exit, so reversing into the same corner doesn't count.
+		// After recovery require sustained forward movement, not a particular street length.
 		var progressSpeed = MathF.Min( 100f, _cruiseSpeed * TurnSpeedFraction * 0.5f );
 		var progressDistance = MathF.Min( 600f, _cruiseSpeed * TurnSpeedFraction * 5f );
-		if ( _maneuverDirection == 0f && speed > progressSpeed && (_recoverAttempts == 0 || _clearance >= 900f)
+		if ( _maneuverDirection != 0f || speed <= progressSpeed )
+			_sinceForwardInterrupted = 0f;
+		if ( _maneuverDirection == 0f && speed > progressSpeed && (_recoverAttempts == 0 || _sinceForwardInterrupted > 5f)
 			&& body.WorldPosition.DistanceSquared( _progressPosition ) > progressDistance * progressDistance )
 		{
 			_progressPosition = body.WorldPosition;
