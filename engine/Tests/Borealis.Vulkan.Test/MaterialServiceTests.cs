@@ -16,6 +16,25 @@ namespace BorealisVulkanTests;
 [DoNotParallelize]
 public class MaterialServiceTests : GpuTest
 {
+	sealed class UnsharedHost( Device gpu, ShaderLibrary shaders, ShaderDefaults defaults ) : IShaderDrawerHost
+	{
+		public Device Gpu => gpu;
+		public ShaderLibrary Shaders => shaders;
+		public ShaderDefaults Defaults => defaults;
+		public void ConfigureDrawer( ShaderDrawer drawer ) { }
+		public bool RedrawnEveryFrame => false;
+		public int ReadyToolsPass( int tools ) => 0;
+		public void ApplyToolsPass( ref GraphicsPipelineInfo info, ShaderVariant variant, int tools ) { }
+		public ApplyStencil ApplyOverlayStencil => null;
+		public bool StencilWritesDepth( int stencil ) => false;
+		public bool StencilReadsDepth( int stencil ) => false;
+		public void SetStencilReference( CommandList list, Format depth, int stencil, ShaderPipelineState state ) { }
+		public string DrawMarker( ShaderVariant variant ) => null;
+		public void CheckConstantSize( ShaderStage stage, string name, int bytes ) { }
+		public void TextureTransition( CommandList list, TextureHandle texture, ImageLayout layout, bool barrier ) { }
+		public PipelineHandle CreateGraphicsPipeline( in GraphicsPipelineInfo info ) => Gpu.CreateGraphicsPipeline( info );
+	}
+
 	const int Size = 64;
 
 	BackendDevice backend;
@@ -97,8 +116,16 @@ public class MaterialServiceTests : GpuTest
 	/// way of drawing has been seen, a frame writes no descriptor sets.
 	/// </summary>
 	[TestMethod]
-	public void DrawTheSamePixelsAsBindingByReflection()
+	[DataRow( false )]
+	[DataRow( true )]
+	public void DrawTheSamePixelsAsBindingByReflection( bool customHost )
 	{
+		if ( customHost )
+		{
+			drawer.Dispose();
+			drawer = new ShaderDrawer( new UnsharedHost( Device, library, defaults ) );
+		}
+		var existingBuffers = Device.ListResources().Buffers.Select( b => b.Handle ).ToHashSet();
 		var context = new GraphicsContext( Device, drawer, null );
 		context.Begin( Device.BeginCommandList( QueueType.Graphics, "Targets" ) );
 		var main = context.CreateTarget( Size, Size, Format.RGBA8Unorm, name: "Main" );
@@ -129,6 +156,11 @@ public class MaterialServiceTests : GpuTest
 		Assert.AreEqual( written, drawer.MaterialObjectStats.SetsWritten, "a warm frame writes no descriptor sets" );
 		Assert.AreEqual( 0, drawer.Fallbacks, "no draw fell back to binding by reflection" );
 		context.Release();
+		var cacheBuffers = Device.ListResources().Buffers.Where( b => !existingBuffers.Contains( b.Handle )
+			&& (b.Name == "Pass constants" || b.Name.StartsWith( "Material constants" )) ).Select( b => b.Handle ).ToHashSet();
+		Assert.IsTrue( cacheBuffers.Count > 0, "drawing allocated material-cache buffers" );
+		drawer.Dispose();
+		Assert.IsFalse( Device.ListResources().Buffers.Any( b => cacheBuffers.Contains( b.Handle ) ), "disposing a drawer frees its own cache, including when a host supplies no shared cache" );
 	}
 
 	/// <summary>

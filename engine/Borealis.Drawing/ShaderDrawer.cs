@@ -866,8 +866,8 @@ public sealed partial class ShaderDrawer : IDisposable
 	}
 
 	/// <summary>
-	/// A drawer sharing <paramref name="device"/>'s shaders, placeholders and material objects: one material binding
-	/// service for the engine's drawing and Borealis's scene on that device.
+	/// A drawer using <paramref name="device"/>'s shaders and placeholders. It owns its material objects unless the
+	/// host supplies a shared cache while configuring the drawer.
 	/// </summary>
 	public ShaderDrawer( IShaderDrawerHost device )
 	{
@@ -876,6 +876,8 @@ public sealed partial class ShaderDrawer : IDisposable
 		shaders = device.Shaders;
 		defaults = device.Defaults;
 		device.ConfigureDrawer( this );
+		// Hosts without a shared cache use the same lazy, drawer-owned cache as standalone drawing.
+		ownsCache = cache is null;
 		bindings = new AttributeBindings( this );
 	}
 
