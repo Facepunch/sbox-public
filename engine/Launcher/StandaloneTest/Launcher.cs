@@ -15,6 +15,16 @@ public static class Launcher
 	internal static bool SmokeTestFailed;
 	public static int Main()
 	{
+		// CI can check the installed executable and its globalization libraries without a display or content.
+		if ( Environment.GetEnvironmentVariable( "SBOX_LAUNCHER_VERIFY_AOT" ) == "1" )
+		{
+			if ( System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ) return 1;
+			var turkish = System.Globalization.CultureInfo.GetCultureInfo( "tr-TR" );
+			if ( "i".ToUpper( turkish ) != "İ" ) return 1;
+			Console.WriteLine( "NativeAOT launcher runtime verified." );
+			return 0;
+		}
+
 		if ( FindExisting() )
 			return 0;
 

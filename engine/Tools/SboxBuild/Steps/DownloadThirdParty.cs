@@ -352,6 +352,13 @@ internal class DownloadThirdParty( bool force = false, RemoteDeps.Dep[] dependen
 		if ( versions.Length == 0 )
 			throw new InvalidDataException( $"No Microsoft.NETCore.App under {framework}: restore the runtime with download-thirdparty." );
 
+		foreach ( var version in versions ) CopyLinuxIcu( version, written );
+	}
+
+	/// <summary>Stages the same ICU for CoreCLR and the NativeAOT launcher.</summary>
+	internal static void CopyLinuxIcu( string destination, List<string> written )
+	{
+		Directory.CreateDirectory( destination );
 		var icuSource = Path.Combine( AppContext.BaseDirectory, "icu", "linux-x64" );
 		foreach ( var library in new[] { "libicudata", "libicuuc", "libicui18n" } )
 		{
@@ -359,21 +366,18 @@ internal class DownloadThirdParty( bool force = false, RemoteDeps.Dep[] dependen
 				throw new InvalidDataException( $"Missing bundled ICU library {library} in {icuSource}. Restore and rebuild SboxBuild." );
 		}
 
-		foreach ( var version in versions )
+		foreach ( var file in Directory.GetFiles( icuSource ) )
 		{
-			foreach ( var file in Directory.GetFiles( icuSource ) )
-			{
-				var target = Path.Combine( version, Path.GetFileName( file ) );
-				written.Add( target );
+			var target = Path.Combine( destination, Path.GetFileName( file ) );
+			written.Add( target );
 
-				var existing = new FileInfo( target );
-				if ( existing.Exists && existing.Length == new FileInfo( file ).Length )
-					continue;
+			var existing = new FileInfo( target );
+			if ( existing.Exists && existing.Length == new FileInfo( file ).Length )
+				continue;
 
-				var temporary = $"{target}.{Guid.NewGuid():N}.tmp";
-				File.Copy( file, temporary );
-				File.Move( temporary, target, overwrite: true );
-			}
+			var temporary = $"{target}.{Guid.NewGuid():N}.tmp";
+			File.Copy( file, temporary );
+			File.Move( temporary, target, overwrite: true );
 		}
 	}
 

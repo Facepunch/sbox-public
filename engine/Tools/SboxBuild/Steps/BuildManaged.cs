@@ -63,7 +63,7 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 				: null;
 			if ( launcherRid is not null )
 			{
-				Log.Info( $"Step 4: Publish {launcherRid} framework-dependent single-file launchers" );
+				Log.Info( $"Step 4: Publish {launcherRid} launchers (NativeAOT desktop, framework-dependent game hosts)" );
 				var publishRoot = Path.Combine( Path.GetTempPath(), $"sbox-launchers-{Guid.NewGuid():N}" );
 				Directory.CreateDirectory( publishRoot );
 				var completedLaunchers = 0;
@@ -83,6 +83,15 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 				// built above, so neither restore nor publish should traverse those projects again.
 				Parallel.ForEach( launcherProjects, project =>
 				{
+					if ( project == "StandaloneTest/Sbox-Launcher.csproj" )
+					{
+						BuildDisplay.Detail( "Publish NativeAOT launcher" );
+						if ( !BuildLauncher.Publish( launcherRid, Path.Combine( rootDir, "game" ) ) )
+							throw new InvalidOperationException( "Failed to publish NativeAOT launcher" );
+						BuildDisplay.Progress( Interlocked.Increment( ref completedLaunchers ), launcherProjects.Length );
+						return;
+					}
+
 					var output = Path.Combine( publishRoot, Path.GetFileNameWithoutExtension( project ) );
 					var launcherDir = Path.Combine( engineDir, "Launcher" );
 					BuildDisplay.Detail( $"Restore {project}" );
@@ -102,7 +111,6 @@ internal class BuildManaged( bool clean, BuildConfiguration configuration )
 					{
 						"Sbox/Sbox.csproj" => "sbox",
 						"SboxDev/Sbox-Dev.csproj" => "sbox-dev",
-						"StandaloneTest/Sbox-Launcher.csproj" => "sbox-launcher",
 						"SboxServer/Sbox-Server.csproj" => "sbox-server",
 						_ => "benchmark"
 					};

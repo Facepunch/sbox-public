@@ -67,8 +67,8 @@ internal class Program
 	private static void AddBuildLauncherCommand( RootCommand rootCommand )
 	{
 		var cmd = new Command( "build-launcher", "Publish the launcher using the already built managed engine" );
-		var aotOption = new Option<bool>( "--aot", "Experiment with NativeAOT; reports incompatible engine dependencies" );
-		var outputOption = new Option<string>( "--output", "Publish directory (required for NativeAOT)" );
+		var aotOption = new Option<bool>( "--aot", getDefaultValue: () => true, description: "Publish NativeAOT (use --aot false for a managed diagnostic build)" );
+		var outputOption = new Option<string>( "--output", "Install directory (defaults to game)" );
 		cmd.AddOption( aotOption );
 		cmd.AddOption( outputOption );
 		cmd.SetHandler( ( bool aot, string output ) => Environment.ExitCode = (int)new BuildLauncher( aot, output ).Run(), aotOption, outputOption );

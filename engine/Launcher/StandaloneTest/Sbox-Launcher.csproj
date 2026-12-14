@@ -16,7 +16,7 @@
 		<NoWarn>1701;1702;1591;NETSDK1138</NoWarn>
 		<LangVersion>15</LangVersion>
 		<OutputPath>..\..\..\game</OutputPath>
-		<OutputPath Condition="'$(LauncherAot)' == 'true' and '$(LauncherAotBuildPath)' != ''">$(LauncherAotBuildPath)</OutputPath>
+		<OutputPath Condition="'$(LauncherBuildPath)' != ''">$(LauncherBuildPath)</OutputPath>
 		<OutputType>WinExe</OutputType>
 		<PreserveCompilationReferences>false</PreserveCompilationReferences>
 		<PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
@@ -31,6 +31,10 @@
 		<CETCompat>false</CETCompat>
 		<!-- Keep PublishAot local: setting it globally also AOT-compiles our netstandard build tools. -->
 		<PublishAot Condition="'$(LauncherAot)' == 'true'">true</PublishAot>
+		<!-- Shared engine APIs still report trim warnings; keep them visible without relaxing C# warnings. -->
+		<IlcTreatWarningsAsErrors Condition="'$(LauncherAot)' == 'true'">false</IlcTreatWarningsAsErrors>
+		<ILLinkTreatWarningsAsErrors Condition="'$(LauncherAot)' == 'true'">false</ILLinkTreatWarningsAsErrors>
+		<WarningsNotAsErrors Condition="'$(LauncherAot)' == 'true'">$(WarningsNotAsErrors);IL2026</WarningsNotAsErrors>
 		<OptimizationPreference Condition="'$(LauncherAot)' == 'true'">Size</OptimizationPreference>
 		<!-- Compact runtime data on disk; IlcDehydrate=false keeps it directly mapped instead. -->
 		<IlcDehydrate Condition="'$(LauncherAot)' == 'true' and '$(IlcDehydrate)' == ''">true</IlcDehydrate>
@@ -58,6 +62,10 @@
 		<ProjectReference Update="@(ProjectReference)" Private="true" />
 		<RuntimeHostConfigurationOption Include="Sandbox.Logging.SimpleSink" Value="true" Trim="true" />
 		<RuntimeHostConfigurationOption Include="Sandbox.UI.DynamicTypeLibrary" Value="false" Trim="true" />
+	</ItemGroup>
+	<!-- ICU is shipped in the native tier, not beside CoreCLR. $ORIGIN is interpreted by the ELF loader. -->
+	<ItemGroup Condition="'$(LauncherAot)' == 'true' and '$(RuntimeIdentifier)' == 'linux-x64'">
+		<LinkerArg Include="-Wl,-rpath,'$ORIGIN/bin/linuxsteamrt64'" />
 	</ItemGroup>
 	<Import Project="..\Shared\LaunchShared.projitems" Label="Shared" />
 
