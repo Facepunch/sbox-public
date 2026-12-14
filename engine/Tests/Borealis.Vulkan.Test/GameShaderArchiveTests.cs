@@ -114,6 +114,20 @@ public class GameShaderArchiveTests
 			CollectionAssert.AreEqual( outdated, File.ReadAllBytes( compiled ), "Repair must not modify the downloaded artifact." );
 			Assert.AreEqual( 2, log.Count( l => l.Contains( "upgrading an outdated shader", StringComparison.Ordinal ) ) );
 
+			// Independent builders bypass the process-local Lazy dictionary, as separate clients do.
+			var sharedFolder = Path.Combine( folder, "shared-upgrade" );
+			var concurrentLog = new System.Collections.Concurrent.ConcurrentQueue<string>();
+			async Task<string[]> BuildTogether() => await Task.WhenAll( Enumerable.Range( 0, 4 ).Select( _ => Task.Run( () =>
+				GameShaderArchives.Build( compiled, outdated, sharedFolder, game, EngineFolders.NativeIn( game ), concurrentLog.Enqueue ) ) ) );
+			for ( var attempt = 0; attempt < 2; attempt++ )
+			{
+				var outputs = await BuildTogether();
+				Assert.AreEqual( 1, outputs.Distinct().Count() );
+				Assert.IsNotNull( PrecompiledShaderArchive.Load( outputs[0] ) );
+				Assert.AreEqual( attempt + 1, concurrentLog.Count( l => l.Contains( "upgrading an outdated shader", StringComparison.Ordinal ) ), "only one builder cooks a missing or damaged shared archive" );
+				if ( attempt == 0 ) File.WriteAllBytes( outputs[0], [1, 2, 3] );
+			}
+
 			var corruptSource = outdated.ToArray();
 			var sourceAt = corruptSource.AsSpan().IndexOf( Encoding.UTF8.GetBytes( "IncludedValue" ) );
 			Assert.IsTrue( sourceAt >= 0 && sourceAt < 16 + BinaryPrimitives.ReadInt32LittleEndian( corruptSource.AsSpan( 12 ) ), "Local source is embedded in the stable envelope." );

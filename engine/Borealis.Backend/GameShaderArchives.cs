@@ -58,7 +58,20 @@ internal static class GameShaderArchives
 		}
 	}
 
-	static string Build( string original, byte[] bytes, string folder, string game, string native, Action<string> log )
+	internal static string Build( string original, byte[] bytes, string folder, string game, string native, Action<string> log )
+	{
+		// The in-flight dictionary covers one client. The named mutex also protects the
+		// snapshot, extracted sources and compiler records from other clients using this cache.
+		var identity = Path.GetFullPath( folder );
+		if ( OperatingSystem.IsWindows() ) identity = identity.ToUpperInvariant();
+		using var buildLock = new Mutex( false, "sbox-shader-upgrade-" + Convert.ToHexString( SHA256.HashData( Encoding.UTF8.GetBytes( identity ) ) ) );
+		try { buildLock.WaitOne(); }
+		catch ( AbandonedMutexException ) { } // We own it now; validate anything the previous client left.
+		try { return BuildLocked( original, bytes, folder, game, native, log ); }
+		finally { buildLock.ReleaseMutex(); }
+	}
+
+	static string BuildLocked( string original, byte[] bytes, string folder, string game, string native, Action<string> log )
 	{
 		var output = Path.Combine( folder, Path.GetFileName( original ) );
 		if ( File.Exists( output ) )
@@ -70,9 +83,8 @@ internal static class GameShaderArchives
 			}
 			catch ( Exception error ) when ( error is InvalidDataException or ShaderVersionException )
 			{
-				// Only this derived cache file is disposable. The original already passed the
-				// version-mismatch gate and its source envelope is verified again below.
-				File.Delete( output );
+				// The original passed the version-mismatch gate; verify its source below.
+				// Keep this derived file until CompileArchive atomically publishes its replacement.
 			}
 		}
 		Directory.CreateDirectory( folder );

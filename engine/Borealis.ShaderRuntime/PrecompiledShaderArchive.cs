@@ -105,7 +105,7 @@ public static class PrecompiledShaderArchive
 			Validate( result );
 			return result;
 		}
-		catch ( Exception ex ) when ( ex is InvalidDataException or EndOfStreamException or ArgumentException or OverflowException or IndexOutOfRangeException or NullReferenceException )
+		catch ( Exception ex ) when ( ex is InvalidDataException or EndOfStreamException or ArgumentException or OverflowException or IndexOutOfRangeException )
 		{
 			throw new InvalidDataException( $"Precompiled shader '{name ?? "<memory>"}' is missing or incompatible: {ex.Message} Rebuild the shader archive with the current shader tools.", ex );
 		}
