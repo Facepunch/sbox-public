@@ -173,6 +173,34 @@ public class ModelDocSheetPresentationTests
 		}
 	}
 
+	[DataTestMethod]
+	[DataRow( "PhysicsMeshFile" )]
+	[DataRow( "PhysicsHullFile" )]
+	public void PhysicsFilesOfferImportFilterWithoutWritingDefaults( string className )
+	{
+		var document = Parse( $$"""
+			{ _class = "PhysicsShapeList" children = [ { _class = "{{className}}" filename = "buggy.fbx" } ] }
+			""" );
+		var node = Find( document, className );
+		var before = document.Serialize();
+		var (presenter, sheet) = Sheet( document, node );
+
+		Assert.AreEqual( typeof( ModelDocImportFilter ), sheet.GetProperty( "import_filter" ).PropertyType );
+		Assert.AreEqual( before, document.Serialize() );
+
+		var filter = new Kv3ObjectValue( [
+			new Kv3Member( "exclude_by_default", new Kv3BooleanValue( false ) ),
+			new Kv3Member( "exception_list", new Kv3ArrayValue( [new Kv3StringValue( "wheels" )] ) )
+		] );
+		presenter.SetNodeProperty( node, "import_filter", filter );
+		presenter.FinishContinuousEdit();
+		var saved = (Kv3ObjectValue)Find( ModelDocDocument.Parse( document.Serialize() ), className ).GetMember( "import_filter" );
+		var excluded = (Kv3ArrayValue)saved.Find( "exception_list" ).Value;
+		Assert.AreEqual( "wheels", ((Kv3StringValue)excluded.Values.Single()).Value );
+		Assert.IsTrue( presenter.Undo() );
+		Assert.AreEqual( before, document.Serialize() );
+	}
+
 	[TestMethod]
 	public void NewPhysicsBoxShowsDefaultGizmoUntilEdited()
 	{

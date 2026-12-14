@@ -834,6 +834,8 @@ public static class ModelDocPropertyAdapter
 			[("DefaultMaterialGroup", "global_default_material")] = new Kv3StringValue( "" ),
 			[("DefaultMaterialGroup", "remaps")] = new Kv3ArrayValue(),
 			[("MaterialGroup", "remaps")] = new Kv3ArrayValue(),
+			[("PhysicsMeshFile", "import_filter")] = new Kv3ObjectValue(),
+			[("PhysicsHullFile", "import_filter")] = new Kv3ObjectValue(),
 			[("PhysicsHullFile", "faceMergeAngle")] = new Kv3DoubleValue( 10 ),
 			[("PhysicsHullFromRender", "faceMergeAngle")] = new Kv3DoubleValue( 20 ),
 			[("PhysicsHullFromRender", "maxHullVertices")] = new Kv3IntValue( 32 )
