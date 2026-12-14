@@ -17,7 +17,7 @@ public static class Protocol
 }
 
 // Api Versions
-// 40. 14 December 2026 - UI and graphics assembly split: Panel.Scene/GameObject are extension properties; IPanelDraw uses PaintCommandList and PaintMipmapFilter
+// 40. 14 December 2026 - UI and graphics assembly split: Panel.Scene/GameObject are extension properties, the obsolete Panel.Scene setter is removed; IPanelDraw uses PaintCommandList and PaintMipmapFilter
 // 39. 10 December 2026 - Sandboxed .NET runtime: packages are recompiled against the real framework types, the Safe* wrappers are gone
 // 38. 09 December 2026 - Security hardening: framework base class allow-list, extern members, safe OfType and compression streams
 // 37. 04 December 2026 - Scene load rework
