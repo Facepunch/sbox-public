@@ -1,9 +1,9 @@
-﻿using Borealis.Backend;
+using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Sandbox.Rendering;
 using System.Buffers;
 using System.Runtime.CompilerServices;
@@ -12,7 +12,7 @@ using GpuCommandList = Borealis.Vulkan.CommandList;
 using GpuDevice = Borealis.Vulkan.Device;
 using GpuFormat = Borealis.Vulkan.Format;
 using Num = System.Numerics;
-using ProgramType = Borealis.Source2.Shaders.ShaderProgramType;
+using ProgramType = Borealis.Shaders.ShaderProgramType;
 using RenderViewport = NativeEngine.RenderViewport;
 
 namespace Sandbox;
@@ -2828,7 +2828,7 @@ internal sealed partial class BorealisVulkanRenderBackend : RenderBackend, IDisp
 	internal (ShaderFile Shader, SurfaceMaterial Surface) PrepareDraw( Material material )
 	{
 		var shader = ShaderOf( material );
-		if ( shader is null || shader[global::Borealis.Source2.Shaders.ShaderProgramType.Vertex] is null )
+		if ( shader is null || shader[global::Borealis.Shaders.ShaderProgramType.Vertex] is null )
 		{
 			if ( SurfaceOf( material ) is { } surface )
 			{

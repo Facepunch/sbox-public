@@ -1,6 +1,6 @@
 using Borealis;
 using Borealis.Backend;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
 using Sandbox;
 using System.Collections.Generic;
@@ -350,14 +350,14 @@ public class MaterialReloadTests : GpuTest
 	}
 
 	/// <summary>Shader modules that are still compiling every shader until <see cref="Ready"/>, then give opaque render states.</summary>
-	sealed class CompilingModules : Borealis.Source2.Shaders.IShaderModules
+	sealed class CompilingModules : Borealis.Shaders.IShaderModules
 	{
 		public volatile bool Ready;
-		public bool Has( Borealis.Source2.Shaders.ShaderFile shader ) => true;
-		public Borealis.Source2.Shaders.ModuleProgram Compile( Borealis.Source2.Shaders.ShaderFile shader, Borealis.Source2.Shaders.ShaderMode mode, ReadOnlySpan<int> features, Func<string, int?> dynamicCombos, Func<string, int?> attributes ) => Ready ? null : Borealis.Source2.Shaders.ModuleProgram.Pending;
-		public IReadOnlyList<(int State, Borealis.Source2.Shaders.ShaderVariable Variable)> PixelRenderStates( Borealis.Source2.Shaders.ShaderFile shader, Borealis.Source2.Shaders.ShaderMode mode, ReadOnlySpan<int> features ) => Ready ? [] : null;
-		public Borealis.Source2.Shaders.ShaderFile Describe( string compiledPath ) => null;
-		public bool CoveredByStandardSurface( Borealis.Source2.Shaders.ShaderFile shader ) => true;
+		public bool Has( Borealis.Shaders.ShaderFile shader ) => true;
+		public Borealis.Shaders.ModuleProgram Compile( Borealis.Shaders.ShaderFile shader, Borealis.Shaders.ShaderMode mode, ReadOnlySpan<int> features, Func<string, int?> dynamicCombos, Func<string, int?> attributes ) => Ready ? null : Borealis.Shaders.ModuleProgram.Pending;
+		public IReadOnlyList<(int State, Borealis.Shaders.ShaderVariable Variable)> PixelRenderStates( Borealis.Shaders.ShaderFile shader, Borealis.Shaders.ShaderMode mode, ReadOnlySpan<int> features ) => Ready ? [] : null;
+		public Borealis.Shaders.ShaderFile Describe( string compiledPath ) => null;
+		public bool CoveredByStandardSurface( Borealis.Shaders.ShaderFile shader ) => true;
 	}
 
 	/// <summary>
@@ -371,7 +371,7 @@ public class MaterialReloadTests : GpuTest
 		using var backend = new BackendDevice( Device );
 		if ( Fixtures.WithCompiledShaders().TryRead( "shaders/unlit.shader" ) is not { } compiled ) { Missing.Content( "No compiled vfx test shader" ); return; }
 		if ( !backend.Surfaces.HasConversions ) { Assert.Inconclusive( "no surfaces here" ); return; }
-		var shader = Borealis.Source2.Shaders.ShaderFile.ReadOutdated( EmbeddedSourceTests.Outdated( compiled, null ), "shaders/standin_pending_test.shader" );
+		var shader = Borealis.Source2.Shaders.Source2ShaderReader.ReadOutdated( EmbeddedSourceTests.Outdated( compiled, null ), "shaders/standin_pending_test.shader" );
 		if ( shader.Outdated is null || shader.Modes.Count == 0 ) { Assert.Inconclusive( "the shader isn't read as outdated" ); return; }
 		backend.Shaders.Load( BackendDevice.CompilingStandInShader );
 		var modules = new CompilingModules();

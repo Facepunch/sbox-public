@@ -1,7 +1,7 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Source2.Materials;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -697,8 +697,29 @@ internal sealed class BackendParameters : ShaderParameters
 /// Caches shader variants by mode and dynamic combos. Material objects use <see cref="Version"/> to detect changes to
 /// shader inputs.
 /// </summary>
-internal sealed class BackendMaterial : GpuMaterial, IStreamDependent
+internal sealed class BackendMaterial : GpuMaterial, IStreamDependent, IDrawingMaterial
 {
+	bool IDrawingMaterial.LetGo => LetGo;
+	void IDrawingMaterial.Drawn() => Drawn();
+
+	TextureHandle? IDrawingMaterial.Texture( string variable ) => Textures.TryGetValue( variable, out var texture ) ? texture?.Handle : null;
+
+	Binding IDrawingMaterial.TextureBinding( Device gpu, ShaderDefaults defaults, in ShaderResource resource, bool immediate )
+	{
+		Textures.TryGetValue( resource.Variable.Name, out var texture );
+		if ( !immediate ) return BackendContext.TextureBinding( gpu, defaults, texture, texture?.Layout ?? ImageLayout.Undefined, resource );
+		var expected = resource.Dimension switch
+		{
+			SpirvImageDimension.Cube => TextureDimension.TextureCube,
+			SpirvImageDimension.CubeArray => TextureDimension.TextureCubeArray,
+			SpirvImageDimension.Texture3D => TextureDimension.Texture3D,
+			SpirvImageDimension.Texture2DArray => TextureDimension.Texture2DArray,
+			_ => TextureDimension.Texture2D,
+		};
+		if ( texture is null || texture.Dimension != expected || (texture.Samples > 1) != (resource.Dimension == SpirvImageDimension.Texture2DMS) ) return defaults.For( resource );
+		return Binding.Sampled( resource.Binding, texture.Handle, resource.Variable.RenderStateId == 1 && gpu.InfoOf( texture.Handle ).Format.HasSrgb() );
+	}
+
 	// Variants by key, read without a lock by every recording thread: replaced whole under variantsGate when one is added
 	Dictionary<string, ShaderVariant> variants = new();
 	readonly object variantsGate = new();

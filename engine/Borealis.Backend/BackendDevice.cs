@@ -1,8 +1,8 @@
 ﻿using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -15,7 +15,7 @@ namespace Borealis.Backend;
 /// Implements <see cref="GpuDevice"/> on <see cref="Borealis.Vulkan.Device"/> using compiled Source 2 shaders, materials
 /// and textures.
 /// </summary>
-public sealed partial class BackendDevice : GpuDevice, IDisposable
+public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawerHost
 {
 	readonly Stopwatch clock = Stopwatch.StartNew();
 	readonly Dictionary<string, GpuTexture> loadedTextures = new( StringComparer.OrdinalIgnoreCase );
@@ -953,7 +953,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable
 		SurfacePassBindings = !HasSwitch( "-no-pass-bindings" );
 		Content = content ?? ContentFiles.FindGame();
 		CheckRecords( Content );
-		Shaders = new ShaderLibrary( gpu, Content );
+		Shaders = new Borealis.Shaders.ShaderLibrary( gpu, Content, Borealis.Source2.Shaders.Source2ShaderReader.Instance );
 		Passes = new PassModules( this );
 		Shaders.Modules = Passes;
 		Shaders.IsSlangCompiled = Borealis.Slang.ShaderFormat.IsSlangCompiledFile;

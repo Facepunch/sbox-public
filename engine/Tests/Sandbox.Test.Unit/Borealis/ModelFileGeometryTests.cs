@@ -1,5 +1,5 @@
 using System;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Models;
 
 namespace BorealisTests;

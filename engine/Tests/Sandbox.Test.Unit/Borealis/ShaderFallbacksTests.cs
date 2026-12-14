@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 
 namespace BorealisTests;
 

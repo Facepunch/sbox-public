@@ -201,9 +201,9 @@ internal static class Bootstrap
 
 			// The shader names standing for another shader (complex for standard), for materialsystem2's lookup of a shader's
 			// module, before any material loads; and the engine's shaders that moved into a folder by role, under their old names
-			foreach ( var (name, standsFor) in Borealis.Source2.Shaders.ShaderAliases.Names ) NativeEngine.MaterialSystem2.SetShaderAlias( name, standsFor );
-			foreach ( var (name, now) in Borealis.Source2.Shaders.ShaderAliases.Moved ) NativeEngine.MaterialSystem2.SetShaderAlias( name, now );
-			Borealis.Source2.Shaders.ShaderAliases.Warn = message => Log.Info( message );
+			foreach ( var (name, standsFor) in Borealis.Shaders.ShaderAliases.Names ) NativeEngine.MaterialSystem2.SetShaderAlias( name, standsFor );
+			foreach ( var (name, now) in Borealis.Shaders.ShaderAliases.Moved ) NativeEngine.MaterialSystem2.SetShaderAlias( name, now );
+			Borealis.Shaders.ShaderAliases.Warn = message => Log.Info( message );
 
 			InitServices();
 			Graphics.Initialize( Graphics.ProcessDraws );

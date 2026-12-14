@@ -1,7 +1,7 @@
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.Numerics;
 using System.Runtime.InteropServices;
 
@@ -38,10 +38,9 @@ public class RedrawnDrawTests : GpuTest
 	public void RedrawnDrawsWaitForWhatTheWorkersMake()
 	{
 		using var backend = new BackendDevice( Device, ShaderFileTests.Files );
-		using var defaults = new ShaderDefaults( Device );
 		var shader = backend.Shaders.Load( "shaders/ui/ui_cssbox_batched.shader" );
 		if ( shader is null ) Missing.Content( "ui_cssbox_batched isn't built" );
-		using var drawer = new ShaderDrawer( Device, backend.Shaders, defaults );
+		using var drawer = new ShaderDrawer( backend );
 		Device.PipelinesOnBuilders = true;
 
 		BoxInstance[] boxes = [new() { Rect = new Vector4( 0, 0, Size, Size ), Color = new Vector4( 1, 0, 0, 1 ), ScissorIndex = -1, InverseScissorIndex = -1, ShapeIndex = -1 }];
@@ -121,10 +120,9 @@ public class RedrawnDrawTests : GpuTest
 		if ( !ShaderDrawer.MakeVariantsAside || !ShaderDrawer.StandIns ) Assert.Inconclusive( "Variants aren't made aside or stand-ins are off" );
 		if ( !Device.Capabilities.PipelineLibraries ) Assert.Inconclusive( "Stand-ins link from parts: the device has no pipeline libraries" );
 		using var backend = new BackendDevice( Device, ShaderFileTests.Files );
-		using var defaults = new ShaderDefaults( Device );
 		var shader = backend.Shaders.Load( "shaders/ui/ui_cssbox_batched.shader" );
 		if ( shader is null ) Missing.Content( "ui_cssbox_batched isn't built" );
-		using var drawer = new ShaderDrawer( Device, backend.Shaders, defaults );
+		using var drawer = new ShaderDrawer( backend );
 		Device.PipelinesOnBuilders = true;
 
 		// A box rounded at its corners (the pixel stage discards outside them), in a painter viewport twice the target's: with

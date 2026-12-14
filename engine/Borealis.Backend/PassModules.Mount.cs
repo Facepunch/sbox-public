@@ -2,7 +2,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Borealis.Source2.Materials;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Borealis.Slang;
 
 namespace Borealis.Backend;
@@ -81,7 +81,7 @@ public sealed partial class PassModules
 				ShaderFile shader;
 				try
 				{
-					shader = ShaderFile.LoadOutdated( file );
+					shader = global::Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( file );
 				}
 				catch ( Exception e ) when ( e is InvalidDataException or IOException or EndOfStreamException )
 				{

@@ -43,8 +43,8 @@
   <ItemGroup>
 	<ProjectReference Include="..\InteropGen\InteropGen.csproj" />
 	<ProjectReference Include="..\ShaderProc\ShaderProc.csproj" />
-	<!-- Running SboxBuild after signing must leave the engine's Release assembly untouched. -->
-	<ProjectReference Include="..\..\Borealis.Slang\Borealis.Slang.csproj" AdditionalProperties="OutputPath=$(MSBuildProjectDirectory)\bin\Borealis.Slang\$(Configuration)\" />
+	<!-- Isolate outputs and intermediates from the engine graph, including shared shader dependencies. -->
+	<ProjectReference Include="..\..\Borealis.Slang\Borealis.Slang.csproj" AdditionalProperties="OutputPath=$(MSBuildProjectDirectory)\bin\Borealis.Slang\$(Configuration)\;IntermediateOutputPath=obj\SboxBuild\$(Configuration)\" />
 	<ProjectReference Include="..\..\Sandbox.ContentBuild\Sandbox.ContentBuild.csproj" />
   </ItemGroup>
 

@@ -3,7 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Borealis.Slang;
 
 namespace Borealis.Backend;
@@ -13,7 +13,9 @@ namespace Borealis.Backend;
 /// </summary>
 public sealed partial class PassModules : IShaderModules
 {
-	readonly BackendDevice device;
+	readonly Device gpu;
+	readonly Borealis.Content.ContentFiles content;
+	readonly ShaderLibrary shaders;
 	// Cache modules, including misses, with the source timestamp, included header timestamps, and shader-file generation.
 	readonly Dictionary<string, (DateTime Time, long Checked, long Generation, (string Path, DateTime Time, long Length)[] Includes, PassModule Module)> modules = new( StringComparer.OrdinalIgnoreCase );
 
@@ -27,7 +29,7 @@ public sealed partial class PassModules : IShaderModules
 	{
 		get
 		{
-			var generation = (device.Shaders?.FilesGeneration ?? 0) + SlangOutput.ExtractedGeneration;
+			var generation = (shaders?.FilesGeneration ?? 0) + SlangOutput.ExtractedGeneration;
 			if ( System.Threading.Interlocked.Exchange( ref seenGeneration, generation ) != generation ) SlangCompiler.SourceChanged();
 			return generation;
 		}
@@ -109,12 +111,19 @@ public sealed partial class PassModules : IShaderModules
 	readonly Dictionary<string, long> runningSince = new( StringComparer.Ordinal );
 	SlangCompiler compiler;
 
-	internal PassModules( BackendDevice device )
+	internal PassModules( BackendDevice device ) : this( device.Gpu, device.Content, device.Shaders )
 	{
-		this.device = device;
-
-		// The first device provides a separate material cache beside its pass cache.
+		// Scene materials share this cache with the engine's passes.
 		ConvertedMaterial.ReadsFolder ??= () => KeepDerivedReads ? Path.Combine( DerivedFolder, "materials" ) : null;
+	}
+
+	/// <summary>Compile drawing shaders without constructing a scene renderer.</summary>
+	public PassModules( Device gpu, Borealis.Content.ContentFiles content, ShaderLibrary shaders )
+	{
+		this.gpu = gpu;
+		this.content = content;
+		this.shaders = shaders;
+
 	}
 
 	/// <summary>Defined (1) for vertex stages on devices without wave operations there (<see cref="DeviceCapabilities.VertexWaveOps"/>).</summary>
@@ -123,7 +132,7 @@ public sealed partial class PassModules : IShaderModules
 	/// <summary>Whether vertex stages may use wave operations: the device's (<see cref="DeviceCapabilities.VertexWaveOps"/>) unless set, for tests.</summary>
 	internal bool VertexWaves
 	{
-		get => vertexWaves ?? device.Gpu.Capabilities.VertexWaveOps;
+		get => vertexWaves ?? gpu.Capabilities.VertexWaveOps;
 		set => vertexWaves = value;
 	}
 
@@ -245,7 +254,7 @@ public sealed partial class PassModules : IShaderModules
 	public Action<string> Info { get; set; } = message => Console.WriteLine( message );
 
 	/// <summary>The engine's core content folder: the one with <c>shaders/sbox/pass.slangh</c>.</summary>
-	string Core => core ??= device.Content.Roots.FirstOrDefault( r => File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) ) ?? device.Content.Roots.FirstOrDefault()
+	string Core => core ??= content.Roots.FirstOrDefault( r => File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) ) ?? content.Roots.FirstOrDefault()
 		?? throw new InvalidOperationException( "No content folder to find the engine's shaders in" );
 
 	string core;
@@ -260,7 +269,7 @@ public sealed partial class PassModules : IShaderModules
 			RuntimeShaderCompiles.AddEngineFolder( Path.Combine( Core, "shaders" ) );
 			RuntimeShaderCompiles.AddEngineFolder( Path.Combine( game, "addons" ) );
 			// Without an editor that knows the game's projects, a device's mounted content is the game's: its shaders include each other's headers by their content path
-			if ( SlangCompiler.ContentRoots.Count == 0 ) SlangCompiler.ContentRoots = device.Content.Roots.Where( r => !File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) ).ToList();
+			if ( SlangCompiler.ContentRoots.Count == 0 ) SlangCompiler.ContentRoots = content.Roots.Where( r => !File.Exists( Path.Combine( r, "shaders", "sbox", "pass.slangh" ) ) ).ToList();
 			return compiler = new SlangCompiler( EngineFolders.NativeIn( game ), [Path.Combine( Core, "shaders" )] )
 			{
 				CacheFolder = CacheFolder ?? Path.Combine( game, ".source2", "borealispasses" ),
@@ -377,7 +386,11 @@ public sealed partial class PassModules : IShaderModules
 	public ShaderFile Describe( string compiledPath )
 	{
 		if ( ModuleBeside( compiledPath ) is not { } module ) return null;
+		return DescribeModule( module, compiledPath );
+	}
 
+	static ShaderFile DescribeModule( PassModule module, string compiledPath )
+	{
 		var features = module.Features.Select( ( f, i ) => new ShaderCombo { Name = f.Name, Min = f.Min, Max = f.Max, FeatureIndex = i, Strings = [] } ).ToArray();
 		ShaderCombo Combo( PassCombo c, bool isStatic ) => new()
 		{
@@ -619,7 +632,7 @@ public sealed partial class PassModules : IShaderModules
 		ShaderFile shader;
 		try
 		{
-			shader = ShaderFile.LoadOutdated( compiledFile );
+			shader = global::Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( compiledFile );
 		}
 		catch ( Exception e ) when ( e is InvalidDataException or IOException or EndOfStreamException )
 		{

@@ -2,9 +2,9 @@ using Borealis;
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Source2.Materials;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Sandbox;
 using Sandbox.BorealisLab.Surfaces;
 using Borealis.Slang;
@@ -3007,7 +3007,7 @@ public class SurfaceTests : GpuTest
 		var scope = Core is { } core ? Path.GetFullPath( Path.Combine( core, "..", "addons", "content", "Assets", "weapons", "usp", "materials", "glass_scope.shader_c" ) ) : null;
 		if ( scope is null || !File.Exists( scope ) ) Missing.Content( "glass_scope isn't compiled" );
 		if ( Borealis.Slang.ShaderFormat.IsSlangCompiledFile( scope ) ) Missing.Content( "glass_scope is a Slang shader: no vfx compile to read" );
-		var file = Borealis.Source2.Shaders.ShaderFile.Load( scope );
+		var file = Borealis.Source2.Shaders.Source2ShaderReader.Load( scope );
 		List<SamplerInfo> Samplers( int filtering )
 		{
 			using var glass = new BackendMaterial( $"Glass scope {filtering}", file, null, null );
@@ -3015,7 +3015,7 @@ public class SurfaceTests : GpuTest
 			Assert.IsTrue( feature >= 0, "glass_scope.shader has no F_TEXTURE_FILTERING" );
 			glass.Features[feature] = filtering;
 			var variant = glass.Variant( backend.Shaders, "Forward", "Forward", _ => null, _ => null );
-			return variant.Resources.Where( r => r.Kind == Borealis.Source2.Shaders.ShaderResourceKind.Sampler && r.Set == ShaderAbi.FragmentSet ).Select( r => r.Sampler ).ToList();
+			return variant.Resources.Where( r => r.Kind == Borealis.Shaders.ShaderResourceKind.Sampler && r.Set == ShaderAbi.FragmentSet ).Select( r => r.Sampler ).ToList();
 		}
 
 		// 0, anisotropic: MaxAniso( 8 ) beside the expression. Unevaluated, it read as point filtering with anisotropy 8
@@ -3065,14 +3065,14 @@ public class SurfaceTests : GpuTest
 	public void ShaderExpressionsEvaluateAsNativeDoes()
 	{
 		static byte[] Literal( float value ) => [7, .. BitConverter.GetBytes( value )];
-		var context = new Borealis.Source2.Shaders.ShaderExpressionContext { Features = [0, 3] };
-		static float Evaluate( byte[] code, Borealis.Source2.Shaders.ShaderExpressionContext context ) =>
-			Borealis.Source2.Shaders.ShaderExpression.TryEvaluate( code, context, out var value ) ? value.X : float.NaN;
+		var context = new Borealis.Shaders.ShaderExpressionContext { Features = [0, 3] };
+		static float Evaluate( byte[] code, Borealis.Shaders.ShaderExpressionContext context ) =>
+			Borealis.Shaders.ShaderExpression.TryEvaluate( code, context, out var value ) ? value.X : float.NaN;
 
 		// F_1 == 3 ? 85 : 20, laid out as the builder lays out a ternary: test, conditional jump, else, jump, then
 		byte[] ternary = [26, 1, .. Literal( 3 ), 13, 4, 13, 0, 21, 0, .. Literal( 85 ), 2, 26, 0, .. Literal( 20 ), 0];
 		Assert.AreEqual( 85f, Evaluate( ternary, context ) );
-		Assert.AreEqual( 20f, Evaluate( ternary, new Borealis.Source2.Shaders.ShaderExpressionContext { Features = [0, 1] } ) );
+		Assert.AreEqual( 20f, Evaluate( ternary, new Borealis.Shaders.ShaderExpressionContext { Features = [0, 1] } ) );
 
 		// clamp( 2 * 3, 0, 5 ) + max( 1, -1 ): builtins by table index (clamp 7, max 29)
 		byte[] math = [.. Literal( 2 ), .. Literal( 3 ), 21, .. Literal( 0 ), .. Literal( 5 ), 6, 7, 0, .. Literal( 1 ), .. Literal( -1 ), 6, 29, 0, 19, 0];
@@ -3275,7 +3275,7 @@ public class SurfaceTests : GpuTest
 			Assert.IsTrue( WritesClipDistance( gpuDriven.Vertex.Spirv ), $"GPU-driven {name} doesn't clip holes" );
 			Assert.IsTrue( gpuDriven.Vertex.Bindings.Any( b => b.Name == "TerrainMeshlets" ), $"GPU-driven {name} doesn't read the meshlets" );
 			Assert.IsFalse( gpuDriven.Vertex.Inputs.Any(), "GPU-driven vertices are pulled, not bound" );
-			Assert.IsTrue( Borealis.Source2.Shaders.SpirvReflection.Read( gpuDriven.Vertex.Spirv ).ReadsDrawIds, $"GPU-driven {name} reads the draw's instance id, less the command's first" );
+			Assert.IsTrue( Borealis.Shaders.SpirvReflection.Read( gpuDriven.Vertex.Spirv ).ReadsDrawIds, $"GPU-driven {name} reads the draw's instance id, less the command's first" );
 		}
 
 		Assert.IsNull( terrain.Pass( ShaderPasses.Forward + ShaderPasses.GpuDriven + ShaderPasses.Skinned ), "no skinned pass: its vertices are what it places" );
@@ -3298,7 +3298,7 @@ public class SurfaceTests : GpuTest
 		StringAssert.Contains( water.Generated, "#define SURFACE_BUILD_VERTEX 1" );
 		StringAssert.Contains( water.Generated, "dx.Rest = ddx( v.Rest );" );
 		// Its GPU-driven stage reads neither id, so it draws GPU-driven in every call
-		Assert.IsFalse( Borealis.Source2.Shaders.SpirvReflection.Read( water.Pass( ShaderPasses.Forward + ShaderPasses.GpuDriven ).Vertex.Spirv ).ReadsDrawIds, "the water's GPU-driven stage reads no draw ids" );
+		Assert.IsFalse( Borealis.Shaders.SpirvReflection.Read( water.Pass( ShaderPasses.Forward + ShaderPasses.GpuDriven ).Vertex.Spirv ).ReadsDrawIds, "the water's GPU-driven stage reads no draw ids" );
 		var inputs = water.Pass( ShaderPasses.Forward ).Vertex.Inputs.Select( i => i.Semantic + i.SemanticIndex ).ToArray();
 		foreach ( var semantic in new[] { "TEXCOORD0", "TEXCOORD1" } ) CollectionAssert.Contains( inputs, semantic, string.Join( ", ", inputs ) );
 		Assert.AreEqual( "g_fRoughness", water.Material.Field( "Roughness" ).Source );

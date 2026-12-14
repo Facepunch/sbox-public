@@ -9,8 +9,11 @@ namespace Borealis.Backend;
 /// record at fixed offsets, with bindless slots for textures. The device checks the generated layout against the
 /// compiled shader on first draw.
 /// </summary>
-public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent
+public abstract class SurfaceMaterial : GpuMaterial, IStreamDependent, IGeometryShader
 {
+	bool IGeometryShader.DepthTest => RenderState.DepthTest;
+	bool IGeometryShader.DepthWrite => RenderState.DepthWrite;
+
 	readonly byte[] record;
 	readonly Dictionary<int, (GpuTexture Texture, bool Srgb)> textures = new();
 	int version, stateVersion;

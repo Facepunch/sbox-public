@@ -1,7 +1,7 @@
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.IO;
 using System.Numerics;
 
@@ -46,10 +46,10 @@ public class MaterialServiceTests : GpuTest
 		var scope = Path.GetFullPath( Path.Combine( Fixtures.Core, "..", "addons", "content", "Assets", "weapons", "usp", "materials", "glass_scope.shader_c" ) );
 		if ( !File.Exists( scope ) ) Missing.Content( "glass_scope isn't compiled" );
 		if ( Borealis.Slang.ShaderFormat.IsSlangCompiledFile( scope ) ) Missing.Content( "glass_scope is a Slang shader: no vfx compile to read" );
-		using var glass = new BackendMaterial( "glass_scope", ShaderFile.Load( scope ), null, null );
+		using var glass = new BackendMaterial( "glass_scope", Borealis.Source2.Shaders.Source2ShaderReader.Load( scope ), null, null );
 		Assert.IsTrue( glass.IsTranslucent );
 
-		using var rock = new BackendMaterial( "surface_test_rock", ShaderFile.Load( Path.Combine( rockRoot, "shaders", "surface_test_rock.shader_c" ) ), null, null );
+		using var rock = new BackendMaterial( "surface_test_rock", Borealis.Source2.Shaders.Source2ShaderReader.Load( Path.Combine( rockRoot, "shaders", "surface_test_rock.shader_c" ) ), null, null );
 		Assert.IsFalse( rock.IsTranslucent );
 	}
 

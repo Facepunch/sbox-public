@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Borealis.Slang;
 
 namespace Borealis.Backend;
@@ -197,7 +197,7 @@ public static class ShaderCorpus
 		ShaderFile shader;
 		try
 		{
-			shader = ShaderFile.LoadOutdated( path );
+			shader = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( path );
 		}
 		catch ( Exception e )
 		{

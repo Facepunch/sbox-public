@@ -20,6 +20,7 @@ internal class ShaderCorpus( string[] corpus, bool update, bool pullRequest, boo
 	static readonly string[] CompilerPaths =
 	[
 		"game/core/shaders/", "engine/Borealis.Slang/", "engine/Borealis.Backend/ShaderCorpus.cs", "engine/Borealis.Backend/OfflineShaders.cs",
+		"engine/Borealis.ShaderRuntime/", "engine/Borealis.Shaders/", "engine/Borealis.Content/", "engine/Borealis.Backend/PassModules.Export.cs",
 		"engine/Launcher/BorealisLab/Surfaces/", "engine/Tests/ShaderCorpus/", "engine/Tools/SboxBuild/Steps/ShaderCorpus.cs",
 		"src/thirdparty/slang/", "game/bin/win64/slang", "game/bin/linuxsteamrt64/libslang",
 	];

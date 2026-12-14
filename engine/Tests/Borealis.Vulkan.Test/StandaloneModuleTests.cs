@@ -1,5 +1,5 @@
 using Borealis.Backend;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using Borealis.Slang;
 using System.IO;
 
@@ -23,7 +23,7 @@ public class StandaloneModuleTests : GpuTest
 		const string text = "#include \"sbox/pass.slangh\"\nMode( Depth );\nMode( Tools, S_MODE_TOOLS, \"other.shader\" );\nFeature( F_A, 0..1, \"x\" );\nStaticCombo( S_A, F_A, Sys( ALL ) );\n"
 			+ "#if ( PROGRAM == VFX_PROGRAM_VS )\nGpuDrivenVariant( !S_A );\n[shader( \"vertex\" )] float4 MainVs() : SV_Position { return 0; }\n#endif\n";
 		// GpuDrivenVariant is the engine's own: a module in its shaders folder
-		var core = Borealis.Source2.ContentFiles.FindGame().Roots.FirstOrDefault( ShaderFormat.IsEngineContent );
+		var core = Borealis.Content.ContentFiles.FindGame().Roots.FirstOrDefault( ShaderFormat.IsEngineContent );
 		if ( core is null ) Missing.Content( "No core shaders" );
 		var module = PassModule.FromText( Path.Combine( core, "shaders", "declarations_test.shader" ), text );
 		Assert.IsTrue( module.Standalone );
@@ -66,7 +66,7 @@ public class StandaloneModuleTests : GpuTest
 
 		try
 		{
-			ShaderFile.Load( compiledPath );
+			Borealis.Source2.Shaders.Source2ShaderReader.Load( compiledPath );
 		}
 		catch ( ShaderOutdatedException )
 		{
@@ -359,7 +359,7 @@ public class StandaloneModuleTests : GpuTest
 			var text = File.ReadAllText( file );
 			if ( !text.Contains( "sbox/pass.slangh", StringComparison.Ordinal ) || PassModule.FromText( file, text ) is not { Standalone: true } passModule ) continue;
 
-			var compiled = ShaderFile.Load( compiledPath );
+			var compiled = Borealis.Source2.Shaders.Source2ShaderReader.Load( compiledPath );
 			described++;
 			var path = Path.GetRelativePath( core, shaderPath ).Replace( '\\', '/' );
 			var module = backend.Shaders.Load( path );

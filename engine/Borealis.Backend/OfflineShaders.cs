@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Borealis.Source2;
+using Borealis.Content;
 using Borealis.Slang;
 using Borealis.Slang.Native;
 
@@ -51,7 +51,7 @@ public static class OfflineShaders
 		{
 			var spent = new SlangWorkers.Tally();
 			SlangWorkers.Spent.Value = spent;
-			var result = await compiler.CompileOfflineAsync( s.Source, s.Output, log ).ConfigureAwait( false );
+			var result = await CompileDrawingArchive( compiler, s.Source, s.Output, shaders, log ).ConfigureAwait( false );
 			if ( result is OfflineResult.Compiled or OfflineResult.Failed )
 			{
 				var p = spent.Phases;
@@ -118,7 +118,61 @@ public static class OfflineShaders
 			return Task.FromResult( OfflineResult.Failed );
 		}
 
-		return compiler.CompileOfflineAsync( source, null, log );
+		return CompileDrawingArchive( compiler, source, null, Path.Combine( game, "core", "shaders" ), log );
+	}
+
+	/// <summary>The complete shader set used by the desktop drawing tier.</summary>
+	public static IReadOnlyList<string> DrawingShaders { get; } = Array.AsReadOnly( new[]
+	{
+		"ui/ui_basic.shader", "ui/ui_cssbox.shader", "ui/ui_cssbox_batched.shader", "ui/ui_text.shader",
+		"ui/ui_backdropfilter.shader", "ui/ui_filter.shader", "ui/ui_borderwrap.shader", "ui/ui_dropshadow.shader",
+		"passes/frame/downsample_cs.shader", "passes/frame/text_gpufont_cs.shader"
+	} );
+
+	static async Task<OfflineResult> CompileDrawingArchive( SlangCompiler compiler, string source, string output, string shaderFolder, Action<string> log )
+	{
+		var drawing = DrawingShaders.Contains( Path.GetRelativePath( shaderFolder, source ).Replace( '\\', '/' ), StringComparer.OrdinalIgnoreCase );
+		var result = await compiler.CompileOfflineAsync( source, output, log, drawing ? [PassModules.NoVertexWaves] : null ).ConfigureAwait( false );
+		if ( !drawing || result is not (OfflineResult.Compiled or OfflineResult.UpToDate) ) return result;
+		output ??= SlangOutput.PathOf( source );
+		if ( result == OfflineResult.UpToDate && ShaderRuntime.PrecompiledShaderArchive.HasProjection( output ) )
+		{
+			try { ShaderRuntime.PrecompiledShaderArchive.Load( output ); return result; }
+			catch ( InvalidDataException ) { /* Re-export an older runtime format from the current offline stages. */ }
+		}
+		try
+		{
+			await PassModules.ExportPrecompiled( compiler, source, output, shaderFolder ).ConfigureAwait( false );
+			log?.Invoke( $"{Path.GetFileName( source )}: exported precompiled drawing variants" );
+			return OfflineResult.Compiled;
+		}
+		catch ( Exception e )
+		{
+			log?.Invoke( $"{source}: precompiled drawing export failed: {e}" );
+			return OfflineResult.Failed;
+		}
+	}
+
+	/// <summary>Checks that every desktop drawing shader carries a readable runtime projection.</summary>
+	public static int VerifyDrawingShaders( string game, Action<string> log )
+	{
+		var failed = 0;
+		foreach ( var shader in DrawingShaders )
+		{
+			try
+			{
+				var path = Path.Combine( game, "core", "shaders", shader + "_c" );
+				var archive = ShaderRuntime.PrecompiledShaderArchive.Load( path );
+				if ( archive.Programs.Length == 0 || archive.Programs.Any( p => p.Variants.Length == 0 ) )
+					throw new InvalidDataException( "No executable variants" );
+			}
+			catch ( Exception e )
+			{
+				failed++;
+				log?.Invoke( $"{shader}: {e.Message}. Run SboxBuild build-shaders before publishing the launcher." );
+			}
+		}
+		return failed;
 	}
 
 	/// <summary>Removes stale <c>.slang_c</c> outputs beside shaders that compile to <c>.shader_c</c>.</summary>

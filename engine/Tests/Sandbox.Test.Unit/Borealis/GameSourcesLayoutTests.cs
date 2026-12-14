@@ -174,7 +174,7 @@ public class GameSourcesLayoutTests
 		Assert.IsNotNull( seen, "the library was told" );
 		Assert.AreNotEqual( before, seen, "laid out again before the library's generation moved" );
 		Assert.AreEqual( "// fog, rewritten", File.ReadAllText( Path.Combine( Path.GetDirectoryName( seen ), "common", "fog.hlsl" ) ) );
-		Assert.IsTrue( Borealis.Source2.Shaders.ShaderLibrary.IsShaderSource( "/shaders/common/fog.hlsl" ) && Borealis.Source2.Shaders.ShaderLibrary.IsShaderSource( "a.FXC" ), "the library takes HLSL includes as shader sources too" );
+		Assert.IsTrue( Borealis.Shaders.ShaderLibrary.IsShaderSource( "/shaders/common/fog.hlsl" ) && Borealis.Shaders.ShaderLibrary.IsShaderSource( "a.FXC" ), "the library takes HLSL includes as shader sources too" );
 	}
 
 	/// <summary>

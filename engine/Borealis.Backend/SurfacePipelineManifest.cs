@@ -220,8 +220,8 @@ internal sealed class SurfacePipelineManifest
 		{
 			var f = text.Split( ',' );
 			if ( f.Length != 4 || !Int( f[0], out var semantic ) || !Int( f[1], out var index ) || !Int( f[2], out var format ) || !Int( f[3], out var offset ) ) return false;
-			if ( !Enum.IsDefined( (Borealis.Source2.Shaders.VertexSemantic)semantic ) || !Enum.IsDefined( (VertexFormat)format ) ) return false;
-			fields.Add( new VertexLayout.Field( (Borealis.Source2.Shaders.VertexSemantic)semantic, index, (VertexFormat)format, offset ) );
+			if ( !Enum.IsDefined( (Borealis.Shaders.VertexSemantic)semantic ) || !Enum.IsDefined( (VertexFormat)format ) ) return false;
+			fields.Add( new VertexLayout.Field( (Borealis.Shaders.VertexSemantic)semantic, index, (VertexFormat)format, offset ) );
 		}
 
 		if ( !ReadConstants( p[9], pass.Pass.Vertex, out var vertexConstants ) || !ReadConstants( p[10], pass.Pass.Pixel, out var pixelConstants ) ) return false;

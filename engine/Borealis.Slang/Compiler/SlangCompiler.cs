@@ -279,6 +279,13 @@ public sealed partial class SlangCompiler
 		set => SlangApi.MaxSessions = Math.Max( value, 1 );
 	}
 
+	/// <summary>Keep one compiler session after its idle timeout. Disable for apps that rarely need new shaders.</summary>
+	public static bool KeepCompilerWarm
+	{
+		get => SlangWorkers.KeepWarm;
+		set => SlangWorkers.KeepWarm = value;
+	}
+
 	/// <summary>Compiles in this process so far, by kind, from the compiler or from its cache, for reports and tests.</summary>
 	public static (int Surfaces, int Stages, int CachedSurfaces, int CachedStages) Counts => (surfaces, stages, cachedSurfaces, cachedStages);
 

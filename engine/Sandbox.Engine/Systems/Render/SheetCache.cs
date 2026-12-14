@@ -1,4 +1,4 @@
-using Borealis.Source2.Materials;
+using Borealis.Content;
 
 namespace Sandbox;
 

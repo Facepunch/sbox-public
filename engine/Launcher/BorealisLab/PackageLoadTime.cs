@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 using Borealis.Backend;
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using GpuDevice = Borealis.Vulkan.Device;
 
 namespace Sandbox.BorealisLab;

@@ -1,7 +1,7 @@
 namespace EngineTests;
 
 /// <summary>
-/// An engine shader that moved into a folder by role (<c>Borealis.Source2.Shaders.ShaderAliases.Moved</c>) is found by its
+/// An engine shader that moved into a folder by role (<c>Borealis.Shaders.ShaderAliases.Moved</c>) is found by its
 /// old path through the engine's API: the same <see cref="Shader"/> and the same material as by its new one.
 /// </summary>
 [TestClass]

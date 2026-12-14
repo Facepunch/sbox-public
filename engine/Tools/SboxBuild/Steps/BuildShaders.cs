@@ -44,7 +44,7 @@ internal class BuildShaders( bool seed = false )
 				return ExitCode.Failure;
 			}
 
-			CompileSlang( shaderCompilerPath, gameDir );
+			if ( !CompileSlang( shaderCompilerPath, gameDir ) ) return ExitCode.Failure;
 			return CheckShaderIncludes.Check( rootDir ) ? ExitCode.Success : ExitCode.Failure;
 		}
 		catch ( Exception ex )
@@ -57,18 +57,26 @@ internal class BuildShaders( bool seed = false )
 	/// <summary>
 	/// Borealis's Slang shaders compiled offline (<c>name.shader_c</c> beside each Slang <c>.shader</c>): every surface and pass module,
 	/// so a fresh build or install runs no Slang in game (docs/reference/borealis-slang-materials.md). Only those whose inputs
-	/// changed compile. A failure only warns: Borealis.Vulkan compiles what's missing in game.
+	/// changed compile. Missing variants fail the build: desktop drawing has no runtime compiler.
 	/// </summary>
-	void CompileSlang( string shaderCompilerPath, string gameDir )
+	bool CompileSlang( string shaderCompilerPath, string gameDir )
 	{
 		BuildDisplay.Status( "Compile Slang shaders" );
+		var recent = new Queue<string>();
 		var success = Utility.RunProcess( shaderCompilerPath, "-slang", gameDir, onDataReceived: ( sender, e ) =>
 		{
 			if ( e.Data == null ) return;
+			recent.Enqueue( e.Data );
+			if ( recent.Count > 100 ) recent.Dequeue();
 			if ( !BuildDisplay.IsActive ) Log.Info( e.Data );
 			if ( e.Data.StartsWith( "Slang offline:", StringComparison.Ordinal ) ) GitHubActions.Note( e.Data );
 		} );
 
-		if ( !success ) Log.Warning( "Some Slang shaders didn't compile offline; Borealis.Vulkan compiles those in game." );
+		if ( !success )
+		{
+			foreach ( var line in recent ) Log.Error( line );
+			Log.Error( "Offline shader compilation failed." );
+		}
+		return success && Utility.RunProcess( shaderCompilerPath, "-verify-drawing", gameDir );
 	}
 }

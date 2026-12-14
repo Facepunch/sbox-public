@@ -1,5 +1,5 @@
 using Borealis.Backend;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.Buffers.Binary;
 using System.IO;
 using System.Text;
@@ -185,9 +185,9 @@ public class EmbeddedSourceTests : GpuTest
 				ShaderVersion = 1,
 			};
 
-			var sets = PassModules.FeatureSets( ShaderFile.LoadOutdated( file ), [Material( "a", 1 ), Material( "b", 0 ), Material( "c", 1 )] );
+			var sets = PassModules.FeatureSets( Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( file ), [Material( "a", 1 ), Material( "b", 0 ), Material( "c", 1 )] );
 			Assert.AreEqual( 2, sets.Count, "each combination once" );
-			var translucent = ShaderFile.LoadOutdated( file ).FeatureIndex( "F_TRANSLUCENT" );
+			var translucent = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( file ).FeatureIndex( "F_TRANSLUCENT" );
 			Assert.AreEqual( 1, sets[0][translucent], "the most used first" );
 
 			var mounted = backend.Passes.CompileMounted( "Test Package", [file], () => [Material( "glass", 1 )] ).GetAwaiter().GetResult();
@@ -222,7 +222,7 @@ public class EmbeddedSourceTests : GpuTest
 			backend.Passes.StandIns = false;
 			Write( folder, Outdated( current, Embedded( File.ReadAllText( Source() ) ) ) );
 
-			var mountedShader = ShaderFile.LoadOutdated( Path.Combine( folder, "shaders", "package_vignette.shader_c" ) );
+			var mountedShader = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( Path.Combine( folder, "shaders", "package_vignette.shader_c" ) );
 			var module = backend.Passes.ModuleOf( mountedShader );
 			var drawn = backend.Shaders.Load( "shaders/package_vignette.shader" );
 			Assert.AreSame( module, backend.Passes.ModuleOf( drawn ), "one module for both reads of the file" );
@@ -299,10 +299,10 @@ public class EmbeddedSourceTests : GpuTest
 			Write( folder, Outdated( current, null ), "package_nosource" );
 			Write( folder, OutdatedBlock( current, Encoding.UTF8.GetBytes( "{ \"Programs\": { \"VFX_PROGRAM_PS\": " ) ), "package_damaged" );
 
-			var missing = ShaderFile.LoadOutdated( Path.Combine( folder, "shaders", "package_nosource.shader_c" ) );
+			var missing = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( Path.Combine( folder, "shaders", "package_nosource.shader_c" ) );
 			Assert.IsNull( missing.EmbeddedSource );
 			Assert.IsNull( missing.EmbeddedSourceProblem, "no block: nothing wrong with the file" );
-			var damaged = ShaderFile.LoadOutdated( Path.Combine( folder, "shaders", "package_damaged.shader_c" ) );
+			var damaged = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( Path.Combine( folder, "shaders", "package_damaged.shader_c" ) );
 			Assert.IsNull( damaged.EmbeddedSource );
 			StringAssert.Contains( damaged.EmbeddedSourceProblem, "damaged" );
 
@@ -467,7 +467,7 @@ public class EmbeddedSourceTests : GpuTest
 				ShaderVersion = 1,
 			};
 
-			var shader = ShaderFile.LoadOutdated( Path.Combine( folder, "shaders", "package_vignette.shader_c" ) );
+			var shader = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( Path.Combine( folder, "shaders", "package_vignette.shader_c" ) );
 			var features = new int[shader.Features.StaticCombos.Length];
 			features[shader.FeatureIndex( "F_TRANSLUCENT" )] = 1;
 			PassModules.MaxMountStages = PassModules.MountStages( backend.Passes.ModuleOf( shader ), shader, true, features ).Count( s => s.Rank == 0 );
@@ -527,7 +527,7 @@ public class EmbeddedSourceTests : GpuTest
 	public void EmbeddedSourceConvertsAsItsShaderDoes()
 	{
 		var text = File.ReadAllText( Source( Rock ) );
-		var compiled = ShaderFile.Read( ShaderFileTests.Files.Read( Rock ), Rock );
+		var compiled = Borealis.Source2.Shaders.Source2ShaderReader.Read( ShaderFileTests.Files.Read( Rock ), Rock );
 		var features = (compiled.Features?.StaticCombos ?? []).Select( c => (c.Name, c.Min, c.Max) );
 
 		var direct = Borealis.Slang.ShaderConverter.Convert( text, "surface_test_rock" );
@@ -816,7 +816,7 @@ public class EmbeddedSourceTests : GpuTest
 			ShaderFile shader;
 			try
 			{
-				shader = ShaderFile.LoadOutdated( path );
+				shader = Borealis.Source2.Shaders.Source2ShaderReader.LoadOutdated( path );
 			}
 			catch ( Exception e ) when ( e is InvalidDataException or IOException )
 			{
@@ -832,7 +832,7 @@ public class EmbeddedSourceTests : GpuTest
 			}
 
 			var copy = Path.Combine( upgraded, name );
-			var classicFile = File.Exists( copy ) ? ShaderFile.Load( copy ) : null;
+			var classicFile = File.Exists( copy ) ? Borealis.Source2.Shaders.Source2ShaderReader.Load( copy ) : null;
 			var differences = new List<string>();
 			var failed = false;
 			var timer = System.Diagnostics.Stopwatch.StartNew();
@@ -924,7 +924,7 @@ public class EmbeddedSourceTests : GpuTest
 				ShaderVariant classic;
 				try
 				{
-					classic = backend.Shaders.Variant( ShaderFile.Read( current, "current" ), shader.Modes[0].Name, features );
+					classic = backend.Shaders.Variant( Borealis.Source2.Shaders.Source2ShaderReader.Read( current, "current" ), shader.Modes[0].Name, features );
 				}
 				finally
 				{
@@ -980,7 +980,7 @@ public class EmbeddedSourceTests : GpuTest
 		backend.SlangPasses = false;
 		try
 		{
-			return backend.Shaders.Variant( ShaderFile.Read( current, "current" ), "Default", [] );
+			return backend.Shaders.Variant( Borealis.Source2.Shaders.Source2ShaderReader.Read( current, "current" ), "Default", [] );
 		}
 		finally
 		{

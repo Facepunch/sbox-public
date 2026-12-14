@@ -1,6 +1,6 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 
 namespace Borealis.Backend;
 
@@ -246,7 +246,7 @@ internal sealed partial class BackendContext
 		var multisampled = resource.Dimension == SpirvImageDimension.Texture2DMS;
 		if ( texture is { IsValid: true } && (texture.Dimension != expected || (texture.Samples > 1) != multisampled) )
 		{
-			BindingChecks.WrongShape( resource.Name, expected, multisampled, texture );
+			BindingChecks.WrongShape( resource.Name, expected, multisampled, texture.Name, texture.Dimension, texture.Samples );
 			return defaults.For( resource );
 		}
 
@@ -298,9 +298,9 @@ internal sealed partial class BackendContext
 		var noColor = stripPixelShader || r.Color is null;
 		var depthOnly = StripsPixelShader( m, variant, noColor, stripPixelShader, LookupCombo( OpaqueFadeCombo ) is > 0 );
 		var geometry = GeometryFor( source, draw );
-		var key = new MaterialObjectCache.Key( m, variant, geometry.Layout, noColor ? Format.Unknown : color, depth, (r.Color ?? r.Depth).Samples, depthOnly, geometry.UncompressedTangentFrame, Normals: !noColor && r.Normals is not null, Tools: noColor ? ToolsPass.None : ToolsViewStage.ReadyPass( device.Shaders, ToolsPass ), Stencil: stencil, Waits: waitsForPipelines );
+		var key = new MaterialObjectCache.Key( m, variant, geometry.Layout, noColor ? Format.Unknown : color, depth, (r.Color ?? r.Depth).Samples, depthOnly, geometry.UncompressedTangentFrame, Normals: !noColor && r.Normals is not null, Tools: noColor ? 0 : (int)ToolsViewStage.ReadyPass( device.Shaders, ToolsPass ), Stencil: (int)stencil, Waits: waitsForPipelines );
 
-		var materialObject = lastObject is not null && key.Same( lastKey ) && !lastObject.Stale ? lastObject : cache.Get( key, immediate: false, (device, geometry.Layout, key), static ( s, layout ) => s.device.Pipeline( s.key.Variant, s.Layout, s.key.Color, s.key.Depth, s.key.Samples, s.key.DepthOnly, layout.Sets, normals: s.key.Normals, tools: s.key.Tools, stencil: s.key.Stencil, waits: s.key.Waits ) );
+		var materialObject = lastObject is not null && key.Same( lastKey ) && !lastObject.Stale ? lastObject : cache.Get( key, immediate: false, (device, geometry.Layout, key), static ( s, layout ) => s.device.Pipeline( s.key.Variant, s.Layout, s.key.Color, s.key.Depth, s.key.Samples, s.key.DepthOnly, layout.Sets, normals: s.key.Normals, tools: (ToolsPass)s.key.Tools, stencil: (OverlayStencil)s.key.Stencil, waits: s.key.Waits ) );
 		(lastKey, lastObject) = (key, materialObject);
 
 		// While a package material's pipeline (and its generic fallback) are still compiling on the builders, draw the

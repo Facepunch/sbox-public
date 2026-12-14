@@ -1,6 +1,6 @@
 using Borealis.Gpu;
 using Borealis.Vulkan;
-using Borealis.Source2.Shaders;
+using Borealis.Shaders;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -141,8 +141,8 @@ public sealed partial class BackendDevice
 
 	Task startupPipelines;
 
-	/// <summary>Warm the menu's first-frame pipelines and prepare engine shader stand-ins once per device.</summary>
-	public void QueueStartupPipelines()
+	/// <summary>Warm first-frame pipelines and prepare engine shader stand-ins once per device. Panel apps only need UI shaders.</summary>
+	public void QueueStartupPipelines( bool uiOnly = false )
 	{
 		if ( !QueuesLoadPipelines || startupPipelines is not null ) return;
 		var library = Shaders;
@@ -159,6 +159,7 @@ public sealed partial class BackendDevice
 
 			foreach ( var path in standInShaders )
 			{
+				if ( uiOnly && !path.StartsWith( "shaders/ui/", StringComparison.Ordinal ) ) continue;
 				if ( stopLoadPipelines || library.Load( path ) is not { } shader ) continue;
 				try
 				{
@@ -187,7 +188,7 @@ public sealed partial class BackendDevice
 							using ( PassModules.WaitHere() ) own = library.Variant( shader, mode.Name, [], name => Combo( combos, name ), static _ => null, false, out _ );
 							if ( own?.Vertex?.Bytecode is null || own.Mesh is not null ) continue;
 							var sets = useMaterialObjects ? objects.LayoutOf( own, immediate: true ).Sets : null;
-							var info = ShaderDrawer.GraphicsInfo( own, Format.RGBA8Unorm, Format.Unknown, 1, null, PrimitiveTopology.TriangleList, sets, false, OverlayStencil.None );
+							var info = ShaderDrawer.GraphicsInfo( own, Format.RGBA8Unorm, Format.Unknown, 1, null, PrimitiveTopology.TriangleList, sets, false, 0 );
 							gpu.WarmGraphicsPipeline( info );
 						}
 					}
@@ -269,7 +270,7 @@ public sealed partial class BackendDevice
 				}
 				if ( !pending )
 				{
-					var info = ShaderDrawer.GraphicsInfo( variant, color, Format.Unknown, 1, layout, PrimitiveTopology.TriangleList, objects.LayoutOf( variant, immediate: true ).Sets, false, OverlayStencil.None );
+					var info = ShaderDrawer.GraphicsInfo( variant, color, Format.Unknown, 1, layout, PrimitiveTopology.TriangleList, objects.LayoutOf( variant, immediate: true ).Sets, false, 0 );
 					gpu.WarmGraphicsPipeline( info );
 					return;
 				}
