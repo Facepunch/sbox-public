@@ -116,6 +116,7 @@ internal static partial class Api
 				var data = new Dictionary<string, object>();
 				data.Add( "gameversion", gameVersion );
 				if ( gameWorkshopId != 0 ) data.Add( "gameId", gameWorkshopId );
+				else if ( game == "facepunch.sandbox" ) data.Add( "game", game );
 				if ( mapWorkshopId != 0 ) data.Add( "mapId", mapWorkshopId );
 				data.Add( "addonIds", addonWorkshopIds );
 				data.Add( "st", SessionSeconds.FloorToInt() );

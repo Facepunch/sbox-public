@@ -13,18 +13,17 @@ internal static partial class Api
 		/// <summary>
 		/// What asked for the game. <see cref="Kind"/> is the broad route (menu, friend, invite, party,
 		/// quickplay, server, web, console, reload, game, benchmark, local); the rest is filled in
-		/// when the menu knows which tile was used.
+		/// when the menu knows how the game was selected.
 		/// </summary>
-		public sealed record Origin( string Kind, string Ident = null, string Surface = null, string Shelf = null, int Position = -1, string List = null, string Via = null, string Referrer = null )
+		public sealed record Origin( string Kind, string Ident = null, string Surface = null, string Via = null, string Referrer = null )
 		{
+			internal string Source => Surface ?? Kind;
+
 			public Dictionary<string, object> ToData()
 			{
 				var d = new Dictionary<string, object> { ["kind"] = Kind };
 				if ( Ident is not null ) d["ident"] = Ident;
 				if ( Surface is not null ) d["surface"] = Surface;
-				if ( Shelf is not null ) d["shelf"] = Shelf;
-				if ( Position >= 0 ) d["pos"] = Position;
-				if ( List is not null ) d["list"] = List;
 				if ( Via is not null ) d["via"] = Via;
 				if ( (Kind == "web" || Surface == "web") && NormalizeWebReferrer( Referrer ) is { } host ) d["referrer"] = host;
 				return d;
@@ -68,24 +67,72 @@ internal static partial class Api
 
 		static FastTimer runTimer;
 		static int runLoads;
-		static int runGames;
-		static float? runFirstGame;
+		static readonly GameplayRun run = new();
+		static bool reportingRun;
+		static Origin gameplayOrigin;
 
-		internal static void RunStarted() => runTimer = FastTimer.StartNew();
+		internal static void RunStarted()
+		{
+			runTimer = FastTimer.StartNew();
+			runLoads = 0;
+			reportingRun = false;
+			gameplayOrigin = null;
+			run.Reset();
+		}
 
-		/// <summary>
-		/// Once, on the way out: how long s&amp;box was open and whether a game was ever played. A run
-		/// with no game is someone who opened the menu and left. Lost if the process dies.
-		/// </summary>
+		// Login may refresh more than once. Wait for the account's analytics preference.
+		internal static void ReportRunStart()
+		{
+			if ( reportingRun || Application.IsEditor || Application.IsDedicatedServer || Application.IsHeadless ||
+				!Application.IsRetail || Application.IsStandalone || !AccountInformation.UseAnalytics ) return;
+
+			reportingRun = true;
+			RunEvent( "app.start" ).Submit();
+		}
+
+		static Events.EventRecord RunEvent( string name )
+		{
+			var e = new Events.EventRecord( name );
+			e.SetValue( "schema", 2 );
+			e.SetValue( "run", LaunchGuid );
+			e.SetValue( "s", (int)runTimer.ElapsedSeconds );
+			return e;
+		}
+
+		// Main thread. A package can leave its menu scene without starting another load.
+		internal static void GameplayChanged( string ident )
+		{
+			if ( !reportingRun ) return;
+			if ( !run.Change( ident, runTimer.ElapsedSeconds ) ) return;
+
+			var e = RunEvent( "app.play" );
+			e.SetValue( "ident", run.FirstGame );
+			var origin = gameplayOrigin;
+			if ( origin is not null && (origin.Ident is null || SameGame( origin.Ident, ident )) )
+			{
+				e.SetValue( "source", origin.Source );
+			}
+			e.Submit();
+		}
+
+		internal static void CheckPlaytime()
+		{
+			if ( reportingRun && run.ReachedFiveMinutes( runTimer.ElapsedSeconds ) )
+				RunEvent( "app.play5m" ).Submit();
+		}
+
 		internal static void ReportRun()
 		{
-			if ( Application.IsEditor || Application.IsDedicatedServer || Application.IsHeadless ) return;
+			if ( !reportingRun ) return;
+			GameplayChanged( null );
+			CheckPlaytime();
+			reportingRun = false;
 
-			var e = new Events.EventRecord( "app.run" );
-			e.SetValue( "s", (int)runTimer.ElapsedSeconds );
+			var e = RunEvent( "app.run" );
 			e.SetValue( "loads", runLoads );
-			e.SetValue( "games", runGames );
-			if ( runFirstGame is { } first ) e.SetValue( "first_game_s", (int)first );
+			e.SetValue( "games", run.GameCount );
+			e.SetValue( "play_s", (int)run.PlaySeconds );
+			if ( run.FirstGameAt is { } first ) e.SetValue( "first_game_s", (int)first );
 			e.Submit();
 		}
 
@@ -123,7 +170,7 @@ internal static partial class Api
 		/// <summary>
 		/// A game package started loading. <paramref name="remote"/> is a join to someone else's server.
 		/// </summary>
-		public static Load LoadBegin( string ident, bool remote )
+		public static Load LoadBegin( string ident, bool remote, bool menu = false )
 		{
 			lock ( loadLock )
 			{
@@ -147,9 +194,9 @@ internal static partial class Api
 
 				request = null;
 
-				runLoads++;
+				if ( !menu ) runLoads++;
 				LoadProgress.Begin();
-				CurrentLoad = new Load( ident, remote, origin, waited );
+				CurrentLoad = new Load( ident, remote, origin, waited ) { Menu = menu };
 				return CurrentLoad;
 			}
 		}
@@ -206,9 +253,7 @@ internal static partial class Api
 		{
 			lock ( loadLock )
 			{
-				runGames++;
-				runFirstGame ??= (float)runTimer.ElapsedSeconds;
-
+				gameplayOrigin = load.Origin;
 				completedLoad = data;
 				completedOrigin = load.Origin;
 
@@ -234,6 +279,7 @@ internal static partial class Api
 			public string Ident { get; }
 			public bool Remote { get; }
 			public Origin Origin { get; }
+			internal bool Menu { get; init; }
 			public bool Ended { get; private set; }
 
 			readonly float _waited;
@@ -293,9 +339,26 @@ internal static partial class Api
 
 				CloseStage();
 
+				// Loading a front end is navigation. It has no gameplay load or heartbeat.
+				if ( Menu )
+				{
+					if ( outcome == "success" ) LoadProgress.Complete();
+					lock ( loadLock )
+					{
+						if ( ReferenceEquals( CurrentLoad, this ) )
+						{
+							gameplayOrigin = outcome == "success" ? Origin : null;
+							CurrentLoad = null;
+						}
+					}
+					return;
+				}
+
 				var data = new Dictionary<string, object>
 				{
 					["ident"] = Ident,
+					["schema"] = 2,
+					["run"] = LaunchGuid,
 					["mode"] = Remote ? "join" : "host",
 					["outcome"] = outcome,
 					["stage"] = _stage,

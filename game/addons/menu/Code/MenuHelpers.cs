@@ -50,22 +50,16 @@ public static class MenuHelpers
 	/// General-purpose method to play a game package. Handles quickplay, dedicated servers,
 	/// create-game modal, VR-only checks, default map fetching, and direct launch.
 	/// <para>
-	/// Reports the play to <see cref="Discovery"/> when it's given the button that was pressed
-	/// (<paramref name="via"/>, and the tile it was on, <paramref name="source"/>) - as it goes, or for a
-	/// game with something to set up first, once that's started (see GameModal.StartSetup). Not when
-	/// the button's pressed and the setup's only opened: backed out of, it was never played.
-	/// </para>
-	/// <para>
 	/// A game with something to set up first is set up in the game setup modal - or by
 	/// <paramref name="openSetup"/>, where that's somewhere else (the platform menu's own page).
 	/// </para>
 	/// </summary>
-	public static void PlayGame( Package package, string map = null, string via = null, Panel source = null, bool fitChecked = false, Action<Package> openSetup = null )
+	public static void PlayGame( Package package, string map = null, bool fitChecked = false, Action<Package> openSetup = null )
 	{
-		_ = MenuUtility.RunGameLaunch( token => PlayGameAsync( package, map, via, source, fitChecked, openSetup, token ) );
+		_ = MenuUtility.RunGameLaunch( token => PlayGameAsync( package, map, fitChecked, openSetup, token ) );
 	}
 
-	static async Task PlayGameAsync( Package package, string map, string via, Panel source, bool fitChecked, Action<Package> openSetup, CancellationToken token )
+	static async Task PlayGameAsync( Package package, string map, bool fitChecked, Action<Package> openSetup, CancellationToken token )
 	{
 		// List results (hover cards, shelves) come without the package's meta - LaunchMode, MaxPlayers - so get the
 		// full package before deciding how to launch it
@@ -79,7 +73,7 @@ public static class MenuHelpers
 			var id = MenuUtility.KnownWorkshopId( package );
 			var page = id == 0 ? null : await new Storage.Query { FileIds = [id] }.Run( token );
 			var workshop = page?.Items.FirstOrDefault();
-			if ( !ConfirmPartyFit( package, () => PlayGame( package, map, via, source, fitChecked: true, openSetup ), workshop ) )
+			if ( !ConfirmPartyFit( package, () => PlayGame( package, map, fitChecked: true, openSetup ), workshop ) )
 				return;
 		}
 
@@ -92,13 +86,9 @@ public static class MenuHelpers
 		// QuickPlay: try to join an existing lobby first - not for a game played on your own, whatever its launch mode
 		if ( package.Info.IsQuickPlay && !IsSingleplayer( package ) )
 		{
-			// A lobby search is a go at playing it, whether it finds one or makes its own after
-			ReportPlay( package, via, source );
-			via = null;
-
 			await PrepareForLoad( "#menu.games.finding_game", "#menu.games.please_wait_while_we_find_a_game_for_you_to_join", token );
 
-			if ( await MenuUtility.TryJoinLobby( package.FullIdent, token ) )
+			if ( await MenuUtility.TryJoinLobby( package.FullIdent, token, PlatformMenu.SelectionSource ) )
 				return;
 
 			Log.Info( $"Couldn't join a lobby - making a game" );
@@ -124,7 +114,7 @@ public static class MenuHelpers
 			return;
 
 		// Direct launch
-		ReportPlay( package, via, source );
+		Discovery.Launching( package, "play", PlatformMenu.SelectionSource );
 
 		await PrepareForLoad( token: token );
 
@@ -145,6 +135,7 @@ public static class MenuHelpers
 		// Room for the whole party, whoever's in it by now - as far as the game goes
 		var serverSlots = GameSetup.ClampServerSlots( package, Math.Max( settings.MaxPlayers, MenuProject.PlayerModes.PartySize ) );
 
+		Discovery.Launching( package, "setup", PlatformMenu.SelectionSource );
 		LaunchArguments.MaxPlayers = serverSlots;
 
 		if ( !string.IsNullOrEmpty( settings.ServerName ) ) LaunchArguments.ServerName = settings.ServerName;
@@ -185,12 +176,6 @@ public static class MenuHelpers
 		} );
 
 		return false;
-	}
-
-	static void ReportPlay( Package package, string via, Panel source )
-	{
-		if ( via is not null )
-			Discovery.Launching( package, via, source );
 	}
 
 	/// <summary>

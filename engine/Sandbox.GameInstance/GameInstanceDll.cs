@@ -694,7 +694,7 @@ internal partial class GameInstanceDll : Engine.IGameInstanceDll
 		// The previous load hid the loading screen on its way out, it's ours now
 		LoadingScreen.IsVisible = true;
 
-		var launch = Api.Activity.LoadBegin( ident, flags.Contains( GameLoadingFlags.Remote ) );
+		var launch = Api.Activity.LoadBegin( ident, flags.Contains( GameLoadingFlags.Remote ), flags.Contains( GameLoadingFlags.Menu ) );
 
 		try
 		{

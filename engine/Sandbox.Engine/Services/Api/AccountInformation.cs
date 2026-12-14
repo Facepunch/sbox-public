@@ -110,6 +110,7 @@ internal class AccountInformation
 		Score = login.Player?.Score ?? 0;
 		FirstSeen = login.FirstSeen;
 		UseAnalytics = login.UseAnalytics;
+		Api.Activity.ReportRunStart();
 
 		if ( !string.IsNullOrWhiteSpace( login.AvatarJson ) )
 		{

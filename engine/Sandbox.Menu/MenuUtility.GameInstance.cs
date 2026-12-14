@@ -167,7 +167,7 @@ public static partial class MenuUtility
 	/// <summary>
 	/// Search for a lobby and join it for a cancellable menu launch.
 	/// </summary>
-	public static async Task<bool> TryJoinLobby( string ident, CancellationToken token )
+	public static async Task<bool> TryJoinLobby( string ident, CancellationToken token, string source = null )
 	{
 		if ( _isJoiningLobby )
 			return false;
@@ -183,8 +183,10 @@ public static partial class MenuUtility
 		report.StartTimer( "ms" );
 		var tried = 0;
 		int? joinedMembers = null;
-		Api.Activity.GameRequested( new( "quickplay", ident ), replace: false );
-		var activity = Api.Activity.PendingRequest;
+		// A miss can still launch locally or open setup. Keep the click until a lobby accepts us.
+		var context = Discovery.ContextFor( ident );
+		var activity = Discovery.OriginFor( context, ident, "quickplay", "quickplay", source );
+		Api.Activity.GameRequested( activity, replace: false );
 
 		try
 		{
@@ -233,14 +235,13 @@ public static partial class MenuUtility
 
 			return false;
 		}
-		catch
-		{
-			Api.Activity.CancelRequest( activity );
-			throw;
-		}
 		finally
 		{
 			_isJoiningLobby = false;
+			if ( joinedMembers is null )
+				Api.Activity.CancelRequest( activity );
+			else if ( context is not null && ReferenceEquals( context, Discovery.ContextFor( ident ) ) )
+				Discovery.Shutdown();
 
 			report.FinishTimer( "ms" );
 			report.SetValue( "tried", tried );
