@@ -1,5 +1,6 @@
 using Sandbox.ModelDoc.Document;
 using Sandbox.UI;
+using Sandbox.UI.Construct;
 
 namespace Editor.ModelDoc;
 
@@ -8,6 +9,9 @@ internal sealed partial class ModelDocPreview : Panel
 	private readonly ModelDocPresenter _presenter;
 	public ModelDocNameSources NameSources { get; } = new();
 	private readonly ModelDocSceneView _view;
+	private readonly Panel _previewActivity;
+	private RealTimeUntil _activityDelay;
+	private bool _updatingPreview;
 	private readonly Gizmo.Instance _gizmo = new();
 	private readonly SceneCamera _gizmoCamera = new( "ModelDoc Preview" );
 
@@ -31,12 +35,16 @@ internal sealed partial class ModelDocPreview : Panel
 	private bool _leftDown;
 	private bool _rightDown;
 	private bool _orbiting;
+	private bool Flying => _rightDown && !_zooming && !_rotatingModel;
+	private Vector3? _flyTarget;
+	private Vector3 _flyVelocity;
 	private bool _zooming;
 	private bool _panning;
 	private bool _rotatingModel;
+	internal Action BackgroundClicked { get; set; }
 	private float _dragDistance;
 	private bool _needsFrame;
-	private int _fitFrames;
+	private string _selectedBone;
 	private readonly HashSet<string> _heldKeys = [];
 
 	public Model PreviewModel => _model;
@@ -54,6 +62,10 @@ internal sealed partial class ModelDocPreview : Panel
 		_view = AddChild( new ModelDocSceneView( this ) );
 		_view.RenderScene = _scene;
 		EditorUtility.ConfigureScenePreview( _view, _gizmo );
+
+		_previewActivity = Add.Panel( "preview-activity" );
+		_previewActivity.Add.Icon( "sync" );
+		_previewActivity.Add.Label( "Updating preview…" );
 
 		EnsureTonemapping();
 		ApplyDebugMode();
@@ -104,6 +116,7 @@ internal sealed partial class ModelDocPreview : Panel
 
 			_modelObject = new GameObject( true, "model" );
 			_renderer = _modelObject.AddComponent<SkinnedModelRenderer>();
+			_renderer.Model = null;
 			_renderer.UseAnimGraph = false;
 		}
 
@@ -112,13 +125,19 @@ internal sealed partial class ModelDocPreview : Panel
 		SkyVisible = View.ShowSky;
 	}
 
-	public void SetModel( Model model )
+	public void SetModel( Model model ) => SetModel( model, false );
+
+	internal void SetModel( Model model, bool preserveView )
 	{
 		if ( _model == model && _renderer.IsValid() )
 			return;
 
+		var frame = !preserveView || !HasModel;
+		var lod = _lods?.Value;
 		SimulatePhysics = false;
+		_previewedMaterialGroup = null;
 		ForgetSourceCaches();
+		_selectedBone = null;
 		_model = model;
 		NameSources.SetModel( model );
 
@@ -137,7 +156,12 @@ internal sealed partial class ModelDocPreview : Panel
 		RebuildMaterialGroups();
 		RebuildLods();
 		RebuildMergedModels();
-		_needsFrame = true;
+		if ( preserveView && int.TryParse( lod?.ToString(), out var level ) && level >= 0 && level < EditorUtility.GetLodCount( model ) )
+		{
+			_lods.Value = lod;
+			EditorUtility.SetLodOverride( PreviewSceneModel, level );
+		}
+		_needsFrame = frame;
 	}
 
 	public const string DefaultSkyMaterial = "materials/skybox/skybox_day_01.vmat";
@@ -208,16 +232,44 @@ internal sealed partial class ModelDocPreview : Panel
 
 	public void FrameModel()
 	{
-		if ( _model is null || _model.IsError )
+		if ( !HasModel )
 			return;
 
-		var bounds = _model.RenderBounds;
-		_origin = bounds.Center;
+		var size = _view.Box.RectInner.Size;
+		if ( size.x <= 0 || size.y <= 0 )
+		{
+			_needsFrame = true;
+			return;
+		}
 
-		var radius = MathF.Max( bounds.Size.Length * 0.5f, 1.0f );
-		var fov = MathX.DegreeToRadian( _camera.IsValid() ? _camera.FieldOfView : 35.0f );
-		_distance = Math.Max( 8, radius / MathF.Tan( fov * 0.5f ) * 1.1f );
-		_fitFrames = 8;
+		// Fit in camera space in one pass. Projecting through the previous frame's camera
+		// made the result depend on the zoom before Frame Model was pressed.
+		var rotation = new Angles( _angles.y, -_angles.x, 0 ).ToRotation();
+		var points = new List<Vector3>();
+		foreach ( var corner in _model.RenderBounds.Corners )
+			points.Add( _modelObject.WorldTransform.PointToWorld( corner ) );
+
+		if ( ShowSkeleton && PreviewSceneModel is { } sceneModel )
+		{
+			foreach ( var bone in _model.Bones.AllBones )
+				points.Add( sceneModel.GetBoneWorldTransform( bone.Index ).Position );
+		}
+
+		var bounds = new BBox( points[0], points[0] );
+		foreach ( var point in points )
+			bounds = bounds.AddPoint( point );
+
+		ClearFlight();
+		_origin = bounds.Center;
+		var halfWidth = MathF.Tan( MathX.DegreeToRadian( _camera.FieldOfView ) * 0.5f ) * 0.85f;
+		var halfHeight = halfWidth * size.y / size.x;
+		_distance = 8;
+		foreach ( var point in points )
+		{
+			var local = rotation.Inverse * (point - _origin);
+			var depth = MathF.Max( MathF.Abs( local.y ) / halfWidth, MathF.Abs( local.z ) / halfHeight );
+			_distance = MathF.Max( _distance, MathF.Max( depth, _camera.ZNear ) - local.x );
+		}
 	}
 
 	public void PreviewMaterialGroup( ModelDocNode node )
@@ -257,9 +309,17 @@ internal sealed partial class ModelDocPreview : Panel
 		}
 	}
 
+	internal void SetPreviewUpdating( bool updating )
+	{
+		if ( updating && !_updatingPreview )
+			_activityDelay = 0.3f;
+		_updatingPreview = updating;
+	}
+
 	public override void Tick()
 	{
 		base.Tick();
+		_previewActivity.SetClass( "visible", _updatingPreview && _activityDelay );
 		SyncToolbar();
 
 		if ( !_scene.IsValid() || !_camera.IsValid() || !_view.IsValid() )
@@ -287,14 +347,11 @@ internal sealed partial class ModelDocPreview : Panel
 
 	private void OnViewFrame()
 	{
-		if ( _needsFrame && _model is not null && _model.RenderBounds.Size.Length > 1 )
+		if ( _needsFrame && HasModel )
 		{
 			FrameModel();
 			_needsFrame = false;
 		}
-
-		if ( _fitFrames > 0 )
-			FitToView();
 
 		UpdateCameraLock();
 		EnsureSimulatedBodies();
@@ -302,6 +359,13 @@ internal sealed partial class ModelDocPreview : Panel
 		UpdateCameraInput();
 		DrawViewHelpers();
 		DrawSelectedNodeHelper();
+
+		if ( Gizmo.WasLeftMouseReleased && Gizmo.HasMouseFocus && !Gizmo.Pressed.Any && !Gizmo.HasHovered && _dragDistance < 3 && !IsPicking )
+		{
+			_selectedBone = null;
+			BackgroundClicked?.Invoke();
+		}
+
 		DrawHud();
 
 		TickScene( RealTime.Delta );
@@ -325,7 +389,7 @@ internal sealed partial class ModelDocPreview : Panel
 		_gizmo.Input.Camera = _gizmoCamera;
 		_gizmo.Input.CursorPosition = cursor;
 		_gizmo.Input.CursorRay = _gizmoCamera.GetRay( cursor, size );
-		_gizmo.Input.IsHovered = hovered && !_orbiting && !_panning && !_zooming && !_rotatingModel && _grabBody is null;
+		_gizmo.Input.IsHovered = hovered && !Flying && !_orbiting && !_panning && !_zooming && !_rotatingModel && _grabBody is null;
 		_gizmo.Input.LeftMouse = _leftDown && !_orbiting && _grabBody is null;
 		_gizmo.Input.RightMouse = _rightDown;
 		_gizmo.Input.Modifiers = _modifiers;
@@ -348,40 +412,10 @@ internal sealed partial class ModelDocPreview : Panel
 
 	private Ray GetCursorRay() => _gizmoCamera.GetRay( _view.MousePosition, _view.Box.RectInner.Size );
 
-	private void FitToView()
-	{
-		_fitFrames--;
-		if ( _model is null || _model.IsError || !_camera.IsValid() )
-			return;
-
-		var bounds = _model.RenderBounds;
-		var mins = new Vector2( float.MaxValue );
-		var maxs = new Vector2( float.MinValue );
-
-		foreach ( var corner in bounds.Corners )
-		{
-			var point = _camera.PointToScreenNormal( corner );
-			mins = Vector2.Min( mins, point );
-			maxs = Vector2.Max( maxs, point );
-		}
-
-		var extent = MathF.Max( maxs.x - mins.x, maxs.y - mins.y );
-		if ( extent <= 0.001f )
-			return;
-
-		const float target = 0.85f;
-		if ( MathF.Abs( extent - target ) < 0.02f )
-		{
-			_fitFrames = 0;
-			return;
-		}
-
-		_distance = (_distance * extent / target).Clamp( 8, 10000 );
-	}
-
 	internal void CancelViewInput()
 	{
 		EditorUtility.CancelGizmoPointerInput( _gizmo );
+		ClearFlight();
 		_leftDown = _rightDown = false;
 		_orbiting = _zooming = _panning = _rotatingModel = false;
 		_mouseDelta = 0;
@@ -415,15 +449,19 @@ internal sealed partial class ModelDocPreview : Panel
 				QueueGizmoPointerEvent( e, true );
 		}
 
-		_orbiting |= (right && !alt && !ctrl) || (left && alt);
+		_orbiting |= left && alt;
 		_zooming |= right && alt;
 		_rotatingModel |= right && ctrl;
 		_panning |= e.MouseButton == MouseButtons.Middle;
 		_dragDistance = 0;
 		_mouseDelta = 0;
 
-		if ( _orbiting || _zooming || _panning || _rotatingModel )
+		if ( Flying || _orbiting || _zooming || _panning || _rotatingModel )
+		{
+			if ( !Flying )
+				ClearFlight();
 			_view.SetMouseCapture( true );
+		}
 	}
 
 	internal void OnViewMouseUp( MousePanelEvent e )
@@ -436,7 +474,7 @@ internal sealed partial class ModelDocPreview : Panel
 				QueueGizmoPointerEvent( e, false );
 
 			_leftDown = false;
-			_orbiting &= _rightDown;
+			_orbiting = false;
 		}
 
 		if ( e.MouseButton == MouseButtons.Right )
@@ -444,7 +482,7 @@ internal sealed partial class ModelDocPreview : Panel
 			_rightDown = false;
 
 			// A right click that never turned into a drag opens the viewport menu
-			var click = _dragDistance < 3 && !_rotatingModel;
+			var click = _dragDistance < 3 && !_rotatingModel && !_zooming;
 
 			_orbiting = false;
 			_zooming = false;
@@ -457,7 +495,7 @@ internal sealed partial class ModelDocPreview : Panel
 		if ( e.MouseButton == MouseButtons.Middle )
 			_panning = false;
 
-		if ( !_orbiting && !_zooming && !_panning && !_rotatingModel )
+		if ( !Flying && !_orbiting && !_zooming && !_panning && !_rotatingModel )
 		{
 			_view.SetMouseCapture( false );
 			_heldKeys.Clear();
@@ -470,7 +508,19 @@ internal sealed partial class ModelDocPreview : Panel
 		_dragDistance += e.MouseDelta.Length;
 	}
 
-	internal void OnViewMouseWheel( Vector2 value ) => Zoom( value.y * 12 );
+	internal void OnViewMouseWheel( Vector2 value )
+	{
+		if ( Flying )
+		{
+			_dragDistance = 3;
+			SceneEditorExtensions.AdjustCameraSpeed( -value.y );
+			_presenter.ReportStatus( $"Camera speed: {EditorPreferences.CameraSpeed:0.##}" );
+			return;
+		}
+
+		ClearFlight();
+		_distance = (_distance + value.y * 24).Clamp( 1, 10000 );
+	}
 
 	public override void OnButtonEvent( ButtonEvent e )
 	{
@@ -500,16 +550,21 @@ internal sealed partial class ModelDocPreview : Panel
 
 	private bool HandleViewKey( ButtonEvent e )
 	{
-		var flying = _orbiting && _rightDown;
-
-		if ( flying && e.Button is "w" or "a" or "s" or "d" or "q" or "e" or "lshift" or "rshift" )
+		if ( Flying && e.Button is "w" or "a" or "s" or "d" or "q" or "e" )
 		{
+			_dragDistance = 3;
 			_heldKeys.Add( e.Button );
 			return true;
 		}
 
 		if ( e.HasCtrl )
 		{
+			if ( e.Button == "c" && _selectedBone is not null && ShowSkeleton )
+			{
+				CopyBoneName();
+				return true;
+			}
+
 			if ( e.Button != "g" )
 				return false;
 
@@ -527,6 +582,7 @@ internal sealed partial class ModelDocPreview : Panel
 				settings.GlobalSpace = !settings.GlobalSpace;
 				return true;
 
+			case "escape" when _selectedBone is not null: _selectedBone = null; return true;
 			case "q": EditMode = "none"; return true;
 			case "w": EditMode = "position"; return true;
 			case "e": EditMode = "rotation"; return true;
@@ -554,48 +610,60 @@ internal sealed partial class ModelDocPreview : Panel
 		}
 		else if ( _orbiting )
 		{
-			_angles.x = (_angles.x + delta.x * 0.2f).NormalizeDegrees();
-			_angles.y = (_angles.y + delta.y * 0.2f).Clamp( -89, 89 );
+			_gizmo.OrbitCameraAroundPivot( _camera, delta * 0.1f, ref _distance );
+			var angles = _camera.WorldRotation.Angles();
+			_angles = new Vector2( -angles.yaw, angles.pitch );
 		}
 		else if ( _zooming )
 		{
-			Zoom( delta.y );
+			var zoom = (delta.x + delta.y) * 0.1f * EditorPreferences.OrbitZoomSpeed;
+			_distance = (_distance + (EditorPreferences.InvertOrbitZoom ? -zoom : zoom)).Clamp( 1, 10000 );
 		}
 		else if ( _panning )
 		{
-			var scale = Math.Max( 0.02f, MathF.Pow( _distance / 150.0f, 0.75f ) * 0.3f );
-			_origin += _camera.WorldRotation.Left * delta.x * scale;
-			_origin += _camera.WorldRotation.Up * delta.y * scale;
+			var pan = _camera.WorldRotation.Left * delta.x + _camera.WorldRotation.Up * delta.y;
+			_origin += pan * (EditorPreferences.CameraInvertPan ? -2 : 2);
 		}
-
-		if ( _orbiting )
-			MoveWithKeyboard();
+		else if ( Flying || _flyTarget.HasValue )
+		{
+			UpdateFlight( Flying ? delta : Vector2.Zero );
+		}
 	}
 
-	private void MoveWithKeyboard()
+	private void ClearFlight()
 	{
+		_flyTarget = null;
+		_flyVelocity = default;
+	}
+
+	private void UpdateFlight( Vector2 delta )
+	{
+		delta *= 0.1f * EditorPreferences.CameraSensitivity;
+		_angles.x = (_angles.x + delta.x).NormalizeDegrees();
+		_angles.y = (_angles.y + delta.y).Clamp( -89, 89 );
+		var rotation = new Angles( _angles.y, -_angles.x, 0 ).ToRotation();
 		var direction = Vector3.Zero;
 
-		if ( _heldKeys.Contains( "w" ) ) direction += _camera.WorldRotation.Forward;
-		if ( _heldKeys.Contains( "s" ) ) direction += _camera.WorldRotation.Backward;
-		if ( _heldKeys.Contains( "a" ) ) direction += _camera.WorldRotation.Left;
-		if ( _heldKeys.Contains( "d" ) ) direction += _camera.WorldRotation.Right;
+		if ( _heldKeys.Contains( "w" ) ) direction += rotation.Forward;
+		if ( _heldKeys.Contains( "s" ) ) direction += rotation.Backward;
+		if ( _heldKeys.Contains( "a" ) ) direction += rotation.Left;
+		if ( _heldKeys.Contains( "d" ) ) direction += rotation.Right;
 		if ( _heldKeys.Contains( "e" ) ) direction += Vector3.Up;
 		if ( _heldKeys.Contains( "q" ) ) direction += Vector3.Down;
 
-		if ( direction.IsNearZeroLength )
-			return;
+		if ( !direction.IsNearZeroLength )
+		{
+			var speed = EditorPreferences.CameraSpeed;
+			if ( _modifiers.HasFlag( KeyboardModifiers.Shift ) ) speed *= 8;
+			if ( _modifiers.HasFlag( KeyboardModifiers.Ctrl ) ) speed /= 8;
 
-		var speed = Math.Max( 20.0f, _distance ) * RealTime.Delta;
-		if ( _heldKeys.Contains( "lshift" ) || _heldKeys.Contains( "rshift" ) )
-			speed *= 3.0f;
+			_flyTarget ??= _camera.WorldPosition;
+			_flyTarget += direction.Normal * RealTime.Delta * 100.0f * speed;
+		}
 
-		_origin += direction.Normal * speed;
-	}
-
-	private void Zoom( float delta )
-	{
-		_distance = (_distance + delta * Math.Max( 0.1f, _distance / 100.0f )).Clamp( 1, 10000 );
+		SceneEditorExtensions.SmoothCameraMovement( _camera, ref _flyTarget, ref _flyVelocity );
+		// In free look the camera stays put and the orbit pivot follows its gaze.
+		_origin = _camera.WorldPosition + rotation.Forward * _distance;
 	}
 
 	public override void OnDeleted()

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using NativeEngine;
 using Sandbox.ModelDoc.Document;
 
@@ -56,6 +58,63 @@ public static class ModelDocCompiler
 				: compileFailed ? $"The resource compiler failed to compile ModelDoc '{sourcePath}'."
 				: $"Compiled ModelDoc '{sourcePath}'."
 		};
+	}
+
+	/// <summary>
+	/// Compile and decode an immutable preview snapshot on a worker. Spread native
+	/// mesh and material creation across editor frames before publishing the model.
+	/// </summary>
+	public static async Task<Model> CreatePreviewAsync( string sourcePath, string sourceText, CancellationToken cancellation )
+	{
+		if ( !Path.IsPathFullyQualified( sourcePath ) )
+			throw new ArgumentException( "Preview requires an absolute source path.", nameof( sourcePath ) );
+
+		var content = Graphics.BorealisVulkanContent;
+		var result = new TaskCompletionSource<IEnumerable<Model>>( TaskCreationOptions.RunContinuationsAsynchronously );
+		var thread = new Thread( () =>
+		{
+			try
+			{
+				cancellation.ThrowIfCancellationRequested();
+				var artifact = CompileToBytes( sourcePath, sourceText );
+				cancellation.ThrowIfCancellationRequested();
+				if ( !artifact.Success )
+					throw new InvalidDataException( "Could not compile the preview." );
+
+				var create = VmdlImporter.Prepare( "", artifact.CompiledData, path => content?.TryRead( path ), path => Material.Load( path ) );
+				result.SetResult( create );
+			}
+			catch ( OperationCanceledException ) when ( cancellation.IsCancellationRequested )
+			{
+				result.SetCanceled( cancellation );
+			}
+			catch ( Exception exception )
+			{
+				result.SetException( exception );
+			}
+		}, global::Editor.ContentCompilerHost.JobStackSize )
+		{
+			IsBackground = true,
+			Name = "ModelDoc preview"
+		};
+		thread.Start();
+		var steps = await result.Task;
+		cancellation.ThrowIfCancellationRequested();
+		var timer = System.Diagnostics.Stopwatch.StartNew();
+		foreach ( var model in steps )
+		{
+			if ( model is not null )
+				return model;
+
+			// A single native operation cannot be interrupted.
+			if ( timer.Elapsed.TotalMilliseconds < 3 )
+				continue;
+
+			await global::Editor.EditorUtility.NextFrame();
+			cancellation.ThrowIfCancellationRequested();
+			timer.Restart();
+		}
+		throw new InvalidDataException( "The preview model could not be loaded." );
 	}
 
 	// In-memory compile for byte-for-byte baselines.

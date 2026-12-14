@@ -21,6 +21,23 @@
 	> PanelWindowTitleBar, > .statusbar { flex-shrink: 0; }
 	> .dockhost { flex-grow: 1; min-height: 0; }
 	.status-field { min-width: 220px; color: $text-muted; }
+	.add-node-picker
+	{
+		.picker-dialog { width: 560px; height: 560px; }
+		.picker-section
+		{
+			width: 100%;
+			padding: 14px 8px 6px;
+			color: $text-muted;
+			font-size: 11px;
+			font-weight: 700;
+			text-transform: uppercase;
+			border-bottom: 1px solid $line;
+		}
+		.picker-row > .icon-texture { width: 18px; height: 18px; }
+	}
+	.outliner-tree .insert-before { border-top: 2px solid $accent; }
+	.outliner-tree .insert-after { border-bottom: 2px solid $accent; }
 	.status-problems
 	{
 		align-items: center;

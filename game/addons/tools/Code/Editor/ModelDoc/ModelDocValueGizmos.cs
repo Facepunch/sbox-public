@@ -14,7 +14,7 @@ internal sealed partial class ModelDocPreview
 
 		var origin = GetParentBoneTransform( node ).Position;
 		if ( origin == Vector3.Zero && _model is not null && !_model.IsError )
-			origin = _model.RenderBounds.Center;
+			origin = _modelObject.WorldTransform.PointToWorld( _model.RenderBounds.Center );
 
 		using var scope = Gizmo.Scope( "ValueGizmos" );
 		Gizmo.Draw.IgnoreDepth = true;

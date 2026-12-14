@@ -43,6 +43,7 @@ public sealed class ModelDocPresenter
 	public Action<string, Action<string>> PickRequested { get; set; }
 
 	public event Action Changed;
+	internal event Action PreviewChanged;
 	public event Action<string> StatusChanged;
 
 	public void SetArchetypes( ModelDocArchetypeCatalog archetypes )
@@ -55,11 +56,14 @@ public sealed class ModelDocPresenter
 	{
 	}
 
-	public ModelDocPresenter( ModelDocDocument document )
+	public ModelDocPresenter( ModelDocDocument document ) => Initialize( document );
+
+	internal void Initialize( ModelDocDocument document )
 	{
 		_document = document ?? throw new ArgumentNullException( nameof( document ) );
 		_loadDiagnostics = document.Diagnostics;
 		SelectedPath = document.RootNode.Path;
+		Changed?.Invoke();
 	}
 
 	public ModelDocLoadResult Load( string path )
@@ -78,10 +82,7 @@ public sealed class ModelDocPresenter
 
 		try
 		{
-			_document = ModelDocDocument.Load( path );
-			_loadDiagnostics = _document.Diagnostics;
-			SelectedPath = _document.RootNode.Path;
-			Changed?.Invoke();
+			Initialize( ModelDocDocument.Load( path ) );
 
 			if ( HasErrors )
 				SetStatus( "Loaded with validation errors. Fix the listed issues before saving." );
@@ -138,6 +139,7 @@ public sealed class ModelDocPresenter
 			};
 			presenter.SetArchetypes( _archetypes );
 			presenter.Changed += () => Changed?.Invoke();
+			presenter.PreviewChanged += () => PreviewChanged?.Invoke();
 			presenter.StatusChanged += SetStatus;
 			_linkedPresenters.Add( document, presenter );
 		}
@@ -297,22 +299,57 @@ public sealed class ModelDocPresenter
 		Edit( $"Rename {node.ClassName}", _ => node.Rename( name.Trim() ) );
 	}
 
-	public void GroupSelected( string name )
-	{
-		var node = SelectedNode;
-		if ( node?.Parent is null || string.IsNullOrWhiteSpace( name ) )
-			return;
+	public void GroupSelected( string name ) => TryGroupSelected( name );
 
-		try
+	internal bool TryGroupSelected( string name )
+	{
+		if ( string.IsNullOrWhiteSpace( name ) || SelectedNode?.Parent is not { } parent )
+			return false;
+
+		var nodes = SelectedSiblings( parent );
+		if ( nodes.Length == 0 )
+			return false;
+
+		ModelDocNode folder = null;
+		Edit( "Group nodes", document =>
 		{
-			var folder = ModelDocEditorOperations.GroupNode( _document, node, name );
+			var index = parent.Children.ToList().IndexOf( nodes[0] );
+			folder = document.CreateFolder( name.Trim(), parent );
+			folder.Reparent( parent, index );
+			foreach ( var node in nodes )
+				node.Reparent( folder );
 			SelectedPath = folder.Path;
-			NotifyExternalEdit( $"Grouped {node.ClassName}." );
-		}
-		catch ( ModelDocEditException exception )
+		} );
+		return folder is not null && folder.Equals( SelectedNode );
+	}
+
+	private ModelDocNode[] SelectedSiblings( ModelDocNode parent )
+	{
+		var selected = SelectedNodes.ToHashSet();
+		var nodes = parent.Children.Where( selected.Contains ).ToArray();
+		if ( nodes.Length == selected.Count )
+			return nodes;
+
+		SetStatus( "Select nodes under the same parent to group them." );
+		return [];
+	}
+
+	internal bool TryDropSelectionInFolder( ModelDocNode dragged, ModelDocNode folder )
+	{
+		if ( folder.ClassName != "Folder" || !SelectedNodes.Contains( dragged ) || !SelectedNodes.Skip( 1 ).Any() )
+			return false;
+
+		var nodes = SelectedSiblings( dragged.Parent );
+		if ( nodes.Length == 0 || nodes.Any( x => !GetReparentTargets( x ).Contains( folder ) ) )
+			return true;
+
+		Edit( "Move nodes into folder", _ =>
 		{
-			SetStatus( exception.Message );
-		}
+			foreach ( var node in nodes )
+				node.Reparent( folder );
+			SelectedPath = folder.Path;
+		} );
+		return true;
 	}
 
 	public IEnumerable<ModelDocNode> GetReparentTargets( ModelDocNode selected = null )
@@ -329,6 +366,23 @@ public sealed class ModelDocPresenter
 			.OrderBy( x => x.Path, StringComparer.Ordinal );
 	}
 
+	internal void MoveBeside( ModelDocNode node, ModelDocNode target, bool after )
+	{
+		if ( target?.Parent is not { } parent || node.Equals( target ) ||
+			!GetReparentTargets( node ).Contains( parent ) )
+			return;
+
+		// Reparent removes the source before inserting at the requested index.
+		var siblings = parent.Children.ToList();
+		var oldIndex = siblings.IndexOf( node );
+		var index = siblings.IndexOf( target ) + (after ? 1 : 0);
+		if ( oldIndex >= 0 && oldIndex < index )
+			index--;
+
+		if ( index != oldIndex )
+			MoveNode( node, parent, index );
+	}
+
 	public void ReparentSelected( string parentPath )
 	{
 		var node = SelectedNode;
@@ -336,16 +390,16 @@ public sealed class ModelDocPresenter
 		if ( node?.Parent is null || parent is null )
 			return;
 
-		try
+		MoveNode( node, parent, -1 );
+	}
+
+	private void MoveNode( ModelDocNode node, ModelDocNode parent, int index )
+	{
+		Edit( $"Move {node.ClassName}", _ =>
 		{
-			ModelDocEditorOperations.ReparentNode( _document, node, parent );
+			node.Reparent( parent, index );
 			SelectedPath = node.Path;
-			NotifyExternalEdit( $"Moved {node.ClassName}." );
-		}
-		catch ( ModelDocEditException exception )
-		{
-			SetStatus( exception.Message );
-		}
+		} );
 	}
 
 	public void SetNodeProperty( ModelDocNode node, string name, Kv3Value value )
@@ -360,6 +414,7 @@ public sealed class ModelDocPresenter
 
 		_continuousEdit ??= _document.BeginEdit( $"Edit {name}" );
 		node.SetMember( name, value.Clone() );
+		PreviewChanged?.Invoke();
 	}
 
 	/// <summary>Replaces every member of a node except its children, used by the KV3 text editor.</summary>
@@ -399,8 +454,7 @@ public sealed class ModelDocPresenter
 			return false;
 		}
 
-		Changed?.Invoke();
-		SetStatus( $"Edited {node.ClassName}." );
+		NotifyExternalEdit( $"Edited {node.ClassName}." );
 		return true;
 	}
 
@@ -419,11 +473,15 @@ public sealed class ModelDocPresenter
 	public void CancelContinuousEdit()
 	{
 		foreach ( var presenter in _linkedPresenters.Values ) presenter.CancelContinuousEdit();
-		_continuousEdit?.Dispose();
+		if ( _continuousEdit is null )
+			return;
+
+		_continuousEdit.Dispose();
 		_continuousEdit = null;
+		PreviewChanged?.Invoke();
 	}
 
-	public bool Save( bool includeRoot = false )
+	public bool Save( bool includeRoot = false, string firstSavePath = null )
 	{
 		FinishContinuousEdit();
 
@@ -435,7 +493,7 @@ public sealed class ModelDocPresenter
 
 		// Read and validate every destination before publishing any of them.
 		var targets = _linkedPresenters.Values.Where( x => x.IsDirty ).ToList();
-		if ( includeRoot || Document.HasUnsavedEdits || targets.Count == 0 )
+		if ( includeRoot || firstSavePath is not null || Document.HasUnsavedEdits || targets.Count == 0 )
 			targets.Add( this );
 		var savedCount = 0;
 		try
@@ -450,7 +508,10 @@ public sealed class ModelDocPresenter
 
 			foreach ( var target in targets )
 			{
-				target.Document.Save();
+				if ( target == this && firstSavePath is not null && string.IsNullOrEmpty( Document.SourcePath ) )
+					Document.Save( firstSavePath );
+				else
+					target.Document.Save();
 				savedCount++;
 			}
 
@@ -478,8 +539,7 @@ public sealed class ModelDocPresenter
 
 		_document.Undo();
 		EnsureSelection();
-		Changed?.Invoke();
-		SetStatus( $"Undid {_document.RedoDescription}." );
+		NotifyExternalEdit( $"Undid {_document.RedoDescription}." );
 		return true;
 	}
 
@@ -492,13 +552,13 @@ public sealed class ModelDocPresenter
 
 		_document.Redo();
 		EnsureSelection();
-		Changed?.Invoke();
-		SetStatus( $"Redid {_document.UndoDescription}." );
+		NotifyExternalEdit( $"Redid {_document.UndoDescription}." );
 		return true;
 	}
 
 	public void NotifyExternalEdit( string message )
 	{
+		PreviewChanged?.Invoke();
 		Changed?.Invoke();
 		SetStatus( message );
 	}
@@ -526,11 +586,34 @@ public sealed class ModelDocPresenter
 			.ThenBy( x => x.SerializedName, StringComparer.Ordinal );
 	}
 
+	internal IEnumerable<ModelDocNodeSchema> GetCommonChildren()
+	{
+		if ( SelectedNode is not { } parent )
+			return [];
+
+		string[] preferred = parent.ClassName switch
+		{
+			"RootNode" => ["RenderMeshList", "MaterialGroupList", "PhysicsShapeList", "AttachmentList"],
+			"PhysicsShapeList" => ["PhysicsShapeBox", "PhysicsShapeSphere", "PhysicsShapeCapsule", "PhysicsHullFromRender"],
+			"RenderMeshList" => ["RenderMeshFile", "RenderPrimitiveBox", "RenderPrimitiveSphere"],
+			_ => []
+		};
+
+		var priorities = preferred.Select( ( name, index ) => (name, index) ).ToDictionary( x => x.name, x => x.index );
+		var existing = parent.Children.Select( x => x.ClassName ).ToHashSet();
+		return GetCreatableNodes()
+			.Where( x => x.SerializedName != "Folder" && (x.SerializedName != "DefaultMaterialGroup" || !existing.Contains( x.SerializedName )) )
+			.OrderByDescending( x => existing.Contains( x.SerializedName ) )
+			.ThenBy( x => priorities.GetValueOrDefault( x.SerializedName, int.MaxValue ) )
+			.Take( 4 );
+	}
+
 	public IEnumerable<ModelDocNodeSchema> GetSearchableNodes() =>
 		_document?.Schema.Nodes.Where( IsCreatable ).OrderBy( x => x.SerializedName ) ?? Enumerable.Empty<ModelDocNodeSchema>();
 
 	private bool IsCreatable( ModelDocNodeSchema schema ) =>
 		!schema.NotCreatedInEditor &&
+		schema.Description?.StartsWith( "OBSOLETE", StringComparison.OrdinalIgnoreCase ) != true &&
 		schema.CreationBehavior switch
 		{
 			ModelDocNodeCreationBehavior.Standard => true,
@@ -565,8 +648,7 @@ public sealed class ModelDocPresenter
 		{
 			_document.ExecuteEdit( description, edit );
 			_selectedPaths = [];
-			Changed?.Invoke();
-			SetStatus( description );
+			NotifyExternalEdit( description );
 		}
 		catch ( ModelDocEditException exception )
 		{
@@ -655,8 +737,7 @@ public sealed class ModelDocPresenter
 			return;
 
 		EnsureSelection();
-		Changed?.Invoke();
-		SetStatus( status );
+		NotifyExternalEdit( status );
 	}
 
 }
@@ -745,10 +826,14 @@ public static class ModelDocPropertyAdapter
 		"auto_material_culling_enabled"
 	];
 
-	// Native sets these in a constructor rather than an initializer, so the schema has no default to show.
-	private static readonly IReadOnlyDictionary<(string ClassName, string Member), Kv3Value> s_constructorDefaults =
+	// Native constructors and custom transfers supply defaults outside the attribute schema.
+	private static readonly IReadOnlyDictionary<(string ClassName, string Member), Kv3Value> s_customDefaults =
 		new Dictionary<(string, string), Kv3Value>
 		{
+			[("DefaultMaterialGroup", "use_global_default")] = new Kv3BooleanValue( false ),
+			[("DefaultMaterialGroup", "global_default_material")] = new Kv3StringValue( "" ),
+			[("DefaultMaterialGroup", "remaps")] = new Kv3ArrayValue(),
+			[("MaterialGroup", "remaps")] = new Kv3ArrayValue(),
 			[("PhysicsHullFile", "faceMergeAngle")] = new Kv3DoubleValue( 10 ),
 			[("PhysicsHullFromRender", "faceMergeAngle")] = new Kv3DoubleValue( 20 ),
 			[("PhysicsHullFromRender", "maxHullVertices")] = new Kv3IntValue( 32 )
@@ -780,7 +865,7 @@ public static class ModelDocPropertyAdapter
 		if ( node?.Schema is null || string.IsNullOrEmpty( name ) )
 			return false;
 
-		if ( s_constructorDefaults.TryGetValue( (node.ClassName, name), out var constructed ) )
+		if ( s_customDefaults.TryGetValue( (node.ClassName, name), out var constructed ) )
 		{
 			value = constructed.Clone();
 			return true;
@@ -802,6 +887,7 @@ public static class ModelDocPropertyAdapter
 
 		var names = ModelDocSchemaData.Instance.GetInheritedAttributes( node.Schema.ClassName )
 			.Select( x => x.SerializedName )
+			.Concat( s_customDefaults.Keys.Where( x => x.ClassName == node.ClassName ).Select( x => x.Member ) )
 			.Distinct( StringComparer.Ordinal );
 
 		foreach ( var name in names )

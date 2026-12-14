@@ -23,6 +23,25 @@
 		> .modeldoc-material-groups { width: 140px; margin-left: 4px; }
 	}
 
+	> .preview-activity
+	{
+		position: absolute;
+		left: 10px;
+		bottom: 10px;
+		pointer-events: none;
+		align-items: center;
+		gap: 5px;
+		padding: 4px 7px;
+		border-radius: 4px;
+		background-color: rgba( black, 0.48 );
+		color: rgba( white, 0.85 );
+		font-size: 11px;
+		display: none;
+
+		&.visible { display: flex; }
+		> iconpanel { font-size: 14px; }
+	}
+
 	> .modeldoc-view
 	{
 		flex-grow: 1;

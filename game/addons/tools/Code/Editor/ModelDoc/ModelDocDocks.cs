@@ -95,6 +95,38 @@ internal sealed class ModelDocOutliner : Panel
 
 	private sealed class OutlinerTree( ModelDocOutliner outliner ) : TreeView<OutlinerItem>
 	{
+		private TreeRow _insertionRow;
+
+		public static int DropEdge( TreeRow row )
+		{
+			if ( row is null )
+				return 0;
+
+			var y = row.MousePosition.y / row.Box.Rect.Height;
+			return y < 0.25f ? -1 : y > 0.75f ? 1 : 0;
+		}
+
+		public override void Tick()
+		{
+			base.Tick();
+
+			var row = IsDragging ? Children.OfType<TreeRow>().FirstOrDefault( x => x.HasClass( "drop-target" ) ) : null;
+			if ( _insertionRow != row && _insertionRow.IsValid() )
+			{
+				_insertionRow.RemoveClass( "insert-before" );
+				_insertionRow.RemoveClass( "insert-after" );
+			}
+
+			_insertionRow = row;
+			if ( row is null )
+				return;
+
+			var item = GetRowItem( row.RowIndex );
+			var edge = item.FromPrefab || item.Parent is null ? 0 : DropEdge( row );
+			row.SetClass( "insert-before", edge < 0 );
+			row.SetClass( "insert-after", edge > 0 );
+		}
+
 		protected override void OnRightClick( MousePanelEvent e )
 		{
 			base.OnRightClick( e );
@@ -291,7 +323,7 @@ internal sealed class ModelDocOutliner : Panel
 		detailLabel.Text = detail ?? "";
 	}
 
-	private static Texture LoadIcon( string path )
+	internal static Texture LoadIcon( string path )
 	{
 		if ( string.IsNullOrWhiteSpace( path ) )
 			return null;
@@ -557,9 +589,25 @@ internal sealed class ModelDocOutliner : Panel
 
 	private void DropItem( OutlinerItem dragged, OutlinerItem target )
 	{
-		var targetNode = target is null ? _document?.RootNode : target.FromPrefab ? null : target.Node;
-		if ( targetNode is null || dragged.FromPrefab ||
+		if ( dragged.FromPrefab || target?.FromPrefab == true )
+			return;
+
+		if ( target?.Parent is not null )
+		{
+			var edge = OutlinerTree.DropEdge( _tree.GetRowPanel( _tree.GetItemRow( target ) ) );
+			if ( edge != 0 )
+			{
+				_presenter.MoveBeside( dragged.Node, target.Node, edge > 0 );
+				return;
+			}
+		}
+
+		var targetNode = target?.Node ?? _document?.RootNode;
+		if ( targetNode is null ||
 			!_presenter.GetReparentTargets( dragged.Node ).Any( x => x.Equals( targetNode ) ) )
+			return;
+
+		if ( _presenter.TryDropSelectionInFolder( dragged.Node, targetNode ) )
 			return;
 
 		if ( _presenter.Select( dragged.Node.Path ) )

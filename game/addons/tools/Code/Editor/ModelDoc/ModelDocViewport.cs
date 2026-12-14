@@ -342,7 +342,7 @@ internal sealed partial class ModelDocPreview
 		if ( _model is null || _model.IsError || PreviewSceneModel is null )
 			return;
 
-		if ( View.BoneLines || View.BoneAxes || View.BoneNames )
+		if ( ShowSkeleton )
 			DrawSkeleton();
 
 		if ( View.Attachments )
@@ -361,23 +361,26 @@ internal sealed partial class ModelDocPreview
 			highlight();
 		}
 
-		if ( View.Bounds )
+		using ( Gizmo.Scope( "Model", _modelObject.WorldTransform ) )
 		{
-			using var scope = Gizmo.Scope( "Bounds" );
-			Gizmo.Draw.Color = Color.White.WithAlpha( 0.3f );
-			Gizmo.Draw.LineBBox( _model.RenderBounds );
+			if ( View.Bounds )
+			{
+				using var scope = Gizmo.Scope( "Bounds" );
+				Gizmo.Draw.Color = Color.White.WithAlpha( 0.3f );
+				Gizmo.Draw.LineBBox( _model.RenderBounds );
+			}
+
+			if ( View.Normals || View.Tangents )
+				DrawVertexVectors();
+
+			if ( View.Wireframe )
+				DrawWireframe();
+
+			if ( View.HullBounds )
+				DrawHullBounds();
+
+			DrawStreamVisualization();
 		}
-
-		if ( View.Normals || View.Tangents )
-			DrawVertexVectors();
-
-		if ( View.Wireframe )
-			DrawWireframe();
-
-		if ( View.HullBounds )
-			DrawHullBounds();
-
-		DrawStreamVisualization();
 
 		foreach ( var selected in InspectedNode is { } inspected ? new[] { inspected } : _presenter.SelectedNodes )
 		{
@@ -547,6 +550,7 @@ internal sealed partial class ModelDocPreview
 
 		if ( node.ClassName == "Line" )
 		{
+			using var lineScope = Gizmo.Scope( "Line", _modelObject.WorldTransform );
 			var start = ModelDocKv3Read.Vector( node, "start", Vector3.Zero );
 			var end = ModelDocKv3Read.Vector( node, "end", Vector3.Up * 8 );
 			Gizmo.Draw.Color = Color.White;
@@ -671,6 +675,14 @@ internal sealed partial class ModelDocPreview
 		return bone is null ? null : sceneModel.GetBoneWorldTransform( bone.Index );
 	}
 
+	private bool ShowSkeleton => View.BoneLines || View.BoneAxes || View.BoneNames || View.BoneEnds;
+
+	private void CopyBoneName()
+	{
+		EditorUtility.Clipboard.Copy( _selectedBone );
+		_presenter.ReportStatus( $"Copied bone name: {_selectedBone}" );
+	}
+
 	private void DrawSkeleton()
 	{
 		using var scope = Gizmo.Scope( "Skeleton" );
@@ -682,12 +694,32 @@ internal sealed partial class ModelDocPreview
 		{
 			using var boneScope = Gizmo.Scope( $"bone:{bone.Name}" );
 			var world = sceneModel.GetBoneWorldTransform( bone.Index );
-			var picked = Pick( bone.Name, world.Position, 1.5f );
+			var picked = Pick( bone.Name, world.Position, bone: true ) || _selectedBone == bone.Name;
 
-			if ( View.BoneLines && bone.Parent is not null )
+			if ( picked )
+			{
+				Gizmo.Draw.Color = Color.Yellow;
+				Gizmo.Draw.SolidSphere( world.Position, 3 * _view.ScaleToScreen * UnitsPerPixel( world.Position ) );
+			}
+
+			if ( View.BoneLines && bone.HasChildren )
 			{
 				Gizmo.Draw.Color = picked ? Color.Yellow : Color.White.WithAlpha( 0.5f );
-				Gizmo.Draw.Line( sceneModel.GetBoneWorldTransform( bone.Parent.Index ).Position, world.Position );
+				foreach ( var child in bone.Children )
+				{
+					var end = sceneModel.GetBoneWorldTransform( child.Index ).Position;
+					Gizmo.Draw.Line( world.Position, end );
+
+					// The outgoing link belongs to this bone. Leave the endpoints for joint picking.
+					var delta = end - world.Position;
+					var radius = 4 * _view.ScaleToScreen * UnitsPerPixel( (world.Position + end) * 0.5f );
+					if ( delta.Length <= radius * 3 )
+						continue;
+
+					var trim = delta.Normal * (radius * 1.5f);
+					using ( Gizmo.Hitbox.LineScope() )
+						Gizmo.Hitbox.AddPotentialLine( world.Position + trim, end - trim, radius * 2 );
+				}
 			}
 
 			if ( View.BoneAxes )
@@ -725,7 +757,7 @@ internal sealed partial class ModelDocPreview
 		{
 			using var attachmentScope = Gizmo.Scope( $"attachment:{attachment.Name}" );
 			var boneWorld = attachment.Bone is null
-				? Transform.Zero
+				? _modelObject.WorldTransform
 				: sceneModel.GetBoneWorldTransform( attachment.Bone.Index );
 			var world = boneWorld.ToWorld( attachment.LocalTransform );
 			var picked = Pick( attachment.Name, world.Position, 2.5f );
@@ -745,7 +777,7 @@ internal sealed partial class ModelDocPreview
 		var index = 0;
 		foreach ( var box in _model.HitboxSet.All )
 		{
-			var tx = box.Bone is null ? Transform.Zero : PreviewSceneModel.GetBoneWorldTransform( box.Bone.Index );
+			var tx = box.Bone is null ? _modelObject.WorldTransform : PreviewSceneModel.GetBoneWorldTransform( box.Bone.Index );
 			using var scope = Gizmo.Scope( $"Hitbox{index++}", tx );
 			Gizmo.Draw.Color = Color.Cyan.WithAlpha( 0.6f );
 
@@ -774,7 +806,7 @@ internal sealed partial class ModelDocPreview
 		foreach ( var part in physics.Parts )
 		{
 			var bone = string.IsNullOrEmpty( part.BoneName ) ? null : _model.Bones.GetBone( part.BoneName );
-			var tx = bone is null ? part.Transform : PreviewSceneModel.GetBoneWorldTransform( bone.Index );
+			var tx = bone is null ? _modelObject.WorldTransform.ToWorld( part.Transform ) : PreviewSceneModel.GetBoneWorldTransform( bone.Index );
 
 			using var scope = Gizmo.Scope( $"Physics{index++}", tx );
 			Gizmo.Draw.Color = Color.Orange.WithAlpha( 0.6f );
@@ -811,9 +843,12 @@ internal sealed partial class ModelDocPreview
 
 	public bool IsPicking => _pickCallback is not null;
 
-	private bool Pick( string name, Vector3 position, float radius )
+	private bool Pick( string name, Vector3 position, float radius = 0, bool bone = false )
 	{
-		Gizmo.Hitbox.Sphere( new Sphere( position, radius ) );
+		if ( bone )
+			Gizmo.Hitbox.Sprite( position, 12 * _view.ScaleToScreen, worldspace: false );
+		else
+			Gizmo.Hitbox.Sphere( new Sphere( position, radius ) );
 
 		if ( Gizmo.WasClicked )
 		{
@@ -824,7 +859,10 @@ internal sealed partial class ModelDocPreview
 			}
 			else
 			{
+				_selectedBone = bone ? name : null;
 				SelectNodeNamed( name );
+				if ( bone )
+					_presenter.ReportStatus( $"Selected bone: {name} (Ctrl+C to copy)" );
 			}
 		}
 
@@ -884,9 +922,9 @@ internal sealed partial class ModelDocPreview
 		using var scope = Gizmo.Scope( "ShapeOutline", GetParentBoneTransform( node ).ToWorld( new Transform( origin, new Angles( angles ) ) ) );
 		Gizmo.Draw.IgnoreDepth = true;
 		Gizmo.Draw.Color = Color.Orange;
-		if ( node.TryGetMember( "dimensions", out _ ) )
+		if ( ModelDocKv3Read.TryVector( node, "dimensions", out var dimensions ) )
 		{
-			var half = ModelDocKv3Read.Vector( node, "dimensions", Vector3.One ).Abs() * 0.5f;
+			var half = dimensions.Abs() * 0.5f;
 			Gizmo.Draw.LineBBox( new BBox( -half, half ) );
 		}
 		else if ( node.TryGetMember( "hitbox_mins", out _ ) )
@@ -901,6 +939,69 @@ internal sealed partial class ModelDocPreview
 		}
 		else if ( node.TryGetMember( "center", out _ ) && node.TryGetMember( "radius", out _ ) )
 			Gizmo.Draw.LineSphere( new Sphere( ModelDocKv3Read.Vector( node, "center", Vector3.Zero ), ModelDocKv3Read.Number( node, "radius", 1 ) ) );
+	}
+
+	private static float UnitsPerPixel( Vector3 world )
+	{
+		var camera = Gizmo.Camera;
+		if ( camera.Ortho )
+			return camera.OrthoHeight / MathF.Max( 1, camera.Size.y );
+
+		var depth = Vector3.Dot( world - camera.Position, camera.Rotation.Forward );
+		return 2 * MathF.Max( camera.ZNear, depth ) * MathF.Tan( camera.FieldOfView * MathF.PI / 360 ) / MathF.Max( 1, camera.Size.x );
+	}
+
+	private BBox _resizeStart;
+	private Vector2 _resizeDeltaPerPixel;
+
+	private bool ResizeBox( string name, BBox bounds, bool symmetric, out BBox result )
+	{
+		using var scope = Gizmo.Scope( name );
+		Gizmo.Draw.IgnoreDepth = true;
+		Gizmo.Hitbox.DepthBias = 0.01f;
+
+		var resized = bounds;
+		DrawFace( "Forward", Vector3.Forward, Gizmo.Colors.Forward );
+		DrawFace( "Backward", Vector3.Backward, Gizmo.Colors.Forward );
+		DrawFace( "Left", Vector3.Left, Gizmo.Colors.Left );
+		DrawFace( "Right", Vector3.Right, Gizmo.Colors.Left );
+		DrawFace( "Up", Vector3.Up, Gizmo.Colors.Up );
+		DrawFace( "Down", Vector3.Down, Gizmo.Colors.Up );
+		result = resized;
+		return result.Mins != bounds.Mins || result.Maxs != bounds.Maxs;
+
+		void DrawFace( string face, Vector3 axis, Color color )
+		{
+			using var handle = Gizmo.Scope( face, bounds.Center + bounds.Size * axis * 0.5f );
+			var scale = UnitsPerPixel( Gizmo.Transform.Position ) / MathF.Max( 0.0001f, (Gizmo.Transform.Scale * axis).Length );
+			var radius = scale * 5 * _view.ScaleToScreen;
+			Gizmo.Hitbox.Sphere( new Sphere( Vector3.Zero, radius * 1.4f ) );
+			Gizmo.Draw.Color = Gizmo.IsHovered || Gizmo.Pressed.This ? Gizmo.Colors.Active : color;
+			Gizmo.Draw.SolidSphere( Vector3.Zero, radius );
+
+			if ( !Gizmo.Pressed.This )
+				return;
+
+			// Freeze sensitivity at press depth. Projecting onto a drag plane becomes
+			// arbitrarily sensitive when looking along the resize axis.
+			if ( Gizmo.WasLeftMousePressed )
+			{
+				var direction = Gizmo.Camera.Rotation.Inverse * (Gizmo.Transform.Rotation * axis);
+				var screen = new Vector2( -direction.y, -direction.z );
+				_resizeDeltaPerPixel = (screen.Length < 0.05f ? new Vector2( 0, -1 ) : screen.Normal) * scale;
+				_resizeStart = bounds;
+			}
+
+			var distance = Vector2.Dot( -Gizmo.Pressed.CursorDelta, _resizeDeltaPerPixel );
+			var start = _resizeStart.Center + axis * _resizeStart.Size * 0.5f;
+			var movement = axis * distance;
+			var delta = axis * (Gizmo.Snap( start + movement, movement ) - start);
+			delta = Vector3.Max( delta, -_resizeStart.Size * (symmetric ? 0.5f : 1f) );
+			resized = symmetric
+				? new BBox( _resizeStart.Mins - delta, _resizeStart.Maxs + delta )
+				: new BBox( _resizeStart.Mins + Vector3.Min( axis, Vector3.Zero ) * delta,
+					_resizeStart.Maxs + Vector3.Max( axis, Vector3.Zero ) * delta );
+		}
 	}
 
 	private void DrawSelectedNodeHelper()
@@ -921,14 +1022,15 @@ internal sealed partial class ModelDocPreview
 
 		var mode = EditMode;
 
-		if ( hasOrigin && mode == "position" && Gizmo.Control.Position( "Origin", origin, out var newOrigin ) )
+		using ( Gizmo.Scope( "Transform", new Transform( origin ) ) )
 		{
-			origin = newOrigin;
-			SetMember( originMember, origin );
-		}
+			Rotation? axes = GizmoSettings.GlobalSpace ? null : rotation;
+			if ( hasOrigin && mode == "position" && Gizmo.Control.Position( "Origin", origin, out var newOrigin, axes ) )
+			{
+				origin = newOrigin;
+				SetMember( originMember, origin );
+			}
 
-		using ( Gizmo.Scope( "RotationOrigin", new Transform( origin ) ) )
-		{
 			if ( hasAngles && mode == "rotation" && Gizmo.Control.Rotate( "Angles", rotation, out var newRotation ) )
 			{
 				rotation = newRotation;
@@ -942,11 +1044,11 @@ internal sealed partial class ModelDocPreview
 			if ( mode == "none" )
 				return;
 
-			if ( node.TryGetMember( "dimensions", out _ ) )
+			if ( ModelDocKv3Read.TryVector( node, "dimensions", out var dimensions ) )
 			{
-				var dimensions = ModelDocKv3Read.Vector( node, "dimensions", Vector3.One ).Abs();
+				dimensions = dimensions.Abs();
 				var bounds = new BBox( dimensions * -0.5f, dimensions * 0.5f );
-				if ( Gizmo.Control.BoundingBox( "Dimensions", bounds, out var newBounds ) )
+				if ( ResizeBox( "Dimensions", bounds, true, out var newBounds ) )
 					SetMember( "dimensions", newBounds.Size.Abs() );
 			}
 
@@ -956,7 +1058,7 @@ internal sealed partial class ModelDocPreview
 					ModelDocKv3Read.Vector( node, "hitbox_mins", -Vector3.One ),
 					ModelDocKv3Read.Vector( node, "hitbox_maxs", Vector3.One ) );
 
-				if ( Gizmo.Control.BoundingBox( "Hitbox", bounds, out var newBounds ) )
+				if ( ResizeBox( "Hitbox", bounds, false, out var newBounds ) )
 				{
 					SetMember( "hitbox_mins", newBounds.Mins );
 					SetMember( "hitbox_maxs", newBounds.Maxs );
@@ -968,11 +1070,11 @@ internal sealed partial class ModelDocPreview
 				var center = ModelDocKv3Read.Vector( node, "center", Vector3.Zero );
 				var radius = ModelDocKv3Read.Number( node, "radius", 1f );
 
-				if ( Gizmo.Control.Position( "Center", center, out var newCenter ) )
-					SetMember( "center", newCenter );
-
 				using ( Gizmo.Scope( "Sphere", new Transform( center ) ) )
 				{
+					if ( Gizmo.Control.Position( "Center", center, out var newCenter ) )
+						SetMember( "center", newCenter );
+
 					if ( Gizmo.Control.Sphere( "Radius", radius, out var newRadius, Gizmo.Colors.Green ) )
 						SetMember( "radius", Math.Max( newRadius, 0f ) );
 				}
@@ -1034,6 +1136,7 @@ internal sealed partial class ModelDocPreview
 		if ( node.TryGetMember( "direction", out _ ) )
 		{
 			var direction = ModelDocKv3Read.Vector( node, "direction", Vector3.Forward );
+			using var directionScope = Gizmo.Scope( "Tip", new Transform( direction * 8.0f ) );
 			if ( Gizmo.Control.Position( "Direction", direction * 8.0f, out var moved ) )
 				SetMember( "direction", moved.Normal );
 		}
@@ -1043,7 +1146,7 @@ internal sealed partial class ModelDocPreview
 	private Transform GetParentBoneTransform( ModelDocNode node )
 	{
 		if ( PreviewSceneModel is not { } sceneModel || _model is null || _model.IsError )
-			return Transform.Zero;
+			return _modelObject.WorldTransform;
 
 		var boneMember = node.ClassName.StartsWith( "PhysicsJoint", StringComparison.Ordinal ) ? "parent_body" : "parent_bone";
 		var transform = _modelObject.WorldTransform;
@@ -1061,11 +1164,10 @@ internal sealed partial class ModelDocPreview
 	{
 		foreach ( var (origin, angles) in s_transformMembers )
 		{
-			if ( node.TryGetMember( origin, out _ ) || node.TryGetMember( angles, out _ ) )
-			{
-				return (node.TryGetMember( origin, out _ ) ? origin : null,
-					node.TryGetMember( angles, out _ ) ? angles : null);
-			}
+			var hasOrigin = ModelDocKv3Read.TryVector( node, origin, out _ );
+			var hasAngles = ModelDocKv3Read.TryVector( node, angles, out _ );
+			if ( hasOrigin || hasAngles )
+				return (hasOrigin ? origin : null, hasAngles ? angles : null);
 		}
 
 		return (null, null);

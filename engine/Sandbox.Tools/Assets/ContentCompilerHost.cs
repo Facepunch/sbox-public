@@ -616,7 +616,7 @@ internal static class ContentCompilerHost
 	/// <summary>
 	/// A compile's thread gets the stack the main thread has (compilers recurse deeply through a model's nodes).
 	/// </summary>
-	const int JobStackSize = 8 << 20;
+	internal const int JobStackSize = 8 << 20;
 
 	/// <summary>
 	/// How often, in milliseconds, a worker's main thread looks for native work jobs wait for, when nothing else comes.

@@ -11,7 +11,7 @@ using PanelOption = Sandbox.UI.Option;
 namespace Editor.ModelDoc;
 
 [EditorApp( "Model Editor", "view_in_ar", "For editing models" )]
-public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventListener
+public sealed partial class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventListener
 {
 	private const string LayoutCookie = "ModelDoc.PanelLayout";
 	private const string StyleSheetPath = "/styles/modeldoc.scss";
@@ -63,7 +63,11 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 	public bool CanOpenMultipleAssets => false;
 
 	// EditorApp opens panel apps through this by reflection
-	public static void Open() => Create();
+	public static void Open()
+	{
+		var editor = Create();
+		editor._presenter.Initialize( ModelDocDocument.CreateEmpty() );
+	}
 
 	[EditorForAssetType( "vmdl" )]
 	[EditorForAssetType( "vmdl_prefab" )]
@@ -95,6 +99,7 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 		AcceptsFocus = true;
 
 		_presenter.Changed += RefreshUi;
+		_presenter.PreviewChanged += QueueLivePreview;
 		_presenter.StatusChanged += message => SetStatus( message );
 
 		_menuBar = AddChild( new PanelWindowTitleBar( window ) { Icon = "view_in_ar" } ).MenuBar;
@@ -204,6 +209,7 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 
 	private ModelDocLoadResult LoadSource( string sourcePath )
 	{
+		CancelLivePreview();
 		_prefabOwner = null;
 		_prefabNode = null;
 		_preview.InspectedNode = null;
@@ -223,8 +229,11 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 			return;
 		}
 
-		if ( asset.AssetType == AssetType.Model )
-			_preview.SetModel( asset.LoadResource<Model>() );
+		if ( asset.AssetType == AssetType.Model && !_presenter.IsDirty )
+		{
+			CancelLivePreview();
+			ApplyPreview( asset.LoadResource<Model>() );
+		}
 
 		try
 		{
@@ -293,9 +302,9 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 		_window.Dispose();
 	}
 
-	private void SaveAndClose()
+	private async void SaveAndClose()
 	{
-		if ( _presenter.Save() )
+		if ( await SaveDocument() )
 			_window.Dispose();
 	}
 
@@ -368,6 +377,7 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 			return;
 
 		_presenter.ForgetExternalDocument( document );
+		QueueLivePreview();
 		if ( _prefabOwner?.Document == document )
 			SetPrefabNode( null );
 		else
@@ -393,7 +403,7 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 			CollapsePrefab = node => _prefabs.Collapse( _presenter, node, SetStatus ),
 			ReloadPrefab = node => RefreshPrefab( ModelDocPrefabs.ResolveTargetPath( ModelDocPrefabs.GetTarget( node ) ), force: true )
 		};
-		_preview = new ModelDocPreview( _presenter );
+		_preview = new ModelDocPreview( _presenter ) { BackgroundClicked = _outliner.SelectRoot };
 
 		_presenter.ExternalSuggestions = _preview.NameSources.ForSubtype;
 		_presenter.ResolveExternalDocument = _prefabs.FindDocument;
@@ -510,7 +520,7 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 		Option( edit, "Delete Node", "delete", DeleteSelected, "Delete" );
 		Option( edit, "Delete All Children", "delete_sweep", DeleteChildren );
 		Option( edit, "Rename Node", "edit", RenameSelected, "F2" );
-		Option( edit, "Group Node...", "folder", GroupSelected );
+		Option( edit, "Group Node", "folder", GroupSelected );
 		Option( edit, "Move Node To...", "drive_file_move", ShowReparentMenu );
 
 		var asset = _menuBar.AddMenu( "Asset" );
@@ -763,7 +773,15 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 				menu.AddSeparator();
 			}
 
+			var presenter = ActivePresenter;
+			foreach ( var child in presenter.GetCommonChildren() )
+			{
+				var title = ModelDocPropertyAdapter.GetDisplayName( child.SerializedName );
+				menu.AddOption( $"Add {title}", "add", () => presenter.AddNode( child.SerializedName ) );
+			}
+
 			menu.AddOption( "Add Node...", "add", ShowAddNodeMenu );
+			menu.AddSeparator();
 			menu.AddOption( "Duplicate", "content_copy", DuplicateSelected );
 			menu.AddSeparator();
 			menu.AddOption( "Cut", "content_cut", CutSelected );
@@ -771,7 +789,7 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 			menu.AddOption( "Paste As Child", "content_paste", PasteSelected );
 			menu.AddSeparator();
 			menu.AddOption( "Rename", "edit", RenameSelected );
-			menu.AddOption( "Group...", "folder", GroupSelected );
+			menu.AddOption( "Group", "folder", GroupSelected );
 			menu.AddOption( "Move To...", "drive_file_move", ShowReparentMenu );
 			menu.AddOption( "Sort Children", "sort_by_alpha", SortSelectedFolder );
 			menu.AddSeparator();
@@ -859,15 +877,48 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 		return false;
 	}
 
-	private void Save()
+	private async System.Threading.Tasks.Task<bool> SaveDocument()
 	{
-		if ( _presenter.Save() )
+		if ( _presenter.Document is not { SourcePath.Length: 0 } document )
+			return _presenter.Save();
+
+		var initialPath = Path.Combine( Project.Current?.GetAssetsPath() ?? ProjectRoot ?? "", "untitled.vmdl" );
+		if ( await _window.PickSaveFile( initialPath, "ModelDoc|vmdl" ) is not { } path ||
+			!IsValid || document != _presenter.Document || document.SourcePath.Length != 0 )
+			return false;
+
+		if ( !Path.HasExtension( path ) )
+			path += ".vmdl";
+
+		if ( !string.Equals( Path.GetExtension( path ), ".vmdl", StringComparison.OrdinalIgnoreCase ) ||
+			EditorUtility.GetModelDocSourcePath( path ) is null )
+		{
+			SetStatus( "Save the model as a .vmdl inside a mounted Assets folder." );
+			return false;
+		}
+
+		if ( !_presenter.Save( firstSavePath: path ) )
+			return false;
+
+		_asset = AssetSystem.FindByPath( path ) ?? AssetSystem.RegisterFile( path );
+		if ( _asset is not null )
+		{
+			_editorKey = _asset.AbsolutePath ?? _asset.Name;
+			IAssetEditor.OpenSingleEditors[_editorKey] = this;
+			ActivateModel();
+		}
+		return true;
+	}
+
+	private async void Save()
+	{
+		if ( await SaveDocument() )
 			RefreshUi();
 	}
 
-	private void SaveAndCompile()
+	private async void SaveAndCompile()
 	{
-		if ( _presenter.Save() )
+		if ( await SaveDocument() )
 			CompileAsset( false );
 	}
 
@@ -911,7 +962,8 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 			SetStatus( force ? "Forced managed model compile completed." : "Managed model compile completed." );
 			_asset ??= AssetSystem.FindByPath( sourcePath ) ?? AssetSystem.RegisterFile( sourcePath );
 			ActivateModel();
-			_preview.SetModel( _asset?.LoadResource<Model>() ?? Model.Load( modelPath ) );
+			CancelLivePreview();
+			ApplyPreview( _asset?.LoadResource<Model>() ?? Model.Load( modelPath ) );
 		}
 		else
 		{
@@ -976,10 +1028,8 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 
 	private void GroupSelected()
 	{
-		if ( _presenter.SelectedNode?.Parent is null )
-			return;
-
-		ModelDocDialog.AskString( this, "Group ModelDoc Node", "Folder Name", "New Folder", "Group", _presenter.GroupSelected );
+		if ( _presenter.TryGroupSelected( "New Folder" ) )
+			_outliner.BeginRename();
 	}
 
 	private void ShowReparentMenu()
@@ -1003,15 +1053,15 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 
 		var options = new List<PanelOption>();
 
-		void AddOption( ModelDocNodeSchema schema, string group ) => options.Add( new PanelOption( ModelDocNodeLabels.TypeTitle( schema.SerializedName ), schema.SerializedName )
+		void AddOption( ModelDocNodeSchema schema, string group ) => options.Add( new PanelOption( ModelDocNodeLabels.TypeTitle( schema.SerializedName ), schema )
 		{
 			Subtitle = group,
 			Tooltip = schema.Description,
-			Icon = "add"
+			Icon = "category"
 		} );
 
-		var here = presenter.GetCreatableNodes().ToArray();
-		if ( here.Length > 0 && selected.Parent is not null )
+		var here = selected.Parent is null ? [] : presenter.GetCreatableNodes().ToArray();
+		if ( here.Length > 0 )
 		{
 			var group = $"Add to {ModelDocNodeLabels.Title( selected )}";
 			foreach ( var schema in here.OrderBy( x => ModelDocNodeLabels.TypeTitle( x.SerializedName ) ) )
@@ -1019,16 +1069,38 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 		}
 
 		var schemaSet = presenter.Document.Schema;
-		foreach ( var group in presenter.GetSearchableNodes()
-			.GroupBy( x => schemaSet.GetBaseChain( x.ClassName ).SelectMany( b => b.ValidParents ?? [] ).FirstOrDefault() ?? "" )
-			.OrderBy( x => ModelDocNodeLabels.TypeTitle( x.Key ) ) )
+		string Category( ModelDocNodeSchema schema )
 		{
-			var category = group.Key.Length == 0 ? "Other" : ModelDocNodeLabels.TypeTitle( group.Key );
+			var parent = schemaSet.GetBaseChain( schema.ClassName ).SelectMany( x => x.ValidParents ?? [] ).FirstOrDefault();
+			return parent switch
+			{
+				"RootNode" => "Model",
+				null or "" when schema.SerializedName.Contains( "Config", StringComparison.Ordinal ) => "Configuration",
+				null or "" => "Other",
+				_ => ModelDocNodeLabels.TypeTitle( parent )
+			};
+		}
+
+		foreach ( var group in presenter.GetSearchableNodes().Except( here ).GroupBy( Category )
+			.OrderBy( x => x.Key == "Model" ? 0 : x.Key == "Other" ? 2 : 1 ).ThenBy( x => x.Key ) )
+		{
+			var category = group.Key;
 			foreach ( var schema in group.OrderBy( x => ModelDocNodeLabels.TypeTitle( x.SerializedName ) ) )
 				AddOption( schema, category );
 		}
 
-		_ = new SearchPicker( this, "Add Node", options, option => presenter.AddNode( (string)option.Value ) );
+		var picker = new SearchPicker( this, "Add Node", options,
+			option => presenter.AddNode( ((ModelDocNodeSchema)option.Value).SerializedName ),
+			option => ModelDocOutliner.LoadIcon( ((ModelDocNodeSchema)option.Value).OutlinerIcon ) );
+		picker.AddClass( "add-node-picker" );
+		picker.AddEventListener( "onmousedown", e =>
+		{
+			if ( e.Target == picker )
+			{
+				e.StopPropagation();
+				picker.Delete( true );
+			}
+		} );
 	}
 
 	private void OpenAssetLocation()
@@ -1113,7 +1185,7 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 	{
 		var document = _presenter.Document;
 		var name = _asset?.Name ??
-			(string.IsNullOrWhiteSpace( document?.SourcePath ) ? "ModelDoc" : Path.GetFileName( document.SourcePath ));
+			(document is null ? "ModelDoc" : document.SourcePath.Length == 0 ? "Untitled" : Path.GetFileName( document.SourcePath ));
 		_window.Title = _presenter.IsDirty ? $"{name} *" : name;
 		SaveSelection();
 
@@ -1168,6 +1240,7 @@ public sealed class ModelDocWindow : Panel, IAssetEditor, AssetSystem.IEventList
 
 	public override void OnDeleted()
 	{
+		CancelLivePreview();
 		EditorEvent.Unregister( this );
 
 		if ( _dockWindows is not null )

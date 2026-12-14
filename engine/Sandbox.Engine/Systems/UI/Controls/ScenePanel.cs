@@ -40,6 +40,7 @@ namespace Sandbox.UI
 		/// texture if the panel changes size, so I wouldn't hold onto this object.
 		/// </summary>
 		public Texture RenderTexture { get; private set; }
+		internal object CaptureOwner { get; set; }
 
 		/// <summary>
 		/// The Scene this panel renders.
@@ -204,7 +205,7 @@ namespace Sandbox.UI
 				{
 					RenderScene.PrepareSceneForRendering();
 					camera.InitializeRendering();
-					camera.RenderToTexture( RenderTexture );
+					camera.RenderToTexture( RenderTexture, new Sandbox.Rendering.ViewSetup { CaptureOwner = CaptureOwner } );
 				}
 				finally
 				{

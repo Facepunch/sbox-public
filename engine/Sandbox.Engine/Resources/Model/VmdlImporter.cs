@@ -9,21 +9,67 @@ internal static partial class VmdlImporter
 	internal static Model Load( string name, byte[] bytes, Func<string, byte[]> readResource, Func<string, Material> resolveMaterial )
 	{
 		ThreadSafe.AssertIsMainThread();
+		return Prepare( name, bytes, readResource, resolveMaterial ).Last();
+	}
+
+	// Decode the resource and its dependencies on a worker. Native meshes, surfaces and
+	// materials are only touched when the caller publishes the model on the main thread.
+	internal static IEnumerable<Model> Prepare( string name, byte[] bytes, Func<string, byte[]> readResource, Func<string, Material> resolveMaterial )
+	{
 		ArgumentNullException.ThrowIfNull( resolveMaterial );
+		var bodies = new List<Dictionary<string, object>>();
+		var import = new ModelFile.ImportData( bodies.Add );
+		var file = import.Read( bytes, readResource );
+		var morphAtlases = new Dictionary<string, TextureFile>( StringComparer.OrdinalIgnoreCase );
+		var draws = new List<(string Material, Action<ModelBuilder, Material> Add)>();
+		for ( int i = 0; i < file.Meshes.Count; i++ )
+		{
+			var source = file.Meshes[i];
+			var bones = file.MeshBoneToModelBone( i );
+			var atlas = ReadMorphAtlas( source, readResource, morphAtlases );
+			int vertexId = 0;
+			foreach ( var draw in source.DrawCalls )
+			{
+				int firstVertexId = vertexId;
+				vertexId = checked(vertexId + draw.VertexCount);
+				if ( draw.IndexCount == 0 || draw.VertexBuffers.Count == 0 ) continue;
+				draws.Add( (draw.Material, PrepareDraw( source, draw, bones, atlas, firstVertexId )) );
+			}
+		}
+
+		return CreateSteps( name, file, import, bodies, draws, resolveMaterial );
+	}
+
+	// Null marks a safe pause between native operations. The last step returns the complete model.
+	static IEnumerable<Model> CreateSteps( string name, ModelFile file, ModelFile.ImportData import,
+		List<Dictionary<string, object>> bodies, List<(string Material, Action<ModelBuilder, Material> Add)> draws,
+		Func<string, Material> resolveMaterial )
+	{
+		ThreadSafe.AssertIsMainThread();
 		var builder = Model.Builder.WithName( name );
 		int bodyCount = 0;
 		Dictionary<int, Vector3> massCenters = null;
 		Dictionary<string, string> clothParents = null;
-		var import = new ModelFile.ImportData( physics =>
+		foreach ( var body in bodies )
 		{
-			bodyCount += AddPhysics( builder, physics, bodyCount, ref massCenters );
-			ReadClothParents( physics, ref clothParents );
-		} );
-		var file = import.Read( bytes, readResource );
+			bodyCount += AddPhysics( builder, body, bodyCount, ref massCenters );
+			ReadClothParents( body, ref clothParents );
+			yield return null;
+		}
 		Material fallback = null;
 		Material DefaultSurface() => fallback ??= Material.Load( "materials/dev/primary_white.vmat" );
 
-		var skins = file.MaterialGroups.Select( group => group.Materials.Select( resolveMaterial ).ToArray() ).ToArray();
+		var skins = new Material[file.MaterialGroups.Count][];
+		for ( int i = 0; i < skins.Length; i++ )
+		{
+			var paths = file.MaterialGroups[i].Materials;
+			skins[i] = new Material[paths.Count];
+			for ( int j = 0; j < paths.Count; j++ )
+			{
+				skins[i][j] = resolveMaterial( paths[j] );
+				yield return null;
+			}
+		}
 		var defaults = new Dictionary<string, Material>( StringComparer.OrdinalIgnoreCase );
 		if ( skins.Length > 0 )
 		{
@@ -57,21 +103,12 @@ internal static partial class VmdlImporter
 
 		var hitboxProperties = AddHitboxes( builder, import.HitboxSets );
 
-		var morphAtlases = new Dictionary<string, TextureFile>( StringComparer.OrdinalIgnoreCase );
-		for ( int i = 0; i < file.Meshes.Count; i++ )
+		yield return null;
+		foreach ( var (path, add) in draws )
 		{
-			var source = file.Meshes[i];
-			var bones = file.MeshBoneToModelBone( i );
-			var atlas = ReadMorphAtlas( source, readResource, morphAtlases );
-			int vertexId = 0;
-			foreach ( var draw in source.DrawCalls )
-			{
-				int firstVertexId = vertexId;
-				vertexId = checked(vertexId + draw.VertexCount);
-				if ( draw.IndexCount == 0 || draw.VertexBuffers.Count == 0 ) continue;
-				var material = string.IsNullOrEmpty( draw.Material ) ? null : (defaults.TryGetValue( draw.Material, out var skin ) ? skin : resolveMaterial( draw.Material )) ?? DefaultSurface();
-				AddDraw( builder, source, draw, bones, material, atlas, firstVertexId );
-			}
+			var material = string.IsNullOrEmpty( path ) ? null : (defaults.TryGetValue( path, out var skin ) ? skin : resolveMaterial( path )) ?? DefaultSurface();
+			add( builder, material );
+			yield return null;
 		}
 
 		for ( int i = 0; i < skins.Length; i++ )
@@ -91,7 +128,7 @@ internal static partial class VmdlImporter
 				native.AddMeshGroup( group );
 			native.SetDefaultMeshGroupMask( file.DefaultMeshGroupMask );
 		} );
-		if ( model is null ) return null;
+		if ( model is null ) yield break;
 
 		// The runtime body descriptor has no mass-center fields. Keep overrides on the model physics parts.
 		if ( massCenters is not null && model.Physics is { } physics )
@@ -121,10 +158,10 @@ internal static partial class VmdlImporter
 			foreach ( var controller in morphs.Controllers )
 				model.Morphs.AddControllerRange( controller.Name, controller.Min );
 		}
-		return model;
+		yield return model;
 	}
 
-	static void AddDraw( ModelBuilder builder, ModelMesh source, MeshDrawCall draw, int[] bones, Material material, TextureFile atlas, int firstVertexId )
+	static Action<ModelBuilder, Material> PrepareDraw( ModelMesh source, MeshDrawCall draw, int[] bones, TextureFile atlas, int firstVertexId )
 	{
 		var primitive = draw.Primitive switch
 		{
@@ -135,12 +172,6 @@ internal static partial class VmdlImporter
 			PrimitiveKind.Points => MeshPrimitiveType.Points,
 			_ => throw new InvalidDataException( $"Unsupported mesh primitive {draw.Primitive}" )
 		};
-		var mesh = new Mesh( source.Name, material, primitive ) { Bounds = new BBox( source.Mins, source.Maxs ) };
-		if ( bones.Length > 0 )
-		{
-			mesh.Buffers.BoneWeightCount = source.BoneWeightCount;
-			mesh.Buffers.BonePalette = bones;
-		}
 		var buffer = source.IndexBuffers[draw.IndexBuffer.Buffer];
 		int first = checked(draw.StartIndex + draw.IndexBuffer.Offset / buffer.Size);
 		if ( first < 0 || draw.IndexCount < 0 || draw.IndexCount > buffer.Count - first )
@@ -155,13 +186,13 @@ internal static partial class VmdlImporter
 
 		if ( atlas is not null && maxIndex >= draw.VertexCount )
 			throw new InvalidDataException( "Morph draw index outside its vertex range" );
-		mesh.Buffers.CompiledMorphs = atlas is null ? null : MorphRows( source, atlas, firstVertexId, draw.VertexCount );
+		var morphs = atlas is null ? null : MorphRows( source, atlas, firstVertexId, draw.VertexCount );
 
 		// Morph texels address vertices across draws. Keep the columns of a partial first row.
-		int padding = mesh.Buffers.CompiledMorphs is null ? 0 : firstVertexId % source.Morphs.Width;
+		int padding = morphs is null ? 0 : firstVertexId % source.Morphs.Width;
 		int count = draw.VertexCount;
 		List<int> sparse = null;
-		if ( mesh.Buffers.CompiledMorphs is null && (maxIndex != count - 1 || count > indices.Length) )
+		if ( morphs is null && (maxIndex != count - 1 || count > indices.Length) )
 		{
 			// Some draws address a subset of a shared buffer with non-local indices.
 			sparse = CompactIndices( indices );
@@ -170,42 +201,57 @@ internal static partial class VmdlImporter
 		if ( padding != 0 )
 			for ( int i = 0; i < indices.Length; i++ ) indices[i] = checked(indices[i] + padding);
 
+		var streams = new List<(MeshVertexBuffer Buffer, ReadOnlyMemory<byte> Data)>();
+		Vector3[] vertices = null;
 		bool trace = (source.LodMask & 1) != 0 && primitive == MeshPrimitiveType.Triangles;
 		foreach ( var binding in draw.VertexBuffers )
 		{
 			var vb = source.VertexBuffers[binding.Buffer];
-			var data = vb.Data.AsSpan( binding.Offset );
+			var data = vb.Data.AsMemory( binding.Offset );
 			if ( vb.Fields.Any( f => f.PerInstance ) )
 			{
-				mesh.AddVertexStream( vb.Fields, vb.Stride, data[..(data.Length / vb.Stride * vb.Stride)] );
+				streams.Add( (vb, data[..(data.Length / vb.Stride * vb.Stride)]) );
 				continue;
 			}
 
 			var rows = DrawVertices( data, vb.Stride, draw.BaseVertex, count, padding, sparse );
-			mesh.AddVertexStream( vb.Fields, vb.Stride, rows );
+			streams.Add( (vb, rows) );
 			if ( trace && vb.Find( "POSITION" ) is { } position )
 			{
-				var vertices = new Vector3[count + padding];
+				vertices = new Vector3[count + padding];
 				for ( int i = 0; i < vertices.Length; i++ )
 				{
-					var v = position.Read( rows.Slice( i * vb.Stride, vb.Stride )[position.Offset..] );
+					var v = position.Read( rows.Span.Slice( i * vb.Stride, vb.Stride )[position.Offset..] );
 					vertices[i] = new Vector3( v.X, v.Y, v.Z );
 				}
-				builder.AddTraceMesh( vertices.AsSpan(), indices.AsSpan() );
 				trace = false;
 			}
 		}
-		mesh.CreateIndexBuffer( indices.Length, indices );
-		builder.AddMesh( mesh, source.LodMask, source.MeshGroupMask );
+		return ( builder, material ) =>
+		{
+			var mesh = new Mesh( source.Name, material, primitive ) { Bounds = new BBox( source.Mins, source.Maxs ) };
+			if ( bones.Length > 0 )
+			{
+				mesh.Buffers.BoneWeightCount = source.BoneWeightCount;
+				mesh.Buffers.BonePalette = bones;
+			}
+			mesh.Buffers.CompiledMorphs = morphs;
+			foreach ( var (vb, data) in streams )
+				mesh.AddVertexStream( vb.Fields, vb.Stride, data.Span );
+			if ( vertices is not null )
+				builder.AddTraceMesh( vertices.AsSpan(), indices.AsSpan() );
+			mesh.CreateIndexBuffer( indices.Length, indices );
+			builder.AddMesh( mesh, source.LodMask, source.MeshGroupMask );
+		};
 	}
 
-	static ReadOnlySpan<byte> DrawVertices( ReadOnlySpan<byte> data, int stride, int first, int count, int padding, List<int> sparse )
+	static ReadOnlyMemory<byte> DrawVertices( ReadOnlyMemory<byte> data, int stride, int first, int count, int padding, List<int> sparse )
 	{
 		if ( sparse is not null )
 		{
 			var rows = new byte[checked(count * stride)];
 			for ( int i = 0; i < count; i++ )
-				data.Slice( checked((first + sparse[i]) * stride), stride ).CopyTo( rows.AsSpan( i * stride ) );
+				data.Span.Slice( checked((first + sparse[i]) * stride), stride ).CopyTo( rows.AsSpan( i * stride ) );
 			return rows;
 		}
 
@@ -214,8 +260,8 @@ internal static partial class VmdlImporter
 
 		var padded = new byte[checked((count + padding) * stride)];
 		for ( int i = 0; i < padding; i++ )
-			vertices[..stride].CopyTo( padded.AsSpan( i * stride ) );
-		vertices.CopyTo( padded.AsSpan( padding * stride ) );
+			vertices.Span[..stride].CopyTo( padded.AsSpan( i * stride ) );
+		vertices.Span.CopyTo( padded.AsSpan( padding * stride ) );
 		return padded;
 	}
 

@@ -18,6 +18,8 @@ internal sealed partial class ModelDocPreview
 		ModelDocDialog.ContextMenu( _view, menu =>
 		{
 			menu.AddOption( "Frame Model", "center_focus_strong", FrameModel );
+			if ( _selectedBone is not null && ShowSkeleton )
+				menu.AddOption( $"Copy Bone Name ({_selectedBone})", "content_copy", CopyBoneName );
 			menu.AddOption( "Simulate Physics", value => SimulatePhysics = value ).Checked = SimulatePhysics;
 
 			menu.AddSeparator();
@@ -78,16 +80,19 @@ internal sealed partial class ModelDocPreview
 		} );
 
 		var streams = menu.AddMenu( "Vertex Streams", "gradient" );
+		var choices = new Dictionary<string, Sandbox.UI.Menu>();
 		foreach ( var mode in StreamModes )
 		{
-			var name = mode;
-			var option = streams.AddOption( GetStreamModeTitle( name ), "palette", () =>
+			var option = streams.AddOption( GetStreamModeTitle( mode ), "palette" );
+			choices[mode] = option;
+			option.Checked = View.StreamMode == mode;
+			option.Toggled = _ =>
 			{
-				View.StreamMode = name;
+				View.StreamMode = mode;
+				foreach ( var (key, choice) in choices )
+					choice.Checked = key == mode;
 				SaveViewOptions();
-			} );
-
-			option.Checked = View.StreamMode == name;
+			};
 		}
 
 		streams.AddSeparator();

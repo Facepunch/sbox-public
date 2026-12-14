@@ -7,9 +7,9 @@ internal sealed partial class ModelDocPreview
 	private ModelPhysics _modelPhysics;
 	private PhysicsBody _grabBody;
 	private PhysicsBody _mouseBody;
-	private Sandbox.Physics.FixedJoint _mouseJoint;
+	private Sandbox.Physics.ControlJoint _mouseJoint;
 	private Vector3 _grabLocalPosition;
-	private float _grabDistance;
+	private Plane _grabPlane;
 	private bool _simulating;
 	private int _registeredBodies;
 	private bool _bodiesReady;
@@ -165,15 +165,17 @@ internal sealed partial class ModelDocPreview
 
 		_grabBody = body;
 		_grabLocalPosition = body.Transform.PointToLocal( trace.HitPosition );
-		_grabDistance = trace.HitPosition.Dot( ray.Forward );
+		_grabPlane = new Plane( trace.HitPosition, _camera.WorldRotation.Forward );
 
-		_mouseJoint = Sandbox.Physics.PhysicsJoint.CreateFixed(
+		_mouseJoint = Sandbox.Physics.PhysicsJoint.CreateControl(
 			new Sandbox.Physics.PhysicsPoint( _mouseBody ),
 			new Sandbox.Physics.PhysicsPoint( body, _grabLocalPosition ) );
 
-		var maxForce = 100.0f * body.Mass * _scene.PhysicsWorld.Gravity.Length;
-		_mouseJoint.SpringLinear = new Sandbox.Physics.PhysicsSpring( 15, 1, maxForce );
-		_mouseJoint.SpringAngular = new Sandbox.Physics.PhysicsSpring( 0, 0, 0 );
+		var maxForce = 20.0f * body.Mass * _scene.PhysicsWorld.Gravity.Length;
+		_mouseJoint.LinearSpring = new Sandbox.Physics.PhysicsSpring( 6, 1, maxForce );
+		_mouseJoint.AngularSpring = default;
+		_mouseJoint.MaxVelocityForce = 0;
+		_mouseJoint.MaxVelocityTorque = 0;
 		return true;
 	}
 
@@ -189,9 +191,7 @@ internal sealed partial class ModelDocPreview
 		}
 
 		var ray = GetCursorRay();
-		var plane = new Plane( _camera.WorldRotation.Forward, _grabDistance );
-
-		if ( plane.TryTrace( ray, out var hitPoint, true ) )
+		if ( _grabPlane.TryTrace( ray, out var hitPoint, true ) )
 			_mouseBody.Position = hitPoint;
 
 		using var scope = Gizmo.Scope( "PhysicsGrab" );

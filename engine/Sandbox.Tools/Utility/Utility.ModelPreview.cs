@@ -6,6 +6,7 @@ public static partial class EditorUtility
 	public static void ConfigureScenePreview( Sandbox.UI.ScenePanel panel, Gizmo.Instance gizmos )
 	{
 		panel.TickScene = false;
+		panel.CaptureOwner ??= new object();
 		panel.GizmoInstance = gizmos;
 	}
 
