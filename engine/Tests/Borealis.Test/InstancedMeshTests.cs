@@ -205,6 +205,25 @@ public class InstancedMeshTests
 	}
 
 	[TestMethod]
+	public void CpuInstancesKeepTheHorizontalFadeMidpoint()
+	{
+		var world = new RenderWorld();
+		var obj = Instances( [new( new Vector3( 41, 0, 0 ) ), new( new Vector3( 40, 0, 5 ) ), new( new Vector3( 40, 5, 0 ) )] );
+		obj.Fade = new DistanceFade( 30, 50 );
+		world.Add( obj );
+
+		using var system = new RenderSystem { DepthPrepass = false };
+		Borealis.Shadows.ShadowMapper.ResetCache();
+		var view = LookingDownX();
+		CollectAndPrepare( system, world, view );
+		CollectionAssert.AreEqual( new[] { 40f }, DrawnX( system, system.MainPass, 2 )[1], "height doesn't push the midpoint past the cutoff" );
+
+		obj.Fade = default;
+		CollectAndPrepare( system, world, view );
+		CollectionAssert.AreEquivalent( new[] { 41f, 40f, 40f }, DrawnX( system, system.MainPass, 2 )[1], "clearing the fade restores the culled placements" );
+	}
+
+	[TestMethod]
 	public void InstancesAreDrawnOnTheCpuWithoutResidentMeshes()
 	{
 		var world = new RenderWorld();

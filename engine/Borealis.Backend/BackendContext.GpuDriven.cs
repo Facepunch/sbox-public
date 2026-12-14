@@ -1209,8 +1209,9 @@ internal sealed partial class BackendContext
 						(visibilityFirst, vertexBase) = visibility is not null && stride < MaxBatchStride && (long)stride * fragmentCount < int.MaxValue && (uint)batch.FirstArg < (uint)keys.Length
 							? tables.Visibility( keys[batch.FirstArg], fragmentCount, (int)stride * fragmentCount )
 							: (GpuDrivenTables.NoVisibility, GpuDrivenTables.NoVisibility);
-						// Bit 7: this draw cross-fades its LODs (its material dithers them), only below LOD 8 so the bit is free
-						kind = 8u | (uint)batch.Lod << 4 | (meshes.FadesLods && batch.Lod < 8 && material.DithersLodFade ? 0x80u : 0) | stride << 8;
+						// Bit 7: this draw dithers its LOD cross-fades or distance fade (its material dithers them), only below LOD 8
+						// so the bit is free
+						kind = 8u | (uint)batch.Lod << 4 | ((meshes.FadesLods || meshes.FadesByDistance) && batch.Lod < 8 && material.DithersLodFade ? 0x80u : 0) | stride << 8;
 					}
 					else
 					{
@@ -3143,16 +3144,25 @@ internal sealed partial class BackendContext
 	}
 
 	/// <summary>
-	/// The header packs the LOD count, switch count (bits 8-15), fade flag (bit 16) and switch distances 1 through 7.
-	/// Each mesh supplies bounds, LOD scale and transform slot.
+	/// The header packs the LOD count, switch count (bits 8-15), fade flag (bit 16), distance fade flag (bit 17) and switch
+	/// distances 1 through 7, the last two the distance fade's start and end when it has one. Each mesh supplies bounds, LOD
+	/// scale and transform slot.
 	/// </summary>
 	static void WriteResidentMeshes( ResidentMeshes meshes, int slotOffset, Span<byte> bytes )
 	{
 		ref var header = ref MemoryMarshal.AsRef<ResidentMeshHeader>( bytes[..ResidentMeshHeader.Size] );
 		var switches = meshes.SwitchDistances;
-		header.Lods = (uint)meshes.LodCount | (uint)switches.Length << 8 | (meshes.FadesLods ? 1u << 16 : 0);
+		var fades = meshes.FadesByDistance;
+		header.Lods = (uint)meshes.LodCount | (uint)switches.Length << 8 | (meshes.FadesLods ? 1u << 16 : 0) | (fades ? 1u << 17 : 0);
 		var distances = header.SwitchDistances;
 		for ( int i = 0; i < distances.Length; i++ ) distances[i] = i + 1 < switches.Length ? switches[i + 1] : 0;
+
+		// The distance fade, in the two switch distances its model doesn't use (ResidentMeshes.FadesByDistance)
+		if ( fades )
+		{
+			distances[^2] = meshes.Fade.Start;
+			distances[^1] = meshes.Fade.End;
+		}
 
 		var records = MemoryMarshal.Cast<byte, ResidentMeshRecord>( bytes[ResidentMeshHeader.Size..] );
 		for ( int i = 0; i < meshes.Count; i++ )

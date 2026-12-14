@@ -540,9 +540,10 @@ internal sealed partial class AggregateRenderFeature : RenderFeature
 		var texels = view.LodTexelsPerUnit > 0;
 		return new GpuContext.GpuDrivenCull
 		{
-			// Resident meshes: culled as the CPU's collect culls them, their LOD picked as Classify picks it
+			// Resident meshes: culled as the CPU's collect culls them, their LOD picked as Classify picks it. A texel view picks
+			// no LOD by distance (a zero tangent), but keeps the root camera for resident meshes' distance fades
 			KeepsSmallMeshes = view.KeepsSmallCasters,
-			LodCamera = texels ? default : new Vector4( root.Position, MathF.Tan( root.FieldOfView.DegreeToRadian() * 0.5f ) ),
+			LodCamera = new Vector4( root.Position, texels ? 0 : MathF.Tan( root.FieldOfView.DegreeToRadian() * 0.5f ) ),
 			LodWidth = texels ? view.LodTexelsPerUnit : root.Viewport.Width * root.LodScale,
 			LodTexels = texels,
 			GeneratedLods = texels || !view.IsShadow && !view.View.Capture && ReferenceEquals( view.View, root ),

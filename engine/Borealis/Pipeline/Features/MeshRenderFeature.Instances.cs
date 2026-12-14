@@ -79,6 +79,7 @@ internal sealed partial class MeshRenderFeature
 			if ( obj.Mesh is not { IsSkinned: false } model || obj.Count == 0 || obj.LayerMatch != LayerMatch.None || (!shadow && !obj.GameLayers) ) continue;
 
 			var placement = obj.Placed;
+			var fade = obj.Fade;
 			var count = placement.Centers.Length;
 			ref var state = ref instanceStates[index];
 			if ( state.Object is null )
@@ -141,6 +142,9 @@ internal sealed partial class MeshRenderFeature
 					var center = centers[i];
 					var extent = extents[i];
 					if ( (!inside && !frustum.Intersects( center, extent )) || size.Culls( center, extent ) || (sphere is { } s && center.Distance( s.Center ) - extent.Length > s.Radius) ) continue;
+
+					// CPU draws can't dither, so keep the first half of the fade as non-dithering GPU batches do.
+					if ( fade.KeptAt( center, camera ) < 0.5f ) continue;
 
 					var lod = 0;
 					if ( lodCount > 1 )

@@ -87,6 +87,14 @@ class ClutterLayer
 	private const float TileHeight = 50000f;
 	private bool _dirty = false;
 
+	/// <summary>
+	/// A streamed layer's distance fade (<see cref="UpdateTiles"/>). Its tiles always cover
+	/// <see cref="ClutterDefinition.TileRadius"/> tiles' width around the camera, so its instances fade out over the last tile
+	/// inside that (at most its outer half, so a small radius doesn't fade from the camera) and are culled past it: tiles
+	/// streaming in and out at the edge of the square never pop. Volume and painted layers don't stream, so don't fade.
+	/// </summary>
+	private Borealis.DistanceFade _fade;
+
 	public ClutterLayer( ClutterSettings settings, GameObject parentObject, ClutterGridSystem gridSystem )
 	{
 		Settings = settings;
@@ -116,6 +124,9 @@ class ClutterLayer
 		_pendingJobs.Clear();
 		if ( !Settings.IsValid )
 			return _pendingJobs;
+
+		var reach = Settings.Clutter.TileRadius * Settings.Clutter.TileSize;
+		_fade = new Borealis.DistanceFade( reach - MathF.Min( Settings.Clutter.TileSize, reach * 0.5f ), reach );
 
 		var centerTile = WorldToTile( center );
 		_activeCoords.Clear();
@@ -476,6 +487,7 @@ class ClutterLayer
 			}
 
 			batch.SetInstances( _gathered.AsSpan( 0, total ) );
+			batch.Fade = _fade;
 		}
 
 		// The batches copied the transforms, so the buffers can be reused.

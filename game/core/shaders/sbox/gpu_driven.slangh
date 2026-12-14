@@ -43,23 +43,34 @@ uint2 BorealisGpuDrivenInstance( uint nInstance )
 	return uint2( vRecord.x & 0xffffffu, vRecord.y );
 }
 
-// The instance's LOD fade (LodFadeKeep in sbox/lod_fade.slangh): 0 none; else the share of pixels the new LOD keeps, of
-// 128, bit 7 set for the LOD it fades from
+// The instance's fade (LodFadeKeep in sbox/lod_fade.slangh, MeshFadeKept in sbox/gpu_driven_cull.slangh): 0 none; else a
+// share of 64 in bits 0-5. Bit 6 marks a distance fade, which fades the mesh out alone; without it a LOD cross-fade, bit 7
+// set for the LOD it fades from
 uint BorealisGpuDrivenFade( uint nInstance )
 {
 	return g_bindless_VertexBuffers[ g_nBorealisInstances ].Load( nInstance * InstanceRecord_Size + InstanceRecord_Transform ) >> 24;
 }
 
-// A LOD cross-fade's dither: the new LOD keeps the pixels whose noise is under its share, the old one the rest, so the two
-// cover each pixel once, in every pass and whatever the multisampling
-void BorealisLodFadeClip( uint nFade, float2 vPositionSs )
+float BorealisFadeShare( uint nFade ) { return ( nFade & 63 ) / 64.0; }
+bool BorealisFadesByDistance( uint nFade ) { return ( nFade & 64 ) != 0; }
+
+// Whether a pixel of noise flNoise in [0, 1) keeps a fade: the new LOD, or a distance fade, keeps the pixels whose noise is
+// under its share, the old LOD the rest, so a cross-fade's two LODs cover each pixel once, in every pass. Every pixel for
+// no fade
+bool BorealisLodFadeKeeps( uint nFade, float flNoise )
 {
 	if ( nFade == 0 )
-		return;
+		return true;
 
+	bool bNew = flNoise < BorealisFadeShare( nFade );
+	return ( nFade & 128 ) != 0 ? !bNew : bNew;
+}
+
+// The fade's dither for a .shader that clips it itself
+void BorealisLodFadeClip( uint nFade, float2 vPositionSs )
+{
 	float flNoise = frac( 52.9829189 * frac( dot( floor( vPositionSs ), float2( 0.06711056, 0.00583715 ) ) ) );
-	bool bNew = flNoise < ( nFade & 127 ) / 128.0;
-	if ( bNew == ( ( nFade & 128 ) != 0 ) )
+	if ( !BorealisLodFadeKeeps( nFade, flNoise ) )
 		discard;
 }
 

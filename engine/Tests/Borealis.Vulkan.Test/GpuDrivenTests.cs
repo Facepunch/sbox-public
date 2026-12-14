@@ -927,6 +927,18 @@ public class GpuDrivenTests : RenderGpuTest
 			Frame();
 			Look( -100 );
 			Assert.AreEqual( 0, Different( near, Frame() ), "a fade turned back at once draws the near LOD alone, the frame it turns" );
+
+			// Change only the fade on an already resident group. All five centres are 100 to 129 units away,
+			// so even a batch that would switch off at halfway must still draw some pixels when it dithers.
+			instances.Fade = new DistanceFade( 20, 80 );
+			var gone = Settled();
+			Assert.IsTrue( Different( near, gone ) > 0, "past the fade end the instances disappear" );
+			instances.Fade = new DistanceFade( 20, 160 );
+			var fading = Settled();
+			Assert.IsTrue( Different( gone, fading ) > 0, "alpha-tested instances keep some pixels past halfway" );
+			Assert.IsTrue( Different( near, fading ) > 0, "the same instances also drop pixels" );
+			instances.Fade = default;
+			Assert.AreEqual( 0, Different( near, Settled() ), "removing the fade restores full coverage" );
 			Assert.AreEqual( 0, Device.ValidationErrors, "no validation errors" );
 		}
 		finally

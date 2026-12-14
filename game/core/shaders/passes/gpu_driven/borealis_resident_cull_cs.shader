@@ -379,7 +379,7 @@ void Squeeze( uint nGroup, uint nThread )
 	if ( bActive )
 		LoadBatch( records, vMap.x * BatchRecord_Size, vBatch, vVisibility );
 	bool bMeshes = ( vVisibility.z & 8 ) != 0;
-	// Resident meshes: bit 7 means the draw dithers its LOD cross-fades (then below LOD 8)
+	// Resident meshes: bit 7 means the draw dithers its LOD cross-fades and distance fade (then below LOD 8)
 	bool bBatchDithers = ( vVisibility.z & 0x88u ) == 0x88u;
 	uint nBatchLod = ( vVisibility.z >> 4 ) & ( bBatchDithers ? 7u : 15u );
 	uint nStride = ( vVisibility.z >> 8 ) & BatchStrideMask;
@@ -476,6 +476,7 @@ void Squeeze( uint nGroup, uint nThread )
 			bool bLodTexels = frame.Load( vView.x + CullViewRecord_LodTexels ) != 0;
 			uint nFade;
 			bKept = MeshLodKept( vHeader0, vHeader1, vCenter, flLodScale, vLodCamera, flLodWidth, bLodTexels, ( vViewFlags.x & 64 ) != 0, nTransform, nBatchLod, bBatchDithers, g_nResidentLodFadeNow, g_nResidentLodFadeTicks, nFade );
+			bKept = bKept && MeshFadeKept( MeshFadeShare( vHeader0, vHeader1, vCenter, vLodCamera ), bBatchDithers, nFade );
 			nViewTransform |= nFade << 24;
 		}
 
