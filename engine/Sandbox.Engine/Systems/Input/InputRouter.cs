@@ -1,4 +1,4 @@
-﻿using NativeEngine;
+using NativeEngine;
 using Sandbox.Diagnostics;
 using Sandbox.Internal;
 using Sandbox.UI;
@@ -243,7 +243,7 @@ internal static partial class InputRouter
 		if ( !filesystem.FileExists( filepath ) )
 			return;
 
-		SdlCursors.LoadCursorFromFile( filepath, name, hotX, hotY );
+		EngineCursorLoader.LoadCursorFromFile( filepath, name, hotX, hotY );
 	}
 
 	/// <summary>

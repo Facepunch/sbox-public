@@ -1,10 +1,14 @@
-﻿namespace Sandbox;
+namespace Sandbox;
 
 internal static partial class Rules
 {
 	internal static string[] BaseAccess = new[]
 	{
 		"Sandbox.Engine/*",
+		"Sandbox.Graphics/*",
+		"Sandbox.UI/*",
+		"Sandbox.Projects/Sandbox.DataModel.ProjectConfig*",
+		"Sandbox.Projects/Sandbox.DataModel.ProjectAISettings*",
 		"Sandbox.System/*",
 		"Sandbox.Filesystem/*",
 		"Sandbox.Bind/*",

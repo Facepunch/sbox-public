@@ -17,7 +17,7 @@ internal static class PanelWindows
 	internal static IPanelWindow CaptureWindow { get; set; }
 
 	/// <summary>
-	/// Mouse movement this frame while captured - what <see cref="Mouse.Delta"/> reads then.
+	/// Mouse movement this frame while captured - what the captured mouse delta reads then.
 	/// </summary>
 	internal static Vector2 CaptureDelta { get; set; }
 
@@ -174,9 +174,7 @@ internal static class PanelWindows
 	internal static void FrameEnd()
 	{
 		// The game window's render thread may be drawing with borrowed targets
-		Sandbox.BorealisVulkanRenderBackend.JoinRenderThread();
-		RenderTarget.EndOfFrame();
-		EngineLoop.DrainFrameEndDisposables();
+		DesktopServices.FrameEnd();
 	}
 
 	/// <summary>

@@ -1,3 +1,4 @@
+using Sdl = Borealis.Sdl.SdlApi;
 using NativeEngine;
 using System;
 using System.Runtime.InteropServices;
@@ -74,54 +75,54 @@ public unsafe class ControllerTests
 
 	static void WithController( Action<Controller> test )
 	{
-		var get = Sdl.__N.globalSdl_GetGamepadFromID;
-		var name = Sdl.__N.globalSdl_GetGamepadName;
-		var type = Sdl.__N.globalSdl_GetRealGamepadType;
-		var led = Sdl.__N.globalSdl_SetGamepadLED;
-		var vibrate = Sdl.__N.globalSdl_RumbleGamepad;
-		var triggers = Sdl.__N.globalSdl_RumbleGamepadTriggers;
-		var hasSensor = Sdl.__N.globalSdl_GamepadHasSensor;
-		var sensor = Sdl.__N.globalSdl_GetGamepadSensorData;
+		var get = Sdl.Calls.GetGamepadFromID;
+		var name = Sdl.Calls.GetGamepadName;
+		var type = Sdl.Calls.GetRealGamepadType;
+		var led = Sdl.Calls.SetGamepadLED;
+		var vibrate = Sdl.Calls.RumbleGamepad;
+		var triggers = Sdl.Calls.RumbleGamepadTriggers;
+		var hasSensor = Sdl.Calls.GamepadHasSensor;
+		var sensor = Sdl.Calls.GetGamepadSensorData;
 		try
 		{
-			Sdl.__N.globalSdl_GetGamepadFromID = &Get;
-			Sdl.__N.globalSdl_GetGamepadName = &Name;
-			Sdl.__N.globalSdl_GetRealGamepadType = &Type;
-			Sdl.__N.globalSdl_SetGamepadLED = &Led;
-			Sdl.__N.globalSdl_RumbleGamepad = &Rumble;
-			Sdl.__N.globalSdl_RumbleGamepadTriggers = &Rumble;
-			Sdl.__N.globalSdl_GamepadHasSensor = &HasSensor;
-			Sdl.__N.globalSdl_GetGamepadSensorData = &Sensor;
+			Sdl.Calls.GetGamepadFromID = &Get;
+			Sdl.Calls.GetGamepadName = &Name;
+			Sdl.Calls.GetRealGamepadType = &Type;
+			Sdl.Calls.SetGamepadLED = &Led;
+			Sdl.Calls.RumbleGamepad = &Rumble;
+			Sdl.Calls.RumbleGamepadTriggers = &Rumble;
+			Sdl.Calls.GamepadHasSensor = &HasSensor;
+			Sdl.Calls.GetGamepadSensorData = &Sensor;
 			connected = sensorSupported = succeeds = true;
 			calls = sensorReads = 0;
 			test( new Controller( 123 ) );
 		}
 		finally
 		{
-			Sdl.__N.globalSdl_GetGamepadFromID = get;
-			Sdl.__N.globalSdl_GetGamepadName = name;
-			Sdl.__N.globalSdl_GetRealGamepadType = type;
-			Sdl.__N.globalSdl_SetGamepadLED = led;
-			Sdl.__N.globalSdl_RumbleGamepad = vibrate;
-			Sdl.__N.globalSdl_RumbleGamepadTriggers = triggers;
-			Sdl.__N.globalSdl_GamepadHasSensor = hasSensor;
-			Sdl.__N.globalSdl_GetGamepadSensorData = sensor;
+			Sdl.Calls.GetGamepadFromID = get;
+			Sdl.Calls.GetGamepadName = name;
+			Sdl.Calls.GetRealGamepadType = type;
+			Sdl.Calls.SetGamepadLED = led;
+			Sdl.Calls.RumbleGamepad = vibrate;
+			Sdl.Calls.RumbleGamepadTriggers = triggers;
+			Sdl.Calls.GamepadHasSensor = hasSensor;
+			Sdl.Calls.GetGamepadSensorData = sensor;
 		}
 	}
 
-	[UnmanagedCallersOnly] static IntPtr Get( uint id ) => connected ? (IntPtr)123 : IntPtr.Zero;
-	[UnmanagedCallersOnly] static InteropData Name( IntPtr gamepad ) => default;
-	[UnmanagedCallersOnly] static long Type( IntPtr gamepad ) => (long)Sdl.GamepadType.PS5;
-	[UnmanagedCallersOnly] static int Led( IntPtr gamepad, byte r, byte g, byte b ) { calls++; return succeeds ? 1 : 0; }
-	[UnmanagedCallersOnly] static int Rumble( IntPtr gamepad, ushort left, ushort right, uint duration ) { calls++; rumble = (left, right, duration); return succeeds ? 1 : 0; }
-	[UnmanagedCallersOnly] static int HasSensor( IntPtr gamepad, long sensor ) { calls++; return sensorSupported ? 1 : 0; }
+	[UnmanagedCallersOnly] static nint Get( uint id ) => connected ? (IntPtr)123 : IntPtr.Zero;
+	[UnmanagedCallersOnly] static byte* Name( nint gamepad ) => default;
+	[UnmanagedCallersOnly] static int Type( nint gamepad ) => (int)Sdl.GamepadType.PS5;
+	[UnmanagedCallersOnly] static byte Led( nint gamepad, byte r, byte g, byte b ) { calls++; return succeeds ? (byte)1 : (byte)0; }
+	[UnmanagedCallersOnly] static byte Rumble( nint gamepad, ushort left, ushort right, uint duration ) { calls++; rumble = (left, right, duration); return succeeds ? (byte)1 : (byte)0; }
+	[UnmanagedCallersOnly] static byte HasSensor( nint gamepad, int sensor ) { calls++; return sensorSupported ? (byte)1 : (byte)0; }
 	[UnmanagedCallersOnly]
-	static int Sensor( IntPtr gamepad, long sensor, IntPtr data, int count )
+	static byte Sensor( nint gamepad, int sensor, nint data, int count )
 	{
 		calls++;
 		sensorReads++;
 		lastSensor = sensor;
 		for ( var i = 0; i < count; i++ ) ((float*)data)[i] = i + 1;
-		return succeeds ? 1 : 0;
+		return succeeds ? (byte)1 : (byte)0;
 	}
 }

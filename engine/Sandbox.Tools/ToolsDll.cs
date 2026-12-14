@@ -93,6 +93,7 @@ internal class ToolsDll : IToolsDll
 		EditorTypeLibrary.AddAssembly( typeof( BaseFileSystem ).Assembly, false );
 		EditorTypeLibrary.AddAssembly( typeof( Sandbox.Internal.TypeLibrary ).Assembly, false );
 		EditorTypeLibrary.AddAssembly( typeof( ToolsDll ).Assembly, true ); // editor can access everything anyway
+		EditorTypeLibrary.AddAssembly( typeof( PanelWindow ).Assembly, true );
 		EditorTypeLibrary.AddAssembly( typeof( EngineLoop ).Assembly, false );
 		EditorTypeLibrary.AddAssembly( typeof( Facepunch.ActionGraphs.ActionGraph ).Assembly, false );
 		EditorTypeLibrary.AddAssembly( typeof( Mounting.BaseGameMount ).Assembly, false );

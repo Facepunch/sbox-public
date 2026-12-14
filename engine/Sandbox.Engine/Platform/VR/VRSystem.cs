@@ -42,7 +42,7 @@ internal static partial class VRSystem
 
 		initialized = true;
 
-		if ( !CommandLine.HasSwitch( "-vr" ) || CommandLine.HasSwitch( "-novr" ) )
+		if ( Application.IsManagedOnly || !CommandLine.HasSwitch( "-vr" ) || CommandLine.HasSwitch( "-novr" ) )
 			return;
 
 		if ( Application.IsHeadless || !OperatingSystem.IsWindows() )

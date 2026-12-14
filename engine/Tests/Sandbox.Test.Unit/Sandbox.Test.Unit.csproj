@@ -53,6 +53,9 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="..\..\Sandbox.Desktop\Sandbox.Desktop.csproj" />
+	</ItemGroup>
+	<ItemGroup>
 		<ProjectReference Include="..\..\Sandbox.Projects\Sandbox.Projects.csproj" />
 	</ItemGroup>
 </Project>

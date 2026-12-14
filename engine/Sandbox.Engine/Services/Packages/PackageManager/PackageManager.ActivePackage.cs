@@ -413,7 +413,13 @@ internal static partial class PackageManager
 		/// <see cref="AssemblyFileSystem"/>, matching how <see cref="DownloadCompiledDllAsync"/>
 		/// exposes backend dlls, so the normal load path picks them up.
 		/// </summary>
-		internal async Task<bool> CompileCodeArchive()
+		internal Task<bool> CompileCodeArchive()
+		{
+			if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds do not compile package code." );
+			return CompileCodeArchiveCore();
+		}
+
+		async Task<bool> CompileCodeArchiveCore()
 		{
 			// get all the code archives
 			var codeArchives = FileSystem.FindFile( "/", "*.cll", true ).ToArray();
@@ -585,6 +591,8 @@ internal static partial class PackageManager
 
 		public Microsoft.CodeAnalysis.PortableExecutableReference Lookup( string reference )
 		{
+			if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds do not resolve compiler references." );
+
 			// we can't do anything unless it's in a package
 			if ( !reference.StartsWith( "package." ) )
 				return default;

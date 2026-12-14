@@ -1,3 +1,4 @@
+using Sdl = Borealis.Sdl.SdlApi;
 using NativeEngine;
 using Sandbox.Engine;
 using System.Runtime.CompilerServices;
@@ -114,16 +115,16 @@ internal static partial class PanelWindowInput
 				break;
 			case Sdl.EventType.MouseButtonDown:
 			case Sdl.EventType.MouseButtonUp:
-				var button = SdlEvents.MouseButton( e.Button.Button );
-				if ( button != ButtonCode.BUTTON_CODE_INVALID ) OnMouseButton( window, button, e.Type == Sdl.EventType.MouseButtonDown, e.Button.Clicks, SdlEvents.Modifiers( Sdl.GetModState() ) );
+				var button = DesktopEvents.MouseButton( e.Button.Button );
+				if ( button != ButtonCode.BUTTON_CODE_INVALID ) OnMouseButton( window, button, e.Type == Sdl.EventType.MouseButtonDown, e.Button.Clicks, DesktopEvents.Modifiers( Sdl.GetModState() ) );
 				break;
 			case Sdl.EventType.MouseWheel:
-				var wheel = SdlEvents.WheelDelta( e.Wheel );
-				if ( wheel != Vector2.Zero ) OnMouseWheel( window, wheel.x, wheel.y, SdlEvents.Modifiers( Sdl.GetModState() ) );
+				var wheel = DesktopEvents.WheelDelta( e.Wheel );
+				if ( wheel != Vector2.Zero ) OnMouseWheel( window, wheel.x, wheel.y, DesktopEvents.Modifiers( Sdl.GetModState() ) );
 				break;
 			case Sdl.EventType.KeyDown:
 			case Sdl.EventType.KeyUp:
-				OnKey( window, Sandbox.Engine.KeyTranslation.ScanCodeToButtonCode( e.Key.Scancode ), e.Type == Sdl.EventType.KeyDown, SdlEvents.Modifiers( e.Key.Mod ) );
+				OnKey( window, Sandbox.Engine.KeyTranslation.ScanCodeToButtonCode( e.Key.Scancode ), e.Type == Sdl.EventType.KeyDown, DesktopEvents.Modifiers( e.Key.Mod ) );
 				break;
 			case Sdl.EventType.TextInput: OnText( window, Marshal.PtrToStringUTF8( e.Text.Text ) ); break;
 			case Sdl.EventType.TextEditing: OnImeComposition( window, Marshal.PtrToStringUTF8( e.Edit.Text ) ); break;
@@ -161,7 +162,7 @@ internal static partial class PanelWindowInput
 				if ( window == IntPtr.Zero ) return;
 				if ( PanelWindows.Find( window ) is not { } target ) return;
 				// An STA wait pumps messages mid-frame, so draw on the next frame instead. Borealis.Vulkan's frames are ours, not the scene system's
-				if ( Graphics.IsActive || BorealisVulkanWindow.IsDrawing ) { target.Resized(); return; }
+				if ( DesktopServices.IsDrawing() ) { target.Resized(); return; }
 				OnResized( window );
 			} );
 		}

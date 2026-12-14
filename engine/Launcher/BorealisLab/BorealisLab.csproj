@@ -33,6 +33,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="../../Sandbox.Desktop/Sandbox.Desktop.csproj" Private="false" />
 		<ProjectReference Include="..\..\Sandbox.Engine\Sandbox.Engine.csproj" Private="false" />
 		<!-- The window: a panel app (PanelAppSystem, PanelWindow) on the engine's Borealis.Vulkan device -->
 		<ProjectReference Include="..\..\Sandbox.AppSystem\Sandbox.AppSystem.csproj" Private="false" />

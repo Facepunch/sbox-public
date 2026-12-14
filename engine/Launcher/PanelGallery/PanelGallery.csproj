@@ -37,6 +37,8 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="../../Sandbox.Projects/Sandbox.Projects.csproj" Private="false" />
+		<ProjectReference Include="../../Sandbox.Desktop/Sandbox.Desktop.csproj" Private="false" />
 		<CompilerVisibleProperty Include="SandboxRazorRoot" />
 		<AdditionalFiles Include="UiTests\**\*.razor" />
 		<None Include="UiTests\**\*.scss" />
@@ -66,6 +68,8 @@
 		<ProjectReference Include="..\..\Sandbox.Engine\Sandbox.Engine.csproj"  Private="false"/>
 		<ProjectReference Include="..\..\Sandbox.Filesystem\Sandbox.Filesystem.csproj" Private="false" />
 		<ProjectReference Include="..\..\Sandbox.Tools\Sandbox.Tools.csproj" Private="false" />
+		<ProjectReference Include="..\..\Sandbox.Graphics\Sandbox.Graphics.csproj" Private="false" />
+		<ProjectReference Include="..\..\Sandbox.UI\Sandbox.UI.csproj" Private="false" />
 		<ProjectReference Include="..\..\Sandbox.System\Sandbox.System.csproj" Private="false" />
 		<ProjectReference Include="..\..\Sandbox.Services\Sandbox.Services.csproj" Private="false" />
 		<ProjectReference Include="..\..\Microsoft.AspNetCore.Components\Microsoft.AspNetCore.Components.csproj" Private="false" />
@@ -73,13 +77,4 @@
 
 	<Import Project="..\Shared\LaunchShared.projitems" Label="Shared" />
 
-	<ItemGroup>
-		<ProjectReference Include="../../Sandbox.Projects/Sandbox.Projects.csproj" Private="false" />
-	</ItemGroup>
-	<ItemGroup>
-		<ProjectReference Include="..\..\Sandbox.Graphics\Sandbox.Graphics.csproj" Private="false" />
-	</ItemGroup>
-	<ItemGroup>
-		<ProjectReference Include="..\..\Sandbox.UI\Sandbox.UI.csproj" Private="false" />
-	</ItemGroup>
 </Project>

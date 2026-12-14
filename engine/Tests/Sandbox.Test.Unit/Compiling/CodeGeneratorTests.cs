@@ -21,6 +21,8 @@ public class CodeGeneratorTests
 		MetadataReference.CreateFromFile( typeof( object ).Assembly.Location ),
 		MetadataReference.CreateFromFile( Path.Combine( Path.GetDirectoryName( typeof( object ).Assembly.Location ), "System.Runtime.dll" ) ),
 		MetadataReference.CreateFromFile( typeof( Component ).Assembly.Location ),
+		MetadataReference.CreateFromFile( typeof( RenderAttributes ).Assembly.Location ),
+		MetadataReference.CreateFromFile( typeof( Sandbox.UI.Panel ).Assembly.Location ),
 		MetadataReference.CreateFromFile( typeof( ConCmdAttribute ).Assembly.Location ),
 		MetadataReference.CreateFromFile( typeof( Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder ).Assembly.Location )
 	];

@@ -1,3 +1,4 @@
+using Sdl = Borealis.Sdl.SdlApi;
 using NativeEngine;
 using System;
 
@@ -25,7 +26,7 @@ internal partial class SurfaceWindow
 	/// </summary>
 	bool IPanelWindow.Frame()
 	{
-		using var _ = FrameTiming is { } timing ? timing.Scope() : default;
+		using var _ = FrameTiming is { } timing ? timing() : default;
 		return Frame();
 	}
 
@@ -39,7 +40,7 @@ internal partial class SurfaceWindow
 	/// <summary>
 	/// Where this window's frames are counted, when they shouldn't vanish into whatever's drawing them.
 	/// </summary>
-	internal Sandbox.Diagnostics.PerformanceStats.Timings FrameTiming { get; set; }
+	internal DesktopServices.FrameScope FrameTiming { get; set; }
 
 	RealTimeSince _sinceFrame;
 
@@ -77,7 +78,7 @@ internal partial class SurfaceWindow
 			{
 				// Scene panels queue their render during simulate - fill them in before we draw,
 				// otherwise a panel that just resized draws a texture with nothing in it yet.
-				ScenePanel.RenderPending();
+				PanelHost.SceneServices?.BeforeRender();
 
 				DrawFrame();
 				return true;
@@ -98,7 +99,7 @@ internal partial class SurfaceWindow
 
 	/// <summary>
 	/// Whether the panel with the mouse captured is one of ours. While it is, the OS cursor is
-	/// hidden and pinned and <see cref="Mouse.Delta"/> reports the movement.
+	/// hidden and pinned and the captured mouse delta reports the movement.
 	/// </summary>
 	bool HasMouseCapture => Panel.MouseCapture is { } captured && captured.FindRootPanel() == Surface?.Root;
 
@@ -152,7 +153,7 @@ internal partial class SurfaceWindow
 		Surface.MouseInside = _mouseInside;
 		Surface.MouseMoved( _mousePosition );
 
-		Surface.Simulate();
+		using ( StartupProfile.Measure( "First UI simulation and layout", !IsShown ) ) Surface.Simulate();
 
 		// Panels can close the window from an event - if that happened there's nothing to draw
 		if ( Handle == IntPtr.Zero )
@@ -191,7 +192,7 @@ internal partial class SurfaceWindow
 	void DrawFrame()
 	{
 		// The whole frame on Borealis.Vulkan; without it there's nothing to draw on
-		_borealis?.Present( BackgroundColor, ClearsBackground, Surface.Render );
+		using ( StartupProfile.Measure( "First render and present", !IsShown ) ) _borealis?.Present( BackgroundColor, ClearsBackground, Surface.Render );
 
 		// A window is created hidden so the user never sees it blank at the wrong size - the
 		// first drawn frame is when it appears. Anything asked of it before now, like being
@@ -211,56 +212,20 @@ internal partial class SurfaceWindow
 	/// panels' command lists are recorded again for it first (no tick, so the same frame), and again for the process's
 	/// after.
 	/// </summary>
-	internal Color32[] RenderToPixels( RenderBackend device )
-	{
-		var other = device != RenderBackend.Default;
-		if ( other ) Record( device );
-
-		try
-		{
-			var size = Surface.Size;
-			using var target = Texture.CreateRenderTarget().WithSize( (int)size.x, (int)size.y ).WithFormat( ImageFormat.RGBA8888 ).Create( "Window capture" );
-			BorealisVulkanWindow.Draw( device, target, BackgroundColor, ClearsBackground, Surface.Render );
-
-			if ( device is BorealisVulkanRenderBackend borealis ) return borealis.ReadPixels( target );
-			return target.GetPixels();
-		}
-		finally
-		{
-			if ( other ) Record( RenderBackend.Default );
-		}
-	}
-
-	void Record( RenderBackend device )
-	{
-		var previous = Graphics.SetRecordingBackend( device );
-		try
-		{
-			Surface.System.BuildCommandLists();
-			Surface.System.CombineCommandLists();
-		}
-		finally
-		{
-			Graphics.SetRecordingBackend( previous );
-		}
-	}
+	internal Color32[] RenderToPixels( IBufferDevice device = null ) => DesktopServices.Capture( this, device );
 
 	/// <summary>
 	/// Draw into the swap chain before the panels do - they're drawn over it. Turn
 	/// <see cref="ClearsBackground"/> off and whatever this draws shows through the panels
 	/// wherever they're transparent.
 	/// </summary>
-	internal virtual void OnRenderBackground( SwapChainHandle_t swapChain, Vector2 size ) { }
+
 
 	/// <summary>
 	/// Whether the swap chain is cleared to <see cref="BackgroundColor"/> before the panels draw.
-	/// Off for a window that fills it itself in <see cref="OnRenderBackground"/>.
+	/// Off for a window that fills it itself before the panels.
 	/// </summary>
-	internal bool ClearsBackground
-	{
-		get => _camera is null || (_camera.ClearFlags & ClearFlags.Color) != 0;
-		set { if ( _camera is not null ) _camera.ClearFlags = value ? ClearFlags.All : ClearFlags.All & ~ClearFlags.Color; }
-	}
+	internal bool ClearsBackground { get; set; } = true;
 
 	/// <summary>
 	/// Whether the window follows its display's scale as it's dragged between displays.

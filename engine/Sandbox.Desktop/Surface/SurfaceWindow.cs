@@ -1,6 +1,6 @@
+using Sdl = Borealis.Sdl.SdlApi;
 using NativeEngine;
 using Sandbox.Engine;
-using Sandbox.Engine.Settings;
 using System;
 
 namespace Sandbox.UI;
@@ -12,7 +12,7 @@ namespace Sandbox.UI;
 /// another, the way a menu does.
 /// <para>
 /// Internal, so game code can't open windows. Tools and editor code use the public <c>Editor.PanelWindow</c>
-/// in Sandbox.Tools, which wraps one of these; engine systems that need a window of their own use this directly.
+/// in Sandbox.Desktop, which wraps one of these; engine systems that need a window of their own use this directly.
 /// </para>
 /// </summary>
 internal partial class SurfaceWindow : IDisposable, IPanelWindow
@@ -86,12 +86,9 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	}
 
 	internal SdlWindow Window { get; set; }
-	SceneCamera _camera;
 
 	// The swap chain and target the window presents on Borealis.Vulkan
-	// and the camera drawing into it (which then only holds the background settings)
-	BorealisVulkanWindow _borealis;
-	SceneWorld _world;
+	IDesktopWindowRenderer _borealis;
 
 	/// <summary>
 	/// The OS window. Zero until it exists - a popup makes its own at the first frame boundary.
@@ -239,11 +236,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	/// <summary>
 	/// What the window clears to before the UI is drawn.
 	/// </summary>
-	public Color BackgroundColor
-	{
-		get => _camera?.BackgroundColor ?? Color.Black;
-		set { if ( _camera is not null ) _camera.BackgroundColor = value; }
-	}
+	public Color BackgroundColor { get; set; } = Color.Black;
 
 	/// <summary>
 	/// The window's title bar text.
@@ -315,9 +308,9 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	/// Pixels to one of SDL's window coordinates. One on Windows, two on a retina Mac. This is not
 	/// the display scale - a 1.75x Windows display has a display scale of 1.75 and a density of 1.
 	/// </summary>
-	float PixelDensity => Sandbox.Engine.SdlDisplay.GetPixelDensity( Handle );
+	float PixelDensity => Sandbox.Engine.DesktopDisplay.GetPixelDensity( Handle );
 
-	internal float DisplayScale => Sandbox.Engine.SdlDisplay.GetWindowScale( Handle );
+	internal float DisplayScale => Sandbox.Engine.DesktopDisplay.GetWindowScale( Handle );
 
 	Sdl.WindowFlags WindowFlags => Window.Flags;
 
@@ -552,7 +545,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 		_applyingFullscreen = true;
 		try
 		{
-			var desktop = Fullscreen && ExclusiveFullscreen ? SdlDisplay.GetDesktopMode( SdlDisplay.ForWindow( Handle ) ) : default;
+			var desktop = Fullscreen && ExclusiveFullscreen ? DesktopDisplay.GetDesktopMode( DesktopDisplay.ForWindow( Handle ) ) : default;
 			if ( Window.SetFullscreen( Fullscreen, desktop.Width, desktop.Height, desktop.RefreshRate ) ) return true;
 			_fullscreenPending = true;
 			return false;
@@ -585,7 +578,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 		{
 			if ( Handle == IntPtr.Zero ) return default;
 
-			return Sandbox.Engine.SdlDisplay.GetBounds( Sandbox.Engine.SdlDisplay.ForWindow( Handle ) );
+			return Sandbox.Engine.DesktopDisplay.GetBounds( Sandbox.Engine.DesktopDisplay.ForWindow( Handle ) );
 		}
 	}
 
@@ -598,7 +591,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 		{
 			if ( Handle == IntPtr.Zero ) return default;
 
-			return Sandbox.Engine.SdlDisplay.GetBounds( Sandbox.Engine.SdlDisplay.ForWindow( Handle ), usable: true );
+			return Sandbox.Engine.DesktopDisplay.GetBounds( Sandbox.Engine.DesktopDisplay.ForWindow( Handle ), usable: true );
 		}
 	}
 
@@ -760,20 +753,22 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 		// The size asked for is in the units the UI is authored in, and the UI is drawn at the
 		// display scale - the window has to carry that same scale or the contents it was sized
 		// for do not fit. There is no window to ask yet, so ask the display it will open on.
-		var displayScale = Sandbox.Engine.SdlDisplay.GetScaleAt( position );
+		var displayScale = Sandbox.Engine.DesktopDisplay.GetScaleAt( position );
 		var width = (int)MathF.Ceiling( size.x * displayScale );
 		var height = (int)MathF.Ceiling( size.y * displayScale );
 
-		Window = new SdlWindow( CreateWindow( title ?? "", position, width, height, borderless ) );
+		using ( StartupProfile.Measure( "SDL window" ) )
+			Window = new SdlWindow( CreateWindow( title ?? "", position, width, height, borderless ) );
 
 		try
 		{
 			PanelWindowInput.SetupWindow( Handle, customChrome: borderless, dropTarget: true );
 			if ( borderless ) DropShadow = true;
 
-			CreateRenderer( "SurfaceWindow", VSync );
+			using ( StartupProfile.Measure( "Window renderer and swapchain" ) ) CreateRenderer( "SurfaceWindow", VSync );
 
-			var surface = new UISurface();
+			UISurface surface;
+			using ( StartupProfile.Measure( "UI surface" ) ) surface = new UISurface();
 
 			// Before the first frame, so anything set on the window between here and then - a size
 			// limit, say - converts against the scale the surface will actually lay out with
@@ -817,7 +812,6 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	{
 		Surface = surface;
 		surface.Root.StyleSheet.AddInline( WindowStyles, "panel-window" );
-		if ( _camera is not null ) _camera.OnRenderUI = Surface.Render;
 		Surface.OnCursorChanged = x => _cursor = x;
 		Surface.Tooltips.Host = this;
 		Surface.System.PopupHost = this;
@@ -835,27 +829,12 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	internal virtual RenderMultisampleType SwapChainMultisample => RenderMultisampleType.RENDER_MULTISAMPLE_NONE;
 
 	/// <summary>
-	/// The swap chain and the camera that draws the surface into it. Needs <see cref="Handle"/>.
+	/// The swap chain that draws the surface directly through Borealis. Needs <see cref="Handle"/>.
 	/// </summary>
 	internal void CreateRenderer( string name, bool vsync )
 	{
-		if ( RenderBackend.Default is BorealisVulkanRenderBackend borealis ) _borealis = new BorealisVulkanWindow( borealis, Window.Handle, vsync );
+		_borealis = DesktopServices.CreateWindowRenderer( Window.Handle, vsync );
 
-		_world = new SceneWorld();
-
-		_camera = new SceneCamera( name )
-		{
-			World = _world,
-			BackgroundColor = Color.Black,
-			ClearFlags = ClearFlags.All,
-			EnablePostProcessing = false,
-			ZNear = 1,
-			ZFar = 1000,
-
-			// A window is panels and nothing else - it doesn't need the scene pipeline
-			UIOnly = true,
-		};
-		if ( Surface is not null ) _camera.OnRenderUI = Surface.Render;
 	}
 
 	/// <summary>
@@ -898,11 +877,6 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 		Surface?.Dispose();
 		Surface = null;
 
-		_camera?.Dispose();
-		_camera = null;
-
-		_world?.Delete();
-		_world = null;
 
 		var window = Window;
 		Window = null;
@@ -915,7 +889,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 
 		// Both go at frame end, the swap chain first - destroying it waits for its last present,
 		// which needs the window it presented to still there
-		EngineLoop.DisposeAtFrameEnd( new Sandbox.Utility.DisposeAction( () =>
+		DesktopServices.DisposeAtFrameEnd( new Sandbox.Utility.DisposeAction( () =>
 		{
 			borealis?.Dispose();
 			PanelWindowInput.DetachWindow( window.Handle );
@@ -1106,7 +1080,7 @@ internal partial class SurfaceWindow : IDisposable, IPanelWindow
 	{
 		if ( Handle == IntPtr.Zero ) return;
 
-		if ( !Sdl.SetWindowProgressState( Handle, state ) ) return;
+		if ( !Sdl.SetWindowProgressState( Handle, (int)state ) ) return;
 
 		if ( state is TaskbarProgressState.Normal or TaskbarProgressState.Paused or TaskbarProgressState.Error )
 		{

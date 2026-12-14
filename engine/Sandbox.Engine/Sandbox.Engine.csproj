@@ -27,6 +27,7 @@
 
 
 	<ItemGroup>
+		<ProjectReference Include="../Sandbox.Desktop/Sandbox.Desktop.csproj" />
 		<ProjectReference Include="../Sandbox.Projects/Sandbox.Projects.csproj" />
 		<PackageReference Include="Facepunch.ActionGraphs" Version="1.9.28" />
 		<PackageReference Include="Facepunch.Breen" Version="1.0.15" />

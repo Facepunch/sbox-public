@@ -274,7 +274,7 @@ internal static partial class DevTools
 		{
 			MaxFramesPerSecond = WindowFrameRate,
 			RoundedCorners = true,
-			FrameTiming = Timing,
+			FrameTiming = Timing.Scope,
 			BackgroundColor = new Color( 0.086f, 0.086f, 0.086f ),
 		};
 

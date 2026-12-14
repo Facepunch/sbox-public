@@ -1,10 +1,11 @@
+using Sdl = Borealis.Sdl.SdlApi;
 using NativeEngine;
 
 namespace Sandbox.Engine;
 
 /// <summary>
 /// Owns an SDL window. The caller supplies window policy, rendering and disposal timing; a device draws into it through a
-/// swap chain of its own (<see cref="BorealisVulkanWindow"/>).
+/// swap chain of its own (a renderer).
 /// </summary>
 [SkipHotload]
 internal sealed class SdlWindow : IDisposable
@@ -80,7 +81,7 @@ internal sealed class SdlWindow : IDisposable
 
 	/// <summary>
 	/// Set the title from <paramref name="text"/> without making a string of it: it's encoded into a kept buffer, for a title
-	/// that changes several times a second (<see cref="BorealisVulkanTitle"/>).
+	/// that changes several times a second (the game title).
 	/// </summary>
 	internal unsafe void SetTitle( System.Text.StringBuilder text )
 	{
@@ -93,7 +94,7 @@ internal sealed class SdlWindow : IDisposable
 		titleBytes[written] = 0;
 
 		fixed ( byte* title = titleBytes )
-			WarnIfFailed( Sdl.__N.globalSdl_SetWindowTitle( Handle, (IntPtr)title ) != 0 );
+			WarnIfFailed( Sdl.SetWindowTitleUtf8( Handle, title ) );
 	}
 
 	internal Vector2 PixelSize
@@ -120,7 +121,7 @@ internal sealed class SdlWindow : IDisposable
 		if ( fullscreen )
 		{
 			Sdl.DisplayMode mode = default;
-			var exclusive = width > 0 && height > 0 && Sdl.GetClosestFullscreenDisplayMode( SdlDisplay.ForWindow( Handle ), width, height, refreshRate, false, out mode );
+			var exclusive = width > 0 && height > 0 && Sdl.GetClosestFullscreenDisplayMode( DesktopDisplay.ForWindow( Handle ), width, height, refreshRate, false, out mode );
 			// A saved resolution can become unavailable after changing displays. Null selects desktop fullscreen.
 			Check( Sdl.SetWindowFullscreenMode( Handle, exclusive ? (IntPtr)(&mode) : IntPtr.Zero ) );
 			// Exclusive modes can change in place, without restoring the desktop first.

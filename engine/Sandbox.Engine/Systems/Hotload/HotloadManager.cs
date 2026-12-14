@@ -393,11 +393,13 @@ internal static class HotloadExtensions
 	extension( Hotload hotload )
 	{
 		/// <summary>
-		/// Add Sandbox-specific instance upgraders defined in the <c>Sandbox.Reflection</c> project.
+		/// Add engine-specific instance upgraders for action graphs and scripts.
 		/// </summary>
 		public void AddDefaultUpgraders()
 		{
-			hotload.AddUpgraders( typeof( TypeLibrary ).Assembly );
+			hotload.AddUpgrader<ActionGraphImplementedDelegateUpgrader>();
+			hotload.AddUpgrader<ActionGraphDelegateUpgrader>();
+			hotload.AddUpgrader<ActionGraphUpgrader>();
 			hotload.AddUpgrader<ScriptValueUpgrader>();
 			hotload.AddUpgrader<ScriptRuntimeUpgrader>();
 			hotload.CanReadStatics = Breen.ScriptMigration.CanReadStatics;
@@ -409,6 +411,9 @@ internal static class HotloadExtensions
 		public void AddDefaultWatchAssemblies()
 		{
 			hotload.WatchAssembly( "Sandbox.Engine" );
+			hotload.WatchAssembly( "Sandbox.Graphics" );
+			hotload.WatchAssembly( "Sandbox.UI" );
+			hotload.WatchAssembly( "Sandbox.Desktop" );
 			hotload.WatchAssembly( "Sandbox.System" );
 		}
 

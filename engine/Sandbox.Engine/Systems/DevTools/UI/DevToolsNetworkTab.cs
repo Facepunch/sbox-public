@@ -181,7 +181,7 @@ internal sealed class DevToolsNetworkTab : DevToolsTab
 		var text = new System.Text.StringBuilder( "Time (UTC)\tEvent\tDirection\tName\tPeer\tBytes\n" );
 		foreach ( var e in Shown() )
 			text.Append( $"{e.Time:yyyy-MM-dd HH:mm:ss.fff}\t{KindName( e.Kind )}\t{(e.Kind == Kind.Session ? "" : e.Outbound ? "sent" : "received")}\t{e.Name}\t{e.Peer}\t{e.Size}\n" );
-		NativeEngine.Sdl.SetClipboardText( text.ToString() );
+		Borealis.Sdl.SdlApi.SetClipboardText( text.ToString() );
 	}
 
 	public override void Tick()

@@ -1,4 +1,4 @@
-﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using System;
 using System.Collections.Generic;
@@ -59,6 +59,8 @@ namespace CompilingTests
 			refs.Add( MetadataReference.CreateFromFile( System.IO.Path.Combine( path, "System.Runtime.dll" ) ) );
 
 			refs.Add( MetadataReference.CreateFromFile( typeof( Networking ).Assembly.Location ) );
+			refs.Add( MetadataReference.CreateFromFile( typeof( RenderAttributes ).Assembly.Location ) );
+			refs.Add( MetadataReference.CreateFromFile( typeof( Sandbox.UI.Panel ).Assembly.Location ) );
 			refs.Add( MetadataReference.CreateFromFile( typeof( ConCmdAttribute ).Assembly.Location ) ); // Sandbox.System
 
 			return CSharpCompilation.Create( $"{assemblyName}.dll", SyntaxTree, refs, optn );
@@ -131,6 +133,8 @@ namespace CompilingTests
 			refs.Add( MetadataReference.CreateFromFile( System.IO.Path.Combine( path, "System.Runtime.dll" ) ) );
 
 			refs.Add( MetadataReference.CreateFromFile( typeof( Networking ).Assembly.Location ) );
+			refs.Add( MetadataReference.CreateFromFile( typeof( RenderAttributes ).Assembly.Location ) );
+			refs.Add( MetadataReference.CreateFromFile( typeof( Sandbox.UI.Panel ).Assembly.Location ) );
 			refs.Add( MetadataReference.CreateFromFile( typeof( ConCmdAttribute ).Assembly.Location ) ); // Sandbox.System
 			if ( additionalReferences is not null )
 			{
@@ -195,6 +199,8 @@ namespace CompilingTests
 			refs.Add( MetadataReference.CreateFromFile( System.IO.Path.Combine( path, "System.Runtime.dll" ) ) );
 
 			refs.Add( MetadataReference.CreateFromFile( typeof( Networking ).Assembly.Location ) );
+			refs.Add( MetadataReference.CreateFromFile( typeof( RenderAttributes ).Assembly.Location ) );
+			refs.Add( MetadataReference.CreateFromFile( typeof( Sandbox.UI.Panel ).Assembly.Location ) );
 			refs.Add( MetadataReference.CreateFromFile( typeof( ConCmdAttribute ).Assembly.Location ) );
 
 			CSharpCompilation compiler = CSharpCompilation.Create( $"poopy.dll", SyntaxTree, refs, optn );

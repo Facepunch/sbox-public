@@ -36,6 +36,9 @@ static class CodeAccessGate
 	[
 		"Sandbox.System",
 		"Sandbox.Engine",
+		"Sandbox.Graphics",
+		"Sandbox.UI",
+		"Sandbox.Projects",
 		"Sandbox.Filesystem",
 		"Sandbox.Reflection",
 		"Sandbox.Mounting",

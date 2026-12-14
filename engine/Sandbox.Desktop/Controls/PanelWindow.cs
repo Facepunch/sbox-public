@@ -1,3 +1,4 @@
+using Sdl = Borealis.Sdl.SdlApi;
 using NativeEngine;
 using Sandbox.Engine;
 using Sandbox.UI;
@@ -399,7 +400,7 @@ public partial class PanelWindow : IDisposable
 	public PanelWindow( string title, Vector2 size, Vector2? position, bool borderless, bool vsync )
 	{
 		Core = new Hooks( this, title, size, position, borderless, vsync );
-		Core.ControlCookies = Sandbox.Internal.GlobalToolsNamespace.EditorCookie;
+		Core.ControlCookies = DesktopServices.WindowCookies();
 		Core.Facade = this;
 	}
 
@@ -602,11 +603,11 @@ public partial class PanelWindow : IDisposable
 	/// <see cref="ClearsBackground"/> off and whatever this draws shows through the panels
 	/// wherever they're transparent.
 	/// </summary>
-	private protected virtual void OnRenderBackground( SwapChainHandle_t swapChain, Vector2 size ) { }
+
 
 	/// <summary>
 	/// Whether the swap chain is cleared to <see cref="BackgroundColor"/> before the panels draw.
-	/// Off for a window that fills it itself in <see cref="OnRenderBackground"/>.
+	/// Off for a window that fills it itself before the panels.
 	/// </summary>
 	private protected bool ClearsBackground { get => Core.ClearsBackground; set => Core.ClearsBackground = value; }
 
@@ -636,7 +637,7 @@ public partial class PanelWindow : IDisposable
 		internal override RenderMultisampleType SwapChainMultisample => _owner.SwapChainMultisample;
 		internal override bool FollowsDisplayScale => _owner.FollowsDisplayScale;
 		internal override void OnClosing() => _owner.OnClosing();
-		internal override void OnRenderBackground( SwapChainHandle_t swapChain, Vector2 size ) => _owner.OnRenderBackground( swapChain, size );
+
 		internal override void OnFirstShow() => _owner.OnFirstShow();
 	}
 }
