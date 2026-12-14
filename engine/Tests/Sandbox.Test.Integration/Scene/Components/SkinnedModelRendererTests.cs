@@ -450,8 +450,11 @@ public class SkinnedRendererTest
 		smr.Sequence.PlaybackRate = 1.5f;
 		Assert.AreEqual( 1.5f, smr.PlaybackRate, "Sequence.PlaybackRate aliases the renderer's PlaybackRate" );
 
+		var sequence = smr.Sequence;
 		go.Destroy();
 		scene.ProcessDeletes();
+
+		Assert.AreEqual( 0, sequence.SequenceNames.Count );
 	}
 
 	/// <summary>

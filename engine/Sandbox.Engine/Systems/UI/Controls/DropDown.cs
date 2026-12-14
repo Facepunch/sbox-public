@@ -169,9 +169,9 @@ namespace Sandbox.UI
 
 				if ( selected != null )
 				{
-					var v = $"{selected.Value}";
-
-					Value = v;
+					// The popup's options may have changed since it opened. Keep the clicked option.
+					_value = selected.Value;
+					_valueHash = HashCode.Combine( _value );
 					Icon = selected.Icon;
 					UpdateLabel();
 

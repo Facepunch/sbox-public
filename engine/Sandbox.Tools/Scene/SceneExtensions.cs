@@ -31,6 +31,9 @@ public static partial class SceneExtensions
 	public static void CopyToClipboard( this Component component )
 	{
 		var session = SceneEditorSession.Resolve( component );
+		if ( session is null )
+			return;
+
 		using var scene = session.Scene.Push();
 
 		using var blobs = BlobDataSerializer.Capture();
@@ -49,6 +52,10 @@ public static partial class SceneExtensions
 	/// <param name="target"></param>
 	public static void PasteValues( this Component target )
 	{
+		var session = SceneEditorSession.Resolve( target );
+		if ( session is null )
+			return;
+
 		var text = EditorUtility.Clipboard.Paste();
 
 		try
@@ -56,7 +63,6 @@ public static partial class SceneExtensions
 			if ( JsonNode.Parse( text ) is not JsonObject pastedJso )
 				return;
 
-			var session = SceneEditorSession.Resolve( target );
 			using var scene = session.Scene.Push();
 			using var blobs = BlobDataSerializer.LoadFrom( pastedJso );
 
@@ -88,9 +94,11 @@ public static partial class SceneExtensions
 	/// <param name="target"></param>
 	public static void PasteComponent( this GameObject target )
 	{
-		var text = EditorUtility.Clipboard.Paste();
-
 		var session = SceneEditorSession.Resolve( target );
+		if ( session is null )
+			return;
+
+		var text = EditorUtility.Clipboard.Paste();
 		using var scene = session.Scene.Push();
 
 		try

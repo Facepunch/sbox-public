@@ -1,10 +1,80 @@
 using System;
+using System.IO;
+using System.Text;
+using Sandbox.Resources;
 
 namespace SceneTests.Components;
 
 [TestClass]
 public class TerrainComponentTest
 {
+	/// <summary>
+	/// An unavailable map blob leaves usable empty maps at the saved resolution.
+	/// </summary>
+	[TestMethod]
+	public void MissingTerrainBlobUsesEmptyMaps()
+	{
+		var source = new TerrainStorage();
+		source.SetResolution( 32 );
+		source.HeightMap[0] = 123;
+
+		var loaded = new TerrainStorage();
+		loaded.LoadFromJson( source.Serialize().ToJsonString() );
+
+		Assert.AreNotEqual( Guid.Empty, loaded.MapsContentId );
+		Assert.IsTrue( loaded.PostLoadInternal() );
+		Assert.AreEqual( 32 * 32, loaded.HeightMap.Length );
+		Assert.AreEqual( 32 * 32, loaded.ControlMap.Length );
+		Assert.AreEqual( (ushort)0, loaded.HeightMap[0] );
+		Assert.AreEqual( Guid.Empty, loaded.MapsContentId );
+	}
+
+	/// <summary>
+	/// Saving a setting must leave the original blob reference and sidecar recoverable.
+	/// </summary>
+	[TestMethod]
+	public void MissingTerrainBlobProtectsSavedMaps()
+	{
+		var source = CreateSmallStorage();
+		source.HeightMap[0] = 123;
+		var json = source.Serialize().ToJsonString();
+		var writer = new ResourceWriter();
+		writer.SetDataBlock( Encoding.UTF8.GetBytes( json ) );
+		var compiled = writer.ToArray();
+
+		Directory.CreateDirectory( Path.Combine( ".source2", "temp" ) );
+		var path = $".source2/temp/{Guid.NewGuid()}.terrain";
+
+		try
+		{
+			File.WriteAllText( path, json );
+			var loaded = new TerrainStorage();
+			loaded.RegisterWeakResourceId( path );
+			Assert.IsTrue( loaded.TryLoadFromData( compiled ) );
+			Assert.IsTrue( loaded.PostLoadInternal() );
+			Assert.AreEqual( (ushort)0, loaded.HeightMap[0] );
+			loaded.TerrainHeight++;
+
+			// The sidecar was restored, but the editor hasn't reloaded it yet.
+			File.WriteAllBytes( path + "_d", source.BinaryData );
+			Assert.IsFalse( loaded.SaveToDisk( path, loaded.Serialize().ToJsonString() ) );
+			Assert.AreEqual( Guid.Empty, loaded.MapsContentId );
+			Assert.AreEqual( json, File.ReadAllText( path ) );
+			CollectionAssert.AreEqual( source.BinaryData, File.ReadAllBytes( path + "_d" ) );
+
+			Assert.IsTrue( loaded.TryLoadFromData( compiled ) );
+			Assert.IsTrue( loaded.PostReloadInternal() );
+			Assert.AreEqual( (ushort)123, loaded.HeightMap[0] );
+			Assert.IsFalse( loaded.TryLoadFromData( compiled ) );
+			Assert.IsTrue( loaded.SaveToDisk( path, loaded.Serialize().ToJsonString() ) );
+		}
+		finally
+		{
+			File.Delete( path );
+			File.Delete( path + "_d" );
+		}
+	}
+
 	/// <summary>
 	/// Builds a small TerrainStorage for component tests: 64x64 heightmap, 6400 world
 	/// units across (100 units per cell) and 1000 units of height range, so a raw

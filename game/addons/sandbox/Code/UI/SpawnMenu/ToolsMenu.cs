@@ -44,7 +44,7 @@ public sealed class ToolsMenu : TabPanel
 	/// <summary>
 	/// Adds the tool and utility tabs registered by the game and addons.
 	/// </summary>
-	public void BuildTabs() => this.PopulateTabs<IUtilityTab>( "spawnmenu.utilitytab" );
+	public void BuildTabs() => this.PopulateTabs<IUtilityTab>();
 
 	/// <summary>
 	/// Keeps the theme button up to date.

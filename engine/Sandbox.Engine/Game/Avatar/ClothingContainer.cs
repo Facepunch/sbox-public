@@ -142,12 +142,7 @@ public partial class ClothingContainer
 			return;
 		}
 
-		// maybe it's a locally stored inventory item, and already loaded?
-		entry.Clothing = ResourceLibrary.GetAll<Clothing>().FirstOrDefault( x => x.SteamItemDefinitionId == entry.ItemDefinitionId );
-		if ( entry.Clothing != null ) return;
-
-		// maybe it's remote, but we've downloaded it
-		entry.Clothing = ResourceLibrary.GetAll<Clothing>().FirstOrDefault( x => x.ResourcePath == definition.Asset );
+		entry.Clothing = WorkshopClothing.FindLocal( definition, Game.Resources );
 		if ( entry.Clothing != null ) return;
 
 		Log.Trace( $"Couldn't fix clothing item def {entry.ItemDefinitionId}" );

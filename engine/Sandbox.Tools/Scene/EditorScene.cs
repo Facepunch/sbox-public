@@ -530,13 +530,19 @@ public static class EditorScene
 		}
 	}
 
+	/// <summary>
+	/// Copy the selected, serializable GameObjects and remove them from their scene.
+	/// </summary>
 	[Shortcut( "editor.cut", "CTRL+X" )]
 	public static void Cut()
 	{
 		var selection = CopyableSelection();
-		if ( selection.Count() < 1 ) return;
+		if ( selection.Length == 0 ) return;
 
-		var session = SceneEditorSession.Resolve( selection.FirstOrDefault() );
+		var session = SceneEditorSession.Resolve( selection[0] );
+		if ( session is null )
+			return;
+
 		using var scene = session.Scene.Push();
 
 		var options = new GameObject.SerializeOptions();
@@ -598,7 +604,7 @@ public static class EditorScene
 	/// </summary>
 	static GameObject[] CopyableSelection()
 	{
-		var selection = Selection.OfType<GameObject>().ToArray();
+		var selection = SelectedGameObjects();
 		var copyable = selection.Where( x => !x.Flags.Contains( GameObjectFlags.NotSaved ) ).ToArray();
 
 		if ( copyable.Length < selection.Length )
@@ -606,6 +612,8 @@ public static class EditorScene
 
 		return copyable;
 	}
+
+	static GameObject[] SelectedGameObjects() => Selection?.OfType<GameObject>().Where( x => x.IsValid() ).ToArray() ?? [];
 
 	[Shortcut( "editor.paste", "CTRL+V" )]
 	public static void Paste()
@@ -618,17 +626,20 @@ public static class EditorScene
 		PasteInternal( tr );
 	}
 
+	/// <summary>
+	/// Ignore detached objects without changing the paste mode of the remaining selection.
+	/// A scene or a non-GameObject in first place still means paste as child.
+	/// </summary>
+	internal static GameObject PasteSibling( SelectionSystem selection )
+	{
+		var first = selection?.FirstOrDefault( x => x is not GameObject go || go.IsValid() );
+		return first is Scene ? null : first as GameObject;
+	}
+
 	static void PasteInternal( SceneTraceResult? tr = default )
 	{
-		var selected = Selection.FirstOrDefault() as GameObject;
-
-		var session = SceneEditorSession.Resolve( selected ) ?? SceneEditorSession.Active;
-		using var scene = session.Scene.Push();
-
-		// Paste to scene root if nobody is selected
-		selected ??= SceneEditorSession.Active.Scene;
-
-		if ( selected is Scene )
+		var selected = PasteSibling( Selection );
+		if ( selected is null )
 		{
 			PasteAsChildAt( tr );
 			return;
@@ -639,17 +650,12 @@ public static class EditorScene
 
 	static void PasteAsChildAt( SceneTraceResult? tr = default )
 	{
-		var selected = Selection.OfType<GameObject>().ToArray();
-		var first = selected.FirstOrDefault();
+		if ( SceneEditorSession.Active?.Scene is not { IsValid: true } root )
+			return;
 
-		var session = SceneEditorSession.Resolve( first ) ?? SceneEditorSession.Active;
-		using var scene = session.Scene.Push();
-
-		// Paste to scene root if nobody is selected
-		if ( !first.IsValid() )
-		{
-			selected = [SceneEditorSession.Active.Scene];
-		}
+		var selected = SelectedGameObjects();
+		if ( selected.Length == 0 )
+			selected = [root];
 
 		ExecutableUndoablePaste( selected, true, tr );
 	}
@@ -674,17 +680,20 @@ public static class EditorScene
 
 	private static void ExecutableUndoablePaste( IEnumerable<GameObject> targets, bool asChild, SceneTraceResult? tr )
 	{
+		var session = SceneEditorSession.Resolve( targets.FirstOrDefault() );
+		if ( session is null )
+			return;
+
+		using var scene = session.Scene.Push();
 		var text = EditorUtility.Clipboard.Paste();
 
 		// Deserialize can fail if the clipboards contents area ambigous / partally invalid
 		try
 		{
-			var session = SceneEditorSession.Resolve( targets.FirstOrDefault() );
 			var (serializedObjects, instances) = SceneInstanceClipboard.Read( session.Scene, text );
 			var objCount = serializedObjects.Length;
 			if ( objCount == 0 ) return;
 
-			using var scene = session.Scene.Push();
 			using ( session.UndoScope( $"Paste {objCount} Objects" ).WithGameObjectCreations().Push() )
 			{
 				Selection.Clear();

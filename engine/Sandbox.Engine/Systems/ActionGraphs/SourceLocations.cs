@@ -59,12 +59,16 @@ public sealed class MapSourceLocation : ISerializationOptionProvider
 	private MapSourceLocation( string mapPathName )
 	{
 		MapPathName = mapPathName;
+		SerializationOptions = CreateSerializationOptions( this );
+	}
 
-		SerializationOptions = new(
+	internal static SerializationOptions CreateSerializationOptions( ISourceLocation source )
+	{
+		return new(
 			Cache: new ActionGraphCache(),
 			WriteCacheReferences: false,
 			ForceUpdateCached: true,
-			SourceLocation: this,
+			SourceLocation: source,
 			ImpliedTarget: null );
 	}
 

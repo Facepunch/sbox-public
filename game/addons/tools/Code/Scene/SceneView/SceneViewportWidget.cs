@@ -145,7 +145,11 @@ public partial class SceneViewportWidget : Widget
 	bool mouseWasPressed = false;
 	int framesAfterRelease = 0;
 	Vector2 initialMousePosition = Vector2.Zero;
-	Vector3 initialCameraPosition = Vector3.Zero;
+	Vector3? initialCameraPosition;
+
+	Vector3? ContextMenuCameraPosition => _activeCamera.IsValid()
+		? cameraTargetPosition ?? GizmoInstance.GetValue<Vector3?>( "CameraTarget" ) ?? _activeCamera.WorldPosition
+		: null;
 
 	/// <summary>
 	/// When the mouse is pressed, don't change the input enabled state
@@ -421,7 +425,7 @@ public partial class SceneViewportWidget : Widget
 		if ( e.Button == MouseButtons.Right )
 		{
 			initialMousePosition = e.LocalPosition;
-			initialCameraPosition = cameraTargetPosition ?? GizmoInstance.GetValue<Vector3?>( "CameraTarget" ) ?? _activeCamera.WorldPosition;
+			initialCameraPosition = ContextMenuCameraPosition;
 		}
 	}
 
@@ -516,7 +520,7 @@ public partial class SceneViewportWidget : Widget
 		// Unity does a 6 pixel deadzone to trigger the context menu
 		if ( e.KeyboardModifiers == KeyboardModifiers.None && e.Button == MouseButtons.Right &&
 			 Vector2.DistanceBetween( initialMousePosition, e.LocalPosition ) < 6 &&
-			 initialCameraPosition == (cameraTargetPosition ?? GizmoInstance.GetValue<Vector3?>( "CameraTarget" ) ?? _activeCamera.WorldPosition) )
+			 initialCameraPosition is { } start && start == ContextMenuCameraPosition )
 		{
 			var menu = new ContextMenu( this ) { Searchable = true };
 			bool HasSelection = Session.Selection.OfType<GameObject>().Any();

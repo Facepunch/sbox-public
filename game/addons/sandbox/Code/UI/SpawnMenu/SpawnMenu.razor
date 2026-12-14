@@ -49,7 +49,7 @@
     /// </summary>
     public void BuildTabs()
     {
-        SpawnTabs.PopulateTabs<ISpawnMenuTab>( "spawnmenu.tab" );
+        SpawnTabs.PopulateTabs<ISpawnMenuTab>();
         SavesTab = SpawnTabs?.TabBar.Tabs.FirstOrDefault( tab => tab.UserData is SavesPage );
         UpdateSavesVisibility();
     }

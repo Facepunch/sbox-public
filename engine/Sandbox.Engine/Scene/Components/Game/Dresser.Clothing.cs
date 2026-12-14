@@ -20,8 +20,7 @@ public sealed partial class Dresser
 		if ( !body.IsValid() )
 			return;
 
-		bool isMenu = GlobalContext.Current == GlobalContext.Menu;
-
+		var context = GlobalContext.Current;
 		var scene = body.Scene;
 
 		// apply any changes that we can, immediately
@@ -43,14 +42,15 @@ public sealed partial class Dresser
 				continue;
 			}
 
-			// Clothing without a package is only on the Workshop
-			var clothing = string.IsNullOrEmpty( def.PackageIdent ) && def.WorkshopId != 0
-				? await WorkshopClothing.LoadAsync( def.WorkshopId, isMenu ? GlobalContext.Menu : GlobalContext.Game, token )
-				: await LoadPackageClothing( def, isMenu, token );
-
-			if ( clothing is null )
+			Clothing clothing;
+			try
 			{
-				Log.Warning( $"Couldn't load clothing for item definition {def.Id}" );
+				clothing = await WorkshopClothing.LoadAsync( def, context, token );
+			}
+			catch ( Exception e )
+			{
+				token.ThrowIfCancellationRequested();
+				Log.Warning( e, $"Couldn't load clothing for item definition {def.Id}" );
 				continue;
 			}
 
@@ -59,11 +59,14 @@ public sealed partial class Dresser
 			if ( !body.IsValid() )
 				return;
 
-			if ( clothing != null )
+			if ( clothing is null )
 			{
-				item.Clothing = clothing;
-				hasChanges = true;
+				Log.Warning( $"Couldn't load clothing for item definition {def.Id}" );
+				continue;
 			}
+
+			item.Clothing = clothing;
+			hasChanges = true;
 		}
 
 		token.ThrowIfCancellationRequested();
@@ -80,61 +83,14 @@ public sealed partial class Dresser
 			//
 			if ( hasChanges )
 			{
-				foreach ( var entry in outfit.Clothing.ToArray() )
-				{
-					outfit.Add( entry );
-				}
+				// Add only replaces resolved clothing, so start empty to avoid duplicating missing items.
+				var entries = outfit.Clothing.ToArray();
+				outfit.Clothing.Clear();
+				outfit.AddRange( entries );
 
 				ApplyClothing( outfit, body );
 			}
 		}
-	}
-
-	/// <summary>
-	/// Loads an item definition's clothing from its backend package. Null if it couldn't.
-	/// </summary>
-	private static async Task<Clothing> LoadPackageClothing( Sandbox.Services.Inventory.ItemDefinition def, bool isMenu, CancellationToken token )
-	{
-		//
-		// If we're in the menu we can't just use Cloud.Load because the package and resource will be loaded
-		// in the GAME resource system instead of the menu resource system.
-		//
-		if ( !isMenu )
-		{
-			// Cloud.Load is always going to load them in the global context, so we need to switch to that context here
-			return GlobalContext.Game.ResourceSystem.Get<Clothing>( def.Asset ) ?? await Cloud.Load<Clothing>( def.PackageIdent );
-		}
-
-		if ( GlobalContext.Menu.ResourceSystem.Get<Clothing>( def.Asset ) is { } loaded )
-			return loaded;
-
-		var o = new PackageLoadOptions
-		{
-			PackageIdent = def.PackageIdent,
-			ContextTag = "menu",
-			CancellationToken = token
-		};
-
-		var activePackage = await PackageManager.InstallAsync( o );
-		token.ThrowIfCancellationRequested();
-
-		if ( activePackage == null )
-		{
-			Log.Warning( $"Error installing clothing package {def.PackageIdent}" );
-			return null;
-		}
-
-		var primaryasset = activePackage.Package.PrimaryAsset;
-
-		GlobalContext.Menu.FileMount.Mount( activePackage.FileSystem );
-
-		// these should match - else we won't be able to find them later
-		if ( primaryasset != def.Asset )
-		{
-			Log.Warning( $"Clothing primary assets don't match for {def.PackageIdent} ({primaryasset} vs {def.Asset})" );
-		}
-
-		return GlobalContext.Menu.ResourceSystem.LoadGameResource<Clothing>( primaryasset, activePackage.FileSystem );
 	}
 
 	/// <summary>

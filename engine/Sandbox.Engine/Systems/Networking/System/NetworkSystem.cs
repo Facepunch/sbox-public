@@ -428,11 +428,12 @@ internal partial class NetworkSystem
 			return;
 		}
 
+		// Reset local state without publishing it through a type library that may already be gone.
+		IsDisconnected = true;
 		Connection.Local.State = Connection.ChannelState.Unconnected;
 		Sandbox.Diagnostics.DevTools.NetworkLog.Session( "Ended: left", Connection.Local, ends: true );
 
 		log.Trace( "Disconnect" );
-		IsDisconnected = true;
 
 		GameSystem?.Dispose();
 		GameSystem = null;

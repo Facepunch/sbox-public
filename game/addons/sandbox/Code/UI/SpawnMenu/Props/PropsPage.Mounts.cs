@@ -1,61 +1,57 @@
 ﻿using Sandbox.Mounting;
 
-/// <summary>
-/// This component has a kill icon that can be used in the killfeed, or somewhere else.
-/// </summary>
-[Title( "#spawnmenu.tab.games" ), Order( 2050 ), Icon( "extension" )]
-public class MountsPage : BaseSpawnMenu
+public partial class PropsPage
 {
-	Dictionary<string, SpawnMenuOption> mountOptions = new ();
+	readonly Dictionary<string, SpawnMenuOption> mountOptions = new();
+	SpawnMenuOption mountHeader;
+
+	static MountInfo[] GetActiveMounts() => Sandbox.Mounting.Directory.GetAll()
+		.Where( x => x.Available && x.Mounted )
+		.ToArray();
 
 	protected override void OnVisibilityChanged()
 	{
 		base.OnVisibilityChanged();
 
-		if ( IsVisible )
+		if ( !IsVisible ) return;
+
+		var mounts = GetActiveMounts();
+		if ( mounts.Length == mountOptions.Count && mounts.All( x => mountOptions.ContainsKey( x.Ident ) ) )
+			return;
+
+		if ( mountHeader is not null )
+			RemoveOption( mountHeader );
+
+		AddMountOptions( mounts );
+		RefreshTree();
+
+		if ( ActivePanel is MountContent content && !mountOptions.ContainsKey( content.Ident ) )
 		{
-			UpdateMounts();
+			SelectOption( "#spawnmenu.props.all" );
 		}
 	}
 
-	protected override void Rebuild()
+	void AddMountOptions( MountInfo[] mounts )
 	{
 		mountOptions.Clear();
-		var all = Sandbox.Mounting.Directory.GetAll().ToArray();
-		var available = all.Where( x => x.Available ).ToArray();
-		var unavailable = all.Where( x => !x.Available ).ToArray();
+		mountHeader = null;
 
-		if ( available.Any() )
+		if ( mounts.Length == 0 ) return;
+
+		mountHeader = AddHeader( "#spawnmenu.tab.games" );
+
+		foreach ( var entry in mounts.OrderBy( x => x.Title ) )
 		{
-			AddHeader( "#spawnmenu.section.local" );
-
-			foreach ( var entry in available.OrderBy( x => x.Title ) )
+			var ident = entry.Ident;
+			var option = AddOption( "sports_esports", entry.Title, () => new MountContent { Ident = ident, Mounted = () => ReloadFolders( ident ) } );
+			option.Key = ident;
+			option.LoadChildren = () =>
 			{
-				var ident = entry.Ident;
-				var o = AddOption( "sports_esports", entry.Title, () => new MountContent() { Ident = ident, Mounted = () => ReloadFolders( ident ) } );
-				o.Enabled = entry.Mounted;
-				o.Key = ident;
-				o.LoadChildren = () =>
-				{
-					_ = LoadFoldersAsync( ident, o );
-					return [new SpawnMenuOption { Name = "…", Icon = "hourglass_top", Enabled = false }];
-				};
+				_ = LoadFoldersAsync( ident, option );
+				return [new SpawnMenuOption { Name = "…", Icon = "hourglass_top", Enabled = false }];
+			};
 
-				mountOptions[entry.Ident] = o;
-			}
-		}
-
-		if ( unavailable.Any() )
-		{
-			AddHeader( "#spawnmenu.section.not_installed" );
-			
-			foreach ( var entry in unavailable.OrderBy( x => x.Title ) )
-			{
-				var o = AddOption( entry.Title, null );
-				o.Enabled = false;
-
-				mountOptions[entry.Ident] = o;
-			}
+			mountOptions[ident] = option;
 		}
 	}
 
@@ -86,7 +82,6 @@ public class MountsPage : BaseSpawnMenu
 		option.Children.Clear();
 		if ( ready && mount.IsMounted )
 		{
-			option.Enabled = true;
 			foreach ( var child in folders )
 			{
 				child.Parent = option;
@@ -122,18 +117,5 @@ public class MountsPage : BaseSpawnMenu
 				LoadChildren = captured.Folders.Any( x => x.ContainsType( ResourceType.Model ) ) ? () => FolderOptions( ident, captured ) : null
 			};
 		}
-	}
-
-	private void UpdateMounts()
-	{
-		foreach ( var entry in Sandbox.Mounting.Directory.GetAll() )
-		{
-			if ( mountOptions.TryGetValue( entry.Ident, out var o ) )
-			{
-				o.Enabled = entry.Mounted;
-			}
-		}
-
-		StateHasChanged();
 	}
 }
