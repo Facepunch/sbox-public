@@ -44,9 +44,466 @@ public class SymlinkReloadTests
 		foreach ( var link in _links )
 			NativeEngine.FullFileSystem.RemoveSymLink( link, "GAME" );
 
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
 		Project.Clear();
 
 		Directory.Delete( _targets, recursive: true );
+	}
+
+	[TestMethod]
+	[DataRow( true, true, true )]
+	[DataRow( true, true, false )]
+	[DataRow( true, false, true )]
+	[DataRow( false, false, true )]
+	public void PackageScenesKeepSeparatePromises( bool promiseBeforeMount, bool includePath, bool includeGuid )
+	{
+		var guid = Guid.NewGuid();
+		var first = $"{_folder}/first.scene";
+		var second = $"{_folder}/second.scene";
+		var id = new ResourceId { Guid = includeGuid ? guid : null, Path = includePath ? first : null };
+		var promise = promiseBeforeMount ? GameResource.GetPromise( typeof( SceneFile ), id ) : null;
+
+		// The mount reads the compiled GUID block. Supply the actual scene data separately.
+		Link( first + "_c", MaterialTarget( "white", guid ) );
+		Link( second + "_c", MaterialTarget( "default_line", guid ) );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		Assert.AreEqual( first, NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid ) );
+
+		promise ??= GameResource.GetPromise( typeof( SceneFile ), id );
+		Assert.IsNotNull( promise );
+		Assert.IsTrue( Game.Resources.TryGetType( "scene", out var type ) );
+		var data = File.ReadAllBytes( Path.Combine( _assetsPath, "test.scene_c" ) );
+		var compiled = new ResourceSystem.CompiledFile( data, guid, null );
+		var other = Game.Resources.LoadGameResourceFromData( type, second + "_c", compiled );
+		Assert.IsNotNull( other );
+		Assert.AreNotSame( promise, other );
+		Assert.AreSame( promise, Game.Resources.LoadGameResourceFromData( type, first + "_c", compiled ) );
+		Assert.AreEqual( first, promise.ResourcePath );
+		Assert.AreEqual( second, other.ResourcePath );
+		Assert.AreEqual( guid, other.Guid );
+		Assert.AreSame( other, Game.Resources.Get<SceneFile>( new ResourceId { Guid = guid, Path = second } ) );
+		Assert.AreSame( promise, Game.Resources.Get<SceneFile>( guid ) );
+		Unlink( first + "_c" );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		Assert.AreSame( other, Game.Resources.Get<SceneFile>( guid ) );
+		Unlink( second + "_c" );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		Assert.IsNull( Game.Resources.Get<SceneFile>( guid ) );
+	}
+
+	[TestMethod]
+	public void StaleScenePromiseLeavesReusedPathAlone()
+	{
+		var old = $"{_folder}/old.scene";
+		var current = $"{_folder}/current.scene";
+		var guid = Guid.NewGuid();
+		var other = Guid.NewGuid();
+		Link( old + "_c", MaterialTarget( "white", other ) );
+		Link( current + "_c", MaterialTarget( "default_line", guid ) );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+		var resident = GameResource.GetPromise( typeof( SceneFile ), new ResourceId { Guid = other, Path = old } );
+		var moved = GameResource.GetPromise( typeof( SceneFile ), new ResourceId { Guid = guid, Path = old } );
+		Assert.AreSame( resident, Game.Resources.Get<SceneFile>( old ) );
+		Assert.AreSame( moved, Game.Resources.Get<SceneFile>( current ) );
+		Assert.AreEqual( current, moved.ResourcePath );
+	}
+
+	[TestMethod]
+	public void PreMountPromiseSurvivesItsPathBeingReused()
+	{
+		var old = $"{_folder}/old.scene";
+		var current = $"{_folder}/current.scene";
+		var guid = Guid.NewGuid();
+		var other = Guid.NewGuid();
+		var promise = GameResource.GetPromise( typeof( SceneFile ), new ResourceId { Guid = guid, Path = old } );
+
+		Link( old + "_c", MaterialTarget( "white", other ) );
+		Link( current + "_c", MaterialTarget( "default_line", guid ) );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+		Assert.IsTrue( Game.Resources.TryGetType( "scene", out var type ) );
+		var data = File.ReadAllBytes( Path.Combine( _assetsPath, "test.scene_c" ) );
+		var replacement = Game.Resources.LoadGameResourceFromData( type, old + "_c", new( data, other, null ) );
+		Assert.IsNotNull( replacement );
+		Assert.AreNotSame( promise, replacement );
+		Assert.AreSame( promise, Game.Resources.LoadGameResourceFromData( type, current + "_c", new( data, guid, null ) ) );
+		Assert.AreSame( replacement, Game.Resources.Get<SceneFile>( old ) );
+		Assert.AreSame( promise, Game.Resources.Get<SceneFile>( current ) );
+	}
+
+	[TestMethod]
+	public void ShaderFollowsGuidPastCachedReplacement()
+	{
+		var current = _folder + ".shader";
+		var old = _folder + "_old.shader";
+		var guid = Guid.NewGuid();
+		var meta = Path.Combine( _assetsPath, current + ".meta" );
+		try
+		{
+			File.WriteAllText( meta, $$"""{"guid":"{{guid}}"}""" );
+			NativeEngine.g_pResourceSystem.NotifyMetaFileChanged( current, true );
+			var replacement = Shader.Load( old );
+			var moved = Shader.Load( new ResourceId { Guid = guid, Path = old } );
+			Assert.AreNotSame( replacement, moved );
+			Assert.AreEqual( current, moved.ResourcePath );
+		}
+		finally
+		{
+			File.Delete( meta );
+			NativeEngine.g_pResourceSystem.NotifyMetaFileChanged( current, false );
+		}
+	}
+
+	[TestMethod]
+	public void UnlinkDuringReloadIsProcessedOnNextDrain()
+	{
+		var path = $"{_folder}/reload.vmat";
+		var other = $"{_folder}/other.vmat_c";
+		var guid = Guid.NewGuid();
+		var target = MaterialTarget( "white", guid );
+		Link( other, target );
+		Link( path + "_c", target );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		var resident = Material.Load( path );
+		Unlink( path + "_c" );
+		Link( path + "_c", MaterialTarget( "default_line", Guid.NewGuid() ) );
+
+		void OnReload( Material material )
+		{
+			if ( ReferenceEquals( resident, material ) )
+				Unlink( other );
+		}
+
+		Material.Reloaded += OnReload;
+		try
+		{
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		}
+		finally
+		{
+			Material.Reloaded -= OnReload;
+		}
+
+		Assert.IsFalse( _links.Contains( other ) );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		Assert.IsTrue( string.IsNullOrEmpty( NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid ) ) );
+	}
+
+	[TestMethod]
+	public void RescanRetiresUnlinkedPackage()
+	{
+		var path = $"{_folder}/removed.vmat";
+		var guid = Guid.NewGuid();
+		Link( path + "_c", MaterialTarget( "white", guid ) );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		Assert.AreEqual( path, NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid ) );
+		Unlink( path + "_c" );
+		NativeEngine.g_pResourceSystem.InvalidateDatabase();
+		Assert.IsTrue( string.IsNullOrEmpty( NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid ) ) );
+		Assert.IsFalse( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out _ ) );
+	}
+
+	[TestMethod]
+	public void GuidlessLooseFileHidesPackage()
+	{
+		var path = _folder + ".vmat";
+		var file = Path.Combine( _assetsPath, path + "_c" );
+		var guid = Guid.NewGuid();
+		File.Copy( MaterialTarget( "default_line", Guid.Empty ), file );
+		try
+		{
+			Link( path + "_c", MaterialTarget( "white", guid ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Assert.IsFalse( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out _ ) );
+			NativeEngine.g_pResourceSystem.InvalidateDatabase();
+			Assert.IsTrue( string.IsNullOrEmpty( NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid ) ) );
+		}
+		finally
+		{
+			File.Delete( file );
+			NativeEngine.g_pResourceSystem.InvalidateDatabase();
+		}
+		Assert.AreEqual( path, NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid ) );
+	}
+
+	[TestMethod]
+	public void ConflictingLooseCompiledGuidStillHidesPackageOnRescan()
+	{
+		var path = _folder + ".vmat";
+		var file = Path.Combine( _assetsPath, path + "_c" );
+		var package = Guid.NewGuid();
+		var local = Guid.NewGuid();
+		var owner = Path.Combine( _assetsPath, _folder + "_owner.vmat" );
+		try
+		{
+			Link( path + "_c", MaterialTarget( "white", package ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			File.WriteAllText( owner, "{}" );
+			File.WriteAllText( owner + ".meta", $$"""{"guid":"{{local}}"}""" );
+			File.Copy( MaterialTarget( "default_line", local ), file );
+			NativeEngine.g_pResourceSystem.InvalidateDatabase();
+			Assert.AreEqual( _folder + "_owner.vmat", NativeEngine.g_pResourceSystem.ResolveGuidToPath( local ) );
+			Assert.IsFalse( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out _ ) );
+			Assert.IsTrue( string.IsNullOrEmpty( NativeEngine.g_pResourceSystem.ResolveGuidToPath( package ) ) );
+		}
+		finally
+		{
+			File.Delete( file );
+			File.Delete( owner + ".meta" );
+			File.Delete( owner );
+			NativeEngine.g_pResourceSystem.InvalidateDatabase();
+		}
+		Assert.AreEqual( path, NativeEngine.g_pResourceSystem.ResolveGuidToPath( package ) );
+	}
+
+	[TestMethod]
+	public void ReplacingPackageTextureByGuidSkipsOldWrapper()
+	{
+		var path = $"{_folder}/swap.vtex";
+		Texture MountTexture( string fixture, Guid guid )
+		{
+			Link( path + "_c", CompiledTarget( fixture, guid ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			Assert.IsNull( Game.Resources.Get<Texture>( guid ) );
+			return Texture.Load( new ResourceId { Guid = guid, Path = path } );
+		}
+
+		var original = MountTexture( "dev/materialsystem2utils/pixel.vtex_c", Guid.NewGuid() );
+		Assert.IsNotNull( original );
+		Unlink( path + "_c" );
+		var guid = Guid.NewGuid();
+		var replacement = MountTexture( "debug/particleerror.vtex_c", guid );
+		Assert.IsNotNull( replacement );
+		Assert.AreEqual( guid, replacement.Guid );
+		Assert.AreEqual( guid, replacement.SourceGuid );
+		GC.KeepAlive( original );
+	}
+
+	[TestMethod]
+	public void TraceMaterialLifetimeFollowsGeometry()
+	{
+		var path = $"{_folder}/trace.vmat";
+		Link( path + "_c", MaterialTarget( "default_line", Guid.NewGuid() ) );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+		var reference = TraceAndRelease( path );
+
+		// Skip the normal short retention window without waiting for the cache timer.
+		NativeResourceCache.ClearCache();
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+		MainThread.RunQueues();
+		Assert.IsFalse( reference.IsAlive, "Released geometry should not leave a material pinned." );
+	}
+
+	[System.Runtime.CompilerServices.MethodImpl( System.Runtime.CompilerServices.MethodImplOptions.NoInlining )]
+	static WeakReference TraceAndRelease( string path )
+	{
+		var triangles = MapTrace.ModelTriangles.FromCorners(
+			[new( 0, 0, 0 ), new( 1, 0, 0 ), new( 0, 1, 0 ), new( 1, 0, 0 ), new( 1, 1, 0 ), new( 0, 1, 0 )],
+			[0, 1], [path, path.ToUpperInvariant()] );
+		var slot = triangles.MaterialOf( 0 );
+		Assert.AreSame( slot, triangles.MaterialOf( 1 ) );
+
+		Material ReadOnWorker()
+		{
+			Material result = null;
+			var thread = new System.Threading.Thread( () => result = slot.Get() );
+			thread.Start();
+			thread.Join();
+			return result;
+		}
+
+		Assert.IsNull( ReadOnWorker() );
+		MainThread.RunQueues();
+		var material = ReadOnWorker();
+		Assert.IsNotNull( material );
+		Assert.AreEqual( path, material.ResourcePath );
+		Assert.AreSame( material, slot.Get() );
+		return new WeakReference( material );
+	}
+
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void DuplicatePackageGuidKeepsPathsSeparate( bool unmountFirst )
+	{
+		var guid = Guid.NewGuid();
+		var original = $"{_folder}/original.vmat";
+		var second = $"{_folder}/second.vmat";
+
+		Link( original + "_c", MaterialTarget( "white", guid ) );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		var resident = Material.Load( original );
+		Assert.AreEqual( guid, resident.Guid );
+
+		if ( unmountFirst )
+			Unlink( original + "_c" );
+		Link( second + "_c", MaterialTarget( "default_line", guid ) );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+		var incoming = Json.Deserialize<Material>( $$"""{"Id":"{{guid}}","Path":"{{second}}"}""" );
+		Assert.IsNotNull( incoming );
+		Assert.AreNotSame( resident, incoming );
+		Assert.AreSame( incoming, Material.Load( second ) );
+		var reference = new ResourceId { Guid = guid, Path = second };
+		Assert.IsTrue( Game.Resources.TryGetNative<Material>( ref reference, out var cached ) );
+		Assert.AreSame( incoming, cached );
+		Assert.AreSame( incoming, Material.Load( new ResourceId { Guid = guid, Path = "/" + second } ) );
+		Assert.AreSame( incoming, Material.FromNative( NativeGlue.Resources.GetMaterial( second, guid ) ) );
+		Assert.AreEqual( guid, incoming.Guid );
+		Assert.IsFalse( incoming.IsError );
+		Assert.AreEqual( Material.Load( "materials/default/default_line.vmat" ).ShaderName, incoming.ShaderName );
+		Assert.AreEqual( Material.Load( "materials/default/white.vmat" ).ShaderName, resident.ShaderName );
+		Assert.AreNotEqual( resident.ShaderName, incoming.ShaderName );
+		Assert.AreEqual( second, incoming.ResourcePath );
+		Assert.AreEqual( original, resident.ResourcePath );
+		Assert.AreEqual( unmountFirst ? second : original, NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid ) );
+		Assert.AreSame( unmountFirst ? incoming : resident, Material.Load( (ResourceId)guid ) );
+		if ( !unmountFirst )
+		{
+			Assert.AreSame( resident, Material.Load( new ResourceId { Path = original, Guid = guid } ) );
+			Unlink( original + "_c" );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		}
+
+		Assert.AreSame( incoming, Material.Load( new ResourceId { Path = original, Guid = guid } ) );
+		Assert.AreSame( incoming, Game.Resources.Get<Material>( guid ) );
+		Assert.AreEqual( second, NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid ) );
+		Unlink( second + "_c" );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		Assert.IsTrue( string.IsNullOrEmpty( NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid ) ) );
+		Assert.IsNull( Game.Resources.Get<Material>( guid ) );
+		Assert.AreEqual( original, resident.ResourcePath );
+	}
+
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void LooseFileOverridesPackageUntilRemoved( bool mountFirst )
+	{
+		var path = _folder + ".vmat";
+		var local = Guid.NewGuid();
+		var package = Guid.NewGuid();
+		var file = Path.Combine( _assetsPath, path );
+		void Mount()
+		{
+			Link( path + "_c", MaterialTarget( "white", package ) );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		}
+
+		if ( mountFirst ) Mount();
+		try
+		{
+			File.Copy( MaterialTarget( "default_line", local ), file + "_c" );
+			File.WriteAllText( file + ".meta", $$"""{"guid":"{{local}}"}""" );
+			NativeEngine.g_pResourceSystem.NotifyMetaFileChanged( path, true );
+			if ( !mountFirst ) Mount();
+
+			Assert.IsTrue( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out var guid ) );
+			Assert.AreEqual( local, guid );
+			Assert.IsTrue( string.IsNullOrEmpty( NativeEngine.g_pResourceSystem.ResolveGuidToPath( package ) ) );
+			NativeEngine.g_pResourceSystem.InvalidateDatabase();
+			Assert.IsTrue( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out guid ) );
+			Assert.AreEqual( local, guid );
+
+			File.Delete( file + ".meta" );
+			NativeEngine.g_pResourceSystem.NotifyMetaFileChanged( path, false );
+			Assert.IsTrue( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out guid ) );
+			Assert.AreEqual( local, guid );
+			Assert.IsTrue( string.IsNullOrEmpty( NativeEngine.g_pResourceSystem.ResolveGuidToPath( package ) ) );
+		}
+		finally
+		{
+			File.Delete( file + "_c" );
+			File.Delete( file + ".meta" );
+			NativeEngine.g_pResourceSystem.NotifyMetaFileChanged( path, false );
+		}
+
+		Assert.IsTrue( NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out var restored ) );
+		Assert.AreEqual( package, restored );
+		Assert.AreEqual( path, NativeEngine.g_pResourceSystem.ResolveGuidToPath( package ) );
+	}
+
+	[TestMethod]
+	public void PackageGuidDoesNotRedirectLocalMaterial()
+	{
+		const string localPath = "materials/default/white.vmat";
+		var local = Material.Load( localPath );
+		Assert.AreNotEqual( Guid.Empty, local.Guid );
+		var linked = $"{_folder}/linked.vmat";
+		Link( linked + "_c", MaterialTarget( "default_line", local.Guid ) );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+		var incoming = Material.Load( new ResourceId { Path = linked, Guid = local.Guid } );
+		Assert.AreNotSame( local, incoming );
+		Assert.AreSame( local, Material.Load( new ResourceId { Path = localPath, Guid = local.Guid } ) );
+		Assert.AreNotEqual( local.ShaderName, incoming.ShaderName );
+		Assert.AreEqual( localPath, local.ResourcePath );
+		Assert.AreSame( local, Material.Load( (ResourceId)local.Guid ) );
+		Assert.AreSame( local, Material.Load( new ResourceId { Guid = local.Guid, Path = $"{_folder}/old.vmat" } ) );
+		Assert.AreEqual( localPath, NativeEngine.g_pResourceSystem.ResolveGuidToPath( local.Guid ) );
+
+		// A local wrapper registered during the overlap must still use the GUID index.
+		Assert.IsTrue( string.IsNullOrEmpty( NativeEngine.g_pResourceSystem.ResolvePackagePath( local.Guid, localPath ) ) );
+		Unlink( linked + "_c" );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		Assert.AreSame( local, Game.Resources.Get<Material>( local.Guid ) );
+		Assert.AreSame( local, Material.Load( (ResourceId)local.Guid ) );
+	}
+
+	[TestMethod]
+	public void ProceduralMaterialDoesNotInheritPackageGuid()
+	{
+		var path = $"{_folder}/procedural.vmat";
+		Link( path + "_c", MaterialTarget( "white", Guid.NewGuid() ) );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+
+		var material = Material.Create( path, "shaders/complex.shader", anonymous: false );
+		Assert.AreEqual( Guid.Empty, material.Guid );
+	}
+
+	[TestMethod]
+	[DataRow( true )]
+	[DataRow( false )]
+	public void ReplacementUpdatesResidentGuid( bool hasGuid )
+	{
+		var path = $"{_folder}/replaced.vmat";
+		var guid = Guid.NewGuid();
+		Link( path + "_c", MaterialTarget( "white", guid ) );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		Assert.AreEqual( path, NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid ) );
+
+		var resident = Material.Load( path );
+		Assert.AreEqual( guid, resident.Guid );
+		var replacement = hasGuid ? Guid.NewGuid() : Guid.Empty;
+		Unlink( path + "_c" );
+		Link( path + "_c", MaterialTarget( "default_line", replacement ) );
+		NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		Assert.IsTrue( string.IsNullOrEmpty( NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid ) ) );
+		Assert.AreEqual( hasGuid, NativeEngine.g_pResourceSystem.ResolvePathToGuid( path, out _ ) );
+		Assert.AreSame( resident, Material.Load( path ) );
+		Assert.AreEqual( replacement, resident.Guid );
+	}
+
+	string MaterialTarget( string name, Guid guid ) => CompiledTarget( $"materials/default/{name}.vmat_c", guid );
+
+	string CompiledTarget( string fixture, Guid guid )
+	{
+		var engine = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" );
+		var bytes = File.ReadAllBytes( Path.Combine( engine, "core", fixture ) );
+
+		// These fixtures have a GUID block first. Its data offset is relative to the offset field.
+		var block = 8 + BitConverter.ToInt32( bytes, 8 );
+		Assert.IsTrue( bytes.AsSpan( block, 4 ).SequenceEqual( "GUID"u8 ) );
+		var offset = block + 4;
+		guid.TryWriteBytes( bytes.AsSpan( offset + BitConverter.ToInt32( bytes, offset ), 16 ) );
+
+		var target = Path.Combine( _targets, Path.GetFileName( fixture ) );
+		File.WriteAllBytes( target, bytes );
+		return target;
 	}
 
 	[TestMethod]

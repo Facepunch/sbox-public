@@ -231,7 +231,9 @@ public class AnimationResourceGuidTests
 	}
 
 	[TestMethod]
-	public void NamedVariationResolvesTheMovedOwnerInsteadOfLoadingItsDefaultGraph()
+	[DataRow( "old.ag" )]
+	[DataRow( "renamed.ag_c" )]
+	public void NamedVariationResolvesTheMovedOwnerInsteadOfLoadingItsDefaultGraph( string hint )
 	{
 		var skeletonPath = AssetPath( "variation.skel" );
 		WriteResource( skeletonPath, Guid.NewGuid(), CompileData( SkeletonData() ) );
@@ -239,6 +241,15 @@ public class AnimationResourceGuidTests
 		WriteResource( clipPath, Guid.NewGuid(), CompileData( ClipData( JsonValue.Create( skeletonPath ) ) ) );
 		var ownerPath = AssetPath( "renamed.ag" );
 		var ownerGuid = Guid.NewGuid();
+		if ( hint == "old.ag" )
+		{
+			// A rename can notify the new sidecar before removal of the old one.
+			var old = AssetPath( hint );
+			var meta = Path.Combine( _assetsPath, old + ".meta" );
+			File.WriteAllText( meta, $$"""{"guid":"{{ownerGuid}}"}""" );
+			NativeEngine.g_pResourceSystem.NotifyMetaFileChanged( old, true );
+			File.Delete( meta );
+		}
 		var child = Graph.Builder;
 		child.Skeleton = skeletonPath;
 		WriteResource( ownerPath, ownerGuid, child.Compile( child.ReferencePose(), null, "Default" ) );
@@ -249,7 +260,7 @@ public class AnimationResourceGuidTests
 			variation.Clip( clipPath, new GraphBuilder.ClipSettings { GraphEvents = ["guid_named_variation"] } ), null, "Fast" ) );
 		var parent = Graph.Builder;
 		parent.Skeleton = skeletonPath;
-		var root = parent.ReferencedGraph( new ResourceId { Guid = ownerGuid, Path = AssetPath( "old.ag" ) }, variation: "Fast" );
+		var root = parent.ReferencedGraph( new ResourceId { Guid = ownerGuid, Path = AssetPath( hint ) }, variation: "Fast" );
 		var parentPath = AssetPath( "parent.ag" );
 		WriteResource( parentPath, Guid.NewGuid(), parent.Compile( root, null, "Default" ) );
 		var graph = Keep( Graph.Load( parentPath ) );
@@ -412,6 +423,49 @@ public class AnimationResourceGuidTests
 		{
 			world.Delete();
 		}
+	}
+
+	[TestMethod]
+	public void PackageClipsWithSharedGuidKeepSeparateSlots()
+	{
+		var skeleton = AssetPath( "package.skel" );
+		WriteResource( skeleton, Guid.NewGuid(), CompileData( SkeletonData() ) );
+		var guid = Guid.NewGuid();
+		var first = AssetPath( "first.anim" );
+		var second = AssetPath( "second.anim" );
+		var target = Path.Combine( _assetsPath, _folder, "clip.bin" );
+		var writer = new ResourceWriter();
+		writer.RegisterAdditionalBlock( 0x44495547, guid.ToByteArray() );
+		writer.SetDataBlock( CompileData( ClipData( JsonValue.Create( skeleton ) ) ) );
+		File.WriteAllBytes( target, writer.ToArray() );
+
+		NativeEngine.FullFileSystem.AddSymLink( first + "_c", "GAME", target );
+		NativeEngine.FullFileSystem.AddSymLink( second + "_c", "GAME", target );
+		Clip clip;
+		try
+		{
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+			clip = Keep( Clip.Load( first ) );
+			Assert.AreEqual( guid, clip.Guid );
+			var builder = Graph.Builder;
+			builder.Skeleton = skeleton;
+			var root = builder.Clip( new ResourceId { Guid = guid, Path = first } );
+			builder.Clip( new ResourceId { Guid = guid, Path = second } );
+			builder.Clip( new ResourceId { Guid = guid, Path = first + "_c" } );
+			using var graph = builder.Create( root );
+			Assert.AreEqual( 2, graph.AnimationSlotCount );
+			Assert.AreEqual( first, graph.GetAnimationSlotName( 0 ) );
+			Assert.AreEqual( second, graph.GetAnimationSlotName( 1 ) );
+		}
+		finally
+		{
+			NativeEngine.FullFileSystem.RemoveSymLink( first + "_c", "GAME" );
+			NativeEngine.FullFileSystem.RemoveSymLink( second + "_c", "GAME" );
+			NativeEngine.g_pResourceSystem.ReloadSymlinkedResidentResources();
+		}
+
+		Assert.AreSame( clip, Clip.Load( first ) );
+		Assert.IsNull( Game.Resources.Get<Clip>( guid ) );
 	}
 
 	[TestMethod]

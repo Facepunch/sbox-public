@@ -117,12 +117,10 @@ public sealed class PhysicsGroupDescription : Resource
 
 	internal static PhysicsGroupDescription Load( ResourceId id )
 	{
-		if ( id.Guid is Guid guid && guid != Guid.Empty )
-		{
-			if ( Game.Resources.TryGet<PhysicsGroupDescription>( guid, out var resource ) )
-				return resource;
-		}
-		else if ( string.IsNullOrWhiteSpace( id.Path ) )
+		if ( Game.Resources.TryGetNative<PhysicsGroupDescription>( ref id, out var resource ) )
+			return resource;
+
+		if ( id.Guid.GetValueOrDefault() == Guid.Empty && string.IsNullOrWhiteSpace( id.Path ) )
 			return null;
 
 		var path = id.Path;

@@ -13,11 +13,11 @@ public partial class AnimationGraph
 	{
 		ThreadSafe.AssertIsMainThread();
 
+		if ( Game.Resources.TryGetNative<AnimationGraph>( ref id, out var resource ) )
+			return resource;
+
 		if ( id.Guid is Guid guid )
 		{
-			if ( Game.Resources.TryGet<AnimationGraph>( guid, out var resource ) )
-				return resource;
-
 			var native = NativeGlue.Resources.GetAnimationGraph( id.Path, guid );
 			return FromNative( native, name: native.IsError() ? id.Path : null );
 		}

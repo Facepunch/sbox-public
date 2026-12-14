@@ -154,7 +154,7 @@ public abstract partial class GameResource : Resource, ISourceLineProvider
 	{
 		if ( id.IsEmpty ) return default;
 
-		var obj = Game.Resources.Get( type, id ) as GameResource;
+		var obj = Game.Resources.Get( type, ref id ) as GameResource;
 		if ( obj != null ) return obj;
 
 		if ( Mounting.MountUtility.IsMountPath( id.Path ) )

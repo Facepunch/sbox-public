@@ -24,6 +24,9 @@ public abstract partial class Resource : IValid, IJsonConvert, BytePack.ISeriali
 	/// </summary>
 	internal Guid Guid { get; set; }
 
+	// The wrapper can outlive its mount and be registered again from a native handle.
+	internal bool IsPackageResource { get; set; }
+
 	/// <summary>
 	/// Path to this resource.
 	/// </summary>

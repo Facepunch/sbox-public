@@ -20,11 +20,27 @@ public struct ResourceId : IJsonConvert
 	}
 
 	/// <summary>
+	/// Bind a package reference to its mounted path before consulting any GUID caches.
+	/// Two packages can ship different versions of the same asset.
+	/// </summary>
+	internal readonly string ResolvePackagePath()
+	{
+		if ( Guid is not Guid guid || guid == System.Guid.Empty )
+			return null;
+
+		var path = NativeEngine.g_pResourceSystem.ResolvePackagePath( guid, Resource.FixPath( Path ) );
+		return string.IsNullOrEmpty( path ) ? null : path;
+	}
+
+	/// <summary>
 	/// Resolve the current path by GUID, falling back to the stored path when unavailable.
 	/// </summary>
 	public readonly string ResolvePath()
 	{
-		var path = Guid is Guid guid && guid != System.Guid.Empty ? NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid ) : null;
+		if ( Guid is not Guid guid || guid == System.Guid.Empty )
+			return Path;
+
+		var path = ResolvePackagePath() ?? NativeEngine.g_pResourceSystem.ResolveGuidToPath( guid );
 		return string.IsNullOrEmpty( path ) ? Path : path;
 	}
 

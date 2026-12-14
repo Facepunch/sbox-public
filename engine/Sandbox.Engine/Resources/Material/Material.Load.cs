@@ -39,11 +39,11 @@ public partial class Material
 
 		ThreadSafe.AssertIsMainThread();
 
+		if ( Game.Resources.TryGetNative<Material>( ref id, out var resource ) )
+			return resource;
+
 		if ( id.Guid is Guid guid )
 		{
-			if ( Game.Resources.TryGet<Material>( guid, out var resource ) )
-				return resource;
-
 			var native = NativeGlue.Resources.GetMaterial( id.Path, guid );
 			return FromNative( native, name: native.IsError() ? id.Path : null );
 		}

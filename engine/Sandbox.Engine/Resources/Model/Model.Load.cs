@@ -18,11 +18,11 @@ public partial class Model
 
 		ThreadSafe.AssertIsMainThread();
 
+		if ( Game.Resources.TryGetNative<Model>( ref id, out var cached ) )
+			return cached;
+
 		if ( id.Guid is Guid guid )
 		{
-			if ( Game.Resources.TryGet<Model>( guid, out var resource ) )
-				return resource;
-
 			var native = NativeGlue.Resources.GetModel( id.Path, guid );
 			return FromNative( native,
 				name: native.IsError() ? id.Path : null ); // only use the (possibly stale) path if it failed to load, as feedback

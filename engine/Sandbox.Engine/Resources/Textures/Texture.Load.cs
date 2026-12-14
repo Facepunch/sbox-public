@@ -195,12 +195,12 @@ public partial class Texture
 
 		if ( id.Guid is Guid guid )
 		{
-			if ( Game.Resources.TryGet<Texture>( guid, out var resource ) )
+			if ( Game.Resources.TryGetNative<Texture>( ref id, out var resource ) )
 				return resource;
 
-			var t = LoadCompiled( id.Path, guid );
-			t?.RegisterWeakResourceId( id.Path, guid );
-			return t;
+			var texture = LoadCompiled( id.Path, id.Guid ?? Guid.Empty );
+			texture?.RegisterWeakResourceId( texture.SourceName ?? id.Path, guid );
+			return texture;
 		}
 
 		return LoadInternal( GlobalContext.Current.FileMount, id.Path, warnOnMissing );

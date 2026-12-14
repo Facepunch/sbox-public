@@ -1,4 +1,4 @@
-﻿using NativeEngine;
+using NativeEngine;
 using Sandbox.Diagnostics;
 using Sandbox.Engine;
 using System.Collections.Concurrent;
@@ -43,6 +43,20 @@ public partial class ResourceSystem
 		PathIndex[path.FastHash64()] = path;
 	}
 
+	// A mounted resource belongs to its path. Keep unbound promises in the GUID
+	// index until the file supplying their path arrives.
+	static bool ShouldIndexGuid( Resource resource )
+	{
+		if ( resource.Guid == Guid.Empty ) return false;
+		if ( string.IsNullOrEmpty( resource.ResourcePath ) ) return true;
+
+		var path = g_pResourceSystem.ResolvePackagePath( resource.Guid, resource.ResourcePath );
+		if ( string.Equals( path, resource.ResourcePath, StringComparison.OrdinalIgnoreCase ) )
+			resource.IsPackageResource = true;
+
+		return !resource.IsPackageResource;
+	}
+
 	internal void Register( Resource resource )
 	{
 		ThreadSafe.AssertIsMainThread();
@@ -56,7 +70,7 @@ public partial class ResourceSystem
 			_indexVersion++;
 		}
 
-		if ( resource.Guid != Guid.Empty )
+		if ( ShouldIndexGuid( resource ) )
 		{
 			if ( GuidIndex.TryGetValue( resource.Guid, out var existing )
 			&& !ReferenceEquals( existing, resource )
@@ -68,6 +82,11 @@ public partial class ResourceSystem
 			}
 
 			GuidIndex[resource.Guid] = resource;
+		}
+		else if ( resource.IsPackageResource )
+		{
+			// A promise created before mount can already be indexed under this exact path and GUID.
+			RemoveIndexed( GuidIndex, resource.Guid, resource );
 		}
 
 		if ( resource is GameResource gameResource && !gameResource.IsPromise )
@@ -89,10 +108,10 @@ public partial class ResourceSystem
 			WeakIndexLong[resource.ResourceIdLong] = new WeakReference<Resource>( resource );
 		}
 
-		if ( resource.Guid != Guid.Empty )
-		{
+		if ( ShouldIndexGuid( resource ) )
 			WeakGuidIndex[resource.Guid] = new WeakReference<Resource>( resource );
-		}
+		else if ( resource.IsPackageResource )
+			RemoveIndexedWeak( WeakGuidIndex, resource.Guid, resource );
 	}
 
 	internal void Unregister( Resource resource )
@@ -160,7 +179,17 @@ public partial class ResourceSystem
 		newPath = Resource.FixPath( newPath );
 
 		if ( string.Equals( resource.ResourcePath, newPath ) )
-			return; // already known at this path, nothing to do
+		{
+			// A package can replace the file under a live native wrapper without moving it.
+			if ( resource is not GameResource && !string.IsNullOrEmpty( FullFileSystem.GetSymLink( newPath.Replace( '/', Path.DirectorySeparatorChar ) + "_c", "GAME" ) ) )
+			{
+				RemoveIndexedWeak( WeakGuidIndex, resource.Guid, resource );
+				resource.IsPackageResource = false;
+				resource.Guid = g_pResourceSystem.ResolvePathToGuid( newPath, out var guid ) ? guid : Guid.Empty;
+				RegisterWeak( resource );
+			}
+			return;
+		}
 
 		ThreadSafe.AssertIsMainThread();
 
@@ -206,8 +235,9 @@ public partial class ResourceSystem
 		}
 
 		resource.Guid = newGuid;
+		resource.IsPackageResource = false;
 
-		if ( resource.Guid == Guid.Empty )
+		if ( !ShouldIndexGuid( resource ) )
 			return;
 
 		Resource existing;
@@ -315,52 +345,49 @@ public partial class ResourceSystem
 		}
 	}
 
-	internal Resource Get( System.Type t, ResourceId id )
+	Resource GetIndexedGuid( Guid guid )
 	{
-		// try to load by GUID first
+		if ( GuidIndex.TryGetValue( guid, out var resource ) )
+			return resource;
+
+		return WeakGuidIndex.TryGetValue( guid, out var weak ) && weak.TryGetTarget( out resource ) ? resource : null;
+	}
+
+	// A replacement can be mounted before the old wrapper has been released.
+	Resource GetPackageResource( string path, Guid guid )
+	{
+		var cached = Get<Resource>( path );
+		if ( cached is GameResource { IsPromise: true } && cached.Guid == Guid.Empty )
+			return cached;
+
+		return cached?.Guid == guid ? cached : null;
+	}
+
+	internal Resource Get( System.Type t, ResourceId id ) => Get( t, ref id );
+
+	// Return the mounted path on a miss too, so a new promise uses the same identity as the lookup.
+	internal Resource Get( System.Type t, ref ResourceId id )
+	{
 		if ( id.Guid is Guid guid && guid != default )
 		{
-			Resource resource;
-
-			if ( GuidIndex.TryGetValue( guid, out resource ) )
+			if ( id.ResolvePackagePath() is { } packagePath )
 			{
-				if ( resource.GetType().IsAssignableTo( t ) )
-					return resource;
+				id.Path = packagePath;
+				var cached = GetPackageResource( packagePath, guid );
+				// A promise created before mount can only bind to the path its own reference selects.
+				if ( cached is null && GuidIndex.GetValueOrDefault( guid ) is GameResource { IsPromise: true } promise
+					&& g_pResourceSystem.ResolvePackagePath( guid, promise.ResourcePath ) == packagePath )
+					cached = promise;
 
-				return null;
+				return t.IsInstanceOfType( cached ) ? cached : null;
 			}
 
-			if ( WeakGuidIndex.TryGetValue( guid, out var weakRef ) && weakRef.TryGetTarget( out resource ) )
-			{
-				if ( resource.GetType().IsAssignableTo( t ) )
-					return resource;
-
-				return null;
-			}
+			if ( GetIndexedGuid( guid ) is { } indexed )
+				return t.IsInstanceOfType( indexed ) ? indexed : null;
 		}
 
-		// no GUID match, try to load by path
-		if ( !string.IsNullOrEmpty( id.Path ) )
-		{
-			string filepath = Resource.FixPath( id.Path );
-			ulong identifier = filepath.FastHash64();
-
-			if ( ResourceIndexLong.TryGetValue( identifier, out var resource ) )
-			{
-				if ( resource.GetType().IsAssignableTo( t ) )
-					return resource;
-
-				return null;
-			}
-
-			if ( WeakIndexLong.TryGetValue( identifier, out var weakRef ) && weakRef.TryGetTarget( out var weakResource ) )
-			{
-				if ( weakResource.GetType().IsAssignableTo( t ) )
-					return weakResource;
-			}
-		}
-
-		return null;
+		var byPath = string.IsNullOrEmpty( id.Path ) ? null : Get<Resource>( id.Path );
+		return t.IsInstanceOfType( byPath ) ? byPath : null;
 	}
 
 	/// <summary>
@@ -393,20 +420,28 @@ public partial class ResourceSystem
 	}
 
 	/// <summary>
+	/// Check the GUID cache before a native load. Package references use the mounted path
+	/// instead, so the loader also gets the correct path on a cache miss.
+	/// </summary>
+	internal bool TryGetNative<T>( ref ResourceId id, out T resource ) where T : Resource
+	{
+		if ( id.Guid is Guid packageGuid && id.ResolvePackagePath() is { } packagePath )
+		{
+			resource = GetPackageResource( packagePath, packageGuid ) as T;
+			id = new ResourceId { Path = packagePath };
+			return resource is not null;
+		}
+
+		resource = id.Guid is Guid guid ? GetIndexedGuid( guid ) as T : null;
+		return resource is not null;
+	}
+
+	/// <summary>
 	/// Get a cached resource by GUID.
 	/// </summary>
 	/// <typeparam name="T">Resource type to get.</typeparam>
 	/// <param name="id">GUID of the resource.</param>
-	public T Get<T>( Guid id ) where T : Resource
-	{
-		if ( GuidIndex.TryGetValue( id, out var resource ) )
-			return resource as T;
-
-		if ( WeakGuidIndex.TryGetValue( id, out var weakRef ) && weakRef.TryGetTarget( out var weakResource ) )
-			return weakResource as T;
-
-		return default;
-	}
+	public T Get<T>( Guid id ) where T : Resource => Get<T>( (ResourceId)id );
 
 	internal string LookupPath( ulong idLong )
 	{
@@ -738,6 +773,8 @@ public partial class ResourceSystem
 				return null;
 			}
 
+			// Compare the registered name against the source path, even when loading a compiled file.
+			file = Resource.FixPath( file );
 			var resourceId = new ResourceId { Path = file, Guid = compiled.Guid };
 
 			var se = GameResource.GetPromise( type.TargetType, resourceId );

@@ -132,26 +132,6 @@ public partial struct MeshTraceRequest
 		foreach ( var hit in hits ) into.Add( FromMap( r, hit ) );
 	}
 
-	// Map materials loaded on the main thread, for map hits traced on others
-	static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Material> mapMaterials = new( StringComparer.OrdinalIgnoreCase );
-	static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> mapMaterialsQueued = new( StringComparer.OrdinalIgnoreCase );
-
-	/// <summary>
-	/// A map hit's material. Loading needs the main thread, and traces run on others too (a DDGI bake relocates its probes
-	/// in parallel while the main thread waits): there a material the main thread hasn't loaded yet is null, and its load is
-	/// queued for later hits.
-	/// </summary>
-	static Material MapMaterial( string path )
-	{
-		if ( string.IsNullOrEmpty( path ) ) return null;
-		if ( mapMaterials.TryGetValue( path, out var material ) ) return material;
-
-		if ( ThreadSafe.IsMainThread ) return mapMaterials[path] = Material.Load( path );
-
-		if ( mapMaterialsQueued.TryAdd( path, true ) ) MainThread.Queue( () => mapMaterials.TryAdd( path, Material.Load( path ) ) );
-		return null;
-	}
-
 	/// <summary>The segment's nearest triangle, in the triangles' own space.</summary>
 	static bool Nearest( MapTrace.ModelTriangles triangles, in MeshTraceInput local, out int triangle, out float t, out float u, out float v )
 	{
@@ -193,7 +173,7 @@ public partial struct MeshTraceRequest
 			EndPosition = position,
 			HitPosition = position,
 			Normal = (transform.PointToWorld( localHit + new Vector3( n.X, n.Y, n.Z ) * 1000.0f ) - worldHit).Normal,
-			Material = MapMaterial( triangles.MaterialOf( triangle ) ),
+			Material = triangles.MaterialOf( triangle ).Get(),
 			Transform = transform,
 			HitTriangle = triangle,
 			SceneObject = sceneObject,
@@ -225,7 +205,7 @@ public partial struct MeshTraceRequest
 			EndPosition = hit.Position,
 			HitPosition = hit.Position,
 			Normal = hit.Normal,
-			Material = MapMaterial( hit.Material ),
+			Material = hit.Material.Get(),
 			Transform = hit.Transform,
 			HitTriangle = hit.Triangle,
 			HitTriangleUv = hit.Uv,

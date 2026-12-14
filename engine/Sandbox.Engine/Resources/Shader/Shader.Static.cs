@@ -58,9 +58,10 @@ public partial class Shader
 	{
 		ThreadSafe.AssertIsMainThread();
 
-		if ( id.Guid is Guid guid && Game.Resources.TryGet<Shader>( guid, out var resource ) )
+		var guid = id.Guid;
+		if ( Game.Resources.TryGetNative<Shader>( ref id, out var resource ) )
 			return resource;
 
-		return Find( id.ResolvePath(), id.Guid );
+		return Find( id.ResolvePath(), guid );
 	}
 }
