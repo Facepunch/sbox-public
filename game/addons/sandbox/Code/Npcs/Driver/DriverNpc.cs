@@ -175,7 +175,11 @@ public sealed partial class DriverNpc : BaseNpc
 		_exploreAgain = Game.Random.Float( 0f, 0.8f );
 		_exploreIndex = 0;
 		_safeAngle = 0f;
+		_clearance = 0f;
+		_steeringRadius = float.PositiveInfinity;
+		_passing = false;
 		_waitingForTraffic = false;
+		_trafficVehicle = null;
 		_progressPosition = Vehicle.IsValid() ? Vehicle.GameObject.WorldPosition : WorldPosition;
 		_sinceProgress = 0;
 		_recoverAgain = Game.Random.Float( 5f, 7f );
@@ -244,10 +248,12 @@ public sealed partial class DriverNpc : BaseNpc
 			return;
 		}
 
-		// Reversing and returning to the same corner is not progress. Keep the
-		// anchor beyond a recovery manoeuvre so oscillation cannot reset retries.
-		if ( _maneuverDirection == 0f && speed > 100f && (_recoverAttempts == 0 || _clearance >= 900f)
-			&& body.WorldPosition.DistanceSquared( _progressPosition ) > 600f * 600f )
+		// Allow progress at turn-limited cruise speeds, including slow scripted drives.
+		// Recovery still needs a clear exit, so reversing into the same corner doesn't count.
+		var progressSpeed = MathF.Min( 100f, _cruiseSpeed * TurnSpeedFraction * 0.5f );
+		var progressDistance = MathF.Min( 600f, _cruiseSpeed * TurnSpeedFraction * 5f );
+		if ( _maneuverDirection == 0f && speed > progressSpeed && (_recoverAttempts == 0 || _clearance >= 900f)
+			&& body.WorldPosition.DistanceSquared( _progressPosition ) > progressDistance * progressDistance )
 		{
 			_progressPosition = body.WorldPosition;
 			_sinceProgress = 0f;
@@ -255,14 +261,14 @@ public sealed partial class DriverNpc : BaseNpc
 			_recoverAgain = Game.Random.Float( 5f, 7f );
 		}
 
-		if ( _maneuverDirection != 0f )
+		if ( (AvoidsObstacles || _roaming) && _maneuverDirection != 0f )
 		{
 			ContinueManeuver( vehicle, speed );
 			return;
 		}
 
 		LookAhead( body, speed );
-		if ( TryRecovery( vehicle, speed ) )
+		if ( (AvoidsObstacles || _roaming) && TryRecovery( vehicle, speed ) )
 			return;
 		if ( AvoidsObstacles || _roaming )
 			angle = _safeAngle;
@@ -295,7 +301,7 @@ public sealed partial class DriverNpc : BaseNpc
 
 		if ( wanted <= 1f )
 			Hold( vehicle, speed, steering );
-		else if ( speed < wanted - 8f )
+		else if ( speed < wanted - MathF.Min( 8f, wanted * 0.1f ) )
 			vehicle.SetDriverInput( ((wanted - speed) / 120f).Clamp( 0.25f, 1f ), 0f, steering );
 		else if ( speed > wanted + 45f && speed > 20f )
 			vehicle.SetDriverInput( 0f, ((speed - wanted) / 220f).Clamp( 0.2f, 1f ), steering );
@@ -330,7 +336,7 @@ public sealed partial class DriverNpc : BaseNpc
 			return true;
 		}
 
-		if ( !_recoverAgain || _sinceProgress < 3f || MathF.Abs( speed ) > 25f )
+		if ( !_recoverAgain || _sinceProgress < 3f || MathF.Abs( speed ) > MathF.Min( 25f, _cruiseSpeed * TurnSpeedFraction * 0.5f ) )
 			return false;
 
 		_recoverAgain = Game.Random.Float( 1f, 2f );
@@ -401,6 +407,15 @@ public sealed partial class DriverNpc : BaseNpc
 		if ( !AvoidsObstacles && !_roaming )
 		{
 			_blocked = false;
+			_clearance = 0f;
+			_waitingForTraffic = false;
+			_trafficVehicle = null;
+			_maneuverDirection = 0f;
+			_maneuverObstacle = null;
+			_recoverAttempts = 0;
+			_sinceProgress = 0f;
+			_progressPosition = body.WorldPosition;
+			_lookAgain = 0f;
 			return;
 		}
 
