@@ -1,7 +1,6 @@
 using Sandbox.Audio;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 
@@ -527,44 +526,4 @@ public unsafe class AudioVoiceLimitTests
 		Assert.AreEqual( 0, meter.Result().Clicks );
 	}
 
-	/// <summary>
-	/// Mix thread time per buffer with the simulation's effects (occlusion filter, reverb send, binaural) for voices in the
-	/// budget, and voices past it that are only sampled. The device has 4 buffers of lead (~43 ms) before it starves.
-	/// </summary>
-	[TestMethod, TestCategory( "Slow" )]
-	public void MixTimeAtAndPastTheLimit()
-	{
-		var loop = Sine( "voicelimit_cost.vsnd", 220, 1, true );
-		RequireMixing( loop );
-
-		var budgetUs = BufferSeconds * 1e6;
-		foreach ( var (maxVoices, voices) in new[] { (64, 64), (64, 1000), (128, 128), (256, 256) } )
-		{
-			using var rig = new Rig( maxVoices );
-			for ( int i = 0; i < voices; i++ )
-			{
-				var h = rig.Play( loop, i, 150 + i % 40 * 25 );
-				h.OcclusionEnabled = true;
-			}
-
-			for ( int i = 0; i < 50; i++ ) rig.Step();
-
-			double total = 0, worst = 0, build = 0;
-			const int buffers = 300;
-			for ( int i = 0; i < buffers; i++ )
-			{
-				long b = Stopwatch.GetTimestamp();
-				MixingThread.UpdateGlobals();
-				build += Stopwatch.GetElapsedTime( b ).TotalMicroseconds;
-
-				long start = Stopwatch.GetTimestamp();
-				MixingThread.MixOneBuffer();
-				var us = Stopwatch.GetElapsedTime( start ).TotalMicroseconds;
-				total += us;
-				worst = Math.Max( worst, us );
-			}
-
-			Console.WriteLine( $"limit {maxVoices,3}, {voices,4} voices: mix {total / buffers,6:F0} us avg, {worst,6:F0} us worst of {budgetUs:F0} us; snapshot {build / buffers,5:F0} us" );
-		}
-	}
 }

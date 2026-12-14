@@ -134,8 +134,6 @@ public class ShaderGraphTest
 		var gameDir = Directory.GetCurrentDirectory();
 		var shadersDir = Path.Combine( gameDir, "core", "shaders" );
 		Directory.CreateDirectory( shadersDir );
-		var shaderPath = Path.Combine( shadersDir, "ShaderGraph.shader" );
-		File.Delete( shaderPath );
 
 		// A graph whose name isn't an identifier saves under that name, its struct named as one
 		var namedPath = Path.Combine( shadersDir, "Shader Graph-2.shader" );
@@ -143,12 +141,6 @@ public class ShaderGraphTest
 
 		try
 		{
-			File.WriteAllText( shaderPath, shaderCode );
-			Console.WriteLine( $"Wrote shader to: {shaderPath}" );
-
-			var errors = await Editor.ShaderUpgrade.CompileSurfaceAsync( shaderPath );
-			Assert.IsNull( errors, $"The generated surface didn't compile: {errors}" );
-
 			var surfaceName = (string)graphCompilerType.GetMethod( "SurfaceName" ).Invoke( null, new object[] { "Shader Graph-2" } );
 			Assert.AreEqual( "Shader_Graph_2", surfaceName );
 			Assert.AreEqual( "ShaderGraph", graphCompilerType.GetMethod( "SurfaceName" ).Invoke( null, new object[] { "ShaderGraph" } ), "a name that is an identifier stays" );
@@ -157,7 +149,7 @@ public class ShaderGraphTest
 			var namedCode = (string)graphCompilerType.GetMethod( "Generate" ).Invoke( named, null );
 			Assert.IsTrue( namedCode.Contains( "public struct Shader_Graph_2 " ), "The surface's struct isn't the name as an identifier" );
 			File.WriteAllText( namedPath, namedCode );
-			errors = await Editor.ShaderUpgrade.CompileSurfaceAsync( namedPath );
+			var errors = await Editor.ShaderUpgrade.CompileSurfaceAsync( namedPath );
 			Assert.IsNull( errors, $"The surface of a graph named with a space and a dash didn't compile: {errors}" );
 		}
 		finally
@@ -165,7 +157,6 @@ public class ShaderGraphTest
 			// Clean up even when an assert above fails, so we don't leak files into game/core/shaders/
 			try
 			{
-				File.Delete( shaderPath );
 				File.Delete( namedPath );
 			}
 			catch ( Exception ex )

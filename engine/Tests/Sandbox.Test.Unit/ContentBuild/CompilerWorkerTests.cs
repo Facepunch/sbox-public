@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Sandbox.ContentBuild;
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -20,17 +21,30 @@ public class CompilerWorkerTests
 		? Environment.ProcessPath
 		: Environment.GetEnvironmentVariable( "DOTNET_HOST_PATH" ) ?? "dotnet";
 
+	static readonly Lazy<MetadataReference[]> References = new( () =>
+		((string)AppContext.GetData( "TRUSTED_PLATFORM_ASSEMBLIES" )).Split( Path.PathSeparator )
+			.Select( x => (MetadataReference)MetadataReference.CreateFromFile( x ) ).ToArray() );
+
+	// Share immutable compiler output only; each test still owns its directory, process and protocol state.
+	static readonly ConcurrentDictionary<string, Lazy<byte[]>> Programs = new();
+
+	static byte[] Compile( string source )
+	{
+		var compilation = CSharpCompilation.Create( "worker", [CSharpSyntaxTree.ParseText( source )], References.Value, new CSharpCompilationOptions( OutputKind.ConsoleApplication ) );
+		using var stream = new MemoryStream();
+		var emitted = compilation.Emit( stream );
+		Assert.IsTrue( emitted.Success, string.Join( "\n", emitted.Diagnostics ) );
+		return stream.ToArray();
+	}
+
 	/// <summary>
 	/// A console program compiled from source, to run with dotnet.
 	/// </summary>
 	static string Emit( string directory, string source )
 	{
-		var references = ((string)AppContext.GetData( "TRUSTED_PLATFORM_ASSEMBLIES" )).Split( Path.PathSeparator )
-			.Select( x => MetadataReference.CreateFromFile( x ) );
-		var compilation = CSharpCompilation.Create( "worker", [CSharpSyntaxTree.ParseText( source )], references, new CSharpCompilationOptions( OutputKind.ConsoleApplication ) );
 		var assembly = Path.Combine( directory, "worker.dll" );
-		var emitted = compilation.Emit( assembly );
-		Assert.IsTrue( emitted.Success, string.Join( "\n", emitted.Diagnostics ) );
+		var program = Programs.GetOrAdd( source, text => new Lazy<byte[]>( () => Compile( text ) ) );
+		File.WriteAllBytes( assembly, program.Value );
 		File.WriteAllText( Path.Combine( directory, "worker.runtimeconfig.json" ), System.Text.Json.JsonSerializer.Serialize( new
 		{
 			runtimeOptions = new { tfm = $"net{Environment.Version.Major}.0", framework = new { name = "Microsoft.NETCore.App", version = $"{Environment.Version.Major}.{Environment.Version.Minor}.0" } }

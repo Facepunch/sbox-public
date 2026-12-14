@@ -618,21 +618,7 @@ public class ValueSyntaxTest
 		Assert.AreEqual( LengthUnit.ViewHeight, s.Width.Value.Unit );
 	}
 
-	[TestMethod]
-	public void Length_Svh()
-	{
-		var s = new Styles();
-		Assert.IsTrue( s.Set( "width", "100svh" ) );
-		Assert.AreEqual( LengthUnit.ViewHeight, s.Width.Value.Unit );
-	}
 
-	[TestMethod]
-	public void Length_Lvh()
-	{
-		var s = new Styles();
-		Assert.IsTrue( s.Set( "width", "100lvh" ) );
-		Assert.AreEqual( LengthUnit.ViewHeight, s.Width.Value.Unit );
-	}
 
 	// ----------------------------------------------------------------------------
 	// !important

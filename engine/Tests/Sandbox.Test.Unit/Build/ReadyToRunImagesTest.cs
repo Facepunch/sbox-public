@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -16,13 +17,18 @@ namespace BuildTests;
 [TestClass]
 public class ReadyToRunImagesTest
 {
-	string root;
+	static string root;
+	static readonly Lazy<string> Il = new( () => CompileIl( Path.Combine( root, "il" ) ) );
+	static readonly ConcurrentDictionary<string, Lazy<string>> Images = new();
 
-	[TestInitialize]
-	public void Initialize() => root = Directory.CreateDirectory( Path.Combine( Path.GetTempPath(), $"r2rimages-{Guid.NewGuid():N}" ) ).FullName;
+	static string Image( string compiler ) => Images.GetOrAdd( compiler, path => new Lazy<string>( () =>
+		Compile( path, Il.Value, Path.Combine( root, Guid.NewGuid().ToString( "N" ) ) ) ) ).Value;
 
-	[TestCleanup]
-	public void Cleanup()
+	[ClassInitialize]
+	public static void Initialize( TestContext context ) => root = Directory.CreateDirectory( Path.Combine( Path.GetTempPath(), $"r2rimages-{Guid.NewGuid():N}" ) ).FullName;
+
+	[ClassCleanup]
+	public static void Cleanup()
 	{
 		try { Directory.Delete( root, true ); }
 		catch ( IOException ) { }
@@ -96,7 +102,7 @@ public class ReadyToRunImagesTest
 	[TestMethod]
 	public void Il_HasNoCompilerIdentifier()
 	{
-		Assert.IsNull( ReadyToRunImages.CompilerIdentifier( CompileIl( Path.Combine( root, "il" ) ) ) );
+		Assert.IsNull( ReadyToRunImages.CompilerIdentifier( Il.Value ) );
 	}
 
 	[TestMethod]
@@ -106,11 +112,10 @@ public class ReadyToRunImagesTest
 		if ( compilers.Length == 0 )
 			Assert.Inconclusive( "No crossgen2 on this machine: restore the runtime build's with a Windows Retail build" );
 
-		var il = CompileIl( Path.Combine( root, "il" ) );
 		var identifiers = new List<string>();
 		for ( var i = 0; i < compilers.Length; i++ )
 		{
-			var identifier = ReadyToRunImages.CompilerIdentifier( Compile( compilers[i], il, Path.Combine( root, $"image{i}" ) ) );
+			var identifier = ReadyToRunImages.CompilerIdentifier( Image( compilers[i] ) );
 			StringAssert.StartsWith( identifier, "Crossgen2 " );
 			Assert.AreEqual( ReadyToRunImages.IdentifierOf( compilers[i] ), identifier, compilers[i] );
 			identifiers.Add( identifier );
@@ -135,17 +140,16 @@ public class ReadyToRunImagesTest
 			Assert.Inconclusive( "Needs both the runtime build's crossgen2 (engine/Tools/thirdparty) and the SDK's (NuGet cache)" );
 
 		var crossgen2Dir = Path.GetDirectoryName( Path.GetDirectoryName( engine ) );
-		var ilDir = Path.Combine( root, "il" );
-		var il = CompileIl( ilDir );
+		var ilDir = Path.GetDirectoryName( Il.Value );
 
 		var dotnetDir = Directory.CreateDirectory( Path.Combine( root, "dotnet" ) ).FullName;
 		File.WriteAllLines( Path.Combine( dotnetDir, "sbox-runtime.txt" ), ["dotnet/runtime", $"commit {ReadyToRunImages.CommitOf( engine )}"] );
 
-		var good = Path.GetDirectoryName( Compile( engine, il, Path.Combine( root, "engine" ) ) );
+		var good = Path.GetDirectoryName( Image( engine ) );
 		var problems = ReadyToRunImages.Verify( good, ilDir, crossgen2Dir, dotnetDir );
 		Assert.AreEqual( 0, problems.Count, string.Join( "\n", problems ) );
 
-		var bad = Path.GetDirectoryName( Compile( stock, il, Path.Combine( root, "stock" ) ) );
+		var bad = Path.GetDirectoryName( Image( stock ) );
 		problems = ReadyToRunImages.Verify( bad, ilDir, crossgen2Dir, dotnetDir );
 		Assert.AreEqual( 1, problems.Count, string.Join( "\n", problems ) );
 		StringAssert.Contains( problems[0], ReadyToRunImages.IdentifierOf( stock ) );
