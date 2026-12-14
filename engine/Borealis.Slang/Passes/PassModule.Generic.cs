@@ -5,6 +5,9 @@ namespace Borealis.Slang;
 
 public sealed partial class PassModule
 {
+	// A coverage-only generic form has exactly the original's combos, but different code and its own cache file.
+	internal bool IsGenericForm { get; private init; }
+
 	readonly ConcurrentDictionary<StageKind, Lazy<(PassModule Module, IReadOnlyList<string> Runtime)?>> generic = new();
 
 	/// <summary>
@@ -28,6 +31,6 @@ public sealed partial class PassModule
 		var coverage = stage == StageKind.Pixel && (GenericCombos.Discards( Text ) || includes.Any( GenericCombos.Discards ));
 		if ( candidates.Count == 0 && !coverage ) return null;
 		if ( GenericCombos.Transform( Text, candidates, includes, coverage ) is not { } form ) return null;
-		return (new PassModule( Path, form.Text, searchPaths ) { SurfaceLayout = SurfaceLayout }, form.Runtime);
+		return (new PassModule( Path, form.Text, searchPaths ) { SurfaceLayout = SurfaceLayout, IsGenericForm = true }, form.Runtime);
 	}
 }

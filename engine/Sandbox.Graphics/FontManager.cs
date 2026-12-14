@@ -104,7 +104,12 @@ internal class FontManager : FontMapper, ICharacterMatcher
 
 	private void Load( BaseFileSystem fileSystem, string path, bool isMenu )
 	{
-		var face = SKTypeface.FromStream( fileSystem.OpenRead( path ) );
+		// Let Skia map physical fonts instead of copying their entire contents through a managed
+		// stream. Packed and in-memory filesystems still use the stream path.
+		var physicalPath = fileSystem.GetFullPath( path );
+		var face = physicalPath is not null && File.Exists( physicalPath )
+			? SKTypeface.FromFile( physicalPath )
+			: SKTypeface.FromStream( fileSystem.OpenRead( path ) );
 		if ( face is null ) return;
 
 		var key = (face.FamilyName, face.FontWeight, face.FontWidth, face.FontSlant);

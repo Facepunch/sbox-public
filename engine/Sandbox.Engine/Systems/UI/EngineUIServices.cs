@@ -28,7 +28,7 @@ internal static class EngineUIServices
 		UIHost.UploadContext = static () => Graphics.Backend.UploadContext;
 		UIHost.Cookies = static () => Game.Cookies;
 		UIHost.ConfigFileSystem = static () => EngineFileSystem.Config;
-		UIHost.JsonOptions = static () => Json.options;
+		UIHost.JsonOptions = static () => PanelAppJsonContext.WithFallback;
 		UIHost.OpenUrl = static url => Game.Overlay.OpenUrl( url );
 		UIHost.RegisterEvents = Event.Register;
 		UIHost.UnregisterEvents = Event.Unregister;
