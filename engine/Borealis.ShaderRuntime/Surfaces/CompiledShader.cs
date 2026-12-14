@@ -39,11 +39,14 @@ public sealed class CompiledShader
 	/// <summary>Every file the compile read (the module, the modules it imports, the core includes), full paths.</summary>
 	public IReadOnlyList<string> Dependencies { get; init; } = [];
 
-	/// <summary>Whether it came from the compiler's disk cache (<see cref="SlangCompiler.CacheFolder"/>).</summary>
+	/// <summary>Whether it came from the compiler's disk cache .</summary>
 	public bool FromCache { get; init; }
 
-	/// <summary>Whether it came from its source's offline compile (<see cref="SlangOutput"/>), which build-shaders makes.</summary>
+	/// <summary>Whether it came from its source's offline compile archive, which build-shaders makes.</summary>
 	public bool Offline { get; init; }
+
+	/// <summary>Material feature rules and attribute values resolved by the offline compiler.</summary>
+	public SurfaceMaterialMetadata Metadata { get; init; }
 
 	/// <summary>A pass, or null when the shader doesn't have it.</summary>
 	public CompiledPass Pass( string name ) => Passes.TryGetValue( name, out var pass ) ? pass : null;
@@ -150,12 +153,26 @@ public sealed class CompiledStage
 	bool HasSwitches()
 	{
 		if ( Specializations.Count == 0 || Spirv is null ) return false;
-		var ids = global::Borealis.Slang.Spirv.SpecializationIds( Spirv );
+		var ids = SpecializationIds( Spirv );
 		return Specializations.All( s => ids.Contains( s.Id + BakedSwitchOffset ) );
 	}
 
 	/// <summary>Added to a specialization slot's id, the id of the switch that reads it from <c>$Globals</c> when off (<see cref="HasGenericForm"/>).</summary>
-	public const int BakedSwitchOffset = VfxIncludes.BakedSwitchOffset;
+	public const int BakedSwitchOffset = 0x20000;
+
+	static HashSet<int> SpecializationIds( ReadOnlySpan<byte> spirv )
+	{
+		var words = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>( spirv );
+		var ids = new HashSet<int>();
+		for ( var i = 5; i < words.Length; )
+		{
+			var count = (int)(words[i] >> 16);
+			if ( count == 0 || count > words.Length - i ) break;
+			if ( (words[i] & 0xFFFF) == 71 && count >= 4 && words[i + 2] == 1 ) ids.Add( (int)words[i + 3] );
+			i += count;
+		}
+		return ids;
+	}
 
 	bool? genericForm;
 }

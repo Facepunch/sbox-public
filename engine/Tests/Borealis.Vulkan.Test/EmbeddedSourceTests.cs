@@ -27,12 +27,15 @@ public class EmbeddedSourceTests : GpuTest
 	/// same as the current file's, and nothing recompiles it.
 	/// </summary>
 	[TestMethod]
-	public void OutdatedShaderDrawsFromItsEmbeddedSource()
+	[DataRow( false )]
+	[DataRow( true )]
+	public void OutdatedShaderDrawsFromItsEmbeddedSource( bool cooked )
 	{
 		var folder = Folder();
 		try
 		{
 			using var backend = Backend( folder, out var current );
+			backend.Passes.UseOffline = cooked;
 			var errors = new List<string>();
 			backend.Passes.Error = errors.Add;
 
@@ -609,8 +612,8 @@ public class EmbeddedSourceTests : GpuTest
 
 	/// <summary>
 	/// A package shader compiled offline from its <c>.shader_c</c> (<see cref="PassModules.CompileEmbeddedOfflineAsync"/>, as
-	/// publishing or a backend job could for every package): the module made from its embedded source and its offline compile
-	/// beside it, in the device's embedded folder, are read like any <c>_c</c>: the package mounts and draws with no compile at
+	/// publishing or an import job does for a package): the resulting runtime archive is copied to a mount with no source
+	/// or compiler cache. The package mounts and draws with no compile at
 	/// run time, whether the offline compile checked uniformity (<c>-package-precompile</c>) or not (every other compile),
 	/// on a device with wave operations in vertex shaders or without (whose vertex stages are asked for with NoVertexWaves).
 	/// </summary>
@@ -633,15 +636,21 @@ public class EmbeddedSourceTests : GpuTest
 			var result = PassModules.CompileEmbeddedOfflineAsync( Path.Combine( folder, "shaders", "package_vignette.shader_c" ), Path.Combine( folder, "embedded" ), offline, log.Add ).GetAwaiter().GetResult();
 			Assert.AreEqual( Borealis.Slang.OfflineResult.Compiled, result, string.Join( "\n", log ) );
 
-			using var backend = Backend( folder, out _ );
+			var cookedRoot = Path.Combine( folder, "cooked" );
+			var cooked = Path.Combine( cookedRoot, "shaders", "package_vignette.shader_c" );
+			Directory.CreateDirectory( Path.GetDirectoryName( cooked ) );
+			File.Copy( Path.Combine( folder, "embedded", "package_vignette.shader_c" ), cooked );
+			using var backend = new BackendDevice( Device, new Borealis.Content.ContentFiles( [cookedRoot, .. ShaderFileTests.Files.Roots] ) );
 			backend.Passes.CacheFolder = Path.Combine( folder, "passes2" );
 			backend.Passes.VertexWaves = vertexWaves;
 			var compiles = new List<string>();
 			backend.Passes.Info = compiles.Add;
-			var mounted = backend.Passes.CompileMounted( "Test Package", [Path.Combine( folder, "shaders", "package_vignette.shader_c" )] ).GetAwaiter().GetResult();
-			Assert.IsTrue( mounted.Stages > 0 && mounted.Failed == 0, $"{mounted}" );
+			var mounted = backend.Passes.CompileMounted( "Test Package", [cooked] ).GetAwaiter().GetResult();
+			Assert.IsTrue( mounted.Stages == 0 && mounted.Failed == 0, $"A cooked package has no compiler jobs: {mounted}" );
 			var shader = backend.Shaders.Load( "shaders/package_vignette.shader" );
-			Assert.IsTrue( backend.Shaders.Variant( shader, "Default", [] ) is { FromModule: true }, "drawn from its embedded source" );
+			Assert.IsTrue( backend.Shaders.Variant( shader, "Default", [] ) is { FromModule: true }, "drawn from the cooked archive without source" );
+			Assert.AreEqual( 0, backend.Passes.StagesCompiled );
+			Assert.IsFalse( Directory.Exists( Path.Combine( folder, "passes2" ) ) );
 			Assert.AreEqual( 0, compiles.Count( c => c.Contains( "run-time shader compile", StringComparison.Ordinal ) ), string.Join( "\n", compiles ) );
 		}
 		finally
@@ -970,6 +979,8 @@ public class EmbeddedSourceTests : GpuTest
 		current = ShaderFileTests.Files.Read( Shader );
 		var backend = new BackendDevice( Device );
 		backend.Content.Add( folder );
+		// These fixtures exercise legacy source import in explicit authoring mode.
+		backend.Passes.UseOffline = false;
 		backend.Passes.EmbeddedFolder = Path.Combine( folder, "embedded" );
 		backend.Passes.CacheFolder = Path.Combine( folder, "passes" );
 		return backend;

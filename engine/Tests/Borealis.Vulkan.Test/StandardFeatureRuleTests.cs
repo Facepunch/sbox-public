@@ -102,7 +102,7 @@ public class StandardFeatureRuleTests
 	/// </summary>
 	internal static (Dictionary<string, int> Set, Dictionary<string, int> Expected) Case( string rule )
 	{
-		var parsed = FeatureRules.Parse( $"FeatureRule( {rule}, \"\" );" ).Rules.Single();
+		var parsed = FeatureRuleCompiler.Parse( $"FeatureRule( {rule}, \"\" );" ).Rules.Single();
 		var set = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
 		var expected = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );
 		if ( parsed.Kind == "Allow" )
@@ -128,9 +128,9 @@ public class StandardFeatureRuleTests
 	public void StandardDeclaresEveryRuleOfTheThreeShaders()
 	{
 		var module = Standard();
-		CollectionAssert.AreEqual( ComplexRules, FeatureRules.Read( module, 0 ).Rules.Select( Text ).ToArray(), "complex's" );
-		CollectionAssert.AreEqual( Array.Empty<string>(), FeatureRules.Read( module, 1 ).Rules.Select( Text ).ToArray(), "simple's" );
-		CollectionAssert.AreEqual( GenericRules, FeatureRules.Read( module, 2 ).Rules.Select( Text ).ToArray(), "generic's" );
+		CollectionAssert.AreEqual( ComplexRules, FeatureRuleCompiler.Read( module, 0 ).Rules.Select( Text ).ToArray(), "complex's" );
+		CollectionAssert.AreEqual( Array.Empty<string>(), FeatureRuleCompiler.Read( module, 1 ).Rules.Select( Text ).ToArray(), "simple's" );
+		CollectionAssert.AreEqual( GenericRules, FeatureRuleCompiler.Read( module, 2 ).Rules.Select( Text ).ToArray(), "generic's" );
 	}
 
 	/// <summary>
@@ -141,8 +141,8 @@ public class StandardFeatureRuleTests
 	public void EditorLinesHoldTheRulesOverOfferedFeatures()
 	{
 		var lines = MaterialInputs.Read( Standard(), new Dictionary<string, int>() ).FeatureLines;
-		var shown = FeatureRules.Parse( lines ).Rules.Select( Text ).ToArray();
-		CollectionAssert.AreEqual( ComplexRules.Where( r => !FeatureRules.Parse( $"FeatureRule( {r}, \"\" );" ).Features.Any( NotDone.Contains ) ).ToArray(), shown );
+		var shown = FeatureRuleCompiler.Parse( lines ).Rules.Select( Text ).ToArray();
+		CollectionAssert.AreEqual( ComplexRules.Where( r => !FeatureRuleCompiler.Parse( $"FeatureRule( {r}, \"\" );" ).Features.Any( NotDone.Contains ) ).ToArray(), shown );
 		foreach ( var feature in NotDone ) Assert.IsFalse( lines.Contains( $"Feature( {feature}", StringComparison.Ordinal ), $"{feature} isn't offered" );
 	}
 
@@ -150,7 +150,7 @@ public class StandardFeatureRuleTests
 	[TestMethod]
 	public void RulesApplyInOrderUntilNothingChanges()
 	{
-		var rules = FeatureRules.Parse( string.Join( "\n", ComplexRules.Select( r => $"FeatureRule( {r}, \"\" );" ) ) );
+		var rules = FeatureRuleCompiler.Parse( string.Join( "\n", ComplexRules.Select( r => $"FeatureRule( {r}, \"\" );" ) ) );
 
 		// Retro-reflection clears alpha test, then self-illumination clears retro-reflection: alpha test stays off
 		var values = rules.Apply( new Dictionary<string, int> { ["F_RETRO_REFLECTIVE"] = 1, ["F_ALPHA_TEST"] = 1, ["F_SELF_ILLUM"] = 1 } );
@@ -162,7 +162,7 @@ public class StandardFeatureRuleTests
 		// Additive blending needs translucency; a value-matching argument matches only that value
 		Assert.AreEqual( 0, rules.Apply( new Dictionary<string, int> { ["F_ADDITIVE_BLEND"] = 1 } )["F_ADDITIVE_BLEND"] );
 		Assert.AreEqual( 1, rules.Apply( new Dictionary<string, int> { ["F_ADDITIVE_BLEND"] = 1, ["F_TRANSLUCENT"] = 1 } )["F_ADDITIVE_BLEND"] );
-		var valued = FeatureRules.Parse( "FeatureRule( Allow1( F_A == 2, F_B ), \"\" );" );
+		var valued = FeatureRuleCompiler.Parse( "FeatureRule( Allow1( F_A == 2, F_B ), \"\" );" );
 		Assert.AreEqual( 1, valued.Apply( new Dictionary<string, int> { ["F_A"] = 1, ["F_B"] = 1 } )["F_B"] );
 		Assert.AreEqual( 0, valued.Apply( new Dictionary<string, int> { ["F_A"] = 2, ["F_B"] = 1 } )["F_B"] );
 	}

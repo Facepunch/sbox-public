@@ -1206,7 +1206,7 @@ public class SurfaceTests : GpuTest
 
 			var log = new List<string>();
 			var offline = new SlangCompiler( bin, [shaders, Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache2" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 
 			var description = OfflineShaders.DescribeGameSurfaces( game, folder ).Where( d => d.Path == "shaders/noted.shader" ).Select( d => d.Description ).SingleOrDefault();
 			Assert.IsNotNull( description, "the editor describes it" );
@@ -1271,7 +1271,7 @@ public class SurfaceTests : GpuTest
 				var path = Path.Combine( shaders, name + ".shader" );
 				File.WriteAllText( path, text );
 				SlangOutput.Write( SlangOutput.PathOf( path ), identity, text, true, [], [], null, [(name + ".shader", text)] );
-				return compiler.CompileOfflineAsync( path ).GetAwaiter().GetResult();
+				return compiler.CompileLegacyCacheAsync( path ).GetAwaiter().GetResult();
 			}
 
 			Assert.AreEqual( OfflineResult.Compiled, Recompiled( "unlevelled", Plain( "Unlevelled" ), before ) );
@@ -1309,7 +1309,7 @@ public class SurfaceTests : GpuTest
 			Assert.IsTrue( cached.FromCache );
 			Assert.AreEqual( SurfaceHooks.None, cached.Hooks, "from the cache" );
 
-			Assert.AreEqual( OfflineResult.Compiled, New( "cache2", false ).CompileOfflineAsync( path ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, New( "cache2", false ).CompileLegacyCacheAsync( path ).GetAwaiter().GetResult() );
 			var offline = New( "cache3", true ).CompileSurface( path );
 			Assert.IsTrue( offline.Offline );
 			Assert.AreEqual( SurfaceHooks.None, offline.Hooks, "from the offline compile" );
@@ -1362,7 +1362,7 @@ public class SurfaceTests : GpuTest
 			Assert.AreEqual( 1, entries.Count );
 			WithoutHooks( entries[0] );
 
-			Assert.AreEqual( OfflineResult.Compiled, New( "older", false ).CompileOfflineAsync( path ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, New( "older", false ).CompileLegacyCacheAsync( path ).GetAwaiter().GetResult() );
 			var alone = New( "empty", true ).CompileSurface( path );
 			Assert.IsTrue( alone.Offline );
 			Assert.AreEqual( SurfaceHooks.Light, alone.Hooks, "from the compiled file alone" );
@@ -1610,6 +1610,7 @@ public class SurfaceTests : GpuTest
 			var nested = Surface( Path.Combine( "sub", "package_nested.shader" ), "PackageNested" );
 
 			using var backend = new BackendDevice( Device );
+			backend.Surfaces.UseOffline = false;
 			var errors = new List<string>();
 			backend.Surfaces.Error = errors.Add;
 			backend.Surfaces.CacheFolder = Path.Combine( folder, "cache" );
@@ -1671,11 +1672,25 @@ public class SurfaceTests : GpuTest
 		{
 			const string name = "shaders/mygame/compiled_only.shader";
 			var source = Path.GetFullPath( Path.Combine( loose, name ) );
-			File.WriteAllText( source, Plain( "CompiledOnly" ) );
+			File.WriteAllText( source, Plain( "CompiledOnly" ) + """
+
+				#if MATERIAL_INPUTS
+				Feature( F_RUNTIME_ATTRIBUTE, 0..1, "Runtime attribute" );
+				#if F_RUNTIME_ATTRIBUTE
+				BoolAttribute
+				(
+					RuntimeAttribute,
+					true
+				);
+				#else
+				BoolAttribute ( RuntimeAttribute, false );
+				#endif
+				#endif
+				""" );
 			var bin = EngineFolders.NativeIn( Path.GetDirectoryName( Core ) );
 			var log = new List<string>();
 			var offline = new SlangCompiler( bin, [Path.Combine( loose, "shaders" ), Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache0" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( source, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, OfflineShaders.CompileArchive( offline, source, null, Path.Combine( Core, "shaders" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			var shipped = Path.GetFullPath( Path.Combine( package, name ) );
 			File.Copy( SlangOutput.PathOf( source ), SlangOutput.PathOf( shipped ) );
 
@@ -1683,6 +1698,7 @@ public class SurfaceTests : GpuTest
 			CompiledShader fromSource;
 			using ( var backend = new BackendDevice( Device ) )
 			{
+				backend.Surfaces.UseOffline = false;
 				backend.Surfaces.CacheFolder = Path.Combine( folder, "cache1" );
 				backend.Content.Add( loose );
 				Assert.AreEqual( source, backend.Surfaces.ConversionFor( name ) );
@@ -1690,6 +1706,7 @@ public class SurfaceTests : GpuTest
 				Assert.AreEqual( "CompiledOnly", fromSource?.Name );
 			}
 
+			File.Delete( source );
 			// Only its compile, mounted: found by the key the mount compiled it under, as that program
 			using ( var backend = new BackendDevice( Device ) )
 			{
@@ -1709,6 +1726,18 @@ public class SurfaceTests : GpuTest
 				Assert.AreEqual( fromSource.Name, compiled.Name );
 				Assert.AreEqual( fromSource.Material.Size, compiled.Material.Size, "the loose source's material layout" );
 				CollectionAssert.AreEquivalent( fromSource.Passes.Keys.ToArray(), compiled.Passes.Keys.ToArray(), "and passes" );
+				foreach ( var (passName, expected) in fromSource.Passes )
+				{
+					var actual = compiled.Pass( passName );
+					if ( expected.Vertex is not null ) CollectionAssert.AreEqual( expected.Vertex.Spirv, actual.Vertex.Spirv, passName + " vertex" );
+					if ( expected.Pixel is not null ) CollectionAssert.AreEqual( expected.Pixel.Spirv, actual.Pixel.Spirv, passName + " pixel" );
+				}
+				Assert.IsTrue( compiled.Offline );
+				Assert.IsNotNull( compiled.Metadata );
+				Assert.IsFalse( compiled.Metadata.ResolveAttributes( new Dictionary<string, int> { ["F_RUNTIME_ATTRIBUTE"] = 0 } )["RuntimeAttribute"] );
+				Assert.IsTrue( compiled.Metadata.ResolveAttributes( new Dictionary<string, int> { ["F_RUNTIME_ATTRIBUTE"] = 1 } )["RuntimeAttribute"] );
+				Assert.IsNull( compiled.Generated, "Generated source is not runtime shader data." );
+				Assert.IsFalse( Directory.Exists( Path.Combine( folder, "cache2" ) ), "Loading the cooked surface must not create a compiler cache." );
 			}
 		}
 		finally
@@ -1733,6 +1762,7 @@ public class SurfaceTests : GpuTest
 			var module = Path.GetFullPath( Path.Combine( folder, "reload_rock.shader" ) );
 			File.WriteAllText( module, File.ReadAllText( Path.Combine( Surfaces, "rock.shader" ) ).Replace( "public struct Rock", "public struct ReloadRock", StringComparison.Ordinal ) );
 			using var backend = new BackendDevice( Device );
+			backend.Surfaces.UseOffline = false;
 			backend.Surfaces.CacheFolder = Path.Combine( folder, "cache" );
 			backend.Surfaces.AddFolder( folder );
 
@@ -1786,6 +1816,7 @@ public class SurfaceTests : GpuTest
 			var module = Path.Combine( folder, "hot_rock.shader" );
 			File.WriteAllText( module, File.ReadAllText( Path.Combine( Surfaces, "rock.shader" ) ).Replace( "public struct Rock", "public struct HotRock", StringComparison.Ordinal ) );
 			using var backend = new BackendDevice( Device );
+			backend.Surfaces.UseOffline = false;
 			backend.Surfaces.CacheFolder = Path.Combine( folder, "cache" );
 			backend.Surfaces.AddFolder( folder );
 
@@ -2308,9 +2339,9 @@ public class SurfaceTests : GpuTest
 			var pass = PassModule.Read( Path.Combine( shaders, "passes", "frame", "depthresolve.shader" ), [shaders] );
 			var log = new List<string>();
 			var offline = new SlangCompiler( bin, [folder, shaders] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( pass.Path, Path.Combine( folder, "depthresolve.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
-			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileOfflineAsync( module ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( pass.Path, Path.Combine( folder, "depthresolve.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileLegacyCacheAsync( module ).GetAwaiter().GetResult() );
 			Assert.IsTrue( File.Exists( SlangOutput.PathOf( module ) ) );
 
 			var compiled = offline.CompileSurface( module );
@@ -2336,7 +2367,7 @@ public class SurfaceTests : GpuTest
 			var changed = new SlangCompiler( bin, [folder, shaders] ) { CacheFolder = Path.Combine( folder, "cache4" ), Compiling = compiling.Add };
 			Assert.IsFalse( changed.CompileSurface( module ).Offline, "a changed module compiles again" );
 			Assert.AreEqual( 1, compiling.Count, "and says so" );
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( module ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( module ).GetAwaiter().GetResult() );
 		}
 		finally
 		{
@@ -2411,8 +2442,8 @@ public class SurfaceTests : GpuTest
 			var log = new List<string>();
 			// The project's compiler: the engine's shaders its engine folders, the module's own folder found beside it
 			var offline = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
-			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileOfflineAsync( path ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileLegacyCacheAsync( path ).GetAwaiter().GetResult() );
 			var compiled = SlangOutput.PathOf( path );
 			var written = PassModule.DeclaredStages( SlangOutput.Read( File.ReadAllBytes( compiled ) ).DeclarationsOf( ShaderFormat.ModuleText( path, File.ReadAllText( path ) ) ) );
 			Assert.IsTrue( written.Contains( StageKind.Pixel ), "the archive says the stage is there" );
@@ -2471,7 +2502,7 @@ public class SurfaceTests : GpuTest
 
 			var log = new List<string>();
 			var offline = new SlangCompiler( bin, [folder, shaders] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 
 			var compiling = new List<string>();
 			var game = new SlangCompiler( bin, [folder, shaders] ) { CacheFolder = Path.Combine( folder, "cache2" ), Compiling = compiling.Add };
@@ -2483,8 +2514,8 @@ public class SurfaceTests : GpuTest
 			var plain = Path.Combine( folder, "plain.shader" );
 			File.WriteAllText( plain, File.ReadAllText( path ).Replace( "#if ( D_A && !D_B )", "#if ( 1 )", StringComparison.Ordinal ) );
 			Assert.IsFalse( PassModule.Read( plain, [folder, shaders] ).HasConditionalStage );
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( plain ).GetAwaiter().GetResult() );
-			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileOfflineAsync( plain ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( plain ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileLegacyCacheAsync( plain ).GetAwaiter().GetResult() );
 		}
 		finally
 		{
@@ -2557,7 +2588,7 @@ public class SurfaceTests : GpuTest
 
 			var log = new List<string>();
 			var offline = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 
 			var compiling = new List<string>();
 			var game = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "cache2" ), Compiling = compiling.Add };
@@ -2609,11 +2640,11 @@ public class SurfaceTests : GpuTest
 
 			var log = new List<string>();
 			var offline = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
-			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileOfflineAsync( path ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( path, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.UpToDate, offline.CompileLegacyCacheAsync( path ).GetAwaiter().GetResult() );
 
 			File.WriteAllText( header, $"#if ( D_A && !D_B )\n{entry}\n#endif\n" );
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( path, log: log.Add ).GetAwaiter().GetResult(), "the edited header makes it out of date. " + string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( path, log: log.Add ).GetAwaiter().GetResult(), "the edited header makes it out of date. " + string.Join( "\n", log ) );
 
 			var compiling = new List<string>();
 			var game = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "cache2" ), Compiling = compiling.Add };
@@ -2703,7 +2734,7 @@ public class SurfaceTests : GpuTest
 			lock ( identities ) identities[bin] = "an older engine";
 			var log = new List<string>();
 			var editor = new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, editor.CompileOfflineAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, editor.CompileLegacyCacheAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			var compiled = SlangOutput.PathOf( module );
 			var embedded = SlangOutput.Read( File.ReadAllBytes( compiled ) ).Sources;
 			Assert.AreEqual( "shaders/fx/pkg_update_rock.shader", embedded[0].Name, "the module first, by its path from the project's assets" );
@@ -2740,7 +2771,7 @@ public class SurfaceTests : GpuTest
 			// archive alone, its first written-out copy gone, compiles after another update
 			lock ( identities ) identities[bin] = "a later engine";
 			var second = Path.Combine( folder, "second.shader_c" );
-			Assert.AreEqual( OfflineResult.Compiled, new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache3" ), UseOffline = false }.CompileOfflineAsync( source, second, log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache3" ), UseOffline = false }.CompileLegacyCacheAsync( source, second, log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			CollectionAssert.AreEqual( embedded.Select( e => e.Name ).ToArray(), SlangOutput.Read( File.ReadAllBytes( second ) ).Sources.Select( e => e.Name ).ToArray(), "the same files, the same names" );
 			Directory.Delete( Path.Combine( folder, "extracted" ), true );
 			lock ( identities ) identities.Remove( bin );
@@ -2787,7 +2818,7 @@ public class SurfaceTests : GpuTest
 			SlangCompiler.ContentRoots = [assets];
 			var editor = new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache" ), UseOffline = false };
 			var log = new List<string>();
-			Assert.AreEqual( OfflineResult.Compiled, editor.CompileOfflineAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, editor.CompileLegacyCacheAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 
 			// As a compile from before wrote it: the same compiles, the module alone in its envelope
 			var compiled = SlangOutput.PathOf( module );
@@ -2804,13 +2835,13 @@ public class SurfaceTests : GpuTest
 			// Republished from unchanged sources: made whole, nothing compiled, the compiles the same
 			var cache = Path.Combine( folder, "cache" );
 			Directory.Delete( cache, true );
-			Assert.AreEqual( OfflineResult.Compiled, editor.CompileOfflineAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, editor.CompileLegacyCacheAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			Assert.IsFalse( Directory.Exists( cache ) && Directory.EnumerateFiles( cache, "*", SearchOption.AllDirectories ).Any(), "nothing was compiled" );
 			var made = SlangOutput.At( compiled );
 			CollectionAssert.AreEqual( new[] { "shaders/pkg_reseal_rock.shader", "shaders/pkg_reseal_glow.slangh" }, made.Sources.Select( s => s.Name ).ToArray() );
 			CollectionAssert.AreEquivalent( entries.Keys.ToArray(), made.Keys.ToArray() );
 			foreach ( var (key, bytes) in entries ) CollectionAssert.AreEqual( bytes, made.TryGet( key, out var kept ) ? kept.ToArray() : null, key );
-			Assert.AreEqual( OfflineResult.UpToDate, editor.CompileOfflineAsync( module ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.UpToDate, editor.CompileLegacyCacheAsync( module ).GetAwaiter().GetResult() );
 		}
 		finally
 		{
@@ -2848,7 +2879,7 @@ public class SurfaceTests : GpuTest
 			CompileCache.Save( cache, new DependencyPaths( [shaders], folder ), bin, module, File.ReadAllText( module ), old );
 
 			var log = new List<string>();
-			Assert.AreEqual( OfflineResult.Compiled, new SlangCompiler( bin, [shaders] ) { CacheFolder = cache, UseOffline = false }.CompileOfflineAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, new SlangCompiler( bin, [shaders] ) { CacheFolder = cache, UseOffline = false }.CompileLegacyCacheAsync( module, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			var read = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "game" ) }.CompileSurface( module );
 			Assert.IsTrue( read.Offline, "the game reads the archive" );
 			Assert.IsNull( read.Pass( ShaderPasses.Forward + "Translucent" ), "no translucent pass from the older entry" );
@@ -2888,10 +2919,10 @@ public class SurfaceTests : GpuTest
 			} ).ToArray();
 			SlangCompiler.ContentRoots = [assets];
 			var editor = new SlangCompiler( bin, [Path.Combine( Core, "shaders" )] ) { CacheFolder = Path.Combine( folder, "cache" ), UseOffline = false };
-			foreach ( var module in modules ) Assert.AreEqual( OfflineResult.Compiled, editor.CompileOfflineAsync( module ).GetAwaiter().GetResult() );
+			foreach ( var module in modules ) Assert.AreEqual( OfflineResult.Compiled, editor.CompileLegacyCacheAsync( module ).GetAwaiter().GetResult() );
 
 			var reads = SlangCompiler.EmbeddedReads;
-			foreach ( var module in modules ) Assert.AreEqual( OfflineResult.UpToDate, editor.CompileOfflineAsync( module ).GetAwaiter().GetResult() );
+			foreach ( var module in modules ) Assert.AreEqual( OfflineResult.UpToDate, editor.CompileLegacyCacheAsync( module ).GetAwaiter().GetResult() );
 			Assert.AreEqual( reads, SlangCompiler.EmbeddedReads, "no package file read to check the archives are whole" );
 		}
 		finally
@@ -2930,8 +2961,8 @@ public class SurfaceTests : GpuTest
 
 			var offline = new SlangCompiler( bin, [folder, shaders] ) { CacheFolder = Path.Combine( folder, "offline" ), UseOffline = false };
 			var pass = PassModule.Read( Path.Combine( shaders, "passes", "frame", "depthresolve.shader" ), [shaders] );
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( module ).GetAwaiter().GetResult() );
-			Assert.AreEqual( OfflineResult.Compiled, offline.CompileOfflineAsync( pass.Path, Path.Combine( folder, "depthresolve.shader_c" ) ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( module ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.Compiled, offline.CompileLegacyCacheAsync( pass.Path, Path.Combine( folder, "depthresolve.shader_c" ) ).GetAwaiter().GetResult() );
 
 			told.Clear();
 			var game = Game( "cache2" );
@@ -3096,6 +3127,7 @@ public class SurfaceTests : GpuTest
 	{
 		Compiler();
 		using var backend = new BackendDevice( Device, Fixtures.WithCompiledShaders() ) { TimeDraws = true };
+		backend.Surfaces.UseOffline = false;
 		backend.Surfaces.AddFolder( Surfaces );
 		var errors = new List<string>();
 		backend.Surfaces.Error = errors.Add;
@@ -3326,6 +3358,7 @@ public class SurfaceTests : GpuTest
 	{
 		Compiler();
 		using var backend = new BackendDevice( Device ) { TimeDraws = true };
+		backend.Surfaces.UseOffline = false;
 		backend.Surfaces.AddFolder( Surfaces );
 		var errors = new List<string>();
 		backend.Surfaces.Error = errors.Add;
@@ -4028,6 +4061,7 @@ public class SurfaceTests : GpuTest
 	{
 		Compiler();
 		using var backend = new BackendDevice( Device ) { GpuDriven = false };
+		backend.Surfaces.UseOffline = false;
 		backend.Surfaces.AddFolder( Surfaces );
 		var previousHost = RenderHost.Current;
 		RenderHost.Current = new BackendRenderHost( backend );
@@ -4390,6 +4424,7 @@ public class SurfaceTests : GpuTest
 	{
 		Compiler();
 		using var backend = new BackendDevice( Device ) { GpuDriven = false };
+		backend.Surfaces.UseOffline = false;
 		backend.Surfaces.AddFolder( Surfaces );
 		var errors = new List<string>();
 		backend.Surfaces.Error = errors.Add;
@@ -4459,6 +4494,7 @@ public class SurfaceTests : GpuTest
 	{
 		Compiler();
 		using var backend = new BackendDevice( Device, Fixtures.WithCompiledShaders() ) { TimeDraws = true };
+		backend.Surfaces.UseOffline = false;
 		backend.Surfaces.AddFolder( Surfaces );
 		var errors = new List<string>();
 		backend.Surfaces.Error = errors.Add;
@@ -4681,7 +4717,7 @@ public class SurfaceTests : GpuTest
 			// Offline compile v1 (header declares S_OLD) and copy to published package folder.
 			var log = new List<string>();
 			var compiler = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "offline1" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, compiler.CompileOfflineAsync( shaderPath, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, compiler.CompileLegacyCacheAsync( shaderPath, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			var published = Path.Combine( pkg, "inc_update.shader_c" );
 			File.Copy( SlangOutput.PathOf( shaderPath ), published, overwrite: true );
 
@@ -4700,7 +4736,7 @@ public class SurfaceTests : GpuTest
 			// Update only the included header (remove S_OLD), recompile v2 offline, overwrite published .shader_c.
 			File.WriteAllText( headerPath, "// S_OLD removed\n" );
 			var compiler2 = new SlangCompiler( bin, [shaders] ) { CacheFolder = Path.Combine( folder, "offline2" ), UseOffline = false };
-			Assert.AreEqual( OfflineResult.Compiled, compiler2.CompileOfflineAsync( shaderPath, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, compiler2.CompileLegacyCacheAsync( shaderPath, log: log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			File.Copy( SlangOutput.PathOf( shaderPath ), published, overwrite: true );
 
 			// Re-extract via SlangOutput.SourceOf (simulating mounting/loading updated .shader_c); cached PassModule must invalidate.

@@ -44,6 +44,7 @@
 		<ProjectReference Include="..\..\Borealis.Source2\Borealis.Source2.csproj" Private="false" />
 		<ProjectReference Include="../../Borealis.Content/Borealis.Content.csproj" Private="false" />
 		<ProjectReference Include="../../Borealis.Shaders/Borealis.Shaders.csproj" Private="false" />
+		<ProjectReference Include="../../Borealis.ShaderRuntime/Borealis.ShaderRuntime.csproj" Private="false" />
 		<ProjectReference Include="..\..\Borealis.Backend\Borealis.Backend.csproj" Private="false" />
 		<ProjectReference Include="..\..\Borealis.Drawing\Borealis.Drawing.csproj" Private="false" />
 		<ProjectReference Include="..\..\Borealis.Slang\Borealis.Slang.csproj" Private="false" />

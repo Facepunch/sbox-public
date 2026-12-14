@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using Borealis.ShaderRuntime;
 using System.Threading;
 using System.Threading.Tasks;
 using Borealis.Content;
@@ -11,10 +14,13 @@ namespace Borealis.Backend;
 
 /// <summary>
 /// Builds <c>.shader_c</c> files for engine Slang shaders, addon assets and surfaces converted from core VFX
-/// shaders. The runtime reads current offline outputs before compiling.
+/// shaders. The runtime consumes the cooked data without loading the compiler.
 /// </summary>
 public static class OfflineShaders
 {
+	// Raise when cooking metadata changes without changing the binary format.
+	internal const int CookVersion = 1;
+
 	/// <summary>
 	/// Compiles missing or stale shaders under <paramref name="game"/> in parallel. Reports progress and errors to
 	/// <paramref name="log"/> and returns the number of failed sources.
@@ -51,7 +57,7 @@ public static class OfflineShaders
 		{
 			var spent = new SlangWorkers.Tally();
 			SlangWorkers.Spent.Value = spent;
-			var result = await CompileDrawingArchive( compiler, s.Source, s.Output, shaders, log ).ConfigureAwait( false );
+			var result = await CompileArchive( compiler, s.Source, s.Output, shaders, log ).ConfigureAwait( false );
 			if ( result is OfflineResult.Compiled or OfflineResult.Failed )
 			{
 				var p = spent.Phases;
@@ -118,7 +124,7 @@ public static class OfflineShaders
 			return Task.FromResult( OfflineResult.Failed );
 		}
 
-		return CompileDrawingArchive( compiler, source, null, Path.Combine( game, "core", "shaders" ), log );
+		return CompileArchive( compiler, source, null, Path.Combine( game, "core", "shaders" ), log );
 	}
 
 	/// <summary>The complete shader set used by the desktop drawing tier.</summary>
@@ -129,31 +135,70 @@ public static class OfflineShaders
 		"passes/frame/downsample_cs.shader", "passes/frame/text_gpufont_cs.shader"
 	} );
 
-	static async Task<OfflineResult> CompileDrawingArchive( SlangCompiler compiler, string source, string output, string shaderFolder, Action<string> log )
+	/// <summary>Cook one runtime artifact; compiler records and freshness information stay in the build cache.</summary>
+	internal static async Task<OfflineResult> CompileArchive( SlangCompiler compiler, string source, string output, string shaderFolder, Action<string> log )
 	{
-		var drawing = DrawingShaders.Contains( Path.GetRelativePath( shaderFolder, source ).Replace( '\\', '/' ), StringComparer.OrdinalIgnoreCase );
-		var result = await compiler.CompileOfflineAsync( source, output, log, drawing ? [PassModules.NoVertexWaves] : null ).ConfigureAwait( false );
-		if ( !drawing || result is not (OfflineResult.Compiled or OfflineResult.UpToDate) ) return result;
 		output ??= SlangOutput.PathOf( source );
-		if ( result == OfflineResult.UpToDate && ShaderRuntime.PrecompiledShaderArchive.HasProjection( output ) )
-		{
-			try { ShaderRuntime.PrecompiledShaderArchive.Load( output ); return result; }
-			catch ( InvalidDataException ) { /* Re-export an older runtime format from the current offline stages. */ }
-		}
+		var cacheFolder = compiler.CacheFolder ?? throw new InvalidOperationException( "Offline shader builds require a cache folder." );
+		var cacheKey = Convert.ToHexString( SHA256.HashData( Encoding.UTF8.GetBytes( Path.GetFullPath( output ).Replace( '\\', '/' ) ) ) );
+		var cache = Path.Combine( cacheFolder, "archives", cacheKey + ".slangcache" );
+		Directory.CreateDirectory( Path.GetDirectoryName( cache ) );
+		var result = await compiler.CompileCacheAsync( source, cache, log, [PassModules.NoVertexWaves] ).ConfigureAwait( false );
+		if ( result is not (OfflineResult.Compiled or OfflineResult.UpToDate) ) return result;
+		var stamp = cache + ".runtime";
+		var input = $"{PrecompiledShaderArchive.Version}:{CookVersion}:{Digest( cache )}";
+		if ( result == OfflineResult.UpToDate && File.Exists( output ) && File.Exists( stamp )
+			&& File.ReadAllText( stamp ) == $"{input}:{Digest( output )}" ) return result;
 		try
 		{
-			await PassModules.ExportPrecompiled( compiler, source, output, shaderFolder ).ConfigureAwait( false );
-			log?.Invoke( $"{Path.GetFileName( source )}: exported precompiled drawing variants" );
+			var cached = SlangOutput.At( cache ) ?? throw new InvalidDataException( "Shader build cache is missing." );
+			var sources = new ShaderSourceBundle { ApiLevel = cached.ApiLevel, Files = cached.Sources };
+			var declaration = ShaderDeclaration.Parse( ShaderFormat.ModuleText( source, File.ReadAllText( source ) ) );
+			if ( declaration.Kind == ShaderModuleKind.Pass )
+			{
+				await PassModules.ExportPrecompiled( compiler, source, output, shaderFolder, sources ).ConfigureAwait( false );
+			}
+			else
+			{
+				var compiled = declaration.Kind == ShaderModuleKind.Raw
+					? await compiler.CompileRawAsync( source ).ConfigureAwait( false )
+					: await compiler.CompileSurfaceAsync( source ).ConfigureAwait( false );
+				var surface = SurfaceShaders.ExportPrecompiled( compiled, source, compiler.IncludeFolders );
+				WriteAtomic( output, PrecompiledShaderArchive.Write( new RuntimeShader { Name = Path.GetFileName( output ), Surface = surface }, sources ) );
+			}
+			WriteAtomic( stamp, Encoding.UTF8.GetBytes( $"{input}:{Digest( output )}" ) );
+			log?.Invoke( $"{Path.GetFileName( source )}: cooked runtime shader" );
 			return OfflineResult.Compiled;
 		}
 		catch ( Exception e )
 		{
-			log?.Invoke( $"{source}: precompiled drawing export failed: {e}" );
+			log?.Invoke( $"{source}: runtime shader export failed: {e}" );
 			return OfflineResult.Failed;
 		}
 	}
 
-	/// <summary>Checks that every desktop drawing shader carries a readable runtime projection.</summary>
+	static string Digest( string path )
+	{
+		using var stream = File.OpenRead( path );
+		return Convert.ToHexString( SHA256.HashData( stream ) );
+	}
+
+	static void WriteAtomic( string path, byte[] data )
+	{
+		Directory.CreateDirectory( Path.GetDirectoryName( Path.GetFullPath( path ) ) );
+		var temporary = path + "." + Guid.NewGuid().ToString( "N" ) + ".tmp";
+		try
+		{
+			File.WriteAllBytes( temporary, data );
+			File.Move( temporary, path, overwrite: true );
+		}
+		finally
+		{
+			if ( File.Exists( temporary ) ) File.Delete( temporary );
+		}
+	}
+
+	/// <summary>Checks that every desktop drawing shader is a readable cooked runtime shader.</summary>
 	public static int VerifyDrawingShaders( string game, Action<string> log )
 	{
 		var failed = 0;

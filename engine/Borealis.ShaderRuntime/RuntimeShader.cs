@@ -8,6 +8,12 @@ public sealed class RuntimeShader
 {
 	/// <summary>The shader's diagnostic name.</summary>
 	public string Name { get; init; }
+	/// <summary>Ready surface or raw passes and material layout; null for a pass module.</summary>
+	public Borealis.Slang.CompiledShader Surface { get; init; }
+	/// <summary>Whether the engine standard surface can stand in for this module.</summary>
+	public bool UsesStandardSurface { get; init; }
+	/// <summary>Whether its GPU-driven form reads original draw vertex or instance numbers.</summary>
+	public bool GpuDrivenReadsDrawIds { get; init; }
 	/// <summary>The passes this shader supports.</summary>
 	public ShaderMode[] Modes { get; init; } = [];
 	/// <summary>The material features, in shader feature-index order.</summary>
@@ -55,6 +61,8 @@ public sealed class RuntimeVariant
 {
 	/// <summary>Requested values in the program's lookup-input order.</summary>
 	public int[] Values { get; init; } = [];
+	/// <summary>This optional GPU-driven or generic form cannot execute; use the specific CPU-driven shader.</summary>
+	public bool Unavailable { get; init; }
 	/// <summary>The stage, or null where this combination has no entry point.</summary>
 	public ModuleStage Stage { get; init; }
 	/// <summary>Attribute-driven specialization slots for this variant.</summary>

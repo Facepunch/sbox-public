@@ -24,7 +24,7 @@ public sealed class MaterialLayout
 
 	/// <summary>
 	/// Every attribute on the struct, in order (<c>[Features( "Common" )]</c>, <c>[Vertex( "Common" )]</c>): what
-	/// <see cref="SurfaceDeclarations"/> generates the material inputs from.
+	/// the compiler generates the material inputs from.
 	/// </summary>
 	public IReadOnlyList<SurfaceAttribute> Attributes { get; init; } = [];
 
@@ -64,6 +64,28 @@ public sealed class MaterialLayout
 		}
 
 		return new MaterialLayout { Type = type, Size = offset, Fields = laidOut, RenderState = renderState ?? SurfaceRenderDefaults.None, Attributes = attributes ?? [] };
+	}
+
+	/// <summary>A stable fingerprint shared with generated material classes.</summary>
+	public uint Hash()
+	{
+		var hash = 2166136261u;
+		void Add( string text )
+		{
+			foreach ( var c in text )
+			{
+				hash ^= c;
+				hash *= 16777619u;
+			}
+		}
+
+		Add( Type );
+		foreach ( var f in Fields ) Add( $";{f.Name}:{f.Kind}:{f.Components}@{f.Offset}" );
+
+		// The render state too: a class generated before its struct's attributes changed would resolve the old state
+		var states = States();
+		if ( states.Fields.Count > 0 || states.Defaults != SurfaceRenderDefaults.None ) Add( $";state:{states}" );
+		return hash;
 	}
 
 	/// <summary>A record with every field at its default (textures 0, which the engine's shaders read as none).</summary>
@@ -134,7 +156,7 @@ public sealed record MaterialField( string Name, MaterialFieldKind Kind, int Com
 		? s["Shader:".Length..].Split( ' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries )
 		: null;
 
-	/// <summary>Every attribute on the field, in order: what <see cref="SurfaceDeclarations"/> generates its declarations from.</summary>
+	/// <summary>Every attribute on the field, in order: what the compiler generates its declarations from.</summary>
 	public IReadOnlyList<SurfaceAttribute> Attributes { get; init; } = [];
 
 	/// <summary>The field's attributes named <paramref name="name"/>, in order.</summary>

@@ -61,6 +61,7 @@ public sealed partial class PassModules
 	/// </summary>
 	internal Task<MountedShaders> CompileMounted( string package, IReadOnlyList<string> compiledFiles, Func<IEnumerable<MaterialFile>> materials, bool world = false )
 	{
+		if ( UseOffline ) return Task.FromResult( new MountedShaders( compiledFiles.Count, 0, 0, 0, 0, TimeSpan.Zero ) );
 		var start = System.Diagnostics.Stopwatch.GetTimestamp();
 		var generation = FilesGeneration;
 		return Task.Run( async () =>

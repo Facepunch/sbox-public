@@ -1129,7 +1129,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 				if ( !idsViewShaderLoaded )
 				{
 					var shader = Shaders.Load( "shaders/passes/gpu_driven/borealis_ids_view_cs.shader" );
-					idsViewShader = shader is not null && Passes.ModuleOf( shader ) is not null ? shader : null;
+					idsViewShader = shader is not null && Passes.Has( shader ) ? shader : null;
 					Volatile.Write( ref idsViewShaderLoaded, true );
 				}
 			}
@@ -3764,7 +3764,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 				if ( !meshletShaderLoaded )
 				{
 					var shader = Shaders.Load( "shaders/passes/gpu_driven/borealis_meshlet_cull_cs.shader" );
-					meshletShader = shader is not null && Passes.ModuleOf( shader ) is not null ? shader : null;
+					meshletShader = shader is not null && Passes.Has( shader ) ? shader : null;
 					Volatile.Write( ref meshletShaderLoaded, true );
 				}
 
@@ -3791,7 +3791,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 				if ( !hizShaderLoaded )
 				{
 					var shader = Shaders.Load( "shaders/passes/gpu_driven/borealis_hiz_cs.shader" );
-					hizShader = shader is not null && Passes.ModuleOf( shader ) is not null ? shader : null;
+					hizShader = shader is not null && Passes.Has( shader ) ? shader : null;
 					Volatile.Write( ref hizShaderLoaded, true );
 				}
 
@@ -3818,7 +3818,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 				if ( !idsNormalsShaderLoaded )
 				{
 					var shader = Shaders.Load( "shaders/passes/gpu_driven/borealis_ids_normals_cs.shader" );
-					idsNormalsShader = shader is not null && Passes.ModuleOf( shader ) is not null ? shader : null;
+					idsNormalsShader = shader is not null && Passes.Has( shader ) ? shader : null;
 					Volatile.Write( ref idsNormalsShaderLoaded, true );
 				}
 
@@ -3853,7 +3853,7 @@ public sealed partial class BackendDevice : GpuDevice, IDisposable, IShaderDrawe
 				if ( !meshletIdsLoaded )
 				{
 					const string path = "shaders/passes/gpu_driven/borealis_meshlet_ids.shader";
-					if ( Shaders.Load( path ) is { } shader && Passes.ModuleOf( shader ) is not null && MaterialFromShader( path ) is BackendMaterial material
+					if ( Shaders.Load( path ) is { } shader && Passes.Has( shader ) && MaterialFromShader( path ) is BackendMaterial material
 						&& Shaders.Variant( shader, "Default", [] ) is { Mesh: not null, Task: not null } )
 						meshletIds = material;
 					Volatile.Write( ref meshletIdsLoaded, true );

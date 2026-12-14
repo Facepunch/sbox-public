@@ -5,17 +5,20 @@ using Borealis.Gpu;
 using Borealis.Vulkan;
 using Borealis.Shaders;
 using Borealis.Slang;
+using Borealis.ShaderRuntime;
 
 namespace Borealis.Backend;
 
 /// <summary>
-/// Compiles Slang pass modules per stage and combo on the device.
+/// Loads compiled pass modules. Source compilation is available only when explicitly enabled for authoring.
 /// </summary>
 public sealed partial class PassModules : IShaderModules
 {
 	readonly Device gpu;
 	readonly Borealis.Content.ContentFiles content;
 	readonly ShaderLibrary shaders;
+	PrecompiledShaderModules precompiled;
+	PrecompiledShaderModules Precompiled => precompiled ?? System.Threading.LazyInitializer.EnsureInitialized( ref precompiled, () => new( VertexWaves ) );
 	// Cache modules, including misses, with the source timestamp, included header timestamps, and shader-file generation.
 	readonly Dictionary<string, (DateTime Time, long Checked, long Generation, (string Path, DateTime Time, long Length)[] Includes, PassModule Module)> modules = new( StringComparer.OrdinalIgnoreCase );
 
@@ -132,7 +135,7 @@ public sealed partial class PassModules : IShaderModules
 	/// <summary>Whether vertex stages may use wave operations: the device's (<see cref="DeviceCapabilities.VertexWaveOps"/>) unless set, for tests.</summary>
 	internal bool VertexWaves
 	{
-		get => vertexWaves ?? gpu.Capabilities.VertexWaveOps;
+		get => vertexWaves ?? gpu?.Capabilities.VertexWaveOps ?? true;
 		set => vertexWaves = value;
 	}
 
@@ -240,9 +243,8 @@ public sealed partial class PassModules : IShaderModules
 	public string CacheFolder { get; set; }
 
 	/// <summary>
-	/// Whether compiles read the build's offline compile of each source (<see cref="SlangOutput"/>) first; set before the
-	/// first compile. Off, for tests of compiling itself, and with <c>-no-offline-shaders</c> to compare against run-time
-	/// compiles.
+	/// Load cooked shader files, rebuilding embedded source only when their format or ABI is outdated. Set false for
+	/// source authoring or compiler tests (<c>-no-offline-shaders</c>). Missing and corrupt current data never compile implicitly.
 	/// </summary>
 	public bool UseOffline { get; set; } = !Environment.GetCommandLineArgs().Any( a => a.Equals( "-no-offline-shaders", StringComparison.OrdinalIgnoreCase ) );
 
@@ -259,8 +261,9 @@ public sealed partial class PassModules : IShaderModules
 
 	string core;
 
-	SlangCompiler Compiler()
+	SlangCompiler Compiler( PassModule module = null )
 	{
+		if ( UseOffline && (module is null || !IsEmbedded( module.Path )) ) throw new InvalidOperationException( "Only outdated shaders may compile their embedded source. Rebuild current shader content with ShaderCompiler." );
 		lock ( reported )
 		{
 			if ( compiler is not null ) return compiler;
@@ -273,7 +276,7 @@ public sealed partial class PassModules : IShaderModules
 			return compiler = new SlangCompiler( EngineFolders.NativeIn( game ), [Path.Combine( Core, "shaders" )] )
 			{
 				CacheFolder = CacheFolder ?? Path.Combine( game, ".source2", "borealispasses" ),
-				UseOffline = UseOffline,
+				UseOffline = false,
 				// A module made from a package shader's embedded source never has a _c: told as such
 				Compiled = compile => RuntimeShaderCompiles.Record( compile.Cause == RuntimeCompileCause.NoCompiled && IsEmbedded( compile.Path ) ? compile with { Cause = RuntimeCompileCause.EmbeddedSource } : compile, Info ),
 				Warning = message => Info?.Invoke( $"Borealis.Vulkan: {message}" ),
@@ -284,19 +287,24 @@ public sealed partial class PassModules : IShaderModules
 		}
 	}
 
-	/// <summary>Reads core pass modules on a worker before the first draw needs them.</summary>
+	/// <summary>Reads core cooked shaders on a worker before the first draw; reads source modules only in authoring mode.</summary>
 	public System.Threading.Tasks.Task Warm()
 	{
 		var core = Core;
 		return System.Threading.Tasks.Task.Run( () =>
 		{
 			using var zone = Zones.PassModulesRead.Start();
+			if ( UseOffline )
+			{
+				var folder = Path.Combine( core, "shaders" );
+				if ( Directory.Exists( folder ) ) foreach ( var file in Directory.EnumerateFiles( folder, "*.shader_c", SearchOption.AllDirectories ) )
+					if ( PrecompiledShaderArchive.IsCompiled( file ) ) DescribePrecompiled( file );
+				return;
+			}
 			foreach ( var file in WarmSources( core ) )
 			{
 				ModuleBeside( Path.ChangeExtension( file, ".shader_c" ) );
 
-				// Preload the offline stage index before the first draw.
-				if ( UseOffline ) SlangOutput.At( SlangOutput.PathOf( file ) );
 			}
 		} );
 	}
@@ -305,12 +313,13 @@ public sealed partial class PassModules : IShaderModules
 	internal static IEnumerable<string> WarmSources( string core ) => ShaderFormat.SlangSources( Path.Combine( core, "shaders" ), SearchOption.AllDirectories );
 
 	/// <summary>
-	/// The pass module beside a shader's source, or null. Its file is looked at again at most once a second, and read again
-	/// when it changed.
+	/// The authoring module beside a shader's source, or null in cooked mode. Its file is looked at again at most once a
+	/// second and read again when it changed.
 	/// </summary>
 	public PassModule ModuleOf( ShaderFile shader )
 	{
-		return shader.Outdated is not null ? EmbeddedModule( shader ) : ModuleBeside( shader.Name );
+		if ( shader.Outdated is not null ) return EmbeddedModule( shader );
+		return UseOffline ? null : ModuleBeside( shader.Name );
 	}
 
 	static bool IncludesUnchanged( (string Path, DateTime Time, long Length)[] includes )
@@ -385,8 +394,18 @@ public sealed partial class PassModules : IShaderModules
 	/// <inheritdoc/>
 	public ShaderFile Describe( string compiledPath )
 	{
+		if ( UseOffline )
+			return DescribePrecompiled( compiledPath );
 		if ( ModuleBeside( compiledPath ) is not { } module ) return null;
 		return DescribeModule( module, compiledPath );
+	}
+
+	ShaderFile DescribePrecompiled( string compiledPath )
+	{
+		if ( PrecompiledShaderArchive.IsCompiled( compiledPath ) ) return GameShaderArchives.Load( compiledPath, path => Precompiled.Describe( path, compiledPath ), () => Path.GetDirectoryName( Core ), Info );
+		if ( !File.Exists( compiledPath ) && compiledPath.EndsWith( "_c", StringComparison.OrdinalIgnoreCase ) && File.Exists( compiledPath[..^2] ) )
+			throw new InvalidDataException( $"Precompiled shader '{compiledPath}' is missing. Rebuild the shader with ShaderCompiler; runtime shader compilation is disabled." );
+		return null;
 	}
 
 	static ShaderFile DescribeModule( PassModule module, string compiledPath )
@@ -433,16 +452,16 @@ public sealed partial class PassModules : IShaderModules
 
 	/// <inheritdoc/>
 	public ShaderFile DescribeStandalone( string compiledPath ) =>
-		!(Skip.Count > 0 && Skip.Contains( Path.GetFileName( compiledPath ).Split( '.' )[0] )) && ModuleBeside( compiledPath ) is { Standalone: true } ? Describe( compiledPath ) : null;
+		Skips( compiledPath ) ? null : UseOffline ? DescribePrecompiled( compiledPath ) : ModuleBeside( compiledPath ) is { Standalone: true } ? Describe( compiledPath ) : null;
 
 	/// <inheritdoc/>
-	public IReadOnlyCollection<string> BindingNames( ShaderFile shader ) => ModuleOf( shader )?.BindingNames() ?? [];
+	public IReadOnlyCollection<string> BindingNames( ShaderFile shader ) => UseOffline && shader?.Outdated is null ? Precompiled.BindingNames( shader ) : ModuleOf( shader )?.BindingNames() ?? [];
 
 	/// <inheritdoc/>
-	public bool HasGpuDriven( ShaderFile shader ) => !Skipped( shader ) && ModuleOf( shader ) is { } module && module.HasGpuDriven( StageKind.Vertex );
+	public bool HasGpuDriven( ShaderFile shader ) => !Skipped( shader ) && (UseOffline && shader?.Outdated is null ? Precompiled.HasGpuDriven( shader ) : ModuleOf( shader ) is { } module && module.HasGpuDriven( StageKind.Vertex ));
 
 	/// <inheritdoc/>
-	public bool GpuDrivenReadsDrawIds( ShaderFile shader ) => ModuleOf( shader ) is { } module
+	public bool GpuDrivenReadsDrawIds( ShaderFile shader ) => UseOffline && shader?.Outdated is null ? Precompiled.GpuDrivenReadsDrawIds( shader ) : ModuleOf( shader ) is { } module
 		&& (bool)readsDrawIds.GetValue( module, static m => m.GeneratesGpuDriven && EmbeddedGpuDriven.ReadsDrawIds( m.Text ) );
 
 	readonly System.Runtime.CompilerServices.ConditionalWeakTable<PassModule, object> readsDrawIds = new();
@@ -521,7 +540,7 @@ public sealed partial class PassModules : IShaderModules
 	/// </summary>
 	PassModule EmbeddedModule( ShaderFile shader )
 	{
-		if ( !FromEmbeddedSource ) return null;
+		if ( shader?.Outdated is null || !FromEmbeddedSource ) return null;
 		if ( embedded.TryGetValue( shader, out var known ) ) return known.Value;
 		var folders = IncludeFolders();
 		var (file, report) = Conversion( shader, StandIns, folders );
@@ -651,7 +670,7 @@ public sealed partial class PassModules : IShaderModules
 		var path = Path.Combine( folder, name );
 		if ( !File.Exists( path ) ) File.WriteAllText( path, text );
 		// Include vertex variants for devices without vertex wave operations.
-		return await compiler.CompileOfflineAsync( path, null, log, [NoVertexWaves] ).ConfigureAwait( false );
+		return await OfflineShaders.CompileArchive( compiler, path, Path.Combine( folder, Path.GetFileName( compiledFile ) ), folder, log ).ConfigureAwait( false );
 	}
 
 	/// <summary>Whether an include is in one of <paramref name="folders"/>; null (nothing is) without any.</summary>
@@ -661,9 +680,8 @@ public sealed partial class PassModules : IShaderModules
 	/// <summary>Returns the compiler's include folders in search order, starting with core shaders.</summary>
 	internal IReadOnlyList<string> IncludeFolders()
 	{
-		// The compiler sets the content roots from the device's content when nothing else has
-		Compiler();
-		return [Path.Combine( Core, "shaders" ), .. SlangCompiler.ContentFolders( SlangCompiler.ContentRoots )];
+		var roots = SlangCompiler.ContentRoots.Count > 0 ? SlangCompiler.ContentRoots : content.Roots;
+		return [Path.Combine( Core, "shaders" ), .. SlangCompiler.ContentFolders( roots )];
 	}
 
 	PassModule MakeEmbedded( string name, ConversionReport report, IReadOnlyList<string> folders )
@@ -739,7 +757,7 @@ public sealed partial class PassModules : IShaderModules
 	public static bool KeepDerivedReads { get; set; } = !Environment.GetCommandLineArgs().Any( a => a.Equals( "-no-derived-reads", StringComparison.OrdinalIgnoreCase ) );
 
 	/// <inheritdoc/>
-	public bool Has( ShaderFile shader ) => !Skipped( shader ) && ModuleOf( shader ) is not null;
+	public bool Has( ShaderFile shader ) => !Skipped( shader ) && (UseOffline && shader?.Outdated is null ? Precompiled.Has( shader ) : ModuleOf( shader ) is not null);
 
 	/// <inheritdoc/>
 	/// <remarks>
@@ -747,7 +765,10 @@ public sealed partial class PassModules : IShaderModules
 	/// <c>common/pixel.hlsl</c> or <c>sbox/vertex.slangh</c> + <c>sbox/pixel.slangh</c>): standard mesh materials and mounted
 	/// shaders like <c>vertexlitgeneric</c>, not terrain (its own vertex input), sky or post-processing.
 	/// </remarks>
-	public bool CoveredByStandardSurface( ShaderFile shader ) => ModuleOf( shader ) is { UsesStandardSurface: true };
+	public bool CoveredByStandardSurface( ShaderFile shader ) => UseOffline && shader?.Outdated is null ? Precompiled.CoveredByStandardSurface( shader ) : ModuleOf( shader ) is { UsesStandardSurface: true };
+
+	/// <summary>Dynamic combos supplied by cooked generic uniforms, for warming shared pipeline stand-ins.</summary>
+	internal IReadOnlyCollection<string> GenericRuntimeCombos( ShaderFile shader ) => Precompiled.GenericRuntimeCombos( shader );
 
 	/// <summary>
 	/// Shaders drawn from their <c>.shader_c</c> although they have a module, by file name without extension, for finding
@@ -794,6 +815,9 @@ public sealed partial class PassModules : IShaderModules
 
 	ModuleProgram Compile( ShaderFile shader, ShaderMode mode, ReadOnlySpan<int> features, Func<string, int?> dynamicCombos, Func<string, int?> attributes, bool gpuDriven, bool generic = false, bool waitGeneric = false )
 	{
+		if ( UseOffline && shader?.Outdated is null ) return generic ? Precompiled.CompileGeneric( shader, mode, features, dynamicCombos, attributes, waitGeneric ) : gpuDriven
+			? Precompiled.CompileGpuDriven( shader, mode, features, dynamicCombos, attributes )
+			: Precompiled.Compile( shader, mode, features, dynamicCombos, attributes );
 		var module = ModuleOf( shader );
 		if ( module is null ) return null;
 		var anyGeneric = false;
@@ -923,6 +947,7 @@ public sealed partial class PassModules : IShaderModules
 	/// <inheritdoc/>
 	public IReadOnlyList<(int State, ShaderVariable Variable)> PixelRenderStates( ShaderFile shader, ShaderMode mode, ReadOnlySpan<int> features )
 	{
+		if ( UseOffline && shader?.Outdated is null ) return Precompiled.PixelRenderStates( shader, mode, features );
 		var module = ModuleOf( shader );
 		if ( module is null ) return null;
 		if ( !module.MayHave( StageKind.Pixel ) ) return [];
@@ -1083,7 +1108,7 @@ public sealed partial class PassModules : IShaderModules
 			}
 
 			// Complete cache hits immediately so a draw can use the stage in this call.
-			var compile = Compiler().CompilePassAsync( module, kind, values, priority );
+			var compile = Compiler( module ).CompilePassAsync( module, kind, values, priority );
 			if ( compile.IsCompleted ) Forward( compile, reserved );
 			else compile.ContinueWith( t => Forward( t, reserved ), TaskScheduler.Default );
 		}
@@ -1227,11 +1252,11 @@ public sealed partial class PassModules : IShaderModules
 		return literals;
 	}
 
-	static ModuleStage Copy( ModuleStage stage, SpecializationConstant[] constants = null, IReadOnlyList<(int, ShaderVariable)> renderStates = null, PrimitiveExpansion? expansion = null, IReadOnlyList<ModuleResource> resources = null ) => new()
+	static ModuleStage Copy( ModuleStage stage, SpecializationConstant[] constants = null, IReadOnlyList<(int, ShaderVariable)> renderStates = null, PrimitiveExpansion? expansion = null, IReadOnlyList<ModuleResource> resources = null, string name = null ) => new()
 	{
 		Expansion = expansion ?? stage.Expansion,
 		Type = stage.Type,
-		Name = stage.Name,
+		Name = name ?? stage.Name,
 		Spirv = stage.Spirv,
 		AttributeMap = stage.AttributeMap,
 		ThreadGroupSize = stage.ThreadGroupSize,

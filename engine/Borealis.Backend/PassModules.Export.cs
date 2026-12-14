@@ -11,12 +11,12 @@ namespace Borealis.Backend;
 public sealed partial class PassModules
 {
 	/// <summary>
-	/// Writes the executable drawing tables into an offline shader. All source interpretation, combo rules,
+	/// Writes executable pass-module tables into a compiled shader. All source interpretation, combo rules,
 	/// sampler annotations and render-state expressions are resolved here, while the compiler is available.
 	/// </summary>
-	internal static async Task ExportPrecompiled( SlangCompiler compiler, string source, string output, string shaderFolder )
+	internal static async Task ExportPrecompiled( SlangCompiler compiler, string source, string output, string shaderFolder, ShaderSourceBundle sources = null )
 	{
-		var module = PassModule.FromText( Path.GetFullPath( source ), ShaderFormat.ModuleText( source, File.ReadAllText( source ) ), [shaderFolder] );
+		var module = PassModule.FromText( Path.GetFullPath( source ), ShaderFormat.ModuleText( source, File.ReadAllText( source ) ), compiler.IncludeFolders );
 		var shader = DescribeModule( module, output );
 		var programs = new List<RuntimeProgram>();
 		foreach ( var kind in Kinds )
@@ -32,13 +32,14 @@ public sealed partial class PassModules
 				_ => throw new InvalidOperationException()
 			};
 			var combos = module.Combos( kind );
-			var lookup = combos.Where( c => c.Name != PassModule.GpuDrivenCombo )
-				.Select( c => new RuntimeLookupCombo { Name = c.Name, Min = c.Min, Max = c.Max, Static = c.Static, Feature = c.Feature } ).ToList();
+			var genericForm = module.Generic( kind );
+			var lookup = combos.Select( c => new RuntimeLookupCombo { Name = c.Name, Min = c.Min, Max = c.Max, Static = c.Static, Feature = c.Feature } ).ToList();
 			// Features can control sampler and blend state without being a stage's compile-time combo.
 			lookup.AddRange( module.Features.Where( f => !lookup.Any( c => c.Name == f.Name ) )
 				.Select( f => new RuntimeLookupCombo { Name = f.Name, Min = f.Min, Max = f.Max, Static = true, Feature = f.Name } ) );
 			foreach ( var setting in shader.Modes.SelectMany( m => m.Settings ?? [] ).GroupBy( s => s.Combo ) )
 				if ( !lookup.Any( c => c.Name == setting.Key ) ) lookup.Add( new RuntimeLookupCombo { Name = setting.Key, Min = Math.Min( 0, setting.Min( s => s.Value ) ), Max = Math.Max( 0, setting.Max( s => s.Value ) ), Static = true } );
+			if ( genericForm is not null ) lookup.Add( new RuntimeLookupCombo { Name = "BOREALIS_GENERIC", Min = 0, Max = 1, Static = true } );
 			if ( kind == StageKind.Vertex ) lookup.Add( new RuntimeLookupCombo { Name = NoVertexWaves, Min = 0, Max = 1, Static = true } );
 			var dynamics = combos.Where( c => !c.Static && c.Name != PassModule.GpuDrivenCombo ).ToArray();
 			var variants = new List<RuntimeVariant>();
@@ -47,27 +48,54 @@ public sealed partial class PassModules
 			foreach ( var mode in shader.Modes )
 			foreach ( var features in ExportCombinations( module.Features ) )
 			foreach ( var dynamicValues in ExportCombinations( dynamics ) )
+			for ( var generic = 0; generic <= (genericForm is not null ? 1 : 0); generic++ )
+			for ( var gpuDriven = 0; gpuDriven <= (module.HasGpuDriven( kind ) ? 1 : 0); gpuDriven++ )
 			for ( var noWaves = 0; noWaves <= (kind == StageKind.Vertex ? 1 : 0); noWaves++ )
 			{
+				// Generic stand-ins are CPU-driven; the GPU path always selects its specific cooked form.
+				if ( generic != 0 && gpuDriven != 0 ) continue;
 				var settings = Settings( mode );
-				int? Dynamic( string name ) => name == PassModule.GpuDrivenCombo ? 0 : dynamicValues.TryGetValue( name, out var value ) ? value : null;
+				int? Dynamic( string name ) => name == PassModule.GpuDrivenCombo ? gpuDriven : dynamicValues.TryGetValue( name, out var value ) ? value : null;
 				var asked = AskedValues( module, kind, settings, features, Dynamic );
-				var inputs = lookup.Select( c => c.Name == NoVertexWaves ? noWaves
+				var inputs = lookup.Select( c => c.Name == "BOREALIS_GENERIC" ? generic : c.Name == NoVertexWaves ? noWaves
 					: asked.TryGetValue( c.Name, out var value ) ? value : features.GetValueOrDefault( c.Feature ?? c.Name, c.Min ) ).ToArray();
 				if ( !seen.Add( string.Join( ',', inputs ) ) ) continue;
 				var values = StageValues( module, kind, settings, features, Dynamic );
 				ModuleStage stage = null;
 				RuntimeSpecialization[] specializations = [];
-				if ( module.Has( kind, values ) )
+				var unavailable = gpuDriven != 0 && (!module.GpuDrivenAllows( kind, asked ) || !module.Allows( kind, values ));
+				if ( !unavailable && module.Has( kind, values ) )
 				{
 					if ( noWaves != 0 ) values[NoVertexWaves] = noWaves;
-					var key = string.Join( ';', values.OrderBy( x => x.Key, StringComparer.Ordinal ).Select( x => $"{x.Key}={x.Value}" ) );
+					var compileValues = values;
+					var stageModule = module;
+					if ( generic != 0 && genericForm is { } form )
+					{
+						stageModule = form.Module;
+						compileValues = new Dictionary<string, int>( values, StringComparer.Ordinal );
+						foreach ( var combo in form.Runtime ) compileValues.Remove( combo );
+					}
+					var key = $"{generic}|" + string.Join( ';', compileValues.OrderBy( x => x.Key, StringComparer.Ordinal ).Select( x => $"{x.Key}={x.Value}" ) );
 					if ( !compiledStages.TryGetValue( key, out var compiled ) )
-						compiledStages[key] = compiled = await compiler.CompilePassAsync( module, kind, values ).ConfigureAwait( false );
-					stage = Describe( shader, kind, compiled, key, false, values, out var samplers );
+					{
+						try { compiled = await compiler.CompilePassAsync( stageModule, kind, compileValues ).ConfigureAwait( false ); }
+						catch ( ShaderCompileException ) when ( generic != 0 || (gpuDriven != 0 && module.GeneratesGpuDriven) )
+						{
+							// Optional forms can fail without losing the specific CPU shader: wait for its pipeline instead.
+							compiled = null;
+						}
+						compiledStages[key] = compiled;
+					}
+					if ( compiled is null )
+					{
+						variants.Add( new RuntimeVariant { Values = inputs, Unavailable = true } );
+						continue;
+					}
+					// Pipeline identity comes from the cooked stage table, so equivalent stages share diagnostic names too.
+					stage = Copy( Describe( shader, kind, compiled, key, gpuDriven != 0, compileValues, out var samplers ), name: $"{Path.GetFileName( output )} {compiled.Stage.Entry}" );
 					if ( samplers.Length > 0 )
 					{
-						int? Value( string name ) => values.TryGetValue( name, out var combo ) ? combo : features.TryGetValue( name, out var feature ) ? feature : null;
+						int? Value( string name ) => compileValues.TryGetValue( name, out var combo ) ? combo : features.TryGetValue( name, out var feature ) ? feature : null;
 						var resources = stage.Resources.ToArray();
 						foreach ( var (index, annotations) in samplers ) resources[index] = resources[index] with { Sampler = BackendContext.SurfaceSampler( annotations, Value ) };
 						stage = Copy( stage, resources: resources );
@@ -76,14 +104,14 @@ public sealed partial class PassModules
 					if ( kind == StageKind.Vertex && module.Expansion( values ) is { } expansion )
 						stage = Copy( stage, expansion: PrimitiveExpansion.Parse( expansion.From, expansion.Vertices, expansion.Topology ) );
 				}
-				if ( kind == StageKind.Pixel )
+				if ( !unavailable && kind == StageKind.Pixel )
 				{
 					stage ??= new ModuleStage { Type = type, Name = $"{Path.GetFileName( source )} pixel (none)" };
 					var all = new Dictionary<string, int>( values, StringComparer.Ordinal );
 					foreach ( var (name, value) in features ) all[name] = value;
 					stage = Copy( stage, renderStates: Literals( module.RenderStates( all ) ) );
 				}
-				variants.Add( new RuntimeVariant { Values = inputs, Stage = stage, Specializations = specializations } );
+				variants.Add( new RuntimeVariant { Values = inputs, Stage = stage, Specializations = specializations, Unavailable = unavailable } );
 			}
 			programs.Add( new RuntimeProgram
 			{
@@ -100,9 +128,11 @@ public sealed partial class PassModules
 		var runtime = new RuntimeShader
 		{
 			Name = Path.GetFileName( output ), Modes = [.. shader.Modes], Features = shader.Features.StaticCombos,
-			Programs = [.. programs], BindingNames = [.. module.BindingNames()], BoolAttributes = attributes
+			Programs = [.. programs], BindingNames = [.. module.BindingNames()], BoolAttributes = attributes,
+			UsesStandardSurface = module.UsesStandardSurface,
+			GpuDrivenReadsDrawIds = module.GeneratesGpuDriven && EmbeddedGpuDriven.ReadsDrawIds( module.Text )
 		};
-		var bytes = PrecompiledShaderArchive.Write( File.ReadAllBytes( output ), runtime );
+		var bytes = PrecompiledShaderArchive.Write( runtime, sources );
 		var temporary = output + "." + Guid.NewGuid().ToString( "N" ) + ".tmp";
 		try
 		{

@@ -1,6 +1,7 @@
 using Borealis.Source2.Materials;
 using Borealis.Shaders;
 using Borealis.Slang;
+using Borealis.ShaderRuntime;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -208,17 +209,18 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 
 	/// <summary>All materials using a compiled layout share its hash and render-state fields.</summary>
 	static (uint Hash, SurfaceStateLayout States) Described( Borealis.Slang.MaterialLayout layout ) =>
-		described.GetValue( layout, static l => new Tuple<uint, SurfaceStateLayout>( MaterialClassWriter.Hash( l ), l.States() ) ).ToValueTuple();
+		described.GetValue( layout, static l => new Tuple<uint, SurfaceStateLayout>( l.Hash(), l.States() ) ).ToValueTuple();
 
 	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Borealis.Slang.MaterialLayout, Tuple<uint, SurfaceStateLayout>> described = new();
 
-	Dictionary<string, bool> moduleAttributes;
+	IReadOnlyDictionary<string, bool> moduleAttributes;
+	SurfaceMaterialMetadata metadata;
 
 	/// <summary>Materials with matching features share the boolean attributes declared by the module.</summary>
 	private protected override bool? ModuleAttribute( string name )
 	{
 		var declared = Volatile.Read( ref moduleAttributes );
-		if ( declared is null ) Volatile.Write( ref moduleAttributes, declared = DeclaredAttributes( Shader, File?.Ints ) );
+		if ( declared is null ) Volatile.Write( ref moduleAttributes, declared = metadata?.ResolveAttributes( File?.Ints ) ?? DeclaredAttributes( Shader, File?.Ints ) );
 		return declared.TryGetValue( name, out var value ) ? value : null;
 	}
 
@@ -343,14 +345,17 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 	/// </summary>
 	internal static ConvertedMaterial Create( CompiledShader compiled, MaterialFile file, string name, Func<string, string, GpuTexture> loadTexture )
 	{
-		var material = new ConvertedMaterial( compiled.Path, compiled.Material ) { DisplayName = name, File = file, rules = RulesFor( compiled, file.Shader ), textureLoader = loadTexture };
+		var material = new ConvertedMaterial( compiled.Path, compiled.Material ) { DisplayName = name, File = file, metadata = compiled.Metadata, rules = RulesFor( compiled, file.Shader ), textureLoader = loadTexture };
 		material.Apply( file, loadTexture );
 		return material;
 	}
 
 	/// <summary>Reloads file values and textures in place, then reapplies feature overrides. Call between frames.</summary>
 	public void Reload( CompiledShader compiled, MaterialFile file, Func<string, GpuTexture> loadTexture )
-		=> Reload( file, RulesFor( compiled, file.Shader ), loadTexture );
+	{
+		metadata = compiled.Metadata;
+		Reload( file, RulesFor( compiled, file.Shader ), loadTexture );
+	}
 
 	internal void Reload( MaterialFile file, FeatureRules rules, Func<string, GpuTexture> loadTexture )
 	{
@@ -408,17 +413,23 @@ internal sealed class ConvertedMaterial : SurfaceMaterial
 	internal static FeatureRules RulesFor( CompiledShader compiled, string shader )
 	{
 		var index = compiled.Material.Fields.FirstOrDefault( f => f.ShaderNames is not null ) is { ShaderNames: { } names } ? Math.Max( 0, ShaderIndex( names, shader ) ) : 0;
-		return ModuleOf( compiled.Path ) is { } module ? FeatureRules.Read( module, index ) : FeatureRules.None;
+		if ( compiled.Metadata is { Rules.Length: > 0 } metadata ) return metadata.Rules[Math.Min( index, metadata.Rules.Length - 1 )];
+		return ModuleOf( compiled.Path ) is { } module ? FeatureRuleCompiler.Read( module, index ) : FeatureRules.None;
 	}
 
 	static readonly Dictionary<string, (DateTime Written, PassModule Module)> modules = new( StringComparer.OrdinalIgnoreCase );
 
 	/// <summary>Read the module of the surface at <paramref name="path"/> ahead of its first material (<see cref="SurfaceShaders.Warm"/>).</summary>
-	internal static void WarmModule( string path ) => ModuleOf( path );
+	internal static void WarmModule( string path )
+	{
+		if ( PrecompiledShaderArchive.IsCompiled( PrecompiledSurfaceShaders.PathOf( path ) ) ) PrecompiledSurfaceShaders.Load( path );
+		else ModuleOf( path );
+	}
 
 	/// <summary>Whether the module of the surface at <paramref name="path"/> is read and current, for tests.</summary>
 	internal static bool HasModule( string path )
 	{
+		if ( PrecompiledSurfaceShaders.Contains( path ) ) return true;
 		lock ( modules ) return modules.TryGetValue( path, out var known ) && System.IO.File.Exists( path ) && known.Written == System.IO.File.GetLastWriteTimeUtc( path );
 	}
 

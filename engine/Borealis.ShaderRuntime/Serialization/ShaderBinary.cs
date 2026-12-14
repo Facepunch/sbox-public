@@ -3,8 +3,7 @@ using System.IO;
 namespace Borealis.Slang;
 
 /// <summary>
-/// Compiled shaders as compact binary: what the disk cache (<see cref="CompileCache"/>, <see cref="PassCache"/>) and the
-/// offline compiles (<see cref="SlangOutput"/>) hold. SPIR-V as bytes, everything else field by field; stages shared between a
+/// Compiled shader records shared by the runtime archive and the compiler cache. SPIR-V as bytes, everything else field by field; stages shared between a
 /// shader's passes are written once. Paths aren't written: the reader gives them.
 /// </summary>
 internal static class ShaderBinary
@@ -12,11 +11,11 @@ internal static class ShaderBinary
 	/// <summary>Raised with any change to what's written, or to what's read into it (2: annotations' nested parentheses).</summary>
 	public const int Format = 2;
 
-	public static void WriteShader( BinaryWriter w, CompiledShader shader )
+	public static void WriteShader( BinaryWriter w, CompiledShader shader, Func<byte[], int> blob = null )
 	{
 		w.Write( (byte)shader.Tier );
 		Str( w, shader.Name );
-		Str( w, shader.Generated );
+		Str( w, blob is null ? shader.Generated : null );
 		Str( w, shader.GpuDrivenError );
 		Layout( w, shader.Material );
 
@@ -32,7 +31,7 @@ internal static class ShaderBinary
 
 		var passes = shader.Passes.Select( p => (p.Key, Vertex: Index( p.Value.Vertex ), Pixel: Index( p.Value.Pixel )) ).ToList();
 		w.Write( stages.Count );
-		foreach ( var stage in stages ) Stage( w, stage );
+		foreach ( var stage in stages ) Stage( w, stage, blob );
 		w.Write( passes.Count );
 		foreach ( var (name, vertex, pixel) in passes )
 		{
@@ -44,6 +43,7 @@ internal static class ShaderBinary
 		// Keep hooks last so readers can ignore the extension and entries without it can recover vertex hooks from the instance file.
 		w.Write( HooksTag );
 		w.Write( (int)shader.Hooks );
+		if ( blob is not null ) Metadata( w, shader.Metadata );
 	}
 
 	/// <summary>Marks the surface hooks written after a shader's passes ("HOOK").</summary>
@@ -64,9 +64,9 @@ internal static class ShaderBinary
 
 	/// <summary>
 	/// Read a compiled shader. If the entry omits hook metadata, use <paramref name="declared"/> when available,
-	/// then fall back to the vertex hooks in the instance file.
+	/// which the compiler cache can use to interpret a legacy instance file.
 	/// </summary>
-	public static CompiledShader ReadShader( BinaryReader reader, string path, IReadOnlyList<string> dependencies, bool offline, Func<SurfaceHooks> declared = null )
+	public static CompiledShader ReadShader( BinaryReader reader, string path, IReadOnlyList<string> dependencies, bool offline, Func<string, SurfaceHooks> declared = null, byte[][] blobs = null )
 	{
 		using var r = Bounded( reader );
 		var tier = (ShaderTier)r.ReadByte();
@@ -75,7 +75,7 @@ internal static class ShaderBinary
 		var gpuDrivenError = Str( r );
 		var layout = Layout( r );
 		var stages = new CompiledStage[Count( r, SmallestStage )];
-		for ( int i = 0; i < stages.Length; i++ ) stages[i] = Stage( r );
+		for ( int i = 0; i < stages.Length; i++ ) stages[i] = Stage( r, blobs );
 		var passes = new Dictionary<string, CompiledPass>();
 		var count = Count( r, 9 );
 		for ( int i = 0; i < count; i++ )
@@ -94,7 +94,8 @@ internal static class ShaderBinary
 			Material = layout,
 			Passes = passes,
 			Generated = generated,
-			Hooks = Hooks( r ) ?? declared?.Invoke() ?? SlangCompiler.InstanceHooks( generated ),
+			Hooks = Hooks( r ) ?? declared?.Invoke( generated ) ?? SurfaceHooks.None,
+			Metadata = blobs is null ? null : Metadata( r ),
 			GpuDrivenError = gpuDrivenError,
 			Dependencies = dependencies,
 			FromCache = true,
@@ -117,12 +118,16 @@ internal static class ShaderBinary
 		return new CompiledPassStage { Stage = stage, ThreadGroupSize = (r.ReadInt32(), r.ReadInt32(), r.ReadInt32()), Dependencies = dependencies, FromCache = true, Offline = offline };
 	}
 
-	static void Stage( BinaryWriter w, CompiledStage stage )
+	static void Stage( BinaryWriter w, CompiledStage stage, Func<byte[], int> blob = null )
 	{
 		w.Write( (byte)stage.Stage );
 		Str( w, stage.Entry );
-		w.Write( stage.Spirv.Length );
-		w.Write( stage.Spirv );
+		if ( blob is not null ) w.Write( blob( stage.Spirv ) );
+		else
+		{
+			w.Write( stage.Spirv.Length );
+			w.Write( stage.Spirv );
+		}
 		List( w, stage.Bindings, b =>
 		{
 			Str( w, b.Variable );
@@ -167,11 +172,11 @@ internal static class ShaderBinary
 		} );
 	}
 
-	static CompiledStage Stage( BinaryReader r )
+	static CompiledStage Stage( BinaryReader r, byte[][] blobs = null )
 	{
 		var kind = (StageKind)r.ReadByte();
 		var entry = Str( r );
-		var spirv = r.ReadBytes( Count( r, 1 ) );
+		var spirv = blobs is null ? r.ReadBytes( Count( r, 1 ) ) : Blob( r.ReadInt32(), blobs );
 		var bindings = List( r, 20, () => new ShaderBinding( Str( r ), r.ReadInt32(), r.ReadInt32(), (BindingKind)r.ReadByte(), r.ReadInt32(), (TextureShape)r.ReadByte(), Annotations( r ) ) { Size = r.ReadInt32() } );
 		GlobalConstants globals = null;
 		if ( r.ReadBoolean() )
@@ -184,6 +189,9 @@ internal static class ShaderBinary
 		var specializations = List( r, 6, () => new SpecializationSlot( r.ReadInt32(), Str( r ), Annotations( r ) ) );
 		return new CompiledStage { Stage = kind, Entry = entry, Spirv = spirv, Bindings = bindings, Globals = globals, Inputs = inputs, Specializations = specializations };
 	}
+
+	static byte[] Blob( int index, byte[][] blobs ) => index >= 0 && index < blobs.Length
+		? blobs[index] : throw new InvalidDataException( "Invalid surface SPIR-V index." );
 
 	static void Layout( BinaryWriter w, MaterialLayout layout )
 	{
@@ -265,6 +273,45 @@ internal static class ShaderBinary
 		} );
 
 		return new MaterialLayout { Type = type, Size = size, Fields = fields, RenderState = state ?? SurfaceRenderDefaults.None };
+	}
+
+	static void Metadata( BinaryWriter w, SurfaceMaterialMetadata metadata )
+	{
+		w.Write( metadata is not null );
+		if ( metadata is null ) return;
+		List( w, metadata.Rules, rules => List( w, rules.Rules, rule =>
+		{
+			Str( w, rule.Kind );
+			w.Write( rule.Count );
+			List( w, rule.Arguments, a => { Str( w, a.Feature ); w.Write( a.Value ); } );
+		} ) );
+		w.Write( metadata.Features.Length );
+		for ( var i = 0; i < metadata.Features.Length; i++ )
+		{
+			Str( w, metadata.Features[i] );
+			w.Write( metadata.Minimum[i] );
+			w.Write( metadata.Maximum[i] );
+		}
+		List( w, metadata.Attributes, attributes => List( w, attributes.OrderBy( a => a.Key, StringComparer.Ordinal ).ToArray(), a => { Str( w, a.Key ); w.Write( a.Value ); } ) );
+	}
+
+	static SurfaceMaterialMetadata Metadata( BinaryReader r )
+	{
+		if ( !r.ReadBoolean() ) return null;
+		var rules = List( r, 4, () => new FeatureRules( List( r, 9, () => new FeatureRules.Rule( Str( r ), r.ReadInt32(), List( r, 5, () => (Str( r ), r.ReadInt32()) ), null ) ) ) );
+		var features = new string[Count( r, 9 )];
+		var minimum = new int[features.Length];
+		var maximum = new int[features.Length];
+		long combinations = 1;
+		for ( var i = 0; i < features.Length; i++ )
+		{
+			features[i] = Str( r ); minimum[i] = r.ReadInt32(); maximum[i] = r.ReadInt32();
+			if ( string.IsNullOrEmpty( features[i] ) || minimum[i] > maximum[i] ) throw new InvalidDataException( "Invalid surface attribute feature." );
+			combinations = checked(combinations * ((long)maximum[i] - minimum[i] + 1));
+		}
+		var attributes = List( r, 4, () => (IReadOnlyDictionary<string, bool>)List( r, 2, () => (Name: Str( r ), Value: r.ReadBoolean()) ).ToDictionary( a => a.Name, a => a.Value, StringComparer.OrdinalIgnoreCase ) );
+		if ( rules is null || attributes is null || combinations != attributes.Length ) throw new InvalidDataException( "Invalid surface attribute table." );
+		return new SurfaceMaterialMetadata { Rules = rules, Features = features, Minimum = minimum, Maximum = maximum, Attributes = attributes };
 	}
 
 	static void Annotations( BinaryWriter w, Annotations a )
@@ -359,7 +406,7 @@ internal static class ShaderBinary
 	/// </summary>
 	internal const int MaxPayloadBytes = 64 << 20;
 
-	/// <summary>The fewest bytes <see cref="Stage(BinaryWriter, CompiledStage)"/> writes: kind, entry, SPIR-V length, then empty lists and no globals.</summary>
+	/// <summary>The fewest bytes <see cref="Stage(BinaryWriter, CompiledStage, Func{byte[], int})"/> writes: kind, entry, SPIR-V length, then empty lists and no globals.</summary>
 	const int SmallestStage = 19;
 
 	/// <summary>A reader over <paramref name="reader"/>'s stream that stops at <see cref="MaxPayloadBytes"/>; disposing it leaves the stream open.</summary>

@@ -163,7 +163,7 @@ public sealed partial class BackendDevice
 				if ( stopLoadPipelines || library.Load( path ) is not { } shader ) continue;
 				try
 				{
-					var keyed = KeyedCombos( passes.ModuleOf( shader ) );
+					var keyed = passes.UseOffline ? KeyedCombos( shader, passes.GenericRuntimeCombos( shader ) ) : KeyedCombos( passes.ModuleOf( shader ) );
 					foreach ( var mode in shader.Modes )
 					{
 						// Every value of the combos the stand-in keys by, when there are few (a sprite's opaque and text); else their first
@@ -285,9 +285,19 @@ public sealed partial class BackendDevice
 	}
 
 	/// <summary>
-	/// The values a module's stand-ins are made ahead with: every combination of the dynamic combos its generic forms still key
-	/// by (<see cref="Borealis.Slang.PassModule.Generic"/>) when there are at most four, else only their first values.
+	/// Cooked pipeline warmup excludes the combos read by generic uniforms, matching authoring stand-ins without source.
 	/// </summary>
+	static List<(string Name, int Value)[]> KeyedCombos( ShaderFile shader, IReadOnlyCollection<string> runtime )
+	{
+		var keyed = shader.Programs.Where( p => p?.Type is ShaderProgramType.Vertex or ShaderProgramType.Pixel )
+			.SelectMany( p => p.DynamicCombos ).Where( c => !runtime.Contains( c.Name ) ).DistinctBy( c => c.Name ).ToList();
+		if ( keyed.Count == 0 || keyed.Aggregate( 1L, ( n, c ) => n * (c.Max - c.Min + 1) ) > 4 ) return [[]];
+		List<(string Name, int Value)[]> all = [[]];
+		foreach ( var combo in keyed ) all = all.SelectMany( set => Enumerable.Range( combo.Min, combo.Max - combo.Min + 1 ).Select( v => set.Append( (combo.Name, v) ).ToArray() ) ).ToList();
+		return all;
+	}
+
+	/// <summary>Authoring stand-ins key only by dynamic combos that the generic form cannot read at runtime.</summary>
 	static List<(string Name, int Value)[]> KeyedCombos( Borealis.Slang.PassModule module )
 	{
 		List<(string Name, int Value)[]> first = [[]];

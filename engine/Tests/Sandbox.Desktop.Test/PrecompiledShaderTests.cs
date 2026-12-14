@@ -17,12 +17,15 @@ public class PrecompiledShaderTests
 	static readonly byte[] CompilerPayload = "SLGC compiler payload retained verbatim"u8.ToArray();
 
 	[TestMethod]
-	public void ProjectionRetainsCompilerPayloadAndCompleteRuntimeState()
+	public void CookedShaderStoresCompleteRuntimeStateWithoutCompilerPayload()
 	{
 		var original = Fixture();
-		var bytes = PrecompiledShaderArchive.Write( CompilerPayload, original );
-		CollectionAssert.AreEqual( CompilerPayload, bytes[..CompilerPayload.Length] );
-		CollectionAssert.AreEqual( bytes, PrecompiledShaderArchive.Write( bytes, original ), "Replacing the trailer must not accumulate copies." );
+		var bytes = PrecompiledShaderArchive.Write( original );
+		Assert.AreEqual( 0x43474C53u, BinaryPrimitives.ReadUInt32LittleEndian( bytes ) );
+		Assert.AreEqual( PrecompiledShaderArchive.Version, BinaryPrimitives.ReadInt32LittleEndian( bytes.AsSpan( 4 ) ) );
+		Assert.AreEqual( bytes.Length - RuntimeOffset( bytes ), BinaryPrimitives.ReadInt64LittleEndian( bytes.AsSpan( RuntimeHeader( bytes ) ) ) );
+		Assert.AreEqual( -1, bytes.AsSpan().IndexOf( CompilerPayload ), "Compiler cache data must not be shipped." );
+		CollectionAssert.AreEqual( bytes, PrecompiledShaderArchive.Write( original ), "Cooking must be deterministic." );
 		var shader = PrecompiledShaderArchive.Read( bytes );
 		Assert.AreEqual( "test", shader.Name );
 		Assert.AreEqual( "Forward", shader.Modes.Single().Name );
@@ -70,44 +73,76 @@ public class PrecompiledShaderTests
 	}
 
 	[TestMethod]
-	public void WriterReplacesAnOlderProjectionWithoutKeepingItsPayload()
+	public void SurfacePassesShareSpirvWithModuleStagesWithoutShippingSource()
 	{
-		var shader = Fixture();
-		var current = PrecompiledShaderArchive.Write( CompilerPayload, shader );
-		var older = current.ToArray();
-		BinaryPrimitives.WriteInt32LittleEndian( older.AsSpan( older.Length - 44 ), PrecompiledShaderArchive.Version - 1 );
-		BinaryPrimitives.WriteInt32LittleEndian( older.AsSpan( CompilerPayload.Length ), ShaderFile.AbiVersion - 1 );
-		SHA256.HashData( older.AsSpan( 0, older.Length - 52 ) ).CopyTo( older.AsSpan( older.Length - 32 ) );
-		CollectionAssert.AreEqual( current, PrecompiledShaderArchive.Write( older, shader ) );
-		older[0] ^= 1;
-		try { PrecompiledShaderArchive.Write( older, shader ); Assert.Fail( "Corrupt prior payload was accepted." ); }
-		catch ( InvalidDataException ex ) { StringAssert.Contains( ex.Message, "integrity" ); }
+		var module = Fixture();
+		var spirv = module.Programs[0].Variants[0].Stage.Spirv;
+		var vertex = new Borealis.Slang.CompiledStage { Stage = Borealis.Slang.StageKind.Vertex, Entry = "MainVs", Spirv = spirv, Bindings = [], Inputs = [] };
+		var bytes = PrecompiledShaderArchive.Write( new RuntimeShader
+		{
+			Programs = module.Programs, Features = module.Features,
+			Surface = new Borealis.Slang.CompiledShader
+			{
+				Name = "Surface", Generated = "do not ship generated source", Hooks = Borealis.Slang.SurfaceHooks.Displaces,
+				Material = new() { Type = "Surface", Size = 16, Fields = [] },
+				Passes = new Dictionary<string, Borealis.Slang.CompiledPass>
+				{
+					["Forward"] = new() { Name = "Forward", Vertex = vertex },
+					["Depth"] = new() { Name = "Depth", Vertex = vertex }
+				}
+			}
+		} );
+		var shader = PrecompiledShaderArchive.Read( bytes );
+		Assert.AreEqual( "Surface", shader.Surface.Name );
+		Assert.IsNull( shader.Surface.Generated );
+		Assert.AreEqual( Borealis.Slang.SurfaceHooks.Displaces, shader.Surface.Hooks );
+		Assert.AreSame( shader.Surface.Pass( "Forward" ).Vertex, shader.Surface.Pass( "Depth" ).Vertex );
+		Assert.AreSame( shader.Programs[0].Variants[0].Stage.Spirv, shader.Surface.Pass( "Depth" ).Vertex.Spirv );
+		Assert.AreEqual( -1, bytes.AsSpan().IndexOf( "do not ship generated source"u8 ) );
+		var occurrences = 0;
+		for ( int offset = 0; offset <= bytes.Length - spirv.Length; offset++ )
+			if ( bytes.AsSpan( offset, spirv.Length ).SequenceEqual( spirv ) ) occurrences++;
+		Assert.AreEqual( 1, occurrences );
 	}
 
 	[TestMethod]
-	public void MissingCorruptAndIncompatibleProjectionsFailExplicitly()
+	public void SharedSpirvIsStoredOnlyOnceAndTrailingOrPrefixedPayloadsAreRejected()
 	{
-		Fails( CompilerPayload, "absent" );
-		var bytes = PrecompiledShaderArchive.Write( CompilerPayload, Fixture() );
-		Fails( bytes[..^1], "absent" );
+		var fixture = Fixture();
+		var bytes = PrecompiledShaderArchive.Write( fixture );
+		var spirv = fixture.Programs[0].Variants[0].Stage.Spirv;
+		var occurrences = 0;
+		for ( int offset = 0; offset <= bytes.Length - spirv.Length; offset++ )
+			if ( bytes.AsSpan( offset, spirv.Length ).SequenceEqual( spirv ) ) occurrences++;
+		Assert.AreEqual( 1, occurrences, "Variant aliases and differing stage metadata share one SPIR-V blob." );
+		Assert.ThrowsException<InvalidDataException>( () => PrecompiledShaderArchive.Read( [.. bytes, .. bytes] ) );
+		Assert.ThrowsException<ShaderVersionException>( () => PrecompiledShaderArchive.Read( [.. CompilerPayload, .. bytes] ) );
+	}
+
+	[TestMethod]
+	public void MissingCorruptAndIncompatibleShadersFailExplicitly()
+	{
+		Fails( CompilerPayload, "version" );
+		var bytes = PrecompiledShaderArchive.Write( Fixture() );
+		Fails( bytes[..^1], "length" );
 		var corrupt = bytes.ToArray();
-		corrupt[0] ^= 1;
+		corrupt[RuntimeOffset( corrupt ) + 4] ^= 1;
 		Fails( corrupt, "integrity" );
 		corrupt = bytes.ToArray();
-		BinaryPrimitives.WriteInt32LittleEndian( corrupt.AsSpan( corrupt.Length - 44 ), PrecompiledShaderArchive.Version + 1 );
+		BinaryPrimitives.WriteInt32LittleEndian( corrupt.AsSpan( 4 ), PrecompiledShaderArchive.Version + 1 );
 		Fails( corrupt, "version" );
 		corrupt = bytes.ToArray();
-		BinaryPrimitives.WriteInt64LittleEndian( corrupt.AsSpan( corrupt.Length - 52 ), long.MaxValue );
+		BinaryPrimitives.WriteInt64LittleEndian( corrupt.AsSpan( RuntimeHeader( corrupt ) ), long.MaxValue );
 		Fails( corrupt, "length" );
 		corrupt = bytes.ToArray();
-		BinaryPrimitives.WriteInt32LittleEndian( corrupt.AsSpan( CompilerPayload.Length ), ShaderFile.AbiVersion + 1 );
-		SHA256.HashData( corrupt.AsSpan( 0, corrupt.Length - 52 ) ).CopyTo( corrupt.AsSpan( corrupt.Length - 32 ) );
+		BinaryPrimitives.WriteInt32LittleEndian( corrupt.AsSpan( RuntimeOffset( corrupt ) ), ShaderFile.AbiVersion + 1 );
+		SHA256.HashData( corrupt.AsSpan( RuntimeOffset( corrupt ) ) ).CopyTo( corrupt.AsSpan( RuntimeHeader( corrupt ) + 8, 32 ) );
 		Fails( corrupt, "ABI" );
 
 		static void Fails( byte[] bytes, string reason )
 		{
 			try { PrecompiledShaderArchive.Read( bytes, "fixture.shader_c" ); Assert.Fail( "Invalid archive was accepted." ); }
-			catch ( InvalidDataException ex )
+			catch ( Exception ex ) when ( ex is InvalidDataException or ShaderVersionException )
 			{
 				StringAssert.Contains( ex.Message, "fixture.shader_c" );
 				StringAssert.Contains( ex.Message, reason );
@@ -116,11 +151,63 @@ public class PrecompiledShaderTests
 		}
 	}
 
+	static int RuntimeHeader( byte[] bytes ) => 16 + BinaryPrimitives.ReadInt32LittleEndian( bytes.AsSpan( 12 ) );
+	static int RuntimeOffset( byte[] bytes ) => RuntimeHeader( bytes ) + 40;
+
+	[TestMethod]
+	public void RuntimeSeeksPastEmbeddedSourceWithoutReadingOrHashingIt()
+	{
+		var bytes = PrecompiledShaderArchive.Write( Fixture(), new ShaderSourceBundle
+		{
+			ApiLevel = 1,
+			Files = [("test.shader", "archival source for future recompilation"), ("local/header.slangh", "local include")]
+		} );
+		using var stream = new SourceGuardStream( bytes, 16, RuntimeHeader( bytes ) );
+		Assert.AreEqual( "test", PrecompiledShaderArchive.Read( stream ).Name );
+		Assert.IsTrue( stream.SourceWasSkipped );
+		// Corrupt source must not affect current executable data: only an explicit recovery reads its digest.
+		bytes[bytes.AsSpan().IndexOf( "archival source"u8 )] ^= 1;
+		Assert.AreEqual( "test", PrecompiledShaderArchive.Read( bytes ).Name );
+	}
+
+	[TestMethod]
+	public void DesktopRejectsOutdatedShadersEvenWhenTheyCarrySource()
+	{
+		var bytes = PrecompiledShaderArchive.Write( Fixture(), new ShaderSourceBundle { ApiLevel = 1, Files = [("test.shader", "source")] } );
+		BinaryPrimitives.WriteInt32LittleEndian( bytes.AsSpan( 4 ), PrecompiledShaderArchive.Version + 1 );
+		var path = System.IO.Path.Combine( System.IO.Path.GetTempPath(), $"sbox-old-shader-{Guid.NewGuid():N}.shader_c" );
+		try
+		{
+			File.WriteAllBytes( path, bytes );
+			Assert.ThrowsException<ShaderVersionException>( () => new PrecompiledShaderModules().Describe( path ) );
+		}
+		finally { File.Delete( path ); }
+	}
+
+	sealed class SourceGuardStream( byte[] bytes, int sourceStart, int sourceEnd ) : MemoryStream( bytes, writable: false )
+	{
+		public bool SourceWasSkipped { get; private set; }
+		void Check( int count )
+		{
+			if ( Position < sourceEnd && Position + count > sourceStart ) Assert.Fail( "Runtime touched embedded source." );
+		}
+		public override int Read( Span<byte> buffer ) { Check( buffer.Length ); return base.Read( buffer ); }
+		public override int Read( byte[] buffer, int offset, int count ) { Check( count ); return base.Read( buffer, offset, count ); }
+		public override int ReadByte() { Check( 1 ); return base.ReadByte(); }
+		public override long Seek( long offset, SeekOrigin origin )
+		{
+			var before = Position;
+			var after = base.Seek( offset, origin );
+			SourceWasSkipped |= before == sourceStart && after == sourceEnd;
+			return after;
+		}
+	}
+
 	[TestMethod]
 	public void SourceFreeLookupSelectsDeviceVariantsAndPreservesSpecializationBits()
 	{
 		using var file = new ArchiveFile( Fixture() );
-		Assert.IsTrue( PrecompiledShaderArchive.HasProjection( file.Path ) );
+		Assert.IsTrue( PrecompiledShaderArchive.IsCompiled( file.Path ) );
 		var modules = new PrecompiledShaderModules();
 		var shader = modules.Describe( file.Path );
 		Assert.IsTrue( modules.Has( shader ) );
@@ -211,7 +298,7 @@ public class PrecompiledShaderTests
 			Programs = [new RuntimeProgram
 			{
 				Type = ShaderProgramType.Vertex,
-				LookupCombos = [new() { Name = "S_MODE", Min = 0, Max = 1, Static = true }, new() { Name = "F_STYLE", Min = 1, Max = 2, Static = true, Feature = "F_STYLE" }, new() { Name = "D_ON", Min = 0, Max = 1 }, new() { Name = "BOREALIS_NO_VERTEX_WAVES", Min = 0, Max = 1 }],
+				LookupCombos = [new() { Name = "S_MODE", Min = 0, Max = 1, Static = true }, new() { Name = "F_STYLE", Min = 0, Max = 2, Static = true, Feature = "F_STYLE" }, new() { Name = "D_ON", Min = 0, Max = 1 }, new() { Name = "BOREALIS_NO_VERTEX_WAVES", Min = 0, Max = 1 }],
 				Variants = [
 					new() { Values = [1, 1, 0, 0], Stage = waves, Specializations = [new( "TintMode", 7, 3 )] },
 					new() { Values = [1, 1, 1, 0], Stage = waves, Specializations = [new( "TintMode", 7, 3 )] },
@@ -224,7 +311,7 @@ public class PrecompiledShaderTests
 	sealed class ArchiveFile : IDisposable
 	{
 		public string Path { get; } = System.IO.Path.Combine( System.IO.Path.GetTempPath(), $"sbox-shader-{Guid.NewGuid():N}.shader_c" );
-		public ArchiveFile( RuntimeShader shader ) => File.WriteAllBytes( Path, PrecompiledShaderArchive.Write( CompilerPayload, shader ) );
+		public ArchiveFile( RuntimeShader shader ) => File.WriteAllBytes( Path, PrecompiledShaderArchive.Write( shader ) );
 		public void Dispose() => File.Delete( Path );
 	}
 }

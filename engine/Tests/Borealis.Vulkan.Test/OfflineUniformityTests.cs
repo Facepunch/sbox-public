@@ -77,11 +77,11 @@ public class OfflineUniformityTests
 
 			var log = new List<string>();
 			var unchecked_ = new List<string>();
-			Assert.AreEqual( OfflineResult.Compiled, Compiler( false, unchecked_ ).CompileOfflineAsync( source, Path.Combine( folder, "unchecked.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, Compiler( false, unchecked_ ).CompileLegacyCacheAsync( source, Path.Combine( folder, "unchecked.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			Assert.IsFalse( unchecked_.Any( w => w.Contains( "E4120", StringComparison.Ordinal ) ), string.Join( "\n", unchecked_ ) );
 
 			var warnings = new List<string>();
-			Assert.AreEqual( OfflineResult.Compiled, Compiler( true, warnings ).CompileOfflineAsync( source, Path.Combine( folder, "checked.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, Compiler( true, warnings ).CompileLegacyCacheAsync( source, Path.Combine( folder, "checked.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			var found = warnings.Where( w => w.Contains( "warning E41201", StringComparison.Ordinal ) ).ToList();
 			Assert.IsTrue( found.Count > 0, $"the check's warning is told: {string.Join( "\n", warnings )}" );
 			Assert.IsTrue( found.Any( w => w.Contains( "uniformity_test.shader(", StringComparison.OrdinalIgnoreCase ) ), $"with where: {string.Join( "\n", found )}" );
@@ -109,11 +109,11 @@ public class OfflineUniformityTests
 			var warnings = new List<string>();
 			var plain = new SlangCompiler( EngineFolders.NativeIn( Path.GetDirectoryName( Core ) ), [Path.Combine( Core, "shaders" )] ) { CacheFolder = null, UseOffline = false, Warning = message => { lock ( warnings ) warnings.Add( message ); } };
 			Assert.IsFalse( plain.ValidateUniformity );
-			Assert.AreEqual( OfflineResult.Compiled, plain.CompileOfflineAsync( source, Path.Combine( folder, "default.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, plain.CompileLegacyCacheAsync( source, Path.Combine( folder, "default.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			Assert.IsFalse( warnings.Any( w => w.Contains( "E4120", StringComparison.Ordinal ) ), string.Join( "\n", warnings ) );
 
 			var checkedWarnings = new List<string>();
-			Assert.AreEqual( OfflineResult.Compiled, Compiler( true, checkedWarnings ).CompileOfflineAsync( source, Path.Combine( folder, "checked.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, Compiler( true, checkedWarnings ).CompileLegacyCacheAsync( source, Path.Combine( folder, "checked.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			Assert.IsTrue( checkedWarnings.Any( w => w.Contains( "warning E41201", StringComparison.Ordinal ) ), $"asked, the check finds it: {string.Join( "\n", checkedWarnings )}" );
 		}
 		finally
@@ -139,12 +139,12 @@ public class OfflineUniformityTests
 			File.WriteAllText( source, Module( Varying ) );
 			var cache = Path.Combine( folder, "cache" );
 			var log = new List<string>();
-			Assert.AreEqual( OfflineResult.Compiled, Compiler( false, cache: cache ).CompileOfflineAsync( source, Path.Combine( folder, "out.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, Compiler( false, cache: cache ).CompileLegacyCacheAsync( source, Path.Combine( folder, "out.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 
 			var warnings = new List<string>();
-			Assert.AreEqual( OfflineResult.Compiled, Compiler( true, warnings, cache ).CompileOfflineAsync( source, Path.Combine( folder, "out.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
+			Assert.AreEqual( OfflineResult.Compiled, Compiler( true, warnings, cache ).CompileLegacyCacheAsync( source, Path.Combine( folder, "out.shader_c" ), log.Add ).GetAwaiter().GetResult(), string.Join( "\n", log ) );
 			Assert.IsTrue( warnings.Any( w => w.Contains( "warning E41201", StringComparison.Ordinal ) && w.Contains( "shared_cache_uniformity_test.shader(", StringComparison.OrdinalIgnoreCase ) ), $"the check ran: {string.Join( "\n", warnings )}" );
-			Assert.AreEqual( OfflineResult.UpToDate, Compiler( true, cache: cache ).CompileOfflineAsync( source, Path.Combine( folder, "out.shader_c" ), log.Add ).GetAwaiter().GetResult() );
+			Assert.AreEqual( OfflineResult.UpToDate, Compiler( true, cache: cache ).CompileLegacyCacheAsync( source, Path.Combine( folder, "out.shader_c" ), log.Add ).GetAwaiter().GetResult() );
 		}
 		finally
 		{
@@ -167,7 +167,7 @@ public class OfflineUniformityTests
 			File.WriteAllText( source, Module() );
 			var output = Path.Combine( folder, "out.shader_c" );
 			var log = new List<string>();
-			OfflineResult Run( bool check ) => Compiler( check ).CompileOfflineAsync( source, output, log.Add ).GetAwaiter().GetResult();
+			OfflineResult Run( bool check ) => Compiler( check ).CompileLegacyCacheAsync( source, output, log.Add ).GetAwaiter().GetResult();
 
 			Assert.AreEqual( OfflineResult.Compiled, Run( false ), string.Join( "\n", log ) );
 			Assert.AreEqual( OfflineResult.UpToDate, Run( false ), "unchecked again: its own" );

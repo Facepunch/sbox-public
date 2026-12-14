@@ -43,7 +43,7 @@ public class DrawingTests
 		foreach ( var shader in RequiredShaders )
 		{
 			var source = Path.Combine( corePath, shader );
-			Assert.IsTrue( PrecompiledShaderArchive.HasProjection( source ), $"Rebuild the offline drawing shader: {shader}" );
+			Assert.IsTrue( PrecompiledShaderArchive.IsCompiled( source ), $"Rebuild the offline drawing shader: {shader}" );
 			var target = Path.Combine( content, shader );
 			Directory.CreateDirectory( Path.GetDirectoryName( target ) );
 			File.Copy( source, target );

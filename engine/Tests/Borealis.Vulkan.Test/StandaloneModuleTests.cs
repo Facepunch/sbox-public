@@ -87,6 +87,7 @@ public class StandaloneModuleTests : GpuTest
 	public void MapPackagesMountTheirWorldStages()
 	{
 		using var backend = new BackendDevice( Device );
+		backend.Passes.UseOffline = false;
 		var shader = backend.Shaders.Load( DepthOnly );
 		var module = backend.Passes.ModuleOf( shader );
 		Assert.IsTrue( module.HasGpuDriven( StageKind.Vertex ) );

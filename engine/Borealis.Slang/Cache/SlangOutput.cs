@@ -4,8 +4,8 @@ using System.Threading;
 namespace Borealis.Slang;
 
 /// <summary>
-/// Offline Slang shader archive (<c>name.shader_c</c>). It stores compiled passes or variants by cache key and tracks
-/// compiler, source and dependency versions. The source envelope lets other engine versions recompile a shipped archive.
+/// Private compiler cache and legacy Slang archive reader. It stores compiled passes or variants by cache key and tracks
+/// compiler, source and dependency versions. Cooked runtime shaders use Borealis.ShaderRuntime instead.
 /// </summary>
 public sealed class SlangOutput
 {
@@ -72,7 +72,14 @@ public sealed class SlangOutput
 				apiLevel = r.ReadInt32();
 				var length = Checked( r, 1 );
 				var end = r.BaseStream.Position + length;
+				var sourceStart = checked((int)r.BaseStream.Position);
 				ReadSources( r );
+				if ( format >= 9 )
+				{
+					var digest = System.Security.Cryptography.SHA256.HashData( data.AsSpan( sourceStart, checked((int)r.BaseStream.Position - sourceStart) ) );
+					if ( r.ReadUInt32() != Borealis.ShaderRuntime.PrecompiledShaderArchive.SourceDigestTag
+						|| !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals( digest, r.ReadBytes( 32 ) ) ) throw new FormatException( "Embedded source integrity check failed" );
+				}
 				if ( r.BaseStream.Position > end ) throw new FormatException( "the sources run past their envelope" );
 				r.BaseStream.Position = end;
 				if ( format == Format && r.ReadInt32() == ShaderBinary.Format )

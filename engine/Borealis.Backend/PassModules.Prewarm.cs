@@ -33,6 +33,8 @@ public sealed partial class PassModules
 	/// </summary>
 	public Task Prewarm()
 	{
+		// Cooked variants are already complete; no source cache or compile workers are needed.
+		if ( UseOffline ) return Task.CompletedTask;
 		List<(string Path, StageKind Kind, Dictionary<string, int> Values)> ahead;
 		lock ( remembered )
 		{
