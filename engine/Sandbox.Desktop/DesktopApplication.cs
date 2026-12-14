@@ -2,6 +2,7 @@ using Borealis.Content;
 using Sandbox.Engine;
 using Sandbox.Internal;
 using Sandbox.Rendering;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -24,7 +25,7 @@ public class DesktopApplication : IUIContext
 
 	readonly Logger log = new( "AppSystem" );
 	readonly CancellationTokenSource cancellation = new();
-	readonly List<IDisposable> frameDisposals = new();
+	readonly ConcurrentQueue<IDisposable> frameDisposals = new();
 	readonly Stopwatch boot = new();
 	DrawingDevice device;
 	DesktopImages images;
@@ -151,8 +152,8 @@ public class DesktopApplication : IUIContext
 		DesktopServices.CreateWindowRenderer = ( window, vsync ) => new DesktopWindowRenderer( device, window, vsync );
 		DesktopServices.IsDrawing = () => device.IsDrawing;
 		DesktopServices.FrameEnd = DrainDisposals;
-		DesktopServices.DisposeAtFrameEnd = value => frameDisposals.Add( value );
-		MaterialServices.DisposeAtFrameEnd = value => frameDisposals.Add( value );
+		DesktopServices.DisposeAtFrameEnd = DisposeAtFrameEnd;
+		MaterialServices.DisposeAtFrameEnd = DisposeAtFrameEnd;
 		ResourceServices.QueueDispose = MainThread.QueueDispose;
 		DesktopServices.Capture = ( window, selected ) => Capture( window, selected as DrawingDevice ?? device );
 		uiBound = true;
@@ -234,10 +235,11 @@ public class DesktopApplication : IUIContext
 		phaseAt = now;
 		StartupProfile.Memory( name );
 	}
-	void DrainDisposals()
+	internal void DisposeAtFrameEnd( IDisposable value ) => frameDisposals.Enqueue( value );
+
+	internal void DrainDisposals()
 	{
-		foreach ( var value in frameDisposals ) value.Dispose();
-		frameDisposals.Clear();
+		while ( frameDisposals.TryDequeue( out var value ) ) value.Dispose();
 	}
 	void UnobservedTask( object sender, UnobservedTaskExceptionEventArgs args ) => log.Error( args.Exception, "Unobserved task exception" );
 	void UnhandledException( object sender, UnhandledExceptionEventArgs args ) => log.Error( args.ExceptionObject as Exception, "Unhandled exception" );
