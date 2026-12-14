@@ -9,9 +9,13 @@ namespace Sandbox;
 /// </summary>
 internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 {
-	public int BlockSize;
 	public float UnitsPerTexel;
 	public float HeightScale;
+	internal int MapResolution;
+	internal float MaxDisplacement;
+
+	bool UsesClipmapBounds => UnitsPerTexel > 0 && _material is { anonymousShader: null } material
+		&& (material.ShaderNameFromCode ?? material.ShaderName) is "shaders/terrain.shader" or "shaders/terrain_surface.shader";
 
 	// A queued normal bake, run on the render thread before we draw so every pass this frame samples fresh data
 	public void QueueBake( CommandList bake )
@@ -62,7 +66,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 
 	// What the visible meshlets were culled for, so a view's later passes - its prepass, then its opaque pass - reuse them
 	// Native records a view's passes on job threads at once, so one culls while the others wait for it
-	private (Frustum Frustum, Vector2 Camera, Transform Transform, float UnitsPerTexel, float HeightScale, int BlockSize)? _culledFor;
+	private (Frustum Frustum, Vector2 Camera, Transform Transform, float UnitsPerTexel, float HeightScale, Vector2? MapRange)? _culledFor;
 	private readonly System.Threading.Lock _cullLock = new();
 
 	private Material _material;
@@ -116,7 +120,6 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	{
 		DisposeBuffers();
 		_material = material;
-		BlockSize = blockSize;
 
 		// Two tiers: near is subdivided for displacement, far isn't. Either can be empty,
 		// and a zero-length buffer is invalid, so skip the empty ones.
@@ -148,7 +151,10 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 		var clipCamera = new Vector2( cameraLocal.x, cameraLocal.y );
 
 		// A view's passes all see the same meshlets: cull them once, not per pass
-		var key = (frustum, clipCamera, Transform, UnitsPerTexel, HeightScale, BlockSize);
+		// The vertex shader clips after displacing along the normal, which can move a vertex in X and Y.
+		float reach = MaxDisplacement;
+		Vector2? mapRange = UsesClipmapBounds && MapResolution > 0 ? new Vector2( -reach, MapResolution * UnitsPerTexel + reach ) : null;
+		var key = (frustum, clipCamera, Transform, UnitsPerTexel, HeightScale, mapRange);
 
 		lock ( _cullLock )
 		{
@@ -157,7 +163,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 				TerrainClipmapCuller.ToLocalPlanes( frustum, Transform, _cullPlanes );
 
 				foreach ( ref var tier in _tiers.AsSpan() )
-					Cull( ref tier, clipCamera );
+					tier.VisibleCount = tier.Culler.Cull( _cullPlanes, clipCamera, UnitsPerTexel, HeightScale, tier.Visible, mapRange );
 
 				_culledFor = key;
 			}
@@ -206,9 +212,7 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 
 		// Built-in terrain shaders skip vertex displacement in shadow passes. Other shaders may move vertices
 		// outside the meshlet bounds, so their shadow passes must keep the whole layout.
-		if ( shadow && Graphics.Backend is BorealisVulkanRenderBackend backend && UnitsPerTexel > 0
-			&& _material is { anonymousShader: null } material
-			&& (material.ShaderNameFromCode ?? material.ShaderName) is "shaders/terrain.shader" or "shaders/terrain_surface.shader" )
+		if ( shadow && Graphics.Backend is BorealisVulkanRenderBackend backend && UsesClipmapBounds )
 		{
 			DrawCulledShadow( backend.Device, clipCamera );
 			return;
@@ -265,7 +269,8 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	internal int CullShadow( int tier, ReadOnlySpan<Plane> planes, Vector2 clipCamera )
 	{
 		ref readonly var t = ref _tiers[tier];
-		return t.Culler.Cull( planes, clipCamera, UnitsPerTexel, HeightScale, t.ShadowVisible );
+		Vector2? mapRange = MapResolution > 0 ? new Vector2( 0, MapResolution * UnitsPerTexel ) : null;
+		return t.Culler.Cull( planes, clipCamera, UnitsPerTexel, HeightScale, t.ShadowVisible, mapRange );
 	}
 
 	/// <summary>The camera cull's meshlets of a tier, as a view's passes upload them.</summary>
@@ -295,11 +300,6 @@ internal sealed class TerrainClipmapSceneObject : SceneCustomObject
 	{
 		Graphics.Attributes.Set( "TerrainMeshlets", buffer );
 		Graphics.DrawModelInstanced( mesh, count );
-	}
-
-	private void Cull( ref Tier tier, Vector2 clipCamera )
-	{
-		tier.VisibleCount = tier.Culler.Cull( _cullPlanes, clipCamera, UnitsPerTexel, HeightScale, tier.Visible );
 	}
 
 	private void DisposeBuffers()

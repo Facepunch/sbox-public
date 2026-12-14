@@ -93,6 +93,8 @@ public partial class Terrain
 		{
 			UnitsPerTexel = UnitsPerTexel,
 			HeightScale = Storage.TerrainHeight,
+			MapResolution = HeightMap.Width,
+			MaxDisplacement = _maxDisplacement,
 		};
 
 		// How many of the finest LOD levels carry the subdivided (displaceable) mesh
@@ -167,6 +169,7 @@ public partial class Terrain
 
 	GpuBuffer<GPUTerrain> TerrainBuffer;
 	GpuBuffer<GPUTerrainMaterial> MaterialsBuffer;
+	float _maxDisplacement;
 
 	/// <summary>
 	/// Upload the Terrain buffer, this should be called when some base settings change.
@@ -274,10 +277,12 @@ public partial class Terrain
 			return;
 
 		var gpuMaterials = new GPUTerrainMaterial[64];
+		_maxDisplacement = 0;
 
 		for ( int i = 0; i < 64; i++ )
 		{
 			var layer = Storage.Materials.ElementAtOrDefault( i );
+			_maxDisplacement = MathF.Max( _maxDisplacement, MathF.Abs( layer?.DisplacementScale ?? 0 ) );
 
 			gpuMaterials[i] = new GPUTerrainMaterial
 			{
@@ -293,6 +298,7 @@ public partial class Terrain
 		}
 
 		MaterialsBuffer.SetData( gpuMaterials );
+		_so.MaxDisplacement = _maxDisplacement;
 
 		// If we have no textures, push a grid texture (SUCKS)
 		_so.Attributes.SetCombo( "D_GRID", Storage.Materials.Count == 0 );

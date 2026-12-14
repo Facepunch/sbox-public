@@ -118,8 +118,9 @@ internal sealed class TerrainClipmapCuller
 	/// <summary>
 	/// Write the meshlets whose bounds touch every plane's front side to <paramref name="visible"/>, returning how many.
 	/// The bounds match the vertex shader's placement: each ring snaps to twice its cell size around the camera.
+	/// <paramref name="mapRange"/> gives local XY limits including displacement, or null for shaders without edge clipping.
 	/// </summary>
-	public int Cull( ReadOnlySpan<Plane> planes, Vector2 cameraLocal, float unitsPerTexel, float heightScale, Span<Meshlet> visible )
+	public int Cull( ReadOnlySpan<Plane> planes, Vector2 cameraLocal, float unitsPerTexel, float heightScale, Span<Meshlet> visible, Vector2? mapRange = null )
 	{
 		int count = 0;
 		var heightRange = new Vector2( MathF.Min( 0, heightScale ), MathF.Max( 0, heightScale ) );
@@ -132,7 +133,7 @@ internal sealed class TerrainClipmapCuller
 			float increment = vertexStep * 2.0f;
 			var center = cameraLocal.SnapToGrid( increment );
 
-			var containment = Test( planes, ring, center, vertexStep, increment, heightRange );
+			var containment = Test( planes, ring, center, vertexStep, increment, heightRange, mapRange );
 			if ( containment == Containment.Outside ) continue;
 
 			if ( containment == Containment.Inside )
@@ -146,7 +147,7 @@ internal sealed class TerrainClipmapCuller
 			{
 				ref readonly var group = ref _groups[g];
 
-				containment = Test( planes, group, center, vertexStep, increment, heightRange );
+				containment = Test( planes, group, center, vertexStep, increment, heightRange, mapRange );
 				if ( containment == Containment.Outside ) continue;
 
 				var meshlets = Meshlets.AsSpan( group.Start, group.Count );
@@ -162,7 +163,7 @@ internal sealed class TerrainClipmapCuller
 				{
 					var block = new Range { CellMin = m.BlockOffset, CellMax = m.BlockOffset + new Vector2( _blockSize, _blockSize ) };
 
-					if ( Test( planes, block, center, vertexStep, increment, heightRange ) != Containment.Outside )
+					if ( Test( planes, block, center, vertexStep, increment, heightRange, mapRange ) != Containment.Outside )
 						visible[count++] = m;
 				}
 			}
@@ -171,7 +172,7 @@ internal sealed class TerrainClipmapCuller
 		return count;
 	}
 
-	private static Containment Test( ReadOnlySpan<Plane> planes, in Range range, Vector2 center, float vertexStep, float increment, Vector2 heightRange )
+	private static Containment Test( ReadOnlySpan<Plane> planes, in Range range, Vector2 center, float vertexStep, float increment, Vector2 heightRange, Vector2? mapRange )
 	{
 		// Grow by one snap increment so sub-cell rounding and vertex displacement never cull an on-screen block
 		var mins = new Vector3(
@@ -185,6 +186,17 @@ internal sealed class TerrainClipmapCuller
 			heightRange.y + increment );
 
 		var containment = Containment.Inside;
+
+		// The shader clips at the four heightmap edges. A group straddling one still needs per-block tests,
+		// even when the entire group fits inside the view.
+		if ( mapRange is { } map )
+		{
+			if ( maxs.x < map.x || maxs.y < map.x || mins.x > map.y || mins.y > map.y )
+				return Containment.Outside;
+
+			if ( mins.x < map.x || mins.y < map.x || maxs.x > map.y || maxs.y > map.y )
+				containment = Containment.Partial;
+		}
 
 		foreach ( ref readonly var p in planes )
 		{

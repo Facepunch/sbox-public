@@ -217,13 +217,37 @@
         CompactTerrainMaterial mat01 = CompactTerrainMaterial::Decode( controlBits.z );
         CompactTerrainMaterial mat11 = CompactTerrainMaterial::Decode( controlBits.w );
 
-        if ( controlBits.x == controlBits.y && controlBits.x == controlBits.z && controlBits.x == controlBits.w )
-        {
+        uint changes = ( controlBits.x ^ controlBits.y ) | ( controlBits.x ^ controlBits.z ) | ( controlBits.x ^ controlBits.w );
+        if ( changes == 0 )
             return Terrain_SplatCompact( localPos, localDdx, localDdy, mat00 );
-        }
 
         if ( Terrain::Get().HeightBlending )
         {
+            // Same ordered layer pair (bits 0..9): sample it once. Height blending is nonlinear, so
+            // interpolate the four height-adjusted weights, not the painted values.
+            if ( ( changes & 0x3ffu ) == 0 )
+            {
+                float2 uv = localPos / TERRAIN_SPLAT_TILE_UNITS;
+                float2 dx = localDdx / TERRAIN_SPLAT_TILE_UNITS;
+                float2 dy = localDdy / TERRAIN_SPLAT_TILE_UNITS;
+                float h0, h1;
+                Material base = Terrain_SampleLayer( g_TerrainMaterials[mat00.BaseTextureId], uv, dx, dy, h0 );
+                Material overlay = Terrain_SampleLayer( g_TerrainMaterials[mat00.OverlayTextureId], uv, dx, dy, h1 );
+                float s = Terrain::Get().HeightBlendSharpness;
+                float blend = dot( quadWeights, float4(
+                    Terrain_HeightBlendWeight( mat00.GetNormalizedBlend(), h0, h1, s ),
+                    Terrain_HeightBlendWeight( mat10.GetNormalizedBlend(), h0, h1, s ),
+                    Terrain_HeightBlendWeight( mat01.GetNormalizedBlend(), h0, h1, s ),
+                    Terrain_HeightBlendWeight( mat11.GetNormalizedBlend(), h0, h1, s ) ) );
+
+                base.Albedo = lerp( base.Albedo, overlay.Albedo, blend );
+                base.Normal = lerp( base.Normal, overlay.Normal, blend );
+                base.Roughness = lerp( base.Roughness, overlay.Roughness, blend );
+                base.AmbientOcclusion = lerp( base.AmbientOcclusion, overlay.AmbientOcclusion, blend );
+                base.Metalness = lerp( base.Metalness, overlay.Metalness, blend );
+                return base;
+            }
+
             // A corner whose texel matches an earlier one's is blended once, with the weights summed; one corner at a
             // time, so only the running blend stays live
             float4 cornerWeights = quadWeights;
