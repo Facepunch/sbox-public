@@ -577,9 +577,19 @@
     {
         if ( string.IsNullOrWhiteSpace( description ) ) return null;
 
-        var firstLine = description.TrimStart().Split( '\n', 2 )[0];
-        var text = System.Text.RegularExpressions.Regex.Replace( firstLine, @"\[/?[\w*]+(?:=[^\]]*)?\]", "" ).Trim();
-        return text.Length > 200 ? text[..200].TrimEnd() + "…" : text;
+        // An image's address sits between its tags, so it goes with them
+        var options = System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline;
+        description = System.Text.RegularExpressions.Regex.Replace( description, @"\[img[^\]]*\].*?\[/img\]", "", options );
+
+        foreach ( var line in description.Split( '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries ) )
+        {
+            var text = System.Text.RegularExpressions.Regex.Replace( line, @"\[/?[\w*]+(?:=[^\]]*)?\]", "" ).Trim();
+            if ( text.Length == 0 ) continue;
+
+            return text.Length > 200 ? text[..200].TrimEnd() + "…" : text;
+        }
+
+        return null;
     }
 
     async Task LoadStats( GamePageLoad current, string ident )
