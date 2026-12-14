@@ -30,6 +30,8 @@ public partial class RootPanel : Panel
 	/// </summary>
 	internal bool ImmediateWheelScroll { get; set; }
 
+	internal bool PreciseWheel { get; set; }
+
 	/// <summary>
 	/// The scale of this panel and its children.
 	/// </summary>

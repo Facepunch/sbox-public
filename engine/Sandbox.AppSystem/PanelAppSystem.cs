@@ -34,6 +34,8 @@ public class PanelAppSystem : AppSystem
 		base.Init();
 		Phase( "Interop" );
 
+		if ( OperatingSystem.IsMacOS() ) NativeEngine.Sdl.SetHint( "SDL_MAC_SCROLL_MOMENTUM", "1" );
+
 		InitManagedMinimal();
 		Phase( "Managed init" );
 

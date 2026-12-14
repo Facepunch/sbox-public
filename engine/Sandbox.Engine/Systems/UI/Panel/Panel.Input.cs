@@ -328,9 +328,10 @@ public partial class Panel
 			if ( HasScrollY ) velocityAdd.y = value.y * 20;
 		}
 
-		if ( velocityAdd != Vector2.Zero && FindRootPanel() is { ImmediateWheelScroll: true } )
+		if ( velocityAdd != Vector2.Zero && FindRootPanel() is { } root && (root.ImmediateWheelScroll || root.PreciseWheel) )
 		{
-			ScrollTo( ScrollOffset + velocityAdd / 20 * ImmediateWheelStep * ScaleToScreen );
+			var step = root.PreciseWheel ? PreciseWheelStep : ImmediateWheelStep;
+			ScrollTo( ScrollOffset + velocityAdd / 20 * step * ScaleToScreen );
 			return remaining != value;
 		}
 
@@ -345,6 +346,7 @@ public partial class Panel
 	}
 
 	const float ImmediateWheelStep = 54;
+	const float PreciseWheelStep = 10;
 
 	bool ConsumeWheelAxis( float direction, bool horizontal )
 	{

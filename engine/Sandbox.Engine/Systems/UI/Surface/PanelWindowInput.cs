@@ -94,10 +94,11 @@ internal static partial class PanelWindowInput
 		}
 	}
 
-	internal static void OnMouseWheel( IntPtr window, float x, float y, KeyboardModifiers modifiers )
+	internal static void OnMouseWheel( IntPtr window, float x, float y, KeyboardModifiers modifiers, bool precise )
 	{
 		if ( Target( window ) is not { } target ) return;
 
+		target.Surface.Root.PreciseWheel = precise;
 		target.Surface.SetMouseWheel( new Vector2( x, y ), modifiers );
 	}
 
