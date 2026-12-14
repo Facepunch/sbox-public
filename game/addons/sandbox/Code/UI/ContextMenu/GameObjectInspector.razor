@@ -112,7 +112,7 @@
     /// </summary>
     public override void Tick()
     {
-        var selection = Scene?.Get<SpawnMenuHost>()?.SelectedObjects ?? [];
+        var selection = this.Scene?.Get<SpawnMenuHost>()?.SelectedObjects ?? [];
         if ( Target.SequenceEqual( selection ) ) return;
 
         Target.Clear();

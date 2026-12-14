@@ -53,6 +53,7 @@
 		<ProjectReference Include="../Sandbox.Compiling/Sandbox.Compiling.csproj" />
 		<ProjectReference Include="../Sandbox.Filesystem/Sandbox.Filesystem.csproj" />
 		<ProjectReference Include="../Sandbox.Graphics/Sandbox.Graphics.csproj" />
+		<ProjectReference Include="../Sandbox.UI/Sandbox.UI.csproj" />
 		<ProjectReference Include="../Sandbox.Hotload/Sandbox.Hotload.csproj" />
 		<ProjectReference Include="../Sandbox.Layout/Sandbox.Layout.csproj" />
 		<ProjectReference Include="../Sandbox.Navigation/Sandbox.Navigation.csproj" />

@@ -1,4 +1,4 @@
-﻿using Facepunch.ActionGraphs;
+using Facepunch.ActionGraphs;
 using Sandbox.Internal;
 using Sandbox.Utility;
 using System.Reflection;
@@ -7,7 +7,7 @@ using System.Threading;
 
 namespace Sandbox.Engine;
 
-internal partial class GlobalContext
+internal partial class GlobalContext : Sandbox.UI.IUIContext
 {
 	/// <summary>
 	/// Sandbox.GameInstance or Sandbox.Menu
@@ -89,6 +89,7 @@ internal partial class GlobalContext
 	{
 		get
 		{
+			if ( Application.IsStandalonePanelBuild ) throw new NotSupportedException( "Standalone panel builds do not support scene scripting." );
 			_ = TypeLibrary;
 			return scripting ??= new ScriptSystem( this );
 		}
@@ -96,6 +97,7 @@ internal partial class GlobalContext
 
 	private void DisposeScripting()
 	{
+		if ( Application.IsStandalonePanelBuild ) return;
 		scripting?.Dispose();
 		scripting = null;
 	}

@@ -166,7 +166,7 @@ public sealed class HudCanvas : Panel, IPanelDraw
 		_paintCommands.Blit( _glowMaterial );
 	}
 
-	void IPanelDraw.Draw( CommandList commands )
+	void IPanelDraw.Draw( PaintCommandList commands )
 	{
 		if ( !Layer.IsValid() || _regions.Count == 0 || _target is null || _glowB is null ) return;
 
@@ -185,7 +185,7 @@ public sealed class HudCanvas : Panel, IPanelDraw
 		attributes.SetCombo( "D_BLENDMODE", BlendMode.Normal );
 
 		// The glow is added onto what's behind the HUD
-		attributes.GrabFrameTexture( "FrameBufferCopyTexture", Graphics.DownsampleMethod.None );
+		attributes.GrabFrameTexture( "FrameBufferCopyTexture", PaintMipmapFilter.None );
 
 		foreach ( var region in _regions )
 			commands.DrawQuad( region, _material, Color.White );

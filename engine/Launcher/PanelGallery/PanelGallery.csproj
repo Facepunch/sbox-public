@@ -79,4 +79,7 @@
 	<ItemGroup>
 		<ProjectReference Include="..\..\Sandbox.Graphics\Sandbox.Graphics.csproj" Private="false" />
 	</ItemGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\..\Sandbox.UI\Sandbox.UI.csproj" Private="false" />
+	</ItemGroup>
 </Project>
