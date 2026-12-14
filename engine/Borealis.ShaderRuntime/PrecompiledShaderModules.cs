@@ -35,7 +35,12 @@ public sealed class PrecompiledShaderModules : IShaderModules
 			var info = new FileInfo( path );
 			if ( files.TryGetValue( path, out var previous ) && previous.Length == info.Length && previous.Modified == info.LastWriteTimeUtc ) return previous.Shader;
 			var archive = PrecompiledShaderArchive.Load( path, out var identity );
-			if ( archive.Surface is not null ) return null;
+			if ( archive.Surface is not null )
+			{
+				PrecompiledSurfaceShaders.Store( path, info, archive.Surface );
+				files[path] = (info.Length, info.LastWriteTimeUtc, null);
+				return null;
+			}
 			var shader = ShaderFile.FromModule( path, archive.Modes, archive.Features,
 				archive.Programs.Where( p => p.Type is not (ShaderProgramType.Task or ShaderProgramType.Mesh) ).Select( p => (p.Type, p.StaticCombos, p.DynamicCombos) ), () => archive.BoolAttributes );
 			loaded.Add( shader, new LoadedShader( archive, identity ) );

@@ -21,9 +21,16 @@ public static class PrecompiledSurfaceShaders
 			if ( shaders.TryGetValue( path, out var known ) && known.Length == info.Length && known.Written == info.LastWriteTimeUtc ) return known.Shader;
 		}
 		var shader = PrecompiledShaderArchive.Load( path ).Surface;
+		Store( path, info, shader );
+		return shader;
+	}
+
+	// Pass discovery can encounter a surface too. Retain that already validated record so
+	// surface loading doesn't read and hash the same archive again.
+	internal static void Store( string path, FileInfo info, CompiledShader shader )
+	{
 		if ( shader is { Material: not null, Metadata: null } ) throw new InvalidDataException( $"{path}: cooked material metadata is missing. Rebuild its shader_c." );
 		lock ( shaders ) shaders[path] = (info.Length, info.LastWriteTimeUtc, shader);
-		return shader;
 	}
 
 	/// <summary>Whether a surface record has already been loaded and remains current.</summary>

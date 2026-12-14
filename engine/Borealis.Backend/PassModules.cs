@@ -298,7 +298,17 @@ public sealed partial class PassModules : IShaderModules
 			{
 				var folder = Path.Combine( core, "shaders" );
 				if ( Directory.Exists( folder ) ) foreach ( var file in Directory.EnumerateFiles( folder, "*.shader_c", SearchOption.AllDirectories ) )
-					if ( PrecompiledShaderArchive.IsCompiled( file ) ) DescribePrecompiled( file );
+				{
+					try
+					{
+						// Warm compatible records only. Outdated shaders recover on demand, not during startup.
+						if ( PrecompiledShaderArchive.IsCompiled( file ) ) Precompiled.Describe( file );
+					}
+					catch ( Exception error ) when ( error is IOException or InvalidDataException or ShaderVersionException or UnauthorizedAccessException )
+					{
+						Info?.Invoke( $"Skipping shader warmup for '{file}': {error.Message}" );
+					}
+				}
 				return;
 			}
 			foreach ( var file in WarmSources( core ) )
