@@ -56,6 +56,12 @@ native class CAudioMixer
 	inline bool TrySample( float pitch, CAudioMixDeviceBuffers buffers, bool mixSamples, cref out int samplePosition )
 	{
 		*__samplePosition = 0;
+		if ( !mixSamples && self->TryAdvanceSilent( pitch ) )
+		{
+			*__samplePosition = self->GetSamplePosition();
+			return true;
+		}
+
 		if ( self->IsReadyToMix() && self->ShouldContinueMixing() )
 		{
 			auto *source = self->GetSource();
