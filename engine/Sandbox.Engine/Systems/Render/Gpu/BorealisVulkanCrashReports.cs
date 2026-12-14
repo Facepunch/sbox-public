@@ -75,6 +75,7 @@ internal sealed class BorealisVulkanCrashReports : Borealis.Vulkan.ICrashReporte
 	// A process without the native engine (a test's) has no crash reporter to call
 	static void Native( Action call )
 	{
+		if ( Application.IsManagedOnly ) return;
 		try { call(); }
 		catch ( Exception ) { }
 	}

@@ -97,7 +97,7 @@ internal static class Image
 			int height = bm.Height();
 			int numMips = (int)Math.Log2( Math.Min( width, height ) ) + 1;
 			var format = ImageFormat.RGBA8888;
-			var dataSize = ImageLoader.GetMemRequired( width, height, 1, 1, format );
+			var dataSize = TextureDataSize.GetBytes( width, height, 1, 1, format );
 			var data = new byte[dataSize];
 
 			fixed ( byte* pData = data )
@@ -154,7 +154,7 @@ internal static class Image
 			var extension = System.IO.Path.GetExtension( filename );
 			if ( extension is ".exr" or ".pfm" )
 			{
-				using var bitmap = Bitmap.CreateFromHdrBytes( filesystem.ReadAllBytes( filename ), extension );
+				using var bitmap = EngineBitmapExtensions.CreateFromHdrBytes( filesystem.ReadAllBytes( filename ), extension );
 				return bitmap?.ToTexture();
 			}
 

@@ -8,7 +8,7 @@ namespace Sandbox;
 /// <summary>
 /// Draws window frames into an engine render target and copies the result into the swap-chain image for presentation.
 /// </summary>
-internal sealed partial class BorealisVulkanWindow : IDisposable
+internal sealed partial class BorealisVulkanWindow : IDisposable, IDesktopWindowRenderer
 {
 	readonly BorealisVulkanRenderBackend backend;
 	Texture target;

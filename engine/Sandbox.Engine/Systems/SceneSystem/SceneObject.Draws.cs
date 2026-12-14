@@ -110,7 +110,7 @@ public partial class SceneObject
 					native.GetSceneObjectBounds( m, s, out var mins, out var maxs );
 					instances.Add( (mask, new BBox( mins, maxs )) );
 					for ( int d = 0; d < native.GetNumDrawCalls( m, s ); d++ )
-						draws.Add( new Draw( m, index++, s, d, mask, Material.FromNative( native.GetMaterial( m, s, d ) ) ) );
+						draws.Add( new Draw( m, index++, s, d, mask, EngineMaterialLoader.FromNative( native.GetMaterial( m, s, d ) ) ) );
 				}
 
 				native.GetMeshInfo( m, out _, out _, out _, out _, out var meshTranslucency, out _, out _ );
@@ -123,7 +123,7 @@ public partial class SceneObject
 			for ( int g = 0; g < groups.Length; g++ )
 			{
 				groups[g] = new Material[native.GetNumMaterialsInGroup( g )];
-				for ( int i = 0; i < groups[g].Length; i++ ) groups[g][i] = Material.FromNative( native.GetMaterialInGroup( g, i ) );
+				for ( int i = 0; i < groups[g].Length; i++ ) groups[g][i] = EngineMaterialLoader.FromNative( native.GetMaterialInGroup( g, i ) );
 			}
 
 			var defaults = new Dictionary<string, int>( StringComparer.OrdinalIgnoreCase );

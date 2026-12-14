@@ -319,7 +319,7 @@ internal static class Bootstrap
 		{
 			using var timing = ProfileScope.Open( "Bootstrap.Init" );
 
-			Material.Preload();
+			EngineMaterialServices.Preload();
 			GameWindow.Current?.UpdateStartupProgress( 0.24f, "Starting the engine" );
 
 			if ( IToolsDll.Current is { } tools )
@@ -346,6 +346,8 @@ internal static class Bootstrap
 			using ( ProfileScope.Open( "ReflectionUtility.RunAllStaticConstructors" ) )
 			{
 				ReflectionUtility.RunAllStaticConstructors( "Sandbox.System" );
+				ReflectionUtility.RunAllStaticConstructors( "Sandbox.Graphics" );
+				ReflectionUtility.RunAllStaticConstructors( "Sandbox.UI" );
 				ReflectionUtility.RunAllStaticConstructors( "Sandbox.Engine" );
 			}
 
@@ -591,5 +593,6 @@ internal static class Bootstrap
 	static void InitEngineConVars()
 	{
 		ConVarSystem.AddAssembly( typeof( Bootstrap ).Assembly, "engine" );
+		ConVarSystem.AddAssembly( typeof( UI.Panel ).Assembly, "engine" );
 	}
 }

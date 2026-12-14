@@ -146,7 +146,7 @@ public partial class SceneObject : IHandle
 		{
 			// What a renderer copied stops matching anything (Borealis shares sets of equal values between objects)
 			_attributes.ManagedValues?.Clear();
-			if ( !_attributes.IsManaged ) _attributes.Set( default );
+			if ( !_attributes.IsManaged ) _attributes.SetBacking( null );
 			_attributes = null;
 		}
 

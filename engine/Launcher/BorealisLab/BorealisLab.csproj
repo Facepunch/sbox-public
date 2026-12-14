@@ -46,6 +46,7 @@
 		<ProjectReference Include="..\..\Borealis.Backend\Borealis.Backend.csproj" Private="false" />
 		<ProjectReference Include="..\..\Borealis.Drawing\Borealis.Drawing.csproj" Private="false" />
 		<ProjectReference Include="..\..\Borealis.Slang\Borealis.Slang.csproj" Private="false" />
+		<ProjectReference Include="..\..\Sandbox.Graphics\Sandbox.Graphics.csproj" Private="false" />
 		<ProjectReference Include="..\..\Sandbox.System\Sandbox.System.csproj" Private="false" />
 		<ProjectReference Include="..\..\Sandbox.Reflection\Sandbox.Reflection.csproj" Private="false" />
 	</ItemGroup>

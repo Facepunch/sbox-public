@@ -37,8 +37,18 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo( typeof( BaseFileSystem ) )]
 [assembly: TypeForwardedTo( typeof( FileWatch ) )]
 
-
+// Drawing primitives belong below the UI and scene tiers.
+[assembly: TypeForwardedTo( typeof( BlendMode ) )]
+[assembly: TypeForwardedTo( typeof( ImageFormat ) )]
+[assembly: TypeForwardedTo( typeof( Bitmap ) )]
+[assembly: TypeForwardedTo( typeof( Resource ) )]
 [assembly: TypeForwardedTo( typeof( IJsonConvert ) )]
+[assembly: TypeForwardedTo( typeof( ResourceId ) )]
+[assembly: TypeForwardedTo( typeof( ResourceLoadContext ) )]
+[assembly: TypeForwardedTo( typeof( ResourcePublishContext ) )]
+[assembly: TypeForwardedTo( typeof( Sandbox.Resources.EmbeddedResource ) )]
+
+
 [assembly: TypeForwardedTo( typeof( AutoGenerateAttribute ) )]
 [assembly: TypeForwardedTo( typeof( FGDTypeAttribute ) )]
 [assembly: TypeForwardedTo( typeof( ResourceTypeAttribute ) )]
@@ -48,6 +58,28 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo( typeof( FilePathAttribute ) )]
 [assembly: TypeForwardedTo( typeof( TextureImagePathAttribute ) )]
 [assembly: TypeForwardedTo( typeof( MapAssetPathAttribute ) )]
+[assembly: TypeForwardedTo( typeof( Texture ) )]
+[assembly: TypeForwardedTo( typeof( TextureFlags ) )]
+[assembly: TypeForwardedTo( typeof( TextureBuilder ) )]
+[assembly: TypeForwardedTo( typeof( Texture2DBuilder ) )]
+[assembly: TypeForwardedTo( typeof( Texture3DBuilder ) )]
+[assembly: TypeForwardedTo( typeof( TextureCubeBuilder ) )]
+[assembly: TypeForwardedTo( typeof( TextureArrayBuilder ) )]
+[assembly: TypeForwardedTo( typeof( MultisampleAmount ) )]
+
+[assembly: TypeForwardedTo( typeof( GpuBuffer ) )]
+[assembly: TypeForwardedTo( typeof( GpuBuffer<> ) )]
+[assembly: TypeForwardedTo( typeof( Sandbox.Rendering.SamplerState ) )]
+[assembly: TypeForwardedTo( typeof( Sandbox.Rendering.FilterMode ) )]
+[assembly: TypeForwardedTo( typeof( Sandbox.Rendering.TextureAddressMode ) )]
+
+[assembly: TypeForwardedTo( typeof( RenderAttributes ) )]
+
+[assembly: TypeForwardedTo( typeof( Shader ) )]
+[assembly: TypeForwardedTo( typeof( ShaderCompileException ) )]
+
+[assembly: TypeForwardedTo( typeof( Material ) )]
+
 [assembly: TypeForwardedTo( typeof( Sandbox.Diagnostics.ProfileScope ) )]
 [assembly: TypeForwardedTo( typeof( TaskSource ) )]
 [assembly: TypeForwardedTo( typeof( GameTask ) )]
@@ -57,4 +89,6 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo( typeof( ITagSet ) )]
 [assembly: TypeForwardedTo( typeof( MouseButtons ) )]
 [assembly: TypeForwardedTo( typeof( KeyboardModifiers ) )]
+
+[assembly: TypeForwardedTo( typeof( ComputeShader ) )]
 [assembly: TypeForwardedTo( typeof( Sandbox.Diagnostics.Performance ) )]

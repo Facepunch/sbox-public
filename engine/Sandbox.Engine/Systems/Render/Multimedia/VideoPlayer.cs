@@ -6,7 +6,7 @@ namespace Sandbox;
 /// <summary>
 /// Enables video playback and access to the video texture and audio.
 /// </summary>
-public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
+public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle, ITexturePresentation
 {
 	internal CVideoPlayer native;
 
@@ -111,6 +111,8 @@ public sealed partial class VideoPlayer : IDisposable, IWeakInteropHandle
 	ulong _lastPresentedFrame;
 	bool _tracksPresentation;
 	internal int LastPresented => _tracksPresentation ? (int)Math.Min( Application.FrameCount - _lastPresentedFrame, 1000UL ) : Texture?.LastUsed ?? 0;
+
+	void ITexturePresentation.TrackPresentation( bool presented ) => TrackPresentation( presented );
 
 	internal void TrackPresentation( bool presented )
 	{

@@ -153,10 +153,10 @@ internal sealed class SceneAggregateObject : SceneObject
 
 		// Every fragment is drawn with the same material, so the model can only carry the one
 		// (each read is a handle of its own: compared as the materials they name)
-		var material = Material.FromNative( native.GetMaterial( 0, 0, 0 ) );
+		var material = EngineMaterialLoader.FromNative( native.GetMaterial( 0, 0, 0 ) );
 		for ( int i = 1; i < draws; i++ )
 		{
-			if ( Material.FromNative( native.GetMaterial( 0, 0, i ) ) != material )
+			if ( EngineMaterialLoader.FromNative( native.GetMaterial( 0, 0, i ) ) != material )
 				throw new ArgumentException( $"Couldn't build an aggregate from {model.ResourcePath} - draw call {i} uses a different material to the rest", nameof( model ) );
 		}
 

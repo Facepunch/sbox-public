@@ -35,7 +35,7 @@ public static partial class Graphics
 	/// without, none (<see cref="HeadlessRenderBackend"/>: buffers keep their bytes and textures read back from their files).
 	/// Source 2's render device is always the empty one, which only describes resources.
 	/// </summary>
-	internal static void Initialize( bool draw )
+	internal static void Initialize( bool draw, bool scenes = true )
 	{
 		using var timing = ProfileScope.Open( "Graphics.Initialize" );
 
@@ -65,6 +65,8 @@ public static partial class Graphics
 			var pipelineCache = Sandbox.Utility.CommandLine.HasSwitch( "-borealisvulkan-nopipelinecache" ) ? null : System.IO.Path.Combine( EngineFileSystem.Root.GetFullPath( "/" ), ".source2", "borealispipelines" );
 			if ( pipelineCache is not null && Sandbox.Utility.CommandLine.GetSwitch( "-project", "" ).TrimQuoted() is { Length: > 0 } project )
 				pipelineCache = System.IO.Path.Combine( pipelineCache, $"{System.IO.Path.GetFileNameWithoutExtension( project )}-{System.IO.Path.GetFullPath( project ).ToLowerInvariant().FastHash():x8}" );
+			else if ( pipelineCache is not null && !scenes )
+				pipelineCache = System.IO.Path.Combine( pipelineCache, "panels" );
 
 			// Slang surfaces compile on workers while their materials draw as their .shader, and the engine's start warming at
 			// once, unless -wait-for-shaders (draws wait for each, as tests and captures do)
@@ -98,14 +100,17 @@ public static partial class Graphics
 				// Frames are watched from the first, the menu's: what's made ahead from here on yields to them until a load says
 				// otherwise (the host sets it each frame)
 				b.Device.BuildersYield = true;
-				b.Services.Surfaces.Warm();
-				b.Services.Passes.Warm();
+				if ( !Application.IsStandalonePanelBuild && scenes )
+				{
+					b.Services.Surfaces.Warm();
+					b.Services.Passes.Warm();
 
-				// The pass module stages the last runs' draws asked for, read ahead (or compiled, after an update) on workers
-				b.Services.Passes.Prewarm();
+					// Scene history includes shaders a panel app never draws. Keep that work out of its startup.
+					b.Services.Passes.Prewarm();
+				}
 
 				// The pipelines the menu's first frame draws with, made ahead on the builders
-				b.Services.QueueStartupPipelines();
+				b.Services.QueueStartupPipelines( uiOnly: !scenes );
 			} );
 			RenderBackend.SetDefault( _borealisVulkan );
 			var adapter = _borealisVulkan.Device.Adapter;
@@ -116,7 +121,7 @@ public static partial class Graphics
 			Log.Info( $"Rendering on Borealis.Vulkan ({_borealisVulkan.Device.Adapter.Name}){(gpuAssisted ? ", GPU-assisted validation on" : validation ? ", validation on" : "")}; memory: {_borealisVulkan.Device.DescribeMemory()}" );
 		}
 
-		if ( IsAvailable )
+		if ( !Application.IsStandalonePanelBuild && IsAvailable && scenes )
 			Cmaa2Renderer.Initialize();
 	}
 
@@ -136,7 +141,7 @@ public static partial class Graphics
 	}
 
 	/// <summary>The compiled content the process's Borealis.Vulkan device reads, or null without one.</summary>
-	internal static Borealis.Source2.ContentFiles BorealisVulkanContent => _borealisVulkan?.Services.Content;
+	internal static Borealis.Content.ContentFiles BorealisVulkanContent => _borealisVulkan?.Services.Content;
 
 	internal static Borealis.Vulkan.Device BorealisVulkanDevice => _borealisVulkan?.Device;
 

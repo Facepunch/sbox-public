@@ -85,7 +85,7 @@ partial class Model
 						UvDensity = uvDensity,
 						InstanceCount = instanceCount,
 						AlphaBlended = alphaBlendedInt != 0,
-						Material = Material.FromNative( native.GetDrawCallMaterial( i, d ) ),
+						Material = EngineMaterialLoader.FromNative( native.GetDrawCallMaterial( i, d ) ),
 						StartIndex = startIndex,
 						BaseVertex = baseVertex
 					};

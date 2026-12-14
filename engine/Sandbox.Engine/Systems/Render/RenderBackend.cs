@@ -10,7 +10,7 @@ namespace Sandbox;
 /// uploads and readbacks go to <see cref="Default"/>: Borealis.Vulkan's (<c>BorealisVulkanRenderBackend</c>), or none
 /// (<see cref="HeadlessRenderBackend"/>). Callers validate their arguments before they get here, so a backend only lowers the call.
 /// </summary>
-internal abstract class RenderBackend
+internal abstract class RenderBackend : IBufferDevice
 {
 	/// <summary>
 	/// The process's device: a Borealis.Vulkan device's (<see cref="Graphics.Initialize"/>), or none in a process that doesn't draw
@@ -99,7 +99,7 @@ internal abstract class RenderBackend
 	/// </summary>
 	public virtual bool ReadPixels3D( Texture texture, (int X, int Y, int Z, int Width, int Height, int Depth) source, int mip, (int Width, int Height) destination, IntPtr data, ImageFormat format )
 	{
-		var sliceBytes = (long)NativeEngine.ImageLoader.GetMemRequired( destination.Width, destination.Height, 1, 1, format );
+		var sliceBytes = (long)TextureDataSize.GetBytes( destination.Width, destination.Height, 1, 1, format );
 		if ( sliceBytes <= 0 ) return false;
 
 		for ( int z = 0; z < source.Depth; z++ )
@@ -119,7 +119,7 @@ internal abstract class RenderBackend
 		if ( source.x < 0 || source.y < 0 || source.x + source.w > width || source.y + source.h > height ) return false;
 
 		// A block-compressed destination has no size per texel, the row copy below would run past the caller's buffer
-		if ( ImageLoader.GetMemRequired( 4, 4, 1, 1, format ) != 16 * pixel ) return false;
+		if ( TextureDataSize.GetBytes( 4, 4, 1, 1, format ) != 16 * pixel ) return false;
 
 		int decodedWidth = compressed ? (width + 3) & ~3 : width;
 		byte[] converted = null, decoded = null;
@@ -453,7 +453,7 @@ internal abstract class RenderBackend
 	public abstract void SetBufferData( GpuBuffer buffer, IntPtr data, int size, int offset );
 
 	/// <summary>Read bytes from a buffer once the GPU has written them.</summary>
-	public abstract void ReadBufferAsync( GpuBuffer buffer, AsyncGPUReadback.BufferReadDelegate callback, int offset, int size );
+	public abstract void ReadBufferAsync( GpuBuffer buffer, BufferReadCallback callback, int offset, int size );
 
 	/// <summary>Copy bytes from one buffer to another.</summary>
 	public abstract void CopyBuffer( GpuBuffer source, GpuBuffer destination, uint sourceOffset, uint destinationOffset, uint size );

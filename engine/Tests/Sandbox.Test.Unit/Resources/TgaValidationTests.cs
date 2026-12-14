@@ -43,4 +43,47 @@ public class TgaValidationTests
 		using var bitmap = Bitmap.CreateFromTgaBytes( Tga( 10, 128, 128, 32, [0x7f, 1, 2, 3, 4] ) );
 		Assert.IsNull( bitmap );
 	}
+
+	[TestMethod]
+	[DataRow( 0 )]
+	[DataRow( 0x10 )]
+	[DataRow( 0x20 )]
+	[DataRow( 0x30 )]
+	public void TrueColorPixelsRespectBothOriginBits( int origin )
+	{
+		var bytes = Tga( 2, 2, 2, 32, [0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255] );
+		bytes[17] = (byte)(origin | 8);
+		using var bitmap = Bitmap.CreateFromTgaBytes( bytes );
+		var pixels = bitmap.GetPixels();
+		Color[] stored = [Color.Red, Color.Green, Color.Blue, Color.White];
+		for ( int i = 0; i < 4; i++ )
+		{
+			int x = (origin & 0x10) != 0 ? 1 - i % 2 : i % 2;
+			int y = (origin & 0x20) != 0 ? i / 2 : 1 - i / 2;
+			Assert.AreEqual( stored[i], pixels[y * 2 + x] );
+		}
+	}
+
+	[TestMethod]
+	public void RleCombinesRepeatedAndRawPackets()
+	{
+		using var bitmap = Bitmap.CreateFromTgaBytes( Tga( 10, 4, 1, 24, [0x81, 0, 0, 255, 0x01, 0, 255, 0, 255, 0, 0] ) );
+		CollectionAssert.AreEqual( new[] { Color.Red, Color.Red, Color.Green, Color.Blue }, bitmap.GetPixels() );
+	}
+
+	[TestMethod]
+	public void GrayscaleAndImageIdentifierAreDecoded()
+	{
+		var bytes = Tga( 3, 2, 1, 8, [42, 0, 255] );
+		bytes[0] = 1;
+		using var bitmap = Bitmap.CreateFromTgaBytes( bytes );
+		CollectionAssert.AreEqual( new[] { Color.Black, Color.White }, bitmap.GetPixels() );
+	}
+
+	[TestMethod]
+	public void PacketPastImageEndIsRejected()
+	{
+		using var bitmap = Bitmap.CreateFromTgaBytes( Tga( 10, 1, 1, 24, [0x81, 0, 0, 255] ) );
+		Assert.IsNull( bitmap );
+	}
 }
