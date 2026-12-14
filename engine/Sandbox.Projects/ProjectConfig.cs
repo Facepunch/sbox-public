@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace Sandbox.DataModel;
 
 /// <summary>
-/// Configuration of a <see cref="Project"/>.
+/// Configuration of a project file.
 /// </summary>
 [Expose]
 public class ProjectConfig
@@ -73,13 +73,6 @@ public class ProjectConfig
 	[MinLength( 2 )]
 	[RegularExpression( @"^[a-z0-9_\-]+$", ErrorMessage = "Lower case letters, numbers, dashes and underscores, no spaces or other special characters" )]
 	public string Ident { get; set; }
-
-	/// <summary>
-	/// Type of the package.
-	/// </summary>
-	[JsonIgnore]
-	[Obsolete( "Compare string Type instead" )]
-	public Package.Type PackageType => default;
 
 	/// <summary>
 	/// Returns a combination of Org and Ident - for example "facepunch.sandbox" or "valve.cs".
@@ -208,7 +201,7 @@ public class ProjectConfig
 	/// </summary>
 	public string ToJson()
 	{
-		return Json.SerializeAsObject( this ).ToJsonString( Json.options );
+		return ProjectDataServices.Serialize( this );
 	}
 
 	/// <summary>
@@ -238,7 +231,7 @@ public class ProjectConfig
 		{
 			try
 			{
-				outvalue = je.Deserialize<T>( Json.options ) ?? default;
+				outvalue = je.Deserialize<T>( ProjectDataServices.JsonOptions() ) ?? default;
 			}
 			catch ( System.Exception )
 			{
@@ -269,7 +262,7 @@ public class ProjectConfig
 		{
 			try
 			{
-				return je.Deserialize<T>( Json.options ) ?? defaultValue;
+				return je.Deserialize<T>( ProjectDataServices.JsonOptions() ) ?? defaultValue;
 			}
 			catch ( System.Exception )
 			{
@@ -304,17 +297,6 @@ public class ProjectConfig
 	}
 
 
-	internal Compiler.Configuration GetCompileSettings()
-	{
-		if ( !TryGetMeta<Compiler.Configuration>( "Compiler", out var compilerSettings ) )
-		{
-			compilerSettings = new Compiler.Configuration();
-		}
-
-		compilerSettings.Clean();
-
-		return compilerSettings;
-	}
 
 	internal void SetMountState( string name, bool state )
 	{

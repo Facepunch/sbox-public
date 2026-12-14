@@ -38,6 +38,9 @@ public partial class Project
 
 	private void UpdateCompiler()
 	{
+		// The launcher may save upgraded project metadata, but compilation belongs to the editor it launches.
+		if ( Application.IsStandalonePanelBuild ) return;
+
 		// Use shipped assemblies when present.
 		if ( Active && LoadPrecompiled() )
 			return;
@@ -112,6 +115,7 @@ public partial class Project
 			{
 				Compiler.GeneratedCode.AppendLine( $"global using static Sandbox.Internal.GlobalToolsNamespace;" );
 				Compiler.AddReference( "Sandbox.Tools" );
+				Compiler.AddReference( "Sandbox.Desktop" );
 				Compiler.AddReference( "Sandbox.Compiling" );
 				Compiler.AddReference( "System.Diagnostics.Process" );
 				Compiler.AddReference( "System.Net.WebSockets" );
@@ -223,6 +227,7 @@ public partial class Project
 		EditorCompiler.AddToolBaseReference();
 
 		EditorCompiler.AddReference( "Sandbox.Tools" );
+		EditorCompiler.AddReference( "Sandbox.Desktop" );
 		EditorCompiler.AddReference( "Sandbox.Compiling" );
 		EditorCompiler.AddReference( "System.Diagnostics.Process" );
 		EditorCompiler.AddReference( "System.Net.WebSockets" );

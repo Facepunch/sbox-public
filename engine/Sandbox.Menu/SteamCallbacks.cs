@@ -38,8 +38,8 @@ internal sealed partial class MenuDll
 		// The browser has focus, so get the window in front or the modal opens where nobody sees it
 		if ( GameWindow.Current?.Handle is { } handle && handle != nint.Zero )
 		{
-			NativeEngine.Sdl.RaiseWindow( handle );
-			NativeEngine.Sdl.FlashWindow( handle, NativeEngine.Sdl.FlashOperation.UntilFocused );
+			Borealis.Sdl.SdlApi.RaiseWindow( handle );
+			Borealis.Sdl.SdlApi.FlashWindow( handle, Borealis.Sdl.SdlApi.FlashOperation.UntilFocused );
 		}
 	}
 

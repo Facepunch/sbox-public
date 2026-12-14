@@ -183,15 +183,7 @@ public sealed partial class Project
 	/// <summary>
 	/// A project is named by its .sbproj, but callers hand us the folder it's in just as often.
 	/// </summary>
-	internal static string NormalizeConfigFilePath( string path )
-	{
-		if ( string.IsNullOrWhiteSpace( path ) ) return null;
-
-		if ( !path.EndsWith( ".sbproj", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal ) )
-			path = System.IO.Path.Combine( path, ".sbproj" );
-
-		return System.IO.Path.GetFullPath( path );
-	}
+	internal static string NormalizeConfigFilePath( string path ) => ProjectDocument.NormalizeConfigFilePath( path );
 
 	internal void Dispose()
 	{
@@ -228,8 +220,7 @@ public sealed partial class Project
 			Assert.True( RootDirectory?.Exists ?? false, $"{RootDirectory} does not exist" );
 
 			var text = _embeddedConfigJson ?? File.ReadAllText( ConfigFilePath );
-			var config = JsonSerializer.Deserialize<DataModel.ProjectConfig>( text );
-			config.Init( ConfigFilePath );
+			var config = ProjectDocument.ReadConfig( ConfigFilePath, text );
 
 			if ( (registering || All.Contains( this )) && !CanRegisterIdent( config ) )
 			{

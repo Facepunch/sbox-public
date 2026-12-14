@@ -102,4 +102,7 @@
 		<DefineConstants>$(DefineConstants);RETAIL</DefineConstants>
 	</PropertyGroup>
 
+	<ItemGroup>
+		<ProjectReference Include="../Sandbox.Projects/Sandbox.Projects.csproj" />
+	</ItemGroup>
 </Project>

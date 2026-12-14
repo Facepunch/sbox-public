@@ -167,9 +167,9 @@ public static partial class MenuUtility
 	/// </summary>
 	public static string GetClipboardText()
 	{
-		if ( !NativeEngine.Sdl.HasClipboardText() ) return null;
+		if ( !Borealis.Sdl.SdlApi.HasClipboardText() ) return null;
 
-		return NativeEngine.Sdl.GetClipboardText();
+		return Borealis.Sdl.SdlApi.GetClipboardText();
 	}
 
 	/// <summary>

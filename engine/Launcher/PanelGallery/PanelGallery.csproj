@@ -73,4 +73,7 @@
 
 	<Import Project="..\Shared\LaunchShared.projitems" Label="Shared" />
 
+	<ItemGroup>
+		<ProjectReference Include="../../Sandbox.Projects/Sandbox.Projects.csproj" Private="false" />
+	</ItemGroup>
 </Project>
