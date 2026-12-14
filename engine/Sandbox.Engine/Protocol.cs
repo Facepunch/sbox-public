@@ -13,7 +13,7 @@ public static class Protocol
 	/// <summary>
 	/// We cannot talk to servers or clients with a network protocol different to this.
 	/// </summary>
-	public static int Network => 1132;
+	public static int Network => 1133;
 }
 
 // Api Versions
@@ -41,6 +41,7 @@ public static class Protocol
 
 
 // Network Versions
+// 1133. 16 December 2026 - Collision sounds send the surface name hash instead of the local index
 // 1132. 14 December 2026 - Network file requests carry a source, revision, offset and manifest checksum
 // 1131. 8 December 2026 - LoadSceneBeginMsg carries the load target; scene snapshots carry the scene's name; LoadSceneSnapshotMsg carries the host's map
 // 1130. 8 December 2026 - Snapshots reference blobs from mounted files instead of sending them

@@ -167,7 +167,7 @@ public class TerrainHeightfieldTests
 		/// </summary>
 		public void Unregister()
 		{
-			All.Remove( Index );
+			UnregisterSurface();
 			Game.Resources.Unregister( this );
 		}
 	}

@@ -32,7 +32,7 @@ internal static partial class VmdlImporter
 		for ( int slot = 0; slot < hashes.Length; slot++ )
 		{
 			uint hash = unchecked((uint)Kv.Number( hashes[slot] ));
-			surfaces[slot] = resolveSurface?.Invoke( hash ) ?? Surface.All.Values.FirstOrDefault( s => s.NameHash == hash );
+			surfaces[slot] = resolveSurface?.Invoke( hash ) ?? Surface.FindByNameHash( hash );
 		}
 
 		bool addedTable = false;

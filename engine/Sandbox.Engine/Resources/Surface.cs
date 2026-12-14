@@ -120,10 +120,30 @@ public partial class Surface : GameResource
 	protected override void OnDestroy()
 	{
 		_nativeSurface = default;
-		if ( All.TryGetValue( Index, out var v ) && v == this )
-		{
-			All.Remove( Index );
-		}
+		UnregisterSurface();
+	}
+
+	internal void UnregisterSurface()
+	{
+		var context = GlobalContext.Current;
+		if ( context.Surfaces.GetValueOrDefault( Index ) == this )
+			context.Surfaces.Remove( Index );
+
+		if ( context.SurfacesByNameHash.GetValueOrDefault( NameHash ) == this )
+			context.SurfacesByNameHash.Remove( NameHash );
+	}
+
+	internal void RegisterSurface( int index, uint nameHash )
+	{
+		// A reload can change the physics name or replace an existing surface.
+		UnregisterSurface();
+		var context = GlobalContext.Current;
+		context.Surfaces.GetValueOrDefault( index )?.UnregisterSurface();
+
+		Index = index;
+		NameHash = nameHash;
+		context.Surfaces[index] = this;
+		context.SurfacesByNameHash[nameHash] = this;
 	}
 
 	void Create( bool reload = false )
@@ -132,9 +152,6 @@ public partial class Surface : GameResource
 		CPhysSurfaceProperties props = controller.AddProperty( PhysicsName, "default", Description ?? "" );
 		_nativeSurface = props;
 		props.m_bHasScrapeSounds = HasScrapeSounds;
-
-		NameHash = props.m_nameHash;
-		Index = props.m_nIndex;
 
 		// Get tags string and create a HashSet full of string tokens
 		Tags?.Split( ' ' )
@@ -149,7 +166,7 @@ public partial class Surface : GameResource
 			g_pPhysicsSystem.UpdateSurfaceProperties( props );
 		}
 
-		All[Index] = this;
+		RegisterSurface( props.m_nIndex, props.m_nameHash );
 	}
 
 	static readonly Surface _defaultSurface = new();
@@ -171,6 +188,14 @@ public partial class Surface : GameResource
 		}
 
 		return _defaultSurface;
+	}
+
+	/// <summary>
+	/// Resolve a surface by its physics name hash in the current context, or return null if missing.
+	/// </summary>
+	internal static Surface FindByNameHash( uint nameHash )
+	{
+		return GlobalContext.Current.SurfacesByNameHash.GetValueOrDefault( nameHash );
 	}
 
 	/// <summary>
