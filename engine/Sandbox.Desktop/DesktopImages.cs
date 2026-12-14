@@ -10,13 +10,13 @@ namespace Sandbox;
 /// <summary>File and web images for desktop panels. Resource previews use their baked thumbnail images.</summary>
 internal sealed class DesktopImages( BaseFileSystem files, CancellationToken cancellation ) : IDisposable
 {
-	readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds( 20 ) };
+	readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds( 20 ), MaxResponseContentBufferSize = 32 * 1024 * 1024 };
 	readonly SemaphoreSlim downloadSlots = new( 4, 4 );
 	readonly object downloadLifetime = new();
 	int downloadUsers;
 	readonly ConditionalWeakTable<BaseFileSystem, Dictionary<string, WeakReference<Texture>>> images = new();
 	readonly Dictionary<string, WeakReference<Texture>> named = new( StringComparer.OrdinalIgnoreCase );
-	bool disposed;
+	volatile bool disposed;
 
 	internal void Install()
 	{
@@ -31,7 +31,8 @@ internal sealed class DesktopImages( BaseFileSystem files, CancellationToken can
 		ResourceServices.RegisterWeak = resource =>
 		{
 			if ( resource is Texture texture && !string.IsNullOrEmpty( texture.ResourcePath ) )
-				lock ( named ) named[texture.ResourcePath] = new( texture );
+				lock ( named )
+					if ( !disposed ) named[texture.ResourcePath] = new( texture );
 		};
 	}
 
@@ -39,7 +40,7 @@ internal sealed class DesktopImages( BaseFileSystem files, CancellationToken can
 	{
 		if ( string.IsNullOrEmpty( path ) ) return null;
 		lock ( named )
-			return named.TryGetValue( path, out var weak ) && weak.TryGetTarget( out var texture ) && texture.IsValid ? texture : null;
+			return !disposed && named.TryGetValue( path, out var weak ) && weak.TryGetTarget( out var texture ) && texture.IsValid ? texture : null;
 	}
 
 	Texture Load( BaseFileSystem filesystem, string path, bool warn )
@@ -212,6 +213,6 @@ internal sealed class DesktopImages( BaseFileSystem files, CancellationToken can
 			foreach ( var animation in Texture.Animations ) animation.Dispose();
 			Texture.Animations.Clear();
 		}
-		named.Clear();
+		lock ( named ) named.Clear();
 	}
 }
