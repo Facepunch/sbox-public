@@ -9,7 +9,7 @@ internal sealed class NativeRenderAttributeBacking( CRenderAttributes native ) :
 	public bool IsValid => native.IsValid;
 	public void Dispose() => native.DeleteThis();
 	public void Clear( bool freeMemory, bool freeObjects ) => native.Clear( freeMemory, freeObjects );
-	public bool IsEmpty(  ) => native.IsEmpty(  );
+	public bool IsEmpty() => native.IsEmpty();
 	public void SetComboValue( StringToken name, byte value ) => native.SetComboValue( name, value );
 	public byte GetComboValue( StringToken name, byte fallback ) => native.GetComboValue( name, fallback );
 	public void SetPtrValue( StringToken name, IntPtr value ) => native.SetPtrValue( name, value );
@@ -36,11 +36,13 @@ internal sealed class NativeRenderAttributeBacking( CRenderAttributes native ) :
 	public Texture GetTexture( StringToken name ) => EngineTextureLoader.FromAttributes( native, name );
 	public void MergeToPtr( IRenderAttributeBacking destination ) => native.MergeToPtr( ((NativeRenderAttributeBacking)destination).Native );
 
+	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Reliability", "CA2000", Justification = "This wrapper borrows native attributes owned by the engine; disposing it would delete the borrowed allocation." )]
 	internal static RenderAttributes Wrap( CRenderAttributes native ) => new( new NativeRenderAttributeBacking( native ) );
 }
 
 internal static class NativeRenderAttributeExtensions
 {
 	internal static CRenderAttributes Get( this RenderAttributes attributes ) => (attributes.Backing as NativeRenderAttributeBacking)?.Native ?? default;
+	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Reliability", "CA2000", Justification = "This wrapper borrows native attributes owned by the engine; disposing it would delete the borrowed allocation." )]
 	internal static void Set( this RenderAttributes attributes, CRenderAttributes native ) => attributes.SetBacking( new NativeRenderAttributeBacking( native ) );
 }

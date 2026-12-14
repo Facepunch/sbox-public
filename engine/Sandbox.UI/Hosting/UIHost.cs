@@ -30,7 +30,7 @@ internal static class UIHost
 	internal static Func<Panel, CookieContainer> WindowCookies = static _ => null;
 	internal static Func<Panel, bool> IsInWindow = static _ => false;
 	internal static Func<UISurface, Vector2?> CapturedDelta = static _ => null;
-	internal static Func<Panel, List<string>, string, DropAction> StartDrag = static (_, _, _) => DropAction.None;
+	internal static Func<Panel, List<string>, string, DropAction> StartDrag = static ( _, _, _ ) => DropAction.None;
 	internal static Func<Vector2> MousePosition = static () => default;
 	internal static Func<Vector2> MouseDelta = static () => default;
 	internal static Func<Vector2> MouseVelocity = static () => default;

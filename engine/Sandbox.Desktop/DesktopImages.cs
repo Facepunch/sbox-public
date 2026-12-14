@@ -26,8 +26,8 @@ internal sealed class DesktopImages( BaseFileSystem files, CancellationToken can
 		TextureServices.Load = Load;
 		TextureServices.TryLoad = Load;
 		TextureServices.Find = Find;
-		TextureServices.LoadResource = (id, warn) => Load( files, id.Path, warn );
-		TextureServices.LoadCompiled = (path, _) => Load( files, path, true );
+		TextureServices.LoadResource = ( id, warn ) => Load( files, id.Path, warn );
+		TextureServices.LoadCompiled = ( path, _ ) => Load( files, path, true );
 		ResourceServices.RegisterWeak = resource =>
 		{
 			if ( resource is Texture texture && !string.IsNullOrEmpty( texture.ResourcePath ) )

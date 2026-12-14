@@ -1005,7 +1005,7 @@ class LauncherWindow : Panel
 					var path = entry.GetProperty( "Path" ).GetString();
 					if ( !System.IO.File.Exists( path ) ) continue;
 					if ( !ProjectList.GetAll().Any( p => string.Equals( p.ConfigFilePath, Project.NormalizeConfigFilePath( path ), StringComparison.OrdinalIgnoreCase ) ) )
-					throw new Exception( $"Project wasn't loaded: {path}" );
+						throw new Exception( $"Project wasn't loaded: {path}" );
 				}
 			}
 
@@ -1087,7 +1087,7 @@ class LauncherWindow : Panel
 
 	async Task CheckRenderedText()
 	{
-		void Capture( Editor.PanelWindow window, Color32[] pixels, string name )
+		static void Capture( Editor.PanelWindow window, Color32[] pixels, string name )
 		{
 			var folder = Environment.GetEnvironmentVariable( "SBOX_LAUNCHER_CAPTURE" );
 			if ( string.IsNullOrWhiteSpace( folder ) ) return;

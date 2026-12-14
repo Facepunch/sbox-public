@@ -48,40 +48,40 @@ public class PrecompiledUiShaderTests
 				Assert.IsFalse( File.Exists( output[..^2] ), "The game loader must have only the cooked shader." );
 				CollectionAssert.AreEquivalent( oldShader.Modes.Select( m => m.Name ).ToArray(), shader.Modes.Select( m => m.Name ).ToArray() );
 				foreach ( var mode in shader.Modes )
-				foreach ( var blend in new[] { 0, 1, 3 } )
-				foreach ( var noDepth in new[] { 0, 1 } )
-				{
-					int? Dynamic( string name ) => name switch { "D_WORLDPANEL" => 1, "D_NO_ZTEST" => noDepth, "D_BLENDMODE" => blend, "D_PANEL_OPACITY" => noDepth, _ => null };
-					int? Attributes( string name ) => name == "HasScissoring" ? 1 : null;
-					var expected = old.Compile( oldShader, oldShader.Modes.Single( m => m.Name == mode.Name ), [1], Dynamic, Attributes );
-					var actual = runtime.Compile( shader, mode, [1], Dynamic, Attributes );
-					var gameProgram = game.Compile( gameShader, gameShader.Modes.Single( m => m.Name == mode.Name ), [1], Dynamic, Attributes );
-					Assert.IsNotNull( expected );
-					Assert.AreNotSame( ModuleProgram.Pending, expected );
-					CollectionAssert.AreEqual( StageBytes( expected.Vertex ), StageBytes( actual.Vertex ), $"Vertex: waves={waves}, mode={mode.Name}, blend={blend}, noDepth={noDepth}" );
-					CollectionAssert.AreEqual( StageBytes( expected.Pixel ), StageBytes( actual.Pixel ), $"Pixel: waves={waves}, mode={mode.Name}, blend={blend}, noDepth={noDepth}" );
-					CollectionAssert.AreEqual( StageBytes( actual.Vertex ), StageBytes( gameProgram.Vertex ), "The game and desktop must use the same cooked vertex stage." );
-					CollectionAssert.AreEqual( StageBytes( actual.Pixel ), StageBytes( gameProgram.Pixel ), "The game and desktop must use the same cooked pixel stage." );
-					var expectedGeneric = old.CompileGeneric( oldShader, oldShader.Modes.Single( m => m.Name == mode.Name ), [1], Dynamic, Attributes, wait: true );
-					var actualGeneric = runtime.CompileGeneric( shader, mode, [1], Dynamic, Attributes );
-					var gameGeneric = game.CompileGeneric( gameShader, gameShader.Modes.Single( m => m.Name == mode.Name ), [1], Dynamic, Attributes );
-					Assert.AreEqual( expectedGeneric is null, actualGeneric is null, "Cooked shaders preserve generic pipeline stand-ins." );
-					Assert.AreEqual( actualGeneric is null, gameGeneric is null );
-					if ( expectedGeneric is not null )
-					{
-						genericVariants++;
-						CollectionAssert.AreEqual( StageBytes( expectedGeneric.Vertex ), StageBytes( actualGeneric.Vertex ), "Generic vertex bindings and code match authoring." );
-						CollectionAssert.AreEqual( StageBytes( expectedGeneric.Pixel ), StageBytes( actualGeneric.Pixel ), "Generic pixel bindings, code and render states match authoring." );
-						CollectionAssert.AreEqual( StageBytes( actualGeneric.Vertex ), StageBytes( gameGeneric.Vertex ) );
-						CollectionAssert.AreEqual( StageBytes( actualGeneric.Pixel ), StageBytes( gameGeneric.Pixel ) );
-					}
+					foreach ( var blend in new[] { 0, 1, 3 } )
+						foreach ( var noDepth in new[] { 0, 1 } )
+						{
+							int? Dynamic( string name ) => name switch { "D_WORLDPANEL" => 1, "D_NO_ZTEST" => noDepth, "D_BLENDMODE" => blend, "D_PANEL_OPACITY" => noDepth, _ => null };
+							int? Attributes( string name ) => name == "HasScissoring" ? 1 : null;
+							var expected = old.Compile( oldShader, oldShader.Modes.Single( m => m.Name == mode.Name ), [1], Dynamic, Attributes );
+							var actual = runtime.Compile( shader, mode, [1], Dynamic, Attributes );
+							var gameProgram = game.Compile( gameShader, gameShader.Modes.Single( m => m.Name == mode.Name ), [1], Dynamic, Attributes );
+							Assert.IsNotNull( expected );
+							Assert.AreNotSame( ModuleProgram.Pending, expected );
+							CollectionAssert.AreEqual( StageBytes( expected.Vertex ), StageBytes( actual.Vertex ), $"Vertex: waves={waves}, mode={mode.Name}, blend={blend}, noDepth={noDepth}" );
+							CollectionAssert.AreEqual( StageBytes( expected.Pixel ), StageBytes( actual.Pixel ), $"Pixel: waves={waves}, mode={mode.Name}, blend={blend}, noDepth={noDepth}" );
+							CollectionAssert.AreEqual( StageBytes( actual.Vertex ), StageBytes( gameProgram.Vertex ), "The game and desktop must use the same cooked vertex stage." );
+							CollectionAssert.AreEqual( StageBytes( actual.Pixel ), StageBytes( gameProgram.Pixel ), "The game and desktop must use the same cooked pixel stage." );
+							var expectedGeneric = old.CompileGeneric( oldShader, oldShader.Modes.Single( m => m.Name == mode.Name ), [1], Dynamic, Attributes, wait: true );
+							var actualGeneric = runtime.CompileGeneric( shader, mode, [1], Dynamic, Attributes );
+							var gameGeneric = game.CompileGeneric( gameShader, gameShader.Modes.Single( m => m.Name == mode.Name ), [1], Dynamic, Attributes );
+							Assert.AreEqual( expectedGeneric is null, actualGeneric is null, "Cooked shaders preserve generic pipeline stand-ins." );
+							Assert.AreEqual( actualGeneric is null, gameGeneric is null );
+							if ( expectedGeneric is not null )
+							{
+								genericVariants++;
+								CollectionAssert.AreEqual( StageBytes( expectedGeneric.Vertex ), StageBytes( actualGeneric.Vertex ), "Generic vertex bindings and code match authoring." );
+								CollectionAssert.AreEqual( StageBytes( expectedGeneric.Pixel ), StageBytes( actualGeneric.Pixel ), "Generic pixel bindings, code and render states match authoring." );
+								CollectionAssert.AreEqual( StageBytes( actualGeneric.Vertex ), StageBytes( gameGeneric.Vertex ) );
+								CollectionAssert.AreEqual( StageBytes( actualGeneric.Pixel ), StageBytes( gameGeneric.Pixel ) );
+							}
 
-					if ( blend == 3 )
-					{
-						var alias = runtime.Compile( shader, mode, [1], name => name == "D_BLENDMODE" ? 999 : Dynamic( name ), Attributes );
-						Assert.AreEqual( actual.Key, alias.Key, "Clamped aliases must preserve executable state and pipeline identity." );
-					}
-				}
+							if ( blend == 3 )
+							{
+								var alias = runtime.Compile( shader, mode, [1], name => name == "D_BLENDMODE" ? 999 : Dynamic( name ), Attributes );
+								Assert.AreEqual( actual.Key, alias.Key, "Clamped aliases must preserve executable state and pipeline identity." );
+							}
+						}
 				Assert.AreEqual( 0, game.StagesCompiled, "Loading a cooked game shader must not compile stages." );
 				Assert.IsFalse( Directory.Exists( runtimeCache ), "The game loader must not create a compiler cache." );
 			}
@@ -158,10 +158,20 @@ public class PrecompiledUiShaderTests
 		// Diagnostic names identify different cache paths; every executable field must agree exactly.
 		var canonical = new ModuleStage
 		{
-			Type = stage.Type, Spirv = stage.Spirv, AttributeMap = stage.AttributeMap, ThreadGroupSize = stage.ThreadGroupSize,
-			Constants = stage.Constants, GenericConstants = stage.GenericConstants, Resources = stage.Resources, Globals = stage.Globals,
-			GlobalMembers = stage.GlobalMembers, ConstantBuffers = stage.ConstantBuffers, RenderStates = stage.RenderStates,
-			Expansion = stage.Expansion, GpuDriven = stage.GpuDriven, RecordTextures = stage.RecordTextures
+			Type = stage.Type,
+			Spirv = stage.Spirv,
+			AttributeMap = stage.AttributeMap,
+			ThreadGroupSize = stage.ThreadGroupSize,
+			Constants = stage.Constants,
+			GenericConstants = stage.GenericConstants,
+			Resources = stage.Resources,
+			Globals = stage.Globals,
+			GlobalMembers = stage.GlobalMembers,
+			ConstantBuffers = stage.ConstantBuffers,
+			RenderStates = stage.RenderStates,
+			Expansion = stage.Expansion,
+			GpuDriven = stage.GpuDriven,
+			RecordTextures = stage.RecordTextures
 		};
 		return PrecompiledShaderArchive.Write( new RuntimeShader
 		{

@@ -311,12 +311,13 @@ internal sealed class GameStartupWindow : IDisposable
 			using var background = new SKPaint { Color = new SKColor( 13, 18, 26 ), IsAntialias = true };
 			canvas.DrawRoundRect( new SKRect( 0, 0, bitmapWidth, bitmapHeight ), bitmapHeight / 2f, bitmapHeight / 2f, background );
 			canvas.DrawText( text, bitmapWidth / 2f, paddingY - metrics.Ascent, SKTextAlign.Center, font, paint );
-			return new Bitmap( bitmap );
+			var result = new Bitmap( bitmap );
+			bitmap = null; // Bitmap owns the Skia bitmap from here.
+			return result;
 		}
-		catch
+		finally
 		{
-			bitmap.Dispose();
-			throw;
+			bitmap?.Dispose();
 		}
 	}
 

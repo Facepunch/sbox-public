@@ -7,7 +7,7 @@ namespace Sandbox;
 
 internal static class EngineUIInput
 {
-	internal static void Simulate( this UISystem system,  bool allowMouseInput )
+	internal static void Simulate( this UISystem system, bool allowMouseInput )
 	{
 		using ( Performance.Scope( "Update Screen Size" ) )
 		{
@@ -29,7 +29,7 @@ internal static class EngineUIInput
 		system.LayoutAndBuild();
 	}
 
-	internal static void TickInput( this UISystem system,  bool allowMouseInput )
+	internal static void TickInput( this UISystem system, bool allowMouseInput )
 	{
 		foreach ( var root in system.GetActiveRoots() )
 		{

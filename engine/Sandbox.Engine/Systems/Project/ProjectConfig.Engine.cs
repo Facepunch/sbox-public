@@ -15,6 +15,7 @@ internal static class ProjectConfigEngineExtensions
 		return compilerSettings;
 	}
 
+	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Usage", "CA2255", Justification = "Installs engine implementations before the independent service tiers are used by game or editor code." )]
 	[ModuleInitializer]
 	internal static void Initialize()
 	{

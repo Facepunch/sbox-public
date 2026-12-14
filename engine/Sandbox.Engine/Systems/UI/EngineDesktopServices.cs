@@ -5,10 +5,11 @@ namespace Sandbox;
 [SkipHotload]
 internal static class EngineDesktopServices
 {
+	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Usage", "CA2255", Justification = "Installs engine implementations before the independent service tiers are used by game or editor code." )]
 	[ModuleInitializer]
 	internal static void Initialize()
 	{
-		DesktopServices.CreateWindowRenderer = static (window, vsync) => RenderBackend.Default is BorealisVulkanRenderBackend backend ? new BorealisVulkanWindow( backend, window, vsync ) : null;
+		DesktopServices.CreateWindowRenderer = static ( window, vsync ) => RenderBackend.Default is BorealisVulkanRenderBackend backend ? new BorealisVulkanWindow( backend, window, vsync ) : null;
 		DesktopServices.IsDrawing = static () => Graphics.IsActive || BorealisVulkanWindow.IsDrawing;
 		DesktopServices.FrameEnd = static () => { BorealisVulkanRenderBackend.JoinRenderThread(); RenderTarget.EndOfFrame(); EngineLoop.DrainFrameEndDisposables(); };
 		DesktopServices.DisposeAtFrameEnd = EngineLoop.DisposeAtFrameEnd;

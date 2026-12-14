@@ -6,7 +6,7 @@ internal interface IRenderAttributeBacking : IDisposable
 {
 	bool IsValid { get; }
 	void Clear( bool freeMemory, bool freeObjects );
-	bool IsEmpty(  );
+	bool IsEmpty();
 	void SetComboValue( StringToken name, byte value );
 	byte GetComboValue( StringToken name, byte fallback );
 	void SetPtrValue( StringToken name, IntPtr value );

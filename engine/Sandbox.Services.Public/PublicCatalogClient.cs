@@ -41,7 +41,8 @@ public sealed class PublicPackageSummary
 	public int VotesDown { get; set; }
 	public long UsersNow { get; set; }
 	public PublicPackageUsage UsageStats { get; set; }
-	[JsonIgnore] public string Url => string.IsNullOrEmpty( Org.Ident ) || string.IsNullOrEmpty( Ident ) ? null
+	[JsonIgnore]
+	public string Url => string.IsNullOrEmpty( Org.Ident ) || string.IsNullOrEmpty( Ident ) ? null
 		: $"{PublicCatalogClient.WebsiteUrl}/{Uri.EscapeDataString( Org.Ident )}/{Uri.EscapeDataString( Ident )}";
 }
 

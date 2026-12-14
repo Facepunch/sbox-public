@@ -1134,7 +1134,7 @@ public sealed class GraphicsContext
 
 		var attributes = PassAttributes();
 		attributes.SetCombo( "D_DOWNSAMPLE_METHOD", 5 ); // Min/max depth reduction.
-		// A multisampled depth gives its first sample, as native's depth resolve does
+														 // A multisampled depth gives its first sample, as native's depth resolve does
 		attributes.SetCombo( "D_MSAA", gpu.InfoOf( depth ).Samples > 1 ? 1 : 0 );
 		attributes.Set( "SourceDepth", depth );
 		var fused = true;

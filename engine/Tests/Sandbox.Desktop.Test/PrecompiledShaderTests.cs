@@ -80,10 +80,13 @@ public class PrecompiledShaderTests
 		var vertex = new Borealis.Slang.CompiledStage { Stage = Borealis.Slang.StageKind.Vertex, Entry = "MainVs", Spirv = spirv, Bindings = [], Inputs = [] };
 		var bytes = PrecompiledShaderArchive.Write( new RuntimeShader
 		{
-			Programs = module.Programs, Features = module.Features,
+			Programs = module.Programs,
+			Features = module.Features,
 			Surface = new Borealis.Slang.CompiledShader
 			{
-				Name = "Surface", Generated = "do not ship generated source", Hooks = Borealis.Slang.SurfaceHooks.Displaces,
+				Name = "Surface",
+				Generated = "do not ship generated source",
+				Hooks = Borealis.Slang.SurfaceHooks.Displaces,
 				Material = new() { Type = "Surface", Size = 16, Fields = [] },
 				Passes = new Dictionary<string, Borealis.Slang.CompiledPass>
 				{
@@ -272,29 +275,54 @@ public class PrecompiledShaderTests
 	{
 		var variable = new ShaderVariable
 		{
-			Name = "g_vTint", Attribute = "Tint", Source = VariableSource.Attribute, SourceIndex = 5,
-			Type = VariableType.Float4, Register = RegisterType.Float4, RegisterElements = 4, RenderStateId = 17,
-			DefaultTexture = "white", IntDefault = [1, 2], FloatDefault = [0.25f, 0.5f], UiGroup = "Color", UiType = 2, UiStep = 0.1f,
-			IntMin = [-1], IntMax = [1], FloatMin = [-0.5f], FloatMax = [0.5f], TextureEnding = "_color", Expression = [3, 4]
+			Name = "g_vTint",
+			Attribute = "Tint",
+			Source = VariableSource.Attribute,
+			SourceIndex = 5,
+			Type = VariableType.Float4,
+			Register = RegisterType.Float4,
+			RegisterElements = 4,
+			RenderStateId = 17,
+			DefaultTexture = "white",
+			IntDefault = [1, 2],
+			FloatDefault = [0.25f, 0.5f],
+			UiGroup = "Color",
+			UiType = 2,
+			UiStep = 0.1f,
+			IntMin = [-1],
+			IntMax = [1],
+			FloatMin = [-0.5f],
+			FloatMax = [0.5f],
+			TextureEnding = "_color",
+			Expression = [3, 4]
 		};
 		byte[] spirv = [3, 2, 35, 7, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 		ModuleStage Stage( string name ) => new()
 		{
-			Type = ShaderProgramType.Vertex, Name = name, Spirv = spirv, AttributeMap = [1, 2], ThreadGroupSize = (4, 2, 1),
-			Constants = [new( 7, 3 )], GenericConstants = [new( 8, 0 )],
+			Type = ShaderProgramType.Vertex,
+			Name = name,
+			Spirv = spirv,
+			AttributeMap = [1, 2],
+			ThreadGroupSize = (4, 2, 1),
+			Constants = [new( 7, 3 )],
+			GenericConstants = [new( 8, 0 )],
 			Resources = [new( 2, 3, variable, SamplerInfo.Linear( AddressMode.Clamp, 8 ), "counter" )],
-			Globals = (3, 2, 128), GlobalMembers = [(variable, 24)],
+			Globals = (3, 2, 128),
+			GlobalMembers = [(variable, 24)],
 			ConstantBuffers = [new() { Name = "View", Size = 64, Members = [("Color", 0, 4, 1, 1)] }],
-			RenderStates = [(9, variable)], Expansion = new( ExpandedPrimitive.Points, 4, PrimitiveTopology.TriangleStrip ),
+			RenderStates = [(9, variable)],
+			Expansion = new( ExpandedPrimitive.Points, 4, PrimitiveTopology.TriangleStrip ),
 			RecordTextures = [(variable, 48)]
 		};
 		var waves = Stage( "waves" );
 		var noWaves = Stage( "no waves" );
 		return new RuntimeShader
 		{
-			Name = "test", Modes = [new() { Name = "Forward", Fallback = "", Settings = [("S_MODE", 1)] }],
+			Name = "test",
+			Modes = [new() { Name = "Forward", Fallback = "", Settings = [("S_MODE", 1)] }],
 			Features = [new() { Name = "F_STYLE", Min = 1, Max = 2, FeatureIndex = 0, Strings = ["First", "Second"] }],
-			BindingNames = ["Tint", "TintMode"], BoolAttributes = new Dictionary<string, bool> { ["translucent"] = true },
+			BindingNames = ["Tint", "TintMode"],
+			BoolAttributes = new Dictionary<string, bool> { ["translucent"] = true },
 			Programs = [new RuntimeProgram
 			{
 				Type = ShaderProgramType.Vertex,

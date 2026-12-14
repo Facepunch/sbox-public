@@ -17,10 +17,10 @@ internal interface IDesktopWindowRenderer : IDisposable
 internal static class DesktopServices
 {
 	internal delegate Performance.ScopeSection FrameScope();
-	internal static Func<IntPtr, bool, IDesktopWindowRenderer> CreateWindowRenderer = static (_, _) => null;
+	internal static Func<IntPtr, bool, IDesktopWindowRenderer> CreateWindowRenderer = static ( _, _ ) => null;
 	internal static Func<bool> IsDrawing = static () => false;
 	internal static Action FrameEnd = static () => { };
 	internal static Action<IDisposable> DisposeAtFrameEnd = static value => value.Dispose();
 	internal static Func<CookieContainer> WindowCookies = static () => null;
-	internal static Func<SurfaceWindow, IBufferDevice, Color32[]> Capture = static (_, _) => throw new InvalidOperationException( "No desktop renderer is configured." );
+	internal static Func<SurfaceWindow, IBufferDevice, Color32[]> Capture = static ( _, _ ) => throw new InvalidOperationException( "No desktop renderer is configured." );
 }

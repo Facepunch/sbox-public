@@ -57,7 +57,7 @@ public class DrawingTests
 		UIHost.FrameCount = () => device.Frame;
 		UIHost.DrawAttributes = () => device.Attributes;
 		UIHost.UploadContext = () => new IntPtr( 1 );
-		UIHost.BeginTexturePaint = (texture, selected) => DrawingTexturePaintContext.Begin( texture, selected ?? device );
+		UIHost.BeginTexturePaint = ( texture, selected ) => DrawingTexturePaintContext.Begin( texture, selected ?? device );
 		device.BeginFrame();
 	}
 	[TestCleanup]

@@ -25,8 +25,8 @@ internal static class MaterialServices
 	internal static Func<byte[], string> ReadShaderName = _ => null;
 	internal static Func<bool> ManagedOnly = () => true;
 	internal static Func<bool> LegacyTextureNames = () => false;
-	internal static Func<string, string, bool, Material> CreateNative = (_, _, _) => throw HostRequired();
-	internal static Func<Material, string, Material> CloneNative = (_, _) => throw HostRequired();
+	internal static Func<string, string, bool, Material> CreateNative = ( _, _, _ ) => throw HostRequired();
+	internal static Func<Material, string, Material> CloneNative = ( _, _ ) => throw HostRequired();
 	internal static Func<ResourceId, Material> Load = _ => throw HostRequired();
 	internal static Func<string, Task<Material>> LoadAsync = _ => throw HostRequired();
 	internal static Action<IDisposable> DisposeAtFrameEnd = value => value.Dispose();

@@ -21,7 +21,7 @@ internal sealed class NativeMaterialBacking( IMaterial native ) : IMaterialBacki
 	public void Set( string name, string value ) => native.Set( name, value );
 	public void Set( string name, Vector4 value ) => native.Set( name, value );
 	public void SetEdited( bool value ) => native.SetEdited( value );
-	public void ReloadStaticCombos(  ) => native.ReloadStaticCombos(  );
+	public void ReloadStaticCombos() => native.ReloadStaticCombos();
 	public int GetIntAttributeOrDefault( string name, int fallback ) => native.GetIntAttributeOrDefault( name, fallback );
 	public float GetFloatAttributeOrDefault( string name, float fallback ) => native.GetFloatAttributeOrDefault( name, fallback );
 	public bool GetBoolAttributeOrDefault( string name, bool fallback ) => native.GetBoolAttributeOrDefault( name, fallback );

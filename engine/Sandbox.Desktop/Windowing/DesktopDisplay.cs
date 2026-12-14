@@ -1,5 +1,6 @@
 using Sdl = Borealis.Sdl.SdlApi;
 namespace Sandbox.Engine;
+
 internal static class DesktopDisplay
 {
 	internal static uint Primary => Sdl.GetPrimaryDisplay();

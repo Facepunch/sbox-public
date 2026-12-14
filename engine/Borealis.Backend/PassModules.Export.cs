@@ -46,73 +46,73 @@ public sealed partial class PassModules
 			var seen = new HashSet<string>( StringComparer.Ordinal );
 			var compiledStages = new Dictionary<string, CompiledPassStage>( StringComparer.Ordinal );
 			foreach ( var mode in shader.Modes )
-			foreach ( var features in ExportCombinations( module.Features ) )
-			foreach ( var dynamicValues in ExportCombinations( dynamics ) )
-			for ( var generic = 0; generic <= (genericForm is not null ? 1 : 0); generic++ )
-			for ( var gpuDriven = 0; gpuDriven <= (module.HasGpuDriven( kind ) ? 1 : 0); gpuDriven++ )
-			for ( var noWaves = 0; noWaves <= (kind == StageKind.Vertex ? 1 : 0); noWaves++ )
-			{
-				// Generic stand-ins are CPU-driven; the GPU path always selects its specific cooked form.
-				if ( generic != 0 && gpuDriven != 0 ) continue;
-				var settings = Settings( mode );
-				int? Dynamic( string name ) => name == PassModule.GpuDrivenCombo ? gpuDriven : dynamicValues.TryGetValue( name, out var value ) ? value : null;
-				var asked = AskedValues( module, kind, settings, features, Dynamic );
-				var inputs = lookup.Select( c => c.Name == "BOREALIS_GENERIC" ? generic : c.Name == NoVertexWaves ? noWaves
-					: asked.TryGetValue( c.Name, out var value ) ? value : features.GetValueOrDefault( c.Feature ?? c.Name, c.Min ) ).ToArray();
-				if ( !seen.Add( string.Join( ',', inputs ) ) ) continue;
-				var values = StageValues( module, kind, settings, features, Dynamic );
-				ModuleStage stage = null;
-				RuntimeSpecialization[] specializations = [];
-				var unavailable = gpuDriven != 0 && (!module.GpuDrivenAllows( kind, asked ) || !module.Allows( kind, values ));
-				if ( !unavailable && module.Has( kind, values ) )
-				{
-					if ( noWaves != 0 ) values[NoVertexWaves] = noWaves;
-					var compileValues = values;
-					var stageModule = module;
-					if ( generic != 0 && genericForm is { } form )
-					{
-						stageModule = form.Module;
-						compileValues = new Dictionary<string, int>( values, StringComparer.Ordinal );
-						foreach ( var combo in form.Runtime ) compileValues.Remove( combo );
-					}
-					var key = $"{generic}|" + string.Join( ';', compileValues.OrderBy( x => x.Key, StringComparer.Ordinal ).Select( x => $"{x.Key}={x.Value}" ) );
-					if ( !compiledStages.TryGetValue( key, out var compiled ) )
-					{
-						try { compiled = await compiler.CompilePassAsync( stageModule, kind, compileValues ).ConfigureAwait( false ); }
-						catch ( ShaderCompileException ) when ( generic != 0 || (gpuDriven != 0 && module.GeneratesGpuDriven) )
-						{
-							// Optional forms can fail without losing the specific CPU shader: wait for its pipeline instead.
-							compiled = null;
-						}
-						compiledStages[key] = compiled;
-					}
-					if ( compiled is null )
-					{
-						variants.Add( new RuntimeVariant { Values = inputs, Unavailable = true } );
-						continue;
-					}
-					// Pipeline identity comes from the cooked stage table, so equivalent stages share diagnostic names too.
-					stage = Copy( Describe( shader, kind, compiled, key, gpuDriven != 0, compileValues, out var samplers ), name: $"{Path.GetFileName( output )} {compiled.Stage.Entry}" );
-					if ( samplers.Length > 0 )
-					{
-						int? Value( string name ) => compileValues.TryGetValue( name, out var combo ) ? combo : features.TryGetValue( name, out var feature ) ? feature : null;
-						var resources = stage.Resources.ToArray();
-						foreach ( var (index, annotations) in samplers ) resources[index] = resources[index] with { Sampler = BackendContext.SurfaceSampler( annotations, Value ) };
-						stage = Copy( stage, resources: resources );
-					}
-					specializations = compiled.Stage.Specializations.Select( s => new RuntimeSpecialization( s.Attribute, (uint)s.Id, (int)(s.Annotations?.Default is { Length: > 0 } d ? d[0] : 0) ) ).ToArray();
-					if ( kind == StageKind.Vertex && module.Expansion( values ) is { } expansion )
-						stage = Copy( stage, expansion: PrimitiveExpansion.Parse( expansion.From, expansion.Vertices, expansion.Topology ) );
-				}
-				if ( !unavailable && kind == StageKind.Pixel )
-				{
-					stage ??= new ModuleStage { Type = type, Name = $"{Path.GetFileName( source )} pixel (none)" };
-					var all = new Dictionary<string, int>( values, StringComparer.Ordinal );
-					foreach ( var (name, value) in features ) all[name] = value;
-					stage = Copy( stage, renderStates: Literals( module.RenderStates( all ) ) );
-				}
-				variants.Add( new RuntimeVariant { Values = inputs, Stage = stage, Specializations = specializations, Unavailable = unavailable } );
-			}
+				foreach ( var features in ExportCombinations( module.Features ) )
+					foreach ( var dynamicValues in ExportCombinations( dynamics ) )
+						for ( var generic = 0; generic <= (genericForm is not null ? 1 : 0); generic++ )
+							for ( var gpuDriven = 0; gpuDriven <= (module.HasGpuDriven( kind ) ? 1 : 0); gpuDriven++ )
+								for ( var noWaves = 0; noWaves <= (kind == StageKind.Vertex ? 1 : 0); noWaves++ )
+								{
+									// Generic stand-ins are CPU-driven; the GPU path always selects its specific cooked form.
+									if ( generic != 0 && gpuDriven != 0 ) continue;
+									var settings = Settings( mode );
+									int? Dynamic( string name ) => name == PassModule.GpuDrivenCombo ? gpuDriven : dynamicValues.TryGetValue( name, out var value ) ? value : null;
+									var asked = AskedValues( module, kind, settings, features, Dynamic );
+									var inputs = lookup.Select( c => c.Name == "BOREALIS_GENERIC" ? generic : c.Name == NoVertexWaves ? noWaves
+										: asked.TryGetValue( c.Name, out var value ) ? value : features.GetValueOrDefault( c.Feature ?? c.Name, c.Min ) ).ToArray();
+									if ( !seen.Add( string.Join( ',', inputs ) ) ) continue;
+									var values = StageValues( module, kind, settings, features, Dynamic );
+									ModuleStage stage = null;
+									RuntimeSpecialization[] specializations = [];
+									var unavailable = gpuDriven != 0 && (!module.GpuDrivenAllows( kind, asked ) || !module.Allows( kind, values ));
+									if ( !unavailable && module.Has( kind, values ) )
+									{
+										if ( noWaves != 0 ) values[NoVertexWaves] = noWaves;
+										var compileValues = values;
+										var stageModule = module;
+										if ( generic != 0 && genericForm is { } form )
+										{
+											stageModule = form.Module;
+											compileValues = new Dictionary<string, int>( values, StringComparer.Ordinal );
+											foreach ( var combo in form.Runtime ) compileValues.Remove( combo );
+										}
+										var key = $"{generic}|" + string.Join( ';', compileValues.OrderBy( x => x.Key, StringComparer.Ordinal ).Select( x => $"{x.Key}={x.Value}" ) );
+										if ( !compiledStages.TryGetValue( key, out var compiled ) )
+										{
+											try { compiled = await compiler.CompilePassAsync( stageModule, kind, compileValues ).ConfigureAwait( false ); }
+											catch ( ShaderCompileException ) when ( generic != 0 || (gpuDriven != 0 && module.GeneratesGpuDriven) )
+											{
+												// Optional forms can fail without losing the specific CPU shader: wait for its pipeline instead.
+												compiled = null;
+											}
+											compiledStages[key] = compiled;
+										}
+										if ( compiled is null )
+										{
+											variants.Add( new RuntimeVariant { Values = inputs, Unavailable = true } );
+											continue;
+										}
+										// Pipeline identity comes from the cooked stage table, so equivalent stages share diagnostic names too.
+										stage = Copy( Describe( shader, kind, compiled, key, gpuDriven != 0, compileValues, out var samplers ), name: $"{Path.GetFileName( output )} {compiled.Stage.Entry}" );
+										if ( samplers.Length > 0 )
+										{
+											int? Value( string name ) => compileValues.TryGetValue( name, out var combo ) ? combo : features.TryGetValue( name, out var feature ) ? feature : null;
+											var resources = stage.Resources.ToArray();
+											foreach ( var (index, annotations) in samplers ) resources[index] = resources[index] with { Sampler = BackendContext.SurfaceSampler( annotations, Value ) };
+											stage = Copy( stage, resources: resources );
+										}
+										specializations = compiled.Stage.Specializations.Select( s => new RuntimeSpecialization( s.Attribute, (uint)s.Id, (int)(s.Annotations?.Default is { Length: > 0 } d ? d[0] : 0) ) ).ToArray();
+										if ( kind == StageKind.Vertex && module.Expansion( values ) is { } expansion )
+											stage = Copy( stage, expansion: PrimitiveExpansion.Parse( expansion.From, expansion.Vertices, expansion.Topology ) );
+									}
+									if ( !unavailable && kind == StageKind.Pixel )
+									{
+										stage ??= new ModuleStage { Type = type, Name = $"{Path.GetFileName( source )} pixel (none)" };
+										var all = new Dictionary<string, int>( values, StringComparer.Ordinal );
+										foreach ( var (name, value) in features ) all[name] = value;
+										stage = Copy( stage, renderStates: Literals( module.RenderStates( all ) ) );
+									}
+									variants.Add( new RuntimeVariant { Values = inputs, Stage = stage, Specializations = specializations, Unavailable = unavailable } );
+								}
 			programs.Add( new RuntimeProgram
 			{
 				Type = type,
@@ -127,8 +127,12 @@ public sealed partial class PassModules
 			if ( kind == "Bool" && value is [var first, ..] ) attributes.TryAdd( name, first != 0 );
 		var runtime = new RuntimeShader
 		{
-			Name = Path.GetFileName( output ), Modes = [.. shader.Modes], Features = shader.Features.StaticCombos,
-			Programs = [.. programs], BindingNames = [.. module.BindingNames()], BoolAttributes = attributes,
+			Name = Path.GetFileName( output ),
+			Modes = [.. shader.Modes],
+			Features = shader.Features.StaticCombos,
+			Programs = [.. programs],
+			BindingNames = [.. module.BindingNames()],
+			BoolAttributes = attributes,
 			UsesStandardSurface = module.UsesStandardSurface,
 			GpuDrivenReadsDrawIds = module.GeneratesGpuDriven && EmbeddedGpuDriven.ReadsDrawIds( module.Text )
 		};

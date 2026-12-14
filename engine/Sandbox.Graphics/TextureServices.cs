@@ -20,28 +20,28 @@ internal static class TextureServices
 	internal static Action<Texture> Release = _ => { };
 	internal static Action<string> ForgetFile = _ => { };
 	internal static Action<Texture> ReleaseEverywhere = _ => { };
-	internal static Func<Texture, Texture, bool> CopyStream = (_, _) => false;
-	internal static Action<Texture, bool> DetachStream = (_, _) => { };
-	internal static Action<Texture, Texture> AdoptEverywhere = (_, _) => { };
-	internal static Action<Texture, Color> ClearEverywhere = (_, _) => { };
-	internal static Updater UpdateEverywhere = (Texture _, ReadOnlySpan<byte> _, int _, int _, int _, int _, int _, int _) => throw HostRequired();
+	internal static Func<Texture, Texture, bool> CopyStream = ( _, _ ) => false;
+	internal static Action<Texture, bool> DetachStream = ( _, _ ) => { };
+	internal static Action<Texture, Texture> AdoptEverywhere = ( _, _ ) => { };
+	internal static Action<Texture, Color> ClearEverywhere = ( _, _ ) => { };
+	internal static Updater UpdateEverywhere = ( Texture _, ReadOnlySpan<byte> _, int _, int _, int _, int _, int _, int _ ) => throw HostRequired();
 	internal static Func<Texture, Vector4> SheetData = _ => default;
-	internal static Action<Texture, int> MarkUsed = (_, _) => { };
+	internal static Action<Texture, int> MarkUsed = ( _, _ ) => { };
 	internal static Func<string, TextureFileDescription> ReadDescription = _ => null;
-	internal static PixelReader ReadPixels = (_, _, _, _, _, _, _, _) => throw HostRequired();
-	internal static VolumeReader ReadPixels3D = (_, _, _, _, _, _) => throw HostRequired();
-	internal static AsyncReader ReadTextureAsync = (_, _, _, _, _) => throw HostRequired();
-	internal static ImageConverter ConvertImageFormat = (_, _, _, _, _, _, _, _) => throw HostRequired();
+	internal static PixelReader ReadPixels = ( _, _, _, _, _, _, _, _ ) => throw HostRequired();
+	internal static VolumeReader ReadPixels3D = ( _, _, _, _, _, _ ) => throw HostRequired();
+	internal static AsyncReader ReadTextureAsync = ( _, _, _, _, _ ) => throw HostRequired();
+	internal static ImageConverter ConvertImageFormat = ( _, _, _, _, _, _, _, _ ) => throw HostRequired();
 
 	internal static Func<BaseFileSystem> FileSystem = () => null;
 	internal static Func<CancellationToken> CancellationToken = () => default;
-	internal static Func<BaseFileSystem, string, bool, Texture> Load = (_, _, _) => throw HostRequired();
-	internal static Func<BaseFileSystem, string, bool, Texture> TryLoad = (_, _, _) => throw HostRequired();
-	internal static Func<ResourceId, bool, Texture> LoadResource = (_, _) => throw HostRequired();
-	internal static Func<string, Guid, Texture> LoadCompiled = (_, _) => throw HostRequired();
-	internal static Action<BaseFileSystem, string> Hotload = (_, _) => throw HostRequired();
+	internal static Func<BaseFileSystem, string, bool, Texture> Load = ( _, _, _ ) => throw HostRequired();
+	internal static Func<BaseFileSystem, string, bool, Texture> TryLoad = ( _, _, _ ) => throw HostRequired();
+	internal static Func<ResourceId, bool, Texture> LoadResource = ( _, _ ) => throw HostRequired();
+	internal static Func<string, Guid, Texture> LoadCompiled = ( _, _ ) => throw HostRequired();
+	internal static Action<BaseFileSystem, string> Hotload = ( _, _ ) => throw HostRequired();
 	internal static Func<string, Texture> Find = _ => null;
-	internal static Func<Texture, ImageFormat?, bool, Task<byte[]>> SaveVtex = (_, _, _) => throw HostRequired();
+	internal static Func<Texture, ImageFormat?, bool, Task<byte[]>> SaveVtex = ( _, _, _ ) => throw HostRequired();
 
 	static InvalidOperationException HostRequired() => new( "This texture operation requires a configured graphics host." );
 }

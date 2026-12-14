@@ -152,7 +152,7 @@ public sealed class PrecompiledShaderModules : IShaderModules
 		var key = string.Join( ',', values );
 		if ( !program.Indices.TryGetValue( key, out var variantIndex ) )
 		{
-			var requested = string.Join( ", ", program.Program.LookupCombos.Select( (combo, i) => $"{combo.Name}={values[i]}" ) );
+			var requested = string.Join( ", ", program.Program.LookupCombos.Select( ( combo, i ) => $"{combo.Name}={values[i]}" ) );
 			throw new InvalidDataException( $"Precompiled shader '{shader.Name}' has no {program.Program.Type} variant for [{requested}]. Rebuild the shader archive with the required feature and device variants." );
 		}
 		return (program.Program.Variants[variantIndex], program.StageIndices[variantIndex]);
@@ -179,10 +179,21 @@ public sealed class PrecompiledShaderModules : IShaderModules
 		}
 		return new ModuleStage
 		{
-			Type = stage.Type, Name = stage.Name, Spirv = stage.Spirv, AttributeMap = stage.AttributeMap,
-			ThreadGroupSize = stage.ThreadGroupSize, Constants = constants.ToArray(), GenericConstants = stage.GenericConstants,
-			Resources = stage.Resources, Globals = stage.Globals, GlobalMembers = stage.GlobalMembers, ConstantBuffers = stage.ConstantBuffers,
-			RenderStates = stage.RenderStates, Expansion = stage.Expansion, GpuDriven = stage.GpuDriven, RecordTextures = stage.RecordTextures
+			Type = stage.Type,
+			Name = stage.Name,
+			Spirv = stage.Spirv,
+			AttributeMap = stage.AttributeMap,
+			ThreadGroupSize = stage.ThreadGroupSize,
+			Constants = constants.ToArray(),
+			GenericConstants = stage.GenericConstants,
+			Resources = stage.Resources,
+			Globals = stage.Globals,
+			GlobalMembers = stage.GlobalMembers,
+			ConstantBuffers = stage.ConstantBuffers,
+			RenderStates = stage.RenderStates,
+			Expansion = stage.Expansion,
+			GpuDriven = stage.GpuDriven,
+			RecordTextures = stage.RecordTextures
 		};
 	}
 
@@ -221,7 +232,7 @@ public sealed class PrecompiledShaderModules : IShaderModules
 				.SelectMany( v => v.Stage?.GlobalMembers ?? [] ).Select( m => m.Variable )
 				.Where( v => v?.Name?.StartsWith( ShaderAbi.RuntimeComboPrefix, StringComparison.Ordinal ) == true && !string.IsNullOrEmpty( v.Attribute ) )
 				.Select( v => v.Attribute ).ToHashSet( StringComparer.Ordinal );
-			Indices = program.Variants.Select( (v, i) => (Key: string.Join( ',', v.Values ), Index: i) ).ToDictionary( v => v.Key, v => v.Index, StringComparer.Ordinal );
+			Indices = program.Variants.Select( ( v, i ) => (Key: string.Join( ',', v.Values ), Index: i) ).ToDictionary( v => v.Key, v => v.Index, StringComparer.Ordinal );
 			var stages = new Dictionary<ModuleStage, int>( ReferenceEqualityComparer.Instance );
 			StageIndices = new int[program.Variants.Length];
 			for ( int i = 0; i < program.Variants.Length; i++ )

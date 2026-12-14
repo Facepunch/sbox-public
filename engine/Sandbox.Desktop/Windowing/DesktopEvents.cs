@@ -3,6 +3,7 @@ using Sdl = Borealis.Sdl.SdlApi;
 using Sandbox.UI;
 using System.Diagnostics;
 namespace Sandbox.Engine;
+
 internal static class DesktopEvents
 {
 	static bool polling;

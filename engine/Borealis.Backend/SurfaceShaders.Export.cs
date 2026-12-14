@@ -40,10 +40,18 @@ public sealed partial class SurfaceShaders
 		}
 		return new CompiledShader
 		{
-			Name = compiled.Name, Tier = compiled.Tier, Path = compiled.Path, Material = compiled.Material,
-			Passes = compiled.Passes, Hooks = compiled.Hooks, GpuDrivenError = compiled.GpuDrivenError,
-			Dependencies = compiled.Dependencies, Generated = compiled.Generated, FromCache = compiled.FromCache,
-			Offline = compiled.Offline, Milliseconds = compiled.Milliseconds,
+			Name = compiled.Name,
+			Tier = compiled.Tier,
+			Path = compiled.Path,
+			Material = compiled.Material,
+			Passes = compiled.Passes,
+			Hooks = compiled.Hooks,
+			GpuDrivenError = compiled.GpuDrivenError,
+			Dependencies = compiled.Dependencies,
+			Generated = compiled.Generated,
+			FromCache = compiled.FromCache,
+			Offline = compiled.Offline,
+			Milliseconds = compiled.Milliseconds,
 			Metadata = new SurfaceMaterialMetadata { Rules = rules, Features = names, Minimum = bounds.Select( b => b.Item1 ).ToArray(), Maximum = bounds.Select( b => b.Item2 ).ToArray(), Attributes = attributes }
 		};
 	}

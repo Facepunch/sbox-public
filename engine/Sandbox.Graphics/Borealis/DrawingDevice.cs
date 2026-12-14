@@ -93,7 +93,7 @@ internal sealed class DrawingDevice : IBufferDevice, IDisposable
 		TextureServices.UpdateEverywhere = Update;
 		TextureServices.FrameCount = () => Frame;
 		ComputeServices.Dispatch = Dispatch;
-		ComputeServices.DispatchIndirect = (m, a, b, offset) => Work( () => Context.DispatchIndirect( Shader( m ), Lower( a ), BufferOf( b ), offset ) );
+		ComputeServices.DispatchIndirect = ( m, a, b, offset ) => Work( () => Context.DispatchIndirect( Shader( m ), Lower( a ), BufferOf( b ), offset ) );
 	}
 
 	internal void BeginFrame()
@@ -158,7 +158,16 @@ internal sealed class DrawingDevice : IBufferDevice, IDisposable
 			info.Usage |= TextureUsage.Storage | TextureUsage.CopySource | TextureUsage.CopyDestination;
 			var handle = Gpu.CreateTexture( info );
 			ownedTextures.Add( handle );
-			textures.Add( texture, new( handle, deadTextures ) );
+			var created = new Backing<TextureHandle>( handle, deadTextures );
+			try
+			{
+				textures.Add( texture, created );
+				created = null; // The weak table owns the backing until release or collection.
+			}
+			finally
+			{
+				created?.Dispose();
+			}
 			Context.Track( handle, ImageLayout.Undefined );
 			if ( texture.InitialPixels is { } pixels )
 			{
@@ -192,7 +201,17 @@ internal sealed class DrawingDevice : IBufferDevice, IDisposable
 		lock ( textures )
 		{
 			Release( destination );
-			if ( textures.TryGetValue( source, out var backing ) ) textures.Add( destination, new( backing ) );
+			if ( !textures.TryGetValue( source, out var backing ) ) return;
+			var created = new Backing<TextureHandle>( backing );
+			try
+			{
+				textures.Add( destination, created );
+				created = null; // The destination now owns this reference to the shared backing.
+			}
+			finally
+			{
+				created?.Dispose();
+			}
 		}
 	}
 
@@ -234,7 +253,16 @@ internal sealed class DrawingDevice : IBufferDevice, IDisposable
 			if ( buffer.Usage.HasFlag( GpuBuffer.UsageFlags.Index ) ) usage |= BufferUsage.Index;
 			var handle = Gpu.CreateBuffer( new BufferInfo { Size = (long)buffer.ElementCount * buffer.ElementSize, Usage = usage, Name = buffer.DebugName } );
 			ownedBuffers.Add( handle );
-			buffers.Add( buffer, new( handle, deadBuffers ) );
+			var created = new Backing<BufferHandle>( handle, deadBuffers );
+			try
+			{
+				buffers.Add( buffer, created );
+				created = null; // The weak table owns the backing until release or collection.
+			}
+			finally
+			{
+				created?.Dispose();
+			}
 			return handle;
 		}
 	}
@@ -375,7 +403,7 @@ internal sealed class DrawingDevice : IBufferDevice, IDisposable
 
 	internal unsafe Color32[] ReadPixels( Texture texture )
 	{
-		var pixels = new Color32[checked( texture.Width * texture.Height )];
+		var pixels = new Color32[checked(texture.Width * texture.Height)];
 		fixed ( Color32* data = pixels )
 		{
 			var rectangle = new NativeRect( 0, 0, texture.Width, texture.Height );

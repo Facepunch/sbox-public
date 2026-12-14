@@ -89,9 +89,17 @@ internal static class GameShaderArchives
 		// Material identity and invalidation follow the mounted resource, even when its executable lives in the cache.
 		return new CompiledShader
 		{
-			Name = shader.Name, Tier = shader.Tier, Path = original[..^2], Material = shader.Material, Passes = shader.Passes,
-			Hooks = shader.Hooks, GpuDrivenError = shader.GpuDrivenError, Metadata = shader.Metadata,
-			Dependencies = [original], FromCache = true, Offline = true
+			Name = shader.Name,
+			Tier = shader.Tier,
+			Path = original[..^2],
+			Material = shader.Material,
+			Passes = shader.Passes,
+			Hooks = shader.Hooks,
+			GpuDrivenError = shader.GpuDrivenError,
+			Metadata = shader.Metadata,
+			Dependencies = [original],
+			FromCache = true,
+			Offline = true
 		};
 	}
 }

@@ -559,11 +559,22 @@ public partial class PanelWindow : IDisposable
 	/// is put in it, and only then appears - so what it ends up as is the size of its contents.
 	/// </para>
 	/// </summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Reliability", "CA2000", Justification = "The returned facade disposes its SurfaceWindow; the finally block releases it if facade creation fails." )]
 	public static PanelWindow Popup( PanelWindow parent, Vector2 position, bool ignoresInput = false )
 	{
 		ArgumentNullException.ThrowIfNull( parent );
 
-		return FromCore( SurfaceWindow.Popup( parent.Core, position, ignoresInput ) );
+		var core = SurfaceWindow.Popup( parent.Core, position, ignoresInput );
+		try
+		{
+			var window = FromCore( core );
+			core = null; // The returned facade now owns the window.
+			return window;
+		}
+		finally
+		{
+			core?.Dispose();
+		}
 	}
 
 	/// <summary>

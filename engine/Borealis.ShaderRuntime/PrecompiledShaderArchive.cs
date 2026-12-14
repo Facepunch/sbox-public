@@ -19,8 +19,8 @@ public static class PrecompiledShaderArchive
 	/// <summary>The SLGC runtime format version, independent of its stable source envelope.</summary>
 	public const int Version = 9;
 	const uint Magic = 0x43474C53; // SLGC, little endian.
-	// Preserve the version-7 source envelope independently of the runtime layout. Future runtime versions
-	// keep this prefix so older tools can recover source without understanding the executable tables.
+								   // Preserve the version-7 source envelope independently of the runtime layout. Future runtime versions
+								   // keep this prefix so older tools can recover source without understanding the executable tables.
 	internal const uint SourceDigestTag = 0x48535253; // SRSH
 
 	/// <summary>Whether a file is a cooked Slang shader. Reading validates its version and integrity.</summary>
@@ -191,22 +191,22 @@ public static class PrecompiledShaderArchive
 		String( w, shader.Name );
 		w.Write( shader.UsesStandardSurface );
 		w.Write( shader.GpuDrivenReadsDrawIds );
-		Array( w, shader.Modes, (r, m) => { String( r, m.Name ); String( r, m.Fallback ); Array( r, m.Settings, (x, s) => { String( x, s.Combo ); x.Write( s.Value ); } ); } );
+		Array( w, shader.Modes, ( r, m ) => { String( r, m.Name ); String( r, m.Fallback ); Array( r, m.Settings, ( x, s ) => { String( x, s.Combo ); x.Write( s.Value ); } ); } );
 		Array( w, shader.Features, WriteCombo );
 		Array( w, shader.BindingNames, String );
-		Array( w, shader.BoolAttributes.OrderBy( x => x.Key, StringComparer.Ordinal ).ToArray(), (r, a) => { String( r, a.Key ); r.Write( a.Value ); } );
-		Array( w, shader.Programs, (r, p) =>
+		Array( w, shader.BoolAttributes.OrderBy( x => x.Key, StringComparer.Ordinal ).ToArray(), ( r, a ) => { String( r, a.Key ); r.Write( a.Value ); } );
+		Array( w, shader.Programs, ( r, p ) =>
 		{
 			r.Write( (int)p.Type );
 			Array( r, p.StaticCombos, WriteCombo );
 			Array( r, p.DynamicCombos, WriteCombo );
-			Array( r, p.LookupCombos, (x, c) => { String( x, c.Name ); x.Write( c.Min ); x.Write( c.Max ); x.Write( c.Static ); String( x, c.Feature ); } );
-			Array( r, p.Variants, (x, v) =>
+			Array( r, p.LookupCombos, ( x, c ) => { String( x, c.Name ); x.Write( c.Min ); x.Write( c.Max ); x.Write( c.Static ); String( x, c.Feature ); } );
+			Array( r, p.Variants, ( x, v ) =>
 			{
-				Array( x, v.Values, (y, value) => y.Write( value ) );
+				Array( x, v.Values, ( y, value ) => y.Write( value ) );
 				x.Write( v.Unavailable );
 				x.Write( variants[v] );
-				Array( x, v.Specializations, (y, s) => { String( y, s.Name ); y.Write( s.Id ); y.Write( s.Default ); } );
+				Array( x, v.Specializations, ( y, s ) => { String( y, s.Name ); y.Write( s.Id ); y.Write( s.Default ); } );
 			} );
 		} );
 		w.Write( surfaceStream.GetBuffer().AsSpan( 0, checked((int)surfaceStream.Length) ) );
@@ -272,24 +272,31 @@ public static class PrecompiledShaderArchive
 		w.Write( (int)s.Type ); String( w, s.Name ); w.Write( blob( s.Spirv ) ); Bytes( w, s.AttributeMap );
 		w.Write( s.ThreadGroupSize.X ); w.Write( s.ThreadGroupSize.Y ); w.Write( s.ThreadGroupSize.Z );
 		Array( w, s.Constants, WriteConstant ); Array( w, s.GenericConstants, WriteConstant );
-		Array( w, s.Resources, (r, v) => { r.Write( v.Set ); r.Write( v.Binding ); WriteVariable( r, v.Variable ); r.Write( v.Sampler.HasValue ); if ( v.Sampler is { } sampler ) WriteSampler( r, sampler ); String( r, v.CounterOf ); } );
+		Array( w, s.Resources, ( r, v ) => { r.Write( v.Set ); r.Write( v.Binding ); WriteVariable( r, v.Variable ); r.Write( v.Sampler.HasValue ); if ( v.Sampler is { } sampler ) WriteSampler( r, sampler ); String( r, v.CounterOf ); } );
 		w.Write( s.Globals.Set ); w.Write( s.Globals.Binding ); w.Write( s.Globals.Size );
 		Array( w, s.GlobalMembers, WriteMember );
-		Array( w, s.ConstantBuffers, (r, c) => { String( r, c.Name ); r.Write( c.Size ); Array( r, c.Members, (x, m) => { String( x, m.Name ); x.Write( m.Offset ); x.Write( m.Columns ); x.Write( m.Rows ); x.Write( m.ArraySize ); } ); } );
-		Array( w, s.RenderStates, (r, v) => { r.Write( v.State ); WriteVariable( r, v.Variable ); } );
+		Array( w, s.ConstantBuffers, ( r, c ) => { String( r, c.Name ); r.Write( c.Size ); Array( r, c.Members, ( x, m ) => { String( x, m.Name ); x.Write( m.Offset ); x.Write( m.Columns ); x.Write( m.Rows ); x.Write( m.ArraySize ); } ); } );
+		Array( w, s.RenderStates, ( r, v ) => { r.Write( v.State ); WriteVariable( r, v.Variable ); } );
 		w.Write( (int)s.Expansion.From ); w.Write( s.Expansion.Vertices ); w.Write( (int)s.Expansion.Topology ); w.Write( s.GpuDriven );
 		Array( w, s.RecordTextures, WriteMember );
 	}
 
 	static ModuleStage ReadStage( BinaryReader r, byte[][] blobs ) => new()
 	{
-		Type = (ShaderProgramType)r.ReadInt32(), Name = String( r ), Spirv = BlobAt( blobs, r.ReadInt32() ), AttributeMap = Bytes( r ),
-		ThreadGroupSize = (r.ReadInt32(), r.ReadInt32(), r.ReadInt32()), Constants = Array( r, ReadConstant ), GenericConstants = Array( r, ReadConstant ),
+		Type = (ShaderProgramType)r.ReadInt32(),
+		Name = String( r ),
+		Spirv = BlobAt( blobs, r.ReadInt32() ),
+		AttributeMap = Bytes( r ),
+		ThreadGroupSize = (r.ReadInt32(), r.ReadInt32(), r.ReadInt32()),
+		Constants = Array( r, ReadConstant ),
+		GenericConstants = Array( r, ReadConstant ),
 		Resources = Array( r, x => new ModuleResource( x.ReadInt32(), x.ReadInt32(), ReadVariable( x ), x.ReadBoolean() ? ReadSampler( x ) : null, String( x ) ) ),
-		Globals = (r.ReadInt32(), r.ReadInt32(), r.ReadInt32()), GlobalMembers = Array( r, ReadMember ),
+		Globals = (r.ReadInt32(), r.ReadInt32(), r.ReadInt32()),
+		GlobalMembers = Array( r, ReadMember ),
 		ConstantBuffers = Array( r, x => new ConstantBufferLayout { Name = String( x ), Size = x.ReadInt32(), Members = Array( x, y => (String( y ), y.ReadInt32(), y.ReadInt32(), y.ReadInt32(), y.ReadInt32()) ) } ),
 		RenderStates = Array( r, x => (x.ReadInt32(), ReadVariable( x )) ),
-		Expansion = new PrimitiveExpansion( (ExpandedPrimitive)r.ReadInt32(), r.ReadInt32(), (PrimitiveTopology)r.ReadInt32() ), GpuDriven = r.ReadBoolean(),
+		Expansion = new PrimitiveExpansion( (ExpandedPrimitive)r.ReadInt32(), r.ReadInt32(), (PrimitiveTopology)r.ReadInt32() ),
+		GpuDriven = r.ReadBoolean(),
 		RecordTextures = Array( r, ReadMember )
 	};
 
@@ -309,19 +316,34 @@ public static class PrecompiledShaderArchive
 		w.Write( v is not null ); if ( v is null ) return;
 		String( w, v.Name ); String( w, v.Attribute ); w.Write( (int)v.Source ); w.Write( v.SourceIndex ); w.Write( (int)v.Type ); w.Write( (int)v.Register );
 		w.Write( v.RegisterElements ); w.Write( v.RenderStateId ); String( w, v.DefaultTexture );
-		Array( w, v.IntDefault, (x, y) => x.Write( y ) ); Array( w, v.FloatDefault, (x, y) => x.Write( y ) );
+		Array( w, v.IntDefault, ( x, y ) => x.Write( y ) ); Array( w, v.FloatDefault, ( x, y ) => x.Write( y ) );
 		String( w, v.UiGroup ); w.Write( v.UiType ); w.Write( v.UiStep );
-		Array( w, v.IntMin, (x, y) => x.Write( y ) ); Array( w, v.IntMax, (x, y) => x.Write( y ) );
-		Array( w, v.FloatMin, (x, y) => x.Write( y ) ); Array( w, v.FloatMax, (x, y) => x.Write( y ) );
+		Array( w, v.IntMin, ( x, y ) => x.Write( y ) ); Array( w, v.IntMax, ( x, y ) => x.Write( y ) );
+		Array( w, v.FloatMin, ( x, y ) => x.Write( y ) ); Array( w, v.FloatMax, ( x, y ) => x.Write( y ) );
 		String( w, v.TextureEnding ); Bytes( w, v.Expression );
 	}
 	static ShaderVariable ReadVariable( BinaryReader r ) => !r.ReadBoolean() ? null : new()
 	{
-		Name = String( r ), Attribute = String( r ), Source = (VariableSource)r.ReadInt32(), SourceIndex = r.ReadInt32(), Type = (VariableType)r.ReadInt32(), Register = (RegisterType)r.ReadInt32(),
-		RegisterElements = r.ReadInt32(), RenderStateId = r.ReadInt32(), DefaultTexture = String( r ),
-		IntDefault = Array( r, x => x.ReadInt32() ), FloatDefault = Array( r, x => x.ReadSingle() ), UiGroup = String( r ), UiType = r.ReadInt32(), UiStep = r.ReadSingle(),
-		IntMin = Array( r, x => x.ReadInt32() ), IntMax = Array( r, x => x.ReadInt32() ), FloatMin = Array( r, x => x.ReadSingle() ), FloatMax = Array( r, x => x.ReadSingle() ),
-		TextureEnding = String( r ), Expression = Bytes( r )
+		Name = String( r ),
+		Attribute = String( r ),
+		Source = (VariableSource)r.ReadInt32(),
+		SourceIndex = r.ReadInt32(),
+		Type = (VariableType)r.ReadInt32(),
+		Register = (RegisterType)r.ReadInt32(),
+		RegisterElements = r.ReadInt32(),
+		RenderStateId = r.ReadInt32(),
+		DefaultTexture = String( r ),
+		IntDefault = Array( r, x => x.ReadInt32() ),
+		FloatDefault = Array( r, x => x.ReadSingle() ),
+		UiGroup = String( r ),
+		UiType = r.ReadInt32(),
+		UiStep = r.ReadSingle(),
+		IntMin = Array( r, x => x.ReadInt32() ),
+		IntMax = Array( r, x => x.ReadInt32() ),
+		FloatMin = Array( r, x => x.ReadSingle() ),
+		FloatMax = Array( r, x => x.ReadSingle() ),
+		TextureEnding = String( r ),
+		Expression = Bytes( r )
 	};
 
 	static void WriteSampler( BinaryWriter w, SamplerInfo s )
@@ -331,8 +353,18 @@ public static class PrecompiledShaderArchive
 	}
 	static SamplerInfo ReadSampler( BinaryReader r ) => new()
 	{
-		MinFilter = (Filter)r.ReadInt32(), MagFilter = (Filter)r.ReadInt32(), MipFilter = (Filter)r.ReadInt32(), AddressU = (AddressMode)r.ReadInt32(), AddressV = (AddressMode)r.ReadInt32(), AddressW = (AddressMode)r.ReadInt32(),
-		MaxAnisotropy = r.ReadSingle(), Compare = (CompareFunction)r.ReadInt32(), MinLod = r.ReadSingle(), MaxLod = r.ReadSingle(), MipBias = r.ReadSingle(), FixedMipBias = r.ReadBoolean()
+		MinFilter = (Filter)r.ReadInt32(),
+		MagFilter = (Filter)r.ReadInt32(),
+		MipFilter = (Filter)r.ReadInt32(),
+		AddressU = (AddressMode)r.ReadInt32(),
+		AddressV = (AddressMode)r.ReadInt32(),
+		AddressW = (AddressMode)r.ReadInt32(),
+		MaxAnisotropy = r.ReadSingle(),
+		Compare = (CompareFunction)r.ReadInt32(),
+		MinLod = r.ReadSingle(),
+		MaxLod = r.ReadSingle(),
+		MipBias = r.ReadSingle(),
+		FixedMipBias = r.ReadBoolean()
 	};
 
 	static void String( BinaryWriter w, string value ) => Bytes( w, value is null ? null : Encoding.UTF8.GetBytes( value ) );

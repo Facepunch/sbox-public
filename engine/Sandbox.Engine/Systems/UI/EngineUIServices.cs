@@ -8,6 +8,7 @@ namespace Sandbox;
 [SkipHotload]
 internal static class EngineUIServices
 {
+	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Usage", "CA2255", Justification = "Installs engine implementations before the independent service tiers are used by game or editor code." )]
 	[ModuleInitializer]
 	internal static void Initialize()
 	{
@@ -15,7 +16,7 @@ internal static class EngineUIServices
 		UIContext.GetGame = static () => GlobalContext.Game;
 		UIContext.GetMenu = static () => GlobalContext.Menu;
 		UIHost.CreateCommands = static name => new CommandList( name );
-		UIHost.BeginTexturePaint = static (texture, device) => new TexturePaintContext( texture, (RenderBackend)device ).Begin();
+		UIHost.BeginTexturePaint = static ( texture, device ) => new TexturePaintContext( texture, (RenderBackend)device ).Begin();
 		UIHost.FrameCount = static () => Application.FrameCount;
 		UIHost.IsHeadless = static () => Application.IsHeadless;
 		UIHost.GraphicsAvailable = static () => Graphics.IsAvailable;

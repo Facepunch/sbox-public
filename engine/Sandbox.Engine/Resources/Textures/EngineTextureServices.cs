@@ -6,8 +6,8 @@ internal static partial class EngineTextureServices
 {
 	internal static void Initialize()
 	{
-		ComputeServices.Dispatch = static (material, attributes, x, y, z) => Graphics.Backend.Dispatch( material, attributes, x, y, z );
-		ComputeServices.DispatchIndirect = static (material, attributes, buffer, offset) => Graphics.Backend.DispatchIndirect( material, attributes, buffer, offset );
+		ComputeServices.Dispatch = static ( material, attributes, x, y, z ) => Graphics.Backend.Dispatch( material, attributes, x, y, z );
+		ComputeServices.DispatchIndirect = static ( material, attributes, buffer, offset ) => Graphics.Backend.DispatchIndirect( material, attributes, buffer, offset );
 		RenderAttributeServices.CountSplit = Rendering.RenderSync.CountAttributeSplit;
 		RenderAttributeServices.Create = static () => Application.IsManagedOnly ? null : new NativeRenderAttributeBacking( NativeEngine.CRenderAttributes.Create() );
 		BufferServices.CurrentDevice = static () => Graphics.Backend;

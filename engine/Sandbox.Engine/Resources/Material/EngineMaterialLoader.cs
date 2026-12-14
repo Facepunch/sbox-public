@@ -83,6 +83,7 @@ internal static class EngineMaterialLoader
 	/// <summary>
 	/// Try to make it so only one Material class exists for each material
 	/// </summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage( "Reliability", "CA2000", Justification = "Material owns the backing and releases it from Destroy, including finalization of a partially constructed material." )]
 	internal static Material FromNative( IMaterial native, string name = null )
 	{
 		if ( native.IsNull || !native.IsStrongHandleValid() )

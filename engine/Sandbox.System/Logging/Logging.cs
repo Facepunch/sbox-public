@@ -53,7 +53,7 @@ internal static partial class Logging
 			var gamePath = Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE" )
 				?? Environment.GetEnvironmentVariable( "FACEPUNCH_ENGINE", EnvironmentVariableTarget.User ) ?? AppContext.BaseDirectory;
 			simpleSink = new FileLogSink( System.IO.Path.Combine( gamePath, "logs", $"{appName}.log" ) );
-			AppDomain.CurrentDomain.ProcessExit += (_, _) => simpleSink.Dispose();
+			AppDomain.CurrentDomain.ProcessExit += ( _, _ ) => simpleSink.Dispose();
 		}
 		else ConfigureNLog();
 

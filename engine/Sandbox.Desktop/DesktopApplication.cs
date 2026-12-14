@@ -127,7 +127,7 @@ public class DesktopApplication : IUIContext
 	{
 		UIContext.GetCurrent = UIContext.GetGame = UIContext.GetMenu = () => this;
 		UIHost.CreateCommands = _ => new BorealisPaintCommandList( device );
-		UIHost.BeginTexturePaint = (texture, selected) => DrawingTexturePaintContext.Begin( texture, selected ?? device );
+		UIHost.BeginTexturePaint = ( texture, selected ) => DrawingTexturePaintContext.Begin( texture, selected ?? device );
 		UIHost.FrameCount = () => frame;
 		UIHost.GraphicsAvailable = () => !shuttingDown;
 		UIHost.DrawAttributes = () => device.Attributes;
@@ -148,13 +148,13 @@ public class DesktopApplication : IUIContext
 		cookies = new CookieContainer( "desktop", fileSystem: Config );
 		UIHost.Cookies = () => cookies;
 		DesktopServices.WindowCookies = () => cookies;
-		DesktopServices.CreateWindowRenderer = (window, vsync) => new DesktopWindowRenderer( device, window, vsync );
+		DesktopServices.CreateWindowRenderer = ( window, vsync ) => new DesktopWindowRenderer( device, window, vsync );
 		DesktopServices.IsDrawing = () => device.IsDrawing;
 		DesktopServices.FrameEnd = DrainDisposals;
 		DesktopServices.DisposeAtFrameEnd = value => frameDisposals.Add( value );
 		MaterialServices.DisposeAtFrameEnd = value => frameDisposals.Add( value );
 		ResourceServices.QueueDispose = MainThread.QueueDispose;
-		DesktopServices.Capture = (window, selected) => Capture( window, selected as DrawingDevice ?? device );
+		DesktopServices.Capture = ( window, selected ) => Capture( window, selected as DrawingDevice ?? device );
 		uiBound = true;
 	}
 
